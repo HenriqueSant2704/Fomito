@@ -228,7 +228,12 @@ async function estado(req, res) {
     const { rows: fechadas } = disp
       ? await db.query(`SELECT * FROM comandas WHERE NOT aberta AND NOT (dados ? 'cancelada') AND (dados->'dispositivos') ? $1 AND fechada_em > now() - interval '90 days' ORDER BY fechada_em DESC LIMIT 20`, [disp])
       : { rows: [] };
-    r.comandas = { abertas: abertas.map(comandaDaLinha), fechadas: fechadas.map(comandaDaLinha) };
+    /* A comanda da mesa do QR que este celular ainda não faz parte: só o aviso de que ela existe
+       (sem itens, valores nem palavra-chave). Para pedir nela, a pessoa digita a palavra-chave. */
+    const daMesa = (linha) => ((linha.dados.dispositivos || []).includes(disp)
+      ? comandaDaLinha(linha)
+      : { mesa: linha.mesa, abertaEm: linha.dados.abertaEm, trancada: true, nome: String(linha.dados.nome || '').split(' ')[0], rodadas: [] });
+    r.comandas = { abertas: abertas.map(daMesa), fechadas: fechadas.map(comandaDaLinha) };
     return res.json(r);
   }
 

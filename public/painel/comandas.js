@@ -26,7 +26,8 @@ function cardRodada({ c, r, i }) {
   return `
     <div class="card pedido pedido--comanda ${r.status === "recebido" ? "pedido--novo" : ""}" data-ver-rodada="${c.mesa},${i}" role="button" tabindex="0" title="Ver detalhes do pedido da mesa">
       <div class="entre"><span class="forte">${cmd.mesaTexto(c.mesa)}</span><span class="pequeno fraco">${i + 1}º pedido · ${cmd.hora(r.hora)}</span></div>
-      <div class="entre"><span class="forte">${c.nome || "Comanda"}</span><span class="tag tag--cinza">${r.por === "qr" ? "QR da mesa" : "Garçom"}</span></div>
+      <div class="entre"><span class="forte">${cmd.esc(c.nome || "Comanda")}</span><span class="tag tag--cinza">${r.por === "qr" ? "QR da mesa" : "Garçom"}</span></div>
+      <span class="quem-pediu pequeno">${icone(r.por === "qr" ? "grade" : "usuario", "ic--sm")}${r.por === "qr" ? `Pedido de <b>${cmd.esc(r.nome || "cliente")}</b>` : `Lançado por <b>${cmd.esc(r.quem || "garçom")}</b>`}</span>
       <div class="pedido__itens">${r.itens.map((it) => `${it.qtd}× ${it.nome || Fomito.produto(it.id).nome}${it.obs ? `<br><span class="fraco">Obs.: ${it.obs}</span>` : ""}`).join("<br>")}</div>
       <div class="pedido__pag">${icone("mesa", "ic--sm")}<span>Comanda aberta: ${moeda(cmd.total(c))} até agora${c.pediuConta ? "<br><b>Pediu a conta</b>" : ""}</span></div>
       ${r.status === "pronto" ? `<div class="pedido__situacao pedido__situacao--pronto">${icone("relogio", "ic--sm")}<span>Aguardando o garçom servir</span></div>` : ""}
@@ -125,7 +126,7 @@ function abrirRodada(mesa, i) {
         <span class="rotulo">Comanda</span>
         <span class="forte">${esc(c.nome || "Sem nome")}</span>
         ${c.telefone ? `<span class="linha pequeno suave" style="gap:8px">${icone("telefone", "ic--sm")}${Fomito.mascaraTelefone(c.telefone)}</span>` : ""}
-        <span class="pequeno suave">${r.por === "qr" ? "Pedido pelo QR Code da mesa" : `Lançado por ${esc(r.quem || "garçom")}`} · ${c.rodadas.length} ${c.rodadas.length > 1 ? "pedidos" : "pedido"} na mesa · conta até agora ${moeda(cmd.total(c))}</span>
+        <span class="pequeno suave">${r.por === "qr" ? `Pedido de <b>${esc(r.nome || "cliente")}</b> pelo QR Code da mesa` : `Lançado por ${esc(r.quem || "garçom")}`} · ${c.rodadas.length} ${c.rodadas.length > 1 ? "pedidos" : "pedido"} na mesa · conta até agora ${moeda(cmd.total(c))}</span>
       </div>
       <div class="ficha-bloco">
         <span class="rotulo">Itens</span>
@@ -319,13 +320,14 @@ function abrirComandaFechada(numero, comanda, movimentosDoDia) {
         <div><span class="pequeno fraco">Fechada</span><span class="forte">${dataHora(f.fechadaEm)}</span></div>
         <div><span class="pequeno fraco">Atendimento</span><span class="forte">${atendentes.length ? atendentes.join(", ") : (f.rodadas.every((r) => r.por === "qr") ? "Pelo QR da mesa" : "-")}</span></div>
         <div><span class="pequeno fraco">Conta fechada por</span><span class="forte">${f.por || "-"}</span></div>
+        ${cmd.integrantes(f).length > 1 ? `<div style="grid-column:1/-1"><span class="pequeno fraco">Pediram nesta comanda</span><span class="forte">${cmd.integrantes(f).map(cmd.esc).join(", ")}</span></div>` : ""}
       </div>
 
       <div class="detalhe-bloco">
         <span class="rotulo">Pedidos</span>
         <div class="lista-rolagem pilha" style="gap:8px">${f.rodadas.map((r, i) => `
           <div class="detalhe-rodada">
-            <div class="entre pequeno"><span class="forte">${i + 1}º pedido · ${cmd.hora(r.hora)}</span><span class="fraco">${r.por === "qr" ? "QR da mesa" : (r.quem ? `Lançado por ${r.quem}` : "Garçom")}</span></div>
+            <div class="entre pequeno"><span class="forte">${i + 1}º pedido · ${cmd.hora(r.hora)}</span><span class="fraco">${r.por === "qr" ? `Pedido de <b>${cmd.esc(r.nome || "cliente")}</b> pelo QR` : (r.quem ? `Lançado por ${cmd.esc(r.quem)}` : "Garçom")}</span></div>
             ${r.itens.map((it) => {
               const ex = extrasItem(it);
               return `<div class="entre pequeno"><span>${it.qtd}× ${nomeItem(it)}${ex.length ? `<br><span class="fraco">+ ${ex.join(", ")}</span>` : ""}${it.obs ? `<br><span class="fraco">Obs.: ${it.obs}</span>` : ""}</span><span class="num">${moeda(valorItem(it))}</span></div>`;

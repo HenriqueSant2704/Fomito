@@ -438,3 +438,11 @@ button, a, label, select, input, textarea, [data-ir], [data-produto] { touch-act
 .cancelar-mesa { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--raio, 10px); background: var(--fundo, #F7F7FA); font-size: 14px; }
 .cancelar-mesa__itens { line-height: 1.5; }
 .cancelar-mesa strong { color: var(--vermelho-escuro, #B91C1C); }
+/* Comanda da mesa: quem fez cada pedido e a palavra-chave (ajuste 65) */
+.quem-pediu { display: inline-flex; align-items: center; gap: 5px; color: var(--texto-suave); }
+.quem-pediu .ic { color: var(--roxo-medio); flex: none; }
+.quem-pediu b { color: var(--texto); }
+.palavra-mesa { display: inline-flex; align-items: center; gap: 6px; color: var(--texto-fraco); margin-top: 2px; }
+.palavra-mesa b { color: var(--roxo); letter-spacing: .04em; text-transform: uppercase; }
+.palavra-destaque { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 16px; margin-bottom: 4px; border-radius: var(--raio-lg); background: var(--roxo-claro); }
+.palavra-destaque strong { font-family: var(--fonte-marca); font-weight: 800; font-size: 30px; letter-spacing: .08em; text-transform: uppercase; color: var(--roxo); }

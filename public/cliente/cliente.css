@@ -457,3 +457,13 @@ button.anterior:hover { border-color: var(--roxo-medio); }
 .motivo-cancelado { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: var(--raio-sm, 10px); background: var(--vermelho-claro); color: var(--vermelho-escuro); font-size: 14px; line-height: 1.4; text-align: left; }
 .motivo-cancelado .ic { flex: none; margin-top: 2px; }
 .anterior__motivo { color: var(--vermelho-escuro); line-height: 1.35; }
+
+/* Palavra-chave da comanda e quem pediu (ajuste 65) */
+.palavra-cliente { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: var(--roxo-escuro); background: var(--roxo-claro); border-radius: var(--raio-md); padding: 8px 10px; }
+.palavra-cliente .ic { flex: none; margin-top: 1px; color: var(--roxo); }
+.palavra-cliente b { font-family: var(--fonte-marca); font-weight: 800; font-size: 15px; letter-spacing: .04em; text-transform: uppercase; }
+.palavra-cliente--grande { padding: 12px; }
+.palavra-cliente--grande b { font-size: 18px; }
+.comanda-pessoas { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; }
+.ajuda-ok { color: var(--verde-escuro); display: inline-flex; align-items: center; gap: 4px; }
+.input--palavra { text-transform: lowercase; letter-spacing: .06em; font-weight: 600; }
