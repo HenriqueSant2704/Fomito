@@ -203,6 +203,8 @@ async function estado(req, res) {
   const u = req.usuario;
   const atual = loja.obter();
   const r = { sessao: u ? { nome: u.nome, usuario: u.usuario, perfil: u.perfil } : null, versao: atual.versao, agora: Date.now() };
+  /* Cliente do cardápio identificado (vale também se a equipe está logada no mesmo navegador) */
+  r.cliente = req.cliente ? clienteParaTela(req.cliente, req.cliente.expiraEm) : null;
 
   if (String(req.query.v) !== String(atual.versao)) {
     r.config = u?.perfil === 'admin' ? atual.config : loja.configPublica(atual.config);
@@ -221,7 +223,6 @@ async function estado(req, res) {
     /* Quem entrou com o celular (sessão de 30 min, ajuste 66): os pedidos vêm da CONTA dele,
        de qualquer aparelho. Sem entrar, aparecem só os pedidos feitos neste aparelho (ex.: a entrega a caminho). */
     const tel = req.cliente?.telefone || null;
-    r.cliente = req.cliente ? clienteParaTela(req.cliente, req.cliente.expiraEm) : null;
     r.pedidos = [];
     r.comandas = { abertas: [], fechadas: [] };
     if (disp || tel) {

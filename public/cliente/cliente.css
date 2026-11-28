@@ -514,3 +514,21 @@ button.anterior:hover { border-color: var(--roxo-medio); }
 .entrada__depois { display: block; width: 100%; text-align: center; padding: 4px 0; }
 .conta-folha .folha { gap: 14px; }
 .conta-acoes { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
+
+/* Passo 2 da janelinha: celular escolhido + nome (cadastro rápido) */
+.entrada__novo { display: flex; flex-direction: column; gap: 12px; }
+.entrada__tel-escolhido { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-radius: var(--raio-md); background: var(--roxo-claro); color: var(--roxo); font-weight: 700; font-size: 16px; }
+
+/* Meu perfil */
+.perfil { gap: 16px; }
+.perfil__cabeca { display: flex; align-items: center; gap: 14px; }
+.perfil__avatar { width: 54px; height: 54px; border-radius: 50%; flex: none; display: grid; place-items: center; background: var(--roxo); color: #fff; font-family: var(--fonte-marca); font-weight: 800; font-size: 19px; }
+.perfil__lista { display: flex; flex-direction: column; border: 1px solid var(--borda); border-radius: var(--raio-lg); overflow: hidden; }
+.perfil__linha { display: grid; grid-template-columns: 82px 1fr auto; align-items: center; gap: 10px; padding: 14px; background: var(--superficie); text-align: left; font-size: 15px; }
+.perfil__linha + .perfil__linha { border-top: 1px solid var(--borda); }
+.perfil__rotulo { color: var(--texto-suave); font-size: 13px; }
+.perfil__valor { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.perfil__acao { color: var(--roxo); display: grid; place-items: center; }
+.perfil__endereco { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px; border: 1px solid var(--borda); border-radius: var(--raio-md); background: var(--superficie); text-align: left; }
+.perfil__endereco .opcao__texto { flex: 1; min-width: 0; }
+.codigo-whats { font-size: 30px; letter-spacing: 14px; text-align: center; font-weight: 700; font-family: var(--fonte-marca); padding: 14px; }
