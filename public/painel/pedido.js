@@ -348,6 +348,8 @@ async function confirmarNovo() {
     const tel = String(novo.telMesa || "").replace(/\D/g, "");
     if (!aberta?.nome && novo.nome.trim().length < 2) return toast("Escreva o nome do cliente para abrir a comanda", "info");
     if (tel && ![10, 11].includes(tel.length)) return toast("Celular inválido: use DDD + número, ou deixe em branco", "info");
+    /* Comanda aberta pelo cliente: o atendente pergunta a palavra-chave a ele antes de lançar */
+    if (aberta?.palavraTrancada && !(await Fomito.comandas.liberarEquipe(novo.mesa))) return;
     await Fomito.comandas.lancar(novo.mesa, itensNovo().map(([id, qtd]) => ({ id, qtd })), aberta?.nome ? {} : { nome: novo.nome.trim(), telefone: tel });
     $("#lancarPedido").remove();
     renderPedidos();

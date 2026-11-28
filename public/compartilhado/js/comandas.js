@@ -101,6 +101,31 @@ window.Fomito = window.Fomito || {};
   /** Garçom, atendente e administrador: troca a palavra-chave da comanda (vazio = sorteia outra) */
   const trocarPalavra = (mesa, palavra = "") => Fomito.acao("POST", `/comandas/${mesa}/palavra`, { palavra });
 
+  /**
+   * Garçom e atendente: comanda que o CLIENTE abriu pede a palavra-chave (o cliente fala) antes de lançar itens.
+   * Pergunta, confere no servidor e, se errar, avisa e pergunta de novo. Devolve true quando liberou.
+   */
+  async function liberarEquipe(mesa) {
+    let erro = "";
+    for (;;) {
+      const r = await Fomito.dialogo({
+        titulo: `Palavra-chave · ${mesaTexto(mesa)}`,
+        topo: erro ? `<div class="aviso aviso--erro">${Fomito.icone("info", "ic--sm")}<span>${esc(erro)}</span></div>` : "",
+        texto: "Esta comanda foi aberta pelo cliente pelo QR Code. Pergunte a palavra-chave a ele para lançar itens. Depois de acertar uma vez, você passa a ver a palavra.",
+        campos: [{ id: "palavra", rotulo: "Palavra-chave que o cliente falou", placeholder: "Ex.: batata", obrigatorio: true, max: 20 }],
+        confirmar: "Liberar", cancelar: "Voltar", perigo: false,
+      });
+      if (!r) return false;
+      try {
+        await Fomito.acao("POST", `/comandas/${mesa}/liberar`, { palavra: r.palavra });
+        Fomito.toast?.("Comanda liberada para você lançar", "check");
+        return true;
+      } catch (err) {
+        erro = err.message || "Não deu certo. Tente de novo.";
+      }
+    }
+  }
+
   /* ---------- Quem pediu ----------
      A comanda tem um RESPONSÁVEL (o nome de quem abriu). Cada pedido (rodada) guarda quem fez:
      pelo QR, o nome que a pessoa escreveu; pelo garçom, quem lançou. */
@@ -131,5 +156,5 @@ window.Fomito = window.Fomito || {};
   /** Quantas mesas a loja tem (Configurações → Loja e entrega) */
   const totalMesas = () => Number(Fomito.dados?.lanchonete?.mesas) || 0;
 
-  Fomito.comandas = { abertas, fechadas, daMesa, lancar, trocarPalavra, quemPediu, origem, integrantes, esc, statusRodada, pedirConta, fechar, cancelar, total, totalRodada, precoItem, qtdItens, STATUS, PROXIMO, hora, mesaTexto, totalMesas };
+  Fomito.comandas = { abertas, fechadas, daMesa, lancar, trocarPalavra, liberarEquipe, quemPediu, origem, integrantes, esc, statusRodada, pedirConta, fechar, cancelar, total, totalRodada, precoItem, qtdItens, STATUS, PROXIMO, hora, mesaTexto, totalMesas };
 })();

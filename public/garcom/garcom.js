@@ -245,6 +245,7 @@ function renderComanda() {
         ${c?.telefone ? `<a class="pequeno link" style="display:inline-flex;align-items:center;gap:4px" href="tel:${c.telefone}">${icone("telefone", "ic--sm")}<span>${Fomito.mascaraTelefone(c.telefone)}</span></a>` : ""}
         ${c && comandas.integrantes(c).length > 1 ? `<span class="pequeno suave">Pediram: ${comandas.integrantes(c).map(esc).join(", ")}</span>` : ""}
         ${c?.palavra ? `<span class="palavra-mesa pequeno">${icone("cadeado", "ic--sm")}<span>Palavra-chave: <b>${esc(c.palavra)}</b></span><button class="link pequeno" data-trocar-palavra>Trocar</button></span>` : ""}
+        ${c?.palavraTrancada ? `<span class="palavra-mesa pequeno">${icone("cadeado", "ic--sm")}<span>Palavra-chave: <i>com o cliente</i></span><button class="link pequeno" data-liberar-palavra>Digitar</button><button class="link pequeno" data-trocar-palavra>Trocar</button></span>` : ""}
       </div>
       <span class="tag tag--${corTag[m.status]}">${m.status === "conta" ? "Pediu a conta" : rotulo[m.status]}</span>
       <button class="btn-icone comanda__fechar-painel" id="voltarMesas" aria-label="Voltar">${icone("fechar")}</button>
@@ -261,11 +262,18 @@ function renderComanda() {
     </div>`;
 
   /* Sem caixa aberto (ajuste 61): não lança nem fecha. Lançar pede o caixa de hoje. */
-  $("#btnLancar").onclick = () => Fomito.turno.conferir({ novo: true }) && abrirLancamento(m);
+  $("#btnLancar").onclick = async () => {
+    if (!Fomito.turno.conferir({ novo: true })) return;
+    /* Comanda aberta pelo cliente: garçom e atendente perguntam a palavra-chave antes de lançar (o administrador não) */
+    if (m.comanda?.palavraTrancada && !(await comandas.liberarEquipe(m.numero))) return;
+    atualizarTudo();
+    abrirLancamento(mesas[m.numero - 1]);
+  };
   $("#btnFechar").onclick = () => Fomito.turno.conferir() && abrirFechamento(m);
   $("#voltarMesas").onclick = () => painel.classList.remove("aberta");
   painel.onclick = async (e) => {
     if (e.target.closest("[data-trocar-palavra]")) return trocarPalavra(m);
+    if (e.target.closest("[data-liberar-palavra]")) { if (await comandas.liberarEquipe(m.numero)) atualizarTudo(); return; }
     const cancelarRodada = e.target.closest("[data-cancelar-rodada]");
     const cancelarTudo = e.target.closest("[data-cancelar-comanda]");
     if (cancelarRodada || cancelarTudo) {
@@ -288,9 +296,10 @@ function renderComanda() {
    Garçom, atendente e administrador veem e podem trocar (o cliente esqueceu, ou alguém de fora ficou sabendo). */
 async function trocarPalavra(m) {
   const atual = m.comanda?.palavra || "";
+  const sabe = !!atual;
   const r = await Fomito.dialogo({
     titulo: `Palavra-chave · Mesa ${String(m.numero).padStart(2, "0")}`,
-    texto: `Hoje é <b>${esc(atual)}</b>. Escreva a nova palavra ou deixe em branco para sortear outra. Quem já está pedindo nesta comanda continua pedindo normalmente.`,
+    texto: `${sabe ? `Hoje é <b>${esc(atual)}</b>. ` : "Use quando o cliente esqueceu a palavra. "}Escreva a nova palavra ou deixe em branco para sortear outra. Quem já está pedindo nesta comanda continua pedindo normalmente. Fica registrado quem trocou.`,
     campos: [{ id: "palavra", rotulo: "Nova palavra-chave", placeholder: "Em branco = sortear", max: 15,
       validar: (v) => (v && !/^[A-Za-zÀ-ú0-9]{3,15}$/.test(v) ? "Use uma palavra de 3 a 15 letras, sem espaço." : "") }],
     confirmar: "Trocar palavra", cancelar: "Voltar", perigo: false,

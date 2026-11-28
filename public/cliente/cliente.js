@@ -36,7 +36,6 @@ const estado = {
   mesa: "",
   nomeLocal: (() => { try { return JSON.parse(localStorage.getItem("fomito.nomeMesa")) || ""; } catch { return ""; } })(), // quem está pedindo na mesa (lembra para o próximo pedido)
   mesaCadastro: null, // "encontrado" | "novo": o celular da mesa já tem cadastro?
-  palavra: "",        // palavra-chave para entrar numa comanda que outra pessoa abriu
   mesaTel: (() => { try { return JSON.parse(localStorage.getItem("fomito.telefone")) || ""; } catch { return ""; } })(), // celular (opcional) para os avisos da mesa no WhatsApp
   etapaCheckout: 1,         // finalizar em etapas: 1 = como receber, 2 = pagamento
   /* Retirar no balcão (lembra o nome e o celular da última vez) */
@@ -835,7 +834,6 @@ $("#checkout").addEventListener("input", (e) => {
     if (estado.mesaTel !== antes) conferirCadastroMesa();
     renderRodapeCheckout();
   }
-  if (e.target.id === "palavraMesa") { estado.palavra = e.target.value; renderRodapeCheckout(); }
   if (e.target.id === "cpfConvenio") { e.target.value = formatarCpf(e.target.value); estado.cpfConvenio = e.target.value.replace(/\D/g, ""); renderRodapeCheckout(); }
   /* Retirada: com o celular completo, confere se tem convênio (a opção aparece no pagamento) */
   if (e.target.id === "retTel" && clientes.telefoneValido(estado.retTel) && estado.retConvenio?.tel !== estado.retTel) {
@@ -942,7 +940,6 @@ function podeConfirmar() {
     if (!minhaComanda() && !estado.mesaQR) return false;
     if (estado.nomeLocal.trim().length < 2) return false; // cada pedido da mesa leva o nome de quem pediu
     if (estado.mesaTel && !clientes.telefoneValido(estado.mesaTel)) return false;
-    if (!minhaComanda() && comandas.daMesa(estado.mesaQR)?.trancada) return estado.palavra.trim().length >= 3;
     return true;
   }
   if (estado.modo === "retirada") { if (estado.retNome.trim().length < 2 || !clientes.telefoneValido(estado.retTel)) return false; }
@@ -1064,16 +1061,35 @@ function renderMinhaComanda() {
           <span class="linha" style="gap:5px">${icone(st.icone, "ic--sm")}Último pedido: <b>${st.nome}</b></span>
         </div>
         <div class="entre"><span class="suave">Total até agora</span><span class="preco">${moeda(comandas.total(c))}</span></div>
-        ${c.palavra ? `<div class="palavra-cliente">${icone("cadeado", "ic--sm")}<span>Palavra-chave da mesa: <b>${comandas.esc(c.palavra)}</b></span></div>` : ""}
         <div class="duas">
           <button class="btn btn--contorno" data-ir="acompanhamento">Ver comanda</button>
           <button class="btn btn--primario" data-pedir-mais>${icone("mais", "ic--sm")} Pedir mais</button>
         </div>
       </div>`;
   } else if (estado.mesaQR && comandas.daMesa(estado.mesaQR)?.trancada) {
+    /* Leu o QR de uma mesa com comanda aberta: vê o resumo, e ao tocar em "Ver comanda" ou
+       "Pedir mais" digita a palavra-chave. Depois disso, a comanda fica liberada neste celular. */
     const t = comandas.daMesa(estado.mesaQR);
+    const rs = t.resumo || { pedidos: 0, itens: 0, total: 0, ultimo: "recebido" };
+    const st = comandas.STATUS[rs.ultimo] || comandas.STATUS.recebido;
     el.innerHTML = `
-      <div class="aviso aviso--mesa">${icone("cadeado", "ic--sm")}<span>A <b>${comandas.mesaTexto(estado.mesaQR)}</b> já tem uma comanda aberta${t.nome ? ` em nome de <b>${comandas.esc(t.nome)}</b>` : ""}. Para pedir junto, escolha seus itens e, ao finalizar, digite a <b>palavra-chave</b> da mesa (quem abriu a comanda ou o garçom sabe).<button class="sair-mesa" data-sair-mesa>Não estou na mesa · sair</button></span></div>`;
+      <div class="comanda-cliente">
+        <div class="comanda-cliente__topo">
+          <span class="comanda-cliente__icone">${icone("mesa")}</span>
+          <div class="pilha" style="gap:0;flex:1;min-width:0"><span class="rotulo">Sua comanda</span><strong>${comandas.mesaTexto(t.mesa)}</strong></div>
+          <span class="tag tag--${rs.pediuConta ? "laranja" : "verde"}">${rs.pediuConta ? "Conta pedida" : "Aberta"}</span>
+        </div>
+        <div class="comanda-cliente__info">
+          <span>${rs.itens} itens · ${rs.pedidos} ${rs.pedidos > 1 ? "pedidos" : "pedido"} · desde ${comandas.hora(t.abertaEm)}${t.nome ? ` · em nome de ${comandas.esc(t.nome)}` : ""}</span>
+          <span class="linha" style="gap:5px">${icone(st.icone, "ic--sm")}Último pedido: <b>${st.nome}</b></span>
+        </div>
+        <div class="entre"><span class="suave">Total até agora</span><span class="preco">${moeda(rs.total)}</span></div>
+        <div class="duas">
+          <button class="btn btn--contorno" data-entrar-comanda="acompanhamento">Ver comanda</button>
+          <button class="btn btn--primario" data-entrar-comanda="cardapio">${icone("mais", "ic--sm")} Pedir mais</button>
+        </div>
+        <button class="sair-mesa" data-sair-mesa>Não estou nesta mesa · sair</button>
+      </div>`;
   } else if (estado.mesaQR) {
     el.innerHTML = `
       <div class="aviso aviso--mesa">${icone("mesa", "ic--sm")}<span>Você está na <b>${comandas.mesaTexto(estado.mesaQR)}</b>. Escolha seus itens: ao finalizar, eles abrem a comanda da mesa.<button class="sair-mesa" data-sair-mesa>Não estou na mesa · sair</button></span></div>`;
@@ -1104,7 +1120,7 @@ function blocoLocal() {
     <div class="bloco">
       <h3 class="bloco__titulo">${icone("cadeado")} Comanda da ${comandas.mesaTexto(estado.mesaQR)}</h3>
       <span class="pequeno suave">Esta mesa já tem uma comanda aberta${trancada.nome ? ` em nome de <b>${comandas.esc(trancada.nome)}</b>` : ""}.</span>
-      <div class="campo"><label for="palavraMesa">Palavra-chave da comanda</label><input id="palavraMesa" class="input input--palavra" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="20" placeholder="Ex.: fome" value="${comandas.esc(estado.palavra)}"><span class="pequeno fraco">Peça para quem abriu a comanda (aparece no celular dela) ou para o garçom. Assim ninguém de outra mesa pede na sua conta.</span></div>
+      <div class="aviso">${icone("cadeado", "ic--sm")}<span>Ao enviar, vamos pedir a <b>palavra-chave</b> da comanda. Peça para quem abriu a comanda ou para o garçom.</span></div>
     </div>
     ${blocoQuemPede()}`;
   return `
@@ -1202,14 +1218,14 @@ async function confirmarPedido() {
 }
 
 async function enviarParaComanda() {
+  /* Comanda aberta por outra pessoa e este celular ainda não entrou: pede a palavra-chave antes */
+  if (!minhaComanda() && comandas.daMesa(estado.mesaQR)?.trancada && !(await liberarComanda())) return;
   const aberta = minhaComanda();
   const mesa = aberta ? aberta.mesa : Number(estado.mesa);
   const jaTinha = !aberta && comandas.daMesa(mesa); // alguém da mesa (ou o garçom) já abriu
-  const entrando = !aberta && jaTinha?.trancada; // entrando na comanda de outra pessoa com a palavra-chave
-  const c = await comandas.lancar(mesa, estado.carrinho, { nome: estado.nomeLocal.trim(), telefone: estado.mesaTel, palavra: entrando ? estado.palavra : "" });
+  const c = await comandas.lancar(mesa, estado.carrinho, { nome: estado.nomeLocal.trim(), telefone: estado.mesaTel });
   if (clientes.telefoneValido(estado.mesaTel)) guardar("fomito.telefone", estado.mesaTel);
   guardar("fomito.nomeMesa", estado.nomeLocal.trim()); // no próximo pedido o nome já vem preenchido
-  estado.palavra = "";
   minha = { mesa, abertaEm: c.abertaEm };
   guardar(CHAVE_MINHA, minha);
   estado.carrinho = [];
@@ -1466,6 +1482,41 @@ document.addEventListener("click", (e) => {
   if (e.target.closest("[data-sair-mesa]")) { sairDaMesa(); return toast("Pronto, você saiu da mesa. Para voltar, leia o QR de novo.", "check"); }
   const b = e.target.closest("[data-ver-pedido]");
   if (b) abrirDetalhePedido(b.dataset.verPedido);
+});
+
+/* Palavra-chave: quem leu o QR de uma mesa com comanda aberta digita para liberar a comanda neste celular.
+   Errou: avisa e pergunta de novo. Acertou: vê os pedidos, pede mais e pede a conta. */
+async function liberarComanda() {
+  const mesa = estado.mesaQR;
+  let erro = "";
+  for (;;) {
+    const r = await Fomito.dialogo({
+      titulo: `Comanda da ${comandas.mesaTexto(mesa)}`,
+      topo: erro ? `<div class="aviso aviso--erro">${icone("info", "ic--sm")}<span>${comandas.esc(erro)}</span></div>` : "",
+      texto: "Digite a palavra-chave para liberar a comanda. Quem abriu a comanda vê a palavra no celular, e o garçom também sabe.",
+      campos: [{ id: "palavra", rotulo: "Palavra-chave", placeholder: "Ex.: batata", obrigatorio: true, max: 20 }],
+      confirmar: "Liberar comanda", cancelar: "Voltar", perigo: false,
+    }, (camada) => {
+      const campo = camada.querySelector('[data-campo-dialogo="palavra"]');
+      Object.assign(campo, { autocapitalize: "none", spellcheck: false });
+      campo.classList.add("input--palavra");
+    });
+    if (!r) return false;
+    try {
+      await Fomito.acao("POST", "/comandas/entrar", { codigo: Fomito.codigoMesa, mesa, palavra: r.palavra });
+      renderMinhaComanda();
+      toast("Comanda liberada! Agora você vê os pedidos e pode pedir mais.", "check");
+      return true;
+    } catch (err) {
+      erro = err.message || "Não deu certo. Tente de novo.";
+    }
+  }
+}
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-entrar-comanda]");
+  if (!b || !(await liberarComanda())) return;
+  irPara(b.dataset.entrarComanda);
+  if (b.dataset.entrarComanda === "cardapio") $("#categorias").scrollIntoView({ behavior: "smooth" });
 });
 
 /* Botões da comanda (no início e em "Meus pedidos") */

@@ -119,3 +119,6 @@ CREATE INDEX IF NOT EXISTS pedidos_telefone ON pedidos (telefone);
 -- Palavra-chave da comanda (ajuste 65): as comandas que já estavam abertas ganham uma palavra
 UPDATE comandas SET dados = dados || jsonb_build_object('palavra', (ARRAY['fome','lanche','comida','sabor','queijo','batata','molho','chapa','brasa','doce','suco','milho','pipoca','festa','amigo','feliz'])[1 + floor(random() * 16)::int])
  WHERE aberta AND NOT (dados ? 'palavra');
+-- Quem abriu cada comanda aberta (cliente pelo QR ou equipe): garçom e atendente precisam da palavra nas do cliente
+UPDATE comandas SET dados = dados || jsonb_build_object('abertaPor', CASE WHEN dados->'rodadas'->0->>'por' = 'qr' THEN 'qr' ELSE 'equipe' END)
+ WHERE aberta AND NOT (dados ? 'abertaPor');
