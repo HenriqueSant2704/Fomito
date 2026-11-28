@@ -26,10 +26,10 @@ async function caixaResumido(nome, tipo = 'motoboy') {
   return r;
 }
 
-async function comandasDoDia() {
+async function comandasDoDia(usuario) {
   const { rows: abertas } = await db.query('SELECT * FROM comandas WHERE aberta ORDER BY mesa');
   const { rows: fechadas } = await db.query("SELECT * FROM comandas WHERE NOT aberta AND NOT (dados ? 'cancelada') AND fechada_em >= $1 ORDER BY fechada_em DESC", [inicioDoDia()]);
-  return { abertas: abertas.map(comandaDaEquipe), fechadas: fechadas.map(comandaDaEquipe) };
+  return { abertas: abertas.map((l) => comandaDaEquipe(l, usuario)), fechadas: fechadas.map((l) => comandaDaEquipe(l, usuario)) };
 }
 
 const desde = (data) => data.toLocaleDateString('pt-BR', { month: 'short', year: 'numeric' }).replace(/\.| de /g, (m) => (m === '.' ? '' : '/'));
@@ -232,13 +232,21 @@ async function estado(req, res) {
        (sem itens, valores nem palavra-chave). Para pedir nela, a pessoa digita a palavra-chave. */
     const daMesa = (linha) => ((linha.dados.dispositivos || []).includes(disp)
       ? comandaDaLinha(linha)
-      : { mesa: linha.mesa, abertaEm: linha.dados.abertaEm, trancada: true, nome: String(linha.dados.nome || '').split(' ')[0], rodadas: [] });
+      : {
+        mesa: linha.mesa, abertaEm: linha.dados.abertaEm, trancada: true, nome: String(linha.dados.nome || '').split(' ')[0], rodadas: [],
+        /* O resumo do cartão "Sua comanda" (sem itens nem palavra): os pedidos só aparecem depois da palavra-chave */
+        resumo: {
+          pedidos: linha.dados.rodadas.length,
+          itens: linha.dados.rodadas.reduce((s, r) => s + r.itens.reduce((t, i) => t + i.qtd, 0), 0),
+          total: Number(linha.total), ultimo: linha.dados.rodadas.at(-1)?.status || 'recebido', pediuConta: !!linha.dados.pediuConta,
+        },
+      });
     r.comandas = { abertas: abertas.map(daMesa), fechadas: fechadas.map(comandaDaLinha) };
     return res.json(r);
   }
 
   if (u.perfil === 'garcom') {
-    r.comandas = await comandasDoDia();
+    r.comandas = await comandasDoDia(u);
     r.caixa = await caixaResumido(u.nome, 'garcom');
     return res.json(r);
   }
@@ -254,7 +262,7 @@ async function estado(req, res) {
   /* Os cancelados de hoje também vêm, para o painel mostrar o motivo (ficam em Concluídos, com a tag vermelha) */
   const { rows: pedidos } = await db.query(`SELECT * FROM pedidos WHERE (${PEDIDOS_DO_DIA}) OR (status = 'cancelado' AND atualizado_em >= $1) ORDER BY criado_em DESC LIMIT 400`, [hoje]);
   r.pedidos = pedidos.map(pedidoDaLinha);
-  r.comandas = await comandasDoDia();
+  r.comandas = await comandasDoDia(u);
   const { rows: aberto } = await db.query('SELECT dados FROM caixas WHERE aberto');
   const { rows: fechados } = await db.query('SELECT id, dados FROM caixas WHERE NOT aberto ORDER BY fechado_em DESC LIMIT 30');
   r.caixa = { aberto: aberto[0]?.dados || null, fechamentos: fechados.map((x) => ({ ...x.dados, id: x.id })), turno: turno.situacao(aberto[0]?.dados || null) };

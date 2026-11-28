@@ -225,12 +225,19 @@ async function mesaDoCliente(req) {
 
 r.post('/comandas/lancar', ok(async (req) => {
   const equipe = ehSalao(req);
-  if (equipe) return s.lancarNaComanda(req.body.mesa, req.body.itens, { nome: req.body.nome, telefone: req.body.telefone, por: 'garcom', quem: nome(req) });
+  if (equipe) return s.lancarNaComanda(req.body.mesa, req.body.itens, { nome: req.body.nome, telefone: req.body.telefone, por: 'garcom', quem: nome(req), usuario: req.usuario, palavra: req.body.palavra });
   limitePedidos(req);
   return s.lancarNaComanda(await mesaDoCliente(req), req.body.itens, { nome: req.body.nome, por: 'qr', telefone: req.body.telefone, dispositivo: dispositivoDe(req), palavra: req.body.palavra });
 }));
+/* Cliente pelo QR: digita a palavra-chave e a comanda da mesa fica liberada neste celular */
+r.post('/comandas/entrar', ok(async (req) => {
+  limiteClientes(req);
+  return s.entrarNaComanda(await mesaDoCliente(req), String(req.body?.palavra || ''), dispositivoDe(req));
+}));
 /* Palavra-chave da comanda: garçom, atendente e administrador trocam (vazio = sorteia outra) */
-r.post('/comandas/:mesa/palavra', garcom, ok((req) => s.trocarPalavra(req.params.mesa, String(req.body?.palavra || ''), nome(req))));
+r.post('/comandas/:mesa/palavra', garcom, ok((req) => s.trocarPalavra(req.params.mesa, String(req.body?.palavra || ''), nome(req), req.usuario)));
+/* Garçom ou atendente digita a palavra que o cliente falou (comanda aberta pelo cliente): fica liberado para lançar */
+r.post('/comandas/:mesa/liberar', garcom, ok((req) => s.liberarParaEquipe(req.params.mesa, String(req.body?.palavra || ''), req.usuario)));
 r.post('/comandas/:mesa/rodadas/:i', garcom, ok((req) => s.statusRodada(req.params.mesa, req.params.i, req.body.status, req.usuario.perfil)));
 r.post('/comandas/conta', ok(async (req) => {
   const equipe = ehSalao(req);

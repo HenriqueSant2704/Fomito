@@ -446,3 +446,4 @@ button, a, label, select, input, textarea, [data-ir], [data-produto] { touch-act
 .palavra-mesa b { color: var(--roxo); letter-spacing: .04em; text-transform: uppercase; }
 .palavra-destaque { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 16px; margin-bottom: 4px; border-radius: var(--raio-lg); background: var(--roxo-claro); }
 .palavra-destaque strong { font-family: var(--fonte-marca); font-weight: 800; font-size: 30px; letter-spacing: .08em; text-transform: uppercase; color: var(--roxo); }
+.aviso--erro { background: var(--vermelho-claro); border-color: transparent; color: var(--vermelho-escuro); margin-bottom: 4px; }

@@ -467,3 +467,4 @@ button.anterior:hover { border-color: var(--roxo-medio); }
 .comanda-pessoas { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; }
 .ajuda-ok { color: var(--verde-escuro); display: inline-flex; align-items: center; gap: 4px; }
 .input--palavra { text-transform: lowercase; letter-spacing: .06em; font-weight: 600; }
+.comanda-cliente > .sair-mesa { align-self: center; }

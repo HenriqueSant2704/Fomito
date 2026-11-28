@@ -15,14 +15,23 @@ const mesaTexto = (n) => `Mesa ${String(n).padStart(2, '0')}`;
    ========================================================================== */
 const pedidoDaLinha = (r) => ({ ...r.dados, num: r.num, status: r.status, total: Number(r.total) });
 
-function comandaDaLinha(r, { equipe = false } = {}) {
-  const { dispositivos, telefone, erros, ...dados } = r.dados;
+function comandaDaLinha(r, { equipe = false, usuario = null } = {}) {
+  const { dispositivos, telefone, erros, equipeLiberada, ...dados } = r.dados;
+  /* Comanda aberta pelo cliente: garçom e atendente só veem a palavra-chave depois de digitá-la (o administrador vê sempre) */
+  if (usuario && precisaPalavraEquipe(r.dados, usuario)) { delete dados.palavra; dados.palavraTrancada = true; }
   /* O celular de quem pediu pelo QR fica só no servidor (para o WhatsApp), não vai para as telas */
   const rodadas = (dados.rodadas || []).map(({ telefone: _t, ...rd }) => rd);
   /* O celular que o garçom anotou ao abrir a comanda só aparece para a equipe (painel e garçom), nunca no celular do cliente */
   return { ...dados, ...(equipe && telefone ? { telefone } : {}), rodadas, mesa: r.mesa, numero: r.numero || undefined, total: Number(r.total) };
 }
-const comandaDaEquipe = (r) => comandaDaLinha(r, { equipe: true });
+const comandaDaEquipe = (r, usuario = null) => comandaDaLinha(r, { equipe: true, usuario });
+
+/* Quem abriu a comanda: o cliente pelo QR ('qr') ou a equipe ('equipe'). As antigas olham o 1º pedido. */
+const abertaPeloCliente = (d) => (d.abertaPor ? d.abertaPor === 'qr' : d.rodadas?.[0]?.por === 'qr');
+/** Garçom e atendente precisam da palavra-chave para lançar numa comanda que o CLIENTE abriu,
+    até digitá-la uma vez (ou trocá-la). Se foi a equipe que abriu, já sabem. O administrador nunca precisa. */
+const precisaPalavraEquipe = (d, usuario) => ['garcom', 'atendente'].includes(usuario?.perfil)
+  && abertaPeloCliente(d) && !(d.equipeLiberada || []).includes(usuario.usuario);
 
 /* ==========================================================================
    CAIXA
@@ -548,7 +557,7 @@ async function comandaAberta(c, mesa) {
 }
 
 /** Lança uma rodada. Se a mesa não tem comanda aberta, abre uma. */
-async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', quem = '', telefone = '', dispositivo = null, palavra = '' } = {}) {
+async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', quem = '', telefone = '', dispositivo = null, palavra = '', usuario = null } = {}) {
   const { cardapio } = loja.obter();
   const n = Number(mesa);
   if (!Number.isInteger(n) || n < 1 || n > cardapio.lanchonete.mesas) falhar(400, 'Mesa inválida.');
@@ -582,24 +591,17 @@ async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', qu
     let linha = await comandaAberta(c, n);
     if (por !== 'qr' && !linha?.dados.nome && nomeEquipe.length < 2) falhar(400, 'Escreva o nome do cliente para abrir a comanda.');
     if (!linha) {
-      const dados = { nome: texto(nome, 60), pessoas: 2, abertaEm: Date.now(), pediuConta: false, rodadas: [], dispositivos: [], palavra: sortearPalavra() };
+      const dados = { nome: texto(nome, 60), pessoas: 2, abertaEm: Date.now(), pediuConta: false, rodadas: [], dispositivos: [], palavra: sortearPalavra(), abertaPor: por === 'qr' ? 'qr' : 'equipe' };
       ({ rows: [linha] } = await c.query('INSERT INTO comandas (mesa, dados) VALUES ($1, $2) RETURNING *', [n, dados]));
     } else if (por === 'qr' && !(dispositivo && (linha.dados.dispositivos || []).includes(dispositivo))) {
       /* Comanda já aberta e este celular ainda não faz parte dela: precisa da palavra-chave */
-      const d = linha.dados;
-      d.palavra ||= sortearPalavra();
-      const chave = dispositivo || 'sem-aparelho';
-      const erros = d.erros?.[chave] || 0;
-      /* Muitas tentativas erradas na mesa toda (vários celulares): trava até o garçom trocar a palavra */
-      if (Object.values(d.erros || {}).reduce((s, x) => s + x, 0) >= ERROS_PALAVRA * 3) return { erro: [429, 'Muitas tentativas erradas nesta mesa. Chame o garçom.'] };
-      if (erros >= ERROS_PALAVRA) return { erro: [429, 'Palavra-chave errada muitas vezes. Peça ajuda ao garçom.'] };
-      if (!limparPalavra(palavra)) return { erro: [403, `A ${mesaTexto(n)} já tem uma comanda aberta. Digite a palavra-chave dela para pedir junto.`] };
-      if (limparPalavra(palavra) !== limparPalavra(d.palavra)) {
-        (d.erros ||= {})[chave] = erros + 1;
-        await c.query('UPDATE comandas SET dados = $2 WHERE id = $1', [linha.id, d]);
-        return { erro: [403, erros + 1 >= ERROS_PALAVRA ? 'Palavra-chave errada muitas vezes. Peça ajuda ao garçom.' : 'Palavra-chave errada. Confira com quem abriu a comanda ou com o garçom.'] };
-      }
-      if (d.erros) delete d.erros[chave];
+      const erro = await conferirPalavra(c, linha, dispositivo, palavra);
+      if (erro) return { erro };
+    } else if (por !== 'qr' && precisaPalavraEquipe(linha.dados, usuario)) {
+      /* Garçom ou atendente lançando numa comanda que o cliente abriu: pergunta a palavra ao cliente */
+      const erro = await conferirPalavra(c, linha, `equipe:${usuario.usuario}`, palavra);
+      if (erro) return { erro: erro[0] === 403 && !limparPalavra(palavra) ? [403, 'Esta comanda foi aberta pelo cliente. Peça a palavra-chave a ele para lançar.'] : erro };
+      (linha.dados.equipeLiberada ||= []).push(usuario.usuario);
     }
     const d = linha.dados;
     d.palavra ||= sortearPalavra();
@@ -625,6 +627,66 @@ async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', qu
   return comanda;
 }
 
+/**
+ * Confere a palavra-chave de quem ainda não faz parte da comanda.
+ * Devolve [status, mensagem] se não pode entrar (e grava a tentativa errada), ou null se a palavra está certa.
+ */
+async function conferirPalavra(c, linha, dispositivo, palavra) {
+  const d = linha.dados;
+  d.palavra ||= sortearPalavra();
+  const chave = dispositivo || 'sem-aparelho';
+  const erros = d.erros?.[chave] || 0;
+  /* Muitas tentativas erradas na mesa toda (vários celulares): trava até o garçom trocar a palavra */
+  if (Object.values(d.erros || {}).reduce((s, x) => s + x, 0) >= ERROS_PALAVRA * 3) return [429, 'Muitas tentativas erradas nesta mesa. Chame o garçom.'];
+  const daEquipe = String(dispositivo || '').startsWith('equipe:');
+  const ajuda = daEquipe ? 'Peça ao cliente para conferir a palavra no celular dele, ou troque a palavra.' : 'Peça ajuda ao garçom.';
+  if (erros >= ERROS_PALAVRA) return [429, `Palavra-chave errada muitas vezes. ${ajuda}`];
+  if (!limparPalavra(palavra)) return [403, `A ${mesaTexto(linha.mesa)} já tem uma comanda aberta. Digite a palavra-chave dela para entrar.`];
+  if (limparPalavra(palavra) !== limparPalavra(d.palavra)) {
+    (d.erros ||= {})[chave] = erros + 1;
+    await c.query('UPDATE comandas SET dados = $2 WHERE id = $1', [linha.id, d]);
+    return [403, erros + 1 >= ERROS_PALAVRA ? `Palavra-chave errada muitas vezes. ${ajuda}` : daEquipe ? 'Palavra-chave errada. Pergunte de novo ao cliente: ela aparece no celular dele.' : 'Palavra-chave errada. Confira com quem abriu a comanda ou com o garçom.'];
+  }
+  if (d.erros) delete d.erros[chave];
+  return null;
+}
+
+/** Cliente que leu o QR de uma mesa com comanda aberta digita a palavra-chave: a comanda fica liberada neste celular
+    (vê os pedidos, pede mais e pede a conta), sem precisar digitar de novo. */
+async function entrarNaComanda(mesa, palavra, dispositivo) {
+  if (!dispositivo) falhar(400, 'Atualize a página e tente de novo.');
+  const r = await db.tx(async (c) => {
+    const linha = await comandaAberta(c, Number(mesa));
+    if (!linha) falhar(404, `A ${mesaTexto(mesa)} não tem comanda aberta. Peça normalmente para abrir uma.`);
+    const d = linha.dados;
+    if ((d.dispositivos ||= []).includes(dispositivo)) return comandaDaLinha(linha);
+    const erro = await conferirPalavra(c, linha, dispositivo, palavra);
+    if (erro) return { erro };
+    d.dispositivos.push(dispositivo);
+    const { rows } = await c.query('UPDATE comandas SET dados = $2 WHERE id = $1 RETURNING *', [linha.id, d]);
+    return comandaDaLinha(rows[0]);
+  });
+  if (r.erro) falhar(...r.erro);
+  return r;
+}
+
+/** Garçom ou atendente digita a palavra-chave que o cliente falou: a comanda fica liberada para ele lançar itens. */
+async function liberarParaEquipe(mesa, palavra, usuario) {
+  const r = await db.tx(async (c) => {
+    const linha = await comandaAberta(c, Number(mesa));
+    if (!linha) falhar(404, `A ${mesaTexto(mesa)} não tem comanda aberta.`);
+    const d = linha.dados;
+    if (!precisaPalavraEquipe(d, usuario)) return comandaDaEquipe(linha, usuario);
+    const erro = await conferirPalavra(c, linha, `equipe:${usuario.usuario}`, palavra);
+    if (erro) return { erro };
+    (d.equipeLiberada ||= []).push(usuario.usuario);
+    const { rows } = await c.query('UPDATE comandas SET dados = $2 WHERE id = $1 RETURNING *', [linha.id, d]);
+    return comandaDaEquipe(rows[0], usuario);
+  });
+  if (r.erro) falhar(...r.erro);
+  return r;
+}
+
 /** Pediu pela mesa com o celular: cria o cadastro (nome + celular, sem endereço). Se já existe, fica como está. */
 async function cadastroDaMesa(tel, nome) {
   try {
@@ -635,7 +697,7 @@ async function cadastroDaMesa(tel, nome) {
 }
 
 /** Garçom, atendente ou administrador troca a palavra-chave da comanda (o cliente esqueceu, ou alguém de fora ficou sabendo). */
-async function trocarPalavra(mesa, nova, por) {
+async function trocarPalavra(mesa, nova, por, usuario = null) {
   const escolhida = limparPalavra(nova);
   if (nova && (escolhida.length < 3 || escolhida.length > 15)) falhar(400, 'Use uma palavra de 3 a 15 letras, sem espaço.');
   return db.tx(async (c) => {
@@ -645,6 +707,7 @@ async function trocarPalavra(mesa, nova, por) {
     d.palavra = escolhida || sortearPalavra(d.palavra);
     delete d.erros; // quem errou demais pode tentar de novo com a palavra nova
     (d.palavraTrocas ||= []).push({ em: Date.now(), por });
+    if (usuario?.usuario && !(d.equipeLiberada ||= []).includes(usuario.usuario)) d.equipeLiberada.push(usuario.usuario); // quem trocou sabe a nova
     const { rows } = await c.query('UPDATE comandas SET dados = $2 WHERE id = $1 RETURNING *', [linha.id, d]);
     return comandaDaLinha(rows[0]);
   });
@@ -1044,6 +1107,6 @@ module.exports = {
   mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe,
   abrirCaixa, juntarCaixa, movimentoCaixa, corrigirMovimento, redividirComanda, fecharCaixa, trocoBolsa, fecharBolsa,
   criarPedido, avancarPedido, cancelarPedido, sairParaEntrega, concluirEntrega,
-  lancarNaComanda, trocarPalavra, statusRodada, pedirConta, fecharComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
+  lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
   buscarCliente, salvarCliente,
 };
