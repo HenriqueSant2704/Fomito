@@ -516,6 +516,14 @@ async function abrirDia(id) {
 /* Uma linha de conta: rótulo à esquerda, valor à direita */
 const linhaConta = (rotulo, valor, classe = "") => `<div class="entre"><span>${rotulo}</span><span class="num ${classe}">${valor}</span></div>`;
 
+/* Uma conferência da bolsa: o nome e o resultado em cima, deveria × contado embaixo.
+   Em duas linhas para caber no cartão (numa linha só o selo "Bateu" saía para fora do cartão). */
+const linhaConfDia = (rotulo, esperado, contado) => `
+          <div class="dia-conf__linha">
+            <div class="entre"><span class="forte">${rotulo}</span>${tagDiferenca(contado, esperado)}</div>
+            <span class="pequeno fraco">Deveria <span class="num">${moeda(esperado)}</span> · Contado <b class="num dia-conf__contado">${moeda(contado)}</b></span>
+          </div>`;
+
 function cartaoBolsaDia(tipo, nome, b) {
   const t = TIPO_BOLSA[tipo];
   const f = b.fechamento;
@@ -538,11 +546,8 @@ function cartaoBolsaDia(tipo, nome, b) {
       ${b.pix ? `<span class="pequeno fraco">${icone("pix", "ic--sm")} Pix ${moeda(b.pix)}: caiu direto na conta</span>` : ""}
       ${f ? `
         <div class="dia-conf">
-          <div class="dia-conf__grade">
-            <span></span><span class="fraco">Deveria</span><span class="fraco">Contado</span><span></span>
-            <span>Dinheiro</span><span class="num">${moeda(f.esperado)}</span><b class="num">${moeda(f.contado)}</b>${tagDiferenca(f.contado, f.esperado)}
-            ${cartaoF ? `<span>Maquininha</span><span class="num">${moeda(cartaoF.esperado)}</span><b class="num">${moeda(cartaoF.contado)}</b>${tagDiferenca(cartaoF.contado, cartaoF.esperado)}` : ""}
-          </div>
+          ${linhaConfDia("Dinheiro", f.esperado, f.contado)}
+          ${cartaoF ? linhaConfDia("Maquininha", cartaoF.esperado, cartaoF.contado) : ""}
           <span class="pequeno fraco">Conferida por ${escDia(f.por)} às ${horaCaixa(f.em)}${f.ficaParaAmanha ? ` · ficou ${moeda(f.ficaParaAmanha)} de troco` : ""}${f.obs ? ` · “${escDia(f.obs)}”` : ""}</span>
         </div>` : ""}
     </div>`;

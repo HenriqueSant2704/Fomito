@@ -429,3 +429,12 @@ button, a, label, select, input, textarea, [data-ir], [data-produto] { touch-act
 .sel-painel__fechar { width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--superficie-2); display: grid; place-items: center; cursor: pointer; color: var(--texto-suave); }
 .sel-painel__fechar svg { width: 18px; height: 18px; }
 @keyframes sel-aparece { from { opacity: 0; } }
+
+/* Motivos rápidos (cancelar pedido, cancelar pedido da mesa): painel e garçom */
+.motivos-rapidos { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+.motivo-rapido { border: 1px solid var(--borda, #E5E7EB); background: var(--superficie); color: inherit; border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.motivo-rapido:hover { border-color: var(--vermelho, #EF4444); color: var(--vermelho-escuro, #B91C1C); }
+.motivo-rapido.ativo { background: var(--vermelho-claro, #FEE2E2); border-color: var(--vermelho, #EF4444); color: var(--vermelho-escuro, #B91C1C); }
+.cancelar-mesa { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--raio, 10px); background: var(--fundo, #F7F7FA); font-size: 14px; }
+.cancelar-mesa__itens { line-height: 1.5; }
+.cancelar-mesa strong { color: var(--vermelho-escuro, #B91C1C); }

@@ -59,6 +59,46 @@ window.Fomito = window.Fomito || {};
    */
   const fechar = (mesa, { pagamentos, pessoas = 1 }) => Fomito.acao("POST", `/comandas/${mesa}/fechar`, { pagamentos, pessoas });
 
+  /**
+   * Cancelar um pedido da mesa (rodada) ou a comanda inteira, com motivo (atendente e administrador).
+   * Pergunta o motivo (rápidos ou escrito) e manda para o servidor. Devolve a resposta ou null se desistiu.
+   *   alvo: { mesa, rodada } → só aquele pedido · { mesa } → a comanda toda
+   */
+  const MOTIVOS_CANCELAR = ["Lançado errado", "Pedido repetido", "Cliente desistiu", "Acabou na cozinha", "Mesa errada"];
+  async function cancelar({ mesa, rodada = null }) {
+    const c = daMesa(mesa);
+    if (!c) return null;
+    const inteira = rodada == null || c.rodadas.length === 1;
+    const r = rodada != null ? c.rodadas[rodada] : null;
+    const valor = r ? totalRodada(r) : total(c);
+    const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+    const itens = (r ? [r] : c.rodadas).flatMap((x) => x.itens).map((it) => `${it.qtd}× ${esc(it.nome || Fomito.produto(it.id)?.nome || "Item")}`);
+    const resp = await Fomito.dialogo({
+      titulo: r ? `Cancelar o ${rodada + 1}º pedido da ${mesaTexto(mesa)}?` : `Cancelar a comanda da ${mesaTexto(mesa)}?`,
+      topo: `
+        <div class="cancelar-mesa">
+          <div class="cancelar-mesa__itens">${itens.slice(0, 6).join("<br>")}${itens.length > 6 ? `<br><span class="fraco">+ ${itens.length - 6} itens</span>` : ""}</div>
+          <div class="entre"><span>Sai da conta</span><strong class="num">− ${Fomito.moeda(valor)}</strong></div>
+        </div>
+        <p class="suave dialogo__texto">${inteira ? "A mesa fica <b>livre</b>, sem conta e sem venda no caixa." : "Os outros pedidos da mesa continuam na conta."} Fica registrado quem cancelou, a hora e o motivo.</p>
+        <div class="motivos-rapidos">${MOTIVOS_CANCELAR.map((m) => `<button type="button" class="motivo-rapido" data-motivo-mesa="${m}">${m}</button>`).join("")}</div>`,
+      campos: [{ id: "motivo", rotulo: "Motivo", tipo: "textarea", obrigatorio: true, max: 200, placeholder: "Ex.: o garçom lançou na mesa errada" }],
+      confirmar: r && !inteira ? "Cancelar este pedido" : "Cancelar a comanda", cancelar: "Voltar", perigo: true,
+      aoDigitar: (v, camada) => camada.querySelectorAll("[data-motivo-mesa]").forEach((b) => b.classList.toggle("ativo", b.dataset.motivoMesa === v.motivo)),
+    }, (camada) => {
+      camada.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-motivo-mesa]");
+        if (!b) return;
+        const campo = camada.querySelector('[data-campo-dialogo="motivo"]');
+        campo.value = b.dataset.motivoMesa;
+        campo.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    });
+    if (!resp) return null;
+    const url = r && !inteira ? `/comandas/${mesa}/rodadas/${rodada}/cancelar` : `/comandas/${mesa}/cancelar`;
+    return Fomito.acao("POST", url, { motivo: resp.motivo });
+  }
+
   const STATUS = {
     recebido: { nome: "Recebido", cor: "laranja", icone: "recebido" },
     preparo:  { nome: "Em preparo", cor: "amarelo", icone: "chama" },
@@ -71,5 +111,5 @@ window.Fomito = window.Fomito || {};
   /** Quantas mesas a loja tem (Configurações → Loja e entrega) */
   const totalMesas = () => Number(Fomito.dados?.lanchonete?.mesas) || 0;
 
-  Fomito.comandas = { abertas, fechadas, daMesa, lancar, statusRodada, pedirConta, fechar, total, totalRodada, precoItem, qtdItens, STATUS, PROXIMO, hora, mesaTexto, totalMesas };
+  Fomito.comandas = { abertas, fechadas, daMesa, lancar, statusRodada, pedirConta, fechar, cancelar, total, totalRodada, precoItem, qtdItens, STATUS, PROXIMO, hora, mesaTexto, totalMesas };
 })();

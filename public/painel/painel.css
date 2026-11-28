@@ -224,10 +224,6 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
 .pedido--cancelado .pedido__itens { opacity: .6; text-decoration: line-through; text-decoration-color: rgba(0,0,0,.25); }
 .pedido--cancelado .preco { color: var(--texto-fraco, #9CA3AF); text-decoration: line-through; }
 /* Cancelar pedido: sugestões rápidas de motivo */
-.motivos-rapidos { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
-.motivo-rapido { border: 1px solid var(--borda, #E5E7EB); background: var(--superficie); color: inherit; border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
-.motivo-rapido:hover { border-color: var(--vermelho, #EF4444); color: var(--vermelho-escuro, #B91C1C); }
-.motivo-rapido.ativo { background: var(--vermelho-claro, #FEE2E2); border-color: var(--vermelho, #EF4444); color: var(--vermelho-escuro, #B91C1C); }
 .previa-whats { margin-top: 2px; }
 .pedido__whats { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #15803D; }
 .pedido__whats .ic { width: 14px; height: 14px; }
@@ -855,10 +851,9 @@ button.tag { cursor: pointer; }
 .dia-maq { display: grid; grid-template-columns: 1fr 110px 110px; gap: 8px; text-align: right; }
 .dia-maq > :first-child { text-align: left; }
 .dia-conf { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px dashed var(--borda); }
-.dia-conf__grade { display: grid; grid-template-columns: 1fr auto auto auto; align-items: center; gap: 6px 12px; font-size: 13px; color: var(--texto-suave); }
-.dia-conf__grade > .num, .dia-conf__grade > b, .dia-conf__grade > .fraco { text-align: right; }
-.dia-conf__grade > b { color: var(--texto); }
-.dia-conf__grade .tag { justify-self: end; }
+.dia-conf__linha { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dia-conf__linha .entre { gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.dia-conf__contado { color: var(--texto); }
 .tabela--dia td { vertical-align: top; }
 .tabela--dia tbody tr { transition: background var(--transicao); }
 .tabela--dia tbody tr:hover { background: var(--roxo-claro); }
