@@ -36,7 +36,7 @@ window.Fomito = window.Fomito || {};
   })();
 
   Fomito.estado = {
-    sessao: null, versao: null, config: null, cardapio: null, mesaQR: null,
+    sessao: null, cliente: null, versao: null, config: null, cardapio: null, mesaQR: null,
     pedidos: [], comandas: { abertas: [], fechadas: [] }, caixa: { aberto: null, fechamentos: [] },
     clientes: [], usuarios: [], mesas: [], relatorio: null,
   };
@@ -85,7 +85,7 @@ window.Fomito = window.Fomito || {};
     const dados = await r.json().catch(() => ({}));
     if (!r.ok) {
       if (r.status === 401 && Fomito.estado.sessao) setTimeout(() => location.replace("../portal/"), 1200);
-      throw Object.assign(new Error(dados.error || "Algo deu errado. Tente de novo."), { status: r.status });
+      throw Object.assign(new Error(dados.error || "Algo deu errado. Tente de novo."), { status: r.status, codigo: dados.codigo });
     }
     return dados;
   }
@@ -93,7 +93,7 @@ window.Fomito = window.Fomito || {};
   let iniciado = false;
   function aplicar(novo) {
     const e = Fomito.estado;
-    ["sessao", "versao", "mesaQR", "pedidos", "comandas", "caixa", "clientes", "usuarios", "mesas", "relatorio", "maisPedidos", "loja"]
+    ["sessao", "cliente", "versao", "mesaQR", "pedidos", "comandas", "caixa", "clientes", "usuarios", "mesas", "relatorio", "maisPedidos", "loja"]
       .forEach((k) => { if (k in novo) e[k] = novo[k]; });
     if (novo.config) e.config = novo.config;
     if (novo.cardapio) {

@@ -468,3 +468,49 @@ button.anterior:hover { border-color: var(--roxo-medio); }
 .ajuda-ok { color: var(--verde-escuro); display: inline-flex; align-items: center; gap: 4px; }
 .input--palavra { text-transform: lowercase; letter-spacing: .06em; font-weight: 600; }
 .comanda-cliente > .sair-mesa { align-self: center; }
+
+/* ==========================================================================
+   QUEM É VOCÊ? · identificação rápida pelo celular (ajuste 66)
+   ========================================================================== */
+.vitrine__acoes { display: flex; gap: 8px; }
+.vitrine__botao { position: relative; }
+.vitrine__botao--conta.conectado { background: var(--roxo); color: #fff; }
+.conta-iniciais { font-family: var(--fonte-marca); font-weight: 800; font-size: 14px; letter-spacing: .3px; }
+
+.entrada { background: rgba(27, 21, 48, .55); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); animation: entrada-fundo .22s ease; }
+.entrada--saindo { opacity: 0; transition: opacity .18s ease; }
+.entrada__folha {
+  position: relative; width: 100%; max-width: 400px; gap: 14px; padding: 30px 22px 18px;
+  border-top: 4px solid var(--roxo); animation: entrada-sobe .32s cubic-bezier(.2, .8, .3, 1);
+}
+.entrada__fechar { position: absolute; top: 10px; right: 10px; }
+.entrada__marca { display: flex; justify-content: center; }
+.entrada__marca .logo__simbolo { width: 58px; height: 58px; border-radius: 16px; box-shadow: var(--sombra-md); }
+.entrada__cabeca { text-align: center; display: flex; flex-direction: column; gap: 6px; }
+.entrada__cabeca h2 { font-family: var(--fonte-marca); font-weight: 800; font-size: 22px; color: var(--texto); }
+.entrada__cabeca p { font-size: 14px; line-height: 1.45; }
+.input--grande { font-size: 17px; padding-top: 13px; padding-bottom: 13px; }
+.entrada__entrar { margin-top: 4px; padding-top: 14px; padding-bottom: 14px; font-size: 16px; }
+.entrada__depois { align-self: center; color: var(--texto-suave); font-weight: 600; }
+.entrada__seguro { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: var(--raio-md); background: var(--superficie-2); color: var(--texto-suave); font-size: 12px; line-height: 1.4; }
+.entrada__seguro .ic { flex: none; color: var(--roxo); margin-top: 1px; }
+@keyframes entrada-fundo { from { opacity: 0; } }
+@keyframes entrada-sobe { from { opacity: 0; transform: translateY(24px) scale(.97); } }
+@media (prefers-reduced-motion: reduce) { .entrada, .entrada__folha { animation: none; } }
+
+/* Mesa sem ter entrado: convite opcional para entrar com o celular */
+.entrar-opcional { display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left; padding: 12px; border: 1.5px dashed var(--borda-forte); border-radius: var(--raio-md); background: var(--superficie); color: var(--texto); font-size: 13px; line-height: 1.35; }
+.entrar-opcional .ic { color: var(--roxo); flex: none; margin-top: 2px; }
+.entrar-opcional b { color: var(--roxo); }
+
+/* Meus pedidos: de quem são (a conta) ou o convite para entrar */
+.conta-pedidos { display: flex; flex-direction: column; gap: 8px; padding: 12px; margin-bottom: 14px; }
+.conta-pedidos--entrar { flex-direction: row; align-items: center; gap: 12px; background: var(--roxo-claro); border-color: transparent; }
+.conta-pedidos__icone { width: 40px; height: 40px; border-radius: 50%; flex: none; display: grid; place-items: center; background: var(--roxo); color: #fff; }
+
+/* Folha "Sua conta" */
+.conta-info { display: flex; flex-direction: column; gap: 6px; color: var(--texto-suave); font-size: 13px; }
+.conta-info span { display: flex; align-items: center; gap: 8px; }
+.entrada__depois { display: block; width: 100%; text-align: center; padding: 4px 0; }
+.conta-folha .folha { gap: 14px; }
+.conta-acoes { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }

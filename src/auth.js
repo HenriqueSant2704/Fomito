@@ -46,4 +46,40 @@ const exigir = (...perfis) => (req, res, next) => {
   next();
 };
 
-module.exports = { abrirSessao, fecharSessao, lerSessao, exigir };
+/* ---------- Sessão do CLIENTE do cardápio (ajuste 66) ----------
+   O cliente se identifica pelo celular (janelinha "Quem é você?") e fica "logado" por 30 minutos.
+   Pedidos, endereços e "Meus pedidos" ficam na conta dele (no banco), não no navegador:
+   limpou o navegador ou trocou de celular, é só entrar de novo que volta tudo. */
+const COOKIE_CLIENTE = 'fomito_cliente';
+const DURACAO_CLIENTE = 30 * 60 * 1000;
+
+function abrirSessaoCliente(res, telefone) {
+  const expiraEm = Date.now() + DURACAO_CLIENTE;
+  const token = jwt.sign({ tel: telefone, tipo: 'cliente' }, SECRET, { expiresIn: Math.round(DURACAO_CLIENTE / 1000) });
+  res.cookie(COOKIE_CLIENTE, token, {
+    httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: DURACAO_CLIENTE, path: '/',
+  });
+  return expiraEm;
+}
+function fecharSessaoCliente(res) { res.clearCookie(COOKIE_CLIENTE, { path: '/' }); }
+
+/** Lê o cookie do cliente e coloca em req.cliente { telefone, nome, enderecos, convenio, expiraEm } (ou null). */
+function lerSessaoCliente(db) {
+  return async (req, res, next) => {
+    req.cliente = null;
+    const token = req.cookies && req.cookies[COOKIE_CLIENTE];
+    if (!token) return next();
+    try {
+      const { tel, tipo, exp } = jwt.verify(token, SECRET);
+      if (tipo !== 'cliente') throw new Error('sessão inválida');
+      const { rows } = await db.query('SELECT * FROM clientes WHERE telefone = $1', [tel]);
+      if (rows[0]) req.cliente = { ...rows[0], expiraEm: exp * 1000 };
+      else fecharSessaoCliente(res); // o cadastro foi apagado
+    } catch {
+      fecharSessaoCliente(res); // passou dos 30 minutos
+    }
+    next();
+  };
+}
+
+module.exports = { abrirSessao, fecharSessao, lerSessao, exigir, abrirSessaoCliente, fecharSessaoCliente, lerSessaoCliente };

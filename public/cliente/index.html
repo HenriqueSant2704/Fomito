@@ -23,7 +23,11 @@
         <div class="vitrine__trilho" id="vitrine"></div>
         <div class="vitrine__topo">
           <span class="vitrine__marca" id="logo" aria-label="Logo do restaurante"></span>
-          <button class="vitrine__botao" id="botaoMeusPedidos" aria-label="Meus pedidos" data-ir="acompanhamento"><i data-icone="pedidos"></i></button>
+          <div class="vitrine__acoes">
+            <!-- Conta do cliente: iniciais de quem entrou com o celular, ou o ícone para entrar -->
+            <button class="vitrine__botao vitrine__botao--conta" id="botaoConta" aria-label="Entrar com meu celular"><i data-icone="usuario"></i></button>
+            <button class="vitrine__botao" id="botaoMeusPedidos" aria-label="Meus pedidos" data-ir="acompanhamento"><i data-icone="pedidos"></i></button>
+          </div>
         </div>
         <div class="vitrine__pontos" id="vitrinePontos"></div>
       </header>

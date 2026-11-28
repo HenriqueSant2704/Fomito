@@ -7,7 +7,7 @@ const express = require('express');
 const cookieParser = require('cookie-parser');
 const db = require('./db');
 const loja = require('./loja');
-const { lerSessao } = require('./auth');
+const { lerSessao, lerSessaoCliente } = require('./auth');
 const { criarAdminInicial } = require('./setup-db');
 
 const app = express();
@@ -33,7 +33,7 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
-app.use('/api', lerSessao(db), (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, require('./rotas'));
+app.use('/api', lerSessao(db), lerSessaoCliente(db), (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, require('./rotas'));
 
 // Fotos enviadas pelo painel (o endereço muda quando a foto muda, então pode guardar em cache)
 app.get('/img/:id', async (req, res, next) => {
@@ -64,7 +64,7 @@ app.use(express.static(PUBLIC, {
 
 // Erros: mensagens claras para quem usa, detalhes técnicos só no terminal
 app.use((err, req, res, next) => {
-  if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message });
+  if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message, ...(err.codigo ? { codigo: err.codigo } : {}) });
   if (err.status === 502) return res.status(502).json({ error: `WhatsApp: ${err.message}` });
   if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Arquivo muito grande.' });
   console.error(err);

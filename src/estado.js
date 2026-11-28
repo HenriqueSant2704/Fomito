@@ -6,7 +6,7 @@
 //   • administrador: tudo, mais clientes, equipe, caixa completo e o resumo do dia
 const db = require('./db');
 const loja = require('./loja');
-const { pedidoDaLinha, comandaDaLinha, comandaDaEquipe } = require('./servicos');
+const { pedidoDaLinha, comandaDaLinha, comandaDaEquipe, clienteParaTela } = require('./servicos');
 const { inicioDoDia, dispositivoDe, arred, separarNumero } = require('./util');
 const { bolsasDe } = require('./regras');
 const turno = require('./turno');
@@ -218,15 +218,20 @@ async function estado(req, res) {
   if (!u) {
     // Cliente: os pedidos deste aparelho e a comanda da mesa do QR Code
     const disp = dispositivoDe(req);
+    /* Quem entrou com o celular (sessão de 30 min, ajuste 66): os pedidos vêm da CONTA dele,
+       de qualquer aparelho. Sem entrar, aparecem só os pedidos feitos neste aparelho (ex.: a entrega a caminho). */
+    const tel = req.cliente?.telefone || null;
+    r.cliente = req.cliente ? clienteParaTela(req.cliente, req.cliente.expiraEm) : null;
     r.pedidos = [];
     r.comandas = { abertas: [], fechadas: [] };
-    if (disp) {
-      const { rows } = await db.query(`SELECT * FROM pedidos WHERE dispositivo = $1 AND criado_em > now() - interval '90 days' ORDER BY criado_em DESC LIMIT 30`, [disp]);
+    if (disp || tel) {
+      const { rows } = await db.query(`SELECT * FROM pedidos WHERE (dispositivo = $1 OR telefone = $2) AND criado_em > now() - interval '90 days' ORDER BY criado_em DESC LIMIT 40`, [disp || '-', tel || '-']);
       r.pedidos = rows.map(pedidoDaLinha);
     }
     const { rows: abertas } = await db.query(`SELECT * FROM comandas WHERE aberta AND ((dados->'dispositivos') ? $1 OR mesa = $2)`, [disp || '-', mesaQR || 0]);
-    const { rows: fechadas } = disp
-      ? await db.query(`SELECT * FROM comandas WHERE NOT aberta AND NOT (dados ? 'cancelada') AND (dados->'dispositivos') ? $1 AND fechada_em > now() - interval '90 days' ORDER BY fechada_em DESC LIMIT 20`, [disp])
+    /* Mesas já pagas: as deste aparelho e aquelas em que a pessoa pediu com o celular dela */
+    const { rows: fechadas } = disp || tel
+      ? await db.query(`SELECT * FROM comandas WHERE NOT aberta AND NOT (dados ? 'cancelada') AND ((dados->'dispositivos') ? $1 OR dados->'rodadas' @> jsonb_build_array(jsonb_build_object('telefone', $2::text))) AND fechada_em > now() - interval '90 days' ORDER BY fechada_em DESC LIMIT 20`, [disp || '-', tel || '-'])
       : { rows: [] };
     /* A comanda da mesa do QR que este celular ainda não faz parte: só o aviso de que ela existe
        (sem itens, valores nem palavra-chave). Para pedir nela, a pessoa digita a palavra-chave. */
