@@ -169,6 +169,7 @@ window.Fomito = window.Fomito || {};
       colunas(mesa, `${indice + 1}o PEDIDO`),
       data,
       ...(comanda.nome ? [`${m.rotulos.cliente}: ${comanda.nome}`] : []),
+      ...(comanda.telefone && Fomito.mascaraTelefone ? [`Celular: ${Fomito.mascaraTelefone(comanda.telefone)}`] : []),
       `Pedido por: ${r.por === "qr" ? "cliente (QR Code da mesa)" : `garçom${r.quem ? ` ${r.quem}` : ""}`}`,
       linha,
       itens,

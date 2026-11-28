@@ -225,7 +225,7 @@ async function mesaDoCliente(req) {
 
 r.post('/comandas/lancar', ok(async (req) => {
   const equipe = ehSalao(req);
-  if (equipe) return s.lancarNaComanda(req.body.mesa, req.body.itens, { nome: req.body.nome, por: 'garcom', quem: nome(req) });
+  if (equipe) return s.lancarNaComanda(req.body.mesa, req.body.itens, { nome: req.body.nome, telefone: req.body.telefone, por: 'garcom', quem: nome(req) });
   limitePedidos(req);
   return s.lancarNaComanda(await mesaDoCliente(req), req.body.itens, { nome: req.body.nome, por: 'qr', telefone: req.body.telefone, dispositivo: dispositivoDe(req) });
 }));

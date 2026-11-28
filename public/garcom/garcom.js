@@ -189,6 +189,9 @@ function abrirTirarItem(mesa, ri, ii) {
     campo.oninput = () => { escolha.motivo = campo.value; $("[data-ok]", camada).disabled = !campo.value.trim(); };
   };
   render();
+  camada.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && etapa === "nome" && nomeValido() && telValido()) { etapa = "itens"; render(); }
+  });
   camada.addEventListener("click", async (e) => {
     if (e.target === camada || e.target.closest("[data-fechar]")) return fechar();
     const q = e.target.closest("[data-q]");
@@ -239,7 +242,8 @@ function renderComanda() {
       <div class="pilha">
         <span class="rotulo">Comanda</span>
         <h2>Mesa ${String(m.numero).padStart(2, "0")}</h2>
-        <span class="pequeno suave">${!c ? "Mesa livre" : `${c.nome ? c.nome + " · " : ""}${m.pessoas} pessoas · aberta às ${comandas.hora(c.abertaEm)}`}</span>
+        <span class="pequeno suave">${!c ? "Mesa livre" : `${c.nome ? esc(c.nome) + " · " : ""}${m.pessoas} pessoas · aberta às ${comandas.hora(c.abertaEm)}`}</span>
+        ${c?.telefone ? `<a class="pequeno link" style="display:inline-flex;align-items:center;gap:4px" href="tel:${c.telefone}">${icone("telefone", "ic--sm")}<span>${Fomito.mascaraTelefone(c.telefone)}</span></a>` : ""}
       </div>
       <span class="tag tag--${corTag[m.status]}">${m.status === "conta" ? "Pediu a conta" : rotulo[m.status]}</span>
       <button class="btn-icone comanda__fechar-painel" id="voltarMesas" aria-label="Voltar">${icone("fechar")}</button>
@@ -276,16 +280,37 @@ function abrirLancamento(mesa) {
   let ajustando = null;            // produto com o painel "Ajustar" aberto
   const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
   let categoria = dados.categorias[0].id;
+  /* Mesa sem comanda (o cliente não usou o QR): antes dos itens, o garçom anota o NOME
+     (obrigatório) e o celular (opcional). Fica só nesta comanda: não vira cadastro de cliente. */
+  const cliente = { nome: "", telefone: "" };
+  let etapa = mesa.comanda?.nome ? "itens" : "nome";
+  const nomeValido = () => cliente.nome.trim().length >= 2;
+  const telDigitos = () => cliente.telefone.replace(/\D/g, "");
+  const telValido = () => !telDigitos() || [10, 11].includes(telDigitos().length);
 
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--centro";
   document.body.appendChild(camada);
 
-  function render() {
-    const qtdTotal = Object.values(pedido).reduce((s, q) => s + q, 0);
+  function renderNome() {
     camada.innerHTML = `
       <div class="folha lancar">
-        <div class="folha__topo"><h2>Lançar itens · Mesa ${String(mesa.numero).padStart(2, "0")}</h2><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+        <div class="folha__topo"><div class="pilha" style="gap:0"><span class="rotulo">Abrir comanda</span><h2>Mesa ${String(mesa.numero).padStart(2, "0")}</h2></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+        <div class="aviso">${icone("info", "ic--sm")}<span>Pergunte o nome de quem está pedindo. A comanda fica no nome dessa pessoa.</span></div>
+        <div class="campo"><label for="cmdNome">Nome do cliente</label><input id="cmdNome" class="input" placeholder="Ex.: Lucas" maxlength="60" autocomplete="off" value="${esc(cliente.nome)}"></div>
+        <div class="campo"><label for="cmdTel">Celular <span class="fraco">(opcional)</span></label><input id="cmdTel" class="input" inputmode="tel" placeholder="(17) 90000-0000" value="${esc(cliente.telefone)}"><span class="pequeno fraco" id="cmdTelAjuda">Caso precise ligar para o cliente. Não faz cadastro.</span></div>
+        <button class="btn btn--primario btn--bloco" data-continuar ${nomeValido() && telValido() ? "" : "disabled"}>Escolher os itens</button>
+      </div>`;
+    setTimeout(() => camada.querySelector("#cmdNome")?.focus(), 50);
+  }
+
+  function render() {
+    if (etapa === "nome") return renderNome();
+    const qtdTotal = Object.values(pedido).reduce((s, q) => s + q, 0);
+    const nomeComanda = mesa.comanda?.nome || cliente.nome.trim();
+    camada.innerHTML = `
+      <div class="folha lancar">
+        <div class="folha__topo"><div class="pilha" style="gap:0"><h2>Lançar itens · Mesa ${String(mesa.numero).padStart(2, "0")}</h2>${nomeComanda ? `<span class="pequeno suave">Comanda de ${esc(nomeComanda)}${!mesa.comanda ? ` · <button class="link pequeno" data-trocar-nome>trocar</button>` : ""}</span>` : ""}</div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
         <nav class="abas">${dados.categorias.map((c) => `<button class="aba ${c.id === categoria ? "ativo" : ""}" data-cat="${c.id}">${c.nome}</button>`).join("")}</nav>
         <div class="lancar__lista">
           ${dados.produtos.filter((p) => p.cat === categoria && !p.esgotado).map((p) => `
@@ -309,11 +334,18 @@ function abrirLancamento(mesa) {
   render();
 
   camada.addEventListener("input", (e) => {
+    if (e.target.id === "cmdNome" || e.target.id === "cmdTel") {
+      cliente[e.target.id === "cmdNome" ? "nome" : "telefone"] = e.target.value;
+      camada.querySelector("[data-continuar]").disabled = !(nomeValido() && telValido());
+      return;
+    }
     const o = e.target.closest("[data-obs-item]");
     if (o) (ajustes[o.dataset.obsItem] ||= { sem: [], obs: "" }).obs = o.value; // guarda sem redesenhar (não perde o foco)
   });
   camada.addEventListener("click", async (e) => {
     if (e.target === camada || e.target.closest("[data-fechar]")) return camada.remove();
+    if (e.target.closest("[data-continuar]")) { etapa = "itens"; return render(); }
+    if (e.target.closest("[data-trocar-nome]")) { etapa = "nome"; return render(); }
     const cat = e.target.closest("[data-cat]");
     if (cat) { categoria = cat.dataset.cat; return render(); }
     const q = e.target.closest("[data-q]");
@@ -335,7 +367,7 @@ function abrirLancamento(mesa) {
     if (e.target.closest("[data-enviar]")) {
       const itens = Object.entries(pedido).filter(([, qtd]) => qtd > 0)
         .map(([id, qtd]) => ({ id: Number(id), qtd, sem: ajustes[id]?.sem || [], obs: ajustes[id]?.obs || "" }));
-      await comandas.lancar(mesa.numero, itens);
+      await comandas.lancar(mesa.numero, itens, mesa.comanda?.nome ? {} : { nome: cliente.nome.trim(), telefone: telDigitos() });
       camada.remove();
       atualizarTudo();
       toast(`Pedido da mesa ${mesa.numero} enviado para a cozinha`, "chama");
