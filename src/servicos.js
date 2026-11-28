@@ -610,25 +610,59 @@ async function statusRodada(mesa, indice, status, perfil) {
  * Pode tirar só parte da quantidade (ex.: 1 de 3 refris). Se a mesa ficar sem nada, a comanda é encerrada sem conta.
  */
 async function tirarItemComanda(mesa, rodadaI, itemI, { qtd, motivo }, por) {
-  const porque = texto(motivo, 200);
-  if (!porque) falhar(400, 'Escreva o motivo.');
-  return db.tx(async (c) => {
-    await exigirCaixa(c);
-    const linha = await comandaAberta(c, Number(mesa));
-    if (!linha) falhar(404, `A ${mesaTexto(mesa)} não tem comanda aberta.`);
-    const d = linha.dados;
+  return mexerNaComanda(mesa, motivo, por, (d) => {
     const r = d.rodadas[Number(rodadaI)];
     const item = r?.itens[Number(itemI)];
     if (!item) falhar(409, 'Esse item já mudou em outro aparelho. A tela vai atualizar.');
     const q = qtd == null ? item.qtd : parseInt(qtd, 10);
     if (!(q >= 1 && q <= item.qtd)) falhar(400, `Escolha de 1 a ${item.qtd}.`);
-    (d.cancelamentos ||= []).push({ em: Date.now(), por, motivo: porque, rodada: Number(rodadaI) + 1, statusRodada: r.status, item: { ...item, qtd: q } });
+    const tirados = [{ rodada: Number(rodadaI) + 1, statusRodada: r.status, item: { ...item, qtd: q } }];
     if (q === item.qtd) r.itens.splice(Number(itemI), 1); else item.qtd -= q;
     if (!r.itens.length) d.rodadas.splice(Number(rodadaI), 1);
+    return tirados;
+  });
+}
+
+/** Cancela um pedido inteiro da mesa (uma rodada), com motivo. Os itens ficam em "Tirados da conta". */
+async function cancelarRodada(mesa, rodadaI, { motivo }, por) {
+  return mexerNaComanda(mesa, motivo, por, (d) => {
+    const i = Number(rodadaI);
+    const r = d.rodadas[i];
+    if (!r) falhar(409, 'Esse pedido da mesa já mudou em outro aparelho. A tela vai atualizar.');
+    d.rodadas.splice(i, 1);
+    return r.itens.map((item) => ({ rodada: i + 1, statusRodada: r.status, pedidoInteiro: true, item: { ...item } }));
+  });
+}
+
+/** Cancela a comanda inteira (ex.: aberta por engano): todos os itens saem e a mesa fica livre, sem venda. */
+async function cancelarComanda(mesa, { motivo }, por) {
+  return mexerNaComanda(mesa, motivo, por, (d) => {
+    const itens = d.rodadas.flatMap((r, i) => r.itens.map((item) => ({ rodada: i + 1, statusRodada: r.status, comandaInteira: true, item: { ...item } })));
+    d.rodadas = [];
+    return itens;
+  });
+}
+
+/**
+ * Tira itens da comanda aberta (um item, um pedido ou tudo). Só atendente e administrador, com motivo.
+ * Não mexe em dinheiro (a mesa ainda não pagou), por isso funciona mesmo com o caixa fechado, como cancelar pedido.
+ * Nada some: fica em "cancelamentos" com quem, quando e por quê. Se a mesa ficar sem nada, ela é liberada sem conta.
+ */
+async function mexerNaComanda(mesa, motivo, por, tirar) {
+  const porque = texto(motivo, 200);
+  if (!porque) falhar(400, 'Escreva o motivo.');
+  return db.tx(async (c) => {
+    const linha = await comandaAberta(c, Number(mesa));
+    if (!linha) falhar(404, `A ${mesaTexto(mesa)} não tem comanda aberta.`);
+    const d = linha.dados;
+    const em = Date.now();
+    const tirados = tirar(d);
+    (d.cancelamentos ||= []).push(...tirados.map((t) => ({ em, por, motivo: porque, ...t })));
     const total = arred(d.rodadas.reduce((s, x) => s + somaItens(x.itens), 0));
     if (!d.rodadas.length) {
       /* Mesa ficou sem nada: libera sem conta (fica guardada como cancelada, não entra em vendas) */
-      d.cancelada = { em: Date.now(), por };
+      d.cancelada = { em, por, motivo: porque };
+      d.pediuConta = false;
       await c.query('UPDATE comandas SET aberta = false, fechada_em = now(), dados = $2, total = 0 WHERE id = $1', [linha.id, d]);
       return { liberada: true };
     }
@@ -942,6 +976,6 @@ module.exports = {
   mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe,
   abrirCaixa, juntarCaixa, movimentoCaixa, corrigirMovimento, redividirComanda, fecharCaixa, trocoBolsa, fecharBolsa,
   criarPedido, avancarPedido, cancelarPedido, sairParaEntrega, concluirEntrega,
-  lancarNaComanda, statusRodada, pedirConta, fecharComanda, tirarItemComanda,
+  lancarNaComanda, statusRodada, pedirConta, fecharComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
   buscarCliente, salvarCliente,
 };

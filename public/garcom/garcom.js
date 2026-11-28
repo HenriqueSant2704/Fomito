@@ -189,9 +189,6 @@ function abrirTirarItem(mesa, ri, ii) {
     campo.oninput = () => { escolha.motivo = campo.value; $("[data-ok]", camada).disabled = !campo.value.trim(); };
   };
   render();
-  camada.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && etapa === "nome" && nomeValido() && telValido()) { etapa = "itens"; render(); }
-  });
   camada.addEventListener("click", async (e) => {
     if (e.target === camada || e.target.closest("[data-fechar]")) return fechar();
     const q = e.target.closest("[data-q]");
@@ -233,6 +230,7 @@ function renderComanda() {
                 </div>`;
             }).join("")}
             ${r.status === "pronto" ? `<button class="btn btn--sucesso btn--sm" data-servir="${i}">${icone("check", "ic--sm")} Marcar como servido</button>` : ""}
+            ${podeTirar ? `<button class="link pequeno cancelar-rodada" data-cancelar-rodada="${i}">${c.rodadas.length > 1 ? `Cancelar o ${i + 1}º pedido` : "Cancelar este pedido"}</button>` : ""}
           </div>`;
       }).join("")
     : `<div class="comanda__vazia"><span class="vazio__icone">${icone("pedidos", "ic--lg")}</span><p class="suave">Mesa livre.<br>A comanda abre quando o cliente pede pelo QR Code ou quando você lança o primeiro pedido.</p></div>`;
@@ -252,6 +250,7 @@ function renderComanda() {
     <div class="comanda__itens">${itensHtml}</div>
     <div class="comanda__rodape">
       <div class="entre"><span class="forte">Total da mesa</span><span class="preco comanda__total">${moeda(totalMesa(m))}</span></div>
+      ${podeTirar && c ? `<button class="link pequeno cancelar-comanda" data-cancelar-comanda>${icone("lixo", "ic--sm")} Cancelar a comanda (aberta por engano)</button>` : ""}
       <div class="comanda__acoes">
         <button class="btn btn--contorno" id="btnLancar">${icone("mais", "ic--sm")} Lançar itens</button>
         <button class="btn btn--primario" id="btnFechar" ${c ? "" : "disabled"}>Fechar conta</button>
@@ -263,6 +262,14 @@ function renderComanda() {
   $("#btnFechar").onclick = () => Fomito.turno.conferir() && abrirFechamento(m);
   $("#voltarMesas").onclick = () => painel.classList.remove("aberta");
   painel.onclick = async (e) => {
+    const cancelarRodada = e.target.closest("[data-cancelar-rodada]");
+    const cancelarTudo = e.target.closest("[data-cancelar-comanda]");
+    if (cancelarRodada || cancelarTudo) {
+      const r = await comandas.cancelar({ mesa: m.numero, rodada: cancelarRodada ? Number(cancelarRodada.dataset.cancelarRodada) : null });
+      if (!r) return;
+      atualizarTudo();
+      return toast(r.liberada ? `Mesa ${m.numero} liberada: a comanda foi cancelada` : `Pedido da mesa ${m.numero} cancelado`, "check");
+    }
     const tirar = e.target.closest("[data-tirar-item]");
     if (tirar) { const [ri, ii] = tirar.dataset.tirarItem.split(":").map(Number); return abrirTirarItem(m, ri, ii); }
     const servir = e.target.closest("[data-servir]");
@@ -332,6 +339,11 @@ function abrirLancamento(mesa) {
       </div>`;
   }
   render();
+
+  /* Enter no "Abrir comanda" passa para os itens (se o nome e o celular estiverem certos) */
+  camada.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && etapa === "nome" && nomeValido() && telValido()) { e.preventDefault(); etapa = "itens"; render(); }
+  });
 
   camada.addEventListener("input", (e) => {
     if (e.target.id === "cmdNome" || e.target.id === "cmdTel") {
