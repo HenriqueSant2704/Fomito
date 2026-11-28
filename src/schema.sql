@@ -111,6 +111,10 @@ CREATE TABLE IF NOT EXISTS convenio_pagamentos (
   em        timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS convenio_pag_tel ON convenio_pagamentos (telefone);
+-- Ajuste 68: dinheiro entregue e troco (vão no comprovante do WhatsApp) e quando o comprovante foi enviado
+ALTER TABLE convenio_pagamentos ADD COLUMN IF NOT EXISTS recebido numeric(10,2);
+ALTER TABLE convenio_pagamentos ADD COLUMN IF NOT EXISTS troco numeric(10,2);
+ALTER TABLE convenio_pagamentos ADD COLUMN IF NOT EXISTS comprovante_em timestamptz;
 
 -- Gestão de clientes: quando a loja mandou a mensagem de "sentimos sua falta" (para não repetir)
 ALTER TABLE clientes ADD COLUMN IF NOT EXISTS contato jsonb;

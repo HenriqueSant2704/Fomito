@@ -953,9 +953,19 @@ function previaApp(m) {
 }
 
 /* --- Aba: WhatsApp (conexão pelo QR Code e mensagens automáticas) --- */
+/* Dados de exemplo das prévias das mensagens ({comprovante}: o do convênio, que o sistema monta com os valores reais) */
+const exemploMensagem = () => ({
+  nome: "Ana", pedido: 1042, loja: rascunho.marca.nome, total: moeda(69.9), previsao: dados.lanchonete.tempoEntrega,
+  pagamento: "Dinheiro, troco para R$ 100,00", mesa: "Mesa 05", endereco: dados.lanchonete.endereco || "nosso balcão", motivo: "Produto esgotado: X-Burguer",
+  comprovante: ["*COMPROVANTE DE PAGAMENTO · CONVÊNIO*", rascunho.marca.nome, "28/11/2026 às 19:40", "", "Cliente: Ana Souza", "",
+    "*O que estava em aberto*", "• 10/11 · Entrega #1012: R$ 32,00", "   1× X-Burguer, 1× Batata", "• 18/11 · Retirada #1030: R$ 18,00", "   1× X-Salada",
+    "*Total em aberto: R$ 50,00*", "", "*Pagamento*", "Valor pago: R$ 50,00", "Forma: Dinheiro", "Valor entregue: R$ 100,00", "Troco: R$ 50,00", "",
+    "*Convênio quitado. Nada em aberto.* ✅"].join("\n"),
+});
+/* Prévia como no WhatsApp: *texto* em negrito e as quebras de linha (o CSS da .bolha mantém as linhas) */
+const previaWhats = (texto) => Fomito.config.montarMensagem(texto, exemploMensagem()).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\*([^*\n]+)\*/g, "<b>$1</b>");
 function configWhatsApp() {
   const w = rascunho.whatsapp;
-  const exemplo = { nome: "Ana", pedido: 1042, loja: rascunho.marca.nome, total: moeda(69.9), previsao: dados.lanchonete.tempoEntrega, pagamento: "Dinheiro, troco para R$ 100,00", mesa: "Mesa 05", endereco: dados.lanchonete.endereco || "nosso balcão", motivo: "Produto esgotado: X-Burguer" };
   return `
     <div class="duas-colunas">
       <div class="pilha" style="gap:16px">
@@ -975,12 +985,12 @@ function configWhatsApp() {
       </div>
 
       <div class="card painel-card">
-        <div class="pilha" style="gap:2px"><h3>Mensagens automáticas</h3><p class="pequeno suave">Use {nome}, {pedido}, {loja}, {total}, {previsao}, {pagamento}, {mesa}, {endereco} e {motivo} (no cancelado).</p></div>
+        <div class="pilha" style="gap:2px"><h3>Mensagens automáticas</h3><p class="pequeno suave">Use {nome}, {pedido}, {loja}, {total}, {previsao}, {pagamento}, {mesa}, {endereco}, {motivo} (no cancelado) e {comprovante} (no convênio: o sistema monta com os valores reais).</p></div>
         ${Object.entries(w.modelos).map(([id, m]) => `
           <div class="modelo">
             <div class="entre"><span class="forte">${m.titulo}</span><label class="interruptor"><input type="checkbox" data-modelo-ativo="${id}" id="ativo-${id}" ${m.ativo ? "checked" : ""}><span></span></label></div>
-            <textarea class="input" rows="2" data-modelo="${id}" id="modelo-${id}">${m.texto}</textarea>
-            <div class="bolha" id="previa-${id}">${Fomito.config.montarMensagem(m.texto, exemplo)}</div>
+            <textarea class="input" rows="${Math.min(8, Math.max(2, m.texto.split("\n").length + 1))}" data-modelo="${id}" id="modelo-${id}">${m.texto}</textarea>
+            <div class="bolha" id="previa-${id}">${previaWhats(m.texto)}</div>
           </div>`).join("")}
       </div>
     </div>`;
@@ -1460,7 +1470,7 @@ function ligarConfig() {
     if (t.dataset.whats) rascunho.whatsapp[t.dataset.whats] = t.value;
     if (t.dataset.modelo) {
       rascunho.whatsapp.modelos[t.dataset.modelo].texto = t.value;
-      $(`#previa-${t.dataset.modelo}`).textContent = Fomito.config.montarMensagem(t.value, { nome: "Ana", pedido: 1042, loja: rascunho.marca.nome, total: moeda(69.9), previsao: dados.lanchonete.tempoEntrega, pagamento: "Dinheiro, troco para R$ 100,00", mesa: "Mesa 05", endereco: dados.lanchonete.endereco || "nosso balcão" });
+      $(`#previa-${t.dataset.modelo}`).innerHTML = previaWhats(t.value);
     }
     if (t.dataset.loja) {
       rascunhoLoja[t.dataset.loja] = t.value;

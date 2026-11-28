@@ -211,7 +211,7 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
 .modelo textarea { resize: vertical; min-height: 60px; font-size: 13px; }
 .bolha {
   align-self: flex-start; max-width: 92%; position: relative;
-  background: #DCF8C6; color: #111B21; font-size: 13px; line-height: 1.45;
+  background: #DCF8C6; color: #111B21; font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere;
   padding: 8px 10px; border-radius: 10px 10px 10px 2px; box-shadow: 0 1px 1px rgba(0,0,0,.08);
 }
 
@@ -678,6 +678,7 @@ button.tag { cursor: pointer; }
 .extrato-linha { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px dashed var(--borda); }
 .extrato-linha:last-child { border-bottom: 0; }
 .extrato-linha--pago .num { color: var(--verde-escuro); }
+.extrato-linha .ok-texto { color: var(--verde-escuro); display: inline-flex; align-items: center; gap: 4px; }
 
 /* ---------- Gestão de clientes ---------- */
 @media (min-width: 1181px) { .kpis--clientes { grid-template-columns: repeat(5, minmax(0, 1fr)); } }

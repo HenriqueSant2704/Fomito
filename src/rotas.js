@@ -301,6 +301,7 @@ r.put('/convenios/:telefone', admin, ok((req) => s.definirConvenio(req.params.te
 r.post('/convenios/:telefone/receber', balcao, ok((req) => s.receberConvenio(req.params.telefone, req.body, nome(req))));
 r.post('/convenios/:telefone/estornar', admin, ok((req) => s.estornarConvenio(req.params.telefone, req.body, nome(req))));
 r.post('/convenios/:telefone/enviar', balcao, ok((req) => s.enviarExtratoConvenio(req.params.telefone, req.body.texto)));
+r.post('/convenios/:telefone/comprovante/:id', balcao, ok((req) => s.enviarComprovanteConvenio(req.params.telefone, req.params.id, { forcar: true })));
 
 r.post('/caixa/abrir', balcao, ok((req) => s.abrirCaixa(req.body, nome(req))));
 /* Caixa de um dia anterior que não foi fechado: juntar com o de hoje e fechar os dois juntos */

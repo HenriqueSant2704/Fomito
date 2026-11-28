@@ -74,6 +74,11 @@
         "ativo": true,
         "titulo": "Mesa: conta fechada",
         "texto": "Conta da {mesa} fechada: {total}. Obrigado pela visita, {nome}! Volte sempre. 💛"
+      },
+      "convenio_pago": {
+        "ativo": true,
+        "titulo": "Convênio: pagamento recebido",
+        "texto": "Olá, {nome}! Recebemos o pagamento do seu convênio na {loja}. Guarde este comprovante:\n\n{comprovante}\n\nObrigado pela preferência! 💛"
       }
     }
   },

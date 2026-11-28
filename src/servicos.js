@@ -7,6 +7,7 @@ const whatsapp = require('./whatsapp');
 const { erro, falhar, arred, numero, texto, soDigitos, formatarTelefone, separarNumero } = require('./util');
 const { montarItens, somaItens, resumoCaixa, conferirPagamento, bolsasDe } = require('./regras');
 const turno = require('./turno');
+const { montarComprovante } = require('./comprovante-convenio');
 
 const mesaTexto = (n) => `Mesa ${String(n).padStart(2, '0')}`;
 
@@ -1045,7 +1046,7 @@ async function movimentosConvenio(c, tel) {
   const { rows: cmds } = await c.query(
     `SELECT numero, mesa, fechada_em, dados FROM comandas WHERE NOT aberta AND dados->'pagamentos' @> $1::jsonb ORDER BY fechada_em`,
     [JSON.stringify([{ forma: 'convenio', telefone: tel }])]);
-  const { rows: pags } = await c.query('SELECT id, valor, forma, por, obs, em FROM convenio_pagamentos WHERE telefone = $1 ORDER BY em', [tel]);
+  const { rows: pags } = await c.query('SELECT id, valor, forma, por, obs, em, recebido, troco, comprovante_em FROM convenio_pagamentos WHERE telefone = $1 ORDER BY em, id', [tel]);
   const compras = [
     ...peds.map((p) => ({ tipo: 'pedido', num: p.num, em: new Date(p.criado_em).getTime(), valor: Number(p.total), status: p.status,
       descricao: `${p.dados.modo === 'entrega' ? 'Entrega' : p.dados.retirada ? 'Retirada' : 'Balcão'} #${p.num}`,
@@ -1055,7 +1056,9 @@ async function movimentosConvenio(c, tel) {
       descricao: `${mesaTexto(m.mesa)} · comanda #${m.numero}`,
       itens: (m.dados.rodadas || []).flatMap((r) => r.itens.map((i) => `${i.qtd}× ${i.nome}`)) })),
   ].sort((a, b) => a.em - b.em);
-  const pagos = pags.map((p) => ({ tipo: 'pagamento', id: p.id, em: new Date(p.em).getTime(), valor: Number(p.valor), forma: p.forma, por: p.por, obs: p.obs || '' }));
+  const pagos = pags.map((p) => ({ tipo: 'pagamento', id: p.id, em: new Date(p.em).getTime(), valor: Number(p.valor), forma: p.forma, por: p.por, obs: p.obs || '',
+    ...(p.recebido != null ? { recebido: Number(p.recebido), troco: Number(p.troco || 0) } : {}),
+    comprovanteEm: p.comprovante_em ? new Date(p.comprovante_em).getTime() : null }));
   const devido = arred(compras.reduce((s, x) => s + x.valor, 0) - pagos.reduce((s, x) => s + x.valor, 0));
   return { compras, pagos, devido };
 }
@@ -1129,7 +1132,7 @@ async function extratoConvenio(telefone) {
 /** Recebe o pagamento do convênio: baixa o que ele deve e o dinheiro entra no caixa aberto */
 async function receberConvenio(telefone, { valor, forma, recebido, obs }, por) {
   const tel = soDigitos(telefone);
-  return db.tx(async (c) => {
+  const feito = await db.tx(async (c) => {
     const caixa = await caixaAberto(c, true);
     if (!caixa) falhar(409, CAIXA_FECHADO);
     const { rows: [cli] } = await c.query('SELECT nome, convenio FROM clientes WHERE telefone = $1 FOR UPDATE', [tel]);
@@ -1137,10 +1140,50 @@ async function receberConvenio(telefone, { valor, forma, recebido, obs }, por) {
     const { devido } = await movimentosConvenio(c, tel);
     const pagamento = conferirPagamento({ forma, valor, recebido });
     if (pagamento.valor > devido + 0.005) falhar(400, `O cliente deve ${devido.toFixed(2).replace('.', ',')}. Não dá para receber mais que isso.`);
-    await c.query('INSERT INTO convenio_pagamentos (telefone, valor, forma, por, obs) VALUES ($1, $2, $3, $4, $5)', [tel, pagamento.valor, pagamento.forma, por, texto(obs, 200)]);
+    const { rows: [novo] } = await c.query('INSERT INTO convenio_pagamentos (telefone, valor, forma, por, obs, recebido, troco) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id',
+      [tel, pagamento.valor, pagamento.forma, por, texto(obs, 200), pagamento.recebido ?? null, pagamento.troco ?? null]);
     await registrar(c, caixa, { tipo: 'convenio', telefone: tel, ref: `Convênio · ${cli.nome}`, ...pagamento, por });
-    return { devido: arred(devido - pagamento.valor), ...pagamento };
+    return { id: novo.id, devido: arred(devido - pagamento.valor), ...pagamento };
   });
+  /* Comprovante no WhatsApp do cliente (depois de gravar: se o WhatsApp falhar, o pagamento continua valendo) */
+  const w = await whatsapp.status();
+  const vaiEnviar = !!((w.conectado || process.env.WHATSAPP_SIMULAR === '1') && loja.obter().config.whatsapp.modelos.convenio_pago?.ativo);
+  if (vaiEnviar) enviarComprovanteConvenio(tel, feito.id).catch((err) => console.error(`WhatsApp (comprovante do convênio ${tel}):`, err.message));
+  return { ...feito, comprovante: vaiEnviar ? 'enviando' : 'desligado' };
+}
+
+/** Texto do comprovante de um pagamento do convênio (com os valores do banco) */
+async function textoComprovanteConvenio(c, tel, id) {
+  const { rows: [cli] } = await c.query('SELECT nome, convenio FROM clientes WHERE telefone = $1', [tel]);
+  if (!cli?.convenio) falhar(404, 'Esse cliente não tem convênio.');
+  const { compras, pagos } = await movimentosConvenio(c, tel);
+  const pagamento = pagos.find((p) => p.id === Number(id));
+  if (!pagamento) falhar(404, 'Pagamento não encontrado.');
+  const { texto: comprovante } = montarComprovante({ loja: loja.obter().config.marca.nome, nome: cli.nome, empresa: cli.convenio.empresa, compras, pagos, pagamento });
+  return { nome: cli.nome, comprovante };
+}
+
+/**
+ * Manda o comprovante do pagamento no WhatsApp do cliente. Sozinho ao receber (se o modelo estiver ligado)
+ * ou pelo botão do extrato (manda mesmo com o modelo desligado). Um envio por pagamento a cada minuto.
+ */
+const ultimoComprovante = new Map();
+async function enviarComprovanteConvenio(telefone, id, { forcar = false } = {}) {
+  const tel = soDigitos(telefone);
+  const chave = `${tel}:${id}`;
+  const desde = Date.now() - (ultimoComprovante.get(chave) || 0);
+  if (desde < ESPERA_EXTRATO) falhar(429, `O comprovante já foi enviado agora há pouco. Espere ${Math.ceil((ESPERA_EXTRATO - desde) / 1000)} segundos para mandar de novo.`);
+  ultimoComprovante.set(chave, Date.now());
+  try {
+    const { nome, comprovante } = await textoComprovanteConvenio(db, tel, id);
+    const foi = await whatsapp.enviarModelo('convenio_pago', tel, { nome: String(nome || '').split(' ')[0] || 'tudo bem', comprovante }, { forcar });
+    if (!foi) { ultimoComprovante.delete(chave); return { ok: false }; }
+    await db.query('UPDATE convenio_pagamentos SET comprovante_em = now() WHERE id = $1', [id]);
+    return { ok: true };
+  } catch (err) {
+    ultimoComprovante.delete(chave);
+    throw err;
+  }
 }
 
 /**
@@ -1189,7 +1232,7 @@ async function enviarExtratoConvenio(telefone, textoExtrato) {
 
 module.exports = {
   fechamentoCompleto,
-  definirConvenio, listarConvenios, extratoConvenio, receberConvenio, enviarExtratoConvenio, estornarConvenio,
+  definirConvenio, listarConvenios, extratoConvenio, receberConvenio, enviarExtratoConvenio, estornarConvenio, enviarComprovanteConvenio, textoComprovanteConvenio,
   mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe,
   abrirCaixa, juntarCaixa, movimentoCaixa, corrigirMovimento, redividirComanda, fecharCaixa, trocoBolsa, fecharBolsa,
   criarPedido, avancarPedido, cancelarPedido, sairParaEntrega, concluirEntrega,

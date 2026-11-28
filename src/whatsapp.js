@@ -210,6 +210,20 @@ async function avisar(pedido, tipo) {
   }
 }
 
+/**
+ * Manda uma mensagem de um modelo (ex.: comprovante do convênio) com os dados já prontos.
+ * Volta false quando o modelo está desligado (a não ser que a loja mande na mão: forcar).
+ */
+async function enviarModelo(tipo, telefone, dados, { forcar = false } = {}) {
+  const { config } = loja.obter();
+  const modelo = config.whatsapp.modelos[tipo];
+  if (!modelo || (!modelo.ativo && !forcar)) return false;
+  /* O comprovante do convênio vai sempre: se tiraram o {comprovante} do texto, entra no fim */
+  const texto = tipo === 'convenio_pago' && !modelo.texto.includes('{comprovante}') ? `${modelo.texto}\n\n{comprovante}` : modelo.texto;
+  await enviar(telefone, montar(texto, { loja: config.marca.nome, ...dados }));
+  return true;
+}
+
 /** Mensagem de teste do painel (Configurações → WhatsApp) */
 async function testar(numero) {
   const { config } = loja.obter();
@@ -226,4 +240,4 @@ async function iniciar() {
   } catch (err) { falhou(err); }
 }
 
-module.exports = { enviarTexto: (telefone, texto) => enviar(telefone, texto), avisar, conectar, desconectar, testar, iniciar, status: async () => info() };
+module.exports = { enviarTexto: (telefone, texto) => enviar(telefone, texto), avisar, enviarModelo, conectar, desconectar, testar, iniciar, status: async () => info() };
