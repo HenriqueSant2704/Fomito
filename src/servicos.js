@@ -889,45 +889,74 @@ async function buscarCliente(telefone) {
   return { telefone: tel, nome: rows[0].nome, enderecos: rows[0].enderecos.map(limparEndereco), convenio: !!rows[0].convenio?.ativo };
 }
 
-/* ---------- Entrar como cliente (janelinha "Quem é você?", ajuste 66) ---------- */
-/* Nome sem acento, minúsculo, em palavras: "José  Antônio" → ["jose", "antonio"] */
-const palavrasDoNome = (n) => String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(' ').filter((p) => p.length >= 2);
-/** O nome digitado bate com o do cadastro? Basta uma palavra igual (ex.: "Miguel" para "Miguel Henrique Santana"),
-    ou o começo dela com 3 letras ou mais ("Migu"). Assim ninguém entra num número cadastrado só sabendo o número. */
-function nomeConfere(digitado, cadastrado) {
-  const a = palavrasDoNome(digitado);
-  const b = palavrasDoNome(cadastrado);
-  return a.some((x) => b.some((y) => x === y || (x.length >= 3 && y.startsWith(x)) || (y.length >= 3 && x.startsWith(y))));
-}
-const ERROS_NOME = 5;
-const errosEntrada = new Map(); // celular → { n, ate }: nomes errados seguidos (zera em 15 min)
-
-/**
- * Cliente se identifica com o celular e o nome.
- * Celular novo: cria o cadastro com o nome. Celular cadastrado: o nome precisa bater com o do cadastro.
- * Devolve o cadastro (para abrir a sessão de 30 minutos).
- */
+/* ---------- Entrar como cliente (janelinha "Quem é você?", ajuste 66) ----------
+   Primeiro só o celular. Cadastrado: entra direto, com o nome do cadastro.
+   Novo: "Vamos fazer seu cadastro rapidinho" pede o nome e cria o cadastro (vai para Clientes do painel).
+   (Decisão do Miguel, 28/11: sem código no WhatsApp para entrar; o código vale para TROCAR o celular.) */
 async function entrarCliente({ telefone, nome }) {
   const tel = soDigitos(telefone);
   if (tel.length < 10 || tel.length > 11) falhar(400, 'Digite o celular com DDD.');
-  const n = texto(nome, 80);
-  if (n.length < 2) falhar(400, 'Digite seu nome.');
-  const tentativa = errosEntrada.get(tel);
-  if (tentativa && tentativa.ate < Date.now()) errosEntrada.delete(tel);
-  if ((errosEntrada.get(tel)?.n || 0) >= ERROS_NOME) falhar(429, 'Muitas tentativas com este celular. Espere alguns minutos ou fale com a loja.');
   const { rows } = await db.query('SELECT * FROM clientes WHERE telefone = $1', [tel]);
-  if (rows[0]) {
-    if (!nomeConfere(n, rows[0].nome)) {
-      errosEntrada.set(tel, { n: (errosEntrada.get(tel)?.n || 0) + 1, ate: Date.now() + 15 * 60 * 1000 });
-      falhar(403, 'Este celular já tem cadastro com outro nome. Digite o nome que você usou no primeiro pedido.');
-    }
-    errosEntrada.delete(tel);
-    return { cliente: rows[0], novo: false };
-  }
-  if (palavrasDoNome(n).length === 0) falhar(400, 'Digite seu nome.');
+  if (rows[0]) return { cliente: rows[0], novo: false };
+  const n = texto(nome, 80);
+  if (!n) return { precisaNome: true }; // celular novo: a janelinha pede o nome
+  if (n.length < 2 || !/[A-Za-zÀ-ÿ]{2}/.test(n)) falhar(400, 'Digite seu nome.');
   const { rows: [criado] } = await db.query(
     'INSERT INTO clientes (telefone, nome) VALUES ($1, $2) ON CONFLICT (telefone) DO UPDATE SET telefone = EXCLUDED.telefone RETURNING *', [tel, n]);
   return { cliente: criado, novo: true };
+}
+
+/** Perfil do cliente: trocar o nome */
+async function trocarNomeCliente(tel, nome) {
+  const n = texto(nome, 80);
+  if (n.length < 2 || !/[A-Za-zÀ-ÿ]{2}/.test(n)) falhar(400, 'Digite seu nome.');
+  const { rows } = await db.query('UPDATE clientes SET nome = $2 WHERE telefone = $1 RETURNING *', [tel, n]);
+  if (!rows[0]) falhar(404, 'Cadastro não encontrado.');
+  return rows[0];
+}
+
+/* Trocar o celular (WhatsApp) da conta: manda um código de 4 números para o NÚMERO NOVO e só troca
+   depois que a pessoa digita o código. Os códigos ficam na memória por 10 minutos. */
+const codigosTroca = new Map(); // celular atual → { novo, codigo, ate, erros }
+async function pedirCodigoTroca(tel, novoTelefone) {
+  const novo = soDigitos(novoTelefone);
+  if (novo.length < 10 || novo.length > 11) falhar(400, 'Digite o celular novo com DDD.');
+  if (novo === tel) falhar(400, 'Esse já é o seu celular.');
+  const { rows } = await db.query('SELECT 1 FROM clientes WHERE telefone = $1', [novo]);
+  if (rows[0]) falhar(409, 'Esse celular já tem outro cadastro na loja. Use outro número ou fale com a loja.');
+  const atual = codigosTroca.get(tel);
+  if (atual && atual.novo === novo && atual.enviadoEm > Date.now() - 45000) falhar(429, 'Espere alguns segundos para pedir outro código.');
+  const codigo = String(crypto.randomInt(0, 10000)).padStart(4, '0');
+  const { config } = loja.obter();
+  await whatsapp.enviarTexto(novo, `${config.marca.nome}: seu código para confirmar este WhatsApp é *${codigo}*. Se não foi você, ignore esta mensagem.`)
+    .catch((err) => falhar(err.status === 400 ? 400 : 503, err.status === 400 ? err.message : 'Não consegui mandar o código agora (WhatsApp da loja fora do ar). Tente mais tarde.'));
+  codigosTroca.set(tel, { novo, codigo, ate: Date.now() + 10 * 60 * 1000, erros: 0, enviadoEm: Date.now() });
+  return { enviadoPara: formatarTelefone(novo) };
+}
+async function confirmarTrocaTelefone(tel, codigo) {
+  const p = codigosTroca.get(tel);
+  if (!p || p.ate < Date.now()) { codigosTroca.delete(tel); falhar(400, 'O código venceu. Peça um novo.'); }
+  if (String(codigo || '').replace(/\D/g, '') !== p.codigo) {
+    if (++p.erros >= 5) { codigosTroca.delete(tel); falhar(429, 'Código errado muitas vezes. Peça um novo.'); }
+    falhar(400, 'Código errado. Confira a mensagem no WhatsApp.');
+  }
+  codigosTroca.delete(tel);
+  const novo = p.novo;
+  return db.tx(async (c) => {
+    const { rows: ja } = await c.query('SELECT 1 FROM clientes WHERE telefone = $1', [novo]);
+    if (ja[0]) falhar(409, 'Esse celular já tem outro cadastro na loja.');
+    const { rows: [cli] } = await c.query('UPDATE clientes SET telefone = $2 WHERE telefone = $1 RETURNING *', [tel, novo]);
+    if (!cli) falhar(404, 'Cadastro não encontrado.');
+    /* O histórico acompanha o número novo: pedidos, convênio e os pedidos feitos na mesa */
+    await c.query("UPDATE pedidos SET telefone = $2, dados = jsonb_set(dados, '{telefone}', to_jsonb($3::text)) WHERE telefone = $1", [tel, novo, formatarTelefone(novo)]);
+    await c.query('UPDATE convenio_pagamentos SET telefone = $2 WHERE telefone = $1', [tel, novo]);
+    const { rows: cms } = await c.query("SELECT id, dados FROM comandas WHERE dados->'rodadas' @> jsonb_build_array(jsonb_build_object('telefone', $1::text))", [tel]);
+    for (const cm of cms) {
+      cm.dados.rodadas.forEach((r) => { if (r.telefone === tel) r.telefone = novo; });
+      await c.query('UPDATE comandas SET dados = $2 WHERE id = $1', [cm.id, cm.dados]);
+    }
+    return cli;
+  });
 }
 
 /** O cadastro como o celular do cliente vê (sem os aparelhos de cada endereço) */
@@ -1165,5 +1194,5 @@ module.exports = {
   abrirCaixa, juntarCaixa, movimentoCaixa, corrigirMovimento, redividirComanda, fecharCaixa, trocoBolsa, fecharBolsa,
   criarPedido, avancarPedido, cancelarPedido, sairParaEntrega, concluirEntrega,
   lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
-  buscarCliente, salvarCliente, entrarCliente, clienteParaTela,
+  buscarCliente, salvarCliente, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone,
 };

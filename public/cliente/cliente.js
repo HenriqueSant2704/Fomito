@@ -1494,19 +1494,20 @@ document.addEventListener("fomito:loja", () => {
 
 /* ---------- 9. QUEM É VOCÊ? (identificação rápida pelo celular, ajuste 66) ----------
    O cliente não cai numa tela de login: ele vê o cardápio primeiro. Se não estiver identificado,
-   8 segundos depois aparece a janelinha "Quem é você?" (celular + nome). Ao finalizar uma entrega
-   ou retirada sem estar identificado, ela abre na hora (o servidor também confere).
-   A identificação vale 30 minutos (cookie do servidor); depois pede de novo.
-   Celular já cadastrado: o nome precisa bater com o do cadastro. Celular novo: cria o cadastro. */
+   8 segundos depois aparece a janelinha "Quem é você?". Ao finalizar uma entrega ou retirada
+   sem estar identificado, ela abre na hora (o servidor também confere).
+   Passo 1: só o celular. Já tem cadastro: entra direto ("Olá, Miguel!").
+   Passo 2 (celular novo): "Vamos fazer seu cadastro rapidinho" pede só o nome.
+   A identificação vale 30 minutos (cookie do servidor); depois pede de novo. */
 const ESPERA_IDENTIFICAR = 8000;
 let janelaAberta = null; // a janelinha aberta (Promise), para não abrir duas
 
 const TEXTOS_ENTRADA = {
-  chegada: { titulo: "Olá! Que bom ter você aqui", texto: "Diga quem é você para acompanhar seus pedidos e já ter seus endereços na hora de pedir. Leva 5 segundos.", fechar: "Agora não" },
-  finalizar: { titulo: "Quase lá! Quem é você?", texto: "Para finalizar, precisamos saber quem está pedindo. Com o celular e o nome, seus endereços aparecem aqui.", fechar: "Voltar" },
-  expirou: { titulo: "Entre de novo", texto: "Sua identificação dura 30 minutos e terminou. Confirme o celular e o nome para continuar.", fechar: "Voltar" },
+  chegada: { titulo: "Olá! Que bom ter você aqui", texto: "Digite seu celular para acompanhar seus pedidos e já ter seus endereços na hora de pedir.", fechar: "Agora não" },
+  finalizar: { titulo: "Quase lá! Quem é você?", texto: "Para finalizar, digite seu celular. Se você já pediu aqui, seus dados e endereços aparecem na hora.", fechar: "Voltar" },
+  expirou: { titulo: "Entre de novo", texto: "Sua identificação dura 30 minutos e terminou. Digite o celular para continuar.", fechar: "Voltar" },
   mesa: { titulo: "Entrar com o celular", texto: "Avisamos no WhatsApp quando o seu pedido ficar pronto, e ele fica salvo em Meus pedidos.", fechar: "Agora não" },
-  pedidos: { titulo: "Ver meus pedidos", texto: "Entre com o celular e o nome para ver todos os seus pedidos, de qualquer aparelho.", fechar: "Agora não" },
+  pedidos: { titulo: "Ver meus pedidos", texto: "Digite seu celular para ver todos os seus pedidos, de qualquer aparelho.", fechar: "Agora não" },
 };
 
 /** Abre a janelinha "Quem é você?". Resolve true se entrou, false se fechou. */
@@ -1523,13 +1524,16 @@ function pedirIdentificacao(motivo = "chegada") {
         <button type="button" class="btn-icone entrada__fechar" data-fechar-entrada aria-label="Fechar">${icone("fechar")}</button>
         <div class="entrada__marca">${Fomito.config.simbolo(marca)}</div>
         <div class="entrada__cabeca">
-          <h2>${t.titulo}</h2>
-          <p class="suave">${t.texto}</p>
+          <h2 data-titulo>${t.titulo}</h2>
+          <p class="suave" data-texto>${t.texto}</p>
         </div>
-        <div class="campo"><label for="entTel">Seu celular</label><input id="entTel" class="input input--grande" inputmode="tel" autocomplete="tel" placeholder="(11) 90000-0000" maxlength="15"></div>
-        <div class="campo"><label for="entNome">Seu nome</label><input id="entNome" class="input input--grande" autocomplete="name" placeholder="Nome e sobrenome" maxlength="80"><span class="pequeno fraco">Já pediu aqui? Use o mesmo nome do seu cadastro.</span></div>
+        <div class="campo" data-passo-tel><label for="entTel">Seu celular (WhatsApp)</label><input id="entTel" class="input input--grande" inputmode="tel" autocomplete="tel" placeholder="(11) 90000-0000" maxlength="15"></div>
+        <div class="entrada__novo" data-passo-nome hidden>
+          <div class="entrada__tel-escolhido"><span data-tel-escolhido></span><button type="button" class="link" data-outro-tel>Trocar</button></div>
+          <div class="campo"><label for="entNome">Seu nome</label><input id="entNome" class="input input--grande" autocomplete="name" placeholder="Nome e sobrenome" maxlength="80"></div>
+        </div>
         <p class="form-erro" hidden></p>
-        <button type="submit" class="btn btn--primario btn--bloco entrada__entrar">Entrar ${icone("seta", "ic--sm")}</button>
+        <button type="submit" class="btn btn--primario btn--bloco entrada__entrar"><span data-botao>Continuar</span> ${icone("seta", "ic--sm")}</button>
         <button type="button" class="link entrada__depois" data-fechar-entrada>${t.fechar}</button>
         <p class="entrada__seguro">${icone("cadeado", "ic--sm")}<span>Sem senha. Seus dados ficam só com ${comandas.esc(marca.nome || "a loja")}, e você fica conectado por 30 minutos neste aparelho.</span></p>
       </form>`;
@@ -1538,21 +1542,37 @@ function pedirIdentificacao(motivo = "chegada") {
     const tel = form.querySelector("#entTel");
     const nome = form.querySelector("#entNome");
     const erro = form.querySelector(".form-erro");
+    let passo = "tel";
+    const irPasso = (novo) => {
+      passo = novo;
+      form.querySelector("[data-passo-tel]").hidden = novo !== "tel";
+      form.querySelector("[data-passo-nome]").hidden = novo !== "nome";
+      form.querySelector("[data-titulo]").textContent = novo === "nome" ? "Vamos fazer seu cadastro rapidinho" : t.titulo;
+      form.querySelector("[data-texto]").textContent = novo === "nome" ? "É a sua primeira vez por aqui. Só falta o seu nome." : t.texto;
+      form.querySelector("[data-botao]").textContent = novo === "nome" ? "Criar cadastro e entrar" : "Continuar";
+      form.querySelector("[data-tel-escolhido]").textContent = clientes.formatarTelefone(tel.value);
+      erro.hidden = true;
+      setTimeout(() => (novo === "nome" ? nome : tel).focus(), 40);
+    };
     const fechar = (ok) => { document.removeEventListener("keydown", tecla, true); camada.classList.add("entrada--saindo"); setTimeout(() => camada.remove(), 180); janelaAberta = null; resolver(ok); };
     const tecla = (e) => { if (e.key === "Escape") { e.stopPropagation(); fechar(false); } };
     document.addEventListener("keydown", tecla, true);
-    camada.addEventListener("click", (e) => { if (e.target === camada || e.target.closest("[data-fechar-entrada]")) fechar(false); });
-    tel.addEventListener("input", () => { tel.value = clientes.formatarTelefone(tel.value); erro.hidden = true; if (clientes.soDigitos(tel.value).length === 11) nome.focus(); });
+    camada.addEventListener("click", (e) => {
+      if (e.target === camada || e.target.closest("[data-fechar-entrada]")) fechar(false);
+      if (e.target.closest("[data-outro-tel]")) irPasso("tel");
+    });
+    tel.addEventListener("input", () => { tel.value = clientes.formatarTelefone(tel.value); erro.hidden = true; });
     nome.addEventListener("input", () => { erro.hidden = true; });
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const mostrar = (m) => { erro.textContent = m; erro.hidden = false; };
       if (!clientes.telefoneValido(tel.value)) return mostrar("Digite o celular com DDD.");
-      if (nome.value.trim().length < 2) return mostrar("Digite seu nome.");
+      if (passo === "nome" && nome.value.trim().length < 2) return mostrar("Digite seu nome.");
       try {
-        const r = await clientes.entrar(tel.value, nome.value.trim());
+        const r = await clientes.entrar(tel.value, passo === "nome" ? nome.value.trim() : "");
+        if (r.precisaNome) return irPasso("nome");
         fechar(true);
-        toast(r.novo ? `Cadastro criado. Bem-vindo, ${r.cliente.nome.split(" ")[0]}!` : `Olá, ${r.cliente.nome.split(" ")[0]}! Você entrou.`, "check");
+        toast(r.novo ? `Cadastro criado. Bem-vindo, ${r.cliente.nome.split(" ")[0]}!` : `Olá, ${r.cliente.nome.split(" ")[0]}! Que bom te ver de novo.`, "check");
         aoMudarCliente();
       } catch (err) {
         mostrar(err.message || "Não deu certo. Tente de novo.");
@@ -1613,32 +1633,133 @@ function renderConta() {
   b.setAttribute("aria-label", c ? `Conectado como ${c.nome}` : "Entrar com meu celular");
   b.classList.toggle("conectado", !!c);
 }
-/* Tocar na conta (conectado): quem está, até quando, e sair */
+/* ---------- Meu perfil (ícone de usuário) ----------
+   Nome (trocar), WhatsApp (trocar com código no número novo), endereços (adicionar e editar),
+   Meus pedidos e Sair. Uma folha só, que vai trocando de "tela" por dentro. */
 async function abrirConta() {
-  const c = estado.cliente;
-  if (!c) return pedirIdentificacao("chegada");
-  const min = Math.max(1, Math.round((c.expiraEm - Date.now()) / 60000));
+  if (!estado.cliente) return pedirIdentificacao("chegada");
   const camada = document.createElement("div");
   camada.className = "sobreposicao conta-folha";
-  camada.innerHTML = `
-    <div class="folha">
-      <div class="folha__topo"><h2>Sua conta</h2><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
-      ${cartaoQuemEsta().replace(/<button class="link" data-trocar-cliente>.*?<\/button>/, "")}
-      <div class="conta-info">
-        <span>${icone("pin", "ic--sm")} ${c.enderecos.length ? `${c.enderecos.length} ${c.enderecos.length > 1 ? "endereços salvos" : "endereço salvo"}` : "Nenhum endereço salvo ainda"}</span>
-        <span>${icone("relogio", "ic--sm")} Conectado por mais ${min} min neste aparelho</span>
+  camada.innerHTML = `<div class="folha perfil"></div>`;
+  document.body.appendChild(camada);
+  const folha = camada.querySelector(".folha");
+  let tela = "inicio";   // inicio | nome | telefone | codigo | endereco
+  let editando = null;   // id do endereço sendo editado (null = novo)
+  let novoTel = "";
+  const fechar = () => camada.remove();
+  const erro = (m) => { const el = folha.querySelector(".form-erro"); if (el) { el.textContent = m; el.hidden = false; } };
+  const topo = (titulo, voltar) => `<div class="folha__topo">${voltar ? `<button class="btn-icone" data-perfil="inicio" aria-label="Voltar">${icone("voltar")}</button>` : ""}<h2 style="flex:1">${titulo}</h2><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>`;
+
+  function desenhar() {
+    const c = estado.cliente;
+    if (!c) return fechar();
+    const min = Math.max(1, Math.round((c.expiraEm - Date.now()) / 60000));
+    if (tela === "inicio") folha.innerHTML = `
+      ${topo("Meu perfil")}
+      <div class="perfil__cabeca">
+        <span class="perfil__avatar">${comandas.esc(iniciais(c.nome))}</span>
+        <div class="pilha" style="gap:2px;min-width:0"><strong>${comandas.esc(c.nome)}</strong><span class="pequeno suave">Conectado por mais ${min} min neste aparelho</span></div>
+      </div>
+      <div class="perfil__lista">
+        <button class="perfil__linha" data-perfil="nome"><span class="perfil__rotulo">Nome</span><span class="perfil__valor">${comandas.esc(c.nome)}</span><span class="perfil__acao">${icone("editar", "ic--sm")}</span></button>
+        <button class="perfil__linha" data-perfil="telefone"><span class="perfil__rotulo">WhatsApp</span><span class="perfil__valor">${clientes.formatarTelefone(c.telefone)}</span><span class="perfil__acao">${icone("editar", "ic--sm")}</span></button>
+      </div>
+      <div class="pilha" style="gap:8px">
+        <span class="rotulo">Meus endereços</span>
+        ${c.enderecos.map((e) => `
+          <button class="perfil__endereco" data-editar-end="${e.id}">
+            <span class="opcao__icone">${icone(e.apelido === "Trabalho" ? "loja" : "pin")}</span>
+            <span class="opcao__texto"><span class="opcao__titulo">${comandas.esc(e.apelido)}</span><span class="opcao__sub">${comandas.esc(clientes.textoEndereco(e))}</span></span>
+            <span class="perfil__acao">${icone("editar", "ic--sm")}</span>
+          </button>`).join("") || `<span class="pequeno suave">Nenhum endereço salvo ainda.</span>`}
+        <button class="btn btn--contorno btn--bloco" data-novo-end>${icone("mais", "ic--sm")} Adicionar endereço</button>
       </div>
       <div class="conta-acoes">
         <button class="btn btn--primario btn--bloco" data-ir-pedidos>${icone("pedidos", "ic--sm")} Meus pedidos</button>
         <button class="btn btn--contorno btn--bloco" data-sair-conta>Sair desta conta</button>
-      </div>
-    </div>`;
-  document.body.appendChild(camada);
-  camada.addEventListener("click", (e) => {
-    if (e.target === camada || e.target.closest("[data-fechar]") || e.target.closest("[data-trocar-cliente]")) return camada.remove();
-    if (e.target.closest("[data-ir-pedidos]")) { camada.remove(); return irPara("acompanhamento"); }
-    if (e.target.closest("[data-sair-conta]")) { camada.remove(); sairDaConta(); }
+      </div>`;
+    if (tela === "nome") folha.innerHTML = `
+      ${topo("Trocar nome", true)}
+      <div class="campo"><label for="perfilNome">Seu nome</label><input id="perfilNome" class="input input--grande" maxlength="80" value="${comandas.esc(c.nome)}"></div>
+      <p class="form-erro" hidden></p>
+      <button class="btn btn--primario btn--bloco" data-salvar-nome>Salvar nome</button>`;
+    if (tela === "telefone") folha.innerHTML = `
+      ${topo("Trocar WhatsApp", true)}
+      <p class="pequeno suave">Seu número hoje: <b>${clientes.formatarTelefone(c.telefone)}</b>. Digite o número novo: vamos mandar um código no WhatsApp dele para confirmar.</p>
+      <div class="campo"><label for="perfilTel">Número novo (WhatsApp)</label><input id="perfilTel" class="input input--grande" inputmode="tel" placeholder="(11) 90000-0000" maxlength="15" value="${clientes.formatarTelefone(novoTel)}"></div>
+      <p class="form-erro" hidden></p>
+      <button class="btn btn--primario btn--bloco" data-enviar-codigo>${icone("whatsapp", "ic--sm")} Enviar código no WhatsApp</button>`;
+    if (tela === "codigo") folha.innerHTML = `
+      ${topo("Confirme o código", true)}
+      <p class="pequeno suave">Mandamos um código de 4 números no WhatsApp <b>${clientes.formatarTelefone(novoTel)}</b>. Digite aqui para trocar o seu número.</p>
+      <input id="perfilCodigo" class="input codigo-whats" inputmode="numeric" autocomplete="one-time-code" maxlength="4" placeholder="0000">
+      <p class="form-erro" hidden></p>
+      <button class="btn btn--primario btn--bloco" data-confirmar-codigo>Confirmar e trocar</button>
+      <button class="link entrada__depois" data-enviar-codigo>Não chegou? Enviar de novo</button>`;
+    if (tela === "endereco") {
+      const e = editando != null ? c.enderecos.find((x) => x.id === editando) : null;
+      folha.innerHTML = `
+        ${topo(e ? "Editar endereço" : "Novo endereço", true)}
+        ${formEndereco(e ? e.apelido : "Casa", e || {})}
+        <p class="form-erro" id="erroCadastro" hidden></p>
+        <button class="btn btn--primario btn--bloco" data-salvar-end>${e ? "Salvar alterações" : "Salvar endereço"}</button>`;
+    }
+    const foco = folha.querySelector("#perfilNome, #perfilTel, #perfilCodigo");
+    if (foco) setTimeout(() => foco.focus(), 40);
+  }
+
+  folha.addEventListener("input", (e) => {
+    if (e.target.id === "perfilTel") e.target.value = clientes.formatarTelefone(e.target.value);
+    if (e.target.id === "perfilCodigo") e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4);
+    const el = folha.querySelector(".form-erro"); if (el) el.hidden = true;
   });
+  camada.addEventListener("click", async (e) => {
+    if (e.target === camada || e.target.closest("[data-fechar]")) return fechar();
+    const ir = e.target.closest("[data-perfil]");
+    if (ir) { tela = ir.dataset.perfil; return desenhar(); }
+    if (e.target.closest("[data-ir-pedidos]")) { fechar(); return irPara("acompanhamento"); }
+    if (e.target.closest("[data-sair-conta]")) { fechar(); return sairDaConta(); }
+    const apelido = e.target.closest("[data-apelido]");
+    if (apelido) return folha.querySelectorAll(".apelido").forEach((a) => a.classList.toggle("ativo", a === apelido));
+    const ed = e.target.closest("[data-editar-end]");
+    if (ed) { editando = Number(ed.dataset.editarEnd); tela = "endereco"; return desenhar(); }
+    if (e.target.closest("[data-novo-end]")) { editando = null; tela = "endereco"; return desenhar(); }
+    try {
+      if (e.target.closest("[data-salvar-nome]")) {
+        const n = folha.querySelector("#perfilNome").value.trim();
+        if (n.length < 2) return erro("Digite seu nome.");
+        await comSessao(() => Fomito.acao("PUT", "/cliente/nome", { nome: n }));
+        toast("Nome atualizado", "check");
+        tela = "inicio"; aoMudarCliente(); return desenhar();
+      }
+      if (e.target.closest("[data-enviar-codigo]")) {
+        if (tela === "telefone") novoTel = clientes.soDigitos(folha.querySelector("#perfilTel").value);
+        if (!clientes.telefoneValido(novoTel)) return erro("Digite o número novo com DDD.");
+        await comSessao(() => Fomito.api("POST", "/cliente/telefone/codigo", { telefone: novoTel }));
+        toast("Código enviado no WhatsApp", "check");
+        tela = "codigo"; return desenhar();
+      }
+      if (e.target.closest("[data-confirmar-codigo]")) {
+        const cod = folha.querySelector("#perfilCodigo").value;
+        if (cod.length !== 4) return erro("Digite os 4 números do código.");
+        await comSessao(() => Fomito.acao("POST", "/cliente/telefone/confirmar", { codigo: cod }));
+        clienteAntes = estado.cliente?.telefone || null; // trocou o número: não é "outra pessoa"
+        toast("Pronto! Seu WhatsApp foi trocado.", "check");
+        tela = "inicio"; renderConta(); return desenhar();
+      }
+      if (e.target.closest("[data-salvar-end]")) {
+        const end = lerEndereco();
+        if (!end) return;
+        const salvo = await comSessao(() => (editando != null ? clientes.editarEndereco("", editando, end) : clientes.adicionarEndereco("", end)));
+        if (!salvo) return;
+        toast(editando != null ? "Endereço atualizado" : "Endereço salvo", "pin");
+        tela = "inicio"; return desenhar();
+      }
+    } catch (err) {
+      erro(err.message || "Não deu certo. Tente de novo.");
+    }
+  });
+  desenhar();
 }
 $("#botaoConta")?.addEventListener("click", abrirConta);
 
@@ -1653,9 +1774,9 @@ document.addEventListener("click", async (e) => {
 });
 
 /* Chegou sem estar identificado: espera 8 segundos (a pessoa vê o cardápio primeiro) e convida a entrar.
-   Uma vez por visita; quem fechou é convidado de novo só ao finalizar. Equipe logada (testando o cardápio) não vê. */
+   Uma vez por visita; quem fechou é convidado de novo só ao finalizar. */
 setTimeout(() => {
-  if (estado.cliente || Fomito.estado.sessao || document.querySelector(".sobreposicao")) return;
+  if (estado.cliente || document.querySelector(".sobreposicao")) return;
   if (!$('[data-tela="checkout"]').hidden) return; // o finalizar já cuida disso
   pedirIdentificacao("chegada");
 }, ESPERA_IDENTIFICAR);

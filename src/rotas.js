@@ -171,12 +171,26 @@ const limiteEntrar = limitador(20, 15 * 60 * 1000);
 r.post('/cliente/entrar', ok(async (req, res) => {
   limiteClientes(req);
   limiteEntrar(dispositivoDe(req) || req.ip);
-  const { cliente, novo } = await s.entrarCliente(req.body || {});
+  const { cliente, novo, precisaNome } = await s.entrarCliente(req.body || {});
+  if (precisaNome) return { precisaNome: true };
   const expiraEm = abrirSessaoCliente(res, cliente.telefone);
   return { cliente: s.clienteParaTela(cliente, expiraEm), novo };
 }));
 r.post('/cliente/sair', ok((req, res) => { fecharSessaoCliente(res); }));
 const exigirCliente = (req) => req.cliente || falhar(401, 'Sua identificação expirou. Entre de novo com o celular.');
+/* Perfil (ícone de usuário): trocar o nome e trocar o celular com código no WhatsApp do número novo */
+r.put('/cliente/nome', ok(async (req) => s.clienteParaTela(await s.trocarNomeCliente(exigirCliente(req).telefone, req.body?.nome))));
+const limiteCodigo = limitador(6, 60 * 60 * 1000);
+r.post('/cliente/telefone/codigo', ok(async (req) => {
+  const cli = exigirCliente(req);
+  limiteCodigo(cli.telefone);
+  return s.pedirCodigoTroca(cli.telefone, req.body?.telefone);
+}));
+r.post('/cliente/telefone/confirmar', ok(async (req, res) => {
+  const cli = await s.confirmarTrocaTelefone(exigirCliente(req).telefone, req.body?.codigo);
+  const expiraEm = abrirSessaoCliente(res, cli.telefone); // a sessão segue com o número novo
+  return { cliente: s.clienteParaTela(cli, expiraEm) };
+}));
 
 /* ---------- Clientes: cadastro pelo telefone ----------
    A equipe (Lançar pedido) procura qualquer celular. O cliente do cardápio só vê e mexe no PRÓPRIO
@@ -189,7 +203,8 @@ r.post('/clientes/buscar', ok(async (req) => {
 }));
 r.post('/clientes', ok(async (req) => {
   limiteClientes(req);
-  if (!ehEquipeLoja(req)) {
+  /* Do cardápio vem sem telefone (é o da sessão); o painel manda o telefone do cliente */
+  if (!ehEquipeLoja(req) || !req.body?.telefone) {
     const cli = exigirCliente(req);
     return s.salvarCliente({ ...req.body, telefone: cli.telefone, nome: '' }, quemPede(req));
   }
@@ -218,7 +233,9 @@ r.post('/clientes/sumidos/enviar', admin, ok(async (req) => {
 
 /* ---------- Pedidos de entrega e balcão ---------- */
 r.post('/pedidos', ok(async (req) => {
-  const equipe = ehEquipeLoja(req);
+  /* Só o "Lançar pedido" do painel conta como equipe; no cardápio, mesmo com a equipe logada no
+     mesmo navegador, o pedido segue o caminho do cliente (com a conta dele) */
+  const equipe = ehEquipeLoja(req) && req.body?.painel === true;
   if (!equipe) limitePedidos(req);
   return s.criarPedido(req.body, { equipe, dispositivo: equipe ? null : dispositivoDe(req), cliente: equipe ? null : req.cliente });
 }));
