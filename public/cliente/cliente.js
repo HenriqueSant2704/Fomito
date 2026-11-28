@@ -22,27 +22,23 @@ const estado = {
   carrinho: [],             // [{ id, qtd, obs, extras: [ids] }]
   pagamento: null,          // id da forma de pagamento
   cpfConvenio: "",          // CPF do titular, quando paga no convênio
-  retConvenio: null,        // { tel, ok }: o celular da retirada tem convênio?
   trocoPara: "",
   semTroco: false,
-  /* Finalizar pedido */
-  etapaCliente: "telefone", // "telefone" → "identificado"
-  telefone: "",
-  cliente: null,            // cadastro encontrado ou criado (clientes.js)
+  /* Finalizar pedido. Quem é o cliente vem da CONTA dele (estado.cliente, abaixo), não do navegador */
   enderecoId: null,
   novoEndereco: false,      // formulário de "Adicionar novo endereço" aberto?
   editandoEndereco: null,   // id do endereço salvo sendo editado
   mesaQR: Fomito.estado.mesaQR || null, // mesa lida pelo QR Code (?m=código da mesa; o servidor diz qual é)
   mesa: "",
-  nomeLocal: (() => { try { return JSON.parse(localStorage.getItem("fomito.nomeMesa")) || ""; } catch { return ""; } })(), // quem está pedindo na mesa (lembra para o próximo pedido)
-  mesaCadastro: null, // "encontrado" | "novo": o celular da mesa já tem cadastro?
-  mesaTel: (() => { try { return JSON.parse(localStorage.getItem("fomito.telefone")) || ""; } catch { return ""; } })(), // celular (opcional) para os avisos da mesa no WhatsApp
+  nomeLocal: "",             // quem está pedindo na mesa sem ter entrado com o celular
   etapaCheckout: 1,         // finalizar em etapas: 1 = como receber, 2 = pagamento
-  /* Retirar no balcão (lembra o nome e o celular da última vez) */
-  retNome: (() => { try { return JSON.parse(localStorage.getItem("fomito.retirada"))?.nome || ""; } catch { return ""; } })(),
-  retTel: (() => { try { return JSON.parse(localStorage.getItem("fomito.retirada"))?.tel || ""; } catch { return ""; } })(),
 };
+/* O cliente identificado (celular + nome, sessão de 30 min no servidor): { telefone, nome, enderecos, convenio, expiraEm } ou null.
+   Fica no servidor (ajuste 66): limpar os dados do navegador não apaga pedidos nem endereços. */
+Object.defineProperty(estado, "cliente", { get: () => clientes.atual() });
 if (estado.mesaQR) estado.mesa = String(estado.mesaQR);
+/* Limpa o que versões antigas guardavam no navegador (o cadastro agora fica só na conta) */
+["fomito.telefone", "fomito.nomeMesa", "fomito.retirada", "fomito.meusPedidos"].forEach((k) => { try { localStorage.removeItem(k); } catch { /* sem armazenamento */ } });
 const iniciais = (nome) => nome.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
 
 const taxaEntrega = () => (estado.modo === "entrega" ? dados.lanchonete.taxaEntrega : 0);
@@ -93,11 +89,8 @@ function irPara(nomeTela) {
   const renderizar = { carrinho: renderCarrinho, checkout: renderCheckout, acompanhamento: renderAcompanhamento };
   renderizar[nomeTela]?.();
   observarRodapes();
-  /* Já pediu por este celular: o cadastro (nome e endereços) aparece sozinho */
-  if (nomeTela === "checkout" && estado.modo === "entrega" && estado.etapaCliente === "telefone" && $("#tel")) {
-    const salvo = recuperar("fomito.telefone", "");
-    if (clientes.telefoneValido(salvo)) { $("#tel").value = clientes.formatarTelefone(salvo); buscarTelefone(); }
-  }
+  /* Finalizar sem estar identificado (entrega ou retirada): a janelinha "Quem é você?" abre na hora */
+  if (nomeTela === "checkout" && estado.modo !== "local" && !estado.cliente) pedirIdentificacao("finalizar");
 }
 
 document.addEventListener("click", (e) => {
@@ -513,7 +506,7 @@ function blocoRecebimento() {
   if (estado.modo === "retirada") return `
     <div class="bloco recebimento">
       <span class="recebimento__icone">${icone("loja")}</span>
-      <div class="pilha" style="gap:1px;flex:1;min-width:0"><span class="rotulo">Retirar no balcão</span><span class="forte">${estado.retNome}</span><span class="pequeno suave">${clientes.formatarTelefone(estado.retTel)}</span></div>
+      <div class="pilha" style="gap:1px;flex:1;min-width:0"><span class="rotulo">Retirar no balcão</span><span class="forte">${comandas.esc(estado.cliente.nome)}</span><span class="pequeno suave">${clientes.formatarTelefone(estado.cliente.telefone)}</span></div>
       <button class="link" data-voltar-etapa>Alterar</button>
     </div>`;
   const c = estado.cliente;
@@ -521,7 +514,7 @@ function blocoRecebimento() {
   return `
     <div class="bloco recebimento">
       <span class="recebimento__icone">${icone("entrega")}</span>
-      <div class="pilha" style="gap:1px;flex:1;min-width:0"><span class="rotulo">Entregar em · ${e.apelido}</span><span class="forte">${clientes.textoEndereco(e)}</span><span class="pequeno suave">${c.nome} · ${clientes.formatarTelefone(c.telefone)}</span></div>
+      <div class="pilha" style="gap:1px;flex:1;min-width:0"><span class="rotulo">Entregar em · ${e.apelido}</span><span class="forte">${clientes.textoEndereco(e)}</span><span class="pequeno suave">${comandas.esc(c.nome)} · ${clientes.formatarTelefone(c.telefone)}</span></div>
       <button class="link" data-voltar-etapa>Alterar</button>
     </div>`;
 }
@@ -544,7 +537,7 @@ function telaEndereco() {
 
 /* A etapa 1 está completa? (antes de ir para o pagamento) */
 function recebimentoOk() {
-  if (estado.modo === "retirada") return estado.retNome.trim().length >= 2 && clientes.telefoneValido(estado.retTel);
+  if (estado.modo === "retirada") return !!estado.cliente;
   if (estado.modo === "entrega") return !!estado.cliente && !estado.novoEndereco && estado.editandoEndereco == null && !!estado.cliente.enderecos.find((e) => e.id === estado.enderecoId)?.numero;
   return false;
 }
@@ -602,75 +595,65 @@ function renderCheckout() {
 
 /* --- Comer no local: veja a seção 7 (comanda da mesa) --- */
 
-/* --- Entrega: identificação pelo telefone --- */
+/* --- Quem está pedindo: o cliente identificado (celular + nome), sem digitar de novo --- */
+/* Cartão com o nome e o celular de quem entrou, e "Não é você?" para trocar */
+function cartaoQuemEsta() {
+  const c = estado.cliente;
+  return `
+    <div class="cliente-topo">
+      <span class="cliente-topo__avatar">${iniciais(c.nome)}</span>
+      <div class="pilha" style="gap:0;flex:1;min-width:0">
+        <span class="forte">${comandas.esc(c.nome)}</span>
+        <span class="pequeno suave">${clientes.formatarTelefone(c.telefone)}</span>
+      </div>
+      <button class="link" data-trocar-cliente>Não é você?</button>
+    </div>`;
+}
+/* Ainda não se identificou (fechou a janelinha): o bloco convida a entrar */
+function blocoEntrar(texto) {
+  return `
+    <div class="bloco">
+      <h3 class="bloco__titulo">${icone("usuario")} Quem é você?</h3>
+      <p class="pequeno suave">${texto}</p>
+      <button class="btn btn--primario btn--bloco" data-entrar-cliente>${icone("usuario", "ic--sm")} Entrar com meu celular</button>
+    </div>`;
+}
+
+/* --- Entrega: o cliente identificado escolhe um dos endereços dele ou cadastra um --- */
 function blocoCliente() {
   const c = estado.cliente;
+  if (!c) return blocoEntrar("Para entregar, precisamos saber quem é você. É só o celular e o nome, e seus endereços aparecem aqui.");
+  const topo = cartaoQuemEsta();
 
-  /* 1) Ainda não informou o telefone */
-  if (estado.etapaCliente === "telefone") return `
+  /* Sem endereço ainda: cadastra o primeiro */
+  if (!c.enderecos.length) return `
     <div class="bloco">
-      <h3 class="bloco__titulo">${icone("usuario")} Seu celular</h3>
-      <p class="pequeno suave">Se você já pediu aqui, puxamos seu nome e seus endereços salvos.</p>
-      <div class="busca-tel">
-        <input id="tel" class="input" inputmode="tel" autocomplete="tel" placeholder="(11) 90000-0000" value="${clientes.formatarTelefone(estado.telefone)}">
-        <button class="btn btn--primario" id="buscarTel">Continuar</button>
-      </div>
-    </div>`;
-
-  const topo = `
-    <div class="cliente-topo">
-      <span class="cliente-topo__avatar">${c ? iniciais(c.nome) : icone("usuario", "ic--sm")}</span>
-      <div class="pilha" style="gap:0;flex:1;min-width:0">
-        <span class="forte">${c ? `Olá, ${c.nome.split(" ")[0]}!` : "Primeira vez por aqui?"}</span>
-        ${c ? `<span class="pequeno">${c.nome}</span>` : ""}
-        <span class="pequeno suave">${clientes.formatarTelefone(estado.telefone)}</span>
-      </div>
-      <button class="link" id="trocarTel">Trocar</button>
-    </div>`;
-
-  /* 2) Telefone novo: cadastro com nome + primeiro endereço */
-  if (!c) return `
-    <div class="bloco">
-      <h3 class="bloco__titulo">${icone("usuario")} Seu cadastro</h3>
+      <h3 class="bloco__titulo">${icone("pin")} Entregar em</h3>
       ${topo}
-      <p class="pequeno suave">Preencha só desta vez. Nos próximos pedidos é só informar o celular.</p>
-      <div class="campo"><label for="cadNome">Seu nome</label><input id="cadNome" class="input" autocomplete="name" placeholder="Nome e sobrenome"></div>
+      <p class="pequeno suave">Você ainda não tem endereço salvo. Cadastre agora: nos próximos pedidos ele já aparece aqui.</p>
       ${formEndereco("Casa")}
       <p class="form-erro" id="erroCadastro" hidden></p>
-      <button class="btn btn--secundario btn--bloco" id="salvarCadastro">${icone("check", "ic--sm")} Salvar cadastro</button>
+      <button class="btn btn--secundario btn--bloco" id="salvarPrimeiroEndereco">${icone("check", "ic--sm")} Salvar endereço</button>
     </div>`;
 
-  /* 3) Cliente encontrado: escolhe o endereço ou cadastra outro */
+  /* Escolhe o endereço ou cadastra outro */
   if (!c.enderecos.some((e) => e.id === estado.enderecoId)) estado.enderecoId = c.enderecos[0].id;
   return `
     <div class="bloco">
       <h3 class="bloco__titulo">${icone("pin")} Entregar em</h3>
       ${topo}
       <div class="pilha" style="gap:8px" id="enderecos">
-        ${c.enderecos.map((e) => estado.editandoEndereco === e.id ? `
-          <div class="novo-endereco">
-            <span class="forte">Editar endereço</span>
-            ${formEndereco(e.apelido, e)}
-            <p class="form-erro" id="erroCadastro" hidden></p>
-            <div class="duas"><button class="btn btn--contorno" id="cancelarEdicao">Cancelar</button><button class="btn btn--secundario" id="salvarEdicao">Salvar alterações</button></div>
-          </div>` : `
+        ${c.enderecos.map((e) => `
           <div class="endereco-linha">
             <button class="opcao ${e.id === estado.enderecoId ? "ativa" : ""}" data-endereco="${e.id}">
               <span class="opcao__icone">${icone(e.apelido === "Trabalho" ? "loja" : "pin")}</span>
-              <span class="opcao__texto"><span class="opcao__titulo">${e.apelido}</span><span class="opcao__sub">${clientes.textoEndereco(e)}${e.ref ? `<br>Ref.: ${e.ref}` : ""}${e.numero ? "" : `<br><b class="falta-numero">Falta o número: toque no lápis</b>`}</span></span>
+              <span class="opcao__texto"><span class="opcao__titulo">${comandas.esc(e.apelido)}</span><span class="opcao__sub">${comandas.esc(clientes.textoEndereco(e))}${e.ref ? `<br>Ref.: ${comandas.esc(e.ref)}` : ""}${e.numero ? "" : `<br><b class="falta-numero">Falta o número: toque no lápis</b>`}</span></span>
               <span class="opcao__radio"></span>
             </button>
-            <button class="btn-icone endereco-editar" data-editar-endereco="${e.id}" aria-label="Editar o endereço ${e.apelido}" title="Editar">${icone("editar", "ic--sm")}</button>
+            <button class="btn-icone endereco-editar" data-editar-endereco="${e.id}" aria-label="Editar o endereço ${comandas.esc(e.apelido)}" title="Editar">${icone("editar", "ic--sm")}</button>
           </div>`).join("")}
       </div>
-      ${estado.novoEndereco ? `
-        <div class="novo-endereco">
-          <span class="forte">Novo endereço</span>
-          ${formEndereco("Trabalho")}
-          <p class="form-erro" id="erroCadastro" hidden></p>
-          <div class="duas"><button class="btn btn--contorno" id="cancelarEndereco">Cancelar</button><button class="btn btn--secundario" id="salvarEndereco">Salvar endereço</button></div>
-        </div>`
-        : `<button class="btn btn--contorno" id="novoEndereco">${icone("mais", "ic--sm")} Adicionar novo endereço</button>`}
+      <button class="btn btn--contorno" id="novoEndereco">${icone("mais", "ic--sm")} Adicionar novo endereço</button>
     </div>`;
 }
 
@@ -705,23 +688,19 @@ function mostrarErro(texto) {
 }
 
 /* --- Pagamento na entrega --- */
-/* --- Retirar no balcão: só o nome e o celular (para avisar quando ficar pronto) --- */
+/* --- Retirar no balcão: quem entrou com o celular (avisamos quando ficar pronto) --- */
 function blocoRetirada() {
+  if (!estado.cliente) return blocoEntrar("Para retirar, precisamos saber quem é você. É só o celular e o nome: avisamos no WhatsApp quando ficar pronto.");
   return `
     <div class="bloco">
       <h3 class="bloco__titulo">${icone("loja")} Retirada no balcão</h3>
-      <div class="duas">
-        <div class="campo"><label for="retNome">Seu nome</label><input id="retNome" class="input" autocomplete="name" placeholder="Como te chamamos" value="${estado.retNome.replace(/"/g, "&quot;")}"></div>
-        <div class="campo"><label for="retTel">Celular</label><input id="retTel" class="input" inputmode="tel" autocomplete="tel" placeholder="(11) 90000-0000" value="${clientes.formatarTelefone(estado.retTel)}"></div>
-      </div>
+      ${cartaoQuemEsta()}
       <div class="aviso">${icone("info", "ic--sm")}<span>Retire em <b>${dados.lanchonete.endereco || "nosso balcão"}</b>. Avisamos quando o pedido ficar pronto.</span></div>
     </div>`;
 }
 
 /* Convênio: só aparece para o cliente conveniado (pelo cadastro do celular) */
-const temConvenio = () => (estado.modo === "retirada"
-  ? estado.retConvenio?.tel === estado.retTel && estado.retConvenio.ok
-  : !!estado.cliente?.convenio);
+const temConvenio = () => !!estado.cliente?.convenio;
 /* CPF (11 números) ou CNPJ (14): a máscara muda sozinha pelo tamanho (compartilhado/js/utils.js) */
 const formatarCpf = (v) => Fomito.mascaraDocumento(v);
 function blocoConvenio() {
@@ -755,28 +734,14 @@ function blocoPagamento() {
 }
 
 /* --- Cliques e digitação da tela de finalizar --- */
-async function buscarTelefone() {
-  estado.telefone = clientes.soDigitos($("#tel").value);
-  if (!clientes.telefoneValido(estado.telefone)) return toast("Digite o celular com DDD", "info");
-  estado.cliente = await clientes.buscarRemoto(estado.telefone);
-  guardar("fomito.telefone", estado.telefone); // da próxima vez o cadastro já aparece sozinho
-  estado.etapaCliente = "identificado";
-  renderCheckout();
-  if (estado.cliente) toast(`Cadastro encontrado: ${estado.cliente.enderecos.length} endereço(s) salvo(s)`, "check");
-}
-
 $("#checkout").addEventListener("click", async (e) => {
   const modo = e.target.closest("[data-modo]");
-  if (modo) { estado.modo = modo.dataset.modo; estado.etapaCheckout = 1; return renderCheckout(); }
-  if (e.target.closest("[data-voltar-etapa]")) { estado.etapaCheckout = 1; renderCheckout(); return window.scrollTo(0, 0); }
-
-  if (e.target.closest("#buscarTel")) return buscarTelefone();
-  if (e.target.closest("#trocarTel")) {
-    Object.assign(estado, { etapaCliente: "telefone", cliente: null, novoEndereco: false, editandoEndereco: null });
-    guardar("fomito.telefone", null);
-    renderCheckout();
-    return $("#tel").focus();
+  if (modo) {
+    estado.modo = modo.dataset.modo; estado.etapaCheckout = 1; renderCheckout();
+    if (estado.modo !== "local" && !estado.cliente) pedirIdentificacao("finalizar");
+    return;
   }
+  if (e.target.closest("[data-voltar-etapa]")) { estado.etapaCheckout = 1; renderCheckout(); return window.scrollTo(0, 0); }
 
   const apelido = e.target.closest("[data-apelido]");
   if (apelido) return $$(".apelido").forEach((a) => a.classList.toggle("ativo", a === apelido));
@@ -787,11 +752,12 @@ $("#checkout").addEventListener("click", async (e) => {
   const editar = e.target.closest("[data-editar-endereco]");
   if (editar) { estado.editandoEndereco = Number(editar.dataset.editarEndereco); estado.novoEndereco = false; renderCheckout(); return $("#endRua").focus(); }
   if (e.target.closest("#cancelarEdicao")) { estado.editandoEndereco = null; return renderCheckout(); }
+  /* Os endereços ficam na conta do cliente: o servidor usa o celular da sessão (não precisa mandar) */
   if (e.target.closest("#salvarEdicao")) {
     const end = lerEndereco();
     if (!end) return;
-    const salvo = await clientes.editarEndereco(estado.telefone, estado.editandoEndereco, end);
-    estado.cliente = salvo;
+    const salvo = await comSessao(() => clientes.editarEndereco("", estado.editandoEndereco, end));
+    if (!salvo) return;
     estado.enderecoId = salvo.enderecoId;
     estado.editandoEndereco = null;
     renderCheckout();
@@ -800,63 +766,23 @@ $("#checkout").addEventListener("click", async (e) => {
   if (e.target.closest("#novoEndereco")) { estado.novoEndereco = true; estado.editandoEndereco = null; renderCheckout(); return $("#endRua").focus(); }
   if (e.target.closest("#cancelarEndereco")) { estado.novoEndereco = false; return renderCheckout(); }
 
-  if (e.target.closest("#salvarEndereco")) {
+  if (e.target.closest("#salvarEndereco") || e.target.closest("#salvarPrimeiroEndereco")) {
     const end = lerEndereco();
     if (!end) return;
-    const salvo = await clientes.adicionarEndereco(estado.telefone, end);
+    const salvo = await comSessao(() => clientes.adicionarEndereco("", end));
+    if (!salvo) return;
     estado.enderecoId = salvo.enderecoId;
-    estado.cliente = salvo;
     estado.novoEndereco = false;
     renderCheckout();
     return toast("Endereço salvo no seu cadastro", "pin");
   }
-
-  if (e.target.closest("#salvarCadastro")) {
-    const nome = $("#cadNome").value.trim();
-    if (nome.length < 3) return mostrarErro("Digite seu nome.");
-    const end = lerEndereco();
-    if (!end) return;
-    estado.cliente = await clientes.cadastrar({ telefone: estado.telefone, nome, endereco: end });
-    estado.enderecoId = estado.cliente.enderecoId;
-    renderCheckout();
-    return toast("Cadastro salvo! Da próxima vez é só o celular.", "check");
-  }
 });
 
 $("#checkout").addEventListener("input", (e) => {
-  if (e.target.id === "tel") e.target.value = clientes.formatarTelefone(e.target.value);
-  if (e.target.id === "retTel") { e.target.value = clientes.formatarTelefone(e.target.value); estado.retTel = clientes.soDigitos(e.target.value); }
-  if (e.target.id === "retNome") estado.retNome = e.target.value;
-  if (e.target.id === "mesaTel") {
-    e.target.value = clientes.formatarTelefone(e.target.value);
-    const antes = estado.mesaTel;
-    estado.mesaTel = clientes.soDigitos(e.target.value);
-    if (estado.mesaTel !== antes) conferirCadastroMesa();
-    renderRodapeCheckout();
-  }
   if (e.target.id === "cpfConvenio") { e.target.value = formatarCpf(e.target.value); estado.cpfConvenio = e.target.value.replace(/\D/g, ""); renderRodapeCheckout(); }
-  /* Retirada: com o celular completo, confere se tem convênio (a opção aparece no pagamento) */
-  if (e.target.id === "retTel" && clientes.telefoneValido(estado.retTel) && estado.retConvenio?.tel !== estado.retTel) {
-    const tel = estado.retTel;
-    clientes.buscarRemoto(tel).then((c) => { estado.retConvenio = { tel, ok: !!c?.convenio }; }).catch(() => {});
-  }
-  /* Retirada: com o celular completo, puxa o nome do cadastro (se ainda não digitou) */
-  if (e.target.id === "retTel" && clientes.telefoneValido(estado.retTel) && !estado.retNome.trim()) {
-    clientes.buscarRemoto(estado.retTel).then((c) => {
-      if (!c || estado.retNome.trim()) return;
-      estado.retNome = c.nome;
-      const campo = $("#retNome");
-      if (campo) campo.value = c.nome;
-      renderRodapeCheckout();
-    }).catch(() => {});
-  }
-  if (e.target.id === "retTel" || e.target.id === "retNome") renderRodapeCheckout();
   if (e.target.id === "mesa") estado.mesa = e.target.value;
   if (e.target.id === "nomeLocal") estado.nomeLocal = e.target.value;
   if (e.target.id === "mesa" || e.target.id === "nomeLocal") renderRodapeCheckout();
-});
-$("#checkout").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && e.target.id === "tel") buscarTelefone();
 });
 
 function blocoTroco() {
@@ -938,11 +864,11 @@ function podeConfirmar() {
   if (!podePedirAgora()) return false;
   if (estado.modo === "local") {
     if (!minhaComanda() && !estado.mesaQR) return false;
-    if (estado.nomeLocal.trim().length < 2) return false; // cada pedido da mesa leva o nome de quem pediu
-    if (estado.mesaTel && !clientes.telefoneValido(estado.mesaTel)) return false;
+    if (!estado.cliente && estado.nomeLocal.trim().length < 2) return false; // cada pedido da mesa leva o nome de quem pediu
     return true;
   }
-  if (estado.modo === "retirada") { if (estado.retNome.trim().length < 2 || !clientes.telefoneValido(estado.retTel)) return false; }
+  if (!estado.cliente) return false; // entrega e retirada: só identificado (a janelinha abre ao finalizar)
+  if (estado.modo === "retirada") { /* nome e celular vêm da conta */ }
   else if (!estado.cliente || estado.novoEndereco || estado.editandoEndereco != null) return false;
   else if (!estado.cliente.enderecos.find((e) => e.id === estado.enderecoId)?.numero) return false; // endereço sem número
   if (!estado.pagamento) return false;
@@ -977,12 +903,11 @@ function renderRodapeCheckout() {
 */
 const { comandas } = Fomito;
 const CHAVE_MINHA = "fomito.minhaComanda";   // { mesa, abertaEm } da comanda deste celular
-const CHAVE_ANTERIORES = "fomito.meusPedidos";
 const guardar = (chave, valor) => { try { valor == null ? localStorage.removeItem(chave) : localStorage.setItem(chave, JSON.stringify(valor)); } catch { /* segue em memória */ } };
 const recuperar = (chave, padrao) => { try { return JSON.parse(localStorage.getItem(chave)) ?? padrao; } catch { return padrao; } };
 
 let minha = recuperar(CHAVE_MINHA, null);
-let anteriores = recuperar(CHAVE_ANTERIORES, []);
+let anteriores = []; // só para não repetir o aviso de conta fechada (a lista de pedidos vem do servidor)
 
 /** A comanda aberta deste cliente (ou null se não tem / já foi fechada) */
 function minhaComanda() {
@@ -1008,7 +933,6 @@ function verificarFechamento() {
   const fechada = comandas.fechadas().find((f) => f.mesa === minha.mesa && f.abertaEm === minha.abertaEm);
   if (fechada && !anteriores.some((a) => a.numero === fechada.numero)) {
     anteriores.unshift({ tipo: "comanda", numero: fechada.numero, titulo: `Comanda · ${comandas.mesaTexto(fechada.mesa)}`, data: fechada.fechadaEm, itens: comandas.qtdItens(fechada), total: fechada.total, forma: fechada.forma });
-    guardar(CHAVE_ANTERIORES, anteriores);
     toast(`Conta da ${comandas.mesaTexto(fechada.mesa)} fechada. Obrigado pela visita!`, "check");
   }
   minha = null;
@@ -1133,49 +1057,21 @@ function blocoLocal() {
 }
 
 /* Quem está pedindo (sempre, mesmo numa comanda aberta por outra pessoa): cada pedido da comanda
-   mostra o nome de quem pediu. Com o celular, puxa o cadastro; celular novo vira cadastro com o nome. */
-function ajudaCadastroMesa() {
-  if (estado.mesaCadastro === "encontrado") return `${icone("check", "ic--sm")} Achamos seu cadastro. Vamos te avisar no WhatsApp.`;
-  if (estado.mesaCadastro === "novo") return "Primeira vez por aqui? Seu cadastro será criado com este nome e celular.";
-  return "Opcional. Se você já pediu aqui, puxamos seu nome. Avisamos no WhatsApp quando ficar pronto.";
-}
+   mostra o nome de quem pediu. Entrou com o celular: vai o nome da conta e os avisos chegam no WhatsApp.
+   Não entrou: o celular continua opcional na mesa, basta o nome. */
 function blocoQuemPede() {
-  /* Celular lembrado deste aparelho: confere o cadastro uma vez, sem a pessoa digitar de novo */
-  if (estado.mesaCadastro == null && clientes.telefoneValido(estado.mesaTel) && !blocoQuemPede.conferido) {
-    blocoQuemPede.conferido = true;
-    setTimeout(conferirCadastroMesa, 0);
-  }
+  if (estado.cliente) return `
+    <div class="bloco">
+      <h3 class="bloco__titulo">${icone("usuario")} Quem está pedindo?</h3>
+      ${cartaoQuemEsta()}
+      <span class="pequeno fraco">Seu nome aparece no pedido para o garçom, e avisamos no WhatsApp quando ficar pronto.</span>
+    </div>`;
   return `
     <div class="bloco">
       <h3 class="bloco__titulo">${icone("usuario")} Quem está pedindo?</h3>
-      <div class="campo"><label for="mesaTel">Seu celular <span class="fraco">(opcional)</span></label><input id="mesaTel" class="input" inputmode="tel" autocomplete="tel" placeholder="(11) 90000-0000" value="${clientes.formatarTelefone(estado.mesaTel)}"><span class="pequeno fraco ${estado.mesaCadastro === "encontrado" ? "ajuda-ok" : ""}" id="ajudaMesaTel">${ajudaCadastroMesa()}</span></div>
       <div class="campo"><label for="nomeLocal">Seu nome</label><input id="nomeLocal" class="input" autocomplete="name" placeholder="Como te chamamos" maxlength="60" value="${comandas.esc(estado.nomeLocal)}"><span class="pequeno fraco">Aparece no seu pedido para o garçom saber de quem é.</span></div>
+      <button class="entrar-opcional" data-entrar-cliente>${icone("usuario", "ic--sm")}<span><b>Entrar com meu celular</b><br><span class="fraco">Opcional: avisamos no WhatsApp e o pedido fica salvo na sua conta</span></span></button>
     </div>`;
-}
-/* Digitou o celular completo: procura o cadastro e já preenche o nome */
-function conferirCadastroMesa() {
-  const tel = estado.mesaTel;
-  if (!clientes.telefoneValido(tel)) {
-    if (estado.mesaCadastro) { estado.mesaCadastro = null; mostrarAjudaMesa(); }
-    return;
-  }
-  clientes.buscarRemoto(tel).then((c) => {
-    if (estado.mesaTel !== tel) return;
-    estado.mesaCadastro = c ? "encontrado" : "novo";
-    if (c) {
-      estado.nomeLocal = c.nome;
-      const campo = $("#nomeLocal");
-      if (campo) campo.value = c.nome;
-    }
-    mostrarAjudaMesa();
-    renderRodapeCheckout();
-  }).catch(() => {});
-}
-function mostrarAjudaMesa() {
-  const el = $("#ajudaMesaTel");
-  if (!el) return;
-  el.innerHTML = ajudaCadastroMesa();
-  el.classList.toggle("ajuda-ok", estado.mesaCadastro === "encontrado");
 }
 
 /* --- Confirmar (entrega vira pedido; local vai para a comanda) ---
@@ -1196,22 +1092,12 @@ async function confirmarPedido() {
   if (estado.modo === "local") return enviarParaComanda();
   const itens = estado.carrinho.map((i) => [i.id, i.qtd, i.extras || [], i.obs || "", i.sem || []]);
   const pagamento = { pag: estado.pagamento, troco: estado.pagamento === "dinheiro" && !estado.semTroco ? valorTroco() : null, ...(estado.pagamento === "convenio" ? { cpf: estado.cpfConvenio } : {}) };
-  let p;
-  if (estado.modo === "retirada") {
-    p = await Fomito.pedidos.criar({ modo: "retirada", cliente: estado.retNome.trim(), telefone: clientes.formatarTelefone(estado.retTel), itens, ...pagamento });
-    guardar("fomito.retirada", { nome: estado.retNome.trim(), tel: estado.retTel }); // da próxima vez já vem preenchido
-  } else {
-    const endereco = estado.cliente.enderecos.find((e) => e.id === estado.enderecoId);
-    p = await Fomito.pedidos.criar({
-      modo: "entrega", cliente: estado.cliente.nome, telefone: clientes.formatarTelefone(estado.cliente.telefone),
-      rua: endereco.rua, numero: endereco.numero, compl: endereco.compl, bairro: endereco.bairro, ref: endereco.ref, itens, ...pagamento,
-    });
-  }
+  /* Nome, celular e endereço saem da conta do cliente no servidor: aqui vai só QUAL endereço */
+  const corpo = estado.modo === "retirada" ? { modo: "retirada", itens, ...pagamento } : { modo: "entrega", enderecoId: estado.enderecoId, itens, ...pagamento };
+  const p = await comSessao(() => Fomito.pedidos.criar(corpo));
+  if (!p) return;
   minhaEntrega = p.num;
   guardar(CHAVE_ENTREGA, minhaEntrega);
-  const retirada = estado.modo === "retirada";
-  anteriores.unshift({ tipo: retirada ? "retirada" : "entrega", numero: p.num, titulo: retirada ? "Retirada no balcão" : "Entrega", data: Date.now(), itens: qtdItens(), total: p.total, forma: estado.pagamento });
-  guardar(CHAVE_ANTERIORES, anteriores);
   estado.carrinho = [];
   atualizarBarraSacola();
   irPara("acompanhamento");
@@ -1223,9 +1109,8 @@ async function enviarParaComanda() {
   const aberta = minhaComanda();
   const mesa = aberta ? aberta.mesa : Number(estado.mesa);
   const jaTinha = !aberta && comandas.daMesa(mesa); // alguém da mesa (ou o garçom) já abriu
-  const c = await comandas.lancar(mesa, estado.carrinho, { nome: estado.nomeLocal.trim(), telefone: estado.mesaTel });
-  if (clientes.telefoneValido(estado.mesaTel)) guardar("fomito.telefone", estado.mesaTel);
-  guardar("fomito.nomeMesa", estado.nomeLocal.trim()); // no próximo pedido o nome já vem preenchido
+  /* O celular vai pela sessão (o servidor usa o de quem entrou); sem entrar, só o nome */
+  const c = await comandas.lancar(mesa, estado.carrinho, { nome: estado.cliente ? estado.cliente.nome : estado.nomeLocal.trim() });
   minha = { mesa, abertaEm: c.abertaEm };
   guardar(CHAVE_MINHA, minha);
   estado.carrinho = [];
@@ -1252,8 +1137,16 @@ function renderAcompanhamento() {
     ...comandas.fechadas().map((f) => ({ tipo: "comanda", chave: `c${f.numero}`, data: f.fechadaEm, f })),
   ].sort((a, b) => b.data - a.data);
   if (antigos.length) partes.push(listaAnteriores(antigos));
-  $("#acompanhamento").innerHTML = partes.join(`<hr class="divisor">`) || `
-    <div class="vazio"><span class="vazio__icone">${icone("pedidos", "ic--lg")}</span><p>Você ainda não fez nenhum pedido.</p><button class="btn btn--secundario" data-ir="cardapio">Ver cardápio</button></div>`;
+  /* Em cima: de quem são os pedidos (a conta), ou o convite para entrar e ver todos */
+  const conta = estado.cliente ? `
+    <div class="card conta-pedidos">${cartaoQuemEsta()}<span class="pequeno fraco">Seus pedidos ficam salvos na sua conta, em qualquer aparelho.</span></div>` : `
+    <div class="card conta-pedidos conta-pedidos--entrar">
+      <span class="conta-pedidos__icone">${icone("usuario")}</span>
+      <div class="pilha" style="gap:2px;flex:1;min-width:0"><span class="forte">Veja todos os seus pedidos</span><span class="pequeno suave">Entre com o celular e o nome: seus pedidos ficam salvos na sua conta.</span></div>
+      <button class="btn btn--primario" data-entrar-cliente="pedidos">Entrar</button>
+    </div>`;
+  $("#acompanhamento").innerHTML = conta + (partes.join(`<hr class="divisor">`) || `
+    <div class="vazio"><span class="vazio__icone">${icone("pedidos", "ic--lg")}</span><p>${estado.cliente ? "Você ainda não fez nenhum pedido." : "Nenhum pedido neste aparelho."}</p><button class="btn btn--secundario" data-ir="cardapio">Ver cardápio</button></div>`);
 }
 
 function telaComanda(c) {
@@ -1599,7 +1492,176 @@ document.addEventListener("fomito:loja", () => {
   if (!$('[data-tela="checkout"]').hidden) renderRodapeCheckout();
 });
 
+/* ---------- 9. QUEM É VOCÊ? (identificação rápida pelo celular, ajuste 66) ----------
+   O cliente não cai numa tela de login: ele vê o cardápio primeiro. Se não estiver identificado,
+   8 segundos depois aparece a janelinha "Quem é você?" (celular + nome). Ao finalizar uma entrega
+   ou retirada sem estar identificado, ela abre na hora (o servidor também confere).
+   A identificação vale 30 minutos (cookie do servidor); depois pede de novo.
+   Celular já cadastrado: o nome precisa bater com o do cadastro. Celular novo: cria o cadastro. */
+const ESPERA_IDENTIFICAR = 8000;
+let janelaAberta = null; // a janelinha aberta (Promise), para não abrir duas
+
+const TEXTOS_ENTRADA = {
+  chegada: { titulo: "Olá! Que bom ter você aqui", texto: "Diga quem é você para acompanhar seus pedidos e já ter seus endereços na hora de pedir. Leva 5 segundos.", fechar: "Agora não" },
+  finalizar: { titulo: "Quase lá! Quem é você?", texto: "Para finalizar, precisamos saber quem está pedindo. Com o celular e o nome, seus endereços aparecem aqui.", fechar: "Voltar" },
+  expirou: { titulo: "Entre de novo", texto: "Sua identificação dura 30 minutos e terminou. Confirme o celular e o nome para continuar.", fechar: "Voltar" },
+  mesa: { titulo: "Entrar com o celular", texto: "Avisamos no WhatsApp quando o seu pedido ficar pronto, e ele fica salvo em Meus pedidos.", fechar: "Agora não" },
+  pedidos: { titulo: "Ver meus pedidos", texto: "Entre com o celular e o nome para ver todos os seus pedidos, de qualquer aparelho.", fechar: "Agora não" },
+};
+
+/** Abre a janelinha "Quem é você?". Resolve true se entrou, false se fechou. */
+function pedirIdentificacao(motivo = "chegada") {
+  if (estado.cliente) return Promise.resolve(true);
+  if (janelaAberta) return janelaAberta;
+  const t = TEXTOS_ENTRADA[motivo] || TEXTOS_ENTRADA.chegada;
+  const marca = Fomito.config.ler().marca;
+  janelaAberta = new Promise((resolver) => {
+    const camada = document.createElement("div");
+    camada.className = "sobreposicao sobreposicao--centro entrada";
+    camada.innerHTML = `
+      <form class="folha entrada__folha" novalidate>
+        <button type="button" class="btn-icone entrada__fechar" data-fechar-entrada aria-label="Fechar">${icone("fechar")}</button>
+        <div class="entrada__marca">${Fomito.config.simbolo(marca)}</div>
+        <div class="entrada__cabeca">
+          <h2>${t.titulo}</h2>
+          <p class="suave">${t.texto}</p>
+        </div>
+        <div class="campo"><label for="entTel">Seu celular</label><input id="entTel" class="input input--grande" inputmode="tel" autocomplete="tel" placeholder="(11) 90000-0000" maxlength="15"></div>
+        <div class="campo"><label for="entNome">Seu nome</label><input id="entNome" class="input input--grande" autocomplete="name" placeholder="Nome e sobrenome" maxlength="80"><span class="pequeno fraco">Já pediu aqui? Use o mesmo nome do seu cadastro.</span></div>
+        <p class="form-erro" hidden></p>
+        <button type="submit" class="btn btn--primario btn--bloco entrada__entrar">Entrar ${icone("seta", "ic--sm")}</button>
+        <button type="button" class="link entrada__depois" data-fechar-entrada>${t.fechar}</button>
+        <p class="entrada__seguro">${icone("cadeado", "ic--sm")}<span>Sem senha. Seus dados ficam só com ${comandas.esc(marca.nome || "a loja")}, e você fica conectado por 30 minutos neste aparelho.</span></p>
+      </form>`;
+    document.body.appendChild(camada);
+    const form = camada.querySelector("form");
+    const tel = form.querySelector("#entTel");
+    const nome = form.querySelector("#entNome");
+    const erro = form.querySelector(".form-erro");
+    const fechar = (ok) => { document.removeEventListener("keydown", tecla, true); camada.classList.add("entrada--saindo"); setTimeout(() => camada.remove(), 180); janelaAberta = null; resolver(ok); };
+    const tecla = (e) => { if (e.key === "Escape") { e.stopPropagation(); fechar(false); } };
+    document.addEventListener("keydown", tecla, true);
+    camada.addEventListener("click", (e) => { if (e.target === camada || e.target.closest("[data-fechar-entrada]")) fechar(false); });
+    tel.addEventListener("input", () => { tel.value = clientes.formatarTelefone(tel.value); erro.hidden = true; if (clientes.soDigitos(tel.value).length === 11) nome.focus(); });
+    nome.addEventListener("input", () => { erro.hidden = true; });
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const mostrar = (m) => { erro.textContent = m; erro.hidden = false; };
+      if (!clientes.telefoneValido(tel.value)) return mostrar("Digite o celular com DDD.");
+      if (nome.value.trim().length < 2) return mostrar("Digite seu nome.");
+      try {
+        const r = await clientes.entrar(tel.value, nome.value.trim());
+        fechar(true);
+        toast(r.novo ? `Cadastro criado. Bem-vindo, ${r.cliente.nome.split(" ")[0]}!` : `Olá, ${r.cliente.nome.split(" ")[0]}! Você entrou.`, "check");
+        aoMudarCliente();
+      } catch (err) {
+        mostrar(err.message || "Não deu certo. Tente de novo.");
+      }
+    });
+    setTimeout(() => tel.focus(), 60);
+  });
+  return janelaAberta;
+}
+
+/** Faz uma ação que precisa do cliente identificado. Se a identificação terminou, abre a janelinha e tenta de novo. */
+async function comSessao(fn) {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err.status !== 401) throw err;
+    await Fomito.sincronizar().catch(() => {});
+    if (!(await pedirIdentificacao(err.codigo === "identificar" ? "finalizar" : "expirou"))) return null;
+    return fn();
+  }
+}
+
+/* Entrou ou saiu: redesenha o que mostra quem é o cliente */
+let saindo = false; // saiu pelo botão (não é a identificação que terminou)
+let clienteAntes = estado.cliente?.telefone || null;
+function aoMudarCliente() {
+  const agora = estado.cliente?.telefone || null;
+  if (agora === clienteAntes) return renderConta();
+  const terminou = clienteAntes && !agora && !saindo;
+  clienteAntes = agora;
+  saindo = false;
+  estado.enderecoId = null;
+  renderConta();
+  if (!$('[data-tela="checkout"]').hidden) renderCheckout();
+  if (!$('[data-tela="acompanhamento"]').hidden) renderAcompanhamento();
+  if (terminou) {
+    toast("Sua identificação terminou (30 minutos). Entre de novo para continuar.", "info");
+    if (!$('[data-tela="checkout"]').hidden && estado.modo !== "local") pedirIdentificacao("expirou");
+  }
+}
+document.addEventListener("fomito:estado", aoMudarCliente);
+/* Confere a hora em que a identificação acaba (sem esperar a próxima atualização) */
+setInterval(() => { if (estado.cliente?.expiraEm && Date.now() > estado.cliente.expiraEm) Fomito.sincronizar().catch(() => {}); }, 15000);
+
+async function sairDaConta() {
+  saindo = true;
+  await clientes.sair();
+  aoMudarCliente();
+  toast("Pronto, você saiu. Para pedir, entre com o seu celular.", "check");
+}
+
+/* Botão da conta no topo: iniciais de quem entrou, ou o ícone para entrar */
+function renderConta() {
+  const b = $("#botaoConta");
+  if (!b) return;
+  const c = estado.cliente;
+  b.innerHTML = c ? `<span class="conta-iniciais">${comandas.esc(iniciais(c.nome))}</span>` : icone("usuario");
+  b.setAttribute("aria-label", c ? `Conectado como ${c.nome}` : "Entrar com meu celular");
+  b.classList.toggle("conectado", !!c);
+}
+/* Tocar na conta (conectado): quem está, até quando, e sair */
+async function abrirConta() {
+  const c = estado.cliente;
+  if (!c) return pedirIdentificacao("chegada");
+  const min = Math.max(1, Math.round((c.expiraEm - Date.now()) / 60000));
+  const camada = document.createElement("div");
+  camada.className = "sobreposicao conta-folha";
+  camada.innerHTML = `
+    <div class="folha">
+      <div class="folha__topo"><h2>Sua conta</h2><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+      ${cartaoQuemEsta().replace(/<button class="link" data-trocar-cliente>.*?<\/button>/, "")}
+      <div class="conta-info">
+        <span>${icone("pin", "ic--sm")} ${c.enderecos.length ? `${c.enderecos.length} ${c.enderecos.length > 1 ? "endereços salvos" : "endereço salvo"}` : "Nenhum endereço salvo ainda"}</span>
+        <span>${icone("relogio", "ic--sm")} Conectado por mais ${min} min neste aparelho</span>
+      </div>
+      <div class="conta-acoes">
+        <button class="btn btn--primario btn--bloco" data-ir-pedidos>${icone("pedidos", "ic--sm")} Meus pedidos</button>
+        <button class="btn btn--contorno btn--bloco" data-sair-conta>Sair desta conta</button>
+      </div>
+    </div>`;
+  document.body.appendChild(camada);
+  camada.addEventListener("click", (e) => {
+    if (e.target === camada || e.target.closest("[data-fechar]") || e.target.closest("[data-trocar-cliente]")) return camada.remove();
+    if (e.target.closest("[data-ir-pedidos]")) { camada.remove(); return irPara("acompanhamento"); }
+    if (e.target.closest("[data-sair-conta]")) { camada.remove(); sairDaConta(); }
+  });
+}
+$("#botaoConta")?.addEventListener("click", abrirConta);
+
+/* "Entrar com meu celular" e "Não é você?" (finalizar, mesa e Meus pedidos) */
+document.addEventListener("click", async (e) => {
+  const entrar = e.target.closest("[data-entrar-cliente]");
+  if (entrar) return pedirIdentificacao(entrar.dataset.entrarCliente || (estado.modo === "local" && !$('[data-tela="checkout"]').hidden ? "mesa" : "finalizar"));
+  if (e.target.closest("[data-trocar-cliente]") && !e.target.closest(".conta-folha")) {
+    await sairDaConta();
+    pedirIdentificacao(!$('[data-tela="checkout"]').hidden ? "finalizar" : "chegada");
+  }
+});
+
+/* Chegou sem estar identificado: espera 8 segundos (a pessoa vê o cardápio primeiro) e convida a entrar.
+   Uma vez por visita; quem fechou é convidado de novo só ao finalizar. Equipe logada (testando o cardápio) não vê. */
+setTimeout(() => {
+  if (estado.cliente || Fomito.estado.sessao || document.querySelector(".sobreposicao")) return;
+  if (!$('[data-tela="checkout"]').hidden) return; // o finalizar já cuida disso
+  pedirIdentificacao("chegada");
+}, ESPERA_IDENTIFICAR);
+
 renderLoja();
+renderConta();
 renderMinhaComanda();
 renderVitrine();
 renderDestaques();

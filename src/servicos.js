@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const db = require('./db');
 const loja = require('./loja');
 const whatsapp = require('./whatsapp');
-const { falhar, arred, numero, texto, soDigitos, formatarTelefone, separarNumero } = require('./util');
+const { erro, falhar, arred, numero, texto, soDigitos, formatarTelefone, separarNumero } = require('./util');
 const { montarItens, somaItens, resumoCaixa, conferirPagamento, bolsasDe } = require('./regras');
 const turno = require('./turno');
 
@@ -356,8 +356,19 @@ async function fecharCaixa({ contado, credito, debito, obs }, por) {
  * Cria um pedido. O preço sai do cardápio do servidor, nunca do navegador.
  * equipe = true quando foi lançado pelo painel (por telefone ou balcão).
  */
-async function criarPedido(corpo, { equipe = false, dispositivo = null } = {}) {
+async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente = null } = {}) {
   const { cardapio } = loja.obter();
+  /* Cardápio do cliente (ajuste 66): entrega e retirada só com o cliente identificado (sessão de 30 min).
+     Nome, celular e endereço saem da CONTA dele no servidor, não do que o navegador mandou. */
+  if (!equipe) {
+    if (!cliente) throw Object.assign(erro(401, 'Para finalizar, diga quem é você: é só o celular e o nome.'), { codigo: 'identificar' });
+    corpo = { ...corpo, telefone: cliente.telefone, cliente: cliente.nome };
+    if (corpo.modo !== 'retirada') {
+      const end = (cliente.enderecos || []).map(limparEndereco).find((e) => e.id === Number(corpo.enderecoId));
+      if (!end) falhar(400, 'Escolha um dos seus endereços ou cadastre um novo.');
+      Object.assign(corpo, { rua: end.rua, numero: end.numero, compl: end.compl, bairro: end.bairro, ref: end.ref });
+    }
+  }
   if (!equipe) {
     const f = loja.funcionamento(cardapio.lanchonete);
     if (f.pausada) falhar(409, 'A loja não está recebendo pedidos agora.');
@@ -878,6 +889,52 @@ async function buscarCliente(telefone) {
   return { telefone: tel, nome: rows[0].nome, enderecos: rows[0].enderecos.map(limparEndereco), convenio: !!rows[0].convenio?.ativo };
 }
 
+/* ---------- Entrar como cliente (janelinha "Quem é você?", ajuste 66) ---------- */
+/* Nome sem acento, minúsculo, em palavras: "José  Antônio" → ["jose", "antonio"] */
+const palavrasDoNome = (n) => String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(' ').filter((p) => p.length >= 2);
+/** O nome digitado bate com o do cadastro? Basta uma palavra igual (ex.: "Miguel" para "Miguel Henrique Santana"),
+    ou o começo dela com 3 letras ou mais ("Migu"). Assim ninguém entra num número cadastrado só sabendo o número. */
+function nomeConfere(digitado, cadastrado) {
+  const a = palavrasDoNome(digitado);
+  const b = palavrasDoNome(cadastrado);
+  return a.some((x) => b.some((y) => x === y || (x.length >= 3 && y.startsWith(x)) || (y.length >= 3 && x.startsWith(y))));
+}
+const ERROS_NOME = 5;
+const errosEntrada = new Map(); // celular → { n, ate }: nomes errados seguidos (zera em 15 min)
+
+/**
+ * Cliente se identifica com o celular e o nome.
+ * Celular novo: cria o cadastro com o nome. Celular cadastrado: o nome precisa bater com o do cadastro.
+ * Devolve o cadastro (para abrir a sessão de 30 minutos).
+ */
+async function entrarCliente({ telefone, nome }) {
+  const tel = soDigitos(telefone);
+  if (tel.length < 10 || tel.length > 11) falhar(400, 'Digite o celular com DDD.');
+  const n = texto(nome, 80);
+  if (n.length < 2) falhar(400, 'Digite seu nome.');
+  const tentativa = errosEntrada.get(tel);
+  if (tentativa && tentativa.ate < Date.now()) errosEntrada.delete(tel);
+  if ((errosEntrada.get(tel)?.n || 0) >= ERROS_NOME) falhar(429, 'Muitas tentativas com este celular. Espere alguns minutos ou fale com a loja.');
+  const { rows } = await db.query('SELECT * FROM clientes WHERE telefone = $1', [tel]);
+  if (rows[0]) {
+    if (!nomeConfere(n, rows[0].nome)) {
+      errosEntrada.set(tel, { n: (errosEntrada.get(tel)?.n || 0) + 1, ate: Date.now() + 15 * 60 * 1000 });
+      falhar(403, 'Este celular já tem cadastro com outro nome. Digite o nome que você usou no primeiro pedido.');
+    }
+    errosEntrada.delete(tel);
+    return { cliente: rows[0], novo: false };
+  }
+  if (palavrasDoNome(n).length === 0) falhar(400, 'Digite seu nome.');
+  const { rows: [criado] } = await db.query(
+    'INSERT INTO clientes (telefone, nome) VALUES ($1, $2) ON CONFLICT (telefone) DO UPDATE SET telefone = EXCLUDED.telefone RETURNING *', [tel, n]);
+  return { cliente: criado, novo: true };
+}
+
+/** O cadastro como o celular do cliente vê (sem os aparelhos de cada endereço) */
+const clienteParaTela = (c, expiraEm) => (c ? {
+  telefone: c.telefone, nome: c.nome, enderecos: (c.enderecos || []).map(limparEndereco), convenio: !!c.convenio?.ativo, ...(expiraEm ? { expiraEm } : {}),
+} : null);
+
 function lerEndereco(e = {}) {
   const end = {
     apelido: ['Casa', 'Trabalho', 'Outro'].includes(e.apelido) ? e.apelido : (texto(e.apelido, 30) || 'Casa'),
@@ -1108,5 +1165,5 @@ module.exports = {
   abrirCaixa, juntarCaixa, movimentoCaixa, corrigirMovimento, redividirComanda, fecharCaixa, trocoBolsa, fecharBolsa,
   criarPedido, avancarPedido, cancelarPedido, sairParaEntrega, concluirEntrega,
   lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
-  buscarCliente, salvarCliente,
+  buscarCliente, salvarCliente, entrarCliente, clienteParaTela,
 };

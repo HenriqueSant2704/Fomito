@@ -9,9 +9,8 @@
         endereço é somado ao cadastro que já existe).
      4. Ele pode ter vários endereços (Casa, Trabalho...) e escolhe um por pedido.
 
-   O cadastro vale em qualquer aparelho: digitou o celular, vêm o nome e os
-   endereços salvos (pedido do cliente). Próximo passo de segurança:
-   confirmar o telefone por um código no WhatsApp antes de mostrar.
+   Cardápio (ajuste 66): o cliente entra com celular + nome numa janelinha
+   e só vê o PRÓPRIO cadastro (o da sessão). A equipe procura qualquer número.
    Os clientes ficam no banco (tabela "clientes"). O painel vê todos.
    ========================================================================== */
 
@@ -55,8 +54,17 @@ window.Fomito = window.Fomito || {};
   /** Edita um endereço salvo. Retorna o cliente atualizado. */
   const editarEndereco = (telefone, enderecoId, endereco) => Fomito.acao("POST", "/clientes", { telefone, enderecoId, endereco });
 
+  /* ---------- Conta do cliente no cardápio (ajuste 66) ----------
+     O cliente entra com o celular e o nome e fica identificado por 30 minutos (cookie do servidor).
+     Pedidos e endereços ficam na conta dele: limpar o navegador não apaga nada. */
+  /** Quem está identificado agora neste celular (ou null) */
+  const atual = () => Fomito.estado.cliente || null;
+  /** Entra (ou cria o cadastro). Retorna { cliente, novo }. */
+  const entrar = (telefone, nome) => Fomito.acao("POST", "/cliente/entrar", { telefone: soDigitos(telefone), nome });
+  const sair = () => Fomito.acao("POST", "/cliente/sair");
+
   /** "Rua das Flores, 120 · Centro · Ap 3" */
   const textoEndereco = (e) => [e.numero ? `${e.rua}, ${e.numero}` : e.rua, e.bairro, e.compl].filter(Boolean).join(" · ");
 
-  Fomito.clientes = { lista, buscar, buscarRemoto, cadastrar, adicionarEndereco, editarEndereco, textoEndereco, soDigitos, formatarTelefone, telefoneValido };
+  Fomito.clientes = { atual, entrar, sair, lista, buscar, buscarRemoto, cadastrar, adicionarEndereco, editarEndereco, textoEndereco, soDigitos, formatarTelefone, telefoneValido };
 })();

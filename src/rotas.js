@@ -7,7 +7,7 @@ const loja = require('./loja');
 const whatsapp = require('./whatsapp');
 const s = require('./servicos');
 const { estado } = require('./estado');
-const { abrirSessao, fecharSessao, exigir } = require('./auth');
+const { abrirSessao, fecharSessao, exigir, abrirSessaoCliente, fecharSessaoCliente } = require('./auth');
 const { falhar, texto, dispositivoDe, limitador } = require('./util');
 
 const r = express.Router();
@@ -166,14 +166,33 @@ r.get('/whatsapp/status', admin, ok(() => whatsapp.status()));
 r.post('/whatsapp/desconectar', admin, ok(() => whatsapp.desconectar()));
 r.post('/whatsapp/teste', admin, ok((req) => whatsapp.testar(req.body.numero)));
 
-/* ---------- Clientes: cadastro pelo telefone ---------- */
+/* ---------- Cliente do cardápio: entrar com o celular (sessão de 30 minutos, ajuste 66) ---------- */
+const limiteEntrar = limitador(20, 15 * 60 * 1000);
+r.post('/cliente/entrar', ok(async (req, res) => {
+  limiteClientes(req);
+  limiteEntrar(dispositivoDe(req) || req.ip);
+  const { cliente, novo } = await s.entrarCliente(req.body || {});
+  const expiraEm = abrirSessaoCliente(res, cliente.telefone);
+  return { cliente: s.clienteParaTela(cliente, expiraEm), novo };
+}));
+r.post('/cliente/sair', ok((req, res) => { fecharSessaoCliente(res); }));
+const exigirCliente = (req) => req.cliente || falhar(401, 'Sua identificação expirou. Entre de novo com o celular.');
+
+/* ---------- Clientes: cadastro pelo telefone ----------
+   A equipe (Lançar pedido) procura qualquer celular. O cliente do cardápio só vê e mexe no PRÓPRIO
+   cadastro, o da sessão: digitar o número de outra pessoa não mostra mais os endereços dela. */
 const quemPede = (req) => (ehEquipeLoja(req) ? '*' : dispositivoDe(req) || falhar(400, 'Atualize a página e tente de novo.'));
 r.post('/clientes/buscar', ok(async (req) => {
   limiteClientes(req);
+  if (!ehEquipeLoja(req)) return { cliente: s.clienteParaTela(req.cliente) };
   return { cliente: await s.buscarCliente(req.body.telefone, quemPede(req)) };
 }));
 r.post('/clientes', ok(async (req) => {
   limiteClientes(req);
+  if (!ehEquipeLoja(req)) {
+    const cli = exigirCliente(req);
+    return s.salvarCliente({ ...req.body, telefone: cli.telefone, nome: '' }, quemPede(req));
+  }
   return s.salvarCliente(req.body, quemPede(req));
 }));
 
@@ -201,7 +220,7 @@ r.post('/clientes/sumidos/enviar', admin, ok(async (req) => {
 r.post('/pedidos', ok(async (req) => {
   const equipe = ehEquipeLoja(req);
   if (!equipe) limitePedidos(req);
-  return s.criarPedido(req.body, { equipe, dispositivo: equipe ? null : dispositivoDe(req) });
+  return s.criarPedido(req.body, { equipe, dispositivo: equipe ? null : dispositivoDe(req), cliente: equipe ? null : req.cliente });
 }));
 r.post('/pedidos/:num/avancar', balcao, ok((req) => s.avancarPedido(req.params.num, req.body || {}, nome(req))));
 r.post('/pedidos/:num/cancelar', balcao, ok((req) => s.cancelarPedido(req.params.num, nome(req), req.body?.motivo)));
@@ -227,7 +246,8 @@ r.post('/comandas/lancar', ok(async (req) => {
   const equipe = ehSalao(req);
   if (equipe) return s.lancarNaComanda(req.body.mesa, req.body.itens, { nome: req.body.nome, telefone: req.body.telefone, por: 'garcom', quem: nome(req), usuario: req.usuario, palavra: req.body.palavra });
   limitePedidos(req);
-  return s.lancarNaComanda(await mesaDoCliente(req), req.body.itens, { nome: req.body.nome, por: 'qr', telefone: req.body.telefone, dispositivo: dispositivoDe(req), palavra: req.body.palavra });
+  /* Pelo QR o celular é opcional: só vale o da sessão (quem entrou com o celular), nunca um número digitado */
+  return s.lancarNaComanda(await mesaDoCliente(req), req.body.itens, { nome: req.body.nome || req.cliente?.nome, por: 'qr', telefone: req.cliente?.telefone || '', dispositivo: dispositivoDe(req), palavra: req.body.palavra });
 }));
 /* Cliente pelo QR: digita a palavra-chave e a comanda da mesa fica liberada neste celular */
 r.post('/comandas/entrar', ok(async (req) => {
