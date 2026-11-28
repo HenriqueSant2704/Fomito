@@ -532,3 +532,9 @@ button.anterior:hover { border-color: var(--roxo-medio); }
 .perfil__endereco { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px; border: 1px solid var(--borda); border-radius: var(--raio-md); background: var(--superficie); text-align: left; }
 .perfil__endereco .opcao__texto { flex: 1; min-width: 0; }
 .codigo-whats { font-size: 30px; letter-spacing: 14px; text-align: center; font-weight: 700; font-family: var(--fonte-marca); padding: 14px; }
+
+/* Meu perfil como página própria */
+.conteudo.perfil { display: flex; flex-direction: column; gap: 16px; }
+.perfil__nome { font-family: var(--fonte-marca); font-size: 19px; font-weight: 800; }
+.perfil__atual { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border-radius: var(--raio-md); background: var(--superficie-2); }
+.perfil .bloco { display: flex; flex-direction: column; gap: 12px; }

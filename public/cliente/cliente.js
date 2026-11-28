@@ -51,7 +51,7 @@ const qtdItens = () => estado.carrinho.reduce((s, i) => s + i.qtd, 0);
 
 /* ---------- 2. NAVEGAÇÃO ---------- */
 /* Ordem das telas: indo "para a frente" a nova tela entra pela direita; voltando, pela esquerda */
-const ORDEM_TELAS = { cardapio: 0, produto: 1, carrinho: 2, checkout: 3, acompanhamento: 4 };
+const ORDEM_TELAS = { cardapio: 0, produto: 1, carrinho: 2, checkout: 3, acompanhamento: 4, perfil: 4 };
 const semMovimento = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let telaAtual = "cardapio";
 
@@ -86,7 +86,7 @@ function irPara(nomeTela) {
   }
   if (nomeTela === "checkout" && (estado.mesaQR || minhaComanda())) estado.modo = "local";
   if (nomeTela === "checkout") Object.assign(estado, { etapaCheckout: 1, novoEndereco: false, editandoEndereco: null });
-  const renderizar = { carrinho: renderCarrinho, checkout: renderCheckout, acompanhamento: renderAcompanhamento };
+  const renderizar = { carrinho: renderCarrinho, checkout: renderCheckout, acompanhamento: renderAcompanhamento, perfil: renderPerfil };
   renderizar[nomeTela]?.();
   observarRodapes();
   /* Finalizar sem estar identificado (entrega ou retirada): a janelinha "Quem é você?" abre na hora */
@@ -677,14 +677,17 @@ function formEndereco(apelidoPadrao, e = {}) {
 
 /* Lê os campos de endereço. Retorna null (e mostra o erro) se faltar algo. */
 function lerEndereco() {
-  const valor = (id) => $(id).value.trim();
-  const endereco = { apelido: $(".apelido.ativo").dataset.apelido, rua: valor("#endRua"), numero: valor("#endNumero"), bairro: valor("#endBairro"), compl: valor("#endCompl"), ref: valor("#endRef") };
+  /* Lê da tela aberta (finalizar ou perfil): as duas podem ter o formulário de endereço */
+  const raiz = $(`.tela[data-tela="${telaAtual}"]`) || document;
+  const valor = (id) => raiz.querySelector(id).value.trim();
+  const endereco = { apelido: raiz.querySelector(".apelido.ativo").dataset.apelido, rua: valor("#endRua"), numero: valor("#endNumero"), bairro: valor("#endBairro"), compl: valor("#endCompl"), ref: valor("#endRef") };
   if (!endereco.rua || !endereco.numero || !endereco.bairro) return mostrarErro("Preencha a rua, o número e o bairro."), null;
   return endereco;
 }
 function mostrarErro(texto) {
-  $("#erroCadastro").textContent = texto;
-  $("#erroCadastro").hidden = false;
+  const el = ($(`.tela[data-tela="${telaAtual}"]`) || document).querySelector("#erroCadastro");
+  el.textContent = texto;
+  el.hidden = false;
 }
 
 /* --- Pagamento na entrega --- */
@@ -1608,6 +1611,7 @@ function aoMudarCliente() {
   renderConta();
   if (!$('[data-tela="checkout"]').hidden) renderCheckout();
   if (!$('[data-tela="acompanhamento"]').hidden) renderAcompanhamento();
+  if (telaAtual === "perfil") renderPerfil();
   if (terminou) {
     toast("Sua identificação terminou (30 minutos). Entre de novo para continuar.", "info");
     if (!$('[data-tela="checkout"]').hidden && estado.modo !== "local") pedirIdentificacao("expirou");
@@ -1633,134 +1637,148 @@ function renderConta() {
   b.setAttribute("aria-label", c ? `Conectado como ${c.nome}` : "Entrar com meu celular");
   b.classList.toggle("conectado", !!c);
 }
-/* ---------- Meu perfil (ícone de usuário) ----------
+/* ---------- Meu perfil (ícone de usuário): uma PÁGINA própria, como "Meus pedidos" ----------
    Nome (trocar), WhatsApp (trocar com código no número novo), endereços (adicionar e editar),
-   Meus pedidos e Sair. Uma folha só, que vai trocando de "tela" por dentro. */
-async function abrirConta() {
-  if (!estado.cliente) return pedirIdentificacao("chegada");
-  const camada = document.createElement("div");
-  camada.className = "sobreposicao conta-folha";
-  camada.innerHTML = `<div class="folha perfil"></div>`;
-  document.body.appendChild(camada);
-  const folha = camada.querySelector(".folha");
-  let tela = "inicio";   // inicio | nome | telefone | codigo | endereco
-  let editando = null;   // id do endereço sendo editado (null = novo)
-  let novoTel = "";
-  const fechar = () => camada.remove();
-  const erro = (m) => { const el = folha.querySelector(".form-erro"); if (el) { el.textContent = m; el.hidden = false; } };
-  const topo = (titulo, voltar) => `<div class="folha__topo">${voltar ? `<button class="btn-icone" data-perfil="inicio" aria-label="Voltar">${icone("voltar")}</button>` : ""}<h2 style="flex:1">${titulo}</h2><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>`;
+   Meus pedidos e Sair. A seta do topo volta um passo (da edição para o perfil, do perfil para o cardápio). */
+const perfil = { tela: "inicio", editando: null, novoTel: "" }; // tela: inicio | nome | telefone | codigo | endereco
+const TITULOS_PERFIL = { inicio: "Meu perfil", nome: "Trocar nome", telefone: "Trocar WhatsApp", codigo: "Confirme o código", endereco: "Endereço" };
 
-  function desenhar() {
-    const c = estado.cliente;
-    if (!c) return fechar();
-    const min = Math.max(1, Math.round((c.expiraEm - Date.now()) / 60000));
-    if (tela === "inicio") folha.innerHTML = `
-      ${topo("Meu perfil")}
-      <div class="perfil__cabeca">
-        <span class="perfil__avatar">${comandas.esc(iniciais(c.nome))}</span>
-        <div class="pilha" style="gap:2px;min-width:0"><strong>${comandas.esc(c.nome)}</strong><span class="pequeno suave">Conectado por mais ${min} min neste aparelho</span></div>
-      </div>
+function abrirConta() {
+  if (!estado.cliente) return pedirIdentificacao("chegada");
+  Object.assign(perfil, { tela: "inicio", editando: null });
+  irPara("perfil");
+}
+function irPerfil(tela) {
+  perfil.tela = tela;
+  renderPerfil();
+  window.scrollTo(0, 0);
+}
+const erroPerfil = (m) => { const el = $("#perfil .form-erro"); if (el) { el.textContent = m; el.hidden = false; } };
+
+function renderPerfil() {
+  const c = estado.cliente;
+  const el = $("#perfil");
+  if (!c) { if (telaAtual === "perfil") irPara("cardapio"); return; }
+  const e = perfil.tela === "endereco" && perfil.editando != null ? c.enderecos.find((x) => x.id === perfil.editando) : null;
+  $("#tituloPerfil").textContent = perfil.tela === "endereco" ? (e ? "Editar endereço" : "Novo endereço") : TITULOS_PERFIL[perfil.tela];
+  const min = Math.max(1, Math.round((c.expiraEm - Date.now()) / 60000));
+  if (perfil.tela === "inicio") el.innerHTML = `
+    <div class="perfil__cabeca">
+      <span class="perfil__avatar">${comandas.esc(iniciais(c.nome))}</span>
+      <div class="pilha" style="gap:2px;min-width:0"><strong class="perfil__nome">${comandas.esc(c.nome)}</strong><span class="pequeno suave">Conectado por mais ${min} min neste aparelho</span></div>
+    </div>
+    <div class="bloco">
+      <h3 class="bloco__titulo">${icone("usuario")} Meus dados</h3>
       <div class="perfil__lista">
         <button class="perfil__linha" data-perfil="nome"><span class="perfil__rotulo">Nome</span><span class="perfil__valor">${comandas.esc(c.nome)}</span><span class="perfil__acao">${icone("editar", "ic--sm")}</span></button>
         <button class="perfil__linha" data-perfil="telefone"><span class="perfil__rotulo">WhatsApp</span><span class="perfil__valor">${clientes.formatarTelefone(c.telefone)}</span><span class="perfil__acao">${icone("editar", "ic--sm")}</span></button>
       </div>
-      <div class="pilha" style="gap:8px">
-        <span class="rotulo">Meus endereços</span>
-        ${c.enderecos.map((e) => `
-          <button class="perfil__endereco" data-editar-end="${e.id}">
-            <span class="opcao__icone">${icone(e.apelido === "Trabalho" ? "loja" : "pin")}</span>
-            <span class="opcao__texto"><span class="opcao__titulo">${comandas.esc(e.apelido)}</span><span class="opcao__sub">${comandas.esc(clientes.textoEndereco(e))}</span></span>
-            <span class="perfil__acao">${icone("editar", "ic--sm")}</span>
-          </button>`).join("") || `<span class="pequeno suave">Nenhum endereço salvo ainda.</span>`}
-        <button class="btn btn--contorno btn--bloco" data-novo-end>${icone("mais", "ic--sm")} Adicionar endereço</button>
-      </div>
-      <div class="conta-acoes">
-        <button class="btn btn--primario btn--bloco" data-ir-pedidos>${icone("pedidos", "ic--sm")} Meus pedidos</button>
-        <button class="btn btn--contorno btn--bloco" data-sair-conta>Sair desta conta</button>
-      </div>`;
-    if (tela === "nome") folha.innerHTML = `
-      ${topo("Trocar nome", true)}
-      <div class="campo"><label for="perfilNome">Seu nome</label><input id="perfilNome" class="input input--grande" maxlength="80" value="${comandas.esc(c.nome)}"></div>
+    </div>
+    <div class="bloco">
+      <h3 class="bloco__titulo">${icone("pin")} Meus endereços</h3>
+      ${c.enderecos.map((x) => `
+        <button class="perfil__endereco" data-editar-end="${x.id}">
+          <span class="opcao__icone">${icone(x.apelido === "Trabalho" ? "loja" : "pin")}</span>
+          <span class="opcao__texto"><span class="opcao__titulo">${comandas.esc(x.apelido)}</span><span class="opcao__sub">${comandas.esc(clientes.textoEndereco(x))}</span></span>
+          <span class="perfil__acao">${icone("editar", "ic--sm")}</span>
+        </button>`).join("") || `<span class="pequeno suave">Nenhum endereço salvo ainda.</span>`}
+      <button class="btn btn--contorno btn--bloco" data-novo-end>${icone("mais", "ic--sm")} Adicionar endereço</button>
+    </div>
+    <div class="conta-acoes">
+      <button class="btn btn--primario btn--bloco" data-ir="acompanhamento">${icone("pedidos", "ic--sm")} Meus pedidos</button>
+      <button class="btn btn--contorno btn--bloco" data-sair-conta>${icone("sair", "ic--sm")} Sair desta conta</button>
+    </div>`;
+  if (perfil.tela === "nome") el.innerHTML = `
+    <div class="bloco">
+      <div class="campo"><label for="perfilNome">Seu nome</label><input id="perfilNome" class="input input--grande" maxlength="80" autocomplete="name" value="${comandas.esc(c.nome)}"></div>
       <p class="form-erro" hidden></p>
-      <button class="btn btn--primario btn--bloco" data-salvar-nome>Salvar nome</button>`;
-    if (tela === "telefone") folha.innerHTML = `
-      ${topo("Trocar WhatsApp", true)}
-      <p class="pequeno suave">Seu número hoje: <b>${clientes.formatarTelefone(c.telefone)}</b>. Digite o número novo: vamos mandar um código no WhatsApp dele para confirmar.</p>
-      <div class="campo"><label for="perfilTel">Número novo (WhatsApp)</label><input id="perfilTel" class="input input--grande" inputmode="tel" placeholder="(11) 90000-0000" maxlength="15" value="${clientes.formatarTelefone(novoTel)}"></div>
+      <button class="btn btn--primario btn--bloco" data-salvar-nome>Salvar nome</button>
+    </div>`;
+  if (perfil.tela === "telefone") el.innerHTML = `
+    <div class="bloco">
+      <div class="perfil__atual"><span class="pequeno suave">Seu número hoje</span><b>${clientes.formatarTelefone(c.telefone)}</b></div>
+      <div class="campo"><label for="perfilTel">Número novo (WhatsApp)</label><input id="perfilTel" class="input input--grande" inputmode="tel" autocomplete="tel" placeholder="(11) 90000-0000" maxlength="15" value="${clientes.formatarTelefone(perfil.novoTel)}"></div>
+      <div class="aviso">${icone("whatsapp", "ic--sm")}<span>Vamos mandar um <b>código de 4 números</b> no WhatsApp do número novo. O número só muda depois que você digitar o código.</span></div>
       <p class="form-erro" hidden></p>
-      <button class="btn btn--primario btn--bloco" data-enviar-codigo>${icone("whatsapp", "ic--sm")} Enviar código no WhatsApp</button>`;
-    if (tela === "codigo") folha.innerHTML = `
-      ${topo("Confirme o código", true)}
-      <p class="pequeno suave">Mandamos um código de 4 números no WhatsApp <b>${clientes.formatarTelefone(novoTel)}</b>. Digite aqui para trocar o seu número.</p>
-      <input id="perfilCodigo" class="input codigo-whats" inputmode="numeric" autocomplete="one-time-code" maxlength="4" placeholder="0000">
+      <button class="btn btn--primario btn--bloco" data-enviar-codigo>${icone("whatsapp", "ic--sm")} Enviar código no WhatsApp</button>
+    </div>`;
+  if (perfil.tela === "codigo") el.innerHTML = `
+    <div class="bloco">
+      <p class="suave">Mandamos um código de 4 números no WhatsApp <b>${clientes.formatarTelefone(perfil.novoTel)}</b>. Digite aqui para trocar o seu número.</p>
+      <input id="perfilCodigo" class="input codigo-whats" inputmode="numeric" autocomplete="one-time-code" maxlength="4" placeholder="0000" aria-label="Código">
       <p class="form-erro" hidden></p>
       <button class="btn btn--primario btn--bloco" data-confirmar-codigo>Confirmar e trocar</button>
-      <button class="link entrada__depois" data-enviar-codigo>Não chegou? Enviar de novo</button>`;
-    if (tela === "endereco") {
-      const e = editando != null ? c.enderecos.find((x) => x.id === editando) : null;
-      folha.innerHTML = `
-        ${topo(e ? "Editar endereço" : "Novo endereço", true)}
-        ${formEndereco(e ? e.apelido : "Casa", e || {})}
-        <p class="form-erro" id="erroCadastro" hidden></p>
-        <button class="btn btn--primario btn--bloco" data-salvar-end>${e ? "Salvar alterações" : "Salvar endereço"}</button>`;
-    }
-    const foco = folha.querySelector("#perfilNome, #perfilTel, #perfilCodigo");
-    if (foco) setTimeout(() => foco.focus(), 40);
-  }
-
-  folha.addEventListener("input", (e) => {
-    if (e.target.id === "perfilTel") e.target.value = clientes.formatarTelefone(e.target.value);
-    if (e.target.id === "perfilCodigo") e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4);
-    const el = folha.querySelector(".form-erro"); if (el) el.hidden = true;
-  });
-  camada.addEventListener("click", async (e) => {
-    if (e.target === camada || e.target.closest("[data-fechar]")) return fechar();
-    const ir = e.target.closest("[data-perfil]");
-    if (ir) { tela = ir.dataset.perfil; return desenhar(); }
-    if (e.target.closest("[data-ir-pedidos]")) { fechar(); return irPara("acompanhamento"); }
-    if (e.target.closest("[data-sair-conta]")) { fechar(); return sairDaConta(); }
-    const apelido = e.target.closest("[data-apelido]");
-    if (apelido) return folha.querySelectorAll(".apelido").forEach((a) => a.classList.toggle("ativo", a === apelido));
-    const ed = e.target.closest("[data-editar-end]");
-    if (ed) { editando = Number(ed.dataset.editarEnd); tela = "endereco"; return desenhar(); }
-    if (e.target.closest("[data-novo-end]")) { editando = null; tela = "endereco"; return desenhar(); }
-    try {
-      if (e.target.closest("[data-salvar-nome]")) {
-        const n = folha.querySelector("#perfilNome").value.trim();
-        if (n.length < 2) return erro("Digite seu nome.");
-        await comSessao(() => Fomito.acao("PUT", "/cliente/nome", { nome: n }));
-        toast("Nome atualizado", "check");
-        tela = "inicio"; aoMudarCliente(); return desenhar();
-      }
-      if (e.target.closest("[data-enviar-codigo]")) {
-        if (tela === "telefone") novoTel = clientes.soDigitos(folha.querySelector("#perfilTel").value);
-        if (!clientes.telefoneValido(novoTel)) return erro("Digite o número novo com DDD.");
-        await comSessao(() => Fomito.api("POST", "/cliente/telefone/codigo", { telefone: novoTel }));
-        toast("Código enviado no WhatsApp", "check");
-        tela = "codigo"; return desenhar();
-      }
-      if (e.target.closest("[data-confirmar-codigo]")) {
-        const cod = folha.querySelector("#perfilCodigo").value;
-        if (cod.length !== 4) return erro("Digite os 4 números do código.");
-        await comSessao(() => Fomito.acao("POST", "/cliente/telefone/confirmar", { codigo: cod }));
-        clienteAntes = estado.cliente?.telefone || null; // trocou o número: não é "outra pessoa"
-        toast("Pronto! Seu WhatsApp foi trocado.", "check");
-        tela = "inicio"; renderConta(); return desenhar();
-      }
-      if (e.target.closest("[data-salvar-end]")) {
-        const end = lerEndereco();
-        if (!end) return;
-        const salvo = await comSessao(() => (editando != null ? clientes.editarEndereco("", editando, end) : clientes.adicionarEndereco("", end)));
-        if (!salvo) return;
-        toast(editando != null ? "Endereço atualizado" : "Endereço salvo", "pin");
-        tela = "inicio"; return desenhar();
-      }
-    } catch (err) {
-      erro(err.message || "Não deu certo. Tente de novo.");
-    }
-  });
-  desenhar();
+      <button class="link entrada__depois" data-enviar-codigo>Não chegou? Enviar de novo</button>
+    </div>`;
+  if (perfil.tela === "endereco") el.innerHTML = `
+    <div class="bloco">
+      ${formEndereco(e ? e.apelido : "Casa", e || {})}
+      <p class="form-erro" id="erroCadastro" hidden></p>
+      <button class="btn btn--primario btn--bloco" data-salvar-end>${e ? "Salvar alterações" : "Salvar endereço"}</button>
+    </div>`;
+  const foco = el.querySelector("#perfilNome, #perfilTel, #perfilCodigo, #endRua");
+  if (foco && perfil.tela !== "inicio") setTimeout(() => foco.focus(), 60);
 }
+
+/* Seta do topo da página do perfil: volta um passo */
+$("#voltarPerfil").addEventListener("click", () => (perfil.tela === "inicio" ? irPara("cardapio") : irPerfil(perfil.tela === "codigo" ? "telefone" : "inicio")));
+$("#perfil").addEventListener("input", (e) => {
+  if (e.target.id === "perfilTel") e.target.value = clientes.formatarTelefone(e.target.value);
+  if (e.target.id === "perfilCodigo") e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4);
+  const el = $("#perfil .form-erro"); if (el) el.hidden = true;
+});
+$("#perfil").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.target.tagName !== "INPUT") return;
+  e.preventDefault();
+  $("#perfil .btn--primario")?.click();
+});
+$("#perfil").addEventListener("click", async (e) => {
+  const ir = e.target.closest("[data-perfil]");
+  if (ir) return irPerfil(ir.dataset.perfil);
+  if (e.target.closest("[data-sair-conta]")) { await sairDaConta(); return irPara("cardapio"); }
+  const apelido = e.target.closest("[data-apelido]");
+  if (apelido) return $$("#perfil .apelido").forEach((a) => a.classList.toggle("ativo", a === apelido));
+  const ed = e.target.closest("[data-editar-end]");
+  if (ed) { perfil.editando = Number(ed.dataset.editarEnd); return irPerfil("endereco"); }
+  if (e.target.closest("[data-novo-end]")) { perfil.editando = null; return irPerfil("endereco"); }
+  try {
+    if (e.target.closest("[data-salvar-nome]")) {
+      const n = $("#perfilNome").value.trim();
+      if (n.length < 2) return erroPerfil("Digite seu nome.");
+      await comSessao(() => Fomito.acao("PUT", "/cliente/nome", { nome: n }));
+      toast("Nome atualizado", "check");
+      renderConta();
+      return irPerfil("inicio");
+    }
+    if (e.target.closest("[data-enviar-codigo]")) {
+      if (perfil.tela === "telefone") perfil.novoTel = clientes.soDigitos($("#perfilTel").value);
+      if (!clientes.telefoneValido(perfil.novoTel)) return erroPerfil("Digite o número novo com DDD.");
+      await comSessao(() => Fomito.api("POST", "/cliente/telefone/codigo", { telefone: perfil.novoTel }));
+      toast("Código enviado no WhatsApp", "check");
+      return irPerfil("codigo");
+    }
+    if (e.target.closest("[data-confirmar-codigo]")) {
+      const cod = $("#perfilCodigo").value;
+      if (cod.length !== 4) return erroPerfil("Digite os 4 números do código.");
+      await comSessao(() => Fomito.acao("POST", "/cliente/telefone/confirmar", { codigo: cod }));
+      clienteAntes = estado.cliente?.telefone || null; // trocou o número: não é "outra pessoa"
+      perfil.novoTel = "";
+      toast("Pronto! Seu WhatsApp foi trocado.", "check");
+      renderConta();
+      return irPerfil("inicio");
+    }
+    if (e.target.closest("[data-salvar-end]")) {
+      const end = lerEndereco();
+      if (!end) return;
+      const salvo = await comSessao(() => (perfil.editando != null ? clientes.editarEndereco("", perfil.editando, end) : clientes.adicionarEndereco("", end)));
+      if (!salvo) return;
+      toast(perfil.editando != null ? "Endereço atualizado" : "Endereço salvo", "pin");
+      return irPerfil("inicio");
+    }
+  } catch (err) {
+    erroPerfil(err.message || "Não deu certo. Tente de novo.");
+  }
+});
 $("#botaoConta")?.addEventListener("click", abrirConta);
 
 /* "Entrar com meu celular" e "Não é você?" (finalizar, mesa e Meus pedidos) */
