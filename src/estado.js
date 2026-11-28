@@ -6,7 +6,7 @@
 //   • administrador: tudo, mais clientes, equipe, caixa completo e o resumo do dia
 const db = require('./db');
 const loja = require('./loja');
-const { pedidoDaLinha, comandaDaLinha } = require('./servicos');
+const { pedidoDaLinha, comandaDaLinha, comandaDaEquipe } = require('./servicos');
 const { inicioDoDia, dispositivoDe, arred, separarNumero } = require('./util');
 const { bolsasDe } = require('./regras');
 const turno = require('./turno');
@@ -29,7 +29,7 @@ async function caixaResumido(nome, tipo = 'motoboy') {
 async function comandasDoDia() {
   const { rows: abertas } = await db.query('SELECT * FROM comandas WHERE aberta ORDER BY mesa');
   const { rows: fechadas } = await db.query("SELECT * FROM comandas WHERE NOT aberta AND NOT (dados ? 'cancelada') AND fechada_em >= $1 ORDER BY fechada_em DESC", [inicioDoDia()]);
-  return { abertas: abertas.map(comandaDaLinha), fechadas: fechadas.map(comandaDaLinha) };
+  return { abertas: abertas.map(comandaDaEquipe), fechadas: fechadas.map(comandaDaEquipe) };
 }
 
 const desde = (data) => data.toLocaleDateString('pt-BR', { month: 'short', year: 'numeric' }).replace(/\.| de /g, (m) => (m === '.' ? '' : '/'));

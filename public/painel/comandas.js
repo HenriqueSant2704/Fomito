@@ -221,7 +221,7 @@ function abrirComandaFechada(numero, comanda, movimentosDoDia) {
   camada.className = "sobreposicao sobreposicao--centro";
   camada.innerHTML = `
     <div class="folha folha--detalhe-comanda">
-      <div class="folha__topo"><div class="pilha" style="gap:0"><h2>${f.numero ? `Comanda #${f.numero}` : "Mesa liberada sem conta"}</h2><span class="pequeno suave">${cmd.mesaTexto(f.mesa)}${f.nome ? ` · ${f.nome}` : ""}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+      <div class="folha__topo"><div class="pilha" style="gap:0"><h2>${f.numero ? `Comanda #${f.numero}` : "Mesa liberada sem conta"}</h2><span class="pequeno suave">${cmd.mesaTexto(f.mesa)}${f.nome ? ` · ${f.nome}` : ""}${f.telefone ? ` · ${Fomito.mascaraTelefone(f.telefone)}` : ""}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
 
       <div class="detalhe-grade">
         <div><span class="pequeno fraco">Aberta</span><span class="forte">${dataHora(f.abertaEm)}</span></div>

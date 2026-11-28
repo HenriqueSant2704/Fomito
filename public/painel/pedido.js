@@ -213,7 +213,7 @@ let novo = null; // rascunho do pedido sendo lançado
 function abrirLancarPedido() {
   /* A loja só lança pedido com o caixa de hoje aberto */
   if (!Fomito.turno.conferir({ novo: true })) return;
-  novo = { modo: "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, mesa: "1", nome: "", itens: {}, pag: Fomito.formasAtivas()[0]?.id || "dinheiro", troco: "", cat: dados.categorias[0]?.id || "", busca: "" };
+  novo = { modo: "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, mesa: "1", nome: "", telMesa: "", itens: {}, pag: Fomito.formasAtivas()[0]?.id || "dinheiro", troco: "", cat: dados.categorias[0]?.id || "", busca: "" };
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--centro";
   camada.id = "lancarPedido";
@@ -254,11 +254,21 @@ function renderLancarPedido() {
 }
 
 function blocoClienteNovo() {
-  if (novo.modo === "mesa") return `
+  if (novo.modo === "mesa") {
+    /* Mesa sem comanda: o nome é obrigatório e o celular, opcional. Ficam só na comanda (não fazem cadastro). */
+    const aberta = Fomito.comandas.daMesa(novo.mesa);
+    const esc = (t) => String(t || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+    return `
+    <div id="blocoMesaNovo">
     <div class="duas-campos">
       <div class="campo"><label for="nMesa">Mesa</label><select id="nMesa" class="input">${Array.from({ length: Fomito.comandas.totalMesas() }, (_, i) => `<option ${String(i + 1) === novo.mesa ? "selected" : ""}>${i + 1}</option>`).join("")}</select></div>
-      <div class="campo"><label for="nNome">Nome (opcional)</label><input id="nNome" class="input" value="${novo.nome}"></div>
+      ${aberta?.nome ? `<div class="campo"><label>Comanda</label><div class="input" style="display:flex;align-items:center">${esc(aberta.nome)}</div></div>`
+        : `<div class="campo"><label for="nNome">Nome do cliente</label><input id="nNome" class="input" maxlength="60" placeholder="Ex.: Lucas" value="${esc(novo.nome)}"></div>`}
+    </div>
+    ${aberta?.nome ? `<span class="pequeno fraco">A mesa já tem comanda aberta: os itens entram nela.</span>`
+      : `<div class="campo"><label for="nTelMesa">Celular <span class="fraco">(opcional)</span></label><input id="nTelMesa" class="input" inputmode="tel" placeholder="(17) 90000-0000" value="${esc(novo.telMesa)}"><span class="pequeno fraco">Caso precise ligar para o cliente. Não faz cadastro.</span></div>`}
     </div>`;
+  }
   if (novo.modo === "balcao") return `
     <div class="campo"><label for="nNome">Nome de quem vai retirar</label><input id="nNome" class="input" value="${novo.nome}" placeholder="Ex.: Marcos"></div>`;
 
@@ -334,7 +344,11 @@ async function confirmarNovo() {
     Object.assign(base, { cliente: c.nome, modo: "entrega", telefone: Fomito.clientes.formatarTelefone(c.telefone), rua: e.rua, numero: e.numero, compl: e.compl, bairro: e.bairro, ref: e.ref, pag: novo.pag, troco });
   } else if (novo.modo === "mesa") {
     /* Mesa não vira pedido solto: entra na comanda da mesa */
-    await Fomito.comandas.lancar(novo.mesa, itensNovo().map(([id, qtd]) => ({ id, qtd })), { nome: novo.nome });
+    const aberta = Fomito.comandas.daMesa(novo.mesa);
+    const tel = String(novo.telMesa || "").replace(/\D/g, "");
+    if (!aberta?.nome && novo.nome.trim().length < 2) return toast("Escreva o nome do cliente para abrir a comanda", "info");
+    if (tel && ![10, 11].includes(tel.length)) return toast("Celular inválido: use DDD + número, ou deixe em branco", "info");
+    await Fomito.comandas.lancar(novo.mesa, itensNovo().map(([id, qtd]) => ({ id, qtd })), aberta?.nome ? {} : { nome: novo.nome.trim(), telefone: tel });
     $("#lancarPedido").remove();
     renderPedidos();
     return toast(`Itens lançados na comanda da ${Fomito.comandas.mesaTexto(novo.mesa)}`, "mesa");
@@ -369,7 +383,12 @@ function digitacaoLancar(e) {
   const t = e.target;
   if (t.id === "nTel") t.value = Fomito.clientes.formatarTelefone(t.value);
   if (t.id === "nNome") novo.nome = t.value;
-  if (t.id === "nMesa") novo.mesa = t.value;
+  if (t.id === "nTelMesa") novo.telMesa = t.value;
+  if (t.id === "nMesa") {
+    novo.mesa = t.value;
+    const bloco = $("#blocoMesaNovo");
+    if (bloco) { bloco.outerHTML = blocoClienteNovo(); }
+  }
   if (t.id === "nTroco") novo.troco = t.value;
   if (t.id === "nPag") { novo.pag = t.value; renderLancarPedido(); }
   if (t.id === "nBusca") { novo.busca = t.value; $("#seletorProdutos").innerHTML = seletorProdutos(); }

@@ -14,12 +14,14 @@ const mesaTexto = (n) => `Mesa ${String(n).padStart(2, '0')}`;
    ========================================================================== */
 const pedidoDaLinha = (r) => ({ ...r.dados, num: r.num, status: r.status, total: Number(r.total) });
 
-function comandaDaLinha(r) {
-  const { dispositivos, ...dados } = r.dados;
+function comandaDaLinha(r, { equipe = false } = {}) {
+  const { dispositivos, telefone, ...dados } = r.dados;
   /* O celular de quem pediu pelo QR fica só no servidor (para o WhatsApp), não vai para as telas */
-  const rodadas = (dados.rodadas || []).map(({ telefone, ...rd }) => rd);
-  return { ...dados, rodadas, mesa: r.mesa, numero: r.numero || undefined, total: Number(r.total) };
+  const rodadas = (dados.rodadas || []).map(({ telefone: _t, ...rd }) => rd);
+  /* O celular que o garçom anotou ao abrir a comanda só aparece para a equipe (painel e garçom), nunca no celular do cliente */
+  return { ...dados, ...(equipe && telefone ? { telefone } : {}), rodadas, mesa: r.mesa, numero: r.numero || undefined, total: Number(r.total) };
 }
+const comandaDaEquipe = (r) => comandaDaLinha(r, { equipe: true });
 
 /* ==========================================================================
    CAIXA
@@ -292,7 +294,7 @@ async function fechamentoCompleto(id) {
     caixa: { ...cx.dados, id: cx.id },
     pedidos: pedidos.map(pedidoDaLinha),
     comandas: comandas.map((linha) => {
-      const c = comandaDaLinha(linha);
+      const c = comandaDaEquipe(linha);
       return { ...c, abertaEm: c.abertaEm || new Date(linha.aberta_em).getTime(), fechadaEm: c.fechadaEm || new Date(linha.fechada_em).getTime() };
     }),
   };
@@ -543,18 +545,26 @@ async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', qu
   /* Pelo QR, o cliente pode deixar o celular para receber os avisos do pedido no WhatsApp */
   const tel = por === 'qr' ? soDigitos(telefone) : '';
   if (tel.length >= 10) Object.assign(rodada, { telefone: tel, nome: texto(nome, 60) });
+  /* Garçom ou painel abrindo a comanda (cliente não usou o QR): o NOME é obrigatório e o celular, opcional.
+     Fica só nesta comanda, para a equipe saber quem é e poder ligar. Não cria cadastro de cliente
+     nem entra na Gestão de clientes, e não manda WhatsApp (o cliente não pediu pelo QR). */
+  const nomeEquipe = por !== 'qr' ? texto(nome, 60) : '';
+  const telEquipe = por !== 'qr' ? soDigitos(telefone) : '';
+  if (telEquipe && (telEquipe.length < 10 || telEquipe.length > 11)) falhar(400, 'Celular inválido. Use DDD + número, ou deixe em branco.');
 
   const tentar = () => db.tx(async (c) => {
     /* Garçom e painel só lançam com o caixa de hoje aberto. O cliente pelo QR continua pedindo:
        a rodada chega no painel, que só aceita depois de abrir o caixa. */
     if (por !== 'qr') await exigirCaixa(c, { doDia: true });
     let linha = await comandaAberta(c, n);
+    if (por !== 'qr' && !linha?.dados.nome && nomeEquipe.length < 2) falhar(400, 'Escreva o nome do cliente para abrir a comanda.');
     if (!linha) {
       const dados = { nome: texto(nome, 60), pessoas: 2, abertaEm: Date.now(), pediuConta: false, rodadas: [], dispositivos: [] };
       ({ rows: [linha] } = await c.query('INSERT INTO comandas (mesa, dados) VALUES ($1, $2) RETURNING *', [n, dados]));
     }
     const d = linha.dados;
     if (nome && !d.nome) d.nome = texto(nome, 60);
+    if (telEquipe && !d.telefone) d.telefone = telEquipe;
     if (dispositivo && !d.dispositivos.includes(dispositivo)) d.dispositivos.push(dispositivo);
     d.rodadas.push(rodada);
     const total = arred(d.rodadas.reduce((s, r) => s + somaItens(r.itens), 0));
@@ -929,7 +939,7 @@ async function enviarExtratoConvenio(telefone, textoExtrato) {
 module.exports = {
   fechamentoCompleto,
   definirConvenio, listarConvenios, extratoConvenio, receberConvenio, enviarExtratoConvenio, estornarConvenio,
-  mesaTexto, pedidoDaLinha, comandaDaLinha,
+  mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe,
   abrirCaixa, juntarCaixa, movimentoCaixa, corrigirMovimento, redividirComanda, fecharCaixa, trocoBolsa, fecharBolsa,
   criarPedido, avancarPedido, cancelarPedido, sairParaEntrega, concluirEntrega,
   lancarNaComanda, statusRodada, pedirConta, fecharComanda, tirarItemComanda,

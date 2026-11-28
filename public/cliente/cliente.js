@@ -1066,6 +1066,7 @@ function blocoLocal() {
   if (c) return `
     <div class="bloco">
       <h3 class="bloco__titulo">${icone("mesa")} Comanda da ${comandas.mesaTexto(c.mesa)}</h3>
+      ${c.nome ? `<span class="pequeno suave">Aberta em nome de <b>${String(c.nome).replace(/</g, "&lt;")}</b></span>` : ""}
       <div class="comanda-resumo"><span>Já na comanda: ${comandas.qtdItens(c)} itens</span><span class="num forte">${moeda(comandas.total(c))}</span></div>
       <div class="aviso">${icone("info", "ic--sm")}<span>Estes itens entram na sua comanda aberta. Você paga tudo junto no final, com o garçom.</span></div>
     </div>`;
