@@ -217,8 +217,9 @@ function renderComanda() {
           <div class="rodada-garcom">
             <div class="entre">
               <span class="forte pequeno">${i + 1}º pedido · ${comandas.hora(r.hora)}</span>
-              <span class="linha" style="gap:6px"><span class="tag tag--cinza">${r.por === "qr" ? "QR da mesa" : "Garçom"}</span><span class="tag tag--${st.cor}">${st.nome}</span></span>
+              <span class="tag tag--${st.cor}">${st.nome}</span>
             </div>
+            <span class="quem-pediu pequeno">${icone(r.por === "qr" ? "grade" : "usuario", "ic--sm")}${r.por === "qr" ? `Pedido de <b>${esc(r.nome || "cliente")}</b> pelo QR da mesa` : `Lançado pelo garçom${r.quem ? ` <b>${esc(r.quem)}</b>` : ""}`}</span>
             ${r.itens.map((item, j) => {
               const p = Fomito.produto(item.id) || { nome: item.nome, fotos: [] };
               return `
@@ -242,6 +243,8 @@ function renderComanda() {
         <h2>Mesa ${String(m.numero).padStart(2, "0")}</h2>
         <span class="pequeno suave">${!c ? "Mesa livre" : `${c.nome ? esc(c.nome) + " · " : ""}${m.pessoas} pessoas · aberta às ${comandas.hora(c.abertaEm)}`}</span>
         ${c?.telefone ? `<a class="pequeno link" style="display:inline-flex;align-items:center;gap:4px" href="tel:${c.telefone}">${icone("telefone", "ic--sm")}<span>${Fomito.mascaraTelefone(c.telefone)}</span></a>` : ""}
+        ${c && comandas.integrantes(c).length > 1 ? `<span class="pequeno suave">Pediram: ${comandas.integrantes(c).map(esc).join(", ")}</span>` : ""}
+        ${c?.palavra ? `<span class="palavra-mesa pequeno">${icone("cadeado", "ic--sm")}<span>Palavra-chave: <b>${esc(c.palavra)}</b></span><button class="link pequeno" data-trocar-palavra>Trocar</button></span>` : ""}
       </div>
       <span class="tag tag--${corTag[m.status]}">${m.status === "conta" ? "Pediu a conta" : rotulo[m.status]}</span>
       <button class="btn-icone comanda__fechar-painel" id="voltarMesas" aria-label="Voltar">${icone("fechar")}</button>
@@ -262,6 +265,7 @@ function renderComanda() {
   $("#btnFechar").onclick = () => Fomito.turno.conferir() && abrirFechamento(m);
   $("#voltarMesas").onclick = () => painel.classList.remove("aberta");
   painel.onclick = async (e) => {
+    if (e.target.closest("[data-trocar-palavra]")) return trocarPalavra(m);
     const cancelarRodada = e.target.closest("[data-cancelar-rodada]");
     const cancelarTudo = e.target.closest("[data-cancelar-comanda]");
     if (cancelarRodada || cancelarTudo) {
@@ -278,6 +282,31 @@ function renderComanda() {
     atualizarTudo();
     toast(`Pedido servido na mesa ${m.numero}`, "check");
   };
+}
+
+/* Palavra-chave da comanda: quem lê o QR da mesa e quer pedir numa comanda já aberta precisa dela.
+   Garçom, atendente e administrador veem e podem trocar (o cliente esqueceu, ou alguém de fora ficou sabendo). */
+async function trocarPalavra(m) {
+  const atual = m.comanda?.palavra || "";
+  const r = await Fomito.dialogo({
+    titulo: `Palavra-chave · Mesa ${String(m.numero).padStart(2, "0")}`,
+    texto: `Hoje é <b>${esc(atual)}</b>. Escreva a nova palavra ou deixe em branco para sortear outra. Quem já está pedindo nesta comanda continua pedindo normalmente.`,
+    campos: [{ id: "palavra", rotulo: "Nova palavra-chave", placeholder: "Em branco = sortear", max: 15,
+      validar: (v) => (v && !/^[A-Za-zÀ-ú0-9]{3,15}$/.test(v) ? "Use uma palavra de 3 a 15 letras, sem espaço." : "") }],
+    confirmar: "Trocar palavra", cancelar: "Voltar", perigo: false,
+  });
+  if (!r) return;
+  const c = await comandas.trocarPalavra(m.numero, r.palavra);
+  atualizarTudo();
+  avisoPalavra(m.numero, c.palavra, true);
+}
+function avisoPalavra(mesa, palavra, trocada = false) {
+  Fomito.dialogo({
+    titulo: trocada ? "Palavra-chave trocada" : `Comanda da mesa ${mesa} aberta`,
+    topo: `<div class="palavra-destaque"><span class="rotulo">Palavra-chave da mesa ${mesa}</span><strong>${esc(palavra)}</strong></div>`,
+    texto: "Passe para o cliente. Quem pedir pelo QR Code desta mesa vai precisar dela para pedir na mesma comanda.",
+    confirmar: "Pronto", cancelar: "Fechar", perigo: false,
+  });
 }
 
 /* ---------- 4. LANÇAR ITENS ---------- */
@@ -379,10 +408,13 @@ function abrirLancamento(mesa) {
     if (e.target.closest("[data-enviar]")) {
       const itens = Object.entries(pedido).filter(([, qtd]) => qtd > 0)
         .map(([id, qtd]) => ({ id: Number(id), qtd, sem: ajustes[id]?.sem || [], obs: ajustes[id]?.obs || "" }));
-      await comandas.lancar(mesa.numero, itens, mesa.comanda?.nome ? {} : { nome: cliente.nome.trim(), telefone: telDigitos() });
+      const abriu = !mesa.comanda;
+      const c = await comandas.lancar(mesa.numero, itens, mesa.comanda?.nome ? {} : { nome: cliente.nome.trim(), telefone: telDigitos() });
       camada.remove();
       atualizarTudo();
-      toast(`Pedido da mesa ${mesa.numero} enviado para a cozinha`, "chama");
+      /* Comanda nova: o garçom passa a palavra-chave para o cliente (quem pedir pelo QR da mesa vai precisar dela) */
+      if (abriu && c?.palavra) avisoPalavra(mesa.numero, c.palavra);
+      else toast(`Pedido da mesa ${mesa.numero} enviado para a cozinha`, "chama");
     }
   });
 }
@@ -652,7 +684,7 @@ const verificarMudancasGarcom = () => {
   const antes = JSON.parse(versaoComandas);
   comandas.abertas().forEach((c) => {
     const velha = antes.find((x) => x.mesa === c.mesa);
-    if (!velha) return toast(`Mesa ${c.mesa} abriu comanda pelo QR Code`, "mesa");
+    if (!velha) return c.rodadas[0]?.por === "qr" && toast(`Mesa ${c.mesa} abriu comanda pelo QR Code${c.nome ? ` (${c.nome})` : ""}`, "mesa"); // a que o próprio garçom abriu não avisa
     if (c.rodadas.length > velha.rodadas.length) toast(`Mesa ${c.mesa} pediu mais itens`, "chama");
     /* Ficou pronto agora: chama o garçom */
     c.rodadas.forEach((r, i) => {

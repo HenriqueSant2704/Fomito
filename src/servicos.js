@@ -1,5 +1,6 @@
 // Pedidos, comandas das mesas e caixa: tudo que muda dados importantes passa por aqui,
 // sempre numa transação, para dois aparelhos ao mesmo tempo não baterem um no outro.
+const crypto = require('crypto');
 const db = require('./db');
 const loja = require('./loja');
 const whatsapp = require('./whatsapp');
@@ -15,7 +16,7 @@ const mesaTexto = (n) => `Mesa ${String(n).padStart(2, '0')}`;
 const pedidoDaLinha = (r) => ({ ...r.dados, num: r.num, status: r.status, total: Number(r.total) });
 
 function comandaDaLinha(r, { equipe = false } = {}) {
-  const { dispositivos, telefone, ...dados } = r.dados;
+  const { dispositivos, telefone, erros, ...dados } = r.dados;
   /* O celular de quem pediu pelo QR fica só no servidor (para o WhatsApp), não vai para as telas */
   const rodadas = (dados.rodadas || []).map(({ telefone: _t, ...rd }) => rd);
   /* O celular que o garçom anotou ao abrir a comanda só aparece para a equipe (painel e garçom), nunca no celular do cliente */
@@ -524,13 +525,30 @@ async function concluirEntrega(num, { forma, recebido }, por) {
 /* ==========================================================================
    COMANDAS DAS MESAS
    ========================================================================== */
+/* ---------- Palavra-chave da comanda ----------
+   Cada comanda nasce com uma palavra simples. Quem lê o QR da mesa e quer pedir numa comanda
+   que já está aberta precisa digitar a palavra (assim quem está na mesa ao lado não pede na
+   conta dos outros). Quem abriu a comanda pelo QR, e quem já entrou com a palavra, não digita de novo.
+   A equipe (garçom, atendente e administrador) vê a palavra e pode trocar. */
+const PALAVRAS = ['fome', 'lanche', 'comida', 'sabor', 'pastel', 'queijo', 'batata', 'bacon', 'molho', 'tempero',
+  'chapa', 'brasa', 'pizza', 'bolo', 'doce', 'suco', 'mel', 'uva', 'caju', 'coco', 'milho', 'pipoca', 'sol', 'lua',
+  'mar', 'flor', 'gato', 'pato', 'bola', 'festa', 'amigo', 'feliz', 'sorriso', 'alegria', 'praia', 'verde', 'azul',
+  'rosa', 'ouro', 'prata', 'casa', 'rua', 'janta', 'almoco', 'sabado', 'domingo', 'bomdia', 'boanoite'];
+const sortearPalavra = (diferente = '') => {
+  const lista = PALAVRAS.filter((p) => p !== diferente);
+  return lista[crypto.randomInt(lista.length)];
+};
+/* Sem acento, sem espaço e minúscula: "Bom Dia" = "bomdia", "Almoço" = "almoco" */
+const limparPalavra = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const ERROS_PALAVRA = 6; // errou tantas vezes neste aparelho: só com ajuda do garçom (ele troca a palavra)
+
 async function comandaAberta(c, mesa) {
   const { rows } = await c.query('SELECT * FROM comandas WHERE mesa = $1 AND aberta FOR UPDATE', [mesa]);
   return rows[0] || null;
 }
 
 /** Lança uma rodada. Se a mesa não tem comanda aberta, abre uma. */
-async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', quem = '', telefone = '', dispositivo = null } = {}) {
+async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', quem = '', telefone = '', dispositivo = null, palavra = '' } = {}) {
   const { cardapio } = loja.obter();
   const n = Number(mesa);
   if (!Number.isInteger(n) || n < 1 || n > cardapio.lanchonete.mesas) falhar(400, 'Mesa inválida.');
@@ -542,9 +560,14 @@ async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', qu
   }
   const itens = montarItens(cardapio, itensRecebidos);
   const rodada = { hora: Date.now(), por, ...(quem ? { quem } : {}), status: 'recebido', itens }; // quem: nome do garçom/atendente que lançou
-  /* Pelo QR, o cliente pode deixar o celular para receber os avisos do pedido no WhatsApp */
+  /* Pelo QR, cada pedido guarda QUEM pediu (nome obrigatório), mesmo numa comanda aberta por outra pessoa.
+     O celular é opcional: com ele, a pessoa recebe os avisos no WhatsApp e o cadastro dela é criado ou encontrado. */
   const tel = por === 'qr' ? soDigitos(telefone) : '';
-  if (tel.length >= 10) Object.assign(rodada, { telefone: tel, nome: texto(nome, 60) });
+  if (por === 'qr') {
+    if (texto(nome, 60).length < 2) falhar(400, 'Escreva seu nome para pedir.');
+    if (tel && (tel.length < 10 || tel.length > 11)) falhar(400, 'Celular inválido. Use DDD + número, ou deixe em branco.');
+    Object.assign(rodada, { nome: texto(nome, 60), ...(tel ? { telefone: tel } : {}) });
+  }
   /* Garçom ou painel abrindo a comanda (cliente não usou o QR): o NOME é obrigatório e o celular, opcional.
      Fica só nesta comanda, para a equipe saber quem é e poder ligar. Não cria cadastro de cliente
      nem entra na Gestão de clientes, e não manda WhatsApp (o cliente não pediu pelo QR). */
@@ -559,10 +582,28 @@ async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', qu
     let linha = await comandaAberta(c, n);
     if (por !== 'qr' && !linha?.dados.nome && nomeEquipe.length < 2) falhar(400, 'Escreva o nome do cliente para abrir a comanda.');
     if (!linha) {
-      const dados = { nome: texto(nome, 60), pessoas: 2, abertaEm: Date.now(), pediuConta: false, rodadas: [], dispositivos: [] };
+      const dados = { nome: texto(nome, 60), pessoas: 2, abertaEm: Date.now(), pediuConta: false, rodadas: [], dispositivos: [], palavra: sortearPalavra() };
       ({ rows: [linha] } = await c.query('INSERT INTO comandas (mesa, dados) VALUES ($1, $2) RETURNING *', [n, dados]));
+    } else if (por === 'qr' && !(dispositivo && (linha.dados.dispositivos || []).includes(dispositivo))) {
+      /* Comanda já aberta e este celular ainda não faz parte dela: precisa da palavra-chave */
+      const d = linha.dados;
+      d.palavra ||= sortearPalavra();
+      const chave = dispositivo || 'sem-aparelho';
+      const erros = d.erros?.[chave] || 0;
+      /* Muitas tentativas erradas na mesa toda (vários celulares): trava até o garçom trocar a palavra */
+      if (Object.values(d.erros || {}).reduce((s, x) => s + x, 0) >= ERROS_PALAVRA * 3) return { erro: [429, 'Muitas tentativas erradas nesta mesa. Chame o garçom.'] };
+      if (erros >= ERROS_PALAVRA) return { erro: [429, 'Palavra-chave errada muitas vezes. Peça ajuda ao garçom.'] };
+      if (!limparPalavra(palavra)) return { erro: [403, `A ${mesaTexto(n)} já tem uma comanda aberta. Digite a palavra-chave dela para pedir junto.`] };
+      if (limparPalavra(palavra) !== limparPalavra(d.palavra)) {
+        (d.erros ||= {})[chave] = erros + 1;
+        await c.query('UPDATE comandas SET dados = $2 WHERE id = $1', [linha.id, d]);
+        return { erro: [403, erros + 1 >= ERROS_PALAVRA ? 'Palavra-chave errada muitas vezes. Peça ajuda ao garçom.' : 'Palavra-chave errada. Confira com quem abriu a comanda ou com o garçom.'] };
+      }
+      if (d.erros) delete d.erros[chave];
     }
     const d = linha.dados;
+    d.palavra ||= sortearPalavra();
+    d.dispositivos ||= [];
     if (nome && !d.nome) d.nome = texto(nome, 60);
     if (telEquipe && !d.telefone) d.telefone = telEquipe;
     if (dispositivo && !d.dispositivos.includes(dispositivo)) d.dispositivos.push(dispositivo);
@@ -578,8 +619,35 @@ async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', qu
     if (err.code !== '23505') throw err;
     comanda = await tentar(); // duas pessoas abriram a mesma mesa no mesmo instante
   }
+  if (comanda.erro) falhar(...comanda.erro); // palavra-chave: o erro conta mesmo sem gravar o pedido
+  if (por === 'qr' && tel) await cadastroDaMesa(tel, rodada.nome);
   avisarMesa(comanda, rodada, 'mesa_recebido', comanda.total);
   return comanda;
+}
+
+/** Pediu pela mesa com o celular: cria o cadastro (nome + celular, sem endereço). Se já existe, fica como está. */
+async function cadastroDaMesa(tel, nome) {
+  try {
+    await db.query('INSERT INTO clientes (telefone, nome) VALUES ($1, $2) ON CONFLICT (telefone) DO NOTHING', [tel, nome]);
+  } catch (err) {
+    console.error('Não consegui salvar o cadastro da mesa:', err.message); // o pedido já foi; o cadastro não pode travar a mesa
+  }
+}
+
+/** Garçom, atendente ou administrador troca a palavra-chave da comanda (o cliente esqueceu, ou alguém de fora ficou sabendo). */
+async function trocarPalavra(mesa, nova, por) {
+  const escolhida = limparPalavra(nova);
+  if (nova && (escolhida.length < 3 || escolhida.length > 15)) falhar(400, 'Use uma palavra de 3 a 15 letras, sem espaço.');
+  return db.tx(async (c) => {
+    const linha = await comandaAberta(c, Number(mesa));
+    if (!linha) falhar(404, `A ${mesaTexto(mesa)} não tem comanda aberta.`);
+    const d = linha.dados;
+    d.palavra = escolhida || sortearPalavra(d.palavra);
+    delete d.erros; // quem errou demais pode tentar de novo com a palavra nova
+    (d.palavraTrocas ||= []).push({ em: Date.now(), por });
+    const { rows } = await c.query('UPDATE comandas SET dados = $2 WHERE id = $1 RETURNING *', [linha.id, d]);
+    return comandaDaLinha(rows[0]);
+  });
 }
 
 /** Quem pode mudar o quê numa rodada: o painel faz a cozinha, o garçom serve. */
@@ -976,6 +1044,6 @@ module.exports = {
   mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe,
   abrirCaixa, juntarCaixa, movimentoCaixa, corrigirMovimento, redividirComanda, fecharCaixa, trocoBolsa, fecharBolsa,
   criarPedido, avancarPedido, cancelarPedido, sairParaEntrega, concluirEntrega,
-  lancarNaComanda, statusRodada, pedirConta, fecharComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
+  lancarNaComanda, trocarPalavra, statusRodada, pedirConta, fecharComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
   buscarCliente, salvarCliente,
 };

@@ -42,8 +42,8 @@ window.Fomito = window.Fomito || {};
    * Lança uma rodada. Se a mesa não tem comanda aberta, abre uma.
    * O cliente manda o código do QR da mesa; o garçom e o painel mandam o número.
    */
-  const lancar = (mesa, itens, { nome = "", telefone = "" } = {}) => Fomito.acao("POST", "/comandas/lancar", {
-    mesa: Number(mesa), codigo: Fomito.codigoMesa, nome, telefone,
+  const lancar = (mesa, itens, { nome = "", telefone = "", palavra = "" } = {}) => Fomito.acao("POST", "/comandas/lancar", {
+    mesa: Number(mesa), codigo: Fomito.codigoMesa, nome, telefone, palavra,
     itens: itens.map(({ id, qtd, extras = [], obs = "", sem = [] }) => ({ id, qtd, extras, obs, sem })),
   });
 
@@ -98,6 +98,26 @@ window.Fomito = window.Fomito || {};
     const url = r && !inteira ? `/comandas/${mesa}/rodadas/${rodada}/cancelar` : `/comandas/${mesa}/cancelar`;
     return Fomito.acao("POST", url, { motivo: resp.motivo });
   }
+  /** Garçom, atendente e administrador: troca a palavra-chave da comanda (vazio = sorteia outra) */
+  const trocarPalavra = (mesa, palavra = "") => Fomito.acao("POST", `/comandas/${mesa}/palavra`, { palavra });
+
+  /* ---------- Quem pediu ----------
+     A comanda tem um RESPONSÁVEL (o nome de quem abriu). Cada pedido (rodada) guarda quem fez:
+     pelo QR, o nome que a pessoa escreveu; pelo garçom, quem lançou. */
+  const esc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+  /** "Miguel" (pelo QR) ou "Garçom Ana" */
+  const quemPediu = (r) => (r.por === "qr" ? (r.nome || "Cliente") : `Garçom${r.quem ? ` ${r.quem}` : ""}`);
+  /** "Miguel · QR da mesa" ou "Lançado por Ana" */
+  const origem = (r) => (r.por === "qr" ? `${r.nome || "Cliente"} · QR da mesa` : (r.quem ? `Lançado por ${r.quem}` : "Garçom"));
+  /** Quem fez pedido nesta comanda: o responsável primeiro, depois cada pessoa que pediu pelo QR */
+  const integrantes = (c) => {
+    const nomes = [];
+    [c.nome, ...(c.rodadas || []).filter((r) => r.por === "qr").map((r) => r.nome)].forEach((n) => {
+      const t = String(n || "").trim();
+      if (t && !nomes.some((x) => x.toLowerCase() === t.toLowerCase())) nomes.push(t);
+    });
+    return nomes;
+  };
 
   const STATUS = {
     recebido: { nome: "Recebido", cor: "laranja", icone: "recebido" },
@@ -111,5 +131,5 @@ window.Fomito = window.Fomito || {};
   /** Quantas mesas a loja tem (Configurações → Loja e entrega) */
   const totalMesas = () => Number(Fomito.dados?.lanchonete?.mesas) || 0;
 
-  Fomito.comandas = { abertas, fechadas, daMesa, lancar, statusRodada, pedirConta, fechar, cancelar, total, totalRodada, precoItem, qtdItens, STATUS, PROXIMO, hora, mesaTexto, totalMesas };
+  Fomito.comandas = { abertas, fechadas, daMesa, lancar, trocarPalavra, quemPediu, origem, integrantes, esc, statusRodada, pedirConta, fechar, cancelar, total, totalRodada, precoItem, qtdItens, STATUS, PROXIMO, hora, mesaTexto, totalMesas };
 })();

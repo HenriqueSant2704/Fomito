@@ -170,7 +170,7 @@ window.Fomito = window.Fomito || {};
       data,
       ...(comanda.nome ? [`${m.rotulos.cliente}: ${comanda.nome}`] : []),
       ...(comanda.telefone && Fomito.mascaraTelefone ? [`Celular: ${Fomito.mascaraTelefone(comanda.telefone)}`] : []),
-      `Pedido por: ${r.por === "qr" ? "cliente (QR Code da mesa)" : `garçom${r.quem ? ` ${r.quem}` : ""}`}`,
+      `Pedido por: ${r.por === "qr" ? `${r.nome || "cliente"} (QR Code da mesa)` : `garçom${r.quem ? ` ${r.quem}` : ""}`}`,
       linha,
       itens,
       linha,

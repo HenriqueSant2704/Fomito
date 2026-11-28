@@ -115,3 +115,7 @@ CREATE INDEX IF NOT EXISTS convenio_pag_tel ON convenio_pagamentos (telefone);
 -- Gestão de clientes: quando a loja mandou a mensagem de "sentimos sua falta" (para não repetir)
 ALTER TABLE clientes ADD COLUMN IF NOT EXISTS contato jsonb;
 CREATE INDEX IF NOT EXISTS pedidos_telefone ON pedidos (telefone);
+
+-- Palavra-chave da comanda (ajuste 65): as comandas que já estavam abertas ganham uma palavra
+UPDATE comandas SET dados = dados || jsonb_build_object('palavra', (ARRAY['fome','lanche','comida','sabor','queijo','batata','molho','chapa','brasa','doce','suco','milho','pipoca','festa','amigo','feliz'])[1 + floor(random() * 16)::int])
+ WHERE aberta AND NOT (dados ? 'palavra');
