@@ -129,7 +129,3 @@ UPDATE comandas SET dados = dados || jsonb_build_object('palavra', (ARRAY['fome'
 -- Quem abriu cada comanda aberta (cliente pelo QR ou equipe): garçom e atendente precisam da palavra nas do cliente
 UPDATE comandas SET dados = dados || jsonb_build_object('abertaPor', CASE WHEN dados->'rodadas'->0->>'por' = 'qr' THEN 'qr' ELSE 'equipe' END)
  WHERE aberta AND NOT (dados ? 'abertaPor');
-
--- TEMPORÁRIO (ajuste 72, só para o Teste): senha 1234 nos clientes de teste do Miguel. Sai no próximo commit.
-UPDATE clientes SET senha_hash = '$2a$10$QMhKpdyIGwmJ9YEV25aAFOYq1wJGPK5Xrc7iabxqKrKn/G3A6JuDW'
- WHERE senha_hash IS NULL AND (nome ILIKE 'miguel%' OR nome ILIKE 'lucas%' OR nome ILIKE 'rafaela%' OR nome ILIKE 'teste claude%');
