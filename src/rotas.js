@@ -351,6 +351,9 @@ r.post('/caixa/abrir', balcao, ok((req) => s.abrirCaixa(req.body, nome(req))));
 /* Caixa de um dia anterior que não foi fechado: juntar com o de hoje e fechar os dois juntos */
 r.post('/caixa/juntar', balcao, ok((req) => s.juntarCaixa(nome(req))));
 r.post('/caixa/movimento', balcao, ok((req) => s.movimentoCaixa(req.body, nome(req))));
+/* Venda rápida: bala, chiclete, refri... (fora dos lanches, ajuste 75) */
+r.post('/caixa/venda-rapida', balcao, ok((req) => s.vendaRapida(req.body, nome(req))));
+r.post('/caixa/venda-rapida/desfazer', balcao, ok((req) => s.desfazerVendaRapida(String(req.body.id), req.body, nome(req))));
 r.post('/caixa/corrigir', balcao, ok((req) => s.corrigirMovimento(String(req.body.id), req.body.novo || {}, req.body, nome(req))));
 r.post('/caixa/redividir', balcao, ok((req) => s.redividirComanda(req.body.comanda, req.body, nome(req))));
 r.post('/caixa/motoboy', balcao, ok((req) => s.trocoBolsa({ ...req.body, tipo: 'motoboy' }, nome(req))));

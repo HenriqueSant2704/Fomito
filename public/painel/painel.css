@@ -474,6 +474,23 @@ button.tag { cursor: pointer; }
 .mov--azul { --cor: #1D5FA8; --cor-fundo: #E8F1FB; }
 .mov--vermelho { --cor: var(--vermelho-escuro, #B42318); --cor-fundo: var(--vermelho-claro); }
 .mov--verde { --cor: var(--verde-escuro, #18794E); --cor-fundo: var(--verde-claro); }
+.mov--ciano { --cor: #0F766E; --cor-fundo: #E3F4F1; }
+
+/* ---------- Caixa: vendas rápidas (bala, chiclete, refri: fora dos lanches) ---------- */
+.rapidas__resumo { display: grid; grid-template-columns: 1.3fr repeat(4, minmax(0, 1fr)); gap: 8px; }
+.rapidas__total, .rapidas__forma { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--borda); border-radius: 12px; background: var(--superficie); }
+.rapidas__total { background: #E3F4F1; border-color: #BFE5DE; }
+.rapidas__total strong { font-size: 22px; color: #0F766E; }
+.rapidas__forma strong { font-size: 16px; }
+.rapidas__forma .ic { vertical-align: -2px; }
+.rapidas__forma--zero strong { color: var(--texto-fraco, var(--texto-suave)); font-weight: 600; }
+.rapidas__vazio { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 1px dashed var(--borda); border-radius: 12px; color: #0F766E; }
+.tabela--rapidas td { vertical-align: middle; }
+.tabela--rapidas td .fraco { display: block; }
+.tabela--rapidas td.dir { white-space: nowrap; }
+.sugestoes-rapida { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.sugestoes-rapida .chip-forma { padding: 4px 10px; font-size: 12px; }
+@media (max-width: 900px) { .rapidas__resumo { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rapidas__total { grid-column: 1 / -1; } }
 .mov[open] { box-shadow: var(--sombra-sm); border-color: var(--borda-forte, var(--borda)); }
 .mov summary { list-style: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 12px 14px; cursor: pointer; }
 .mov summary::-webkit-details-marker { display: none; }
@@ -926,3 +943,4 @@ button.tag { cursor: pointer; }
 .pedido__cliente > .forte { flex: 1 1 110px; min-width: 0; overflow-wrap: anywhere; }
 .selo-tipo { max-width: 100%; }
 .selo-tipo__det { overflow: hidden; text-overflow: ellipsis; }
+.kpi__rapidas { display: block; margin-top: 4px; color: #0F766E; font-weight: 600; }

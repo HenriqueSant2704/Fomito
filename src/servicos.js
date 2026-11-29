@@ -129,6 +129,38 @@ async function movimentoCaixa({ tipo, ref, valor }, por) {
 }
 
 /**
+ * Venda rápida (ajuste 75): o que a loja vende fora dos lanches, como bala, chiclete ou refri
+ * para quem entrou rápido. Entra no caixa do dia (gaveta ou maquininha do balcão), mas fica
+ * separada das vendas de lanches e aparece com a descrição nas movimentações e no fechamento.
+ * Como começa algo novo, o caixa precisa ser de hoje (ajuste 61).
+ */
+async function vendaRapida({ descricao, valor, forma, recebido }, por) {
+  const desc = texto(descricao, 80).replace(/\s*·\s*/g, ', ');
+  if (!desc) falhar(400, 'Escreva o que foi vendido.');
+  const pagamento = conferirPagamento({ forma, valor, recebido });
+  return db.tx(async (c) => {
+    const caixa = await exigirCaixa(c, { doDia: true });
+    await registrar(c, caixa, { tipo: 'rapida', ref: `Venda rápida · ${desc}`, descricao: desc, ...pagamento, por });
+    return caixa.dados.movimentos[caixa.dados.movimentos.length - 1];
+  });
+}
+
+/** Desfaz uma venda rápida lançada errado (ex.: lançou duas vezes). Não apaga: fica riscada, com o motivo. */
+async function desfazerVendaRapida(id, { motivo }, por) {
+  if (!texto(motivo)) falhar(400, 'Escreva o motivo.');
+  return db.tx(async (c) => {
+    const caixa = await caixaAberto(c, true);
+    if (!caixa) falhar(409, 'Só dá para desfazer com o caixa aberto.');
+    const m = caixa.dados.movimentos.find((x) => x.id === id && x.tipo === 'rapida');
+    if (!m) falhar(404, 'Essa venda rápida não está no caixa aberto.');
+    if (m.desfeita) falhar(409, 'Essa venda rápida já foi desfeita.');
+    m.desfeita = { em: Date.now(), por, motivo: texto(motivo, 200) };
+    await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
+    return { ...m };
+  });
+}
+
+/**
  * Corrige um pagamento lançado errado. Nada é apagado: guarda o antes,
  * o depois, quem corrigiu, quando e o motivo (igual ao protótipo).
  */
@@ -252,11 +284,12 @@ async function corrigirMovimento(id, novo, { motivo }, por) {
     const m = caixa.dados.movimentos.find((x) => x.id === id);
     if (!m) falhar(404, 'Esse movimento não está no caixa aberto.');
     if (m.forma === 'convenio' || novo.forma === 'convenio' || m.tipo === 'convenio') falhar(400, 'Pagamento de convênio não se corrige aqui: use a página Convênios.');
+    if (m.desfeita) falhar(409, 'Essa venda rápida foi desfeita.');
     const antes = Object.fromEntries(CAMPOS.map((k) => [k, m[k] ?? null]));
     const depois = { ...antes };
     if (novo.valor !== undefined) depois.valor = numero(novo.valor);
     if (!(depois.valor > 0)) falhar(400, 'Informe o valor.');
-    if (['comanda', 'entrega', 'balcao'].includes(m.tipo) && novo.forma) {
+    if (['comanda', 'entrega', 'balcao', 'rapida'].includes(m.tipo) && novo.forma) {
       Object.assign(depois, conferirPagamento({ forma: novo.forma, valor: depois.valor, recebido: novo.recebido }));
     }
     if (depois.forma !== 'dinheiro') Object.assign(depois, { recebido: null, troco: null });
@@ -343,7 +376,8 @@ async function fecharCaixa({ contado, credito, debito, obs }, por) {
     const fechamento = {
       ...caixa.dados, fechadoEm: Date.now(), fechadoPor: por, vendas: r.vendas, dinheiro: r.porForma.dinheiro,
       esperado: r.esperado, contado: v, obs: texto(obs, 300), porForma: r.porForma, correcoes, bolsas: r.bolsas, bolsasGarcons: r.bolsasGarcons,
-      cartao: { esperado: r.cartoesEsperado, contado: cartao }, pix: arred(r.gaveta.pix + [...Object.values(r.bolsas), ...Object.values(r.bolsasGarcons)].reduce((t, b) => t + b.pix, 0)), // só registro
+      cartao: { esperado: r.cartoesEsperado, contado: cartao }, pix: r.pixTotal, // só registro
+      rapidas: r.rapidas, // vendas rápidas, à parte das vendas de lanches
     };
     await c.query('UPDATE caixas SET aberto = false, fechado_em = now(), dados = $2 WHERE id = $1', [caixa.id, fechamento]);
     return fechamento;
@@ -1305,7 +1339,7 @@ module.exports = {
   fechamentoCompleto,
   definirConvenio, listarConvenios, extratoConvenio, receberConvenio, enviarExtratoConvenio, estornarConvenio, enviarComprovanteConvenio, textoComprovanteConvenio,
   mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe,
-  abrirCaixa, juntarCaixa, movimentoCaixa, corrigirMovimento, redividirComanda, fecharCaixa, trocoBolsa, fecharBolsa,
+  abrirCaixa, juntarCaixa, movimentoCaixa, vendaRapida, desfazerVendaRapida, corrigirMovimento, redividirComanda, fecharCaixa, trocoBolsa, fecharBolsa,
   criarPedido, avancarPedido, cancelarPedido, sairParaEntrega, concluirEntrega,
   lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
   buscarCliente, salvarCliente, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, definirSenhaComCodigo,

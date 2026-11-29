@@ -7,6 +7,9 @@
                            que o cliente deu e o troco devolvido
      3. TIRAR DINHEIRO   → ex.: levar ao cofre    (no código: tipo "sangria")
         COLOCAR DINHEIRO → ex.: mais troco        (no código: tipo "suprimento")
+     3b. VENDA RÁPIDA    → bala, chiclete, refri... fora dos lanches (tipo "rapida"):
+                           descrição, valor e forma. Entra na gaveta/maquininha,
+                           mas fica separada do "Total de vendas"
      4. CORRIGIR         → o responsável corrige um pagamento lançado errado
                            (ex.: o motoboy marcou cartão, mas foi Pix). O valor
                            original NUNCA é apagado: cada correção guarda o
@@ -36,6 +39,10 @@ window.Fomito = window.Fomito || {};
   /** Tirar dinheiro (sangria) ou colocar dinheiro (suprimento) */
   const registrar = ({ tipo, ref, valor }) => Fomito.acao("POST", "/caixa/movimento", { tipo, ref, valor });
 
+  /** Venda rápida (fora dos lanches) e desfazer uma lançada errado (fica riscada, com o motivo) */
+  const vendaRapida = ({ descricao, valor, forma, recebido }) => Fomito.acao("POST", "/caixa/venda-rapida", { descricao, valor, forma, recebido });
+  const desfazerRapida = (id, motivo) => Fomito.acao("POST", "/caixa/venda-rapida/desfazer", { id, motivo });
+
   /** Corrige um pagamento. Retorna o movimento corrigido, ou a mensagem de erro (texto). */
   async function corrigir(id, novo, { motivo }) {
     try { return await Fomito.acao("POST", "/caixa/corrigir", { id, novo, motivo }); }
@@ -56,5 +63,5 @@ window.Fomito = window.Fomito || {};
   /* Nomes que aparecem na tela (simples, para qualquer um entender) */
   const NOMES = { sangria: "Tirar dinheiro", suprimento: "Colocar dinheiro", fundo: "Dinheiro inicial" };
 
-  Fomito.caixa = { estado, aberto, abrir, registrar, corrigir, correcoes, fechar, resumo, FORMAS, FORMAS_TODAS, NOMES };
+  Fomito.caixa = { estado, aberto, abrir, registrar, vendaRapida, desfazerRapida, corrigir, correcoes, fechar, resumo, FORMAS, FORMAS_TODAS, NOMES };
 })();
