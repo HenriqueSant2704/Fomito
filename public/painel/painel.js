@@ -356,8 +356,8 @@ function renderDashboard() {
           <thead><tr><th>Pedido</th><th>Cliente</th><th>Tipo</th><th>Status</th><th class="dir">Total</th></tr></thead>
           <tbody>
             ${lerPedidos().slice(0, 5).map((p) => `
-              <tr><td class="forte num">#${p.num}</td><td>${p.cliente}</td>
-              <td class="suave">${p.modo === "entrega" ? "Entrega" : "Balcão"}</td>
+              <tr><td class="forte num">#${p.num}</td><td>${nomeDoCliente(p)}</td>
+              <td>${seloDoPedido(p)}</td>
               <td>${tagStatus(p.status)}</td><td class="dir preco">${moeda(totalPedido(p))}</td></tr>`).join("") || `<tr><td colspan="5" class="suave" style="text-align:center;padding:24px">Nenhum pedido hoje ainda.</td></tr>`}
           </tbody>
         </table></div>
@@ -373,6 +373,26 @@ function renderDashboard() {
       </div>
     </div>`;
   renderGrafico();
+}
+
+/* Tipo do pedido sempre explícito, com cor e ícone próprios (não confunde com quem lançou):
+   Entrega · Bairro (azul), Retirada no balcão (âmbar), Comer no local (verde-petróleo). */
+const TIPOS_PEDIDO = {
+  entrega: { nome: "Entrega", icone: "entrega" },
+  retirada: { nome: "Retirada no balcão", icone: "loja" },
+  local: { nome: "Comer no local", icone: "mesa" },
+};
+function seloTipo(tipo, detalhe = "") {
+  const t = TIPOS_PEDIDO[tipo];
+  const det = String(detalhe || "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  return `<span class="selo-tipo selo-tipo--${tipo}">${icone(t.icone, "ic--sm")}${t.nome}${det ? `<span class="selo-tipo__det">· ${det}</span>` : ""}</span>`;
+}
+/* Entrega e balcão/retirada (pedido); a mesa usa seloTipo("local") */
+const seloDoPedido = (p) => (p.modo === "entrega" ? seloTipo("entrega", p.bairro) : seloTipo("retirada"));
+/* "Balcão · Pedro" (lançado no painel) vira só "Pedro": o selo já diz que é no balcão */
+function nomeDoCliente(p) {
+  const nome = String(p.cliente || "").replace(/^Balcão · /, "");
+  return !nome || nome === "Retirada" ? "Cliente no balcão" : nome;
 }
 
 function tagStatus(status) {
@@ -427,7 +447,7 @@ function cardPedido(p) {
   return `
     <div class="card pedido ${p.status === "novo" ? "pedido--novo" : ""} ${p.status === "cancelado" ? "pedido--cancelado" : ""}" data-pedido="${p.num}" title="Ver detalhes do pedido">
       <div class="entre"><span class="forte num">#${p.num}</span><span class="pequeno fraco">há ${p.min} min</span></div>
-      <div class="entre"><span class="forte">${p.cliente}</span><span class="tag ${p.modo === "entrega" ? "tag--roxo" : "tag--cinza"}">${p.modo === "entrega" ? p.bairro || "Entrega" : "Balcão"}</span></div>
+      <div class="entre pedido__cliente"><span class="forte">${nomeDoCliente(p)}</span>${seloDoPedido(p)}</div>
       <div class="pedido__itens">${p.itens.map((item) => { const [, q, extras = [], obs] = item; return `${q}× ${nomeItem(item)}${extras.length ? ` <span class="fraco">+ ${extras.length} adicional</span>` : ""}${obs ? `<br><span class="fraco">Obs.: ${obs}</span>` : ""}`; }).join("<br>")}</div>
       ${["concluido", "cancelado"].includes(p.status) ? "" : `<div class="pedido__pag">${pagamento}</div>`}
       ${situacaoEntrega(p)}${motivoCancelado(p)}

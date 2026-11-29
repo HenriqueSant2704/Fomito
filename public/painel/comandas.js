@@ -26,8 +26,8 @@ function cardRodada({ c, r, i }) {
   return `
     <div class="card pedido pedido--comanda ${r.status === "recebido" ? "pedido--novo" : ""}" data-ver-rodada="${c.mesa},${i}" role="button" tabindex="0" title="Ver detalhes do pedido da mesa">
       <div class="entre"><span class="forte">${cmd.mesaTexto(c.mesa)}</span><span class="pequeno fraco">${i + 1}º pedido · ${cmd.hora(r.hora)}</span></div>
-      <div class="entre"><span class="forte">${cmd.esc(c.nome || "Comanda")}</span><span class="tag tag--cinza">${r.por === "qr" ? "QR da mesa" : "Garçom"}</span></div>
-      <span class="quem-pediu pequeno">${icone(r.por === "qr" ? "grade" : "usuario", "ic--sm")}${r.por === "qr" ? `Pedido de <b>${cmd.esc(r.nome || "cliente")}</b>` : `Lançado por <b>${cmd.esc(r.quem || "garçom")}</b>`}</span>
+      <div class="entre pedido__cliente"><span class="forte">${cmd.esc(c.nome || "Comanda")}</span>${seloTipo("local")}</div>
+      <span class="quem-pediu pequeno">${icone(r.por === "qr" ? "grade" : "usuario", "ic--sm")}${r.por === "qr" ? `Pedido de <b>${cmd.esc(r.nome || "cliente")}</b> pelo QR da mesa` : `Lançado por <b>${cmd.esc(r.quem || "garçom")}</b>`}</span>
       <div class="pedido__itens">${r.itens.map((it) => `${it.qtd}× ${it.nome || Fomito.produto(it.id).nome}${it.obs ? `<br><span class="fraco">Obs.: ${it.obs}</span>` : ""}`).join("<br>")}</div>
       <div class="pedido__pag">${icone("mesa", "ic--sm")}<span>Comanda aberta: ${moeda(cmd.total(c))} até agora${c.pediuConta ? "<br><b>Pediu a conta</b>" : ""}</span></div>
       ${r.status === "pronto" ? `<div class="pedido__situacao pedido__situacao--pronto">${icone("relogio", "ic--sm")}<span>Aguardando o garçom servir</span></div>` : ""}
@@ -54,7 +54,7 @@ function cardComandaFechada(f) {
   return `
     <div class="card pedido pedido--comanda pedido--fechada" data-ver-comanda="${f.numero}" role="button" tabindex="0" title="Ver os detalhes da comanda">
       <div class="entre"><span class="forte">${cmd.mesaTexto(f.mesa)}</span><span class="pequeno fraco">comanda #${f.numero}</span></div>
-      <div class="entre"><span class="forte">${f.nome || "Comanda"}</span><span class="tag tag--roxo">${icone("mesa", "ic--sm")} Mesa</span></div>
+      <div class="entre pedido__cliente"><span class="forte">${f.nome || "Comanda"}</span>${seloTipo("local")}</div>
       <div class="pedido__itens">${linhas.slice(0, 4).map(([nome, qtd]) => `${qtd}× ${nome}`).join("<br>")}${linhas.length > 4 ? `<br><span class="fraco">+ ${linhas.length - 4} ${linhas.length - 4 > 1 ? "itens" : "item"}</span>` : ""}</div>
       <div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Conta fechada${f.por ? ` por <b>${f.por}</b>` : ""} às ${cmd.hora(f.fechadaEm)}${forma ? ` · ${forma}` : ""}</span></div>
       <div class="entre"><span class="preco">${moeda(f.total)}</span><span class="pequeno fraco">${f.rodadas.length} ${f.rodadas.length > 1 ? "pedidos" : "pedido"}</span></div>
@@ -118,7 +118,7 @@ function abrirRodada(mesa, i) {
       <div class="folha__topo">
         <div class="pilha" style="gap:4px">
           <h2>${cmd.mesaTexto(mesa)} · ${i + 1}º pedido</h2>
-          <span class="linha" style="gap:6px"><span class="tag tag--${cmd.STATUS[r.status].cor}">${cmd.STATUS[r.status].nome}</span><span class="tag tag--cinza">${r.por === "qr" ? "QR da mesa" : "Garçom"}</span><span class="pequeno fraco">às ${cmd.hora(r.hora)}</span></span>
+          <span class="linha" style="gap:6px"><span class="tag tag--${cmd.STATUS[r.status].cor}">${cmd.STATUS[r.status].nome}</span>${seloTipo("local")}<span class="pequeno fraco">às ${cmd.hora(r.hora)}</span></span>
         </div>
         <button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button>
       </div>
@@ -313,7 +313,7 @@ function abrirComandaFechada(numero, comanda, movimentosDoDia) {
   camada.className = "sobreposicao sobreposicao--centro";
   camada.innerHTML = `
     <div class="folha folha--detalhe-comanda">
-      <div class="folha__topo"><div class="pilha" style="gap:0"><h2>${f.numero ? `Comanda #${f.numero}` : "Mesa liberada sem conta"}</h2><span class="pequeno suave">${cmd.mesaTexto(f.mesa)}${f.nome ? ` · ${f.nome}` : ""}${f.telefone ? ` · ${Fomito.mascaraTelefone(f.telefone)}` : ""}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+      <div class="folha__topo"><div class="pilha" style="gap:0"><h2>${f.numero ? `Comanda #${f.numero}` : "Mesa liberada sem conta"}</h2><span class="linha pequeno suave" style="gap:8px;flex-wrap:wrap">${seloTipo("local")}<span>${cmd.mesaTexto(f.mesa)}${f.nome ? ` · ${f.nome}` : ""}${f.telefone ? ` · ${Fomito.mascaraTelefone(f.telefone)}` : ""}</span></span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
 
       <div class="detalhe-grade">
         <div><span class="pequeno fraco">Aberta</span><span class="forte">${dataHora(f.abertaEm)}</span></div>

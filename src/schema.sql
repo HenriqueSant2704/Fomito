@@ -120,6 +120,9 @@ ALTER TABLE convenio_pagamentos ADD COLUMN IF NOT EXISTS comprovante_em timestam
 ALTER TABLE clientes ADD COLUMN IF NOT EXISTS contato jsonb;
 CREATE INDEX IF NOT EXISTS pedidos_telefone ON pedidos (telefone);
 
+-- Senha do cliente do cardápio (ajuste 72): entra com celular + senha (criptografada, bcrypt)
+ALTER TABLE clientes ADD COLUMN IF NOT EXISTS senha_hash text;
+
 -- Palavra-chave da comanda (ajuste 65): as comandas que já estavam abertas ganham uma palavra
 UPDATE comandas SET dados = dados || jsonb_build_object('palavra', (ARRAY['fome','lanche','comida','sabor','queijo','batata','molho','chapa','brasa','doce','suco','milho','pipoca','festa','amigo','feliz'])[1 + floor(random() * 16)::int])
  WHERE aberta AND NOT (dados ? 'palavra');
