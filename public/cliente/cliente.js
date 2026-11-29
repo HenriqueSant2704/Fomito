@@ -1167,7 +1167,7 @@ function renderAcompanhamento() {
     </div>` : "";
   const convite = conviteAvaliar(meus);
   $("#acompanhamento").innerHTML = conta + convite + (partes.join(`<hr class="divisor">`) || `
-    <div class="vazio"><span class="vazio__icone">${icone("pedidos", "ic--lg")}</span><p>${estado.cliente ? "Você ainda não fez nenhum pedido." : "Nenhum pedido neste aparelho."}</p><button class="btn btn--secundario" data-ir="cardapio">Ver cardápio</button></div>`) + fale;
+    <div class="vazio"><span class="vazio__icone">${icone("pedidos", "ic--lg")}</span><p>${estado.cliente ? "Você ainda não fez nenhum pedido." : "Entre com o seu celular para ver os seus pedidos."}</p><button class="btn btn--secundario" data-ir="cardapio">Ver cardápio</button></div>`) + fale;
 }
 
 function telaComanda(c) {
