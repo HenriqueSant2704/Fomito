@@ -249,19 +249,19 @@ Fomito.ajustesDoItem = (item) => {
 };
 
 /**
- * Adicionais (+ verde), ingredientes tirados (Sem, vermelho) e observação do cliente (balão âmbar)
- * de um item, no mesmo desenho no painel e no garçom. "completo" (detalhe) mostra o preço de cada adicional.
+ * Adicionais, ingredientes tirados e observação do cliente de um item, cada um numa linha com o título
+ * em negrito ("Adicionais:", "Sem:", "Observação:"), no mesmo desenho no painel e no garçom.
+ * Só o título tem cor, sem fundo (Miguel achou os selos coloridos chamativos demais).
+ * "completo" (detalhe) mostra o preço de cada adicional.
  */
 Fomito.ajustesItemHtml = (item, { completo = false } = {}) => {
   const { adicionais, sem, obs } = Fomito.ajustesDoItem(item);
   if (!adicionais.length && !sem.length && !obs) return "";
   const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
-  const chips = [
-    ...adicionais.map((a) => `<span class="ajuste ajuste--mais" title="Adicional">${Fomito.icone("mais", "ic--sm")}${esc(a.nome)}${completo && a.preco ? `<span class="ajuste__preco">${Fomito.moeda(a.preco)}</span>` : ""}</span>`),
-    ...sem.map((x) => `<span class="ajuste ajuste--sem" title="Ingrediente retirado">${Fomito.icone("menos", "ic--sm")}<span>Sem <b>${esc(x)}</b></span></span>`),
-  ].join("");
-  return `<div class="ajustes${completo ? " ajustes--completo" : ""}">
-    ${chips ? `<div class="ajustes__chips">${chips}</div>` : ""}
-    ${obs ? `<div class="ajuste-obs" title="Observação do cliente">${Fomito.icone("balao", "ic--sm")}<span>${completo ? `<span class="ajuste-obs__rotulo">Observação</span>` : ""}${esc(obs)}</span></div>` : ""}
-  </div>`;
+  const linha = (tipo, titulo, texto) => `<div class="ajuste ajuste--${tipo}"><b>${titulo}:</b> <span>${texto}</span></div>`;
+  return `<div class="ajustes${completo ? " ajustes--completo" : ""}">${[
+    adicionais.length ? linha("mais", "Adicionais", adicionais.map((a) => `${esc(a.nome)}${completo && a.preco ? ` <span class="ajuste__preco">(${Fomito.moeda(a.preco)})</span>` : ""}`).join(", ")) : "",
+    sem.length ? linha("sem", "Sem", sem.map(esc).join(", ")) : "",
+    obs ? linha("obs", "Observação", esc(obs)) : "",
+  ].join("")}</div>`;
 };
