@@ -457,13 +457,10 @@ button, a, label, select, input, textarea, [data-ir], [data-produto] { touch-act
 .estrelas__cheia { fill: #F5A524; }
 
 /* ---------- O que o cliente mudou no item (painel e garçom) ----------
-   Uma linha por tipo, título em negrito. Só o título tem cor (sem fundo): verde nos adicionais,
-   vermelho no que foi tirado, âmbar na observação. */
-.ajustes { display: flex; flex-direction: column; gap: 2px; margin-top: 3px; font-size: 12.5px; line-height: 1.45; color: var(--texto-suave); overflow-wrap: anywhere; }
-.ajuste b { font-weight: 700; }
-.ajuste--mais b { color: var(--verde-escuro); }
-.ajuste--sem b { color: var(--vermelho-escuro); }
-.ajuste--obs b { color: var(--amarelo-escuro); }
-.ajuste--obs span { font-style: italic; }
-.ajuste__preco { color: var(--texto-fraco); font-variant-numeric: tabular-nums; }
-.ajustes--completo { font-size: 13px; gap: 3px; margin-top: 4px; }
+   Preto e branco: título em negrito ("Adicionais:", "Remover:", "Observação:") e, embaixo,
+   um por linha ("+ Ovo", "− Tomate"). */
+.ajustes { display: flex; flex-direction: column; gap: 5px; margin-top: 4px; font-size: 12.5px; line-height: 1.45; color: var(--texto); overflow-wrap: anywhere; }
+.ajuste b { font-weight: 700; display: block; }
+.ajuste__linha { padding-left: 8px; color: var(--texto-suave); }
+.ajuste__preco { color: var(--texto-fraco); font-variant-numeric: tabular-nums; margin-left: 4px; }
+.ajustes--completo { font-size: 13px; gap: 6px; margin-top: 6px; }
