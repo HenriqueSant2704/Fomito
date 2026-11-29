@@ -61,6 +61,27 @@ function cardComandaFechada(f) {
     </div>`;
 }
 
+/* Comanda cancelada (todos os itens tirados, mesa liberada sem conta): fica em Concluídos com o motivo, sem valor */
+function cardComandaCancelada(f) {
+  const cmd = Fomito.comandas;
+  const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const itens = {};
+  (f.cancelamentos || []).forEach((t) => (t.itens || (t.item ? [t.item] : [])).forEach((it) => {
+    const nome = it.nome || Fomito.produto(it.id).nome;
+    itens[nome] = (itens[nome] || 0) + (it.qtd || 1);
+  }));
+  const linhas = Object.entries(itens);
+  const c = f.cancelada || {};
+  return `
+    <div class="card pedido pedido--comanda pedido--fechada">
+      <div class="entre"><span class="forte">${cmd.mesaTexto(f.mesa)}</span><span class="pequeno fraco">${f.numero ? `comanda #${f.numero}` : "comanda"}</span></div>
+      <div class="entre pedido__cliente"><span class="forte">${esc(f.nome) || "Comanda"}</span>${seloTipo("local")}</div>
+      ${linhas.length ? `<div class="pedido__itens"><s class="fraco">${linhas.slice(0, 4).map(([nome, qtd]) => `${qtd}× ${esc(nome)}`).join("<br>")}</s></div>` : ""}
+      <div class="pedido__situacao pedido__situacao--cancelado">${icone("fechar", "ic--sm")}<span>Comanda cancelada${c.por ? ` por <b>${esc(c.por)}</b>` : ""} às ${cmd.hora(f.fechadaEm)}${c.motivo ? ` · ${esc(c.motivo)}` : ""}</span></div>
+      <div class="entre"><span class="preco">${moeda(0)}</span>${tagStatus("cancelado")}</div>
+    </div>`;
+}
+
 document.addEventListener("click", async (e) => {
   const cupom = e.target.closest("[data-cupom-rodada]");
   if (cupom) {

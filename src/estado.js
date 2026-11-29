@@ -12,7 +12,24 @@ const { bolsasDe } = require('./regras');
 const turno = require('./turno');
 const avaliacoes = require('./avaliacoes');
 
-const PEDIDOS_DO_DIA = `status <> 'cancelado' AND (criado_em >= $1 OR status <> 'concluido')`;
+/* Pedidos que as telas da equipe recebem: os que ainda estão andando e os ENCERRADOS (concluídos
+   ou cancelados) desde o começo do dia. Vale a hora em que o pedido foi encerrado, não a hora em
+   que foi feito: um pedido de ontem retirado hoje tem que aparecer em Concluídos (ajuste 76).
+   $1 = começo do dia (ou a abertura do caixa, se ele está aberto desde ontem). */
+const ENCERRADO_EM = `to_timestamp(COALESCE(NULLIF(dados->>'entregueEm', '')::bigint, NULLIF(dados->>'canceladoEm', '')::bigint,
+  (extract(epoch FROM atualizado_em) * 1000)::bigint) / 1000.0)`;
+const PEDIDOS_DO_DIA = `(status NOT IN ('concluido', 'cancelado') OR criado_em >= $1 OR ${ENCERRADO_EM} >= $1)`;
+/* Motoboy: os cancelados não interessam para ele */
+const ENTREGAS_DO_DIA = `status <> 'cancelado' AND ${PEDIDOS_DO_DIA}`;
+
+/** Começo do "dia" das listas: meia-noite, ou a abertura do caixa se ele ficou aberto desde ontem
+    (loja que passa da meia-noite continua vendo os pedidos encerrados do mesmo turno). */
+async function comecoDoTurno() {
+  const hoje = inicioDoDia();
+  const { rows } = await db.query('SELECT dados FROM caixas WHERE aberto');
+  const abertoEm = Number(rows[0]?.dados?.abertoEm) || 0;
+  return abertoEm && abertoEm < hoje.getTime() ? new Date(abertoEm) : hoje;
+}
 
 async function caixaResumido(nome, tipo = 'motoboy') {
   const { rows } = await db.query('SELECT dados FROM caixas WHERE aberto');
@@ -27,10 +44,16 @@ async function caixaResumido(nome, tipo = 'motoboy') {
   return r;
 }
 
-async function comandasDoDia(usuario) {
+async function comandasDoDia(usuario, desde = inicioDoDia()) {
   const { rows: abertas } = await db.query('SELECT * FROM comandas WHERE aberta ORDER BY mesa');
-  const { rows: fechadas } = await db.query("SELECT * FROM comandas WHERE NOT aberta AND NOT (dados ? 'cancelada') AND fechada_em >= $1 ORDER BY fechada_em DESC", [inicioDoDia()]);
-  return { abertas: abertas.map((l) => comandaDaEquipe(l, usuario)), fechadas: fechadas.map((l) => comandaDaEquipe(l, usuario)) };
+  const { rows: fechadas } = await db.query('SELECT * FROM comandas WHERE NOT aberta AND fechada_em >= $1 ORDER BY fechada_em DESC', [desde]);
+  const tela = (l) => ({ ...comandaDaEquipe(l, usuario), fechadaEm: l.dados.fechadaEm || new Date(l.fechada_em).getTime() });
+  /* Canceladas (mesa liberada sem conta) vêm à parte: não são venda, mas aparecem em Concluídos com o motivo */
+  return {
+    abertas: abertas.map((l) => comandaDaEquipe(l, usuario)),
+    fechadas: fechadas.filter((l) => !l.dados.cancelada).map(tela),
+    canceladas: fechadas.filter((l) => l.dados.cancelada).map(tela),
+  };
 }
 
 const desde = (data) => data.toLocaleDateString('pt-BR', { month: 'short', year: 'numeric' }).replace(/\.| de /g, (m) => (m === '.' ? '' : '/'));
@@ -214,7 +237,6 @@ async function estado(req, res) {
   r.maisPedidos = await maisPedidos();
   r.loja = loja.funcionamento(); // aberto agora? (horário + "Recebendo pedidos")
 
-  const hoje = inicioDoDia();
   // Mesa do QR Code (?m=código). Vale também para a equipe testar o cardápio como cliente.
   const mesaQR = await loja.mesaDoCodigo(String(req.query.m || ''));
   r.mesaQR = mesaQR;
@@ -262,17 +284,19 @@ async function estado(req, res) {
   }
 
   if (u.perfil === 'motoboy') {
-    const { rows } = await db.query(`SELECT * FROM pedidos WHERE modo = 'entrega' AND ${PEDIDOS_DO_DIA} ORDER BY criado_em DESC LIMIT 300`, [hoje]);
+    const { rows } = await db.query(`SELECT * FROM pedidos WHERE modo = 'entrega' AND ${ENTREGAS_DO_DIA} ORDER BY criado_em DESC LIMIT 300`, [await comecoDoTurno()]);
     r.pedidos = rows.map(pedidoDaLinha);
     r.caixa = await caixaResumido(u.nome);
     return res.json(r);
   }
 
   // Administrador: tudo. Atendente: o mesmo, menos a Visão geral (faturamento).
-  /* Os cancelados de hoje também vêm, para o painel mostrar o motivo (ficam em Concluídos, com a tag vermelha) */
-  const { rows: pedidos } = await db.query(`SELECT * FROM pedidos WHERE (${PEDIDOS_DO_DIA}) OR (status = 'cancelado' AND atualizado_em >= $1) ORDER BY criado_em DESC LIMIT 400`, [hoje]);
+  /* Andando + encerrados no dia (concluídos e cancelados, que ficam em Concluídos com a tag vermelha).
+     O mais recente primeiro pela hora em que foi ENCERRADO, para nenhum concluído ficar de fora do limite. */
+  const desde = await comecoDoTurno();
+  const { rows: pedidos } = await db.query(`SELECT * FROM pedidos WHERE ${PEDIDOS_DO_DIA} ORDER BY GREATEST(criado_em, ${ENCERRADO_EM}) DESC LIMIT 400`, [desde]);
   r.pedidos = pedidos.map(pedidoDaLinha);
-  r.comandas = await comandasDoDia(u);
+  r.comandas = await comandasDoDia(u, desde);
   const { rows: aberto } = await db.query('SELECT dados FROM caixas WHERE aberto');
   const { rows: fechados } = await db.query('SELECT id, dados FROM caixas WHERE NOT aberto ORDER BY fechado_em DESC LIMIT 30');
   r.caixa = { aberto: aberto[0]?.dados || null, fechamentos: fechados.map((x) => ({ ...x.dados, id: x.id })), turno: turno.situacao(aberto[0]?.dados || null) };

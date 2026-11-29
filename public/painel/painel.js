@@ -420,6 +420,16 @@ function nomeDoCliente(p) {
   return !nome || nome === "Retirada" ? "Cliente no balcão" : nome;
 }
 
+/* "há 12 min", "há 2 h" ou, para pedido de outro dia, "feito ontem às 21:40" / "feito em 27/11" */
+function idadePedido(p) {
+  if (p.min < 60) return `há ${p.min} min`;
+  const feito = new Date(p.criadoEm);
+  const dias = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(p.criadoEm).setHours(0, 0, 0, 0)) / 86400000);
+  if (dias <= 0) return `há ${Math.floor(p.min / 60)} h`;
+  const hora = feito.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  return dias === 1 ? `feito ontem às ${hora}` : `feito em ${feito.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}`;
+}
+
 function tagStatus(status) {
   const mapa = { novo: ["laranja", "Novo"], preparo: ["amarelo", "Em preparo"], pronto: ["roxo", "Pronto"], rota: ["roxo", "Em rota"], concluido: ["verde", "Concluído"], cancelado: ["vermelho", "Cancelado"] };
   const [cor, texto] = mapa[status];
@@ -471,7 +481,7 @@ function cardPedido(p) {
     : `${icone(forma.icone, "ic--sm")}<span>${forma.nome} na entrega${p.pag === "dinheiro" && p.troco ? `<br>Troco para ${moeda(p.troco)}: levar <b>${moeda(p.troco - totalPedido(p))}</b>` : ""}</span>`;
   return `
     <div class="card pedido ${p.status === "novo" ? "pedido--novo" : ""} ${p.status === "cancelado" ? "pedido--cancelado" : ""}" data-pedido="${p.num}" title="Ver detalhes do pedido">
-      <div class="entre"><span class="forte num">#${p.num}</span><span class="pequeno fraco">há ${p.min} min</span></div>
+      <div class="entre"><span class="forte num">#${p.num}</span><span class="pequeno fraco">${idadePedido(p)}</span></div>
       <div class="entre pedido__cliente"><span class="forte">${nomeDoCliente(p)}</span>${seloDoPedido(p)}</div>
       <div class="pedido__itens">${p.itens.map((item) => { const [, q, extras = [], obs] = item; return `${q}× ${nomeItem(item)}${extras.length ? ` <span class="fraco">+ ${extras.length} adicional</span>` : ""}${obs ? `<br><span class="fraco">Obs.: ${obs}</span>` : ""}`; }).join("<br>")}</div>
       ${["concluido", "cancelado"].includes(p.status) ? "" : `<div class="pedido__pag">${pagamento}</div>`}
@@ -501,9 +511,11 @@ function renderPedidos() {
         /* Concluídos: entregas e balcão finalizados + comandas das mesas com a conta fechada, o mais recente primeiro */
         if (c.id === "concluido") {
           const fechadas = Fomito.comandas.fechadas();
+          const canceladas = Fomito.estado.comandas?.canceladas || [];
           const cards = [
             ...lista.map((p) => [p.entregueEm || p.canceladoEm || p.criadoEm, cardPedido(p)]),
             ...fechadas.map((f) => [f.fechadaEm, cardComandaFechada(f)]),
+            ...canceladas.map((f) => [f.fechadaEm, cardComandaCancelada(f)]),
           ].sort((a, b) => b[0] - a[0]).map(([, html]) => html);
           return `
           <div class="coluna" style="--cor-coluna:${c.cor}">
