@@ -27,6 +27,8 @@ app.get('/saude', (req, res) => res.json({ ok: true }));
 /* Tempo real: as telas ficam ouvindo /api/eventos e cada ação que muda algo avisa todas na hora */
 const avisos = require('./avisos');
 app.get('/api/eventos', (req, res) => avisos.assinar(req, res));
+/* Endereço público (para o link de avaliação que vai no WhatsApp) */
+app.use('/api', (req, res, next) => { require('./avaliacoes').lembrarOrigem(req); next(); });
 app.use('/api', (req, res, next) => {
   /* Algo mudou: a lista de clientes do painel é refeita na próxima busca (antes demorava até 1 minuto para aparecer) */
   if (req.method !== 'GET') res.on('finish', () => { if (res.statusCode < 400) { require('./estado').limparCacheClientes(); avisos.avisarMudanca(); } });

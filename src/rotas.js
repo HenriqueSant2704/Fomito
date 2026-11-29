@@ -5,6 +5,7 @@ const QRCode = require('qrcode');
 const db = require('./db');
 const loja = require('./loja');
 const whatsapp = require('./whatsapp');
+const avaliacoes = require('./avaliacoes');
 const s = require('./servicos');
 const { estado } = require('./estado');
 const { abrirSessao, fecharSessao, exigir, abrirSessaoCliente, fecharSessaoCliente } = require('./auth');
@@ -243,6 +244,29 @@ r.post('/pedidos/:num/avancar', balcao, ok((req) => s.avancarPedido(req.params.n
 r.post('/pedidos/:num/cancelar', balcao, ok((req) => s.cancelarPedido(req.params.num, nome(req), req.body?.motivo)));
 r.post('/pedidos/sair', motoboy, ok((req) => s.sairParaEntrega(req.body.nums, nome(req))));
 r.post('/pedidos/:num/entregar', motoboy, ok((req) => s.concluirEntrega(req.params.num, req.body, nome(req))));
+
+/* ---------- Avaliações dos pedidos (ajuste 70) ----------
+   O cliente avalia depois de entregue/retirado (pelo link do WhatsApp ou em Meus pedidos).
+   O cardápio vê as médias e os comentários; o painel vê tudo e pode esconder um comentário. */
+const limiteAvaliar = limitador(30, 60 * 60 * 1000);
+r.get('/avaliacoes/resumo', ok(() => avaliacoes.publicas().then(({ loja: l, produtos }) => ({ loja: l, produtos }))));
+r.get('/avaliacoes/comentarios', ok((req) => avaliacoes.comentarios(req.query.produto)));
+/* Link do WhatsApp: entra na conta de quem pediu (como a janelinha do celular) e abre o pedido */
+r.post('/avaliacoes/link', ok(async (req, res) => {
+  limiteAvaliar(dispositivoDe(req) || req.ip);
+  const p = await avaliacoes.abrirLink(req.body?.link);
+  if (p.telefone && req.cliente?.telefone !== p.telefone) {
+    const { rows } = await db.query('SELECT * FROM clientes WHERE telefone = $1', [p.telefone]);
+    if (rows[0]) abrirSessaoCliente(res, p.telefone);
+  }
+  return { num: p.num };
+}));
+r.post('/avaliacoes/:num', ok((req) => {
+  limiteAvaliar(dispositivoDe(req) || req.ip);
+  return avaliacoes.avaliar(req.params.num, req.body || {}, { telefone: req.cliente?.telefone || null, dispositivo: dispositivoDe(req) });
+}));
+r.get('/avaliacoes', balcao, ok(() => avaliacoes.doPainel()));
+r.post('/avaliacoes/:num/ocultar', admin, ok((req) => avaliacoes.ocultar(req.params.num, req.body?.oculta !== false)));
 
 /* ---------- Comandas das mesas ---------- */
 /** Cliente pelo QR Code: a mesa sai do código (ninguém pede em nome de outra mesa digitando o número). */

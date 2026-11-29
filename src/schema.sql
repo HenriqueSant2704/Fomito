@@ -126,3 +126,19 @@ UPDATE comandas SET dados = dados || jsonb_build_object('palavra', (ARRAY['fome'
 -- Quem abriu cada comanda aberta (cliente pelo QR ou equipe): garçom e atendente precisam da palavra nas do cliente
 UPDATE comandas SET dados = dados || jsonb_build_object('abertaPor', CASE WHEN dados->'rodadas'->0->>'por' = 'qr' THEN 'qr' ELSE 'equipe' END)
  WHERE aberta AND NOT (dados ? 'abertaPor');
+
+-- Avaliações dos pedidos (ajuste 70): uma por pedido, depois de entregue ou retirado.
+-- itens: [{ id, nome, nota }] (nota do produto é opcional; sem ela vale a nota do pedido).
+-- oculta: o administrador tirou o comentário do cardápio (continua no painel).
+CREATE TABLE IF NOT EXISTS avaliacoes (
+  pedido      int PRIMARY KEY,
+  telefone    text,
+  nome        text,
+  nota        smallint NOT NULL CHECK (nota BETWEEN 1 AND 5),
+  comentario  text NOT NULL DEFAULT '',
+  itens       jsonb NOT NULL DEFAULT '[]',
+  oculta      boolean NOT NULL DEFAULT false,
+  criado_em   timestamptz NOT NULL DEFAULT now(),
+  editada_em  timestamptz
+);
+CREATE INDEX IF NOT EXISTS avaliacoes_criado ON avaliacoes (criado_em DESC);

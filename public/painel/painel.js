@@ -22,7 +22,7 @@ const usuarioLogado = sessao.exigir("admin", "atendente");
 const ehAdmin = usuarioLogado.perfil === "admin";
 /* O atendente cuida dos pedidos, das comandas, do caixa e dos clientes.
    Não vê a Visão geral (faturamento), o Cardápio e as Configurações, e só olha a Equipe. */
-const SECOES_ATENDENTE = ["pedidos", "comandas", "caixa", "clientes", "convenios", "equipe"];
+const SECOES_ATENDENTE = ["pedidos", "comandas", "caixa", "clientes", "avaliacoes", "convenios", "equipe"];
 const podeVer = (secao) => ehAdmin || SECOES_ATENDENTE.includes(secao);
 const iniciais = (nome) => nome.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
 
@@ -62,6 +62,7 @@ const titulos = {
   comandas: ["Comandas", "Mesas abertas pelo QR Code ou pelo garçom, contas fechadas e os QR Codes das mesas."],
   cardapio: ["Cardápio", "Produtos, fotos, categorias, adicionais e a vitrine do topo."],
   clientes: ["Clientes", "Cadastros feitos pelo telefone no finalizar pedido, com os endereços salvos."],
+  avaliacoes: ["Avaliações", "O que os clientes acharam dos pedidos: estrelas, comentários e sugestões."],
   convenios: ["Convênios", "Clientes que compram agora e pagam no fechamento: quanto cada um deve, extrato e recebimento."],
   equipe: ["Equipe", "Crie o acesso de atendentes, garçons e motoboys. Cada um entra pelo Portal e vai direto para a sua tela."],
   configuracoes: ["Configurações", "Sua marca, WhatsApp, impressora e o funcionamento da loja."],
@@ -956,6 +957,7 @@ function previaApp(m) {
 /* Dados de exemplo das prévias das mensagens ({comprovante}: o do convênio, que o sistema monta com os valores reais) */
 const exemploMensagem = () => ({
   nome: "Ana", pedido: 1042, loja: rascunho.marca.nome, total: moeda(69.9), previsao: dados.lanchonete.tempoEntrega,
+  link: `${location.origin}/?avaliar=1042-x7Kp2mQa9B`,
   pagamento: "Dinheiro, troco para R$ 100,00", mesa: "Mesa 05", endereco: dados.lanchonete.endereco || "nosso balcão", motivo: "Produto esgotado: X-Burguer",
   comprovante: ["*COMPROVANTE DE PAGAMENTO · CONVÊNIO*", rascunho.marca.nome, "28/11/2026 às 19:40", "", "Cliente: Ana Souza", "",
     "*O que estava em aberto*", "• 10/11 · Entrega #1012: R$ 32,00", "   1× X-Burguer, 1× Batata", "• 18/11 · Retirada #1030: R$ 18,00", "   1× X-Salada",
@@ -985,7 +987,7 @@ function configWhatsApp() {
       </div>
 
       <div class="card painel-card">
-        <div class="pilha" style="gap:2px"><h3>Mensagens automáticas</h3><p class="pequeno suave">Use {nome}, {pedido}, {loja}, {total}, {previsao}, {pagamento}, {mesa}, {endereco}, {motivo} (no cancelado) e {comprovante} (no convênio: o sistema monta com os valores reais).</p></div>
+        <div class="pilha" style="gap:2px"><h3>Mensagens automáticas</h3><p class="pequeno suave">Use {nome}, {pedido}, {loja}, {total}, {previsao}, {pagamento}, {mesa}, {endereco}, {motivo} (no cancelado), {comprovante} (no convênio: o sistema monta com os valores reais) e {link} (no convite para avaliar: o link que abre o pedido do cliente).</p></div>
         ${Object.entries(w.modelos).map(([id, m]) => `
           <div class="modelo">
             <div class="entre"><span class="forte">${m.titulo}</span><label class="interruptor"><input type="checkbox" data-modelo-ativo="${id}" id="ativo-${id}" ${m.ativo ? "checked" : ""}><span></span></label></div>
@@ -1585,6 +1587,7 @@ const renderizadores = {
   caixa: renderCaixa,
   cardapio: renderCardapio,
   clientes: renderClientes,
+  avaliacoes: renderAvaliacoes,
   convenios: renderConvenios,
   equipe: renderEquipe,
   configuracoes: renderConfiguracoes,

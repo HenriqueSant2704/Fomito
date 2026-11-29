@@ -50,6 +50,11 @@
         "titulo": "Retirado",
         "texto": "Pedido #{pedido} retirado. Obrigado pela preferência, {nome}! Bom apetite. 😋"
       },
+      "avaliar": {
+        "ativo": true,
+        "titulo": "Convite para avaliar (vai junto com Entregue e Retirado)",
+        "texto": "⭐ *Como foi o seu pedido?*\nSua opinião é muito importante para a gente. Leva menos de 1 minuto: toque no link, dê as estrelas e conte o que achou do lanche.\n\n👉 {link}"
+      },
       "cancelado": {
         "ativo": true,
         "titulo": "Pedido cancelado",

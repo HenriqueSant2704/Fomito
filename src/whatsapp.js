@@ -180,6 +180,20 @@ const moeda = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', curr
 const montar = (texto, dados) => texto.replace(/\{(\w+)\}/g, (_, k) => dados[k] ?? `{${k}}`);
 
 /**
+ * Convite para avaliar (ajuste 70): vai no fim da mensagem de "Entregue" e de "Retirado",
+ * com o link que abre direto o pedido do cliente. Desliga em Configurações → WhatsApp.
+ */
+function conviteAvaliar(pedido, tipo) {
+  if (!['entregue', 'retirado'].includes(tipo) || !pedido.num || pedido.mesa != null) return '';
+  const { config } = loja.obter();
+  const modelo = config.whatsapp.modelos.avaliar;
+  if (!modelo?.ativo) return '';
+  const link = require('./avaliacoes').link(pedido.num, pedido.telefone);
+  const texto = modelo.texto.includes('{link}') ? modelo.texto : `${modelo.texto}\n{link}`;
+  return '\n\n' + montar(texto, { nome: String(pedido.cliente || '').split(' ')[0] || '', pedido: pedido.num, loja: config.marca.nome, link });
+}
+
+/**
  * Avisa o cliente sobre o pedido (recebido, preparo, saiu, entregue).
  * Roda em segundo plano: se o WhatsApp falhar, o pedido segue normal.
  */
@@ -202,7 +216,7 @@ async function avisar(pedido, tipo) {
       pagamento: pedido.pag === 'convenio' ? 'convênio (não precisa pagar na entrega)'
         : forma ? forma.nome + (pedido.pag === 'dinheiro' && pedido.troco ? `, troco para ${moeda(pedido.troco)}` : '') : '-',
     });
-    await enviar(pedido.telefone, texto);
+    await enviar(pedido.telefone, texto + conviteAvaliar(pedido, tipo));
     /* No pedido (entrega e balcão) fica marcada a última mensagem; a mesa não guarda */
     if (pedido.mesa == null && pedido.num) await db.query(`UPDATE pedidos SET dados = jsonb_set(dados, '{whats}', to_jsonb($2::text)) WHERE num = $1`, [pedido.num, modelo.titulo]);
   } catch (err) {

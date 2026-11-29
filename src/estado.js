@@ -10,6 +10,7 @@ const { pedidoDaLinha, comandaDaLinha, comandaDaEquipe, clienteParaTela } = requ
 const { inicioDoDia, dispositivoDe, arred, separarNumero } = require('./util');
 const { bolsasDe } = require('./regras');
 const turno = require('./turno');
+const avaliacoes = require('./avaliacoes');
 
 const PEDIDOS_DO_DIA = `status <> 'cancelado' AND (criado_em >= $1 OR status <> 'concluido')`;
 
@@ -228,6 +229,9 @@ async function estado(req, res) {
     if (disp || tel) {
       const { rows } = await db.query(`SELECT * FROM pedidos WHERE (dispositivo = $1 OR telefone = $2) AND criado_em > now() - interval '90 days' ORDER BY criado_em DESC LIMIT 40`, [disp || '-', tel || '-']);
       r.pedidos = rows.map(pedidoDaLinha);
+      /* A avaliação de cada pedido (ajuste 70): mostra as estrelas ou o botão "Avaliar" */
+      const notas = await avaliacoes.dosPedidos(r.pedidos.map((p) => p.num));
+      r.pedidos.forEach((p) => { p.avaliacao = notas[p.num] || null; });
     }
     const { rows: abertas } = await db.query(`SELECT * FROM comandas WHERE aberta AND ((dados->'dispositivos') ? $1 OR mesa = $2)`, [disp || '-', mesaQR || 0]);
     /* Mesas já pagas: as deste aparelho e aquelas em que a pessoa pediu com o celular dela */

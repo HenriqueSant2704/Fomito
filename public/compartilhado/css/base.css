@@ -447,3 +447,11 @@ button, a, label, select, input, textarea, [data-ir], [data-produto] { touch-act
 .palavra-destaque { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 16px; margin-bottom: 4px; border-radius: var(--raio-lg); background: var(--roxo-claro); }
 .palavra-destaque strong { font-family: var(--fonte-marca); font-weight: 800; font-size: 30px; letter-spacing: .08em; text-transform: uppercase; color: var(--roxo); }
 .aviso--erro { background: var(--vermelho-claro); border-color: transparent; color: var(--vermelho-escuro); margin-bottom: 4px; }
+
+/* ---------- Estrelas das avaliações (ajuste 70) ---------- */
+.estrelas { display: inline-flex; gap: 1px; vertical-align: middle; line-height: 0; }
+.estrelas svg { width: 18px; height: 18px; }
+.estrelas--p svg { width: 13px; height: 13px; }
+.estrelas--g svg { width: 26px; height: 26px; }
+.estrelas__vazia { fill: var(--borda-forte); }
+.estrelas__cheia { fill: #F5A524; }
