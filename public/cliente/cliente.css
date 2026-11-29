@@ -430,9 +430,11 @@ button.anterior:hover { border-color: var(--roxo-medio); }
 .contato__tel .ic { color: var(--laranja); flex: none; }
 .contato__tel b { font-weight: 700; white-space: nowrap; }
 .contato__rotulo { font-size: 11px; color: var(--texto-fraco); line-height: 1.2; }
-.contato__zap { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: #1FA855; color: #fff; box-shadow: 0 3px 10px rgba(31,168,85,.28); transition: background var(--transicao), transform var(--transicao); }
-.contato__zap:hover { background: #188F48; }
-.contato__zap:active { transform: scale(.94); }
+/* Ícone do WhatsApp do tamanho do número (a área de toque continua de 40px) */
+.contato__zap { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; color: #1FA855; transition: background var(--transicao), transform var(--transicao); }
+.contato__zap .ic { width: 18px; height: 18px; stroke-width: 2; }
+.contato__zap:hover { background: rgba(31,168,85,.10); }
+.contato__zap:active { transform: scale(.92); }
 .fale-loja { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; padding: 16px; }
 .rodape-loja__tel { display: inline-flex; align-items: center; gap: 5px; color: var(--texto-suave); text-decoration: none; }
 .rodape-loja__tel .ic { color: var(--laranja); }
