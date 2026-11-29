@@ -1485,7 +1485,6 @@ function renderLoja() {
   $("#enderecoLoja").textContent = loja.endereco || "";
   $("#taxaLoja").textContent = loja.taxaEntrega > 0 ? `Entrega ${moeda(loja.taxaEntrega)}` : "Frete grátis";
   $("#rodapeNome").textContent = marca.nome;
-  $("#rodapeEndereco").textContent = loja.endereco;
   $("#rodapeHorario").textContent = funcionamento;
   /* Contato da loja: telefone (toca e liga) e "Chamar no WhatsApp" */
   const contato = contatoDaLoja();
