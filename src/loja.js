@@ -49,8 +49,40 @@ async function carregar() {
     const restantes = require('./cargas/grupo3irmaos').corrigirRecortes(atual.cardapio);
     if (restantes) await gravar(restantes);
   }
+  /* Estoque (ajuste 80): os ingredientes que eram só texto viram linhas da ficha técnica,
+     com a mesma etiqueta para o cliente, esperando ser ligadas a um item do estoque */
+  if (atual.cardapio.produtos.some((p) => !Array.isArray(p.ficha))) {
+    const produtos = atual.cardapio.produtos.map((p) => (Array.isArray(p.ficha) ? p : { ...p, ficha: (p.ingredientes || []).map((rotulo) => ({ item: null, qtd: null, rotulo, mostra: true, tira: true })) }));
+    await gravar({ cardapio: { ...atual.cardapio, produtos } });
+  }
   await garantirMesas(atual.cardapio.lanchonete.mesas);
   return atual;
+}
+
+/* Ficha técnica de uma linha: item do estoque, quanto vai, a etiqueta que o cliente vê,
+   se aparece no cardápio e se o cliente pode tirar */
+function linhaFicha(l = {}) {
+  const item = Number.isInteger(Number(l.item)) && Number(l.item) > 0 ? Number(l.item) : null;
+  const qtd = Number(l.qtd) > 0 ? Math.round(Number(l.qtd) * 1000) / 1000 : null;
+  return { item, qtd, rotulo: texto(l.rotulo, 60), mostra: l.mostra !== false, tira: l.tira !== false };
+}
+
+/* Adicional: o item do estoque que ele gasta (opcional) */
+function adicionalLimpo(a = {}) {
+  const r = { ...a, id: texto(a.id, 40), nome: texto(a.nome, 50), preco: Math.max(0, numero(a.preco) || 0) };
+  const item = Number(a.item);
+  if (Number.isInteger(item) && item > 0 && Number(a.qtd) > 0) Object.assign(r, { item, qtd: Math.round(Number(a.qtd) * 1000) / 1000 });
+  else { delete r.item; delete r.qtd; }
+  return r;
+}
+
+/* O cardápio para quem não é administrador: sem a ficha técnica (receita e gramas são do restaurante) */
+let publico = { versao: null, cardapio: null };
+function cardapioPublico() {
+  if (publico.versao === atual.versao) return publico.cardapio;
+  const adicionais = Object.fromEntries(Object.entries(atual.cardapio.adicionais || {}).map(([cat, lista]) => [cat, (lista || []).map(({ item: _i, qtd: _q, ...a }) => a)]));
+  publico = { versao: atual.versao, cardapio: { ...atual.cardapio, adicionais, produtos: atual.cardapio.produtos.map(({ ficha: _f, ...p }) => p) } };
+  return publico.cardapio;
 }
 
 const obter = () => atual;
@@ -184,7 +216,10 @@ async function salvarCardapio(recebido) {
     preco: Math.max(0, numero(p.preco) || 0),
     esgotado: !!p.esgotado,
     destaque: !!p.destaque,
-    ingredientes: (p.ingredientes || []).map((i) => texto(i, 60)).slice(0, 30),
+    /* Ficha técnica (ajuste 80); as etiquetas do cliente saem dela (as linhas que aparecem) */
+    ...(Array.isArray(p.ficha)
+      ? (() => { const ficha = p.ficha.slice(0, 40).map(linhaFicha).filter((l) => l.item || l.rotulo); return { ficha, ingredientes: [...new Set(ficha.filter((l) => l.mostra && l.rotulo).map((l) => l.rotulo))].slice(0, 30) }; })()
+      : { ingredientes: (p.ingredientes || []).map((i) => texto(i, 60)).slice(0, 30) }),
     fotos: (p.fotos || []).slice(0, 10),
     /* Adicionais da categoria que este produto não oferece */
     adicionaisFora: (Array.isArray(p.adicionaisFora) ? p.adicionaisFora : []).map((x) => texto(x, 40)).slice(0, 60),
@@ -192,7 +227,8 @@ async function salvarCardapio(recebido) {
   if (new Set(produtos.map((p) => p.id)).size !== produtos.length || produtos.some((p) => !Number.isInteger(p.id))) falhar(400, 'Produtos com código repetido.');
   const formasPagamento = (c.formasPagamento || atual.cardapio.formasPagamento).map((f) => ({ ...f, ativa: f.ativa !== false }));
   const { avulsos: _semAvulsos, ...resto } = { ...atual.cardapio, ...c };
-  const cardapio = { ...resto, lanchonete, produtos, formasPagamento };
+  const adicionais = Object.fromEntries(Object.entries(resto.adicionais || {}).map(([cat, lista]) => [cat, (Array.isArray(lista) ? lista : []).map(adicionalLimpo)]));
+  const cardapio = { ...resto, adicionais, lanchonete, produtos, formasPagamento };
   await garantirMesas(lanchonete.mesas);
   return gravar({ cardapio });
 }
@@ -252,4 +288,4 @@ function funcionamento(l = atual?.cardapio?.lanchonete || {}, agora = new Date()
   return { aberta: !pausada && noHorario, pausada, foraDoHorario: !noHorario, abreEm };
 }
 
-module.exports = { funcionamento, carregar, obter, salvarConfig, salvarCardapio, definirAberta, definirMesas, marcarWhatsApp, configPublica, mesas, mesaDoCodigo, mesclar };
+module.exports = { cardapioPublico, funcionamento, carregar, obter, salvarConfig, salvarCardapio, definirAberta, definirMesas, marcarWhatsApp, configPublica, mesas, mesaDoCodigo, mesclar };

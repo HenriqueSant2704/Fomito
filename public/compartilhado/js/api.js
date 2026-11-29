@@ -38,7 +38,7 @@ window.Fomito = window.Fomito || {};
   Fomito.estado = {
     sessao: null, cliente: null, versao: null, config: null, cardapio: null, mesaQR: null,
     pedidos: [], comandas: { abertas: [], fechadas: [] }, caixa: { aberto: null, fechamentos: [] },
-    clientes: [], usuarios: [], mesas: [], relatorio: null,
+    clientes: [], usuarios: [], mesas: [], relatorio: null, estoque: [],
   };
   Fomito.codigoMesa = codigoMesa;
   Fomito.esquecerMesa = () => {
@@ -93,7 +93,7 @@ window.Fomito = window.Fomito || {};
   let iniciado = false;
   function aplicar(novo) {
     const e = Fomito.estado;
-    ["sessao", "cliente", "versao", "mesaQR", "pedidos", "comandas", "caixa", "clientes", "usuarios", "mesas", "relatorio", "maisPedidos", "loja"]
+    ["sessao", "cliente", "versao", "mesaQR", "pedidos", "comandas", "caixa", "clientes", "usuarios", "mesas", "relatorio", "maisPedidos", "loja", "estoque"]
       .forEach((k) => { if (k in novo) e[k] = novo[k]; });
     if (novo.config) e.config = novo.config;
     if (novo.cardapio) {

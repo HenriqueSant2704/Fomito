@@ -22,7 +22,7 @@ const usuarioLogado = sessao.exigir("admin", "atendente");
 const ehAdmin = usuarioLogado.perfil === "admin";
 /* O atendente cuida dos pedidos, das comandas, do caixa e dos clientes.
    Não vê a Visão geral (faturamento), o Cardápio e as Configurações, e só olha a Equipe. */
-const SECOES_ATENDENTE = ["pedidos", "comandas", "caixa", "clientes", "avaliacoes", "convenios", "equipe"];
+const SECOES_ATENDENTE = ["pedidos", "comandas", "caixa", "estoque", "clientes", "avaliacoes", "convenios", "equipe"];
 const podeVer = (secao) => ehAdmin || SECOES_ATENDENTE.includes(secao);
 const iniciais = (nome) => nome.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
 
@@ -61,6 +61,7 @@ const titulos = {
   caixa: ["Caixa", "Quanto entrou em dinheiro, Pix e cartão, quanto deveria ter na gaveta e o fechamento do dia."],
   comandas: ["Comandas", "Mesas abertas pelo QR Code ou pelo garçom, contas fechadas e os QR Codes das mesas."],
   cardapio: ["Cardápio", "Produtos, fotos, categorias, adicionais e a vitrine do topo."],
+  estoque: ["Estoque", "Ingredientes e revenda, compras, fornecedores e o que cada pedido gastou. A baixa é automática pela ficha técnica."],
   clientes: ["Clientes", "Cadastros feitos pelo telefone no finalizar pedido, com os endereços salvos."],
   avaliacoes: ["Avaliações", "O que os clientes acharam dos pedidos: estrelas, comentários e sugestões."],
   convenios: ["Convênios", "Clientes que compram agora e pagam no fechamento: quanto cada um deve, extrato e recebimento."],
@@ -747,8 +748,8 @@ function avisarPedidoNovo(texto) {
   if (!$('[data-secao="pedidos"].secao').hidden) renderPedidos();
   const tocou = alertas.tocarAlerta();
   toast(`${texto}${tocou ? "" : " (clique na tela para liberar o som)"}`, "sino");
-  $("#btnSom").classList.add("tocando");
-  setTimeout(() => $("#btnSom").classList.remove("tocando"), 2500);
+  $("#btnAvisos").classList.add("tocando");
+  setTimeout(() => $("#btnAvisos").classList.remove("tocando"), 2500);
 }
 
 
@@ -1613,7 +1614,7 @@ function atualizarMenuLoja() {
 const telaEstreita = window.matchMedia("(max-width: 1024px)");
 function posicionarAcoesTopo() {
   const destino = telaEstreita.matches ? $("#barraAcoes") : $(".topo .linha");
-  [$("#btnSom"), $("#avatar")].forEach((el) => el && el.parentElement !== destino && destino.appendChild(el));
+  [$("#btnSom"), $("#btnAvisos"), $("#avatar")].forEach((el) => el && el.parentElement !== destino && destino.appendChild(el));
 }
 telaEstreita.addEventListener("change", posicionarAcoesTopo);
 posicionarAcoesTopo();
@@ -1622,7 +1623,7 @@ Fomito.config.carregarFonte?.("Nunito");
 /* Botão do sino: liga/desliga o som de novo pedido */
 function atualizarBotaoSom() {
   const ativo = Fomito.config.ler().som.ativo;
-  $("#btnSom").innerHTML = icone(ativo ? "sino" : "somoff");
+  $("#btnSom").innerHTML = icone(ativo ? "som" : "mudo");
   $("#btnSom").title = ativo ? "Som de novo pedido ligado" : "Som de novo pedido desligado";
 }
 /* O sino liga/desliga o som só neste computador (cada balcão escolhe o seu) */
@@ -1633,8 +1634,79 @@ $("#btnSom").addEventListener("click", () => {
   if (rascunho) rascunho.som.ativo = cfg.som.ativo;
   atualizarBotaoSom();
   if (cfg.som.ativo) alertas.tocarAlerta();
-  toast(cfg.som.ativo ? "Som de novo pedido ligado" : "Som de novo pedido desligado", cfg.som.ativo ? "sino" : "somoff");
+  toast(cfg.som.ativo ? "Som de novo pedido ligado" : "Som de novo pedido desligado", cfg.som.ativo ? "som" : "mudo");
 });
+
+/* ---------- 8b. AVISOS (sininho) e bolinha do Estoque (ajuste 80) ----------
+   O sininho junta o que pede atenção agora: pedidos novos, pedidos novos das mesas,
+   mesa pedindo a conta e item do estoque que chegou no mínimo ou acabou.
+   Cada aviso some sozinho quando resolve (aceitou o pedido, comprou o item). */
+const minutosDesde = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? "agora" : `há ${m} min`; };
+function listaAvisos() {
+  const avisos = [];
+  lerPedidos().filter((p) => p.status === "novo").forEach((p) => avisos.push({ tipo: "pedido", icone: p.modo === "entrega" ? "entrega" : "sacola", titulo: `Pedido #${p.num} esperando aceitar`, texto: `${nomeDoCliente(p)} · ${minutosDesde(p.criadoEm)}`, secao: "pedidos" }));
+  rodadasDaColuna("novo").forEach(({ c, r }) => avisos.push({ tipo: "pedido", icone: "mesa", titulo: `Mesa ${String(c.mesa).padStart(2, "0")}: pedido novo`, texto: `${r.nome || c.nome || "Cliente"} · ${minutosDesde(r.hora)}`, secao: "pedidos" }));
+  Fomito.comandas.abertas().filter((c) => c.pediuConta).forEach((c) => avisos.push({ tipo: "conta", icone: "conta", titulo: `Mesa ${String(c.mesa).padStart(2, "0")} pediu a conta`, texto: c.contaPedidaEm ? minutosDesde(c.contaPedidaEm) : "", secao: "comandas" }));
+  const repor = precisaRepor().sort((a, b) => (a.situacao === "acabou" ? -1 : 0) - (b.situacao === "acabou" ? -1 : 0));
+  const um = (i) => ({ tipo: i.situacao === "acabou" ? "acabou" : "estoque", icone: "estoque", titulo: i.situacao === "acabou" ? `${i.nome} acabou` : `${i.nome} está no mínimo`, texto: `Tem ${qtdTexto(i.atual, i.unidade)}${i.minimo ? ` · mínimo ${qtdTexto(i.minimo, i.unidade)}` : ""}. Hora de repor.`, secao: "estoque", repor: true });
+  if (repor.length <= 3) repor.forEach((i) => avisos.push(um(i)));
+  else avisos.push({ tipo: repor.some((i) => i.situacao === "acabou") ? "acabou" : "estoque", icone: "estoque", titulo: `${repor.length} itens do estoque para repor`, texto: repor.slice(0, 4).map((i) => i.nome).join(", ") + (repor.length > 4 ? "..." : ""), secao: "estoque", repor: true });
+  return avisos;
+}
+
+let painelAvisos = null;
+function fecharAvisos() { painelAvisos?.remove(); painelAvisos = null; $("#btnAvisos").setAttribute("aria-expanded", "false"); }
+function desenharAvisos() {
+  if (!painelAvisos) return;
+  const avisos = listaAvisos();
+  painelAvisos.innerHTML = `
+    <div class="avisos-painel__topo"><h3>Avisos</h3><span class="pequeno fraco">${avisos.length ? `${avisos.length} pedindo atenção` : ""}</span></div>
+    ${avisos.map((a, i) => `<button class="aviso-item aviso-item--${a.tipo}" data-aviso="${i}"><span class="aviso-item__icone">${icone(a.icone)}</span><span class="aviso-item__texto"><b>${a.titulo.replace(/</g, "&lt;")}</b><span class="suave">${a.texto.replace(/</g, "&lt;")}</span></span></button>`).join("")
+      || `<div class="avisos-vazio">${icone("check")}<span>Nada pedindo atenção agora.<br>Pedidos novos e estoque baixo aparecem aqui.</span></div>`}`;
+  painelAvisos.onclick = (e) => {
+    const b = e.target.closest("[data-aviso]");
+    if (!b) return;
+    const a = avisos[Number(b.dataset.aviso)];
+    fecharAvisos();
+    if (a.repor) { est.aba = "itens"; est.filtro = "repor"; est.compra = null; est.contagem = null; }
+    if (podeVer(a.secao)) abrirSecao(a.secao);
+  };
+}
+$("#btnAvisos").addEventListener("click", (e) => {
+  e.stopPropagation();
+  if (painelAvisos) return fecharAvisos();
+  painelAvisos = document.createElement("div");
+  painelAvisos.className = "avisos-painel";
+  const r = $("#btnAvisos").getBoundingClientRect();
+  painelAvisos.style.top = `${r.bottom + 8}px`;
+  painelAvisos.style.right = `${Math.max(12, window.innerWidth - r.right)}px`;
+  document.body.appendChild(painelAvisos);
+  $("#btnAvisos").setAttribute("aria-expanded", "true");
+  desenharAvisos();
+});
+document.addEventListener("click", (e) => { if (painelAvisos && !painelAvisos.contains(e.target)) fecharAvisos(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") fecharAvisos(); });
+
+/* Bolinha no menu Estoque + número no sininho; aviso na tela quando um item chega no mínimo */
+let reporAntes = null;
+function atualizarAvisos() {
+  const n = listaAvisos().length;
+  $("#contaAvisos").textContent = n > 99 ? "99+" : n;
+  $("#contaAvisos").hidden = !n;
+  const repor = precisaRepor();
+  $("#pontoEstoque").hidden = !repor.length;
+  $("#pontoEstoque").classList.toggle("menu__ponto--acabou", repor.some((i) => i.situacao === "acabou"));
+  const agora = new Set(repor.map((i) => i.id));
+  if (reporAntes) {
+    const novos = repor.filter((i) => !reporAntes.has(i.id));
+    if (novos.length === 1) toast(`Estoque: ${novos[0].nome} ${novos[0].situacao === "acabou" ? "acabou" : `chegou no mínimo (${qtdTexto(novos[0].atual, novos[0].unidade)})`}. Hora de repor.`, "estoque");
+    else if (novos.length > 1) toast(`Estoque: ${novos.length} itens chegaram no mínimo. Veja no sininho.`, "estoque");
+  }
+  reporAntes = agora;
+  desenharAvisos();
+}
+document.addEventListener("fomito:estado", atualizarAvisos);
+setInterval(() => desenharAvisos(), 30000); // "há X min" anda sozinho com a lista aberta
 
 /* ---------- 9. INÍCIO ---------- */
 const renderizadores = {
@@ -1643,6 +1715,7 @@ const renderizadores = {
   comandas: renderComandas,
   caixa: renderCaixa,
   cardapio: renderCardapio,
+  estoque: renderEstoque,
   clientes: renderClientes,
   avaliacoes: renderAvaliacoes,
   convenios: renderConvenios,
@@ -1660,6 +1733,7 @@ atualizarMenuLoja();
 atualizarBotaoSom();
 atualizarStatusLoja();
 atualizarBadge();
+atualizarAvisos();
 renderAvisoTurno();
 document.addEventListener("fomito:loja", () => { atualizarStatusLoja(); atualizarMenuLoja(); $("#logo").innerHTML = Fomito.logo(true); });
 /* Menu: o atendente só vê as seções dele */

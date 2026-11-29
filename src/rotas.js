@@ -6,6 +6,7 @@ const db = require('./db');
 const loja = require('./loja');
 const whatsapp = require('./whatsapp');
 const avaliacoes = require('./avaliacoes');
+const estoque = require('./estoque');
 const s = require('./servicos');
 const { estado } = require('./estado');
 const { abrirSessao, fecharSessao, exigir, abrirSessaoCliente, fecharSessaoCliente } = require('./auth');
@@ -319,7 +320,7 @@ r.post('/comandas/entrar', ok(async (req) => {
 r.post('/comandas/:mesa/palavra', garcom, ok((req) => s.trocarPalavra(req.params.mesa, String(req.body?.palavra || ''), nome(req), req.usuario)));
 /* Garçom ou atendente digita a palavra que o cliente falou (comanda aberta pelo cliente): fica liberado para lançar */
 r.post('/comandas/:mesa/liberar', garcom, ok((req) => s.liberarParaEquipe(req.params.mesa, String(req.body?.palavra || ''), req.usuario)));
-r.post('/comandas/:mesa/rodadas/:i', garcom, ok((req) => s.statusRodada(req.params.mesa, req.params.i, req.body.status, req.usuario.perfil)));
+r.post('/comandas/:mesa/rodadas/:i', garcom, ok((req) => s.statusRodada(req.params.mesa, req.params.i, req.body.status, req.usuario.perfil, nome(req))));
 r.post('/comandas/conta', ok(async (req) => {
   const equipe = ehSalao(req);
   if (equipe) return s.pedirConta(req.body.mesa, req.body.sim !== false);
@@ -364,6 +365,24 @@ r.post('/caixa/garcom/fechar', balcao, ok((req) => s.fecharBolsa({ ...req.body, 
 /* Fechamentos anteriores: a página completa de um dia (caixa, bolsas, pedidos e mesas) */
 r.get('/caixa/fechamentos/:id', balcao, ok((req) => s.fechamentoCompleto(Number(req.params.id))));
 r.post('/caixa/fechar', balcao, ok((req) => s.fecharCaixa(req.body, nome(req))));
+
+/* ---------- Estoque (ajuste 80): administrador e atendente. Excluir e cancelar compra, só o administrador. ---------- */
+r.get('/estoque/itens', balcao, ok(() => estoque.listarItens()));
+r.post('/estoque/itens', balcao, ok((req) => estoque.criarItem(req.body || {}, nome(req))));
+r.put('/estoque/itens/:id', balcao, ok((req) => estoque.editarItem(req.params.id, req.body || {})));
+r.delete('/estoque/itens/:id', admin, ok((req) => estoque.excluirItem(req.params.id, loja.obter().cardapio)));
+r.post('/estoque/itens/:id/ajuste', balcao, ok((req) => estoque.ajustar(req.params.id, req.body || {}, nome(req))));
+r.post('/estoque/contagem', balcao, ok((req) => estoque.contar(req.body || {}, nome(req))));
+r.get('/estoque/movimentos', balcao, ok((req) => estoque.movimentos(req.query)));
+r.get('/estoque/relatorio', balcao, ok((req) => estoque.relatorio(req.query)));
+r.get('/estoque/fornecedores', balcao, ok(() => estoque.listarFornecedores()));
+r.post('/estoque/fornecedores', balcao, ok((req) => estoque.salvarFornecedor(null, req.body || {})));
+r.put('/estoque/fornecedores/:id', balcao, ok((req) => estoque.salvarFornecedor(req.params.id, req.body || {})));
+r.delete('/estoque/fornecedores/:id', admin, ok((req) => estoque.excluirFornecedor(req.params.id)));
+r.get('/estoque/compras', balcao, ok((req) => estoque.listarCompras(req.query)));
+r.post('/estoque/compras', balcao, ok((req) => estoque.registrarCompra(req.body || {}, nome(req))));
+r.post('/estoque/compras/nota', balcao, ok((req) => estoque.lerNota(req.body?.xml)));
+r.post('/estoque/compras/:id/cancelar', admin, ok((req) => estoque.cancelarCompra(req.params.id, req.body || {}, nome(req))));
 
 r.use((req, res) => res.status(404).json({ error: 'Rota não encontrada.' }));
 

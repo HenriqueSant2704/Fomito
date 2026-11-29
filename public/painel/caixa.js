@@ -823,8 +823,33 @@ const SUGESTOES_RAPIDA = ["Bala", "Chiclete", "Pirulito", "Chocolate", "Doce", "
 function janelaVendaRapida() {
   const turno = Fomito.turno.situacao();
   if (turno.caixa === "atrasado") return toast("Este caixa é de outro dia. Feche ou junte com o de hoje para lançar vendas rápidas.", "info");
-  const r = { forma: "dinheiro", valor: "", recebido: "" };
+  const r = { forma: "dinheiro", valor: "", recebido: "", itens: {}, descManual: false, valorManual: false };
   const icones = { dinheiro: "dinheiro", pix: "pix", credito: "cartao", debito: "cartao" };
+  /* Produtos de revenda do estoque (ajuste 80): escolhidos na lista com busca; saem do estoque ao lançar */
+  const revenda = estItens().filter((i) => i.tipo === "revenda");
+  const escolhidos = () => Object.entries(r.itens).filter(([, q]) => q > 0).map(([id, q]) => ({ it: estItem(id), q })).filter((x) => x.it);
+  const blocoEstoque = () => {
+    const lista = escolhidos();
+    return `
+      <select class="input" id="rapidaAdd" aria-label="Produto do estoque"><option value="">${lista.length ? "Adicionar outro produto" : "Escolher produto do estoque"}</option>${revenda.map((i) => `<option value="${i.id}">${estEsc(i.nome)} · ${i.precoVenda != null ? moeda(i.precoVenda) : "sem preço"} · tem ${qtdTexto(i.atual, i.unidade)}</option>`).join("")}</select>
+      ${lista.length ? `<div class="rapida-itens">${lista.map(({ it, q }) => `
+        <div class="rapida-item rapida-item--ativo">
+          <span class="rapida-item__nome"><span class="forte corta">${estEsc(it.nome)}</span><span class="pequeno fraco">${it.precoVenda != null ? `${moeda(it.precoVenda)} cada` : "sem preço cadastrado"} · tem ${qtdTexto(it.atual, it.unidade)}</span></span>
+          <span class="rapida-item__qtd"><button type="button" class="btn-icone btn-icone--sm" data-rapida-menos="${it.id}" aria-label="Menos">${icone("menos", "ic--sm")}</button><b>${q}</b><button type="button" class="btn-icone btn-icone--sm" data-rapida-mais="${it.id}" aria-label="Mais">${icone("mais", "ic--sm")}</button></span>
+        </div>`).join("")}</div>` : ""}`;
+  };
+  /* Descrição e valor saem dos produtos escolhidos (dá para mudar à mão depois) */
+  const preencherDosItens = (c) => {
+    const lista = escolhidos();
+    if (!r.descManual) $("#rapidaDesc", c).value = lista.map(({ it, q }) => `${q}x ${it.nome}`).join(", ");
+    if (!r.valorManual && lista.length && lista.every(({ it }) => it.precoVenda != null)) {
+      const v = lista.reduce((s, { it, q }) => s + it.precoVenda * q, 0);
+      r.valor = v.toFixed(2).replace(".", ",");
+      $("#rapidaValor", c).value = r.valor;
+      const t = $("#rapidaTroco", c);
+      if (t) t.innerHTML = trocoHtml();
+    }
+  };
   const blocoForma = () => `
     <div class="formas-painel">
       ${Object.entries(Fomito.caixa.FORMAS).map(([id, nome]) => `<button type="button" class="opcao ${r.forma === id ? "ativa" : ""}" data-forma-rapida="${id}"><span class="opcao__icone">${icone(icones[id], "ic--sm")}</span><span class="opcao__titulo pequeno">${nome}</span></button>`).join("")}
@@ -842,6 +867,7 @@ function janelaVendaRapida() {
   };
   const camada = janelaCaixa("Venda rápida", `
     <p class="suave pequeno">Para o que sai fora dos lanches, como bala, chiclete ou refri. Entra no caixa de hoje e aparece separado no fechamento.</p>
+    ${revenda.length ? `<div class="campo"><span class="rotulo-campo">Do estoque <span class="fraco">(sai do estoque sozinho)</span></span><div id="rapidaEstoque" class="pilha" style="gap:8px">${blocoEstoque()}</div></div>` : ""}
     <div class="campo"><label for="rapidaDesc">O que foi vendido <span class="obrigatorio">*</span></label><input id="rapidaDesc" class="input" maxlength="80" placeholder="Ex.: 2 chicletes e 1 bala" autocomplete="off">
       <div class="sugestoes-rapida">${SUGESTOES_RAPIDA.map((t) => `<button type="button" class="chip-forma" data-sugestao-rapida="${t}">${t}</button>`).join("")}</div>
     </div>
@@ -856,7 +882,7 @@ function janelaVendaRapida() {
     const valor = formatoDinheiro(r.valor);
     if (!descricao) return erro("Escreva o que foi vendido.");
     if (valor <= 0) return erro("Informe o valor.");
-    const corpo = { descricao, valor, forma: r.forma };
+    const corpo = { descricao, valor, forma: r.forma, itens: escolhidos().map(({ it, q }) => ({ item: it.id, qtd: q })) };
     if (r.forma === "dinheiro") {
       if (r.recebido === "") return erro("Informe quanto o cliente deu em dinheiro.");
       corpo.recebido = formatoDinheiro(r.recebido);
@@ -865,13 +891,28 @@ function janelaVendaRapida() {
     try { await Fomito.caixa.vendaRapida(corpo); } catch (err) { return erro(err.message); }
     toast(`Venda rápida lançada: ${descricao} · ${moeda(valor)}`, "doces");
   },
-  (c) => {
+  (c, e) => {
+    if (e?.target?.id === "rapidaDesc") r.descManual = true;
+    if (e?.target?.id === "rapidaValor") r.valorManual = true;
     r.valor = $("#rapidaValor", c).value;
     if ($("#rapidaRecebido", c)) r.recebido = $("#rapidaRecebido", c).value;
     const t = $("#rapidaTroco", c);
     if (t) t.innerHTML = trocoHtml();
   });
+  camada.addEventListener("change", (e) => {
+    if (e.target.id !== "rapidaAdd" || !e.target.value) return;
+    r.itens[e.target.value] = (r.itens[e.target.value] || 0) + 1;
+    $("#rapidaEstoque", camada).innerHTML = blocoEstoque();
+    preencherDosItens(camada);
+  });
   camada.addEventListener("click", (e) => {
+    const passo = e.target.closest("[data-rapida-mais], [data-rapida-menos]");
+    if (passo) {
+      const id = passo.dataset.rapidaMais || passo.dataset.rapidaMenos;
+      r.itens[id] = Math.max(0, (r.itens[id] || 0) + (passo.dataset.rapidaMais ? 1 : -1));
+      $("#rapidaEstoque", camada).innerHTML = blocoEstoque();
+      return preencherDosItens(camada);
+    }
     const sug = e.target.closest("[data-sugestao-rapida]");
     if (sug) {
       const campo = $("#rapidaDesc", camada);
@@ -923,7 +964,7 @@ function janelaCaixa(titulo, conteudo, aoConfirmar, aoDigitar) {
     /* Espera o servidor: se der erro, a janela continua aberta e a mensagem aparece */
     if ((await aoConfirmar(camada)) !== false) { camada.remove(); renderCaixa(); }
   });
-  camada.addEventListener("input", () => { $("#erroCaixa", camada).hidden = true; aoDigitar?.(camada); });
+  camada.addEventListener("input", (e) => { $("#erroCaixa", camada).hidden = true; aoDigitar?.(camada, e); });
   return camada;
 }
 
@@ -1197,6 +1238,7 @@ function janelaFechar() {
     if (!bateu && !obs) return erro("Algo não bateu: escreva uma observação.");
     try { await Fomito.caixa.fechar({ contado, credito, debito, obs }); } catch (err) { return erro(err.message); }
     toast("Caixa fechado. Relatório do dia salvo.", "cadeado");
+    setTimeout(oferecerContagem, 400); // estoque: contagem opcional no fechamento (ajuste 80)
   },
   (c) => {
     $("#diferencaCaixa", c).innerHTML = blocoDiferenca(valorCampo($("#contado", c)), r.esperado, "Conte o dinheiro da gaveta e digite o valor.");
