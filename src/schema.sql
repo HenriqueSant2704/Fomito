@@ -145,3 +145,9 @@ CREATE TABLE IF NOT EXISTS avaliacoes (
   editada_em  timestamptz
 );
 CREATE INDEX IF NOT EXISTS avaliacoes_criado ON avaliacoes (criado_em DESC);
+
+-- TEMPORÁRIO (só para o Teste, 29/11): apaga os pedidos de teste sem conta de cliente e as avaliações deles. Sai no próximo commit.
+WITH apagados AS (
+  DELETE FROM pedidos WHERE telefone IS NULL OR telefone NOT IN (SELECT telefone FROM clientes) RETURNING num
+)
+DELETE FROM avaliacoes WHERE pedido IN (SELECT num FROM apagados) OR telefone IS NULL OR telefone NOT IN (SELECT telefone FROM clientes);
