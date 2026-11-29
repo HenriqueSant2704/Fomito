@@ -891,10 +891,10 @@ async function buscarCliente(telefone) {
   return { telefone: tel, nome: rows[0].nome, enderecos: rows[0].enderecos.map(limparEndereco), convenio: !!rows[0].convenio?.ativo };
 }
 
-/* ---------- Entrar como cliente (janelinha "Quem é você?", ajustes 66 e 71) ----------
+/* ---------- Entrar como cliente (janelinha "Quem é você?", ajustes 66 e 72) ----------
    1) O cliente digita o celular (conferirCelular): cadastrado mostra o nome e pede a SENHA;
       celular novo pede nome + uma senha criada na hora.
-   2) Cliente antigo sem senha (cadastrado pela loja, pela mesa ou antes do ajuste 71) e "Esqueci a senha":
+   2) Cliente antigo sem senha (cadastrado pela loja, pela mesa ou antes do ajuste 72) e "Esqueci a senha":
       chega um código no WhatsApp DO PRÓPRIO número e ele cria a senha (definirSenhaComCodigo).
    A senha fica criptografada (bcrypt), como a da equipe. */
 const SENHA_MIN = 4;
