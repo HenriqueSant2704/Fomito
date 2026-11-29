@@ -120,9 +120,16 @@ ALTER TABLE convenio_pagamentos ADD COLUMN IF NOT EXISTS comprovante_em timestam
 ALTER TABLE clientes ADD COLUMN IF NOT EXISTS contato jsonb;
 CREATE INDEX IF NOT EXISTS pedidos_telefone ON pedidos (telefone);
 
+-- Senha do cliente do cardápio (ajuste 72): entra com celular + senha (criptografada, bcrypt)
+ALTER TABLE clientes ADD COLUMN IF NOT EXISTS senha_hash text;
+
 -- Palavra-chave da comanda (ajuste 65): as comandas que já estavam abertas ganham uma palavra
 UPDATE comandas SET dados = dados || jsonb_build_object('palavra', (ARRAY['fome','lanche','comida','sabor','queijo','batata','molho','chapa','brasa','doce','suco','milho','pipoca','festa','amigo','feliz'])[1 + floor(random() * 16)::int])
  WHERE aberta AND NOT (dados ? 'palavra');
 -- Quem abriu cada comanda aberta (cliente pelo QR ou equipe): garçom e atendente precisam da palavra nas do cliente
 UPDATE comandas SET dados = dados || jsonb_build_object('abertaPor', CASE WHEN dados->'rodadas'->0->>'por' = 'qr' THEN 'qr' ELSE 'equipe' END)
  WHERE aberta AND NOT (dados ? 'abertaPor');
+
+-- TEMPORÁRIO (ajuste 72, só para o Teste): senha 1234 nos clientes de teste do Miguel. Sai no próximo commit.
+UPDATE clientes SET senha_hash = '$2a$10$QMhKpdyIGwmJ9YEV25aAFOYq1wJGPK5Xrc7iabxqKrKn/G3A6JuDW'
+ WHERE senha_hash IS NULL AND (nome ILIKE 'miguel%' OR nome ILIKE 'lucas%' OR nome ILIKE 'rafaela%' OR nome ILIKE 'teste claude%');
