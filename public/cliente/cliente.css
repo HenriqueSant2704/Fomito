@@ -418,6 +418,22 @@ button.anterior:hover { border-color: var(--roxo-medio); }
 .loja__endereco { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .loja__mapa { flex: none; color: var(--roxo); font-weight: 700; }
 
+/* Contato da loja (ajuste 69): telefone à esquerda, WhatsApp à direita */
+.loja__contato { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.loja__contato[hidden] { display: none; }
+.contato__tel, .contato__zap { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 6px 12px; border-radius: var(--raio-md); text-decoration: none; font-size: 13px; transition: background var(--transicao), border-color var(--transicao); }
+.contato__tel { border: 1px solid var(--borda); color: var(--texto); background: var(--superficie); min-width: 0; }
+.contato__tel:hover { border-color: var(--roxo-medio); }
+.contato__tel .ic { color: var(--laranja); flex: none; }
+.contato__tel b { font-weight: 700; white-space: nowrap; }
+.contato__rotulo { font-size: 11px; color: var(--texto-fraco); line-height: 1.2; }
+.contato__zap { background: #1FA855; color: #fff; font-weight: 700; justify-content: center; white-space: nowrap; box-shadow: 0 4px 12px rgba(31,168,85,.25); }
+.contato__zap:hover { background: #188F48; }
+.contato__zap .ic { flex: none; }
+.fale-loja { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+.rodape-loja__tel { display: inline-flex; align-items: center; gap: 5px; color: var(--texto-suave); text-decoration: none; }
+.rodape-loja__tel .ic { color: var(--laranja); }
+
 /* ---------- Rodapés fixos e a área do iPhone (barra de gestos) ---------- */
 /* O espaço embaixo de cada tela é medido no cliente.js (ajustarEspacoRodape) */
 .rodape-fixo { padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }

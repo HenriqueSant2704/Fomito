@@ -1148,8 +1148,17 @@ function renderAcompanhamento() {
       <div class="pilha" style="gap:2px;flex:1;min-width:0"><span class="forte">Veja todos os seus pedidos</span><span class="pequeno suave">Entre com o celular e o nome: seus pedidos ficam salvos na sua conta.</span></div>
       <button class="btn btn--primario" data-entrar-cliente="pedidos">Entrar</button>
     </div>`;
+  /* Embaixo: falar com a loja (ligar ou WhatsApp), já citando o pedido em andamento */
+  const contato = contatoDaLoja();
+  const emAndamento = meus.find((p) => ATIVOS.includes(p.status));
+  const mensagem = emAndamento ? `Olá! Sobre o meu pedido #${emAndamento.num}.` : c ? `Olá! Estou na ${comandas.mesaTexto(c.mesa)}.` : "Olá! Vim pelo cardápio digital.";
+  const fale = contato ? `
+    <div class="card fale-loja">
+      <div class="pilha" style="gap:2px"><span class="forte">Precisa de ajuda?</span><span class="pequeno suave">Fale com ${comandas.esc(Fomito.config.ler().marca.nome)} por telefone ou WhatsApp.</span></div>
+      <div class="loja__contato">${botoesContato(contato, mensagem)}</div>
+    </div>` : "";
   $("#acompanhamento").innerHTML = conta + (partes.join(`<hr class="divisor">`) || `
-    <div class="vazio"><span class="vazio__icone">${icone("pedidos", "ic--lg")}</span><p>${estado.cliente ? "Você ainda não fez nenhum pedido." : "Nenhum pedido neste aparelho."}</p><button class="btn btn--secundario" data-ir="cardapio">Ver cardápio</button></div>`);
+    <div class="vazio"><span class="vazio__icone">${icone("pedidos", "ic--lg")}</span><p>${estado.cliente ? "Você ainda não fez nenhum pedido." : "Nenhum pedido neste aparelho."}</p><button class="btn btn--secundario" data-ir="cardapio">Ver cardápio</button></div>`) + fale;
 }
 
 function telaComanda(c) {
@@ -1474,8 +1483,33 @@ function renderLoja() {
   $("#rodapeNome").textContent = marca.nome;
   $("#rodapeEndereco").textContent = loja.endereco;
   $("#rodapeHorario").textContent = funcionamento;
+  /* Contato da loja: telefone (toca e liga) e "Chamar no WhatsApp" */
+  const contato = contatoDaLoja();
+  $("#contatoLoja").hidden = !contato;
+  $("#contatoLoja").innerHTML = contato ? botoesContato(contato, `Olá, ${marca.nome}! Vim pelo cardápio digital.`) : "";
+  $("#rodapeTelefone").hidden = !contato;
+  if (contato) { $("#rodapeTelefone").href = contato.ligar; $("#rodapeTelefone").innerHTML = `${icone("telefone", "ic--sm")}${contato.texto}`; }
   atualizarStatusAberto();
 }
+/* Telefone da loja (Configurações → Telefone / WhatsApp) pronto para ligar e para o WhatsApp.
+   Número sem o 55 do Brasil ganha o 55 no link do WhatsApp. */
+function contatoDaLoja() {
+  const d = clientes.soDigitos(dados.lanchonete?.telefone || "");
+  if (d.length < 10) return null;
+  const nacional = d.length > 11 && d.startsWith("55") ? d.slice(2) : d;
+  return {
+    texto: clientes.formatarTelefone(nacional),
+    ligar: `tel:+55${nacional}`,
+    zap: `https://wa.me/55${nacional}`,
+    celular: nacional.length === 11, // fixo (10 números) não tem WhatsApp na maioria das lojas, mas o botão aparece igual
+  };
+}
+function botoesContato(c, mensagem) {
+  return `
+    <a class="contato__tel" href="${c.ligar}">${icone("telefone", "ic--sm")}<span class="pilha" style="gap:0"><span class="contato__rotulo">Telefone</span><b>${c.texto}</b></span></a>
+    <a class="contato__zap" href="${c.zap}?text=${encodeURIComponent(mensagem)}" target="_blank" rel="noopener">${icone("whatsapp", "ic--sm")}<span>Chamar no WhatsApp</span></a>`;
+}
+
 /* "Aberto" / "Fechado · abre quarta às 18h": confere a cada atualização (a hora muda sozinha) */
 function atualizarStatusAberto() {
   const f = lojaAgora();
