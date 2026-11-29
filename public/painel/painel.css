@@ -861,9 +861,28 @@ button.tag { cursor: pointer; }
 .dia-itens { max-width: 280px; color: var(--texto-suave); }
 .linha-cancelada td { opacity: .7; }
 .tipo-dia { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; }
-.tipo-dia--entrega { color: var(--roxo); }
-.tipo-dia--comanda { color: var(--laranja-escuro); }
-.tipo-dia--balcao { color: var(--verde-escuro); }
+.tipo-dia--entrega { color: #1D5FA8; }
+.tipo-dia--comanda { color: #0F766E; }
+.tipo-dia--balcao { color: #A3580A; }
 .dia-rodape { display: flex; justify-content: center; padding: 4px 0 12px; }
 @keyframes dia-entra { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (max-width: 760px) { .dia-topo { padding: 16px; } .dia-topo__dia { font-size: 22px; } .dia-topo__resultado { min-width: 0; width: 100%; } .dia-maq { grid-template-columns: 1fr 90px 90px; } }
+
+/* ---------- Selo do tipo do pedido (Entrega / Retirada no balcão / Comer no local) ----------
+   Mesmas cores do tipo na página do dia do caixa. Diferente das etiquetas de status (que têm bolinha). */
+.selo-tipo {
+  --cor: #1D5FA8; --cor-fundo: #E8F1FB; --cor-borda: #C9DDF4;
+  display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;
+  padding: 3px 9px 3px 7px; border-radius: var(--raio-pill);
+  font-size: 12px; font-weight: 600; white-space: nowrap; line-height: 1.35;
+  color: var(--cor); background: var(--cor-fundo); border: 1px solid var(--cor-borda);
+}
+.selo-tipo .ic { width: 14px; height: 14px; }
+.selo-tipo__det { font-weight: 500; opacity: .85; }
+.selo-tipo--retirada { --cor: #A3580A; --cor-fundo: #FDF3E3; --cor-borda: #F5DDB8; }
+.selo-tipo--local    { --cor: #0F766E; --cor-fundo: #E5F5F2; --cor-borda: #BFE5DE; }
+/* Nome e selo dividem a linha; se o bairro for comprido, o selo desce inteiro para a linha de baixo */
+.pedido__cliente { flex-wrap: wrap; row-gap: 6px; }
+.pedido__cliente > .forte { flex: 1 1 110px; min-width: 0; overflow-wrap: anywhere; }
+.selo-tipo { max-width: 100%; }
+.selo-tipo__det { overflow: hidden; text-overflow: ellipsis; }
