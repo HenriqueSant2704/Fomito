@@ -72,11 +72,17 @@ window.Fomito = window.Fomito || {};
     const fim = m.fim ?? [...String(m.mensagem || "").split("\n").filter((l) => l.trim()), impressao.rodape || "", ...(m.mostrar?.fomito === false ? [] : ["Pedidos com Fomito"])].filter((l) => l !== "");
     return { topo: linhasDe(topo), fim: linhasDe(fim), rotulos: rotulosDe(m), mostrar: { telefoneCliente: true, enderecoCliente: true, observacoes: true, ...(m.mostrar || {}) } };
   }
-  const linhasItem = (qtd, nome, total, extras, obs, m) => [
-    colunas(`${qtd}x ${nome}`.slice(0, 32), valor(total)),
-    ...extras.map((a) => `   + ${a.nome}`),
-    ...(obs && m.mostrar.observacoes ? [`   OBS: ${obs}`] : []),
-  ].join("\n");
+  /* Embaixo do item: "+ Ovo" (adicional), "- SEM CEBOLA" (ingrediente tirado, sempre sai: a cozinha
+     precisa saber) e "OBS: ..." (o que o cliente escreveu; o dono pode esconder na prévia) */
+  const linhasItem = (qtd, nome, total, item, m) => {
+    const { adicionais, sem, obs } = Fomito.ajustesDoItem(item);
+    return [
+      colunas(`${qtd}x ${nome}`.slice(0, 32), valor(total)),
+      ...adicionais.map((a) => `   + ${a.nome}`),
+      ...sem.map((x) => `   - SEM ${x.toUpperCase()}`),
+      ...(obs && m.mostrar.observacoes ? [`   OBS: ${obs}`] : []),
+    ].join("\n");
+  };
   /** Texto final: topo centralizado, meio automático, fim centralizado */
   /* Rótulos do meio da notinha: o dono pode trocar as PALAVRAS (ex.: "TOTAL" → "Subtotal").
      Os valores, itens e dados do pedido nunca são editáveis. */
@@ -114,11 +120,11 @@ window.Fomito = window.Fomito || {};
     const data = agora.toLocaleDateString("pt-BR") + " " + agora.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
     const forma = Fomito.formaPag(pedido.pag);
     /* Cada item guarda o nome e o preço da hora do pedido: [id, qtd, extras, obs, preço unitário, nome] */
-    const itens = pedido.itens.map(([id, qtd, extras = [], obs = "", preco, nome]) => {
+    const itens = pedido.itens.map((item) => {
+      const [id, qtd, , , preco, nome] = item;
       const p = Fomito.produto(id);
-      const nomesExtras = Fomito.todosAdicionaisDo(p).filter((a) => extras.includes(a.id));
-      const unit = preco ?? p.preco + nomesExtras.reduce((s, a) => s + a.preco, 0);
-      return linhasItem(qtd, nome || p.nome, unit * qtd, nomesExtras, obs, m);
+      const unit = preco ?? p.preco + Fomito.ajustesDoItem(item).adicionais.reduce((s, a) => s + a.preco, 0);
+      return linhasItem(qtd, nome || p.nome, unit * qtd, item, m);
     }).join("\n");
     const total = pedido.total;
     const meio = [
@@ -159,9 +165,8 @@ window.Fomito = window.Fomito || {};
     const mesa = `MESA ${String(comanda.mesa).padStart(2, "0")}`;
     const itens = r.itens.map((it) => {
       const p = Fomito.produto(it.id);
-      const nomesExtras = Fomito.todosAdicionaisDo(p).filter((a) => (it.extras || []).includes(a.id));
       const unit = it.preco ?? p.preco;
-      return linhasItem(it.qtd, it.nome || p.nome, unit * it.qtd, nomesExtras, it.obs, m);
+      return linhasItem(it.qtd, it.nome || p.nome, unit * it.qtd, it, m);
     }).join("\n");
     const totalRodada = r.itens.reduce((s, it) => s + (it.preco ?? Fomito.produto(it.id).preco) * it.qtd, 0);
     const meio = [

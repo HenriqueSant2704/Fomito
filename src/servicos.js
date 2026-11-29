@@ -428,7 +428,7 @@ async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente 
   const taxa = modo === 'entrega' ? cardapio.lanchonete.taxaEntrega : 0;
   const total = arred(subtotal + taxa);
 
-  const dados = { modo, criadoEm: Date.now(), itens: itens.map((i) => [i.id, i.qtd, i.extras, i.obs, i.preco, i.nome]), taxa };
+  const dados = { modo, criadoEm: Date.now(), itens: itens.map((i) => [i.id, i.qtd, i.extras, i.obs, i.preco, i.nome, ...(i.sem ? [i.sem] : [])]), taxa }; // 7º: ingredientes tirados
   /* Convênio: só para o cliente conveniado. Pelo cardápio ele SEMPRE confirma com o CPF/CNPJ do convênio,
      mesmo que o aparelho esteja logado como equipe (foi assim que um pedido passou com CPF errado).
      Só o "Lançar pedido" do painel (painel: true, com login da loja) dispensa o documento. */

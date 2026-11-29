@@ -62,16 +62,14 @@ function abrirPedido(num, pedido) {
       <div class="ficha-bloco">
         <span class="rotulo">Itens</span>
         ${p.itens.map((item) => {
-          const [id, qtd, extras = [], obs] = item;
+          const [id, qtd] = item;
           const prod = Fomito.produto(id);
-          const nomesExtras = Fomito.todosAdicionaisDo(prod).filter((a) => extras.includes(a.id));
           return `
             <div class="item-pedido">
               ${prod ? Fomito.foto(prod, 40) : ""}
               <div class="pilha" style="gap:1px;flex:1;min-width:0">
                 <span class="forte">${qtd}× ${item[5] || prod?.nome || "Item"}</span>
-                ${nomesExtras.map((a) => `<span class="pequeno suave">+ ${a.nome}</span>`).join("")}
-                ${obs ? `<span class="pequeno obs">Obs.: ${obs}</span>` : ""}
+                ${Fomito.ajustesItemHtml(item, { completo: true })}
               </div>
               <span class="num">${moeda(precoItem(item))}</span>
             </div>`;

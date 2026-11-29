@@ -225,7 +225,7 @@ function renderComanda() {
               return `
                 <div class="linha-item">
                   ${Fomito.foto(p, 40)}
-                  <div class="linha-item__info"><div class="forte">${item.qtd}× ${p.nome}</div>${item.obs ? `<span class="pequeno suave">Obs.: ${item.obs}</span>` : ""}</div>
+                  <div class="linha-item__info"><div class="forte">${item.qtd}× ${esc(p.nome)}</div>${Fomito.ajustesItemHtml(item)}</div>
                   <span class="preco">${moeda(comandas.precoItem(item))}</span>
                   ${podeTirar ? `<button class="btn-icone btn-icone--sm tirar-item" data-tirar-item="${i}:${j}" aria-label="Tirar ${esc(p.nome)} da conta" title="Tirar da conta">${icone("lixo", "ic--sm")}</button>` : ""}
                 </div>`;
