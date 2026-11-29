@@ -565,9 +565,13 @@ function renderCheckout() {
     ligarEventosTroco();
     return;
   }
+  /* Na mesa (leu o QR ou já tem comanda aberta) não aparece Entrega/Retirada: o pedido vai para a
+     comanda e a forma de pagamento só é escolhida no fechamento da conta, com o garçom (ajuste 70). */
+  const naMesa = !!(estado.mesaQR || minhaComanda());
+  if (naMesa) estado.modo = "local";
   $("#checkout").innerHTML = `
     ${estado.modo !== "local" ? indicadorEtapas() : ""}
-    <div class="bloco">
+    ${naMesa ? "" : `<div class="bloco">
       <h3 class="bloco__titulo">Como você quer receber?</h3>
       <div class="modo-escolha">
         <button class="modo-card ${entrega ? "ativo" : ""}" data-modo="entrega">
@@ -583,7 +587,7 @@ function renderCheckout() {
           <b>Comer no local</b><span>Abre a comanda da mesa</span>
         </button>
       </div>
-    </div>
+    </div>`}
     ${entrega ? blocoCliente() : retirada ? blocoRetirada() : blocoLocal()}
     ${estado.modo === "local" ? `
       <div class="bloco">
@@ -1032,7 +1036,7 @@ function blocoLocal() {
       <h3 class="bloco__titulo">${icone("mesa")} Comanda da ${comandas.mesaTexto(c.mesa)}</h3>
       ${c.nome ? `<span class="pequeno suave">Aberta em nome de <b>${comandas.esc(c.nome)}</b></span>` : ""}
       <div class="comanda-resumo"><span>Já na comanda: ${comandas.qtdItens(c)} itens</span><span class="num forte">${moeda(comandas.total(c))}</span></div>
-      <div class="aviso">${icone("info", "ic--sm")}<span>Estes itens entram na sua comanda aberta. Você paga tudo junto no final, com o garçom.</span></div>
+      <div class="aviso">${icone("info", "ic--sm")}<span>Estes itens entram na sua comanda aberta. <b>Não precisa escolher o pagamento agora:</b> você paga tudo junto no final, quando pedir a conta, e combina a forma com o garçom.</span></div>
     </div>
     ${blocoQuemPede()}`;
   /* Para pedir da mesa é preciso ler o QR Code dela: ninguém pede em nome de outra mesa digitando o número */
@@ -1054,7 +1058,7 @@ function blocoLocal() {
     <div class="bloco">
       <h3 class="bloco__titulo">${icone("mesa")} Sua mesa</h3>
       <div class="campo"><label for="mesa">Número da mesa</label><input id="mesa" class="input" type="number" min="1" value="${estado.mesa}" readonly><span class="pequeno fraco">Pelo QR Code da mesa</span></div>
-      <div class="aviso">${icone("info", "ic--sm")}<span>Vamos abrir uma <b>comanda</b> para a sua mesa no seu nome. Você pode pedir mais vezes e paga tudo no final, com o garçom.</span></div>
+      <div class="aviso">${icone("info", "ic--sm")}<span>Vamos abrir uma <b>comanda</b> para a sua mesa no seu nome. Você pode pedir mais vezes. <b>Não precisa escolher o pagamento agora:</b> você paga tudo no final, quando pedir a conta, e combina a forma com o garçom.</span></div>
     </div>
     ${blocoQuemPede()}`;
 }
