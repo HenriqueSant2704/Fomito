@@ -388,7 +388,32 @@ function seloTipo(tipo, detalhe = "") {
   return `<span class="selo-tipo selo-tipo--${tipo}">${icone(t.icone, "ic--sm")}${t.nome}${det ? `<span class="selo-tipo__det">· ${det}</span>` : ""}</span>`;
 }
 /* Entrega e balcão/retirada (pedido); a mesa usa seloTipo("local") */
-const seloDoPedido = (p) => (p.modo === "entrega" ? seloTipo("entrega", p.bairro) : seloTipo("retirada"));
+const seloDoPedido = (p) => (p.modo === "entrega" ? seloTipo("entrega", ruaCurta(p)) : seloTipo("retirada"));
+/* Cidade pequena não usa bairro: o cartão mostra o primeiro nome da rua e o número
+   ("Rua Assad Calil Chabroer, 120" → "Assad, 120"). O endereço completo fica no detalhe.
+   Título (Dr., Padre, São...) leva a palavra seguinte junto: "Dr. Mário", "São Paulo". */
+const TIPOS_LOGRADOURO = /^(rua|r|avenida|av|travessa|tv|trav|alameda|al|estrada|est|rodovia|rod|praça|praca|pç|largo|viela|vila|via|beco|passagem|servidão|servidao|sitio|sítio|chácara|chacara|fazenda)\.?$/i;
+const TITULOS_RUA = /^(dr|dra|doutor|doutora|prof|profa|professor|professora|padre|pe|frei|dom|irmã|irma|são|sao|santa|santo|sta|sto|nossa|senhora|cel|coronel|cap|capitão|capitao|major|ten|tenente|sgt|sargento|gen|general|marechal|mal|eng|engenheiro|comendador|com|vereador|ver|prefeito|pref|dep|deputado|sen|senador|gov|governador|pres|presidente|monsenhor|mons|cônego|conego|maestro|almirante|brigadeiro|visconde|barão|barao|conde|duque|princesa|rainha|rei)\.?$/i;
+const LIGACOES = /^(de|da|do|dos|das|e)$/i;
+function ruaCurta(p) {
+  const completa = String(p.rua || "").trim();
+  if (!completa) return p.bairro || "";
+  const partes = completa.match(/^(.*?)(?:,\s*|\s+)(?:n[ºo°.]?\s*)?(\d+[A-Za-z]?(?:-\d+)?|s\/?n)\s*$/i);
+  const nomeRua = partes ? partes[1] : completa;
+  const numero = p.numero || (partes ? partes[2] : "");
+  const palavras = nomeRua.replace(/,/g, " ").split(/\s+/).filter(Boolean);
+  while (palavras.length > 1 && TIPOS_LOGRADOURO.test(palavras[0])) palavras.shift();
+  const nome = [];
+  /* Data ou número no nome ("7 de Setembro", "XV de Novembro") vai inteiro até a palavra seguinte */
+  const ehData = (w) => /^(\d+|[IVXLC]+)$/.test(w);
+  for (const w of palavras) {
+    if (LIGACOES.test(w)) { if (nome.length && ehData(nome[nome.length - 1])) nome.push(w); continue; }
+    nome.push(w);
+    if (!TITULOS_RUA.test(w) && !ehData(w)) break;
+  }
+  const curto = nome.join(" ") || nomeRua;
+  return numero ? `${curto}, ${numero}` : curto;
+}
 /* "Balcão · Pedro" (lançado no painel) vira só "Pedro": o selo já diz que é no balcão */
 function nomeDoCliente(p) {
   const nome = String(p.cliente || "").replace(/^Balcão · /, "");
