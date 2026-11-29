@@ -1911,7 +1911,7 @@ document.addEventListener("click", async (e) => {
 /* Chegou sem estar identificado: espera 8 segundos (a pessoa vê o cardápio primeiro) e convida a entrar.
    Uma vez por visita; quem fechou é convidado de novo só ao finalizar. */
 setTimeout(() => {
-  if (estado.cliente || document.querySelector(".sobreposicao")) return;
+  if (estado.cliente || document.querySelector(".sobreposicao, .pagina-avaliar")) return;
   if (!$('[data-tela="checkout"]').hidden) return; // o finalizar já cuida disso
   pedirIdentificacao("chegada");
 }, ESPERA_IDENTIFICAR);
@@ -2076,11 +2076,19 @@ function abrirAvaliacao(num, { nota = null, link = "", pedido = null } = {}) {
   };
   const estrelasBotoes = (atual, attr, grande) => [1, 2, 3, 4, 5].map((n) => `<button type="button" class="${n <= atual ? "cheia" : ""}" ${attr}="${n}" aria-label="${n} ${n === 1 ? "estrela" : "estrelas"}" aria-pressed="${n === atual}">${ESTRELA_MINI}</button>`).join("");
   const camada = document.createElement("div");
-  camada.className = "sobreposicao folha-avaliar";
+  /* Tela cheia (não é janela que sobe de baixo): com o teclado aberto, a janela de baixo pulava
+     e deixava ver o cardápio atrás. O endereço da página não muda; o X (ou o voltar do celular) fecha. */
+  camada.className = "pagina-avaliar";
+  camada.setAttribute("role", "dialog");
+  camada.setAttribute("aria-modal", "true");
   camada.innerHTML = `
-    <form class="folha" novalidate>
-      <div class="folha__topo"><h2>${antes ? "Mudar avaliação" : "Avaliar pedido"}</h2><button type="button" class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
-      <span class="pequeno suave">Pedido #${p.num} · ${p.modo === "local" ? "retirado" : "entregue"} em ${dataHora(p.entregueEm)}</span>
+    <header class="pagina-avaliar__topo">
+      <button type="button" class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button>
+      <h2>${antes ? "Mudar avaliação" : "Avaliar pedido"}</h2>
+      <span class="cabecalho__espaco"></span>
+    </header>
+    <form class="pagina-avaliar__corpo" novalidate>
+      <span class="pequeno suave pagina-avaliar__sub">Pedido #${p.num} · ${p.modo === "local" ? "retirado" : "entregue"} em ${dataHora(p.entregueEm)}</span>
       <div class="avaliar__geral">
         <span class="forte">Que nota você dá para o pedido?</span>
         <div class="avaliar__estrelas" role="group" aria-label="Nota do pedido">${estrelasBotoes(escolha.nota, "data-nota-geral")}</div>
@@ -2095,16 +2103,26 @@ function abrirAvaliacao(num, { nota = null, link = "", pedido = null } = {}) {
       <div class="campo">
         <label for="comentarioAvaliacao">Comentário ou sugestão <span class="fraco" style="font-weight:400">(opcional)</span></label>
         <textarea id="comentarioAvaliacao" class="input" rows="4" maxlength="600" placeholder="Conte o que achou do lanche, do sabor, da entrega... Tem alguma sugestão? A gente quer ouvir!">${escA(antes?.comentario || "")}</textarea>
-        <span class="pequeno fraco">Seu comentário aparece no cardápio só com o primeiro nome e a inicial (ex.: ${escA(Fomito.avaliacoesNome(p.cliente))}).</span>
+        <span class="pequeno fraco">Seu comentário aparece no cardápio só com o primeiro nome e a inicial do sobrenome.</span>
       </div>
       <p class="form-erro" hidden></p>
       <button type="submit" class="btn btn--primario btn--bloco" ${escolha.nota ? "" : "disabled"}>${antes ? "Salvar avaliação" : "Enviar avaliação"}</button>
     </form>`;
   document.body.appendChild(camada);
+  document.documentElement.classList.add("com-pagina-avaliar"); // o cardápio atrás não rola
   const form = $("form", camada);
-  const fechar = () => camada.remove();
+  /* O voltar do celular também fecha (o endereço continua o mesmo) */
+  history.pushState({ avaliar: p.num }, "", location.href);
+  const aoVoltar = () => fecharTela();
+  window.addEventListener("popstate", aoVoltar);
+  const fecharTela = () => {
+    window.removeEventListener("popstate", aoVoltar);
+    document.documentElement.classList.remove("com-pagina-avaliar");
+    camada.remove();
+  };
+  const fechar = () => (history.state?.avaliar === p.num ? history.back() : fecharTela());
   camada.addEventListener("click", (e) => {
-    if (e.target === camada || e.target.closest("[data-fechar]")) return fechar();
+    if (e.target.closest("[data-fechar]")) return fechar();
     const g = e.target.closest("[data-nota-geral]");
     if (g) {
       escolha.nota = Number(g.dataset.notaGeral);
