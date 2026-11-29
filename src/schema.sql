@@ -145,3 +145,74 @@ CREATE TABLE IF NOT EXISTS avaliacoes (
   editada_em  timestamptz
 );
 CREATE INDEX IF NOT EXISTS avaliacoes_criado ON avaliacoes (criado_em DESC);
+
+-- ==========================================================================
+-- ESTOQUE (ajuste 80): itens, movimentações, fornecedores e compras.
+-- Quantidades sempre na unidade do item: gramas (g), mililitros (ml) ou unidades (un).
+-- A compra pode vir em kg, litro, caixa ou pacote: o servidor converte antes de gravar.
+-- ==========================================================================
+CREATE TABLE IF NOT EXISTS estoque_itens (
+  id           serial PRIMARY KEY,
+  nome         text NOT NULL,
+  unidade      text NOT NULL CHECK (unidade IN ('g', 'ml', 'un')),
+  tipo         text NOT NULL DEFAULT 'ingrediente' CHECK (tipo IN ('ingrediente', 'revenda')),
+  atual        numeric(14,3) NOT NULL DEFAULT 0,
+  minimo       numeric(14,3) NOT NULL DEFAULT 0,
+  custo        numeric(14,6) NOT NULL DEFAULT 0, -- custo médio por g, ml ou un
+  preco_venda  numeric(10,2),                     -- revenda (refri, bala): preço na venda rápida
+  ativo        boolean NOT NULL DEFAULT true,
+  codigos      jsonb NOT NULL DEFAULT '[]',       -- produto do fornecedor na nota: [{ cnpj, cprod, unidade, fator }]
+  criado_em    timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS estoque_itens_nome ON estoque_itens (lower(nome)) WHERE ativo;
+
+-- Cada entrada ou saída. qtd: positivo entra, negativo sai. saldo: como ficou depois.
+-- tipo: compra · baixa (pedido no preparo) · devolucao (pedido cancelado) · venda (venda rápida)
+--       · contagem (diferença da contagem) · perda · entrada · saida (ajuste manual)
+CREATE TABLE IF NOT EXISTS estoque_movimentos (
+  id      serial PRIMARY KEY,
+  item    int NOT NULL REFERENCES estoque_itens(id),
+  tipo    text NOT NULL,
+  qtd     numeric(14,3) NOT NULL,
+  saldo   numeric(14,3) NOT NULL,
+  custo   numeric(14,6),
+  ref     text NOT NULL DEFAULT '',
+  origem  jsonb NOT NULL DEFAULT '{}',
+  por     text,
+  em      timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS estoque_mov_em ON estoque_movimentos (em DESC);
+CREATE INDEX IF NOT EXISTS estoque_mov_item ON estoque_movimentos (item, em DESC);
+
+CREATE TABLE IF NOT EXISTS fornecedores (
+  id         serial PRIMARY KEY,
+  nome       text NOT NULL,
+  fantasia   text NOT NULL DEFAULT '',
+  cnpj       text,
+  telefone   text NOT NULL DEFAULT '',
+  email      text NOT NULL DEFAULT '',
+  endereco   text NOT NULL DEFAULT '',
+  obs        text NOT NULL DEFAULT '',
+  ativo      boolean NOT NULL DEFAULT true,
+  criado_em  timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS fornecedores_cnpj ON fornecedores (cnpj) WHERE cnpj IS NOT NULL AND cnpj <> '';
+
+-- Compras (entrada de mercadoria): manual ou pela nota fiscal (XML da NF-e).
+-- itens: [{ item, nome, qtd, unidade, fator, base, valorUnit, total }] (base = quanto entrou em g, ml ou un)
+CREATE TABLE IF NOT EXISTS compras (
+  id          serial PRIMARY KEY,
+  fornecedor  int REFERENCES fornecedores(id),
+  numero      text NOT NULL DEFAULT '',
+  chave       text,
+  data        date NOT NULL DEFAULT CURRENT_DATE,
+  total       numeric(12,2) NOT NULL DEFAULT 0,
+  itens       jsonb NOT NULL DEFAULT '[]',
+  origem      text NOT NULL DEFAULT 'manual',
+  obs         text NOT NULL DEFAULT '',
+  por         text,
+  cancelada   jsonb,
+  em          timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS compras_chave ON compras (chave) WHERE chave IS NOT NULL AND cancelada IS NULL;
+CREATE INDEX IF NOT EXISTS compras_em ON compras (em DESC);

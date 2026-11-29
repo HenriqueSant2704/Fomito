@@ -11,6 +11,7 @@ const { inicioDoDia, dispositivoDe, arred, separarNumero } = require('./util');
 const { bolsasDe } = require('./regras');
 const turno = require('./turno');
 const avaliacoes = require('./avaliacoes');
+const estoque = require('./estoque');
 
 /* Pedidos que as telas da equipe recebem: os que ainda estão andando e os ENCERRADOS (concluídos
    ou cancelados) desde o começo do dia. Vale a hora em que o pedido foi encerrado, não a hora em
@@ -232,7 +233,7 @@ async function estado(req, res) {
 
   if (String(req.query.v) !== String(atual.versao)) {
     r.config = u?.perfil === 'admin' ? atual.config : loja.configPublica(atual.config);
-    r.cardapio = atual.cardapio;
+    r.cardapio = u?.perfil === 'admin' ? atual.cardapio : loja.cardapioPublico(); // a ficha técnica fica só com o administrador
   }
   r.maisPedidos = await maisPedidos();
   r.loja = loja.funcionamento(); // aberto agora? (horário + "Recebendo pedidos")
@@ -308,6 +309,7 @@ async function estado(req, res) {
   const { rows: usuarios } = await db.query("SELECT nome, usuario, perfil FROM usuarios ORDER BY perfil = 'admin' DESC, nome");
   r.usuarios = usuarios;
   r.mesas = await loja.mesas();
+  r.estoque = await estoque.listarItens(); // itens do estoque: avisos de estoque baixo, venda rápida e a página Estoque
   if (u.perfil === 'admin') r.relatorio = await relatorio(atual.cardapio);
   res.json(r);
 }

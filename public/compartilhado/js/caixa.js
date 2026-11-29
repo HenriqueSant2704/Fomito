@@ -40,7 +40,7 @@ window.Fomito = window.Fomito || {};
   const registrar = ({ tipo, ref, valor }) => Fomito.acao("POST", "/caixa/movimento", { tipo, ref, valor });
 
   /** Venda rápida (fora dos lanches) e desfazer uma lançada errado (fica riscada, com o motivo) */
-  const vendaRapida = ({ descricao, valor, forma, recebido }) => Fomito.acao("POST", "/caixa/venda-rapida", { descricao, valor, forma, recebido });
+  const vendaRapida = ({ descricao, valor, forma, recebido, itens = [] }) => Fomito.acao("POST", "/caixa/venda-rapida", { descricao, valor, forma, recebido, itens }); // itens: do estoque (ajuste 80)
   const desfazerRapida = (id, motivo) => Fomito.acao("POST", "/caixa/venda-rapida/desfazer", { id, motivo });
 
   /** Corrige um pagamento. Retorna o movimento corrigido, ou a mensagem de erro (texto). */

@@ -9,6 +9,7 @@ const { erro, falhar, arred, numero, texto, soDigitos, formatarTelefone, separar
 const { montarItens, somaItens, resumoCaixa, conferirPagamento, bolsasDe } = require('./regras');
 const turno = require('./turno');
 const { montarComprovante } = require('./comprovante-convenio');
+const estoque = require('./estoque');
 
 const mesaTexto = (n) => `Mesa ${String(n).padStart(2, '0')}`;
 
@@ -134,13 +135,17 @@ async function movimentoCaixa({ tipo, ref, valor }, por) {
  * separada das vendas de lanches e aparece com a descrição nas movimentações e no fechamento.
  * Como começa algo novo, o caixa precisa ser de hoje (ajuste 61).
  */
-async function vendaRapida({ descricao, valor, forma, recebido }, por) {
+async function vendaRapida({ descricao, valor, forma, recebido, itens = [] }, por) {
+  /* Itens do estoque (ajuste 80): refri, bala... escolhidos da lista; saem do estoque na hora */
+  const doEstoque = (Array.isArray(itens) ? itens : []).slice(0, 30)
+    .map((x) => [Number(x.item), Math.round(Number(x.qtd))]).filter(([id, q]) => Number.isInteger(id) && q >= 1 && q <= 999);
   const desc = texto(descricao, 80).replace(/\s*·\s*/g, ', ');
   if (!desc) falhar(400, 'Escreva o que foi vendido.');
   const pagamento = conferirPagamento({ forma, valor, recebido });
   return db.tx(async (c) => {
     const caixa = await exigirCaixa(c, { doDia: true });
-    await registrar(c, caixa, { tipo: 'rapida', ref: `Venda rápida · ${desc}`, descricao: desc, ...pagamento, por });
+    const saiu = doEstoque.length ? await estoque.aplicar(c, doEstoque.map(([id, q]) => [id, -q]), { tipo: 'venda', ref: `Venda rápida · ${desc}`, origem: { venda: true }, por }) : [];
+    await registrar(c, caixa, { tipo: 'rapida', ref: `Venda rápida · ${desc}`, descricao: desc, ...pagamento, ...(saiu.length ? { estoque: saiu.map(([id, q]) => [id, -q]) } : {}), por });
     return caixa.dados.movimentos[caixa.dados.movimentos.length - 1];
   });
 }
@@ -155,6 +160,8 @@ async function desfazerVendaRapida(id, { motivo }, por) {
     if (!m) falhar(404, 'Essa venda rápida não está no caixa aberto.');
     if (m.desfeita) falhar(409, 'Essa venda rápida já foi desfeita.');
     m.desfeita = { em: Date.now(), por, motivo: texto(motivo, 200) };
+    /* O que tinha saído do estoque volta */
+    if (m.estoque?.length) await estoque.aplicar(c, m.estoque, { tipo: 'devolucao', ref: `Venda rápida desfeita · ${m.descricao}`, origem: { venda: true }, por });
     await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
     return { ...m };
   });
@@ -503,11 +510,13 @@ async function avancarPedido(num, { forma, recebido } = {}, por = '') {
     /* Sem caixa aberto, a loja não mexe no pedido. Para ACEITAR, o caixa tem que ser de hoje. */
     const caixa = await exigirCaixa(c); // trava o caixa antes do pedido, na mesma ordem da entrega
     let pagamento = null;
-    const p = await alterarPedido(c, num, (atual) => {
+    const p = await alterarPedido(c, num, async (atual) => {
       if (atual.status === 'novo') {
         const s = turno.situacao(caixa.dados);
         if (s.caixa === 'atrasado') falhar(409, turno.mensagemAtrasado(s));
-        return { status: 'preparo', aceitoEm: Date.now() };
+        /* Estoque (ajuste 80): os ingredientes da ficha técnica saem agora, junto com o aceite */
+        const baixa = await estoque.baixarPedido(c, loja.obter().cardapio, atual, por);
+        return { status: 'preparo', aceitoEm: Date.now(), ...(baixa ? { estoque: baixa } : {}) };
       }
       if (atual.status === 'preparo') return { status: 'pronto', prontoEm: Date.now() };
       if (atual.status === 'pronto' && atual.modo === 'local') {
@@ -539,9 +548,11 @@ function avisarMesa(comanda, rodada, tipo, total) {
 async function cancelarPedido(num, por, motivo) {
   const porque = texto(motivo, 200);
   if (!porque) falhar(400, 'Escreva o motivo do cancelamento.');
-  const pedido = await db.tx((c) => alterarPedido(c, num, (p) => {
+  const pedido = await db.tx((c) => alterarPedido(c, num, async (p) => {
     if (['concluido', 'cancelado'].includes(p.status)) falhar(409, 'Esse pedido já foi finalizado.');
-    return { status: 'cancelado', canceladoEm: Date.now(), canceladoPor: por, motivoCancelamento: porque, statusAntes: p.status };
+    /* Estoque: ainda na cozinha (em preparo ou pronto), os ingredientes voltam. Depois que saiu para entrega, não. */
+    const devolvido = ['preparo', 'pronto'].includes(p.status) ? await estoque.devolverPedido(c, p, por) : null;
+    return { status: 'cancelado', canceladoEm: Date.now(), canceladoPor: por, motivoCancelamento: porque, statusAntes: p.status, ...(devolvido ? { estoque: devolvido } : {}) };
   }));
   whatsapp.avisar(pedido, 'cancelado');
   return pedido;
@@ -573,7 +584,7 @@ async function concluirEntrega(num, { forma, recebido }, por) {
   const pedido = await db.tx(async (c) => {
     const caixa = await exigirCaixa(c); // entrega que já saiu termina mesmo com o caixa de ontem aberto
     let pagamento;
-    const p = await alterarPedido(c, num, (atual) => {
+    const p = await alterarPedido(c, num, async (atual) => {
       if (atual.modo !== 'entrega' || !['rota', 'pronto'].includes(atual.status)) falhar(409, `O pedido #${atual.num} já foi finalizado.`);
       pagamento = atual.pag === 'convenio' ? { forma: 'convenio', valor: atual.total } : conferirPagamento({ forma, valor: atual.total, recebido });
       return {
@@ -772,7 +783,7 @@ async function trocarPalavra(mesa, nova, por, usuario = null) {
 
 /** Quem pode mudar o quê numa rodada: o painel faz a cozinha, o garçom serve. */
 const PASSOS = { recebido: 'preparo', preparo: 'pronto', pronto: 'servido' };
-async function statusRodada(mesa, indice, status, perfil) {
+async function statusRodada(mesa, indice, status, perfil, por = '') {
   return db.tx(async (c) => {
     /* Aceitar (em preparo) pede o caixa de hoje; pronto e servido, só o caixa aberto */
     await exigirCaixa(c, { doDia: status === 'preparo' });
@@ -784,6 +795,8 @@ async function statusRodada(mesa, indice, status, perfil) {
     if (perfil === 'garcom' && status !== 'servido') falhar(403, 'Quem marca em preparo e pronto é o atendente, pelo painel.');
     r.status = status;
     r[`${status}Em`] = Date.now();
+    /* Estoque (ajuste 80): a rodada foi para o preparo, os ingredientes saem */
+    if (status === 'preparo') await estoque.baixarRodada(c, loja.obter().cardapio, linha.mesa, r, por);
     const { rows } = await c.query('UPDATE comandas SET dados = $2 WHERE id = $1 RETURNING *', [linha.id, linha.dados]);
     const comanda = comandaDaLinha(rows[0]);
     const tipo = { preparo: 'mesa_preparo', pronto: 'mesa_pronto' }[status];
@@ -845,6 +858,8 @@ async function mexerNaComanda(mesa, motivo, por, tirar) {
     const d = linha.dados;
     const em = Date.now();
     const tirados = tirar(d);
+    /* Estoque: o que já tinha saído e ainda estava na cozinha volta (servido não volta) */
+    await estoque.devolverDaMesa(c, linha.mesa, tirados, por);
     (d.cancelamentos ||= []).push(...tirados.map((t) => ({ em, por, motivo: porque, ...t })));
     const total = arred(d.rodadas.reduce((s, x) => s + somaItens(x.itens), 0));
     if (!d.rodadas.length) {
