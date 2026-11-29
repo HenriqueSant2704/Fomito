@@ -1515,9 +1515,12 @@ function contatoDaLoja() {
   };
 }
 function botoesContato(c, mensagem) {
+  /* Uma caixa só: o número (tocar liga) e, à direita, o ícone do WhatsApp (abre a conversa) */
   return `
-    <a class="contato__tel" href="${c.ligar}">${icone("telefone", "ic--sm")}<span class="pilha" style="gap:0"><span class="contato__rotulo">Telefone</span><b>${c.texto}</b></span><span class="contato__ligar">Ligar</span></a>
-    <a class="contato__zap" href="${c.zap}?text=${encodeURIComponent(mensagem)}" target="_blank" rel="noopener">${icone("whatsapp", "ic--sm")}<span>Chamar no WhatsApp</span></a>`;
+    <div class="contato">
+      <a class="contato__tel" href="${c.ligar}" aria-label="Ligar para ${c.texto}">${icone("telefone", "ic--sm")}<span class="pilha" style="gap:0"><span class="contato__rotulo">Telefone</span><b>${c.texto}</b></span></a>
+      <a class="contato__zap" href="${c.zap}?text=${encodeURIComponent(mensagem)}" target="_blank" rel="noopener" aria-label="Chamar no WhatsApp" title="Chamar no WhatsApp">${icone("whatsapp")}</a>
+    </div>`;
 }
 
 /* "Aberto" / "Fechado · abre quarta às 18h": confere a cada atualização (a hora muda sozinha) */
