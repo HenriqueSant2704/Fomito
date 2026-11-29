@@ -554,3 +554,10 @@ button.anterior:hover { border-color: var(--roxo-medio); }
 .perfil__nome { font-family: var(--fonte-marca); font-size: 19px; font-weight: 800; }
 .perfil__atual { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border-radius: var(--raio-md); background: var(--superficie-2); }
 .perfil .bloco { display: flex; flex-direction: column; gap: 12px; }
+
+/* Senha do cliente (ajuste 71) */
+.entrada__senha { position: relative; }
+.entrada__senha .input { padding-right: 84px; }
+.entrada__olho { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); padding: 6px 10px; border-radius: var(--raio-sm); color: var(--roxo); font-weight: 600; font-size: 13px; background: transparent; }
+.entrada__olho:hover { background: var(--roxo-claro); }
+.entrada [hidden] { display: none !important; }

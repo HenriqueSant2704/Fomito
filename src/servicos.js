@@ -1,6 +1,7 @@
 // Pedidos, comandas das mesas e caixa: tudo que muda dados importantes passa por aqui,
 // sempre numa transação, para dois aparelhos ao mesmo tempo não baterem um no outro.
 const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
 const db = require('./db');
 const loja = require('./loja');
 const whatsapp = require('./whatsapp');
@@ -890,21 +891,91 @@ async function buscarCliente(telefone) {
   return { telefone: tel, nome: rows[0].nome, enderecos: rows[0].enderecos.map(limparEndereco), convenio: !!rows[0].convenio?.ativo };
 }
 
-/* ---------- Entrar como cliente (janelinha "Quem é você?", ajuste 66) ----------
-   Primeiro só o celular. Cadastrado: entra direto, com o nome do cadastro.
-   Novo: "Vamos fazer seu cadastro rapidinho" pede o nome e cria o cadastro (vai para Clientes do painel).
-   (Decisão do Miguel, 28/11: sem código no WhatsApp para entrar; o código vale para TROCAR o celular.) */
-async function entrarCliente({ telefone, nome }) {
+/* ---------- Entrar como cliente (janelinha "Quem é você?", ajustes 66 e 71) ----------
+   1) O cliente digita o celular (conferirCelular): cadastrado mostra o nome e pede a SENHA;
+      celular novo pede nome + uma senha criada na hora.
+   2) Cliente antigo sem senha (cadastrado pela loja, pela mesa ou antes do ajuste 71) e "Esqueci a senha":
+      chega um código no WhatsApp DO PRÓPRIO número e ele cria a senha (definirSenhaComCodigo).
+   A senha fica criptografada (bcrypt), como a da equipe. */
+const SENHA_MIN = 4;
+const ERROS_SENHA = 5;
+const errosSenha = new Map(); // celular → { n, ate }: senhas erradas seguidas (trava 15 min)
+const lerSenha = (v) => {
+  const senha = String(v ?? '');
+  if (senha.length < SENHA_MIN) falhar(400, `A senha precisa ter pelo menos ${SENHA_MIN} caracteres.`);
+  if (senha.length > 60) falhar(400, 'Senha muito longa.');
+  return senha;
+};
+const telDoCliente = (telefone) => {
   const tel = soDigitos(telefone);
   if (tel.length < 10 || tel.length > 11) falhar(400, 'Digite o celular com DDD.');
+  return tel;
+};
+
+/** Digitou o celular: diz se tem cadastro, o nome e se já tem senha */
+async function conferirCelular(telefone) {
+  const tel = telDoCliente(telefone);
+  const { rows } = await db.query('SELECT nome, senha_hash FROM clientes WHERE telefone = $1', [tel]);
+  if (!rows[0]) return { cadastrado: false };
+  return { cadastrado: true, nome: rows[0].nome, temSenha: !!rows[0].senha_hash };
+}
+
+async function entrarCliente({ telefone, nome, senha }) {
+  const tel = telDoCliente(telefone);
   const { rows } = await db.query('SELECT * FROM clientes WHERE telefone = $1', [tel]);
-  if (rows[0]) return { cliente: rows[0], novo: false };
+  const cli = rows[0];
+  if (cli) {
+    if (!cli.senha_hash) falhar(409, 'Primeiro acesso: crie sua senha com o código que mandamos no seu WhatsApp.');
+    const t = errosSenha.get(tel);
+    if (t && t.ate < Date.now()) errosSenha.delete(tel);
+    if ((errosSenha.get(tel)?.n || 0) >= ERROS_SENHA) falhar(429, 'Senha errada muitas vezes. Espere 15 minutos ou toque em "Esqueci minha senha".');
+    if (!(await bcrypt.compare(String(senha ?? ''), cli.senha_hash))) {
+      errosSenha.set(tel, { n: (errosSenha.get(tel)?.n || 0) + 1, ate: Date.now() + 15 * 60 * 1000 });
+      falhar(401, 'Senha incorreta. Confira e tente de novo.');
+    }
+    errosSenha.delete(tel);
+    return { cliente: cli, novo: false };
+  }
+  /* Celular novo: cadastro com nome + senha (vai para Clientes do painel) */
   const n = texto(nome, 80);
-  if (!n) return { precisaNome: true }; // celular novo: a janelinha pede o nome
   if (n.length < 2 || !/[A-Za-zÀ-ÿ]{2}/.test(n)) falhar(400, 'Digite seu nome.');
+  const hash = await bcrypt.hash(lerSenha(senha), 10);
   const { rows: [criado] } = await db.query(
-    'INSERT INTO clientes (telefone, nome) VALUES ($1, $2) ON CONFLICT (telefone) DO UPDATE SET telefone = EXCLUDED.telefone RETURNING *', [tel, n]);
+    `INSERT INTO clientes (telefone, nome, senha_hash) VALUES ($1, $2, $3)
+     ON CONFLICT (telefone) DO NOTHING RETURNING *`, [tel, n, hash]);
+  if (!criado) falhar(409, 'Este celular acabou de ser cadastrado. Digite a senha dele.');
   return { cliente: criado, novo: true };
+}
+
+/* Código de 4 números no WhatsApp do próprio cliente: criar a senha (1º acesso), esqueci a senha e trocar a senha */
+const codigosSenha = new Map(); // celular → { codigo, ate, erros, enviadoEm }
+async function pedirCodigoSenha(telefone) {
+  const tel = telDoCliente(telefone);
+  const { rows } = await db.query('SELECT 1 FROM clientes WHERE telefone = $1', [tel]);
+  if (!rows[0]) falhar(404, 'Este celular não tem cadastro. Faça o cadastro com nome e senha.');
+  const atual = codigosSenha.get(tel);
+  if (atual && atual.enviadoEm > Date.now() - 45000) falhar(429, 'Espere alguns segundos para pedir outro código.');
+  const codigo = String(crypto.randomInt(0, 10000)).padStart(4, '0');
+  const { config } = loja.obter();
+  await whatsapp.enviarTexto(tel, `${config.marca.nome}: seu código para criar a senha é *${codigo}*. Não passe para ninguém. Se não foi você, ignore esta mensagem.`)
+    .catch((err) => falhar(err.status === 400 ? 400 : 503, err.status === 400 ? err.message : 'Não consegui mandar o código agora (WhatsApp da loja fora do ar). Tente mais tarde ou fale com a loja.'));
+  codigosSenha.set(tel, { codigo, ate: Date.now() + 10 * 60 * 1000, erros: 0, enviadoEm: Date.now() });
+  return { enviadoPara: formatarTelefone(tel) };
+}
+async function definirSenhaComCodigo({ telefone, codigo, senha }) {
+  const tel = telDoCliente(telefone);
+  const nova = lerSenha(senha);
+  const p = codigosSenha.get(tel);
+  if (!p || p.ate < Date.now()) { codigosSenha.delete(tel); falhar(400, 'O código venceu. Peça um novo.'); }
+  if (String(codigo || '').replace(/\D/g, '') !== p.codigo) {
+    if (++p.erros >= 5) { codigosSenha.delete(tel); falhar(429, 'Código errado muitas vezes. Peça um novo.'); }
+    falhar(400, 'Código errado. Confira a mensagem no WhatsApp.');
+  }
+  codigosSenha.delete(tel);
+  errosSenha.delete(tel);
+  const { rows } = await db.query('UPDATE clientes SET senha_hash = $2 WHERE telefone = $1 RETURNING *', [tel, await bcrypt.hash(nova, 10)]);
+  if (!rows[0]) falhar(404, 'Cadastro não encontrado.');
+  return rows[0];
 }
 
 /** Perfil do cliente: trocar o nome */
@@ -1237,5 +1308,5 @@ module.exports = {
   abrirCaixa, juntarCaixa, movimentoCaixa, corrigirMovimento, redividirComanda, fecharCaixa, trocoBolsa, fecharBolsa,
   criarPedido, avancarPedido, cancelarPedido, sairParaEntrega, concluirEntrega,
   lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
-  buscarCliente, salvarCliente, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone,
+  buscarCliente, salvarCliente, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, definirSenhaComCodigo,
 };

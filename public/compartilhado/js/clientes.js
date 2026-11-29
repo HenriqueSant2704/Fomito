@@ -55,12 +55,12 @@ window.Fomito = window.Fomito || {};
   const editarEndereco = (telefone, enderecoId, endereco) => Fomito.acao("POST", "/clientes", { telefone, enderecoId, endereco });
 
   /* ---------- Conta do cliente no cardápio (ajuste 66) ----------
-     O cliente entra com o celular e o nome e fica identificado por 30 minutos (cookie do servidor).
+     O cliente entra com o celular e a senha (celular novo: nome + senha) e fica identificado por 30 minutos (cookie do servidor).
      Pedidos e endereços ficam na conta dele: limpar o navegador não apaga nada. */
   /** Quem está identificado agora neste celular (ou null) */
   const atual = () => Fomito.estado.cliente || null;
   /** Entra (ou cria o cadastro). Retorna { cliente, novo }. */
-  const entrar = (telefone, nome) => Fomito.acao("POST", "/cliente/entrar", { telefone: soDigitos(telefone), nome });
+  const entrar = (telefone, nome, senha) => Fomito.acao("POST", "/cliente/entrar", { telefone: soDigitos(telefone), nome, senha });
   const sair = () => Fomito.acao("POST", "/cliente/sair");
 
   /** "Rua das Flores, 120 · Centro · Ap 3" */

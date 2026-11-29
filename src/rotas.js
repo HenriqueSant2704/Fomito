@@ -171,10 +171,28 @@ const limiteEntrar = limitador(20, 15 * 60 * 1000);
 r.post('/cliente/entrar', ok(async (req, res) => {
   limiteClientes(req);
   limiteEntrar(dispositivoDe(req) || req.ip);
-  const { cliente, novo, precisaNome } = await s.entrarCliente(req.body || {});
-  if (precisaNome) return { precisaNome: true };
+  const { cliente, novo } = await s.entrarCliente(req.body || {});
   const expiraEm = abrirSessaoCliente(res, cliente.telefone);
   return { cliente: s.clienteParaTela(cliente, expiraEm), novo };
+}));
+/* Digitou o celular: tem cadastro? (mostra o nome e pede a senha) */
+r.post('/cliente/conferir', ok(async (req) => {
+  limiteClientes(req);
+  return s.conferirCelular(req.body?.telefone);
+}));
+/* Código no WhatsApp do próprio número para criar/trocar a senha (1º acesso, esqueci a senha, perfil) */
+const limiteCodigoSenha = limitador(6, 60 * 60 * 1000);
+r.post('/cliente/senha/codigo', ok(async (req) => {
+  limiteClientes(req);
+  const tel = req.cliente?.telefone || req.body?.telefone;
+  limiteCodigoSenha(String(tel || '').replace(/\D/g, '') || req.ip);
+  return s.pedirCodigoSenha(tel);
+}));
+r.post('/cliente/senha', ok(async (req, res) => {
+  limiteClientes(req);
+  const cli = await s.definirSenhaComCodigo({ ...req.body, telefone: req.cliente?.telefone || req.body?.telefone });
+  const expiraEm = abrirSessaoCliente(res, cli.telefone); // criou a senha: já entra
+  return { cliente: s.clienteParaTela(cli, expiraEm) };
 }));
 r.post('/cliente/sair', ok((req, res) => { fecharSessaoCliente(res); }));
 const exigirCliente = (req) => req.cliente || falhar(401, 'Sua identificação expirou. Entre de novo com o celular.');
