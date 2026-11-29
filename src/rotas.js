@@ -265,29 +265,22 @@ r.post('/pedidos/sair', motoboy, ok((req) => s.sairParaEntrega(req.body.nums, no
 r.post('/pedidos/:num/entregar', motoboy, ok((req) => s.concluirEntrega(req.params.num, req.body, nome(req))));
 
 /* ---------- Avaliações dos pedidos (ajuste 74) ----------
-   O cliente avalia depois de entregue/retirado (pelo link do WhatsApp ou em Meus pedidos).
+   O cliente avalia depois de entregue/retirado/mesa paga, em Meus pedidos, com a conta aberta.
    O cardápio vê as médias e os comentários; o painel vê tudo e pode esconder um comentário. */
 const limiteAvaliar = limitador(30, 60 * 60 * 1000);
 r.get('/avaliacoes/resumo', ok(() => avaliacoes.publicas().then(({ loja: l, produtos }) => ({ loja: l, produtos }))));
 r.get('/avaliacoes/comentarios', ok((req) => avaliacoes.comentarios(req.query.produto)));
-/* Link do WhatsApp: o código prova que a mensagem chegou ao celular do pedido. Abre a avaliação
-   daquele pedido (só dele), sem entrar na conta: entrar continua pedindo a senha (ajuste 72). */
-r.post('/avaliacoes/link', ok(async (req) => {
+/* Avaliar pede a conta (ajuste 81): o link do WhatsApp só leva a "Meus pedidos", onde a pessoa entra com o celular e a senha */
+r.post('/avaliacoes/comanda/:numero', ok((req) => {
   limiteAvaliar(dispositivoDe(req) || req.ip);
-  const p = await avaliacoes.abrirLink(req.body?.link);
-  const notas = await avaliacoes.dosPedidos([p.num]);
-  return {
-    num: p.num, status: p.status, modo: p.modo, entregueEm: p.entregueEm || null, criadoEm: p.criadoEm,
-    cliente: String(p.cliente || '').split(' ')[0], itens: (p.itens || []).map((i) => [i[0], i[1], [], '', i[4], i[5]]),
-    avaliacao: notas[p.num] || null,
-  };
+  return avaliacoes.avaliarComanda(req.params.numero, req.body || {}, req.cliente?.telefone || null);
 }));
 r.post('/avaliacoes/:num', ok((req) => {
   limiteAvaliar(dispositivoDe(req) || req.ip);
-  return avaliacoes.avaliar(req.params.num, req.body || {}, { telefone: req.cliente?.telefone || null, dispositivo: dispositivoDe(req) });
+  return avaliacoes.avaliar(req.params.num, req.body || {}, req.cliente?.telefone || null);
 }));
 r.get('/avaliacoes', balcao, ok(() => avaliacoes.doPainel()));
-r.post('/avaliacoes/:num/ocultar', admin, ok((req) => avaliacoes.ocultar(req.params.num, req.body?.oculta !== false)));
+r.post('/avaliacoes/:id/ocultar', admin, ok((req) => avaliacoes.ocultar(req.params.id, req.body?.oculta !== false)));
 
 /* ---------- Comandas das mesas ---------- */
 /** Cliente pelo QR Code: a mesa sai do código (ninguém pede em nome de outra mesa digitando o número). */

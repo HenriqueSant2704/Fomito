@@ -225,7 +225,9 @@ async function maisPedidos() {
 }
 
 async function estado(req, res) {
-  const u = req.usuario;
+  /* O cardápio do cliente (?tela=cliente) recebe sempre a visão de CLIENTE, mesmo com a equipe logada
+     no mesmo navegador (ajuste 81): antes, quem estava no painel via em "Meus pedidos" os pedidos da loja toda. */
+  const u = req.query.tela === 'cliente' ? null : req.usuario;
   const atual = loja.obter();
   const r = { sessao: u ? { nome: u.nome, usuario: u.usuario, perfil: u.perfil } : null, versao: atual.versao, agora: Date.now() };
   /* Cliente do cardápio identificado (vale também se a equipe está logada no mesmo navegador) */
@@ -278,7 +280,15 @@ async function estado(req, res) {
           total: Number(linha.total), ultimo: linha.dados.rodadas.at(-1)?.status || 'recebido', pediuConta: !!linha.dados.pediuConta,
         },
       });
-    r.comandas = { abertas: abertas.map(daMesa), fechadas: fechadas.map(comandaDaLinha) };
+    r.comandas = { abertas: abertas.map(daMesa), fechadas: fechadas.map((linha) => {
+      /* Marca as rodadas que a pessoa pediu (o celular não vai para a tela): é o que ela avalia */
+      const f = comandaDaLinha(linha);
+      f.rodadas.forEach((rd, i) => { rd.minha = linha.dados.rodadas[i]?.telefone === tel; });
+      return f;
+    }) };
+    /* A avaliação de cada mesa paga (a parte de quem entrou) */
+    const notasMesas = await avaliacoes.dasComandas(r.comandas.fechadas.map((f) => f.numero), tel);
+    r.comandas.fechadas.forEach((f) => { f.avaliacao = notasMesas[f.numero] || null; });
     return res.json(r);
   }
 

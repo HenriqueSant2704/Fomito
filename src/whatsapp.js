@@ -180,15 +180,18 @@ const moeda = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', curr
 const montar = (texto, dados) => texto.replace(/\{(\w+)\}/g, (_, k) => dados[k] ?? `{${k}}`);
 
 /**
- * Convite para avaliar (ajuste 74): vai no fim da mensagem de "Entregue" e de "Retirado",
- * com o link que abre direto o pedido do cliente. Desliga em Configurações → WhatsApp.
+ * Convite para avaliar (ajustes 74 e 81): vai no fim da mensagem de "Entregue", "Retirado" e
+ * "Mesa fechada", com o link que leva a "Meus pedidos" (lá a pessoa entra na conta e avalia).
+ * Desliga em Configurações → WhatsApp.
  */
 function conviteAvaliar(pedido, tipo) {
-  if (!['entregue', 'retirado'].includes(tipo) || !pedido.num || pedido.mesa != null) return '';
+  const av = require('./avaliacoes');
+  const link = ['entregue', 'retirado'].includes(tipo) && pedido.num && pedido.mesa == null ? av.link(pedido.num)
+    : tipo === 'mesa_fechada' && pedido.comanda ? av.linkComanda(pedido.comanda) : null;
+  if (!link) return '';
   const { config } = loja.obter();
   const modelo = config.whatsapp.modelos.avaliar;
   if (!modelo?.ativo) return '';
-  const link = require('./avaliacoes').link(pedido.num, pedido.telefone);
   const texto = modelo.texto.includes('{link}') ? modelo.texto : `${modelo.texto}\n{link}`;
   return '\n\n' + montar(texto, { nome: String(pedido.cliente || '').split(' ')[0] || '', pedido: pedido.num, loja: config.marca.nome, link });
 }

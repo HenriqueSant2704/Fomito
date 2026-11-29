@@ -541,7 +541,7 @@ async function avancarPedido(num, { forma, recebido } = {}, por = '') {
 /** Mensagem do WhatsApp para quem pediu pela mesa (QR Code) e deixou o celular. O garçom não avisa ninguém. */
 function avisarMesa(comanda, rodada, tipo, total) {
   if (rodada?.por !== 'qr' || !rodada.telefone) return;
-  whatsapp.avisar({ cliente: rodada.nome || comanda.nome, telefone: rodada.telefone, mesa: mesaTexto(comanda.mesa), total }, tipo);
+  whatsapp.avisar({ cliente: rodada.nome || comanda.nome, telefone: rodada.telefone, mesa: mesaTexto(comanda.mesa), total, comanda: comanda.numero }, tipo);
 }
 
 /** Painel: cancela o pedido com o motivo, que vai para o cliente no WhatsApp e fica no pedido. */

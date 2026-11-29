@@ -1,21 +1,17 @@
-// Avaliações dos pedidos (ajuste 74): estrelas e comentário/sugestão do cliente.
+// Avaliações dos pedidos (ajustes 74 e 81): estrelas e comentário/sugestão do cliente.
 //
-// • Só depois que o pedido termina (entregue ou retirado), até 30 dias depois.
-// • A mensagem de "entregue"/"retirado" do WhatsApp leva um convite com o link /?avaliar=NUM-CÓDIGO.
-//   O código prova que a pessoa recebeu a mensagem: abrir o link já entra na conta dela (como a
-//   janelinha do celular) e cai direto no pedido, com as estrelas para tocar.
-// • Cada produto do pedido pode ganhar estrelas próprias (opcional); sem isso vale a nota do pedido.
+// • Só depois que o pedido termina (entregue, retirado ou comanda da mesa paga), até 30 dias depois.
+// • A mensagem de "entregue", "retirado" e "mesa fechada" do WhatsApp leva um convite com o link
+//   /?avaliar=NUM (comanda: /?avaliar=mNUM). O link só leva a "Meus pedidos": para avaliar,
+//   a pessoa ENTRA na conta (celular + senha). Ninguém avalia o pedido de outra pessoa.
+// • Cada produto pode ganhar estrelas próprias (opcional); sem isso vale a nota do pedido.
+// • Comanda da mesa: cada pessoa que pediu pelo QR com o celular avalia a sua parte (uma vez por comanda).
 // • O cardápio mostra a média da loja e de cada produto, e os comentários (primeiro nome + inicial).
 //   O administrador pode esconder um comentário do cardápio (a avaliação continua no painel).
-const crypto = require('crypto');
 const db = require('./db');
-const { falhar, texto, arred, soDigitos } = require('./util');
+const { falhar, texto, arred } = require('./util');
 
 const PRAZO = 30 * 86400000; // dá para avaliar (e mudar a avaliação) até 30 dias depois da entrega
-const SEGREDO = () => process.env.JWT_SECRET;
-
-/** Código do link de avaliação: muda com o número do pedido e o celular de quem pediu */
-const codigo = (num, telefone) => crypto.createHmac('sha256', SEGREDO()).update(`avaliar:${num}:${soDigitos(telefone)}`).digest('base64url').slice(0, 10);
 
 /* Endereço público do sistema para montar o link (ex.: https://prontito.onrender.com).
    Usa URL_PUBLICA do .env, se tiver; senão, o endereço pelo qual a equipe está usando o sistema. */
@@ -26,13 +22,9 @@ function lembrarOrigem(req) {
   else if (!origemVista) origemVista = `${req.protocol}://${host}`;
 }
 const origem = () => (process.env.URL_PUBLICA || origemVista || '').replace(/\/+$/, '');
-const link = (num, telefone) => `${origem()}/?avaliar=${num}-${codigo(num, telefone)}`;
-
-/** Lê "1234-abcdEFGH12" → { num, cod } */
-function lerLink(valor) {
-  const m = String(valor || '').match(/^(\d{1,9})-([\w-]{10})$/);
-  return m ? { num: Number(m[1]), cod: m[2] } : null;
-}
+/** Link do convite: leva a "Meus pedidos" (pede para entrar na conta) e destaca o pedido */
+const link = (num) => `${origem()}/?avaliar=${num}`;
+const linkComanda = (numero) => `${origem()}/?avaliar=m${numero}`;
 
 /** Nome que aparece no cardápio: "Ana Paula Souza" → "Ana S." */
 function nomePublico(nome) {
@@ -43,61 +35,77 @@ function nomePublico(nome) {
 
 const nota = (v) => { const n = Math.round(Number(v)); return n >= 1 && n <= 5 ? n : null; };
 const daLinha = (r) => ({
-  num: r.pedido, nota: r.nota, comentario: r.comentario || '', itens: r.itens || [], oculta: r.oculta,
+  id: r.id, num: r.pedido ?? null, comanda: r.comanda ?? null, nota: r.nota, comentario: r.comentario || '', itens: r.itens || [], oculta: r.oculta,
   em: new Date(r.criado_em).getTime(), editadaEm: r.editada_em ? new Date(r.editada_em).getTime() : null,
 });
 
-/** Quem pode avaliar este pedido: o dono do link, quem entrou com o celular do pedido ou o aparelho que pediu */
-function podeAvaliar(pedido, { cod, telefone, dispositivo }) {
-  if (cod && cod === codigo(pedido.num, pedido.telefone)) return true;
-  if (telefone && pedido.telefone && telefone === pedido.telefone) return true;
-  return !!(dispositivo && pedido.dispositivo && dispositivo === pedido.dispositivo);
+/** Só quem entrou na conta com o celular do pedido avalia */
+function exigirConta(telefone) {
+  if (!telefone) falhar(403, 'Entre na sua conta para avaliar o seu pedido.');
 }
 
 async function buscarPedido(num) {
   if (!Number.isInteger(Number(num))) falhar(404, 'Pedido não encontrado.');
   const { rows } = await db.query('SELECT * FROM pedidos WHERE num = $1', [Number(num)]);
   if (!rows[0]) falhar(404, 'Pedido não encontrado.');
-  return { ...rows[0].dados, num: rows[0].num, status: rows[0].status, telefone: rows[0].telefone, dispositivo: rows[0].dispositivo };
+  return { ...rows[0].dados, num: rows[0].num, status: rows[0].status, telefone: rows[0].telefone };
 }
 
-function conferirPrazo(p) {
-  if (p.status !== 'concluido') falhar(409, 'Dá para avaliar depois que o pedido for entregue.');
-  if (Date.now() - (p.entregueEm || 0) > PRAZO) falhar(409, 'O prazo para avaliar este pedido (30 dias) já passou.');
+function conferirPrazo(fim) {
+  if (Date.now() - (fim || 0) > PRAZO) falhar(409, 'O prazo para avaliar este pedido (30 dias) já passou.');
 }
 
-/** Abriu o link do WhatsApp: confere o código e devolve o pedido (a rota abre a sessão do cliente) */
-async function abrirLink(valor) {
-  const l = lerLink(valor);
-  if (!l) falhar(400, 'Link de avaliação inválido.');
-  const p = await buscarPedido(l.num);
-  if (l.cod !== codigo(p.num, p.telefone)) falhar(403, 'Link de avaliação inválido.');
-  return p;
+/** Estrelas por produto: só os produtos que estavam no pedido, uma vez cada */
+function notasDosItens(produtos, corpo) {
+  const enviados = Array.isArray(corpo.itens) ? corpo.itens : [];
+  return [...produtos].map(([id, nome]) => ({ id, nome, nota: nota(enviados.find((x) => Number(x?.id) === id)?.nota) }));
 }
+const lerComentario = (corpo) => texto(corpo.comentario, 600).replace(/\s+\n/g, '\n');
 
-/** Salva (ou muda) a avaliação do pedido */
-async function avaliar(num, corpo, quem) {
+/** Salva (ou muda) a avaliação do pedido de entrega/balcão */
+async function avaliar(num, corpo, telefone) {
+  exigirConta(telefone);
   const p = await buscarPedido(num);
-  const l = lerLink(corpo?.link);
-  if (!podeAvaliar(p, { ...quem, cod: l && l.num === p.num ? l.cod : null })) falhar(403, 'Este pedido não é seu. Entre com o celular usado no pedido.');
-  conferirPrazo(p);
+  if (!p.telefone || p.telefone !== telefone) falhar(403, 'Este pedido não é da sua conta.');
+  if (p.status !== 'concluido') falhar(409, 'Dá para avaliar depois que o pedido for entregue.');
+  conferirPrazo(p.entregueEm);
   const n = nota(corpo?.nota);
   if (!n) falhar(400, 'Toque nas estrelas para dar a sua nota.');
-  /* Estrelas por produto: só os produtos que estavam no pedido, uma vez cada */
-  const doPedido = new Map((p.itens || []).map((i) => [Number(i[0]), i[5]]));
-  const itens = [];
-  for (const [id, nome] of doPedido) {
-    const dado = (Array.isArray(corpo.itens) ? corpo.itens : []).find((x) => Number(x?.id) === id);
-    itens.push({ id, nome, nota: nota(dado?.nota) });
-  }
-  const comentario = texto(corpo.comentario, 600).replace(/\s+\n/g, '\n');
+  const itens = notasDosItens(new Map((p.itens || []).map((i) => [Number(i[0]), i[5]])), corpo);
   const { rows } = await db.query(`
     INSERT INTO avaliacoes (pedido, telefone, nome, nota, comentario, itens)
     VALUES ($1, $2, $3, $4, $5, $6)
-    ON CONFLICT (pedido) DO UPDATE SET nota = EXCLUDED.nota, comentario = EXCLUDED.comentario, itens = EXCLUDED.itens, editada_em = now()
-    RETURNING *`, [p.num, p.telefone || null, texto(p.cliente, 80) || null, n, comentario, JSON.stringify(itens)]);
+    ON CONFLICT (pedido) WHERE pedido IS NOT NULL DO UPDATE SET nota = EXCLUDED.nota, comentario = EXCLUDED.comentario, itens = EXCLUDED.itens, editada_em = now()
+    RETURNING *`, [p.num, p.telefone, texto(p.cliente, 80) || null, n, lerComentario(corpo), JSON.stringify(itens)]);
   limparCache();
   return daLinha(rows[0]);
+}
+
+/** Salva (ou muda) a avaliação da comanda da mesa: a parte de quem pediu com este celular */
+async function avaliarComanda(numero, corpo, telefone) {
+  exigirConta(telefone);
+  const { rows: [c] } = await db.query('SELECT * FROM comandas WHERE numero = $1 AND NOT aberta', [Number(numero) || 0]);
+  if (!c || c.dados.cancelada) falhar(404, 'Comanda não encontrada.');
+  const minhas = (c.dados.rodadas || []).filter((r) => r.telefone === telefone);
+  if (!minhas.length) falhar(403, 'Esta comanda não é da sua conta.');
+  conferirPrazo(c.dados.fechadaEm);
+  const n = nota(corpo?.nota);
+  if (!n) falhar(400, 'Toque nas estrelas para dar a sua nota.');
+  const itens = notasDosItens(new Map(minhas.flatMap((r) => r.itens).map((i) => [Number(i.id), i.nome])), corpo);
+  const { rows } = await db.query(`
+    INSERT INTO avaliacoes (comanda, telefone, nome, nota, comentario, itens)
+    VALUES ($1, $2, $3, $4, $5, $6)
+    ON CONFLICT (comanda, telefone) WHERE comanda IS NOT NULL DO UPDATE SET nota = EXCLUDED.nota, comentario = EXCLUDED.comentario, itens = EXCLUDED.itens, editada_em = now()
+    RETURNING *`, [c.numero, telefone, texto(minhas[0].nome || c.dados.nome, 80) || null, n, lerComentario(corpo), JSON.stringify(itens)]);
+  limparCache();
+  return daLinha(rows[0]);
+}
+
+/** As avaliações das comandas pagas que o cliente está vendo (a dele em cada uma) */
+async function dasComandas(numeros, telefone) {
+  if (!numeros.length || !telefone) return {};
+  const { rows } = await db.query('SELECT * FROM avaliacoes WHERE comanda = ANY($1::int[]) AND telefone = $2', [numeros, telefone]);
+  return Object.fromEntries(rows.map((r) => [r.comanda, daLinha(r)]));
 }
 
 /** As avaliações dos pedidos que o cliente está vendo (vão junto com "Meus pedidos") */
@@ -158,8 +166,9 @@ async function comentarios(produto) {
 /* ---------- Painel ---------- */
 async function doPainel() {
   const { rows } = await db.query(`
-    SELECT a.*, p.modo, p.dados->>'retirada' AS retirada, p.dados->>'cliente' AS cliente_pedido, (p.dados->>'entregueEm')::bigint AS entregue_em, p.total
-      FROM avaliacoes a LEFT JOIN pedidos p ON p.num = a.pedido
+    SELECT a.*, p.modo, p.dados->>'cliente' AS cliente_pedido,
+           COALESCE((p.dados->>'entregueEm')::bigint, (c.dados->>'fechadaEm')::bigint) AS entregue_em, COALESCE(p.total, c.total) AS total, c.mesa
+      FROM avaliacoes a LEFT JOIN pedidos p ON p.num = a.pedido LEFT JOIN comandas c ON c.numero = a.comanda AND a.comanda IS NOT NULL
      ORDER BY a.criado_em DESC LIMIT 1000`);
   /* Quantos pedidos terminaram nos últimos 30 dias (para a "taxa de resposta") */
   const { rows: fim } = await db.query(`SELECT count(*)::int AS n FROM pedidos WHERE status = 'concluido' AND telefone IS NOT NULL AND (dados->>'entregueEm')::bigint > $1`, [Date.now() - PRAZO]);
@@ -167,15 +176,15 @@ async function doPainel() {
     concluidos30: fim[0].n,
     lista: rows.map((r) => ({
       ...daLinha(r), telefone: r.telefone, nome: r.nome || r.cliente_pedido || 'Cliente',
-      modo: r.modo === 'entrega' ? 'entrega' : 'retirada', entregueEm: r.entregue_em ? Number(r.entregue_em) : null, total: r.total != null ? Number(r.total) : null,
+      modo: r.comanda ? 'mesa' : r.modo === 'entrega' ? 'entrega' : 'retirada', mesa: r.mesa ?? null, entregueEm: r.entregue_em ? Number(r.entregue_em) : null, total: r.total != null ? Number(r.total) : null,
     })),
   };
 }
 
-async function ocultar(num, oculta) {
-  const { rowCount } = await db.query('UPDATE avaliacoes SET oculta = $2 WHERE pedido = $1', [Number(num) || 0, !!oculta]);
+async function ocultar(id, oculta) {
+  const { rowCount } = await db.query('UPDATE avaliacoes SET oculta = $2 WHERE id = $1', [Number(id) || 0, !!oculta]);
   if (!rowCount) falhar(404, 'Avaliação não encontrada.');
   limparCache();
 }
 
-module.exports = { codigo, link, lembrarOrigem, abrirLink, avaliar, dosPedidos, publicas, comentarios, doPainel, ocultar, nomePublico, PRAZO };
+module.exports = { link, linkComanda, lembrarOrigem, avaliar, avaliarComanda, dosPedidos, dasComandas, publicas, comentarios, doPainel, ocultar, nomePublico, PRAZO };

@@ -145,6 +145,18 @@ CREATE TABLE IF NOT EXISTS avaliacoes (
   editada_em  timestamptz
 );
 CREATE INDEX IF NOT EXISTS avaliacoes_criado ON avaliacoes (criado_em DESC);
+-- Ajuste 81: a comanda da mesa também é avaliada (uma avaliação por pessoa da mesa, pelo celular).
+-- A chave vira um id próprio: pedido (entrega/balcão) OU comanda (número da comanda paga).
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'avaliacoes' AND column_name = 'id') THEN
+    ALTER TABLE avaliacoes DROP CONSTRAINT IF EXISTS avaliacoes_pkey;
+    ALTER TABLE avaliacoes ADD COLUMN id serial PRIMARY KEY;
+    ALTER TABLE avaliacoes ALTER COLUMN pedido DROP NOT NULL;
+    ALTER TABLE avaliacoes ADD COLUMN IF NOT EXISTS comanda int;
+  END IF;
+END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS avaliacoes_do_pedido ON avaliacoes (pedido) WHERE pedido IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS avaliacoes_da_comanda ON avaliacoes (comanda, telefone) WHERE comanda IS NOT NULL;
 
 -- ==========================================================================
 -- ESTOQUE (ajuste 80): itens, movimentações, fornecedores e compras.

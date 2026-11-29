@@ -112,11 +112,11 @@ function blocoListaAvaliacoes(lista) {
   const mostrar = lista
     .filter(FILTROS_AV[filtroAvaliacoes][1])
     .filter((a) => !notaFiltro || a.nota === notaFiltro)
-    .filter((a) => !termo || Fomito.paraBusca(`${a.nome} ${a.num} ${a.comentario} ${(a.itens || []).map((i) => i.nome).join(" ")}`).includes(termo));
+    .filter((a) => !termo || Fomito.paraBusca(`${a.nome} ${a.num ?? ""} ${a.comanda ?? ""} ${a.comentario} ${(a.itens || []).map((i) => i.nome).join(" ")}`).includes(termo));
   const data = (t) => new Date(t).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) + " às " + new Date(t).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
   const zap = (tel, nome, num) => {
     const d = Fomito.clientes.soDigitos(tel || "");
-    return d.length >= 10 ? `https://wa.me/55${d}?text=${encodeURIComponent(`Oi, ${String(nome || "").split(" ")[0]}! Aqui é da ${Fomito.config.ler().marca.nome}. Vimos sua avaliação do pedido #${num} e queremos agradecer.`)}` : "";
+    return d.length >= 10 ? `https://wa.me/55${d}?text=${encodeURIComponent(`Oi, ${String(nome || "").split(" ")[0]}! Aqui é da ${Fomito.config.ler().marca.nome}. Vimos sua avaliação do ${num} e queremos agradecer.`)}` : "";
   };
   return `
     <section class="card painel-card">
@@ -132,14 +132,15 @@ function blocoListaAvaliacoes(lista) {
       </div>
       <div class="av-lista">
         ${mostrar.map((a) => {
-          const link = zap(a.telefone, a.nome, a.num);
+          const ref = a.comanda ? `comanda #${a.comanda}` : `pedido #${a.num}`;
+          const link = zap(a.telefone, a.nome, ref);
           return `
           <article class="av-item ${a.oculta ? "av-item--oculta" : ""} ${a.nota <= 2 ? "av-item--critica" : ""}">
             <div class="av-item__nota"><b>${a.nota}</b>${Fomito.estrelas(a.nota, { classe: "estrelas--p" })}<span>${Fomito.NOMES_NOTA[a.nota]}</span></div>
             <div class="av-item__corpo">
               <div class="av-item__topo">
                 <span class="forte">${escAv(a.nome)}</span>
-                <span class="pequeno fraco">Pedido #${a.num} · ${a.modo === "entrega" ? "Entrega" : "Retirada"}${a.total != null ? ` · ${moeda(a.total)}` : ""} · avaliado ${data(a.editadaEm || a.em)}${a.editadaEm ? " (mudou a avaliação)" : ""}</span>
+                <span class="pequeno fraco">${a.comanda ? `Comanda #${a.comanda} · ${a.mesa != null ? Fomito.comandas.mesaTexto(a.mesa) : "Mesa"}` : `Pedido #${a.num} · ${a.modo === "entrega" ? "Entrega" : "Retirada"}`}${a.total != null ? ` · ${moeda(a.total)}` : ""} · avaliado ${data(a.editadaEm || a.em)}${a.editadaEm ? " (mudou a avaliação)" : ""}</span>
                 ${a.oculta ? `<span class="tag tag--cinza">Escondido do cardápio</span>` : ""}
               </div>
               ${a.comentario ? `<p class="av-item__texto">${escAv(a.comentario)}</p>` : `<p class="pequeno fraco" style="margin:0">Deu só a nota, sem comentário.</p>`}
@@ -147,10 +148,10 @@ function blocoListaAvaliacoes(lista) {
             </div>
             <div class="av-item__acoes">
               ${link ? `<a class="btn btn--contorno btn--sm" href="${link}" target="_blank" rel="noopener">${icone("whatsapp", "ic--sm")} Chamar</a>` : ""}
-              ${ehAdmin && a.comentario ? `<button class="btn btn--contorno btn--sm" data-ocultar-av="${a.num}" data-oculta="${a.oculta ? "0" : "1"}">${icone(a.oculta ? "externo" : "cadeado", "ic--sm")} ${a.oculta ? "Mostrar no cardápio" : "Esconder do cardápio"}</button>` : ""}
+              ${ehAdmin && a.comentario ? `<button class="btn btn--contorno btn--sm" data-ocultar-av="${a.id}" data-oculta="${a.oculta ? "0" : "1"}">${icone(a.oculta ? "externo" : "cadeado", "ic--sm")} ${a.oculta ? "Mostrar no cardápio" : "Esconder do cardápio"}</button>` : ""}
             </div>
           </article>`;
-        }).join("") || `<div class="vazio">${lista.length ? "Nenhuma avaliação com esse filtro." : "Ainda não chegou nenhuma avaliação. Elas aparecem aqui quando os clientes avaliam pelo link do WhatsApp ou em Meus pedidos."}</div>`}
+        }).join("") || `<div class="vazio">${lista.length ? "Nenhuma avaliação com esse filtro." : "Ainda não chegou nenhuma avaliação. Elas aparecem aqui quando os clientes avaliam em Meus pedidos (o link vai no WhatsApp)."}</div>`}
       </div>
     </section>`;
 }
@@ -163,7 +164,7 @@ function desenharAvaliacoes() {
     ${kpisAvaliacoes(lista, concluidos30)}
     ${blocoNotas(lista)}
     ${blocoListaAvaliacoes(lista)}
-    <div class="aviso">${icone("info", "ic--sm")}<span>O cliente avalia depois que o pedido é entregue ou retirado (até 30 dias): pelo link que vai junto com a mensagem de "Entregue"/"Retirado" no WhatsApp, ou em Meus pedidos. A média e os comentários aparecem no cardápio (só o primeiro nome e a inicial). O texto do convite fica em Configurações → WhatsApp → "Convite para avaliar".</span></div>`;
+    <div class="aviso">${icone("info", "ic--sm")}<span>O cliente avalia depois que o pedido é entregue, retirado ou a comanda da mesa é paga (até 30 dias), em Meus pedidos, com a conta dele aberta. O link vai junto com a mensagem de "Entregue", "Retirado" e "Mesa fechada" no WhatsApp e leva a Meus pedidos. A média e os comentários aparecem no cardápio (só o primeiro nome e a inicial). O texto do convite fica em Configurações → WhatsApp → "Convite para avaliar".</span></div>`;
   if (foco != null) { const i = $("#buscaAvaliacoes"); i.focus(); i.setSelectionRange(foco, foco); }
 }
 

@@ -107,10 +107,12 @@ window.Fomito = window.Fomito || {};
     }
   }
 
+  const telaDoCliente = !["painel", "garcom", "motoboy", "portal"].includes(location.pathname.split("/").filter(Boolean)[0]);
   /** Baixa o estado atual do servidor. */
   async function sincronizar() {
     const q = new URLSearchParams({ v: Fomito.estado.versao ?? "" });
     if (codigoMesa) q.set("m", codigoMesa);
+    if (telaDoCliente) q.set("tela", "cliente"); // cardápio: sempre a visão do cliente, mesmo com a equipe logada neste navegador
     aplicar(await api("GET", `/estado?${q}`));
     if (iniciado) document.dispatchEvent(new CustomEvent("fomito:estado")); // as telas conferem o que mudou na hora
   }

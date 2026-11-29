@@ -527,6 +527,9 @@ button.anterior:hover { border-color: var(--roxo-medio); }
 /* Meus pedidos: de quem são (a conta) ou o convite para entrar */
 .conta-pedidos { display: flex; flex-direction: column; gap: 8px; padding: 12px; margin-bottom: 14px; }
 .conta-pedidos--entrar { flex-direction: row; align-items: center; gap: 12px; background: var(--roxo-claro); border-color: transparent; }
+.conta-pedidos--bloqueio { flex-direction: column; gap: 12px; padding: 28px 20px 20px; margin-top: 8px; }
+.conta-pedidos--bloqueio .conta-pedidos__icone { width: 52px; height: 52px; }
+.conta-pedidos--bloqueio .forte { font-size: 1.05rem; }
 .conta-pedidos__icone { width: 40px; height: 40px; border-radius: 50%; flex: none; display: grid; place-items: center; background: var(--roxo); color: #fff; }
 
 /* Folha "Sua conta" */
@@ -608,6 +611,7 @@ button.anterior:hover { border-color: var(--roxo-medio); }
 .lista-comentarios .comentario:first-child { border-top: 0; padding-top: 0; }
 
 /* Meus pedidos: convite para avaliar, selo nos anteriores */
+.convite-avaliar--alvo { box-shadow: 0 0 0 3px color-mix(in srgb, #F5A524 30%, transparent); }
 .convite-avaliar { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid color-mix(in srgb, #F5A524 35%, var(--borda));
   background: linear-gradient(135deg, #FFFBF1, var(--superficie) 70%); }
 .convite-avaliar__titulo { font-family: var(--fonte-marca); font-size: 18px; font-weight: 800; color: var(--roxo-escuro); }
