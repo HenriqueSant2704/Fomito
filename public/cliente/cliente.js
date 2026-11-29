@@ -1510,7 +1510,7 @@ function contatoDaLoja() {
 }
 function botoesContato(c, mensagem) {
   return `
-    <a class="contato__tel" href="${c.ligar}">${icone("telefone", "ic--sm")}<span class="pilha" style="gap:0"><span class="contato__rotulo">Telefone</span><b>${c.texto}</b></span></a>
+    <a class="contato__tel" href="${c.ligar}">${icone("telefone", "ic--sm")}<span class="pilha" style="gap:0"><span class="contato__rotulo">Telefone</span><b>${c.texto}</b></span><span class="contato__ligar">Ligar</span></a>
     <a class="contato__zap" href="${c.zap}?text=${encodeURIComponent(mensagem)}" target="_blank" rel="noopener">${icone("whatsapp", "ic--sm")}<span>Chamar no WhatsApp</span></a>`;
 }
 
