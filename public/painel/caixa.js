@@ -1096,10 +1096,39 @@ function janelaHistorico(id) {
     <button class="btn btn--contorno btn--bloco" data-fechar>Fechar</button>`, () => {});
 }
 
+/* Pedidos (entrega, retirada, balcão) e mesas que ainda não foram encerrados. Com algum, o caixa não fecha:
+   mostra a lista com "Ver" para finalizar ou cancelar cada um. Devolve true se travou. */
+function janelaPendentesDoCaixa() {
+  const STATUS = { novo: "Novo, falta aceitar", preparo: "Em preparo", pronto: "Pronto, falta finalizar", rota: "Na rua com o motoboy" };
+  const pedidos = Fomito.pedidos.lista().filter((p) => STATUS[p.status]).sort((a, b) => a.criadoEm - b.criadoEm);
+  const mesas = Fomito.comandas.abertas();
+  if (!pedidos.length && !mesas.length) return false;
+  const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const qtd = pedidos.length + mesas.length;
+  janelaCaixa("Fechar caixa", `
+    <div class="aviso aviso--bolsas">${icone("info", "ic--sm")}<span><b>${qtd > 1 ? `Ainda tem ${qtd} pedidos abertos.` : "Ainda tem 1 pedido aberto."}</b> O caixa só fecha com todos os pedidos finalizados ou cancelados e nenhuma mesa aberta. Assim nenhum dinheiro recebido fica fora da conta.</span></div>
+    <div class="pilha lista-rolagem" style="gap:8px">
+      ${pedidos.map((p) => `<div class="pendente-linha"><div class="pilha" style="gap:2px;flex:1;min-width:0"><span class="forte">#${p.num} · ${esc(nomeDoCliente(p))}</span><span>${seloDoPedido(p)}</span><span class="pequeno fraco">${STATUS[p.status]} · ${idadePedido(p)} · ${moeda(p.total)}</span></div><button class="btn btn--primario btn--sm" data-pendente-pedido="${p.num}">Ver</button></div>`).join("")}
+      ${mesas.map((m) => `<div class="pendente-linha"><div class="pilha" style="gap:2px;flex:1;min-width:0"><span class="forte">${Fomito.comandas.mesaTexto(m.mesa)}${m.nome ? ` · ${esc(m.nome)}` : ""}</span><span>${seloTipo("local")}</span><span class="pequeno fraco">Mesa aberta, falta fechar a conta · ${moeda(m.total)}</span></div><button class="btn btn--primario btn--sm" data-pendente-mesa="${m.mesa}">Ver</button></div>`).join("")}
+    </div>
+    <button class="btn btn--primario btn--bloco" disabled>${icone("cadeado", "ic--sm")} Fechar caixa</button>`, () => false)
+    .addEventListener("click", (e) => {
+      const ped = e.target.closest("[data-pendente-pedido]");
+      const mesa = e.target.closest("[data-pendente-mesa]");
+      if (!ped && !mesa) return;
+      e.target.closest(".sobreposicao").remove();
+      if (ped) abrirPedido(Number(ped.dataset.pendentePedido));
+      else abrirComandaPainel(Number(mesa.dataset.pendenteMesa));
+    });
+  return true;
+}
+
 function janelaFechar() {
   const cx = Fomito.caixa.aberto();
   const r = Fomito.caixa.resumo(cx);
-  /* Primeiro as bolsas: cada motoboy e garçom com bolsa confere antes de fechar o caixa */
+  /* Antes de tudo (ajuste 78): nenhum pedido ou mesa sem encerrar. Pedido esquecido = dinheiro fora da conta */
+  if (janelaPendentesDoCaixa()) return;
+  /* Depois as bolsas: cada motoboy e garçom com bolsa confere antes de fechar o caixa */
   if (r.bolsasPendentes.length) {
     janelaCaixa("Fechar caixa", `
       <div class="aviso aviso--bolsas">${icone("info", "ic--sm")}<span><b>Antes de fechar, confira ${r.bolsasPendentes.length > 1 ? "as bolsas" : "a bolsa"}.</b> O dinheiro e a maquininha de quem trabalhou com bolsa precisam ser conferidos primeiro.</span></div>

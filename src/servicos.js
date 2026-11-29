@@ -359,6 +359,16 @@ async function fecharCaixa({ contado, credito, debito, obs }, por) {
     /* Entrega na rua: com o caixa fechado o motoboy não consegue finalizar e o dinheiro ficaria fora da conta */
     const { rows: naRua } = await c.query("SELECT num, dados->>'motoboy' AS motoboy FROM pedidos WHERE status = 'rota' ORDER BY num");
     if (naRua.length) falhar(409, `Ainda tem entrega na rua (${naRua.map((p) => `#${p.num}${p.motoboy ? ` com ${p.motoboy}` : ''}`).join(', ')}). Espere o motoboy finalizar para fechar o caixa.`);
+    /* Ajuste 78: só fecha com TODOS os pedidos encerrados (concluídos ou cancelados) e nenhuma mesa aberta.
+       Pedido esquecido sem finalizar = dinheiro recebido que não entrou na conta, e o caixa não bate. */
+    const { rows: abertos } = await c.query("SELECT num FROM pedidos WHERE status IN ('novo', 'preparo', 'pronto') ORDER BY num");
+    const { rows: mesas } = await c.query('SELECT mesa FROM comandas WHERE aberta ORDER BY mesa');
+    if (abertos.length || mesas.length) {
+      const partes = [];
+      if (abertos.length) partes.push(`${abertos.length > 1 ? 'os pedidos' : 'o pedido'} ${abertos.map((p) => `#${p.num}`).join(', ')}`);
+      if (mesas.length) partes.push(`${mesas.length > 1 ? 'as mesas' : 'a mesa'} ${mesas.map((m) => String(m.mesa).padStart(2, '0')).join(', ')}`);
+      falhar(409, `Antes de fechar o caixa, finalize ou cancele ${partes.join(' e ')}.`);
+    }
     const r = resumoCaixa(caixa.dados);
     if (r.bolsasPendentes.length) {
       const nomes = r.bolsasPendentes.map((b) => `${b.nome} (${b.tipo === 'garcom' ? 'garçom' : 'motoboy'})`).join(', ');
