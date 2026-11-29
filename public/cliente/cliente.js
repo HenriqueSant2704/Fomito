@@ -2063,8 +2063,8 @@ document.addEventListener("click", (e) => {
 });
 
 /* Folha "Avaliar pedido": estrelas grandes, estrelas de cada produto (opcional) e o comentário/sugestão */
-function abrirAvaliacao(num, { nota = null, link = "" } = {}) {
-  const p = Fomito.pedidos.doNumero(num);
+function abrirAvaliacao(num, { nota = null, link = "", pedido = null } = {}) {
+  const p = pedido || Fomito.pedidos.doNumero(num);
   if (!p) return toast("Não achamos esse pedido. Entre com o celular usado no pedido.", "info");
   if (!podeAvaliar(p)) return toast(p.status === "concluido" ? "O prazo para avaliar este pedido já passou." : "Dá para avaliar assim que o pedido for entregue.", "info");
   const antes = p.avaliacao;
@@ -2133,6 +2133,7 @@ function abrirAvaliacao(num, { nota = null, link = "" } = {}) {
       });
       await Fomito.sincronizar().catch(() => {});
       Fomito.avaliacoes.carregar();
+      if (pedido) pedido.avaliacao = { nota: escolha.nota, comentario: $("#comentarioAvaliacao", camada)?.value.trim() || "" };
       const primeiro = String(p.cliente || "").split(" ")[0];
       form.innerHTML = `
         <div class="avaliar__obrigado">
@@ -2159,19 +2160,18 @@ Fomito.avaliacoesNome = (nome) => {
   return partes.length > 1 ? `${partes[0]} ${partes.at(-1)[0].toUpperCase()}.` : partes[0];
 };
 
-/* Link do WhatsApp (/?avaliar=1234-código): entra na conta de quem pediu e abre a avaliação do pedido */
+/* Link do WhatsApp (/?avaliar=1234-código): abre direto a avaliação daquele pedido.
+   Não entra na conta (entrar pede a senha, ajuste 72): o código do link vale só para avaliar esse pedido. */
 async function abrirLinkAvaliacao(link) {
   const url = new URL(location.href);
   url.searchParams.delete("avaliar");
   history.replaceState(null, "", url.pathname + url.search + url.hash);
   try {
-    const { num } = await Fomito.api("POST", "/avaliacoes/link", { link });
-    await Fomito.sincronizar();
-    aoMudarCliente();
-    irPara("acompanhamento");
-    const p = Fomito.pedidos.doNumero(num);
-    if (p?.avaliacao) return abrirDetalhePedido(`p${num}`);
-    abrirAvaliacao(num, { link });
+    const resumo = await Fomito.api("POST", "/avaliacoes/link", { link });
+    /* Já identificado (ou pediu deste aparelho): abre em Meus pedidos, com o pedido completo */
+    const meu = Fomito.pedidos.doNumero(resumo.num);
+    if (meu) irPara("acompanhamento");
+    abrirAvaliacao(resumo.num, { link, pedido: meu || resumo });
   } catch (err) {
     toast(err.message || "Não conseguimos abrir a avaliação. Entre com o celular e veja em Meus pedidos.", "info");
   }

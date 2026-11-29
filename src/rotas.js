@@ -269,15 +269,17 @@ r.post('/pedidos/:num/entregar', motoboy, ok((req) => s.concluirEntrega(req.para
 const limiteAvaliar = limitador(30, 60 * 60 * 1000);
 r.get('/avaliacoes/resumo', ok(() => avaliacoes.publicas().then(({ loja: l, produtos }) => ({ loja: l, produtos }))));
 r.get('/avaliacoes/comentarios', ok((req) => avaliacoes.comentarios(req.query.produto)));
-/* Link do WhatsApp: entra na conta de quem pediu (como a janelinha do celular) e abre o pedido */
-r.post('/avaliacoes/link', ok(async (req, res) => {
+/* Link do WhatsApp: o código prova que a mensagem chegou ao celular do pedido. Abre a avaliação
+   daquele pedido (só dele), sem entrar na conta: entrar continua pedindo a senha (ajuste 72). */
+r.post('/avaliacoes/link', ok(async (req) => {
   limiteAvaliar(dispositivoDe(req) || req.ip);
   const p = await avaliacoes.abrirLink(req.body?.link);
-  if (p.telefone && req.cliente?.telefone !== p.telefone) {
-    const { rows } = await db.query('SELECT * FROM clientes WHERE telefone = $1', [p.telefone]);
-    if (rows[0]) abrirSessaoCliente(res, p.telefone);
-  }
-  return { num: p.num };
+  const notas = await avaliacoes.dosPedidos([p.num]);
+  return {
+    num: p.num, status: p.status, modo: p.modo, entregueEm: p.entregueEm || null, criadoEm: p.criadoEm,
+    cliente: String(p.cliente || '').split(' ')[0], itens: (p.itens || []).map((i) => [i[0], i[1], [], '', i[4], i[5]]),
+    avaliacao: notas[p.num] || null,
+  };
 }));
 r.post('/avaliacoes/:num', ok((req) => {
   limiteAvaliar(dispositivoDe(req) || req.ip);
