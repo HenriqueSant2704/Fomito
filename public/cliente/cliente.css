@@ -161,7 +161,11 @@ body { background: var(--fundo); }
 
 /* ---------- Rodapé da loja + Portal discreto ---------- */
 .rodape-loja { margin: 28px 20px 0; padding: 20px 0 8px; border-top: 1px solid var(--borda); display: flex; flex-direction: column; gap: 18px; }
-.rodape-loja__base { padding-top: 12px; }
+.rodape-loja__base { padding-top: 14px; border-top: 1px dashed var(--borda); align-items: flex-end; gap: 12px; }
+/* Crédito de quem desenvolveu: discreto, mas legível */
+.rodape-loja__credito { display: flex; flex-direction: column; gap: 1px; font-size: 12px; line-height: 1.4; color: var(--texto-suave); }
+.rodape-loja__credito strong { font-weight: 700; color: var(--roxo); }
+.rodape-loja__nomes { font-size: 11px; color: var(--texto-fraco); letter-spacing: .02em; }
 .portal-link { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--texto-fraco); text-decoration: none; opacity: .7; }
 .portal-link:hover { opacity: 1; color: var(--roxo); }
 
