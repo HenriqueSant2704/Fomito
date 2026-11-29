@@ -229,7 +229,7 @@ async function estado(req, res) {
     if (disp || tel) {
       const { rows } = await db.query(`SELECT * FROM pedidos WHERE (dispositivo = $1 OR telefone = $2) AND criado_em > now() - interval '90 days' ORDER BY criado_em DESC LIMIT 40`, [disp || '-', tel || '-']);
       r.pedidos = rows.map(pedidoDaLinha);
-      /* A avaliação de cada pedido (ajuste 70): mostra as estrelas ou o botão "Avaliar" */
+      /* A avaliação de cada pedido (ajuste 74): mostra as estrelas ou o botão "Avaliar" */
       const notas = await avaliacoes.dosPedidos(r.pedidos.map((p) => p.num));
       r.pedidos.forEach((p) => { p.avaliacao = notas[p.num] || null; });
     }

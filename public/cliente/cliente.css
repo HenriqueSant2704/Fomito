@@ -555,7 +555,7 @@ button.anterior:hover { border-color: var(--roxo-medio); }
 .perfil__atual { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border-radius: var(--raio-md); background: var(--superficie-2); }
 .perfil .bloco { display: flex; flex-direction: column; gap: 12px; }
 
-/* ---------- Avaliações (ajuste 70) ---------- */
+/* ---------- Avaliações (ajuste 74) ---------- */
 /* Lista do cardápio: nota pequena ao lado do preço, sem chamar mais atenção que o produto */
 .produto__base { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
 .produto__base .produto__preco { margin-top: 0; }

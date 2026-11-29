@@ -1,4 +1,4 @@
-// Avaliações dos pedidos (ajuste 70): estrelas e comentário/sugestão do cliente.
+// Avaliações dos pedidos (ajuste 74): estrelas e comentário/sugestão do cliente.
 //
 // • Só depois que o pedido termina (entregue ou retirado), até 30 dias depois.
 // • A mensagem de "entregue"/"retirado" do WhatsApp leva um convite com o link /?avaliar=NUM-CÓDIGO.

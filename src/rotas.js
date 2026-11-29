@@ -245,7 +245,7 @@ r.post('/pedidos/:num/cancelar', balcao, ok((req) => s.cancelarPedido(req.params
 r.post('/pedidos/sair', motoboy, ok((req) => s.sairParaEntrega(req.body.nums, nome(req))));
 r.post('/pedidos/:num/entregar', motoboy, ok((req) => s.concluirEntrega(req.params.num, req.body, nome(req))));
 
-/* ---------- Avaliações dos pedidos (ajuste 70) ----------
+/* ---------- Avaliações dos pedidos (ajuste 74) ----------
    O cliente avalia depois de entregue/retirado (pelo link do WhatsApp ou em Meus pedidos).
    O cardápio vê as médias e os comentários; o painel vê tudo e pode esconder um comentário. */
 const limiteAvaliar = limitador(30, 60 * 60 * 1000);

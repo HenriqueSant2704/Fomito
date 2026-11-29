@@ -1,5 +1,5 @@
 /* ==========================================================================
-   FOMITO · AVALIAÇÕES (ajuste 70)
+   FOMITO · AVALIAÇÕES (ajuste 74)
    --------------------------------------------------------------------------
    Estrelas e comentários dos pedidos, usados pelo cardápio do cliente e
    pelo painel:

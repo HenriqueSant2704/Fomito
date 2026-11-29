@@ -1840,7 +1840,7 @@ setTimeout(() => {
   pedirIdentificacao("chegada");
 }, ESPERA_IDENTIFICAR);
 
-/* ---------- 9. AVALIAÇÕES (ajuste 70) ----------
+/* ---------- 9. AVALIAÇÕES (ajuste 74) ----------
    Depois que o pedido é entregue (ou retirado), o cliente dá as estrelas e escreve um comentário
    ou sugestão. O WhatsApp de "entregue" leva o link (/?avaliar=...) que cai direto aqui.
    No cardápio, a média aparece discreta: ao lado do preço, no detalhe do produto e no cartão da loja. */

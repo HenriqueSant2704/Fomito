@@ -868,7 +868,7 @@ button.tag { cursor: pointer; }
 @keyframes dia-entra { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (max-width: 760px) { .dia-topo { padding: 16px; } .dia-topo__dia { font-size: 22px; } .dia-topo__resultado { min-width: 0; width: 100%; } .dia-maq { grid-template-columns: 1fr 90px 90px; } }
 
-/* ---------- Avaliações (ajuste 70) ---------- */
+/* ---------- Avaliações (ajuste 74) ---------- */
 .secao[data-secao="avaliacoes"] { display: flex; flex-direction: column; gap: 16px; }
 .secao[data-secao="avaliacoes"][hidden] { display: none; }
 .kpi--nota .estrelas svg { width: 20px; height: 20px; }

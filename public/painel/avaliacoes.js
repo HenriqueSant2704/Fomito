@@ -1,5 +1,5 @@
 /* ==========================================================================
-   FOMITO · PAINEL › AVALIAÇÕES (ajuste 70)
+   FOMITO · PAINEL › AVALIAÇÕES (ajuste 74)
    --------------------------------------------------------------------------
    O que os clientes acharam dos pedidos (estrelas + comentário/sugestão).
      1. Números: nota média, quantas avaliações, satisfeitos e quantos avaliam

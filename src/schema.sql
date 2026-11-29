@@ -127,7 +127,7 @@ UPDATE comandas SET dados = dados || jsonb_build_object('palavra', (ARRAY['fome'
 UPDATE comandas SET dados = dados || jsonb_build_object('abertaPor', CASE WHEN dados->'rodadas'->0->>'por' = 'qr' THEN 'qr' ELSE 'equipe' END)
  WHERE aberta AND NOT (dados ? 'abertaPor');
 
--- Avaliações dos pedidos (ajuste 70): uma por pedido, depois de entregue ou retirado.
+-- Avaliações dos pedidos (ajuste 74): uma por pedido, depois de entregue ou retirado.
 -- itens: [{ id, nome, nota }] (nota do produto é opcional; sem ela vale a nota do pedido).
 -- oculta: o administrador tirou o comentário do cardápio (continua no painel).
 CREATE TABLE IF NOT EXISTS avaliacoes (

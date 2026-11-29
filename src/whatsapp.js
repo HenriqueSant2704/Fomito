@@ -180,7 +180,7 @@ const moeda = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', curr
 const montar = (texto, dados) => texto.replace(/\{(\w+)\}/g, (_, k) => dados[k] ?? `{${k}}`);
 
 /**
- * Convite para avaliar (ajuste 70): vai no fim da mensagem de "Entregue" e de "Retirado",
+ * Convite para avaliar (ajuste 74): vai no fim da mensagem de "Entregue" e de "Retirado",
  * com o link que abre direto o pedido do cliente. Desliga em Configurações → WhatsApp.
  */
 function conviteAvaliar(pedido, tipo) {
