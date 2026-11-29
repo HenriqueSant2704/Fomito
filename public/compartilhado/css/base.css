@@ -455,3 +455,32 @@ button, a, label, select, input, textarea, [data-ir], [data-produto] { touch-act
 .estrelas--g svg { width: 26px; height: 26px; }
 .estrelas__vazia { fill: var(--borda-forte); }
 .estrelas__cheia { fill: #F5A524; }
+
+/* ---------- O que o cliente mudou no item (painel e garçom) ----------
+   Adicional = verde com "+", ingrediente tirado = vermelho com "−", observação = balão âmbar.
+   Mesma família visual do selo do tipo do pedido (pílula fina com borda). */
+.ajustes { display: flex; flex-direction: column; gap: 5px; margin-top: 5px; }
+.ajustes__chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.ajuste {
+  --cor: var(--verde-escuro); --cor-fundo: var(--verde-claro); --cor-borda: #C6EBD3;
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
+  padding: 2px 8px 2px 5px; border-radius: var(--raio-pill);
+  font-size: 12px; font-weight: 600; line-height: 1.4; white-space: nowrap;
+  color: var(--cor); background: var(--cor-fundo); border: 1px solid var(--cor-borda);
+}
+.ajuste .ic { width: 12px; height: 12px; stroke-width: 2.6; flex: none; }
+.ajuste b { font-weight: 700; }
+.ajuste--sem { --cor: var(--vermelho-escuro); --cor-fundo: var(--vermelho-claro); --cor-borda: #F6CDCD; font-weight: 500; }
+.ajuste__preco { font-weight: 500; opacity: .8; margin-left: 2px; font-variant-numeric: tabular-nums; }
+.ajuste__preco::before { content: "·"; margin-right: 4px; }
+.ajuste-obs {
+  display: flex; gap: 6px; align-items: flex-start;
+  padding: 5px 9px; border-radius: var(--raio-sm);
+  background: var(--amarelo-claro); border-left: 3px solid #E9B949;
+  color: #7A4A06; font-size: 12.5px; line-height: 1.45; font-style: italic; overflow-wrap: anywhere;
+}
+.ajuste-obs .ic { width: 13px; height: 13px; margin-top: 2px; flex: none; color: var(--amarelo-escuro); }
+.ajuste-obs__rotulo { display: block; font-style: normal; font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--amarelo-escuro); margin-bottom: 1px; }
+.ajustes--completo { gap: 6px; margin-top: 6px; }
+.ajustes--completo .ajuste { font-size: 12.5px; padding: 3px 10px 3px 6px; }
+.ajustes--completo .ajuste-obs { padding: 7px 11px; font-size: 13px; }

@@ -28,7 +28,7 @@ function cardRodada({ c, r, i }) {
       <div class="entre"><span class="forte">${cmd.mesaTexto(c.mesa)}</span><span class="pequeno fraco">${i + 1}º pedido · ${cmd.hora(r.hora)}</span></div>
       <div class="entre pedido__cliente"><span class="forte">${cmd.esc(c.nome || "Comanda")}</span>${seloTipo("local")}</div>
       <span class="quem-pediu pequeno">${icone(r.por === "qr" ? "grade" : "usuario", "ic--sm")}${r.por === "qr" ? `Pedido de <b>${cmd.esc(r.nome || "cliente")}</b> pelo QR da mesa` : `Lançado por <b>${cmd.esc(r.quem || "garçom")}</b>`}</span>
-      <div class="pedido__itens">${r.itens.map((it) => `${it.qtd}× ${it.nome || Fomito.produto(it.id).nome}${it.obs ? `<br><span class="fraco">Obs.: ${it.obs}</span>` : ""}`).join("<br>")}</div>
+      <div class="pedido__itens">${r.itens.map((it) => `<div class="pedido__item"><span class="pedido__item-nome"><b class="num">${it.qtd}×</b> ${cmd.esc(it.nome || Fomito.produto(it.id).nome)}</span>${Fomito.ajustesItemHtml(it)}</div>`).join("")}</div>
       <div class="pedido__pag">${icone("mesa", "ic--sm")}<span>Comanda aberta: ${moeda(cmd.total(c))} até agora${c.pediuConta ? "<br><b>Pediu a conta</b>" : ""}</span></div>
       ${r.status === "pronto" ? `<div class="pedido__situacao pedido__situacao--pronto">${icone("relogio", "ic--sm")}<span>Aguardando o garçom servir</span></div>` : ""}
       <div class="entre"><span class="preco">${moeda(cmd.totalRodada(r))}</span>
@@ -128,7 +128,6 @@ function abrirRodada(mesa, i) {
   const r = c?.rodadas[i];
   if (!r) return;
   const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
-  const extras = (it) => Fomito.todosAdicionaisDo(Fomito.produto(it.id)).filter((a) => it.extras?.includes(a.id));
   const etapas = [["recebido", "Pedido recebido", r.hora], ["chama", "Aceito e em preparo", r.preparoEm], ["sino", "Pronto · garçom avisado", r.prontoEm], ["check", "Servido na mesa", r.servidoEm]];
   const passo = ["recebido", "preparo", "pronto", "servido"].indexOf(r.status);
   const acao = acaoDaRodada[r.status];
@@ -158,8 +157,7 @@ function abrirRodada(mesa, i) {
               ${prod ? Fomito.foto(prod, 40) : ""}
               <div class="pilha" style="gap:1px;flex:1;min-width:0">
                 <span class="forte">${it.qtd}× ${esc(it.nome || prod?.nome || "Item")}</span>
-                ${extras(it).map((a) => `<span class="pequeno suave">+ ${a.nome}</span>`).join("")}
-                ${it.obs ? `<span class="pequeno obs">Obs.: ${esc(it.obs)}</span>` : ""}
+                ${Fomito.ajustesItemHtml(it, { completo: true })}
               </div>
               <span class="num">${moeda(cmd.precoItem(it))}</span>
             </div>`;
@@ -317,10 +315,6 @@ function abrirComandaFechada(numero, comanda, movimentosDoDia) {
   const nomeForma = { ...Object.fromEntries(dados.formasPagamento.map((x) => [x.id, x.nome])), convenio: "Convênio" };
   const nomeItem = (it) => it.nome || Fomito.produto(it.id)?.nome || "Item";
   const valorItem = (it) => (it.preco != null ? it.preco * it.qtd : cmd.precoItem(it));
-  const extrasItem = (it) => {
-    const cat = Fomito.produto(it.id)?.cat;
-    return Fomito.todosAdicionaisDo(Fomito.produto(it.id)).filter((a) => it.extras?.includes(a.id)).map((a) => a.nome);
-  };
   /* Pagamentos: se o caixa ainda está aberto, vale o que está nele (já com as correções) */
   const movs = (movimentosDoDia || (comanda ? [] : Fomito.caixa.aberto()?.movimentos) || []).filter((m) => m.tipo === "comanda" && (m.comanda === numero || String(m.ref || "").endsWith(`comanda #${numero}`)));
   const pagamentos = movs.length ? movs : (f.pagamentos || []);
@@ -350,8 +344,7 @@ function abrirComandaFechada(numero, comanda, movimentosDoDia) {
           <div class="detalhe-rodada">
             <div class="entre pequeno"><span class="forte">${i + 1}º pedido · ${cmd.hora(r.hora)}</span><span class="fraco">${r.por === "qr" ? `Pedido de <b>${cmd.esc(r.nome || "cliente")}</b> pelo QR` : (r.quem ? `Lançado por ${cmd.esc(r.quem)}` : "Garçom")}</span></div>
             ${r.itens.map((it) => {
-              const ex = extrasItem(it);
-              return `<div class="entre pequeno"><span>${it.qtd}× ${nomeItem(it)}${ex.length ? `<br><span class="fraco">+ ${ex.join(", ")}</span>` : ""}${it.obs ? `<br><span class="fraco">Obs.: ${it.obs}</span>` : ""}</span><span class="num">${moeda(valorItem(it))}</span></div>`;
+              return `<div class="entre pequeno" style="align-items:flex-start"><span style="min-width:0">${it.qtd}× ${nomeItem(it)}${Fomito.ajustesItemHtml(it)}</span><span class="num">${moeda(valorItem(it))}</span></div>`;
             }).join("")}
           </div>`).join("")}</div>
         <div class="entre"><span class="forte">Total</span><span class="preco">${moeda(f.total)}</span></div>

@@ -231,3 +231,37 @@ Fomito.linkMapa = (loja) => {
   document.addEventListener("input", (e) => { if (e.target.matches?.(DOC)) aplicar(e.target); }, true);
   document.addEventListener("focusin", (e) => { if (e.target.matches?.(DOC)) aplicar(e.target); });
 })();
+
+/* ---------- O que o cliente mudou em cada item: adicionais, ingredientes tirados e observação ----------
+   Aceita o item do pedido ([id, qtd, extras, obs, preço, nome, sem]) ou o da mesa ({ id, extras, obs, sem }).
+   O servidor junta o que foi tirado no começo da observação ("SEM cebola, SEM tomate · bem passada"),
+   porque a observação já aparece em todo lugar. Aqui separa de novo, para cada coisa ter o seu destaque. */
+Fomito.ajustesDoItem = (item) => {
+  const [id, , extras = [], obsBruta = "", , , semGuardado] = Array.isArray(item)
+    ? item : [item.id, item.qtd, item.extras, item.obs, null, null, item.sem];
+  const adicionais = Fomito.todosAdicionaisDo(Fomito.produto(id)).filter((a) => (extras || []).includes(a.id));
+  let partes = String(obsBruta || "").split(" · ");
+  let sem = [];
+  const primeira = partes[0].split(", ");
+  if (partes[0] && primeira.every((x) => /^SEM /.test(x))) { sem = primeira.map((x) => x.slice(4)); partes = partes.slice(1); }
+  if (Array.isArray(semGuardado) && semGuardado.length) sem = semGuardado.map((x) => String(x).toLowerCase());
+  return { adicionais, sem, obs: partes.join(" · ").trim() };
+};
+
+/**
+ * Adicionais (+ verde), ingredientes tirados (Sem, vermelho) e observação do cliente (balão âmbar)
+ * de um item, no mesmo desenho no painel e no garçom. "completo" (detalhe) mostra o preço de cada adicional.
+ */
+Fomito.ajustesItemHtml = (item, { completo = false } = {}) => {
+  const { adicionais, sem, obs } = Fomito.ajustesDoItem(item);
+  if (!adicionais.length && !sem.length && !obs) return "";
+  const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const chips = [
+    ...adicionais.map((a) => `<span class="ajuste ajuste--mais" title="Adicional">${Fomito.icone("mais", "ic--sm")}${esc(a.nome)}${completo && a.preco ? `<span class="ajuste__preco">${Fomito.moeda(a.preco)}</span>` : ""}</span>`),
+    ...sem.map((x) => `<span class="ajuste ajuste--sem" title="Ingrediente retirado">${Fomito.icone("menos", "ic--sm")}<span>Sem <b>${esc(x)}</b></span></span>`),
+  ].join("");
+  return `<div class="ajustes${completo ? " ajustes--completo" : ""}">
+    ${chips ? `<div class="ajustes__chips">${chips}</div>` : ""}
+    ${obs ? `<div class="ajuste-obs" title="Observação do cliente">${Fomito.icone("balao", "ic--sm")}<span>${completo ? `<span class="ajuste-obs__rotulo">Observação</span>` : ""}${esc(obs)}</span></div>` : ""}
+  </div>`;
+};
