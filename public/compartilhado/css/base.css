@@ -248,6 +248,7 @@ a.btn, a.btn:hover { text-decoration: none; }
   font-weight: 600; font-size: 14px; box-shadow: 0 12px 32px rgba(27, 21, 48, .18);
   display: flex; align-items: center; gap: 10px; white-space: nowrap;
   animation: descerToast .28s cubic-bezier(.2,.9,.3,1.2) both;
+  pointer-events: none; /* nunca segura o toque: o botão que estiver embaixo continua funcionando */
 }
 .toast .ic { color: var(--verde-escuro, #15803D); flex: none; }
 

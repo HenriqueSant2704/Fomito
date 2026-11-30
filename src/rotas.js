@@ -379,6 +379,8 @@ r.get('/caixa/fechamentos/:id', balcao, ok((req) => s.fechamentoCompleto(Number(
 r.post('/caixa/fechar', balcao, ok((req) => s.fecharCaixa(req.body, nome(req))));
 
 /* ---------- Estoque (ajuste 80): administrador e atendente. Excluir e cancelar compra, só o administrador. ---------- */
+/* Sem o módulo de estoque (Produção do cliente): as rotas do estoque não existem */
+r.use('/estoque', (req, res, next) => (loja.estoqueLigado() ? next() : ok(() => falhar(404, 'O estoque não está ligado neste sistema.'))(req, res, next)));
 r.get('/estoque/itens', balcao, ok(() => estoque.listarItens()));
 r.post('/estoque/itens', balcao, ok((req) => estoque.criarItem(req.body || {}, nome(req))));
 r.put('/estoque/itens/:id', balcao, ok((req) => estoque.editarItem(req.params.id, req.body || {})));

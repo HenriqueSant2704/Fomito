@@ -23,7 +23,7 @@ const ehAdmin = usuarioLogado.perfil === "admin";
 /* O atendente cuida dos pedidos, das comandas, do caixa e dos clientes.
    Não vê a Visão geral (faturamento), o Cardápio e as Configurações, e só olha a Equipe. */
 const SECOES_ATENDENTE = ["pedidos", "comandas", "caixa", "estoque", "clientes", "avaliacoes", "convenios", "equipe"];
-const podeVer = (secao) => ehAdmin || SECOES_ATENDENTE.includes(secao);
+const podeVer = (secao) => (secao !== "estoque" || estoqueLigado()) && (ehAdmin || SECOES_ATENDENTE.includes(secao));
 const iniciais = (nome) => nome.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
 
 /* ---------- 1. DADOS ----------
@@ -1666,7 +1666,7 @@ function desenharAvisos() {
   painelAvisos.innerHTML = `
     <div class="avisos-painel__topo"><h3>Avisos</h3><span class="pequeno fraco">${avisos.length ? `${avisos.length} pedindo atenção` : ""}</span></div>
     ${avisos.map((a, i) => `<button class="aviso-item aviso-item--${a.tipo}" data-aviso="${i}"><span class="aviso-item__icone">${icone(a.icone)}</span><span class="aviso-item__texto"><b>${a.titulo.replace(/</g, "&lt;")}</b><span class="suave">${a.texto.replace(/</g, "&lt;")}</span></span></button>`).join("")
-      || `<div class="avisos-vazio">${icone("check")}<span>Nada pedindo atenção agora.<br>Pedidos novos e estoque baixo aparecem aqui.</span></div>`}`;
+      || `<div class="avisos-vazio">${icone("check")}<span>Nada pedindo atenção agora.<br>${estoqueLigado() ? "Pedidos novos e estoque baixo aparecem aqui." : "Pedidos novos e mesas pedindo a conta aparecem aqui."}</span></div>`}`;
   painelAvisos.onclick = (e) => {
     const b = e.target.closest("[data-aviso]");
     if (!b) return;
@@ -1742,6 +1742,7 @@ renderAvisoTurno();
 document.addEventListener("fomito:loja", () => { atualizarStatusLoja(); atualizarMenuLoja(); $("#logo").innerHTML = Fomito.logo(true); });
 /* Menu: o atendente só vê as seções dele */
 $$(".menu__item[data-secao]").forEach((b) => { b.hidden = !podeVer(b.dataset.secao); });
+if (!estoqueLigado()) $("#btnAvisos").title = "Avisos: pedidos novos e mesas pedindo a conta";
 abrirSecao(new URLSearchParams(location.search).get("secao") || (ehAdmin ? "dashboard" : "pedidos"));
 
 /* Palavra da notinha: Enter só termina a edição (a palavra fica numa linha) */

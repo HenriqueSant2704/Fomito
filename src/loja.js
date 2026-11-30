@@ -50,7 +50,7 @@ async function carregar() {
     if (restantes) await gravar(restantes);
   }
   /* Ajuste 83: estoque do 3 Irmãos montado pelo cardápio (uma vez; depois da migração da ficha abaixo) */
-  const comEstoque = process.env.MODO_DEMO !== '1';
+  const comEstoque = process.env.MODO_DEMO !== '1' && estoqueLigado();
   /* Estoque (ajuste 80): os ingredientes que eram só texto viram linhas da ficha técnica,
      com a mesma etiqueta para o cliente, esperando ser ligadas a um item do estoque */
   if (atual.cardapio.produtos.some((p) => !Array.isArray(p.ficha))) {
@@ -67,6 +67,15 @@ async function carregar() {
   await garantirMesas(atual.cardapio.lanchonete.mesas);
   return atual;
 }
+
+/* Módulo de estoque (ajuste 87): a Produção do cliente vai SEM estoque, que fica só no Teste (decisão do Miguel, 30/11).
+   ESTOQUE=1 liga e ESTOQUE=0 desliga em qualquer servidor. Sem a variável: liga no Teste (prontito.onrender.com)
+   e no computador de desenvolvimento; em qualquer outro serviço do Render (a Produção) fica desligado. */
+const estoqueLigado = () => (process.env.ESTOQUE
+  ? process.env.ESTOQUE === '1'
+  : !process.env.RENDER || process.env.RENDER_EXTERNAL_HOSTNAME === 'prontito.onrender.com');
+/* Baixa automática pela ficha: só com o módulo ligado e o modo Automático escolhido */
+const baixaAutomatica = () => estoqueLigado() && atual?.config?.estoque?.automatico === true;
 
 /* Ficha técnica de uma linha: item do estoque, quanto vai, a etiqueta que o cliente vê,
    se aparece no cardápio e se o cliente pode tirar */
@@ -203,7 +212,7 @@ function configPublica(config) {
   const { marca, impressao, som } = config;
   /* O exemplo da prévia da notinha pode ter dados de um cliente de verdade ("Usar o último pedido real"): fica só com o administrador */
   const { pedidoTeste: _exemplo, ...imp } = impressao || {};
-  return { marca, impressao: imp, som, estoque: { automatico: config.estoque?.automatico === true } };
+  return { marca, impressao: imp, som, estoque: { automatico: config.estoque?.automatico === true, ligado: estoqueLigado() } };
 }
 
 /* ---------- Cardápio ---------- */
@@ -308,4 +317,4 @@ function funcionamento(l = atual?.cardapio?.lanchonete || {}, agora = new Date()
   return { aberta: !pausada && noHorario, pausada, foraDoHorario: !noHorario, abreEm };
 }
 
-module.exports = { cardapioPublico, funcionamento, carregar, obter, salvarConfig, salvarCardapio, definirAberta, definirMesas, marcarWhatsApp, configPublica, mesas, mesaDoCodigo, mesclar };
+module.exports = { estoqueLigado, baixaAutomatica, cardapioPublico, funcionamento, carregar, obter, salvarConfig, salvarCardapio, definirAberta, definirMesas, marcarWhatsApp, configPublica, mesas, mesaDoCodigo, mesclar };

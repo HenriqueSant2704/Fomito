@@ -40,7 +40,7 @@ function abaProdutos() {
   const cats = [{ id: "todas", nome: "Todos" }, ...dados.categorias];
   const conta = (id) => dados.produtos.filter((p) => id === "todas" || p.cat === id).length;
   const termo = Fomito.paraBusca(cardapio.busca);
-  const incompletas = dados.produtos.filter((p) => situacaoFicha(p) !== "completa").length;
+  const incompletas = estoqueLigado() ? dados.produtos.filter((p) => situacaoFicha(p) !== "completa").length : 0; // sem estoque (Produção) não existe ficha incompleta
   if (!incompletas) cardapio.filtroFicha = false;
   const lista = dados.produtos.filter((p) => (cardapio.filtro === "todas" || p.cat === cardapio.filtro) && Fomito.paraBusca(`${p.nome} ${p.desc || ""}`).includes(termo)
     && (!cardapio.filtroFicha || situacaoFicha(p) !== "completa"));
@@ -54,7 +54,7 @@ function abaProdutos() {
     </div>
     <div class="card painel-card tabela-rolagem">
       <table class="tabela">
-        <thead><tr><th>Produto</th><th>Categoria</th><th>Ficha técnica</th><th>Adicionais</th><th class="dir">Preço</th><th>Disponível</th><th></th></tr></thead>
+        <thead><tr><th>Produto</th><th>Categoria</th><th>${estoqueLigado() ? "Ficha técnica" : "Ingredientes"}</th><th>Adicionais</th><th class="dir">Preço</th><th>Disponível</th><th></th></tr></thead>
         <tbody>
           ${lista.map((p) => `
             <tr class="linha-clicavel" data-editar-produto="${p.id}">
@@ -73,6 +73,7 @@ function abaProdutos() {
 
 /* Selo da ficha técnica na lista: completa (dá baixa de tudo), incompleta ou sem ficha */
 function seloFicha(p) {
+  if (!estoqueLigado()) { const n = (p.ficha || []).length; return n ? `<span class="pequeno suave">${n} ${n === 1 ? "ingrediente" : "ingredientes"}</span>` : `<span class="pequeno fraco">-</span>`; }
   const s = situacaoFicha(p);
   if (s === "completa") return `<span class="tag tag--verde tag-ficha">Completa · ${(p.ficha || []).length}</span>`;
   if (s === "vazia") return `<span class="tag tag--cinza tag-ficha">Sem ficha</span>`;
@@ -116,13 +117,13 @@ function abaCategorias() {
 
 function abaAdicionais() {
   return `
-    <p class="suave pequeno">Adicionais são os extras que o cliente marca no detalhe do produto (ex.: bacon extra). Cada categoria tem a sua lista. No cadastro do produto dá para desmarcar os que ele não oferece. Toque em ${icone("estoque", "ic--sm")} para dizer o que cada adicional gasta do estoque (ex.: Bacon = 30 g de bacon).</p>
+    <p class="suave pequeno">Adicionais são os extras que o cliente marca no detalhe do produto (ex.: bacon extra). Cada categoria tem a sua lista. No cadastro do produto dá para desmarcar os que ele não oferece.${estoqueLigado() ? ` Toque em ${icone("estoque", "ic--sm")} para dizer o que cada adicional gasta do estoque (ex.: Bacon = 30 g de bacon).` : ""}</p>
     <div class="grade-adicionais">
       ${dados.categorias.map((c) => `
         <div class="card painel-card">
           <div class="painel-card__topo"><h3 class="linha" style="gap:8px">${icone(c.icone || "cardapio", "ic--sm")}${c.nome}</h3><button class="btn btn--contorno btn--sm" data-novo-adicional="${c.id}">${icone("mais", "ic--sm")} Adicional</button></div>
           ${(dados.adicionais[c.id] || []).map((a) => `
-            <div class="config-pag"><span class="pilha" style="gap:1px"><span>${a.nome}</span>${adicionalNoEstoque(a)}</span><span class="linha" style="gap:8px"><span class="num suave">+ ${moeda(a.preco)}</span><button class="btn-icone" data-estoque-adicional="${c.id},${a.id}" aria-label="Ligar ${a.nome} ao estoque" title="O que este adicional gasta do estoque">${icone("estoque", "ic--sm")}</button><button class="btn-icone" data-remover-adicional="${c.id},${a.id}" aria-label="Remover ${a.nome}">${icone("lixo", "ic--sm")}</button></span></div>`).join("")
+            <div class="config-pag"><span class="pilha" style="gap:1px"><span>${a.nome}</span>${estoqueLigado() ? adicionalNoEstoque(a) : ""}</span><span class="linha" style="gap:8px"><span class="num suave">+ ${moeda(a.preco)}</span>${estoqueLigado() ? `<button class="btn-icone" data-estoque-adicional="${c.id},${a.id}" aria-label="Ligar ${a.nome} ao estoque" title="O que este adicional gasta do estoque">${icone("estoque", "ic--sm")}</button>` : ""}<button class="btn-icone" data-remover-adicional="${c.id},${a.id}" aria-label="Remover ${a.nome}">${icone("lixo", "ic--sm")}</button></span></div>`).join("")
             || `<p class="pequeno fraco">Nenhum adicional nesta categoria.</p>`}
         </div>`).join("")}
     </div>`;
@@ -298,6 +299,7 @@ function editorProduto() {
    Tirou ("sem cebola")? Aquele ingrediente não sai do estoque. */
 function cartaoFicha() {
   const p = cardapio.produto;
+  if (!estoqueLigado()) return cartaoIngredientes(p);
   const itens = estItens();
   const faltando = p.ficha.filter((l) => !(l.item && l.qtd > 0)).length;
   return `
@@ -337,6 +339,29 @@ function linhaFicha(l, i) {
       </div>
       <button class="btn-icone btn-icone--sm" data-tirar-ficha="${i}" aria-label="Tirar ingrediente" title="Tirar">${icone("lixo", "ic--sm")}</button>
     </div>`;
+}
+
+/* Sem o módulo de estoque (Produção, ajuste 87): a ficha é só a lista de ingredientes que o cliente vê,
+   digitados à mão, com Aparece e Pode tirar. Sem quantidade, custo ou baixa. */
+function cartaoIngredientes(p) {
+  return `
+    <div class="painel-card__topo">
+      <div class="pilha" style="gap:2px"><h3>Ingredientes</h3><span class="pequeno suave">O que vai no produto. Aparecem no cardápio e o cliente pode tocar para tirar (ex.: sem cebola).</span></div>
+      <button class="btn btn--contorno btn--sm" data-linha-ficha>${icone("mais", "ic--sm")} Ingrediente</button>
+    </div>
+    ${p.ficha.length ? `
+      <div class="ficha ficha--simples">
+        <div class="ficha__linha ficha__linha--titulo"><span>Ingrediente</span><span>Para o cliente</span><span></span></div>
+        ${p.ficha.map((l, i) => `
+          <div class="ficha__linha" data-ficha="${i}">
+            <input class="input" data-ficha-campo="rotulo" value="${estEsc(l.rotulo || "")}" maxlength="60" placeholder="Ex.: Cebola" aria-label="Ingrediente">
+            <div class="ficha__opcoes">
+              <label title="Aparece nas etiquetas do produto no cardápio"><input type="checkbox" data-ficha-check="mostra" ${l.mostra !== false ? "checked" : ""}> Aparece</label>
+              <label title="O cliente pode tocar para tirar (ex.: sem cebola)"><input type="checkbox" data-ficha-check="tira" ${l.tira !== false ? "checked" : ""} ${l.mostra === false ? "disabled" : ""}> Pode tirar</label>
+            </div>
+            <button class="btn-icone btn-icone--sm" data-tirar-ficha="${i}" aria-label="Tirar ingrediente" title="Tirar">${icone("lixo", "ic--sm")}</button>
+          </div>`).join("")}
+      </div>` : `<p class="pequeno fraco">Nenhum ingrediente. Toque em “Ingrediente” para adicionar.</p>`}`;
 }
 
 /* Custo do produto pela ficha (custo médio das compras) e a margem sobre o preço */
@@ -417,7 +442,7 @@ async function salvarProduto() {
   p.ficha.forEach((l) => { if (l.item) l.rotulo = estItem(l.item)?.nome || l.rotulo; });
   p.ingredientes = [...new Set(p.ficha.filter((l) => l.mostra !== false && l.rotulo).map((l) => l.rotulo))];
   p.fixos = [...new Set(p.ficha.filter((l) => l.mostra !== false && l.tira === false && l.rotulo).map((l) => l.rotulo))];
-  if (semQtd) setTimeout(() => toast(`${semQtd} ingrediente(s) sem a quantidade: não baixam do estoque até completar`, "info"), 600);
+  if (semQtd && estoqueLigado()) setTimeout(() => toast(`${semQtd} ingrediente(s) sem a quantidade: não baixam do estoque até completar`, "info"), 600);
   /* Sem foto fica sem foto: o cardápio mostra o fundo provisório até o restaurante colocar uma */
   const { entrega, local, ...produto } = p;
   if (produto.id) Object.assign(Fomito.produto(produto.id), produto);
@@ -443,7 +468,8 @@ document.addEventListener("click", async (e) => {
   if (alvo("[data-linha-ficha]")) {
     cardapio.produto.ficha.push({ item: null, qtd: null, rotulo: "", mostra: true, tira: true });
     atualizarFicha();
-    return $(`[data-ficha="${cardapio.produto.ficha.length - 1}"] .sel__botao`)?.click();
+    const nova = $(`[data-ficha="${cardapio.produto.ficha.length - 1}"]`);
+    return estoqueLigado() ? $(".sel__botao", nova)?.click() : $('[data-ficha-campo="rotulo"]', nova)?.focus();
   }
   if (alvo("[data-tirar-ficha]")) { cardapio.produto.ficha.splice(Number(alvo("[data-tirar-ficha]").dataset.tirarFicha), 1); return atualizarFicha(); }
   if (alvo("[data-novo-produto]")) return abrirEditor(null);
@@ -567,8 +593,8 @@ document.addEventListener("input", (e) => {
   if (linhaF && (t.dataset.fichaCampo === "qtd" || t.dataset.fichaCampo === "rotulo")) {
     const l = p.ficha[Number(linhaF.dataset.ficha)];
     if (t.dataset.fichaCampo === "qtd") { const q = estNum(t.value); l.qtd = q > 0 ? q : null; linhaF.classList.toggle("ficha__linha--aviso", !(l.item && l.qtd > 0)); }
-    else l.rotulo = t.value;
-    $("#custoFicha").innerHTML = custoFicha();
+    else { l.rotulo = t.value; if (!estoqueLigado()) { l.item = null; l.qtd = null; } } // sem estoque: o nome digitado é o ingrediente
+    if ($("#custoFicha")) $("#custoFicha").innerHTML = custoFicha();
   }
   if (t.dataset.campo === "preco" && $("#custoFicha")) $("#custoFicha").innerHTML = custoFicha();
   atualizarPrevia();

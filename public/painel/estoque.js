@@ -102,6 +102,9 @@ const precisaRepor = () => estItens().filter((i) => i.situacao === "acabou" || i
 /* ---------- 2. ABAS ---------- */
 /* Ajuste 84: como o estoque sai. false = manual (retirada do dia); true = automático pela ficha técnica */
 const estoqueAuto = () => Fomito.config.ler().estoque?.automatico === true;
+/* Ajuste 87: a Produção do cliente roda SEM o módulo de estoque (o servidor diz em config.estoque.ligado).
+   Desligado: some o menu Estoque, os avisos de estoque e a ficha técnica vira só a lista de ingredientes. */
+const estoqueLigado = () => Fomito.config.ler().estoque?.ligado !== false;
 
 function renderEstoque() {
   const secao = secaoEstoque();

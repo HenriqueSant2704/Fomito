@@ -236,7 +236,7 @@ async function estado(req, res) {
   r.cliente = req.cliente ? clienteParaTela(req.cliente, req.cliente.expiraEm) : null;
 
   if (String(req.query.v) !== String(atual.versao)) {
-    r.config = u?.perfil === 'admin' ? atual.config : loja.configPublica(atual.config);
+    r.config = u?.perfil === 'admin' ? { ...atual.config, estoque: { ...(atual.config.estoque || {}), ligado: loja.estoqueLigado() } } : loja.configPublica(atual.config);
     r.cardapio = u?.perfil === 'admin' ? atual.cardapio : loja.cardapioPublico(); // a ficha técnica fica só com o administrador
   }
   r.maisPedidos = await maisPedidos();
@@ -321,7 +321,7 @@ async function estado(req, res) {
   const { rows: usuarios } = await db.query("SELECT nome, usuario, perfil FROM usuarios ORDER BY perfil = 'admin' DESC, nome");
   r.usuarios = usuarios;
   r.mesas = await loja.mesas();
-  r.estoque = await estoque.listarItens(); // itens do estoque: avisos de estoque baixo, venda rápida e a página Estoque
+  r.estoque = loja.estoqueLigado() ? await estoque.listarItens() : []; // sem o módulo (Produção): nada de estoque nas telas; itens do estoque: avisos de estoque baixo, venda rápida e a página Estoque
   if (u.perfil === 'admin') r.relatorio = await relatorio(atual.cardapio);
   res.json(r);
 }

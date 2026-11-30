@@ -1038,6 +1038,9 @@ button.tag { cursor: pointer; }
   .ficha__linha--titulo { display: none; }
 }
 .tag-ficha { white-space: nowrap; }
+/* Sem o módulo de estoque (ajuste 87): só o nome do ingrediente e as opções para o cliente */
+.ficha--simples .ficha__linha { grid-template-columns: minmax(0, 1fr) auto 32px; }
+@media (max-width: 900px) { .ficha--simples .ficha__linha { grid-template-columns: minmax(0, 1fr) auto 32px; } }
 .adicional-estoque { font-size: 12px; color: var(--texto-fraco); display: inline-flex; gap: 4px; align-items: center; }
 .adicional-estoque--falta { color: var(--amarelo-escuro); }
 
@@ -1081,3 +1084,10 @@ button.tag { cursor: pointer; }
   .clientes-busca { width: 100%; }
   .clientes-busca > * { flex: 1 1 140px; min-width: 0; }
 }
+
+/* Aviso rápido (toast) no computador: no canto de baixo, à esquerda da área do painel.
+   No topo ele cobria os botões e o X das janelas; aqui não fica por cima de nada que se toca. */
+@media (min-width: 761px) {
+  .toast { top: auto; bottom: 24px; left: calc(240px + 24px); transform: none; animation-name: subirToastCanto; }
+}
+@keyframes subirToastCanto { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }

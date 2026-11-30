@@ -24,6 +24,8 @@ Fomito.toast = (mensagem, icone = "check") => {
   el.innerHTML = `${Fomito.icone(icone, "ic--sm")}${mensagem}`;
   document.body.appendChild(el);
   setTimeout(() => el.remove(), 2600);
+  /* Tocou em qualquer lugar da tela: o aviso sai na hora (não fica na frente do que a pessoa vai usar) */
+  setTimeout(() => document.addEventListener("pointerdown", () => el.remove(), { once: true, capture: true }), 300);
 };
 
 /* Texto para busca: sem acento, maiúscula, traço, ponto ou espaço; "cheese" vira "x"
