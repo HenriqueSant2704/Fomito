@@ -115,6 +115,6 @@
     }
   },
   "estoque": {
-    "automatico": false
+    "automatico": true
   }
 }
