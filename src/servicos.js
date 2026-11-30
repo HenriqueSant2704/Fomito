@@ -964,7 +964,7 @@ async function buscarCliente(telefone) {
    A senha fica criptografada (bcrypt), como a da equipe. */
 const SENHA_MIN = 4;
 const ERROS_SENHA = 5;
-const errosSenha = new Map(); // celular → { n, ate }: senhas erradas seguidas (trava 15 min)
+/* Senhas erradas seguidas ficam no cadastro (clientes.erros_senha = { n, ate }): reiniciar o servidor não zera a trava */
 const lerSenha = (v) => {
   const senha = String(v ?? '');
   if (senha.length < SENHA_MIN) falhar(400, `A senha precisa ter pelo menos ${SENHA_MIN} caracteres.`);
@@ -982,7 +982,8 @@ async function conferirCelular(telefone) {
   const tel = telDoCliente(telefone);
   const { rows } = await db.query('SELECT nome, senha_hash FROM clientes WHERE telefone = $1', [tel]);
   if (!rows[0]) return { cadastrado: false };
-  return { cadastrado: true, nome: rows[0].nome, temSenha: !!rows[0].senha_hash };
+  /* Só o primeiro nome: quem digita um celular qualquer não descobre o nome completo do dono (o resto vem depois da senha) */
+  return { cadastrado: true, nome: String(rows[0].nome || '').trim().split(/\s+/)[0], temSenha: !!rows[0].senha_hash };
 }
 
 async function entrarCliente({ telefone, nome, senha }) {
@@ -991,14 +992,13 @@ async function entrarCliente({ telefone, nome, senha }) {
   const cli = rows[0];
   if (cli) {
     if (!cli.senha_hash) falhar(409, 'Primeiro acesso: crie sua senha com o código que mandamos no seu WhatsApp.');
-    const t = errosSenha.get(tel);
-    if (t && t.ate < Date.now()) errosSenha.delete(tel);
-    if ((errosSenha.get(tel)?.n || 0) >= ERROS_SENHA) falhar(429, 'Senha errada muitas vezes. Espere 15 minutos ou toque em "Esqueci minha senha".');
+    const t = cli.erros_senha?.ate > Date.now() ? cli.erros_senha : null; // trava vencida não conta mais
+    if ((t?.n || 0) >= ERROS_SENHA) falhar(429, 'Senha errada muitas vezes. Espere 15 minutos ou toque em "Esqueci minha senha".');
     if (!(await bcrypt.compare(String(senha ?? ''), cli.senha_hash))) {
-      errosSenha.set(tel, { n: (errosSenha.get(tel)?.n || 0) + 1, ate: Date.now() + 15 * 60 * 1000 });
+      await db.query('UPDATE clientes SET erros_senha = $2 WHERE telefone = $1', [tel, { n: (t?.n || 0) + 1, ate: Date.now() + 15 * 60 * 1000 }]);
       falhar(401, 'Senha incorreta. Confira e tente de novo.');
     }
-    errosSenha.delete(tel);
+    if (cli.erros_senha) await db.query('UPDATE clientes SET erros_senha = NULL WHERE telefone = $1', [tel]);
     return { cliente: cli, novo: false };
   }
   /* Celular novo: cadastro com nome + senha (vai para Clientes do painel) */
@@ -1037,8 +1037,7 @@ async function definirSenhaComCodigo({ telefone, codigo, senha }) {
     falhar(400, 'Código errado. Confira a mensagem no WhatsApp.');
   }
   codigosSenha.delete(tel);
-  errosSenha.delete(tel);
-  const { rows } = await db.query('UPDATE clientes SET senha_hash = $2 WHERE telefone = $1 RETURNING *', [tel, await bcrypt.hash(nova, 10)]);
+  const { rows } = await db.query('UPDATE clientes SET senha_hash = $2, erros_senha = NULL WHERE telefone = $1 RETURNING *', [tel, await bcrypt.hash(nova, 10)]);
   if (!rows[0]) falhar(404, 'Cadastro não encontrado.');
   return rows[0];
 }
@@ -1189,7 +1188,8 @@ async function movimentosConvenio(c, tel) {
       itens: (p.dados.itens || []).map((i) => `${i[1]}× ${i[5]}`) })),
     ...cmds.map((m) => ({ tipo: 'comanda', num: m.numero, em: new Date(m.fechada_em).getTime(), status: 'concluido',
       valor: arred(m.dados.pagamentos.filter((p) => p.forma === 'convenio' && p.telefone === tel).reduce((s, p) => s + p.valor, 0)),
-      descricao: `${mesaTexto(m.mesa)} · comanda #${m.numero}`,
+      /* Conta dividida: o cliente do convênio paga só a parte dele; os itens são da mesa toda */
+      descricao: `${mesaTexto(m.mesa)} · comanda #${m.numero}${m.dados.pagamentos.length > 1 ? ` · conta dividida (total da mesa R$ ${arred(m.dados.pagamentos.reduce((s, p) => s + p.valor, 0)).toFixed(2).replace('.', ',')})` : ''}`,
       itens: (m.dados.rodadas || []).flatMap((r) => r.itens.map((i) => `${i.qtd}× ${i.nome}`)) })),
   ].sort((a, b) => a.em - b.em);
   const pagos = pags.map((p) => ({ tipo: 'pagamento', id: p.id, em: new Date(p.em).getTime(), valor: Number(p.valor), forma: p.forma, por: p.por, obs: p.obs || '',

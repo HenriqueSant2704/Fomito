@@ -1648,9 +1648,9 @@ function pedirIdentificacao(motivo = "chegada") {
     let passo = "tel";
     let quem = null; // { nome, temSenha } do celular digitado
     const TEXTOS = {
-      senha: () => ({ titulo: `Olá, ${quem.nome.split(" ")[0]}!`, texto: `Que bom te ver de novo, ${comandas.esc(quem.nome)}. Digite sua senha para entrar.`, botao: "Entrar", rotulo: "Sua senha", ajuda: "", auto: "current-password" }),
+      senha: () => ({ titulo: `Olá, ${comandas.esc(quem.nome.split(" ")[0])}!`, texto: "Que bom te ver de novo. Digite sua senha para entrar.", botao: "Entrar", rotulo: "Sua senha", ajuda: "", auto: "current-password" }),
       novo: () => ({ titulo: "Vamos fazer seu cadastro rapidinho", texto: "É a sua primeira vez por aqui. Coloque seu nome e crie uma senha.", botao: "Criar cadastro e entrar", rotulo: "Crie uma senha", ajuda: "Pelo menos 4 caracteres. Você vai usar para entrar nas próximas vezes.", auto: "new-password" }),
-      codigo: () => ({ titulo: quem?.temSenha ? "Criar uma senha nova" : `Olá, ${quem.nome.split(" ")[0]}! Crie sua senha`, texto: `Mandamos um código de 4 números no WhatsApp ${clientes.formatarTelefone(tel.value)}. Digite o código e a senha que você quer usar.`, botao: "Salvar senha e entrar", rotulo: "Senha nova", ajuda: "Pelo menos 4 caracteres.", auto: "new-password" }),
+      codigo: () => ({ titulo: quem?.temSenha ? "Criar uma senha nova" : `Olá, ${comandas.esc(quem.nome.split(" ")[0])}! Crie sua senha`, texto: `Mandamos um código de 4 números no WhatsApp ${clientes.formatarTelefone(tel.value)}. Digite o código e a senha que você quer usar.`, botao: "Salvar senha e entrar", rotulo: "Senha nova", ajuda: "Pelo menos 4 caracteres.", auto: "new-password" }),
     };
     const irPasso = (novo) => {
       passo = novo;

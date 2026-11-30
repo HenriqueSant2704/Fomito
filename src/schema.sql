@@ -122,6 +122,8 @@ CREATE INDEX IF NOT EXISTS pedidos_telefone ON pedidos (telefone);
 
 -- Senha do cliente do cardápio (ajuste 72): entra com celular + senha (criptografada, bcrypt)
 ALTER TABLE clientes ADD COLUMN IF NOT EXISTS senha_hash text;
+-- Senhas erradas seguidas do cliente (5 travam 15 min): no banco, para reiniciar o servidor não zerar a contagem
+ALTER TABLE clientes ADD COLUMN IF NOT EXISTS erros_senha jsonb;
 
 -- Palavra-chave da comanda (ajuste 65): as comandas que já estavam abertas ganham uma palavra
 UPDATE comandas SET dados = dados || jsonb_build_object('palavra', (ARRAY['fome','lanche','comida','sabor','queijo','batata','molho','chapa','brasa','doce','suco','milho','pipoca','festa','amigo','feliz'])[1 + floor(random() * 16)::int])

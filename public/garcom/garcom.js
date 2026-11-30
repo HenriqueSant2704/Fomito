@@ -449,7 +449,12 @@ function abrirFechamento(mesa) {
   const pago = () => arred(conta.pagamentos.reduce((s, p) => s + p.valor, 0));
   const restante = () => arred(totalFinal() - pago());
   /* Valor desta forma: o que o garçom digitou ou, por padrão, o que falta (ou a parte de cada pessoa) */
-  const valorAtual = () => conta.valor !== "" ? numero(conta.valor) : arred(Math.min(restante(), conta.pessoas > 1 ? totalFinal() / conta.pessoas : restante()));
+  const valorAtual = () => {
+    if (conta.valor !== "") return numero(conta.valor);
+    const parte = conta.pessoas > 1 ? arred(totalFinal() / conta.pessoas) : restante();
+    /* Última pessoa paga o que falta (R$ 40,00 em 3 = 13,33 + 13,33 + 13,34), sem sobrar 1 centavo para uma 4ª forma */
+    return restante() - parte < conta.pessoas * 0.01 ? restante() : Math.min(restante(), parte);
+  };
   const caixaAberto = () => !!Fomito.caixa.aberto();
   /* Convênio: o garçom escolhe o cliente conveniado (a parte dele vai para a conta do convênio) */
   let conveniados = [];

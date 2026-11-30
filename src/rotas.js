@@ -39,7 +39,16 @@ const porAparelhoPedidos = limitador(15, 60 * 60 * 1000);
 const porRedePedidos = limitador(300, 60 * 60 * 1000);
 const porAparelhoClientes = limitador(40, 60 * 60 * 1000);
 const porRedeClientes = limitador(600, 60 * 60 * 1000);
-const limitePedidos = (req) => { porAparelhoPedidos(dispositivoDe(req) || req.ip); porRedePedidos(req.ip); };
+/* Reforço: a identificação do aparelho vem do próprio navegador e pode ser trocada. Por isso, com a conta
+   aberta (entrega e retirada sempre pedem a conta), o limite também conta pela CONTA (celular), que não muda
+   sem criar outra conta; e criar conta nova tem limite por rede (10 por hora no mesmo Wi-Fi/4G). */
+const porContaPedidos = limitador(15, 60 * 60 * 1000);
+const novasContasPorRede = limitador(10, 60 * 60 * 1000);
+const limitePedidos = (req) => {
+  if (req.cliente?.telefone) porContaPedidos(req.cliente.telefone);
+  porAparelhoPedidos(dispositivoDe(req) || req.ip);
+  porRedePedidos(req.ip);
+};
 const limiteClientes = (req) => { porAparelhoClientes(dispositivoDe(req) || req.ip); porRedeClientes(req.ip); };
 
 r.get('/estado', ok(estado));
@@ -76,7 +85,7 @@ r.post('/usuarios', admin, ok(async (req) => {
   }
 }));
 /* Editar um funcionário: nome, usuário (login), tipo e, se mandar, senha nova */
-r.put('/usuarios/:usuario', admin, ok(async (req) => {
+r.put('/usuarios/:usuario', admin, ok(async (req, res) => {
   const atualUsuario = String(req.params.usuario);
   const n = texto(req.body.nome, 60);
   const usuario = texto(req.body.usuario, 30).toLowerCase();
@@ -122,6 +131,12 @@ r.put('/usuarios/:usuario', admin, ok(async (req) => {
         (d.movimentos || []).forEach((m) => { if (m.tipo === 'entrega' && m.por === u.nome) m.por = n; });
         await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [cx[0].id, d]);
       }
+    }
+    /* Senha nova: todos os aparelhos dessa pessoa saem (a sessão leva a marca da senha).
+       Se foi o próprio administrador, este aparelho continua entrado com a senha nova. */
+    if (senha && u.id === req.usuario.id) {
+      const { rows: [novo] } = await c.query('SELECT id, senha_hash FROM usuarios WHERE id = $1', [u.id]);
+      abrirSessao(res, novo);
     }
   });
 }));
@@ -176,6 +191,7 @@ const limiteEntrar = limitador(20, 15 * 60 * 1000);
 r.post('/cliente/entrar', ok(async (req, res) => {
   limiteClientes(req);
   limiteEntrar(dispositivoDe(req) || req.ip);
+  if (!(await s.conferirCelular(req.body?.telefone)).cadastrado) novasContasPorRede(req.ip);
   const { cliente, novo } = await s.entrarCliente(req.body || {});
   const expiraEm = abrirSessaoCliente(res, cliente.telefone);
   return { cliente: s.clienteParaTela(cliente, expiraEm), novo };
