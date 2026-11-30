@@ -1,5 +1,6 @@
 // Regras de negócio que precisam valer no servidor (o navegador não decide preço nem caixa).
 const { falhar, arred, numero, texto } = require('./util');
+const { tiradosDaObs } = require('../public/compartilhado/js/tirar-da-obs.js');
 
 /**
  * Adicionais que o cliente pode escolher num produto: os da categoria, menos os que o dono
@@ -25,7 +26,11 @@ function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [] }) {
   const preco = arred(p.preco + opcoes.filter((a) => escolhidos.includes(a.id)).reduce((s, a) => s + a.preco, 0));
   /* Ingredientes que o cliente tirou: viram "SEM alface" na observação, que já aparece
      no painel, no garçom, na notinha da cozinha e no acompanhamento */
-  const tirados = (Array.isArray(sem) ? sem : []).filter((x) => (p.ingredientes || []).includes(x));
+  const podeTirar = (p.ingredientes || []).filter((x) => !(p.fixos || []).includes(x));
+  /* Ajuste 82: quem escreveu "sem cebola" na observação em vez de tocar no ingrediente também tira
+     (não sai do estoque e aparece no "Remover" do pedido e da notinha). A observação fica como ele escreveu. */
+  const pediu = [...(Array.isArray(sem) ? sem : []), ...tiradosDaObs(obs, podeTirar)];
+  const tirados = podeTirar.filter((x) => pediu.includes(x));
   const obsFinal = [tirados.map((x) => `SEM ${x.toLowerCase()}`).join(', '), texto(obs, 140)].filter(Boolean).join(' · ');
   return { id: p.id, qtd: q, extras: escolhidos, obs: obsFinal, ...(tirados.length ? { sem: tirados } : {}), preco, nome: p.nome };
 }

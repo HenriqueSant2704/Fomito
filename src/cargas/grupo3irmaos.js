@@ -214,4 +214,104 @@ function corrigirRecortes(atual) {
   return { cardapio: { ...atual, produtos } };
 }
 
-module.exports = { MARCA, MARCA_V2, montar, montarV2, corrigirRecortes, itens, categorias, adicionais };
+
+/* ---------- v3 (30/11, ajuste 83): estoque montado pelo cardápio ----------
+   Pedido do Miguel: cadastrar no estoque tudo o que o cardápio cita e ligar cada produto a esses itens.
+   • O ingrediente do produto é o NOME EXATO do item do estoque ("Hambúrguer caseiro"); o jeito do
+     cardápio ("2 hambúrgueres caseiros", "de 100 g") fica na descrição, que já tem a frase inteira.
+   • Pão é um item só ("Pão"): o restaurante separa depois (brioche, especial...) se quiser.
+   • Quantidade só onde o cardápio diz (1 pão por lanche, "1 kg de frango", "500 g de mandioca",
+     hambúrguer de 100 g, ovo). O resto fica sem quantidade: aparece em amarelo para completar no painel
+     e não baixa até lá.
+   • "Batata completa" vira as partes: batata frita, requeijão, cheddar e bacon.
+   • Roda uma vez por banco. Item com o mesmo nome que já existe é reaproveitado. Produto que o
+     restaurante já ligou ao estoque (alguma linha com item) fica como está. */
+const MARCA_V3 = 'grupo3irmaos-v3-estoque';
+
+/* [nome no estoque, unidade] */
+const ITENS_ESTOQUE = [
+  ['Pão', 'un'], ['Hambúrguer caseiro', 'g'], ['Hambúrguer recheado com queijo', 'g'], ['Bacon', 'g'], ['Maionese caseira', 'g'],
+  ['Alface americana', 'g'], ['Queijo', 'g'], ['Mussarela', 'g'], ['Mussarela caseira', 'g'], ['Cheddar', 'g'], ['Catupiry', 'g'],
+  ['Batata palha', 'g'], ['Tomate', 'g'], ['Cebola roxa', 'g'], ['Rúcula', 'g'], ['Ovo', 'un'],
+  ['Carne bovina', 'g'], ['Filé', 'g'], ['Linguiça toscana', 'g'], ['Vinagrete', 'g'],
+  ['Batata frita', 'g'], ['Requeijão', 'g'], ['Anel de cebola', 'g'], ['Nugget', 'g'], ['Mandioca', 'g'], ['Frango à passarinho', 'g'],
+  ['Torresmo de rolo', 'g'], ['Calabresa', 'g'], ['Azeitona', 'g'], ['Filé de tilápia', 'g'], ['Presunto', 'g'], ['Salsicha', 'g'],
+  ['Cenoura', 'g'], ['Molho branco caseiro', 'g'], ['Molho vermelho caseiro', 'g'],
+];
+
+/* O que vem no centro do produto não se tira (pão, carne, a própria porção) */
+const PRINCIPAIS = new Set(['Pão', 'Hambúrguer caseiro', 'Hambúrguer recheado com queijo', 'Carne bovina', 'Filé', 'Linguiça toscana', 'Batata frita', 'Anel de cebola', 'Nugget', 'Mandioca', 'Frango à passarinho', 'Torresmo de rolo', 'Calabresa', 'Filé de tilápia']);
+
+const simplesV3 = (t) => String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+
+/** "1 kg de Batata Completa" → [['Batata frita', null], ['Requeijão'], ...]; [nome, qtd] por linha */
+function linhasDoTexto(texto, nomeProduto) {
+  let t = simplesV3(texto);
+  let qtd = null;
+  const peso = t.match(/^(\d+(?:[.,]\d+)?)\s*(kg|g)\s+de\s+/);
+  if (peso) { qtd = Number(peso[1].replace(',', '.')) * (peso[2] === 'kg' ? 1000 : 1); t = t.slice(peso[0].length); }
+  if (/^\d+ hamburgueres/.test(t)) t = t.replace(/^\d+ /, ''); // "2 hambúrgueres caseiros": a conta em gramas fica para o restaurante
+  if (/batata (frita )?completa/.test(t)) return [['Batata frita', null], ['Requeijão', null], ['Cheddar', null], ['Bacon', null]];
+  const um = (nome, q = qtd) => [[nome, q]];
+  if (/^pao/.test(t)) return um('Pão', 1);
+  if (/^hamburguer caseiro 100 g/.test(t)) return um('Hambúrguer caseiro', 100);
+  if (/^hamburguer recheado/.test(t)) return um('Hambúrguer recheado com queijo');
+  if (/^hamburgue/.test(t)) return um('Hambúrguer caseiro');
+  if (/^queijo/.test(t)) return um('Queijo');
+  if (/^mussarela caseira/.test(t)) return um('Mussarela caseira');
+  if (/^mussarela/.test(t)) return um('Mussarela');
+  if (/^alface/.test(t)) return um('Alface americana');
+  if (/^carne/.test(t)) return um('Carne bovina');
+  if (/^file de tilapia/.test(t)) return um('Filé de tilápia');
+  if (/^file/.test(t)) return um('Filé');
+  if (/^linguica/.test(t)) return um('Linguiça toscana');
+  if (/^anel de cebola/.test(t)) return um('Anel de cebola');
+  if (/^nugget/.test(t)) return um('Nugget');
+  if (/^mandioca/.test(t)) return um('Mandioca');
+  if (/^batata/.test(t) && !/palha/.test(t)) return um('Batata frita');
+  if (/^frango/.test(t)) return um('Frango à passarinho', qtd || (/^1 kg de frango/.test(simplesV3(nomeProduto)) ? 1000 : null));
+  if (/^calabresa/.test(t)) return um('Calabresa');
+  if (/^azeitona/.test(t)) return um('Azeitona');
+  if (/^salsicha/.test(t)) return um('Salsicha');
+  if (/^cenoura/.test(t)) return um('Cenoura');
+  if (/^molho branco/.test(t)) return um('Molho branco caseiro');
+  if (/^molho vermelho/.test(t)) return um('Molho vermelho caseiro');
+  const exato = ITENS_ESTOQUE.find(([n]) => simplesV3(n) === t);
+  return exato ? um(exato[0]) : [];
+}
+
+/* Adicionais → [item, quanto] (só o ovo tem conta certa: 1) */
+const ADICIONAIS_ESTOQUE = { ovo: ['Ovo', 1], bacon: ['Bacon', null], cheddar: ['Cheddar', null], catupiry: ['Catupiry', null], 'cebola-roxa': ['Cebola roxa', null], 'batata-palha': ['Batata palha', null], hamburguer: ['Hambúrguer caseiro', null] };
+
+async function estoqueV3(atual, db) {
+  if ((atual.cargas || []).includes(MARCA_V3) || !(atual.cargas || []).includes(MARCA)) return null;
+  /* 1) Itens: cria só os que ainda não existem (mesmo nome, sem diferença de maiúscula) */
+  const ids = {};
+  for (const [nome, unidade] of ITENS_ESTOQUE) {
+    const { rows } = await db.query('SELECT id FROM estoque_itens WHERE ativo AND lower(nome) = lower($1)', [nome]);
+    ids[nome] = rows[0]?.id || (await db.query("INSERT INTO estoque_itens (nome, unidade, tipo) VALUES ($1, $2, 'ingrediente') RETURNING id", [nome, unidade])).rows[0].id;
+  }
+  /* 2) Fichas: pelo texto do cardápio de cada produto (ainda sem nada ligado) */
+  const textos = Object.fromEntries(itens.map(([, nome, , ingr]) => [nome, ingr]));
+  textos[PROMO] = ['Pão fofinho', 'Hambúrguer caseiro 100 g', 'Alface crocante', 'Maionese caseira'];
+  const produtos = (atual.produtos || []).map((p) => {
+    const origem = textos[p.nome];
+    if (!origem || (p.ficha || []).some((l) => l.item)) return p;
+    const linhas = [];
+    for (const [nome, qtd] of origem.flatMap((t) => linhasDoTexto(t, p.nome))) {
+      if (linhas.some((l) => l.rotulo === nome)) continue;
+      linhas.push({ item: ids[nome], qtd, rotulo: nome, mostra: true, tira: !PRINCIPAIS.has(nome) });
+    }
+    if (!linhas.length) return p;
+    const mostra = linhas.filter((l) => l.mostra);
+    return { ...p, ficha: linhas, ingredientes: mostra.map((l) => l.rotulo), fixos: mostra.filter((l) => !l.tira).map((l) => l.rotulo) };
+  });
+  /* 3) Adicionais: ligados ao item (quantidade a completar, menos o ovo) */
+  const adicionaisNovos = Object.fromEntries(Object.entries(atual.adicionais || {}).map(([cat, lista]) => [cat, (lista || []).map((a) => {
+    const liga = ADICIONAIS_ESTOQUE[a.id];
+    return liga && !a.item ? { ...a, item: ids[liga[0]], qtd: liga[1] } : a;
+  })]));
+  return { cardapio: { ...atual, produtos, adicionais: adicionaisNovos, cargas: [...(atual.cargas || []), MARCA_V3] } };
+}
+
+module.exports = { MARCA, MARCA_V2, MARCA_V3, montar, montarV2, estoqueV3, corrigirRecortes, itens, categorias, adicionais };

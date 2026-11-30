@@ -265,7 +265,9 @@ document.addEventListener("click", (e) => {
 function abrirProduto(id) {
   const p = Fomito.produto(id);
   const extras = Fomito.adicionaisDo(p);
-  const escolha = { qtd: 1, extras: [], sem: [] }; // sem: ingredientes que o cliente tirou
+  const escolha = { qtd: 1, extras: [], sem: [], semObs: [] }; // sem: tocou para tirar · semObs: escreveu "sem X" na observação
+  const fixos = p.fixos || [];
+  const podeTirar = p.ingredientes.filter((i) => !fixos.includes(i));
   const tela = $('[data-tela="produto"]');
 
   tela.innerHTML = `
@@ -305,8 +307,10 @@ function abrirProduto(id) {
 
       <div class="detalhe__bloco">
         <h3>O que vem</h3>
-        ${p.ingredientes.length > 1 ? `<p class="pequeno fraco" style="margin:-4px 0 2px">Toque no ingrediente que deseja remover <span class="fraco">(opcional)</span></p>` : ""}
-        <div class="ingredientes" id="ingredientes">${p.ingredientes.map((i) => `<button type="button" class="ingrediente" data-ingrediente="${i.replace(/"/g, "&quot;")}" aria-pressed="false">${i}</button>`).join("")}</div>
+        ${podeTirar.length ? `<p class="pequeno fraco" style="margin:-4px 0 2px">Toque no ingrediente que deseja remover <span class="fraco">(opcional)</span></p>` : ""}
+        <div class="ingredientes" id="ingredientes">${p.ingredientes.map((i) => fixos.includes(i)
+          ? `<span class="ingrediente ingrediente--fixo">${i}</span>`
+          : `<button type="button" class="ingrediente" data-ingrediente="${i.replace(/"/g, "&quot;")}" aria-pressed="false">${i}</button>`).join("")}</div>
       </div>
 
       ${extras.length ? `
@@ -321,6 +325,7 @@ function abrirProduto(id) {
       <div class="detalhe__bloco">
         <h3><label for="obs">Observações</label></h3>
         <textarea id="obs" class="input" rows="2" placeholder="Ex.: sem cebola, carne bem passada"></textarea>
+        <p class="obs-entendi" id="obsEntendi" hidden></p>
       </div>
 
       <div class="detalhe__bloco avaliacoes-produto" id="avaliacoesProduto" hidden></div>
@@ -361,15 +366,28 @@ function abrirProduto(id) {
     escolha.qtd = Math.max(1, escolha.qtd + Number(b.dataset.q));
     atualizarPreco();
   }));
+  /* Riscado = tocou para tirar ou escreveu "sem X" na observação (o servidor lê a observação do mesmo jeito) */
+  const pintarIngredientes = () => $$("[data-ingrediente]", tela).forEach((b) => {
+    const tirou = escolha.sem.includes(b.dataset.ingrediente) || escolha.semObs.includes(b.dataset.ingrediente);
+    b.classList.toggle("removido", tirou);
+    b.setAttribute("aria-pressed", String(tirou));
+  });
   /* Tocar no ingrediente tira (fica riscado); tocar de novo coloca de volta */
   $("#ingredientes", tela)?.addEventListener("click", (e) => {
     const b = e.target.closest("[data-ingrediente]");
     if (!b) return;
     const nome = b.dataset.ingrediente;
-    const tirou = !escolha.sem.includes(nome);
-    escolha.sem = tirou ? [...escolha.sem, nome] : escolha.sem.filter((x) => x !== nome);
-    b.classList.toggle("removido", tirou);
-    b.setAttribute("aria-pressed", String(tirou));
+    if (escolha.semObs.includes(nome)) return toast(`Você escreveu para tirar ${nome.toLowerCase()} na observação`, "info");
+    escolha.sem = escolha.sem.includes(nome) ? escolha.sem.filter((x) => x !== nome) : [...escolha.sem, nome];
+    pintarIngredientes();
+  });
+  /* Escreveu "sem cebola" em vez de tocar: risca na hora e mostra que entendeu (ajuste 82) */
+  $("#obs", tela).addEventListener("input", (e) => {
+    escolha.semObs = Fomito.tiradosDaObs ? Fomito.tiradosDaObs(e.target.value, podeTirar) : [];
+    const aviso = $("#obsEntendi", tela);
+    aviso.hidden = !escolha.semObs.length;
+    aviso.innerHTML = escolha.semObs.length ? `Entendemos: <b>sem ${escolha.semObs.join(", ").toLowerCase()}</b>` : "";
+    pintarIngredientes();
   });
   $("#adicionais", tela)?.addEventListener("change", () => {
     escolha.extras = $$("#adicionais input:checked", tela).map((c) => c.value);
@@ -377,7 +395,7 @@ function abrirProduto(id) {
   });
   $("#adicionar", tela).addEventListener("click", () => {
     const origem = $("#adicionar", tela).getBoundingClientRect();
-    adicionarASacola(id, escolha.qtd, $("#obs", tela).value.trim(), escolha.extras, escolha.sem);
+    adicionarASacola(id, escolha.qtd, $("#obs", tela).value.trim(), escolha.extras, [...new Set([...escolha.sem, ...escolha.semObs])]);
     irPara("cardapio");
     voarParaSacola(p, origem);
   });

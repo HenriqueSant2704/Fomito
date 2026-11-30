@@ -83,17 +83,20 @@ function situacaoFicha(p) {
 const SELO_SITUACAO = {
   acabou: `<span class="tag tag--vermelho">Acabou</span>`,
   baixo: `<span class="tag tag--amarelo">Repor</span>`,
+  novo: `<span class="tag">Sem estoque lançado</span>`,
   ok: "",
 };
 const TIPOS_MOV_ESTOQUE = {
   compra: ["Compra", "verde"], baixa: ["Pedido", "cinza"], devolucao: ["Voltou", "laranja"], venda: ["Venda rápida", "cinza"],
-  contagem: ["Contagem", "amarelo"], perda: ["Perda", "vermelho"], entrada: ["Entrada", "verde"], saida: ["Saída", "amarelo"],
+  contagem: ["Contagem", "amarelo"], perda: ["Perda", "vermelho"], entrada: ["Entrada", "verde"], saida: ["Saída manual", "laranja"],
 };
-const diasAtras = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
-const hojeISO = () => new Date().toISOString().slice(0, 10);
+/* Data do dia no fuso de quem usa (toISOString é UTC: à noite já virava o dia seguinte) */
+const diaISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const diasAtras = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return diaISO(d); };
+const hojeISO = () => diaISO(new Date());
 const dataBR = (iso) => (iso ? iso.split("-").reverse().join("/") : "-");
 const horaMov = (t) => new Date(t).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-const precisaRepor = () => estItens().filter((i) => i.situacao !== "ok");
+const precisaRepor = () => estItens().filter((i) => i.situacao === "acabou" || i.situacao === "baixo");
 
 /* ---------- 2. ABAS ---------- */
 function renderEstoque() {
@@ -118,13 +121,13 @@ document.addEventListener("fomito:estado", () => {
 function abaItens() {
   const todos = estItens();
   const termo = Fomito.paraBusca(est.busca);
-  const lista = todos.filter((i) => (est.filtro === "todos" || (est.filtro === "repor" ? i.situacao !== "ok" : i.tipo === est.filtro))
+  const lista = todos.filter((i) => (est.filtro === "todos" || (est.filtro === "repor" ? i.situacao === "acabou" || i.situacao === "baixo" : i.tipo === est.filtro))
     && Fomito.paraBusca(i.nome).includes(termo));
   const repor = precisaRepor().length;
   const valor = todos.reduce((s, i) => s + Math.max(0, i.atual) * i.custo, 0);
   const produtos = dados.produtos.filter((p) => !p.arquivado);
   const completas = produtos.filter((p) => situacaoFicha(p) === "completa").length;
-  const filtros = [["todos", "Todos", todos.length], ["ingrediente", "Ingredientes", todos.filter((i) => i.tipo === "ingrediente").length], ["revenda", "Revenda", todos.filter((i) => i.tipo === "revenda").length], ["repor", "Precisa repor", repor]];
+  const filtros = [["todos", "Todos", todos.length], ["ingrediente", "Ingredientes", todos.filter((i) => i.tipo === "ingrediente").length], ["revenda", "Revenda", todos.filter((i) => i.tipo === "revenda").length], ["uso", "Uso na cozinha", todos.filter((i) => i.tipo === "uso").length], ["repor", "Precisa repor", repor]];
   return `
     <div class="kpis">
       <div class="card kpi"><span class="kpi__rotulo">Itens no estoque ${icone("estoque", "ic--sm")}</span><span class="kpi__valor">${todos.length}</span><span class="variacao">ingredientes e produtos de revenda</span></div>
@@ -140,6 +143,7 @@ function abaItens() {
         <nav class="filtros">${filtros.map(([id, nome, n]) => `<button class="filtro ${est.filtro === id ? "ativo" : ""}" data-filtro-estoque="${id}">${nome} <small>${n}</small></button>`).join("")}</nav>
         <div class="linha" style="gap:8px;flex-wrap:wrap">
           <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaEstoque" placeholder="Buscar item" value="${estEsc(est.busca)}"></label>
+          <button class="btn btn--contorno btn--sm" data-dar-saida title="Pegou do estoque para usar (embalagem, óleo, ketchup...)">${icone("saida", "ic--sm")} Dar saída</button>
           <button class="btn btn--contorno btn--sm" data-contar-estoque title="Opcional: confira o que tem e corrija o sistema">${icone("contar", "ic--sm")} Contar estoque</button>
           <button class="btn btn--contorno btn--sm" data-nova-compra>${icone("nota", "ic--sm")} Lançar compra</button>
           <button class="btn btn--primario btn--sm" data-novo-item>${icone("mais", "ic--sm")} Novo item</button>
@@ -155,14 +159,16 @@ function abaItens() {
               const barra = i.minimo > 0 ? Math.max(4, Math.min(100, Math.round((Math.max(0, i.atual) / (i.minimo * 3)) * 100))) : null;
               return `
               <tr class="linha-clicavel" data-editar-item="${i.id}">
-                <td><div class="pilha" style="gap:2px"><span class="forte linha" style="gap:8px">${estEsc(i.nome)} ${SELO_SITUACAO[i.situacao]}</span><span class="pequeno fraco">${i.tipo === "revenda" ? `Revenda${i.precoVenda != null ? ` · vende a ${moeda(i.precoVenda)}` : ""}` : "Ingrediente"} · em ${UN.UNIDADES[i.unidade].nome}</span></div></td>
+                <td><div class="pilha" style="gap:2px"><span class="forte linha" style="gap:8px">${estEsc(i.nome)} ${SELO_SITUACAO[i.situacao]}</span><span class="pequeno fraco">${i.tipo === "revenda" ? `Revenda${i.precoVenda != null ? ` · vende a ${moeda(i.precoVenda)}` : ""}` : i.tipo === "uso" ? "Uso na cozinha · saída manual" : "Ingrediente"} · em ${UN.UNIDADES[i.unidade].nome}</span></div></td>
                 <td><div class="pilha" style="gap:5px;min-width:120px"><span class="num forte ${i.situacao === "acabou" ? "texto-vermelho" : ""}">${qtdTexto(i.atual, i.unidade)}</span>${barra !== null ? `<span class="nivel nivel--${i.situacao}"><span style="width:${barra}%"></span></span>` : ""}</div></td>
                 <td class="num suave">${i.minimo > 0 ? qtdTexto(i.minimo, i.unidade) : `<span class="fraco">sem aviso</span>`}</td>
                 <td class="num suave">${custoTexto(i)}</td>
                 <td class="dir num">${i.custo ? moeda(Math.max(0, i.atual) * i.custo) : "-"}</td>
-                <td class="pequeno suave">${ondeUsa.length ? `<span title="${estEsc(ondeUsa.join(", "))}">${ondeUsa.length} ${ondeUsa.length === 1 ? "produto" : "produtos"}</span>` : `<span class="fraco">${i.tipo === "revenda" ? "venda rápida" : "nenhum"}</span>`}</td>
+                <td class="pequeno suave">${ondeUsa.length ? `<span title="${estEsc(ondeUsa.join(", "))}">${ondeUsa.length} ${ondeUsa.length === 1 ? "produto" : "produtos"}</span>` : `<span class="fraco">${i.tipo === "revenda" ? "venda rápida" : i.tipo === "uso" ? "saída manual" : "nenhum"}</span>`}</td>
                 <td class="dir"><span class="linha" style="gap:4px;justify-content:flex-end" data-sem-abrir>
-                  <button class="btn btn--contorno btn--sm" data-ajustar-item="${i.id}" title="Entrada ou saída manual">${icone("ajustes", "ic--sm")} Ajustar</button>
+                  ${i.tipo === "uso"
+                    ? `<button class="btn btn--contorno btn--sm" data-saida-item="${i.id}" title="Pegou para usar">${icone("saida", "ic--sm")} Dar saída</button>`
+                    : `<button class="btn btn--contorno btn--sm" data-ajustar-item="${i.id}" title="Entrada ou saída manual">${icone("ajustes", "ic--sm")} Ajustar</button>`}
                   <button class="btn-icone btn-icone--sm" data-historico-item="${i.id}" aria-label="Movimentações de ${estEsc(i.nome)}" title="Movimentações">${icone("relogio", "ic--sm")}</button>
                 </span></td>
               </tr>`;
@@ -389,27 +395,28 @@ function conteudoRelatorio() {
   const r = est.rel;
   if (!r) return `<p class="suave">Carregando o relatório...</p>`;
   const t = r.totais;
-  const usados = r.itens.filter((i) => i.compras || i.pedidos || i.vendas || i.perdas || i.sobras);
+  const usados = r.itens.filter((i) => i.compras || i.pedidos || i.vendas || i.saidas || i.perdas || i.sobras);
   return `
     <div class="kpis">
       <div class="card kpi"><span class="kpi__rotulo">Compras ${icone("nota", "ic--sm")}</span><span class="kpi__valor">${moeda(t.compras)}</span><span class="variacao">${r.fornecedores.reduce((s, f) => s + f.compras, 0)} compra(s) no período</span></div>
-      <div class="card kpi kpi--destaque"><span class="kpi__rotulo">Custo do que foi vendido ${icone("moeda", "ic--sm")}</span><span class="kpi__valor">${moeda(t.custoUsado)}</span><span class="variacao">ingredientes dos pedidos + revenda</span></div>
-      <div class="card kpi"><span class="kpi__rotulo">Perdas ${icone("info", "ic--sm")}</span><span class="kpi__valor">${moeda(t.custoPerdas)}</span><span class="variacao">contagem com falta, perdas e saídas</span></div>
+      <div class="card kpi kpi--destaque"><span class="kpi__rotulo">Custo do que foi vendido ${icone("moeda", "ic--sm")}</span><span class="kpi__valor">${moeda(t.custoUsado)}</span><span class="variacao">pedidos, revenda e saídas manuais</span></div>
+      <div class="card kpi"><span class="kpi__rotulo">Perdas ${icone("info", "ic--sm")}</span><span class="kpi__valor">${moeda(t.custoPerdas)}</span><span class="variacao">perdas lançadas e falta na contagem</span></div>
       <div class="card kpi"><span class="kpi__rotulo">Valor em estoque hoje ${icone("estoque", "ic--sm")}</span><span class="kpi__valor">${moeda(t.valorEmEstoque)}</span><span class="variacao">pelo custo médio</span></div>
     </div>
     <div class="estoque-relatorio">
       <div class="card painel-card">
         <h3>Por item</h3>
         <div class="tabela-rolagem"><table class="tabela">
-          <thead><tr><th>Item</th><th class="dir">Comprado</th><th class="dir">Saiu nos pedidos</th><th class="dir">Venda rápida</th><th class="dir">Perdas</th><th class="dir">Em estoque</th><th class="dir">Custo usado</th></tr></thead>
+          <thead><tr><th>Item</th><th class="dir">Comprado</th><th class="dir">Saiu nos pedidos</th><th class="dir">Venda rápida</th><th class="dir">Saída manual</th><th class="dir">Perdas</th><th class="dir">Em estoque</th><th class="dir">Custo usado</th></tr></thead>
           <tbody>${usados.map((i) => `<tr>
             <td class="forte">${estEsc(i.nome)}</td>
             <td class="dir num">${i.compras ? qtdTexto(i.compras, i.unidade) : "-"}</td>
             <td class="dir num">${i.pedidos ? qtdTexto(i.pedidos, i.unidade) : "-"}</td>
             <td class="dir num">${i.vendas ? qtdTexto(i.vendas, i.unidade) : "-"}</td>
+            <td class="dir num">${i.saidas ? qtdTexto(i.saidas, i.unidade) : "-"}</td>
             <td class="dir num ${i.perdas ? "texto-vermelho" : ""}">${i.perdas ? qtdTexto(i.perdas, i.unidade) : "-"}</td>
             <td class="dir num">${qtdTexto(i.atual, i.unidade)}</td>
-            <td class="dir num forte">${i.custoUsado ? moeda(i.custoUsado) : "-"}</td></tr>`).join("") || `<tr><td colspan="7" class="suave" style="text-align:center;padding:24px">Nada entrou nem saiu no período.</td></tr>`}</tbody>
+            <td class="dir num forte">${i.custoUsado ? moeda(i.custoUsado) : "-"}</td></tr>`).join("") || `<tr><td colspan="8" class="suave" style="text-align:center;padding:24px">Nada entrou nem saiu no período.</td></tr>`}</tbody>
         </table></div>
       </div>
       <div class="card painel-card">
@@ -445,7 +452,8 @@ async function janelaItemEstoque(id = null, { nome = "", tipo = "ingrediente", u
     texto: it ? "" : "Cadastre do jeito que a cozinha usa: pão por unidade, carne e queijo em gramas, molho em ml. A compra pode ser lançada em kg, caixa ou pacote, e o sistema converte.",
     campos: [
       { id: "nome", rotulo: "Nome", valor: it?.nome || nome, obrigatorio: true, max: 60, placeholder: "Ex.: Pão de hambúrguer, Mussarela, Coca-Cola lata" },
-      { id: "tipo", rotulo: "Tipo", tipo: "select", valor: it?.tipo || tipo, opcoes: [["ingrediente", "Ingrediente · vai nos lanches e porções"], ["revenda", "Revenda · vendido do jeito que chega (refri, bala)"]] },
+      { id: "tipo", rotulo: "Tipo", tipo: "select", valor: it?.tipo || tipo, opcoes: [["ingrediente", "Ingrediente · sai sozinho pela ficha dos lanches"], ["revenda", "Revenda · sai na venda rápida (refri, bala)"], ["uso", "Uso na cozinha · saída manual (embalagem, óleo, ketchup)"]],
+        ajuda: "Ingrediente sai sozinho quando o pedido vai para o preparo. Uso na cozinha não entra na ficha: quem pega dá a saída (botão Dar saída)." },
       { id: "unidade", rotulo: "Conta em", tipo: "select", valor: it?.unidade || unidade || "un", opcoes: [["un", "Unidades · pão, hambúrguer pronto, lata"], ["g", "Gramas · carne, queijo, batata (mostra em kg)"], ["ml", "Mililitros · molho, óleo, leite (mostra em L)"]],
         ajuda: it ? "Depois que o item tem entradas e saídas, a unidade não muda." : "" },
       { id: "minimo", rotulo: "Avisar quando chegar em", valor: it?.minimo ? qtdTexto(it.minimo, it.unidade) : "", placeholder: "Ex.: 10 (pães), 2 kg, 500 g", max: 20, ajuda: "Abaixo disso aparece o aviso para repor (sininho e bolinha no menu Estoque). Vazio = sem aviso." },
@@ -487,18 +495,19 @@ async function janelaItemEstoque(id = null, { nome = "", tipo = "ingrediente", u
 }
 
 /** Entrada ou saída manual: quebrou, venceu, consumo da equipe, achou mais */
-function janelaAjuste(id) {
+function janelaAjuste(id, inicial = null) {
   const it = estItem(id);
   if (!it) return;
-  let tipo = "perda";
-  const tipos = [["perda", "Perda", "Estragou, venceu, caiu no chão"], ["saida", "Saída", "Consumo da equipe, doação, outro uso"], ["entrada", "Entrada", "Achou mais, ganhou, sem nota"]];
-  const camada = janelaEstoque(`Ajustar ${estEsc(it.nome)}`, `
+  let tipo = inicial || (it.tipo === "uso" ? "saida" : "perda");
+  const tipos = [["saida", "Saída", "Pegou para usar (embalagem, óleo, consumo)"], ["perda", "Perda", "Estragou, venceu, caiu no chão"], ["entrada", "Entrada", "Achou mais, ganhou, sem nota"]];
+  const motivoObrigatorio = () => tipo !== "saida";
+  const camada = janelaEstoque(tipo === "saida" ? `Dar saída: ${estEsc(it.nome)}` : `Ajustar ${estEsc(it.nome)}`, `
     <div class="conferencia"><div class="entre"><span class="suave">Tem agora no sistema</span><strong class="num">${qtdTexto(it.atual, it.unidade)}</strong></div></div>
     <div class="formas-painel formas-painel--3" id="tiposAjuste">${tipos.map(([v, t, d]) => `<button type="button" class="opcao ${v === tipo ? "ativa" : ""}" data-tipo-ajuste="${v}"><span class="opcao__titulo pequeno">${t}</span><span class="pequeno fraco">${d}</span></button>`).join("")}</div>
     <div class="campo"><label for="ajQtd">Quantidade <span class="obrigatorio">*</span></label><input id="ajQtd" class="input" placeholder="${it.unidade === "g" ? "Ex.: 500 g ou 1,5 kg" : it.unidade === "ml" ? "Ex.: 300 ml ou 1 L" : "Ex.: 3"}" autocomplete="off"><span class="pequeno fraco" id="ajFica"></span></div>
-    <div class="campo"><label for="ajMotivo">Motivo <span class="obrigatorio">*</span></label><input id="ajMotivo" class="input" maxlength="120" placeholder="Ex.: venceu, pacote rasgou"></div>
+    <div class="campo"><label for="ajMotivo">Motivo <span class="obrigatorio" id="ajObrig" ${tipo === "saida" ? "hidden" : ""}>*</span><span class="pequeno fraco" id="ajOpc" ${tipo === "saida" ? "" : "hidden"}>(opcional)</span></label><input id="ajMotivo" class="input" maxlength="120" placeholder="${tipo === "saida" ? "Ex.: pacote de 50 para o balcão" : "Ex.: venceu, pacote rasgou"}"></div>
     <p class="form-erro" id="erroAjuste" hidden></p>
-    <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} Lançar ajuste</button>`);
+    <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} <span id="ajBotao">${tipo === "saida" ? "Dar saída" : "Lançar ajuste"}</span></button>`);
   const fica = () => {
     const q = estQtd($("#ajQtd", camada).value, it.unidade);
     $("#ajFica", camada).textContent = q > 0 ? `Fica com ${qtdTexto(it.atual + (tipo === "entrada" ? q : -q), it.unidade)}` : "";
@@ -506,19 +515,38 @@ function janelaAjuste(id) {
   camada.addEventListener("input", () => { $("#erroAjuste", camada).hidden = true; fica(); });
   camada.addEventListener("click", async (e) => {
     const t = e.target.closest("[data-tipo-ajuste]");
-    if (t) { tipo = t.dataset.tipoAjuste; camada.querySelectorAll("[data-tipo-ajuste]").forEach((b) => b.classList.toggle("ativa", b === t)); return fica(); }
+    if (t) {
+      tipo = t.dataset.tipoAjuste;
+      camada.querySelectorAll("[data-tipo-ajuste]").forEach((b) => b.classList.toggle("ativa", b === t));
+      $("#ajObrig", camada).hidden = !motivoObrigatorio(); $("#ajOpc", camada).hidden = motivoObrigatorio();
+      $("#ajBotao", camada).textContent = tipo === "saida" ? "Dar saída" : "Lançar ajuste";
+      return fica();
+    }
     if (!e.target.closest("[data-ok]")) return;
     const erro = (m) => { $("#erroAjuste", camada).textContent = m; $("#erroAjuste", camada).hidden = false; };
     const qtd = estQtd($("#ajQtd", camada).value, it.unidade);
     if (!(qtd > 0)) return erro("Informe a quantidade.");
     const motivo = $("#ajMotivo", camada).value.trim();
-    if (!motivo) return erro("Escreva o motivo.");
+    if (!motivo && motivoObrigatorio()) return erro("Escreva o motivo.");
     try { await Fomito.acao("POST", `/estoque/itens/${it.id}/ajuste`, { tipo, qtd, motivo }); } catch (err) { return erro(err.message); }
     camada.remove();
-    toast(`${it.nome}: ajuste lançado`, "check");
+    toast(tipo === "saida" ? `Saída de ${qtdTexto(qtd, it.unidade)} de ${it.nome}` : `${it.nome}: ajuste lançado`, "check");
     renderEstoque();
   });
   $("#ajQtd", camada).focus();
+}
+
+/* Dar saída sem procurar a linha: escolhe o item (uso na cozinha primeiro) e abre a saída */
+async function escolherSaida() {
+  const itens = [...estItens()].sort((a, b) => (a.tipo === "uso" ? 0 : 1) - (b.tipo === "uso" ? 0 : 1) || a.nome.localeCompare(b.nome));
+  if (!itens.length) return toast("Cadastre um item no estoque primeiro", "info");
+  const r = await Fomito.dialogo({
+    titulo: "Dar saída do estoque",
+    texto: "Para o que sai à mão: pegou 50 embalagens, um galão de óleo, um ketchup. Os ingredientes dos lanches saem sozinhos pelos pedidos.",
+    campos: [{ id: "item", rotulo: "Item", tipo: "select", valor: String(itens[0].id), opcoes: itens.map((i) => [String(i.id), `${i.nome} · tem ${qtdTexto(i.atual, i.unidade)}${i.tipo === "uso" ? "" : i.tipo === "revenda" ? " (revenda)" : " (ingrediente)"}`]) }],
+    confirmar: "Continuar",
+  });
+  if (r?.item) janelaAjuste(r.item, "saida");
 }
 
 /* ---------- 4. COMPRA (manual ou pelo XML da nota) ---------- */
@@ -793,6 +821,8 @@ document.addEventListener("click", async (e) => {
   if (alvo("[data-ver-fichas]")) { cardapio.filtroFicha = true; cardapio.aba = "produtos"; return abrirSecao("cardapio"); }
   if (alvo("[data-novo-item]")) return janelaItemEstoque();
   if (alvo("[data-ajustar-item]")) return janelaAjuste(alvo("[data-ajustar-item]").dataset.ajustarItem);
+  if (alvo("[data-saida-item]")) return janelaAjuste(alvo("[data-saida-item]").dataset.saidaItem, "saida");
+  if (alvo("[data-dar-saida]")) return escolherSaida();
   if (alvo("[data-historico-item]")) { est.aba = "movimentos"; est.movFiltro = { dias: "30", item: alvo("[data-historico-item]").dataset.historicoItem, tipo: "" }; est.movs = null; return renderEstoque(); }
   if (alvo("[data-sem-abrir]")) return;
   if (alvo("[data-editar-item]")) return janelaItemEstoque(Number(alvo("[data-editar-item]").dataset.editarItem));
