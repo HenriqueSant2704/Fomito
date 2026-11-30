@@ -68,7 +68,7 @@ function renderCaixa() {
           <tbody>
             ${fechamentos.map((f) => `
               <tr class="linha-clicavel fechamento-linha" data-ver-dia="${f.id}" title="Ver tudo deste dia">
-                <td><span class="forte" style="text-transform:capitalize">${dataCaixa(f.abertoEm)}</span>${f.dias?.length > 1 ? `<br>${tagDiasJuntos(f)}` : ""}<br><span class="num pequeno suave">${horaCaixa(f.abertoEm)} – ${horaCaixa(f.fechadoEm)}</span></td>
+                <td><span class="forte" style="text-transform:capitalize">${dataCaixa(f.abertoEm)}</span>${f.dias?.length > 1 ? `<br>${tagDiasJuntos(f)}` : ""}<br><span class="num pequeno suave">${horaCaixa(f.abertoEm)} – ${new Date(f.fechadoEm).toDateString() !== new Date(f.abertoEm).toDateString() ? `${dataCaixa(f.fechadoEm)} ` : ""}${horaCaixa(f.fechadoEm)}</span></td>
                 <td class="dir num forte">${moeda(f.vendas)}${f.rapidas?.qtd ? `<br><span class="pequeno fraco" style="font-weight:400">+ vendas rápidas ${moeda(f.rapidas.total)}</span>` : ""}</td>
                 <td>${linhaConferida(f.esperado, f.contado, "na gaveta")}</td>
                 <td>${f.cartao ? linhaConferida(f.cartao.esperado.credito + f.cartao.esperado.debito, f.cartao.contado.credito + f.cartao.contado.debito, "no extrato") : `<span class="pequeno fraco">Não conferida</span>`}</td>

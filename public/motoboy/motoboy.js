@@ -56,9 +56,13 @@ function blocoEndereco(p) {
 function blocoItens(p) {
   return `
     <div class="itens-moto">
-      ${p.itens.map(([id, qtd, extras = [], obs]) => `
-        <div><b>${qtd}×</b> ${Fomito.produto(id).nome}${extras.length ? ` <span class="suave pequeno">+ ${extras.length} adicional</span>` : ""}</div>
-        ${obs ? `<div class="obs">Obs.: ${obs}</div>` : ""}`).join("")}
+      ${p.itens.map((item) => {
+        const [id, qtd, extras = []] = item;
+        const { obs } = Fomito.ajustesDoItem(item); // só o que o cliente escreveu (o "SEM ..." é da cozinha e repetia o texto)
+        return `
+        <div><b>${qtd}×</b> ${Fomito.produto(id).nome}${extras.length ? ` <span class="suave pequeno">+ ${extras.length} ${extras.length === 1 ? "adicional" : "adicionais"}</span>` : ""}</div>
+        ${obs ? `<div class="obs">Obs.: ${obs.replace(/</g, "&lt;")}</div>` : ""}`;
+      }).join("")}
     </div>`;
 }
 

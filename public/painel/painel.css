@@ -108,7 +108,7 @@ body { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
 .barra-cat { display: flex; flex-direction: column; gap: 6px; }
 .barra-cat__trilho { height: 6px; border-radius: 3px; background: var(--superficie-2); overflow: hidden; }
 .barra-cat__trilho span { display: block; height: 100%; border-radius: 3px; background: var(--roxo); }
-.divisao-canal { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding-top: 14px; border-top: 1px solid var(--borda); }
+.divisao-canal { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding-top: 14px; border-top: 1px solid var(--borda); }
 .divisao-canal div { display: flex; flex-direction: column; gap: 2px; }
 .divisao-canal strong { font-family: var(--fonte-marca); font-size: 22px; font-weight: 800; }
 

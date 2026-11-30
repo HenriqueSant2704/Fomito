@@ -345,7 +345,8 @@ function renderDashboard() {
           </div>`).join("")}
         <div class="divisao-canal">
           <div><span class="pequeno suave">Entrega</span><strong>${r.entrega}%</strong></div>
-          <div><span class="pequeno suave">No local</span><strong>${r.local}%</strong></div>
+          <div><span class="pequeno suave">Retirada</span><strong>${r.retirada ?? 0}%</strong></div>
+          <div><span class="pequeno suave">Mesas</span><strong>${r.local}%</strong></div>
         </div>
       </div>
     </div>
@@ -789,7 +790,7 @@ function renderEquipe() {
   $('[data-secao="equipe"].secao').innerHTML = `
     <div class="duas-colunas">
       <div class="card painel-card">
-        <div class="painel-card__topo"><h3>Pessoas com acesso</h3><span class="pequeno fraco">${qtd("garcom")} ${qtd("garcom") === 1 ? "garçom" : "garçons"} · ${qtd("motoboy")} ${qtd("motoboy") === 1 ? "motoboy" : "motoboys"}</span></div>
+        <div class="painel-card__topo"><h3>Pessoas com acesso</h3><span class="pequeno fraco">${[["atendente", "atendente", "atendentes"], ["garcom", "garçom", "garçons"], ["motoboy", "motoboy", "motoboys"]].filter(([p]) => qtd(p)).map(([p, um, varios]) => `${qtd(p)} ${qtd(p) === 1 ? um : varios}`).join(" · ") || "Só o administrador"}</span></div>
         <div>
           ${usuarios.map((u) => `
             <div class="membro">

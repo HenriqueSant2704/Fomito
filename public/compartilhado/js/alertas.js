@@ -143,7 +143,7 @@ window.Fomito = window.Fomito || {};
     const impressao = impressaoTeste || salva;
     const m = modeloDe(impressao);
     const loja = Fomito.dados.lanchonete;
-    const agora = new Date();
+    const agora = new Date(pedido.criadoEm || Date.now()); // hora do pedido (reimprimir mais tarde não muda a data)
     const data = agora.toLocaleDateString("pt-BR") + " " + agora.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
     const forma = Fomito.formaPag(pedido.pag);
     /* Cada item guarda o nome e o preço da hora do pedido: [id, qtd, extras, obs, preço unitário, nome] */
