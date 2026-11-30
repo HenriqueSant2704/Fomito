@@ -366,6 +366,9 @@ r.put('/estoque/itens/:id', balcao, ok((req) => estoque.editarItem(req.params.id
 r.delete('/estoque/itens/:id', admin, ok((req) => estoque.excluirItem(req.params.id, loja.obter().cardapio)));
 r.post('/estoque/itens/:id/ajuste', balcao, ok((req) => estoque.ajustar(req.params.id, req.body || {}, nome(req))));
 r.post('/estoque/contagem', balcao, ok((req) => estoque.contar(req.body || {}, nome(req))));
+/* Ajuste 84: retirada do dia e sobra (modo manual) e o modo do estoque (só o administrador muda) */
+r.post('/estoque/lote', balcao, ok((req) => estoque.lote(req.body?.modo, req.body?.itens, req.body?.obs, nome(req))));
+r.put('/estoque/modo', admin, ok(async (req) => { await loja.salvarConfig({ ...loja.obter().config, estoque: { automatico: req.body?.automatico === true } }); return { automatico: loja.obter().config.estoque.automatico }; }));
 r.get('/estoque/movimentos', balcao, ok((req) => estoque.movimentos(req.query)));
 r.get('/estoque/relatorio', balcao, ok((req) => estoque.relatorio(req.query)));
 r.get('/estoque/fornecedores', balcao, ok(() => estoque.listarFornecedores()));

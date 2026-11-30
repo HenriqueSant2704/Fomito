@@ -306,7 +306,8 @@ function cartaoFicha() {
       <button class="btn btn--contorno btn--sm" data-linha-ficha>${icone("mais", "ic--sm")} Ingrediente</button>
     </div>
     ${!itens.length ? `<div class="aviso">${icone("info", "ic--sm")}<span>O estoque ainda está vazio. Cadastre o primeiro ingrediente aqui mesmo (opção “Cadastrar item novo” na lista) ou em <b>Estoque</b>.</span></div>` : ""}
-    ${faltando ? `<div class="aviso">${icone("info", "ic--sm")}<span><b>${faltando} ${faltando === 1 ? "ingrediente ainda não dá" : "ingredientes ainda não dão"} baixa.</b> Ligue cada um a um item do estoque e diga a quantidade.</span></div>` : ""}
+    ${!estoqueAuto() ? `<div class="aviso aviso--info">${icone("info", "ic--sm")}<span><b>Baixa automática desligada</b> (Estoque usa a retirada do dia). A ficha serve para mostrar os ingredientes ao cliente e calcular o custo do lanche; as quantidades podem ficar para depois.</span></div>`
+      : faltando ? `<div class="aviso">${icone("info", "ic--sm")}<span><b>${faltando} ${faltando === 1 ? "ingrediente ainda não dá" : "ingredientes ainda não dão"} baixa.</b> Ligue cada um a um item do estoque e diga a quantidade.</span></div>` : ""}
     ${p.ficha.length ? `
       <div class="ficha">
         <div class="ficha__linha ficha__linha--titulo"><span>Item do estoque</span><span>Quanto vai</span><span>O cliente vê</span><span>Para o cliente</span><span></span></div>

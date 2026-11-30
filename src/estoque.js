@@ -520,6 +520,25 @@ async function movimentos(filtro = {}) {
 }
 
 /**
+ * Retirada do dia e sobra (ajuste 84, modo manual): a cozinha tira de uma vez o que vai usar
+ * (80 pães, 5 kg de carne) e, se quiser, devolve o que sobrou no fim do dia.
+ * modo 'retirada' tira; 'sobra' devolve. itens: [{ item, qtd }] na unidade do item.
+ */
+async function lote(modo, itens, obs, por) {
+  if (!['retirada', 'sobra'].includes(modo)) falhar(400, 'Escolha retirada ou sobra.');
+  const lista = (Array.isArray(itens) ? itens : []).map((x) => [Number(x.item), numero(x.qtd)]).filter(([id, q]) => Number.isInteger(id) && q > 0);
+  if (!lista.length) falhar(400, 'Diga a quantidade de pelo menos um item.');
+  if (lista.length > 200) falhar(400, 'Itens demais de uma vez.');
+  const sinal = modo === 'retirada' ? -1 : 1;
+  const ref = texto(obs, 80) || (modo === 'retirada' ? 'Retirada do dia' : 'Sobra voltou ao estoque');
+  return db.tx(async (c) => {
+    const feitos = await aplicar(c, juntar(lista.map(([id, q]) => [id, q3(q * sinal)])), { tipo: modo, ref, por });
+    if (!feitos.length) falhar(404, 'Itens não encontrados no estoque.');
+    return { itens: feitos.length };
+  });
+}
+
+/**
  * Relatório do período: por item, quanto entrou (compras), quanto saiu nas vendas
  * (pedidos e vendas rápidas, já tirando o que voltou), as perdas e o custo do que foi usado.
  */
@@ -531,9 +550,10 @@ async function relatorio(filtro = {}) {
       coalesce(-sum(m.qtd) FILTER (WHERE m.tipo IN ('baixa', 'devolucao')), 0) AS pedidos,
       coalesce(-sum(m.qtd) FILTER (WHERE m.tipo = 'venda'), 0) AS vendas,
       coalesce(-sum(m.qtd) FILTER (WHERE m.tipo = 'saida'), 0) AS saidas,
+      coalesce(-sum(m.qtd) FILTER (WHERE m.tipo IN ('retirada', 'sobra')), 0) AS retiradas,
       coalesce(-sum(m.qtd) FILTER (WHERE m.tipo = 'perda' OR (m.tipo = 'contagem' AND m.qtd < 0)), 0) AS perdas,
       coalesce(sum(m.qtd) FILTER (WHERE m.tipo = 'entrada' OR (m.tipo = 'contagem' AND m.qtd > 0)), 0) AS sobras,
-      coalesce(-sum(m.qtd * coalesce(m.custo, i.custo)) FILTER (WHERE m.tipo IN ('baixa', 'devolucao', 'venda', 'saida')), 0) AS custo_usado,
+      coalesce(-sum(m.qtd * coalesce(m.custo, i.custo)) FILTER (WHERE m.tipo IN ('baixa', 'devolucao', 'venda', 'saida', 'retirada', 'sobra')), 0) AS custo_usado,
       coalesce(-sum(m.qtd * coalesce(m.custo, i.custo)) FILTER (WHERE m.tipo = 'perda' OR (m.tipo = 'contagem' AND m.qtd < 0)), 0) AS custo_perdas
     FROM estoque_itens i LEFT JOIN estoque_movimentos m ON m.item = i.id AND m.em BETWEEN $1 AND $2
     WHERE i.ativo GROUP BY i.id ORDER BY lower(i.nome)`, [inicio, fim]);
@@ -543,7 +563,7 @@ async function relatorio(filtro = {}) {
      WHERE c.cancelada IS NULL AND c.data BETWEEN $1::date AND $2::date GROUP BY 1 ORDER BY 3 DESC`, [diaLocal(inicio), diaLocal(fim)]);
   const itens = rows.map((r) => ({
     id: r.id, nome: r.nome, unidade: r.unidade, tipo: r.tipo, atual: Number(r.atual), custo: Number(r.custo),
-    compras: q3(r.compras), pedidos: q3(r.pedidos), vendas: q3(r.vendas), saidas: q3(r.saidas), perdas: q3(r.perdas), sobras: q3(r.sobras),
+    compras: q3(r.compras), pedidos: q3(r.pedidos), vendas: q3(r.vendas), saidas: q3(r.saidas), retiradas: q3(r.retiradas), perdas: q3(r.perdas), sobras: q3(r.sobras),
     custoUsado: arred(Number(r.custo_usado)), custoPerdas: arred(Number(r.custo_perdas)),
   }));
   return {
@@ -560,7 +580,7 @@ async function relatorio(filtro = {}) {
 }
 
 module.exports = {
-  listarItens, criarItem, editarItem, excluirItem, ajustar, contar,
+  listarItens, criarItem, editarItem, excluirItem, ajustar, contar, lote,
   consumoPorUnidade, baixarPedido, devolverPedido, baixarRodada, devolverDaMesa, aplicar,
   listarFornecedores, salvarFornecedor, excluirFornecedor,
   lerNota, registrarCompra, listarCompras, cancelarCompra,
