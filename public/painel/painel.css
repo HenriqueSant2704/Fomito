@@ -1075,3 +1075,9 @@ button.tag { cursor: pointer; }
 
 /* Os blocos da folha lateral não encolhem: com a tela baixa (notebook) a folha rola, em vez de um bloco passar por cima do outro */
 .folha--lado > * { flex-shrink: 0; }
+
+/* Clientes no celular: busca e "ordenar" ocupam a largura do cartão, sem passar da borda */
+@media (max-width: 600px) {
+  .clientes-busca { width: 100%; }
+  .clientes-busca > * { flex: 1 1 140px; min-width: 0; }
+}

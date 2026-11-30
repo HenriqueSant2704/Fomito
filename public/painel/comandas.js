@@ -27,7 +27,7 @@ function cardRodada({ c, r, i }) {
     <div class="card pedido pedido--comanda ${r.status === "recebido" ? "pedido--novo" : ""}" data-ver-rodada="${c.mesa},${i}" role="button" tabindex="0" title="Ver detalhes do pedido da mesa">
       <div class="entre"><span class="forte">${cmd.mesaTexto(c.mesa)}</span><span class="pequeno fraco">${i + 1}º pedido · ${cmd.hora(r.hora)}</span></div>
       <div class="entre pedido__cliente"><span class="forte">${cmd.esc(c.nome || "Comanda")}</span>${seloTipo("local")}</div>
-      <span class="quem-pediu pequeno">${icone(r.por === "qr" ? "grade" : "usuario", "ic--sm")}${r.por === "qr" ? `Pedido de <b>${cmd.esc(r.nome || "cliente")}</b> pelo QR da mesa` : `Lançado por <b>${cmd.esc(r.quem || "garçom")}</b>`}</span>
+      <span class="quem-pediu pequeno">${icone(r.por === "qr" ? "grade" : "usuario", "ic--sm")}<span>${r.por === "qr" ? `Pedido de <b>${cmd.esc(r.nome || "cliente")}</b> pelo QR da mesa` : `Lançado por <b>${cmd.esc(r.quem || "garçom")}</b>`}</span></span>
       <div class="pedido__itens">${r.itens.map((it) => `<div class="pedido__item"><span class="pedido__item-nome"><b class="num">${it.qtd}×</b> ${cmd.esc(it.nome || Fomito.produto(it.id).nome)}</span>${Fomito.ajustesItemHtml(it)}</div>`).join("")}</div>
       <div class="pedido__pag">${icone("mesa", "ic--sm")}<span>Comanda aberta: ${moeda(cmd.total(c))} até agora${c.pediuConta ? "<br><b>Pediu a conta</b>" : ""}</span></div>
       ${r.status === "pronto" ? `<div class="pedido__situacao pedido__situacao--pronto">${icone("relogio", "ic--sm")}<span>Aguardando o garçom servir</span></div>` : ""}

@@ -113,7 +113,7 @@ function blocoListaClientes(todos) {
     <section class="card painel-card">
       <div class="painel-card__topo" style="flex-wrap:wrap">
         <div class="pilha" style="gap:2px"><h3>Clientes</h3><span class="pequeno suave">${lista.length} de ${todos.length} · toque para ver a ficha</span></div>
-        <span class="linha" style="gap:8px;flex-wrap:wrap">
+        <span class="linha clientes-busca" style="gap:8px;flex-wrap:wrap">
           <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaClientes" placeholder="Nome ou telefone" value="${escCli(buscaClientes)}"></label>
           <label class="ordenar">${icone("baixo", "ic--sm")}<select id="ordemClientes" aria-label="Ordenar">${Object.entries(ORDENS).map(([id, [nome]]) => `<option value="${id}" ${id === ordemClientes ? "selected" : ""}>${nome}</option>`).join("")}</select></label>
         </span>
