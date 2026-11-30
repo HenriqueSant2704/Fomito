@@ -469,6 +469,7 @@ button.tag { cursor: pointer; }
 .abrir-bloco__titulo { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--roxo); }
 .abrir-bloco .campo { margin: 0; }
 .bolsa-linha { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.bolsa-linha__dica { grid-column: 1 / -1; margin-top: -4px; }
 
 /* ---------- Caixa: movimentações ---------- */
 .filtros-forma { display: flex; gap: 6px; flex-wrap: wrap; }

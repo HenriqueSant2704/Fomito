@@ -205,15 +205,13 @@ function janelaConferirBolsa(tipo, nome) {
       </div>
       ${emDinheiro.length ? `<details class="lista-det"><summary class="pequeno">${emDinheiro.length > 1 ? `Ver os ${emDinheiro.length} recebimentos em dinheiro` : "Ver o recebimento em dinheiro"}</summary><div class="lista-bolsa lista-rolagem">${emDinheiro.map((m) => `
         <div class="entre pequeno"><span><b>${m.ref.split(" · ")[0]}</b> <span class="fraco">${horaCaixa(m.hora)}</span><br><span class="fraco">deu ${moeda(m.recebido ?? m.valor)} · troco ${moeda(m.troco || 0)}</span></span><span class="num forte">${moeda(m.valor)}</span></div>`).join("")}</div></details>` : ""}
-      <div class="duas-entradas">
-        <div class="campo"><label for="contadoBolsa">Contado na bolsa <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="contadoBolsa" class="input" inputmode="decimal" placeholder="0,00"></div></div>
-        <div class="campo"><label for="ficaBolsa">Fica de troco para amanhã</label><div class="campo-moeda"><span>R$</span><input id="ficaBolsa" class="input" inputmode="decimal" value="0,00"></div></div>
-      </div>
+      <div class="campo"><label for="contadoBolsa">Contado na bolsa <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="contadoBolsa" class="input" inputmode="decimal" placeholder="0,00"></div></div>
       <div id="resultadoBolsa" class="pilha" style="gap:8px">${blocoDiferenca(null, 0, "Conte o dinheiro da bolsa e digite o valor.")}</div>
     </div>
     ${temCartao ? blocoMaquininha(esp, "bolsa", `Maquininha do ${nome.split(" ")[0]}`) : `<p class="pequeno fraco">${icone("cartao", "ic--sm")} Nenhum cartão na maquininha dele hoje.</p>`}
     ${b.pix ? `<p class="pequeno fraco">${icone("pix", "ic--sm")} Pix ${moeda(b.pix)}: caiu direto na conta (só registro).</p>` : ""}
     <div class="campo"><label for="obsBolsa">Observação <span class="fraco">(obrigatória se algo não bater)</span></label><input id="obsBolsa" class="input" maxlength="300" placeholder="Ex.: troco errado no pedido #1004"></div>
+    <p class="pequeno fraco">${icone("info", "ic--sm")} O troco que ficar na bolsa você confirma ao abrir o próximo caixa: o valor contado aqui já vem preenchido lá.</p>
     <p class="form-erro" id="erroCaixa" hidden></p>
     <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} Conferir bolsa</button>`,
   async (c) => {
@@ -226,7 +224,7 @@ function janelaConferirBolsa(tipo, nome) {
     const obs = $("#obsBolsa", c).value.trim();
     const bateu = Math.abs(contado - b.esperado) < 0.005 && Math.abs(credito - b.credito) < 0.005 && Math.abs(debito - b.debito) < 0.005;
     if (!bateu && !obs) return erro("Algo não bateu: escreva uma observação.");
-    try { await Fomito.acao("POST", `/caixa/${tipo}/fechar`, { nome, contado, credito, debito, fica: formatoDinheiro($("#ficaBolsa", c).value), obs }); }
+    try { await Fomito.acao("POST", `/caixa/${tipo}/fechar`, { nome, contado, credito, debito, obs }); }
     catch (err) { return erro(err.message); }
     toast(bateu ? `Bolsa do ${nome} bateu` : `Bolsa do ${nome} conferida com diferença`, "check");
   },
@@ -968,16 +966,38 @@ function janelaCaixa(titulo, conteudo, aoConfirmar, aoDigitar) {
   return camada;
 }
 
+/**
+ * Ajuste 85: o que ficou em cada bolsa no último caixa fechado (o valor contado na conferência).
+ * A abertura já vem com esse valor e a pessoa só confirma: ele vira o troco inicial da bolsa,
+ * sem somar com nada. Registros antigos com "fica de troco para amanhã" usam esse valor.
+ */
+function bolsasDoUltimoCaixa(tipo) {
+  const ultimo = Fomito.caixa.estado().fechamentos?.[0];
+  const r = {};
+  for (const [nome, b] of Object.entries(ultimo?.[tipo === "garcom" ? "garcons" : "motoboys"] || {})) {
+    const f = b?.fechamento;
+    if (f && f.contado >= 0) r[nome] = f.ficaParaAmanha > 0 ? f.ficaParaAmanha : f.contado;
+  }
+  return r;
+}
+const campoValor = (v) => (Number(v) || 0).toFixed(2).replace(".", ",");
+
 function janelaAbrir() {
   /* Abre a gaveta e, junto, a bolsa de cada motoboy que vai sair hoje (ex.: Leonardo R$ 200, Kaique R$ 200) */
   const motoboys = Fomito.sessao.usuarios().filter((u) => u.perfil === "motoboy").map((u) => u.nome);
   const garcons = Fomito.sessao.usuarios().filter((u) => u.perfil === "garcom").map((u) => u.nome);
+  const ultimoMotoboys = bolsasDoUltimoCaixa("motoboy"), ultimoGarcons = bolsasDoUltimoCaixa("garcom");
+  const dicaUltimo = (v) => (v != null ? `Ficou ${moeda(v)} no último caixa. Confira e confirme.` : "");
   const linhaBolsa = (nome = "") => `
     <div class="bolsa-linha">
       <select class="input" data-bolsa-nome aria-label="Motoboy"><option value="">Escolha o motoboy</option>${motoboys.map((m) => `<option ${m === nome ? "selected" : ""}>${m}</option>`).join("")}</select>
-      <div class="campo-moeda"><span>R$</span><input class="input" inputmode="decimal" data-bolsa-valor value="0,00" aria-label="Troco na bolsa"></div>
+      <div class="campo-moeda"><span>R$</span><input class="input" inputmode="decimal" data-bolsa-valor value="${campoValor(ultimoMotoboys[nome])}" aria-label="Troco na bolsa"></div>
       <button class="btn-icone btn-icone--sm" data-tirar-bolsa aria-label="Tirar esta bolsa" title="Tirar">${icone("lixo", "ic--sm")}</button>
+      <span class="bolsa-linha__dica pequeno fraco" data-bolsa-dica ${ultimoMotoboys[nome] != null ? "" : "hidden"}>${dicaUltimo(ultimoMotoboys[nome])}</span>
     </div>`;
+  /* Quem ficou com bolsa no último caixa já aparece na lista, com o valor que ficou nela */
+  const jaTinham = motoboys.filter((m) => ultimoMotoboys[m] != null);
+  const linhasIniciais = jaTinham.length ? jaTinham.map((m) => linhaBolsa(m)).join("") : linhaBolsa(motoboys.length === 1 ? motoboys[0] : "");
   const camada = janelaCaixa("Abrir caixa", `
     <div class="abrir-bloco">
       <span class="abrir-bloco__titulo">${icone("dinheiro", "ic--sm")} Gaveta do balcão</span>
@@ -987,8 +1007,8 @@ function janelaAbrir() {
     ${motoboys.length ? `
     <div class="abrir-bloco">
       <span class="abrir-bloco__titulo">${icone("entrega", "ic--sm")} Bolsas dos motoboys</span>
-      <p class="suave pequeno">Escolha quem sai para entregar hoje e quanto leva de troco (pode ser R$ 0,00). Sai separado da gaveta. Só sai para entrega quem tiver a bolsa aberta.</p>
-      <div id="bolsasAbrir" class="pilha" style="gap:8px">${linhaBolsa(motoboys.length === 1 ? motoboys[0] : "")}</div>
+      <p class="suave pequeno">Escolha quem sai para entregar hoje e confirme quanto tem de troco na bolsa (pode ser R$ 0,00). Esse é o troco inicial da bolsa, separado da gaveta. Só sai para entrega quem tiver a bolsa aberta.</p>
+      <div id="bolsasAbrir" class="pilha" style="gap:8px">${linhasIniciais}</div>
       <button class="btn btn--contorno btn--sm" data-mais-bolsa style="align-self:flex-start">${icone("mais", "ic--sm")} Abrir bolsa de outro motoboy</button>
     </div>` : ""}
     ${garcons.length ? `
@@ -996,8 +1016,8 @@ function janelaAbrir() {
       <span class="abrir-bloco__titulo">${icone("mesa", "ic--sm")} Garçons com bolsa própria</span>
       <p class="suave pequeno">Marque só quem anda com pochete e maquininha própria. Quem não for marcado recebe as mesas no caixa.</p>
       <div class="pilha" style="gap:8px">${garcons.map((g) => `
-        <label class="garcom-linha"><input type="checkbox" data-garcom-bolsa="${escAttr(g)}"><span class="forte">${g}</span>
-          <div class="campo-moeda"><span>R$</span><input class="input" inputmode="decimal" data-garcom-valor="${escAttr(g)}" value="0,00" aria-label="Troco do ${escAttr(g)}" disabled></div></label>`).join("")}</div>
+        <label class="garcom-linha"><input type="checkbox" data-garcom-bolsa="${escAttr(g)}" ${ultimoGarcons[g] != null ? "checked" : ""}><span><span class="forte">${g}</span>${ultimoGarcons[g] != null ? `<br><span class="pequeno fraco">Ficou ${moeda(ultimoGarcons[g])} no último caixa</span>` : ""}</span>
+          <div class="campo-moeda"><span>R$</span><input class="input" inputmode="decimal" data-garcom-valor="${escAttr(g)}" value="${campoValor(ultimoGarcons[g])}" aria-label="Troco do ${escAttr(g)}" ${ultimoGarcons[g] != null ? "" : "disabled"}></div></label>`).join("")}</div>
     </div>` : ""}
     <p class="form-erro" id="erroCaixa" hidden></p>
     <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} Abrir caixa</button>`,
@@ -1030,6 +1050,16 @@ function janelaAbrir() {
     if (tirar) tirar.closest(".bolsa-linha").remove();
   });
   camada.addEventListener("change", (e) => {
+    /* Trocou o motoboy da linha: o valor e a dica passam a ser os dele no último caixa */
+    const sel = e.target.closest("[data-bolsa-nome]");
+    if (sel) {
+      const linha = sel.closest(".bolsa-linha"), v = ultimoMotoboys[sel.value];
+      $("[data-bolsa-valor]", linha).value = campoValor(v);
+      const dica = $("[data-bolsa-dica]", linha);
+      dica.textContent = dicaUltimo(v);
+      dica.hidden = v == null;
+      return;
+    }
     const g = e.target.closest("[data-garcom-bolsa]");
     if (g) camada.querySelector(`[data-garcom-valor="${CSS.escape(g.dataset.garcomBolsa)}"]`).disabled = !g.checked;
   });

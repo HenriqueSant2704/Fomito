@@ -251,9 +251,12 @@ async function trocoBolsa({ nome, fundo, tipo }, por) {
 
 /**
  * Confere a bolsa (separada da gaveta): o dinheiro e o extrato da maquininha (crédito e débito).
- * Se algo não bater, a observação é obrigatória. O que sobrar pode ficar de troco para amanhã.
+ * Se algo não bater, a observação é obrigatória.
+ * Ajuste 85: não existe mais "fica de troco para amanhã". O que ficar na bolsa a pessoa confirma
+ * na abertura do próximo caixa (a tela já sugere o valor contado aqui) e vira o troco inicial dela.
+ * Registros antigos podem ter ficaParaAmanha: só aparecem no histórico.
  */
-async function fecharBolsa({ nome, tipo, contado, credito, debito, obs = '', fica = 0 }, por) {
+async function fecharBolsa({ nome, tipo, contado, credito, debito, obs = '' }, por) {
   const t = tipoBolsa(tipo);
   const v = numero(contado);
   if (!(v >= 0)) falhar(400, 'Informe quanto dinheiro tem na bolsa.');
@@ -271,10 +274,9 @@ async function fecharBolsa({ nome, tipo, contado, credito, debito, obs = '', fic
     const bateDinheiro = Math.abs(v - b.esperado) < 0.005;
     const bateCartao = Math.abs(cartao.credito - b.credito) < 0.005 && Math.abs(cartao.debito - b.debito) < 0.005;
     if ((!bateDinheiro || !bateCartao) && !texto(obs)) falhar(400, `${!bateDinheiro ? 'O dinheiro' : 'A maquininha'} não bateu: escreva uma observação.`);
-    const ficaV = Math.min(v, Math.max(0, numero(fica) || 0));
     const reg = ((caixa.dados[CHAVE_BOLSA[t]] ||= {})[nome] ||= { fundo: 0 });
     reg.fechamento = {
-      em: Date.now(), por, contado: v, esperado: b.esperado, obs: texto(obs, 300), ficaParaAmanha: ficaV,
+      em: Date.now(), por, contado: v, esperado: b.esperado, obs: texto(obs, 300),
       cartao: { esperado: { credito: b.credito, debito: b.debito }, contado: cartao },
     };
     await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
