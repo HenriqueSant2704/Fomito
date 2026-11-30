@@ -960,6 +960,12 @@ button.tag { cursor: pointer; }
 .kpi--alerta { border-color: #F3D9A4; background: linear-gradient(180deg, var(--amarelo-claro), var(--superficie) 70%); }
 .kpi__de { font-size: 15px; font-weight: 600; color: var(--texto-fraco); }
 .aviso--estoque { align-items: center; }
+.aviso--info { background: var(--roxo-claro); color: var(--roxo); border-color: transparent; }
+.aviso--info .ic { color: var(--roxo); }
+/* Ajuste 84: como o estoque sai (manual ou automático) */
+.painel-card.modo-estoque { flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; padding: 14px 18px; }
+.modo-estoque > .pilha { flex: 1; min-width: 240px; }
+.kpi__valor--texto { font-size: 24px; }
 .aviso--estoque span { flex: 1; }
 .aviso--perigo { background: var(--vermelho-claro); border-color: #F7C9C9; color: var(--vermelho-escuro); }
 .aviso--perigo .ic { color: var(--vermelho-escuro); }

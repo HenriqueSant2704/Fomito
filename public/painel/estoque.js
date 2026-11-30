@@ -89,6 +89,7 @@ const SELO_SITUACAO = {
 const TIPOS_MOV_ESTOQUE = {
   compra: ["Compra", "verde"], baixa: ["Pedido", "cinza"], devolucao: ["Voltou", "laranja"], venda: ["Venda rápida", "cinza"],
   contagem: ["Contagem", "amarelo"], perda: ["Perda", "vermelho"], entrada: ["Entrada", "verde"], saida: ["Saída manual", "laranja"],
+  retirada: ["Retirada do dia", "laranja"], sobra: ["Sobra voltou", "verde"],
 };
 /* Data do dia no fuso de quem usa (toISOString é UTC: à noite já virava o dia seguinte) */
 const diaISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -99,10 +100,14 @@ const horaMov = (t) => new Date(t).toLocaleString("pt-BR", { day: "2-digit", mon
 const precisaRepor = () => estItens().filter((i) => i.situacao === "acabou" || i.situacao === "baixo");
 
 /* ---------- 2. ABAS ---------- */
+/* Ajuste 84: como o estoque sai. false = manual (retirada do dia); true = automático pela ficha técnica */
+const estoqueAuto = () => Fomito.config.ler().estoque?.automatico === true;
+
 function renderEstoque() {
   const secao = secaoEstoque();
   if (est.compra) return (secao.innerHTML = editorCompra());
   if (est.contagem) return (secao.innerHTML = telaContagem());
+  if (est.lote) return (secao.innerHTML = telaLote());
   const abas = [["itens", "estoque", "Itens"], ["compras", "nota", "Compras"], ["fornecedores", "fornecedor", "Fornecedores"], ["movimentos", "relogio", "Movimentações"], ["relatorio", "sobe", "Relatório"]];
   secao.innerHTML = `
     <nav class="abas">${abas.map(([id, ic, nome]) => `<button class="aba ${est.aba === id ? "ativo" : ""}" data-aba-estoque="${id}">${icone(ic, "ic--sm")}${nome}</button>`).join("")}</nav>
@@ -114,7 +119,7 @@ function renderEstoque() {
 /* Quando o estado muda (pedido aceito, compra lançada em outro computador), a lista acompanha */
 document.addEventListener("fomito:estado", () => {
   const s = secaoEstoque();
-  if (!s || s.hidden || est.compra || est.contagem) return;
+  if (!s || s.hidden || est.compra || est.contagem || est.lote) return;
   if (est.aba === "itens" && !s.contains(document.activeElement?.closest?.("input") || null)) renderEstoque();
 });
 
@@ -133,9 +138,11 @@ function abaItens() {
       <div class="card kpi"><span class="kpi__rotulo">Itens no estoque ${icone("estoque", "ic--sm")}</span><span class="kpi__valor">${todos.length}</span><span class="variacao">ingredientes e produtos de revenda</span></div>
       <div class="card kpi ${repor ? "kpi--alerta" : ""}"><span class="kpi__rotulo">Precisa repor ${icone("info", "ic--sm")}</span><span class="kpi__valor">${repor}</span><span class="variacao">${(() => { const acabaram = todos.filter((i) => i.situacao === "acabou").length; return !repor ? "tudo acima do mínimo" : acabaram === repor ? (acabaram === 1 ? "acabou" : "acabaram") : acabaram ? `${acabaram} acabaram, ${repor - acabaram} no mínimo` : "chegaram no mínimo"; })()}</span></div>
       <div class="card kpi"><span class="kpi__rotulo">Valor em estoque ${icone("moeda", "ic--sm")}</span><span class="kpi__valor">${moeda(valor)}</span><span class="variacao">pelo custo médio das compras</span></div>
-      <div class="card kpi"><span class="kpi__rotulo">Fichas técnicas ${icone("cardapio", "ic--sm")}</span><span class="kpi__valor">${completas} <small class="kpi__de">de ${produtos.length}</small></span><span class="variacao">${completas === produtos.length ? "todos os produtos dão baixa sozinhos" : `${produtos.length - completas} produto(s) sem ficha completa`}</span></div>
+      ${!estoqueAuto() ? `<div class="card kpi"><span class="kpi__rotulo">Saída do estoque ${icone("saida", "ic--sm")}</span><span class="kpi__valor kpi__valor--texto">Manual</span><span class="variacao">retirada do dia e sobra</span></div>` : ""}
+      <div class="card kpi" ${estoqueAuto() ? "" : "hidden"}><span class="kpi__rotulo">Fichas técnicas ${icone("cardapio", "ic--sm")}</span><span class="kpi__valor">${completas} <small class="kpi__de">de ${produtos.length}</small></span><span class="variacao">${completas === produtos.length ? "todos os produtos dão baixa sozinhos" : `${produtos.length - completas} produto(s) sem ficha completa`}</span></div>
     </div>
-    ${ehAdmin && completas < produtos.length ? `
+    ${cartaoModoEstoque()}
+    ${ehAdmin && estoqueAuto() && completas < produtos.length ? `
       <div class="aviso aviso--estoque">${icone("info", "ic--sm")}<span><b>${produtos.length - completas} produto(s) do cardápio ainda não dão baixa completa</b>: falta ligar algum ingrediente a um item do estoque ou dizer a quantidade.</span><button class="btn btn--contorno btn--sm" data-ver-fichas>Ver no cardápio</button></div>` : ""}
 
     <div class="card painel-card">
@@ -143,6 +150,8 @@ function abaItens() {
         <nav class="filtros">${filtros.map(([id, nome, n]) => `<button class="filtro ${est.filtro === id ? "ativo" : ""}" data-filtro-estoque="${id}">${nome} <small>${n}</small></button>`).join("")}</nav>
         <div class="linha" style="gap:8px;flex-wrap:wrap">
           <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaEstoque" placeholder="Buscar item" value="${estEsc(est.busca)}"></label>
+          ${estoqueAuto() ? "" : `<button class="btn btn--secundario btn--sm" data-lote="retirada" title="O que a cozinha tirou para usar hoje">${icone("saida", "ic--sm")} Retirada do dia</button>
+          <button class="btn btn--contorno btn--sm" data-lote="sobra" title="O que sobrou da retirada e voltou para o estoque">${icone("recebido", "ic--sm")} Voltou sobra</button>`}
           <button class="btn btn--contorno btn--sm" data-dar-saida title="Pegou do estoque para usar (embalagem, óleo, ketchup...)">${icone("saida", "ic--sm")} Dar saída</button>
           <button class="btn btn--contorno btn--sm" data-contar-estoque title="Opcional: confira o que tem e corrija o sistema">${icone("contar", "ic--sm")} Contar estoque</button>
           <button class="btn btn--contorno btn--sm" data-nova-compra>${icone("nota", "ic--sm")} Lançar compra</button>
@@ -395,11 +404,11 @@ function conteudoRelatorio() {
   const r = est.rel;
   if (!r) return `<p class="suave">Carregando o relatório...</p>`;
   const t = r.totais;
-  const usados = r.itens.filter((i) => i.compras || i.pedidos || i.vendas || i.saidas || i.perdas || i.sobras);
+  const usados = r.itens.filter((i) => i.compras || i.pedidos || i.vendas || i.retiradas || i.saidas || i.perdas || i.sobras);
   return `
     <div class="kpis">
       <div class="card kpi"><span class="kpi__rotulo">Compras ${icone("nota", "ic--sm")}</span><span class="kpi__valor">${moeda(t.compras)}</span><span class="variacao">${r.fornecedores.reduce((s, f) => s + f.compras, 0)} compra(s) no período</span></div>
-      <div class="card kpi kpi--destaque"><span class="kpi__rotulo">Custo do que foi vendido ${icone("moeda", "ic--sm")}</span><span class="kpi__valor">${moeda(t.custoUsado)}</span><span class="variacao">pedidos, revenda e saídas manuais</span></div>
+      <div class="card kpi kpi--destaque"><span class="kpi__rotulo">Custo do que foi vendido ${icone("moeda", "ic--sm")}</span><span class="kpi__valor">${moeda(t.custoUsado)}</span><span class="variacao">${estoqueAuto() ? "pedidos, revenda e saídas manuais" : "retiradas do dia, revenda e saídas"}</span></div>
       <div class="card kpi"><span class="kpi__rotulo">Perdas ${icone("info", "ic--sm")}</span><span class="kpi__valor">${moeda(t.custoPerdas)}</span><span class="variacao">perdas lançadas e falta na contagem</span></div>
       <div class="card kpi"><span class="kpi__rotulo">Valor em estoque hoje ${icone("estoque", "ic--sm")}</span><span class="kpi__valor">${moeda(t.valorEmEstoque)}</span><span class="variacao">pelo custo médio</span></div>
     </div>
@@ -407,16 +416,17 @@ function conteudoRelatorio() {
       <div class="card painel-card">
         <h3>Por item</h3>
         <div class="tabela-rolagem"><table class="tabela">
-          <thead><tr><th>Item</th><th class="dir">Comprado</th><th class="dir">Saiu nos pedidos</th><th class="dir">Venda rápida</th><th class="dir">Saída manual</th><th class="dir">Perdas</th><th class="dir">Em estoque</th><th class="dir">Custo usado</th></tr></thead>
+          <thead><tr><th>Item</th><th class="dir">Comprado</th><th class="dir">Saiu nos pedidos</th><th class="dir">Venda rápida</th><th class="dir">Retirada do dia</th><th class="dir">Saída manual</th><th class="dir">Perdas</th><th class="dir">Em estoque</th><th class="dir">Custo usado</th></tr></thead>
           <tbody>${usados.map((i) => `<tr>
             <td class="forte">${estEsc(i.nome)}</td>
             <td class="dir num">${i.compras ? qtdTexto(i.compras, i.unidade) : "-"}</td>
             <td class="dir num">${i.pedidos ? qtdTexto(i.pedidos, i.unidade) : "-"}</td>
             <td class="dir num">${i.vendas ? qtdTexto(i.vendas, i.unidade) : "-"}</td>
+            <td class="dir num">${i.retiradas ? qtdTexto(i.retiradas, i.unidade) : "-"}</td>
             <td class="dir num">${i.saidas ? qtdTexto(i.saidas, i.unidade) : "-"}</td>
             <td class="dir num ${i.perdas ? "texto-vermelho" : ""}">${i.perdas ? qtdTexto(i.perdas, i.unidade) : "-"}</td>
             <td class="dir num">${qtdTexto(i.atual, i.unidade)}</td>
-            <td class="dir num forte">${i.custoUsado ? moeda(i.custoUsado) : "-"}</td></tr>`).join("") || `<tr><td colspan="8" class="suave" style="text-align:center;padding:24px">Nada entrou nem saiu no período.</td></tr>`}</tbody>
+            <td class="dir num forte">${i.custoUsado ? moeda(i.custoUsado) : "-"}</td></tr>`).join("") || `<tr><td colspan="9" class="suave" style="text-align:center;padding:24px">Nada entrou nem saiu no período.</td></tr>`}</tbody>
         </table></div>
       </div>
       <div class="card painel-card">
@@ -781,9 +791,129 @@ function difContagem(i) {
   return `<span class="num forte ${d < 0 ? "texto-vermelho" : "texto-laranja"}">${d < 0 ? "Faltou" : "Sobrou"} ${qtdTexto(Math.abs(d), i.unidade)}</span>`;
 }
 
+/* ---------- Modo manual (ajuste 84): retirada do dia e sobra ----------
+   A cozinha tira de uma vez o que vai usar (80 pães, 5 kg de carne). No fim do dia, se a sobra
+   volta para o estoque, lança "Voltou sobra"; se fica separada para amanhã, não lança nada. */
+function cartaoModoEstoque() {
+  const auto = estoqueAuto();
+  return `
+    <div class="card painel-card modo-estoque">
+      <div class="pilha" style="gap:2px;min-width:0">
+        <span class="forte">${auto ? "Baixa automática pelos pedidos" : "Saída manual: retirada do dia"}</span>
+        <span class="pequeno suave">${auto
+          ? "Quando o pedido vai para o preparo, os ingredientes da ficha técnica saem sozinhos."
+          : "A cozinha lança o que tirou para usar no dia e, se quiser, o que sobrou. Os pedidos não mexem no estoque."}</span>
+      </div>
+      ${ehAdmin ? `<nav class="filtros" aria-label="Como o estoque sai">
+        <button class="filtro ${auto ? "" : "ativo"}" data-modo-estoque="manual">Manual</button>
+        <button class="filtro ${auto ? "ativo" : ""}" data-modo-estoque="auto">Automático</button>
+      </nav>` : ""}
+    </div>`;
+}
+
+async function trocarModoEstoque(auto) {
+  if (auto === estoqueAuto()) return;
+  const ok = await Fomito.confirmar(
+    auto ? "Ligar a baixa automática?" : "Voltar para a saída manual?",
+    auto ? "Os pedidos que forem para o preparo passam a tirar do estoque os ingredientes da ficha técnica de cada produto. Confira as quantidades das fichas antes." : "Os pedidos deixam de mexer no estoque. A cozinha lança a retirada do dia e a sobra.",
+    auto ? "Ligar automático" : "Usar manual", false);
+  if (!ok) return;
+  await Fomito.acao("PUT", "/estoque/modo", { automatico: auto });
+  const cfg = Fomito.config.ler();
+  cfg.estoque = { automatico: auto };
+  renderEstoque();
+  toast(auto ? "Baixa automática ligada" : "Saída manual: retirada do dia", "check");
+}
+
+async function abrirLote(modo, desenhar = true) {
+  est.lote = { modo, valores: {}, busca: "", hoje: {} };
+  /* Na sobra, os itens retirados hoje vêm primeiro, com quanto saiu */
+  if (modo === "sobra") {
+    try {
+      const movs = await Fomito.api("GET", `/estoque/movimentos?${new URLSearchParams({ de: hojeISO(), ate: hojeISO(), tipo: "retirada" })}`);
+      movs.forEach((m) => { est.lote.hoje[m.item] = (est.lote.hoje[m.item] || 0) - m.qtd; });
+    } catch { /* sem a lista de hoje, mostra todos */ }
+  }
+  if (desenhar) { renderEstoque(); window.scrollTo(0, 0); }
+}
+
+function ficaLote(i) {
+  const v = est.lote.valores[i.id];
+  if (v == null || String(v).trim() === "") return `<span class="fraco">-</span>`;
+  const q = estQtd(v, i.unidade);
+  if (!(q > 0)) return `<span class="pequeno texto-vermelho">não entendi</span>`;
+  const fica = i.atual + (est.lote.modo === "retirada" ? -q : q);
+  return `<span class="num ${fica < 0 ? "texto-vermelho" : ""}">${qtdTexto(fica, i.unidade)}</span>`;
+}
+
+function telaLote() {
+  const k = est.lote;
+  const retirada = k.modo === "retirada";
+  const termo = Fomito.paraBusca(k.busca);
+  const lista = estItens().filter((i) => i.tipo !== "revenda" && Fomito.paraBusca(i.nome).includes(termo));
+  const n = Object.values(k.valores).filter((v) => String(v).trim() !== "").length;
+  const linha = (i) => `
+      <tr>
+        <td><div class="pilha" style="gap:0"><span class="forte">${estEsc(i.nome)}</span><span class="pequeno fraco">${k.hoje[i.id] ? `saiu hoje ${qtdTexto(k.hoje[i.id], i.unidade)}` : `em ${UN.UNIDADES[i.unidade].nome}`}</span></div></td>
+        <td class="num">${qtdTexto(i.atual, i.unidade)}</td>
+        <td><input class="input input--contagem" data-lote="${i.id}" value="${estEsc(k.valores[i.id] ?? "")}" placeholder="${i.unidade === "g" ? "Ex.: 5 kg" : i.unidade === "ml" ? "Ex.: 2 L" : "Ex.: 80"}" inputmode="decimal" aria-label="${retirada ? "Quanto tirou" : "Quanto voltou"} de ${estEsc(i.nome)}"></td>
+        <td class="dir" data-fica="${i.id}">${ficaLote(i)}</td>
+      </tr>`;
+  const grupo = (itens, titulo) => (itens.length ? `<tr class="linha-grupo"><td colspan="4">${titulo}</td></tr>${itens.map(linha).join("")}` : "");
+  const deHoje = lista.filter((i) => k.hoje[i.id]);
+  const resto = lista.filter((i) => !k.hoje[i.id]);
+  return `
+    <div class="editor-topo">
+      <button class="btn btn--contorno btn--sm" data-fechar-lote>${icone("voltar", "ic--sm")} Voltar</button>
+      <span class="pequeno suave">Estoque › <b>${retirada ? "Retirada do dia" : "Voltou sobra"}</b></span>
+    </div>
+    <div class="card painel-card">
+      <div class="painel-card__topo" style="flex-wrap:wrap">
+        <div class="pilha" style="gap:2px"><h3>${retirada ? "Retirada do dia" : "Sobra que voltou ao estoque"}</h3><span class="pequeno suave">${retirada
+          ? "Lance o que a cozinha tirou para usar (ex.: 80 pães, 5 kg de carne). Pode lançar mais de uma vez no dia."
+          : "Opcional. Lance só o que voltou para o estoque. Se a sobra ficou separada para amanhã, não precisa lançar."}</span></div>
+        <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaLote" placeholder="Buscar item" value="${estEsc(k.busca)}"></label>
+      </div>
+      <div class="tabela-rolagem"><table class="tabela tabela--contagem">
+        <thead><tr><th>Item</th><th>Tem agora</th><th>${retirada ? "Tirou" : "Voltou"}</th><th class="dir">Fica com</th></tr></thead>
+        <tbody>${grupo(deHoje, "Retirados hoje")}${grupo(resto.filter((i) => i.tipo === "ingrediente"), "Ingredientes")}${grupo(resto.filter((i) => i.tipo === "uso"), "Uso na cozinha")}${lista.length ? "" : `<tr><td colspan="4" class="suave" style="text-align:center;padding:24px">Nenhum item.</td></tr>`}</tbody>
+      </table></div>
+    </div>
+    <div class="barra-salvar">
+      <span class="pequeno suave" id="contaLote">${n ? `${n} ${n === 1 ? "item" : "itens"}` : "Nenhum item ainda"}</span>
+      <span class="linha" style="gap:8px">
+        <button class="btn btn--contorno" data-fechar-lote>Cancelar</button>
+        <button class="btn btn--primario" data-salvar-lote>${icone("check", "ic--sm")} ${retirada ? "Lançar retirada" : "Lançar sobra"}</button>
+      </span>
+    </div>`;
+}
+
+async function salvarLote() {
+  const k = est.lote;
+  const itens = Object.entries(k.valores).filter(([, v]) => String(v).trim() !== "").map(([id, v]) => ({ item: Number(id), qtd: estQtd(v, estItem(id)?.unidade) }));
+  if (!itens.length) return toast("Lance pelo menos um item (ou toque em Cancelar)", "info");
+  const errado = itens.find((x) => !(x.qtd > 0));
+  if (errado) return toast(`${estItem(errado.item).nome}: não entendi o número`, "info");
+  await Fomito.acao("POST", "/estoque/lote", { modo: k.modo, itens });
+  est.lote = null;
+  renderEstoque();
+  toast(k.modo === "retirada" ? `Retirada lançada: ${itens.length} ${itens.length === 1 ? "item" : "itens"}` : `Sobra lançada: ${itens.length} ${itens.length === 1 ? "item" : "itens"}`, "check");
+}
+
 /* Depois de fechar o caixa: oferece a contagem, sem obrigar (ajuste 80) */
 async function oferecerContagem() {
   if (!estItens().length || !podeVer("estoque")) return;
+  if (!estoqueAuto()) {
+    const sim = await Fomito.dialogo({
+      titulo: "Sobrou algo da retirada de hoje?",
+      texto: "É opcional. Se a sobra voltou para o estoque (ex.: 10 pães, 300 g de carne), lance aqui. Se ficou separada para amanhã, toque em Agora não.",
+      confirmar: "Lançar sobra", cancelar: "Agora não",
+    });
+    if (!sim) return;
+    est.compra = null; est.contagem = null;
+    await abrirLote("sobra", false);
+    return abrirSecao("estoque");
+  }
   const sim = await Fomito.dialogo({
     titulo: "Conferir o estoque?",
     texto: "É opcional. Se quiser, conte agora os itens principais (pão, carne, queijo...). O sistema mostra quanto deveria ter e a diferença entra como perda ou sobra.",
@@ -823,6 +953,10 @@ document.addEventListener("click", async (e) => {
   if (alvo("[data-ajustar-item]")) return janelaAjuste(alvo("[data-ajustar-item]").dataset.ajustarItem);
   if (alvo("[data-saida-item]")) return janelaAjuste(alvo("[data-saida-item]").dataset.saidaItem, "saida");
   if (alvo("[data-dar-saida]")) return escolherSaida();
+  if (alvo("[data-lote]")) return abrirLote(alvo("[data-lote]").dataset.lote);
+  if (alvo("[data-fechar-lote]")) { est.lote = null; return renderEstoque(); }
+  if (alvo("[data-salvar-lote]")) return salvarLote();
+  if (alvo("[data-modo-estoque]")) return trocarModoEstoque(alvo("[data-modo-estoque]").dataset.modoEstoque === "auto");
   if (alvo("[data-historico-item]")) { est.aba = "movimentos"; est.movFiltro = { dias: "30", item: alvo("[data-historico-item]").dataset.historicoItem, tipo: "" }; est.movs = null; return renderEstoque(); }
   if (alvo("[data-sem-abrir]")) return;
   if (alvo("[data-editar-item]")) return janelaItemEstoque(Number(alvo("[data-editar-item]").dataset.editarItem));
@@ -855,6 +989,17 @@ document.addEventListener("input", (e) => {
   const t = e.target;
   const focar = (sel) => { const c = secaoEstoque().querySelector(sel); if (c) { c.focus(); c.setSelectionRange(c.value.length, c.value.length); } };
   if (t.id === "buscaEstoque") { est.busca = t.value; renderEstoque(); return focar("#buscaEstoque"); }
+  if (t.id === "buscaLote") { est.lote.busca = t.value; renderEstoque(); return focar("#buscaLote"); }
+  if (t.dataset.lote) {
+    est.lote.valores[t.dataset.lote] = t.value;
+    const it = estItem(t.dataset.lote);
+    const el = secaoEstoque().querySelector(`[data-fica="${t.dataset.lote}"]`);
+    if (el && it) el.innerHTML = ficaLote(it);
+    const n = Object.values(est.lote.valores).filter((v) => String(v).trim() !== "").length;
+    const c = secaoEstoque().querySelector("#contaLote");
+    if (c) c.textContent = n ? `${n} ${n === 1 ? "item" : "itens"}` : "Nenhum item ainda";
+    return;
+  }
   if (t.id === "buscaContagem") { est.contagem.busca = t.value; renderEstoque(); return focar("#buscaContagem"); }
   if (t.dataset.contei) {
     est.contagem.valores[t.dataset.contei] = t.value;

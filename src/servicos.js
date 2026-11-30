@@ -515,7 +515,7 @@ async function avancarPedido(num, { forma, recebido } = {}, por = '') {
         const s = turno.situacao(caixa.dados);
         if (s.caixa === 'atrasado') falhar(409, turno.mensagemAtrasado(s));
         /* Estoque (ajuste 80): os ingredientes da ficha técnica saem agora, junto com o aceite */
-        const baixa = await estoque.baixarPedido(c, loja.obter().cardapio, atual, por);
+        const baixa = loja.obter().config.estoque?.automatico ? await estoque.baixarPedido(c, loja.obter().cardapio, atual, por) : null; // modo manual: não baixa
         return { status: 'preparo', aceitoEm: Date.now(), ...(baixa ? { estoque: baixa } : {}) };
       }
       if (atual.status === 'preparo') return { status: 'pronto', prontoEm: Date.now() };
@@ -796,7 +796,7 @@ async function statusRodada(mesa, indice, status, perfil, por = '') {
     r.status = status;
     r[`${status}Em`] = Date.now();
     /* Estoque (ajuste 80): a rodada foi para o preparo, os ingredientes saem */
-    if (status === 'preparo') await estoque.baixarRodada(c, loja.obter().cardapio, linha.mesa, r, por);
+    if (status === 'preparo' && loja.obter().config.estoque?.automatico) await estoque.baixarRodada(c, loja.obter().cardapio, linha.mesa, r, por);
     const { rows } = await c.query('UPDATE comandas SET dados = $2 WHERE id = $1 RETURNING *', [linha.id, linha.dados]);
     const comanda = comandaDaLinha(rows[0]);
     const tipo = { preparo: 'mesa_preparo', pronto: 'mesa_pronto' }[status];

@@ -61,7 +61,7 @@ const titulos = {
   caixa: ["Caixa", "Quanto entrou em dinheiro, Pix e cartão, quanto deveria ter na gaveta e o fechamento do dia."],
   comandas: ["Comandas", "Mesas abertas pelo QR Code ou pelo garçom, contas fechadas e os QR Codes das mesas."],
   cardapio: ["Cardápio", "Produtos, fotos, categorias, adicionais e a vitrine do topo."],
-  estoque: ["Estoque", "Ingredientes e revenda, compras, fornecedores e o que cada pedido gastou. A baixa é automática pela ficha técnica."],
+  estoque: ["Estoque", "Ingredientes e revenda, compras, fornecedores e tudo o que entrou e saiu do estoque."],
   clientes: ["Clientes", "Cadastros feitos pelo telefone no finalizar pedido, com os endereços salvos."],
   avaliacoes: ["Avaliações", "O que os clientes acharam dos pedidos: estrelas, comentários e sugestões."],
   convenios: ["Convênios", "Clientes que compram agora e pagam no fechamento: quanto cada um deve, extrato e recebimento."],
