@@ -25,8 +25,11 @@ const admin = exigir('admin');
 const balcao = exigir('admin', 'atendente');
 const garcom = exigir('garcom', 'atendente', 'admin');
 const motoboy = exigir('motoboy', 'admin');
-const ehEquipeLoja = (req) => ['admin', 'atendente'].includes(req.usuario?.perfil);
-const ehSalao = (req) => ['garcom', 'atendente', 'admin'].includes(req.usuario?.perfil);
+/* Pedido feito pelo CARDÁPIO (X-Tela: cliente) é sempre do cliente, mesmo com a equipe logada no mesmo
+   navegador (ex.: o dono testando no celular dele, ou "Testar como cliente" do painel) */
+const doCardapio = (req) => req.get('X-Tela') === 'cliente';
+const ehEquipeLoja = (req) => !doCardapio(req) && ['admin', 'atendente'].includes(req.usuario?.perfil);
+const ehSalao = (req) => !doCardapio(req) && ['garcom', 'atendente', 'admin'].includes(req.usuario?.perfil);
 
 const limiteLogin = limitador(10, 10 * 60 * 1000);
 /* Limites contra trote: contam por APARELHO (cada celular tem o seu) e, com folga, pela rede.
@@ -262,7 +265,7 @@ r.post('/pedidos', ok(async (req) => {
 r.post('/pedidos/:num/avancar', balcao, ok((req) => s.avancarPedido(req.params.num, req.body || {}, nome(req))));
 r.post('/pedidos/:num/cancelar', balcao, ok((req) => s.cancelarPedido(req.params.num, nome(req), req.body?.motivo)));
 r.post('/pedidos/sair', motoboy, ok((req) => s.sairParaEntrega(req.body.nums, nome(req))));
-r.post('/pedidos/:num/entregar', motoboy, ok((req) => s.concluirEntrega(req.params.num, req.body, nome(req))));
+r.post('/pedidos/:num/entregar', motoboy, ok((req) => s.concluirEntrega(req.params.num, req.body, nome(req), req.usuario.perfil)));
 
 /* ---------- Avaliações dos pedidos (ajuste 74) ----------
    O cliente avalia depois de entregue/retirado/mesa paga, em Meus pedidos, com a conta aberta.

@@ -442,7 +442,8 @@ button, a, label, select, input, textarea, [data-ir], [data-produto] { touch-act
 .quem-pediu { display: inline-flex; align-items: center; gap: 5px; color: var(--texto-suave); }
 .quem-pediu .ic { color: var(--roxo-medio); flex: none; }
 .quem-pediu b { color: var(--texto); }
-.palavra-mesa { display: inline-flex; align-items: center; gap: 6px; color: var(--texto-fraco); margin-top: 2px; }
+.palavra-mesa { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--texto-fraco); margin-top: 2px; }
+.palavra-mesa > span { white-space: nowrap; }
 .palavra-mesa b { color: var(--roxo); letter-spacing: .04em; text-transform: uppercase; }
 .palavra-destaque { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 16px; margin-bottom: 4px; border-radius: var(--raio-lg); background: var(--roxo-claro); }
 .palavra-destaque strong { font-family: var(--fonte-marca); font-weight: 800; font-size: 30px; letter-spacing: .08em; text-transform: uppercase; color: var(--roxo); }

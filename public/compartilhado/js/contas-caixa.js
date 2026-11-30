@@ -26,7 +26,7 @@
   const arred = (v) => Math.round(v * 100) / 100;
 
   const novaRapidas = () => ({ total: 0, qtd: 0, porForma: { dinheiro: 0, pix: 0, credito: 0, debito: 0 }, recebido: 0, troco: 0, desfeitas: 0 });
-  const novaBolsa = (tipo) => ({ tipo, fundo: 0, recebido: 0, troco: 0, dinheiro: 0, credito: 0, debito: 0, pix: 0, convenio: 0, qtd: 0, entregas: 0, ultima: 0, fechamento: null });
+  const novaBolsa = (tipo) => ({ tipo, fundo: 0, recebido: 0, troco: 0, dinheiro: 0, credito: 0, debito: 0, pix: 0, convenio: 0, qtd: 0, entregas: 0, mesas: 0, comandas: [], ultima: 0, fechamento: null });
 
   /** Para onde foi o pagamento: { tipo: "motoboy" | "garcom", nome } ou null (caixa) */
   function destino(caixa, m) {
@@ -77,7 +77,13 @@
 
       const d = venda ? destino(caixa, m) : null;
       const alvo = d ? bolsa(d.tipo, d.nome) : r.gaveta;
-      if (d) { alvo.qtd++; if (d.tipo === "motoboy") alvo.entregas++; alvo.ultima = Math.max(alvo.ultima, m.hora || 0); }
+      if (d) {
+        alvo.qtd++;
+        if (d.tipo === "motoboy") alvo.entregas++;
+        /* Mesa dividida vira vários pagamentos: conta a mesa uma vez só */
+        if (d.tipo === "garcom" && m.comanda != null && !alvo.comandas.includes(m.comanda)) { alvo.comandas.push(m.comanda); alvo.mesas = alvo.comandas.length; }
+        alvo.ultima = Math.max(alvo.ultima, m.hora || 0);
+      }
       if (m.forma === "dinheiro") {
         if (d || venda) { alvo.dinheiro += m.valor; alvo.recebido += m.recebido ?? m.valor; alvo.troco += m.troco || 0; }
       } else if (alvo[m.forma] !== undefined) alvo[m.forma] += m.valor;

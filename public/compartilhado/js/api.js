@@ -15,6 +15,10 @@
 window.Fomito = window.Fomito || {};
 
 (() => {
+  /* Cardápio do cliente (não é painel, garçom, motoboy nem portal). Vai em cada chamada como "X-Tela: cliente":
+     com a equipe logada no mesmo navegador, o pedido feito pelo cardápio continua sendo do CLIENTE */
+  const telaDoCliente = !["painel", "garcom", "motoboy", "portal"].includes(location.pathname.split("/").filter(Boolean)[0]);
+
   /* Cada aparelho do cliente ganha um identificador próprio (fica só nele).
      Assim ele vê os próprios pedidos e a comanda da mesa, e mais ninguém. */
   let dispositivo = "";
@@ -76,7 +80,7 @@ window.Fomito = window.Fomito || {};
       r = await fetch(`/api${url}`, {
         method: metodo,
         credentials: "same-origin",
-        headers: { "Content-Type": "application/json", "X-Dispositivo": dispositivo },
+        headers: { "Content-Type": "application/json", "X-Dispositivo": dispositivo, ...(telaDoCliente ? { "X-Tela": "cliente" } : {}) },
         body: corpo === undefined ? undefined : JSON.stringify(corpo),
       });
     } catch {
@@ -90,9 +94,18 @@ window.Fomito = window.Fomito || {};
     return dados;
   }
 
+  /* Texto digitado por clientes e pela equipe (nomes, endereços, observações) nunca vira código na tela:
+     tira "<" e ">" de tudo que vem dos pedidos, comandas, clientes e caixa (o servidor também não grava mais) */
+  const semTags = (v) => {
+    if (typeof v === "string") return v.includes("<") || v.includes(">") ? v.replace(/[<>]/g, "") : v;
+    if (Array.isArray(v)) { for (let i = 0; i < v.length; i++) v[i] = semTags(v[i]); return v; }
+    if (v && typeof v === "object") { for (const k of Object.keys(v)) v[k] = semTags(v[k]); return v; }
+    return v;
+  };
   let iniciado = false;
   function aplicar(novo) {
     const e = Fomito.estado;
+    ["cliente", "pedidos", "comandas", "caixa", "clientes", "relatorio", "maisPedidos"].forEach((k) => { if (novo[k]) semTags(novo[k]); });
     ["sessao", "cliente", "versao", "mesaQR", "pedidos", "comandas", "caixa", "clientes", "usuarios", "mesas", "relatorio", "maisPedidos", "loja", "estoque"]
       .forEach((k) => { if (k in novo) e[k] = novo[k]; });
     if (novo.config) e.config = novo.config;
@@ -107,7 +120,6 @@ window.Fomito = window.Fomito || {};
     }
   }
 
-  const telaDoCliente = !["painel", "garcom", "motoboy", "portal"].includes(location.pathname.split("/").filter(Boolean)[0]);
   /** Baixa o estado atual do servidor. */
   async function sincronizar() {
     const q = new URLSearchParams({ v: Fomito.estado.versao ?? "" });

@@ -262,7 +262,7 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
 .item-ordem:last-child { border-bottom: 0; }
 .item-ordem__icone { width: 34px; height: 34px; border-radius: var(--raio-md); display: grid; place-items: center; background: var(--roxo-claro); color: var(--roxo); flex: none; }
 .btn-icone:disabled { opacity: .35; cursor: default; }
-.grade-adicionais { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; align-items: start; }
+.grade-adicionais { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 16px; align-items: start; }
 .grade-vitrine { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
 .slide-card { overflow: hidden; display: flex; flex-direction: column; }
 .slide-card__imagem { position: relative; aspect-ratio: 3 / 2; background: var(--roxo-escuro); }
@@ -455,7 +455,7 @@ button.tag { cursor: pointer; }
 @media (min-width: 1181px) { .kpis--caixa { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 
 /* ---------- Caixa: bolsas dos motoboys ---------- */
-.bolsas { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.bolsas { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 12px; }
 .bolsa-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--borda); border-radius: var(--raio-lg, 14px); background: var(--superficie); }
 .bolsa-card--vazia { border-style: dashed; background: transparent; }
 .bolsa-card__topo { display: flex; align-items: center; gap: 10px; }
@@ -852,7 +852,7 @@ button.tag { cursor: pointer; }
 .lista-det summary { cursor: pointer; color: var(--roxo); }
 .lista-det .lista-bolsa { margin-top: 8px; }
 @media (max-width: 560px) { .duas-entradas, .bolsa-card__duas { grid-template-columns: 1fr; } .garcom-linha { grid-template-columns: auto 1fr; } .garcom-linha .campo-moeda { grid-column: 1 / -1; } }
-.bolsas { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.bolsas { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); }
 
 /* ---------- Página de um fechamento anterior (Caixa → Fechamentos anteriores → dia) ---------- */
 .fechamento-linha { transition: background var(--transicao); }
@@ -1072,3 +1072,6 @@ button.tag { cursor: pointer; }
 .filtro--aviso small { color: var(--amarelo-escuro); }
 .ficha__opcoes input, .check-linha input { accent-color: var(--roxo); }
 .grade-adicionais .num { white-space: nowrap; }
+
+/* Os blocos da folha lateral não encolhem: com a tela baixa (notebook) a folha rola, em vez de um bloco passar por cima do outro */
+.folha--lado > * { flex-shrink: 0; }

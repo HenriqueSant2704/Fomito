@@ -222,7 +222,27 @@ function renderProdutos() {
     html || `<div class="vazio"><span class="vazio__icone">${icone("busca", "ic--lg")}</span>Nenhum item encontrado para “${estado.busca}”.</div>`;
 }
 
+/* A sacola fica guardada neste aparelho por 3 horas: se o celular recarregar a página
+   (ex.: a pessoa foi ao WhatsApp e voltou), os itens continuam lá */
+const CHAVE_SACOLA = "fomito.sacola";
+const VALIDADE_SACOLA = 3 * 60 * 60 * 1000;
+function guardarSacola() {
+  try {
+    if (estado.carrinho.length) localStorage.setItem(CHAVE_SACOLA, JSON.stringify({ em: Date.now(), itens: estado.carrinho }));
+    else localStorage.removeItem(CHAVE_SACOLA);
+  } catch { /* sem armazenamento: a sacola fica só na memória */ }
+}
+function restaurarSacola() {
+  try {
+    const g = JSON.parse(localStorage.getItem(CHAVE_SACOLA) || "null");
+    if (!g || !Array.isArray(g.itens) || Date.now() - g.em > VALIDADE_SACOLA) return localStorage.removeItem(CHAVE_SACOLA);
+    estado.carrinho = g.itens.filter((i) => i && Number(i.qtd) > 0 && dados.produtos.some((p) => p.id === i.id && !p.esgotado))
+      .map((i) => ({ id: i.id, qtd: Number(i.qtd), obs: String(i.obs || ""), extras: Array.isArray(i.extras) ? i.extras : [], sem: Array.isArray(i.sem) ? i.sem : [] }));
+  } catch { /* guardado com defeito: começa vazia */ }
+}
+
 function atualizarBarraSacola() {
+  guardarSacola();
   const qtd = qtdItens();
   const barra = $("#barraSacola");
   if (barra.hidden && qtd > 0 && !semMovimento) {
@@ -463,7 +483,7 @@ function renderCarrinho() {
               <div class="forte">${p.nome}</div>
               ${adicionaisDe(item).length ? `<div class="item__obs">+ ${adicionaisDe(item).map((a) => a.nome).join(", ")}</div>` : ""}
               ${item.sem?.length ? `<div class="item__obs item__sem">Sem ${item.sem.join(", ").toLowerCase()}</div>` : ""}
-              ${item.obs ? `<div class="item__obs">${item.obs}</div>` : ""}
+              ${item.obs ? `<div class="item__obs">${comandas.esc(item.obs)}</div>` : ""}
               <div class="preco pequeno">${moeda(precoUnitario(item) * item.qtd)}</div>
             </div>
             <div class="qtd">
@@ -942,7 +962,7 @@ let anteriores = []; // só para não repetir o aviso de conta fechada (a lista 
 function minhaComanda() {
   if (minha) {
     const c = comandas.daMesa(minha.mesa);
-    if (c && c.abertaEm === minha.abertaEm) return c;
+    if (c && c.abertaEm === minha.abertaEm && !c.trancada) return c;
   }
   /* Mesa lida pelo QR já tem comanda aberta: é a comanda desta pessoa também
      (não pede o nome de novo; o pedido entra direto nela) */
@@ -1001,7 +1021,7 @@ function renderMinhaComanda() {
   const el = $("#minhaComanda");
   if (c) {
     const ultima = c.rodadas[c.rodadas.length - 1];
-    const st = comandas.STATUS[ultima.status];
+    const st = comandas.STATUS[ultima?.status] || comandas.STATUS.recebido;
     el.innerHTML = `
       <div class="comanda-cliente">
         <div class="comanda-cliente__topo">
@@ -1212,7 +1232,7 @@ function telaComanda(c) {
         return `
           <div class="rodada">
             <div class="entre"><span class="forte">${i + 1}º pedido <span class="pequeno fraco">· ${comandas.hora(r.hora)} · ${r.por === "qr" ? comandas.esc(r.nome || "pelo QR") : "pelo garçom"}</span></span><span class="tag tag--${st.cor}">${st.nome}</span></div>
-            ${r.itens.map((it) => `<div class="entre pequeno"><span>${it.qtd}× ${it.nome || Fomito.produto(it.id).nome}${adicionaisDe(it).length ? ` <span class="fraco">+ ${adicionaisDe(it).map((a) => a.nome).join(", ")}</span>` : ""}${it.obs ? `<br><span class="fraco">${it.obs}</span>` : ""}</span><span class="num">${moeda(comandas.precoItem(it))}</span></div>`).join("")}
+            ${r.itens.map((it) => `<div class="entre pequeno"><span>${it.qtd}× ${it.nome || Fomito.produto(it.id).nome}${adicionaisDe(it).length ? ` <span class="fraco">+ ${adicionaisDe(it).map((a) => a.nome).join(", ")}</span>` : ""}${it.obs ? `<br><span class="fraco">${comandas.esc(it.obs)}</span>` : ""}</span><span class="num">${moeda(comandas.precoItem(it))}</span></div>`).join("")}
           </div>`;
       }).join("")}
       <div class="entre resumo__total"><span class="forte">Total da comanda</span><span class="preco">${moeda(comandas.total(c))}</span></div>
@@ -1270,7 +1290,7 @@ function telaEntrega(pedido) {
     </div>
     <div class="card resumo">
       <span class="rotulo">Itens</span>
-      ${pedido.itens.map((item) => `<div class="entre pequeno"><span>${item[1]}× ${item[5] || Fomito.produto(item[0]).nome}${item[3] ? `<br><span class="fraco">${item[3]}</span>` : ""}</span><span class="num">${moeda(Fomito.pedidos.precoItem(item))}</span></div>`).join("")}
+      ${pedido.itens.map((item) => `<div class="entre pequeno"><span>${item[1]}× ${item[5] || Fomito.produto(item[0]).nome}${item[3] ? `<br><span class="fraco">${comandas.esc(item[3])}</span>` : ""}</span><span class="num">${moeda(Fomito.pedidos.precoItem(item))}</span></div>`).join("")}
       <div class="entre resumo__total"><span class="forte">Total</span><span class="preco">${moeda(pedido.total)}</span></div>
     </div>
     <div class="aviso">${icone("pin", "ic--sm")}<span>Entregar para <b>${pedido.cliente}</b> em ${pedido.endereco}</span></div>
@@ -1306,7 +1326,7 @@ function telaRetirada(pedido) {
     </div>
     <div class="card resumo">
       <span class="rotulo">Itens</span>
-      ${pedido.itens.map((item) => `<div class="entre pequeno"><span>${item[1]}× ${item[5] || Fomito.produto(item[0]).nome}${item[3] ? `<br><span class="fraco">${item[3]}</span>` : ""}</span><span class="num">${moeda(Fomito.pedidos.precoItem(item))}</span></div>`).join("")}
+      ${pedido.itens.map((item) => `<div class="entre pequeno"><span>${item[1]}× ${item[5] || Fomito.produto(item[0]).nome}${item[3] ? `<br><span class="fraco">${comandas.esc(item[3])}</span>` : ""}</span><span class="num">${moeda(Fomito.pedidos.precoItem(item))}</span></div>`).join("")}
       <div class="entre resumo__total"><span class="forte">Total</span><span class="preco">${moeda(pedido.total)}</span></div>
     </div>
     <div class="aviso">${icone("loja", "ic--sm")}<span>Retirar em <b>${dados.lanchonete.endereco || "nosso balcão"}</b> em nome de <b>${pedido.cliente}</b>.</span></div>
@@ -1351,7 +1371,7 @@ function abrirDetalhePedido(chave) {
     <div class="detalhe-item">
       <div class="entre"><span><b>${qtd}×</b> ${nome}</span><span class="num">${moeda(valor)}</span></div>
       ${extras.length ? `<span class="pequeno suave">+ ${extras.join(", ")}</span>` : ""}
-      ${obs ? `<span class="pequeno detalhe-item__obs">${obs}</span>` : ""}
+      ${obs ? `<span class="pequeno detalhe-item__obs">${comandas.esc(obs)}</span>` : ""}
     </div>`;
   const nomesExtras = (id, ids = []) => Fomito.todosAdicionaisDo(Fomito.produto(id)).filter((a) => ids.includes(a.id)).map((a) => a.nome);
   let corpo;
@@ -2259,6 +2279,7 @@ function abrirLinkAvaliacao(valor) {
 const linkAvaliacao = new URLSearchParams(location.search).get("avaliar");
 if (linkAvaliacao) abrirLinkAvaliacao(linkAvaliacao);
 
+restaurarSacola();
 renderLoja();
 renderConta();
 renderMinhaComanda();

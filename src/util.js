@@ -24,7 +24,8 @@ const formatarTelefone = (texto) => {
 };
 
 /** Texto curto e sem espaços sobrando (protege o banco de textos enormes). */
-const texto = (v, max = 200) => String(v ?? '').trim().slice(0, max);
+/* Texto livre (nomes, endereços, observações): sem "<" e ">", para nunca virar código nas telas */
+const texto = (v, max = 200) => String(v ?? '').replace(/[<>]/g, '').trim().slice(0, max);
 
 /** Meia-noite de hoje no fuso da loja (TZ=America/Sao_Paulo). */
 const inicioDoDia = (diasAtras = 0) => {

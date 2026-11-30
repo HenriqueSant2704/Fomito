@@ -582,19 +582,23 @@ async function sairParaEntrega(nums, motoboy) {
 }
 
 /** Entregou e recebeu: o pedido vira concluído e o pagamento entra no caixa. */
-async function concluirEntrega(num, { forma, recebido }, por) {
+async function concluirEntrega(num, { forma, recebido }, por, perfil = 'motoboy') {
   const pedido = await db.tx(async (c) => {
     const caixa = await exigirCaixa(c); // entrega que já saiu termina mesmo com o caixa de ontem aberto
     let pagamento;
     const p = await alterarPedido(c, num, async (atual) => {
-      if (atual.modo !== 'entrega' || !['rota', 'pronto'].includes(atual.status)) falhar(409, `O pedido #${atual.num} já foi finalizado.`);
+      if (atual.modo !== 'entrega' || atual.status === 'concluido' || atual.status === 'cancelado') falhar(409, `O pedido #${atual.num} já foi finalizado.`);
+      /* Só finaliza o que saiu para entrega, e o motoboy só finaliza a entrega dele.
+         O administrador pode finalizar por ele: o dinheiro vai para a bolsa de quem levou. */
+      if (atual.status !== 'rota') falhar(409, `O pedido #${atual.num} ainda não saiu para entrega.`);
+      if (perfil === 'motoboy' && atual.motoboy && atual.motoboy !== por) falhar(403, `O pedido #${atual.num} está com ${atual.motoboy}.`);
       pagamento = atual.pag === 'convenio' ? { forma: 'convenio', valor: atual.total } : conferirPagamento({ forma, valor: atual.total, recebido });
       return {
         status: 'concluido', entregueEm: Date.now(), motoboy: atual.motoboy || por, pagoCom: pagamento.forma,
-        recebido: pagamento.recebido ?? null, trocoDado: pagamento.troco ?? null,
+        recebido: pagamento.recebido ?? null, trocoDado: pagamento.troco ?? null, ...(atual.motoboy && atual.motoboy !== por ? { finalizadoPor: por } : {}),
       };
     });
-    await registrar(c, caixa, { tipo: 'entrega', pedido: p.num, ref: `Entrega #${p.num} · ${p.cliente}`, ...pagamento, ...(pagamento.forma === 'convenio' ? { telefone: soDigitos(p.telefone) } : {}), por });
+    await registrar(c, caixa, { tipo: 'entrega', pedido: p.num, ref: `Entrega #${p.num} · ${p.cliente}`, ...pagamento, ...(pagamento.forma === 'convenio' ? { telefone: soDigitos(p.telefone) } : {}), por: p.motoboy });
     return p;
   });
   whatsapp.avisar(pedido, 'entregue');

@@ -21,10 +21,16 @@ let diaCaixa = null; // fechamento anterior aberto na página do dia: { id, dado
 let filtroDia = "todos";
 const formatoDinheiro = (texto) => parseFloat(String(texto).replace(/\./g, "").replace(",", ".")) || 0;
 const horaCaixa = (ts) => new Date(ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+/* Quantas entregas (motoboy) ou mesas (garçom; mesa dividida conta uma vez) */
+const qtdBolsa = (tipo, b) => (tipo === "garcom" ? (b.mesas ?? b.qtd) : b.qtd);
+
 const dataCaixa = (ts) => new Date(ts).toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" });
 /* Caixa que juntou mais de um dia (ajuste 61): "2 dias juntos" */
 const tagDiasJuntos = (cx) => (cx?.dias?.length > 1 ? `<span class="tag tag--roxo" title="Caixa de um dia anterior juntado com o seguinte e fechado de uma vez">${cx.dias.length} dias juntos</span>` : "");
 const diasDoCaixa = (cx) => (cx?.dias || []).map((d) => { const [, m, dd] = d.split("-"); return `${dd}/${m}`; }).join(" e ");
+
+/* "Faltou R$ 4,00" → "faltou R$ 4,00" (só a primeira letra: o "R$" continua maiúsculo) */
+const minusculaInicial = (t) => t.charAt(0).toLowerCase() + t.slice(1);
 
 /* Etiqueta da diferença entre o contado e o esperado */
 function tagDiferenca(contado, esperado) {
@@ -115,7 +121,7 @@ function cartaoBolsa(tipo, nome, b) {
     <div class="bolsa-card ${b.pendente ? "bolsa-card--pendente" : ""}">
       <div class="bolsa-card__topo">
         <span class="avatar-mini">${iniciaisCaixa(nome)}</span>
-        <div class="pilha" style="gap:0;flex:1;min-width:0"><span class="forte">${nome}</span><span class="pequeno fraco">${b.qtd} ${t.unidade[b.qtd === 1 ? 0 : 1]}</span></div>
+        <div class="pilha" style="gap:0;flex:1;min-width:0"><span class="forte">${nome}</span><span class="pequeno fraco">${qtdBolsa(tipo, b)} ${t.unidade[qtdBolsa(tipo, b) === 1 ? 0 : 1]}</span></div>
         ${status}
       </div>
       <div class="bolsa-card__duas">
@@ -501,7 +507,7 @@ function caixaFechado(ultimo) {
       <span class="caixa-status__icone">${icone("cadeado")}</span>
       <div class="pilha" style="gap:2px;flex:1;min-width:0">
         <span class="linha" style="gap:8px"><b>Caixa fechado</b><span class="tag tag--cinza">Fechado</span></span>
-        <span class="pequeno suave">${ultimo ? `Último fechamento às ${horaCaixa(ultimo.fechadoEm)}: vendas de ${moeda(ultimo.vendas)}, ${tagDiferenca(ultimo.contado, ultimo.esperado).replace(/<[^>]+>/g, "").toLowerCase()} na gaveta.` : "Abra o caixa para começar o dia."} Enquanto estiver fechado, o cliente continua pedindo, mas ninguém da loja aceita, serve ou manda para entrega.</span>
+        <span class="pequeno suave">${ultimo ? `Último fechamento às ${horaCaixa(ultimo.fechadoEm)}: vendas de ${moeda(ultimo.vendas)}, ${minusculaInicial(tagDiferenca(ultimo.contado, ultimo.esperado).replace(/<[^>]+>/g, ""))} na gaveta.` : "Abra o caixa para começar o dia."} Enquanto estiver fechado, o cliente continua pedindo, mas ninguém da loja aceita, serve ou manda para entrega.</span>
       </div>
       <button class="btn btn--primario" data-abrir-caixa>${icone("dinheiro", "ic--sm")} Abrir caixa</button>
     </div>`;
@@ -547,7 +553,7 @@ function cartaoBolsaDia(tipo, nome, b) {
     <div class="bolsa-card">
       <div class="bolsa-card__topo">
         <span class="avatar-mini">${iniciaisCaixa(nome)}</span>
-        <div class="pilha" style="gap:0;flex:1;min-width:0"><span class="forte">${escDia(nome)}</span><span class="pequeno fraco">${b.qtd} ${t.unidade[b.qtd === 1 ? 0 : 1]}</span></div>
+        <div class="pilha" style="gap:0;flex:1;min-width:0"><span class="forte">${escDia(nome)}</span><span class="pequeno fraco">${qtdBolsa(tipo, b)} ${t.unidade[qtdBolsa(tipo, b) === 1 ? 0 : 1]}</span></div>
         ${status}
       </div>
       <div class="bolsa-card__duas">

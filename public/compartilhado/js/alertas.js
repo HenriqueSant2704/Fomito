@@ -57,10 +57,32 @@ window.Fomito = window.Fomito || {};
     return esq + " ".repeat(espacos) + dir;
   };
   const valor = (n) => n.toFixed(2).replace(".", ",");
+  /* Quebra o texto em linhas de até "largura" letras, sem cortar palavras (a impressora cortaria no meio).
+     As linhas de continuação começam com "recuo". Palavra maior que a linha é partida. */
+  const quebrar = (texto, largura = 42, recuo = "") => {
+    const t = String(texto ?? "");
+    const inicio = t.match(/^ */)[0]; // o recuo da primeira linha (ex.: "   + Cheddar") é mantido
+    const linhas = [];
+    let atual = "";
+    const limite = () => largura - (linhas.length ? recuo.length : inicio.length);
+    for (let palavra of t.split(/\s+/).filter(Boolean)) {
+      while (palavra.length > limite() - (atual ? atual.length + 1 : 0)) {
+        if (atual) { linhas.push(atual); atual = ""; continue; }
+        linhas.push(palavra.slice(0, limite())); // palavra maior que a linha inteira: parte
+        palavra = palavra.slice(limite());
+      }
+      if (!palavra) continue;
+      atual = atual ? `${atual} ${palavra}` : palavra;
+    }
+    if (atual || !linhas.length) linhas.push(atual);
+    return linhas.map((l, i) => (i ? recuo : inicio) + l);
+  };
 
   /* Modelo da notinha (Configurações › Impressora): o dono edita o TOPO e o FIM direto na prévia.
      O meio (pedido, cliente, itens, quantidades, valores, total, pagamento) vem SEMPRE do pedido. */
-  const centro = (t) => " ".repeat(Math.max(0, Math.floor((42 - String(t).length) / 2))) + t;
+  const centro1 = (t) => " ".repeat(Math.max(0, Math.floor((42 - String(t).length) / 2))) + t;
+  /* Centraliza; linha comprida (ex.: endereço da loja) quebra em várias, cada uma centralizada */
+  const centro = (t) => quebrar(t, 42).map(centro1).join("\n");
   const linhasDe = (lista) => (lista || []).map((l) => String(l).trimEnd());
   /** Topo e fim do modelo; se o dono nunca editou, usa o padrão com os dados da loja */
   function modeloDe(impressao) {
@@ -76,11 +98,16 @@ window.Fomito = window.Fomito || {};
      precisa saber) e "OBS: ..." (o que o cliente escreveu; o dono pode esconder na prévia) */
   const linhasItem = (qtd, nome, total, item, m) => {
     const { adicionais, sem, obs } = Fomito.ajustesDoItem(item);
+    /* Nome inteiro: o que não cabe ao lado do valor desce para a linha de baixo (antes era cortado:
+       "Porção de Nugget Frito c/ Bat") */
+    const preco = valor(total);
+    const nomeLinhas = quebrar(`${qtd}x ${nome}`, 42 - preco.length - 1, "   ");
     return [
-      colunas(`${qtd}x ${nome}`.slice(0, 32), valor(total)),
-      ...adicionais.map((a) => `   + ${a.nome}`),
-      ...sem.map((x) => `   - SEM ${x.toUpperCase()}`),
-      ...(obs && m.mostrar.observacoes ? [`   OBS: ${obs}`] : []),
+      colunas(nomeLinhas[0], preco),
+      ...nomeLinhas.slice(1),
+      ...adicionais.flatMap((a) => quebrar(`   + ${a.nome}`, 42, "     ")),
+      ...sem.flatMap((x) => quebrar(`   - SEM ${x.toUpperCase()}`, 42, "     ")),
+      ...(obs && m.mostrar.observacoes ? quebrar(`   OBS: ${obs}`, 42, "        ") : []),
     ].join("\n");
   };
   /** Texto final: topo centralizado, meio automático, fim centralizado */
@@ -90,7 +117,7 @@ window.Fomito = window.Fomito || {};
     pedido: "PEDIDO", entrega: "ENTREGA", retirada: "RETIRADA BALCAO", cliente: "Cliente", tel: "Tel", end: "End",
     taxa: "Taxa de entrega", total: "TOTAL", pagamento: "Pagamento", naEntrega: "(na entrega)", naRetirada: "(na retirada)",
     pagBalcao: "Pagamento no balcão", trocoPara: "Troco para", levarTroco: "LEVAR DE TROCO",
-    naoCobrar: "NAO COBRAR - fica no convenio",
+    naoCobrar: "NAO COBRAR - fica no convenio", ref: "Ref", semTroco: "Sem troco (valor certo)",
   };
   const rotulosDe = (m) => {
     const r = { ...ROTULOS };
@@ -99,7 +126,7 @@ window.Fomito = window.Fomito || {};
   };
   /* Uma linha do meio é feita de pedaços: texto fixo do pedido ou { r: rótulo editável } */
   const resolver = (pedacos, rot) => pedacos.map((p) => (typeof p === "string" ? p : rot[p.r])).join("");
-  const textoLinha = (x, rot) => (x.col ? colunas(resolver(x.col[0], rot), resolver(x.col[1], rot)) : x.p ? resolver(x.p, rot) : x.t);
+  const textoLinha = (x, rot) => (x.col ? colunas(resolver(x.col[0], rot), resolver(x.col[1], rot)) : x.p ? quebrar(resolver(x.p, rot), 42, "     ").join("\n") : x.t);
   const juntar = ({ topo, meio, fim }) => [
     ...topo.map((l) => (l.trim() ? centro(l.trim()) : "")),
     ...(topo.length ? [linha] : []),
@@ -134,6 +161,7 @@ window.Fomito = window.Fomito || {};
       { p: [{ r: "cliente" }, `: ${pedido.cliente}`] },
       ...(pedido.telefone ? [{ p: [{ r: "tel" }, `: ${pedido.telefone}`], ocultar: "telefoneCliente" }] : []),
       ...(pedido.endereco ? [{ p: [{ r: "end" }, `: ${pedido.endereco}`], ocultar: "enderecoCliente" }] : []),
+      ...(pedido.endereco && pedido.ref ? [{ p: [{ r: "ref" }, `: ${pedido.ref}`], ocultar: "enderecoCliente" }] : []),
       { t: linha },
       { t: itens },
       { t: linha },
@@ -145,6 +173,8 @@ window.Fomito = window.Fomito || {};
         ? [{ p: [{ r: "pagamento" }, `: ${forma.nome}${pedido.convenio?.empresa ? ` ${pedido.convenio.empresa}` : ""}`] }, { p: [{ r: "naoCobrar" }] }]
         : [{ p: pedido.modo === "entrega" ? [{ r: "pagamento" }, `: ${forma?.nome || "-"} `, { r: "naEntrega" }] : forma ? [{ r: "pagamento" }, `: ${forma.nome} `, { r: "naRetirada" }] : [{ r: "pagBalcao" }] }]),
       ...(pedido.pag === "dinheiro" && pedido.troco ? [{ col: [[{ r: "trocoPara" }], [valor(pedido.troco)]] }, { col: [[{ r: "levarTroco" }], [valor(pedido.troco - total)]] }] : []),
+      /* Dinheiro sem "troco para": o cliente disse que tem o valor certo (o motoboy não precisa levar troco) */
+      ...(pedido.pag === "dinheiro" && !pedido.troco && pedido.modo === "entrega" ? [{ p: [{ r: "semTroco" }] }] : []),
     ].filter((x) => !x.ocultar || m.mostrar[x.ocultar]).map((x) => ({ ...x, texto: textoLinha(x, m.rotulos) }));
     return { topo: m.topo, meio, fim: m.fim, rotulos: m.rotulos, mostrar: m.mostrar, ocultaveis: { telefoneCliente: !!pedido.telefone, enderecoCliente: !!pedido.endereco } };
   }

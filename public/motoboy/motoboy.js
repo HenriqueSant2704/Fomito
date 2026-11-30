@@ -108,7 +108,7 @@ function abaSair() {
         <span class="entrega__tempo">pronto há ${minutosDesde(p.prontoEm || p.criadoEm)} min</span>
       </div>
       ${blocoEndereco(p)}
-      <div class="cliente-moto">${icone("usuario", "ic--sm")}<span class="forte">${p.cliente}</span><span class="suave">· ${pedidos.qtdItens(p)} itens</span></div>
+      <div class="cliente-moto">${icone("usuario", "ic--sm")}<span class="forte">${p.cliente}</span><span class="suave">· ${pedidos.qtdItens(p)} ${pedidos.qtdItens(p) === 1 ? "item" : "itens"}</span></div>
       ${blocoItens(p)}
       ${blocoCobrar(p)}
     </article>`;

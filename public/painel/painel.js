@@ -995,7 +995,9 @@ function configMarca() {
 }
 
 function previaApp(m) {
-  const p = Fomito.produto(2);
+  /* Exemplo da prévia: um produto de verdade do cardápio (um destaque, senão o primeiro disponível) */
+  const lista = Fomito.dados.produtos || [];
+  const p = lista.find((x) => x.destaque && !x.esgotado) || lista.find((x) => !x.esgotado) || lista[0] || Fomito.produto(0);
   Fomito.config.carregarFonte(m.fonteTitulo);
   Fomito.config.carregarFonte(m.fonteTexto);
   return `
@@ -1347,7 +1349,8 @@ function configLoja() {
     if (!rascunhoLoja.rua && rascunhoLoja.endereco) {
       const m = rascunhoLoja.endereco.match(/^(.*?),\s*(\d+\w*|s\/?n)\s*(?:,\s*(.*))?$/i);
       if (m) Object.assign(rascunhoLoja, { rua: m[1].trim(), numero: m[2], bairro: (m[3] || "").trim() });
-      else rascunhoLoja.rua = rascunhoLoja.endereco;
+      /* Endereço que era só a cidade ("Jaborandi/SP"): não vira rua (aparecia "Jaborandi/SP, Jaborandi/SP") */
+      else if (rascunhoLoja.endereco.trim() !== String(rascunhoLoja.cidade || "").trim()) rascunhoLoja.rua = rascunhoLoja.endereco;
     }
   }
   const l = rascunhoLoja;
