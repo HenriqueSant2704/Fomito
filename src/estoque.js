@@ -35,12 +35,12 @@ const itemDaLinha = (r) => ({
   id: r.id, nome: r.nome, unidade: r.unidade, tipo: r.tipo,
   atual: Number(r.atual), minimo: Number(r.minimo), custo: Number(r.custo),
   precoVenda: r.preco_venda == null ? null : Number(r.preco_venda),
-  situacao: U.situacao({ atual: Number(r.atual), minimo: Number(r.minimo) }),
+  situacao: U.situacao({ atual: Number(r.atual), minimo: Number(r.minimo), movimentou: r.movimentou }),
   vinculos: (r.codigos || []).length,
 });
 
 async function listarItens(c = db) {
-  const { rows } = await c.query('SELECT * FROM estoque_itens WHERE ativo ORDER BY lower(nome)');
+  const { rows } = await c.query('SELECT i.*, EXISTS (SELECT 1 FROM estoque_movimentos m WHERE m.item = i.id) AS movimentou FROM estoque_itens i WHERE ativo ORDER BY lower(nome)');
   return rows.map(itemDaLinha);
 }
 
@@ -149,7 +149,7 @@ function lerItem(d = {}, atual = null) {
   if (nome.length < 2) falhar(400, 'Dê um nome ao item.');
   const unidade = d.unidade ?? atual?.unidade;
   if (!UNIDADES.includes(unidade)) falhar(400, 'Escolha a unidade: gramas, mililitros ou unidades.');
-  const tipo = (d.tipo ?? atual?.tipo) === 'revenda' ? 'revenda' : 'ingrediente';
+  const tipo = ['revenda', 'uso'].includes(d.tipo ?? atual?.tipo) ? (d.tipo ?? atual?.tipo) : 'ingrediente';
   const minimo = d.minimo == null ? Number(atual?.minimo || 0) : numero(d.minimo);
   if (!(minimo >= 0)) falhar(400, 'Estoque mínimo inválido.');
   let precoVenda = d.precoVenda === undefined ? (atual?.preco_venda ?? null) : (d.precoVenda === null || d.precoVenda === '' ? null : numero(d.precoVenda));
@@ -212,7 +212,8 @@ async function ajustar(id, { tipo, qtd, motivo }, por) {
   if (!AJUSTES[tipo]) falhar(400, 'Escolha entrada, saída ou perda.');
   const v = numero(qtd);
   if (!(v > 0)) falhar(400, 'Informe a quantidade.');
-  const porque = texto(motivo, 120);
+  /* Saída = pegou para usar (embalagem, óleo, ketchup): o motivo é opcional */
+  const porque = texto(motivo, 120) || (tipo === 'saida' ? 'Uso na cozinha' : '');
   if (!porque) falhar(400, 'Escreva o motivo.');
   return db.tx(async (c) => {
     const feitos = await aplicar(c, [[Number(id), q3(v * AJUSTES[tipo])]], { tipo, ref: porque, por });
@@ -261,7 +262,7 @@ async function listarFornecedores() {
            max(c.data) FILTER (WHERE c.cancelada IS NULL) AS ultima
       FROM fornecedores f LEFT JOIN compras c ON c.fornecedor = f.id
      WHERE f.ativo GROUP BY f.id ORDER BY lower(f.nome)`);
-  return rows.map((r) => ({ ...fornecedorDaLinha(r), compras: Number(r.compras), gasto: Number(r.gasto), ultima: r.ultima ? r.ultima.toISOString().slice(0, 10) : null }));
+  return rows.map((r) => ({ ...fornecedorDaLinha(r), compras: Number(r.compras), gasto: Number(r.gasto), ultima: r.ultima ? diaLocal(r.ultima) : null }));
 }
 
 async function salvarFornecedor(id, d, c = db) {
@@ -385,7 +386,7 @@ async function lerNota(xml) {
     total: Number(valorTag(tag(inf, 'ICMSTot'), 'vNF')) || arred(itens.reduce((s, i) => s + i.total, 0)),
     fornecedor: fornecedor ? fornecedorDaLinha(fornecedor) : null,
     fornecedorNota, fornecedorNovo: !fornecedor,
-    jaLancada: jaLancada ? { id: jaLancada.id, data: jaLancada.data.toISOString().slice(0, 10) } : null,
+    jaLancada: jaLancada ? { id: jaLancada.id, data: diaLocal(jaLancada.data) } : null,
     itens,
   };
 }
@@ -403,7 +404,7 @@ async function registrarCompra(corpo, por) {
   const itens = Array.isArray(corpo.itens) ? corpo.itens : [];
   if (!itens.length) falhar(400, 'Coloque pelo menos um item na compra.');
   if (itens.length > 200) falhar(400, 'Compra grande demais.');
-  const data = /^\d{4}-\d{2}-\d{2}$/.test(String(corpo.data || '')) ? corpo.data : new Date().toISOString().slice(0, 10);
+  const data = /^\d{4}-\d{2}-\d{2}$/.test(String(corpo.data || '')) ? corpo.data : diaLocal(new Date());
   const chave = /^\d{44}$/.test(String(corpo.chave || '')) ? corpo.chave : null;
   const origem = corpo.origem === 'xml' ? 'xml' : 'manual';
 
@@ -470,7 +471,7 @@ async function registrarCompra(corpo, por) {
 }
 
 const compraDaLinha = (r) => ({
-  id: r.id, fornecedor: r.fornecedor, fornecedorNome: r.fornecedor_nome || '', numero: r.numero, chave: r.chave, data: r.data.toISOString().slice(0, 10),
+  id: r.id, fornecedor: r.fornecedor, fornecedorNome: r.fornecedor_nome || '', numero: r.numero, chave: r.chave, data: diaLocal(r.data),
   total: Number(r.total), itens: r.itens, origem: r.origem, obs: r.obs, por: r.por, em: new Date(r.em).getTime(), cancelada: r.cancelada,
 });
 
@@ -498,6 +499,10 @@ async function cancelarCompra(id, { motivo }, por) {
    Movimentações e relatório
    ========================================================================== */
 const dataOk = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''));
+/* Dia no fuso da loja (TZ do servidor = America/Sao_Paulo). toISOString() é UTC: depois das 21h
+   já dava o dia seguinte (compra lançada à noite ficava com a data de amanhã). */
+const diaLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
 function periodo({ de, ate }) {
   const fim = dataOk(ate) ? new Date(`${ate}T23:59:59.999`) : new Date();
   const inicio = dataOk(de) ? new Date(`${de}T00:00:00`) : new Date(fim.getFullYear(), fim.getMonth(), fim.getDate() - 6);
@@ -525,23 +530,24 @@ async function relatorio(filtro = {}) {
       coalesce(sum(m.qtd) FILTER (WHERE m.tipo = 'compra'), 0) AS compras,
       coalesce(-sum(m.qtd) FILTER (WHERE m.tipo IN ('baixa', 'devolucao')), 0) AS pedidos,
       coalesce(-sum(m.qtd) FILTER (WHERE m.tipo = 'venda'), 0) AS vendas,
-      coalesce(-sum(m.qtd) FILTER (WHERE m.tipo IN ('perda', 'saida') OR (m.tipo = 'contagem' AND m.qtd < 0)), 0) AS perdas,
+      coalesce(-sum(m.qtd) FILTER (WHERE m.tipo = 'saida'), 0) AS saidas,
+      coalesce(-sum(m.qtd) FILTER (WHERE m.tipo = 'perda' OR (m.tipo = 'contagem' AND m.qtd < 0)), 0) AS perdas,
       coalesce(sum(m.qtd) FILTER (WHERE m.tipo = 'entrada' OR (m.tipo = 'contagem' AND m.qtd > 0)), 0) AS sobras,
-      coalesce(-sum(m.qtd * coalesce(m.custo, i.custo)) FILTER (WHERE m.tipo IN ('baixa', 'devolucao', 'venda')), 0) AS custo_usado,
-      coalesce(-sum(m.qtd * coalesce(m.custo, i.custo)) FILTER (WHERE m.tipo IN ('perda', 'saida') OR (m.tipo = 'contagem' AND m.qtd < 0)), 0) AS custo_perdas
+      coalesce(-sum(m.qtd * coalesce(m.custo, i.custo)) FILTER (WHERE m.tipo IN ('baixa', 'devolucao', 'venda', 'saida')), 0) AS custo_usado,
+      coalesce(-sum(m.qtd * coalesce(m.custo, i.custo)) FILTER (WHERE m.tipo = 'perda' OR (m.tipo = 'contagem' AND m.qtd < 0)), 0) AS custo_perdas
     FROM estoque_itens i LEFT JOIN estoque_movimentos m ON m.item = i.id AND m.em BETWEEN $1 AND $2
     WHERE i.ativo GROUP BY i.id ORDER BY lower(i.nome)`, [inicio, fim]);
   const { rows: compras } = await db.query(`
     SELECT coalesce(nullif(f.fantasia, ''), f.nome, 'Sem fornecedor') AS nome, count(*) AS qtd, sum(c.total) AS total
       FROM compras c LEFT JOIN fornecedores f ON f.id = c.fornecedor
-     WHERE c.cancelada IS NULL AND c.data BETWEEN $1::date AND $2::date GROUP BY 1 ORDER BY 3 DESC`, [inicio, fim]);
+     WHERE c.cancelada IS NULL AND c.data BETWEEN $1::date AND $2::date GROUP BY 1 ORDER BY 3 DESC`, [diaLocal(inicio), diaLocal(fim)]);
   const itens = rows.map((r) => ({
     id: r.id, nome: r.nome, unidade: r.unidade, tipo: r.tipo, atual: Number(r.atual), custo: Number(r.custo),
-    compras: q3(r.compras), pedidos: q3(r.pedidos), vendas: q3(r.vendas), perdas: q3(r.perdas), sobras: q3(r.sobras),
+    compras: q3(r.compras), pedidos: q3(r.pedidos), vendas: q3(r.vendas), saidas: q3(r.saidas), perdas: q3(r.perdas), sobras: q3(r.sobras),
     custoUsado: arred(Number(r.custo_usado)), custoPerdas: arred(Number(r.custo_perdas)),
   }));
   return {
-    de: inicio.toISOString().slice(0, 10), ate: fim.toISOString().slice(0, 10),
+    de: diaLocal(inicio), ate: diaLocal(fim),
     itens,
     fornecedores: compras.map((x) => ({ nome: x.nome, compras: Number(x.qtd), total: arred(Number(x.total)) })),
     totais: {

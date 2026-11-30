@@ -132,6 +132,7 @@ function abaAdicionais() {
 function adicionalNoEstoque(a) {
   const it = a.item ? estItem(a.item) : null;
   if (it && a.qtd > 0) return `<span class="adicional-estoque">${icone("estoque", "ic--sm")} gasta ${qtdTexto(a.qtd, it.unidade)} de ${it.nome}</span>`;
+  if (it) return `<span class="adicional-estoque adicional-estoque--falta">${icone("estoque", "ic--sm")} ${it.nome} · falta dizer quanto vai</span>`;
   return `<span class="adicional-estoque adicional-estoque--falta">não baixa do estoque</span>`;
 }
 
@@ -146,7 +147,7 @@ async function ligarAdicional(cat, id) {
     titulo: `${a.nome}: o que gasta do estoque`,
     texto: "Quando o cliente escolhe este adicional, isso sai do estoque junto com o lanche.",
     campos: [
-      { id: "item", rotulo: "Item do estoque", tipo: "select", valor: atual ? atual.id : "", opcoes: [["", "Não baixa do estoque"], ...itens.map((i) => [i.id, `${i.nome} · em ${Fomito.unidades.UNIDADES[i.unidade].nome}`]), ["novo", "+ Cadastrar item novo no estoque"]] },
+      { id: "item", rotulo: "Item do estoque", tipo: "select", valor: atual ? atual.id : "", opcoes: [["", "Não baixa do estoque"], ...itens.filter((i) => i.tipo !== "uso").map((i) => [i.id, `${i.nome} · em ${Fomito.unidades.UNIDADES[i.unidade].nome}`]), ["novo", "+ Cadastrar item novo no estoque"]] },
       { id: "qtd", rotulo: "Quanto vai", valor: a.qtd ? String(a.qtd).replace(".", ",") : "", placeholder: "Ex.: 30 (gramas) ou 1 (unidade)", max: 12, ajuda: "Na unidade do item: gramas, ml ou unidades." },
       ...(mesmos.length ? [{ id: "todas", rotulo: `Aplicar também em ${mesmos.map(([c]) => nomeCategoria(c)).join(", ")}`, tipo: "select", valor: "sim", opcoes: [["sim", "Sim, é o mesmo adicional"], ["nao", "Não, só nesta categoria"]] }] : []),
     ],
@@ -160,13 +161,12 @@ async function ligarAdicional(cat, id) {
     item = novo.id;
   }
   const qtd = estNum(r.qtd);
-  if (item && !(qtd > 0)) return toast("Diga quanto vai do item (ex.: 30)", "info");
-  const aplicar = (x) => { if (item) { x.item = Number(item); x.qtd = qtd; } else { delete x.item; delete x.qtd; } };
+  const aplicar = (x) => { if (item) { x.item = Number(item); x.qtd = qtd > 0 ? qtd : null; } else { delete x.item; delete x.qtd; } };
   aplicar(a);
   if (r.todas === "sim") mesmos.forEach(([, l]) => l.filter((x) => x.id === id || x.nome === a.nome).forEach(aplicar));
   await Fomito.salvarCardapio();
   renderCardapio();
-  toast(item ? `${a.nome} ligado ao estoque` : `${a.nome} não baixa mais do estoque`, "check");
+  toast(item ? (qtd > 0 ? `${a.nome} ligado ao estoque` : `${a.nome} ligado ao estoque. Falta dizer quanto vai para baixar.`) : `${a.nome} não baixa mais do estoque`, item && !(qtd > 0) ? "info" : "check");
 }
 
 function abaVitrine() {
@@ -309,7 +309,7 @@ function cartaoFicha() {
     ${faltando ? `<div class="aviso">${icone("info", "ic--sm")}<span><b>${faltando} ${faltando === 1 ? "ingrediente ainda não dá" : "ingredientes ainda não dão"} baixa.</b> Ligue cada um a um item do estoque e diga a quantidade.</span></div>` : ""}
     ${p.ficha.length ? `
       <div class="ficha">
-        <div class="ficha__linha ficha__linha--titulo"><span>Item do estoque</span><span>Quanto vai</span><span>Nome no cardápio</span><span>Para o cliente</span><span></span></div>
+        <div class="ficha__linha ficha__linha--titulo"><span>Item do estoque</span><span>Quanto vai</span><span>O cliente vê</span><span>Para o cliente</span><span></span></div>
         ${p.ficha.map((l, i) => linhaFicha(l, i)).join("")}
       </div>` : `<p class="pequeno fraco">Nenhum ingrediente. Toque em “Ingrediente” para montar a ficha.</p>`}
     <div class="ficha__rodape" id="custoFicha">${custoFicha()}</div>`;
@@ -323,13 +323,13 @@ function linhaFicha(l, i) {
       <div class="pilha" style="gap:3px;min-width:0">
         <select class="input" data-ficha-campo="item" aria-label="Item do estoque">
           <option value="">${l.rotulo ? "Ligar ao estoque" : "Escolha o item"}</option>
-          ${estItens().map((x) => `<option value="${x.id}" ${x.id === l.item ? "selected" : ""}>${estEsc(x.nome)} · ${Fomito.unidades.UNIDADES[x.unidade].curto}</option>`).join("")}
+          ${estItens().filter((x) => x.tipo !== "uso" || x.id === l.item).map((x) => `<option value="${x.id}" ${x.id === l.item ? "selected" : ""}>${estEsc(x.nome)} · ${Fomito.unidades.UNIDADES[x.unidade].curto}</option>`).join("")}
           <option value="novo">+ Cadastrar item novo no estoque</option>
         </select>
         ${l.item && !it ? `<span class="ficha__antigo">O item ligado foi excluído do estoque.</span>` : ""}
       </div>
       <div class="ficha__qtd"><input class="input" data-ficha-campo="qtd" value="${l.qtd ? String(l.qtd).replace(".", ",") : ""}" inputmode="decimal" placeholder="${unidade === "g" ? "Ex.: 120" : unidade === "ml" ? "Ex.: 30" : "Ex.: 1"}" aria-label="Quanto vai" ${it ? "" : "disabled"}><span>${unidade ? Fomito.unidades.UNIDADES[unidade].curto : ""}</span></div>
-      <input class="input" data-ficha-campo="rotulo" value="${estEsc(l.rotulo)}" maxlength="60" placeholder="${it ? estEsc(it.nome) : "Como o cliente vê"}" aria-label="Nome no cardápio">
+      <span class="ficha__rotulo ${it ? "" : "fraco"}" title="O ingrediente aparece com o nome do item do estoque. O jeito do cardápio (ex.: “2 hambúrgueres de 100 g”) vai na descrição.">${it ? estEsc(it.nome) : l.rotulo ? `Antes: ${estEsc(l.rotulo)}` : "Escolha o item"}</span>
       <div class="ficha__opcoes">
         <label title="Aparece nas etiquetas do produto no cardápio"><input type="checkbox" data-ficha-check="mostra" ${l.mostra !== false ? "checked" : ""}> Aparece</label>
         <label title="O cliente pode tocar para tirar (ex.: sem cebola). O que ele tira não sai do estoque."><input type="checkbox" data-ficha-check="tira" ${l.tira !== false ? "checked" : ""} ${l.mostra === false ? "disabled" : ""}> Pode tirar</label>
@@ -411,10 +411,12 @@ async function salvarProduto() {
   if (!(p.preco > 0)) return toast("Informe o preço", "info");
   /* Ficha técnica: linha ligada ao estoque precisa da quantidade (senão não dá baixa) */
   p.ficha = p.ficha.filter((l) => l.item || (l.rotulo || "").trim());
-  const semQtd = p.ficha.find((l) => l.item && !(l.qtd > 0));
-  if (semQtd) { atualizarFicha(); return toast(`Diga quanto vai de ${estItem(semQtd.item)?.nome || "cada ingrediente"}`, "info"); }
-  p.ficha.forEach((l) => { if (l.item && !(l.rotulo || "").trim()) l.rotulo = estItem(l.item)?.nome || ""; });
+  /* Sem a quantidade ainda (ex.: não sabe quantos gramas): salva, mas aquele ingrediente não baixa até completar */
+  const semQtd = p.ficha.filter((l) => l.item && !(l.qtd > 0)).length;
+  p.ficha.forEach((l) => { if (l.item) l.rotulo = estItem(l.item)?.nome || l.rotulo; });
   p.ingredientes = [...new Set(p.ficha.filter((l) => l.mostra !== false && l.rotulo).map((l) => l.rotulo))];
+  p.fixos = [...new Set(p.ficha.filter((l) => l.mostra !== false && l.tira === false && l.rotulo).map((l) => l.rotulo))];
+  if (semQtd) setTimeout(() => toast(`${semQtd} ingrediente(s) sem a quantidade: não baixam do estoque até completar`, "info"), 600);
   /* Sem foto fica sem foto: o cardápio mostra o fundo provisório até o restaurante colocar uma */
   const { entrega, local, ...produto } = p;
   if (produto.id) Object.assign(Fomito.produto(produto.id), produto);
@@ -590,15 +592,14 @@ document.addEventListener("change", async (e) => {
   const linhaF = t.closest("[data-ficha]");
   if (linhaF && t.dataset.fichaCampo === "item") {
     const l = cardapio.produto.ficha[Number(linhaF.dataset.ficha)];
-    const antes = estItem(l.item)?.nome;
     let id = t.value;
     if (id === "novo") {
       const novo = await janelaItemEstoque(null, { nome: l.rotulo || "" });
       id = novo ? novo.id : l.item || "";
     }
     l.item = id ? Number(id) : null;
-    /* O nome no cardápio acompanha o item, a não ser que tenha sido escrito outro */
-    if (l.item && (!l.rotulo || l.rotulo === antes)) l.rotulo = estItem(l.item)?.nome || l.rotulo;
+    /* O ingrediente que o cliente vê é o nome exato do item do estoque (ajuste 83) */
+    if (l.item) l.rotulo = estItem(l.item)?.nome || l.rotulo;
     atualizarFicha();
     if (l.item && !l.qtd) $(`[data-ficha="${linhaF.dataset.ficha}"] [data-ficha-campo="qtd"]`)?.focus();
     return;

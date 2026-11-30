@@ -1014,6 +1014,8 @@ button.tag { cursor: pointer; }
 .ficha { display: flex; flex-direction: column; gap: 0; }
 .ficha__linha { display: grid; grid-template-columns: minmax(180px, 1.6fr) minmax(110px, .8fr) minmax(150px, 1.3fr) auto 32px; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--borda); }
 .ficha__linha--titulo { padding: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--texto-fraco); font-weight: 600; }
+.ficha__rotulo { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ficha__rotulo.fraco { font-style: italic; }
 .ficha__linha--aviso { background: linear-gradient(90deg, var(--amarelo-claro), transparent 70%); border-radius: var(--raio-sm); padding-left: 8px; margin-left: -8px; }
 .ficha__qtd { display: flex; align-items: center; gap: 6px; }
 .ficha__qtd .input { min-width: 0; }

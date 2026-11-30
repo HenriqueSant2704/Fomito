@@ -48,7 +48,8 @@
   function situacao(item) {
     const atual = Number(item.atual) || 0;
     const minimo = Number(item.minimo) || 0;
-    if (atual <= 0) return "acabou";
+    /* Cadastrado e nunca entrou nada (ainda sem compra): não é "acabou", não avisa */
+    if (atual <= 0) return item.movimentou === false ? "novo" : "acabou";
     if (minimo > 0 && atual <= minimo) return "baixo";
     return "ok";
   }

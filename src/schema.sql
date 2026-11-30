@@ -167,7 +167,7 @@ CREATE TABLE IF NOT EXISTS estoque_itens (
   id           serial PRIMARY KEY,
   nome         text NOT NULL,
   unidade      text NOT NULL CHECK (unidade IN ('g', 'ml', 'un')),
-  tipo         text NOT NULL DEFAULT 'ingrediente' CHECK (tipo IN ('ingrediente', 'revenda')),
+  tipo         text NOT NULL DEFAULT 'ingrediente' CHECK (tipo IN ('ingrediente', 'revenda', 'uso')),
   atual        numeric(14,3) NOT NULL DEFAULT 0,
   minimo       numeric(14,3) NOT NULL DEFAULT 0,
   custo        numeric(14,6) NOT NULL DEFAULT 0, -- custo médio por g, ml ou un
@@ -177,6 +177,9 @@ CREATE TABLE IF NOT EXISTS estoque_itens (
   criado_em    timestamptz NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS estoque_itens_nome ON estoque_itens (lower(nome)) WHERE ativo;
+-- Ajuste 82: tipo "uso" = embalagem, óleo, ketchup... sai à mão (botão Dar saída), nunca pela ficha
+ALTER TABLE estoque_itens DROP CONSTRAINT IF EXISTS estoque_itens_tipo_check;
+ALTER TABLE estoque_itens ADD CONSTRAINT estoque_itens_tipo_check CHECK (tipo IN ('ingrediente', 'revenda', 'uso'));
 
 -- Cada entrada ou saída. qtd: positivo entra, negativo sai. saldo: como ficou depois.
 -- tipo: compra · baixa (pedido no preparo) · devolucao (pedido cancelado) · venda (venda rápida)

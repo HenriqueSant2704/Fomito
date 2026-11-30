@@ -49,11 +49,20 @@ async function carregar() {
     const restantes = require('./cargas/grupo3irmaos').corrigirRecortes(atual.cardapio);
     if (restantes) await gravar(restantes);
   }
+  /* Ajuste 83: estoque do 3 Irmãos montado pelo cardápio (uma vez; depois da migração da ficha abaixo) */
+  const comEstoque = process.env.MODO_DEMO !== '1';
   /* Estoque (ajuste 80): os ingredientes que eram só texto viram linhas da ficha técnica,
      com a mesma etiqueta para o cliente, esperando ser ligadas a um item do estoque */
   if (atual.cardapio.produtos.some((p) => !Array.isArray(p.ficha))) {
     const produtos = atual.cardapio.produtos.map((p) => (Array.isArray(p.ficha) ? p : { ...p, ficha: (p.ingredientes || []).map((rotulo) => ({ item: null, qtd: null, rotulo, mostra: true, tira: true })) }));
     await gravar({ cardapio: { ...atual.cardapio, produtos } });
+  }
+  if (comEstoque) {
+    const estoque3 = await require('./cargas/grupo3irmaos').estoqueV3(atual.cardapio, db);
+    if (estoque3) {
+      await gravar(estoque3);
+      console.log('✓ Grupo 3 Irmãos: itens do estoque cadastrados pelo cardápio e ligados aos produtos');
+    }
   }
   await garantirMesas(atual.cardapio.lanchonete.mesas);
   return atual;
@@ -67,11 +76,20 @@ function linhaFicha(l = {}) {
   return { item, qtd, rotulo: texto(l.rotulo, 60), mostra: l.mostra !== false, tira: l.tira !== false };
 }
 
-/* Adicional: o item do estoque que ele gasta (opcional) */
+/* Etiquetas do cliente pela ficha: as linhas que aparecem; "fixos" = as que ele não pode tirar (ajuste 82) */
+function etiquetasDaFicha(ficha) {
+  const mostra = ficha.filter((l) => l.mostra && l.rotulo);
+  return {
+    ingredientes: [...new Set(mostra.map((l) => l.rotulo))].slice(0, 30),
+    fixos: [...new Set(mostra.filter((l) => !l.tira).map((l) => l.rotulo))].slice(0, 30),
+  };
+}
+
+/* Adicional: o item do estoque que ele gasta (opcional). Ligado sem a quantidade ainda = não baixa até completar. */
 function adicionalLimpo(a = {}) {
   const r = { ...a, id: texto(a.id, 40), nome: texto(a.nome, 50), preco: Math.max(0, numero(a.preco) || 0) };
   const item = Number(a.item);
-  if (Number.isInteger(item) && item > 0 && Number(a.qtd) > 0) Object.assign(r, { item, qtd: Math.round(Number(a.qtd) * 1000) / 1000 });
+  if (Number.isInteger(item) && item > 0) Object.assign(r, { item, qtd: Number(a.qtd) > 0 ? Math.round(Number(a.qtd) * 1000) / 1000 : null });
   else { delete r.item; delete r.qtd; }
   return r;
 }
@@ -218,7 +236,7 @@ async function salvarCardapio(recebido) {
     destaque: !!p.destaque,
     /* Ficha técnica (ajuste 80); as etiquetas do cliente saem dela (as linhas que aparecem) */
     ...(Array.isArray(p.ficha)
-      ? (() => { const ficha = p.ficha.slice(0, 40).map(linhaFicha).filter((l) => l.item || l.rotulo); return { ficha, ingredientes: [...new Set(ficha.filter((l) => l.mostra && l.rotulo).map((l) => l.rotulo))].slice(0, 30) }; })()
+      ? (() => { const ficha = p.ficha.slice(0, 40).map(linhaFicha).filter((l) => l.item || l.rotulo); return { ficha, ...etiquetasDaFicha(ficha) }; })()
       : { ingredientes: (p.ingredientes || []).map((i) => texto(i, 60)).slice(0, 30) }),
     fotos: (p.fotos || []).slice(0, 10),
     /* Adicionais da categoria que este produto não oferece */
