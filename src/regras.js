@@ -1,20 +1,57 @@
 // Regras de negócio que precisam valer no servidor (o navegador não decide preço nem caixa).
 const { falhar, arred, numero, texto } = require('./util');
+const { tiradosDaObs } = require('../public/compartilhado/js/tirar-da-obs.js');
+
+/**
+ * Adicionais que o cliente pode escolher num produto: os da categoria, menos os que o dono
+ * desmarcou neste produto. Igual ao Fomito.adicionaisDo do navegador.
+ */
+function adicionaisDo(cardapio, p) {
+  const fora = p.adicionaisFora || [];
+  return (cardapio.adicionais[p.cat] || []).filter((a) => !fora.includes(a.id));
+}
+
+/**
+ * Escolha incluída no preço (ex.: jantinha com direito a 1 espeto): os produtos da categoria
+ * p.escolha.cat, menos os que o dono tirou (p.escolha.fora) e os esgotados. Igual ao Fomito.opcoesEscolha.
+ */
+function opcoesEscolha(cardapio, p) {
+  const e = p.escolha;
+  if (!e || !e.cat) return [];
+  const fora = e.fora || [];
+  return cardapio.produtos.filter((x) => x.cat === e.cat && x.id !== p.id && !x.esgotado && !fora.includes(x.id));
+}
 
 /**
  * Monta um item com o preço do cardápio de agora (o que o cliente mandou só diz o quê e quanto).
  * Guarda o nome e o preço no item: se o produto mudar depois, o pedido antigo continua certo.
  */
-function montarItem(cardapio, { id, qtd, extras = [], obs = '' }) {
+function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [], escolha = null }) {
   const p = cardapio.produtos.find((x) => x.id === Number(id));
   if (!p) falhar(400, 'Um dos produtos não está mais no cardápio. Atualize a página.');
   if (p.esgotado) falhar(409, `${p.nome} acabou de esgotar. Tire da sacola para continuar.`);
   const q = Number(qtd);
   if (!Number.isInteger(q) || q < 1 || q > 99) falhar(400, 'Quantidade inválida.');
-  const opcoes = cardapio.adicionais[p.cat] || [];
+  const opcoes = adicionaisDo(cardapio, p);
   const escolhidos = (Array.isArray(extras) ? extras : []).filter((e) => opcoes.some((a) => a.id === e));
   const preco = arred(p.preco + opcoes.filter((a) => escolhidos.includes(a.id)).reduce((s, a) => s + a.preco, 0));
-  return { id: p.id, qtd: q, extras: escolhidos, obs: texto(obs, 140), preco, nome: p.nome };
+  /* Ingredientes que o cliente tirou: viram "SEM alface" na observação, que já aparece
+     no painel, no garçom, na notinha da cozinha e no acompanhamento */
+  const podeTirar = (p.ingredientes || []).filter((x) => !(p.fixos || []).includes(x));
+  /* Ajuste 82: quem escreveu "sem cebola" na observação em vez de tocar no ingrediente também tira
+     (não sai do estoque e aparece no "Remover" do pedido e da notinha). A observação fica como ele escreveu. */
+  const pediu = [...(Array.isArray(sem) ? sem : []), ...tiradosDaObs(obs, podeTirar)];
+  const tirados = podeTirar.filter((x) => pediu.includes(x));
+  /* Escolha incluída: obrigatória quando o produto tem; vira "INCLUSO Espeto de Frango" na observação,
+     logo depois do SEM, para aparecer no painel, no garçom e na notinha da cozinha */
+  const podeEscolher = opcoesEscolha(cardapio, p);
+  let incluso = null;
+  if (podeEscolher.length) {
+    incluso = podeEscolher.find((x) => x.id === Number(escolha));
+    if (!incluso) falhar(400, `${p.nome}: ${String(p.escolha.titulo || 'escolha uma opção').replace(/^./, (c) => c.toLowerCase())}.`);
+  }
+  const obsFinal = [tirados.map((x) => `SEM ${x.toLowerCase()}`).join(', '), incluso ? `INCLUSO ${incluso.nome}` : '', texto(obs, 140)].filter(Boolean).join(' · ');
+  return { id: p.id, qtd: q, extras: escolhidos, obs: obsFinal, ...(tirados.length ? { sem: tirados } : {}), ...(incluso ? { escolha: incluso.id } : {}), preco, nome: p.nome };
 }
 
 function montarItens(cardapio, itens) {
@@ -28,24 +65,13 @@ const somaItens = (itens) => arred(itens.reduce((s, i) => s + i.preco * i.qtd, 0
 /* ---------- Caixa ---------- */
 const VENDAS = ['comanda', 'entrega', 'balcao'];
 
-/** Mesma conta do protótipo: o que deveria ter na gaveta. */
-function resumoCaixa(caixa) {
-  const r = { vendas: 0, porForma: { dinheiro: 0, pix: 0, credito: 0, debito: 0 }, recebidoDinheiro: 0, troco: 0, sangrias: 0, suprimentos: 0, qtdVendas: 0 };
-  for (const m of caixa.movimentos) {
-    if (VENDAS.includes(m.tipo)) {
-      r.vendas += m.valor;
-      r.qtdVendas++;
-      r.porForma[m.forma] = (r.porForma[m.forma] || 0) + m.valor;
-      r.troco += m.troco || 0;
-      if (m.forma === 'dinheiro') r.recebidoDinheiro += m.recebido ?? m.valor;
-    }
-    if (m.tipo === 'sangria') r.sangrias += m.valor;
-    if (m.tipo === 'suprimento') r.suprimentos += m.valor;
-  }
-  r.esperado = arred(caixa.fundo + r.porForma.dinheiro - r.sangrias + r.suprimentos);
-  r.vendas = arred(r.vendas);
-  return r;
-}
+/* A conta do caixa (gaveta, maquininha e bolsas de motoboys e garçons) fica num arquivo só,
+   usado aqui e no painel: public/compartilhado/js/contas-caixa.js */
+const contasCaixa = require('../public/compartilhado/js/contas-caixa.js');
+const resumoCaixa = (caixa) => contasCaixa.resumo(caixa);
+/** Bolsas de um tipo: 'motoboy' (padrão) ou 'garcom' */
+const bolsasDe = (caixa, tipo = 'motoboy') => { const r = contasCaixa.resumo(caixa); return tipo === 'garcom' ? r.bolsasGarcons : r.bolsas; };
+const bolsasMotoboys = (caixa) => bolsasDe(caixa, 'motoboy');
 
 const FORMAS = ['dinheiro', 'pix', 'credito', 'debito'];
 
@@ -53,14 +79,39 @@ const FORMAS = ['dinheiro', 'pix', 'credito', 'debito'];
  * Confere um pagamento: forma válida, valor positivo e, no dinheiro,
  * quanto o cliente deu (obrigatório) e o troco calculado aqui.
  */
-function conferirPagamento({ forma, valor, recebido }) {
+/* caixa: o caixa que quem recebeu escolheu (caixas do restaurante, 01/12). Sem ele, o servidor usa o padrão da pessoa. */
+function conferirPagamento({ forma, valor, recebido, caixa }) {
   if (!FORMAS.includes(forma)) falhar(400, 'Forma de pagamento inválida.');
   const v = numero(valor);
   if (!(v > 0)) falhar(400, 'Informe o valor do pagamento.');
-  if (forma !== 'dinheiro') return { forma, valor: v };
+  const k = Number(caixa);
+  const noCaixa = forma !== 'convenio' && Number.isSafeInteger(k) && k > 0 ? { caixa: k } : {};
+  if (forma !== 'dinheiro') return { forma, valor: v, ...noCaixa };
   const deu = numero(recebido);
   if (!(deu >= v)) falhar(400, 'No dinheiro, informe quanto o cliente deu (precisa cobrir o valor).');
-  return { forma, valor: v, recebido: deu, troco: arred(deu - v) };
+  return { forma, valor: v, recebido: deu, troco: arred(deu - v), ...noCaixa };
 }
 
-module.exports = { montarItem, montarItens, somaItens, resumoCaixa, conferirPagamento, FORMAS, VENDAS };
+/**
+ * Desconto ou valor a mais na hora de receber (item 20 da lista de 30/11).
+ * Ex.: o lanche custa R$ 20, o cliente só tem R$ 15, o entregador liga para o dono e ele autoriza.
+ * Quem recebe cobra o valor combinado (qualquer forma: dinheiro, Pix ou cartão) e escreve o motivo,
+ * que fica no pedido, no caixa e na bolsa de quem recebeu. O pedido continua com o valor original.
+ * Sem ajuste, ou com o mesmo valor do pedido: null.
+ */
+const MAX_A_MAIS = 200;
+function conferirAjuste(total, ajuste, por) {
+  if (!ajuste || ajuste.cobrado == null || ajuste.cobrado === '') return null;
+  const cobrado = numero(ajuste.cobrado);
+  if (!(cobrado > 0)) falhar(400, 'Informe o valor cobrado do cliente.');
+  if (Math.abs(cobrado - total) < 0.005) return null;
+  if (cobrado - total > MAX_A_MAIS) falhar(400, `O valor a mais passa de R$ ${MAX_A_MAIS},00. Confira o valor digitado.`);
+  const motivo = texto(ajuste.motivo, 200);
+  if (motivo.length < 3) falhar(400, cobrado < total ? 'Escreva o motivo do desconto.' : 'Escreva o motivo do valor a mais.');
+  return { total: arred(total), cobrado, diferenca: arred(cobrado - total), motivo, por, em: Date.now() };
+}
+
+/** O que o movimento do caixa guarda do ajuste (sem repetir quem e quando, que o movimento já tem) */
+const ajusteDoMovimento = (a) => (a ? { ajuste: { total: a.total, diferenca: a.diferenca, motivo: a.motivo } } : {});
+
+module.exports = { adicionaisDo, opcoesEscolha, bolsasMotoboys, bolsasDe, montarItem, montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, FORMAS, VENDAS };

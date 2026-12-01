@@ -5,9 +5,11 @@ const QRCode = require('qrcode');
 const db = require('./db');
 const loja = require('./loja');
 const whatsapp = require('./whatsapp');
+const avaliacoes = require('./avaliacoes');
+const estoque = require('./estoque');
 const s = require('./servicos');
 const { estado } = require('./estado');
-const { abrirSessao, fecharSessao, exigir } = require('./auth');
+const { abrirSessao, fecharSessao, exigir, abrirSessaoCliente, fecharSessaoCliente } = require('./auth');
 const { falhar, texto, dispositivoDe, limitador } = require('./util');
 
 const r = express.Router();
@@ -23,19 +25,40 @@ const admin = exigir('admin');
 const balcao = exigir('admin', 'atendente');
 const garcom = exigir('garcom', 'atendente', 'admin');
 const motoboy = exigir('motoboy', 'admin');
-const ehEquipeLoja = (req) => ['admin', 'atendente'].includes(req.usuario?.perfil);
-const ehSalao = (req) => ['garcom', 'atendente', 'admin'].includes(req.usuario?.perfil);
+/* Pedido feito pelo CARDÁPIO (X-Tela: cliente) é sempre do cliente, mesmo com a equipe logada no mesmo
+   navegador (ex.: o dono testando no celular dele, ou "Testar como cliente" do painel) */
+const doCardapio = (req) => req.get('X-Tela') === 'cliente';
+const ehEquipeLoja = (req) => !doCardapio(req) && ['admin', 'atendente'].includes(req.usuario?.perfil);
+const ehSalao = (req) => !doCardapio(req) && ['garcom', 'atendente', 'admin'].includes(req.usuario?.perfil);
 
 const limiteLogin = limitador(10, 10 * 60 * 1000);
-const limitePedidos = limitador(15, 60 * 60 * 1000);
-const limiteClientes = limitador(40, 60 * 60 * 1000);
+/* Limites contra trote: contam por APARELHO (cada celular tem o seu) e, com folga, pela rede.
+   Todo mundo no Wi-Fi da loja sai pelo mesmo IP: contar só pelo IP travava as mesas do salão
+   depois de 15 pedidos na hora (somando todas as mesas). */
+const porAparelhoPedidos = limitador(15, 60 * 60 * 1000);
+const porRedePedidos = limitador(300, 60 * 60 * 1000);
+const porAparelhoClientes = limitador(40, 60 * 60 * 1000);
+const porRedeClientes = limitador(600, 60 * 60 * 1000);
+/* Reforço: a identificação do aparelho vem do próprio navegador e pode ser trocada. Por isso, com a conta
+   aberta (entrega e retirada sempre pedem a conta), o limite também conta pela CONTA (celular), que não muda
+   sem criar outra conta; e criar conta nova tem limite por rede (10 por hora no mesmo Wi-Fi/4G). */
+const porContaPedidos = limitador(15, 60 * 60 * 1000);
+const novasContasPorRede = limitador(10, 60 * 60 * 1000);
+const limitePedidos = (req) => {
+  if (req.cliente?.telefone) porContaPedidos(req.cliente.telefone);
+  porAparelhoPedidos(dispositivoDe(req) || req.ip);
+  porRedePedidos(req.ip);
+};
+const limiteClientes = (req) => { porAparelhoClientes(dispositivoDe(req) || req.ip); porRedeClientes(req.ip); };
 
 r.get('/estado', ok(estado));
 
 /* ---------- Login da equipe ---------- */
 r.post('/login', ok(async (req, res) => {
-  limiteLogin(req.ip);
   const usuario = texto(req.body.usuario, 40).toLowerCase();
+  /* Conta por rede + usuário: a equipe toda entra pelo mesmo Wi-Fi e, contando só pela rede,
+     10 logins em 10 minutos (até os certos) travavam o Portal no começo do turno */
+  limiteLogin(`${req.ip}|${usuario}`);
   const { rows } = await db.query('SELECT * FROM usuarios WHERE usuario = $1', [usuario]);
   const u = rows[0];
   if (!u || !(await bcrypt.compare(String(req.body.senha || ''), u.senha_hash))) falhar(401, 'Usuário ou senha incorretos. Confira e tente de novo.');
@@ -61,6 +84,74 @@ r.post('/usuarios', admin, ok(async (req) => {
     throw err;
   }
 }));
+/* Editar um funcionário: nome, usuário (login), tipo e, se mandar, senha nova */
+r.put('/usuarios/:usuario', admin, ok(async (req, res) => {
+  const atualUsuario = String(req.params.usuario);
+  const n = texto(req.body.nome, 60);
+  const usuario = texto(req.body.usuario, 30).toLowerCase();
+  const senha = String(req.body.senha || '');
+  const perfil = req.body.perfil;
+  if (!n || !usuario) falhar(400, 'Preencha o nome e o usuário.');
+  if (!/^[a-z0-9._-]{3,30}$/.test(usuario)) falhar(400, 'O usuário precisa ter de 3 a 30 letras ou números, sem espaços nem acentos.');
+  if (senha && senha.length < 4) falhar(400, 'A senha nova precisa ter pelo menos 4 caracteres.');
+  if (!['atendente', 'garcom', 'motoboy', 'admin'].includes(perfil)) falhar(400, 'Tipo de funcionário inválido.');
+  await db.tx(async (c) => {
+    const { rows } = await c.query('SELECT * FROM usuarios WHERE usuario = $1 FOR UPDATE', [atualUsuario]);
+    const u = rows[0];
+    if (!u) falhar(404, 'Funcionário não encontrado.');
+    if (u.id === req.usuario.id && perfil !== 'admin') falhar(400, 'Você não pode tirar o seu próprio acesso de administrador.');
+    if (u.perfil === 'admin' && perfil !== 'admin') {
+      const { rows: adms } = await c.query("SELECT count(*)::int AS n FROM usuarios WHERE perfil = 'admin' AND id <> $1", [u.id]);
+      if (!adms[0].n) falhar(400, 'O sistema precisa de pelo menos um administrador.');
+    }
+    try {
+      await c.query('UPDATE usuarios SET nome = $2, usuario = $3, perfil = $4' + (senha ? ', senha_hash = $5' : '') + ' WHERE id = $1',
+        [u.id, n, usuario, perfil, ...(senha ? [await bcrypt.hash(senha, 10)] : [])]);
+    } catch (err) {
+      if (err.code === '23505') falhar(409, 'Já existe alguém com esse usuário.');
+      throw err;
+    }
+    /* Garçom com bolsa mudou de nome: a bolsa e as mesas dele no caixa aberto acompanham o nome novo */
+    if (u.perfil === 'garcom' && u.nome !== n) {
+      const { rows: cx } = await c.query('SELECT id, dados FROM caixas WHERE aberto FOR UPDATE');
+      const d = cx[0]?.dados;
+      if (d?.garcons?.[u.nome] && !d.garcons[n]) {
+        d.garcons[n] = d.garcons[u.nome]; delete d.garcons[u.nome];
+        (d.movimentos || []).forEach((m) => { if (m.tipo === 'comanda' && m.por === u.nome) m.por = n; });
+        await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [cx[0].id, d]);
+      }
+    }
+    /* Motoboy mudou de nome: as entregas em rota e a bolsa do caixa aberto acompanham o nome novo */
+    if (u.perfil === 'motoboy' && u.nome !== n) {
+      await c.query("UPDATE pedidos SET dados = jsonb_set(dados, '{motoboy}', to_jsonb($2::text)) WHERE status = 'rota' AND dados->>'motoboy' = $1", [u.nome, n]);
+      const { rows: cx } = await c.query('SELECT id, dados FROM caixas WHERE aberto FOR UPDATE');
+      if (cx[0]) {
+        const d = cx[0].dados;
+        if (d.motoboys?.[u.nome] && !d.motoboys[n]) { d.motoboys[n] = d.motoboys[u.nome]; delete d.motoboys[u.nome]; }
+        (d.movimentos || []).forEach((m) => { if (m.tipo === 'entrega' && m.por === u.nome) m.por = n; });
+        await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [cx[0].id, d]);
+      }
+    }
+    /* Caixas do restaurante: "quem usa" acompanha o nome novo (qualquer perfil) */
+    if (u.nome !== n) {
+      await c.query(`UPDATE caixa_contas SET usuarios = array_replace(usuarios, x.velho, $2)
+        FROM (SELECT k.id, u0 AS velho FROM caixa_contas k, unnest(k.usuarios) u0 WHERE lower(u0) = lower($1)) x WHERE caixa_contas.id = x.id`, [u.nome, n]);
+    }
+    /* Caixa novo: a bolsa (caixa) do motoboy ou garçom acompanha o nome novo */
+    if (['garcom', 'motoboy'].includes(u.perfil) && u.nome !== n) {
+      await c.query(`UPDATE caixa_contas SET pessoa = $3, nome = CASE WHEN lower(nome) = lower('Bolsa · ' || $2) THEN 'Bolsa · ' || $3 ELSE nome END
+        WHERE papel = 'bolsa' AND pessoa_tipo = $1 AND lower(pessoa) = lower($2)
+          AND NOT EXISTS (SELECT 1 FROM caixa_contas x WHERE x.papel = 'bolsa' AND x.pessoa_tipo = $1 AND lower(x.pessoa) = lower($3))
+          AND NOT EXISTS (SELECT 1 FROM caixa_contas y WHERE lower(y.nome) = lower('Bolsa · ' || $3))`, [u.perfil, u.nome, n]);
+    }
+    /* Senha nova: todos os aparelhos dessa pessoa saem (a sessão leva a marca da senha).
+       Se foi o próprio administrador, este aparelho continua entrado com a senha nova. */
+    if (senha && u.id === req.usuario.id) {
+      const { rows: [novo] } = await c.query('SELECT id, senha_hash FROM usuarios WHERE id = $1', [u.id]);
+      abrirSessao(res, novo);
+    }
+  });
+}));
 r.delete('/usuarios/:usuario', admin, ok(async (req) => {
   if (req.params.usuario === req.usuario.usuario) falhar(400, 'Você não pode remover o seu próprio acesso.');
   const { rows } = await db.query("SELECT count(*)::int AS n FROM usuarios WHERE perfil = 'admin' AND usuario <> $1", [req.params.usuario]);
@@ -74,6 +165,8 @@ r.put('/config', admin, ok(async (req) => { await loja.salvarConfig(req.body); }
 r.put('/cardapio', admin, ok(async (req) => { await loja.salvarCardapio(req.body); }));
 
 /** Pausar ou voltar a receber pedidos (o atendente também pode) */
+/** Número de mesas do salão (tela de Comandas) */
+r.post('/loja/mesas', balcao, ok(async (req) => { await loja.definirMesas(req.body.mesas); }));
 r.post('/loja/aberta', balcao, ok(async (req) => { await loja.definirAberta(req.body.aberta !== false); }));
 
 r.get('/mesas/:numero/qr.svg', balcao, ok(async (req, res) => {
@@ -105,27 +198,120 @@ r.get('/whatsapp/status', admin, ok(() => whatsapp.status()));
 r.post('/whatsapp/desconectar', admin, ok(() => whatsapp.desconectar()));
 r.post('/whatsapp/teste', admin, ok((req) => whatsapp.testar(req.body.numero)));
 
-/* ---------- Clientes: cadastro pelo telefone ---------- */
+/* ---------- Cliente do cardápio: entrar com o celular (sessão de 30 minutos, ajuste 66) ---------- */
+const limiteEntrar = limitador(20, 15 * 60 * 1000);
+r.post('/cliente/entrar', ok(async (req, res) => {
+  limiteClientes(req);
+  limiteEntrar(dispositivoDe(req) || req.ip);
+  if (!(await s.conferirCelular(req.body?.telefone)).cadastrado) novasContasPorRede(req.ip);
+  const { cliente, novo } = await s.entrarCliente(req.body || {});
+  const expiraEm = abrirSessaoCliente(res, cliente.telefone);
+  return { cliente: s.clienteParaTela(cliente, expiraEm), novo };
+}));
+/* Digitou o celular: tem cadastro? (mostra o nome e pede a senha) */
+r.post('/cliente/conferir', ok(async (req) => {
+  limiteClientes(req);
+  return s.conferirCelular(req.body?.telefone);
+}));
+/* Código no WhatsApp do próprio número para criar/trocar a senha (1º acesso, esqueci a senha, perfil) */
+const limiteCodigoSenha = limitador(6, 60 * 60 * 1000);
+r.post('/cliente/senha/codigo', ok(async (req) => {
+  limiteClientes(req);
+  const tel = req.cliente?.telefone || req.body?.telefone;
+  limiteCodigoSenha(String(tel || '').replace(/\D/g, '') || req.ip);
+  return s.pedirCodigoSenha(tel);
+}));
+r.post('/cliente/senha', ok(async (req, res) => {
+  limiteClientes(req);
+  const cli = await s.definirSenhaComCodigo({ ...req.body, telefone: req.cliente?.telefone || req.body?.telefone });
+  const expiraEm = abrirSessaoCliente(res, cli.telefone); // criou a senha: já entra
+  return { cliente: s.clienteParaTela(cli, expiraEm) };
+}));
+r.post('/cliente/sair', ok((req, res) => { fecharSessaoCliente(res); }));
+const exigirCliente = (req) => req.cliente || falhar(401, 'Sua identificação expirou. Entre de novo com o celular.');
+/* Perfil (ícone de usuário): trocar o nome e trocar o celular com código no WhatsApp do número novo */
+r.put('/cliente/nome', ok(async (req) => s.clienteParaTela(await s.trocarNomeCliente(exigirCliente(req).telefone, req.body?.nome))));
+const limiteCodigo = limitador(6, 60 * 60 * 1000);
+r.post('/cliente/telefone/codigo', ok(async (req) => {
+  const cli = exigirCliente(req);
+  limiteCodigo(cli.telefone);
+  return s.pedirCodigoTroca(cli.telefone, req.body?.telefone);
+}));
+r.post('/cliente/telefone/confirmar', ok(async (req, res) => {
+  const cli = await s.confirmarTrocaTelefone(exigirCliente(req).telefone, req.body?.codigo);
+  const expiraEm = abrirSessaoCliente(res, cli.telefone); // a sessão segue com o número novo
+  return { cliente: s.clienteParaTela(cli, expiraEm) };
+}));
+
+/* ---------- Clientes: cadastro pelo telefone ----------
+   A equipe (Lançar pedido) procura qualquer celular. O cliente do cardápio só vê e mexe no PRÓPRIO
+   cadastro, o da sessão: digitar o número de outra pessoa não mostra mais os endereços dela. */
 const quemPede = (req) => (ehEquipeLoja(req) ? '*' : dispositivoDe(req) || falhar(400, 'Atualize a página e tente de novo.'));
 r.post('/clientes/buscar', ok(async (req) => {
-  limiteClientes(req.ip);
+  limiteClientes(req);
+  if (!ehEquipeLoja(req)) return { cliente: s.clienteParaTela(req.cliente) };
   return { cliente: await s.buscarCliente(req.body.telefone, quemPede(req)) };
 }));
 r.post('/clientes', ok(async (req) => {
-  limiteClientes(req.ip);
+  limiteClientes(req);
+  /* Do cardápio vem sem telefone (é o da sessão); o painel manda o telefone do cliente */
+  if (!ehEquipeLoja(req) || !req.body?.telefone) {
+    const cli = exigirCliente(req);
+    return s.salvarCliente({ ...req.body, telefone: cli.telefone, nome: '' }, quemPede(req));
+  }
   return s.salvarCliente(req.body, quemPede(req));
+}));
+
+/* ---------- Gestão de clientes (painel) ---------- */
+/* Histórico de pedidos de um cliente (os 40 últimos) */
+r.get('/clientes/:telefone/historico', balcao, ok(async (req) => {
+  const { rows } = await db.query(
+    'SELECT num, status, total, criado_em, dados FROM pedidos WHERE telefone = $1 ORDER BY criado_em DESC LIMIT 40',
+    [String(req.params.telefone).replace(/\D/g, '')]);
+  return rows.map((p) => ({ num: p.num, status: p.status, total: Number(p.total), em: new Date(p.criado_em).getTime(),
+    modo: p.dados.modo, retirada: !!p.dados.retirada, pag: p.dados.pag || p.dados.pagoCom || null, itens: (p.dados.itens || []).map((i) => `${i[1]}× ${i[5]}`), motivo: p.dados.motivoCancelamento || null }));
+}));
+/* Quem vai receber a mensagem de "sentimos sua falta" e o envio manual */
+r.get('/clientes/sumidos', admin, ok(async () => {
+  const lista = await require('./reativacao').candidatos();
+  return { total: lista.length, lista: lista.slice(0, 60) };
+}));
+r.post('/clientes/sumidos/enviar', admin, ok(async (req) => {
+  const feito = await require('./reativacao').rodar({ manual: true, telefones: req.body?.telefones || null });
+  require('./estado').limparCacheClientes(); // a tela já mostra quem recebeu
+  return feito;
 }));
 
 /* ---------- Pedidos de entrega e balcão ---------- */
 r.post('/pedidos', ok(async (req) => {
-  const equipe = ehEquipeLoja(req);
-  if (!equipe) limitePedidos(req.ip);
-  return s.criarPedido(req.body, { equipe, dispositivo: equipe ? null : dispositivoDe(req) });
+  /* Só o "Lançar pedido" do painel conta como equipe; no cardápio, mesmo com a equipe logada no
+     mesmo navegador, o pedido segue o caminho do cliente (com a conta dele) */
+  const equipe = ehEquipeLoja(req) && req.body?.painel === true;
+  if (!equipe) limitePedidos(req);
+  return s.criarPedido(req.body, { equipe, dispositivo: equipe ? null : dispositivoDe(req), cliente: equipe ? null : req.cliente });
 }));
-r.post('/pedidos/:num/avancar', balcao, ok((req) => s.avancarPedido(req.params.num)));
-r.post('/pedidos/:num/cancelar', balcao, ok((req) => s.cancelarPedido(req.params.num, nome(req))));
+r.post('/pedidos/:num/avancar', balcao, ok((req) => s.avancarPedido(req.params.num, req.body || {}, nome(req))));
+r.post('/pedidos/:num/cancelar', balcao, ok((req) => s.cancelarPedido(req.params.num, nome(req), req.body?.motivo)));
 r.post('/pedidos/sair', motoboy, ok((req) => s.sairParaEntrega(req.body.nums, nome(req))));
-r.post('/pedidos/:num/entregar', motoboy, ok((req) => s.concluirEntrega(req.params.num, req.body, nome(req))));
+r.post('/pedidos/:num/entregar', motoboy, ok((req) => s.concluirEntrega(req.params.num, req.body, nome(req), req.usuario.perfil)));
+
+/* ---------- Avaliações dos pedidos (ajuste 74) ----------
+   O cliente avalia depois de entregue/retirado/mesa paga, em Meus pedidos, com a conta aberta.
+   O cardápio vê as médias e os comentários; o painel vê tudo e pode esconder um comentário. */
+const limiteAvaliar = limitador(30, 60 * 60 * 1000);
+r.get('/avaliacoes/resumo', ok(() => avaliacoes.publicas().then(({ loja: l, produtos }) => ({ loja: l, produtos }))));
+r.get('/avaliacoes/comentarios', ok((req) => avaliacoes.comentarios(req.query.produto)));
+/* Avaliar pede a conta (ajuste 81): o link do WhatsApp só leva a "Meus pedidos", onde a pessoa entra com o celular e a senha */
+r.post('/avaliacoes/comanda/:numero', ok((req) => {
+  limiteAvaliar(dispositivoDe(req) || req.ip);
+  return avaliacoes.avaliarComanda(req.params.numero, req.body || {}, req.cliente?.telefone || null);
+}));
+r.post('/avaliacoes/:num', ok((req) => {
+  limiteAvaliar(dispositivoDe(req) || req.ip);
+  return avaliacoes.avaliar(req.params.num, req.body || {}, req.cliente?.telefone || null);
+}));
+r.get('/avaliacoes', balcao, ok(() => avaliacoes.doPainel()));
+r.post('/avaliacoes/:id/ocultar', admin, ok((req) => avaliacoes.ocultar(req.params.id, req.body?.oculta !== false)));
 
 /* ---------- Comandas das mesas ---------- */
 /** Cliente pelo QR Code: a mesa sai do código (ninguém pede em nome de outra mesa digitando o número). */
@@ -144,22 +330,88 @@ async function mesaDoCliente(req) {
 
 r.post('/comandas/lancar', ok(async (req) => {
   const equipe = ehSalao(req);
-  if (equipe) return s.lancarNaComanda(req.body.mesa, req.body.itens, { nome: req.body.nome, por: 'garcom', quem: nome(req) });
-  limitePedidos(req.ip);
-  return s.lancarNaComanda(await mesaDoCliente(req), req.body.itens, { nome: req.body.nome, por: 'qr', dispositivo: dispositivoDe(req) });
+  if (equipe) return s.lancarNaComanda(req.body.mesa, req.body.itens, { nome: req.body.nome, telefone: req.body.telefone, por: 'garcom', quem: nome(req), usuario: req.usuario, palavra: req.body.palavra });
+  limitePedidos(req);
+  /* Pelo QR o celular é opcional: só vale o da sessão (quem entrou com o celular), nunca um número digitado */
+  return s.lancarNaComanda(await mesaDoCliente(req), req.body.itens, { nome: req.body.nome || req.cliente?.nome, por: 'qr', telefone: req.cliente?.telefone || '', dispositivo: dispositivoDe(req), palavra: req.body.palavra });
 }));
-r.post('/comandas/:mesa/rodadas/:i', garcom, ok((req) => s.statusRodada(req.params.mesa, req.params.i, req.body.status, req.usuario.perfil)));
+/* Cliente pelo QR: digita a palavra-chave e a comanda da mesa fica liberada neste celular */
+r.post('/comandas/entrar', ok(async (req) => {
+  limiteClientes(req);
+  return s.entrarNaComanda(await mesaDoCliente(req), String(req.body?.palavra || ''), dispositivoDe(req));
+}));
+/* Palavra-chave da comanda: garçom, atendente e administrador trocam (vazio = sorteia outra) */
+r.post('/comandas/:mesa/palavra', garcom, ok((req) => s.trocarPalavra(req.params.mesa, String(req.body?.palavra || ''), nome(req), req.usuario)));
+/* Garçom ou atendente digita a palavra que o cliente falou (comanda aberta pelo cliente): fica liberado para lançar */
+r.post('/comandas/:mesa/liberar', garcom, ok((req) => s.liberarParaEquipe(req.params.mesa, String(req.body?.palavra || ''), req.usuario)));
+r.post('/comandas/:mesa/rodadas/:i', garcom, ok((req) => s.statusRodada(req.params.mesa, req.params.i, req.body.status, req.usuario.perfil, nome(req))));
 r.post('/comandas/conta', ok(async (req) => {
   const equipe = ehSalao(req);
-  return s.pedirConta(equipe ? req.body.mesa : await mesaDoCliente(req), req.body.sim !== false);
+  if (equipe) return s.pedirConta(req.body.mesa, req.body.sim !== false);
+  /* Pelo celular, só quem faz parte da comanda (abriu ou entrou com a palavra-chave) pede a conta */
+  const mesa = await mesaDoCliente(req);
+  const { rows } = await db.query(`SELECT 1 FROM comandas WHERE aberta AND mesa = $1 AND (dados->'dispositivos') ? $2`, [mesa, dispositivoDe(req) || '-']);
+  if (!rows[0]) falhar(403, 'Para pedir a conta por aqui, peça antes nesta comanda (com a palavra-chave da mesa).');
+  return s.pedirConta(mesa, req.body.sim !== false);
 }));
+r.post('/comandas/:mesa/rodadas/:i/itens/:j/tirar', balcao, ok((req) => s.tirarItemComanda(req.params.mesa, req.params.i, req.params.j, req.body || {}, nome(req))));
+/* Cancelar um pedido inteiro da mesa ou a comanda toda (aberta por engano): atendente e administrador, com motivo */
+r.post('/comandas/:mesa/rodadas/:i/cancelar', balcao, ok((req) => s.cancelarRodada(req.params.mesa, req.params.i, req.body || {}, nome(req))));
+r.post('/comandas/:mesa/cancelar', balcao, ok((req) => s.cancelarComanda(req.params.mesa, req.body || {}, nome(req))));
 r.post('/comandas/:mesa/fechar', garcom, ok((req) => s.fecharComanda(req.params.mesa, req.body, nome(req))));
 
 /* ---------- Caixa (administrador e atendente) ---------- */
-r.post('/caixa/abrir', balcao, ok((req) => s.abrirCaixa(req.body, nome(req))));
-r.post('/caixa/movimento', balcao, ok((req) => s.movimentoCaixa(req.body, nome(req))));
+/* ---------- Convênios ---------- */
+r.get('/convenios', balcao, ok(() => s.listarConvenios()));
+/* Para o garçom e o caixa escolherem o cliente no fechar conta (sem valores, sem CPF) */
+r.get('/convenios/nomes', garcom, ok(async () => (await db.query("SELECT telefone, nome, convenio->>'empresa' AS empresa FROM clientes WHERE (convenio->>'ativo')::boolean ORDER BY nome")).rows));
+r.get('/convenios/:telefone', balcao, ok((req) => s.extratoConvenio(req.params.telefone)));
+r.put('/convenios/:telefone', admin, ok((req) => s.definirConvenio(req.params.telefone, req.body, nome(req))));
+r.post('/convenios/:telefone/receber', balcao, ok((req) => s.receberConvenio(req.params.telefone, req.body, nome(req))));
+r.post('/convenios/:telefone/estornar', admin, ok((req) => s.estornarConvenio(req.params.telefone, req.body, nome(req))));
+r.post('/convenios/:telefone/enviar', balcao, ok((req) => s.enviarExtratoConvenio(req.params.telefone, req.body.texto)));
+r.post('/convenios/:telefone/comprovante/:id', balcao, ok((req) => s.enviarComprovanteConvenio(req.params.telefone, req.params.id, { forcar: true })));
+
+/* Caixas do restaurante (01/12): abrir um ou vários caixas (cada um com a sua contagem) e fechar um de cada vez.
+   O dia da loja abre com o primeiro caixa e termina com o último. */
+r.post('/caixa/abrir', balcao, ok((req) => s.abrirCaixas(req.body || {}, nome(req), req.usuario)));
+r.post('/caixa/fechar', balcao, ok((req) => s.fecharUmCaixa(req.body || {}, nome(req), req.usuario)));
+/* Caixa de um dia anterior que não foi fechado: juntar com o de hoje e fechar os dois juntos */
+r.post('/caixa/juntar', balcao, ok((req) => s.juntarCaixa(nome(req))));
+/* Venda rápida: bala, chiclete, refri... (fora dos lanches, ajuste 75) */
+r.post('/caixa/venda-rapida', balcao, ok((req) => s.vendaRapida(req.body, nome(req))));
+r.post('/caixa/venda-rapida/desfazer', balcao, ok((req) => s.desfazerVendaRapida(String(req.body.id), req.body, nome(req))));
 r.post('/caixa/corrigir', balcao, ok((req) => s.corrigirMovimento(String(req.body.id), req.body.novo || {}, req.body, nome(req))));
-r.post('/caixa/fechar', balcao, ok((req) => s.fecharCaixa(req.body, nome(req))));
+r.post('/caixa/redividir', balcao, ok((req) => s.redividirComanda(req.body.comanda, req.body, nome(req))));
+/* Fechamentos anteriores: a página completa de um dia (pedidos e mesas) */
+r.get('/caixa/fechamentos', balcao, ok((req) => s.listarFechamentos(req.query)));
+r.get('/caixa/fechamentos/:id', balcao, ok((req) => s.fechamentoCompleto(Number(req.params.id))));
+
+/* ---------- Estoque (ajuste 80): administrador e atendente. Excluir e cancelar compra, só o administrador. ---------- */
+/* Sem o módulo de estoque (Produção do cliente): as rotas do estoque não existem */
+r.use('/estoque', (req, res, next) => (loja.estoqueLigado() ? next() : ok(() => falhar(404, 'O estoque não está ligado neste sistema.'))(req, res, next)));
+r.get('/estoque/itens', balcao, ok(() => estoque.listarItens()));
+r.post('/estoque/itens', balcao, ok((req) => estoque.criarItem(req.body || {}, nome(req))));
+r.put('/estoque/itens/:id', balcao, ok((req) => estoque.editarItem(req.params.id, req.body || {})));
+r.delete('/estoque/itens/:id', admin, ok((req) => estoque.excluirItem(req.params.id, loja.obter().cardapio)));
+r.post('/estoque/itens/:id/ajuste', balcao, ok((req) => estoque.ajustar(req.params.id, req.body || {}, nome(req))));
+r.post('/estoque/contagem', balcao, ok((req) => estoque.contar(req.body || {}, nome(req))));
+/* Ajuste 84: retirada do dia e sobra (modo manual) e o modo do estoque (só o administrador muda) */
+r.post('/estoque/lote', balcao, ok((req) => estoque.lote(req.body?.modo, req.body?.itens, req.body?.obs, nome(req))));
+r.put('/estoque/modo', admin, ok(async (req) => { await loja.salvarConfig({ ...loja.obter().config, estoque: { automatico: req.body?.automatico === true } }); return { automatico: loja.obter().config.estoque.automatico }; }));
+r.get('/estoque/movimentos', balcao, ok((req) => estoque.movimentos(req.query)));
+r.get('/estoque/relatorio', balcao, ok((req) => estoque.relatorio(req.query)));
+r.get('/estoque/fornecedores', balcao, ok(() => estoque.listarFornecedores()));
+r.post('/estoque/fornecedores', balcao, ok((req) => estoque.salvarFornecedor(null, req.body || {})));
+r.put('/estoque/fornecedores/:id', balcao, ok((req) => estoque.salvarFornecedor(req.params.id, req.body || {})));
+r.delete('/estoque/fornecedores/:id', admin, ok((req) => estoque.excluirFornecedor(req.params.id)));
+r.get('/estoque/compras', balcao, ok((req) => estoque.listarCompras(req.query)));
+r.post('/estoque/compras', balcao, ok((req) => estoque.registrarCompra(req.body || {}, nome(req))));
+r.post('/estoque/compras/nota', balcao, ok((req) => estoque.lerNota(req.body?.xml)));
+r.post('/estoque/compras/:id/cancelar', admin, ok((req) => estoque.cancelarCompra(req.params.id, req.body || {}, nome(req))));
+
+/* Caixa novo (plano do Lucas): caixas, movimentos, categorias → src/caixa/ */
+r.use('/financeiro', require('./caixa').rotas);
 
 r.use((req, res) => res.status(404).json({ error: 'Rota não encontrada.' }));
 

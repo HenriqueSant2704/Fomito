@@ -9,9 +9,11 @@
 const hora = (ts) => Fomito.pedidos.hora(ts);
 
 /* ---------- 1. DETALHE DO PEDIDO ---------- */
-function abrirPedido(num) {
-  const p = Fomito.pedidos.doNumero(num);
-  const forma = dados.formasPagamento.find((f) => f.id === p.pag) || { icone: "dinheiro", nome: "Pagamento" };
+/* "pedido" vem quando é de um dia anterior (Caixa → Fechamentos anteriores): só leitura, sem ações */
+function abrirPedido(num, pedido) {
+  const antigo = !!pedido;
+  const p = antigo ? Fomito.pedidos.completar(pedido) : Fomito.pedidos.doNumero(num);
+  const forma = Fomito.formaPag(p.pag) || { icone: "dinheiro", nome: "Pagamento" };
   const entrega = p.modo === "entrega";
   const subtotalPedido = p.itens.reduce((s, item) => s + precoItem(item), 0);
   const passo = ["novo", "preparo", "pronto", "rota", "concluido"].indexOf(p.status);
@@ -26,8 +28,8 @@ function abrirPedido(num) {
   const acao = acaoDoPedido(p);
   const cadastro = p.telefone && Fomito.clientes.buscar(p.telefone);
   /* O servidor guarda em p.whats a última mensagem que o WhatsApp confirmou */
-  const mensagens = entrega && p.whats ? [`Última mensagem enviada: ${p.whats}`] : [];
-  const pagoCom = dados.formasPagamento.find((f) => f.id === p.pagoCom);
+  const mensagens = entrega && p.whats && p.status !== "cancelado" ? [`Última mensagem enviada: ${p.whats}`] : [];
+  const pagoCom = Fomito.formaPag(p.pagoCom);
 
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--lado";
@@ -36,14 +38,21 @@ function abrirPedido(num) {
       <div class="folha__topo">
         <div class="pilha" style="gap:4px">
           <h2 class="num">Pedido #${p.num}</h2>
-          <span class="linha" style="gap:6px">${tagStatus(p.status)}<span class="tag ${entrega ? "tag--roxo" : "tag--cinza"}">${entrega ? "Entrega" : "Balcão"}</span><span class="pequeno fraco">às ${hora(p.criadoEm)}</span></span>
+          <span class="linha" style="gap:6px">${tagStatus(p.status)}${seloDoPedido(p)}<span class="pequeno fraco">${antigo ? new Date(p.criadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", " às") : `às ${hora(p.criadoEm)}`}</span></span>
         </div>
         <button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button>
       </div>
 
+      ${p.status === "cancelado" ? `
+        <div class="ficha-bloco">
+          <span class="rotulo">Cancelamento</span>
+          ${motivoCancelado(p)}
+          ${p.whats === "Pedido cancelado" ? `<span class="linha pequeno" style="gap:8px;color:#15803D">${icone("whatsapp", "ic--sm")}O cliente recebeu o motivo no WhatsApp</span>` : ""}
+        </div>` : ""}
+
       <div class="ficha-bloco">
         <span class="rotulo">Cliente</span>
-        <div class="entre"><span class="forte">${p.cliente}</span>${cadastro ? `<button class="link" data-ver-cliente="${cadastro.telefone}">Ver cadastro</button>` : ""}</div>
+        <div class="entre"><span class="forte">${nomeDoCliente(p)}</span>${cadastro ? `<button class="link" data-ver-cliente="${cadastro.telefone}">Ver cadastro</button>` : ""}</div>
         ${p.telefone ? `<span class="linha pequeno suave" style="gap:8px">${icone("telefone", "ic--sm")}${p.telefone}</span>` : ""}
         ${p.endereco ? `<span class="linha pequeno suave" style="gap:8px;align-items:flex-start">${icone("pin", "ic--sm")}${p.endereco}</span>` : ""}
         ${p.ref ? `<span class="pequeno suave" style="padding-left:24px">Referência: ${p.ref}</span>` : ""}
@@ -53,16 +62,14 @@ function abrirPedido(num) {
       <div class="ficha-bloco">
         <span class="rotulo">Itens</span>
         ${p.itens.map((item) => {
-          const [id, qtd, extras = [], obs] = item;
+          const [id, qtd] = item;
           const prod = Fomito.produto(id);
-          const nomesExtras = (dados.adicionais[prod.cat] || []).filter((a) => extras.includes(a.id));
           return `
             <div class="item-pedido">
-              ${Fomito.foto(prod, 40)}
+              ${prod ? Fomito.foto(prod, 40) : ""}
               <div class="pilha" style="gap:1px;flex:1;min-width:0">
-                <span class="forte">${qtd}× ${item[5] || prod.nome}</span>
-                ${nomesExtras.map((a) => `<span class="pequeno suave">+ ${a.nome}</span>`).join("")}
-                ${obs ? `<span class="pequeno obs">Obs.: ${obs}</span>` : ""}
+                <span class="forte">${qtd}× ${item[5] || prod?.nome || "Item"}</span>
+                ${Fomito.ajustesItemHtml(item, { completo: true })}
               </div>
               <span class="num">${moeda(precoItem(item))}</span>
             </div>`;
@@ -79,8 +86,11 @@ function abrirPedido(num) {
         ${entrega
           ? `<span class="linha" style="gap:8px">${icone(forma.icone, "ic--sm")}${forma.nome} na entrega</span>
              ${p.pag === "dinheiro" && p.troco ? `<div class="troco-painel">Troco para <b>${moeda(p.troco)}</b> · levar <b>${moeda(p.troco - totalPedido(p))}</b></div>` : ""}
-             ${pagoCom ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>${p.motoboy} recebeu no ${pagoCom.nome.toLowerCase()}${p.recebido ? `: ${moeda(p.recebido)}, troco de ${moeda(p.trocoDado || 0)}` : ""}. Já está no caixa.</span></div>` : ""}`
-          : `<span class="linha" style="gap:8px">${icone("usuario", "ic--sm")}No balcão, na retirada</span>`}
+             ${pagoCom ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>${p.motoboy} recebeu ${p.ajusteValor ? `<b>${moeda(p.ajusteValor.cobrado)}</b> ` : ""}no ${pagoCom.nome.toLowerCase()}${p.recebido ? `: ${moeda(p.recebido)}, troco de ${moeda(p.trocoDado || 0)}` : ""}. Já está no caixa.</span></div>` : ""}
+             ${Fomito.ajusteValor.detalhe(p.ajusteValor)}`
+          : `<span class="linha" style="gap:8px">${icone(p.pag ? forma.icone : "usuario", "ic--sm")}${p.pag ? `${forma.nome} na retirada` : "No balcão, na retirada"}</span>
+             ${pagoCom ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Pago ${p.ajusteValor ? `<b>${moeda(p.ajusteValor.cobrado)}</b> ` : ""}no ${pagoCom.nome.toLowerCase()}${p.recebido ? `: recebeu ${moeda(p.recebido)}, troco de ${moeda(p.trocoDado || 0)}` : ""}. Já está no caixa.</span></div>` : ""}
+             ${Fomito.ajusteValor.detalhe(p.ajusteValor)}`}
       </div>
 
       <div class="ficha-bloco">
@@ -100,11 +110,11 @@ function abrirPedido(num) {
           ${mensagens.map((m) => `<div class="linha pequeno" style="gap:8px;color:#15803D">${icone("whatsapp", "ic--sm")}${m}</div>`).join("")}
         </div>` : ""}
 
-      <div class="acoes-pedido">
+      ${antigo ? `<button class="btn btn--contorno btn--bloco" data-fechar>Fechar</button>` : `<div class="acoes-pedido">
         <button class="btn btn--contorno" data-fechar data-cupom="${p.num}">${icone("impressora", "ic--sm")} Imprimir</button>
-        ${p.status !== "concluido" ? `<button class="btn btn--contorno" data-fechar data-cancelar-pedido="${p.num}" style="color:var(--vermelho-escuro)">Cancelar</button>` : ""}
+        ${!["concluido", "cancelado"].includes(p.status) ? `<button class="btn btn--contorno" data-fechar data-cancelar-pedido="${p.num}" style="color:var(--vermelho-escuro)">Cancelar</button>` : ""}
         ${acao ? `<button class="btn btn--primario" data-fechar data-avancar="${p.num}" style="flex:1">${acao.texto}</button>` : ""}
-      </div>
+      </div>`}
     </div>`;
   document.body.appendChild(camada);
   camada.addEventListener("click", (e) => {
@@ -114,26 +124,100 @@ function abrirPedido(num) {
   });
 }
 
-document.addEventListener("click", async (e) => {
-  const cancelar = e.target.closest("[data-cancelar-pedido]");
-  if (cancelar) {
-    const num = Number(cancelar.dataset.cancelarPedido);
-    if (!(await Fomito.confirmar(`Cancelar o pedido #${num}?`, "Ele sai do quadro e fica registrado como cancelado, com o seu nome.", "Cancelar pedido"))) return;
-    await Fomito.pedidos.cancelar(num);
+/* ---------- Cancelar com motivo ----------
+   O motivo vai para o cliente no WhatsApp ("Oi, Ana, tudo bem? Seu pedido #1042 foi cancelado. Motivo: ...")
+   e fica no pedido: no painel (Concluídos e detalhe) e em Meus pedidos do cliente. */
+const MOTIVOS_RAPIDOS = ["Produto esgotado", "Fora da área de entrega", "Loja muito cheia agora", "Vamos fechar mais cedo hoje", "Pedido repetido", "O cliente pediu para cancelar"];
+const ESGOTADO = "Produto esgotado";
+const escPed = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+
+async function cancelarComMotivo(num) {
+  const p = Fomito.pedidos.doNumero(num);
+  const cfg = Fomito.config.ler();
+  const modelo = cfg.whatsapp.modelos.cancelado;
+  /* Um botão por produto do pedido: "Acabou: X-Burguer" vira "Produto esgotado: X-Burguer" */
+  const produtos = [...new Set(p.itens.map((item) => nomeItem(item)))].slice(0, 4);
+  const vaiNoWhats = modelo?.ativo && p.telefone;
+  const previa = (motivo) => Fomito.config.montarMensagem(modelo.texto, {
+    nome: String(p.cliente || "").split(" ")[0], pedido: p.num, loja: cfg.marca.nome, total: moeda(totalPedido(p)),
+    motivo: escPed(String(motivo || "…").replace(/[.!\s]+$/, "")),
+  });
+  const aviso = !vaiNoWhats
+    ? `<div class="aviso">${icone("info", "ic--sm")}<span>${p.telefone ? "A mensagem de cancelamento está desligada em Configurações → WhatsApp." : "Este pedido não tem celular: o cliente não recebe mensagem."}</span></div>`
+    : !cfg.whatsapp.conectado
+      ? `<div class="aviso">${icone("info", "ic--sm")}<span>O WhatsApp da loja está desconectado: o motivo fica no pedido, mas a mensagem não sai.</span></div>`
+      : "";
+  const r = await Fomito.dialogo({
+    titulo: `Cancelar o pedido #${num}?`,
+    topo: `
+      <p class="suave dialogo__texto">Escolha um motivo ou escreva o seu.${vaiNoWhats ? ` ${escPed(String(p.cliente).split(" ")[0])} recebe no WhatsApp.` : ""}</p>
+      <div class="pilha" style="gap:6px">
+        <span class="rotulo">Motivos rápidos</span>
+        <div class="motivos-rapidos">
+          ${MOTIVOS_RAPIDOS.map((m) => `<button type="button" class="motivo-rapido" data-motivo-rapido="${escPed(m)}">${escPed(m)}</button>`).join("")}
+        </div>
+        ${produtos.length ? `
+          <span class="rotulo">Acabou algum item?</span>
+          <div class="motivos-rapidos">
+            ${produtos.map((n) => `<button type="button" class="motivo-rapido" data-motivo-esgotado="${escPed(n)}">Acabou: ${escPed(n)}</button>`).join("")}
+          </div>` : ""}
+      </div>`,
+    campos: [{ id: "motivo", rotulo: "Motivo do cancelamento", tipo: "textarea", obrigatorio: true, max: 200, placeholder: "Ex.: acabou o hambúrguer hoje" }],
+    confirmar: "Cancelar pedido", cancelar: "Voltar", perigo: true,
+    aoDigitar: (v, camada) => {
+      const bolha = camada.querySelector("[data-previa-cancelado]");
+      if (bolha) bolha.innerHTML = previa(v.motivo);
+      camada.querySelectorAll("[data-motivo-rapido]").forEach((b) => b.classList.toggle("ativo", b.dataset.motivoRapido === v.motivo));
+      camada.querySelectorAll("[data-motivo-esgotado]").forEach((b) => b.classList.toggle("ativo", v.motivo.startsWith(ESGOTADO + ":") && v.motivo.includes(b.dataset.motivoEsgotado)));
+    },
+  }, (camada) => {
+    /* Prévia da mensagem logo abaixo do campo, como no WhatsApp */
+    const campo = camada.querySelector(".campo");
+    campo.insertAdjacentHTML("afterend", `${vaiNoWhats ? `<div class="pilha previa-whats" style="gap:6px"><span class="rotulo">Mensagem para o cliente</span><div class="bolha" data-previa-cancelado>${previa("")}</div></div>` : ""}${aviso}`);
+  });
+  if (!r) return;
+  try {
+    await Fomito.pedidos.cancelar(num, r.motivo);
     pedidosSincronizados();
     renderPedidos();
-    return toast(`Pedido #${num} cancelado`, "info");
-  }
+    toast(`Pedido #${num} cancelado${vaiNoWhats && cfg.whatsapp.conectado ? ". Motivo enviado no WhatsApp" : ""}`, vaiNoWhats ? "whatsapp" : "info");
+  } catch (err) { toast(err.message, "info"); }
+}
+
+/* Toque numa sugestão: preenche o motivo (e junta os itens que acabaram) */
+document.addEventListener("click", (e) => {
+  const rapido = e.target.closest("[data-motivo-rapido], [data-motivo-esgotado]");
+  if (!rapido) return;
+  const campo = rapido.closest("form").querySelector('[data-campo-dialogo="motivo"]');
+  const item = rapido.dataset.motivoEsgotado;
+  if (item) {
+    const ja = campo.value.startsWith(ESGOTADO + ":") ? campo.value.slice(ESGOTADO.length + 1).split(",").map((x) => x.trim()).filter(Boolean) : [];
+    const lista = ja.includes(item) ? ja.filter((x) => x !== item) : [...ja, item];
+    campo.value = lista.length ? `${ESGOTADO}: ${lista.join(", ")}` : "";
+  } else campo.value = rapido.dataset.motivoRapido;
+  campo.dispatchEvent(new Event("input", { bubbles: true }));
+  campo.focus();
+});
+
+document.addEventListener("click", async (e) => {
+  const cancelar = e.target.closest("[data-cancelar-pedido]");
+  if (cancelar) return cancelarComMotivo(Number(cancelar.dataset.cancelarPedido));
   if (e.target.closest("button, a, input, label")) return;
   const card = e.target.closest("[data-pedido]");
   if (card) abrirPedido(Number(card.dataset.pedido));
 });
 
-/* ---------- 2. LANÇAR PEDIDO (telefone, balcão ou mesa) ---------- */
+/* ---------- 2. LANÇAR PEDIDO (telefone, balcão ou mesa) ----------
+   Os itens são LINHAS, como a sacola do cliente (Fomito.personalizar):
+   "Adicionar" põe o produto como vem; "Personalizar" abre a janela para tirar
+   ingrediente, escolher adicionais e escrever a observação (item 16 de 01/12). */
 let novo = null; // rascunho do pedido sendo lançado
+const P = () => Fomito.personalizar;
 
 function abrirLancarPedido() {
-  novo = { modo: "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, mesa: "1", nome: "", itens: {}, pag: Fomito.formasAtivas()[0]?.id || "dinheiro", troco: "", cat: dados.categorias[0]?.id || "", busca: "" };
+  /* A loja só lança pedido com o caixa de hoje aberto */
+  if (!Fomito.turno.conferir({ novo: true })) return;
+  novo = { modo: "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, mesa: "1", nome: "", telMesa: "", linhas: [], pag: Fomito.formasAtivas()[0]?.id || "dinheiro", troco: "", cat: dados.categorias[0]?.id || "", busca: "" };
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--centro";
   camada.id = "lancarPedido";
@@ -144,8 +228,10 @@ function abrirLancarPedido() {
   camada.addEventListener("input", digitacaoLancar);
 }
 
-const itensNovo = () => Object.entries(novo.itens).filter(([, q]) => q > 0).map(([id, q]) => [Number(id), q]);
-const totalNovo = () => itensNovo().reduce((s, [id, q]) => s + Fomito.produto(id).preco * q, 0) + (novo.modo === "entrega" ? dados.lanchonete.taxaEntrega : 0);
+const itensNovo = () => P().paraEnviar(novo.linhas);
+const totalNovo = () => novo.linhas.reduce((s, l) => s + P().preco(l), 0) + (novo.modo === "entrega" ? dados.lanchonete.taxaEntrega : 0);
+/** A linha "como vem" do produto (sem nada mudado), que o "Adicionar" e o − / + mexem */
+const linhaSimples = (id) => novo.linhas.findIndex((l) => l.id === id && P().simples(l));
 
 function renderLancarPedido() {
   const modos = [["entrega", "entrega", "Entrega"], ["balcao", "loja", "Balcão"], ["mesa", "mesa", "Mesa"]];
@@ -168,17 +254,28 @@ function renderLancarPedido() {
         <div class="entre"><nav class="filtros">${dados.categorias.map((c) => `<button class="filtro ${novo.cat === c.id ? "ativo" : ""}" data-cat-novo="${c.id}">${c.nome}</button>`).join("")}</nav></div>
         <label class="busca-painel" style="width:100%">${icone("busca", "ic--sm")}<input id="nBusca" placeholder="Buscar produto" value="${novo.busca}"></label>
         <div class="seletor-produtos" id="seletorProdutos">${seletorProdutos()}</div>
+        <div class="pilha" style="gap:6px" id="itensNovo">${itensDoNovo()}</div>
       </div>
     </div>
     <div class="lancar__rodape" id="rodapeLancar">${rodapeLancar()}</div>`;
 }
 
 function blocoClienteNovo() {
-  if (novo.modo === "mesa") return `
+  if (novo.modo === "mesa") {
+    /* Mesa sem comanda: o nome é obrigatório e o celular, opcional. Ficam só na comanda (não fazem cadastro). */
+    const aberta = Fomito.comandas.daMesa(novo.mesa);
+    const esc = (t) => String(t || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+    return `
+    <div id="blocoMesaNovo">
     <div class="duas-campos">
       <div class="campo"><label for="nMesa">Mesa</label><select id="nMesa" class="input">${Array.from({ length: Fomito.comandas.totalMesas() }, (_, i) => `<option ${String(i + 1) === novo.mesa ? "selected" : ""}>${i + 1}</option>`).join("")}</select></div>
-      <div class="campo"><label for="nNome">Nome (opcional)</label><input id="nNome" class="input" value="${novo.nome}"></div>
+      ${aberta?.nome ? `<div class="campo"><label>Comanda</label><div class="input" style="display:flex;align-items:center">${esc(aberta.nome)}</div></div>`
+        : `<div class="campo"><label for="nNome">Nome do cliente</label><input id="nNome" class="input" maxlength="60" placeholder="Ex.: Lucas" value="${esc(novo.nome)}"></div>`}
+    </div>
+    ${aberta?.nome ? `<span class="pequeno fraco">A mesa já tem comanda aberta: os itens entram nela.</span>`
+      : `<div class="campo"><label for="nTelMesa">Celular <span class="fraco">(opcional)</span></label><input id="nTelMesa" class="input" inputmode="tel" placeholder="(17) 90000-0000" value="${esc(novo.telMesa)}"><span class="pequeno fraco">Caso precise ligar para o cliente. Não faz cadastro.</span></div>`}
     </div>`;
+  }
   if (novo.modo === "balcao") return `
     <div class="campo"><label for="nNome">Nome de quem vai retirar</label><input id="nNome" class="input" value="${novo.nome}" placeholder="Ex.: Marcos"></div>`;
 
@@ -198,31 +295,77 @@ function blocoClienteNovo() {
     ${novo.buscou && !c ? `
       <div class="aviso">${icone("info", "ic--sm")}<span>Telefone sem cadastro. Preencha para salvar o cliente.</span></div>
       <div class="campo"><label for="nNome">Nome</label><input id="nNome" class="input" value="${novo.nome}"></div>
-      <div class="campo"><label for="nRua">Rua e número</label><input id="nRua" class="input"></div>
+      <div class="duas-campos"><div class="campo"><label for="nRua">Rua</label><input id="nRua" class="input" placeholder="Ex.: Rua das Flores"></div><div class="campo"><label for="nNumero">Número</label><input id="nNumero" class="input" inputmode="numeric" placeholder="120"></div></div>
       <div class="campo"><label for="nBairro">Bairro</label><input id="nBairro" class="input"></div>` : ""}`;
 }
 
 function seletorProdutos() {
-  const termo = novo.busca.toLowerCase();
+  const termo = Fomito.paraBusca(novo.busca);
   return dados.produtos
-    .filter((p) => !p.esgotado && (termo ? p.nome.toLowerCase().includes(termo) : p.cat === novo.cat))
+    .filter((p) => !p.esgotado && (termo ? Fomito.paraBusca(`${p.nome} ${p.desc || ""}`).includes(termo) : p.cat === novo.cat))
     .map((p) => {
-      const q = novo.itens[p.id] || 0;
+      const i = linhaSimples(p.id);
+      const q = i >= 0 ? novo.linhas[i].qtd : 0;
+      const personalizados = novo.linhas.filter((l) => l.id === p.id && !P().simples(l)).reduce((s, l) => s + l.qtd, 0);
       return `
-        <div class="produto-seletor ${q ? "ativo" : ""}">
+        <div class="produto-seletor ${q || personalizados ? "ativo" : ""}">
           ${Fomito.foto(p, 40)}
-          <div class="pilha" style="gap:0;flex:1;min-width:0"><span class="forte">${p.nome}</span><span class="pequeno suave">${moeda(p.preco)}</span></div>
+          <div class="pilha" style="gap:0;flex:1;min-width:0"><span class="forte">${p.nome}</span>
+            <span class="pequeno suave">${moeda(p.preco)}${personalizados ? ` · <span class="personalizados">${personalizados} personalizado${personalizados > 1 ? "s" : ""}</span>` : ""}</span></div>
+          <button class="btn btn--contorno btn--sm btn-personalizar" data-personalizar-novo="${p.id}" title="Tirar ingrediente, adicionais e observação">${icone("editar", "ic--sm")} Personalizar</button>
           ${q ? `<div class="qtd"><button data-qtd-novo="${p.id},-1" aria-label="Menos">${icone(q === 1 ? "lixo" : "menos", "ic--sm")}</button><span>${q}</span><button data-qtd-novo="${p.id},1" aria-label="Mais">${icone("mais", "ic--sm")}</button></div>`
               : `<button class="btn btn--contorno btn--sm" data-qtd-novo="${p.id},1">${icone("mais", "ic--sm")} Adicionar</button>`}
         </div>`;
     }).join("") || `<p class="pequeno fraco" style="padding:16px 0;text-align:center">Nenhum produto encontrado.</p>`;
 }
 
+/* Itens do pedido: cada linha com o que foi mudado, o preço e − / + (mesmo lanche pode ter 2 linhas) */
+function itensDoNovo() {
+  if (!novo.linhas.length) return `<span class="rotulo">Itens do pedido</span><p class="pequeno fraco itens-novo__vazio">Escolha os produtos acima. Para tirar ingrediente, pôr adicional ou escrever uma observação, toque em <b>Personalizar</b>.</p>`;
+  return `
+    <span class="rotulo">Itens do pedido</span>
+    <div class="itens-novo">
+      ${novo.linhas.map((l, i) => `
+        <div class="item-novo">
+          <div class="pilha" style="gap:0;flex:1;min-width:0">
+            <span class="forte">${Fomito.produto(l.id).nome}</span>
+            ${Fomito.ajustesItemHtml(l, { completo: true })}
+            <button class="link pequeno" data-editar-linha="${i}" style="align-self:flex-start;margin-top:2px">${P().simples(l) ? "Personalizar" : "Editar"}</button>
+          </div>
+          <div class="pilha" style="gap:6px;align-items:flex-end">
+            <span class="num forte">${moeda(P().preco(l))}</span>
+            <div class="qtd qtd--sm"><button data-linha-qtd="${i},-1" aria-label="Menos">${icone(l.qtd === 1 ? "lixo" : "menos", "ic--sm")}</button><span>${l.qtd}</span><button data-linha-qtd="${i},1" aria-label="Mais">${icone("mais", "ic--sm")}</button></div>
+          </div>
+        </div>`).join("")}
+    </div>`;
+}
+
+/* Redesenha só a lista, os itens e o rodapé (não perde o que foi digitado nos campos) */
+function atualizarItensNovo() {
+  $("#seletorProdutos").innerHTML = seletorProdutos();
+  $("#itensNovo").innerHTML = itensDoNovo();
+  $("#rodapeLancar").innerHTML = rodapeLancar();
+}
+
+/* Personalizar: nova linha (produto) ou editar uma linha que já está no pedido */
+async function personalizarNovo({ id, indice = null }) {
+  const atual = indice != null ? novo.linhas[indice] : null;
+  const r = await P().abrir(atual ? atual.id : id, atual);
+  if (!r || !novo || !$("#lancarPedido")) return;
+  if (atual) {
+    novo.linhas[indice] = r;
+    /* Ficou igual a outra linha: junta as duas */
+    const outra = novo.linhas.findIndex((l, j) => j !== indice && P().chave(l) === P().chave(r));
+    if (outra >= 0) { novo.linhas[outra].qtd = Math.min(99, novo.linhas[outra].qtd + r.qtd); novo.linhas.splice(indice, 1); }
+  } else P().juntar(novo.linhas, r);
+  atualizarItensNovo();
+}
+
 function rodapeLancar() {
   const itens = itensNovo();
   return `
     <div class="pilha" style="gap:2px;flex:1;min-width:0">
-      <span class="pequeno suave corta">${itens.length ? itens.map(([id, q]) => `${q}× ${Fomito.produto(id).nome}`).join(", ") : "Nenhum item ainda"}</span>
+      <span class="pequeno suave corta">${itens.length ? itens.map((l) => `${l.qtd}× ${Fomito.produto(l.id).nome}`).join(", ") : "Nenhum item ainda"}</span>
       <span class="linha" style="gap:8px"><span class="forte">Total</span><span class="preco">${moeda(totalNovo())}</span>${novo.modo === "entrega" ? `<span class="pequeno fraco">${dados.lanchonete.taxaEntrega > 0 ? `com taxa de ${moeda(dados.lanchonete.taxaEntrega)}` : "frete grátis"}</span>` : ""}</span>
     </div>
     <button class="btn btn--primario" data-confirmar-novo ${itens.length ? "" : "disabled"}>${icone("check", "ic--sm")} Lançar pedido</button>`;
@@ -243,25 +386,31 @@ async function confirmarNovo() {
     if (!novo.buscou) return toast("Busque o telefone do cliente", "info");
     let c = novo.cliente;
     if (!c) {
-      const nome = $("#nNome").value.trim(), rua = $("#nRua").value.trim(), bairro = $("#nBairro").value.trim();
-      if (!nome || !rua || !bairro) return toast("Preencha nome, rua e bairro do cliente", "info");
-      c = await Fomito.clientes.cadastrar({ telefone: novo.telefone, nome, endereco: { apelido: "Casa", rua, bairro, compl: "", ref: "" } });
+      const nome = $("#nNome").value.trim(), rua = $("#nRua").value.trim(), numero = $("#nNumero").value.trim(), bairro = $("#nBairro").value.trim();
+      if (!nome || !rua || !numero || !bairro) return toast("Preencha nome, rua, número e bairro do cliente", "info");
+      c = await Fomito.clientes.cadastrar({ telefone: novo.telefone, nome, endereco: { apelido: "Casa", rua, numero, bairro, compl: "", ref: "" } });
       novo.cliente = c;
       novo.enderecoId = c.enderecoId;
     }
     const e = c.enderecos.find((x) => x.id === novo.enderecoId);
     const troco = parseFloat(String(novo.troco).replace(",", ".")) || null;
-    Object.assign(base, { cliente: c.nome, modo: "entrega", telefone: Fomito.clientes.formatarTelefone(c.telefone), rua: e.rua, compl: e.compl, bairro: e.bairro, ref: e.ref, pag: novo.pag, troco });
+    Object.assign(base, { cliente: c.nome, modo: "entrega", telefone: Fomito.clientes.formatarTelefone(c.telefone), rua: e.rua, numero: e.numero, compl: e.compl, bairro: e.bairro, ref: e.ref, pag: novo.pag, troco });
   } else if (novo.modo === "mesa") {
     /* Mesa não vira pedido solto: entra na comanda da mesa */
-    await Fomito.comandas.lancar(novo.mesa, itensNovo().map(([id, qtd]) => ({ id, qtd })), { nome: novo.nome });
+    const aberta = Fomito.comandas.daMesa(novo.mesa);
+    const tel = String(novo.telMesa || "").replace(/\D/g, "");
+    if (!aberta?.nome && novo.nome.trim().length < 2) return toast("Escreva o nome do cliente para abrir a comanda", "info");
+    if (tel && ![10, 11].includes(tel.length)) return toast("Celular inválido: use DDD + número, ou deixe em branco", "info");
+    /* Comanda aberta pelo cliente: o atendente pergunta a palavra-chave a ele antes de lançar */
+    if (aberta?.palavraTrancada && !(await Fomito.comandas.liberarEquipe(novo.mesa))) return;
+    await Fomito.comandas.lancar(novo.mesa, itensNovo(), aberta?.nome ? {} : { nome: novo.nome.trim(), telefone: tel });
     $("#lancarPedido").remove();
     renderPedidos();
     return toast(`Itens lançados na comanda da ${Fomito.comandas.mesaTexto(novo.mesa)}`, "mesa");
   } else {
     Object.assign(base, { cliente: `Balcão · ${novo.nome || "Retirada"}`, modo: "local", pag: null });
   }
-  const { num } = await Fomito.pedidos.criar(base);
+  const { num } = await Fomito.pedidos.criar({ ...base, painel: true });
   pedidosSincronizados();
   $("#lancarPedido").remove();
   renderPedidos();
@@ -277,11 +426,18 @@ function cliqueLancar(e) {
   if (alvo("[data-cat-novo]")) { novo.cat = alvo("[data-cat-novo]").dataset.catNovo; novo.busca = ""; return renderLancarPedido(); }
   if (alvo("[data-qtd-novo]")) {
     const [id, passo] = alvo("[data-qtd-novo]").dataset.qtdNovo.split(",").map(Number);
-    novo.itens[id] = Math.max(0, (novo.itens[id] || 0) + passo);
-    $("#seletorProdutos").innerHTML = seletorProdutos();
-    $("#rodapeLancar").innerHTML = rodapeLancar();
-    return;
+    if (passo > 0 && P().precisaEscolher(Fomito.produto(id))) return personalizarNovo({ id }); // ex.: jantinha: escolher o espeto
+    if (passo > 0) P().juntar(novo.linhas, { id, qtd: 1 });
+    else P().mudarQtd(novo.linhas, linhaSimples(id), passo);
+    return atualizarItensNovo();
   }
+  if (alvo("[data-linha-qtd]")) {
+    const [i, passo] = alvo("[data-linha-qtd]").dataset.linhaQtd.split(",").map(Number);
+    P().mudarQtd(novo.linhas, i, passo);
+    return atualizarItensNovo();
+  }
+  if (alvo("[data-personalizar-novo]")) return personalizarNovo({ id: Number(alvo("[data-personalizar-novo]").dataset.personalizarNovo) });
+  if (alvo("[data-editar-linha]")) return personalizarNovo({ indice: Number(alvo("[data-editar-linha]").dataset.editarLinha) });
   if (alvo("[data-confirmar-novo]")) return confirmarNovo();
 }
 
@@ -289,7 +445,12 @@ function digitacaoLancar(e) {
   const t = e.target;
   if (t.id === "nTel") t.value = Fomito.clientes.formatarTelefone(t.value);
   if (t.id === "nNome") novo.nome = t.value;
-  if (t.id === "nMesa") novo.mesa = t.value;
+  if (t.id === "nTelMesa") novo.telMesa = t.value;
+  if (t.id === "nMesa") {
+    novo.mesa = t.value;
+    const bloco = $("#blocoMesaNovo");
+    if (bloco) { bloco.outerHTML = blocoClienteNovo(); }
+  }
   if (t.id === "nTroco") novo.troco = t.value;
   if (t.id === "nPag") { novo.pag = t.value; renderLancarPedido(); }
   if (t.id === "nBusca") { novo.busca = t.value; $("#seletorProdutos").innerHTML = seletorProdutos(); }

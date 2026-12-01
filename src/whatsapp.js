@@ -157,7 +157,11 @@ async function desconectar() {
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Manda um texto para um celular brasileiro (só os números, com DDD). */
+/* Só para testar no computador, sem celular conectado: WHATSAPP_SIMULAR=1 mostra as mensagens no terminal */
+const SIMULAR = process.env.WHATSAPP_SIMULAR === '1';
+
 async function enviar(telefone, texto) {
+  if (SIMULAR) { console.log(`[WhatsApp simulado] para ${telefone}: ${texto}`); return; }
   if (st.estado !== 'on' || !sock) throw Object.assign(new Error('O WhatsApp da loja está desconectado.'), { status: 409 });
   let d = String(telefone || '').replace(/\D/g, '');
   if (d.length >= 12 && d.startsWith('55')) d = d.slice(2);
@@ -176,6 +180,23 @@ const moeda = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', curr
 const montar = (texto, dados) => texto.replace(/\{(\w+)\}/g, (_, k) => dados[k] ?? `{${k}}`);
 
 /**
+ * Convite para avaliar (ajustes 74 e 81): vai no fim da mensagem de "Entregue", "Retirado" e
+ * "Mesa fechada", com o link que leva a "Meus pedidos" (lá a pessoa entra na conta e avalia).
+ * Desliga em Configurações → WhatsApp.
+ */
+function conviteAvaliar(pedido, tipo) {
+  const av = require('./avaliacoes');
+  const link = ['entregue', 'retirado'].includes(tipo) && pedido.num && pedido.mesa == null ? av.link(pedido.num)
+    : tipo === 'mesa_fechada' && pedido.comanda ? av.linkComanda(pedido.comanda) : null;
+  if (!link) return '';
+  const { config } = loja.obter();
+  const modelo = config.whatsapp.modelos.avaliar;
+  if (!modelo?.ativo) return '';
+  const texto = modelo.texto.includes('{link}') ? modelo.texto : `${modelo.texto}\n{link}`;
+  return '\n\n' + montar(texto, { nome: String(pedido.cliente || '').split(' ')[0] || '', pedido: pedido.num, loja: config.marca.nome, link });
+}
+
+/**
  * Avisa o cliente sobre o pedido (recebido, preparo, saiu, entregue).
  * Roda em segundo plano: se o WhatsApp falhar, o pedido segue normal.
  */
@@ -183,21 +204,41 @@ async function avisar(pedido, tipo) {
   try {
     const { config, cardapio } = loja.obter();
     const modelo = config.whatsapp.modelos[tipo];
-    if (!modelo?.ativo || st.estado !== 'on' || !pedido.telefone) return;
+    if (!modelo?.ativo || (st.estado !== 'on' && !SIMULAR) || !pedido.telefone) return;
     const forma = cardapio.formasPagamento.find((f) => f.id === pedido.pag);
     const texto = montar(modelo.texto, {
-      nome: String(pedido.cliente || '').split(' ')[0],
-      pedido: pedido.num,
+      nome: String(pedido.cliente || '').split(' ')[0] || 'tudo bem',
+      pedido: pedido.num ?? '',
       loja: config.marca.nome,
-      total: moeda(pedido.total),
+      total: moeda(pedido.total || 0),
       previsao: cardapio.lanchonete.tempoEntrega,
-      pagamento: forma ? forma.nome + (pedido.pag === 'dinheiro' && pedido.troco ? `, troco para ${moeda(pedido.troco)}` : '') : '-',
+      mesa: pedido.mesa || '',
+      endereco: cardapio.lanchonete.endereco || 'nosso balcão',
+      motivo: String(pedido.motivoCancelamento || '').replace(/[.!\s]+$/, ''), // o ponto final já está no texto
+      /* Convênio não está nas formas do cardápio: sem isto a mensagem saía "Pagamento na entrega: -" */
+      pagamento: pedido.pag === 'convenio' ? 'convênio (não precisa pagar na entrega)'
+        : forma ? forma.nome + (pedido.pag === 'dinheiro' && pedido.troco ? `, troco para ${moeda(pedido.troco)}` : '') : '-',
     });
-    await enviar(pedido.telefone, texto);
-    await db.query(`UPDATE pedidos SET dados = jsonb_set(dados, '{whats}', to_jsonb($2::text)) WHERE num = $1`, [pedido.num, modelo.titulo]);
+    await enviar(pedido.telefone, texto + conviteAvaliar(pedido, tipo));
+    /* No pedido (entrega e balcão) fica marcada a última mensagem; a mesa não guarda */
+    if (pedido.mesa == null && pedido.num) await db.query(`UPDATE pedidos SET dados = jsonb_set(dados, '{whats}', to_jsonb($2::text)) WHERE num = $1`, [pedido.num, modelo.titulo]);
   } catch (err) {
     console.error(`WhatsApp (pedido #${pedido.num}, ${tipo}):`, err.message);
   }
+}
+
+/**
+ * Manda uma mensagem de um modelo (ex.: comprovante do convênio) com os dados já prontos.
+ * Volta false quando o modelo está desligado (a não ser que a loja mande na mão: forcar).
+ */
+async function enviarModelo(tipo, telefone, dados, { forcar = false } = {}) {
+  const { config } = loja.obter();
+  const modelo = config.whatsapp.modelos[tipo];
+  if (!modelo || (!modelo.ativo && !forcar)) return false;
+  /* O comprovante do convênio vai sempre: se tiraram o {comprovante} do texto, entra no fim */
+  const texto = tipo === 'convenio_pago' && !modelo.texto.includes('{comprovante}') ? `${modelo.texto}\n\n{comprovante}` : modelo.texto;
+  await enviar(telefone, montar(texto, { loja: config.marca.nome, ...dados }));
+  return true;
 }
 
 /** Mensagem de teste do painel (Configurações → WhatsApp) */
@@ -216,4 +257,4 @@ async function iniciar() {
   } catch (err) { falhou(err); }
 }
 
-module.exports = { avisar, conectar, desconectar, testar, iniciar, status: async () => info() };
+module.exports = { enviarTexto: (telefone, texto) => enviar(telefone, texto), avisar, enviarModelo, conectar, desconectar, testar, iniciar, status: async () => info() };

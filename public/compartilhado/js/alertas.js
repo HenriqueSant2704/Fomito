@@ -57,83 +57,156 @@ window.Fomito = window.Fomito || {};
     return esq + " ".repeat(espacos) + dir;
   };
   const valor = (n) => n.toFixed(2).replace(".", ",");
+  /* Quebra o texto em linhas de até "largura" letras, sem cortar palavras (a impressora cortaria no meio).
+     As linhas de continuação começam com "recuo". Palavra maior que a linha é partida. */
+  const quebrar = (texto, largura = 42, recuo = "") => {
+    const t = String(texto ?? "");
+    const inicio = t.match(/^ */)[0]; // o recuo da primeira linha (ex.: "   + Cheddar") é mantido
+    const linhas = [];
+    let atual = "";
+    const limite = () => largura - (linhas.length ? recuo.length : inicio.length);
+    for (let palavra of t.split(/\s+/).filter(Boolean)) {
+      while (palavra.length > limite() - (atual ? atual.length + 1 : 0)) {
+        if (atual) { linhas.push(atual); atual = ""; continue; }
+        linhas.push(palavra.slice(0, limite())); // palavra maior que a linha inteira: parte
+        palavra = palavra.slice(limite());
+      }
+      if (!palavra) continue;
+      atual = atual ? `${atual} ${palavra}` : palavra;
+    }
+    if (atual || !linhas.length) linhas.push(atual);
+    return linhas.map((l, i) => (i ? recuo : inicio) + l);
+  };
 
-  /** Gera o texto do cupom (42 colunas = largura de uma POS-80) */
-  function textoCupom(pedido) {
-    const { marca, impressao } = Fomito.config.ler();
-    const loja = Fomito.dados.lanchonete;
-    const centro = (t) => " ".repeat(Math.max(0, Math.floor((42 - t.length) / 2))) + t;
-    const agora = new Date();
-    const data = agora.toLocaleDateString("pt-BR") + " " + agora.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-    const forma = Fomito.dados.formasPagamento.find((f) => f.id === pedido.pag);
-
-    /* Cada item guarda o nome e o preço da hora do pedido: [id, qtd, extras, obs, preço unitário, nome] */
-    const itens = pedido.itens.map(([id, qtd, extras = [], obs = "", preco, nome]) => {
-      const p = Fomito.produto(id);
-      const nomesExtras = (Fomito.dados.adicionais[p.cat] || []).filter((a) => extras.includes(a.id));
-      const unit = preco ?? p.preco + nomesExtras.reduce((s, a) => s + a.preco, 0);
-      return [
-        colunas(`${qtd}x ${nome || p.nome}`.slice(0, 32), valor(unit * qtd)),
-        ...nomesExtras.map((a) => `   + ${a.nome}`),
-        ...(obs ? [`   OBS: ${obs}`] : []),
-      ].join("\n");
-    }).join("\n");
-
-    const total = pedido.total;
-    const partes = [
-      centro(marca.nome.toUpperCase()),
-      centro(loja.endereco),
-      linha,
-      colunas(`PEDIDO #${pedido.num}`, pedido.modo === "entrega" ? "ENTREGA" : "RETIRADA BALCAO"),
-      data,
-      `Cliente: ${pedido.cliente}`,
-      ...(pedido.telefone ? [`Tel: ${pedido.telefone}`] : []),
-      ...(pedido.endereco ? [`End: ${pedido.endereco}`] : []),
-      linha,
-      itens,
-      linha,
-      ...(pedido.modo === "entrega" ? [colunas("Taxa de entrega", (pedido.taxa ?? loja.taxaEntrega) > 0 ? valor(pedido.taxa ?? loja.taxaEntrega) : "Grátis")] : []),
-      colunas("TOTAL", "R$ " + valor(total)),
-      linha,
-      pedido.modo === "entrega" ? `Pagamento: ${forma?.nome || "-"} (na entrega)` : forma ? `Pagamento: ${forma.nome} (na retirada)` : "Pagamento no balcão",
-      ...(pedido.pag === "dinheiro" && pedido.troco ? [colunas("Troco para", valor(pedido.troco)), colunas("LEVAR DE TROCO", valor(pedido.troco - total))] : []),
-      linha,
-      centro(impressao.rodape),
-      centro("Pedidos com Fomito"),
-    ];
-    return partes.join("\n");
+  /* Modelo da notinha (Configurações › Impressora): o dono edita o TOPO e o FIM direto na prévia.
+     O meio (pedido, cliente, itens, quantidades, valores, total, pagamento) vem SEMPRE do pedido. */
+  const centro1 = (t) => " ".repeat(Math.max(0, Math.floor((42 - String(t).length) / 2))) + t;
+  /* Centraliza; linha comprida (ex.: endereço da loja) quebra em várias, cada uma centralizada */
+  const centro = (t) => quebrar(t, 42).map(centro1).join("\n");
+  const linhasDe = (lista) => (lista || []).map((l) => String(l).trimEnd());
+  /** Topo e fim do modelo; se o dono nunca editou, usa o padrão com os dados da loja */
+  function modeloDe(impressao) {
+    const { marca } = Fomito.config.ler();
+    const loja = Fomito.dados?.lanchonete || {};
+    const m = impressao.modelo || {};
+    /* Quem personalizou no modelo anterior (cabeçalho, mensagem, rodapé) não perde o que escreveu */
+    const topo = m.topo ?? [marca.nome.toUpperCase(), ...String(m.cabecalho || "").split("\n").filter((l) => l.trim()), ...(m.mostrar?.endereco === false ? [] : [loja.endereco || ""]), ...(m.mostrar?.telefoneLoja && loja.telefone ? [`Tel.: ${loja.telefone}`] : [])].filter((l) => l !== "");
+    const fim = m.fim ?? [...String(m.mensagem || "").split("\n").filter((l) => l.trim()), impressao.rodape || "", ...(m.mostrar?.fomito === false ? [] : ["Pedidos com Fomito"])].filter((l) => l !== "");
+    return { topo: linhasDe(topo), fim: linhasDe(fim), rotulos: rotulosDe(m), mostrar: { telefoneCliente: true, enderecoCliente: true, observacoes: true, ...(m.mostrar || {}) } };
   }
+  /* Embaixo do item: "+ Ovo" (adicional), "- SEM CEBOLA" (ingrediente tirado, sempre sai: a cozinha
+     precisa saber) e "OBS: ..." (o que o cliente escreveu; o dono pode esconder na prévia) */
+  const linhasItem = (qtd, nome, total, item, m) => {
+    const { adicionais, sem, incluso, obs } = Fomito.ajustesDoItem(item);
+    /* Nome inteiro: o que não cabe ao lado do valor desce para a linha de baixo (antes era cortado:
+       "Porção de Nugget Frito c/ Bat") */
+    const preco = valor(total);
+    const nomeLinhas = quebrar(`${qtd}x ${nome}`, 42 - preco.length - 1, "   ");
+    return [
+      colunas(nomeLinhas[0], preco),
+      ...nomeLinhas.slice(1),
+      ...(incluso ? quebrar(`   * INCLUSO: ${incluso.toUpperCase()}`, 42, "     ") : []),
+      ...adicionais.flatMap((a) => quebrar(`   + ${a.nome}`, 42, "     ")),
+      ...sem.flatMap((x) => quebrar(`   - SEM ${x.toUpperCase()}`, 42, "     ")),
+      ...(obs && m.mostrar.observacoes ? quebrar(`   OBS: ${obs}`, 42, "        ") : []),
+    ].join("\n");
+  };
+  /** Texto final: topo centralizado, meio automático, fim centralizado */
+  /* Rótulos do meio da notinha: o dono pode trocar as PALAVRAS (ex.: "TOTAL" → "Subtotal").
+     Os valores, itens e dados do pedido nunca são editáveis. */
+  const ROTULOS = {
+    pedido: "PEDIDO", entrega: "ENTREGA", retirada: "RETIRADA BALCAO", cliente: "Cliente", tel: "Tel", end: "End",
+    taxa: "Taxa de entrega", total: "TOTAL", pagamento: "Pagamento", naEntrega: "(na entrega)", naRetirada: "(na retirada)",
+    pagBalcao: "Pagamento no balcão", trocoPara: "Troco para", levarTroco: "LEVAR DE TROCO",
+    naoCobrar: "NAO COBRAR - fica no convenio", ref: "Ref", semTroco: "Sem troco (valor certo)",
+  };
+  const rotulosDe = (m) => {
+    const r = { ...ROTULOS };
+    for (const [k, v] of Object.entries(m.rotulos || {})) if (k in ROTULOS && typeof v === "string") r[k] = v.replace(/\s+/g, " ").slice(0, 24);
+    return r;
+  };
+  /* Uma linha do meio é feita de pedaços: texto fixo do pedido ou { r: rótulo editável } */
+  const resolver = (pedacos, rot) => pedacos.map((p) => (typeof p === "string" ? p : rot[p.r])).join("");
+  const textoLinha = (x, rot) => (x.col ? colunas(resolver(x.col[0], rot), resolver(x.col[1], rot)) : x.p ? quebrar(resolver(x.p, rot), 42, "     ").join("\n") : x.t);
+  const juntar = ({ topo, meio, fim }) => [
+    ...topo.map((l) => (l.trim() ? centro(l.trim()) : "")),
+    ...(topo.length ? [linha] : []),
+    ...meio.map((x) => x.texto ?? x.t),
+    ...(fim.length ? [linha, ...fim.map((l) => (l.trim() ? centro(l.trim()) : ""))] : []),
+  ].join("\n");
+
+  /**
+   * Partes do cupom do pedido. "meio" é uma lista de linhas { t, ocultar? }: "ocultar" marca as que o
+   * dono pode esconder na prévia (telefone e endereço do cliente). Nada do meio é editável.
+   */
+  function partesCupom(pedido, impressaoTeste) {
+    const { impressao: salva } = Fomito.config.ler();
+    const impressao = impressaoTeste || salva;
+    const m = modeloDe(impressao);
+    const loja = Fomito.dados.lanchonete;
+    const agora = new Date(pedido.criadoEm || Date.now()); // hora do pedido (reimprimir mais tarde não muda a data)
+    const data = agora.toLocaleDateString("pt-BR") + " " + agora.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    const forma = Fomito.formaPag(pedido.pag);
+    /* Cada item guarda o nome e o preço da hora do pedido: [id, qtd, extras, obs, preço unitário, nome] */
+    const itens = pedido.itens.map((item) => {
+      const [id, qtd, , , preco, nome] = item;
+      const p = Fomito.produto(id);
+      const unit = preco ?? p.preco + Fomito.ajustesDoItem(item).adicionais.reduce((s, a) => s + a.preco, 0);
+      return linhasItem(qtd, nome || p.nome, unit * qtd, item, m);
+    }).join("\n");
+    const total = pedido.total;
+    const meio = [
+      { col: [[{ r: "pedido" }, ` #${pedido.num}`], [{ r: pedido.modo === "entrega" ? "entrega" : "retirada" }]] },
+      { t: data },
+      { t: linha },
+      { p: [{ r: "cliente" }, `: ${pedido.cliente}`] },
+      ...(pedido.telefone ? [{ p: [{ r: "tel" }, `: ${pedido.telefone}`], ocultar: "telefoneCliente" }] : []),
+      ...(pedido.endereco ? [{ p: [{ r: "end" }, `: ${pedido.endereco}`], ocultar: "enderecoCliente" }] : []),
+      ...(pedido.endereco && pedido.ref ? [{ p: [{ r: "ref" }, `: ${pedido.ref}`], ocultar: "enderecoCliente" }] : []),
+      { t: linha },
+      { t: itens },
+      { t: linha },
+      ...(pedido.modo === "entrega" ? [{ col: [[{ r: "taxa" }], [(pedido.taxa ?? loja.taxaEntrega) > 0 ? valor(pedido.taxa ?? loja.taxaEntrega) : "Grátis"]] }] : []),
+      { col: [[{ r: "total" }], ["R$ " + valor(total)]] },
+      { t: linha },
+      /* Convênio: o cliente paga no fechamento, então a notinha avisa para não cobrar na entrega/retirada */
+      ...(pedido.pag === "convenio"
+        ? [{ p: [{ r: "pagamento" }, `: ${forma.nome}${pedido.convenio?.empresa ? ` ${pedido.convenio.empresa}` : ""}`] }, { p: [{ r: "naoCobrar" }] }]
+        : [{ p: pedido.modo === "entrega" ? [{ r: "pagamento" }, `: ${forma?.nome || "-"} `, { r: "naEntrega" }] : forma ? [{ r: "pagamento" }, `: ${forma.nome} `, { r: "naRetirada" }] : [{ r: "pagBalcao" }] }]),
+      ...(pedido.pag === "dinheiro" && pedido.troco ? [{ col: [[{ r: "trocoPara" }], [valor(pedido.troco)]] }, { col: [[{ r: "levarTroco" }], [valor(pedido.troco - total)]] }] : []),
+      /* Dinheiro sem "troco para": o cliente disse que tem o valor certo (o motoboy não precisa levar troco) */
+      ...(pedido.pag === "dinheiro" && !pedido.troco && pedido.modo === "entrega" ? [{ p: [{ r: "semTroco" }] }] : []),
+    ].filter((x) => !x.ocultar || m.mostrar[x.ocultar]).map((x) => ({ ...x, texto: textoLinha(x, m.rotulos) }));
+    return { topo: m.topo, meio, fim: m.fim, rotulos: m.rotulos, mostrar: m.mostrar, ocultaveis: { telefoneCliente: !!pedido.telefone, enderecoCliente: !!pedido.endereco } };
+  }
+
+  /** Gera o texto do cupom (42 colunas = largura de uma POS-80). "impressaoTeste": prévia nas Configurações. */
+  const textoCupom = (pedido, impressaoTeste) => juntar(partesCupom(pedido, impressaoTeste));
 
   /**
    * Notinha da cozinha de uma rodada da comanda da mesa (QR Code ou garçom).
    * Sai só com os itens daquela rodada, a mesa, quem pediu e as observações.
    */
   function textoCupomComanda(comanda, indice) {
-    const { marca, impressao } = Fomito.config.ler();
+    const { impressao } = Fomito.config.ler();
+    const m = modeloDe(impressao);
     const r = comanda.rodadas[indice];
-    const centro = (t) => " ".repeat(Math.max(0, Math.floor((42 - t.length) / 2))) + t;
     const quando = new Date(r.hora);
     const data = quando.toLocaleDateString("pt-BR") + " " + quando.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
     const mesa = `MESA ${String(comanda.mesa).padStart(2, "0")}`;
     const itens = r.itens.map((it) => {
       const p = Fomito.produto(it.id);
-      const nomesExtras = (Fomito.dados.adicionais[p.cat] || []).filter((a) => (it.extras || []).includes(a.id));
       const unit = it.preco ?? p.preco;
-      return [
-        colunas(`${it.qtd}x ${it.nome || p.nome}`.slice(0, 32), valor(unit * it.qtd)),
-        ...nomesExtras.map((a) => `   + ${a.nome}`),
-        ...(it.obs ? [`   OBS: ${it.obs}`] : []),
-      ].join("\n");
+      return linhasItem(it.qtd, it.nome || p.nome, unit * it.qtd, it, m);
     }).join("\n");
     const totalRodada = r.itens.reduce((s, it) => s + (it.preco ?? Fomito.produto(it.id).preco) * it.qtd, 0);
-    return [
-      centro(marca.nome.toUpperCase()),
+    const meio = [
       centro("*** COMANDA DA MESA ***"),
-      linha,
       colunas(mesa, `${indice + 1}o PEDIDO`),
       data,
-      ...(comanda.nome ? [`Cliente: ${comanda.nome}`] : []),
-      `Pedido por: ${r.por === "qr" ? "cliente (QR Code da mesa)" : `garçom${r.quem ? ` ${r.quem}` : ""}`}`,
+      ...(comanda.nome ? [`${m.rotulos.cliente}: ${comanda.nome}`] : []),
+      ...(comanda.telefone && Fomito.mascaraTelefone ? [`Celular: ${Fomito.mascaraTelefone(comanda.telefone)}`] : []),
+      `Pedido por: ${r.por === "qr" ? `${r.nome || "cliente"} (QR Code da mesa)` : `garçom${r.quem ? ` ${r.quem}` : ""}`}`,
       linha,
       itens,
       linha,
@@ -141,10 +214,8 @@ window.Fomito = window.Fomito || {};
       colunas("Total da comanda", "R$ " + valor(Fomito.comandas.total(comanda))),
       linha,
       "Pagamento no fim, com o garçom",
-      linha,
-      centro(impressao.rodape),
-      centro("Pedidos com Fomito"),
-    ].join("\n");
+    ].map((t) => ({ t }));
+    return juntar({ topo: m.topo, meio, fim: m.fim });
   }
 
   /** Manda um texto para a impressora térmica (pela impressão do navegador). */
@@ -161,7 +232,7 @@ window.Fomito = window.Fomito || {};
   }
 
   /** Imprime o cupom do pedido. Retorna o texto para mostrar a prévia na tela. */
-  const imprimirCupom = (pedido) => imprimirTexto(textoCupom(pedido));
+  const imprimirCupom = (pedido, impressaoTeste) => imprimirTexto(textoCupom(pedido, impressaoTeste));
   /** Imprime a notinha da cozinha de uma rodada da comanda. */
   const imprimirComanda = (comanda, indice) => imprimirTexto(textoCupomComanda(comanda, indice));
 
@@ -177,7 +248,7 @@ window.Fomito = window.Fomito || {};
     const { whatsapp, marca } = Fomito.config.ler();
     const modelo = whatsapp.modelos[status];
     if (!modelo?.ativo || !pedido.telefone) return null;
-    const forma = Fomito.dados.formasPagamento.find((f) => f.id === pedido.pag);
+    const forma = Fomito.formaPag(pedido.pag);
     const texto = Fomito.config.montarMensagem(modelo.texto, {
       nome: pedido.cliente.split(" ")[0],
       pedido: pedido.num,
@@ -227,5 +298,5 @@ window.Fomito = window.Fomito || {};
     return tocou;
   }
 
-  Fomito.alertas = { tocarAlerta, textoCupom, imprimirCupom, textoCupomComanda, imprimirComanda, enviarWhatsApp, ativarNotificacoes, notificacoesAtivas, avisosLigados, podeNotificar, avisar };
+  Fomito.alertas = { imprimirTexto, tocarAlerta, textoCupom, partesCupom, ROTULOS, imprimirCupom, textoCupomComanda, imprimirComanda, enviarWhatsApp, ativarNotificacoes, notificacoesAtivas, avisosLigados, podeNotificar, avisar };
 })();

@@ -24,10 +24,11 @@ function rodadasDaColuna(colunaId) {
 function cardRodada({ c, r, i }) {
   const cmd = Fomito.comandas;
   return `
-    <div class="card pedido pedido--comanda ${r.status === "recebido" ? "pedido--novo" : ""}" data-abrir-mesa="${c.mesa}" title="Ver a comanda da mesa">
+    <div class="card pedido pedido--comanda ${r.status === "recebido" ? "pedido--novo" : ""}" data-ver-rodada="${c.mesa},${i}" role="button" tabindex="0" title="Ver detalhes do pedido da mesa">
       <div class="entre"><span class="forte">${cmd.mesaTexto(c.mesa)}</span><span class="pequeno fraco">${i + 1}º pedido · ${cmd.hora(r.hora)}</span></div>
-      <div class="entre"><span class="forte">${c.nome || "Comanda"}</span><span class="tag tag--cinza">${r.por === "qr" ? "QR da mesa" : "Garçom"}</span></div>
-      <div class="pedido__itens">${r.itens.map((it) => `${it.qtd}× ${it.nome || Fomito.produto(it.id).nome}${it.obs ? `<br><span class="fraco">Obs.: ${it.obs}</span>` : ""}`).join("<br>")}</div>
+      <div class="entre pedido__cliente"><span class="forte">${cmd.esc(c.nome || "Comanda")}</span>${seloTipo("local")}</div>
+      <span class="quem-pediu pequeno">${icone(r.por === "qr" ? "grade" : "usuario", "ic--sm")}<span>${r.por === "qr" ? `Pedido de <b>${cmd.esc(r.nome || "cliente")}</b> pelo QR da mesa` : `Lançado por <b>${cmd.esc(r.quem || "garçom")}</b>`}</span></span>
+      <div class="pedido__itens">${r.itens.map((it) => `<div class="pedido__item"><span class="pedido__item-nome"><b class="num">${it.qtd}×</b> ${cmd.esc(it.nome || Fomito.produto(it.id).nome)}</span>${Fomito.ajustesItemHtml(it)}</div>`).join("")}</div>
       <div class="pedido__pag">${icone("mesa", "ic--sm")}<span>Comanda aberta: ${moeda(cmd.total(c))} até agora${c.pediuConta ? "<br><b>Pediu a conta</b>" : ""}</span></div>
       ${r.status === "pronto" ? `<div class="pedido__situacao pedido__situacao--pronto">${icone("relogio", "ic--sm")}<span>Aguardando o garçom servir</span></div>` : ""}
       <div class="entre"><span class="preco">${moeda(cmd.totalRodada(r))}</span>
@@ -41,7 +42,7 @@ function cardRodada({ c, r, i }) {
 /* Comanda com a conta fechada: entra em "Concluídos" no quadro de Pedidos, marcada como Mesa */
 function cardComandaFechada(f) {
   const cmd = Fomito.comandas;
-  const formas = Object.fromEntries(dados.formasPagamento.map((x) => [x.id, x.nome]));
+  const formas = { ...Object.fromEntries(dados.formasPagamento.map((x) => [x.id, x.nome])), convenio: "Convênio" };
   const forma = f.forma === "misto" ? "mais de uma forma" : (formas[f.forma] || "").toLowerCase();
   /* Junta os itens de todas as rodadas: "2× X-Bacon" */
   const itens = {};
@@ -51,12 +52,33 @@ function cardComandaFechada(f) {
   }));
   const linhas = Object.entries(itens);
   return `
-    <div class="card pedido pedido--comanda pedido--fechada" title="Comanda fechada">
+    <div class="card pedido pedido--comanda pedido--fechada" data-ver-comanda="${f.numero}" role="button" tabindex="0" title="Ver os detalhes da comanda">
       <div class="entre"><span class="forte">${cmd.mesaTexto(f.mesa)}</span><span class="pequeno fraco">comanda #${f.numero}</span></div>
-      <div class="entre"><span class="forte">${f.nome || "Comanda"}</span><span class="tag tag--roxo">${icone("mesa", "ic--sm")} Mesa</span></div>
+      <div class="entre pedido__cliente"><span class="forte">${f.nome || "Comanda"}</span>${seloTipo("local")}</div>
       <div class="pedido__itens">${linhas.slice(0, 4).map(([nome, qtd]) => `${qtd}× ${nome}`).join("<br>")}${linhas.length > 4 ? `<br><span class="fraco">+ ${linhas.length - 4} ${linhas.length - 4 > 1 ? "itens" : "item"}</span>` : ""}</div>
       <div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Conta fechada${f.por ? ` por <b>${f.por}</b>` : ""} às ${cmd.hora(f.fechadaEm)}${forma ? ` · ${forma}` : ""}</span></div>
       <div class="entre"><span class="preco">${moeda(f.total)}</span><span class="pequeno fraco">${f.rodadas.length} ${f.rodadas.length > 1 ? "pedidos" : "pedido"}</span></div>
+    </div>`;
+}
+
+/* Comanda cancelada (todos os itens tirados, mesa liberada sem conta): fica em Concluídos com o motivo, sem valor */
+function cardComandaCancelada(f) {
+  const cmd = Fomito.comandas;
+  const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const itens = {};
+  (f.cancelamentos || []).forEach((t) => (t.itens || (t.item ? [t.item] : [])).forEach((it) => {
+    const nome = it.nome || Fomito.produto(it.id).nome;
+    itens[nome] = (itens[nome] || 0) + (it.qtd || 1);
+  }));
+  const linhas = Object.entries(itens);
+  const c = f.cancelada || {};
+  return `
+    <div class="card pedido pedido--comanda pedido--fechada">
+      <div class="entre"><span class="forte">${cmd.mesaTexto(f.mesa)}</span><span class="pequeno fraco">${f.numero ? `comanda #${f.numero}` : "comanda"}</span></div>
+      <div class="entre pedido__cliente"><span class="forte">${esc(f.nome) || "Comanda"}</span>${seloTipo("local")}</div>
+      ${linhas.length ? `<div class="pedido__itens"><s class="fraco">${linhas.slice(0, 4).map(([nome, qtd]) => `${qtd}× ${esc(nome)}`).join("<br>")}</s></div>` : ""}
+      <div class="pedido__situacao pedido__situacao--cancelado">${icone("fechar", "ic--sm")}<span>Comanda cancelada${c.por ? ` por <b>${esc(c.por)}</b>` : ""} às ${cmd.hora(f.fechadaEm)}${c.motivo ? ` · ${esc(c.motivo)}` : ""}</span></div>
+      <div class="entre"><span class="preco">${moeda(0)}</span>${tagStatus("cancelado")}</div>
     </div>`;
 }
 
@@ -72,6 +94,7 @@ document.addEventListener("click", async (e) => {
     const r = Fomito.comandas.daMesa(mesa)?.rodadas[i];
     if (!r || !acaoDaRodada[r.status]) return;
     const novo = Fomito.comandas.PROXIMO[r.status];
+    if (!Fomito.turno.conferir({ novo: novo === "preparo" })) return;
     await Fomito.comandas.statusRodada(mesa, i, novo);
     renderPedidos();
     versaoComandasPainel = JSON.stringify(Fomito.comandas.abertas());
@@ -80,10 +103,102 @@ document.addEventListener("click", async (e) => {
     if (novo === "pronto") return toast(`${Fomito.comandas.mesaTexto(mesa)} pronta. O garçom foi avisado para servir.`, "sino");
     return toast(`${Fomito.comandas.mesaTexto(mesa)}: ${i + 1}º pedido ${Fomito.comandas.STATUS[novo].nome.toLowerCase()}`, Fomito.comandas.STATUS[novo].icone);
   }
+  /* Comandas: toque na mesa abre a comanda ali mesmo (lançar itens e fechar conta) */
+  const mesa = e.target.closest(".mini-mesa[data-abrir-mesa]");
+  if (mesa) return abrirComandaPainel(Number(mesa.dataset.abrirMesa));
+  const cancelarRodada = e.target.closest("[data-cancelar-rodada]");
+  if (cancelarRodada) {
+    const [m, i] = cancelarRodada.dataset.cancelarRodada.split(",").map(Number);
+    return cancelarNaMesa({ mesa: m, rodada: i });
+  }
+  const verMesa = e.target.closest("[data-ver-mesa]");
+  if (verMesa) return abrirComandaPainel(Number(verMesa.dataset.verMesa));
   if (e.target.closest("button, a, input, label")) return;
-  const card = e.target.closest("[data-abrir-mesa]");
-  if (card) abrirComandaPainel(Number(card.dataset.abrirMesa));
+  const rodada = e.target.closest("[data-ver-rodada]");
+  if (rodada) { const [m, i] = rodada.dataset.verRodada.split(",").map(Number); return abrirRodada(m, i); }
+  const fechada = e.target.closest("[data-ver-comanda]");
+  if (fechada) return abrirComandaFechada(Number(fechada.dataset.verComanda));
 });
+
+/* Detalhe de um pedido da mesa (toque no cartão do quadro): itens, quem lançou, andamento
+   e as ações: aceitar/pronto, imprimir, cancelar este pedido e abrir a mesa. */
+function abrirRodada(mesa, i) {
+  const cmd = Fomito.comandas;
+  const c = cmd.daMesa(mesa);
+  const r = c?.rodadas[i];
+  if (!r) return;
+  const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const etapas = [["recebido", "Pedido recebido", r.hora], ["chama", "Aceito e em preparo", r.preparoEm], ["sino", "Pronto · garçom avisado", r.prontoEm], ["check", "Servido na mesa", r.servidoEm]];
+  const passo = ["recebido", "preparo", "pronto", "servido"].indexOf(r.status);
+  const acao = acaoDaRodada[r.status];
+  const camada = document.createElement("div");
+  camada.className = "sobreposicao sobreposicao--lado";
+  camada.innerHTML = `
+    <div class="folha folha--lado">
+      <div class="folha__topo">
+        <div class="pilha" style="gap:4px">
+          <h2>${cmd.mesaTexto(mesa)} · ${i + 1}º pedido</h2>
+          <span class="linha" style="gap:6px"><span class="tag tag--${cmd.STATUS[r.status].cor}">${cmd.STATUS[r.status].nome}</span>${seloTipo("local")}<span class="pequeno fraco">às ${cmd.hora(r.hora)}</span></span>
+        </div>
+        <button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button>
+      </div>
+      <div class="ficha-bloco">
+        <span class="rotulo">Comanda</span>
+        <span class="forte">${esc(c.nome || "Sem nome")}</span>
+        ${c.telefone ? `<span class="linha pequeno suave" style="gap:8px">${icone("telefone", "ic--sm")}${Fomito.mascaraTelefone(c.telefone)}</span>` : ""}
+        <span class="pequeno suave">${r.por === "qr" ? `Pedido de <b>${esc(r.nome || "cliente")}</b> pelo QR Code da mesa` : `Lançado por ${esc(r.quem || "garçom")}`} · ${c.rodadas.length} ${c.rodadas.length > 1 ? "pedidos" : "pedido"} na mesa · conta até agora ${moeda(cmd.total(c))}</span>
+      </div>
+      <div class="ficha-bloco">
+        <span class="rotulo">Itens</span>
+        ${r.itens.map((it) => {
+          const prod = Fomito.produto(it.id);
+          return `
+            <div class="item-pedido">
+              ${prod ? Fomito.foto(prod, 40) : ""}
+              <div class="pilha" style="gap:1px;flex:1;min-width:0">
+                <span class="forte">${it.qtd}× ${esc(it.nome || prod?.nome || "Item")}</span>
+                ${Fomito.ajustesItemHtml(it, { completo: true })}
+              </div>
+              <span class="num">${moeda(cmd.precoItem(it))}</span>
+            </div>`;
+        }).join("")}
+        <div class="totais"><div class="entre"><span class="forte">Total deste pedido</span><span class="preco">${moeda(cmd.totalRodada(r))}</span></div></div>
+      </div>
+      <div class="ficha-bloco">
+        <span class="rotulo">Andamento</span>
+        <div class="andamento">
+          ${etapas.map(([ic, titulo, quando], k) => `
+            <div class="andamento__etapa ${k <= passo ? "feita" : ""}">
+              <span class="andamento__ponto">${icone(k <= passo ? "check" : ic, "ic--sm")}</span>
+              <span class="flex1">${titulo}</span><span class="pequeno fraco num">${k <= passo && quando ? cmd.hora(quando) : "-"}</span>
+            </div>`).join("")}
+        </div>
+      </div>
+      <div class="acoes-pedido">
+        <button class="btn btn--contorno" data-fechar data-cupom-rodada="${mesa},${i}">${icone("impressora", "ic--sm")} Imprimir</button>
+        <button class="btn btn--contorno" data-fechar data-cancelar-rodada="${mesa},${i}" style="color:var(--vermelho-escuro)">Cancelar</button>
+        ${acao ? `<button class="btn btn--primario" data-fechar data-rodada="${mesa},${i}" style="flex:1">${acao}</button>` : ""}
+      </div>
+      <button class="btn btn--secundario btn--bloco" data-fechar data-ver-mesa="${mesa}">${icone("mesa", "ic--sm")} Abrir a mesa (tirar um item, lançar, fechar conta)</button>
+    </div>`;
+  document.body.appendChild(camada);
+  const fechar = () => { camada.remove(); document.removeEventListener("keydown", tecla); };
+  const tecla = (e) => e.key === "Escape" && fechar();
+  document.addEventListener("keydown", tecla);
+  camada.addEventListener("click", (e) => { if (e.target === camada || e.target.closest("[data-fechar]")) fechar(); });
+}
+
+/* Cancelar um pedido da mesa ou a comanda toda (com motivo). Não mexe no caixa. */
+async function cancelarNaMesa(alvo) {
+  try {
+    const r = await Fomito.comandas.cancelar(alvo);
+    if (!r) return;
+    renderPedidos();
+    if ($(".secao:not([hidden])")?.dataset.secao === "comandas") renderComandas();
+    versaoComandasPainel = JSON.stringify(Fomito.comandas.abertas());
+    toast(r.liberada ? `${Fomito.comandas.mesaTexto(alvo.mesa)} liberada: a comanda foi cancelada` : `Pedido da ${Fomito.comandas.mesaTexto(alvo.mesa)} cancelado`, "check");
+  } catch (err) { toast(err.message, "info"); }
+}
 
 /* ---------- 2. SEÇÃO COMANDAS ---------- */
 function renderComandas() {
@@ -94,11 +209,12 @@ function renderComandas() {
   const conta = abertas.filter((c) => c.pediuConta).length;
   const texto = { livre: "Livre", ocupada: "Ocupada", conta: "Conta" };
   const cor = { livre: "cinza", ocupada: "roxo", conta: "laranja" };
-  const formas = Object.fromEntries(dados.formasPagamento.map((f) => [f.id, f.nome]));
+  const formas = { ...Object.fromEntries(dados.formasPagamento.map((f) => [f.id, f.nome])), convenio: "Convênio" };
 
   $('[data-secao="comandas"].secao').innerHTML = `
     <div class="kpis">
-      <div class="card kpi"><div class="kpi__rotulo">Mesas ocupadas${icone("mesa")}</div><div class="kpi__valor">${abertas.length} de ${cmd.totalMesas()}</div></div>
+      <div class="card kpi"><div class="kpi__rotulo">Mesas ocupadas${icone("mesa")}</div><div class="kpi__valor">${abertas.length} de ${cmd.totalMesas()}</div>
+        <div class="qtd-mesas"><span class="pequeno suave">Mesas no salão</span><div class="qtd"><button data-mesas="-1" aria-label="Menos mesas">${icone("menos", "ic--sm")}</button><span>${cmd.totalMesas()}</span><button data-mesas="1" aria-label="Mais mesas">${icone("mais", "ic--sm")}</button></div></div></div>
       <div class="card kpi"><div class="kpi__rotulo">Pediram a conta${icone("conta")}</div><div class="kpi__valor">${conta}</div></div>
       <div class="card kpi"><div class="kpi__rotulo">Em aberto no salão${icone("moeda")}</div><div class="kpi__valor">${moeda(emAberto)}</div></div>
       <div class="card kpi"><div class="kpi__rotulo">Fechadas hoje${icone("check")}</div><div class="kpi__valor">${moeda(fechadas.reduce((s, f) => s + f.total, 0))}</div></div>
@@ -109,7 +225,7 @@ function renderComandas() {
         const c = cmd.daMesa(i + 1);
         const s = !c ? "livre" : c.pediuConta ? "conta" : "ocupada";
         return `
-          <button class="card mini-mesa ${s}" ${c ? `data-abrir-mesa="${c.mesa}"` : "disabled"}>
+          <button class="card mini-mesa ${s}" data-abrir-mesa="${i + 1}" title="${c ? "Ver a comanda" : "Mesa livre: toque para lançar itens"}">
             <div class="entre"><span class="pequeno fraco">Mesa</span><span class="tag tag--${cor[s]}">${texto[s]}</span></div>
             <strong>${String(i + 1).padStart(2, "0")}</strong>
             <span class="preco pequeno">${c ? moeda(cmd.total(c)) : "—"}</span>
@@ -126,7 +242,7 @@ function renderComandas() {
             <thead><tr><th>Nº</th><th>Mesa</th><th>Período</th><th>Itens</th><th>Pagamento</th><th class="dir">Total</th></tr></thead>
             <tbody>
               ${fechadas.map((f) => `
-                <tr>
+                <tr class="linha-clicavel" data-ver-comanda="${f.numero}" title="Ver os detalhes da comanda">
                   <td class="num forte">#${f.numero}</td>
                   <td style="white-space:nowrap">${cmd.mesaTexto(f.mesa)}${f.nome ? `<div class="pequeno fraco">${f.nome}</div>` : ""}</td>
                   <td class="num suave" style="white-space:nowrap">${cmd.hora(f.abertaEm)} – ${cmd.hora(f.fechadaEm)}</td>
@@ -145,10 +261,7 @@ function renderComandas() {
       </div>
     </div>
 
-    <div class="entre" style="flex-wrap:wrap">
-      <p class="pequeno fraco">Os garçons lançam itens e fecham a conta pela tela de comandas.</p>
-      <a class="btn btn--contorno btn--sm" href="../garcom/">${icone("mesa", "ic--sm")} Abrir tela de comandas</a>
-    </div>`;
+    <p class="pequeno fraco">Toque numa mesa para ver os pedidos, lançar itens ou fechar a conta (ex.: o cliente veio pagar no balcão).</p>`;
 }
 
 /* QR Code de verdade de cada mesa: leva um código difícil de adivinhar (?m=abc123),
@@ -171,45 +284,118 @@ function blocoQrMesa() {
       </div>
     </div>`;
 }
+/* Número de mesas do salão (aqui nas Comandas): muda na hora, com os QR Codes de cada mesa */
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-mesas]");
+  if (!b) return;
+  const novo = Fomito.comandas.totalMesas() + Number(b.dataset.mesas);
+  if (novo < 1) return;
+  const ocupada = Fomito.comandas.abertas().find((c) => c.mesa > novo);
+  if (ocupada) return toast(`A ${Fomito.comandas.mesaTexto(ocupada.mesa)} está com comanda aberta: feche antes de tirar a mesa.`, "info");
+  await Fomito.acao("POST", "/loja/mesas", { mesas: novo });
+  renderComandas();
+  toast(`Salão com ${novo} mesas`, "mesa");
+});
+
 document.addEventListener("change", (e) => {
   if (e.target.id !== "qrMesa") return;
   qrMesa = Number(e.target.value);
   renderComandas();
 });
 
-/* ---------- 3. FICHA DA COMANDA ---------- */
-function abrirComandaPainel(mesa) {
+/* ---------- Detalhe de uma comanda fechada ----------
+   Os pedidos de cada rodada (com o que tirou e as observações), quem atendeu,
+   abertura e fechamento, em quantas pessoas dividiu (e se o caixa refez a
+   divisão, com o motivo) e cada pagamento com a forma, o valor e o troco. */
+/* "comanda" vem quando é de um dia anterior (Caixa → Fechamentos anteriores) */
+function abrirComandaFechada(numero, comanda, movimentosDoDia) {
   const cmd = Fomito.comandas;
-  const c = cmd.daMesa(mesa);
-  if (!c) return;
+  const f = comanda || cmd.fechadas().find((x) => x.numero === numero);
+  if (!f) return toast("Comanda não encontrada.", "alerta");
+  const nomeForma = { ...Object.fromEntries(dados.formasPagamento.map((x) => [x.id, x.nome])), convenio: "Convênio" };
+  const nomeItem = (it) => it.nome || Fomito.produto(it.id)?.nome || "Item";
+  const valorItem = (it) => (it.preco != null ? it.preco * it.qtd : cmd.precoItem(it));
+  /* Pagamentos: se o caixa ainda está aberto, vale o que está nele (já com as correções) */
+  const movs = (movimentosDoDia || (comanda ? [] : Fomito.caixa.aberto()?.movimentos) || []).filter((m) => m.tipo === "comanda" && (m.comanda === numero || String(m.ref || "").endsWith(`comanda #${numero}`)));
+  const pagamentos = movs.length ? movs : (f.pagamentos || []);
+  const atendentes = [...new Set(f.rodadas.map((r) => r.quem).filter(Boolean))];
+  const divisao = f.divisao || pagamentos.length || 1;
+  const historico = f.historicoDivisao || [];
+  const correcoes = movs.flatMap((m) => (m.correcoes || []).map((c) => ({ ...c, m })));
+  const dataHora = (t) => t ? new Date(t).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "-";
+
   const camada = document.createElement("div");
-  camada.className = "sobreposicao sobreposicao--lado";
+  camada.className = "sobreposicao sobreposicao--centro";
   camada.innerHTML = `
-    <div class="folha folha--lado">
-      <div class="folha__topo">
-        <div class="pilha" style="gap:4px"><h2>${cmd.mesaTexto(c.mesa)}</h2>
-          <span class="linha" style="gap:6px"><span class="tag tag--${c.pediuConta ? "laranja" : "roxo"}">${c.pediuConta ? "Pediu a conta" : "Comanda aberta"}</span><span class="pequeno fraco">desde ${cmd.hora(c.abertaEm)}${c.nome ? ` · ${c.nome}` : ""}</span></span></div>
-        <button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button>
+    <div class="folha folha--detalhe-comanda">
+      <div class="folha__topo"><div class="pilha" style="gap:0"><h2>${f.numero ? `Comanda #${f.numero}` : "Mesa liberada sem conta"}</h2><span class="linha pequeno suave" style="gap:8px;flex-wrap:wrap">${seloTipo("local")}<span>${cmd.mesaTexto(f.mesa)}${f.nome ? ` · ${f.nome}` : ""}${f.telefone ? ` · ${Fomito.mascaraTelefone(f.telefone)}` : ""}</span></span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+
+      <div class="detalhe-grade">
+        <div><span class="pequeno fraco">Aberta</span><span class="forte">${dataHora(f.abertaEm)}</span></div>
+        <div><span class="pequeno fraco">Fechada</span><span class="forte">${dataHora(f.fechadaEm)}</span></div>
+        <div><span class="pequeno fraco">Atendimento</span><span class="forte">${atendentes.length ? atendentes.join(", ") : (f.rodadas.every((r) => r.por === "qr") ? "Pelo QR da mesa" : "-")}</span></div>
+        <div><span class="pequeno fraco">Conta fechada por</span><span class="forte">${f.por || "-"}</span></div>
+        ${cmd.integrantes(f).length > 1 ? `<div style="grid-column:1/-1"><span class="pequeno fraco">Pediram nesta comanda</span><span class="forte">${cmd.integrantes(f).map(cmd.esc).join(", ")}</span></div>` : ""}
       </div>
-      ${c.rodadas.map((r, i) => {
-        const st = cmd.STATUS[r.status];
-        return `
-          <div class="ficha-bloco">
-            <div class="entre"><span class="rotulo">${i + 1}º pedido · ${cmd.hora(r.hora)} · ${r.por === "qr" ? "QR da mesa" : `garçom${r.quem ? ` ${r.quem}` : ""}`}</span>
-              <span class="linha" style="gap:6px"><button class="btn-icone btn-icone--sm" data-cupom-rodada="${c.mesa},${i}" aria-label="Imprimir este pedido" title="Imprimir para a cozinha">${icone("impressora", "ic--sm")}</button><span class="tag tag--${st.cor}">${st.nome}</span></span></div>
-            ${r.itens.map((it) => `<div class="entre pequeno"><span>${it.qtd}× ${it.nome || Fomito.produto(it.id).nome}</span><span class="num">${moeda(cmd.precoItem(it))}</span></div>`).join("")}
-          </div>`;
-      }).join("")}
-      <div class="ficha-bloco">
-        <div class="entre"><span class="forte">Total da comanda</span><span class="preco">${moeda(cmd.total(c))}</span></div>
-        <span class="pequeno fraco">+ serviço de 10% (opcional): ${moeda(cmd.total(c) * 0.1)}</span>
+
+      <div class="detalhe-bloco">
+        <span class="rotulo">Pedidos</span>
+        <div class="lista-rolagem pilha" style="gap:8px">${f.rodadas.map((r, i) => `
+          <div class="detalhe-rodada">
+            <div class="entre pequeno"><span class="forte">${i + 1}º pedido · ${cmd.hora(r.hora)}</span><span class="fraco">${r.por === "qr" ? `Pedido de <b>${cmd.esc(r.nome || "cliente")}</b> pelo QR` : (r.quem ? `Lançado por ${cmd.esc(r.quem)}` : "Garçom")}</span></div>
+            ${r.itens.map((it) => {
+              return `<div class="entre pequeno" style="align-items:flex-start"><span style="min-width:0">${it.qtd}× ${nomeItem(it)}${Fomito.ajustesItemHtml(it)}</span><span class="num">${moeda(valorItem(it))}</span></div>`;
+            }).join("")}
+          </div>`).join("")}</div>
+        <div class="entre"><span class="forte">Total</span><span class="preco">${moeda(f.total)}</span></div>
+        ${f.ajusteValor ? `<div class="entre"><span class="forte">Cobrado</span><span class="preco">${moeda(f.ajusteValor.cobrado)}</span></div>${Fomito.ajusteValor.detalhe(f.ajusteValor, { compacto: true })}` : ""}
       </div>
-      <div class="acoes-pedido"><a class="btn btn--primario" style="flex:1" href="../garcom/">${icone("mesa", "ic--sm")} Abrir nas comandas para fechar</a></div>
+      ${(f.cancelamentos || []).length ? `
+      <div class="detalhe-bloco">
+        <span class="rotulo">Tirados da conta</span>
+        ${f.cancelamentos.map((x) => `<div class="entre pequeno"><span><s>${x.item.qtd}× ${nomeItem(x.item)}</s><br><span class="fraco">${x.por} às ${cmd.hora(x.em)} · ${String(x.motivo).replace(/</g, "&lt;")}</span></span><span class="num fraco">− ${moeda(valorItem(x.item))}</span></div>`).join("")}
+      </div>` : ""}
+
+      <div class="detalhe-bloco">
+        <div class="entre"><span class="rotulo">Pagamento</span><span class="tag tag--roxo">${divisao > 1 ? `Dividida em ${divisao} pessoas` : "Sem divisão"}</span></div>
+        ${pagamentos.map((p, i) => `
+          <div class="entre pequeno">
+            <span>${pagamentos.length > 1 ? `Pessoa ${i + 1} · ` : ""}<b>${nomeForma[p.forma] || p.forma}</b>${p.forma === "dinheiro" && p.recebido ? `<br><span class="fraco">Deu ${moeda(p.recebido)} · troco ${moeda(p.troco || 0)}</span>` : ""}</span>
+            <span class="num">${moeda(p.valor)}</span>
+          </div>`).join("") || `<span class="pequeno suave">Nenhum pagamento registrado.</span>`}
+      </div>
+
+      ${historico.length || correcoes.some((c) => !historico.some((h) => h.em === c.em)) ? `
+      <div class="detalhe-bloco detalhe-bloco--aviso">
+        <span class="rotulo">Correções no caixa</span>
+        ${historico.map((h) => `<div class="pequeno">${dataHora(h.em)} · <b>${h.por || "-"}</b> refez a divisão de ${h.de} para ${h.para} pessoas<br><span class="fraco">Motivo: ${h.motivo || "-"}</span></div>`).join("")}
+        ${correcoes.filter((c) => !historico.some((h) => h.em === c.em)).map((c) => `<div class="pequeno">${dataHora(c.em)} · <b>${c.por || "-"}</b> corrigiu um pagamento: ${nomeForma[c.antes?.forma] || "-"} ${c.antes?.valor != null ? moeda(c.antes.valor) : ""} → ${nomeForma[c.depois?.forma] || "-"} ${c.depois?.valor != null ? moeda(c.depois.valor) : ""}<br><span class="fraco">Motivo: ${c.motivo || "-"}</span></div>`).join("")}
+      </div>` : ""}
+
+      <button class="btn btn--contorno btn--bloco" data-fechar>Fechar</button>
     </div>`;
   document.body.appendChild(camada);
-  camada.addEventListener("click", (e) => {
-    if (e.target === camada || e.target.closest("[data-fechar]")) camada.remove();
-  });
+  const fechar = () => { camada.remove(); document.removeEventListener("keydown", tecla); };
+  const tecla = (e) => e.key === "Escape" && fechar();
+  document.addEventListener("keydown", tecla);
+  camada.addEventListener("click", (e) => { if (e.target === camada || e.target.closest("[data-fechar]")) fechar(); });
+}
+
+/* ---------- 3. FICHA DA COMANDA ---------- */
+function abrirComandaPainel(mesa) {
+  /* A mesa abre aqui mesmo, igual à tela do garçom: pedidos, Lançar itens e Fechar conta */
+  const camada = document.createElement("div");
+  camada.className = "sobreposicao sobreposicao--centro";
+  camada.innerHTML = `
+    <div class="folha folha--mesa">
+      <div class="folha__topo"><h2>${Fomito.comandas.mesaTexto(mesa)}</h2><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+      <iframe class="mesa-embutida" src="../garcom/?embutido=1&mesa=${mesa}" title="Comanda da ${Fomito.comandas.mesaTexto(mesa)}"></iframe>
+    </div>`;
+  document.body.appendChild(camada);
+  const fechar = () => { camada.remove(); document.removeEventListener("keydown", tecla); };
+  const tecla = (e) => e.key === "Escape" && fechar();
+  document.addEventListener("keydown", tecla);
+  camada.addEventListener("click", (e) => { if (e.target === camada || e.target.closest("[data-fechar]")) fechar(); });
 }
 
 /* O cliente pede pelo celular, o garçom serve e o motoboy entrega em outros
@@ -219,7 +405,7 @@ const resumoPedidos = (lista) => JSON.stringify(lista.map(({ num, status, motobo
 let versaoPedidosPainel = resumoPedidos(Fomito.pedidos.lista());
 /** Chamado depois que o próprio painel muda um pedido, para não avisar de novo */
 const pedidosSincronizados = () => { versaoPedidosPainel = resumoPedidos(Fomito.pedidos.lista()); };
-setInterval(() => {
+const verificarMudancasPainel = () => {
   const agora = JSON.stringify(Fomito.comandas.abertas());
   const pedidosAgora = Fomito.pedidos.lista();
   const versaoPedidos = resumoPedidos(pedidosAgora);
@@ -245,6 +431,10 @@ setInterval(() => {
   if (aberta === "pedidos") renderPedidos();
   if (aberta === "comandas") renderComandas();
   if (aberta === "caixa") renderCaixa();
+  if (aberta === "fechamentos" && !diaCaixa) conferirNovoFechamento();
   if (aberta === "dashboard") renderDashboard();
   atualizarBadge();
-}, 3000);
+};
+setInterval(verificarMudancasPainel, 3000);
+/* O servidor avisa na hora quando algo muda (pedido novo, pronto, conta...): confere sem esperar os 3 s */
+document.addEventListener("fomito:estado", verificarMudancasPainel);

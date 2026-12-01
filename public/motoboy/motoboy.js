@@ -35,7 +35,7 @@ const minhasEmRota = () => pedidos.entregas("rota").filter((p) => p.motoboy === 
 const hoje = (ts) => ts && new Date(ts).toDateString() === new Date().toDateString();
 const minhasEntregues = () => pedidos.entregas("concluido").filter((p) => p.motoboy === eu && hoje(p.entregueEm)).sort((a, b) => b.entregueEm - a.entregueEm);
 
-const forma = (id) => dados.formasPagamento.find((f) => f.id === id);
+const forma = (id) => Fomito.formaPag(id);
 const minutosDesde = (ts) => Math.max(0, Math.round((Date.now() - ts) / 60000));
 const arred = (n) => Math.round(n * 100) / 100;
 const numero = (texto) => parseFloat(String(texto).replace(/\./g, "").replace(",", ".")) || 0;
@@ -56,9 +56,13 @@ function blocoEndereco(p) {
 function blocoItens(p) {
   return `
     <div class="itens-moto">
-      ${p.itens.map(([id, qtd, extras = [], obs]) => `
-        <div><b>${qtd}×</b> ${Fomito.produto(id).nome}${extras.length ? ` <span class="suave pequeno">+ ${extras.length} adicional</span>` : ""}</div>
-        ${obs ? `<div class="obs">Obs.: ${obs}</div>` : ""}`).join("")}
+      ${p.itens.map((item) => {
+        const [id, qtd, extras = []] = item;
+        const { obs } = Fomito.ajustesDoItem(item); // só o que o cliente escreveu (o "SEM ..." é da cozinha e repetia o texto)
+        return `
+        <div><b>${qtd}×</b> ${Fomito.produto(id).nome}${extras.length ? ` <span class="suave pequeno">+ ${extras.length} ${extras.length === 1 ? "adicional" : "adicionais"}</span>` : ""}</div>
+        ${obs ? `<div class="obs">Obs.: ${obs.replace(/</g, "&lt;")}</div>` : ""}`;
+      }).join("")}
     </div>`;
 }
 
@@ -108,7 +112,7 @@ function abaSair() {
         <span class="entrega__tempo">pronto há ${minutosDesde(p.prontoEm || p.criadoEm)} min</span>
       </div>
       ${blocoEndereco(p)}
-      <div class="cliente-moto">${icone("usuario", "ic--sm")}<span class="forte">${p.cliente}</span><span class="suave">· ${pedidos.qtdItens(p)} itens</span></div>
+      <div class="cliente-moto">${icone("usuario", "ic--sm")}<span class="forte">${p.cliente}</span><span class="suave">· ${pedidos.qtdItens(p)} ${pedidos.qtdItens(p) === 1 ? "item" : "itens"}</span></div>
       ${blocoItens(p)}
       ${blocoCobrar(p)}
     </article>`;
@@ -179,23 +183,53 @@ function abaRota() {
    O dinheiro em mãos é o que o motoboy acerta com o caixa no fim do turno. */
 function abaFeitas() {
   const lista = minhasEntregues();
-  if (!lista.length) return `<div class="vazio-moto"><span class="vazio-moto__icone">${icone("check", "ic--lg")}</span><strong>Nenhuma entrega finalizada hoje</strong></div>`;
-  const total = lista.reduce((s, p) => s + p.total, 0);
-  const dinheiro = lista.filter((p) => p.pagoCom === "dinheiro").reduce((s, p) => s + p.total, 0);
+  if (!lista.length) return `${Fomito.caixasReceber.htmlMeus(Fomito.estado.caixa?.meus || [])}<div class="vazio-moto"><span class="vazio-moto__icone">${icone("check", "ic--lg")}</span><strong>Nenhuma entrega finalizada hoje</strong></div>`;
+  const cobradoDe = (p) => p.ajusteValor?.cobrado ?? p.total; // com desconto (item 20), vale o que foi cobrado
+  const total = lista.reduce((s, p) => s + cobradoDe(p), 0);
   return `
+    ${Fomito.caixasReceber.htmlMeus(Fomito.estado.caixa?.meus || [])}
     <section class="acerto">
       <div class="entre"><span class="rotulo">Seu dia</span><span class="pequeno suave">${lista.length} ${lista.length > 1 ? "entregas" : "entrega"} · ${moeda(total)}</span></div>
-      <div class="acerto__destaque"><div class="pilha" style="gap:0"><span class="forte">Dinheiro com você</span><span class="pequeno">Entregue no caixa ao fim do turno</span></div><strong>${moeda(dinheiro)}</strong></div>
+      <span class="pequeno suave">Toque numa entrega para ver o pedido.</span>
       <div>
         ${lista.map((p) => `
-          <div class="feita">
+          <div class="feita" data-ver-entrega="${p.num}" role="button" tabindex="0">
             <span class="feita__icone">${icone("check", "ic--sm")}</span>
             <div class="pilha" style="gap:0;flex:1;min-width:0"><span class="forte corta">#${p.num} · ${p.bairro}</span><span class="pequeno suave corta">${p.rua} · ${pedidos.hora(p.entregueEm)}</span></div>
-            <div class="pilha" style="gap:0;align-items:flex-end"><span class="num forte">${moeda(p.total)}</span><span class="pequeno suave">${forma(p.pagoCom)?.nome || "-"}${p.trocoDado ? ` · troco ${moeda(p.trocoDado)}` : ""}</span></div>
+            <div class="pilha" style="gap:0;align-items:flex-end"><span class="num forte">${moeda(cobradoDe(p))}</span>${p.ajusteValor ? `<span class="pequeno ${p.ajusteValor.diferenca < 0 ? "texto-desconto" : "texto-amais"}">${Fomito.ajusteValor.rotuloMeio(p.ajusteValor.diferenca)}</span>` : ""}<span class="pequeno suave">${forma(p.pagoCom)?.nome || "-"}${p.trocoDado ? ` · troco ${moeda(p.trocoDado)}` : ""}</span></div>
           </div>`).join("")}
       </div>
     </section>`;
 }
+
+/* Detalhe de uma entrega feita: para responder o cliente, o gerente ou o restaurante */
+function abrirDetalheEntrega(num) {
+  const p = pedidos.doNumero(num);
+  if (!p) return;
+  const camada = document.createElement("div");
+  camada.className = "sobreposicao";
+  camada.innerHTML = `
+    <div class="folha" style="display:flex;flex-direction:column;gap:12px">
+      <div class="folha__topo"><h2>Pedido #${p.num}</h2><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+      <div class="pilha" style="gap:2px"><span class="forte">${p.cliente}</span><span class="pequeno suave">${p.telefone || ""}</span><span class="pequeno">${p.endereco}${p.ref ? ` · Ref.: ${p.ref}` : ""}</span></div>
+      <div class="pilha" style="gap:6px;border-top:1px solid var(--borda);padding-top:10px">
+        <div class="lista-rolagem pilha" style="gap:6px">${p.itens.map((it) => `<div class="entre pequeno"><span>${it[1]}× ${it[5] || Fomito.produto(it[0]).nome}${it[3] ? `<br><span class="fraco">${it[3]}</span>` : ""}</span><span class="num">${moeda(pedidos.precoItem(it))}</span></div>`).join("")}</div>
+        <div class="entre"><span class="forte">Total</span><span class="preco">${moeda(p.total)}</span></div>
+      </div>
+      <div class="pilha" style="gap:2px;border-top:1px solid var(--borda);padding-top:10px">
+        ${Fomito.ajusteValor.detalhe(p.ajusteValor)}
+        <span class="pequeno">Pago com <b>${forma(p.pagoCom)?.nome || "-"}</b>${p.ajusteValor ? ` · cobrado ${moeda(p.ajusteValor.cobrado)}` : ""}${p.recebido ? ` · cliente deu ${moeda(p.recebido)}, troco ${moeda(p.trocoDado || 0)}` : ""}</span>
+        <span class="pequeno suave">Saiu às ${pedidos.hora(p.saiuEm)} · entregue às ${pedidos.hora(p.entregueEm)}</span>
+      </div>
+      <button class="btn btn--contorno btn--bloco" data-fechar>Fechar</button>
+    </div>`;
+  document.body.appendChild(camada);
+  camada.addEventListener("click", (e) => { if (e.target === camada || e.target.closest("[data-fechar]")) camada.remove(); });
+}
+document.addEventListener("click", (e) => {
+  const v = e.target.closest("[data-ver-entrega]");
+  if (v) abrirDetalheEntrega(Number(v.dataset.verEntrega));
+});
 
 function render() {
   /* Tira da seleção o que não está mais pronto (outro motoboy levou) */
@@ -206,10 +240,28 @@ function render() {
   renderBarraSaida();
 }
 
+/* Caixa fechado ou caixa de ontem: a faixa no topo explica (ajuste 61) */
+let faixaTurnoMoto = null;
+function renderAvisoTurno() {
+  const s = Fomito.turno.situacao();
+  const t = Fomito.turno;
+  const html = s.caixa === "fechado"
+    ? t.faixa({ titulo: "O caixa ainda não foi aberto", texto: "Você ainda não consegue sair para entrega. Peça ao responsável para abrir o caixa no painel." })
+    : s.caixa === "atrasado"
+      ? t.faixa({ tipo: "perigo", titulo: `O caixa de ${s.diaDoCaixa} não foi fechado`, texto: "Você ainda não consegue sair com pedidos novos. Peça ao responsável para fechar esse caixa ou juntar com o de hoje. As entregas que já estão com você podem ser finalizadas." })
+      : "";
+  if (html === faixaTurnoMoto) return;
+  faixaTurnoMoto = html;
+  $("#avisoTurno").innerHTML = html;
+}
+document.addEventListener("fomito:estado", renderAvisoTurno);
+
 /* ---------- 7. SAIR PARA ENTREGA ---------- */
 async function sair() {
   const nums = [...estado.selecionados];
   if (!nums.length) return;
+  /* Só sai com o caixa de hoje aberto (ajuste 61). O dinheiro entra no caixa escolhido ao receber. */
+  if (!Fomito.turno.conferir({ novo: true })) return;
   await pedidos.sairParaEntrega(nums); // o servidor avisa os clientes no WhatsApp
   estado.selecionados.clear();
   estado.aba = "rota";
@@ -221,10 +273,21 @@ async function sair() {
 
 /* ---------- 8. FINALIZAR ENTREGA ----------
    Igual ao fechar conta do garçom: no dinheiro, o valor recebido é
-   OBRIGATÓRIO e o troco é calculado. O pagamento vai para o caixa. */
+   OBRIGATÓRIO e o troco é calculado. O pagamento vai para o caixa.
+   "Cobrar outro valor" (item 20): o cliente não tem o valor todo e o dono
+   autorizou. Cobra o combinado em qualquer forma, com o motivo, que fica
+   anotado no caixa e na bolsa. */
 function abrirRecebimento(num) {
   const p = pedidos.doNumero(num);
-  const r = { forma: p.pag, recebido: "" };
+  const r = { forma: p.pag, recebido: "", caixa: null };
+  /* Em qual caixa entra (caixas do restaurante): o do motoboy já vem marcado. A maquininha dele
+     descarregou e passou na do garçom? Troca para o caixa do garçom. */
+  const CR = Fomito.caixasReceber;
+  r.caixa = CR.acertar(null, r.forma, eu);
+  const AV = Fomito.ajusteValor;
+  const aj = AV.novo();
+  const convenio = p.pag === "convenio";
+  const valor = () => (convenio ? p.total : AV.cobrado(aj, p.total)); // o que o cliente paga agora
   const camada = document.createElement("div");
   camada.className = "sobreposicao";
   document.body.appendChild(camada);
@@ -232,33 +295,39 @@ function abrirRecebimento(num) {
   const caixaAberto = () => !Fomito.caixa || !!Fomito.caixa.aberto();
   function problema() {
     if (!caixaAberto()) return "O caixa da loja está fechado. Peça ao responsável para abrir o caixa no painel.";
-    if (r.forma !== "dinheiro") return null;
+    const ajuste = convenio ? null : AV.problema(aj, p.total);
+    if (ajuste) return ajuste;
+    if (!convenio && CR.problema(r.forma, r.caixa, eu)) return CR.problema(r.forma, r.caixa, eu);
+    if (r.forma !== "dinheiro") return null; // convênio e cartão/Pix: nada a calcular
     if (!r.recebido) return "Informe quanto o cliente entregou em dinheiro para calcular o troco.";
-    if (numero(r.recebido) < p.total) return `Faltam ${moeda(p.total - numero(r.recebido))} para cobrir o pedido.`;
+    if (numero(r.recebido) < valor()) return `Faltam ${moeda(valor() - numero(r.recebido))} para cobrir ${AV.mudou(aj, p.total) ? "o valor combinado" : "o pedido"}.`;
     return null;
   }
   function blocoTroco() {
     if (r.forma !== "dinheiro") return "";
     if (!r.recebido) return `<div class="troco-caixa aviso-campo">${icone("info", "ic--sm")}<span>Campo obrigatório: o troco é calculado a partir do valor recebido.</span></div>`;
     const recebido = numero(r.recebido);
-    return recebido < p.total
-      ? `<div class="troco-caixa erro"><span>Faltam</span><strong class="num">${moeda(p.total - recebido)}</strong></div>`
-      : `<div class="troco-caixa"><span>Troco a devolver</span><strong class="num">${moeda(recebido - p.total)}</strong></div>`;
+    return recebido < valor()
+      ? `<div class="troco-caixa erro"><span>Faltam</span><strong class="num">${moeda(valor() - recebido)}</strong></div>`
+      : `<div class="troco-caixa"><span>Troco a devolver</span><strong class="num">${moeda(recebido - valor())}</strong></div>`;
   }
   function areaConfirmar() {
     const erro = problema();
+    const mostrar = erro && (r.recebido !== "" || !caixaAberto() || /caixa/i.test(erro) || (aj.aberto && String(aj.cobrado).trim() !== ""));
     return `
-      ${erro && (r.recebido !== "" || !caixaAberto()) ? `<p class="form-erro">${erro}</p>` : ""}
-      <button class="btn btn--sucesso btn--bloco" data-confirmar ${erro ? "disabled" : ""} style="height:50px">${icone("check", "ic--sm")} Recebi e entreguei</button>`;
+      ${mostrar ? `<p class="form-erro">${erro}</p>` : ""}
+      <button class="btn btn--sucesso btn--bloco" data-confirmar ${erro ? "disabled" : ""} style="height:50px">${icone("check", "ic--sm")} ${convenio ? "Entreguei" : AV.mudou(aj, p.total) ? `Recebi ${moeda(valor())} e entreguei` : "Recebi e entreguei"}</button>`;
   }
-  const notas = () => [...new Set([p.troco, Math.ceil(p.total / 10) * 10, Math.ceil(p.total / 50) * 50, Math.ceil(p.total / 100) * 100])].filter((n) => n && n > p.total).slice(0, 3);
+  const notas = () => { const v = valor(); return [...new Set([p.troco, Math.ceil(v / 10) * 10, Math.ceil(v / 50) * 50, Math.ceil(v / 100) * 100])].filter((n) => n && n > v).slice(0, 3); };
+  const botoesNotas = () => `<button data-nota="${valor()}">Valor exato</button>
+    ${notas().map((n) => `<button data-nota="${n}">${moeda(n)}${n === p.troco ? " (combinado)" : ""}</button>`).join("")}`;
 
   function desenhar() {
     camada.innerHTML = `
       <div class="folha receber">
         <div class="folha__topo"><div class="pilha" style="gap:2px"><h2>Finalizar entrega #${p.num}</h2><span class="pequeno suave">${p.cliente} · ${p.bairro}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
         <div class="receber__total"><span class="rotulo">Valor do pedido</span><span class="preco">${moeda(p.total)}</span><span class="pequeno suave">Combinado: ${forma(p.pag).nome}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}</span></div>
-        <div class="campo"><span class="rotulo-campo">Como o cliente pagou?</span>
+        ${convenio ? `<div class="aviso aviso--convenio">${icone("conta", "ic--sm")}<span><b>Convênio:</b> não cobre nada. O valor vai para a conta do cliente na loja.</span></div>` : `<div class="campo"><span class="rotulo-campo">Como o cliente pagou?</span>
           <div class="formas">
             ${dados.formasPagamento.map((f) => `
               <button class="opcao ${r.forma === f.id ? "ativa" : ""}" data-forma="${f.id}">
@@ -266,13 +335,12 @@ function abrirRecebimento(num) {
               </button>`).join("")}
           </div>
         </div>
+        ${CR.html(r.forma, eu, r.caixa)}
+        ${AV.html(aj, p.total)}`}
         ${r.forma === "dinheiro" ? `
           <div class="campo"><label for="recebido">Valor recebido em dinheiro <span class="obrigatorio">*</span></label>
             <input class="input num ${r.recebido ? "" : "input--pendente"}" id="recebido" inputmode="decimal" placeholder="Quanto o cliente entregou" value="${r.recebido}">
-            <div class="notas">
-              <button data-nota="${p.total}">Valor exato</button>
-              ${notas().map((n) => `<button data-nota="${n}">${moeda(n)}${n === p.troco ? " (combinado)" : ""}</button>`).join("")}
-            </div>
+            <div class="notas" id="notasRecebido">${botoesNotas()}</div>
           </div>
           <div id="caixaTroco">${blocoTroco()}</div>` : ""}
         <div id="areaConfirmar">${areaConfirmar()}</div>
@@ -280,32 +348,46 @@ function abrirRecebimento(num) {
   }
   const atualizarParcial = () => {
     if ($("#caixaTroco", camada)) $("#caixaTroco", camada).innerHTML = blocoTroco();
+    if ($("#notasRecebido", camada)) $("#notasRecebido", camada).innerHTML = botoesNotas();
     $("#areaConfirmar", camada).innerHTML = areaConfirmar();
     $("#recebido", camada)?.classList.toggle("input--pendente", !r.recebido);
+    AV.atualizar(camada, aj, p.total);
   };
   desenhar();
 
+  let enviando = false;
   async function confirmar() {
-    if (problema()) return;
+    if (problema() || enviando) return;
+    enviando = true;
     const dinheiro = r.forma === "dinheiro";
     const recebido = dinheiro ? numero(r.recebido) : null;
-    const troco = dinheiro ? arred(recebido - p.total) : null;
-    await pedidos.concluirEntrega(p.num, { forma: r.forma, recebido });
+    const troco = dinheiro ? arred(recebido - valor()) : null;
+    const ajuste = convenio ? null : AV.paraEnviar(aj, p.total);
+    try { await pedidos.concluirEntrega(p.num, { forma: r.forma, recebido, ajuste, caixa: convenio ? null : r.caixa }); }
+    finally { enviando = false; }
     camada.remove();
     versao = versaoAtual();
     render();
-    toast(`Pedido #${p.num} entregue${troco ? ` · troco ${moeda(troco)}` : ""}`, "check");
+    toast(`Pedido #${p.num} entregue${ajuste ? ` · ${AV.rotuloMeio(AV.diferenca(aj, p.total))}` : ""}${troco ? ` · troco ${moeda(troco)}` : ""}`, "check");
   }
 
   camada.addEventListener("click", (e) => {
     if (e.target === camada || e.target.closest("[data-fechar]")) return camada.remove();
+    const acao = AV.clique(e, aj);
+    if (acao === "redesenhar") { desenhar(); return $("#ajusteCobrado", camada)?.focus(); }
+    if (acao === "parcial") return atualizarParcial();
     const f = e.target.closest("[data-forma]");
-    if (f) { r.forma = f.dataset.forma; r.recebido = ""; return desenhar(); }
+    if (f) { r.forma = f.dataset.forma; r.recebido = ""; r.caixa = CR.acertar(r.caixa, r.forma, eu); return desenhar(); }
+    const cx = e.target.closest("[data-caixa-receber]");
+    if (cx) { r.caixa = Number(cx.dataset.caixaReceber); return desenhar(); }
     const nota = e.target.closest("[data-nota]");
     if (nota) { r.recebido = Number(nota.dataset.nota).toFixed(2).replace(".", ","); $("#recebido", camada).value = r.recebido; return atualizarParcial(); }
     if (e.target.closest("[data-confirmar]")) confirmar();
   });
-  camada.addEventListener("input", (e) => { if (e.target.id === "recebido") { r.recebido = e.target.value; atualizarParcial(); } });
+  camada.addEventListener("input", (e) => {
+    if (AV.digitou(e, aj)) return atualizarParcial();
+    if (e.target.id === "recebido") { r.recebido = e.target.value; atualizarParcial(); }
+  });
   camada.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("input")) confirmar(); });
 }
 
@@ -338,7 +420,7 @@ const versaoAtual = () => JSON.stringify(pedidos.entregas("preparo", "pronto", "
 let versao = versaoAtual();
 let conhecidos = new Set(prontos().map((p) => p.num));
 
-setInterval(() => {
+const verificarMudancasMotoboy = () => {
   const agora = versaoAtual();
   if (agora === versao) return;
   versao = agora;
@@ -353,7 +435,10 @@ setInterval(() => {
     toast(`${titulo} · ${bairros}`, "sino");
   }
   render();
-}, 3000);
+};
+setInterval(verificarMudancasMotoboy, 3000);
+/* O servidor avisa na hora quando algo muda (pedido novo, pronto, conta...): confere sem esperar os 3 s */
+document.addEventListener("fomito:estado", verificarMudancasMotoboy);
 
 /* ---------- 10. INÍCIO ---------- */
 $("#simbolo").innerHTML = Fomito.config.simbolo(Fomito.config.ler().marca);
@@ -386,3 +471,4 @@ document.addEventListener("click", (e) => {
 
 renderAvisoNotificacao();
 render();
+renderAvisoTurno();

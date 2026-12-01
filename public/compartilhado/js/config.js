@@ -36,13 +36,29 @@ window.Fomito = window.Fomito || {};
       numero: "",
       modelos: {
         recebido: { ativo: true, titulo: "Pedido recebido", texto: "Olá, {nome}! Recebemos seu pedido #{pedido} na {loja}. Total: {total}. Já vamos começar o preparo." },
-        preparo:  { ativo: true, titulo: "Em preparo", texto: "{nome}, seu pedido #{pedido} já está na chapa! 🔥 Previsão de entrega: {previsao}." },
+        preparo:  { ativo: true, titulo: "Em preparo (entrega)", texto: "{nome}, seu pedido #{pedido} já está na chapa! 🔥 Previsão de entrega: {previsao}." },
         saiu:     { ativo: true, titulo: "Saiu para entrega", texto: "Boa notícia, {nome}! Seu pedido #{pedido} saiu para entrega e chega em breve. 🛵 Pagamento na entrega: {pagamento}." },
         entregue: { ativo: true, titulo: "Entregue", texto: "Pedido #{pedido} entregue. Obrigado pela preferência, {nome}! Bom apetite. 😋" },
+        /* Retirada no balcão e mesa pelo QR Code */
+        preparo_balcao: {ativo: true,titulo: "Em preparo (retirada)",texto: "{nome}, seu pedido #{pedido} já está sendo preparado! 🔥 Avisamos aqui assim que ficar pronto para retirar."},
+        pronto_balcao: {ativo: true,titulo: "Pronto para retirar",texto: "{nome}, seu pedido #{pedido} está pronto! 🎉 Pode vir retirar no balcão da {loja} ({endereco}). Total: {total}."},
+        retirado: {ativo: true,titulo: "Retirado",texto: "Pedido #{pedido} retirado. Obrigado pela preferência, {nome}! Bom apetite. 😋"},
+        cancelado: {ativo: true,titulo: "Pedido cancelado",texto: "Oi, {nome}, tudo bem? Seu pedido #{pedido} na {loja} foi cancelado. Motivo: {motivo}. Pedimos desculpas! Qualquer dúvida, é só responder aqui."},
+        mesa_recebido: {ativo: true,titulo: "Mesa: pedido recebido",texto: "Olá, {nome}! Recebemos seu pedido na {mesa} da {loja}. Já vai para a cozinha. 🍔"},
+        mesa_preparo: {ativo: true,titulo: "Mesa: em preparo",texto: "{nome}, seu pedido da {mesa} já está sendo preparado! 🔥"},
+        mesa_pronto: {ativo: true,titulo: "Mesa: pronto",texto: "{nome}, seu pedido está pronto e já está indo para a {mesa}! 😋"},
+        mesa_fechada: {ativo: true,titulo: "Mesa: conta fechada",texto: "Conta da {mesa} fechada: {total}. Obrigado pela visita, {nome}! Volte sempre. 💛"},
+        convenio_pago: {ativo: true,titulo: "Convênio: pagamento recebido",texto: "Olá, {nome}! Recebemos o pagamento do seu convênio na {loja}. Guarde este comprovante:\n\n{comprovante}\n\nObrigado pela preferência! 💛"},
       },
     },
-    impressao: { aoAceitar: true, vias: 1, largura: "80mm", rodape: "Obrigado pela preferência!" },
+    impressao: {
+      aoAceitar: true, vias: 1, largura: "80mm", rodape: "Obrigado pela preferência!",
+      /* Modelo da notinha: textos e o que aparece (os itens e valores são sempre os do pedido) */
+      modelo: {"topo":null,"fim":null,"mostrar":{"telefoneCliente":true,"enderecoCliente":true,"observacoes":true}},
+    },
     som: { ativo: true, volume: 0.6 },
+    /* Gestão de clientes: mensagem automática para quem sumiu (só o administrador vê) */
+    clientes: { reativacao: {"ativo":false,"dias":30,"intervalo":30,"texto":"Oi, {nome}! Faz {dias} dias que você não pede na {loja} e a gente sentiu sua falta. 😊 Que tal matar a saudade hoje? É só pedir pelo nosso cardápio."} },
   };
 
   /* Junta o salvo com o padrão (assim campos novos sempre existem) */

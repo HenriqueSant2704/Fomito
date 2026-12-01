@@ -24,7 +24,7 @@ window.Fomito = window.Fomito || {};
   const precoItem = (item) => {
     if (item.preco != null) return item.preco * item.qtd;
     const p = Fomito.produto(item.id);
-    const extras = (Fomito.dados.adicionais[p.cat] || []).filter((a) => item.extras?.includes(a.id));
+    const extras = Fomito.todosAdicionaisDo(p).filter((a) => item.extras?.includes(a.id));
     return (p.preco + extras.reduce((s, a) => s + a.preco, 0)) * item.qtd;
   };
   const totalRodada = (r) => r.itens.reduce((s, i) => s + precoItem(i), 0);
@@ -42,9 +42,9 @@ window.Fomito = window.Fomito || {};
    * Lança uma rodada. Se a mesa não tem comanda aberta, abre uma.
    * O cliente manda o código do QR da mesa; o garçom e o painel mandam o número.
    */
-  const lancar = (mesa, itens, { nome = "" } = {}) => Fomito.acao("POST", "/comandas/lancar", {
-    mesa: Number(mesa), codigo: Fomito.codigoMesa, nome,
-    itens: itens.map(({ id, qtd, extras = [], obs = "" }) => ({ id, qtd, extras, obs })),
+  const lancar = (mesa, itens, { nome = "", telefone = "", palavra = "" } = {}) => Fomito.acao("POST", "/comandas/lancar", {
+    mesa: Number(mesa), codigo: Fomito.codigoMesa, nome, telefone, palavra,
+    itens: itens.map(({ id, qtd, extras = [], obs = "", sem = [], escolha = null }) => ({ id, qtd, extras, obs, sem, ...(escolha ? { escolha } : {}) })),
   });
 
   /** Muda o status de uma rodada (índice) da mesa */
@@ -57,7 +57,92 @@ window.Fomito = window.Fomito || {};
    * entra no caixa com o valor recebido e o troco.
    * pagamentos: [{ forma, valor, recebido? }]
    */
-  const fechar = (mesa, { pagamentos, servico = 0 }) => Fomito.acao("POST", `/comandas/${mesa}/fechar`, { pagamentos, servico });
+  const fechar = (mesa, { pagamentos, pessoas = 1, ajuste = null }) => Fomito.acao("POST", `/comandas/${mesa}/fechar`, { pagamentos, pessoas, ajuste });
+
+  /**
+   * Cancelar um pedido da mesa (rodada) ou a comanda inteira, com motivo (atendente e administrador).
+   * Pergunta o motivo (rápidos ou escrito) e manda para o servidor. Devolve a resposta ou null se desistiu.
+   *   alvo: { mesa, rodada } → só aquele pedido · { mesa } → a comanda toda
+   */
+  const MOTIVOS_CANCELAR = ["Lançado errado", "Pedido repetido", "Cliente desistiu", "Acabou na cozinha", "Mesa errada"];
+  async function cancelar({ mesa, rodada = null }) {
+    const c = daMesa(mesa);
+    if (!c) return null;
+    const inteira = rodada == null || c.rodadas.length === 1;
+    const r = rodada != null ? c.rodadas[rodada] : null;
+    const valor = r ? totalRodada(r) : total(c);
+    const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+    const itens = (r ? [r] : c.rodadas).flatMap((x) => x.itens).map((it) => `${it.qtd}× ${esc(it.nome || Fomito.produto(it.id)?.nome || "Item")}`);
+    const resp = await Fomito.dialogo({
+      titulo: r ? `Cancelar o ${rodada + 1}º pedido da ${mesaTexto(mesa)}?` : `Cancelar a comanda da ${mesaTexto(mesa)}?`,
+      topo: `
+        <div class="cancelar-mesa">
+          <div class="cancelar-mesa__itens">${itens.slice(0, 6).join("<br>")}${itens.length > 6 ? `<br><span class="fraco">+ ${itens.length - 6} itens</span>` : ""}</div>
+          <div class="entre"><span>Sai da conta</span><strong class="num">− ${Fomito.moeda(valor)}</strong></div>
+        </div>
+        <p class="suave dialogo__texto">${inteira ? "A mesa fica <b>livre</b>, sem conta e sem venda no caixa." : "Os outros pedidos da mesa continuam na conta."} Fica registrado quem cancelou, a hora e o motivo.</p>
+        <div class="motivos-rapidos">${MOTIVOS_CANCELAR.map((m) => `<button type="button" class="motivo-rapido" data-motivo-mesa="${m}">${m}</button>`).join("")}</div>`,
+      campos: [{ id: "motivo", rotulo: "Motivo", tipo: "textarea", obrigatorio: true, max: 200, placeholder: "Ex.: o garçom lançou na mesa errada" }],
+      confirmar: r && !inteira ? "Cancelar este pedido" : "Cancelar a comanda", cancelar: "Voltar", perigo: true,
+      aoDigitar: (v, camada) => camada.querySelectorAll("[data-motivo-mesa]").forEach((b) => b.classList.toggle("ativo", b.dataset.motivoMesa === v.motivo)),
+    }, (camada) => {
+      camada.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-motivo-mesa]");
+        if (!b) return;
+        const campo = camada.querySelector('[data-campo-dialogo="motivo"]');
+        campo.value = b.dataset.motivoMesa;
+        campo.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    });
+    if (!resp) return null;
+    const url = r && !inteira ? `/comandas/${mesa}/rodadas/${rodada}/cancelar` : `/comandas/${mesa}/cancelar`;
+    return Fomito.acao("POST", url, { motivo: resp.motivo });
+  }
+  /** Garçom, atendente e administrador: troca a palavra-chave da comanda (vazio = sorteia outra) */
+  const trocarPalavra = (mesa, palavra = "") => Fomito.acao("POST", `/comandas/${mesa}/palavra`, { palavra });
+
+  /**
+   * Garçom e atendente: comanda que o CLIENTE abriu pede a palavra-chave (o cliente fala) antes de lançar itens.
+   * Pergunta, confere no servidor e, se errar, avisa e pergunta de novo. Devolve true quando liberou.
+   */
+  async function liberarEquipe(mesa) {
+    let erro = "";
+    for (;;) {
+      const r = await Fomito.dialogo({
+        titulo: `Palavra-chave · ${mesaTexto(mesa)}`,
+        topo: erro ? `<div class="aviso aviso--erro">${Fomito.icone("info", "ic--sm")}<span>${esc(erro)}</span></div>` : "",
+        texto: "Esta comanda foi aberta pelo cliente pelo QR Code. Pergunte a palavra-chave a ele para lançar itens. Depois de acertar uma vez, você passa a ver a palavra.",
+        campos: [{ id: "palavra", rotulo: "Palavra-chave que o cliente falou", placeholder: "Ex.: batata", obrigatorio: true, max: 20 }],
+        confirmar: "Liberar", cancelar: "Voltar", perigo: false,
+      });
+      if (!r) return false;
+      try {
+        await Fomito.acao("POST", `/comandas/${mesa}/liberar`, { palavra: r.palavra });
+        Fomito.toast?.("Comanda liberada para você lançar", "check");
+        return true;
+      } catch (err) {
+        erro = err.message || "Não deu certo. Tente de novo.";
+      }
+    }
+  }
+
+  /* ---------- Quem pediu ----------
+     A comanda tem um RESPONSÁVEL (o nome de quem abriu). Cada pedido (rodada) guarda quem fez:
+     pelo QR, o nome que a pessoa escreveu; pelo garçom, quem lançou. */
+  const esc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+  /** "Miguel" (pelo QR) ou "Garçom Ana" */
+  const quemPediu = (r) => (r.por === "qr" ? (r.nome || "Cliente") : `Garçom${r.quem ? ` ${r.quem}` : ""}`);
+  /** "Miguel · QR da mesa" ou "Lançado por Ana" */
+  const origem = (r) => (r.por === "qr" ? `${r.nome || "Cliente"} · QR da mesa` : (r.quem ? `Lançado por ${r.quem}` : "Garçom"));
+  /** Quem fez pedido nesta comanda: o responsável primeiro, depois cada pessoa que pediu pelo QR */
+  const integrantes = (c) => {
+    const nomes = [];
+    [c.nome, ...(c.rodadas || []).filter((r) => r.por === "qr").map((r) => r.nome)].forEach((n) => {
+      const t = String(n || "").trim();
+      if (t && !nomes.some((x) => x.toLowerCase() === t.toLowerCase())) nomes.push(t);
+    });
+    return nomes;
+  };
 
   const STATUS = {
     recebido: { nome: "Recebido", cor: "laranja", icone: "recebido" },
@@ -71,5 +156,5 @@ window.Fomito = window.Fomito || {};
   /** Quantas mesas a loja tem (Configurações → Loja e entrega) */
   const totalMesas = () => Number(Fomito.dados?.lanchonete?.mesas) || 0;
 
-  Fomito.comandas = { abertas, fechadas, daMesa, lancar, statusRodada, pedirConta, fechar, total, totalRodada, precoItem, qtdItens, STATUS, PROXIMO, hora, mesaTexto, totalMesas };
+  Fomito.comandas = { abertas, fechadas, daMesa, lancar, trocarPalavra, liberarEquipe, quemPediu, origem, integrantes, esc, statusRodada, pedirConta, fechar, cancelar, total, totalRodada, precoItem, qtdItens, STATUS, PROXIMO, hora, mesaTexto, totalMesas };
 })();

@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <title>Fomito · Cardápio</title>
 
   <!-- Estilos: tokens da marca → base compartilhada → estilo desta tela -->
@@ -23,7 +23,11 @@
         <div class="vitrine__trilho" id="vitrine"></div>
         <div class="vitrine__topo">
           <span class="vitrine__marca" id="logo" aria-label="Logo do restaurante"></span>
-          <button class="vitrine__botao" id="botaoMeusPedidos" aria-label="Meus pedidos" data-ir="acompanhamento"><i data-icone="pedidos"></i></button>
+          <div class="vitrine__acoes">
+            <!-- Conta do cliente: iniciais de quem entrou com o celular, ou o ícone para entrar -->
+            <button class="vitrine__botao vitrine__botao--conta" id="botaoConta" aria-label="Entrar com meu celular"><i data-icone="usuario"></i></button>
+            <button class="vitrine__botao" id="botaoMeusPedidos" aria-label="Meus pedidos" data-ir="acompanhamento"><i data-icone="pedidos"></i></button>
+          </div>
         </div>
         <div class="vitrine__pontos" id="vitrinePontos"></div>
       </header>
@@ -38,10 +42,18 @@
           <span class="tag tag--verde" id="statusLoja">Aberto</span>
         </div>
         <div class="loja__meta">
-          <span><i data-icone="relogio" class="ic--sm"></i><span id="tempoLoja"></span></span>
+          <span id="blocoHorario"><i data-icone="relogio" class="ic--sm"></i><span id="horarioLoja"></span></span>
           <span><i data-icone="entrega" class="ic--sm"></i><span id="taxaLoja"></span></span>
           <span><i data-icone="local" class="ic--sm"></i>Salão com mesas</span>
+          <!-- Avaliações dos clientes (ajuste 74): toque abre os comentários -->
+          <button type="button" class="loja__nota" id="notaLoja" data-avaliacoes-loja hidden></button>
         </div>
+        <!-- Endereço: tocar abre o mapa no ponto exato -->
+        <a class="loja__local" id="localLoja" target="_blank" rel="noopener" hidden>
+          <i data-icone="pin" class="ic--sm"></i><span class="loja__endereco" id="enderecoLoja"></span><span class="loja__mapa">Ver no mapa</span>
+        </a>
+        <!-- Contato da loja (ajuste 69): telefone liga, botão abre a conversa no WhatsApp -->
+        <div class="loja__contato" id="contatoLoja" hidden></div>
       </section>
 
       <!-- Comanda aberta da mesa (aparece depois que o cliente pede para comer no local) -->
@@ -50,7 +62,7 @@
       <div class="conteudo">
         <label class="busca">
           <i data-icone="busca" class="ic--sm"></i>
-          <input type="search" id="busca" placeholder="Buscar lanche, porção ou bebida">
+          <input type="search" id="busca" placeholder="Buscar no cardápio">
         </label>
 
         <!-- Mais pedidos: carrossel horizontal -->
@@ -60,18 +72,14 @@
         </section>
       </div>
 
-      <nav class="abas categorias" id="categorias"></nav>
+      <nav class="categorias" id="categorias" aria-label="Categorias do cardápio"></nav>
       <div class="conteudo" id="listaProdutos"></div>
 
-      <!-- Rodapé com o acesso discreto ao Portal da equipe -->
+      <!-- Rodapé: só o crédito de quem desenvolveu e o acesso discreto ao Portal
+           (nome, horário e telefone da loja ficam no cartão da loja, no topo) -->
       <footer class="rodape-loja">
-        <div class="pilha" style="gap:4px">
-          <span class="forte" id="rodapeNome"></span>
-          <span class="pequeno suave" id="rodapeEndereco"></span>
-          <span class="pequeno suave" id="rodapeHorario"></span>
-        </div>
         <div class="entre rodape-loja__base">
-          <span class="pequeno fraco">Pedidos com Fomito</span>
+          <span class="rodape-loja__credito"><span>Desenvolvido pela <strong>equipe Santana</strong></span><span class="rodape-loja__nomes">Lucas e Miguel</span></span>
           <a class="portal-link" href="../portal/"><i data-icone="cadeado" class="ic--sm"></i>Portal</a>
         </div>
       </footer>
@@ -118,6 +126,16 @@
       <div class="conteudo" id="acompanhamento"></div>
     </section>
 
+    <!-- ============ TELA 6: MEU PERFIL (ícone de usuário) ============ -->
+    <section class="tela" data-tela="perfil" hidden>
+      <header class="cabecalho">
+        <button class="btn-icone" id="voltarPerfil" aria-label="Voltar"><i data-icone="voltar"></i></button>
+        <h2 id="tituloPerfil">Meu perfil</h2>
+        <span class="cabecalho__espaco"></span>
+      </header>
+      <div class="conteudo perfil" id="perfil"></div>
+    </section>
+
   </main>
 
   <!-- Scripts: ícones → ilustrações → dados → utilitários → lógica desta tela -->
@@ -130,9 +148,12 @@
       "../compartilhado/js/ilustracoes.js",
       "../compartilhado/js/dados.js",
       "../compartilhado/js/utils.js",
+      "../compartilhado/js/tirar-da-obs.js",
+      "../compartilhado/js/selecao.js",
       "../compartilhado/js/clientes.js",
       "../compartilhado/js/comandas.js",
       "../compartilhado/js/pedidos.js",
+      "../compartilhado/js/avaliacoes.js",
       "cliente.js",
     ]);
   </script>

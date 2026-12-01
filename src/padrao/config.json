@@ -1,50 +1,123 @@
 {
- "marca": {
-  "nome": "Fomito",
-  "slogan": "Lanches na chapa desde 2012",
-  "logo": "",
-  "corPrincipal": "#4B2B8F",
-  "corDestaque": "#FF8A00",
-  "fonteTitulo": "Nunito",
-  "fonteTexto": "Inter"
- },
- "whatsapp": {
-  "apiUrl": "",
-  "apiKey": "",
-  "instancia": "fomito",
-  "conectado": false,
-  "numero": "",
-  "modelos": {
-   "recebido": {
+  "marca": {
+    "nome": "Fomito",
+    "slogan": "Lanches na chapa desde 2012",
+    "logo": "",
+    "corPrincipal": "#4B2B8F",
+    "corDestaque": "#FF8A00",
+    "fonteTitulo": "Nunito",
+    "fonteTexto": "Inter"
+  },
+  "whatsapp": {
+    "apiUrl": "",
+    "apiKey": "",
+    "instancia": "fomito",
+    "conectado": false,
+    "numero": "",
+    "modelos": {
+      "recebido": {
+        "ativo": true,
+        "titulo": "Pedido recebido",
+        "texto": "Olá, {nome}! Recebemos seu pedido #{pedido} na {loja}. Total: {total}. Já vamos começar o preparo."
+      },
+      "preparo": {
+        "ativo": true,
+        "titulo": "Em preparo (entrega)",
+        "texto": "{nome}, seu pedido #{pedido} já está na chapa! 🔥 Previsão de entrega: {previsao}."
+      },
+      "saiu": {
+        "ativo": true,
+        "titulo": "Saiu para entrega",
+        "texto": "Boa notícia, {nome}! Seu pedido #{pedido} saiu para entrega e chega em breve. 🛵 Pagamento na entrega: {pagamento}."
+      },
+      "entregue": {
+        "ativo": true,
+        "titulo": "Entregue",
+        "texto": "Pedido #{pedido} entregue. Obrigado pela preferência, {nome}! Bom apetite. 😋"
+      },
+      "preparo_balcao": {
+        "ativo": true,
+        "titulo": "Em preparo (retirada)",
+        "texto": "{nome}, seu pedido #{pedido} já está sendo preparado! 🔥 Avisamos aqui assim que ficar pronto para retirar."
+      },
+      "pronto_balcao": {
+        "ativo": true,
+        "titulo": "Pronto para retirar",
+        "texto": "{nome}, seu pedido #{pedido} está pronto! 🎉 Pode vir retirar no balcão da {loja} ({endereco}). Total: {total}."
+      },
+      "retirado": {
+        "ativo": true,
+        "titulo": "Retirado",
+        "texto": "Pedido #{pedido} retirado. Obrigado pela preferência, {nome}! Bom apetite. 😋"
+      },
+      "avaliar": {
+        "ativo": true,
+        "titulo": "Convite para avaliar (vai junto com Entregue, Retirado e Mesa fechada)",
+        "texto": "⭐ *Como foi o seu pedido?*\nSua opinião é muito importante para a gente. Leva menos de 1 minuto: toque no link, entre na sua conta, dê as estrelas e conte o que achou do lanche.\n\n👉 {link}"
+      },
+      "cancelado": {
+        "ativo": true,
+        "titulo": "Pedido cancelado",
+        "texto": "Oi, {nome}, tudo bem? Seu pedido #{pedido} na {loja} foi cancelado. Motivo: {motivo}. Pedimos desculpas! Qualquer dúvida, é só responder aqui."
+      },
+      "mesa_recebido": {
+        "ativo": true,
+        "titulo": "Mesa: pedido recebido",
+        "texto": "Olá, {nome}! Recebemos seu pedido na {mesa} da {loja}. Já vai para a cozinha. 🍔"
+      },
+      "mesa_preparo": {
+        "ativo": true,
+        "titulo": "Mesa: em preparo",
+        "texto": "{nome}, seu pedido da {mesa} já está sendo preparado! 🔥"
+      },
+      "mesa_pronto": {
+        "ativo": true,
+        "titulo": "Mesa: pronto",
+        "texto": "{nome}, seu pedido está pronto e já está indo para a {mesa}! 😋"
+      },
+      "mesa_fechada": {
+        "ativo": true,
+        "titulo": "Mesa: conta fechada",
+        "texto": "Conta da {mesa} fechada: {total}. Obrigado pela visita, {nome}! Volte sempre. 💛"
+      },
+      "convenio_pago": {
+        "ativo": true,
+        "titulo": "Convênio: pagamento recebido",
+        "texto": "Olá, {nome}! Recebemos o pagamento do seu convênio na {loja}. Guarde este comprovante:\n\n{comprovante}\n\nObrigado pela preferência! 💛"
+      }
+    }
+  },
+  "impressao": {
+    "aoAceitar": true,
+    "vias": 1,
+    "largura": "80mm",
+    "rodape": "Obrigado pela preferência!",
+    "modelo": {
+      "topo": null,
+      "fim": null,
+      "mostrar": {
+        "telefoneCliente": true,
+        "enderecoCliente": true,
+        "observacoes": true
+      }
+    }
+  },
+  "som": {
     "ativo": true,
-    "titulo": "Pedido recebido",
-    "texto": "Olá, {nome}! Recebemos seu pedido #{pedido} na {loja}. Total: {total}. Já vamos começar o preparo."
-   },
-   "preparo": {
-    "ativo": true,
-    "titulo": "Em preparo",
-    "texto": "{nome}, seu pedido #{pedido} já está na chapa! 🔥 Previsão de entrega: {previsao}."
-   },
-   "saiu": {
-    "ativo": true,
-    "titulo": "Saiu para entrega",
-    "texto": "Boa notícia, {nome}! Seu pedido #{pedido} saiu para entrega e chega em breve. 🛵 Pagamento na entrega: {pagamento}."
-   },
-   "entregue": {
-    "ativo": true,
-    "titulo": "Entregue",
-    "texto": "Pedido #{pedido} entregue. Obrigado pela preferência, {nome}! Bom apetite. 😋"
-   }
+    "volume": 0.6
+  },
+  "clientes": {
+    "reativacao": {
+      "ativo": false,
+      "dias": 30,
+      "intervalo": 30,
+      "texto": "Oi, {nome}! Faz {dias} dias que você não pede na {loja} e a gente sentiu sua falta. 😊 Que tal matar a saudade hoje? É só pedir pelo nosso cardápio."
+    }
+  },
+  "estoque": {
+    "automatico": true
+  },
+  "caixa": {
+    "atendenteAjusta": false
   }
- },
- "impressao": {
-  "aoAceitar": true,
-  "vias": 1,
-  "largura": "80mm",
-  "rodape": "Obrigado pela preferência!"
- },
- "som": {
-  "ativo": true,
-  "volume": 0.6
- }
 }

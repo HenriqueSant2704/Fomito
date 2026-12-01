@@ -97,3 +97,316 @@ CREATE TABLE IF NOT EXISTS wa_auth (
   key   text PRIMARY KEY,
   value text NOT NULL
 );
+
+-- Convênio (compra para pagar depois): o cliente conveniado compra e a loja cobra no fechamento.
+-- O que ele deve sai dos pedidos e comandas pagos com "convenio"; os pagamentos recebidos ficam aqui.
+ALTER TABLE clientes ADD COLUMN IF NOT EXISTS convenio jsonb;
+CREATE TABLE IF NOT EXISTS convenio_pagamentos (
+  id        serial PRIMARY KEY,
+  telefone  text NOT NULL,
+  valor     numeric(10,2) NOT NULL,
+  forma     text NOT NULL,
+  por       text,
+  obs       text,
+  em        timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS convenio_pag_tel ON convenio_pagamentos (telefone);
+-- Ajuste 68: dinheiro entregue e troco (vão no comprovante do WhatsApp) e quando o comprovante foi enviado
+ALTER TABLE convenio_pagamentos ADD COLUMN IF NOT EXISTS recebido numeric(10,2);
+ALTER TABLE convenio_pagamentos ADD COLUMN IF NOT EXISTS troco numeric(10,2);
+ALTER TABLE convenio_pagamentos ADD COLUMN IF NOT EXISTS comprovante_em timestamptz;
+-- Item 20 (desconto no recebimento): ao acertar o convênio, a loja pode dar o que faltou de desconto
+-- (quita a conta) em vez de deixar em aberto. O desconto baixa o que o cliente deve, mas não é dinheiro no caixa.
+ALTER TABLE convenio_pagamentos ADD COLUMN IF NOT EXISTS desconto numeric(10,2);
+ALTER TABLE convenio_pagamentos ADD COLUMN IF NOT EXISTS motivo_desconto text;
+
+-- Gestão de clientes: quando a loja mandou a mensagem de "sentimos sua falta" (para não repetir)
+ALTER TABLE clientes ADD COLUMN IF NOT EXISTS contato jsonb;
+CREATE INDEX IF NOT EXISTS pedidos_telefone ON pedidos (telefone);
+
+-- Senha do cliente do cardápio (ajuste 72): entra com celular + senha (criptografada, bcrypt)
+ALTER TABLE clientes ADD COLUMN IF NOT EXISTS senha_hash text;
+-- Senhas erradas seguidas do cliente (5 travam 15 min): no banco, para reiniciar o servidor não zerar a contagem
+ALTER TABLE clientes ADD COLUMN IF NOT EXISTS erros_senha jsonb;
+
+-- Palavra-chave da comanda (ajuste 65): as comandas que já estavam abertas ganham uma palavra
+UPDATE comandas SET dados = dados || jsonb_build_object('palavra', (ARRAY['fome','lanche','comida','sabor','queijo','batata','molho','chapa','brasa','doce','suco','milho','pipoca','festa','amigo','feliz'])[1 + floor(random() * 16)::int])
+ WHERE aberta AND NOT (dados ? 'palavra');
+-- Quem abriu cada comanda aberta (cliente pelo QR ou equipe): garçom e atendente precisam da palavra nas do cliente
+UPDATE comandas SET dados = dados || jsonb_build_object('abertaPor', CASE WHEN dados->'rodadas'->0->>'por' = 'qr' THEN 'qr' ELSE 'equipe' END)
+ WHERE aberta AND NOT (dados ? 'abertaPor');
+
+-- Avaliações dos pedidos (ajuste 74): uma por pedido, depois de entregue ou retirado.
+-- itens: [{ id, nome, nota }] (nota do produto é opcional; sem ela vale a nota do pedido).
+-- oculta: o administrador tirou o comentário do cardápio (continua no painel).
+CREATE TABLE IF NOT EXISTS avaliacoes (
+  pedido      int PRIMARY KEY,
+  telefone    text,
+  nome        text,
+  nota        smallint NOT NULL CHECK (nota BETWEEN 1 AND 5),
+  comentario  text NOT NULL DEFAULT '',
+  itens       jsonb NOT NULL DEFAULT '[]',
+  oculta      boolean NOT NULL DEFAULT false,
+  criado_em   timestamptz NOT NULL DEFAULT now(),
+  editada_em  timestamptz
+);
+CREATE INDEX IF NOT EXISTS avaliacoes_criado ON avaliacoes (criado_em DESC);
+-- Ajuste 81: a comanda da mesa também é avaliada (uma avaliação por pessoa da mesa, pelo celular).
+-- A chave vira um id próprio: pedido (entrega/balcão) OU comanda (número da comanda paga).
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'avaliacoes' AND column_name = 'id') THEN
+    ALTER TABLE avaliacoes DROP CONSTRAINT IF EXISTS avaliacoes_pkey;
+    ALTER TABLE avaliacoes ADD COLUMN id serial PRIMARY KEY;
+    ALTER TABLE avaliacoes ALTER COLUMN pedido DROP NOT NULL;
+    ALTER TABLE avaliacoes ADD COLUMN IF NOT EXISTS comanda int;
+  END IF;
+END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS avaliacoes_do_pedido ON avaliacoes (pedido) WHERE pedido IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS avaliacoes_da_comanda ON avaliacoes (comanda, telefone) WHERE comanda IS NOT NULL;
+
+-- ==========================================================================
+-- ESTOQUE (ajuste 80): itens, movimentações, fornecedores e compras.
+-- Quantidades sempre na unidade do item: gramas (g), mililitros (ml) ou unidades (un).
+-- A compra pode vir em kg, litro, caixa ou pacote: o servidor converte antes de gravar.
+-- ==========================================================================
+CREATE TABLE IF NOT EXISTS estoque_itens (
+  id           serial PRIMARY KEY,
+  nome         text NOT NULL,
+  unidade      text NOT NULL CHECK (unidade IN ('g', 'ml', 'un')),
+  tipo         text NOT NULL DEFAULT 'ingrediente' CHECK (tipo IN ('ingrediente', 'revenda', 'uso')),
+  atual        numeric(14,3) NOT NULL DEFAULT 0,
+  minimo       numeric(14,3) NOT NULL DEFAULT 0,
+  custo        numeric(14,6) NOT NULL DEFAULT 0, -- custo médio por g, ml ou un
+  preco_venda  numeric(10,2),                     -- revenda (refri, bala): preço na venda rápida
+  ativo        boolean NOT NULL DEFAULT true,
+  codigos      jsonb NOT NULL DEFAULT '[]',       -- produto do fornecedor na nota: [{ cnpj, cprod, unidade, fator }]
+  criado_em    timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS estoque_itens_nome ON estoque_itens (lower(nome)) WHERE ativo;
+-- Ajuste 82: tipo "uso" = embalagem, óleo, ketchup... sai à mão (botão Dar saída), nunca pela ficha
+ALTER TABLE estoque_itens DROP CONSTRAINT IF EXISTS estoque_itens_tipo_check;
+ALTER TABLE estoque_itens ADD CONSTRAINT estoque_itens_tipo_check CHECK (tipo IN ('ingrediente', 'revenda', 'uso'));
+
+-- Cada entrada ou saída. qtd: positivo entra, negativo sai. saldo: como ficou depois.
+-- tipo: compra · baixa (pedido no preparo) · devolucao (pedido cancelado) · venda (venda rápida)
+--       · contagem (diferença da contagem) · perda · entrada · saida (ajuste manual)
+CREATE TABLE IF NOT EXISTS estoque_movimentos (
+  id      serial PRIMARY KEY,
+  item    int NOT NULL REFERENCES estoque_itens(id),
+  tipo    text NOT NULL,
+  qtd     numeric(14,3) NOT NULL,
+  saldo   numeric(14,3) NOT NULL,
+  custo   numeric(14,6),
+  ref     text NOT NULL DEFAULT '',
+  origem  jsonb NOT NULL DEFAULT '{}',
+  por     text,
+  em      timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS estoque_mov_em ON estoque_movimentos (em DESC);
+CREATE INDEX IF NOT EXISTS estoque_mov_item ON estoque_movimentos (item, em DESC);
+
+CREATE TABLE IF NOT EXISTS fornecedores (
+  id         serial PRIMARY KEY,
+  nome       text NOT NULL,
+  fantasia   text NOT NULL DEFAULT '',
+  cnpj       text,
+  telefone   text NOT NULL DEFAULT '',
+  email      text NOT NULL DEFAULT '',
+  endereco   text NOT NULL DEFAULT '',
+  obs        text NOT NULL DEFAULT '',
+  ativo      boolean NOT NULL DEFAULT true,
+  criado_em  timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS fornecedores_cnpj ON fornecedores (cnpj) WHERE cnpj IS NOT NULL AND cnpj <> '';
+
+-- Compras (entrada de mercadoria): manual ou pela nota fiscal (XML da NF-e).
+-- itens: [{ item, nome, qtd, unidade, fator, base, valorUnit, total }] (base = quanto entrou em g, ml ou un)
+CREATE TABLE IF NOT EXISTS compras (
+  id          serial PRIMARY KEY,
+  fornecedor  int REFERENCES fornecedores(id),
+  numero      text NOT NULL DEFAULT '',
+  chave       text,
+  data        date NOT NULL DEFAULT CURRENT_DATE,
+  total       numeric(12,2) NOT NULL DEFAULT 0,
+  itens       jsonb NOT NULL DEFAULT '[]',
+  origem      text NOT NULL DEFAULT 'manual',
+  obs         text NOT NULL DEFAULT '',
+  por         text,
+  cancelada   jsonb,
+  em          timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS compras_chave ON compras (chave) WHERE chave IS NOT NULL AND cancelada IS NULL;
+CREATE INDEX IF NOT EXISTS compras_em ON compras (em DESC);
+
+-- ==========================================================================
+-- CAIXA NOVO (plano do Lucas, fase 1, 01/12/2026)
+-- Cada lugar que guarda dinheiro é um CAIXA com saldo próprio (gaveta, cofre, conta Pix/banco,
+-- maquininha, bolsa de cada motoboy). Toda entrada e saída é um MOVIMENTO: ele é a única fonte do saldo.
+-- Dinheiro em CENTAVOS (bigint), nunca com vírgula. Nada é apagado: o errado é cancelado, com motivo.
+-- A tabela antiga "caixas" (o caixa do dia num JSON) continua até a fase 2 (a troca).
+-- ==========================================================================
+CREATE TABLE IF NOT EXISTS caixa_contas (
+  id               serial PRIMARY KEY,
+  nome             text NOT NULL,
+  tipo             text NOT NULL CHECK (tipo IN ('dinheiro_fisico','conta_bancaria','carteira_digital','app_delivery','entregador','outro')),
+  controla_sessao  boolean NOT NULL DEFAULT false,   -- abre e fecha (gaveta, bolsa)
+  permite_negativo boolean NOT NULL DEFAULT false,
+  atendente        boolean NOT NULL DEFAULT false,   -- o atendente vê e lança neste caixa
+  saldo            bigint  NOT NULL DEFAULT 0,       -- guardado para ler rápido; sempre = soma dos movimentos ativos
+  papel            text,                              -- gaveta | cofre | banco | maquininha | bolsa: o sistema manda as vendas por ele
+  pessoa           text,                              -- dono da bolsa (motoboy ou garçom)
+  responsavel      text NOT NULL DEFAULT '',
+  obs              text NOT NULL DEFAULT '',
+  ativo            boolean NOT NULL DEFAULT true,
+  ordem            int NOT NULL DEFAULT 100,
+  criado_em        timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS caixa_contas_nome ON caixa_contas (lower(nome));
+CREATE UNIQUE INDEX IF NOT EXISTS caixa_contas_papel ON caixa_contas (papel) WHERE papel IN ('gaveta','cofre','banco','maquininha');
+
+-- Sessão (abertura e fechamento) dos caixas que controlam sessão. Só UMA aberta por caixa.
+CREATE TABLE IF NOT EXISTS caixa_sessoes (
+  id          serial PRIMARY KEY,
+  caixa       int NOT NULL REFERENCES caixa_contas(id),
+  aberta      boolean NOT NULL DEFAULT true,
+  aberta_em   timestamptz NOT NULL DEFAULT now(),
+  aberta_por  text,
+  fechada_em  timestamptz,
+  fechada_por text,
+  esperado    bigint,
+  contado     bigint,
+  diferenca   bigint,
+  dados       jsonb NOT NULL DEFAULT '{}'   -- abertura (esperado/contado/motivo), cédulas, maquininha, dias juntados, versões das revisões
+);
+CREATE UNIQUE INDEX IF NOT EXISTS caixa_sessoes_uma_aberta ON caixa_sessoes (caixa) WHERE aberta;
+
+-- Categorias (plano de contas). As de "codigo" o sistema usa sozinho; as "travadas" nem se editam.
+CREATE TABLE IF NOT EXISTS caixa_categorias (
+  id        serial PRIMARY KEY,
+  grupo     text NOT NULL,
+  nome      text NOT NULL,
+  direcao   text NOT NULL CHECK (direcao IN ('entrada','saida','ambas')),
+  codigo    text UNIQUE,
+  travada   boolean NOT NULL DEFAULT false,
+  ativo     boolean NOT NULL DEFAULT true,
+  ordem     int NOT NULL DEFAULT 100
+);
+CREATE UNIQUE INDEX IF NOT EXISTS caixa_categorias_nome ON caixa_categorias (lower(nome), direcao);
+
+-- Repasse entre caixas (sangria, suprimento, depósito): uma operação, dois movimentos ligados.
+CREATE TABLE IF NOT EXISTS caixa_repasses (
+  id         serial PRIMARY KEY,
+  origem     int NOT NULL REFERENCES caixa_contas(id),
+  destino    int NOT NULL REFERENCES caixa_contas(id),
+  valor      bigint NOT NULL CHECK (valor > 0),
+  data       date NOT NULL,
+  descricao  text NOT NULL DEFAULT '',
+  usuario    text,
+  status     text NOT NULL DEFAULT 'ativo' CHECK (status IN ('ativo','cancelado')),
+  criado_em  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS caixa_movimentos (
+  id         bigserial PRIMARY KEY,
+  caixa      int NOT NULL REFERENCES caixa_contas(id),
+  sessao     int REFERENCES caixa_sessoes(id),
+  direcao    text NOT NULL CHECK (direcao IN ('entrada','saida')),
+  origem     text NOT NULL CHECK (origem IN ('manual','venda','repasse','ajuste_abertura','ajuste_fechamento','saldo_inicial','estorno')),
+  valor      bigint NOT NULL CHECK (valor > 0),
+  data       date NOT NULL,                      -- a data do caixa: é a dos filtros e relatórios
+  criado_em  timestamptz NOT NULL DEFAULT now(),
+  categoria  int REFERENCES caixa_categorias(id),
+  forma      text,
+  descricao  text NOT NULL DEFAULT '',
+  pedido     int,
+  comanda    int,
+  repasse    int REFERENCES caixa_repasses(id),
+  substitui  bigint REFERENCES caixa_movimentos(id), -- correção: este movimento entrou no lugar daquele (cancelado)
+  detalhes   jsonb,                              -- desconto e motivo, itens da venda rápida...
+  status     text NOT NULL DEFAULT 'ativo' CHECK (status IN ('ativo','cancelado')),
+  cancelado  jsonb,                              -- { em, por, motivo }
+  usuario    text,
+  chave      text UNIQUE                         -- uma por envio da tela: clique duplo não lança duas vezes
+);
+CREATE INDEX IF NOT EXISTS caixa_mov_caixa_data ON caixa_movimentos (caixa, data, id);
+CREATE INDEX IF NOT EXISTS caixa_mov_data ON caixa_movimentos (data, id);
+CREATE INDEX IF NOT EXISTS caixa_mov_pedido ON caixa_movimentos (pedido) WHERE pedido IS NOT NULL;
+CREATE INDEX IF NOT EXISTS caixa_mov_repasse ON caixa_movimentos (repasse) WHERE repasse IS NOT NULL;
+
+-- Auditoria: quem fez o quê, quando, o antes e o depois. Só recebe linhas, nunca apaga.
+CREATE TABLE IF NOT EXISTS caixa_auditoria (
+  id       bigserial PRIMARY KEY,
+  em       timestamptz NOT NULL DEFAULT now(),
+  por      text,
+  acao     text NOT NULL,
+  alvo     text NOT NULL,          -- conta | categoria | movimento | sessao | repasse
+  alvo_id  text,
+  antes    jsonb,
+  depois   jsonb,
+  motivo   text
+);
+CREATE INDEX IF NOT EXISTS caixa_auditoria_alvo ON caixa_auditoria (alvo, alvo_id);
+
+-- CAIXA NOVO, fase 2 (a troca): bolsas dos motoboys e garçons viram caixas (papel 'bolsa').
+-- pessoa_tipo: motoboy | garcom. Uma bolsa por pessoa.
+ALTER TABLE caixa_contas ADD COLUMN IF NOT EXISTS pessoa_tipo text;
+CREATE UNIQUE INDEX IF NOT EXISTS caixa_contas_bolsa ON caixa_contas (pessoa_tipo, lower(pessoa)) WHERE papel = 'bolsa';
+CREATE UNIQUE INDEX IF NOT EXISTS caixa_contas_historico ON caixa_contas (papel) WHERE papel = 'historico';
+CREATE INDEX IF NOT EXISTS caixa_mov_sessao ON caixa_movimentos (sessao) WHERE sessao IS NOT NULL;
+CREATE INDEX IF NOT EXISTS caixa_mov_ref ON caixa_movimentos ((detalhes->>'turno'), (detalhes->>'ref')) WHERE detalhes ? 'ref';
+-- Marcos que rodam uma vez só (ex.: a migração dos fechamentos antigos)
+CREATE TABLE IF NOT EXISTS caixa_marcos (
+  nome   text PRIMARY KEY,
+  em     timestamptz NOT NULL DEFAULT now(),
+  dados  jsonb NOT NULL DEFAULT '{}'
+);
+
+-- CAIXA NOVO, fase 3: trava do mês. Mês travado não recebe lançamento, cancelamento, edição nem revisão
+-- com data dentro dele. Só o administrador trava e destrava (destravar pede motivo). Tudo fica na auditoria.
+CREATE TABLE IF NOT EXISTS caixa_meses (
+  mes      text PRIMARY KEY CHECK (mes ~ '^\d{4}-\d{2}$'),   -- AAAA-MM
+  travado  boolean NOT NULL DEFAULT true,
+  em       timestamptz NOT NULL DEFAULT now(),
+  por      text,
+  motivo   text
+);
+
+-- CAIXA NOVO, fase 4: comprovantes (foto ou PDF) dos lançamentos e repasses.
+-- Ligado ao movimento ou ao repasse (os dois lados do repasse mostram o mesmo comprovante).
+-- Nada é apagado: tirar um comprovante só marca 'removido', com quem, quando e o motivo.
+CREATE TABLE IF NOT EXISTS caixa_anexos (
+  id         bigserial PRIMARY KEY,
+  movimento  bigint REFERENCES caixa_movimentos(id),
+  repasse    int REFERENCES caixa_repasses(id),
+  tipo       text NOT NULL,                     -- image/jpeg | image/png | image/webp | application/pdf
+  nome       text NOT NULL DEFAULT '',
+  tamanho    int NOT NULL,
+  dados      bytea NOT NULL,
+  por        text,
+  em         timestamptz NOT NULL DEFAULT now(),
+  status     text NOT NULL DEFAULT 'ativo' CHECK (status IN ('ativo','removido')),
+  removido   jsonb,                             -- { em, por, motivo }
+  CHECK (movimento IS NOT NULL OR repasse IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS caixa_anexos_mov ON caixa_anexos (movimento) WHERE movimento IS NOT NULL;
+CREATE INDEX IF NOT EXISTS caixa_anexos_rep ON caixa_anexos (repasse) WHERE repasse IS NOT NULL;
+-- Caixa que pede a foto do comprovante nas saídas lançadas à mão (e nos repasses que saem dele)
+ALTER TABLE caixa_contas ADD COLUMN IF NOT EXISTS exige_comprovante boolean NOT NULL DEFAULT false;
+
+-- CAIXAS DO RESTAURANTE (01/12): cada restaurante cria os caixas dele e quem recebe escolhe o caixa.
+--   recebe   = o que o caixa aceita num recebimento: dinheiro, cartao (crédito e débito), pix. Vazio = só repasses e lançamentos.
+--   usuarios = quem da equipe usa o caixa (nome da pessoa): é o caixa que já vem marcado quando ela recebe.
+--   destino_outros = no fechamento, o cartão e o Pix que entraram vão para este caixa (ex.: a conta do banco). Vazio = ficam.
+ALTER TABLE caixa_contas ADD COLUMN IF NOT EXISTS recebe text[] NOT NULL DEFAULT '{}';
+ALTER TABLE caixa_contas ADD COLUMN IF NOT EXISTS usuarios text[] NOT NULL DEFAULT '{}';
+ALTER TABLE caixa_contas ADD COLUMN IF NOT EXISTS destino_outros int REFERENCES caixa_contas(id) ON DELETE SET NULL;
+
+-- AJUSTE DA DIFERENÇA (01/12): faltou ou sobrou no fechamento → o ajuste (entrada ou saída) faz o caixa voltar a bater,
+-- sem apagar a diferença registrada. Origem nova 'ajuste_diferenca' (src/caixa/ajustes.js).
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'caixa_movimentos_origem_check' AND pg_get_constraintdef(oid) LIKE '%ajuste_diferenca%') THEN
+    ALTER TABLE caixa_movimentos DROP CONSTRAINT IF EXISTS caixa_movimentos_origem_check;
+    ALTER TABLE caixa_movimentos ADD CONSTRAINT caixa_movimentos_origem_check
+      CHECK (origem IN ('manual','venda','repasse','ajuste_abertura','ajuste_fechamento','saldo_inicial','estorno','ajuste_diferenca'));
+  END IF;
+END $$;

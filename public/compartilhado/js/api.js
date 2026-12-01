@@ -15,6 +15,10 @@
 window.Fomito = window.Fomito || {};
 
 (() => {
+  /* Cardápio do cliente (não é painel, garçom, motoboy nem portal). Vai em cada chamada como "X-Tela: cliente":
+     com a equipe logada no mesmo navegador, o pedido feito pelo cardápio continua sendo do CLIENTE */
+  const telaDoCliente = !["painel", "garcom", "motoboy", "portal"].includes(location.pathname.split("/").filter(Boolean)[0]);
+
   /* Cada aparelho do cliente ganha um identificador próprio (fica só nele).
      Assim ele vê os próprios pedidos e a comanda da mesa, e mais ninguém. */
   let dispositivo = "";
@@ -24,23 +28,59 @@ window.Fomito = window.Fomito || {};
   } catch { dispositivo = crypto.randomUUID ? crypto.randomUUID() : `d${Date.now()}${String(Math.random()).slice(2, 10)}`; }
 
   /* Código da mesa vindo do QR Code (?m=abc123) */
-  const codigoMesa = new URLSearchParams(location.search).get("m") || "";
+  /* Fica lembrado por 6 horas: se o cliente recarregar ou abrir sem o ?m=, continua na mesma mesa.
+     Quando a comanda dele é fechada, o celular esquece a mesa na hora (Fomito.esquecerMesa). */
+  let codigoMesa = (() => {
+    const daUrl = new URLSearchParams(location.search).get("m") || "";
+    try {
+      if (daUrl) { localStorage.setItem("fomito.mesaQR", JSON.stringify({ codigo: daUrl, em: Date.now() })); return daUrl; }
+      const salvo = JSON.parse(localStorage.getItem("fomito.mesaQR"));
+      return salvo && Date.now() - salvo.em < 6 * 3600 * 1000 ? salvo.codigo : "";
+    } catch { return daUrl; }
+  })();
 
   Fomito.estado = {
-    sessao: null, versao: null, config: null, cardapio: null, mesaQR: null,
+    sessao: null, cliente: null, versao: null, config: null, cardapio: null, mesaQR: null,
     pedidos: [], comandas: { abertas: [], fechadas: [] }, caixa: { aberto: null, fechamentos: [] },
-    clientes: [], usuarios: [], mesas: [], relatorio: null,
+    clientes: [], usuarios: [], mesas: [], relatorio: null, estoque: [],
   };
   Fomito.codigoMesa = codigoMesa;
+  Fomito.esquecerMesa = () => {
+    codigoMesa = "";
+    Fomito.codigoMesa = "";
+    Fomito.estado.mesaQR = null;
+    try { localStorage.removeItem("fomito.mesaQR"); } catch { /* sem armazenamento */ }
+    /* Tira o ?m= do endereço: recarregar a página não volta para a mesa */
+    const url = new URL(location.href);
+    if (url.searchParams.has("m")) { url.searchParams.delete("m"); history.replaceState(null, "", url); }
+  };
 
   /** Chamada à API. Erro do servidor vira um Error com a mensagem para mostrar na tela. */
-  async function api(metodo, url, corpo) {
+  /* Envios (POST/PUT/DELETE) em andamento: o mesmo envio clicado de novo espera o primeiro,
+     em vez de ir duas vezes para o servidor (ex.: duplo clique em "Enviar no WhatsApp"). */
+  const emAndamento = new Map();
+  let ocupadas = 0;
+  const travar = () => { ocupadas++; document.body?.classList.add("ocupado"); };
+  const destravar = () => { if (--ocupadas === 0) document.body?.classList.remove("ocupado"); };
+
+  function api(metodo, url, corpo) {
+    if (metodo === "GET") return chamar(metodo, url, corpo);
+    const chave = `${metodo} ${url} ${corpo === undefined ? "" : JSON.stringify(corpo)}`;
+    if (emAndamento.has(chave)) return emAndamento.get(chave);
+    /* Enquanto o servidor não responde, os botões ficam travados (sem envio em dobro) */
+    travar();
+    const envio = chamar(metodo, url, corpo).finally(() => { emAndamento.delete(chave); destravar(); });
+    emAndamento.set(chave, envio);
+    return envio;
+  }
+
+  async function chamar(metodo, url, corpo) {
     let r;
     try {
       r = await fetch(`/api${url}`, {
         method: metodo,
         credentials: "same-origin",
-        headers: { "Content-Type": "application/json", "X-Dispositivo": dispositivo },
+        headers: { "Content-Type": "application/json", "X-Dispositivo": dispositivo, ...(telaDoCliente ? { "X-Tela": "cliente" } : {}) },
         body: corpo === undefined ? undefined : JSON.stringify(corpo),
       });
     } catch {
@@ -49,15 +89,24 @@ window.Fomito = window.Fomito || {};
     const dados = await r.json().catch(() => ({}));
     if (!r.ok) {
       if (r.status === 401 && Fomito.estado.sessao) setTimeout(() => location.replace("../portal/"), 1200);
-      throw Object.assign(new Error(dados.error || "Algo deu errado. Tente de novo."), { status: r.status });
+      throw Object.assign(new Error(dados.error || "Algo deu errado. Tente de novo."), { status: r.status, codigo: dados.codigo });
     }
     return dados;
   }
 
+  /* Texto digitado por clientes e pela equipe (nomes, endereços, observações) nunca vira código na tela:
+     tira "<" e ">" de tudo que vem dos pedidos, comandas, clientes e caixa (o servidor também não grava mais) */
+  const semTags = (v) => {
+    if (typeof v === "string") return v.includes("<") || v.includes(">") ? v.replace(/[<>]/g, "") : v;
+    if (Array.isArray(v)) { for (let i = 0; i < v.length; i++) v[i] = semTags(v[i]); return v; }
+    if (v && typeof v === "object") { for (const k of Object.keys(v)) v[k] = semTags(v[k]); return v; }
+    return v;
+  };
   let iniciado = false;
   function aplicar(novo) {
     const e = Fomito.estado;
-    ["sessao", "versao", "mesaQR", "pedidos", "comandas", "caixa", "clientes", "usuarios", "mesas", "relatorio"]
+    ["cliente", "pedidos", "comandas", "caixa", "clientes", "relatorio", "maisPedidos"].forEach((k) => { if (novo[k]) semTags(novo[k]); });
+    ["sessao", "cliente", "versao", "mesaQR", "pedidos", "comandas", "caixa", "clientes", "usuarios", "mesas", "relatorio", "maisPedidos", "loja", "estoque"]
       .forEach((k) => { if (k in novo) e[k] = novo[k]; });
     if (novo.config) e.config = novo.config;
     if (novo.cardapio) {
@@ -75,24 +124,42 @@ window.Fomito = window.Fomito || {};
   async function sincronizar() {
     const q = new URLSearchParams({ v: Fomito.estado.versao ?? "" });
     if (codigoMesa) q.set("m", codigoMesa);
+    if (telaDoCliente) q.set("tela", "cliente"); // cardápio: sempre a visão do cliente, mesmo com a equipe logada neste navegador
     aplicar(await api("GET", `/estado?${q}`));
+    if (iniciado) document.dispatchEvent(new CustomEvent("fomito:estado")); // as telas conferem o que mudou na hora
   }
+
+  /* Tempo real: o servidor avisa na hora quando algo muda (pedido novo, pronto, conta...).
+     Com o aviso ligado, a busca de 3 em 3 s vira só uma reserva (a cada 20 s). */
+  let avisoLigado = false;
+  let buscando = null;
+  const buscarJa = () => {
+    clearTimeout(buscando);
+    buscando = setTimeout(() => sincronizar().catch(() => {}), 40);
+  };
+  function ouvirServidor() {
+    if (!("EventSource" in window)) return;
+    const fonte = new EventSource("/api/eventos");
+    fonte.addEventListener("mudou", buscarJa);
+    fonte.onopen = () => { if (!avisoLigado) { avisoLigado = true; buscarJa(); } };
+    fonte.onerror = () => { avisoLigado = false; }; // o navegador reconecta sozinho
+  }
+  /* Voltou para a tela (desbloqueou o celular, trocou de aba): busca na hora */
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") buscarJa(); });
 
   /**
    * Faz uma ação no servidor e já atualiza o estado.
    * Enquanto espera, os botões ficam travados (evita pedido em dobro).
    * Se der erro, a mensagem aparece sozinha (veja "unhandledrejection" abaixo).
    */
-  let ocupadas = 0;
   async function acao(metodo, url, corpo) {
-    ocupadas++;
-    document.body.classList.add("ocupado");
+    travar();
     try {
       const resposta = await api(metodo, url, corpo);
       await sincronizar().catch(() => {});
       return resposta;
     } finally {
-      if (--ocupadas === 0) document.body.classList.remove("ocupado");
+      destravar();
     }
   }
 
@@ -229,7 +296,14 @@ window.Fomito = window.Fomito || {};
     Fomito.aplicarIcones?.();
     esconderCarregando();
     iniciado = true;
-    setInterval(() => sincronizar().catch(() => {}), 3000);
+    ouvirServidor();
+    let ultimaBusca = 0;
+    setInterval(() => {
+      const intervalo = avisoLigado ? 20000 : 3000; // reserva: se o aviso cair, volta a buscar de 3 em 3 s
+      if (Date.now() - ultimaBusca < intervalo) return;
+      ultimaBusca = Date.now();
+      sincronizar().catch(() => {});
+    }, 3000);
   }
 
   Fomito.api = api;

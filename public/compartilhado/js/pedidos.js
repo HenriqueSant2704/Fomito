@@ -24,7 +24,7 @@ window.Fomito = window.Fomito || {};
   const precoItem = ([id, qtd, extras = [], , preco]) => {
     if (preco != null) return preco * qtd;
     const p = Fomito.produto(id);
-    const adicionais = (Fomito.dados.adicionais[p.cat] || []).filter((a) => extras.includes(a.id));
+    const adicionais = Fomito.todosAdicionaisDo(p).filter((a) => extras.includes(a.id));
     return (p.preco + adicionais.reduce((s, a) => s + a.preco, 0)) * qtd;
   };
   const total = (p) => p.total ?? p.itens.reduce((s, item) => s + precoItem(item), 0) + (p.modo === "entrega" ? Fomito.dados.lanchonete.taxaEntrega : 0);
@@ -55,10 +55,11 @@ window.Fomito = window.Fomito || {};
   const criar = async (dados) => completar(await Fomito.acao("POST", "/pedidos", dados));
 
   /** Painel: aceitar → em preparo → pronto (e, no balcão, cliente retirou) */
-  const avancar = async (num) => completar(await Fomito.acao("POST", `/pedidos/${num}/avancar`));
+  /** Avança o pedido. No "Cliente retirou" do balcão vai junto o pagamento: { forma, recebido } */
+  const avancar = async (num, pagamento) => completar(await Fomito.acao("POST", `/pedidos/${num}/avancar`, pagamento));
 
-  /** Painel: cancela o pedido (fica registrado quem cancelou) */
-  const cancelar = (num) => Fomito.acao("POST", `/pedidos/${num}/cancelar`);
+  /** Painel: cancela o pedido com o motivo (vai para o cliente no WhatsApp; fica registrado quem cancelou) */
+  const cancelar = (num, motivo) => Fomito.acao("POST", `/pedidos/${num}/cancelar`, { motivo });
 
   /** O motoboy sai com um ou mais pedidos prontos */
   const sairParaEntrega = async (nums) => (await Fomito.acao("POST", "/pedidos/sair", { nums })).map(completar);
@@ -67,7 +68,7 @@ window.Fomito = window.Fomito || {};
    * O motoboy entregou e recebeu: o pedido vira concluído e o pagamento
    * entra no caixa com o valor recebido e o troco (calculado no servidor).
    */
-  const concluirEntrega = async (num, { forma, recebido }) => completar(await Fomito.acao("POST", `/pedidos/${num}/entregar`, { forma, recebido }));
+  const concluirEntrega = async (num, { forma, recebido, ajuste = null, caixa = null }) => completar(await Fomito.acao("POST", `/pedidos/${num}/entregar`, { forma, recebido, ajuste, caixa }));
 
   const STATUS = {
     novo:      { nome: "Novo", cor: "laranja", icone: "recebido" },
@@ -79,5 +80,5 @@ window.Fomito = window.Fomito || {};
   };
   const hora = (ts) => (ts ? new Date(ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "-");
 
-  Fomito.pedidos = { lista, doNumero, entregas, porBairro, criar, avancar, cancelar, sairParaEntrega, concluirEntrega, total, precoItem, qtdItens, textoEndereco, STATUS, hora };
+  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, avancar, cancelar, sairParaEntrega, concluirEntrega, total, precoItem, qtdItens, textoEndereco, STATUS, hora };
 })();

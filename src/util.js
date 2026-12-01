@@ -11,7 +11,12 @@ const numero = (v) => {
   return Number.isFinite(n) ? arred(n) : NaN;
 };
 
-const soDigitos = (texto) => String(texto || '').replace(/\D/g, '').slice(0, 11);
+/** Celular só com números, sem o 55 do Brasil: "+55 (11) 98888-7777" → "11988887777" */
+const soDigitos = (texto) => {
+  let d = String(texto || '').replace(/\D/g, '');
+  if (d.length >= 12 && d.startsWith('55')) d = d.slice(2);
+  return d.slice(0, 11);
+};
 const formatarTelefone = (texto) => {
   const d = soDigitos(texto);
   if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
@@ -19,7 +24,8 @@ const formatarTelefone = (texto) => {
 };
 
 /** Texto curto e sem espaços sobrando (protege o banco de textos enormes). */
-const texto = (v, max = 200) => String(v ?? '').trim().slice(0, max);
+/* Texto livre (nomes, endereços, observações): sem "<" e ">", para nunca virar código nas telas */
+const texto = (v, max = 200) => String(v ?? '').replace(/[<>]/g, '').trim().slice(0, max);
 
 /** Meia-noite de hoje no fuso da loja (TZ=America/Sao_Paulo). */
 const inicioDoDia = (diasAtras = 0) => {
@@ -46,4 +52,13 @@ function limitador(max, janelaMs) {
   };
 }
 
-module.exports = { erro, falhar, arred, numero, soDigitos, formatarTelefone, texto, inicioDoDia, dispositivoDe, limitador };
+/**
+ * Separa o número do fim do nome da rua (endereços antigos vinham juntos):
+ * "Rua das Flores, 120" → { rua: "Rua das Flores", numero: "120" }. Sem número no fim, devolve a rua inteira.
+ */
+function separarNumero(rua) {
+  const m = String(rua || '').trim().match(/^(.*?)[,\s]+(?:n[ºo°.]?\s*)?(\d+[A-Za-z]?(?:-\d+)?|s\/?n)\s*$/i);
+  return m && m[1].trim() ? { rua: m[1].trim().replace(/,$/, ''), numero: m[2] } : { rua: String(rua || '').trim(), numero: '' };
+}
+
+module.exports = { erro, falhar, arred, numero, soDigitos, formatarTelefone, texto, inicioDoDia, dispositivoDe, limitador, separarNumero };

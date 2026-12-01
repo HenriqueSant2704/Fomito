@@ -1,0 +1,54 @@
+// Banco para os testes automáticos do caixa.
+// Usa DATABASE_URL_TESTE (um Postgres SÓ de teste: as tabelas do caixa são apagadas e recriadas).
+// Sem a variável, os testes do banco são pulados.
+//   Ex.: DATABASE_URL_TESTE=postgres://postgres:pg@localhost/fomito_teste npm test
+const fs = require('fs');
+const path = require('path');
+
+const URL_TESTE = process.env.DATABASE_URL_TESTE;
+if (URL_TESTE) process.env.DATABASE_URL = URL_TESTE;
+process.env.TZ ||= 'America/Sao_Paulo';
+process.env.JWT_SECRET ||= 'segredo-so-dos-testes-123';
+
+const TABELAS = ['caixa_anexos', 'caixa_meses', 'caixa_marcos', 'caixa_auditoria', 'caixa_movimentos', 'caixa_repasses', 'caixa_sessoes', 'caixa_categorias', 'caixa_contas'];
+
+/**
+ * Zera as tabelas do caixa novo e recria categorias e caixas.
+ *   lojaNova: true → como uma loja nova: só o "Caixa 1" (recebe tudo) e o "Cofre".
+ *   padrão       → os caixas como estavam no Teste antes dos caixas do restaurante: "Gaveta do balcão" (só dinheiro),
+ *                  Cofre, "Conta Pix / Banco" (Pix) e "Maquininha (a receber)" (cartão). Os testes das fases 1 a 5 usam este.
+ */
+async function zerar({ lojaNova = false } = {}) {
+  const db = require('../src/db');
+  await db.query(`DROP TABLE IF EXISTS ${TABELAS.join(', ')} CASCADE`);
+  /* Fase 2: os testes da loja (caixa do dia, pedidos, mesas) começam sem nada */
+  await db.query("DO $$ BEGIN IF to_regclass('caixas') IS NOT NULL THEN TRUNCATE caixas, pedidos, comandas, convenio_pagamentos RESTART IDENTITY; END IF; END $$");
+  await db.query(fs.readFileSync(path.join(__dirname, '..', 'src', 'schema.sql'), 'utf8'));
+  await require('../src/caixa').preparar();
+  if (!lojaNova) {
+    await db.query("UPDATE caixa_contas SET nome = 'Gaveta do balcão', recebe = '{dinheiro}' WHERE papel = 'gaveta'");
+    await db.query(`INSERT INTO caixa_contas (papel, nome, tipo, controla_sessao, atendente, recebe, ordem) VALUES
+      ('banco', 'Conta Pix / Banco', 'conta_bancaria', false, false, '{pix}', 3), ('maquininha', 'Maquininha (a receber)', 'carteira_digital', false, false, '{cartao}', 4)`);
+  }
+  return db;
+}
+
+/** Abre a gaveta (o caixa com papel "gaveta") com o contado em reais: o dia da loja abre junto */
+async function abrirGaveta(s, contado, { motivo = '', por = 'Ana', troco = null } = {}) {
+  const db = require('../src/db');
+  const { rows: [g] } = await db.query("SELECT id FROM caixa_contas WHERE papel = 'gaveta'");
+  const r = await s.abrirCaixas({ caixas: [{ id: g.id, contado, motivo, troco }] }, por);
+  return { ...r, abertura: r.abertos[0].abertura };
+}
+
+/** Fecha a gaveta (contado em reais; os outros campos como na tela) */
+async function fecharGaveta(s, corpo, por = 'Ana') {
+  const db = require('../src/db');
+  const { rows: [g] } = await db.query("SELECT id FROM caixa_contas WHERE papel = 'gaveta'");
+  return s.fecharUmCaixa({ caixa: g.id, ...corpo }, por);
+}
+
+const ADMIN = { nome: 'Dono', perfil: 'admin' };
+const ATENDENTE = { nome: 'Ana', perfil: 'atendente' };
+
+module.exports = { URL_TESTE, zerar, abrirGaveta, fecharGaveta, ADMIN, ATENDENTE, pular: !URL_TESTE && 'Defina DATABASE_URL_TESTE para rodar os testes do caixa' };

@@ -2,7 +2,7 @@
 // Ficam numa linha da tabela "loja" e numa cópia em memória, atualizada a cada mudança.
 const crypto = require('crypto');
 const db = require('./db');
-const { falhar, texto, numero } = require('./util');
+const { falhar, texto, numero, separarNumero } = require('./util');
 
 const CONFIG_PADRAO = require('./padrao/config.json');
 const CARDAPIO_PADRAO = require('./padrao/cardapio.json');
@@ -24,8 +24,103 @@ async function carregar() {
     [CONFIG_PADRAO, CARDAPIO_PADRAO]);
   const { rows } = await db.query('SELECT config, cardapio, versao FROM loja WHERE id = 1');
   atual = { config: mesclar(CONFIG_PADRAO, rows[0].config), cardapio: mesclar(CARDAPIO_PADRAO, rows[0].cardapio), versao: rows[0].versao };
+  /* Adicionais avulsos (ajuste 34) foram desfeitos: some com o que tinha ficado salvo */
+  if (atual.cardapio.avulsos || atual.cardapio.produtos.some((p) => p.avulsos)) {
+    delete atual.cardapio.avulsos;
+    atual.cardapio.produtos.forEach((p) => delete p.avulsos);
+    await db.query("UPDATE loja SET cardapio = $1 WHERE id = 1", [atual.cardapio]);
+  }
+  /* Cardápio do primeiro restaurante cliente: entra uma vez só em cada banco (ver src/cargas/).
+     Com MODO_DEMO=1 (ambiente para apresentar o sistema a outros restaurantes) não roda:
+     fica o cardápio de exemplo do Fomito, com as ilustrações. */
+  if (process.env.MODO_DEMO === '1') {
+    console.log('✓ Modo demonstração: cardápio de exemplo do Fomito (sem carga de cliente)');
+  } else {
+    const carga = require('./cargas/grupo3irmaos').montar(atual.cardapio, atual.config);
+    if (carga) {
+      await gravar(carga);
+      console.log('✓ Cardápio do Grupo 3 Irmãos cadastrado (os produtos antigos ficaram em cardapio.arquivados)');
+    }
+    const fotos = require('./cargas/grupo3irmaos').montarV2(atual.cardapio);
+    if (fotos) {
+      await gravar(fotos);
+      console.log('✓ Grupo 3 Irmãos: fotos reais, promoção e vitrine ligada aos produtos');
+    }
+    const restantes = require('./cargas/grupo3irmaos').corrigirRecortes(atual.cardapio);
+    if (restantes) await gravar(restantes);
+    const novos = require('./cargas/grupo3irmaos').montarV4(atual.cardapio);
+    if (novos) {
+      await gravar(novos);
+      console.log('✓ Grupo 3 Irmãos: bebidas, Jantinha (com 1 espeto incluso) e Espetos cadastrados');
+    }
+    const fotosNovos = require('./cargas/grupo3irmaos').fotosV5(atual.cardapio);
+    if (fotosNovos) await gravar(fotosNovos);
+    const fotosMelhores = require('./cargas/grupo3irmaos').fotosV6(atual.cardapio);
+    if (fotosMelhores) await gravar(fotosMelhores);
+    const queijoCoalho = require('./cargas/grupo3irmaos').fotosV7(atual.cardapio);
+    if (queijoCoalho) await gravar(queijoCoalho);
+  }
+  /* Ajuste 83: estoque do 3 Irmãos montado pelo cardápio (uma vez; depois da migração da ficha abaixo) */
+  const comEstoque = process.env.MODO_DEMO !== '1' && estoqueLigado();
+  /* Estoque (ajuste 80): os ingredientes que eram só texto viram linhas da ficha técnica,
+     com a mesma etiqueta para o cliente, esperando ser ligadas a um item do estoque */
+  if (atual.cardapio.produtos.some((p) => !Array.isArray(p.ficha))) {
+    const produtos = atual.cardapio.produtos.map((p) => (Array.isArray(p.ficha) ? p : { ...p, ficha: (p.ingredientes || []).map((rotulo) => ({ item: null, qtd: null, rotulo, mostra: true, tira: true })) }));
+    await gravar({ cardapio: { ...atual.cardapio, produtos } });
+  }
+  if (comEstoque) {
+    const estoque3 = await require('./cargas/grupo3irmaos').estoqueV3(atual.cardapio, db);
+    if (estoque3) {
+      await gravar(estoque3);
+      console.log('✓ Grupo 3 Irmãos: itens do estoque cadastrados pelo cardápio e ligados aos produtos');
+    }
+  }
   await garantirMesas(atual.cardapio.lanchonete.mesas);
   return atual;
+}
+
+/* Módulo de estoque (ajuste 87): a Produção do cliente vai SEM estoque, que fica só no Teste (decisão do Miguel, 30/11).
+   ESTOQUE=1 liga e ESTOQUE=0 desliga em qualquer servidor. Sem a variável: liga no Teste (prontito.onrender.com)
+   e no computador de desenvolvimento; em qualquer outro serviço do Render (a Produção) fica desligado. */
+const estoqueLigado = () => (process.env.ESTOQUE
+  ? process.env.ESTOQUE === '1'
+  : !process.env.RENDER || process.env.RENDER_EXTERNAL_HOSTNAME === 'prontito.onrender.com');
+/* Baixa automática pela ficha: só com o módulo ligado e o modo Automático escolhido */
+const baixaAutomatica = () => estoqueLigado() && atual?.config?.estoque?.automatico === true;
+
+/* Ficha técnica de uma linha: item do estoque, quanto vai, a etiqueta que o cliente vê,
+   se aparece no cardápio e se o cliente pode tirar */
+function linhaFicha(l = {}) {
+  const item = Number.isInteger(Number(l.item)) && Number(l.item) > 0 ? Number(l.item) : null;
+  const qtd = Number(l.qtd) > 0 ? Math.round(Number(l.qtd) * 1000) / 1000 : null;
+  return { item, qtd, rotulo: texto(l.rotulo, 60), mostra: l.mostra !== false, tira: l.tira !== false };
+}
+
+/* Etiquetas do cliente pela ficha: as linhas que aparecem; "fixos" = as que ele não pode tirar (ajuste 82) */
+function etiquetasDaFicha(ficha) {
+  const mostra = ficha.filter((l) => l.mostra && l.rotulo);
+  return {
+    ingredientes: [...new Set(mostra.map((l) => l.rotulo))].slice(0, 30),
+    fixos: [...new Set(mostra.filter((l) => !l.tira).map((l) => l.rotulo))].slice(0, 30),
+  };
+}
+
+/* Adicional: o item do estoque que ele gasta (opcional). Ligado sem a quantidade ainda = não baixa até completar. */
+function adicionalLimpo(a = {}) {
+  const r = { ...a, id: texto(a.id, 40), nome: texto(a.nome, 50), preco: Math.max(0, numero(a.preco) || 0) };
+  const item = Number(a.item);
+  if (Number.isInteger(item) && item > 0) Object.assign(r, { item, qtd: Number(a.qtd) > 0 ? Math.round(Number(a.qtd) * 1000) / 1000 : null });
+  else { delete r.item; delete r.qtd; }
+  return r;
+}
+
+/* O cardápio para quem não é administrador: sem a ficha técnica (receita e gramas são do restaurante) */
+let publico = { versao: null, cardapio: null };
+function cardapioPublico() {
+  if (publico.versao === atual.versao) return publico.cardapio;
+  const adicionais = Object.fromEntries(Object.entries(atual.cardapio.adicionais || {}).map(([cat, lista]) => [cat, (lista || []).map(({ item: _i, qtd: _q, ...a }) => a)]));
+  publico = { versao: atual.versao, cardapio: { ...atual.cardapio, adicionais, produtos: atual.cardapio.produtos.map(({ ficha: _f, ...p }) => p) } };
+  return publico.cardapio;
 }
 
 const obter = () => atual;
@@ -73,11 +168,45 @@ async function salvarConfig(recebida) {
   config.whatsapp.numero = atual.config.whatsapp.numero;
   config.whatsapp.apiUrl = texto(config.whatsapp.apiUrl, 300).replace(/\/+$/, '');
   config.whatsapp.instancia = texto(config.whatsapp.instancia, 60).replace(/[^\w.-]/g, '');
+  /* Mensagem para clientes sumidos: dias entre 7 e 365; não repete para o mesmo cliente antes do intervalo */
+  const rv = config.clientes.reativacao;
+  rv.ativo = rv.ativo === true;
+  rv.dias = Math.min(365, Math.max(7, parseInt(rv.dias, 10) || 30));
+  rv.intervalo = Math.min(365, Math.max(7, parseInt(rv.intervalo, 10) || 30));
+  rv.texto = texto(rv.texto, 600) || CONFIG_PADRAO.clientes.reativacao.texto;
+  config.impressao.pedidoTeste = pedidoTesteLimpo(config.impressao.pedidoTeste);
+  /* Estoque (ajuste 84): false = saída manual (retirada do dia); true = baixa automática pela ficha técnica */
+  config.estoque = { automatico: config.estoque?.automatico === true };
+  /* Ajuste da diferença no fechamento: o administrador sempre faz; o atendente só se a loja ligar */
+  config.caixa = { ...(config.caixa || {}), atendenteAjusta: config.caixa?.atendenteAjusta === true };
   const cardapio = { ...atual.cardapio, lanchonete: { ...atual.cardapio.lanchonete, nome: m.nome, slogan: m.slogan } };
   return gravar({ config, cardapio });
 }
 
+/** Pedido de exemplo da prévia da notinha (Configurações > Impressora e som).
+    Só texto curto: serve para a prévia e o cupom de teste, nunca para a notinha de um pedido real. */
+function pedidoTesteLimpo(t) {
+  if (!t || typeof t !== 'object' || !Array.isArray(t.itens) || !t.itens.length) return null;
+  return {
+    num: texto(t.num, 10), modo: t.modo === 'retirada' ? 'retirada' : 'entrega',
+    cliente: texto(t.cliente, 60), telefone: texto(t.telefone, 30), endereco: texto(t.endereco, 200),
+    pag: texto(t.pag, 30), troco: texto(t.troco, 15), taxa: texto(t.taxa, 15), total: texto(t.total, 15),
+    itens: t.itens.slice(0, 30).map((i) => ({
+      qtd: texto(i?.qtd, 5), nome: texto(i?.nome, 80), adicionais: texto(i?.adicionais, 300), obs: texto(i?.obs, 200), valor: texto(i?.valor, 15),
+    })),
+  };
+}
+
 /** Marca a conexão do WhatsApp (chamado pelo servidor, quando a conexão abre ou cai). */
+/** Número de mesas do salão: cria o código do QR das mesas novas */
+async function definirMesas(qtd) {
+  const n = Math.min(200, Math.max(1, parseInt(qtd, 10) || 0));
+  if (!n) falhar(400, 'Número de mesas inválido.');
+  await garantirMesas(n);
+  const cardapio = { ...atual.cardapio, lanchonete: { ...atual.cardapio.lanchonete, mesas: n } };
+  return gravar({ cardapio });
+}
+
 /** Pausar ou voltar a receber pedidos (administrador ou atendente) */
 async function definirAberta(aberta) {
   const cardapio = { ...atual.cardapio, lanchonete: { ...atual.cardapio.lanchonete, aberta: !!aberta } };
@@ -91,10 +220,21 @@ async function marcarWhatsApp(conectado, numeroLoja = '') {
   return gravar({ config });
 }
 
+/* Se o cliente vai mesmo receber as etapas no WhatsApp: só com o WhatsApp da loja conectado e
+   pelo menos uma mensagem daquele tipo de pedido ligada. A tela de acompanhamento só promete o aviso quando é verdade. */
+const MODELOS_DO_TIPO = { entrega: ['recebido', 'preparo', 'saiu', 'entregue'], retirada: ['recebido', 'preparo_balcao', 'pronto_balcao', 'retirado'] };
+function avisosWhatsApp(config) {
+  const w = config.whatsapp || {};
+  const conectado = w.conectado === true || process.env.WHATSAPP_SIMULAR === '1';
+  return Object.fromEntries(Object.entries(MODELOS_DO_TIPO).map(([tipo, ids]) => [tipo, conectado && ids.some((id) => w.modelos?.[id]?.ativo)]));
+}
+
 /** O que as telas sem login (e garçom/motoboy) podem ver: sem a chave do WhatsApp. */
 function configPublica(config) {
   const { marca, impressao, som } = config;
-  return { marca, impressao, som };
+  /* O exemplo da prévia da notinha pode ter dados de um cliente de verdade ("Usar o último pedido real"): fica só com o administrador */
+  const { pedidoTeste: _exemplo, ...imp } = impressao || {};
+  return { marca, impressao: imp, som, estoque: { automatico: config.estoque?.automatico === true, ligado: estoqueLigado() }, caixa: { atendenteAjusta: config.caixa?.atendenteAjusta === true }, avisosWhatsApp: avisosWhatsApp(config) };
 }
 
 /* ---------- Cardápio ---------- */
@@ -104,18 +244,22 @@ async function salvarCardapio(recebido) {
   const l = c.lanchonete || {};
   const lanchonete = {
     ...atual.cardapio.lanchonete,
-    endereco: texto(l.endereco, 200),
+    /* Endereço da loja em partes (rua, número, bairro, cidade); o texto completo é montado aqui */
+    rua: texto(l.rua, 120), numero: texto(l.numero, 12), bairro: texto(l.bairro, 60), cidade: texto(l.cidade, 60),
+    endereco: l.rua ? [[texto(l.rua, 120), texto(l.numero, 12)].filter(Boolean).join(', '), texto(l.bairro, 60), texto(l.cidade, 60)].filter(Boolean).join(', ') : texto(l.endereco, 200),
     horario: texto(l.horario, 120),
     telefone: texto(l.telefone, 30),
     abre: texto(l.abre, 5),
     fecha: texto(l.fecha, 5),
+    dias: Array.isArray(l.dias) ? [...new Set(l.dias.map(Number))].filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : (atual.cardapio.lanchonete.dias || []),
+    mapa: /^https:\/\/[^\s"<>]+$/i.test(texto(l.mapa, 500)) ? texto(l.mapa, 500) : '', // link do Google Maps (opcional)
     tempoEntrega: texto(l.tempoEntrega, 30),
     taxaEntrega: Math.max(0, numero(l.taxaEntrega) || 0),
     mesas: Math.min(200, Math.max(0, parseInt(l.mesas, 10) || 0)),
     aberta: l.aberta !== false,
     vitrine: Array.isArray(l.vitrine) ? l.vitrine.slice(0, 12) : [],
   };
-  const produtos = c.produtos.map((p) => ({
+  const produtos = c.produtos.map(({ avulsos: _avulsos, ...p }) => ({ // "avulsos" saiu (ajuste 34 desfeito)
     ...p,
     id: Number(p.id),
     nome: texto(p.nome, 80),
@@ -123,12 +267,23 @@ async function salvarCardapio(recebido) {
     preco: Math.max(0, numero(p.preco) || 0),
     esgotado: !!p.esgotado,
     destaque: !!p.destaque,
-    ingredientes: (p.ingredientes || []).map((i) => texto(i, 60)).slice(0, 30),
+    /* Ficha técnica (ajuste 80); as etiquetas do cliente saem dela (as linhas que aparecem) */
+    ...(Array.isArray(p.ficha)
+      ? (() => { const ficha = p.ficha.slice(0, 40).map(linhaFicha).filter((l) => l.item || l.rotulo); return { ficha, ...etiquetasDaFicha(ficha) }; })()
+      : { ingredientes: (p.ingredientes || []).map((i) => texto(i, 60)).slice(0, 30) }),
     fotos: (p.fotos || []).slice(0, 10),
+    /* Adicionais da categoria que este produto não oferece */
+    adicionaisFora: (Array.isArray(p.adicionaisFora) ? p.adicionaisFora : []).map((x) => texto(x, 40)).slice(0, 60),
+    /* Escolha incluída no preço (ex.: 1 espeto na jantinha): uma categoria do cardápio, menos os tirados */
+    escolha: p.escolha && texto(p.escolha.cat, 40)
+      ? { titulo: texto(p.escolha.titulo, 60) || 'Escolha uma opção', cat: texto(p.escolha.cat, 40), fora: (Array.isArray(p.escolha.fora) ? p.escolha.fora : []).map(Number).filter(Number.isInteger).slice(0, 100) }
+      : null,
   }));
   if (new Set(produtos.map((p) => p.id)).size !== produtos.length || produtos.some((p) => !Number.isInteger(p.id))) falhar(400, 'Produtos com código repetido.');
   const formasPagamento = (c.formasPagamento || atual.cardapio.formasPagamento).map((f) => ({ ...f, ativa: f.ativa !== false }));
-  const cardapio = { ...atual.cardapio, ...c, lanchonete, produtos, formasPagamento };
+  const { avulsos: _semAvulsos, ...resto } = { ...atual.cardapio, ...c };
+  const adicionais = Object.fromEntries(Object.entries(resto.adicionais || {}).map(([cat, lista]) => [cat, (Array.isArray(lista) ? lista : []).map(adicionalLimpo)]));
+  const cardapio = { ...resto, adicionais, lanchonete, produtos, formasPagamento };
   await garantirMesas(lanchonete.mesas);
   return gravar({ cardapio });
 }
@@ -154,4 +309,38 @@ async function mesaDoCodigo(codigo) {
   return rows[0]?.numero || null;
 }
 
-module.exports = { carregar, obter, salvarConfig, salvarCardapio, definirAberta, marcarWhatsApp, configPublica, mesas, mesaDoCodigo, mesclar };
+/* ---------- Funcionamento: aberto agora? ----------
+   A loja fecha sozinha fora dos dias e do horário cadastrados (Configurações → Loja).
+   "Recebendo pedidos" desligado no painel pausa mesmo dentro do horário.
+   Horário que passa da meia-noite (ex.: 18:00 às 02:00) vale como o mesmo expediente. */
+const DIAS_NOME = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+const minutos = (hhmm) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+const horaTexto = (min) => `${Math.floor(min / 60)}h${min % 60 ? String(min % 60).padStart(2, '0') : ''}`;
+function funcionamento(l = atual?.cardapio?.lanchonete || {}, agora = new Date()) {
+  const abre = minutos(l.abre);
+  const fecha = minutos(l.fecha);
+  const dias = Array.isArray(l.dias) && l.dias.length ? l.dias.map(Number) : [0, 1, 2, 3, 4, 5, 6];
+  const pausada = l.aberta === false;
+  let noHorario = true;
+  let abreEm = '';
+  if (abre != null && fecha != null && abre !== fecha) {
+    const hoje = agora.getDay();
+    const t = agora.getHours() * 60 + agora.getMinutes();
+    const virada = fecha < abre; // fecha depois da meia-noite
+    noHorario = virada
+      ? (dias.includes(hoje) && t >= abre) || (dias.includes((hoje + 6) % 7) && t < fecha)
+      : dias.includes(hoje) && t >= abre && t < fecha;
+    if (!noHorario) {
+      /* Próxima abertura: hoje mais tarde ou o próximo dia de funcionamento */
+      for (let i = 0; i < 8; i++) {
+        const d = (hoje + i) % 7;
+        if (!dias.includes(d) || (i === 0 && t >= abre)) continue;
+        abreEm = `${i === 0 ? 'hoje' : i === 1 ? 'amanhã' : DIAS_NOME[d]} às ${horaTexto(abre)}`;
+        break;
+      }
+    }
+  }
+  return { aberta: !pausada && noHorario, pausada, foraDoHorario: !noHorario, abreEm };
+}
+
+module.exports = { estoqueLigado, baixaAutomatica, cardapioPublico, funcionamento, carregar, obter, salvarConfig, salvarCardapio, definirAberta, definirMesas, marcarWhatsApp, configPublica, mesas, mesaDoCodigo, mesclar };

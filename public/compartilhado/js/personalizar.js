@@ -1,0 +1,178 @@
+/* ==========================================================================
+   FOMITO · PERSONALIZAR ITEM (quem LANÇA o pedido: painel e garçom)
+   --------------------------------------------------------------------------
+   A mesma escolha que o cliente faz no cardápio, numa janela só:
+     • quantidade;
+     • tirar ingrediente (toque risca: "sem cebola");
+     • escolha incluída no preço, quando o produto tem (ex.: o espeto da jantinha: obrigatória);
+     • adicionais da categoria, com o preço;
+     • observação (escrever "sem cebola" também risca, igual ao cliente).
+
+   O pedido sendo lançado vira uma lista de LINHAS, como a sacola do cliente:
+     { id, qtd, extras: [ids dos adicionais], sem: [ingredientes tirados], obs, escolha?: id do incluso }
+   O mesmo lanche pode aparecer em duas linhas (ex.: 1 normal e 1 sem cebola).
+   Preço e "SEM ..." da cozinha quem confirma é o servidor (regras.js).
+   ========================================================================== */
+
+window.Fomito = window.Fomito || {};
+
+(() => {
+  const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  const ordenada = (l) => [...(l || [])].sort().join(",");
+
+  /* ---------- Linhas do pedido ---------- */
+  /** Linhas iguais (mesmo produto, adicionais, ingredientes tirados e observação) viram uma só */
+  const chave = (l) => `${l.id}|${ordenada(l.extras)}|${ordenada(l.sem)}|${String(l.obs || "").trim()}|${l.escolha || ""}`;
+  /** Sem nenhuma mudança: é o "Adicionar" rápido */
+  const simples = (l) => !(l.extras || []).length && !(l.sem || []).length && !String(l.obs || "").trim() && !l.escolha;
+  /** Produto com escolha obrigatória (ex.: jantinha + 1 espeto): o "Adicionar" rápido abre a janela */
+  const precisaEscolher = (p) => Fomito.temEscolha(p);
+  /** Preço de UMA unidade: produto + adicionais escolhidos */
+  const unitario = (l) => {
+    const p = Fomito.produto(l.id);
+    return p.preco + Fomito.todosAdicionaisDo(p).filter((a) => (l.extras || []).includes(a.id)).reduce((s, a) => s + a.preco, 0);
+  };
+  const preco = (l) => unitario(l) * l.qtd;
+
+  /** Põe a linha na lista: se já existe uma igual, soma a quantidade */
+  function juntar(linhas, nova) {
+    const igual = linhas.find((l) => chave(l) === chave(nova));
+    if (igual) igual.qtd = Math.min(99, igual.qtd + nova.qtd);
+    else linhas.push({ id: nova.id, qtd: nova.qtd, extras: [...(nova.extras || [])], sem: [...(nova.sem || [])], obs: String(nova.obs || "").trim(), ...(nova.escolha ? { escolha: nova.escolha } : {}) });
+    return linhas;
+  }
+
+  /** Muda a quantidade (passo +1/−1); com 0 a linha sai da lista */
+  function mudarQtd(linhas, i, passo) {
+    const l = linhas[i];
+    if (!l) return linhas;
+    l.qtd = Math.min(99, l.qtd + passo);
+    if (l.qtd <= 0) linhas.splice(i, 1);
+    return linhas;
+  }
+
+  /** Para mandar ao servidor (pedido do painel e comanda da mesa) */
+  const paraEnviar = (linhas) => linhas.filter((l) => l.qtd > 0).map(({ id, qtd, extras, sem, obs, escolha }) => ({ id, qtd, extras: extras || [], sem: sem || [], obs: obs || "", ...(escolha ? { escolha } : {}) }));
+
+  /* ---------- A janela ---------- */
+  /**
+   * Abre a janela de personalizar um produto.
+   *   id    → produto
+   *   atual → linha que está sendo editada (opcional): { qtd, extras, sem, obs }
+   * Devolve { id, qtd, extras, sem, obs } ou null se desistiu.
+   */
+  function abrir(id, atual = null) {
+    const p = Fomito.produto(id);
+    const fixos = p.fixos || [];
+    const podeTirar = (p.ingredientes || []).filter((i) => !fixos.includes(i));
+    const opcoes = Fomito.adicionaisDo(p);
+    const inclusos = Fomito.opcoesEscolha(p);
+    /* Adicional que o dono tirou do produto depois, mas já estava na linha: continua aparecendo marcado */
+    const extrasAntigos = Fomito.todosAdicionaisDo(p).filter((a) => (atual?.extras || []).includes(a.id) && !opcoes.some((o) => o.id === a.id));
+    const escolha = {
+      qtd: atual?.qtd || 1,
+      extras: [...(atual?.extras || [])],
+      sem: [...(atual?.sem || [])].filter((x) => podeTirar.includes(x)),
+      semObs: Fomito.tiradosDaObs ? Fomito.tiradosDaObs(atual?.obs || "", podeTirar) : [],
+      escolha: inclusos.some((o) => o.id === atual?.escolha) ? atual.escolha : null,
+    };
+    const total = () => unitario({ id, extras: escolha.extras }) * escolha.qtd;
+    const textoBotao = () => `${atual ? "Salvar" : "Adicionar"} · ${Fomito.moeda(total())}`;
+
+    const topo = `
+      <div class="personalizar">
+        <div class="personalizar__cabeca">
+          ${Fomito.foto(p, 52)}
+          <div class="pilha" style="gap:2px;flex:1;min-width:0">
+            <span class="pequeno suave">${esc(p.desc || "")}</span>
+            <span class="forte num">${Fomito.moeda(p.preco)}</span>
+          </div>
+          <div class="qtd" aria-label="Quantidade"><button type="button" data-p-qtd="-1" aria-label="Menos">${Fomito.icone("menos", "ic--sm")}</button><span data-p-qtd-valor>${escolha.qtd}</span><button type="button" data-p-qtd="1" aria-label="Mais">${Fomito.icone("mais", "ic--sm")}</button></div>
+        </div>
+
+        ${(p.ingredientes || []).length ? `
+          <div class="pilha" style="gap:6px">
+            <span class="rotulo">O que vem</span>
+            ${podeTirar.length ? `<span class="pequeno fraco">Toque no que o cliente não quer</span>` : ""}
+            <div class="personalizar__ingredientes">${p.ingredientes.map((i) => fixos.includes(i)
+              ? `<span class="ingrediente-p ingrediente-p--fixo">${esc(i)}</span>`
+              : `<button type="button" class="ingrediente-p" data-p-ing="${esc(i)}" aria-pressed="false">${esc(i)}</button>`).join("")}</div>
+          </div>` : ""}
+
+        ${inclusos.length ? `
+          <div class="pilha" style="gap:2px" data-p-bloco-incluso>
+            <span class="rotulo">${esc(p.escolha.titulo)} <span class="personalizar__obrigatorio">obrigatório · incluso no preço</span></span>
+            <div class="personalizar__inclusos">
+              ${inclusos.map((o) => `
+                <label class="adicional-p"><input type="radio" name="p-incluso" value="${o.id}" ${escolha.escolha === o.id ? "checked" : ""}><span>${esc(o.nome)}</span><span class="suave pequeno">incluso</span></label>`).join("")}
+            </div>
+          </div>` : ""}
+
+        ${opcoes.length || extrasAntigos.length ? `
+          <div class="pilha" style="gap:2px">
+            <span class="rotulo">Adicionais</span>
+            <div class="personalizar__adicionais">
+              ${[...opcoes, ...extrasAntigos].map((a) => `
+                <label class="adicional-p"><input type="checkbox" value="${esc(a.id)}" ${escolha.extras.includes(a.id) ? "checked" : ""}><span>${esc(a.nome)}</span><span class="suave num">+ ${Fomito.moeda(a.preco)}</span></label>`).join("")}
+            </div>
+          </div>` : ""}
+      </div>`;
+
+    return Fomito.dialogo({
+      titulo: esc(p.nome),
+      topo,
+      campos: [{ id: "obs", rotulo: "Observação", tipo: "textarea", valor: atual?.obs || "", max: 140, placeholder: "Ex.: carne bem passada, sem cebola",
+        validar: () => (inclusos.length && !escolha.escolha ? `${p.escolha.titulo}.` : null) }],
+      confirmar: textoBotao(), cancelar: "Voltar",
+      foco: !matchMedia("(pointer: coarse)").matches, // no celular, o teclado só abre se tocar na observação
+      aoDigitar: (v, camada) => {
+        escolha.semObs = Fomito.tiradosDaObs ? Fomito.tiradosDaObs(v.obs, podeTirar) : [];
+        pintar(camada);
+      },
+    }, (camada) => {
+      camada.querySelector(".dialogo__folha").classList.add("dialogo__folha--personalizar");
+      /* "Entendemos: sem cebola" logo abaixo da observação, como no cardápio do cliente */
+      camada.querySelector(".campo").insertAdjacentHTML("beforeend", `<p class="pequeno personalizar__entendi" data-p-entendi hidden></p>`);
+      camada.addEventListener("click", (e) => {
+        const q = e.target.closest("[data-p-qtd]");
+        if (q) { escolha.qtd = Math.max(1, Math.min(99, escolha.qtd + Number(q.dataset.pQtd))); return pintar(camada); }
+        const ing = e.target.closest("[data-p-ing]");
+        if (ing) {
+          const nome = ing.dataset.pIng;
+          if (escolha.semObs.includes(nome)) return Fomito.toast?.(`Já está na observação: sem ${nome.toLowerCase()}`, "info");
+          escolha.sem = escolha.sem.includes(nome) ? escolha.sem.filter((x) => x !== nome) : [...escolha.sem, nome];
+          pintar(camada);
+        }
+      });
+      camada.addEventListener("change", (e) => {
+        if (e.target.closest(".personalizar__inclusos")) {
+          escolha.escolha = Number(e.target.value);
+          camada.querySelector(".form-erro").hidden = true;
+          return;
+        }
+        if (!e.target.closest(".personalizar__adicionais")) return;
+        escolha.extras = [...camada.querySelectorAll(".personalizar__adicionais input:checked")].map((c) => c.value);
+        pintar(camada);
+      });
+      pintar(camada);
+    }).then((r) => (r ? { id: p.id, qtd: escolha.qtd, extras: escolha.extras, sem: [...new Set([...escolha.sem, ...escolha.semObs])], obs: r.obs, ...(escolha.escolha ? { escolha: escolha.escolha } : {}) } : null));
+
+    function pintar(camada) {
+      camada.querySelector("[data-p-qtd-valor]").textContent = escolha.qtd;
+      camada.querySelectorAll("[data-p-ing]").forEach((b) => {
+        const tirou = escolha.sem.includes(b.dataset.pIng) || escolha.semObs.includes(b.dataset.pIng);
+        b.classList.toggle("removido", tirou);
+        b.setAttribute("aria-pressed", String(tirou));
+      });
+      const entendi = camada.querySelector("[data-p-entendi]");
+      entendi.hidden = !escolha.semObs.length;
+      entendi.innerHTML = escolha.semObs.length ? `Entendemos: <b>sem ${esc(escolha.semObs.join(", ").toLowerCase())}</b>` : "";
+      camada.querySelector("[type=submit]").textContent = textoBotao();
+    }
+  }
+
+  /** O produto tem o que personalizar além da observação? (ingrediente para tirar ou adicional) */
+  const temOpcoes = (p) => (p.ingredientes || []).some((i) => !(p.fixos || []).includes(i)) || Fomito.adicionaisDo(p).length > 0 || precisaEscolher(p);
+
+  Fomito.personalizar = { abrir, juntar, mudarQtd, chave, simples, unitario, preco, paraEnviar, temOpcoes, precisaEscolher };
+})();

@@ -62,6 +62,7 @@ body { background: var(--fundo); min-height: 100vh; }
 .vazio__icone { width: 56px; height: 56px; border-radius: 50%; background: var(--superficie-2); display: grid; place-items: center; color: var(--texto-fraco); margin-bottom: 6px; }
 .comanda__topo { padding: 20px 22px; display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1px solid var(--borda); }
 .comanda__topo h2 { font-size: 22px; margin: 2px 0 4px; }
+.comanda__topo > .pilha { flex: 1; min-width: 0; } /* nome, hora e palavra-chave usam a largura toda */
 
 .comanda__itens { flex: 1; overflow-y: auto; padding: 6px 22px; }
 .linha-item { display: flex; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--borda); }
@@ -73,7 +74,7 @@ body { background: var(--fundo); min-height: 100vh; }
 .comanda__acoes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
 /* ---------- Lançar itens ---------- */
-.lancar { display: flex; flex-direction: column; gap: 16px; max-width: 520px; }
+.lancar { display: flex; flex-direction: column; gap: 16px; --largura: 520px; }
 .lancar__lista { display: flex; flex-direction: column; max-height: 46vh; overflow-y: auto; }
 .lancar__produto { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--borda); }
 .lancar__produto:last-child { border-bottom: 0; }
@@ -148,3 +149,45 @@ body { background: var(--fundo); min-height: 100vh; }
 
 /* Avisos já ativados neste aparelho */
 .avisos-ok { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--raio-md); background: var(--verde-claro); color: var(--verde-escuro); font-size: 12.5px; font-weight: 500; }
+
+/* Lançar itens: os lanches personalizados aparecem embaixo do produto (item 16 de 01/12) */
+.lancar__produto .link .ic { width: 14px; height: 14px; vertical-align: -2px; }
+.lancar__personalizado { display: flex; align-items: flex-start; gap: 10px; margin: -2px 0 8px 56px; padding: 8px 10px; border-radius: var(--raio-md); background: var(--roxo-claro, #F3EFFB); }
+.lancar__personalizado .ajustes { margin-top: 2px; }
+
+/* Celular: a comanda ocupa a tela visível de verdade (sem a barra do navegador) e
+   os botões Lançar / Fechar conta ficam acima da barra de gestos do iPhone */
+@media (max-width: 860px) {
+  .comanda { height: 100vh; height: 100dvh; }
+  .comanda__rodape { padding-bottom: calc(22px + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* Dentro do painel: só a comanda da mesa, ocupando tudo */
+body.embutido .barra, body.embutido .mesas, body.embutido .comanda__fechar-painel, body.embutido #avisoNotificacao { display: none !important; }
+body.embutido .layout { display: block; }
+body.embutido .comanda { position: static; display: flex; height: 100vh; height: 100dvh; border: 0; }
+
+/* Tirar item da conta (atendente e administrador) */
+.tirar-item { color: var(--texto-fraco, #8B8499); flex-shrink: 0; }
+.tirar-item:hover { color: var(--vermelho, #EF4444); background: var(--vermelho-claro, #FEE2E2); }
+.tirar-folha { gap: 14px; --largura: 440px; }
+.tirar-item__resumo { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: var(--raio-md, 12px); background: var(--fundo-suave, #F6F4FA); }
+.tirar-item__resumo strong { font-size: 17px; }
+.tirar-item__qtd .qtd { display: flex; align-items: center; gap: 12px; }
+.tirar-item__qtd .qtd button { width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--borda, #E5E7EB); background: var(--superficie, #fff); display: grid; place-items: center; cursor: pointer; }
+.motivos-tirar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.motivo-tirar { border: 1px solid var(--borda, #E5E7EB); background: var(--superficie, #fff); color: inherit; border-radius: 999px; padding: 7px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.motivo-tirar.ativo { background: var(--vermelho-claro, #FEE2E2); border-color: var(--vermelho, #EF4444); color: var(--vermelho-escuro, #B91C1C); }
+.tirar-item__valor { padding: 12px 16px; border-radius: var(--raio-md, 12px); background: var(--vermelho-claro, #FEE2E2); color: var(--vermelho-escuro, #B91C1C); }
+
+/* Bolsa do garçom (quando ele trabalha com pochete e maquininha própria) */
+.minha-bolsa { display: flex; flex-direction: column; gap: 10px; margin: 0 0 14px; padding: 14px 16px; border-radius: var(--raio-lg, 16px); background: var(--superficie, #fff); border: 1px solid var(--borda, #E5E7EB); box-shadow: var(--sombra-sm, 0 1px 2px rgba(0,0,0,.04)); }
+.minha-bolsa__numeros { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.minha-bolsa__numeros > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--raio-md, 12px); background: var(--superficie-2, #F6F4FA); min-width: 0; }
+.minha-bolsa__numeros span { display: inline-flex; align-items: center; gap: 5px; }
+.minha-bolsa__numeros strong { font-size: 18px; font-family: Nunito, Inter, system-ui, sans-serif; }
+#minhaBolsa:empty { display: none; }
+
+/* Cancelar um pedido da mesa / a comanda inteira (atendente e administrador) */
+.cancelar-rodada, .cancelar-comanda { align-self: flex-start; color: var(--vermelho-escuro, #B91C1C); display: inline-flex; align-items: center; gap: 4px; }
+.cancelar-comanda { margin: 2px 0 4px; }

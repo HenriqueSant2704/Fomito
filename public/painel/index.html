@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <title>Fomito · Painel da Lanchonete</title>
   <link rel="stylesheet" href="../compartilhado/css/tokens.css">
   <link rel="stylesheet" href="../compartilhado/css/base.css">
@@ -10,13 +10,22 @@
 </head>
 <body>
 
+  <!-- ============ BARRA DO CELULAR (menu ☰) ============ -->
+  <div class="barra-menu">
+    <button class="barra-menu__botao" id="abrirMenu" aria-label="Abrir o menu" aria-expanded="false" aria-controls="menuLateral"><span></span><span></span><span></span></button>
+    <div class="barra-menu__marca"><span id="barraSimbolo"></span><span class="barra-menu__textos"><span class="barra-menu__nome" id="barraNome"></span><span class="barra-menu__pagina" id="barraSecao">Visão geral</span></span></div>
+    <div class="barra-menu__acoes" id="barraAcoes"></div>
+  </div>
+  <div class="menu-fundo" id="menuFundo" hidden></div>
+
   <!-- ============ MENU LATERAL ============ -->
-  <aside class="menu">
+  <aside class="menu" id="menuLateral">
+    <button class="btn-icone menu__fechar" id="fecharMenu" aria-label="Fechar o menu"><i data-icone="fechar"></i></button>
     <div class="menu__logo" id="logo"></div>
 
     <div class="menu__loja">
-      <span class="menu__loja-avatar" id="menuLojaAvatar">FO</span>
-      <div class="pilha"><span class="forte" id="menuLojaNome">Fomito</span><span class="pequeno">Plano Pro</span></div>
+      <img class="menu__fomito" src="../compartilhado/img/simbolo.svg" alt="">
+      <div class="pilha" style="gap:0"><span class="menu__fomito-nome">Fomito</span><span class="pequeno">Plano Pro</span></div>
     </div>
 
     <nav class="menu__nav" id="menu">
@@ -24,10 +33,22 @@
       <button class="menu__item ativo" data-secao="dashboard"><i data-icone="inicio"></i>Visão geral</button>
       <button class="menu__item" data-secao="pedidos"><i data-icone="pedidos"></i>Pedidos <b class="menu__badge" id="badgeNovos">2</b></button>
       <button class="menu__item" data-secao="comandas"><i data-icone="mesa"></i>Comandas</button>
-      <button class="menu__item" data-secao="caixa"><i data-icone="dinheiro"></i>Caixa</button>
+      <!-- Grupo de menu: tocar abre as subpáginas logo abaixo; tocar de novo fecha.
+           Para criar outro grupo igual: botão com data-grupo-menu="x" + <div class="menu__sub" data-sub-menu="x"> -->
+      <button class="menu__item menu__item--grupo" data-secao="caixa" data-grupo-menu="caixa" aria-controls="menuCaixa" aria-expanded="false"><i data-icone="dinheiro"></i>Caixa<i class="menu__seta" data-icone="baixo"></i></button>
+      <div class="menu__sub" id="menuCaixa" data-sub-menu="caixa" hidden>
+        <button class="menu__subitem" data-secao="caixa">Caixa do dia</button>
+        <button class="menu__subitem" data-secao="movimentacoes">Movimentações</button>
+        <button class="menu__subitem" data-secao="fechamentos">Fechamentos</button>
+        <button class="menu__subitem" data-secao="relatorios">Relatórios</button>
+        <button class="menu__subitem" data-secao="contas">Caixas e contas</button>
+      </div>
       <span class="menu__grupo">Gestão</span>
       <button class="menu__item" data-secao="cardapio"><i data-icone="cardapio"></i>Cardápio</button>
+      <button class="menu__item" data-secao="estoque"><i data-icone="estoque"></i>Estoque <span class="menu__ponto" id="pontoEstoque" hidden title="Tem item para repor"></span></button>
       <button class="menu__item" data-secao="clientes"><i data-icone="pessoas"></i>Clientes</button>
+      <button class="menu__item" data-secao="avaliacoes"><i data-icone="estrela"></i>Avaliações</button>
+      <button class="menu__item" data-secao="convenios"><i data-icone="conta"></i>Convênios</button>
       <button class="menu__item" data-secao="equipe"><i data-icone="equipe"></i>Equipe</button>
       <button class="menu__item" data-secao="configuracoes"><i data-icone="ajustes"></i>Configurações</button>
     </nav>
@@ -47,18 +68,29 @@
       </div>
       <div class="linha" style="gap:14px">
         <label class="status-loja"><input type="checkbox" checked id="lojaAberta"><span class="status-loja__trilho"></span><span id="textoLoja">Recebendo pedidos</span></label>
-        <button class="btn-icone" id="btnSom" aria-label="Som de novo pedido" title="Som de novo pedido"><i data-icone="sino"></i></button>
+        <button class="btn-icone" id="btnSom" aria-label="Som de novo pedido" title="Som de novo pedido"><i data-icone="som"></i></button>
+        <button class="btn-icone avisos-botao" id="btnAvisos" aria-label="Avisos" title="Avisos: pedidos novos, estoque baixo" aria-haspopup="true" aria-expanded="false"><i data-icone="sino"></i><b class="avisos-botao__conta" id="contaAvisos" hidden>0</b></button>
         <div class="avatar" id="avatar" title="">ZS</div>
       </div>
     </header>
+
+    <!-- Aviso do caixa: fechado, de ontem ou faltou fechar (painel.js) -->
+    <div id="avisoTurno" class="aviso-turno-lugar"></div>
 
     <!-- Cada seção abaixo é preenchida pelo painel.js -->
     <section class="secao" data-secao="dashboard"></section>
     <section class="secao" data-secao="pedidos" hidden></section>
     <section class="secao" data-secao="comandas" hidden></section>
     <section class="secao" data-secao="caixa" hidden></section>
+    <section class="secao" data-secao="movimentacoes" hidden></section>
+    <section class="secao" data-secao="fechamentos" hidden></section>
+    <section class="secao" data-secao="relatorios" hidden></section>
+    <section class="secao" data-secao="contas" hidden></section>
     <section class="secao" data-secao="cardapio" hidden></section>
+    <section class="secao" data-secao="estoque" hidden></section>
     <section class="secao" data-secao="clientes" hidden></section>
+    <section class="secao" data-secao="avaliacoes" hidden></section>
+    <section class="secao" data-secao="convenios" hidden></section>
     <section class="secao" data-secao="equipe" hidden></section>
     <section class="secao" data-secao="configuracoes" hidden></section>
   </main>
@@ -72,18 +104,34 @@
       "../compartilhado/js/sessao.js",
       "../compartilhado/js/dados.js",
       "../compartilhado/js/utils.js",
+      "../compartilhado/js/ajuste-valor.js",
+      "../compartilhado/js/caixas-receber.js",
+      "../compartilhado/js/selecao.js",
       "../compartilhado/js/alertas.js",
       "../compartilhado/js/clientes.js",
+      "../compartilhado/js/contas-caixa.js",
+      "../compartilhado/js/estoque-unidades.js",
       "../compartilhado/js/caixa.js",
+      "../compartilhado/js/turno.js",
       "../compartilhado/js/comandas.js",
       "../compartilhado/js/pedidos.js",
+      "../compartilhado/js/tirar-da-obs.js",
+      "../compartilhado/js/personalizar.js",
+      "../compartilhado/js/avaliacoes.js",
       "cardapio.js",
       "clientes.js",
+      "avaliacoes.js",
+      "convenios.js",
       "pedido.js",
       "comandas.js",
       "caixa.js",
+      "financeiro.js",
+      "fechamentos.js",
+      "relatorios.js",
+      "estoque.js",
       "painel.js",
     ]);
   </script>
-  <!-- Partes do painel em arquivos próprios (antes do painel.js, que liga tudo) --></body>
+  <!-- Partes do painel em arquivos próprios (antes do painel.js, que liga tudo) -->
+</body>
 </html>

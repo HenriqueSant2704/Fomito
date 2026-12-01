@@ -1,10 +1,20 @@
 // Pedidos, comandas das mesas e caixa: tudo que muda dados importantes passa por aqui,
 // sempre numa transação, para dois aparelhos ao mesmo tempo não baterem um no outro.
+const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
 const db = require('./db');
 const loja = require('./loja');
 const whatsapp = require('./whatsapp');
-const { falhar, arred, numero, texto, soDigitos, formatarTelefone } = require('./util');
-const { montarItens, somaItens, resumoCaixa, conferirPagamento } = require('./regras');
+const { erro, falhar, arred, numero, texto, soDigitos, formatarTelefone, separarNumero } = require('./util');
+const { montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento } = require('./regras');
+const turno = require('./turno');
+const { montarComprovante } = require('./comprovante-convenio');
+const estoque = require('./estoque');
+/* Caixa novo (fase 2): o dinheiro mora em src/caixa/. O caixa do dia daqui vira o TURNO (abre e fecha o dia). */
+const ponte = require('./caixa/ponte');
+const mov = require('./caixa/movimentos');
+const sessoes = require('./caixa/sessoes');
+const { reais: emReais, periodo: periodoCaixa, FUSO } = require('./caixa/dinheiro');
 
 const mesaTexto = (n) => `Mesa ${String(n).padStart(2, '0')}`;
 
@@ -13,10 +23,23 @@ const mesaTexto = (n) => `Mesa ${String(n).padStart(2, '0')}`;
    ========================================================================== */
 const pedidoDaLinha = (r) => ({ ...r.dados, num: r.num, status: r.status, total: Number(r.total) });
 
-function comandaDaLinha(r) {
-  const { dispositivos, ...dados } = r.dados;
-  return { ...dados, mesa: r.mesa, numero: r.numero || undefined, total: Number(r.total) };
+function comandaDaLinha(r, { equipe = false, usuario = null } = {}) {
+  const { dispositivos, telefone, erros, equipeLiberada, ...dados } = r.dados;
+  /* Comanda aberta pelo cliente: garçom e atendente só veem a palavra-chave depois de digitá-la (o administrador vê sempre) */
+  if (usuario && precisaPalavraEquipe(r.dados, usuario)) { delete dados.palavra; dados.palavraTrancada = true; }
+  /* O celular de quem pediu pelo QR fica só no servidor (para o WhatsApp), não vai para as telas */
+  const rodadas = (dados.rodadas || []).map(({ telefone: _t, ...rd }) => rd);
+  /* O celular que o garçom anotou ao abrir a comanda só aparece para a equipe (painel e garçom), nunca no celular do cliente */
+  return { ...dados, ...(equipe && telefone ? { telefone } : {}), rodadas, mesa: r.mesa, numero: r.numero || undefined, total: Number(r.total) };
 }
+const comandaDaEquipe = (r, usuario = null) => comandaDaLinha(r, { equipe: true, usuario });
+
+/* Quem abriu a comanda: o cliente pelo QR ('qr') ou a equipe ('equipe'). As antigas olham o 1º pedido. */
+const abertaPeloCliente = (d) => (d.abertaPor ? d.abertaPor === 'qr' : d.rodadas?.[0]?.por === 'qr');
+/** Garçom e atendente precisam da palavra-chave para lançar numa comanda que o CLIENTE abriu,
+    até digitá-la uma vez (ou trocá-la). Se foi a equipe que abriu, já sabem. O administrador nunca precisa. */
+const precisaPalavraEquipe = (d, usuario) => ['garcom', 'atendente'].includes(usuario?.perfil)
+  && abertaPeloCliente(d) && !(d.equipeLiberada || []).includes(usuario.usuario);
 
 /* ==========================================================================
    CAIXA
@@ -26,37 +49,147 @@ async function caixaAberto(c, travar = false) {
   return rows[0] || null;
 }
 
-/** Coloca um movimento no caixa aberto (dentro de uma transação que já travou o caixa). */
+/**
+ * Coloca um movimento no caixa aberto (dentro de uma transação que já travou o caixa).
+ * Fase 2: o mesmo pagamento entra no caixa novo, no caixa certo (gaveta, bolsa, banco ou maquininha),
+ * na mesma transação: ou grava os dois, ou nenhum.
+ */
 async function registrar(c, caixa, movimento) {
   const m = caixa.dados.movimentos;
-  m.push({ id: `m${Date.now()}-${m.length}`, hora: Date.now(), ...movimento });
+  const novo = { id: `m${Date.now()}-${m.length}`, hora: Date.now(), ...movimento };
+  m.push(novo);
+  /* Primeiro o caixa novo: ele confere o caixa escolhido e anota nele (novo.caixa e novo.caixaNome) */
+  await ponte.espelhar(c, caixa, novo);
   await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
+  return novo;
+}
+/** Reais (da tela) → centavos (do caixa novo) */
+const cent = ponte.cent;
+
+const CAIXA_FECHADO = 'O caixa ainda não foi aberto. Abra o caixa no painel (menu Caixa) para aceitar e mexer nos pedidos.';
+
+/**
+ * Regra do caixa para a equipe mexer nos pedidos (ajuste 61):
+ *   • sem caixa aberto, ninguém da loja aceita, prepara, serve nem despacha (o cliente continua pedindo);
+ *   • doDia: para COMEÇAR algo novo (aceitar, lançar, sair para entrega), o caixa precisa ser de hoje.
+ *     Caixa de um dia anterior que não foi fechado bloqueia até fechar ou juntar com o de hoje.
+ *     O que já estava em andamento (marcar pronto, servir, receber a entrega, fechar a conta) continua,
+ *     para dar para terminar e fechar o caixa antigo.
+ * Trava o caixa (FOR UPDATE) na mesma ordem de sempre: caixa primeiro, depois o pedido ou a comanda.
+ */
+async function exigirCaixa(c, { doDia = false, travar = true } = {}) {
+  const caixa = await caixaAberto(c, travar);
+  if (!caixa) falhar(409, CAIXA_FECHADO);
+  if (doDia) {
+    const s = turno.situacao(caixa.dados);
+    if (s.caixa === 'atrasado') falhar(409, turno.mensagemAtrasado(s));
+  }
+  return caixa;
 }
 
-const CAIXA_FECHADO = 'O caixa está fechado. Peça para abrir o caixa no painel.';
-
-async function abrirCaixa({ fundo }, por) {
-  const valor = numero(fundo);
-  if (!(valor >= 0)) falhar(400, 'Informe o dinheiro inicial (pode ser R$ 0,00).');
+/**
+ * Abre um ou mais caixas (cada um com a sua contagem). Caixas do restaurante (01/12):
+ *   caixas: [{ id, contado, motivo, troco: { de, valor } }] (valores em REAIS, como as outras telas)
+ *     contado = o dinheiro que tem nele agora; não bateu com o que deveria ter: motivo obrigatório.
+ *     troco   = dinheiro que vem de outro caixa na hora (ex.: do Cofre para o caixa do motoboy).
+ * O dia da loja (turno) abre sozinho com o primeiro caixa. Com o dia já aberto, o caixa entra nele.
+ * usuario: o atendente só abre os caixas marcados para ele.
+ */
+async function abrirCaixas({ caixas } = {}, por, usuario = null) {
+  if (!Array.isArray(caixas) || !caixas.length) falhar(400, 'Escolha os caixas que vão abrir.');
+  if (caixas.length > 50) falhar(400, 'Caixas demais de uma vez.');
+  const itens = caixas.map((x) => {
+    const id = Number(x.id);
+    const contado = numero(x.contado);
+    if (!Number.isSafeInteger(id)) falhar(400, 'Caixa inválido.');
+    if (!(contado >= 0)) falhar(400, 'Informe quanto tem em cada caixa (pode ser R$ 0,00).');
+    const troco = x.troco && numero(x.troco.valor) > 0 ? { de: Number(x.troco.de) || null, valor: cent(x.troco.valor) } : null;
+    return { id, contado: cent(contado), motivo: texto(x.motivo, 200), troco };
+  });
+  if (new Set(itens.map((x) => x.id)).size !== itens.length) falhar(400, 'Um caixa apareceu duas vezes.');
   return db.tx(async (c) => {
-    if (await caixaAberto(c, true)) falhar(409, 'Já existe um caixa aberto.');
-    const dados = { abertoEm: Date.now(), por, fundo: valor, movimentos: [] };
-    await c.query('INSERT INTO caixas (dados) VALUES ($1)', [dados]);
-    return dados;
+    let caixa = await caixaAberto(c, true);
+    let novoDia = false;
+    if (!caixa) {
+      const dia = turno.diaDaLoja();
+      const dados = { abertoEm: Date.now(), por, fundo: 0, motoboys: {}, garcons: {}, movimentos: [], dia, dias: [dia] };
+      const { rows: [linha] } = await c.query('INSERT INTO caixas (dados) VALUES ($1) RETURNING id', [dados]);
+      caixa = { id: linha.id, dados };
+      novoDia = true;
+    }
+    const dia = ponte.diaDoTurno(caixa);
+    const abertos = [];
+    /* Na ordem do id: dois aparelhos abrindo ao mesmo tempo travam os caixas na mesma ordem */
+    for (const x of [...itens].sort((a, b) => a.id - b.id)) {
+      const { rows: [k] } = await c.query('SELECT id FROM caixa_contas WHERE id = $1', [x.id]);
+      if (!k) falhar(404, 'Caixa não encontrado.');
+      const conta = await mov.travarCaixa(c, x.id);
+      mov.podeVer(usuario || { perfil: 'admin' }, conta);
+      if (!conta.controla_sessao) falhar(409, `${conta.nome} fica sempre aberto: não precisa abrir.`);
+      const s = await ponte.abrirSessao(c, conta, { contado: x.contado, motivo: x.motivo, por, dia, turno: caixa.id, troco: x.troco });
+      abertos.push({ id: conta.id, nome: conta.nome, sessao: s.id, abertura: s.dados.abertura });
+    }
+    return { turno: caixa.id, novoDia, dia, abertos };
   });
 }
 
-async function movimentoCaixa({ tipo, ref, valor }, por) {
-  if (!['sangria', 'suprimento'].includes(tipo)) falhar(400, 'Tipo de movimento inválido.');
-  const v = numero(valor);
-  if (!(v > 0)) falhar(400, 'Informe o valor.');
+/**
+ * Juntar o caixa de um dia anterior (que não deu tempo de fechar) com o de hoje:
+ * o mesmo caixa continua aberto, passa a cobrir também hoje e, no fim, fecha tudo de uma vez.
+ */
+async function juntarCaixa(por) {
   return db.tx(async (c) => {
     const caixa = await caixaAberto(c, true);
-    if (!caixa) falhar(409, CAIXA_FECHADO);
-    const disponivel = resumoCaixa(caixa.dados).esperado;
-    if (tipo === 'sangria' && v > disponivel + 0.001) falhar(400, `Não há esse valor na gaveta (deveria ter ${disponivel.toFixed(2).replace('.', ',')}).`);
-    await registrar(c, caixa, { tipo, ref: texto(ref, 80) || (tipo === 'sangria' ? 'Tirar dinheiro' : 'Colocar dinheiro'), forma: 'dinheiro', valor: v, por });
-    return true;
+    if (!caixa) falhar(409, 'Não há caixa aberto.');
+    const s = turno.situacao(caixa.dados);
+    if (s.caixa !== 'atrasado') falhar(409, 'O caixa aberto já é de hoje.');
+    const d = caixa.dados;
+    d.dias = [...s.dias, s.hoje];
+    d.dia = s.hoje;
+    (d.juntados ||= []).push({ em: Date.now(), por, dia: s.hoje, de: s.dia });
+    await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, d]);
+    /* Caixa novo: a gaveta e as bolsas abertas passam a lançar no dia de hoje (a sessão cobre os dois dias) */
+    await c.query("UPDATE caixa_sessoes SET dados = dados || jsonb_build_object('dia', $1::text, 'dias', $2::jsonb) WHERE aberta", [s.hoje, JSON.stringify(d.dias)]);
+    return { dias: d.dias };
+  });
+}
+
+/**
+ * Venda rápida (ajuste 75): o que a loja vende fora dos lanches, como bala, chiclete ou refri
+ * para quem entrou rápido. Entra no caixa do dia (gaveta ou maquininha do balcão), mas fica
+ * separada das vendas de lanches e aparece com a descrição nas movimentações e no fechamento.
+ * Como começa algo novo, o caixa precisa ser de hoje (ajuste 61).
+ */
+async function vendaRapida({ descricao, valor, forma, recebido, itens = [], caixa: noCaixa }, por) {
+  /* Itens do estoque (ajuste 80): refri, bala... escolhidos da lista; saem do estoque na hora */
+  const doEstoque = (loja.estoqueLigado() && Array.isArray(itens) ? itens : []).slice(0, 30)
+    .map((x) => [Number(x.item), Math.round(Number(x.qtd))]).filter(([id, q]) => Number.isInteger(id) && q >= 1 && q <= 999);
+  const desc = texto(descricao, 80).replace(/\s*·\s*/g, ', ');
+  if (!desc) falhar(400, 'Escreva o que foi vendido.');
+  const pagamento = conferirPagamento({ forma, valor, recebido, caixa: noCaixa });
+  return db.tx(async (c) => {
+    const caixa = await exigirCaixa(c, { doDia: true });
+    const saiu = doEstoque.length ? await estoque.aplicar(c, doEstoque.map(([id, q]) => [id, -q]), { tipo: 'venda', ref: `Venda rápida · ${desc}`, origem: { venda: true }, por }) : [];
+    await registrar(c, caixa, { tipo: 'rapida', ref: `Venda rápida · ${desc}`, descricao: desc, ...pagamento, ...(saiu.length ? { estoque: saiu.map(([id, q]) => [id, -q]) } : {}), por });
+    return caixa.dados.movimentos[caixa.dados.movimentos.length - 1];
+  });
+}
+
+/** Desfaz uma venda rápida lançada errado (ex.: lançou duas vezes). Não apaga: fica riscada, com o motivo. */
+async function desfazerVendaRapida(id, { motivo }, por) {
+  if (!texto(motivo)) falhar(400, 'Escreva o motivo.');
+  return db.tx(async (c) => {
+    const caixa = await caixaAberto(c, true);
+    if (!caixa) falhar(409, 'Só dá para desfazer com o caixa aberto.');
+    const m = caixa.dados.movimentos.find((x) => x.id === id && x.tipo === 'rapida');
+    if (!m) falhar(404, 'Essa venda rápida não está no caixa aberto.');
+    if (m.desfeita) falhar(409, 'Essa venda rápida já foi desfeita.');
+    m.desfeita = { em: Date.now(), por, motivo: texto(motivo, 200) };
+    await ponte.cancelarEspelho(c, caixa, m.id, { motivo: `Venda rápida desfeita: ${texto(motivo, 160)}`, por });
+    /* O que tinha saído do estoque volta */
+    if (m.estoque?.length) await estoque.aplicar(c, m.estoque, { tipo: 'devolucao', ref: `Venda rápida desfeita · ${m.descricao}`, origem: { venda: true }, por });
+    await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
+    return { ...m };
   });
 }
 
@@ -64,6 +197,62 @@ async function movimentoCaixa({ tipo, ref, valor }, por) {
  * Corrige um pagamento lançado errado. Nada é apagado: guarda o antes,
  * o depois, quem corrigiu, quando e o motivo (igual ao protótipo).
  */
+/**
+ * Refaz a divisão de uma comanda já paga (ex.: o garçom dividiu por 3, mas eram 4).
+ * Só pelo caixa (administrador ou atendente), com motivo. Cada pagamento passa a ser a parte
+ * nova; quem entrar na divisão vira um pagamento novo. Tudo fica no registro de correções.
+ */
+/* Pagamentos da comanda como estão no caixa. Mantém o telefone do convênio:
+   sem ele, o que o cliente deve sumia do extrato depois de uma correção. */
+const pagamentosDaComanda = (dadosCaixa, numero) => dadosCaixa.movimentos
+  .filter((m) => m.tipo === 'comanda' && m.comanda === numero)
+  .map(({ forma, valor, recebido, troco, telefone, cliente }) => Object.fromEntries(
+    Object.entries({ forma, valor, recebido, troco, telefone, cliente }).filter(([, v]) => v != null)));
+
+async function redividirComanda(numero, { pessoas, forma = 'pix', motivo }, por) {
+  if (!texto(motivo)) falhar(400, 'Escreva o motivo da correção.');
+  return db.tx(async (c) => {
+    const caixa = await caixaAberto(c, true);
+    if (!caixa) falhar(409, 'Só dá para corrigir com o caixa aberto.');
+    const { rows } = await c.query('SELECT * FROM comandas WHERE numero = $1 FOR UPDATE', [Number(numero)]);
+    if (!rows[0]) falhar(404, 'Comanda não encontrada.');
+    const linha = rows[0];
+    const movs = caixa.dados.movimentos.filter((m) => m.tipo === 'comanda' && (m.comanda === Number(numero) || String(m.ref || '').endsWith(`comanda #${numero}`)));
+    if (!movs.length) falhar(404, 'Os pagamentos dessa comanda não estão no caixa aberto.');
+    const novas = parseInt(pessoas, 10);
+    if (!(novas >= movs.length && novas <= 50)) falhar(400, `Escolha de ${movs.length} a 50 pessoas (já há ${movs.length} pagamento${movs.length > 1 ? 's' : ''}).`);
+    const total = linha.dados.ajusteValor?.cobrado ?? Number(linha.total); // com desconto, divide o que foi cobrado
+    const parte = arred(Math.floor((total / novas) * 100) / 100);
+    const valores = Array.from({ length: novas }, (_, i) => (i === novas - 1 ? arred(total - parte * (novas - 1)) : parte));
+    const agora = Date.now();
+    const registro = (antes, depois) => ({ em: agora, por, motivo: texto(motivo, 200), antes, depois });
+    movs.forEach((m, i) => {
+      const antes = Object.fromEntries(CAMPOS.map((k) => [k, m[k] ?? null]));
+      m.valor = valores[i];
+      if (m.forma === 'dinheiro') { m.recebido = Math.max(m.recebido ?? 0, m.valor); m.troco = arred(m.recebido - m.valor); }
+      m.divisao = novas;
+      (m.correcoes ||= []).push(registro(antes, Object.fromEntries(CAMPOS.map((k) => [k, m[k] ?? null]))));
+    });
+    /* Caixa novo: cada pagamento refeito = cancela e lança de novo, ligados */
+    for (const m of movs) await ponte.corrigir(c, caixa, m, { motivo: `Divisão refeita: ${texto(motivo, 160)}`, por });
+    const f = ['dinheiro', 'pix', 'credito', 'debito'].includes(forma) ? forma : 'pix';
+    for (let i = movs.length; i < novas; i++) {
+      const novo = { id: `m${agora}-${caixa.dados.movimentos.length}`, hora: agora, tipo: 'comanda', comanda: Number(numero), divisao: novas,
+        ref: `${mesaTexto(linha.mesa)} · comanda #${numero}`, forma: f, valor: valores[i], ...(f === 'dinheiro' ? { recebido: valores[i], troco: 0 } : {}), por };
+      novo.correcoes = [registro({ forma: null, valor: null, recebido: null, troco: null, ref: null }, Object.fromEntries(CAMPOS.map((k) => [k, novo[k] ?? null])))];
+      caixa.dados.movimentos.push(novo);
+      await ponte.espelhar(c, caixa, novo);
+    }
+    await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
+    const d = linha.dados;
+    (d.historicoDivisao ||= []).push({ em: agora, por, de: d.divisao || movs.length, para: novas, motivo: texto(motivo, 200) });
+    d.divisao = novas;
+    d.pagamentos = pagamentosDaComanda(caixa.dados, Number(numero));
+    await c.query('UPDATE comandas SET dados = $2 WHERE id = $1', [linha.id, d]);
+    return { divisao: novas, valores };
+  });
+}
+
 const CAMPOS = ['forma', 'valor', 'recebido', 'troco', 'ref'];
 async function corrigirMovimento(id, novo, { motivo }, por) {
   if (!texto(motivo)) falhar(400, 'Escreva o motivo da correção.');
@@ -72,21 +261,47 @@ async function corrigirMovimento(id, novo, { motivo }, por) {
     if (!caixa) falhar(409, 'Só dá para corrigir com o caixa aberto.');
     const m = caixa.dados.movimentos.find((x) => x.id === id);
     if (!m) falhar(404, 'Esse movimento não está no caixa aberto.');
+    if (m.forma === 'convenio' || novo.forma === 'convenio' || m.tipo === 'convenio') falhar(400, 'Pagamento de convênio não se corrige aqui: use a página Convênios.');
+    if (m.desfeita) falhar(409, 'Essa venda rápida foi desfeita.');
     const antes = Object.fromEntries(CAMPOS.map((k) => [k, m[k] ?? null]));
     const depois = { ...antes };
     if (novo.valor !== undefined) depois.valor = numero(novo.valor);
     if (!(depois.valor > 0)) falhar(400, 'Informe o valor.');
-    if (['comanda', 'entrega', 'balcao'].includes(m.tipo) && novo.forma) {
+    if (['comanda', 'entrega', 'balcao', 'rapida'].includes(m.tipo) && novo.forma) {
       Object.assign(depois, conferirPagamento({ forma: novo.forma, valor: depois.valor, recebido: novo.recebido }));
     }
     if (depois.forma !== 'dinheiro') Object.assign(depois, { recebido: null, troco: null });
-    if (CAMPOS.every((k) => antes[k] === depois[k])) falhar(400, 'Nada foi alterado.');
+    /* Caixa (caixas do restaurante): o escolhido na correção; trocou a forma e o caixa não recebe a nova: vai para o padrão */
+    const antesCaixa = m.caixa ?? null;
+    let novoCaixa = antesCaixa;
+    if (novo.caixa) novoCaixa = Number(novo.caixa) || null;
+    else if (antesCaixa && depois.forma !== antes.forma) {
+      const { rows: [k] } = await c.query('SELECT recebe FROM caixa_contas WHERE id = $1', [antesCaixa]);
+      const g = depois.forma === 'pix' ? 'pix' : depois.forma === 'dinheiro' ? 'dinheiro' : 'cartao';
+      if (!(k?.recebe || []).includes(g)) novoCaixa = null;
+    }
+    if (CAMPOS.every((k) => antes[k] === depois[k]) && novoCaixa === antesCaixa) falhar(400, 'Nada foi alterado.');
     CAMPOS.forEach((k) => { if (depois[k] == null) delete m[k]; else m[k] = depois[k]; });
-    (m.correcoes ||= []).push({ em: Date.now(), por, motivo: texto(motivo, 200), antes, depois });
+    if (novoCaixa) m.caixa = novoCaixa; else delete m.caixa;
+    if (novoCaixa !== antesCaixa) Object.assign(antes, { caixa: antesCaixa, caixaNome: m.caixaNome || null });
+    const correcao = { em: Date.now(), por, motivo: texto(motivo, 200), antes, depois };
+    (m.correcoes ||= []).push(correcao);
+    /* Caixa novo: cancela o lançamento errado e lança o certo, ligados (nada some). Ele anota em m o caixa onde entrou. */
+    await ponte.corrigir(c, caixa, m, { motivo: texto(motivo, 200), por });
+    if (m.caixa !== antesCaixa) Object.assign(correcao.depois, { caixa: m.caixa ?? null, caixaNome: m.caixaNome || null });
     await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
 
-    /* Entrega: o pedido também passa a mostrar a forma certa (e o acerto do motoboy) */
-    if (m.tipo === 'entrega' && m.pedido) {
+    /* Mesa: a comanda fechada também passa a mostrar a forma certa (Concluídos, detalhe e notinha) */
+    if (m.tipo === 'comanda' && m.comanda) {
+      const { rows: [cmd] } = await c.query('SELECT id, dados FROM comandas WHERE numero = $1 FOR UPDATE', [m.comanda]);
+      if (cmd) {
+        const pags = pagamentosDaComanda(caixa.dados, m.comanda);
+        const formas = [...new Set(pags.map((x) => x.forma))];
+        await c.query('UPDATE comandas SET dados = $2 WHERE id = $1', [cmd.id, { ...cmd.dados, pagamentos: pags, forma: pags.length > 1 ? 'misto' : formas[0] }]);
+      }
+    }
+    /* Entrega e balcão: o pedido também passa a mostrar a forma certa (e o acerto do motoboy) */
+    if (['entrega', 'balcao'].includes(m.tipo) && m.pedido) {
       await c.query(`UPDATE pedidos SET dados = dados || $2::jsonb, atualizado_em = now() WHERE num = $1`,
         [m.pedido, { pagoCom: m.forma, recebido: m.recebido ?? null, trocoDado: m.troco ?? null }]);
     }
@@ -94,21 +309,138 @@ async function corrigirMovimento(id, novo, { motivo }, por) {
   });
 }
 
-async function fecharCaixa({ contado, obs }, por) {
+/**
+ * Um fechamento anterior completo (Caixa → Fechamentos anteriores → clicar no dia):
+ * o caixa como foi fechado e tudo que aconteceu nele (pedidos, mesas e cancelados).
+ * Entram os pedidos e as mesas do período em que o caixa ficou aberto e também os
+ * que foram pagos nele (ex.: pedido feito antes de abrir o caixa).
+ */
+/**
+ * Página Fechamentos: os caixas do dia já fechados num período (padrão: últimos 30 dias), mais novos primeiro.
+ * Vai sem a lista de movimentos (a tela só precisa dos totais; o dia inteiro vem de fechamentoCompleto).
+ */
+async function listarFechamentos(q = {}) {
+  const p = periodoCaixa({ periodo: q.periodo || '30dias', de: q.de, ate: q.ate });
+  const { rows } = await db.query(`
+    SELECT id, dados - 'movimentos' AS dados FROM caixas
+    WHERE NOT aberto AND COALESCE(dados->>'dia', to_char(aberto_em AT TIME ZONE '${FUSO}', 'YYYY-MM-DD')) BETWEEN $1 AND $2
+    ORDER BY fechado_em DESC LIMIT 1000`, [p.de, p.ate]);
+  return { periodo: p, fechamentos: rows.map((x) => ({ ...x.dados, id: x.id })) };
+}
+
+async function fechamentoCompleto(id) {
+  if (!Number.isInteger(id)) falhar(404, 'Fechamento não encontrado.');
+  const { rows } = await db.query('SELECT id, dados, aberto_em, fechado_em FROM caixas WHERE id = $1 AND NOT aberto', [id]);
+  if (!rows[0]) falhar(404, 'Fechamento não encontrado.');
+  const cx = rows[0];
+  const movs = cx.dados.movimentos || [];
+  const nums = [...new Set(movs.map((m) => Number(m.pedido)).filter(Number.isInteger))];
+  const numeros = [...new Set(movs.map((m) => Number(m.comanda)).filter(Number.isInteger))];
+  const de = cx.aberto_em, ate = cx.fechado_em || new Date();
+  const { rows: pedidos } = await db.query(
+    'SELECT * FROM pedidos WHERE (criado_em BETWEEN $1 AND $2) OR num = ANY($3::int[]) ORDER BY criado_em', [de, ate, nums]);
+  const { rows: comandas } = await db.query(
+    'SELECT * FROM comandas WHERE NOT aberta AND ((fechada_em BETWEEN $1 AND $2) OR numero = ANY($3::int[])) ORDER BY fechada_em', [de, ate, numeros]);
+  return {
+    caixa: { ...cx.dados, id: cx.id },
+    pedidos: pedidos.map(pedidoDaLinha),
+    comandas: comandas.map((linha) => {
+      const c = comandaDaEquipe(linha);
+      return { ...c, abertaEm: c.abertaEm || new Date(linha.aberta_em).getTime(), fechadaEm: c.fechadaEm || new Date(linha.fechada_em).getTime() };
+    }),
+  };
+}
+
+/** Cédulas e moedas da contagem (opcional): { "200": 1, "0.5": 4 } → soma em centavos */
+const FACES = ['200', '100', '50', '20', '10', '5', '2', '1', '0.5', '0.25', '0.1', '0.05'];
+function conferirCedulas(cedulas) {
+  if (!cedulas || typeof cedulas !== 'object') return null;
+  const lista = {};
+  let soma = 0;
+  for (const f of FACES) {
+    const q = Number(cedulas[f] || 0);
+    if (!Number.isInteger(q) || q < 0 || q > 100000) falhar(400, 'Quantidade de cédulas inválida.');
+    if (q) { lista[f] = q; soma += Math.round(Number(f) * 100) * q; }
+  }
+  return Object.keys(lista).length ? { lista, soma } : null;
+}
+
+/** O que impede de encerrar o dia da loja: entrega na rua, pedido sem terminar, mesa aberta (ajuste 78) */
+async function pendentesDoDia(c) {
+  /* Entrega na rua: com o dia encerrado o motoboy não consegue finalizar e o dinheiro ficaria fora da conta */
+  const { rows: naRua } = await c.query("SELECT num, dados->>'motoboy' AS motoboy FROM pedidos WHERE status = 'rota' ORDER BY num");
+  if (naRua.length) return `Ainda tem entrega na rua (${naRua.map((p) => `#${p.num}${p.motoboy ? ` com ${p.motoboy}` : ''}`).join(', ')}). Espere o motoboy finalizar para fechar o último caixa.`;
+  /* Pedido esquecido sem finalizar = dinheiro recebido que não entrou na conta, e o caixa não bate */
+  const { rows: abertos } = await c.query("SELECT num FROM pedidos WHERE status IN ('novo', 'preparo', 'pronto') ORDER BY num");
+  const { rows: mesas } = await c.query('SELECT mesa FROM comandas WHERE aberta ORDER BY mesa');
+  if (abertos.length || mesas.length) {
+    const partes = [];
+    if (abertos.length) partes.push(`${abertos.length > 1 ? 'os pedidos' : 'o pedido'} ${abertos.map((p) => `#${p.num}`).join(', ')}`);
+    if (mesas.length) partes.push(`${mesas.length > 1 ? 'as mesas' : 'a mesa'} ${mesas.map((m) => String(m.mesa).padStart(2, '0')).join(', ')}`);
+    return `É o último caixa aberto: antes de fechar, finalize ou cancele ${partes.join(' e ')}.`;
+  }
+  return null;
+}
+
+/**
+ * Fecha UM caixa (caixas do restaurante, 01/12): o fechamento é sempre individual, com a contagem dele.
+ *   caixa: id · contado: o DINHEIRO contado (reais) · obs: motivo (obrigatório se algo não bater)
+ *   cedulas (opcional) · credito/debito: o extrato da maquininha, quando entrou cartão nele
+ *   levar: { destino, valor } → dinheiro que sai dele depois de contar (ex.: para o Cofre)
+ *   outrosPara: caixa para onde vão o cartão e o Pix (padrão: o que está no cadastro dele; null = ficam)
+ * O último caixa aberto encerra o dia da loja: aí não pode ter entrega na rua, pedido sem terminar nem mesa aberta.
+ */
+async function fecharUmCaixa({ caixa: id, contado, credito, debito, obs, cedulas, levar, outrosPara }, por, usuario = null) {
   const v = numero(contado);
-  if (!(v >= 0)) falhar(400, 'Informe quanto dinheiro tem na gaveta.');
+  if (!(v >= 0)) falhar(400, 'Informe quanto dinheiro tem no caixa.');
+  const notas = conferirCedulas(cedulas);
+  if (notas && notas.soma !== cent(v)) falhar(400, `A contagem das cédulas dá ${emReais(notas.soma)}, mas o contado é ${emReais(cent(v))}.`);
+  const levarValor = levar && levar.valor !== undefined && levar.valor !== null && levar.valor !== '' ? numero(levar.valor) : 0;
+  if (!(levarValor >= 0)) falhar(400, 'Valor para tirar do caixa inválido.');
   return db.tx(async (c) => {
-    const caixa = await caixaAberto(c, true);
-    if (!caixa) falhar(409, 'Não há caixa aberto.');
-    const r = resumoCaixa(caixa.dados);
-    if (Math.abs(v - r.esperado) >= 0.005 && !texto(obs)) falhar(400, 'O valor não bateu: escreva uma observação.');
-    const correcoes = caixa.dados.movimentos.reduce((s, m) => s + (m.correcoes?.length || 0), 0);
-    const fechamento = {
-      ...caixa.dados, fechadoEm: Date.now(), fechadoPor: por, vendas: r.vendas, dinheiro: r.porForma.dinheiro,
-      esperado: r.esperado, contado: v, obs: texto(obs, 300), porForma: r.porForma, correcoes,
-    };
-    await c.query('UPDATE caixas SET aberto = false, fechado_em = now(), dados = $2 WHERE id = $1', [caixa.id, fechamento]);
-    return fechamento;
+    const dia = await caixaAberto(c, true); // o dia da loja (turno): trava primeiro, na ordem de sempre
+    const conta = await mov.travarCaixa(c, id);
+    mov.podeVer(usuario || { perfil: 'admin' }, conta);
+    const s = await sessoes.aberta(c, conta.id);
+    if (!s) falhar(409, `${conta.nome} já está fechado.`);
+    const outrosAbertos = (await ponte.sessoesAbertas(c)).filter((k) => k !== conta.id);
+    const ultimo = !outrosAbertos.length && !!dia;
+    if (ultimo) { const p = await pendentesDoDia(c); if (p) falhar(409, p); }
+
+    /* Cartão: o que entrou nele nesta abertura × o extrato da maquininha (só registro; diferença pede motivo) */
+    const t = await sessoes.totais(c, s.id);
+    const esperadoCartao = { credito: t.credito / 100, debito: t.debito / 100 };
+    const cartao = { credito: numero(credito), debito: numero(debito) };
+    for (const k of ['credito', 'debito']) {
+      if (esperadoCartao[k] > 0 && !(cartao[k] >= 0)) falhar(400, `Informe o ${k === 'credito' ? 'crédito' : 'débito'} do extrato da maquininha.`);
+      if (!(cartao[k] >= 0)) cartao[k] = 0;
+    }
+    const esperado = await mov.saldoDinheiro(c, conta.id);
+    const bateDinheiro = cent(v) === esperado;
+    const bateCartao = Math.abs(cartao.credito - esperadoCartao.credito) < 0.005 && Math.abs(cartao.debito - esperadoCartao.debito) < 0.005;
+    if ((!bateDinheiro || !bateCartao) && !texto(obs)) falhar(400, `${!bateDinheiro ? `O dinheiro de ${conta.nome}` : 'A maquininha'} não bateu: escreva o motivo.`);
+    const destinoOutros = outrosPara === undefined ? conta.destino_outros : (Number(outrosPara) || null);
+    const sessao = await ponte.fecharSessao(c, conta, {
+      contado: cent(v), motivo: texto(obs, 300), por,
+      levar: levarValor > 0 ? { destino: Number(levar.destino) || null, valor: cent(levarValor) } : null,
+      outrosPara: destinoOutros,
+      extra: { turno: dia?.id ?? s.dados.turno ?? null, cedulas: notas?.lista || null, cartao: { esperado: esperadoCartao, contado: cartao }, pix: t.pix / 100, obs: texto(obs, 300) },
+    });
+
+    let fechouDia = false;
+    if (ultimo) {
+      /* Último caixa: encerra o dia da loja com o resumo das vendas (Concluídos e a página do dia leem dele) */
+      const r = resumoCaixa(dia.dados);
+      const correcoes = dia.dados.movimentos.reduce((n, m) => n + (m.correcoes?.length || 0), 0);
+      const fechamento = {
+        ...dia.dados, fechadoEm: Date.now(), fechadoPor: por, vendas: r.vendas, porForma: r.porForma, correcoes,
+        rapidas: r.rapidas, ajustes: r.ajustes, pix: r.pixTotal,
+        caixasNovos: true, // fechamento de cada caixa: nas sessões (Fechamentos)
+      };
+      await c.query('UPDATE caixas SET aberto = false, fechado_em = now(), dados = $2 WHERE id = $1', [dia.id, fechamento]);
+      fechouDia = true;
+    }
+    return { id: conta.id, nome: conta.nome, sessao: sessao.id, esperado: sessao.esperado, contado: sessao.contado, diferenca: sessao.diferenca, dados: sessao.dados, fechouDia };
   });
 }
 
@@ -120,40 +452,75 @@ async function fecharCaixa({ contado, obs }, por) {
  * Cria um pedido. O preço sai do cardápio do servidor, nunca do navegador.
  * equipe = true quando foi lançado pelo painel (por telefone ou balcão).
  */
-async function criarPedido(corpo, { equipe = false, dispositivo = null } = {}) {
+async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente = null } = {}) {
   const { cardapio } = loja.obter();
-  if (!equipe && cardapio.lanchonete.aberta === false) falhar(409, 'A loja não está recebendo pedidos agora.');
+  /* Cardápio do cliente (ajuste 66): entrega e retirada só com o cliente identificado (sessão de 30 min).
+     Nome, celular e endereço saem da CONTA dele no servidor, não do que o navegador mandou. */
+  if (!equipe) {
+    if (!cliente) throw Object.assign(erro(401, 'Para finalizar, diga quem é você: é só o celular e o nome.'), { codigo: 'identificar' });
+    corpo = { ...corpo, telefone: cliente.telefone, cliente: cliente.nome };
+    if (corpo.modo !== 'retirada') {
+      const end = (cliente.enderecos || []).map(limparEndereco).find((e) => e.id === Number(corpo.enderecoId));
+      if (!end) falhar(400, 'Escolha um dos seus endereços ou cadastre um novo.');
+      Object.assign(corpo, { rua: end.rua, numero: end.numero, compl: end.compl, bairro: end.bairro, ref: end.ref });
+    }
+  }
+  if (!equipe) {
+    const f = loja.funcionamento(cardapio.lanchonete);
+    if (f.pausada) falhar(409, 'A loja não está recebendo pedidos agora.');
+    if (f.foraDoHorario) falhar(409, `A loja está fechada agora${f.abreEm ? `. Abre ${f.abreEm}` : ''}.`);
+  }
   /* "local" = balcão: lançado pelo painel ou "Retirar no balcão" no cardápio */
   const retirada = corpo.modo === 'retirada';
   const modo = (equipe && corpo.modo === 'local') || retirada ? 'local' : 'entrega';
-  const itens = montarItens(cardapio, (corpo.itens || []).map((i) => (Array.isArray(i) ? { id: i[0], qtd: i[1], extras: i[2], obs: i[3] } : i)));
+  const itens = montarItens(cardapio, (corpo.itens || []).map((i) => (Array.isArray(i) ? { id: i[0], qtd: i[1], extras: i[2], obs: i[3], sem: i[4], escolha: i[5] } : i)));
   const subtotal = somaItens(itens);
   const taxa = modo === 'entrega' ? cardapio.lanchonete.taxaEntrega : 0;
   const total = arred(subtotal + taxa);
 
-  const dados = { modo, criadoEm: Date.now(), itens: itens.map((i) => [i.id, i.qtd, i.extras, i.obs, i.preco, i.nome]), taxa };
+  const dados = { modo, criadoEm: Date.now(), itens: itens.map((i) => [i.id, i.qtd, i.extras, i.obs, i.preco, i.nome, ...(i.sem ? [i.sem] : [])]), taxa }; // 7º: ingredientes tirados
+  /* Convênio: só para o cliente conveniado. Pelo cardápio ele SEMPRE confirma com o CPF/CNPJ do convênio,
+     mesmo que o aparelho esteja logado como equipe (foi assim que um pedido passou com CPF errado).
+     Só o "Lançar pedido" do painel (painel: true, com login da loja) dispensa o documento. */
+  const peloPainel = equipe && corpo.painel === true;
+  /* "Lançar pedido" do painel: a loja só lança com o caixa de hoje aberto (o cliente pede sempre) */
+  if (peloPainel) await exigirCaixa(db, { doDia: true, travar: false });
+  const convenio = corpo.pag === 'convenio' && (modo === 'entrega' || retirada || peloPainel);
+  if (corpo.pag === 'convenio') {
+    if (!convenio) falhar(400, 'Convênio só vale para entrega, retirada ou pedido lançado pela loja.');
+    const conv = await conferirConvenio(db, corpo.telefone, total, peloPainel ? null : String(corpo.cpf ?? ''));
+    dados.convenio = { empresa: conv.empresa || '' };
+  }
+  const formasValidas = (lista) => (convenio ? [...lista, 'convenio'] : lista);
   if (modo === 'entrega') {
     const tel = soDigitos(corpo.telefone);
     if (tel.length < 10) falhar(400, 'Informe o celular com DDD.');
-    const formas = cardapio.formasPagamento.filter((f) => f.ativa !== false).map((f) => f.id);
+    const formas = formasValidas(cardapio.formasPagamento.filter((f) => f.ativa !== false).map((f) => f.id));
     if (!formas.includes(corpo.pag)) falhar(400, 'Escolha a forma de pagamento.');
     const troco = corpo.pag === 'dinheiro' && corpo.troco ? numero(corpo.troco) : null;
     if (troco !== null && !(troco >= total)) falhar(400, 'O troco precisa ser para um valor maior que o total.');
     Object.assign(dados, {
       cliente: texto(corpo.cliente, 80), telefone: formatarTelefone(tel),
-      rua: texto(corpo.rua, 120), compl: texto(corpo.compl, 60), bairro: texto(corpo.bairro, 60), ref: texto(corpo.ref, 120),
+      /* Rua e número chegam separados; no pedido ficam juntos ("Rua X, 120"), como a notinha e o motoboy usam */
+      rua: [texto(corpo.rua, 120), texto(corpo.numero, 12)].filter(Boolean).join(', '), numero: texto(corpo.numero, 12),
+      compl: texto(corpo.compl, 60), bairro: texto(corpo.bairro, 60), ref: texto(corpo.ref, 120),
       pag: corpo.pag, troco,
     });
-    if (!dados.cliente || !dados.rua || !dados.bairro) falhar(400, 'Preencha o nome, a rua e o bairro.');
+    if (!dados.cliente || !dados.rua || !separarNumero(dados.rua).numero || !dados.bairro) falhar(400, 'Preencha o nome, a rua, o número e o bairro.');
   } else if (retirada) {
     const tel = soDigitos(corpo.telefone);
     if (tel.length < 10) falhar(400, 'Informe o celular com DDD.');
-    const formas = cardapio.formasPagamento.filter((f) => f.ativa !== false).map((f) => f.id);
+    const formas = formasValidas(cardapio.formasPagamento.filter((f) => f.ativa !== false).map((f) => f.id));
     if (!formas.includes(corpo.pag)) falhar(400, 'Escolha a forma de pagamento.');
     const troco = corpo.pag === 'dinheiro' && corpo.troco ? numero(corpo.troco) : null;
     if (troco !== null && !(troco >= total)) falhar(400, 'O troco precisa ser para um valor maior que o total.');
     Object.assign(dados, { cliente: texto(corpo.cliente, 80), telefone: formatarTelefone(tel), retirada: true, pag: corpo.pag, troco });
     if (dados.cliente.length < 2) falhar(400, 'Digite seu nome.');
+  } else if (convenio) {
+    /* Balcão lançado pela loja para um cliente conveniado */
+    const tel = soDigitos(corpo.telefone);
+    const { rows: [cli] } = await db.query('SELECT nome FROM clientes WHERE telefone = $1', [tel]);
+    Object.assign(dados, { cliente: texto(corpo.cliente, 80) || cli?.nome || 'Convênio', telefone: formatarTelefone(tel), pag: 'convenio' });
   } else {
     Object.assign(dados, { cliente: texto(corpo.cliente, 80) || 'Balcão · Retirada', pag: null });
   }
@@ -162,12 +529,13 @@ async function criarPedido(corpo, { equipe = false, dispositivo = null } = {}) {
     `INSERT INTO pedidos (modo, status, telefone, dispositivo, dados, total) VALUES ($1, 'novo', $2, $3, $4, $5) RETURNING *`,
     [modo, soDigitos(dados.telefone) || null, dispositivo, dados, total]);
   const pedido = pedidoDaLinha(rows[0]);
-  if (modo === 'entrega') whatsapp.avisar(pedido, 'recebido');
+  whatsapp.avisar(pedido, 'recebido'); // entrega e retirada (sem celular, como no balcão do painel, não envia)
   return pedido;
 }
 
 /** Muda o pedido dentro de uma transação, com ele travado. */
 async function alterarPedido(c, num, fn) {
+  if (!Number.isInteger(Number(num))) falhar(404, 'Pedido não encontrado.');
   const { rows } = await c.query('SELECT * FROM pedidos WHERE num = $1 FOR UPDATE', [Number(num)]);
   if (!rows[0]) falhar(404, `Pedido #${num} não encontrado.`);
   const p = pedidoDaLinha(rows[0]);
@@ -179,28 +547,70 @@ async function alterarPedido(c, num, fn) {
 }
 
 /** Painel: aceitar (preparo), marcar pronto e, no balcão, cliente retirou. */
-async function avancarPedido(num) {
-  const pedido = await db.tx((c) => alterarPedido(c, num, (p) => {
-    if (p.status === 'novo') return { status: 'preparo', aceitoEm: Date.now() };
-    if (p.status === 'preparo') return { status: 'pronto', prontoEm: Date.now() };
-    if (p.status === 'pronto' && p.modo === 'local') return { status: 'concluido', entregueEm: Date.now() };
-    falhar(409, `O pedido #${p.num} já mudou em outro aparelho. A tela vai atualizar.`);
-  }));
-  if (pedido.modo === 'entrega' && pedido.status === 'preparo') whatsapp.avisar(pedido, 'preparo');
+async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa } = {}, por = '') {
+  const pedido = await db.tx(async (c) => {
+    /* Balcão/retirada: quando o cliente retira, o pagamento entra no caixa (como a entrega e a mesa) */
+    /* Sem caixa aberto, a loja não mexe no pedido. Para ACEITAR, o caixa tem que ser de hoje. */
+    const caixa = await exigirCaixa(c); // trava o caixa antes do pedido, na mesma ordem da entrega
+    let pagamento = null;
+    let ajusteValor = null;
+    const p = await alterarPedido(c, num, async (atual) => {
+      if (atual.status === 'novo') {
+        const s = turno.situacao(caixa.dados);
+        if (s.caixa === 'atrasado') falhar(409, turno.mensagemAtrasado(s));
+        /* Estoque (ajuste 80): os ingredientes da ficha técnica saem agora, junto com o aceite */
+        const baixa = loja.baixaAutomatica() ? await estoque.baixarPedido(c, loja.obter().cardapio, atual, por) : null; // modo manual: não baixa
+        return { status: 'preparo', aceitoEm: Date.now(), ...(baixa ? { estoque: baixa } : {}) };
+      }
+      if (atual.status === 'preparo') return { status: 'pronto', prontoEm: Date.now() };
+      if (atual.status === 'pronto' && atual.modo === 'local') {
+        /* Desconto ou valor a mais (item 20): não vale no convênio, que não cobra na hora */
+        ajusteValor = atual.pag === 'convenio' ? null : conferirAjuste(atual.total, ajuste, por);
+        const cobrar = ajusteValor ? ajusteValor.cobrado : atual.total;
+        pagamento = atual.pag === 'convenio' ? { forma: 'convenio', valor: atual.total } : conferirPagamento({ forma, valor: cobrar, recebido, caixa: noCaixa });
+        return { status: 'concluido', entregueEm: Date.now(), pagoCom: pagamento.forma, recebido: pagamento.recebido ?? null, trocoDado: pagamento.troco ?? null, retiradoPor: por, ...(ajusteValor ? { ajusteValor } : {}) };
+      }
+      falhar(409, `O pedido #${atual.num} já mudou em outro aparelho. A tela vai atualizar.`);
+    });
+    if (pagamento) {
+      await registrar(c, caixa, { tipo: 'balcao', pedido: p.num, ref: `${p.retirada ? 'Retirada' : 'Balcão'} #${p.num} · ${p.cliente}`, ...pagamento, ...ajusteDoMovimento(ajusteValor), ...(pagamento.forma === 'convenio' ? { telefone: soDigitos(p.telefone), cliente: p.cliente } : {}), por });
+    }
+    return p;
+  });
+  /* Mensagem certa para cada tipo: entrega (preparo; saiu e entregue vêm do motoboy) e retirada no balcão */
+  const tipo = pedido.modo === 'entrega'
+    ? { preparo: 'preparo' }[pedido.status]
+    : { preparo: 'preparo_balcao', pronto: 'pronto_balcao', concluido: 'retirado' }[pedido.status];
+  if (tipo) whatsapp.avisar(pedido, tipo);
   return pedido;
 }
 
-async function cancelarPedido(num, por) {
-  return db.tx((c) => alterarPedido(c, num, (p) => {
+/** Mensagem do WhatsApp para quem pediu pela mesa (QR Code) e deixou o celular. O garçom não avisa ninguém. */
+function avisarMesa(comanda, rodada, tipo, total) {
+  if (rodada?.por !== 'qr' || !rodada.telefone) return;
+  whatsapp.avisar({ cliente: rodada.nome || comanda.nome, telefone: rodada.telefone, mesa: mesaTexto(comanda.mesa), total, comanda: comanda.numero }, tipo);
+}
+
+/** Painel: cancela o pedido com o motivo, que vai para o cliente no WhatsApp e fica no pedido. */
+async function cancelarPedido(num, por, motivo) {
+  const porque = texto(motivo, 200);
+  if (!porque) falhar(400, 'Escreva o motivo do cancelamento.');
+  const pedido = await db.tx((c) => alterarPedido(c, num, async (p) => {
     if (['concluido', 'cancelado'].includes(p.status)) falhar(409, 'Esse pedido já foi finalizado.');
-    return { status: 'cancelado', canceladoEm: Date.now(), canceladoPor: por, statusAntes: p.status };
+    /* Estoque: ainda na cozinha (em preparo ou pronto), os ingredientes voltam. Depois que saiu para entrega, não. */
+    const devolvido = ['preparo', 'pronto'].includes(p.status) ? await estoque.devolverPedido(c, p, por) : null;
+    return { status: 'cancelado', canceladoEm: Date.now(), canceladoPor: por, motivoCancelamento: porque, statusAntes: p.status, ...(devolvido ? { estoque: devolvido } : {}) };
   }));
+  whatsapp.avisar(pedido, 'cancelado');
+  return pedido;
 }
 
 /** O motoboy sai com um ou mais pedidos prontos. */
 async function sairParaEntrega(nums, motoboy) {
   if (!Array.isArray(nums) || !nums.length) falhar(400, 'Escolha os pedidos.');
   const saidos = await db.tx(async (c) => {
+    /* Só sai com o dia de hoje aberto (algum caixa aberto). Em qual caixa o dinheiro entra, ele escolhe ao finalizar. */
+    await exigirCaixa(c, { doDia: true });
     const lista = [];
     for (const num of nums) {
       lista.push(await alterarPedido(c, num, (p) => {
@@ -215,20 +625,28 @@ async function sairParaEntrega(nums, motoboy) {
 }
 
 /** Entregou e recebeu: o pedido vira concluído e o pagamento entra no caixa. */
-async function concluirEntrega(num, { forma, recebido }, por) {
+async function concluirEntrega(num, { forma, recebido, ajuste, caixa: noCaixa }, por, perfil = 'motoboy') {
   const pedido = await db.tx(async (c) => {
-    const caixa = await caixaAberto(c, true);
-    if (!caixa) falhar(409, CAIXA_FECHADO);
+    const caixa = await exigirCaixa(c); // entrega que já saiu termina mesmo com o caixa de ontem aberto
     let pagamento;
-    const p = await alterarPedido(c, num, (atual) => {
-      if (atual.modo !== 'entrega' || !['rota', 'pronto'].includes(atual.status)) falhar(409, `O pedido #${atual.num} já foi finalizado.`);
-      pagamento = conferirPagamento({ forma, valor: atual.total, recebido });
+    let ajusteValor = null;
+    const p = await alterarPedido(c, num, async (atual) => {
+      if (atual.modo !== 'entrega' || atual.status === 'concluido' || atual.status === 'cancelado') falhar(409, `O pedido #${atual.num} já foi finalizado.`);
+      /* Só finaliza o que saiu para entrega, e o motoboy só finaliza a entrega dele.
+         O administrador pode finalizar por ele: o dinheiro vai para a bolsa de quem levou. */
+      if (atual.status !== 'rota') falhar(409, `O pedido #${atual.num} ainda não saiu para entrega.`);
+      if (perfil === 'motoboy' && atual.motoboy && atual.motoboy !== por) falhar(403, `O pedido #${atual.num} está com ${atual.motoboy}.`);
+      /* Desconto ou valor a mais autorizado na porta do cliente (item 20). Convênio não cobra na hora. */
+      ajusteValor = atual.pag === 'convenio' ? null : conferirAjuste(atual.total, ajuste, por);
+      const cobrar = ajusteValor ? ajusteValor.cobrado : atual.total;
+      pagamento = atual.pag === 'convenio' ? { forma: 'convenio', valor: atual.total } : conferirPagamento({ forma, valor: cobrar, recebido, caixa: noCaixa });
       return {
         status: 'concluido', entregueEm: Date.now(), motoboy: atual.motoboy || por, pagoCom: pagamento.forma,
-        recebido: pagamento.recebido ?? null, trocoDado: pagamento.troco ?? null,
+        recebido: pagamento.recebido ?? null, trocoDado: pagamento.troco ?? null, ...(atual.motoboy && atual.motoboy !== por ? { finalizadoPor: por } : {}),
+        ...(ajusteValor ? { ajusteValor } : {}),
       };
     });
-    await registrar(c, caixa, { tipo: 'entrega', pedido: p.num, ref: `Entrega #${p.num} · ${p.cliente}`, ...pagamento, por });
+    await registrar(c, caixa, { tipo: 'entrega', pedido: p.num, ref: `Entrega #${p.num} · ${p.cliente}`, ...pagamento, ...ajusteDoMovimento(ajusteValor), ...(pagamento.forma === 'convenio' ? { telefone: soDigitos(p.telefone) } : {}), por: p.motoboy });
     return p;
   });
   whatsapp.avisar(pedido, 'entregue');
@@ -238,46 +656,191 @@ async function concluirEntrega(num, { forma, recebido }, por) {
 /* ==========================================================================
    COMANDAS DAS MESAS
    ========================================================================== */
+/* ---------- Palavra-chave da comanda ----------
+   Cada comanda nasce com uma palavra simples. Quem lê o QR da mesa e quer pedir numa comanda
+   que já está aberta precisa digitar a palavra (assim quem está na mesa ao lado não pede na
+   conta dos outros). Quem abriu a comanda pelo QR, e quem já entrou com a palavra, não digita de novo.
+   A equipe (garçom, atendente e administrador) vê a palavra e pode trocar. */
+const PALAVRAS = ['fome', 'lanche', 'comida', 'sabor', 'pastel', 'queijo', 'batata', 'bacon', 'molho', 'tempero',
+  'chapa', 'brasa', 'pizza', 'bolo', 'doce', 'suco', 'mel', 'uva', 'caju', 'coco', 'milho', 'pipoca', 'sol', 'lua',
+  'mar', 'flor', 'gato', 'pato', 'bola', 'festa', 'amigo', 'feliz', 'sorriso', 'alegria', 'praia', 'verde', 'azul',
+  'rosa', 'ouro', 'prata', 'casa', 'rua', 'janta', 'almoco', 'sabado', 'domingo', 'bomdia', 'boanoite'];
+const sortearPalavra = (diferente = '') => {
+  const lista = PALAVRAS.filter((p) => p !== diferente);
+  return lista[crypto.randomInt(lista.length)];
+};
+/* Sem acento, sem espaço e minúscula: "Bom Dia" = "bomdia", "Almoço" = "almoco" */
+const limparPalavra = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const ERROS_PALAVRA = 6; // errou tantas vezes neste aparelho: só com ajuda do garçom (ele troca a palavra)
+
 async function comandaAberta(c, mesa) {
   const { rows } = await c.query('SELECT * FROM comandas WHERE mesa = $1 AND aberta FOR UPDATE', [mesa]);
   return rows[0] || null;
 }
 
 /** Lança uma rodada. Se a mesa não tem comanda aberta, abre uma. */
-async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', quem = '', dispositivo = null } = {}) {
+async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', quem = '', telefone = '', dispositivo = null, palavra = '', usuario = null } = {}) {
   const { cardapio } = loja.obter();
   const n = Number(mesa);
   if (!Number.isInteger(n) || n < 1 || n > cardapio.lanchonete.mesas) falhar(400, 'Mesa inválida.');
   if (por === 'qr' && cardapio.lanchonete.aberta === false) falhar(409, 'A loja não está recebendo pedidos agora. Chame o garçom.');
+  /* Fora do horário: quem já está com a comanda aberta ainda pede; mesa nova pelo QR, não */
+  if (por === 'qr' && loja.funcionamento(cardapio.lanchonete).foraDoHorario) {
+    const { rows } = await db.query('SELECT 1 FROM comandas WHERE mesa = $1 AND aberta', [n]);
+    if (!rows[0]) falhar(409, 'A loja está fechada agora. Chame o garçom.');
+  }
   const itens = montarItens(cardapio, itensRecebidos);
   const rodada = { hora: Date.now(), por, ...(quem ? { quem } : {}), status: 'recebido', itens }; // quem: nome do garçom/atendente que lançou
+  /* Pelo QR, cada pedido guarda QUEM pediu (nome obrigatório), mesmo numa comanda aberta por outra pessoa.
+     O celular é opcional: com ele, a pessoa recebe os avisos no WhatsApp e o cadastro dela é criado ou encontrado. */
+  const tel = por === 'qr' ? soDigitos(telefone) : '';
+  if (por === 'qr') {
+    if (texto(nome, 60).length < 2) falhar(400, 'Escreva seu nome para pedir.');
+    if (tel && (tel.length < 10 || tel.length > 11)) falhar(400, 'Celular inválido. Use DDD + número, ou deixe em branco.');
+    Object.assign(rodada, { nome: texto(nome, 60), ...(tel ? { telefone: tel } : {}) });
+  }
+  /* Garçom ou painel abrindo a comanda (cliente não usou o QR): o NOME é obrigatório e o celular, opcional.
+     Fica só nesta comanda, para a equipe saber quem é e poder ligar. Não cria cadastro de cliente
+     nem entra na Gestão de clientes, e não manda WhatsApp (o cliente não pediu pelo QR). */
+  const nomeEquipe = por !== 'qr' ? texto(nome, 60) : '';
+  const telEquipe = por !== 'qr' ? soDigitos(telefone) : '';
+  if (telEquipe && (telEquipe.length < 10 || telEquipe.length > 11)) falhar(400, 'Celular inválido. Use DDD + número, ou deixe em branco.');
 
   const tentar = () => db.tx(async (c) => {
+    /* Garçom e painel só lançam com o caixa de hoje aberto. O cliente pelo QR continua pedindo:
+       a rodada chega no painel, que só aceita depois de abrir o caixa. */
+    if (por !== 'qr') await exigirCaixa(c, { doDia: true });
     let linha = await comandaAberta(c, n);
+    if (por !== 'qr' && !linha?.dados.nome && nomeEquipe.length < 2) falhar(400, 'Escreva o nome do cliente para abrir a comanda.');
     if (!linha) {
-      const dados = { nome: texto(nome, 60), pessoas: 2, abertaEm: Date.now(), pediuConta: false, rodadas: [], dispositivos: [] };
+      const dados = { nome: texto(nome, 60), pessoas: 2, abertaEm: Date.now(), pediuConta: false, rodadas: [], dispositivos: [], palavra: sortearPalavra(), abertaPor: por === 'qr' ? 'qr' : 'equipe' };
       ({ rows: [linha] } = await c.query('INSERT INTO comandas (mesa, dados) VALUES ($1, $2) RETURNING *', [n, dados]));
+    } else if (por === 'qr' && !(dispositivo && (linha.dados.dispositivos || []).includes(dispositivo))) {
+      /* Comanda já aberta e este celular ainda não faz parte dela: precisa da palavra-chave */
+      const erro = await conferirPalavra(c, linha, dispositivo, palavra);
+      if (erro) return { erro };
+    } else if (por !== 'qr' && precisaPalavraEquipe(linha.dados, usuario)) {
+      /* Garçom ou atendente lançando numa comanda que o cliente abriu: pergunta a palavra ao cliente */
+      const erro = await conferirPalavra(c, linha, `equipe:${usuario.usuario}`, palavra);
+      if (erro) return { erro: erro[0] === 403 && !limparPalavra(palavra) ? [403, 'Esta comanda foi aberta pelo cliente. Peça a palavra-chave a ele para lançar.'] : erro };
+      (linha.dados.equipeLiberada ||= []).push(usuario.usuario);
     }
     const d = linha.dados;
+    d.palavra ||= sortearPalavra();
+    d.dispositivos ||= [];
     if (nome && !d.nome) d.nome = texto(nome, 60);
+    if (telEquipe && !d.telefone) d.telefone = telEquipe;
     if (dispositivo && !d.dispositivos.includes(dispositivo)) d.dispositivos.push(dispositivo);
     d.rodadas.push(rodada);
     const total = arred(d.rodadas.reduce((s, r) => s + somaItens(r.itens), 0));
     const { rows } = await c.query('UPDATE comandas SET dados = $2, total = $3 WHERE id = $1 RETURNING *', [linha.id, d, total]);
     return comandaDaLinha(rows[0]);
   });
+  let comanda;
   try {
-    return await tentar();
+    comanda = await tentar();
   } catch (err) {
-    if (err.code === '23505') return tentar(); // duas pessoas abriram a mesma mesa no mesmo instante
-    throw err;
+    if (err.code !== '23505') throw err;
+    comanda = await tentar(); // duas pessoas abriram a mesma mesa no mesmo instante
   }
+  if (comanda.erro) falhar(...comanda.erro); // palavra-chave: o erro conta mesmo sem gravar o pedido
+  if (por === 'qr' && tel) await cadastroDaMesa(tel, rodada.nome);
+  avisarMesa(comanda, rodada, 'mesa_recebido', comanda.total);
+  return comanda;
+}
+
+/**
+ * Confere a palavra-chave de quem ainda não faz parte da comanda.
+ * Devolve [status, mensagem] se não pode entrar (e grava a tentativa errada), ou null se a palavra está certa.
+ */
+async function conferirPalavra(c, linha, dispositivo, palavra) {
+  const d = linha.dados;
+  d.palavra ||= sortearPalavra();
+  const chave = dispositivo || 'sem-aparelho';
+  const erros = d.erros?.[chave] || 0;
+  /* Muitas tentativas erradas na mesa toda (vários celulares): trava até o garçom trocar a palavra */
+  if (Object.values(d.erros || {}).reduce((s, x) => s + x, 0) >= ERROS_PALAVRA * 3) return [429, 'Muitas tentativas erradas nesta mesa. Chame o garçom.'];
+  const daEquipe = String(dispositivo || '').startsWith('equipe:');
+  const ajuda = daEquipe ? 'Peça ao cliente para conferir a palavra no celular dele, ou troque a palavra.' : 'Peça ajuda ao garçom.';
+  if (erros >= ERROS_PALAVRA) return [429, `Palavra-chave errada muitas vezes. ${ajuda}`];
+  if (!limparPalavra(palavra)) return [403, `A ${mesaTexto(linha.mesa)} já tem uma comanda aberta. Digite a palavra-chave dela para entrar.`];
+  if (limparPalavra(palavra) !== limparPalavra(d.palavra)) {
+    (d.erros ||= {})[chave] = erros + 1;
+    await c.query('UPDATE comandas SET dados = $2 WHERE id = $1', [linha.id, d]);
+    return [403, erros + 1 >= ERROS_PALAVRA ? `Palavra-chave errada muitas vezes. ${ajuda}` : daEquipe ? 'Palavra-chave errada. Pergunte de novo ao cliente: ela aparece no celular dele.' : 'Palavra-chave errada. Confira com quem abriu a comanda ou com o garçom.'];
+  }
+  if (d.erros) delete d.erros[chave];
+  return null;
+}
+
+/** Cliente que leu o QR de uma mesa com comanda aberta digita a palavra-chave: a comanda fica liberada neste celular
+    (vê os pedidos, pede mais e pede a conta), sem precisar digitar de novo. */
+async function entrarNaComanda(mesa, palavra, dispositivo) {
+  if (!dispositivo) falhar(400, 'Atualize a página e tente de novo.');
+  const r = await db.tx(async (c) => {
+    const linha = await comandaAberta(c, Number(mesa));
+    if (!linha) falhar(404, `A ${mesaTexto(mesa)} não tem comanda aberta. Peça normalmente para abrir uma.`);
+    const d = linha.dados;
+    if ((d.dispositivos ||= []).includes(dispositivo)) return comandaDaLinha(linha);
+    const erro = await conferirPalavra(c, linha, dispositivo, palavra);
+    if (erro) return { erro };
+    d.dispositivos.push(dispositivo);
+    const { rows } = await c.query('UPDATE comandas SET dados = $2 WHERE id = $1 RETURNING *', [linha.id, d]);
+    return comandaDaLinha(rows[0]);
+  });
+  if (r.erro) falhar(...r.erro);
+  return r;
+}
+
+/** Garçom ou atendente digita a palavra-chave que o cliente falou: a comanda fica liberada para ele lançar itens. */
+async function liberarParaEquipe(mesa, palavra, usuario) {
+  const r = await db.tx(async (c) => {
+    const linha = await comandaAberta(c, Number(mesa));
+    if (!linha) falhar(404, `A ${mesaTexto(mesa)} não tem comanda aberta.`);
+    const d = linha.dados;
+    if (!precisaPalavraEquipe(d, usuario)) return comandaDaEquipe(linha, usuario);
+    const erro = await conferirPalavra(c, linha, `equipe:${usuario.usuario}`, palavra);
+    if (erro) return { erro };
+    (d.equipeLiberada ||= []).push(usuario.usuario);
+    const { rows } = await c.query('UPDATE comandas SET dados = $2 WHERE id = $1 RETURNING *', [linha.id, d]);
+    return comandaDaEquipe(rows[0], usuario);
+  });
+  if (r.erro) falhar(...r.erro);
+  return r;
+}
+
+/** Pediu pela mesa com o celular: cria o cadastro (nome + celular, sem endereço). Se já existe, fica como está. */
+async function cadastroDaMesa(tel, nome) {
+  try {
+    await db.query('INSERT INTO clientes (telefone, nome) VALUES ($1, $2) ON CONFLICT (telefone) DO NOTHING', [tel, nome]);
+  } catch (err) {
+    console.error('Não consegui salvar o cadastro da mesa:', err.message); // o pedido já foi; o cadastro não pode travar a mesa
+  }
+}
+
+/** Garçom, atendente ou administrador troca a palavra-chave da comanda (o cliente esqueceu, ou alguém de fora ficou sabendo). */
+async function trocarPalavra(mesa, nova, por, usuario = null) {
+  const escolhida = limparPalavra(nova);
+  if (nova && (escolhida.length < 3 || escolhida.length > 15)) falhar(400, 'Use uma palavra de 3 a 15 letras, sem espaço.');
+  return db.tx(async (c) => {
+    const linha = await comandaAberta(c, Number(mesa));
+    if (!linha) falhar(404, `A ${mesaTexto(mesa)} não tem comanda aberta.`);
+    const d = linha.dados;
+    d.palavra = escolhida || sortearPalavra(d.palavra);
+    delete d.erros; // quem errou demais pode tentar de novo com a palavra nova
+    (d.palavraTrocas ||= []).push({ em: Date.now(), por });
+    if (usuario?.usuario && !(d.equipeLiberada ||= []).includes(usuario.usuario)) d.equipeLiberada.push(usuario.usuario); // quem trocou sabe a nova
+    const { rows } = await c.query('UPDATE comandas SET dados = $2 WHERE id = $1 RETURNING *', [linha.id, d]);
+    return comandaDaLinha(rows[0]);
+  });
 }
 
 /** Quem pode mudar o quê numa rodada: o painel faz a cozinha, o garçom serve. */
 const PASSOS = { recebido: 'preparo', preparo: 'pronto', pronto: 'servido' };
-async function statusRodada(mesa, indice, status, perfil) {
+async function statusRodada(mesa, indice, status, perfil, por = '') {
   return db.tx(async (c) => {
+    /* Aceitar (em preparo) pede o caixa de hoje; pronto e servido, só o caixa aberto */
+    await exigirCaixa(c, { doDia: status === 'preparo' });
     const linha = await comandaAberta(c, Number(mesa));
     if (!linha) falhar(404, `A ${mesaTexto(mesa)} não tem comanda aberta.`);
     const r = linha.dados.rodadas[Number(indice)];
@@ -286,7 +849,81 @@ async function statusRodada(mesa, indice, status, perfil) {
     if (perfil === 'garcom' && status !== 'servido') falhar(403, 'Quem marca em preparo e pronto é o atendente, pelo painel.');
     r.status = status;
     r[`${status}Em`] = Date.now();
+    /* Estoque (ajuste 80): a rodada foi para o preparo, os ingredientes saem */
+    if (status === 'preparo' && loja.baixaAutomatica()) await estoque.baixarRodada(c, loja.obter().cardapio, linha.mesa, r, por);
     const { rows } = await c.query('UPDATE comandas SET dados = $2 WHERE id = $1 RETURNING *', [linha.id, linha.dados]);
+    const comanda = comandaDaLinha(rows[0]);
+    const tipo = { preparo: 'mesa_preparo', pronto: 'mesa_pronto' }[status];
+    if (tipo) avisarMesa(comanda, r, tipo, comanda.total);
+    return comanda;
+  });
+}
+
+/**
+ * Tira um item da conta da mesa (lançado errado, cliente desistiu, acabou na cozinha).
+ * Só atendente e administrador, com motivo. Nada some: fica em "cancelamentos" com quem, quando e por quê.
+ * Pode tirar só parte da quantidade (ex.: 1 de 3 refris). Se a mesa ficar sem nada, a comanda é encerrada sem conta.
+ */
+async function tirarItemComanda(mesa, rodadaI, itemI, { qtd, motivo }, por) {
+  return mexerNaComanda(mesa, motivo, por, (d) => {
+    const r = d.rodadas[Number(rodadaI)];
+    const item = r?.itens[Number(itemI)];
+    if (!item) falhar(409, 'Esse item já mudou em outro aparelho. A tela vai atualizar.');
+    const q = qtd == null ? item.qtd : parseInt(qtd, 10);
+    if (!(q >= 1 && q <= item.qtd)) falhar(400, `Escolha de 1 a ${item.qtd}.`);
+    const tirados = [{ rodada: Number(rodadaI) + 1, statusRodada: r.status, item: { ...item, qtd: q } }];
+    if (q === item.qtd) r.itens.splice(Number(itemI), 1); else item.qtd -= q;
+    if (!r.itens.length) d.rodadas.splice(Number(rodadaI), 1);
+    return tirados;
+  });
+}
+
+/** Cancela um pedido inteiro da mesa (uma rodada), com motivo. Os itens ficam em "Tirados da conta". */
+async function cancelarRodada(mesa, rodadaI, { motivo }, por) {
+  return mexerNaComanda(mesa, motivo, por, (d) => {
+    const i = Number(rodadaI);
+    const r = d.rodadas[i];
+    if (!r) falhar(409, 'Esse pedido da mesa já mudou em outro aparelho. A tela vai atualizar.');
+    d.rodadas.splice(i, 1);
+    return r.itens.map((item) => ({ rodada: i + 1, statusRodada: r.status, pedidoInteiro: true, item: { ...item } }));
+  });
+}
+
+/** Cancela a comanda inteira (ex.: aberta por engano): todos os itens saem e a mesa fica livre, sem venda. */
+async function cancelarComanda(mesa, { motivo }, por) {
+  return mexerNaComanda(mesa, motivo, por, (d) => {
+    const itens = d.rodadas.flatMap((r, i) => r.itens.map((item) => ({ rodada: i + 1, statusRodada: r.status, comandaInteira: true, item: { ...item } })));
+    d.rodadas = [];
+    return itens;
+  });
+}
+
+/**
+ * Tira itens da comanda aberta (um item, um pedido ou tudo). Só atendente e administrador, com motivo.
+ * Não mexe em dinheiro (a mesa ainda não pagou), por isso funciona mesmo com o caixa fechado, como cancelar pedido.
+ * Nada some: fica em "cancelamentos" com quem, quando e por quê. Se a mesa ficar sem nada, ela é liberada sem conta.
+ */
+async function mexerNaComanda(mesa, motivo, por, tirar) {
+  const porque = texto(motivo, 200);
+  if (!porque) falhar(400, 'Escreva o motivo.');
+  return db.tx(async (c) => {
+    const linha = await comandaAberta(c, Number(mesa));
+    if (!linha) falhar(404, `A ${mesaTexto(mesa)} não tem comanda aberta.`);
+    const d = linha.dados;
+    const em = Date.now();
+    const tirados = tirar(d);
+    /* Estoque: o que já tinha saído e ainda estava na cozinha volta (servido não volta) */
+    await estoque.devolverDaMesa(c, linha.mesa, tirados, por);
+    (d.cancelamentos ||= []).push(...tirados.map((t) => ({ em, por, motivo: porque, ...t })));
+    const total = arred(d.rodadas.reduce((s, x) => s + somaItens(x.itens), 0));
+    if (!d.rodadas.length) {
+      /* Mesa ficou sem nada: libera sem conta (fica guardada como cancelada, não entra em vendas) */
+      d.cancelada = { em, por, motivo: porque };
+      d.pediuConta = false;
+      await c.query('UPDATE comandas SET aberta = false, fechada_em = now(), dados = $2, total = 0 WHERE id = $1', [linha.id, d]);
+      return { liberada: true };
+    }
+    const { rows } = await c.query('UPDATE comandas SET dados = $2, total = $3 WHERE id = $1 RETURNING *', [linha.id, d, total]);
     return comandaDaLinha(rows[0]);
   });
 }
@@ -306,29 +943,47 @@ async function pedirConta(mesa, sim = true) {
  * Fecha a conta: confere que os pagamentos cobrem o total (com ou sem os 10%),
  * a comanda vira um pedido antigo e cada pagamento entra no caixa.
  */
-async function fecharComanda(mesa, { pagamentos, servico = 0 }, por) {
+async function fecharComanda(mesa, { pagamentos, pessoas = 1, ajuste }, por) {
   if (!Array.isArray(pagamentos) || !pagamentos.length) falhar(400, 'Informe o pagamento.');
   return db.tx(async (c) => {
-    const caixa = await caixaAberto(c, true);
-    if (!caixa) falhar(409, CAIXA_FECHADO);
+    const caixa = await exigirCaixa(c); // a mesa de ontem ainda fecha no caixa de ontem
     const linha = await comandaAberta(c, Number(mesa));
     if (!linha) falhar(404, 'Essa comanda já foi fechada.');
-    const base = Number(linha.total);
-    const taxa = numero(servico) || 0;
-    if (taxa < 0 || taxa > arred(base * 0.2) + 0.01) falhar(400, 'Taxa de serviço inválida.');
-    const totalFinal = arred(base + taxa);
-    const conferidos = pagamentos.map(conferirPagamento);
+    /* Sem taxa de serviço: a conta é só o consumo */
+    const totalFinal = arred(Number(linha.total));
+    const taxa = 0;
+    const conferidos = [];
+    for (const p of pagamentos) {
+      if (p.forma !== 'convenio') { conferidos.push(conferirPagamento(p)); continue; }
+      const v = numero(p.valor);
+      if (!(v > 0)) falhar(400, 'Informe o valor do convênio.');
+      const conv = await conferirConvenio(c, p.telefone, v, null);
+      conferidos.push({ forma: 'convenio', valor: v, telefone: conv.telefone, cliente: conv.nome });
+    }
+    /* Desconto ou valor a mais na conta da mesa (item 20): os pagamentos somam o valor cobrado */
+    const ajusteValor = conferirAjuste(totalFinal, ajuste, por);
+    const cobrar = ajusteValor ? ajusteValor.cobrado : totalFinal;
     const pago = arred(conferidos.reduce((s, p) => s + p.valor, 0));
-    if (Math.abs(pago - totalFinal) > 0.02) falhar(400, `Os pagamentos somam ${pago.toFixed(2).replace('.', ',')}, mas a conta é ${totalFinal.toFixed(2).replace('.', ',')}.`);
+    if (Math.abs(pago - cobrar) > 0.02) falhar(400, `Os pagamentos somam ${pago.toFixed(2).replace('.', ',')}, mas a conta é ${cobrar.toFixed(2).replace('.', ',')}.`);
 
     const { rows: [{ n }] } = await c.query("SELECT nextval('comandas_num')::int AS n");
     const forma = conferidos.length > 1 ? 'misto' : conferidos[0].forma;
-    const dados = { ...linha.dados, numero: n, fechadaEm: Date.now(), forma, pagamentos: conferidos, servico: taxa, por, pediuConta: false };
+    const divisao = Math.min(50, Math.max(1, parseInt(pessoas, 10) || 1)); // em quantas pessoas a conta foi dividida
+    const dados = { ...linha.dados, numero: n, fechadaEm: Date.now(), forma, pagamentos: conferidos, servico: taxa, divisao, por, pediuConta: false, ...(ajusteValor ? { ajusteValor } : {}) };
     const { rows } = await c.query(
       'UPDATE comandas SET aberta = false, numero = $2, fechada_em = now(), dados = $3, total = $4 WHERE id = $1 RETURNING *',
       [linha.id, n, dados, totalFinal]);
-    for (const p of conferidos) await registrar(c, caixa, { tipo: 'comanda', ref: `${mesaTexto(linha.mesa)} · comanda #${n}`, ...p, por });
-    return comandaDaLinha(rows[0]);
+    /* O ajuste fica só no 1º pagamento da mesa, para não contar o desconto uma vez por pessoa */
+    for (const [i, p] of conferidos.entries()) await registrar(c, caixa, { tipo: 'comanda', comanda: n, divisao, ref: `${mesaTexto(linha.mesa)} · comanda #${n}`, ...p, ...(i === 0 ? ajusteDoMovimento(ajusteValor) : {}), por });
+    const fechada = comandaDaLinha(rows[0]);
+    /* Agradece no WhatsApp cada pessoa da mesa que pediu pelo QR e deixou o celular (uma vez cada) */
+    const vistos = new Set();
+    for (const r of rows[0].dados.rodadas) {
+      if (r.por !== 'qr' || !r.telefone || vistos.has(r.telefone)) continue;
+      vistos.add(r.telefone);
+      avisarMesa(fechada, r, 'mesa_fechada', cobrar);
+    }
+    return fechada;
   });
 }
 
@@ -341,44 +996,200 @@ const enderecosVisiveis = (cliente, dispositivo) => (dispositivo === '*'
   ? cliente.enderecos
   : cliente.enderecos.filter((e) => (e.dispositivos || []).includes(dispositivo)));
 
-const limparEndereco = ({ dispositivos, ...e }) => e;
+/* Endereços antigos tinham "Rua X, 120" num campo só: separa o número do fim, sem perder nada */
+const limparEndereco = ({ dispositivos, ...e }) => (e.numero ? e : { ...e, ...separarNumero(e.rua) });
 
-async function buscarCliente(telefone, dispositivo) {
+/** Procura o cadastro pelo celular (em qualquer aparelho): nome completo e endereços salvos. */
+async function buscarCliente(telefone) {
   const tel = soDigitos(telefone);
   if (tel.length < 10) falhar(400, 'Digite o celular com DDD.');
   const { rows } = await db.query('SELECT * FROM clientes WHERE telefone = $1', [tel]);
   if (!rows[0]) return null;
-  const enderecos = enderecosVisiveis(rows[0], dispositivo);
-  if (!enderecos.length) return null; // aparelho novo: cadastra de novo, sem ver os dados de ninguém
-  return { telefone: tel, nome: rows[0].nome, enderecos: enderecos.map(limparEndereco) };
+  return { telefone: tel, nome: rows[0].nome, enderecos: rows[0].enderecos.map(limparEndereco), convenio: !!rows[0].convenio?.ativo };
 }
+
+/* ---------- Entrar como cliente (janelinha "Quem é você?", ajustes 66 e 72) ----------
+   1) O cliente digita o celular (conferirCelular): cadastrado mostra o nome e pede a SENHA;
+      celular novo pede nome + uma senha criada na hora.
+   2) Cliente antigo sem senha (cadastrado pela loja, pela mesa ou antes do ajuste 72) e "Esqueci a senha":
+      chega um código no WhatsApp DO PRÓPRIO número e ele cria a senha (definirSenhaComCodigo).
+   A senha fica criptografada (bcrypt), como a da equipe. */
+const SENHA_MIN = 4;
+const ERROS_SENHA = 5;
+/* Senhas erradas seguidas ficam no cadastro (clientes.erros_senha = { n, ate }): reiniciar o servidor não zera a trava */
+const lerSenha = (v) => {
+  const senha = String(v ?? '');
+  if (senha.length < SENHA_MIN) falhar(400, `A senha precisa ter pelo menos ${SENHA_MIN} caracteres.`);
+  if (senha.length > 60) falhar(400, 'Senha muito longa.');
+  return senha;
+};
+const telDoCliente = (telefone) => {
+  const tel = soDigitos(telefone);
+  if (tel.length < 10 || tel.length > 11) falhar(400, 'Digite o celular com DDD.');
+  return tel;
+};
+
+/** Digitou o celular: diz se tem cadastro, o nome e se já tem senha */
+async function conferirCelular(telefone) {
+  const tel = telDoCliente(telefone);
+  const { rows } = await db.query('SELECT nome, senha_hash FROM clientes WHERE telefone = $1', [tel]);
+  if (!rows[0]) return { cadastrado: false };
+  /* Só o primeiro nome: quem digita um celular qualquer não descobre o nome completo do dono (o resto vem depois da senha) */
+  return { cadastrado: true, nome: String(rows[0].nome || '').trim().split(/\s+/)[0], temSenha: !!rows[0].senha_hash };
+}
+
+async function entrarCliente({ telefone, nome, senha }) {
+  const tel = telDoCliente(telefone);
+  const { rows } = await db.query('SELECT * FROM clientes WHERE telefone = $1', [tel]);
+  const cli = rows[0];
+  if (cli) {
+    if (!cli.senha_hash) falhar(409, 'Primeiro acesso: crie sua senha com o código que mandamos no seu WhatsApp.');
+    const t = cli.erros_senha?.ate > Date.now() ? cli.erros_senha : null; // trava vencida não conta mais
+    if ((t?.n || 0) >= ERROS_SENHA) falhar(429, 'Senha errada muitas vezes. Espere 15 minutos ou toque em "Esqueci minha senha".');
+    if (!(await bcrypt.compare(String(senha ?? ''), cli.senha_hash))) {
+      await db.query('UPDATE clientes SET erros_senha = $2 WHERE telefone = $1', [tel, { n: (t?.n || 0) + 1, ate: Date.now() + 15 * 60 * 1000 }]);
+      falhar(401, 'Senha incorreta. Confira e tente de novo.');
+    }
+    if (cli.erros_senha) await db.query('UPDATE clientes SET erros_senha = NULL WHERE telefone = $1', [tel]);
+    return { cliente: cli, novo: false };
+  }
+  /* Celular novo: cadastro com nome + senha (vai para Clientes do painel) */
+  const n = texto(nome, 80);
+  if (n.length < 2 || !/[A-Za-zÀ-ÿ]{2}/.test(n)) falhar(400, 'Digite seu nome.');
+  const hash = await bcrypt.hash(lerSenha(senha), 10);
+  const { rows: [criado] } = await db.query(
+    `INSERT INTO clientes (telefone, nome, senha_hash) VALUES ($1, $2, $3)
+     ON CONFLICT (telefone) DO NOTHING RETURNING *`, [tel, n, hash]);
+  if (!criado) falhar(409, 'Este celular acabou de ser cadastrado. Digite a senha dele.');
+  return { cliente: criado, novo: true };
+}
+
+/* Código de 4 números no WhatsApp do próprio cliente: criar a senha (1º acesso), esqueci a senha e trocar a senha */
+const codigosSenha = new Map(); // celular → { codigo, ate, erros, enviadoEm }
+async function pedirCodigoSenha(telefone) {
+  const tel = telDoCliente(telefone);
+  const { rows } = await db.query('SELECT 1 FROM clientes WHERE telefone = $1', [tel]);
+  if (!rows[0]) falhar(404, 'Este celular não tem cadastro. Faça o cadastro com nome e senha.');
+  const atual = codigosSenha.get(tel);
+  if (atual && atual.enviadoEm > Date.now() - 45000) falhar(429, 'Espere alguns segundos para pedir outro código.');
+  const codigo = String(crypto.randomInt(0, 10000)).padStart(4, '0');
+  const { config } = loja.obter();
+  await whatsapp.enviarTexto(tel, `${config.marca.nome}: seu código para criar a senha é *${codigo}*. Não passe para ninguém. Se não foi você, ignore esta mensagem.`)
+    .catch((err) => falhar(err.status === 400 ? 400 : 503, err.status === 400 ? err.message : 'Não consegui mandar o código agora (WhatsApp da loja fora do ar). Tente mais tarde ou fale com a loja.'));
+  codigosSenha.set(tel, { codigo, ate: Date.now() + 10 * 60 * 1000, erros: 0, enviadoEm: Date.now() });
+  return { enviadoPara: formatarTelefone(tel) };
+}
+async function definirSenhaComCodigo({ telefone, codigo, senha }) {
+  const tel = telDoCliente(telefone);
+  const nova = lerSenha(senha);
+  const p = codigosSenha.get(tel);
+  if (!p || p.ate < Date.now()) { codigosSenha.delete(tel); falhar(400, 'O código venceu. Peça um novo.'); }
+  if (String(codigo || '').replace(/\D/g, '') !== p.codigo) {
+    if (++p.erros >= 5) { codigosSenha.delete(tel); falhar(429, 'Código errado muitas vezes. Peça um novo.'); }
+    falhar(400, 'Código errado. Confira a mensagem no WhatsApp.');
+  }
+  codigosSenha.delete(tel);
+  const { rows } = await db.query('UPDATE clientes SET senha_hash = $2, erros_senha = NULL WHERE telefone = $1 RETURNING *', [tel, await bcrypt.hash(nova, 10)]);
+  if (!rows[0]) falhar(404, 'Cadastro não encontrado.');
+  return rows[0];
+}
+
+/** Perfil do cliente: trocar o nome */
+async function trocarNomeCliente(tel, nome) {
+  const n = texto(nome, 80);
+  if (n.length < 2 || !/[A-Za-zÀ-ÿ]{2}/.test(n)) falhar(400, 'Digite seu nome.');
+  const { rows } = await db.query('UPDATE clientes SET nome = $2 WHERE telefone = $1 RETURNING *', [tel, n]);
+  if (!rows[0]) falhar(404, 'Cadastro não encontrado.');
+  return rows[0];
+}
+
+/* Trocar o celular (WhatsApp) da conta: manda um código de 4 números para o NÚMERO NOVO e só troca
+   depois que a pessoa digita o código. Os códigos ficam na memória por 10 minutos. */
+const codigosTroca = new Map(); // celular atual → { novo, codigo, ate, erros }
+async function pedirCodigoTroca(tel, novoTelefone) {
+  const novo = soDigitos(novoTelefone);
+  if (novo.length < 10 || novo.length > 11) falhar(400, 'Digite o celular novo com DDD.');
+  if (novo === tel) falhar(400, 'Esse já é o seu celular.');
+  const { rows } = await db.query('SELECT 1 FROM clientes WHERE telefone = $1', [novo]);
+  if (rows[0]) falhar(409, 'Esse celular já tem outro cadastro na loja. Use outro número ou fale com a loja.');
+  const atual = codigosTroca.get(tel);
+  if (atual && atual.novo === novo && atual.enviadoEm > Date.now() - 45000) falhar(429, 'Espere alguns segundos para pedir outro código.');
+  const codigo = String(crypto.randomInt(0, 10000)).padStart(4, '0');
+  const { config } = loja.obter();
+  await whatsapp.enviarTexto(novo, `${config.marca.nome}: seu código para confirmar este WhatsApp é *${codigo}*. Se não foi você, ignore esta mensagem.`)
+    .catch((err) => falhar(err.status === 400 ? 400 : 503, err.status === 400 ? err.message : 'Não consegui mandar o código agora (WhatsApp da loja fora do ar). Tente mais tarde.'));
+  codigosTroca.set(tel, { novo, codigo, ate: Date.now() + 10 * 60 * 1000, erros: 0, enviadoEm: Date.now() });
+  return { enviadoPara: formatarTelefone(novo) };
+}
+async function confirmarTrocaTelefone(tel, codigo) {
+  const p = codigosTroca.get(tel);
+  if (!p || p.ate < Date.now()) { codigosTroca.delete(tel); falhar(400, 'O código venceu. Peça um novo.'); }
+  if (String(codigo || '').replace(/\D/g, '') !== p.codigo) {
+    if (++p.erros >= 5) { codigosTroca.delete(tel); falhar(429, 'Código errado muitas vezes. Peça um novo.'); }
+    falhar(400, 'Código errado. Confira a mensagem no WhatsApp.');
+  }
+  codigosTroca.delete(tel);
+  const novo = p.novo;
+  return db.tx(async (c) => {
+    const { rows: ja } = await c.query('SELECT 1 FROM clientes WHERE telefone = $1', [novo]);
+    if (ja[0]) falhar(409, 'Esse celular já tem outro cadastro na loja.');
+    const { rows: [cli] } = await c.query('UPDATE clientes SET telefone = $2 WHERE telefone = $1 RETURNING *', [tel, novo]);
+    if (!cli) falhar(404, 'Cadastro não encontrado.');
+    /* O histórico acompanha o número novo: pedidos, convênio e os pedidos feitos na mesa */
+    await c.query("UPDATE pedidos SET telefone = $2, dados = jsonb_set(dados, '{telefone}', to_jsonb($3::text)) WHERE telefone = $1", [tel, novo, formatarTelefone(novo)]);
+    await c.query('UPDATE convenio_pagamentos SET telefone = $2 WHERE telefone = $1', [tel, novo]);
+    const { rows: cms } = await c.query("SELECT id, dados FROM comandas WHERE dados->'rodadas' @> jsonb_build_array(jsonb_build_object('telefone', $1::text))", [tel]);
+    for (const cm of cms) {
+      cm.dados.rodadas.forEach((r) => { if (r.telefone === tel) r.telefone = novo; });
+      await c.query('UPDATE comandas SET dados = $2 WHERE id = $1', [cm.id, cm.dados]);
+    }
+    return cli;
+  });
+}
+
+/** O cadastro como o celular do cliente vê (sem os aparelhos de cada endereço) */
+const clienteParaTela = (c, expiraEm) => (c ? {
+  telefone: c.telefone, nome: c.nome, enderecos: (c.enderecos || []).map(limparEndereco), convenio: !!c.convenio?.ativo, ...(expiraEm ? { expiraEm } : {}),
+} : null);
 
 function lerEndereco(e = {}) {
   const end = {
     apelido: ['Casa', 'Trabalho', 'Outro'].includes(e.apelido) ? e.apelido : (texto(e.apelido, 30) || 'Casa'),
-    rua: texto(e.rua, 120), bairro: texto(e.bairro, 60), compl: texto(e.compl, 60), ref: texto(e.ref, 120),
+    rua: texto(e.rua, 120), numero: texto(e.numero, 12), bairro: texto(e.bairro, 60), compl: texto(e.compl, 60), ref: texto(e.ref, 120),
   };
-  if (!end.rua || !end.bairro) falhar(400, 'Preencha a rua com número e o bairro.');
+  if (!end.numero) Object.assign(end, separarNumero(end.rua));
+  if (!end.rua || !end.numero || !end.bairro) falhar(400, 'Preencha a rua, o número e o bairro.');
   return end;
 }
 
-/** Cadastra o cliente ou soma um endereço (se o telefone já existe). Retorna o que este aparelho vê. */
-async function salvarCliente({ telefone, nome, endereco }, dispositivo) {
+/**
+ * Cadastra o cliente, soma um endereço ou edita um endereço salvo (enderecoId).
+ * Se o telefone já existe e veio um nome, o nome é atualizado.
+ */
+async function salvarCliente({ telefone, nome, endereco, enderecoId }, dispositivo) {
   const tel = soDigitos(telefone);
   if (tel.length < 10) falhar(400, 'Digite o celular com DDD.');
   const end = lerEndereco(endereco);
   return db.tx(async (c) => {
     const { rows } = await c.query('SELECT * FROM clientes WHERE telefone = $1 FOR UPDATE', [tel]);
     let cliente = rows[0];
+    const n = texto(nome, 80);
     if (!cliente) {
-      const n = texto(nome, 80);
       if (n.length < 2) falhar(400, 'Digite seu nome.');
       ({ rows: [cliente] } = await c.query('INSERT INTO clientes (telefone, nome) VALUES ($1, $2) RETURNING *', [tel, n]));
+    } else if (n.length >= 2 && n !== cliente.nome) {
+      await c.query('UPDATE clientes SET nome = $2 WHERE telefone = $1', [tel, n]);
+      cliente.nome = n;
     }
     const lista = cliente.enderecos;
-    const igual = lista.find((e) => e.rua.toLowerCase() === end.rua.toLowerCase() && e.bairro.toLowerCase() === end.bairro.toLowerCase() && (e.compl || '') === end.compl);
+    const editando = enderecoId != null ? lista.find((e) => e.id === Number(enderecoId)) : null;
+    if (enderecoId != null && !editando) falhar(404, 'Esse endereço não está mais no cadastro.');
+    const igual = editando || lista.find((e) => e.rua.toLowerCase() === end.rua.toLowerCase() && e.bairro.toLowerCase() === end.bairro.toLowerCase() && (e.compl || '') === end.compl);
     let id;
-    if (igual) {
+    if (editando) {
+      Object.assign(editando, end);
+      id = editando.id;
+    } else if (igual) {
       Object.assign(igual, { ...end, apelido: igual.apelido });
       if (!(igual.dispositivos ||= []).includes(dispositivo)) igual.dispositivos.push(dispositivo);
       id = igual.id;
@@ -387,15 +1198,246 @@ async function salvarCliente({ telefone, nome, endereco }, dispositivo) {
       lista.push({ ...end, id, dispositivos: [dispositivo] });
     }
     await c.query('UPDATE clientes SET enderecos = $2 WHERE telefone = $1', [tel, JSON.stringify(lista)]);
-    const visiveis = enderecosVisiveis({ enderecos: lista }, dispositivo);
-    return { telefone: tel, nome: cliente.nome, enderecos: visiveis.map(limparEndereco), enderecoId: id };
+    return { telefone: tel, nome: cliente.nome, enderecos: lista.map(limparEndereco), enderecoId: id };
   });
 }
 
+/* ==========================================================================
+   CONVÊNIO (o cliente compra agora e paga no fechamento)
+   ========================================================================== */
+/* Números do CPF (11) ou CNPJ (14). Não usa o soDigitos, que é de telefone (corta em 11). */
+const digitosDoc = (v) => String(v ?? '').replace(/\D/g, '').slice(0, 14);
+const cpfValido = (cpf) => {
+  const d = digitosDoc(cpf);
+  if (d.length !== 11 || /^(\d)\1+$/.test(d)) return false;
+  const dig = (n) => { let s = 0; for (let i = 0; i < n; i++) s += Number(d[i]) * (n + 1 - i); const r = (s * 10) % 11; return r === 10 ? 0 : r; };
+  return dig(9) === Number(d[9]) && dig(10) === Number(d[10]);
+};
+const cnpjValido = (cnpj) => {
+  const d = digitosDoc(cnpj);
+  if (d.length !== 14 || /^(\d)\1+$/.test(d)) return false;
+  const dig = (n) => {
+    const pesos = n === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    const r = pesos.reduce((s, p, i) => s + Number(d[i]) * p, 0) % 11;
+    return r < 2 ? 0 : 11 - r;
+  };
+  return dig(12) === Number(d[12]) && dig(13) === Number(d[13]);
+};
+/** Documento do convênio: CPF (pessoa) ou CNPJ (empresa) */
+const documentoValido = (doc) => (digitosDoc(doc).length === 14 ? cnpjValido(doc) : cpfValido(doc));
+
+/** Tudo que o cliente comprou no convênio (pedidos e comandas) e tudo que já pagou. */
+async function movimentosConvenio(c, tel) {
+  const { rows: peds } = await c.query(
+    `SELECT num, status, total, criado_em, dados FROM pedidos WHERE telefone = $1 AND dados->>'pag' = 'convenio' AND status <> 'cancelado' ORDER BY criado_em`, [tel]);
+  const { rows: cmds } = await c.query(
+    `SELECT numero, mesa, fechada_em, dados FROM comandas WHERE NOT aberta AND dados->'pagamentos' @> $1::jsonb ORDER BY fechada_em`,
+    [JSON.stringify([{ forma: 'convenio', telefone: tel }])]);
+  const { rows: pags } = await c.query('SELECT id, valor, forma, por, obs, em, recebido, troco, comprovante_em, desconto, motivo_desconto FROM convenio_pagamentos WHERE telefone = $1 ORDER BY em, id', [tel]);
+  const compras = [
+    ...peds.map((p) => ({ tipo: 'pedido', num: p.num, em: new Date(p.criado_em).getTime(), valor: Number(p.total), status: p.status,
+      descricao: `${p.dados.modo === 'entrega' ? 'Entrega' : p.dados.retirada ? 'Retirada' : 'Balcão'} #${p.num}`,
+      itens: (p.dados.itens || []).map((i) => `${i[1]}× ${i[5]}`) })),
+    ...cmds.map((m) => ({ tipo: 'comanda', num: m.numero, em: new Date(m.fechada_em).getTime(), status: 'concluido',
+      valor: arred(m.dados.pagamentos.filter((p) => p.forma === 'convenio' && p.telefone === tel).reduce((s, p) => s + p.valor, 0)),
+      /* Conta dividida: o cliente do convênio paga só a parte dele; os itens são da mesa toda */
+      descricao: `${mesaTexto(m.mesa)} · comanda #${m.numero}${m.dados.pagamentos.length > 1 ? ` · conta dividida (total da mesa R$ ${arred(m.dados.pagamentos.reduce((s, p) => s + p.valor, 0)).toFixed(2).replace('.', ',')})` : ''}`,
+      itens: (m.dados.rodadas || []).flatMap((r) => r.itens.map((i) => `${i.qtd}× ${i.nome}`)) })),
+  ].sort((a, b) => a.em - b.em);
+  const pagos = pags.map((p) => ({ tipo: 'pagamento', id: p.id, em: new Date(p.em).getTime(), valor: Number(p.valor), forma: p.forma, por: p.por, obs: p.obs || '',
+    ...(p.recebido != null ? { recebido: Number(p.recebido), troco: Number(p.troco || 0) } : {}),
+    ...(Number(p.desconto) > 0 ? { desconto: Number(p.desconto), motivoDesconto: p.motivo_desconto || '' } : {}),
+    comprovanteEm: p.comprovante_em ? new Date(p.comprovante_em).getTime() : null }));
+  /* O desconto dado no acerto também baixa a conta (mas não entrou dinheiro) */
+  const devido = arred(compras.reduce((s, x) => s + x.valor, 0) - pagos.reduce((s, x) => s + x.valor + (x.desconto || 0), 0));
+  return { compras, pagos, devido };
+}
+
+/** Confere se o cliente pode comprar no convênio: ativo, CPF certo (pelo cardápio) e dentro do limite. */
+async function conferirConvenio(c, telefone, valor, cpf) {
+  const tel = soDigitos(telefone);
+  const { rows: [cli] } = await c.query('SELECT telefone, nome, convenio FROM clientes WHERE telefone = $1', [tel]);
+  const conv = cli?.convenio;
+  if (!conv?.ativo) falhar(403, 'Esse cliente não tem convênio com a loja.');
+  if (cpf !== null && (!digitosDoc(cpf) || digitosDoc(cpf) !== conv.cpf)) falhar(403, 'O CPF ou CNPJ não confere com o cadastro do convênio.');
+  if (conv.limite > 0) {
+    const { devido } = await movimentosConvenio(c, tel);
+    if (devido + valor > conv.limite + 0.005) falhar(409, `Passa do limite do convênio (${conv.limite.toFixed(2).replace('.', ',')}). Em aberto: ${devido.toFixed(2).replace('.', ',')}.`);
+  }
+  return { ...conv, telefone: tel, nome: cli.nome };
+}
+
+/** Liga, muda ou desliga o convênio de um cliente (só o administrador) */
+async function definirConvenio(telefone, { ativo, cpf, limite, diaFechamento, empresa, nome, manterCpf }, por) {
+  const tel = soDigitos(telefone);
+  if (tel.length < 10) falhar(400, 'Digite o celular com DDD.');
+  return db.tx(async (c) => {
+    let { rows: [cli] } = await c.query('SELECT * FROM clientes WHERE telefone = $1 FOR UPDATE', [tel]);
+    if (!cli) {
+      const n = texto(nome, 80);
+      if (n.length < 2) falhar(400, 'Digite o nome do cliente.');
+      ({ rows: [cli] } = await c.query('INSERT INTO clientes (telefone, nome) VALUES ($1, $2) RETURNING *', [tel, n]));
+    }
+    const atual = cli.convenio || {};
+    if (!ativo) {
+      await c.query('UPDATE clientes SET convenio = $2 WHERE telefone = $1', [tel, { ...atual, ativo: false, desligadoEm: Date.now(), desligadoPor: por }]);
+      return { telefone: tel, ativo: false };
+    }
+    /* Editando sem digitar o CPF de novo: fica o que já estava */
+    const doc = manterCpf && !digitosDoc(cpf) && atual.cpf ? atual.cpf : digitosDoc(cpf);
+    if (!documentoValido(doc)) falhar(400, doc.length === 14 ? 'CNPJ inválido. Confira os números.' : 'CPF inválido. Confira os números.');
+    const dia = parseInt(diaFechamento, 10);
+    const conv = {
+      ...atual, ativo: true, cpf: doc, empresa: texto(empresa, 80),
+      limite: Math.max(0, numero(limite) || 0), diaFechamento: dia >= 1 && dia <= 28 ? dia : 1,
+      desde: atual.desde || Date.now(), por,
+    };
+    await c.query('UPDATE clientes SET convenio = $2 WHERE telefone = $1', [tel, conv]);
+    return { telefone: tel, ativo: true };
+  });
+}
+
+/** Conveniados com o que devem (para a página Convênios) */
+async function listarConvenios() {
+  const { rows } = await db.query("SELECT telefone, nome, convenio FROM clientes WHERE convenio IS NOT NULL ORDER BY nome");
+  const lista = [];
+  for (const r of rows) {
+    const m = await movimentosConvenio(db, r.telefone);
+    const ultima = m.compras[m.compras.length - 1];
+    const { cpf, ...conv } = r.convenio;
+    lista.push({ telefone: r.telefone, nome: r.nome, ...conv, cpfFinal: !cpf ? '' : cpf.length === 14 ? `**.${cpf.slice(2, 5)}.${cpf.slice(5, 8)}/****-**` : `***.${cpf.slice(3, 6)}.${cpf.slice(6, 9)}-**`, tipoDoc: cpf?.length === 14 ? 'CNPJ' : 'CPF', devido: m.devido, compras: m.compras.length, ultimaCompra: ultima?.em || null });
+  }
+  return lista;
+}
+
+/** Extrato completo de um conveniado */
+async function extratoConvenio(telefone) {
+  const tel = soDigitos(telefone);
+  const { rows: [cli] } = await db.query('SELECT telefone, nome, convenio FROM clientes WHERE telefone = $1', [tel]);
+  if (!cli?.convenio) falhar(404, 'Esse cliente não tem convênio.');
+  const { cpf, ...conv } = cli.convenio;
+  return { telefone: tel, nome: cli.nome, ...conv, ...(await movimentosConvenio(db, tel)) };
+}
+
+/**
+ * Recebe o pagamento do convênio: baixa o que ele deve e o dinheiro entra no caixa aberto.
+ * Pagou menos que o devido: a diferença fica em aberto para o próximo acerto (padrão) ou,
+ * com desconto ({ motivo }), a loja dá a diferença de desconto e a conta fica quitada (item 20).
+ */
+async function receberConvenio(telefone, { valor, forma, recebido, obs, desconto, caixa: noCaixa }, por) {
+  const tel = soDigitos(telefone);
+  const feito = await db.tx(async (c) => {
+    const caixa = await caixaAberto(c, true);
+    if (!caixa) falhar(409, CAIXA_FECHADO);
+    const { rows: [cli] } = await c.query('SELECT nome, convenio FROM clientes WHERE telefone = $1 FOR UPDATE', [tel]);
+    if (!cli?.convenio) falhar(404, 'Esse cliente não tem convênio.');
+    const { devido } = await movimentosConvenio(c, tel);
+    const pagamento = conferirPagamento({ forma, valor, recebido, caixa: noCaixa });
+    if (pagamento.valor > devido + 0.005) falhar(400, `O cliente deve ${devido.toFixed(2).replace('.', ',')}. Não dá para receber mais que isso.`);
+    const falta = arred(devido - pagamento.valor);
+    let dado = 0, motivo = null;
+    if (desconto && falta > 0.005) {
+      motivo = texto(desconto.motivo, 200);
+      if (motivo.length < 3) falhar(400, 'Escreva o motivo do desconto.');
+      dado = falta;
+    }
+    const { rows: [novo] } = await c.query('INSERT INTO convenio_pagamentos (telefone, valor, forma, por, obs, recebido, troco, desconto, motivo_desconto) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id',
+      [tel, pagamento.valor, pagamento.forma, por, texto(obs, 200), pagamento.recebido ?? null, pagamento.troco ?? null, dado || null, motivo]);
+    await registrar(c, caixa, { tipo: 'convenio', telefone: tel, ref: `Convênio · ${cli.nome}`, ...pagamento,
+      ...(dado ? ajusteDoMovimento({ total: devido, diferenca: arred(-dado), motivo }) : {}), por });
+    return { id: novo.id, devido: arred(falta - dado), desconto: dado, ...pagamento };
+  });
+  /* Comprovante no WhatsApp do cliente (depois de gravar: se o WhatsApp falhar, o pagamento continua valendo) */
+  const w = await whatsapp.status();
+  const vaiEnviar = !!((w.conectado || process.env.WHATSAPP_SIMULAR === '1') && loja.obter().config.whatsapp.modelos.convenio_pago?.ativo);
+  if (vaiEnviar) enviarComprovanteConvenio(tel, feito.id).catch((err) => console.error(`WhatsApp (comprovante do convênio ${tel}):`, err.message));
+  return { ...feito, comprovante: vaiEnviar ? 'enviando' : 'desligado' };
+}
+
+/** Texto do comprovante de um pagamento do convênio (com os valores do banco) */
+async function textoComprovanteConvenio(c, tel, id) {
+  const { rows: [cli] } = await c.query('SELECT nome, convenio FROM clientes WHERE telefone = $1', [tel]);
+  if (!cli?.convenio) falhar(404, 'Esse cliente não tem convênio.');
+  const { compras, pagos } = await movimentosConvenio(c, tel);
+  const pagamento = pagos.find((p) => p.id === Number(id));
+  if (!pagamento) falhar(404, 'Pagamento não encontrado.');
+  const { texto: comprovante } = montarComprovante({ loja: loja.obter().config.marca.nome, nome: cli.nome, empresa: cli.convenio.empresa, compras, pagos, pagamento });
+  return { nome: cli.nome, comprovante };
+}
+
+/**
+ * Manda o comprovante do pagamento no WhatsApp do cliente. Sozinho ao receber (se o modelo estiver ligado)
+ * ou pelo botão do extrato (manda mesmo com o modelo desligado). Um envio por pagamento a cada minuto.
+ */
+const ultimoComprovante = new Map();
+async function enviarComprovanteConvenio(telefone, id, { forcar = false } = {}) {
+  const tel = soDigitos(telefone);
+  const chave = `${tel}:${id}`;
+  const desde = Date.now() - (ultimoComprovante.get(chave) || 0);
+  if (desde < ESPERA_EXTRATO) falhar(429, `O comprovante já foi enviado agora há pouco. Espere ${Math.ceil((ESPERA_EXTRATO - desde) / 1000)} segundos para mandar de novo.`);
+  ultimoComprovante.set(chave, Date.now());
+  try {
+    const { nome, comprovante } = await textoComprovanteConvenio(db, tel, id);
+    const foi = await whatsapp.enviarModelo('convenio_pago', tel, { nome: String(nome || '').split(' ')[0] || 'tudo bem', comprovante }, { forcar });
+    if (!foi) { ultimoComprovante.delete(chave); return { ok: false }; }
+    await db.query('UPDATE convenio_pagamentos SET comprovante_em = now() WHERE id = $1', [id]);
+    return { ok: true };
+  } catch (err) {
+    ultimoComprovante.delete(chave);
+    throw err;
+  }
+}
+
+/**
+ * Tira um pedido do convênio (pedido de teste ou lançado errado): o pedido fica cancelado,
+ * sai do que o cliente deve e, se a venda estava no caixa aberto, sai do caixa. Fica registrado.
+ */
+async function estornarConvenio(telefone, { num, motivo }, por) {
+  const tel = soDigitos(telefone);
+  if (!texto(motivo)) falhar(400, 'Escreva o motivo.');
+  return db.tx(async (c) => {
+    const { rows: [p] } = await c.query('SELECT * FROM pedidos WHERE num = $1 FOR UPDATE', [Number(num)]);
+    if (!p || p.telefone !== tel || p.dados.pag !== 'convenio') falhar(404, 'Esse pedido não está no convênio deste cliente.');
+    if (p.status === 'cancelado') falhar(409, 'Esse pedido já foi tirado.');
+    const dados = { ...p.dados, statusAntes: p.status, canceladoEm: Date.now(), canceladoPor: por, estornoConvenio: { em: Date.now(), por, motivo: texto(motivo, 200) } };
+    await c.query("UPDATE pedidos SET status = 'cancelado', dados = $2, atualizado_em = now() WHERE num = $1", [p.num, dados]);
+    const caixa = await caixaAberto(c, true);
+    if (caixa) {
+      const i = caixa.dados.movimentos.findIndex((m) => m.pedido === p.num && m.forma === 'convenio');
+      if (i >= 0) {
+        const [m] = caixa.dados.movimentos.splice(i, 1);
+        (caixa.dados.estornos ||= []).push({ ...m, estornadoEm: Date.now(), estornadoPor: por, motivo: texto(motivo, 200) });
+        await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
+      }
+    }
+    return { num: p.num, ...(await movimentosConvenio(c, tel)) };
+  });
+}
+
+/** Manda o extrato para o cliente no WhatsApp da loja */
+/* Evita mandar o mesmo extrato várias vezes seguidas (duplo clique, dois aparelhos): o WhatsApp pode bloquear por spam */
+const ultimoExtrato = new Map();
+const ESPERA_EXTRATO = 60 * 1000;
+async function enviarExtratoConvenio(telefone, textoExtrato) {
+  const tel = soDigitos(telefone);
+  if (!texto(textoExtrato, 4000)) falhar(400, 'Extrato vazio.');
+  const desde = Date.now() - (ultimoExtrato.get(tel) || 0);
+  if (desde < ESPERA_EXTRATO) falhar(429, `O extrato já foi enviado para esse cliente agora há pouco. Espere ${Math.ceil((ESPERA_EXTRATO - desde) / 1000)} segundos para mandar de novo.`);
+  ultimoExtrato.set(tel, Date.now());
+  try {
+    await whatsapp.enviarTexto(tel, String(textoExtrato).slice(0, 4000));
+  } catch (err) {
+    ultimoExtrato.delete(tel); // não foi: pode tentar de novo na hora
+    throw err;
+  }
+}
+
 module.exports = {
-  mesaTexto, pedidoDaLinha, comandaDaLinha,
-  abrirCaixa, movimentoCaixa, corrigirMovimento, fecharCaixa,
+  fechamentoCompleto, listarFechamentos,
+  definirConvenio, listarConvenios, extratoConvenio, receberConvenio, enviarExtratoConvenio, estornarConvenio, enviarComprovanteConvenio, textoComprovanteConvenio,
+  mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe,
+  abrirCaixas, fecharUmCaixa, juntarCaixa, vendaRapida, desfazerVendaRapida, corrigirMovimento, redividirComanda,
   criarPedido, avancarPedido, cancelarPedido, sairParaEntrega, concluirEntrega,
-  lancarNaComanda, statusRodada, pedirConta, fecharComanda,
-  buscarCliente, salvarCliente,
+  lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
+  buscarCliente, salvarCliente, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, definirSenhaComCodigo,
 };

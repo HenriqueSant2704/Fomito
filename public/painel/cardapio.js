@@ -5,8 +5,10 @@
    Organização:
      1. Estado da seção
      2. Abas: Produtos · Categorias · Adicionais · Vitrine
-     3. Cadastro / edição de produto (fotos, informações, ingredientes,
+     3. Cadastro / edição de produto (fotos, informações, ficha técnica,
         adicionais, disponibilidade e prévia)
+        Ficha técnica (ajuste 80): os ingredientes são ESCOLHIDOS do estoque, com
+        a quantidade de cada um. É ela que dá a baixa automática no estoque.
      4. Cliques e digitação
 
    Cada mudança grava o cardápio inteiro no servidor (Fomito.salvarCardapio).
@@ -37,11 +39,14 @@ function renderCardapio() {
 function abaProdutos() {
   const cats = [{ id: "todas", nome: "Todos" }, ...dados.categorias];
   const conta = (id) => dados.produtos.filter((p) => id === "todas" || p.cat === id).length;
-  const termo = cardapio.busca.toLowerCase();
-  const lista = dados.produtos.filter((p) => (cardapio.filtro === "todas" || p.cat === cardapio.filtro) && p.nome.toLowerCase().includes(termo));
+  const termo = Fomito.paraBusca(cardapio.busca);
+  const incompletas = estoqueLigado() ? dados.produtos.filter((p) => situacaoFicha(p) !== "completa").length : 0; // sem estoque (Produção) não existe ficha incompleta
+  if (!incompletas) cardapio.filtroFicha = false;
+  const lista = dados.produtos.filter((p) => (cardapio.filtro === "todas" || p.cat === cardapio.filtro) && Fomito.paraBusca(`${p.nome} ${p.desc || ""}`).includes(termo)
+    && (!cardapio.filtroFicha || situacaoFicha(p) !== "completa"));
   return `
     <div class="entre" style="flex-wrap:wrap">
-      <nav class="filtros">${cats.map((c) => `<button class="filtro ${cardapio.filtro === c.id ? "ativo" : ""}" data-filtro-cardapio="${c.id}">${c.nome} <small>${conta(c.id)}</small></button>`).join("")}</nav>
+      <nav class="filtros">${cats.map((c) => `<button class="filtro ${cardapio.filtro === c.id && !cardapio.filtroFicha ? "ativo" : ""}" data-filtro-cardapio="${c.id}">${c.nome} <small>${conta(c.id)}</small></button>`).join("")}${incompletas ? `<button class="filtro filtro--aviso ${cardapio.filtroFicha ? "ativo" : ""}" data-filtro-ficha title="Produtos que ainda não dão baixa completa no estoque">Ficha incompleta <small>${incompletas}</small></button>` : ""}</nav>
       <div class="linha" style="gap:10px">
         <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaCardapio" placeholder="Buscar produto" value="${cardapio.busca}"></label>
         <button class="btn btn--primario btn--sm" data-novo-produto>${icone("mais", "ic--sm")} Novo produto</button>
@@ -49,14 +54,14 @@ function abaProdutos() {
     </div>
     <div class="card painel-card tabela-rolagem">
       <table class="tabela">
-        <thead><tr><th>Produto</th><th>Categoria</th><th>Fotos</th><th>Adicionais</th><th class="dir">Preço</th><th>Disponível</th><th></th></tr></thead>
+        <thead><tr><th>Produto</th><th>Categoria</th><th>${estoqueLigado() ? "Ficha técnica" : "Ingredientes"}</th><th>Adicionais</th><th class="dir">Preço</th><th>Disponível</th><th></th></tr></thead>
         <tbody>
           ${lista.map((p) => `
             <tr class="linha-clicavel" data-editar-produto="${p.id}">
               <td><div class="linha" style="gap:12px">${Fomito.foto(p, 44)}<div style="min-width:0"><div class="forte linha" style="gap:6px">${p.nome}${p.destaque ? `<span class="tag tag--laranja">Mais pedido</span>` : ""}</div><div class="pequeno suave corta">${p.desc}</div></div></div></td>
               <td class="suave">${nomeCategoria(p.cat)}</td>
-              <td><span class="linha suave pequeno" style="gap:5px">${icone("fotos", "ic--sm")}${p.fotos.length}</span></td>
-              <td class="suave pequeno">${(dados.adicionais[p.cat] || []).length || "-"}</td>
+              <td>${seloFicha(p)}</td>
+              <td class="suave pequeno">${Fomito.adicionaisDo(p).length || "-"}</td>
               <td class="dir preco">${moeda(p.preco)}</td>
               <td><label class="interruptor" data-sem-abrir><input type="checkbox" data-disponivel="${p.id}" ${p.esgotado ? "" : "checked"}><span></span></label></td>
               <td class="dir"><button class="btn-icone" aria-label="Editar ${p.nome}">${icone("editar", "ic--sm")}</button></td>
@@ -64,6 +69,16 @@ function abaProdutos() {
         </tbody>
       </table>
     </div>`;
+}
+
+/* Selo da ficha técnica na lista: completa (dá baixa de tudo), incompleta ou sem ficha */
+function seloFicha(p) {
+  if (!estoqueLigado()) { const n = (p.ficha || []).length; return n ? `<span class="pequeno suave">${n} ${n === 1 ? "ingrediente" : "ingredientes"}</span>` : `<span class="pequeno fraco">-</span>`; }
+  const s = situacaoFicha(p);
+  if (s === "completa") return `<span class="tag tag--verde tag-ficha">Completa · ${(p.ficha || []).length}</span>`;
+  if (s === "vazia") return `<span class="tag tag--cinza tag-ficha">Sem ficha</span>`;
+  const faltam = (p.ficha || []).filter((l) => !(l.item && l.qtd > 0 && estItem(l.item))).length;
+  return `<span class="tag tag--amarelo tag-ficha" title="Falta ligar ao estoque ou dizer a quantidade">Falta${faltam > 1 ? "m" : ""} ${faltam}</span>`;
 }
 
 function abaCategorias() {
@@ -76,15 +91,24 @@ function abaCategorias() {
             <div class="item-ordem">
               <span class="item-ordem__icone">${icone(c.icone || "cardapio", "ic--sm")}</span>
               <div class="pilha" style="gap:0;flex:1"><span class="forte">${c.nome}</span><span class="pequeno suave">${dados.produtos.filter((p) => p.cat === c.id).length} produtos</span></div>
-              <button class="btn-icone" data-mover-categoria="${i},-1" ${i === 0 ? "disabled" : ""} aria-label="Subir">${icone("cima", "ic--sm")}</button>
-              <button class="btn-icone" data-mover-categoria="${i},1" ${i === dados.categorias.length - 1 ? "disabled" : ""} aria-label="Descer">${icone("baixo", "ic--sm")}</button>
-              <label class="interruptor" title="Mostrar no cardápio"><input type="checkbox" checked><span></span></label>
+              <span class="item-ordem__acoes">
+                <button class="btn-icone btn-icone--sm" data-mover-categoria="${i},-1" ${i === 0 ? "disabled" : ""} aria-label="Subir">${icone("cima", "ic--sm")}</button>
+                <button class="btn-icone btn-icone--sm" data-mover-categoria="${i},1" ${i === dados.categorias.length - 1 ? "disabled" : ""} aria-label="Descer">${icone("baixo", "ic--sm")}</button>
+                <button class="btn-icone btn-icone--sm" data-editar-categoria="${c.id}" aria-label="Editar ${c.nome}" title="Editar nome e ícone">${icone("editar", "ic--sm")}</button>
+                <button class="btn-icone btn-icone--sm btn-icone--perigo" data-excluir-categoria="${c.id}" aria-label="Excluir ${c.nome}" title="Excluir">${icone("lixo", "ic--sm")}</button>
+              </span>
             </div>`).join("")}
         </div>
       </div>
       <div class="card painel-card">
         <h3>Nova categoria</h3>
-        <div class="campo"><label for="novaCategoria">Nome</label><input id="novaCategoria" class="input" placeholder="Ex.: Sobremesas, Combos, Açaí"></div>
+        <div class="campo"><label for="novaCategoria">Nome</label>
+          <div class="nova-categoria">
+            <button class="nova-categoria__icone" id="iconeNovaCategoria" data-escolher-icone-nova title="Trocar o ícone" aria-label="Trocar o ícone">${icone(cardapio.iconeNova || "cardapio")}</button>
+            <input id="novaCategoria" class="input" placeholder="Ex.: Marmitas, Pizzas, Açaí" value="${cardapio.nomeNova || ""}">
+          </div>
+          <span class="pequeno fraco">O ícone é sugerido pelo nome. Toque nele para escolher outro.</span>
+        </div>
         <button class="btn btn--primario" data-criar-categoria>${icone("mais", "ic--sm")} Criar categoria</button>
         <p class="pequeno suave">Depois é só cadastrar os produtos nela. Categoria sem produto não aparece para o cliente.</p>
       </div>
@@ -93,16 +117,57 @@ function abaCategorias() {
 
 function abaAdicionais() {
   return `
-    <p class="suave pequeno">Adicionais são os extras que o cliente marca no detalhe do produto (ex.: bacon extra). Cada categoria tem a sua lista.</p>
+    <p class="suave pequeno">Adicionais são os extras que o cliente marca no detalhe do produto (ex.: bacon extra). Cada categoria tem a sua lista. No cadastro do produto dá para desmarcar os que ele não oferece.${estoqueLigado() ? ` Toque em ${icone("estoque", "ic--sm")} para dizer o que cada adicional gasta do estoque (ex.: Bacon = 30 g de bacon).` : ""}</p>
     <div class="grade-adicionais">
       ${dados.categorias.map((c) => `
         <div class="card painel-card">
           <div class="painel-card__topo"><h3 class="linha" style="gap:8px">${icone(c.icone || "cardapio", "ic--sm")}${c.nome}</h3><button class="btn btn--contorno btn--sm" data-novo-adicional="${c.id}">${icone("mais", "ic--sm")} Adicional</button></div>
           ${(dados.adicionais[c.id] || []).map((a) => `
-            <div class="config-pag"><span>${a.nome}</span><span class="linha" style="gap:14px"><span class="num suave">+ ${moeda(a.preco)}</span><button class="btn-icone" data-remover-adicional="${c.id},${a.id}" aria-label="Remover ${a.nome}">${icone("lixo", "ic--sm")}</button></span></div>`).join("")
+            <div class="config-pag"><span class="pilha" style="gap:1px"><span>${a.nome}</span>${estoqueLigado() ? adicionalNoEstoque(a) : ""}</span><span class="linha" style="gap:8px"><span class="num suave">+ ${moeda(a.preco)}</span>${estoqueLigado() ? `<button class="btn-icone" data-estoque-adicional="${c.id},${a.id}" aria-label="Ligar ${a.nome} ao estoque" title="O que este adicional gasta do estoque">${icone("estoque", "ic--sm")}</button>` : ""}<button class="btn-icone" data-remover-adicional="${c.id},${a.id}" aria-label="Remover ${a.nome}">${icone("lixo", "ic--sm")}</button></span></div>`).join("")
             || `<p class="pequeno fraco">Nenhum adicional nesta categoria.</p>`}
         </div>`).join("")}
     </div>`;
+}
+
+/* "Gasta 30 g de Bacon" embaixo do adicional (ou o aviso de que ainda não está ligado) */
+function adicionalNoEstoque(a) {
+  const it = a.item ? estItem(a.item) : null;
+  if (it && a.qtd > 0) return `<span class="adicional-estoque">${icone("estoque", "ic--sm")} gasta ${qtdTexto(a.qtd, it.unidade)} de ${it.nome}</span>`;
+  if (it) return `<span class="adicional-estoque adicional-estoque--falta">${icone("estoque", "ic--sm")} ${it.nome} · falta dizer quanto vai</span>`;
+  return `<span class="adicional-estoque adicional-estoque--falta">não baixa do estoque</span>`;
+}
+
+/* Ligar o adicional a um item do estoque. Vale para o mesmo adicional em todas as categorias (ex.: Bacon nos lanches e nos churrascos). */
+async function ligarAdicional(cat, id) {
+  const a = (dados.adicionais[cat] || []).find((x) => x.id === id);
+  if (!a) return;
+  const mesmos = Object.entries(dados.adicionais).filter(([c, l]) => c !== cat && (l || []).some((x) => x.id === id || x.nome === a.nome));
+  const itens = estItens();
+  const atual = a.item ? estItem(a.item) : null;
+  const r = await Fomito.dialogo({
+    titulo: `${a.nome}: o que gasta do estoque`,
+    texto: "Quando o cliente escolhe este adicional, isso sai do estoque junto com o lanche.",
+    campos: [
+      { id: "item", rotulo: "Item do estoque", tipo: "select", valor: atual ? atual.id : "", opcoes: [["", "Não baixa do estoque"], ...itens.filter((i) => i.tipo !== "uso").map((i) => [i.id, `${i.nome} · em ${Fomito.unidades.UNIDADES[i.unidade].nome}`]), ["novo", "+ Cadastrar item novo no estoque"]] },
+      { id: "qtd", rotulo: "Quanto vai", valor: a.qtd ? String(a.qtd).replace(".", ",") : "", placeholder: "Ex.: 30 (gramas) ou 1 (unidade)", max: 12, ajuda: "Na unidade do item: gramas, ml ou unidades." },
+      ...(mesmos.length ? [{ id: "todas", rotulo: `Aplicar também em ${mesmos.map(([c]) => nomeCategoria(c)).join(", ")}`, tipo: "select", valor: "sim", opcoes: [["sim", "Sim, é o mesmo adicional"], ["nao", "Não, só nesta categoria"]] }] : []),
+    ],
+    confirmar: "Salvar",
+  });
+  if (!r) return;
+  let item = r.item;
+  if (item === "novo") {
+    const novo = await janelaItemEstoque(null, { nome: a.nome.replace(/\s*extra$/i, "") });
+    if (!novo) return;
+    item = novo.id;
+  }
+  const qtd = estNum(r.qtd);
+  const aplicar = (x) => { if (item) { x.item = Number(item); x.qtd = qtd > 0 ? qtd : null; } else { delete x.item; delete x.qtd; } };
+  aplicar(a);
+  if (r.todas === "sim") mesmos.forEach(([, l]) => l.filter((x) => x.id === id || x.nome === a.nome).forEach(aplicar));
+  await Fomito.salvarCardapio();
+  renderCardapio();
+  toast(item ? (qtd > 0 ? `${a.nome} ligado ao estoque` : `${a.nome} ligado ao estoque. Falta dizer quanto vai para baixar.`) : `${a.nome} não baixa mais do estoque`, item && !(qtd > 0) ? "info" : "check");
 }
 
 function abaVitrine() {
@@ -114,6 +179,7 @@ function abaVitrine() {
         <div class="card slide-card">
           <div class="slide-card__imagem">${Fomito.imagemFoto(v)}<span class="slide-card__ordem">${i + 1}</span>
             <div class="slide-card__texto"><strong>${v.titulo}</strong><span>${v.texto}</span></div></div>
+          ${v.produto ? `<span class="pequeno suave" style="padding:8px 12px 0;display:flex;gap:6px;align-items:center">${icone("seta", "ic--sm")}Abre: ${Fomito.produto(v.produto).nome}</span>` : ""}
           <div class="entre" style="padding:10px 12px">
             <label class="interruptor" title="Mostrar no cardápio"><input type="checkbox" data-mostrar-slide="${i}" ${v.oculto ? "" : "checked"}><span></span></label>
             <span class="linha" style="gap:4px">
@@ -141,12 +207,16 @@ async function editarSlide(indice, nova = null) {
     campos: [
       { id: "titulo", rotulo: "Título", valor: v.titulo, placeholder: "Ex.: Combo da casa", obrigatorio: true, max: 40 },
       { id: "texto", rotulo: "Frase", valor: v.texto, placeholder: "Ex.: Lanche + batata + refri por R$ 39,90", tipo: "textarea", max: 90 },
+      { id: "selo", rotulo: "Selo (opcional)", valor: v.selo || "", placeholder: "Ex.: Promoção", max: 20 },
+      { id: "produto", rotulo: "Ao tocar, abre o produto", tipo: "select", valor: v.produto || "",
+        opcoes: [["", "Nenhum (só a imagem)"], ...dados.produtos.map((p) => [p.id, `${p.nome} · ${moeda(p.preco)}`])],
+        ajuda: "O cliente toca no banner e já cai no produto para pedir." },
     ],
     confirmar: nova ? "Publicar na vitrine" : "Salvar",
     aoDigitar: (val, camada) => { camada.querySelector("#previaSlide").innerHTML = previa(esc(val.titulo), esc(val.texto)); },
   });
   if (!r) return;
-  Object.assign(v, { titulo: r.titulo, texto: r.texto });
+  Object.assign(v, { titulo: r.titulo, texto: r.texto, selo: (r.selo || "").trim(), produto: r.produto ? Number(r.produto) : null });
   if (nova) dados.lanchonete.vitrine.push(v);
   await Fomito.salvarCardapio();
   renderCardapio();
@@ -157,15 +227,16 @@ async function editarSlide(indice, nova = null) {
 function abrirEditor(id) {
   const base = id
     ? Fomito.produto(id)
-    : { id: null, cat: cardapio.filtro === "todas" ? dados.categorias[0]?.id : cardapio.filtro, nome: "", preco: 0, desc: "", ingredientes: [], fotos: [], destaque: false };
-  cardapio.produto = { entrega: true, local: true, ...structuredClone(base) };
+    : { id: null, cat: cardapio.filtro === "todas" ? dados.categorias[0]?.id : cardapio.filtro, nome: "", preco: 0, desc: "", ingredientes: [], ficha: [], fotos: [], destaque: false };
+  cardapio.produto = { entrega: true, local: true, adicionaisFora: [], ...structuredClone(base) };
+  /* Produto antigo sem ficha: as etiquetas viram linhas, esperando ser ligadas ao estoque */
+  if (!Array.isArray(cardapio.produto.ficha)) cardapio.produto.ficha = (cardapio.produto.ingredientes || []).map((rotulo) => ({ item: null, qtd: null, rotulo, mostra: true, tira: true }));
   renderCardapio();
   window.scrollTo(0, 0);
 }
 
 function editorProduto() {
   const p = cardapio.produto;
-  const adicionais = dados.adicionais[p.cat] || [];
   return `
     <div class="editor-topo">
       <button class="btn btn--contorno btn--sm" data-fechar-editor>${icone("voltar", "ic--sm")} Voltar</button>
@@ -193,19 +264,11 @@ function editorProduto() {
           </div>
         </div>
 
-        <div class="card painel-card">
-          <div class="pilha" style="gap:2px"><h3>Ingredientes</h3><span class="pequeno suave">Aparecem como etiquetas no detalhe do produto.</span></div>
-          <div class="chips-editor" id="chipsIngredientes">
-            ${p.ingredientes.map((ing, i) => `<span class="chip-editor">${ing}<button data-remover-ingrediente="${i}" aria-label="Remover ${ing}">${icone("fechar", "ic--sm")}</button></span>`).join("")}
-            <input id="novoIngrediente" class="chips-editor__input" placeholder="Digite e aperte Enter">
-          </div>
-        </div>
+        <div class="card painel-card" id="cartaoFicha">${cartaoFicha()}</div>
 
-        <div class="card painel-card">
-          <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Adicionais</h3><span class="pequeno suave">Extras que o cliente pode incluir neste produto.</span></div><button class="link pequeno" data-ir-adicionais>Gerenciar adicionais</button></div>
-          ${adicionais.map((a) => `<label class="config-pag check-linha"><span class="linha" style="gap:10px"><input type="checkbox" checked> ${a.nome}</span><span class="num suave">+ ${moeda(a.preco)}</span></label>`).join("")
-            || `<p class="pequeno fraco">A categoria ${nomeCategoria(p.cat)} não tem adicionais.</p>`}
-        </div>
+        <div class="card painel-card" id="cartaoIncluso">${cartaoInclusoProduto()}</div>
+
+        <div class="card painel-card" id="cartaoAdicionais">${cartaoAdicionaisProduto()}</div>
       </div>
 
       <aside class="editor__lateral">
@@ -230,6 +293,129 @@ function editorProduto() {
         <button class="btn btn--primario" data-salvar-produto>${p.id ? "Salvar alterações" : "Cadastrar produto"}</button>
       </span>
     </div>`;
+}
+
+/* ---------- Ficha técnica (ajuste 80) ----------
+   Cada linha: item do estoque (escolhido da lista, nunca digitado), quanto vai em UM produto,
+   o nome que o cliente vê, se aparece no cardápio e se o cliente pode tirar.
+   Tirou ("sem cebola")? Aquele ingrediente não sai do estoque. */
+function cartaoFicha() {
+  const p = cardapio.produto;
+  if (!estoqueLigado()) return cartaoIngredientes(p);
+  const itens = estItens();
+  const faltando = p.ficha.filter((l) => !(l.item && l.qtd > 0)).length;
+  return `
+    <div class="painel-card__topo">
+      <div class="pilha" style="gap:2px"><h3>Ingredientes · ficha técnica</h3><span class="pequeno suave">Escolha do estoque o que vai no produto e quanto. Quando o pedido vai para o preparo, isso sai do estoque sozinho.</span></div>
+      <button class="btn btn--contorno btn--sm" data-linha-ficha>${icone("mais", "ic--sm")} Ingrediente</button>
+    </div>
+    ${!itens.length ? `<div class="aviso">${icone("info", "ic--sm")}<span>O estoque ainda está vazio. Cadastre o primeiro ingrediente aqui mesmo (opção “Cadastrar item novo” na lista) ou em <b>Estoque</b>.</span></div>` : ""}
+    ${!estoqueAuto() ? `<div class="aviso aviso--info">${icone("info", "ic--sm")}<span><b>Baixa automática desligada</b> (Estoque usa a retirada do dia). A ficha serve para mostrar os ingredientes ao cliente e calcular o custo do lanche; as quantidades podem ficar para depois.</span></div>`
+      : faltando ? `<div class="aviso">${icone("info", "ic--sm")}<span><b>${faltando} ${faltando === 1 ? "ingrediente ainda não dá" : "ingredientes ainda não dão"} baixa.</b> Ligue cada um a um item do estoque e diga a quantidade.</span></div>` : ""}
+    ${p.ficha.length ? `
+      <div class="ficha">
+        <div class="ficha__linha ficha__linha--titulo"><span>Item do estoque</span><span>Quanto vai</span><span>O cliente vê</span><span>Para o cliente</span><span></span></div>
+        ${p.ficha.map((l, i) => linhaFicha(l, i)).join("")}
+      </div>` : `<p class="pequeno fraco">Nenhum ingrediente. Toque em “Ingrediente” para montar a ficha.</p>`}
+    <div class="ficha__rodape" id="custoFicha">${custoFicha()}</div>`;
+}
+
+function linhaFicha(l, i) {
+  const it = l.item ? estItem(l.item) : null;
+  const unidade = it ? it.unidade : null;
+  return `
+    <div class="ficha__linha ${l.item && l.qtd > 0 && it ? "" : "ficha__linha--aviso"}" data-ficha="${i}">
+      <div class="pilha" style="gap:3px;min-width:0">
+        <select class="input" data-ficha-campo="item" aria-label="Item do estoque">
+          <option value="">${l.rotulo ? "Ligar ao estoque" : "Escolha o item"}</option>
+          ${estItens().filter((x) => x.tipo !== "uso" || x.id === l.item).map((x) => `<option value="${x.id}" ${x.id === l.item ? "selected" : ""}>${estEsc(x.nome)} · ${Fomito.unidades.UNIDADES[x.unidade].curto}</option>`).join("")}
+          <option value="novo">+ Cadastrar item novo no estoque</option>
+        </select>
+        ${l.item && !it ? `<span class="ficha__antigo">O item ligado foi excluído do estoque.</span>` : ""}
+      </div>
+      <div class="ficha__qtd"><input class="input" data-ficha-campo="qtd" value="${l.qtd ? String(l.qtd).replace(".", ",") : ""}" inputmode="decimal" placeholder="${unidade === "g" ? "Ex.: 120" : unidade === "ml" ? "Ex.: 30" : "Ex.: 1"}" aria-label="Quanto vai" ${it ? "" : "disabled"}><span>${unidade ? Fomito.unidades.UNIDADES[unidade].curto : ""}</span></div>
+      <span class="ficha__rotulo ${it ? "" : "fraco"}" title="O ingrediente aparece com o nome do item do estoque. O jeito do cardápio (ex.: “2 hambúrgueres de 100 g”) vai na descrição.">${it ? estEsc(it.nome) : l.rotulo ? `Antes: ${estEsc(l.rotulo)}` : "Escolha o item"}</span>
+      <div class="ficha__opcoes">
+        <label title="Aparece nas etiquetas do produto no cardápio"><input type="checkbox" data-ficha-check="mostra" ${l.mostra !== false ? "checked" : ""}> Aparece</label>
+        <label title="O cliente pode tocar para tirar (ex.: sem cebola). O que ele tira não sai do estoque."><input type="checkbox" data-ficha-check="tira" ${l.tira !== false ? "checked" : ""} ${l.mostra === false ? "disabled" : ""}> Pode tirar</label>
+      </div>
+      <button class="btn-icone btn-icone--sm" data-tirar-ficha="${i}" aria-label="Tirar ingrediente" title="Tirar">${icone("lixo", "ic--sm")}</button>
+    </div>`;
+}
+
+/* Sem o módulo de estoque (Produção, ajuste 87): a ficha é só a lista de ingredientes que o cliente vê,
+   digitados à mão, com Aparece e Pode tirar. Sem quantidade, custo ou baixa. */
+function cartaoIngredientes(p) {
+  return `
+    <div class="painel-card__topo">
+      <div class="pilha" style="gap:2px"><h3>Ingredientes</h3><span class="pequeno suave">O que vai no produto. Aparecem no cardápio e o cliente pode tocar para tirar (ex.: sem cebola).</span></div>
+      <button class="btn btn--contorno btn--sm" data-linha-ficha>${icone("mais", "ic--sm")} Ingrediente</button>
+    </div>
+    ${p.ficha.length ? `
+      <div class="ficha ficha--simples">
+        <div class="ficha__linha ficha__linha--titulo"><span>Ingrediente</span><span>Para o cliente</span><span></span></div>
+        ${p.ficha.map((l, i) => `
+          <div class="ficha__linha" data-ficha="${i}">
+            <input class="input" data-ficha-campo="rotulo" value="${estEsc(l.rotulo || "")}" maxlength="60" placeholder="Ex.: Cebola" aria-label="Ingrediente">
+            <div class="ficha__opcoes">
+              <label title="Aparece nas etiquetas do produto no cardápio"><input type="checkbox" data-ficha-check="mostra" ${l.mostra !== false ? "checked" : ""}> Aparece</label>
+              <label title="O cliente pode tocar para tirar (ex.: sem cebola)"><input type="checkbox" data-ficha-check="tira" ${l.tira !== false ? "checked" : ""} ${l.mostra === false ? "disabled" : ""}> Pode tirar</label>
+            </div>
+            <button class="btn-icone btn-icone--sm" data-tirar-ficha="${i}" aria-label="Tirar ingrediente" title="Tirar">${icone("lixo", "ic--sm")}</button>
+          </div>`).join("")}
+      </div>` : `<p class="pequeno fraco">Nenhum ingrediente. Toque em “Ingrediente” para adicionar.</p>`}`;
+}
+
+/* Custo do produto pela ficha (custo médio das compras) e a margem sobre o preço */
+function custoFicha() {
+  const p = cardapio.produto;
+  const linhas = p.ficha.filter((l) => l.item && l.qtd > 0 && estItem(l.item));
+  if (!linhas.length) return `<span class="pequeno fraco">Com a ficha montada, aparece aqui quanto custa fazer o produto.</span>`;
+  const semCusto = linhas.filter((l) => !estItem(l.item).custo).length;
+  const custo = linhas.reduce((s, l) => s + l.qtd * estItem(l.item).custo, 0);
+  const preco = Number(p.preco) || 0;
+  const margem = preco > 0 ? Math.round(((preco - custo) / preco) * 100) : null;
+  return `
+    <div class="ficha__custo">
+      <span>Custo dos ingredientes <b>${moeda(custo)}</b></span>
+      ${preco ? `<span>Preço <b>${moeda(preco)}</b></span>` : ""}
+      ${margem !== null && custo > 0 ? `<span>Margem <b class="${margem < 50 ? "texto-laranja" : "texto-verde"}">${margem}%</b></span>` : ""}
+    </div>
+    ${semCusto ? `<span class="pequeno fraco">${semCusto} item(ns) ainda sem custo: o custo entra com a primeira compra lançada.</span>` : ""}`;
+}
+
+const atualizarFicha = () => { const el = $("#cartaoFicha"); if (el) el.innerHTML = cartaoFicha(); atualizarPrevia(); };
+
+/* Adicionais do produto: os da categoria; desmarque os que este produto não oferece
+   (ex.: categoria Marmitas com todos os extras, e cada marmita mostra só os seus) */
+function cartaoAdicionaisProduto() {
+  const p = cardapio.produto;
+  const daCategoria = dados.adicionais[p.cat] || [];
+  return `
+    <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Adicionais</h3><span class="pequeno suave">Desmarque os que este produto não oferece. Só os marcados aparecem para o cliente.</span></div><button class="link pequeno" data-ir-adicionais>Gerenciar adicionais</button></div>
+    ${daCategoria.map((a) => `<label class="config-pag check-linha"><span class="linha" style="gap:10px"><input type="checkbox" data-adicional-cat="${a.id}" ${p.adicionaisFora.includes(a.id) ? "" : "checked"}> ${a.nome}</span><span class="num suave">+ ${moeda(a.preco)}</span></label>`).join("")
+      || `<p class="pequeno fraco">A categoria ${nomeCategoria(p.cat)} não tem adicionais.</p>`}`;
+}
+
+/* Vem junto no preço: o cliente escolhe 1 produto de outra categoria sem pagar a mais
+   (ex.: Jantinha com direito a 1 espeto da categoria Espetos). Obrigatório para o cliente. */
+function cartaoInclusoProduto() {
+  const p = cardapio.produto;
+  const e = p.escolha || null;
+  const daCategoria = e ? dados.produtos.filter((x) => x.cat === e.cat && x.id !== p.id) : [];
+  const fora = e?.fora || [];
+  return `
+    <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Vem junto no preço</h3><span class="pequeno suave">O cliente escolhe 1 item de outra categoria, sem pagar a mais. Ex.: jantinha com direito a 1 espeto.</span></div></div>
+    <div class="form-grade">
+      <div class="campo"><label for="pInclusoCat">Escolher de</label><select id="pInclusoCat" class="input" data-incluso-cat>
+        <option value="">Nada vem junto</option>
+        ${dados.categorias.filter((c) => c.id !== p.cat).map((c) => `<option value="${c.id}" ${e?.cat === c.id ? "selected" : ""}>${c.nome}</option>`).join("")}
+      </select></div>
+      ${e ? `<div class="campo"><label for="pInclusoTitulo">Título para o cliente</label><input id="pInclusoTitulo" class="input" data-incluso-titulo maxlength="60" value="${String(e.titulo || "").replace(/"/g, "&quot;")}" placeholder="Ex.: Escolha seu espeto"></div>` : ""}
+    </div>
+    ${e ? `<span class="pequeno suave" style="margin-top:4px">Desmarque o que não vale para este produto. Esgotado não aparece para o cliente.</span>
+      ${daCategoria.map((x) => `<label class="config-pag check-linha"><span class="linha" style="gap:10px"><input type="checkbox" data-incluso-fora="${x.id}" ${fora.includes(x.id) ? "" : "checked"}> ${x.nome}</span><span class="num suave">${x.esgotado ? "esgotado" : "incluso"}</span></label>`).join("")
+        || `<p class="pequeno fraco">A categoria escolhida ainda não tem produtos.</p>`}` : ""}`;
 }
 
 function galeriaEditor() {
@@ -260,7 +446,7 @@ function previaProduto() {
     <div class="previa-produto__corpo">
       <strong>${p.nome || "Nome do produto"}</strong>
       <span class="pequeno suave">${p.desc || "A descrição aparece aqui."}</span>
-      <div class="linha" style="gap:6px;flex-wrap:wrap">${p.ingredientes.slice(0, 4).map((i) => `<span class="tag tag--cinza">${i}</span>`).join("")}</div>
+      <div class="linha" style="gap:6px;flex-wrap:wrap">${p.ficha.filter((l) => l.mostra !== false).map((l) => l.rotulo || estItem(l.item)?.nome).filter(Boolean).slice(0, 4).map((i) => `<span class="tag tag--cinza">${estEsc(i)}</span>`).join("")}</div>
       <span class="preco">${moeda(Number(p.preco) || 0)}</span>
     </div>`;
 }
@@ -272,10 +458,18 @@ async function salvarProduto() {
   const p = cardapio.produto;
   if (p.nome.trim().length < 2) return toast("Dê um nome ao produto", "info");
   if (!(p.preco > 0)) return toast("Informe o preço", "info");
-  if (!p.fotos.length) p.fotos = [{ desenho: "xburguer", cena: "produto", legenda: "" }];
+  /* Ficha técnica: linha ligada ao estoque precisa da quantidade (senão não dá baixa) */
+  p.ficha = p.ficha.filter((l) => l.item || (l.rotulo || "").trim());
+  /* Sem a quantidade ainda (ex.: não sabe quantos gramas): salva, mas aquele ingrediente não baixa até completar */
+  const semQtd = p.ficha.filter((l) => l.item && !(l.qtd > 0)).length;
+  p.ficha.forEach((l) => { if (l.item) l.rotulo = estItem(l.item)?.nome || l.rotulo; });
+  p.ingredientes = [...new Set(p.ficha.filter((l) => l.mostra !== false && l.rotulo).map((l) => l.rotulo))];
+  p.fixos = [...new Set(p.ficha.filter((l) => l.mostra !== false && l.tira === false && l.rotulo).map((l) => l.rotulo))];
+  if (semQtd && estoqueLigado()) setTimeout(() => toast(`${semQtd} ingrediente(s) sem a quantidade: não baixam do estoque até completar`, "info"), 600);
+  /* Sem foto fica sem foto: o cardápio mostra o fundo provisório até o restaurante colocar uma */
   const { entrega, local, ...produto } = p;
   if (produto.id) Object.assign(Fomito.produto(produto.id), produto);
-  else dados.produtos.push({ ...produto, id: Math.max(0, ...dados.produtos.map((x) => x.id)) + 1, desenho: produto.fotos[0].desenho });
+  else dados.produtos.push({ ...produto, id: Math.max(0, ...dados.produtos.map((x) => x.id)) + 1 });
   await Fomito.salvarCardapio();
   cardapio.produto = null;
   cardapio.filtro = produto.cat;
@@ -291,7 +485,16 @@ document.addEventListener("click", async (e) => {
   const alvo = (sel) => e.target.closest(sel);
 
   if (alvo("[data-aba-cardapio]")) { cardapio.aba = alvo("[data-aba-cardapio]").dataset.abaCardapio; return renderCardapio(); }
-  if (alvo("[data-filtro-cardapio]")) { cardapio.filtro = alvo("[data-filtro-cardapio]").dataset.filtroCardapio; return renderCardapio(); }
+  if (alvo("[data-filtro-cardapio]")) { cardapio.filtro = alvo("[data-filtro-cardapio]").dataset.filtroCardapio; cardapio.filtroFicha = false; return renderCardapio(); }
+  if (alvo("[data-filtro-ficha]")) { cardapio.filtroFicha = !cardapio.filtroFicha; cardapio.filtro = "todas"; return renderCardapio(); }
+  if (alvo("[data-estoque-adicional]")) { const [cat, id] = alvo("[data-estoque-adicional]").dataset.estoqueAdicional.split(","); return ligarAdicional(cat, id); }
+  if (alvo("[data-linha-ficha]")) {
+    cardapio.produto.ficha.push({ item: null, qtd: null, rotulo: "", mostra: true, tira: true });
+    atualizarFicha();
+    const nova = $(`[data-ficha="${cardapio.produto.ficha.length - 1}"]`);
+    return estoqueLigado() ? $(".sel__botao", nova)?.click() : $('[data-ficha-campo="rotulo"]', nova)?.focus();
+  }
+  if (alvo("[data-tirar-ficha]")) { cardapio.produto.ficha.splice(Number(alvo("[data-tirar-ficha]").dataset.tirarFicha), 1); return atualizarFicha(); }
   if (alvo("[data-novo-produto]")) return abrirEditor(null);
   if (alvo("[data-sem-abrir]")) return;
   if (alvo("[data-editar-produto]")) return abrirEditor(Number(alvo("[data-editar-produto]").dataset.editarProduto));
@@ -304,12 +507,21 @@ document.addEventListener("click", async (e) => {
     await Fomito.salvarCardapio();
     return renderCardapio();
   }
+  if (alvo("[data-escolher-icone-nova]")) {
+    const escolhido = await escolherIcone("Ícone da nova categoria", cardapio.iconeNova || Fomito.sugerirIconeCategoria($("#novaCategoria").value));
+    if (!escolhido) return;
+    cardapio.iconeNova = escolhido; cardapio.iconeNovaEscolhido = true; cardapio.nomeNova = $("#novaCategoria").value;
+    return renderCardapio();
+  }
+  if (alvo("[data-editar-categoria]")) return editarCategoria(alvo("[data-editar-categoria]").dataset.editarCategoria);
+  if (alvo("[data-excluir-categoria]")) return excluirCategoria(alvo("[data-excluir-categoria]").dataset.excluirCategoria);
   if (alvo("[data-criar-categoria]")) {
     const nome = $("#novaCategoria").value.trim();
     if (!nome) return toast("Digite o nome da categoria", "info");
     let id = nome.toLowerCase().normalize("NFD").replace(/[^\w]/g, "") || "categoria";
     while (dados.categorias.some((c) => c.id === id)) id += "2";
-    dados.categorias.push({ id, nome, icone: "cardapio" });
+    dados.categorias.push({ id, nome, icone: cardapio.iconeNova || Fomito.sugerirIconeCategoria(nome) });
+    cardapio.nomeNova = ""; cardapio.iconeNova = null; cardapio.iconeNovaEscolhido = false;
     await Fomito.salvarCardapio();
     renderCardapio();
     return toast(`Categoria ${nome} criada`, "check");
@@ -372,16 +584,19 @@ document.addEventListener("click", async (e) => {
     return atualizarGaleria();
   }
   if (alvo("[data-remover-foto]")) { cardapio.produto.fotos.splice(Number(alvo("[data-remover-foto]").dataset.removerFoto), 1); return atualizarGaleria(); }
-  if (alvo("[data-remover-ingrediente]")) {
-    cardapio.produto.ingredientes.splice(Number(alvo("[data-remover-ingrediente]").dataset.removerIngrediente), 1);
-    renderCardapio();
-    return $("#novoIngrediente").focus();
-  }
 });
 
 document.addEventListener("input", (e) => {
   if (!secaoCardapio().contains(e.target)) return;
   const t = e.target;
+  if (t.id === "novaCategoria") {
+    cardapio.nomeNova = t.value;
+    if (!cardapio.iconeNovaEscolhido) {
+      cardapio.iconeNova = Fomito.sugerirIconeCategoria(t.value);
+      $("#iconeNovaCategoria").innerHTML = icone(cardapio.iconeNova);
+    }
+    return;
+  }
   if (t.id === "buscaCardapio") {
     cardapio.busca = t.value;
     renderCardapio();
@@ -396,6 +611,16 @@ document.addEventListener("input", (e) => {
   else if (t.dataset.campo) p[t.dataset.campo] = t.value;
   if (t.dataset.campo === "desc") $("#contaDesc").textContent = `${t.value.length}/200`;
   if (t.dataset.legenda) p.fotos[t.dataset.legenda].legenda = t.value;
+  if (t.hasAttribute("data-incluso-titulo") && p.escolha) p.escolha.titulo = t.value;
+  /* Ficha técnica: quantidade e nome no cardápio (sem redesenhar, para o cursor não pular) */
+  const linhaF = t.closest("[data-ficha]");
+  if (linhaF && (t.dataset.fichaCampo === "qtd" || t.dataset.fichaCampo === "rotulo")) {
+    const l = p.ficha[Number(linhaF.dataset.ficha)];
+    if (t.dataset.fichaCampo === "qtd") { const q = estNum(t.value); l.qtd = q > 0 ? q : null; linhaF.classList.toggle("ficha__linha--aviso", !(l.item && l.qtd > 0)); }
+    else { l.rotulo = t.value; if (!estoqueLigado()) { l.item = null; l.qtd = null; } } // sem estoque: o nome digitado é o ingrediente
+    if ($("#custoFicha")) $("#custoFicha").innerHTML = custoFicha();
+  }
+  if (t.dataset.campo === "preco" && $("#custoFicha")) $("#custoFicha").innerHTML = custoFicha();
   atualizarPrevia();
 });
 
@@ -414,6 +639,48 @@ document.addEventListener("change", async (e) => {
     return toast(t.checked ? `${p.nome} voltou ao cardápio` : `${p.nome} pausado (aparece como esgotado)`, t.checked ? "check" : "info");
   }
   if (t.dataset.campo === "cat") return renderCardapio(); // troca a lista de adicionais
+  /* Vem junto no preço: categoria escolhida e o que fica de fora */
+  if (t.hasAttribute("data-incluso-cat") && cardapio.produto) {
+    const pr = cardapio.produto;
+    pr.escolha = t.value ? { titulo: pr.escolha?.titulo || "Escolha uma opção", cat: t.value, fora: [] } : null;
+    $("#cartaoIncluso").innerHTML = cartaoInclusoProduto();
+    return;
+  }
+  if (t.dataset.inclusoFora && cardapio.produto?.escolha) {
+    const id = Number(t.dataset.inclusoFora);
+    const e = cardapio.produto.escolha;
+    e.fora = t.checked ? (e.fora || []).filter((x) => x !== id) : [...new Set([...(e.fora || []), id])];
+    return;
+  }
+  /* Ficha técnica: escolheu o item (ou "cadastrar novo") e as opções para o cliente */
+  const linhaF = t.closest("[data-ficha]");
+  if (linhaF && t.dataset.fichaCampo === "item") {
+    const l = cardapio.produto.ficha[Number(linhaF.dataset.ficha)];
+    let id = t.value;
+    if (id === "novo") {
+      const novo = await janelaItemEstoque(null, { nome: l.rotulo || "" });
+      id = novo ? novo.id : l.item || "";
+    }
+    l.item = id ? Number(id) : null;
+    /* O ingrediente que o cliente vê é o nome exato do item do estoque (ajuste 83) */
+    if (l.item) l.rotulo = estItem(l.item)?.nome || l.rotulo;
+    atualizarFicha();
+    if (l.item && !l.qtd) $(`[data-ficha="${linhaF.dataset.ficha}"] [data-ficha-campo="qtd"]`)?.focus();
+    return;
+  }
+  if (linhaF && t.dataset.fichaCheck) {
+    const l = cardapio.produto.ficha[Number(linhaF.dataset.ficha)];
+    l[t.dataset.fichaCheck] = t.checked;
+    if (t.dataset.fichaCheck === "mostra" && !t.checked) l.tira = false;
+    if (t.dataset.fichaCheck === "mostra" && t.checked) l.tira = true;
+    return atualizarFicha();
+  }
+  if (t.dataset.adicionalCat) {
+    const id = t.dataset.adicionalCat;
+    const fora = cardapio.produto.adicionaisFora;
+    cardapio.produto.adicionaisFora = t.checked ? fora.filter((x) => x !== id) : [...new Set([...fora, id])];
+    return;
+  }
   if (t.dataset.campoCheck) {
     const chave = t.dataset.campoCheck;
     if (chave === "disponivel") cardapio.produto.esgotado = !t.checked;
@@ -432,11 +699,99 @@ document.addEventListener("change", async (e) => {
   }
 });
 
-document.addEventListener("keydown", (e) => {
-  if (e.target.id !== "novoIngrediente" || e.key !== "Enter") return;
-  const valor = e.target.value.trim();
-  if (!valor) return;
-  cardapio.produto.ingredientes.push(valor);
+
+
+/* ---------- Categorias: galeria de ícones, editar e excluir ---------- */
+function janelaCategoria(conteudo) {
+  const camada = document.createElement("div");
+  camada.className = "sobreposicao sobreposicao--centro";
+  camada.innerHTML = `<div class="folha" style="--largura:460px;display:flex;flex-direction:column;gap:14px">${conteudo}</div>`;
+  document.body.appendChild(camada);
+  return camada;
+}
+const gradeIcones = (atual, sugerido) => `
+  <div class="grade-icones" role="radiogroup" aria-label="Ícones">
+    ${Fomito.ICONES_CATEGORIA.map((n) => `<button type="button" class="grade-icones__item ${n === atual ? "ativo" : ""}" data-icone-opcao="${n}" role="radio" aria-checked="${n === atual}" title="${n}">${icone(n)}${n === sugerido ? '<span class="grade-icones__sugerido">sugerido</span>' : ""}</button>`).join("")}
+  </div>`;
+
+/** Galeria de ícones; devolve o nome escolhido (ou null) */
+function escolherIcone(titulo, atual) {
+  return new Promise((ok) => {
+    let escolhido = atual;
+    const camada = janelaCategoria(`
+      <div class="folha__topo"><h2>${titulo}</h2><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+      ${gradeIcones(atual, null)}
+      <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} Usar este ícone</button>`);
+    const fim = (v) => { camada.remove(); ok(v); };
+    camada.addEventListener("click", (e) => {
+      if (e.target === camada || e.target.closest("[data-fechar]")) return fim(null);
+      const op = e.target.closest("[data-icone-opcao]");
+      if (op) { escolhido = op.dataset.iconeOpcao; camada.querySelectorAll("[data-icone-opcao]").forEach((b) => { b.classList.toggle("ativo", b === op); b.setAttribute("aria-checked", b === op); }); return; }
+      if (e.target.closest("[data-ok]")) fim(escolhido);
+    });
+  });
+}
+
+function editarCategoria(id) {
+  const c = dados.categorias.find((x) => x.id === id);
+  let escolhido = c.icone || "cardapio";
+  let mexeuNoIcone = false;
+  const camada = janelaCategoria(`
+    <div class="folha__topo"><h2>Editar categoria</h2><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+    <div class="campo"><label for="nomeCategoria">Nome</label><input id="nomeCategoria" class="input" maxlength="40" value="${c.nome.replace(/"/g, "&quot;")}"></div>
+    <div class="pilha" style="gap:6px"><span class="rotulo">Ícone</span><div id="gradeEditar">${gradeIcones(escolhido, Fomito.sugerirIconeCategoria(c.nome))}</div></div>
+    <p class="form-erro" id="erroCategoria" hidden></p>
+    <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} Salvar categoria</button>`);
+  camada.querySelector("#nomeCategoria").addEventListener("input", (e) => {
+    /* Trocou o nome e não escolheu ícone na mão: acompanha a sugestão */
+    const sugerido = Fomito.sugerirIconeCategoria(e.target.value);
+    if (!mexeuNoIcone) escolhido = sugerido;
+    camada.querySelector("#gradeEditar").innerHTML = gradeIcones(escolhido, sugerido);
+  });
+  camada.addEventListener("click", async (e) => {
+    if (e.target === camada || e.target.closest("[data-fechar]")) return camada.remove();
+    const op = e.target.closest("[data-icone-opcao]");
+    if (op) {
+      escolhido = op.dataset.iconeOpcao; mexeuNoIcone = true;
+      camada.querySelectorAll("[data-icone-opcao]").forEach((b) => { b.classList.toggle("ativo", b === op); b.setAttribute("aria-checked", b === op); });
+      return;
+    }
+    if (!e.target.closest("[data-ok]")) return;
+    const nome = camada.querySelector("#nomeCategoria").value.trim();
+    const erro = camada.querySelector("#erroCategoria");
+    if (nome.length < 2) { erro.textContent = "Digite o nome da categoria."; erro.hidden = false; return; }
+    if (dados.categorias.some((x) => x.id !== id && x.nome.toLowerCase() === nome.toLowerCase())) { erro.textContent = "Já existe uma categoria com esse nome."; erro.hidden = false; return; }
+    Object.assign(c, { nome, icone: escolhido });
+    await Fomito.salvarCardapio();
+    camada.remove();
+    renderCardapio();
+    toast(`Categoria ${nome} salva`, "check");
+  });
+}
+
+/* Excluir: nunca apaga produto escondido. Se a categoria tem produtos, eles vão para outra. */
+async function excluirCategoria(id) {
+  const c = dados.categorias.find((x) => x.id === id);
+  const produtos = dados.produtos.filter((p) => p.cat === id);
+  const outras = dados.categorias.filter((x) => x.id !== id);
+  if (!produtos.length) {
+    if (!(await Fomito.confirmar(`Excluir ${c.nome}?`, `A categoria não tem produtos.${(dados.adicionais[id] || []).length ? " Os adicionais dela também saem." : ""}`, "Excluir categoria"))) return;
+  } else {
+    if (!outras.length) return toast("Crie outra categoria antes: os produtos precisam ir para algum lugar.", "info");
+    const r = await Fomito.dialogo({
+      titulo: `Excluir ${c.nome}?`,
+      texto: `Ela tem <b>${produtos.length} produto${produtos.length > 1 ? "s" : ""}</b> (${produtos.slice(0, 3).map((p) => p.nome).join(", ")}${produtos.length > 3 ? "..." : ""}). Escolha para onde ${produtos.length > 1 ? "eles vão" : "ele vai"}. Nenhum produto é apagado.${(dados.adicionais[id] || []).length ? " Os adicionais desta categoria saem; confira os da categoria nova." : ""}`,
+      campos: [{ id: "destino", rotulo: "Mover os produtos para", tipo: "select", valor: outras[0].id, opcoes: outras.map((x) => [x.id, x.nome]) }],
+      confirmar: "Mover e excluir",
+      perigo: true,
+    });
+    if (!r) return;
+    produtos.forEach((p) => { p.cat = r.destino; p.adicionaisFora = []; });
+  }
+  dados.categorias = dados.categorias.filter((x) => x.id !== id);
+  delete dados.adicionais[id];
+  if (cardapio.filtro === id) cardapio.filtro = "todas";
+  await Fomito.salvarCardapio();
   renderCardapio();
-  $("#novoIngrediente").focus();
-});
+  toast(`Categoria ${c.nome} excluída${produtos.length ? `; ${produtos.length} produto${produtos.length > 1 ? "s" : ""} movido${produtos.length > 1 ? "s" : ""}` : ""}`, "lixo");
+}
