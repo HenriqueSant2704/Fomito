@@ -74,16 +74,33 @@ const titulos = {
 };
 
 /* ---------- 2. NAVEGAÇÃO ---------- */
-/* Subpáginas do menu Caixa (caixa novo, plano do Lucas) */
-const SECOES_CAIXA = ["caixa", "movimentacoes", "fechamentos", "relatorios", "contas"];
+/* Grupos do menu (hoje só o Caixa): o botão do grupo abre e fecha as subpáginas logo abaixo.
+   Um grupo é o botão [data-grupo-menu="x"] + a lista [data-sub-menu="x"] com os botões das subpáginas. */
+let secaoAtual = null;
+const grupoDaSecao = (nome) => $(`[data-sub-menu] [data-secao="${nome}"]`)?.closest("[data-sub-menu]").dataset.subMenu;
+function mostrarGrupo(grupo, aberto) {
+  $(`[data-grupo-menu="${grupo}"]`).setAttribute("aria-expanded", String(aberto));
+  $(`[data-sub-menu="${grupo}"]`).hidden = !aberto;
+}
+/* Tocar no grupo: aberto → fecha (fica na mesma página); fechado → abre, e se a página
+   da tela não é dele, vai para a primeira subpágina (no Caixa, o Caixa do dia) */
+function tocarGrupo(botao) {
+  const grupo = botao.dataset.grupoMenu;
+  if (botao.getAttribute("aria-expanded") === "true") return mostrarGrupo(grupo, false);
+  if (grupoDaSecao(secaoAtual) === grupo) return mostrarGrupo(grupo, true);
+  abrirSecao(botao.dataset.secao);
+}
+
 function abrirSecao(nome) {
   if (!titulos[nome] || !podeVer(nome)) nome = ehAdmin ? "dashboard" : "pedidos";
+  secaoAtual = nome;
   $$(".menu__item, .menu__subitem").forEach((b) => b.classList.toggle("ativo", !b.dataset.grupoMenu && b.dataset.secao === nome));
-  /* Grupo do Caixa: fica marcado e aberto quando qualquer subpágina dele está na tela */
-  const doCaixa = SECOES_CAIXA.includes(nome);
-  $('[data-grupo-menu="caixa"]').classList.toggle("ativo", doCaixa);
-  $('[data-grupo-menu="caixa"]').setAttribute("aria-expanded", String(doCaixa));
-  $("#menuCaixa").hidden = !doCaixa;
+  /* O grupo fica marcado e aberto quando qualquer subpágina dele está na tela; os outros fecham */
+  const grupoAtual = grupoDaSecao(nome);
+  $$("[data-grupo-menu]").forEach((b) => {
+    b.classList.toggle("ativo", b.dataset.grupoMenu === grupoAtual);
+    mostrarGrupo(b.dataset.grupoMenu, b.dataset.grupoMenu === grupoAtual);
+  });
   $$(".secao").forEach((s) => (s.hidden = s.dataset.secao !== nome));
   $("#tituloSecao").textContent = titulos[nome][0];
   $("#barraSecao").textContent = titulos[nome][0];
@@ -104,6 +121,8 @@ $("#menuFundo").addEventListener("click", () => menuMovel(false));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("menu-aberto")) menuMovel(false); });
 
 $("#menu").addEventListener("click", (e) => {
+  const grupo = e.target.closest("[data-grupo-menu]");
+  if (grupo) return tocarGrupo(grupo);
   const item = e.target.closest("[data-secao]");
   if (item) abrirSecao(item.dataset.secao);
 });

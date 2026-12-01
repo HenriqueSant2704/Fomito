@@ -33,9 +33,10 @@
       <button class="menu__item ativo" data-secao="dashboard"><i data-icone="inicio"></i>Visão geral</button>
       <button class="menu__item" data-secao="pedidos"><i data-icone="pedidos"></i>Pedidos <b class="menu__badge" id="badgeNovos">2</b></button>
       <button class="menu__item" data-secao="comandas"><i data-icone="mesa"></i>Comandas</button>
-      <!-- Caixa: tocar abre as subpáginas logo abaixo (Caixa do dia, Movimentações, Fechamentos, Relatórios, Caixas e contas) -->
-      <button class="menu__item menu__item--grupo" data-secao="caixa" data-grupo-menu="caixa" aria-expanded="false"><i data-icone="dinheiro"></i>Caixa<i class="menu__seta" data-icone="baixo"></i></button>
-      <div class="menu__sub" id="menuCaixa" hidden>
+      <!-- Grupo de menu: tocar abre as subpáginas logo abaixo; tocar de novo fecha.
+           Para criar outro grupo igual: botão com data-grupo-menu="x" + <div class="menu__sub" data-sub-menu="x"> -->
+      <button class="menu__item menu__item--grupo" data-secao="caixa" data-grupo-menu="caixa" aria-controls="menuCaixa" aria-expanded="false"><i data-icone="dinheiro"></i>Caixa<i class="menu__seta" data-icone="baixo"></i></button>
+      <div class="menu__sub" id="menuCaixa" data-sub-menu="caixa" hidden>
         <button class="menu__subitem" data-secao="caixa">Caixa do dia</button>
         <button class="menu__subitem" data-secao="movimentacoes">Movimentações</button>
         <button class="menu__subitem" data-secao="fechamentos">Fechamentos</button>
