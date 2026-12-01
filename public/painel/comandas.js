@@ -431,6 +431,7 @@ const verificarMudancasPainel = () => {
   if (aberta === "pedidos") renderPedidos();
   if (aberta === "comandas") renderComandas();
   if (aberta === "caixa") renderCaixa();
+  if (aberta === "fechamentos" && !diaCaixa) renderFechamentos();
   if (aberta === "dashboard") renderDashboard();
   atualizarBadge();
 };

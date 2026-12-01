@@ -22,7 +22,7 @@ const usuarioLogado = sessao.exigir("admin", "atendente");
 const ehAdmin = usuarioLogado.perfil === "admin";
 /* O atendente cuida dos pedidos, das comandas, do caixa e dos clientes.
    Não vê a Visão geral (faturamento), o Cardápio e as Configurações, e só olha a Equipe. */
-const SECOES_ATENDENTE = ["pedidos", "comandas", "caixa", "estoque", "clientes", "avaliacoes", "convenios", "equipe"];
+const SECOES_ATENDENTE = ["pedidos", "comandas", "caixa", "movimentacoes", "fechamentos", "estoque", "clientes", "avaliacoes", "convenios", "equipe"];
 const podeVer = (secao) => (secao !== "estoque" || estoqueLigado()) && (ehAdmin || SECOES_ATENDENTE.includes(secao));
 const iniciais = (nome) => nome.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
 
@@ -58,7 +58,10 @@ const ultimoPedidoEntrega = () => lerPedidos().find((x) => x.modo === "entrega")
 const titulos = {
   dashboard: ["Visão geral", ""],
   pedidos: ["Pedidos", "Acompanhe e avance os pedidos em tempo real."],
-  caixa: ["Caixa", "Quanto entrou em dinheiro, Pix e cartão, quanto deveria ter na gaveta e o fechamento do dia."],
+  caixa: ["Caixa do dia", "Quanto abriu, o que entrou e saiu, quanto deveria ter na gaveta e o fechamento do dia."],
+  movimentacoes: ["Movimentações", "Tudo o que entrou e saiu de cada caixa, com filtros, totais e o saldo."],
+  fechamentos: ["Fechamentos", "Os caixas já fechados: quanto vendeu e se bateu. Toque num dia para ver tudo dele."],
+  contas: ["Caixas e contas", "Onde fica o dinheiro da loja (gaveta, cofre, banco, maquininha), o saldo de cada um e as categorias."],
   comandas: ["Comandas", "Mesas abertas pelo QR Code ou pelo garçom, contas fechadas e os QR Codes das mesas."],
   cardapio: ["Cardápio", "Produtos, fotos, categorias, adicionais e a vitrine do topo."],
   estoque: ["Estoque", "Ingredientes e revenda, compras, fornecedores e tudo o que entrou e saiu do estoque."],
@@ -70,9 +73,16 @@ const titulos = {
 };
 
 /* ---------- 2. NAVEGAÇÃO ---------- */
+/* Subpáginas do menu Caixa (caixa novo, plano do Lucas) */
+const SECOES_CAIXA = ["caixa", "movimentacoes", "fechamentos", "contas"];
 function abrirSecao(nome) {
   if (!titulos[nome] || !podeVer(nome)) nome = ehAdmin ? "dashboard" : "pedidos";
-  $$(".menu__item").forEach((b) => b.classList.toggle("ativo", b.dataset.secao === nome));
+  $$(".menu__item, .menu__subitem").forEach((b) => b.classList.toggle("ativo", !b.dataset.grupoMenu && b.dataset.secao === nome));
+  /* Grupo do Caixa: fica marcado e aberto quando qualquer subpágina dele está na tela */
+  const doCaixa = SECOES_CAIXA.includes(nome);
+  $('[data-grupo-menu="caixa"]').classList.toggle("ativo", doCaixa);
+  $('[data-grupo-menu="caixa"]').setAttribute("aria-expanded", String(doCaixa));
+  $("#menuCaixa").hidden = !doCaixa;
   $$(".secao").forEach((s) => (s.hidden = s.dataset.secao !== nome));
   $("#tituloSecao").textContent = titulos[nome][0];
   $("#barraSecao").textContent = titulos[nome][0];
@@ -1764,6 +1774,9 @@ const renderizadores = {
   pedidos: renderPedidos,
   comandas: renderComandas,
   caixa: renderCaixa,
+  movimentacoes: renderMovimentacoes,
+  fechamentos: renderFechamentos,
+  contas: renderContas,
   cardapio: renderCardapio,
   estoque: renderEstoque,
   clientes: renderClientes,
@@ -1787,7 +1800,7 @@ atualizarAvisos();
 renderAvisoTurno();
 document.addEventListener("fomito:loja", () => { atualizarStatusLoja(); atualizarMenuLoja(); $("#logo").innerHTML = Fomito.logo(true); });
 /* Menu: o atendente só vê as seções dele */
-$$(".menu__item[data-secao]").forEach((b) => { b.hidden = !podeVer(b.dataset.secao); });
+$$(".menu__item[data-secao], .menu__subitem[data-secao]").forEach((b) => { b.hidden = !podeVer(b.dataset.secao); });
 if (!estoqueLigado()) $("#btnAvisos").title = "Avisos: pedidos novos e mesas pedindo a conta";
 abrirSecao(new URLSearchParams(location.search).get("secao") || (ehAdmin ? "dashboard" : "pedidos"));
 

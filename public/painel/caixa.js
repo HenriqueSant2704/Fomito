@@ -2,7 +2,7 @@
    FOMITO · PAINEL › CAIXA
    --------------------------------------------------------------------------
    Carregado antes do painel.js. Usa compartilhado/js/caixa.js.
-     1. Tela do caixa (aberto ou fechado)
+     1. Tela do caixa (aberto ou fechado) e a subpágina Fechamentos
      2. Janelas: abrir caixa, tirar / colocar dinheiro, venda rápida, corrigir, fechar caixa
      3. Cliques
 
@@ -56,12 +56,18 @@ const resumoCorrecao = (c) => `Corrigido por ${c.por} às ${horaCaixa(c.em)}: ${
 /* ---------- 1. TELA DO CAIXA ---------- */
 function renderCaixa() {
   const { aberto, fechamentos } = Fomito.caixa.estado();
-  /* Um dia anterior aberto: a página dele no lugar do caixa de hoje (o caixa de hoje continua igual) */
-  if (diaCaixa) { $('[data-secao="caixa"].secao').innerHTML = paginaDia(); return; }
-  $('[data-secao="caixa"].secao').innerHTML = `
-    ${aberto ? caixaAberto(aberto) : caixaFechado(fechamentos[0])}
+  $('[data-secao="caixa"].secao').innerHTML = aberto ? caixaAberto(aberto) : caixaFechado(fechamentos[0]);
+}
+
+/* ---------- 1a. FECHAMENTOS (subpágina do menu Caixa) ----------
+   A lista dos caixas já fechados; tocar num dia abre a página dele (1b). */
+function renderFechamentos() {
+  const secao = $('[data-secao="fechamentos"].secao');
+  if (diaCaixa) { secao.innerHTML = paginaDia(); return; }
+  const { fechamentos } = Fomito.caixa.estado();
+  secao.innerHTML = `
     <div class="card painel-card">
-      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Fechamentos anteriores</h3><span class="pequeno suave">Total de vendas soma todas as formas. Na conferência entram o dinheiro da gaveta e a maquininha do caixa; o Pix fica só de registro. Toque num dia para ver tudo dele.</span></div></div>
+      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Fechamentos anteriores</h3><span class="pequeno suave">Quanto abriu, quanto vendeu e se bateu. Toque num dia para ver tudo dele.</span></div></div>
       <div class="tabela-rolagem">
         <table class="tabela tabela--fechamentos">
           <thead><tr><th>Dia</th><th class="dir">Total de vendas<br><span class="fraco">todas as formas</span></th><th>Dinheiro na gaveta</th><th>Maquininha do caixa</th><th class="dir">Pix<br><span class="fraco">só registro</span></th><th>Fechado por</th><th></th></tr></thead>
@@ -80,6 +86,12 @@ function renderCaixa() {
         </table>
       </div>
     </div>`;
+}
+
+/* Redesenha a subpágina do caixa que estiver aberta (Caixa do dia ou Fechamentos) */
+function renderTelasCaixa() {
+  if (!$('[data-secao="caixa"].secao').hidden) renderCaixa();
+  if (!$('[data-secao="fechamentos"].secao').hidden) renderFechamentos();
 }
 
 /* "Deveria ter R$ 220,65 · Contado R$ 220,65 [Bateu]" numa célula */
@@ -578,10 +590,10 @@ const bateu = (contado, esperado) => Math.abs(contado - esperado) < 0.005;
 async function abrirDia(id) {
   const atual = (diaCaixa = { id, dados: null });
   filtroDia = "todos";
-  renderCaixa();
+  renderFechamentos();
   window.scrollTo({ top: 0 });
   try { atual.dados = await Fomito.api("GET", `/caixa/fechamentos/${id}`); } catch (err) { atual.erro = err.message; }
-  if (diaCaixa === atual) renderCaixa();
+  if (diaCaixa === atual) renderFechamentos();
 }
 
 /* Uma linha de conta: rótulo à esquerda, valor à direita */
@@ -680,7 +692,7 @@ function vendasDoDia({ pedidos, comandas, caixa }) {
 }
 
 function paginaDia() {
-  const voltar = `<button class="btn btn--contorno btn--sm" data-voltar-caixa>${icone("voltar", "ic--sm")} Voltar ao caixa de hoje</button>`;
+  const voltar = `<button class="btn btn--contorno btn--sm" data-voltar-caixa>${icone("voltar", "ic--sm")} Voltar aos fechamentos</button>`;
   if (!diaCaixa.dados) return `
     <div class="card painel-card dia-carregando">${voltar}<p class="suave">${diaCaixa.erro ? escDia(diaCaixa.erro) : "Carregando o fechamento…"}</p></div>`;
   const { caixa: f, pedidos, comandas } = diaCaixa.dados;
@@ -1021,7 +1033,7 @@ function janelaCaixa(titulo, conteudo, aoConfirmar, aoDigitar) {
     if (e.target === camada || e.target.closest("[data-fechar]")) return camada.remove();
     if (!e.target.closest("[data-ok]")) return;
     /* Espera o servidor: se der erro, a janela continua aberta e a mensagem aparece */
-    if ((await aoConfirmar(camada)) !== false) { camada.remove(); renderCaixa(); }
+    if ((await aoConfirmar(camada)) !== false) { camada.remove(); renderTelasCaixa(); }
   });
   camada.addEventListener("input", (e) => { $("#erroCaixa", camada).hidden = true; aoDigitar?.(camada, e); });
   return camada;
@@ -1368,13 +1380,13 @@ async function janelaRedividir(numero) {
 
 /* ---------- 3. CLIQUES ---------- */
 document.addEventListener("click", (e) => {
-  if (!$('[data-secao="caixa"].secao')?.contains(e.target)) return;
+  if (!e.target.closest?.('[data-secao="caixa"].secao, [data-secao="fechamentos"].secao')) return;
   /* Página de um dia anterior */
   const dia = e.target.closest("[data-ver-dia]");
   if (dia) return abrirDia(Number(dia.dataset.verDia));
-  if (e.target.closest("[data-voltar-caixa]")) { diaCaixa = null; renderCaixa(); return window.scrollTo({ top: 0 }); }
+  if (e.target.closest("[data-voltar-caixa]")) { diaCaixa = null; renderFechamentos(); return window.scrollTo({ top: 0 }); }
   const filtroD = e.target.closest("[data-filtro-dia]");
-  if (filtroD) { filtroDia = filtroD.dataset.filtroDia; return renderCaixa(); }
+  if (filtroD) { filtroDia = filtroD.dataset.filtroDia; return renderFechamentos(); }
   const pedidoDia = e.target.closest("[data-dia-pedido]");
   if (pedidoDia && diaCaixa?.dados) return abrirPedido(null, diaCaixa.dados.pedidos.find((p) => p.num === Number(pedidoDia.dataset.diaPedido)));
   const comandaDia = e.target.closest("[data-dia-comanda], [data-dia-comanda-mesa]");
@@ -1416,5 +1428,5 @@ document.addEventListener("toggle", (e) => {
   if (d.open) abertosCaixa.add(d.dataset.mov); else abertosCaixa.delete(d.dataset.mov);
 }, true);
 
-/* Tocar em Caixa no menu volta sempre para o caixa de hoje */
-document.addEventListener("click", (e) => { if (e.target.closest('.menu__item[data-secao="caixa"]')) diaCaixa = null; }, true);
+/* Tocar em Fechamentos no menu volta sempre para a lista */
+document.addEventListener("click", (e) => { if (e.target.closest('[data-secao="fechamentos"]:not(.secao)')) diaCaixa = null; }, true);

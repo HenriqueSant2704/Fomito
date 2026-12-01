@@ -33,7 +33,14 @@
       <button class="menu__item ativo" data-secao="dashboard"><i data-icone="inicio"></i>Visão geral</button>
       <button class="menu__item" data-secao="pedidos"><i data-icone="pedidos"></i>Pedidos <b class="menu__badge" id="badgeNovos">2</b></button>
       <button class="menu__item" data-secao="comandas"><i data-icone="mesa"></i>Comandas</button>
-      <button class="menu__item" data-secao="caixa"><i data-icone="dinheiro"></i>Caixa</button>
+      <!-- Caixa: tocar abre as subpáginas logo abaixo (Caixa do dia, Movimentações, Fechamentos, Caixas e contas) -->
+      <button class="menu__item menu__item--grupo" data-secao="caixa" data-grupo-menu="caixa" aria-expanded="false"><i data-icone="dinheiro"></i>Caixa<i class="menu__seta" data-icone="baixo"></i></button>
+      <div class="menu__sub" id="menuCaixa" hidden>
+        <button class="menu__subitem" data-secao="caixa">Caixa do dia</button>
+        <button class="menu__subitem" data-secao="movimentacoes">Movimentações</button>
+        <button class="menu__subitem" data-secao="fechamentos">Fechamentos</button>
+        <button class="menu__subitem" data-secao="contas">Caixas e contas</button>
+      </div>
       <span class="menu__grupo">Gestão</span>
       <button class="menu__item" data-secao="cardapio"><i data-icone="cardapio"></i>Cardápio</button>
       <button class="menu__item" data-secao="estoque"><i data-icone="estoque"></i>Estoque <span class="menu__ponto" id="pontoEstoque" hidden title="Tem item para repor"></span></button>
@@ -73,6 +80,9 @@
     <section class="secao" data-secao="pedidos" hidden></section>
     <section class="secao" data-secao="comandas" hidden></section>
     <section class="secao" data-secao="caixa" hidden></section>
+    <section class="secao" data-secao="movimentacoes" hidden></section>
+    <section class="secao" data-secao="fechamentos" hidden></section>
+    <section class="secao" data-secao="contas" hidden></section>
     <section class="secao" data-secao="cardapio" hidden></section>
     <section class="secao" data-secao="estoque" hidden></section>
     <section class="secao" data-secao="clientes" hidden></section>
@@ -111,6 +121,7 @@
       "pedido.js",
       "comandas.js",
       "caixa.js",
+      "financeiro.js",
       "estoque.js",
       "painel.js",
     ]);
