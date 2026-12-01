@@ -454,6 +454,9 @@ function paginaDia() {
   const maqContado = cartao ? cartao.contado.credito + cartao.contado.debito : null;
   const okDinheiro = bateu(f.contado, esperado);
   const okMaq = !cartao || bateu(maqContado, maqEsperado);
+  /* Ajuste da diferença (fechamentos.js): a falta continua registrada, mas a gaveta bateu com o ajuste */
+  const ajusteGaveta = !!(sg?.diferenca && sg.ajustado);
+  const gavetaOk = okDinheiro || (ajusteGaveta && !(sg.diferenca + sg.ajustado));
   const ticket = r.qtdVendas ? r.vendas / r.qtdVendas : 0;
   const somaTipo = (tipos) => f.movimentos.filter((m) => tipos.includes(m.tipo)).reduce((s, m) => s + m.valor, 0);
   const contaTipo = (tipos) => new Set(f.movimentos.filter((m) => tipos.includes(m.tipo)).map((m) => m.comanda || m.pedido || m.id)).size;
@@ -476,10 +479,10 @@ function paginaDia() {
           ${f.dias?.length > 1 ? `<span class="linha" style="gap:6px">${tagDiasJuntos(f)}<span class="pequeno suave">O caixa de um dia não foi fechado e foi juntado com o seguinte: os dias ${diasDoCaixa(f)} fecharam numa conferência só.</span></span>` : ""}
           <span class="pequeno suave">Aberto às ${horaCaixa(f.abertoEm)} por ${escDia(f.por || "-")} · fechado às ${horaCaixa(f.fechadoEm)} por ${escDia(f.fechadoPor || "-")}${f.fechadoEm - f.abertoEm >= 60000 ? ` · ${duracaoDia(f.abertoEm, f.fechadoEm)} de caixa` : ""}</span>
         </div>
-        <div class="dia-topo__resultado ${okDinheiro && okMaq ? "dia-topo__resultado--ok" : "dia-topo__resultado--dif"}">
+        <div class="dia-topo__resultado ${gavetaOk && okMaq ? "dia-topo__resultado--ok" : "dia-topo__resultado--dif"}">
           <span class="pequeno">Resultado do fechamento</span>
-          <strong>${okDinheiro && okMaq ? "Tudo bateu" : "Fechou com diferença"}</strong>
-          <span class="linha" style="gap:6px;flex-wrap:wrap">${tagDiferenca(f.contado, esperado).replace(">", ">Gaveta: ")}${cartao ? tagDiferenca(maqContado, maqEsperado).replace(">", ">Maquininha: ") : ""}</span>
+          <strong>${okDinheiro && okMaq ? "Tudo bateu" : gavetaOk && okMaq ? "Bateu com ajuste" : "Fechou com diferença"}</strong>
+          <span class="linha" style="gap:6px;flex-wrap:wrap">${ajusteGaveta ? tagDifFech(sg.diferenca, sg.ajustado, "Gaveta: ") : tagDiferenca(f.contado, esperado).replace(">", ">Gaveta: ")}${cartao ? tagDiferenca(maqContado, maqEsperado).replace(">", ">Maquininha: ") : ""}</span>
         </div>
       </div>
       ${f.obs ? `<div class="dia-obs">${icone("info", "ic--sm")}<span><b>Observação de quem fechou:</b> “${escDia(f.obs)}”</span></div>` : ""}

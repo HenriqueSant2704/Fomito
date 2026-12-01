@@ -1391,6 +1391,21 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 .fech-ponto--diferenca { background: var(--roxo-medio); }
 .fech-ponto--faltou { background: var(--vermelho); }
 .fech-ponto--sobrou { background: #EAB308; }
+.fech-ponto--verdade { background: var(--verde); }
+.fech-ponto--ajustado { background: var(--superficie); box-shadow: inset 0 0 0 2px var(--verde); }
+
+/* Ajuste da diferença (01/12): "Bateu com ajuste" é verde com borda tracejada, para não confundir com o que bateu de verdade */
+.tag--ajuste { display: inline-flex; align-items: center; gap: 4px; border: 1px dashed currentColor; }
+.tag--cinza.tag--ajuste { border-color: var(--borda-forte); }
+.fech-ajustar { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; white-space: nowrap; }
+.fech-bolsa .fech-ajustar { margin-left: 4px; }
+.fech-ajuste-linha { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px 10px; border-radius: var(--raio-sm, 8px); background: var(--verde-claro); color: var(--verde-escuro); }
+.fech-ajustes { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; border-top: 1px solid var(--borda); }
+.fech-ajuste { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--borda); border-radius: var(--raio-sm, 8px); }
+.fech-ajuste--desfeito { opacity: .6; }
+.fech-ajuste--desfeito b { text-decoration: line-through; }
+.fech-ajuste__sinal { display: inline-flex; width: 26px; height: 26px; align-items: center; justify-content: center; border-radius: 50%; background: var(--superficie-2); flex: none; }
+.chip-forma:disabled { opacity: .45; cursor: not-allowed; }
 .chip-forma.ativo .fech-ponto { box-shadow: 0 0 0 2px rgba(255, 255, 255, .85); }
 .fech-filtro--valor .input { min-width: 150px; width: 150px; }
 .fech-filtro--busca { flex: 1 1 220px; }
