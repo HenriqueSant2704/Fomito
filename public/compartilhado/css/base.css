@@ -461,11 +461,19 @@ button, a, label, select, input, textarea, [data-ir], [data-produto] { touch-act
 .estrelas__cheia { fill: #F5A524; }
 
 /* ---------- O que o cliente mudou no item (painel e garçom) ----------
-   Preto e branco: título em negrito ("Adicionais:", "Remover:", "Observação:") e, embaixo,
-   um por linha ("+ Ovo", "− Tomate"). */
-.ajustes { display: flex; flex-direction: column; gap: 5px; margin-top: 4px; font-size: 12.5px; line-height: 1.45; color: var(--texto); overflow-wrap: anywhere; }
+   "Adicionais" numa etiqueta verde e "Remover" numa vermelha, pequenas e de fundo claro (só o título:
+   os itens ficam em texto, um por linha: "+ Ovo", "− Tomate"). "Observação:" segue em negrito. */
+.ajustes { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; font-size: 12.5px; line-height: 1.45; color: var(--texto); overflow-wrap: anywhere; }
 .ajuste b { font-weight: 700; display: block; }
+.ajuste__etiqueta {
+  display: inline-block; margin-bottom: 2px; padding: 1px 8px; border-radius: var(--raio-pill, 999px);
+  font-size: 11px; font-weight: 700; letter-spacing: .02em; line-height: 1.5;
+  color: var(--cor); background: var(--cor-fundo); border: 1px solid var(--cor-borda);
+}
+.ajuste--mais  { --cor: var(--verde-escuro, #15803D); --cor-fundo: var(--verde-claro, #EAF8EF); --cor-borda: #C6EBD3; }
+.ajuste--menos { --cor: var(--vermelho-escuro, #B91C1C); --cor-fundo: var(--vermelho-claro, #FDECEC); --cor-borda: #F6CACA; }
 .ajuste__linha { padding-left: 8px; color: var(--texto-suave); }
+.ajuste__sinal { display: inline-block; width: .8em; font-weight: 700; color: var(--cor, inherit); }
 .ajuste__preco { color: var(--texto-fraco); font-variant-numeric: tabular-nums; margin-left: 4px; }
 .ajustes--completo { font-size: 13px; gap: 6px; margin-top: 6px; }
 
