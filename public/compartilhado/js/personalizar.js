@@ -51,8 +51,12 @@ window.Fomito = window.Fomito || {};
     return linhas;
   }
 
-  /** Para mandar ao servidor (pedido do painel e comanda da mesa) */
-  const paraEnviar = (linhas) => linhas.filter((l) => l.qtd > 0).map(({ id, qtd, extras, sem, obs, escolha }) => ({ id, qtd, extras: extras || [], sem: sem || [], obs: obs || "", ...(escolha ? { escolha } : {}) }));
+  /** Para mandar ao servidor (pedido do painel e comanda da mesa).
+   *  Na tela, cada "Adicionar" é um item separado; aqui os itens IGUAIS (mesma personalização)
+   *  vão juntos, para a cozinha ler "2× X-Burger" e não duas linhas iguais. */
+  const paraEnviar = (linhas) => linhas.filter((l) => l.qtd > 0)
+    .reduce((lista, l) => juntar(lista, l), [])
+    .map(({ id, qtd, extras, sem, obs, escolha }) => ({ id, qtd, extras: extras || [], sem: sem || [], obs: obs || "", ...(escolha ? { escolha } : {}) }));
 
   /* ---------- A janela ---------- */
   /**

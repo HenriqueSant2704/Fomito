@@ -393,7 +393,7 @@ function abrirComandaPainel(mesa) {
     </div>`;
   document.body.appendChild(camada);
   const fechar = () => { camada.remove(); document.removeEventListener("keydown", tecla); };
-  const tecla = (e) => e.key === "Escape" && fechar();
+  const tecla = (e) => e.key === "Escape" && !e.defaultPrevented && !$("#lancarPedido") && fechar();
   document.addEventListener("keydown", tecla);
   camada.addEventListener("click", (e) => { if (e.target === camada || e.target.closest("[data-fechar]")) fechar(); });
 }

@@ -186,6 +186,59 @@ Fomito.linkMapa = (loja) => {
   if (document.body) iniciar(); else document.addEventListener("DOMContentLoaded", iniciar);
 })();
 
+/* Fileiras que deslizam para o lado, no COMPUTADOR (só mouse): sem isto não dava para ver
+   as categorias escondidas à direita (pedido do Miguel, 01/12).
+     • roda do mouse em cima da fileira → rola para o lado (no fim dela, volta a rolar a página);
+     • clicar e arrastar → rola para o lado (o clique do arrasto não aperta o botão embaixo);
+     • a barrinha de rolagem fica à vista (base.css, "Computador com mouse"). */
+(() => {
+  const SEL = ".filtros, .abas, .filtros-forma, .categorias, .miniaturas, .destaques__trilho";
+  const fileira = (alvo) => {
+    const el = alvo?.closest?.(SEL);
+    return el && el.scrollWidth - el.clientWidth > 2 ? el : null;
+  };
+
+  document.addEventListener("wheel", (e) => {
+    if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; // zoom, ou touchpad já rolando para o lado
+    const el = fileira(e.target);
+    if (!el) return;
+    const max = el.scrollWidth - el.clientWidth;
+    const passo = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY; // roda "por linhas" (Firefox)
+    if ((passo < 0 && el.scrollLeft <= 0) || (passo > 0 && el.scrollLeft >= max - 1)) return;
+    e.preventDefault();
+    el.scrollLeft += passo;
+  }, { passive: false });
+
+  let arrasto = null; // { el, x, inicio, moveu }
+  document.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    const el = fileira(e.target);
+    if (el) arrasto = { el, x: e.clientX, inicio: el.scrollLeft, moveu: false };
+  });
+  document.addEventListener("pointermove", (e) => {
+    if (!arrasto) return;
+    const dx = e.clientX - arrasto.x;
+    if (!arrasto.moveu && Math.abs(dx) < 6) return;
+    if (!arrasto.moveu) { arrasto.moveu = true; arrasto.el.classList.add("arrastando"); }
+    arrasto.el.scrollLeft = arrasto.inicio - dx;
+  });
+  const soltar = () => {
+    if (!arrasto) return;
+    const { el, moveu } = arrasto;
+    arrasto = null;
+    el.classList.remove("arrastando");
+    if (!moveu) return;
+    /* Arrastou: o clique que vem em seguida não vale (não troca de categoria sem querer) */
+    const engolir = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+    document.addEventListener("click", engolir, { capture: true, once: true });
+    setTimeout(() => document.removeEventListener("click", engolir, { capture: true }), 0);
+  };
+  document.addEventListener("pointerup", soltar);
+  document.addEventListener("pointercancel", soltar);
+  /* Não deixa o navegador "arrastar" o texto ou a imagem do botão no lugar de rolar */
+  document.addEventListener("dragstart", (e) => { if (fileira(e.target)) e.preventDefault(); });
+})();
+
 /* ---------- Máscaras: telefone e CPF em todos os campos ----------
    Telefone: (00) 00000-0000 (ou (00) 0000-0000 no fixo), no máximo 11 números.
    CPF: 000.000.000-00, no máximo 11 números. O sistema guarda só os números.

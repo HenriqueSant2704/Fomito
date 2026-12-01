@@ -375,6 +375,17 @@ button, a, label, select, input, textarea, [data-ir], [data-produto] { touch-act
   mask-image: linear-gradient(to right, transparent, #000 44px, #000 calc(100% - 44px), transparent);
 }
 
+/* Computador com mouse: a fileira cortada mostra uma barrinha de rolagem fina embaixo
+   (além da roda do mouse e do arrastar, ver utils.js). No celular continua sem barra. */
+@media (hover: hover) and (pointer: fine) {
+  .rola-x:is(.filtros, .abas, .filtros-forma, .categorias) { scrollbar-width: thin; scrollbar-color: var(--roxo-medio) transparent; cursor: grab; }
+  .rola-x:is(.filtros, .abas, .filtros-forma, .categorias)::-webkit-scrollbar { display: block; height: 6px; }
+  .rola-x:is(.filtros, .abas, .filtros-forma, .categorias)::-webkit-scrollbar-thumb { background: var(--roxo-medio); border-radius: 99px; }
+  .rola-x:is(.filtros, .abas, .filtros-forma, .categorias)::-webkit-scrollbar-track { background: transparent; }
+  .rola-x.arrastando { cursor: grabbing; user-select: none; }
+  .rola-x.arrastando * { cursor: grabbing; }
+}
+
 /* ---------- Caixa de escolha (no lugar do <select>; ver js/selecao.js) ---------- */
 .sel__nativa {
   position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important;

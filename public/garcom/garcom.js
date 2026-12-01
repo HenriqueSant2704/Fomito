@@ -254,6 +254,8 @@ function renderComanda() {
 
   /* Sem caixa aberto (ajuste 61): não lança nem fecha. Lançar pede o caixa de hoje. */
   $("#btnLancar").onclick = async () => {
+    /* Dentro do painel (computador): abre a MESMA janela do "Lançar pedido" do painel, já nesta mesa */
+    if (document.body.classList.contains("embutido") && typeof window.parent?.abrirLancarPedido === "function") return window.parent.abrirLancarPedido({ mesa: m.numero });
     if (!Fomito.turno.conferir({ novo: true })) return;
     /* Comanda aberta pelo cliente: garçom e atendente perguntam a palavra-chave antes de lançar (o administrador não) */
     if (m.comanda?.palavraTrancada && !(await comandas.liberarEquipe(m.numero))) return;
@@ -310,12 +312,15 @@ function avisoPalavra(mesa, palavra, trocada = false) {
 }
 
 /* ---------- 4. LANÇAR ITENS ---------- */
-/* Os itens são LINHAS, como a sacola do cliente (Fomito.personalizar): o − / + mexe no lanche
-   "como vem"; "Personalizar" abre a janela de tirar ingrediente, adicionais e observação (item 16 de 01/12). */
+/* Os itens são LINHAS, como a sacola do cliente (Fomito.personalizar), igual ao "Lançar pedido" do painel:
+     • "Adicionar" põe UM item SEPARADO a cada toque (cada um pode ser personalizado à parte);
+     • "Personalizar" abre a janela (tirar ingrediente, adicionais, observação) e põe um item novo;
+     • "Itens do pedido" (embaixo da lista) mostra cada item com a foto e − / +: o + repete a personalização dele.
+   Dentro do painel (computador) o "Lançar itens" abre a janela do "Lançar pedido" do painel (pedido.js). */
 function abrirLancamento(mesa) {
   const linhas = [];               // [{ id, qtd, extras, sem, obs }]
   const P = Fomito.personalizar;
-  const linhaSimples = (id) => linhas.findIndex((l) => l.id === id && P.simples(l));
+  const novaLinha = (l) => linhas.push({ id: l.id, qtd: l.qtd || 1, extras: [...(l.extras || [])], sem: [...(l.sem || [])], obs: String(l.obs || "").trim(), ...(l.escolha ? { escolha: l.escolha } : {}) });
   const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
   let categoria = dados.categorias[0].id;
   /* Mesa sem comanda (o cliente não usou o QR): antes dos itens, o garçom anota o NOME
@@ -344,7 +349,9 @@ function abrirLancamento(mesa) {
 
   function render() {
     if (etapa === "nome") return renderNome();
-    const rolagem = camada.querySelector(".lancar__lista")?.scrollTop || 0; // redesenhar não volta a lista para o topo
+    /* Redesenhar não volta as listas para o topo */
+    const rolagem = camada.querySelector(".lancar__lista")?.scrollTop || 0;
+    const rolagemItens = camada.querySelector(".lancar__itens")?.scrollTop || 0;
     const qtdTotal = linhas.reduce((s, l) => s + l.qtd, 0);
     const valorTotal = linhas.reduce((s, l) => s + P.preco(l), 0);
     const nomeComanda = mesa.comanda?.nome || cliente.nome.trim();
@@ -354,44 +361,60 @@ function abrirLancamento(mesa) {
         <nav class="abas">${dados.categorias.map((c) => `<button class="aba ${c.id === categoria ? "ativo" : ""}" data-cat="${c.id}">${c.nome}</button>`).join("")}</nav>
         <div class="lancar__lista">
           ${dados.produtos.filter((p) => p.cat === categoria && !p.esgotado).map((p) => {
-            const i = linhaSimples(p.id);
-            const q = i >= 0 ? linhas[i].qtd : 0;
-            const personalizadas = linhas.map((l, j) => [l, j]).filter(([l]) => l.id === p.id && !P.simples(l));
+            const noPedido = linhas.filter((l) => l.id === p.id).reduce((s, l) => s + l.qtd, 0);
             return `
-            <div class="lancar__produto ${q || personalizadas.length ? "tem" : ""}">
+            <div class="lancar__produto ${noPedido ? "tem" : ""}">
               ${Fomito.foto(p, 44)}
-              <div style="flex:1;min-width:0"><div class="forte">${p.nome}</div><span class="pequeno suave num">${moeda(p.preco)}</span>
+              <div style="flex:1;min-width:0"><div class="forte">${p.nome}</div><span class="pequeno suave num">${moeda(p.preco)}${noPedido ? ` · <b class="lancar__no-pedido">${noPedido} no pedido</b>` : ""}</span>
                 <div><button class="link pequeno" data-personalizar="${p.id}">${icone("editar", "ic--sm")} Personalizar</button></div></div>
-              <div class="qtd"><button data-id="${p.id}" data-q="-1" aria-label="Diminuir">${icone("menos", "ic--sm")}</button><span>${q}</span><button data-id="${p.id}" data-q="1" aria-label="Aumentar">${icone("mais", "ic--sm")}</button></div>
-            </div>
-            ${personalizadas.map(([l, j]) => `
-              <div class="lancar__personalizado">
+              <button class="btn btn--contorno btn--sm" data-adicionar="${p.id}">${icone("mais", "ic--sm")} Adicionar</button>
+            </div>`;
+          }).join("")}
+        </div>
+        <div class="lancar__bloco-itens">
+          <span class="rotulo">Itens do pedido${qtdTotal ? ` · ${qtdTotal}` : ""}</span>
+          ${linhas.length ? `<div class="lancar__itens">
+            ${linhas.map((l, j) => {
+              const p = Fomito.produto(l.id);
+              return `
+              <div class="lancar__item" data-item="${j}">
+                ${Fomito.foto(p, 40)}
                 <div style="flex:1;min-width:0">
-                  <span class="forte">${l.qtd}× ${esc(p.nome)}</span> <span class="pequeno suave num">${moeda(P.preco(l))}</span>
+                  <span class="forte">${esc(p.nome)}</span> <span class="pequeno suave num">${moeda(P.preco(l))}</span>
                   ${Fomito.ajustesItemHtml(l)}
-                  <button class="link pequeno" data-editar-linha="${j}">Editar</button>
+                  <button class="link pequeno" data-editar-linha="${j}">${P.simples(l) ? "Personalizar" : "Editar"}</button>
                 </div>
                 <div class="qtd qtd--sm"><button data-linha-qtd="${j},-1" aria-label="Diminuir">${icone(l.qtd === 1 ? "lixo" : "menos", "ic--sm")}</button><span>${l.qtd}</span><button data-linha-qtd="${j},1" aria-label="Aumentar">${icone("mais", "ic--sm")}</button></div>
-              </div>`).join("")}`;
-          }).join("")}
+              </div>`;
+            }).join("")}
+          </div>` : `<p class="pequeno fraco lancar__vazio">Toque em <b>Adicionar</b>: cada toque põe um item. Para tirar ingrediente ou pôr adicional, toque em <b>Personalizar</b>.</p>`}
         </div>
         <button class="btn btn--primario btn--bloco" data-enviar ${qtdTotal ? "" : "disabled"}>Enviar para a cozinha${qtdTotal ? ` · ${qtdTotal} ${qtdTotal > 1 ? "itens" : "item"} · ${moeda(valorTotal)}` : ""}</button>
       </div>`;
     const lista = camada.querySelector(".lancar__lista");
     if (lista) lista.scrollTop = rolagem;
+    const itens = camada.querySelector(".lancar__itens");
+    if (itens) itens.scrollTop = rolagemItens;
+  }
+  /** O item que acabou de entrar: rola a lista "Itens do pedido" até ele e pisca de leve */
+  function mostrarItem(j) {
+    const itens = camada.querySelector(".lancar__itens");
+    const item = camada.querySelector(`.lancar__item[data-item="${j}"]`);
+    if (!itens || !item) return;
+    const r = item.getBoundingClientRect(), caixa = itens.getBoundingClientRect();
+    if (r.bottom > caixa.bottom) itens.scrollTop += r.bottom - caixa.bottom + 4;
+    item.classList.add("lancar__item--chegou");
   }
 
-  /* Personalizar: lanche novo (produto) ou editar uma linha que já está no pedido */
+  /* Personalizar: lanche novo (produto) ou editar um item que já está no pedido (muda só aquele item) */
   async function personalizar({ id, indice = null }) {
     const atual = indice != null ? linhas[indice] : null;
     const r = await P.abrir(atual ? atual.id : id, atual);
     if (!r || !camada.isConnected) return;
-    if (atual) {
-      linhas[indice] = r;
-      const outra = linhas.findIndex((l, j) => j !== indice && P.chave(l) === P.chave(r)); // ficou igual a outra: junta
-      if (outra >= 0) { linhas[outra].qtd = Math.min(99, linhas[outra].qtd + r.qtd); linhas.splice(indice, 1); }
-    } else P.juntar(linhas, r);
+    if (atual) linhas[indice] = r;
+    else novaLinha(r);
     render();
+    if (!atual) mostrarItem(linhas.length - 1);
   }
   render();
 
@@ -413,13 +436,13 @@ function abrirLancamento(mesa) {
     if (e.target.closest("[data-trocar-nome]")) { etapa = "nome"; return render(); }
     const cat = e.target.closest("[data-cat]");
     if (cat) { categoria = cat.dataset.cat; return render(); }
-    const q = e.target.closest("[data-q]");
-    if (q) {
-      const id = Number(q.dataset.id);
-      if (Number(q.dataset.q) > 0 && P.precisaEscolher(Fomito.produto(id))) return personalizar({ id }); // ex.: jantinha: escolher o espeto
-      if (Number(q.dataset.q) > 0) P.juntar(linhas, { id, qtd: 1 });
-      else P.mudarQtd(linhas, linhaSimples(id), -1);
-      return render();
+    const add = e.target.closest("[data-adicionar]");
+    if (add) {
+      const id = Number(add.dataset.adicionar);
+      if (P.precisaEscolher(Fomito.produto(id))) return personalizar({ id }); // ex.: jantinha: escolher o espeto
+      novaLinha({ id, qtd: 1 });
+      render();
+      return mostrarItem(linhas.length - 1);
     }
     const lq = e.target.closest("[data-linha-qtd]");
     if (lq) { const [j, passo] = lq.dataset.linhaQtd.split(",").map(Number); P.mudarQtd(linhas, j, passo); return render(); }
