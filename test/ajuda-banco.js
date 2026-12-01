@@ -10,7 +10,7 @@ if (URL_TESTE) process.env.DATABASE_URL = URL_TESTE;
 process.env.TZ ||= 'America/Sao_Paulo';
 process.env.JWT_SECRET ||= 'segredo-so-dos-testes-123';
 
-const TABELAS = ['caixa_meses', 'caixa_marcos', 'caixa_auditoria', 'caixa_movimentos', 'caixa_repasses', 'caixa_sessoes', 'caixa_categorias', 'caixa_contas'];
+const TABELAS = ['caixa_anexos', 'caixa_meses', 'caixa_marcos', 'caixa_auditoria', 'caixa_movimentos', 'caixa_repasses', 'caixa_sessoes', 'caixa_categorias', 'caixa_contas'];
 
 /** Zera as tabelas do caixa novo e recria caixas e categorias do sistema. */
 async function zerar({ loja = false } = {}) {

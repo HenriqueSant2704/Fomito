@@ -41,7 +41,7 @@ async function preparar(c = db) {
 
 const daLinha = (x) => ({
   id: x.id, nome: x.nome, tipo: x.tipo, tipoNome: TIPOS[x.tipo], controlaSessao: x.controla_sessao, permiteNegativo: x.permite_negativo,
-  atendente: x.atendente, saldo: Number(x.saldo), papel: x.papel, pessoa: x.pessoa, responsavel: x.responsavel, obs: x.obs, ativo: x.ativo, ordem: x.ordem,
+  atendente: x.atendente, exigeComprovante: !!x.exige_comprovante, saldo: Number(x.saldo), papel: x.papel, pessoa: x.pessoa, responsavel: x.responsavel, obs: x.obs, ativo: x.ativo, ordem: x.ordem,
   ...(x.saldo_inicial !== undefined ? {
     saldoInicial: x.saldo_inicial == null ? 0 : Number(x.saldo_inicial), dataSaldoInicial: x.data_saldo_inicial || null,
     outrosMovimentos: Number(x.outros || 0) > 0, sessaoAberta: x.sessao_aberta || null,
@@ -94,10 +94,10 @@ async function salvar(id, corpo, por) {
     return await db.tx(async (c) => {
       if (id == null) {
         const { rows: [k] } = await c.query(
-          `INSERT INTO caixa_contas (nome, tipo, controla_sessao, permite_negativo, atendente, responsavel, obs, ordem)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, (SELECT COALESCE(max(ordem), 0) + 1 FROM caixa_contas)) RETURNING *`,
+          `INSERT INTO caixa_contas (nome, tipo, controla_sessao, permite_negativo, atendente, responsavel, obs, exige_comprovante, ordem)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, (SELECT COALESCE(max(ordem), 0) + 1 FROM caixa_contas)) RETURNING *`,
           [nome, tipo, bool(corpo.controlaSessao, comSessaoPadrao(tipo)), bool(corpo.permiteNegativo, false), bool(corpo.atendente, false),
-            texto(corpo.responsavel, 60), texto(corpo.obs, 300)]);
+            texto(corpo.responsavel, 60), texto(corpo.obs, 300), bool(corpo.exigeComprovante, false)]);
         await auditar(c, { por, acao: 'criar', alvo: 'conta', alvoId: k.id, depois: daLinha(k) });
         if (saldoInicial) await lancarSaldoInicial(c, k, saldoInicial, dataSaldo, por);
         return daLinha({ ...k, saldo: k.saldo });
@@ -111,6 +111,7 @@ async function salvar(id, corpo, por) {
         responsavel: corpo.responsavel === undefined ? conta.responsavel : texto(corpo.responsavel, 60),
         obs: corpo.obs === undefined ? conta.obs : texto(corpo.obs, 300),
         ativo: bool(corpo.ativo, conta.ativo),
+        exige_comprovante: bool(corpo.exigeComprovante, conta.exige_comprovante),
       };
       if (conta.papel && conta.papel !== 'bolsa' && !novo.ativo) falhar(409, `O sistema usa ${conta.nome} nas vendas: dá para renomear, mas não desativar.`);
       if (!novo.ativo && conta.ativo && Number(conta.saldo) !== 0) falhar(409, `${conta.nome} ainda tem saldo. Passe o dinheiro para outro caixa antes de desativar.`);
@@ -118,9 +119,9 @@ async function salvar(id, corpo, por) {
       if (aberta && (!novo.controla_sessao || !novo.ativo)) falhar(409, `${conta.nome} está aberto. Feche o caixa antes de mudar isso.`);
       if (!novo.permite_negativo && Number(conta.saldo) < 0) falhar(409, `${conta.nome} está negativo agora: não dá para desligar "pode ficar negativo".`);
       const { rows: [k] } = await c.query(
-        `UPDATE caixa_contas SET nome = $2, tipo = $3, controla_sessao = $4, permite_negativo = $5, atendente = $6, responsavel = $7, obs = $8, ativo = $9
+        `UPDATE caixa_contas SET nome = $2, tipo = $3, controla_sessao = $4, permite_negativo = $5, atendente = $6, responsavel = $7, obs = $8, ativo = $9, exige_comprovante = $10
          WHERE id = $1 RETURNING *`,
-        [conta.id, novo.nome, novo.tipo, novo.controla_sessao, novo.permite_negativo, novo.atendente, novo.responsavel, novo.obs, novo.ativo]);
+        [conta.id, novo.nome, novo.tipo, novo.controla_sessao, novo.permite_negativo, novo.atendente, novo.responsavel, novo.obs, novo.ativo, novo.exige_comprovante]);
       await auditar(c, { por, acao: 'editar', alvo: 'conta', alvoId: k.id, antes: daLinha(conta), depois: daLinha(k) });
       /* Saldo inicial: só se troca enquanto o caixa não tem outro movimento. Depois, a correção é por ajuste. */
       if (temSaldo) {

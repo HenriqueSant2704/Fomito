@@ -8,6 +8,7 @@ const { falhar, texto } = require('../util');
 const { centavos, reais, dia, diaValido, periodo } = require('./dinheiro');
 const { auditar, historico } = require('./auditoria');
 const travas = require('./travas');
+const anexos = () => require('./anexos'); // comprovantes (fase 4); carregado na hora para não dar volta nos require
 
 const FORMAS = ['dinheiro', 'pix', 'debito', 'credito', 'vale', 'app'];
 const ORIGENS = ['manual', 'venda', 'repasse', 'ajuste_abertura', 'ajuste_fechamento', 'saldo_inicial', 'estorno'];
@@ -120,6 +121,7 @@ async function lancarManual(corpo, usuario) {
   if (data > hoje) falhar(400, 'Não dá para lançar com data no futuro.');
   const chave = texto(corpo.chave, 80) || null;
   if (chave) { const ja = await porChave(chave); if (ja) return ja; }
+  const comprovantes = anexos().lerLista(corpo.anexos);
   try {
     return await db.tx(async (c) => {
       const conta = await travarCaixa(c, corpo.caixa);
@@ -132,7 +134,10 @@ async function lancarManual(corpo, usuario) {
         data = s.dia || hoje;
       } else if (!ehAdmin(usuario) && data !== hoje) falhar(403, 'Só o administrador lança com data de outro dia.');
       const categoria = await categoriaManual(c, corpo.categoria, direcao);
-      return gravar(c, conta, { direcao, origem: 'manual', valor, data, categoria, forma, descricao: texto(corpo.descricao, 200), chave }, por);
+      if (direcao === 'saida' && conta.exige_comprovante && !comprovantes.length) falhar(400, `${conta.nome} pede a foto do comprovante nas saídas. Anexe a nota ou o recibo.`);
+      const m = await gravar(c, conta, { direcao, origem: 'manual', valor, data, categoria, forma, descricao: texto(corpo.descricao, 200), chave }, por);
+      if (comprovantes.length) await anexos().gravar(c, comprovantes, { movimento: m.id }, por);
+      return { ...m, anexos: comprovantes.length };
     }) || porChave(chave);
   } catch (err) {
     /* Dois envios iguais ao mesmo tempo: o segundo devolve o primeiro, em vez de lançar de novo */
@@ -228,7 +233,7 @@ const lista = (v) => String(v ?? '').split(',').map((x) => x.trim()).filter(Bool
  *   ignorarRepasses=1 só esconde os repasses da lista e dos totais: o saldo do caixa não muda.
  *   cancelados=1 mostra os cancelados (riscados).
  */
-async function listar(q, usuario) {
+async function listar(q, usuario, { limite = 1000 } = {}) {
   const visiveis = await caixasVisiveis(usuario);
   const pedidos = lista(q.caixas).map(Number).filter(Number.isInteger);
   if (pedidos.some((id) => !visiveis.includes(id))) falhar(403, 'Seu acesso não vê um dos caixas escolhidos.');
@@ -247,6 +252,7 @@ async function listar(q, usuario) {
     forma: lista(q.forma).filter((f) => FORMAS.includes(f)),
     usuario: texto(q.usuario, 60) || null,
     sessao: Number.isInteger(Number(q.sessao)) && q.sessao ? Number(q.sessao) : null,
+    comprovante: ['com', 'sem'].includes(q.comprovante) ? q.comprovante : null,
   };
   if (filtros.direcao) add('m.direcao = ?', filtros.direcao);
   if (filtros.origem.length) add('m.origem = ANY(?::text[])', filtros.origem);
@@ -254,13 +260,13 @@ async function listar(q, usuario) {
   if (filtros.forma.length) add('m.forma = ANY(?::text[])', filtros.forma);
   if (filtros.usuario) add('m.usuario = ?', filtros.usuario);
   if (filtros.sessao) add('m.sessao = ?', filtros.sessao);
+  if (filtros.comprovante) onde.push(`${filtros.comprovante === 'sem' ? 'NOT ' : ''}EXISTS (${TEM_ANEXO})`);
   const ignorarRepasses = q.ignorarRepasses === '1' || q.ignorarRepasses === true;
   if (ignorarRepasses) onde.push("m.origem <> 'repasse'");
   const comCancelados = q.cancelados === '1' || q.cancelados === true;
 
-  const limite = 1000;
   const { rows } = await db.query(
-    `SELECT ${COLUNAS} FROM caixa_movimentos m WHERE ${onde.join(' AND ')} ${comCancelados ? '' : "AND m.status = 'ativo'"}
+    `SELECT ${COLUNAS}, (SELECT count(*) FROM caixa_anexos a WHERE ${ANEXO_DO_MOV}) AS anexos FROM caixa_movimentos m WHERE ${onde.join(' AND ')} ${comCancelados ? '' : "AND m.status = 'ativo'"}
      ORDER BY m.data DESC, m.id DESC LIMIT ${limite + 1}`, params);
   const { rows: [t] } = await db.query(
     `SELECT COALESCE(sum(valor) FILTER (WHERE direcao = 'entrada'), 0) AS entradas,
@@ -271,7 +277,7 @@ async function listar(q, usuario) {
 
   /* Saldo inicial e final: com UM caixa ou TODOS, sem filtro que quebre a sequência.
      "Ignorar repasses" num caixa só quebra (some um lado); com todos, o repasse soma zero. */
-  const quebra = filtros.direcao || filtros.origem.length || filtros.categoria.length || filtros.forma.length || filtros.usuario || filtros.sessao;
+  const quebra = filtros.direcao || filtros.origem.length || filtros.categoria.length || filtros.forma.length || filtros.usuario || filtros.sessao || filtros.comprovante;
   const comSaldo = !quebra && (umCaixa || todos) && !(ignorarRepasses && !todos);
   let saldoInicial = null, saldoFinal = null;
   if (comSaldo) {
@@ -281,14 +287,24 @@ async function listar(q, usuario) {
     saldoInicial = await saldoAte('<', p.de);
     saldoFinal = await saldoAte('<=', p.ate);
   }
-  const itens = rows.slice(0, limite).map(doMov);
+  const itens = rows.slice(0, limite).map((x) => ({ ...doMov(x), anexos: Number(x.anexos) }));
   /* Saldo acumulado (depois de cada linha): só com um caixa e sem nada escondido */
   if (comSaldo && umCaixa && !ignorarRepasses) {
     let s = saldoFinal;
     for (const m of itens) { m.saldoDepois = s; if (m.status === 'ativo') s -= efeito(m); }
   }
-  return { periodo: p, caixas, todos, itens, mais: rows.length > limite, totais, saldoInicial, saldoFinal, acumulado: comSaldo && umCaixa && !ignorarRepasses };
+  /* Sessões (abertura → fechamento) dos caixas escolhidos que tiveram movimento no período: opções do filtro Sessão */
+  const { rows: ses } = await db.query(
+    `SELECT s.id, s.caixa, s.aberta, s.aberta_em, s.fechada_em, s.aberta_por, s.dados->>'dia' AS dia FROM caixa_sessoes s
+     WHERE s.caixa = ANY($1::int[]) AND (s.id = $4 OR s.id IN (SELECT DISTINCT sessao FROM caixa_movimentos WHERE caixa = ANY($1::int[]) AND data BETWEEN $2 AND $3 AND sessao IS NOT NULL))
+     ORDER BY s.aberta_em DESC LIMIT 200`, [caixas, p.de, p.ate, filtros.sessao || 0]);
+  const sessoes = ses.map((s) => ({ id: s.id, caixa: s.caixa, aberta: s.aberta, abertaEm: new Date(s.aberta_em).getTime(), fechadaEm: s.fechada_em ? new Date(s.fechada_em).getTime() : null, abertaPor: s.aberta_por, dia: s.dia }));
+  return { periodo: p, caixas, todos, itens, mais: rows.length > limite, totais, saldoInicial, saldoFinal, acumulado: comSaldo && umCaixa && !ignorarRepasses, filtros, ignorarRepasses, comCancelados, sessoes };
 }
+
+/* O comprovante é do movimento ou do repasse dele (os dois lados do repasse mostram o mesmo) */
+const ANEXO_DO_MOV = "(a.movimento = m.id OR (m.repasse IS NOT NULL AND a.repasse = m.repasse)) AND a.status = 'ativo'";
+const TEM_ANEXO = `SELECT 1 FROM caixa_anexos a WHERE ${ANEXO_DO_MOV}`;
 
 /** Um movimento com o histórico dele (auditoria) e o que ele substituiu ou quem o substituiu. */
 async function detalhe(id, usuario) {
@@ -300,7 +316,11 @@ async function detalhe(id, usuario) {
   podeVer(usuario, conta);
   const m = doMov(linha);
   const { rows: subst } = await db.query('SELECT id FROM caixa_movimentos WHERE substitui = $1', [m.id]);
-  return { ...m, historico: await historico(db, 'movimento', m.id), substituidoPor: subst[0] ? Number(subst[0].id) : null };
+  const hist = await historico(db, 'movimento', m.id);
+  /* Repasse: o que aconteceu com o repasse (anexar, cancelar) aparece nos dois lados */
+  if (m.repasse) hist.push(...(await historico(db, 'repasse', m.repasse)).filter((h) => h.acao === 'anexar' || h.acao === 'tirar_anexo'));
+  hist.sort((a, b) => a.em - b.em);
+  return { ...m, historico: hist, substituidoPor: subst[0] ? Number(subst[0].id) : null, anexos: await anexos().doMovimento(m) };
 }
 
 /** Confere o saldo guardado de cada caixa contra a soma dos movimentos ativos. Devolve as diferenças. */
@@ -317,4 +337,4 @@ async function usuarios() {
   return rows.map((x) => x.usuario);
 }
 
-module.exports = { FORMAS, ORIGENS, ehAdmin, podeVer, travarCaixa, sessaoAberta, gravar, estornar, lancarManual, editar, cancelar, listar, detalhe, conferir, usuarios, doMov, efeito };
+module.exports = { FORMAS, ORIGENS, ehAdmin, podeVer, podeMexer, travarCaixa, sessaoAberta, gravar, estornar, lancarManual, editar, cancelar, listar, detalhe, conferir, usuarios, doMov, efeito };

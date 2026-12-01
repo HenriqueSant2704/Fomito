@@ -23,6 +23,32 @@ r.put('/categorias/:id', admin, ok((req) => categorias.salvar(req.params.id, req
 
 r.get('/movimentos', balcao, ok((req) => mov.listar(req.query, req.usuario)));
 r.get('/movimentos/usuarios', balcao, ok(() => mov.usuarios()));
+
+/* Fase 4: exportar o extrato (o mesmo filtro da tela) e os comprovantes */
+const exportar = require('./exportar');
+const anexos = require('./anexos');
+r.get('/movimentos/exportar', balcao, async (req, res, next) => {
+  try {
+    const formato = req.query.formato === 'pdf' ? 'pdf' : 'csv';
+    const arq = await exportar[formato](req.query, req.usuario);
+    res.set('Cache-Control', 'no-store');
+    if (formato === 'csv') {
+      res.set('Content-Disposition', `attachment; filename="${arq.nome}"`);
+      return res.type('text/csv; charset=utf-8').send(arq.conteudo);
+    }
+    res.type('html').send(arq.conteudo);
+  } catch (err) { next(err); }
+});
+r.post('/movimentos/:id/anexos', balcao, ok((req) => anexos.anexar(req.params.id, req.body || {}, req.usuario)));
+r.get('/anexos/:id', balcao, async (req, res, next) => {
+  try {
+    const a = await anexos.arquivo(req.params.id, req.usuario);
+    res.set({ 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': `inline; filename="${encodeURIComponent(a.nome)}"` });
+    if (a.tipo !== 'application/pdf') res.set('Content-Security-Policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'");
+    res.type(a.tipo).send(a.dados);
+  } catch (err) { next(err); }
+});
+r.post('/anexos/:id/remover', admin, ok((req) => anexos.remover(req.params.id, req.body || {}, req.usuario)));
 r.get('/movimentos/:id', balcao, ok((req) => mov.detalhe(req.params.id, req.usuario)));
 r.post('/movimentos', balcao, ok((req) => mov.lancarManual(req.body || {}, req.usuario)));
 r.put('/movimentos/:id', balcao, ok((req) => mov.editar(req.params.id, req.body || {}, req.usuario)));

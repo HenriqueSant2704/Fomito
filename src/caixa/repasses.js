@@ -53,6 +53,8 @@ async function repassarTela(corpo, usuario) {
   };
   const antes = await ja();
   if (antes) return antes;
+  const anexos = require('./anexos');
+  const comprovantes = anexos.lerLista(corpo.anexos);
   try {
     return await db.tx(async (c) => {
       const contas = {};
@@ -70,7 +72,10 @@ async function repassarTela(corpo, usuario) {
         if (!s) falhar(409, `${comSessao.nome} está fechado. Abra o caixa para fazer o repasse.`);
         data = s.dia || data;
       }
-      return repassar(c, { origem: de.id, destino: para.id, valor, data, descricao: corpo.descricao, por, chave }, contas);
+      if (de.exige_comprovante && !comprovantes.length) falhar(400, `${de.nome} pede a foto do comprovante no que sai dele. Anexe o comprovante.`);
+      const r = await repassar(c, { origem: de.id, destino: para.id, valor, data, descricao: corpo.descricao, por, chave }, contas);
+      if (comprovantes.length) await anexos.gravar(c, comprovantes, { repasse: r.id }, por);
+      return { ...r, anexos: comprovantes.length };
     });
   } catch (err) {
     if (err.code === '23505' && chave) return ja();

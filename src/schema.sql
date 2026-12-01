@@ -370,3 +370,25 @@ CREATE TABLE IF NOT EXISTS caixa_meses (
   por      text,
   motivo   text
 );
+
+-- CAIXA NOVO, fase 4: comprovantes (foto ou PDF) dos lançamentos e repasses.
+-- Ligado ao movimento ou ao repasse (os dois lados do repasse mostram o mesmo comprovante).
+-- Nada é apagado: tirar um comprovante só marca 'removido', com quem, quando e o motivo.
+CREATE TABLE IF NOT EXISTS caixa_anexos (
+  id         bigserial PRIMARY KEY,
+  movimento  bigint REFERENCES caixa_movimentos(id),
+  repasse    int REFERENCES caixa_repasses(id),
+  tipo       text NOT NULL,                     -- image/jpeg | image/png | image/webp | application/pdf
+  nome       text NOT NULL DEFAULT '',
+  tamanho    int NOT NULL,
+  dados      bytea NOT NULL,
+  por        text,
+  em         timestamptz NOT NULL DEFAULT now(),
+  status     text NOT NULL DEFAULT 'ativo' CHECK (status IN ('ativo','removido')),
+  removido   jsonb,                             -- { em, por, motivo }
+  CHECK (movimento IS NOT NULL OR repasse IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS caixa_anexos_mov ON caixa_anexos (movimento) WHERE movimento IS NOT NULL;
+CREATE INDEX IF NOT EXISTS caixa_anexos_rep ON caixa_anexos (repasse) WHERE repasse IS NOT NULL;
+-- Caixa que pede a foto do comprovante nas saídas lançadas à mão (e nos repasses que saem dele)
+ALTER TABLE caixa_contas ADD COLUMN IF NOT EXISTS exige_comprovante boolean NOT NULL DEFAULT false;
