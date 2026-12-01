@@ -392,3 +392,13 @@ CREATE INDEX IF NOT EXISTS caixa_anexos_mov ON caixa_anexos (movimento) WHERE mo
 CREATE INDEX IF NOT EXISTS caixa_anexos_rep ON caixa_anexos (repasse) WHERE repasse IS NOT NULL;
 -- Caixa que pede a foto do comprovante nas saídas lançadas à mão (e nos repasses que saem dele)
 ALTER TABLE caixa_contas ADD COLUMN IF NOT EXISTS exige_comprovante boolean NOT NULL DEFAULT false;
+
+-- AJUSTE DA DIFERENÇA (01/12): faltou ou sobrou no fechamento → o ajuste (entrada ou saída) faz o caixa voltar a bater,
+-- sem apagar a diferença registrada. Origem nova 'ajuste_diferenca' (src/caixa/ajustes.js).
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'caixa_movimentos_origem_check' AND pg_get_constraintdef(oid) LIKE '%ajuste_diferenca%') THEN
+    ALTER TABLE caixa_movimentos DROP CONSTRAINT IF EXISTS caixa_movimentos_origem_check;
+    ALTER TABLE caixa_movimentos ADD CONSTRAINT caixa_movimentos_origem_check
+      CHECK (origem IN ('manual','venda','repasse','ajuste_abertura','ajuste_fechamento','saldo_inicial','estorno','ajuste_diferenca'));
+  END IF;
+END $$;

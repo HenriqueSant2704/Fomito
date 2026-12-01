@@ -774,7 +774,7 @@ function janelaDesfazerRapida(id) {
    O troco não aparece aqui: fica só no pedido e na notinha. */
 const reaisC = (c) => moeda((Number(c) || 0) / 100);
 const novoCaixa = () => Fomito.caixa.estado().novo || { gaveta: {}, bolsas: [], hoje: {}, ultimos: [] };
-const ORIGEM_CURTA = { manual: "Lançamento", venda: "Venda", repasse: "Repasse", ajuste_abertura: "Ajuste na abertura", ajuste_fechamento: "Ajuste no fechamento", saldo_inicial: "Saldo inicial", estorno: "Estorno" };
+const ORIGEM_CURTA = { manual: "Lançamento", venda: "Venda", repasse: "Repasse", ajuste_abertura: "Ajuste na abertura", ajuste_fechamento: "Ajuste no fechamento", saldo_inicial: "Saldo inicial", estorno: "Estorno", ajuste_diferenca: "Ajuste da diferença" };
 
 /* A bolsa de uma pessoa no caixa novo */
 const bolsaNova = (tipo, nome) => novoCaixa().bolsas.find((b) => b.tipo === tipo && b.pessoa === nome) || null;

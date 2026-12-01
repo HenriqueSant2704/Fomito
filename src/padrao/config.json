@@ -116,5 +116,8 @@
   },
   "estoque": {
     "automatico": true
+  },
+  "caixa": {
+    "atendenteAjusta": false
   }
 }
