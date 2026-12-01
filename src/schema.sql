@@ -115,6 +115,10 @@ CREATE INDEX IF NOT EXISTS convenio_pag_tel ON convenio_pagamentos (telefone);
 ALTER TABLE convenio_pagamentos ADD COLUMN IF NOT EXISTS recebido numeric(10,2);
 ALTER TABLE convenio_pagamentos ADD COLUMN IF NOT EXISTS troco numeric(10,2);
 ALTER TABLE convenio_pagamentos ADD COLUMN IF NOT EXISTS comprovante_em timestamptz;
+-- Item 20 (desconto no recebimento): ao acertar o convênio, a loja pode dar o que faltou de desconto
+-- (quita a conta) em vez de deixar em aberto. O desconto baixa o que o cliente deve, mas não é dinheiro no caixa.
+ALTER TABLE convenio_pagamentos ADD COLUMN IF NOT EXISTS desconto numeric(10,2);
+ALTER TABLE convenio_pagamentos ADD COLUMN IF NOT EXISTS motivo_desconto text;
 
 -- Gestão de clientes: quando a loja mandou a mensagem de "sentimos sua falta" (para não repetir)
 ALTER TABLE clientes ADD COLUMN IF NOT EXISTS contato jsonb;

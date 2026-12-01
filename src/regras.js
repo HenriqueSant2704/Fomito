@@ -70,4 +70,26 @@ function conferirPagamento({ forma, valor, recebido }) {
   return { forma, valor: v, recebido: deu, troco: arred(deu - v) };
 }
 
-module.exports = { adicionaisDo, bolsasMotoboys, bolsasDe, montarItem, montarItens, somaItens, resumoCaixa, conferirPagamento, FORMAS, VENDAS };
+/**
+ * Desconto ou valor a mais na hora de receber (item 20 da lista de 30/11).
+ * Ex.: o lanche custa R$ 20, o cliente só tem R$ 15, o entregador liga para o dono e ele autoriza.
+ * Quem recebe cobra o valor combinado (qualquer forma: dinheiro, Pix ou cartão) e escreve o motivo,
+ * que fica no pedido, no caixa e na bolsa de quem recebeu. O pedido continua com o valor original.
+ * Sem ajuste, ou com o mesmo valor do pedido: null.
+ */
+const MAX_A_MAIS = 200;
+function conferirAjuste(total, ajuste, por) {
+  if (!ajuste || ajuste.cobrado == null || ajuste.cobrado === '') return null;
+  const cobrado = numero(ajuste.cobrado);
+  if (!(cobrado > 0)) falhar(400, 'Informe o valor cobrado do cliente.');
+  if (Math.abs(cobrado - total) < 0.005) return null;
+  if (cobrado - total > MAX_A_MAIS) falhar(400, `O valor a mais passa de R$ ${MAX_A_MAIS},00. Confira o valor digitado.`);
+  const motivo = texto(ajuste.motivo, 200);
+  if (motivo.length < 3) falhar(400, cobrado < total ? 'Escreva o motivo do desconto.' : 'Escreva o motivo do valor a mais.');
+  return { total: arred(total), cobrado, diferenca: arred(cobrado - total), motivo, por, em: Date.now() };
+}
+
+/** O que o movimento do caixa guarda do ajuste (sem repetir quem e quando, que o movimento já tem) */
+const ajusteDoMovimento = (a) => (a ? { ajuste: { total: a.total, diferenca: a.diferenca, motivo: a.motivo } } : {});
+
+module.exports = { adicionaisDo, bolsasMotoboys, bolsasDe, montarItem, montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, FORMAS, VENDAS };

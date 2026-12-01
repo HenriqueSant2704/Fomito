@@ -348,6 +348,7 @@ function abrirComandaFechada(numero, comanda, movimentosDoDia) {
             }).join("")}
           </div>`).join("")}</div>
         <div class="entre"><span class="forte">Total</span><span class="preco">${moeda(f.total)}</span></div>
+        ${f.ajusteValor ? `<div class="entre"><span class="forte">Cobrado</span><span class="preco">${moeda(f.ajusteValor.cobrado)}</span></div>${Fomito.ajusteValor.detalhe(f.ajusteValor, { compacto: true })}` : ""}
       </div>
       ${(f.cancelamentos || []).length ? `
       <div class="detalhe-bloco">

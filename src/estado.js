@@ -136,12 +136,13 @@ async function relatorio(cardapio) {
       if (p.dados.prontoEm) vendas.push({ dia: dia(p.criado_em), valor: 0, canal: null, concluido: false, preparo: (p.dados.prontoEm - p.dados.criadoEm) / 60000, itens: [], soPreparo: true });
       continue;
     }
-    vendas.push({ dia: dia(p.dados.entregueEm || p.criado_em), hora: new Date(p.dados.entregueEm || p.criado_em).getHours(), valor: Number(p.total), canal: p.modo === 'entrega' ? 'entrega' : 'retirada', concluido: true,
+    /* Com desconto ou valor a mais no recebimento (item 20), vale o que foi cobrado, igual ao caixa */
+    vendas.push({ dia: dia(p.dados.entregueEm || p.criado_em), hora: new Date(p.dados.entregueEm || p.criado_em).getHours(), valor: p.dados.ajusteValor?.cobrado ?? Number(p.total), canal: p.modo === 'entrega' ? 'entrega' : 'retirada', concluido: true,
       preparo: p.dados.prontoEm ? (p.dados.prontoEm - p.dados.criadoEm) / 60000 : null,
       itens: p.dados.itens.map(([id, qtd, , , preco]) => ({ id, qtd, valor: (preco || 0) * qtd })) });
   }
   for (const c of comandas) {
-    if (!c.aberta) vendas.push({ dia: dia(c.fechada_em), hora: new Date(c.fechada_em).getHours(), valor: Number(c.total), canal: 'local', concluido: true,
+    if (!c.aberta) vendas.push({ dia: dia(c.fechada_em), hora: new Date(c.fechada_em).getHours(), valor: c.dados.ajusteValor?.cobrado ?? Number(c.total), canal: 'local', concluido: true,
       preparo: null, itens: c.dados.rodadas.flatMap((r) => r.itens.map((i) => ({ id: i.id, qtd: i.qtd, valor: i.preco * i.qtd }))) });
     c.dados.rodadas.forEach((r) => { if (r.prontoEm) vendas.push({ dia: dia(r.hora), valor: 0, canal: null, concluido: false, preparo: (r.prontoEm - r.hora) / 60000, itens: [], soPreparo: true }); });
   }

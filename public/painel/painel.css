@@ -1091,3 +1091,18 @@ button.tag { cursor: pointer; }
   .toast { top: auto; bottom: 24px; left: calc(240px + 24px); transform: none; animation-name: subirToastCanto; }
 }
 @keyframes subirToastCanto { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* Convênio pago em parte (item 20): deixar a diferença em aberto ou dar de desconto */
+.escolha-falta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.escolha-falta .opcao { flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; }
+
+/* Descontos e valores a mais no recebimento (item 20): cartão do caixa, lista e KPI */
+.mov__aviso--desconto { background: var(--vermelho-claro); color: var(--vermelho-escuro); }
+.mov__aviso--amais { background: var(--verde-claro); color: var(--verde-escuro); }
+.kpi__desconto { display: block; margin-top: 4px; color: var(--vermelho-escuro); font-weight: 600; }
+.ajustes-lista { display: flex; flex-direction: column; }
+.ajustes-lista.lista-rolagem { max-height: 240px; overflow-y: auto; }
+.ajuste-linha { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 10px 0; border-top: 1px solid var(--borda); }
+.ajuste-linha:first-child { border-top: 0; }
+.ajuste-linha strong { white-space: nowrap; }
+.extrato-linha--pago .texto-desconto { color: var(--vermelho-escuro); }

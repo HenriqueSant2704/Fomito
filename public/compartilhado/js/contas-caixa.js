@@ -20,13 +20,17 @@
    Deveria ter na maquininha = crédito e débito que caíram no caixa, com os das vendas
      rápidas (o extrato sai separado)
    Pix cai direto na conta: fica só como registro, sem conferência.
+
+   Desconto ou valor a mais no recebimento (item 20): o movimento já vem com o valor que foi
+   cobrado de verdade, então a gaveta e as bolsas esperam esse valor. O "ajuste" do movimento
+   ({ total, diferenca, motivo }) só conta quanto foi dado de desconto (ou cobrado a mais) e por quê.
    ========================================================================== */
 (function (raiz) {
   const VENDAS = ["comanda", "entrega", "balcao"];
   const arred = (v) => Math.round(v * 100) / 100;
 
   const novaRapidas = () => ({ total: 0, qtd: 0, porForma: { dinheiro: 0, pix: 0, credito: 0, debito: 0 }, recebido: 0, troco: 0, desfeitas: 0 });
-  const novaBolsa = (tipo) => ({ tipo, fundo: 0, recebido: 0, troco: 0, dinheiro: 0, credito: 0, debito: 0, pix: 0, convenio: 0, qtd: 0, entregas: 0, mesas: 0, comandas: [], ultima: 0, fechamento: null });
+  const novaBolsa = (tipo) => ({ tipo, fundo: 0, recebido: 0, troco: 0, dinheiro: 0, credito: 0, debito: 0, pix: 0, convenio: 0, descontos: 0, acrescimos: 0, qtd: 0, entregas: 0, mesas: 0, comandas: [], ultima: 0, fechamento: null });
 
   /** Para onde foi o pagamento: { tipo: "motoboy" | "garcom", nome } ou null (caixa) */
   function destino(caixa, m) {
@@ -44,6 +48,7 @@
       recebidoDinheiro: 0, troco: 0, sangrias: 0, suprimentos: 0, recebidoConvenio: 0, convenioDinheiro: 0,
       gaveta: { dinheiro: 0, recebido: 0, troco: 0, credito: 0, debito: 0, pix: 0 },
       rapidas: novaRapidas(),
+      ajustes: { descontos: 0, qtdDescontos: 0, acrescimos: 0, qtdAcrescimos: 0 }, // recebido a menos / a mais, com motivo
     };
     const bolsas = { motoboy: {}, garcom: {} };
     const bolsa = (tipo, nome) => (bolsas[tipo][nome] ||= novaBolsa(tipo));
@@ -77,6 +82,12 @@
 
       const d = venda ? destino(caixa, m) : null;
       const alvo = d ? bolsa(d.tipo, d.nome) : r.gaveta;
+      if (m.ajuste && m.ajuste.diferenca) {
+        const desc = m.ajuste.diferenca < 0;
+        r.ajustes[desc ? "descontos" : "acrescimos"] += Math.abs(m.ajuste.diferenca);
+        r.ajustes[desc ? "qtdDescontos" : "qtdAcrescimos"]++;
+        if (d) alvo[desc ? "descontos" : "acrescimos"] += Math.abs(m.ajuste.diferenca);
+      }
       if (d) {
         alvo.qtd++;
         if (d.tipo === "motoboy") alvo.entregas++;
@@ -92,7 +103,7 @@
     const pendentes = [];
     for (const tipo of ["motoboy", "garcom"]) {
       for (const [nome, b] of Object.entries(bolsas[tipo])) {
-        ["recebido", "troco", "dinheiro", "credito", "debito", "pix", "convenio"].forEach((k) => { b[k] = arred(b[k]); });
+        ["recebido", "troco", "dinheiro", "credito", "debito", "pix", "convenio", "descontos", "acrescimos"].forEach((k) => { b[k] = arred(b[k]); });
         b.esperado = arred(b.fundo + b.dinheiro);
         b.esperadoCartao = arred(b.credito + b.debito);
         /* Precisa conferir: tem troco ou recebeu algo, e não foi conferida depois do último recebimento */
@@ -107,6 +118,8 @@
     ["total", "recebido", "troco"].forEach((k) => { q[k] = arred(q[k]); });
     Object.keys(q.porForma).forEach((k) => { q.porForma[k] = arred(q.porForma[k]); });
     r.recebidoConvenio = arred(r.recebidoConvenio);
+    r.ajustes.descontos = arred(r.ajustes.descontos);
+    r.ajustes.acrescimos = arred(r.ajustes.acrescimos);
     r.bolsas = bolsas.motoboy; // motoboys (nome antigo, usado em várias telas)
     r.bolsasGarcons = bolsas.garcom;
     r.bolsasPendentes = pendentes;

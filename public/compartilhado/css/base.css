@@ -466,3 +466,25 @@ button, a, label, select, input, textarea, [data-ir], [data-produto] { touch-act
 .ajuste__linha { padding-left: 8px; color: var(--texto-suave); }
 .ajuste__preco { color: var(--texto-fraco); font-variant-numeric: tabular-nums; margin-left: 4px; }
 .ajustes--completo { font-size: 13px; gap: 6px; margin-top: 6px; }
+
+/* ---------- Cobrar outro valor ao receber (item 20): desconto ou valor a mais, com motivo ---------- */
+.ajuste-link { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; background: none; border: 0; padding: 2px 0; color: var(--roxo); font-weight: 600; font-size: 13px; cursor: pointer; }
+.ajuste-link:hover { text-decoration: underline; }
+.ajuste-valor { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px dashed var(--borda-forte); border-radius: var(--raio-md); background: var(--fundo); }
+.ajuste-valor__topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ajuste-valor__topo .forte { display: inline-flex; align-items: center; gap: 6px; }
+.ajuste-valor .link { background: none; border: 0; padding: 0; cursor: pointer; }
+.ajuste-dif { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-radius: var(--raio-md); font-weight: 600; }
+.ajuste-dif--desconto { background: var(--vermelho-claro); color: var(--vermelho-escuro); }
+.ajuste-dif--amais { background: var(--verde-claro); color: var(--verde-escuro); }
+.motivos-rapidos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.motivos-rapidos button { height: 30px; padding: 0 10px; border-radius: var(--raio-pill); border: 1px solid var(--borda); background: var(--superficie); font-size: 12.5px; font-weight: 500; color: var(--texto-suave); cursor: pointer; }
+.motivos-rapidos button:hover { border-color: var(--roxo); color: var(--roxo); }
+/* O ajuste já gravado (detalhe do pedido, da mesa, do caixa) */
+.ajuste-registro { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: var(--raio-md); font-size: 13px; line-height: 1.4; }
+.ajuste-registro svg { flex-shrink: 0; margin-top: 2px; }
+.ajuste-registro--desconto { background: var(--vermelho-claro); color: var(--vermelho-escuro); }
+.ajuste-registro--amais { background: var(--verde-claro); color: var(--verde-escuro); }
+.ajuste-registro .fraco { color: inherit; opacity: .8; }
+.texto-desconto { color: var(--vermelho-escuro); font-weight: 600; }
+.texto-amais { color: var(--verde-escuro); font-weight: 600; }

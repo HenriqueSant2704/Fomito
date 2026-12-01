@@ -129,6 +129,7 @@ function cartaoBolsa(tipo, nome, b) {
         <div class="bolsa-mini"><span class="bolsa-mini__rotulo">${icone("cartao", "ic--sm")} Maquininha</span><strong class="num">${moeda(cartoes)}</strong><span class="pequeno fraco">crédito ${moeda(b.credito)}<br>débito ${moeda(b.debito)}</span></div>
       </div>
       ${b.pix ? `<span class="pequeno fraco">${icone("pix", "ic--sm")} Pix ${moeda(b.pix)}: caiu direto na conta</span>` : ""}
+      ${b.descontos || b.acrescimos ? `<span class="pequeno ${b.descontos ? "texto-desconto" : "texto-amais"}">${icone("editar", "ic--sm")} ${[b.descontos ? `Deu ${moeda(b.descontos)} de desconto` : "", b.acrescimos ? `cobrou ${moeda(b.acrescimos)} a mais` : ""].filter(Boolean).join(" · ")}</span>` : ""}
       ${f ? `<span class="pequeno fraco">Conferida por ${f.por} às ${horaCaixa(f.em)}: dinheiro ${moeda(f.contado)}${f.cartao ? ` · maquininha ${moeda(f.cartao.contado.credito + f.cartao.contado.debito)}` : ""}${f.ficaParaAmanha ? ` · ficou ${moeda(f.ficaParaAmanha)} de troco` : ""}${f.obs ? ` · “${f.obs}”` : ""}</span>` : ""}
       ${b.pendente ? `<div class="linha" style="gap:8px">${!f ? `<button class="btn btn--contorno btn--sm" data-troco-bolsa="${chave}">Ajustar troco</button>` : ""}<button class="btn btn--primario btn--sm" style="flex:1" data-conferir-bolsa="${chave}">${icone("check", "ic--sm")} Conferir bolsa</button></div>` : ""}
     </div>`;
@@ -215,6 +216,12 @@ function janelaConferirBolsa(tipo, nome) {
       <div id="resultadoBolsa" class="pilha" style="gap:8px">${blocoDiferenca(null, 0, "Conte o dinheiro da bolsa e digite o valor.")}</div>
     </div>
     ${temCartao ? blocoMaquininha(esp, "bolsa", `Maquininha do ${nome.split(" ")[0]}`) : `<p class="pequeno fraco">${icone("cartao", "ic--sm")} Nenhum cartão na maquininha dele hoje.</p>`}
+    ${meus.some((m) => m.ajuste?.diferenca) ? `
+    <div class="conferir-bloco">
+      <div class="entre"><span class="conferir-bloco__titulo">${icone("editar", "ic--sm")} Descontos e valores mudados</span><span class="linha" style="gap:6px">${tagsAjuste(totaisAjuste(meus.filter((m) => m.ajuste?.diferenca)))}</span></div>
+      <div class="ajustes-lista">${meus.filter((m) => m.ajuste?.diferenca).map(linhaAjuste).join("")}</div>
+      <span class="pequeno fraco">O que deveria ter na bolsa já conta o valor que ${nome.split(" ")[0]} cobrou de verdade.</span>
+    </div>` : ""}
     ${b.pix ? `<p class="pequeno fraco">${icone("pix", "ic--sm")} Pix ${moeda(b.pix)}: caiu direto na conta (só registro).</p>` : ""}
     <div class="campo"><label for="obsBolsa">Observação <span class="fraco">(obrigatória se algo não bater)</span></label><input id="obsBolsa" class="input" maxlength="300" placeholder="Ex.: troco errado no pedido #1004"></div>
     <p class="pequeno fraco">${icone("info", "ic--sm")} O troco que ficar na bolsa você confirma ao abrir o próximo caixa: o valor contado aqui já vem preenchido lá.</p>
@@ -270,6 +277,7 @@ function gruposMovimentos(movimentos, cx = Fomito.caixa.aberto() || { garcons: {
     g.desfeita = g.movs.every((m) => m.desfeita);
     g.total = g.movs.reduce((s, m) => s + (m.desfeita ? 0 : m.valor), 0);
     g.corrigido = g.movs.some((m) => m.correcoes?.length);
+    g.ajuste = g.movs.find((m) => m.ajuste?.diferenca && !m.desfeita)?.ajuste || null; // desconto ou valor a mais (item 20)
     g.formas = [...new Set(g.movs.map((m) => m.forma))];
     /* O que esse cartão mudou na gaveta do balcão */
     g.gaveta = g.movs.reduce((s, m) => s + (m.desfeita ? 0 : m.tipo === "sangria" ? -m.valor : m.tipo === "suprimento" ? m.valor : m.forma === "dinheiro" && !Fomito.contasCaixa.destino(cx, m) ? m.valor : 0), 0);
@@ -288,6 +296,48 @@ function avisoCorrecao(g) {
     const redivisao = g.tipo === "comanda" && (l.qtd > 1 || l.novos);
     return `<div class="mov__aviso">${icone("editar", "ic--sm")}<span><b>${redivisao ? `Divisão refeita${l.novos ? ` (+${l.novos} pessoa${l.novos > 1 ? "s" : ""})` : ""}` : "Pagamento corrigido"}</b> por ${l.por} às ${horaCaixa(l.em)}<br><span class="fraco">“${l.motivo}”</span></span></div>`;
   }).join("");
+}
+
+/* Desconto ou valor a mais no recebimento (item 20): quanto era, quanto foi cobrado e o motivo */
+function avisoAjuste(g) {
+  const a = g.ajuste;
+  if (!a) return "";
+  const m = g.movs.find((x) => x.ajuste) || g.movs[0];
+  const convenio = m.tipo === "convenio";
+  const cobrado = a.total + a.diferenca;
+  return `<div class="mov__aviso mov__aviso--${a.diferenca < 0 ? "desconto" : "amais"}">${icone("editar", "ic--sm")}<span><b>${Fomito.ajusteValor.rotulo(a.diferenca)}</b> ${convenio ? `· devia ${moeda(a.total)}, pagou ${moeda(cobrado)} e quitou` : `· ${g.tipo === "comanda" ? "conta" : "pedido"} ${moeda(a.total)}, cobrado ${moeda(cobrado)}`} · por ${escDia(m.por)} às ${horaCaixa(m.hora)}<br><span class="fraco">“${escDia(a.motivo)}”</span></span></div>`;
+}
+
+/* Lista de todos os descontos e valores a mais de um caixa (aberto ou de um dia anterior) */
+const movsComAjuste = (cx) => (cx?.movimentos || []).filter((m) => m.ajuste?.diferenca && !m.desfeita).sort((a, b) => a.hora - b.hora);
+function linhaAjuste(m) {
+  const a = m.ajuste;
+  const [titulo, detalhe] = String(m.ref || "").split(" · ");
+  const cobrado = a.total + a.diferenca;
+  const base = m.tipo === "convenio" ? `Devia ${moeda(a.total)} · pagou ${moeda(cobrado)}` : `${m.tipo === "comanda" ? "Conta" : "Pedido"} ${moeda(a.total)} · cobrado ${moeda(cobrado)}`;
+  return `
+    <div class="ajuste-linha">
+      <span class="pilha" style="gap:1px;min-width:0">
+        <span><b>${escDia(titulo)}</b>${detalhe ? ` <span class="fraco">${escDia(detalhe)}</span>` : ""}</span>
+        <span class="pequeno">${base} · ${CURTAS[m.forma] || m.forma} · ${escDia(m.por)} às ${horaCaixa(m.hora)}</span>
+        <span class="pequeno fraco">“${escDia(a.motivo)}”</span>
+      </span>
+      <strong class="num ${a.diferenca < 0 ? "texto-desconto" : "texto-amais"}">${a.diferenca < 0 ? "−" : "+"} ${moeda(Math.abs(a.diferenca))}</strong>
+    </div>`;
+}
+const totaisAjuste = (lista) => ({
+  descontos: lista.filter((m) => m.ajuste.diferenca < 0).reduce((s, m) => s - m.ajuste.diferenca, 0),
+  acrescimos: lista.filter((m) => m.ajuste.diferenca > 0).reduce((s, m) => s + m.ajuste.diferenca, 0),
+});
+const tagsAjuste = ({ descontos, acrescimos }) => `${descontos ? `<span class="tag tag--vermelho">Descontos ${moeda(descontos)}</span>` : ""}${acrescimos ? `<span class="tag tag--verde">A mais ${moeda(acrescimos)}</span>` : ""}`;
+function blocoAjustes(cx) {
+  const lista = movsComAjuste(cx);
+  if (!lista.length) return "";
+  return `
+    <div class="card painel-card">
+      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Descontos e valores mudados</h3><span class="pequeno suave">Recebido a menos (ou a mais) que o pedido, com o motivo de quem recebeu. O caixa e as bolsas já esperam o valor que foi cobrado.</span></div><span class="linha" style="gap:6px;flex-wrap:wrap">${tagsAjuste(totaisAjuste(lista))}</span></div>
+      <div class="ajustes-lista">${lista.map(linhaAjuste).join("")}</div>
+    </div>`;
 }
 
 function efeitoGrupo(g) {
@@ -315,7 +365,7 @@ function cartaoMovimento(g, leitura = false) {
       <summary>
         <span class="mov__icone">${icone(t.icone, "ic--sm")}</span>
         <span class="mov__texto">
-          <span class="mov__titulo">${titulo}${detalhe ? ` <span class="mov__detalhe">${detalhe}</span>` : ""}${g.corrigido ? ` <span class="tag tag--amarelo">Corrigido</span>` : ""}${g.desfeita ? ` <span class="tag tag--cinza">Desfeita</span>` : ""}</span>
+          <span class="mov__titulo">${titulo}${detalhe ? ` <span class="mov__detalhe">${detalhe}</span>` : ""}${g.corrigido ? ` <span class="tag tag--amarelo">Corrigido</span>` : ""}${g.ajuste ? ` <span class="tag ${g.ajuste.diferenca < 0 ? "tag--vermelho" : "tag--verde"}">${g.ajuste.diferenca < 0 ? "Desconto" : "A mais"}</span>` : ""}${g.desfeita ? ` <span class="tag tag--cinza">Desfeita</span>` : ""}</span>
           <span class="mov__sub">${sub}</span>
         </span>
         <span class="mov__valor"><strong class="${g.tipo === "sangria" ? "valor-saida" : ""}">${g.tipo === "sangria" ? "− " : ""}${g.desfeita ? `<s class="fraco">${moeda(m0.valor)}</s>` : moeda(g.total)}</strong><span>${efeitoGrupo(g)}</span></span>
@@ -323,6 +373,7 @@ function cartaoMovimento(g, leitura = false) {
       </summary>
       <div class="mov__corpo">
         ${g.desfeita ? `<div class="mov__aviso">${icone("fechar", "ic--sm")}<span><b>Venda desfeita</b> por ${escDia(m0.desfeita.por)} às ${horaCaixa(m0.desfeita.em)}<br><span class="fraco">“${escDia(m0.desfeita.motivo)}”</span></span></div>` : ""}
+        ${avisoAjuste(g)}
         ${avisoCorrecao(g)}
         ${g.movs.map((m, i) => `
           <div class="mov-pag">
@@ -402,6 +453,7 @@ function caixaAberto(cx) {
     rapida: (g) => g.tipo === "rapida",
     gaveta: (g) => g.tipo === "sangria" || g.tipo === "suprimento",
     corrigidos: (g) => g.corrigido,
+    ajustes: (g) => !!g.ajuste,
   };
   const daForma = {
     todas: () => true,
@@ -412,7 +464,7 @@ function caixaAberto(cx) {
   if (!doTipo[filtroCaixa]) filtroCaixa = "todas";
   const lista = grupos.filter((g) => doTipo[filtroCaixa](g) && daForma[filtroForma](g));
   const conta = (f) => grupos.filter(doTipo[f]).length;
-  const filtrosTipo = [["todas", "Tudo"], ["comanda", "Mesas"], ["entrega", "Entregas"], ["balcao", "Balcão"], ["rapida", "Vendas rápidas"], ["gaveta", "Tirado e colocado"], ["corrigidos", "Corrigidos"]].filter(([id]) => id === "todas" || conta(id));
+  const filtrosTipo = [["todas", "Tudo"], ["comanda", "Mesas"], ["entrega", "Entregas"], ["balcao", "Balcão"], ["rapida", "Vendas rápidas"], ["gaveta", "Tirado e colocado"], ["corrigidos", "Corrigidos"], ["ajustes", "Com desconto"]].filter(([id]) => id === "todas" || conta(id));
   const filtrosForma = [["todas", "Todas as formas"], ["dinheiro", "Dinheiro"], ["pix", "Pix"], ["cartao", "Cartões"]];
   const abertas = Fomito.comandas.abertas();
   const todasBolsas = [...Object.values(r.bolsas || {}), ...Object.values(r.bolsasGarcons || {})];
@@ -444,7 +496,7 @@ function caixaAberto(cx) {
     ${blocoBolsas(r, cx, "garcom")}
 
     <div class="kpis kpis--caixa">
-      <div class="card kpi"><div class="kpi__rotulo">Total de vendas${icone("moeda")}</div><div class="kpi__valor">${moeda(r.vendas)}</div><span class="variacao">todas as formas · salão e balcão ${moeda(salao)} · entregas ${moeda(entregas)}</span>${r.rapidas.qtd ? `<span class="variacao kpi__rapidas">+ vendas rápidas ${moeda(r.rapidas.total)} à parte</span>` : ""}</div>
+      <div class="card kpi"><div class="kpi__rotulo">Total de vendas${icone("moeda")}</div><div class="kpi__valor">${moeda(r.vendas)}</div><span class="variacao">todas as formas · salão e balcão ${moeda(salao)} · entregas ${moeda(entregas)}</span>${r.ajustes.descontos ? `<span class="variacao kpi__desconto">já com ${moeda(r.ajustes.descontos)} de desconto</span>` : ""}${r.rapidas.qtd ? `<span class="variacao kpi__rapidas">+ vendas rápidas ${moeda(r.rapidas.total)} à parte</span>` : ""}</div>
       <div class="card kpi kpi--destaque"><div class="kpi__rotulo">Deveria ter na gaveta${icone("dinheiro")}</div><div class="kpi__valor">${moeda(r.esperado)}</div><span class="variacao">dinheiro do caixa agora</span></div>
       <div class="card kpi kpi--destaque"><div class="kpi__rotulo">Maquininha do caixa${icone("cartao")}</div><div class="kpi__valor">${moeda(maquininha)}</div><span class="variacao">crédito ${moeda(r.cartoesEsperado.credito)} · débito ${moeda(r.cartoesEsperado.debito)}</span></div>
       <div class="card kpi"><div class="kpi__rotulo">Nas bolsas${icone("entrega")}</div><div class="kpi__valor">${moeda(dinheiroBolsas + cartoesBolsas)}</div><span class="variacao">dinheiro ${moeda(dinheiroBolsas)} · maquininhas ${moeda(cartoesBolsas)}</span></div>
@@ -488,6 +540,7 @@ function caixaAberto(cx) {
         </div>
     </div>
     ${blocoVendasRapidas(cx, r)}
+    ${blocoAjustes(cx)}
     ${abertas.length ? `<div class="aviso">${icone("mesa", "ic--sm")}<span>${abertas.length} mesas com comanda aberta (${moeda(abertas.reduce((s, c) => s + Fomito.comandas.total(c), 0))}). Entram no caixa quando a conta for fechada.</span></div>` : ""}
     <div class="card painel-card">
         <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Movimentações</h3><span class="pequeno suave">${lista.length} de ${grupos.length} · toque num cartão para ver os pagamentos</span></div></div>
@@ -562,6 +615,7 @@ function cartaoBolsaDia(tipo, nome, b) {
       </div>
       ${b.recebido ? `<span class="pequeno fraco">Notas dos clientes ${moeda(b.recebido)} · troco devolvido ${moeda(b.troco)}</span>` : ""}
       ${b.pix ? `<span class="pequeno fraco">${icone("pix", "ic--sm")} Pix ${moeda(b.pix)}: caiu direto na conta</span>` : ""}
+      ${b.descontos || b.acrescimos ? `<span class="pequeno ${b.descontos ? "texto-desconto" : "texto-amais"}">${icone("editar", "ic--sm")} ${[b.descontos ? `Deu ${moeda(b.descontos)} de desconto` : "", b.acrescimos ? `cobrou ${moeda(b.acrescimos)} a mais` : ""].filter(Boolean).join(" · ")}</span>` : ""}
       ${f ? `
         <div class="dia-conf">
           ${linhaConfDia("Dinheiro", f.esperado, f.contado)}
@@ -606,7 +660,7 @@ function vendasDoDia({ pedidos, comandas, caixa }) {
         quem: p.cliente || "-", sub: entrega && p.motoboy ? `com ${p.motoboy}` : p.retiradoPor ? `entregue por ${p.retiradoPor}` : "",
         itens: (p.itens || []).map((i) => `${i[1]}× ${i[5] || Fomito.produto(i[0])?.nome || "Item"}`),
         forma: forma ? (CURTAS[forma] || Fomito.formaPag(forma)?.nome || forma) : "-",
-        cancelado: p.status === "cancelado", status: tagStatus(p.status), total: p.status === "cancelado" ? 0 : Number(p.total) || 0, totalOriginal: Number(p.total) || 0,
+        cancelado: p.status === "cancelado", status: tagStatus(p.status), total: p.status === "cancelado" ? 0 : p.ajusteValor?.cobrado ?? (Number(p.total) || 0), totalOriginal: Number(p.total) || 0, ajuste: p.ajusteValor || null,
       };
     }),
     ...comandas.map((c) => {
@@ -618,7 +672,7 @@ function vendasDoDia({ pedidos, comandas, caixa }) {
         quem: c.nome || "Sem nome", sub: c.por ? `conta fechada por ${c.por}` : "",
         itens: (liberada ? (c.cancelamentos || []).map((x) => x.item) : (c.rodadas || []).flatMap((r) => r.itens)).map((i) => `${i.qtd}× ${i.nome || Fomito.produto(i.id)?.nome || "Item"}`),
         tirados, forma: liberada ? "-" : `${formaDaComanda(c)}${(c.divisao || 1) > 1 ? ` · ${c.divisao} pessoas` : ""}`,
-        cancelado: liberada, status: liberada ? `<span class="tag tag--cinza">Liberada sem conta</span>` : `<span class="tag tag--verde">Paga</span>`, total: liberada ? 0 : Number(c.total) || 0, totalOriginal: liberada ? (c.cancelamentos || []).reduce((s, x) => s + (x.item.preco || 0) * x.item.qtd, 0) : Number(c.total) || 0,
+        cancelado: liberada, status: liberada ? `<span class="tag tag--cinza">Liberada sem conta</span>` : `<span class="tag tag--verde">Paga</span>`, total: liberada ? 0 : c.ajusteValor?.cobrado ?? (Number(c.total) || 0), ajuste: c.ajusteValor || null, totalOriginal: liberada ? (c.cancelamentos || []).reduce((s, x) => s + (x.item.preco || 0) * x.item.qtd, 0) : Number(c.total) || 0,
       };
     }),
   ];
@@ -673,7 +727,7 @@ function paginaDia() {
     </div>
 
     <div class="kpis kpis--caixa">
-      <div class="card kpi"><div class="kpi__rotulo">Total de vendas${icone("moeda")}</div><div class="kpi__valor">${moeda(r.vendas)}</div><span class="variacao">todas as formas · ${r.qtdVendas} pagamentos · ticket ${moeda(ticket)}</span>${r.rapidas.qtd ? `<span class="variacao kpi__rapidas">+ vendas rápidas ${moeda(r.rapidas.total)} à parte</span>` : ""}</div>
+      <div class="card kpi"><div class="kpi__rotulo">Total de vendas${icone("moeda")}</div><div class="kpi__valor">${moeda(r.vendas)}</div><span class="variacao">todas as formas · ${r.qtdVendas} pagamentos · ticket ${moeda(ticket)}</span>${r.ajustes.descontos ? `<span class="variacao kpi__desconto">já com ${moeda(r.ajustes.descontos)} de desconto</span>` : ""}${r.rapidas.qtd ? `<span class="variacao kpi__rapidas">+ vendas rápidas ${moeda(r.rapidas.total)} à parte</span>` : ""}</div>
       <div class="card kpi kpi--destaque"><div class="kpi__rotulo">Dinheiro na gaveta${icone("dinheiro")}</div><div class="kpi__valor">${moeda(f.contado)}</div><span class="variacao">contado · deveria ter ${moeda(esperado)}</span></div>
       <div class="card kpi kpi--destaque"><div class="kpi__rotulo">Maquininha do caixa${icone("cartao")}</div><div class="kpi__valor">${cartao ? moeda(maqContado) : "—"}</div><span class="variacao">${cartao ? `extrato · deveria ${moeda(maqEsperado)}` : `não conferida · deveria ${moeda(maqEsperado)}`}</span></div>
       <div class="card kpi"><div class="kpi__rotulo">Nas bolsas${icone("entrega")}</div><div class="kpi__valor">${moeda(dinheiroBolsas + cartoesBolsas)}</div><span class="variacao">dinheiro ${moeda(dinheiroBolsas)} · maquininhas ${moeda(cartoesBolsas)}</span></div>
@@ -735,6 +789,7 @@ function paginaDia() {
     ${bolsasDia(r, "motoboy")}
     ${bolsasDia(r, "garcom")}
     ${blocoVendasRapidas(f, r, true)}
+    ${blocoAjustes(f)}
 
     <div class="card painel-card">
       <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Pedidos e mesas do dia</h3><span class="pequeno suave">${lista.length} de ${vendas.length} · toque para ver o pedido completo</span></div></div>
@@ -752,7 +807,7 @@ function paginaDia() {
                 <td class="pequeno dia-itens">${escDia(v.itens.slice(0, 3).join(", "))}${v.itens.length > 3 ? ` <span class="fraco">+${v.itens.length - 3}</span>` : ""}${v.tirados ? `<br><span class="tag tag--amarelo">${v.tirados} ${v.tirados > 1 ? "itens tirados" : "item tirado"}</span>` : ""}</td>
                 <td class="pequeno">${escDia(v.forma)}</td>
                 <td>${v.status}</td>
-                <td class="dir num forte">${v.cancelado ? `<s class="fraco">${moeda(v.totalOriginal)}</s>` : moeda(v.total)}</td>
+                <td class="dir num forte">${v.cancelado ? `<s class="fraco">${moeda(v.totalOriginal)}</s>` : moeda(v.total)}${!v.cancelado && v.ajuste ? `<br><span class="pequeno ${v.ajuste.diferenca < 0 ? "texto-desconto" : "texto-amais"}">${v.ajuste.diferenca < 0 ? "desconto" : "a mais"} ${moeda(Math.abs(v.ajuste.diferenca))}</span>` : ""}</td>
               </tr>`).join("") || `<tr><td colspan="8" class="suave" style="text-align:center;padding:24px">Nada neste filtro.</td></tr>`}
           </tbody>
         </table>
@@ -1234,7 +1289,13 @@ function janelaFechar() {
     <div class="conferencia">
       ${Object.entries(r.porForma).map(([f, v]) => `<div class="entre"><span>${Fomito.caixa.FORMAS_TODAS[f] || f}</span><span class="num">${moeda(v)}</span></div>`).join("")}
       <div class="entre conferencia__total"><span>Total de vendas <span class="fraco pequeno">(todas as formas)</span></span><span class="num">${moeda(r.vendas)}</span></div>
+      ${r.ajustes.qtdDescontos || r.ajustes.qtdAcrescimos ? `<span class="pequeno fraco">Já com ${[r.ajustes.qtdDescontos ? `${moeda(r.ajustes.descontos)} de desconto (${r.ajustes.qtdDescontos})` : "", r.ajustes.qtdAcrescimos ? `${moeda(r.ajustes.acrescimos)} a mais (${r.ajustes.qtdAcrescimos})` : ""].filter(Boolean).join(" e ")}: veja os motivos abaixo.</span>` : ""}
     </div>
+    ${movsComAjuste(cx).length ? `
+    <div class="conferir-bloco">
+      <div class="entre"><span class="conferir-bloco__titulo">${icone("editar", "ic--sm")} Descontos e valores mudados</span><span class="linha" style="gap:6px">${tagsAjuste(totaisAjuste(movsComAjuste(cx)))}</span></div>
+      <div class="ajustes-lista lista-rolagem">${movsComAjuste(cx).map(linhaAjuste).join("")}</div>
+    </div>` : ""}
     ${r.rapidas.qtd ? `
     <div class="conferir-bloco">
       <span class="conferir-bloco__titulo">${icone("doces", "ic--sm")} Vendas rápidas <span class="fraco pequeno">(à parte dos lanches)</span></span>

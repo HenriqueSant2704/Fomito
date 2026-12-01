@@ -57,7 +57,7 @@ window.Fomito = window.Fomito || {};
    * entra no caixa com o valor recebido e o troco.
    * pagamentos: [{ forma, valor, recebido? }]
    */
-  const fechar = (mesa, { pagamentos, pessoas = 1 }) => Fomito.acao("POST", `/comandas/${mesa}/fechar`, { pagamentos, pessoas });
+  const fechar = (mesa, { pagamentos, pessoas = 1, ajuste = null }) => Fomito.acao("POST", `/comandas/${mesa}/fechar`, { pagamentos, pessoas, ajuste });
 
   /**
    * Cancelar um pedido da mesa (rodada) ou a comanda inteira, com motivo (atendente e administrador).

@@ -23,7 +23,7 @@ const antesDe = (pag) => (p) => p.em < pag.em || (p.em === pag.em && p.id < pag.
  */
 function abertoNaHora(compras, pagos, pag) {
   const anteriores = pagos.filter(antesDe(pag));
-  let sobra = arred(anteriores.reduce((s, p) => s + p.valor, 0));
+  let sobra = arred(anteriores.reduce((s, p) => s + p.valor + (p.desconto || 0), 0)); // desconto dado também cobre
   const abertas = [];
   for (const c of compras.filter((x) => x.em <= pag.em)) {
     const cobre = Math.min(c.valor, sobra);
@@ -53,7 +53,7 @@ function linhasCompras(abertas, comItens, max = abertas.length) {
  */
 function montarComprovante({ loja, nome, empresa, compras, pagos, pagamento: pag }) {
   const { abertas, total } = abertoNaHora(compras, pagos, pag);
-  const saldo = arred(Math.max(0, total - pag.valor));
+  const saldo = arred(Math.max(0, total - pag.valor - (pag.desconto || 0)));
   const topo = [
     '*COMPROVANTE DE PAGAMENTO · CONVÊNIO*',
     loja,
@@ -70,6 +70,7 @@ function montarComprovante({ loja, nome, empresa, compras, pagos, pagamento: pag
     `Valor pago: ${moeda(pag.valor)}`,
     `Forma: ${FORMAS[pag.forma] || pag.forma}`,
     ...(pag.forma === 'dinheiro' && pag.recebido > 0 ? [`Valor entregue: ${moeda(pag.recebido)}`, `Troco: ${moeda(pag.troco || 0)}`] : []),
+    ...(pag.desconto > 0 ? [`Desconto: ${moeda(pag.desconto)}${pag.motivoDesconto ? ` (${pag.motivoDesconto})` : ''}`] : []),
     ...(pag.por ? [`Recebido por: ${pag.por}`] : []),
     ...(pag.obs ? [`Obs.: ${pag.obs}`] : []),
     '',

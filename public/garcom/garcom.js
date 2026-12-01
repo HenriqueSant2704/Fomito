@@ -433,7 +433,9 @@ function abrirLancamento(mesa) {
      • em dinheiro, o "valor recebido" é OBRIGATÓRIO e o troco é calculado;
      • dá para pagar em mais de uma forma (ex.: parte no Pix, parte em dinheiro);
      • a mesa só é liberada quando o total foi pago;
-     • cada pagamento entra no caixa do dia (Painel › Caixa). */
+     • cada pagamento entra no caixa do dia (Painel › Caixa);
+     • "Cobrar outro valor" (item 20): desconto ou valor a mais autorizado, com motivo.
+       A conta passa a ser o valor cobrado e o motivo fica no caixa e no fechamento. */
 const arred = (n) => Math.round(n * 100) / 100;
 const numero = (texto) => parseFloat(String(texto).replace(/\./g, "").replace(",", ".")) || 0;
 
@@ -445,13 +447,16 @@ function abrirFechamento(mesa) {
   camada.className = "sobreposicao sobreposicao--centro";
   document.body.appendChild(camada);
 
+  const AV = Fomito.ajusteValor;
+  const aj = AV.novo();
   const totalFinal = () => arred(totalMesa(mesa));
+  const cobrar = () => AV.cobrado(aj, totalFinal()); // o consumo, ou o valor combinado com desconto / a mais
   const pago = () => arred(conta.pagamentos.reduce((s, p) => s + p.valor, 0));
-  const restante = () => arred(totalFinal() - pago());
+  const restante = () => arred(cobrar() - pago());
   /* Valor desta forma: o que o garçom digitou ou, por padrão, o que falta (ou a parte de cada pessoa) */
   const valorAtual = () => {
     if (conta.valor !== "") return numero(conta.valor);
-    const parte = conta.pessoas > 1 ? arred(totalFinal() / conta.pessoas) : restante();
+    const parte = conta.pessoas > 1 ? arred(cobrar() / conta.pessoas) : restante();
     /* Última pessoa paga o que falta (R$ 40,00 em 3 = 13,33 + 13,33 + 13,34), sem sobrar 1 centavo para uma 4ª forma */
     return restante() - parte < conta.pessoas * 0.01 ? restante() : Math.min(restante(), parte);
   };
@@ -463,6 +468,9 @@ function abrirFechamento(mesa) {
   function problema() {
     const v = valorAtual();
     if (!caixaAberto()) return "O caixa está fechado. Peça ao responsável para abrir o caixa no painel.";
+    const ajuste = AV.problema(aj, totalFinal());
+    if (ajuste) return ajuste;
+    if (restante() < -0.005) return `Já foram pagos ${moeda(pago())}, mais que o valor cobrado. Desfaça um pagamento.`;
     if (v <= 0) return "Informe o valor desta forma de pagamento.";
     if (v > restante() + 0.005) return `O valor passa do que falta pagar (${moeda(restante())}).`;
     if (conta.forma === "convenio" && !conta.convenioTel) return "Escolha o cliente do convênio.";
@@ -487,10 +495,16 @@ function abrirFechamento(mesa) {
     const erro = problema();
     const parcial = valorAtual() < restante() - 0.005;
     return `
-      ${erro && conta.recebido !== "" || !caixaAberto() ? `<p class="form-erro">${erro}</p>` : ""}
+      ${erro && (conta.recebido !== "" || !caixaAberto() || (aj.aberto && String(aj.cobrado).trim() !== "")) ? `<p class="form-erro">${erro}</p>` : ""}
       <button class="btn btn--primario btn--bloco" data-confirmar ${erro ? "disabled" : ""}>
         ${icone("check", "ic--sm")} ${parcial ? `Registrar ${moeda(valorAtual())} e continuar` : "Confirmar pagamento e liberar mesa"}
       </button>`;
+  }
+
+  /* "12 itens consumidos" ou, com desconto, "Consumo R$ 80,00 · desconto R$ 5,00" */
+  function linhaConsumo() {
+    const d = AV.mudou(aj, totalFinal()) ? AV.diferenca(aj, totalFinal()) : 0;
+    return d ? `Consumo ${moeda(totalFinal())} · ${AV.rotuloMeio(d)}` : `${comandas.qtdItens(mesa.comanda)} itens consumidos`;
   }
 
   /* Sugestões de notas para o valor recebido */
@@ -507,12 +521,13 @@ function abrirFechamento(mesa) {
 
         <div class="conta__total">
           <span class="rotulo">Total a pagar</span>
-          <span class="preco">${moeda(totalFinal())}</span>
-          <span class="pequeno suave num">${comandas.qtdItens(mesa.comanda)} itens consumidos</span>
+          <span class="preco" id="contaCobrar">${moeda(cobrar())}</span>
+          <span class="pequeno suave num" id="contaConsumo">${linhaConsumo()}</span>
         </div>
+        ${AV.html(aj, totalFinal())}
 
         <div class="divisao card">
-          <div><div class="forte">Dividir a conta</div><div class="pequeno suave">${conta.pessoas > 1 ? `${moeda(totalFinal() / conta.pessoas)} por pessoa` : "Uma pessoa paga tudo"}${conta.pagamentos.length ? `<br>${icone("cadeado", "ic--sm")} Travado: já tem pagamento. Para mudar, peça no Caixa.` : ""}</div></div>
+          <div><div class="forte">Dividir a conta</div><div class="pequeno suave" id="porPessoa">${conta.pessoas > 1 ? `${moeda(cobrar() / conta.pessoas)} por pessoa` : "Uma pessoa paga tudo"}${conta.pagamentos.length ? `<br>${icone("cadeado", "ic--sm")} Travado: já tem pagamento. Para mudar, peça no Caixa.` : ""}</div></div>
           <div class="qtd"><button data-p="-1" aria-label="Menos pessoas" ${conta.pagamentos.length ? "disabled" : ""}>${icone("menos", "ic--sm")}</button><span>${conta.pessoas}</span><button data-p="1" aria-label="Mais pessoas" ${conta.pagamentos.length ? "disabled" : ""}>${icone("mais", "ic--sm")}</button></div>
         </div>
 
@@ -551,17 +566,26 @@ function abrirFechamento(mesa) {
         ${conta.forma === "dinheiro" ? `
           <div class="campo"><label for="recebido">Valor recebido em dinheiro <span class="obrigatorio">*</span></label>
             <input class="input num ${conta.recebido ? "" : "input--pendente"}" id="recebido" data-recebido inputmode="decimal" placeholder="Quanto o cliente entregou" value="${conta.recebido}">
-            <div class="notas">
-              <button data-nota="${valorAtual()}">Valor exato</button>
-              ${notas().map((n) => `<button data-nota="${n}">${moeda(n)}</button>`).join("")}
-            </div>
+            <div class="notas" id="notasConta">${botoesNotas()}</div>
           </div>
           <div id="caixaTroco">${blocoTroco()}</div>` : ""}
 
         <div id="areaConfirmar">${areaConfirmar()}</div>
       </div>`;
   }
+  function botoesNotas() {
+    return `<button data-nota="${valorAtual()}">Valor exato</button>
+      ${notas().map((n) => `<button data-nota="${n}">${moeda(n)}</button>`).join("")}`;
+  }
   const atualizarParcial = () => {
+    /* Mudou o valor cobrado: total, por pessoa e o valor desta forma (se o garçom não digitou outro) */
+    $("#contaCobrar", camada).textContent = moeda(cobrar());
+    $("#contaConsumo", camada).textContent = linhaConsumo();
+    if (conta.pessoas > 1) $("#porPessoa", camada).firstChild.textContent = `${moeda(cobrar() / conta.pessoas)} por pessoa`;
+    const campoValor = $("#valorForma", camada);
+    if (campoValor && conta.valor === "" && document.activeElement !== campoValor) campoValor.value = valorAtual().toFixed(2).replace(".", ",");
+    if ($("#notasConta", camada)) $("#notasConta", camada).innerHTML = botoesNotas();
+    AV.atualizar(camada, aj, totalFinal());
     if ($("#caixaTroco", camada)) $("#caixaTroco", camada).innerHTML = blocoTroco();
     $("#areaConfirmar", camada).innerHTML = areaConfirmar();
     $("#recebido", camada)?.classList.toggle("input--pendente", !conta.recebido);
@@ -582,7 +606,7 @@ function abrirFechamento(mesa) {
     /* Tudo pago: a comanda fecha, vira pedido antigo e os pagamentos vão para o caixa */
     const troco = conta.pagamentos.reduce((s, p) => s + (p.troco || 0), 0);
     try {
-      await comandas.fechar(mesa.numero, { pagamentos: conta.pagamentos, pessoas: conta.pessoas });
+      await comandas.fechar(mesa.numero, { pagamentos: conta.pagamentos, pessoas: conta.pessoas, ajuste: AV.paraEnviar(aj, totalFinal()) });
     } catch (err) {
       conta.pagamentos.pop(); // não deu certo: o último pagamento volta a ficar pendente
       render();
@@ -590,11 +614,15 @@ function abrirFechamento(mesa) {
     }
     camada.remove();
     atualizarTudo();
-    toast(`Mesa ${mesa.numero} paga e liberada${troco ? ` · troco ${moeda(troco)}` : ""}`);
+    const dif = AV.mudou(aj, totalFinal()) ? ` · ${AV.rotuloMeio(AV.diferenca(aj, totalFinal()))}` : "";
+    toast(`Mesa ${mesa.numero} paga e liberada${dif}${troco ? ` · troco ${moeda(troco)}` : ""}`);
   }
 
   camada.addEventListener("click", (e) => {
     if (e.target === camada || e.target.closest("[data-fechar]")) return camada.remove();
+    const acao = AV.clique(e, aj);
+    if (acao === "redesenhar") { conta.valor = ""; render(); return $("#ajusteCobrado", camada)?.focus(); }
+    if (acao === "parcial") return atualizarParcial();
     const p = e.target.closest("[data-p]");
     if (p) {
       /* Depois do 1º pagamento a divisão trava: mudar agora faria quem já pagou pagar a mais ou a menos */
@@ -613,6 +641,7 @@ function abrirFechamento(mesa) {
     if (e.target.matches("[data-convenio]")) { conta.convenioTel = e.target.value; atualizarParcial(); }
   });
   camada.addEventListener("input", (e) => {
+    if (AV.digitou(e, aj)) return atualizarParcial();
     if (e.target.matches("[data-recebido]")) conta.recebido = e.target.value;
     if (e.target.matches("[data-valor]")) conta.valor = e.target.value;
     atualizarParcial();

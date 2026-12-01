@@ -6,7 +6,7 @@ const db = require('./db');
 const loja = require('./loja');
 const whatsapp = require('./whatsapp');
 const { erro, falhar, arred, numero, texto, soDigitos, formatarTelefone, separarNumero } = require('./util');
-const { montarItens, somaItens, resumoCaixa, conferirPagamento, bolsasDe } = require('./regras');
+const { montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, bolsasDe } = require('./regras');
 const turno = require('./turno');
 const { montarComprovante } = require('./comprovante-convenio');
 const estoque = require('./estoque');
@@ -195,7 +195,7 @@ async function redividirComanda(numero, { pessoas, forma = 'pix', motivo }, por)
     if (!movs.length) falhar(404, 'Os pagamentos dessa comanda não estão no caixa aberto.');
     const novas = parseInt(pessoas, 10);
     if (!(novas >= movs.length && novas <= 50)) falhar(400, `Escolha de ${movs.length} a 50 pessoas (já há ${movs.length} pagamento${movs.length > 1 ? 's' : ''}).`);
-    const total = Number(linha.total);
+    const total = linha.dados.ajusteValor?.cobrado ?? Number(linha.total); // com desconto, divide o que foi cobrado
     const parte = arred(Math.floor((total / novas) * 100) / 100);
     const valores = Array.from({ length: novas }, (_, i) => (i === novas - 1 ? arred(total - parte * (novas - 1)) : parte));
     const agora = Date.now();
@@ -397,6 +397,7 @@ async function fecharCaixa({ contado, credito, debito, obs }, por) {
       esperado: r.esperado, contado: v, obs: texto(obs, 300), porForma: r.porForma, correcoes, bolsas: r.bolsas, bolsasGarcons: r.bolsasGarcons,
       cartao: { esperado: r.cartoesEsperado, contado: cartao }, pix: r.pixTotal, // só registro
       rapidas: r.rapidas, // vendas rápidas, à parte das vendas de lanches
+      ajustes: r.ajustes, // descontos e valores a mais no recebimento (os motivos ficam em cada movimento)
     };
     await c.query('UPDATE caixas SET aberto = false, fechado_em = now(), dados = $2 WHERE id = $1', [caixa.id, fechamento]);
     return fechamento;
@@ -506,12 +507,13 @@ async function alterarPedido(c, num, fn) {
 }
 
 /** Painel: aceitar (preparo), marcar pronto e, no balcão, cliente retirou. */
-async function avancarPedido(num, { forma, recebido } = {}, por = '') {
+async function avancarPedido(num, { forma, recebido, ajuste } = {}, por = '') {
   const pedido = await db.tx(async (c) => {
     /* Balcão/retirada: quando o cliente retira, o pagamento entra no caixa (como a entrega e a mesa) */
     /* Sem caixa aberto, a loja não mexe no pedido. Para ACEITAR, o caixa tem que ser de hoje. */
     const caixa = await exigirCaixa(c); // trava o caixa antes do pedido, na mesma ordem da entrega
     let pagamento = null;
+    let ajusteValor = null;
     const p = await alterarPedido(c, num, async (atual) => {
       if (atual.status === 'novo') {
         const s = turno.situacao(caixa.dados);
@@ -522,13 +524,16 @@ async function avancarPedido(num, { forma, recebido } = {}, por = '') {
       }
       if (atual.status === 'preparo') return { status: 'pronto', prontoEm: Date.now() };
       if (atual.status === 'pronto' && atual.modo === 'local') {
-        pagamento = atual.pag === 'convenio' ? { forma: 'convenio', valor: atual.total } : conferirPagamento({ forma, valor: atual.total, recebido });
-        return { status: 'concluido', entregueEm: Date.now(), pagoCom: pagamento.forma, recebido: pagamento.recebido ?? null, trocoDado: pagamento.troco ?? null, retiradoPor: por };
+        /* Desconto ou valor a mais (item 20): não vale no convênio, que não cobra na hora */
+        ajusteValor = atual.pag === 'convenio' ? null : conferirAjuste(atual.total, ajuste, por);
+        const cobrar = ajusteValor ? ajusteValor.cobrado : atual.total;
+        pagamento = atual.pag === 'convenio' ? { forma: 'convenio', valor: atual.total } : conferirPagamento({ forma, valor: cobrar, recebido });
+        return { status: 'concluido', entregueEm: Date.now(), pagoCom: pagamento.forma, recebido: pagamento.recebido ?? null, trocoDado: pagamento.troco ?? null, retiradoPor: por, ...(ajusteValor ? { ajusteValor } : {}) };
       }
       falhar(409, `O pedido #${atual.num} já mudou em outro aparelho. A tela vai atualizar.`);
     });
     if (pagamento) {
-      await registrar(c, caixa, { tipo: 'balcao', pedido: p.num, ref: `${p.retirada ? 'Retirada' : 'Balcão'} #${p.num} · ${p.cliente}`, ...pagamento, ...(pagamento.forma === 'convenio' ? { telefone: soDigitos(p.telefone), cliente: p.cliente } : {}), por });
+      await registrar(c, caixa, { tipo: 'balcao', pedido: p.num, ref: `${p.retirada ? 'Retirada' : 'Balcão'} #${p.num} · ${p.cliente}`, ...pagamento, ...ajusteDoMovimento(ajusteValor), ...(pagamento.forma === 'convenio' ? { telefone: soDigitos(p.telefone), cliente: p.cliente } : {}), por });
     }
     return p;
   });
@@ -582,23 +587,28 @@ async function sairParaEntrega(nums, motoboy) {
 }
 
 /** Entregou e recebeu: o pedido vira concluído e o pagamento entra no caixa. */
-async function concluirEntrega(num, { forma, recebido }, por, perfil = 'motoboy') {
+async function concluirEntrega(num, { forma, recebido, ajuste }, por, perfil = 'motoboy') {
   const pedido = await db.tx(async (c) => {
     const caixa = await exigirCaixa(c); // entrega que já saiu termina mesmo com o caixa de ontem aberto
     let pagamento;
+    let ajusteValor = null;
     const p = await alterarPedido(c, num, async (atual) => {
       if (atual.modo !== 'entrega' || atual.status === 'concluido' || atual.status === 'cancelado') falhar(409, `O pedido #${atual.num} já foi finalizado.`);
       /* Só finaliza o que saiu para entrega, e o motoboy só finaliza a entrega dele.
          O administrador pode finalizar por ele: o dinheiro vai para a bolsa de quem levou. */
       if (atual.status !== 'rota') falhar(409, `O pedido #${atual.num} ainda não saiu para entrega.`);
       if (perfil === 'motoboy' && atual.motoboy && atual.motoboy !== por) falhar(403, `O pedido #${atual.num} está com ${atual.motoboy}.`);
-      pagamento = atual.pag === 'convenio' ? { forma: 'convenio', valor: atual.total } : conferirPagamento({ forma, valor: atual.total, recebido });
+      /* Desconto ou valor a mais autorizado na porta do cliente (item 20). Convênio não cobra na hora. */
+      ajusteValor = atual.pag === 'convenio' ? null : conferirAjuste(atual.total, ajuste, por);
+      const cobrar = ajusteValor ? ajusteValor.cobrado : atual.total;
+      pagamento = atual.pag === 'convenio' ? { forma: 'convenio', valor: atual.total } : conferirPagamento({ forma, valor: cobrar, recebido });
       return {
         status: 'concluido', entregueEm: Date.now(), motoboy: atual.motoboy || por, pagoCom: pagamento.forma,
         recebido: pagamento.recebido ?? null, trocoDado: pagamento.troco ?? null, ...(atual.motoboy && atual.motoboy !== por ? { finalizadoPor: por } : {}),
+        ...(ajusteValor ? { ajusteValor } : {}),
       };
     });
-    await registrar(c, caixa, { tipo: 'entrega', pedido: p.num, ref: `Entrega #${p.num} · ${p.cliente}`, ...pagamento, ...(pagamento.forma === 'convenio' ? { telefone: soDigitos(p.telefone) } : {}), por: p.motoboy });
+    await registrar(c, caixa, { tipo: 'entrega', pedido: p.num, ref: `Entrega #${p.num} · ${p.cliente}`, ...pagamento, ...ajusteDoMovimento(ajusteValor), ...(pagamento.forma === 'convenio' ? { telefone: soDigitos(p.telefone) } : {}), por: p.motoboy });
     return p;
   });
   whatsapp.avisar(pedido, 'entregue');
@@ -895,7 +905,7 @@ async function pedirConta(mesa, sim = true) {
  * Fecha a conta: confere que os pagamentos cobrem o total (com ou sem os 10%),
  * a comanda vira um pedido antigo e cada pagamento entra no caixa.
  */
-async function fecharComanda(mesa, { pagamentos, pessoas = 1 }, por) {
+async function fecharComanda(mesa, { pagamentos, pessoas = 1, ajuste }, por) {
   if (!Array.isArray(pagamentos) || !pagamentos.length) falhar(400, 'Informe o pagamento.');
   return db.tx(async (c) => {
     const caixa = await exigirCaixa(c); // a mesa de ontem ainda fecha no caixa de ontem
@@ -912,24 +922,28 @@ async function fecharComanda(mesa, { pagamentos, pessoas = 1 }, por) {
       const conv = await conferirConvenio(c, p.telefone, v, null);
       conferidos.push({ forma: 'convenio', valor: v, telefone: conv.telefone, cliente: conv.nome });
     }
+    /* Desconto ou valor a mais na conta da mesa (item 20): os pagamentos somam o valor cobrado */
+    const ajusteValor = conferirAjuste(totalFinal, ajuste, por);
+    const cobrar = ajusteValor ? ajusteValor.cobrado : totalFinal;
     const pago = arred(conferidos.reduce((s, p) => s + p.valor, 0));
-    if (Math.abs(pago - totalFinal) > 0.02) falhar(400, `Os pagamentos somam ${pago.toFixed(2).replace('.', ',')}, mas a conta é ${totalFinal.toFixed(2).replace('.', ',')}.`);
+    if (Math.abs(pago - cobrar) > 0.02) falhar(400, `Os pagamentos somam ${pago.toFixed(2).replace('.', ',')}, mas a conta é ${cobrar.toFixed(2).replace('.', ',')}.`);
 
     const { rows: [{ n }] } = await c.query("SELECT nextval('comandas_num')::int AS n");
     const forma = conferidos.length > 1 ? 'misto' : conferidos[0].forma;
     const divisao = Math.min(50, Math.max(1, parseInt(pessoas, 10) || 1)); // em quantas pessoas a conta foi dividida
-    const dados = { ...linha.dados, numero: n, fechadaEm: Date.now(), forma, pagamentos: conferidos, servico: taxa, divisao, por, pediuConta: false };
+    const dados = { ...linha.dados, numero: n, fechadaEm: Date.now(), forma, pagamentos: conferidos, servico: taxa, divisao, por, pediuConta: false, ...(ajusteValor ? { ajusteValor } : {}) };
     const { rows } = await c.query(
       'UPDATE comandas SET aberta = false, numero = $2, fechada_em = now(), dados = $3, total = $4 WHERE id = $1 RETURNING *',
       [linha.id, n, dados, totalFinal]);
-    for (const p of conferidos) await registrar(c, caixa, { tipo: 'comanda', comanda: n, divisao, ref: `${mesaTexto(linha.mesa)} · comanda #${n}`, ...p, por });
+    /* O ajuste fica só no 1º pagamento da mesa, para não contar o desconto uma vez por pessoa */
+    for (const [i, p] of conferidos.entries()) await registrar(c, caixa, { tipo: 'comanda', comanda: n, divisao, ref: `${mesaTexto(linha.mesa)} · comanda #${n}`, ...p, ...(i === 0 ? ajusteDoMovimento(ajusteValor) : {}), por });
     const fechada = comandaDaLinha(rows[0]);
     /* Agradece no WhatsApp cada pessoa da mesa que pediu pelo QR e deixou o celular (uma vez cada) */
     const vistos = new Set();
     for (const r of rows[0].dados.rodadas) {
       if (r.por !== 'qr' || !r.telefone || vistos.has(r.telefone)) continue;
       vistos.add(r.telefone);
-      avisarMesa(fechada, r, 'mesa_fechada', totalFinal);
+      avisarMesa(fechada, r, 'mesa_fechada', cobrar);
     }
     return fechada;
   });
@@ -1181,7 +1195,7 @@ async function movimentosConvenio(c, tel) {
   const { rows: cmds } = await c.query(
     `SELECT numero, mesa, fechada_em, dados FROM comandas WHERE NOT aberta AND dados->'pagamentos' @> $1::jsonb ORDER BY fechada_em`,
     [JSON.stringify([{ forma: 'convenio', telefone: tel }])]);
-  const { rows: pags } = await c.query('SELECT id, valor, forma, por, obs, em, recebido, troco, comprovante_em FROM convenio_pagamentos WHERE telefone = $1 ORDER BY em, id', [tel]);
+  const { rows: pags } = await c.query('SELECT id, valor, forma, por, obs, em, recebido, troco, comprovante_em, desconto, motivo_desconto FROM convenio_pagamentos WHERE telefone = $1 ORDER BY em, id', [tel]);
   const compras = [
     ...peds.map((p) => ({ tipo: 'pedido', num: p.num, em: new Date(p.criado_em).getTime(), valor: Number(p.total), status: p.status,
       descricao: `${p.dados.modo === 'entrega' ? 'Entrega' : p.dados.retirada ? 'Retirada' : 'Balcão'} #${p.num}`,
@@ -1194,8 +1208,10 @@ async function movimentosConvenio(c, tel) {
   ].sort((a, b) => a.em - b.em);
   const pagos = pags.map((p) => ({ tipo: 'pagamento', id: p.id, em: new Date(p.em).getTime(), valor: Number(p.valor), forma: p.forma, por: p.por, obs: p.obs || '',
     ...(p.recebido != null ? { recebido: Number(p.recebido), troco: Number(p.troco || 0) } : {}),
+    ...(Number(p.desconto) > 0 ? { desconto: Number(p.desconto), motivoDesconto: p.motivo_desconto || '' } : {}),
     comprovanteEm: p.comprovante_em ? new Date(p.comprovante_em).getTime() : null }));
-  const devido = arred(compras.reduce((s, x) => s + x.valor, 0) - pagos.reduce((s, x) => s + x.valor, 0));
+  /* O desconto dado no acerto também baixa a conta (mas não entrou dinheiro) */
+  const devido = arred(compras.reduce((s, x) => s + x.valor, 0) - pagos.reduce((s, x) => s + x.valor + (x.desconto || 0), 0));
   return { compras, pagos, devido };
 }
 
@@ -1265,8 +1281,12 @@ async function extratoConvenio(telefone) {
   return { telefone: tel, nome: cli.nome, ...conv, ...(await movimentosConvenio(db, tel)) };
 }
 
-/** Recebe o pagamento do convênio: baixa o que ele deve e o dinheiro entra no caixa aberto */
-async function receberConvenio(telefone, { valor, forma, recebido, obs }, por) {
+/**
+ * Recebe o pagamento do convênio: baixa o que ele deve e o dinheiro entra no caixa aberto.
+ * Pagou menos que o devido: a diferença fica em aberto para o próximo acerto (padrão) ou,
+ * com desconto ({ motivo }), a loja dá a diferença de desconto e a conta fica quitada (item 20).
+ */
+async function receberConvenio(telefone, { valor, forma, recebido, obs, desconto }, por) {
   const tel = soDigitos(telefone);
   const feito = await db.tx(async (c) => {
     const caixa = await caixaAberto(c, true);
@@ -1276,10 +1296,18 @@ async function receberConvenio(telefone, { valor, forma, recebido, obs }, por) {
     const { devido } = await movimentosConvenio(c, tel);
     const pagamento = conferirPagamento({ forma, valor, recebido });
     if (pagamento.valor > devido + 0.005) falhar(400, `O cliente deve ${devido.toFixed(2).replace('.', ',')}. Não dá para receber mais que isso.`);
-    const { rows: [novo] } = await c.query('INSERT INTO convenio_pagamentos (telefone, valor, forma, por, obs, recebido, troco) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id',
-      [tel, pagamento.valor, pagamento.forma, por, texto(obs, 200), pagamento.recebido ?? null, pagamento.troco ?? null]);
-    await registrar(c, caixa, { tipo: 'convenio', telefone: tel, ref: `Convênio · ${cli.nome}`, ...pagamento, por });
-    return { id: novo.id, devido: arred(devido - pagamento.valor), ...pagamento };
+    const falta = arred(devido - pagamento.valor);
+    let dado = 0, motivo = null;
+    if (desconto && falta > 0.005) {
+      motivo = texto(desconto.motivo, 200);
+      if (motivo.length < 3) falhar(400, 'Escreva o motivo do desconto.');
+      dado = falta;
+    }
+    const { rows: [novo] } = await c.query('INSERT INTO convenio_pagamentos (telefone, valor, forma, por, obs, recebido, troco, desconto, motivo_desconto) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id',
+      [tel, pagamento.valor, pagamento.forma, por, texto(obs, 200), pagamento.recebido ?? null, pagamento.troco ?? null, dado || null, motivo]);
+    await registrar(c, caixa, { tipo: 'convenio', telefone: tel, ref: `Convênio · ${cli.nome}`, ...pagamento,
+      ...(dado ? ajusteDoMovimento({ total: devido, diferenca: arred(-dado), motivo }) : {}), por });
+    return { id: novo.id, devido: arred(falta - dado), desconto: dado, ...pagamento };
   });
   /* Comprovante no WhatsApp do cliente (depois de gravar: se o WhatsApp falhar, o pagamento continua valendo) */
   const w = await whatsapp.status();

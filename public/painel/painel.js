@@ -449,6 +449,9 @@ function acaoDoPedido(p) {
   return null;
 }
 
+/* " · desconto de R$ 5,00" no cartão do pedido concluído (item 20) */
+const seloAjuste = (p) => (p.ajusteValor ? ` · <b class="${p.ajusteValor.diferenca < 0 ? "texto-desconto" : "texto-amais"}">${Fomito.ajusteValor.rotuloMeio(p.ajusteValor.diferenca)}</b>` : "");
+
 /* Quem está com o pedido depois de pronto */
 function situacaoEntrega(p) {
   const h = Fomito.pedidos.hora;
@@ -456,12 +459,12 @@ function situacaoEntrega(p) {
   if (p.modo !== "entrega") {
     if (p.status !== "concluido") return "";
     const forma = p.pagoCom ? ` · ${(Fomito.formaPag(p.pagoCom)?.nome || p.pagoCom).toLowerCase()}` : "";
-    return `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Retirado às ${h(p.entregueEm)}${p.retiradoPor ? `, por <b>${p.retiradoPor}</b>` : ""}${p.pagoCom === "dinheiro" ? pago : forma}</span></div>`;
+    return `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Retirado às ${h(p.entregueEm)}${p.retiradoPor ? `, por <b>${p.retiradoPor}</b>` : ""}${p.pagoCom === "dinheiro" ? pago : forma}${seloAjuste(p)}</span></div>`;
   }
   const texto = {
     pronto: `${icone("relogio", "ic--sm")}<span>Aguardando o motoboy sair</span>`,
     rota: `${icone("entrega", "ic--sm")}<span>Com <b>${p.motoboy}</b> · saiu às ${h(p.saiuEm)}</span>`,
-    concluido: `${icone("check", "ic--sm")}<span>Entregue por <b>${p.motoboy || "motoboy"}</b> às ${h(p.entregueEm)}${pago}</span>`,
+    concluido: `${icone("check", "ic--sm")}<span>Entregue por <b>${p.motoboy || "motoboy"}</b> às ${h(p.entregueEm)}${pago}${seloAjuste(p)}</span>`,
   }[p.status];
   return texto ? `<div class="pedido__situacao pedido__situacao--${p.status}">${texto}</div>` : "";
 }
@@ -577,28 +580,39 @@ function janelaRetirada(p) {
     forma: p.pag === "convenio" ? "convenio" : p.pag || "",
     trocoCombinado: p.troco,
     botao: p.pag === "convenio" ? "Cliente retirou" : "Recebi e o cliente retirou",
-  }).then((r) => r && { forma: r.forma, recebido: r.recebido });
+    ajuste: p.pag !== "convenio", // desconto ou valor a mais, com motivo (item 20)
+  }).then((r) => r && { forma: r.forma, recebido: r.recebido, ajuste: r.ajuste });
 }
 
 /**
  * Janela de pagamento do painel (igual ao motoboy e ao garçom): forma, e no dinheiro
  * o valor recebido é OBRIGATÓRIO e o troco é calculado; se faltar, não deixa confirmar.
  * valorEditavel: o valor pode ser menor (pagar uma parte), até "total".
- * Devolve { forma, valor, recebido, obs } ou null se fechar a janela.
+ * ajuste: mostra "Cobrar outro valor" (desconto ou a mais, com motivo; item 20).
+ * descontoConvenio: pagando menos que o total, escolhe entre deixar a diferença em aberto
+ *   ou dar de desconto e quitar (com motivo).
+ * Devolve { forma, valor, recebido, obs, ajuste, desconto } ou null se fechar a janela.
  */
-function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor do pedido", combinado = "", forma = "", trocoCombinado = null, botao = "Confirmar", valorEditavel = false, observacao = false }) {
+function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor do pedido", combinado = "", forma = "", trocoCombinado = null, botao = "Confirmar", valorEditavel = false, observacao = false, ajuste = false, descontoConvenio = false }) {
   const arred = (n) => Math.round(n * 100) / 100;
   const numero = (t) => parseFloat(String(t).replace(/\./g, "").replace(",", ".")) || 0;
   const convenio = forma === "convenio";
-  const r = { forma, recebido: "", valor: total.toFixed(2).replace(".", ","), obs: "" };
+  const r = { forma, recebido: "", valor: total.toFixed(2).replace(".", ","), obs: "", quitar: false, motivo: "" };
   const formas = Fomito.formasAtivas();
-  const valor = () => (valorEditavel ? arred(numero(r.valor)) : total);
+  const AV = Fomito.ajusteValor;
+  const aj = AV.novo();
+  const comAjuste = ajuste && !convenio;
+  const valor = () => (valorEditavel ? arred(numero(r.valor)) : comAjuste ? AV.cobrado(aj, total) : total);
+  /* Convênio pago em parte: quanto ficaria faltando (em aberto ou de desconto) */
+  const falta = () => (descontoConvenio && valor() > 0 && valor() < total - 0.005 ? arred(total - valor()) : 0);
   const notas = () => { const v = valor(); return [...new Set([trocoCombinado, Math.ceil(v / 10) * 10, Math.ceil(v / 50) * 50, Math.ceil(v / 100) * 100])].filter((n) => n && n > v).slice(0, 3); };
   const caixaAberto = () => !!Fomito.caixa.aberto();
   const problema = () => {
     if (!caixaAberto()) return "O caixa está fechado. Abra o caixa (menu Caixa) para registrar o pagamento.";
+    if (comAjuste && AV.problema(aj, total)) return AV.problema(aj, total);
     if (!(valor() > 0)) return "Informe o valor.";
-    if (valor() > total + 0.005) return `O valor não pode passar de ${moeda(total)}.`;
+    if (valorEditavel && valor() > total + 0.005) return `O valor não pode passar de ${moeda(total)}.`;
+    if (falta() && r.quitar && r.motivo.trim().length < 3) return "Escreva o motivo do desconto.";
     if (!r.forma) return "Escolha a forma de pagamento.";
     if (r.forma !== "dinheiro") return null;
     if (!r.recebido) return "Informe quanto o cliente entregou em dinheiro para calcular o troco.";
@@ -615,9 +629,25 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
   };
   const areaConfirmar = () => {
     const erro = problema();
-    const mostrar = erro && (r.recebido !== "" || !caixaAberto() || (valorEditavel && (valor() > total + 0.005 || !(valor() > 0))));
+    const mostrar = erro && (r.recebido !== "" || !caixaAberto() || (valorEditavel && (valor() > total + 0.005 || !(valor() > 0))) || (comAjuste && aj.aberto && String(aj.cobrado).trim() !== "") || (falta() && r.quitar));
+    const texto = comAjuste && AV.mudou(aj, total) ? `${botao} · ${moeda(valor())}` : falta() && r.quitar ? `${botao} e quitar` : botao;
     return `${mostrar ? `<p class="form-erro">${erro}</p>` : ""}
-      <button class="btn btn--primario btn--bloco" data-confirmar ${erro ? "disabled" : ""}>${icone("check", "ic--sm")} ${botao}</button>`;
+      <button class="btn btn--primario btn--bloco" data-confirmar ${erro ? "disabled" : ""}>${icone("check", "ic--sm")} ${texto}</button>`;
+  };
+  /* Convênio: pagou menos que o devido. A diferença fica em aberto (como antes) ou vira desconto e quita. */
+  const blocoFalta = () => {
+    const f = falta();
+    if (!f) return "";
+    return `
+      <div class="campo"><span class="rotulo-campo">E os ${moeda(f)} que faltam?</span>
+        <div class="escolha-falta">
+          <button type="button" class="opcao ${!r.quitar ? "ativa" : ""}" data-quitar="0"><span class="opcao__titulo pequeno">Deixar em aberto</span><span class="pequeno fraco">Fica para o próximo acerto</span></button>
+          <button type="button" class="opcao ${r.quitar ? "ativa" : ""}" data-quitar="1"><span class="opcao__titulo pequeno">Dar de desconto</span><span class="pequeno fraco">Quita o convênio agora</span></button>
+        </div></div>
+      ${r.quitar ? `
+        <div class="ajuste-dif ajuste-dif--desconto"><span>Desconto</span><strong class="num">− ${moeda(f)}</strong></div>
+        <div class="campo"><label for="motivoDesconto">Motivo do desconto <span class="obrigatorio">*</span></label>
+          <input class="input" id="motivoDesconto" maxlength="200" placeholder="Ex.: arredondou a conta, o dono autorizou" value="${r.motivo.replace(/"/g, "&quot;")}"></div>` : ""}`;
   };
 
   return new Promise((resolver) => {
@@ -633,10 +663,12 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
         <div class="folha receber" style="max-width:460px">
           <div class="folha__topo"><div class="pilha" style="gap:2px"><h2>${titulo}</h2><span class="pequeno suave">${subtitulo}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
           <div class="receber__total"><span class="rotulo">${rotuloTotal}</span><span class="preco">${moeda(total)}</span>${combinado ? `<span class="pequeno suave">${combinado}</span>` : ""}</div>
+          ${comAjuste ? AV.html(aj, total) : ""}
           ${valorEditavel ? `
             <div class="campo"><label for="valorPagamento">Valor que o cliente está pagando agora</label>
               <input class="input num" id="valorPagamento" inputmode="decimal" value="${r.valor}">
               <span class="pequeno fraco">Para pagar só uma parte, diminua o valor.</span></div>` : ""}
+          ${descontoConvenio ? `<div id="blocoFalta" class="pilha" style="gap:10px">${blocoFalta()}</div>` : ""}
           ${convenio
             ? `<div class="aviso aviso--convenio">${icone("conta", "ic--sm")}<span><b>Convênio:</b> não cobre nada. O valor vai para a conta do cliente na loja.</span></div>`
             : `<div class="campo"><span class="rotulo-campo">Como o cliente pagou?</span>
@@ -662,15 +694,27 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
       if ($("#notasPagamento", camada)) $("#notasPagamento", camada).innerHTML = botoesNotas();
       $("#areaConfirmar", camada).innerHTML = areaConfirmar();
       $("#recebidoPagamento", camada)?.classList.toggle("input--pendente", !r.recebido);
+      if (comAjuste) AV.atualizar(camada, aj, total);
     };
+    /* Muda a escolha "em aberto / desconto" sem tirar o cursor do campo de valor */
+    const desenharFalta = () => { const el = $("#blocoFalta", camada); if (el && !el.contains(document.activeElement)) el.innerHTML = blocoFalta(); };
     const confirmar = () => {
       if (problema() || enviado) return;
       enviado = true; // um clique só
-      fechar({ forma: r.forma, valor: valor(), recebido: r.forma === "dinheiro" ? arred(numero(r.recebido)) : null, obs: r.obs.trim() });
+      fechar({
+        forma: r.forma, valor: valor(), recebido: r.forma === "dinheiro" ? arred(numero(r.recebido)) : null, obs: r.obs.trim(),
+        ajuste: comAjuste ? AV.paraEnviar(aj, total) : null,
+        desconto: falta() && r.quitar ? { motivo: r.motivo.trim(), valor: falta() } : null,
+      });
     };
     desenhar();
     camada.addEventListener("click", (e) => {
       if (e.target === camada || e.target.closest("[data-fechar]")) return fechar(null);
+      const acao = comAjuste ? AV.clique(e, aj) : null;
+      if (acao === "redesenhar") { desenhar(); return $("#ajusteCobrado", camada)?.focus(); }
+      if (acao === "parcial") return parcial();
+      const q = e.target.closest("[data-quitar]");
+      if (q) { r.quitar = q.dataset.quitar === "1"; $("#blocoFalta", camada).innerHTML = blocoFalta(); parcial(); return r.quitar && $("#motivoDesconto", camada)?.focus(); }
       const f = e.target.closest("[data-forma]");
       if (f) { r.forma = f.dataset.forma; r.recebido = ""; return desenhar(); }
       const nota = e.target.closest("[data-nota]");
@@ -678,8 +722,10 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
       if (e.target.closest("[data-confirmar]")) confirmar();
     });
     camada.addEventListener("input", (e) => {
+      if (comAjuste && AV.digitou(e, aj)) return parcial();
       if (e.target.id === "recebidoPagamento") { r.recebido = e.target.value; parcial(); }
-      if (e.target.id === "valorPagamento") { r.valor = e.target.value; parcial(); }
+      if (e.target.id === "valorPagamento") { r.valor = e.target.value; desenharFalta(); parcial(); }
+      if (e.target.id === "motivoDesconto") { r.motivo = e.target.value; parcial(); }
       if (e.target.id === "obsPagamento") r.obs = e.target.value;
     });
     camada.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("input")) confirmar(); });
