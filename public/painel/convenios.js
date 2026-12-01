@@ -83,7 +83,7 @@ async function janelaConvenio(telefone) {
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--centro";
   camada.innerHTML = `
-    <form class="folha" style="max-width:460px;display:flex;flex-direction:column;gap:14px" novalidate>
+    <form class="folha" style="--largura:460px;display:flex;flex-direction:column;gap:14px" novalidate>
       <div class="folha__topo"><div class="pilha" style="gap:0"><h2>${atual ? "Editar convênio" : "Novo convênio"}</h2><span class="pequeno suave">${cliente ? escConv(cliente.nome) : "O cliente compra agora e paga no fechamento"}</span></div><button type="button" class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
       ${telefone ? "" : `
       <div class="form-grade">

@@ -447,7 +447,7 @@ function conteudoRelatorio() {
 function janelaEstoque(titulo, conteudo, { largura = 460 } = {}) {
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--centro";
-  camada.innerHTML = `<div class="folha" style="max-width:${largura}px;display:flex;flex-direction:column;gap:14px"><div class="folha__topo"><h2>${titulo}</h2><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>${conteudo}</div>`;
+  camada.innerHTML = `<div class="folha" style="--largura:${largura}px;display:flex;flex-direction:column;gap:14px"><div class="folha__topo"><h2>${titulo}</h2><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>${conteudo}</div>`;
   document.body.appendChild(camada);
   camada.addEventListener("click", (e) => { if (e.target === camada || e.target.closest("[data-fechar]")) camada.remove(); });
   return camada;
