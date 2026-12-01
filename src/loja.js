@@ -55,6 +55,8 @@ async function carregar() {
     }
     const fotosNovos = require('./cargas/grupo3irmaos').fotosV5(atual.cardapio);
     if (fotosNovos) await gravar(fotosNovos);
+    const fotosMelhores = require('./cargas/grupo3irmaos').fotosV6(atual.cardapio);
+    if (fotosMelhores) await gravar(fotosMelhores);
   }
   /* Ajuste 83: estoque do 3 Irmãos montado pelo cardápio (uma vez; depois da migração da ficha abaixo) */
   const comEstoque = process.env.MODO_DEMO !== '1' && estoqueLigado();

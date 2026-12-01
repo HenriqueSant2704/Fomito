@@ -400,25 +400,26 @@ const UNSPLASH = (id) => `https://images.unsplash.com/photo-${id}?auto=format&fi
 /* Fotos genéricas (sem marca à mostra) para as bebidas de marca que não têm foto livre: mostram o formato certo
    (garrafa, long neck, lata, PET) sem mostrar outra marca. */
 const GEN = {
-  garrafa: UNSPLASH('1585620384249-5cf9442c87f3'), longNeck: UNSPLASH('1593375548392-d3f977b8a2f0'),
-  lataCerveja: UNSPLASH('1696739696220-8d2e27465662'), lataRefri: UNSPLASH('1654781639441-8ec50fdf6fd1'),
-  cocaZero: UNSPLASH('1543253687-c931c8e01820'), cocaPet: UNSPLASH('1770324920956-312012e91f1d'), agua: UNSPLASH('1616118132534-381148898bb4'),
-  cafta: UNSPLASH('1629117407975-d3bdfd26aa86'), sucoUva: UNSPLASH('1693216644630-2c475769ab56'), sucoCaju: UNSPLASH('1705322149807-f5ef99a313f9'),
+  garrafa: UNSPLASH('1597822738124-151fb72dcb79'), longNeck: UNSPLASH('1593375548392-d3f977b8a2f0'),
+  lataCerveja: UNSPLASH('1654263629887-743e41a86268'), guarana: UNSPLASH('1659605995805-8540fa7c9078'),
+  cocaZero: UNSPLASH('1639389671456-cc5b29378601'), cocaZeroGarrafa: PEXELS(4089160),
+  cocaPet: UNSPLASH('1770324920956-312012e91f1d'), agua: UNSPLASH('1616118132534-381148898bb4'),
+  sucoUva: UNSPLASH('1693216644630-2c475769ab56'), caju: PEXELS(5768125),
 };
 const FOTOS_V4 = {
   'espeto-carne': PEXELS(36912020),
-  'espeto-cafta-queijo': GEN.cafta,
-  'espeto-cafta-pimenta': GEN.cafta,
+  'espeto-cafta-queijo': PEXELS(37058644, 'pexels-photo-37058644/free-photo-of-espetinhos-suculentos-grelhados-em-churrasqueira-ao-ar-livre.jpeg'),
+  'espeto-cafta-pimenta': PEXELS(36169136, 'pexels-photo-36169136/free-photo-of-deliciosos-espetinhos-grelhados-em-uma-churrasqueira-defumada.jpeg'),
   'espeto-frango': PEXELS(31587881, 'pexels-photo-31587881/free-photo-of-close-up-de-espeto-de-frango-grelhado-na-churrasqueira.jpeg'),
   'espeto-medalhao': PEXELS(40646207, 'pexels-photo-40646207/free-photo-of-sizzling-bacon-wrapped-chicken-skewers.jpeg'),
-  'espeto-toscana': UNSPLASH('1766589152317-2bafe6f2923c'),
+  'espeto-toscana': PEXELS(4055116),
   'espeto-linguica-fina': UNSPLASH('1687814776679-8c81b753f870'),
   'espeto-suino': PEXELS(37924340, 'pexels-photo-37924340/free-photo-of-juicy-grilled-meat-skewers-on-charcoal-grill.jpeg'),
   'espeto-cupim': UNSPLASH('1748864222743-c3f47f0fc19d'),
   'espeto-codeguim': UNSPLASH('1695089028626-454c6abf5aa6'),
   'espeto-coracao': UNSPLASH('1755438538504-97119f066871'),
-  'espeto-queijo-coalho': UNSPLASH('1795704435715-2f28f72223f0'),
-  'espeto-pao-de-alho': UNSPLASH('1587676353811-1708ddf47031'),
+  'espeto-queijo-coalho': PEXELS(5953719),
+  'espeto-pao-de-alho': PEXELS(37043987, 'pexels-photo-37043987/free-photo-of-close-up-de-paes-de-alho-recem-assados.jpeg'),
   jantinha: PEXELS(34284708),
   'skol-600': GEN.garrafa, 'antarctica-600': GEN.garrafa, 'amstel-600': GEN.garrafa, 'heineken-600': UNSPLASH('1618885472179-5e474019f2a9'),
   'skol-lata': GEN.lataCerveja, 'antarctica-lata': GEN.lataCerveja, 'michelob-lata': GEN.lataCerveja, 'heineken-ultimate-lata': GEN.lataCerveja,
@@ -426,17 +427,17 @@ const FOTOS_V4 = {
   'heineken-long-neck': PEXELS(34680305), 'imperio-long-neck': GEN.longNeck, 'amstel-long-neck': GEN.longNeck,
   'skol-romarinho': GEN.longNeck, 'antarctica-romarinho': GEN.longNeck, 'original-romarinho': GEN.longNeck,
   'heineken-zero': UNSPLASH('1776219848224-7aa3dee6b398'), 'amstel-zero': GEN.longNeck,
-  'poty-600': UNSPLASH('1568657624422-1b8713e79461'), 'poty-lata': GEN.lataRefri, 'poty-zero-lata': GEN.lataRefri,
-  'fys-guarana': GEN.lataRefri, 'fys-laranja-pera': GEN.lataRefri, 'fys-limao': GEN.lataRefri,
+  'poty-600': GEN.guarana, 'poty-lata': GEN.guarana, 'poty-zero-lata': GEN.guarana,
+  'fys-guarana': GEN.guarana, 'fys-laranja-pera': PEXELS(12987269), 'fys-limao': UNSPLASH('1536972990510-2ecb9d60ac4e'),
   'coca-600': GEN.cocaPet, 'coca-1l': GEN.cocaPet, 'coca-2l': GEN.cocaPet,
-  'coca-zero-600': GEN.cocaZero, 'coca-zero-1l': GEN.cocaZero, 'coca-zero-2l': GEN.cocaZero, 'coca-zero-lata': GEN.cocaZero, 'coca-zero-cafeina-lata': GEN.cocaZero, 'coca-zero-ks': GEN.cocaZero,
+  'coca-zero-600': GEN.cocaZeroGarrafa, 'coca-zero-1l': GEN.cocaZeroGarrafa, 'coca-zero-2l': GEN.cocaZeroGarrafa, 'coca-zero-lata': GEN.cocaZero, 'coca-zero-cafeina-lata': GEN.cocaZero, 'coca-zero-ks': GEN.cocaZeroGarrafa,
   'coca-ks': PEXELS(27016918), 'coca-lata': PEXELS(4134246),
   agua: GEN.agua, 'agua-gas': GEN.agua,
   'suco-laranja-300': PEXELS(32751740), 'suco-laranja': UNSPLASH('1587015990127-424b954e38b5'),
-  'suco-uva': GEN.sucoUva, 'suco-caju': GEN.sucoCaju, 'suco-goiaba': UNSPLASH('1658215248706-52550a0b1ef1'),
+  'suco-uva': GEN.sucoUva, 'suco-caju': GEN.caju, 'suco-goiaba': UNSPLASH('1658215248706-52550a0b1ef1'),
   'suco-morango': UNSPLASH('1647275485937-e82fb6a7b977'), 'suco-acerola': PEXELS(34303588), 'suco-tamarindo': UNSPLASH('1648071544737-7dc87aa1590a'),
-  monster: PEXELS(8130174), tnt: GEN.lataRefri,
-  trufa: UNSPLASH('1769433509476-bd68b1229916'),
+  monster: PEXELS(8130174), tnt: UNSPLASH('1612094485240-e6249b81c0cc'),
+  trufa: PEXELS(4115020),
 };
 const fotoSeTiver = (nome) => (FOTOS_V4[nome] ? [{ src: FOTOS_V4[nome], legenda: '' }] : []);
 
@@ -501,4 +502,26 @@ function fotosV5(atual) {
   return { cardapio: { ...atual, produtos, cargas: [...(atual.cargas || []), MARCA_V5] } };
 }
 
-module.exports = { MARCA, MARCA_V2, MARCA_V3, MARCA_V4, MARCA_V5, montar, montarV2, montarV4, fotosV5, estoqueV3, corrigirRecortes, itens, categorias, adicionais };
+/* ---------- v6 (01/12): fotos que mostram bem o produto ----------
+   Pedido do Miguel: espeto só o espeto (sem prato), bebida vista de lado e combinando com o produto
+   (nada de lata vista de cima, Coca Zero vermelha ou caju com laranja) e trufa embrulhada. Troca só a
+   foto que ainda é a antiga da v5 (se o restaurante já pôs a dele, fica). Roda uma vez por banco. */
+const MARCA_V6 = 'grupo3irmaos-v6-fotos-melhores';
+const FOTOS_V5_ANTIGAS = [
+  '1629117407975-d3bdfd26aa86', '1766589152317-2bafe6f2923c', '1795704435715-2f28f72223f0', '1587676353811-1708ddf47031',
+  '1585620384249-5cf9442c87f3', '1696739696220-8d2e27465662', '1654781639441-8ec50fdf6fd1', '1568657624422-1b8713e79461',
+  '1543253687-c931c8e01820', '1705322149807-f5ef99a313f9', '1769433509476-bd68b1229916',
+];
+function fotosV6(atual) {
+  if ((atual.cargas || []).includes(MARCA_V6) || !(atual.cargas || []).includes(MARCA_V4)) return null;
+  const fotoDoNome = Object.fromEntries([
+    ...ESPETOS.map(([nome, , f]) => [nome, f]),
+    ...BEBIDAS.map(([, nome, , f]) => [nome, f]),
+  ]);
+  const antiga = (p) => (p.fotos || []).length === 1 && FOTOS_V5_ANTIGAS.some((id) => String(p.fotos[0].src || '').includes(id));
+  const produtos = (atual.produtos || []).map((p) => (antiga(p) && fotoDoNome[p.nome] && FOTOS_V4[fotoDoNome[p.nome]]
+    && FOTOS_V4[fotoDoNome[p.nome]] !== p.fotos[0].src ? { ...p, fotos: fotoSeTiver(fotoDoNome[p.nome]) } : p));
+  return { cardapio: { ...atual, produtos, cargas: [...(atual.cargas || []), MARCA_V6] } };
+}
+
+module.exports = { MARCA, MARCA_V2, MARCA_V3, MARCA_V4, MARCA_V5, MARCA_V6, montar, montarV2, montarV4, fotosV5, fotosV6, estoqueV3, corrigirRecortes, itens, categorias, adicionais };

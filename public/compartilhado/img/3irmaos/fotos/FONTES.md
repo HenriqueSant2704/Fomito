@@ -40,8 +40,10 @@ O restaurante pode trocar qualquer uma pelo painel (Cardápio > produto > Fotos)
 - `torresmo.jpg`: https://images.unsplash.com/photo-1624174881680-24efadda7299
 - `x-toscana.jpg`: https://images.unsplash.com/photo-1789109181714-bb97bf6b89c4
 
-## Itens novos de 01/12 (cargas v4 e v5)
+## Itens novos de 01/12 (cargas v4, v5 e v6)
 
 Estas não ficam nesta pasta: são servidas direto do Pexels e do Unsplash (que liberam o uso comercial e recomendam o link direto), cortadas em 4:3 pelo próprio banco. Endereços em `FOTOS_V4`, em `src/cargas/grupo3irmaos.js` (o número de cada foto está no endereço: pexels.com/photo/NÚMERO e unsplash.com/photos/NÚMERO).
 
 Pedido do Miguel (01/12): todo item novo com imagem. Onde existe foto livre do próprio produto, vai ela (Coca-Cola lata, KS, PET e Zero, Heineken, Monster, os espetos, os sucos pelo sabor, a trufa). As marcas que não têm foto livre (Skol, Antarctica, Amstel, Michelob, Império, Original, Poty, Fys, TNT, Heineken Ultimate) usam uma foto do formato certo sem marca à mostra (garrafa, long neck, lata, PET), para não mostrar a marca errada. O restaurante pode trocar qualquer uma pelo painel.
+
+Carga v6 (01/12, pedido do Miguel): os 5 espetos que apareciam servidos em prato (cafta c/ queijo, cafta c/ pimenta, toscana, queijo coalho, pão de alho) ganharam foto só do espeto/produto; bebidas trocadas para fotos de lado que mostram a bebida (cerveja 600 e lata, Poty e Fys, Coca Zero preta, caju com a fruta, TNT) e a trufa embrulhada. Só troca a foto que ainda é a antiga (`FOTOS_V5_ANTIGAS`).
