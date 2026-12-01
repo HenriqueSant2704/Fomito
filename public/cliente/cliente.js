@@ -1126,8 +1126,11 @@ function blocoQuemPede() {
 /* --- Confirmar (entrega vira pedido; local vai para a comanda) ---
    A entrega vai para compartilhado/js/pedidos.js: a lanchonete aceita e
    marca pronto no painel, e o motoboy sai e finaliza na tela dele. */
+/* Item 9 da lista de 01/12: o texto do "recebido" serve com ou sem a etapa de aceitar no painel
+   (o cliente não precisa saber que a loja ainda vai tocar em "Aceitar"). */
+const SUB_RECEBIDO = "Recebemos seu pedido e já vamos começar o preparo";
 const etapas = [
-  { icone: "recebido", titulo: "Pedido recebido", sub: "Aguardando a lanchonete aceitar" },
+  { icone: "recebido", titulo: "Pedido recebido", sub: SUB_RECEBIDO },
   { icone: "chama", titulo: "Em preparo", sub: "Seu pedido está sendo preparado" },
   { icone: "entrega", titulo: "Saiu para entrega", sub: "O entregador está a caminho" },
   { icone: "inicio", titulo: "Entregue", sub: "Bom apetite!" },
@@ -1315,7 +1318,7 @@ function telaEntrega(pedido) {
 /* Pedido para retirar no balcão: recebido → em preparo → pronto para retirar → retirado */
 function telaRetirada(pedido) {
   const passos = [
-    { icone: "recebido", titulo: "Pedido recebido", sub: "Aguardando a lanchonete aceitar" },
+    { icone: "recebido", titulo: "Pedido recebido", sub: SUB_RECEBIDO },
     { icone: "chama", titulo: "Em preparo", sub: "Seu pedido está sendo preparado" },
     { icone: "sino", titulo: "Pronto para retirar", sub: "Pode vir buscar no balcão" },
     { icone: "check", titulo: "Retirado", sub: "Bom apetite!" },
@@ -1552,14 +1555,10 @@ function renderLoja() {
   $("#localLoja").href = mapa || "#";
   $("#enderecoLoja").textContent = loja.endereco || "";
   $("#taxaLoja").textContent = loja.taxaEntrega > 0 ? `Entrega ${moeda(loja.taxaEntrega)}` : "Frete grátis";
-  $("#rodapeNome").textContent = marca.nome;
-  $("#rodapeHorario").textContent = funcionamento;
   /* Contato da loja: telefone (toca e liga) e "Chamar no WhatsApp" */
   const contato = contatoDaLoja();
   $("#contatoLoja").hidden = !contato;
   $("#contatoLoja").innerHTML = contato ? botoesContato(contato, `Olá, ${marca.nome}! Vim pelo cardápio digital.`) : "";
-  $("#rodapeTelefone").hidden = !contato;
-  if (contato) { $("#rodapeTelefone").href = contato.ligar; $("#rodapeTelefone").innerHTML = `${icone("telefone", "ic--sm")}${contato.texto}`; }
   renderNotaLoja();
   atualizarStatusAberto();
 }

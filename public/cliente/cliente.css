@@ -160,8 +160,8 @@ body { background: var(--fundo); }
 .selo { font-size: 11.5px; font-weight: 600; color: var(--laranja-escuro); display: inline-flex; align-items: center; gap: 4px; }
 
 /* ---------- Rodapé da loja + Portal discreto ---------- */
-.rodape-loja { margin: 28px 20px 0; padding: 20px 0 8px; border-top: 1px solid var(--borda); display: flex; flex-direction: column; gap: 18px; }
-.rodape-loja__base { padding-top: 14px; border-top: 1px dashed var(--borda); align-items: flex-end; gap: 12px; }
+.rodape-loja { margin: 28px 20px 0; padding: 16px 0 8px; border-top: 1px solid var(--borda); }
+.rodape-loja__base { align-items: flex-end; gap: 12px; }
 /* Crédito de quem desenvolveu: discreto, mas legível */
 .rodape-loja__credito { display: flex; flex-direction: column; gap: 1px; font-size: 12px; line-height: 1.4; color: var(--texto-suave); }
 .rodape-loja__credito strong { font-weight: 700; color: var(--roxo); }
@@ -446,8 +446,6 @@ button.anterior:hover { border-color: var(--roxo-medio); }
 .contato__zap:hover { background: rgba(31,168,85,.10); }
 .contato__zap:active { transform: scale(.92); }
 .fale-loja { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; padding: 16px; }
-.rodape-loja__tel { display: inline-flex; align-items: center; gap: 5px; color: var(--texto-suave); text-decoration: none; }
-.rodape-loja__tel .ic { color: var(--laranja); }
 
 /* ---------- Rodapés fixos e a área do iPhone (barra de gestos) ---------- */
 /* O espaço embaixo de cada tela é medido no cliente.js (ajustarEspacoRodape) */
