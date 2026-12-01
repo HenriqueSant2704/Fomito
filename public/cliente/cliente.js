@@ -69,13 +69,27 @@ function observarRodapes() {
   ajustarEspacoRodape();
 }
 
+/* Voltar do produto (ou da sacola) para o cardápio devolve a pessoa ao MESMO ponto da lista,
+   na mesma categoria, em vez do começo da página */
+const rolagemCardapio = { pagina: 0, categorias: 0 };
+function guardarRolagemCardapio() {
+  Object.assign(rolagemCardapio, { pagina: window.scrollY, categorias: $("#categorias").scrollLeft });
+}
+function voltarRolagemCardapio() {
+  window.scrollTo(0, rolagemCardapio.pagina);
+  $("#categorias").scrollLeft = rolagemCardapio.categorias; // a faixa de categorias fica como estava, na categoria certa
+}
+
 function irPara(nomeTela) {
   const frente = (ORDEM_TELAS[nomeTela] ?? 0) >= (ORDEM_TELAS[telaAtual] ?? 0);
   const mudou = nomeTela !== telaAtual;
+  const veioDe = telaAtual;
+  if (mudou && veioDe === "cardapio") guardarRolagemCardapio();
   telaAtual = nomeTela;
   $$(".tela").forEach((t) => (t.hidden = t.dataset.tela !== nomeTela));
   $("#barraSacola").style.display = nomeTela === "cardapio" ? "" : "none";
-  window.scrollTo(0, 0);
+  if (nomeTela === "cardapio" && (veioDe === "produto" || veioDe === "carrinho")) voltarRolagemCardapio();
+  else window.scrollTo(0, 0);
   const nova = $(`.tela[data-tela="${nomeTela}"]`);
   if (mudou && nova && !semMovimento) {
     nova.classList.remove("tela--frente", "tela--volta");
