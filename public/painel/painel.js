@@ -695,7 +695,7 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
     document.addEventListener("keydown", tecla);
     const desenhar = () => {
       camada.innerHTML = `
-        <div class="folha receber" style="max-width:460px">
+        <div class="folha receber" style="--largura:460px">
           <div class="folha__topo"><div class="pilha" style="gap:2px"><h2>${titulo}</h2><span class="pequeno suave">${subtitulo}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
           <div class="receber__total"><span class="rotulo">${rotuloTotal}</span><span class="preco">${moeda(total)}</span>${combinado ? `<span class="pequeno suave">${combinado}</span>` : ""}</div>
           ${comAjuste ? AV.html(aj, total) : ""}
@@ -798,7 +798,7 @@ function janelaCupom({ titulo, texto, imprimir, aoAceitar }) {
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--centro";
   camada.innerHTML = `
-    <div class="folha" style="max-width:420px;display:flex;flex-direction:column;gap:16px">
+    <div class="folha" style="--largura:420px;display:flex;flex-direction:column;gap:16px">
       <div class="folha__topo">
         <div class="pilha"><h2>${titulo}</h2>
           <span class="pequeno suave">${aoAceitar ? "Cupom enviado para a impressora térmica (80mm)." : "Prévia na largura da impressora térmica (80mm)."}</span></div>
@@ -958,7 +958,7 @@ function editarMembro(login) {
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--centro";
   camada.innerHTML = `
-    <form class="folha" style="max-width:440px;display:flex;flex-direction:column;gap:14px" novalidate>
+    <form class="folha" style="--largura:440px;display:flex;flex-direction:column;gap:14px" novalidate>
       <div class="folha__topo"><div class="linha" style="gap:12px"><span class="avatar">${iniciais(u.nome)}</span><div class="pilha" style="gap:0"><h2>Editar acesso</h2><span class="pequeno suave">${u.nome}${euMesmo ? " (você)" : ""}</span></div></div><button type="button" class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
       <div class="campo"><label for="eNome">Nome</label><input class="input" id="eNome" maxlength="60" value="${u.nome.replace(/"/g, "&quot;")}"></div>
       <div class="form-grade">

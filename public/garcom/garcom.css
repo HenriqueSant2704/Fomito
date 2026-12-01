@@ -74,7 +74,7 @@ body { background: var(--fundo); min-height: 100vh; }
 .comanda__acoes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
 /* ---------- Lançar itens ---------- */
-.lancar { display: flex; flex-direction: column; gap: 16px; max-width: 520px; }
+.lancar { display: flex; flex-direction: column; gap: 16px; --largura: 520px; }
 .lancar__lista { display: flex; flex-direction: column; max-height: 46vh; overflow-y: auto; }
 .lancar__produto { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--borda); }
 .lancar__produto:last-child { border-bottom: 0; }
@@ -170,7 +170,7 @@ body.embutido .comanda { position: static; display: flex; height: 100vh; height:
 /* Tirar item da conta (atendente e administrador) */
 .tirar-item { color: var(--texto-fraco, #8B8499); flex-shrink: 0; }
 .tirar-item:hover { color: var(--vermelho, #EF4444); background: var(--vermelho-claro, #FEE2E2); }
-.tirar-folha { gap: 14px; max-width: 440px; }
+.tirar-folha { gap: 14px; --largura: 440px; }
 .tirar-item__resumo { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: var(--raio-md, 12px); background: var(--fundo-suave, #F6F4FA); }
 .tirar-item__resumo strong { font-size: 17px; }
 .tirar-item__qtd .qtd { display: flex; align-items: center; gap: 12px; }

@@ -241,9 +241,9 @@ a.btn, a.btn:hover { text-decoration: none; }
 }
 .sobreposicao--centro { align-items: center; padding: 16px; }
 .folha {
-  background: var(--superficie); width: 100%; max-width: 460px;
+  background: var(--superficie); width: 100%; max-width: var(--largura, 460px);
   border-radius: var(--raio-xl) var(--raio-xl) 0 0;
-  padding: 22px; max-height: 92vh; overflow-y: auto;
+  --folha-p: 22px; padding: var(--folha-p); max-height: 92vh; overflow-y: auto;
   animation: subir .22s ease;
 }
 .sobreposicao--centro .folha { border-radius: var(--raio-xl); box-shadow: var(--sombra-lg); }
@@ -314,7 +314,7 @@ body.ocupado .btn--primario { opacity: .75; }
 /* Janelas do sistema (Fomito.dialogo) */
 .btn--perigo { background: var(--vermelho-escuro, #B91C1C); color: #fff; }
 .btn--perigo:hover { filter: brightness(.94); }
-.dialogo__folha { max-width: 440px; display: flex; flex-direction: column; gap: 14px; }
+.dialogo__folha { --largura: 440px; display: flex; flex-direction: column; gap: 14px; }
 .dialogo__texto { font-size: 14px; line-height: 1.5; }
 .dialogo__acoes { display: flex; gap: 10px; justify-content: flex-end; margin-top: 4px; }
 .dialogo__acoes .btn { min-width: 110px; }
@@ -335,7 +335,7 @@ button, a, label, select, input, textarea, [data-ir], [data-produto] { touch-act
 
 /* Janelas (folhas): no celular, a altura é a da tela visível (sem a barra do navegador),
    para os botões de baixo nunca ficarem escondidos */
-.folha { max-height: 92vh; max-height: 92dvh; padding-bottom: calc(22px + env(safe-area-inset-bottom, 0px)); }
+.folha { max-height: 92vh; max-height: 92dvh; padding-bottom: calc(var(--folha-p, 22px) + env(safe-area-inset-bottom, 0px)); }
 
 /* ---------- Botões sempre no tamanho certo ----------
    Dentro de janelas em coluna (flex), o navegador "espremia" os botões quando o conteúdo
@@ -351,6 +351,8 @@ button, a, label, select, input, textarea, [data-ir], [data-produto] { touch-act
   position: sticky; bottom: 0; z-index: 2;
   box-shadow: 0 -18px 14px -2px var(--superficie);
 }
+/* Receber/finalizar (motoboy, painel): a área do botão de confirmar também fica presa embaixo */
+.folha > #areaConfirmar:last-child { position: sticky; bottom: 0; z-index: 2; background: var(--superficie); box-shadow: 0 -18px 14px -2px var(--superficie); }
 
 /* Listas longas dentro de janelas: rolam sozinhas (cerca de 5 itens à vista),
    sem empurrar o botão de confirmar para baixo */
@@ -513,7 +515,7 @@ button, a, label, select, input, textarea, [data-ir], [data-produto] { touch-act
 .texto-amais { color: var(--verde-escuro); font-weight: 600; }
 
 /* ---------- Personalizar item ao lançar (painel e garçom · personalizar.js) ---------- */
-.dialogo__folha--personalizar { max-width: 480px; }
+.dialogo__folha--personalizar { --largura: 480px; }
 .personalizar { display: flex; flex-direction: column; gap: 14px; }
 .personalizar__cabeca { display: flex; align-items: center; gap: 12px; }
 .personalizar__cabeca .foto { flex: none; border-radius: var(--raio-sm); }
@@ -535,4 +537,49 @@ button, a, label, select, input, textarea, [data-ir], [data-produto] { touch-act
 .personalizar__entendi { margin-top: 2px; color: var(--texto-suave); }
 .personalizar__entendi b { color: var(--vermelho-escuro); font-weight: 600; }
 /* Botões "Voltar" e "Adicionar" sempre à vista, mesmo com muitos adicionais (a janela rola por baixo) */
-.dialogo__folha--personalizar .dialogo__acoes { position: sticky; bottom: calc(-22px - env(safe-area-inset-bottom, 0px)); z-index: 2; background: var(--superficie); margin: 4px -22px calc(-22px - env(safe-area-inset-bottom, 0px)); padding: 12px 22px calc(22px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--borda); }
+.dialogo__folha--personalizar .dialogo__acoes { position: sticky; bottom: calc(0px - var(--folha-p) - env(safe-area-inset-bottom, 0px)); z-index: 2; background: var(--superficie); margin: 4px calc(0px - var(--folha-p)) calc(0px - var(--folha-p) - env(safe-area-inset-bottom, 0px)); padding: 12px var(--folha-p) calc(var(--folha-p) + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--borda); }
+
+/* ==========================================================================
+   JANELAS: maiores no computador, tela cheia no celular (pedido do Miguel, 01/12)
+   Cada janela diz a largura "normal" dela em --largura (ex.: style="--largura:560px").
+   - Computador (900px ou mais): a janela fica 30% maior, sem passar da tela.
+   - Celular (até 640px): a janela abre como uma TELA NOVA, ocupando a tela toda,
+     com o título e o X presos no topo e o botão principal preso embaixo.
+   ========================================================================== */
+/* Nada de barra de rolagem para o lado dentro da janela: campos lado a lado encolhem o texto (…) */
+.folha { overflow-x: hidden; }
+.folha .campo, .folha .form-grade > *, .folha .duas-campos > * { min-width: 0; }
+
+@media (min-width: 900px) {
+  .sobreposicao .folha { --folha-p: 30px; max-width: min(calc(var(--largura, 460px) * 1.35), calc(100vw - 48px), 1200px); font-size: 15px; }
+  .sobreposicao .folha__topo h2 { font-size: 22px; }
+  .sobreposicao .folha .pequeno, .sobreposicao .folha .campo label, .sobreposicao .folha .rotulo-campo { font-size: 13.5px; }
+  .sobreposicao .folha .input:not(textarea) { height: 46px; }
+  .sobreposicao .folha .btn--bloco { min-height: 50px; font-size: 15.5px; }
+}
+
+@media (max-width: 640px) {
+  .sobreposicao, .sobreposicao--centro, .sobreposicao--lado { padding: 0; align-items: stretch; justify-content: stretch; }
+  .sobreposicao .folha {
+    width: 100%; max-width: none !important;
+    height: 100%; max-height: none !important; min-height: 100%;
+    border-radius: 0 !important; box-shadow: none;
+    padding-top: calc(22px + env(safe-area-inset-top, 0px));
+    overscroll-behavior: contain;
+    animation: entrarTela .24s cubic-bezier(.2, .8, .3, 1);
+  }
+  /* Título e X sempre à vista, como a barra de uma tela */
+  .sobreposicao .folha > .folha__topo:first-child {
+    position: sticky; top: calc(-22px - env(safe-area-inset-top, 0px)); z-index: 3;
+    margin: calc(-22px - env(safe-area-inset-top, 0px)) -22px 4px;
+    padding: calc(12px + env(safe-area-inset-top, 0px)) 14px 12px 22px;
+    background: var(--superficie); border-bottom: 1px solid var(--borda);
+  }
+  .sobreposicao .folha__topo h2 { font-size: 18px; }
+  /* Botões de confirmar ficam no pé da tela, onde o dedo alcança */
+  .sobreposicao .folha > .btn--bloco:last-child, .sobreposicao .folha > [data-ok]:last-child,
+  .sobreposicao .folha > #areaConfirmar:last-child, .sobreposicao .dialogo__acoes { margin-top: auto; }
+  /* Entrada do cliente (celular + senha): o cartão fica no meio da tela */
+  .sobreposicao .entrada__folha { justify-content: center; }
+}
+@keyframes entrarTela { from { transform: translateX(28px); opacity: 0; } to { transform: none; opacity: 1; } }

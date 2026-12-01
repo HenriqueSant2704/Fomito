@@ -705,7 +705,7 @@ document.addEventListener("change", async (e) => {
 function janelaCategoria(conteudo) {
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--centro";
-  camada.innerHTML = `<div class="folha" style="max-width:460px;display:flex;flex-direction:column;gap:14px">${conteudo}</div>`;
+  camada.innerHTML = `<div class="folha" style="--largura:460px;display:flex;flex-direction:column;gap:14px">${conteudo}</div>`;
   document.body.appendChild(camada);
   return camada;
 }
