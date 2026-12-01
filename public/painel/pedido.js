@@ -205,13 +205,17 @@ document.addEventListener("click", async (e) => {
   if (card) abrirPedido(Number(card.dataset.pedido));
 });
 
-/* ---------- 2. LANÇAR PEDIDO (telefone, balcão ou mesa) ---------- */
+/* ---------- 2. LANÇAR PEDIDO (telefone, balcão ou mesa) ----------
+   Os itens são LINHAS, como a sacola do cliente (Fomito.personalizar):
+   "Adicionar" põe o produto como vem; "Personalizar" abre a janela para tirar
+   ingrediente, escolher adicionais e escrever a observação (ajuste 89). */
 let novo = null; // rascunho do pedido sendo lançado
+const P = () => Fomito.personalizar;
 
 function abrirLancarPedido() {
   /* A loja só lança pedido com o caixa de hoje aberto */
   if (!Fomito.turno.conferir({ novo: true })) return;
-  novo = { modo: "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, mesa: "1", nome: "", telMesa: "", itens: {}, pag: Fomito.formasAtivas()[0]?.id || "dinheiro", troco: "", cat: dados.categorias[0]?.id || "", busca: "" };
+  novo = { modo: "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, mesa: "1", nome: "", telMesa: "", linhas: [], pag: Fomito.formasAtivas()[0]?.id || "dinheiro", troco: "", cat: dados.categorias[0]?.id || "", busca: "" };
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--centro";
   camada.id = "lancarPedido";
@@ -222,8 +226,10 @@ function abrirLancarPedido() {
   camada.addEventListener("input", digitacaoLancar);
 }
 
-const itensNovo = () => Object.entries(novo.itens).filter(([, q]) => q > 0).map(([id, q]) => [Number(id), q]);
-const totalNovo = () => itensNovo().reduce((s, [id, q]) => s + Fomito.produto(id).preco * q, 0) + (novo.modo === "entrega" ? dados.lanchonete.taxaEntrega : 0);
+const itensNovo = () => P().paraEnviar(novo.linhas);
+const totalNovo = () => novo.linhas.reduce((s, l) => s + P().preco(l), 0) + (novo.modo === "entrega" ? dados.lanchonete.taxaEntrega : 0);
+/** A linha "como vem" do produto (sem nada mudado), que o "Adicionar" e o − / + mexem */
+const linhaSimples = (id) => novo.linhas.findIndex((l) => l.id === id && P().simples(l));
 
 function renderLancarPedido() {
   const modos = [["entrega", "entrega", "Entrega"], ["balcao", "loja", "Balcão"], ["mesa", "mesa", "Mesa"]];
@@ -246,6 +252,7 @@ function renderLancarPedido() {
         <div class="entre"><nav class="filtros">${dados.categorias.map((c) => `<button class="filtro ${novo.cat === c.id ? "ativo" : ""}" data-cat-novo="${c.id}">${c.nome}</button>`).join("")}</nav></div>
         <label class="busca-painel" style="width:100%">${icone("busca", "ic--sm")}<input id="nBusca" placeholder="Buscar produto" value="${novo.busca}"></label>
         <div class="seletor-produtos" id="seletorProdutos">${seletorProdutos()}</div>
+        <div class="pilha" style="gap:6px" id="itensNovo">${itensDoNovo()}</div>
       </div>
     </div>
     <div class="lancar__rodape" id="rodapeLancar">${rodapeLancar()}</div>`;
@@ -295,22 +302,68 @@ function seletorProdutos() {
   return dados.produtos
     .filter((p) => !p.esgotado && (termo ? Fomito.paraBusca(`${p.nome} ${p.desc || ""}`).includes(termo) : p.cat === novo.cat))
     .map((p) => {
-      const q = novo.itens[p.id] || 0;
+      const i = linhaSimples(p.id);
+      const q = i >= 0 ? novo.linhas[i].qtd : 0;
+      const personalizados = novo.linhas.filter((l) => l.id === p.id && !P().simples(l)).reduce((s, l) => s + l.qtd, 0);
       return `
-        <div class="produto-seletor ${q ? "ativo" : ""}">
+        <div class="produto-seletor ${q || personalizados ? "ativo" : ""}">
           ${Fomito.foto(p, 40)}
-          <div class="pilha" style="gap:0;flex:1;min-width:0"><span class="forte">${p.nome}</span><span class="pequeno suave">${moeda(p.preco)}</span></div>
+          <div class="pilha" style="gap:0;flex:1;min-width:0"><span class="forte">${p.nome}</span>
+            <span class="pequeno suave">${moeda(p.preco)}${personalizados ? ` · <span class="personalizados">${personalizados} personalizado${personalizados > 1 ? "s" : ""}</span>` : ""}</span></div>
+          <button class="btn btn--contorno btn--sm btn-personalizar" data-personalizar-novo="${p.id}" title="Tirar ingrediente, adicionais e observação">${icone("editar", "ic--sm")} Personalizar</button>
           ${q ? `<div class="qtd"><button data-qtd-novo="${p.id},-1" aria-label="Menos">${icone(q === 1 ? "lixo" : "menos", "ic--sm")}</button><span>${q}</span><button data-qtd-novo="${p.id},1" aria-label="Mais">${icone("mais", "ic--sm")}</button></div>`
               : `<button class="btn btn--contorno btn--sm" data-qtd-novo="${p.id},1">${icone("mais", "ic--sm")} Adicionar</button>`}
         </div>`;
     }).join("") || `<p class="pequeno fraco" style="padding:16px 0;text-align:center">Nenhum produto encontrado.</p>`;
 }
 
+/* Itens do pedido: cada linha com o que foi mudado, o preço e − / + (mesmo lanche pode ter 2 linhas) */
+function itensDoNovo() {
+  if (!novo.linhas.length) return `<span class="rotulo">Itens do pedido</span><p class="pequeno fraco itens-novo__vazio">Escolha os produtos acima. Para tirar ingrediente, pôr adicional ou escrever uma observação, toque em <b>Personalizar</b>.</p>`;
+  return `
+    <span class="rotulo">Itens do pedido</span>
+    <div class="itens-novo">
+      ${novo.linhas.map((l, i) => `
+        <div class="item-novo">
+          <div class="pilha" style="gap:0;flex:1;min-width:0">
+            <span class="forte">${Fomito.produto(l.id).nome}</span>
+            ${Fomito.ajustesItemHtml(l, { completo: true })}
+            <button class="link pequeno" data-editar-linha="${i}" style="align-self:flex-start;margin-top:2px">${P().simples(l) ? "Personalizar" : "Editar"}</button>
+          </div>
+          <div class="pilha" style="gap:6px;align-items:flex-end">
+            <span class="num forte">${moeda(P().preco(l))}</span>
+            <div class="qtd qtd--sm"><button data-linha-qtd="${i},-1" aria-label="Menos">${icone(l.qtd === 1 ? "lixo" : "menos", "ic--sm")}</button><span>${l.qtd}</span><button data-linha-qtd="${i},1" aria-label="Mais">${icone("mais", "ic--sm")}</button></div>
+          </div>
+        </div>`).join("")}
+    </div>`;
+}
+
+/* Redesenha só a lista, os itens e o rodapé (não perde o que foi digitado nos campos) */
+function atualizarItensNovo() {
+  $("#seletorProdutos").innerHTML = seletorProdutos();
+  $("#itensNovo").innerHTML = itensDoNovo();
+  $("#rodapeLancar").innerHTML = rodapeLancar();
+}
+
+/* Personalizar: nova linha (produto) ou editar uma linha que já está no pedido */
+async function personalizarNovo({ id, indice = null }) {
+  const atual = indice != null ? novo.linhas[indice] : null;
+  const r = await P().abrir(atual ? atual.id : id, atual);
+  if (!r || !novo || !$("#lancarPedido")) return;
+  if (atual) {
+    novo.linhas[indice] = r;
+    /* Ficou igual a outra linha: junta as duas */
+    const outra = novo.linhas.findIndex((l, j) => j !== indice && P().chave(l) === P().chave(r));
+    if (outra >= 0) { novo.linhas[outra].qtd = Math.min(99, novo.linhas[outra].qtd + r.qtd); novo.linhas.splice(indice, 1); }
+  } else P().juntar(novo.linhas, r);
+  atualizarItensNovo();
+}
+
 function rodapeLancar() {
   const itens = itensNovo();
   return `
     <div class="pilha" style="gap:2px;flex:1;min-width:0">
-      <span class="pequeno suave corta">${itens.length ? itens.map(([id, q]) => `${q}× ${Fomito.produto(id).nome}`).join(", ") : "Nenhum item ainda"}</span>
+      <span class="pequeno suave corta">${itens.length ? itens.map((l) => `${l.qtd}× ${Fomito.produto(l.id).nome}`).join(", ") : "Nenhum item ainda"}</span>
       <span class="linha" style="gap:8px"><span class="forte">Total</span><span class="preco">${moeda(totalNovo())}</span>${novo.modo === "entrega" ? `<span class="pequeno fraco">${dados.lanchonete.taxaEntrega > 0 ? `com taxa de ${moeda(dados.lanchonete.taxaEntrega)}` : "frete grátis"}</span>` : ""}</span>
     </div>
     <button class="btn btn--primario" data-confirmar-novo ${itens.length ? "" : "disabled"}>${icone("check", "ic--sm")} Lançar pedido</button>`;
@@ -348,7 +401,7 @@ async function confirmarNovo() {
     if (tel && ![10, 11].includes(tel.length)) return toast("Celular inválido: use DDD + número, ou deixe em branco", "info");
     /* Comanda aberta pelo cliente: o atendente pergunta a palavra-chave a ele antes de lançar */
     if (aberta?.palavraTrancada && !(await Fomito.comandas.liberarEquipe(novo.mesa))) return;
-    await Fomito.comandas.lancar(novo.mesa, itensNovo().map(([id, qtd]) => ({ id, qtd })), aberta?.nome ? {} : { nome: novo.nome.trim(), telefone: tel });
+    await Fomito.comandas.lancar(novo.mesa, itensNovo(), aberta?.nome ? {} : { nome: novo.nome.trim(), telefone: tel });
     $("#lancarPedido").remove();
     renderPedidos();
     return toast(`Itens lançados na comanda da ${Fomito.comandas.mesaTexto(novo.mesa)}`, "mesa");
@@ -371,11 +424,17 @@ function cliqueLancar(e) {
   if (alvo("[data-cat-novo]")) { novo.cat = alvo("[data-cat-novo]").dataset.catNovo; novo.busca = ""; return renderLancarPedido(); }
   if (alvo("[data-qtd-novo]")) {
     const [id, passo] = alvo("[data-qtd-novo]").dataset.qtdNovo.split(",").map(Number);
-    novo.itens[id] = Math.max(0, (novo.itens[id] || 0) + passo);
-    $("#seletorProdutos").innerHTML = seletorProdutos();
-    $("#rodapeLancar").innerHTML = rodapeLancar();
-    return;
+    if (passo > 0) P().juntar(novo.linhas, { id, qtd: 1 });
+    else P().mudarQtd(novo.linhas, linhaSimples(id), passo);
+    return atualizarItensNovo();
   }
+  if (alvo("[data-linha-qtd]")) {
+    const [i, passo] = alvo("[data-linha-qtd]").dataset.linhaQtd.split(",").map(Number);
+    P().mudarQtd(novo.linhas, i, passo);
+    return atualizarItensNovo();
+  }
+  if (alvo("[data-personalizar-novo]")) return personalizarNovo({ id: Number(alvo("[data-personalizar-novo]").dataset.personalizarNovo) });
+  if (alvo("[data-editar-linha]")) return personalizarNovo({ indice: Number(alvo("[data-editar-linha]").dataset.editarLinha) });
   if (alvo("[data-confirmar-novo]")) return confirmarNovo();
 }
 

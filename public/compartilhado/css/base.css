@@ -157,6 +157,8 @@ textarea.input { height: auto; padding: 10px 12px; resize: none; }
 .qtd button { width: 32px; height: 32px; display: grid; place-items: center; color: var(--roxo); }
 .qtd button:hover { background: var(--superficie-2); }
 .qtd span { min-width: 24px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.qtd--sm button { width: 28px; height: 28px; }
+.qtd--sm span { min-width: 20px; font-size: 13px; }
 
 /* ---------- Miniatura de produto (até termos fotos reais) ---------- */
 .foto {
@@ -466,3 +468,26 @@ button, a, label, select, input, textarea, [data-ir], [data-produto] { touch-act
 .ajuste__linha { padding-left: 8px; color: var(--texto-suave); }
 .ajuste__preco { color: var(--texto-fraco); font-variant-numeric: tabular-nums; margin-left: 4px; }
 .ajustes--completo { font-size: 13px; gap: 6px; margin-top: 6px; }
+
+/* ---------- Personalizar item ao lançar (painel e garçom · personalizar.js) ---------- */
+.dialogo__folha--personalizar { max-width: 480px; }
+.personalizar { display: flex; flex-direction: column; gap: 14px; }
+.personalizar__cabeca { display: flex; align-items: center; gap: 12px; }
+.personalizar__cabeca .foto { flex: none; border-radius: var(--raio-sm); }
+.personalizar__cabeca .suave { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.personalizar__ingredientes { display: flex; flex-wrap: wrap; gap: 6px; }
+.ingrediente-p { padding: 6px 11px; border-radius: var(--raio-pill); background: var(--superficie-2); border: 1px solid var(--borda); font: inherit; font-size: 13px; color: var(--texto); cursor: pointer; transition: background var(--transicao), border-color var(--transicao), color var(--transicao); }
+.ingrediente-p:hover { border-color: var(--roxo-medio); }
+.ingrediente-p.removido { text-decoration: line-through; color: var(--vermelho-escuro); background: #FEF2F2; border-color: #FCA5A5; }
+.ingrediente-p.removido::before { content: "✕ "; font-size: 11px; }
+.ingrediente-p--fixo { cursor: default; color: var(--texto-suave); }
+.ingrediente-p--fixo:hover { border-color: var(--borda); }
+.personalizar__adicionais { display: flex; flex-direction: column; }
+.adicional-p { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--borda); cursor: pointer; font-size: 14px; }
+.adicional-p:last-child { border-bottom: 0; }
+.adicional-p input { width: 18px; height: 18px; accent-color: var(--roxo); flex: none; }
+.adicional-p span:nth-child(2) { flex: 1; }
+.personalizar__entendi { margin-top: 2px; color: var(--texto-suave); }
+.personalizar__entendi b { color: var(--vermelho-escuro); font-weight: 600; }
+/* Botões "Voltar" e "Adicionar" sempre à vista, mesmo com muitos adicionais (a janela rola por baixo) */
+.dialogo__folha--personalizar .dialogo__acoes { position: sticky; bottom: calc(-22px - env(safe-area-inset-bottom, 0px)); z-index: 2; background: var(--superficie); margin: 4px -22px calc(-22px - env(safe-area-inset-bottom, 0px)); padding: 12px 22px calc(22px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--borda); }

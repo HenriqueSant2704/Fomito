@@ -319,10 +319,12 @@ function avisoPalavra(mesa, palavra, trocada = false) {
 }
 
 /* ---------- 4. LANÇAR ITENS ---------- */
+/* Os itens são LINHAS, como a sacola do cliente (Fomito.personalizar): o − / + mexe no lanche
+   "como vem"; "Personalizar" abre a janela de tirar ingrediente, adicionais e observação (ajuste 89). */
 function abrirLancamento(mesa) {
-  const pedido = {};               // { idProduto: qtd }
-  const ajustes = {};              // { idProduto: { sem: [ingredientes tirados], obs } }
-  let ajustando = null;            // produto com o painel "Ajustar" aberto
+  const linhas = [];               // [{ id, qtd, extras, sem, obs }]
+  const P = Fomito.personalizar;
+  const linhaSimples = (id) => linhas.findIndex((l) => l.id === id && P.simples(l));
   const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
   let categoria = dados.categorias[0].id;
   /* Mesa sem comanda (o cliente não usou o QR): antes dos itens, o garçom anota o NOME
@@ -351,30 +353,54 @@ function abrirLancamento(mesa) {
 
   function render() {
     if (etapa === "nome") return renderNome();
-    const qtdTotal = Object.values(pedido).reduce((s, q) => s + q, 0);
+    const rolagem = camada.querySelector(".lancar__lista")?.scrollTop || 0; // redesenhar não volta a lista para o topo
+    const qtdTotal = linhas.reduce((s, l) => s + l.qtd, 0);
+    const valorTotal = linhas.reduce((s, l) => s + P.preco(l), 0);
     const nomeComanda = mesa.comanda?.nome || cliente.nome.trim();
     camada.innerHTML = `
       <div class="folha lancar">
         <div class="folha__topo"><div class="pilha" style="gap:0"><h2>Lançar itens · Mesa ${String(mesa.numero).padStart(2, "0")}</h2>${nomeComanda ? `<span class="pequeno suave">Comanda de ${esc(nomeComanda)}${!mesa.comanda ? ` · <button class="link pequeno" data-trocar-nome>trocar</button>` : ""}</span>` : ""}</div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
         <nav class="abas">${dados.categorias.map((c) => `<button class="aba ${c.id === categoria ? "ativo" : ""}" data-cat="${c.id}">${c.nome}</button>`).join("")}</nav>
         <div class="lancar__lista">
-          ${dados.produtos.filter((p) => p.cat === categoria && !p.esgotado).map((p) => `
-            <div class="lancar__produto ${pedido[p.id] ? "tem" : ""}">
+          ${dados.produtos.filter((p) => p.cat === categoria && !p.esgotado).map((p) => {
+            const i = linhaSimples(p.id);
+            const q = i >= 0 ? linhas[i].qtd : 0;
+            const personalizadas = linhas.map((l, j) => [l, j]).filter(([l]) => l.id === p.id && !P.simples(l));
+            return `
+            <div class="lancar__produto ${q || personalizadas.length ? "tem" : ""}">
               ${Fomito.foto(p, 44)}
               <div style="flex:1;min-width:0"><div class="forte">${p.nome}</div><span class="pequeno suave num">${moeda(p.preco)}</span>
-                ${ajustes[p.id]?.sem.length || ajustes[p.id]?.obs ? `<div class="pequeno ajuste-resumo">${[ajustes[p.id].sem.length ? `Sem ${ajustes[p.id].sem.join(", ").toLowerCase()}` : "", esc(ajustes[p.id].obs || "")].filter(Boolean).join(" · ")}</div>` : ""}
-                ${pedido[p.id] && (p.ingredientes || []).length ? `<button class="link pequeno" data-ajustar="${p.id}">${ajustando === p.id ? "Fechar ajustes" : "Tirar ingrediente / obs."}</button>` : ""}</div>
-              <div class="qtd"><button data-id="${p.id}" data-q="-1" aria-label="Diminuir">${icone("menos", "ic--sm")}</button><span>${pedido[p.id] || 0}</span><button data-id="${p.id}" data-q="1" aria-label="Aumentar">${icone("mais", "ic--sm")}</button></div>
+                <div><button class="link pequeno" data-personalizar="${p.id}">${icone("editar", "ic--sm")} Personalizar</button></div></div>
+              <div class="qtd"><button data-id="${p.id}" data-q="-1" aria-label="Diminuir">${icone("menos", "ic--sm")}</button><span>${q}</span><button data-id="${p.id}" data-q="1" aria-label="Aumentar">${icone("mais", "ic--sm")}</button></div>
             </div>
-            ${ajustando === p.id && pedido[p.id] ? `
-              <div class="ajuste-item">
-                <span class="pequeno fraco">Toque no ingrediente que o cliente não quer</span>
-                <div class="ingredientes-garcom">${(p.ingredientes || []).map((ing) => `<button class="ingrediente-garcom ${ajustes[p.id]?.sem.includes(ing) ? "removido" : ""}" data-tirar="${p.id}" data-ing="${esc(ing)}">${esc(ing)}</button>`).join("")}</div>
-                <input class="input" data-obs-item="${p.id}" placeholder="Observação (ex.: carne bem passada)" value="${esc(ajustes[p.id]?.obs || "")}" maxlength="140">
-              </div>` : ""}`).join("")}
+            ${personalizadas.map(([l, j]) => `
+              <div class="lancar__personalizado">
+                <div style="flex:1;min-width:0">
+                  <span class="forte">${l.qtd}× ${esc(p.nome)}</span> <span class="pequeno suave num">${moeda(P.preco(l))}</span>
+                  ${Fomito.ajustesItemHtml(l)}
+                  <button class="link pequeno" data-editar-linha="${j}">Editar</button>
+                </div>
+                <div class="qtd qtd--sm"><button data-linha-qtd="${j},-1" aria-label="Diminuir">${icone(l.qtd === 1 ? "lixo" : "menos", "ic--sm")}</button><span>${l.qtd}</span><button data-linha-qtd="${j},1" aria-label="Aumentar">${icone("mais", "ic--sm")}</button></div>
+              </div>`).join("")}`;
+          }).join("")}
         </div>
-        <button class="btn btn--primario btn--bloco" data-enviar ${qtdTotal ? "" : "disabled"}>Enviar para a cozinha${qtdTotal ? ` · ${qtdTotal} ${qtdTotal > 1 ? "itens" : "item"}` : ""}</button>
+        <button class="btn btn--primario btn--bloco" data-enviar ${qtdTotal ? "" : "disabled"}>Enviar para a cozinha${qtdTotal ? ` · ${qtdTotal} ${qtdTotal > 1 ? "itens" : "item"} · ${moeda(valorTotal)}` : ""}</button>
       </div>`;
+    const lista = camada.querySelector(".lancar__lista");
+    if (lista) lista.scrollTop = rolagem;
+  }
+
+  /* Personalizar: lanche novo (produto) ou editar uma linha que já está no pedido */
+  async function personalizar({ id, indice = null }) {
+    const atual = indice != null ? linhas[indice] : null;
+    const r = await P.abrir(atual ? atual.id : id, atual);
+    if (!r || !camada.isConnected) return;
+    if (atual) {
+      linhas[indice] = r;
+      const outra = linhas.findIndex((l, j) => j !== indice && P.chave(l) === P.chave(r)); // ficou igual a outra: junta
+      if (outra >= 0) { linhas[outra].qtd = Math.min(99, linhas[outra].qtd + r.qtd); linhas.splice(indice, 1); }
+    } else P.juntar(linhas, r);
+    render();
   }
   render();
 
@@ -389,8 +415,6 @@ function abrirLancamento(mesa) {
       camada.querySelector("[data-continuar]").disabled = !(nomeValido() && telValido());
       return;
     }
-    const o = e.target.closest("[data-obs-item]");
-    if (o) (ajustes[o.dataset.obsItem] ||= { sem: [], obs: "" }).obs = o.value; // guarda sem redesenhar (não perde o foco)
   });
   camada.addEventListener("click", async (e) => {
     if (e.target === camada || e.target.closest("[data-fechar]")) return camada.remove();
@@ -401,22 +425,18 @@ function abrirLancamento(mesa) {
     const q = e.target.closest("[data-q]");
     if (q) {
       const id = Number(q.dataset.id);
-      pedido[id] = Math.max(0, (pedido[id] || 0) + Number(q.dataset.q));
+      if (Number(q.dataset.q) > 0) P.juntar(linhas, { id, qtd: 1 });
+      else P.mudarQtd(linhas, linhaSimples(id), -1);
       return render();
     }
-    const aj = e.target.closest("[data-ajustar]");
-    if (aj) { const id = Number(aj.dataset.ajustar); ajustando = ajustando === id ? null : id; return render(); }
-    const tirar = e.target.closest("[data-tirar]");
-    if (tirar) {
-      const id = Number(tirar.dataset.tirar);
-      const a = (ajustes[id] ||= { sem: [], obs: "" });
-      const ing = tirar.dataset.ing;
-      a.sem = a.sem.includes(ing) ? a.sem.filter((x) => x !== ing) : [...a.sem, ing];
-      return render();
-    }
+    const lq = e.target.closest("[data-linha-qtd]");
+    if (lq) { const [j, passo] = lq.dataset.linhaQtd.split(",").map(Number); P.mudarQtd(linhas, j, passo); return render(); }
+    const pers = e.target.closest("[data-personalizar]");
+    if (pers) return personalizar({ id: Number(pers.dataset.personalizar) });
+    const ed = e.target.closest("[data-editar-linha]");
+    if (ed) return personalizar({ indice: Number(ed.dataset.editarLinha) });
     if (e.target.closest("[data-enviar]")) {
-      const itens = Object.entries(pedido).filter(([, qtd]) => qtd > 0)
-        .map(([id, qtd]) => ({ id: Number(id), qtd, sem: ajustes[id]?.sem || [], obs: ajustes[id]?.obs || "" }));
+      const itens = P.paraEnviar(linhas);
       const abriu = !mesa.comanda;
       const c = await comandas.lancar(mesa.numero, itens, mesa.comanda?.nome ? {} : { nome: cliente.nome.trim(), telefone: telDigitos() });
       camada.remove();

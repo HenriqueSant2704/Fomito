@@ -64,9 +64,9 @@ Fomito.totalItens = (itens) =>
 
 /* ---------- Janelas no estilo do sistema (no lugar de prompt, alert e confirm) ----------
    Fomito.dialogo({ titulo, texto, topo, campos: [{ id, rotulo, valor, tipo, placeholder, obrigatorio, ajuda }],
-                    confirmar, cancelar, perigo, aoDigitar(valores, camada) }, aoAbrir(camada))
+                    confirmar, cancelar, perigo, aoDigitar(valores, camada), foco }, aoAbrir(camada))
    → Promise com os valores { id: valor } (ou true sem campos), ou null se cancelou. */
-Fomito.dialogo = ({ titulo, texto = "", topo = "", campos = [], confirmar = "Confirmar", cancelar = "Cancelar", perigo = false, aoDigitar } = {}, aoAbrir) =>
+Fomito.dialogo = ({ titulo, texto = "", topo = "", campos = [], confirmar = "Confirmar", cancelar = "Cancelar", perigo = false, aoDigitar, foco = true } = {}, aoAbrir) =>
   new Promise((resolver) => {
     const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
     const camada = document.createElement("div");
@@ -109,7 +109,8 @@ Fomito.dialogo = ({ titulo, texto = "", topo = "", campos = [], confirmar = "Con
       if (erro) { const el = form.querySelector(".form-erro"); el.textContent = erro; el.hidden = false; return; }
       fechar(campos.length ? v : true);
     });
-    (form.querySelector("[data-campo-dialogo]") || form.querySelector("[type=submit]")).focus();
+    /* foco: false → não abre o teclado do celular sozinho (ex.: personalizar item no garçom) */
+    if (foco) (form.querySelector("[data-campo-dialogo]") || form.querySelector("[type=submit]")).focus();
   });
 
 /** Pergunta sim/não. Ex.: if (!(await Fomito.confirmar("Cancelar pedido?", "...", "Cancelar pedido"))) return; */
