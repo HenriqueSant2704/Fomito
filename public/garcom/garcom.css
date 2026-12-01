@@ -150,12 +150,10 @@ body { background: var(--fundo); min-height: 100vh; }
 /* Avisos já ativados neste aparelho */
 .avisos-ok { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--raio-md); background: var(--verde-claro); color: var(--verde-escuro); font-size: 12.5px; font-weight: 500; }
 
-/* Lançar itens: tirar ingrediente e observação por produto */
-.ajuste-item { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; margin: -4px 0 6px; border-radius: var(--raio-md); background: var(--superficie-2); }
-.ingredientes-garcom { display: flex; flex-wrap: wrap; gap: 6px; }
-.ingrediente-garcom { padding: 5px 10px; border-radius: var(--raio-pill); border: 1px solid var(--borda); background: var(--superficie); font: inherit; font-size: 12.5px; cursor: pointer; }
-.ingrediente-garcom.removido { text-decoration: line-through; color: var(--vermelho-escuro); background: #FEF2F2; border-color: #FCA5A5; }
-.ajuste-resumo { color: var(--vermelho-escuro); }
+/* Lançar itens: os lanches personalizados aparecem embaixo do produto (item 16 de 01/12) */
+.lancar__produto .link .ic { width: 14px; height: 14px; vertical-align: -2px; }
+.lancar__personalizado { display: flex; align-items: flex-start; gap: 10px; margin: -2px 0 8px 56px; padding: 8px 10px; border-radius: var(--raio-md); background: var(--roxo-claro, #F3EFFB); }
+.lancar__personalizado .ajustes { margin-top: 2px; }
 
 /* Celular: a comanda ocupa a tela visível de verdade (sem a barra do navegador) e
    os botões Lançar / Fechar conta ficam acima da barra de gestos do iPhone */

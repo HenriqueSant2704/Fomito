@@ -377,8 +377,8 @@ function renderDashboard() {
   renderGrafico();
 }
 
-/* Tipo do pedido sempre explícito, com cor e ícone próprios (não confunde com quem lançou):
-   Entrega · Bairro (azul), Retirada no balcão (âmbar), Comer no local (verde-petróleo). */
+/* Tipo do pedido sempre explícito, com ícone próprio (não confunde com quem lançou):
+   Entrega · Rua, Retirada no balcão, Comer no local. Sem etiqueta e sem cor (item 15). */
 const TIPOS_PEDIDO = {
   entrega: { nome: "Entrega", icone: "entrega" },
   retirada: { nome: "Retirada no balcão", icone: "loja" },
