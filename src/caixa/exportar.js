@@ -194,4 +194,4 @@ async function pdf(q, usuario) {
   return { nome: nomeArquivo(e, 'pdf'), conteudo: html };
 }
 
-module.exports = { csv, pdf, montar, LIMITE };
+module.exports = { csv, pdf, montar, LIMITE, celula, numero, esc, horaBR, dataBR, PERIODOS };

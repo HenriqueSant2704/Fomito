@@ -182,4 +182,4 @@ async function revisar(id, corpo, usuario) {
   });
 }
 
-module.exports = { listar, detalhe, revisar };
+module.exports = { listar, detalhe, revisar, RESUMO, daLinha, mesesTravados };

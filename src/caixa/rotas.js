@@ -68,6 +68,23 @@ r.get('/travas/:mes', admin, ok((req) => travas.historicoMes(req.params.mes)));
 r.post('/travas', admin, ok((req) => travas.travar(req.body || {}, req.usuario)));
 r.post('/travas/:mes/destravar', admin, ok((req) => travas.destravar(req.params.mes, req.body || {}, req.usuario)));
 
+/* Relatórios (fase 5): fluxo por categoria, fluxo diário, saldo numa data, sessões, formas e descontos. Só o administrador. */
+const relatorios = require('./relatorios');
+const relExportar = require('./relatorios-exportar');
+r.get('/relatorios/:tipo/exportar', admin, async (req, res, next) => {
+  try {
+    const formato = req.query.formato === 'pdf' ? 'pdf' : 'csv';
+    const arq = await relExportar[formato](req.params.tipo, req.query, req.usuario);
+    res.set('Cache-Control', 'no-store');
+    if (formato === 'csv') {
+      res.set('Content-Disposition', `attachment; filename="${arq.nome}"`);
+      return res.type('text/csv; charset=utf-8').send(arq.conteudo);
+    }
+    res.type('html').send(arq.conteudo);
+  } catch (err) { next(err); }
+});
+r.get('/relatorios/:tipo', admin, ok((req) => relatorios.gerar(req.params.tipo, req.query, req.usuario)));
+
 /* Conferência: o saldo guardado de cada caixa bate com a soma dos movimentos? (lista vazia = tudo certo) */
 r.get('/conferir', admin, ok(async () => ({ diferencas: await mov.conferir() })));
 

@@ -13,6 +13,8 @@
 //   migracao.js   → os caixas do dia de antes viram sessões e movimentos (roda uma vez)
 //   revisao.js    → Fechamentos: gaveta e bolsas de cada dia e a revisão da diferença com versões (fase 3)
 //   travas.js     → trava do mês: nada com data num mês travado entra, sai ou muda (fase 3)
+//   anexos.js, exportar.js → comprovantes e exportar o extrato em CSV/PDF (fase 4)
+//   relatorios.js, relatorios-exportar.js → relatórios de fluxo e exportação deles (fase 5)
 async function preparar() {
   await require('./contas').preparar();
   /* A migração não pode impedir o sistema de subir: se falhar, avisa no terminal e o caixa novo segue do zero */

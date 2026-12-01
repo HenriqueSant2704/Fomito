@@ -1,0 +1,310 @@
+// Relatórios do caixa novo (fase 5, seção 10 do plano do Lucas). Só o administrador.
+//
+// Todos com: período (hoje, ontem, mês atual, mês anterior, datas escolhidas), caixas (um, vários ou todos)
+// e "Ignorar repasses" MARCADO por padrão (ignorarRepasses=0 desmarca).
+//   categorias → 10.1 fluxo realizado por categoria, visão diária (colunas = dias) ou mensal (colunas = meses)
+//   diario     → 10.2 fluxo diário: entradas, saídas, resultado e saldo no fim de cada dia (gráfico na tela)
+//   saldos     → 10.3 saldo de cada caixa numa data e o total
+//   sessoes    → 10.4 sessões e fechamentos: esperado, contado, diferença, revisões; sobras e faltas por pessoa
+//   formas     → 10.5 entradas por forma de pagamento
+//   descontos  → descontos e valores a mais dados nas vendas (item 20), com o motivo
+//
+// A conta sempre fecha (critério 12): saldo inicial + entradas − saídas (+ repasses) = saldo final.
+//   • O saldo NUNCA muda com "Ignorar repasses" (critério 6): ele é a soma de todos os movimentos ativos.
+//   • Com todos os caixas, os repasses somam zero (saem de um, entram no outro).
+//   • Com só alguns caixas e repasses escondidos, o que entrou ou saiu por repasse aparece numa linha
+//     própria ("Repasses entre caixas") para a conta continuar fechando.
+const db = require('../db');
+const { falhar } = require('../util');
+const { dia, diaValido, somarDias, periodo } = require('./dinheiro');
+const { TIPOS } = require('./contas');
+const revisao = require('./revisao');
+
+const MAX_DIAS = 93;       // visão diária: até 3 meses de colunas
+const MAX_DIAS_DIARIO = 400;
+const MAX_MESES = 36;
+const FORMAS = { dinheiro: 'Dinheiro', pix: 'Pix', debito: 'Cartão de débito', credito: 'Cartão de crédito', vale: 'Vale', app: 'App de delivery' };
+const ORIGENS = { manual: 'Lançamentos sem forma', venda: 'Vendas sem forma', repasse: 'Repasses entre caixas', ajuste_abertura: 'Ajustes na abertura', ajuste_fechamento: 'Sobras no fechamento', saldo_inicial: 'Saldo inicial', estorno: 'Estornos' };
+
+const lista = (v) => String(v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+const mesDe = (d) => d.slice(0, 7);
+const proximoMes = (m) => { const [a, mm] = m.split('-').map(Number); return mm === 12 ? `${a + 1}-01` : `${a}-${String(mm + 1).padStart(2, '0')}`; };
+const ultimoDiaDoMes = (m) => somarDias(`${proximoMes(m)}-01`, -1);
+
+function exigirAdmin(u) {
+  if (u?.perfil !== 'admin') falhar(403, 'Só o administrador vê os relatórios do caixa.');
+}
+
+/** Filtro comum: caixas, período e "Ignorar repasses" (marcado se não vier nada) */
+async function filtro(q, usuario, { comPeriodo = true } = {}) {
+  exigirAdmin(usuario);
+  const { rows: contas } = await db.query('SELECT id, nome, tipo, papel, ativo, controla_sessao, saldo FROM caixa_contas ORDER BY ativo DESC, ordem, nome');
+  const ids = contas.map((k) => k.id);
+  const pedidos = lista(q.caixas).map(Number).filter(Number.isInteger);
+  if (pedidos.some((id) => !ids.includes(id))) falhar(400, 'Um dos caixas escolhidos não existe.');
+  const caixas = pedidos.length ? pedidos : ids;
+  const todos = !pedidos.length || ids.every((id) => pedidos.includes(id));
+  const ignorarRepasses = !(q.ignorarRepasses === '0' || q.ignorarRepasses === false || q.ignorarRepasses === 'false');
+  return { contas, caixas, todos, ignorarRepasses, periodo: comPeriodo ? periodo({ periodo: q.periodo || 'mes', de: q.de, ate: q.ate }) : null };
+}
+
+/** Saldo dos caixas escolhidos no FIM do dia d (todos os movimentos ativos com data ≤ d, repasses inclusive) */
+async function saldoAte(caixas, d, c = db) {
+  const { rows: [x] } = await c.query(
+    `SELECT COALESCE(sum(CASE WHEN direcao = 'entrada' THEN valor ELSE -valor END), 0) AS s
+     FROM caixa_movimentos WHERE caixa = ANY($1::int[]) AND status = 'ativo' AND data <= $2`, [caixas, d]);
+  return Number(x.s);
+}
+
+/** Colunas do período: um por dia ou um por mês */
+function colunasDo(p, visao) {
+  const cols = [];
+  if (visao === 'mes') {
+    for (let m = mesDe(p.de); m <= mesDe(p.ate); m = proximoMes(m)) {
+      cols.push({ id: m, de: m === mesDe(p.de) ? p.de : `${m}-01`, ate: m === mesDe(p.ate) ? p.ate : ultimoDiaDoMes(m) });
+      if (cols.length > MAX_MESES) falhar(400, `Escolha no máximo ${MAX_MESES} meses.`);
+    }
+  } else {
+    for (let d = p.de; d <= p.ate; d = somarDias(d, 1)) {
+      cols.push({ id: d, de: d, ate: d });
+      if (cols.length > MAX_DIAS_DIARIO) falhar(400, 'Período longo demais para ver dia a dia. Use a visão mensal.');
+    }
+  }
+  return cols;
+}
+
+/**
+ * Soma dos movimentos ATIVOS do período por coluna (dia ou mês), direção, categoria e se é repasse.
+ * É a base do fluxo por categoria e do fluxo diário.
+ */
+async function somas(f, visao) {
+  const chave = visao === 'mes' ? "to_char(m.data, 'YYYY-MM')" : 'm.data::text';
+  const { rows } = await db.query(`
+    SELECT ${chave} AS col, m.direcao, m.categoria, (m.origem = 'repasse') AS repasse, sum(m.valor) AS valor, count(*) AS qtd
+    FROM caixa_movimentos m
+    WHERE m.caixa = ANY($1::int[]) AND m.status = 'ativo' AND m.data BETWEEN $2 AND $3
+    GROUP BY 1, 2, 3, 4`, [f.caixas, f.periodo.de, f.periodo.ate]);
+  return rows.map((x) => ({ col: x.col, direcao: x.direcao, categoria: x.categoria, repasse: x.repasse, valor: Number(x.valor), qtd: Number(x.qtd) }));
+}
+
+/** Saldo no começo e no fim de cada coluna (o fim de uma é o começo da próxima) */
+function saldosDasColunas(saldoInicial, cols, linhas) {
+  let s = saldoInicial;
+  return cols.map((col) => {
+    const inicio = s;
+    for (const l of linhas) if (l.col === col.id) s += (l.direcao === 'entrada' ? 1 : -1) * l.valor;
+    return { inicio, fim: s };
+  });
+}
+
+/* ---------- 10.1 Fluxo de caixa realizado por categoria ---------- */
+async function categorias(q, usuario) {
+  const f = await filtro(q, usuario);
+  const visao = q.visao === 'mes' ? 'mes' : 'dia';
+  const cols = colunasDo(f.periodo, visao);
+  if (visao === 'dia' && cols.length > MAX_DIAS) falhar(400, `A visão diária mostra até ${MAX_DIAS} dias. Para um período maior, use a visão mensal.`);
+  const linhas = await somas(f, visao);
+  const saldoInicial = await saldoAte(f.caixas, somarDias(f.periodo.de, -1));
+  const saldos = saldosDasColunas(saldoInicial, cols, linhas);
+  const { rows: cats } = await db.query('SELECT id, grupo, nome, ordem FROM caixa_categorias');
+  const cat = Object.fromEntries(cats.map((k) => [k.id, k]));
+  const idx = Object.fromEntries(cols.map((c, i) => [c.id, i]));
+  const vazio = () => cols.map(() => 0);
+
+  /* Repasses escondidos: viram uma linha só (o que entrou − o que saiu por repasse), fora de entradas e saídas */
+  const repasses = { valores: vazio(), total: 0 };
+  const lado = (direcao) => {
+    const grupos = new Map();
+    for (const l of linhas.filter((x) => x.direcao === direcao)) {
+      if (l.repasse && f.ignorarRepasses) {
+        repasses.valores[idx[l.col]] += (direcao === 'entrada' ? 1 : -1) * l.valor;
+        continue;
+      }
+      const k = cat[l.categoria] || { id: 0, grupo: 'Outros', nome: 'Sem categoria', ordem: 9999 };
+      if (!grupos.has(k.grupo)) grupos.set(k.grupo, { grupo: k.grupo, ordem: k.ordem, categorias: new Map() });
+      const g = grupos.get(k.grupo);
+      g.ordem = Math.min(g.ordem, k.ordem);
+      if (!g.categorias.has(k.id)) g.categorias.set(k.id, { id: k.id || null, nome: k.nome, ordem: k.ordem, valores: vazio(), qtd: 0 });
+      const linha = g.categorias.get(k.id);
+      linha.valores[idx[l.col]] += l.valor;
+      linha.qtd += l.qtd;
+    }
+    const lista = [...grupos.values()].sort((a, b) => a.ordem - b.ordem).map((g) => {
+      const categorias = [...g.categorias.values()].sort((a, b) => a.ordem - b.ordem)
+        .map(({ ordem, ...k }) => ({ ...k, total: k.valores.reduce((s, v) => s + v, 0) }));
+      const valores = cols.map((_, i) => categorias.reduce((s, k) => s + k.valores[i], 0));
+      return { grupo: g.grupo, valores, total: valores.reduce((s, v) => s + v, 0), categorias };
+    });
+    const valores = cols.map((_, i) => lista.reduce((s, g) => s + g.valores[i], 0));
+    return { grupos: lista, valores, total: valores.reduce((s, v) => s + v, 0) };
+  };
+  const entradas = lado('entrada');
+  const saidas = lado('saida');
+  repasses.total = repasses.valores.reduce((s, v) => s + v, 0);
+  const resultado = cols.map((_, i) => entradas.valores[i] - saidas.valores[i]);
+  return {
+    tipo: 'categorias', visao, periodo: f.periodo, caixas: f.caixas, todos: f.todos, ignorarRepasses: f.ignorarRepasses,
+    colunas: cols.map((c, i) => ({ ...c, saldoInicial: saldos[i].inicio, saldoFinal: saldos[i].fim })),
+    saldoInicial, entradas, saidas,
+    repasses: f.ignorarRepasses ? repasses : null,
+    resultado: { valores: resultado, total: entradas.total - saidas.total },
+    saldoFinal: saldos.length ? saldos[saldos.length - 1].fim : saldoInicial,
+  };
+}
+
+/* ---------- 10.2 Fluxo diário ---------- */
+async function diario(q, usuario) {
+  const f = await filtro(q, usuario);
+  const cols = colunasDo(f.periodo, 'dia');
+  const linhas = await somas(f, 'dia');
+  const saldoInicial = await saldoAte(f.caixas, somarDias(f.periodo.de, -1));
+  const saldos = saldosDasColunas(saldoInicial, cols, linhas);
+  const dias = cols.map((c, i) => {
+    const doDia = linhas.filter((l) => l.col === c.id);
+    const soma = (dir, rep) => doDia.filter((l) => l.direcao === dir && (rep === undefined || l.repasse === rep)).reduce((s, l) => s + l.valor, 0);
+    const entradas = f.ignorarRepasses ? soma('entrada', false) : soma('entrada');
+    const saidas = f.ignorarRepasses ? soma('saida', false) : soma('saida');
+    const repasses = f.ignorarRepasses ? soma('entrada', true) - soma('saida', true) : 0;
+    const qtd = doDia.filter((l) => !(f.ignorarRepasses && l.repasse)).reduce((s, l) => s + l.qtd, 0);
+    return { data: c.id, entradas, saidas, repasses, resultado: entradas - saidas, saldoInicial: saldos[i].inicio, saldoFinal: saldos[i].fim, qtd };
+  });
+  const total = (k) => dias.reduce((s, d) => s + d[k], 0);
+  const saldoFinal = saldos.length ? saldos[saldos.length - 1].fim : saldoInicial;
+  const menor = dias.reduce((a, d) => (!a || d.saldoFinal < a.saldoFinal ? d : a), null);
+  const maior = dias.reduce((a, d) => (!a || d.saldoFinal > a.saldoFinal ? d : a), null);
+  return {
+    tipo: 'diario', periodo: f.periodo, caixas: f.caixas, todos: f.todos, ignorarRepasses: f.ignorarRepasses, dias,
+    saldoInicial, saldoFinal,
+    totais: { entradas: total('entradas'), saidas: total('saidas'), repasses: total('repasses'), resultado: total('resultado') },
+    menor: menor && { data: menor.data, saldo: menor.saldoFinal }, maior: maior && { data: maior.data, saldo: maior.saldoFinal },
+  };
+}
+
+/* ---------- 10.3 Saldo por caixa numa data ---------- */
+async function saldos(q, usuario) {
+  const f = await filtro(q, usuario, { comPeriodo: false });
+  const hoje = dia();
+  const data = q.data || hoje;
+  if (!diaValido(data)) falhar(400, 'Escolha a data.');
+  if (data > hoje) falhar(400, 'A data não pode ser no futuro.');
+  const { rows } = await db.query(`
+    SELECT caixa,
+      COALESCE(sum(CASE WHEN direcao = 'entrada' THEN valor ELSE -valor END) FILTER (WHERE data <= $2), 0) AS na_data,
+      count(*) FILTER (WHERE data <= $2) AS qtd, max(data) FILTER (WHERE data <= $2)::text AS ultimo
+    FROM caixa_movimentos WHERE caixa = ANY($1::int[]) AND status = 'ativo' GROUP BY caixa`, [f.caixas, data]);
+  const porCaixa = Object.fromEntries(rows.map((x) => [x.caixa, x]));
+  const caixas = f.contas.filter((k) => f.caixas.includes(k.id)).map((k) => {
+    const x = porCaixa[k.id];
+    return {
+      id: k.id, nome: k.nome, tipo: k.tipo, tipoNome: TIPOS[k.tipo] || k.tipo, papel: k.papel, ativo: k.ativo,
+      saldo: Number(x?.na_data || 0), saldoAgora: Number(k.saldo), movimentos: Number(x?.qtd || 0), ultimo: x?.ultimo || null,
+    };
+  /* Caixa desativado só aparece se teve movimento até a data */
+  }).filter((k) => k.ativo || k.movimentos);
+  return {
+    tipo: 'saldos', data, caixas: f.caixas, todos: f.todos, lista: caixas,
+    total: caixas.reduce((s, k) => s + k.saldo, 0), totalAgora: caixas.reduce((s, k) => s + k.saldoAgora, 0),
+  };
+}
+
+/* ---------- 10.4 Sessões e fechamentos ---------- */
+/* Quem responde pela diferença: na bolsa, o dono dela; na gaveta, quem fechou (contou) */
+const operadorDe = (s) => (s.papel === 'bolsa' ? s.pessoa : s.fechadaPor || s.abertaPor) || 'Sem nome';
+
+async function sessoes(q, usuario) {
+  const f = await filtro(q, usuario);
+  const travados = await revisao.mesesTravados();
+  const { rows } = await db.query(`${revisao.RESUMO}
+    WHERE s.caixa = ANY($1::int[])
+      AND COALESCE(s.dados->>'dia', to_char(s.aberta_em AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD')) BETWEEN $2 AND $3
+    GROUP BY s.id, k.id ORDER BY s.aberta_em DESC LIMIT 2000`, [f.caixas, f.periodo.de, f.periodo.ate]);
+  const lista = rows.map((x) => revisao.daLinha(x, travados))
+    /* Bolsa fechada sozinha sem nada dentro não conta */
+    .filter((s) => !(s.sozinha && !s.qtd && !s.diferenca))
+    .map((s) => ({
+      id: s.id, caixa: s.caixa, caixaNome: s.caixaNome, papel: s.papel, dia: s.dia || null, aberta: s.aberta, operador: operadorDe(s),
+      abertaEm: s.abertaEm, abertaPor: s.abertaPor, fechadaEm: s.fechadaEm, fechadaPor: s.fechadaPor,
+      abriuCom: s.abriuCom, diferencaAbertura: s.diferencaAbertura, entrou: s.entrou, saiu: s.saiu,
+      esperado: s.esperado, contado: s.contado, diferenca: s.diferenca, motivo: s.motivo,
+      revisoes: s.revisoes.length, contadoOriginal: s.contadoOriginal, mesTravado: s.mesTravado,
+    }));
+  const fechadas = lista.filter((s) => !s.aberta);
+  const somar = (arr) => ({
+    sessoes: arr.length,
+    comDiferenca: arr.filter((s) => s.diferenca).length,
+    sobras: arr.reduce((t, s) => t + Math.max(0, s.diferenca || 0), 0),
+    faltas: arr.reduce((t, s) => t + Math.max(0, -(s.diferenca || 0)), 0),
+    revisadas: arr.filter((s) => s.revisoes).length,
+  });
+  const comResultado = (t) => ({ ...t, resultado: t.sobras - t.faltas });
+  const nomes = [...new Set(fechadas.map((s) => s.operador))];
+  const porOperador = nomes.map((nome) => ({ operador: nome, ...comResultado(somar(fechadas.filter((s) => s.operador === nome))) }))
+    .sort((a, b) => a.resultado - b.resultado || b.sessoes - a.sessoes);
+  return {
+    tipo: 'sessoes', periodo: f.periodo, caixas: f.caixas, todos: f.todos, lista,
+    abertas: lista.length - fechadas.length, totais: comResultado(somar(fechadas)), porOperador,
+  };
+}
+
+/* ---------- 10.5 Entradas por forma de pagamento ---------- */
+async function formas(q, usuario) {
+  const f = await filtro(q, usuario);
+  const { rows } = await db.query(`
+    SELECT m.forma, m.origem, sum(m.valor) AS valor, count(*) AS qtd
+    FROM caixa_movimentos m
+    WHERE m.caixa = ANY($1::int[]) AND m.status = 'ativo' AND m.direcao = 'entrada' AND m.data BETWEEN $2 AND $3
+      ${f.ignorarRepasses ? "AND m.origem <> 'repasse'" : ''}
+    GROUP BY 1, 2`, [f.caixas, f.periodo.de, f.periodo.ate]);
+  const total = rows.reduce((s, x) => s + Number(x.valor), 0);
+  const formasLista = Object.keys(FORMAS).map((id) => {
+    const r = rows.filter((x) => x.forma === id);
+    return { forma: id, nome: FORMAS[id], valor: r.reduce((s, x) => s + Number(x.valor), 0), qtd: r.reduce((s, x) => s + Number(x.qtd), 0) };
+  }).filter((x) => x.valor);
+  /* O que entrou sem forma (ajustes, saldo inicial, repasses): aparece à parte, por origem, para o total bater */
+  const semForma = Object.keys(ORIGENS).map((o) => {
+    const r = rows.filter((x) => !FORMAS[x.forma] && x.origem === o);
+    return { origem: o, nome: ORIGENS[o], valor: r.reduce((s, x) => s + Number(x.valor), 0), qtd: r.reduce((s, x) => s + Number(x.qtd), 0) };
+  }).filter((x) => x.valor);
+  const pct = (v) => (total ? Math.round((v / total) * 1000) / 10 : 0);
+  return {
+    tipo: 'formas', periodo: f.periodo, caixas: f.caixas, todos: f.todos, ignorarRepasses: f.ignorarRepasses,
+    formas: formasLista.map((x) => ({ ...x, pct: pct(x.valor) })),
+    semForma: semForma.map((x) => ({ ...x, pct: pct(x.valor) })),
+    totalFormas: formasLista.reduce((s, x) => s + x.valor, 0), total,
+  };
+}
+
+/* ---------- Descontos e valores a mais (item 20) ---------- */
+async function descontos(q, usuario) {
+  const f = await filtro(q, usuario);
+  /* Um pagamento pode virar dois movimentos (lanche e taxa de entrega): conta uma vez só */
+  const { rows } = await db.query(`
+    SELECT DISTINCT ON (m.detalhes->>'turno', m.detalhes->>'ref') m.id, m.data::text AS data, m.criado_em, m.caixa, k.nome AS caixa_nome,
+      m.forma, m.descricao, m.pedido, m.comanda, m.usuario, m.detalhes->'ajuste' AS ajuste
+    FROM caixa_movimentos m JOIN caixa_contas k ON k.id = m.caixa
+    WHERE m.caixa = ANY($1::int[]) AND m.status = 'ativo' AND m.origem = 'venda' AND m.data BETWEEN $2 AND $3 AND m.detalhes ? 'ajuste'
+    ORDER BY m.detalhes->>'turno', m.detalhes->>'ref', m.id`, [f.caixas, f.periodo.de, f.periodo.ate]);
+  const c = (v) => Math.round(Number(v || 0) * 100);
+  const lista = rows.map((x) => ({
+    id: Number(x.id), data: x.data, criadoEm: new Date(x.criado_em).getTime(), caixa: x.caixa, caixaNome: x.caixa_nome, forma: x.forma,
+    descricao: x.descricao, pedido: x.pedido, comanda: x.comanda, usuario: x.usuario,
+    total: c(x.ajuste?.total), diferenca: c(x.ajuste?.diferenca), motivo: x.ajuste?.motivo || '',
+  })).map((x) => ({ ...x, cobrado: x.total + x.diferenca })).filter((x) => x.diferenca)
+    .sort((a, b) => b.criadoEm - a.criadoEm);
+  const desc = lista.filter((x) => x.diferenca < 0), mais = lista.filter((x) => x.diferenca > 0);
+  return {
+    tipo: 'descontos', periodo: f.periodo, caixas: f.caixas, todos: f.todos, lista,
+    totais: {
+      descontos: desc.reduce((s, x) => s - x.diferenca, 0), qtdDescontos: desc.length,
+      aMais: mais.reduce((s, x) => s + x.diferenca, 0), qtdAMais: mais.length,
+    },
+  };
+}
+
+const RELATORIOS = { categorias, diario, saldos, sessoes, formas, descontos };
+function gerar(tipo, q, usuario) {
+  if (!RELATORIOS[tipo]) falhar(404, 'Relatório não encontrado.');
+  return RELATORIOS[tipo](q, usuario);
+}
+
+module.exports = { ...RELATORIOS, gerar, saldoAte, FORMAS, ORIGENS, MAX_DIAS };
