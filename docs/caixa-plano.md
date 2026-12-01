@@ -144,3 +144,8 @@ Cada lugar que guarda dinheiro é um **caixa com saldo próprio** (gaveta, cofre
 - (fase 3) Revisar fechamento ficou só para o **administrador**. O atendente vê as revisões mas não revisa. Quer liberar para o atendente?
 - (fase 3) Só dá para travar mês que **já acabou**. A trava é manual (não trava sozinho no dia 5, por exemplo). Quer uma trava automática?
 - (fase 3) Revisão que deixaria a gaveta negativa é recusada (ex.: a sobra já foi levada ao cofre). Aí é preciso cancelar antes o repasse. Ok assim?
+
+## Página Fechamentos reorganizada (01/12, pedido do Miguel)
+
+- Servidor: `GET /api/caixa/fechamentos?periodo=7dias|30dias|mes|mes_anterior|personalizado&de=&ate=` (padrão 30 dias, sem a lista de movimentos) e `GET /api/financeiro/sessoes` aceita o mesmo período (dia da loja). `periodo()` ganhou `7dias` e `30dias`. Teste: `test/fechamentos-lista.test.js`.
+- Tela (`public/painel/fechamentos.js`, seção 6): filtros no padrão de Movimentações (período; resultado Bateu / Com diferença / Faltou / Sobrou; onde conferiu gaveta / maquininha / bolsas; quem fechou; bolsa de; dia da semana; diferença a partir de R$; ordenar; buscar; marcas: correção de pagamento, revisado, observação, desconto, maquininha não conferida, dias juntos, mês travado). Números do topo (fechamentos, vendido, faltas e sobras clicáveis, resultado), lista uma linha por dia com faixa vermelha (faltou) ou amarela (sobrou), meses separados, CSV da lista filtrada. Trava do mês foi para o fim da página. O filtro fica lembrado por pessoa no navegador.

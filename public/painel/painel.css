@@ -1375,3 +1375,62 @@ a.fin-anexo:hover { border-color: var(--roxo); }
   .rel-fluxo thead th:first-child, .rel-fluxo tbody th { min-width: 150px; }
   .rel-exportar { margin-left: 0; }
 }
+
+/* ==========================================================================
+   FECHAMENTOS (fechamentos.js): filtros, números do topo e a lista
+   ========================================================================== */
+.fech-filtros .chip-forma { display: inline-flex; align-items: center; gap: 6px; }
+.fech-ponto { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.fech-ponto--bateu { background: var(--verde); }
+.fech-ponto--diferenca { background: var(--roxo-medio); }
+.fech-ponto--faltou { background: var(--vermelho); }
+.fech-ponto--sobrou { background: #EAB308; }
+.chip-forma.ativo .fech-ponto { box-shadow: 0 0 0 2px rgba(255, 255, 255, .85); }
+.fech-filtro--valor .input { min-width: 150px; width: 150px; }
+.fech-filtro--busca { flex: 1 1 220px; }
+.fech-busca { position: relative; }
+.fech-busca .ic { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--texto-fraco); pointer-events: none; }
+.fech-busca .input { padding-left: 36px; width: 100%; min-width: 0; }
+
+.fech-kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.fech-kpis .kpi { gap: 6px; }
+.fech-kpis .kpi__valor { font-size: 24px; }
+.fech-kpis .rel-kpi--saida .kpi__valor { color: var(--vermelho-escuro); }
+.fech-kpis .rel-kpi--entrada .kpi__valor { color: var(--verde-escuro); }
+.fech-kpi { font: inherit; text-align: left; cursor: pointer; transition: box-shadow var(--transicao), transform var(--transicao); }
+.fech-kpi .kpi__rotulo .ic { opacity: 0; transition: opacity var(--transicao); }
+.fech-kpi:hover { box-shadow: var(--sombra-md); transform: translateY(-1px); }
+.fech-kpi:hover .kpi__rotulo .ic, .fech-kpi--ativo .kpi__rotulo .ic { opacity: 1; }
+.fech-kpi--ativo.rel-kpi--saida { box-shadow: 0 0 0 3px var(--vermelho-claro); border-color: var(--vermelho); }
+.fech-kpi--ativo.rel-kpi--entrada { box-shadow: 0 0 0 3px var(--verde-claro); border-color: var(--verde); }
+
+.fech-tabela td { vertical-align: middle; padding-top: 12px; padding-bottom: 12px; }
+.fech-tabela tbody tr.fechamento-linha td:first-child { box-shadow: inset 3px 0 0 transparent; }
+.fech-tabela tbody tr.fech-linha--faltou td:first-child { box-shadow: inset 3px 0 0 var(--vermelho); }
+.fech-tabela tbody tr.fech-linha--sobrou td:first-child { box-shadow: inset 3px 0 0 #EAB308; }
+.fech-tabela th .fraco { font-weight: 400; text-transform: none; letter-spacing: 0; }
+.fech-dia, .fech-conf, .fech-quem { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
+.fech-dia .forte { white-space: nowrap; }
+.fech-conf .pequeno { white-space: nowrap; }
+.fech-de { color: var(--texto-fraco); font-weight: 400; }
+.fech-sub { display: block; white-space: nowrap; }
+.fech-bolsas { display: flex; flex-direction: column; gap: 4px; }
+.fech-bolsa { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
+.fech-bolsa__nome { display: inline-flex; align-items: center; gap: 5px; color: var(--texto-suave); }
+.fech-bolsa__nome .ic { color: var(--texto-fraco); }
+.fech-ok { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--verde-claro); color: var(--verde-escuro); }
+.fech-ok .ic { width: 12px; height: 12px; }
+.fech-quem .avatar-mini { width: 26px; height: 26px; font-size: 10.5px; }
+.fech-obs { display: flex; align-items: flex-start; gap: 4px; max-width: 280px; font-style: italic; }
+.fech-obs .ic { flex: none; margin-top: 2px; }
+.fech-obs span { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.fech-mes-linha td { background: var(--superficie-2); font-size: 13px; padding-top: 9px; padding-bottom: 9px; }
+.fech-mes-linha:hover td { background: var(--superficie-2); }
+.fech-vazio { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 36px 12px; text-align: center; }
+.fech-vazio__icone { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--roxo-claro); color: var(--roxo); margin-bottom: 4px; }
+.fech-vazio .btn { margin-top: 8px; }
+
+@media (max-width: 1180px) { .fech-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .fech-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+[data-fech-resultado-area] { display: flex; flex-direction: column; gap: 20px; }
+.fech-dia .num { white-space: nowrap; }

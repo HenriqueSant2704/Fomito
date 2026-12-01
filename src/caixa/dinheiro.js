@@ -40,6 +40,8 @@ function periodo({ periodo: nome, de, ate } = {}, agora = new Date()) {
   const primeiro = (ano, mes) => `${ano}-${String(mes).padStart(2, '0')}-01`;
   switch (nome) {
     case 'ontem': { const o = somarDias(hoje, -1); return { de: o, ate: o, nome }; }
+    case '7dias': return { de: somarDias(hoje, -6), ate: hoje, nome };
+    case '30dias': return { de: somarDias(hoje, -29), ate: hoje, nome };
     case 'mes': return { de: primeiro(a, m), ate: hoje, nome };
     case 'mes_anterior': {
       const [aa, mm] = m === 1 ? [a - 1, 12] : [a, m - 1];

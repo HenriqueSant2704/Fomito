@@ -12,7 +12,7 @@ const { montarComprovante } = require('./comprovante-convenio');
 const estoque = require('./estoque');
 /* Caixa novo (fase 2): o dinheiro mora em src/caixa/. O caixa do dia daqui vira o TURNO (abre e fecha o dia). */
 const ponte = require('./caixa/ponte');
-const { reais: emReais } = require('./caixa/dinheiro');
+const { reais: emReais, periodo: periodoCaixa, FUSO } = require('./caixa/dinheiro');
 
 const mesaTexto = (n) => `Mesa ${String(n).padStart(2, '0')}`;
 
@@ -383,6 +383,19 @@ async function corrigirMovimento(id, novo, { motivo }, por) {
  * Entram os pedidos e as mesas do período em que o caixa ficou aberto e também os
  * que foram pagos nele (ex.: pedido feito antes de abrir o caixa).
  */
+/**
+ * Página Fechamentos: os caixas do dia já fechados num período (padrão: últimos 30 dias), mais novos primeiro.
+ * Vai sem a lista de movimentos (a tela só precisa dos totais; o dia inteiro vem de fechamentoCompleto).
+ */
+async function listarFechamentos(q = {}) {
+  const p = periodoCaixa({ periodo: q.periodo || '30dias', de: q.de, ate: q.ate });
+  const { rows } = await db.query(`
+    SELECT id, dados - 'movimentos' AS dados FROM caixas
+    WHERE NOT aberto AND COALESCE(dados->>'dia', to_char(aberto_em AT TIME ZONE '${FUSO}', 'YYYY-MM-DD')) BETWEEN $1 AND $2
+    ORDER BY fechado_em DESC LIMIT 1000`, [p.de, p.ate]);
+  return { periodo: p, fechamentos: rows.map((x) => ({ ...x.dados, id: x.id })) };
+}
+
 async function fechamentoCompleto(id) {
   if (!Number.isInteger(id)) falhar(404, 'Fechamento não encontrado.');
   const { rows } = await db.query('SELECT id, dados, aberto_em, fechado_em FROM caixas WHERE id = $1 AND NOT aberto', [id]);
@@ -1474,7 +1487,7 @@ async function enviarExtratoConvenio(telefone, textoExtrato) {
 }
 
 module.exports = {
-  fechamentoCompleto,
+  fechamentoCompleto, listarFechamentos,
   definirConvenio, listarConvenios, extratoConvenio, receberConvenio, enviarExtratoConvenio, estornarConvenio, enviarComprovanteConvenio, textoComprovanteConvenio,
   mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe,
   abrirCaixa, juntarCaixa, movimentoCaixa, vendaRapida, desfazerVendaRapida, corrigirMovimento, redividirComanda, fecharCaixa, trocoBolsa, fecharBolsa,

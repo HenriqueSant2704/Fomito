@@ -60,7 +60,7 @@ const titulos = {
   pedidos: ["Pedidos", "Acompanhe e avance os pedidos em tempo real."],
   caixa: ["Caixa do dia", "Quanto abriu, o que entrou e saiu, quanto deveria ter na gaveta e o fechamento do dia."],
   movimentacoes: ["Movimentações", "Tudo o que entrou e saiu de cada caixa, com filtros, totais e o saldo."],
-  fechamentos: ["Fechamentos", "Os caixas já fechados: quanto vendeu e se bateu. Toque num dia para ver tudo dele."],
+  fechamentos: ["Fechamentos", "Os caixas já fechados: o que vendeu, o que foi contado e se bateu. Filtre o que não bateu e toque num dia para ver tudo dele."],
   relatorios: ["Relatórios do caixa", "Fluxo de caixa por categoria e dia a dia, saldo de cada caixa numa data, sobras e faltas, formas de pagamento e descontos."],
   contas: ["Caixas e contas", "Onde fica o dinheiro da loja (gaveta, cofre, banco, maquininha), o saldo de cada um e as categorias."],
   comandas: ["Comandas", "Mesas abertas pelo QR Code ou pelo garçom, contas fechadas e os QR Codes das mesas."],

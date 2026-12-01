@@ -68,35 +68,8 @@ function renderCaixa() {
 function renderFechamentos() {
   const secao = $('[data-secao="fechamentos"].secao');
   if (diaCaixa) { secao.innerHTML = paginaDia(); return; }
-  /* Fase 3: o dinheiro de cada dia vem das sessões da gaveta no caixa novo (fechamentos.js) */
-  if (fech.sessoes === null) carregarFechamentos();
-  const { fechamentos } = Fomito.caixa.estado();
-  secao.innerHTML = `
-    ${cartaoTravas()}
-    <div class="card painel-card">
-      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Fechamentos anteriores</h3><span class="pequeno suave">Quanto abriu, quanto vendeu e se bateu. Toque num dia para ver tudo dele${ehAdmin ? " e revisar a diferença" : ""}.</span></div></div>
-      ${fech.erro ? `<p class="form-erro">${escDia(fech.erro)}</p>` : ""}
-      <div class="tabela-rolagem">
-        <table class="tabela tabela--fechamentos">
-          <thead><tr><th>Dia</th><th class="dir">Total de vendas<br><span class="fraco">todas as formas</span></th><th>Dinheiro na gaveta</th><th>Maquininha do caixa</th><th class="dir">Pix<br><span class="fraco">só registro</span></th><th>Fechado por</th><th></th></tr></thead>
-          <tbody>
-            ${fechamentos.map((f) => {
-              const sg = sessaoDoTurno(f.id);
-              return `
-              <tr class="linha-clicavel fechamento-linha" data-ver-dia="${f.id}" title="Ver tudo deste dia">
-                <td><span class="forte" style="text-transform:capitalize">${dataCaixa(f.abertoEm)}</span>${f.dias?.length > 1 ? `<br>${tagDiasJuntos(f)}` : ""}<br><span class="num pequeno suave">${horaCaixa(f.abertoEm)} – ${new Date(f.fechadoEm).toDateString() !== new Date(f.abertoEm).toDateString() ? `${dataCaixa(f.fechadoEm)} ` : ""}${horaCaixa(f.fechadoEm)}</span>${sg?.mesTravado ? `<br>${tagTravado(sg)}` : ""}</td>
-                <td class="dir num forte">${moeda(f.vendas)}${f.rapidas?.qtd ? `<br><span class="pequeno fraco" style="font-weight:400">+ vendas rápidas ${moeda(f.rapidas.total)}</span>` : ""}</td>
-                <td>${sg ? colunaGavetaFech(sg) : linhaConferida(f.esperado, f.contado, "na gaveta")}</td>
-                <td>${f.cartao ? linhaConferida(f.cartao.esperado.credito + f.cartao.esperado.debito, f.cartao.contado.credito + f.cartao.contado.debito, "no extrato") : `<span class="pequeno fraco">Não conferida</span>`}</td>
-                <td class="dir num suave">${moeda(f.pix ?? f.porForma?.pix ?? 0)}</td>
-                <td class="suave">${f.fechadoPor || f.por}${f.correcoes ? `<br><span class="tag tag--amarelo">${f.correcoes} ${f.correcoes > 1 ? "correções" : "correção"}</span>` : ""}${f.obs ? `<div class="pequeno fraco">“${escDia(f.obs)}”</div>` : ""}</td>
-                <td class="dir"><span class="ver-dia">Ver o dia ${icone("seta", "ic--sm")}</span></td>
-              </tr>`;
-            }).join("") || `<tr><td colspan="7" class="suave" style="text-align:center;padding:24px">Nenhum fechamento ainda.</td></tr>`}
-          </tbody>
-        </table>
-      </div>
-    </div>`;
+  /* A lista com os filtros, os números do topo e a trava do mês ficam no fechamentos.js */
+  secao.innerHTML = paginaFechamentos();
 }
 
 /* Redesenha a subpágina do caixa que estiver aberta (Caixa do dia ou Fechamentos) */

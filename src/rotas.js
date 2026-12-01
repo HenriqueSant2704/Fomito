@@ -382,6 +382,7 @@ r.post('/caixa/motoboy/fechar', balcao, ok((req) => s.fecharBolsa({ ...req.body,
 r.post('/caixa/garcom', balcao, ok((req) => s.trocoBolsa({ ...req.body, tipo: 'garcom' }, nome(req))));
 r.post('/caixa/garcom/fechar', balcao, ok((req) => s.fecharBolsa({ ...req.body, tipo: 'garcom' }, nome(req))));
 /* Fechamentos anteriores: a página completa de um dia (caixa, bolsas, pedidos e mesas) */
+r.get('/caixa/fechamentos', balcao, ok((req) => s.listarFechamentos(req.query)));
 r.get('/caixa/fechamentos/:id', balcao, ok((req) => s.fechamentoCompleto(Number(req.params.id))));
 r.post('/caixa/fechar', balcao, ok((req) => s.fecharCaixa(req.body, nome(req))));
 

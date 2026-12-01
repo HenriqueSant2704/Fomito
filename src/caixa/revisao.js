@@ -12,7 +12,7 @@
 //     fora de qualquer sessão, com referência à sessão original (detalhes.sessaoOriginal).
 const db = require('../db');
 const { falhar, texto } = require('../util');
-const { centavos, reais, dia } = require('./dinheiro');
+const { centavos, reais, dia, periodo, FUSO } = require('./dinheiro');
 const { auditar, historico } = require('./auditoria');
 const mov = require('./movimentos');
 const categorias = require('./categorias');
@@ -68,7 +68,14 @@ async function listar(q = {}, usuario) {
   const params = [];
   let onde = "k.papel = 'gaveta' AND NOT s.aberta";
   if (q.turno != null && q.turno !== '') { params.push(String(Number(q.turno))); onde += ` AND s.dados->>'turno' = $${params.length}`; }
-  const limite = Math.min(Number(q.limite) || 120, 500);
+  /* Página Fechamentos: só os do período (o dia da loja; sem ele, o dia em que fechou) */
+  const comPeriodo = !!(q.periodo || q.de || q.ate);
+  if (comPeriodo) {
+    const p = periodo(q);
+    params.push(p.de, p.ate);
+    onde += ` AND COALESCE(s.dados->>'dia', to_char(s.fechada_em AT TIME ZONE '${FUSO}', 'YYYY-MM-DD')) BETWEEN $${params.length - 1} AND $${params.length}`;
+  }
+  const limite = Math.min(Number(q.limite) || (comPeriodo ? 1000 : 120), 1000);
   const { rows } = await db.query(`${RESUMO} WHERE ${onde} GROUP BY s.id, k.id ORDER BY s.fechada_em DESC LIMIT ${limite}`, params);
   const gavetas = rows.map((x) => daLinha(x, travados));
   if (!gavetas.length) return { fechamentos: [], travados: [...travados] };
