@@ -1536,14 +1536,10 @@ function renderLoja() {
   $("#localLoja").href = mapa || "#";
   $("#enderecoLoja").textContent = loja.endereco || "";
   $("#taxaLoja").textContent = loja.taxaEntrega > 0 ? `Entrega ${moeda(loja.taxaEntrega)}` : "Frete grátis";
-  $("#rodapeNome").textContent = marca.nome;
-  $("#rodapeHorario").textContent = funcionamento;
   /* Contato da loja: telefone (toca e liga) e "Chamar no WhatsApp" */
   const contato = contatoDaLoja();
   $("#contatoLoja").hidden = !contato;
   $("#contatoLoja").innerHTML = contato ? botoesContato(contato, `Olá, ${marca.nome}! Vim pelo cardápio digital.`) : "";
-  $("#rodapeTelefone").hidden = !contato;
-  if (contato) { $("#rodapeTelefone").href = contato.ligar; $("#rodapeTelefone").innerHTML = `${icone("telefone", "ic--sm")}${contato.texto}`; }
   renderNotaLoja();
   atualizarStatusAberto();
 }
