@@ -52,20 +52,21 @@ const FORMAS_FIN = { dinheiro: "Dinheiro", pix: "Pix", debito: "Débito", credit
 const ORIGENS_FIN = { manual: "Lançamento", venda: "Venda", repasse: "Repasse", ajuste_abertura: "Ajuste na abertura", ajuste_fechamento: "Ajuste no fechamento", saldo_inicial: "Saldo inicial", estorno: "Estorno" };
 const PERIODOS_FIN = [["hoje", "Hoje"], ["ontem", "Ontem"], ["mes", "Mês atual"], ["mes_anterior", "Mês anterior"], ["personalizado", "Escolher datas"]];
 const ICONE_CAIXA = { dinheiro_fisico: "dinheiro", conta_bancaria: "conta", carteira_digital: "cartao", app_delivery: "externo", entregador: "entrega", outro: "moeda" };
-/* O que cada caixa do sistema recebe (as vendas passam a entrar sozinhas na fase 2) */
+/* O que cada caixa do sistema recebe (as vendas entram sozinhas desde a fase 2) */
 const PAPEL_TEXTO = {
   gaveta: "Dinheiro do balcão, das mesas e da venda rápida",
   cofre: "O que sai da gaveta para guardar e o troco que volta para ela",
   banco: "Todo Pix e os depósitos",
   maquininha: "Crédito e débito, até a operadora pagar no banco",
   bolsa: "O troco que a pessoa leva e o dinheiro que ela recebe",
+  historico: "Pix, cartão e o dinheiro que saiu da gaveta antes da troca para o caixa novo",
 };
 
 const finContas = () => fin.contas?.contas || [];
 const finConta = (id) => finContas().find((k) => k.id === Number(id));
 const finCategoria = (id) => (fin.categorias || []).find((k) => k.id === Number(id));
 const iconeConta = (k) => (k.papel === "cofre" ? "cadeado" : ICONE_CAIXA[k.tipo] || "moeda");
-/* Caixa que abre e fecha e ainda está fechado: não recebe lançamento (na fase 1, a gaveta ainda é o Caixa do dia) */
+/* Caixa que abre e fecha e está fechado: não recebe lançamento (a gaveta abre junto com o Caixa do dia) */
 const contaFechada = (k) => k.controlaSessao && !k.sessaoAberta;
 
 async function carregarBaseFin(forcar = false) {
@@ -207,6 +208,7 @@ function desenharMovimentacoes() {
           <span class="pequeno suave">${e ? `${e.itens.length}${e.mais ? "+" : ""} ${e.itens.length === 1 ? "movimento" : "movimentos"}${conta ? ` · saldo agora ${moedaC(conta.saldo)}` : ""} · toque numa linha para ver o detalhe` : ""}</span>
         </div>
         ${podeLancar ? `<div class="linha" style="gap:8px;flex-wrap:wrap">
+          ${ehAdmin ? `<button class="btn btn--contorno btn--sm" data-lancar-mov="repasse">${icone("seta", "ic--sm")} Repasse</button>` : ""}
           <button class="btn btn--contorno btn--sm" data-lancar-mov="entrada">${icone("mais", "ic--sm")} Lançar entrada</button>
           <button class="btn btn--primario btn--sm" data-lancar-mov="saida">${icone("menos", "ic--sm")} Lançar saída</button>
         </div>` : ""}
@@ -251,7 +253,7 @@ function cartaoConta(k) {
       </div>
       <div class="pilha" style="gap:2px"><span class="pequeno fraco">Saldo agora</span><span class="fin-conta__saldo num ${negativo ? "valor-saida" : ""}">${moedaC(k.saldo)}</span></div>
       ${k.papel ? `<p class="pequeno suave">${PAPEL_TEXTO[k.papel] || ""}</p>` : k.obs ? `<p class="pequeno suave">${finEsc(k.obs)}</p>` : ""}
-      ${k.papel === "gaveta" && !k.sessaoAberta ? `<p class="pequeno fin-aviso">${icone("info", "ic--sm")}<span>Por enquanto, o dinheiro da gaveta continua no Caixa do dia. Ele passa para este controle na próxima etapa.</span></p>` : ""}
+      ${k.controlaSessao && !k.sessaoAberta ? `<p class="pequeno fin-aviso">${icone("info", "ic--sm")}<span>Fechado agora. ${k.papel === "gaveta" ? "Abre junto com o Caixa do dia." : "Abre no Caixa do dia, em Bolsas."}</span></p>` : ""}
       ${tags ? `<div class="linha" style="gap:6px;flex-wrap:wrap">${tags}</div>` : ""}
       <div class="linha fin-conta__acoes">
         <button class="btn btn--contorno btn--sm" data-extrato-conta="${k.id}">${icone("relogio", "ic--sm")} Ver extrato</button>
@@ -338,11 +340,11 @@ const opcoesCategorias = (direcao, atual) => {
 };
 
 /** Lançar entrada ou saída num caixa (despesa, receita avulsa) */
-function janelaLancarMov(direcao) {
+function janelaLancarMov(direcao, preferido = null) {
   const entrada = direcao === "entrada";
   const contas = finContas().filter((k) => k.ativo && !contaFechada(k));
   if (!contas.length) return toast("Nenhum caixa disponível para lançar agora.", "info");
-  const escolhido = finConta(filtroMov().caixas);
+  const escolhido = finConta(preferido ?? filtroMov().caixas);
   const padrao = contas.includes(escolhido) ? escolhido : contas[0];
   const chave = crypto.randomUUID ? crypto.randomUUID() : `j${Date.now()}${Math.random()}`; // clique duplo não lança duas vezes
   const fechadas = finContas().filter((k) => k.ativo && contaFechada(k));
@@ -352,7 +354,7 @@ function janelaLancarMov(direcao) {
       <div class="campo"><label for="finCaixa">Caixa <span class="obrigatorio">*</span></label><select id="finCaixa" class="input">${contas.map((k) => `<option value="${k.id}" ${k === padrao ? "selected" : ""}>${finEsc(k.nome)} · ${moedaC(k.saldo)}</option>`).join("")}</select></div>
       <div class="campo"><label for="finValor">Valor <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="finValor" class="input" inputmode="decimal" placeholder="0,00"></div></div>
     </div>
-    ${fechadas.length ? `<p class="pequeno fraco">${fechadas.map((k) => finEsc(k.nome)).join(", ")} ainda não ${fechadas.length > 1 ? "aparecem" : "aparece"} aqui: o dinheiro da gaveta continua no Caixa do dia por enquanto.</p>` : ""}
+    ${fechadas.length ? `<p class="pequeno fraco">${fechadas.map((k) => finEsc(k.nome)).join(", ")} ${fechadas.length > 1 ? "estão fechados" : "está fechado"}: abre e fecha no Caixa do dia.</p>` : ""}
     <div class="campo"><label for="finCategoria">Categoria <span class="obrigatorio">*</span></label><select id="finCategoria" class="input"><option value="">Escolha</option>${opcoesCategorias(direcao)}</select></div>
     <div class="form-grade">
       <div class="campo"><label for="finForma">Forma</label><select id="finForma" class="input"><option value="">Não informar</option>${Object.entries(FORMAS_FIN).map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></div>
@@ -369,6 +371,50 @@ function janelaLancarMov(direcao) {
     if ($("#finData", c)) corpo.data = $("#finData", c).value || diaHoje();
     await Fomito.api("POST", "/financeiro/movimentos", corpo);
     toast(`${entrada ? "Entrada" : "Saída"} de ${moedaC(valor)} lançada em ${conta.nome}`, "check");
+  });
+}
+
+/** Caixa do dia → "Lançar despesa": saída já com a gaveta escolhida (ex.: gás, embalagem, motoboy) */
+async function lancarDespesaNaGaveta() {
+  await carregarBaseFin(true);
+  if (fin.erro) return toast(fin.erro, "info");
+  janelaLancarMov("saida", finContas().find((k) => k.papel === "gaveta")?.id);
+}
+
+/** Caixa do dia → "Ver todas": Movimentações de hoje, todos os caixas */
+function verMovimentacoesDoDia() {
+  /* O dia do caixa aberto (de madrugada ainda é o da noite anterior; juntado, são dois dias) */
+  const dias = (Fomito.caixa.estado()?.aberto?.dias || []).slice().sort();
+  const de = dias[0], ate = dias[dias.length - 1];
+  const doCaixa = de && !(de === diaHoje() && ate === diaHoje()) ? { periodo: "personalizado", de, ate } : { periodo: "hoje" };
+  Object.assign(filtroMov(), { ...FILTRO_MOV_PADRAO, ...doCaixa });
+  lembrarFiltroMov();
+  fin.extrato = null;
+  abrirSecao("movimentacoes");
+}
+
+/** Repasse entre caixas (só o administrador): depósito do cofre no banco, maquininha que caiu no banco... */
+function janelaRepasse() {
+  const contas = finContas().filter((k) => k.ativo && !contaFechada(k));
+  if (contas.length < 2) return toast("Precisa de dois caixas abertos para repassar.", "info");
+  const chave = crypto.randomUUID ? crypto.randomUUID() : `r${Date.now()}${Math.random()}`;
+  const op = (sel) => contas.map((k) => `<option value="${k.id}" ${k.id === sel ? "selected" : ""}>${finEsc(k.nome)} · ${moedaC(k.saldo)}</option>`).join("");
+  const cofre = contas.find((k) => k.papel === "cofre"), banco = contas.find((k) => k.papel === "banco");
+  janelaFin("Repasse entre caixas", `
+    <p class="suave pequeno">Dinheiro que muda de lugar (ex.: depósito do cofre no banco). Não é receita nem despesa: sai de um caixa e entra no outro, juntos.</p>
+    <div class="form-grade">
+      <div class="campo"><label for="repOrigem">De <span class="obrigatorio">*</span></label><select id="repOrigem" class="input">${op((cofre || contas[0]).id)}</select></div>
+      <div class="campo"><label for="repDestino">Para <span class="obrigatorio">*</span></label><select id="repDestino" class="input">${op((banco || contas[1]).id)}</select></div>
+    </div>
+    <div class="campo"><label for="repValor">Valor <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="repValor" class="input" inputmode="decimal" placeholder="0,00"></div></div>
+    <div class="campo"><label for="repDesc">Descrição</label><input id="repDesc" class="input" maxlength="200" placeholder="Ex.: depósito no banco"></div>
+    <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} Fazer repasse</button>`,
+  async (c, erro) => {
+    const valor = lerCentavos($("#repValor", c).value);
+    if (!(valor > 0)) return erro("Informe o valor.");
+    if ($("#repOrigem", c).value === $("#repDestino", c).value) return erro("Escolha caixas diferentes.");
+    await Fomito.api("POST", "/financeiro/repasses", { origem: Number($("#repOrigem", c).value), destino: Number($("#repDestino", c).value), valor, descricao: $("#repDesc", c).value, chave });
+    toast(`Repasse de ${moedaC(valor)} feito`, "check");
   });
 }
 
@@ -523,7 +569,7 @@ document.addEventListener("click", (e) => {
   if (direcao) return mudarFiltroMov({ direcao: direcao.dataset.direcaoMov });
   if (alvo("[data-limpar-mov]")) return mudarFiltroMov({ ...FILTRO_MOV_PADRAO });
   const lancar = alvo("[data-lancar-mov]");
-  if (lancar) return janelaLancarMov(lancar.dataset.lancarMov);
+  if (lancar) return lancar.dataset.lancarMov === "repasse" ? janelaRepasse() : janelaLancarMov(lancar.dataset.lancarMov);
   const ver = alvo("[data-ver-mov]");
   if (ver) return janelaDetalheMov(ver.dataset.verMov);
   const aba = alvo("[data-aba-contas]");

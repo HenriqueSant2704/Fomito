@@ -280,6 +280,10 @@ async function resumoDoDia(c = db, { dias = [diaHoje()], atendente = false } = {
       abriuCom: Number(ab.contado ?? 0), esperadoAbertura: Number(ab.esperado ?? 0), diferencaAbertura: Number(ab.diferenca ?? 0), motivoAbertura: ab.motivo || '',
       entrou: t.entrou, saiu: t.saiu };
   }
+  /* O último fechamento da gaveta (para a tela de caixa fechado) */
+  const { rows: [ug] } = g.conta ? await c.query(`SELECT fechada_em, fechada_por, contado, esperado, diferenca FROM caixa_sessoes
+    WHERE caixa = $1 AND NOT aberta ORDER BY fechada_em DESC LIMIT 1`, [g.conta.id]) : { rows: [] };
+  const ultimaGaveta = ug ? { em: new Date(ug.fechada_em).getTime(), por: ug.fechada_por, contado: Number(ug.contado), esperado: Number(ug.esperado), diferenca: Number(ug.diferenca) } : null;
   const { rows: bs } = await c.query(`
     SELECT k.id, k.nome, k.pessoa, k.pessoa_tipo, k.saldo, k.ativo, s.id AS sessao, s.aberta_em, s.dados AS sdados,
       (SELECT row_to_json(f) FROM (SELECT fechada_em, fechada_por, contado, esperado, diferenca, dados FROM caixa_sessoes x WHERE x.caixa = k.id AND NOT x.aberta ORDER BY x.fechada_em DESC LIMIT 1) f) AS ultima
@@ -288,9 +292,12 @@ async function resumoDoDia(c = db, { dias = [diaHoje()], atendente = false } = {
   const bolsas = [];
   for (const x of bs) {
     const t = x.sessao ? await sessoes.totais(c, x.sessao) : null;
+    /* Quantos recebimentos (a taxa de entrega é outro movimento do mesmo pedido: conta uma vez só) */
+    const vendas = x.sessao ? Number((await c.query(`SELECT count(DISTINCT COALESCE(detalhes->>'ref', id::text)) AS n FROM caixa_movimentos
+      WHERE sessao = $1 AND status = 'ativo' AND origem = 'venda'`, [x.sessao])).rows[0].n) : 0;
     const u = x.ultima;
     bolsas.push({ id: x.id, nome: x.nome, pessoa: x.pessoa, tipo: x.pessoa_tipo, saldo: Number(x.saldo), aberta: !!x.sessao,
-      troco: x.sessao ? Number(x.sdados?.troco || 0) : 0, entrou: t?.entrou || 0, saiu: t?.saiu || 0, qtd: t?.qtd || 0, abertaEm: x.aberta_em ? new Date(x.aberta_em).getTime() : null,
+      troco: x.sessao ? Number(x.sdados?.troco || 0) : 0, entrou: t?.entrou || 0, saiu: t?.saiu || 0, qtd: t?.qtd || 0, vendas, abertaEm: x.aberta_em ? new Date(x.aberta_em).getTime() : null,
       ultima: u ? { em: new Date(u.fechada_em).getTime(), por: u.fechada_por, contado: Number(u.contado), esperado: Number(u.esperado), diferenca: Number(u.diferenca),
         motivo: u.dados?.motivo || '', passouGaveta: Number(u.dados?.passouGaveta || 0), ficou: Number(u.dados?.ficou ?? u.contado), sozinha: !!u.dados?.sozinha } : null });
   }
@@ -304,7 +311,7 @@ async function resumoDoDia(c = db, { dias = [diaHoje()], atendente = false } = {
     SELECT ${COLS} FROM caixa_movimentos m JOIN caixa_contas k ON k.id = m.caixa LEFT JOIN caixa_categorias cat ON cat.id = m.categoria
     WHERE m.status = 'ativo' AND m.data = ANY($1::date[]) ${atendente ? 'AND k.atendente' : ''} ORDER BY m.id DESC LIMIT 5`, [dias]);
   return {
-    gaveta: { id: g.conta?.id, nome: g.conta?.nome, saldo: g.saldo, sessao: sessaoGaveta },
+    gaveta: { id: g.conta?.id, nome: g.conta?.nome, saldo: g.saldo, sessao: sessaoGaveta, ultima: ultimaGaveta },
     bolsas, hoje: { pix: Number(f.pix), cartao: Number(f.cartao), credito: Number(f.credito), debito: Number(f.debito) },
     ultimos: ult.map(linhaMov),
   };

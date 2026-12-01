@@ -34,10 +34,11 @@ window.Fomito = window.Fomito || {};
   const aberto = () => estado().aberto;
 
   /* ---------- Ações (administrador) ---------- */
-  const abrir = ({ fundo, motoboys = {}, garcons = {} }) => Fomito.acao("POST", "/caixa/abrir", { fundo, motoboys, garcons });
+  /* Fase 2: contado = o dinheiro contado na gaveta; se não bater com o que deveria ter, vai o motivo */
+  const abrir = ({ contado, motivo = "", motoboys = {}, garcons = {} }) => Fomito.acao("POST", "/caixa/abrir", { contado, motivo, motoboys, garcons });
 
-  /** Tirar dinheiro (sangria) ou colocar dinheiro (suprimento) */
-  const registrar = ({ tipo, ref, valor }) => Fomito.acao("POST", "/caixa/movimento", { tipo, ref, valor });
+  /** Levar ao cofre (sangria) ou trazer troco (suprimento). conta: outro caixa (só o administrador escolhe) */
+  const registrar = ({ tipo, ref, valor, conta = null }) => Fomito.acao("POST", "/caixa/movimento", { tipo, ref, valor, conta });
 
   /** Venda rápida (fora dos lanches) e desfazer uma lançada errado (fica riscada, com o motivo) */
   const vendaRapida = ({ descricao, valor, forma, recebido, itens = [] }) => Fomito.acao("POST", "/caixa/venda-rapida", { descricao, valor, forma, recebido, itens }); // itens: do estoque (ajuste 80)
@@ -55,13 +56,13 @@ window.Fomito = window.Fomito || {};
     .sort((a, b) => b.em - a.em);
 
   /** Fecha o caixa com o dinheiro contado na gaveta */
-  const fechar = ({ contado, credito, debito, obs = "" }) => Fomito.acao("POST", "/caixa/fechar", { contado, credito, debito, obs });
+  const fechar = ({ contado, credito, debito, obs = "", cedulas = null, levarCofre = 0 }) => Fomito.acao("POST", "/caixa/fechar", { contado, credito, debito, obs, cedulas, levarCofre });
 
   const FORMAS = { dinheiro: "Dinheiro", pix: "Pix", credito: "Cartão de crédito", debito: "Cartão de débito" };
   /* Para mostrar (o convênio não é escolhido no caixa: vem do pedido ou da comanda) */
   const FORMAS_TODAS = { ...FORMAS, convenio: "Convênio" };
   /* Nomes que aparecem na tela (simples, para qualquer um entender) */
-  const NOMES = { sangria: "Tirar dinheiro", suprimento: "Colocar dinheiro", fundo: "Dinheiro inicial" };
+  const NOMES = { sangria: "Levar ao cofre", suprimento: "Trazer troco", fundo: "Abriu com" };
 
   Fomito.caixa = { estado, aberto, abrir, registrar, vendaRapida, desfazerRapida, corrigir, correcoes, fechar, resumo, FORMAS, FORMAS_TODAS, NOMES };
 })();

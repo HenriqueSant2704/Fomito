@@ -60,7 +60,7 @@ function renderFiltros() {
   $("#resumoMesas").textContent = `${ocupadas} de ${mesas.length} mesas em atendimento`;
 }
 
-/* Garçom com bolsa própria: o que deve ter na pochete e na maquininha (confere no caixa no fim do turno) */
+/* Garçom com bolsa própria: o que tem na pochete (saldo da bolsa no caixa novo) e na maquininha (confere no caixa no fim do turno) */
 function renderMinhaBolsa() {
   const b = Fomito.estado.caixa?.bolsa;
   const el = $("#minhaBolsa");
@@ -70,7 +70,7 @@ function renderMinhaBolsa() {
     <section class="minha-bolsa">
       <div class="entre"><span class="rotulo">Sua bolsa</span><span class="tag tag--${b.pendente ? "cinza" : "verde"}">${b.pendente ? "Confira no caixa ao fim do turno" : "Conferida"}</span></div>
       <div class="minha-bolsa__numeros">
-        <div><span class="pequeno suave">${icone("dinheiro", "ic--sm")} Dinheiro</span><strong>${moeda(b.esperado)}</strong><span class="pequeno fraco">troco ${moeda(b.fundo)} + recebido ${moeda(b.dinheiro)}</span></div>
+        <div><span class="pequeno suave">${icone("dinheiro", "ic--sm")} Tem na bolsa</span><strong>${moeda(b.saldo ?? b.esperado)}</strong><span class="pequeno fraco">troco que levou + o dinheiro das mesas</span></div>
         <div><span class="pequeno suave">${icone("cartao", "ic--sm")} Maquininha</span><strong>${moeda(b.credito + b.debito)}</strong><span class="pequeno fraco">crédito ${moeda(b.credito)} · débito ${moeda(b.debito)}</span></div>
       </div>
     </section>`;

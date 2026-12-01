@@ -12,6 +12,8 @@ const { bolsasDe } = require('./regras');
 const turno = require('./turno');
 const avaliacoes = require('./avaliacoes');
 const estoque = require('./estoque');
+const ponte = require('./caixa/ponte');
+const { dia: diaCalendario } = require('./caixa/dinheiro');
 
 /* Pedidos que as telas da equipe recebem: os que ainda estão andando e os ENCERRADOS (concluídos
    ou cancelados) desde o começo do dia. Vale a hora em que o pedido foi encerrado, não a hora em
@@ -41,7 +43,12 @@ async function caixaResumido(nome, tipo = 'motoboy') {
   if (tipo === 'motoboy' && nome) r.temBolsa = !!rows[0]?.dados.motoboys?.[nome];
   /* O motoboy vê a própria bolsa: troco inicial, dinheiro recebido, troco dado e quanto deve ter */
   if (nome && rows[0]) r.bolsa = bolsasDe(rows[0].dados, tipo)[nome] || (tipo === 'motoboy' ? { fundo: 0, recebido: 0, troco: 0, dinheiro: 0, credito: 0, debito: 0, entregas: 0, esperado: 0 } : null);
-  /* Garçom com bolsa própria também vê a dele (sem bolsa, o dinheiro vai para o caixa) */
+  /* Caixa novo (fase 2): o dinheiro da bolsa é o SALDO dela (troco + o que recebeu em dinheiro), sem detalhe de troco.
+     Garçom com bolsa própria também vê a dele (sem bolsa, o dinheiro vai para o caixa). */
+  if (nome && r.bolsa) {
+    const b = await ponte.bolsaDaPessoa(tipo, nome);
+    if (b) Object.assign(r.bolsa, { saldo: b.saldo / 100, aberta: b.aberta, trocoInicial: b.troco / 100, esperado: b.saldo / 100, pendente: b.aberta, fechamento: b.aberta ? null : r.bolsa.fechamento });
+  }
   return r;
 }
 
@@ -318,6 +325,9 @@ async function estado(req, res) {
   const { rows: aberto } = await db.query('SELECT dados FROM caixas WHERE aberto');
   const { rows: fechados } = await db.query('SELECT id, dados FROM caixas WHERE NOT aberto ORDER BY fechado_em DESC LIMIT 30');
   r.caixa = { aberto: aberto[0]?.dados || null, fechamentos: fechados.map((x) => ({ ...x.dados, id: x.id })), turno: turno.situacao(aberto[0]?.dados || null) };
+  /* Caixa novo (fase 2): gaveta (abriu com, entrou, saiu, deveria ter), bolsas, Pix e cartão do dia e as últimas movimentações */
+  const diasDoTurno = aberto[0] ? (aberto[0].dados.dias?.length ? aberto[0].dados.dias : [aberto[0].dados.dia]) : [diaCalendario()];
+  r.caixa.novo = await ponte.resumoDoDia(db, { dias: diasDoTurno, atendente: u.perfil !== 'admin' });
   r.clientes = await clientesComResumo();
   const { rows: usuarios } = await db.query("SELECT nome, usuario, perfil FROM usuarios ORDER BY perfil = 'admin' DESC, nome");
   r.usuarios = usuarios;

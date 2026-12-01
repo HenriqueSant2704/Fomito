@@ -186,18 +186,14 @@ function abaFeitas() {
   if (!lista.length) return `<div class="vazio-moto"><span class="vazio-moto__icone">${icone("check", "ic--lg")}</span><strong>Nenhuma entrega finalizada hoje</strong></div>`;
   const cobradoDe = (p) => p.ajusteValor?.cobrado ?? p.total; // com desconto (item 20), vale o que foi cobrado
   const total = lista.reduce((s, p) => s + cobradoDe(p), 0);
-  /* Bolsa: troco que saiu da loja + notas que os clientes deram − troco devolvido */
-  const b = Fomito.estado.caixa?.bolsa || { fundo: 0, recebido: 0, troco: 0, esperado: 0 };
+  /* Bolsa (caixa novo): só o saldo, sem detalhe de troco. O troco que levou + o dinheiro das entregas. */
+  const b = Fomito.estado.caixa?.bolsa || { fundo: 0, esperado: 0 };
+  const saldo = b.saldo ?? b.esperado;
   return `
     <section class="acerto">
       <div class="entre"><span class="rotulo">Seu dia</span><span class="pequeno suave">${lista.length} ${lista.length > 1 ? "entregas" : "entrega"} · ${moeda(total)}</span></div>
-      <div class="bolsa">
-        <div class="entre pequeno"><span>Troco que você levou</span><span class="num">${moeda(b.fundo)}</span></div>
-        <div class="entre pequeno"><span>Notas recebidas dos clientes</span><span class="num">+ ${moeda(b.recebido)}</span></div>
-        <div class="entre pequeno"><span>Troco que você deu</span><span class="num">− ${moeda(b.troco)}</span></div>
-      </div>
       ${b.descontos || b.acrescimos ? `<span class="pequeno suave">${icone("editar", "ic--sm")} ${[b.descontos ? `Descontos que você deu: <b>${moeda(b.descontos)}</b>` : "", b.acrescimos ? `cobrado a mais: <b>${moeda(b.acrescimos)}</b>` : ""].filter(Boolean).join(" · ")}. A bolsa já conta o valor que você cobrou.</span>` : ""}
-      <div class="acerto__destaque"><div class="pilha" style="gap:0"><span class="forte">Deve ter na bolsa</span><span class="pequeno">${b.fechamento ? "Bolsa já conferida no caixa" : "Confira no caixa ao fim do turno"}</span></div><strong>${moeda(b.esperado)}</strong></div>
+      <div class="acerto__destaque"><div class="pilha" style="gap:0"><span class="forte">Tem na bolsa</span><span class="pequeno">${b.aberta === false ? "Bolsa conferida no caixa" : `Troco que levou ${moeda(b.trocoInicial ?? b.fundo ?? 0)} + o dinheiro das entregas`}</span></div><strong>${moeda(saldo)}</strong></div>
       ${(b.credito || 0) + (b.debito || 0) ? `<div class="bolsa"><div class="entre pequeno"><span>Maquininha: crédito</span><span class="num">${moeda(b.credito || 0)}</span></div><div class="entre pequeno"><span>Maquininha: débito</span><span class="num">${moeda(b.debito || 0)}</span></div><div class="entre pequeno forte"><span>Deve sair no extrato</span><span class="num">${moeda((b.credito || 0) + (b.debito || 0))}</span></div></div>` : ""}
       <span class="pequeno suave">Toque numa entrega para ver o pedido.</span>
       <div>

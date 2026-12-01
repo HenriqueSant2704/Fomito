@@ -14,6 +14,7 @@ test('caixa novo · fase 2 (a troca)', { skip: pular }, async (t) => {
   const contas = require('../src/caixa/contas');
   const sessoes = require('../src/caixa/sessoes');
   const ponte = require('../src/caixa/ponte');
+  const { dia, somarDias } = require('../src/caixa/dinheiro');
   const repasses = require('../src/caixa/repasses');
 
   const lista = async () => (await contas.listar(ADMIN)).contas;
@@ -139,8 +140,10 @@ test('caixa novo · fase 2 (a troca)', { skip: pular }, async (t) => {
 
   await t.test('critério 6: "Ignorar repasses" muda a lista e os totais, nunca o saldo', async () => {
     const g = await conta('gaveta');
-    const com = await mov.listar({ caixas: String(g.id) }, ADMIN);
-    const sem = await mov.listar({ caixas: String(g.id), ignorarRepasses: '1' }, ADMIN);
+    /* O dia do caixa pode ser o de ontem (de madrugada o turno ainda é o da noite anterior) */
+    const p = { caixas: String(g.id), periodo: 'personalizado', de: somarDias(dia(), -2), ate: dia() };
+    const com = await mov.listar(p, ADMIN);
+    const sem = await mov.listar({ ...p, ignorarRepasses: '1' }, ADMIN);
     assert.ok(sem.itens.length < com.itens.length);
     assert.notEqual(sem.totais.saidas, com.totais.saidas);
     assert.equal(await saldo('gaveta'), g.saldo);

@@ -33,7 +33,7 @@ Cada lugar que guarda dinheiro é um **caixa com saldo próprio** (gaveta, cofre
 | Fase | O que entra | Situação |
 | --- | --- | --- |
 | 1 · Base | Caixas, categorias, lançamento manual, cancelar, saldo na hora, auditoria, menu Caixa com subpáginas | **Feita no Teste (01/12)** |
-| 2 · A troca | Sessão da gaveta (abertura/fechamento com ajuste, cédulas), sangria/suprimento/repasse, vendas + mesas + venda rápida + convênio entrando sozinhos, bolsas como caixas, correção = cancelar + lançar, migração dos fechamentos antigos; sai o caixa antigo | A fazer |
+| 2 · A troca | Sessão da gaveta (abertura/fechamento com ajuste, cédulas), sangria/suprimento/repasse, vendas + mesas + venda rápida + convênio entrando sozinhos, bolsas como caixas, correção = cancelar + lançar, migração dos fechamentos antigos; sai o caixa antigo | **Feita no Teste (01/12)** |
 | 3 · Revisão | Revisar fechamento com versões; trava do mês | A fazer |
 | 4 · Movimentações completas | Exportar CSV e PDF, anexo (foto do comprovante) | A fazer (filtros e saldo já feitos na fase 1) |
 | 5 · Relatórios | Fluxo por categoria (diário/mensal), fluxo diário com gráfico, saldo por caixa numa data, sessões (sobras/faltas por pessoa), entradas por forma, descontos | A fazer |
@@ -56,19 +56,32 @@ Cada lugar que guarda dinheiro é um **caixa com saldo próprio** (gaveta, cofre
 `DATABASE_URL_TESTE=postgres://usuario:senha@localhost/fomito_teste npm test`
 (as tabelas do caixa novo são apagadas e recriadas). Cobertos na fase 1: critérios 1, 7, 8, 9, 10, 11 e o 12 no extrato, mais permissões do atendente e categorias. Faltam (fases seguintes): 2, 3, 4, 5, 6, 12 nos relatórios; 13 só vale com várias lojas no mesmo sistema.
 
-## Fase 2: por onde começar
+## Fase 2: o que foi feito
 
-Pontos do código antigo que passam a gravar no caixa novo (todos em `src/servicos.js`, usando `gravar()` dentro da mesma transação):
-- `abrirCaixa` / `fecharCaixa` / `juntarCaixa` → sessão da Gaveta (`caixa_sessoes`), ajuste de abertura/fechamento (categoria `diferenca`). `exigirCaixa` passa a olhar a sessão da gaveta.
-- `registrar()` (pagamentos de entrega, mesa e balcão) → movimento `venda` no caixa da forma: dinheiro → gaveta ou bolsa; pix → banco; crédito/débito → maquininha; convênio → nada (é a receber). Categoria pela origem (`venda_delivery`, `venda_salao`, `venda_balcao`) e a taxa de entrega à parte (`taxa_entrega`). Idempotência pelo pedido/pagamento.
-- `vendaRapida` / `desfazerVendaRapida` → `revenda`; desfazer = cancelar.
-- `movimentoCaixa` (sangria/suprimento) → repasse gaveta ↔ cofre.
-- `trocoBolsa` / `fecharBolsa` → caixa da bolsa (papel `bolsa`, `pessoa`), repasse do troco e do acerto.
-- `corrigirMovimento` / `redividirComanda` → cancelar + lançar de novo, ligados por `substitui`.
-- Convênio recebido (`receberConvenio`) → `convenio` no caixa da forma.
-- Pedido cancelado depois de pago → `estorno`.
-- Migração única dos fechamentos antigos (`caixas` fechados) para sessões + movimentos.
-- Telas: Caixa do dia novo (Abriu com, Entrou, Saiu, Deveria ter agora; bolsas em lista curta; últimas 5 movimentações), celular do motoboy/garçom só com o saldo da bolsa.
+**Ideia**: a tabela antiga `caixas` (JSON) continua sendo o TURNO e o registro das vendas (Fechamentos, notinhas, relatórios antigos leem dela). Todo dinheiro que passa por ela é espelhado no caixa novo na MESMA transação, por `ponte.espelhar()`, chamado dentro de `registrar()`. O saldo que vale agora é o do caixa novo (Gaveta, bolsas, Cofre, Banco, Maquininha).
+
+**Servidor** (`src/caixa/`):
+- `sessoes.js`: abrir/fechar a sessão de um caixa que abre e fecha (Gaveta e bolsas). Abertura: mostra o "deveria ter" (saldo), pede o contado; diferença = motivo obrigatório + `ajuste_abertura`. Fechamento igual, com `ajuste_fechamento` (depois dele o saldo = contado) e um gancho `antesDeFechar` (levar ao cofre, passar a bolsa para a gaveta). Uma sessão aberta por caixa (índice único). `dados.dia` = o dia da loja (data dos lançamentos).
+- `repasses.js`: `repassar()` = dois movimentos ligados (saída na origem, entrada no destino, categoria Repasse). `repassarTela()` (rota `POST /api/financeiro/repasses`): admin entre quaisquer caixas; atendente só gaveta ↔ cofre. Idempotente por `chave`.
+- `ponte.js` (o coração da fase 2): destino de cada pagamento (dinheiro → bolsa do motoboy/garçom com bolsa aberta, senão gaveta; pix → banco; crédito/débito → maquininha; convênio → nada, é a receber). Categoria pelo tipo (entrega = `venda_delivery` com a taxa à parte em `taxa_entrega`; comanda = `venda_salao`; balcão = `venda_balcao`; venda rápida = `revenda`; convênio recebido = `convenio`). Chave por pagamento `cx<turno>:<mov>:<versão>` (não lança duas vezes). Correção = cancela os lançamentos daquele pagamento e lança de novo (`substitui`). Bolsas: `abrirBolsa` (troco sai da gaveta por repasse), `conferirBolsa` (ajuste se não bater, "fica na bolsa" = troco que levou, o resto vai para a gaveta por repasse). `fecharGaveta` (cédulas, levar ao cofre). `resumoDoDia` alimenta a tela.
+- `migracao.js`: roda UMA vez ao subir (marco `migracao_fase2` em `caixa_marcos`). Cada caixa antigo vira sessão da gaveta (e das bolsas) com as vendas; Pix/cartão de antes e as diferenças entre um fechamento e a próxima abertura vão para o caixa "Histórico do caixa antigo" (desativado no fim). Resultado: a Gaveta começa com o último contado, Cofre/Banco/Maquininha em R$ 0,00. Se der erro, o servidor sobe mesmo assim e loga.
+- `servicos.js`: `abrirCaixa` (contado + motivo + bolsas), `fecharCaixa` (contado, cédulas, maquininha, levar ao cofre; recusa se tiver bolsa a conferir), `movimentoCaixa` (sangria/suprimento = repasse com o cofre; admin escolhe outro caixa), `trocoBolsa`, `fecharBolsa` (`fica`), `corrigirMovimento`, `redividirComanda`, `desfazerVendaRapida` e `juntarCaixa` passam pelo caixa novo. A conferência "disponível na gaveta" antiga saiu: quem manda é o saldo do caixa novo (não deixa ficar negativo).
+- `estado.js`: `caixa.novo` (resumo do dia) para admin/atendente; motoboy e garçom recebem o saldo da própria bolsa.
+- Renomear motoboy/garçom renomeia a bolsa dele.
+
+**Telas**:
+- Caixa do dia novo: status + botões (Venda rápida, Lançar despesa, Levar ao cofre, Trazer troco, Fechar), 4 números (Abriu com, Entrou, Saiu, Deveria ter agora), linha de vendas/Pix/cartão, bolsas em lista curta (A conferir / Conferida), últimas 5 movimentações (Ver todas leva a Movimentações no dia do caixa) e "Pagamentos do dia" recolhido (onde se corrige forma/valor).
+- Janelas: Abrir caixa (deveria ter × contado, bolsas marcadas com o que já têm), Troco da bolsa, Conferir bolsa (deveria ter, contado, fica, vai para a gaveta), Levar ao cofre / Trazer troco, Fechar caixa (abriu/entrou/saiu/deveria ter, contado, cédulas opcionais que preenchem o contado, maquininha, motivo, levar ao cofre agora).
+- Motoboy (aba Entregues) e garçom: só "Tem na bolsa" com o saldo.
+
+**Testes**: `test/caixa-fase2.test.js` (critérios 2, 3, 5, 6, 9, 10 + abertura, bolsas, correção e migração). `npm test` roda os arquivos um de cada vez (`--test-concurrency=1`), porque usam o mesmo banco. Prints do dia simulado: `/mnt/project-files/caixa-fase2/`.
+
+## Fase 3: por onde começar
+
+- **Revisar fechamento com versões**: a sessão fechada (`caixa_sessoes`) ganha "Revisar" (admin): muda o contado/motivo, o ajuste antigo é cancelado e entra outro (cancelar + lançar, como na correção), e cada revisão fica guardada (versão, quem, quando, por quê) em `dados.revisoes` + `caixa_auditoria`.
+- **Trava do mês**: tabela (ou `caixa_marcos`) com o mês fechado; `gravar()`, `cancelar()` e `editar()` recusam data dentro de mês travado (só admin destrava, com motivo).
+- **Fechamentos**: a página hoje lista os `caixas` antigos; passar a listar as sessões da gaveta (abriu com, entrou, saiu, deveria ter, contado, diferença, bolsas do dia) e a página do dia ler do caixa novo.
+- Lembrar: de madrugada o dia do caixa ainda é o da noite anterior (`dados.dia`). Telas que filtram "hoje" devem usar o dia do caixa.
 
 ## Pendente do Miguel (decidido pela recomendação; confirmar quando puder)
 
@@ -77,3 +90,7 @@ Pontos do código antigo que passam a gravar no caixa novo (todos em `src/servic
 - Taxa de entrega em categoria própria? O 3 Irmãos paga o motoboy por entrega (vira despesa "Entregadores e motoboys")?
 - Saldo inicial real do cofre e da conta do banco do 3 Irmãos.
 - Perfil "Gerente" separado do dono, ou o administrador basta?
+- (fase 2) O Cofre começa em R$ 0,00: "Trazer troco" é recusado até cadastrar o saldo inicial do cofre (Caixas e contas) ou levar algo ao cofre antes.
+- (fase 2) Pix e cartão de ANTES da troca ficaram no caixa "Histórico do caixa antigo" (desativado), para o Banco e a Maquininha começarem do zero. Ele ainda entra no total de "Todos os caixas" em Movimentações; esconder dali?
+- (fase 2) O dinheiro da bolsa agora VOLTA para a gaveta na conferência (fica na bolsa só o troco que levou, dá para mudar na hora). Antes ele só era "conferido".
+- (fase 2) Troco padrão da gaveta para o dia seguinte: hoje fica o que sobrar depois de "levar ao cofre". Querer um valor fixo (ex.: R$ 200) sugerido?
