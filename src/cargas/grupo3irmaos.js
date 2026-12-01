@@ -418,7 +418,7 @@ const FOTOS_V4 = {
   'espeto-cupim': UNSPLASH('1748864222743-c3f47f0fc19d'),
   'espeto-codeguim': UNSPLASH('1695089028626-454c6abf5aa6'),
   'espeto-coracao': UNSPLASH('1755438538504-97119f066871'),
-  'espeto-queijo-coalho': PEXELS(5953719),
+  'espeto-queijo-coalho': '/compartilhado/img/3irmaos/fotos/espeto-queijo-coalho.jpg',
   'espeto-pao-de-alho': PEXELS(37043987, 'pexels-photo-37043987/free-photo-of-close-up-de-paes-de-alho-recem-assados.jpeg'),
   jantinha: PEXELS(34284708),
   'skol-600': GEN.garrafa, 'antarctica-600': GEN.garrafa, 'amstel-600': GEN.garrafa, 'heineken-600': UNSPLASH('1618885472179-5e474019f2a9'),
@@ -524,4 +524,15 @@ function fotosV6(atual) {
   return { cardapio: { ...atual, produtos, cargas: [...(atual.cargas || []), MARCA_V6] } };
 }
 
-module.exports = { MARCA, MARCA_V2, MARCA_V3, MARCA_V4, MARCA_V5, MARCA_V6, montar, montarV2, montarV4, fotosV5, fotosV6, estoqueV3, corrigirRecortes, itens, categorias, adicionais };
+/* ---------- v7 (01/12): queijo coalho tostado no palito ----------
+   O Miguel mandou a foto certa do espeto de queijo coalho (dourado, no palito); a da v6 era queijo branco cru.
+   Guardada na pasta de fotos com mais resolução. Troca só se ainda é uma das fotos antigas. */
+const MARCA_V7 = 'grupo3irmaos-v7-queijo-coalho';
+function fotosV7(atual) {
+  if ((atual.cargas || []).includes(MARCA_V7) || !(atual.cargas || []).includes(MARCA_V4)) return null;
+  const antiga = (p) => (p.fotos || []).length === 1 && ['5953719', '1795704435715-2f28f72223f0'].some((id) => String(p.fotos[0].src || '').includes(id));
+  const produtos = (atual.produtos || []).map((p) => (p.nome === 'Espeto de Queijo Coalho' && antiga(p) ? { ...p, fotos: fotoSeTiver('espeto-queijo-coalho') } : p));
+  return { cardapio: { ...atual, produtos, cargas: [...(atual.cargas || []), MARCA_V7] } };
+}
+
+module.exports = { MARCA, MARCA_V2, MARCA_V3, MARCA_V4, MARCA_V5, MARCA_V6, MARCA_V7, montar, montarV2, montarV4, fotosV5, fotosV6, fotosV7, estoqueV3, corrigirRecortes, itens, categorias, adicionais };
