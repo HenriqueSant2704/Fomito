@@ -150,7 +150,7 @@ body { background: var(--fundo); min-height: 100vh; }
 /* Avisos já ativados neste aparelho */
 .avisos-ok { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--raio-md); background: var(--verde-claro); color: var(--verde-escuro); font-size: 12.5px; font-weight: 500; }
 
-/* Lançar itens: os lanches personalizados aparecem embaixo do produto (ajuste 89) */
+/* Lançar itens: os lanches personalizados aparecem embaixo do produto (item 16 de 01/12) */
 .lancar__produto .link .ic { width: 14px; height: 14px; vertical-align: -2px; }
 .lancar__personalizado { display: flex; align-items: flex-start; gap: 10px; margin: -2px 0 8px 56px; padding: 8px 10px; border-radius: var(--raio-md); background: var(--roxo-claro, #F3EFFB); }
 .lancar__personalizado .ajustes { margin-top: 2px; }

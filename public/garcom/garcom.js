@@ -320,7 +320,7 @@ function avisoPalavra(mesa, palavra, trocada = false) {
 
 /* ---------- 4. LANÇAR ITENS ---------- */
 /* Os itens são LINHAS, como a sacola do cliente (Fomito.personalizar): o − / + mexe no lanche
-   "como vem"; "Personalizar" abre a janela de tirar ingrediente, adicionais e observação (ajuste 89). */
+   "como vem"; "Personalizar" abre a janela de tirar ingrediente, adicionais e observação (item 16 de 01/12). */
 function abrirLancamento(mesa) {
   const linhas = [];               // [{ id, qtd, extras, sem, obs }]
   const P = Fomito.personalizar;

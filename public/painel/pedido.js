@@ -208,7 +208,7 @@ document.addEventListener("click", async (e) => {
 /* ---------- 2. LANÇAR PEDIDO (telefone, balcão ou mesa) ----------
    Os itens são LINHAS, como a sacola do cliente (Fomito.personalizar):
    "Adicionar" põe o produto como vem; "Personalizar" abre a janela para tirar
-   ingrediente, escolher adicionais e escrever a observação (ajuste 89). */
+   ingrediente, escolher adicionais e escrever a observação (item 16 de 01/12). */
 let novo = null; // rascunho do pedido sendo lançado
 const P = () => Fomito.personalizar;
 

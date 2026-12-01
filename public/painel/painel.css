@@ -356,7 +356,7 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
 .produto-seletor .personalizados { color: var(--roxo); font-weight: 600; }
 .produto-seletor .btn-personalizar { color: var(--texto-suave); }
 .produto-seletor .btn-personalizar:hover { color: var(--roxo); border-color: var(--roxo-medio); }
-/* Itens do pedido (ajuste 89): cada linha com o que foi mudado, preço e − / + */
+/* Itens do pedido (item 16 de 01/12): cada linha com o que foi mudado, preço e − / + */
 .itens-novo { display: flex; flex-direction: column; border: 1px solid var(--borda); border-radius: var(--raio-md); padding: 2px 12px; max-height: 260px; overflow-y: auto; }
 .item-novo { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--borda); }
 .item-novo:last-child { border-bottom: 0; }
