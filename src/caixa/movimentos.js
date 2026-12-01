@@ -7,6 +7,7 @@ const db = require('../db');
 const { falhar, texto } = require('../util');
 const { centavos, reais, dia, diaValido, periodo } = require('./dinheiro');
 const { auditar, historico } = require('./auditoria');
+const travas = require('./travas');
 
 const FORMAS = ['dinheiro', 'pix', 'debito', 'credito', 'vale', 'app'];
 const ORIGENS = ['manual', 'venda', 'repasse', 'ajuste_abertura', 'ajuste_fechamento', 'saldo_inicial', 'estorno'];
@@ -46,11 +47,13 @@ async function sessaoAberta(c, caixa) {
  * Grava um movimento já conferido no caixa TRAVADO (travarCaixa na mesma transação),
  * atualiza o saldo e registra na auditoria. Base de tudo: manual, venda, repasse e ajustes.
  */
-async function gravar(c, conta, mov, por, { livre = false } = {}) {
-  /* livre: só a migração dos fechamentos antigos (o passado já aconteceu: não confere saldo nem caixa desativado) */
+async function gravar(c, conta, mov, por, { livre = false, semSessao = false } = {}) {
+  /* livre: só a migração dos fechamentos antigos (o passado já aconteceu: não confere saldo nem caixa desativado)
+     semSessao: ajuste de revisão de um fechamento de mês travado (entra hoje, fora de qualquer sessão) */
   if (!conta.ativo && !livre) falhar(409, `O caixa ${conta.nome} está desativado.`);
+  await travas.exigirAberto(c, mov.data);
   let sessao = mov.sessao ?? null;
-  if (conta.controla_sessao && mov.origem !== 'saldo_inicial') {
+  if (conta.controla_sessao && mov.origem !== 'saldo_inicial' && !semSessao) {
     sessao = sessao || (await sessaoAberta(c, conta.id));
     if (!sessao && !livre) falhar(409, `${conta.nome} está fechado. Abra o caixa para lançar nele.`);
   }
@@ -74,6 +77,8 @@ async function gravar(c, conta, mov, por, { livre = false } = {}) {
 
 /** Desfaz o efeito de um movimento no caixa travado (cancelar). Também respeita o "não fica negativo". */
 async function estornar(c, conta, m, { por, motivo, livre = false }) {
+  const data = m.data || (await c.query('SELECT data::text AS data FROM caixa_movimentos WHERE id = $1', [m.id])).rows[0]?.data;
+  await travas.exigirAberto(c, data);
   const delta = -efeito(m);
   const saldo = Number(conta.saldo) + delta;
   if (!livre && delta < 0 && saldo < 0 && !conta.permite_negativo) {
@@ -164,6 +169,7 @@ async function editar(id, corpo, usuario) {
     const { conta, m } = await travarMovimento(c, id);
     if (m.status === 'cancelado') falhar(409, 'Esse lançamento foi cancelado.');
     if (m.origem !== 'manual') falhar(409, 'Só lançamentos manuais se editam.');
+    await travas.exigirAberto(c, m.data);
     await podeMexer(c, usuario, conta, m);
     const descricao = corpo.descricao === undefined ? m.descricao : texto(corpo.descricao, 200);
     const categoria = corpo.categoria === undefined ? m.categoria : await categoriaManual(c, corpo.categoria, m.direcao);

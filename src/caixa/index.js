@@ -11,6 +11,8 @@
 //   repasses.js   → repasse entre caixas (levar ao cofre, trazer troco, troco e acerto das bolsas)
 //   ponte.js      → a loja (pedidos, mesas, venda rápida, convênio, bolsas) lançando no caixa novo
 //   migracao.js   → os caixas do dia de antes viram sessões e movimentos (roda uma vez)
+//   revisao.js    → Fechamentos: gaveta e bolsas de cada dia e a revisão da diferença com versões (fase 3)
+//   travas.js     → trava do mês: nada com data num mês travado entra, sai ou muda (fase 3)
 async function preparar() {
   await require('./contas').preparar();
   /* A migração não pode impedir o sistema de subir: se falhar, avisa no terminal e o caixa novo segue do zero */

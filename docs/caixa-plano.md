@@ -34,7 +34,7 @@ Cada lugar que guarda dinheiro é um **caixa com saldo próprio** (gaveta, cofre
 | --- | --- | --- |
 | 1 · Base | Caixas, categorias, lançamento manual, cancelar, saldo na hora, auditoria, menu Caixa com subpáginas | **Feita no Teste (01/12)** |
 | 2 · A troca | Sessão da gaveta (abertura/fechamento com ajuste, cédulas), sangria/suprimento/repasse, vendas + mesas + venda rápida + convênio entrando sozinhos, bolsas como caixas, correção = cancelar + lançar, migração dos fechamentos antigos; sai o caixa antigo | **Feita no Teste (01/12)** |
-| 3 · Revisão | Revisar fechamento com versões; trava do mês | A fazer |
+| 3 · Revisão | Revisar fechamento com versões; trava do mês; Fechamentos lendo as sessões | **Feita no Teste (01/12)** |
 | 4 · Movimentações completas | Exportar CSV e PDF, anexo (foto do comprovante) | A fazer (filtros e saldo já feitos na fase 1) |
 | 5 · Relatórios | Fluxo por categoria (diário/mensal), fluxo diário com gráfico, saldo por caixa numa data, sessões (sobras/faltas por pessoa), entradas por forma, descontos | A fazer |
 
@@ -76,12 +76,24 @@ Cada lugar que guarda dinheiro é um **caixa com saldo próprio** (gaveta, cofre
 
 **Testes**: `test/caixa-fase2.test.js` (critérios 2, 3, 5, 6, 9, 10 + abertura, bolsas, correção e migração). `npm test` roda os arquivos um de cada vez (`--test-concurrency=1`), porque usam o mesmo banco. Prints do dia simulado: `/mnt/project-files/caixa-fase2/`.
 
-## Fase 3: por onde começar
+## Fase 3: o que foi feito
 
-- **Revisar fechamento com versões**: a sessão fechada (`caixa_sessoes`) ganha "Revisar" (admin): muda o contado/motivo, o ajuste antigo é cancelado e entra outro (cancelar + lançar, como na correção), e cada revisão fica guardada (versão, quem, quando, por quê) em `dados.revisoes` + `caixa_auditoria`.
-- **Trava do mês**: tabela (ou `caixa_marcos`) com o mês fechado; `gravar()`, `cancelar()` e `editar()` recusam data dentro de mês travado (só admin destrava, com motivo).
-- **Fechamentos**: a página hoje lista os `caixas` antigos; passar a listar as sessões da gaveta (abriu com, entrou, saiu, deveria ter, contado, diferença, bolsas do dia) e a página do dia ler do caixa novo.
-- Lembrar: de madrugada o dia do caixa ainda é o da noite anterior (`dados.dia`). Telas que filtram "hoje" devem usar o dia do caixa.
+**Servidor** (`src/caixa/`, rotas em `/api/financeiro/...`):
+- `revisao.js`: `listar` (GET `/sessoes`; `?turno=` devolve a gaveta daquele caixa do dia): cada fechamento da gaveta com abriu com, entrou, saiu (sem os ajustes e sem o que saiu depois de contar), deveria ter, contado, diferença, revisões e as bolsas conferidas enquanto ela estava aberta. `detalhe` (GET `/sessoes/:id`) com ajustes e auditoria. `revisar` (POST `/sessoes/:id/revisar`, só admin): novo `contado` (ou `diferenca`) + motivo obrigatório. Mês aberto: cancela o ajuste do fechamento e lança o certo na **data da sessão**, ligado por `substitui` (diferença zero = só cancela; não tinha = só cria). Mês travado: o passado não muda, entra um ajuste **hoje**, fora de sessão, com `detalhes.sessaoOriginal`. Cada revisão vira versão em `dados.revisoes` (antes, depois, quem, quando, motivo, ajustes) e `dados.contadoOriginal`, mais auditoria `revisar`. Recusa sessão aberta e revisão que deixaria o caixa negativo.
+- `travas.js` + tabela `caixa_meses`: `travar` (só mês que já acabou e sem caixa aberto com o dia nele), `destravar` (motivo obrigatório), `listar`, `historicoMes`. `gravar()`, `estornar()` e `editar()` (movimentos.js) chamam `exigirAberto(data)`: nada com data em mês travado entra, sai ou muda. `gravar` ganhou `semSessao` (só o ajuste de revisão de mês travado).
+
+**Telas** (`public/painel/fechamentos.js` + a lista e a página do dia em `caixa.js`; CSS no fim de `painel.css`):
+- Fechamentos: cartão **Trava do mês** (admin; travar/destravar com motivo). Na tabela, "Dinheiro na gaveta" vem da sessão do caixa novo, com selos **Revisado** e **Mês travado**.
+- Página do dia: cartão **Gaveta e bolsas** (abriu com, entrou, saiu, deveria ter, contado, resultado, motivo, o que foi ao cofre depois de contar) com **Revisar** (admin) e as versões. O topo e os números da gaveta usam a sessão (já com a revisão) e avisam quando foi revisado.
+- Janela **Revisar fechamento**: deveria ter, contado atual, novo contado com o resultado na hora, motivos rápidos, aviso de mês travado.
+
+**Testes**: `test/caixa-fase3.test.js` (critério 4 + trava do mês: 10 casos). Total: 40 passando. Prints: `/mnt/project-files/caixa-fase3/`.
+
+## Fase 4: por onde começar
+
+- **Exportar** o extrato de Movimentações (o filtro que está na tela) em **CSV** (separador `;`, valores com vírgula, para abrir no Excel) e **PDF** (página de impressão com cabeçalho da loja, período, filtros, totais e saldo inicial/final). Base: `movimentos.listar()` já devolve itens, totais e saldos; criar `GET /api/financeiro/movimentos/exportar?formato=csv|pdf&...` (o PDF pode ser HTML para imprimir, como a notinha, sem biblioteca nova).
+- **Anexo** (foto do comprovante) no lançamento manual e no repasse (seção 4 e 7: "documento/anexo opcional; configurável como obrigatório"): guardar a imagem reduzida no navegador (como as fotos do cardápio) numa tabela `caixa_anexos` (movimento, tipo, dados, quem, quando), limite de tamanho igual ao das fotos; mostrar no detalhe do movimento; opção em Caixas e contas "exigir comprovante nas saídas".
+- Lembrar: mês travado recusa tudo com data dentro dele (inclusive anexar? decidir: anexo não muda saldo, pode liberar).
 
 ## Pendente do Miguel (decidido pela recomendação; confirmar quando puder)
 
@@ -94,3 +106,6 @@ Cada lugar que guarda dinheiro é um **caixa com saldo próprio** (gaveta, cofre
 - (fase 2) Pix e cartão de ANTES da troca ficaram no caixa "Histórico do caixa antigo" (desativado), para o Banco e a Maquininha começarem do zero. Ele ainda entra no total de "Todos os caixas" em Movimentações; esconder dali?
 - (fase 2) O dinheiro da bolsa agora VOLTA para a gaveta na conferência (fica na bolsa só o troco que levou, dá para mudar na hora). Antes ele só era "conferido".
 - (fase 2) Troco padrão da gaveta para o dia seguinte: hoje fica o que sobrar depois de "levar ao cofre". Querer um valor fixo (ex.: R$ 200) sugerido?
+- (fase 3) Revisar fechamento ficou só para o **administrador**. O atendente vê as revisões mas não revisa. Quer liberar para o atendente?
+- (fase 3) Só dá para travar mês que **já acabou**. A trava é manual (não trava sozinho no dia 5, por exemplo). Quer uma trava automática?
+- (fase 3) Revisão que deixaria a gaveta negativa é recusada (ex.: a sobra já foi levada ao cofre). Aí é preciso cancelar antes o repasse. Ok assim?

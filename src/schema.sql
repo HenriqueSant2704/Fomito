@@ -360,3 +360,13 @@ CREATE TABLE IF NOT EXISTS caixa_marcos (
   em     timestamptz NOT NULL DEFAULT now(),
   dados  jsonb NOT NULL DEFAULT '{}'
 );
+
+-- CAIXA NOVO, fase 3: trava do mês. Mês travado não recebe lançamento, cancelamento, edição nem revisão
+-- com data dentro dele. Só o administrador trava e destrava (destravar pede motivo). Tudo fica na auditoria.
+CREATE TABLE IF NOT EXISTS caixa_meses (
+  mes      text PRIMARY KEY CHECK (mes ~ '^\d{4}-\d{2}$'),   -- AAAA-MM
+  travado  boolean NOT NULL DEFAULT true,
+  em       timestamptz NOT NULL DEFAULT now(),
+  por      text,
+  motivo   text
+);

@@ -1,0 +1,185 @@
+// Fechamentos do caixa novo e a REVISÃO da diferença depois do fechamento (fase 3, seção 6.4 do plano do Lucas).
+//
+// Revisar (só o administrador): achou o dinheiro, ou descobriu um erro de contagem depois de fechar.
+//   • Informa o novo contado (ou a nova diferença) e o motivo (obrigatório).
+//   • O ajuste do fechamento daquela sessão é refeito do jeito do sistema (nada se apaga):
+//       o ajuste antigo é CANCELADO e entra o novo, ligado a ele por "substitui", com a MESMA data
+//       da sessão original. Diferença virou zero: só cancela. Não tinha ajuste: só cria.
+//   • Cada revisão vira uma VERSÃO no histórico da sessão (dados.revisoes): contado e diferença de antes
+//     e de depois, quem, quando, motivo, ajuste cancelado e ajuste novo. E vai para a auditoria.
+//   • Como o saldo é a soma dos movimentos, o saldo de hoje e o dos dias seguintes se corrigem sozinhos.
+//   • Mês travado: não mexe no passado. A correção entra como um ajuste NOVO na data de hoje,
+//     fora de qualquer sessão, com referência à sessão original (detalhes.sessaoOriginal).
+const db = require('../db');
+const { falhar, texto } = require('../util');
+const { centavos, reais, dia } = require('./dinheiro');
+const { auditar, historico } = require('./auditoria');
+const mov = require('./movimentos');
+const categorias = require('./categorias');
+const travas = require('./travas');
+
+const dataCurta = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '');
+
+/* Uma sessão com o resumo: abriu com, entrou, saiu (sem os ajustes), deveria ter, contado, diferença, versões */
+const RESUMO = `
+  SELECT s.*, k.nome AS caixa_nome, k.papel, k.pessoa, k.pessoa_tipo,
+    COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada' AND m.origem NOT IN ('ajuste_abertura', 'ajuste_fechamento')), 0) AS entrou,
+    COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'saida' AND m.origem NOT IN ('ajuste_abertura', 'ajuste_fechamento')), 0) AS saiu,
+    count(m.id) FILTER (WHERE m.origem NOT IN ('ajuste_abertura', 'ajuste_fechamento')) AS qtd
+  FROM caixa_sessoes s JOIN caixa_contas k ON k.id = s.caixa
+  LEFT JOIN caixa_movimentos m ON m.sessao = s.id AND m.status = 'ativo'`;
+
+function daLinha(x, travados) {
+  const d = x.dados || {};
+  const ab = d.abertura || {};
+  /* O que saiu DEPOIS de contar (levar ao cofre, acerto da bolsa) não entra no "deveria ter" do fechamento */
+  const depois = Number(d.levouCofre || 0) + Number(d.passouGaveta || 0);
+  const diaCx = d.dia || null;
+  return {
+    id: x.id, caixa: x.caixa, caixaNome: x.caixa_nome, papel: x.papel, pessoa: x.pessoa, pessoaTipo: x.pessoa_tipo,
+    dia: diaCx, turno: d.turno ?? null, aberta: x.aberta,
+    abertaEm: new Date(x.aberta_em).getTime(), abertaPor: x.aberta_por,
+    fechadaEm: x.fechada_em ? new Date(x.fechada_em).getTime() : null, fechadaPor: x.fechada_por,
+    abriuCom: Number(ab.contado ?? 0), diferencaAbertura: Number(ab.diferenca ?? 0), motivoAbertura: ab.motivo || '',
+    entrou: Number(x.entrou), saiu: Number(x.saiu) - depois, qtd: Number(x.qtd),
+    esperado: x.esperado == null ? null : Number(x.esperado), contado: x.contado == null ? null : Number(x.contado),
+    diferenca: x.diferenca == null ? null : Number(x.diferenca), motivo: d.motivo || '',
+    levouCofre: Number(d.levouCofre || 0), passouGaveta: Number(d.passouGaveta || 0), ficou: d.ficou == null ? null : Number(d.ficou),
+    cedulas: d.cedulas || null, obs: d.obs || '', sozinha: !!d.sozinha, migrado: !!d.migrado,
+    revisoes: d.revisoes || [], contadoOriginal: d.contadoOriginal ?? null,
+    mesTravado: !!(diaCx && travados.has(diaCx.slice(0, 7))),
+  };
+}
+
+async function mesesTravados(c = db) {
+  const { rows } = await c.query('SELECT mes FROM caixa_meses WHERE travado');
+  return new Set(rows.map((x) => x.mes));
+}
+
+const exigirBalcao = (u) => { if (!['admin', 'atendente'].includes(u?.perfil)) falhar(403, 'Sem acesso aos fechamentos.'); };
+
+/**
+ * Fechamentos da gaveta (mais novos primeiro), cada um com as bolsas conferidas enquanto ela estava aberta.
+ * turno: só o fechamento daquele caixa do dia (página do dia).
+ */
+async function listar(q = {}, usuario) {
+  exigirBalcao(usuario);
+  const travados = await mesesTravados();
+  const params = [];
+  let onde = "k.papel = 'gaveta' AND NOT s.aberta";
+  if (q.turno != null && q.turno !== '') { params.push(String(Number(q.turno))); onde += ` AND s.dados->>'turno' = $${params.length}`; }
+  const limite = Math.min(Number(q.limite) || 120, 500);
+  const { rows } = await db.query(`${RESUMO} WHERE ${onde} GROUP BY s.id, k.id ORDER BY s.fechada_em DESC LIMIT ${limite}`, params);
+  const gavetas = rows.map((x) => daLinha(x, travados));
+  if (!gavetas.length) return { fechamentos: [], travados: [...travados] };
+  /* Bolsas: as sessões fechadas dentro do período em que cada gaveta ficou aberta (as vazias, fechadas sozinhas, não contam) */
+  const de = Math.min(...gavetas.map((g) => g.abertaEm)), ate = Math.max(...gavetas.map((g) => g.fechadaEm));
+  const { rows: bs } = await db.query(`${RESUMO} WHERE k.papel = 'bolsa' AND NOT s.aberta AND s.fechada_em BETWEEN $1 AND $2
+    AND NOT COALESCE((s.dados->>'sozinha')::boolean, false) GROUP BY s.id, k.id ORDER BY k.pessoa_tipo DESC, k.pessoa, s.fechada_em`,
+  [new Date(de - 1000), new Date(ate + 1000)]);
+  const bolsas = bs.map((x) => daLinha(x, travados));
+  for (const g of gavetas) g.bolsas = bolsas.filter((b) => b.fechadaEm >= g.abertaEm - 1000 && b.fechadaEm <= g.fechadaEm + 1000);
+  return { fechamentos: gavetas, travados: [...travados] };
+}
+
+/** Uma sessão (gaveta ou bolsa) com as versões, os ajustes e a auditoria */
+async function detalhe(id, usuario) {
+  exigirBalcao(usuario);
+  const n = Number(id);
+  if (!Number.isSafeInteger(n)) falhar(404, 'Fechamento não encontrado.');
+  const { rows: [x] } = await db.query(`${RESUMO} WHERE s.id = $1 GROUP BY s.id, k.id`, [n]);
+  if (!x) falhar(404, 'Fechamento não encontrado.');
+  const s = daLinha(x, await mesesTravados());
+  const { rows: ajustes } = await db.query(`
+    SELECT id, direcao, origem, valor, data::text AS data, status, descricao, cancelado, substitui, sessao
+    FROM caixa_movimentos WHERE (sessao = $1 AND origem = 'ajuste_fechamento') OR detalhes->>'sessaoOriginal' = $2 ORDER BY id`, [n, String(n)]);
+  return { ...s, ajustes: ajustes.map((a) => ({ ...a, id: Number(a.id), valor: Number(a.valor), substitui: a.substitui == null ? null : Number(a.substitui) })), historico: await historico(db, 'sessao', n) };
+}
+
+/**
+ * Revisa o fechamento de uma sessão. corpo: { contado } ou { diferenca } (centavos) e { motivo }.
+ * Só o administrador (o "gerente/admin" do Lucas).
+ */
+async function revisar(id, corpo, usuario) {
+  if (usuario?.perfil !== 'admin') falhar(403, 'Só o administrador revisa um fechamento.');
+  const por = usuario.nome || 'Administrador';
+  const motivo = texto(corpo?.motivo, 200);
+  if (!motivo) falhar(400, 'Escreva o motivo da revisão.');
+  const n = Number(id);
+  if (!Number.isSafeInteger(n)) falhar(404, 'Fechamento não encontrado.');
+
+  return db.tx(async (c) => {
+    /* Ordem das travas igual ao resto do caixa: primeiro o caixa, depois a sessão */
+    const { rows: [pre] } = await c.query('SELECT caixa FROM caixa_sessoes WHERE id = $1', [n]);
+    if (!pre) falhar(404, 'Fechamento não encontrado.');
+    const conta = await mov.travarCaixa(c, pre.caixa);
+    const { rows: [s] } = await c.query('SELECT * FROM caixa_sessoes WHERE id = $1 FOR UPDATE', [n]);
+    if (s.aberta) falhar(409, `${conta.nome} ainda está aberto: a diferença se acerta no fechamento.`);
+    const esperado = Number(s.esperado);
+    const antes = { contado: Number(s.contado), diferenca: Number(s.diferenca) };
+
+    let contado;
+    if (corpo.contado !== undefined && corpo.contado !== null && corpo.contado !== '') contado = centavos(corpo.contado, { podeZero: true });
+    else if (corpo.diferenca !== undefined && corpo.diferenca !== null && corpo.diferenca !== '') {
+      const dif = centavos(corpo.diferenca, { podeZero: true, podeNegativo: true });
+      contado = Number.isSafeInteger(dif) ? esperado + dif : NaN;
+    }
+    if (!Number.isSafeInteger(contado) || contado < 0) falhar(400, 'Informe o novo valor contado.');
+    if (contado > 100000000) falhar(400, 'Valor alto demais.');
+    const diferenca = contado - esperado;
+    if (contado === antes.contado) falhar(400, `O contado já é ${reais(contado)}: nada mudou.`);
+
+    const dados = s.dados || {};
+    const diaSessao = dados.dia || dia(new Date(s.fechada_em));
+    const travado = await travas.mesTravado(c, diaSessao);
+    const categoria = await categorias.porCodigo(c, 'diferenca');
+    const hoje = dia();
+    const versao = (dados.revisoes || []).length + 1;
+    const cancelados = [];
+    let novo = null;
+
+    if (!travado) {
+      /* Cancela o(s) ajuste(s) do fechamento desta sessão e lança o certo, na data da sessão */
+      const { rows: velhos } = await c.query(
+        `SELECT id, caixa, direcao, valor, origem, data::text AS data, sessao FROM caixa_movimentos
+         WHERE sessao = $1 AND origem = 'ajuste_fechamento' AND status = 'ativo' ORDER BY id`, [n]);
+      for (const v of velhos) {
+        try {
+          await mov.estornar(c, conta, { ...v, id: Number(v.id), valor: Number(v.valor) }, { por, motivo: `Revisão do fechamento (versão ${versao}): ${motivo}` });
+        } catch (err) {
+          if (err.status === 409 && /negativo/.test(err.message)) {
+            falhar(409, `A revisão deixaria ${conta.nome} com saldo negativo: o dinheiro dessa sobra já saiu do caixa. Cancele antes o repasse ou a saída que usou esse dinheiro.`);
+          }
+          throw err;
+        }
+        cancelados.push(Number(v.id));
+      }
+      if (diferenca) {
+        novo = await mov.gravar(c, conta, {
+          direcao: diferenca > 0 ? 'entrada' : 'saida', origem: 'ajuste_fechamento', valor: Math.abs(diferenca), data: diaSessao, categoria, sessao: n,
+          descricao: `${diferenca > 0 ? 'Sobra' : 'Falta'} no fechamento (revisado): ${motivo}`,
+          detalhes: { motivo, revisao: versao }, substitui: cancelados[0] || null,
+        }, por);
+      }
+    } else {
+      /* Mês travado: o passado fica como está; a correção entra hoje, com referência à sessão */
+      const delta = contado - antes.contado;
+      novo = await mov.gravar(c, conta, {
+        direcao: delta > 0 ? 'entrada' : 'saida', origem: 'ajuste_fechamento', valor: Math.abs(delta), data: hoje, categoria, sessao: null,
+        descricao: `Revisão do fechamento de ${dataCurta(diaSessao)} (mês travado): ${motivo}`,
+        detalhes: { motivo, revisao: versao, sessaoOriginal: String(n) },
+      }, por, { semSessao: true });
+    }
+
+    const registro = {
+      versao, em: Date.now(), por, motivo, antes, depois: { contado, diferenca },
+      ajusteCancelado: cancelados, ajusteNovo: novo?.id || null, mesTravado: travado, dataAjuste: novo ? novo.data : null,
+    };
+    const novosDados = { ...dados, revisoes: [...(dados.revisoes || []), registro], contadoOriginal: dados.contadoOriginal ?? antes.contado };
+    await c.query('UPDATE caixa_sessoes SET contado = $2, diferenca = $3, dados = $4 WHERE id = $1', [n, contado, diferenca, novosDados]);
+    await auditar(c, { por, acao: 'revisar', alvo: 'sessao', alvoId: n, antes, depois: { contado, diferenca, versao, ajusteNovo: registro.ajusteNovo, ajusteCancelado: cancelados, mesTravado: travado }, motivo });
+    return { ...registro, sessao: n, caixa: conta.nome, saldo: Number(conta.saldo) };
+  });
+}
+
+module.exports = { listar, detalhe, revisar };

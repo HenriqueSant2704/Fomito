@@ -68,24 +68,31 @@ function renderCaixa() {
 function renderFechamentos() {
   const secao = $('[data-secao="fechamentos"].secao');
   if (diaCaixa) { secao.innerHTML = paginaDia(); return; }
+  /* Fase 3: o dinheiro de cada dia vem das sessões da gaveta no caixa novo (fechamentos.js) */
+  if (fech.sessoes === null) carregarFechamentos();
   const { fechamentos } = Fomito.caixa.estado();
   secao.innerHTML = `
+    ${cartaoTravas()}
     <div class="card painel-card">
-      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Fechamentos anteriores</h3><span class="pequeno suave">Quanto abriu, quanto vendeu e se bateu. Toque num dia para ver tudo dele.</span></div></div>
+      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Fechamentos anteriores</h3><span class="pequeno suave">Quanto abriu, quanto vendeu e se bateu. Toque num dia para ver tudo dele${ehAdmin ? " e revisar a diferença" : ""}.</span></div></div>
+      ${fech.erro ? `<p class="form-erro">${escDia(fech.erro)}</p>` : ""}
       <div class="tabela-rolagem">
         <table class="tabela tabela--fechamentos">
           <thead><tr><th>Dia</th><th class="dir">Total de vendas<br><span class="fraco">todas as formas</span></th><th>Dinheiro na gaveta</th><th>Maquininha do caixa</th><th class="dir">Pix<br><span class="fraco">só registro</span></th><th>Fechado por</th><th></th></tr></thead>
           <tbody>
-            ${fechamentos.map((f) => `
+            ${fechamentos.map((f) => {
+              const sg = sessaoDoTurno(f.id);
+              return `
               <tr class="linha-clicavel fechamento-linha" data-ver-dia="${f.id}" title="Ver tudo deste dia">
-                <td><span class="forte" style="text-transform:capitalize">${dataCaixa(f.abertoEm)}</span>${f.dias?.length > 1 ? `<br>${tagDiasJuntos(f)}` : ""}<br><span class="num pequeno suave">${horaCaixa(f.abertoEm)} – ${new Date(f.fechadoEm).toDateString() !== new Date(f.abertoEm).toDateString() ? `${dataCaixa(f.fechadoEm)} ` : ""}${horaCaixa(f.fechadoEm)}</span></td>
+                <td><span class="forte" style="text-transform:capitalize">${dataCaixa(f.abertoEm)}</span>${f.dias?.length > 1 ? `<br>${tagDiasJuntos(f)}` : ""}<br><span class="num pequeno suave">${horaCaixa(f.abertoEm)} – ${new Date(f.fechadoEm).toDateString() !== new Date(f.abertoEm).toDateString() ? `${dataCaixa(f.fechadoEm)} ` : ""}${horaCaixa(f.fechadoEm)}</span>${sg?.mesTravado ? `<br>${tagTravado(sg)}` : ""}</td>
                 <td class="dir num forte">${moeda(f.vendas)}${f.rapidas?.qtd ? `<br><span class="pequeno fraco" style="font-weight:400">+ vendas rápidas ${moeda(f.rapidas.total)}</span>` : ""}</td>
-                <td>${linhaConferida(f.esperado, f.contado, "na gaveta")}</td>
+                <td>${sg ? colunaGavetaFech(sg) : linhaConferida(f.esperado, f.contado, "na gaveta")}</td>
                 <td>${f.cartao ? linhaConferida(f.cartao.esperado.credito + f.cartao.esperado.debito, f.cartao.contado.credito + f.cartao.contado.debito, "no extrato") : `<span class="pequeno fraco">Não conferida</span>`}</td>
                 <td class="dir num suave">${moeda(f.pix ?? f.porForma?.pix ?? 0)}</td>
                 <td class="suave">${f.fechadoPor || f.por}${f.correcoes ? `<br><span class="tag tag--amarelo">${f.correcoes} ${f.correcoes > 1 ? "correções" : "correção"}</span>` : ""}${f.obs ? `<div class="pequeno fraco">“${escDia(f.obs)}”</div>` : ""}</td>
                 <td class="dir"><span class="ver-dia">Ver o dia ${icone("seta", "ic--sm")}</span></td>
-              </tr>`).join("") || `<tr><td colspan="7" class="suave" style="text-align:center;padding:24px">Nenhum fechamento ainda.</td></tr>`}
+              </tr>`;
+            }).join("") || `<tr><td colspan="7" class="suave" style="text-align:center;padding:24px">Nenhum fechamento ainda.</td></tr>`}
           </tbody>
         </table>
       </div>
@@ -350,7 +357,13 @@ async function abrirDia(id) {
   filtroDia = "todos";
   renderFechamentos();
   window.scrollTo({ top: 0 });
-  try { atual.dados = await Fomito.api("GET", `/caixa/fechamentos/${id}`); } catch (err) { atual.erro = err.message; }
+  try {
+    const [dados, sessoes] = await Promise.all([
+      Fomito.api("GET", `/caixa/fechamentos/${id}`),
+      Fomito.api("GET", `/financeiro/sessoes?turno=${id}`).catch(() => ({ fechamentos: [] }))]);
+    atual.dados = dados;
+    atual.sessao = sessoes.fechamentos[0] || null; // a gaveta (e as bolsas) no caixa novo
+  } catch (err) { atual.erro = err.message; }
   if (diaCaixa === atual) renderFechamentos();
 }
 
@@ -453,8 +466,11 @@ function paginaDia() {
   const voltar = `<button class="btn btn--contorno btn--sm" data-voltar-caixa>${icone("voltar", "ic--sm")} Voltar aos fechamentos</button>`;
   if (!diaCaixa.dados) return `
     <div class="card painel-card dia-carregando">${voltar}<p class="suave">${diaCaixa.erro ? escDia(diaCaixa.erro) : "Carregando o fechamento…"}</p></div>`;
-  const { caixa: f, pedidos, comandas } = diaCaixa.dados;
-  const r = Fomito.contasCaixa.resumo(f);
+  const { caixa: f0, pedidos, comandas } = diaCaixa.dados;
+  const r = Fomito.contasCaixa.resumo(f0);
+  /* Caixa novo (fase 3): o deveria ter e o contado da gaveta vêm da sessão (já com as revisões) */
+  const sg = diaCaixa.sessao;
+  const f = sg ? { ...f0, esperado: sg.esperado / 100, contado: sg.contado / 100 } : f0;
   const todasBolsas = [...Object.values(r.bolsas), ...Object.values(r.bolsasGarcons)];
   const dinheiroBolsas = todasBolsas.reduce((s, b) => s + b.dinheiro, 0);
   const cartoesBolsas = todasBolsas.reduce((s, b) => s + b.credito + b.debito, 0);
@@ -494,7 +510,10 @@ function paginaDia() {
         </div>
       </div>
       ${f.obs ? `<div class="dia-obs">${icone("info", "ic--sm")}<span><b>Observação de quem fechou:</b> “${escDia(f.obs)}”</span></div>` : ""}
+      ${sg?.revisoes?.length ? `<div class="dia-obs">${icone("editar", "ic--sm")}<span><b>Diferença revisada depois do fechamento</b> (${sg.revisoes.length} ${sg.revisoes.length > 1 ? "vezes" : "vez"}): no fechamento foram contados ${moedaFech(sg.contadoOriginal)}. Veja as versões em Gaveta e bolsas.</span></div>` : ""}
     </div>
+
+    ${cartaoSessoesDia(sg)}
 
     <div class="kpis kpis--caixa">
       <div class="card kpi"><div class="kpi__rotulo">Total de vendas${icone("moeda")}</div><div class="kpi__valor">${moeda(r.vendas)}</div><span class="variacao">todas as formas · ${r.qtdVendas} pagamentos · ticket ${moeda(ticket)}</span>${r.ajustes.descontos ? `<span class="variacao kpi__desconto">já com ${moeda(r.ajustes.descontos)} de desconto</span>` : ""}${r.rapidas.qtd ? `<span class="variacao kpi__rapidas">+ vendas rápidas ${moeda(r.rapidas.total)} à parte</span>` : ""}</div>

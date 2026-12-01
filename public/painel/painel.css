@@ -1231,3 +1231,20 @@ button.tag { cursor: pointer; }
   .bolsa-item__acoes .btn { flex: 1; }
   .cedulas__grade { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* ---------- Caixa novo, fase 3: fechamentos da gaveta e das bolsas, revisão e trava do mês ---------- */
+.fech-sessoes { display: flex; flex-direction: column; gap: 12px; }
+.fech-sessao { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--borda); border-radius: var(--raio-md); background: var(--superficie); }
+.fech-sessao--gaveta { border-color: var(--roxo-claro); background: linear-gradient(135deg, var(--superficie) 70%, var(--roxo-claro)); }
+.fech-sessao__topo { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.fech-nums { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.fech-num { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: var(--raio-sm); background: var(--superficie-2); }
+.fech-num span { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; color: var(--texto-fraco); }
+.fech-num b { font-size: 16px; }
+.fech-versoes summary { cursor: pointer; font-size: 13.5px; font-weight: 600; color: var(--roxo); display: inline-flex; align-items: center; gap: 6px; }
+.fech-versoes__lista { margin: 10px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; }
+.fech-versoes__lista li { display: flex; flex-direction: column; gap: 2px; }
+.fech-meses { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.fech-mes { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border: 1px solid var(--borda); border-radius: var(--raio-md); }
+.fech-mes--travado { background: var(--superficie-2); }
+@media (max-width: 760px) { .fech-nums { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
