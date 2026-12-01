@@ -346,3 +346,17 @@ CREATE TABLE IF NOT EXISTS caixa_auditoria (
   motivo   text
 );
 CREATE INDEX IF NOT EXISTS caixa_auditoria_alvo ON caixa_auditoria (alvo, alvo_id);
+
+-- CAIXA NOVO, fase 2 (a troca): bolsas dos motoboys e garçons viram caixas (papel 'bolsa').
+-- pessoa_tipo: motoboy | garcom. Uma bolsa por pessoa.
+ALTER TABLE caixa_contas ADD COLUMN IF NOT EXISTS pessoa_tipo text;
+CREATE UNIQUE INDEX IF NOT EXISTS caixa_contas_bolsa ON caixa_contas (pessoa_tipo, lower(pessoa)) WHERE papel = 'bolsa';
+CREATE UNIQUE INDEX IF NOT EXISTS caixa_contas_historico ON caixa_contas (papel) WHERE papel = 'historico';
+CREATE INDEX IF NOT EXISTS caixa_mov_sessao ON caixa_movimentos (sessao) WHERE sessao IS NOT NULL;
+CREATE INDEX IF NOT EXISTS caixa_mov_ref ON caixa_movimentos ((detalhes->>'turno'), (detalhes->>'ref')) WHERE detalhes ? 'ref';
+-- Marcos que rodam uma vez só (ex.: a migração dos fechamentos antigos)
+CREATE TABLE IF NOT EXISTS caixa_marcos (
+  nome   text PRIMARY KEY,
+  em     timestamptz NOT NULL DEFAULT now(),
+  dados  jsonb NOT NULL DEFAULT '{}'
+);

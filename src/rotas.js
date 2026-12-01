@@ -132,6 +132,13 @@ r.put('/usuarios/:usuario', admin, ok(async (req, res) => {
         await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [cx[0].id, d]);
       }
     }
+    /* Caixa novo: a bolsa (caixa) do motoboy ou garçom acompanha o nome novo */
+    if (['garcom', 'motoboy'].includes(u.perfil) && u.nome !== n) {
+      await c.query(`UPDATE caixa_contas SET pessoa = $3, nome = CASE WHEN lower(nome) = lower('Bolsa · ' || $2) THEN 'Bolsa · ' || $3 ELSE nome END
+        WHERE papel = 'bolsa' AND pessoa_tipo = $1 AND lower(pessoa) = lower($2)
+          AND NOT EXISTS (SELECT 1 FROM caixa_contas x WHERE x.papel = 'bolsa' AND x.pessoa_tipo = $1 AND lower(x.pessoa) = lower($3))
+          AND NOT EXISTS (SELECT 1 FROM caixa_contas y WHERE lower(y.nome) = lower('Bolsa · ' || $3))`, [u.perfil, u.nome, n]);
+    }
     /* Senha nova: todos os aparelhos dessa pessoa saem (a sessão leva a marca da senha).
        Se foi o próprio administrador, este aparelho continua entrado com a senha nova. */
     if (senha && u.id === req.usuario.id) {
@@ -363,7 +370,7 @@ r.post('/convenios/:telefone/comprovante/:id', balcao, ok((req) => s.enviarCompr
 r.post('/caixa/abrir', balcao, ok((req) => s.abrirCaixa(req.body, nome(req))));
 /* Caixa de um dia anterior que não foi fechado: juntar com o de hoje e fechar os dois juntos */
 r.post('/caixa/juntar', balcao, ok((req) => s.juntarCaixa(nome(req))));
-r.post('/caixa/movimento', balcao, ok((req) => s.movimentoCaixa(req.body, nome(req))));
+r.post('/caixa/movimento', balcao, ok((req) => s.movimentoCaixa(req.body, nome(req), req.usuario)));
 /* Venda rápida: bala, chiclete, refri... (fora dos lanches, ajuste 75) */
 r.post('/caixa/venda-rapida', balcao, ok((req) => s.vendaRapida(req.body, nome(req))));
 r.post('/caixa/venda-rapida/desfazer', balcao, ok((req) => s.desfazerVendaRapida(String(req.body.id), req.body, nome(req))));

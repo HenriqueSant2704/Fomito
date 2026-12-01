@@ -10,6 +10,9 @@ const { montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, 
 const turno = require('./turno');
 const { montarComprovante } = require('./comprovante-convenio');
 const estoque = require('./estoque');
+/* Caixa novo (fase 2): o dinheiro mora em src/caixa/. O caixa do dia daqui vira o TURNO (abre e fecha o dia). */
+const ponte = require('./caixa/ponte');
+const { reais: emReais } = require('./caixa/dinheiro');
 
 const mesaTexto = (n) => `Mesa ${String(n).padStart(2, '0')}`;
 
@@ -44,12 +47,21 @@ async function caixaAberto(c, travar = false) {
   return rows[0] || null;
 }
 
-/** Coloca um movimento no caixa aberto (dentro de uma transação que já travou o caixa). */
+/**
+ * Coloca um movimento no caixa aberto (dentro de uma transação que já travou o caixa).
+ * Fase 2: o mesmo pagamento entra no caixa novo, no caixa certo (gaveta, bolsa, banco ou maquininha),
+ * na mesma transação: ou grava os dois, ou nenhum.
+ */
 async function registrar(c, caixa, movimento) {
   const m = caixa.dados.movimentos;
-  m.push({ id: `m${Date.now()}-${m.length}`, hora: Date.now(), ...movimento });
+  const novo = { id: `m${Date.now()}-${m.length}`, hora: Date.now(), ...movimento };
+  m.push(novo);
   await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
+  await ponte.espelhar(c, caixa, novo);
+  return novo;
 }
+/** Reais (da tela) → centavos (do caixa novo) */
+const cent = ponte.cent;
 
 const CAIXA_FECHADO = 'O caixa ainda não foi aberto. Abra o caixa no painel (menu Caixa) para aceitar e mexer nos pedidos.';
 
@@ -72,9 +84,15 @@ async function exigirCaixa(c, { doDia = false, travar = true } = {}) {
   return caixa;
 }
 
-async function abrirCaixa({ fundo, motoboys = {}, garcons = {} }, por) {
-  const valor = numero(fundo);
-  if (!(valor >= 0)) falhar(400, 'Informe o dinheiro inicial (pode ser R$ 0,00).');
+/**
+ * Abre o caixa do dia (o turno) e, junto, a sessão da Gaveta do balcão no caixa novo:
+ * o sistema já sabe quanto deveria ter (o que ficou no último fechamento); a pessoa informa o contado.
+ * Não bateu: motivo obrigatório e o ajuste entra na abertura. As bolsas abrem na mesma hora, com o troco
+ * saindo da gaveta (repasse).
+ */
+async function abrirCaixa({ fundo, contado, motivo = '', motoboys = {}, garcons = {} }, por) {
+  const valor = numero(contado ?? fundo);
+  if (!(valor >= 0)) falhar(400, 'Informe quanto tem na gaveta (pode ser R$ 0,00).');
   /* Troco que cada motoboy leva na bolsa (separado da gaveta do balcão) */
   const bolsas = {};
   for (const [nome, f] of Object.entries(motoboys || {})) {
@@ -91,8 +109,14 @@ async function abrirCaixa({ fundo, motoboys = {}, garcons = {} }, por) {
     if (await caixaAberto(c, true)) falhar(409, 'Já existe um caixa aberto.');
     const dia = turno.diaDaLoja();
     const dados = { abertoEm: Date.now(), por, fundo: valor, motoboys: bolsas, garcons: bolsasGarcons, movimentos: [], dia, dias: [dia] };
-    await c.query('INSERT INTO caixas (dados) VALUES ($1)', [dados]);
-    return dados;
+    const { rows: [linha] } = await c.query('INSERT INTO caixas (dados) VALUES ($1) RETURNING id', [dados]);
+    /* Gaveta aberta sem caixa do dia (não deveria acontecer): fecha como está, sem ajuste, para abrir a de hoje */
+    const g = await ponte.gaveta(c);
+    if (g.sessao) await ponte.fecharGaveta(c, { contado: g.saldo, por: 'Sistema', extra: { sozinha: true } });
+    const { sessao } = await ponte.abrirGaveta(c, { contado: cent(valor), motivo, por, dia, turno: linha.id });
+    for (const [nome, v] of Object.entries(bolsas)) await ponte.abrirBolsa(c, { tipo: 'motoboy', nome, troco: cent(v.fundo), por, dia });
+    for (const [nome, v] of Object.entries(bolsasGarcons)) await ponte.abrirBolsa(c, { tipo: 'garcom', nome, troco: cent(v.fundo), por, dia });
+    return { ...dados, id: linha.id, abertura: sessao.dados.abertura };
   });
 }
 
@@ -111,20 +135,33 @@ async function juntarCaixa(por) {
     d.dia = s.hoje;
     (d.juntados ||= []).push({ em: Date.now(), por, dia: s.hoje, de: s.dia });
     await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, d]);
+    /* Caixa novo: a gaveta e as bolsas abertas passam a lançar no dia de hoje (a sessão cobre os dois dias) */
+    await c.query("UPDATE caixa_sessoes SET dados = dados || jsonb_build_object('dia', $1::text, 'dias', $2::jsonb) WHERE aberta", [s.hoje, JSON.stringify(d.dias)]);
     return { dias: d.dias };
   });
 }
 
-async function movimentoCaixa({ tipo, ref, valor }, por) {
+/**
+ * Levar ao cofre (sangria) e trazer troco (suprimento): repasse entre a gaveta e outro caixa (o Cofre, se não escolher).
+ * Não é despesa nem receita. O cofre não fica negativo: sem saldo nele, informe o saldo em Caixas e contas.
+ * conta: outro caixa (só o administrador escolhe; o atendente usa o Cofre).
+ */
+async function movimentoCaixa({ tipo, ref, valor, conta }, por, usuario = null) {
   if (!['sangria', 'suprimento'].includes(tipo)) falhar(400, 'Tipo de movimento inválido.');
   const v = numero(valor);
   if (!(v > 0)) falhar(400, 'Informe o valor.');
   return db.tx(async (c) => {
     const caixa = await caixaAberto(c, true);
     if (!caixa) falhar(409, CAIXA_FECHADO);
-    const disponivel = resumoCaixa(caixa.dados).esperado;
-    if (tipo === 'sangria' && v > disponivel + 0.001) falhar(400, `Não há esse valor na gaveta (deveria ter ${disponivel.toFixed(2).replace('.', ',')}).`);
-    await registrar(c, caixa, { tipo, ref: texto(ref, 80) || (tipo === 'sangria' ? 'Tirar dinheiro' : 'Colocar dinheiro'), forma: 'dinheiro', valor: v, por });
+    let outro = null;
+    if (conta != null && conta !== '') {
+      const { rows: [k] } = await c.query('SELECT id, papel, nome, ativo FROM caixa_contas WHERE id = $1', [Number(conta)]);
+      if (!k || !k.ativo || k.papel === 'gaveta' || k.papel === 'bolsa') falhar(400, 'Escolha outro caixa.');
+      if (k.papel !== 'cofre' && usuario?.perfil !== 'admin') falhar(403, 'Seu acesso só leva ao cofre e traz do cofre.');
+      outro = k;
+    }
+    const padrao = tipo === 'sangria' ? `Levar ao ${outro ? outro.nome : 'cofre'}` : `Troco trazido do ${outro ? outro.nome : 'cofre'}`;
+    await registrar(c, caixa, { tipo, ref: texto(ref, 80) || padrao, forma: 'dinheiro', valor: v, por, ...(outro ? { conta: outro.id } : {}) });
     return true;
   });
 }
@@ -160,6 +197,7 @@ async function desfazerVendaRapida(id, { motivo }, por) {
     if (!m) falhar(404, 'Essa venda rápida não está no caixa aberto.');
     if (m.desfeita) falhar(409, 'Essa venda rápida já foi desfeita.');
     m.desfeita = { em: Date.now(), por, motivo: texto(motivo, 200) };
+    await ponte.cancelarEspelho(c, caixa, m.id, { motivo: `Venda rápida desfeita: ${texto(motivo, 160)}`, por });
     /* O que tinha saído do estoque volta */
     if (m.estoque?.length) await estoque.aplicar(c, m.estoque, { tipo: 'devolucao', ref: `Venda rápida desfeita · ${m.descricao}`, origem: { venda: true }, por });
     await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
@@ -207,12 +245,15 @@ async function redividirComanda(numero, { pessoas, forma = 'pix', motivo }, por)
       m.divisao = novas;
       (m.correcoes ||= []).push(registro(antes, Object.fromEntries(CAMPOS.map((k) => [k, m[k] ?? null]))));
     });
+    /* Caixa novo: cada pagamento refeito = cancela e lança de novo, ligados */
+    for (const m of movs) await ponte.corrigir(c, caixa, m, { motivo: `Divisão refeita: ${texto(motivo, 160)}`, por });
     const f = ['dinheiro', 'pix', 'credito', 'debito'].includes(forma) ? forma : 'pix';
     for (let i = movs.length; i < novas; i++) {
       const novo = { id: `m${agora}-${caixa.dados.movimentos.length}`, hora: agora, tipo: 'comanda', comanda: Number(numero), divisao: novas,
         ref: `${mesaTexto(linha.mesa)} · comanda #${numero}`, forma: f, valor: valores[i], ...(f === 'dinheiro' ? { recebido: valores[i], troco: 0 } : {}), por };
       novo.correcoes = [registro({ forma: null, valor: null, recebido: null, troco: null, ref: null }, Object.fromEntries(CAMPOS.map((k) => [k, novo[k] ?? null])))];
       caixa.dados.movimentos.push(novo);
+      await ponte.espelhar(c, caixa, novo);
     }
     await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
     const d = linha.dados;
@@ -245,7 +286,8 @@ async function trocoBolsa({ nome, fundo, tipo }, por) {
     if (b.fechamento && !bolsasDe(caixa.dados, t)[texto(nome, 60)]?.pendente) falhar(409, 'A bolsa já foi conferida hoje.');
     Object.assign(b, { fundo: v, por }, novo || !b.definidoEm ? { definidoEm: Date.now() } : {});
     await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
-    return true;
+    /* Caixa novo: a bolsa abre (ou o troco muda) e a diferença vem da gaveta ou volta para ela */
+    return ponte.abrirBolsa(c, { tipo: t, nome: texto(nome, 60), troco: cent(v), por, dia: ponte.diaDoTurno(caixa) });
   });
 }
 
@@ -256,15 +298,20 @@ async function trocoBolsa({ nome, fundo, tipo }, por) {
  * na abertura do próximo caixa (a tela já sugere o valor contado aqui) e vira o troco inicial dela.
  * Registros antigos podem ter ficaParaAmanha: só aparecem no histórico.
  */
-async function fecharBolsa({ nome, tipo, contado, credito, debito, obs = '' }, por) {
+async function fecharBolsa({ nome, tipo, contado, credito, debito, obs = '', fica = null }, por) {
   const t = tipoBolsa(tipo);
   const v = numero(contado);
   if (!(v >= 0)) falhar(400, 'Informe quanto dinheiro tem na bolsa.');
+  const ficar = fica === null || fica === undefined || fica === '' ? null : numero(fica);
+  if (ficar !== null && !(ficar >= 0)) falhar(400, 'Informe quanto fica na bolsa (pode ser R$ 0,00).');
   return db.tx(async (c) => {
     const caixa = await caixaAberto(c, true);
     if (!caixa) falhar(409, CAIXA_FECHADO);
-    const b = bolsasDe(caixa.dados, t)[nome];
-    if (!b) falhar(404, 'Essa bolsa não existe hoje.');
+    const b = { ...(bolsasDe(caixa.dados, t)[nome] || { credito: 0, debito: 0 }) };
+    /* O dinheiro que deveria ter vem do caixa novo (saldo da bolsa: troco + recebido + o que ficou da última vez) */
+    const contaBolsa = await ponte.bolsa(c, t, nome, { criar: false });
+    if (!contaBolsa) falhar(404, 'Essa bolsa não existe.');
+    b.esperado = Number(contaBolsa.saldo) / 100;
     /* Maquininha: só pede o extrato se passou cartão por ela */
     const cartao = { credito: numero(credito), debito: numero(debito) };
     for (const k of ['credito', 'debito']) {
@@ -274,10 +321,13 @@ async function fecharBolsa({ nome, tipo, contado, credito, debito, obs = '' }, p
     const bateDinheiro = Math.abs(v - b.esperado) < 0.005;
     const bateCartao = Math.abs(cartao.credito - b.credito) < 0.005 && Math.abs(cartao.debito - b.debito) < 0.005;
     if ((!bateDinheiro || !bateCartao) && !texto(obs)) falhar(400, `${!bateDinheiro ? 'O dinheiro' : 'A maquininha'} não bateu: escreva uma observação.`);
+    const sessao = await ponte.conferirBolsa(c, { tipo: t, nome, contado: cent(v), motivo: texto(obs, 300), fica: ficar === null ? null : cent(ficar), por,
+      extra: { cartao: { esperado: { credito: b.credito, debito: b.debito }, contado: cartao }, obs: texto(obs, 300) } });
     const reg = ((caixa.dados[CHAVE_BOLSA[t]] ||= {})[nome] ||= { fundo: 0 });
     reg.fechamento = {
       em: Date.now(), por, contado: v, esperado: b.esperado, obs: texto(obs, 300),
       cartao: { esperado: { credito: b.credito, debito: b.debito }, contado: cartao },
+      passouGaveta: sessao.dados.passouGaveta / 100, ficou: sessao.dados.ficou / 100,
     };
     await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
     return reg.fechamento;
@@ -306,6 +356,8 @@ async function corrigirMovimento(id, novo, { motivo }, por) {
     CAMPOS.forEach((k) => { if (depois[k] == null) delete m[k]; else m[k] = depois[k]; });
     (m.correcoes ||= []).push({ em: Date.now(), por, motivo: texto(motivo, 200), antes, depois });
     await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
+    /* Caixa novo: cancela o lançamento errado e lança o certo, ligados (nada some) */
+    await ponte.corrigir(c, caixa, m, { motivo: texto(motivo, 200), por });
 
     /* Mesa: a comanda fechada também passa a mostrar a forma certa (Concluídos, detalhe e notinha) */
     if (m.tipo === 'comanda' && m.comanda) {
@@ -359,9 +411,27 @@ async function fechamentoCompleto(id) {
  * Antes, todas as bolsas (motoboys e garçons) precisam estar conferidas e ninguém pode estar na rua.
  * Pix não se confere aqui: fica só registrado.
  */
-async function fecharCaixa({ contado, credito, debito, obs }, por) {
+/** Cédulas e moedas da contagem (opcional): { "200": 1, "0.5": 4 } → soma em centavos */
+const FACES = ['200', '100', '50', '20', '10', '5', '2', '1', '0.5', '0.25', '0.1', '0.05'];
+function conferirCedulas(cedulas) {
+  if (!cedulas || typeof cedulas !== 'object') return null;
+  const lista = {};
+  let soma = 0;
+  for (const f of FACES) {
+    const q = Number(cedulas[f] || 0);
+    if (!Number.isInteger(q) || q < 0 || q > 100000) falhar(400, 'Quantidade de cédulas inválida.');
+    if (q) { lista[f] = q; soma += Math.round(Number(f) * 100) * q; }
+  }
+  return Object.keys(lista).length ? { lista, soma } : null;
+}
+
+async function fecharCaixa({ contado, credito, debito, obs, cedulas, levarCofre }, por) {
   const v = numero(contado);
   if (!(v >= 0)) falhar(400, 'Informe quanto dinheiro tem na gaveta.');
+  const notas = conferirCedulas(cedulas);
+  if (notas && notas.soma !== cent(v)) falhar(400, `A contagem das cédulas dá ${emReais(notas.soma)}, mas o contado é ${emReais(cent(v))}.`);
+  const levar = levarCofre === undefined || levarCofre === null || levarCofre === '' ? 0 : numero(levarCofre);
+  if (!(levar >= 0)) falhar(400, 'Valor para levar ao cofre inválido.');
   return db.tx(async (c) => {
     const caixa = await caixaAberto(c, true);
     if (!caixa) falhar(409, 'Não há caixa aberto.');
@@ -379,18 +449,26 @@ async function fecharCaixa({ contado, credito, debito, obs }, por) {
       falhar(409, `Antes de fechar o caixa, finalize ou cancele ${partes.join(' e ')}.`);
     }
     const r = resumoCaixa(caixa.dados);
-    if (r.bolsasPendentes.length) {
-      const nomes = r.bolsasPendentes.map((b) => `${b.nome} (${b.tipo === 'garcom' ? 'garçom' : 'motoboy'})`).join(', ');
+    /* Bolsas (caixa novo): as abertas sem nada fecham sozinhas; as com dinheiro ou movimento precisam ser conferidas */
+    await ponte.fecharBolsasVazias(c, por);
+    const pendentes = await ponte.bolsasPendentes(c);
+    if (pendentes.length) {
+      const nomes = pendentes.map((b) => `${b.nome} (${b.tipo === 'garcom' ? 'garçom' : 'motoboy'})`).join(', ');
       falhar(409, `Confira antes a bolsa de: ${nomes}. Depois feche o caixa.`);
     }
+    /* Deveria ter na gaveta: o saldo dela no caixa novo (abriu com + entrou − saiu) */
+    const g = await ponte.gaveta(c);
+    r.esperado = g.saldo / 100;
     const cartao = { credito: numero(credito), debito: numero(debito) };
     for (const k of ['credito', 'debito']) {
       if (r.cartoesEsperado[k] > 0 && !(cartao[k] >= 0)) falhar(400, `Informe o ${k === 'credito' ? 'crédito' : 'débito'} do extrato da maquininha.`);
       if (!(cartao[k] >= 0)) cartao[k] = 0;
     }
-    const bateDinheiro = Math.abs(v - r.esperado) < 0.005;
+    const bateDinheiro = cent(v) === g.saldo;
     const bateCartao = Math.abs(cartao.credito - r.cartoesEsperado.credito) < 0.005 && Math.abs(cartao.debito - r.cartoesEsperado.debito) < 0.005;
     if ((!bateDinheiro || !bateCartao) && !texto(obs)) falhar(400, `${!bateDinheiro ? 'O dinheiro da gaveta' : 'A maquininha'} não bateu: escreva uma observação.`);
+    const sessao = await ponte.fecharGaveta(c, { contado: cent(v), motivo: texto(obs, 300), por, levarCofre: cent(levar),
+      extra: { turno: caixa.id, cedulas: notas?.lista || null, cartao: { esperado: r.cartoesEsperado, contado: cartao }, obs: texto(obs, 300) } });
     const correcoes = caixa.dados.movimentos.reduce((s, m) => s + (m.correcoes?.length || 0), 0);
     const fechamento = {
       ...caixa.dados, fechadoEm: Date.now(), fechadoPor: por, vendas: r.vendas, dinheiro: r.porForma.dinheiro,
@@ -398,6 +476,7 @@ async function fecharCaixa({ contado, credito, debito, obs }, por) {
       cartao: { esperado: r.cartoesEsperado, contado: cartao }, pix: r.pixTotal, // só registro
       rapidas: r.rapidas, // vendas rápidas, à parte das vendas de lanches
       ajustes: r.ajustes, // descontos e valores a mais no recebimento (os motivos ficam em cada movimento)
+      caixaNovo: { sessao: sessao.id, esperado: sessao.esperado, contado: sessao.contado, diferenca: sessao.diferenca, levouCofre: sessao.dados.levouCofre || 0, cedulas: notas?.lista || null },
     };
     await c.query('UPDATE caixas SET aberto = false, fechado_em = now(), dados = $2 WHERE id = $1', [caixa.id, fechamento]);
     return fechamento;

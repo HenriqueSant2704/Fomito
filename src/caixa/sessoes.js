@@ -1,0 +1,103 @@
+// Sessões (abertura e fechamento) dos caixas que abrem e fecham: a Gaveta do balcão e as bolsas
+// dos motoboys e garçons (seção 6 do plano do Lucas).
+//   • Só UMA sessão aberta por caixa (índice único no banco: nem dois cliques ao mesmo tempo abrem duas).
+//   • Abertura: o sistema mostra o que deveria ter (o saldo do caixa) e a pessoa informa o contado.
+//     Se não bater, o motivo é obrigatório e entra um AJUSTE_ABERTURA (sobra = entrada, falta = saída).
+//   • Fechamento: igual, com AJUSTE_FECHAMENTO. Depois dele, o saldo do caixa = o contado.
+//   • Fechada, a sessão não recebe mais lançamentos.
+// Quem chama já abriu a transação e travou o caixa (mov.travarCaixa).
+const { falhar, texto } = require('../util');
+const { reais } = require('./dinheiro');
+const { auditar } = require('./auditoria');
+const mov = require('./movimentos');
+const categorias = require('./categorias');
+
+const daLinha = (s) => s && ({
+  id: s.id, caixa: s.caixa, aberta: s.aberta, abertaEm: new Date(s.aberta_em).getTime(), abertaPor: s.aberta_por,
+  fechadaEm: s.fechada_em ? new Date(s.fechada_em).getTime() : null, fechadaPor: s.fechada_por,
+  esperado: s.esperado == null ? null : Number(s.esperado), contado: s.contado == null ? null : Number(s.contado),
+  diferenca: s.diferenca == null ? null : Number(s.diferenca), dados: s.dados || {},
+});
+
+/** A sessão aberta do caixa (travada para atualizar), ou null */
+async function aberta(c, caixa, { travar = false } = {}) {
+  const { rows } = await c.query(`SELECT * FROM caixa_sessoes WHERE caixa = $1 AND aberta ${travar ? 'FOR UPDATE' : ''}`, [caixa]);
+  return daLinha(rows[0]);
+}
+
+/** Lança o ajuste da diferença (sobra = entrada, falta = saída) ligado à sessão */
+async function lancarAjuste(c, conta, { origem, diferenca, sessao, data, motivo, por, criadoEm, livre }) {
+  if (!diferenca) return null;
+  const categoria = await categorias.porCodigo(c, 'diferenca');
+  const quando = origem === 'ajuste_abertura' ? 'na abertura' : 'no fechamento';
+  return mov.gravar(c, conta, {
+    direcao: diferenca > 0 ? 'entrada' : 'saida', origem, valor: Math.abs(diferenca), data, categoria, sessao,
+    descricao: `${diferenca > 0 ? 'Sobra' : 'Falta'} ${quando}${motivo ? `: ${motivo}` : ''}`, detalhes: { motivo }, criadoEm,
+  }, por, { livre });
+}
+
+/**
+ * Abre a sessão do caixa (já travado). contado em centavos; motivo obrigatório se não bater com o saldo.
+ * dia = o dia do caixa (dia da loja): é a data dos lançamentos desta sessão.
+ */
+async function abrir(c, conta, { contado, motivo = '', por, dia, dados = {}, em = null, livre = false }) {
+  if (!conta.controla_sessao) falhar(409, `${conta.nome} não abre e fecha.`);
+  if (!Number.isSafeInteger(contado) || contado < 0) falhar(400, `Informe quanto tem em ${conta.nome} (pode ser R$ 0,00).`);
+  if (await aberta(c, conta.id)) falhar(409, `${conta.nome} já está aberto.`);
+  const esperado = Number(conta.saldo);
+  const diferenca = contado - esperado;
+  const porque = texto(motivo, 200);
+  if (diferenca && !porque && !livre) falhar(400, `${conta.nome} deveria ter ${reais(esperado)}: escreva o motivo da diferença.`);
+  let s;
+  try {
+    ({ rows: [s] } = await c.query(
+      `INSERT INTO caixa_sessoes (caixa, aberta_por, aberta_em, dados) VALUES ($1, $2, COALESCE($3, now()), $4) RETURNING *`,
+      [conta.id, por || null, em ? new Date(em) : null, { ...dados, dia, abertura: { esperado, contado, diferenca, motivo: porque } }]));
+  } catch (err) {
+    if (err.code === '23505') falhar(409, `${conta.nome} já está aberto.`);
+    throw err;
+  }
+  await lancarAjuste(c, conta, { origem: 'ajuste_abertura', diferenca, sessao: s.id, data: dia, motivo: porque, por, criadoEm: em, livre });
+  await auditar(c, { por, acao: 'abrir', alvo: 'sessao', alvoId: s.id, depois: { caixa: conta.id, esperado, contado, diferenca }, motivo: porque || null });
+  return daLinha(s);
+}
+
+/**
+ * Fecha a sessão aberta do caixa (já travado). Se o contado não bater, motivo obrigatório e AJUSTE_FECHAMENTO:
+ * depois disso o saldo do caixa = o contado. extra vai junto nos dados (cédulas, maquininha, observação).
+ */
+async function fechar(c, conta, { contado, motivo = '', por, extra = {}, em = null, livre = false, antesDeFechar = null }) {
+  const s = await aberta(c, conta.id, { travar: true });
+  if (!s) falhar(409, `${conta.nome} já está fechado.`);
+  if (!Number.isSafeInteger(contado) || contado < 0) falhar(400, `Informe quanto tem em ${conta.nome}.`);
+  const esperado = Number(conta.saldo);
+  const diferenca = contado - esperado;
+  const porque = texto(motivo, 300);
+  if (diferenca && !porque && !livre) falhar(400, `${conta.nome} deveria ter ${reais(esperado)}: escreva o motivo da diferença.`);
+  await lancarAjuste(c, conta, { origem: 'ajuste_fechamento', diferenca, sessao: s.id, data: s.dados.dia, motivo: porque, por, criadoEm: em, livre });
+  /* Com o saldo já igual ao contado e a sessão ainda aberta: ex.: levar o excedente ao cofre, passar o dinheiro da bolsa para a gaveta */
+  const depois = antesDeFechar ? await antesDeFechar(s) : null;
+  const dados = { ...s.dados, ...extra, ...(depois || {}), motivo: porque };
+  await c.query(
+    `UPDATE caixa_sessoes SET aberta = false, fechada_em = COALESCE($2, now()), fechada_por = $3, esperado = $4, contado = $5, diferenca = $6, dados = $7 WHERE id = $1`,
+    [s.id, em ? new Date(em) : null, por || null, esperado, contado, diferenca, dados]);
+  await auditar(c, { por, acao: 'fechar', alvo: 'sessao', alvoId: s.id, depois: { caixa: conta.id, esperado, contado, diferenca }, motivo: porque || null });
+  return { ...s, aberta: false, fechadaPor: por, esperado, contado, diferenca, dados };
+}
+
+/** Muda dados da sessão aberta (ex.: dia da loja quando junta o caixa de ontem com o de hoje) */
+async function atualizarDados(c, caixa, mudancas) {
+  await c.query('UPDATE caixa_sessoes SET dados = dados || $2::jsonb WHERE caixa = $1 AND aberta', [caixa, mudancas]);
+}
+
+/** Entradas e saídas de uma sessão (ativas), sem os ajustes de abertura */
+async function totais(c, sessao) {
+  const { rows: [t] } = await c.query(`
+    SELECT COALESCE(sum(valor) FILTER (WHERE direcao = 'entrada' AND origem <> 'ajuste_abertura'), 0) AS entrou,
+           COALESCE(sum(valor) FILTER (WHERE direcao = 'saida' AND origem <> 'ajuste_abertura'), 0) AS saiu,
+           count(*) FILTER (WHERE origem NOT IN ('ajuste_abertura', 'ajuste_fechamento')) AS qtd
+    FROM caixa_movimentos WHERE sessao = $1 AND status = 'ativo'`, [sessao]);
+  return { entrou: Number(t.entrou), saiu: Number(t.saiu), qtd: Number(t.qtd) };
+}
+
+module.exports = { daLinha, aberta, abrir, fechar, atualizarDados, totais };

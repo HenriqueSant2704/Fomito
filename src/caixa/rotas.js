@@ -28,6 +28,9 @@ r.post('/movimentos', balcao, ok((req) => mov.lancarManual(req.body || {}, req.u
 r.put('/movimentos/:id', balcao, ok((req) => mov.editar(req.params.id, req.body || {}, req.usuario)));
 r.post('/movimentos/:id/cancelar', balcao, ok((req) => mov.cancelar(req.params.id, req.body || {}, req.usuario)));
 
+/* Repasse entre caixas (fase 2): o administrador entre quaisquer caixas; o atendente só gaveta ↔ cofre */
+r.post('/repasses', balcao, ok((req) => require('./repasses').repassarTela(req.body || {}, req.usuario)));
+
 /* Conferência: o saldo guardado de cada caixa bate com a soma dos movimentos? (lista vazia = tudo certo) */
 r.get('/conferir', admin, ok(async () => ({ diferencas: await mov.conferir() })));
 

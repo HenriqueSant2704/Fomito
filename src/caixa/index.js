@@ -7,4 +7,18 @@
 //   movimentos.js → lançar, editar, cancelar, extrato e conferência do saldo
 //   rotas.js      → /api/financeiro/...
 // Plano completo e onde cada fase parou: docs/caixa-plano.md
-module.exports = { preparar: require('./contas').preparar, rotas: require('./rotas') };
+//   sessoes.js    → abertura e fechamento (gaveta e bolsas) com ajuste da diferença
+//   repasses.js   → repasse entre caixas (levar ao cofre, trazer troco, troco e acerto das bolsas)
+//   ponte.js      → a loja (pedidos, mesas, venda rápida, convênio, bolsas) lançando no caixa novo
+//   migracao.js   → os caixas do dia de antes viram sessões e movimentos (roda uma vez)
+async function preparar() {
+  await require('./contas').preparar();
+  /* A migração não pode impedir o sistema de subir: se falhar, avisa no terminal e o caixa novo segue do zero */
+  try {
+    const r = await require('./migracao').migrar();
+    if (r) console.log(`  Caixa novo: ${r.caixas} caixa(s) antigo(s) migrado(s).`);
+  } catch (err) {
+    console.error('Caixa novo: a migração dos caixas antigos falhou:', err.message);
+  }
+}
+module.exports = { preparar, rotas: require('./rotas') };

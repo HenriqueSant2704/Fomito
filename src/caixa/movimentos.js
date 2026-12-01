@@ -46,22 +46,25 @@ async function sessaoAberta(c, caixa) {
  * Grava um movimento já conferido no caixa TRAVADO (travarCaixa na mesma transação),
  * atualiza o saldo e registra na auditoria. Base de tudo: manual, venda, repasse e ajustes.
  */
-async function gravar(c, conta, mov, por) {
-  if (!conta.ativo) falhar(409, `O caixa ${conta.nome} está desativado.`);
+async function gravar(c, conta, mov, por, { livre = false } = {}) {
+  /* livre: só a migração dos fechamentos antigos (o passado já aconteceu: não confere saldo nem caixa desativado) */
+  if (!conta.ativo && !livre) falhar(409, `O caixa ${conta.nome} está desativado.`);
   let sessao = mov.sessao ?? null;
   if (conta.controla_sessao && mov.origem !== 'saldo_inicial') {
     sessao = sessao || (await sessaoAberta(c, conta.id));
-    if (!sessao) falhar(409, `${conta.nome} está fechado. Abra o caixa para lançar nele.`);
+    if (!sessao && !livre) falhar(409, `${conta.nome} está fechado. Abra o caixa para lançar nele.`);
   }
+  if (!(Number.isSafeInteger(mov.valor) && mov.valor > 0)) falhar(400, 'Valor inválido para o caixa.');
   const delta = efeito(mov);
   const saldo = Number(conta.saldo) + delta;
-  if (delta < 0 && saldo < 0 && !conta.permite_negativo) falhar(409, `Não há saldo suficiente em ${conta.nome}: tem ${reais(conta.saldo)}.`);
+  if (!livre && delta < 0 && saldo < 0 && !conta.permite_negativo) falhar(409, `Não há saldo suficiente em ${conta.nome}: tem ${reais(conta.saldo)}.`);
   const { rows: [linha] } = await c.query(
-    `INSERT INTO caixa_movimentos (caixa, sessao, direcao, origem, valor, data, categoria, forma, descricao, pedido, comanda, repasse, substitui, detalhes, usuario, chave)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+    `INSERT INTO caixa_movimentos (caixa, sessao, direcao, origem, valor, data, categoria, forma, descricao, pedido, comanda, repasse, substitui, detalhes, usuario, chave, criado_em)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, COALESCE($17, now()))
      RETURNING ${COLUNAS.replace(/m\./g, '')}`,
     [conta.id, sessao, mov.direcao, mov.origem, mov.valor, mov.data, mov.categoria ?? null, mov.forma ?? null, mov.descricao || '',
-      mov.pedido ?? null, mov.comanda ?? null, mov.repasse ?? null, mov.substitui ?? null, mov.detalhes ?? null, por || null, mov.chave ?? null]);
+      mov.pedido ?? null, mov.comanda ?? null, mov.repasse ?? null, mov.substitui ?? null, mov.detalhes ?? null, por || null, mov.chave ?? null,
+      mov.criadoEm ? new Date(mov.criadoEm) : null]);
   await c.query('UPDATE caixa_contas SET saldo = saldo + $2 WHERE id = $1', [conta.id, delta]);
   conta.saldo = saldo;
   const m = doMov(linha);
@@ -70,10 +73,10 @@ async function gravar(c, conta, mov, por) {
 }
 
 /** Desfaz o efeito de um movimento no caixa travado (cancelar). Também respeita o "não fica negativo". */
-async function estornar(c, conta, m, { por, motivo }) {
+async function estornar(c, conta, m, { por, motivo, livre = false }) {
   const delta = -efeito(m);
   const saldo = Number(conta.saldo) + delta;
-  if (delta < 0 && saldo < 0 && !conta.permite_negativo) {
+  if (!livre && delta < 0 && saldo < 0 && !conta.permite_negativo) {
     falhar(409, `Cancelar deixaria ${conta.nome} com saldo negativo (${reais(saldo)}). Cancele antes a saída que usou esse dinheiro.`);
   }
   const cancelado = { em: Date.now(), por, motivo };
@@ -107,7 +110,7 @@ async function lancarManual(corpo, usuario) {
   const forma = corpo.forma ? String(corpo.forma) : null;
   if (forma && !FORMAS.includes(forma)) falhar(400, 'Forma de pagamento inválida.');
   const hoje = dia();
-  const data = corpo.data || hoje;
+  let data = corpo.data || hoje;
   if (!diaValido(data)) falhar(400, 'Data inválida.');
   if (data > hoje) falhar(400, 'Não dá para lançar com data no futuro.');
   const chave = texto(corpo.chave, 80) || null;
@@ -117,8 +120,12 @@ async function lancarManual(corpo, usuario) {
       const conta = await travarCaixa(c, corpo.caixa);
       podeVer(usuario, conta);
       if (chave) { const { rows } = await c.query('SELECT 1 FROM caixa_movimentos WHERE chave = $1', [chave]); if (rows[0]) return null; }
-      if (conta.controla_sessao && data !== hoje) falhar(400, `${conta.nome} abre e fecha todo dia: o lançamento é sempre de hoje.`);
-      if (!ehAdmin(usuario) && data !== hoje) falhar(403, 'Só o administrador lança com data de outro dia.');
+      if (conta.controla_sessao) {
+        /* Caixa que abre e fecha: o lançamento é sempre do dia do caixa aberto (o "dia da loja", que pode passar da meia-noite) */
+        const { rows: [s] } = await c.query("SELECT dados->>'dia' AS dia FROM caixa_sessoes WHERE caixa = $1 AND aberta", [conta.id]);
+        if (!s) falhar(409, `${conta.nome} está fechado. Abra o caixa para lançar nele.`);
+        data = s.dia || hoje;
+      } else if (!ehAdmin(usuario) && data !== hoje) falhar(403, 'Só o administrador lança com data de outro dia.');
       const categoria = await categoriaManual(c, corpo.categoria, direcao);
       return gravar(c, conta, { direcao, origem: 'manual', valor, data, categoria, forma, descricao: texto(corpo.descricao, 200), chave }, por);
     }) || porChave(chave);
