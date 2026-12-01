@@ -369,7 +369,7 @@ function janelaFin(titulo, conteudo, aoConfirmar, { largura = 480, aoMudar } = {
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--centro";
   camada.innerHTML = `
-    <div class="folha fin-janela" style="max-width:${largura}px">
+    <div class="folha fin-janela" style="--largura:${largura}px">
       <div class="folha__topo"><h2>${titulo}</h2><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
       ${conteudo}
       <p class="form-erro" data-erro-fin hidden></p>
