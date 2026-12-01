@@ -252,8 +252,9 @@ Fomito.ajustesDoItem = (item) => {
 
 /**
  * Adicionais, ingredientes removidos e observação do cliente de um item, no mesmo desenho no painel
- * e no garçom. Preto e branco (pedido do Miguel): título em negrito e, embaixo, um por linha.
- *   Adicionais:      Remover:        Observação:
+ * e no garçom. Os títulos "Adicionais" e "Remover" são etiquetas pequenas (verde e vermelha, ajuste
+ * item 15 do Miguel) para a cozinha bater o olho; os itens embaixo continuam em texto, um por linha.
+ *   [Adicionais]     [Remover]       Observação:
  *   + Ovo            − Tomate        Cortar o pão no meio
  *   + Bacon          − Alface
  * "completo" (detalhe) mostra o preço de cada adicional.
@@ -263,10 +264,12 @@ Fomito.ajustesItemHtml = (item, { completo = false } = {}) => {
   if (!adicionais.length && !sem.length && !obs) return "";
   const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
   const maiuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1);
-  const bloco = (titulo, linhas) => `<div class="ajuste"><b>${titulo}:</b>${linhas.map((l) => `<div class="ajuste__linha">${l}</div>`).join("")}</div>`;
+  /* tipo "mais"/"menos" vira etiqueta colorida; a observação fica só com o título em negrito */
+  const bloco = (titulo, linhas, tipo = "") => `<div class="ajuste${tipo ? ` ajuste--${tipo}` : ""}">${tipo
+    ? `<span class="ajuste__etiqueta">${titulo}</span>` : `<b>${titulo}:</b>`}${linhas.map((l) => `<div class="ajuste__linha">${l}</div>`).join("")}</div>`;
   return `<div class="ajustes${completo ? " ajustes--completo" : ""}">${[
-    adicionais.length ? bloco("Adicionais", adicionais.map((a) => `+ ${esc(a.nome)}${completo && a.preco ? ` <span class="ajuste__preco">${Fomito.moeda(a.preco)}</span>` : ""}`)) : "",
-    sem.length ? bloco("Remover", sem.map((x) => `− ${esc(maiuscula(x))}`)) : "",
+    adicionais.length ? bloco("Adicionais", adicionais.map((a) => `<span class="ajuste__sinal">+</span> ${esc(a.nome)}${completo && a.preco ? ` <span class="ajuste__preco">${Fomito.moeda(a.preco)}</span>` : ""}`), "mais") : "",
+    sem.length ? bloco("Remover", sem.map((x) => `<span class="ajuste__sinal">−</span> ${esc(maiuscula(x))}`), "menos") : "",
     obs ? bloco("Observação", [esc(obs)]) : "",
   ].join("")}</div>`;
 };

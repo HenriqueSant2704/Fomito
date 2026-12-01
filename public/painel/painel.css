@@ -932,19 +932,16 @@ button.tag { cursor: pointer; }
   .av-item { grid-template-columns: 64px minmax(0, 1fr); gap: 12px; }
   .av-item__acoes { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; }
 }
-/* ---------- Selo do tipo do pedido (Entrega / Retirada no balcão / Comer no local) ----------
-   Mesmas cores do tipo na página do dia do caixa. Diferente das etiquetas de status (que têm bolinha). */
+/* ---------- Tipo do pedido (Entrega / Retirada no balcão / Comer no local) ----------
+   Sem etiqueta e sem cor (pedido do Miguel, item 15): ícone + texto discreto, para o destaque do
+   cartão ficar nos adicionais (verde) e no que foi tirado (vermelho). O ícone já diferencia o tipo. */
 .selo-tipo {
-  --cor: #1D5FA8; --cor-fundo: #E8F1FB; --cor-borda: #C9DDF4;
   display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;
-  padding: 3px 9px 3px 7px; border-radius: var(--raio-pill);
-  font-size: 12px; font-weight: 600; white-space: nowrap; line-height: 1.35;
-  color: var(--cor); background: var(--cor-fundo); border: 1px solid var(--cor-borda);
+  font-size: 12.5px; font-weight: 600; white-space: nowrap; line-height: 1.35;
+  color: var(--texto-suave);
 }
-.selo-tipo .ic { width: 14px; height: 14px; }
-.selo-tipo__det { font-weight: 500; opacity: .85; }
-.selo-tipo--retirada { --cor: #A3580A; --cor-fundo: #FDF3E3; --cor-borda: #F5DDB8; }
-.selo-tipo--local    { --cor: #0F766E; --cor-fundo: #E5F5F2; --cor-borda: #BFE5DE; }
+.selo-tipo .ic { width: 14px; height: 14px; color: var(--texto-fraco); }
+.selo-tipo__det { font-weight: 500; }
 /* Nome e selo dividem a linha; se o bairro for comprido, o selo desce inteiro para a linha de baixo */
 .pedido__cliente { flex-wrap: wrap; row-gap: 6px; }
 .pedido__cliente > .forte { flex: 1 1 110px; min-width: 0; overflow-wrap: anywhere; }
