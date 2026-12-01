@@ -11,7 +11,7 @@ const travas = require('./travas');
 const anexos = () => require('./anexos'); // comprovantes (fase 4); carregado na hora para não dar volta nos require
 
 const FORMAS = ['dinheiro', 'pix', 'debito', 'credito', 'vale', 'app'];
-const ORIGENS = ['manual', 'venda', 'repasse', 'ajuste_abertura', 'ajuste_fechamento', 'saldo_inicial', 'estorno'];
+const ORIGENS = ['manual', 'venda', 'repasse', 'ajuste_abertura', 'ajuste_fechamento', 'saldo_inicial', 'estorno', 'ajuste_diferenca'];
 
 const COLUNAS = `m.id, m.caixa, m.sessao, m.direcao, m.origem, m.valor, m.data::text AS data, m.criado_em, m.categoria, m.forma,
   m.descricao, m.pedido, m.comanda, m.repasse, m.substitui, m.detalhes, m.status, m.cancelado, m.usuario`;
@@ -235,6 +235,7 @@ async function cancelar(id, corpo, usuario) {
     if (m.status === 'cancelado') falhar(409, 'Esse lançamento já foi cancelado.');
     if (m.origem === 'saldo_inicial') falhar(409, 'O saldo inicial se altera no cadastro do caixa (Caixas e contas).');
     if (m.origem === 'ajuste_abertura' || m.origem === 'ajuste_fechamento') falhar(409, 'Diferença de caixa se corrige em Fechamentos → Revisar fechamento.');
+    if (m.origem === 'ajuste_diferenca') falhar(409, 'Ajuste da diferença se desfaz em Fechamentos, no fechamento daquele dia.');
     if (m.origem === 'venda') falhar(409, 'Venda se corrige pelo pagamento do pedido ou da mesa.');
     await podeMexer(c, usuario, conta, m);
     if (m.repasse) {

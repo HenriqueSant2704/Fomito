@@ -166,6 +166,8 @@ async function salvarConfig(recebida) {
   config.impressao.pedidoTeste = pedidoTesteLimpo(config.impressao.pedidoTeste);
   /* Estoque (ajuste 84): false = saída manual (retirada do dia); true = baixa automática pela ficha técnica */
   config.estoque = { automatico: config.estoque?.automatico === true };
+  /* Ajuste da diferença no fechamento: o administrador sempre faz; o atendente só se a loja ligar */
+  config.caixa = { ...(config.caixa || {}), atendenteAjusta: config.caixa?.atendenteAjusta === true };
   const cardapio = { ...atual.cardapio, lanchonete: { ...atual.cardapio.lanchonete, nome: m.nome, slogan: m.slogan } };
   return gravar({ config, cardapio });
 }
@@ -221,7 +223,7 @@ function configPublica(config) {
   const { marca, impressao, som } = config;
   /* O exemplo da prévia da notinha pode ter dados de um cliente de verdade ("Usar o último pedido real"): fica só com o administrador */
   const { pedidoTeste: _exemplo, ...imp } = impressao || {};
-  return { marca, impressao: imp, som, estoque: { automatico: config.estoque?.automatico === true, ligado: estoqueLigado() }, avisosWhatsApp: avisosWhatsApp(config) };
+  return { marca, impressao: imp, som, estoque: { automatico: config.estoque?.automatico === true, ligado: estoqueLigado() }, caixa: { atendenteAjusta: config.caixa?.atendenteAjusta === true }, avisosWhatsApp: avisosWhatsApp(config) };
 }
 
 /* ---------- Cardápio ---------- */

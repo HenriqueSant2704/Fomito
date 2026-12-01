@@ -24,14 +24,16 @@ const dataCurta = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '');
    Cartão e Pix que entraram na sessão vêm à parte (conferidos no fechamento, não fazem parte do "deveria ter"). */
 const RESUMO = `
   SELECT s.*, k.nome AS caixa_nome, k.papel, k.pessoa, k.pessoa_tipo, k.usuarios,
-    COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada' AND m.origem NOT IN ('ajuste_abertura', 'ajuste_fechamento') AND (m.forma IS NULL OR m.forma = 'dinheiro')), 0) AS entrou,
-    COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'saida' AND m.origem NOT IN ('ajuste_abertura', 'ajuste_fechamento') AND (m.forma IS NULL OR m.forma = 'dinheiro')), 0) AS saiu,
+    COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada' AND m.origem NOT IN ('ajuste_abertura', 'ajuste_fechamento', 'ajuste_diferenca') AND (m.forma IS NULL OR m.forma = 'dinheiro')), 0) AS entrou,
+    COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'saida' AND m.origem NOT IN ('ajuste_abertura', 'ajuste_fechamento', 'ajuste_diferenca') AND (m.forma IS NULL OR m.forma = 'dinheiro')), 0) AS saiu,
     COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada' AND m.origem = 'venda' AND m.forma = 'credito'), 0) AS credito,
     COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada' AND m.origem = 'venda' AND m.forma = 'debito'), 0) AS debito,
     COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada' AND m.origem = 'venda' AND m.forma = 'pix'), 0) AS pix,
     COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada' AND m.origem = 'venda'), 0) AS vendido,
     count(DISTINCT COALESCE(m.detalhes->>'ref', m.id::text)) FILTER (WHERE m.origem = 'venda') AS vendas,
-    count(m.id) FILTER (WHERE m.origem NOT IN ('ajuste_abertura', 'ajuste_fechamento')) AS qtd
+    count(m.id) FILTER (WHERE m.origem NOT IN ('ajuste_abertura', 'ajuste_fechamento', 'ajuste_diferenca')) AS qtd,
+    COALESCE(sum(CASE WHEN m.direcao = 'entrada' THEN m.valor ELSE -m.valor END) FILTER (WHERE m.origem = 'ajuste_diferenca'), 0) AS ajustado,
+    count(m.id) FILTER (WHERE m.origem = 'ajuste_diferenca') AS qtd_ajustes
   FROM caixa_sessoes s JOIN caixa_contas k ON k.id = s.caixa
   LEFT JOIN caixa_movimentos m ON m.sessao = s.id AND m.status = 'ativo'`;
 
@@ -55,6 +57,10 @@ function daLinha(x, travados) {
     levouCofre: Number(d.levouCofre || 0), passouGaveta: Number(d.passouGaveta || 0), ficou: d.ficou == null ? null : Number(d.ficou),
     cedulas: d.cedulas || null, obs: d.obs || '', sozinha: !!d.sozinha, migrado: !!d.migrado,
     revisoes: d.revisoes || [], contadoOriginal: d.contadoOriginal ?? null,
+    /* Ajuste da diferença (ajustes.js): a diferença fica registrada; ajustado = soma dos ajustes (entrada +, saída −);
+       restante = o que ainda não bateu. diferença ≠ 0 e restante = 0 → "Bateu com ajuste". */
+    ajustado: Number(x.ajustado || 0), qtdAjustes: Number(x.qtd_ajustes || 0),
+    restante: x.diferenca == null ? null : Number(x.diferenca) + Number(x.ajustado || 0),
     mesTravado: !!(diaCx && travados.has(diaCx.slice(0, 7))),
   };
 }
@@ -103,9 +109,9 @@ async function detalhe(id, usuario) {
   if (!x) falhar(404, 'Fechamento não encontrado.');
   const s = daLinha(x, await mesesTravados());
   const { rows: ajustes } = await db.query(`
-    SELECT id, direcao, origem, valor, data::text AS data, status, descricao, cancelado, substitui, sessao
-    FROM caixa_movimentos WHERE (sessao = $1 AND origem = 'ajuste_fechamento') OR detalhes->>'sessaoOriginal' = $2 ORDER BY id`, [n, String(n)]);
-  return { ...s, ajustes: ajustes.map((a) => ({ ...a, id: Number(a.id), valor: Number(a.valor), substitui: a.substitui == null ? null : Number(a.substitui) })), historico: await historico(db, 'sessao', n) };
+    SELECT id, direcao, origem, valor, data::text AS data, status, descricao, cancelado, substitui, sessao, usuario, criado_em, detalhes
+    FROM caixa_movimentos WHERE (sessao = $1 AND origem IN ('ajuste_fechamento', 'ajuste_diferenca')) OR detalhes->>'sessaoOriginal' = $2 ORDER BY id`, [n, String(n)]);
+  return { ...s, ajustes: ajustes.map((a) => ({ ...a, id: Number(a.id), valor: Number(a.valor), criado_em: undefined, criadoEm: new Date(a.criado_em).getTime(), substitui: a.substitui == null ? null : Number(a.substitui) })), historico: await historico(db, 'sessao', n) };
 }
 
 /**

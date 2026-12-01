@@ -53,7 +53,7 @@ const dataInteira = (iso) => (iso ? iso.split("-").reverse().join("/") : "-");
 const horaFin = (ts) => new Date(ts).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 const FORMAS_FIN = { dinheiro: "Dinheiro", pix: "Pix", debito: "Débito", credito: "Crédito", vale: "Vale", app: "App" };
-const ORIGENS_FIN = { manual: "Lançamento", venda: "Venda", repasse: "Repasse", ajuste_abertura: "Ajuste na abertura", ajuste_fechamento: "Ajuste no fechamento", saldo_inicial: "Saldo inicial", estorno: "Estorno" };
+const ORIGENS_FIN = { manual: "Lançamento", venda: "Venda", repasse: "Repasse", ajuste_abertura: "Ajuste na abertura", ajuste_fechamento: "Ajuste no fechamento", saldo_inicial: "Saldo inicial", estorno: "Estorno", ajuste_diferenca: "Ajuste da diferença" };
 const PERIODOS_FIN = [["hoje", "Hoje"], ["ontem", "Ontem"], ["mes", "Mês atual"], ["mes_anterior", "Mês anterior"], ["personalizado", "Escolher datas"]];
 const ICONE_CAIXA = { dinheiro_fisico: "dinheiro", conta_bancaria: "conta", carteira_digital: "cartao", app_delivery: "externo", entregador: "entrega", outro: "moeda" };
 /* O que cada caixa do sistema recebe (as vendas entram sozinhas desde a fase 2) */
@@ -491,7 +491,7 @@ async function janelaDetalheMov(id) {
   const ACOES = { lancar: "Lançado", editar: "Editado", cancelar: "Cancelado", anexar: "Comprovante anexado", tirar_anexo: "Comprovante tirado" };
   const historico = m.historico.map((h) => `
     <li><b>${ACOES[h.acao] || h.acao}</b>${h.acao === "anexar" || h.acao === "tirar_anexo" ? ` <span class="suave">(${finEsc((h.depois || h.antes)?.nome || "")})</span>` : ""} por ${finEsc(h.por || "-")} · ${horaFin(h.em)}${h.motivo ? `<br><span class="pequeno suave">Motivo: ${finEsc(h.motivo)}</span>` : ""}${h.acao === "editar" ? `<br><span class="pequeno suave">${h.antes.descricao !== h.depois.descricao ? `Descrição: <s>${finEsc(h.antes.descricao) || "-"}</s> → ${finEsc(h.depois.descricao) || "-"} ` : ""}${h.antes.categoria !== h.depois.categoria ? `Categoria: <s>${finEsc(finCategoria(h.antes.categoria)?.nome || "-")}</s> → ${finEsc(finCategoria(h.depois.categoria)?.nome || "-")}` : ""}</span>` : ""}</li>`).join("");
-  const motivoSistema = { venda: "Venda se corrige pelo pagamento do pedido ou da mesa.", saldo_inicial: "O saldo inicial se altera no cadastro do caixa.", ajuste_abertura: "Diferença de caixa se corrige em Fechamentos.", ajuste_fechamento: "Diferença de caixa se corrige em Fechamentos.", repasse: "" }[m.origem];
+  const motivoSistema = { venda: "Venda se corrige pelo pagamento do pedido ou da mesa.", saldo_inicial: "O saldo inicial se altera no cadastro do caixa.", ajuste_abertura: "Diferença de caixa se corrige em Fechamentos.", ajuste_fechamento: "Diferença de caixa se corrige em Fechamentos.", ajuste_diferenca: "Ajuste da diferença se desfaz em Fechamentos, no fechamento daquele dia.", repasse: "" }[m.origem];
   const podeMexer = !cancelado && (m.origem === "manual" || m.origem === "estorno" || m.origem === "repasse");
   janelaFin(`${m.direcao === "entrada" ? "Entrada" : "Saída"} de ${moedaC(m.valor)}`, `
     <div class="fin-detalhe">

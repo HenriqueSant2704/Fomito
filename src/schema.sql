@@ -400,3 +400,13 @@ ALTER TABLE caixa_contas ADD COLUMN IF NOT EXISTS exige_comprovante boolean NOT 
 ALTER TABLE caixa_contas ADD COLUMN IF NOT EXISTS recebe text[] NOT NULL DEFAULT '{}';
 ALTER TABLE caixa_contas ADD COLUMN IF NOT EXISTS usuarios text[] NOT NULL DEFAULT '{}';
 ALTER TABLE caixa_contas ADD COLUMN IF NOT EXISTS destino_outros int REFERENCES caixa_contas(id) ON DELETE SET NULL;
+
+-- AJUSTE DA DIFERENÇA (01/12): faltou ou sobrou no fechamento → o ajuste (entrada ou saída) faz o caixa voltar a bater,
+-- sem apagar a diferença registrada. Origem nova 'ajuste_diferenca' (src/caixa/ajustes.js).
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'caixa_movimentos_origem_check' AND pg_get_constraintdef(oid) LIKE '%ajuste_diferenca%') THEN
+    ALTER TABLE caixa_movimentos DROP CONSTRAINT IF EXISTS caixa_movimentos_origem_check;
+    ALTER TABLE caixa_movimentos ADD CONSTRAINT caixa_movimentos_origem_check
+      CHECK (origem IN ('manual','venda','repasse','ajuste_abertura','ajuste_fechamento','saldo_inicial','estorno','ajuste_diferenca'));
+  END IF;
+END $$;

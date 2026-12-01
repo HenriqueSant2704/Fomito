@@ -9,7 +9,7 @@ const mov = require('./movimentos');
 
 const LIMITE = 20000;
 const FORMAS = { dinheiro: 'Dinheiro', pix: 'Pix', debito: 'Débito', credito: 'Crédito', vale: 'Vale', app: 'App' };
-const ORIGENS = { manual: 'Lançamento', venda: 'Venda', repasse: 'Repasse', ajuste_abertura: 'Ajuste na abertura', ajuste_fechamento: 'Ajuste no fechamento', saldo_inicial: 'Saldo inicial', estorno: 'Estorno' };
+const ORIGENS = { manual: 'Lançamento', venda: 'Venda', repasse: 'Repasse', ajuste_abertura: 'Ajuste na abertura', ajuste_fechamento: 'Ajuste no fechamento', saldo_inicial: 'Saldo inicial', estorno: 'Estorno', ajuste_diferenca: 'Ajuste da diferença' };
 const PERIODOS = { hoje: 'Hoje', ontem: 'Ontem', mes: 'Mês atual', mes_anterior: 'Mês anterior', personalizado: 'Datas escolhidas' };
 
 const dataBR = (iso) => (iso ? iso.split('-').reverse().join('/') : '');

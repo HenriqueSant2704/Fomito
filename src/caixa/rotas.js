@@ -64,6 +64,11 @@ const revisao = require('./revisao');
 const travas = require('./travas');
 r.get('/sessoes', balcao, ok((req) => revisao.listar(req.query, req.usuario)));
 r.get('/sessoes/:id', balcao, ok((req) => revisao.detalhe(req.params.id, req.usuario)));
+/* Ajuste da diferença (01/12): administrador sempre; atendente se a loja ligar (ajustes.js confere) */
+const ajustes = require('./ajustes');
+r.post('/sessoes/:id/ajustar', balcao, ok((req) => ajustes.ajustar(req.params.id, req.body || {}, req.usuario)));
+r.post('/sessoes/:id/ajustes/:mov/desfazer', balcao, ok((req) => ajustes.desfazer(req.params.id, req.params.mov, req.body || {}, req.usuario)));
+r.put('/ajustes/quem', admin, ok((req) => ajustes.definirQuem(req.body || {}, req.usuario)));
 r.post('/sessoes/:id/revisar', admin, ok((req) => revisao.revisar(req.params.id, req.body || {}, req.usuario)));
 r.get('/travas', balcao, ok(() => travas.listar()));
 r.get('/travas/:mes', admin, ok((req) => travas.historicoMes(req.params.mes)));
