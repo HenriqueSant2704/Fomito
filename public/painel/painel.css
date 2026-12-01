@@ -8,8 +8,14 @@ body { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
 .menu {
   background: var(--roxo-escuro); color: rgba(255,255,255,.72);
   padding: 22px 14px; display: flex; flex-direction: column; gap: 22px;
-  position: sticky; top: 0; height: 100vh;
+  position: sticky; top: 0; height: 100vh; align-self: start;
+  /* Tela baixa ou grupo do Caixa aberto: o menu rola sozinho, sem empurrar a página nem sair do lugar */
+  overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.18) transparent;
 }
+.menu > * { flex-shrink: 0; }
+.menu::-webkit-scrollbar { width: 6px; }
+.menu::-webkit-scrollbar-thumb { background: rgba(255,255,255,.18); border-radius: 6px; }
 .menu__logo { padding: 0 8px; }
 .menu__loja {
   display: flex; align-items: center; gap: 10px; padding: 10px;
