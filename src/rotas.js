@@ -401,6 +401,9 @@ r.post('/estoque/compras', balcao, ok((req) => estoque.registrarCompra(req.body 
 r.post('/estoque/compras/nota', balcao, ok((req) => estoque.lerNota(req.body?.xml)));
 r.post('/estoque/compras/:id/cancelar', admin, ok((req) => estoque.cancelarCompra(req.params.id, req.body || {}, nome(req))));
 
+/* Caixa novo (plano do Lucas): caixas, movimentos, categorias → src/caixa/ */
+r.use('/financeiro', require('./caixa').rotas);
+
 r.use((req, res) => res.status(404).json({ error: 'Rota não encontrada.' }));
 
 module.exports = r;

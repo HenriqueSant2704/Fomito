@@ -237,3 +237,112 @@ CREATE TABLE IF NOT EXISTS compras (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS compras_chave ON compras (chave) WHERE chave IS NOT NULL AND cancelada IS NULL;
 CREATE INDEX IF NOT EXISTS compras_em ON compras (em DESC);
+
+-- ==========================================================================
+-- CAIXA NOVO (plano do Lucas, fase 1, 01/12/2026)
+-- Cada lugar que guarda dinheiro é um CAIXA com saldo próprio (gaveta, cofre, conta Pix/banco,
+-- maquininha, bolsa de cada motoboy). Toda entrada e saída é um MOVIMENTO: ele é a única fonte do saldo.
+-- Dinheiro em CENTAVOS (bigint), nunca com vírgula. Nada é apagado: o errado é cancelado, com motivo.
+-- A tabela antiga "caixas" (o caixa do dia num JSON) continua até a fase 2 (a troca).
+-- ==========================================================================
+CREATE TABLE IF NOT EXISTS caixa_contas (
+  id               serial PRIMARY KEY,
+  nome             text NOT NULL,
+  tipo             text NOT NULL CHECK (tipo IN ('dinheiro_fisico','conta_bancaria','carteira_digital','app_delivery','entregador','outro')),
+  controla_sessao  boolean NOT NULL DEFAULT false,   -- abre e fecha (gaveta, bolsa)
+  permite_negativo boolean NOT NULL DEFAULT false,
+  atendente        boolean NOT NULL DEFAULT false,   -- o atendente vê e lança neste caixa
+  saldo            bigint  NOT NULL DEFAULT 0,       -- guardado para ler rápido; sempre = soma dos movimentos ativos
+  papel            text,                              -- gaveta | cofre | banco | maquininha | bolsa: o sistema manda as vendas por ele
+  pessoa           text,                              -- dono da bolsa (motoboy ou garçom)
+  responsavel      text NOT NULL DEFAULT '',
+  obs              text NOT NULL DEFAULT '',
+  ativo            boolean NOT NULL DEFAULT true,
+  ordem            int NOT NULL DEFAULT 100,
+  criado_em        timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS caixa_contas_nome ON caixa_contas (lower(nome));
+CREATE UNIQUE INDEX IF NOT EXISTS caixa_contas_papel ON caixa_contas (papel) WHERE papel IN ('gaveta','cofre','banco','maquininha');
+
+-- Sessão (abertura e fechamento) dos caixas que controlam sessão. Só UMA aberta por caixa.
+CREATE TABLE IF NOT EXISTS caixa_sessoes (
+  id          serial PRIMARY KEY,
+  caixa       int NOT NULL REFERENCES caixa_contas(id),
+  aberta      boolean NOT NULL DEFAULT true,
+  aberta_em   timestamptz NOT NULL DEFAULT now(),
+  aberta_por  text,
+  fechada_em  timestamptz,
+  fechada_por text,
+  esperado    bigint,
+  contado     bigint,
+  diferenca   bigint,
+  dados       jsonb NOT NULL DEFAULT '{}'   -- abertura (esperado/contado/motivo), cédulas, maquininha, dias juntados, versões das revisões
+);
+CREATE UNIQUE INDEX IF NOT EXISTS caixa_sessoes_uma_aberta ON caixa_sessoes (caixa) WHERE aberta;
+
+-- Categorias (plano de contas). As de "codigo" o sistema usa sozinho; as "travadas" nem se editam.
+CREATE TABLE IF NOT EXISTS caixa_categorias (
+  id        serial PRIMARY KEY,
+  grupo     text NOT NULL,
+  nome      text NOT NULL,
+  direcao   text NOT NULL CHECK (direcao IN ('entrada','saida','ambas')),
+  codigo    text UNIQUE,
+  travada   boolean NOT NULL DEFAULT false,
+  ativo     boolean NOT NULL DEFAULT true,
+  ordem     int NOT NULL DEFAULT 100
+);
+CREATE UNIQUE INDEX IF NOT EXISTS caixa_categorias_nome ON caixa_categorias (lower(nome), direcao);
+
+-- Repasse entre caixas (sangria, suprimento, depósito): uma operação, dois movimentos ligados.
+CREATE TABLE IF NOT EXISTS caixa_repasses (
+  id         serial PRIMARY KEY,
+  origem     int NOT NULL REFERENCES caixa_contas(id),
+  destino    int NOT NULL REFERENCES caixa_contas(id),
+  valor      bigint NOT NULL CHECK (valor > 0),
+  data       date NOT NULL,
+  descricao  text NOT NULL DEFAULT '',
+  usuario    text,
+  status     text NOT NULL DEFAULT 'ativo' CHECK (status IN ('ativo','cancelado')),
+  criado_em  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS caixa_movimentos (
+  id         bigserial PRIMARY KEY,
+  caixa      int NOT NULL REFERENCES caixa_contas(id),
+  sessao     int REFERENCES caixa_sessoes(id),
+  direcao    text NOT NULL CHECK (direcao IN ('entrada','saida')),
+  origem     text NOT NULL CHECK (origem IN ('manual','venda','repasse','ajuste_abertura','ajuste_fechamento','saldo_inicial','estorno')),
+  valor      bigint NOT NULL CHECK (valor > 0),
+  data       date NOT NULL,                      -- a data do caixa: é a dos filtros e relatórios
+  criado_em  timestamptz NOT NULL DEFAULT now(),
+  categoria  int REFERENCES caixa_categorias(id),
+  forma      text,
+  descricao  text NOT NULL DEFAULT '',
+  pedido     int,
+  comanda    int,
+  repasse    int REFERENCES caixa_repasses(id),
+  substitui  bigint REFERENCES caixa_movimentos(id), -- correção: este movimento entrou no lugar daquele (cancelado)
+  detalhes   jsonb,                              -- desconto e motivo, itens da venda rápida...
+  status     text NOT NULL DEFAULT 'ativo' CHECK (status IN ('ativo','cancelado')),
+  cancelado  jsonb,                              -- { em, por, motivo }
+  usuario    text,
+  chave      text UNIQUE                         -- uma por envio da tela: clique duplo não lança duas vezes
+);
+CREATE INDEX IF NOT EXISTS caixa_mov_caixa_data ON caixa_movimentos (caixa, data, id);
+CREATE INDEX IF NOT EXISTS caixa_mov_data ON caixa_movimentos (data, id);
+CREATE INDEX IF NOT EXISTS caixa_mov_pedido ON caixa_movimentos (pedido) WHERE pedido IS NOT NULL;
+CREATE INDEX IF NOT EXISTS caixa_mov_repasse ON caixa_movimentos (repasse) WHERE repasse IS NOT NULL;
+
+-- Auditoria: quem fez o quê, quando, o antes e o depois. Só recebe linhas, nunca apaga.
+CREATE TABLE IF NOT EXISTS caixa_auditoria (
+  id       bigserial PRIMARY KEY,
+  em       timestamptz NOT NULL DEFAULT now(),
+  por      text,
+  acao     text NOT NULL,
+  alvo     text NOT NULL,          -- conta | categoria | movimento | sessao | repasse
+  alvo_id  text,
+  antes    jsonb,
+  depois   jsonb,
+  motivo   text
+);
+CREATE INDEX IF NOT EXISTS caixa_auditoria_alvo ON caixa_auditoria (alvo, alvo_id);

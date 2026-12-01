@@ -79,6 +79,7 @@ const PORT = Number(process.env.PORT) || 3000;
 async function iniciar() {
   await db.query(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
   await loja.carregar();
+  await require('./caixa').preparar(); // caixas e categorias do sistema (caixa novo)
   await criarAdminInicial();
   app.listen(PORT, () => {
     console.log('\n  Fomito rodando:');
