@@ -24,6 +24,34 @@ const doMov = (x) => ({
 });
 const efeito = (m) => (m.direcao === 'entrada' ? 1 : -1) * Number(m.valor);
 
+/* ---------- Saldo por forma ----------
+   Um caixa pode guardar dinheiro, cartão e Pix juntos (ex.: o Caixa 1 que recebe tudo, a bolsa do motoboy
+   com a maquininha dele). O "deveria ter" da abertura e do fechamento é só o DINHEIRO; cartão e Pix se
+   conferem à parte. Movimento sem forma (repasse antigo, ajuste, saldo inicial) é dinheiro. */
+const GRUPOS = ['dinheiro', 'cartao', 'pix', 'outros'];
+const grupoForma = (f) => (f === 'pix' ? 'pix' : f === 'credito' || f === 'debito' ? 'cartao' : f === 'vale' || f === 'app' ? 'outros' : 'dinheiro');
+const SQL_GRUPO = "CASE WHEN m.forma = 'pix' THEN 'pix' WHEN m.forma IN ('credito', 'debito') THEN 'cartao' WHEN m.forma IN ('vale', 'app') THEN 'outros' ELSE 'dinheiro' END";
+/** Formas de um grupo, para filtrar no banco (dinheiro inclui os movimentos sem forma) */
+const SQL_DINHEIRO = "(m.forma IS NULL OR m.forma = 'dinheiro')";
+
+/** Saldo de cada caixa separado por forma: { [id]: { dinheiro, cartao, pix, outros } } (centavos) */
+async function saldosPorForma(c, ids) {
+  const r = {};
+  for (const id of ids) r[id] = { dinheiro: 0, cartao: 0, pix: 0, outros: 0 };
+  if (!ids.length) return r;
+  const { rows } = await c.query(`
+    SELECT m.caixa, ${SQL_GRUPO} AS grupo, sum(CASE WHEN m.direcao = 'entrada' THEN m.valor ELSE -m.valor END) AS saldo
+    FROM caixa_movimentos m WHERE m.caixa = ANY($1::int[]) AND m.status = 'ativo' GROUP BY 1, 2`, [ids]);
+  for (const x of rows) r[x.caixa][x.grupo] = Number(x.saldo);
+  return r;
+}
+/** Só o dinheiro (o que se conta na abertura e no fechamento) de um caixa */
+async function saldoDinheiro(c, caixa) {
+  const { rows: [x] } = await c.query(`SELECT COALESCE(sum(CASE WHEN direcao = 'entrada' THEN valor ELSE -valor END), 0) AS s
+    FROM caixa_movimentos m WHERE caixa = $1 AND status = 'ativo' AND ${SQL_DINHEIRO}`, [caixa]);
+  return Number(x.s);
+}
+
 /* ---------- Quem pode o quê ----------
    Administrador: tudo. Atendente (o "operador" do Lucas): só nos caixas marcados para ele, e só
    mexe no que é do dia (ou da sessão aberta, nos caixas que abrem e fecham). */
@@ -62,6 +90,15 @@ async function gravar(c, conta, mov, por, { livre = false, semSessao = false } =
   const delta = efeito(mov);
   const saldo = Number(conta.saldo) + delta;
   if (!livre && delta < 0 && saldo < 0 && !conta.permite_negativo) falhar(409, `Não há saldo suficiente em ${conta.nome}: tem ${reais(conta.saldo)}.`);
+  /* Saída de dinheiro num caixa que também guarda cartão ou Pix: o dinheiro sozinho não pode ficar negativo */
+  if (!livre && delta < 0 && !conta.permite_negativo) {
+    const g = grupoForma(mov.forma);
+    const tem = (await saldosPorForma(c, [conta.id]))[conta.id][g];
+    if (tem + delta < 0) {
+      const nome = { dinheiro: 'dinheiro', cartao: 'cartão', pix: 'Pix', outros: 'saldo nessa forma' }[g];
+      falhar(409, `Não há ${nome} suficiente em ${conta.nome}: tem ${reais(Math.max(0, tem))}${g === 'dinheiro' ? ' em dinheiro' : ''}.`);
+    }
+  }
   const { rows: [linha] } = await c.query(
     `INSERT INTO caixa_movimentos (caixa, sessao, direcao, origem, valor, data, categoria, forma, descricao, pedido, comanda, repasse, substitui, detalhes, usuario, chave, criado_em)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, COALESCE($17, now()))
@@ -337,4 +374,4 @@ async function usuarios() {
   return rows.map((x) => x.usuario);
 }
 
-module.exports = { FORMAS, ORIGENS, ehAdmin, podeVer, podeMexer, travarCaixa, sessaoAberta, gravar, estornar, lancarManual, editar, cancelar, listar, detalhe, conferir, usuarios, doMov, efeito };
+module.exports = { GRUPOS, grupoForma, SQL_GRUPO, SQL_DINHEIRO, saldosPorForma, saldoDinheiro, FORMAS, ORIGENS, ehAdmin, podeVer, podeMexer, travarCaixa, sessaoAberta, gravar, estornar, lancarManual, editar, cancelar, listar, detalhe, conferir, usuarios, doMov, efeito };

@@ -1,21 +1,19 @@
-// Ponte entre a loja (pedidos, mesas, venda rápida, convênio, bolsas) e o caixa novo (fase 2, "a troca").
+// Ponte entre a loja (pedidos, mesas, venda rápida, convênio) e o caixa novo.
 //
-// O "caixa do dia" de antes (tabela caixas) continua sendo o TURNO: abre e fecha o dia da loja,
-// trava os pedidos sem caixa aberto, junta o dia de ontem e guarda o registro das vendas (Concluídos,
-// página do dia). O DINHEIRO agora mora no caixa novo: cada pagamento vira um movimento no caixa certo,
-// na mesma transação. É daqui que sai o "deveria ter" da gaveta e das bolsas.
+// O "caixa do dia" de antes (tabela caixas) continua sendo o TURNO (o dia da loja): abre sozinho quando
+// o primeiro caixa abre, termina quando o último fecha, trava os pedidos sem nenhum caixa aberto, junta o
+// dia de ontem e guarda o registro das vendas (Concluídos, página do dia). O DINHEIRO mora no caixa novo.
 //
-// Para onde vai cada pagamento:
-//   dinheiro → bolsa do motoboy (entrega), bolsa do garçom com bolsa (mesa dele) ou Gaveta do balcão
-//   pix      → Conta Pix / Banco
-//   crédito e débito → Maquininha (a receber)
-//   convênio → nada (é a receber; entra quando o cliente paga o convênio)
+// CAIXAS DO RESTAURANTE (01/12): quem recebe ESCOLHE o caixa (m.caixa). Sem escolha, vale a regra de
+// compartilhado/js/caixas-receber.js (o caixa da pessoa; senão um sem dono; senão o primeiro aberto que
+// aceita a forma). Convênio não entra em caixa nenhum (é a receber; entra quando o cliente paga).
 // Categoria pela origem: entrega = Vendas delivery (a taxa de entrega à parte, "Taxa de entrega recebida"),
 // mesa = Vendas no salão, balcão/retirada = Vendas balcão, venda rápida = Revenda, convênio pago = Recebimento de convênio.
 // Desconto ou valor a mais (item 20): o movimento entra com o valor cobrado de verdade; o desconto fica nos detalhes.
 //
 // Cada pagamento do turno tem uma chave (cx<turno>:<pagamento>:<versão>): rodar de novo não lança duas vezes.
 // Correção = cancela o movimento e lança o certo, ligados por "substitui".
+// Abrir e fechar: CADA caixa abre e fecha sozinho (abrirSessao / fecharSessao), com a contagem dele.
 const db = require('../db');
 const { falhar, texto } = require('../util');
 const { dia: diaHoje } = require('./dinheiro');
@@ -24,6 +22,7 @@ const sessoes = require('./sessoes');
 const categorias = require('./categorias');
 const { repassar } = require('./repasses');
 const contasCaixa = require('../../public/compartilhado/js/contas-caixa.js');
+const receber = require('../../public/compartilhado/js/caixas-receber.js');
 
 const cent = (v) => Math.round(Number(v || 0) * 100);
 const CATEGORIA_DO_TIPO = { entrega: 'venda_delivery', comanda: 'venda_salao', balcao: 'venda_balcao', rapida: 'revenda', convenio: 'convenio' };
@@ -99,15 +98,21 @@ async function espelhar(c, turno, m, { migrar = null, substitui = null } = {}) {
   const codigo = CATEGORIA_DO_TIPO[m.tipo];
   if (!codigo || m.forma === 'convenio' || !(Number(m.valor) > 0)) return [];
 
-  /* Em qual caixa entra */
+  /* Em qual caixa entra: o escolhido por quem recebeu (ou o padrão). A migração segue a regra antiga. */
   let conta;
-  if (m.forma === 'dinheiro') {
-    const d = contasCaixa.VENDAS.includes(m.tipo) ? contasCaixa.destino(turno.dados, m) : null;
-    conta = d ? await bolsa(c, d.tipo, d.nome) : await contaPorPapel(c, 'gaveta');
-  } else if (PAPEL_DA_FORMA[m.forma]) {
-    conta = migrar ? await mov.travarCaixa(c, migrar.historico) : await contaPorPapel(c, PAPEL_DA_FORMA[m.forma]);
-  } else return [];
-  if (conta.controla_sessao) await garantirSessao(c, conta, { dia: data, por: m.por, em: m.hora, livre });
+  if (migrar) {
+    if (m.forma === 'dinheiro') {
+      const d = contasCaixa.VENDAS.includes(m.tipo) ? contasCaixa.destino(turno.dados, m) : null;
+      conta = d ? await bolsa(c, d.tipo, d.nome) : await contaPorPapel(c, 'gaveta');
+    } else if (PAPEL_DA_FORMA[m.forma]) conta = await mov.travarCaixa(c, migrar.historico);
+    else return [];
+    if (conta.controla_sessao) await garantirSessao(c, conta, { dia: data, por: m.por, em: m.hora, livre });
+  } else {
+    if (!receber.grupo(m.forma)) return [];
+    conta = await destinoDoPagamento(c, m, { dia: data, corrigindo: !!substitui || versao > 0 });
+    m.caixa = conta.id;
+    m.caixaNome = conta.nome;
+  }
 
   /* Entrega: a taxa de entrega entra à parte. Com desconto, o desconto sai primeiro do lanche. */
   const total = cent(m.valor);
@@ -156,105 +161,121 @@ async function corrigir(c, turno, m, { motivo, por }) {
   return espelhar(c, turno, m, { substitui: cancelados[0] || null });
 }
 
-/* ---------- Gaveta (sessão = o turno do caixa do dia) ---------- */
+/* ---------- Em qual caixa entra um recebimento ---------- */
 
-async function abrirGaveta(c, { contado, motivo, por, dia, turno }) {
-  const gaveta = await contaPorPapel(c, 'gaveta');
-  return { conta: gaveta, sessao: await sessoes.abrir(c, gaveta, { contado, motivo, por, dia, dados: { turno } }) };
-}
+const NOME_GRUPO = receber.NOMES;
 
-/** O que deveria ter na gaveta agora (saldo) e a sessão aberta */
-async function gaveta(c = db) {
-  const { rows: [k] } = await c.query("SELECT * FROM caixa_contas WHERE papel = 'gaveta'");
-  return { conta: k, saldo: Number(k?.saldo || 0), sessao: k ? await sessoes.aberta(c, k.id) : null };
-}
-
-/**
- * Fecha a gaveta: contado (centavos), motivo se não bater, cédulas e o que levar ao cofre (opcional).
- * O que vai ao cofre sai depois do ajuste, com a sessão ainda aberta.
- */
-async function fecharGaveta(c, { contado, motivo, por, extra = {}, levarCofre = 0 }) {
-  const g = await contaPorPapel(c, 'gaveta');
-  await garantirSessao(c, g, { dia: diaHoje(), por });
-  return sessoes.fechar(c, g, {
-    contado, motivo, por, extra,
-    antesDeFechar: async (s) => {
-      if (!(levarCofre > 0)) return null;
-      if (levarCofre > contado) falhar(400, 'Não dá para levar ao cofre mais do que tem na gaveta.');
-      const cofre = await contaPorPapel(c, 'cofre');
-      await repassar(c, { origem: g.id, destino: cofre.id, valor: levarCofre, data: s.dados.dia, descricao: 'Levar ao cofre no fechamento', por }, { [g.id]: g, [cofre.id]: cofre });
-      return { levouCofre: levarCofre, ficouNaGaveta: contado - levarCofre };
-    },
-  });
-}
-
-/* ---------- Bolsas ---------- */
-
-/**
- * Abre a bolsa (ou ajusta o troco dela com a bolsa aberta). troco em centavos = quanto a pessoa sai levando.
- * O que já estava na bolsa (contado na última conferência) continua nela; a diferença vem da gaveta
- * (ou volta para a gaveta, se ela leva menos). Gaveta e bolsa: repasse, nunca venda.
- */
-async function abrirBolsa(c, { tipo, nome, troco, por, dia }) {
-  if (!(Number.isSafeInteger(troco) && troco >= 0)) falhar(400, 'Informe o troco (pode ser R$ 0,00).');
-  const b = await bolsa(c, tipo, nome);
-  let s = await sessoes.aberta(c, b.id, { travar: true });
-  let antes;
-  if (s) antes = Number(s.dados.troco ?? 0);
-  else {
-    antes = Number(b.saldo);
-    s = await sessoes.abrir(c, b, { contado: Number(b.saldo), por, dia, dados: { troco } });
-  }
-  const diferenca = troco - antes;
-  if (diferenca) {
-    const g = await contaPorPapel(c, 'gaveta');
-    const [o, d] = diferenca > 0 ? [g, b] : [b, g];
-    await repassar(c, { origem: o.id, destino: d.id, valor: Math.abs(diferenca), data: s.dados.dia || dia, descricao: diferenca > 0 ? `Troco para a bolsa de ${b.pessoa}` : `Troco que voltou da bolsa de ${b.pessoa}`, por }, { [g.id]: g, [b.id]: b });
-  }
-  await sessoes.atualizarDados(c, b.id, { troco });
-  return { bolsa: b.id, troco, daGaveta: diferenca };
-}
-
-/**
- * Confere a bolsa: contado (centavos) contra o saldo dela. Não bateu: motivo e ajuste.
- * fica = o troco que continua na bolsa para o próximo turno (padrão: o troco que ela levou); o resto vai para a gaveta.
- */
-async function conferirBolsa(c, { tipo, nome, contado, motivo, fica = null, por, extra = {} }) {
-  const b = await bolsa(c, tipo, nome);
-  const s0 = await garantirSessao(c, b, { dia: diaHoje(), por });
-  const ficar = fica == null ? Math.min(contado, Number(s0.dados.troco || 0)) : fica;
-  if (!(Number.isSafeInteger(ficar) && ficar >= 0)) falhar(400, 'Informe quanto fica na bolsa.');
-  if (ficar > contado) falhar(400, 'Não dá para ficar na bolsa mais do que foi contado.');
-  return sessoes.fechar(c, b, {
-    contado, motivo, por, extra,
-    antesDeFechar: async (s) => {
-      const passar = contado - ficar;
-      if (passar > 0) {
-        const g = await contaPorPapel(c, 'gaveta');
-        await repassar(c, { origem: b.id, destino: g.id, valor: passar, data: s.dados.dia, descricao: `Acerto da bolsa de ${b.pessoa}`, por }, { [g.id]: g, [b.id]: b });
-      }
-      return { passouGaveta: passar, ficou: ficar };
-    },
-  });
-}
-
-/** Bolsas que precisam ser conferidas antes de fechar a gaveta: sessão aberta com movimento ou com dinheiro */
-async function bolsasPendentes(c) {
+/** Caixas que podem receber agora: ativos, que aceitam alguma forma e (os que abrem e fecham) abertos */
+async function caixasParaReceber(c = db) {
   const { rows } = await c.query(`
-    SELECT k.id, k.pessoa, k.pessoa_tipo, k.saldo, s.id AS sessao,
-      (SELECT count(*) FROM caixa_movimentos m WHERE m.sessao = s.id AND m.status = 'ativo' AND m.origem NOT IN ('ajuste_abertura')) AS qtd
-    FROM caixa_contas k JOIN caixa_sessoes s ON s.caixa = k.id AND s.aberta
-    WHERE k.papel = 'bolsa' ORDER BY k.pessoa`);
-  return rows.map((x) => ({ id: x.id, nome: x.pessoa, tipo: x.pessoa_tipo, saldo: Number(x.saldo), sessao: x.sessao, qtd: Number(x.qtd) }));
+    SELECT k.id, k.nome, k.recebe, k.usuarios, k.controla_sessao FROM caixa_contas k
+    LEFT JOIN caixa_sessoes s ON s.caixa = k.id AND s.aberta
+    WHERE k.ativo AND cardinality(k.recebe) > 0 AND (NOT k.controla_sessao OR s.id IS NOT NULL)
+    ORDER BY k.ordem, k.nome`);
+  return rows.map((k) => ({ id: k.id, nome: k.nome, recebe: k.recebe, usuarios: k.usuarios, abreEFecha: k.controla_sessao }));
 }
 
-/** Fecha sozinho as bolsas abertas que não têm nada (sem dinheiro e sem movimento) */
-async function fecharBolsasVazias(c, por) {
-  for (const b of await bolsasPendentes(c)) {
-    if (b.saldo !== 0 || b.qtd > 0) continue;
-    const conta = await mov.travarCaixa(c, b.id);
-    await sessoes.fechar(c, conta, { contado: 0, por, extra: { sozinha: true } });
+/**
+ * O caixa (travado) onde entra o pagamento m: o escolhido (m.caixa) ou o padrão da pessoa (m.por).
+ * corrigindo: correção de um pagamento já lançado. Se o caixa dele já fechou, ele reabre sozinho
+ * para a diferença aparecer no próximo fechamento (o dinheiro nunca fica fora da conta).
+ */
+async function destinoDoPagamento(c, m, { dia, corrigindo = false } = {}) {
+  const g = receber.grupo(m.forma);
+  let id = m.caixa ? Number(m.caixa) : null;
+  if (id) {
+    const { rows: [k] } = await c.query('SELECT id, nome, ativo, recebe FROM caixa_contas WHERE id = $1', [id]);
+    if (!k) falhar(400, 'Esse caixa não existe mais. Escolha outro caixa.');
+    if (!k.ativo) falhar(409, `O caixa ${k.nome} foi desativado. Escolha outro caixa.`);
+    if (!(k.recebe || []).includes(g)) falhar(400, `${k.nome} não recebe ${NOME_GRUPO[g]}. Escolha outro caixa.`);
+  } else {
+    const k = receber.padrao(await caixasParaReceber(c), m.forma, m.por);
+    if (k) id = k.id;
+    else if (corrigindo) {
+      const { rows: [x] } = await c.query('SELECT id FROM caixa_contas WHERE ativo AND $1 = ANY(recebe) ORDER BY ordem, nome LIMIT 1', [g]);
+      id = x?.id || null;
+    }
+    if (!id) falhar(409, `Nenhum caixa aberto recebe ${NOME_GRUPO[g]}. Abra um caixa no painel (menu Caixa) ou marque em Caixas e contas qual caixa recebe ${NOME_GRUPO[g]}.`);
   }
+  const conta = await mov.travarCaixa(c, id);
+  if (conta.controla_sessao && !(await sessoes.aberta(c, conta.id))) {
+    if (!corrigindo) falhar(409, `${conta.nome} está fechado. Escolha outro caixa ou peça para abrir no painel.`);
+    await garantirSessao(c, conta, { dia, por: m.por });
+  }
+  return conta;
+}
+
+/* ---------- Abrir e fechar UM caixa ---------- */
+
+/** Caixas que abrem e fecham e estão abertos agora (ids) */
+async function sessoesAbertas(c) {
+  const { rows } = await c.query('SELECT s.caixa FROM caixa_sessoes s WHERE s.aberta ORDER BY s.caixa');
+  return rows.map((x) => x.caixa);
+}
+
+/** Confere o outro caixa de um repasse: ativo e, se abre e fecha, aberto */
+async function outroCaixa(c, id, conta, papel) {
+  const k = await mov.travarCaixa(c, id);
+  if (k.id === conta.id) falhar(400, `Escolha outro caixa ${papel === 'origem' ? 'de onde sai o troco' : 'para onde vai o dinheiro'}.`);
+  if (!k.ativo) falhar(409, `O caixa ${k.nome} está desativado.`);
+  if (k.controla_sessao && !(await sessoes.aberta(c, k.id))) falhar(409, `${k.nome} está fechado. Abra ele antes${papel === 'origem' ? ' de tirar o troco dele' : ''}.`);
+  return k;
+}
+
+/**
+ * Abre a sessão de um caixa (já travado): contado (centavos) e motivo se não bater.
+ * troco: { de, valor } = troco que vem de outro caixa na hora (ex.: do Cofre). É repasse: sai de um e entra no outro.
+ */
+async function abrirSessao(c, conta, { contado, motivo, por, dia, turno, troco = null }) {
+  if (!conta.ativo) falhar(409, `O caixa ${conta.nome} está desativado.`);
+  const s = await sessoes.abrir(c, conta, { contado, motivo, por, dia, dados: { turno } });
+  if (troco && troco.valor > 0) {
+    if (!troco.de) falhar(400, `Escolha de qual caixa sai o troco de ${conta.nome}.`);
+    const de = await outroCaixa(c, troco.de, conta, 'origem');
+    await repassar(c, { origem: de.id, destino: conta.id, valor: troco.valor, data: dia, descricao: `Troco para ${conta.nome} (vindo de ${de.nome})`, por }, { [de.id]: de, [conta.id]: conta });
+    await sessoes.atualizarDados(c, conta.id, { troco: { de: de.id, deNome: de.nome, valor: troco.valor } });
+  }
+  return s;
+}
+
+/** Saldo de cada forma (crédito, débito e Pix) de um caixa: o que vai para a conta no fechamento */
+async function outrosDoCaixa(c, caixa) {
+  const { rows } = await c.query(`SELECT forma, sum(CASE WHEN direcao = 'entrada' THEN valor ELSE -valor END) AS s FROM caixa_movimentos
+    WHERE caixa = $1 AND status = 'ativo' AND forma IN ('credito', 'debito', 'pix') GROUP BY forma`, [caixa]);
+  return Object.fromEntries(rows.map((x) => [x.forma, Number(x.s)]).filter(([, v]) => v > 0));
+}
+
+/**
+ * Fecha a sessão de um caixa (já travado). contado = o DINHEIRO contado (centavos); motivo se não bater.
+ * Depois de contar, com a sessão ainda aberta:
+ *   levar: { destino, valor } → dinheiro que vai para outro caixa (ex.: o Cofre), com origem e destino.
+ *   outrosPara: id → o cartão e o Pix que estão no caixa vão para esse caixa (ex.: a conta do banco).
+ */
+async function fecharSessao(c, conta, { contado, motivo, por, extra = {}, levar = null, outrosPara = null }) {
+  const s0 = await sessoes.aberta(c, conta.id);
+  if (!s0) falhar(409, `${conta.nome} já está fechado.`);
+  return sessoes.fechar(c, conta, {
+    contado, motivo, por, extra,
+    antesDeFechar: async (s) => {
+      const feito = {};
+      if (levar && levar.valor > 0) {
+        if (!levar.destino) falhar(400, 'Escolha para qual caixa vai o dinheiro.');
+        if (levar.valor > contado) falhar(400, `Não dá para tirar mais do que tem em ${conta.nome}.`);
+        const para = await outroCaixa(c, levar.destino, conta, 'destino');
+        await repassar(c, { origem: conta.id, destino: para.id, valor: levar.valor, data: s.dados.dia, descricao: `${conta.nome} → ${para.nome} no fechamento`, por }, { [conta.id]: conta, [para.id]: para });
+        Object.assign(feito, { levouCofre: levar.valor, levouPara: para.id, levouParaNome: para.nome, ficou: contado - levar.valor });
+      }
+      if (outrosPara) {
+        const para = await outroCaixa(c, outrosPara, conta, 'destino');
+        const formas = await outrosDoCaixa(c, conta.id);
+        for (const [forma, valor] of Object.entries(formas)) {
+          await repassar(c, { origem: conta.id, destino: para.id, valor, data: s.dados.dia, forma, descricao: `${forma === 'pix' ? 'Pix' : forma === 'credito' ? 'Crédito' : 'Débito'} de ${conta.nome} → ${para.nome} no fechamento`, por }, { [conta.id]: conta, [para.id]: para });
+        }
+        if (Object.keys(formas).length) Object.assign(feito, { outrosPara: para.id, outrosParaNome: para.nome, outros: formas });
+      }
+      return feito;
+    },
+  });
 }
 
 /* ---------- Resumo para as telas ---------- */
@@ -265,70 +286,73 @@ const linhaMov = (x) => ({ id: Number(x.id), caixa: x.caixa, caixaNome: x.caixa_
   data: x.data, criadoEm: new Date(x.criado_em).getTime(), forma: x.forma, descricao: x.descricao, pedido: x.pedido, comanda: x.comanda, status: x.status,
   usuario: x.usuario, categoria: x.categoria_nome });
 
+const ultimaSessao = (u) => (u ? {
+  id: u.id, em: new Date(u.fechada_em).getTime(), por: u.fechada_por, contado: Number(u.contado), esperado: Number(u.esperado), diferenca: Number(u.diferenca),
+  motivo: u.dados?.motivo || '', levou: Number(u.dados?.levouCofre || 0), levouPara: u.dados?.levouParaNome || null, sozinha: !!u.dados?.sozinha,
+} : null);
+
 /**
- * O Caixa do dia em números do caixa novo: gaveta (abriu com, entrou, saiu, deveria ter agora),
- * bolsas (saldo e se já foi conferida), Pix e cartão do dia e as últimas movimentações.
- * dias: os dias do turno aberto (ou o de hoje).
+ * O Caixa do dia: cada caixa ativo (o atendente vê só os dele) com o saldo (e por forma), se está aberto,
+ * a sessão (abriu com, entrou, saiu, deveria ter, cartão e Pix) e o último fechamento.
+ * Mais o Pix e o cartão do dia e as últimas movimentações. dias: os dias do turno aberto (ou o de hoje).
  */
 async function resumoDoDia(c = db, { dias = [diaHoje()], atendente = false } = {}) {
-  const g = await gaveta(c);
-  let sessaoGaveta = null;
-  if (g.sessao) {
-    const t = await sessoes.totais(c, g.sessao.id);
-    const ab = g.sessao.dados.abertura || {};
-    sessaoGaveta = { id: g.sessao.id, abertaEm: g.sessao.abertaEm, abertaPor: g.sessao.abertaPor, dia: g.sessao.dados.dia,
-      abriuCom: Number(ab.contado ?? 0), esperadoAbertura: Number(ab.esperado ?? 0), diferencaAbertura: Number(ab.diferenca ?? 0), motivoAbertura: ab.motivo || '',
-      entrou: t.entrou, saiu: t.saiu };
-  }
-  /* O último fechamento da gaveta (para a tela de caixa fechado) */
-  const { rows: [ug] } = g.conta ? await c.query(`SELECT fechada_em, fechada_por, contado, esperado, diferenca FROM caixa_sessoes
-    WHERE caixa = $1 AND NOT aberta ORDER BY fechada_em DESC LIMIT 1`, [g.conta.id]) : { rows: [] };
-  const ultimaGaveta = ug ? { em: new Date(ug.fechada_em).getTime(), por: ug.fechada_por, contado: Number(ug.contado), esperado: Number(ug.esperado), diferenca: Number(ug.diferenca) } : null;
-  const { rows: bs } = await c.query(`
-    SELECT k.id, k.nome, k.pessoa, k.pessoa_tipo, k.saldo, k.ativo, s.id AS sessao, s.aberta_em, s.dados AS sdados,
-      (SELECT row_to_json(f) FROM (SELECT fechada_em, fechada_por, contado, esperado, diferenca, dados FROM caixa_sessoes x WHERE x.caixa = k.id AND NOT x.aberta ORDER BY x.fechada_em DESC LIMIT 1) f) AS ultima
+  const { rows: ks } = await c.query(`
+    SELECT k.*, s.id AS sessao, s.aberta_em, s.aberta_por, s.dados AS sdados,
+      (SELECT row_to_json(f) FROM (SELECT x.id, x.fechada_em, x.fechada_por, x.contado, x.esperado, x.diferenca, x.dados FROM caixa_sessoes x
+        WHERE x.caixa = k.id AND NOT x.aberta ORDER BY x.fechada_em DESC LIMIT 1) f) AS ultima
     FROM caixa_contas k LEFT JOIN caixa_sessoes s ON s.caixa = k.id AND s.aberta
-    WHERE k.papel = 'bolsa' AND k.ativo ORDER BY k.pessoa_tipo DESC, k.pessoa`);
-  const bolsas = [];
-  for (const x of bs) {
-    const t = x.sessao ? await sessoes.totais(c, x.sessao) : null;
-    /* Quantos recebimentos (a taxa de entrega é outro movimento do mesmo pedido: conta uma vez só) */
-    const vendas = x.sessao ? Number((await c.query(`SELECT count(DISTINCT COALESCE(detalhes->>'ref', id::text)) AS n FROM caixa_movimentos
-      WHERE sessao = $1 AND status = 'ativo' AND origem = 'venda'`, [x.sessao])).rows[0].n) : 0;
-    const u = x.ultima;
-    bolsas.push({ id: x.id, nome: x.nome, pessoa: x.pessoa, tipo: x.pessoa_tipo, saldo: Number(x.saldo), aberta: !!x.sessao,
-      troco: x.sessao ? Number(x.sdados?.troco || 0) : 0, entrou: t?.entrou || 0, saiu: t?.saiu || 0, qtd: t?.qtd || 0, vendas, abertaEm: x.aberta_em ? new Date(x.aberta_em).getTime() : null,
-      ultima: u ? { em: new Date(u.fechada_em).getTime(), por: u.fechada_por, contado: Number(u.contado), esperado: Number(u.esperado), diferenca: Number(u.diferenca),
-        motivo: u.dados?.motivo || '', passouGaveta: Number(u.dados?.passouGaveta || 0), ficou: Number(u.dados?.ficou ?? u.contado), sozinha: !!u.dados?.sozinha } : null });
+    WHERE k.ativo AND k.papel IS DISTINCT FROM 'historico' ${atendente ? 'AND k.atendente' : ''} ORDER BY k.ordem, k.nome`);
+  const porForma = await mov.saldosPorForma(c, ks.map((k) => k.id));
+  const caixas = [];
+  for (const k of ks) {
+    let sessao = null;
+    if (k.sessao) {
+      const t = await sessoes.totais(c, k.sessao);
+      const ab = k.sdados?.abertura || {};
+      sessao = { id: k.sessao, abertaEm: new Date(k.aberta_em).getTime(), abertaPor: k.aberta_por, dia: k.sdados?.dia || null,
+        abriuCom: Number(ab.contado ?? 0), esperadoAbertura: Number(ab.esperado ?? 0), diferencaAbertura: Number(ab.diferenca ?? 0), motivoAbertura: ab.motivo || '',
+        troco: k.sdados?.troco?.valor ? k.sdados.troco : null, ...t };
+    }
+    caixas.push({ id: k.id, nome: k.nome, tipo: k.tipo, papel: k.papel, controlaSessao: k.controla_sessao, recebe: k.recebe || [], usuarios: k.usuarios || [],
+      destinoOutros: k.destino_outros || null, atendente: k.atendente, saldo: Number(k.saldo), saldos: porForma[k.id], aberto: !!k.sessao, sessao, ultima: ultimaSessao(k.ultima) });
   }
   const { rows: [f] } = await c.query(`
-    SELECT COALESCE(sum(m.valor) FILTER (WHERE k.papel = 'banco'), 0) AS pix, COALESCE(sum(m.valor) FILTER (WHERE k.papel = 'maquininha'), 0) AS cartao,
-           COALESCE(sum(m.valor) FILTER (WHERE m.forma = 'credito'), 0) AS credito, COALESCE(sum(m.valor) FILTER (WHERE m.forma = 'debito'), 0) AS debito
-    FROM caixa_movimentos m JOIN caixa_contas k ON k.id = m.caixa
+    SELECT COALESCE(sum(m.valor) FILTER (WHERE m.forma = 'pix'), 0) AS pix, COALESCE(sum(m.valor) FILTER (WHERE m.forma IN ('credito', 'debito')), 0) AS cartao,
+           COALESCE(sum(m.valor) FILTER (WHERE m.forma = 'credito'), 0) AS credito, COALESCE(sum(m.valor) FILTER (WHERE m.forma = 'debito'), 0) AS debito,
+           COALESCE(sum(m.valor) FILTER (WHERE m.forma = 'dinheiro'), 0) AS dinheiro
+    FROM caixa_movimentos m
     WHERE m.status = 'ativo' AND m.origem = 'venda' AND m.data = ANY($1::date[]) AND m.direcao = 'entrada'`, [dias]);
   /* Últimas movimentações do dia (o atendente vê só os caixas marcados para ele) */
   const { rows: ult } = await c.query(`
     SELECT ${COLS} FROM caixa_movimentos m JOIN caixa_contas k ON k.id = m.caixa LEFT JOIN caixa_categorias cat ON cat.id = m.categoria
     WHERE m.status = 'ativo' AND m.data = ANY($1::date[]) ${atendente ? 'AND k.atendente' : ''} ORDER BY m.id DESC LIMIT 5`, [dias]);
   return {
-    gaveta: { id: g.conta?.id, nome: g.conta?.nome, saldo: g.saldo, sessao: sessaoGaveta, ultima: ultimaGaveta },
-    bolsas, hoje: { pix: Number(f.pix), cartao: Number(f.cartao), credito: Number(f.credito), debito: Number(f.debito) },
+    caixas,
+    hoje: { pix: Number(f.pix), cartao: Number(f.cartao), credito: Number(f.credito), debito: Number(f.debito), dinheiro: Number(f.dinheiro) },
     ultimos: ult.map(linhaMov),
   };
 }
 
-/** A bolsa de uma pessoa para o celular dela: só o saldo, se está aberta e a última conferência */
-async function bolsaDaPessoa(tipo, nome) {
-  const { rows: [k] } = await db.query("SELECT id, saldo FROM caixa_contas WHERE papel = 'bolsa' AND pessoa_tipo = $1 AND lower(pessoa) = lower($2)", [tipo, nome]);
-  if (!k) return null;
-  const s = await sessoes.aberta(db, k.id);
-  const t = s ? await sessoes.totais(db, s.id) : null;
-  return { saldo: Number(k.saldo), aberta: !!s, troco: s ? Number(s.dados.troco || 0) : 0, entrou: t?.entrou || 0 };
+/** Os caixas de uma pessoa (ela está em "quem usa"), para o celular do garçom e do motoboy: saldo e se está aberto */
+async function caixasDaPessoa(nome) {
+  if (!nome) return [];
+  const { rows } = await db.query(`
+    SELECT k.id, k.nome, k.saldo, k.controla_sessao, s.id AS sessao FROM caixa_contas k LEFT JOIN caixa_sessoes s ON s.caixa = k.id AND s.aberta
+    WHERE k.ativo AND EXISTS (SELECT 1 FROM unnest(k.usuarios) u WHERE lower(u) = lower($1)) ORDER BY k.ordem, k.nome`, [nome]);
+  const porForma = await mov.saldosPorForma(db, rows.map((k) => k.id));
+  const lista = [];
+  for (const k of rows) {
+    const t = k.sessao ? await sessoes.totais(db, k.sessao) : null;
+    lista.push({ id: k.id, nome: k.nome, abreEFecha: k.controla_sessao, aberto: !k.controla_sessao || !!k.sessao, saldo: Number(k.saldo), saldos: porForma[k.id],
+      sessao: t ? { credito: t.credito, debito: t.debito, pix: t.pix, vendas: t.vendas } : null });
+  }
+  return lista;
 }
 
 module.exports = {
   CATEGORIA_DO_TIPO, cent, contaPorPapel, bolsa, garantirSessao, diaDoTurno,
   espelhar, cancelarEspelho, corrigir,
-  abrirGaveta, gaveta, fecharGaveta, abrirBolsa, conferirBolsa, bolsasPendentes, fecharBolsasVazias,
-  resumoDoDia, bolsaDaPessoa,
+  caixasParaReceber, destinoDoPagamento, sessoesAbertas, abrirSessao, fecharSessao, outrosDoCaixa,
+  resumoDoDia, caixasDaPessoa,
 };

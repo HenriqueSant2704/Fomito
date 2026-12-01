@@ -1,7 +1,7 @@
 // Página Fechamentos: a lista dos caixas fechados e as sessões filtradas pelo período (dia da loja).
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { zerar, ADMIN, ATENDENTE, pular } = require('./ajuda-banco');
+const { zerar, abrirGaveta, fecharGaveta, ADMIN, ATENDENTE, pular } = require('./ajuda-banco');
 
 test.after(() => { if (!pular) return require('../src/db').pool.end(); });
 
@@ -13,15 +13,15 @@ test('fechamentos · lista por período', { skip: pular }, async (t) => {
   const { dia, somarDias } = require('../src/caixa/dinheiro');
 
   /* Dois caixas: um de hoje e um levado para 40 dias atrás */
-  await s.abrirCaixa({ contado: 0 }, 'Ana');
+  await abrirGaveta(s, 0, { por: 'Ana' });
   await s.vendaRapida({ descricao: 'Refri', forma: 'dinheiro', valor: 10, recebido: 10 }, 'Ana');
-  const velho = await s.fecharCaixa({ contado: 10 }, 'Ana');
+  const velho = await fecharGaveta(s, { contado: 10 }, 'Ana');
   const antigo = somarDias(dia(), -40);
   const { rows: [cx] } = await db.query('SELECT id FROM caixas ORDER BY id LIMIT 1');
   await db.query("UPDATE caixas SET dados = dados || jsonb_build_object('dia', $2::text) WHERE id = $1", [cx.id, antigo]);
   await db.query("UPDATE caixa_sessoes SET dados = dados || jsonb_build_object('dia', $1::text)", [antigo]);
-  await s.abrirCaixa({ contado: 10 }, 'Bia');
-  await s.fecharCaixa({ contado: 8, obs: 'Faltou' }, 'Bia');
+  await abrirGaveta(s, 10, { por: 'Bia' });
+  await fecharGaveta(s, { contado: 8, obs: 'Faltou' }, 'Bia');
   assert.ok(velho);
 
   await t.test('padrão: últimos 30 dias, sem a lista de movimentos', async () => {

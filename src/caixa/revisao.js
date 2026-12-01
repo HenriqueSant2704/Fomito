@@ -20,11 +20,17 @@ const travas = require('./travas');
 
 const dataCurta = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '');
 
-/* Uma sessão com o resumo: abriu com, entrou, saiu (sem os ajustes), deveria ter, contado, diferença, versões */
+/* Uma sessão com o resumo: abriu com, entrou, saiu (só DINHEIRO, sem os ajustes), deveria ter, contado, diferença, versões.
+   Cartão e Pix que entraram na sessão vêm à parte (conferidos no fechamento, não fazem parte do "deveria ter"). */
 const RESUMO = `
-  SELECT s.*, k.nome AS caixa_nome, k.papel, k.pessoa, k.pessoa_tipo,
-    COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada' AND m.origem NOT IN ('ajuste_abertura', 'ajuste_fechamento')), 0) AS entrou,
-    COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'saida' AND m.origem NOT IN ('ajuste_abertura', 'ajuste_fechamento')), 0) AS saiu,
+  SELECT s.*, k.nome AS caixa_nome, k.papel, k.pessoa, k.pessoa_tipo, k.usuarios,
+    COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada' AND m.origem NOT IN ('ajuste_abertura', 'ajuste_fechamento') AND (m.forma IS NULL OR m.forma = 'dinheiro')), 0) AS entrou,
+    COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'saida' AND m.origem NOT IN ('ajuste_abertura', 'ajuste_fechamento') AND (m.forma IS NULL OR m.forma = 'dinheiro')), 0) AS saiu,
+    COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada' AND m.origem = 'venda' AND m.forma = 'credito'), 0) AS credito,
+    COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada' AND m.origem = 'venda' AND m.forma = 'debito'), 0) AS debito,
+    COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada' AND m.origem = 'venda' AND m.forma = 'pix'), 0) AS pix,
+    COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada' AND m.origem = 'venda'), 0) AS vendido,
+    count(DISTINCT COALESCE(m.detalhes->>'ref', m.id::text)) FILTER (WHERE m.origem = 'venda') AS vendas,
     count(m.id) FILTER (WHERE m.origem NOT IN ('ajuste_abertura', 'ajuste_fechamento')) AS qtd
   FROM caixa_sessoes s JOIN caixa_contas k ON k.id = s.caixa
   LEFT JOIN caixa_movimentos m ON m.sessao = s.id AND m.status = 'ativo'`;
@@ -36,12 +42,14 @@ function daLinha(x, travados) {
   const depois = Number(d.levouCofre || 0) + Number(d.passouGaveta || 0);
   const diaCx = d.dia || null;
   return {
-    id: x.id, caixa: x.caixa, caixaNome: x.caixa_nome, papel: x.papel, pessoa: x.pessoa, pessoaTipo: x.pessoa_tipo,
+    id: x.id, caixa: x.caixa, caixaNome: x.caixa_nome, papel: x.papel, pessoa: x.pessoa, pessoaTipo: x.pessoa_tipo, usuarios: x.usuarios || [],
     dia: diaCx, turno: d.turno ?? null, aberta: x.aberta,
     abertaEm: new Date(x.aberta_em).getTime(), abertaPor: x.aberta_por,
     fechadaEm: x.fechada_em ? new Date(x.fechada_em).getTime() : null, fechadaPor: x.fechada_por,
     abriuCom: Number(ab.contado ?? 0), diferencaAbertura: Number(ab.diferenca ?? 0), motivoAbertura: ab.motivo || '',
     entrou: Number(x.entrou), saiu: Number(x.saiu) - depois, qtd: Number(x.qtd),
+    credito: Number(x.credito || 0), debito: Number(x.debito || 0), pix: Number(x.pix || 0), vendido: Number(x.vendido || 0), vendas: Number(x.vendas || 0),
+    cartao: d.cartao || null, levouPara: d.levouParaNome || null, outrosPara: d.outrosParaNome || null, outros: d.outros || null, troco: d.troco || null,
     esperado: x.esperado == null ? null : Number(x.esperado), contado: x.contado == null ? null : Number(x.contado),
     diferenca: x.diferenca == null ? null : Number(x.diferenca), motivo: d.motivo || '',
     levouCofre: Number(d.levouCofre || 0), passouGaveta: Number(d.passouGaveta || 0), ficou: d.ficou == null ? null : Number(d.ficou),
@@ -59,37 +67,34 @@ async function mesesTravados(c = db) {
 const exigirBalcao = (u) => { if (!['admin', 'atendente'].includes(u?.perfil)) falhar(403, 'Sem acesso aos fechamentos.'); };
 
 /**
- * Fechamentos da gaveta (mais novos primeiro), cada um com as bolsas conferidas enquanto ela estava aberta.
- * turno: só o fechamento daquele caixa do dia (página do dia).
+ * Fechamentos (mais novos primeiro): cada fechamento de CADA caixa é uma linha (caixas do restaurante, 01/12).
+ *   caixas: "1,4" (vazio = todos) · periodo/de/ate (o dia da loja) · turno: os caixas de um dia da loja (página do dia)
+ *   abertas=1 inclui os caixas abertos agora (sem contagem ainda). As vazias fechadas sozinhas não contam.
+ * O atendente vê só os caixas marcados para ele.
  */
 async function listar(q = {}, usuario) {
   exigirBalcao(usuario);
   const travados = await mesesTravados();
   const params = [];
-  let onde = "k.papel = 'gaveta' AND NOT s.aberta";
-  if (q.turno != null && q.turno !== '') { params.push(String(Number(q.turno))); onde += ` AND s.dados->>'turno' = $${params.length}`; }
+  const onde = ["NOT COALESCE((s.dados->>'sozinha')::boolean, false)"];
+  if (!(q.abertas === '1' || q.abertas === true)) onde.push('NOT s.aberta');
+  if (usuario?.perfil !== 'admin') onde.push('k.atendente');
+  const ids = String(q.caixas ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  if (ids.length) { params.push(ids); onde.push(`s.caixa = ANY($${params.length}::int[])`); }
+  if (q.turno != null && q.turno !== '') { params.push(String(Number(q.turno))); onde.push(`s.dados->>'turno' = $${params.length}`); }
   /* Página Fechamentos: só os do período (o dia da loja; sem ele, o dia em que fechou) */
   const comPeriodo = !!(q.periodo || q.de || q.ate);
   if (comPeriodo) {
     const p = periodo(q);
     params.push(p.de, p.ate);
-    onde += ` AND COALESCE(s.dados->>'dia', to_char(s.fechada_em AT TIME ZONE '${FUSO}', 'YYYY-MM-DD')) BETWEEN $${params.length - 1} AND $${params.length}`;
+    onde.push(`COALESCE(s.dados->>'dia', to_char(COALESCE(s.fechada_em, s.aberta_em) AT TIME ZONE '${FUSO}', 'YYYY-MM-DD')) BETWEEN $${params.length - 1} AND $${params.length}`);
   }
-  const limite = Math.min(Number(q.limite) || (comPeriodo ? 1000 : 120), 1000);
-  const { rows } = await db.query(`${RESUMO} WHERE ${onde} GROUP BY s.id, k.id ORDER BY s.fechada_em DESC LIMIT ${limite}`, params);
-  const gavetas = rows.map((x) => daLinha(x, travados));
-  if (!gavetas.length) return { fechamentos: [], travados: [...travados] };
-  /* Bolsas: as sessões fechadas dentro do período em que cada gaveta ficou aberta (as vazias, fechadas sozinhas, não contam) */
-  const de = Math.min(...gavetas.map((g) => g.abertaEm)), ate = Math.max(...gavetas.map((g) => g.fechadaEm));
-  const { rows: bs } = await db.query(`${RESUMO} WHERE k.papel = 'bolsa' AND NOT s.aberta AND s.fechada_em BETWEEN $1 AND $2
-    AND NOT COALESCE((s.dados->>'sozinha')::boolean, false) GROUP BY s.id, k.id ORDER BY k.pessoa_tipo DESC, k.pessoa, s.fechada_em`,
-  [new Date(de - 1000), new Date(ate + 1000)]);
-  const bolsas = bs.map((x) => daLinha(x, travados));
-  for (const g of gavetas) g.bolsas = bolsas.filter((b) => b.fechadaEm >= g.abertaEm - 1000 && b.fechadaEm <= g.fechadaEm + 1000);
-  return { fechamentos: gavetas, travados: [...travados] };
+  const limite = Math.min(Number(q.limite) || (comPeriodo ? 2000 : 200), 2000);
+  const { rows } = await db.query(`${RESUMO} WHERE ${onde.join(' AND ')} GROUP BY s.id, k.id ORDER BY COALESCE(s.fechada_em, now()) DESC, s.id DESC LIMIT ${limite}`, params);
+  return { fechamentos: rows.map((x) => daLinha(x, travados)), travados: [...travados] };
 }
 
-/** Uma sessão (gaveta ou bolsa) com as versões, os ajustes e a auditoria */
+/** Uma sessão (de qualquer caixa) com as versões, os ajustes e a auditoria */
 async function detalhe(id, usuario) {
   exigirBalcao(usuario);
   const n = Number(id);

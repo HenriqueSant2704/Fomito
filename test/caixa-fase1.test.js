@@ -27,7 +27,7 @@ test('caixa novo · fase 1', { skip: pular }, async (t) => {
   const saldo = async (id) => (await contas.listar(ADMIN)).contas.find((k) => k.id === id).saldo;
   const somaConfere = async () => assert.deepEqual(await mov.conferir(), [], 'saldo guardado = soma dos movimentos');
 
-  await t.test('o sistema cria os 4 caixas e as categorias do sistema', () => {
+  await t.test('os caixas de teste (gaveta, cofre, banco, maquininha) e as categorias do sistema', () => {
     assert.ok(papel('gaveta') && papel('cofre') && papel('banco') && papel('maquininha'));
     assert.equal(papel('gaveta').controlaSessao, true);
     assert.ok(cats.find((k) => k.codigo === 'diferenca' && k.travada));
@@ -94,7 +94,7 @@ test('caixa novo · fase 1', { skip: pular }, async (t) => {
     assert.equal(await saldo(cofre.id), 40000);
     await mov.lancarManual({ caixa: cofre.id, direcao: 'saida', valor: 1000, categoria: cat('Combustível') }, ADMIN);
     await assert.rejects(contas.salvar(cofre.id, { nome: 'Cofre', tipo: 'dinheiro_fisico', saldoInicial: 1 }, 'Dono'), /não se altera/);
-    await assert.rejects(contas.salvar(cofre.id, { nome: 'Cofre', tipo: 'dinheiro_fisico', ativo: false }, 'Dono'), /não desativar/);
+    await assert.rejects(contas.salvar(cofre.id, { nome: 'Cofre', tipo: 'dinheiro_fisico', ativo: false }, 'Dono'), /ainda tem saldo/);
     await assert.rejects(contas.salvar(null, { nome: 'cofre', tipo: 'outro' }, 'Dono'), /mesmo nome|esse nome/);
     await somaConfere();
   });

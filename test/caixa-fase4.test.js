@@ -4,7 +4,7 @@
 //   • Comprovante (foto ou PDF) no lançamento e no repasse; caixa que pede comprovante nas saídas.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { zerar, ADMIN, ATENDENTE, pular } = require('./ajuda-banco');
+const { zerar, abrirGaveta, fecharGaveta, ADMIN, ATENDENTE, pular } = require('./ajuda-banco');
 
 test.after(() => { if (!pular) return require('../src/db').pool.end(); });
 
@@ -32,7 +32,7 @@ test('caixa novo · fase 4 (exportar, filtros e comprovantes)', { skip: pular },
   /* Um dia: abre a gaveta, vende, lança uma despesa e um repasse do cofre para o banco */
   const gaveta = await conta('gaveta'), cofre = await conta('cofre'), banco = await conta('banco');
   await contas.salvar(cofre.id, { nome: cofre.nome, tipo: cofre.tipo, saldoInicial: 100000 }, 'Dono');
-  await s.abrirCaixa({ contado: 0 }, 'Ana');
+  await abrirGaveta(s, 0, { por: 'Ana' });
   await s.vendaRapida({ descricao: 'Refri', forma: 'dinheiro', valor: 80, recebido: 80 }, 'Ana');
   const gas = await mov.lancarManual({ caixa: gaveta.id, direcao: 'saida', valor: 3000, categoria: (await categorias.listar()).find((k) => k.direcao === 'saida' && !k.travada).id, descricao: '=gás; da "cozinha"', anexos: [{ dados: JPG, nome: 'nota.jpg' }] }, ATENDENTE);
   /* De madrugada o dia da loja (o da gaveta) ainda é o de ontem: o período vai do dia da gaveta até hoje */

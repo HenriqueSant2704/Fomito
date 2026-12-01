@@ -1,5 +1,7 @@
-// Sessões (abertura e fechamento) dos caixas que abrem e fecham: a Gaveta do balcão e as bolsas
-// dos motoboys e garçons (seção 6 do plano do Lucas).
+// Sessões (abertura e fechamento) dos caixas que abrem e fecham (seção 6 do plano do Lucas):
+// cada caixa que o restaurante marcou como "abre e fecha" (Caixa 1, caixa do motoboy, do garçom...).
+// Cada um abre e fecha SOZINHO, com a sua contagem. O "deveria ter" é só o DINHEIRO do caixa;
+// cartão e Pix que entraram nele se conferem à parte no fechamento.
 //   • Só UMA sessão aberta por caixa (índice único no banco: nem dois cliques ao mesmo tempo abrem duas).
 //   • Abertura: o sistema mostra o que deveria ter (o saldo do caixa) e a pessoa informa o contado.
 //     Se não bater, o motivo é obrigatório e entra um AJUSTE_ABERTURA (sobra = entrada, falta = saída).
@@ -31,7 +33,7 @@ async function lancarAjuste(c, conta, { origem, diferenca, sessao, data, motivo,
   const categoria = await categorias.porCodigo(c, 'diferenca');
   const quando = origem === 'ajuste_abertura' ? 'na abertura' : 'no fechamento';
   return mov.gravar(c, conta, {
-    direcao: diferenca > 0 ? 'entrada' : 'saida', origem, valor: Math.abs(diferenca), data, categoria, sessao,
+    direcao: diferenca > 0 ? 'entrada' : 'saida', origem, valor: Math.abs(diferenca), data, categoria, sessao, forma: 'dinheiro',
     descricao: `${diferenca > 0 ? 'Sobra' : 'Falta'} ${quando}${motivo ? `: ${motivo}` : ''}`, detalhes: { motivo }, criadoEm,
   }, por, { livre });
 }
@@ -44,7 +46,7 @@ async function abrir(c, conta, { contado, motivo = '', por, dia, dados = {}, em 
   if (!conta.controla_sessao) falhar(409, `${conta.nome} não abre e fecha.`);
   if (!Number.isSafeInteger(contado) || contado < 0) falhar(400, `Informe quanto tem em ${conta.nome} (pode ser R$ 0,00).`);
   if (await aberta(c, conta.id)) falhar(409, `${conta.nome} já está aberto.`);
-  const esperado = Number(conta.saldo);
+  const esperado = await mov.saldoDinheiro(c, conta.id);
   const diferenca = contado - esperado;
   const porque = texto(motivo, 200);
   if (diferenca && !porque && !livre) falhar(400, `${conta.nome} deveria ter ${reais(esperado)}: escreva o motivo da diferença.`);
@@ -70,7 +72,7 @@ async function fechar(c, conta, { contado, motivo = '', por, extra = {}, em = nu
   const s = await aberta(c, conta.id, { travar: true });
   if (!s) falhar(409, `${conta.nome} já está fechado.`);
   if (!Number.isSafeInteger(contado) || contado < 0) falhar(400, `Informe quanto tem em ${conta.nome}.`);
-  const esperado = Number(conta.saldo);
+  const esperado = await mov.saldoDinheiro(c, conta.id);
   const diferenca = contado - esperado;
   const porque = texto(motivo, 300);
   if (diferenca && !porque && !livre) falhar(400, `${conta.nome} deveria ter ${reais(esperado)}: escreva o motivo da diferença.`);
@@ -90,14 +92,21 @@ async function atualizarDados(c, caixa, mudancas) {
   await c.query('UPDATE caixa_sessoes SET dados = dados || $2::jsonb WHERE caixa = $1 AND aberta', [caixa, mudancas]);
 }
 
-/** Entradas e saídas de uma sessão (ativas), sem os ajustes de abertura */
+/**
+ * Entradas e saídas de DINHEIRO de uma sessão (ativas), sem os ajustes de abertura:
+ * abriu com + entrou − saiu = deveria ter. Junto, o cartão e o Pix que entraram nela (por forma).
+ */
 async function totais(c, sessao) {
   const { rows: [t] } = await c.query(`
-    SELECT COALESCE(sum(valor) FILTER (WHERE direcao = 'entrada' AND origem <> 'ajuste_abertura'), 0) AS entrou,
-           COALESCE(sum(valor) FILTER (WHERE direcao = 'saida' AND origem <> 'ajuste_abertura'), 0) AS saiu,
-           count(*) FILTER (WHERE origem NOT IN ('ajuste_abertura', 'ajuste_fechamento')) AS qtd
-    FROM caixa_movimentos WHERE sessao = $1 AND status = 'ativo'`, [sessao]);
-  return { entrou: Number(t.entrou), saiu: Number(t.saiu), qtd: Number(t.qtd) };
+    SELECT COALESCE(sum(valor) FILTER (WHERE direcao = 'entrada' AND origem <> 'ajuste_abertura' AND ${mov.SQL_DINHEIRO}), 0) AS entrou,
+           COALESCE(sum(valor) FILTER (WHERE direcao = 'saida' AND origem <> 'ajuste_abertura' AND ${mov.SQL_DINHEIRO}), 0) AS saiu,
+           COALESCE(sum(valor) FILTER (WHERE direcao = 'entrada' AND origem = 'venda' AND forma = 'credito'), 0) AS credito,
+           COALESCE(sum(valor) FILTER (WHERE direcao = 'entrada' AND origem = 'venda' AND forma = 'debito'), 0) AS debito,
+           COALESCE(sum(valor) FILTER (WHERE direcao = 'entrada' AND origem = 'venda' AND forma = 'pix'), 0) AS pix,
+           count(*) FILTER (WHERE origem NOT IN ('ajuste_abertura', 'ajuste_fechamento')) AS qtd,
+           count(DISTINCT COALESCE(detalhes->>'ref', id::text)) FILTER (WHERE origem = 'venda') AS vendas
+    FROM caixa_movimentos m WHERE sessao = $1 AND status = 'ativo'`, [sessao]);
+  return { entrou: Number(t.entrou), saiu: Number(t.saiu), qtd: Number(t.qtd), vendas: Number(t.vendas), credito: Number(t.credito), debito: Number(t.debito), pix: Number(t.pix) };
 }
 
 module.exports = { daLinha, aberta, abrir, fechar, atualizarDados, totais };

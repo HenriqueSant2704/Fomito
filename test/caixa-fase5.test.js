@@ -4,7 +4,7 @@
 // relatórios (o movimento do último dia do mês cai no mês certo).
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { zerar, ADMIN, ATENDENTE, pular } = require('./ajuda-banco');
+const { zerar, abrirGaveta, fecharGaveta, ADMIN, ATENDENTE, pular } = require('./ajuda-banco');
 
 test.after(() => { if (!pular) return require('../src/db').pool.end(); });
 
@@ -34,13 +34,13 @@ test('caixa novo · fase 5 (relatórios)', { skip: pular }, async (t) => {
   /* Despesa do cofre no último dia do mês passado (critério 7: cai no mês passado, não no atual) */
   await mov.lancarManual({ caixa: cofre.id, direcao: 'saida', valor: 15000, categoria: await cat('Aluguel'), data: ultimoDoMesPassado, descricao: 'Aluguel' }, ADMIN);
   /* Hoje: abre a gaveta, vende em dinheiro e Pix, compra gás, leva ao cofre, deposita no banco e fecha com falta */
-  await s.abrirCaixa({ contado: 0 }, 'Ana');
+  await abrirGaveta(s, 0, { por: 'Ana' });
   await s.vendaRapida({ descricao: 'Refri', forma: 'dinheiro', valor: 50, recebido: 50 }, 'Ana');
   await s.vendaRapida({ descricao: 'Suco', forma: 'pix', valor: 20 }, 'Ana');
   await mov.lancarManual({ caixa: gaveta.id, direcao: 'saida', valor: 1000, categoria: await cat('Energia, água e gás'), descricao: 'Gás' }, ATENDENTE);
-  await s.movimentoCaixa({ tipo: 'sangria', valor: 30 }, 'Ana', ATENDENTE);
+  await repasses.repassarTela({ origem: gaveta.id, destino: cofre.id, valor: 3000, descricao: 'Levar ao cofre' }, ADMIN);
   await repasses.repassarTela({ origem: cofre.id, destino: banco.id, valor: 20000, descricao: 'Depósito' }, ADMIN);
-  await s.fecharCaixa({ contado: 8, obs: 'Faltou R$ 2' }, 'Ana');
+  await fecharGaveta(s, { contado: 8, obs: 'Faltou R$ 2' }, 'Ana');
   /* Venda com desconto (item 20) gravada direto no banco: pedido de R$ 30 cobrado R$ 25 */
   await db.tx(async (c) => {
     const k = await mov.travarCaixa(c, banco.id);

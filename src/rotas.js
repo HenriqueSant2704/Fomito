@@ -132,6 +132,11 @@ r.put('/usuarios/:usuario', admin, ok(async (req, res) => {
         await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [cx[0].id, d]);
       }
     }
+    /* Caixas do restaurante: "quem usa" acompanha o nome novo (qualquer perfil) */
+    if (u.nome !== n) {
+      await c.query(`UPDATE caixa_contas SET usuarios = array_replace(usuarios, x.velho, $2)
+        FROM (SELECT k.id, u0 AS velho FROM caixa_contas k, unnest(k.usuarios) u0 WHERE lower(u0) = lower($1)) x WHERE caixa_contas.id = x.id`, [u.nome, n]);
+    }
     /* Caixa novo: a bolsa (caixa) do motoboy ou garçom acompanha o nome novo */
     if (['garcom', 'motoboy'].includes(u.perfil) && u.nome !== n) {
       await c.query(`UPDATE caixa_contas SET pessoa = $3, nome = CASE WHEN lower(nome) = lower('Bolsa · ' || $2) THEN 'Bolsa · ' || $3 ELSE nome END
@@ -367,24 +372,20 @@ r.post('/convenios/:telefone/estornar', admin, ok((req) => s.estornarConvenio(re
 r.post('/convenios/:telefone/enviar', balcao, ok((req) => s.enviarExtratoConvenio(req.params.telefone, req.body.texto)));
 r.post('/convenios/:telefone/comprovante/:id', balcao, ok((req) => s.enviarComprovanteConvenio(req.params.telefone, req.params.id, { forcar: true })));
 
-r.post('/caixa/abrir', balcao, ok((req) => s.abrirCaixa(req.body, nome(req))));
+/* Caixas do restaurante (01/12): abrir um ou vários caixas (cada um com a sua contagem) e fechar um de cada vez.
+   O dia da loja abre com o primeiro caixa e termina com o último. */
+r.post('/caixa/abrir', balcao, ok((req) => s.abrirCaixas(req.body || {}, nome(req), req.usuario)));
+r.post('/caixa/fechar', balcao, ok((req) => s.fecharUmCaixa(req.body || {}, nome(req), req.usuario)));
 /* Caixa de um dia anterior que não foi fechado: juntar com o de hoje e fechar os dois juntos */
 r.post('/caixa/juntar', balcao, ok((req) => s.juntarCaixa(nome(req))));
-r.post('/caixa/movimento', balcao, ok((req) => s.movimentoCaixa(req.body, nome(req), req.usuario)));
 /* Venda rápida: bala, chiclete, refri... (fora dos lanches, ajuste 75) */
 r.post('/caixa/venda-rapida', balcao, ok((req) => s.vendaRapida(req.body, nome(req))));
 r.post('/caixa/venda-rapida/desfazer', balcao, ok((req) => s.desfazerVendaRapida(String(req.body.id), req.body, nome(req))));
 r.post('/caixa/corrigir', balcao, ok((req) => s.corrigirMovimento(String(req.body.id), req.body.novo || {}, req.body, nome(req))));
 r.post('/caixa/redividir', balcao, ok((req) => s.redividirComanda(req.body.comanda, req.body, nome(req))));
-r.post('/caixa/motoboy', balcao, ok((req) => s.trocoBolsa({ ...req.body, tipo: 'motoboy' }, nome(req))));
-r.post('/caixa/motoboy/fechar', balcao, ok((req) => s.fecharBolsa({ ...req.body, tipo: 'motoboy' }, nome(req))));
-/* Bolsa do garçom (pochete + maquininha própria): mesmo funcionamento da bolsa do motoboy */
-r.post('/caixa/garcom', balcao, ok((req) => s.trocoBolsa({ ...req.body, tipo: 'garcom' }, nome(req))));
-r.post('/caixa/garcom/fechar', balcao, ok((req) => s.fecharBolsa({ ...req.body, tipo: 'garcom' }, nome(req))));
-/* Fechamentos anteriores: a página completa de um dia (caixa, bolsas, pedidos e mesas) */
+/* Fechamentos anteriores: a página completa de um dia (pedidos e mesas) */
 r.get('/caixa/fechamentos', balcao, ok((req) => s.listarFechamentos(req.query)));
 r.get('/caixa/fechamentos/:id', balcao, ok((req) => s.fechamentoCompleto(Number(req.params.id))));
-r.post('/caixa/fechar', balcao, ok((req) => s.fecharCaixa(req.body, nome(req))));
 
 /* ---------- Estoque (ajuste 80): administrador e atendente. Excluir e cancelar compra, só o administrador. ---------- */
 /* Sem o módulo de estoque (Produção do cliente): as rotas do estoque não existem */

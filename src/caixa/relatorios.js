@@ -247,6 +247,9 @@ async function sessoes(q, usuario) {
 }
 
 /* ---------- 10.5 Entradas por forma de pagamento ---------- */
+/* Só venda e lançamento contam como "entrada por forma". Repasse e ajuste também têm forma (dinheiro que muda de lugar,
+   o cartão que vai para a conta no fechamento), mas não são recebimento: ficam à parte, por origem. */
+const COM_FORMA = ['venda', 'manual'];
 async function formas(q, usuario) {
   const f = await filtro(q, usuario);
   const { rows } = await db.query(`
@@ -257,12 +260,12 @@ async function formas(q, usuario) {
     GROUP BY 1, 2`, [f.caixas, f.periodo.de, f.periodo.ate]);
   const total = rows.reduce((s, x) => s + Number(x.valor), 0);
   const formasLista = Object.keys(FORMAS).map((id) => {
-    const r = rows.filter((x) => x.forma === id);
+    const r = rows.filter((x) => x.forma === id && COM_FORMA.includes(x.origem));
     return { forma: id, nome: FORMAS[id], valor: r.reduce((s, x) => s + Number(x.valor), 0), qtd: r.reduce((s, x) => s + Number(x.qtd), 0) };
   }).filter((x) => x.valor);
   /* O que entrou sem forma (ajustes, saldo inicial, repasses): aparece à parte, por origem, para o total bater */
   const semForma = Object.keys(ORIGENS).map((o) => {
-    const r = rows.filter((x) => !FORMAS[x.forma] && x.origem === o);
+    const r = rows.filter((x) => x.origem === o && !(FORMAS[x.forma] && COM_FORMA.includes(x.origem)));
     return { origem: o, nome: ORIGENS[o], valor: r.reduce((s, x) => s + Number(x.valor), 0), qtd: r.reduce((s, x) => s + Number(x.qtd), 0) };
   }).filter((x) => x.valor);
   const pct = (v) => (total ? Math.round((v / total) * 1000) / 10 : 0);

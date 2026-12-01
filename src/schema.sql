@@ -392,3 +392,11 @@ CREATE INDEX IF NOT EXISTS caixa_anexos_mov ON caixa_anexos (movimento) WHERE mo
 CREATE INDEX IF NOT EXISTS caixa_anexos_rep ON caixa_anexos (repasse) WHERE repasse IS NOT NULL;
 -- Caixa que pede a foto do comprovante nas saídas lançadas à mão (e nos repasses que saem dele)
 ALTER TABLE caixa_contas ADD COLUMN IF NOT EXISTS exige_comprovante boolean NOT NULL DEFAULT false;
+
+-- CAIXAS DO RESTAURANTE (01/12): cada restaurante cria os caixas dele e quem recebe escolhe o caixa.
+--   recebe   = o que o caixa aceita num recebimento: dinheiro, cartao (crédito e débito), pix. Vazio = só repasses e lançamentos.
+--   usuarios = quem da equipe usa o caixa (nome da pessoa): é o caixa que já vem marcado quando ela recebe.
+--   destino_outros = no fechamento, o cartão e o Pix que entraram vão para este caixa (ex.: a conta do banco). Vazio = ficam.
+ALTER TABLE caixa_contas ADD COLUMN IF NOT EXISTS recebe text[] NOT NULL DEFAULT '{}';
+ALTER TABLE caixa_contas ADD COLUMN IF NOT EXISTS usuarios text[] NOT NULL DEFAULT '{}';
+ALTER TABLE caixa_contas ADD COLUMN IF NOT EXISTS destino_outros int REFERENCES caixa_contas(id) ON DELETE SET NULL;

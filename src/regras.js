@@ -60,14 +60,17 @@ const FORMAS = ['dinheiro', 'pix', 'credito', 'debito'];
  * Confere um pagamento: forma válida, valor positivo e, no dinheiro,
  * quanto o cliente deu (obrigatório) e o troco calculado aqui.
  */
-function conferirPagamento({ forma, valor, recebido }) {
+/* caixa: o caixa que quem recebeu escolheu (caixas do restaurante, 01/12). Sem ele, o servidor usa o padrão da pessoa. */
+function conferirPagamento({ forma, valor, recebido, caixa }) {
   if (!FORMAS.includes(forma)) falhar(400, 'Forma de pagamento inválida.');
   const v = numero(valor);
   if (!(v > 0)) falhar(400, 'Informe o valor do pagamento.');
-  if (forma !== 'dinheiro') return { forma, valor: v };
+  const k = Number(caixa);
+  const noCaixa = forma !== 'convenio' && Number.isSafeInteger(k) && k > 0 ? { caixa: k } : {};
+  if (forma !== 'dinheiro') return { forma, valor: v, ...noCaixa };
   const deu = numero(recebido);
   if (!(deu >= v)) falhar(400, 'No dinheiro, informe quanto o cliente deu (precisa cobrir o valor).');
-  return { forma, valor: v, recebido: deu, troco: arred(deu - v) };
+  return { forma, valor: v, recebido: deu, troco: arred(deu - v), ...noCaixa };
 }
 
 /**

@@ -16,6 +16,8 @@ const nome = (req) => req.usuario?.nome || 'Equipe';
 r.get('/contas', balcao, ok((req) => contas.listar(req.usuario)));
 r.post('/contas', admin, ok((req) => contas.salvar(null, req.body || {}, nome(req))));
 r.put('/contas/:id', admin, ok((req) => contas.salvar(req.params.id, req.body || {}, nome(req))));
+/* Excluir: sem histórico apaga; com histórico desativa (caixas do restaurante, 01/12) */
+r.post('/contas/:id/excluir', admin, ok((req) => contas.excluir(req.params.id, nome(req))));
 
 r.get('/categorias', balcao, ok(() => categorias.listar()));
 r.post('/categorias', admin, ok((req) => categorias.salvar(null, req.body || {}, nome(req))));

@@ -3,7 +3,7 @@
 // sem apagar nada, com a versão anterior no histórico) e a trava do mês.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { zerar, ADMIN, ATENDENTE, pular } = require('./ajuda-banco');
+const { zerar, abrirGaveta, fecharGaveta, ADMIN, ATENDENTE, pular } = require('./ajuda-banco');
 
 test.after(() => { if (!pular) return require('../src/db').pool.end(); });
 
@@ -36,9 +36,9 @@ test('caixa novo · fase 3 (revisão e trava do mês)', { skip: pular }, async (
   const diaPassado = `${mesPassado}-15`;
 
   /* Um dia de caixa: abre com 0, vende R$ 50 em dinheiro, fecha contando R$ 30 (faltou R$ 20) */
-  await s.abrirCaixa({ contado: 0 }, 'Ana');
+  await abrirGaveta(s, 0, { por: 'Ana' });
   await s.vendaRapida({ descricao: 'Refri', forma: 'dinheiro', valor: 50, recebido: 50 }, 'Ana');
-  await s.fecharCaixa({ contado: 30, obs: 'Faltou dinheiro' }, 'Ana');
+  await fecharGaveta(s, { contado: 30, obs: 'Faltou dinheiro' }, 'Ana');
   let sessao, diaSessao;
 
   await t.test('Fechamentos lista a sessão da gaveta com abriu, entrou, deveria ter, contado e diferença', async () => {
@@ -105,10 +105,10 @@ test('caixa novo · fase 3 (revisão e trava do mês)', { skip: pular }, async (
   });
 
   await t.test('sessão aberta não se revisa (acerta no fechamento)', async () => {
-    await s.abrirCaixa({ contado: 60 }, 'Ana');
+    await abrirGaveta(s, 60, { por: 'Ana' });
     const aberta = (await db.query("SELECT s.id FROM caixa_sessoes s JOIN caixa_contas k ON k.id = s.caixa WHERE k.papel = 'gaveta' AND s.aberta")).rows[0].id;
     await vaiFalhar(() => revisao.revisar(aberta, { contado: 100, motivo: 'x' }, ADMIN), 409, /aberto/);
-    await s.fecharCaixa({ contado: 60 }, 'Ana');
+    await fecharGaveta(s, { contado: 60 }, 'Ana');
   });
 
   /* Um fechamento no mês passado (o cofre, que não abre e fecha, com um lançamento lá também) */
