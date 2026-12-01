@@ -53,6 +53,8 @@ async function carregar() {
       await gravar(novos);
       console.log('✓ Grupo 3 Irmãos: bebidas, Jantinha (com 1 espeto incluso) e Espetos cadastrados');
     }
+    const fotosNovos = require('./cargas/grupo3irmaos').fotosV5(atual.cardapio);
+    if (fotosNovos) await gravar(fotosNovos);
   }
   /* Ajuste 83: estoque do 3 Irmãos montado pelo cardápio (uma vez; depois da migração da ficha abaixo) */
   const comEstoque = process.env.MODO_DEMO !== '1' && estoqueLigado();

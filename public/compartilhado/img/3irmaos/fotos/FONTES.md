@@ -40,17 +40,8 @@ O restaurante pode trocar qualquer uma pelo painel (Cardápio > produto > Fotos)
 - `torresmo.jpg`: https://images.unsplash.com/photo-1624174881680-24efadda7299
 - `x-toscana.jpg`: https://images.unsplash.com/photo-1789109181714-bb97bf6b89c4
 
-## Itens novos de 01/12 (carga v4)
+## Itens novos de 01/12 (cargas v4 e v5)
 
-Estas não ficam nesta pasta: são servidas direto do Pexels (que libera o uso e recomenda o link direto), cortadas em 4:3 pelo próprio Pexels. Endereços em `FOTOS_V4`, em `src/cargas/grupo3irmaos.js`. Só ganhou foto o produto que tem uma foto que mostra exatamente ele; os outros (a maioria das bebidas de marca, alguns espetos, sucos de 900 ml e 1 L, trufa) ficam com a foto provisória até o restaurante pôr a dele.
+Estas não ficam nesta pasta: são servidas direto do Pexels e do Unsplash (que liberam o uso comercial e recomendam o link direto), cortadas em 4:3 pelo próprio banco. Endereços em `FOTOS_V4`, em `src/cargas/grupo3irmaos.js` (o número de cada foto está no endereço: pexels.com/photo/NÚMERO e unsplash.com/photos/NÚMERO).
 
-- Espeto de Carne Bovina: https://www.pexels.com/photo/36912020/
-- Espeto de Frango: https://www.pexels.com/photo/31587881/
-- Espeto de Medalhão de Frango (frango com bacon): https://www.pexels.com/photo/40646207/
-- Espeto Suíno: https://www.pexels.com/photo/37924340/
-- Jantinha M e G (e o banner "Temos Jantinha"): https://www.pexels.com/photo/34284708/
-- Coca-Cola KS 290 ml: https://www.pexels.com/photo/27016918/
-- Coca-Cola lata 350 ml: https://www.pexels.com/photo/4134246/
-- Heineken long neck: https://www.pexels.com/photo/34680305/
-- Monster 473 ml: https://www.pexels.com/photo/8130174/
-- Suco de laranja 300 ml: https://www.pexels.com/photo/32751740/
+Pedido do Miguel (01/12): todo item novo com imagem. Onde existe foto livre do próprio produto, vai ela (Coca-Cola lata, KS, PET e Zero, Heineken, Monster, os espetos, os sucos pelo sabor, a trufa). As marcas que não têm foto livre (Skol, Antarctica, Amstel, Michelob, Império, Original, Poty, Fys, TNT, Heineken Ultimate) usam uma foto do formato certo sem marca à mostra (garrafa, long neck, lata, PET), para não mostrar a marca errada. O restaurante pode trocar qualquer uma pelo painel.

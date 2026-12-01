@@ -391,22 +391,52 @@ const BEBIDAS = [
 const JANTINHA = ['Arroz branco', 'Feijão tropeiro', 'Mandioca cozida', 'Vinagrete'];
 const JANTINHAS = [['Jantinha M', 27, 'M'], ['Jantinha G', 30, 'G']];
 
-/* Fotos de banco livre (Pexels, uso comercial liberado, sem exigir crédito), servidas direto do Pexels
-   (como o próprio Pexels recomenda) e cortadas em 4:3. Só ganha foto o produto que tem uma foto que mostra
+/* Fotos de banco livre (Pexels e Unsplash, uso comercial liberado, sem exigir crédito), servidas direto do banco
+   (como os próprios bancos recomendam) e cortadas em 4:3. Só ganha foto o produto que tem uma foto que mostra
    exatamente ele; o resto fica com a foto provisória até o restaurante pôr a dele (regra do Miguel: foto
    que não confunda). Lista com as fontes em public/compartilhado/img/3irmaos/fotos/FONTES.md. */
 const PEXELS = (id, arquivo = `pexels-photo-${id}.jpeg`) => `https://images.pexels.com/photos/${id}/${arquivo}?auto=compress&cs=tinysrgb&w=900&h=675&fit=crop`;
+const UNSPLASH = (id) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=900&h=675&q=80`;
+/* Fotos genéricas (sem marca à mostra) para as bebidas de marca que não têm foto livre: mostram o formato certo
+   (garrafa, long neck, lata, PET) sem mostrar outra marca. */
+const GEN = {
+  garrafa: UNSPLASH('1585620384249-5cf9442c87f3'), longNeck: UNSPLASH('1593375548392-d3f977b8a2f0'),
+  lataCerveja: UNSPLASH('1696739696220-8d2e27465662'), lataRefri: UNSPLASH('1654781639441-8ec50fdf6fd1'),
+  cocaZero: UNSPLASH('1543253687-c931c8e01820'), cocaPet: UNSPLASH('1770324920956-312012e91f1d'), agua: UNSPLASH('1616118132534-381148898bb4'),
+  cafta: UNSPLASH('1629117407975-d3bdfd26aa86'), sucoUva: UNSPLASH('1693216644630-2c475769ab56'), sucoCaju: UNSPLASH('1705322149807-f5ef99a313f9'),
+};
 const FOTOS_V4 = {
   'espeto-carne': PEXELS(36912020),
+  'espeto-cafta-queijo': GEN.cafta,
+  'espeto-cafta-pimenta': GEN.cafta,
   'espeto-frango': PEXELS(31587881, 'pexels-photo-31587881/free-photo-of-close-up-de-espeto-de-frango-grelhado-na-churrasqueira.jpeg'),
   'espeto-medalhao': PEXELS(40646207, 'pexels-photo-40646207/free-photo-of-sizzling-bacon-wrapped-chicken-skewers.jpeg'),
+  'espeto-toscana': UNSPLASH('1766589152317-2bafe6f2923c'),
+  'espeto-linguica-fina': UNSPLASH('1687814776679-8c81b753f870'),
   'espeto-suino': PEXELS(37924340, 'pexels-photo-37924340/free-photo-of-juicy-grilled-meat-skewers-on-charcoal-grill.jpeg'),
+  'espeto-cupim': UNSPLASH('1748864222743-c3f47f0fc19d'),
+  'espeto-codeguim': UNSPLASH('1695089028626-454c6abf5aa6'),
+  'espeto-coracao': UNSPLASH('1755438538504-97119f066871'),
+  'espeto-queijo-coalho': UNSPLASH('1795704435715-2f28f72223f0'),
+  'espeto-pao-de-alho': UNSPLASH('1587676353811-1708ddf47031'),
   jantinha: PEXELS(34284708),
-  'coca-ks': PEXELS(27016918),
-  'coca-lata': PEXELS(4134246),
-  'heineken-long-neck': PEXELS(34680305),
-  monster: PEXELS(8130174),
-  'suco-laranja-300': PEXELS(32751740),
+  'skol-600': GEN.garrafa, 'antarctica-600': GEN.garrafa, 'amstel-600': GEN.garrafa, 'heineken-600': UNSPLASH('1618885472179-5e474019f2a9'),
+  'skol-lata': GEN.lataCerveja, 'antarctica-lata': GEN.lataCerveja, 'michelob-lata': GEN.lataCerveja, 'heineken-ultimate-lata': GEN.lataCerveja,
+  'heineken-lata': UNSPLASH('1591025106211-409d7cd59974'),
+  'heineken-long-neck': PEXELS(34680305), 'imperio-long-neck': GEN.longNeck, 'amstel-long-neck': GEN.longNeck,
+  'skol-romarinho': GEN.longNeck, 'antarctica-romarinho': GEN.longNeck, 'original-romarinho': GEN.longNeck,
+  'heineken-zero': UNSPLASH('1776219848224-7aa3dee6b398'), 'amstel-zero': GEN.longNeck,
+  'poty-600': UNSPLASH('1568657624422-1b8713e79461'), 'poty-lata': GEN.lataRefri, 'poty-zero-lata': GEN.lataRefri,
+  'fys-guarana': GEN.lataRefri, 'fys-laranja-pera': GEN.lataRefri, 'fys-limao': GEN.lataRefri,
+  'coca-600': GEN.cocaPet, 'coca-1l': GEN.cocaPet, 'coca-2l': GEN.cocaPet,
+  'coca-zero-600': GEN.cocaZero, 'coca-zero-1l': GEN.cocaZero, 'coca-zero-2l': GEN.cocaZero, 'coca-zero-lata': GEN.cocaZero, 'coca-zero-cafeina-lata': GEN.cocaZero, 'coca-zero-ks': GEN.cocaZero,
+  'coca-ks': PEXELS(27016918), 'coca-lata': PEXELS(4134246),
+  agua: GEN.agua, 'agua-gas': GEN.agua,
+  'suco-laranja-300': PEXELS(32751740), 'suco-laranja': UNSPLASH('1587015990127-424b954e38b5'),
+  'suco-uva': GEN.sucoUva, 'suco-caju': GEN.sucoCaju, 'suco-goiaba': UNSPLASH('1658215248706-52550a0b1ef1'),
+  'suco-morango': UNSPLASH('1647275485937-e82fb6a7b977'), 'suco-acerola': PEXELS(34303588), 'suco-tamarindo': UNSPLASH('1648071544737-7dc87aa1590a'),
+  monster: PEXELS(8130174), tnt: GEN.lataRefri,
+  trufa: UNSPLASH('1769433509476-bd68b1229916'),
 };
 const fotoSeTiver = (nome) => (FOTOS_V4[nome] ? [{ src: FOTOS_V4[nome], legenda: '' }] : []);
 
@@ -454,4 +484,21 @@ function montarV4(atual) {
   };
 }
 
-module.exports = { MARCA, MARCA_V2, MARCA_V3, MARCA_V4, montar, montarV2, montarV4, estoqueV3, corrigirRecortes, itens, categorias, adicionais };
+
+/* ---------- v5 (01/12): foto para todos os itens novos ----------
+   Pedido do Miguel: nenhum item novo sem imagem. Põe a foto da lista acima nos produtos da v4 que ainda
+   estão sem foto (o que o restaurante já colocou fica). Roda uma vez por banco. */
+const MARCA_V5 = 'grupo3irmaos-v5-fotos-novos';
+function fotosV5(atual) {
+  if ((atual.cargas || []).includes(MARCA_V5) || !(atual.cargas || []).includes(MARCA_V4)) return null;
+  const fotoDoNome = Object.fromEntries([
+    ...ESPETOS.map(([nome, , f]) => [nome, f]),
+    ...JANTINHAS.map(([nome]) => [nome, 'jantinha']),
+    ...BEBIDAS.map(([, nome, , f]) => [nome, f]),
+  ]);
+  const produtos = (atual.produtos || []).map((p) => (!(p.fotos || []).length && fotoDoNome[p.nome] && FOTOS_V4[fotoDoNome[p.nome]]
+    ? { ...p, fotos: fotoSeTiver(fotoDoNome[p.nome]) } : p));
+  return { cardapio: { ...atual, produtos, cargas: [...(atual.cargas || []), MARCA_V5] } };
+}
+
+module.exports = { MARCA, MARCA_V2, MARCA_V3, MARCA_V4, MARCA_V5, montar, montarV2, montarV4, fotosV5, estoqueV3, corrigirRecortes, itens, categorias, adicionais };
