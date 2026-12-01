@@ -207,12 +207,21 @@ async function marcarWhatsApp(conectado, numeroLoja = '') {
   return gravar({ config });
 }
 
+/* Se o cliente vai mesmo receber as etapas no WhatsApp: só com o WhatsApp da loja conectado e
+   pelo menos uma mensagem daquele tipo de pedido ligada. A tela de acompanhamento só promete o aviso quando é verdade. */
+const MODELOS_DO_TIPO = { entrega: ['recebido', 'preparo', 'saiu', 'entregue'], retirada: ['recebido', 'preparo_balcao', 'pronto_balcao', 'retirado'] };
+function avisosWhatsApp(config) {
+  const w = config.whatsapp || {};
+  const conectado = w.conectado === true || process.env.WHATSAPP_SIMULAR === '1';
+  return Object.fromEntries(Object.entries(MODELOS_DO_TIPO).map(([tipo, ids]) => [tipo, conectado && ids.some((id) => w.modelos?.[id]?.ativo)]));
+}
+
 /** O que as telas sem login (e garçom/motoboy) podem ver: sem a chave do WhatsApp. */
 function configPublica(config) {
   const { marca, impressao, som } = config;
   /* O exemplo da prévia da notinha pode ter dados de um cliente de verdade ("Usar o último pedido real"): fica só com o administrador */
   const { pedidoTeste: _exemplo, ...imp } = impressao || {};
-  return { marca, impressao: imp, som, estoque: { automatico: config.estoque?.automatico === true, ligado: estoqueLigado() } };
+  return { marca, impressao: imp, som, estoque: { automatico: config.estoque?.automatico === true, ligado: estoqueLigado() }, avisosWhatsApp: avisosWhatsApp(config) };
 }
 
 /* ---------- Cardápio ---------- */

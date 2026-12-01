@@ -311,6 +311,12 @@ body { background: var(--fundo); }
 .status__progresso span.feito { background: var(--roxo); }
 .status__progresso span.atual { background: var(--laranja); }
 
+/* Aviso discreto: cada etapa do pedido chega no WhatsApp do cliente (item 8 da revisão) */
+.aviso-zap { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: var(--raio-md); background: rgba(31,168,85,.06); border: 1px solid rgba(31,168,85,.18); font-size: 13px; line-height: 1.45; color: var(--texto-suave, #4B4F5C); }
+.aviso-zap b { color: var(--texto); font-weight: 600; }
+.aviso-zap__icone { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: rgba(31,168,85,.12); color: #1FA855; }
+.aviso-zap__icone .ic { width: 16px; height: 16px; stroke-width: 2; }
+
 .linha-tempo { display: flex; flex-direction: column; padding: 18px; }
 .etapa { display: flex; gap: 14px; position: relative; padding-bottom: 22px; }
 .etapa:last-child { padding-bottom: 0; }

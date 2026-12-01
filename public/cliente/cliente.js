@@ -1252,6 +1252,20 @@ function motivoDoCancelamento(p) {
   return `<div class="motivo-cancelado">${icone("info", "ic--sm")}<span><b>Motivo:</b> ${esc}</span></div>`;
 }
 
+/* Aviso de que cada etapa chega no WhatsApp (item 8 da revisão do Miguel). Só aparece enquanto o pedido anda e quando
+   a loja está mesmo mandando as mensagens (WhatsApp conectado e mensagens ligadas): o servidor diz em avisosWhatsApp. */
+function avisoWhatsApp(pedido, tipo) {
+  if (!["novo", "preparo", "pronto", "rota"].includes(pedido.status)) return "";
+  if (!Fomito.estado?.config?.avisosWhatsApp?.[tipo]) return "";
+  const tel = pedido.telefone || estado.cliente?.telefone;
+  if (!tel) return "";
+  return `
+    <div class="aviso-zap">
+      <span class="aviso-zap__icone">${icone("whatsapp", "ic--sm")}</span>
+      <span>Vamos te avisar <b>a cada etapa</b> no seu WhatsApp <b>${comandas.esc(clientes.formatarTelefone(tel))}</b>. Pode fechar esta tela tranquilo.</span>
+    </div>`;
+}
+
 function telaEntrega(pedido) {
   if (pedido.status === "cancelado") return `
     <div class="status">
@@ -1281,6 +1295,7 @@ function telaEntrega(pedido) {
         ${etapas.map((_, i) => `<span class="${i < passo || pedido.status === "concluido" ? "feito" : i === passo ? "atual" : ""}"></span>`).join("")}
       </div>
     </div>
+    ${avisoWhatsApp(pedido, "entrega")}
     <div class="card linha-tempo">
       ${etapas.map((e, i) => `
         <div class="etapa ${i < passo || pedido.status === "concluido" ? "feita" : ""} ${i === passo && pedido.status !== "concluido" ? "atual" : ""}">
@@ -1317,6 +1332,7 @@ function telaRetirada(pedido) {
         ${passos.map((_, i) => `<span class="${i < passo || feito ? "feito" : i === passo ? "atual" : ""}"></span>`).join("")}
       </div>
     </div>
+    ${avisoWhatsApp(pedido, "retirada")}
     <div class="card linha-tempo">
       ${passos.map((e, i) => `
         <div class="etapa ${i < passo || feito ? "feita" : ""} ${i === passo && !feito ? "atual" : ""}">
