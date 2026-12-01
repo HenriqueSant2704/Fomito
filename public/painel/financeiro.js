@@ -1,5 +1,5 @@
 /* ==========================================================================
-   FOMITO · PAINEL › CAIXA NOVO (plano do Lucas, fase 1)
+   FOMITO · PAINEL › CAIXA NOVO (plano do Lucas, fases 1 e 4)
    --------------------------------------------------------------------------
    Carregado antes do painel.js (usa dados, moeda, icone, $, toast dele).
    Subpáginas do menu Caixa que vêm deste arquivo:
@@ -7,7 +7,8 @@
      2. Caixas e contas → cada caixa com o saldo agora, cadastro e categorias
      3. Janelas         → lançar entrada/saída, detalhe (editar, cancelar),
                           caixa, categoria
-     4. Cliques
+     4. Comprovantes    → foto ou PDF no lançamento, no repasse e no detalhe
+     5. Cliques
 
    Dinheiro chega do servidor em CENTAVOS (R$ 12,50 = 1250). Nada é apagado:
    lançou errado, cancela com motivo e fica riscado no extrato.
@@ -15,7 +16,7 @@
    ========================================================================== */
 
 /* ---------- Estado e ajudantes ---------- */
-const FILTRO_MOV_PADRAO = { caixas: "", periodo: "hoje", de: "", ate: "", direcao: "", origem: "", categoria: "", forma: "", usuario: "", ignorarRepasses: false, cancelados: false };
+const FILTRO_MOV_PADRAO = { caixas: "", periodo: "hoje", de: "", ate: "", direcao: "", origem: "", categoria: "", forma: "", usuario: "", sessao: "", comprovante: "", ignorarRepasses: false, cancelados: false };
 const fin = {
   contas: null,      // GET /financeiro/contas → { contas, total, tipos }
   categorias: null,  // GET /financeiro/categorias
@@ -24,7 +25,10 @@ const fin = {
   erro: "",
   abaContas: "caixas",
   filtro: null,      // lido do navegador na primeira vez (filtroMov)
+  multiAberto: false, // a lista de caixas do filtro está aberta (continua aberta ao marcar)
 };
+/* Caixas escolhidos no filtro ("1,3" → [1, 3]; vazio = todos) */
+const caixasDoFiltro = () => String(filtroMov().caixas || "").split(",").map(Number).filter((id) => id && finConta(id));
 
 /* O filtro escolhido fica lembrado para cada pessoa neste computador (seção 8 do plano) */
 const chaveFiltroMov = () => `fomito.filtroMov.${usuarioLogado.usuario || usuarioLogado.nome || ""}`;
@@ -82,7 +86,7 @@ function consultaExtrato() {
   const f = filtroMov();
   const q = new URLSearchParams({ periodo: f.periodo });
   if (f.periodo === "personalizado") { q.set("de", f.de); q.set("ate", f.ate); }
-  ["caixas", "direcao", "origem", "categoria", "forma", "usuario"].forEach((k) => { if (f[k]) q.set(k, f[k]); });
+  ["caixas", "direcao", "origem", "categoria", "forma", "usuario", "sessao", "comprovante"].forEach((k) => { if (f[k]) q.set(k, f[k]); });
   if (f.ignorarRepasses) q.set("ignorarRepasses", "1");
   if (f.cancelados) q.set("cancelados", "1");
   return q.toString();
@@ -115,7 +119,7 @@ async function renderMovimentacoes() {
   else desenharMovimentacoes();
   await carregarBaseFin(true);
   /* O caixa escolhido antes pode não existir mais (ou não ser deste acesso) */
-  if (filtroMov().caixas && !finConta(filtroMov().caixas)) filtroMov().caixas = "";
+  if (filtroMov().caixas) filtroMov().caixas = caixasDoFiltro().join(",");
   await carregarExtrato();
   desenharMovimentacoes();
 }
@@ -131,7 +135,7 @@ function filtrosMov() {
   return `
     <div class="card painel-card fin-filtros">
       <div class="fin-filtros__linha">
-        ${selectFin("caixas", "Caixa", f.caixas, finContas().map((k) => [k.id, k.ativo ? k.nome : `${k.nome} (desativado)`]), "Todos os caixas")}
+        ${filtroCaixas()}
         <div class="fin-filtro"><span>Período</span>
           <div class="filtros-forma">${PERIODOS_FIN.map(([id, nome]) => `<button class="chip-forma ${f.periodo === id ? "ativo" : ""}" data-periodo-mov="${id}">${nome}</button>`).join("")}</div>
         </div>
@@ -147,6 +151,8 @@ function filtrosMov() {
         ${selectFin("origem", "Origem", f.origem, Object.entries(ORIGENS_FIN), "Todas")}
         ${selectFin("forma", "Forma", f.forma, Object.entries(FORMAS_FIN), "Todas")}
         ${selectFin("usuario", "Quem lançou", f.usuario, fin.usuarios.map((u) => [u, u]), "Todos")}
+        ${selectFin("comprovante", "Comprovante", f.comprovante, [["com", "Com comprovante"], ["sem", "Sem comprovante"]], "Todos")}
+        ${filtroSessao()}
       </div>
       <div class="fin-filtros__linha fin-filtros__checks">
         <label class="check-linha" title="Esconde os repasses entre caixas (sangria, suprimento, depósito) da lista e dos totais. O saldo dos caixas não muda."><input type="checkbox" data-check-mov="ignorarRepasses" ${f.ignorarRepasses ? "checked" : ""}> Ignorar repasses entre caixas</label>
@@ -154,6 +160,43 @@ function filtrosMov() {
         <button class="link pequeno" data-limpar-mov>Limpar filtros</button>
       </div>
     </div>`;
+}
+
+/* Caixa: um, vários ou todos (lista com caixinhas de marcar) */
+function filtroCaixas() {
+  const ids = caixasDoFiltro();
+  const nomes = ids.map((id) => finConta(id).nome);
+  const resumo = !ids.length ? "Todos os caixas" : ids.length === 1 ? nomes[0] : `${ids.length} caixas`;
+  return `<div class="fin-filtro"><span>Caixa</span>
+    <details class="fin-multi" ${fin.multiAberto ? "open" : ""}>
+      <summary class="input" title="${finEsc(nomes.join(", "))}"><span class="fin-multi__resumo">${finEsc(resumo)}</span>${icone("baixo", "ic--sm")}</summary>
+      <div class="fin-multi__lista">
+        <label class="check-linha fin-multi__todos"><input type="checkbox" data-caixa-mov="" ${!ids.length ? "checked" : ""}> Todos os caixas</label>
+        ${finContas().map((k) => `<label class="check-linha"><input type="checkbox" data-caixa-mov="${k.id}" ${ids.includes(k.id) ? "checked" : ""}> <span>${finEsc(k.nome)}${k.ativo ? "" : ` <span class="fraco">(desativado)</span>`}</span></label>`).join("")}
+      </div>
+    </details></div>`;
+}
+
+/* Sessão (abertura → fechamento) dos caixas escolhidos que abrem e fecham: aparece quando há alguma no período */
+function filtroSessao() {
+  const f = filtroMov();
+  const lista = fin.extrato?.sessoes || [];
+  if (!caixasDoFiltro().length || (!lista.length && !f.sessao)) return "";
+  const varios = new Set(lista.map((x) => x.caixa)).size > 1;
+  return selectFin("sessao", "Sessão", f.sessao, lista.map((x) => [x.id,
+    `${varios ? `${finConta(x.caixa)?.nome || ""} · ` : ""}${x.aberta ? "Aberta agora" : `Aberta ${horaFin(x.abertaEm)}`}${x.abertaPor ? ` · ${x.abertaPor}` : ""}`]), "Todas");
+}
+
+/* Exportar o que está na tela (o servidor usa o mesmo filtro) */
+function botoesExportar() {
+  const f = filtroMov();
+  if (f.periodo === "personalizado" && (!f.de || !f.ate)) return "";
+  const q = consultaExtrato();
+  return `<div class="fin-exportar" role="group" aria-label="Exportar">
+    <span class="pequeno fraco">Exportar</span>
+    <a class="btn btn--contorno btn--sm" href="/api/financeiro/movimentos/exportar?formato=csv&${q}" download title="Planilha para o Excel, com os filtros no cabeçalho">${icone("nota", "ic--sm")} CSV</a>
+    <a class="btn btn--contorno btn--sm" href="/api/financeiro/movimentos/exportar?formato=pdf&${q}" target="_blank" rel="noopener" title="Abre a página pronta para imprimir ou salvar em PDF">${icone("impressora", "ic--sm")} PDF</a>
+  </div>`;
 }
 
 function rodapeMov(e) {
@@ -179,7 +222,7 @@ function linhaMov(m, e, umCaixa) {
     <tr class="linha-clicavel ${cancelado ? "fin-cancelado" : ""}" data-ver-mov="${m.id}">
       <td class="num"><span class="forte">${diaCurtoFin(m.data)}</span><br><span class="pequeno fraco">${diaLocal(m.criadoEm) === m.data ? new Date(m.criadoEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : `lançado ${diaCurtoFin(diaLocal(m.criadoEm))}`}</span></td>
       ${umCaixa ? "" : `<td>${finEsc(k?.nome || "-")}</td>`}
-      <td><span class="fin-desc">${finEsc(m.descricao) || `<span class="fraco">${ORIGENS_FIN[m.origem]}</span>`}</span>${cancelado ? ` <span class="tag tag--vermelho">Cancelado</span>` : ""}</td>
+      <td><span class="fin-desc">${finEsc(m.descricao) || `<span class="fraco">${ORIGENS_FIN[m.origem]}</span>`}</span>${m.anexos ? ` <span class="fin-clipe" title="${m.anexos} ${m.anexos === 1 ? "comprovante" : "comprovantes"}">${icone("clipe", "ic--sm")}${m.anexos > 1 ? m.anexos : ""}</span>` : ""}${cancelado ? ` <span class="tag tag--vermelho">Cancelado</span>` : ""}</td>
       <td>${cat ? finEsc(cat.nome) : "-"}</td>
       <td>${FORMAS_FIN[m.forma] || "-"}</td>
       <td><span class="tag ${m.origem === "manual" ? "tag--cinza" : m.origem === "repasse" ? "tag--roxo" : m.origem.startsWith("ajuste") ? "tag--amarelo" : "tag--verde"}">${ORIGENS_FIN[m.origem]}</span></td>
@@ -195,8 +238,11 @@ function desenharMovimentacoes() {
   if (!secao || secao.hidden) return;
   const e = fin.extrato;
   const f = filtroMov();
-  const umCaixa = !!f.caixas;
-  const conta = umCaixa ? finConta(f.caixas) : null;
+  const ids = caixasDoFiltro();
+  const umCaixa = ids.length === 1;
+  const conta = umCaixa ? finConta(ids[0]) : null;
+  const titulo = conta ? finEsc(conta.nome) : ids.length ? `${ids.length} caixas` : "Todos os caixas";
+  const quais = ids.length > 1 ? `${ids.map((id) => finConta(id).nome).join(", ")} · ` : "";
   const periodoTexto = e ? (e.periodo.de === e.periodo.ate ? dataInteira(e.periodo.de) : `${dataInteira(e.periodo.de)} a ${dataInteira(e.periodo.ate)}`) : "";
   const podeLancar = finContas().some((k) => k.ativo && !contaFechada(k));
   secao.innerHTML = `
@@ -204,14 +250,17 @@ function desenharMovimentacoes() {
     <div class="card painel-card">
       <div class="painel-card__topo">
         <div class="pilha" style="gap:2px">
-          <h3>${conta ? finEsc(conta.nome) : "Todos os caixas"}${periodoTexto ? ` <span class="suave" style="font-weight:500">· ${periodoTexto}</span>` : ""}</h3>
-          <span class="pequeno suave">${e ? `${e.itens.length}${e.mais ? "+" : ""} ${e.itens.length === 1 ? "movimento" : "movimentos"}${conta ? ` · saldo agora ${moedaC(conta.saldo)}` : ""} · toque numa linha para ver o detalhe` : ""}</span>
+          <h3>${titulo}${periodoTexto ? ` <span class="suave" style="font-weight:500">· ${periodoTexto}</span>` : ""}</h3>
+          <span class="pequeno suave">${e ? `${finEsc(quais)}${e.itens.length}${e.mais ? "+" : ""} ${e.itens.length === 1 ? "movimento" : "movimentos"}${conta ? ` · saldo agora ${moedaC(conta.saldo)}` : ""} · toque numa linha para ver o detalhe` : ""}</span>
         </div>
-        ${podeLancar ? `<div class="linha" style="gap:8px;flex-wrap:wrap">
-          ${ehAdmin ? `<button class="btn btn--contorno btn--sm" data-lancar-mov="repasse">${icone("seta", "ic--sm")} Repasse</button>` : ""}
-          <button class="btn btn--contorno btn--sm" data-lancar-mov="entrada">${icone("mais", "ic--sm")} Lançar entrada</button>
-          <button class="btn btn--primario btn--sm" data-lancar-mov="saida">${icone("menos", "ic--sm")} Lançar saída</button>
-        </div>` : ""}
+        <div class="linha" style="gap:8px 16px;flex-wrap:wrap;justify-content:flex-end">
+          ${botoesExportar()}
+          ${podeLancar ? `<div class="linha" style="gap:8px;flex-wrap:wrap">
+            ${ehAdmin ? `<button class="btn btn--contorno btn--sm" data-lancar-mov="repasse">${icone("seta", "ic--sm")} Repasse</button>` : ""}
+            <button class="btn btn--contorno btn--sm" data-lancar-mov="entrada">${icone("mais", "ic--sm")} Lançar entrada</button>
+            <button class="btn btn--primario btn--sm" data-lancar-mov="saida">${icone("menos", "ic--sm")} Lançar saída</button>
+          </div>` : ""}
+        </div>
       </div>
       ${fin.erro ? `<p class="form-erro">${finEsc(fin.erro)}</p>` : ""}
       ${f.periodo === "personalizado" && (!f.de || !f.ate) ? `<p class="suave" style="text-align:center;padding:20px">Escolha as datas De e Até.</p>` : !e ? `<p class="suave" style="text-align:center;padding:20px">Carregando…</p>` : `
@@ -243,6 +292,7 @@ function cartaoConta(k) {
     k.controlaSessao ? `<span class="tag tag--roxo">Abre e fecha</span>` : "",
     k.permiteNegativo ? `<span class="tag tag--amarelo">Pode ficar negativo</span>` : "",
     k.atendente ? `<span class="tag tag--cinza">Atendente usa</span>` : "",
+    k.exigeComprovante ? `<span class="tag tag--cinza">Pede comprovante</span>` : "",
     !k.ativo ? `<span class="tag tag--vermelho">Desativado</span>` : "",
   ].join("");
   return `
@@ -344,7 +394,7 @@ function janelaLancarMov(direcao, preferido = null) {
   const entrada = direcao === "entrada";
   const contas = finContas().filter((k) => k.ativo && !contaFechada(k));
   if (!contas.length) return toast("Nenhum caixa disponível para lançar agora.", "info");
-  const escolhido = finConta(preferido ?? filtroMov().caixas);
+  const escolhido = finConta(preferido ?? caixasDoFiltro()[0]);
   const padrao = contas.includes(escolhido) ? escolhido : contas[0];
   const chave = crypto.randomUUID ? crypto.randomUUID() : `j${Date.now()}${Math.random()}`; // clique duplo não lança duas vezes
   const fechadas = finContas().filter((k) => k.ativo && contaFechada(k));
@@ -361,16 +411,23 @@ function janelaLancarMov(direcao, preferido = null) {
       ${ehAdmin ? `<div class="campo"><label for="finData">Data</label><input id="finData" type="date" class="input" value="${diaHoje()}" max="${diaHoje()}"></div>` : ""}
     </div>
     <div class="campo"><label for="finDesc">Descrição</label><input id="finDesc" class="input" maxlength="200" placeholder="${entrada ? "Ex.: venda de sucata" : "Ex.: gás da cozinha, nota 1234"}"></div>
+    ${campoComprovante(!entrada && padrao.exigeComprovante)}
     <button class="btn ${entrada ? "btn--primario" : "btn--primario"} btn--bloco" data-ok>${icone("check", "ic--sm")} Lançar ${entrada ? "entrada" : "saída"}</button>`,
   async (c, erro) => {
     const valor = lerCentavos($("#finValor", c).value);
     if (!(valor > 0)) return erro("Informe o valor.");
     if (!$("#finCategoria", c).value) return erro("Escolha a categoria.");
     const conta = finConta($("#finCaixa", c).value);
-    const corpo = { caixa: conta.id, direcao, valor, categoria: Number($("#finCategoria", c).value), forma: $("#finForma", c).value || null, descricao: $("#finDesc", c).value, chave };
+    const anexos = comprovantesDa(c);
+    if (anexos.carregando) return erro("Espere a foto terminar de carregar.");
+    if (!entrada && conta.exigeComprovante && !anexos.lista.length) return erro(`${conta.nome} pede a foto do comprovante nas saídas.`);
+    const corpo = { caixa: conta.id, direcao, valor, categoria: Number($("#finCategoria", c).value), forma: $("#finForma", c).value || null, descricao: $("#finDesc", c).value, chave, anexos: anexos.lista };
     if ($("#finData", c)) corpo.data = $("#finData", c).value || diaHoje();
     await Fomito.api("POST", "/financeiro/movimentos", corpo);
     toast(`${entrada ? "Entrada" : "Saída"} de ${moedaC(valor)} lançada em ${conta.nome}`, "check");
+  }, {
+    /* Caixa que pede comprovante: o campo vira obrigatório ao escolher ele */
+    aoMudar: (c, e) => { if (e.target.id === "finCaixa" && !entrada) marcarComprovanteObrigatorio(c, finConta(e.target.value)?.exigeComprovante); },
   });
 }
 
@@ -408,14 +465,19 @@ function janelaRepasse() {
     </div>
     <div class="campo"><label for="repValor">Valor <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="repValor" class="input" inputmode="decimal" placeholder="0,00"></div></div>
     <div class="campo"><label for="repDesc">Descrição</label><input id="repDesc" class="input" maxlength="200" placeholder="Ex.: depósito no banco"></div>
+    ${campoComprovante((cofre || contas[0]).exigeComprovante)}
     <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} Fazer repasse</button>`,
   async (c, erro) => {
     const valor = lerCentavos($("#repValor", c).value);
     if (!(valor > 0)) return erro("Informe o valor.");
     if ($("#repOrigem", c).value === $("#repDestino", c).value) return erro("Escolha caixas diferentes.");
-    await Fomito.api("POST", "/financeiro/repasses", { origem: Number($("#repOrigem", c).value), destino: Number($("#repDestino", c).value), valor, descricao: $("#repDesc", c).value, chave });
+    const origem = finConta($("#repOrigem", c).value);
+    const anexos = comprovantesDa(c);
+    if (anexos.carregando) return erro("Espere a foto terminar de carregar.");
+    if (origem.exigeComprovante && !anexos.lista.length) return erro(`${origem.nome} pede a foto do comprovante no que sai dele.`);
+    await Fomito.api("POST", "/financeiro/repasses", { origem: origem.id, destino: Number($("#repDestino", c).value), valor, descricao: $("#repDesc", c).value, chave, anexos: anexos.lista });
     toast(`Repasse de ${moedaC(valor)} feito`, "check");
-  });
+  }, { aoMudar: (c, e) => { if (e.target.id === "repOrigem") marcarComprovanteObrigatorio(c, finConta(e.target.value)?.exigeComprovante); } });
 }
 
 /** Detalhe de um movimento, com o histórico e as ações (editar, cancelar) */
@@ -426,9 +488,9 @@ async function janelaDetalheMov(id) {
   const cat = finCategoria(m.categoria);
   const cancelado = m.status === "cancelado";
   const linha = (rotulo, valor) => `<div class="entre"><span class="suave">${rotulo}</span><span>${valor}</span></div>`;
-  const ACOES = { lancar: "Lançado", editar: "Editado", cancelar: "Cancelado" };
+  const ACOES = { lancar: "Lançado", editar: "Editado", cancelar: "Cancelado", anexar: "Comprovante anexado", tirar_anexo: "Comprovante tirado" };
   const historico = m.historico.map((h) => `
-    <li><b>${ACOES[h.acao] || h.acao}</b> por ${finEsc(h.por || "-")} · ${horaFin(h.em)}${h.motivo ? `<br><span class="pequeno suave">Motivo: ${finEsc(h.motivo)}</span>` : ""}${h.acao === "editar" ? `<br><span class="pequeno suave">${h.antes.descricao !== h.depois.descricao ? `Descrição: <s>${finEsc(h.antes.descricao) || "-"}</s> → ${finEsc(h.depois.descricao) || "-"} ` : ""}${h.antes.categoria !== h.depois.categoria ? `Categoria: <s>${finEsc(finCategoria(h.antes.categoria)?.nome || "-")}</s> → ${finEsc(finCategoria(h.depois.categoria)?.nome || "-")}` : ""}</span>` : ""}</li>`).join("");
+    <li><b>${ACOES[h.acao] || h.acao}</b>${h.acao === "anexar" || h.acao === "tirar_anexo" ? ` <span class="suave">(${finEsc((h.depois || h.antes)?.nome || "")})</span>` : ""} por ${finEsc(h.por || "-")} · ${horaFin(h.em)}${h.motivo ? `<br><span class="pequeno suave">Motivo: ${finEsc(h.motivo)}</span>` : ""}${h.acao === "editar" ? `<br><span class="pequeno suave">${h.antes.descricao !== h.depois.descricao ? `Descrição: <s>${finEsc(h.antes.descricao) || "-"}</s> → ${finEsc(h.depois.descricao) || "-"} ` : ""}${h.antes.categoria !== h.depois.categoria ? `Categoria: <s>${finEsc(finCategoria(h.antes.categoria)?.nome || "-")}</s> → ${finEsc(finCategoria(h.depois.categoria)?.nome || "-")}` : ""}</span>` : ""}</li>`).join("");
   const motivoSistema = { venda: "Venda se corrige pelo pagamento do pedido ou da mesa.", saldo_inicial: "O saldo inicial se altera no cadastro do caixa.", ajuste_abertura: "Diferença de caixa se corrige em Fechamentos.", ajuste_fechamento: "Diferença de caixa se corrige em Fechamentos.", repasse: "" }[m.origem];
   const podeMexer = !cancelado && (m.origem === "manual" || m.origem === "estorno" || m.origem === "repasse");
   janelaFin(`${m.direcao === "entrada" ? "Entrada" : "Saída"} de ${moedaC(m.valor)}`, `
@@ -442,6 +504,7 @@ async function janelaDetalheMov(id) {
       ${linha("Descrição", finEsc(m.descricao) || "-")}
       ${m.repasse ? linha("Repasse", `nº ${m.repasse} (os dois lados andam juntos)`) : ""}
     </div>
+    ${secaoComprovantes(m, cancelado)}
     <div class="pilha" style="gap:6px"><span class="pequeno forte">Histórico</span><ul class="fin-historico">${historico}</ul></div>
     ${!podeMexer && !cancelado && motivoSistema ? `<p class="pequeno fraco">${motivoSistema}</p>` : ""}
     ${podeMexer ? `
@@ -467,8 +530,109 @@ async function janelaDetalheMov(id) {
       if (!motivo) return erro("Escreva o motivo do cancelamento.");
       await Fomito.api("POST", `/financeiro/movimentos/${m.id}/cancelar`, { motivo });
       toast(`Lançamento de ${moedaC(m.valor)} cancelado`, "check");
+    } else if (acao === "anexar") {
+      const anexos = comprovantesDa(c);
+      if (anexos.carregando) return erro("Espere a foto terminar de carregar.");
+      if (!anexos.lista.length) return erro("Escolha a foto ou o PDF do comprovante.");
+      await Fomito.api("POST", `/financeiro/movimentos/${m.id}/anexos`, { anexos: anexos.lista });
+      toast(anexos.lista.length > 1 ? "Comprovantes anexados" : "Comprovante anexado", "check");
+      c.remove(); atualizarFin(); janelaDetalheMov(m.id);
+      return false;
+    } else if (acao === "tirar") {
+      const motivo = $("#finMotivoAnexo", c).value.trim();
+      if (!motivo) return erro("Escreva por que está tirando o comprovante.");
+      await Fomito.api("POST", `/financeiro/anexos/${$("#finQualAnexo", c).value}/remover`, { motivo });
+      toast("Comprovante tirado (fica guardado no histórico)", "check");
+      c.remove(); atualizarFin(); janelaDetalheMov(m.id);
+      return false;
     }
-  }, { largura: 520 });
+  }, { largura: 560 });
+}
+
+/* ==========================================================================
+   4. COMPROVANTES (fase 4)
+   Foto (diminuída no navegador, como as fotos do cardápio) ou PDF de até 5 MB.
+   Vão junto do lançamento/repasse ou depois, pelo detalhe. Nada é apagado:
+   o administrador "tira" com motivo e ele continua no histórico.
+   ========================================================================== */
+const MAX_ANEXOS = 5;
+const urlAnexo = (a) => `/api/financeiro/anexos/${a.id}`;
+
+/** Campo "Comprovante" das janelas (a lista escolhida fica guardada no próprio campo) */
+function campoComprovante(obrigatorio = false, rotulo = "Comprovante") {
+  return `<div class="campo" data-comprovante>
+    <label>${rotulo} <span class="obrigatorio" data-comprovante-obrig ${obrigatorio ? "" : "hidden"}>*</span><span class="pequeno fraco" style="font-weight:500"> · foto da nota, do recibo ou PDF</span></label>
+    <div class="fin-anexos" data-anexos-lista></div>
+    <label class="btn btn--contorno btn--sm fin-anexo-add">${icone("fotos", "ic--sm")} Tirar foto ou escolher arquivo
+      <input type="file" accept="image/*,application/pdf" multiple data-anexo-arquivo hidden></label>
+  </div>`;
+}
+const marcarComprovanteObrigatorio = (c, sim) => { const s = $("[data-comprovante-obrig]", c); if (s) s.hidden = !sim; };
+function comprovantesDa(c) {
+  const campo = $("[data-comprovante]", c);
+  return { lista: (campo?._lista || []).map(({ dados, nome }) => ({ dados, nome })), carregando: !!campo?._carregando };
+}
+function desenharAnexosEscolhidos(campo) {
+  $("[data-anexos-lista]", campo).innerHTML = (campo._lista || []).map((a, i) => `
+    <div class="fin-anexo">
+      ${a.dados.startsWith("data:application/pdf") ? `<span class="fin-anexo__pdf">${icone("nota")}<small>PDF</small></span>` : `<img src="${a.dados}" alt="">`}
+      <span class="fin-anexo__nome" title="${finEsc(a.nome)}">${finEsc(a.nome)}</span>
+      <button type="button" class="btn-icone fin-anexo__tirar" data-anexo-tirar="${i}" aria-label="Tirar">${icone("fechar", "ic--sm")}</button>
+    </div>`).join("");
+}
+async function lerAnexosEscolhidos(input) {
+  const campo = input.closest("[data-comprovante]");
+  const arquivos = [...input.files];
+  input.value = "";
+  campo._lista ||= [];
+  const erro = (t) => { const p = campo.closest(".fin-janela")?.querySelector("[data-erro-fin]"); if (p) { p.textContent = t; p.hidden = false; } else toast(t, "info"); };
+  if (campo._lista.length + arquivos.length > MAX_ANEXOS) return erro(`No máximo ${MAX_ANEXOS} comprovantes por lançamento.`);
+  campo._carregando = true;
+  try {
+    for (const f of arquivos) {
+      if (f.type === "application/pdf") {
+        if (f.size > 5 * 1024 * 1024) { erro(`${f.name}: PDF grande demais (máximo 5 MB).`); continue; }
+        const dados = await new Promise((ok, falha) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => falha(new Error("Não consegui ler o PDF.")); r.readAsDataURL(f); });
+        campo._lista.push({ dados, nome: f.name });
+      } else if (f.type.startsWith("image/")) {
+        const dados = await Fomito.lerImagem(f, 1600);
+        campo._lista.push({ dados, nome: f.name.replace(/\.[^.]+$/, "") + (dados.startsWith("data:image/png") ? ".png" : ".jpg") });
+      } else erro(`${f.name}: envie uma foto ou um PDF.`);
+    }
+  } catch (err) { erro(err.message); } finally { campo._carregando = false; }
+  desenharAnexosEscolhidos(campo);
+}
+
+/** Comprovantes no detalhe do movimento: ver, anexar mais e (administrador) tirar com motivo */
+function secaoComprovantes(m, cancelado) {
+  const ativos = m.anexos.filter((a) => a.status === "ativo");
+  const tirados = m.anexos.filter((a) => a.status !== "ativo");
+  const tile = (a) => `
+    <a class="fin-anexo ${a.status !== "ativo" ? "fin-anexo--tirado" : ""}" href="${urlAnexo(a)}" target="_blank" rel="noopener" title="Abrir ${finEsc(a.nome)}">
+      ${a.tipo === "application/pdf" ? `<span class="fin-anexo__pdf">${icone("nota")}<small>PDF</small></span>` : `<img src="${urlAnexo(a)}" alt="" loading="lazy">`}
+      <span class="fin-anexo__nome">${finEsc(a.nome)}</span>
+      <span class="fin-anexo__quem">${a.status !== "ativo" ? `Tirado por ${finEsc(a.removido?.por || "-")}: ${finEsc(a.removido?.motivo || "")}` : `${finEsc(a.por || "-")} · ${horaFin(a.em)}`}</span>
+    </a>`;
+  return `
+    <div class="pilha fin-comprovantes" style="gap:8px">
+      <span class="pequeno forte">Comprovantes${m.repasse ? " <span class=\"fraco\" style=\"font-weight:500\">(os dois lados do repasse mostram os mesmos)</span>" : ""}</span>
+      ${ativos.length ? `<div class="fin-anexos">${ativos.map(tile).join("")}</div>` : `<p class="pequeno fraco">Nenhum comprovante.</p>`}
+      ${tirados.length ? `<details class="fin-tirados"><summary class="pequeno suave">${tirados.length} ${tirados.length === 1 ? "tirado" : "tirados"} (continuam guardados)</summary><div class="fin-anexos">${tirados.map(tile).join("")}</div></details>` : ""}
+      ${!cancelado && ativos.length < MAX_ANEXOS ? `
+        <details class="fin-acao">
+          <summary>${icone("clipe", "ic--sm")} Anexar comprovante</summary>
+          ${campoComprovante(false, "Foto ou PDF")}
+          <button class="btn btn--contorno btn--bloco" data-ok="anexar">${icone("check", "ic--sm")} Anexar</button>
+        </details>` : ""}
+      ${ehAdmin && ativos.length ? `
+        <details class="fin-acao">
+          <summary>${icone("lixo", "ic--sm")} Tirar um comprovante</summary>
+          <div class="campo"><label for="finQualAnexo">Qual</label><select id="finQualAnexo" class="input">${ativos.map((a) => `<option value="${a.id}">${finEsc(a.nome)} · ${horaFin(a.em)}</option>`).join("")}</select></div>
+          <div class="campo"><label for="finMotivoAnexo">Motivo <span class="obrigatorio">*</span></label><input id="finMotivoAnexo" class="input" maxlength="200" placeholder="Ex.: foto de outra nota"></div>
+          <p class="pequeno fraco">Ele não é apagado: fica no histórico, marcado como tirado.</p>
+          <button class="btn btn--perigo btn--bloco" data-ok="tirar">${icone("lixo", "ic--sm")} Tirar comprovante</button>
+        </details>` : ""}
+    </div>`;
 }
 
 /** Cadastrar ou editar um caixa */
@@ -492,6 +656,7 @@ function janelaConta(id) {
       <label class="config-pag check-linha"><span>Abre e fecha todo dia (conta o dinheiro na abertura e no fechamento)</span><input type="checkbox" id="ctSessao" ${(k ? k.controlaSessao : comSessaoPadrao(tipo)) ? "checked" : ""} ${k?.papel === "gaveta" ? "disabled" : ""}></label>
       <label class="config-pag check-linha"><span>Pode ficar negativo</span><input type="checkbox" id="ctNegativo" ${k?.permiteNegativo ? "checked" : ""}></label>
       <label class="config-pag check-linha"><span>O atendente vê e lança neste caixa</span><input type="checkbox" id="ctAtendente" ${k?.atendente ? "checked" : ""}></label>
+      <label class="config-pag check-linha"><span>Pedir a foto do comprovante nas saídas (despesas e repasses que saem deste caixa)</span><input type="checkbox" id="ctComprovante" ${k?.exigeComprovante ? "checked" : ""}></label>
       ${k ? `<label class="config-pag check-linha"><span>Ativo${k.papel ? " (o sistema usa este caixa: não desativa)" : ""}</span><input type="checkbox" id="ctAtivo" ${k.ativo ? "checked" : ""} ${k.papel ? "disabled" : ""}></label>` : ""}
     </div>
     <div class="form-grade">
@@ -504,7 +669,7 @@ function janelaConta(id) {
     if (!nome) return erro("Escreva o nome do caixa.");
     const corpo = {
       nome, tipo: $("#ctTipo", c).value, controlaSessao: $("#ctSessao", c).checked, permiteNegativo: $("#ctNegativo", c).checked,
-      atendente: $("#ctAtendente", c).checked, responsavel: $("#ctResp", c).value, obs: $("#ctObs", c).value,
+      atendente: $("#ctAtendente", c).checked, exigeComprovante: $("#ctComprovante", c).checked, responsavel: $("#ctResp", c).value, obs: $("#ctObs", c).value,
     };
     if ($("#ctAtivo", c)) corpo.ativo = $("#ctAtivo", c).checked;
     if ($("#ctSaldo", c)) {
@@ -544,7 +709,7 @@ function janelaCategoriaFin(id, direcaoNova) {
 }
 
 /* ==========================================================================
-   4. CLIQUES
+   5. CLIQUES
    ========================================================================== */
 const mudarFiltroMov = (mudanca) => {
   Object.assign(filtroMov(), mudanca);
@@ -554,9 +719,15 @@ const mudarFiltroMov = (mudanca) => {
   carregarExtrato().then(desenharMovimentacoes);
 };
 
+document.addEventListener("toggle", (e) => { if (e.target.matches?.(".fin-multi")) fin.multiAberto = e.target.open; }, true);
+
 document.addEventListener("click", (e) => {
   const alvo = (sel) => e.target.closest(sel);
   /* Janelas (ficam fora das seções) */
+  const tirar = alvo("[data-anexo-tirar]");
+  if (tirar) { const campo = tirar.closest("[data-comprovante]"); campo._lista.splice(Number(tirar.dataset.anexoTirar), 1); return desenharAnexosEscolhidos(campo); }
+  /* Lista de caixas do filtro: fecha ao clicar fora dela */
+  if (fin.multiAberto && !alvo(".fin-multi")) { fin.multiAberto = false; $$(".fin-multi[open]").forEach((d) => d.removeAttribute("open")); }
   const motivo = alvo("[data-motivo-fin]");
   if (motivo) { const campo = motivo.closest(".fin-janela")?.querySelector("#finMotivo"); if (campo) campo.value = motivo.dataset.motivoFin; return; }
   if (!alvo('[data-secao="movimentacoes"].secao, [data-secao="contas"].secao')) return;
@@ -591,7 +762,16 @@ document.addEventListener("click", (e) => {
 });
 
 document.addEventListener("change", (e) => {
+  if (e.target.matches?.("[data-anexo-arquivo]")) return lerAnexosEscolhidos(e.target);
   if (!e.target.closest?.('[data-secao="movimentacoes"].secao')) return;
+  const caixa = e.target.dataset.caixaMov;
+  if (caixa !== undefined) {
+    /* Todos = limpa; senão liga/desliga aquele caixa (sem nenhum = todos). Trocar os caixas limpa a sessão. */
+    const ids = new Set(caixasDoFiltro());
+    if (!caixa) ids.clear(); else if (e.target.checked) ids.add(Number(caixa)); else ids.delete(Number(caixa));
+    fin.multiAberto = true;
+    return mudarFiltroMov({ caixas: [...ids].join(","), sessao: "" });
+  }
   const campo = e.target.dataset.filtroMov;
   if (campo) return mudarFiltroMov({ [campo]: e.target.value });
   const check = e.target.dataset.checkMov;

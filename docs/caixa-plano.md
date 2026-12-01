@@ -35,7 +35,7 @@ Cada lugar que guarda dinheiro é um **caixa com saldo próprio** (gaveta, cofre
 | 1 · Base | Caixas, categorias, lançamento manual, cancelar, saldo na hora, auditoria, menu Caixa com subpáginas | **Feita no Teste (01/12)** |
 | 2 · A troca | Sessão da gaveta (abertura/fechamento com ajuste, cédulas), sangria/suprimento/repasse, vendas + mesas + venda rápida + convênio entrando sozinhos, bolsas como caixas, correção = cancelar + lançar, migração dos fechamentos antigos; sai o caixa antigo | **Feita no Teste (01/12)** |
 | 3 · Revisão | Revisar fechamento com versões; trava do mês; Fechamentos lendo as sessões | **Feita no Teste (01/12)** |
-| 4 · Movimentações completas | Exportar CSV e PDF, anexo (foto do comprovante) | A fazer (filtros e saldo já feitos na fase 1) |
+| 4 · Movimentações completas | Exportar CSV e PDF, anexo (foto do comprovante), filtros de vários caixas, sessão e comprovante | **Feita no Teste (01/12)** |
 | 5 · Relatórios | Fluxo por categoria (diário/mensal), fluxo diário com gráfico, saldo por caixa numa data, sessões (sobras/faltas por pessoa), entradas por forma, descontos | A fazer |
 
 ## Fase 1: o que foi feito
@@ -89,13 +89,37 @@ Cada lugar que guarda dinheiro é um **caixa com saldo próprio** (gaveta, cofre
 
 **Testes**: `test/caixa-fase3.test.js` (critério 4 + trava do mês: 10 casos). Total: 40 passando. Prints: `/mnt/project-files/caixa-fase3/`.
 
-## Fase 4: por onde começar
+## Fase 4: o que foi feito
 
-- **Exportar** o extrato de Movimentações (o filtro que está na tela) em **CSV** (separador `;`, valores com vírgula, para abrir no Excel) e **PDF** (página de impressão com cabeçalho da loja, período, filtros, totais e saldo inicial/final). Base: `movimentos.listar()` já devolve itens, totais e saldos; criar `GET /api/financeiro/movimentos/exportar?formato=csv|pdf&...` (o PDF pode ser HTML para imprimir, como a notinha, sem biblioteca nova).
-- **Anexo** (foto do comprovante) no lançamento manual e no repasse (seção 4 e 7: "documento/anexo opcional; configurável como obrigatório"): guardar a imagem reduzida no navegador (como as fotos do cardápio) numa tabela `caixa_anexos` (movimento, tipo, dados, quem, quando), limite de tamanho igual ao das fotos; mostrar no detalhe do movimento; opção em Caixas e contas "exigir comprovante nas saídas".
-- Lembrar: mês travado recusa tudo com data dentro dele (inclusive anexar? decidir: anexo não muda saldo, pode liberar).
+**Servidor** (`src/caixa/`, rotas em `/api/financeiro/...`):
+- `exportar.js`: `GET /movimentos/exportar?formato=csv|pdf&<o mesmo filtro da tela>`. Usa `movimentos.listar()` (até 20.000 linhas). Cabeçalho com loja, período, caixas, filtros aplicados (escritos por extenso), quem gerou e quando; no fim os totais (saldo no início/fim quando a tela também mostra). **CSV**: `;`, valor `1234,56` sem R$ e sem ponto de milhar, UTF-8 com BOM (acento certo no Excel), texto que começa com `= + - @` vira texto (não roda como fórmula). **PDF**: página HTML pronta para imprimir (A4 deitado) que abre a janela de impressão sozinha; "Salvar como PDF" no navegador. Sem biblioteca nova.
+- `anexos.js` + tabela `caixa_anexos` (foto ou PDF guardados no banco, `bytea`): ligados ao movimento ou ao **repasse** (os dois lados mostram o mesmo). Vêm junto do lançamento manual (`anexos: [{ dados: "data:...", nome }]` no `POST /movimentos`) e do repasse (`POST /repasses`), na mesma transação, ou depois (`POST /movimentos/:id/anexos`). Aceita JPG, PNG, WEBP e PDF, confere o começo do arquivo, máximo 5 MB cada e 5 por lançamento. Abrir: `GET /anexos/:id` (confere se a pessoa vê o caixa). Tirar: `POST /anexos/:id/remover`, só admin, com motivo; continua guardado como "removido". Anexar e tirar vão para a auditoria. **Anexar vale até em mês travado** (não muda saldo).
+- Caixa com **"Pedir comprovante"** (`caixa_contas.exige_comprovante`, em Caixas e contas): saída manual e repasse que sai dele só entram com comprovante.
+- `movimentos.listar()`: filtro `comprovante=com|sem` (quebra a sequência do saldo, como os outros), conta de comprovantes por linha (`anexos`), lista de `sessoes` (dos caixas escolhidos, com movimento no período) para o filtro Sessão. `detalhe()` traz os comprovantes.
+
+**Telas** (`public/painel/financeiro.js`, CSS no fim de `painel.css`):
+- Movimentações: **Caixa** virou lista com caixinhas (um, vários ou todos); **Sessão** aparece quando os caixas escolhidos abrem e fecham; **Comprovante** (com/sem); botões **CSV** e **PDF** (exportam o que está na tela); clipe na linha que tem comprovante.
+- Lançar entrada/saída e Repasse: campo **Comprovante** (tirar foto no celular ou escolher arquivo; a foto é diminuída no navegador). Fica obrigatório quando o caixa pede.
+- Detalhe do movimento: **Comprovantes** (miniaturas que abrem em outra aba), **Anexar comprovante** e (admin) **Tirar um comprovante** com motivo; os tirados ficam recolhidos e o histórico mostra tudo.
+- Caixas e contas: opção "Pedir a foto do comprovante nas saídas" e selo "Pede comprovante".
+
+**Testes**: `test/caixa-fase4.test.js` (13 casos: comprovante no lançamento e no repasse, tipos e limites, anexar depois, tirar com motivo, permissão do atendente, caixa que pede comprovante, clique duplo com comprovante, filtros de vários caixas/sessão/comprovante, CSV com filtros e totais que fecham, CSV sem repasses, PDF escapado, atendente só exporta os caixas dele). Total: 53 passando. Prints e exemplos de CSV/PDF: `/mnt/project-files/caixa-fase4/`.
+
+## Fase 5: por onde começar (relatórios, seção 10 do Lucas)
+
+- Nova subpágina **Relatórios** no menu Caixa (admin; atendente só se for liberado). Todos com período (hoje, mês atual, personalizado), caixas (reaproveitar `filtroCaixas()` da fase 4), **"Ignorar repasses" MARCADO por padrão** e exportar CSV/PDF (reaproveitar o molde de `exportar.js`).
+- 10.1 Fluxo por categoria: saldo inicial, entradas e saídas por grupo/categoria, resultado, saldo final; visão diária (colunas = dias) e mensal (colunas = meses). Base: `SELECT data, categoria, direcao, sum(valor) ... GROUP BY` nos movimentos ativos.
+- 10.2 Fluxo diário com gráfico de linha do saldo (o painel já tem gráfico próprio em `painel.js`, `GRAF`, da Visão geral).
+- 10.3 Saldo por caixa numa data (soma dos ativos com `data <= D`).
+- 10.4 Sessões: por sessão, caixa, quem abriu/fechou, esperado, contado, diferença, revisões (`revisao.listar` já tem quase tudo); totais de sobras e faltas por pessoa.
+- 10.5 Entradas por forma de pagamento. Também "descontos" (a ponte guarda desconto e motivo em `detalhes`).
+- Critério 12 vira teste: saldo inicial + entradas − saídas = saldo final em todo relatório, com e sem repasses.
 
 ## Pendente do Miguel (decidido pela recomendação; confirmar quando puder)
+
+- (fase 4) Comprovante fica opcional em todos os caixas. Ligar "Pedir comprovante" em algum (ex.: Cofre, nas retiradas)?
+- (fase 4) Só o administrador tira um comprovante (com motivo, e ele continua guardado). O atendente anexa no que é do dia.
+- (fase 4) O PDF é a página de impressão do navegador ("Salvar como PDF"), sem arquivo .pdf pronto. Basta assim?
 
 - Cartão na "Maquininha (a receber)" ou direto no banco?
 - Bolsas como caixas próprios?

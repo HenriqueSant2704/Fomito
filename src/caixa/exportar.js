@@ -126,7 +126,7 @@ async function pdf(q, usuario) {
   ].join('');
   const linhas = x.linhas.map((l) => `
     <tr class="${l.m.status === 'cancelado' ? 'canc' : ''}">
-      <td class="n">${l.data}<small>${esc(l.hora.slice(11))}</small></td>
+      <td class="n">${l.data}<small>${l.hora.startsWith(l.data) ? esc(l.hora.slice(12)) : `lançado ${esc(l.hora.slice(0, 5))}`}</small></td>
       ${umCaixa ? '' : `<td>${esc(l.caixa)}</td>`}
       <td>${esc(l.descricao)}${l.m.status === 'cancelado' ? `<small>Cancelado: ${esc(l.motivo)}</small>` : ''}${l.m.anexos ? `<small>${l.m.anexos} comprovante${l.m.anexos > 1 ? 's' : ''}</small>` : ''}</td>
       <td>${esc(l.categoria)}</td>
