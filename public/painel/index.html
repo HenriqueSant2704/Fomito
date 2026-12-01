@@ -33,12 +33,13 @@
       <button class="menu__item ativo" data-secao="dashboard"><i data-icone="inicio"></i>Visão geral</button>
       <button class="menu__item" data-secao="pedidos"><i data-icone="pedidos"></i>Pedidos <b class="menu__badge" id="badgeNovos">2</b></button>
       <button class="menu__item" data-secao="comandas"><i data-icone="mesa"></i>Comandas</button>
-      <!-- Caixa: tocar abre as subpáginas logo abaixo (Caixa do dia, Movimentações, Fechamentos, Caixas e contas) -->
+      <!-- Caixa: tocar abre as subpáginas logo abaixo (Caixa do dia, Movimentações, Fechamentos, Relatórios, Caixas e contas) -->
       <button class="menu__item menu__item--grupo" data-secao="caixa" data-grupo-menu="caixa" aria-expanded="false"><i data-icone="dinheiro"></i>Caixa<i class="menu__seta" data-icone="baixo"></i></button>
       <div class="menu__sub" id="menuCaixa" hidden>
         <button class="menu__subitem" data-secao="caixa">Caixa do dia</button>
         <button class="menu__subitem" data-secao="movimentacoes">Movimentações</button>
         <button class="menu__subitem" data-secao="fechamentos">Fechamentos</button>
+        <button class="menu__subitem" data-secao="relatorios">Relatórios</button>
         <button class="menu__subitem" data-secao="contas">Caixas e contas</button>
       </div>
       <span class="menu__grupo">Gestão</span>
@@ -82,6 +83,7 @@
     <section class="secao" data-secao="caixa" hidden></section>
     <section class="secao" data-secao="movimentacoes" hidden></section>
     <section class="secao" data-secao="fechamentos" hidden></section>
+    <section class="secao" data-secao="relatorios" hidden></section>
     <section class="secao" data-secao="contas" hidden></section>
     <section class="secao" data-secao="cardapio" hidden></section>
     <section class="secao" data-secao="estoque" hidden></section>
@@ -123,6 +125,7 @@
       "caixa.js",
       "financeiro.js",
       "fechamentos.js",
+      "relatorios.js",
       "estoque.js",
       "painel.js",
     ]);

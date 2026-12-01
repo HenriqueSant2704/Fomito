@@ -36,7 +36,7 @@ Cada lugar que guarda dinheiro é um **caixa com saldo próprio** (gaveta, cofre
 | 2 · A troca | Sessão da gaveta (abertura/fechamento com ajuste, cédulas), sangria/suprimento/repasse, vendas + mesas + venda rápida + convênio entrando sozinhos, bolsas como caixas, correção = cancelar + lançar, migração dos fechamentos antigos; sai o caixa antigo | **Feita no Teste (01/12)** |
 | 3 · Revisão | Revisar fechamento com versões; trava do mês; Fechamentos lendo as sessões | **Feita no Teste (01/12)** |
 | 4 · Movimentações completas | Exportar CSV e PDF, anexo (foto do comprovante), filtros de vários caixas, sessão e comprovante | **Feita no Teste (01/12)** |
-| 5 · Relatórios | Fluxo por categoria (diário/mensal), fluxo diário com gráfico, saldo por caixa numa data, sessões (sobras/faltas por pessoa), entradas por forma, descontos | A fazer |
+| 5 · Relatórios | Fluxo por categoria (diário/mensal), fluxo diário com gráfico, saldo por caixa numa data, sessões (sobras/faltas por pessoa), entradas por forma, descontos | **Feita no Teste (01/12)** |
 
 ## Fase 1: o que foi feito
 
@@ -105,17 +105,28 @@ Cada lugar que guarda dinheiro é um **caixa com saldo próprio** (gaveta, cofre
 
 **Testes**: `test/caixa-fase4.test.js` (13 casos: comprovante no lançamento e no repasse, tipos e limites, anexar depois, tirar com motivo, permissão do atendente, caixa que pede comprovante, clique duplo com comprovante, filtros de vários caixas/sessão/comprovante, CSV com filtros e totais que fecham, CSV sem repasses, PDF escapado, atendente só exporta os caixas dele). Total: 53 passando. Prints e exemplos de CSV/PDF: `/mnt/project-files/caixa-fase4/`.
 
-## Fase 5: por onde começar (relatórios, seção 10 do Lucas)
+## Fase 5: o que foi feito
 
-- Nova subpágina **Relatórios** no menu Caixa (admin; atendente só se for liberado). Todos com período (hoje, mês atual, personalizado), caixas (reaproveitar `filtroCaixas()` da fase 4), **"Ignorar repasses" MARCADO por padrão** e exportar CSV/PDF (reaproveitar o molde de `exportar.js`).
-- 10.1 Fluxo por categoria: saldo inicial, entradas e saídas por grupo/categoria, resultado, saldo final; visão diária (colunas = dias) e mensal (colunas = meses). Base: `SELECT data, categoria, direcao, sum(valor) ... GROUP BY` nos movimentos ativos.
-- 10.2 Fluxo diário com gráfico de linha do saldo (o painel já tem gráfico próprio em `painel.js`, `GRAF`, da Visão geral).
-- 10.3 Saldo por caixa numa data (soma dos ativos com `data <= D`).
-- 10.4 Sessões: por sessão, caixa, quem abriu/fechou, esperado, contado, diferença, revisões (`revisao.listar` já tem quase tudo); totais de sobras e faltas por pessoa.
-- 10.5 Entradas por forma de pagamento. Também "descontos" (a ponte guarda desconto e motivo em `detalhes`).
-- Critério 12 vira teste: saldo inicial + entradas − saídas = saldo final em todo relatório, com e sem repasses.
+**Servidor** (`src/caixa/relatorios.js` e `src/caixa/relatorios-exportar.js`, rotas `GET /api/financeiro/relatorios/:tipo` e `GET /api/financeiro/relatorios/:tipo/exportar?formato=csv|pdf`, **só administrador**):
+- Filtro comum: `caixas` (vazio = todos), `periodo` (padrão **mês atual**; hoje, ontem, mes, mes_anterior, personalizado com `de`/`ate`) e `ignorarRepasses` (**marcado** se não vier; `0` desmarca).
+- `categorias` (10.1): `visao=dia` (uma coluna por dia, até 93 dias) ou `visao=mes` (até 36 meses). Entradas e saídas por grupo e categoria (pelo sentido do movimento), resultado, saldo no começo e no fim de cada coluna.
+- `diario` (10.2): um item por dia (inclusive os parados), entradas, saídas, resultado e saldo no fim do dia; menor e maior saldo.
+- `saldos` (10.3): `data` (padrão hoje, não aceita futuro); saldo de cada caixa no fim do dia e o saldo agora. Desativado só aparece se teve movimento.
+- `sessoes` (10.4): sessões (gaveta e bolsas) com o dia no período: abriu com, deveria ter, contado, diferença, motivo, revisões. Sobras e faltas **por pessoa**: na bolsa conta o dono; na gaveta, quem fechou (contou). Bolsa fechada sozinha e vazia não conta.
+- `formas` (10.5): entradas ativas por forma; o que entrou sem forma (saldo inicial, ajustes, repasses quando não escondidos) aparece à parte, por origem, para o total bater com o fluxo por categoria.
+- `descontos`: vendas com "Cobrar outro valor" (item 20): pedido, cobrado, diferença, motivo e quem cobrou (um pagamento dividido em lanche + taxa conta uma vez).
+- **A conta sempre fecha**: saldo no início + entradas − saídas (+ repasses) = saldo no fim. Com todos os caixas o repasse soma zero; com só alguns caixas e repasses escondidos, o que entrou ou saiu por repasse vira uma linha própria ("Repasses entre caixas"), então o saldo nunca muda com o "Ignorar repasses".
+- Exportar: o mesmo molde da fase 4 (CSV com `;`, vírgula, BOM; PDF = página de impressão A4 deitada). O PDF do fluxo diário leva o gráfico do saldo.
+
+**Telas** (`public/painel/relatorios.js`, CSS no fim de `painel.css`): subpágina **Relatórios** no menu Caixa (só admin), com abas Fluxo por categoria, Fluxo diário, Saldo numa data, Sessões e fechamentos, Formas de pagamento e Descontos. Filtros: caixas (um, vários, todos), período, colunas por dia/mês, "Ignorar repasses entre caixas" (marcado) e CSV/PDF. Topo com a conta "início + entradas − saídas = fim". Fluxo por categoria com a coluna das categorias parada ao rolar para o lado. Fluxo diário com gráfico (linha do saldo + barra do resultado do dia; passando o mouse mostra o dia). O filtro fica lembrado por pessoa no navegador.
+
+**Testes**: `test/caixa-fase5.test.js` (11 casos: critério 12 em todos os relatórios, por coluna, com e sem repasses, todos/um/vários caixas; critério 6 nos relatórios; critério 7 com o último dia do mês; saldo numa data; sessões; formas = total de entradas; descontos; CSV/PDF de todos). Total: 64 passando. Prints: `/mnt/project-files/caixa-fase5/`.
 
 ## Pendente do Miguel (decidido pela recomendação; confirmar quando puder)
+
+- (fase 5) Relatórios só para o **administrador**. Liberar algum para o atendente (ex.: Sessões)?
+- (fase 5) Nas sobras e faltas, quem responde é **quem fechou a gaveta** (e o dono, na bolsa). Ou deve ser quem abriu?
+- (fase 5) O saldo inicial cadastrado entra como entrada ("Do sistema · Saldo inicial") no período em que foi lançado. Esconder dos relatórios?
 
 - (fase 4) Comprovante fica opcional em todos os caixas. Ligar "Pedir comprovante" em algum (ex.: Cofre, nas retiradas)?
 - (fase 4) Só o administrador tira um comprovante (com motivo, e ele continua guardado). O atendente anexa no que é do dia.

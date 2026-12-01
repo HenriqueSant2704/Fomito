@@ -61,6 +61,7 @@ const titulos = {
   caixa: ["Caixa do dia", "Quanto abriu, o que entrou e saiu, quanto deveria ter na gaveta e o fechamento do dia."],
   movimentacoes: ["Movimentações", "Tudo o que entrou e saiu de cada caixa, com filtros, totais e o saldo."],
   fechamentos: ["Fechamentos", "Os caixas já fechados: quanto vendeu e se bateu. Toque num dia para ver tudo dele."],
+  relatorios: ["Relatórios do caixa", "Fluxo de caixa por categoria e dia a dia, saldo de cada caixa numa data, sobras e faltas, formas de pagamento e descontos."],
   contas: ["Caixas e contas", "Onde fica o dinheiro da loja (gaveta, cofre, banco, maquininha), o saldo de cada um e as categorias."],
   comandas: ["Comandas", "Mesas abertas pelo QR Code ou pelo garçom, contas fechadas e os QR Codes das mesas."],
   cardapio: ["Cardápio", "Produtos, fotos, categorias, adicionais e a vitrine do topo."],
@@ -74,7 +75,7 @@ const titulos = {
 
 /* ---------- 2. NAVEGAÇÃO ---------- */
 /* Subpáginas do menu Caixa (caixa novo, plano do Lucas) */
-const SECOES_CAIXA = ["caixa", "movimentacoes", "fechamentos", "contas"];
+const SECOES_CAIXA = ["caixa", "movimentacoes", "fechamentos", "relatorios", "contas"];
 function abrirSecao(nome) {
   if (!titulos[nome] || !podeVer(nome)) nome = ehAdmin ? "dashboard" : "pedidos";
   $$(".menu__item, .menu__subitem").forEach((b) => b.classList.toggle("ativo", !b.dataset.grupoMenu && b.dataset.secao === nome));
@@ -1776,6 +1777,7 @@ const renderizadores = {
   caixa: renderCaixa,
   movimentacoes: renderMovimentacoes,
   fechamentos: renderFechamentos,
+  relatorios: renderRelatorios,
   contas: renderContas,
   cardapio: renderCardapio,
   estoque: renderEstoque,
