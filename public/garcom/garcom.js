@@ -60,20 +60,11 @@ function renderFiltros() {
   $("#resumoMesas").textContent = `${ocupadas} de ${mesas.length} mesas em atendimento`;
 }
 
-/* Garçom com bolsa própria: o que tem na pochete (saldo da bolsa no caixa novo) e na maquininha (confere no caixa no fim do turno) */
+/* Os caixas do garçom (ele está em "quem usa"): o que tem agora em dinheiro, cartão e Pix */
 function renderMinhaBolsa() {
-  const b = Fomito.estado.caixa?.bolsa;
   const el = $("#minhaBolsa");
   if (!el) return;
-  if (!b || usuarioLogado.perfil !== "garcom") { el.innerHTML = ""; return; }
-  el.innerHTML = `
-    <section class="minha-bolsa">
-      <div class="entre"><span class="rotulo">Sua bolsa</span><span class="tag tag--${b.pendente ? "cinza" : "verde"}">${b.pendente ? "Confira no caixa ao fim do turno" : "Conferida"}</span></div>
-      <div class="minha-bolsa__numeros">
-        <div><span class="pequeno suave">${icone("dinheiro", "ic--sm")} Tem na bolsa</span><strong>${moeda(b.saldo ?? b.esperado)}</strong><span class="pequeno fraco">troco que levou + o dinheiro das mesas</span></div>
-        <div><span class="pequeno suave">${icone("cartao", "ic--sm")} Maquininha</span><strong>${moeda(b.credito + b.debito)}</strong><span class="pequeno fraco">crédito ${moeda(b.credito)} · débito ${moeda(b.debito)}</span></div>
-      </div>
-    </section>`;
+  el.innerHTML = Fomito.caixasReceber.htmlMeus(Fomito.estado.caixa?.meus || []);
 }
 
 function renderMesas() {
@@ -461,7 +452,10 @@ const numero = (texto) => parseFloat(String(texto).replace(/\./g, "").replace(",
 
 function abrirFechamento(mesa) {
   /* Sem taxa de serviço (decisão do restaurante): a conta é só o consumo */
-  const conta = { pessoas: 1, pagamentos: [], forma: "dinheiro", valor: "", recebido: "" };
+  const conta = { pessoas: 1, pagamentos: [], forma: "dinheiro", valor: "", recebido: "", caixa: null };
+  /* Em qual caixa entra (caixas do restaurante): o do garçom já vem marcado; usou a maquininha de outro, troca */
+  const CR = Fomito.caixasReceber;
+  conta.caixa = CR.acertar(null, conta.forma, usuarioLogado.nome);
 
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--centro";
@@ -494,6 +488,7 @@ function abrirFechamento(mesa) {
     if (v <= 0) return "Informe o valor desta forma de pagamento.";
     if (v > restante() + 0.005) return `O valor passa do que falta pagar (${moeda(restante())}).`;
     if (conta.forma === "convenio" && !conta.convenioTel) return "Escolha o cliente do convênio.";
+    if (conta.forma !== "convenio" && CR.problema(conta.forma, conta.caixa, usuarioLogado.nome)) return CR.problema(conta.forma, conta.caixa, usuarioLogado.nome);
     if (conta.forma === "dinheiro") {
       if (!conta.recebido) return "Informe quanto o cliente entregou em dinheiro para calcular o troco.";
       if (numero(conta.recebido) < v) return `Faltam ${moeda(v - numero(conta.recebido))} para cobrir ${moeda(v)}.`;
@@ -515,7 +510,7 @@ function abrirFechamento(mesa) {
     const erro = problema();
     const parcial = valorAtual() < restante() - 0.005;
     return `
-      ${erro && (conta.recebido !== "" || !caixaAberto() || (aj.aberto && String(aj.cobrado).trim() !== "")) ? `<p class="form-erro">${erro}</p>` : ""}
+      ${erro && (conta.recebido !== "" || !caixaAberto() || /caixa/i.test(erro) || (aj.aberto && String(aj.cobrado).trim() !== "")) ? `<p class="form-erro">${erro}</p>` : ""}
       <button class="btn btn--primario btn--bloco" data-confirmar ${erro ? "disabled" : ""}>
         ${icone("check", "ic--sm")} ${parcial ? `Registrar ${moeda(valorAtual())} e continuar` : "Confirmar pagamento e liberar mesa"}
       </button>`;
@@ -556,7 +551,7 @@ function abrirFechamento(mesa) {
             ${conta.pagamentos.map((p, i) => `
               <div class="pago">
                 ${icone("check", "ic--sm")}
-                <span class="flex1">${nomes[p.forma]}${p.forma === "convenio" ? ` <span class="pequeno suave">${p.nome}</span>` : ""}${p.forma === "dinheiro" ? ` <span class="pequeno suave">recebeu ${moeda(p.recebido)} · troco ${moeda(p.troco)}</span>` : ""}</span>
+                <span class="flex1">${nomes[p.forma]}${p.forma === "convenio" ? ` <span class="pequeno suave">${p.nome}</span>` : ""}${p.caixaNome ? ` <span class="pequeno suave">· ${p.caixaNome}</span>` : ""}${p.forma === "dinheiro" ? ` <span class="pequeno suave">recebeu ${moeda(p.recebido)} · troco ${moeda(p.troco)}</span>` : ""}</span>
                 <b class="num">${moeda(p.valor)}</b>
                 <button class="btn-icone btn-icone--sm" data-remover="${i}" aria-label="Desfazer pagamento">${icone("fechar", "ic--sm")}</button>
               </div>`).join("")}
@@ -577,6 +572,8 @@ function abrirFechamento(mesa) {
             <select class="input" id="clienteConvenio" data-convenio><option value="">Escolha o cliente</option>${conveniados.map((c) => `<option value="${c.telefone}" ${conta.convenioTel === c.telefone ? "selected" : ""}>${c.nome}${c.empresa ? ` · ${c.empresa}` : ""}</option>`).join("")}</select>
             <span class="pequeno fraco">Não cobra agora: o valor vai para a conta do cliente e a loja cobra no fechamento.</span>
           </div>` : ""}
+
+        ${conta.forma !== "convenio" ? CR.html(conta.forma, usuarioLogado.nome, conta.caixa) : ""}
 
         <div class="campo"><label for="valorForma">Valor nesta forma</label>
           <input class="input num" id="valorForma" data-valor inputmode="decimal" value="${conta.valor !== "" ? conta.valor : valorAtual().toFixed(2).replace(".", ",")}">
@@ -616,6 +613,7 @@ function abrirFechamento(mesa) {
     if (problema()) return;
     const v = valorAtual();
     const pagamento = { forma: conta.forma, valor: v };
+    if (conta.forma !== "convenio") Object.assign(pagamento, { caixa: conta.caixa, caixaNome: CR.agora().find((k) => k.id === conta.caixa)?.nome || "" });
     if (conta.forma === "dinheiro") Object.assign(pagamento, { recebido: numero(conta.recebido), troco: arred(numero(conta.recebido) - v) });
     if (conta.forma === "convenio") Object.assign(pagamento, { telefone: conta.convenioTel, nome: conveniados.find((c) => c.telefone === conta.convenioTel)?.nome || "" });
     conta.pagamentos.push(pagamento);
@@ -650,7 +648,9 @@ function abrirFechamento(mesa) {
       conta.pessoas = Math.max(1, conta.pessoas + Number(p.dataset.p)); conta.valor = ""; return render();
     }
     const f = e.target.closest("[data-forma]");
-    if (f) { conta.forma = f.dataset.forma; conta.recebido = ""; return render(); }
+    if (f) { conta.forma = f.dataset.forma; conta.recebido = ""; conta.caixa = CR.acertar(conta.caixa, conta.forma, usuarioLogado.nome); return render(); }
+    const cx = e.target.closest("[data-caixa-receber]");
+    if (cx) { conta.caixa = Number(cx.dataset.caixaReceber); return render(); }
     const nota = e.target.closest("[data-nota]");
     if (nota) { conta.recebido = Number(nota.dataset.nota).toFixed(2).replace(".", ","); $("#recebido", camada).value = conta.recebido; return atualizarParcial(); }
     const remover = e.target.closest("[data-remover]");

@@ -58,7 +58,7 @@ const ultimoPedidoEntrega = () => lerPedidos().find((x) => x.modo === "entrega")
 const titulos = {
   dashboard: ["Visão geral", ""],
   pedidos: ["Pedidos", "Acompanhe e avance os pedidos em tempo real."],
-  caixa: ["Caixa do dia", "Quanto abriu, o que entrou e saiu, quanto deveria ter na gaveta e o fechamento do dia."],
+  caixa: ["Caixa do dia", "Cada caixa abre e fecha sozinho: quanto abriu, o que entrou e saiu e quanto deveria ter."],
   movimentacoes: ["Movimentações", "Tudo o que entrou e saiu de cada caixa, com filtros, totais e o saldo."],
   fechamentos: ["Fechamentos", "Os caixas já fechados: o que vendeu, o que foi contado e se bateu. Filtre o que não bateu e toque num dia para ver tudo dele."],
   relatorios: ["Relatórios do caixa", "Fluxo de caixa por categoria e dia a dia, saldo de cada caixa numa data, sobras e faltas, formas de pagamento e descontos."],
@@ -611,7 +611,7 @@ function janelaRetirada(p) {
     trocoCombinado: p.troco,
     botao: p.pag === "convenio" ? "Cliente retirou" : "Recebi e o cliente retirou",
     ajuste: p.pag !== "convenio", // desconto ou valor a mais, com motivo (item 20)
-  }).then((r) => r && { forma: r.forma, recebido: r.recebido, ajuste: r.ajuste });
+  }).then((r) => r && { forma: r.forma, recebido: r.recebido, ajuste: r.ajuste, caixa: r.caixa });
 }
 
 /**
@@ -627,7 +627,11 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
   const arred = (n) => Math.round(n * 100) / 100;
   const numero = (t) => parseFloat(String(t).replace(/\./g, "").replace(",", ".")) || 0;
   const convenio = forma === "convenio";
-  const r = { forma, recebido: "", valor: total.toFixed(2).replace(".", ","), obs: "", quitar: false, motivo: "" };
+  const r = { forma, recebido: "", valor: total.toFixed(2).replace(".", ","), obs: "", quitar: false, motivo: "", caixa: null };
+  /* Em qual caixa entra (caixas do restaurante): já vem o da pessoa; dá para trocar */
+  const CR = Fomito.caixasReceber;
+  const pessoa = usuarioLogado.nome;
+  r.caixa = CR.acertar(null, r.forma, pessoa);
   const formas = Fomito.formasAtivas();
   const AV = Fomito.ajusteValor;
   const aj = AV.novo();
@@ -644,6 +648,7 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
     if (valorEditavel && valor() > total + 0.005) return `O valor não pode passar de ${moeda(total)}.`;
     if (falta() && r.quitar && r.motivo.trim().length < 3) return "Escreva o motivo do desconto.";
     if (!r.forma) return "Escolha a forma de pagamento.";
+    if (!convenio && CR.problema(r.forma, r.caixa, pessoa)) return CR.problema(r.forma, r.caixa, pessoa);
     if (r.forma !== "dinheiro") return null;
     if (!r.recebido) return "Informe quanto o cliente entregou em dinheiro para calcular o troco.";
     if (numero(r.recebido) < valor()) return `Faltam ${moeda(valor() - numero(r.recebido))} para cobrir o valor.`;
@@ -659,7 +664,7 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
   };
   const areaConfirmar = () => {
     const erro = problema();
-    const mostrar = erro && (r.recebido !== "" || !caixaAberto() || (valorEditavel && (valor() > total + 0.005 || !(valor() > 0))) || (comAjuste && aj.aberto && String(aj.cobrado).trim() !== "") || (falta() && r.quitar));
+    const mostrar = erro && (r.recebido !== "" || !caixaAberto() || /caixa/i.test(erro) && !!r.forma || (valorEditavel && (valor() > total + 0.005 || !(valor() > 0))) || (comAjuste && aj.aberto && String(aj.cobrado).trim() !== "") || (falta() && r.quitar));
     const texto = comAjuste && AV.mudou(aj, total) ? `${botao} · ${moeda(valor())}` : falta() && r.quitar ? `${botao} e quitar` : botao;
     return `${mostrar ? `<p class="form-erro">${erro}</p>` : ""}
       <button class="btn btn--primario btn--bloco" data-confirmar ${erro ? "disabled" : ""}>${icone("check", "ic--sm")} ${texto}</button>`;
@@ -704,7 +709,8 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
             : `<div class="campo"><span class="rotulo-campo">Como o cliente pagou?</span>
                 <div class="formas-painel">
                   ${formas.map((f) => `<button class="opcao ${r.forma === f.id ? "ativa" : ""}" data-forma="${f.id}"><span class="opcao__icone">${icone(f.icone, "ic--sm")}</span><span class="opcao__titulo pequeno">${f.nome}</span></button>`).join("")}
-                </div></div>`}
+                </div></div>
+              ${CR.html(r.forma, pessoa, r.caixa)}`}
           ${r.forma === "dinheiro" ? `
             <div class="campo"><label for="recebidoPagamento">Valor recebido em dinheiro <span class="obrigatorio">*</span></label>
               <input class="input num ${r.recebido ? "" : "input--pendente"}" id="recebidoPagamento" inputmode="decimal" placeholder="Quanto o cliente entregou" value="${r.recebido}">
@@ -732,7 +738,7 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
       if (problema() || enviado) return;
       enviado = true; // um clique só
       fechar({
-        forma: r.forma, valor: valor(), recebido: r.forma === "dinheiro" ? arred(numero(r.recebido)) : null, obs: r.obs.trim(),
+        forma: r.forma, valor: valor(), recebido: r.forma === "dinheiro" ? arred(numero(r.recebido)) : null, obs: r.obs.trim(), caixa: convenio ? null : r.caixa,
         ajuste: comAjuste ? AV.paraEnviar(aj, total) : null,
         desconto: falta() && r.quitar ? { motivo: r.motivo.trim(), valor: falta() } : null,
       });
@@ -746,7 +752,9 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
       const q = e.target.closest("[data-quitar]");
       if (q) { r.quitar = q.dataset.quitar === "1"; $("#blocoFalta", camada).innerHTML = blocoFalta(); parcial(); return r.quitar && $("#motivoDesconto", camada)?.focus(); }
       const f = e.target.closest("[data-forma]");
-      if (f) { r.forma = f.dataset.forma; r.recebido = ""; return desenhar(); }
+      if (f) { r.forma = f.dataset.forma; r.recebido = ""; r.caixa = CR.acertar(r.caixa, r.forma, pessoa); return desenhar(); }
+      const cx = e.target.closest("[data-caixa-receber]");
+      if (cx) { r.caixa = Number(cx.dataset.caixaReceber); return desenhar(); }
       const nota = e.target.closest("[data-nota]");
       if (nota) { r.recebido = Number(nota.dataset.nota).toFixed(2).replace(".", ","); $("#recebidoPagamento", camada).value = r.recebido; return parcial(); }
       if (e.target.closest("[data-confirmar]")) confirmar();

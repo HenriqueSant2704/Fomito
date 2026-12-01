@@ -284,10 +284,12 @@ async function corrigirMovimento(id, novo, { motivo }, por) {
     CAMPOS.forEach((k) => { if (depois[k] == null) delete m[k]; else m[k] = depois[k]; });
     if (novoCaixa) m.caixa = novoCaixa; else delete m.caixa;
     if (novoCaixa !== antesCaixa) Object.assign(antes, { caixa: antesCaixa, caixaNome: m.caixaNome || null });
-    (m.correcoes ||= []).push({ em: Date.now(), por, motivo: texto(motivo, 200), antes, depois });
-    await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
-    /* Caixa novo: cancela o lançamento errado e lança o certo, ligados (nada some) */
+    const correcao = { em: Date.now(), por, motivo: texto(motivo, 200), antes, depois };
+    (m.correcoes ||= []).push(correcao);
+    /* Caixa novo: cancela o lançamento errado e lança o certo, ligados (nada some). Ele anota em m o caixa onde entrou. */
     await ponte.corrigir(c, caixa, m, { motivo: texto(motivo, 200), por });
+    if (m.caixa !== antesCaixa) Object.assign(correcao.depois, { caixa: m.caixa ?? null, caixaNome: m.caixaNome || null });
+    await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
 
     /* Mesa: a comanda fechada também passa a mostrar a forma certa (Concluídos, detalhe e notinha) */
     if (m.tipo === 'comanda' && m.comanda) {

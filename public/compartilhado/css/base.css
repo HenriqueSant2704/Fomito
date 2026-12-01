@@ -213,6 +213,17 @@ textarea.input { height: auto; padding: 10px 12px; resize: none; }
 .opcao.ativa .opcao__radio { border-color: var(--roxo); }
 .opcao.ativa .opcao__radio::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--roxo); }
 
+/* "Entra no caixa": em qual caixa o pagamento entra (caixas-receber.js) */
+.caixa-receber__lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.caixa-receber__op { padding: 10px 12px; gap: 10px; }
+.caixa-receber__nenhum { font-size: 13px; }
+.meus-caixas { display: flex; flex-direction: column; gap: 10px; margin: 0 0 14px; padding: 14px 16px; border-radius: var(--raio-lg, 16px); background: var(--superficie, #fff); border: 1px solid var(--borda, #E5E7EB); }
+.meus-caixas__item { display: flex; flex-direction: column; gap: 8px; }
+.meus-caixas__item + .meus-caixas__item { border-top: 1px solid var(--borda); padding-top: 10px; }
+.meus-caixas__numeros { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.meus-caixas__numeros > div { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: var(--raio-md, 12px); background: var(--superficie-2, #F6F4FA); min-width: 0; }
+.meus-caixas__numeros strong { font-size: 16px; }
+
 a.btn, a.btn:hover { text-decoration: none; }
 .link { color: var(--roxo); font-weight: 600; font-size: 13px; }
 .link:hover { text-decoration: underline; }

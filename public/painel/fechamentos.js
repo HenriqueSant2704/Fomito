@@ -7,7 +7,7 @@
      1. Os fechamentos da gaveta e das bolsas lidos do caixa novo
         (GET /financeiro/sessoes): abriu com, entrou, saiu, deveria ter,
         contado, diferença e as revisões
-     2. Cartão "Gaveta e bolsas" da página do dia
+     2. Cartão "Caixas do dia" da página do dia: cada caixa fechado naquele dia
      3. Janela "Revisar fechamento" (só administrador): novo contado e motivo;
         o ajuste antigo é cancelado e entra o certo, cada revisão vira uma versão
      4. Trava do mês (só administrador)
@@ -20,11 +20,8 @@
    (src/caixa/revisao.js e src/caixa/travas.js).
    ========================================================================== */
 
-/* lista = os caixas do dia fechados no período (GET /caixa/fechamentos), sessoes = a gaveta e as bolsas de cada um */
+/* lista = os fechamentos do período: UM POR CAIXA fechado (GET /financeiro/sessoes) */
 const fech = { lista: null, periodo: null, sessoes: null, travas: null, filtro: null, carregando: false, erro: "" };
-
-/** Sessão da gaveta de cada caixa do dia (turno) */
-const sessaoDoTurno = (turno) => (fech.sessoes || []).find((s) => String(s.turno) === String(turno)) || null;
 
 let pedidoFech = 0;
 async function carregarFechamentos() {
@@ -33,9 +30,8 @@ async function carregarFechamentos() {
   fech.carregando = true;
   try {
     const q = consultaFech();
-    const [c, l, t] = await Promise.all([
-      Fomito.api("GET", `/caixa/fechamentos?${q}`), Fomito.api("GET", `/financeiro/sessoes?${q}`), Fomito.api("GET", "/financeiro/travas")]);
-    if (meu === pedidoFech) Object.assign(fech, { lista: c.fechamentos, periodo: c.periodo, sessoes: l.fechamentos, travas: t, erro: "" });
+    const [l, t] = await Promise.all([Fomito.api("GET", `/financeiro/sessoes?${q}`), Fomito.api("GET", "/financeiro/travas")]);
+    if (meu === pedidoFech) Object.assign(fech, { lista: l.fechamentos, sessoes: l.fechamentos, periodo: l.periodo || null, travas: t, erro: "" });
   } catch (err) {
     if (meu === pedidoFech) Object.assign(fech, { lista: fech.lista || [], sessoes: fech.sessoes || [], erro: err.message });
   }
@@ -45,11 +41,11 @@ async function carregarFechamentos() {
 }
 const renderFechamentosSeAberta = () => { if (!$('[data-secao="fechamentos"].secao').hidden) renderFechamentos(); };
 
-/** Depois de revisar ou travar: recarrega a lista e, se estiver na página de um dia, o cartão dele */
+/** Depois de revisar, ajustar ou travar: recarrega a lista e, se estiver na página de um dia, os caixas dele */
 async function atualizarFechamentos() {
   fech.sessoes = null;
   if (diaCaixa?.id) {
-    try { diaCaixa.sessao = (await Fomito.api("GET", `/financeiro/sessoes?turno=${diaCaixa.id}`)).fechamentos[0] || null; } catch { /* fica o que tinha */ }
+    try { diaCaixa.sessoes = (await Fomito.api("GET", `/financeiro/sessoes?turno=${diaCaixa.id}`)).fechamentos; } catch { /* fica o que tinha */ }
   }
   await carregarFechamentos();
 }
@@ -75,22 +71,11 @@ function tagDifFech(dif, ajustado = 0, prefixo = "") {
 const textoDif = (dif) => (!dif ? "bateu" : dif < 0 ? `faltou ${moedaFech(-dif)}` : `sobrou ${moedaFech(dif)}`);
 const tagRevisado = (s) => (s.revisoes?.length ? `<span class="tag tag--roxo" title="Diferença revisada depois do fechamento">${icone("editar", "ic--sm")} Revisado${s.revisoes.length > 1 ? ` ${s.revisoes.length}×` : ""}</span>` : "");
 const tagTravado = (s) => (s.mesTravado ? `<span class="tag tag--cinza" title="Mês travado: a revisão entra como ajuste com a data de hoje">${icone("cadeado", "ic--sm")} Mês travado</span>` : "");
-const nomeSessao = (s) => (s.papel === "gaveta" ? s.caixaNome : `${s.pessoa}${s.pessoaTipo === "garcom" ? " · garçom" : " · motoboy"}`);
+/* Bolsa antiga (antes dos caixas do restaurante): o nome da pessoa; o resto: o nome do caixa */
+const nomeSessao = (s) => (s.papel === "bolsa" && s.pessoa ? `Bolsa de ${s.pessoa}${s.pessoaTipo === "garcom" ? " · garçom" : " · motoboy"}` : s.caixaNome);
 
 /* ==========================================================================
-   1. Coluna da lista de fechamentos (caixa.js chama para cada dia)
-   ========================================================================== */
-function colunaGavetaFech(s) {
-  return `
-    <div class="conferida">
-      <span class="pequeno"><span class="fraco">Deveria ter</span> <b class="num">${moedaFech(s.esperado)}</b></span>
-      <span class="pequeno"><span class="fraco">Contado na gaveta</span> <b class="num">${moedaFech(s.contado)}</b></span>
-      <span class="linha" style="gap:4px;flex-wrap:wrap">${tagDifFech(s.diferenca, s.ajustado)}${tagRevisado(s)}</span>
-    </div>`;
-}
-
-/* ==========================================================================
-   2. Cartão "Gaveta e bolsas" da página do dia
+   2. Cartão "Caixas do dia" da página do dia: cada caixa fechado naquele dia
    ========================================================================== */
 function versoesFech(s) {
   if (!s.revisoes?.length) return "";
@@ -110,27 +95,32 @@ function versoesFech(s) {
 
 function linhaSessaoFech(s) {
   const num = (rotulo, valor, classe = "") => `<div class="fech-num"><span>${rotulo}</span><b class="num ${classe}">${valor}</b></div>`;
-  const depois = s.levouCofre ? `Depois de contar, levou ${moedaFech(s.levouCofre)} ao cofre e ficou ${moedaFech(s.contado - s.levouCofre)} na gaveta.`
+  const bolsa = s.papel === "bolsa";
+  const depois = s.levouCofre ? `Depois de contar, passou ${moedaFech(s.levouCofre)} para ${escFech(s.levouPara || "o cofre")} e ficou ${moedaFech(s.contado - s.levouCofre)} no caixa.`
     : s.passouGaveta ? `Depois de contar, passou ${moedaFech(s.passouGaveta)} para a gaveta e ficou ${moedaFech(s.ficou ?? 0)} na bolsa.` : "";
+  const cartao = (s.credito || 0) + (s.debito || 0);
+  const ex = s.cartao ? centFech(s.cartao.contado.credito) + centFech(s.cartao.contado.debito) : null;
   return `
-    <div class="fech-sessao ${s.papel === "gaveta" ? "fech-sessao--gaveta" : ""}">
+    <div class="fech-sessao ${bolsa ? "" : "fech-sessao--gaveta"}">
       <div class="fech-sessao__topo">
-        <span class="fin-conta__icone">${icone(s.papel === "gaveta" ? "dinheiro" : s.pessoaTipo === "garcom" ? "mesa" : "entrega")}</span>
+        <span class="fin-conta__icone">${icone(bolsa ? (s.pessoaTipo === "garcom" ? "mesa" : "entrega") : "dinheiro")}</span>
         <div class="pilha" style="gap:0;min-width:0;flex:1">
           <span class="forte">${escFech(nomeSessao(s))}</span>
-          <span class="pequeno fraco">Fechado por ${escFech(s.fechadaPor || "-")} · ${quandoFech(s.fechadaEm)}</span>
+          <span class="pequeno fraco">Aberto por ${escFech(s.abertaPor || "-")} às ${horaCaixa(s.abertaEm)} · fechado por ${escFech(s.fechadaPor || "-")} · ${quandoFech(s.fechadaEm)}</span>
         </div>
         <span class="linha" style="gap:6px;flex-wrap:wrap;justify-content:flex-end">${tagDifFech(s.diferenca, s.ajustado)}${tagRevisado(s)}${tagTravado(s)}</span>
         ${botaoAjusteFech(s)}
         ${ehAdmin ? `<button class="btn btn--contorno btn--sm" data-revisar-sessao="${s.id}" title="Contou errado ou achou o dinheiro: corrige o valor contado">${icone("editar", "ic--sm")} Revisar contagem</button>` : ""}
       </div>
       <div class="fech-nums">
-        ${num(s.papel === "gaveta" ? "Abriu com" : "Levou de troco", moedaFech(s.abriuCom))}
+        ${num(bolsa ? "Levou de troco" : "Abriu com", moedaFech(s.abriuCom))}
         ${num("+ Entrou", moedaFech(s.entrou))}
         ${num("− Saiu", moedaFech(s.saiu), s.saiu ? "valor-saida" : "")}
         ${num("Deveria ter", moedaFech(s.esperado))}
         ${num("Contado", moedaFech(s.contado), "forte")}
       </div>
+      ${cartao || s.pix ? `<span class="pequeno suave">${icone("cartao", "ic--sm")} Cartão ${moedaFech(cartao)}${ex != null && cartao ? ` · extrato ${moedaFech(ex)} ${ex === cartao ? "(bateu)" : `(${textoDif(ex - cartao)})`}` : ""} · ${icone("pix", "ic--sm")} Pix ${moedaFech(s.pix)}${s.outrosPara ? ` · foram para ${escFech(s.outrosPara)}` : ""}</span>` : ""}
+      ${s.troco?.valor ? `<span class="pequeno fraco">Troco na abertura: ${moedaFech(s.troco.valor)} veio de ${escFech(s.troco.deNome || "outro caixa")}</span>` : ""}
       ${s.motivo ? `<span class="pequeno suave">${icone("info", "ic--sm")} Motivo no fechamento: “${escFech(s.motivo)}”</span>` : ""}
       ${depois ? `<span class="pequeno fraco">${depois}</span>` : ""}
       ${resumoAjusteFech(s)}
@@ -138,17 +128,19 @@ function linhaSessaoFech(s) {
     </div>`;
 }
 
-function cartaoSessoesDia(g) {
-  if (!g) return "";
+/** sessoes: os caixas fechados de um dia (lista), ou a gaveta antiga com as bolsas dentro */
+function cartaoSessoesDia(sessoes) {
+  const lista = Array.isArray(sessoes) ? sessoes : sessoes ? [sessoes, ...(sessoes.bolsas || [])] : [];
+  if (!lista.length) return "";
   return `
     <div class="card painel-card">
       <div class="painel-card__topo">
         <div class="pilha" style="gap:2px">
-          <h3>Gaveta e bolsas</h3>
-          <span class="pequeno suave">O que o sistema esperava e o que foi contado em cada caixa.${podeAjustarFech() ? " Faltou ou sobrou? Toque em Fazer ajuste: a diferença continua registrada e o caixa volta a bater." : ""}${ehAdmin ? " Contou errado ou achou o dinheiro depois? Toque em Revisar contagem." : ""}</span>
+          <h3>Caixas do dia</h3>
+          <span class="pequeno suave">Cada caixa fechou sozinho: o que o sistema esperava e o que foi contado.${podeAjustarFech() ? " Faltou ou sobrou? Toque em Fazer ajuste: a diferença continua registrada e o caixa volta a bater." : ""}${ehAdmin ? " Contou errado ou achou o dinheiro depois? Toque em Revisar contagem." : ""}</span>
         </div>
       </div>
-      <div class="fech-sessoes">${[g, ...(g.bolsas || [])].map(linhaSessaoFech).join("")}</div>
+      <div class="fech-sessoes">${lista.map(linhaSessaoFech).join("")}</div>
     </div>`;
 }
 
@@ -271,33 +263,32 @@ document.addEventListener("click", (e) => { if (e.target.closest('[data-secao="f
    diferença a partir de, marcas (correção, revisão, observação...) e busca.
    O filtro fica lembrado por pessoa, no navegador (como em Movimentações).
    ========================================================================== */
-const FECH_PADRAO = { periodo: "30dias", de: "", ate: "", resultado: "", onde: "", quem: "", pessoa: "", semana: "", minimo: "", busca: "", ordem: "recentes", marcas: [] };
+const FECH_PADRAO = { periodo: "30dias", de: "", ate: "", resultado: "", onde: "", caixa: "", quem: "", semana: "", minimo: "", busca: "", ordem: "recentes", marcas: [] };
 const FECH_PERIODOS = [["7dias", "7 dias"], ["30dias", "30 dias"], ["mes", "Mês atual"], ["mes_anterior", "Mês anterior"], ["personalizado", "Escolher datas"]];
 /* "Bateu" junta os dois: o que bateu de verdade e o que bateu com ajuste. "Diferença em aberto" = ainda sem ajuste.
    Faltou e Sobrou olham o que foi registrado no fechamento (mesmo que depois tenha sido ajustado). */
 const FECH_RESULTADOS = [["", "Todos"], ["bateu", "Bateu"], ["verdade", "Bateu de verdade"], ["ajustado", "Bateu com ajuste"], ["diferenca", "Diferença em aberto"], ["faltou", "Faltou"], ["sobrou", "Sobrou"]];
-const FECH_ONDE = [["gaveta", "Só a gaveta"], ["maquininha", "Só a maquininha"], ["bolsas", "Só as bolsas"]];
+const FECH_ONDE = [["dinheiro", "Só o dinheiro"], ["cartao", "Só o cartão"]];
 const FECH_ORDENS = [["recentes", "Mais recentes"], ["antigos", "Mais antigos"], ["falta", "Maior falta"], ["sobra", "Maior sobra"], ["vendas", "Maior venda"]];
 const FECH_SEMANA = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 const FECH_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 /* Marcas: cada uma marcada mostra só os fechamentos que têm aquilo */
 const FECH_MARCAS = [
-  ["correcoes", "Com correção de pagamento", "Alguém corrigiu a forma ou o valor de um pagamento do dia"],
   ["ajuste", "Com ajuste", "Teve ajuste da diferença (entrada ou saída) depois do fechamento"],
   ["revisado", "Revisado depois", "A diferença foi revisada pelo administrador depois do fechamento"],
   ["obs", "Com observação", "Quem fechou escreveu uma observação ou motivo"],
-  ["descontos", "Com desconto ou valor a mais", "Teve venda com “Cobrar outro valor”"],
-  ["semMaquininha", "Maquininha não conferida", "O extrato da maquininha não foi conferido no fechamento"],
-  ["juntos", "Dias juntos", "Caixa de um dia juntado com o seguinte e fechado de uma vez"],
+  ["levou", "Tirou dinheiro ao fechar", "Depois de contar, passou dinheiro para outro caixa (ex.: o cofre)"],
+  ["semMaquininha", "Cartão não conferido", "Teve cartão, mas o extrato da maquininha não foi conferido"],
   ["travado", "Mês travado", "O mês do fechamento já está travado"],
 ];
 
-const chaveFiltroFech = () => `fomito.filtroFech.${usuarioLogado.usuario || usuarioLogado.nome || ""}`;
+const chaveFiltroFech = () => `fomito.filtroFech2.${usuarioLogado.usuario || usuarioLogado.nome || ""}`;
 function filtroFech() {
   if (fech.filtro) return fech.filtro;
   fech.filtro = { ...FECH_PADRAO, marcas: [] };
   try { Object.assign(fech.filtro, JSON.parse(localStorage.getItem(chaveFiltroFech()) || "{}")); } catch { /* sem armazenamento */ }
   if (!Array.isArray(fech.filtro.marcas)) fech.filtro.marcas = [];
+  if (!FECH_ONDE.some(([v]) => v === fech.filtro.onde)) fech.filtro.onde = "";
   return fech.filtro;
 }
 const lembrarFiltroFech = () => { try { localStorage.setItem(chaveFiltroFech(), JSON.stringify(fech.filtro)); } catch { /* sem armazenamento */ } };
@@ -309,37 +300,33 @@ function consultaFech() {
   return q.toString();
 }
 /* Quantos filtros (fora o período) estão ligados: aparece no "Limpar filtros" */
-const filtrosLigadosFech = () => { const f = filtroFech(); return ["resultado", "onde", "quem", "pessoa", "semana", "minimo", "busca"].filter((k) => String(f[k] || "").trim()).length + f.marcas.length; };
+const filtrosLigadosFech = () => { const f = filtroFech(); return ["resultado", "onde", "caixa", "quem", "semana", "minimo", "busca"].filter((k) => String(f[k] || "").trim()).length + f.marcas.length; };
 
-/* ---------- O que cada fechamento tem (tudo em centavos) ---------- */
+/* ---------- O que cada fechamento tem (um fechamento = um caixa fechado; tudo em centavos) ---------- */
 const centFech = (reais) => Math.round((Number(reais) || 0) * 100);
 const diaIsoFech = (ts) => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
-function analisarFech(f) {
-  const sg = sessaoDoTurno(f.id);
-  const gaveta = sg && sg.esperado != null
-    ? { id: sg.id, esperado: sg.esperado, contado: sg.contado, dif: sg.diferenca || 0, aj: sg.ajustado || 0, revisado: !!sg.revisoes?.length }
-    : { esperado: centFech(f.esperado), contado: centFech(f.contado), dif: centFech(f.contado) - centFech(f.esperado), aj: 0, revisado: false };
-  let maquininha = null; // null = não conferida no fechamento
-  if (f.cartao) {
-    const e = centFech(f.cartao.esperado.credito) + centFech(f.cartao.esperado.debito);
-    const c = centFech(f.cartao.contado.credito) + centFech(f.cartao.contado.debito);
-    maquininha = { esperado: e, contado: c, dif: c - e, aj: 0, vazio: !e && !c };
+function analisarFech(s) {
+  const dinheiro = { id: s.id, esperado: s.esperado || 0, contado: s.contado || 0, dif: s.diferenca || 0, aj: s.ajustado || 0, revisado: !!s.revisoes?.length };
+  let cartao = null; // null = não conferido no fechamento
+  if (s.cartao) {
+    const e = centFech(s.cartao.esperado.credito) + centFech(s.cartao.esperado.debito);
+    const c = centFech(s.cartao.contado.credito) + centFech(s.cartao.contado.debito);
+    cartao = { esperado: e, contado: c, dif: c - e, aj: 0, vazio: !e && !c };
   }
-  const bolsas = (sg?.bolsas || []).map((b) => ({ id: b.id, nome: b.pessoa || b.caixaNome, tipo: b.pessoaTipo, esperado: b.esperado, contado: b.contado, dif: b.diferenca || 0, aj: b.ajustado || 0, motivo: b.motivo, revisado: !!b.revisoes?.length }));
+  const teveCartao = (s.credito || 0) + (s.debito || 0) > 0;
   /* Cada conferência: dif = o que o fechamento registrou; aj = os ajustes depois (entrada +, saída −) */
-  const difs = { gaveta: [gaveta], maquininha: maquininha ? [maquininha] : [], bolsas };
-  const dia = f.dia || diaIsoFech(f.abertoEm);
-  const obs = [f.obs, sg?.motivo && sg.motivo !== f.obs ? sg.motivo : "", ...bolsas.map((b) => (b.motivo ? `${b.nome}: ${b.motivo}` : ""))].filter(Boolean);
+  const difs = { dinheiro: [dinheiro], cartao: cartao && !cartao.vazio ? [cartao] : [] };
+  const dia = s.dia || diaIsoFech(s.fechadaEm);
+  const obs = [s.motivo, s.obs && s.obs !== s.motivo ? s.obs : ""].filter(Boolean);
   return {
-    f, sg, gaveta, maquininha, bolsas, difs, dia, semana: new Date(`${dia}T12:00:00`).getDay(),
-    fechou: f.fechadoPor || f.por || "-", vendas: centFech(f.vendas), rapidas: centFech(f.rapidas?.total), pix: centFech(f.pix ?? f.porForma?.pix),
-    correcoes: f.correcoes || 0, revisado: gaveta.revisado || bolsas.some((b) => b.revisado), obs,
-    descontos: (f.ajustes?.qtdDescontos || 0) + (f.ajustes?.qtdAcrescimos || 0), juntos: f.dias?.length > 1, travado: !!sg?.mesTravado,
+    s, dinheiro, cartao, teveCartao, difs, dia, semana: new Date(`${dia}T12:00:00`).getDay(),
+    caixa: s.caixa, nome: nomeSessao(s), fechou: s.fechadaPor || "-", vendas: s.vendido || 0, qtdVendas: s.vendas || 0, pix: s.pix || 0,
+    revisado: dinheiro.revisado, obs, levou: s.levouCofre || 0, travado: !!s.mesTravado,
   };
 }
 /* As conferências que contam com o filtro "Onde" escolhido ({ dif, aj }) */
-const confsFech = (a, onde) => (onde ? a.difs[onde] : [...a.difs.gaveta, ...a.difs.maquininha, ...a.difs.bolsas]);
+const confsFech = (a, onde) => (onde ? a.difs[onde] : [...a.difs.dinheiro, ...a.difs.cartao]);
 /* As diferenças registradas no fechamento (a falta continua registrada mesmo depois do ajuste) */
 const difsFech = (a, onde) => confsFech(a, onde).map((c) => c.dif);
 /* O que ainda não bateu depois dos ajustes */
@@ -370,15 +357,15 @@ function passaFech(a, f) {
   if (f.resultado === "faltou" && !falta) return false;
   if (f.resultado === "sobrou" && !sobra) return false;
   if (!f.resultado && lim > 1 && !falta && !sobra) return false; // só "diferença a partir de" preenchido
-  if (f.resultado === "" && f.onde === "maquininha" && !a.maquininha) return false;
+  if (f.onde === "cartao" && !a.difs.cartao.length) return false;
+  if (f.caixa && String(a.caixa) !== String(f.caixa)) return false;
   if (f.quem && a.fechou !== f.quem) return false;
-  if (f.pessoa && !a.bolsas.some((b) => b.nome === f.pessoa)) return false;
   if (f.semana !== "" && a.semana !== Number(f.semana)) return false;
-  const tem = { correcoes: a.correcoes > 0, ajuste: confsFech(a, "").some((c) => c.aj), revisado: a.revisado, obs: a.obs.length > 0, descontos: a.descontos > 0, semMaquininha: !a.maquininha, juntos: a.juntos, travado: a.travado };
+  const tem = { ajuste: confsFech(a, "").some((c) => c.aj), revisado: a.revisado, obs: a.obs.length > 0, levou: a.levou > 0, semMaquininha: a.teveCartao && !a.cartao, travado: a.travado };
   if (f.marcas.some((m) => !tem[m])) return false;
   const busca = Fomito.paraBusca(f.busca).trim();
   if (busca) {
-    const texto = Fomito.paraBusca([dataCaixa(a.f.abertoEm), a.dia.split("-").reverse().join("/"), a.fechou, a.f.por, ...a.obs, ...a.bolsas.map((b) => b.nome)].join(" "));
+    const texto = Fomito.paraBusca([dataCaixa(a.s.fechadaEm), a.dia.split("-").reverse().join("/"), a.nome, a.fechou, a.s.abertaPor, ...(a.s.usuarios || []), ...a.obs].join(" "));
     if (!busca.split(/\s+/).every((p) => texto.includes(p))) return false;
   }
   return true;
@@ -386,11 +373,11 @@ function passaFech(a, f) {
 
 function ordenarFech(lista, f) {
   const por = {
-    recentes: (x, y) => y.f.fechadoEm - x.f.fechadoEm,
-    antigos: (x, y) => x.f.fechadoEm - y.f.fechadoEm,
-    falta: (x, y) => faltaFech(y, f.onde) - faltaFech(x, f.onde) || y.f.fechadoEm - x.f.fechadoEm,
-    sobra: (x, y) => sobraFech(y, f.onde) - sobraFech(x, f.onde) || y.f.fechadoEm - x.f.fechadoEm,
-    vendas: (x, y) => (y.vendas + y.rapidas) - (x.vendas + x.rapidas),
+    recentes: (x, y) => y.s.fechadaEm - x.s.fechadaEm,
+    antigos: (x, y) => x.s.fechadaEm - y.s.fechadaEm,
+    falta: (x, y) => faltaFech(y, f.onde) - faltaFech(x, f.onde) || y.s.fechadaEm - x.s.fechadaEm,
+    sobra: (x, y) => sobraFech(y, f.onde) - sobraFech(x, f.onde) || y.s.fechadaEm - x.s.fechadaEm,
+    vendas: (x, y) => y.vendas - x.vendas,
   };
   return lista.sort(por[f.ordem] || por.recentes);
 }
@@ -411,9 +398,11 @@ function selectFech(id, rotulo, valor, opcoes, vazio) {
 function filtrosFech(todos) {
   const f = filtroFech();
   const pessoas = [...new Set(todos.map((a) => a.fechou))].sort((x, y) => x.localeCompare(y, "pt-BR"));
-  const bolsas = [...new Map(todos.flatMap((a) => a.bolsas).map((b) => [b.nome, b])).values()].sort((x, y) => x.nome.localeCompare(y.nome, "pt-BR"));
   if (f.quem && !pessoas.includes(f.quem)) pessoas.push(f.quem);
-  if (f.pessoa && !bolsas.some((b) => b.nome === f.pessoa)) bolsas.push({ nome: f.pessoa });
+  /* Os caixas: os que fecharam no período e os que existem agora */
+  const caixas = new Map(todos.map((a) => [String(a.caixa), a.nome]));
+  for (const k of novoCaixa().caixas) if (k.controlaSessao && !caixas.has(String(k.id))) caixas.set(String(k.id), k.nome);
+  const opcoesCaixa = [...caixas].sort((x, y) => x[1].localeCompare(y[1], "pt-BR"));
   const ligados = filtrosLigadosFech();
   return `
     <div class="card painel-card fin-filtros fech-filtros">
@@ -429,13 +418,13 @@ function filtrosFech(todos) {
         </div>
       </div>
       <div class="fin-filtros__linha">
-        ${selectFech("onde", "Onde conferiu", f.onde, FECH_ONDE, "Gaveta, maquininha e bolsas")}
+        ${selectFech("caixa", "Caixa", f.caixa, opcoesCaixa, "Todos os caixas")}
+        ${selectFech("onde", "O que conferiu", f.onde, FECH_ONDE, "Dinheiro e cartão")}
         ${selectFech("quem", "Quem fechou", f.quem, pessoas.map((p) => [p, p]), "Todos")}
-        ${selectFech("pessoa", "Bolsa de", f.pessoa, bolsas.map((b) => [b.nome, b.tipo ? `${b.nome} · ${b.tipo === "garcom" ? "garçom" : "motoboy"}` : b.nome]), "Todos")}
         ${selectFech("semana", "Dia da semana", f.semana, FECH_SEMANA.map((d, i) => [i, d]), "Todos")}
         <label class="fin-filtro fech-filtro--valor"><span>Diferença a partir de</span><div class="campo-moeda"><span>R$</span><input class="input" inputmode="decimal" placeholder="0,00" data-fech-texto="minimo" value="${escFech(f.minimo)}"></div></label>
         ${selectFech("ordem", "Ordenar por", f.ordem, FECH_ORDENS)}
-        <label class="fin-filtro fech-filtro--busca"><span>Buscar</span><div class="fech-busca">${icone("busca", "ic--sm")}<input class="input" type="search" placeholder="Nome, dia ou observação" data-fech-texto="busca" value="${escFech(f.busca)}"></div></label>
+        <label class="fin-filtro fech-filtro--busca"><span>Buscar</span><div class="fech-busca">${icone("busca", "ic--sm")}<input class="input" type="search" placeholder="Caixa, pessoa, dia ou observação" data-fech-texto="busca" value="${escFech(f.busca)}"></div></label>
       </div>
       <div class="fin-filtros__linha fin-filtros__checks">
         ${FECH_MARCAS.map(([id, nome, dica]) => `<label class="check-linha" title="${escFech(dica)}"><input type="checkbox" data-fech-marca="${id}" ${f.marcas.includes(id) ? "checked" : ""}> ${nome}</label>`).join("")}
@@ -458,22 +447,22 @@ function kpisFech(lista) {
   const emAberto = lista.filter((a) => estadoFech(a, f.onde) === "aberto").length;
   const ajEntrada = lista.reduce((s, a) => s + ajEntradaFech(a, f.onde), 0);
   const ajSaida = lista.reduce((s, a) => s + ajSaidaFech(a, f.onde), 0);
-  const vendido = lista.reduce((s, a) => s + a.vendas + a.rapidas, 0);
+  const vendido = lista.reduce((s, a) => s + a.vendas, 0);
   const semAjustes = sobras - faltas;
   const resultado = semAjustes + ajEntrada - ajSaida;
   const vezes = (q) => `${q} ${q === 1 ? "fechamento" : "fechamentos"}`;
   return `
     <div class="kpis fech-kpis">
       <div class="card kpi"><span class="kpi__rotulo">Fechamentos</span><span class="kpi__valor num">${n}</span><span class="pequeno fraco">${bateram} ${bateram === 1 ? "bateu" : "bateram"}${comAjuste ? ` (${comAjuste} com ajuste)` : ""} · ${emAberto} em aberto</span></div>
-      <div class="card kpi"><span class="kpi__rotulo">Vendido</span><span class="kpi__valor num">${moedaFech(vendido)}</span><span class="pequeno fraco">${n ? `média de ${moedaFech(Math.round(vendido / n))} por caixa` : "nenhum caixa"}</span></div>
+      <div class="card kpi"><span class="kpi__rotulo">Vendido nos caixas</span><span class="kpi__valor num">${moedaFech(vendido)}</span><span class="pequeno fraco">${n ? `média de ${moedaFech(Math.round(vendido / n))} por fechamento` : "nenhum caixa"}</span></div>
       <button class="card kpi rel-kpi--saida fech-kpi ${f.resultado === "faltou" ? "fech-kpi--ativo" : ""}" data-fech-resultado="${f.resultado === "faltou" ? "" : "faltou"}" title="Ver só o que faltou"><span class="kpi__rotulo">Faltas ${icone("seta", "ic--sm")}</span><span class="kpi__valor num">${moedaFech(faltas)}</span><span class="pequeno fraco">${qtdFaltou ? `em ${vezes(qtdFaltou)}` : "nenhuma falta"}${ajEntrada ? ` · ${moedaFech(ajEntrada)} ajustado` : ""}</span></button>
       <button class="card kpi rel-kpi--entrada fech-kpi ${f.resultado === "sobrou" ? "fech-kpi--ativo" : ""}" data-fech-resultado="${f.resultado === "sobrou" ? "" : "sobrou"}" title="Ver só o que sobrou"><span class="kpi__rotulo">Sobras ${icone("seta", "ic--sm")}</span><span class="kpi__valor num">${moedaFech(sobras)}</span><span class="pequeno fraco">${qtdSobrou ? `em ${vezes(qtdSobrou)}` : "nenhuma sobra"}${ajSaida ? ` · ${moedaFech(ajSaida)} ajustado` : ""}</span></button>
       <div class="card kpi rel-kpi--total"><span class="kpi__rotulo">Resultado</span><span class="kpi__valor num ${resultado < 0 ? "valor-saida" : ""}">${resultado < 0 ? "− " : resultado > 0 ? "+ " : ""}${moedaFech(Math.abs(resultado))}</span><span class="pequeno fraco">${ajEntrada || ajSaida ? `com os ajustes · sem eles: ${semAjustes < 0 ? "− " : semAjustes > 0 ? "+ " : ""}${moedaFech(Math.abs(semAjustes))}` : "sobras − faltas"}</span></div>
     </div>`;
 }
 
-/* ---------- A lista ---------- */
-/* Gaveta ou maquininha: o selo do resultado e, embaixo, contado × deveria ter */
+/* ---------- A lista: uma linha por caixa fechado ---------- */
+/* Dinheiro ou cartão: o selo do resultado e, embaixo, contado × deveria ter */
 function celulaConfFech(c, revisado = false) {
   return `<div class="fech-conf">
     <span class="linha" style="gap:4px;flex-wrap:wrap">${tagDifFech(c.dif, c.aj)}${revisado ? `<span class="tag tag--roxo" title="Diferença revisada depois do fechamento">${icone("editar", "ic--sm")} Revisado</span>` : ""}</span>
@@ -481,47 +470,39 @@ function celulaConfFech(c, revisado = false) {
     ${c.id && c.dif + (c.aj || 0) && podeAjustarFech() ? `<button class="link pequeno fech-ajustar" data-ajustar-sessao="${c.id}">${icone("ajustes", "ic--sm")} Fazer ajuste</button>` : ""}
   </div>`;
 }
-function celulaBolsasFech(bolsas) {
-  if (!bolsas.length) return `<span class="fraco">–</span>`;
-  return `<div class="fech-bolsas">${bolsas.map((b) => `
-    <span class="fech-bolsa" title="${escFech(`${b.nome}: contado ${moedaFech(b.contado)} · deveria ter ${moedaFech(b.esperado)}`)}">
-      <span class="fech-bolsa__nome">${icone(b.tipo === "garcom" ? "mesa" : "entrega", "ic--sm")}${escFech(b.nome)}</span>${!b.dif ? `<span class="fech-ok">${icone("check", "ic--sm")}</span>` : tagDifFech(b.dif, b.aj)}${b.id && b.dif + (b.aj || 0) && podeAjustarFech() ? `<button class="link pequeno fech-ajustar" data-ajustar-sessao="${b.id}" title="Fazer ajuste na bolsa de ${escFech(b.nome)}">${icone("ajustes", "ic--sm")} Ajustar</button>` : ""}
-    </span>`).join("")}</div>`;
-}
 
 function linhaFech(a) {
-  const { f } = a;
+  const { s } = a;
   const onde = filtroFech().onde;
   /* A cor da linha é do que ainda está em aberto: depois do ajuste ela fica normal */
   const restos = restosFech(a, onde);
   const falta = restos.some((d) => d < 0), sobra = restos.some((d) => d > 0);
-  const mesmoDia = new Date(f.fechadoEm).toDateString() === new Date(f.abertoEm).toDateString();
-  const marcas = [
-    a.correcoes ? `<span class="tag tag--amarelo" title="Pagamentos corrigidos neste caixa">${a.correcoes} ${a.correcoes > 1 ? "correções" : "correção"}</span>` : "",
-    a.descontos ? `<span class="tag tag--cinza" title="Vendas com “Cobrar outro valor”">${a.descontos} ${a.descontos > 1 ? "descontos" : "desconto"}</span>` : "",
-  ].join("");
+  const mesmoDia = new Date(s.fechadaEm).toDateString() === new Date(s.abertaEm).toDateString();
+  const depois = [s.levouCofre ? `levou ${moedaFech(s.levouCofre)} para ${escFech(s.levouPara || "o cofre")}` : "", s.outrosPara ? `cartão e Pix foram para ${escFech(s.outrosPara)}` : ""].filter(Boolean).join(" · ");
   return `
-    <tr class="linha-clicavel fechamento-linha ${falta ? "fech-linha--faltou" : sobra ? "fech-linha--sobrou" : ""}" data-ver-dia="${f.id}" title="Ver tudo deste dia">
+    <tr class="linha-clicavel fechamento-linha ${falta ? "fech-linha--faltou" : sobra ? "fech-linha--sobrou" : ""}" ${s.turno ? `data-ver-dia="${s.turno}" title="Ver o dia deste fechamento"` : ""}>
       <td>
         <div class="fech-dia">
-          <span class="forte">${dataCaixa(f.abertoEm).replace(/^./, (l) => l.toUpperCase())}</span>
-          <span class="pequeno fraco num">${horaCaixa(f.abertoEm)} – ${mesmoDia ? "" : `${dataCaixa(f.fechadoEm)} `}${horaCaixa(f.fechadoEm)}</span>
-          ${a.juntos || a.travado ? `<span class="linha" style="gap:4px;flex-wrap:wrap">${tagDiasJuntos(f)}${a.travado ? tagTravado(a.sg) : ""}</span>` : ""}
+          <span class="forte">${dataCaixa(s.abertaEm).replace(/^./, (l) => l.toUpperCase())}</span>
+          <span class="pequeno fraco num">${horaCaixa(s.abertaEm)} – ${mesmoDia ? "" : `${dataCaixa(s.fechadaEm)} `}${horaCaixa(s.fechadaEm)}</span>
+          ${a.travado ? `<span class="linha" style="gap:4px;flex-wrap:wrap">${tagTravado(s)}</span>` : ""}
         </div>
       </td>
-      <td class="dir"><b class="num">${moedaFech(a.vendas)}</b>${a.rapidas ? `<span class="pequeno fraco fech-sub">+ ${moedaFech(a.rapidas)} rápidas</span>` : ""}</td>
-      <td>${celulaConfFech(a.gaveta, a.gaveta.revisado)}</td>
-      <td>${!a.maquininha ? `<span class="tag tag--cinza" title="O extrato da maquininha não foi conferido">Não conferida</span>` : a.maquininha.vazio ? `<span class="pequeno fraco">Sem cartão</span>` : celulaConfFech(a.maquininha)}</td>
-      <td>${celulaBolsasFech(a.bolsas)}</td>
+      <td>
+        <div class="fech-caixa"><span class="forte">${escFech(a.nome)}</span><span class="pequeno fraco">${(s.usuarios || []).length ? `quem usa: ${escFech(s.usuarios.join(", "))}` : s.papel === "bolsa" ? "bolsa (antes da troca)" : "de todo mundo"}</span></div>
+      </td>
+      <td class="dir"><b class="num">${moedaFech(a.vendas)}</b>${a.qtdVendas ? `<span class="pequeno fraco fech-sub">${a.qtdVendas} ${a.qtdVendas === 1 ? "venda" : "vendas"}</span>` : ""}</td>
+      <td>${celulaConfFech(a.dinheiro, a.revisado)}</td>
+      <td>${a.cartao && !a.cartao.vazio ? celulaConfFech(a.cartao) : a.teveCartao ? `<span class="tag tag--cinza" title="O extrato da maquininha não foi conferido">Não conferido</span>` : `<span class="pequeno fraco">Sem cartão</span>`}</td>
       <td class="dir num suave">${moedaFech(a.pix)}</td>
       <td>
         <div class="fech-quem">
           <span class="linha" style="gap:8px"><span class="avatar-mini">${escFech(iniciaisCaixa(a.fechou))}</span><span>${escFech(a.fechou)}</span></span>
-          ${marcas ? `<span class="linha" style="gap:4px;flex-wrap:wrap">${marcas}</span>` : ""}
+          ${depois ? `<span class="pequeno fraco">${depois}</span>` : ""}
           ${a.obs.length ? `<span class="pequeno fraco fech-obs" title="${escFech(a.obs.join(" · "))}">${icone("info", "ic--sm")}<span>${escFech(a.obs.join(" · "))}</span></span>` : ""}
         </div>
       </td>
-      <td class="dir"><span class="ver-dia">${icone("seta", "ic--sm")}</span></td>
+      <td class="dir">${s.turno ? `<span class="ver-dia">${icone("seta", "ic--sm")}</span>` : ""}</td>
     </tr>`;
 }
 
@@ -530,7 +511,7 @@ function linhaMesFech(mes, itens) {
   const [ano, m] = mes.split("-");
   const onde = filtroFech().onde;
   const faltas = itens.reduce((s, a) => s + faltaFech(a, onde), 0), sobras = itens.reduce((s, a) => s + sobraFech(a, onde), 0);
-  const vendido = itens.reduce((s, a) => s + a.vendas + a.rapidas, 0);
+  const vendido = itens.reduce((s, a) => s + a.vendas, 0);
   const ajustes = itens.reduce((s, a) => s + ajEntradaFech(a, onde) - ajSaidaFech(a, onde), 0);
   const emAberto = itens.reduce((s, a) => s + restosFech(a, onde).reduce((t, d) => t + d, 0), 0);
   const temAjuste = itens.some((a) => confsFech(a, onde).some((c) => c.aj));
@@ -561,7 +542,7 @@ function tabelaFech(lista) {
   return `
     <div class="tabela-rolagem">
       <table class="tabela tabela--fechamentos fech-tabela">
-        <thead><tr><th>Dia</th><th class="dir">Vendas</th><th>Gaveta</th><th>Maquininha</th><th>Bolsas</th><th class="dir">Pix <span class="fraco">registro</span></th><th>Fechado por</th><th></th></tr></thead>
+        <thead><tr><th>Dia</th><th>Caixa</th><th class="dir">Vendas</th><th>Dinheiro</th><th>Cartão</th><th class="dir">Pix <span class="fraco">registro</span></th><th>Fechado por</th><th></th></tr></thead>
         <tbody>${corpo}</tbody>
       </table>
     </div>`;
@@ -586,7 +567,7 @@ function resultadoFechHtml() {
       <div class="painel-card__topo">
         <div class="pilha" style="gap:2px">
           <h3>${filtrado ? `${lista.length} de ${todos.length} fechamentos` : `${todos.length} ${todos.length === 1 ? "fechamento" : "fechamentos"}`} <span class="suave" style="font-weight:500">· ${periodoTextoFech()}</span></h3>
-          <span class="pequeno suave">Toque num dia para ver tudo dele${podeAjustarFech() ? " e fazer o ajuste da diferença" : ""}. Na gaveta e na maquininha: contado <span class="fech-de">de</span> deveria ter.</span>
+          <span class="pequeno suave">Cada caixa fecha sozinho: uma linha por fechamento. Toque para ver o dia inteiro${podeAjustarFech() ? " e fazer o ajuste da diferença" : ""}. Contado <span class="fech-de">de</span> deveria ter.</span>
         </div>
         ${lista.length ? `<button class="btn btn--contorno btn--sm" data-fech-csv title="Planilha para o Excel com a lista filtrada">${icone("nota", "ic--sm")} CSV</button>` : ""}
       </div>
@@ -598,7 +579,7 @@ function resultadoFechHtml() {
 /** A página inteira (caixa.js chama em renderFechamentos quando não está num dia) */
 function paginaFechamentos() {
   if (fech.sessoes === null && !fech.carregando) carregarFechamentos();
-  const todos = fech.lista ? (fech.lista || []).map(analisarFech) : [];
+  const todos = fech.lista ? fech.lista.map(analisarFech) : [];
   return `
     ${filtrosFech(todos)}
     <div data-fech-resultado-area>${resultadoFechHtml()}</div>
@@ -619,13 +600,13 @@ function baixarCsvFech() {
   const { lista } = resultadoFech();
   const num = (c) => ((Number(c) || 0) / 100).toFixed(2).replace(".", ",");
   const cel = (t) => { let s = String(t ?? ""); if (/^[=+\-@]/.test(s)) s = `'${s}`; return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const linhas = [["Dia", "Abriu", "Fechou", "Vendas", "Vendas rápidas", "Gaveta deveria ter", "Gaveta contado", "Gaveta diferença", "Gaveta ajuste", "Resultado", "Maquininha deveria ter", "Maquininha contado", "Maquininha diferença", "Bolsas", "Pix", "Fechado por", "Correções", "Revisado", "Observação"]];
+  const linhas = [["Dia", "Caixa", "Abriu", "Fechou", "Vendas", "Abriu com", "Entrou", "Saiu", "Dinheiro deveria ter", "Dinheiro contado", "Dinheiro diferença", "Ajuste", "Resultado", "Cartão deveria ter", "Cartão extrato", "Cartão diferença", "Pix", "Tirou ao fechar", "Para onde", "Fechado por", "Revisado", "Observação"]];
   lista.forEach((a) => linhas.push([
-    a.dia.split("-").reverse().join("/"), new Date(a.f.abertoEm).toLocaleString("pt-BR"), new Date(a.f.fechadoEm).toLocaleString("pt-BR"),
-    num(a.vendas), num(a.rapidas), num(a.gaveta.esperado), num(a.gaveta.contado), num(a.gaveta.dif), a.gaveta.aj ? num(a.gaveta.aj) : "",
+    a.dia.split("-").reverse().join("/"), a.nome, new Date(a.s.abertaEm).toLocaleString("pt-BR"), new Date(a.s.fechadaEm).toLocaleString("pt-BR"),
+    num(a.vendas), num(a.s.abriuCom), num(a.s.entrou), num(a.s.saiu), num(a.dinheiro.esperado), num(a.dinheiro.contado), num(a.dinheiro.dif), a.dinheiro.aj ? num(a.dinheiro.aj) : "",
     { verdade: "bateu", ajuste: "bateu com ajuste", aberto: "com diferença" }[estadoFech(a, "")] || "",
-    a.maquininha ? num(a.maquininha.esperado) : "", a.maquininha ? num(a.maquininha.contado) : "", a.maquininha ? num(a.maquininha.dif) : "não conferida",
-    a.bolsas.map((b) => `${b.nome}: ${textoDif(b.dif)}${b.aj ? ` (ajuste ${num(b.aj)})` : ""}`).join(" | "), num(a.pix), a.fechou, a.correcoes || "", a.revisado ? "sim" : "", a.obs.join(" | "),
+    a.cartao ? num(a.cartao.esperado) : "", a.cartao ? num(a.cartao.contado) : "", a.cartao ? num(a.cartao.dif) : a.teveCartao ? "não conferido" : "",
+    num(a.pix), a.levou ? num(a.levou) : "", a.s.levouPara || "", a.fechou, a.revisado ? "sim" : "", a.obs.join(" | "),
   ]));
   const csv = "﻿" + linhas.map((l) => l.map(cel).join(";")).join("\r\n");
   const link = document.createElement("a");
@@ -674,7 +655,7 @@ document.addEventListener("input", (e) => {
 /* Fechou um caixa enquanto a página estava aberta: busca a lista de novo (sem redesenhar a cada 3 s, o que tiraria o foco dos filtros) */
 let ultimoFechVisto = null;
 function conferirNovoFechamento() {
-  const id = Fomito.caixa.estado().fechamentos?.[0]?.id ?? null;
+  const id = (Fomito.caixa.estado().novo?.caixas || []).map((k) => k.ultima?.id || 0).join(",");
   if (ultimoFechVisto !== null && id !== ultimoFechVisto && !fech.carregando) carregarFechamentos();
   ultimoFechVisto = id;
 }

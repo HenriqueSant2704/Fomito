@@ -97,7 +97,7 @@ async function listar(q = {}, usuario) {
   }
   const limite = Math.min(Number(q.limite) || (comPeriodo ? 2000 : 200), 2000);
   const { rows } = await db.query(`${RESUMO} WHERE ${onde.join(' AND ')} GROUP BY s.id, k.id ORDER BY COALESCE(s.fechada_em, now()) DESC, s.id DESC LIMIT ${limite}`, params);
-  return { fechamentos: rows.map((x) => daLinha(x, travados)), travados: [...travados] };
+  return { fechamentos: rows.map((x) => daLinha(x, travados)), travados: [...travados], ...(comPeriodo ? { periodo: periodo(q) } : {}) };
 }
 
 /** Uma sessão (de qualquer caixa) com as versões, os ajustes e a auditoria */

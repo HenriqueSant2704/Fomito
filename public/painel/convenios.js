@@ -264,14 +264,14 @@ async function janelaReceberConvenio(telefone, extrato) {
   /* Mesma janela de pagamento do balcão: no dinheiro, valor recebido obrigatório e troco calculado */
   const r = await janelaPagamento({
     titulo: `Receber de ${x.nome}`,
-    subtitulo: "O valor entra no caixa de hoje e baixa a conta do convênio.",
+    subtitulo: "O valor entra no caixa escolhido e baixa a conta do convênio.",
     total: x.devido, rotuloTotal: "Em aberto no convênio",
     forma: "pix", valorEditavel: true, observacao: true, botao: "Receber pagamento",
     descontoConvenio: true, // pagou menos: deixar a diferença em aberto ou dar de desconto (item 20)
   });
   if (!r) return;
   try {
-    const feito = await Fomito.api("POST", `/convenios/${telefone}/receber`, { valor: r.valor, forma: r.forma, recebido: r.recebido ?? undefined, obs: r.obs, desconto: r.desconto ? { motivo: r.desconto.motivo } : undefined });
+    const feito = await Fomito.api("POST", `/convenios/${telefone}/receber`, { valor: r.valor, forma: r.forma, recebido: r.recebido ?? undefined, caixa: r.caixa, obs: r.obs, desconto: r.desconto ? { motivo: r.desconto.motivo } : undefined });
     toast(`${moeda(r.valor)} recebido${feito.desconto ? ` · desconto ${moeda(feito.desconto)}` : ""}${feito.troco ? ` · troco ${moeda(feito.troco)}` : ""}. ${feito.devido > 0 ? `Ainda em aberto: ${moeda(feito.devido)}` : "Convênio quitado!"}`, "check");
     /* O comprovante vai sozinho no WhatsApp do cliente; desligado ou sem conexão, avisa que dá para mandar pelo extrato */
     setTimeout(() => toast(feito.comprovante === "enviando" ? `Comprovante indo no WhatsApp de ${x.nome}` : "Comprovante não enviado (WhatsApp desligado). Dá para mandar pelo extrato.", feito.comprovante === "enviando" ? "whatsapp" : "info"), 600);

@@ -183,18 +183,13 @@ function abaRota() {
    O dinheiro em mãos é o que o motoboy acerta com o caixa no fim do turno. */
 function abaFeitas() {
   const lista = minhasEntregues();
-  if (!lista.length) return `<div class="vazio-moto"><span class="vazio-moto__icone">${icone("check", "ic--lg")}</span><strong>Nenhuma entrega finalizada hoje</strong></div>`;
+  if (!lista.length) return `${Fomito.caixasReceber.htmlMeus(Fomito.estado.caixa?.meus || [])}<div class="vazio-moto"><span class="vazio-moto__icone">${icone("check", "ic--lg")}</span><strong>Nenhuma entrega finalizada hoje</strong></div>`;
   const cobradoDe = (p) => p.ajusteValor?.cobrado ?? p.total; // com desconto (item 20), vale o que foi cobrado
   const total = lista.reduce((s, p) => s + cobradoDe(p), 0);
-  /* Bolsa (caixa novo): só o saldo, sem detalhe de troco. O troco que levou + o dinheiro das entregas. */
-  const b = Fomito.estado.caixa?.bolsa || { fundo: 0, esperado: 0 };
-  const saldo = b.saldo ?? b.esperado;
   return `
+    ${Fomito.caixasReceber.htmlMeus(Fomito.estado.caixa?.meus || [])}
     <section class="acerto">
       <div class="entre"><span class="rotulo">Seu dia</span><span class="pequeno suave">${lista.length} ${lista.length > 1 ? "entregas" : "entrega"} · ${moeda(total)}</span></div>
-      ${b.descontos || b.acrescimos ? `<span class="pequeno suave">${icone("editar", "ic--sm")} ${[b.descontos ? `Descontos que você deu: <b>${moeda(b.descontos)}</b>` : "", b.acrescimos ? `cobrado a mais: <b>${moeda(b.acrescimos)}</b>` : ""].filter(Boolean).join(" · ")}. A bolsa já conta o valor que você cobrou.</span>` : ""}
-      <div class="acerto__destaque"><div class="pilha" style="gap:0"><span class="forte">Tem na bolsa</span><span class="pequeno">${b.aberta === false ? "Bolsa conferida no caixa" : `Troco que levou ${moeda(b.trocoInicial ?? b.fundo ?? 0)} + o dinheiro das entregas`}</span></div><strong>${moeda(saldo)}</strong></div>
-      ${(b.credito || 0) + (b.debito || 0) ? `<div class="bolsa"><div class="entre pequeno"><span>Maquininha: crédito</span><span class="num">${moeda(b.credito || 0)}</span></div><div class="entre pequeno"><span>Maquininha: débito</span><span class="num">${moeda(b.debito || 0)}</span></div><div class="entre pequeno forte"><span>Deve sair no extrato</span><span class="num">${moeda((b.credito || 0) + (b.debito || 0))}</span></div></div>` : ""}
       <span class="pequeno suave">Toque numa entrega para ver o pedido.</span>
       <div>
         ${lista.map((p) => `
@@ -245,18 +240,16 @@ function render() {
   renderBarraSaida();
 }
 
-/* Caixa fechado, caixa de ontem ou bolsa ainda não aberta: a faixa no topo explica (ajuste 61) */
+/* Caixa fechado ou caixa de ontem: a faixa no topo explica (ajuste 61) */
 let faixaTurnoMoto = null;
 function renderAvisoTurno() {
   const s = Fomito.turno.situacao();
   const t = Fomito.turno;
   const html = s.caixa === "fechado"
-    ? t.faixa({ titulo: "O caixa ainda não foi aberto", texto: "Você ainda não consegue sair para entrega. Peça ao responsável para abrir o caixa e a sua bolsa no painel." })
+    ? t.faixa({ titulo: "O caixa ainda não foi aberto", texto: "Você ainda não consegue sair para entrega. Peça ao responsável para abrir o caixa no painel." })
     : s.caixa === "atrasado"
       ? t.faixa({ tipo: "perigo", titulo: `O caixa de ${s.diaDoCaixa} não foi fechado`, texto: "Você ainda não consegue sair com pedidos novos. Peça ao responsável para fechar esse caixa ou juntar com o de hoje. As entregas que já estão com você podem ser finalizadas." })
-      : Fomito.estado.caixa?.temBolsa === false
-        ? t.faixa({ icone: "entrega", titulo: "Sua bolsa ainda não foi aberta", texto: "Peça ao responsável para abrir a sua bolsa no Caixa do painel (pode ser com R$ 0,00 de troco). Sem bolsa, não dá para sair para entrega." })
-        : "";
+      : "";
   if (html === faixaTurnoMoto) return;
   faixaTurnoMoto = html;
   $("#avisoTurno").innerHTML = html;
@@ -267,8 +260,8 @@ document.addEventListener("fomito:estado", renderAvisoTurno);
 async function sair() {
   const nums = [...estado.selecionados];
   if (!nums.length) return;
-  /* Só sai com o caixa de hoje aberto e a bolsa dele aberta (ajuste 61) */
-  if (!Fomito.turno.conferir({ novo: true, bolsa: true })) return;
+  /* Só sai com o caixa de hoje aberto (ajuste 61). O dinheiro entra no caixa escolhido ao receber. */
+  if (!Fomito.turno.conferir({ novo: true })) return;
   await pedidos.sairParaEntrega(nums); // o servidor avisa os clientes no WhatsApp
   estado.selecionados.clear();
   estado.aba = "rota";
@@ -286,7 +279,11 @@ async function sair() {
    anotado no caixa e na bolsa. */
 function abrirRecebimento(num) {
   const p = pedidos.doNumero(num);
-  const r = { forma: p.pag, recebido: "" };
+  const r = { forma: p.pag, recebido: "", caixa: null };
+  /* Em qual caixa entra (caixas do restaurante): o do motoboy já vem marcado. A maquininha dele
+     descarregou e passou na do garçom? Troca para o caixa do garçom. */
+  const CR = Fomito.caixasReceber;
+  r.caixa = CR.acertar(null, r.forma, eu);
   const AV = Fomito.ajusteValor;
   const aj = AV.novo();
   const convenio = p.pag === "convenio";
@@ -300,6 +297,7 @@ function abrirRecebimento(num) {
     if (!caixaAberto()) return "O caixa da loja está fechado. Peça ao responsável para abrir o caixa no painel.";
     const ajuste = convenio ? null : AV.problema(aj, p.total);
     if (ajuste) return ajuste;
+    if (!convenio && CR.problema(r.forma, r.caixa, eu)) return CR.problema(r.forma, r.caixa, eu);
     if (r.forma !== "dinheiro") return null; // convênio e cartão/Pix: nada a calcular
     if (!r.recebido) return "Informe quanto o cliente entregou em dinheiro para calcular o troco.";
     if (numero(r.recebido) < valor()) return `Faltam ${moeda(valor() - numero(r.recebido))} para cobrir ${AV.mudou(aj, p.total) ? "o valor combinado" : "o pedido"}.`;
@@ -315,7 +313,7 @@ function abrirRecebimento(num) {
   }
   function areaConfirmar() {
     const erro = problema();
-    const mostrar = erro && (r.recebido !== "" || !caixaAberto() || (aj.aberto && String(aj.cobrado).trim() !== ""));
+    const mostrar = erro && (r.recebido !== "" || !caixaAberto() || /caixa/i.test(erro) || (aj.aberto && String(aj.cobrado).trim() !== ""));
     return `
       ${mostrar ? `<p class="form-erro">${erro}</p>` : ""}
       <button class="btn btn--sucesso btn--bloco" data-confirmar ${erro ? "disabled" : ""} style="height:50px">${icone("check", "ic--sm")} ${convenio ? "Entreguei" : AV.mudou(aj, p.total) ? `Recebi ${moeda(valor())} e entreguei` : "Recebi e entreguei"}</button>`;
@@ -337,6 +335,7 @@ function abrirRecebimento(num) {
               </button>`).join("")}
           </div>
         </div>
+        ${CR.html(r.forma, eu, r.caixa)}
         ${AV.html(aj, p.total)}`}
         ${r.forma === "dinheiro" ? `
           <div class="campo"><label for="recebido">Valor recebido em dinheiro <span class="obrigatorio">*</span></label>
@@ -364,7 +363,7 @@ function abrirRecebimento(num) {
     const recebido = dinheiro ? numero(r.recebido) : null;
     const troco = dinheiro ? arred(recebido - valor()) : null;
     const ajuste = convenio ? null : AV.paraEnviar(aj, p.total);
-    try { await pedidos.concluirEntrega(p.num, { forma: r.forma, recebido, ajuste }); }
+    try { await pedidos.concluirEntrega(p.num, { forma: r.forma, recebido, ajuste, caixa: convenio ? null : r.caixa }); }
     finally { enviando = false; }
     camada.remove();
     versao = versaoAtual();
@@ -378,7 +377,9 @@ function abrirRecebimento(num) {
     if (acao === "redesenhar") { desenhar(); return $("#ajusteCobrado", camada)?.focus(); }
     if (acao === "parcial") return atualizarParcial();
     const f = e.target.closest("[data-forma]");
-    if (f) { r.forma = f.dataset.forma; r.recebido = ""; return desenhar(); }
+    if (f) { r.forma = f.dataset.forma; r.recebido = ""; r.caixa = CR.acertar(r.caixa, r.forma, eu); return desenhar(); }
+    const cx = e.target.closest("[data-caixa-receber]");
+    if (cx) { r.caixa = Number(cx.dataset.caixaReceber); return desenhar(); }
     const nota = e.target.closest("[data-nota]");
     if (nota) { r.recebido = Number(nota.dataset.nota).toFixed(2).replace(".", ","); $("#recebido", camada).value = r.recebido; return atualizarParcial(); }
     if (e.target.closest("[data-confirmar]")) confirmar();

@@ -68,7 +68,7 @@ window.Fomito = window.Fomito || {};
    * O motoboy entregou e recebeu: o pedido vira concluído e o pagamento
    * entra no caixa com o valor recebido e o troco (calculado no servidor).
    */
-  const concluirEntrega = async (num, { forma, recebido, ajuste = null }) => completar(await Fomito.acao("POST", `/pedidos/${num}/entregar`, { forma, recebido, ajuste }));
+  const concluirEntrega = async (num, { forma, recebido, ajuste = null, caixa = null }) => completar(await Fomito.acao("POST", `/pedidos/${num}/entregar`, { forma, recebido, ajuste, caixa }));
 
   const STATUS = {
     novo:      { nome: "Novo", cor: "laranja", icone: "recebido" },

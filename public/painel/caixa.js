@@ -3,12 +3,12 @@
    --------------------------------------------------------------------------
    Carregado antes do painel.js. Usa compartilhado/js/caixa.js.
      1. Tela do caixa (aberto ou fechado) e a subpágina Fechamentos
-     2. Janelas: abrir caixa, levar ao cofre / trazer troco, venda rápida, corrigir, fechar caixa
+     2. Janelas: abrir caixas, passar dinheiro, venda rápida, corrigir, fechar um caixa
      3. Cliques
 
-   Fase 2 do caixa novo: o DINHEIRO (abriu com, entrou, saiu, deveria ter, bolsas) vem do caixa
-   novo (Fomito.estado.caixa.novo, em centavos). O caixa do dia de antes continua como o turno e
-   o registro das vendas (Pagamentos do dia, correções, página do dia).
+   Caixas do restaurante (01/12): cada caixa (os que o restaurante criou) abre e fecha sozinho; o
+   DINHEIRO vem do caixa novo (Fomito.estado.caixa.novo, em centavos). O caixa do dia de antes
+   continua como o DIA da loja e o registro das vendas (Pagamentos do dia, correções, página do dia).
 
    De onde vêm as entradas:
      • conta da mesa fechada pelo garçom (com recebido e troco)
@@ -53,6 +53,7 @@ function mudancas(c) {
   if (c.antes.recebido !== c.depois.recebido) linhas.push(`Cliente deu: <s>${valor(c.antes.recebido)}</s> → <b>${valor(c.depois.recebido)}</b>`);
   if (c.antes.troco !== c.depois.troco) linhas.push(`Troco: <s>${valor(c.antes.troco)}</s> → <b>${valor(c.depois.troco)}</b>`);
   if (c.antes.ref !== c.depois.ref) linhas.push(`Descrição: <s>${c.antes.ref}</s> → <b>${c.depois.ref}</b>`);
+  if (c.depois.caixaNome && c.antes.caixaNome !== c.depois.caixaNome) linhas.push(`Caixa: <s>${escDia(c.antes.caixaNome || "-")}</s> → <b>${escDia(c.depois.caixaNome)}</b>`);
   return linhas;
 }
 const resumoCorrecao = (c) => `Corrigido por ${c.por} às ${horaCaixa(c.em)}: ${mudancas(c).join(" · ").replace(/<[^>]+>/g, "")}`;
@@ -223,6 +224,9 @@ function efeitoGrupo(g) {
   if (g.tipo === "sangria") return `<span class="valor-saida">− ${moeda(g.total)} da gaveta</span>`;
   if (g.tipo === "suprimento") return `<span class="valor-entrada">+ ${moeda(g.total)} na gaveta</span>`;
   if (g.desfeita) return "desfeita · não conta";
+  /* Caixas do restaurante: o pagamento diz em qual caixa entrou */
+  const caixas = [...new Set(g.movs.map((x) => x.caixaNome).filter(Boolean))];
+  if (caixas.length && !g.formas.every((f) => f === "convenio")) return `em ${caixas.map(escDia).join(" e ")}`;
   if (g.tipo === "rapida" && m.forma !== "dinheiro") return m.forma === "pix" ? "cai na conta" : "na maquininha do caixa";
   if (g.formas.every((f) => f === "convenio")) return "no convênio do cliente";
   if (g.bolsa && g.formas.some((f) => f !== "pix")) return `na bolsa do ${String(g.bolsa.nome).split(" ")[0]}`;
@@ -258,7 +262,7 @@ function cartaoMovimento(g, leitura = false) {
             <span class="mov-pag__forma">${icone(gaveta ? "dinheiro" : ICONE_FORMA[m.forma], "ic--sm")}</span>
             <span class="mov-pag__texto">
               <span class="forte">${g.movs.length > 1 ? `${g.tipo === "comanda" ? "Pessoa" : "Pagamento"} ${i + 1} · ` : ""}${gaveta ? "Dinheiro" : Fomito.caixa.FORMAS_TODAS[m.forma]}${m.forma === "convenio" && m.cliente ? ` · ${m.cliente}` : ""}</span>
-              <span class="pequeno fraco">${m.forma === "dinheiro" && !gaveta ? `Deu ${moeda(m.recebido ?? m.valor)} · troco ${moeda(m.troco || 0)} · ` : ""}${horaCaixa(m.hora)} · ${m.por}</span>
+              <span class="pequeno fraco">${m.forma === "dinheiro" && !gaveta ? `Deu ${moeda(m.recebido ?? m.valor)} · troco ${moeda(m.troco || 0)} · ` : ""}${horaCaixa(m.hora)} · ${m.por}${m.caixaNome ? ` · ${icone("dinheiro", "ic--sm")} ${escDia(m.caixaNome)}` : ""}</span>
               ${m.correcoes?.length && !leitura ? `<button class="mov-pag__corr" data-historico="${m.id}">${icone("editar", "ic--sm")} Ver a correção</button>` : ""}
             </span>
             <span class="num forte">${moeda(m.valor)}</span>
@@ -335,7 +339,7 @@ async function abrirDia(id) {
       Fomito.api("GET", `/caixa/fechamentos/${id}`),
       Fomito.api("GET", `/financeiro/sessoes?turno=${id}`).catch(() => ({ fechamentos: [] }))]);
     atual.dados = dados;
-    atual.sessao = sessoes.fechamentos[0] || null; // a gaveta (e as bolsas) no caixa novo
+    atual.sessoes = sessoes.fechamentos || []; // cada caixa fechado neste dia (caixa novo)
   } catch (err) { atual.erro = err.message; }
   if (diaCaixa === atual) renderFechamentos();
 }
@@ -441,22 +445,32 @@ function paginaDia() {
     <div class="card painel-card dia-carregando">${voltar}<p class="suave">${diaCaixa.erro ? escDia(diaCaixa.erro) : "Carregando o fechamento…"}</p></div>`;
   const { caixa: f0, pedidos, comandas } = diaCaixa.dados;
   const r = Fomito.contasCaixa.resumo(f0);
-  /* Caixa novo (fase 3): o deveria ter e o contado da gaveta vêm da sessão (já com as revisões) */
-  const sg = diaCaixa.sessao;
+  /* Caixas do restaurante (01/12): cada caixa fechou sozinho; o resultado do dia junta todos.
+     Dia de antes da troca: a gaveta (papel gaveta) com as bolsas, como era. */
+  const sessoesDia = diaCaixa.sessoes || [];
+  const novos = !!f0.caixasNovos;
+  const sg = novos ? null : sessoesDia.find((s) => s.papel === "gaveta") || null;
   const f = sg ? { ...f0, esperado: sg.esperado / 100, contado: sg.contado / 100 } : f0;
   const todasBolsas = [...Object.values(r.bolsas), ...Object.values(r.bolsasGarcons)];
   const dinheiroBolsas = todasBolsas.reduce((s, b) => s + b.dinheiro, 0);
   const cartoesBolsas = todasBolsas.reduce((s, b) => s + b.credito + b.debito, 0);
   const pix = f.pix ?? r.pixTotal;
-  const esperado = f.esperado ?? r.esperado;
-  const cartao = f.cartao || null;
+  const esperado = novos ? sessoesDia.reduce((t, s) => t + (s.esperado || 0), 0) / 100 : f.esperado ?? r.esperado;
+  if (novos) f.contado = sessoesDia.reduce((t, s) => t + (s.contado || 0), 0) / 100;
+  const cartao = novos ? null : f.cartao || null;
   const maqEsperado = cartao ? cartao.esperado.credito + cartao.esperado.debito : r.cartoesEsperado.credito + r.cartoesEsperado.debito;
   const maqContado = cartao ? cartao.contado.credito + cartao.contado.debito : null;
-  const okDinheiro = bateu(f.contado, esperado);
-  const okMaq = !cartao || bateu(maqContado, maqEsperado);
+  /* Cartão dos caixas novos: o que entrou × o extrato que cada caixa conferiu */
+  const cartaoNovo = sessoesDia.reduce((t, s) => t + (s.credito || 0) + (s.debito || 0), 0) / 100;
+  const extratoNovo = sessoesDia.filter((s) => s.cartao).reduce((t, s) => t + s.cartao.contado.credito + s.cartao.contado.debito, 0);
+  const okDinheiro = novos ? sessoesDia.every((s) => !s.diferenca) : bateu(f.contado, esperado);
+  const okMaq = novos ? sessoesDia.every((s) => !s.cartao || bateu(s.cartao.contado.credito + s.cartao.contado.debito, s.cartao.esperado.credito + s.cartao.esperado.debito)) : !cartao || bateu(maqContado, maqEsperado);
   /* Ajuste da diferença (fechamentos.js): a falta continua registrada, mas a gaveta bateu com o ajuste */
   const ajusteGaveta = !!(sg?.diferenca && sg.ajustado);
-  const gavetaOk = okDinheiro || (ajusteGaveta && !(sg.diferenca + sg.ajustado));
+  const gavetaOk = novos ? sessoesDia.every((s) => !(s.restante ?? s.diferenca)) : okDinheiro || (ajusteGaveta && !(sg.diferenca + sg.ajustado));
+  const tagsResultado = novos
+    ? sessoesDia.map((s) => tagDifFech(s.diferenca, s.ajustado, `${escDia(nomeSessao(s))}: `)).join("")
+    : `${ajusteGaveta ? tagDifFech(sg.diferenca, sg.ajustado, "Gaveta: ") : tagDiferenca(f.contado, esperado).replace(">", ">Gaveta: ")}${cartao ? tagDiferenca(maqContado, maqEsperado).replace(">", ">Maquininha: ") : ""}`;
   const ticket = r.qtdVendas ? r.vendas / r.qtdVendas : 0;
   const somaTipo = (tipos) => f.movimentos.filter((m) => tipos.includes(m.tipo)).reduce((s, m) => s + m.valor, 0);
   const contaTipo = (tipos) => new Set(f.movimentos.filter((m) => tipos.includes(m.tipo)).map((m) => m.comanda || m.pedido || m.id)).size;
@@ -471,10 +485,10 @@ function paginaDia() {
 
   return `
     <div class="card dia-topo">
-      <div class="dia-topo__linha">${voltar}<span class="tag tag--cinza">${icone("cadeado", "ic--sm")} Caixa fechado</span></div>
+      <div class="dia-topo__linha">${voltar}<span class="tag tag--cinza">${icone("cadeado", "ic--sm")} ${novos ? "Dia fechado" : "Caixa fechado"}</span></div>
       <div class="dia-topo__titulo">
         <div class="pilha" style="gap:4px;min-width:0">
-          <span class="dia-topo__sobre">Fechamento do caixa</span>
+          <span class="dia-topo__sobre">${novos ? "Dia da loja · cada caixa fechou sozinho" : "Fechamento do caixa"}</span>
           <h2 class="dia-topo__dia">${diaLongo(f.abertoEm)}${f.dias?.length > 1 ? ` <span class="dia-topo__juntos">a ${diaLongo(f.fechadoEm).toLowerCase()}</span>` : ""}</h2>
           ${f.dias?.length > 1 ? `<span class="linha" style="gap:6px">${tagDiasJuntos(f)}<span class="pequeno suave">O caixa de um dia não foi fechado e foi juntado com o seguinte: os dias ${diasDoCaixa(f)} fecharam numa conferência só.</span></span>` : ""}
           <span class="pequeno suave">Aberto às ${horaCaixa(f.abertoEm)} por ${escDia(f.por || "-")} · fechado às ${horaCaixa(f.fechadoEm)} por ${escDia(f.fechadoPor || "-")}${f.fechadoEm - f.abertoEm >= 60000 ? ` · ${duracaoDia(f.abertoEm, f.fechadoEm)} de caixa` : ""}</span>
@@ -482,25 +496,32 @@ function paginaDia() {
         <div class="dia-topo__resultado ${gavetaOk && okMaq ? "dia-topo__resultado--ok" : "dia-topo__resultado--dif"}">
           <span class="pequeno">Resultado do fechamento</span>
           <strong>${okDinheiro && okMaq ? "Tudo bateu" : gavetaOk && okMaq ? "Bateu com ajuste" : "Fechou com diferença"}</strong>
-          <span class="linha" style="gap:6px;flex-wrap:wrap">${ajusteGaveta ? tagDifFech(sg.diferenca, sg.ajustado, "Gaveta: ") : tagDiferenca(f.contado, esperado).replace(">", ">Gaveta: ")}${cartao ? tagDiferenca(maqContado, maqEsperado).replace(">", ">Maquininha: ") : ""}</span>
+          <span class="linha" style="gap:6px;flex-wrap:wrap">${tagsResultado}</span>
         </div>
       </div>
       ${f.obs ? `<div class="dia-obs">${icone("info", "ic--sm")}<span><b>Observação de quem fechou:</b> “${escDia(f.obs)}”</span></div>` : ""}
-      ${sg?.revisoes?.length ? `<div class="dia-obs">${icone("editar", "ic--sm")}<span><b>Diferença revisada depois do fechamento</b> (${sg.revisoes.length} ${sg.revisoes.length > 1 ? "vezes" : "vez"}): no fechamento foram contados ${moedaFech(sg.contadoOriginal)}. Veja as versões em Gaveta e bolsas.</span></div>` : ""}
+      ${sg?.revisoes?.length ? `<div class="dia-obs">${icone("editar", "ic--sm")}<span><b>Diferença revisada depois do fechamento</b> (${sg.revisoes.length} ${sg.revisoes.length > 1 ? "vezes" : "vez"}): no fechamento foram contados ${moedaFech(sg.contadoOriginal)}. Veja as versões em Caixas do dia.</span></div>` : ""}
     </div>
 
-    ${cartaoSessoesDia(sg)}
+    ${cartaoSessoesDia(novos ? sessoesDia : sg)}
 
+    ${novos ? `
+    <div class="kpis kpis--caixa">
+      <div class="card kpi"><div class="kpi__rotulo">Total de vendas${icone("moeda")}</div><div class="kpi__valor">${moeda(r.vendas)}</div><span class="variacao">todas as formas · ${r.qtdVendas} pagamentos · ticket ${moeda(ticket)}</span>${r.ajustes.descontos ? `<span class="variacao kpi__desconto">já com ${moeda(r.ajustes.descontos)} de desconto</span>` : ""}${r.rapidas.qtd ? `<span class="variacao kpi__rapidas">+ vendas rápidas ${moeda(r.rapidas.total)} à parte</span>` : ""}</div>
+      <div class="card kpi kpi--destaque"><div class="kpi__rotulo">Dinheiro nos caixas${icone("dinheiro")}</div><div class="kpi__valor">${moeda(f.contado)}</div><span class="variacao">contado em ${sessoesDia.length} ${sessoesDia.length === 1 ? "caixa" : "caixas"} · deveria ter ${moeda(esperado)}</span></div>
+      <div class="card kpi kpi--destaque"><div class="kpi__rotulo">Cartão${icone("cartao")}</div><div class="kpi__valor">${moeda(cartaoNovo)}</div><span class="variacao">${cartaoNovo ? `extrato conferido ${moeda(extratoNovo)}` : "nenhum cartão"}</span></div>
+      <div class="card kpi"><div class="kpi__rotulo">Pix${icone("pix")}</div><div class="kpi__valor">${moeda(pix)}</div><span class="variacao">caiu direto na conta · só registro</span></div>
+    </div>` : `
     <div class="kpis kpis--caixa">
       <div class="card kpi"><div class="kpi__rotulo">Total de vendas${icone("moeda")}</div><div class="kpi__valor">${moeda(r.vendas)}</div><span class="variacao">todas as formas · ${r.qtdVendas} pagamentos · ticket ${moeda(ticket)}</span>${r.ajustes.descontos ? `<span class="variacao kpi__desconto">já com ${moeda(r.ajustes.descontos)} de desconto</span>` : ""}${r.rapidas.qtd ? `<span class="variacao kpi__rapidas">+ vendas rápidas ${moeda(r.rapidas.total)} à parte</span>` : ""}</div>
       <div class="card kpi kpi--destaque"><div class="kpi__rotulo">Dinheiro na gaveta${icone("dinheiro")}</div><div class="kpi__valor">${moeda(f.contado)}</div><span class="variacao">contado · deveria ter ${moeda(esperado)}</span></div>
       <div class="card kpi kpi--destaque"><div class="kpi__rotulo">Maquininha do caixa${icone("cartao")}</div><div class="kpi__valor">${cartao ? moeda(maqContado) : "—"}</div><span class="variacao">${cartao ? `extrato · deveria ${moeda(maqEsperado)}` : `não conferida · deveria ${moeda(maqEsperado)}`}</span></div>
       <div class="card kpi"><div class="kpi__rotulo">Nas bolsas${icone("entrega")}</div><div class="kpi__valor">${moeda(dinheiroBolsas + cartoesBolsas)}</div><span class="variacao">dinheiro ${moeda(dinheiroBolsas)} · maquininhas ${moeda(cartoesBolsas)}</span></div>
       <div class="card kpi"><div class="kpi__rotulo">Pix${icone("pix")}</div><div class="kpi__valor">${moeda(pix)}</div><span class="variacao">caiu direto na conta · só registro</span></div>
-    </div>
+    </div>`}
 
     <div class="grade-caixa">
-      <div class="card painel-card">
+      ${novos ? "" : `      <div class="card painel-card">
         <div class="pilha" style="gap:2px"><h3>Conferência do caixa</h3><span class="pequeno suave">Como o sistema chegou nos valores e o que foi contado.</span></div>
         <div class="conferir-bloco">
           <span class="conferir-bloco__titulo">${icone("dinheiro", "ic--sm")} Dinheiro na gaveta</span>
@@ -529,7 +550,7 @@ function paginaDia() {
             : `${linhaConta("Crédito", moeda(r.cartoesEsperado.credito))}${linhaConta("Débito", moeda(r.cartoesEsperado.debito))}<span class="pequeno fraco">Este caixa foi fechado antes da conferência da maquininha.</span>`}
           </div>
         </div>
-      </div>
+      </div>`}
       <div class="card painel-card">
         <h3>Por forma de pagamento</h3>
         ${Object.entries(r.porForma).filter(([, v]) => v).map(([forma, valor]) => `
@@ -551,8 +572,8 @@ function paginaDia() {
       </div>
     </div>
 
-    ${bolsasDia(r, "motoboy")}
-    ${bolsasDia(r, "garcom")}
+    ${novos ? "" : bolsasDia(r, "motoboy")}
+    ${novos ? "" : bolsasDia(r, "garcom")}
     ${blocoVendasRapidas(f, r, true)}
     ${blocoAjustes(f)}
 
@@ -647,7 +668,11 @@ const SUGESTOES_RAPIDA = ["Bala", "Chiclete", "Pirulito", "Chocolate", "Doce", "
 function janelaVendaRapida() {
   const turno = Fomito.turno.situacao();
   if (turno.caixa === "atrasado") return toast("Este caixa é de outro dia. Feche ou junte com o de hoje para lançar vendas rápidas.", "info");
-  const r = { forma: "dinheiro", valor: "", recebido: "", itens: {}, descManual: false, valorManual: false };
+  const r = { forma: "dinheiro", valor: "", recebido: "", itens: {}, descManual: false, valorManual: false, caixa: null };
+  /* Em qual caixa entra (caixas do restaurante): o da pessoa já vem marcado */
+  const CR = Fomito.caixasReceber;
+  r.caixa = CR.acertar(null, r.forma, usuarioLogado.nome);
+  const blocoCaixa = () => CR.html(r.forma, usuarioLogado.nome, r.caixa);
   const icones = { dinheiro: "dinheiro", pix: "pix", credito: "cartao", debito: "cartao" };
   /* Produtos de revenda do estoque (ajuste 80): escolhidos na lista com busca; saem do estoque ao lançar */
   const revenda = estItens().filter((i) => i.tipo === "revenda");
@@ -679,7 +704,7 @@ function janelaVendaRapida() {
       ${Object.entries(Fomito.caixa.FORMAS).map(([id, nome]) => `<button type="button" class="opcao ${r.forma === id ? "ativa" : ""}" data-forma-rapida="${id}"><span class="opcao__icone">${icone(icones[id], "ic--sm")}</span><span class="opcao__titulo pequeno">${nome}</span></button>`).join("")}
     </div>`;
   const blocoTroco = () => {
-    if (r.forma !== "dinheiro") return `<p class="pequeno fraco">${r.forma === "pix" ? "Pix cai direto na conta: fica só de registro." : "Entra na conferência da maquininha do caixa."}</p>`;
+    if (r.forma !== "dinheiro") return `<p class="pequeno fraco">${r.forma === "pix" ? "Pix cai direto na conta: fica só de registro." : "Entra na conferência da maquininha do caixa escolhido."}</p>`;
     return `
       <div class="campo"><label for="rapidaRecebido">Quanto o cliente deu <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="rapidaRecebido" class="input" inputmode="decimal" placeholder="0,00" value="${r.recebido}"></div></div>
       <div id="rapidaTroco">${trocoHtml()}</div>`;
@@ -690,13 +715,14 @@ function janelaVendaRapida() {
     return deu < valor ? `<div class="diferenca diferenca--falta"><span>Faltam</span><strong>${moeda(valor - deu)}</strong></div>` : `<div class="diferenca diferenca--ok"><span>Troco</span><strong>${moeda(deu - valor)}</strong></div>`;
   };
   const camada = janelaCaixa("Venda rápida", `
-    <p class="suave pequeno">Para o que sai fora dos lanches, como bala, chiclete ou refri. Entra no caixa de hoje e aparece separado no fechamento.</p>
+    <p class="suave pequeno">Para o que sai fora dos lanches, como bala, chiclete ou refri. Entra no caixa escolhido e aparece separado no fechamento.</p>
     ${revenda.length ? `<div class="campo"><span class="rotulo-campo">Do estoque <span class="fraco">(sai do estoque sozinho)</span></span><div id="rapidaEstoque" class="pilha" style="gap:8px">${blocoEstoque()}</div></div>` : ""}
     <div class="campo"><label for="rapidaDesc">O que foi vendido <span class="obrigatorio">*</span></label><input id="rapidaDesc" class="input" maxlength="80" placeholder="Ex.: 2 chicletes e 1 bala" autocomplete="off">
       <div class="sugestoes-rapida">${SUGESTOES_RAPIDA.map((t) => `<button type="button" class="chip-forma" data-sugestao-rapida="${t}">${t}</button>`).join("")}</div>
     </div>
     <div class="campo"><label for="rapidaValor">Valor <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="rapidaValor" class="input" inputmode="decimal" placeholder="0,00"></div></div>
     <div class="campo"><span class="rotulo-campo">Forma de pagamento <span class="obrigatorio">*</span></span><div id="rapidaForma">${blocoForma()}</div></div>
+    <div id="rapidaCaixa">${blocoCaixa()}</div>
     <div id="rapidaDinheiro">${blocoTroco()}</div>
     <p class="form-erro" id="erroCaixa" hidden></p>
     <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} Lançar venda rápida</button>`,
@@ -706,7 +732,9 @@ function janelaVendaRapida() {
     const valor = formatoDinheiro(r.valor);
     if (!descricao) return erro("Escreva o que foi vendido.");
     if (valor <= 0) return erro("Informe o valor.");
-    const corpo = { descricao, valor, forma: r.forma, itens: escolhidos().map(({ it, q }) => ({ item: it.id, qtd: q })) };
+    const semCaixa = CR.problema(r.forma, r.caixa, usuarioLogado.nome);
+    if (semCaixa) return erro(semCaixa);
+    const corpo = { descricao, valor, forma: r.forma, caixa: r.caixa, itens: escolhidos().map(({ it, q }) => ({ item: it.id, qtd: q })) };
     if (r.forma === "dinheiro") {
       if (r.recebido === "") return erro("Informe quanto o cliente deu em dinheiro.");
       corpo.recebido = formatoDinheiro(r.recebido);
@@ -743,9 +771,13 @@ function janelaVendaRapida() {
       campo.value = campo.value.trim() ? `${campo.value.trim()}, ${sug.dataset.sugestaoRapida.toLowerCase()}` : sug.dataset.sugestaoRapida;
       return campo.focus();
     }
+    const cx = e.target.closest("[data-caixa-receber]");
+    if (cx) { r.caixa = Number(cx.dataset.caixaReceber); $("#rapidaCaixa", camada).innerHTML = blocoCaixa(); return; }
     const f = e.target.closest("[data-forma-rapida]");
     if (!f) return;
     r.forma = f.dataset.formaRapida;
+    r.caixa = CR.acertar(r.caixa, r.forma, usuarioLogado.nome);
+    $("#rapidaCaixa", camada).innerHTML = blocoCaixa();
     $("#rapidaForma", camada).innerHTML = blocoForma();
     $("#rapidaDinheiro", camada).innerHTML = blocoTroco();
     $("#rapidaRecebido", camada)?.focus();
@@ -771,58 +803,81 @@ function janelaDesfazerRapida(id) {
   });
 }
 
-/* ---------- Caixa do dia (fase 2 do caixa novo) ----------
-   Enxuto, do jeito que o Lucas e o Miguel pediram: quanto ABRIU, o que ENTROU, o que SAIU e quanto
-   DEVERIA TER na gaveta agora. Os números vêm do caixa novo (Fomito.estado.caixa.novo), em centavos.
-   O troco não aparece aqui: fica só no pedido e na notinha. */
+/* ---------- Caixa do dia: os caixas do restaurante (01/12) ----------
+   Quem monta os caixas é o restaurante (Caixa › Caixas e contas): um caixa só, um por atendente, por
+   motoboy, por maquininha, o cofre... Aqui cada caixa aparece com o que tem e ABRE e FECHA sozinho.
+   O dia da loja abre com o primeiro caixa aberto e fecha quando o último caixa fecha.
+   Os números vêm do caixa novo (Fomito.estado.caixa.novo), em centavos. "Deveria ter" é só o DINHEIRO:
+   o cartão e o Pix se conferem à parte no fechamento. Troco e repasse sempre DE um caixa PARA outro. */
 const reaisC = (c) => moeda((Number(c) || 0) / 100);
-const novoCaixa = () => Fomito.caixa.estado().novo || { gaveta: {}, bolsas: [], hoje: {}, ultimos: [] };
+const novoCaixa = () => {
+  const n = Fomito.caixa.estado().novo || {};
+  return { caixas: n.caixas || [], hoje: n.hoje || {}, ultimos: n.ultimos || [] };
+};
+const caixaDoDia = (id) => novoCaixa().caixas.find((k) => k.id === Number(id)) || null;
 const ORIGEM_CURTA = { manual: "Lançamento", venda: "Venda", repasse: "Repasse", ajuste_abertura: "Ajuste na abertura", ajuste_fechamento: "Ajuste no fechamento", saldo_inicial: "Saldo inicial", estorno: "Estorno", ajuste_diferenca: "Ajuste da diferença" };
+const dinheiroDe = (k) => k?.saldos?.dinheiro ?? k?.saldo ?? 0;
+/* Caixa que pode dar ou receber dinheiro agora: aberto ou que fica sempre aberto (cofre, banco) */
+const caixaDisponivel = (k) => !k.controlaSessao || k.aberto;
+const nomesQuemUsa = (k) => ((k.usuarios || []).length ? (k.usuarios || []).map(escDia).join(", ") : "de todo mundo");
+const RECEBE_CURTO = { dinheiro: "dinheiro", cartao: "cartão", pix: "Pix" };
+const textoRecebeDia = (k) => ((k.recebe || []).length ? `recebe ${(k.recebe || []).map((f) => RECEBE_CURTO[f]).join(", ").replace(/, ([^,]*)$/, " e $1")}` : "só guarda");
 
-/* A bolsa de uma pessoa no caixa novo */
-const bolsaNova = (tipo, nome) => novoCaixa().bolsas.find((b) => b.tipo === tipo && b.pessoa === nome) || null;
-/* Precisa conferir: aberta com dinheiro ou com algum movimento */
-const bolsaPendente = (b) => !!b && b.aberta && (b.saldo !== 0 || b.qtd > 0);
-
-function tagBolsa(b) {
-  if (!b) return `<span class="tag tag--cinza">Sem bolsa</span>`;
-  if (b.aberta) return bolsaPendente(b) ? `<span class="tag tag--laranja">A conferir</span>` : `<span class="tag tag--cinza">Aberta</span>`;
-  if (!b.ultima) return `<span class="tag tag--cinza">Fechada</span>`;
-  return b.ultima.diferenca ? `<span class="tag tag--amarelo">Conferida · ${b.ultima.diferenca < 0 ? "faltou" : "sobrou"} ${reaisC(Math.abs(b.ultima.diferenca))}</span>` : `<span class="tag tag--verde">Conferida</span>`;
-}
-
-/* Lista curta das bolsas: quem está com bolsa, quanto tem e se já foi conferida */
-function blocoBolsasNovo() {
-  const equipe = Fomito.sessao.usuarios().filter((u) => u.perfil === "motoboy" || u.perfil === "garcom");
-  const linhas = [];
-  for (const u of equipe) linhas.push({ tipo: u.perfil, nome: u.nome, b: bolsaNova(u.perfil, u.nome) });
-  for (const b of novoCaixa().bolsas) if (!linhas.some((l) => l.tipo === b.tipo && l.nome === b.pessoa)) linhas.push({ tipo: b.tipo, nome: b.pessoa, b });
-  if (!linhas.length) return "";
-  const pendentes = linhas.filter((l) => bolsaPendente(l.b)).length;
+/* Um caixa no Caixa do dia */
+function cartaoCaixaDia(k) {
+  const s = k.sessao;
+  const din = dinheiroDe(k);
+  const outros = [["cartao", "Cartão"], ["pix", "Pix"]].filter(([f]) => k.saldos?.[f]);
+  if (!k.controlaSessao) {
+    return `
+      <div class="card caixa-cx caixa-cx--sempre">
+        <div class="caixa-cx__topo"><span class="caixa-cx__icone">${icone(k.papel === "cofre" ? "cadeado" : "conta", "ic--sm")}</span>
+          <div class="pilha" style="gap:0;min-width:0;flex:1"><b>${escDia(k.nome)}</b><span class="pequeno fraco">Sempre aberto · ${textoRecebeDia(k)}</span></div></div>
+        <div class="entre"><span class="pequeno suave">Tem agora</span><b class="num caixa-cx__saldo">${reaisC(k.saldo)}</b></div>
+        ${outros.length ? `<span class="pequeno fraco num">Dinheiro ${reaisC(din)} · ${outros.map(([f, t]) => `${t} ${reaisC(k.saldos[f])}`).join(" · ")}</span>` : ""}
+        <div class="linha caixa-cx__acoes"><button class="btn btn--contorno btn--sm" data-passar-de="${k.id}">${icone("seta", "ic--sm")} Passar dinheiro</button></div>
+      </div>`;
+  }
+  if (!s) {
+    const u = k.ultima;
+    return `
+      <div class="card caixa-cx caixa-cx--fechado">
+        <div class="caixa-cx__topo"><span class="caixa-cx__icone">${icone("cadeado", "ic--sm")}</span>
+          <div class="pilha" style="gap:0;min-width:0;flex:1"><span class="linha" style="gap:6px"><b>${escDia(k.nome)}</b><span class="tag tag--cinza">Fechado</span></span><span class="pequeno fraco">Quem usa: ${nomesQuemUsa(k)} · ${textoRecebeDia(k)}</span></div></div>
+        <div class="entre"><span class="pequeno suave">Ficou no caixa</span><b class="num caixa-cx__saldo">${reaisC(din)}</b></div>
+        ${u ? `<span class="pequeno fraco">Fechado ${diaHoraCurta(u.em)} por ${escDia(u.por || "-")}: ${u.diferenca ? `${u.diferenca < 0 ? "faltou" : "sobrou"} ${reaisC(Math.abs(u.diferenca))}` : "bateu"}${u.levou ? ` · ${reaisC(u.levou)} foram para ${escDia(u.levouPara || "outro caixa")}` : ""}</span>` : `<span class="pequeno fraco">Ainda não abriu nenhuma vez.</span>`}
+        <div class="linha caixa-cx__acoes"><button class="btn btn--primario btn--sm" data-abrir-um="${k.id}">${icone("dinheiro", "ic--sm")} Abrir</button></div>
+      </div>`;
+  }
+  const cartao = (s.credito || 0) + (s.debito || 0);
   return `
-    <div class="card painel-card">
-      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Bolsas</h3><span class="pequeno suave">Cada motoboy (e garçom com pochete) tem a sua bolsa. O troco sai da gaveta e, na conferência, o dinheiro volta para ela.</span></div>${pendentes ? `<span class="tag tag--laranja">${pendentes} a conferir</span>` : ""}</div>
-      <div class="bolsas-lista">
-        ${linhas.map(({ tipo, nome, b }) => {
-          const chave = chaveBolsa(tipo, nome);
-          const acoes = b?.aberta
-            ? `<button class="btn btn--contorno btn--sm" data-troco-bolsa="${chave}">Troco</button><button class="btn btn--primario btn--sm" data-conferir-bolsa="${chave}">${icone("check", "ic--sm")} Conferir</button>`
-            : `<button class="btn btn--contorno btn--sm" data-troco-bolsa="${chave}">${icone("mais", "ic--sm")} ${tipo === "garcom" && !b ? "Dar bolsa" : "Abrir bolsa"}</button>`;
-          const detalhe = b?.aberta
-            ? `levou ${reaisC(b.troco)} de troco${b.vendas ? ` · ${b.vendas} ${b.vendas === 1 ? "recebimento" : "recebimentos"}` : ""}`
-            : b?.ultima ? `conferida por ${b.ultima.por || "-"} às ${horaCaixa(b.ultima.em)}${b.ultima.passouGaveta ? ` · ${reaisC(b.ultima.passouGaveta)} foram para a gaveta` : ""}`
-              : tipo === "garcom" ? "sem bolsa: as mesas dele entram na gaveta" : "abra a bolsa para ele sair para entrega";
-          return `
-            <div class="bolsa-item">
-              <span class="avatar-mini">${iniciaisCaixa(nome)}</span>
-              <div class="pilha bolsa-item__nome"><span class="forte">${escDia(nome)} <span class="pequeno fraco">${tipo === "garcom" ? "garçom" : "motoboy"}</span></span><span class="pequeno fraco">${detalhe}</span></div>
-              <div class="pilha bolsa-item__saldo"><span class="pequeno fraco">Tem na bolsa</span><b class="num">${reaisC(b?.saldo || 0)}</b></div>
-              ${tagBolsa(b)}
-              <div class="linha bolsa-item__acoes">${acoes}</div>
-            </div>`;
-        }).join("")}
+    <div class="card caixa-cx caixa-cx--aberto">
+      <div class="caixa-cx__topo"><span class="caixa-cx__icone">${icone("dinheiro", "ic--sm")}</span>
+        <div class="pilha" style="gap:0;min-width:0;flex:1"><span class="linha" style="gap:6px"><b>${escDia(k.nome)}</b><span class="tag tag--verde">Aberto</span></span><span class="pequeno fraco">Desde ${horaCaixa(s.abertaEm)} · aberto por ${escDia(s.abertaPor || "-")} · quem usa: ${nomesQuemUsa(k)}</span></div></div>
+      <div class="caixa-cx__contas">
+        <div><span class="pequeno fraco">Abriu com</span><b class="num">${reaisC(s.abriuCom)}</b></div>
+        <div><span class="pequeno fraco">Entrou</span><b class="num valor-entrada">${reaisC(s.entrou)}</b></div>
+        <div><span class="pequeno fraco">Saiu</span><b class="num valor-saida">${reaisC(s.saiu)}</b></div>
+        <div class="caixa-cx__deveria"><span class="pequeno fraco">Deveria ter</span><b class="num">${reaisC(din)}</b></div>
+      </div>
+      <span class="pequeno suave">${icone("cartao", "ic--sm")} Cartão ${reaisC(cartao)} · ${icone("pix", "ic--sm")} Pix ${reaisC(s.pix)}${s.vendas ? ` · ${s.vendas} ${s.vendas === 1 ? "venda" : "vendas"}` : ""}</span>
+      ${s.troco ? `<span class="pequeno fraco">Troco: ${reaisC(s.troco.valor)} veio de ${escDia(s.troco.deNome || "outro caixa")}</span>` : ""}
+      ${s.diferencaAbertura ? `<span class="pequeno fraco">Na abertura ${s.diferencaAbertura < 0 ? "faltou" : "sobrou"} ${reaisC(Math.abs(s.diferencaAbertura))}${s.motivoAbertura ? `: ${escDia(s.motivoAbertura)}` : ""}</span>` : ""}
+      <div class="linha caixa-cx__acoes">
+        <button class="btn btn--contorno btn--sm" data-passar-de="${k.id}">${icone("seta", "ic--sm")} Passar dinheiro</button>
+        <button class="btn btn--primario btn--sm" data-fechar-um="${k.id}">${icone("cadeado", "ic--sm")} Fechar</button>
       </div>
     </div>`;
+}
+
+function blocoCaixasDia() {
+  const { caixas } = novoCaixa();
+  const abreFecha = caixas.filter((k) => k.controlaSessao);
+  const sempre = caixas.filter((k) => !k.controlaSessao);
+  if (!caixas.length) return `<div class="card painel-card"><p class="suave">Nenhum caixa para você. ${ehAdmin ? "Crie em Caixa › Caixas e contas." : "Peça ao administrador para marcar um caixa para o atendente."}</p></div>`;
+  return `
+    <div class="caixa-cxs">${abreFecha.map(cartaoCaixaDia).join("")}</div>
+    ${sempre.length ? `<div class="caixa-cxs caixa-cxs--sempre">${sempre.map(cartaoCaixaDia).join("")}</div>` : ""}`;
 }
 
 /* As últimas movimentações do dia (de todos os caixas que a pessoa vê), com "Ver todas" */
@@ -844,8 +899,6 @@ function blocoUltimos() {
 
 function caixaAberto(cx) {
   const n = novoCaixa();
-  const g = n.gaveta || {};
-  const s = g.sessao || { abriuCom: cx.fundo * 100 || 0, entrou: 0, saiu: 0, diferencaAbertura: 0 };
   const r = Fomito.caixa.resumo(cx);
   const turno = Fomito.turno.situacao();
   const correcoes = Fomito.caixa.correcoes(cx);
@@ -865,45 +918,41 @@ function caixaAberto(cx) {
   const conta = (f) => vendas.filter(doTipo[f]).length;
   const filtrosTipo = [["todas", "Tudo"], ["comanda", "Mesas"], ["entrega", "Entregas"], ["balcao", "Balcão"], ["rapida", "Vendas rápidas"], ["corrigidos", "Corrigidos"], ["ajustes", "Com desconto"]].filter(([id]) => id === "todas" || conta(id));
   const abertas = Fomito.comandas.abertas();
-  const difAbertura = s.diferencaAbertura || 0;
+  const sessoes = n.caixas.filter((k) => k.controlaSessao);
+  const qtdAbertos = sessoes.filter((k) => k.aberto).length;
+  const fechados = sessoes.length - qtdAbertos;
 
   return `
     <div class="card caixa-status">
       <span class="caixa-status__icone">${icone("dinheiro")}</span>
       <div class="pilha" style="gap:2px;flex:1;min-width:0">
-        <span class="linha" style="gap:8px;flex-wrap:wrap"><b>Caixa aberto</b>${turno.caixa === "atrasado" ? `<span class="tag tag--vermelho">De ${turno.diaDoCaixa}</span>` : `<span class="tag tag--verde">Aberto</span>`}${tagDiasJuntos(cx)}</span>
-        <span class="pequeno suave">Desde ${dataCaixa(cx.abertoEm)}, ${horaCaixa(cx.abertoEm)} · aberto por ${escDia(cx.por)}${cx.dias?.length > 1 ? ` · junta os dias ${diasDoCaixa(cx)}: fecha tudo de uma vez` : ""}</span>
-        ${turno.caixa === "atrasado" ? `<span class="pequeno" style="color:var(--vermelho-escuro)">Não foi fechado. Para aceitar pedidos hoje, feche este caixa e abra um novo, ou junte com o de hoje.</span>` : ""}
+        <span class="linha" style="gap:8px;flex-wrap:wrap"><b>Dia aberto</b>${turno.caixa === "atrasado" ? `<span class="tag tag--vermelho">De ${turno.diaDoCaixa}</span>` : `<span class="tag tag--verde">${qtdAbertos} ${qtdAbertos === 1 ? "caixa aberto" : "caixas abertos"}</span>`}${tagDiasJuntos(cx)}</span>
+        <span class="pequeno suave">Desde ${dataCaixa(cx.abertoEm)}, ${horaCaixa(cx.abertoEm)} · aberto por ${escDia(cx.por)}${cx.dias?.length > 1 ? ` · junta os dias ${diasDoCaixa(cx)}` : ""} · o dia fecha quando o último caixa fechar</span>
+        ${turno.caixa === "atrasado" ? `<span class="pequeno" style="color:var(--vermelho-escuro)">Não foi fechado. Para aceitar pedidos hoje, feche os caixas e abra de novo, ou junte com o de hoje.</span>` : ""}
       </div>
       <div class="linha" style="gap:8px;flex-wrap:wrap">
         ${turno.caixa === "atrasado" ? `<button class="btn btn--contorno btn--sm" data-turno="juntar">${icone("mais", "ic--sm")} Juntar com o de hoje</button>` : ""}
         <button class="btn btn--secundario btn--sm" data-venda-rapida>${icone("doces", "ic--sm")} Venda rápida</button>
         <button class="btn btn--contorno btn--sm" data-lancar-despesa>${icone("menos", "ic--sm")} Lançar despesa</button>
-        <button class="btn btn--contorno btn--sm btn--duas-linhas" data-movimento="sangria">${icone("cadeado", "ic--sm")} <span>Levar ao cofre<small>sangria</small></span></button>
-        <button class="btn btn--contorno btn--sm btn--duas-linhas" data-movimento="suprimento">${icone("mais", "ic--sm")} <span>Trazer troco<small>suprimento</small></span></button>
-        <button class="btn btn--primario btn--sm" data-fechar-caixa>${icone("cadeado", "ic--sm")} Fechar caixa</button>
+        <button class="btn btn--contorno btn--sm" data-passar-de="">${icone("seta", "ic--sm")} Passar dinheiro</button>
+        ${fechados ? `<button class="btn btn--primario btn--sm" data-abrir-caixa>${icone("dinheiro", "ic--sm")} Abrir caixas</button>` : ""}
       </div>
     </div>
 
-    <div class="kpis kpis--gaveta">
-      <div class="card kpi"><div class="kpi__rotulo">Abriu com${icone("relogio")}</div><div class="kpi__valor">${reaisC(s.abriuCom)}</div><span class="variacao">${difAbertura ? `contado na abertura · ${difAbertura < 0 ? "faltou" : "sobrou"} ${reaisC(Math.abs(difAbertura))}` : "contado na abertura"}</span></div>
-      <div class="card kpi"><div class="kpi__rotulo">Entrou${icone("mais")}</div><div class="kpi__valor valor-entrada">${reaisC(s.entrou)}</div><span class="variacao">dinheiro das vendas, troco trazido e acerto das bolsas</span></div>
-      <div class="card kpi"><div class="kpi__rotulo">Saiu${icone("menos")}</div><div class="kpi__valor valor-saida">${reaisC(s.saiu)}</div><span class="variacao">levado ao cofre, despesas e troco das bolsas</span></div>
-      <div class="card kpi kpi--destaque"><div class="kpi__rotulo">Deveria ter agora${icone("dinheiro")}</div><div class="kpi__valor">${reaisC(g.saldo)}</div><span class="variacao">na ${escDia(g.nome || "gaveta")}</span></div>
-    </div>
     <div class="caixa-dia-linha pequeno">
       <span><b>Vendas do dia</b> ${moeda(r.vendas)}${r.rapidas.qtd ? ` <span class="fraco">+ vendas rápidas ${moeda(r.rapidas.total)}</span>` : ""}</span>
-      <span>${icone("pix", "ic--sm")} Pix ${reaisC(n.hoje?.pix)} <span class="fraco">na Conta Pix / Banco</span></span>
-      <span>${icone("cartao", "ic--sm")} Cartão ${reaisC(n.hoje?.cartao)} <span class="fraco">na Maquininha</span></span>
+      <span>${icone("dinheiro", "ic--sm")} Dinheiro ${reaisC(n.hoje.dinheiro)}</span>
+      <span>${icone("cartao", "ic--sm")} Cartão ${reaisC(n.hoje.cartao)}</span>
+      <span>${icone("pix", "ic--sm")} Pix ${reaisC(n.hoje.pix)}</span>
       ${r.ajustes.descontos ? `<span class="texto-desconto">${icone("editar", "ic--sm")} ${moeda(r.ajustes.descontos)} de desconto</span>` : ""}
     </div>
 
-    ${blocoBolsasNovo()}
+    ${blocoCaixasDia()}
     ${blocoUltimos()}
     ${abertas.length ? `<div class="aviso">${icone("mesa", "ic--sm")}<span>${abertas.length} ${abertas.length > 1 ? "mesas com comanda aberta" : "mesa com comanda aberta"} (${moeda(abertas.reduce((t, c) => t + Fomito.comandas.total(c), 0))}). Entram no caixa quando a conta for fechada.</span></div>` : ""}
 
     <details class="card painel-card pagamentos-dia" ${abertosCaixa.has("pagamentos") ? "open" : ""} data-pagamentos-dia>
-      <summary class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Pagamentos do dia</h3><span class="pequeno suave">${vendas.length} ${vendas.length === 1 ? "pagamento" : "pagamentos"} · para conferir e corrigir (ex.: era Pix, mas marcaram cartão)</span></div><span class="ver-dia">Abrir ${icone("seta", "ic--sm")}</span></summary>
+      <summary class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Pagamentos do dia</h3><span class="pequeno suave">${vendas.length} ${vendas.length === 1 ? "pagamento" : "pagamentos"} · para conferir e corrigir (ex.: era Pix, mas marcaram cartão, ou entrou no caixa errado)</span></div><span class="ver-dia">Abrir ${icone("seta", "ic--sm")}</span></summary>
       <nav class="filtros">${filtrosTipo.map(([id, nome]) => `<button class="filtro ${filtroCaixa === id ? "ativo" : ""}" data-filtro-caixa="${id}">${nome} <small>${id === "todas" ? vendas.length : conta(id)}</small></button>`).join("")}</nav>
       <div class="movs">
         ${lista.map(cartaoMovimento).join("") || `<div class="suave pequeno" style="text-align:center;padding:24px">Nenhum pagamento neste filtro.</div>`}
@@ -921,17 +970,16 @@ function diaHoraCurta(ms) {
 }
 
 function caixaFechado() {
-  const g = novoCaixa().gaveta || {};
   return `
     <div class="card caixa-status caixa-status--fechado">
       <span class="caixa-status__icone">${icone("cadeado")}</span>
       <div class="pilha" style="gap:2px;flex:1;min-width:0">
-        <span class="linha" style="gap:8px"><b>Caixa fechado</b><span class="tag tag--cinza">Fechado</span></span>
-        <span class="pequeno suave">${g.ultima ? `Último fechamento ${diaHoraCurta(g.ultima.em)}: ${g.ultima.diferenca ? `${g.ultima.diferenca < 0 ? "faltou" : "sobrou"} ${reaisC(Math.abs(g.ultima.diferenca))}` : "bateu"} na gaveta. ` : ""}Ficou ${reaisC(g.saldo)} na gaveta. Enquanto estiver fechado, o cliente continua pedindo, mas ninguém da loja aceita, serve ou manda para entrega.</span>
+        <span class="linha" style="gap:8px"><b>Caixas fechados</b><span class="tag tag--cinza">Dia fechado</span></span>
+        <span class="pequeno suave">Abra os caixas que vão trabalhar hoje. Enquanto nenhum estiver aberto, o cliente continua pedindo, mas ninguém da loja aceita, serve ou manda para entrega.</span>
       </div>
-      <button class="btn btn--primario" data-abrir-caixa>${icone("dinheiro", "ic--sm")} Abrir caixa</button>
+      <button class="btn btn--primario" data-abrir-caixa>${icone("dinheiro", "ic--sm")} Abrir caixas</button>
     </div>
-    ${blocoBolsasNovo()}`;
+    ${blocoCaixasDia()}`;
 }
 
 /* Resultado da conferência na hora em que digita: Bateu / Está faltando / Está sobrando (centavos) */
@@ -963,259 +1011,176 @@ function lerCedulas(c) {
   return Object.keys(lista).length ? { lista, soma } : null;
 }
 
-async function janelaTrocoBolsa(tipo, nome) {
-  const b = bolsaNova(tipo, nome);
-  const garcom = tipo === "garcom";
-  const tem = b?.saldo || 0;
-  const atual = b?.aberta ? b.troco : tem;
-  const camada = janelaCaixa(b?.aberta ? `Troco da bolsa de ${nome}` : garcom && !b ? `Bolsa própria para ${nome}` : `Abrir a bolsa de ${nome}`, `
-    <p class="suave pequeno">${garcom ? "O garçom anda com pochete e maquininha próprias: as mesas que ele fechar ficam na bolsa dele (não na gaveta) até a conferência." : "Quanto o motoboy sai levando de troco."} ${b?.aberta ? "" : `Já tem <b>${reaisC(tem)}</b> na bolsa.`} A diferença sai da gaveta (ou volta para ela).</p>
-    <div class="campo"><label for="trocoBolsa">Troco que leva <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="trocoBolsa" class="input" inputmode="decimal" value="${campoC(atual)}"></div></div>
-    <div id="trocoDaGaveta"></div>
-    <p class="form-erro" id="erroCaixa" hidden></p>
-    <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} ${b?.aberta ? "Salvar troco" : "Abrir bolsa"}</button>`,
-  async (c) => {
-    const erro = (t) => { $("#erroCaixa", c).textContent = t; $("#erroCaixa", c).hidden = false; return false; };
-    const troco = centCampo($("#trocoBolsa", c));
-    if (troco == null) return erro("Informe o troco (pode ser R$ 0,00).");
-    try { await Fomito.acao("POST", `/caixa/${tipo}`, { nome, fundo: troco / 100 }); } catch (err) { return erro(err.message); }
-    toast(`Bolsa de ${nome}: ${reaisC(troco)} de troco`, "dinheiro");
-  },
-  (c) => mostrarDaGaveta(c));
-  const mostrarDaGaveta = (c) => {
-    const troco = centCampo($("#trocoBolsa", c)) ?? atual;
-    const d = troco - atual;
-    $("#trocoDaGaveta", c).innerHTML = !d ? "" : `<div class="troco-painel">${icone("dinheiro", "ic--sm")} ${d > 0 ? `Sai ${reaisC(d)} da gaveta para a bolsa.` : `Volta ${reaisC(-d)} da bolsa para a gaveta.`}</div>`;
-  };
-  mostrarDaGaveta(camada);
-}
+const opcoesCaixas = (lista, sel, comSaldo = true) => lista.map((k) => `<option value="${k.id}" ${k.id === sel ? "selected" : ""}>${escDia(k.nome)}${comSaldo ? ` · ${reaisC(dinheiroDe(k))} em dinheiro` : ""}</option>`).join("");
 
-/* Conferência da bolsa: conta o dinheiro, vê se bateu e o que não fica de troco vai para a gaveta */
-function janelaConferirBolsa(tipo, nome) {
-  const b = bolsaNova(tipo, nome);
-  const cx = Fomito.caixa.aberto();
-  const velha = doTipo(Fomito.caixa.resumo(cx), tipo)[nome] || { credito: 0, debito: 0, pix: 0 };
-  const esperado = b?.saldo || 0;
-  const temCartao = velha.credito + velha.debito > 0;
-  const esp = { credito: velha.credito, debito: velha.debito };
-  const meus = cx.movimentos.filter((m) => { const d = Fomito.contasCaixa.destino(cx, m); return d && d.tipo === tipo && d.nome === nome; });
-  janelaCaixa(`Conferir a bolsa de ${nome}`, `
-    <div class="conferir-bloco">
-      <span class="conferir-bloco__titulo">${icone("dinheiro", "ic--sm")} Dinheiro na bolsa</span>
-      <div class="conferencia">
-        <div class="entre"><span>Troco que levou</span><span class="num">${reaisC(b?.troco || 0)}</span></div>
-        <div class="entre"><span>+ Recebido em dinheiro</span><span class="num">${reaisC(Math.max(0, esperado - (b?.troco || 0)))}</span></div>
-        <div class="entre conferencia__total"><span>Deveria ter na bolsa</span><span class="num">${reaisC(esperado)}</span></div>
+/**
+ * Abrir caixas: a pessoa escolhe QUAIS abrir. Cada um com o dinheiro contado (deveria ter o que ficou no
+ * último fechamento) e, se precisar, o troco que recebe agora e DE QUAL caixa ele sai.
+ */
+function janelaAbrir(preId = null) {
+  const { caixas } = novoCaixa();
+  const fechados = caixas.filter((k) => k.controlaSessao && !k.aberto);
+  if (!fechados.length) return toast(caixas.some((k) => k.controlaSessao) ? "Todos os caixas já estão abertos." : "Nenhum caixa que abre e fecha. Crie em Caixa › Caixas e contas.", "info");
+  const origens = caixas.filter((k) => caixaDisponivel(k));
+  const origemPadrao = (origens.find((k) => k.papel === "cofre") || origens[0])?.id;
+  const marcado = (k) => (preId ? k.id === Number(preId) : fechados.length === 1 || !(k.usuarios || []).length);
+  const linha = (k) => `
+    <div class="abrir-cx ${marcado(k) ? "" : "abrir-cx--off"}" data-abrir-linha="${k.id}">
+      <label class="abrir-cx__topo"><input type="checkbox" data-abrir-id="${k.id}" ${marcado(k) ? "checked" : ""}>
+        <span class="pilha" style="gap:0;min-width:0;flex:1"><span class="forte">${escDia(k.nome)}</span><span class="pequeno fraco">Quem usa: ${nomesQuemUsa(k)}</span></span>
+        <span class="pilha" style="gap:0;text-align:right"><span class="pequeno fraco">Deveria ter</span><b class="num">${reaisC(dinheiroDe(k))}</b></span></label>
+      <div class="abrir-cx__corpo">
+        <div class="campo"><label>Dinheiro contado agora <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input class="input" inputmode="decimal" placeholder="0,00" data-contado="${k.id}"></div></div>
+        <div data-resultado="${k.id}">${blocoResultado(null, 0, "Conte o dinheiro e digite o valor.")}</div>
+        <div class="campo" data-motivo-campo="${k.id}" hidden><label>Motivo da diferença <span class="obrigatorio">*</span></label><input class="input" maxlength="200" data-motivo="${k.id}" placeholder="Ex.: o dono deixou mais troco"></div>
+        ${origens.length ? `
+        <div class="form-grade">
+          <div class="campo"><label>Troco que recebe agora <span class="fraco">(opcional)</span></label><div class="campo-moeda"><span>R$</span><input class="input" inputmode="decimal" placeholder="0,00" data-troco-valor="${k.id}"></div></div>
+          <div class="campo"><label>Sai de qual caixa</label><select class="input" data-troco-de="${k.id}">${opcoesCaixas(origens, origemPadrao)}</select></div>
+        </div>` : ""}
       </div>
-      <div class="campo"><label for="contadoBolsa">Contado na bolsa <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="contadoBolsa" class="input" inputmode="decimal" placeholder="0,00"></div></div>
-      <div id="resultadoBolsa">${blocoResultado(null, 0, "Conte o dinheiro da bolsa e digite o valor.")}</div>
-      <div class="campo"><label for="ficaBolsa">Fica na bolsa <span class="fraco">(troco para o próximo turno)</span></label><div class="campo-moeda"><span>R$</span><input id="ficaBolsa" class="input" inputmode="decimal" value="${campoC(b?.troco || 0)}"></div></div>
-      <div id="vaiGaveta"></div>
-    </div>
-    ${temCartao ? blocoMaquininha(esp, "bolsa", `Maquininha de ${nome.split(" ")[0]}`) : ""}
-    ${meus.some((m) => m.ajuste?.diferenca) ? `<p class="pequeno fraco">${icone("editar", "ic--sm")} ${tagsAjuste(totaisAjuste(meus.filter((m) => m.ajuste?.diferenca)))} O que deveria ter já conta o valor cobrado de verdade.</p>` : ""}
-    ${velha.pix ? `<p class="pequeno fraco">${icone("pix", "ic--sm")} Pix ${moeda(velha.pix)}: caiu direto na conta.</p>` : ""}
-    <div class="campo"><label for="obsBolsa">Motivo <span class="fraco">(obrigatório se não bater)</span></label><input id="obsBolsa" class="input" maxlength="300" placeholder="Ex.: troco errado no pedido #1004"></div>
+    </div>`;
+  janelaCaixa("Abrir caixas", `
+    <p class="suave pequeno">Marque os caixas que vão trabalhar agora. Cada um abre com o dinheiro que tem dentro. O troco sai de outro caixa (ex.: do cofre) e fica registrado de onde veio e para onde foi.</p>
+    <div class="pilha" style="gap:10px">${fechados.map(linha).join("")}</div>
     <p class="form-erro" id="erroCaixa" hidden></p>
-    <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} Conferir bolsa</button>`,
+    <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} Abrir</button>`,
   async (c) => {
     const erro = (t) => { $("#erroCaixa", c).textContent = t; $("#erroCaixa", c).hidden = false; return false; };
-    const contado = centCampo($("#contadoBolsa", c));
-    if (contado == null) return erro("Informe quanto dinheiro tem na bolsa.");
-    const fica = centCampo($("#ficaBolsa", c)) ?? 0;
-    if (fica > contado) return erro("Não dá para ficar na bolsa mais do que foi contado.");
-    const credito = temCartao ? valorCampo($("#bolsaCredito", c)) : 0;
-    const debito = temCartao ? valorCampo($("#bolsaDebito", c)) : 0;
-    if (temCartao && (credito == null || debito == null)) return erro("Digite o crédito e o débito do extrato da maquininha (pode ser 0,00).");
-    const obs = $("#obsBolsa", c).value.trim();
-    const bateu = contado === esperado && Math.abs(credito - esp.credito) < 0.005 && Math.abs(debito - esp.debito) < 0.005;
-    if (!bateu && !obs) return erro("Não bateu: escreva o motivo.");
-    try { await Fomito.acao("POST", `/caixa/${tipo}/fechar`, { nome, contado: contado / 100, credito, debito, obs, fica: fica / 100 }); }
-    catch (err) { return erro(err.message); }
-    toast(bateu ? `Bolsa de ${nome} bateu` : `Bolsa de ${nome} conferida com diferença`, "check");
-  },
-  (c) => {
-    const contado = centCampo($("#contadoBolsa", c));
-    $("#resultadoBolsa", c).innerHTML = blocoResultado(contado, esperado, "Conte o dinheiro da bolsa e digite o valor.");
-    const fica = centCampo($("#ficaBolsa", c)) ?? 0;
-    $("#vaiGaveta", c).innerHTML = contado == null ? "" : fica > contado ? `<div class="diferenca diferenca--falta"><span>Fica mais do que tem</span><strong>${reaisC(fica - contado)}</strong></div>`
-      : `<div class="troco-painel">${icone("dinheiro", "ic--sm")} Vai para a gaveta: <b>${reaisC(contado - fica)}</b></div>`;
-    if (temCartao) $("#bolsaDifCartao", c).innerHTML = diferencaMaquininha(c, esp, "bolsa");
-  });
-}
-
-function janelaAbrir() {
-  const n = novoCaixa();
-  const esperado = n.gaveta?.saldo || 0;
-  const equipe = (perfil) => Fomito.sessao.usuarios().filter((u) => u.perfil === perfil).map((u) => u.nome);
-  const motoboys = equipe("motoboy"), garcons = equipe("garcom");
-  const temNaBolsa = (tipo, nome) => bolsaNova(tipo, nome)?.saldo || 0;
-  /* Quem ficou com dinheiro na bolsa já vem marcado, com o valor que está nela */
-  const linha = (tipo, nome) => {
-    const tem = temNaBolsa(tipo, nome);
-    return `
-      <label class="garcom-linha">
-        <input type="checkbox" data-abrir-bolsa="${escAttr(`${tipo}|${nome}`)}" ${tem > 0 ? "checked" : ""}>
-        <span><span class="forte">${escDia(nome)}</span><br><span class="pequeno fraco">${tem ? `Tem ${reaisC(tem)} na bolsa` : "Bolsa vazia"}</span></span>
-        <div class="campo-moeda"><span>R$</span><input class="input" inputmode="decimal" data-troco="${escAttr(`${tipo}|${nome}`)}" data-tem="${tem}" value="${campoC(tem)}" aria-label="Troco de ${escAttr(nome)}" ${tem > 0 ? "" : "disabled"}></div>
-      </label>`;
-  };
-  janelaCaixa("Abrir caixa", `
-    <div class="abrir-bloco">
-      <span class="abrir-bloco__titulo">${icone("dinheiro", "ic--sm")} Gaveta do balcão</span>
-      <div class="conferencia"><div class="entre conferencia__total"><span>Deveria ter <span class="fraco pequeno">(o que ficou no último fechamento)</span></span><span class="num">${reaisC(esperado)}</span></div></div>
-      <div class="campo"><label for="contadoAbrir">Contado na gaveta <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="contadoAbrir" class="input" inputmode="decimal" placeholder="0,00"></div></div>
-      <div id="resultadoAbrir">${blocoResultado(null, 0, "Conte o dinheiro da gaveta e digite o valor.")}</div>
-      <div class="campo" id="motivoAbrirCampo" hidden><label for="motivoAbrir">Motivo da diferença <span class="obrigatorio">*</span></label><input id="motivoAbrir" class="input" maxlength="200" placeholder="Ex.: o dono deixou mais troco"></div>
-    </div>
-    ${motoboys.length ? `
-    <div class="abrir-bloco">
-      <span class="abrir-bloco__titulo">${icone("entrega", "ic--sm")} Bolsas dos motoboys</span>
-      <p class="suave pequeno">Marque quem sai para entregar hoje e o troco que leva. Se levar mais do que tem na bolsa, a diferença sai da gaveta. Só sai para entrega quem tiver a bolsa aberta.</p>
-      <div class="pilha" style="gap:8px">${motoboys.map((m) => linha("motoboy", m)).join("")}</div>
-    </div>` : ""}
-    ${garcons.length ? `
-    <div class="abrir-bloco">
-      <span class="abrir-bloco__titulo">${icone("mesa", "ic--sm")} Garçons com bolsa própria</span>
-      <p class="suave pequeno">Marque só quem anda com pochete e maquininha própria. Quem não for marcado recebe as mesas na gaveta.</p>
-      <div class="pilha" style="gap:8px">${garcons.map((g) => linha("garcom", g)).join("")}</div>
-    </div>` : ""}
-    <div id="daGavetaAbrir"></div>
-    <p class="form-erro" id="erroCaixa" hidden></p>
-    <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} Abrir caixa</button>`,
-  async (c) => {
-    const erro = (t) => { $("#erroCaixa", c).textContent = t; $("#erroCaixa", c).hidden = false; return false; };
-    const contado = centCampo($("#contadoAbrir", c));
-    if (contado == null) return erro("Informe quanto tem na gaveta (pode ser R$ 0,00).");
-    const motivo = $("#motivoAbrir", c).value.trim();
-    if (contado !== esperado && !motivo) return erro("O contado não bate com o que deveria ter: escreva o motivo.");
-    const motoboysAbrir = {}, garconsAbrir = {};
-    c.querySelectorAll("[data-abrir-bolsa]").forEach((x) => {
-      if (!x.checked) return;
-      const [tipo, ...nome] = x.dataset.abrirBolsa.split("|");
-      const v = formatoDinheiro(c.querySelector(`[data-troco="${CSS.escape(x.dataset.abrirBolsa)}"]`).value);
-      (tipo === "garcom" ? garconsAbrir : motoboysAbrir)[nome.join("|")] = v;
-    });
-    try { await Fomito.caixa.abrir({ contado: contado / 100, motivo, motoboys: motoboysAbrir, garcons: garconsAbrir }); } catch (err) { return erro(err.message); }
-    const qtd = Object.keys(motoboysAbrir).length + Object.keys(garconsAbrir).length;
-    toast(`Caixa aberto com ${reaisC(contado)} na gaveta${qtd ? ` e ${qtd} bolsa${qtd > 1 ? "s" : ""}` : ""}`, "dinheiro");
+    const lista = [];
+    for (const k of fechados) {
+      if (!$(`[data-abrir-id="${k.id}"]`, c).checked) continue;
+      const contado = centCampo($(`[data-contado="${k.id}"]`, c));
+      if (contado == null) return erro(`Informe quanto tem em ${k.nome} (pode ser R$ 0,00).`);
+      const motivo = $(`[data-motivo="${k.id}"]`, c).value.trim();
+      if (contado !== dinheiroDe(k) && !motivo) return erro(`${k.nome}: o contado não bate com o que deveria ter. Escreva o motivo.`);
+      const troco = centCampo($(`[data-troco-valor="${k.id}"]`, c)) || 0;
+      const de = Number($(`[data-troco-de="${k.id}"]`, c)?.value) || null;
+      if (troco > 0 && !de) return erro(`Escolha de qual caixa sai o troco de ${k.nome}.`);
+      lista.push({ id: k.id, contado: contado / 100, motivo, troco: troco > 0 ? { de, valor: troco / 100 } : null });
+    }
+    if (!lista.length) return erro("Marque pelo menos um caixa.");
+    try { await Fomito.caixa.abrir({ caixas: lista }); } catch (err) { return erro(err.message); }
+    toast(lista.length === 1 ? `${fechados.find((k) => k.id === lista[0].id).nome} aberto` : `${lista.length} caixas abertos`, "dinheiro");
   },
   (c, e) => {
-    const g = e?.target?.closest?.("[data-abrir-bolsa]");
-    if (g) {
-      const campo = c.querySelector(`[data-troco="${CSS.escape(g.dataset.abrirBolsa)}"]`);
-      campo.disabled = !g.checked;
+    const check = e?.target?.closest?.("[data-abrir-id]");
+    if (check) check.closest("[data-abrir-linha]").classList.toggle("abrir-cx--off", !check.checked);
+    for (const k of fechados) {
+      const contado = centCampo($(`[data-contado="${k.id}"]`, c));
+      $(`[data-resultado="${k.id}"]`, c).innerHTML = blocoResultado(contado, dinheiroDe(k), "Conte o dinheiro e digite o valor.");
+      $(`[data-motivo-campo="${k.id}"]`, c).hidden = contado == null || contado === dinheiroDe(k);
     }
-    const contado = centCampo($("#contadoAbrir", c));
-    $("#resultadoAbrir", c).innerHTML = blocoResultado(contado, esperado, "Conte o dinheiro da gaveta e digite o valor.");
-    $("#motivoAbrirCampo", c).hidden = contado == null || contado === esperado;
-    /* Quanto sai da gaveta para as bolsas */
-    let sai = 0;
-    c.querySelectorAll("[data-abrir-bolsa]").forEach((x) => {
-      if (!x.checked) return;
-      const campo = c.querySelector(`[data-troco="${CSS.escape(x.dataset.abrirBolsa)}"]`);
-      sai += Math.round(formatoDinheiro(campo.value) * 100) - Number(campo.dataset.tem);
-    });
-    $("#daGavetaAbrir", c).innerHTML = sai ? `<div class="troco-painel">${icone("dinheiro", "ic--sm")} ${sai > 0 ? `Sai ${reaisC(sai)} da gaveta para as bolsas` : `Volta ${reaisC(-sai)} das bolsas para a gaveta`}${contado != null ? `: a gaveta fica com ${reaisC(contado - sai)}.` : "."}</div>` : "";
-  });
+  }, { largura: 560 });
 }
 
-/* Levar ao cofre (sangria) e trazer troco (suprimento): repasse entre a gaveta e o cofre (o administrador pode escolher outro caixa) */
-async function janelaMovimento(tipo) {
-  const sangria = tipo === "sangria";
-  const gaveta = novoCaixa().gaveta || {};
-  let outros = [];
-  try { outros = (await Fomito.api("GET", "/financeiro/contas")).contas.filter((k) => k.ativo && !["gaveta", "bolsa"].includes(k.papel) && (ehAdmin || k.papel === "cofre")); } catch { /* o atendente pode não ver o cofre: usa o cofre mesmo */ }
-  const cofre = outros.find((k) => k.papel === "cofre");
-  const escolha = ehAdmin && outros.length > 1
-    ? `<div class="campo"><label for="contaMov">${sangria ? "Levar para" : "Trazer de"}</label><select id="contaMov" class="input">${outros.map((k) => `<option value="${k.id}" ${k === cofre ? "selected" : ""}>${escDia(k.nome)} · ${reaisC(k.saldo)}</option>`).join("")}</select></div>`
-    : "";
-  janelaCaixa(sangria ? "Levar ao cofre" : "Trazer troco", `
-    <p class="suave pequeno">${sangria ? `Dinheiro que sai da gaveta para guardar (sangria). Não é despesa: só muda de lugar. Agora deveria ter ${reaisC(gaveta.saldo)} na gaveta.` : `Dinheiro que vem do cofre para a gaveta, para dar troco (suprimento).${cofre ? ` O cofre tem ${reaisC(cofre.saldo)}.` : ""}`}</p>
-    ${escolha}
-    <div class="campo"><label for="valorMov">Valor <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="valorMov" class="input" inputmode="decimal" placeholder="0,00"></div></div>
-    <div class="campo"><label for="motivoMov">Descrição <span class="fraco">(opcional)</span></label><input id="motivoMov" class="input" maxlength="80" placeholder="${sangria ? "Ex.: guardar as notas grandes" : "Ex.: moedas para troco"}"></div>
+/** Passar dinheiro de um caixa para outro (troco, levar ao cofre, acerto): sempre com origem e destino */
+function janelaPassar(deId = null) {
+  const { caixas } = novoCaixa();
+  const lista = caixas.filter(caixaDisponivel);
+  if (lista.length < 2) return toast("Precisa de dois caixas abertos para passar dinheiro.", "info");
+  const de = lista.find((k) => k.id === Number(deId)) || lista.find((k) => k.papel === "cofre") || lista[0];
+  const para = lista.find((k) => k.id !== de.id && k.papel === "cofre") || lista.find((k) => k.id !== de.id);
+  const chave = crypto.randomUUID ? crypto.randomUUID() : `p${Date.now()}${Math.random()}`;
+  janelaCaixa("Passar dinheiro", `
+    <p class="suave pequeno">O dinheiro muda de lugar: sai de um caixa e entra no outro, juntos. Não é venda nem despesa. Ex.: troco do cofre para o caixa do motoboy, ou levar as notas grandes ao cofre.</p>
+    <div class="form-grade">
+      <div class="campo"><label for="passarDe">De <span class="obrigatorio">*</span></label><select id="passarDe" class="input">${opcoesCaixas(lista, de.id)}</select></div>
+      <div class="campo"><label for="passarPara">Para <span class="obrigatorio">*</span></label><select id="passarPara" class="input">${opcoesCaixas(lista, para.id, false)}</select></div>
+    </div>
+    <div class="campo"><label for="passarValor">Valor em dinheiro <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="passarValor" class="input" inputmode="decimal" placeholder="0,00"></div></div>
+    <div class="campo"><label for="passarDesc">Descrição <span class="fraco">(opcional)</span></label><input id="passarDesc" class="input" maxlength="120" placeholder="Ex.: troco para as entregas"></div>
     <p class="form-erro" id="erroCaixa" hidden></p>
-    <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} ${sangria ? "Levar ao cofre" : "Trazer troco"}</button>`,
+    <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} Passar dinheiro</button>`,
   async (c) => {
-    const valor = formatoDinheiro($("#valorMov", c).value);
     const erro = (t) => { $("#erroCaixa", c).textContent = t; $("#erroCaixa", c).hidden = false; return false; };
-    if (valor <= 0) return erro("Informe o valor.");
-    if (sangria && Math.round(valor * 100) > (gaveta.saldo || 0)) return erro(`Não há ${moeda(valor)} na gaveta (deveria ter ${reaisC(gaveta.saldo)}).`);
-    try { await Fomito.caixa.registrar({ tipo, ref: $("#motivoMov", c).value.trim(), valor, conta: $("#contaMov", c)?.value || null }); } catch (err) { return erro(err.message); }
-    toast(`${moeda(valor)} ${sangria ? "levados ao cofre" : "trazidos para a gaveta"}`, "dinheiro");
+    const valor = centCampo($("#passarValor", c));
+    if (!(valor > 0)) return erro("Informe o valor.");
+    const origem = caixaDoDia($("#passarDe", c).value), destino = caixaDoDia($("#passarPara", c).value);
+    if (origem.id === destino.id) return erro("Escolha caixas diferentes.");
+    if (valor > dinheiroDe(origem) && !origem.permiteNegativo) return erro(`${origem.nome} tem ${reaisC(dinheiroDe(origem))} em dinheiro.`);
+    try { await Fomito.acao("POST", "/financeiro/repasses", { origem: origem.id, destino: destino.id, valor, forma: "dinheiro", descricao: $("#passarDesc", c).value.trim(), chave }); }
+    catch (err) { return erro(err.message); }
+    toast(`${reaisC(valor)} passou de ${origem.nome} para ${destino.nome}`, "dinheiro");
   });
 }
 
-function janelaFechar() {
-  const cx = Fomito.caixa.aberto();
-  const r = Fomito.caixa.resumo(cx);
-  /* Antes de tudo (ajuste 78): nenhum pedido ou mesa sem encerrar. Pedido esquecido = dinheiro fora da conta */
-  if (janelaPendentesDoCaixa()) return;
-  /* Depois as bolsas: quem trabalhou com bolsa confere antes de fechar a gaveta */
-  const pendentes = novoCaixa().bolsas.filter(bolsaPendente);
-  if (pendentes.length) {
-    janelaCaixa("Fechar caixa", `
-      <div class="aviso aviso--bolsas">${icone("info", "ic--sm")}<span><b>Antes de fechar, confira ${pendentes.length > 1 ? "as bolsas" : "a bolsa"}.</b> O dinheiro de quem trabalhou com bolsa volta para a gaveta na conferência.</span></div>
-      <div class="pilha" style="gap:8px">${pendentes.map((b) => `<div class="pendente-linha"><span class="avatar-mini">${iniciaisCaixa(b.pessoa)}</span><div class="pilha" style="gap:0;flex:1;min-width:0"><span class="forte">${escDia(b.pessoa)}</span><span class="pequeno fraco">${b.tipo === "garcom" ? "Garçom" : "Motoboy"} · tem ${reaisC(b.saldo)} na bolsa</span></div><button class="btn btn--primario btn--sm" data-conferir-agora="${chaveBolsa(b.tipo, b.pessoa)}">Conferir</button></div>`).join("")}</div>
-      <button class="btn btn--primario btn--bloco" disabled>${icone("cadeado", "ic--sm")} Fechar caixa</button>`, () => false)
-      .addEventListener("click", (e) => {
-        const k = e.target.closest("[data-conferir-agora]");
-        if (!k) return;
-        e.target.closest(".sobreposicao").remove();
-        const [tipo, ...nome] = k.dataset.conferirAgora.split("|");
-        janelaConferirBolsa(tipo, nome.join("|"));
-      });
-    return;
-  }
-  const g = novoCaixa().gaveta || {};
-  const s = g.sessao || { abriuCom: 0, entrou: 0, saiu: 0 };
-  const esperado = g.saldo || 0;
-  const esp = r.cartoesEsperado;
+/**
+ * Fechar UM caixa: conta o dinheiro (deveria ter: abriu com + entrou − saiu), confere o cartão com o
+ * extrato da maquininha, diz para onde vão o cartão e o Pix e, se quiser, tira dinheiro para outro caixa.
+ * O último caixa a fechar fecha o dia (antes: nenhum pedido nem mesa aberta).
+ */
+function janelaFechar(id = null) {
+  const { caixas } = novoCaixa();
+  const abertos = caixas.filter((k) => k.controlaSessao && k.aberto);
+  if (id == null && abertos.length === 1) id = abertos[0].id;
+  if (id == null) { abrirSecao("caixa"); return toast("Escolha qual caixa fechar.", "info"); }
+  const k = abertos.find((x) => x.id === Number(id));
+  if (!k) return toast("Esse caixa já está fechado.", "info");
+  const ultimo = abertos.length === 1;
+  if (ultimo && janelaPendentesDoCaixa()) return;
+  const s = k.sessao;
+  const esperado = dinheiroDe(k);
+  const esp = { credito: (s.credito || 0) / 100, debito: (s.debito || 0) / 100 };
   const temCartao = esp.credito + esp.debito > 0;
+  const temOutros = (k.saldos?.cartao || 0) + (k.saldos?.pix || 0) > 0;
+  const destinos = caixas.filter((x) => x.id !== k.id && caixaDisponivel(x));
+  const sempre = caixas.filter((x) => x.id !== k.id && !x.controlaSessao);
+  const levarPadrao = (destinos.find((x) => x.papel === "cofre") || sempre[0] || destinos[0])?.id;
+  const cx = Fomito.caixa.aberto();
   const turno = Fomito.turno.situacao();
-  const titulo = cx.dias?.length > 1 ? `Fechar caixa · ${cx.dias.length} dias juntos` : turno.caixa === "atrasado" ? `Fechar o caixa de ${turno.diaDoCaixa.replace(/^ontem \((.*)\)$/, "ontem")}` : "Fechar caixa";
-  janelaCaixa(titulo, `
-    ${cx.dias?.length > 1 ? `<div class="aviso aviso--convenio">${icone("info", "ic--sm")}<span>Este caixa junta os dias <b>${diasDoCaixa(cx)}</b> e fecha os dois de uma vez.</span></div>` : ""}
-    ${turno.caixa === "atrasado" ? `<div class="aviso">${icone("info", "ic--sm")}<span>Este caixa é de <b>${turno.diaDoCaixa}</b>. Depois de fechar, abra o caixa de hoje para aceitar os pedidos.</span></div>` : ""}
+  janelaCaixa(`Fechar ${escDia(k.nome)}`, `
+    ${ultimo ? `<div class="aviso aviso--convenio">${icone("info", "ic--sm")}<span>É o último caixa aberto: ao fechar, ${cx?.dias?.length > 1 ? `fecham também os dias <b>${diasDoCaixa(cx)}</b>` : "o dia da loja fecha"}.</span></div>` : ""}
+    ${ultimo && turno.caixa === "atrasado" ? `<div class="aviso">${icone("info", "ic--sm")}<span>Este dia é de <b>${turno.diaDoCaixa}</b>. Depois de fechar, abra os caixas de hoje para aceitar os pedidos.</span></div>` : ""}
     <div class="conferir-bloco">
-      <span class="conferir-bloco__titulo">${icone("dinheiro", "ic--sm")} Dinheiro na gaveta</span>
+      <span class="conferir-bloco__titulo">${icone("dinheiro", "ic--sm")} Dinheiro em ${escDia(k.nome)}</span>
       <div class="conferencia">
         <div class="entre"><span>Abriu com</span><span class="num">${reaisC(s.abriuCom)}</span></div>
         <div class="entre"><span>+ Entrou</span><span class="num">${reaisC(s.entrou)}</span></div>
         <div class="entre"><span>− Saiu</span><span class="num valor-saida">${reaisC(s.saiu)}</span></div>
         <div class="entre conferencia__total"><span>Deveria ter</span><span class="num">${reaisC(esperado)}</span></div>
       </div>
-      <div class="campo"><label for="contado">Contado na gaveta <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="contado" class="input" inputmode="decimal" placeholder="0,00"></div></div>
+      <div class="campo"><label for="contado">Dinheiro contado <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="contado" class="input" inputmode="decimal" placeholder="0,00"></div></div>
       ${blocoCedulas()}
-      <div id="diferencaCaixa">${blocoResultado(null, 0, "Conte o dinheiro da gaveta e digite o valor.")}</div>
+      <div id="diferencaCaixa">${blocoResultado(null, 0, "Conte o dinheiro e digite o valor.")}</div>
     </div>
-    ${temCartao ? blocoMaquininha(esp, "caixa", "Maquininha do caixa") : `<p class="pequeno fraco">${icone("cartao", "ic--sm")} Nenhum cartão na maquininha do caixa hoje.</p>`}
+    ${temCartao ? blocoMaquininha(esp, "caixa", "Cartão (extrato da maquininha)") : `<p class="pequeno fraco">${icone("cartao", "ic--sm")} Nenhum cartão neste caixa desde que abriu.</p>`}
+    ${s.pix ? `<p class="pequeno fraco">${icone("pix", "ic--sm")} Pix ${reaisC(s.pix)}: só registro (caiu direto na conta).</p>` : ""}
+    ${temOutros && sempre.length ? `
+    <div class="campo"><label for="outrosPara">O cartão e o Pix (${reaisC((k.saldos?.cartao || 0) + (k.saldos?.pix || 0))}) vão para</label>
+      <select id="outrosPara" class="input"><option value="">Ficam em ${escDia(k.nome)}</option>${opcoesCaixas(sempre, k.destinoOutros, false)}</select></div>` : ""}
     <div class="campo"><label for="obsCaixa">Motivo <span class="fraco">(obrigatório se algo não bater)</span></label><input id="obsCaixa" class="input" maxlength="300" placeholder="Ex.: troco errado na mesa 5"></div>
+    ${destinos.length ? `
     <div class="conferir-bloco">
-      <span class="conferir-bloco__titulo">${icone("cadeado", "ic--sm")} Levar ao cofre agora <span class="fraco pequeno">(opcional)</span></span>
-      <div class="campo"><label for="levarCofre">Quanto vai para o cofre</label><div class="campo-moeda"><span>R$</span><input id="levarCofre" class="input" inputmode="decimal" placeholder="0,00"></div></div>
-      <div id="ficaGaveta" class="pequeno fraco">O que ficar na gaveta é o troco de amanhã: a próxima abertura já começa com esse valor.</div>
-    </div>
+      <span class="conferir-bloco__titulo">${icone("seta", "ic--sm")} Tirar dinheiro agora <span class="fraco pequeno">(opcional)</span></span>
+      <div class="form-grade">
+        <div class="campo"><label for="levarValor">Quanto</label><div class="campo-moeda"><span>R$</span><input id="levarValor" class="input" inputmode="decimal" placeholder="0,00"></div></div>
+        <div class="campo"><label for="levarPara">Vai para</label><select id="levarPara" class="input">${opcoesCaixas(destinos, levarPadrao, false)}</select></div>
+      </div>
+      <div id="ficaCaixa" class="pequeno fraco">O que ficar no caixa é o troco da próxima abertura.</div>
+    </div>` : ""}
     <p class="form-erro" id="erroCaixa" hidden></p>
-    <button class="btn btn--primario btn--bloco" data-ok>${icone("cadeado", "ic--sm")} Fechar caixa</button>`,
+    <button class="btn btn--primario btn--bloco" data-ok>${icone("cadeado", "ic--sm")} Fechar ${escDia(k.nome)}</button>`,
   async (c) => {
     const erro = (t) => { $("#erroCaixa", c).textContent = t; $("#erroCaixa", c).hidden = false; return false; };
     const contado = centCampo($("#contado", c));
-    if (contado == null) return erro("Informe quanto dinheiro tem na gaveta.");
+    if (contado == null) return erro("Informe quanto dinheiro tem no caixa.");
     const notas = lerCedulas(c);
     if (notas && notas.soma !== contado) return erro(`A contagem das cédulas dá ${reaisC(notas.soma)}, mas o contado é ${reaisC(contado)}.`);
     const credito = temCartao ? valorCampo($("#caixaCredito", c)) : 0;
     const debito = temCartao ? valorCampo($("#caixaDebito", c)) : 0;
     if (temCartao && (credito == null || debito == null)) return erro("Digite o crédito e o débito do extrato da maquininha (pode ser 0,00).");
-    const levar = centCampo($("#levarCofre", c)) || 0;
-    if (levar > contado) return erro("Não dá para levar ao cofre mais do que tem na gaveta.");
+    const levar = centCampo($("#levarValor", c)) || 0;
+    if (levar > contado) return erro("Não dá para tirar mais do que tem no caixa.");
     const obs = $("#obsCaixa", c).value.trim();
     const bateu = contado === esperado && Math.abs(credito - esp.credito) < 0.005 && Math.abs(debito - esp.debito) < 0.005;
     if (!bateu && !obs) return erro("Algo não bateu: escreva o motivo.");
-    try { await Fomito.caixa.fechar({ contado: contado / 100, credito, debito, obs, cedulas: notas?.lista || null, levarCofre: levar / 100 }); } catch (err) { return erro(err.message); }
-    toast(contado === esperado ? "Caixa fechado. Bateu!" : `Caixa fechado: ${contado < esperado ? "faltou" : "sobrou"} ${reaisC(Math.abs(contado - esperado))}`, "cadeado");
-    setTimeout(oferecerContagem, 400); // estoque: contagem opcional no fechamento (ajuste 80)
+    const corpo = { caixa: k.id, contado: contado / 100, credito, debito, obs, cedulas: notas?.lista || null, levar: levar ? { destino: Number($("#levarPara", c).value), valor: levar / 100 } : null };
+    if ($("#outrosPara", c)) corpo.outrosPara = Number($("#outrosPara", c).value) || null;
+    let r;
+    try { r = await Fomito.caixa.fechar(corpo); } catch (err) { return erro(err.message); }
+    toast(`${k.nome} fechado${contado === esperado ? ". Bateu!" : `: ${contado < esperado ? "faltou" : "sobrou"} ${reaisC(Math.abs(contado - esperado))}`}${r?.fechouDia ? " · dia fechado" : ""}`, "cadeado");
+    if (r?.fechouDia) setTimeout(oferecerContagem, 400); // estoque: contagem opcional no fim do dia (ajuste 80)
   },
   (c, e) => {
     /* Contou por cédula: o total vai para o contado */
@@ -1225,20 +1190,20 @@ function janelaFechar() {
       if (notas) $("#contado", c).value = campoC(notas.soma);
     }
     const contado = centCampo($("#contado", c));
-    $("#diferencaCaixa", c).innerHTML = blocoResultado(contado, esperado, "Conte o dinheiro da gaveta e digite o valor.");
+    $("#diferencaCaixa", c).innerHTML = blocoResultado(contado, esperado, "Conte o dinheiro e digite o valor.");
     if (temCartao) $("#caixaDifCartao", c).innerHTML = diferencaMaquininha(c, esp, "caixa");
-    const levar = centCampo($("#levarCofre", c)) || 0;
-    if (contado != null) $("#ficaGaveta", c).innerHTML = levar > contado ? `<span class="valor-saida">Não dá para levar mais do que tem na gaveta.</span>` : `Fica na gaveta para o troco de amanhã: <b>${reaisC(contado - levar)}</b>.`;
+    const levar = centCampo($("#levarValor", c)) || 0;
+    if (contado != null && $("#ficaCaixa", c)) $("#ficaCaixa", c).innerHTML = levar > contado ? `<span class="valor-saida">Não dá para tirar mais do que tem no caixa.</span>` : `Fica em ${escDia(k.nome)} para a próxima abertura: <b>${reaisC(contado - levar)}</b>.`;
     $("#erroCaixa", c).hidden = true;
-  });
+  }, { largura: 480 });
 }
 
 /* ---------- 2. JANELAS ---------- */
-function janelaCaixa(titulo, conteudo, aoConfirmar, aoDigitar) {
+function janelaCaixa(titulo, conteudo, aoConfirmar, aoDigitar, { largura = 440 } = {}) {
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--centro";
   camada.innerHTML = `
-    <div class="folha" style="max-width:440px;display:flex;flex-direction:column;gap:16px">
+    <div class="folha" style="max-width:${largura}px;display:flex;flex-direction:column;gap:16px;max-height:92dvh;overflow-y:auto">
       <div class="folha__topo"><h2>${titulo}</h2><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
       ${conteudo}
     </div>`;
@@ -1259,7 +1224,12 @@ function janelaCaixa(titulo, conteudo, aoConfirmar, aoDigitar) {
 function janelaCorrigir(id) {
   const m = Fomito.caixa.aberto().movimentos.find((x) => x.id === id);
   const venda = !["sangria", "suprimento"].includes(m.tipo);
-  const r = { forma: m.forma, valor: m.valor, recebido: m.recebido ?? (m.forma === "dinheiro" ? m.valor : "") };
+  const r = { forma: m.forma, valor: m.valor, recebido: m.recebido ?? (m.forma === "dinheiro" ? m.valor : ""), caixa: null };
+  /* Entrou no caixa errado (ex.: era a maquininha do colega)? Troca aqui. Começa no caixa em que entrou. */
+  const CR = Fomito.caixasReceber;
+  const comCaixa = venda && m.forma !== "convenio";
+  r.caixa = CR.acertar(m.caixa, r.forma, m.por);
+  const blocoCaixa = () => (comCaixa ? CR.html(r.forma, m.por, r.caixa) : "");
   const texto = (n) => (n === "" || n == null ? "" : Number(n).toFixed(2).replace(".", ","));
   const nomes = Fomito.caixa.FORMAS;
 
@@ -1279,11 +1249,12 @@ function janelaCorrigir(id) {
   const camada = janelaCaixa(venda ? "Corrigir pagamento" : "Corrigir valor", `
     <div class="conferencia">
       <div class="forte">${m.ref}</div>
-      <div class="pequeno suave">Lançado por ${m.por} às ${horaCaixa(m.hora)} · ${venda ? `${nomes[m.forma]} ${moeda(m.valor)}${m.recebido ? `, cliente deu ${moeda(m.recebido)}` : ""}` : moeda(m.valor)}</div>
+      <div class="pequeno suave">Lançado por ${m.por} às ${horaCaixa(m.hora)}${m.caixaNome ? ` · entrou em ${escDia(m.caixaNome)}` : ""} · ${venda ? `${nomes[m.forma]} ${moeda(m.valor)}${m.recebido ? `, cliente deu ${moeda(m.recebido)}` : ""}` : moeda(m.valor)}</div>
     </div>
     <div id="corrForma">${blocoForma()}</div>
     <div class="campo"><label for="corrValor">Valor ${venda ? "do pagamento" : ""} <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="corrValor" class="input" inputmode="decimal" value="${texto(r.valor)}"></div></div>
     <div id="corrDinheiro">${blocoTroco()}</div>
+    <div id="corrCaixa">${blocoCaixa()}</div>
     <div class="campo"><label for="corrMotivo">Motivo da correção <span class="obrigatorio">*</span></label><input id="corrMotivo" class="input" placeholder="Ex.: o motoboy marcou cartão, mas o cliente pagou no Pix"></div>
     ${m.correcoes?.length ? `<div class="historico-corr"><span class="rotulo">Correções anteriores</span>${m.correcoes.map((c) => `<div class="pequeno"><b>${horaCaixa(c.em)} · ${c.por}:</b> ${mudancas(c).join(" · ")}<div class="fraco">“${c.motivo}”</div></div>`).join("")}</div>` : ""}
     <div class="aviso">${icone("cadeado", "ic--sm")}<span>A correção fica registrada com o seu nome, a hora e o motivo. O valor original não é apagado.</span></div>
@@ -1296,6 +1267,11 @@ function janelaCorrigir(id) {
     const novo = { valor };
     if (venda) {
       novo.forma = r.forma;
+      if (comCaixa) {
+        const semCaixa = CR.problema(r.forma, r.caixa, m.por);
+        if (semCaixa) return erro(semCaixa);
+        novo.caixa = r.caixa;
+      }
       if (r.forma === "dinheiro") {
         if (r.recebido === "") return erro("Informe quanto o cliente deu em dinheiro.");
         const deu = formatoDinheiro(r.recebido);
@@ -1317,9 +1293,13 @@ function janelaCorrigir(id) {
     if (foco === "corrRecebido") { const i = $("#corrRecebido", c); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
   });
   camada.addEventListener("click", (e) => {
+    const cx = e.target.closest("[data-caixa-receber]");
+    if (cx) { r.caixa = Number(cx.dataset.caixaReceber); $("#corrCaixa", camada).innerHTML = blocoCaixa(); return; }
     const f = e.target.closest("[data-forma-corr]");
     if (!f) return;
     r.forma = f.dataset.formaCorr;
+    r.caixa = CR.acertar(r.caixa, r.forma, m.por);
+    $("#corrCaixa", camada).innerHTML = blocoCaixa();
     if (r.forma === "dinheiro" && r.recebido === "") r.recebido = formatoDinheiro(r.valor);
     $("#corrForma", camada).innerHTML = blocoForma();
     $("#corrDinheiro", camada).innerHTML = blocoTroco();
@@ -1410,12 +1390,12 @@ document.addEventListener("click", (e) => {
   const verComanda = e.target.closest("[data-ver-comanda]");
   if (verComanda) return abrirComandaFechada(Number(verComanda.dataset.verComanda));
   if (e.target.closest("[data-abrir-caixa]")) return janelaAbrir();
-  if (e.target.closest("[data-fechar-caixa]")) return janelaFechar();
-  /* data-troco-bolsa / data-conferir-bolsa = "motoboy|Nome" ou "garcom|Nome" */
-  const troco = e.target.closest("[data-troco-bolsa]");
-  if (troco) { const [tipo, ...n] = troco.dataset.trocoBolsa.split("|"); return janelaTrocoBolsa(tipo, n.join("|")); }
-  const bolsa = e.target.closest("[data-conferir-bolsa]");
-  if (bolsa) { const [tipo, ...n] = bolsa.dataset.conferirBolsa.split("|"); return janelaConferirBolsa(tipo, n.join("|")); }
+  const abrirUm = e.target.closest("[data-abrir-um]");
+  if (abrirUm) return janelaAbrir(Number(abrirUm.dataset.abrirUm));
+  const fecharUm = e.target.closest("[data-fechar-um]");
+  if (fecharUm) return janelaFechar(Number(fecharUm.dataset.fecharUm));
+  const passar = e.target.closest("[data-passar-de]");
+  if (passar) return janelaPassar(passar.dataset.passarDe ? Number(passar.dataset.passarDe) : null);
   const redividir = e.target.closest("[data-redividir]");
   if (redividir) return janelaRedividir(Number(redividir.dataset.redividir));
   const corrigir = e.target.closest("[data-corrigir]");
@@ -1427,8 +1407,6 @@ document.addEventListener("click", (e) => {
   if (e.target.closest("[data-ver-movimentacoes]")) return verMovimentacoesDoDia();
   const desfazer = e.target.closest("[data-desfazer-rapida]");
   if (desfazer) return janelaDesfazerRapida(desfazer.dataset.desfazerRapida);
-  const mov = e.target.closest("[data-movimento]");
-  if (mov) janelaMovimento(mov.dataset.movimento);
 });
 
 /* Lembra quais cartões de movimentação estão abertos (a tela se atualiza sozinha) */

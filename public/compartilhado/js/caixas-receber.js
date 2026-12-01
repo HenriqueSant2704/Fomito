@@ -14,7 +14,9 @@
    para o caixa do garçom e o cartão entra lá, sem deixar diferença em nenhum dos dois.
 
    O servidor (src/caixa/ponte.js) usa esta MESMA regra quando o caixa não vem
-   escolhido (ex.: tela antiga aberta no celular).
+   escolhido (ex.: tela antiga aberta no celular). Nas telas: html() desenha a
+   escolha "Entra no caixa" (botões data-caixa-receber) e acertar() mantém a
+   escolha certa quando a forma muda.
    ========================================================================== */
 (function (raiz) {
   /** crédito e débito são "cartão"; vale e app ficam de fora (não são recebimento da loja) */
@@ -36,7 +38,62 @@
   /** O caixa que já vem marcado (ou null: nenhum caixa aberto recebe essa forma) */
   const padrao = (lista, forma, pessoa) => opcoes(lista, forma, pessoa)[0] || null;
 
-  const api = { grupo, NOMES, opcoes, padrao, ehDe };
+  /* ---------- Na tela (painel, garçom, motoboy) ---------- */
+  const esc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+  /** Os caixas que podem receber agora (vêm do servidor em Fomito.estado.caixa.receber) */
+  const agora = () => (typeof Fomito !== "undefined" && Fomito.estado?.caixa?.receber) || [];
+  /** O caixa escolhido continua valendo para essa forma? Se não, volta para o que já vem marcado. */
+  function acertar(escolhido, forma, pessoa, lista = agora()) {
+    const ops = opcoes(lista, forma, pessoa);
+    return ops.some((k) => k.id === Number(escolhido)) ? Number(escolhido) : ops[0]?.id ?? null;
+  }
+  /** "Entra no caixa": um botão por caixa que aceita a forma (o da pessoa primeiro). Sem forma de recebimento: vazio. */
+  function html(forma, pessoa, escolhido, lista = agora()) {
+    const g = grupo(forma);
+    if (!g) return "";
+    const ops = opcoes(lista, forma, pessoa);
+    if (!ops.length) return `<div class="aviso aviso--erro caixa-receber__nenhum"><span>Nenhum caixa aberto recebe ${NOMES[g]}. Abra um caixa que receba ${NOMES[g]} no Caixa do dia.</span></div>`;
+    const sub = (k) => (ehDe(k, pessoa) ? "seu caixa" : !(k.usuarios || []).length ? "de todos" : `de ${esc((k.usuarios || []).join(", "))}`);
+    return `
+      <div class="campo caixa-receber"><span class="rotulo-campo">Entra no caixa</span>
+        <div class="caixa-receber__lista">${ops.map((k) => `<button type="button" class="opcao caixa-receber__op ${k.id === Number(escolhido) ? "ativa" : ""}" data-caixa-receber="${k.id}"><span class="opcao__radio"></span><span class="opcao__texto"><span class="opcao__titulo pequeno">${esc(k.nome)}</span><span class="opcao__sub">${sub(k)}</span></span></button>`).join("")}</div>
+        ${ops.length > 1 ? `<span class="pequeno fraco">Recebeu na maquininha de outra pessoa? Escolha o caixa dela.</span>` : ""}
+      </div>`;
+  }
+  /** O problema para confirmar (ou null) */
+  function problema(forma, escolhido, pessoa, lista = agora()) {
+    const g = grupo(forma);
+    if (!g) return null;
+    if (!opcoes(lista, forma, pessoa).length) return `Nenhum caixa aberto recebe ${NOMES[g]}.`;
+    if (!escolhido) return "Escolha em qual caixa entra.";
+    return null;
+  }
+
+  /** "Seus caixas" no celular do garçom e do motoboy: cada caixa da pessoa com o que tem agora (centavos) */
+  function htmlMeus(meus) {
+    const m = (c) => Fomito.moeda((Number(c) || 0) / 100);
+    if (!(meus || []).length) return "";
+    return `
+      <section class="meus-caixas">
+        <span class="rotulo">${meus.length > 1 ? "Seus caixas" : "Seu caixa"}</span>
+        ${meus.map((k) => {
+          const s = k.saldos || {};
+          const cartao = k.sessao ? (k.sessao.credito || 0) + (k.sessao.debito || 0) : s.cartao || 0;
+          return `
+          <div class="meus-caixas__item">
+            <div class="entre"><span class="forte">${esc(k.nome)}</span><span class="tag tag--${k.aberto ? "verde" : "cinza"}">${k.aberto ? "Aberto" : "Fechado"}</span></div>
+            <div class="meus-caixas__numeros">
+              <div><span class="pequeno suave">Dinheiro</span><strong class="num">${m(s.dinheiro ?? k.saldo)}</strong></div>
+              <div><span class="pequeno suave">Cartão</span><strong class="num">${m(cartao)}</strong></div>
+              <div><span class="pequeno suave">Pix</span><strong class="num">${m(k.sessao ? k.sessao.pix : s.pix)}</strong></div>
+            </div>
+            ${k.aberto ? `<span class="pequeno fraco">${k.abreEFecha ? "Confira no Caixa do painel quando fechar." : "Fica sempre aberto."}${k.sessao?.vendas ? ` ${k.sessao.vendas} ${k.sessao.vendas === 1 ? "recebimento" : "recebimentos"} desde que abriu.` : ""}</span>` : `<span class="pequeno fraco">Peça ao responsável para abrir no Caixa do painel. Enquanto isso, escolha outro caixa ao receber.</span>`}
+          </div>`;
+        }).join("")}
+      </section>`;
+  }
+
+  const api = { grupo, NOMES, opcoes, padrao, ehDe, agora, acertar, html, problema, htmlMeus };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else { raiz.Fomito = raiz.Fomito || {}; raiz.Fomito.caixasReceber = api; }
 })(typeof window !== "undefined" ? window : globalThis);

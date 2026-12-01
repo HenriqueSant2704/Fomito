@@ -1211,6 +1211,32 @@ button.tag { cursor: pointer; }
 .kpis--gaveta { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .caixa-dia-linha { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; padding: 2px 4px; color: var(--texto-suave); }
 .caixa-dia-linha > span { display: inline-flex; align-items: center; gap: 6px; }
+/* Caixas do restaurante: um cartão por caixa, cada um abre e fecha sozinho */
+.caixa-cxs { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.caixa-cxs--sempre { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.caixa-cx { padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
+.caixa-cx > .pequeno { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.caixa-cx__topo { display: flex; align-items: center; gap: 12px; }
+.caixa-cx__icone { width: 36px; height: 36px; border-radius: var(--raio-md); display: grid; place-items: center; flex: none; background: var(--superficie-2); color: var(--texto-suave); }
+.caixa-cx--aberto { border-color: var(--verde-escuro); box-shadow: inset 3px 0 0 var(--verde-escuro); }
+.caixa-cx--aberto .caixa-cx__icone { background: var(--verde-claro); color: var(--verde-escuro); }
+.caixa-cx--sempre .caixa-cx__icone { background: var(--roxo-claro); color: var(--roxo); }
+.caixa-cx__saldo { font-size: 20px; }
+.caixa-cx__contas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.35fr); gap: 8px; }
+.caixa-cx__contas > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.caixa-cx__contas b { font-size: 15px; }
+.caixa-cx__deveria { background: var(--roxo-claro); border-radius: var(--raio-sm); padding: 4px 8px; margin: -4px 0; }
+.caixa-cx__deveria b { color: var(--roxo); font-size: 16px; white-space: nowrap; }
+.caixa-cx__contas span { white-space: nowrap; }
+.caixa-cx__acoes { gap: 8px; margin-top: auto; justify-content: flex-end; flex-wrap: wrap; }
+.abrir-cx { border: 1px solid var(--borda); border-radius: var(--raio-md); overflow: hidden; }
+.abrir-cx__topo { display: flex; align-items: center; gap: 12px; padding: 12px 14px; cursor: pointer; background: var(--superficie-2); }
+.abrir-cx__topo input { accent-color: var(--roxo); width: 18px; height: 18px; flex: none; }
+.abrir-cx__corpo { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; }
+.abrir-cx__corpo .campo { margin: 0; }
+.abrir-cx--off .abrir-cx__corpo { display: none; }
+.abrir-cx--off .abrir-cx__topo { background: var(--superficie); opacity: .75; }
+@media (max-width: 560px) { .caixa-cx__contas { grid-template-columns: repeat(2, 1fr); } }
 .btn--duas-linhas span { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.1; }
 .btn--duas-linhas small { font-size: 10.5px; font-weight: 500; color: var(--texto-fraco); }
 
@@ -1465,3 +1491,4 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 @media (max-width: 760px) { .fech-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 [data-fech-resultado-area] { display: flex; flex-direction: column; gap: 20px; }
 .fech-dia .num { white-space: nowrap; }
+.fech-caixa { display: flex; flex-direction: column; gap: 2px; min-width: 130px; }

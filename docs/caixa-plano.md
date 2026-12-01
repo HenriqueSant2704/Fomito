@@ -149,3 +149,12 @@ Cada lugar que guarda dinheiro é um **caixa com saldo próprio** (gaveta, cofre
 
 - Servidor: `GET /api/caixa/fechamentos?periodo=7dias|30dias|mes|mes_anterior|personalizado&de=&ate=` (padrão 30 dias, sem a lista de movimentos) e `GET /api/financeiro/sessoes` aceita o mesmo período (dia da loja). `periodo()` ganhou `7dias` e `30dias`. Teste: `test/fechamentos-lista.test.js`.
 - Tela (`public/painel/fechamentos.js`, seção 6): filtros no padrão de Movimentações (período; resultado Bateu / Com diferença / Faltou / Sobrou; onde conferiu gaveta / maquininha / bolsas; quem fechou; bolsa de; dia da semana; diferença a partir de R$; ordenar; buscar; marcas: correção de pagamento, revisado, observação, desconto, maquininha não conferida, dias juntos, mês travado). Números do topo (fechamentos, vendido, faltas e sobras clicáveis, resultado), lista uma linha por dia com faixa vermelha (faltou) ou amarela (sobrou), meses separados, CSV da lista filtrada. Trava do mês foi para o fim da página. O filtro fica lembrado por pessoa no navegador.
+
+## Caixas do restaurante (01/12, pedido do Miguel, só no Teste)
+
+- **Cadastro** (Caixa › Caixas e contas): o restaurante cria, edita e exclui os caixas. Loja nova começa com "Caixa 1" e "Cofre". Cada caixa diz o que recebe (dinheiro, cartão, Pix), quem usa (pessoas da equipe), para onde vai o cartão/Pix no fechamento, se abre e fecha e se o atendente vê. Excluir caixa com movimento = desativar (dá para reativar).
+- **Abrir e fechar cada caixa** (Caixa › Caixa do dia): um cartão por caixa. "Abrir caixas" abre um ou vários, cada um com o valor contado e troco com origem (ex.: do Cofre). Fechar é por caixa: conta o dinheiro, confere a maquininha, leva a sobra para um destino escolhido. "Passar dinheiro" entre caixas sempre com origem e destino. O dia da loja abre com o primeiro caixa aberto e fecha quando o último fecha. Bolsas e fechamento conjunto saíram.
+- **Fechamentos**: uma linha por fechamento de caixa, com filtro por caixa (além dos filtros de antes). A página do dia lista cada caixa.
+- **Escolher o caixa ao receber**: balcão (venda rápida, pagamento de pedido, convênio, retirada), garçom (fechar conta, cada pagamento) e motoboy (finalizar entrega) escolhem em qual caixa entra. Vem marcado o caixa da pessoa; senão um caixa sem dono; senão o primeiro. Regra em `public/compartilhado/js/caixas-receber.js` (servidor e navegador). Garçom e motoboy veem "Seu caixa" com dinheiro, cartão e Pix.
+- Corrigir pagamento também troca o caixa.
+- Prints: `/mnt/project-files/caixas-restaurante/`.
