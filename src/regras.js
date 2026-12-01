@@ -12,10 +12,21 @@ function adicionaisDo(cardapio, p) {
 }
 
 /**
+ * Escolha incluída no preço (ex.: jantinha com direito a 1 espeto): os produtos da categoria
+ * p.escolha.cat, menos os que o dono tirou (p.escolha.fora) e os esgotados. Igual ao Fomito.opcoesEscolha.
+ */
+function opcoesEscolha(cardapio, p) {
+  const e = p.escolha;
+  if (!e || !e.cat) return [];
+  const fora = e.fora || [];
+  return cardapio.produtos.filter((x) => x.cat === e.cat && x.id !== p.id && !x.esgotado && !fora.includes(x.id));
+}
+
+/**
  * Monta um item com o preço do cardápio de agora (o que o cliente mandou só diz o quê e quanto).
  * Guarda o nome e o preço no item: se o produto mudar depois, o pedido antigo continua certo.
  */
-function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [] }) {
+function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [], escolha = null }) {
   const p = cardapio.produtos.find((x) => x.id === Number(id));
   if (!p) falhar(400, 'Um dos produtos não está mais no cardápio. Atualize a página.');
   if (p.esgotado) falhar(409, `${p.nome} acabou de esgotar. Tire da sacola para continuar.`);
@@ -31,8 +42,16 @@ function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [] }) {
      (não sai do estoque e aparece no "Remover" do pedido e da notinha). A observação fica como ele escreveu. */
   const pediu = [...(Array.isArray(sem) ? sem : []), ...tiradosDaObs(obs, podeTirar)];
   const tirados = podeTirar.filter((x) => pediu.includes(x));
-  const obsFinal = [tirados.map((x) => `SEM ${x.toLowerCase()}`).join(', '), texto(obs, 140)].filter(Boolean).join(' · ');
-  return { id: p.id, qtd: q, extras: escolhidos, obs: obsFinal, ...(tirados.length ? { sem: tirados } : {}), preco, nome: p.nome };
+  /* Escolha incluída: obrigatória quando o produto tem; vira "INCLUSO Espeto de Frango" na observação,
+     logo depois do SEM, para aparecer no painel, no garçom e na notinha da cozinha */
+  const podeEscolher = opcoesEscolha(cardapio, p);
+  let incluso = null;
+  if (podeEscolher.length) {
+    incluso = podeEscolher.find((x) => x.id === Number(escolha));
+    if (!incluso) falhar(400, `${p.nome}: ${String(p.escolha.titulo || 'escolha uma opção').replace(/^./, (c) => c.toLowerCase())}.`);
+  }
+  const obsFinal = [tirados.map((x) => `SEM ${x.toLowerCase()}`).join(', '), incluso ? `INCLUSO ${incluso.nome}` : '', texto(obs, 140)].filter(Boolean).join(' · ');
+  return { id: p.id, qtd: q, extras: escolhidos, obs: obsFinal, ...(tirados.length ? { sem: tirados } : {}), ...(incluso ? { escolha: incluso.id } : {}), preco, nome: p.nome };
 }
 
 function montarItens(cardapio, itens) {
@@ -95,4 +114,4 @@ function conferirAjuste(total, ajuste, por) {
 /** O que o movimento do caixa guarda do ajuste (sem repetir quem e quando, que o movimento já tem) */
 const ajusteDoMovimento = (a) => (a ? { ajuste: { total: a.total, diferenca: a.diferenca, motivo: a.motivo } } : {});
 
-module.exports = { adicionaisDo, bolsasMotoboys, bolsasDe, montarItem, montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, FORMAS, VENDAS };
+module.exports = { adicionaisDo, opcoesEscolha, bolsasMotoboys, bolsasDe, montarItem, montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, FORMAS, VENDAS };

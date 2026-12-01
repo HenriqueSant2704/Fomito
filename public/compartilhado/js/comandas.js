@@ -44,7 +44,7 @@ window.Fomito = window.Fomito || {};
    */
   const lancar = (mesa, itens, { nome = "", telefone = "", palavra = "" } = {}) => Fomito.acao("POST", "/comandas/lancar", {
     mesa: Number(mesa), codigo: Fomito.codigoMesa, nome, telefone, palavra,
-    itens: itens.map(({ id, qtd, extras = [], obs = "", sem = [] }) => ({ id, qtd, extras, obs, sem })),
+    itens: itens.map(({ id, qtd, extras = [], obs = "", sem = [], escolha = null }) => ({ id, qtd, extras, obs, sem, ...(escolha ? { escolha } : {}) })),
   });
 
   /** Muda o status de uma rodada (índice) da mesa */

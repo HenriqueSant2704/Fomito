@@ -426,6 +426,7 @@ function cliqueLancar(e) {
   if (alvo("[data-cat-novo]")) { novo.cat = alvo("[data-cat-novo]").dataset.catNovo; novo.busca = ""; return renderLancarPedido(); }
   if (alvo("[data-qtd-novo]")) {
     const [id, passo] = alvo("[data-qtd-novo]").dataset.qtdNovo.split(",").map(Number);
+    if (passo > 0 && P().precisaEscolher(Fomito.produto(id))) return personalizarNovo({ id }); // ex.: jantinha: escolher o espeto
     if (passo > 0) P().juntar(novo.linhas, { id, qtd: 1 });
     else P().mudarQtd(novo.linhas, linhaSimples(id), passo);
     return atualizarItensNovo();

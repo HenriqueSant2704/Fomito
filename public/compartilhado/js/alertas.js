@@ -97,7 +97,7 @@ window.Fomito = window.Fomito || {};
   /* Embaixo do item: "+ Ovo" (adicional), "- SEM CEBOLA" (ingrediente tirado, sempre sai: a cozinha
      precisa saber) e "OBS: ..." (o que o cliente escreveu; o dono pode esconder na prévia) */
   const linhasItem = (qtd, nome, total, item, m) => {
-    const { adicionais, sem, obs } = Fomito.ajustesDoItem(item);
+    const { adicionais, sem, incluso, obs } = Fomito.ajustesDoItem(item);
     /* Nome inteiro: o que não cabe ao lado do valor desce para a linha de baixo (antes era cortado:
        "Porção de Nugget Frito c/ Bat") */
     const preco = valor(total);
@@ -105,6 +105,7 @@ window.Fomito = window.Fomito || {};
     return [
       colunas(nomeLinhas[0], preco),
       ...nomeLinhas.slice(1),
+      ...(incluso ? quebrar(`   * ${incluso.toUpperCase()} (INCLUSO)`, 42, "     ") : []),
       ...adicionais.flatMap((a) => quebrar(`   + ${a.nome}`, 42, "     ")),
       ...sem.flatMap((x) => quebrar(`   - SEM ${x.toUpperCase()}`, 42, "     ")),
       ...(obs && m.mostrar.observacoes ? quebrar(`   OBS: ${obs}`, 42, "        ") : []),

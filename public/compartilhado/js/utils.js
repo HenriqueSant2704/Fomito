@@ -248,7 +248,12 @@ Fomito.ajustesDoItem = (item) => {
   const primeira = partes[0].split(", ");
   if (partes[0] && primeira.every((x) => /^SEM /.test(x))) { sem = primeira.map((x) => x.slice(4)); partes = partes.slice(1); }
   if (Array.isArray(semGuardado) && semGuardado.length) sem = semGuardado.map((x) => String(x).toLowerCase());
-  return { adicionais, sem, obs: partes.join(" · ").trim() };
+  /* Escolha incluída no preço (ex.: o espeto da jantinha): o servidor grava "INCLUSO Espeto de Frango" logo depois do SEM */
+  let incluso = "";
+  if (/^INCLUSO /.test(partes[0] || "")) { incluso = partes[0].slice(8); partes = partes.slice(1); }
+  /* Linha ainda não enviada (Lançar pedido, garçom): só tem o código do produto escolhido */
+  if (!incluso && !Array.isArray(item) && item.escolha) incluso = Fomito.produto(Number(item.escolha))?.nome || "";
+  return { adicionais, sem, incluso, obs: partes.join(" · ").trim() };
 };
 
 /**
@@ -261,14 +266,15 @@ Fomito.ajustesDoItem = (item) => {
  * "completo" (detalhe) mostra o preço de cada adicional.
  */
 Fomito.ajustesItemHtml = (item, { completo = false } = {}) => {
-  const { adicionais, sem, obs } = Fomito.ajustesDoItem(item);
-  if (!adicionais.length && !sem.length && !obs) return "";
+  const { adicionais, sem, incluso, obs } = Fomito.ajustesDoItem(item);
+  if (!adicionais.length && !sem.length && !incluso && !obs) return "";
   const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
   const maiuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1);
   /* tipo "mais"/"menos" vira etiqueta colorida; a observação fica só com o título em negrito */
   const bloco = (titulo, linhas, tipo = "") => `<div class="ajuste${tipo ? ` ajuste--${tipo}` : ""}">${tipo
     ? `<span class="ajuste__etiqueta">${titulo}</span>` : `<b>${titulo}:</b>`}${linhas.map((l) => `<div class="ajuste__linha">${l}</div>`).join("")}</div>`;
   return `<div class="ajustes${completo ? " ajustes--completo" : ""}">${[
+    incluso ? bloco("Incluso", [`<span class="ajuste__sinal">✓</span> ${esc(incluso)}`], "incluso") : "",
     adicionais.length ? bloco("Adicionais", adicionais.map((a) => `<span class="ajuste__sinal">+</span> ${esc(a.nome)}${completo && a.preco ? ` <span class="ajuste__preco">${Fomito.moeda(a.preco)}</span>` : ""}`), "mais") : "",
     sem.length ? bloco("Remover", sem.map((x) => `<span class="ajuste__sinal">−</span> ${esc(maiuscula(x))}`), "menos") : "",
     obs ? bloco("Observação", [esc(obs)]) : "",

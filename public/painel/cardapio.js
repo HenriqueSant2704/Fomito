@@ -266,6 +266,8 @@ function editorProduto() {
 
         <div class="card painel-card" id="cartaoFicha">${cartaoFicha()}</div>
 
+        <div class="card painel-card" id="cartaoIncluso">${cartaoInclusoProduto()}</div>
+
         <div class="card painel-card" id="cartaoAdicionais">${cartaoAdicionaisProduto()}</div>
       </div>
 
@@ -393,6 +395,27 @@ function cartaoAdicionaisProduto() {
     <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Adicionais</h3><span class="pequeno suave">Desmarque os que este produto não oferece. Só os marcados aparecem para o cliente.</span></div><button class="link pequeno" data-ir-adicionais>Gerenciar adicionais</button></div>
     ${daCategoria.map((a) => `<label class="config-pag check-linha"><span class="linha" style="gap:10px"><input type="checkbox" data-adicional-cat="${a.id}" ${p.adicionaisFora.includes(a.id) ? "" : "checked"}> ${a.nome}</span><span class="num suave">+ ${moeda(a.preco)}</span></label>`).join("")
       || `<p class="pequeno fraco">A categoria ${nomeCategoria(p.cat)} não tem adicionais.</p>`}`;
+}
+
+/* Vem junto no preço: o cliente escolhe 1 produto de outra categoria sem pagar a mais
+   (ex.: Jantinha com direito a 1 espeto da categoria Espetos). Obrigatório para o cliente. */
+function cartaoInclusoProduto() {
+  const p = cardapio.produto;
+  const e = p.escolha || null;
+  const daCategoria = e ? dados.produtos.filter((x) => x.cat === e.cat && x.id !== p.id) : [];
+  const fora = e?.fora || [];
+  return `
+    <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Vem junto no preço</h3><span class="pequeno suave">O cliente escolhe 1 item de outra categoria, sem pagar a mais. Ex.: jantinha com direito a 1 espeto.</span></div></div>
+    <div class="form-grade">
+      <div class="campo"><label for="pInclusoCat">Escolher de</label><select id="pInclusoCat" class="input" data-incluso-cat>
+        <option value="">Nada vem junto</option>
+        ${dados.categorias.filter((c) => c.id !== p.cat).map((c) => `<option value="${c.id}" ${e?.cat === c.id ? "selected" : ""}>${c.nome}</option>`).join("")}
+      </select></div>
+      ${e ? `<div class="campo"><label for="pInclusoTitulo">Título para o cliente</label><input id="pInclusoTitulo" class="input" data-incluso-titulo maxlength="60" value="${String(e.titulo || "").replace(/"/g, "&quot;")}" placeholder="Ex.: Escolha seu espeto"></div>` : ""}
+    </div>
+    ${e ? `<span class="pequeno suave" style="margin-top:4px">Desmarque o que não vale para este produto. Esgotado não aparece para o cliente.</span>
+      ${daCategoria.map((x) => `<label class="config-pag check-linha"><span class="linha" style="gap:10px"><input type="checkbox" data-incluso-fora="${x.id}" ${fora.includes(x.id) ? "" : "checked"}> ${x.nome}</span><span class="num suave">${x.esgotado ? "esgotado" : "incluso"}</span></label>`).join("")
+        || `<p class="pequeno fraco">A categoria escolhida ainda não tem produtos.</p>`}` : ""}`;
 }
 
 function galeriaEditor() {
@@ -588,6 +611,7 @@ document.addEventListener("input", (e) => {
   else if (t.dataset.campo) p[t.dataset.campo] = t.value;
   if (t.dataset.campo === "desc") $("#contaDesc").textContent = `${t.value.length}/200`;
   if (t.dataset.legenda) p.fotos[t.dataset.legenda].legenda = t.value;
+  if (t.hasAttribute("data-incluso-titulo") && p.escolha) p.escolha.titulo = t.value;
   /* Ficha técnica: quantidade e nome no cardápio (sem redesenhar, para o cursor não pular) */
   const linhaF = t.closest("[data-ficha]");
   if (linhaF && (t.dataset.fichaCampo === "qtd" || t.dataset.fichaCampo === "rotulo")) {
@@ -615,6 +639,19 @@ document.addEventListener("change", async (e) => {
     return toast(t.checked ? `${p.nome} voltou ao cardápio` : `${p.nome} pausado (aparece como esgotado)`, t.checked ? "check" : "info");
   }
   if (t.dataset.campo === "cat") return renderCardapio(); // troca a lista de adicionais
+  /* Vem junto no preço: categoria escolhida e o que fica de fora */
+  if (t.hasAttribute("data-incluso-cat") && cardapio.produto) {
+    const pr = cardapio.produto;
+    pr.escolha = t.value ? { titulo: pr.escolha?.titulo || "Escolha uma opção", cat: t.value, fora: [] } : null;
+    $("#cartaoIncluso").innerHTML = cartaoInclusoProduto();
+    return;
+  }
+  if (t.dataset.inclusoFora && cardapio.produto?.escolha) {
+    const id = Number(t.dataset.inclusoFora);
+    const e = cardapio.produto.escolha;
+    e.fora = t.checked ? (e.fora || []).filter((x) => x !== id) : [...new Set([...(e.fora || []), id])];
+    return;
+  }
   /* Ficha técnica: escolheu o item (ou "cadastrar novo") e as opções para o cliente */
   const linhaF = t.closest("[data-ficha]");
   if (linhaF && t.dataset.fichaCampo === "item") {

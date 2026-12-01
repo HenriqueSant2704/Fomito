@@ -48,6 +48,11 @@ async function carregar() {
     }
     const restantes = require('./cargas/grupo3irmaos').corrigirRecortes(atual.cardapio);
     if (restantes) await gravar(restantes);
+    const novos = require('./cargas/grupo3irmaos').montarV4(atual.cardapio);
+    if (novos) {
+      await gravar(novos);
+      console.log('✓ Grupo 3 Irmãos: bebidas, Jantinha (com 1 espeto incluso) e Espetos cadastrados');
+    }
   }
   /* Ajuste 83: estoque do 3 Irmãos montado pelo cardápio (uma vez; depois da migração da ficha abaixo) */
   const comEstoque = process.env.MODO_DEMO !== '1' && estoqueLigado();
@@ -263,6 +268,10 @@ async function salvarCardapio(recebido) {
     fotos: (p.fotos || []).slice(0, 10),
     /* Adicionais da categoria que este produto não oferece */
     adicionaisFora: (Array.isArray(p.adicionaisFora) ? p.adicionaisFora : []).map((x) => texto(x, 40)).slice(0, 60),
+    /* Escolha incluída no preço (ex.: 1 espeto na jantinha): uma categoria do cardápio, menos os tirados */
+    escolha: p.escolha && texto(p.escolha.cat, 40)
+      ? { titulo: texto(p.escolha.titulo, 60) || 'Escolha uma opção', cat: texto(p.escolha.cat, 40), fora: (Array.isArray(p.escolha.fora) ? p.escolha.fora : []).map(Number).filter(Number.isInteger).slice(0, 100) }
+      : null,
   }));
   if (new Set(produtos.map((p) => p.id)).size !== produtos.length || produtos.some((p) => !Number.isInteger(p.id))) falhar(400, 'Produtos com código repetido.');
   const formasPagamento = (c.formasPagamento || atual.cardapio.formasPagamento).map((f) => ({ ...f, ativa: f.ativa !== false }));

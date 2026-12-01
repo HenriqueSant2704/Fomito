@@ -416,6 +416,7 @@ function abrirLancamento(mesa) {
     const q = e.target.closest("[data-q]");
     if (q) {
       const id = Number(q.dataset.id);
+      if (Number(q.dataset.q) > 0 && P.precisaEscolher(Fomito.produto(id))) return personalizar({ id }); // ex.: jantinha: escolher o espeto
       if (Number(q.dataset.q) > 0) P.juntar(linhas, { id, qtd: 1 });
       else P.mudarQtd(linhas, linhaSimples(id), -1);
       return render();

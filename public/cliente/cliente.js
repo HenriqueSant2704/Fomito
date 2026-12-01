@@ -285,7 +285,8 @@ document.addEventListener("click", (e) => {
 function abrirProduto(id) {
   const p = Fomito.produto(id);
   const extras = Fomito.adicionaisDo(p);
-  const escolha = { qtd: 1, extras: [], sem: [], semObs: [] }; // sem: tocou para tirar · semObs: escreveu "sem X" na observação
+  const opcoesIncluso = Fomito.opcoesEscolha(p); // ex.: a jantinha vem com 1 espeto à escolha
+  const escolha = { qtd: 1, extras: [], sem: [], semObs: [], incluso: null }; // sem: tocou para tirar · semObs: escreveu "sem X" na observação
   const fixos = p.fixos || [];
   const podeTirar = p.ingredientes.filter((i) => !fixos.includes(i));
   const tela = $('[data-tela="produto"]');
@@ -333,9 +334,19 @@ function abrirProduto(id) {
           : `<button type="button" class="ingrediente" data-ingrediente="${i.replace(/"/g, "&quot;")}" aria-pressed="false">${i}</button>`).join("")}</div>
       </div>
 
+      ${opcoesIncluso.length ? `
+        <div class="detalhe__bloco" id="blocoIncluso">
+          <h3>${escA(p.escolha.titulo)} <span class="selo-obrigatorio">Obrigatório</span></h3>
+          <p class="pequeno fraco" style="margin:-4px 0 2px">Escolha 1 · já está no preço</p>
+          <div id="incluso">
+            ${opcoesIncluso.map((o) => `
+              <label class="adicional adicional--radio"><input type="radio" name="incluso" value="${o.id}"><span>${escA(o.nome)}</span><span class="suave pequeno">incluso</span></label>`).join("")}
+          </div>
+        </div>` : ""}
+
       ${extras.length ? `
         <div class="detalhe__bloco">
-          <h3>Turbine seu pedido <span class="pequeno fraco" style="font-weight:400">Opcional</span></h3>
+          <h3>${opcoesIncluso.length ? "Quer mais? Adicione" : "Turbine seu pedido"} <span class="pequeno fraco" style="font-weight:400">Opcional</span></h3>
           <div id="adicionais">
             ${extras.map((a) => `
               <label class="adicional"><input type="checkbox" value="${a.id}"><span>${a.nome}</span><span class="suave num">+ ${moeda(a.preco)}</span></label>`).join("")}
@@ -409,13 +420,23 @@ function abrirProduto(id) {
     aviso.innerHTML = escolha.semObs.length ? `Entendemos: <b>sem ${escolha.semObs.join(", ").toLowerCase()}</b>` : "";
     pintarIngredientes();
   });
+  $("#incluso", tela)?.addEventListener("change", (e) => {
+    escolha.incluso = Number(e.target.value);
+    $("#blocoIncluso", tela).classList.remove("detalhe__bloco--falta");
+  });
   $("#adicionais", tela)?.addEventListener("change", () => {
     escolha.extras = $$("#adicionais input:checked", tela).map((c) => c.value);
     atualizarPreco();
   });
   $("#adicionar", tela).addEventListener("click", () => {
+    if (opcoesIncluso.length && !escolha.incluso) {
+      const bloco = $("#blocoIncluso", tela);
+      bloco.classList.add("detalhe__bloco--falta");
+      bloco.scrollIntoView({ behavior: "smooth", block: "center" });
+      return toast(p.escolha.titulo, "info");
+    }
     const origem = $("#adicionar", tela).getBoundingClientRect();
-    adicionarASacola(id, escolha.qtd, $("#obs", tela).value.trim(), escolha.extras, [...new Set([...escolha.sem, ...escolha.semObs])]);
+    adicionarASacola(id, escolha.qtd, $("#obs", tela).value.trim(), escolha.extras, [...new Set([...escolha.sem, ...escolha.semObs])], escolha.incluso);
     irPara("cardapio");
     voarParaSacola(p, origem);
   });
@@ -451,9 +472,9 @@ function voarParaSacola(produto, origem) {
   });
 }
 
-function adicionarASacola(id, qtd, obs = "", extras = [], sem = []) {
-  const chave = (i) => `${i.id}|${i.obs}|${[...(i.extras || [])].sort()}|${[...(i.sem || [])].sort()}`;
-  const novo = { id, qtd, obs, extras, sem };
+function adicionarASacola(id, qtd, obs = "", extras = [], sem = [], incluso = null) {
+  const chave = (i) => `${i.id}|${i.obs}|${[...(i.extras || [])].sort()}|${[...(i.sem || [])].sort()}|${i.escolha || ""}`;
+  const novo = { id, qtd, obs, extras, sem, ...(incluso ? { escolha: incluso } : {}) };
   const existente = estado.carrinho.find((i) => chave(i) === chave(novo));
   if (existente) existente.qtd += qtd;
   else estado.carrinho.push(novo);
@@ -481,6 +502,7 @@ function renderCarrinho() {
             ${Fomito.foto(p, 52)}
             <div class="item__info">
               <div class="forte">${p.nome}</div>
+              ${item.escolha ? `<div class="item__obs item__incluso">Com ${escA(Fomito.produto(item.escolha).nome)}</div>` : ""}
               ${adicionaisDe(item).length ? `<div class="item__obs">+ ${adicionaisDe(item).map((a) => a.nome).join(", ")}</div>` : ""}
               ${item.sem?.length ? `<div class="item__obs item__sem">Sem ${item.sem.join(", ").toLowerCase()}</div>` : ""}
               ${item.obs ? `<div class="item__obs">${comandas.esc(item.obs)}</div>` : ""}
@@ -1142,7 +1164,7 @@ let minhaEntrega = recuperar(CHAVE_ENTREGA, null); // número do pedido de entre
 
 async function confirmarPedido() {
   if (estado.modo === "local") return enviarParaComanda();
-  const itens = estado.carrinho.map((i) => [i.id, i.qtd, i.extras || [], i.obs || "", i.sem || []]);
+  const itens = estado.carrinho.map((i) => [i.id, i.qtd, i.extras || [], i.obs || "", i.sem || [], i.escolha || null]);
   const pagamento = { pag: estado.pagamento, troco: estado.pagamento === "dinheiro" && !estado.semTroco ? valorTroco() : null, ...(estado.pagamento === "convenio" ? { cpf: estado.cpfConvenio } : {}) };
   /* Nome, celular e endereço saem da conta do cliente no servidor: aqui vai só QUAL endereço */
   const corpo = estado.modo === "retirada" ? { modo: "retirada", itens, ...pagamento } : { modo: "entrega", enderecoId: estado.enderecoId, itens, ...pagamento };

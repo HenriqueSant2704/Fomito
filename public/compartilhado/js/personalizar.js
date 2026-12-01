@@ -4,11 +4,12 @@
    A mesma escolha que o cliente faz no cardápio, numa janela só:
      • quantidade;
      • tirar ingrediente (toque risca: "sem cebola");
+     • escolha incluída no preço, quando o produto tem (ex.: o espeto da jantinha: obrigatória);
      • adicionais da categoria, com o preço;
      • observação (escrever "sem cebola" também risca, igual ao cliente).
 
    O pedido sendo lançado vira uma lista de LINHAS, como a sacola do cliente:
-     { id, qtd, extras: [ids dos adicionais], sem: [ingredientes tirados], obs }
+     { id, qtd, extras: [ids dos adicionais], sem: [ingredientes tirados], obs, escolha?: id do incluso }
    O mesmo lanche pode aparecer em duas linhas (ex.: 1 normal e 1 sem cebola).
    Preço e "SEM ..." da cozinha quem confirma é o servidor (regras.js).
    ========================================================================== */
@@ -21,9 +22,11 @@ window.Fomito = window.Fomito || {};
 
   /* ---------- Linhas do pedido ---------- */
   /** Linhas iguais (mesmo produto, adicionais, ingredientes tirados e observação) viram uma só */
-  const chave = (l) => `${l.id}|${ordenada(l.extras)}|${ordenada(l.sem)}|${String(l.obs || "").trim()}`;
+  const chave = (l) => `${l.id}|${ordenada(l.extras)}|${ordenada(l.sem)}|${String(l.obs || "").trim()}|${l.escolha || ""}`;
   /** Sem nenhuma mudança: é o "Adicionar" rápido */
-  const simples = (l) => !(l.extras || []).length && !(l.sem || []).length && !String(l.obs || "").trim();
+  const simples = (l) => !(l.extras || []).length && !(l.sem || []).length && !String(l.obs || "").trim() && !l.escolha;
+  /** Produto com escolha obrigatória (ex.: jantinha + 1 espeto): o "Adicionar" rápido abre a janela */
+  const precisaEscolher = (p) => Fomito.temEscolha(p);
   /** Preço de UMA unidade: produto + adicionais escolhidos */
   const unitario = (l) => {
     const p = Fomito.produto(l.id);
@@ -35,7 +38,7 @@ window.Fomito = window.Fomito || {};
   function juntar(linhas, nova) {
     const igual = linhas.find((l) => chave(l) === chave(nova));
     if (igual) igual.qtd = Math.min(99, igual.qtd + nova.qtd);
-    else linhas.push({ id: nova.id, qtd: nova.qtd, extras: [...(nova.extras || [])], sem: [...(nova.sem || [])], obs: String(nova.obs || "").trim() });
+    else linhas.push({ id: nova.id, qtd: nova.qtd, extras: [...(nova.extras || [])], sem: [...(nova.sem || [])], obs: String(nova.obs || "").trim(), ...(nova.escolha ? { escolha: nova.escolha } : {}) });
     return linhas;
   }
 
@@ -49,7 +52,7 @@ window.Fomito = window.Fomito || {};
   }
 
   /** Para mandar ao servidor (pedido do painel e comanda da mesa) */
-  const paraEnviar = (linhas) => linhas.filter((l) => l.qtd > 0).map(({ id, qtd, extras, sem, obs }) => ({ id, qtd, extras: extras || [], sem: sem || [], obs: obs || "" }));
+  const paraEnviar = (linhas) => linhas.filter((l) => l.qtd > 0).map(({ id, qtd, extras, sem, obs, escolha }) => ({ id, qtd, extras: extras || [], sem: sem || [], obs: obs || "", ...(escolha ? { escolha } : {}) }));
 
   /* ---------- A janela ---------- */
   /**
@@ -63,6 +66,7 @@ window.Fomito = window.Fomito || {};
     const fixos = p.fixos || [];
     const podeTirar = (p.ingredientes || []).filter((i) => !fixos.includes(i));
     const opcoes = Fomito.adicionaisDo(p);
+    const inclusos = Fomito.opcoesEscolha(p);
     /* Adicional que o dono tirou do produto depois, mas já estava na linha: continua aparecendo marcado */
     const extrasAntigos = Fomito.todosAdicionaisDo(p).filter((a) => (atual?.extras || []).includes(a.id) && !opcoes.some((o) => o.id === a.id));
     const escolha = {
@@ -70,6 +74,7 @@ window.Fomito = window.Fomito || {};
       extras: [...(atual?.extras || [])],
       sem: [...(atual?.sem || [])].filter((x) => podeTirar.includes(x)),
       semObs: Fomito.tiradosDaObs ? Fomito.tiradosDaObs(atual?.obs || "", podeTirar) : [],
+      escolha: inclusos.some((o) => o.id === atual?.escolha) ? atual.escolha : null,
     };
     const total = () => unitario({ id, extras: escolha.extras }) * escolha.qtd;
     const textoBotao = () => `${atual ? "Salvar" : "Adicionar"} · ${Fomito.moeda(total())}`;
@@ -94,6 +99,15 @@ window.Fomito = window.Fomito || {};
               : `<button type="button" class="ingrediente-p" data-p-ing="${esc(i)}" aria-pressed="false">${esc(i)}</button>`).join("")}</div>
           </div>` : ""}
 
+        ${inclusos.length ? `
+          <div class="pilha" style="gap:2px" data-p-bloco-incluso>
+            <span class="rotulo">${esc(p.escolha.titulo)} <span class="personalizar__obrigatorio">obrigatório · incluso no preço</span></span>
+            <div class="personalizar__inclusos">
+              ${inclusos.map((o) => `
+                <label class="adicional-p"><input type="radio" name="p-incluso" value="${o.id}" ${escolha.escolha === o.id ? "checked" : ""}><span>${esc(o.nome)}</span><span class="suave pequeno">incluso</span></label>`).join("")}
+            </div>
+          </div>` : ""}
+
         ${opcoes.length || extrasAntigos.length ? `
           <div class="pilha" style="gap:2px">
             <span class="rotulo">Adicionais</span>
@@ -107,7 +121,8 @@ window.Fomito = window.Fomito || {};
     return Fomito.dialogo({
       titulo: esc(p.nome),
       topo,
-      campos: [{ id: "obs", rotulo: "Observação", tipo: "textarea", valor: atual?.obs || "", max: 140, placeholder: "Ex.: carne bem passada, sem cebola" }],
+      campos: [{ id: "obs", rotulo: "Observação", tipo: "textarea", valor: atual?.obs || "", max: 140, placeholder: "Ex.: carne bem passada, sem cebola",
+        validar: () => (inclusos.length && !escolha.escolha ? `${p.escolha.titulo}.` : null) }],
       confirmar: textoBotao(), cancelar: "Voltar",
       foco: !matchMedia("(pointer: coarse)").matches, // no celular, o teclado só abre se tocar na observação
       aoDigitar: (v, camada) => {
@@ -130,12 +145,17 @@ window.Fomito = window.Fomito || {};
         }
       });
       camada.addEventListener("change", (e) => {
+        if (e.target.closest(".personalizar__inclusos")) {
+          escolha.escolha = Number(e.target.value);
+          camada.querySelector(".form-erro").hidden = true;
+          return;
+        }
         if (!e.target.closest(".personalizar__adicionais")) return;
         escolha.extras = [...camada.querySelectorAll(".personalizar__adicionais input:checked")].map((c) => c.value);
         pintar(camada);
       });
       pintar(camada);
-    }).then((r) => (r ? { id: p.id, qtd: escolha.qtd, extras: escolha.extras, sem: [...new Set([...escolha.sem, ...escolha.semObs])], obs: r.obs } : null));
+    }).then((r) => (r ? { id: p.id, qtd: escolha.qtd, extras: escolha.extras, sem: [...new Set([...escolha.sem, ...escolha.semObs])], obs: r.obs, ...(escolha.escolha ? { escolha: escolha.escolha } : {}) } : null));
 
     function pintar(camada) {
       camada.querySelector("[data-p-qtd-valor]").textContent = escolha.qtd;
@@ -152,7 +172,7 @@ window.Fomito = window.Fomito || {};
   }
 
   /** O produto tem o que personalizar além da observação? (ingrediente para tirar ou adicional) */
-  const temOpcoes = (p) => (p.ingredientes || []).some((i) => !(p.fixos || []).includes(i)) || Fomito.adicionaisDo(p).length > 0;
+  const temOpcoes = (p) => (p.ingredientes || []).some((i) => !(p.fixos || []).includes(i)) || Fomito.adicionaisDo(p).length > 0 || precisaEscolher(p);
 
-  Fomito.personalizar = { abrir, juntar, mudarQtd, chave, simples, unitario, preco, paraEnviar, temOpcoes };
+  Fomito.personalizar = { abrir, juntar, mudarQtd, chave, simples, unitario, preco, paraEnviar, temOpcoes, precisaEscolher };
 })();

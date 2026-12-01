@@ -314,4 +314,129 @@ async function estoqueV3(atual, db) {
   return { cardapio: { ...atual, produtos, adicionais: adicionaisNovos, cargas: [...(atual.cargas || []), MARCA_V3] } };
 }
 
-module.exports = { MARCA, MARCA_V2, MARCA_V3, montar, montarV2, estoqueV3, corrigirRecortes, itens, categorias, adicionais };
+
+/* ---------- v4 (01/12): bebidas, Jantinha e Espetos ----------
+   O 3 Irmãos mandou os itens novos: bebidas (por tipo), a Jantinha (marmita M ou G com direito a 1 espeto
+   da tabela) e a categoria Espetos (preços do banner, com cupim R$ 14 e coração R$ 12 corrigidos no
+   WhatsApp, e os novos queijo coalho e pão de alho). Os espetos também são adicionais pagos da Jantinha.
+   Roda uma vez por banco (só no do 3 Irmãos). Categoria ou produto que já existe (mesmo nome) fica como está. */
+const MARCA_V4 = 'grupo3irmaos-v4-bebidas-jantinha';
+const MAIORES = 'Venda proibida para menores de 18 anos.';
+
+const CATEGORIAS_V4 = [
+  { id: 'jantinha', nome: 'Jantinha', icone: 'marmita' },
+  { id: 'espetos', nome: 'Espetos', icone: 'carnes' },
+];
+const BEBIDAS_V4 = [
+  { id: 'cervejas-600', nome: 'Cervejas 600 ml', icone: 'cerveja' },
+  { id: 'cervejas-lata', nome: 'Cervejas em lata', icone: 'cerveja' },
+  { id: 'long-neck', nome: 'Long neck', icone: 'cerveja' },
+  { id: 'romarinho', nome: 'Romarinho', icone: 'cerveja' },
+  { id: 'cervejas-zero', nome: 'Cervejas zero álcool', icone: 'cerveja' },
+  { id: 'refrigerantes', nome: 'Refrigerantes e água', icone: 'bebidas' },
+  { id: 'sucos-300', nome: 'Sucos 300 ml', icone: 'bebidas' },
+  { id: 'sucos-900', nome: 'Sucos 900 ml', icone: 'bebidas' },
+  { id: 'sucos-1l', nome: 'Sucos 1 litro', icone: 'bebidas' },
+  { id: 'energeticos', nome: 'Energéticos', icone: 'bebidas' },
+  { id: 'doces', nome: 'Doces', icone: 'doces' },
+];
+
+/* [nome, preço, foto] da categoria Espetos (a ordem do banner) */
+const ESPETOS = [
+  ['Espeto de Carne Bovina', 10, 'espeto-carne'],
+  ['Espeto de Cafta c/ Queijo', 10, 'espeto-cafta-queijo'],
+  ['Espeto de Cafta c/ Pimenta Biquinho', 10, 'espeto-cafta-pimenta'],
+  ['Espeto de Frango', 8, 'espeto-frango'],
+  ['Espeto de Medalhão de Frango', 12, 'espeto-medalhao'],
+  ['Espeto de Linguiça Toscana', 8, 'espeto-toscana'],
+  ['Espeto de Linguiça Fina', 8, 'espeto-linguica-fina'],
+  ['Espeto Suíno', 8, 'espeto-suino'],
+  ['Espeto de Cupim Bovino', 14, 'espeto-cupim'],
+  ['Espeto de Linguiça Codeguim Assada', 8, 'espeto-codeguim'],
+  ['Espeto de Coração de Frango', 12, 'espeto-coracao'],
+  ['Espeto de Queijo Coalho', 12, 'espeto-queijo-coalho'],
+  ['Espeto de Pão de Alho', 5, 'espeto-pao-de-alho'],
+];
+const sabor = (fruta, ml, preco, foto) => [`Suco de ${fruta} ${ml}`, preco, foto, `Suco de ${fruta}, ${ml === '1 L' ? '1 litro' : ml}.`];
+/* [categoria, nome, preço, foto (ou null), descrição] */
+const BEBIDAS = [
+  ...[['Skol 600 ml', 13, 'skol-600'], ['Antarctica Boa 600 ml', 13, 'antarctica-600'], ['Heineken 600 ml', 17, 'heineken-600'], ['Amstel 600 ml', 13, 'amstel-600']]
+    .map(([n, p, f]) => ['cervejas-600', n, p, f, `Cerveja garrafa de 600 ml. ${MAIORES}`]),
+  ...[['Skol lata 350 ml', 6, 'skol-lata'], ['Antarctica Boa lata 350 ml', 6, 'antarctica-lata'], ['Heineken lata 350 ml', 9, 'heineken-lata'], ['Michelob Ultra lata 350 ml', 10, 'michelob-lata'], ['Heineken Ultimate lata 350 ml', 9, 'heineken-ultimate-lata']]
+    .map(([n, p, f]) => ['cervejas-lata', n, p, f, `Cerveja em lata de 350 ml. ${MAIORES}`]),
+  ...[['Heineken long neck', 10, 'heineken-long-neck'], ['Império Ultra long neck', 8, 'imperio-long-neck'], ['Amstel Ultra long neck', 9, 'amstel-long-neck']]
+    .map(([n, p, f]) => ['long-neck', n, p, f, `Cerveja long neck. ${MAIORES}`]),
+  ...[['Skol romarinho', 6, 'skol-romarinho'], ['Antarctica Boa romarinho', 6, 'antarctica-romarinho'], ['Original romarinho', 6, 'original-romarinho']]
+    .map(([n, p, f]) => ['romarinho', n, p, f, `Cerveja na garrafinha romarinho. ${MAIORES}`]),
+  ['cervejas-zero', 'Heineken zero álcool', 9, 'heineken-zero', 'Cerveja sem álcool.'],
+  ['cervejas-zero', 'Amstel zero álcool', 8, 'amstel-zero', 'Cerveja sem álcool.'],
+  ...[
+    ['Poty 600 ml', 7, 'poty-600'], ['Poty lata 350 ml', 5, 'poty-lata'], ['Poty Zero lata 350 ml', 5, 'poty-zero-lata'],
+    ['Fys Guaraná lata 350 ml', 5, 'fys-guarana'], ['Fys Laranja e Pera lata 350 ml', 5, 'fys-laranja-pera'], ['Fys Limão Siciliano lata 350 ml', 5, 'fys-limao'],
+    ['Coca-Cola 600 ml', 9, 'coca-600'], ['Coca-Cola Zero 600 ml', 9, 'coca-zero-600'], ['Coca-Cola 1 L', 11, 'coca-1l'], ['Coca-Cola Zero 1 L', 11, 'coca-zero-1l'],
+    ['Coca-Cola lata 350 ml', 6, 'coca-lata'], ['Coca-Cola Zero lata 350 ml', 6, 'coca-zero-lata'], ['Coca-Cola Zero Cafeína lata 350 ml', 6, 'coca-zero-cafeina-lata'],
+    ['Coca-Cola KS 290 ml', 7, 'coca-ks'], ['Coca-Cola Zero KS 290 ml', 7, 'coca-zero-ks'], ['Coca-Cola 2 L', 16, 'coca-2l'], ['Coca-Cola Zero 2 L', 16, 'coca-zero-2l'],
+    ['Água 510 ml', 3, 'agua'], ['Água com gás 510 ml', 4, 'agua-gas'],
+  ].map(([n, p, f]) => ['refrigerantes', n, p, f, '']),
+  ...[sabor('caju', '300 ml', 8, 'suco-caju'), sabor('uva', '300 ml', 8, 'suco-uva'), sabor('laranja', '300 ml', 8, 'suco-laranja'), sabor('goiaba', '300 ml', 8, 'suco-goiaba')]
+    .map(([n, p, f, d]) => ['sucos-300', n, p, f, d]),
+  ...[sabor('laranja', '900 ml', 18, 'suco-laranja'), sabor('uva', '900 ml', 18, 'suco-uva'), sabor('morango', '900 ml', 18, 'suco-morango'), sabor('acerola', '900 ml', 18, 'suco-acerola'), sabor('caju', '900 ml', 18, 'suco-caju')]
+    .map(([n, p, f, d]) => ['sucos-900', n, p, f, d]),
+  ...[sabor('laranja', '1 L', 20, 'suco-laranja'), sabor('uva', '1 L', 20, 'suco-uva'), sabor('morango', '1 L', 20, 'suco-morango'), sabor('acerola', '1 L', 20, 'suco-acerola'), sabor('tamarindo', '1 L', 20, 'suco-tamarindo'), sabor('caju', '1 L', 20, 'suco-caju')]
+    .map(([n, p, f, d]) => ['sucos-1l', n, p, f, d]),
+  ['energeticos', 'Monster 473 ml', 14, 'monster', 'Energético em lata de 473 ml.'],
+  ['energeticos', 'TNT 473 ml', 12, 'tnt', 'Energético em lata de 473 ml.'],
+  ['doces', 'Trufa', 7, 'trufa', 'Trufa de chocolate. Sabores do dia: escreva na observação o sabor que prefere.'],
+];
+const JANTINHA = ['Arroz branco', 'Feijão tropeiro', 'Mandioca cozida', 'Vinagrete'];
+const JANTINHAS = [['Jantinha M', 27, 'M'], ['Jantinha G', 30, 'G']];
+
+/* Só põe a foto se o arquivo existe (bebida sem foto de banco igual à de verdade fica com a foto provisória) */
+const PASTA_FOTOS = require('path').join(__dirname, '../../public/compartilhado/img/3irmaos/fotos');
+const fotoSeTiver = (nome) => (nome && require('fs').existsSync(require('path').join(PASTA_FOTOS, `${nome}.jpg`)) ? [foto(nome)] : []);
+
+function montarV4(atual) {
+  if ((atual.cargas || []).includes(MARCA_V4) || !(atual.cargas || []).includes(MARCA)) return null;
+  const usados = [...(atual.produtos || []), ...((atual.arquivados || {}).produtos || [])].map((p) => Number(p.id) || 0);
+  let id = Math.max(3000, ...usados);
+  const produtos = [...(atual.produtos || [])];
+  const simples = (t) => String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+  const novo = (cat, nome, preco, fotoNome, desc, extra = {}) => {
+    if (produtos.some((p) => simples(p.nome) === simples(nome))) return produtos.find((p) => simples(p.nome) === simples(nome));
+    const p = { id: ++id, cat, nome, preco, destaque: false, esgotado: false, desc, ingredientes: [], fotos: fotoSeTiver(fotoNome), adicionaisFora: [], ...extra };
+    produtos.push(p);
+    return p;
+  };
+  /* Categorias: Jantinha e Espetos logo depois das Promoções; bebidas e doces no fim */
+  let categorias = [...(atual.categorias || [])];
+  const tem = (c) => categorias.some((x) => x.id === c.id);
+  const depois = categorias.findIndex((c) => c.id === 'promocoes') + 1;
+  categorias.splice(depois, 0, ...CATEGORIAS_V4.filter((c) => !tem(c)));
+  categorias = [...categorias, ...BEBIDAS_V4.filter((c) => !tem(c))];
+
+  ESPETOS.forEach(([nome, preco, f]) => novo('espetos', nome, preco, f, `${nome.replace(/^Espeto (de )?/, '')} feito na brasa.`.replace(/^./, (c) => c.toUpperCase())));
+  JANTINHAS.forEach(([nome, preco, t]) => novo('jantinha', nome, preco, 'jantinha', `Marmita ${t} com arroz branco, feijão tropeiro, mandioca cozida e vinagrete. Com direito a 1 espeto da tabela.`, {
+    ingredientes: [...JANTINHA], escolha: { titulo: 'Escolha seu espeto', cat: 'espetos', fora: [] },
+  }));
+  BEBIDAS.forEach(([cat, nome, preco, f, desc]) => novo(cat, nome, preco, f, desc));
+
+  /* Espetos como adicionais pagos da Jantinha (o restaurante pode mudar em Cardápio › Adicionais) */
+  const adicionais = { ...(atual.adicionais || {}) };
+  if (!adicionais.jantinha) adicionais.jantinha = ESPETOS.map(([nome, preco, f]) => ({ id: f, nome, preco }));
+  BEBIDAS_V4.concat(CATEGORIAS_V4).forEach((c) => { if (!adicionais[c.id]) adicionais[c.id] = c.id === 'jantinha' ? adicionais.jantinha : []; });
+
+  /* Banner da Jantinha na frente da vitrine (se tiver a foto) */
+  const l = atual.lanchonete || {};
+  const jantinhaM = produtos.find((p) => p.nome === 'Jantinha M');
+  const banner = fotoSeTiver('jantinha').length && jantinhaM && !(l.vitrine || []).some((v) => v.produto === jantinhaM.id)
+    ? [{ ...foto('jantinha'), selo: 'Novidade', titulo: 'Temos Jantinha', texto: 'Marmita M ou G com direito a 1 espeto da tabela', produto: jantinhaM.id }] : [];
+  return {
+    cardapio: {
+      ...atual, categorias, produtos, adicionais,
+      lanchonete: { ...l, vitrine: [...banner, ...(l.vitrine || [])] },
+      cargas: [...(atual.cargas || []), MARCA_V4],
+    },
+  };
+}
+
+module.exports = { MARCA, MARCA_V2, MARCA_V3, MARCA_V4, montar, montarV2, montarV4, estoqueV3, corrigirRecortes, itens, categorias, adicionais };

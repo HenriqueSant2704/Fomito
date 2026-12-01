@@ -483,6 +483,8 @@ button, a, label, select, input, textarea, [data-ir], [data-produto] { touch-act
 }
 .ajuste--mais  { --cor: var(--verde-escuro, #15803D); --cor-fundo: var(--verde-claro, #EAF8EF); --cor-borda: #C6EBD3; }
 .ajuste--menos { --cor: var(--vermelho-escuro, #B91C1C); --cor-fundo: var(--vermelho-claro, #FDECEC); --cor-borda: #F6CACA; }
+/* "Incluso": o que vem junto no preço e o cliente escolheu (ex.: o espeto da jantinha) */
+.ajuste--incluso { --cor: var(--laranja-escuro, #C2410C); --cor-fundo: var(--laranja-claro, #FFF1E6); --cor-borda: #F9D2B4; }
 .ajuste__linha { padding-left: 8px; color: var(--texto-suave); }
 .ajuste__sinal { display: inline-block; width: .8em; font-weight: 700; color: var(--cor, inherit); }
 .ajuste__preco { color: var(--texto-fraco); font-variant-numeric: tabular-nums; margin-left: 4px; }
@@ -524,6 +526,8 @@ button, a, label, select, input, textarea, [data-ir], [data-produto] { touch-act
 .ingrediente-p--fixo { cursor: default; color: var(--texto-suave); }
 .ingrediente-p--fixo:hover { border-color: var(--borda); }
 .personalizar__adicionais { display: flex; flex-direction: column; }
+.personalizar__inclusos { display: flex; flex-direction: column; }
+.personalizar__obrigatorio { margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--laranja-escuro); background: var(--laranja-claro); }
 .adicional-p { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--borda); cursor: pointer; font-size: 14px; }
 .adicional-p:last-child { border-bottom: 0; }
 .adicional-p input { width: 18px; height: 18px; accent-color: var(--roxo); flex: none; }

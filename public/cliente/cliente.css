@@ -223,6 +223,10 @@ body { background: var(--fundo); }
 .adicional:last-child { border-bottom: 0; }
 .adicional input { width: 18px; height: 18px; accent-color: var(--roxo); }
 .adicional span:nth-child(2) { flex: 1; }
+/* Escolha incluída (ex.: o espeto que vem na jantinha): 1 só, obrigatória */
+.selo-obrigatorio { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; vertical-align: 2px; color: var(--laranja-escuro); background: var(--laranja-claro); }
+.detalhe__bloco--falta { border-radius: var(--raio-md); box-shadow: 0 0 0 2px var(--laranja); padding: 8px 10px; transition: box-shadow .2s; }
+.detalhe__bloco--falta .selo-obrigatorio { color: #fff; background: var(--laranja); }
 
 /* ---------- Cabeçalho das telas internas ---------- */
 .cabecalho {
@@ -412,6 +416,7 @@ body { background: var(--fundo); }
 .obs-entendi { margin-top: 6px; font-size: 12.5px; color: var(--texto-suave); }
 .obs-entendi b { color: var(--vermelho-escuro); font-weight: 600; }
 .item__sem { color: var(--vermelho-escuro) !important; }
+.item__incluso { color: var(--laranja-escuro) !important; font-weight: 600; }
 /* No celular a galeria passa com o dedo: as setas ficam só no computador */
 @media (hover: none), (max-width: 600px) { .galeria__setas { display: none; } }
 

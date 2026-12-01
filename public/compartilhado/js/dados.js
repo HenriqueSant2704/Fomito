@@ -34,6 +34,17 @@ Fomito.adicionaisDo = (prod) => {
 };
 Fomito.todosAdicionaisDo = (prod) => (prod ? Fomito.dados.adicionais[prod.cat] || [] : []);
 
+/* ---------- Escolha incluída (ex.: jantinha com direito a 1 espeto) ----------
+   prod.escolha = { titulo, cat, fora: [ids] }: o cliente escolhe UM produto da categoria "cat",
+   sem pagar a mais. Esgotado não aparece. O servidor confere de novo (regras.js). */
+Fomito.opcoesEscolha = (prod) => {
+  const e = prod?.escolha;
+  if (!e?.cat) return [];
+  const fora = e.fora || [];
+  return Fomito.dados.produtos.filter((x) => x.cat === e.cat && x.id !== prod.id && !x.esgotado && !fora.includes(x.id));
+};
+Fomito.temEscolha = (prod) => Fomito.opcoesEscolha(prod).length > 0;
+
 /* Forma de pagamento pelo id. "convenio" não fica na lista da loja: só aparece para cliente conveniado. */
 Fomito.FORMA_CONVENIO = { id: "convenio", nome: "Convênio", icone: "conta", sub: "Fica na sua conta do convênio, você paga no fechamento" };
 Fomito.formaPag = (id) => (id === "convenio" ? Fomito.FORMA_CONVENIO : (Fomito.dados.formasPagamento || []).find((f) => f.id === id));
