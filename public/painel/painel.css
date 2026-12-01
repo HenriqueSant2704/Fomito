@@ -1170,6 +1170,16 @@ button.tag { cursor: pointer; }
 .fin-conta__acoes { gap: 8px; margin-top: auto; flex-wrap: wrap; }
 .fin-aviso { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: var(--raio-sm); background: var(--amarelo-claro); color: var(--amarelo-escuro); }
 .fin-aviso .ic { flex: none; margin-top: 1px; }
+.fin-ok { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-radius: var(--raio-sm); background: var(--verde-claro); color: var(--verde-escuro); }
+.fin-conta__regras > span { display: flex; gap: 6px; align-items: flex-start; color: var(--texto-suave); }
+.fin-conta__regras .ic { flex: none; margin-top: 1px; color: var(--texto-fraco); }
+/* Escolhas em pílula (o que o caixa recebe, quem usa) */
+.fin-escolhas { gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.fin-escolha { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid var(--borda-forte); border-radius: 999px; font-size: 13.5px; cursor: pointer; background: var(--superficie); }
+.fin-escolha:has(input:checked) { border-color: var(--roxo); background: var(--roxo-claro); color: var(--roxo); font-weight: 600; }
+.fin-escolha input { accent-color: var(--roxo); margin: 0; }
+.btn--perigo-texto { background: none; color: var(--vermelho-escuro, #B91C1C); }
+.btn--perigo-texto:hover { background: var(--vermelho-claro, #FEE2E2); }
 
 .fin-cats { grid-template-columns: 1fr 1fr; align-items: start; }
 .fin-grupo { display: flex; flex-direction: column; }
