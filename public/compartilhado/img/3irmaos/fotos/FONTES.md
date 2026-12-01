@@ -39,3 +39,18 @@ O restaurante pode trocar qualquer uma pelo painel (Cardápio > produto > Fotos)
 - `tilapia.jpg`: https://images.unsplash.com/photo-1736451179715-1e303bca3f09
 - `torresmo.jpg`: https://images.unsplash.com/photo-1624174881680-24efadda7299
 - `x-toscana.jpg`: https://images.unsplash.com/photo-1789109181714-bb97bf6b89c4
+
+## Itens novos de 01/12 (carga v4)
+
+Estas não ficam nesta pasta: são servidas direto do Pexels (que libera o uso e recomenda o link direto), cortadas em 4:3 pelo próprio Pexels. Endereços em `FOTOS_V4`, em `src/cargas/grupo3irmaos.js`. Só ganhou foto o produto que tem uma foto que mostra exatamente ele; os outros (a maioria das bebidas de marca, alguns espetos, sucos de 900 ml e 1 L, trufa) ficam com a foto provisória até o restaurante pôr a dele.
+
+- Espeto de Carne Bovina: https://www.pexels.com/photo/36912020/
+- Espeto de Frango: https://www.pexels.com/photo/31587881/
+- Espeto de Medalhão de Frango (frango com bacon): https://www.pexels.com/photo/40646207/
+- Espeto Suíno: https://www.pexels.com/photo/37924340/
+- Jantinha M e G (e o banner "Temos Jantinha"): https://www.pexels.com/photo/34284708/
+- Coca-Cola KS 290 ml: https://www.pexels.com/photo/27016918/
+- Coca-Cola lata 350 ml: https://www.pexels.com/photo/4134246/
+- Heineken long neck: https://www.pexels.com/photo/34680305/
+- Monster 473 ml: https://www.pexels.com/photo/8130174/
+- Suco de laranja 300 ml: https://www.pexels.com/photo/32751740/

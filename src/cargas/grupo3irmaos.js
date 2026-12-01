@@ -378,7 +378,7 @@ const BEBIDAS = [
     ['Coca-Cola KS 290 ml', 7, 'coca-ks'], ['Coca-Cola Zero KS 290 ml', 7, 'coca-zero-ks'], ['Coca-Cola 2 L', 16, 'coca-2l'], ['Coca-Cola Zero 2 L', 16, 'coca-zero-2l'],
     ['Água 510 ml', 3, 'agua'], ['Água com gás 510 ml', 4, 'agua-gas'],
   ].map(([n, p, f]) => ['refrigerantes', n, p, f, '']),
-  ...[sabor('caju', '300 ml', 8, 'suco-caju'), sabor('uva', '300 ml', 8, 'suco-uva'), sabor('laranja', '300 ml', 8, 'suco-laranja'), sabor('goiaba', '300 ml', 8, 'suco-goiaba')]
+  ...[sabor('caju', '300 ml', 8, 'suco-caju'), sabor('uva', '300 ml', 8, 'suco-uva'), sabor('laranja', '300 ml', 8, 'suco-laranja-300'), sabor('goiaba', '300 ml', 8, 'suco-goiaba')]
     .map(([n, p, f, d]) => ['sucos-300', n, p, f, d]),
   ...[sabor('laranja', '900 ml', 18, 'suco-laranja'), sabor('uva', '900 ml', 18, 'suco-uva'), sabor('morango', '900 ml', 18, 'suco-morango'), sabor('acerola', '900 ml', 18, 'suco-acerola'), sabor('caju', '900 ml', 18, 'suco-caju')]
     .map(([n, p, f, d]) => ['sucos-900', n, p, f, d]),
@@ -391,9 +391,24 @@ const BEBIDAS = [
 const JANTINHA = ['Arroz branco', 'Feijão tropeiro', 'Mandioca cozida', 'Vinagrete'];
 const JANTINHAS = [['Jantinha M', 27, 'M'], ['Jantinha G', 30, 'G']];
 
-/* Só põe a foto se o arquivo existe (bebida sem foto de banco igual à de verdade fica com a foto provisória) */
-const PASTA_FOTOS = require('path').join(__dirname, '../../public/compartilhado/img/3irmaos/fotos');
-const fotoSeTiver = (nome) => (nome && require('fs').existsSync(require('path').join(PASTA_FOTOS, `${nome}.jpg`)) ? [foto(nome)] : []);
+/* Fotos de banco livre (Pexels, uso comercial liberado, sem exigir crédito), servidas direto do Pexels
+   (como o próprio Pexels recomenda) e cortadas em 4:3. Só ganha foto o produto que tem uma foto que mostra
+   exatamente ele; o resto fica com a foto provisória até o restaurante pôr a dele (regra do Miguel: foto
+   que não confunda). Lista com as fontes em public/compartilhado/img/3irmaos/fotos/FONTES.md. */
+const PEXELS = (id, arquivo = `pexels-photo-${id}.jpeg`) => `https://images.pexels.com/photos/${id}/${arquivo}?auto=compress&cs=tinysrgb&w=900&h=675&fit=crop`;
+const FOTOS_V4 = {
+  'espeto-carne': PEXELS(36912020),
+  'espeto-frango': PEXELS(31587881, 'pexels-photo-31587881/free-photo-of-close-up-de-espeto-de-frango-grelhado-na-churrasqueira.jpeg'),
+  'espeto-medalhao': PEXELS(40646207, 'pexels-photo-40646207/free-photo-of-sizzling-bacon-wrapped-chicken-skewers.jpeg'),
+  'espeto-suino': PEXELS(37924340, 'pexels-photo-37924340/free-photo-of-juicy-grilled-meat-skewers-on-charcoal-grill.jpeg'),
+  jantinha: PEXELS(34284708),
+  'coca-ks': PEXELS(27016918),
+  'coca-lata': PEXELS(4134246),
+  'heineken-long-neck': PEXELS(34680305),
+  monster: PEXELS(8130174),
+  'suco-laranja-300': PEXELS(32751740),
+};
+const fotoSeTiver = (nome) => (FOTOS_V4[nome] ? [{ src: FOTOS_V4[nome], legenda: '' }] : []);
 
 function montarV4(atual) {
   if ((atual.cargas || []).includes(MARCA_V4) || !(atual.cargas || []).includes(MARCA)) return null;
@@ -429,7 +444,7 @@ function montarV4(atual) {
   const l = atual.lanchonete || {};
   const jantinhaM = produtos.find((p) => p.nome === 'Jantinha M');
   const banner = fotoSeTiver('jantinha').length && jantinhaM && !(l.vitrine || []).some((v) => v.produto === jantinhaM.id)
-    ? [{ ...foto('jantinha'), selo: 'Novidade', titulo: 'Temos Jantinha', texto: 'Marmita M ou G com direito a 1 espeto da tabela', produto: jantinhaM.id }] : [];
+    ? [{ ...fotoSeTiver('jantinha')[0], selo: 'Novidade', titulo: 'Temos Jantinha', texto: 'Marmita M ou G com direito a 1 espeto da tabela', produto: jantinhaM.id }] : [];
   return {
     cardapio: {
       ...atual, categorias, produtos, adicionais,

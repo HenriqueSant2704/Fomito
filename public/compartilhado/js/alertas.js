@@ -105,7 +105,7 @@ window.Fomito = window.Fomito || {};
     return [
       colunas(nomeLinhas[0], preco),
       ...nomeLinhas.slice(1),
-      ...(incluso ? quebrar(`   * ${incluso.toUpperCase()} (INCLUSO)`, 42, "     ") : []),
+      ...(incluso ? quebrar(`   * INCLUSO: ${incluso.toUpperCase()}`, 42, "     ") : []),
       ...adicionais.flatMap((a) => quebrar(`   + ${a.nome}`, 42, "     ")),
       ...sem.flatMap((x) => quebrar(`   - SEM ${x.toUpperCase()}`, 42, "     ")),
       ...(obs && m.mostrar.observacoes ? quebrar(`   OBS: ${obs}`, 42, "        ") : []),
