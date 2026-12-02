@@ -24,8 +24,7 @@ window.Fomito = window.Fomito || {};
   const precoItem = (item) => {
     if (item.preco != null) return item.preco * item.qtd;
     const p = Fomito.produto(item.id);
-    const extras = Fomito.todosAdicionaisDo(p).filter((a) => item.extras?.includes(a.id));
-    return (Fomito.precoBase(p, item.tam) + extras.reduce((s, a) => s + a.preco, 0)) * item.qtd;
+    return (Fomito.precoBase(p, item.tam) + Fomito.somaAdicionais(p, item.extras)) * item.qtd;
   };
   const totalRodada = (r) => r.itens.reduce((s, i) => s + precoItem(i), 0);
   /** Total dos itens (sem a taxa de serviço) */

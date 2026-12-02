@@ -28,6 +28,8 @@
   --vermelho-claro: #FDECEC;
   --amarelo-escuro: #A16207;
   --amarelo-claro: #FEF6DC;
+  --azul: #1D63C9;          /* Mesa servida, aguardando o pagamento */
+  --azul-claro: #EAF2FD;
 
   /* ---- Neutros (levemente puxados para o roxo) ---- */
   --texto: #1B1530;

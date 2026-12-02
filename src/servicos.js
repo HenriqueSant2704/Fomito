@@ -1247,6 +1247,21 @@ async function salvarCliente({ telefone, nome, endereco, enderecoId, cpf }, disp
   });
 }
 
+/* Remove um endereço salvo (menu Clientes › ficha, admin e atendente). Os pedidos já feitos guardam
+   o endereço deles, então não mudam; o endereço só some do cadastro e do app do cliente. */
+async function removerEnderecoCliente(telefone, enderecoId) {
+  const tel = soDigitos(telefone);
+  return db.tx(async (c) => {
+    const { rows } = await c.query('SELECT nome, enderecos FROM clientes WHERE telefone = $1 FOR UPDATE', [tel]);
+    if (!rows[0]) falhar(404, 'Cliente não encontrado.');
+    const lista = rows[0].enderecos || [];
+    const resto = lista.filter((e) => e.id !== Number(enderecoId));
+    if (resto.length === lista.length) falhar(404, 'Esse endereço não está mais no cadastro.');
+    await c.query('UPDATE clientes SET enderecos = $2 WHERE telefone = $1', [tel, JSON.stringify(resto)]);
+    return { telefone: tel, nome: rows[0].nome, enderecos: resto.map(limparEndereco) };
+  });
+}
+
 /* ---------- Novo cliente pelo painel (menu Clientes, admin e atendente) ----------
    A loja cria a mesma conta do cardápio: celular + senha (criptografada, bcrypt). CPF e endereço são
    opcionais. Com o WhatsApp da loja conectado, o cliente recebe na hora a senha e como entrar no app;
@@ -1527,5 +1542,5 @@ module.exports = {
   abrirCaixas, fecharUmCaixa, juntarCaixa, vendaRapida, desfazerVendaRapida, corrigirMovimento, redividirComanda,
   criarPedido, editarPedido, avancarPedido, cancelarPedido, sairParaEntrega, concluirEntrega,
   lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
-  buscarCliente, salvarCliente, criarClientePelaLoja, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, definirSenhaComCodigo,
+  buscarCliente, salvarCliente, removerEnderecoCliente, criarClientePelaLoja, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, definirSenhaComCodigo,
 };

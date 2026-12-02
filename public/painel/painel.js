@@ -42,6 +42,8 @@ const colunas = [
   { id: "novo",      titulo: "Novos",            cor: "var(--laranja)",        status: ["novo"],          acao: "Aceitar",       proximo: "preparo" },
   { id: "preparo",   titulo: "Em preparo",       cor: "var(--amarelo-escuro)", status: ["preparo"],       acao: "Marcar pronto", proximo: "pronto" },
   { id: "pronto",    titulo: "Pronto / em rota", cor: "var(--roxo)",           status: ["pronto", "rota"], acao: null },
+  /* Mesas que já receberam a comida e ainda não pagaram (a conta da mesa não foi fechada) */
+  { id: "pagamento", titulo: "Aguardando pagamento", cor: "var(--azul)",       status: [], acao: null },
   { id: "concluido", titulo: "Concluídos",       cor: "var(--verde-escuro)",   status: ["concluido", "cancelado"], acao: null },
 ];
 const colunaDoStatus = (status) => colunas.find((c) => c.status.includes(status));
@@ -537,13 +539,22 @@ function renderPedidos() {
   const todos = lerPedidos();
   $('[data-secao="pedidos"].secao').innerHTML = `
     <div class="entre" style="flex-wrap:wrap">
-      <span class="pequeno suave">Você aceita e marca pronto. A entrega é finalizada pelo motoboy e a mesa pelo garçom, que recebem o aviso.</span>
+      <span class="pequeno suave">Você aceita e marca pronto. A entrega é finalizada pelo motoboy. Na mesa, o garçom serve e o pedido fica em Aguardando pagamento até a conta ser fechada.</span>
       <button class="btn btn--primario btn--sm" data-lancar-pedido>${icone("mais", "ic--sm")} Lançar pedido</button>
     </div>
     <div class="kanban">
       ${colunas.map((c) => {
         const lista = todos.filter((p) => c.status.includes(p.status));
         const rodadas = rodadasDaColuna(c.id); // pedidos das mesas (comandas)
+        /* Aguardando pagamento: uma ficha por mesa com pedido já servido e a conta ainda aberta */
+        if (c.id === "pagamento") {
+          const mesas = mesasAguardandoPagamento();
+          return `
+          <div class="coluna" style="--cor-coluna:${c.cor}">
+            <div class="coluna__topo"><h3>${c.titulo}</h3><span class="coluna__qtd">${mesas.length}</span></div>
+            ${mesas.map(cardMesaAguardando).join("") || `<p class="vazio-coluna">Nenhuma mesa</p>`}
+          </div>`;
+        }
         /* Concluídos: entregas e balcão finalizados + comandas das mesas com a conta fechada, o mais recente primeiro */
         if (c.id === "concluido") {
           const fechadas = Fomito.comandas.fechadas();
@@ -1249,7 +1260,7 @@ function pedidoTesteDe(p) {
     itens: (p.itens || []).map((it) => {
       const [id, qtd = 1, extras = [], obs = "", preco, nome] = it;
       const prod = Fomito.produto(id);
-      const adicionais = Fomito.todosAdicionaisDo(prod).filter((a) => extras.includes(a.id)).map((a) => a.nome).join(", ");
+      const adicionais = Fomito.adicionaisEscolhidos(prod, extras).map(Fomito.nomeAdicional).join(", ");
       return { qtd: String(qtd), nome: nome || prod?.nome || "", adicionais, obs, valor: valorBR(preco ?? precoItem(it) / qtd) };
     }),
   };
