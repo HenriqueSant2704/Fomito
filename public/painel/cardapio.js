@@ -172,52 +172,100 @@ async function ligarAdicional(cat, id) {
 
 function abaVitrine() {
   const slides = dados.lanchonete.vitrine;
+  const total = slides.length;
   return `
-    <p class="suave pequeno">As imagens da vitrine aparecem no topo do cardápio e passam sozinhas a cada 5 segundos. Use fotos na horizontal (1200 × 800).</p>
+    <p class="suave pequeno">As imagens da vitrine aparecem no topo do cardápio e passam sozinhas a cada 5 segundos, nesta ordem. Use as setas ou escolha o número para mudar a posição. Fotos na horizontal (1200 × 800).</p>
     <div class="grade-vitrine">
       ${slides.map((v, i) => `
-        <div class="card slide-card">
-          <div class="slide-card__imagem">${Fomito.imagemFoto(v)}<span class="slide-card__ordem">${i + 1}</span>
-            <div class="slide-card__texto"><strong>${v.titulo}</strong><span>${v.texto}</span></div></div>
-          ${v.produto ? `<span class="pequeno suave" style="padding:8px 12px 0;display:flex;gap:6px;align-items:center">${icone("seta", "ic--sm")}Abre: ${Fomito.produto(v.produto).nome}</span>` : ""}
-          <div class="entre" style="padding:10px 12px">
+        <div class="card slide-card ${v.oculto ? "slide-card--oculta" : ""}">
+          <div class="slide-card__imagem">${Fomito.imagemFoto(v)}<span class="slide-card__ordem" title="Posição na vitrine">${i + 1}º</span>
+            ${v.oculto ? `<span class="slide-card__escondida">Escondida</span>` : ""}
+            <div class="slide-card__texto">${v.selo ? `<em class="slide-card__selo">${escTexto(v.selo)}</em>` : ""}<strong>${v.titulo}</strong><span>${v.texto}</span></div></div>
+          ${v.produto ? `<span class="pequeno suave" style="padding:8px 12px 0;display:flex;gap:6px;align-items:center">${icone("seta", "ic--sm")}Abre: ${Fomito.produto(v.produto)?.nome || "produto removido"}</span>` : ""}
+          <div class="slide-card__acoes">
             <label class="interruptor" title="Mostrar no cardápio"><input type="checkbox" data-mostrar-slide="${i}" ${v.oculto ? "" : "checked"}><span></span></label>
             <span class="linha" style="gap:4px">
-              <button class="btn-icone" data-editar-slide="${i}" aria-label="Editar título e frase">${icone("editar", "ic--sm")}</button>
+              <button class="btn-icone" data-editar-slide="${i}" aria-label="Editar título, frase e selo">${icone("editar", "ic--sm")}</button>
               <button class="btn-icone" data-remover-slide="${i}" aria-label="Remover">${icone("lixo", "ic--sm")}</button>
             </span>
           </div>
+          <div class="slide-card__ordenar" title="Mudar a posição na vitrine">
+            <span class="pequeno suave">Posição na vitrine</span>
+            <span class="linha" style="gap:4px">
+              <button class="btn-icone btn-icone--sm" data-mover-slide="${i},-1" ${i === 0 ? "disabled" : ""} aria-label="Passar para antes">${icone("esquerda", "ic--sm")}</button>
+              <select class="input input--sm slide-card__posicao" data-posicao-slide="${i}" aria-label="Posição na vitrine">
+                ${slides.map((_, n) => `<option value="${n}" ${n === i ? "selected" : ""}>${n + 1}º</option>`).join("")}
+              </select>
+              <button class="btn-icone btn-icone--sm" data-mover-slide="${i},1" ${i === total - 1 ? "disabled" : ""} aria-label="Passar para depois">${icone("seta", "ic--sm")}</button>
+            </span>
+          </div>
         </div>`).join("")}
-      <label class="card slide-card slide-card--nova" for="novoSlide">${icone("fotos")}<b>Adicionar imagem</b><span class="pequeno suave">Título e frase aparecem por cima</span></label>
+      <label class="card slide-card slide-card--nova" for="novoSlide">${icone("fotos")}<b>Adicionar imagem</b><span class="pequeno suave">Título, frase e selo aparecem por cima</span></label>
       <input type="file" id="novoSlide" accept="image/*" hidden>
     </div>`;
 }
 
-/* Editor da imagem da vitrine: prévia ao vivo de como fica no topo do cardápio */
+const escTexto = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+
+/* Muda a imagem da posição "de" para a posição "para" (as outras andam uma casa) */
+async function moverSlide(de, para) {
+  const slides = dados.lanchonete.vitrine;
+  if (para < 0 || para >= slides.length || para === de) return;
+  slides.splice(para, 0, ...slides.splice(de, 1));
+  await Fomito.salvarCardapio();
+  renderCardapio();
+  toast(`“${slides[para].titulo || "Imagem"}” agora é a ${para + 1}ª da vitrine`, "fotos");
+}
+
+/* Prévia igual à vitrine do cliente: mesma foto, selo, título, frase, "Ver produto" e pontinhos */
+function previaVitrine(v, { titulo, texto, selo, produto }, posicao, total) {
+  const pontos = Array.from({ length: Math.max(total, 1) }, (_, n) => `<span class="${n === posicao ? "ativo" : ""}"></span>`).join("");
+  return `
+    <div class="previa-vitrine">
+      ${Fomito.imagemFoto(v, "lanches")}
+      <div class="previa-vitrine__topo"><span class="previa-vitrine__marca">${Fomito.config.simbolo(Fomito.config.ler().marca)}</span></div>
+      <div class="previa-vitrine__texto">
+        ${selo ? `<em class="previa-vitrine__selo">${escTexto(selo)}</em>` : ""}
+        <strong class="${titulo ? "" : "previa-vitrine__vazio"}">${titulo ? escTexto(titulo) : "Título da imagem"}</strong>
+        ${texto ? `<span>${escTexto(texto)}</span>` : `<span class="previa-vitrine__vazio">Uma frase curta sobre a casa</span>`}
+        ${produto ? `<b class="previa-vitrine__ver">Ver produto ${icone("seta", "ic--sm")}</b>` : ""}
+      </div>
+      <div class="previa-vitrine__pontos">${pontos}</div>
+    </div>`;
+}
+
+/* Editor da imagem da vitrine: prévia ao vivo, igual ao topo do cardápio no celular */
 async function editarSlide(indice, nova = null) {
-  const v = nova || dados.lanchonete.vitrine[indice];
+  const slides = dados.lanchonete.vitrine;
+  const v = nova || slides[indice];
   if (!v) return;
-  const previa = (titulo, texto) => `
-    <div class="slide-card__imagem editor-slide__previa">${Fomito.imagemFoto(v)}
-      <div class="slide-card__texto"><strong>${titulo || "Título da imagem"}</strong><span>${texto || "Uma frase curta sobre a casa"}</span></div></div>`;
-  const esc = (t) => String(t).replace(/</g, "&lt;");
+  const total = nova ? slides.length + 1 : slides.length;
+  const posAtual = nova ? slides.length : indice;
+  const desenhar = (val) => previaVitrine(v, val, Number(val.posicao ?? posAtual), total);
   const r = await Fomito.dialogo({
     titulo: nova ? "Nova imagem da vitrine" : "Editar imagem da vitrine",
-    topo: `<div id="previaSlide">${previa(esc(v.titulo), esc(v.texto))}</div><span class="pequeno fraco">Assim aparece no topo do cardápio, passando a cada 5 segundos.</span>`,
+    topo: `<div class="previa-vitrine__moldura"><div id="previaSlide">${desenhar({ titulo: v.titulo, texto: v.texto, selo: v.selo, produto: v.produto })}</div>
+      <span class="pequeno fraco">Assim aparece no topo do cardápio, no celular do cliente. Muda enquanto você digita.</span></div>`,
     campos: [
       { id: "titulo", rotulo: "Título", valor: v.titulo, placeholder: "Ex.: Combo da casa", obrigatorio: true, max: 40 },
       { id: "texto", rotulo: "Frase", valor: v.texto, placeholder: "Ex.: Lanche + batata + refri por R$ 39,90", tipo: "textarea", max: 90 },
-      { id: "selo", rotulo: "Selo (opcional)", valor: v.selo || "", placeholder: "Ex.: Promoção", max: 20 },
+      { id: "selo", rotulo: "Selo (opcional)", valor: v.selo || "", placeholder: "Ex.: Novidade, Promoção, Só hoje", max: 20,
+        ajuda: "Etiqueta laranja que aparece em cima do título." },
       { id: "produto", rotulo: "Ao tocar, abre o produto", tipo: "select", valor: v.produto || "",
         opcoes: [["", "Nenhum (só a imagem)"], ...dados.produtos.map((p) => [p.id, `${p.nome} · ${moeda(p.preco)}`])],
         ajuda: "O cliente toca no banner e já cai no produto para pedir." },
+      { id: "posicao", rotulo: "Posição na vitrine", tipo: "select", valor: posAtual,
+        opcoes: Array.from({ length: total }, (_, n) => [n, `${n + 1}º${n === 0 ? " (a primeira que o cliente vê)" : n === total - 1 ? " (a última)" : ""}`]) },
     ],
     confirmar: nova ? "Publicar na vitrine" : "Salvar",
-    aoDigitar: (val, camada) => { camada.querySelector("#previaSlide").innerHTML = previa(esc(val.titulo), esc(val.texto)); },
+    aoDigitar: (val, camada) => { camada.querySelector("#previaSlide").innerHTML = desenhar(val); },
   });
   if (!r) return;
   Object.assign(v, { titulo: r.titulo, texto: r.texto, selo: (r.selo || "").trim(), produto: r.produto ? Number(r.produto) : null });
-  if (nova) dados.lanchonete.vitrine.push(v);
+  if (nova) slides.push(v);
+  const para = Math.min(Math.max(Number(r.posicao), 0), slides.length - 1);
+  const de = slides.indexOf(v);
+  if (para !== de) slides.splice(para, 0, ...slides.splice(de, 1));
   await Fomito.salvarCardapio();
   renderCardapio();
   toast(nova ? "Imagem publicada na vitrine" : "Vitrine atualizada", "check");
@@ -582,6 +630,10 @@ document.addEventListener("click", async (e) => {
     renderCardapio();
     return toast("Adicional removido", "lixo");
   }
+  if (alvo("[data-mover-slide]")) {
+    const [i, passo] = alvo("[data-mover-slide]").dataset.moverSlide.split(",").map(Number);
+    return moverSlide(i, i + passo);
+  }
   if (alvo("[data-editar-slide]")) return editarSlide(Number(alvo("[data-editar-slide]").dataset.editarSlide));
   if (alvo("[data-remover-slide]")) {
     const i = Number(alvo("[data-remover-slide]").dataset.removerSlide);
@@ -654,6 +706,7 @@ document.addEventListener("input", (e) => {
 document.addEventListener("change", async (e) => {
   if (!secaoCardapio().contains(e.target)) return;
   const t = e.target;
+  if (t.dataset.posicaoSlide) return moverSlide(Number(t.dataset.posicaoSlide), Number(t.value));
   if (t.dataset.mostrarSlide) {
     dados.lanchonete.vitrine[Number(t.dataset.mostrarSlide)].oculto = !t.checked;
     await Fomito.salvarCardapio();

@@ -284,7 +284,7 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
 .slide-card__imagem::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 40%, rgba(20,11,46,.8)); }
 .slide-card__texto { position: absolute; left: 12px; right: 12px; bottom: 10px; z-index: 1; color: #fff; display: flex; flex-direction: column; font-size: 12px; }
 .slide-card__texto strong { font-family: var(--fonte-marca); font-size: 16px; }
-.slide-card__ordem { position: absolute; top: 10px; left: 10px; z-index: 1; width: 24px; height: 24px; border-radius: 50%; background: rgba(255,255,255,.92); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+.slide-card__ordem { position: absolute; top: 10px; left: 10px; z-index: 1; min-width: 28px; height: 24px; padding: 0 6px; border-radius: 999px; background: rgba(255,255,255,.92); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
 .slide-card--nova { align-items: center; justify-content: center; gap: 6px; min-height: 220px; border-style: dashed; cursor: pointer; color: var(--texto-suave); background: transparent; }
 .slide-card--nova:hover { border-color: var(--roxo); color: var(--roxo); }
 
@@ -470,7 +470,33 @@ button.tag { cursor: pointer; }
 .cor-campo .cor-hex { flex: 1; min-width: 0; height: 30px; border: 0; background: none; font: inherit; font-size: 13.5px; color: var(--texto); text-transform: uppercase; outline: none; }
 .cor-campo:focus-within { border-color: var(--roxo-medio); box-shadow: 0 0 0 3px var(--roxo-claro); }
 .cor-hex--erro { color: var(--vermelho-escuro) !important; }
-.editor-slide__previa { border-radius: var(--raio-lg); overflow: hidden; }
+/* Vitrine: prévia igual ao topo do cardápio no celular do cliente (mesmas medidas e estilos do cliente.css) */
+.previa-vitrine__moldura { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+#previaSlide { width: 100%; max-width: 390px; }
+.previa-vitrine { position: relative; height: 300px; background: var(--roxo-escuro); border-radius: 24px; overflow: hidden; box-shadow: var(--sombra-md); text-align: left; }
+.previa-vitrine > img, .previa-vitrine > svg { width: 100%; height: 100%; display: block; object-fit: cover; }
+.previa-vitrine::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(20,11,46,.45) 0%, rgba(20,11,46,0) 30%, rgba(20,11,46,0) 45%, rgba(20,11,46,.8) 100%); }
+.previa-vitrine__topo { position: absolute; top: 16px; left: 16px; z-index: 2; }
+.previa-vitrine__marca { width: 48px; height: 48px; border-radius: 50%; background: #fff; display: grid; place-items: center; box-shadow: var(--sombra-md); overflow: hidden; }
+.previa-vitrine__marca .logo__simbolo { width: 36px; height: 36px; display: block; }
+.previa-vitrine__marca .logo__simbolo--img { width: 100%; height: 100%; border-radius: 50%; }
+.previa-vitrine__texto { position: absolute; left: 20px; right: 20px; bottom: 54px; z-index: 1; color: #fff; display: flex; flex-direction: column; gap: 2px; }
+.previa-vitrine__texto strong { font-family: var(--fonte-marca); font-weight: 900; font-size: 24px; line-height: 1.15; }
+.previa-vitrine__texto span { font-size: 13px; opacity: .85; }
+.previa-vitrine__texto .previa-vitrine__vazio { opacity: .5; font-style: italic; }
+.previa-vitrine__selo { align-self: flex-start; font-style: normal; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; background: var(--laranja, #FF8A00); color: #fff; padding: 4px 10px; border-radius: 999px; margin-bottom: 6px; }
+.previa-vitrine__ver { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; margin-top: 8px; font-size: 12px; font-weight: 700; background: rgba(255,255,255,.18); backdrop-filter: blur(6px); padding: 6px 12px; border-radius: 999px; }
+.previa-vitrine__ver .ic { width: 14px; height: 14px; }
+.previa-vitrine__pontos { position: absolute; left: 20px; bottom: 40px; display: flex; gap: 5px; z-index: 2; }
+.previa-vitrine__pontos span { width: 6px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.5); }
+.previa-vitrine__pontos span.ativo { width: 20px; background: #fff; }
+/* Cartões da vitrine no painel: selo, ordem e "escondida" */
+.slide-card__selo { align-self: flex-start; font-style: normal; font-size: 10px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; background: var(--laranja, #FF8A00); color: #fff; padding: 3px 8px; border-radius: 999px; margin-bottom: 4px; }
+.slide-card__escondida { position: absolute; top: 10px; right: 10px; z-index: 1; font-size: 11px; font-weight: 700; background: rgba(20,11,46,.75); color: #fff; padding: 3px 9px; border-radius: 999px; }
+.slide-card--oculta .slide-card__imagem > img, .slide-card--oculta .slide-card__imagem > svg { filter: grayscale(.7); opacity: .7; }
+.slide-card__acoes { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 10px 12px; }
+.slide-card__ordenar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px 12px; border-top: 1px solid var(--borda); margin-top: auto; }
+.slide-card .slide-card__posicao { width: 58px; min-width: 0; height: 32px; min-height: 32px; padding: 0 4px; text-align: center; font-weight: 700; }
 .slide-card__imagem { cursor: default; }
 .qr { flex-wrap: wrap; }
 .qr > .pilha { flex: 1 1 180px; min-width: 0; }
