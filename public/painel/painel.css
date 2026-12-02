@@ -360,14 +360,15 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
 .lancar__coluna { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .lancar__rodape { display: flex; align-items: center; gap: 16px; padding-top: 16px; border-top: 1px solid var(--borda); }
 /* Total e "Lançar pedido" sempre à vista, mesmo com muitos itens (a janela rola por baixo) */
-#lancarPedido .lancar__rodape { position: sticky; bottom: calc(0px - var(--folha-p, 22px)); z-index: 2; background: var(--superficie); padding-bottom: var(--folha-p, 22px); margin-bottom: calc(0px - var(--folha-p, 22px)); }
+#lancarPedido .lancar__rodape { position: sticky; bottom: calc(0px - var(--folha-p, 22px)); z-index: 2; background: var(--superficie); padding: 16px var(--folha-p, 22px) var(--folha-p, 22px); margin: 0 calc(0px - var(--folha-p, 22px)) calc(0px - var(--folha-p, 22px)); box-shadow: 0 -6px 12px -8px rgba(17, 12, 34, .18); }
+/* O rodapé vai de ponta a ponta da janela: o que rola por baixo (bordas, quadros) não aparece pelos lados */
 .duas-campos { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
 .busca-tel-painel { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 .cliente-achado { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--raio-md); background: #ECFDF3; color: #15803D; font-size: 13px; }
 .cliente-achado b { color: var(--texto); }
 /* Lançar pedido › Entrega: novo endereço de um cliente que já tem cadastro */
 .novo-endereco-btn { border-style: dashed; justify-content: center; color: var(--roxo); }
-.novo-endereco { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--roxo); border-radius: var(--raio-md); background: var(--superficie); box-shadow: 0 0 0 1px var(--roxo); }
+.novo-endereco { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 2px solid var(--roxo); border-radius: var(--raio-md); background: var(--superficie); scroll-margin: 16px 0 130px; }
 .novo-endereco__topo { display: flex; flex-direction: column; gap: 2px; }
 .novo-endereco__rua { grid-template-columns: minmax(0, 1fr) 110px; }
 .novo-endereco__acoes { display: flex; justify-content: flex-end; gap: 8px; }

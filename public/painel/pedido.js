@@ -530,7 +530,12 @@ function cliqueLancar(e) {
     if (novo.novoEnd && !Object.values(novo.novoEnd).some((v) => v.trim())) novo.novoEnd = null;
     return renderLancarPedido();
   }
-  if (alvo("[data-abrir-novo-end]")) { novo.novoEnd = { ...END_VAZIO }; renderLancarPedido(); return $("#neApelido")?.focus(); }
+  if (alvo("[data-abrir-novo-end]")) {
+    novo.novoEnd = { ...END_VAZIO };
+    renderLancarPedido();
+    $("#formNovoEnd")?.scrollIntoView({ block: "nearest", behavior: "smooth" }); // o quadro aparece inteiro, sem ficar atrás do rodapé
+    return $("#neApelido")?.focus({ preventScroll: true });
+  }
   if (alvo("[data-cancelar-novo-end]")) { novo.novoEnd = null; return renderLancarPedido(); }
   if (alvo("[data-apelido-novo]")) {
     novo.novoEnd.apelido = alvo("[data-apelido-novo]").dataset.apelidoNovo;
