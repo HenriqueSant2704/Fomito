@@ -365,6 +365,13 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
 .busca-tel-painel { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 .cliente-achado { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--raio-md); background: #ECFDF3; color: #15803D; font-size: 13px; }
 .cliente-achado b { color: var(--texto); }
+/* Lançar pedido › Entrega: novo endereço de um cliente que já tem cadastro */
+.novo-endereco-btn { border-style: dashed; justify-content: center; color: var(--roxo); }
+.novo-endereco { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--roxo); border-radius: var(--raio-md); background: var(--superficie); box-shadow: 0 0 0 1px var(--roxo); }
+.novo-endereco__topo { display: flex; flex-direction: column; gap: 2px; }
+.novo-endereco__rua { grid-template-columns: minmax(0, 1fr) 110px; }
+.novo-endereco__acoes { display: flex; justify-content: flex-end; gap: 8px; }
+.novo-endereco .motivos-rapidos button.ativo { border-color: var(--roxo); background: var(--roxo-claro); color: var(--roxo); }
 .seletor-produtos { display: flex; flex-direction: column; max-height: 400px; overflow-y: auto; border: 1px solid var(--borda); border-radius: var(--raio-md); padding: 4px 12px; }
 .produto-seletor { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--borda); }
 .produto-seletor:last-child { border-bottom: 0; }

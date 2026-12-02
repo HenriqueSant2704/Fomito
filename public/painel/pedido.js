@@ -223,7 +223,7 @@ function abrirLancarPedido({ mesa = null } = {}) {
   /* A loja só lança pedido com o caixa de hoje aberto */
   if (!Fomito.turno.conferir({ novo: true })) return;
   if ($("#lancarPedido")) $("#lancarPedido").remove();
-  novo = { mesaFixa: !!mesa, modo: mesa ? "mesa" : "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, mesa: "1", nome: "", telMesa: "", telBalcao: "", cpf: "", end: { rua: "", numero: "", bairro: "" }, linhas: [], pag: Fomito.formasAtivas()[0]?.id || "dinheiro", troco: "", cat: dados.categorias[0]?.id || "", busca: "" };
+  novo = { mesaFixa: !!mesa, modo: mesa ? "mesa" : "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, novoEnd: null, mesa: "1", nome: "", telMesa: "", telBalcao: "", cpf: "", end: { rua: "", numero: "", bairro: "" }, linhas: [], pag: Fomito.formasAtivas()[0]?.id || "dinheiro", troco: "", cat: dados.categorias[0]?.id || "", busca: "" };
   if (mesa) novo.mesa = String(mesa);
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--centro";
@@ -305,15 +305,63 @@ function blocoClienteNovo() {
       <div class="cliente-achado">${icone("check", "ic--sm")}<span><b>${c.nome}</b> · ${Fomito.clientes.buscar(c.telefone)?.pedidos ?? 0} pedidos anteriores</span></div>
       <div class="pilha" style="gap:6px">
         ${c.enderecos.map((e) => `
-          <button class="opcao ${e.id === novo.enderecoId ? "ativa" : ""}" data-end-novo="${e.id}">
-            <span class="opcao__texto"><span class="opcao__titulo">${e.apelido}</span><span class="opcao__sub">${Fomito.clientes.textoEndereco(e)}</span></span><span class="opcao__radio"></span>
+          <button class="opcao ${e.id === novo.enderecoId && !novo.novoEnd ? "ativa" : ""}" data-end-novo="${e.id}">
+            <span class="opcao__texto"><span class="opcao__titulo">${escNovo(e.apelido)}</span><span class="opcao__sub">${escNovo(Fomito.clientes.textoEndereco(e))}${e.ref ? ` · Ref.: ${escNovo(e.ref)}` : ""}</span></span><span class="opcao__radio"></span>
           </button>`).join("")}
+        ${novo.novoEnd ? formNovoEndereco(c) : `<button class="btn btn--contorno novo-endereco-btn" data-abrir-novo-end>${icone("mais", "ic--sm")} Novo endereço</button>`}
       </div>` : ""}
     ${novo.buscou && !c ? `
       <div class="aviso">${icone("info", "ic--sm")}<span>Telefone sem cadastro. Preencha para salvar o cliente.</span></div>
       <div class="campo"><label for="nNome">Nome</label><input id="nNome" class="input" value="${escNovo(novo.nome)}"></div>
       <div class="duas-campos"><div class="campo"><label for="nRua">Rua</label><input id="nRua" class="input" placeholder="Ex.: Rua das Flores" value="${escNovo(novo.end.rua)}"></div><div class="campo"><label for="nNumero">Número</label><input id="nNumero" class="input" inputmode="numeric" placeholder="120" value="${escNovo(novo.end.numero)}"></div></div>
       <div class="duas-campos"><div class="campo"><label for="nBairro">Bairro</label><input id="nBairro" class="input" value="${escNovo(novo.end.bairro)}"></div><div class="campo"><label for="nCpf">CPF <span class="fraco">(opcional)</span></label><input id="nCpf" class="input" inputmode="numeric" data-mascara="cpf" maxlength="14" placeholder="000.000.000-00" value="${escNovo(novo.cpf)}"></div></div>` : ""}`;
+}
+
+/* Novo endereço para um cliente que já tem cadastro (ex.: hoje ele quer receber no trabalho).
+   Fica salvo na conta do cliente (aparece também no app dele) e já vem marcado para este pedido. */
+const NOMES_ENDERECO = ["Trabalho", "Casa", "Casa de parente", "Outro"];
+function formNovoEndereco(c) {
+  const n = novo.novoEnd;
+  const semNenhum = !c.enderecos.length;
+  return `
+    <div class="novo-endereco" id="formNovoEnd">
+      <div class="novo-endereco__topo">
+        <span class="forte">${semNenhum ? "Endereço de entrega" : "Novo endereço"}</span>
+        <span class="pequeno suave">${semNenhum ? "Este cliente ainda não tem endereço salvo." : "Para entregar em outro lugar."} Fica salvo no cadastro do cliente e já vai neste pedido.</span>
+      </div>
+      <div class="campo"><label for="neApelido">Nome do endereço</label>
+        <input id="neApelido" class="input" maxlength="30" placeholder="Ex.: Trabalho" value="${escNovo(n.apelido)}">
+        <div class="motivos-rapidos" style="margin-top:2px">${NOMES_ENDERECO.map((a) => `<button type="button" class="${a === n.apelido.trim() ? "ativo" : ""}" data-apelido-novo="${a}">${a}</button>`).join("")}</div>
+      </div>
+      <div class="duas-campos novo-endereco__rua"><div class="campo"><label for="neRua">Rua</label><input id="neRua" class="input" maxlength="120" placeholder="Ex.: Rua das Flores" value="${escNovo(n.rua)}"></div><div class="campo"><label for="neNumero">Número</label><input id="neNumero" class="input" inputmode="numeric" maxlength="12" placeholder="120" value="${escNovo(n.numero)}"></div></div>
+      <div class="duas-campos"><div class="campo"><label for="neBairro">Bairro</label><input id="neBairro" class="input" maxlength="60" placeholder="Ex.: Centro" value="${escNovo(n.bairro)}"></div><div class="campo"><label for="neCompl">Complemento <span class="fraco">(opcional)</span></label><input id="neCompl" class="input" maxlength="60" placeholder="Ex.: Sala 3, fundos" value="${escNovo(n.compl)}"></div></div>
+      <div class="campo"><label for="neRef">Ponto de referência <span class="fraco">(opcional)</span></label><input id="neRef" class="input" maxlength="120" placeholder="Ex.: ao lado da farmácia" value="${escNovo(n.ref)}"></div>
+      <div class="novo-endereco__acoes">
+        ${semNenhum ? "" : `<button class="btn btn--contorno btn--sm" data-cancelar-novo-end>Cancelar</button>`}
+        <button class="btn btn--primario btn--sm" data-salvar-novo-end>${icone("check", "ic--sm")} Salvar endereço</button>
+      </div>
+    </div>`;
+}
+
+/* Salva o novo endereço na conta do cliente e marca para o pedido. Retorna false se faltou algo. */
+async function salvarNovoEndereco() {
+  const n = novo.novoEnd;
+  const end = { apelido: n.apelido.trim() || "Outro", rua: n.rua.trim(), numero: n.numero.trim(), bairro: n.bairro.trim(), compl: n.compl.trim(), ref: n.ref.trim() };
+  if (!end.rua || !end.numero || !end.bairro) { toast("Preencha a rua, o número e o bairro do novo endereço", "info"); return false; }
+  const botao = $("[data-salvar-novo-end]");
+  if (botao) botao.disabled = true;
+  try {
+    const r = await Fomito.clientes.adicionarEndereco(novo.cliente.telefone, end);
+    novo.cliente = { ...novo.cliente, ...r };
+    novo.enderecoId = r.enderecoId;
+    novo.novoEnd = null;
+    toast(`Endereço "${end.apelido}" salvo no cadastro de ${novo.cliente.nome}`, "check");
+    return true;
+  } catch (err) {
+    toast(err.message, "info");
+    if (botao) botao.disabled = false;
+    return false;
+  }
 }
 
 function seletorProdutos() {
@@ -411,12 +459,15 @@ function resumoNovo() {
   return [...porProduto].map(([nome, q]) => `${q}× ${nome}`).join(", ");
 }
 
+const END_VAZIO = { apelido: "", rua: "", numero: "", bairro: "", compl: "", ref: "" };
 async function buscarClienteNovo() {
   novo.telefone = Fomito.clientes.soDigitos($("#nTel").value);
   if (!Fomito.clientes.telefoneValido(novo.telefone)) return toast("Digite o telefone com DDD", "info");
   novo.cliente = await Fomito.clientes.buscarRemoto(novo.telefone);
   novo.buscou = true;
-  novo.enderecoId = novo.cliente?.enderecos[0].id ?? null;
+  novo.enderecoId = novo.cliente?.enderecos[0]?.id ?? null;
+  /* Cadastro sem endereço (feito pela mesa ou pelo menu Clientes): o formulário já abre */
+  novo.novoEnd = novo.cliente && !novo.cliente.enderecos.length ? { ...END_VAZIO } : null;
   renderLancarPedido();
 }
 
@@ -434,7 +485,14 @@ async function confirmarNovo() {
       novo.cliente = c;
       novo.enderecoId = c.enderecoId;
     }
+    /* Preencheu o novo endereço e foi direto em "Lançar pedido": salva antes */
+    if (novo.novoEnd) {
+      if (!(await salvarNovoEndereco())) return;
+      c = novo.cliente;
+      renderLancarPedido();
+    }
     const e = c.enderecos.find((x) => x.id === novo.enderecoId);
+    if (!e) return toast("Escolha o endereço de entrega", "info");
     const troco = parseFloat(String(novo.troco).replace(",", ".")) || null;
     Object.assign(base, { cliente: c.nome, modo: "entrega", telefone: Fomito.clientes.formatarTelefone(c.telefone), rua: e.rua, numero: e.numero, compl: e.compl, bairro: e.bairro, ref: e.ref, pag: novo.pag, troco });
   } else if (novo.modo === "mesa") {
@@ -466,7 +524,21 @@ function cliqueLancar(e) {
   if (e.target.id === "lancarPedido" || alvo("[data-fechar-lancar]")) return $("#lancarPedido").remove();
   if (alvo("[data-modo-novo]")) { novo.modo = alvo("[data-modo-novo]").dataset.modoNovo; return renderLancarPedido(); }
   if (alvo("[data-buscar-novo]")) return buscarClienteNovo();
-  if (alvo("[data-end-novo]")) { novo.enderecoId = Number(alvo("[data-end-novo]").dataset.endNovo); return renderLancarPedido(); }
+  if (alvo("[data-end-novo]")) {
+    novo.enderecoId = Number(alvo("[data-end-novo]").dataset.endNovo);
+    /* Escolheu um endereço salvo: fecha o novo (se ainda estiver vazio) */
+    if (novo.novoEnd && !Object.values(novo.novoEnd).some((v) => v.trim())) novo.novoEnd = null;
+    return renderLancarPedido();
+  }
+  if (alvo("[data-abrir-novo-end]")) { novo.novoEnd = { ...END_VAZIO }; renderLancarPedido(); return $("#neApelido")?.focus(); }
+  if (alvo("[data-cancelar-novo-end]")) { novo.novoEnd = null; return renderLancarPedido(); }
+  if (alvo("[data-apelido-novo]")) {
+    novo.novoEnd.apelido = alvo("[data-apelido-novo]").dataset.apelidoNovo;
+    $("#neApelido").value = novo.novoEnd.apelido;
+    document.querySelectorAll("[data-apelido-novo]").forEach((b) => b.classList.toggle("ativo", b.dataset.apelidoNovo === novo.novoEnd.apelido));
+    return $("#neRua").focus();
+  }
+  if (alvo("[data-salvar-novo-end]")) return salvarNovoEndereco().then((ok) => ok && renderLancarPedido());
   if (alvo("[data-cat-novo]")) { novo.cat = alvo("[data-cat-novo]").dataset.catNovo; novo.busca = ""; return renderLancarPedido(); }
   if (alvo("[data-adicionar-novo]")) {
     const id = Number(alvo("[data-adicionar-novo]").dataset.adicionarNovo);
@@ -497,6 +569,12 @@ function digitacaoLancar(e) {
   if (t.id === "nRua") novo.end.rua = t.value;
   if (t.id === "nNumero") novo.end.numero = t.value;
   if (t.id === "nBairro") novo.end.bairro = t.value;
+  /* Novo endereço de cliente com cadastro */
+  const campoNovoEnd = { neApelido: "apelido", neRua: "rua", neNumero: "numero", neBairro: "bairro", neCompl: "compl", neRef: "ref" }[t.id];
+  if (campoNovoEnd && novo.novoEnd) {
+    novo.novoEnd[campoNovoEnd] = t.value;
+    if (campoNovoEnd === "apelido") document.querySelectorAll("[data-apelido-novo]").forEach((b) => b.classList.toggle("ativo", b.dataset.apelidoNovo === t.value.trim()));
+  }
   if (t.id === "nMesa") {
     novo.mesa = t.value;
     const bloco = $("#blocoMesaNovo");
