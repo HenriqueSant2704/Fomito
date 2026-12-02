@@ -41,7 +41,7 @@ window.Fomito = window.Fomito || {};
 
   Fomito.estado = {
     sessao: null, cliente: null, versao: null, config: null, cardapio: null, mesaQR: null,
-    pedidos: [], comandas: { abertas: [], fechadas: [] }, caixa: { aberto: null, fechamentos: [] },
+    pedidos: [], comandas: { abertas: [], fechadas: [] }, caixa: { aberto: null },
     clientes: [], usuarios: [], mesas: [], relatorio: null, estoque: [],
   };
   Fomito.codigoMesa = codigoMesa;

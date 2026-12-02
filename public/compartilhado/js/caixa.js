@@ -29,7 +29,7 @@ window.Fomito = window.Fomito || {};
   const resumo = (caixa) => Fomito.contasCaixa.resumo(caixa);
 
   /* ---------- Consultas ---------- */
-  const estado = () => Fomito.estado.caixa || { aberto: null, fechamentos: [] };
+  const estado = () => Fomito.estado.caixa || { aberto: null };
   const aberto = () => estado().aberto;
 
   /* ---------- Ações (administrador) ---------- */

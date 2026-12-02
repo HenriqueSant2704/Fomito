@@ -60,7 +60,7 @@ const resumoCorrecao = (c) => `Corrigido por ${c.por} às ${horaCaixa(c.em)}: ${
 
 /* ---------- 1. TELA DO CAIXA ---------- */
 function renderCaixa() {
-  const { aberto, fechamentos } = Fomito.caixa.estado();
+  const { aberto } = Fomito.caixa.estado();
   $('[data-secao="caixa"].secao').innerHTML = aberto ? caixaAberto(aberto) : caixaFechado();
 }
 
@@ -142,11 +142,13 @@ let filtroForma = "todas";
 const abertosCaixa = new Set(); // cartões de movimentação abertos (continuam abertos ao atualizar a tela)
 
 function gruposMovimentos(movimentos, cx = Fomito.caixa.aberto() || { garcons: {} }) {
+  /* Pagamento com caixaNome (todos desde os caixas do restaurante, e todos do turno marcado) já diz onde entrou:
+     a conta antiga das bolsas por nome (contasCaixa.destino) só vale para os dias antigos, sem caixaNome */
+  const destino = (m) => (m.caixaNome ? null : Fomito.contasCaixa.destino(cx, m));
   const grupos = [];
   const porChave = {};
   movimentos.forEach((m) => {
-    const numComanda = m.tipo === "comanda" ? (m.comanda || Number(/comanda #(\d+)/.exec(m.ref || "")?.[1]) || null) : null;
-    const chave = numComanda ? `c${numComanda}` : m.tipo === "entrega" && m.pedido ? `e${m.pedido}` : m.id;
+    const { chave, comanda: numComanda } = Fomito.contasCaixa.grupo(m);
     let g = porChave[chave];
     if (!g) { g = porChave[chave] = { chave, tipo: m.tipo, comanda: numComanda, movs: [], hora: m.hora }; grupos.push(g); }
     g.movs.push(m);
@@ -159,8 +161,8 @@ function gruposMovimentos(movimentos, cx = Fomito.caixa.aberto() || { garcons: {
     g.ajuste = g.movs.find((m) => m.ajuste?.diferenca && !m.desfeita)?.ajuste || null; // desconto ou valor a mais (item 20)
     g.formas = [...new Set(g.movs.map((m) => m.forma))];
     /* O que esse cartão mudou na gaveta do balcão */
-    g.gaveta = g.movs.reduce((s, m) => s + (m.desfeita ? 0 : m.tipo === "sangria" ? -m.valor : m.tipo === "suprimento" ? m.valor : m.forma === "dinheiro" && !Fomito.contasCaixa.destino(cx, m) ? m.valor : 0), 0);
-    g.bolsa = Fomito.contasCaixa.destino(cx, g.movs[0]); // entrega → motoboy; mesa de garçom com bolsa → garçom
+    g.gaveta = g.movs.reduce((s, m) => s + (m.desfeita ? 0 : m.tipo === "sangria" ? -m.valor : m.tipo === "suprimento" ? m.valor : m.forma === "dinheiro" && !destino(m) ? m.valor : 0), 0);
+    g.bolsa = destino(g.movs[0]); // dias antigos: entrega → motoboy; mesa de garçom com bolsa → garçom
   });
   return grupos.sort((a, b) => b.hora - a.hora);
 }
