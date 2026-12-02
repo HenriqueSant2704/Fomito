@@ -42,6 +42,8 @@ Quatro revisões independentes leram o código inteiro: servidor e segurança, r
 | 02/12/2026 | O botão "Pagamento" passa a oferecer **desconto, acréscimo e registro do pagamento** a qualquer momento do pedido, e não só no fim. **Registrar pagamento: administrador e atendente.** Desconto e acréscimo: só administrador |
 | 02/12/2026 | **Pedido pago e depois cancelado: o pagamento é estornado no caixa** automaticamente, com confirmação. A devolução ao cliente é feita pela loja |
 | 02/12/2026 | Linguagem do sistema: tom **profissional e cordial** (sem gírias nem exclamações em excesso; cliente tratado com cortesia; equipe com instruções diretas) |
+| 02/12/2026 | **Reforma do caixa e das configurações** com os 7 itens sugeridos; **Formas de pagamento** (por canal) e **Taxas** (formas, entrega por bairro, serviço da mesa) em menus próprios; personalizações por estabelecimento. Começa pela **fase C** (uma contabilidade só). Plano em [`PLANO-CAIXA-E-CONFIGURACOES.md`](PLANO-CAIXA-E-CONFIGURACOES.md) |
+| 02/12/2026 | Conflitos com o desenvolvedor: **seguir local e resolver no merge** |
 
 ---
 
