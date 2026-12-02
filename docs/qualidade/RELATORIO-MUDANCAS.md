@@ -343,6 +343,34 @@ Decisão do dono: tom **profissional e cordial**. As regras, o vocabulário e os
 
 ---
 
+## Lote 6 · Reformulação do caixa
+
+A proposta tem quatro fases:
+
+- **A:** telas pedidas pelo dono;
+- **B:** novo cadastro de caixa;
+- **C:** fim da contabilidade duplicada, entre o caixa do dia antigo e o caixa novo;
+- **D:** fechamento às cegas e sugestão de sangria.
+
+As fases B a D aguardam a escolha do dono sobre os itens sugeridos.
+
+### Fase A ✅ (local)
+
+- **Visão geral: quadro "Saldo dos caixas".**
+  - Lista cada caixa ativo com o **tipo**, a **situação** (aberto, fechado ou "sempre disponível", para quem não abre e fecha) e o saldo em **dinheiro**, **cartão** e **Pix**.
+  - Mostra o **saldo atual** de cada caixa e uma linha de **total**.
+  - Atualiza sozinho a cada movimentação, porque usa os dados de tempo real que a tela já recebe.
+  - Tem um botão "Ver movimentações".
+- **Movimentações: o rodapé mostra só os totais do filtro.**
+  - O rodapé fica com **Entradas − Saídas = Consolidado**.
+  - Saíram da página o "Saldo inicial", o "Saldo final", a coluna "Saldo" (acumulado linha a linha) e o "saldo atual" no subtítulo.
+  - O saldo de cada caixa agora fica na Visão geral.
+  - **Não mudou:** a exportação em CSV e PDF de Movimentações continua com os saldos. Se o dono quiser, ela também pode ser alterada.
+- **Arquivos:** `public/painel/painel.js` (Visão geral) e `public/painel/financeiro.js` (Movimentações)
+- **Testes:** 112 de 112. As mudanças são só de tela e os cálculos não mudaram. Falta a conferência visual no navegador.
+
+---
+
 ## Próximos lotes
 
 | Lote | Conteúdo | Situação |

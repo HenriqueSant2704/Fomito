@@ -342,6 +342,37 @@ function variacao(hoje, ontem, menorMelhor = false) {
   return `<span class="variacao ${bom ? "bom" : "ruim"}">${icone(sobe ? "sobe" : "desce")}<b>${sobe ? "+" : "−"}${Math.abs(pct)}%</b> vs. ontem</span>`;
 }
 
+/* ---------- Visão geral: saldo atual de cada caixa (pedido do dono, 02/12/2026) ----------
+   Vem do estado (caixa.novo.caixas), então se atualiza sozinho a cada movimento. Valores em centavos. */
+const TIPOS_CAIXA = { dinheiro_fisico: "Dinheiro físico", conta_bancaria: "Conta bancária", carteira_digital: "Maquininha / carteira digital", app_delivery: "App de delivery", entregador: "Caixa do entregador", outro: "Outro" };
+function cardSaldosCaixas() {
+  const caixas = Fomito.estado.caixa?.novo?.caixas || [];
+  if (!caixas.length) return "";
+  const reais = (c) => moeda((Number(c) || 0) / 100);
+  const soma = (k) => caixas.reduce((s, c) => s + (Number(k ? c.saldos?.[k] : c.saldo) || 0), 0);
+  const situacao = (c) => (!c.controlaSessao ? `<span class="tag tag--cinza">Sempre disponível</span>`
+    : c.aberto ? `<span class="tag tag--verde">Aberto</span>` : `<span class="tag tag--vermelho">Fechado</span>`);
+  return `
+    <div class="card painel-card">
+      <div class="painel-card__topo">
+        <div class="pilha" style="gap:2px"><h3>Saldo dos caixas</h3><span class="pequeno suave">Saldo atual de cada caixa, atualizado a cada movimentação.</span></div>
+        <button class="btn btn--contorno btn--sm" onclick="abrirSecao('movimentacoes')">Ver movimentações ${icone("seta", "ic--sm")}</button>
+      </div>
+      <div class="tabela-rolagem"><table class="tabela">
+        <thead><tr><th>Caixa</th><th>Tipo</th><th>Situação</th><th class="dir">Dinheiro</th><th class="dir">Cartão</th><th class="dir">Pix</th><th class="dir">Saldo atual</th></tr></thead>
+        <tbody>
+          ${caixas.map((c) => `
+            <tr><td class="forte">${Fomito.esc(c.nome)}</td><td class="suave">${TIPOS_CAIXA[c.tipo] || "-"}</td><td>${situacao(c)}</td>
+              <td class="dir num">${reais(c.saldos?.dinheiro)}</td><td class="dir num">${reais(c.saldos?.cartao)}</td><td class="dir num">${reais(c.saldos?.pix)}</td>
+              <td class="dir num forte ${c.saldo < 0 ? "valor-saida" : ""}">${reais(c.saldo)}</td></tr>`).join("")}
+        </tbody>
+        <tfoot><tr><td class="forte" colspan="3">Total</td>
+          <td class="dir num forte">${reais(soma("dinheiro"))}</td><td class="dir num forte">${reais(soma("cartao"))}</td><td class="dir num forte">${reais(soma("pix"))}</td>
+          <td class="dir num forte">${reais(soma())}</td></tr></tfoot>
+      </table></div>
+    </div>`;
+}
+
 function renderDashboard() {
   const r = relatorio();
   const h = r.hoje, o = r.ontem;
@@ -363,6 +394,8 @@ function renderDashboard() {
           ${k.v}
         </div>`).join("")}
     </div>
+
+    ${cardSaldosCaixas()}
 
     <div class="duas-colunas">
       <div class="card painel-card" id="cardGrafico"></div>

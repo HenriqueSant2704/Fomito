@@ -194,19 +194,18 @@ function botoesExportar() {
   </div>`;
 }
 
+/* Rodapé: só os totais do filtro (pedido do dono, 02/12/2026): entradas, saídas e o consolidado (entradas − saídas).
+   Saldo anterior e saldo atual não aparecem nesta página (o saldo de cada caixa fica na Visão geral). */
 function rodapeMov(e) {
   const t = e.totais;
-  const resultado = `<div class="fin-soma__item"><span>Resultado</span><b class="num ${t.resultado < 0 ? "valor-saida" : ""}">${moedaC(t.resultado)}</b></div>`;
   return `
     <div class="fin-soma">
-      ${e.saldoInicial != null ? `<div class="fin-soma__item"><span>Saldo inicial</span><b class="num">${moedaC(e.saldoInicial)}</b></div><span class="fin-soma__op">+</span>` : ""}
       <div class="fin-soma__item"><span>Entradas</span><b class="num valor-entrada">${moedaC(t.entradas)}</b></div>
       <span class="fin-soma__op">−</span>
       <div class="fin-soma__item"><span>Saídas</span><b class="num valor-saida">${moedaC(t.saidas)}</b></div>
       <span class="fin-soma__op">=</span>
-      ${e.saldoFinal != null ? `<div class="fin-soma__item fin-soma__item--total"><span>Saldo final</span><b class="num">${moedaC(e.saldoFinal)}</b></div>` : resultado}
-    </div>
-    ${e.saldoFinal == null ? `<p class="pequeno fraco">Com estes filtros, a lista mostra apenas parte dos movimentos; por isso, os saldos inicial e final não são exibidos.</p>` : ""}`;
+      <div class="fin-soma__item fin-soma__item--total"><span>Consolidado</span><b class="num ${t.resultado < 0 ? "valor-saida" : ""}">${moedaC(t.resultado)}</b></div>
+    </div>`;
 }
 
 function linhaMov(m, e, umCaixa) {
@@ -224,7 +223,6 @@ function linhaMov(m, e, umCaixa) {
       <td class="suave">${finEsc(m.usuario || "-")}</td>
       <td class="dir num valor-entrada">${m.direcao === "entrada" ? moedaC(m.valor) : ""}</td>
       <td class="dir num valor-saida">${m.direcao === "saida" ? moedaC(m.valor) : ""}</td>
-      ${e.acumulado ? `<td class="dir num forte">${cancelado ? "" : moedaC(m.saldoDepois)}</td>` : ""}
     </tr>`;
 }
 
@@ -246,7 +244,7 @@ function desenharMovimentacoes() {
       <div class="painel-card__topo">
         <div class="pilha" style="gap:2px">
           <h3>${titulo}${periodoTexto ? ` <span class="suave" style="font-weight:500">· ${periodoTexto}</span>` : ""}</h3>
-          <span class="pequeno suave">${e ? `${finEsc(quais)}${e.itens.length}${e.mais ? "+" : ""} ${e.itens.length === 1 ? "movimento" : "movimentos"}${conta ? ` · saldo atual ${moedaC(conta.saldo)}` : ""} · toque em uma linha para ver os detalhes` : ""}</span>
+          <span class="pequeno suave">${e ? `${finEsc(quais)}${e.itens.length}${e.mais ? "+" : ""} ${e.itens.length === 1 ? "movimento" : "movimentos"} · toque em uma linha para ver os detalhes` : ""}</span>
         </div>
         <div class="linha" style="gap:8px 16px;flex-wrap:wrap;justify-content:flex-end">
           ${botoesExportar()}
@@ -261,7 +259,7 @@ function desenharMovimentacoes() {
       ${f.periodo === "personalizado" && (!f.de || !f.ate) ? `<p class="suave" style="text-align:center;padding:20px">Selecione as datas inicial e final.</p>` : !e ? `<p class="suave" style="text-align:center;padding:20px">Carregando…</p>` : `
         <div class="tabela-rolagem">
           <table class="tabela tabela--extrato">
-            <thead><tr><th>Data</th>${umCaixa ? "" : "<th>Caixa</th>"}<th>Descrição</th><th>Categoria</th><th>Forma</th><th>Origem</th><th>Responsável</th><th class="dir">Entrada</th><th class="dir">Saída</th>${e.acumulado ? `<th class="dir">Saldo</th>` : ""}</tr></thead>
+            <thead><tr><th>Data</th>${umCaixa ? "" : "<th>Caixa</th>"}<th>Descrição</th><th>Categoria</th><th>Forma</th><th>Origem</th><th>Responsável</th><th class="dir">Entrada</th><th class="dir">Saída</th></tr></thead>
             <tbody>${e.itens.map((m) => linhaMov(m, e, umCaixa)).join("") || `<tr><td colspan="10" class="suave" style="text-align:center;padding:28px">Nenhum movimento neste período${e.saldoFinal != null ? "" : " com estes filtros"}.</td></tr>`}</tbody>
           </table>
         </div>
