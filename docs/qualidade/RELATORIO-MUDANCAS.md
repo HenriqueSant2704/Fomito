@@ -466,6 +466,69 @@ Um revisor independente, com olhar de auditoria financeira, conferiu do P0 ao P5
   - **Troca de nome de garçom ou motoboy com o dia novo aberto:** os pagamentos já feitos mantêm o nome antigo. Uma correção que troca a forma sem escolher o caixa pode cair no caixa padrão do nome antigo.
 - **Suíte completa: 160 de 160.**
 
+### Fase C · P6 (telas) ✅ (local)
+
+As telas mostram as mesmas informações de antes. O que mudou é **de onde** elas tiram os dados: deixam de somar a lista antiga de pagamentos no navegador e deixam de receber essa lista a cada atualização do tempo real.
+
+- **Comanda fechada** (Comandas › Concluídas e "Ver a comanda" no Caixa)
+  - O bloco "Pagamento" vem dos pagamentos guardados na própria comanda. O servidor já os atualiza a cada correção e a cada nova divisão.
+  - "Correções no caixa" vem das correções guardadas na comanda. A partir de agora, cada correção de pagamento de mesa também fica registrada nela. A nova divisão continua no histórico da divisão, como antes.
+  - Só a equipe recebe essas correções. O cliente não vê quem corrigiu nem o motivo.
+  - A página de um dia anterior continua usando os pagamentos daquele dia.
+- **Contas do caixa** (`contas-caixa.js`) em duas partes:
+  - `resumoVendas`: vendas, formas de pagamento, vendas rápidas, ajustes e convênio recebido. Vale para qualquer dia.
+  - `gavetaEBolsas`: o legado da gaveta e das bolsas por nome, usado só nos dias antes de 01/12.
+  - `resumo()` continua dando o mesmo resultado. Ele foi comparado com a versão anterior em 20 mil listas aleatórias.
+- **Agrupamento por caixa:** quando o pagamento já traz o caixa (todos desde 01/12), a tela não usa mais a conta antiga das bolsas por nome. Saíram a variável `fechamentos` sem uso e o valor padrão `caixa.fechamentos`.
+- **"Pagamentos do dia" sob demanda**
+  - A cada atualização, o painel recebe só um resumo pronto do servidor: o total de vendas, as vendas rápidas, os descontos, quantos pagamentos o dia tem e uma "versão" da lista.
+  - A lista completa vem de `GET /api/caixa/pagamentos?turno=`, nos mesmos perfis de antes (administrador e atendente). Ela é pedida só quando o bloco está aberto ou quando uma janela precisa dela (corrigir, refazer a divisão, desfazer ou ver a correção). Depois disso, só é pedida de novo quando a versão muda.
+  - Com o bloco fechado, nada é pedido.
+  - Com o bloco aberto, a lista aparece um instante depois, com o aviso "Carregando os pagamentos…". O resto do bloco é igual ao de antes: foi comparado com a versão anterior com os mesmos pagamentos.
+  - Dia já fechado (ou outro dia): a rota responde "Este dia da loja já foi fechado. Atualize a tela."
+  - A página do dia continua pedindo os dados dela ao servidor, como já fazia.
+- **Quanto o tempo real ficou mais leve:** a lista de pagamentos do turno deixou de ir a cada 3 s (ou a cada aviso de mudança) para o administrador e o atendente.
+  - São cerca de 220 bytes por pagamento, ou seja, uns 34 KB num dia com 150 pagamentos (mais nos que têm correções).
+  - No lugar dela vai um resumo de cerca de 450 bytes.
+  - O servidor ainda monta a lista para calcular o resumo, mas não a envia.
+- **BAIXOS da revisão, corrigidos**
+  - **Correção de mesa lenta:** no dia novo, a correção de mesa não consulta mais o histórico antigo de todos os dias.
+  - **Troca de nome com o dia novo aberto:** as vendas do garçom (mesas) ou do motoboy (entregas) no dia aberto passam para o nome novo, inclusive a parte paga no convênio, como acontecia no dia antigo.
+  - **Diferença:** no dia antigo, o garçom só era renomeado nos pagamentos se tivesse bolsa. No dia novo, ele é renomeado sempre, para a correção sugerir o caixa certo.
+- **O que não mudou de propósito**
+  - O garçom e o motoboy continuam recebendo `movimentos: []`, como antes.
+  - `Fomito.caixa.resumo` continua disponível, sem uso no Caixa do dia.
+- **Transição no dia da publicação:** as correções de mesa feitas **antes** da publicação, no dia que estiver aberto, não aparecem em "Correções no caixa" no detalhe da comanda, porque não foram guardadas nela. Os pagamentos aparecem corretos, e a página do dia, depois de fechado, mostra tudo. A partir da publicação, todas as correções aparecem.
+- **Arquivos:** `public/compartilhado/js/contas-caixa.js`, `public/compartilhado/js/caixa.js`, `public/compartilhado/js/api.js`, `public/painel/caixa.js`, `public/painel/comandas.js`, `src/caixa/pagamentos.js`, `src/estado.js`, `src/servicos.js`, `src/rotas.js`, `test/contas-caixa.test.js` (novo), `test/fase-c-p6.test.js` (novo), `test/fase-c-equivalencia.test.js` (P5: o estado sem a lista)
+- **Testes:**
+  - unidade do resumo das vendas, do legado, do resumo completo e dos cartões;
+  - `daComanda` sem varrer o histórico;
+  - troca de nome pela rota de verdade;
+  - comanda com as correções, sem elas para o cliente;
+  - `GET /caixa/pagamentos`: perfis, dia errado e a mesma versão do resumo;
+  - dia antigo aberto lendo do registro antigo;
+  - **suíte completa: 171 de 171.**
+
+#### Roteiro de conferência no navegador (para o dono)
+
+Use um dia aberto com algumas vendas: mesa dividida, entrega, retirada e venda rápida.
+
+1. **Painel › Caixa.** A linha "Vendas do dia" (total, vendas rápidas e desconto) e o título "Pagamentos do dia · N pagamentos" mostram os mesmos números de antes.
+2. **Abra "Pagamentos do dia".** Aparece "Carregando os pagamentos…" por um instante e depois a lista, com os mesmos cartões, filtros e contagens. Cada cartão mostra "em Caixa X" e o "Registro de correções" aparece no fim.
+3. **Com o bloco aberto, registre uma venda rápida.** Ao fechar a janela, a venda aparece na lista e o total de vendas rápidas sobe.
+4. **Corrija um pagamento** (lápis) trocando, por exemplo, cartão por Pix. A janela mostra os dados do pagamento. Depois de salvar, o cartão ganha a etiqueta "Corrigido" e a correção entra no registro.
+5. **Num cartão de mesa:**
+   - "Refazer a divisão" mostra o total e as partes corretas;
+   - "Ver a comanda" mostra o bloco "Pagamento" com as formas atuais e, depois de uma correção feita no passo 4, o bloco "Correções no caixa".
+6. **Desfaça uma venda rápida.** Ela fica riscada, com "Desfeita".
+7. **Comandas › Concluídas › toque numa comanda paga.** Os blocos "Pagamento" e "Correções no caixa" aparecem como no passo 5.
+8. **Caixa › Fechamentos › toque num dia.** A página do dia mostra tudo como antes, inclusive "Ver a comanda" e as movimentações.
+9. **Equipe, com o dia aberto: troque o nome de um motoboy que já fez entrega hoje.** Em "Pagamentos do dia", as entregas dele passam a mostrar o nome novo.
+10. **Entre como atendente.** O Caixa do dia e "Pagamentos do dia" funcionam igual. As telas do garçom e do motoboy não mudam.
+11. **Opcional,** nas ferramentas do navegador (F12 › Rede):
+    - `/api/estado` não leva mais `movimentos` em `caixa.aberto`; leva `resumo`;
+    - `/api/caixa/pagamentos` só aparece quando o bloco é aberto ou uma janela de correção é usada.
+
 ---
 
 ## Próximos lotes

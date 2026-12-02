@@ -681,12 +681,15 @@ test('fase C · P5: tempo real e página do dia', { skip: pular }, async (t) => 
   const r = await roteiro(db, s);
   assert.equal(pagamentos.turnoNovo(r.turno), true);
 
-  await t.test('administrador e atendente: sem os fechamentos, e os pagamentos do turno marcado vêm do adaptador', async () => {
+  await t.test('administrador e atendente: sem os fechamentos e (P6) sem a lista de pagamentos, só o resumo dela', async () => {
     for (const perfil of ['admin', 'atendente']) {
       const e = await estadoDe(perfil, perfil === 'admin' ? 'Dono' : 'Ana');
       assert.equal('fechamentos' in e.caixa, false, perfil);
-      assert.deepEqual(e.caixa.aberto.movimentos, await pagamentos.doTurno(db, r.turno.id), perfil);
-      assert.equal(e.caixa.aberto.movimentos.length, 12);
+      assert.equal('movimentos' in e.caixa.aberto, false, 'a lista é pedida em GET /caixa/pagamentos');
+      const lista = await pagamentos.doTurno(db, r.turno.id);
+      assert.equal(lista.length, 12);
+      assert.deepEqual(e.caixa.aberto.resumo, pagamentos.resumoDoTurno(lista), perfil);
+      assert.deepEqual([e.caixa.aberto.id, e.caixa.aberto.resumo.vendas, e.caixa.aberto.resumo.qtdPagamentos], [r.turno.id, 180, 9], 'os 4 pagamentos da mesa são um cartão só');
       assert.deepEqual([e.caixa.aberto.contabilidade, e.caixa.aberto.dias], ['nova', r.juntado.dias], 'o resto do turno vai como antes');
       assert.equal(e.caixa.turno.caixa, 'aberto');
     }

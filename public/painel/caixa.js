@@ -62,6 +62,7 @@ const resumoCorrecao = (c) => `Corrigido por ${c.por} às ${horaCaixa(c.em)}: ${
 function renderCaixa() {
   const { aberto } = Fomito.caixa.estado();
   $('[data-secao="caixa"].secao').innerHTML = aberto ? caixaAberto(aberto) : caixaFechado();
+  atualizarPagamentosDia(); // "Pagamentos do dia" aberto com a lista desatualizada: pede ao servidor
 }
 
 /* ---------- 1a. FECHAMENTOS (subpágina do menu Caixa) ----------
@@ -140,6 +141,38 @@ const TIPOS_MOV = {
 };
 let filtroForma = "todas";
 const abertosCaixa = new Set(); // cartões de movimentação abertos (continuam abertos ao atualizar a tela)
+
+/* ---------- "Pagamentos do dia" sob demanda (fase C, P6) ----------
+   A lista de pagamentos do dia não vem mais a cada atualização do tempo real: o servidor manda só o resumo
+   (cx.resumo: as vendas, quantos pagamentos e a versão da lista). A lista é pedida (GET /caixa/pagamentos) quando
+   o bloco está aberto ou uma janela precisa dela (corrigir, refazer a divisão, desfazer), e de novo só quando a versão muda.
+   pedidaEm: a versão do resumo que motivou o último pedido. Se a resposta já vier mais nova que o resumo (pagamento
+   novo no meio) ou der erro, não pede de novo até o resumo mudar (ou o bloco ser reaberto): sem pedidos em sequência. */
+const pagDia = { turno: null, versao: null, lista: null, pedidoTurno: null, pedidaEm: null, pedido: null, erro: "" };
+/** A lista que a tela já tem do dia aberto (pode estar uma versão atrás enquanto a nova chega), ou null */
+const pagamentosCarregados = (cx = Fomito.caixa.aberto()) => (cx && pagDia.turno === cx.id ? pagDia.lista : null);
+const pagamentosEmDia = (cx) => !!cx && pagDia.pedidoTurno === cx.id && (pagDia.versao === cx.resumo?.versao || pagDia.pedidaEm === cx.resumo?.versao);
+/** Pede a lista ao servidor (um pedido por vez) e devolve a lista do dia aberto */
+function carregarPagamentosDia() {
+  const cx = Fomito.caixa.aberto();
+  if (!cx) return Promise.resolve([]);
+  if (pagamentosCarregados(cx) && pagamentosEmDia(cx)) return Promise.resolve(pagDia.lista);
+  if (!pagDia.pedido) {
+    Object.assign(pagDia, { pedidoTurno: cx.id, pedidaEm: cx.resumo?.versao ?? null });
+    pagDia.pedido = Fomito.api("GET", `/caixa/pagamentos?turno=${cx.id}`)
+      .then((r) => { Object.assign(pagDia, { turno: r.turno, versao: r.versao, lista: Fomito.semTags(r.pagamentos), erro: "" }); return pagDia.lista; })
+      .catch((err) => { pagDia.erro = err.message; throw err; })
+      .finally(() => { pagDia.pedido = null; });
+  }
+  return pagDia.pedido;
+}
+/** Bloco aberto e lista desatualizada: pede e redesenha a tela quando chegar */
+function atualizarPagamentosDia() {
+  const cx = Fomito.caixa.aberto();
+  if (!cx || !abertosCaixa.has("pagamentos") || pagDia.pedido || pagamentosEmDia(cx)) return;
+  const redesenhar = () => { if (!$('[data-secao="caixa"].secao').hidden) renderCaixa(); };
+  carregarPagamentosDia().then(redesenhar, redesenhar);
+}
 
 function gruposMovimentos(movimentos, cx = Fomito.caixa.aberto() || { garcons: {} }) {
   /* Pagamento com caixaNome (todos desde os caixas do restaurante, e todos do turno marcado) já diz onde entrou:
@@ -787,8 +820,8 @@ function janelaVendaRapida() {
 }
 
 /* Desfazer uma venda rápida lançada errado: fica riscada no caixa, com o motivo (não apaga) */
-function janelaDesfazerRapida(id) {
-  const m = Fomito.caixa.aberto().movimentos.find((x) => x.id === id);
+async function janelaDesfazerRapida(id) {
+  const m = (await carregarPagamentosDia()).find((x) => x.id === id); // a lista do dia, pedida ao servidor se estiver desatualizada
   if (!m) return;
   janelaCaixa("Desfazer venda rápida", `
     <div class="conferencia"><div class="entre"><span class="forte">${escDia(m.descricao)}</span><span class="num forte">${moeda(m.valor)}</span></div><div class="pequeno suave">${CURTAS[m.forma]} · lançada por ${escDia(m.por)} às ${horaCaixa(m.hora)}</div></div>
@@ -901,10 +934,12 @@ function blocoUltimos() {
 
 function caixaAberto(cx) {
   const n = novoCaixa();
-  const r = Fomito.caixa.resumo(cx);
+  /* O resumo das vendas vem pronto do servidor; a lista, só quando "Pagamentos do dia" está aberto (pags) */
+  const r = cx.resumo || Fomito.contasCaixa.resumoVendas([]);
   const turno = Fomito.turno.situacao();
-  const correcoes = Fomito.caixa.correcoes(cx);
-  const grupos = gruposMovimentos(cx.movimentos);
+  const pags = pagamentosCarregados(cx);
+  const correcoes = Fomito.caixa.correcoes({ movimentos: pags || [] });
+  const grupos = gruposMovimentos(pags || [], cx);
   const doTipo = {
     todas: () => true,
     comanda: (x) => x.tipo === "comanda",
@@ -915,6 +950,7 @@ function caixaAberto(cx) {
     ajustes: (x) => !!x.ajuste,
   };
   const vendas = grupos.filter((x) => x.tipo !== "sangria" && x.tipo !== "suprimento");
+  const qtdPags = pags ? vendas.length : r.qtdPagamentos ?? 0; // com o bloco fechado, a contagem vem no resumo
   if (!doTipo[filtroCaixa]) filtroCaixa = "todas";
   const lista = vendas.filter((x) => doTipo[filtroCaixa](x));
   const conta = (f) => vendas.filter(doTipo[f]).length;
@@ -954,11 +990,12 @@ function caixaAberto(cx) {
     ${abertas.length ? `<div class="aviso">${icone("mesa", "ic--sm")}<span>${abertas.length} ${abertas.length > 1 ? "mesas com comanda aberta" : "mesa com comanda aberta"} (${moeda(abertas.reduce((t, c) => t + Fomito.comandas.total(c), 0))}). Entram no caixa quando a conta for fechada.</span></div>` : ""}
 
     <details class="card painel-card pagamentos-dia" ${abertosCaixa.has("pagamentos") ? "open" : ""} data-pagamentos-dia>
-      <summary class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Pagamentos do dia</h3><span class="pequeno suave">${vendas.length} ${vendas.length === 1 ? "pagamento" : "pagamentos"} · para conferência e correção (ex.: pagamento em Pix registrado como cartão, ou lançado no caixa errado)</span></div><span class="ver-dia">Abrir ${icone("seta", "ic--sm")}</span></summary>
+      <summary class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Pagamentos do dia</h3><span class="pequeno suave">${qtdPags} ${qtdPags === 1 ? "pagamento" : "pagamentos"} · para conferência e correção (ex.: pagamento em Pix registrado como cartão, ou lançado no caixa errado)</span></div><span class="ver-dia">Abrir ${icone("seta", "ic--sm")}</span></summary>
+      ${pags ? `
       <nav class="filtros">${filtrosTipo.map(([id, nome]) => `<button class="filtro ${filtroCaixa === id ? "ativo" : ""}" data-filtro-caixa="${id}">${nome} <small>${id === "todas" ? vendas.length : conta(id)}</small></button>`).join("")}</nav>
       <div class="movs">
         ${lista.map(cartaoMovimento).join("") || `<div class="suave pequeno" style="text-align:center;padding:24px">Nenhum pagamento neste filtro.</div>`}
-      </div>
+      </div>` : `<div class="suave pequeno" style="text-align:center;padding:24px">${pagDia.erro && !pagDia.pedido ? escDia(pagDia.erro) : "Carregando os pagamentos…"}</div>`}
       <p class="pequeno fraco">A correção não apaga registros: o lançamento incorreto fica cancelado no caixa, com o motivo, e o lançamento correto o substitui.</p>
       ${blocoCorrecoes(correcoes)}
     </details>`;
@@ -1223,8 +1260,9 @@ function janelaCaixa(titulo, conteudo, aoConfirmar, aoDigitar, { largura = 440 }
 
 
 /* Corrigir um pagamento lançado errado. Motivo obrigatório; tudo fica registrado. */
-function janelaCorrigir(id) {
-  const m = Fomito.caixa.aberto().movimentos.find((x) => x.id === id);
+async function janelaCorrigir(id) {
+  const m = (await carregarPagamentosDia()).find((x) => x.id === id); // a lista do dia, pedida ao servidor se estiver desatualizada
+  if (!m) return;
   const venda = !["sangria", "suprimento"].includes(m.tipo);
   /* Valor de venda de pedido ou mesa: só o administrador muda (é desconto). O servidor confere de novo. */
   const valorTravado = ["comanda", "entrega", "balcao"].includes(m.tipo) && !Fomito.ajusteValor.permitido();
@@ -1311,8 +1349,9 @@ function janelaCorrigir(id) {
 }
 
 /* Histórico de um movimento corrigido */
-function janelaHistorico(id) {
-  const m = Fomito.caixa.aberto().movimentos.find((x) => x.id === id);
+async function janelaHistorico(id) {
+  const m = (await carregarPagamentosDia()).find((x) => x.id === id);
+  if (!m) return;
   janelaCaixa("Histórico da correção", `
     <div class="conferencia"><div class="forte">${m.ref}</div><div class="pequeno suave">Lançado por ${m.por} às ${horaCaixa(m.hora)}</div></div>
     <div class="historico-corr lista-rolagem">
@@ -1350,7 +1389,7 @@ function janelaPendentesDoCaixa() {
 
 /* Refazer a divisão de uma comanda paga (ex.: dividiram por 3, mas eram 4). Só pelo caixa, com motivo. */
 async function janelaRedividir(numero) {
-  const movs = Fomito.caixa.aberto().movimentos.filter((m) => m.tipo === "comanda" && m.comanda === numero);
+  const movs = (await carregarPagamentosDia()).filter((m) => m.tipo === "comanda" && m.comanda === numero);
   const total = movs.reduce((s, m) => s + m.valor, 0);
   const atual = movs[0]?.divisao || movs.length;
   const r = await Fomito.dialogo({
@@ -1416,7 +1455,12 @@ document.addEventListener("click", (e) => {
 /* Lembra quais cartões de movimentação estão abertos (a tela se atualiza sozinha) */
 document.addEventListener("toggle", (e) => {
   const d = e.target;
-  if (d.matches?.("[data-pagamentos-dia]")) { if (d.open) abertosCaixa.add("pagamentos"); else abertosCaixa.delete("pagamentos"); return; }
+  if (d.matches?.("[data-pagamentos-dia]")) {
+    if (!d.open) { abertosCaixa.delete("pagamentos"); return; }
+    /* Abriu agora (não é o redesenho de um bloco que já estava aberto): pede a lista, de novo mesmo depois de um erro */
+    if (!abertosCaixa.has("pagamentos")) { abertosCaixa.add("pagamentos"); pagDia.pedidaEm = null; }
+    return atualizarPagamentosDia();
+  }
   if (!d.matches?.("details.mov")) return;
   if (d.open) abertosCaixa.add(d.dataset.mov); else abertosCaixa.delete(d.dataset.mov);
 }, true);

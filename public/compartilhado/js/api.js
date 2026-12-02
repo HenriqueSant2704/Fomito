@@ -309,6 +309,7 @@ window.Fomito = window.Fomito || {};
   }
 
   Fomito.api = api;
+  Fomito.semTags = semTags; // o que vem de fora do estado (ex.: "Pagamentos do dia") passa pela mesma limpeza
   Fomito.acao = acao;
   Fomito.sincronizar = sincronizar;
   Fomito.iniciar = iniciar;

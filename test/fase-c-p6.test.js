@@ -111,4 +111,64 @@ test('fase C · P6: troca de nome com o turno marcado aberto e pagamentos da com
     assert.equal(typeof equipe.correcoes[0].em, 'number');
     assert.equal('correcoes' in comandaDaLinha(linha), false, 'o cliente não recebe quem corrigiu nem o motivo');
   });
+
+  await t.test('GET /caixa/pagamentos: a lista do dia sob demanda, com a mesma versão do resumo do tempo real', async () => {
+    const lista = await pagamentos.doTurno(db, turno.id);
+    const e = await estadoDe('admin');
+    assert.equal('movimentos' in e.caixa.aberto, false);
+    assert.equal(e.caixa.aberto.resumo.qtdPagamentos, 4, 'entrega, duas mesas e a retirada');
+    for (const perfil of ['admin', 'atendente']) {
+      const r = await chamar('GET', `/caixa/pagamentos?turno=${turno.id}`, undefined, perfil === 'admin' ? admin : await sessao(perfil, 'Ana'));
+      assert.equal(r.status, 200, perfil);
+      assert.deepEqual(r.corpo, { turno: turno.id, versao: e.caixa.aberto.resumo.versao, pagamentos: lista }, perfil);
+    }
+    assert.equal((await chamar('GET', '/caixa/pagamentos', undefined, admin)).corpo.versao, e.caixa.aberto.resumo.versao, 'sem o turno: o dia aberto');
+    for (const perfil of ['garcom', 'motoboy']) assert.equal((await chamar('GET', '/caixa/pagamentos', undefined, await sessao(perfil, 'Leo'))).status, 403, perfil);
+    assert.equal((await chamar('GET', '/caixa/pagamentos', undefined, '')).status, 401, 'sem login');
+    const outro = await chamar('GET', `/caixa/pagamentos?turno=${turno.id + 99}`, undefined, admin);
+    assert.deepEqual([outro.status, outro.corpo.error], [409, 'Este dia da loja já foi fechado. Atualize a tela.']);
+    /* Uma correção muda a versão no resumo e na lista */
+    const pix = lista.find((m) => m.tipo === 'balcao');
+    await s.corrigirMovimento(pix.id, { forma: 'credito' }, { motivo: 'Foi no cartão' }, 'Ana', 'atendente');
+    const depois = await estadoDe('admin');
+    assert.notEqual(depois.caixa.aberto.resumo.versao, e.caixa.aberto.resumo.versao);
+    assert.equal((await chamar('GET', '/caixa/pagamentos', undefined, admin)).corpo.versao, depois.caixa.aberto.resumo.versao);
+  });
+});
+
+/** GET /api/estado de alguém da equipe, sem servidor */
+async function estadoDe(perfil, nome = 'Dono') {
+  const { estado } = require('../src/estado');
+  let corpo = null;
+  await estado({ query: {}, usuario: { nome, usuario: nome.toLowerCase(), perfil }, cliente: null, headers: {}, cookies: {} }, { json: (x) => { corpo = x; } });
+  return corpo;
+}
+
+test('fase C · P6: turno antigo (sem a marca) aberto: o resumo e a lista saem do JSON', { skip: pular }, async (t) => {
+  const db = await zerar();
+  await require('../src/loja').carregar();
+  const s = require('../src/servicos');
+  const pagamentos = require('../src/caixa/pagamentos');
+  const contas = require('../public/compartilhado/js/contas-caixa.js');
+  const { sessao, chamar } = await servidorDeTeste(db, t);
+  const admin = await sessao('admin', 'Dono');
+  /* Turno aberto como o código de antes da fase C abria (sem dados.contabilidade) */
+  const dia = require('../src/turno').diaDaLoja();
+  await db.query('INSERT INTO caixas (dados) VALUES ($1)', [{ abertoEm: Date.now(), por: 'Ana', fundo: 0, motoboys: {}, garcons: { Gil: { fundo: 0, definidoEm: 0 } }, movimentos: [], dia, dias: [dia] }]);
+  await abrirGaveta(s, 0, { por: 'Ana' });
+  const { rows: [{ num }] } = await db.query("INSERT INTO pedidos (modo, status, dados, total) VALUES ('local', 'pronto', $1, 22) RETURNING num", [{ modo: 'local', itens: [], cliente: 'Balcão · Bia', pag: 'pix' }]);
+  await s.avancarPedido(num, { de: 'pronto', forma: 'pix' }, 'Ana', 'atendente');
+  const { rows: [turno] } = await db.query('SELECT id, dados FROM caixas WHERE aberto');
+  assert.equal(pagamentos.turnoNovo(turno), false);
+  assert.equal(turno.dados.movimentos.length, 1);
+
+  const e = await estadoDe('atendente', 'Ana');
+  assert.equal('movimentos' in e.caixa.aberto, false);
+  assert.deepEqual(e.caixa.aberto.garcons, { Gil: { fundo: 0, definidoEm: 0 } }, 'o resto do turno vai como antes');
+  assert.deepEqual(e.caixa.aberto.resumo, pagamentos.resumoDoTurno(turno.dados.movimentos));
+  assert.deepEqual([e.caixa.aberto.resumo.vendas, e.caixa.aberto.resumo.qtdPagamentos], [22, 1]);
+  const { vendas, porForma } = contas.resumo(turno.dados);
+  assert.deepEqual([e.caixa.aberto.resumo.vendas, e.caixa.aberto.resumo.porForma], [vendas, porForma], 'o mesmo número que a tela calculava');
+  const r = await chamar('GET', `/caixa/pagamentos?turno=${turno.id}`, undefined, admin);
+  assert.deepEqual(r.corpo, { turno: turno.id, versao: e.caixa.aberto.resumo.versao, pagamentos: turno.dados.movimentos });
 });

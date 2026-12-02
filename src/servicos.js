@@ -107,7 +107,7 @@ async function guardarConvenio(c, caixa, lista) {
 }
 
 /** Os pagamentos do turno, no formato do JSON */
-const pagamentosDoTurno = async (c, caixa) => (turnoNovo(caixa) ? pagamentos.doTurno(c, caixa.id) : caixa.dados.movimentos);
+const pagamentosDoTurno = (c, caixa) => pagamentos.listaDoTurno(c, caixa);
 
 /** Um pagamento do turno pelo id (ou undefined). Turno marcado: uma cópia remontada; turno antigo: o próprio item do JSON. */
 const pagamentoDoTurno = async (c, caixa, id) => (turnoNovo(caixa)
@@ -405,6 +405,19 @@ async function listarFechamentos(q = {}) {
     WHERE NOT aberto AND COALESCE(dados->>'dia', to_char(aberto_em AT TIME ZONE '${FUSO}', 'YYYY-MM-DD')) BETWEEN $1 AND $2
     ORDER BY fechado_em DESC LIMIT 1000`, [p.de, p.ate]);
   return { periodo: p, fechamentos: rows.map((x) => ({ ...x.dados, id: x.id })) };
+}
+
+/**
+ * "Pagamentos do dia" (fase C, P6): a lista de pagamentos do turno aberto, pedida pela tela só quando precisa
+ * (bloco aberto, correção, redivisão, desfazer), em vez de ir a cada atualização. Mesmo formato e mesma lista que
+ * caixa.aberto.movimentos tinha. turno: o id que a tela conhece; se o dia já fechou ou é outro, avisa.
+ * Os dias já fechados continuam em GET /caixa/fechamentos/:id (página do dia).
+ */
+async function pagamentosDoDia(turnoId) {
+  const caixa = await caixaAberto(db);
+  if (!caixa || (turnoId != null && turnoId !== '' && Number(turnoId) !== caixa.id)) falhar(409, 'Este dia da loja já foi fechado. Atualize a tela.');
+  const lista = await pagamentosDoTurno(db, caixa);
+  return { turno: caixa.id, versao: pagamentos.versaoDaLista(lista), pagamentos: lista };
 }
 
 async function fechamentoCompleto(id) {
@@ -1680,7 +1693,7 @@ async function enviarExtratoConvenio(telefone, textoExtrato) {
 }
 
 module.exports = {
-  fechamentoCompleto, listarFechamentos,
+  fechamentoCompleto, listarFechamentos, pagamentosDoDia,
   definirConvenio, listarConvenios, extratoConvenio, receberConvenio, enviarExtratoConvenio, estornarConvenio, enviarComprovanteConvenio, textoComprovanteConvenio,
   mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe,
   abrirCaixas, fecharUmCaixa, juntarCaixa, vendaRapida, desfazerVendaRapida, corrigirMovimento, redividirComanda,

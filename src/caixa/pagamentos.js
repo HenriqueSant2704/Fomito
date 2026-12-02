@@ -10,7 +10,9 @@
 // Venda paga com convênio não entra em caixa nenhum (lacuna 6). No turno marcado (P4) ela fica guardada no
 // próprio pedido ou na comanda, com o id do turno (convenioGravado); nos turnos antigos, vem do JSON (convenioDoJson).
 // Sangria e suprimento do caixa antigo só existem em turnos de antes da fase 2 (que continuam lendo o JSON): ficam de fora.
+const crypto = require('crypto');
 const db = require('../db');
+const contasCaixa = require('../../public/compartilhado/js/contas-caixa.js');
 
 /**
  * Marca por turno (fase C): só o turno aberto com dados.contabilidade = 'nova' usa o caixa novo como fonte única.
@@ -171,6 +173,19 @@ async function daComanda(c = db, numero, { turno = null } = {}) {
   return emOrdem([...remontar(rows), ...convenio]).filter((m) => m.tipo === 'comanda');
 }
 
+/** Os pagamentos de um turno pelo caminho dele: marcado → caixa novo (adaptador); antigo → o JSON do turno */
+const listaDoTurno = async (c, turno) => (turnoNovo(turno) ? doTurno(c, turno.id) : turno.dados.movimentos || []);
+
+/** Versão da lista de pagamentos: muda com qualquer mudança nela (novo, correção, desfeita, nome trocado) */
+const versaoDaLista = (movs) => crypto.createHash('sha1').update(JSON.stringify(movs)).digest('base64url').slice(0, 16);
+
+/**
+ * Fase C, P6: o que o Caixa do dia precisa a cada atualização no lugar da lista inteira de pagamentos:
+ * o resumo das vendas (a mesma conta da tela), quantos cartões tem "Pagamentos do dia" e a versão da lista,
+ * para a tela pedir a lista de novo (GET /api/caixa/pagamentos) só quando ela mudou e o bloco está aberto.
+ */
+const resumoDoTurno = (movs) => ({ ...contasCaixa.resumoVendas(movs), qtdPagamentos: contasCaixa.qtdPagamentos(movs), versao: versaoDaLista(movs) });
+
 /**
  * Troca de nome de garçom ou motoboy com o turno marcado aberto: as vendas dele no turno (tipo 'comanda' ou 'entrega')
  * passam a ter o nome novo no "por", como o JSON fazia. O "por" sai de caixa_movimentos.usuario e, na venda paga com
@@ -190,4 +205,4 @@ async function renomear(c, turnoId, tipo, de, para) {
       AND dados->'pagamentosConvenio' @> jsonb_build_array(jsonb_build_object('tipo', $2::text, 'por', $3::text))`, [turno, tipo, de, para]);
 }
 
-module.exports = { turnoNovo, doTurno, porRef, daComanda, convenioDoJson, convenioGravado, renomear };
+module.exports = { turnoNovo, doTurno, porRef, daComanda, convenioDoJson, convenioGravado, renomear, listaDoTurno, versaoDaLista, resumoDoTurno };

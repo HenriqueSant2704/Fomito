@@ -319,10 +319,16 @@ async function estado(req, res) {
   r.pedidos = pedidos.map(pedidoParaTela);
   r.comandas = await comandasDoDia(u, desde);
   const { rows: aberto } = await db.query('SELECT id, dados FROM caixas WHERE aberto');
-  /* Fase C (P5): turno marcado manda os pagamentos remontados do caixa novo, no mesmo formato do JSON (as telas não mudam).
-     Os 30 fechamentos completos não vão mais a cada 3 s: nenhuma tela os usa (a página Fechamentos e a do dia pedem ao servidor). */
+  /* Fase C: os 30 fechamentos completos não vão mais a cada 3 s (P5): nenhuma tela os usa.
+     P6: a lista de pagamentos do turno também não vai mais. Vai só o resumo das vendas, quantos pagamentos o dia tem
+     e a versão da lista (cx.resumo); "Pagamentos do dia" pede a lista (GET /api/caixa/pagamentos) quando está aberto.
+     O resto do turno vai como antes (no turno antigo, inclusive motoboys e garcons, que a tela usa nos dias antigos). */
   const t = aberto[0] || null;
-  const abertoTela = t && pagamentos.turnoNovo(t) ? { ...t.dados, movimentos: await pagamentos.doTurno(db, t.id) } : t?.dados || null;
+  let abertoTela = null;
+  if (t) {
+    const { movimentos: _m, ...dados } = t.dados;
+    abertoTela = { ...dados, id: t.id, resumo: pagamentos.resumoDoTurno(await pagamentos.listaDoTurno(db, t)) };
+  }
   r.caixa = { aberto: abertoTela, turno: turno.situacao(t?.dados || null) };
   /* Caixa novo (fase 2): gaveta (abriu com, entrou, saiu, deveria ter), bolsas, Pix e cartão do dia e as últimas movimentações */
   const diasDoTurno = aberto[0] ? (aberto[0].dados.dias?.length ? aberto[0].dados.dias : [aberto[0].dados.dia]) : [diaCalendario()];
