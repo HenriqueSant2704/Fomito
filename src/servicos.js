@@ -268,7 +268,7 @@ const formatoComanda = (lista) => lista
     Object.entries({ forma, valor, recebido, troco, telefone, cliente }).filter(([, v]) => v != null)));
 /** Turno marcado: do caixa novo (adaptador, com a parte do convênio); turno antigo: do JSON do turno aberto */
 const pagamentosDaComanda = async (c, caixa, numero) => formatoComanda(turnoNovo(caixa)
-  ? await pagamentos.daComanda(c, numero)
+  ? await pagamentos.daComanda(c, numero, { turno: caixa }) // turno marcado: sem varrer o JSON dos turnos antigos
   : caixa.dados.movimentos.filter((m) => m.tipo === 'comanda' && m.comanda === numero));
 
 async function redividirComanda(numero, { pessoas, forma = 'pix', motivo }, por) {

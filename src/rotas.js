@@ -9,7 +9,7 @@ const avaliacoes = require('./avaliacoes');
 const estoque = require('./estoque');
 const s = require('./servicos');
 const { estado } = require('./estado');
-const { turnoNovo } = require('./caixa/pagamentos');
+const { turnoNovo, renomear: renomearVendasDoTurno } = require('./caixa/pagamentos');
 const { abrirSessao, fecharSessao, exigir, abrirSessaoCliente, fecharSessaoCliente } = require('./auth');
 const { falhar, texto, dispositivoDe, limitador, soDigitos } = require('./util');
 
@@ -133,6 +133,13 @@ r.put('/usuarios/:usuario', admin, ok(async (req, res) => {
         (d.movimentos || []).forEach((m) => { if (m.tipo === 'entrega' && m.por === u.nome) m.por = n; });
         await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [cx[0].id, d]);
       }
+    }
+    /* Turno marcado aberto (fase C, P6): os pagamentos do dia moram no caixa novo. As vendas dele neste turno
+       (mesas do garçom, entregas do motoboy) passam para o nome novo, como acontecia no JSON: "Pagamentos do dia"
+       mostra o nome novo e a correção sugere o caixa da pessoa pelo nome certo. Inclui a parte paga no convênio. */
+    if (['garcom', 'motoboy'].includes(u.perfil) && u.nome !== n) {
+      const { rows: cx } = await c.query('SELECT id, dados FROM caixas WHERE aberto');
+      if (turnoNovo(cx[0])) await renomearVendasDoTurno(c, String(cx[0].id), u.perfil === 'motoboy' ? 'entrega' : 'comanda', u.nome, n);
     }
     /* Caixas do restaurante: "quem usa" acompanha o nome novo (qualquer perfil) */
     if (u.nome !== n) {

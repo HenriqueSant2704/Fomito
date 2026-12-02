@@ -155,15 +155,39 @@ async function porRef(c = db, turnoId, ref) {
   return (await convenioDoTurno(c, { turno: turnoId, ref }))[0] || null;
 }
 
-/** Os pagamentos de uma comanda fechada (pelo número), com a parte do convênio, na ordem em que foram feitos */
-async function daComanda(c = db, numero) {
+/**
+ * Os pagamentos de uma comanda fechada (pelo número), com a parte do convênio, na ordem em que foram feitos.
+ * turno: o turno em que a comanda foi paga, quando quem chama já sabe (ex.: correção no turno aberto).
+ */
+async function daComanda(c = db, numero, { turno = null } = {}) {
   const n = Number(numero);
   if (!Number.isInteger(n)) return [];
   const { rows } = await c.query(`${SQL_LINHAS} AND m.comanda = $1 ORDER BY m.id`, [n]);
-  /* Comanda de turno marcado já traz a parte do convênio: não precisa procurar nos JSON de todos os turnos */
+  /* A parte do convênio da comanda paga num turno marcado fica gravada nela (lacuna 6). Só procura nos JSON de
+     todos os turnos quando não achou e o turno não é sabidamente marcado: varrer o histórico fica mais lento
+     conforme ele cresce (revisão da fase C), e numa mesa de turno marcado sem convênio não acharia nada mesmo. */
   const gravado = await convenioGravado(c, { comanda: n });
-  const convenio = gravado.length ? gravado : await convenioDoJson(c, { comanda: n });
+  const convenio = gravado.length || turnoNovo(turno) ? gravado : await convenioDoJson(c, { comanda: n });
   return emOrdem([...remontar(rows), ...convenio]).filter((m) => m.tipo === 'comanda');
 }
 
-module.exports = { turnoNovo, doTurno, porRef, daComanda, convenioDoJson, convenioGravado };
+/**
+ * Troca de nome de garçom ou motoboy com o turno marcado aberto: as vendas dele no turno (tipo 'comanda' ou 'entrega')
+ * passam a ter o nome novo no "por", como o JSON fazia. O "por" sai de caixa_movimentos.usuario e, na venda paga com
+ * convênio (que não entra em caixa), do pagamento guardado no pedido ou na comanda.
+ */
+async function renomear(c, turnoId, tipo, de, para) {
+  const turno = String(turnoId);
+  await c.query(`UPDATE caixa_movimentos SET usuario = $4
+    WHERE origem = 'venda' AND detalhes ? 'ref' AND detalhes->>'turno' = $1 AND detalhes->>'tipo' = $2 AND usuario = $3`, [turno, tipo, de, para]);
+  await c.query(`UPDATE pedidos SET dados = jsonb_set(dados, '{pagamentoConvenio,por}', to_jsonb($4::text))
+    WHERE dados ? 'pagamentoConvenio' AND dados->'pagamentoConvenio'->>'turno' = $1
+      AND dados->'pagamentoConvenio'->>'tipo' = $2 AND dados->'pagamentoConvenio'->>'por' = $3`, [turno, tipo, de, para]);
+  await c.query(`UPDATE comandas SET dados = jsonb_set(dados, '{pagamentosConvenio}', (
+      SELECT jsonb_agg(CASE WHEN x->>'tipo' = $2 AND x->>'por' = $3 THEN x || jsonb_build_object('por', $4::text) ELSE x END ORDER BY i)
+      FROM jsonb_array_elements(dados->'pagamentosConvenio') WITH ORDINALITY AS t(x, i)))
+    WHERE dados ? 'turnoConvenio' AND dados->>'turnoConvenio' = $1
+      AND dados->'pagamentosConvenio' @> jsonb_build_array(jsonb_build_object('tipo', $2::text, 'por', $3::text))`, [turno, tipo, de, para]);
+}
+
+module.exports = { turnoNovo, doTurno, porRef, daComanda, convenioDoJson, convenioGravado, renomear };
