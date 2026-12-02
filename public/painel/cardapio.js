@@ -307,14 +307,8 @@ function editorProduto() {
           <div class="form-grade">
             <div class="campo"><label for="pNome">Nome do produto</label><input id="pNome" class="input" data-campo="nome" value="${p.nome}" placeholder="Ex.: X-Salada"></div>
             <div class="campo"><label for="pCat">Categoria</label><select id="pCat" class="input" data-campo="cat">${dados.categorias.map((c) => `<option value="${c.id}" ${c.id === p.cat ? "selected" : ""}>${c.nome}</option>`).join("")}</select></div>
-<<<<<<< HEAD
             <div class="campo"><label for="pPreco">Preço</label><div class="campo-moeda"><span>R$</span><input id="pPreco" class="input" data-campo="preco" inputmode="decimal" value="${p.preco ? p.preco.toFixed(2).replace(".", ",") : ""}" placeholder="0,00" ${p.tamanhos.length ? "disabled" : ""}></div><span class="pequeno suave" id="dicaPreco" ${p.tamanhos.length ? "" : "hidden"}>Cada tamanho tem o seu preço (veja Tamanhos, logo abaixo).</span></div>
-            <div class="campo"><label for="pTempo">Tempo de preparo</label><select id="pTempo" class="input"><option>Até 15 min</option><option selected>15 a 25 min</option><option>25 a 40 min</option></select></div>
-            <div class="campo" style="grid-column:1/-1"><label for="pDesc">Descrição <span class="fraco" id="contaDesc">${p.desc.length}/200</span></label><textarea id="pDesc" class="input" rows="3" maxlength="200" data-campo="desc" placeholder="Conte o que vem no lanche, o tamanho e o que ele tem de especial.">${p.desc}</textarea></div>
-=======
-            <div class="campo"><label for="pPreco">Preço</label><div class="campo-moeda"><span>R$</span><input id="pPreco" class="input" data-campo="preco" inputmode="decimal" value="${p.preco ? p.preco.toFixed(2).replace(".", ",") : ""}" placeholder="0,00"></div></div>
             <div class="campo" style="grid-column:1/-1"><label for="pDesc">Descrição (o cliente lê no cardápio) <span class="fraco" id="contaDesc">${p.desc.length}/200</span></label><textarea id="pDesc" class="input" rows="3" maxlength="200" data-campo="desc" placeholder="O que vem no produto, o tamanho e o que ele tem de especial. Ex.: arroz, feijão tropeiro, mandioca e vinagrete.">${p.desc}</textarea></div>
->>>>>>> origin/sistema-real
           </div>
         </div>
 
@@ -765,7 +759,6 @@ document.addEventListener("input", (e) => {
   else if (t.dataset.campo) p[t.dataset.campo] = t.value;
   if (t.dataset.campo === "desc") $("#contaDesc").textContent = `${t.value.length}/200`;
   if (t.dataset.legenda) p.fotos[t.dataset.legenda].legenda = t.value;
-<<<<<<< HEAD
   /* Tamanhos: nome e preço (sem redesenhar, para o cursor não pular) */
   const linhaT = t.closest("[data-tamanho]");
   if (linhaT && t.dataset.tamCampo) {
@@ -774,10 +767,7 @@ document.addEventListener("input", (e) => {
     else tam.nome = t.value;
     return precoDosTamanhos();
   }
-  if (t.hasAttribute("data-incluso-titulo") && p.escolha) p.escolha.titulo = t.value;
-=======
   if (t.hasAttribute("data-incluso-titulo") && p.escolha) { p.escolha.titulo = t.value; if ($("#previaIncluso")) $("#previaIncluso").innerHTML = previaIncluso(); }
->>>>>>> origin/sistema-real
   /* Ficha técnica: quantidade e nome no cardápio (sem redesenhar, para o cursor não pular) */
   const linhaF = t.closest("[data-ficha]");
   if (linhaF && (t.dataset.fichaCampo === "qtd" || t.dataset.fichaCampo === "rotulo")) {
