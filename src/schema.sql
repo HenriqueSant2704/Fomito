@@ -356,6 +356,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS caixa_contas_bolsa ON caixa_contas (pessoa_tip
 CREATE UNIQUE INDEX IF NOT EXISTS caixa_contas_historico ON caixa_contas (papel) WHERE papel = 'historico';
 CREATE INDEX IF NOT EXISTS caixa_mov_sessao ON caixa_movimentos (sessao) WHERE sessao IS NOT NULL;
 CREATE INDEX IF NOT EXISTS caixa_mov_ref ON caixa_movimentos ((detalhes->>'turno'), (detalhes->>'ref')) WHERE detalhes ? 'ref';
+-- Fase C: os pagamentos de uma comanda saem do caixa novo (pagamentos.daComanda), sem ler o JSON do turno
+CREATE INDEX IF NOT EXISTS caixa_mov_comanda ON caixa_movimentos (comanda) WHERE comanda IS NOT NULL;
 -- Marcos que rodam uma vez só (ex.: a migração dos fechamentos antigos)
 CREATE TABLE IF NOT EXISTS caixa_marcos (
   nome   text PRIMARY KEY,

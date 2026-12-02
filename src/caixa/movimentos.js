@@ -114,8 +114,11 @@ async function gravar(c, conta, mov, por, { livre = false, semSessao = false } =
   return m;
 }
 
-/** Desfaz o efeito de um movimento no caixa travado (cancelar). Também respeita o "não fica negativo". */
-async function estornar(c, conta, m, { por, motivo, livre = false }) {
+/**
+ * Desfaz o efeito de um movimento no caixa travado (cancelar). Também respeita o "não fica negativo".
+ * tipo (opcional, pagamentos da loja): correcao | desfeita | estorno. Fica no cancelado, para remontar o pagamento depois.
+ */
+async function estornar(c, conta, m, { por, motivo, livre = false, tipo = null }) {
   const data = m.data || (await c.query('SELECT data::text AS data FROM caixa_movimentos WHERE id = $1', [m.id])).rows[0]?.data;
   await travas.exigirAberto(c, data);
   const delta = -efeito(m);
@@ -123,7 +126,7 @@ async function estornar(c, conta, m, { por, motivo, livre = false }) {
   if (!livre && delta < 0 && saldo < 0 && !conta.permite_negativo) {
     falhar(409, `Cancelar deixaria ${conta.nome} com saldo negativo (${reais(saldo)}). Cancele antes a saída que usou esse dinheiro.`);
   }
-  const cancelado = { em: Date.now(), por, motivo };
+  const cancelado = { em: Date.now(), por, motivo, ...(tipo ? { tipo } : {}) };
   await c.query("UPDATE caixa_movimentos SET status = 'cancelado', cancelado = $2 WHERE id = $1", [m.id, cancelado]);
   await c.query('UPDATE caixa_contas SET saldo = saldo + $2 WHERE id = $1', [conta.id, delta]);
   conta.saldo = saldo;

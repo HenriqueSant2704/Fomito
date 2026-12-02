@@ -185,7 +185,7 @@ async function desfazerVendaRapida(id, { motivo }, por) {
     if (!m) falhar(404, 'Essa venda rápida não está no caixa aberto.');
     if (m.desfeita) falhar(409, 'Essa venda rápida já foi desfeita.');
     m.desfeita = { em: Date.now(), por, motivo: texto(motivo, 200) };
-    await ponte.cancelarEspelho(c, caixa, m.id, { motivo: `Venda rápida desfeita: ${texto(motivo, 160)}`, por });
+    await ponte.cancelarEspelho(c, caixa, m.id, { motivo: `Venda rápida desfeita: ${texto(motivo, 160)}`, por, tipo: 'desfeita' });
     /* O que tinha saído do estoque volta */
     if (m.estoque?.length) await estoque.aplicar(c, m.estoque, { tipo: 'devolucao', ref: `Venda rápida desfeita · ${m.descricao}`, origem: { venda: true }, por });
     await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
@@ -704,7 +704,7 @@ async function cancelarPedido(num, por, motivo) {
     });
     if (estornar) {
       estornar.desfeita = { em: Date.now(), por, motivo: `Pedido cancelado: ${porque}`, estorno: true };
-      await ponte.cancelarEspelho(c, caixa, estornar.id, { motivo: `Estorno · pedido #${p.num} cancelado: ${texto(porque, 160)}`, por });
+      await ponte.cancelarEspelho(c, caixa, estornar.id, { motivo: `Estorno · pedido #${p.num} cancelado: ${texto(porque, 160)}`, por, tipo: 'estorno' });
       await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
     }
     return p;

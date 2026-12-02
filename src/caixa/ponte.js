@@ -77,12 +77,27 @@ async function jaLancado(c, chave) {
 }
 
 /**
+ * Próxima versão de um pagamento do turno, contada no banco: a maior versão já lançada + 1 (0 se nunca foi lançado).
+ * Antes vinha de m.correcoes.length (o JSON do caixa antigo), que some na fase C. A maior + 1, e não a contagem,
+ * porque um pagamento pode nascer já na versão 1 (parte nova da redivisão) e a contagem repetiria a chave.
+ */
+async function proximaVersao(c, turnoId, ref) {
+  const prefixo = `cx${turnoId}:${ref}:`;
+  const { rows: [x] } = await c.query(`
+    SELECT COALESCE(max(split_part(chave, ':', 3)::int) + 1, 0) AS v FROM caixa_movimentos
+    WHERE detalhes ? 'ref' AND detalhes->>'turno' = $1 AND detalhes->>'ref' = $2
+      AND left(chave, length($3)) = $3 AND split_part(chave, ':', 3) ~ '^[0-9]+$'`, [String(turnoId), String(ref), prefixo]);
+  return Number(x.v);
+}
+
+/**
  * Lança no caixa novo um pagamento do turno (o mesmo objeto que vai para caixas.dados.movimentos).
  *   turno: { id, dados } (a linha da tabela caixas)
  *   migrar: { historico } → o que não é dinheiro físico (e a sangria) vai para o caixa "Histórico do caixa antigo"
+ *   corrigindo: chamado pela correção (corrigir): a versão vem do banco e a troca de caixa entra no registro da correção
  */
-async function espelhar(c, turno, m, { migrar = null, substitui = null } = {}) {
-  const versao = (m.correcoes || []).length;
+async function espelhar(c, turno, m, { migrar = null, substitui = null, corrigindo = false } = {}) {
+  const versao = corrigindo ? await proximaVersao(c, turno.id, m.id) : (m.correcoes || []).length;
   const chave = `cx${turno.id}:${m.id}:${versao}`;
   if (await jaLancado(c, chave)) return [];
   const data = diaDoTurno(turno);
@@ -93,7 +108,7 @@ async function espelhar(c, turno, m, { migrar = null, substitui = null } = {}) {
     await garantirSessao(c, gaveta, { dia: data, por: m.por, em: m.hora, livre });
     const outro = migrar ? await mov.travarCaixa(c, migrar.historico) : m.conta ? await mov.travarCaixa(c, m.conta) : await contaPorPapel(c, 'cofre');
     const [o, d] = m.tipo === 'sangria' ? [gaveta, outro] : [outro, gaveta];
-    const r = await repassar(c, { origem: o.id, destino: d.id, valor: cent(m.valor), data, descricao: m.ref, por: m.por, chave, criadoEm: m.hora, livre, detalhes: { ref: m.id, turno: String(turno.id) } }, { [o.id]: o, [d.id]: d });
+    const r = await repassar(c, { origem: o.id, destino: d.id, valor: cent(m.valor), data, descricao: m.ref, por: m.por, chave, criadoEm: m.hora, livre, detalhes: { ref: m.id, turno: String(turno.id), tipo: m.tipo } }, { [o.id]: o, [d.id]: d });
     return [r.saida, r.entrada];
   }
 
@@ -101,6 +116,9 @@ async function espelhar(c, turno, m, { migrar = null, substitui = null } = {}) {
   if (!codigo || m.forma === 'convenio' || !(Number(m.valor) > 0)) return [];
 
   /* Em qual caixa entra: o escolhido por quem recebeu (ou o padrão). A migração segue a regra antiga. */
+  const ultima = migrar ? null : (m.correcoes || [])[(m.correcoes || []).length - 1] || null;
+  /* Caixa de antes da correção: corrigirMovimento só anota em "antes" quando pediu outro caixa; senão é o de m */
+  const caixaAntes = ultima?.antes && 'caixa' in ultima.antes ? ultima.antes.caixa : (m.caixa ?? null);
   let conta;
   if (migrar) {
     if (m.forma === 'dinheiro') {
@@ -111,7 +129,7 @@ async function espelhar(c, turno, m, { migrar = null, substitui = null } = {}) {
     if (conta.controla_sessao) await garantirSessao(c, conta, { dia: data, por: m.por, em: m.hora, livre });
   } else {
     if (!receber.grupo(m.forma)) return [];
-    conta = await destinoDoPagamento(c, m, { dia: data, corrigindo: !!substitui || versao > 0 });
+    conta = await destinoDoPagamento(c, m, { dia: data, corrigindo: corrigindo || !!substitui || versao > 0 });
     m.caixa = conta.id;
     m.caixaNome = conta.nome;
   }
@@ -123,23 +141,32 @@ async function espelhar(c, turno, m, { migrar = null, substitui = null } = {}) {
     const { rows: [p] } = await c.query("SELECT dados->>'taxa' AS taxa FROM pedidos WHERE num = $1", [Number(m.pedido)]);
     taxa = Math.min(total, Math.max(0, cent(p?.taxa)));
   }
-  const detalhes = { ref: m.id, turno: String(turno.id), ...(m.ajuste ? { ajuste: m.ajuste } : {}), ...(m.divisao > 1 ? { divisao: m.divisao } : {}),
-    ...(m.telefone ? { telefone: m.telefone } : {}), ...(m.descricao ? { itens: m.descricao } : {}) };
+  /* Fase C (P1): o caixa novo guarda tudo o que o pagamento do caixa antigo tem, para remontá-lo sem o JSON
+     (src/caixa/pagamentos.js): tipo, hora, recebido e troco, cliente, estoque da venda rápida e a correção que fez esta versão */
+  let correcao = ultima;
+  /* A troca de caixa da correção: o mesmo que corrigirMovimento anota em "depois" (só se mudou de caixa) */
+  if (corrigindo && correcao && (m.caixa ?? null) !== caixaAntes) correcao = { ...correcao, depois: { ...correcao.depois, caixa: m.caixa ?? null, caixaNome: m.caixaNome || null } };
+  const detalhes = { ref: m.id, turno: String(turno.id), tipo: m.tipo, ...(m.hora ? { hora: m.hora } : {}),
+    ...(m.ajuste ? { ajuste: m.ajuste } : {}), ...(m.divisao != null ? { divisao: m.divisao } : {}),
+    ...(m.telefone ? { telefone: m.telefone } : {}), ...(m.cliente ? { cliente: m.cliente } : {}), ...(m.descricao ? { itens: m.descricao } : {}),
+    ...(m.recebido != null ? { recebido: m.recebido } : {}), ...(m.troco != null ? { troco: m.troco } : {}),
+    ...(m.estoque?.length ? { estoque: m.estoque } : {}), ...(correcao ? { correcao } : {}) };
   const base = { direcao: 'entrada', origem: 'venda', data, forma: m.forma, descricao: m.ref || '', pedido: m.pedido ?? null, comanda: m.comanda ?? null,
     detalhes, criadoEm: m.hora || null, substitui };
   const feitos = [];
   if (total - taxa > 0) feitos.push(await mov.gravar(c, conta, { ...base, valor: total - taxa, categoria: await categorias.porCodigo(c, codigo), chave }, m.por, { livre }));
   if (taxa > 0) feitos.push(await mov.gravar(c, conta, { ...base, valor: taxa, categoria: await categorias.porCodigo(c, 'taxa_entrega'), descricao: `Taxa de entrega · ${m.ref || ''}`, chave: `${chave}:taxa`, substitui: feitos.length ? null : substitui }, m.por, { livre }));
   /* Venda rápida desfeita (na migração): entra e já sai cancelada, como foi */
-  if (m.desfeita) for (const f of feitos) await mov.estornar(c, conta, f, { por: m.desfeita.por, motivo: m.desfeita.motivo || 'Venda rápida desfeita', livre: true });
+  if (m.desfeita) for (const f of feitos) await mov.estornar(c, conta, f, { por: m.desfeita.por, motivo: m.desfeita.motivo || 'Venda rápida desfeita', livre: true, tipo: m.desfeita.estorno ? 'estorno' : 'desfeita' });
   return feitos;
 }
 
 /**
- * Cancela o que um pagamento do turno lançou no caixa novo (correção, venda rápida desfeita, redivisão).
+ * Cancela o que um pagamento do turno lançou no caixa novo (correção, venda rápida desfeita, redivisão, estorno).
+ * tipo: correcao (vem outra versão no lugar) | desfeita (venda rápida desfeita) | estorno (pedido pago e cancelado).
  * Devolve os movimentos cancelados (o primeiro vira o "substitui" do lançamento certo).
  */
-async function cancelarEspelho(c, turno, mId, { motivo, por }) {
+async function cancelarEspelho(c, turno, mId, { motivo, por, tipo = 'correcao' }) {
   const { rows } = await c.query(
     `SELECT ${'id, caixa, direcao, valor, origem, repasse, sessao, data::text AS data, status'} FROM caixa_movimentos
      WHERE detalhes->>'turno' = $1 AND detalhes->>'ref' = $2 AND status = 'ativo' ORDER BY id`, [String(turno.id), String(mId)]);
@@ -151,7 +178,7 @@ async function cancelarEspelho(c, turno, mId, { motivo, por }) {
     const conta = await mov.travarCaixa(c, x.caixa);
     /* Bolsa já conferida: reabre para a diferença aparecer na próxima conferência */
     if (conta.controla_sessao) await garantirSessao(c, conta, { dia: diaDoTurno(turno), por });
-    await mov.estornar(c, conta, { ...x, id: Number(x.id), valor: Number(x.valor) }, { por, motivo: texto(motivo, 200) || 'Correção', livre: true });
+    await mov.estornar(c, conta, { ...x, id: Number(x.id), valor: Number(x.valor) }, { por, motivo: texto(motivo, 200) || 'Correção', livre: true, tipo });
     feitos.push(Number(x.id));
   }
   return feitos;
@@ -159,8 +186,8 @@ async function cancelarEspelho(c, turno, mId, { motivo, por }) {
 
 /** Correção de um pagamento: cancela o lançamento antigo e lança o certo, ligados */
 async function corrigir(c, turno, m, { motivo, por }) {
-  const cancelados = await cancelarEspelho(c, turno, m.id, { motivo, por });
-  return espelhar(c, turno, m, { substitui: cancelados[0] || null });
+  const cancelados = await cancelarEspelho(c, turno, m.id, { motivo, por, tipo: 'correcao' });
+  return espelhar(c, turno, m, { substitui: cancelados[0] || null, corrigindo: true });
 }
 
 /* ---------- Em qual caixa entra um recebimento ---------- */

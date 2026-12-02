@@ -236,4 +236,129 @@ test('fase C · dia de referência (caixa antigo e caixa novo)', { skip: pular }
     assert.deepEqual(ent.map((x) => x.v), [3000, 500]);
     assert.match(ent[1].chave, /:taxa$/);
   });
+
+  /* ---------- P1: o caixa novo guarda o que faltava para remontar os pagamentos ---------- */
+  const linhas = async (ref) => (await db.query(`SELECT id, caixa, valor::int AS valor, status, cancelado, substitui, chave, detalhes FROM caixa_movimentos
+    WHERE detalhes->>'turno' = $1 AND detalhes->>'ref' = $2 ORDER BY id`, [String(r.turno.id), ref])).rows
+    .map((x) => ({ ...x, substitui: x.substitui == null ? null : Number(x.substitui), id: Number(x.id) }));
+
+  await t.test('P1 · toda linha de venda do turno traz o tipo e a hora do pagamento', async () => {
+    const { rows } = await db.query("SELECT detalhes FROM caixa_movimentos WHERE origem = 'venda' AND detalhes->>'turno' = $1", [String(r.turno.id)]);
+    assert.ok(rows.length >= 15);
+    for (const { detalhes: d } of rows) {
+      const m = porId(d.ref);
+      assert.ok(m, d.ref);
+      assert.equal(d.tipo, m.tipo);
+      assert.equal(d.hora, m.hora);
+    }
+  });
+
+  await t.test('P1 · recebido e troco (entrega com taxa: as duas linhas)', async () => {
+    const ent = await linhas(ids.A);
+    assert.equal(ent.length, 2);
+    for (const x of ent) assert.deepEqual([x.detalhes.tipo, x.detalhes.recebido, x.detalhes.troco], ['entrega', 50, 15]);
+    assert.deepEqual(ent.map((x) => x.chave), [`cx${r.turno.id}:${ids.A}:0`, `cx${r.turno.id}:${ids.A}:0:taxa`]);
+    /* Pix: sem recebido nem troco */
+    const [b] = await linhas(ids.B);
+    assert.equal('recebido' in b.detalhes || 'troco' in b.detalhes, false);
+  });
+
+  await t.test('P1 · tipo do cancelamento: estorno, venda rápida desfeita e correção', async () => {
+    const c = await linhas(ids.C);
+    assert.equal(c.length, 2, 'lanche e taxa');
+    for (const x of c) assert.deepEqual([x.status, x.cancelado.tipo, x.cancelado.por], ['cancelado', 'estorno', 'Ana']);
+    const [rap] = await linhas(ids.rapida);
+    assert.deepEqual([rap.status, rap.cancelado.tipo], ['cancelado', 'desfeita']);
+    assert.deepEqual([rap.detalhes.itens, rap.detalhes.estoque, rap.detalhes.recebido, rap.detalhes.troco], ['Refri lata', [[r.item, 2]], 20, 8], 'o estoque que volta ao desfazer');
+    const d = await linhas(ids.D);
+    assert.deepEqual(d.map((x) => [x.status, x.cancelado?.tipo || null]), [['cancelado', 'correcao'], ['ativo', null]]);
+  });
+
+  await t.test('P1 · a correção fica na versão que ela criou (antes, depois, quem, quando, motivo e troca de caixa)', async () => {
+    const d = await linhas(ids.D);
+    assert.equal(d[0].detalhes.correcao, undefined, 'a primeira versão não tem correção');
+    assert.deepEqual(d[1].detalhes.correcao, porId(ids.D).correcoes[0], 'igual ao registro do caixa antigo, com os dois caixas');
+    assert.deepEqual([d[1].substitui, d[1].chave, d[1].caixa], [d[0].id, `cx${r.turno.id}:${ids.D}:1`, caixa('banco').id]);
+    assert.equal(d[1].detalhes.recebido, undefined);
+    /* Redivisão: a parte em dinheiro foi refeita (versão 1, divisão 4); a parte nova nasce na versão 1 */
+    const din = await linhas(ids.mesa[0]);
+    assert.deepEqual(din.map((x) => [x.status, x.detalhes.divisao, x.valor]), [['cancelado', 3, 3000], ['ativo', 4, 2250]]);
+    assert.deepEqual(din[1].detalhes.correcao, porId(ids.mesa[0]).correcoes[0]);
+    assert.deepEqual([din[1].detalhes.recebido, din[1].detalhes.troco], [50, 27.5]);
+    const nova = await linhas(ids.mesaNova);
+    assert.deepEqual(nova.map((x) => x.chave), [`cx${r.turno.id}:${ids.mesaNova}:1`]);
+    assert.deepEqual(nova[0].detalhes.correcao, porId(ids.mesaNova).correcoes[0]);
+    /* A parte do convênio não entra em caixa nenhum */
+    assert.deepEqual(await linhas(ids.mesa[2]), []);
+  });
+
+  await t.test('P1 · convênio recebido: telefone e desconto no lançamento', async () => {
+    const [cv] = await linhas(ids.convenio);
+    assert.deepEqual([cv.detalhes.tipo, cv.detalhes.telefone, cv.detalhes.recebido, cv.detalhes.troco], ['convenio', TEL, 35, 0]);
+    assert.deepEqual(cv.detalhes.ajuste, { total: 37.5, diferenca: -2.5, motivo: 'Acerto do mês' });
+  });
+});
+
+test('fase C · P1: duas correções seguidas do mesmo pagamento (versão contada no banco)', { skip: pular }, async (t) => {
+  const db = await zerar();
+  await require('../src/loja').carregar();
+  const s = require('../src/servicos');
+  const mov = require('../src/caixa/movimentos');
+  const ponte = require('../src/caixa/ponte');
+  const { rows: contas } = await db.query('SELECT id, papel FROM caixa_contas');
+  const caixa = (papel) => contas.find((k) => k.papel === papel).id;
+  const saldos = async () => Object.fromEntries((await db.query('SELECT papel, saldo::int AS s FROM caixa_contas WHERE papel IS NOT NULL')).rows.map((x) => [x.papel, x.s]));
+  await abrirGaveta(s, 0, { por: 'Ana' });
+  const { rows: [{ num }] } = await db.query("INSERT INTO pedidos (modo, status, dados, total) VALUES ('entrega', 'rota', $1, 35) RETURNING num",
+    [{ modo: 'entrega', cliente: 'João', taxa: 5, motoboy: 'Leo', itens: [], pag: 'dinheiro' }]);
+  await s.concluirEntrega(num, { forma: 'dinheiro', recebido: 50 }, 'Leo', 'motoboy');
+  const turno = async () => (await db.query('SELECT id, dados FROM caixas WHERE aberto')).rows[0];
+  const { id: turnoId, dados } = await turno();
+  const ref = dados.movimentos[0].id;
+  const linhas = async () => (await db.query("SELECT chave, status, valor::int AS valor, caixa, substitui, id FROM caixa_movimentos WHERE detalhes->>'ref' = $1 ORDER BY id", [ref])).rows;
+  const ativos = async () => (await linhas()).filter((x) => x.status === 'ativo');
+
+  await t.test('dinheiro → Pix → crédito: cada correção lança uma versão nova, ligada à anterior', async () => {
+    await s.corrigirMovimento(ref, { forma: 'pix' }, { motivo: 'Foi no Pix' }, 'Ana', 'atendente');
+    await s.corrigirMovimento(ref, { forma: 'credito' }, { motivo: 'Na verdade foi no crédito' }, 'Ana', 'atendente');
+    const ls = await linhas();
+    assert.deepEqual(ls.map((x) => x.chave.replace(`cx${turnoId}:${ref}:`, '')), ['0', '0:taxa', '1', '1:taxa', '2', '2:taxa']);
+    assert.deepEqual(ls.map((x) => x.status), ['cancelado', 'cancelado', 'cancelado', 'cancelado', 'ativo', 'ativo']);
+    assert.equal(ls[2].substitui, ls[0].id);
+    assert.equal(ls[4].substitui, ls[2].id);
+    assert.deepEqual((await ativos()).map((x) => [x.valor, x.caixa]), [[3000, caixa('maquininha')], [500, caixa('maquininha')]]);
+    const sl = await saldos();
+    assert.deepEqual([sl.gaveta, sl.banco, sl.maquininha], [0, 0, 3500]);
+    assert.deepEqual(await mov.conferir(), []);
+  });
+
+  await t.test('sem o histórico do caixa antigo (m.correcoes vazio), duas correções seguidas continuam lançando', async () => {
+    /* Na fase C o JSON deixa de contar as correções: a versão tem de vir do banco, senão a 2ª correção
+       repetia a chave, não lançava nada e o pagamento sumia do caixa */
+    for (const forma of ['pix', 'debito']) {
+      await db.tx(async (c) => {
+        const t0 = await turno();
+        const m = { ...t0.dados.movimentos[0], forma, correcoes: [] };
+        delete m.caixa;
+        await ponte.corrigir(c, t0, m, { motivo: 'Teste sem histórico', por: 'Ana' });
+      });
+    }
+    const ls = await linhas();
+    assert.deepEqual(ls.slice(-4).map((x) => x.chave.replace(`cx${turnoId}:${ref}:`, '')), ['3', '3:taxa', '4', '4:taxa']);
+    assert.deepEqual((await ativos()).map((x) => [x.valor, x.caixa]), [[3000, caixa('maquininha')], [500, caixa('maquininha')]], 'débito: maquininha');
+    assert.equal(ls[ls.length - 2].substitui, ls[ls.length - 4].id);
+    assert.deepEqual(await mov.conferir(), []);
+  });
+
+  await t.test('pagamento que nasce na versão 1 (parte nova da redivisão): as correções seguem 2 e 3', async () => {
+    await db.query('INSERT INTO comandas (mesa, dados, total) VALUES (3, $1, 40)', [{ mesa: 3, rodadas: [], abertaPor: 'equipe' }]);
+    const f = await s.fecharComanda(3, { pagamentos: [{ forma: 'pix', valor: 40 }], pessoas: 1 }, 'Ana', 'atendente');
+    await s.redividirComanda(f.numero, { pessoas: 2, forma: 'pix', motivo: 'Eram duas pessoas' }, 'Ana');
+    const nova = (await turno()).dados.movimentos.slice(-1)[0].id;
+    await s.corrigirMovimento(nova, { forma: 'dinheiro', recebido: 20 }, { motivo: 'Pagou em dinheiro' }, 'Ana', 'atendente');
+    await s.corrigirMovimento(nova, { forma: 'debito' }, { motivo: 'Foi no débito' }, 'Ana', 'atendente');
+    const { rows } = await db.query("SELECT chave, status FROM caixa_movimentos WHERE detalhes->>'ref' = $1 ORDER BY id", [nova]);
+    assert.deepEqual(rows.map((x) => [x.chave.replace(`cx${turnoId}:${nova}:`, ''), x.status]), [['1', 'cancelado'], ['2', 'cancelado'], ['3', 'ativo']]);
+    assert.deepEqual(await mov.conferir(), []);
+  });
 });
