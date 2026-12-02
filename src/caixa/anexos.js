@@ -20,8 +20,8 @@ function ler(a) {
   const tipo = m[1].toLowerCase();
   if (!TIPOS[tipo]) falhar(400, 'O comprovante precisa ser uma foto (JPG, PNG) ou um PDF.');
   const dados = Buffer.from(m[2], 'base64');
-  if (!dados.length) falhar(400, 'O comprovante veio vazio.');
-  if (dados.length > MAX_BYTES) falhar(413, 'Comprovante grande demais (máximo 5 MB).');
+  if (!dados.length) falhar(400, 'O comprovante está vazio.');
+  if (dados.length > MAX_BYTES) falhar(413, 'Comprovante muito grande (máximo 5 MB).');
   /* Confere o começo do arquivo: não aceita outro arquivo com nome de foto */
   const assinatura = { 'image/jpeg': [0xff, 0xd8], 'image/png': [0x89, 0x50], 'image/webp': [0x52, 0x49], 'application/pdf': [0x25, 0x50] }[tipo];
   if (dados[0] !== assinatura[0] || dados[1] !== assinatura[1]) falhar(400, 'O arquivo não parece ser o que diz (foto ou PDF).');
@@ -92,13 +92,13 @@ async function anexar(id, corpo, usuario) {
 /** Tira um comprovante (só o administrador, com motivo). Ele continua guardado, marcado como removido. */
 async function remover(id, corpo, usuario) {
   const por = usuario?.nome || 'Equipe';
-  if (usuario?.perfil !== 'admin') falhar(403, 'Só o administrador tira um comprovante.');
+  if (usuario?.perfil !== 'admin') falhar(403, 'Só o administrador pode remover um comprovante.');
   const motivo = texto(corpo?.motivo, 200);
-  if (!motivo) falhar(400, 'Escreva o motivo.');
+  if (!motivo) falhar(400, 'Informe o motivo.');
   return db.tx(async (c) => {
     const { rows: [a] } = await c.query('SELECT id, movimento, repasse, status, nome FROM caixa_anexos WHERE id = $1 FOR UPDATE', [Number(id) || 0]);
     if (!a) falhar(404, 'Comprovante não encontrado.');
-    if (a.status === 'removido') falhar(409, 'Esse comprovante já foi tirado.');
+    if (a.status === 'removido') falhar(409, 'Este comprovante já foi removido.');
     await c.query("UPDATE caixa_anexos SET status = 'removido', removido = $2 WHERE id = $1", [a.id, { em: Date.now(), por, motivo }]);
     await auditar(c, { por, acao: 'tirar_anexo', alvo: a.repasse ? 'repasse' : 'movimento', alvoId: a.repasse || a.movimento, antes: { anexo: Number(a.id), nome: a.nome }, motivo });
     return { ok: true };
@@ -114,7 +114,7 @@ async function arquivo(id, usuario) {
     `SELECT k.* FROM caixa_contas k WHERE k.id IN (SELECT caixa FROM caixa_movimentos WHERE id = $1 OR ($2::int IS NOT NULL AND repasse = $2))`,
     [a.movimento, a.repasse]);
   /* Repasse: basta ver um dos dois caixas */
-  if (!caixas.some((k) => { try { mov.podeVer(usuario, k); return true; } catch { return false; } })) falhar(403, 'Seu acesso não vê esse comprovante.');
+  if (!caixas.some((k) => { try { mov.podeVer(usuario, k); return true; } catch { return false; } })) falhar(403, 'Seu acesso não permite ver este comprovante.');
   return a;
 }
 

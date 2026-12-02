@@ -21,15 +21,15 @@ const selecionadosSumidos = new Set();
 const SEGMENTOS = {
   fiel: { nome: "Fiel", plural: "Fiéis", cor: "verde", ponto: "#16A34A", dica: "3 ou mais pedidos nos últimos 60 dias" },
   novo: { nome: "Novo", plural: "Novos", cor: "roxo", ponto: "#7C3AED", dica: "Primeiro pedido há menos de 30 dias" },
-  ativo: { nome: "Ativo", plural: "Ativos", cor: "cinza", ponto: "#64748B", dica: "Pede de vez em quando" },
-  risco: { nome: "Em risco", plural: "Em risco", cor: "amarelo", ponto: "#D97706", dica: "Está demorando mais que o normal para voltar" },
-  sumido: { nome: "Sumido", plural: "Sumidos", cor: "vermelho", ponto: "#DC2626", dica: "Não pede há muito tempo" },
-  sem: { nome: "Sem pedido", plural: "Sem pedido", cor: "cinza", ponto: "#94A3B8", dica: "Cadastrou e ainda não pediu" },
+  ativo: { nome: "Ativo", plural: "Ativos", cor: "cinza", ponto: "#64748B", dica: "Faz pedidos ocasionalmente" },
+  risco: { nome: "Em risco", plural: "Em risco", cor: "amarelo", ponto: "#D97706", dica: "Está há mais tempo que o habitual sem pedir" },
+  sumido: { nome: "Sumido", plural: "Sumidos", cor: "vermelho", ponto: "#DC2626", dica: "Sem pedidos há muito tempo" },
+  sem: { nome: "Sem pedido", plural: "Sem pedido", cor: "cinza", ponto: "#94A3B8", dica: "Cadastrado, sem pedidos até o momento" },
 };
 const ORDENS = {
   gasto: ["Quem mais gasta", (a, b) => b.gasto - a.gasto],
   pedidos: ["Quem mais pede", (a, b) => b.pedidos - a.pedidos],
-  recentes: ["Pediu mais recente", (a, b) => (b.ultimoTs || 0) - (a.ultimoTs || 0)],
+  recentes: ["Pedido mais recente",(a, b) => (b.ultimoTs || 0) - (a.ultimoTs || 0)],
   sumidos: ["Há mais tempo sem pedir", (a, b) => (b.diasSem ?? -1) - (a.diasSem ?? -1)],
   ticket: ["Maior ticket médio", (a, b) => b.ticket - a.ticket],
 };
@@ -41,7 +41,7 @@ const RANKINGS = {
 };
 const escCli = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 const tagSegmento = (s) => (SEGMENTOS[s] ? `<span class="tag tag--${SEGMENTOS[s].cor}" title="${SEGMENTOS[s].dica}">${SEGMENTOS[s].nome}</span>` : "");
-const frequencia = (c) => (c.intervalo ? `pede a cada ~${c.intervalo} dia${c.intervalo === 1 ? "" : "s"}` : c.pedidos === 1 ? "1 pedido até agora" : "");
+const frequencia = (c) => (c.intervalo ? `pede a cada ~${c.intervalo} dia${c.intervalo === 1 ? "" : "s"}` : c.pedidos === 1 ? "1 pedido até o momento" : "");
 const primeiroNomeCli = (n) => String(n || "").split(/\s+/)[0];
 const COROA = `<svg class="podio__coroa" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8.5l4.6 3.8L12 5l4.4 7.3L21 8.5 19.2 18H4.8z" fill="currentColor"/><rect x="4.8" y="19" width="14.4" height="2" rx="1" fill="currentColor"/></svg>`;
 
@@ -63,7 +63,7 @@ function blocoRanking(todos) {
         <span class="podio__sub">${r.sub(c)}</span>
       </div>
       <div class="podio__bloco"><span>${pos}º</span></div>
-    </div>` : `<div class="podio__lugar podio__lugar--${pos} podio__lugar--vazio"><div class="podio__pessoa"><span class="podio__avatar">?</span><span class="podio__sub">ainda ninguém</span></div><div class="podio__bloco"><span>${pos}º</span></div></div>`);
+    </div>` : `<div class="podio__lugar podio__lugar--${pos} podio__lugar--vazio"><div class="podio__pessoa"><span class="podio__avatar">?</span><span class="podio__sub">sem cliente</span></div><div class="podio__bloco"><span>${pos}º</span></div></div>`);
   return `
     <section class="card hero-ranking">
       <div class="hero-ranking__topo">
@@ -89,7 +89,7 @@ function blocoRanking(todos) {
             <div><strong>${todos.length}</strong><span>clientes</span></div>
             <div><strong>${ativos}</strong><span>ativos em 30 dias</span></div>
             <div><strong>${moeda(ticket)}</strong><span>ticket médio</span></div>
-            <div class="hero-stats__alerta"><strong>${chamar}</strong><span>para chamar de volta</span></div>
+            <div class="hero-stats__alerta"><strong>${chamar}</strong><span>para reativar</span></div>
           </div>
         </div>
       </div>
@@ -133,8 +133,8 @@ function blocoListaClientes(todos) {
             <span class="avatar cliente-linha__avatar">${iniciais(c.nome)}</span>
             <div class="pilha" style="gap:2px;flex:1;min-width:0">
               <div class="linha" style="gap:6px;flex-wrap:wrap"><span class="forte">${escCli(c.nome)}</span>${tagSegmento(c.segmento)}${c.convenio?.ativo ? `<span class="tag tag--laranja">Convênio</span>` : ""}</div>
-              <span class="pequeno suave">${c.pedidos ? `${c.pedidos} pedido${c.pedidos === 1 ? "" : "s"} · ticket ${moeda(c.ticket)} · último: ${c.ultimo.toLowerCase()}` : "Ainda não pediu"}</span>
-              ${frequencia(c) ? `<span class="pequeno fraco">${frequencia(c)}${c.favoritos?.[0] ? ` · gosta de ${escCli(c.favoritos[0].nome)}` : ""}</span>` : ""}
+              <span class="pequeno suave">${c.pedidos ? `${c.pedidos} pedido${c.pedidos === 1 ? "" : "s"} · ticket ${moeda(c.ticket)} · último: ${c.ultimo.toLowerCase()}` : "Sem pedidos"}</span>
+              ${frequencia(c) ? `<span class="pequeno fraco">${frequencia(c)}${c.favoritos?.[0] ? ` · prefere ${escCli(c.favoritos[0].nome)}` : ""}</span>` : ""}
             </div>
             <div class="pilha" style="gap:0;align-items:flex-end"><span class="num forte">${moeda(c.gasto)}</span><span class="pequeno fraco">gasto</span></div>
           </div>`).join("") || `<p class="suave" style="text-align:center;padding:24px">Nenhum cliente neste filtro.</p>`}
@@ -152,7 +152,7 @@ function blocoSumidos(todos) {
     <div class="grade-sumidos">
       <section class="card painel-card">
         <div class="painel-card__topo" style="flex-wrap:wrap">
-          <div class="pilha" style="gap:2px"><h3>Chamar de volta</h3><span class="pequeno suave">Escolha quem recebe a mensagem agora.</span></div>
+          <div class="pilha" style="gap:2px"><h3>Reativar clientes</h3><span class="pequeno suave">Selecione os clientes que receberão a mensagem.</span></div>
           <div class="segmentado segmentado--sm">
             <button class="${abaSumidos === "sumido" ? "ativo" : ""}" data-aba-sumidos="sumido">Sumidos <b>${conta("sumido")}</b></button>
             <button class="${abaSumidos === "risco" ? "ativo" : ""}" data-aba-sumidos="risco">Em risco <b>${conta("risco")}</b></button>
@@ -165,14 +165,14 @@ function blocoSumidos(todos) {
             <label class="sumido-linha ${selecionadosSumidos.has(c.telefone) ? "marcado" : ""}">
               <input type="checkbox" data-sumido="${c.telefone}" ${selecionadosSumidos.has(c.telefone) ? "checked" : ""}>
               <span class="avatar" style="width:34px;height:34px;font-size:12px">${iniciais(c.nome)}</span>
-              <span class="pilha" style="gap:1px;flex:1;min-width:0"><span class="forte">${escCli(c.nome)}</span><span class="pequeno fraco">${c.diasSem} dias sem pedir · gastou ${moeda(c.gasto)}${c.favoritos?.[0] ? ` · gosta de ${escCli(c.favoritos[0].nome)}` : ""}</span></span>
+              <span class="pilha" style="gap:1px;flex:1;min-width:0"><span class="forte">${escCli(c.nome)}</span><span class="pequeno fraco">${c.diasSem} dias sem pedir · gasto total ${moeda(c.gasto)}${c.favoritos?.[0] ? ` · prefere ${escCli(c.favoritos[0].nome)}` : ""}</span></span>
               ${c.reativadoEm ? `<span class="tag tag--cinza" title="Já recebeu a mensagem">${(() => { const d = Math.max(0, Math.floor((Date.now() - c.reativadoEm) / 86400000)); return d ? `mensagem há ${d}d` : "mensagem hoje"; })()}</span>` : ""}
             </label>`).join("")}
         </div>
         <div class="sumidos-acao">
-          <span class="pequeno suave">${selecionadosSumidos.size ? `<b>${selecionadosSumidos.size}</b> selecionado${selecionadosSumidos.size === 1 ? "" : "s"}` : "Ninguém selecionado"}</span>
+          <span class="pequeno suave">${selecionadosSumidos.size ? `<b>${selecionadosSumidos.size}</b> selecionado${selecionadosSumidos.size === 1 ? "" : "s"}` : "Nenhum cliente selecionado"}</span>
           ${ehAdmin ? `<button class="btn btn--primario btn--sm" data-enviar-selecionados ${selecionadosSumidos.size ? "" : "disabled"}>${icone("whatsapp", "ic--sm")} Enviar mensagem${selecionadosSumidos.size ? ` (${selecionadosSumidos.size})` : ""}</button>` : ""}
-        </div>` : `<div class="vazio-sumidos">${icone("check")}<span>Ninguém ${abaSumidos === "sumido" ? "sumido" : "em risco"} agora. Bom sinal!</span></div>`}
+        </div>` : `<div class="vazio-sumidos">${icone("check")}<span>Nenhum cliente ${abaSumidos === "sumido" ? "sumido" : "em risco"} no momento.</span></div>`}
       </section>
       ${ehAdmin ? cartaoReativacao() : ""}
     </div>`;
@@ -184,16 +184,16 @@ function cartaoReativacao() {
   return `
     <section class="card painel-card automacao ${r.ativo ? "automacao--ligada" : ""}">
       <div class="painel-card__topo">
-        <div class="pilha" style="gap:2px"><h3 class="linha" style="gap:8px">${icone("relogio", "ic--sm")} Mensagem automática</h3><span class="pequeno suave">${r.ativo ? "Ligada: envia sozinha para quem sumir." : "Desligada: só envia quando você escolher."}</span></div>
-        <label class="interruptor" title="Ligar a mensagem automática"><input type="checkbox" id="rvAtivo" ${r.ativo ? "checked" : ""}><span></span></label>
+        <div class="pilha" style="gap:2px"><h3 class="linha" style="gap:8px">${icone("relogio", "ic--sm")} Mensagem automática</h3><span class="pequeno suave">${r.ativo ? "Ativada: enviada automaticamente aos clientes sumidos." : "Desativada: enviada apenas manualmente."}</span></div>
+        <label class="interruptor" title="Ativar a mensagem automática"><input type="checkbox" id="rvAtivo" ${r.ativo ? "checked" : ""}><span></span></label>
       </div>
       <div class="form-grade">
         <div class="campo"><label for="rvDias">Sem pedir há (dias)</label><input class="input" id="rvDias" type="number" min="7" max="365" value="${r.dias || 30}"></div>
         <div class="campo"><label for="rvIntervalo">Não repetir antes de (dias)</label><input class="input" id="rvIntervalo" type="number" min="7" max="365" value="${r.intervalo || 30}"></div>
       </div>
-      <div class="campo"><label for="rvTexto">Mensagem <span class="fraco">({nome}, {dias} e {loja} são trocados)</span></label><textarea class="input" id="rvTexto" rows="3" maxlength="600">${escCli(r.texto || "")}</textarea></div>
-      <div class="balao-whats"><span class="pequeno fraco">Como chega:</span><p id="rvPrevia">${escCli(exemplo)}</p></div>
-      <p class="pequeno fraco" style="margin:0">Envia de hora em hora, das 10h às 20h, até 15 por vez, pelo WhatsApp conectado da loja.</p>
+      <div class="campo"><label for="rvTexto">Mensagem <span class="fraco">({nome}, {dias} e {loja} são substituídos automaticamente)</span></label><textarea class="input" id="rvTexto" rows="3" maxlength="600">${escCli(r.texto || "")}</textarea></div>
+      <div class="balao-whats"><span class="pequeno fraco">Prévia:</span><p id="rvPrevia">${escCli(exemplo)}</p></div>
+      <p class="pequeno fraco" style="margin:0">O envio ocorre de hora em hora, das 10:00 às 20:00, com até 15 mensagens por vez, pelo WhatsApp conectado da loja.</p>
       <button class="btn btn--primario btn--sm" data-salvar-reativacao style="align-self:flex-start">${icone("check", "ic--sm")} Salvar mensagem</button>
     </section>`;
 }
@@ -209,7 +209,7 @@ async function salvarReativacao() {
     ativo: $("#rvAtivo").checked, dias: Number($("#rvDias").value), intervalo: Number($("#rvIntervalo").value), texto: $("#rvTexto").value,
   } };
   await Fomito.config.salvar(cfg);
-  toast(cfg.clientes.reativacao.ativo ? "Mensagem automática ligada" : "Mensagem salva (automática desligada)", "check");
+  toast(cfg.clientes.reativacao.ativo ? "Mensagem automática ativada" : "Mensagem salva (envio automático desativado)", "check");
   renderClientes();
 }
 
@@ -217,7 +217,7 @@ async function enviarSelecionados() {
   const telefones = [...selecionadosSumidos];
   if (!telefones.length) return;
   const nomes = Fomito.clientes.lista().filter((c) => selecionadosSumidos.has(c.telefone)).map((c) => primeiroNomeCli(c.nome));
-  if (!(await Fomito.confirmar(`Enviar para ${telefones.length} cliente${telefones.length === 1 ? "" : "s"}?`, `${nomes.slice(0, 6).join(", ")}${nomes.length > 6 ? "..." : ""} vão receber a mensagem no WhatsApp da loja.`, "Enviar agora"))) return;
+  if (!(await Fomito.confirmar(`Enviar para ${telefones.length} cliente${telefones.length === 1 ? "" : "s"}?`, `${nomes.slice(0, 6).join(", ")}${nomes.length > 6 ? "..." : ""} receberão a mensagem pelo WhatsApp da loja.`, "Enviar agora"))) return;
   try {
     const feito = await Fomito.api("POST", "/clientes/sumidos/enviar", { telefones });
     selecionadosSumidos.clear();
@@ -239,7 +239,7 @@ function janelaNovoCliente() {
   camada.innerHTML = `
     <form class="folha novo-cliente" style="--largura:560px" novalidate>
       <div class="folha__topo">
-        <div class="pilha" style="gap:2px"><h2>Novo cliente</h2><span class="pequeno suave">Crie a conta para o cliente pedir pelo app com o celular e a senha.</span></div>
+        <div class="pilha" style="gap:2px"><h2>Novo cliente</h2><span class="pequeno suave">Crie a conta para que o cliente faça pedidos pelo app com o celular e a senha.</span></div>
         <button type="button" class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button>
       </div>
       <div class="campo"><label for="ncNome">Nome <span class="obrigatorio">*</span></label><input class="input" id="ncNome" maxlength="80" placeholder="Ex.: Ana Souza" autocomplete="off"></div>
@@ -249,8 +249,8 @@ function janelaNovoCliente() {
       </div>
       <div class="campo">
         <label for="ncSenha">Senha do cliente <span class="obrigatorio">*</span></label>
-        <div class="linha" style="gap:8px"><input class="input" id="ncSenha" maxlength="20" placeholder="Pelo menos 4 letras ou números" autocomplete="off" style="flex:1"><button type="button" class="btn btn--contorno btn--sm" data-sortear-senha>Criar uma para mim</button></div>
-        <span class="pequeno fraco">É com ela que o cliente entra no app. Depois, o cliente pode trocar a senha no perfil do app.</span>
+        <div class="linha" style="gap:8px"><input class="input" id="ncSenha" maxlength="20" placeholder="Mínimo de 4 letras ou números" autocomplete="off" style="flex:1"><button type="button" class="btn btn--contorno btn--sm" data-sortear-senha>Gerar senha</button></div>
+        <span class="pequeno fraco">Senha de acesso do cliente ao app. Ela pode ser alterada depois, no perfil do app.</span>
       </div>
       <div class="novo-cliente__endereco">
         <span class="rotulo">Endereço para entrega <span class="fraco" style="text-transform:none;letter-spacing:0">(opcional)</span></span>
@@ -262,11 +262,11 @@ function janelaNovoCliente() {
           <div class="campo"><label for="ncBairro">Bairro</label><input class="input" id="ncBairro" maxlength="60" placeholder="Ex.: Centro" autocomplete="off"></div>
           <div class="campo"><label for="ncCompl">Complemento</label><input class="input" id="ncCompl" maxlength="60" placeholder="Ex.: Casa 2, fundos" autocomplete="off"></div>
         </div>
-        <span class="pequeno fraco">Se não souber agora, deixe vazio: o endereço pode ser salvo no primeiro pedido de entrega.</span>
+        <span class="pequeno fraco">Se não tiver o endereço agora, deixe em branco: ele pode ser salvo no primeiro pedido de entrega.</span>
       </div>
       <div class="pilha" style="gap:6px">
-        <span class="rotulo">${whatsLigado ? "Mensagem que o cliente vai receber no WhatsApp" : "Mensagem para o cliente"}</span>
-        ${whatsLigado ? "" : `<div class="aviso">${icone("info", "ic--sm")}<span>O WhatsApp da loja está desconectado, então a mensagem não vai sozinha. Depois de cadastrar, você poderá mandar pelo seu WhatsApp.</span></div>`}
+        <span class="rotulo">${whatsLigado ? "Mensagem que o cliente receberá no WhatsApp" : "Mensagem para o cliente"}</span>
+        ${whatsLigado ? "" : `<div class="aviso">${icone("info", "ic--sm")}<span>O WhatsApp da loja está desconectado, portanto a mensagem não será enviada automaticamente. Após o cadastro, será possível enviá-la pelo seu WhatsApp.</span></div>`}
         <div class="balao-whats"><p id="ncPrevia"></p></div>
       </div>
       <p class="form-erro" hidden></p>
@@ -308,28 +308,28 @@ function janelaNovoCliente() {
     const cpf = v("ncCpf").replace(/\D/g, "");
     const endereco = { rua: v("ncRua"), numero: v("ncNumero"), bairro: v("ncBairro"), compl: v("ncCompl") };
     const comEndereco = Object.values(endereco).some(Boolean);
-    if (v("ncNome").length < 2) return erro("Digite o nome do cliente."), campo("ncNome").focus();
-    if (tel.length < 10) return erro("Digite o celular com DDD. Ex.: (17) 99123-4567."), campo("ncTel").focus();
-    if (Fomito.clientes.buscar(tel)) return erro(`Este celular já está cadastrado, no nome de ${Fomito.clientes.buscar(tel).nome}. Procure por ele na lista de clientes.`), campo("ncTel").focus();
-    if (cpf && cpf.length !== 11) return erro("O CPF tem 11 números. Confira ou deixe o campo vazio (não é obrigatório)."), campo("ncCpf").focus();
-    if (v("ncSenha").length < 4) return erro("A senha precisa ter pelo menos 4 letras ou números. Se preferir, toque em “Criar uma para mim”."), campo("ncSenha").focus();
-    if (comEndereco && (!endereco.rua || !endereco.numero || !endereco.bairro)) return erro("Para salvar o endereço, preencha a rua, o número e o bairro. Ou deixe tudo vazio.");
+    if (v("ncNome").length < 2) return erro("Informe o nome do cliente."), campo("ncNome").focus();
+    if (tel.length < 10) return erro("Informe o celular com DDD. Ex.: (17) 99123-4567."), campo("ncTel").focus();
+    if (Fomito.clientes.buscar(tel)) return erro(`Este celular já está cadastrado em nome de ${Fomito.clientes.buscar(tel).nome}. Localize o cliente na lista.`), campo("ncTel").focus();
+    if (cpf && cpf.length !== 11) return erro("O CPF deve ter 11 dígitos. Confira o número ou deixe o campo em branco (é opcional)."), campo("ncCpf").focus();
+    if (v("ncSenha").length < 4) return erro("A senha deve ter pelo menos 4 letras ou números. Se preferir, toque em “Gerar senha”."), campo("ncSenha").focus();
+    if (comEndereco && (!endereco.rua || !endereco.numero || !endereco.bairro)) return erro("Para salvar o endereço, preencha a rua, o número e o bairro, ou deixe todos os campos em branco.");
     const botao = form.querySelector("[type=submit]");
     botao.disabled = true;
-    botao.textContent = whatsLigado ? "Cadastrando e mandando no WhatsApp..." : "Cadastrando...";
+    botao.textContent = whatsLigado ? "Cadastrando e enviando pelo WhatsApp..." : "Cadastrando...";
     try {
       const feito = await Fomito.acao("POST", "/clientes/novo", { nome: v("ncNome"), telefone: tel, senha: v("ncSenha"), cpf, endereco: comEndereco ? endereco : null });
       fechar();
       renderClientes();
-      if (feito.whatsapp === "enviado") return toast(`Cliente cadastrado: ${primeiroNomeCli(feito.nome)}. A senha foi enviada no WhatsApp do cliente.`, "whatsapp");
+      if (feito.whatsapp === "enviado") return toast(`Cliente cadastrado: ${primeiroNomeCli(feito.nome)}. A senha foi enviada pelo WhatsApp do cliente.`, "whatsapp");
       const motivo = {
-        desconectado: "O WhatsApp da loja está desconectado, então a mensagem com a senha não foi enviada.",
-        "sem-whatsapp": "Esse celular não tem WhatsApp, então a mensagem com a senha não foi enviada. Passe a senha para o cliente por ligação ou pessoalmente.",
-      }[feito.whatsapp] || "Não consegui mandar a mensagem com a senha agora.";
+        desconectado: "O WhatsApp da loja está desconectado, portanto a mensagem com a senha não foi enviada.",
+        "sem-whatsapp": "Este celular não possui WhatsApp, portanto a mensagem com a senha não foi enviada. Informe a senha ao cliente por telefone ou pessoalmente.",
+      }[feito.whatsapp] || "Não foi possível enviar a mensagem com a senha.";
       const mandar = feito.whatsapp !== "sem-whatsapp" && await Fomito.dialogo({
         titulo: `Cliente cadastrado: ${escCli(primeiroNomeCli(feito.nome))}`,
-        texto: `${motivo} Toque em <b>Mandar pelo meu WhatsApp</b> para abrir a conversa com a mensagem pronta, ou passe a senha para o cliente.`,
-        confirmar: "Mandar pelo meu WhatsApp", cancelar: "Agora não",
+        texto: `${motivo} Toque em <b>Enviar pelo meu WhatsApp</b> para abrir a conversa com a mensagem pronta, ou informe a senha diretamente ao cliente.`,
+        confirmar: "Enviar pelo meu WhatsApp", cancelar: "Agora não",
       });
       if (feito.whatsapp === "sem-whatsapp") toast(motivo, "info");
       if (mandar) window.open(`https://wa.me/55${feito.telefone}?text=${encodeURIComponent(feito.mensagem)}`, "_blank", "noopener");
@@ -384,7 +384,7 @@ async function abrirCliente(telefone) {
         <span class="rotulo">Convênio</span>
         ${conv?.ativo
           ? `<div class="entre"><span class="linha" style="gap:8px">${icone("conta", "ic--sm")}<span>Ativo${conv.empresa ? ` · ${escCli(conv.empresa)}` : ""}${conv.limite ? ` · limite ${moeda(conv.limite)}` : ""}</span></span>${ehAdmin ? `<button class="btn btn--contorno btn--sm" data-ativar-convenio="${c.telefone}">Editar</button>` : ""}</div>`
-          : `<div class="entre"><span class="pequeno suave">Compra agora e paga no fechamento do mês.</span>${ehAdmin ? `<button class="btn btn--secundario btn--sm" data-ativar-convenio="${c.telefone}">${icone("mais", "ic--sm")} Ativar convênio</button>` : ""}</div>`}
+          : `<div class="entre"><span class="pequeno suave">Permite comprar agora e pagar no fechamento do mês.</span>${ehAdmin ? `<button class="btn btn--secundario btn--sm" data-ativar-convenio="${c.telefone}">${icone("mais", "ic--sm")} Ativar convênio</button>` : ""}</div>`}
       </div>
 
       <div class="ficha-bloco">
@@ -394,7 +394,7 @@ async function abrirCliente(telefone) {
             <div class="extrato-linha">
               <div class="pilha" style="gap:1px;min-width:0"><span class="forte">#${p.num} · ${p.modo === "entrega" ? "Entrega" : "Retirada"}</span><span class="pequeno fraco">${new Date(p.em).toLocaleDateString("pt-BR")} · ${escCli(p.itens.slice(0, 3).join(", "))}${p.itens.length > 3 ? "..." : ""}</span></div>
               <span class="pilha" style="gap:2px;align-items:flex-end"><span class="num forte">${moeda(p.total)}</span>${p.status === "cancelado" ? `<span class="tag tag--vermelho">Cancelado</span>` : ""}</span>
-            </div>${p.status === "cancelado" && p.motivo ? `<span class="pequeno" style="color:var(--vermelho-escuro);margin:-4px 0 6px">Motivo: ${escCli(p.motivo)}</span>` : ""}`).join("") || `<p class="pequeno fraco">Nenhum pedido ainda.</p>`}
+            </div>${p.status === "cancelado" && p.motivo ? `<span class="pequeno" style="color:var(--vermelho-escuro);margin:-4px 0 6px">Motivo: ${escCli(p.motivo)}</span>` : ""}`).join("") || `<p class="pequeno fraco">Nenhum pedido registrado.</p>`}
         </div>
       </div>
 

@@ -83,5 +83,5 @@ Fomito.comFotoDoTamanho = (prod, tam) => {
 Fomito.textoTamanhos = (prod) => Fomito.tamanhosDo(prod).map((t) => Fomito.nomeTamanho(t).replace(/ /g, "\u00a0")).join(" · "); // "Garrafa 600 ml" não quebra no meio
 
 /* Forma de pagamento pelo id. "convenio" não fica na lista da loja: só aparece para cliente conveniado. */
-Fomito.FORMA_CONVENIO = { id: "convenio", nome: "Convênio", icone: "conta", sub: "Fica na sua conta do convênio, você paga no fechamento" };
+Fomito.FORMA_CONVENIO = { id: "convenio", nome: "Convênio", icone: "conta", sub: "O valor é lançado na sua conta do convênio e pago no fechamento" };
 Fomito.formaPag = (id) => (id === "convenio" ? Fomito.FORMA_CONVENIO : (Fomito.dados.formasPagamento || []).find((f) => f.id === id));

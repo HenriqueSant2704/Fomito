@@ -25,7 +25,7 @@ function fecharSessao(res) { res.clearCookie(COOKIE, { path: '/' }); }
 /* Falha do banco ao conferir a sessão: não é motivo para deslogar ninguém (antes o cookie era apagado) */
 function bancoFora(err) {
   console.error('Banco indisponível ao conferir a sessão:', err.message);
-  return erro(503, 'O sistema perdeu a conexão por um instante. Tente de novo.');
+  return erro(503, 'O sistema perdeu a conexão por um instante. Tente novamente.');
 }
 
 /**

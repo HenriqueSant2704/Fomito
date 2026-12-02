@@ -1,0 +1,45 @@
+{
+  "saiu": [
+    "Boa notícia, {nome}! Seu pedido #{pedido} saiu para entrega e chega em breve. 🛵 Pagamento na entrega: {pagamento}."
+  ],
+  "avaliar": [
+    "⭐ *Como foi o seu pedido?*\nSua opinião é muito importante para a gente. Leva menos de 1 minuto: toque no link, entre na sua conta, dê as estrelas e conte o que achou do lanche.\n\n👉 {link}",
+    "⭐ *Como foi o seu pedido?*\nSua opinião é muito importante para a gente. Leva menos de 1 minuto: toque no link, dê as estrelas e conte o que achou do lanche.\n\n👉 {link}"
+  ],
+  "preparo": [
+    "{nome}, seu pedido #{pedido} já está na chapa! 🔥 Previsão de entrega: {previsao}."
+  ],
+  "entregue": [
+    "Pedido #{pedido} entregue. Obrigado pela preferência, {nome}! Bom apetite. 😋"
+  ],
+  "recebido": [
+    "Olá, {nome}! Recebemos seu pedido #{pedido} na {loja}. Total: {total}. Já vamos começar o preparo."
+  ],
+  "retirado": [
+    "Pedido #{pedido} retirado. Obrigado pela preferência, {nome}! Bom apetite. 😋"
+  ],
+  "cancelado": [
+    "Oi, {nome}, tudo bem? Seu pedido #{pedido} na {loja} foi cancelado. Motivo: {motivo}. Pedimos desculpas! Qualquer dúvida, é só responder aqui."
+  ],
+  "mesa_pronto": [
+    "{nome}, seu pedido está pronto e já está indo para a {mesa}! 😋"
+  ],
+  "mesa_fechada": [
+    "Conta da {mesa} fechada: {total}. Obrigado pela visita, {nome}! Volte sempre. 💛"
+  ],
+  "mesa_preparo": [
+    "{nome}, seu pedido da {mesa} já está sendo preparado! 🔥"
+  ],
+  "convenio_pago": [
+    "Olá, {nome}! Recebemos o pagamento do seu convênio na {loja}. Guarde este comprovante:\n\n{comprovante}\n\nObrigado pela preferência! 💛"
+  ],
+  "mesa_recebido": [
+    "Olá, {nome}! Recebemos seu pedido na {mesa} da {loja}. Já vai para a cozinha. 🍔"
+  ],
+  "pronto_balcao": [
+    "{nome}, seu pedido #{pedido} está pronto! 🎉 Pode vir retirar aqui na loja: {endereco}. Total: {total}."
+  ],
+  "preparo_balcao": [
+    "{nome}, seu pedido #{pedido} já está sendo preparado! 🔥 Avisamos aqui assim que ficar pronto para retirar."
+  ]
+}

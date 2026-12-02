@@ -78,7 +78,7 @@ function blocoCobrar(p) {
   const f = forma(p.pag);
   const dinheiro = p.pag === "dinheiro";
   const sub = dinheiro
-    ? (p.troco ? `Cliente paga com ${moeda(p.troco)} · <span class="levar-troco">levar ${moeda(p.troco - p.aCobrar)} de troco</span>` : "Cliente disse que não precisa de troco")
+    ? (p.troco ? `Cliente paga com ${moeda(p.troco)} · <span class="levar-troco">levar ${moeda(p.troco - p.aCobrar)} de troco</span>` : "Cliente informou que não precisa de troco")
     : p.pag === "pix" ? "Mostrar o QR Code do Pix da loja"
     : "Levar a maquininha";
   const rotulo = (dinheiro ? "Cobrar em dinheiro" : p.pag === "pix" ? "Receber no Pix" : `Cobrar no ${f.nome.toLowerCase()}`) + (p.ajustePedido ? ` · com ${p.ajustePedido.tipo === "desconto" ? "desconto" : "acréscimo"}` : "");
@@ -131,7 +131,7 @@ function abaSair() {
           <section class="bairro">
             <div class="bairro__topo">
               <span class="bairro__nome">${icone("pin")}<span class="corta">${g.bairro}</span><span class="bairro__qtd">${g.pedidos.length} ${g.pedidos.length > 1 ? "pedidos" : "pedido"}</span></span>
-              ${g.pedidos.length > 1 ? `<button class="btn btn--secundario btn--sm" data-bairro="${Fomito.esc(g.bairro)}">${todos ? "Desmarcar" : "Levar todos"}</button>` : ""}
+              ${g.pedidos.length > 1 ? `<button class="btn btn--secundario btn--sm" data-bairro="${Fomito.esc(g.bairro)}">${todos ? "Desmarcar todos" : "Selecionar todos"}</button>` : ""}
             </div>
             <div class="lista-cartoes">${g.pedidos.map(cartao).join("")}</div>
           </section>`;
@@ -140,7 +140,7 @@ function abaSair() {
 
   const preparoHtml = preparo.length ? `
     <section class="em-preparo">
-      <span class="rotulo">Ficando prontos · para você se planejar</span>
+      <span class="rotulo">Em preparo · para planejar a próxima saída</span>
       ${preparo.flatMap((g) => g.pedidos).map((p) => `
         <div class="preparo-item">${icone("chama", "ic--sm")}<span class="forte num">#${p.num}</span><span class="corta" style="flex:1"><b>${p.bairro}</b> · ${p.rua}</span><span class="pequeno fraco">em preparo</span></div>`).join("")}
     </section>` : "";
@@ -179,7 +179,7 @@ function abaRota() {
             <div class="acoes-moto">
               <a class="btn btn--contorno" href="${linkMapa(p)}" target="_blank" rel="noopener" aria-label="Abrir no mapa">${icone("pin", "ic--sm")} Mapa</a>
               <a class="btn btn--contorno" href="${linkTelefone(p)}" aria-label="Ligar para ${Fomito.esc(p.cliente)}">${icone("telefone", "ic--sm")} Ligar</a>
-              <button class="btn btn--sucesso" data-entregar="${p.num}">${icone("check", "ic--sm")} Entreguei</button>
+              <button class="btn btn--sucesso" data-entregar="${p.num}">${icone("check", "ic--sm")} Finalizar entrega</button>
             </div>
           </article>`).join("")}
       </div>
@@ -196,8 +196,8 @@ function abaFeitas() {
   return `
     ${Fomito.caixasReceber.htmlMeus(Fomito.estado.caixa?.meus || [])}
     <section class="acerto">
-      <div class="entre"><span class="rotulo">Seu dia</span><span class="pequeno suave">${lista.length} ${lista.length > 1 ? "entregas" : "entrega"} · ${moeda(total)}</span></div>
-      <span class="pequeno suave">Toque numa entrega para ver o pedido.</span>
+      <div class="entre"><span class="rotulo">Resumo do dia</span><span class="pequeno suave">${lista.length} ${lista.length > 1 ? "entregas" : "entrega"} · ${moeda(total)}</span></div>
+      <span class="pequeno suave">Toque em uma entrega para ver o pedido.</span>
       <div>
         ${lista.map((p) => `
           <div class="feita" data-ver-entrega="${p.num}" role="button" tabindex="0">
@@ -225,7 +225,7 @@ function abrirDetalheEntrega(num) {
       </div>
       <div class="pilha" style="gap:2px;border-top:1px solid var(--borda);padding-top:10px">
         ${Fomito.ajusteValor.detalhe(p.ajusteValor)}
-        <span class="pequeno">Pago com <b>${forma(p.pagoCom)?.nome || "-"}</b>${p.ajusteValor ? ` · cobrado ${moeda(p.ajusteValor.cobrado)}` : ""}${p.recebido ? ` · cliente deu ${moeda(p.recebido)}, troco ${moeda(p.trocoDado || 0)}` : ""}</span>
+        <span class="pequeno">Pago com <b>${forma(p.pagoCom)?.nome || "-"}</b>${p.ajusteValor ? ` · cobrado ${moeda(p.ajusteValor.cobrado)}` : ""}${p.recebido ? ` · cliente entregou ${moeda(p.recebido)}, troco ${moeda(p.trocoDado || 0)}` : ""}</span>
         <span class="pequeno suave">Saiu às ${pedidos.hora(p.saiuEm)} · entregue às ${pedidos.hora(p.entregueEm)}</span>
       </div>
       <button class="btn btn--contorno btn--bloco" data-fechar>Fechar</button>
@@ -253,9 +253,9 @@ function renderAvisoTurno() {
   const s = Fomito.turno.situacao();
   const t = Fomito.turno;
   const html = s.caixa === "fechado"
-    ? t.faixa({ titulo: "O caixa ainda não foi aberto", texto: "Você ainda não consegue sair para entrega. Peça ao responsável para abrir o caixa no painel." })
+    ? t.faixa({ titulo: "O caixa ainda não foi aberto", texto: "Ainda não é possível sair para entrega. Peça ao responsável que abra o caixa no painel." })
     : s.caixa === "atrasado"
-      ? t.faixa({ tipo: "perigo", titulo: `O caixa de ${s.diaDoCaixa} não foi fechado`, texto: "Você ainda não consegue sair com pedidos novos. Peça ao responsável para fechar esse caixa ou juntar com o de hoje. As entregas que já estão com você podem ser finalizadas." })
+      ? t.faixa({ tipo: "perigo", titulo: `O caixa de ${s.diaDoCaixa} não foi fechado`, texto: "Ainda não é possível sair com pedidos novos. Peça ao responsável que feche esse caixa ou o junte ao de hoje. As entregas que já estão com você podem ser finalizadas." })
       : "";
   if (html === faixaTurnoMoto) return;
   faixaTurnoMoto = html;
@@ -275,7 +275,7 @@ async function sair() {
   versao = versaoAtual();
   render();
   scrollTo({ top: 0, behavior: "smooth" });
-  toast(`Saiu com ${nums.length} ${nums.length > 1 ? "pedidos" : "pedido"}. Boa entrega!`, "entrega");
+  toast(`Saída registrada com ${nums.length} ${nums.length > 1 ? "pedidos" : "pedido"}.`, "entrega");
 }
 
 /* ---------- 8. FINALIZAR ENTREGA ----------
@@ -314,7 +314,7 @@ function abrirRecebimento(num) {
 
   const caixaAberto = () => !Fomito.caixa || !!Fomito.caixa.aberto();
   function problema() {
-    if (!caixaAberto()) return "O caixa da loja está fechado. Peça ao responsável para abrir o caixa no painel.";
+    if (!caixaAberto()) return "O caixa da loja está fechado. Peça ao responsável que abra o caixa no painel.";
     const ajuste = convenio ? null : AV.problema(aj, base);
     if (ajuste) return ajuste;
     if (!convenio && CR.problema(r.forma, r.caixa, eu)) return CR.problema(r.forma, r.caixa, eu);
@@ -336,7 +336,7 @@ function abrirRecebimento(num) {
     const mostrar = erro && (r.recebido !== "" || !caixaAberto() || /caixa/i.test(erro) || (aj.aberto && String(aj.cobrado).trim() !== ""));
     return `
       ${mostrar ? `<p class="form-erro">${erro}</p>` : ""}
-      <button class="btn btn--sucesso btn--bloco" data-confirmar ${erro ? "disabled" : ""} style="height:50px">${icone("check", "ic--sm")} ${convenio ? "Entreguei" : AV.mudou(aj, base) ? `Recebi ${moeda(valor())} e entreguei` : "Recebi e entreguei"}</button>`;
+      <button class="btn btn--sucesso btn--bloco" data-confirmar ${erro ? "disabled" : ""} style="height:50px">${icone("check", "ic--sm")} ${convenio ? "Confirmar entrega" : AV.mudou(aj, base) ? `Confirmar entrega e recebimento de ${moeda(valor())}` : "Confirmar entrega e recebimento"}</button>`;
   }
   const notas = () => { const v = valor(); return [...new Set([p.troco, Math.ceil(v / 10) * 10, Math.ceil(v / 50) * 50, Math.ceil(v / 100) * 100])].filter((n) => n && n > v).slice(0, 3); };
   const botoesNotas = () => `<button data-nota="${valor()}">Valor exato</button>
@@ -347,7 +347,7 @@ function abrirRecebimento(num) {
       <div class="folha receber">
         <div class="folha__topo"><div class="pilha" style="gap:2px"><h2>Finalizar entrega #${p.num}</h2><span class="pequeno suave">${p.cliente} · ${p.bairro}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
         <div class="receber__total"><span class="rotulo">${p.ajustePedido && !convenio ? `Valor a cobrar · pedido ${moeda(p.total)} com ${p.ajustePedido.tipo === "desconto" ? "desconto" : "acréscimo"} de ${moeda(p.ajustePedido.valor)}` : "Valor do pedido"}</span><span class="preco">${moeda(base)}</span><span class="pequeno suave">Combinado: ${forma(p.pag).nome}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}</span></div>
-        ${convenio ? `<div class="aviso aviso--convenio">${icone("conta", "ic--sm")}<span><b>Convênio:</b> não cobre nada. O valor vai para a conta do cliente na loja.</span></div>` : `<div class="campo"><span class="rotulo-campo">Como o cliente pagou?</span>
+        ${convenio ? `<div class="aviso aviso--convenio">${icone("conta", "ic--sm")}<span><b>Convênio:</b> não cobre nada. O valor vai para a conta do cliente na loja.</span></div>` : `<div class="campo"><span class="rotulo-campo">Forma de pagamento utilizada</span>
           <div class="formas">
             ${dados.formasPagamento.map((f) => `
               <button class="opcao ${r.forma === f.id ? "ativa" : ""}" data-forma="${f.id}">
@@ -359,7 +359,7 @@ function abrirRecebimento(num) {
         ${AV.html(aj, base)}`}
         ${r.forma === "dinheiro" ? `
           <div class="campo"><label for="recebido">Valor recebido em dinheiro <span class="obrigatorio">*</span></label>
-            <input class="input num ${r.recebido ? "" : "input--pendente"}" id="recebido" inputmode="decimal" placeholder="Quanto o cliente entregou" value="${r.recebido}">
+            <input class="input num ${r.recebido ? "" : "input--pendente"}" id="recebido" inputmode="decimal" placeholder="Valor entregue pelo cliente" value="${r.recebido}">
             <div class="notas" id="notasRecebido">${botoesNotas()}</div>
           </div>
           <div id="caixaTroco">${blocoTroco()}</div>` : ""}
@@ -417,14 +417,14 @@ function abrirRecebimento(num) {
 function renderAvisoNotificacao() {
   const el = $("#avisoNotificacao");
   if (alertas.avisosLigados()) {
-    el.innerHTML = `<div class="avisos-ok">${icone("check", "ic--sm")}Avisos ativados${alertas.notificacoesAtivas() ? "" : " (som e vibração: mantenha esta tela aberta)"}. Você é chamado quando um pedido ficar pronto.</div>`;
+    el.innerHTML = `<div class="avisos-ok">${icone("check", "ic--sm")}Avisos ativados${alertas.notificacoesAtivas() ? "" : " (som e vibração: mantenha esta tela aberta)"}. Você será avisado quando um pedido ficar pronto.</div>`;
     return;
   }
   el.innerHTML = `
     <div class="ativar-avisos">
       ${icone("sino")}
-      <span>Ative os avisos para tocar e vibrar quando um pedido ficar pronto, mesmo com outro app aberto.</span>
-      <button class="btn btn--destaque btn--sm" data-ativar-avisos>Ativar</button>
+      <span>Ative os avisos para tocar e vibrar quando um pedido ficar pronto, mesmo com outro aplicativo aberto.</span>
+      <button class="btn btn--destaque btn--sm" data-ativar-avisos>Ativar avisos</button>
     </div>`;
 }
 

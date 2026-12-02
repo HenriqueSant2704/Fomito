@@ -61,7 +61,7 @@ r.post('/login', ok(async (req, res) => {
   limiteLogin(`${req.ip}|${usuario}`);
   const { rows } = await db.query('SELECT * FROM usuarios WHERE usuario = $1', [usuario]);
   const u = rows[0];
-  if (!u || !(await bcrypt.compare(String(req.body.senha || ''), u.senha_hash))) falhar(401, 'Usuário ou senha incorretos. Confira e tente de novo.');
+  if (!u || !(await bcrypt.compare(String(req.body.senha || ''), u.senha_hash))) falhar(401, 'Usuário ou senha incorretos. Confira e tente novamente.');
   abrirSessao(res, u);
   return { nome: u.nome, usuario: u.usuario, perfil: u.perfil };
 }));
@@ -232,7 +232,7 @@ r.post('/cliente/senha', ok(async (req, res) => {
   return { cliente: s.clienteParaTela(cli, expiraEm) };
 }));
 r.post('/cliente/sair', ok((req, res) => { fecharSessaoCliente(res); }));
-const exigirCliente = (req) => req.cliente || falhar(401, 'Sua identificação expirou. Entre de novo com o celular.');
+const exigirCliente = (req) => req.cliente || falhar(401, 'Sua identificação expirou. Entre novamente com o celular.');
 /* Perfil (ícone de usuário): trocar o nome e trocar o celular com código no WhatsApp do número novo */
 r.put('/cliente/nome', ok(async (req) => s.clienteParaTela(await s.trocarNomeCliente(exigirCliente(req).telefone, req.body?.nome))));
 const limiteCodigo = limitador(6, 60 * 60 * 1000);
@@ -250,7 +250,7 @@ r.post('/cliente/telefone/confirmar', ok(async (req, res) => {
 /* ---------- Clientes: cadastro pelo telefone ----------
    A equipe (Lançar pedido) procura qualquer celular. O cliente do cardápio só vê e mexe no PRÓPRIO
    cadastro, o da sessão: digitar o número de outra pessoa não mostra mais os endereços dela. */
-const quemPede = (req) => (ehEquipeLoja(req) ? '*' : dispositivoDe(req) || falhar(400, 'Atualize a página e tente de novo.'));
+const quemPede = (req) => (ehEquipeLoja(req) ? '*' : dispositivoDe(req) || falhar(400, 'Atualize a página e tente novamente.'));
 r.post('/clientes/buscar', ok(async (req) => {
   limiteClientes(req);
   if (!ehEquipeLoja(req)) return { cliente: s.clienteParaTela(req.cliente) };
@@ -365,7 +365,7 @@ r.post('/comandas/conta', ok(async (req) => {
   /* Pelo celular, só quem faz parte da comanda (abriu ou entrou com a palavra-chave) pede a conta */
   const mesa = await mesaDoCliente(req);
   const { rows } = await db.query(`SELECT 1 FROM comandas WHERE aberta AND mesa = $1 AND (dados->'dispositivos') ? $2`, [mesa, dispositivoDe(req) || '-']);
-  if (!rows[0]) falhar(403, 'Para pedir a conta por aqui, peça antes nesta comanda (com a palavra-chave da mesa).');
+  if (!rows[0]) falhar(403, 'Para pedir a conta por aqui, faça antes um pedido nesta comanda (com a palavra-chave da mesa).');
   return s.pedirConta(mesa, req.body.sim !== false);
 }));
 r.post('/comandas/:mesa/rodadas/:i/itens/:j/tirar', balcao, ok((req) => s.tirarItemComanda(req.params.mesa, req.params.i, req.params.j, req.body || {}, nome(req))));
@@ -403,7 +403,7 @@ r.get('/caixa/fechamentos/:id', balcao, ok((req) => s.fechamentoCompleto(Number(
 
 /* ---------- Estoque (ajuste 80): administrador e atendente. Excluir e cancelar compra, só o administrador. ---------- */
 /* Sem o módulo de estoque (Produção do cliente): as rotas do estoque não existem */
-r.use('/estoque', (req, res, next) => (loja.estoqueLigado() ? next() : ok(() => falhar(404, 'O estoque não está ligado neste sistema.'))(req, res, next)));
+r.use('/estoque', (req, res, next) => (loja.estoqueLigado() ? next() : ok(() => falhar(404, 'O controle de estoque não está ativado neste sistema.'))(req, res, next)));
 r.get('/estoque/itens', balcao, ok(() => estoque.listarItens()));
 r.post('/estoque/itens', balcao, ok((req) => estoque.criarItem(req.body || {}, nome(req))));
 r.put('/estoque/itens/:id', balcao, ok((req) => estoque.editarItem(req.params.id, req.body || {})));

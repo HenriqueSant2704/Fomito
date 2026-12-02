@@ -57,7 +57,7 @@
     return `
       <div class="campo caixa-receber"><span class="rotulo-campo">Entra no caixa</span>
         <div class="caixa-receber__lista">${ops.map((k) => `<button type="button" class="opcao caixa-receber__op ${k.id === Number(escolhido) ? "ativa" : ""}" data-caixa-receber="${k.id}"><span class="opcao__radio"></span><span class="opcao__texto"><span class="opcao__titulo pequeno">${esc(k.nome)}</span><span class="opcao__sub">${sub(k)}</span></span></button>`).join("")}</div>
-        ${ops.length > 1 ? `<span class="pequeno fraco">Recebeu na maquininha de outra pessoa? Escolha o caixa dela.</span>` : ""}
+        ${ops.length > 1 ? `<span class="pequeno fraco">Se o pagamento foi feito na maquininha de outra pessoa, escolha o caixa dela.</span>` : ""}
       </div>`;
   }
   /** O problema para confirmar (ou null) */
@@ -65,7 +65,7 @@
     const g = grupo(forma);
     if (!g) return null;
     if (!opcoes(lista, forma, pessoa).length) return `Nenhum caixa aberto recebe ${NOMES[g]}.`;
-    if (!escolhido) return "Escolha em qual caixa entra.";
+    if (!escolhido) return "Escolha o caixa que vai receber o valor.";
     return null;
   }
 
@@ -87,7 +87,7 @@
               <div><span class="pequeno suave">Cartão</span><strong class="num">${m(cartao)}</strong></div>
               <div><span class="pequeno suave">Pix</span><strong class="num">${m(k.sessao ? k.sessao.pix : s.pix)}</strong></div>
             </div>
-            ${k.aberto ? `<span class="pequeno fraco">${k.abreEFecha ? "Confira no Caixa do painel quando fechar." : "Fica sempre aberto."}${k.sessao?.vendas ? ` ${k.sessao.vendas} ${k.sessao.vendas === 1 ? "recebimento" : "recebimentos"} desde que abriu.` : ""}</span>` : `<span class="pequeno fraco">Peça ao responsável para abrir no Caixa do painel. Enquanto isso, escolha outro caixa ao receber.</span>`}
+            ${k.aberto ? `<span class="pequeno fraco">${k.abreEFecha ? "A conferência é feita no Caixa do painel, no fechamento." : "Permanece sempre aberto."}${k.sessao?.vendas ? ` ${k.sessao.vendas} ${k.sessao.vendas === 1 ? "recebimento" : "recebimentos"} desde que abriu.` : ""}</span>` : `<span class="pequeno fraco">Peça ao responsável que abra este caixa no Caixa do painel. Enquanto isso, escolha outro caixa ao receber.</span>`}
           </div>`;
         }).join("")}
       </section>`;

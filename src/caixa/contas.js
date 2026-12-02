@@ -119,7 +119,7 @@ const lerUsuarios = (v, padrao) => (Array.isArray(v) ? [...new Set(v.map((n) => 
 /** Pelo menos um caixa ativo precisa abrir e fechar: é com ele que a loja abre o dia */
 async function exigirUmQueAbre(c, menos) {
   const { rows: [x] } = await c.query('SELECT count(*)::int AS n FROM caixa_contas WHERE ativo AND controla_sessao AND id <> $1', [menos]);
-  if (!x.n) falhar(409, 'Precisa ficar pelo menos um caixa ativo que abre e fecha: é com ele que a loja abre o dia.');
+  if (!x.n) falhar(409, 'É necessário manter pelo menos um caixa ativo que abre e fecha: é com ele que a loja inicia o dia.');
 }
 
 /** Para onde vai o cartão e o Pix no fechamento: outro caixa ativo (ou nenhum) */
@@ -137,7 +137,7 @@ async function lerDestino(c, v, id) {
 /** Cria (id null) ou edita um caixa. Só o administrador. */
 async function salvar(id, corpo, por) {
   const nome = texto(corpo.nome, 60);
-  if (!nome) falhar(400, 'Escreva o nome do caixa.');
+  if (!nome) falhar(400, 'Informe o nome do caixa.');
   const tipo = corpo.tipo;
   if (!TIPOS[tipo]) falhar(400, 'Escolha o tipo do caixa.');
   const bool = (v, padrao) => (v === undefined ? padrao : v === true);
@@ -178,11 +178,11 @@ async function salvar(id, corpo, por) {
         usuarios: lerUsuarios(corpo.usuarios, conta.usuarios || []),
         destino_outros: destino === undefined ? conta.destino_outros : destino,
       };
-      if (!novo.ativo && conta.ativo && Number(conta.saldo) !== 0) falhar(409, `${conta.nome} ainda tem saldo. Passe o dinheiro para outro caixa antes de desativar.`);
+      if (!novo.ativo && conta.ativo && Number(conta.saldo) !== 0) falhar(409, `${conta.nome} ainda tem saldo. Transfira o dinheiro para outro caixa antes de desativar.`);
       const aberta = await mov.sessaoAberta(c, conta.id);
       if (aberta && (!novo.controla_sessao || !novo.ativo)) falhar(409, `${conta.nome} está aberto. Feche o caixa antes de mudar isso.`);
       if (conta.ativo && conta.controla_sessao && (!novo.ativo || !novo.controla_sessao)) await exigirUmQueAbre(c, conta.id);
-      if (!novo.permite_negativo && Number(conta.saldo) < 0) falhar(409, `${conta.nome} está negativo agora: não dá para desligar "pode ficar negativo".`);
+      if (!novo.permite_negativo && Number(conta.saldo) < 0) falhar(409, `${conta.nome} está negativo agora: não é possível desligar "pode ficar negativo".`);
       const { rows: [k] } = await c.query(
         `UPDATE caixa_contas SET nome = $2, tipo = $3, controla_sessao = $4, permite_negativo = $5, atendente = $6, responsavel = $7, obs = $8, ativo = $9, exige_comprovante = $10,
            recebe = $11, usuarios = $12, destino_outros = $13
@@ -219,7 +219,7 @@ async function excluir(id, por) {
     const conta = await mov.travarCaixa(c, id);
     if (conta.papel === 'historico') falhar(409, 'O caixa do histórico antigo não se exclui.');
     if (await mov.sessaoAberta(c, conta.id)) falhar(409, `${conta.nome} está aberto. Feche o caixa antes de excluir.`);
-    if (Number(conta.saldo) !== 0) falhar(409, `${conta.nome} ainda tem saldo. Passe o dinheiro para outro caixa antes de excluir.`);
+    if (Number(conta.saldo) !== 0) falhar(409, `${conta.nome} ainda tem saldo. Transfira o dinheiro para outro caixa antes de excluir.`);
     if (conta.ativo && conta.controla_sessao) await exigirUmQueAbre(c, conta.id);
     const { rows: [u] } = await c.query(`SELECT
       (SELECT count(*) FROM caixa_movimentos WHERE caixa = $1) + (SELECT count(*) FROM caixa_sessoes WHERE caixa = $1)

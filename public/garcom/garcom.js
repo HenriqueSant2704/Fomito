@@ -105,7 +105,7 @@ function renderParaServir() {
               <span class="pequeno suave">${i + 1}º pedido${r.prontoEm ? ` · pronto às ${comandas.hora(r.prontoEm)}` : ""}</span>
               <span class="forte corta">${r.itens.map((it) => `${it.qtd}× ${it.nome || Fomito.produto(it.id).nome}`).join(", ")}</span>
             </div>
-            <button class="btn btn--sucesso btn--sm" data-servir-pronto="${c.mesa},${i}">${icone("check", "ic--sm")} Servido</button>
+            <button class="btn btn--sucesso btn--sm" data-servir-pronto="${c.mesa},${i}">${icone("check", "ic--sm")} Marcar como servido</button>
           </div>`).join("")}
       </div>
     </section>` : "";
@@ -143,7 +143,7 @@ $("#grade").addEventListener("click", (e) => {
 /* Tirar item da conta: só atendente e administrador (o garçom pede para eles) */
 const podeTirar = ["admin", "atendente"].includes(usuarioLogado.perfil);
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
-const MOTIVOS_TIRAR = ["Lançado errado", "Cliente desistiu", "Acabou na cozinha", "Veio errado", "Cortesia da casa"];
+const MOTIVOS_TIRAR = ["Lançado por engano", "Cliente desistiu", "Item em falta na cozinha", "Item servido incorretamente", "Cortesia da casa"];
 
 function abrirTirarItem(mesa, ri, ii) {
   const item = mesa.comanda?.rodadas[ri]?.itens[ii];
@@ -165,15 +165,15 @@ function abrirTirarItem(mesa, ri, ii) {
           ${item.obs ? `<span class="pequeno suave">Obs.: ${esc(item.obs)}</span>` : ""}
         </div>
         ${item.qtd > 1 ? `
-          <div class="entre tirar-item__qtd"><span>Quantos tirar?</span>
+          <div class="entre tirar-item__qtd"><span>Quantidade a tirar</span>
             <div class="qtd"><button data-q="-1" aria-label="Menos">${icone("menos", "ic--sm")}</button><b>${escolha.qtd}</b><button data-q="1" aria-label="Mais">${icone("mais", "ic--sm")}</button></div>
           </div>` : ""}
         <div class="campo"><label for="motivoTirar">Motivo <span class="obrigatorio">*</span></label>
           <div class="motivos-tirar">${MOTIVOS_TIRAR.map((t) => `<button class="motivo-tirar ${escolha.motivo === t ? "ativo" : ""}" data-motivo="${t}">${t}</button>`).join("")}</div>
-          <input id="motivoTirar" class="input" placeholder="Ou escreva o motivo" value="${esc(escolha.motivo)}" maxlength="200">
+          <input id="motivoTirar" class="input" placeholder="Ou informe o motivo" value="${esc(escolha.motivo)}" maxlength="200">
         </div>
-        <div class="tirar-item__valor entre"><span>Sai da conta</span><strong class="num">− ${moeda(valor)}</strong></div>
-        <p class="pequeno fraco">Fica registrado quem tirou, a hora e o motivo.</p>
+        <div class="tirar-item__valor entre"><span>Valor retirado da conta</span><strong class="num">− ${moeda(valor)}</strong></div>
+        <p class="pequeno fraco">Ficam registrados quem tirou o item, o horário e o motivo.</p>
         <button class="btn btn--perigo btn--bloco" data-ok ${escolha.motivo.trim() ? "" : "disabled"}>${icone("lixo", "ic--sm")} Tirar ${escolha.qtd > 1 ? `${escolha.qtd} itens` : "o item"}</button>
       </div>`;
     const campo = $("#motivoTirar", camada);
@@ -190,7 +190,7 @@ function abrirTirarItem(mesa, ri, ii) {
       const r = await Fomito.acao("POST", `/comandas/${mesa.numero}/rodadas/${ri}/itens/${ii}/tirar`, { qtd: escolha.qtd, motivo: escolha.motivo.trim() });
       fechar();
       atualizarTudo();
-      toast(r?.liberada ? `Mesa ${mesa.numero} liberada: não sobrou nada na conta` : `${nomeItem} saiu da conta da mesa ${mesa.numero}`, "check");
+      toast(r?.liberada ? `Mesa ${mesa.numero} liberada: a conta ficou sem itens` : `${nomeItem} retirado da conta da mesa ${mesa.numero}`, "check");
     }
   });
 }
@@ -225,7 +225,7 @@ function renderComanda() {
             ${podeTirar ? `<button class="link pequeno cancelar-rodada" data-cancelar-rodada="${i}">${c.rodadas.length > 1 ? `Cancelar o ${i + 1}º pedido` : "Cancelar este pedido"}</button>` : ""}
           </div>`;
       }).join("")
-    : `<div class="comanda__vazia"><span class="vazio__icone">${icone("pedidos", "ic--lg")}</span><p class="suave">Mesa livre.<br>A comanda abre quando o cliente pede pelo QR Code ou quando você lança o primeiro pedido.</p></div>`;
+    : `<div class="comanda__vazia"><span class="vazio__icone">${icone("pedidos", "ic--lg")}</span><p class="suave">Mesa livre.<br>A comanda é aberta quando o cliente faz o pedido pelo QR Code ou quando o primeiro pedido é lançado.</p></div>`;
 
   painel.innerHTML = `
     <div class="comanda__topo">
@@ -292,9 +292,9 @@ async function trocarPalavra(m) {
   const sabe = !!atual;
   const r = await Fomito.dialogo({
     titulo: `Palavra-chave · Mesa ${String(m.numero).padStart(2, "0")}`,
-    texto: `${sabe ? `Hoje é <b>${esc(atual)}</b>. ` : "Use quando o cliente esqueceu a palavra. "}Escreva a nova palavra ou deixe em branco para sortear outra. Quem já está pedindo nesta comanda continua pedindo normalmente. Fica registrado quem trocou.`,
-    campos: [{ id: "palavra", rotulo: "Nova palavra-chave", placeholder: "Em branco = sortear", max: 15,
-      validar: (v) => (v && !/^[A-Za-zÀ-ú0-9]{3,15}$/.test(v) ? "Use uma palavra de 3 a 15 letras, sem espaço." : "") }],
+    texto: `${sabe ? `A palavra atual é <b>${esc(atual)}</b>. ` : "Use esta opção quando o cliente esquecer a palavra. "}Informe a nova palavra ou deixe o campo em branco para sortear outra. Quem já faz pedidos nesta comanda continua normalmente. A troca fica registrada com o nome de quem a fez.`,
+    campos: [{ id: "palavra", rotulo: "Nova palavra-chave", placeholder: "Deixe em branco para sortear", max: 15,
+      validar: (v) => (v && !/^[A-Za-zÀ-ú0-9]{3,15}$/.test(v) ? "Use uma palavra de 3 a 15 letras ou números, sem espaços." : "") }],
     confirmar: "Trocar palavra", cancelar: "Voltar", perigo: false,
   });
   if (!r) return;
@@ -306,7 +306,7 @@ function avisoPalavra(mesa, palavra, trocada = false) {
   Fomito.dialogo({
     titulo: trocada ? "Palavra-chave trocada" : `Comanda da mesa ${mesa} aberta`,
     topo: `<div class="palavra-destaque"><span class="rotulo">Palavra-chave da mesa ${mesa}</span><strong>${esc(palavra)}</strong></div>`,
-    texto: "Passe para o cliente. Quem pedir pelo QR Code desta mesa vai precisar dela para pedir na mesma comanda.",
+    texto: "Informe esta palavra ao cliente. Ela é necessária para fazer pedidos pelo QR Code desta mesa na mesma comanda.",
     confirmar: "Pronto", cancelar: "Fechar", perigo: false,
   });
 }
@@ -339,9 +339,9 @@ function abrirLancamento(mesa) {
     camada.innerHTML = `
       <div class="folha lancar">
         <div class="folha__topo"><div class="pilha" style="gap:0"><span class="rotulo">Abrir comanda</span><h2>Mesa ${String(mesa.numero).padStart(2, "0")}</h2></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
-        <div class="aviso">${icone("info", "ic--sm")}<span>Pergunte o nome de quem está pedindo. A comanda fica no nome dessa pessoa.</span></div>
+        <div class="aviso">${icone("info", "ic--sm")}<span>Pergunte o nome de quem está fazendo o pedido. A comanda ficará registrada no nome dessa pessoa.</span></div>
         <div class="campo"><label for="cmdNome">Nome do cliente</label><input id="cmdNome" class="input" placeholder="Ex.: Lucas" maxlength="60" autocomplete="off" value="${esc(cliente.nome)}"></div>
-        <div class="campo"><label for="cmdTel">Celular <span class="fraco">(opcional)</span></label><input id="cmdTel" class="input" inputmode="tel" placeholder="(17) 90000-0000" value="${esc(cliente.telefone)}"><span class="pequeno fraco" id="cmdTelAjuda">Caso precise ligar para o cliente. Não faz cadastro.</span></div>
+        <div class="campo"><label for="cmdTel">Celular <span class="fraco">(opcional)</span></label><input id="cmdTel" class="input" inputmode="tel" placeholder="(17) 90000-0000" value="${esc(cliente.telefone)}"><span class="pequeno fraco" id="cmdTelAjuda">Usado apenas para contato com o cliente. Não cria cadastro.</span></div>
         <button class="btn btn--primario btn--bloco" data-continuar ${nomeValido() && telValido() ? "" : "disabled"}>Escolher os itens</button>
       </div>`;
     setTimeout(() => camada.querySelector("#cmdNome")?.focus(), 50);
@@ -390,7 +390,7 @@ function abrirLancamento(mesa) {
                 <div class="qtd qtd--sm"><button data-linha-qtd="${j},-1" aria-label="Diminuir">${icone(l.qtd === 1 ? "lixo" : "menos", "ic--sm")}</button><span>${l.qtd}</span><button data-linha-qtd="${j},1" aria-label="Aumentar">${icone("mais", "ic--sm")}</button></div>
               </div>`;
             }).join("")}
-          </div>` : `<p class="pequeno fraco lancar__vazio">Toque em <b>Adicionar</b>: cada toque põe um item aqui. Para tirar ingrediente ou pôr adicional, toque em <b>Personalizar</b> no item.</p>`}
+          </div>` : `<p class="pequeno fraco lancar__vazio">Toque em <b>Adicionar</b> para incluir um item por vez. Para retirar ingredientes ou incluir adicionais, toque em <b>Personalizar</b> no item.</p>`}
         </div>
         <button class="btn btn--primario btn--bloco" data-enviar ${qtdTotal ? "" : "disabled"}>Enviar para a cozinha${qtdTotal ? ` · ${qtdTotal} ${qtdTotal > 1 ? "itens" : "item"} · ${moeda(valorTotal)}` : ""}</button>
       </div>`;
@@ -508,12 +508,12 @@ function abrirFechamento(mesa) {
 
   function problema() {
     const v = valorAtual();
-    if (!caixaAberto()) return "O caixa está fechado. Peça ao responsável para abrir o caixa no painel.";
+    if (!caixaAberto()) return "O caixa está fechado. Peça ao responsável que abra o caixa no painel.";
     const ajuste = AV.problema(aj, totalFinal());
     if (ajuste) return ajuste;
     if (restante() < -0.005) return `Já foram pagos ${moeda(pago())}, mais que o valor cobrado. Desfaça um pagamento.`;
     if (v <= 0) return "Informe o valor desta forma de pagamento.";
-    if (v > restante() + 0.005) return `O valor passa do que falta pagar (${moeda(restante())}).`;
+    if (v > restante() + 0.005) return `O valor é maior que o saldo a pagar (${moeda(restante())}).`;
     if (conta.forma === "convenio" && !conta.convenioTel) return "Escolha o cliente do convênio.";
     if (conta.forma !== "convenio" && CR.problema(conta.forma, conta.caixa, usuarioLogado.nome)) return CR.problema(conta.forma, conta.caixa, usuarioLogado.nome);
     if (conta.forma === "dinheiro") {
@@ -569,7 +569,7 @@ function abrirFechamento(mesa) {
         ${AV.html(aj, totalFinal())}
 
         <div class="divisao card">
-          <div><div class="forte">Dividir a conta</div><div class="pequeno suave" id="porPessoa">${conta.pessoas > 1 ? `${moeda(cobrar() / conta.pessoas)} por pessoa` : "Uma pessoa paga tudo"}${conta.pagamentos.length ? `<br>${icone("cadeado", "ic--sm")} Travado: já tem pagamento. Para mudar, peça no Caixa.` : ""}</div></div>
+          <div><div class="forte">Dividir a conta</div><div class="pequeno suave" id="porPessoa">${conta.pessoas > 1 ? `${moeda(cobrar() / conta.pessoas)} por pessoa` : "Uma pessoa paga tudo"}${conta.pagamentos.length ? `<br>${icone("cadeado", "ic--sm")} Bloqueado: já há pagamento registrado. Para alterar, solicite ao Caixa.` : ""}</div></div>
           <div class="qtd"><button data-p="-1" aria-label="Menos pessoas" ${conta.pagamentos.length ? "disabled" : ""}>${icone("menos", "ic--sm")}</button><span>${conta.pessoas}</span><button data-p="1" aria-label="Mais pessoas" ${conta.pagamentos.length ? "disabled" : ""}>${icone("mais", "ic--sm")}</button></div>
         </div>
 
@@ -578,7 +578,7 @@ function abrirFechamento(mesa) {
             ${conta.pagamentos.map((p, i) => `
               <div class="pago">
                 ${icone("check", "ic--sm")}
-                <span class="flex1">${nomes[p.forma]}${p.forma === "convenio" ? ` <span class="pequeno suave">${p.nome}</span>` : ""}${p.caixaNome ? ` <span class="pequeno suave">· ${p.caixaNome}</span>` : ""}${p.forma === "dinheiro" ? ` <span class="pequeno suave">recebeu ${moeda(p.recebido)} · troco ${moeda(p.troco)}</span>` : ""}</span>
+                <span class="flex1">${nomes[p.forma]}${p.forma === "convenio" ? ` <span class="pequeno suave">${p.nome}</span>` : ""}${p.caixaNome ? ` <span class="pequeno suave">· ${p.caixaNome}</span>` : ""}${p.forma === "dinheiro" ? ` <span class="pequeno suave">recebido ${moeda(p.recebido)} · troco ${moeda(p.troco)}</span>` : ""}</span>
                 <b class="num">${moeda(p.valor)}</b>
                 <button class="btn-icone btn-icone--sm" data-remover="${i}" aria-label="Desfazer pagamento">${icone("fechar", "ic--sm")}</button>
               </div>`).join("")}
@@ -597,19 +597,19 @@ function abrirFechamento(mesa) {
         ${conta.forma === "convenio" ? `
           <div class="campo"><label for="clienteConvenio">Cliente do convênio</label>
             <select class="input" id="clienteConvenio" data-convenio><option value="">Escolha o cliente</option>${conveniados.map((c) => `<option value="${c.telefone}" ${conta.convenioTel === c.telefone ? "selected" : ""}>${c.nome}${c.empresa ? ` · ${c.empresa}` : ""}</option>`).join("")}</select>
-            <span class="pequeno fraco">Não cobra agora: o valor vai para a conta do cliente e a loja cobra no fechamento.</span>
+            <span class="pequeno fraco">Sem cobrança agora: o valor é lançado na conta do cliente e cobrado pela loja no fechamento.</span>
           </div>` : ""}
 
         ${conta.forma !== "convenio" ? CR.html(conta.forma, usuarioLogado.nome, conta.caixa) : ""}
 
         <div class="campo"><label for="valorForma">Valor nesta forma</label>
           <input class="input num" id="valorForma" data-valor inputmode="decimal" value="${conta.valor !== "" ? conta.valor : valorAtual().toFixed(2).replace(".", ",")}">
-          <span class="pequeno fraco">Para pagar com mais de uma forma, diminua o valor e registre o resto depois.</span>
+          <span class="pequeno fraco">Para pagar com mais de uma forma, reduza o valor e registre o restante em seguida.</span>
         </div>
 
         ${conta.forma === "dinheiro" ? `
           <div class="campo"><label for="recebido">Valor recebido em dinheiro <span class="obrigatorio">*</span></label>
-            <input class="input num ${conta.recebido ? "" : "input--pendente"}" id="recebido" data-recebido inputmode="decimal" placeholder="Quanto o cliente entregou" value="${conta.recebido}">
+            <input class="input num ${conta.recebido ? "" : "input--pendente"}" id="recebido" data-recebido inputmode="decimal" placeholder="Valor entregue pelo cliente" value="${conta.recebido}">
             <div class="notas" id="notasConta">${botoesNotas()}</div>
           </div>
           <div id="caixaTroco">${blocoTroco()}</div>` : ""}
@@ -646,7 +646,7 @@ function abrirFechamento(mesa) {
     conta.pagamentos.push(pagamento);
     Object.assign(conta, { valor: "", recebido: "" });
 
-    if (restante() > 0.005) { render(); return toast(`${moeda(v)} registrado. Falta ${moeda(restante())}`, "check"); }
+    if (restante() > 0.005) { render(); return toast(`${moeda(v)} registrado. Falta pagar ${moeda(restante())}.`, "check"); }
 
     /* Tudo pago: a comanda fecha, vira pedido antigo e os pagamentos vão para o caixa */
     const troco = conta.pagamentos.reduce((s, p) => s + (p.troco || 0), 0);
@@ -671,7 +671,7 @@ function abrirFechamento(mesa) {
     const p = e.target.closest("[data-p]");
     if (p) {
       /* Depois do 1º pagamento a divisão trava: mudar agora faria quem já pagou pagar a mais ou a menos */
-      if (conta.pagamentos.length) return toast("A divisão travou porque já tem pagamento. A correção é feita no Caixa.", "info");
+      if (conta.pagamentos.length) return toast("A divisão está bloqueada porque já há pagamento registrado. A correção deve ser feita no Caixa.", "info");
       conta.pessoas = Math.max(1, conta.pessoas + Number(p.dataset.p)); conta.valor = ""; return render();
     }
     const f = e.target.closest("[data-forma]");
@@ -705,9 +705,9 @@ function renderAvisoTurno() {
   const s = Fomito.turno.situacao();
   const loja = ["admin", "atendente"].includes(usuarioLogado?.perfil);
   const html = s.caixa === "fechado"
-    ? Fomito.turno.faixa({ titulo: "O caixa ainda não foi aberto", texto: loja ? "Abra o caixa no painel para lançar, servir e fechar contas. As mesas continuam pedindo pelo QR Code." : "Você ainda não consegue lançar, servir nem fechar contas. Peça ao responsável para abrir o caixa no painel. As mesas continuam pedindo pelo QR Code." })
+    ? Fomito.turno.faixa({ titulo: "O caixa ainda não foi aberto", texto: loja ? "Abra o caixa no painel para lançar, servir e fechar contas. As mesas continuam pedindo pelo QR Code." : "Ainda não é possível lançar, servir nem fechar contas. Peça ao responsável que abra o caixa no painel. As mesas continuam pedindo pelo QR Code." })
     : s.caixa === "atrasado"
-      ? Fomito.turno.faixa({ tipo: "perigo", titulo: `O caixa de ${s.diaDoCaixa} não foi fechado`, texto: loja ? "Feche esse caixa ou junte com o de hoje no painel para lançar pedidos novos." : "Você ainda não consegue lançar pedidos novos. Peça ao responsável para fechar esse caixa ou juntar com o de hoje no painel. Dá para servir e fechar as contas que já estavam abertas." })
+      ? Fomito.turno.faixa({ tipo: "perigo", titulo: `O caixa de ${s.diaDoCaixa} não foi fechado`, texto: loja ? "Feche esse caixa ou junte com o de hoje no painel para lançar pedidos novos." : "Ainda não é possível lançar pedidos novos. Peça ao responsável que feche esse caixa ou o junte ao de hoje no painel. Ainda é possível servir e fechar as contas que já estavam abertas." })
       : "";
   if (html === faixaTurnoGarcom) return;
   faixaTurnoGarcom = html;
@@ -749,13 +749,13 @@ if (estado.mesaAtual) renderComanda();
 function renderAvisoNotificacao() {
   const el = $("#avisoNotificacao");
   if (alertas.avisosLigados()) {
-    el.innerHTML = `<div class="avisos-ok">${icone("check", "ic--sm")}Avisos ativados${alertas.notificacoesAtivas() ? "" : " (som e vibração: mantenha esta tela aberta)"}. Você é chamado quando um pedido ficar pronto ou uma mesa pedir a conta.</div>`;
+    el.innerHTML = `<div class="avisos-ok">${icone("check", "ic--sm")}Avisos ativados${alertas.notificacoesAtivas() ? "" : " (som e vibração: mantenha esta tela aberta)"}. Você será avisado quando um pedido ficar pronto ou uma mesa pedir a conta.</div>`;
     return;
   }
   el.innerHTML = `
     <div class="ativar-avisos">
       ${icone("sino")}
-      <span>Ative os avisos para ser chamado quando um pedido ficar pronto ou uma mesa pedir a conta.</span>
+      <span>Ative os avisos para ser notificado quando um pedido ficar pronto ou uma mesa pedir a conta.</span>
       <button class="btn btn--destaque btn--sm" data-ativar-avisos>Ativar avisos</button>
     </div>`;
 }

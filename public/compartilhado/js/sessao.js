@@ -59,7 +59,7 @@ window.Fomito = window.Fomito || {};
       const s = this.atual();
       if (!s || !perfisPermitidos.includes(s.perfil)) {
         location.replace("../portal/");
-        throw new Error("Acesso restrito: voltando ao Portal."); // para de montar a tela
+        throw new Error("Acesso restrito. Redirecionando para o Portal."); // para de montar a tela
       }
       return s;
     },

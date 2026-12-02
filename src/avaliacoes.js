@@ -67,10 +67,10 @@ async function avaliar(num, corpo, telefone) {
   exigirConta(telefone);
   const p = await buscarPedido(num);
   if (!p.telefone || p.telefone !== telefone) falhar(403, 'Este pedido não é da sua conta.');
-  if (p.status !== 'concluido') falhar(409, 'Dá para avaliar depois que o pedido for entregue.');
+  if (p.status !== 'concluido') falhar(409, 'A avaliação fica disponível depois que o pedido for entregue.');
   conferirPrazo(p.entregueEm);
   const n = nota(corpo?.nota);
-  if (!n) falhar(400, 'Toque nas estrelas para dar a sua nota.');
+  if (!n) falhar(400, 'Toque nas estrelas para registrar a sua nota.');
   const itens = notasDosItens(new Map((p.itens || []).map((i) => [Number(i[0]), i[5]])), corpo);
   const { rows } = await db.query(`
     INSERT INTO avaliacoes (pedido, telefone, nome, nota, comentario, itens)
@@ -90,7 +90,7 @@ async function avaliarComanda(numero, corpo, telefone) {
   if (!minhas.length) falhar(403, 'Esta comanda não é da sua conta.');
   conferirPrazo(c.dados.fechadaEm);
   const n = nota(corpo?.nota);
-  if (!n) falhar(400, 'Toque nas estrelas para dar a sua nota.');
+  if (!n) falhar(400, 'Toque nas estrelas para registrar a sua nota.');
   const itens = notasDosItens(new Map(minhas.flatMap((r) => r.itens).map((i) => [Number(i.id), i.nome])), corpo);
   const { rows } = await db.query(`
     INSERT INTO avaliacoes (comanda, telefone, nome, nota, comentario, itens)

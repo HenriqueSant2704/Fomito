@@ -67,7 +67,7 @@ function conferirMes(mes) {
 async function travar(corpo, usuario) {
   if (usuario?.perfil !== 'admin') falhar(403, 'Só o administrador trava o mês.');
   const mes = conferirMes(corpo.mes);
-  if (mes >= mesDe(dia())) falhar(409, 'Só dá para travar um mês que já acabou.');
+  if (mes >= mesDe(dia())) falhar(409, 'Só é possível travar um mês que já acabou.');
   const por = usuario.nome || 'Administrador';
   const motivo = texto(corpo.motivo, 200);
   return db.tx(async (c) => {
@@ -90,7 +90,7 @@ async function destravar(mesParam, corpo, usuario) {
   if (usuario?.perfil !== 'admin') falhar(403, 'Só o administrador destrava o mês.');
   const mes = conferirMes(mesParam);
   const motivo = texto(corpo?.motivo, 200);
-  if (!motivo) falhar(400, 'Escreva por que está destravando o mês.');
+  if (!motivo) falhar(400, 'Informe o motivo para destravar o mês.');
   const por = usuario.nome || 'Administrador';
   return db.tx(async (c) => {
     const { rows: [x] } = await c.query('SELECT travado FROM caixa_meses WHERE mes = $1 FOR UPDATE', [mes]);

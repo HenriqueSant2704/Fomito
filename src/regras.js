@@ -29,7 +29,7 @@ function opcoesEscolha(cardapio, p) {
 function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [], escolha = null, tam = null }) {
   const p = cardapio.produtos.find((x) => x.id === Number(id));
   if (!p) falhar(400, 'Um dos produtos não está mais no cardápio. Atualize a página.');
-  if (p.esgotado) falhar(409, `${p.nome} acabou de esgotar. Tire da sacola para continuar.`);
+  if (p.esgotado) falhar(409, `${p.nome} acabou de esgotar. Remova o item da sacola para continuar.`);
   const q = Number(qtd);
   if (!Number.isInteger(q) || q < 1 || q > 99) falhar(400, 'Quantidade inválida.');
   const opcoes = adicionaisDo(cardapio, p);
@@ -65,7 +65,7 @@ function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [], escolh
 
 function montarItens(cardapio, itens) {
   if (!Array.isArray(itens) || !itens.length) falhar(400, 'Escolha pelo menos um item.');
-  if (itens.length > 60) falhar(400, 'Pedido grande demais. Fale com a loja.');
+  if (itens.length > 60) falhar(400, 'O pedido excede o limite permitido. Entre em contato com a loja.');
   return itens.map((i) => montarItem(cardapio, i));
 }
 
@@ -97,7 +97,7 @@ function conferirPagamento({ forma, valor, recebido, caixa }) {
   const noCaixa = forma !== 'convenio' && Number.isSafeInteger(k) && k > 0 ? { caixa: k } : {};
   if (forma !== 'dinheiro') return { forma, valor: v, ...noCaixa };
   const deu = numero(recebido);
-  if (!(deu >= v)) falhar(400, 'No dinheiro, informe quanto o cliente deu (precisa cobrir o valor).');
+  if (!(deu >= v)) falhar(400, 'No pagamento em dinheiro, informe o valor entregue pelo cliente (deve cobrir o total).');
   return { forma, valor: v, recebido: deu, troco: arred(deu - v), ...noCaixa };
 }
 
@@ -120,7 +120,7 @@ function conferirAjuste(total, ajuste, por, perfil) {
   if (perfil !== 'admin') falhar(403, SO_ADMIN_AJUSTA);
   if (cobrado - total > MAX_A_MAIS) falhar(400, `O valor a mais passa de R$ ${MAX_A_MAIS},00. Confira o valor digitado.`);
   const motivo = texto(ajuste.motivo, 200);
-  if (motivo.length < 3) falhar(400, cobrado < total ? 'Escreva o motivo do desconto.' : 'Escreva o motivo do valor a mais.');
+  if (motivo.length < 3) falhar(400, cobrado < total ? 'Informe o motivo do desconto.' : 'Informe o motivo do valor a mais.');
   return { total: arred(total), cobrado, diferenca: arred(cobrado - total), motivo, por, em: Date.now() };
 }
 

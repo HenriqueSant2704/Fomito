@@ -201,7 +201,7 @@ async function destinoDoPagamento(c, m, { dia, corrigindo = false } = {}) {
   }
   const conta = await mov.travarCaixa(c, id);
   if (conta.controla_sessao && !(await sessoes.aberta(c, conta.id))) {
-    if (!corrigindo) falhar(409, `${conta.nome} está fechado. Escolha outro caixa ou peça para abrir no painel.`);
+    if (!corrigindo) falhar(409, `${conta.nome} está fechado. Escolha outro caixa ou solicite a abertura no painel.`);
     await garantirSessao(c, conta, { dia, por: m.por });
   }
   return conta;
@@ -262,7 +262,7 @@ async function fecharSessao(c, conta, { contado, motivo, por, extra = {}, levar 
       const feito = {};
       if (levar && levar.valor > 0) {
         if (!levar.destino) falhar(400, 'Escolha para qual caixa vai o dinheiro.');
-        if (levar.valor > contado) falhar(400, `Não dá para tirar mais do que tem em ${conta.nome}.`);
+        if (levar.valor > contado) falhar(400, `Não é possível retirar mais do que o saldo de ${conta.nome}.`);
         const para = await outroCaixa(c, levar.destino, conta, 'destino');
         await repassar(c, { origem: conta.id, destino: para.id, valor: levar.valor, data: s.dados.dia, descricao: `${conta.nome} → ${para.nome} no fechamento`, por }, { [conta.id]: conta, [para.id]: para });
         Object.assign(feito, { levouCofre: levar.valor, levouPara: para.id, levouParaNome: para.nome, ficou: contado - levar.valor });

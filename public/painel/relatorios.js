@@ -18,7 +18,7 @@ const REL_PADRAO = { aba: "categorias", caixas: "", periodo: "mes", de: "", ate:
 const REL_ABAS = [
   ["categorias", "grade", "Fluxo por categoria"],
   ["diario", "sobe", "Fluxo diário"],
-  ["saldos", "conta", "Saldo numa data"],
+  ["saldos", "conta", "Saldo em uma data"],
   ["sessoes", "relogio", "Sessões e fechamentos"],
   ["formas", "cartao", "Formas de pagamento"],
   ["descontos", "moeda", "Descontos"],
@@ -140,8 +140,8 @@ function filtrosRel() {
       </div>
       <div class="fin-filtros__linha fin-filtros__checks">
         ${REL_COM_REPASSE.includes(f.aba)
-    ? `<label class="check-linha" title="Esconde os repasses entre caixas (levar ao cofre, trazer troco, depósito) das entradas e saídas. O saldo dos caixas não muda."><input type="checkbox" data-check-rel="ignorarRepasses" ${f.ignorarRepasses ? "checked" : ""}> Ignorar repasses entre caixas</label>`
-    : `<span class="pequeno fraco">${f.aba === "saldos" ? "Repasses não mudam o saldo de todos os caixas juntos: só passam o dinheiro de um para outro." : "Cada sessão é a abertura e o fechamento de um caixa (gaveta ou bolsa)."}</span>`}
+    ? `<label class="check-linha" title="Oculta os repasses entre caixas (envio ao cofre, reforço de troco, depósito) das entradas e saídas. O saldo dos caixas não é alterado."><input type="checkbox" data-check-rel="ignorarRepasses" ${f.ignorarRepasses ? "checked" : ""}> Ignorar repasses entre caixas</label>`
+    : `<span class="pequeno fraco">${f.aba === "saldos" ? "Repasses não alteram o saldo total dos caixas: apenas transferem valores de um caixa para outro." : "Cada sessão corresponde ao período entre a abertura e o fechamento de um caixa (gaveta ou bolsa)."}</span>`}
         <span class="rel-exportar">${exportar}</span>
       </div>
     </div>`;
@@ -155,7 +155,7 @@ function desenharRelatorios() {
   if (!secao || secao.hidden) return;
   const f = filtroRel();
   const r = rel.dados;
-  const corpo = faltaData() ? `<div class="card painel-card"><p class="suave rel-vazio">Escolha as datas De e Até.</p></div>`
+  const corpo = faltaData() ? `<div class="card painel-card"><p class="suave rel-vazio">Selecione as datas inicial e final.</p></div>`
     : rel.erro ? `<div class="card painel-card"><p class="form-erro">${finEsc(rel.erro)}</p></div>`
       : !r || r.tipo !== f.aba ? `<div class="card painel-card"><p class="suave rel-vazio">Carregando…</p></div>`
         : ({ categorias: relCategorias, diario: relDiario, saldos: relSaldos, sessoes: relSessoes, formas: relFormas, descontos: relDescontos })[f.aba](r);
@@ -177,11 +177,11 @@ function contaRel({ saldoInicial, entradas, saidas, repasses, saldoFinal }, sub 
   const op = (t) => `<span class="rel-op" aria-hidden="true">${t}</span>`;
   return `
     <div class="rel-conta">
-      ${card("Saldo no início", saldoInicial, "")}
+      ${card("Saldo inicial", saldoInicial, "")}
       ${op("+")}${card("Entradas", entradas, "rel-kpi--entrada")}
       ${op("−")}${card("Saídas", saidas, "rel-kpi--saida")}
-      ${repasses ? `${op(repasses > 0 ? "+" : "−")}${card("Repasses", Math.abs(repasses), "rel-kpi--repasse", repasses > 0 ? "entraram de outros caixas" : "foram para outros caixas")}` : ""}
-      ${op("=")}${card("Saldo no fim", saldoFinal, "rel-kpi--total", sub)}
+      ${repasses ? `${op(repasses > 0 ? "+" : "−")}${card("Repasses", Math.abs(repasses), "rel-kpi--repasse", repasses > 0 ? "recebidos de outros caixas" : "enviados a outros caixas")}` : ""}
+      ${op("=")}${card("Saldo final", saldoFinal, "rel-kpi--total", sub)}
     </div>`;
 }
 
@@ -204,23 +204,23 @@ function relCategorias(r) {
     <div class="card painel-card">
       <div class="painel-card__topo">
         <div class="pilha" style="gap:2px"><h3>Fluxo de caixa realizado <span class="suave" style="font-weight:500">· ${periodoTextoRel(r.periodo)}</span></h3>
-        <span class="pequeno suave">${finEsc(nomeCaixasRel(r))} · valores em R$ · ${r.visao === "mes" ? "uma coluna por mês" : "uma coluna por dia"}${r.ignorarRepasses ? " · repasses escondidos" : ""}</span></div>
+        <span class="pequeno suave">${finEsc(nomeCaixasRel(r))} · valores em R$ · ${r.visao === "mes" ? "uma coluna por mês" : "uma coluna por dia"}${r.ignorarRepasses ? " · repasses ocultos" : ""}</span></div>
       </div>
-      ${vazio ? `<p class="suave rel-vazio">Nenhuma entrada ou saída nesse período.</p>` : `
+      ${vazio ? `<p class="suave rel-vazio">Nenhuma entrada ou saída neste período.</p>` : `
       <div class="tabela-rolagem rel-rolagem">
         <table class="tabela rel-fluxo">
           <thead><tr><th>Categoria</th>${cols.map((c) => `<th class="dir">${rotuloColRel(c.id)}${r.visao === "dia" ? `<small>${semanaRel(c.id)}</small>` : ""}</th>`).join("")}<th class="dir rel-col-total">Total</th></tr></thead>
           <tbody>
-            ${linha("Saldo no início", cols.map((c) => c.saldoInicial), r.saldoInicial, "rel-saldo")}
+            ${linha("Saldo inicial", cols.map((c) => c.saldoInicial), r.saldoInicial, "rel-saldo")}
             ${lado("Entradas", r.entradas, "rel-titulo--entrada")}
             ${lado("Saídas", r.saidas, "rel-titulo--saida")}
-            ${temRepasse ? linha(`Repasses entre caixas <span class="pequeno fraco">(entrou − saiu)</span>`, r.repasses.valores, r.repasses.total, "rel-sub") : ""}
+            ${temRepasse ? linha(`Repasses entre caixas <span class="pequeno fraco">(entradas − saídas)</span>`, r.repasses.valores, r.repasses.total, "rel-sub") : ""}
             ${linha("Resultado", r.resultado.valores, r.resultado.total, "rel-resultado")}
-            ${linha("Saldo no fim", cols.map((c) => c.saldoFinal), r.saldoFinal, "rel-saldo")}
+            ${linha("Saldo final", cols.map((c) => c.saldoFinal), r.saldoFinal, "rel-saldo")}
           </tbody>
         </table>
       </div>`}
-      ${temRepasse ? `<p class="pequeno fraco">Com só alguns caixas escolhidos, o que entrou ou saiu por repasse fica numa linha à parte para a conta fechar.</p>` : ""}
+      ${temRepasse ? `<p class="pequeno fraco">Quando apenas alguns caixas são selecionados, as entradas e saídas por repasse aparecem em uma linha separada para que a conta feche.</p>` : ""}
     </div>`;
 }
 
@@ -262,14 +262,14 @@ function relSaldos(r) {
   const hoje = r.data === diaHoje();
   return `
     <div class="card painel-card fin-total rel-total">
-      <div class="pilha" style="gap:2px"><span class="pequeno suave">Saldo ${r.todos ? "de todos os caixas" : "dos caixas escolhidos"} no fim de ${dataInteira(r.data)}</span>
+      <div class="pilha" style="gap:2px"><span class="pequeno suave">Saldo ${r.todos ? "de todos os caixas" : "dos caixas selecionados"} no fim de ${dataInteira(r.data)}</span>
         <span class="fin-total__valor num ${r.total < 0 ? "valor-saida" : ""}">${moedaC(r.total)}</span>
-        ${hoje ? "" : `<span class="pequeno fraco">Agora: ${moedaC(r.totalAgora)} (${r.totalAgora >= r.total ? "+" : "−"} ${moedaC(Math.abs(r.totalAgora - r.total))} desde então)</span>`}</div>
+        ${hoje ? "" : `<span class="pequeno fraco">Saldo atual: ${moedaC(r.totalAgora)} (${r.totalAgora >= r.total ? "+" : "−"} ${moedaC(Math.abs(r.totalAgora - r.total))} desde então)</span>`}</div>
     </div>
     <div class="card painel-card">
       <div class="tabela-rolagem">
         <table class="tabela rel-tabela">
-          <thead><tr><th>Caixa</th><th>Tipo</th><th>Último movimento</th><th class="rel-barra-col"></th><th class="dir">Saldo em ${diaCurtoFin(r.data)}</th>${hoje ? "" : `<th class="dir">Saldo agora</th>`}</tr></thead>
+          <thead><tr><th>Caixa</th><th>Tipo</th><th>Último movimento</th><th class="rel-barra-col"></th><th class="dir">Saldo em ${diaCurtoFin(r.data)}</th>${hoje ? "" : `<th class="dir">Saldo atual</th>`}</tr></thead>
           <tbody>${r.lista.map((k) => `
             <tr>
               <td><span class="linha" style="gap:10px"><span class="rel-icone">${icone(iconeConta(k), "ic--sm")}</span><span class="forte">${finEsc(k.nome)}</span>${k.ativo ? "" : ` <span class="tag tag--cinza">Desativado</span>`}</span></td>
@@ -288,16 +288,16 @@ function relSaldos(r) {
 /* ---------- 10.4 Sessões e fechamentos ---------- */
 function relSessoes(r) {
   const t = r.totais;
-  const dif = (v) => (v == null ? `<span class="fraco">-</span>` : v === 0 ? `<span class="tag tag--verde">Bateu</span>` : `<span class="num forte ${v < 0 ? "valor-saida" : "valor-entrada"}">${v > 0 ? "+" : "−"} ${moedaC(Math.abs(v))}</span>`);
+  const dif = (v) => (v == null ? `<span class="fraco">-</span>` : v === 0 ? `<span class="tag tag--verde">Sem diferença</span>` : `<span class="num forte ${v < 0 ? "valor-saida" : "valor-entrada"}">${v > 0 ? "+" : "−"} ${moedaC(Math.abs(v))}</span>`);
   return `
     <div class="kpis rel-kpis">
       <div class="card kpi"><span class="kpi__rotulo">Sessões fechadas</span><span class="kpi__valor num">${t.sessoes}</span><span class="pequeno fraco">${t.comDiferenca} com diferença${r.abertas ? ` · ${r.abertas} aberta${r.abertas > 1 ? "s" : ""} agora` : ""}</span></div>
       <div class="card kpi rel-kpi--entrada"><span class="kpi__rotulo">Sobras</span><span class="kpi__valor num">${moedaC(t.sobras)}</span></div>
       <div class="card kpi rel-kpi--saida"><span class="kpi__rotulo">Faltas</span><span class="kpi__valor num">${moedaC(t.faltas)}</span></div>
-      <div class="card kpi rel-kpi--total"><span class="kpi__rotulo">Resultado</span><span class="kpi__valor num ${t.resultado < 0 ? "valor-saida" : ""}">${t.resultado < 0 ? "−" : ""} ${moedaC(Math.abs(t.resultado))}</span><span class="pequeno fraco">${t.revisadas} revisada${t.revisadas === 1 ? "" : "s"} depois</span></div>
+      <div class="card kpi rel-kpi--total"><span class="kpi__rotulo">Resultado</span><span class="kpi__valor num ${t.resultado < 0 ? "valor-saida" : ""}">${t.resultado < 0 ? "−" : ""} ${moedaC(Math.abs(t.resultado))}</span><span class="pequeno fraco">${t.revisadas} revisada${t.revisadas === 1 ? "" : "s"} após o fechamento</span></div>
     </div>
     <div class="card painel-card">
-      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Sobras e faltas por pessoa</h3><span class="pequeno suave">Na bolsa conta o dono dela; na gaveta, quem fechou (contou) o caixa.</span></div></div>
+      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Sobras e faltas por pessoa</h3><span class="pequeno suave">Na bolsa, considera-se o responsável por ela; na gaveta, quem fechou (contou) o caixa.</span></div></div>
       <div class="tabela-rolagem">
         <table class="tabela rel-tabela">
           <thead><tr><th>Pessoa</th><th class="dir">Sessões</th><th class="dir">Com diferença</th><th class="dir">Sobras</th><th class="dir">Faltas</th><th class="dir">Resultado</th></tr></thead>
@@ -305,7 +305,7 @@ function relSessoes(r) {
             <tr><td><span class="linha" style="gap:10px"><span class="avatar-mini">${finEsc(iniciais(o.operador))}</span><span class="forte">${finEsc(o.operador)}</span></span></td>
               <td class="dir num">${o.sessoes}</td><td class="dir num">${o.comDiferenca}</td>
               ${celRel(o.sobras, "valor-entrada")}${celRel(o.faltas, "valor-saida")}
-              <td class="dir">${dif(o.resultado)}</td></tr>`).join("") || `<tr><td colspan="6" class="suave rel-vazio">Nenhuma sessão fechada nesse período.</td></tr>`}</tbody>
+              <td class="dir">${dif(o.resultado)}</td></tr>`).join("") || `<tr><td colspan="6" class="suave rel-vazio">Nenhuma sessão fechada neste período.</td></tr>`}</tbody>
         </table>
       </div>
     </div>
@@ -313,7 +313,7 @@ function relSessoes(r) {
       <div class="painel-card__topo"><h3>Sessões</h3><span class="pequeno suave">${r.lista.length} no período</span></div>
       <div class="tabela-rolagem">
         <table class="tabela rel-tabela">
-          <thead><tr><th>Dia</th><th>Caixa</th><th>Responsável</th><th>Abertura</th><th>Fechamento</th><th class="dir">Abriu com</th><th class="dir">Deveria ter</th><th class="dir">Contado</th><th class="dir">Diferença</th></tr></thead>
+          <thead><tr><th>Dia</th><th>Caixa</th><th>Responsável</th><th>Abertura</th><th>Fechamento</th><th class="dir">Valor inicial</th><th class="dir">Esperado</th><th class="dir">Contado</th><th class="dir">Diferença</th></tr></thead>
           <tbody>${r.lista.map((s) => `
             <tr class="${s.aberta ? "rel-dia-parado" : ""}">
               <td><span class="forte">${s.dia ? diaCurtoFin(s.dia) : "-"}</span></td>
@@ -324,8 +324,8 @@ function relSessoes(r) {
               <td class="dir num">${moedaC(s.abriuCom)}${s.diferencaAbertura ? `<br><span class="pequeno ${s.diferencaAbertura < 0 ? "valor-saida" : "valor-entrada"}">${s.diferencaAbertura > 0 ? "+" : "−"} ${moedaC(Math.abs(s.diferencaAbertura))} na abertura</span>` : ""}</td>
               <td class="dir num">${s.esperado == null ? "-" : moedaC(s.esperado)}</td>
               <td class="dir num">${s.contado == null ? "-" : moedaC(s.contado)}</td>
-              <td class="dir">${s.aberta ? "" : dif(s.diferenca)}${s.revisoes ? `<br><span class="tag tag--amarelo" title="Contado na hora: ${s.contadoOriginal != null ? moedaC(s.contadoOriginal) : "-"}">Revisado${s.revisoes > 1 ? ` ${s.revisoes}x` : ""}</span>` : ""}${s.motivo && s.diferenca ? `<br><span class="pequeno fraco">${finEsc(s.motivo)}</span>` : ""}</td>
-            </tr>`).join("") || `<tr><td colspan="9" class="suave rel-vazio">Nenhuma sessão nesse período.</td></tr>`}</tbody>
+              <td class="dir">${s.aberta ? "" : dif(s.diferenca)}${s.revisoes ? `<br><span class="tag tag--amarelo" title="Contado no fechamento: ${s.contadoOriginal != null ? moedaC(s.contadoOriginal) : "-"}">Revisado${s.revisoes > 1 ? ` ${s.revisoes}x` : ""}</span>` : ""}${s.motivo && s.diferenca ? `<br><span class="pequeno fraco">${finEsc(s.motivo)}</span>` : ""}</td>
+            </tr>`).join("") || `<tr><td colspan="9" class="suave rel-vazio">Nenhuma sessão neste período.</td></tr>`}</tbody>
         </table>
       </div>
     </div>`;
@@ -347,7 +347,7 @@ function relFormas(r) {
             <span class="rel-barras__nome"><span class="rel-icone" style="color:${COR_FORMA_REL[x.forma]}">${icone(ICONE_FORMA_REL[x.forma], "ic--sm")}</span>${finEsc(x.nome)}</span>
             <span class="rel-barras__trilho"><i style="width:${Math.max(1.5, (x.valor / maior) * 100)}%;background:${COR_FORMA_REL[x.forma]}"></i></span>
             <span class="rel-barras__valor num"><b>${moedaC(x.valor)}</b><small>${pct(x.pct)} · ${x.qtd} ${x.qtd === 1 ? "lançamento" : "lançamentos"}</small></span>
-          </div>`).join("")}</div>` : `<p class="suave rel-vazio">Nenhuma entrada com forma de pagamento nesse período.</p>`}
+          </div>`).join("")}</div>` : `<p class="suave rel-vazio">Nenhuma entrada com forma de pagamento neste período.</p>`}
       </div>
       <div class="card painel-card">
         <div class="pilha" style="gap:2px"><span class="pequeno suave">Total de entradas</span><span class="fin-total__valor num">${moedaC(r.total)}</span></div>
@@ -357,7 +357,7 @@ function relFormas(r) {
             <div class="entre rel-sem-forma"><span class="forte">Sem forma de pagamento</span><span class="num forte">${moedaC(semForma)}</span></div>
             ${r.semForma.map((x) => `<div class="entre pequeno suave"><span>${finEsc(x.nome)}</span><span class="num">${moedaC(x.valor)}</span></div>`).join("")}` : ""}
         </div>
-        <p class="pequeno fraco">Vendas no convênio entram quando o cliente paga. Taxa de entrega está junto da forma em que foi paga.</p>
+        <p class="pequeno fraco">Vendas em convênio são consideradas quando o cliente efetua o pagamento. A taxa de entrega é somada à forma em que foi paga.</p>
       </div>
     </div>`;
 }
@@ -367,20 +367,20 @@ function relDescontos(r) {
   const t = r.totais;
   return `
     <div class="kpis rel-kpis rel-kpis--3">
-      <div class="card kpi rel-kpi--saida"><span class="kpi__rotulo">Descontos dados</span><span class="kpi__valor num">${moedaC(t.descontos)}</span><span class="pequeno fraco">${t.qtdDescontos} ${t.qtdDescontos === 1 ? "venda" : "vendas"}</span></div>
-      <div class="card kpi rel-kpi--entrada"><span class="kpi__rotulo">Cobrado a mais</span><span class="kpi__valor num">${moedaC(t.aMais)}</span><span class="pequeno fraco">${t.qtdAMais} ${t.qtdAMais === 1 ? "venda" : "vendas"}</span></div>
+      <div class="card kpi rel-kpi--saida"><span class="kpi__rotulo">Descontos concedidos</span><span class="kpi__valor num">${moedaC(t.descontos)}</span><span class="pequeno fraco">${t.qtdDescontos} ${t.qtdDescontos === 1 ? "venda" : "vendas"}</span></div>
+      <div class="card kpi rel-kpi--entrada"><span class="kpi__rotulo">Acréscimos cobrados</span><span class="kpi__valor num">${moedaC(t.aMais)}</span><span class="pequeno fraco">${t.qtdAMais} ${t.qtdAMais === 1 ? "venda" : "vendas"}</span></div>
       <div class="card kpi"><span class="kpi__rotulo">Diferença no período</span><span class="kpi__valor num ${t.aMais - t.descontos < 0 ? "valor-saida" : ""}">${t.aMais - t.descontos < 0 ? "−" : ""} ${moedaC(Math.abs(t.aMais - t.descontos))}</span></div>
     </div>
     <div class="card painel-card">
-      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Vendas cobradas com outro valor <span class="suave" style="font-weight:500">· ${periodoTextoRel(r.periodo)}</span></h3><span class="pequeno suave">O "Cobrar outro valor" do motoboy, do garçom e do atendente, sempre com o motivo.</span></div></div>
+      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Vendas cobradas com outro valor <span class="suave" style="font-weight:500">· ${periodoTextoRel(r.periodo)}</span></h3><span class="pequeno suave">Registros de “Cobrar outro valor” feitos por motoboy, garçom e atendente, sempre com o motivo.</span></div></div>
       <div class="tabela-rolagem">
         <table class="tabela rel-tabela">
-          <thead><tr><th>Dia</th><th>Venda</th><th>Quem cobrou</th><th>Forma</th><th class="dir">Pedido</th><th class="dir">Cobrado</th><th class="dir">Diferença</th><th>Motivo</th></tr></thead>
+          <thead><tr><th>Dia</th><th>Venda</th><th>Responsável</th><th>Forma</th><th class="dir">Pedido</th><th class="dir">Cobrado</th><th class="dir">Diferença</th><th>Motivo</th></tr></thead>
           <tbody>${r.lista.map((x) => `
             <tr><td><span class="forte">${diaCurtoFin(x.data)}</span></td><td>${finEsc(x.descricao || "-")}<br><span class="pequeno fraco">${finEsc(x.caixaNome)}</span></td><td>${finEsc(x.usuario || "-")}</td><td>${FORMAS_FIN[x.forma] || "-"}</td>
               <td class="dir num suave">${moedaC(x.total)}</td><td class="dir num">${moedaC(x.cobrado)}</td>
               <td class="dir num forte ${x.diferenca < 0 ? "valor-saida" : "valor-entrada"}">${x.diferenca > 0 ? "+" : "−"} ${moedaC(Math.abs(x.diferenca))}</td>
-              <td class="suave">${finEsc(x.motivo)}</td></tr>`).join("") || `<tr><td colspan="8" class="suave rel-vazio">Nenhuma venda com desconto ou valor a mais nesse período.</td></tr>`}</tbody>
+              <td class="suave">${finEsc(x.motivo)}</td></tr>`).join("") || `<tr><td colspan="8" class="suave rel-vazio">Nenhuma venda com desconto ou acréscimo neste período.</td></tr>`}</tbody>
         </table>
       </div>
     </div>`;
@@ -412,7 +412,7 @@ function escalaRel(dias) {
 }
 
 function graficoSaldoRel(dias) {
-  if (!dias.length) return `<p class="suave rel-vazio">Sem dias nesse período.</p>`;
+  if (!dias.length) return `<p class="suave rel-vazio">Nenhum dia neste período.</p>`;
   const { L, A, e, d } = GRAF_REL;
   const s = escalaRel(dias);
   const pts = dias.map((x, i) => [s.x(i), s.y(x.saldoFinal)]);
@@ -461,7 +461,7 @@ function ligarGraficoRel(caixa, dias) {
     ponto.style.left = `${esq}%`; ponto.style.top = `${topo}%`;
     guia.setAttribute("x1", xv); guia.setAttribute("x2", xv);
     dica.innerHTML = `<span class="grafico__dica-data">${semanaRel(x.data)}, ${dataInteira(x.data)}</span><strong>${moedaC(x.saldoFinal)}</strong>
-      <span class="grafico__dica-vendas">${x.qtd ? `Entrou ${moedaC(x.entradas)} · saiu ${moedaC(x.saidas)}${x.repasses ? ` · repasses ${x.repasses > 0 ? "+" : "−"}${moedaC(Math.abs(x.repasses))}` : ""}` : "Sem movimento"}</span>`;
+      <span class="grafico__dica-vendas">${x.qtd ? `Entradas ${moedaC(x.entradas)} · saídas ${moedaC(x.saidas)}${x.repasses ? ` · repasses ${x.repasses > 0 ? "+" : "−"}${moedaC(Math.abs(x.repasses))}` : ""}` : "Sem movimento"}</span>`;
     dica.style.left = `${esq}%`; dica.style.top = `${topo}%`;
     dica.classList.toggle("grafico__dica--esq", esq > 75);
     dica.classList.toggle("grafico__dica--dir", esq < 25);

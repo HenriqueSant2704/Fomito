@@ -64,7 +64,7 @@ window.Fomito = window.Fomito || {};
    * Pergunta o motivo (rápidos ou escrito) e manda para o servidor. Devolve a resposta ou null se desistiu.
    *   alvo: { mesa, rodada } → só aquele pedido · { mesa } → a comanda toda
    */
-  const MOTIVOS_CANCELAR = ["Lançado errado", "Pedido repetido", "Cliente desistiu", "Acabou na cozinha", "Mesa errada"];
+  const MOTIVOS_CANCELAR = ["Lançado por engano", "Pedido repetido", "Cliente desistiu", "Item em falta na cozinha", "Mesa incorreta"];
   async function cancelar({ mesa, rodada = null }) {
     const c = daMesa(mesa);
     if (!c) return null;
@@ -78,9 +78,9 @@ window.Fomito = window.Fomito || {};
       topo: `
         <div class="cancelar-mesa">
           <div class="cancelar-mesa__itens">${itens.slice(0, 6).join("<br>")}${itens.length > 6 ? `<br><span class="fraco">+ ${itens.length - 6} itens</span>` : ""}</div>
-          <div class="entre"><span>Sai da conta</span><strong class="num">− ${Fomito.moeda(valor)}</strong></div>
+          <div class="entre"><span>Valor retirado da conta</span><strong class="num">− ${Fomito.moeda(valor)}</strong></div>
         </div>
-        <p class="suave dialogo__texto">${inteira ? "A mesa fica <b>livre</b>, sem conta e sem venda no caixa." : "Os outros pedidos da mesa continuam na conta."} Fica registrado quem cancelou, a hora e o motivo.</p>
+        <p class="suave dialogo__texto">${inteira ? "A mesa fica <b>livre</b>, sem conta e sem venda no caixa." : "Os outros pedidos da mesa continuam na conta."} Ficam registrados quem cancelou, o horário e o motivo.</p>
         <div class="motivos-rapidos">${MOTIVOS_CANCELAR.map((m) => `<button type="button" class="motivo-rapido" data-motivo-mesa="${m}">${m}</button>`).join("")}</div>`,
       campos: [{ id: "motivo", rotulo: "Motivo", tipo: "textarea", obrigatorio: true, max: 200, placeholder: "Ex.: o garçom lançou na mesa errada" }],
       confirmar: r && !inteira ? "Cancelar este pedido" : "Cancelar a comanda", cancelar: "Voltar", perigo: true,
@@ -111,17 +111,17 @@ window.Fomito = window.Fomito || {};
       const r = await Fomito.dialogo({
         titulo: `Palavra-chave · ${mesaTexto(mesa)}`,
         topo: erro ? `<div class="aviso aviso--erro">${Fomito.icone("info", "ic--sm")}<span>${esc(erro)}</span></div>` : "",
-        texto: "Esta comanda foi aberta pelo cliente pelo QR Code. Pergunte a palavra-chave a ele para lançar itens. Depois de acertar uma vez, você passa a ver a palavra.",
-        campos: [{ id: "palavra", rotulo: "Palavra-chave que o cliente falou", placeholder: "Ex.: batata", obrigatorio: true, max: 20 }],
+        texto: "Esta comanda foi aberta pelo cliente por meio do QR Code. Solicite a palavra-chave ao cliente para lançar itens. Após a primeira confirmação correta, a palavra passa a ser exibida para você.",
+        campos: [{ id: "palavra", rotulo: "Palavra-chave informada pelo cliente", placeholder: "Ex.: batata", obrigatorio: true, max: 20 }],
         confirmar: "Liberar", cancelar: "Voltar", perigo: false,
       });
       if (!r) return false;
       try {
         await Fomito.acao("POST", `/comandas/${mesa}/liberar`, { palavra: r.palavra });
-        Fomito.toast?.("Comanda liberada para você lançar", "check");
+        Fomito.toast?.("Comanda liberada para lançamento", "check");
         return true;
       } catch (err) {
-        erro = err.message || "Não deu certo. Tente de novo.";
+        erro = err.message || "Não foi possível liberar a comanda. Tente novamente.";
       }
     }
   }

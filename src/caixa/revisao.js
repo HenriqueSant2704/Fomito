@@ -123,7 +123,7 @@ async function revisar(id, corpo, usuario) {
   if (usuario?.perfil !== 'admin') falhar(403, 'Só o administrador revisa um fechamento.');
   const por = usuario.nome || 'Administrador';
   const motivo = texto(corpo?.motivo, 200);
-  if (!motivo) falhar(400, 'Escreva o motivo da revisão.');
+  if (!motivo) falhar(400, 'Informe o motivo da revisão.');
   const n = Number(id);
   if (!Number.isSafeInteger(n)) falhar(404, 'Fechamento não encontrado.');
 
@@ -133,7 +133,7 @@ async function revisar(id, corpo, usuario) {
     if (!pre) falhar(404, 'Fechamento não encontrado.');
     const conta = await mov.travarCaixa(c, pre.caixa);
     const { rows: [s] } = await c.query('SELECT * FROM caixa_sessoes WHERE id = $1 FOR UPDATE', [n]);
-    if (s.aberta) falhar(409, `${conta.nome} ainda está aberto: a diferença se acerta no fechamento.`);
+    if (s.aberta) falhar(409, `${conta.nome} ainda está aberto: a diferença é acertada no fechamento.`);
     /* A abertura seguinte já acertou a diferença deste fechamento: revisar agora contaria duas vezes */
     const acertada = await sessoes.aberturaDepoisComDiferenca(c, conta.id, n);
     if (acertada) falhar(409, sessoes.msgAcertadaNaAbertura(conta, acertada));

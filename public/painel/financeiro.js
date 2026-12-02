@@ -54,12 +54,12 @@ const horaFin = (ts) => new Date(ts).toLocaleString("pt-BR", { day: "2-digit", m
 
 const FORMAS_FIN = { dinheiro: "Dinheiro", pix: "Pix", debito: "Débito", credito: "Crédito", vale: "Vale", app: "App" };
 const ORIGENS_FIN = { manual: "Lançamento", venda: "Venda", repasse: "Repasse", ajuste_abertura: "Ajuste na abertura", ajuste_fechamento: "Ajuste no fechamento", saldo_inicial: "Saldo inicial", estorno: "Estorno", ajuste_diferenca: "Ajuste da diferença" };
-const PERIODOS_FIN = [["hoje", "Hoje"], ["ontem", "Ontem"], ["mes", "Mês atual"], ["mes_anterior", "Mês anterior"], ["personalizado", "Escolher datas"]];
+const PERIODOS_FIN = [["hoje", "Hoje"], ["ontem", "Ontem"], ["mes", "Mês atual"], ["mes_anterior", "Mês anterior"], ["personalizado", "Período personalizado"]];
 const ICONE_CAIXA = { dinheiro_fisico: "dinheiro", conta_bancaria: "conta", carteira_digital: "cartao", app_delivery: "externo", entregador: "entrega", outro: "moeda" };
 /* O que um caixa recebe nos pagamentos (o restaurante escolhe no cadastro) */
 const RECEBE_FIN = { dinheiro: "Dinheiro", cartao: "Cartão", pix: "Pix" };
-const textoRecebe = (k) => ((k.recebe || []).length ? `Recebe ${(k.recebe || []).map((f) => RECEBE_FIN[f] || f).join(", ").replace(/, ([^,]*)$/, " e $1")}` : "Não recebe pagamentos: guarda dinheiro");
-const textoUsuarios = (k) => ((k.usuarios || []).length ? `Quem usa: ${(k.usuarios || []).map(finEsc).join(", ")}` : "De todo mundo da equipe");
+const textoRecebe = (k) => ((k.recebe || []).length ? `Recebe ${(k.recebe || []).map((f) => RECEBE_FIN[f] || f).join(", ").replace(/, ([^,]*)$/, " e $1")}` : "Não recebe pagamentos: apenas guarda valores");
+const textoUsuarios = (k) => ((k.usuarios || []).length ? `Usuários: ${(k.usuarios || []).map(finEsc).join(", ")}` : "Disponível para toda a equipe");
 
 const finContas = () => fin.contas?.contas || [];
 const finConta = (id) => finContas().find((k) => k.id === Number(id));
@@ -140,17 +140,17 @@ function filtrosMov() {
       </div>
       <div class="fin-filtros__linha">
         <div class="fin-filtro"><span>Mostrar</span>
-          <div class="filtros-forma">${[["", "Entradas e saídas"], ["entrada", "Só entradas"], ["saida", "Só saídas"]].map(([id, nome]) => `<button class="chip-forma ${f.direcao === id ? "ativo" : ""}" data-direcao-mov="${id}">${nome}</button>`).join("")}</div>
+          <div class="filtros-forma">${[["", "Entradas e saídas"], ["entrada", "Somente entradas"], ["saida", "Somente saídas"]].map(([id, nome]) => `<button class="chip-forma ${f.direcao === id ? "ativo" : ""}" data-direcao-mov="${id}">${nome}</button>`).join("")}</div>
         </div>
         ${selectFin("categoria", "Categoria", f.categoria, cats.map((k) => [k.id, `${k.direcao === "saida" ? "Saída" : k.direcao === "entrada" ? "Entrada" : "Sistema"} · ${k.nome}`]), "Todas")}
         ${selectFin("origem", "Origem", f.origem, Object.entries(ORIGENS_FIN), "Todas")}
         ${selectFin("forma", "Forma", f.forma, Object.entries(FORMAS_FIN), "Todas")}
-        ${selectFin("usuario", "Quem lançou", f.usuario, fin.usuarios.map((u) => [u, u]), "Todos")}
+        ${selectFin("usuario", "Responsável", f.usuario, fin.usuarios.map((u) => [u, u]), "Todos")}
         ${selectFin("comprovante", "Comprovante", f.comprovante, [["com", "Com comprovante"], ["sem", "Sem comprovante"]], "Todos")}
         ${filtroSessao()}
       </div>
       <div class="fin-filtros__linha fin-filtros__checks">
-        <label class="check-linha" title="Esconde os repasses entre caixas (sangria, suprimento, depósito) da lista e dos totais. O saldo dos caixas não muda."><input type="checkbox" data-check-mov="ignorarRepasses" ${f.ignorarRepasses ? "checked" : ""}> Ignorar repasses entre caixas</label>
+        <label class="check-linha" title="Oculta os repasses entre caixas (sangria, suprimento, depósito) da lista e dos totais. O saldo dos caixas não é alterado."><input type="checkbox" data-check-mov="ignorarRepasses" ${f.ignorarRepasses ? "checked" : ""}> Ignorar repasses entre caixas</label>
         <label class="check-linha"><input type="checkbox" data-check-mov="cancelados" ${f.cancelados ? "checked" : ""}> Mostrar cancelados</label>
         <button class="link pequeno" data-limpar-mov>Limpar filtros</button>
       </div>
@@ -199,14 +199,14 @@ function rodapeMov(e) {
   const resultado = `<div class="fin-soma__item"><span>Resultado</span><b class="num ${t.resultado < 0 ? "valor-saida" : ""}">${moedaC(t.resultado)}</b></div>`;
   return `
     <div class="fin-soma">
-      ${e.saldoInicial != null ? `<div class="fin-soma__item"><span>Saldo no início</span><b class="num">${moedaC(e.saldoInicial)}</b></div><span class="fin-soma__op">+</span>` : ""}
+      ${e.saldoInicial != null ? `<div class="fin-soma__item"><span>Saldo inicial</span><b class="num">${moedaC(e.saldoInicial)}</b></div><span class="fin-soma__op">+</span>` : ""}
       <div class="fin-soma__item"><span>Entradas</span><b class="num valor-entrada">${moedaC(t.entradas)}</b></div>
       <span class="fin-soma__op">−</span>
       <div class="fin-soma__item"><span>Saídas</span><b class="num valor-saida">${moedaC(t.saidas)}</b></div>
       <span class="fin-soma__op">=</span>
-      ${e.saldoFinal != null ? `<div class="fin-soma__item fin-soma__item--total"><span>Saldo no fim</span><b class="num">${moedaC(e.saldoFinal)}</b></div>` : resultado}
+      ${e.saldoFinal != null ? `<div class="fin-soma__item fin-soma__item--total"><span>Saldo final</span><b class="num">${moedaC(e.saldoFinal)}</b></div>` : resultado}
     </div>
-    ${e.saldoFinal == null ? `<p class="pequeno fraco">Com esses filtros a lista mostra só uma parte dos movimentos, então o saldo do início e do fim fica de fora.</p>` : ""}`;
+    ${e.saldoFinal == null ? `<p class="pequeno fraco">Com estes filtros, a lista mostra apenas parte dos movimentos; por isso, os saldos inicial e final não são exibidos.</p>` : ""}`;
 }
 
 function linhaMov(m, e, umCaixa) {
@@ -246,26 +246,26 @@ function desenharMovimentacoes() {
       <div class="painel-card__topo">
         <div class="pilha" style="gap:2px">
           <h3>${titulo}${periodoTexto ? ` <span class="suave" style="font-weight:500">· ${periodoTexto}</span>` : ""}</h3>
-          <span class="pequeno suave">${e ? `${finEsc(quais)}${e.itens.length}${e.mais ? "+" : ""} ${e.itens.length === 1 ? "movimento" : "movimentos"}${conta ? ` · saldo agora ${moedaC(conta.saldo)}` : ""} · toque numa linha para ver o detalhe` : ""}</span>
+          <span class="pequeno suave">${e ? `${finEsc(quais)}${e.itens.length}${e.mais ? "+" : ""} ${e.itens.length === 1 ? "movimento" : "movimentos"}${conta ? ` · saldo atual ${moedaC(conta.saldo)}` : ""} · toque em uma linha para ver os detalhes` : ""}</span>
         </div>
         <div class="linha" style="gap:8px 16px;flex-wrap:wrap;justify-content:flex-end">
           ${botoesExportar()}
           ${podeLancar ? `<div class="linha" style="gap:8px;flex-wrap:wrap">
-            ${ehAdmin ? `<button class="btn btn--contorno btn--sm" data-lancar-mov="repasse">${icone("seta", "ic--sm")} Repasse</button>` : ""}
+            ${ehAdmin ? `<button class="btn btn--contorno btn--sm" data-lancar-mov="repasse">${icone("seta", "ic--sm")} Novo repasse</button>` : ""}
             <button class="btn btn--contorno btn--sm" data-lancar-mov="entrada">${icone("mais", "ic--sm")} Lançar entrada</button>
             <button class="btn btn--primario btn--sm" data-lancar-mov="saida">${icone("menos", "ic--sm")} Lançar saída</button>
           </div>` : ""}
         </div>
       </div>
       ${fin.erro ? `<p class="form-erro">${finEsc(fin.erro)}</p>` : ""}
-      ${f.periodo === "personalizado" && (!f.de || !f.ate) ? `<p class="suave" style="text-align:center;padding:20px">Escolha as datas De e Até.</p>` : !e ? `<p class="suave" style="text-align:center;padding:20px">Carregando…</p>` : `
+      ${f.periodo === "personalizado" && (!f.de || !f.ate) ? `<p class="suave" style="text-align:center;padding:20px">Selecione as datas inicial e final.</p>` : !e ? `<p class="suave" style="text-align:center;padding:20px">Carregando…</p>` : `
         <div class="tabela-rolagem">
           <table class="tabela tabela--extrato">
-            <thead><tr><th>Data</th>${umCaixa ? "" : "<th>Caixa</th>"}<th>Descrição</th><th>Categoria</th><th>Forma</th><th>Origem</th><th>Quem</th><th class="dir">Entrada</th><th class="dir">Saída</th>${e.acumulado ? `<th class="dir">Saldo</th>` : ""}</tr></thead>
-            <tbody>${e.itens.map((m) => linhaMov(m, e, umCaixa)).join("") || `<tr><td colspan="10" class="suave" style="text-align:center;padding:28px">Nenhum movimento nesse período${e.saldoFinal != null ? "" : " com esses filtros"}.</td></tr>`}</tbody>
+            <thead><tr><th>Data</th>${umCaixa ? "" : "<th>Caixa</th>"}<th>Descrição</th><th>Categoria</th><th>Forma</th><th>Origem</th><th>Responsável</th><th class="dir">Entrada</th><th class="dir">Saída</th>${e.acumulado ? `<th class="dir">Saldo</th>` : ""}</tr></thead>
+            <tbody>${e.itens.map((m) => linhaMov(m, e, umCaixa)).join("") || `<tr><td colspan="10" class="suave" style="text-align:center;padding:28px">Nenhum movimento neste período${e.saldoFinal != null ? "" : " com estes filtros"}.</td></tr>`}</tbody>
           </table>
         </div>
-        ${e.mais ? `<p class="pequeno fraco">Mostrando os 1.000 mais novos. Diminua o período para ver o resto.</p>` : ""}
+        ${e.mais ? `<p class="pequeno fraco">Exibindo os 1.000 movimentos mais recentes. Reduza o período para ver os demais.</p>` : ""}
         ${rodapeMov(e)}`}
     </div>`;
 }
@@ -287,28 +287,28 @@ function cartaoConta(k) {
   const historico = k.papel === "historico";
   const tags = [
     k.controlaSessao ? `<span class="tag tag--roxo">Abre e fecha</span>` : `<span class="tag tag--cinza">Sempre aberto</span>`,
-    k.permiteNegativo ? `<span class="tag tag--amarelo">Pode ficar negativo</span>` : "",
-    k.atendente ? `<span class="tag tag--cinza">Atendente usa</span>` : "",
-    k.exigeComprovante ? `<span class="tag tag--cinza">Pede comprovante</span>` : "",
+    k.permiteNegativo ? `<span class="tag tag--amarelo">Permite saldo negativo</span>` : "",
+    k.atendente ? `<span class="tag tag--cinza">Usado pelo atendente</span>` : "",
+    k.exigeComprovante ? `<span class="tag tag--cinza">Exige comprovante</span>` : "",
     !k.ativo ? `<span class="tag tag--vermelho">Desativado</span>` : "",
   ].join("");
   /* Caixa que recebe mais de uma forma: mostra quanto é dinheiro, cartão e Pix */
   const s = k.saldos || {};
   const partes = [["dinheiro", "Dinheiro"], ["cartao", "Cartão"], ["pix", "Pix"], ["outros", "Outros"]].filter(([f]) => s[f]);
-  const abertura = k.controlaSessao && k.ativo ? (k.sessaoAberta ? `<p class="pequeno fin-ok">${icone("check", "ic--sm")}<span>Aberto agora</span></p>` : `<p class="pequeno fin-aviso">${icone("info", "ic--sm")}<span>Fechado agora. Abre no Caixa do dia.</span></p>`) : "";
+  const abertura = k.controlaSessao && k.ativo ? (k.sessaoAberta ? `<p class="pequeno fin-ok">${icone("check", "ic--sm")}<span>Aberto agora</span></p>` : `<p class="pequeno fin-aviso">${icone("info", "ic--sm")}<span>Fechado no momento. A abertura é feita no Caixa do dia.</span></p>`) : "";
   return `
     <div class="card fin-conta ${k.ativo ? "" : "fin-conta--inativa"}">
       <div class="fin-conta__topo">
         <span class="fin-conta__icone">${icone(iconeConta(k))}</span>
         <div class="pilha" style="gap:1px;min-width:0"><b class="fin-conta__nome">${finEsc(k.nome)}</b><span class="pequeno suave">${k.tipoNome}${k.responsavel ? ` · ${finEsc(k.responsavel)}` : ""}</span></div>
       </div>
-      <div class="pilha" style="gap:2px"><span class="pequeno fraco">Saldo agora</span><span class="fin-conta__saldo num ${negativo ? "valor-saida" : ""}">${moedaC(k.saldo)}</span>
+      <div class="pilha" style="gap:2px"><span class="pequeno fraco">Saldo atual</span><span class="fin-conta__saldo num ${negativo ? "valor-saida" : ""}">${moedaC(k.saldo)}</span>
         ${partes.length > 1 ? `<span class="pequeno suave num">${partes.map(([f, t]) => `${t} ${moedaC(s[f])}`).join(" · ")}</span>` : ""}</div>
-      ${historico ? `<p class="pequeno suave">Pix, cartão e o dinheiro de antes da troca para o caixa novo.</p>` : `
+      ${historico ? `<p class="pequeno suave">Pix, cartão e dinheiro registrados antes da migração para o novo caixa.</p>` : `
       <div class="pilha fin-conta__regras" style="gap:2px">
         <span class="pequeno">${icone("moeda", "ic--sm")} ${textoRecebe(k)}</span>
         <span class="pequeno">${icone("equipe", "ic--sm")} ${textoUsuarios(k)}</span>
-        ${destino ? `<span class="pequeno">${icone("seta", "ic--sm")} No fechamento, cartão e Pix vão para ${finEsc(destino.nome)}</span>` : ""}
+        ${destino ? `<span class="pequeno">${icone("seta", "ic--sm")} No fechamento, cartão e Pix são transferidos para ${finEsc(destino.nome)}</span>` : ""}
       </div>`}
       ${k.obs ? `<p class="pequeno suave">${finEsc(k.obs)}</p>` : ""}
       ${abertura}
@@ -327,14 +327,14 @@ function abaCategoriasFin() {
     const grupos = [...new Set(lista.map((k) => k.grupo))];
     return `
       <div class="card painel-card">
-        <div class="painel-card__topo"><h3>${titulo}</h3><button class="btn btn--contorno btn--sm" data-nova-categoria="${direcao}">${icone("mais", "ic--sm")} Nova</button></div>
+        <div class="painel-card__topo"><h3>${titulo}</h3><button class="btn btn--contorno btn--sm" data-nova-categoria="${direcao}">${icone("mais", "ic--sm")} Nova categoria</button></div>
         ${grupos.map((g) => `
           <div class="fin-grupo">
             <span class="fin-grupo__nome">${finEsc(g)}</span>
             ${lista.filter((k) => k.grupo === g).map((k) => `
               <div class="fin-cat ${k.ativo ? "" : "fin-cat--inativa"}">
-                <span>${finEsc(k.nome)}${k.codigo ? ` <span class="tag tag--cinza" title="O sistema lança nesta categoria sozinho (vendas, taxa de entrega, convênio)">Automática</span>` : ""}${k.ativo ? "" : ` <span class="tag tag--vermelho">Desativada</span>`}</span>
-                <span class="linha" style="gap:10px"><span class="pequeno fraco">${k.usos} ${k.usos === 1 ? "uso" : "usos"}</span><button class="btn-icone" data-editar-categoria="${k.id}" aria-label="Editar">${icone("editar", "ic--sm")}</button></span>
+                <span>${finEsc(k.nome)}${k.codigo ? ` <span class="tag tag--cinza" title="O sistema registra lançamentos nesta categoria automaticamente (vendas, taxa de entrega, convênio)">Automática</span>` : ""}${k.ativo ? "" : ` <span class="tag tag--vermelho">Desativada</span>`}</span>
+                <span class="linha" style="gap:10px"><span class="pequeno fraco">${k.usos} ${k.usos === 1 ? "uso" : "usos"}</span><button class="btn-icone" data-editar-categoria="${k.id}" aria-label="Editar categoria">${icone("editar", "ic--sm")}</button></span>
               </div>`).join("")}
           </div>`).join("")}
       </div>`;
@@ -342,20 +342,20 @@ function abaCategoriasFin() {
   const sistema = cats.filter((k) => k.travada);
   return `
     <div class="duas-colunas fin-cats">${coluna("entrada", "Entradas")}${coluna("saida", "Saídas")}</div>
-    <p class="pequeno fraco">Do sistema (não se editam nem se escolhem no lançamento): ${sistema.map((k) => finEsc(k.nome)).join(", ")}.</p>`;
+    <p class="pequeno fraco">Categorias do sistema (não podem ser editadas nem selecionadas no lançamento): ${sistema.map((k) => finEsc(k.nome)).join(", ")}.</p>`;
 }
 
 function desenharContas() {
   const secao = $('[data-secao="contas"].secao');
   if (!secao || secao.hidden) return;
-  if (!fin.contas) { secao.innerHTML = `<div class="card painel-card"><p class="form-erro">${finEsc(fin.erro || "Não consegui carregar.")}</p></div>`; return; }
+  if (!fin.contas) { secao.innerHTML = `<div class="card painel-card"><p class="form-erro">${finEsc(fin.erro || "Não foi possível carregar os caixas. Tente novamente.")}</p></div>`; return; }
   const ativos = finContas().filter((k) => k.ativo);
   const abas = [["caixas", "dinheiro", "Caixas"], ["categorias", "grade", "Categorias"]];
   secao.innerHTML = `
     <nav class="abas">${abas.map(([id, ic, nome]) => `<button class="aba ${fin.abaContas === id ? "ativo" : ""}" data-aba-contas="${id}">${icone(ic, "ic--sm")}${nome}</button>`).join("")}</nav>
     ${fin.abaContas === "categorias" ? abaCategoriasFin() : `
       <div class="card painel-card fin-total">
-        <div class="pilha" style="gap:2px"><span class="pequeno suave">Saldo de todos os caixas agora</span><span class="fin-total__valor num ${fin.contas.total < 0 ? "valor-saida" : ""}">${moedaC(fin.contas.total)}</span><span class="pequeno fraco">${ativos.length} ${ativos.length === 1 ? "caixa ativo" : "caixas ativos"} · o saldo é sempre a soma de tudo o que entrou e saiu</span></div>
+        <div class="pilha" style="gap:2px"><span class="pequeno suave">Saldo atual de todos os caixas</span><span class="fin-total__valor num ${fin.contas.total < 0 ? "valor-saida" : ""}">${moedaC(fin.contas.total)}</span><span class="pequeno fraco">${ativos.length} ${ativos.length === 1 ? "caixa ativo" : "caixas ativos"} · o saldo corresponde à soma de todas as entradas e saídas</span></div>
         <button class="btn btn--primario" data-nova-conta>${icone("mais", "ic--sm")} Novo caixa</button>
       </div>
       <div class="fin-contas">${finContas().map(cartaoConta).join("")}</div>`}`;
@@ -401,19 +401,19 @@ const opcoesCategorias = (direcao, atual) => {
 function janelaLancarMov(direcao, preferido = null) {
   const entrada = direcao === "entrada";
   const contas = finContas().filter((k) => k.ativo && !contaFechada(k));
-  if (!contas.length) return toast("Nenhum caixa disponível para lançar agora.", "info");
+  if (!contas.length) return toast("Nenhum caixa disponível para lançamentos no momento.", "info");
   const escolhido = finConta(preferido ?? caixasDoFiltro()[0]);
   const padrao = contas.includes(escolhido) ? escolhido : contas[0];
   const chave = crypto.randomUUID ? crypto.randomUUID() : `j${Date.now()}${Math.random()}`; // clique duplo não lança duas vezes
   const fechadas = finContas().filter((k) => k.ativo && contaFechada(k));
   janelaFin(entrada ? "Lançar entrada" : "Lançar saída", `
-    <p class="suave pequeno">${entrada ? "Dinheiro que entrou num caixa sem ser venda do sistema (ex.: outra receita)." : "Dinheiro que saiu de um caixa: compra, conta, pagamento de motoboy, retirada dos sócios."}</p>
+    <p class="suave pequeno">${entrada ? "Valor que entrou em um caixa sem ser venda do sistema (ex.: outra receita)." : "Valor que saiu de um caixa: compra, conta, pagamento de motoboy, retirada dos sócios."}</p>
     <div class="form-grade">
       <div class="campo"><label for="finCaixa">Caixa <span class="obrigatorio">*</span></label><select id="finCaixa" class="input">${contas.map((k) => `<option value="${k.id}" ${k === padrao ? "selected" : ""}>${finEsc(k.nome)} · ${moedaC(k.saldo)}</option>`).join("")}</select></div>
       <div class="campo"><label for="finValor">Valor <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="finValor" class="input" inputmode="decimal" placeholder="0,00"></div></div>
     </div>
-    ${fechadas.length ? `<p class="pequeno fraco">${fechadas.map((k) => finEsc(k.nome)).join(", ")} ${fechadas.length > 1 ? "estão fechados" : "está fechado"}: abre e fecha no Caixa do dia.</p>` : ""}
-    <div class="campo"><label for="finCategoria">Categoria <span class="obrigatorio">*</span></label><select id="finCategoria" class="input"><option value="">Escolha</option>${opcoesCategorias(direcao)}</select></div>
+    ${fechadas.length ? `<p class="pequeno fraco">${fechadas.map((k) => finEsc(k.nome)).join(", ")} ${fechadas.length > 1 ? "estão fechados" : "está fechado"}: a abertura e o fechamento são feitos no Caixa do dia.</p>` : ""}
+    <div class="campo"><label for="finCategoria">Categoria <span class="obrigatorio">*</span></label><select id="finCategoria" class="input"><option value="">Selecione</option>${opcoesCategorias(direcao)}</select></div>
     <div class="form-grade">
       <div class="campo"><label for="finForma">Forma</label><select id="finForma" class="input"><option value="">Não informar</option>${Object.entries(FORMAS_FIN).map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></div>
       ${ehAdmin ? `<div class="campo"><label for="finData">Data</label><input id="finData" type="date" class="input" value="${diaHoje()}" max="${diaHoje()}"></div>` : ""}
@@ -424,11 +424,11 @@ function janelaLancarMov(direcao, preferido = null) {
   async (c, erro) => {
     const valor = lerCentavos($("#finValor", c).value);
     if (!(valor > 0)) return erro("Informe o valor.");
-    if (!$("#finCategoria", c).value) return erro("Escolha a categoria.");
+    if (!$("#finCategoria", c).value) return erro("Selecione a categoria.");
     const conta = finConta($("#finCaixa", c).value);
     const anexos = comprovantesDa(c);
-    if (anexos.carregando) return erro("Espere a foto terminar de carregar.");
-    if (!entrada && conta.exigeComprovante && !anexos.lista.length) return erro(`${conta.nome} pede a foto do comprovante nas saídas.`);
+    if (anexos.carregando) return erro("Aguarde o carregamento da foto.");
+    if (!entrada && conta.exigeComprovante && !anexos.lista.length) return erro(`${conta.nome} exige a foto do comprovante nas saídas.`);
     const corpo = { caixa: conta.id, direcao, valor, categoria: Number($("#finCategoria", c).value), forma: $("#finForma", c).value || null, descricao: $("#finDesc", c).value, chave, anexos: anexos.lista };
     if ($("#finData", c)) corpo.data = $("#finData", c).value || diaHoje();
     await Fomito.api("POST", "/financeiro/movimentos", corpo);
@@ -463,33 +463,33 @@ function verMovimentacoesDoDia() {
 /** Passar dinheiro entre caixas (troco, sangria, depósito, maquininha que caiu no banco): sempre DE um caixa PARA outro */
 function janelaRepasse() {
   const contas = finContas().filter((k) => k.ativo && !contaFechada(k));
-  if (contas.length < 2) return toast("Precisa de dois caixas abertos para repassar.", "info");
+  if (contas.length < 2) return toast("São necessários dois caixas disponíveis para registrar um repasse.", "info");
   const chave = crypto.randomUUID ? crypto.randomUUID() : `r${Date.now()}${Math.random()}`;
   const op = (sel) => contas.map((k) => `<option value="${k.id}" ${k.id === sel ? "selected" : ""}>${finEsc(k.nome)} · ${moedaC(k.saldo)}</option>`).join("");
   const cofre = contas.find((k) => k.papel === "cofre"), banco = contas.find((k) => k.papel === "banco");
-  janelaFin("Passar dinheiro entre caixas", `
-    <p class="suave pequeno">Dinheiro que muda de lugar (ex.: troco do cofre para o caixa do motoboy, depósito no banco). Não é receita nem despesa: sai de um caixa e entra no outro, juntos.</p>
+  janelaFin("Repasse entre caixas", `
+    <p class="suave pequeno">Transferência de valores entre caixas (ex.: troco do cofre para o caixa do motoboy, depósito no banco). Não é receita nem despesa: o valor sai de um caixa e entra no outro ao mesmo tempo.</p>
     <div class="form-grade">
       <div class="campo"><label for="repOrigem">De <span class="obrigatorio">*</span></label><select id="repOrigem" class="input">${op((cofre || contas[0]).id)}</select></div>
       <div class="campo"><label for="repDestino">Para <span class="obrigatorio">*</span></label><select id="repDestino" class="input">${op((banco || contas[1]).id)}</select></div>
     </div>
     <div class="form-grade">
       <div class="campo"><label for="repValor">Valor <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="repValor" class="input" inputmode="decimal" placeholder="0,00"></div></div>
-      <div class="campo"><label for="repForma">O que passa</label><select id="repForma" class="input"><option value="dinheiro">Dinheiro</option><option value="credito">Cartão de crédito</option><option value="debito">Cartão de débito</option><option value="pix">Pix</option></select></div>
+      <div class="campo"><label for="repForma">Forma do repasse</label><select id="repForma" class="input"><option value="dinheiro">Dinheiro</option><option value="credito">Cartão de crédito</option><option value="debito">Cartão de débito</option><option value="pix">Pix</option></select></div>
     </div>
     <div class="campo"><label for="repDesc">Descrição</label><input id="repDesc" class="input" maxlength="200" placeholder="Ex.: depósito no banco"></div>
     ${campoComprovante((cofre || contas[0]).exigeComprovante)}
-    <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} Fazer repasse</button>`,
+    <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} Registrar repasse</button>`,
   async (c, erro) => {
     const valor = lerCentavos($("#repValor", c).value);
     if (!(valor > 0)) return erro("Informe o valor.");
-    if ($("#repOrigem", c).value === $("#repDestino", c).value) return erro("Escolha caixas diferentes.");
+    if ($("#repOrigem", c).value === $("#repDestino", c).value) return erro("Selecione caixas diferentes.");
     const origem = finConta($("#repOrigem", c).value);
     const anexos = comprovantesDa(c);
-    if (anexos.carregando) return erro("Espere a foto terminar de carregar.");
-    if (origem.exigeComprovante && !anexos.lista.length) return erro(`${origem.nome} pede a foto do comprovante no que sai dele.`);
+    if (anexos.carregando) return erro("Aguarde o carregamento da foto.");
+    if (origem.exigeComprovante && !anexos.lista.length) return erro(`${origem.nome} exige a foto do comprovante nas saídas.`);
     await Fomito.api("POST", "/financeiro/repasses", { origem: origem.id, destino: Number($("#repDestino", c).value), valor, forma: $("#repForma", c).value, descricao: $("#repDesc", c).value, chave, anexos: anexos.lista });
-    toast(`${moedaC(valor)} passou de ${origem.nome} para ${finConta($("#repDestino", c).value)?.nome || "o outro caixa"}`, "check");
+    toast(`${moedaC(valor)} repassado de ${origem.nome} para ${finConta($("#repDestino", c).value)?.nome || "o outro caixa"}`, "check");
   }, { aoMudar: (c, e) => { if (e.target.id === "repOrigem") marcarComprovanteObrigatorio(c, finConta(e.target.value)?.exigeComprovante); } });
 }
 
@@ -501,21 +501,21 @@ async function janelaDetalheMov(id) {
   const cat = finCategoria(m.categoria);
   const cancelado = m.status === "cancelado";
   const linha = (rotulo, valor) => `<div class="entre"><span class="suave">${rotulo}</span><span>${valor}</span></div>`;
-  const ACOES = { lancar: "Lançado", editar: "Editado", cancelar: "Cancelado", anexar: "Comprovante anexado", tirar_anexo: "Comprovante tirado" };
+  const ACOES = { lancar: "Lançado", editar: "Editado", cancelar: "Cancelado", anexar: "Comprovante anexado", tirar_anexo: "Comprovante removido" };
   const historico = m.historico.map((h) => `
     <li><b>${ACOES[h.acao] || h.acao}</b>${h.acao === "anexar" || h.acao === "tirar_anexo" ? ` <span class="suave">(${finEsc((h.depois || h.antes)?.nome || "")})</span>` : ""} por ${finEsc(h.por || "-")} · ${horaFin(h.em)}${h.motivo ? `<br><span class="pequeno suave">Motivo: ${finEsc(h.motivo)}</span>` : ""}${h.acao === "editar" ? `<br><span class="pequeno suave">${h.antes.descricao !== h.depois.descricao ? `Descrição: <s>${finEsc(h.antes.descricao) || "-"}</s> → ${finEsc(h.depois.descricao) || "-"} ` : ""}${h.antes.categoria !== h.depois.categoria ? `Categoria: <s>${finEsc(finCategoria(h.antes.categoria)?.nome || "-")}</s> → ${finEsc(finCategoria(h.depois.categoria)?.nome || "-")}` : ""}</span>` : ""}</li>`).join("");
-  const motivoSistema = { venda: "Venda se corrige pelo pagamento do pedido ou da mesa.", saldo_inicial: "O saldo inicial se altera no cadastro do caixa.", ajuste_abertura: "Diferença de caixa se corrige em Fechamentos.", ajuste_fechamento: "Diferença de caixa se corrige em Fechamentos.", ajuste_diferenca: "Ajuste da diferença se desfaz em Fechamentos, no fechamento daquele dia.", repasse: "" }[m.origem];
+  const motivoSistema = { venda: "Vendas são corrigidas pelo pagamento do pedido ou da mesa.", saldo_inicial: "O saldo inicial é alterado no cadastro do caixa.", ajuste_abertura: "Diferenças de caixa são corrigidas em Fechamentos.", ajuste_fechamento: "Diferenças de caixa são corrigidas em Fechamentos.", ajuste_diferenca: "O ajuste da diferença é desfeito em Fechamentos, no fechamento do dia correspondente.", repasse: "" }[m.origem];
   const podeMexer = !cancelado && (m.origem === "manual" || m.origem === "estorno" || m.origem === "repasse");
   janelaFin(`${m.direcao === "entrada" ? "Entrada" : "Saída"} de ${moedaC(m.valor)}`, `
     <div class="fin-detalhe">
-      ${cancelado ? `<div class="aviso aviso--erro">${icone("info", "ic--sm")}<span>Cancelado por ${finEsc(m.cancelado.por)} em ${horaFin(m.cancelado.em)}. Motivo: ${finEsc(m.cancelado.motivo)}. Não entra no saldo nem nos totais.</span></div>` : ""}
+      ${cancelado ? `<div class="aviso aviso--erro">${icone("info", "ic--sm")}<span>Cancelado por ${finEsc(m.cancelado.por)} em ${horaFin(m.cancelado.em)}. Motivo: ${finEsc(m.cancelado.motivo)}. Não é considerado no saldo nem nos totais.</span></div>` : ""}
       ${linha("Caixa", finEsc(k?.nome || "-"))}
       ${linha("Data do caixa", dataInteira(m.data))}
       ${linha("Origem", ORIGENS_FIN[m.origem])}
       ${linha("Categoria", cat ? finEsc(cat.nome) : "-")}
       ${linha("Forma", FORMAS_FIN[m.forma] || "-")}
       ${linha("Descrição", finEsc(m.descricao) || "-")}
-      ${m.repasse ? linha("Repasse", `nº ${m.repasse} (os dois lados andam juntos)`) : ""}
+      ${m.repasse ? linha("Repasse", `nº ${m.repasse} (as duas partes são vinculadas)`) : ""}
     </div>
     ${secaoComprovantes(m, cancelado)}
     <div class="pilha" style="gap:6px"><span class="pequeno forte">Histórico</span><ul class="fin-historico">${historico}</ul></div>
@@ -525,13 +525,13 @@ async function janelaDetalheMov(id) {
         <summary>${icone("editar", "ic--sm")} Editar descrição ou categoria</summary>
         <div class="campo"><label for="finEdDesc">Descrição</label><input id="finEdDesc" class="input" maxlength="200" value="${finEsc(m.descricao)}"></div>
         <div class="campo"><label for="finEdCat">Categoria</label><select id="finEdCat" class="input">${opcoesCategorias(m.direcao, m.categoria)}</select></div>
-        <p class="pequeno fraco">Valor, forma ou caixa errados: cancele e lance de novo.</p>
-        <button class="btn btn--contorno btn--bloco" data-ok="editar">${icone("check", "ic--sm")} Salvar a edição</button>
+        <p class="pequeno fraco">Para corrigir valor, forma ou caixa, cancele este lançamento e registre-o novamente.</p>
+        <button class="btn btn--contorno btn--bloco" data-ok="editar">${icone("check", "ic--sm")} Salvar alterações</button>
       </details>
       <details class="fin-acao">
-        <summary>${icone("lixo", "ic--sm")} Cancelar este lançamento${m.repasse ? " (cancela os dois lados do repasse)" : ""}</summary>
-        <div class="filtros-forma">${["Lançado em dobro", "Valor errado", "Caixa errado", "Não aconteceu"].map((t) => `<button class="chip-forma" data-motivo-fin="${t}">${t}</button>`).join("")}</div>
-        <div class="campo"><label for="finMotivo">Motivo <span class="obrigatorio">*</span></label><input id="finMotivo" class="input" maxlength="200" placeholder="Por que está cancelando?"></div>
+        <summary>${icone("lixo", "ic--sm")} Cancelar este lançamento${m.repasse ? " (cancela as duas partes do repasse)" : ""}</summary>
+        <div class="filtros-forma">${["Lançado em duplicidade", "Valor incorreto", "Caixa incorreto", "Lançamento indevido"].map((t) => `<button class="chip-forma" data-motivo-fin="${t}">${t}</button>`).join("")}</div>
+        <div class="campo"><label for="finMotivo">Motivo <span class="obrigatorio">*</span></label><input id="finMotivo" class="input" maxlength="200" placeholder="Informe o motivo do cancelamento"></div>
         <button class="btn btn--perigo btn--bloco" data-ok="cancelar">${icone("lixo", "ic--sm")} Cancelar lançamento</button>
       </details>` : ""}`,
   async (c, erro, acao) => {
@@ -540,22 +540,22 @@ async function janelaDetalheMov(id) {
       toast("Lançamento editado", "check");
     } else if (acao === "cancelar") {
       const motivo = $("#finMotivo", c).value.trim();
-      if (!motivo) return erro("Escreva o motivo do cancelamento.");
+      if (!motivo) return erro("Informe o motivo do cancelamento.");
       await Fomito.api("POST", `/financeiro/movimentos/${m.id}/cancelar`, { motivo });
       toast(`Lançamento de ${moedaC(m.valor)} cancelado`, "check");
     } else if (acao === "anexar") {
       const anexos = comprovantesDa(c);
-      if (anexos.carregando) return erro("Espere a foto terminar de carregar.");
-      if (!anexos.lista.length) return erro("Escolha a foto ou o PDF do comprovante.");
+      if (anexos.carregando) return erro("Aguarde o carregamento da foto.");
+      if (!anexos.lista.length) return erro("Selecione a foto ou o PDF do comprovante.");
       await Fomito.api("POST", `/financeiro/movimentos/${m.id}/anexos`, { anexos: anexos.lista });
       toast(anexos.lista.length > 1 ? "Comprovantes anexados" : "Comprovante anexado", "check");
       c.remove(); atualizarFin(); janelaDetalheMov(m.id);
       return false;
     } else if (acao === "tirar") {
       const motivo = $("#finMotivoAnexo", c).value.trim();
-      if (!motivo) return erro("Escreva por que está tirando o comprovante.");
+      if (!motivo) return erro("Informe o motivo da remoção do comprovante.");
       await Fomito.api("POST", `/financeiro/anexos/${$("#finQualAnexo", c).value}/remover`, { motivo });
-      toast("Comprovante tirado (fica guardado no histórico)", "check");
+      toast("Comprovante removido (mantido no histórico)", "check");
       c.remove(); atualizarFin(); janelaDetalheMov(m.id);
       return false;
     }
@@ -576,7 +576,7 @@ function campoComprovante(obrigatorio = false, rotulo = "Comprovante") {
   return `<div class="campo" data-comprovante>
     <label>${rotulo} <span class="obrigatorio" data-comprovante-obrig ${obrigatorio ? "" : "hidden"}>*</span><span class="pequeno fraco" style="font-weight:500"> · foto da nota, do recibo ou PDF</span></label>
     <div class="fin-anexos" data-anexos-lista></div>
-    <label class="btn btn--contorno btn--sm fin-anexo-add">${icone("fotos", "ic--sm")} Tirar foto ou escolher arquivo
+    <label class="btn btn--contorno btn--sm fin-anexo-add">${icone("fotos", "ic--sm")} Fotografar ou selecionar arquivo
       <input type="file" accept="image/*,application/pdf" multiple data-anexo-arquivo hidden></label>
   </div>`;
 }
@@ -590,7 +590,7 @@ function desenharAnexosEscolhidos(campo) {
     <div class="fin-anexo">
       ${a.dados.startsWith("data:application/pdf") ? `<span class="fin-anexo__pdf">${icone("nota")}<small>PDF</small></span>` : `<img src="${a.dados}" alt="">`}
       <span class="fin-anexo__nome" title="${finEsc(a.nome)}">${finEsc(a.nome)}</span>
-      <button type="button" class="btn-icone fin-anexo__tirar" data-anexo-tirar="${i}" aria-label="Tirar">${icone("fechar", "ic--sm")}</button>
+      <button type="button" class="btn-icone fin-anexo__tirar" data-anexo-tirar="${i}" aria-label="Remover arquivo">${icone("fechar", "ic--sm")}</button>
     </div>`).join("");
 }
 async function lerAnexosEscolhidos(input) {
@@ -599,18 +599,18 @@ async function lerAnexosEscolhidos(input) {
   input.value = "";
   campo._lista ||= [];
   const erro = (t) => { const p = campo.closest(".fin-janela")?.querySelector("[data-erro-fin]"); if (p) { p.textContent = t; p.hidden = false; } else toast(t, "info"); };
-  if (campo._lista.length + arquivos.length > MAX_ANEXOS) return erro(`No máximo ${MAX_ANEXOS} comprovantes por lançamento.`);
+  if (campo._lista.length + arquivos.length > MAX_ANEXOS) return erro(`Limite de ${MAX_ANEXOS} comprovantes por lançamento.`);
   campo._carregando = true;
   try {
     for (const f of arquivos) {
       if (f.type === "application/pdf") {
-        if (f.size > 5 * 1024 * 1024) { erro(`${f.name}: PDF grande demais (máximo 5 MB).`); continue; }
-        const dados = await new Promise((ok, falha) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => falha(new Error("Não consegui ler o PDF.")); r.readAsDataURL(f); });
+        if (f.size > 5 * 1024 * 1024) { erro(`${f.name}: o PDF excede o tamanho máximo de 5 MB.`); continue; }
+        const dados = await new Promise((ok, falha) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => falha(new Error("Não foi possível ler o PDF.")); r.readAsDataURL(f); });
         campo._lista.push({ dados, nome: f.name });
       } else if (f.type.startsWith("image/")) {
         const dados = await Fomito.lerImagem(f, 1600);
         campo._lista.push({ dados, nome: f.name.replace(/\.[^.]+$/, "") + (dados.startsWith("data:image/png") ? ".png" : ".jpg") });
-      } else erro(`${f.name}: envie uma foto ou um PDF.`);
+      } else erro(`${f.name}: formato não aceito. Envie uma foto ou um PDF.`);
     }
   } catch (err) { erro(err.message); } finally { campo._carregando = false; }
   desenharAnexosEscolhidos(campo);
@@ -624,26 +624,26 @@ function secaoComprovantes(m, cancelado) {
     <a class="fin-anexo ${a.status !== "ativo" ? "fin-anexo--tirado" : ""}" href="${urlAnexo(a)}" target="_blank" rel="noopener" title="Abrir ${finEsc(a.nome)}">
       ${a.tipo === "application/pdf" ? `<span class="fin-anexo__pdf">${icone("nota")}<small>PDF</small></span>` : `<img src="${urlAnexo(a)}" alt="" loading="lazy">`}
       <span class="fin-anexo__nome">${finEsc(a.nome)}</span>
-      <span class="fin-anexo__quem">${a.status !== "ativo" ? `Tirado por ${finEsc(a.removido?.por || "-")}: ${finEsc(a.removido?.motivo || "")}` : `${finEsc(a.por || "-")} · ${horaFin(a.em)}`}</span>
+      <span class="fin-anexo__quem">${a.status !== "ativo" ? `Removido por ${finEsc(a.removido?.por || "-")}: ${finEsc(a.removido?.motivo || "")}` : `${finEsc(a.por || "-")} · ${horaFin(a.em)}`}</span>
     </a>`;
   return `
     <div class="pilha fin-comprovantes" style="gap:8px">
-      <span class="pequeno forte">Comprovantes${m.repasse ? " <span class=\"fraco\" style=\"font-weight:500\">(os dois lados do repasse mostram os mesmos)</span>" : ""}</span>
+      <span class="pequeno forte">Comprovantes${m.repasse ? " <span class=\"fraco\" style=\"font-weight:500\">(as duas partes do repasse exibem os mesmos)</span>" : ""}</span>
       ${ativos.length ? `<div class="fin-anexos">${ativos.map(tile).join("")}</div>` : `<p class="pequeno fraco">Nenhum comprovante.</p>`}
-      ${tirados.length ? `<details class="fin-tirados"><summary class="pequeno suave">${tirados.length} ${tirados.length === 1 ? "tirado" : "tirados"} (continuam guardados)</summary><div class="fin-anexos">${tirados.map(tile).join("")}</div></details>` : ""}
+      ${tirados.length ? `<details class="fin-tirados"><summary class="pequeno suave">${tirados.length} ${tirados.length === 1 ? "removido" : "removidos"} (mantidos no histórico)</summary><div class="fin-anexos">${tirados.map(tile).join("")}</div></details>` : ""}
       ${!cancelado && ativos.length < MAX_ANEXOS ? `
         <details class="fin-acao">
           <summary>${icone("clipe", "ic--sm")} Anexar comprovante</summary>
           ${campoComprovante(false, "Foto ou PDF")}
-          <button class="btn btn--contorno btn--bloco" data-ok="anexar">${icone("check", "ic--sm")} Anexar</button>
+          <button class="btn btn--contorno btn--bloco" data-ok="anexar">${icone("check", "ic--sm")} Anexar comprovante</button>
         </details>` : ""}
       ${ehAdmin && ativos.length ? `
         <details class="fin-acao">
-          <summary>${icone("lixo", "ic--sm")} Tirar um comprovante</summary>
-          <div class="campo"><label for="finQualAnexo">Qual</label><select id="finQualAnexo" class="input">${ativos.map((a) => `<option value="${a.id}">${finEsc(a.nome)} · ${horaFin(a.em)}</option>`).join("")}</select></div>
-          <div class="campo"><label for="finMotivoAnexo">Motivo <span class="obrigatorio">*</span></label><input id="finMotivoAnexo" class="input" maxlength="200" placeholder="Ex.: foto de outra nota"></div>
-          <p class="pequeno fraco">Ele não é apagado: fica no histórico, marcado como tirado.</p>
-          <button class="btn btn--perigo btn--bloco" data-ok="tirar">${icone("lixo", "ic--sm")} Tirar comprovante</button>
+          <summary>${icone("lixo", "ic--sm")} Remover comprovante</summary>
+          <div class="campo"><label for="finQualAnexo">Comprovante</label><select id="finQualAnexo" class="input">${ativos.map((a) => `<option value="${a.id}">${finEsc(a.nome)} · ${horaFin(a.em)}</option>`).join("")}</select></div>
+          <div class="campo"><label for="finMotivoAnexo">Motivo <span class="obrigatorio">*</span></label><input id="finMotivoAnexo" class="input" maxlength="200" placeholder="Ex.: foto de outra nota fiscal"></div>
+          <p class="pequeno fraco">O comprovante não é apagado: permanece no histórico, marcado como removido.</p>
+          <button class="btn btn--perigo btn--bloco" data-ok="tirar">${icone("lixo", "ic--sm")} Remover comprovante</button>
         </details>` : ""}
     </div>`;
 }
@@ -669,43 +669,43 @@ function janelaConta(id) {
       <div class="campo"><label for="ctNome">Nome <span class="obrigatorio">*</span></label><input id="ctNome" class="input" maxlength="60" value="${finEsc(k?.nome || "")}" placeholder="Ex.: Caixa do Leo, Maquininha 2"></div>
       <div class="campo"><label for="ctTipo">Tipo</label><select id="ctTipo" class="input">${Object.entries(tipos).map(([v, t]) => `<option value="${v}" ${v === tipo ? "selected" : ""}>${t}</option>`).join("")}</select></div>
     </div>
-    <div class="campo"><span class="rotulo-campo">O que recebe nos pagamentos</span>
+    <div class="campo"><span class="rotulo-campo">Formas de pagamento recebidas</span>
       <div class="linha fin-escolhas">${Object.entries(RECEBE_FIN).map(([v, t]) => `<label class="fin-escolha"><input type="checkbox" data-recebe="${v}" ${recebe.includes(v) ? "checked" : ""}><span>${t}</span></label>`).join("")}</div>
-      <span class="pequeno fraco">Quem recebe um pagamento escolhe entre os caixas abertos que aceitam aquela forma. Nada marcado: o caixa só guarda (ex.: cofre).</span></div>
-    <div class="campo"><span class="rotulo-campo">Quem usa</span>
-      ${nomes.length ? `<div class="linha fin-escolhas">${nomes.map((n) => `<label class="fin-escolha"><input type="checkbox" data-usuario-caixa="${finEsc(n)}" ${marcado(n) ? "checked" : ""}><span>${finEsc(n)}</span></label>`).join("")}</div>` : `<p class="pequeno suave">Ninguém da equipe cadastrado ainda (menu Equipe).</p>`}
-      <span class="pequeno fraco">Quando essa pessoa recebe, este caixa já vem marcado (ela pode trocar). Ninguém marcado: o caixa é de todo mundo.</span></div>
-    <div class="campo"><label for="ctDestino">No fechamento, o cartão e o Pix vão para</label>
-      <select id="ctDestino" class="input"><option value="">Ficam neste caixa</option>${destinos.map((x) => `<option value="${x.id}" ${x.id === k?.destinoOutros ? "selected" : ""}>${finEsc(x.nome)}</option>`).join("")}</select>
-      <span class="pequeno fraco">Só para caixa que abre e fecha. Dá para trocar na hora de fechar.</span></div>
-    ${saldoTravado ? `<p class="pequeno suave">Saldo inicial: <b class="num">${moedaC(k.saldoInicial)}</b>${k.dataSaldoInicial ? ` em ${dataInteira(k.dataSaldoInicial)}` : ""}. Não muda mais, porque o caixa já tem movimentos: corrija com um lançamento.</p>` : `
+      <span class="pequeno fraco">Ao receber um pagamento, a pessoa escolhe entre os caixas abertos que aceitam aquela forma. Sem nenhuma opção marcada, o caixa apenas guarda valores (ex.: cofre).</span></div>
+    <div class="campo"><span class="rotulo-campo">Usuários do caixa</span>
+      ${nomes.length ? `<div class="linha fin-escolhas">${nomes.map((n) => `<label class="fin-escolha"><input type="checkbox" data-usuario-caixa="${finEsc(n)}" ${marcado(n) ? "checked" : ""}><span>${finEsc(n)}</span></label>`).join("")}</div>` : `<p class="pequeno suave">Nenhum membro da equipe cadastrado (menu Equipe).</p>`}
+      <span class="pequeno fraco">Quando o usuário marcado recebe um pagamento, este caixa já vem selecionado (é possível trocar). Sem usuários marcados, o caixa fica disponível para toda a equipe.</span></div>
+    <div class="campo"><label for="ctDestino">Destino do cartão e do Pix no fechamento</label>
+      <select id="ctDestino" class="input"><option value="">Manter neste caixa</option>${destinos.map((x) => `<option value="${x.id}" ${x.id === k?.destinoOutros ? "selected" : ""}>${finEsc(x.nome)}</option>`).join("")}</select>
+      <span class="pequeno fraco">Somente para caixas com abertura e fechamento. Pode ser alterado no momento do fechamento.</span></div>
+    ${saldoTravado ? `<p class="pequeno suave">Saldo inicial: <b class="num">${moedaC(k.saldoInicial)}</b>${k.dataSaldoInicial ? ` em ${dataInteira(k.dataSaldoInicial)}` : ""}. Não pode mais ser alterado, pois o caixa já possui movimentos. Para corrigir, registre um lançamento.</p>` : `
     <div class="form-grade">
-      <div class="campo"><label for="ctSaldo">Saldo inicial</label><div class="campo-moeda"><span>R$</span><input id="ctSaldo" class="input" inputmode="decimal" placeholder="0,00" value="${k?.saldoInicial ? (k.saldoInicial < 0 ? "-" : "") + campoCentavos(k.saldoInicial) : ""}"></div><span class="pequeno fraco">Quanto tinha no dia em que começou a usar.</span></div>
-      <div class="campo"><label for="ctData">Em que dia</label><input id="ctData" type="date" class="input" value="${k?.dataSaldoInicial || diaHoje()}" max="${diaHoje()}"></div>
+      <div class="campo"><label for="ctSaldo">Saldo inicial</label><div class="campo-moeda"><span>R$</span><input id="ctSaldo" class="input" inputmode="decimal" placeholder="0,00" value="${k?.saldoInicial ? (k.saldoInicial < 0 ? "-" : "") + campoCentavos(k.saldoInicial) : ""}"></div><span class="pequeno fraco">Valor existente no dia em que o caixa começou a ser usado.</span></div>
+      <div class="campo"><label for="ctData">Data do saldo inicial</label><input id="ctData" type="date" class="input" value="${k?.dataSaldoInicial || diaHoje()}" max="${diaHoje()}"></div>
     </div>`}
     <div class="pilha" style="gap:10px">
-      <label class="config-pag check-linha"><span>Abre e fecha (conta o dinheiro na abertura e no fechamento)</span><input type="checkbox" id="ctSessao" ${(k ? k.controlaSessao : comSessaoPadrao(tipo)) ? "checked" : ""}></label>
-      <label class="config-pag check-linha"><span>Pode ficar negativo</span><input type="checkbox" id="ctNegativo" ${k?.permiteNegativo ? "checked" : ""}></label>
-      <label class="config-pag check-linha"><span>O atendente vê e usa este caixa</span><input type="checkbox" id="ctAtendente" ${(k ? k.atendente : true) ? "checked" : ""}></label>
-      <label class="config-pag check-linha"><span>Pedir a foto do comprovante nas saídas (despesas e repasses que saem deste caixa)</span><input type="checkbox" id="ctComprovante" ${k?.exigeComprovante ? "checked" : ""}></label>
-      ${k && !k.ativo ? `<label class="config-pag check-linha"><span>Ativo (voltar a usar este caixa)</span><input type="checkbox" id="ctAtivo"></label>` : ""}
+      <label class="config-pag check-linha"><span>Controlar abertura e fechamento (contagem do dinheiro na abertura e no fechamento)</span><input type="checkbox" id="ctSessao" ${(k ? k.controlaSessao : comSessaoPadrao(tipo)) ? "checked" : ""}></label>
+      <label class="config-pag check-linha"><span>Permitir saldo negativo</span><input type="checkbox" id="ctNegativo" ${k?.permiteNegativo ? "checked" : ""}></label>
+      <label class="config-pag check-linha"><span>Permitir que o atendente veja e use este caixa</span><input type="checkbox" id="ctAtendente" ${(k ? k.atendente : true) ? "checked" : ""}></label>
+      <label class="config-pag check-linha"><span>Exigir foto do comprovante nas saídas (despesas e repasses que saem deste caixa)</span><input type="checkbox" id="ctComprovante" ${k?.exigeComprovante ? "checked" : ""}></label>
+      ${k && !k.ativo ? `<label class="config-pag check-linha"><span>Ativo (reativar este caixa)</span><input type="checkbox" id="ctAtivo"></label>` : ""}
     </div>
     <div class="form-grade">
       <div class="campo"><label for="ctResp">Responsável</label><input id="ctResp" class="input" maxlength="60" value="${finEsc(k?.responsavel || "")}"></div>
       <div class="campo"><label for="ctObs">Observação</label><input id="ctObs" class="input" maxlength="300" value="${finEsc(k?.obs || "")}"></div>
     </div>
-    <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} ${k ? "Salvar" : "Criar caixa"}</button>
+    <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} ${k ? "Salvar caixa" : "Criar caixa"}</button>
     ${k && k.ativo ? `<button class="btn btn--perigo-texto btn--bloco" data-ok="excluir">${icone("lixo", "ic--sm")} Excluir caixa</button>
-      <p class="pequeno fraco" style="text-align:center">Precisa estar fechado e com saldo zero. Se já teve movimento, ele é desativado: some das escolhas, mas o extrato e os fechamentos continuam.</p>` : ""}`,
+      <p class="pequeno fraco" style="text-align:center">O caixa precisa estar fechado e com saldo zero. Se já tiver movimentos, ele será desativado: deixa de aparecer nas opções, mas o extrato e os fechamentos são mantidos.</p>` : ""}`,
   async (c, erro, acao) => {
     if (acao === "excluir") {
-      if (!(await Fomito.confirmar(`Excluir ${k.nome}?`, k.temMovimento ? "Esse caixa já teve movimento: ele será desativado (o histórico continua)." : "Esse caixa nunca teve movimento: ele some de vez.", k.temMovimento ? "Desativar" : "Excluir"))) return false;
+      if (!(await Fomito.confirmar(`Excluir ${k.nome}?`, k.temMovimento ? "Este caixa já possui movimentos e será desativado. O histórico será mantido." : "Este caixa não possui movimentos e será excluído definitivamente.", k.temMovimento ? "Desativar" : "Excluir"))) return false;
       const r = await Fomito.api("POST", `/financeiro/contas/${k.id}/excluir`, {});
       toast(r.apagado ? `${r.nome} excluído` : `${r.nome} desativado`, "check");
       return;
     }
     const nome = $("#ctNome", c).value.trim();
-    if (!nome) return erro("Escreva o nome do caixa.");
+    if (!nome) return erro("Informe o nome do caixa.");
     const corpo = {
       nome, tipo: $("#ctTipo", c).value, controlaSessao: $("#ctSessao", c).checked, permiteNegativo: $("#ctNegativo", c).checked,
       atendente: $("#ctAtendente", c).checked, exigeComprovante: $("#ctComprovante", c).checked, responsavel: $("#ctResp", c).value, obs: $("#ctObs", c).value,
@@ -738,17 +738,17 @@ function janelaConta(id) {
 /** Cadastrar ou editar uma categoria */
 function janelaCategoriaFin(id, direcaoNova) {
   const k = id ? finCategoria(id) : null;
-  if (k?.travada) return toast("Essa categoria é do sistema e não se edita.", "info");
+  if (k?.travada) return toast("Esta categoria é do sistema e não pode ser editada.", "info");
   const direcao = k?.direcao || direcaoNova;
   const grupos = [...new Set((fin.categorias || []).filter((x) => x.direcao === direcao).map((x) => x.grupo))];
   janelaFin(k ? "Editar categoria" : `Nova categoria de ${direcao === "entrada" ? "entrada" : "saída"}`, `
     <div class="campo"><label for="catNome">Nome <span class="obrigatorio">*</span></label><input id="catNome" class="input" maxlength="60" value="${finEsc(k?.nome || "")}"></div>
-    <div class="campo"><label for="catGrupo">Grupo <span class="obrigatorio">*</span></label><input id="catGrupo" class="input" maxlength="40" list="catGrupos" value="${finEsc(k?.grupo || grupos[0] || "")}"><datalist id="catGrupos">${grupos.map((g) => `<option value="${finEsc(g)}">`).join("")}</datalist><span class="pequeno fraco">Escolha um da lista ou escreva um novo.</span></div>
-    ${k ? `<label class="config-pag check-linha"><span>Ativa${k.codigo ? " (o sistema lança nela sozinho: não desativa)" : ""}</span><input type="checkbox" id="catAtiva" ${k.ativo ? "checked" : ""} ${k.codigo ? "disabled" : ""}></label>` : ""}
-    <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} Salvar</button>`,
+    <div class="campo"><label for="catGrupo">Grupo <span class="obrigatorio">*</span></label><input id="catGrupo" class="input" maxlength="40" list="catGrupos" value="${finEsc(k?.grupo || grupos[0] || "")}"><datalist id="catGrupos">${grupos.map((g) => `<option value="${finEsc(g)}">`).join("")}</datalist><span class="pequeno fraco">Selecione um grupo da lista ou informe um novo.</span></div>
+    ${k ? `<label class="config-pag check-linha"><span>Ativa${k.codigo ? " (usada automaticamente pelo sistema: não pode ser desativada)" : ""}</span><input type="checkbox" id="catAtiva" ${k.ativo ? "checked" : ""} ${k.codigo ? "disabled" : ""}></label>` : ""}
+    <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} Salvar categoria</button>`,
   async (c, erro) => {
     const corpo = { nome: $("#catNome", c).value, grupo: $("#catGrupo", c).value, direcao };
-    if (!corpo.nome.trim()) return erro("Escreva o nome.");
+    if (!corpo.nome.trim()) return erro("Informe o nome da categoria.");
     if ($("#catAtiva", c)) corpo.ativo = $("#catAtiva", c).checked;
     await Fomito.api(k ? "PUT" : "POST", k ? `/financeiro/categorias/${k.id}` : "/financeiro/categorias", corpo);
     toast("Categoria salva", "check");

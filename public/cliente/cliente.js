@@ -363,7 +363,7 @@ function abrirProduto(id) {
       ${opcoesIncluso.length ? `
         <div class="detalhe__bloco" id="blocoIncluso">
           <h3>${escA(p.escolha.titulo)} <span class="selo-obrigatorio">Obrigatório</span></h3>
-          <p class="pequeno fraco" style="margin:-4px 0 2px">Escolha 1 · já está no preço, sem pagar a mais</p>
+          <p class="pequeno fraco" style="margin:-4px 0 2px">Escolha 1 · incluso no preço, sem custo adicional</p>
           <div id="incluso">
             ${opcoesIncluso.map((o) => `
               <label class="adicional adicional--radio"><input type="radio" name="incluso" value="${o.id}"><span>${escA(o.nome)}</span><span class="suave pequeno">incluso</span></label>`).join("")}
@@ -372,7 +372,7 @@ function abrirProduto(id) {
 
       ${extras.length ? `
         <div class="detalhe__bloco">
-          <h3>${opcoesIncluso.length ? "Quer mais? Adicione" : "Turbine seu pedido"} <span class="pequeno fraco" style="font-weight:400">Opcional</span></h3>
+          <h3>${opcoesIncluso.length ? "Deseja acrescentar algo?" : "Adicionais"} <span class="pequeno fraco" style="font-weight:400">Opcional</span></h3>
           <div id="adicionais">
             ${extras.map((a) => `
               <label class="adicional"><input type="checkbox" value="${a.id}"><span>${a.nome}</span><span class="suave num">+ ${moeda(a.preco)}</span></label>`).join("")}
@@ -434,7 +434,7 @@ function abrirProduto(id) {
     const b = e.target.closest("[data-ingrediente]");
     if (!b) return;
     const nome = b.dataset.ingrediente;
-    if (escolha.semObs.includes(nome)) return toast(`Você escreveu para tirar ${nome.toLowerCase()} na observação`, "info");
+    if (escolha.semObs.includes(nome)) return toast(`A remoção de ${nome.toLowerCase()} já consta na observação`, "info");
     escolha.sem = escolha.sem.includes(nome) ? escolha.sem.filter((x) => x !== nome) : [...escolha.sem, nome];
     pintarIngredientes();
   });
@@ -563,7 +563,7 @@ function renderCarrinho() {
   $("#resumoCarrinho").hidden = false;
   $("#resumoCarrinho").innerHTML = `
     <div class="entre linha-total"><span class="forte">Subtotal</span><span class="preco">${moeda(subtotal())}</span></div>
-    <span class="pequeno fraco">Entrega ou comer no local: você escolhe no próximo passo.</span>
+    <span class="pequeno fraco">A forma de recebimento é escolhida na próxima etapa.</span>
     <button class="btn btn--primario btn--bloco" data-ir="checkout">Continuar</button>`;
 }
 
@@ -631,7 +631,7 @@ function telaEndereco() {
   return `
     <div class="bloco">
       <h3 class="bloco__titulo">${icone("pin")} ${editando ? "Editar endereço" : "Novo endereço"}</h3>
-      <p class="pequeno suave">${editando ? "Corrija o que precisar e salve." : "Ele fica salvo no seu cadastro para os próximos pedidos."}</p>
+      <p class="pequeno suave">${editando ? "Altere os dados necessários e salve." : "O endereço ficará salvo no seu cadastro para os próximos pedidos."}</p>
       ${formEndereco(editando ? editando.apelido : "Casa", editando || {})}
       <p class="form-erro" id="erroCadastro" hidden></p>
       <div class="duas">
@@ -723,16 +723,16 @@ function cartaoQuemEsta() {
 function blocoEntrar(texto) {
   return `
     <div class="bloco">
-      <h3 class="bloco__titulo">${icone("usuario")} Quem é você?</h3>
+      <h3 class="bloco__titulo">${icone("usuario")} Identificação</h3>
       <p class="pequeno suave">${texto}</p>
-      <button class="btn btn--primario btn--bloco" data-entrar-cliente>${icone("usuario", "ic--sm")} Entrar com meu celular</button>
+      <button class="btn btn--primario btn--bloco" data-entrar-cliente>${icone("usuario", "ic--sm")} Entrar com o celular</button>
     </div>`;
 }
 
 /* --- Entrega: o cliente identificado escolhe um dos endereços dele ou cadastra um --- */
 function blocoCliente() {
   const c = estado.cliente;
-  if (!c) return blocoEntrar("Para entregar, precisamos saber quem é você. É só o celular e o nome, e seus endereços aparecem aqui.");
+  if (!c) return blocoEntrar("Para a entrega, informe seu celular e nome. Seus endereços salvos aparecerão aqui.");
   const topo = cartaoQuemEsta();
 
   /* Sem endereço ainda: cadastra o primeiro */
@@ -740,7 +740,7 @@ function blocoCliente() {
     <div class="bloco">
       <h3 class="bloco__titulo">${icone("pin")} Entregar em</h3>
       ${topo}
-      <p class="pequeno suave">Você ainda não tem endereço salvo. Cadastre agora: nos próximos pedidos ele já aparece aqui.</p>
+      <p class="pequeno suave">Você ainda não possui endereço salvo. Cadastre um agora; ele ficará disponível nos próximos pedidos.</p>
       ${formEndereco("Casa")}
       <p class="form-erro" id="erroCadastro" hidden></p>
       <button class="btn btn--secundario btn--bloco" id="salvarPrimeiroEndereco">${icone("check", "ic--sm")} Salvar endereço</button>
@@ -757,7 +757,7 @@ function blocoCliente() {
           <div class="endereco-linha">
             <button class="opcao ${e.id === estado.enderecoId ? "ativa" : ""}" data-endereco="${e.id}">
               <span class="opcao__icone">${icone(e.apelido === "Trabalho" ? "loja" : "pin")}</span>
-              <span class="opcao__texto"><span class="opcao__titulo">${comandas.esc(e.apelido)}</span><span class="opcao__sub">${comandas.esc(clientes.textoEndereco(e))}${e.ref ? `<br>Ref.: ${comandas.esc(e.ref)}` : ""}${e.numero ? "" : `<br><b class="falta-numero">Falta o número: toque no lápis</b>`}</span></span>
+              <span class="opcao__texto"><span class="opcao__titulo">${comandas.esc(e.apelido)}</span><span class="opcao__sub">${comandas.esc(clientes.textoEndereco(e))}${e.ref ? `<br>Ref.: ${comandas.esc(e.ref)}` : ""}${e.numero ? "" : `<br><b class="falta-numero">Número não informado: toque no lápis</b>`}</span></span>
               <span class="opcao__radio"></span>
             </button>
             <button class="btn-icone endereco-editar" data-editar-endereco="${e.id}" aria-label="Editar o endereço ${comandas.esc(e.apelido)}" title="Editar">${icone("editar", "ic--sm")}</button>
@@ -803,12 +803,12 @@ function mostrarErro(texto) {
 /* --- Pagamento na entrega --- */
 /* --- Retirada: quem entrou com o celular (avisamos quando ficar pronto) --- */
 function blocoRetirada() {
-  if (!estado.cliente) return blocoEntrar("Para retirar, precisamos saber quem é você. É só o celular e o nome: avisamos no WhatsApp quando ficar pronto.");
+  if (!estado.cliente) return blocoEntrar("Para a retirada, informe seu celular e nome. Avisaremos pelo WhatsApp quando o pedido estiver pronto.");
   return `
     <div class="bloco">
       <h3 class="bloco__titulo">${icone("loja")} Retirada</h3>
       ${cartaoQuemEsta()}
-      <div class="aviso">${icone("info", "ic--sm")}<span>Retire em <b>${dados.lanchonete.endereco || "nossa loja"}</b>. Avisamos quando o pedido ficar pronto.</span></div>
+      <div class="aviso">${icone("info", "ic--sm")}<span>Retirada em <b>${dados.lanchonete.endereco || "nossa loja"}</b>. Avisaremos quando o pedido estiver pronto.</span></div>
     </div>`;
 }
 
@@ -825,7 +825,7 @@ function blocoConvenio() {
       <span class="opcao__radio"></span>
     </button>
     ${estado.pagamento === "convenio" ? `
-      <div class="campo"><label for="cpfConvenio">CPF ou CNPJ do convênio</label><input id="cpfConvenio" class="input" inputmode="numeric" data-mascara="documento" maxlength="18" autocomplete="off" placeholder="CPF ou CNPJ cadastrado" value="${formatarCpf(estado.cpfConvenio)}"><span class="pequeno fraco">Para confirmar que é você. Não pagamos nada agora: o valor entra na sua conta.</span></div>` : ""}`;
+      <div class="campo"><label for="cpfConvenio">CPF ou CNPJ do convênio</label><input id="cpfConvenio" class="input" inputmode="numeric" data-mascara="documento" maxlength="18" autocomplete="off" placeholder="CPF ou CNPJ cadastrado" value="${formatarCpf(estado.cpfConvenio)}"><span class="pequeno fraco">Usado para confirmar sua identidade. Nada é cobrado agora; o valor é registrado na sua conta.</span></div>` : ""}`;
 }
 
 function blocoPagamento() {
@@ -1046,7 +1046,7 @@ function verificarFechamento() {
   const fechada = comandas.fechadas().find((f) => f.mesa === minha.mesa && f.abertaEm === minha.abertaEm);
   if (fechada && !anteriores.some((a) => a.numero === fechada.numero)) {
     anteriores.unshift({ tipo: "comanda", numero: fechada.numero, titulo: `Comanda · ${comandas.mesaTexto(fechada.mesa)}`, data: fechada.fechadaEm, itens: comandas.qtdItens(fechada), total: fechada.total, forma: fechada.forma });
-    toast(`Conta da ${comandas.mesaTexto(fechada.mesa)} fechada. Obrigado pela visita!`, "check");
+    toast(`Conta da ${comandas.mesaTexto(fechada.mesa)} fechada. Agradecemos a visita.`, "check");
   }
   minha = null;
   guardar(CHAVE_MINHA, null);
@@ -1125,11 +1125,11 @@ function renderMinhaComanda() {
           <button class="btn btn--contorno" data-entrar-comanda="acompanhamento">Ver comanda</button>
           <button class="btn btn--primario" data-entrar-comanda="cardapio">${icone("mais", "ic--sm")} Pedir mais</button>
         </div>
-        <button class="sair-mesa" data-sair-mesa>Não estou nesta mesa · sair</button>
+        <button class="sair-mesa" data-sair-mesa>Não está nesta mesa? Sair</button>
       </div>`;
   } else if (estado.mesaQR) {
     el.innerHTML = `
-      <div class="aviso aviso--mesa">${icone("mesa", "ic--sm")}<span>Você está na <b>${comandas.mesaTexto(estado.mesaQR)}</b>. Escolha seus itens: ao finalizar, eles abrem a comanda da mesa.<button class="sair-mesa" data-sair-mesa>Não estou na mesa · sair</button></span></div>`;
+      <div class="aviso aviso--mesa">${icone("mesa", "ic--sm")}<span>Você está na <b>${comandas.mesaTexto(estado.mesaQR)}</b>. Escolha os itens; ao finalizar, a comanda da mesa será aberta.<button class="sair-mesa" data-sair-mesa>Não está nesta mesa? Sair</button></span></div>`;
   } else el.innerHTML = "";
   $("#botaoMeusPedidos").classList.toggle("tem-comanda", !!c);
 }
@@ -1142,14 +1142,14 @@ function blocoLocal() {
       <h3 class="bloco__titulo">${icone("mesa")} Comanda da ${comandas.mesaTexto(c.mesa)}</h3>
       ${c.nome ? `<span class="pequeno suave">Aberta em nome de <b>${comandas.esc(c.nome)}</b></span>` : ""}
       <div class="comanda-resumo"><span>Já na comanda: ${comandas.qtdItens(c)} itens</span><span class="num forte">${moeda(comandas.total(c))}</span></div>
-      <div class="aviso">${icone("info", "ic--sm")}<span>Estes itens entram na sua comanda aberta. <b>Não precisa escolher o pagamento agora:</b> você paga tudo junto no final, quando pedir a conta, e combina a forma com o garçom.</span></div>
+      <div class="aviso">${icone("info", "ic--sm")}<span>Estes itens serão adicionados à sua comanda. <b>Não é necessário escolher o pagamento agora:</b> o pagamento é feito no fechamento da conta, com o garçom.</span></div>
     </div>
     ${blocoQuemPede()}`;
   /* Para pedir da mesa é preciso ler o QR Code dela: ninguém pede em nome de outra mesa digitando o número */
   if (!estado.mesaQR) return `
     <div class="bloco">
       <h3 class="bloco__titulo">${icone("mesa")} Sua mesa</h3>
-      <div class="aviso aviso--mesa">${icone("grade", "ic--sm")}<span>Para comer no local, <b>aponte a câmera do celular para o QR Code da sua mesa</b>. O cardápio abre já com o número dela e o pedido vai direto para a sua comanda.</span></div>
+      <div class="aviso aviso--mesa">${icone("grade", "ic--sm")}<span>Para consumir no local, <b>aponte a câmera do celular para o QR Code da sua mesa</b>. O cardápio abrirá com o número da mesa e o pedido irá direto para a sua comanda.</span></div>
     </div>`;
   /* A mesa já tem comanda aberta por outra pessoa (ou pelo garçom): entra com a palavra-chave */
   const trancada = comandas.daMesa(estado.mesaQR)?.trancada ? comandas.daMesa(estado.mesaQR) : null;
@@ -1157,14 +1157,14 @@ function blocoLocal() {
     <div class="bloco">
       <h3 class="bloco__titulo">${icone("cadeado")} Comanda da ${comandas.mesaTexto(estado.mesaQR)}</h3>
       <span class="pequeno suave">Esta mesa já tem uma comanda aberta${trancada.nome ? ` em nome de <b>${comandas.esc(trancada.nome)}</b>` : ""}.</span>
-      <div class="aviso">${icone("cadeado", "ic--sm")}<span>Ao enviar, vamos pedir a <b>palavra-chave</b> da comanda. Peça para quem abriu a comanda ou para o garçom.</span></div>
+      <div class="aviso">${icone("cadeado", "ic--sm")}<span>Ao enviar, será solicitada a <b>palavra-chave</b> da comanda. Peça a quem abriu a comanda ou ao garçom.</span></div>
     </div>
     ${blocoQuemPede()}`;
   return `
     <div class="bloco">
       <h3 class="bloco__titulo">${icone("mesa")} Sua mesa</h3>
-      <div class="campo"><label for="mesa">Número da mesa</label><input id="mesa" class="input" type="number" min="1" value="${estado.mesa}" readonly><span class="pequeno fraco">Pelo QR Code da mesa</span></div>
-      <div class="aviso">${icone("info", "ic--sm")}<span>Vamos abrir uma <b>comanda</b> para a sua mesa no seu nome. Você pode pedir mais vezes. <b>Não precisa escolher o pagamento agora:</b> você paga tudo no final, quando pedir a conta, e combina a forma com o garçom.</span></div>
+      <div class="campo"><label for="mesa">Número da mesa</label><input id="mesa" class="input" type="number" min="1" value="${estado.mesa}" readonly><span class="pequeno fraco">Informado pelo QR Code da mesa</span></div>
+      <div class="aviso">${icone("info", "ic--sm")}<span>Será aberta uma <b>comanda</b> para a sua mesa, em seu nome. Você pode fazer novos pedidos a qualquer momento. <b>Não é necessário escolher o pagamento agora:</b> o pagamento é feito no fechamento da conta, com o garçom.</span></div>
     </div>
     ${blocoQuemPede()}`;
 }
@@ -1177,13 +1177,13 @@ function blocoQuemPede() {
     <div class="bloco">
       <h3 class="bloco__titulo">${icone("usuario")} Quem está pedindo?</h3>
       ${cartaoQuemEsta()}
-      <span class="pequeno fraco">Seu nome aparece no pedido para o garçom, e avisamos no WhatsApp quando ficar pronto.</span>
+      <span class="pequeno fraco">Seu nome aparecerá no pedido para o garçom. Avisaremos pelo WhatsApp quando estiver pronto.</span>
     </div>`;
   return `
     <div class="bloco">
       <h3 class="bloco__titulo">${icone("usuario")} Quem está pedindo?</h3>
-      <div class="campo"><label for="nomeLocal">Seu nome</label><input id="nomeLocal" class="input" autocomplete="name" placeholder="Como te chamamos" maxlength="60" value="${comandas.esc(estado.nomeLocal)}"><span class="pequeno fraco">Aparece no seu pedido para o garçom saber de quem é.</span></div>
-      <button class="entrar-opcional" data-entrar-cliente>${icone("usuario", "ic--sm")}<span><b>Entrar com meu celular</b><br><span class="fraco">Opcional: avisamos no WhatsApp e o pedido fica salvo na sua conta</span></span></button>
+      <div class="campo"><label for="nomeLocal">Seu nome</label><input id="nomeLocal" class="input" autocomplete="name" placeholder="Nome ou apelido" maxlength="60" value="${comandas.esc(estado.nomeLocal)}"><span class="pequeno fraco">Aparece no pedido para que o garçom saiba de quem é.</span></div>
+      <button class="entrar-opcional" data-entrar-cliente>${icone("usuario", "ic--sm")}<span><b>Entrar com o celular</b><br><span class="fraco">Opcional: receba avisos pelo WhatsApp e mantenha o pedido salvo na sua conta</span></span></button>
     </div>`;
 }
 
@@ -1192,12 +1192,12 @@ function blocoQuemPede() {
    marca pronto no painel, e o motoboy sai e finaliza na tela dele. */
 /* Item 9 da lista de 01/12: o texto do "recebido" serve com ou sem a etapa de aceitar no painel
    (o cliente não precisa saber que a loja ainda vai tocar em "Aceitar"). */
-const SUB_RECEBIDO = "Recebemos seu pedido e já vamos começar o preparo";
+const SUB_RECEBIDO = "Recebemos seu pedido. Em breve iniciaremos o preparo";
 const etapas = [
   { icone: "recebido", titulo: "Pedido recebido", sub: SUB_RECEBIDO },
   { icone: "chama", titulo: "Em preparo", sub: "Seu pedido está sendo preparado" },
   { icone: "entrega", titulo: "Saiu para entrega", sub: "O entregador está a caminho" },
-  { icone: "inicio", titulo: "Entregue", sub: "Bom apetite!" },
+  { icone: "inicio", titulo: "Entregue", sub: "Agradecemos a preferência." },
 ];
 /* Status do pedido → etapa que o cliente vê (pronto ainda aparece como "em preparo") */
 const etapaDoStatus = { novo: 0, preparo: 1, pronto: 1, rota: 2, concluido: 3 };
@@ -1285,13 +1285,13 @@ function telaComanda(c) {
     <div class="status">
       <span class="rotulo">Comanda · ${comandas.mesaTexto(c.mesa)}</span>
       <h3 class="status__titulo" style="font-family:var(--fonte-marca);font-weight:800">${c.pediuConta ? "Conta pedida" : "Comanda aberta"}</h3>
-      <span class="suave">${c.pediuConta ? "O garçom já está trazendo a conta." : "Peça mais quando quiser. Você paga tudo no final."}</span>
+      <span class="suave">${c.pediuConta ? "O garçom trará a conta em instantes." : "Você pode fazer novos pedidos a qualquer momento. O pagamento é feito no final."}</span>
     </div>
     <div class="card comanda-pessoas">
       ${c.nome ? `<div class="entre pequeno"><span class="suave">Responsável</span><b>${comandas.esc(c.nome)}</b></div>` : ""}
       ${comandas.integrantes(c).length > 1 ? `<div class="entre pequeno"><span class="suave">Pediram</span><span style="text-align:right">${comandas.integrantes(c).map(comandas.esc).join(", ")}</span></div>` : ""}
       ${c.palavra ? `
-        <div class="palavra-cliente palavra-cliente--grande">${icone("cadeado", "ic--sm")}<span>Palavra-chave da mesa: <b>${comandas.esc(c.palavra)}</b><br><span class="pequeno fraco">Quem está com você precisa dela para pedir nesta comanda. Só o garçom pode trocar.</span></span></div>` : ""}
+        <div class="palavra-cliente palavra-cliente--grande">${icone("cadeado", "ic--sm")}<span>Palavra-chave da mesa: <b>${comandas.esc(c.palavra)}</b><br><span class="pequeno fraco">Seus acompanhantes precisam dela para pedir nesta comanda. Somente o garçom pode alterá-la.</span></span></div>` : ""}
     </div>
     <div class="card rodadas">
       ${c.rodadas.map((r, i) => {
@@ -1305,7 +1305,7 @@ function telaComanda(c) {
       <div class="entre resumo__total"><span class="forte">Total da comanda</span><span class="preco">${moeda(comandas.total(c))}</span></div>
     </div>
     ${c.pediuConta ? `
-      <div class="aviso">${icone("conta", "ic--sm")}<span>Pague na mesa com dinheiro, Pix ou cartão. Se quiser, ainda dá para pedir mais.</span></div>` : ""}
+      <div class="aviso">${icone("conta", "ic--sm")}<span>O pagamento é feito na mesa, em dinheiro, Pix ou cartão. Ainda é possível fazer novos pedidos.</span></div>` : ""}
     <div class="duas">
       <button class="btn btn--contorno" data-pedir-mais>${icone("mais", "ic--sm")} Pedir mais</button>
       <button class="btn btn--primario" data-pedir-conta ${c.pediuConta ? "disabled" : ""}>${icone("conta", "ic--sm")} ${c.pediuConta ? "Conta pedida" : "Pedir a conta"}</button>
@@ -1329,7 +1329,7 @@ function avisoWhatsApp(pedido, tipo) {
   return `
     <div class="aviso-zap">
       <span class="aviso-zap__icone">${icone("whatsapp", "ic--sm")}</span>
-      <span>Vamos te avisar <b>a cada etapa</b> no seu WhatsApp <b>${comandas.esc(clientes.formatarTelefone(tel))}</b>. Pode fechar esta tela tranquilo.</span>
+      <span>Você receberá um aviso <b>a cada etapa</b> no WhatsApp <b>${comandas.esc(clientes.formatarTelefone(tel))}</b>. Esta tela pode ser fechada.</span>
     </div>`;
 }
 
@@ -1339,7 +1339,7 @@ function telaEntrega(pedido) {
       <span class="rotulo">Pedido #${pedido.num} · ${pedido.modo === "local" ? "Retirada" : "Entrega"}</span>
       <h3 class="status__titulo" style="font-family:var(--fonte-marca);font-weight:800">Pedido cancelado</h3>
       ${motivoDoCancelamento(pedido)}
-      <span class="suave">Nada foi cobrado. Se tiver dúvida, fale com a loja${dados.lanchonete.telefone ? ` pelo ${dados.lanchonete.telefone}` : ""}.</span>
+      <span class="suave">Nenhum valor foi cobrado. Em caso de dúvida, fale com a loja${dados.lanchonete.telefone ? ` pelo ${dados.lanchonete.telefone}` : ""}.</span>
     </div>`;
   if (pedido.modo === "local") return telaRetirada(pedido);
   const passo = etapaDoStatus[pedido.status];
@@ -1349,9 +1349,9 @@ function telaEntrega(pedido) {
   const sub = {
     novo: atual.sub,
     preparo: atual.sub,
-    pronto: "Pronto! O entregador já vai sair",
+    pronto: "Pedido pronto. Aguardando a saída do entregador",
     rota: `${pedido.motoboy?.split(" ")[0] || "O entregador"} saiu às ${Fomito.pedidos.hora(pedido.saiuEm)} e está a caminho`,
-    concluido: `Entregue às ${Fomito.pedidos.hora(pedido.entregueEm)}. Bom apetite!`,
+    concluido: `Pedido entregue às ${Fomito.pedidos.hora(pedido.entregueEm)}. Agradecemos a preferência.`,
   }[pedido.status];
   return `
     <div class="status">
@@ -1393,8 +1393,8 @@ function telaRetirada(pedido) {
   const passos = [
     { icone: "recebido", titulo: "Pedido recebido", sub: SUB_RECEBIDO },
     { icone: "chama", titulo: "Em preparo", sub: "Seu pedido está sendo preparado" },
-    { icone: "sino", titulo: "Pronto para retirar", sub: "Pode vir buscar na loja" },
-    { icone: "check", titulo: "Retirado", sub: "Bom apetite!" },
+    { icone: "sino", titulo: "Pronto para retirada", sub: "Seu pedido está pronto para retirada." },
+    { icone: "check", titulo: "Retirado", sub: "Agradecemos a preferência." },
   ];
   const passo = { novo: 0, preparo: 1, pronto: 2, concluido: 3 }[pedido.status] ?? 0;
   const feito = pedido.status === "concluido";
@@ -1471,14 +1471,14 @@ function abrirDetalhePedido(chave) {
     const retirada = p.modo === "local";
     const subtotal = p.itens.reduce((s, it) => s + Fomito.pedidos.precoItem(it), 0);
     const pago = p.pagoCom
-      ? `${formas[p.pagoCom] || p.pagoCom}${p.recebido ? ` · você deu ${moeda(p.recebido)}${p.trocoDado ? `, troco de ${moeda(p.trocoDado)}` : ""}` : ""}`
+      ? `${formas[p.pagoCom] || p.pagoCom}${p.recebido ? ` · pago com ${moeda(p.recebido)}${p.trocoDado ? `, troco de ${moeda(p.trocoDado)}` : ""}` : ""}`
       : `${formas[p.pag] || "-"}${p.pag === "dinheiro" && p.troco ? ` · troco para ${moeda(p.troco)}` : ""}`;
     corpo = `
       <div class="detalhe-cabeca">
         <span class="tag tag--${p.status === "cancelado" ? "vermelho" : "verde"}">${p.status === "cancelado" ? "Cancelado" : retirada ? "Retirado" : "Entregue"}</span>
         <span class="pequeno suave">${dataHora(p.criadoEm)}</span>
       </div>
-      ${p.status === "cancelado" ? `<div class="detalhe-bloco"><span class="rotulo">Por que foi cancelado</span>${motivoDoCancelamento(p) || `<span class="pequeno suave">A loja cancelou este pedido.</span>`}</div>` : ""}
+      ${p.status === "cancelado" ? `<div class="detalhe-bloco"><span class="rotulo">Motivo do cancelamento</span>${motivoDoCancelamento(p) || `<span class="pequeno suave">A loja cancelou este pedido.</span>`}</div>` : ""}
       <div class="detalhe-bloco"><span class="rotulo">Itens</span>
         <div class="lista-rolagem">${p.itens.map((it) => linhaItem(it[1], it[5] || Fomito.produto(it[0]).nome, Fomito.pedidos.precoItem(it), it[3], nomesExtras(it[0], it[2]))).join("")}</div>
         <div class="detalhe-totais">
@@ -1488,7 +1488,7 @@ function abrirDetalhePedido(chave) {
         </div>
       </div>
       <div class="detalhe-bloco"><span class="rotulo">Pagamento</span>
-        <span>${p.status === "cancelado" ? "Pedido cancelado: nada foi cobrado." : pago}</span>
+        <span>${p.status === "cancelado" ? "Pedido cancelado. Nenhum valor foi cobrado." : pago}</span>
         ${p.status === "cancelado" ? "" : `<span class="pequeno suave">Valor pago: <b>${moeda(aPagar(p))}</b>${retirada ? " na retirada" : " na entrega"}</span>`}
       </div>
       <div class="detalhe-bloco"><span class="rotulo">${retirada ? "Retirada" : "Entrega"}</span>
@@ -1512,7 +1512,7 @@ function abrirDetalhePedido(chave) {
         </div>
       </div>
       <div class="detalhe-bloco"><span class="rotulo">Pagamento</span>
-        ${(f.pagamentos || []).map((pg) => `<div class="entre pequeno"><span>${formas[pg.forma] || pg.forma}${pg.recebido ? ` <span class="suave">(deu ${moeda(pg.recebido)}, troco ${moeda(pg.troco || 0)})</span>` : ""}</span><span class="num">${moeda(pg.valor)}</span></div>`).join("") || `<span>${formas[f.forma] || "-"}</span>`}
+        ${(f.pagamentos || []).map((pg) => `<div class="entre pequeno"><span>${formas[pg.forma] || pg.forma}${pg.recebido ? ` <span class="suave">(pago com ${moeda(pg.recebido)}, troco de ${moeda(pg.troco || 0)})</span>` : ""}</span><span class="num">${moeda(pg.valor)}</span></div>`).join("") || `<span>${formas[f.forma] || "-"}</span>`}
         <span class="pequeno suave">Valor pago: <b>${moeda(f.total)}</b></span>
       </div>
       ${blocoAvaliacao(`c${f.numero}`)}`;
@@ -1530,7 +1530,7 @@ function abrirDetalhePedido(chave) {
   camada.addEventListener("click", (e) => { if (e.target === camada || e.target.closest("[data-fechar]")) camada.remove(); });
 }
 document.addEventListener("click", (e) => {
-  if (e.target.closest("[data-sair-mesa]")) { sairDaMesa(); return toast("Pronto, você saiu da mesa. Para voltar, leia o QR de novo.", "check"); }
+  if (e.target.closest("[data-sair-mesa]")) { sairDaMesa(); return toast("Você saiu da mesa. Para voltar, leia o QR Code novamente.", "check"); }
   const b = e.target.closest("[data-ver-pedido]");
   if (b) abrirDetalhePedido(b.dataset.verPedido);
 });
@@ -1544,7 +1544,7 @@ async function liberarComanda() {
     const r = await Fomito.dialogo({
       titulo: `Comanda da ${comandas.mesaTexto(mesa)}`,
       topo: erro ? `<div class="aviso aviso--erro">${icone("info", "ic--sm")}<span>${comandas.esc(erro)}</span></div>` : "",
-      texto: "Digite a palavra-chave para liberar a comanda. Quem abriu a comanda vê a palavra no celular, e o garçom também sabe.",
+      texto: "Informe a palavra-chave para liberar a comanda. Ela aparece no celular de quem abriu a comanda e também pode ser solicitada ao garçom.",
       campos: [{ id: "palavra", rotulo: "Palavra-chave", placeholder: "Ex.: batata", obrigatorio: true, max: 20 }],
       confirmar: "Liberar comanda", cancelar: "Voltar", perigo: false,
     }, (camada) => {
@@ -1556,10 +1556,10 @@ async function liberarComanda() {
     try {
       await Fomito.acao("POST", "/comandas/entrar", { codigo: Fomito.codigoMesa, mesa, palavra: r.palavra });
       renderMinhaComanda();
-      toast("Comanda liberada! Agora você vê os pedidos e pode pedir mais.", "check");
+      toast("Comanda liberada. Você já pode acompanhar e fazer pedidos.", "check");
       return true;
     } catch (err) {
-      erro = err.message || "Não deu certo. Tente de novo.";
+      erro = err.message || "Não foi possível concluir a operação. Tente novamente.";
     }
   }
 }
@@ -1580,7 +1580,7 @@ document.addEventListener("click", async (e) => {
   if (!c) return;
   if (e.target.closest("[data-pedir-conta]")) {
     await comandas.pedirConta(c.mesa);
-    toast("O garçom foi avisado e já traz a sua conta", "conta");
+    toast("O garçom foi avisado e trará a sua conta", "conta");
     return atualizarTelas();
   }
 });
@@ -1687,11 +1687,11 @@ const ESPERA_IDENTIFICAR = 8000;
 let janelaAberta = null; // a janelinha aberta (Promise), para não abrir duas
 
 const TEXTOS_ENTRADA = {
-  chegada: { titulo: "Olá! Que bom ter você aqui", texto: "Digite seu celular para acompanhar seus pedidos e já ter seus endereços na hora de pedir.", fechar: "Agora não" },
-  finalizar: { titulo: "Quase lá! Quem é você?", texto: "Para finalizar, digite seu celular. Se você já pediu aqui, seus dados e endereços aparecem na hora.", fechar: "Voltar" },
-  expirou: { titulo: "Entre de novo", texto: "Sua identificação dura 30 minutos e terminou. Digite o celular para continuar.", fechar: "Voltar" },
-  mesa: { titulo: "Entrar com o celular", texto: "Avisamos no WhatsApp quando o seu pedido ficar pronto, e ele fica salvo em Meus pedidos.", fechar: "Agora não" },
-  pedidos: { titulo: "Ver meus pedidos", texto: "Digite seu celular para ver todos os seus pedidos, de qualquer aparelho.", fechar: "Agora não" },
+  chegada: { titulo: "Boas-vindas!", texto: "Informe seu celular para acompanhar seus pedidos e usar seus endereços salvos.", fechar: "Agora não" },
+  finalizar: { titulo: "Identificação", texto: "Para finalizar, informe seu celular. Se você já tem cadastro, seus dados e endereços serão carregados.", fechar: "Voltar" },
+  expirou: { titulo: "Sessão encerrada", texto: "Sua sessão expirou após 30 minutos. Informe o celular para continuar.", fechar: "Voltar" },
+  mesa: { titulo: "Entrar com o celular", texto: "Avisaremos pelo WhatsApp quando o pedido estiver pronto, e ele ficará salvo em Meus pedidos.", fechar: "Agora não" },
+  pedidos: { titulo: "Ver meus pedidos", texto: "Informe seu celular para ver todos os seus pedidos, em qualquer aparelho.", fechar: "Agora não" },
 };
 
 /** Abre a janelinha "Quem é você?". Resolve true se entrou, false se fechou.
@@ -1717,7 +1717,7 @@ function pedirIdentificacao(motivo = "chegada") {
         <div class="campo" data-passo="tel"><label for="entTel">Seu celular (WhatsApp)</label><input id="entTel" class="input input--grande" inputmode="tel" autocomplete="tel" placeholder="(11) 90000-0000" maxlength="15"></div>
         <div class="entrada__tel-escolhido" data-passo="senha novo codigo"><span data-tel-escolhido></span><button type="button" class="link" data-outro-tel>Trocar</button></div>
         <div class="campo" data-passo="novo"><label for="entNome">Seu nome</label><input id="entNome" class="input input--grande" autocomplete="name" placeholder="Nome e sobrenome" maxlength="80"></div>
-        <div class="campo" data-passo="codigo"><label for="entCodigo">Código que chegou no WhatsApp</label><input id="entCodigo" class="input input--grande codigo-whats" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"></div>
+        <div class="campo" data-passo="codigo"><label for="entCodigo">Código recebido no WhatsApp</label><input id="entCodigo" class="input input--grande codigo-whats" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"></div>
         <div class="campo" data-passo="senha novo codigo"><label for="entSenha" data-rotulo-senha>Sua senha</label>
           <div class="entrada__senha"><input id="entSenha" class="input input--grande" type="password" autocomplete="current-password" placeholder="Senha" maxlength="60">${olho("entSenha")}</div>
           <span class="pequeno fraco" data-ajuda-senha></span>
@@ -1725,9 +1725,9 @@ function pedirIdentificacao(motivo = "chegada") {
         <p class="form-erro" hidden></p>
         <button type="submit" class="btn btn--primario btn--bloco entrada__entrar"><span data-botao>Continuar</span> ${icone("seta", "ic--sm")}</button>
         <button type="button" class="link entrada__depois" data-esqueci hidden>Esqueci minha senha</button>
-        <button type="button" class="link entrada__depois" data-reenviar hidden>Não chegou? Enviar o código de novo</button>
+        <button type="button" class="link entrada__depois" data-reenviar hidden>Não recebeu? Reenviar código</button>
         <button type="button" class="link entrada__depois" data-fechar-entrada>${t.fechar}</button>
-        <p class="entrada__seguro">${icone("cadeado", "ic--sm")}<span>Seus dados ficam só com ${comandas.esc(marca.nome || "a loja")}. A senha é guardada criptografada, e você fica conectado por 30 minutos neste aparelho.</span></p>
+        <p class="entrada__seguro">${icone("cadeado", "ic--sm")}<span>Seus dados ficam somente com ${comandas.esc(marca.nome || "a loja")}. A senha é armazenada com criptografia, e a sessão dura 30 minutos neste aparelho.</span></p>
       </form>`;
     document.body.appendChild(camada);
     const form = camada.querySelector("form");
@@ -1736,9 +1736,9 @@ function pedirIdentificacao(motivo = "chegada") {
     let passo = "tel";
     let quem = null; // { nome, temSenha } do celular digitado
     const TEXTOS = {
-      senha: () => ({ titulo: `Olá, ${comandas.esc(quem.nome.split(" ")[0])}!`, texto: "Que bom te ver de novo. Digite sua senha para entrar.", botao: "Entrar", rotulo: "Sua senha", ajuda: "", auto: "current-password" }),
-      novo: () => ({ titulo: "Vamos fazer seu cadastro rapidinho", texto: "É a sua primeira vez por aqui. Coloque seu nome e crie uma senha.", botao: "Criar cadastro e entrar", rotulo: "Crie uma senha", ajuda: "Pelo menos 4 caracteres. Você vai usar para entrar nas próximas vezes.", auto: "new-password" }),
-      codigo: () => ({ titulo: quem?.temSenha ? "Criar uma senha nova" : `Olá, ${comandas.esc(quem.nome.split(" ")[0])}! Crie sua senha`, texto: `Mandamos um código de 6 números no WhatsApp ${clientes.formatarTelefone(tel.value)}. Digite o código e a senha que você quer usar.`, botao: "Salvar senha e entrar", rotulo: "Senha nova", ajuda: "Pelo menos 4 caracteres.", auto: "new-password" }),
+      senha: () => ({ titulo: `Olá, ${comandas.esc(quem.nome.split(" ")[0])}!`, texto: "Informe sua senha para entrar.", botao: "Entrar", rotulo: "Sua senha", ajuda: "", auto: "current-password" }),
+      novo: () => ({ titulo: "Crie seu cadastro", texto: "Este é o seu primeiro acesso. Informe seu nome e crie uma senha.", botao: "Criar cadastro e entrar", rotulo: "Crie uma senha", ajuda: "Mínimo de 4 caracteres. Ela será usada nos próximos acessos.", auto: "new-password" }),
+      codigo: () => ({ titulo: quem?.temSenha ? "Criar nova senha" : `Olá, ${comandas.esc(quem.nome.split(" ")[0])}! Crie sua senha`, texto: `Enviamos um código de 6 dígitos para o WhatsApp ${clientes.formatarTelefone(tel.value)}. Informe o código e a nova senha.`, botao: "Salvar senha e entrar", rotulo: "Nova senha", ajuda: "Mínimo de 4 caracteres.", auto: "new-password" }),
     };
     const irPasso = (novo) => {
       passo = novo;
@@ -1759,7 +1759,7 @@ function pedirIdentificacao(motivo = "chegada") {
     const mostrar = (m) => { erro.textContent = m; erro.hidden = false; };
     const mandarCodigo = async () => {
       await Fomito.api("POST", "/cliente/senha/codigo", { telefone: clientes.soDigitos(tel.value) });
-      toast("Código enviado no seu WhatsApp", "check");
+      toast("Código enviado para o seu WhatsApp", "check");
     };
     const fechar = (ok) => { document.removeEventListener("keydown", tecla, true); camada.classList.add("entrada--saindo"); setTimeout(() => camada.remove(), 180); janelaAberta = null; resolver(ok); };
     const tecla = (e) => { if (e.key === "Escape") { e.stopPropagation(); fechar(false); } };
@@ -1772,19 +1772,19 @@ function pedirIdentificacao(motivo = "chegada") {
       try {
         if (e.target.closest("[data-esqueci]")) { await mandarCodigo(); return irPasso("codigo"); }
         if (e.target.closest("[data-reenviar]")) return mandarCodigo();
-      } catch (err) { mostrar(err.message || "Não deu certo. Tente de novo."); }
+      } catch (err) { mostrar(err.message || "Não foi possível concluir a operação. Tente novamente."); }
     });
     tel.addEventListener("input", () => { tel.value = clientes.formatarTelefone(tel.value); erro.hidden = true; });
     codigo.addEventListener("input", () => { codigo.value = codigo.value.replace(/\D/g, "").slice(0, 6); erro.hidden = true; });
     [nome, senha].forEach((c) => c.addEventListener("input", () => { erro.hidden = true; }));
     const entrou = (r, novo) => {
       fechar(true);
-      toast(novo ? `Cadastro criado. Bem-vindo, ${r.cliente.nome.split(" ")[0]}!` : `Olá, ${r.cliente.nome.split(" ")[0]}! Que bom te ver de novo.`, "check");
+      toast(novo ? `Cadastro criado. Bem-vindo, ${r.cliente.nome.split(" ")[0]}!` : `Olá, ${r.cliente.nome.split(" ")[0]}! Você entrou na sua conta.`, "check");
       aoMudarCliente();
     };
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
-      if (!clientes.telefoneValido(tel.value)) return mostrar("Digite o celular com DDD.");
+      if (!clientes.telefoneValido(tel.value)) return mostrar("Informe o celular com DDD.");
       const fone = clientes.soDigitos(tel.value);
       try {
         if (passo === "tel") {
@@ -1795,14 +1795,14 @@ function pedirIdentificacao(motivo = "chegada") {
           await mandarCodigo();
           return irPasso("codigo");
         }
-        if (passo === "novo" && nome.value.trim().length < 2) return mostrar("Digite seu nome.");
-        if (passo === "codigo" && codigo.value.length !== 6) return mostrar("Digite os 6 números do código.");
-        if (senha.value.length < (passo === "senha" ? 1 : 4)) return mostrar(passo === "senha" ? "Digite sua senha." : "A senha precisa ter pelo menos 4 caracteres.");
+        if (passo === "novo" && nome.value.trim().length < 2) return mostrar("Informe seu nome.");
+        if (passo === "codigo" && codigo.value.length !== 6) return mostrar("Informe os 6 dígitos do código.");
+        if (senha.value.length < (passo === "senha" ? 1 : 4)) return mostrar(passo === "senha" ? "Informe sua senha." : "A senha deve ter no mínimo 4 caracteres.");
         if (passo === "codigo") return entrou(await Fomito.acao("POST", "/cliente/senha", { telefone: fone, codigo: codigo.value, senha: senha.value }), false);
         const r = await clientes.entrar(fone, passo === "novo" ? nome.value.trim() : "", senha.value);
         entrou(r, r.novo);
       } catch (err) {
-        mostrar(err.message || "Não deu certo. Tente de novo.");
+        mostrar(err.message || "Não foi possível concluir a operação. Tente novamente.");
       }
     });
     setTimeout(() => tel.focus(), 60);
@@ -1837,7 +1837,7 @@ function aoMudarCliente() {
   if (!$('[data-tela="acompanhamento"]').hidden) renderAcompanhamento();
   if (telaAtual === "perfil") renderPerfil();
   if (terminou) {
-    toast("Sua identificação terminou (30 minutos). Entre de novo para continuar.", "info");
+    toast("Sua sessão expirou após 30 minutos. Entre novamente para continuar.", "info");
     if (!$('[data-tela="checkout"]').hidden && estado.modo !== "local") pedirIdentificacao("expirou");
   }
 }
@@ -1849,7 +1849,7 @@ async function sairDaConta() {
   saindo = true;
   await clientes.sair();
   aoMudarCliente();
-  toast("Pronto, você saiu. Para pedir, entre com o seu celular.", "check");
+  toast("Você saiu da conta. Para fazer pedidos, entre com o seu celular.", "check");
 }
 
 /* Botão da conta no topo: iniciais de quem entrou, ou o ícone para entrar */
@@ -1858,14 +1858,14 @@ function renderConta() {
   if (!b) return;
   const c = estado.cliente;
   b.innerHTML = c ? `<span class="conta-iniciais">${comandas.esc(iniciais(c.nome))}</span>` : icone("usuario");
-  b.setAttribute("aria-label", c ? `Conectado como ${c.nome}` : "Entrar com meu celular");
+  b.setAttribute("aria-label", c ? `Conectado como ${c.nome}` : "Entrar com o celular");
   b.classList.toggle("conectado", !!c);
 }
 /* ---------- Meu perfil (ícone de usuário): uma PÁGINA própria, como "Meus pedidos" ----------
    Nome (trocar), WhatsApp (trocar com código no número novo), endereços (adicionar e editar),
    Meus pedidos e Sair. A seta do topo volta um passo (da edição para o perfil, do perfil para o cardápio). */
 const perfil = { tela: "inicio", editando: null, novoTel: "" }; // tela: inicio | nome | telefone | codigo | endereco
-const TITULOS_PERFIL = { inicio: "Meu perfil", nome: "Trocar nome", telefone: "Trocar WhatsApp", codigo: "Confirme o código", senha: "Trocar senha", senhaCodigo: "Trocar senha", endereco: "Endereço" };
+const TITULOS_PERFIL = { inicio: "Meu perfil", nome: "Alterar nome", telefone: "Alterar WhatsApp", codigo: "Confirme o código", senha: "Alterar senha", senhaCodigo: "Alterar senha", endereco: "Endereço" };
 
 function abrirConta() {
   if (!estado.cliente) return pedirIdentificacao("chegada");
@@ -1921,34 +1921,34 @@ function renderPerfil() {
     </div>`;
   if (perfil.tela === "telefone") el.innerHTML = `
     <div class="bloco">
-      <div class="perfil__atual"><span class="pequeno suave">Seu número hoje</span><b>${clientes.formatarTelefone(c.telefone)}</b></div>
-      <div class="campo"><label for="perfilTel">Número novo (WhatsApp)</label><input id="perfilTel" class="input input--grande" inputmode="tel" autocomplete="tel" placeholder="(11) 90000-0000" maxlength="15" value="${clientes.formatarTelefone(perfil.novoTel)}"></div>
-      <div class="aviso">${icone("whatsapp", "ic--sm")}<span>Vamos mandar um <b>código de 6 números</b> no WhatsApp do número novo. O número só muda depois que você digitar o código.</span></div>
+      <div class="perfil__atual"><span class="pequeno suave">Número atual</span><b>${clientes.formatarTelefone(c.telefone)}</b></div>
+      <div class="campo"><label for="perfilTel">Novo número (WhatsApp)</label><input id="perfilTel" class="input input--grande" inputmode="tel" autocomplete="tel" placeholder="(11) 90000-0000" maxlength="15" value="${clientes.formatarTelefone(perfil.novoTel)}"></div>
+      <div class="aviso">${icone("whatsapp", "ic--sm")}<span>Enviaremos um <b>código de 6 dígitos</b> para o WhatsApp do novo número. A alteração só é feita após a confirmação do código.</span></div>
       <p class="form-erro" hidden></p>
-      <button class="btn btn--primario btn--bloco" data-enviar-codigo>${icone("whatsapp", "ic--sm")} Enviar código no WhatsApp</button>
+      <button class="btn btn--primario btn--bloco" data-enviar-codigo>${icone("whatsapp", "ic--sm")} Enviar código pelo WhatsApp</button>
     </div>`;
   if (perfil.tela === "codigo") el.innerHTML = `
     <div class="bloco">
-      <p class="suave">Mandamos um código de 6 números no WhatsApp <b>${clientes.formatarTelefone(perfil.novoTel)}</b>. Digite aqui para trocar o seu número.</p>
+      <p class="suave">Enviamos um código de 6 dígitos para o WhatsApp <b>${clientes.formatarTelefone(perfil.novoTel)}</b>. Informe o código para confirmar a alteração.</p>
       <input id="perfilCodigo" class="input codigo-whats" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" aria-label="Código">
       <p class="form-erro" hidden></p>
-      <button class="btn btn--primario btn--bloco" data-confirmar-codigo>Confirmar e trocar</button>
-      <button class="link entrada__depois" data-enviar-codigo>Não chegou? Enviar de novo</button>
+      <button class="btn btn--primario btn--bloco" data-confirmar-codigo>Confirmar alteração</button>
+      <button class="link entrada__depois" data-enviar-codigo>Não recebeu? Reenviar código</button>
     </div>`;
   if (perfil.tela === "senha") el.innerHTML = `
     <div class="bloco">
-      <div class="aviso">${icone("whatsapp", "ic--sm")}<span>Para trocar a senha, vamos mandar um <b>código de 6 números</b> no seu WhatsApp <b>${clientes.formatarTelefone(c.telefone)}</b>.</span></div>
+      <div class="aviso">${icone("whatsapp", "ic--sm")}<span>Para alterar a senha, enviaremos um <b>código de 6 dígitos</b> para o seu WhatsApp <b>${clientes.formatarTelefone(c.telefone)}</b>.</span></div>
       <p class="form-erro" hidden></p>
-      <button class="btn btn--primario btn--bloco" data-codigo-senha>${icone("whatsapp", "ic--sm")} Enviar código no WhatsApp</button>
+      <button class="btn btn--primario btn--bloco" data-codigo-senha>${icone("whatsapp", "ic--sm")} Enviar código pelo WhatsApp</button>
     </div>`;
   if (perfil.tela === "senhaCodigo") el.innerHTML = `
     <div class="bloco">
-      <p class="suave">Mandamos um código de 6 números no seu WhatsApp <b>${clientes.formatarTelefone(c.telefone)}</b>.</p>
+      <p class="suave">Enviamos um código de 6 dígitos para o seu WhatsApp <b>${clientes.formatarTelefone(c.telefone)}</b>.</p>
       <div class="campo"><label for="perfilCodigo">Código</label><input id="perfilCodigo" class="input codigo-whats" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"></div>
-      <div class="campo"><label for="perfilSenha">Senha nova</label><input id="perfilSenha" class="input input--grande" type="password" autocomplete="new-password" maxlength="60" placeholder="Pelo menos 4 caracteres"></div>
+      <div class="campo"><label for="perfilSenha">Nova senha</label><input id="perfilSenha" class="input input--grande" type="password" autocomplete="new-password" maxlength="60" placeholder="Mínimo de 4 caracteres"></div>
       <p class="form-erro" hidden></p>
-      <button class="btn btn--primario btn--bloco" data-salvar-senha>Salvar senha nova</button>
-      <button class="link entrada__depois" data-codigo-senha>Não chegou? Enviar de novo</button>
+      <button class="btn btn--primario btn--bloco" data-salvar-senha>Salvar nova senha</button>
+      <button class="link entrada__depois" data-codigo-senha>Não recebeu? Reenviar código</button>
     </div>`;
   if (perfil.tela === "endereco") el.innerHTML = `
     <div class="bloco">
@@ -1984,7 +1984,7 @@ $("#perfil").addEventListener("click", async (e) => {
   try {
     if (e.target.closest("[data-salvar-nome]")) {
       const n = $("#perfilNome").value.trim();
-      if (n.length < 2) return erroPerfil("Digite seu nome.");
+      if (n.length < 2) return erroPerfil("Informe seu nome.");
       await comSessao(() => Fomito.acao("PUT", "/cliente/nome", { nome: n }));
       toast("Nome atualizado", "check");
       renderConta();
@@ -1992,33 +1992,33 @@ $("#perfil").addEventListener("click", async (e) => {
     }
     if (e.target.closest("[data-enviar-codigo]")) {
       if (perfil.tela === "telefone") perfil.novoTel = clientes.soDigitos($("#perfilTel").value);
-      if (!clientes.telefoneValido(perfil.novoTel)) return erroPerfil("Digite o número novo com DDD.");
+      if (!clientes.telefoneValido(perfil.novoTel)) return erroPerfil("Informe o novo número com DDD.");
       await comSessao(() => Fomito.api("POST", "/cliente/telefone/codigo", { telefone: perfil.novoTel }));
-      toast("Código enviado no WhatsApp", "check");
+      toast("Código enviado pelo WhatsApp", "check");
       return irPerfil("codigo");
     }
     if (e.target.closest("[data-confirmar-codigo]")) {
       const cod = $("#perfilCodigo").value;
-      if (cod.length !== 6) return erroPerfil("Digite os 6 números do código.");
+      if (cod.length !== 6) return erroPerfil("Informe os 6 dígitos do código.");
       await comSessao(() => Fomito.acao("POST", "/cliente/telefone/confirmar", { codigo: cod }));
       clienteAntes = estado.cliente?.telefone || null; // trocou o número: não é "outra pessoa"
       perfil.novoTel = "";
-      toast("Pronto! Seu WhatsApp foi trocado.", "check");
+      toast("Seu WhatsApp foi alterado.", "check");
       renderConta();
       return irPerfil("inicio");
     }
     if (e.target.closest("[data-codigo-senha]")) {
       await comSessao(() => Fomito.api("POST", "/cliente/senha/codigo", {}));
-      toast("Código enviado no seu WhatsApp", "check");
+      toast("Código enviado para o seu WhatsApp", "check");
       return perfil.tela === "senhaCodigo" ? null : irPerfil("senhaCodigo");
     }
     if (e.target.closest("[data-salvar-senha]")) {
       const cod = $("#perfilCodigo").value;
       const nova = $("#perfilSenha").value;
-      if (cod.length !== 6) return erroPerfil("Digite os 6 números do código.");
-      if (nova.length < 4) return erroPerfil("A senha precisa ter pelo menos 4 caracteres.");
+      if (cod.length !== 6) return erroPerfil("Informe os 6 dígitos do código.");
+      if (nova.length < 4) return erroPerfil("A senha deve ter no mínimo 4 caracteres.");
       await comSessao(() => Fomito.acao("POST", "/cliente/senha", { codigo: cod, senha: nova }));
-      toast("Senha trocada", "check");
+      toast("Senha alterada", "check");
       return irPerfil("inicio");
     }
     if (e.target.closest("[data-salvar-end]")) {
@@ -2030,7 +2030,7 @@ $("#perfil").addEventListener("click", async (e) => {
       return irPerfil("inicio");
     }
   } catch (err) {
-    erroPerfil(err.message || "Não deu certo. Tente de novo.");
+    erroPerfil(err.message || "Não foi possível concluir a operação. Tente novamente.");
   }
 });
 $("#botaoConta")?.addEventListener("click", abrirConta);
@@ -2093,7 +2093,7 @@ async function carregarComentariosProduto(p, tela) {
     bloco.hidden = false;
     bloco.innerHTML = `
       <div class="entre"><h3>Avaliações</h3><span class="nota-resumo">${Fomito.estrelas(r.media, { classe: "estrelas--p" })}<b>${Fomito.notaTexto(r.media)}</b><span class="fraco">· ${Fomito.qtdAvaliacoes(r.total)}</span></span></div>
-      ${lista.length ? lista.slice(0, 3).map((c) => cartaoComentario(c, { itens: false })).join("") : `<p class="pequeno suave">Quem pediu deu nota, mas ainda não deixou comentário.</p>`}
+      ${lista.length ? lista.slice(0, 3).map((c) => cartaoComentario(c, { itens: false })).join("") : `<p class="pequeno suave">Este produto recebeu notas, mas ainda não tem comentários.</p>`}
       ${lista.length > 3 ? `<button type="button" class="btn btn--contorno btn--bloco" data-todos-comentarios="${p.id}">Ver os ${lista.length} comentários</button>` : ""}`;
   };
   desenhar([]);
@@ -2196,7 +2196,7 @@ function conviteAvaliar() {
       <div class="pilha" style="gap:2px">
         <span class="rotulo">${a.rotulo} ${Fomito.avaliacoes.quando(a.fim)}</span>
         <b class="convite-avaliar__titulo">Como estava o seu pedido?</b>
-        <span class="pequeno suave">Toque nas estrelas. Sua opinião ajuda a gente a caprichar ainda mais.</span>
+        <span class="pequeno suave">Toque nas estrelas para avaliar. Sua opinião nos ajuda a melhorar.</span>
       </div>
       <div class="convite-avaliar__estrelas" role="group" aria-label="Dar nota de 1 a 5">
         ${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-avaliar="${a.chave}" data-nota="${n}" aria-label="${n} ${n === 1 ? "estrela" : "estrelas"}: ${Fomito.NOMES_NOTA[n]}">${ESTRELA_MINI}</button>`).join("")}
@@ -2219,12 +2219,12 @@ function blocoAvaliacao(chave) {
     <div class="detalhe-bloco"><span class="rotulo">Sua avaliação</span>
       <div class="entre">${Fomito.estrelas(dada.nota)}<span class="pequeno suave">${Fomito.NOMES_NOTA[dada.nota]}</span></div>
       ${dada.comentario ? `<p class="comentario__texto">${escA(dada.comentario)}</p>` : ""}
-      ${podeAvaliar(a) ? `<button type="button" class="btn btn--contorno btn--sm" data-avaliar="${chave}" style="align-self:flex-start">${icone("editar", "ic--sm")} Mudar avaliação</button>` : ""}
+      ${podeAvaliar(a) ? `<button type="button" class="btn btn--contorno btn--sm" data-avaliar="${chave}" style="align-self:flex-start">${icone("editar", "ic--sm")} Alterar avaliação</button>` : ""}
     </div>`;
   if (!podeAvaliar(a)) return "";
   return `
     <div class="detalhe-bloco"><span class="rotulo">Avaliação</span>
-      <span class="pequeno suave">Conte o que achou: as estrelas e o seu comentário ajudam quem vai pedir.</span>
+      <span class="pequeno suave">Dê sua nota e, se desejar, deixe um comentário. Sua opinião ajuda outros clientes.</span>
       <button type="button" class="btn btn--primario" data-avaliar="${chave}">${ESTRELA_MINI} Avaliar ${chave[0] === "c" ? "esta comanda" : "este pedido"}</button>
     </div>`;
 }
@@ -2239,7 +2239,7 @@ document.addEventListener("click", (e) => {
 function abrirAvaliacao(chave, { nota = null } = {}) {
   if (!estado.cliente) return pedirIdentificacao("pedidos");
   const p = avaliavel(chave);
-  if (!p) return toast("Não achamos esse pedido na sua conta.", "info");
+  if (!p) return toast("Pedido não encontrado na sua conta.", "info");
   if (!podeAvaliar(p)) return toast("O prazo para avaliar este pedido já passou.", "info");
   const antes = p.avaliacao;
   const produtos = p.produtos;
@@ -2257,25 +2257,25 @@ function abrirAvaliacao(chave, { nota = null } = {}) {
   camada.innerHTML = `
     <header class="pagina-avaliar__topo">
       <button type="button" class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button>
-      <h2>${antes ? "Mudar avaliação" : "Avaliar pedido"}</h2>
+      <h2>${antes ? "Alterar avaliação" : "Avaliar pedido"}</h2>
       <span class="cabecalho__espaco"></span>
     </header>
     <form class="pagina-avaliar__corpo" novalidate>
       <span class="pequeno suave pagina-avaliar__sub">${p.rotulo} em ${dataHora(p.fim)}</span>
       <div class="avaliar__geral">
-        <span class="forte">Que nota você dá para o pedido?</span>
+        <span class="forte">Qual a sua nota para o pedido?</span>
         <div class="avaliar__estrelas" role="group" aria-label="Nota do pedido">${estrelasBotoes(escolha.nota, "data-nota-geral")}</div>
         <span class="avaliar__nome" id="nomeNota">${escolha.nota ? Fomito.NOMES_NOTA[escolha.nota] : "Toque nas estrelas"}</span>
       </div>
       ${produtos.length > 1 ? `
         <div class="avaliar__itens">
-          <span class="forte">E cada item? <span class="pequeno fraco" style="font-weight:400">Opcional</span></span>
+          <span class="forte">Nota por item <span class="pequeno fraco" style="font-weight:400">Opcional</span></span>
           ${produtos.map(([id, nomeItem]) => `
             <div class="avaliar__item"><span>${escA(nomeItem)}</span><div class="avaliar__estrelas avaliar__estrelas--p" data-item="${id}">${estrelasBotoes(escolha.itens[id] || 0, "data-nota-item")}</div></div>`).join("")}
         </div>` : ""}
       <div class="campo">
         <label for="comentarioAvaliacao">Comentário ou sugestão <span class="fraco" style="font-weight:400">(opcional)</span></label>
-        <textarea id="comentarioAvaliacao" class="input" rows="4" maxlength="600" placeholder="Conte o que achou do lanche, do sabor, da entrega... Tem alguma sugestão? A gente quer ouvir!">${escA(antes?.comentario || "")}</textarea>
+        <textarea id="comentarioAvaliacao" class="input" rows="4" maxlength="600" placeholder="Conte o que achou do sabor, do atendimento e da entrega. Sugestões são bem-vindas.">${escA(antes?.comentario || "")}</textarea>
         <span class="pequeno fraco">Seu comentário aparece no cardápio só com o primeiro nome e a inicial do sobrenome.</span>
       </div>
       <p class="form-erro" hidden></p>
@@ -2330,9 +2330,9 @@ function abrirAvaliacao(chave, { nota = null } = {}) {
       form.innerHTML = `
         <div class="avaliar__obrigado">
           <span class="avaliar__selo">${icone("check")}</span>
-          <h2>Obrigado${primeiro ? `, ${escA(primeiro)}` : ""}!</h2>
+          <h2>Agradecemos sua avaliação${primeiro ? `, ${escA(primeiro)}` : ""}!</h2>
           ${Fomito.estrelas(escolha.nota)}
-          <p class="suave">Sua avaliação foi enviada. Ela ajuda a gente a melhorar sempre e mostra para quem vai pedir o que você achou.</p>
+          <p class="suave">Sua avaliação foi enviada. Ela nos ajuda a melhorar e orienta outros clientes.</p>
           <button type="button" class="btn btn--primario btn--bloco" data-fechar>Fechar</button>
         </div>`;
       /* O convite e o "Avaliar" somem na hora (Meus pedidos refaz com a avaliação nova) */

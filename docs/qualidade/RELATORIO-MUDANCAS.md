@@ -285,11 +285,69 @@ Substitui o desconto do item 2.6: o pedido agora guarda um **ajuste** (desconto 
 
 ---
 
+## Lote 5 · Linguagem profissional e cordial ✅ (local)
+
+Decisão do dono: tom **profissional e cordial**. As regras, o vocabulário e os exemplos aprovados estão em [`GUIA-LINGUAGEM.md`](GUIA-LINGUAGEM.md).
+
+### O que mudou
+
+- **Cerca de 1.100 textos revisados em 54 arquivos.** Foi trocado só o texto que as pessoas leem. Lógica, identificadores, status e dados ficaram como estavam.
+
+| Parte | Textos |
+|---|---|
+| Telas do cliente e portal | ~115 |
+| Painel de pedidos, cardápio, clientes, comandas e avaliações | ~250 |
+| Caixa, financeiro, fechamentos, relatórios, estoque e convênios | ~490 |
+| Garçom, motoboy, componentes compartilhados e cupom | ~95 |
+| Mensagens do servidor | ~125 |
+| Mensagens de WhatsApp | 14 modelos, mais a reativação |
+
+- **Exemplos:**
+  - "Recebi e entreguei" → "Confirmar entrega e recebimento"
+  - "Pode vir buscar na loja" → "Seu pedido está pronto para retirada."
+  - "Algo deu errado no servidor. Tente de novo." → "Não foi possível concluir a operação. Tente novamente."
+  - "Escreva o motivo" → "Informe o motivo"
+  - "Bateu certinho" → "Sem diferença"
+  - "Deveria ter" → "Saldo esperado"
+- **WhatsApp:**
+  - **Textos:** sem gírias ("na chapa", "Boa notícia", "Oi, tudo bem?", "Bom apetite"), no máximo um emoji no fim e exclamação só na saudação ou no agradecimento.
+  - **Cliente sem nome:** a mensagem usa "Cliente". Antes saía "tudo bem, seu pedido...".
+  - **Mensagens já salvas na loja (decisão do dono, opção "a"):** ao ligar, o sistema troca pelo texto novo as mensagens que ainda estão com um texto padrão antigo. Mensagens personalizadas pelo dono são preservadas. A lista de textos antigos está em `src/padrao/whatsapp-textos-antigos.json`. Na cópia local, a troca já foi feita.
+  - **Status "pedido recebido":** o texto da tela do cliente foi alinhado com o do WhatsApp ("Em breve iniciaremos o preparo").
+
+### Deixados de propósito
+
+- O slogan da marca ("Lanches na chapa desde 2012").
+- Os rótulos do cupom que o dono pode editar e o rodapé "Obrigado pela preferência!".
+- Os textos usados como dado pelo código: "Iniciar", "Produto esgotado", "Pedido cancelado", "Casa", "Trabalho", "Outro" e "Retirada".
+- Os comentários do código.
+- O texto de reativação que o dono já salvou. Só o padrão desse texto mudou.
+
+### Testes
+
+- **Mensagens de erro:** 3 testes que conferiam esses textos foram atualizados.
+- **Novo** `test/linguagem.test.js`: um texto antigo vira o novo e um texto personalizado é preservado.
+- **Suíte completa:** **112 de 112**.
+
+### Pontos de redação para o dono decidir
+
+1. Saudação no masculino ("Bem-vindo, {nome}!") ou neutra ("Boas-vindas")?
+2. "Marcar pronto" ou "Concluir preparo"?
+3. "Sumidos" ou "Inativos", no segmento de clientes?
+4. "Comer no local" (cliente) e "Consumo no local" (painel): alinhar?
+5. "Bateu" / "Bateu com ajuste" passaram a "Sem diferença" / "Conferido com ajuste". Está bom assim?
+6. Padronizar "Registrar" no lugar de "Lançar" em todo o caixa e no estoque?
+7. Os cabeçalhos do CSV de Fechamentos mudaram ("Abriu com" → "Valor de abertura"). Alguma planilha depende dos nomes antigos?
+8. "Maquininha" ou "Máquina de cartão"?
+9. Manter um emoji no fim de algumas mensagens de WhatsApp (🛵, 💛, 😊)?
+
+---
+
 ## Próximos lotes
 
 | Lote | Conteúdo | Situação |
 |---|---|---|
-| 5 · Linguagem | Revisão de todos os textos do sistema (telas, mensagens de erro, WhatsApp e cupom) para o tom profissional e cordial | A fazer |
+| 6 · Reformulação do caixa | Proposta em discussão: página inicial com o saldo de cada caixa, rodapé de Movimentações (entradas, saídas e consolidado), novo cadastro de caixa e fim da contabilidade duplicada | Aguardando escolhas do dono |
 | 3 · Telas e rede | Tela travada ou desatualizada sem aviso com rede ruim; avisos do motoboy e do garçom no Android | A fazer |
 
 ## Pontos para discutir com o gestor

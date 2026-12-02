@@ -8,7 +8,7 @@ const whatsapp = require('./whatsapp');
 const DIA = 86400000;
 const POR_RODADA = 15;
 const montar = (texto, dados) => texto.replace(/\{(\w+)\}/g, (_, k) => dados[k] ?? `{${k}}`);
-const primeiroNome = (nome) => String(nome || '').trim().split(/\s+/)[0] || 'tudo bem';
+const primeiroNome = (nome) => String(nome || '').trim().split(/\s+/)[0] || 'Cliente';
 
 /** Clientes que estão sem pedir há "dias" e não receberam a mensagem dentro do "intervalo" */
 async function candidatos(cfg = loja.obter().config.clientes.reativacao) {

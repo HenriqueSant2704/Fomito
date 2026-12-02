@@ -39,14 +39,14 @@ function desenharConvenios() {
 
   $('[data-secao="convenios"].secao').innerHTML = `
     <div class="kpis">
-      <div class="card kpi"><span class="kpi__rotulo">Conveniados ${icone("pessoas", "ic--sm")}</span><span class="kpi__valor">${ativos.length}</span><span class="variacao">${lista.length - ativos.length ? `${lista.length - ativos.length} desligado(s)` : "com convênio ativo"}</span></div>
+      <div class="card kpi"><span class="kpi__rotulo">Conveniados ${icone("pessoas", "ic--sm")}</span><span class="kpi__valor">${ativos.length}</span><span class="variacao">${lista.length - ativos.length ? `${lista.length - ativos.length} desativado(s)` : "com convênio ativo"}</span></div>
       <div class="card kpi kpi--destaque"><span class="kpi__rotulo">A receber ${icone("conta", "ic--sm")}</span><span class="kpi__valor">${moeda(emAberto)}</span><span class="variacao">somando todos os convênios</span></div>
-      <div class="card kpi"><span class="kpi__rotulo">Perto do limite ${icone("alvo", "ic--sm")}</span><span class="kpi__valor">${passaram}</span><span class="variacao">usaram 90% ou mais</span></div>
+      <div class="card kpi"><span class="kpi__rotulo">Perto do limite ${icone("alvo", "ic--sm")}</span><span class="kpi__valor">${passaram}</span><span class="variacao">utilizaram 90% ou mais do limite</span></div>
     </div>
 
     <div class="card painel-card">
       <div class="painel-card__topo" style="flex-wrap:wrap">
-        <div class="pilha" style="gap:2px"><h3>Clientes com convênio</h3><span class="pequeno suave">Compram agora e pagam no fechamento. Pelo cardápio, confirmam com o CPF.</span></div>
+        <div class="pilha" style="gap:2px"><h3>Clientes com convênio</h3><span class="pequeno suave">Compram agora e pagam no fechamento. No cardápio, a confirmação é feita pelo CPF.</span></div>
         <span class="linha" style="gap:8px;flex-wrap:wrap">
           <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaConvenios" placeholder="Nome, empresa ou telefone" value="${escConv(buscaConvenios)}"></label>
           ${ehAdmin ? `<button class="btn btn--primario btn--sm" data-novo-convenio>${icone("mais", "ic--sm")} Novo convênio</button>` : ""}
@@ -60,18 +60,18 @@ function desenharConvenios() {
             <div class="convenio-card__topo">
               <span class="avatar" style="width:38px;height:38px;font-size:12px">${iniciais(c.nome)}</span>
               <div class="pilha" style="gap:0;flex:1;min-width:0"><span class="forte">${escConv(c.nome)}</span><span class="pequeno suave">${c.empresa ? `${escConv(c.empresa)} · ` : ""}${Fomito.clientes.formatarTelefone(c.telefone)}</span></div>
-              ${c.ativo ? `<span class="tag tag--verde">Ativo</span>` : `<span class="tag tag--cinza">Desligado</span>`}
+              ${c.ativo ? `<span class="tag tag--verde">Ativo</span>` : `<span class="tag tag--cinza">Desativado</span>`}
             </div>
             <div class="entre"><span class="pequeno suave">Em aberto</span><strong class="preco">${moeda(c.devido)}</strong></div>
             ${uso !== null ? `<div class="barra-cat"><div class="entre pequeno"><span class="suave">Limite ${moeda(c.limite)}</span><span class="num">${uso}%</span></div><div class="barra-cat__trilho"><span style="width:${uso}%;${uso >= 90 ? "background:var(--vermelho-escuro)" : ""}"></span></div></div>` : `<span class="pequeno fraco">Sem limite definido</span>`}
-            <span class="pequeno fraco">Fecha todo dia ${c.diaFechamento || 1} · ${c.compras} compra${c.compras === 1 ? "" : "s"}${c.ultimaCompra ? ` · última em ${dataCurta(c.ultimaCompra)}` : ""}</span>
+            <span class="pequeno fraco">Fechamento todo dia ${c.diaFechamento || 1} · ${c.compras} compra${c.compras === 1 ? "" : "s"}${c.ultimaCompra ? ` · última em ${dataCurta(c.ultimaCompra)}` : ""}</span>
             <div class="linha" style="gap:8px;flex-wrap:wrap">
               <button class="btn btn--contorno btn--sm" data-extrato="${c.telefone}">${icone("conta", "ic--sm")} Extrato</button>
-              ${c.devido > 0 ? `<button class="btn btn--primario btn--sm" data-receber-convenio="${c.telefone}">${icone("dinheiro", "ic--sm")} Receber</button>` : ""}
-              ${ehAdmin ? `<button class="btn-icone btn-icone--sm" data-editar-convenio="${c.telefone}" aria-label="Editar convênio" title="Editar">${icone("editar", "ic--sm")}</button>` : ""}
+              ${c.devido > 0 ? `<button class="btn btn--primario btn--sm" data-receber-convenio="${c.telefone}">${icone("dinheiro", "ic--sm")} Receber pagamento</button>` : ""}
+              ${ehAdmin ? `<button class="btn-icone btn-icone--sm" data-editar-convenio="${c.telefone}" aria-label="Editar convênio" title="Editar convênio">${icone("editar", "ic--sm")}</button>` : ""}
             </div>
           </div>`;
-        }).join("") || `<p class="suave" style="padding:12px 0">${lista.length ? "Nenhum convênio nesta busca." : "Nenhum cliente com convênio ainda. Use “Novo convênio” ou ative na ficha do cliente."}</p>`}
+        }).join("") || `<p class="suave" style="padding:12px 0">${lista.length ? "Nenhum convênio nesta busca." : "Nenhum cliente com convênio. Use “Novo convênio” ou ative o convênio na ficha do cliente."}</p>`}
       </div>
     </div>`;
 }
@@ -88,7 +88,7 @@ async function janelaConvenio(telefone) {
       ${telefone ? "" : `
       <div class="form-grade">
         <div class="campo"><label for="cvTel">Celular</label><input class="input" id="cvTel" inputmode="tel" placeholder="(11) 90000-0000"></div>
-        <div class="campo"><label for="cvNome">Nome</label><input class="input" id="cvNome" maxlength="80" placeholder="Se ainda não tem cadastro"></div>
+        <div class="campo"><label for="cvNome">Nome</label><input class="input" id="cvNome" maxlength="80" placeholder="Caso ainda não tenha cadastro"></div>
       </div>`}
       <div class="form-grade">
         <div class="campo"><label for="cvCpf">CPF ou CNPJ</label><input class="input" id="cvCpf" inputmode="numeric" data-mascara="documento" maxlength="18" value="${!atual && cliente?.cpf ? Fomito.mascaraCpf(cliente.cpf) : ""}" placeholder="${atual ? `Atual: ${atual.cpfFinal}` : "CPF da pessoa ou CNPJ da empresa"}"><span class="pequeno fraco">O cliente digita este número no cardápio para confirmar.</span></div>
@@ -111,8 +111,8 @@ async function janelaConvenio(telefone) {
     const tel = telefone || Fomito.clientes.soDigitos($("#cvTel", camada).value);
     const ativo = atual ? $("#cvAtivo", camada).checked : true;
     const cpf = $("#cvCpf", camada).value.replace(/\D/g, "");
-    if (!Fomito.clientes.telefoneValido(tel)) return erro("Digite o celular com DDD.");
-    if (ativo && cpf.length !== 11 && cpf.length !== 14 && !(atual && !cpf)) return erro("Digite o CPF (11 números) ou o CNPJ (14 números).");
+    if (!Fomito.clientes.telefoneValido(tel)) return erro("Informe o celular com DDD.");
+    if (ativo && cpf.length !== 11 && cpf.length !== 14 && !(atual && !cpf)) return erro("Informe o CPF (11 dígitos) ou o CNPJ (14 dígitos).");
     try {
       await Fomito.api("PUT", `/convenios/${tel}`, {
         ativo, cpf: cpf || undefined, nome: $("#cvNome", camada)?.value || "",
@@ -121,7 +121,7 @@ async function janelaConvenio(telefone) {
       });
     } catch (err) { return erro(err.message); }
     camada.remove();
-    toast(ativo ? "Convênio salvo" : "Convênio desligado", "check");
+    toast(ativo ? "Convênio salvo" : "Convênio desativado", "check");
     await Fomito.sincronizar().catch(() => {});
     carregarConvenios();
   });
@@ -140,7 +140,7 @@ function textoExtrato(x, mes) {
     Fomito.config.ler().marca.nome,
     linha,
     `${x.nome}${x.empresa ? ` · ${x.empresa}` : ""}`,
-    mes ? `Período: ${nomeMes(mes)}` : "Período: tudo",
+    mes ? `Período: ${nomeMes(mes)}` : "Período: completo",
     linha,
     ...compras.map((c) => col(`${dataCurta(c.em)} ${c.descricao}`, v(c.valor))),
     ...(compras.length ? [] : ["Sem compras no período"]),
@@ -168,7 +168,7 @@ async function abrirExtrato(telefone) {
     camada.innerHTML = `
       <div class="folha folha--lado">
         <div class="folha__topo">
-          <div class="linha" style="gap:12px"><span class="avatar">${iniciais(x.nome)}</span><div class="pilha" style="gap:0"><h2>${escConv(x.nome)}</h2><span class="pequeno suave">${x.empresa ? `${escConv(x.empresa)} · ` : ""}fecha todo dia ${x.diaFechamento || 1}</span></div></div>
+          <div class="linha" style="gap:12px"><span class="avatar">${iniciais(x.nome)}</span><div class="pilha" style="gap:0"><h2>${escConv(x.nome)}</h2><span class="pequeno suave">${x.empresa ? `${escConv(x.empresa)} · ` : ""}fechamento todo dia ${x.diaFechamento || 1}</span></div></div>
           <button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button>
         </div>
         <div class="mini-kpis">
@@ -183,14 +183,14 @@ async function abrirExtrato(telefone) {
             ${compras.map((c) => `
               <div class="extrato-linha">
                 <div class="pilha" style="gap:1px;min-width:0"><span class="forte">${escConv(c.descricao)}</span><span class="pequeno fraco">${dataCurta(c.em)} · ${escConv(c.itens.slice(0, 3).join(", "))}${c.itens.length > 3 ? "..." : ""}</span></div>
-                <span class="linha" style="gap:6px"><span class="num forte">${moeda(c.valor)}</span>${ehAdmin && c.tipo === "pedido" ? `<button class="btn-icone btn-icone--sm btn-icone--perigo" data-estornar="${c.num}" title="Tirar do convênio" aria-label="Tirar o pedido #${c.num} do convênio">${icone("lixo", "ic--sm")}</button>` : ""}</span>
+                <span class="linha" style="gap:6px"><span class="num forte">${moeda(c.valor)}</span>${ehAdmin && c.tipo === "pedido" ? `<button class="btn-icone btn-icone--sm btn-icone--perigo" data-estornar="${c.num}" title="Remover do convênio" aria-label="Remover o pedido #${c.num} do convênio">${icone("lixo", "ic--sm")}</button>` : ""}</span>
               </div>`).join("") || `<p class="pequeno fraco">Nenhuma compra neste mês.</p>`}
           </div>
         </div>
         ${pagos.length ? `
         <div class="ficha-bloco">
           <span class="rotulo">Pagamentos recebidos</span>
-          ${pagos.map((p) => `<div class="extrato-linha extrato-linha--pago"><div class="pilha" style="gap:1px;min-width:0"><span class="forte">${Fomito.caixa.FORMAS_TODAS[p.forma] || p.forma}</span>${p.recebido ? `<span class="pequeno suave">Entregou ${moeda(p.recebido)} · troco ${moeda(p.troco || 0)}</span>` : ""}<span class="pequeno fraco">${dataCurta(p.em)} · recebido por ${escConv(p.por || "-")}${p.obs ? ` · ${escConv(p.obs)}` : ""}</span>${p.desconto ? `<span class="pequeno texto-desconto">Desconto de ${moeda(p.desconto)} para quitar · “${escConv(p.motivoDesconto)}”</span>` : ""}${p.comprovanteEm ? `<span class="pequeno ok-texto">${icone("check", "ic--sm")} Comprovante enviado no WhatsApp</span>` : ""}</div><span class="linha" style="gap:6px;flex-shrink:0"><span class="pilha" style="gap:0;align-items:flex-end"><span class="num forte" style="white-space:nowrap">− ${moeda(p.valor)}</span>${p.desconto ? `<span class="pequeno num texto-desconto" style="white-space:nowrap">− ${moeda(p.desconto)} desc.</span>` : ""}</span><button class="btn-icone btn-icone--sm" data-comprovante="${p.id}" title="${p.comprovanteEm ? "Reenviar" : "Enviar"} o comprovante no WhatsApp" aria-label="${p.comprovanteEm ? "Reenviar" : "Enviar"} o comprovante deste pagamento no WhatsApp">${icone("whatsapp", "ic--sm")}</button></span></div>`).join("")}
+          ${pagos.map((p) => `<div class="extrato-linha extrato-linha--pago"><div class="pilha" style="gap:1px;min-width:0"><span class="forte">${Fomito.caixa.FORMAS_TODAS[p.forma] || p.forma}</span>${p.recebido ? `<span class="pequeno suave">Valor entregue ${moeda(p.recebido)} · troco ${moeda(p.troco || 0)}</span>` : ""}<span class="pequeno fraco">${dataCurta(p.em)} · recebido por ${escConv(p.por || "-")}${p.obs ? ` · ${escConv(p.obs)}` : ""}</span>${p.desconto ? `<span class="pequeno texto-desconto">Desconto de ${moeda(p.desconto)} para quitar · “${escConv(p.motivoDesconto)}”</span>` : ""}${p.comprovanteEm ? `<span class="pequeno ok-texto">${icone("check", "ic--sm")} Comprovante enviado no WhatsApp</span>` : ""}</div><span class="linha" style="gap:6px;flex-shrink:0"><span class="pilha" style="gap:0;align-items:flex-end"><span class="num forte" style="white-space:nowrap">− ${moeda(p.valor)}</span>${p.desconto ? `<span class="pequeno num texto-desconto" style="white-space:nowrap">− ${moeda(p.desconto)} desconto</span>` : ""}</span><button class="btn-icone btn-icone--sm" data-comprovante="${p.id}" title="${p.comprovanteEm ? "Reenviar" : "Enviar"} o comprovante no WhatsApp" aria-label="${p.comprovanteEm ? "Reenviar" : "Enviar"} o comprovante deste pagamento no WhatsApp">${icone("whatsapp", "ic--sm")}</button></span></div>`).join("")}
         </div>` : ""}
         <div class="linha" style="gap:8px;flex-wrap:wrap;margin-top:auto">
           <button class="btn btn--contorno btn--sm" data-imprimir-extrato>${icone("impressora", "ic--sm")} Imprimir</button>
@@ -240,17 +240,17 @@ async function abrirExtrato(telefone) {
     const est = e.target.closest("[data-estornar]");
     if (est) {
       const r = await Fomito.dialogo({
-        titulo: `Tirar o pedido #${est.dataset.estornar} do convênio?`,
-        texto: "O pedido fica cancelado e sai do que o cliente deve. Use para pedido de teste ou lançado errado. Fica registrado com o seu nome.",
+        titulo: `Remover o pedido #${est.dataset.estornar} do convênio?`,
+        texto: "O pedido será cancelado e removido do saldo devedor do cliente. Use para pedidos de teste ou lançados incorretamente. A ação fica registrada com o seu nome.",
         campos: [{ id: "motivo", rotulo: "Motivo", obrigatorio: true, max: 200, placeholder: "Ex.: pedido de teste" }],
-        confirmar: "Tirar do convênio", perigo: true,
+        confirmar: "Remover do convênio", perigo: true,
       });
       if (!r) return;
       try {
         const novo = await Fomito.api("POST", `/convenios/${x.telefone}/estornar`, { num: Number(est.dataset.estornar), motivo: r.motivo });
         Object.assign(x, { compras: novo.compras, pagos: novo.pagos, devido: novo.devido });
         desenhar();
-        toast(`Pedido #${novo.num} tirado do convênio`, "lixo");
+        toast(`Pedido #${novo.num} removido do convênio`, "lixo");
         carregarConvenios();
       } catch (err) { toast(err.message, "info"); }
     }
@@ -264,7 +264,7 @@ async function janelaReceberConvenio(telefone, extrato) {
   /* Mesma janela de pagamento do balcão: no dinheiro, valor recebido obrigatório e troco calculado */
   const r = await janelaPagamento({
     titulo: `Receber de ${x.nome}`,
-    subtitulo: "O valor entra no caixa escolhido e baixa a conta do convênio.",
+    subtitulo: "O valor entra no caixa selecionado e abate o saldo do convênio.",
     total: x.devido, rotuloTotal: "Em aberto no convênio",
     forma: "pix", valorEditavel: true, observacao: true, botao: "Receber pagamento",
     descontoConvenio: Fomito.ajusteValor.permitido(), // pagou menos: em aberto ou, só o administrador, dar de desconto (item 20)
@@ -272,9 +272,9 @@ async function janelaReceberConvenio(telefone, extrato) {
   if (!r) return;
   try {
     const feito = await Fomito.api("POST", `/convenios/${telefone}/receber`, { valor: r.valor, forma: r.forma, recebido: r.recebido ?? undefined, caixa: r.caixa, obs: r.obs, desconto: r.desconto ? { motivo: r.desconto.motivo } : undefined });
-    toast(`${moeda(r.valor)} recebido${feito.desconto ? ` · desconto ${moeda(feito.desconto)}` : ""}${feito.troco ? ` · troco ${moeda(feito.troco)}` : ""}. ${feito.devido > 0 ? `Ainda em aberto: ${moeda(feito.devido)}` : "Convênio quitado!"}`, "check");
+    toast(`${moeda(r.valor)} recebido${feito.desconto ? ` · desconto ${moeda(feito.desconto)}` : ""}${feito.troco ? ` · troco ${moeda(feito.troco)}` : ""}. ${feito.devido > 0 ? `Ainda em aberto: ${moeda(feito.devido)}` : "Convênio quitado."}`, "check");
     /* O comprovante vai sozinho no WhatsApp do cliente; desligado ou sem conexão, avisa que dá para mandar pelo extrato */
-    setTimeout(() => toast(feito.comprovante === "enviando" ? `Comprovante indo no WhatsApp de ${x.nome}` : "Comprovante não enviado (WhatsApp desligado). Dá para mandar pelo extrato.", feito.comprovante === "enviando" ? "whatsapp" : "info"), 600);
+    setTimeout(() => toast(feito.comprovante === "enviando" ? `Comprovante em envio pelo WhatsApp para ${x.nome}` : "Comprovante não enviado (WhatsApp desativado). É possível enviá-lo pelo extrato.", feito.comprovante === "enviando" ? "whatsapp" : "info"), 600);
     await Fomito.sincronizar().catch(() => {});
     carregarConvenios();
   } catch (err) { toast(err.message, "info"); }

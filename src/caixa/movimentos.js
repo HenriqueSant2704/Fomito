@@ -59,7 +59,7 @@ async function saldoDinheiro(c, caixa) {
 const ehAdmin = (u) => u?.perfil === 'admin';
 function podeVer(u, conta) {
   if (ehAdmin(u)) return;
-  if (!(u?.perfil === 'atendente' && conta.atendente)) falhar(403, `Seu acesso não mexe no caixa ${conta.nome}.`);
+  if (!(u?.perfil === 'atendente' && conta.atendente)) falhar(403, `Seu acesso não permite movimentar o caixa ${conta.nome}.`);
 }
 
 async function travarCaixa(c, id) {
@@ -147,7 +147,7 @@ async function porChave(chave) {
 async function lancarManual(corpo, usuario) {
   const por = usuario?.nome || 'Equipe';
   const direcao = corpo.direcao;
-  if (!['entrada', 'saida'].includes(direcao)) falhar(400, 'Diga se é entrada ou saída.');
+  if (!['entrada', 'saida'].includes(direcao)) falhar(400, 'Informe se é entrada ou saída.');
   const valor = centavos(corpo.valor);
   if (!(valor > 0)) falhar(400, 'Informe o valor.');
   if (valor > 100000000) falhar(400, 'Valor alto demais para um lançamento.');
@@ -156,7 +156,7 @@ async function lancarManual(corpo, usuario) {
   const hoje = dia();
   let data = corpo.data || hoje;
   if (!diaValido(data)) falhar(400, 'Data inválida.');
-  if (data > hoje) falhar(400, 'Não dá para lançar com data no futuro.');
+  if (data > hoje) falhar(400, 'Não é possível lançar com data no futuro.');
   const chave = texto(corpo.chave, 80) || null;
   if (chave) { const ja = await porChave(chave); if (ja) return ja; }
   const comprovantes = anexos().lerLista(corpo.anexos);
@@ -201,8 +201,8 @@ async function podeMexer(c, usuario, conta, m) {
   if (ehAdmin(usuario)) return;
   if (conta.controla_sessao) {
     const aberta = await sessaoAberta(c, conta.id);
-    if (!aberta || m.sessao !== aberta) falhar(403, 'Esse caixa já foi fechado: só o administrador mexe nesse lançamento.');
-  } else if (m.data !== dia()) falhar(403, 'Lançamento de outro dia: só o administrador mexe nele.');
+    if (!aberta || m.sessao !== aberta) falhar(403, 'Este caixa já foi fechado: só o administrador pode alterar este lançamento.');
+  } else if (m.data !== dia()) falhar(403, 'Lançamento de outro dia: só o administrador pode alterá-lo.');
 }
 
 /** Edita o que não muda o saldo: descrição e categoria. Valor, forma ou caixa: cancela e lança de novo. */
@@ -211,7 +211,7 @@ async function editar(id, corpo, usuario) {
   return db.tx(async (c) => {
     const { conta, m } = await travarMovimento(c, id);
     if (m.status === 'cancelado') falhar(409, 'Esse lançamento foi cancelado.');
-    if (m.origem !== 'manual') falhar(409, 'Só lançamentos manuais se editam.');
+    if (m.origem !== 'manual') falhar(409, 'Só lançamentos manuais podem ser editados.');
     await travas.exigirAberto(c, m.data);
     await podeMexer(c, usuario, conta, m);
     const descricao = corpo.descricao === undefined ? m.descricao : texto(corpo.descricao, 200);
@@ -230,7 +230,7 @@ async function editar(id, corpo, usuario) {
 async function cancelar(id, corpo, usuario) {
   const por = usuario?.nome || 'Equipe';
   const motivo = texto(corpo?.motivo, 200);
-  if (!motivo) falhar(400, 'Escreva o motivo do cancelamento.');
+  if (!motivo) falhar(400, 'Informe o motivo do cancelamento.');
   return db.tx(async (c) => {
     const { conta, m } = await travarMovimento(c, id);
     if (m.status === 'cancelado') falhar(409, 'Esse lançamento já foi cancelado.');
@@ -280,7 +280,7 @@ const lista = (v) => String(v ?? '').split(',').map((x) => x.trim()).filter(Bool
 async function listar(q, usuario, { limite = 1000 } = {}) {
   const visiveis = await caixasVisiveis(usuario);
   const pedidos = lista(q.caixas).map(Number).filter(Number.isInteger);
-  if (pedidos.some((id) => !visiveis.includes(id))) falhar(403, 'Seu acesso não vê um dos caixas escolhidos.');
+  if (pedidos.some((id) => !visiveis.includes(id))) falhar(403, 'Seu acesso não permite ver um dos caixas escolhidos.');
   const caixas = pedidos.length ? pedidos : visiveis;
   const todos = !pedidos.length || visiveis.every((id) => pedidos.includes(id));
   const umCaixa = caixas.length === 1;

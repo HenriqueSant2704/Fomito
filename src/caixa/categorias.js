@@ -71,13 +71,13 @@ async function porCodigo(c, codigo) {
 async function salvar(id, corpo, por) {
   const nome = texto(corpo.nome, 60);
   const grupo = texto(corpo.grupo, 40);
-  if (!nome) falhar(400, 'Escreva o nome da categoria.');
-  if (!grupo) falhar(400, 'Escolha ou escreva o grupo.');
+  if (!nome) falhar(400, 'Informe o nome da categoria.');
+  if (!grupo) falhar(400, 'Escolha ou informe o grupo.');
   return db.tx(async (c) => {
     try {
       if (id == null) {
         const direcao = corpo.direcao;
-        if (!['entrada', 'saida'].includes(direcao)) falhar(400, 'Diga se a categoria é de entrada ou de saída.');
+        if (!['entrada', 'saida'].includes(direcao)) falhar(400, 'Informe se a categoria é de entrada ou de saída.');
         const { rows: [k] } = await c.query(
           `INSERT INTO caixa_categorias (grupo, nome, direcao, ordem)
            VALUES ($1, $2, $3, (SELECT COALESCE(max(ordem), 0) + 1 FROM caixa_categorias WHERE direcao = $3 AND NOT travada)) RETURNING *`,
@@ -89,7 +89,7 @@ async function salvar(id, corpo, por) {
       if (!antes) falhar(404, 'Categoria não encontrada.');
       if (antes.travada) falhar(409, 'Essa categoria é do sistema e não se edita.');
       const ativo = corpo.ativo === undefined ? antes.ativo : corpo.ativo === true;
-      if (!ativo && antes.codigo) falhar(409, 'O sistema usa essa categoria nas vendas: dá para renomear, mas não desativar.');
+      if (!ativo && antes.codigo) falhar(409, 'O sistema usa esta categoria nas vendas: é possível renomear, mas não desativar.');
       const { rows: [k] } = await c.query('UPDATE caixa_categorias SET nome = $2, grupo = $3, ativo = $4 WHERE id = $1 RETURNING *', [antes.id, nome, grupo, ativo]);
       await auditar(c, { por, acao: 'editar', alvo: 'categoria', alvoId: k.id, antes: daLinha(antes), depois: daLinha(k) });
       return daLinha(k);

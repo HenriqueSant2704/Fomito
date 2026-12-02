@@ -72,8 +72,8 @@ test('código no WhatsApp do cliente', { skip: pular }, async (t) => {
     assert.equal(codigo.length, 6);
     assert.equal(enviadas.at(-1).numero, TEL);
     const errado = codigo === '000000' ? '000001' : '000000';
-    await assert.rejects(() => s.definirSenhaComCodigo({ telefone: TEL, codigo: errado, senha: 'nova123' }), /Código errado/);
-    await assert.rejects(() => s.definirSenhaComCodigo({ telefone: TEL, codigo: codigo.slice(0, 4), senha: 'nova123' }), /Código errado/);
+    await assert.rejects(() => s.definirSenhaComCodigo({ telefone: TEL, codigo: errado, senha: 'nova123' }), /Código incorreto/);
+    await assert.rejects(() => s.definirSenhaComCodigo({ telefone: TEL, codigo: codigo.slice(0, 4), senha: 'nova123' }), /Código incorreto/);
     const cli = await s.definirSenhaComCodigo({ telefone: TEL, codigo, senha: 'nova123' });
     assert.ok(cli.senha_hash);
   });
@@ -97,6 +97,6 @@ test('código no WhatsApp do cliente', { skip: pular }, async (t) => {
     for (const f of formatos) assert.equal((await pedir(f)).status, 404, f);
     const barrado = await pedir('11 93333-2222');
     assert.equal(barrado.status, 429);
-    assert.match((await barrado.json()).error, /Muitas tentativas/);
+    assert.match((await barrado.json()).error, /Limite de tentativas/);
   });
 });

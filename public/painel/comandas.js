@@ -29,7 +29,7 @@ function cardRodada({ c, r, i }) {
       <div class="entre pedido__cliente"><span class="forte">${cmd.esc(c.nome || "Comanda")}</span>${seloTipo("local")}</div>
       <span class="quem-pediu pequeno">${icone(r.por === "qr" ? "grade" : "usuario", "ic--sm")}<span>${r.por === "qr" ? `Pedido de <b>${cmd.esc(r.nome || "cliente")}</b> pelo QR da mesa` : `Lançado por <b>${cmd.esc(r.quem || "garçom")}</b>`}</span></span>
       <div class="pedido__itens">${r.itens.map((it) => `<div class="pedido__item"><span class="pedido__item-nome"><b class="num">${it.qtd}×</b> ${cmd.esc(it.nome || Fomito.produto(it.id).nome)}</span>${Fomito.ajustesItemHtml(it)}</div>`).join("")}</div>
-      <div class="pedido__pag">${icone("mesa", "ic--sm")}<span>Comanda aberta: ${moeda(cmd.total(c))} até agora${c.pediuConta ? "<br><b>Pediu a conta</b>" : ""}</span></div>
+      <div class="pedido__pag">${icone("mesa", "ic--sm")}<span>Comanda aberta: ${moeda(cmd.total(c))} até o momento${c.pediuConta ? "<br><b>Conta solicitada</b>" : ""}</span></div>
       ${r.status === "pronto" ? `<div class="pedido__situacao pedido__situacao--pronto">${icone("relogio", "ic--sm")}<span>Aguardando o garçom servir</span></div>` : ""}
       <div class="entre"><span class="preco">${moeda(cmd.totalRodada(r))}</span>
         <span class="linha" style="gap:6px">
@@ -100,7 +100,7 @@ document.addEventListener("click", async (e) => {
     versaoComandasPainel = JSON.stringify(Fomito.comandas.abertas());
     /* Aceitou a rodada: sai a notinha para a cozinha (como no pedido de entrega) */
     if (novo === "preparo" && Fomito.config.ler().impressao.aoAceitar) return mostrarCupomComanda(mesa, i, true);
-    if (novo === "pronto") return toast(`${Fomito.comandas.mesaTexto(mesa)} pronta. O garçom foi avisado para servir.`, "sino");
+    if (novo === "pronto") return toast(`${Fomito.comandas.mesaTexto(mesa)}: pedido pronto. O garçom foi avisado para servir.`, "sino");
     return toast(`${Fomito.comandas.mesaTexto(mesa)}: ${i + 1}º pedido ${Fomito.comandas.STATUS[novo].nome.toLowerCase()}`, Fomito.comandas.STATUS[novo].icone);
   }
   /* Comandas: toque na mesa abre a comanda ali mesmo (lançar itens e fechar conta) */
@@ -146,7 +146,7 @@ function abrirRodada(mesa, i) {
         <span class="rotulo">Comanda</span>
         <span class="forte">${esc(c.nome || "Sem nome")}</span>
         ${c.telefone ? `<span class="linha pequeno suave" style="gap:8px">${icone("telefone", "ic--sm")}${Fomito.mascaraTelefone(c.telefone)}</span>` : ""}
-        <span class="pequeno suave">${r.por === "qr" ? `Pedido de <b>${esc(r.nome || "cliente")}</b> pelo QR Code da mesa` : `Lançado por ${esc(r.quem || "garçom")}`} · ${c.rodadas.length} ${c.rodadas.length > 1 ? "pedidos" : "pedido"} na mesa · conta até agora ${moeda(cmd.total(c))}</span>
+        <span class="pequeno suave">${r.por === "qr" ? `Pedido de <b>${esc(r.nome || "cliente")}</b> pelo QR Code da mesa` : `Lançado por ${esc(r.quem || "garçom")}`} · ${c.rodadas.length} ${c.rodadas.length > 1 ? "pedidos" : "pedido"} na mesa · conta até o momento ${moeda(cmd.total(c))}</span>
       </div>
       <div class="ficha-bloco">
         <span class="rotulo">Itens</span>
@@ -179,7 +179,7 @@ function abrirRodada(mesa, i) {
         <button class="btn btn--contorno" data-fechar data-cancelar-rodada="${mesa},${i}" style="color:var(--vermelho-escuro)">Cancelar</button>
         ${acao ? `<button class="btn btn--primario" data-fechar data-rodada="${mesa},${i}" style="flex:1">${acao}</button>` : ""}
       </div>
-      <button class="btn btn--secundario btn--bloco" data-fechar data-ver-mesa="${mesa}">${icone("mesa", "ic--sm")} Abrir a mesa (tirar um item, lançar, fechar conta)</button>
+      <button class="btn btn--secundario btn--bloco" data-fechar data-ver-mesa="${mesa}">${icone("mesa", "ic--sm")} Abrir a mesa (retirar item, lançar itens, fechar conta)</button>
     </div>`;
   document.body.appendChild(camada);
   const fechar = () => { camada.remove(); document.removeEventListener("keydown", tecla); };
@@ -214,8 +214,8 @@ function renderComandas() {
   $('[data-secao="comandas"].secao').innerHTML = `
     <div class="kpis">
       <div class="card kpi"><div class="kpi__rotulo">Mesas ocupadas${icone("mesa")}</div><div class="kpi__valor">${abertas.length} de ${cmd.totalMesas()}</div>
-        <div class="qtd-mesas"><span class="pequeno suave">Mesas no salão</span><div class="qtd"><button data-mesas="-1" aria-label="Menos mesas">${icone("menos", "ic--sm")}</button><span>${cmd.totalMesas()}</span><button data-mesas="1" aria-label="Mais mesas">${icone("mais", "ic--sm")}</button></div></div></div>
-      <div class="card kpi"><div class="kpi__rotulo">Pediram a conta${icone("conta")}</div><div class="kpi__valor">${conta}</div></div>
+        <div class="qtd-mesas"><span class="pequeno suave">Mesas no salão</span><div class="qtd"><button data-mesas="-1" aria-label="Remover uma mesa">${icone("menos", "ic--sm")}</button><span>${cmd.totalMesas()}</span><button data-mesas="1" aria-label="Adicionar uma mesa">${icone("mais", "ic--sm")}</button></div></div></div>
+      <div class="card kpi"><div class="kpi__rotulo">Contas solicitadas${icone("conta")}</div><div class="kpi__valor">${conta}</div></div>
       <div class="card kpi"><div class="kpi__rotulo">Em aberto no salão${icone("moeda")}</div><div class="kpi__valor">${moeda(emAberto)}</div></div>
       <div class="card kpi"><div class="kpi__rotulo">Fechadas hoje${icone("check")}</div><div class="kpi__valor">${moeda(fechadas.reduce((s, f) => s + f.total, 0))}</div></div>
     </div>
@@ -229,14 +229,14 @@ function renderComandas() {
             <div class="entre"><span class="pequeno fraco">Mesa</span><span class="tag tag--${cor[s]}">${texto[s]}</span></div>
             <strong>${String(i + 1).padStart(2, "0")}</strong>
             <span class="preco pequeno">${c ? moeda(cmd.total(c)) : "—"}</span>
-            ${c?.rodadas.some((r) => r.por === "qr") ? `<span class="pequeno fraco linha" style="gap:4px">${icone("grade", "ic--sm")}Pediu pelo QR</span>` : ""}
+            ${c?.rodadas.some((r) => r.por === "qr") ? `<span class="pequeno fraco linha" style="gap:4px">${icone("grade", "ic--sm")}Pedido pelo QR</span>` : ""}
           </button>`;
       }).join("")}
     </div>
 
     <div class="duas-colunas">
       <div class="card painel-card">
-        <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Comandas fechadas hoje</h3><span class="pequeno suave">Quando o garçom fecha a conta, a comanda vira um pedido antigo.</span></div></div>
+        <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Comandas fechadas hoje</h3><span class="pequeno suave">Quando o garçom fecha a conta, a comanda passa para o histórico.</span></div></div>
         <div class="tabela-rolagem">
           <table class="tabela">
             <thead><tr><th>Nº</th><th>Mesa</th><th>Período</th><th>Itens</th><th>Pagamento</th><th class="dir">Total</th></tr></thead>
@@ -256,12 +256,12 @@ function renderComandas() {
       </div>
 
       <div class="card painel-card">
-        <div class="pilha" style="gap:2px"><h3>QR Code das mesas</h3><span class="pequeno suave">Cada mesa tem o seu. Ao ler, o cardápio já abre com o número da mesa e o pedido vai para a comanda dela.</span></div>
+        <div class="pilha" style="gap:2px"><h3>QR Code das mesas</h3><span class="pequeno suave">Cada mesa possui um QR Code próprio. Ao ler o código, o cardápio abre com o número da mesa e o pedido é registrado na comanda correspondente.</span></div>
         ${blocoQrMesa()}
       </div>
     </div>
 
-    <p class="pequeno fraco">Toque numa mesa para ver os pedidos, lançar itens ou fechar a conta (ex.: o cliente veio pagar no caixa).</p>`;
+    <p class="pequeno fraco">Toque em uma mesa para ver os pedidos, lançar itens ou fechar a conta (por exemplo, quando o cliente paga no caixa).</p>`;
 }
 
 /* QR Code de verdade de cada mesa: leva um código difícil de adivinhar (?m=abc123),
@@ -275,7 +275,7 @@ function blocoQrMesa() {
   const endereco = `${location.origin}/?m=${m.codigo}`;
   return `
     <div class="qr-mesa">
-      <div class="qr-mesa__cartao"><img src="/api/mesas/${m.numero}/qr.svg" width="132" height="132" alt="QR Code da ${Fomito.comandas.mesaTexto(m.numero)}"><b>${Fomito.comandas.mesaTexto(m.numero)}</b><span>Aponte a câmera e peça por aqui</span></div>
+      <div class="qr-mesa__cartao"><img src="/api/mesas/${m.numero}/qr.svg" width="132" height="132" alt="QR Code da ${Fomito.comandas.mesaTexto(m.numero)}"><b>${Fomito.comandas.mesaTexto(m.numero)}</b><span>Aponte a câmera para fazer o pedido</span></div>
       <div class="pilha" style="gap:8px">
         <select class="input" id="qrMesa" aria-label="Escolher a mesa">${mesas.map((x) => `<option value="${x.numero}" ${x.numero === m.numero ? "selected" : ""}>${Fomito.comandas.mesaTexto(x.numero)}</option>`).join("")}</select>
         <code class="qr-mesa__link">${endereco}</code>
@@ -291,7 +291,7 @@ document.addEventListener("click", async (e) => {
   const novo = Fomito.comandas.totalMesas() + Number(b.dataset.mesas);
   if (novo < 1) return;
   const ocupada = Fomito.comandas.abertas().find((c) => c.mesa > novo);
-  if (ocupada) return toast(`A ${Fomito.comandas.mesaTexto(ocupada.mesa)} está com comanda aberta: feche antes de tirar a mesa.`, "info");
+  if (ocupada) return toast(`A ${Fomito.comandas.mesaTexto(ocupada.mesa)} está com a comanda aberta. Feche a comanda antes de remover a mesa.`, "info");
   await Fomito.acao("POST", "/loja/mesas", { mesas: novo });
   renderComandas();
   toast(`Salão com ${novo} mesas`, "mesa");
@@ -352,7 +352,7 @@ function abrirComandaFechada(numero, comanda, movimentosDoDia) {
       </div>
       ${(f.cancelamentos || []).length ? `
       <div class="detalhe-bloco">
-        <span class="rotulo">Tirados da conta</span>
+        <span class="rotulo">Itens retirados da conta</span>
         ${f.cancelamentos.map((x) => `<div class="entre pequeno"><span><s>${x.item.qtd}× ${nomeItem(x.item)}</s><br><span class="fraco">${x.por} às ${cmd.hora(x.em)} · ${String(x.motivo).replace(/</g, "&lt;")}</span></span><span class="num fraco">− ${moeda(valorItem(x.item))}</span></div>`).join("")}
       </div>` : ""}
 
@@ -360,7 +360,7 @@ function abrirComandaFechada(numero, comanda, movimentosDoDia) {
         <div class="entre"><span class="rotulo">Pagamento</span><span class="tag tag--roxo">${divisao > 1 ? `Dividida em ${divisao} pessoas` : "Sem divisão"}</span></div>
         ${pagamentos.map((p, i) => `
           <div class="entre pequeno">
-            <span>${pagamentos.length > 1 ? `Pessoa ${i + 1} · ` : ""}<b>${nomeForma[p.forma] || p.forma}</b>${p.forma === "dinheiro" && p.recebido ? `<br><span class="fraco">Deu ${moeda(p.recebido)} · troco ${moeda(p.troco || 0)}</span>` : ""}</span>
+            <span>${pagamentos.length > 1 ? `Pessoa ${i + 1} · ` : ""}<b>${nomeForma[p.forma] || p.forma}</b>${p.forma === "dinheiro" && p.recebido ? `<br><span class="fraco">Recebido ${moeda(p.recebido)} · troco ${moeda(p.troco || 0)}</span>` : ""}</span>
             <span class="num">${moeda(p.valor)}</span>
           </div>`).join("") || `<span class="pequeno suave">Nenhum pagamento registrado.</span>`}
       </div>
@@ -415,7 +415,7 @@ const verificarMudancasPainel = () => {
   const rodadas = (lista) => lista.reduce((s, c) => s + c.rodadas.length, 0);
   if (rodadas(Fomito.comandas.abertas()) > rodadas(JSON.parse(versaoComandasPainel))) {
     alertas.tocarAlerta();
-    toast("Pedido novo de uma mesa (QR Code)", "mesa");
+    toast("Novo pedido de mesa (QR Code)", "mesa");
   }
   /* Pedido novo do cardápio, ou o motoboy saiu / entregou */
   const antes = Object.fromEntries(JSON.parse(versaoPedidosPainel).map(([num, status]) => [num, status]));

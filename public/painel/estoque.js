@@ -81,15 +81,15 @@ function situacaoFicha(p) {
   return ficha.every((l) => l.item && l.qtd > 0 && estItem(l.item)) ? "completa" : "incompleta";
 }
 const SELO_SITUACAO = {
-  acabou: `<span class="tag tag--vermelho">Acabou</span>`,
+  acabou: `<span class="tag tag--vermelho">Esgotado</span>`,
   baixo: `<span class="tag tag--amarelo">Repor</span>`,
-  novo: `<span class="tag">Sem estoque lançado</span>`,
+  novo: `<span class="tag">Sem estoque registrado</span>`,
   ok: "",
 };
 const TIPOS_MOV_ESTOQUE = {
-  compra: ["Compra", "verde"], baixa: ["Pedido", "cinza"], devolucao: ["Voltou", "laranja"], venda: ["Venda rápida", "cinza"],
+  compra: ["Compra", "verde"], baixa: ["Pedido", "cinza"], devolucao: ["Devolução", "laranja"], venda: ["Venda rápida", "cinza"],
   contagem: ["Contagem", "amarelo"], perda: ["Perda", "vermelho"], entrada: ["Entrada", "verde"], saida: ["Saída manual", "laranja"],
-  retirada: ["Retirada do dia", "laranja"], sobra: ["Sobra voltou", "verde"],
+  retirada: ["Retirada do dia", "laranja"], sobra: ["Retorno de sobra", "verde"],
 };
 /* Data do dia no fuso de quem usa (toISOString é UTC: à noite já virava o dia seguinte) */
 const diaISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -135,28 +135,28 @@ function abaItens() {
   const valor = todos.reduce((s, i) => s + Math.max(0, i.atual) * i.custo, 0);
   const produtos = dados.produtos.filter((p) => !p.arquivado);
   const completas = produtos.filter((p) => situacaoFicha(p) === "completa").length;
-  const filtros = [["todos", "Todos", todos.length], ["ingrediente", "Ingredientes", todos.filter((i) => i.tipo === "ingrediente").length], ["revenda", "Revenda", todos.filter((i) => i.tipo === "revenda").length], ["uso", "Uso na cozinha", todos.filter((i) => i.tipo === "uso").length], ["repor", "Precisa repor", repor]];
+  const filtros = [["todos", "Todos", todos.length], ["ingrediente", "Ingredientes", todos.filter((i) => i.tipo === "ingrediente").length], ["revenda", "Revenda", todos.filter((i) => i.tipo === "revenda").length], ["uso", "Uso na cozinha", todos.filter((i) => i.tipo === "uso").length], ["repor", "A repor", repor]];
   return `
     <div class="kpis">
       <div class="card kpi"><span class="kpi__rotulo">Itens no estoque ${icone("estoque", "ic--sm")}</span><span class="kpi__valor">${todos.length}</span><span class="variacao">ingredientes e produtos de revenda</span></div>
-      <div class="card kpi ${repor ? "kpi--alerta" : ""}"><span class="kpi__rotulo">Precisa repor ${icone("info", "ic--sm")}</span><span class="kpi__valor">${repor}</span><span class="variacao">${(() => { const acabaram = todos.filter((i) => i.situacao === "acabou").length; return !repor ? "tudo acima do mínimo" : acabaram === repor ? (acabaram === 1 ? "acabou" : "acabaram") : acabaram ? `${acabaram} acabaram, ${repor - acabaram} no mínimo` : "chegaram no mínimo"; })()}</span></div>
+      <div class="card kpi ${repor ? "kpi--alerta" : ""}"><span class="kpi__rotulo">Itens a repor ${icone("info", "ic--sm")}</span><span class="kpi__valor">${repor}</span><span class="variacao">${(() => { const acabaram = todos.filter((i) => i.situacao === "acabou").length; return !repor ? "todos acima do mínimo" : acabaram === repor ? (acabaram === 1 ? "esgotado" : "esgotados") : acabaram ? `${acabaram} esgotado(s), ${repor - acabaram} no mínimo` : "atingiram o mínimo"; })()}</span></div>
       <div class="card kpi"><span class="kpi__rotulo">Valor em estoque ${icone("moeda", "ic--sm")}</span><span class="kpi__valor">${moeda(valor)}</span><span class="variacao">pelo custo médio das compras</span></div>
       ${!estoqueAuto() ? `<div class="card kpi"><span class="kpi__rotulo">Saída do estoque ${icone("saida", "ic--sm")}</span><span class="kpi__valor kpi__valor--texto">Manual</span><span class="variacao">retirada do dia e sobra</span></div>` : ""}
-      <div class="card kpi" ${estoqueAuto() ? "" : "hidden"}><span class="kpi__rotulo">Fichas técnicas ${icone("cardapio", "ic--sm")}</span><span class="kpi__valor">${completas} <small class="kpi__de">de ${produtos.length}</small></span><span class="variacao">${completas === produtos.length ? "todos os produtos dão baixa sozinhos" : `${produtos.length - completas} produto(s) sem ficha completa`}</span></div>
+      <div class="card kpi" ${estoqueAuto() ? "" : "hidden"}><span class="kpi__rotulo">Fichas técnicas ${icone("cardapio", "ic--sm")}</span><span class="kpi__valor">${completas} <small class="kpi__de">de ${produtos.length}</small></span><span class="variacao">${completas === produtos.length ? "todos os produtos com baixa automática" : `${produtos.length - completas} produto(s) sem ficha completa`}</span></div>
     </div>
     ${cartaoModoEstoque()}
     ${ehAdmin && estoqueAuto() && completas < produtos.length ? `
-      <div class="aviso aviso--estoque">${icone("info", "ic--sm")}<span><b>${produtos.length - completas} produto(s) do cardápio ainda não dão baixa completa</b>: falta ligar algum ingrediente a um item do estoque ou dizer a quantidade.</span><button class="btn btn--contorno btn--sm" data-ver-fichas>Ver no cardápio</button></div>` : ""}
+      <div class="aviso aviso--estoque">${icone("info", "ic--sm")}<span><b>${produtos.length - completas} produto(s) do cardápio ainda sem baixa completa</b>: vincule os ingredientes a itens do estoque e informe as quantidades.</span><button class="btn btn--contorno btn--sm" data-ver-fichas>Ver no cardápio</button></div>` : ""}
 
     <div class="card painel-card">
       <div class="entre" style="flex-wrap:wrap;gap:12px">
         <nav class="filtros">${filtros.map(([id, nome, n]) => `<button class="filtro ${est.filtro === id ? "ativo" : ""}" data-filtro-estoque="${id}">${nome} <small>${n}</small></button>`).join("")}</nav>
         <div class="linha" style="gap:8px;flex-wrap:wrap">
           <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaEstoque" placeholder="Buscar item" value="${estEsc(est.busca)}"></label>
-          ${estoqueAuto() ? "" : `<button class="btn btn--secundario btn--sm" data-lote="retirada" title="O que a cozinha tirou para usar hoje">${icone("saida", "ic--sm")} Retirada do dia</button>
-          <button class="btn btn--contorno btn--sm" data-lote="sobra" title="O que sobrou da retirada e voltou para o estoque">${icone("recebido", "ic--sm")} Voltou sobra</button>`}
-          <button class="btn btn--contorno btn--sm" data-dar-saida title="Pegou do estoque para usar (embalagem, óleo, ketchup...)">${icone("saida", "ic--sm")} Dar saída</button>
-          <button class="btn btn--contorno btn--sm" data-contar-estoque title="Opcional: confira o que tem e corrija o sistema">${icone("contar", "ic--sm")} Contar estoque</button>
+          ${estoqueAuto() ? "" : `<button class="btn btn--secundario btn--sm" data-lote="retirada" title="Itens retirados pela cozinha para uso no dia">${icone("saida", "ic--sm")} Retirada do dia</button>
+          <button class="btn btn--contorno btn--sm" data-lote="sobra" title="Sobra da retirada devolvida ao estoque">${icone("recebido", "ic--sm")} Devolver sobra</button>`}
+          <button class="btn btn--contorno btn--sm" data-dar-saida title="Itens retirados do estoque para uso (embalagem, óleo, ketchup...)">${icone("saida", "ic--sm")} Registrar saída</button>
+          <button class="btn btn--contorno btn--sm" data-contar-estoque title="Opcional: confira as quantidades e corrija o sistema">${icone("contar", "ic--sm")} Contar estoque</button>
           <button class="btn btn--contorno btn--sm" data-nova-compra>${icone("nota", "ic--sm")} Lançar compra</button>
           <button class="btn btn--primario btn--sm" data-novo-item>${icone("mais", "ic--sm")} Novo item</button>
         </div>
@@ -171,20 +171,20 @@ function abaItens() {
               const barra = i.minimo > 0 ? Math.max(4, Math.min(100, Math.round((Math.max(0, i.atual) / (i.minimo * 3)) * 100))) : null;
               return `
               <tr class="linha-clicavel" data-editar-item="${i.id}">
-                <td><div class="pilha" style="gap:2px"><span class="forte linha" style="gap:8px">${estEsc(i.nome)} ${SELO_SITUACAO[i.situacao]}</span><span class="pequeno fraco">${i.tipo === "revenda" ? `Revenda${i.precoVenda != null ? ` · vende a ${moeda(i.precoVenda)}` : ""}` : i.tipo === "uso" ? "Uso na cozinha · saída manual" : "Ingrediente"} · em ${UN.UNIDADES[i.unidade].nome}</span></div></td>
+                <td><div class="pilha" style="gap:2px"><span class="forte linha" style="gap:8px">${estEsc(i.nome)} ${SELO_SITUACAO[i.situacao]}</span><span class="pequeno fraco">${i.tipo === "revenda" ? `Revenda${i.precoVenda != null ? ` · preço de venda ${moeda(i.precoVenda)}` : ""}` : i.tipo === "uso" ? "Uso na cozinha · saída manual" : "Ingrediente"} · em ${UN.UNIDADES[i.unidade].nome}</span></div></td>
                 <td><div class="pilha" style="gap:5px;min-width:120px"><span class="num forte ${i.situacao === "acabou" ? "texto-vermelho" : ""}">${qtdTexto(i.atual, i.unidade)}</span>${barra !== null ? `<span class="nivel nivel--${i.situacao}"><span style="width:${barra}%"></span></span>` : ""}</div></td>
-                <td class="num suave">${i.minimo > 0 ? qtdTexto(i.minimo, i.unidade) : `<span class="fraco">sem aviso</span>`}</td>
+                <td class="num suave">${i.minimo > 0 ? qtdTexto(i.minimo, i.unidade) : `<span class="fraco">sem mínimo</span>`}</td>
                 <td class="num suave">${custoTexto(i)}</td>
                 <td class="dir num">${i.custo ? moeda(Math.max(0, i.atual) * i.custo) : "-"}</td>
                 <td class="pequeno suave">${ondeUsa.length ? `<span title="${estEsc(ondeUsa.join(", "))}">${ondeUsa.length} ${ondeUsa.length === 1 ? "produto" : "produtos"}</span>` : `<span class="fraco">${i.tipo === "revenda" ? "venda rápida" : i.tipo === "uso" ? "saída manual" : "nenhum"}</span>`}</td>
                 <td class="dir"><span class="linha" style="gap:4px;justify-content:flex-end" data-sem-abrir>
                   ${i.tipo === "uso"
-                    ? `<button class="btn btn--contorno btn--sm" data-saida-item="${i.id}" title="Pegou para usar">${icone("saida", "ic--sm")} Dar saída</button>`
+                    ? `<button class="btn btn--contorno btn--sm" data-saida-item="${i.id}" title="Registrar retirada para uso">${icone("saida", "ic--sm")} Registrar saída</button>`
                     : `<button class="btn btn--contorno btn--sm" data-ajustar-item="${i.id}" title="Entrada ou saída manual">${icone("ajustes", "ic--sm")} Ajustar</button>`}
                   <button class="btn-icone btn-icone--sm" data-historico-item="${i.id}" aria-label="Movimentações de ${estEsc(i.nome)}" title="Movimentações">${icone("relogio", "ic--sm")}</button>
                 </span></td>
               </tr>`;
-            }).join("") || `<tr><td colspan="7" class="suave" style="text-align:center;padding:32px">${todos.length ? "Nenhum item neste filtro." : "Nenhum item no estoque ainda. Cadastre os ingredientes (pão, carne, queijo...) e os produtos de revenda (refri, bala), ou importe o XML de uma nota de compra."}</td></tr>`}
+            }).join("") || `<tr><td colspan="7" class="suave" style="text-align:center;padding:32px">${todos.length ? "Nenhum item neste filtro." : "Nenhum item cadastrado no estoque. Cadastre os ingredientes (pão, carne, queijo...) e os produtos de revenda (refrigerante, bala) ou importe o XML de uma nota de compra."}</td></tr>`}
           </tbody>
         </table>
       </div>
@@ -205,7 +205,7 @@ function abaCompras() {
   return `
     <div class="card painel-card">
       <div class="painel-card__topo" style="flex-wrap:wrap">
-        <div class="pilha" style="gap:2px"><h3>Compras</h3><span class="pequeno suave">Cada compra entra no estoque e atualiza o custo médio. Pela nota fiscal, o fornecedor novo é cadastrado sozinho.</span></div>
+        <div class="pilha" style="gap:2px"><h3>Compras</h3><span class="pequeno suave">Cada compra entra no estoque e atualiza o custo médio. Na importação da nota fiscal, o novo fornecedor é cadastrado automaticamente.</span></div>
         <span class="linha" style="gap:8px;flex-wrap:wrap">
           <label class="btn btn--secundario btn--sm" for="arquivoNota">${icone("enviar", "ic--sm")} Importar XML da nota</label>
           <input type="file" id="arquivoNota" accept=".xml,text/xml,application/xml" hidden>
@@ -218,10 +218,10 @@ function abaCompras() {
 
 function listaCompras() {
   if (!est.compras) return `<p class="suave">Carregando as compras...</p>`;
-  if (!est.compras.length) return `<div class="vazio-estoque">${icone("nota")}<div class="pilha" style="gap:2px"><b>Nenhuma compra lançada ainda</b><span class="pequeno suave">Recebeu mercadoria? Importe o XML da nota (vem no e-mail do fornecedor ou no site da nota) ou lance item por item.</span></div></div>`;
+  if (!est.compras.length) return `<div class="vazio-estoque">${icone("nota")}<div class="pilha" style="gap:2px"><b>Nenhuma compra registrada</b><span class="pequeno suave">Ao receber mercadorias, importe o XML da nota (enviado pelo fornecedor por e-mail ou disponível no portal da nota) ou registre item por item.</span></div></div>`;
   return `
     <div class="tabela-rolagem"><table class="tabela">
-      <thead><tr><th>Data</th><th>Fornecedor</th><th>Nota</th><th>Itens</th><th>Como</th><th class="dir">Total</th></tr></thead>
+      <thead><tr><th>Data</th><th>Fornecedor</th><th>Nota</th><th>Itens</th><th>Origem</th><th class="dir">Total</th></tr></thead>
       <tbody>${est.compras.map((c) => `
         <tr class="linha-clicavel ${c.cancelada ? "linha-riscada" : ""}" data-ver-compra="${c.id}">
           <td class="num">${dataBR(c.data)}</td>
@@ -244,20 +244,20 @@ function verCompra(id) {
       <div class="entre"><span class="suave">Lançada por</span><span>${estEsc(c.por || "-")} · ${horaMov(c.em)} · ${c.origem === "xml" ? "pelo XML da nota" : "manual"}</span></div>
     </div>
     <div class="tabela-rolagem"><table class="tabela tabela--compacta">
-      <thead><tr><th>Item</th><th>Comprado</th><th>Entrou</th><th class="dir">Total</th></tr></thead>
+      <thead><tr><th>Item</th><th>Quantidade comprada</th><th>Entrada no estoque</th><th class="dir">Total</th></tr></thead>
       <tbody>${c.itens.map((x) => `<tr><td><div class="pilha" style="gap:0"><span class="forte">${estEsc(x.nome)}</span>${x.xprod ? `<span class="pequeno fraco">${estEsc(x.xprod)}</span>` : ""}</div></td><td class="num">${String(x.qtd).replace(".", ",")} ${x.unidade}${x.fator && ![1, 1000, 12].includes(x.fator) ? ` de ${qtdTexto(x.fator, x.unidadeItem)}` : ""}</td><td class="num">${qtdTexto(x.base, x.unidadeItem)}</td><td class="dir num">${moeda(x.total)}</td></tr>`).join("")}</tbody>
       <tfoot><tr><td colspan="3" class="forte">Total</td><td class="dir num forte">${moeda(c.total)}</td></tr></tfoot>
     </table></div>
     ${c.obs ? `<p class="pequeno suave">${estEsc(c.obs)}</p>` : ""}
-    ${c.cancelada ? `<div class="aviso">${icone("info", "ic--sm")}<span>Cancelada por ${estEsc(c.cancelada.por)} em ${horaMov(c.cancelada.em)}: ${estEsc(c.cancelada.motivo)}. Os itens saíram do estoque de novo.</span></div>`
+    ${c.cancelada ? `<div class="aviso">${icone("info", "ic--sm")}<span>Cancelada por ${estEsc(c.cancelada.por)} em ${horaMov(c.cancelada.em)}: ${estEsc(c.cancelada.motivo)}. Os itens foram retirados novamente do estoque.</span></div>`
       : ehAdmin ? `<button class="btn btn--perigo btn--sm" data-cancelar-compra="${c.id}" style="align-self:flex-start">${icone("fechar", "ic--sm")} Cancelar esta compra</button>` : ""}`, { largura: 640 });
   camada.addEventListener("click", async (e) => {
     if (!e.target.closest("[data-cancelar-compra]")) return;
-    const r = await Fomito.dialogo({ titulo: "Cancelar a compra?", texto: "Use quando a compra foi lançada errada. O que ela colocou no estoque sai de novo, e ela fica riscada na lista.", campos: [{ id: "motivo", rotulo: "Motivo", obrigatorio: true, placeholder: "Ex.: lancei duas vezes" }], confirmar: "Cancelar compra", perigo: true });
+    const r = await Fomito.dialogo({ titulo: "Cancelar a compra?", texto: "Use quando a compra tiver sido lançada incorretamente. As quantidades que ela adicionou serão retiradas do estoque, e a compra ficará riscada na lista.", campos: [{ id: "motivo", rotulo: "Motivo", obrigatorio: true, placeholder: "Ex.: lançada em duplicidade" }], confirmar: "Cancelar compra", perigo: true });
     if (!r) return;
     await Fomito.acao("POST", `/estoque/compras/${c.id}/cancelar`, r);
     camada.remove();
-    toast("Compra cancelada; o estoque voltou", "lixo");
+    toast("Compra cancelada. O estoque foi atualizado.", "lixo");
     carregarCompras();
   });
 }
@@ -274,7 +274,7 @@ function abaFornecedores() {
   return `
     <div class="card painel-card">
       <div class="painel-card__topo" style="flex-wrap:wrap">
-        <div class="pilha" style="gap:2px"><h3>Fornecedores</h3><span class="pequeno suave">De quem a loja compra. Quem vem pela nota fiscal é cadastrado sozinho, com CNPJ, telefone e endereço.</span></div>
+        <div class="pilha" style="gap:2px"><h3>Fornecedores</h3><span class="pequeno suave">Fornecedores da loja. Os fornecedores importados pela nota fiscal são cadastrados automaticamente, com CNPJ, telefone e endereço.</span></div>
         <button class="btn btn--primario btn--sm" data-novo-fornecedor>${icone("mais", "ic--sm")} Novo fornecedor</button>
       </div>
       <div id="listaFornecedores">${listaFornecedores()}</div>
@@ -284,7 +284,7 @@ function abaFornecedores() {
 const formatarDoc = (d) => (d?.length === 14 ? d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") : d?.length === 11 ? d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4") : d || "");
 function listaFornecedores() {
   if (!est.fornecedores) return `<p class="suave">Carregando os fornecedores...</p>`;
-  if (!est.fornecedores.length) return `<div class="vazio-estoque">${icone("fornecedor")}<div class="pilha" style="gap:2px"><b>Nenhum fornecedor ainda</b><span class="pequeno suave">Cadastre aqui ou importe uma nota: o fornecedor da nota entra sozinho.</span></div></div>`;
+  if (!est.fornecedores.length) return `<div class="vazio-estoque">${icone("fornecedor")}<div class="pilha" style="gap:2px"><b>Nenhum fornecedor cadastrado</b><span class="pequeno suave">Cadastre aqui ou importe uma nota: o fornecedor da nota é cadastrado automaticamente.</span></div></div>`;
   return `
     <div class="tabela-rolagem"><table class="tabela">
       <thead><tr><th>Fornecedor</th><th>CNPJ</th><th>Contato</th><th>Compras</th><th>Última</th><th class="dir">Total comprado</th><th></th></tr></thead>
@@ -296,7 +296,7 @@ function listaFornecedores() {
           <td class="num">${f.compras}</td>
           <td class="num suave">${dataBR(f.ultima)}</td>
           <td class="dir num forte">${moeda(f.gasto)}</td>
-          <td class="dir"><button class="btn-icone btn-icone--sm" aria-label="Editar">${icone("editar", "ic--sm")}</button></td>
+          <td class="dir"><button class="btn-icone btn-icone--sm" aria-label="Editar fornecedor">${icone("editar", "ic--sm")}</button></td>
         </tr>`).join("")}</tbody>
     </table></div>`;
 }
@@ -307,21 +307,21 @@ async function janelaFornecedor(id) {
     titulo: f ? "Editar fornecedor" : "Novo fornecedor",
     campos: [
       { id: "nome", rotulo: "Nome (razão social)", valor: f?.nome || "", obrigatorio: true, max: 100, placeholder: "Ex.: Distribuidora Boa Mesa Ltda" },
-      { id: "fantasia", rotulo: "Nome fantasia", valor: f?.fantasia || "", max: 100, placeholder: "Como a loja chama (opcional)" },
+      { id: "fantasia", rotulo: "Nome fantasia", valor: f?.fantasia || "", max: 100, placeholder: "Nome usado pela loja (opcional)" },
       { id: "cnpj", rotulo: "CNPJ ou CPF", valor: formatarDoc(f?.cnpj) || "", max: 20, placeholder: "Opcional" },
       { id: "telefone", rotulo: "Telefone / WhatsApp", valor: f?.telefone || "", max: 30 },
       { id: "email", rotulo: "E-mail", valor: f?.email || "", max: 100 },
       { id: "endereco", rotulo: "Endereço", valor: f?.endereco || "", max: 200 },
       { id: "obs", rotulo: "Observação", valor: f?.obs || "", tipo: "textarea", max: 300, placeholder: "Ex.: entrega às terças, pedido mínimo R$ 200" },
     ],
-    confirmar: f ? "Salvar" : "Cadastrar fornecedor",
+    confirmar: f ? "Salvar fornecedor" : "Cadastrar fornecedor",
   }, (camada) => {
     if (f && ehAdmin) {
       const b = document.createElement("button");
       b.type = "button"; b.className = "btn btn--sm"; b.style.cssText = "color:var(--vermelho-escuro);margin-right:auto";
       b.innerHTML = `${icone("lixo", "ic--sm")} Excluir`;
       b.addEventListener("click", async () => {
-        if (!(await Fomito.confirmar(`Excluir ${f.fantasia || f.nome}?`, "Sai da lista de fornecedores. As compras antigas continuam com o nome dele.", "Excluir"))) return;
+        if (!(await Fomito.confirmar(`Excluir ${f.fantasia || f.nome}?`, "O fornecedor será removido da lista. As compras anteriores mantêm o nome dele.", "Excluir"))) return;
         await Fomito.acao("DELETE", `/estoque/fornecedores/${f.id}`);
         camada.querySelector("[data-cancelar]").click();
         toast("Fornecedor excluído", "lixo");
@@ -353,7 +353,7 @@ function abaMovimentos() {
   return `
     <div class="card painel-card">
       <div class="painel-card__topo" style="flex-wrap:wrap">
-        <div class="pilha" style="gap:2px"><h3>Movimentações</h3><span class="pequeno suave">Tudo que entrou e saiu: pedidos (baixa automática), compras, vendas rápidas, contagens e ajustes.</span></div>
+        <div class="pilha" style="gap:2px"><h3>Movimentações</h3><span class="pequeno suave">Todas as entradas e saídas: pedidos (baixa automática), compras, vendas rápidas, contagens e ajustes.</span></div>
         <span class="linha filtros-estoque" style="gap:8px;flex-wrap:wrap">
           <select class="input input--sm" data-mov-filtro="dias" aria-label="Período">${[["1", "Hoje"], ["7", "7 dias"], ["30", "30 dias"], ["90", "90 dias"]].map(([v, t]) => `<option value="${v}" ${f.dias === v ? "selected" : ""}>${t}</option>`).join("")}</select>
           <select class="input input--sm" data-mov-filtro="item" aria-label="Item"><option value="">Todos os itens</option>${estItens().map((i) => `<option value="${i.id}" ${String(f.item) === String(i.id) ? "selected" : ""}>${estEsc(i.nome)}</option>`).join("")}</select>
@@ -369,7 +369,7 @@ function listaMovimentos() {
   if (!est.movs.length) return `<p class="suave" style="padding:20px 0;text-align:center">Nenhuma movimentação neste período.</p>`;
   return `
     <div class="tabela-rolagem"><table class="tabela">
-      <thead><tr><th>Quando</th><th>Item</th><th>Tipo</th><th class="dir">Quantidade</th><th class="dir">Ficou</th><th>Referência</th><th>Por</th></tr></thead>
+      <thead><tr><th>Data</th><th>Item</th><th>Tipo</th><th class="dir">Quantidade</th><th class="dir">Saldo</th><th>Referência</th><th>Responsável</th></tr></thead>
       <tbody>${est.movs.map((m) => {
         const [nome, cor] = TIPOS_MOV_ESTOQUE[m.tipo] || [m.tipo, "cinza"];
         return `<tr>
@@ -397,7 +397,7 @@ async function carregarRelatorio() {
 function abaRelatorio() {
   return `
     <div class="entre" style="flex-wrap:wrap;gap:10px">
-      <p class="suave pequeno" style="margin:0">Quanto a loja comprou, quanto os pedidos gastaram de cada item e quanto se perdeu no período.</p>
+      <p class="suave pequeno" style="margin:0">Compras da loja, consumo de cada item pelos pedidos e perdas no período.</p>
       <nav class="filtros">${[["7", "7 dias"], ["30", "30 dias"], ["90", "90 dias"]].map(([v, t]) => `<button class="filtro ${est.relDias === v ? "ativo" : ""}" data-rel-dias="${v}">${t}</button>`).join("")}</nav>
     </div>
     <div id="conteudoRelatorio">${conteudoRelatorio()}</div>`;
@@ -411,15 +411,15 @@ function conteudoRelatorio() {
   return `
     <div class="kpis">
       <div class="card kpi"><span class="kpi__rotulo">Compras ${icone("nota", "ic--sm")}</span><span class="kpi__valor">${moeda(t.compras)}</span><span class="variacao">${r.fornecedores.reduce((s, f) => s + f.compras, 0)} compra(s) no período</span></div>
-      <div class="card kpi kpi--destaque"><span class="kpi__rotulo">Custo do que foi vendido ${icone("moeda", "ic--sm")}</span><span class="kpi__valor">${moeda(t.custoUsado)}</span><span class="variacao">${estoqueAuto() ? "pedidos, revenda e saídas manuais" : "retiradas do dia, revenda e saídas"}</span></div>
-      <div class="card kpi"><span class="kpi__rotulo">Perdas ${icone("info", "ic--sm")}</span><span class="kpi__valor">${moeda(t.custoPerdas)}</span><span class="variacao">perdas lançadas e falta na contagem</span></div>
+      <div class="card kpi kpi--destaque"><span class="kpi__rotulo">Custo das mercadorias vendidas ${icone("moeda", "ic--sm")}</span><span class="kpi__valor">${moeda(t.custoUsado)}</span><span class="variacao">${estoqueAuto() ? "pedidos, revenda e saídas manuais" : "retiradas do dia, revenda e saídas"}</span></div>
+      <div class="card kpi"><span class="kpi__rotulo">Perdas ${icone("info", "ic--sm")}</span><span class="kpi__valor">${moeda(t.custoPerdas)}</span><span class="variacao">perdas registradas e faltas na contagem</span></div>
       <div class="card kpi"><span class="kpi__rotulo">Valor em estoque hoje ${icone("estoque", "ic--sm")}</span><span class="kpi__valor">${moeda(t.valorEmEstoque)}</span><span class="variacao">pelo custo médio</span></div>
     </div>
     <div class="estoque-relatorio">
       <div class="card painel-card">
         <h3>Por item</h3>
         <div class="tabela-rolagem"><table class="tabela">
-          <thead><tr><th>Item</th><th class="dir">Comprado</th><th class="dir">Saiu nos pedidos</th><th class="dir">Venda rápida</th><th class="dir">Retirada do dia</th><th class="dir">Saída manual</th><th class="dir">Perdas</th><th class="dir">Em estoque</th><th class="dir">Custo usado</th></tr></thead>
+          <thead><tr><th>Item</th><th class="dir">Comprado</th><th class="dir">Consumo nos pedidos</th><th class="dir">Venda rápida</th><th class="dir">Retirada do dia</th><th class="dir">Saída manual</th><th class="dir">Perdas</th><th class="dir">Em estoque</th><th class="dir">Custo usado</th></tr></thead>
           <tbody>${usados.map((i) => `<tr>
             <td class="forte">${estEsc(i.nome)}</td>
             <td class="dir num">${i.compras ? qtdTexto(i.compras, i.unidade) : "-"}</td>
@@ -429,7 +429,7 @@ function conteudoRelatorio() {
             <td class="dir num">${i.saidas ? qtdTexto(i.saidas, i.unidade) : "-"}</td>
             <td class="dir num ${i.perdas ? "texto-vermelho" : ""}">${i.perdas ? qtdTexto(i.perdas, i.unidade) : "-"}</td>
             <td class="dir num">${qtdTexto(i.atual, i.unidade)}</td>
-            <td class="dir num forte">${i.custoUsado ? moeda(i.custoUsado) : "-"}</td></tr>`).join("") || `<tr><td colspan="9" class="suave" style="text-align:center;padding:24px">Nada entrou nem saiu no período.</td></tr>`}</tbody>
+            <td class="dir num forte">${i.custoUsado ? moeda(i.custoUsado) : "-"}</td></tr>`).join("") || `<tr><td colspan="9" class="suave" style="text-align:center;padding:24px">Nenhuma entrada ou saída no período.</td></tr>`}</tbody>
         </table></div>
       </div>
       <div class="card painel-card">
@@ -462,18 +462,18 @@ async function janelaItemEstoque(id = null, { nome = "", tipo = "ingrediente", u
   const usos = it ? usosDoItem(it.id) : null;
   const r = await Fomito.dialogo({
     titulo: it ? `Editar ${estEsc(it.nome)}` : "Novo item do estoque",
-    texto: it ? "" : "Cadastre do jeito que a cozinha usa: pão por unidade, carne e queijo em gramas, molho em ml. A compra pode ser lançada em kg, caixa ou pacote, e o sistema converte.",
+    texto: it ? "" : "Cadastre na unidade usada pela cozinha: pão por unidade, carne e queijo em gramas, molho em ml. A compra pode ser lançada em kg, caixa ou pacote, e o sistema faz a conversão.",
     campos: [
       { id: "nome", rotulo: "Nome", valor: it?.nome || nome, obrigatorio: true, max: 60, placeholder: "Ex.: Pão de hambúrguer, Mussarela, Coca-Cola lata" },
-      { id: "tipo", rotulo: "Tipo", tipo: "select", valor: it?.tipo || tipo, opcoes: [["ingrediente", "Ingrediente · sai sozinho pela ficha dos lanches"], ["revenda", "Revenda · sai na venda rápida (refri, bala)"], ["uso", "Uso na cozinha · saída manual (embalagem, óleo, ketchup)"]],
-        ajuda: "Ingrediente sai sozinho quando o pedido vai para o preparo. Uso na cozinha não entra na ficha: quem pega dá a saída (botão Dar saída)." },
-      { id: "unidade", rotulo: "Conta em", tipo: "select", valor: it?.unidade || unidade || "un", opcoes: [["un", "Unidades · pão, hambúrguer pronto, lata"], ["g", "Gramas · carne, queijo, batata (mostra em kg)"], ["ml", "Mililitros · molho, óleo, leite (mostra em L)"]],
-        ajuda: it ? "Depois que o item tem entradas e saídas, a unidade não muda." : "" },
-      { id: "minimo", rotulo: "Avisar quando chegar em", valor: it?.minimo ? qtdTexto(it.minimo, it.unidade) : "", placeholder: "Ex.: 10 (pães), 2 kg, 500 g", max: 20, ajuda: "Abaixo disso aparece o aviso para repor (sininho e bolinha no menu Estoque). Vazio = sem aviso." },
-      ...(it ? [] : [{ id: "atual", rotulo: "Quanto tem agora", valor: "", placeholder: "Ex.: 40, 5 kg, 2 L (pode deixar vazio)", max: 20 }]),
-      { id: "precoVenda", rotulo: "Preço na venda rápida (só revenda)", valor: it?.precoVenda != null ? it.precoVenda.toFixed(2).replace(".", ",") : "", tipo: "moeda", placeholder: "Ex.: 6,00", max: 10 },
+      { id: "tipo", rotulo: "Tipo", tipo: "select", valor: it?.tipo || tipo, opcoes: [["ingrediente", "Ingrediente · baixa automática pela ficha técnica"], ["revenda", "Revenda · baixa na venda rápida (refrigerante, bala)"], ["uso", "Uso na cozinha · saída manual (embalagem, óleo, ketchup)"]],
+        ajuda: "O ingrediente tem baixa automática quando o pedido vai para o preparo. Itens de uso na cozinha não entram na ficha técnica: a saída é registrada por quem retira o item (botão Registrar saída)." },
+      { id: "unidade", rotulo: "Unidade de controle", tipo: "select", valor: it?.unidade || unidade || "un", opcoes: [["un", "Unidades · pão, hambúrguer pronto, lata"], ["g", "Gramas · carne, queijo, batata (exibido em kg)"], ["ml", "Mililitros · molho, óleo, leite (exibido em L)"]],
+        ajuda: it ? "Depois que o item tem entradas e saídas, a unidade não pode ser alterada." : "" },
+      { id: "minimo", rotulo: "Estoque mínimo para aviso", valor: it?.minimo ? qtdTexto(it.minimo, it.unidade) : "", placeholder: "Ex.: 10 (pães), 2 kg, 500 g", max: 20, ajuda: "Abaixo deste valor, aparece o aviso de reposição (sino e marcador no menu Estoque). Deixe vazio para não receber aviso." },
+      ...(it ? [] : [{ id: "atual", rotulo: "Quantidade atual", valor: "", placeholder: "Ex.: 40, 5 kg, 2 L (opcional)", max: 20 }]),
+      { id: "precoVenda", rotulo: "Preço na venda rápida (somente revenda)", valor: it?.precoVenda != null ? it.precoVenda.toFixed(2).replace(".", ",") : "", tipo: "moeda", placeholder: "Ex.: 6,00", max: 10 },
     ],
-    confirmar: it ? "Salvar" : "Cadastrar item",
+    confirmar: it ? "Salvar item" : "Cadastrar item",
   }, (camada) => {
     if (usos && (usos.produtos.length || usos.adicionais.length)) {
       const p = document.createElement("p");
@@ -486,7 +486,7 @@ async function janelaItemEstoque(id = null, { nome = "", tipo = "ingrediente", u
       b.type = "button"; b.className = "btn btn--sm"; b.style.cssText = "color:var(--vermelho-escuro);margin-right:auto";
       b.innerHTML = `${icone("lixo", "ic--sm")} Excluir`;
       b.addEventListener("click", async () => {
-        if (!(await Fomito.confirmar(`Excluir ${estEsc(it.nome)}?`, "O item sai do estoque. O histórico de entradas e saídas continua guardado.", "Excluir item"))) return;
+        if (!(await Fomito.confirmar(`Excluir ${estEsc(it.nome)}?`, "O item será removido do estoque. O histórico de entradas e saídas será mantido.", "Excluir item"))) return;
         await Fomito.acao("DELETE", `/estoque/itens/${it.id}`);
         camada.querySelector("[data-cancelar]").click();
         toast(`${it.nome} excluído do estoque`, "lixo");
@@ -496,10 +496,10 @@ async function janelaItemEstoque(id = null, { nome = "", tipo = "ingrediente", u
   });
   if (!r) return null;
   const corpo = { nome: r.nome, tipo: r.tipo, unidade: r.unidade, minimo: r.minimo ? estQtd(r.minimo, r.unidade) : 0, precoVenda: r.tipo === "revenda" && r.precoVenda ? estNum(r.precoVenda) : null };
-  if (r.minimo && !(corpo.minimo >= 0)) { toast("Não entendi o mínimo. Use um número, como 10 ou 2 kg.", "info"); return null; }
+  if (r.minimo && !(corpo.minimo >= 0)) { toast("Valor mínimo inválido. Informe um número, como 10 ou 2 kg.", "info"); return null; }
   if (!it && r.atual) {
     corpo.atual = estQtd(r.atual, r.unidade);
-    if (!(corpo.atual >= 0)) { toast("Não entendi a quantidade inicial. Use um número, como 40 ou 5 kg.", "info"); return null; }
+    if (!(corpo.atual >= 0)) { toast("Quantidade inicial inválida. Informe um número, como 40 ou 5 kg.", "info"); return null; }
   }
   const salvo = await Fomito.acao(it ? "PUT" : "POST", `/estoque/itens${it ? `/${it.id}` : ""}`, corpo);
   toast(it ? `${salvo.nome} salvo` : `${salvo.nome} cadastrado no estoque`, "check");
@@ -512,18 +512,18 @@ function janelaAjuste(id, inicial = null) {
   const it = estItem(id);
   if (!it) return;
   let tipo = inicial || (it.tipo === "uso" ? "saida" : "perda");
-  const tipos = [["saida", "Saída", "Pegou para usar (embalagem, óleo, consumo)"], ["perda", "Perda", "Estragou, venceu, caiu no chão"], ["entrada", "Entrada", "Achou mais, ganhou, sem nota"]];
+  const tipos = [["saida", "Saída", "Retirada para uso (embalagem, óleo, consumo)"], ["perda", "Perda", "Item estragado, vencido ou danificado"], ["entrada", "Entrada", "Quantidade encontrada, doação ou entrada sem nota"]];
   const motivoObrigatorio = () => tipo !== "saida";
-  const camada = janelaEstoque(tipo === "saida" ? `Dar saída: ${estEsc(it.nome)}` : `Ajustar ${estEsc(it.nome)}`, `
-    <div class="conferencia"><div class="entre"><span class="suave">Tem agora no sistema</span><strong class="num">${qtdTexto(it.atual, it.unidade)}</strong></div></div>
+  const camada = janelaEstoque(tipo === "saida" ? `Registrar saída: ${estEsc(it.nome)}` : `Ajustar ${estEsc(it.nome)}`, `
+    <div class="conferencia"><div class="entre"><span class="suave">Quantidade atual no sistema</span><strong class="num">${qtdTexto(it.atual, it.unidade)}</strong></div></div>
     <div class="formas-painel formas-painel--3" id="tiposAjuste">${tipos.map(([v, t, d]) => `<button type="button" class="opcao ${v === tipo ? "ativa" : ""}" data-tipo-ajuste="${v}"><span class="opcao__titulo pequeno">${t}</span><span class="pequeno fraco">${d}</span></button>`).join("")}</div>
     <div class="campo"><label for="ajQtd">Quantidade <span class="obrigatorio">*</span></label><input id="ajQtd" class="input" placeholder="${it.unidade === "g" ? "Ex.: 500 g ou 1,5 kg" : it.unidade === "ml" ? "Ex.: 300 ml ou 1 L" : "Ex.: 3"}" autocomplete="off"><span class="pequeno fraco" id="ajFica"></span></div>
-    <div class="campo"><label for="ajMotivo">Motivo <span class="obrigatorio" id="ajObrig" ${tipo === "saida" ? "hidden" : ""}>*</span><span class="pequeno fraco" id="ajOpc" ${tipo === "saida" ? "" : "hidden"}>(opcional)</span></label><input id="ajMotivo" class="input" maxlength="120" placeholder="${tipo === "saida" ? "Ex.: pacote de 50 para o balcão" : "Ex.: venceu, pacote rasgou"}"></div>
+    <div class="campo"><label for="ajMotivo">Motivo <span class="obrigatorio" id="ajObrig" ${tipo === "saida" ? "hidden" : ""}>*</span><span class="pequeno fraco" id="ajOpc" ${tipo === "saida" ? "" : "hidden"}>(opcional)</span></label><input id="ajMotivo" class="input" maxlength="120" placeholder="${tipo === "saida" ? "Ex.: pacote de 50 para o balcão" : "Ex.: produto vencido, embalagem danificada"}"></div>
     <p class="form-erro" id="erroAjuste" hidden></p>
-    <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} <span id="ajBotao">${tipo === "saida" ? "Dar saída" : "Lançar ajuste"}</span></button>`);
+    <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} <span id="ajBotao">${tipo === "saida" ? "Registrar saída" : "Registrar ajuste"}</span></button>`);
   const fica = () => {
     const q = estQtd($("#ajQtd", camada).value, it.unidade);
-    $("#ajFica", camada).textContent = q > 0 ? `Fica com ${qtdTexto(it.atual + (tipo === "entrada" ? q : -q), it.unidade)}` : "";
+    $("#ajFica", camada).textContent = q > 0 ? `Saldo após o ajuste: ${qtdTexto(it.atual + (tipo === "entrada" ? q : -q), it.unidade)}` : "";
   };
   camada.addEventListener("input", () => { $("#erroAjuste", camada).hidden = true; fica(); });
   camada.addEventListener("click", async (e) => {
@@ -532,7 +532,7 @@ function janelaAjuste(id, inicial = null) {
       tipo = t.dataset.tipoAjuste;
       camada.querySelectorAll("[data-tipo-ajuste]").forEach((b) => b.classList.toggle("ativa", b === t));
       $("#ajObrig", camada).hidden = !motivoObrigatorio(); $("#ajOpc", camada).hidden = motivoObrigatorio();
-      $("#ajBotao", camada).textContent = tipo === "saida" ? "Dar saída" : "Lançar ajuste";
+      $("#ajBotao", camada).textContent = tipo === "saida" ? "Registrar saída" : "Registrar ajuste";
       return fica();
     }
     if (!e.target.closest("[data-ok]")) return;
@@ -540,10 +540,10 @@ function janelaAjuste(id, inicial = null) {
     const qtd = estQtd($("#ajQtd", camada).value, it.unidade);
     if (!(qtd > 0)) return erro("Informe a quantidade.");
     const motivo = $("#ajMotivo", camada).value.trim();
-    if (!motivo && motivoObrigatorio()) return erro("Escreva o motivo.");
+    if (!motivo && motivoObrigatorio()) return erro("Informe o motivo.");
     try { await Fomito.acao("POST", `/estoque/itens/${it.id}/ajuste`, { tipo, qtd, motivo }); } catch (err) { return erro(err.message); }
     camada.remove();
-    toast(tipo === "saida" ? `Saída de ${qtdTexto(qtd, it.unidade)} de ${it.nome}` : `${it.nome}: ajuste lançado`, "check");
+    toast(tipo === "saida" ? `Saída de ${qtdTexto(qtd, it.unidade)} de ${it.nome}` : `${it.nome}: ajuste registrado`, "check");
     renderEstoque();
   });
   $("#ajQtd", camada).focus();
@@ -552,11 +552,11 @@ function janelaAjuste(id, inicial = null) {
 /* Dar saída sem procurar a linha: escolhe o item (uso na cozinha primeiro) e abre a saída */
 async function escolherSaida() {
   const itens = [...estItens()].sort((a, b) => (a.tipo === "uso" ? 0 : 1) - (b.tipo === "uso" ? 0 : 1) || a.nome.localeCompare(b.nome));
-  if (!itens.length) return toast("Cadastre um item no estoque primeiro", "info");
+  if (!itens.length) return toast("Cadastre um item no estoque antes de continuar.", "info");
   const r = await Fomito.dialogo({
-    titulo: "Dar saída do estoque",
-    texto: "Para o que sai à mão: pegou 50 embalagens, um galão de óleo, um ketchup. Os ingredientes dos lanches saem sozinhos pelos pedidos.",
-    campos: [{ id: "item", rotulo: "Item", tipo: "select", valor: String(itens[0].id), opcoes: itens.map((i) => [String(i.id), `${i.nome} · tem ${qtdTexto(i.atual, i.unidade)}${i.tipo === "uso" ? "" : i.tipo === "revenda" ? " (revenda)" : " (ingrediente)"}`]) }],
+    titulo: "Registrar saída do estoque",
+    texto: "Para retiradas manuais, como 50 embalagens, um galão de óleo ou um ketchup. Os ingredientes dos lanches têm baixa automática pelos pedidos.",
+    campos: [{ id: "item", rotulo: "Item", tipo: "select", valor: String(itens[0].id), opcoes: itens.map((i) => [String(i.id), `${i.nome} · estoque ${qtdTexto(i.atual, i.unidade)}${i.tipo === "uso" ? "" : i.tipo === "revenda" ? " (revenda)" : " (ingrediente)"}`]) }],
     confirmar: "Continuar",
   });
   if (r?.item) janelaAjuste(r.item, "saida");
@@ -594,14 +594,14 @@ function editorCompra() {
       <button class="btn btn--contorno btn--sm" data-fechar-compra>${icone("voltar", "ic--sm")} Voltar</button>
       <span class="pequeno suave">Estoque › Compras › <b>${nota ? `Nota ${estEsc(c.numero)}` : "Compra manual"}</b></span>
     </div>
-    ${c.jaLancada ? `<div class="aviso aviso--perigo">${icone("info", "ic--sm")}<span><b>Essa nota já foi lançada</b> em ${dataBR(c.jaLancada.data)} (compra #${c.jaLancada.id}). Lançar de novo dobraria o estoque.</span></div>` : ""}
+    ${c.jaLancada ? `<div class="aviso aviso--perigo">${icone("info", "ic--sm")}<span><b>Esta nota já foi lançada</b> em ${dataBR(c.jaLancada.data)} (compra #${c.jaLancada.id}). Um novo lançamento duplicaria o estoque.</span></div>` : ""}
     <div class="card painel-card">
-      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>${nota ? "Conferir a nota" : "Dados da compra"}</h3><span class="pequeno suave">${nota ? "Tudo veio preenchido da nota. Confira em que item do estoque cada produto entra: na próxima nota desse fornecedor o sistema já lembra." : "De quem comprou, o número da nota (se tiver) e a data."}</span></div>${nota ? `<span class="tag tag--verde">Nota fiscal (XML)</span>` : ""}</div>
+      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>${nota ? "Conferência da nota" : "Dados da compra"}</h3><span class="pequeno suave">${nota ? "Os dados foram preenchidos a partir da nota. Confira em qual item do estoque cada produto entra: nas próximas notas deste fornecedor, o sistema mantém essa associação." : "Informe o fornecedor, o número da nota (se houver) e a data."}</span></div>${nota ? `<span class="tag tag--verde">Nota fiscal (XML)</span>` : ""}</div>
       <div class="form-grade form-grade--compra">
         <div class="campo"><label for="cpFornecedor">Fornecedor</label>
           ${c.fornecedorNovo ? `
-            <div class="fornecedor-novo"><span class="tag tag--laranja">Novo</span><div class="pilha" style="gap:0;min-width:0"><span class="forte corta">${estEsc(c.fornecedorNovo.fantasia || c.fornecedorNovo.nome)}</span><span class="pequeno fraco corta">${formatarDoc(c.fornecedorNovo.cnpj)} · será cadastrado ao lançar</span></div></div>`
-          : `<select id="cpFornecedor" class="input" data-compra="fornecedor"><option value="">Sem fornecedor</option>${fornecedores.map((f) => `<option value="${f.id}" ${String(c.fornecedor) === String(f.id) ? "selected" : ""}>${estEsc(f.fantasia || f.nome)}${f.cnpj ? ` · ${formatarDoc(f.cnpj)}` : ""}</option>`).join("")}<option value="novo">+ Cadastrar fornecedor novo</option></select>`}
+            <div class="fornecedor-novo"><span class="tag tag--laranja">Novo</span><div class="pilha" style="gap:0;min-width:0"><span class="forte corta">${estEsc(c.fornecedorNovo.fantasia || c.fornecedorNovo.nome)}</span><span class="pequeno fraco corta">${formatarDoc(c.fornecedorNovo.cnpj)} · será cadastrado no lançamento</span></div></div>`
+          : `<select id="cpFornecedor" class="input" data-compra="fornecedor"><option value="">Sem fornecedor</option>${fornecedores.map((f) => `<option value="${f.id}" ${String(c.fornecedor) === String(f.id) ? "selected" : ""}>${estEsc(f.fantasia || f.nome)}${f.cnpj ? ` · ${formatarDoc(f.cnpj)}` : ""}</option>`).join("")}<option value="novo">+ Cadastrar novo fornecedor</option></select>`}
         </div>
         <div class="campo"><label for="cpNumero">Nº da nota</label><input id="cpNumero" class="input" data-compra="numero" value="${estEsc(c.numero)}" placeholder="Opcional" maxlength="20"></div>
         <div class="campo"><label for="cpData">Data da compra</label><input id="cpData" class="input" type="date" data-compra="data" value="${c.data || hojeISO()}" max="${hojeISO()}"></div>
@@ -609,8 +609,8 @@ function editorCompra() {
     </div>
 
     <div class="card painel-card">
-      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Itens</h3><span class="pequeno suave">Quantidade e valor como estão na nota. Caixa e pacote: diga quanto vem dentro.</span></div>
-        <button class="btn btn--contorno btn--sm" data-linha-compra>${icone("mais", "ic--sm")} Item</button></div>
+      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Itens</h3><span class="pequeno suave">Informe quantidade e valor conforme a nota. Para caixa ou pacote, informe o conteúdo de cada embalagem.</span></div>
+        <button class="btn btn--contorno btn--sm" data-linha-compra>${icone("mais", "ic--sm")} Adicionar item</button></div>
       <div class="compra-linhas">
         <div class="compra-linha compra-linha--titulo"><span>Item do estoque</span><span>Quantidade comprada</span><span>Valor unitário</span><span>Total</span><span>Entra no estoque</span><span></span></div>
         ${c.linhas.map((l, i) => linhaCompra(l, i)).join("")}
@@ -618,7 +618,7 @@ function editorCompra() {
     </div>
 
     <div class="barra-salvar">
-      <span class="pilha" style="gap:0"><span class="pequeno suave">${c.linhas.length} ${c.linhas.length === 1 ? "item" : "itens"}${nota && c.totalNota && Math.abs(c.totalNota - total) > 0.05 ? ` · total da nota ${moeda(c.totalNota)} (com frete/impostos)` : ""}</span><strong class="preco" id="totalCompra">${moeda(total)}</strong></span>
+      <span class="pilha" style="gap:0"><span class="pequeno suave">${c.linhas.length} ${c.linhas.length === 1 ? "item" : "itens"}${nota && c.totalNota && Math.abs(c.totalNota - total) > 0.05 ? ` · total da nota ${moeda(c.totalNota)} (com frete e impostos)` : ""}</span><strong class="preco" id="totalCompra">${moeda(total)}</strong></span>
       <span class="linha" style="gap:8px">
         <button class="btn btn--contorno" data-fechar-compra>Cancelar</button>
         <button class="btn btn--primario" data-salvar-compra>${icone("check", "ic--sm")} Lançar compra</button>
@@ -627,8 +627,8 @@ function editorCompra() {
 }
 
 const CERTEZA = {
-  ligado: `<span class="tag tag--verde" title="Esse produto desse fornecedor já foi ligado a este item numa nota anterior">Já conhecido</span>`,
-  parecido: `<span class="tag tag--amarelo" title="Sugerido pelo nome: confira">Confira</span>`,
+  ligado: `<span class="tag tag--verde" title="Este produto deste fornecedor já foi vinculado a este item em uma nota anterior">Já vinculado</span>`,
+  parecido: `<span class="tag tag--amarelo" title="Sugestão pelo nome: confira a associação">Conferir</span>`,
   novo: `<span class="tag tag--laranja">Item novo</span>`,
 };
 
@@ -644,14 +644,14 @@ function linhaCompra(l, i) {
       <div class="pilha" style="gap:6px;min-width:0">
         ${l.xprod ? `<span class="compra-linha__nota">${l.certeza ? CERTEZA[l.item === "novo" ? "novo" : l.certeza] || "" : ""}<span class="pequeno fraco corta" title="${estEsc(l.xprod)}">Na nota: ${estEsc(l.xprod)}</span></span>` : ""}
         <select class="input" data-linha-campo="item" aria-label="Item do estoque">
-          <option value="">Escolha o item</option>
+          <option value="">Selecione o item</option>
           ${estItens().map((it) => `<option value="${it.id}" ${String(l.item) === String(it.id) ? "selected" : ""}>${estEsc(it.nome)} · ${qtdTexto(it.atual, it.unidade)}</option>`).join("")}
-          <option value="novo" ${l.item === "novo" ? "selected" : ""}>+ Cadastrar como item novo</option>
+          <option value="novo" ${l.item === "novo" ? "selected" : ""}>+ Cadastrar como novo item</option>
         </select>
         ${l.item === "novo" ? `
           <div class="compra-linha__novo">
-            <input class="input" data-linha-novo="nome" value="${estEsc(l.novo.nome)}" placeholder="Nome do item novo" maxlength="60" aria-label="Nome do item novo">
-            <select class="input" data-linha-novo="unidade" aria-label="Conta em"><option value="un" ${l.novo.unidade === "un" ? "selected" : ""}>Unidades</option><option value="g" ${l.novo.unidade === "g" ? "selected" : ""}>Gramas</option><option value="ml" ${l.novo.unidade === "ml" ? "selected" : ""}>Mililitros</option></select>
+            <input class="input" data-linha-novo="nome" value="${estEsc(l.novo.nome)}" placeholder="Nome do novo item" maxlength="60" aria-label="Nome do novo item">
+            <select class="input" data-linha-novo="unidade" aria-label="Unidade de controle"><option value="un" ${l.novo.unidade === "un" ? "selected" : ""}>Unidades</option><option value="g" ${l.novo.unidade === "g" ? "selected" : ""}>Gramas</option><option value="ml" ${l.novo.unidade === "ml" ? "selected" : ""}>Mililitros</option></select>
             <select class="input" data-linha-novo="tipo" aria-label="Tipo"><option value="ingrediente" ${l.novo.tipo !== "revenda" ? "selected" : ""}>Ingrediente</option><option value="revenda" ${l.novo.tipo === "revenda" ? "selected" : ""}>Revenda</option></select>
           </div>` : ""}
       </div>
@@ -660,18 +660,18 @@ function linhaCompra(l, i) {
           <input class="input" data-linha-campo="qtd" value="${estEsc(l.qtd)}" inputmode="decimal" placeholder="0" aria-label="Quantidade">
           <select class="input" data-linha-campo="unidade" aria-label="Unidade da compra" ${u ? "" : "disabled"}>${opcoesUn.map(([id, nome]) => `<option value="${id}" ${l.unidade === id ? "selected" : ""}>${nome}</option>`).join("") || `<option>-</option>`}</select>
         </div>
-        ${precisaFator ? `<label class="compra-linha__fator pequeno">cada ${UN.DE_COMPRA[u].find(([id]) => id === l.unidade)[1]} vem com <input class="input input--sm" data-linha-campo="fator" value="${estEsc(l.fator)}" inputmode="decimal" placeholder="?" aria-label="Quanto vem dentro"> ${UN.UNIDADES[u].curto}</label>` : ""}
+        ${precisaFator ? `<label class="compra-linha__fator pequeno">cada ${UN.DE_COMPRA[u].find(([id]) => id === l.unidade)[1]} contém <input class="input input--sm" data-linha-campo="fator" value="${estEsc(l.fator)}" inputmode="decimal" placeholder="?" aria-label="Conteúdo de cada embalagem"> ${UN.UNIDADES[u].curto}</label>` : ""}
       </div>
       <div class="campo-moeda"><span>R$</span><input class="input" data-linha-campo="valorUnit" value="${estEsc(l.valorUnit)}" inputmode="decimal" placeholder="0,00" aria-label="Valor unitário"></div>
       <div class="campo-moeda"><span>R$</span><input class="input" data-linha-campo="total" value="${estEsc(l.total === "" ? (total ? total.toFixed(2).replace(".", ",") : "") : l.total)}" inputmode="decimal" placeholder="0,00" aria-label="Total do item"></div>
       <div class="pilha compra-linha__entra" style="gap:0" data-entra="${i}">${entraHtml(l, u, base, total)}</div>
-      <button class="btn-icone btn-icone--sm" data-tirar-linha="${i}" aria-label="Tirar item" title="Tirar">${icone("lixo", "ic--sm")}</button>
+      <button class="btn-icone btn-icone--sm" data-tirar-linha="${i}" aria-label="Remover item" title="Remover">${icone("lixo", "ic--sm")}</button>
     </div>`;
 }
 
 function entraHtml(l, u, base, total) {
-  if (!u) return `<span class="pequeno fraco">escolha o item</span>`;
-  if (base == null) return `<span class="pequeno fraco">${fatorDaLinha(l) ? "informe a quantidade" : "quanto vem dentro?"}</span>`;
+  if (!u) return `<span class="pequeno fraco">selecione o item</span>`;
+  if (base == null) return `<span class="pequeno fraco">${fatorDaLinha(l) ? "informe a quantidade" : "informe o conteúdo da embalagem"}</span>`;
   const custo = base > 0 && total > 0 ? total / base : 0;
   const porUnidade = u === "g" ? `${moeda(custo * 1000)}/kg` : u === "ml" ? `${moeda(custo * 1000)}/L` : `${moeda(custo)}/un`;
   return `<span class="num forte texto-verde">+ ${qtdTexto(base, u)}</span>${custo ? `<span class="pequeno fraco">${porUnidade}</span>` : ""}`;
@@ -693,15 +693,15 @@ function atualizarTotaisCompra(i) {
 async function salvarCompra() {
   const c = est.compra;
   const linhas = c.linhas.filter((l) => l.item || estNum(l.qtd) > 0);
-  if (!linhas.length) return toast("Coloque pelo menos um item na compra", "info");
+  if (!linhas.length) return toast("Adicione pelo menos um item à compra.", "info");
   for (const [n, l] of linhas.entries()) {
     const nome = l.item === "novo" ? l.novo.nome : estItem(l.item)?.nome;
-    if (!l.item) return toast(`Linha ${n + 1}: escolha o item do estoque${l.xprod ? ` para “${l.xprod}”` : ""}`, "info");
-    if (l.item === "novo" && l.novo.nome.trim().length < 2) return toast(`Linha ${n + 1}: dê um nome ao item novo`, "info");
+    if (!l.item) return toast(`Linha ${n + 1}: selecione o item do estoque${l.xprod ? ` para “${l.xprod}”` : ""}`, "info");
+    if (l.item === "novo" && l.novo.nome.trim().length < 2) return toast(`Linha ${n + 1}: informe o nome do novo item`, "info");
     if (!(estNum(l.qtd) > 0)) return toast(`${nome}: informe a quantidade`, "info");
-    if (!fatorDaLinha(l)) return toast(`${nome}: diga quanto vem em cada embalagem`, "info");
+    if (!fatorDaLinha(l)) return toast(`${nome}: informe o conteúdo de cada embalagem`, "info");
   }
-  if (c.jaLancada && !(await Fomito.confirmar("Lançar a nota de novo?", "Essa nota já está nas compras. Só continue se tiver certeza.", "Lançar mesmo assim"))) return;
+  if (c.jaLancada && !(await Fomito.confirmar("Lançar a nota novamente?", "Esta nota já consta nas compras. Continue somente se tiver certeza.", "Lançar mesmo assim"))) return;
   const corpo = {
     fornecedor: c.fornecedorNovo ? null : c.fornecedor || null, fornecedorNovo: c.fornecedorNovo || null,
     numero: c.numero, data: c.data, chave: c.chave || null, origem: c.origem, obs: c.obs,
@@ -715,13 +715,13 @@ async function salvarCompra() {
   est.aba = "compras";
   est.compras = null;
   renderEstoque();
-  toast(`Compra lançada: ${r.itens} ${r.itens === 1 ? "item entrou" : "itens entraram"} no estoque · ${moeda(r.total)}`, "check");
+  toast(`Compra lançada: ${r.itens} ${r.itens === 1 ? "item adicionado" : "itens adicionados"} ao estoque · ${moeda(r.total)}`, "check");
 }
 
 /** XML da nota → compra preenchida para conferir */
 async function importarNota(arquivo) {
   if (!arquivo) return;
-  if (arquivo.size > 3 * 1024 * 1024) return toast("Arquivo grande demais para uma nota fiscal.", "info");
+  if (arquivo.size > 3 * 1024 * 1024) return toast("O arquivo excede o tamanho esperado para uma nota fiscal.", "info");
   const xml = await arquivo.text();
   const n = await Fomito.api("POST", "/estoque/compras/nota", { xml });
   if (n.fornecedor) await carregarFornecedores();
@@ -734,7 +734,7 @@ async function importarNota(arquivo) {
       valorUnit: String(x.valorUnit).replace(".", ","), total: x.total.toFixed(2).replace(".", ","), novo: { ...x.novo },
     })),
   });
-  toast(n.fornecedorNovo ? `Nota lida. Fornecedor novo: ${n.fornecedorNota.fantasia || n.fornecedorNota.nome}` : `Nota de ${n.fornecedor.fantasia || n.fornecedor.nome} lida`, "nota");
+  toast(n.fornecedorNovo ? `Nota importada. Novo fornecedor: ${n.fornecedorNota.fantasia || n.fornecedorNota.nome}` : `Nota de ${n.fornecedor.fantasia || n.fornecedor.nome} importada`, "nota");
 }
 
 /* ---------- 5. CONTAGEM (opcional) ---------- */
@@ -756,7 +756,7 @@ function telaContagem() {
       <tr>
         <td><div class="pilha" style="gap:0"><span class="forte">${estEsc(i.nome)}</span><span class="pequeno fraco">em ${UN.UNIDADES[i.unidade].nome}</span></div></td>
         <td class="num">${qtdTexto(i.atual, i.unidade)}</td>
-        <td><input class="input input--contagem" data-contei="${i.id}" value="${estEsc(k.valores[i.id] ?? "")}" placeholder="${i.unidade === "g" ? "Ex.: 2,5 kg" : i.unidade === "ml" ? "Ex.: 1,5 L" : "Ex.: 40"}" inputmode="decimal" aria-label="Quanto contou de ${estEsc(i.nome)}"></td>
+        <td><input class="input input--contagem" data-contei="${i.id}" value="${estEsc(k.valores[i.id] ?? "")}" placeholder="${i.unidade === "g" ? "Ex.: 2,5 kg" : i.unidade === "ml" ? "Ex.: 1,5 L" : "Ex.: 40"}" inputmode="decimal" aria-label="Quantidade contada de ${estEsc(i.nome)}"></td>
         <td class="dir" data-dif="${i.id}">${difContagem(i)}</td>
       </tr>`).join("")}`;
   };
@@ -767,16 +767,16 @@ function telaContagem() {
     </div>
     <div class="card painel-card">
       <div class="painel-card__topo" style="flex-wrap:wrap">
-        <div class="pilha" style="gap:2px"><h3>Contagem <span class="tag tag--cinza">Opcional</span></h3><span class="pequeno suave">Conte só o que quiser conferir, por exemplo os itens principais no fechamento. O sistema mostra quanto deveria ter; a diferença entra como perda (faltou) ou sobra.</span></div>
+        <div class="pilha" style="gap:2px"><h3>Contagem <span class="tag tag--cinza">Opcional</span></h3><span class="pequeno suave">Conte apenas os itens que deseja conferir, por exemplo os principais no fechamento. O sistema mostra a quantidade esperada; a diferença é registrada como perda (falta) ou sobra.</span></div>
         <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaContagem" placeholder="Buscar item" value="${estEsc(k.busca)}"></label>
       </div>
       <div class="tabela-rolagem"><table class="tabela tabela--contagem">
-        <thead><tr><th>Item</th><th>O sistema diz</th><th>Contei</th><th class="dir">Diferença</th></tr></thead>
+        <thead><tr><th>Item</th><th>Quantidade no sistema</th><th>Quantidade contada</th><th class="dir">Diferença</th></tr></thead>
         <tbody>${grupo("ingrediente", "Ingredientes")}${grupo("revenda", "Revenda")}${lista.length ? "" : `<tr><td colspan="4" class="suave" style="text-align:center;padding:24px">Nenhum item.</td></tr>`}</tbody>
       </table></div>
     </div>
     <div class="barra-salvar">
-      <span class="pequeno suave" id="contadosContagem">${preenchidos ? `${preenchidos} ${preenchidos === 1 ? "item contado" : "itens contados"}` : "Nenhum item contado ainda"}</span>
+      <span class="pequeno suave" id="contadosContagem">${preenchidos ? `${preenchidos} ${preenchidos === 1 ? "item contado" : "itens contados"}` : "Nenhum item contado"}</span>
       <span class="linha" style="gap:8px">
         <button class="btn btn--contorno" data-fechar-contagem>Cancelar</button>
         <button class="btn btn--primario" data-salvar-contagem>${icone("check", "ic--sm")} Salvar contagem</button>
@@ -788,10 +788,10 @@ function difContagem(i) {
   const v = est.contagem.valores[i.id];
   if (v == null || String(v).trim() === "") return `<span class="fraco">-</span>`;
   const q = estQtd(v, i.unidade);
-  if (!(q >= 0)) return `<span class="pequeno texto-vermelho">não entendi</span>`;
+  if (!(q >= 0)) return `<span class="pequeno texto-vermelho">valor inválido</span>`;
   const d = q - i.atual;
-  if (Math.abs(d) < 0.0005) return `<span class="tag tag--verde">Bateu</span>`;
-  return `<span class="num forte ${d < 0 ? "texto-vermelho" : "texto-laranja"}">${d < 0 ? "Faltou" : "Sobrou"} ${qtdTexto(Math.abs(d), i.unidade)}</span>`;
+  if (Math.abs(d) < 0.0005) return `<span class="tag tag--verde">Sem diferença</span>`;
+  return `<span class="num forte ${d < 0 ? "texto-vermelho" : "texto-laranja"}">${d < 0 ? "Falta" : "Sobra"} ${qtdTexto(Math.abs(d), i.unidade)}</span>`;
 }
 
 /* ---------- Modo manual (ajuste 84): retirada do dia e sobra ----------
@@ -804,10 +804,10 @@ function cartaoModoEstoque() {
       <div class="pilha" style="gap:2px;min-width:0">
         <span class="forte">${auto ? "Baixa automática pelos pedidos" : "Saída manual: retirada do dia"}</span>
         <span class="pequeno suave">${auto
-          ? "Quando o pedido vai para o preparo, os ingredientes da ficha técnica saem sozinhos."
-          : "A cozinha lança o que tirou para usar no dia e, se quiser, o que sobrou. Os pedidos não mexem no estoque."}</span>
+          ? "Quando o pedido vai para o preparo, os ingredientes da ficha técnica têm baixa automática."
+          : "A cozinha registra a retirada do dia e, se necessário, a sobra. Os pedidos não alteram o estoque."}</span>
       </div>
-      ${ehAdmin ? `<nav class="filtros" aria-label="Como o estoque sai">
+      ${ehAdmin ? `<nav class="filtros" aria-label="Modo de saída do estoque">
         <button class="filtro ${auto ? "" : "ativo"}" data-modo-estoque="manual">Manual</button>
         <button class="filtro ${auto ? "ativo" : ""}" data-modo-estoque="auto">Automático</button>
       </nav>` : ""}
@@ -817,15 +817,15 @@ function cartaoModoEstoque() {
 async function trocarModoEstoque(auto) {
   if (auto === estoqueAuto()) return;
   const ok = await Fomito.confirmar(
-    auto ? "Ligar a baixa automática?" : "Voltar para a saída manual?",
-    auto ? "Os pedidos que forem para o preparo passam a tirar do estoque os ingredientes da ficha técnica de cada produto. Confira as quantidades das fichas antes." : "Os pedidos deixam de mexer no estoque. A cozinha lança a retirada do dia e a sobra.",
-    auto ? "Ligar automático" : "Usar manual", false);
+    auto ? "Ativar a baixa automática?" : "Voltar para a saída manual?",
+    auto ? "Os pedidos enviados para o preparo passam a dar baixa no estoque dos ingredientes da ficha técnica de cada produto. Confira antes as quantidades das fichas." : "Os pedidos deixam de alterar o estoque. A cozinha registra a retirada do dia e a sobra.",
+    auto ? "Ativar baixa automática" : "Usar saída manual", false);
   if (!ok) return;
   await Fomito.acao("PUT", "/estoque/modo", { automatico: auto });
   const cfg = Fomito.config.ler();
   cfg.estoque = { automatico: auto };
   renderEstoque();
-  toast(auto ? "Baixa automática ligada" : "Saída manual: retirada do dia", "check");
+  toast(auto ? "Baixa automática ativada" : "Saída manual ativada: retirada do dia", "check");
 }
 
 async function abrirLote(modo, desenhar = true) {
@@ -844,7 +844,7 @@ function ficaLote(i) {
   const v = est.lote.valores[i.id];
   if (v == null || String(v).trim() === "") return `<span class="fraco">-</span>`;
   const q = estQtd(v, i.unidade);
-  if (!(q > 0)) return `<span class="pequeno texto-vermelho">não entendi</span>`;
+  if (!(q > 0)) return `<span class="pequeno texto-vermelho">valor inválido</span>`;
   const fica = i.atual + (est.lote.modo === "retirada" ? -q : q);
   return `<span class="num ${fica < 0 ? "texto-vermelho" : ""}">${qtdTexto(fica, i.unidade)}</span>`;
 }
@@ -857,9 +857,9 @@ function telaLote() {
   const n = Object.values(k.valores).filter((v) => String(v).trim() !== "").length;
   const linha = (i) => `
       <tr>
-        <td><div class="pilha" style="gap:0"><span class="forte">${estEsc(i.nome)}</span><span class="pequeno fraco">${k.hoje[i.id] ? `saiu hoje ${qtdTexto(k.hoje[i.id], i.unidade)}` : `em ${UN.UNIDADES[i.unidade].nome}`}</span></div></td>
+        <td><div class="pilha" style="gap:0"><span class="forte">${estEsc(i.nome)}</span><span class="pequeno fraco">${k.hoje[i.id] ? `retirado hoje: ${qtdTexto(k.hoje[i.id], i.unidade)}` : `em ${UN.UNIDADES[i.unidade].nome}`}</span></div></td>
         <td class="num">${qtdTexto(i.atual, i.unidade)}</td>
-        <td><input class="input input--contagem" data-lote="${i.id}" value="${estEsc(k.valores[i.id] ?? "")}" placeholder="${i.unidade === "g" ? "Ex.: 5 kg" : i.unidade === "ml" ? "Ex.: 2 L" : "Ex.: 80"}" inputmode="decimal" aria-label="${retirada ? "Quanto tirou" : "Quanto voltou"} de ${estEsc(i.nome)}"></td>
+        <td><input class="input input--contagem" data-lote="${i.id}" value="${estEsc(k.valores[i.id] ?? "")}" placeholder="${i.unidade === "g" ? "Ex.: 5 kg" : i.unidade === "ml" ? "Ex.: 2 L" : "Ex.: 80"}" inputmode="decimal" aria-label="${retirada ? "Quantidade retirada" : "Quantidade devolvida"} de ${estEsc(i.nome)}"></td>
         <td class="dir" data-fica="${i.id}">${ficaLote(i)}</td>
       </tr>`;
   const grupo = (itens, titulo) => (itens.length ? `<tr class="linha-grupo"><td colspan="4">${titulo}</td></tr>${itens.map(linha).join("")}` : "");
@@ -868,25 +868,25 @@ function telaLote() {
   return `
     <div class="editor-topo">
       <button class="btn btn--contorno btn--sm" data-fechar-lote>${icone("voltar", "ic--sm")} Voltar</button>
-      <span class="pequeno suave">Estoque › <b>${retirada ? "Retirada do dia" : "Voltou sobra"}</b></span>
+      <span class="pequeno suave">Estoque › <b>${retirada ? "Retirada do dia" : "Devolução de sobra"}</b></span>
     </div>
     <div class="card painel-card">
       <div class="painel-card__topo" style="flex-wrap:wrap">
-        <div class="pilha" style="gap:2px"><h3>${retirada ? "Retirada do dia" : "Sobra que voltou ao estoque"}</h3><span class="pequeno suave">${retirada
-          ? "Lance o que a cozinha tirou para usar (ex.: 80 pães, 5 kg de carne). Pode lançar mais de uma vez no dia."
-          : "Opcional. Lance só o que voltou para o estoque. Se a sobra ficou separada para amanhã, não precisa lançar."}</span></div>
+        <div class="pilha" style="gap:2px"><h3>${retirada ? "Retirada do dia" : "Sobra devolvida ao estoque"}</h3><span class="pequeno suave">${retirada
+          ? "Registre o que a cozinha retirou para uso (ex.: 80 pães, 5 kg de carne). É possível registrar mais de uma vez no dia."
+          : "Opcional. Registre apenas o que voltou para o estoque. Se a sobra ficou separada para o dia seguinte, não é necessário registrar."}</span></div>
         <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaLote" placeholder="Buscar item" value="${estEsc(k.busca)}"></label>
       </div>
       <div class="tabela-rolagem"><table class="tabela tabela--contagem">
-        <thead><tr><th>Item</th><th>Tem agora</th><th>${retirada ? "Tirou" : "Voltou"}</th><th class="dir">Fica com</th></tr></thead>
+        <thead><tr><th>Item</th><th>Quantidade atual</th><th>${retirada ? "Retirada" : "Devolvida"}</th><th class="dir">Saldo final</th></tr></thead>
         <tbody>${grupo(deHoje, "Retirados hoje")}${grupo(resto.filter((i) => i.tipo === "ingrediente"), "Ingredientes")}${grupo(resto.filter((i) => i.tipo === "uso"), "Uso na cozinha")}${lista.length ? "" : `<tr><td colspan="4" class="suave" style="text-align:center;padding:24px">Nenhum item.</td></tr>`}</tbody>
       </table></div>
     </div>
     <div class="barra-salvar">
-      <span class="pequeno suave" id="contaLote">${n ? `${n} ${n === 1 ? "item" : "itens"}` : "Nenhum item ainda"}</span>
+      <span class="pequeno suave" id="contaLote">${n ? `${n} ${n === 1 ? "item" : "itens"}` : "Nenhum item informado"}</span>
       <span class="linha" style="gap:8px">
         <button class="btn btn--contorno" data-fechar-lote>Cancelar</button>
-        <button class="btn btn--primario" data-salvar-lote>${icone("check", "ic--sm")} ${retirada ? "Lançar retirada" : "Lançar sobra"}</button>
+        <button class="btn btn--primario" data-salvar-lote>${icone("check", "ic--sm")} ${retirada ? "Registrar retirada" : "Registrar sobra"}</button>
       </span>
     </div>`;
 }
@@ -894,13 +894,13 @@ function telaLote() {
 async function salvarLote() {
   const k = est.lote;
   const itens = Object.entries(k.valores).filter(([, v]) => String(v).trim() !== "").map(([id, v]) => ({ item: Number(id), qtd: estQtd(v, estItem(id)?.unidade) }));
-  if (!itens.length) return toast("Lance pelo menos um item (ou toque em Cancelar)", "info");
+  if (!itens.length) return toast("Informe pelo menos um item ou toque em Cancelar.", "info");
   const errado = itens.find((x) => !(x.qtd > 0));
-  if (errado) return toast(`${estItem(errado.item).nome}: não entendi o número`, "info");
+  if (errado) return toast(`${estItem(errado.item).nome}: quantidade inválida`, "info");
   await Fomito.acao("POST", "/estoque/lote", { modo: k.modo, itens });
   est.lote = null;
   renderEstoque();
-  toast(k.modo === "retirada" ? `Retirada lançada: ${itens.length} ${itens.length === 1 ? "item" : "itens"}` : `Sobra lançada: ${itens.length} ${itens.length === 1 ? "item" : "itens"}`, "check");
+  toast(k.modo === "retirada" ? `Retirada registrada: ${itens.length} ${itens.length === 1 ? "item" : "itens"}` : `Sobra registrada: ${itens.length} ${itens.length === 1 ? "item" : "itens"}`, "check");
 }
 
 /* Depois de fechar o caixa: oferece a contagem, sem obrigar (ajuste 80) */
@@ -908,9 +908,9 @@ async function oferecerContagem() {
   if (!estItens().length || !podeVer("estoque")) return;
   if (!estoqueAuto()) {
     const sim = await Fomito.dialogo({
-      titulo: "Sobrou algo da retirada de hoje?",
-      texto: "É opcional. Se a sobra voltou para o estoque (ex.: 10 pães, 300 g de carne), lance aqui. Se ficou separada para amanhã, toque em Agora não.",
-      confirmar: "Lançar sobra", cancelar: "Agora não",
+      titulo: "Houve sobra da retirada de hoje?",
+      texto: "Opcional. Se a sobra voltou para o estoque (ex.: 10 pães, 300 g de carne), registre aqui. Se ficou separada para o dia seguinte, toque em Agora não.",
+      confirmar: "Registrar sobra", cancelar: "Agora não",
     });
     if (!sim) return;
     est.compra = null; est.contagem = null;
@@ -919,7 +919,7 @@ async function oferecerContagem() {
   }
   const sim = await Fomito.dialogo({
     titulo: "Conferir o estoque?",
-    texto: "É opcional. Se quiser, conte agora os itens principais (pão, carne, queijo...). O sistema mostra quanto deveria ter e a diferença entra como perda ou sobra.",
+    texto: "Opcional. Se desejar, conte agora os itens principais (pão, carne, queijo...). O sistema mostra a quantidade esperada e a diferença é registrada como perda ou sobra.",
     confirmar: "Contar agora", cancelar: "Agora não",
   });
   if (!sim) return;
@@ -931,15 +931,15 @@ async function oferecerContagem() {
 async function salvarContagem() {
   const k = est.contagem;
   const itens = Object.entries(k.valores).filter(([, v]) => String(v).trim() !== "").map(([id, v]) => ({ item: Number(id), contado: estQtd(v, estItem(id)?.unidade) }));
-  if (!itens.length) return toast("Conte pelo menos um item (ou toque em Cancelar)", "info");
+  if (!itens.length) return toast("Informe a contagem de pelo menos um item ou toque em Cancelar.", "info");
   const errado = itens.find((x) => !(x.contado >= 0));
-  if (errado) return toast(`${estItem(errado.item).nome}: não entendi o número`, "info");
+  if (errado) return toast(`${estItem(errado.item).nome}: quantidade inválida`, "info");
   const r = await Fomito.acao("POST", "/estoque/contagem", { itens });
   const faltas = r.itens.filter((x) => x.diferenca < 0).length;
   const sobras = r.itens.filter((x) => x.diferenca > 0).length;
   est.contagem = null;
   renderEstoque();
-  toast(`Contagem salva: ${r.itens.length} item(ns)${faltas ? ` · ${faltas} com falta` : ""}${sobras ? ` · ${sobras} com sobra` : ""}${!faltas && !sobras ? " · tudo bateu" : ""}`, "check");
+  toast(`Contagem salva: ${r.itens.length} item(ns)${faltas ? ` · ${faltas} com falta` : ""}${sobras ? ` · ${sobras} com sobra` : ""}${!faltas && !sobras ? " · sem diferenças" : ""}`, "check");
 }
 
 /* ---------- 7. CLIQUES E DIGITAÇÃO ---------- */
@@ -974,7 +974,7 @@ document.addEventListener("click", async (e) => {
   /* Editor da compra */
   if (alvo("[data-fechar-compra]")) {
     const mexeu = est.compra.linhas.some((l) => l.item || l.qtd);
-    if (mexeu && est.compra.origem !== "xml" && !(await Fomito.confirmar("Sair sem lançar?", "Os itens digitados nesta compra se perdem.", "Sair", false))) return;
+    if (mexeu && est.compra.origem !== "xml" && !(await Fomito.confirmar("Sair sem lançar?", "Os itens informados nesta compra serão descartados.", "Sair", false))) return;
     est.compra = null; return renderEstoque();
   }
   if (alvo("[data-linha-compra]")) { est.compra.linhas.push(linhaCompraVazia()); renderEstoque(); return secaoEstoque().querySelector(`[data-linha="${est.compra.linhas.length - 1}"] .sel__botao, [data-linha="${est.compra.linhas.length - 1}"] select`)?.focus(); }
@@ -1000,7 +1000,7 @@ document.addEventListener("input", (e) => {
     if (el && it) el.innerHTML = ficaLote(it);
     const n = Object.values(est.lote.valores).filter((v) => String(v).trim() !== "").length;
     const c = secaoEstoque().querySelector("#contaLote");
-    if (c) c.textContent = n ? `${n} ${n === 1 ? "item" : "itens"}` : "Nenhum item ainda";
+    if (c) c.textContent = n ? `${n} ${n === 1 ? "item" : "itens"}` : "Nenhum item informado";
     return;
   }
   if (t.id === "buscaContagem") { est.contagem.busca = t.value; renderEstoque(); return focar("#buscaContagem"); }
@@ -1009,7 +1009,7 @@ document.addEventListener("input", (e) => {
     const it = estItem(t.dataset.contei);
     secao.querySelector(`[data-dif="${it.id}"]`).innerHTML = difContagem(it);
     const n = Object.values(est.contagem.valores).filter((v) => String(v).trim() !== "").length;
-    secao.querySelector("#contadosContagem").textContent = n ? `${n} ${n === 1 ? "item contado" : "itens contados"}` : "Nenhum item contado ainda";
+    secao.querySelector("#contadosContagem").textContent = n ? `${n} ${n === 1 ? "item contado" : "itens contados"}` : "Nenhum item contado";
     return;
   }
   if (!est.compra) return;

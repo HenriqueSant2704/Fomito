@@ -71,7 +71,7 @@ app.use((err, req, res, next) => {
   if (err.status === 503) return res.status(503).json({ error: err.message }); // fora do ar por um instante (banco, WhatsApp): a mensagem já explica
   if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Arquivo muito grande.' });
   console.error(err);
-  res.status(500).json({ error: 'Algo deu errado no servidor. Tente de novo.' });
+  res.status(500).json({ error: 'Não foi possível concluir a operação. Tente novamente.' });
 });
 
 const PORT = Number(process.env.PORT) || 3000;

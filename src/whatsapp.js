@@ -113,14 +113,14 @@ async function ligar() {
       if (code === DisconnectReason.loggedOut || code === DisconnectReason.badSession) {
         querLigado = false; st.numero = ''; st.nome = '';
         await apagarSessao();
-        return marcar('off', 'O WhatsApp foi desconectado pelo celular. Toque em Conectar e leia o QR Code de novo.');
+        return marcar('off', 'O WhatsApp foi desconectado pelo celular. Toque em Conectar e leia o QR Code novamente.');
       }
       if (!querLigado) return marcar('off');
       if (code === DisconnectReason.restartRequired) return ligar().catch(falhou); // acontece logo depois de ler o QR Code
       if (!auth.creds.me) {
         querLigado = false;
         if (!viuQr) console.error('WhatsApp da loja:', u.lastDisconnect?.error?.message);
-        return marcar('off', viuQr ? 'O QR Code expirou. Toque em Conectar para gerar outro.' : 'Não deu para falar com o WhatsApp agora. Tente de novo em alguns minutos.');
+        return marcar('off', viuQr ? 'O QR Code expirou. Toque em Conectar para gerar outro.' : 'Não foi possível se comunicar com o WhatsApp agora. Tente novamente em alguns minutos.');
       }
       tentativas += 1;
       st.estado = 'conectando';
@@ -133,7 +133,7 @@ async function ligar() {
 function falhou(err) {
   sock = null;
   console.error('WhatsApp da loja:', err.message);
-  marcar('off', 'Não deu para conectar ao WhatsApp agora. Tente de novo em alguns minutos.');
+  marcar('off', 'Não foi possível conectar ao WhatsApp agora. Tente novamente em alguns minutos.');
 }
 
 /** Dono tocou em "Conectar": gera o QR Code (a tela pergunta o status até aparecer). */
@@ -170,7 +170,7 @@ async function enviar(telefone, texto) {
   if (d.length < 10) throw Object.assign(new Error('Telefone incompleto.'), { status: 400 });
   // Pergunta ao WhatsApp qual é o número certo (alguns celulares antigos não têm o 9 na conta)
   const [r] = await sock.onWhatsApp('55' + d);
-  if (!r || !r.exists) throw Object.assign(new Error('Esse número não tem WhatsApp.'), { status: 400 });
+  if (!r || !r.exists) throw Object.assign(new Error('Este número não tem WhatsApp.'), { status: 400 });
   // Mostra "digitando…" por alguns segundos, como uma pessoa faria
   await sock.sendPresenceUpdate('composing', r.jid).catch(() => {});
   await esperar(1200 + Math.min(3000, texto.length * 20));
@@ -209,7 +209,7 @@ async function avisar(pedido, tipo) {
     if (!modelo?.ativo || (st.estado !== 'on' && !SIMULAR) || !pedido.telefone) return;
     const forma = cardapio.formasPagamento.find((f) => f.id === pedido.pag);
     const texto = montar(modelo.texto, {
-      nome: String(pedido.cliente || '').replace(/^(Balcão · )?(Retirada$)?/, '').split(' ')[0] || 'tudo bem', // retirada lançada no painel sem nome ("Retirada") e pedidos antigos ("Balcão · Marcos")
+      nome: String(pedido.cliente || '').replace(/^(Balcão · )?(Retirada$)?/, '').split(' ')[0] || 'Cliente', // retirada lançada no painel sem nome ("Retirada") e pedidos antigos ("Balcão · Marcos")
       pedido: pedido.num ?? '',
       loja: config.marca.nome,
       /* Com desconto ou acréscimo do pedido, o valor a pagar */
@@ -219,7 +219,7 @@ async function avisar(pedido, tipo) {
       endereco: cardapio.lanchonete.endereco || 'nossa loja',
       motivo: String(pedido.motivoCancelamento || '').replace(/[.!\s]+$/, ''), // o ponto final já está no texto
       /* Convênio não está nas formas do cardápio: sem isto a mensagem saía "Pagamento na entrega: -" */
-      pagamento: pedido.pag === 'convenio' ? 'convênio (não precisa pagar na entrega)'
+      pagamento: pedido.pag === 'convenio' ? 'convênio (não é necessário pagar na entrega)'
         : forma ? forma.nome + (pedido.pag === 'dinheiro' && pedido.troco ? `, troco para ${moeda(pedido.troco)}` : '') : '-',
     });
     await enviar(pedido.telefone, texto + conviteAvaliar(pedido, tipo));

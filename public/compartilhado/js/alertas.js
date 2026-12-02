@@ -219,7 +219,7 @@ window.Fomito = window.Fomito || {};
       colunas("Total deste pedido", "R$ " + valor(totalRodada)),
       colunas("Total da comanda", "R$ " + valor(Fomito.comandas.total(comanda))),
       linha,
-      "Pagamento no fim, com o garçom",
+      "Pagamento ao final, com o garçom",
     ].map((t) => ({ t }));
     return juntar({ topo: m.topo, meio, fim: m.fim });
   }

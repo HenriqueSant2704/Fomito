@@ -29,7 +29,7 @@
   const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
   const moeda = (v) => Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const MAX_A_MAIS = 200; // igual ao servidor
-  const MOTIVOS = ["Cliente só tinha esse valor", "Autorizado pelo dono", "Cortesia da casa", "Produto com problema"];
+  const MOTIVOS = ["Cliente não tinha o valor total", "Autorizado pelo dono", "Cortesia da casa", "Produto com problema"];
 
   const novo = () => ({ aberto: false, cobrado: "", motivo: "" });
   /** Valor a cobrar: o digitado (com o bloco aberto) ou o total normal */
@@ -41,8 +41,8 @@
     if (!a.aberto) return null;
     const v = cobrado(a, total);
     if (!(v > 0)) return "Informe o valor cobrado do cliente.";
-    if (v - total > MAX_A_MAIS) return `O valor a mais passa de ${moeda(MAX_A_MAIS)}. Confira o valor digitado.`;
-    if (mudou(a, total) && a.motivo.trim().length < 3) return v < total ? "Escreva o motivo do desconto." : "Escreva o motivo do valor a mais.";
+    if (v - total > MAX_A_MAIS) return `O valor a mais ultrapassa ${moeda(MAX_A_MAIS)}. Confira o valor informado.`;
+    if (mudou(a, total) && a.motivo.trim().length < 3) return v < total ? "Informe o motivo do desconto." : "Informe o motivo do valor a mais.";
     return null;
   }
 
@@ -50,9 +50,9 @@
   const paraEnviar = (a, total) => (mudou(a, total) ? { cobrado: cobrado(a, total), motivo: a.motivo.trim() } : null);
 
   function resumo(a, total) {
-    if (!String(a.cobrado).trim()) return `<span class="pequeno fraco">Digite quanto o cliente vai pagar.</span>`;
+    if (!String(a.cobrado).trim()) return `<span class="pequeno fraco">Informe o valor que o cliente vai pagar.</span>`;
     const d = diferenca(a, total);
-    if (Math.abs(d) < 0.005) return `<span class="pequeno fraco">Mesmo valor do pedido: nada muda.</span>`;
+    if (Math.abs(d) < 0.005) return `<span class="pequeno fraco">Valor igual ao do pedido: nenhuma alteração.</span>`;
     return d < 0
       ? `<div class="ajuste-dif ajuste-dif--desconto"><span>Desconto</span><strong class="num">− ${moeda(-d)}</strong></div>`
       : `<div class="ajuste-dif ajuste-dif--amais"><span>Cobrado a mais</span><strong class="num">+ ${moeda(d)}</strong></div>`;
@@ -71,9 +71,9 @@
           <input class="input num" id="ajusteCobrado" data-ajuste-cobrado inputmode="decimal" placeholder="${moeda(total).replace("R$", "").trim()}" value="${esc(a.cobrado)}"></div>
         <div id="ajusteResumo">${resumo(a, total)}</div>
         <div class="campo"><label for="ajusteMotivo">Motivo <span class="obrigatorio">*</span></label>
-          <input class="input" id="ajusteMotivo" data-ajuste-motivo maxlength="200" placeholder="Ex.: cliente só tinha R$ 15, o dono autorizou" value="${esc(a.motivo)}">
+          <input class="input" id="ajusteMotivo" data-ajuste-motivo maxlength="200" placeholder="Ex.: cliente tinha apenas R$ 15; autorizado pelo dono" value="${esc(a.motivo)}">
           <div class="motivos-rapidos">${MOTIVOS.map((m) => `<button type="button" data-ajuste-rapido="${esc(m)}">${m}</button>`).join("")}</div></div>
-        <span class="pequeno fraco">Fica anotado com o seu nome no caixa e no fechamento.</span>
+        <span class="pequeno fraco">O ajuste fica registrado com o seu nome no caixa e no fechamento.</span>
       </div>`;
   }
 

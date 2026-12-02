@@ -19,7 +19,7 @@ const FILTROS_AV = {
   elogios: ["Elogios (4 e 5)", (a) => a.nota >= 4, "#16A34A"],
   neutras: ["Neutras (3)", (a) => a.nota === 3, "#D97706"],
   criticas: ["Críticas (1 e 2)", (a) => a.nota <= 2, "#DC2626"],
-  ocultas: ["Escondidas", (a) => a.oculta, "#64748B"],
+  ocultas: ["Ocultas", (a) => a.oculta, "#64748B"],
 };
 
 async function carregarAvaliacoes() {
@@ -98,8 +98,8 @@ function blocoNotas(lista) {
       <div class="card painel-card">
         <h3>Produtos</h3>
         <div class="av-produtos">
-          <div class="pilha" style="gap:4px"><span class="rotulo">Mais bem avaliados</span>${melhores.map(linhaProd).join("") || `<span class="pequeno fraco">Ainda sem produtos com 4 estrelas ou mais.</span>`}</div>
-          <div class="pilha" style="gap:4px"><span class="rotulo">Pedem atenção</span>${atencao.map(linhaProd).join("") || `<span class="pequeno fraco">Nenhum produto abaixo de 3,5 estrelas. 👏</span>`}</div>
+          <div class="pilha" style="gap:4px"><span class="rotulo">Mais bem avaliados</span>${melhores.map(linhaProd).join("") || `<span class="pequeno fraco">Nenhum produto com 4 estrelas ou mais até o momento.</span>`}</div>
+          <div class="pilha" style="gap:4px"><span class="rotulo">Pedem atenção</span>${atencao.map(linhaProd).join("") || `<span class="pequeno fraco">Nenhum produto abaixo de 3,5 estrelas.</span>`}</div>
         </div>
       </div>
     </div>`;
@@ -116,12 +116,12 @@ function blocoListaAvaliacoes(lista) {
   const data = (t) => new Date(t).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) + " às " + new Date(t).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
   const zap = (tel, nome, num) => {
     const d = Fomito.clientes.soDigitos(tel || "");
-    return d.length >= 10 ? `https://wa.me/55${d}?text=${encodeURIComponent(`Oi, ${String(nome || "").split(" ")[0]}! Aqui é da ${Fomito.config.ler().marca.nome}. Vimos sua avaliação do ${num} e queremos agradecer.`)}` : "";
+    return d.length >= 10 ? `https://wa.me/55${d}?text=${encodeURIComponent(`Olá, ${String(nome || "").split(" ")[0]}! Aqui é da ${Fomito.config.ler().marca.nome}. Recebemos sua avaliação do ${num} e agradecemos o retorno.`)}` : "";
   };
   return `
     <section class="card painel-card">
       <div class="painel-card__topo" style="flex-wrap:wrap">
-        <div class="pilha" style="gap:2px"><h3>O que os clientes disseram</h3><span class="pequeno suave">${mostrar.length} de ${lista.length}${notaFiltro ? ` · só ${notaFiltro} estrela${notaFiltro === 1 ? "" : "s"} <button class="link-botao" data-filtro-nota="0">limpar</button>` : ""}</span></div>
+        <div class="pilha" style="gap:2px"><h3>O que os clientes disseram</h3><span class="pequeno suave">${mostrar.length} de ${lista.length}${notaFiltro ? ` · apenas ${notaFiltro} estrela${notaFiltro === 1 ? "" : "s"} <button class="link-botao" data-filtro-nota="0">limpar filtro</button>` : ""}</span></div>
         <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaAvaliacoes" placeholder="Cliente, pedido, produto ou palavra" value="${escAv(buscaAvaliacoes)}"></label>
       </div>
       <div class="seg-filtros">
@@ -140,18 +140,18 @@ function blocoListaAvaliacoes(lista) {
             <div class="av-item__corpo">
               <div class="av-item__topo">
                 <span class="forte">${escAv(a.nome)}</span>
-                <span class="pequeno fraco">${a.comanda ? `Comanda #${a.comanda} · ${a.mesa != null ? Fomito.comandas.mesaTexto(a.mesa) : "Mesa"}` : `Pedido #${a.num} · ${a.modo === "entrega" ? "Entrega" : "Retirada"}`}${a.total != null ? ` · ${moeda(a.total)}` : ""} · avaliado ${data(a.editadaEm || a.em)}${a.editadaEm ? " (mudou a avaliação)" : ""}</span>
-                ${a.oculta ? `<span class="tag tag--cinza">Escondido do cardápio</span>` : ""}
+                <span class="pequeno fraco">${a.comanda ? `Comanda #${a.comanda} · ${a.mesa != null ? Fomito.comandas.mesaTexto(a.mesa) : "Mesa"}` : `Pedido #${a.num} · ${a.modo === "entrega" ? "Entrega" : "Retirada"}`}${a.total != null ? ` · ${moeda(a.total)}` : ""} · avaliado ${data(a.editadaEm || a.em)}${a.editadaEm ? " (avaliação alterada)" : ""}</span>
+                ${a.oculta ? `<span class="tag tag--cinza">Oculto no cardápio</span>` : ""}
               </div>
-              ${a.comentario ? `<p class="av-item__texto">${escAv(a.comentario)}</p>` : `<p class="pequeno fraco" style="margin:0">Deu só a nota, sem comentário.</p>`}
+              ${a.comentario ? `<p class="av-item__texto">${escAv(a.comentario)}</p>` : `<p class="pequeno fraco" style="margin:0">Avaliação sem comentário.</p>`}
               <div class="av-item__itens">${(a.itens || []).map((i) => `<span class="av-chip">${escAv(i.nome)}${i.nota ? ` ${Fomito.estrelas(i.nota, { classe: "estrelas--p" })}` : ""}</span>`).join("")}</div>
             </div>
             <div class="av-item__acoes">
-              ${link ? `<a class="btn btn--contorno btn--sm" href="${link}" target="_blank" rel="noopener">${icone("whatsapp", "ic--sm")} Chamar</a>` : ""}
-              ${ehAdmin && a.comentario ? `<button class="btn btn--contorno btn--sm" data-ocultar-av="${a.id}" data-oculta="${a.oculta ? "0" : "1"}">${icone(a.oculta ? "externo" : "cadeado", "ic--sm")} ${a.oculta ? "Mostrar no cardápio" : "Esconder do cardápio"}</button>` : ""}
+              ${link ? `<a class="btn btn--contorno btn--sm" href="${link}" target="_blank" rel="noopener">${icone("whatsapp", "ic--sm")} Enviar mensagem</a>` : ""}
+              ${ehAdmin && a.comentario ? `<button class="btn btn--contorno btn--sm" data-ocultar-av="${a.id}" data-oculta="${a.oculta ? "0" : "1"}">${icone(a.oculta ? "externo" : "cadeado", "ic--sm")} ${a.oculta ? "Exibir no cardápio" : "Ocultar do cardápio"}</button>` : ""}
             </div>
           </article>`;
-        }).join("") || `<div class="vazio">${lista.length ? "Nenhuma avaliação com esse filtro." : "Ainda não chegou nenhuma avaliação. Elas aparecem aqui quando os clientes avaliam em Meus pedidos (o link vai no WhatsApp)."}</div>`}
+        }).join("") || `<div class="vazio">${lista.length ? "Nenhuma avaliação com esse filtro." : "Nenhuma avaliação recebida até o momento. As avaliações aparecem aqui quando os clientes avaliam em Meus pedidos (o link é enviado pelo WhatsApp)."}</div>`}
       </div>
     </section>`;
 }
@@ -164,7 +164,7 @@ function desenharAvaliacoes() {
     ${kpisAvaliacoes(lista, concluidos30)}
     ${blocoNotas(lista)}
     ${blocoListaAvaliacoes(lista)}
-    <div class="aviso">${icone("info", "ic--sm")}<span>O cliente avalia depois que o pedido é entregue, retirado ou a comanda da mesa é paga (até 30 dias), em Meus pedidos, com a conta dele aberta. O link vai junto com a mensagem de "Entregue", "Retirado" e "Mesa fechada" no WhatsApp e leva a Meus pedidos. A média e os comentários aparecem no cardápio (só o primeiro nome e a inicial). O texto do convite fica em Configurações → WhatsApp → "Convite para avaliar".</span></div>`;
+    <div class="aviso">${icone("info", "ic--sm")}<span>O cliente pode avaliar em Meus pedidos, com a conta conectada, em até 30 dias após a entrega, a retirada ou o pagamento da comanda da mesa. O link é enviado junto com as mensagens de "Entregue", "Retirado" e "Mesa fechada" no WhatsApp e leva a Meus pedidos. A média e os comentários aparecem no cardápio (apenas o primeiro nome e a inicial). O texto do convite fica em Configurações → WhatsApp → "Convite para avaliar".</span></div>`;
   if (foco != null) { const i = $("#buscaAvaliacoes"); i.focus(); i.setSelectionRange(foco, foco); }
 }
 
@@ -178,7 +178,7 @@ document.addEventListener("click", async (e) => {
   if (o) {
     const oculta = o.dataset.oculta === "1";
     await Fomito.acao("POST", `/avaliacoes/${o.dataset.ocultarAv}/ocultar`, { oculta });
-    toast(oculta ? "Comentário escondido do cardápio. A avaliação continua aqui." : "Comentário de volta no cardápio.", "check");
+    toast(oculta ? "Comentário ocultado no cardápio. A avaliação continua disponível aqui." : "Comentário exibido novamente no cardápio.", "check");
     carregarAvaliacoes();
   }
 });

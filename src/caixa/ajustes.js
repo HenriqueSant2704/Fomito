@@ -73,9 +73,9 @@ async function ajustar(id, corpo, usuario) {
 
   return db.tx(async (c) => {
     const { n, conta, s } = await travarSessao(c, id);
-    if (s.aberta) falhar(409, `${conta.nome} ainda está aberto: a diferença se acerta no fechamento.`);
+    if (s.aberta) falhar(409, `${conta.nome} ainda está aberto: a diferença é acertada no fechamento.`);
     const diferenca = Number(s.diferenca || 0);
-    if (!diferenca) falhar(409, 'Esse fechamento bateu: não tem diferença para ajustar.');
+    if (!diferenca) falhar(409, 'Este fechamento bateu: não há diferença para ajustar.');
     const antes = await somaAjustes(c, n);
     const restante = diferenca + antes; // < 0 ainda falta; > 0 ainda sobra
     if (!restante) falhar(409, 'Esse fechamento já bateu com ajuste.');

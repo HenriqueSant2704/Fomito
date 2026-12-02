@@ -6,6 +6,7 @@ const { falhar, texto, numero, separarNumero } = require('./util');
 
 const CONFIG_PADRAO = require('./padrao/config.json');
 const CARDAPIO_PADRAO = require('./padrao/cardapio.json');
+const TEXTOS_ANTIGOS = require('./padrao/whatsapp-textos-antigos.json');
 
 let atual = null; // { config, cardapio, versao }
 
@@ -17,6 +18,20 @@ function mesclar(base, extra) {
       ? mesclar(base[k], extra[k]) : extra[k];
   }
   return r;
+}
+
+/** Troca os textos padrão antigos das mensagens do WhatsApp pelos novos. Volta true se mudou algum. */
+function atualizarTextosAntigos(config) {
+  const modelos = config.whatsapp?.modelos || {};
+  let mudou = false;
+  for (const [id, antigos] of Object.entries(TEXTOS_ANTIGOS)) {
+    const novo = CONFIG_PADRAO.whatsapp.modelos[id]?.texto;
+    if (novo && modelos[id] && antigos.includes(modelos[id].texto)) {
+      modelos[id] = { ...modelos[id], texto: novo };
+      mudou = true;
+    }
+  }
+  return mudou;
 }
 
 async function carregar() {
@@ -36,6 +51,10 @@ async function carregar() {
     pronto.texto = pronto.texto.replace('Pode vir retirar no balcão da {loja} ({endereco}).', 'Pode vir retirar aqui na loja: {endereco}.');
     await db.query('UPDATE loja SET config = $1 WHERE id = 1', [atual.config]);
   }
+  /* Tom profissional e cordial (02/12, ver docs/qualidade/GUIA-LINGUAGEM.md): mensagem do WhatsApp que ainda
+     está com um texto padrão antigo (lista em padrao/whatsapp-textos-antigos.json) passa para o texto padrão novo.
+     Só troca o texto que é IGUAL a um antigo; o que o dono escreveu do jeito dele fica como está. "ativo" não muda. */
+  if (atualizarTextosAntigos(atual.config)) await db.query('UPDATE loja SET config = $1 WHERE id = 1', [atual.config]);
   /* Cardápio do primeiro restaurante cliente: entra uma vez só em cada banco (ver src/cargas/).
      Com MODO_DEMO=1 (ambiente para apresentar o sistema a outros restaurantes) não roda:
      fica o cardápio de exemplo do Fomito, com as ilustrações. */

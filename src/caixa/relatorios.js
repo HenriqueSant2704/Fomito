@@ -67,7 +67,7 @@ function colunasDo(p, visao) {
   } else {
     for (let d = p.de; d <= p.ate; d = somarDias(d, 1)) {
       cols.push({ id: d, de: d, ate: d });
-      if (cols.length > MAX_DIAS_DIARIO) falhar(400, 'Período longo demais para ver dia a dia. Use a visão mensal.');
+      if (cols.length > MAX_DIAS_DIARIO) falhar(400, 'Período longo demais para a visão diária. Use a visão mensal.');
     }
   }
   return cols;

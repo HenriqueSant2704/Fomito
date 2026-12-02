@@ -49,7 +49,7 @@ async function abrir(c, conta, { contado, motivo = '', por, dia, dados = {}, em 
   const esperado = await mov.saldoDinheiro(c, conta.id);
   const diferenca = contado - esperado;
   const porque = texto(motivo, 200);
-  if (diferenca && !porque && !livre) falhar(400, `${conta.nome} deveria ter ${reais(esperado)}: escreva o motivo da diferença.`);
+  if (diferenca && !porque && !livre) falhar(400, `${conta.nome} deveria ter ${reais(esperado)}: informe o motivo da diferença.`);
   let s;
   try {
     ({ rows: [s] } = await c.query(
@@ -75,7 +75,7 @@ async function fechar(c, conta, { contado, motivo = '', por, extra = {}, em = nu
   const esperado = await mov.saldoDinheiro(c, conta.id);
   const diferenca = contado - esperado;
   const porque = texto(motivo, 300);
-  if (diferenca && !porque && !livre) falhar(400, `${conta.nome} deveria ter ${reais(esperado)}: escreva o motivo da diferença.`);
+  if (diferenca && !porque && !livre) falhar(400, `${conta.nome} deveria ter ${reais(esperado)}: informe o motivo da diferença.`);
   await lancarAjuste(c, conta, { origem: 'ajuste_fechamento', diferenca, sessao: s.id, data: s.dados.dia, motivo: porque, por, criadoEm: em, livre });
   /* Com o saldo já igual ao contado e a sessão ainda aberta: ex.: levar o excedente ao cofre, passar o dinheiro da bolsa para a gaveta */
   const depois = antesDeFechar ? await antesDeFechar(s) : null;
@@ -103,9 +103,9 @@ async function aberturaDepoisComDiferenca(c, caixa, sessao) {
 }
 
 /** Mensagem para quando a diferença já foi acertada na abertura seguinte */
-const msgAcertadaNaAbertura = (conta, a) => `${conta.nome} já abriu de novo depois desse fechamento e a diferença foi acertada na abertura `
+const msgAcertadaNaAbertura = (conta, a) => `${conta.nome} já foi aberto novamente depois desse fechamento e a diferença foi acertada na abertura `
   + `(${a.direcao === 'entrada' ? 'sobra' : 'falta'} de ${reais(a.valor)} em ${a.data.split('-').reverse().join('/')}). `
-  + 'Mexer agora contaria a mesma diferença duas vezes. Se a abertura estava errada, fale com quem abriu e corrija pela próxima conferência.';
+  + 'Alterar agora contaria a mesma diferença duas vezes. Se a abertura estava errada, fale com quem fez a abertura e corrija na próxima conferência.';
 
 /** Muda dados da sessão aberta (ex.: dia da loja quando junta o caixa de ontem com o de hoje) */
 async function atualizarDados(c, caixa, mudancas) {

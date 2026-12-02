@@ -84,12 +84,12 @@ window.Fomito = window.Fomito || {};
         body: corpo === undefined ? undefined : JSON.stringify(corpo),
       });
     } catch {
-      throw new Error("Sem conexão com o servidor. Confira a internet e tente de novo.");
+      throw new Error("Sem conexão com o servidor. Verifique a internet e tente novamente.");
     }
     const dados = await r.json().catch(() => ({}));
     if (!r.ok) {
       if (r.status === 401 && Fomito.estado.sessao) setTimeout(() => location.replace("../portal/"), 1200);
-      throw Object.assign(new Error(dados.error || "Algo deu errado. Tente de novo."), { status: r.status, codigo: dados.codigo });
+      throw Object.assign(new Error(dados.error || "Não foi possível concluir a operação. Tente novamente."), { status: r.status, codigo: dados.codigo });
     }
     return dados;
   }
@@ -180,7 +180,7 @@ window.Fomito = window.Fomito || {};
       s.src = src;
       s.async = false;
       s.onload = ok;
-      s.onerror = () => falha(new Error(`Não consegui carregar ${src}`));
+      s.onerror = () => falha(new Error(`Não foi possível carregar ${src}. Verifique a internet e tente novamente.`));
       document.body.appendChild(s);
     });
   }
@@ -277,7 +277,7 @@ window.Fomito = window.Fomito || {};
         <div style="max-width:360px;text-align:center;display:flex;flex-direction:column;gap:12px;color:#1B1530">
           <strong style="font-size:20px">Não foi possível abrir agora</strong>
           <span style="color:#5b5470">${mensagem}</span>
-          <button onclick="location.reload()" style="height:46px;border:0;border-radius:12px;background:#4B2B8F;color:#fff;font-weight:700;font-size:15px;cursor:pointer">Tentar de novo</button>
+          <button onclick="location.reload()" style="height:46px;border:0;border-radius:12px;background:#4B2B8F;color:#fff;font-weight:700;font-size:15px;cursor:pointer">Tentar novamente</button>
         </div>
       </div>`);
   }
@@ -317,10 +317,10 @@ window.Fomito = window.Fomito || {};
   /* Foto escolhida no celular ou no computador: diminui antes de enviar (máx. 1400px, JPG) */
   Fomito.lerImagem = (arquivo, max = 1400) => new Promise((ok, falha) => {
     const leitor = new FileReader();
-    leitor.onerror = () => falha(new Error("Não consegui ler a imagem."));
+    leitor.onerror = () => falha(new Error("Não foi possível ler a imagem. Tente novamente."));
     leitor.onload = () => {
       const img = new Image();
-      img.onerror = () => falha(new Error("Esse arquivo não é uma imagem."));
+      img.onerror = () => falha(new Error("O arquivo selecionado não é uma imagem. Escolha um arquivo de imagem."));
       img.onload = () => {
         const escala = Math.min(1, max / Math.max(img.width, img.height));
         const c = document.createElement("canvas");

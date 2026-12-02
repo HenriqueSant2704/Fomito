@@ -48,7 +48,7 @@ function limitador(max, janelaMs) {
   return (chave) => {
     const n = (contagem.get(chave) || 0) + 1;
     contagem.set(chave, n);
-    if (n > max) falhar(429, 'Muitas tentativas seguidas. Espere alguns minutos e tente de novo.');
+    if (n > max) falhar(429, 'Limite de tentativas atingido. Aguarde alguns minutos e tente novamente.');
   };
 }
 
