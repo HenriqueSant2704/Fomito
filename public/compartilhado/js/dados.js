@@ -74,7 +74,7 @@ Fomito.precoVitrine = (prod) => {
   return Fomito.moeda(precos.length ? precos[0] : prod.preco);
 };
 /** "300 ml · 900 ml · 1 litro" (para a lista do cardápio) */
-Fomito.textoTamanhos = (prod) => Fomito.tamanhosDo(prod).map(Fomito.nomeTamanho).join(" · ");
+Fomito.textoTamanhos = (prod) => Fomito.tamanhosDo(prod).map((t) => Fomito.nomeTamanho(t).replace(/ /g, "\u00a0")).join(" · "); // "Garrafa 600 ml" não quebra no meio
 
 /* Forma de pagamento pelo id. "convenio" não fica na lista da loja: só aparece para cliente conveniado. */
 Fomito.FORMA_CONVENIO = { id: "convenio", nome: "Convênio", icone: "conta", sub: "Fica na sua conta do convênio, você paga no fechamento" };
