@@ -535,4 +535,95 @@ function fotosV7(atual) {
   return { cardapio: { ...atual, produtos, cargas: [...(atual.cargas || []), MARCA_V7] } };
 }
 
-module.exports = { MARCA, MARCA_V2, MARCA_V3, MARCA_V4, MARCA_V5, MARCA_V6, MARCA_V7, montar, montarV2, montarV4, fotosV5, fotosV6, fotosV7, estoqueV3, corrigirRecortes, itens, categorias, adicionais };
+/* ---------- v8 (02/12): bebidas juntas por tamanho ----------
+   Pedido do Miguel: menos categorias e menos itens para rolar. Cada bebida/sabor vira UM produto com a
+   escolha obrigatória de tamanho, e cada tamanho tem o seu preço (Suco de laranja: 300 ml R$ 8, 900 ml R$ 18,
+   1 litro R$ 20). As 11 categorias de bebida viram 6: Cervejas, Cervejas zero álcool, Refrigerantes e água,
+   Sucos, Energéticos e Doces.
+   Cuidados: o preço de cada tamanho é o que o produto antigo tem AGORA (se o restaurante mudou, vale o dele);
+   as fotos também vêm dos produtos antigos; o produto novo fica com o código do primeiro tamanho (avaliações e
+   "mais pedidos" continuam) e os outros vão para cardapio.arquivados (nada apagado). Pedidos antigos
+   guardam o nome da hora, então continuam certos. Roda uma vez por banco. */
+const MARCA_V8 = 'grupo3irmaos-v8-bebidas-por-tamanho';
+/* [categoria, nome do produto, descrição, [[nome do produto antigo, tamanho], ...]] (tamanhos do menor para o maior) */
+const LATA = 'lata 350 ml';
+const GRUPOS_V8 = [
+  ['cervejas', 'Skol', MAIORES, [['Skol lata 350 ml', LATA], ['Skol romarinho', 'romarinho'], ['Skol 600 ml', 'garrafa 600 ml']]],
+  ['cervejas', 'Antarctica Boa', MAIORES, [['Antarctica Boa lata 350 ml', LATA], ['Antarctica Boa romarinho', 'romarinho'], ['Antarctica Boa 600 ml', 'garrafa 600 ml']]],
+  ['cervejas', 'Heineken', MAIORES, [['Heineken lata 350 ml', LATA], ['Heineken long neck', 'long neck'], ['Heineken 600 ml', 'garrafa 600 ml']]],
+  ['cervejas', 'Heineken Ultimate', MAIORES, [['Heineken Ultimate lata 350 ml', LATA]]],
+  ['cervejas', 'Amstel', MAIORES, [['Amstel 600 ml', 'garrafa 600 ml']]],
+  ['cervejas', 'Amstel Ultra', MAIORES, [['Amstel Ultra long neck', 'long neck']]],
+  ['cervejas', 'Michelob Ultra', MAIORES, [['Michelob Ultra lata 350 ml', LATA]]],
+  ['cervejas', 'Império Ultra', MAIORES, [['Império Ultra long neck', 'long neck']]],
+  ['cervejas', 'Original', MAIORES, [['Original romarinho', 'romarinho']]],
+  ...['Coca-Cola', 'Coca-Cola Zero'].map((n) => ['refrigerantes', n, '', [[`${n} KS 290 ml`, 'KS 290 ml'], [`${n} lata 350 ml`, LATA], [`${n} 600 ml`, '600 ml'], [`${n} 1 L`, '1 litro'], [`${n} 2 L`, '2 litros']]]),
+  ['refrigerantes', 'Coca-Cola Zero Cafeína', '', [['Coca-Cola Zero Cafeína lata 350 ml', LATA]]],
+  ['refrigerantes', 'Poty', '', [['Poty lata 350 ml', LATA], ['Poty 600 ml', '600 ml']]],
+  ['refrigerantes', 'Poty Zero', '', [['Poty Zero lata 350 ml', LATA]]],
+  ['refrigerantes', 'Fys Guaraná', '', [['Fys Guaraná lata 350 ml', LATA]]],
+  ['refrigerantes', 'Fys Laranja e Pera', '', [['Fys Laranja e Pera lata 350 ml', LATA]]],
+  ['refrigerantes', 'Fys Limão Siciliano', '', [['Fys Limão Siciliano lata 350 ml', LATA]]],
+  ...[['laranja', ['300 ml', '900 ml', '1 L']], ['uva', ['300 ml', '900 ml', '1 L']], ['caju', ['300 ml', '900 ml', '1 L']], ['goiaba', ['300 ml']],
+    ['morango', ['900 ml', '1 L']], ['acerola', ['900 ml', '1 L']], ['tamarindo', ['1 L']]]
+    .map(([fruta, mls]) => ['sucos', `Suco de ${fruta}`, '', mls.map((ml) => [`Suco de ${fruta} ${ml}`, ml === '1 L' ? '1 litro' : ml])]),
+];
+const CATEGORIAS_V8 = { cervejas: { id: 'cervejas', nome: 'Cervejas', icone: 'cerveja' }, sucos: { id: 'sucos', nome: 'Sucos', icone: 'bebidas' } };
+/* Onde cada categoria nova entra (no lugar da primeira antiga) */
+const ANTIGAS_V8 = { cervejas: ['cervejas-600', 'cervejas-lata', 'long-neck', 'romarinho'], sucos: ['sucos-300', 'sucos-900', 'sucos-1l'] };
+
+function bebidasV8(atual) {
+  if ((atual.cargas || []).includes(MARCA_V8) || !(atual.cargas || []).includes(MARCA_V4)) return null;
+  let produtos = [...(atual.produtos || [])];
+  const arquivar = [];
+  const simples = (t) => String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+  const maiuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+  GRUPOS_V8.forEach(([cat, nome, desc, tamanhos]) => {
+    const achados = tamanhos.map(([antigo, tam]) => [produtos.find((p) => simples(p.nome) === simples(antigo)), tam]).filter(([p]) => p);
+    if (!achados.length || produtos.some((p) => simples(p.nome) === simples(nome))) return;
+    const [primeiro] = achados[0];
+    /* Fotos dos tamanhos, sem repetir; com mais de uma, cada foto ganha o nome do tamanho */
+    const fotos = [];
+    achados.forEach(([p, tam]) => (p.fotos || []).slice(0, 1).forEach((f) => { if (!fotos.some((x) => x.src === f.src)) fotos.push({ ...f, legenda: maiuscula(tam) }); }));
+    if (fotos.length === 1) fotos[0] = { ...fotos[0], legenda: '' };
+    const novo = {
+      ...primeiro, cat, nome, desc,
+      tamanhos: achados.map(([p, tam], i) => ({ id: `t${i + 1}`, nome: tam, preco: Number(p.preco) || 0 })),
+      preco: Math.min(...achados.map(([p]) => Number(p.preco) || 0)),
+      fotos: fotos.slice(0, 8),
+      esgotado: achados.every(([p]) => p.esgotado),
+      destaque: achados.some(([p]) => p.destaque),
+    };
+    const ids = new Set(achados.map(([p]) => p.id));
+    produtos = produtos.flatMap((p) => (p.id === primeiro.id ? [novo] : ids.has(p.id) ? (arquivar.push(p), []) : [p]));
+  });
+  /* Ordem dentro de cada categoria: a da lista acima (Skol, Antarctica, Heineken...); o resto (água, por ex.) depois */
+  const ordem = (p) => { const i = GRUPOS_V8.findIndex(([c, n]) => c === p.cat && n === p.nome); return i < 0 ? 1000 + produtos.indexOf(p) : i; };
+  ['cervejas', 'refrigerantes', 'sucos'].forEach((cat) => {
+    const lugares = produtos.map((p, i) => (p.cat === cat ? i : -1)).filter((i) => i >= 0);
+    const emOrdem = lugares.map((i) => produtos[i]).sort((x, y) => ordem(x) - ordem(y));
+    lugares.forEach((i, k) => { produtos[i] = emOrdem[k]; });
+  });
+  /* Categorias: Cervejas e Sucos no lugar das antigas; a antiga que ficou vazia sai (vai para os arquivados) */
+  let categorias = [...(atual.categorias || [])];
+  Object.entries(ANTIGAS_V8).forEach(([nova, antigas]) => {
+    if (!categorias.some((c) => c.id === nova) && produtos.some((p) => p.cat === nova)) {
+      const lugar = categorias.findIndex((c) => antigas.includes(c.id));
+      categorias.splice(lugar < 0 ? categorias.length : lugar, 0, CATEGORIAS_V8[nova]);
+    }
+  });
+  const vazias = categorias.filter((c) => Object.values(ANTIGAS_V8).flat().includes(c.id) && !produtos.some((p) => p.cat === c.id));
+  categorias = categorias.filter((c) => !vazias.includes(c));
+  const adicionais = { ...(atual.adicionais || {}) };
+  Object.keys(CATEGORIAS_V8).forEach((id) => { if (!adicionais[id]) adicionais[id] = []; });
+  const arquivados = atual.arquivados || {};
+  return {
+    cardapio: {
+      ...atual, categorias, produtos, adicionais,
+      arquivados: { ...arquivados, produtos: [...(arquivados.produtos || []), ...arquivar], categorias: [...(arquivados.categorias || []), ...vazias] },
+      cargas: [...(atual.cargas || []), MARCA_V8],
+    },
+  };
+}
+
+module.exports = { MARCA, MARCA_V2, MARCA_V3, MARCA_V4, MARCA_V5, MARCA_V6, MARCA_V7, MARCA_V8, montar, montarV2, montarV4, fotosV5, fotosV6, fotosV7, bebidasV8, estoqueV3, corrigirRecortes, itens, categorias, adicionais };

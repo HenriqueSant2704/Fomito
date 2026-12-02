@@ -26,7 +26,7 @@ function opcoesEscolha(cardapio, p) {
  * Monta um item com o preço do cardápio de agora (o que o cliente mandou só diz o quê e quanto).
  * Guarda o nome e o preço no item: se o produto mudar depois, o pedido antigo continua certo.
  */
-function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [], escolha = null }) {
+function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [], escolha = null, tam = null }) {
   const p = cardapio.produtos.find((x) => x.id === Number(id));
   if (!p) falhar(400, 'Um dos produtos não está mais no cardápio. Atualize a página.');
   if (p.esgotado) falhar(409, `${p.nome} acabou de esgotar. Tire da sacola para continuar.`);
@@ -34,7 +34,16 @@ function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [], escolh
   if (!Number.isInteger(q) || q < 1 || q > 99) falhar(400, 'Quantidade inválida.');
   const opcoes = adicionaisDo(cardapio, p);
   const escolhidos = (Array.isArray(extras) ? extras : []).filter((e) => opcoes.some((a) => a.id === e));
-  const preco = arred(p.preco + opcoes.filter((a) => escolhidos.includes(a.id)).reduce((s, a) => s + a.preco, 0));
+  /* Tamanho com preço próprio (ex.: suco 300 ml / 900 ml / 1 litro): obrigatório quando o produto tem;
+     o preço do item é o do tamanho e o nome leva o tamanho ("Suco de laranja 300 ml"), para a cozinha e a conta */
+  const tamanhos = Array.isArray(p.tamanhos) ? p.tamanhos : [];
+  let tamanho = null;
+  if (tamanhos.length) {
+    tamanho = tamanhos.find((t) => t.id === String(tam ?? '')) || (tamanhos.length === 1 ? tamanhos[0] : null);
+    if (!tamanho) falhar(400, `${p.nome}: escolha o tamanho.`);
+  }
+  const base = tamanho ? tamanho.preco : p.preco;
+  const preco = arred(base + opcoes.filter((a) => escolhidos.includes(a.id)).reduce((s, a) => s + a.preco, 0));
   /* Ingredientes que o cliente tirou: viram "SEM alface" na observação, que já aparece
      no painel, no garçom, na notinha da cozinha e no acompanhamento */
   const podeTirar = (p.ingredientes || []).filter((x) => !(p.fixos || []).includes(x));
@@ -51,7 +60,7 @@ function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [], escolh
     if (!incluso) falhar(400, `${p.nome}: ${String(p.escolha.titulo || 'escolha uma opção').replace(/^./, (c) => c.toLowerCase())}.`);
   }
   const obsFinal = [tirados.map((x) => `SEM ${x.toLowerCase()}`).join(', '), incluso ? `INCLUSO ${incluso.nome}` : '', texto(obs, 140)].filter(Boolean).join(' · ');
-  return { id: p.id, qtd: q, extras: escolhidos, obs: obsFinal, ...(tirados.length ? { sem: tirados } : {}), ...(incluso ? { escolha: incluso.id } : {}), preco, nome: p.nome };
+  return { id: p.id, qtd: q, extras: escolhidos, obs: obsFinal, ...(tirados.length ? { sem: tirados } : {}), ...(incluso ? { escolha: incluso.id } : {}), ...(tamanho ? { tam: tamanho.id } : {}), preco, nome: tamanho ? `${p.nome} ${tamanho.nome}` : p.nome };
 }
 
 function montarItens(cardapio, itens) {

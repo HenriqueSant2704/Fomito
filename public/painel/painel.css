@@ -372,6 +372,10 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
 .produto-seletor.ativo .forte { color: var(--roxo); }
 .produto-seletor .personalizados { color: var(--roxo); font-weight: 600; }
 .produto-seletor__acoes { display: flex; gap: 8px; flex: none; }
+/* Produto com tamanhos (ex.: suco 300 ml / 1 litro): um botão por tamanho, embaixo do nome */
+.produto-seletor--tamanhos { flex-wrap: wrap; }
+.produto-seletor__tamanhos { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; padding-left: 52px; }
+.produto-seletor__tamanhos .btn { gap: 6px; }
 .produto-seletor .btn-personalizar { color: var(--texto-suave); }
 /* Celular: o nome do produto usa a linha toda e os dois botões vão para baixo, lado a lado */
 @media (max-width: 640px) {
@@ -379,6 +383,7 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
   .produto-seletor > .foto { align-self: start; }
   .produto-seletor__acoes { grid-column: 1 / -1; }
   .produto-seletor__acoes .btn { flex: 1; justify-content: center; height: 36px; }
+  .produto-seletor__tamanhos { grid-column: 1 / -1; padding-left: 0; }
   .item-novo > .foto { width: 36px !important; height: 36px !important; }
   /* Total: "com taxa de R$ 6,00" desce inteiro para a linha de baixo em vez de quebrar palavra por palavra */
   .lancar__rodape .linha { flex-wrap: wrap; row-gap: 0; }
@@ -1512,3 +1517,9 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 [data-fech-resultado-area] { display: flex; flex-direction: column; gap: 20px; }
 .fech-dia .num { white-space: nowrap; }
 .fech-caixa { display: flex; flex-direction: column; gap: 2px; min-width: 130px; }
+
+/* Tamanhos do produto (ex.: Suco de laranja 300 ml R$ 8 · 1 litro R$ 20) */
+.tamanhos-editor { display: flex; flex-direction: column; margin-bottom: 6px; }
+.tamanhos-editor__linha { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(120px, 1fr) 32px; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--borda); }
+.tamanhos-editor__linha:last-child { border-bottom: 0; }
+.tamanhos-editor__linha--titulo { padding: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--texto-suave); text-transform: uppercase; letter-spacing: .04em; }

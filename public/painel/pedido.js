@@ -238,7 +238,7 @@ function abrirLancarPedido({ mesa = null } = {}) {
 const itensNovo = () => P().paraEnviar(novo.linhas);
 const totalNovo = () => novo.linhas.reduce((s, l) => s + P().preco(l), 0) + (novo.modo === "entrega" ? dados.lanchonete.taxaEntrega : 0);
 /** Põe um item separado no fim do pedido (nunca soma com outro) */
-const novaLinha = (l) => novo.linhas.push({ id: l.id, qtd: l.qtd || 1, extras: [...(l.extras || [])], sem: [...(l.sem || [])], obs: String(l.obs || "").trim(), ...(l.escolha ? { escolha: l.escolha } : {}) });
+const novaLinha = (l) => novo.linhas.push({ id: l.id, qtd: l.qtd || 1, extras: [...(l.extras || [])], sem: [...(l.sem || [])], obs: String(l.obs || "").trim(), ...(l.escolha ? { escolha: l.escolha } : {}), ...(l.tam ? { tam: l.tam } : {}) });
 
 function renderLancarPedido() {
   const modos = [["entrega", "entrega", "Entrega"], ["balcao", "loja", "Balcão"], ["mesa", "mesa", "Mesa"]];
@@ -318,15 +318,19 @@ function seletorProdutos() {
     .map((p) => {
       /* Só mostra quantos já estão no pedido; quem mexe na quantidade é a lista "Itens do pedido" */
       const noPedido = novo.linhas.filter((l) => l.id === p.id).reduce((s, l) => s + l.qtd, 0);
+      /* Com tamanhos (ex.: suco 300 ml / 1 litro): um botão por tamanho, já com o preço dele */
+      const tamanhos = Fomito.escolheTamanho(p) ? Fomito.tamanhosDo(p) : [];
       return `
-        <div class="produto-seletor ${noPedido ? "ativo" : ""}">
+        <div class="produto-seletor ${noPedido ? "ativo" : ""} ${tamanhos.length ? "produto-seletor--tamanhos" : ""}">
           ${Fomito.foto(p, 40)}
           <div class="pilha" style="gap:0;flex:1;min-width:0"><span class="forte">${p.nome}</span>
-            <span class="pequeno suave">${moeda(p.preco)}${noPedido ? ` · <span class="personalizados">${noPedido} no pedido</span>` : ""}</span></div>
+            <span class="pequeno suave">${Fomito.temTamanhos(p) && !tamanhos.length ? `${Fomito.textoTamanhos(p)} · ` : ""}${Fomito.precoVitrine(p)}${noPedido ? ` · <span class="personalizados">${noPedido} no pedido</span>` : ""}</span></div>
           <div class="produto-seletor__acoes">
             <button class="btn btn--contorno btn--sm btn-personalizar" data-personalizar-novo="${p.id}" title="Tirar ingrediente, adicionais e observação">${icone("editar", "ic--sm")} Personalizar</button>
-            <button class="btn btn--contorno btn--sm" data-adicionar-novo="${p.id}" title="Cada clique põe mais um item no pedido">${icone("mais", "ic--sm")} Adicionar</button>
+            ${tamanhos.length ? "" : `<button class="btn btn--contorno btn--sm" data-adicionar-novo="${p.id}" title="Cada clique põe mais um item no pedido">${icone("mais", "ic--sm")} Adicionar</button>`}
           </div>
+          ${tamanhos.length ? `<div class="produto-seletor__tamanhos">${tamanhos.map((t) => `
+            <button class="btn btn--contorno btn--sm" data-adicionar-novo="${p.id}" data-tam="${t.id}" title="Cada clique põe mais um ${Fomito.nomeComTamanho(p, t.id)} no pedido">${icone("mais", "ic--sm")} ${Fomito.nomeTamanho(t)} <span class="num suave">${moeda(t.preco)}</span></button>`).join("")}</div>` : ""}
         </div>`;
     }).join("") || `<p class="pequeno fraco" style="padding:16px 0;text-align:center">Nenhum produto encontrado.</p>`;
 }
@@ -342,7 +346,7 @@ function itensDoNovo() {
         <div class="item-novo" data-item-novo="${i}">
           ${Fomito.foto(Fomito.produto(l.id), 44)}
           <div class="pilha" style="gap:0;flex:1;min-width:0">
-            <span class="forte">${Fomito.produto(l.id).nome}</span>
+            <span class="forte">${Fomito.nomeComTamanho(Fomito.produto(l.id), l.tam)}</span>
             ${Fomito.ajustesItemHtml(l, { completo: true })}
             <button class="link pequeno" data-editar-linha="${i}" style="align-self:flex-start;margin-top:2px">${P().simples(l) ? "Personalizar" : "Editar"}</button>
           </div>
@@ -376,13 +380,13 @@ function atualizarItensNovo(mostrar = null) {
 
 /* Personalizar: item novo (produto) ou editar um item que já está no pedido.
    Editar muda só aquele item, no mesmo lugar (não junta com outro igual). */
-async function personalizarNovo({ id, indice = null }) {
-  const atual = indice != null ? novo.linhas[indice] : null;
-  const r = await P().abrir(atual ? atual.id : id, atual);
+async function personalizarNovo({ id, indice = null, tam = null }) {
+  const atual = indice != null ? novo.linhas[indice] : tam ? { qtd: 1, tam } : null; // tam: tocou num tamanho e ainda falta escolher (ex.: o espeto)
+  const r = await P().abrir(indice != null ? atual.id : id, atual);
   if (!r || !novo || !$("#lancarPedido")) return;
-  if (atual) novo.linhas[indice] = r;
+  if (indice != null) novo.linhas[indice] = r;
   else novaLinha(r);
-  atualizarItensNovo(atual ? null : novo.linhas.length - 1);
+  atualizarItensNovo(indice != null ? null : novo.linhas.length - 1);
 }
 
 function rodapeLancar() {
@@ -397,9 +401,9 @@ function rodapeLancar() {
 
 /** Resumo do rodapé por produto: "3× X-Burger, 1× Coca" (mesmo com itens separados) */
 function resumoNovo() {
-  const porProduto = new Map();
-  novo.linhas.forEach((l) => porProduto.set(l.id, (porProduto.get(l.id) || 0) + l.qtd));
-  return [...porProduto].map(([id, q]) => `${q}× ${Fomito.produto(id).nome}`).join(", ");
+  const porProduto = new Map(); // por produto e tamanho: "2× Suco de laranja 300 ml"
+  novo.linhas.forEach((l) => { const nome = Fomito.nomeComTamanho(Fomito.produto(l.id), l.tam); porProduto.set(nome, (porProduto.get(nome) || 0) + l.qtd); });
+  return [...porProduto].map(([nome, q]) => `${q}× ${nome}`).join(", ");
 }
 
 async function buscarClienteNovo() {
@@ -457,8 +461,10 @@ function cliqueLancar(e) {
   if (alvo("[data-cat-novo]")) { novo.cat = alvo("[data-cat-novo]").dataset.catNovo; novo.busca = ""; return renderLancarPedido(); }
   if (alvo("[data-adicionar-novo]")) {
     const id = Number(alvo("[data-adicionar-novo]").dataset.adicionarNovo);
-    if (P().precisaEscolher(Fomito.produto(id))) return personalizarNovo({ id }); // ex.: jantinha: escolher o espeto
-    novaLinha({ id, qtd: 1 });
+    const tam = alvo("[data-adicionar-novo]").dataset.tam || null; // botão do tamanho (ex.: suco 300 ml)
+    const p = Fomito.produto(id);
+    if (Fomito.temEscolha(p) || (!tam && Fomito.escolheTamanho(p))) return personalizarNovo({ id, tam }); // ex.: jantinha: escolher o espeto
+    novaLinha({ id, qtd: 1, ...(tam ? { tam } : {}) });
     return atualizarItensNovo(novo.linhas.length - 1);
   }
   if (alvo("[data-linha-qtd]")) {

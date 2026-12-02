@@ -154,6 +154,10 @@ body { background: var(--fundo); min-height: 100vh; }
    e, embaixo, "Itens do pedido": cada item com a foto, o que mudou e − / + */
 .lancar__produto .link .ic { width: 14px; height: 14px; vertical-align: -2px; }
 .lancar__produto .btn { flex: none; }
+/* Produto com tamanhos: os botões de cada tamanho ficam embaixo, na linha toda */
+.lancar__produto--tamanhos { flex-wrap: wrap; }
+.lancar__tamanhos { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; padding-left: 56px; }
+.lancar__tamanhos .btn { gap: 6px; }
 .lancar__no-pedido { color: var(--roxo); font-weight: 600; }
 .lancar__bloco-itens { display: flex; flex-direction: column; gap: 6px; }
 .lancar__itens { display: flex; flex-direction: column; max-height: 30vh; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--borda); border-radius: var(--raio-md); padding: 0 10px; }

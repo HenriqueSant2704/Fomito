@@ -59,6 +59,11 @@ async function carregar() {
     if (fotosMelhores) await gravar(fotosMelhores);
     const queijoCoalho = require('./cargas/grupo3irmaos').fotosV7(atual.cardapio);
     if (queijoCoalho) await gravar(queijoCoalho);
+    const porTamanho = require('./cargas/grupo3irmaos').bebidasV8(atual.cardapio);
+    if (porTamanho) {
+      await gravar(porTamanho);
+      console.log('✓ Grupo 3 Irmãos: bebidas juntas por tamanho (6 categorias de bebida em vez de 11)');
+    }
   }
   /* Ajuste 83: estoque do 3 Irmãos montado pelo cardápio (uma vez; depois da migração da ficha abaixo) */
   const comEstoque = process.env.MODO_DEMO !== '1' && estoqueLigado();
@@ -275,6 +280,8 @@ async function salvarCardapio(recebido) {
     /* Adicionais da categoria que este produto não oferece */
     adicionaisFora: (Array.isArray(p.adicionaisFora) ? p.adicionaisFora : []).map((x) => texto(x, 40)).slice(0, 60),
     /* Escolha incluída no preço (ex.: 1 espeto na jantinha): uma categoria do cardápio, menos os tirados */
+    /* Tamanhos com preço próprio (ex.: suco 300 ml / 900 ml / 1 litro): o produto passa a custar "a partir" do menor */
+    ...tamanhosLimpos(p),
     escolha: p.escolha && texto(p.escolha.cat, 40)
       ? { titulo: texto(p.escolha.titulo, 60) || 'Escolha uma opção', cat: texto(p.escolha.cat, 40), fora: (Array.isArray(p.escolha.fora) ? p.escolha.fora : []).map(Number).filter(Number.isInteger).slice(0, 100) }
       : null,
@@ -286,6 +293,22 @@ async function salvarCardapio(recebido) {
   const cardapio = { ...resto, adicionais, lanchonete, produtos, formasPagamento };
   await garantirMesas(lanchonete.mesas);
   return gravar({ cardapio });
+}
+
+/* Tamanhos do produto: [{ id, nome, preco }], sem nome repetido, até 12. Com tamanhos, preco = o menor. */
+function tamanhosLimpos(p) {
+  if (!Array.isArray(p.tamanhos)) return {};
+  const vistos = new Set();
+  const tamanhos = p.tamanhos.slice(0, 12).map((t, i) => ({
+    id: /^[a-z0-9-]{1,20}$/i.test(String(t?.id || '')) ? String(t.id) : `t${i + 1}`,
+    nome: texto(t?.nome, 40),
+    preco: Math.max(0, numero(t?.preco) || 0),
+  })).filter((t) => t.nome && t.preco > 0 && !vistos.has(t.nome.toLowerCase()) && vistos.add(t.nome.toLowerCase()));
+  /* id repetido (cópia de outro tamanho): ganha um novo */
+  const ids = new Set();
+  tamanhos.forEach((t, i) => { if (ids.has(t.id)) t.id = `t${i + 1}x${Date.now().toString(36).slice(-3)}`; ids.add(t.id); });
+  if (!tamanhos.length) return { tamanhos: [] };
+  return { tamanhos, preco: Math.min(...tamanhos.map((t) => t.preco)) };
 }
 
 /* ---------- Mesas e códigos do QR ---------- */
