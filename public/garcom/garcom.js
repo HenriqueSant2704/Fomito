@@ -314,7 +314,7 @@ function avisoPalavra(mesa, palavra, trocada = false) {
 /* ---------- 4. LANÇAR ITENS ---------- */
 /* Os itens são LINHAS, como a sacola do cliente (Fomito.personalizar), igual ao "Lançar pedido" do painel:
      • "Adicionar" põe UM item SEPARADO a cada toque (cada um pode ser personalizado à parte);
-     • "Personalizar" abre a janela (tirar ingrediente, adicionais, observação) e põe um item novo;
+     • "Personalizar" fica SÓ no item já adicionado, em "Itens do pedido" (Miguel, 02/12);
      • "Itens do pedido" (embaixo da lista) mostra cada item com a foto e − / +: o + repete a personalização dele.
    Dentro do painel (computador) o "Lançar itens" abre a janela do "Lançar pedido" do painel (pedido.js). */
 function abrirLancamento(mesa) {
@@ -368,7 +368,7 @@ function abrirLancamento(mesa) {
             <div class="lancar__produto ${noPedido ? "tem" : ""} ${tamanhos.length ? "lancar__produto--tamanhos" : ""}">
               ${Fomito.foto(p, 44)}
               <div style="flex:1;min-width:0"><div class="forte">${p.nome}</div><span class="pequeno suave num">${Fomito.temTamanhos(p) && !tamanhos.length ? `${esc(Fomito.textoTamanhos(p))} · ` : ""}${Fomito.precoVitrine(p)}${noPedido ? ` · <b class="lancar__no-pedido">${noPedido} no pedido</b>` : ""}</span>
-                <div><button class="link pequeno" data-personalizar="${p.id}">${icone("editar", "ic--sm")} Personalizar</button></div></div>
+</div>
               ${tamanhos.length ? `<div class="lancar__tamanhos">${tamanhos.map((t) => `<button class="btn btn--contorno btn--sm" data-adicionar="${p.id}" data-tam="${esc(t.id)}">${icone("mais", "ic--sm")} ${esc(Fomito.nomeTamanho(t))} <span class="num suave">${moeda(t.preco)}</span></button>`).join("")}</div>`
                 : `<button class="btn btn--contorno btn--sm" data-adicionar="${p.id}">${icone("mais", "ic--sm")} Adicionar</button>`}
             </div>`;
@@ -390,7 +390,7 @@ function abrirLancamento(mesa) {
                 <div class="qtd qtd--sm"><button data-linha-qtd="${j},-1" aria-label="Diminuir">${icone(l.qtd === 1 ? "lixo" : "menos", "ic--sm")}</button><span>${l.qtd}</span><button data-linha-qtd="${j},1" aria-label="Aumentar">${icone("mais", "ic--sm")}</button></div>
               </div>`;
             }).join("")}
-          </div>` : `<p class="pequeno fraco lancar__vazio">Toque em <b>Adicionar</b>: cada toque põe um item. Para tirar ingrediente ou pôr adicional, toque em <b>Personalizar</b>.</p>`}
+          </div>` : `<p class="pequeno fraco lancar__vazio">Toque em <b>Adicionar</b>: cada toque põe um item aqui. Para tirar ingrediente ou pôr adicional, toque em <b>Personalizar</b> no item.</p>`}
         </div>
         <button class="btn btn--primario btn--bloco" data-enviar ${qtdTotal ? "" : "disabled"}>Enviar para a cozinha${qtdTotal ? ` · ${qtdTotal} ${qtdTotal > 1 ? "itens" : "item"} · ${moeda(valorTotal)}` : ""}</button>
       </div>`;
@@ -451,8 +451,6 @@ function abrirLancamento(mesa) {
     }
     const lq = e.target.closest("[data-linha-qtd]");
     if (lq) { const [j, passo] = lq.dataset.linhaQtd.split(",").map(Number); P.mudarQtd(linhas, j, passo); return render(); }
-    const pers = e.target.closest("[data-personalizar]");
-    if (pers) return personalizar({ id: Number(pers.dataset.personalizar) });
     const ed = e.target.closest("[data-editar-linha]");
     if (ed) return personalizar({ indice: Number(ed.dataset.editarLinha) });
     if (e.target.closest("[data-enviar]")) {

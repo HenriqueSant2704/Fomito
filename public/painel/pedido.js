@@ -211,8 +211,8 @@ document.addEventListener("click", async (e) => {
    Os itens são LINHAS, como a sacola do cliente (Fomito.personalizar):
      • na lista de produtos, "Adicionar" põe UM item SEPARADO no pedido a cada clique
        (sem contador ali), para cada um poder ser personalizado à parte;
-     • "Personalizar" abre a janela (tirar ingrediente, adicionais, observação) e põe
-       um item novo já personalizado;
+     • "Personalizar" fica SÓ em "Itens do pedido", no item já adicionado (Miguel, 02/12):
+       tirar ingrediente, adicionais e observação daquele item;
      • em "Itens do pedido", o − / + de cada item repete a MESMA personalização dele. */
 let novo = null; // rascunho do pedido sendo lançado
 const P = () => Fomito.personalizar;
@@ -378,10 +378,7 @@ function seletorProdutos() {
           ${Fomito.foto(p, 40)}
           <div class="pilha" style="gap:0;flex:1;min-width:0"><span class="forte">${p.nome}</span>
             <span class="pequeno suave">${Fomito.temTamanhos(p) && !tamanhos.length ? `${Fomito.textoTamanhos(p)} · ` : ""}${Fomito.precoVitrine(p)}${noPedido ? ` · <span class="personalizados">${noPedido} no pedido</span>` : ""}</span></div>
-          <div class="produto-seletor__acoes">
-            <button class="btn btn--contorno btn--sm btn-personalizar" data-personalizar-novo="${p.id}" title="Tirar ingrediente, adicionais e observação">${icone("editar", "ic--sm")} Personalizar</button>
-            ${tamanhos.length ? "" : `<button class="btn btn--contorno btn--sm" data-adicionar-novo="${p.id}" title="Cada clique põe mais um item no pedido">${icone("mais", "ic--sm")} Adicionar</button>`}
-          </div>
+          ${tamanhos.length ? "" : `<div class="produto-seletor__acoes"><button class="btn btn--contorno btn--sm" data-adicionar-novo="${p.id}" title="Cada clique põe mais um item no pedido">${icone("mais", "ic--sm")} Adicionar</button></div>`}
           ${tamanhos.length ? `<div class="produto-seletor__tamanhos">${tamanhos.map((t) => `
             <button class="btn btn--contorno btn--sm" data-adicionar-novo="${p.id}" data-tam="${t.id}" title="Cada clique põe mais um ${Fomito.nomeComTamanho(p, t.id)} no pedido">${icone("mais", "ic--sm")} ${Fomito.nomeTamanho(t)} <span class="num suave">${moeda(t.preco)}</span></button>`).join("")}</div>` : ""}
         </div>`;
@@ -391,7 +388,7 @@ function seletorProdutos() {
 /* Itens do pedido: cada item com a foto, o que foi mudado, o preço e − / +.
    O mesmo lanche pode estar em vários itens; o + repete a personalização daquele item. */
 function itensDoNovo() {
-  if (!novo.linhas.length) return `<span class="rotulo">Itens do pedido</span><p class="pequeno fraco itens-novo__vazio">Escolha os produtos acima. Para tirar ingrediente, pôr adicional ou escrever uma observação, toque em <b>Personalizar</b>.</p>`;
+  if (!novo.linhas.length) return `<span class="rotulo">Itens do pedido</span><p class="pequeno fraco itens-novo__vazio">Clique em <b>Adicionar</b> nos produtos: cada clique põe um item aqui. Para tirar ingrediente, pôr adicional ou escrever uma observação, clique em <b>Personalizar</b> no item.</p>`;
   return `
     <span class="rotulo">Itens do pedido</span>
     <div class="itens-novo">
@@ -558,7 +555,6 @@ function cliqueLancar(e) {
     P().mudarQtd(novo.linhas, i, passo);
     return atualizarItensNovo();
   }
-  if (alvo("[data-personalizar-novo]")) return personalizarNovo({ id: Number(alvo("[data-personalizar-novo]").dataset.personalizarNovo) });
   if (alvo("[data-editar-linha]")) return personalizarNovo({ indice: Number(alvo("[data-editar-linha]").dataset.editarLinha) });
   if (alvo("[data-confirmar-novo]")) return confirmarNovo();
 }
