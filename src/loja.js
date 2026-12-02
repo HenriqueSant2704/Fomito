@@ -64,6 +64,8 @@ async function carregar() {
       await gravar(porTamanho);
       console.log('✓ Grupo 3 Irmãos: bebidas juntas por tamanho (6 categorias de bebida em vez de 11)');
     }
+    const legendas = require('./cargas/grupo3irmaos').legendasV8b(atual.cardapio);
+    if (legendas) await gravar(legendas);
   }
   /* Ícone próprio de espeto (02/12): categoria de espetos que ainda usa o ícone de carne passa a usar o do espeto.
      Só troca quem está com "carnes"; se o restaurante escolheu outro ícone na mão, fica como está. */

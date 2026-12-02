@@ -195,6 +195,7 @@ body { background: var(--fundo); }
   padding: 6px 10px; border-radius: var(--raio-sm); display: inline-flex; align-items: center; gap: 6px;
   backdrop-filter: blur(4px);
 }
+.galeria__foto .galeria__legenda svg { width: 14px; height: 14px; display: inline-block; flex: none; } /* o ícone da legenda não estica como a foto */
 .galeria__topo { position: absolute; top: 16px; left: 16px; right: 16px; display: flex; justify-content: space-between; align-items: center; z-index: 2; }
 .galeria__contador { background: rgba(27,21,48,.6); color: #fff; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: var(--raio-pill); font-variant-numeric: tabular-nums; }
 .galeria__pontos { position: absolute; left: 0; right: 0; bottom: 14px; display: flex; justify-content: center; gap: 5px; }

@@ -572,20 +572,31 @@ const CATEGORIAS_V8 = { cervejas: { id: 'cervejas', nome: 'Cervejas', icone: 'ce
 /* Onde cada categoria nova entra (no lugar da primeira antiga) */
 const ANTIGAS_V8 = { cervejas: ['cervejas-600', 'cervejas-lata', 'long-neck', 'romarinho'], sucos: ['sucos-300', 'sucos-900', 'sucos-1l'] };
 
+/* Fotos de um produto com tamanhos: [[foto, tamanho], ...] → uma foto de cada, sem repetir. Com mais de uma,
+   cada foto ganha na legenda os tamanhos que ela mostra ("900 ml · 1 litro"): o cliente escolhe o tamanho e a
+   galeria vai para a foto dele. */
+const maiuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+function fotosDosTamanhos(pares) {
+  const fotos = [];
+  pares.forEach(([f, tam]) => {
+    if (!f?.src) return;
+    const ja = fotos.find((x) => x.src === f.src);
+    if (ja) ja.tams.push(tam); else fotos.push({ ...f, tams: [tam] });
+  });
+  return fotos.map(({ tams, ...f }) => ({ ...f, legenda: fotos.length > 1 ? tams.map(maiuscula).join(' · ') : '' }));
+}
+
 function bebidasV8(atual) {
   if ((atual.cargas || []).includes(MARCA_V8) || !(atual.cargas || []).includes(MARCA_V4)) return null;
   let produtos = [...(atual.produtos || [])];
   const arquivar = [];
   const simples = (t) => String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
-  const maiuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1);
   GRUPOS_V8.forEach(([cat, nome, desc, tamanhos]) => {
     const achados = tamanhos.map(([antigo, tam]) => [produtos.find((p) => simples(p.nome) === simples(antigo)), tam]).filter(([p]) => p);
     if (!achados.length || produtos.some((p) => simples(p.nome) === simples(nome))) return;
     const [primeiro] = achados[0];
     /* Fotos dos tamanhos, sem repetir; com mais de uma, cada foto ganha o nome do tamanho */
-    const fotos = [];
-    achados.forEach(([p, tam]) => (p.fotos || []).slice(0, 1).forEach((f) => { if (!fotos.some((x) => x.src === f.src)) fotos.push({ ...f, legenda: maiuscula(tam) }); }));
-    if (fotos.length === 1) fotos[0] = { ...fotos[0], legenda: '' };
+    const fotos = fotosDosTamanhos(achados.map(([p, tam]) => [p.fotos?.[0], tam]));
     const novo = {
       ...primeiro, cat, nome, desc,
       tamanhos: achados.map(([p, tam], i) => ({ id: `t${i + 1}`, nome: tam, preco: Number(p.preco) || 0 })),
@@ -626,4 +637,27 @@ function bebidasV8(atual) {
   };
 }
 
-module.exports = { MARCA, MARCA_V2, MARCA_V3, MARCA_V4, MARCA_V5, MARCA_V6, MARCA_V7, MARCA_V8, montar, montarV2, montarV4, fotosV5, fotosV6, fotosV7, bebidasV8, estoqueV3, corrigirRecortes, itens, categorias, adicionais };
+/* ---------- v8b (02/12): legenda das fotos que servem a mais de um tamanho ----------
+   Na v8, uma foto usada por dois tamanhos (ex.: suco de laranja 900 ml e 1 litro) ficou só com o primeiro na legenda.
+   Refaz a legenda com todos os tamanhos daquela foto, olhando as fotos dos produtos antigos (arquivados).
+   Só mexe se as legendas ainda são as da v8 (nomes de tamanho). Roda uma vez por banco. */
+const MARCA_V8B = 'grupo3irmaos-v8b-legendas-tamanhos';
+function legendasV8b(atual) {
+  if ((atual.cargas || []).includes(MARCA_V8B) || !(atual.cargas || []).includes(MARCA_V8)) return null;
+  const antigos = (atual.arquivados || {}).produtos || [];
+  const produtos = (atual.produtos || []).map((p) => {
+    const grupo = GRUPOS_V8.find(([c, n]) => c === p.cat && n === p.nome);
+    if (!grupo || (p.fotos || []).length < 2 || !Array.isArray(p.tamanhos)) return p;
+    const tams = grupo[3].map(([, tam]) => tam);
+    if (!p.fotos.every((f) => tams.some((t) => maiuscula(t) === f.legenda))) return p; // o restaurante já mudou
+    const pares = grupo[3].map(([antigo, tam]) => {
+      const velho = antigos.find((x) => x.nome === antigo);
+      return [velho ? velho.fotos?.[0] : p.fotos.find((f) => f.legenda === maiuscula(tam)), tam];
+    }).filter(([f, tam]) => f && p.tamanhos.some((t) => t.nome === tam));
+    const fotos = fotosDosTamanhos(pares);
+    return fotos.length === p.fotos.length ? { ...p, fotos } : p;
+  });
+  return { cardapio: { ...atual, produtos, cargas: [...(atual.cargas || []), MARCA_V8B] } };
+}
+
+module.exports = { MARCA, MARCA_V2, MARCA_V3, MARCA_V4, MARCA_V5, MARCA_V6, MARCA_V7, MARCA_V8, MARCA_V8B, montar, montarV2, montarV4, fotosV5, fotosV6, fotosV7, bebidasV8, legendasV8b, estoqueV3, corrigirRecortes, itens, categorias, adicionais };

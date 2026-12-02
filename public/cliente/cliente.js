@@ -452,7 +452,7 @@ function abrirProduto(id) {
     atualizarPreco();
     /* A galeria vai para a foto daquele tamanho (as fotos têm o nome do tamanho na legenda) */
     const nome = String(Fomito.tamanhoDo(p, escolha.tam)?.nome || "").toLowerCase();
-    const i = p.fotos.findIndex((f) => String(f?.legenda || "").toLowerCase() === nome);
+    const i = p.fotos.findIndex((f) => String(f?.legenda || "").toLowerCase().split(" · ").includes(nome));
     const galeria = $("#galeria", tela);
     if (i >= 0 && galeria) galeria.scrollTo({ left: i * galeria.clientWidth, behavior: semMovimento ? "auto" : "smooth" });
   });
