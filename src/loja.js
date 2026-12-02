@@ -65,6 +65,13 @@ async function carregar() {
       console.log('✓ Grupo 3 Irmãos: bebidas juntas por tamanho (6 categorias de bebida em vez de 11)');
     }
   }
+  /* Ícone próprio de espeto (02/12): categoria de espetos que ainda usa o ícone de carne passa a usar o do espeto.
+     Só troca quem está com "carnes"; se o restaurante escolheu outro ícone na mão, fica como está. */
+  const espetosComCarne = (atual.cardapio.categorias || []).filter((c) => c.icone === 'carnes' && /espet/i.test(`${c.id} ${c.nome}`));
+  if (espetosComCarne.length) {
+    const categorias = atual.cardapio.categorias.map((c) => (espetosComCarne.includes(c) ? { ...c, icone: 'espeto' } : c));
+    await gravar({ cardapio: { ...atual.cardapio, categorias } });
+  }
   /* Ajuste 83: estoque do 3 Irmãos montado pelo cardápio (uma vez; depois da migração da ficha abaixo) */
   const comEstoque = process.env.MODO_DEMO !== '1' && estoqueLigado();
   /* Estoque (ajuste 80): os ingredientes que eram só texto viram linhas da ficha técnica,

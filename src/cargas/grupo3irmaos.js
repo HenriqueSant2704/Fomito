@@ -325,7 +325,7 @@ const MAIORES = 'Venda proibida para menores de 18 anos.';
 
 const CATEGORIAS_V4 = [
   { id: 'jantinha', nome: 'Jantinha', icone: 'marmita' },
-  { id: 'espetos', nome: 'Espetos', icone: 'carnes' },
+  { id: 'espetos', nome: 'Espetos', icone: 'espeto' },
 ];
 const BEBIDAS_V4 = [
   { id: 'cervejas-600', nome: 'Cervejas 600 ml', icone: 'cerveja' },
