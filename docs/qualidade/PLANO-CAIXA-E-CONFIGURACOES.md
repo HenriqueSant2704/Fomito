@@ -87,3 +87,6 @@ Cada fase segue o mesmo processo:
 | Menu Taxas | os três itens: **taxas das formas de pagamento** (% e valor fixo, prazo), **taxa de entrega por bairro** (valor, pedido mínimo, tempo e bairros atendidos) e **taxa de serviço da mesa** (%, opcional ao cliente) |
 | Formas de pagamento | habilitadas **por canal**: cardápio online, balcão, entrega e mesa |
 | Conflitos com o desenvolvedor | **seguir local** e resolver os conflitos no merge. Antes do merge, trazer as mudanças da `sistema-real` e conciliar |
+| Bairro fora da lista (entrega) | o pedido é aceito com uma **taxa padrão configurável**, e o painel destaca o pedido como "bairro fora da lista" para a loja confirmar |
+| Taxa de serviço da mesa | **configurável em Configurações**: ativa ou não, percentual, e se a conta já vem com a taxa (o garçom retira) ou sem ela (o garçom inclui). Toda retirada ou inclusão fica registrada |
+| Taxa da maquininha e do app | **lançada no caixa**: a venda entra pelo valor cheio e o sistema lança junto uma saída automática "Taxa da maquininha" (categoria de despesa), deixando o saldo líquido. O prazo aparece como **"a receber"**, com a data prevista |
