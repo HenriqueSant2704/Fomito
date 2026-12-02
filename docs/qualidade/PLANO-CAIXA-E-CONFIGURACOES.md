@@ -89,4 +89,9 @@ Cada fase segue o mesmo processo:
 | Conflitos com o desenvolvedor | **seguir local** e resolver os conflitos no merge. Antes do merge, trazer as mudanças da `sistema-real` e conciliar |
 | Bairro fora da lista (entrega) | o pedido é aceito com uma **taxa padrão configurável**, e o painel destaca o pedido como "bairro fora da lista" para a loja confirmar |
 | Taxa de serviço da mesa | **configurável em Configurações**: ativa ou não, percentual, e se a conta já vem com a taxa (o garçom retira) ou sem ela (o garçom inclui). Toda retirada ou inclusão fica registrada |
+| **Nova organização (02/12/2026)** | **Relatórios** ganham menu próprio, reunindo caixa, vendas, produtos, clientes, equipe, estoque e avaliações. **Operação do dia e Fechamentos viram uma página só**, chamada Caixa, com seletor de dia (hoje ao vivo e dias anteriores) |
+| **Frente de caixa (PDV)** | **Substitui a venda rápida**. Puxa uma comanda ou um pedido e acrescenta itens avulsos no fechamento (água, chiclete, paçoca); depois vai **bipar produtos** (leitor de código de barras) e dar baixa no estoque. O histórico das vendas rápidas continua nos relatórios |
+| **Fechamento da conta da mesa** | **O garçom e o cliente (pelo app) SOLICITAM o fechamento**, e o aviso cai no balcão com **alerta sonoro**. A cobrança é feita na frente de caixa |
+| **Nota fiscal (NFC-e)** | **não é prioridade** por enquanto |
+| Próximo passo | **mockup** (rascunho visual navegável) das telas novas, para aprovação antes de programar |
 | Taxa da maquininha e do app | **lançada no caixa**: a venda entra pelo valor cheio e o sistema lança junto uma saída automática "Taxa da maquininha" (categoria de despesa), deixando o saldo líquido. O prazo aparece como **"a receber"**, com a data prevista |
