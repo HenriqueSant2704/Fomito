@@ -10,6 +10,7 @@
 //   sessoes.js    → abertura e fechamento (gaveta e bolsas) com ajuste da diferença
 //   repasses.js   → repasse entre caixas (levar ao cofre, trazer troco, troco e acerto das bolsas)
 //   ponte.js      → a loja (pedidos, mesas, venda rápida, convênio) lançando no caixa escolhido; abrir e fechar cada caixa
+//   pagamentos.js → fase C: os pagamentos do turno remontados do caixa novo, no formato do caixa antigo (o adaptador)
 //   migracao.js   → os caixas do dia de antes viram sessões e movimentos (roda uma vez)
 //   revisao.js    → Fechamentos: gaveta e bolsas de cada dia e a revisão da diferença com versões (fase 3)
 //   travas.js     → trava do mês: nada com data num mês travado entra, sai ou muda (fase 3)

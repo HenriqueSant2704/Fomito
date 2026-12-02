@@ -1,0 +1,134 @@
+// Pagamentos da loja remontados a partir do caixa novo (fase C, P2: o "adaptador").
+//
+// Devolve os pagamentos NO MESMO FORMATO de caixas.dados.movimentos (o JSON do caixa antigo), para o servidor
+// e as telas continuarem iguais enquanto a origem dos dados troca por baixo (passos P3 a P6).
+// Um pagamento = as linhas de caixa_movimentos com o mesmo detalhes.ref no turno:
+//   • entrega com taxa: duas linhas por versão (lanche e taxa); o valor é a soma;
+//   • correção: versão nova (chave cx<turno>:<ref>:<versão>) que "substitui" a anterior, cancelada.
+//     A última versão é o pagamento de agora; correcoes[] = detalhes.correcao de cada versão, em ordem;
+//   • a última versão cancelada como desfeita (venda rápida) ou estorno (pedido pago e cancelado) vira "desfeita".
+// Venda paga com convênio não entra em caixa nenhum e o caixa novo ainda não a liga ao turno (lacuna 6):
+// por enquanto ela vem do JSON do turno, isolada em convenioDoJson, até o P4 gravar essa ligação.
+// Sangria e suprimento do caixa antigo só existem em turnos de antes da fase 2 (que continuam lendo o JSON): ficam de fora.
+const db = require('../db');
+
+/* Linhas gravadas antes do P1 não têm tipo nem hora: o tipo sai da categoria e a hora, do lançamento */
+const TIPO_DA_CATEGORIA = { venda_delivery: 'entrega', taxa_entrega: 'entrega', venda_salao: 'comanda', venda_balcao: 'balcao', revenda: 'rapida', convenio: 'convenio' };
+
+const SQL_LINHAS = `
+  SELECT m.id, m.caixa, k.nome AS caixa_nome, m.valor, m.forma, m.descricao, m.pedido, m.comanda, m.usuario, m.status, m.cancelado,
+         m.substitui, m.chave, m.detalhes, m.criado_em, cat.codigo
+  FROM caixa_movimentos m JOIN caixa_contas k ON k.id = m.caixa LEFT JOIN caixa_categorias cat ON cat.id = m.categoria
+  WHERE m.origem = 'venda' AND m.detalhes ? 'ref'`;
+
+/** Versão e se é a linha da taxa, pela chave (cx<turno>:<ref>:<versão>[:taxa]) */
+const partes = (chave) => { const p = String(chave || '').split(':'); return { versao: Number(p[2]) || 0, taxa: p[3] === 'taxa' }; };
+
+/** O "desfeita" do caixa antigo, a partir do cancelamento (o motivo volta a ser o que a tela mostrava) */
+function desfeitaDe(cancelado) {
+  if (!cancelado) return null;
+  const motivo = String(cancelado.motivo || '');
+  /* Cancelamento de antes do P1 (sem tipo): reconhece pelo começo do motivo */
+  const tipo = cancelado.tipo || (/^Venda rápida desfeita/.test(motivo) ? 'desfeita' : /^Estorno · /.test(motivo) ? 'estorno' : 'correcao');
+  if (tipo === 'desfeita') return { em: cancelado.em, por: cancelado.por, motivo: motivo.replace(/^Venda rápida desfeita: /, '') };
+  if (tipo === 'estorno') return { em: cancelado.em, por: cancelado.por, motivo: motivo.replace(/^Estorno · pedido #\d+ cancelado: /, 'Pedido cancelado: '), estorno: true };
+  return null;
+}
+
+/** Um pagamento a partir das linhas dele (todas as versões) */
+function remontarUm(linhas) {
+  const versoes = new Map();
+  for (const x of linhas) {
+    const { versao } = partes(x.chave);
+    if (!versoes.has(versao)) versoes.set(versao, []);
+    versoes.get(versao).push(x);
+  }
+  /* A ordem das versões é a da cadeia "substitui": cada correção lança a versão seguinte (maior + 1) no lugar da anterior */
+  const ordem = [...versoes.keys()].sort((a, b) => a - b).map((v) => versoes.get(v));
+  const principal = (grupo) => grupo.find((x) => !partes(x.chave).taxa) || grupo[0];
+  const atual = ordem[ordem.length - 1];
+  const p0 = principal(atual);
+  const d = p0.detalhes || {};
+  const p = { id: d.ref, hora: d.hora ?? new Date(p0.criado_em).getTime(), tipo: d.tipo || TIPO_DA_CATEGORIA[p0.codigo] || null };
+  if (p0.pedido != null) p.pedido = p0.pedido;
+  if (p0.comanda != null) p.comanda = p0.comanda;
+  if (d.divisao != null) p.divisao = d.divisao;
+  /* A taxa sozinha (entrega que só cobrou a taxa) guarda a descrição com o prefixo */
+  p.ref = partes(p0.chave).taxa ? String(p0.descricao || '').replace(/^Taxa de entrega · /, '') : p0.descricao;
+  p.forma = p0.forma;
+  p.valor = atual.reduce((s, x) => s + Number(x.valor), 0) / 100;
+  if (d.recebido != null) p.recebido = d.recebido;
+  if (d.troco != null) p.troco = d.troco;
+  if (d.ajuste) p.ajuste = d.ajuste;
+  if (d.telefone) p.telefone = d.telefone;
+  if (d.cliente) p.cliente = d.cliente;
+  if (d.itens) p.descricao = d.itens;
+  if (d.estoque) p.estoque = d.estoque;
+  if (p0.usuario != null) p.por = p0.usuario;
+  p.caixa = p0.caixa;
+  p.caixaNome = p0.caixa_nome;
+  const correcoes = ordem.map((g) => principal(g).detalhes?.correcao).filter(Boolean);
+  if (correcoes.length) p.correcoes = correcoes;
+  /* Todas as linhas da versão atual canceladas sem versão nova: foi desfeita ou estornada */
+  if (atual.every((x) => x.status === 'cancelado')) {
+    const desfeita = desfeitaDe(p0.cancelado);
+    if (desfeita) p.desfeita = desfeita;
+  }
+  return p;
+}
+
+/** Agrupa as linhas por pagamento (turno + ref) */
+function remontar(linhas) {
+  const grupos = new Map();
+  for (const x of linhas) {
+    const k = `${x.detalhes.turno}:${x.detalhes.ref}`;
+    if (!grupos.has(k)) grupos.set(k, []);
+    grupos.get(k).push(x);
+  }
+  return [...grupos.values()].map(remontarUm);
+}
+
+/* Mesma ordem do JSON: pela hora e, no mesmo instante, pelo número do fim do id (m<hora>-<posição>) */
+const posicao = (id) => Number(String(id).split('-').pop()) || 0;
+const emOrdem = (lista) => lista.sort((a, b) => (a.hora - b.hora) || (posicao(a.id) - posicao(b.id)));
+
+/**
+ * PROVISÓRIO (lacuna 6, até o P4): vendas pagas com convênio, que não entram em caixa nenhum.
+ * Vêm do JSON do turno. Filtro opcional: { ref } ou { comanda } (procura em qualquer turno).
+ */
+async function convenioDoJson(c, { turno = null, ref = null, comanda = null } = {}) {
+  if (comanda != null) {
+    const { rows } = await c.query(`
+      SELECT x FROM caixas t, jsonb_array_elements(t.dados->'movimentos') x
+      WHERE t.dados->'movimentos' @> $1::jsonb AND x->>'forma' = 'convenio' AND x->>'comanda' = $2 ORDER BY t.id`,
+    [JSON.stringify([{ comanda: Number(comanda), forma: 'convenio' }]), String(Number(comanda))]);
+    return rows.map((r) => r.x);
+  }
+  const { rows } = await c.query(`
+    SELECT x FROM caixas t, jsonb_array_elements(t.dados->'movimentos') x
+    WHERE t.id = $1 AND x->>'forma' = 'convenio' ${ref != null ? 'AND x->>\'id\' = $2' : ''}`, ref != null ? [Number(turno), String(ref)] : [Number(turno)]);
+  return rows.map((r) => r.x);
+}
+
+/** Os pagamentos de um turno (a linha de caixas), no formato de caixas.dados.movimentos */
+async function doTurno(c = db, turnoId) {
+  const { rows } = await c.query(`${SQL_LINHAS} AND m.detalhes->>'turno' = $1 ORDER BY m.id`, [String(turnoId)]);
+  return emOrdem([...remontar(rows), ...(await convenioDoJson(c, { turno: turnoId }))]);
+}
+
+/** Um pagamento do turno pelo id dele (m.id do caixa antigo = detalhes.ref), ou null */
+async function porRef(c = db, turnoId, ref) {
+  const { rows } = await c.query(`${SQL_LINHAS} AND m.detalhes->>'turno' = $1 AND m.detalhes->>'ref' = $2 ORDER BY m.id`, [String(turnoId), String(ref)]);
+  if (rows.length) return remontarUm(rows);
+  return (await convenioDoJson(c, { turno: turnoId, ref }))[0] || null;
+}
+
+/** Os pagamentos de uma comanda fechada (pelo número), com a parte do convênio, na ordem em que foram feitos */
+async function daComanda(c = db, numero) {
+  const n = Number(numero);
+  if (!Number.isInteger(n)) return [];
+  const { rows } = await c.query(`${SQL_LINHAS} AND m.comanda = $1 ORDER BY m.id`, [n]);
+  return emOrdem([...remontar(rows), ...(await convenioDoJson(c, { comanda: n }))]).filter((m) => m.tipo === 'comanda');
+}
+
+module.exports = { doTurno, porRef, daComanda, convenioDoJson };

@@ -371,6 +371,34 @@ As fases B a D aguardam a escolha do dono sobre os itens sugeridos.
 - **Arquivos:** `public/painel/painel.js` (Visão geral) e `public/painel/financeiro.js` (Movimentações)
 - **Testes:** 112 de 112. As mudanças são só de tela e os cálculos não mudaram. Falta a conferência visual no navegador.
 
+### Fase C · P0 a P2 ✅ (local)
+
+Primeiros passos do plano técnico [`FASE-C-PLANO-TECNICO.md`](FASE-C-PLANO-TECNICO.md). Nada muda para quem usa: o caixa antigo continua sendo gravado e lido como antes. Estes passos preparam o caixa novo para ser a única fonte.
+
+- **P0 · Teste de referência** (`test/fase-c-equivalencia.test.js`)
+  - Um dia completo de operação com os serviços de verdade: juntar o dia de ontem com o de hoje, entrega em dinheiro com taxa, retirada no Pix, pagamento antecipado com cancelamento e estorno, mesa dividida em 3 com uma parte no convênio, redivisão 3 → 4, correção de débito para Pix com troca de caixa, venda rápida com estoque desfeita, venda rápida no Pix, retirada no convênio, convênio recebido com desconto e fechamento do dia.
+  - Registra o que o caixa antigo produz: os pagamentos do dia, o resumo (vendas, formas, vendas rápidas, ajustes e convênio recebido), o fechamento guardado, os pagamentos da comanda e os campos dos pedidos.
+  - Confere a coerência com o caixa novo: saldo guardado = soma dos movimentos, e a soma de cada caixa igual à do caixa antigo.
+- **P1 · O caixa novo guarda o que faltava** (lacunas 1 a 5 do plano), sem mudar o comportamento:
+  - cada lançamento de pagamento guarda o tipo, a hora, o valor recebido e o troco, o cliente, o estoque da venda rápida, a divisão da mesa e a correção que criou aquela versão (antes, depois, quem, quando, motivo e a troca de caixa);
+  - o cancelamento guarda o tipo: correção, venda rápida desfeita ou estorno;
+  - **versão da correção vinda do banco** (a maior já lançada + 1), e não mais da lista de correções do caixa antigo. Sem isso, quando o caixa antigo deixar de ser gravado, a segunda correção do mesmo pagamento repetiria a chave e o pagamento sumiria do caixa. O plano falava em "contagem"; foi usada a maior versão + 1 porque a parte nova de uma redivisão já nasce na versão 1 e a contagem repetiria a chave;
+  - índice por comanda em `caixa_movimentos`.
+- **P2 · Adaptador** (`src/caixa/pagamentos.js`): remonta, a partir do caixa novo, os pagamentos no mesmo formato do caixa antigo.
+  - `doTurno` (todos os pagamentos de um turno), `porRef` (um pagamento) e `daComanda` (os pagamentos de uma mesa, com a parte do convênio e o telefone).
+  - A entrega com taxa (duas linhas) volta a ser um pagamento só; as correções saem das versões ligadas por "substitui"; o cancelamento por desfeita ou estorno volta a ser "desfeita".
+  - **Provisório (lacuna 6):** a venda paga com convênio não entra em caixa nenhum e ainda não está ligada ao turno no caixa novo. Por enquanto ela vem do registro do turno antigo, isolada numa função própria, até o P4.
+- **Diferenças conhecidas entre o adaptador e o caixa antigo:**
+  - a hora do "desfeita" é a do cancelamento no caixa novo, alguns milissegundos depois;
+  - o motivo do "desfeita" vem do cancelamento, que guarda até 160 caracteres do motivo digitado (o caixa antigo guarda até 200);
+  - o nome do caixa é o atual (se o caixa for renomeado, o caixa antigo mostra o nome da época);
+  - lançamentos gravados antes do P1 não têm recebido, troco, tipo e hora: o adaptador só deve ser usado em turnos abertos depois do P1 (é a marca por turno prevista no P4).
+- **Arquivos:** `src/caixa/ponte.js`, `src/caixa/movimentos.js` (tipo do cancelamento), `src/caixa/pagamentos.js` (novo), `src/caixa/index.js` (lista), `src/servicos.js` (só passa o tipo do cancelamento), `src/schema.sql` (índice), `test/fase-c-equivalencia.test.js` (novo)
+- **Testes:**
+  - as linhas novas trazem os campos; duas correções seguidas do mesmo pagamento, inclusive sem o histórico do caixa antigo e na parte nova da redivisão;
+  - adaptador comparado lado a lado com o caixa antigo: mesmos pagamentos, campos e ordem, e o mesmo resumo do dia, num turno fechado e num turno aberto com novas correções;
+  - **suíte completa: 138 de 138.**
+
 ---
 
 ## Próximos lotes

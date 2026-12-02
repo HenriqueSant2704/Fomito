@@ -297,6 +297,77 @@ test('fase C · dia de referência (caixa antigo e caixa novo)', { skip: pular }
     assert.deepEqual([cv.detalhes.tipo, cv.detalhes.telefone, cv.detalhes.recebido, cv.detalhes.troco], ['convenio', TEL, 35, 0]);
     assert.deepEqual(cv.detalhes.ajuste, { total: 37.5, diferenca: -2.5, motivo: 'Acerto do mês' });
   });
+
+  /* ---------- P2: o adaptador remonta, do caixa novo, o mesmo que o caixa antigo guarda ---------- */
+  const pagamentos = require('../src/caixa/pagamentos');
+  const contasCaixa = require('../public/compartilhado/js/contas-caixa.js');
+  /* Única diferença esperada: a hora do "desfeita" vem do cancelamento no caixa novo, alguns milissegundos depois */
+  const semHoraDoDesfeito = (m) => (m.desfeita ? { ...m, desfeita: { ...m.desfeita, em: 0 } } : m);
+  const lado = (lista) => lista.map(semHoraDoDesfeito);
+
+  await t.test('P2 · doTurno = os pagamentos do caixa antigo (mesmos pagamentos, campos e ordem)', async () => {
+    const novo = await pagamentos.doTurno(db, r.turno.id);
+    assert.equal(novo.length, movs.length);
+    for (const [i, m] of movs.entries()) assert.deepEqual(semHoraDoDesfeito(novo[i]), semHoraDoDesfeito(m), `${m.ref} (${m.id})`);
+    assert.deepEqual(lado(novo), lado(movs));
+    for (const m of movs.filter((x) => x.desfeita)) {
+      const n = novo.find((x) => x.id === m.id);
+      assert.ok(n.desfeita.em >= m.desfeita.em && n.desfeita.em - m.desfeita.em < 5000, 'a hora do desfeito fica a poucos milissegundos');
+    }
+  });
+
+  await t.test('P2 · o resumo do dia calculado com o adaptador é igual ao do caixa antigo', async () => {
+    const novo = await pagamentos.doTurno(db, r.turno.id);
+    assert.deepEqual(contasCaixa.resumo({ ...dados, movimentos: novo }), contasCaixa.resumo(dados));
+    /* O que o fechamento guardaria: correções contadas do adaptador */
+    assert.equal(novo.reduce((n, m) => n + (m.correcoes?.length || 0), 0), 5);
+  });
+
+  await t.test('P2 · porRef: cada pagamento pelo id (com a venda do convênio) e null para o que não existe', async () => {
+    for (const m of movs) assert.deepEqual(semHoraDoDesfeito(await pagamentos.porRef(db, r.turno.id, m.id)), semHoraDoDesfeito(m), m.id);
+    assert.equal(await pagamentos.porRef(db, r.turno.id, 'm0-0'), null);
+    assert.equal(await pagamentos.porRef(db, r.turno.id + 1, ids.A), null, 'o id é do turno');
+  });
+
+  await t.test('P2 · daComanda: os pagamentos da mesa, com a parte do convênio e o telefone', async () => {
+    const novo = await pagamentos.daComanda(db, comanda);
+    assert.deepEqual(novo, movs.filter((m) => m.tipo === 'comanda' && m.comanda === comanda));
+    /* O mesmo que servicos.pagamentosDaComanda grava na comanda */
+    const formato = novo.map(({ forma, valor, recebido, troco, telefone, cliente }) => Object.fromEntries(
+      Object.entries({ forma, valor, recebido, troco, telefone, cliente }).filter(([, v]) => v != null)));
+    const { rows: [cmd] } = await db.query('SELECT dados FROM comandas WHERE numero = $1', [comanda]);
+    assert.deepEqual(formato, cmd.dados.pagamentos);
+    assert.deepEqual(await pagamentos.daComanda(db, 999999), []);
+  });
+});
+
+test('fase C · P2: o adaptador lado a lado com o caixa antigo num turno aberto', { skip: pular }, async (t) => {
+  /* O roteiro de novo, sem fechar o dia: enquanto os dois caixas são gravados, comparar a cada passo */
+  const db = await zerar();
+  await require('../src/loja').carregar();
+  const s = require('../src/servicos');
+  const pagamentos = require('../src/caixa/pagamentos');
+  const contasCaixa = require('../public/compartilhado/js/contas-caixa.js');
+  const r = await roteiro(db, s);
+  const semHora = (m) => (m.desfeita ? { ...m, desfeita: { ...m.desfeita, em: 0 } } : m);
+  const comparar = async () => {
+    const { rows: [t0] } = await db.query('SELECT id, dados FROM caixas WHERE aberto');
+    const novo = await pagamentos.doTurno(db, t0.id);
+    assert.deepEqual(novo.map(semHora), t0.dados.movimentos.map(semHora));
+    assert.deepEqual(contasCaixa.resumo({ ...t0.dados, movimentos: novo }), contasCaixa.resumo(t0.dados));
+  };
+  await t.test('depois do roteiro', comparar);
+  await t.test('depois de mais duas correções seguidas (cartão e dinheiro com troco)', async () => {
+    await s.corrigirMovimento(r.ids.B, { forma: 'credito' }, { motivo: 'Foi no crédito' }, 'Ana', 'atendente');
+    await s.corrigirMovimento(r.ids.B, { forma: 'dinheiro', recebido: 50 }, { motivo: 'Foi em dinheiro' }, 'Ana', 'atendente');
+    await comparar();
+    const b = await pagamentos.porRef(db, r.turno.id, r.ids.B);
+    assert.deepEqual([b.correcoes.length, b.forma, b.recebido, b.troco], [2, 'dinheiro', 50, 28]);
+  });
+  await t.test('depois de um desconto do administrador na correção do valor', async () => {
+    await s.corrigirMovimento(r.ids.A, { valor: 30 }, { motivo: 'Desconto autorizado' }, 'Dono', 'admin');
+    await comparar();
+  });
 });
 
 test('fase C · P1: duas correções seguidas do mesmo pagamento (versão contada no banco)', { skip: pular }, async (t) => {
