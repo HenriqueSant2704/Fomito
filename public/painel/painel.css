@@ -364,6 +364,13 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
 /* O rodapé vai de ponta a ponta da janela: o que rola por baixo (bordas, quadros) não aparece pelos lados */
 .duas-campos { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
 .busca-tel-painel { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+/* Editar pedido (só em Novos): o cliente fica só para conferir; aviso de "pedido editado" no detalhe */
+.pedido-editando { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border: 1px solid var(--borda); border-radius: var(--raio-md); background: var(--fundo, #FAFAFB); }
+.pedido-editando .rotulo { margin-bottom: 2px; }
+.pedido-editado { display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; padding: 10px 12px; border-radius: var(--raio-md); background: #FFF7E8; border: 1px solid #F6E3CA; font-size: 13px; color: var(--texto); }
+.pedido-editado .ic { flex: none; margin-top: 2px; color: #B45309; }
+.acoes-pedido .btn { white-space: nowrap; }
+.pedido__editado { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #B45309; }
 .cliente-achado { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--raio-md); background: #ECFDF3; color: #15803D; font-size: 13px; }
 .cliente-achado b { color: var(--texto); }
 /* Lançar pedido › Entrega: novo endereço de um cliente que já tem cadastro */

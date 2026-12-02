@@ -58,6 +58,9 @@ window.Fomito = window.Fomito || {};
   /** Avança o pedido. No "Cliente retirou" do balcão vai junto o pagamento: { forma, recebido } */
   const avancar = async (num, pagamento) => completar(await Fomito.acao("POST", `/pedidos/${num}/avancar`, pagamento));
 
+  /** Painel: troca os itens (e o pagamento) de um pedido que ainda está em Novos */
+  const editar = async (num, dados) => completar(await Fomito.acao("POST", `/pedidos/${num}/editar`, dados));
+
   /** Painel: cancela o pedido com o motivo (vai para o cliente no WhatsApp; fica registrado quem cancelou) */
   const cancelar = (num, motivo) => Fomito.acao("POST", `/pedidos/${num}/cancelar`, { motivo });
 
@@ -80,5 +83,5 @@ window.Fomito = window.Fomito || {};
   };
   const hora = (ts) => (ts ? new Date(ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "-");
 
-  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, avancar, cancelar, sairParaEntrega, concluirEntrega, total, precoItem, qtdItens, textoEndereco, STATUS, hora };
+  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, editar, avancar, cancelar, sairParaEntrega, concluirEntrega, total, precoItem, qtdItens, textoEndereco, STATUS, hora };
 })();

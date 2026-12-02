@@ -588,6 +588,46 @@ async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa } = 
   return pedido;
 }
 
+/**
+ * Painel: editar um pedido que ainda está em NOVOS (Miguel, 02/12). Ex.: o cliente ligou para trocar
+ * o lanche ou pôr mais um refrigerante. Só antes de aceitar: depois do aceite a notinha já saiu para a cozinha.
+ * Troca a lista de itens (preço do cardápio de agora) e, na entrega/retirada paga na hora, a forma de pagamento e o troco.
+ * O cliente, o endereço e a taxa de entrega ficam como estavam. Guarda quem editou e como estava antes.
+ */
+const moedaTexto = (v) => `R$ ${Number(v).toFixed(2).replace('.', ',')}`;
+async function editarPedido(num, corpo = {}, por = '') {
+  const { cardapio } = loja.obter();
+  return db.tx(async (c) => {
+    let mudou = null;
+    const p = await alterarPedido(c, num, async (atual) => {
+      if (atual.status !== 'novo') falhar(409, `O pedido #${atual.num} já foi aceito: não dá mais para editar. A tela vai atualizar.`);
+      /* O que o cliente já tinha pedido pode continuar no pedido, mesmo que tenha esgotado depois */
+      const jaTinha = (atual.itens || []).map((i) => Number(i[0]));
+      const itens = montarItens(cardapio, (corpo.itens || []).map((i) => (Array.isArray(i) ? { id: i[0], qtd: i[1], extras: i[2], obs: i[3], sem: i[4], escolha: i[5], tam: i[6] } : i)), { aceitarEsgotados: jaTinha });
+      const taxa = atual.modo === 'entrega' ? Number(atual.taxa ?? cardapio.lanchonete.taxaEntrega) || 0 : 0;
+      const total = arred(somaItens(itens) + taxa);
+      const mudancas = { itens: itens.map((i) => [i.id, i.qtd, i.extras, i.obs, i.preco, i.nome, ...(i.sem ? [i.sem] : [])]) };
+      /* Pagamento: só quando o pedido já tem uma forma (entrega e retirada do cardápio). Balcão da loja paga na retirada. */
+      if (atual.pag === 'convenio') {
+        /* Convênio: o pedido já conta no "em aberto"; confere só a diferença com o limite */
+        if (total > atual.total) await conferirConvenio(c, atual.telefone, arred(total - atual.total), null);
+      } else if (atual.pag) {
+        const formas = cardapio.formasPagamento.filter((f) => f.ativa !== false).map((f) => f.id);
+        const pag = corpo.pag === undefined ? atual.pag : corpo.pag;
+        if (!formas.includes(pag) && pag !== atual.pag) falhar(400, 'Escolha a forma de pagamento.');
+        const troco = pag === 'dinheiro' ? (corpo.troco === undefined ? atual.troco : (corpo.troco ? numero(corpo.troco) : null)) : null;
+        if (troco != null && !(troco >= total)) falhar(400, `O troco é para ${moedaTexto(troco)}, mas o pedido agora dá ${moedaTexto(total)}. Mude o valor do troco ou deixe vazio.`);
+        Object.assign(mudancas, { pag, troco: troco ?? null });
+      }
+      const antes = { em: Date.now(), por, itens: atual.itens, total: atual.total, ...(atual.pag ? { pag: atual.pag, troco: atual.troco ?? null } : {}) };
+      mudou = { total };
+      return { ...mudancas, editadoEm: antes.em, editadoPor: por, edicoes: [...(atual.edicoes || []), antes].slice(-5) };
+    });
+    await c.query('UPDATE pedidos SET total = $2 WHERE num = $1', [p.num, mudou.total]);
+    return { ...p, total: mudou.total };
+  });
+}
+
 /** Mensagem do WhatsApp para quem pediu pela mesa (QR Code) e deixou o celular. O garçom não avisa ninguém. */
 function avisarMesa(comanda, rodada, tipo, total) {
   if (rodada?.por !== 'qr' || !rodada.telefone) return;
@@ -1485,7 +1525,7 @@ module.exports = {
   definirConvenio, listarConvenios, extratoConvenio, receberConvenio, enviarExtratoConvenio, estornarConvenio, enviarComprovanteConvenio, textoComprovanteConvenio,
   mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe,
   abrirCaixas, fecharUmCaixa, juntarCaixa, vendaRapida, desfazerVendaRapida, corrigirMovimento, redividirComanda,
-  criarPedido, avancarPedido, cancelarPedido, sairParaEntrega, concluirEntrega,
+  criarPedido, editarPedido, avancarPedido, cancelarPedido, sairParaEntrega, concluirEntrega,
   lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
   buscarCliente, salvarCliente, criarClientePelaLoja, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, definirSenhaComCodigo,
 };

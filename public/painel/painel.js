@@ -521,6 +521,7 @@ function cardPedido(p) {
       <div class="pedido__itens">${p.itens.map((item) => `<div class="pedido__item"><span class="pedido__item-nome"><b class="num">${item[1]}×</b> ${nomeItem(item)}</span>${Fomito.ajustesItemHtml(item)}</div>`).join("")}</div>
       ${["concluido", "cancelado"].includes(p.status) ? "" : `<div class="pedido__pag">${pagamento}</div>`}
       ${situacaoEntrega(p)}${motivoCancelado(p)}
+      ${p.editadoEm && p.status === "novo" ? `<div class="pedido__editado">${icone("editar", "ic--sm")}<span>Editado${p.editadoPor ? ` por ${String(p.editadoPor).replace(/</g, "&lt;")}` : ""} às ${Fomito.pedidos.hora(p.editadoEm)}</span></div>` : ""}
       ${p.whats && !["concluido", "cancelado"].includes(p.status) ? `<div class="pedido__whats">${icone("whatsapp", "ic--sm")}<span>WhatsApp enviado: ${p.whats}</span></div>` : ""}
       <div class="entre"><span class="preco">${moeda(totalPedido(p))}</span>
         <span class="linha" style="gap:6px">

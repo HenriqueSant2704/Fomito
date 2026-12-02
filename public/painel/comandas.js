@@ -401,7 +401,7 @@ function abrirComandaPainel(mesa) {
 /* O cliente pede pelo celular, o garçom serve e o motoboy entrega em outros
    aparelhos: o painel confere as comandas e os pedidos a cada 3 segundos */
 let versaoComandasPainel = JSON.stringify(Fomito.comandas.abertas());
-const resumoPedidos = (lista) => JSON.stringify(lista.map(({ num, status, motoboy }) => [num, status, motoboy]));
+const resumoPedidos = (lista) => JSON.stringify(lista.map(({ num, status, motoboy, editadoEm }) => [num, status, motoboy, editadoEm || 0])); // editadoEm: pedido editado em outro aparelho também redesenha
 let versaoPedidosPainel = resumoPedidos(Fomito.pedidos.lista());
 /** Chamado depois que o próprio painel muda um pedido, para não avisar de novo */
 const pedidosSincronizados = () => { versaoPedidosPainel = resumoPedidos(Fomito.pedidos.lista()); };

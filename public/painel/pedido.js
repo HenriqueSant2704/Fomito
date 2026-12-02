@@ -79,6 +79,7 @@ function abrirPedido(num, pedido) {
           ${entrega ? `<div class="entre pequeno"><span class="suave">Taxa de entrega</span><span class="num">${Fomito.taxaTexto(p.taxa ?? dados.lanchonete.taxaEntrega)}</span></div>` : ""}
           <div class="entre"><span class="forte">Total</span><span class="preco">${moeda(totalPedido(p))}</span></div>
         </div>
+        ${p.editadoEm ? avisoEditado(p) : ""}
       </div>
 
       <div class="ficha-bloco">
@@ -112,6 +113,7 @@ function abrirPedido(num, pedido) {
 
       ${antigo ? `<button class="btn btn--contorno btn--bloco" data-fechar>Fechar</button>` : `<div class="acoes-pedido">
         <button class="btn btn--contorno" data-fechar data-cupom="${p.num}">${icone("impressora", "ic--sm")} Imprimir</button>
+        ${p.status === "novo" ? `<button class="btn btn--contorno" data-fechar data-editar-pedido="${p.num}" title="Tirar, trocar ou adicionar itens antes de aceitar">${icone("editar", "ic--sm")} Editar pedido</button>` : ""}
         ${!["concluido", "cancelado"].includes(p.status) ? `<button class="btn btn--contorno" data-fechar data-cancelar-pedido="${p.num}" style="color:var(--vermelho-escuro)">Cancelar</button>` : ""}
         ${acao ? `<button class="btn btn--primario" data-fechar data-avancar="${p.num}" style="flex:1">${acao.texto}</button>` : ""}
       </div>`}
@@ -122,6 +124,13 @@ function abrirPedido(num, pedido) {
     const verCliente = e.target.closest("[data-ver-cliente]");
     if (verCliente) { camada.remove(); abrirCliente(verCliente.dataset.verCliente); }
   });
+}
+
+/* "Editado por Ana às 23:10 · antes era R$ 16,99 (1× Hambúrguer Caseiro)" */
+function avisoEditado(p) {
+  const antes = (p.edicoes || []).slice(-1)[0];
+  const lista = antes ? antes.itens.map((i) => `${i[1]}× ${escPed(i[5] || Fomito.produto(i[0])?.nome || "Item")}`).join(", ") : "";
+  return `<div class="pedido-editado">${icone("editar", "ic--sm")}<span>Pedido editado${p.editadoPor ? ` por <b>${escPed(p.editadoPor)}</b>` : ""} às ${hora(p.editadoEm)}.${antes ? ` Antes era <b>${moeda(antes.total)}</b>: ${lista}.` : ""}</span></div>`;
 }
 
 /* ---------- Cancelar com motivo ----------
@@ -202,6 +211,8 @@ document.addEventListener("click", (e) => {
 document.addEventListener("click", async (e) => {
   const cancelar = e.target.closest("[data-cancelar-pedido]");
   if (cancelar) return cancelarComMotivo(Number(cancelar.dataset.cancelarPedido));
+  const editar = e.target.closest("[data-editar-pedido]");
+  if (editar) return abrirEditarPedido(Number(editar.dataset.editarPedido));
   if (e.target.closest("button, a, input, label")) return;
   const card = e.target.closest("[data-pedido]");
   if (card) abrirPedido(Number(card.dataset.pedido));
@@ -225,6 +236,10 @@ function abrirLancarPedido({ mesa = null } = {}) {
   if ($("#lancarPedido")) $("#lancarPedido").remove();
   novo = { mesaFixa: !!mesa, modo: mesa ? "mesa" : "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, novoEnd: null, mesa: "1", nome: "", telMesa: "", telBalcao: "", cpf: "", end: { rua: "", numero: "", bairro: "" }, linhas: [], pag: Fomito.formasAtivas()[0]?.id || "dinheiro", troco: "", cat: dados.categorias[0]?.id || "", busca: "" };
   if (mesa) novo.mesa = String(mesa);
+  montarJanelaLancar();
+}
+
+function montarJanelaLancar() {
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--centro";
   camada.id = "lancarPedido";
@@ -235,8 +250,108 @@ function abrirLancarPedido({ mesa = null } = {}) {
   camada.addEventListener("input", digitacaoLancar);
 }
 
+/* ---------- 3. EDITAR PEDIDO (Miguel, 02/12) ----------
+   Só enquanto o pedido está em NOVOS (depois do aceite a notinha já foi para a cozinha).
+   Abre a MESMA janela do Lançar pedido, já com os itens do cliente: tirar (− até a lixeira), trocar
+   (tira um e adiciona outro), adicionar e personalizar. O cliente e o endereço não mudam aqui;
+   na entrega dá para trocar a forma de pagamento e o troco. */
+function abrirEditarPedido(num) {
+  const p = Fomito.pedidos.doNumero(num);
+  if (!p) return toast(`Pedido #${num} não encontrado. A tela vai atualizar.`, "info");
+  if (p.status !== "novo") return toast(`O pedido #${num} já foi aceito: não dá mais para editar.`, "info");
+  if ($("#lancarPedido")) $("#lancarPedido").remove();
+  const linhas = p.itens.map(linhaDoItem);
+  const fora = p.itens.filter((_, i) => !linhas[i]).map((i) => i[5] || "Item");
+  novo = {
+    editando: p.num, pedido: p, modo: p.modo === "entrega" ? "entrega" : "balcao",
+    linhas: linhas.filter(Boolean), pag: p.pag || null, troco: p.troco ? String(p.troco).replace(".", ",") : "",
+    cat: dados.categorias[0]?.id || "", busca: "", nome: "", end: {},
+  };
+  montarJanelaLancar();
+  if (fora.length) toast(`${fora.join(", ")} saiu do cardápio e ficou fora do pedido`, "info");
+}
+
+/* Item guardado no pedido ([id, qtd, adicionais, observação, preço, nome, tirados]) volta a ser
+   uma linha da janela ({ id, qtd, extras, sem, obs, escolha, tam }), como se tivesse acabado de ser lançado.
+   O servidor junta "SEM cebola · INCLUSO Espeto de Frango · bem passado" na observação: aqui separa de novo. */
+function linhaDoItem(item) {
+  const [id, qtd, extras = [], obsBruta = "", , nome = "", semGuardado] = item;
+  const p = Fomito.produto(id);
+  if (!p) return null; // o produto saiu do cardápio
+  let partes = String(obsBruta || "").split(" · ");
+  let sem = [];
+  const primeira = partes[0].split(", ");
+  if (partes[0] && primeira.every((x) => /^SEM /.test(x))) { sem = primeira.map((x) => x.slice(4)); partes = partes.slice(1); }
+  if (Array.isArray(semGuardado) && semGuardado.length) sem = semGuardado;
+  const podeTirar = (p.ingredientes || []).filter((x) => !(p.fixos || []).includes(x));
+  sem = podeTirar.filter((x) => sem.some((t) => String(t).toLowerCase() === x.toLowerCase()));
+  let escolha = null;
+  if (/^INCLUSO /.test(partes[0] || "")) {
+    const n = partes[0].slice(8);
+    escolha = dados.produtos.find((x) => x.cat === p.escolha?.cat && x.nome === n)?.id || null;
+    partes = partes.slice(1);
+  }
+  const tam = Fomito.tamanhosDo(p).find((t) => `${p.nome} ${t.nome}` === nome)?.id || null;
+  return { id: p.id, qtd, extras: [...(extras || [])], sem, obs: partes.join(" · ").trim(), ...(escolha ? { escolha } : {}), ...(tam ? { tam } : {}) };
+}
+
+/* Coluna da esquerda ao editar: o cliente (só para conferir) e o pagamento */
+function blocoEditando() {
+  const p = novo.pedido;
+  const entrega = p.modo === "entrega";
+  return `
+    <div class="pedido-editando">
+      <span class="rotulo">Cliente</span>
+      <span class="forte">${escNovo(nomeDoCliente(p))}</span>
+      ${p.telefone ? `<span class="linha pequeno suave" style="gap:8px">${icone("telefone", "ic--sm")}${escNovo(p.telefone)}</span>` : ""}
+      ${entrega ? `<span class="linha pequeno suave" style="gap:8px;align-items:flex-start">${icone("pin", "ic--sm")}${escNovo(p.endereco)}</span>` : `<span class="linha pequeno suave" style="gap:8px">${icone("loja", "ic--sm")}Retirada na loja</span>`}
+      <span class="pequeno fraco">Aqui você muda só os itens${p.pag && p.pag !== "convenio" ? " e o pagamento" : ""}. ${entrega ? "O cliente e o endereço continuam os mesmos" : "O cliente continua o mesmo"}.</span>
+    </div>
+    ${p.pag === "convenio"
+      ? `<div class="aviso">${icone("info", "ic--sm")}<span>Pedido no <b>convênio</b>: o novo total vai para a conta do convênio do cliente.</span></div>`
+      : p.pag ? blocoPagamentoNovo(entrega ? "Pagamento na entrega" : "Pagamento na retirada")
+      : `<span class="pequeno fraco">O cliente paga na retirada, no balcão.</span>`}`;
+}
+
+/* Forma de pagamento (e troco no dinheiro). Ao editar, a forma que o cliente escolheu aparece mesmo se a loja desligou depois. */
+function blocoPagamentoNovo(rotulo) {
+  const formas = Fomito.formasAtivas();
+  const original = novo.editando && novo.pedido.pag && !formas.some((f) => f.id === novo.pedido.pag) ? [Fomito.formaPag(novo.pedido.pag) || { id: novo.pedido.pag, nome: novo.pedido.pag }] : [];
+  return `
+    <div class="campo"><label for="nPag">${rotulo}</label>
+      <select id="nPag" class="input">${[...formas, ...original].map((f) => `<option value="${f.id}" ${f.id === novo.pag ? "selected" : ""}>${f.nome}</option>`).join("")}</select></div>
+    ${novo.pag === "dinheiro" ? `<div class="campo"><label for="nTroco">Troco para quanto?</label><div class="campo-moeda"><span>R$</span><input id="nTroco" class="input" inputmode="decimal" placeholder="Sem troco" value="${escNovo(novo.troco)}"></div></div>` : ""}`;
+}
+
+/* Salvar a edição: o servidor confere de novo se o pedido ainda está em Novos e refaz os preços */
+async function salvarEdicao() {
+  const p = novo.pedido;
+  const corpo = { itens: itensNovo() };
+  if (p.pag && p.pag !== "convenio") {
+    const troco = novo.pag === "dinheiro" ? parseFloat(String(novo.troco).replace(",", ".")) || null : null;
+    Object.assign(corpo, { pag: novo.pag, troco });
+  }
+  let editado;
+  try {
+    editado = await Fomito.pedidos.editar(p.num, corpo);
+  } catch (err) {
+    toast(err.message, "info");
+    /* Aceito em outro aparelho enquanto editava: fecha a janela */
+    if (Fomito.pedidos.doNumero(p.num)?.status !== "novo") { $("#lancarPedido")?.remove(); renderPedidos(); }
+    return;
+  }
+  pedidosSincronizados();
+  $("#lancarPedido").remove();
+  renderPedidos();
+  toast(`Pedido #${p.num} atualizado. Total agora: ${moeda(editado.total)}`, "check");
+}
+
 const itensNovo = () => P().paraEnviar(novo.linhas);
-const totalNovo = () => novo.linhas.reduce((s, l) => s + P().preco(l), 0) + (novo.modo === "entrega" ? dados.lanchonete.taxaEntrega : 0);
+/* Taxa de entrega: ao editar, a que o pedido já tinha (não muda se a loja mudou a taxa depois) */
+const taxaNovo = () => (novo.editando
+  ? (novo.pedido.modo === "entrega" ? Number(novo.pedido.taxa ?? dados.lanchonete.taxaEntrega) || 0 : 0)
+  : (novo.modo === "entrega" ? dados.lanchonete.taxaEntrega : 0));
+const totalNovo = () => novo.linhas.reduce((s, l) => s + P().preco(l), 0) + taxaNovo();
 /** Põe um item separado no fim do pedido (nunca soma com outro) */
 const novaLinha = (l) => novo.linhas.push({ id: l.id, qtd: l.qtd || 1, extras: [...(l.extras || [])], sem: [...(l.sem || [])], obs: String(l.obs || "").trim(), ...(l.escolha ? { escolha: l.escolha } : {}), ...(l.tam ? { tam: l.tam } : {}) });
 
@@ -244,19 +359,19 @@ function renderLancarPedido() {
   const modos = [["entrega", "entrega", "Entrega"], ["balcao", "loja", "Retirada"], ["mesa", "mesa", "Mesa"]];
   $("#lancarPedido .folha").innerHTML = `
     <div class="folha__topo">
-      ${novo.mesaFixa
+      ${novo.editando
+        ? `<div class="pilha" style="gap:2px"><h2>Editar pedido #${novo.editando}</h2><span class="pequeno suave">Tire, troque ou adicione itens. Ao salvar, o pedido continua em Novos, esperando você aceitar.</span></div>`
+        : novo.mesaFixa
         ? `<div class="pilha" style="gap:2px"><h2>Lançar itens · ${Fomito.comandas.mesaTexto(novo.mesa)}</h2><span class="pequeno suave">Escolha os itens; eles vão juntos para a cozinha, na comanda da mesa.</span></div>`
         : `<div class="pilha" style="gap:2px"><h2>Lançar pedido</h2><span class="pequeno suave">Para pedidos de entrega (por telefone), retirada na loja ou mesa.</span></div>`}
       <button class="btn-icone" data-fechar-lancar aria-label="Fechar">${icone("fechar")}</button>
     </div>
     <div class="lancar">
       <div class="lancar__coluna">
+        ${novo.editando ? blocoEditando() : `
         ${novo.mesaFixa ? "" : `<nav class="filtros" style="width:100%">${modos.map(([id, ic, nome]) => `<button class="filtro ${novo.modo === id ? "ativo" : ""}" data-modo-novo="${id}" style="flex:1;justify-content:center">${icone(ic, "ic--sm")}${nome}</button>`).join("")}</nav>`}
         ${blocoClienteNovo()}
-        ${novo.modo === "entrega" ? `
-          <div class="campo"><label for="nPag">Pagamento na entrega</label>
-            <select id="nPag" class="input">${Fomito.formasAtivas().map((f) => `<option value="${f.id}" ${f.id === novo.pag ? "selected" : ""}>${f.nome}</option>`).join("")}</select></div>
-          ${novo.pag === "dinheiro" ? `<div class="campo"><label for="nTroco">Troco para quanto?</label><div class="campo-moeda"><span>R$</span><input id="nTroco" class="input" inputmode="decimal" placeholder="Sem troco" value="${novo.troco}"></div></div>` : ""}` : ""}
+        ${novo.modo === "entrega" ? blocoPagamentoNovo("Pagamento na entrega") : ""}`}
       </div>
 
       <div class="lancar__coluna">
@@ -388,6 +503,7 @@ function seletorProdutos() {
 /* Itens do pedido: cada item com a foto, o que foi mudado, o preço e − / +.
    O mesmo lanche pode estar em vários itens; o + repete a personalização daquele item. */
 function itensDoNovo() {
+  if (!novo.linhas.length && novo.editando) return `<span class="rotulo">Itens do pedido</span><p class="pequeno fraco itens-novo__vazio">Você tirou todos os itens. Clique em <b>Adicionar</b> num produto para pôr outro. Se o cliente desistiu do pedido, feche esta janela e use <b>Cancelar</b> no pedido.</p>`;
   if (!novo.linhas.length) return `<span class="rotulo">Itens do pedido</span><p class="pequeno fraco itens-novo__vazio">Clique em <b>Adicionar</b> nos produtos: cada clique põe um item aqui. Para tirar ingrediente, pôr adicional ou escrever uma observação, clique em <b>Personalizar</b> no item.</p>`;
   return `
     <span class="rotulo">Itens do pedido</span>
@@ -444,9 +560,10 @@ function rodapeLancar() {
   return `
     <div class="pilha" style="gap:2px;flex:1;min-width:0">
       <span class="pequeno suave corta">${itens.length ? resumoNovo() : "Nenhum item ainda"}</span>
-      <span class="linha" style="gap:8px"><span class="forte">Total</span><span class="preco">${moeda(totalNovo())}</span>${novo.modo === "entrega" ? `<span class="pequeno fraco">${dados.lanchonete.taxaEntrega > 0 ? `com taxa de ${moeda(dados.lanchonete.taxaEntrega)}` : "frete grátis"}</span>` : ""}</span>
+      <span class="linha" style="gap:8px;flex-wrap:wrap"><span class="forte">Total</span><span class="preco">${moeda(totalNovo())}</span>${novo.modo === "entrega" ? `<span class="pequeno fraco">${taxaNovo() > 0 ? `com taxa de ${moeda(taxaNovo())}` : "frete grátis"}</span>` : ""}${novo.editando && Math.abs(totalNovo() - novo.pedido.total) > 0.005 ? `<span class="pequeno suave">· antes era ${moeda(novo.pedido.total)}</span>` : ""}</span>
     </div>
-    <button class="btn btn--primario" data-confirmar-novo ${itens.length ? "" : "disabled"}>${icone("check", "ic--sm")} ${novo.mesaFixa ? "Enviar para a cozinha" : "Lançar pedido"}</button>`;
+    ${novo.editando ? `<button class="btn btn--contorno" data-fechar-lancar>Desistir</button>` : ""}
+    <button class="btn btn--primario" data-confirmar-novo ${itens.length ? "" : "disabled"}>${icone("check", "ic--sm")} ${novo.editando ? "Salvar mudanças" : novo.mesaFixa ? "Enviar para a cozinha" : "Lançar pedido"}</button>`;
 }
 
 /** Resumo do rodapé por produto: "3× X-Burger, 1× Coca" (mesmo com itens separados) */
@@ -469,6 +586,7 @@ async function buscarClienteNovo() {
 }
 
 async function confirmarNovo() {
+  if (novo.editando) return salvarEdicao();
   const base = { itens: itensNovo() };
   if (novo.modo === "entrega") {
     if (!novo.buscou) return toast("Busque o telefone do cliente", "info");

@@ -1,0 +1,47 @@
+// Editar pedido que ainda está em Novos (Miguel, 02/12): troca os itens com o preço do cardápio,
+// confere o troco, guarda quem editou e trava depois do aceite.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { zerar, abrirGaveta, pular } = require('./ajuda-banco');
+
+test('editar pedido em Novos', { skip: pular }, async (t) => {
+  const db = await zerar({ lojaNova: true });
+  t.after(() => db.pool.end());
+  await require('../src/loja').carregar();
+  const s = require('../src/servicos');
+  const { cardapio } = require('../src/loja').obter();
+  await abrirGaveta(s, 0);
+  const [a, b] = cardapio.produtos.filter((p) => !p.esgotado && !(p.tamanhos || []).length && !p.escolha?.cat);
+  const taxa = cardapio.lanchonete.taxaEntrega;
+  const entrega = { painel: true, modo: 'entrega', cliente: 'Lucas', telefone: '17992319542', rua: 'Rua 6', numero: '10', bairro: 'Centro', pag: 'dinheiro', troco: 500 };
+  const p = await s.criarPedido({ ...entrega, itens: [{ id: a.id, qtd: 1 }] }, { equipe: true });
+
+  await t.test('troca os itens, refaz o total e guarda como estava', async () => {
+    const e = await s.editarPedido(p.num, { itens: [{ id: a.id, qtd: 2 }, { id: b.id, qtd: 1 }] }, 'Ana');
+    const esperado = Math.round((a.preco * 2 + b.preco + taxa) * 100) / 100;
+    assert.equal(e.total, esperado);
+    assert.equal(e.status, 'novo');
+    assert.equal(e.editadoPor, 'Ana');
+    assert.equal(e.edicoes.length, 1);
+    assert.equal(e.edicoes[0].total, p.total);
+    const { rows: [linha] } = await db.query('SELECT total, dados FROM pedidos WHERE num = $1', [p.num]);
+    assert.equal(Number(linha.total), esperado, 'o total da tabela muda junto (faturamento e convênio leem dali)');
+    assert.equal(linha.dados.itens.length, 2);
+  });
+
+  await t.test('troco menor que o novo total pede para corrigir; trocar para Pix limpa o troco', async () => {
+    await assert.rejects(s.editarPedido(p.num, { itens: [{ id: a.id, qtd: 99 }], pag: 'dinheiro', troco: 10 }, 'Ana'), /troco/);
+    const e = await s.editarPedido(p.num, { itens: [{ id: a.id, qtd: 1 }], pag: 'pix', troco: 50 }, 'Ana');
+    assert.equal(e.pag, 'pix');
+    assert.equal(e.troco, null);
+  });
+
+  await t.test('sem itens não salva', async () => {
+    await assert.rejects(s.editarPedido(p.num, { itens: [] }, 'Ana'), /pelo menos um item/);
+  });
+
+  await t.test('depois de aceito não edita mais', async () => {
+    await s.avancarPedido(p.num, {}, 'Ana');
+    await assert.rejects(s.editarPedido(p.num, { itens: [{ id: a.id, qtd: 1 }] }, 'Ana'), /já foi aceito/);
+  });
+});

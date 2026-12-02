@@ -26,10 +26,11 @@ function opcoesEscolha(cardapio, p) {
  * Monta um item com o preço do cardápio de agora (o que o cliente mandou só diz o quê e quanto).
  * Guarda o nome e o preço no item: se o produto mudar depois, o pedido antigo continua certo.
  */
-function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [], escolha = null, tam = null }) {
+/* aceitarEsgotados: produtos que podem passar mesmo esgotados (ao editar um pedido, o que o cliente já tinha pedido) */
+function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [], escolha = null, tam = null }, { aceitarEsgotados = [] } = {}) {
   const p = cardapio.produtos.find((x) => x.id === Number(id));
   if (!p) falhar(400, 'Um dos produtos não está mais no cardápio. Atualize a página.');
-  if (p.esgotado) falhar(409, `${p.nome} acabou de esgotar. Tire da sacola para continuar.`);
+  if (p.esgotado && !aceitarEsgotados.includes(p.id)) falhar(409, `${p.nome} acabou de esgotar. Tire da sacola para continuar.`);
   const q = Number(qtd);
   if (!Number.isInteger(q) || q < 1 || q > 99) falhar(400, 'Quantidade inválida.');
   const opcoes = adicionaisDo(cardapio, p);
@@ -63,10 +64,10 @@ function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [], escolh
   return { id: p.id, qtd: q, extras: escolhidos, obs: obsFinal, ...(tirados.length ? { sem: tirados } : {}), ...(incluso ? { escolha: incluso.id } : {}), ...(tamanho ? { tam: tamanho.id } : {}), preco, nome: tamanho ? `${p.nome} ${tamanho.nome}` : p.nome };
 }
 
-function montarItens(cardapio, itens) {
+function montarItens(cardapio, itens, opcoes = {}) {
   if (!Array.isArray(itens) || !itens.length) falhar(400, 'Escolha pelo menos um item.');
   if (itens.length > 60) falhar(400, 'Pedido grande demais. Fale com a loja.');
-  return itens.map((i) => montarItem(cardapio, i));
+  return itens.map((i) => montarItem(cardapio, i, opcoes));
 }
 
 const somaItens = (itens) => arred(itens.reduce((s, i) => s + i.preco * i.qtd, 0));
