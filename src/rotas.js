@@ -263,6 +263,12 @@ r.post('/clientes', ok(async (req) => {
 }));
 
 /* ---------- Gestão de clientes (painel) ---------- */
+/* Novo cliente (menu Clientes): cria a conta com senha e manda a senha no WhatsApp do cliente */
+r.post('/clientes/novo', balcao, ok(async (req) => {
+  const feito = await s.criarClientePelaLoja(req.body || {}, { link: `${req.protocol}://${req.get('host')}/` });
+  require('./estado').limparCacheClientes(); // já aparece na lista
+  return feito;
+}));
 /* Histórico de pedidos de um cliente (os 40 últimos) */
 r.get('/clientes/:telefone/historico', balcao, ok(async (req) => {
   const { rows } = await db.query(

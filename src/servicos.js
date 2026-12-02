@@ -1166,17 +1166,19 @@ function lerEndereco(e = {}) {
  * Cadastra o cliente, soma um endereço ou edita um endereço salvo (enderecoId).
  * Se o telefone já existe e veio um nome, o nome é atualizado.
  */
-async function salvarCliente({ telefone, nome, endereco, enderecoId }, dispositivo) {
+async function salvarCliente({ telefone, nome, endereco, enderecoId, cpf }, dispositivo) {
   const tel = soDigitos(telefone);
   if (tel.length < 10) falhar(400, 'Digite o celular com DDD.');
   const end = lerEndereco(endereco);
+  /* CPF (opcional): só a equipe manda, no cadastro pelo Lançar pedido */
+  const doc = dispositivo === '*' ? lerCpf(cpf) : null;
   return db.tx(async (c) => {
     const { rows } = await c.query('SELECT * FROM clientes WHERE telefone = $1 FOR UPDATE', [tel]);
     let cliente = rows[0];
     const n = texto(nome, 80);
     if (!cliente) {
       if (n.length < 2) falhar(400, 'Digite seu nome.');
-      ({ rows: [cliente] } = await c.query('INSERT INTO clientes (telefone, nome) VALUES ($1, $2) RETURNING *', [tel, n]));
+      ({ rows: [cliente] } = await c.query('INSERT INTO clientes (telefone, nome, cpf) VALUES ($1, $2, $3) RETURNING *', [tel, n, doc]));
     } else if (n.length >= 2 && n !== cliente.nome) {
       await c.query('UPDATE clientes SET nome = $2 WHERE telefone = $1', [tel, n]);
       cliente.nome = n;
@@ -1200,6 +1202,49 @@ async function salvarCliente({ telefone, nome, endereco, enderecoId }, dispositi
     await c.query('UPDATE clientes SET enderecos = $2 WHERE telefone = $1', [tel, JSON.stringify(lista)]);
     return { telefone: tel, nome: cliente.nome, enderecos: lista.map(limparEndereco), enderecoId: id };
   });
+}
+
+/* ---------- Novo cliente pelo painel (menu Clientes, admin e atendente) ----------
+   A loja cria a mesma conta do cardápio: celular + senha (criptografada, bcrypt). CPF e endereço são
+   opcionais. Com o WhatsApp da loja conectado, o cliente recebe na hora a senha e como entrar no app;
+   sem ele, o painel oferece mandar a mesma mensagem pelo WhatsApp de quem está atendendo. */
+const lerCpf = (v) => {
+  const d = digitosDoc(v);
+  if (!d) return null;
+  if (!cpfValido(d)) falhar(400, 'Esse CPF não existe. Confira os números ou deixe o campo vazio (o CPF não é obrigatório).');
+  return d;
+};
+const mensagemNovaConta = ({ nome, telefone, senha, link }) => {
+  const nomeLoja = loja.obter().config.marca.nome;
+  return `Olá, ${String(nome).trim().split(/\s+/)[0]}! Seu cadastro no *${nomeLoja}* está pronto.\n\n`
+    + `Para fazer pedidos pelo nosso app:\n`
+    + `1. Abra este link: ${link}\n`
+    + `2. Quando o app pedir, digite o seu celular: ${formatarTelefone(telefone)}\n`
+    + `3. Depois, digite a sua senha: *${senha}*\n\n`
+    + `Guarde esta senha e não passe para ninguém. Se quiser, você pode trocar a senha depois, no seu perfil do app.`;
+};
+async function criarClientePelaLoja({ telefone, nome, senha, cpf, endereco }, { link }) {
+  const tel = telDoCliente(telefone);
+  const n = texto(nome, 80);
+  if (n.length < 2 || !/[A-Za-zÀ-ÿ]{2}/.test(n)) falhar(400, 'Digite o nome do cliente.');
+  const s = lerSenha(senha);
+  const doc = lerCpf(cpf);
+  /* Endereço: opcional, mas se começou a preencher, precisa de rua, número e bairro */
+  const comEndereco = endereco && ['rua', 'numero', 'bairro', 'compl'].some((k) => String(endereco[k] ?? '').trim());
+  const enderecos = comEndereco ? [{ ...lerEndereco({ apelido: 'Casa', ...endereco }), id: 1, dispositivos: [] }] : [];
+  const { rows: ja } = await db.query('SELECT nome FROM clientes WHERE telefone = $1', [tel]);
+  if (ja[0]) falhar(409, `Este celular já está cadastrado, no nome de ${ja[0].nome}. Procure por ele na lista de clientes.`);
+  const { rows: [criado] } = await db.query(
+    `INSERT INTO clientes (telefone, nome, senha_hash, cpf, enderecos) VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (telefone) DO NOTHING RETURNING telefone`, [tel, n, await bcrypt.hash(s, 10), doc, JSON.stringify(enderecos)]);
+  if (!criado) falhar(409, 'Este celular acabou de ser cadastrado. Procure por ele na lista de clientes.');
+  const mensagem = mensagemNovaConta({ nome: n, telefone: tel, senha: s, link });
+  /* enviado | desconectado (WhatsApp da loja fora) | sem-whatsapp (o número não tem WhatsApp) | falhou */
+  let envio = 'enviado';
+  await whatsapp.enviarTexto(tel, mensagem).catch((err) => {
+    envio = err.status === 409 ? 'desconectado' : /não tem WhatsApp/.test(err.message) ? 'sem-whatsapp' : 'falhou';
+  });
+  return { telefone: tel, nome: n, whatsapp: envio, mensagem };
 }
 
 /* ==========================================================================
@@ -1439,5 +1484,5 @@ module.exports = {
   abrirCaixas, fecharUmCaixa, juntarCaixa, vendaRapida, desfazerVendaRapida, corrigirMovimento, redividirComanda,
   criarPedido, avancarPedido, cancelarPedido, sairParaEntrega, concluirEntrega,
   lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
-  buscarCliente, salvarCliente, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, definirSenhaComCodigo,
+  buscarCliente, salvarCliente, criarClientePelaLoja, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, definirSenhaComCodigo,
 };
