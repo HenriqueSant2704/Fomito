@@ -512,7 +512,7 @@ function cardPedido(p) {
   const pagamento = p.modo === "local"
     ? (p.pag
       ? `${icone(forma.icone, "ic--sm")}<span>${forma.nome} na retirada${p.pag === "dinheiro" && p.troco ? `<br>Troco para ${moeda(p.troco)}: separar <b>${moeda(p.troco - totalPedido(p))}</b>` : ""}${p.telefone ? `<br>${p.telefone}` : ""}</span>`
-      : `${icone("usuario", "ic--sm")}<span>Pagamento no balcão</span>`)
+      : `${icone("usuario", "ic--sm")}<span>Pagamento no balcão${p.telefone ? `<br>${p.telefone}` : ""}</span>`)
     : `${icone(forma.icone, "ic--sm")}<span>${forma.nome} na entrega${p.pag === "dinheiro" && p.troco ? `<br>Troco para ${moeda(p.troco)}: levar <b>${moeda(p.troco - totalPedido(p))}</b>` : ""}</span>`;
   return `
     <div class="card pedido ${p.status === "novo" ? "pedido--novo" : ""} ${p.status === "cancelado" ? "pedido--cancelado" : ""}" data-pedido="${p.num}" title="Ver detalhes do pedido">

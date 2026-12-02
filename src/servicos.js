@@ -522,14 +522,17 @@ async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente 
     const { rows: [cli] } = await db.query('SELECT nome FROM clientes WHERE telefone = $1', [tel]);
     Object.assign(dados, { cliente: texto(corpo.cliente, 80) || cli?.nome || 'Convênio', telefone: formatarTelefone(tel), pag: 'convenio' });
   } else {
-    Object.assign(dados, { cliente: texto(corpo.cliente, 80) || 'Balcão · Retirada', pag: null });
+    /* Balcão lançado pela loja: o celular é opcional (para ligar se precisar e, com o WhatsApp da loja, os avisos de retirada) */
+    const tel = soDigitos(corpo.telefone);
+    if (tel && (tel.length < 10 || tel.length > 11)) falhar(400, 'Celular inválido: use DDD + número, ou deixe em branco.');
+    Object.assign(dados, { cliente: texto(corpo.cliente, 80) || 'Balcão · Retirada', pag: null, ...(tel ? { telefone: formatarTelefone(tel) } : {}) });
   }
 
   const { rows } = await db.query(
     `INSERT INTO pedidos (modo, status, telefone, dispositivo, dados, total) VALUES ($1, 'novo', $2, $3, $4, $5) RETURNING *`,
     [modo, soDigitos(dados.telefone) || null, dispositivo, dados, total]);
   const pedido = pedidoDaLinha(rows[0]);
-  whatsapp.avisar(pedido, 'recebido'); // entrega e retirada (sem celular, como no balcão do painel, não envia)
+  whatsapp.avisar(pedido, 'recebido'); // entrega, retirada e balcão com celular (sem celular, não envia)
   return pedido;
 }
 

@@ -223,7 +223,7 @@ function abrirLancarPedido({ mesa = null } = {}) {
   /* A loja só lança pedido com o caixa de hoje aberto */
   if (!Fomito.turno.conferir({ novo: true })) return;
   if ($("#lancarPedido")) $("#lancarPedido").remove();
-  novo = { mesaFixa: !!mesa, modo: mesa ? "mesa" : "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, mesa: "1", nome: "", telMesa: "", cpf: "", end: { rua: "", numero: "", bairro: "" }, linhas: [], pag: Fomito.formasAtivas()[0]?.id || "dinheiro", troco: "", cat: dados.categorias[0]?.id || "", busca: "" };
+  novo = { mesaFixa: !!mesa, modo: mesa ? "mesa" : "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, mesa: "1", nome: "", telMesa: "", telBalcao: "", cpf: "", end: { rua: "", numero: "", bairro: "" }, linhas: [], pag: Fomito.formasAtivas()[0]?.id || "dinheiro", troco: "", cat: dados.categorias[0]?.id || "", busca: "" };
   if (mesa) novo.mesa = String(mesa);
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--centro";
@@ -290,7 +290,11 @@ function blocoClienteNovo() {
     </div>`;
   }
   if (novo.modo === "balcao") return `
-    <div class="campo"><label for="nNome">Nome de quem vai retirar</label><input id="nNome" class="input" value="${novo.nome}" placeholder="Ex.: Marcos"></div>`;
+    <div class="duas-campos">
+      <div class="campo"><label for="nNome">Nome de quem vai retirar</label><input id="nNome" class="input" value="${escNovo(novo.nome)}" placeholder="Ex.: Marcos"></div>
+      <div class="campo"><label for="nTelBalcao">Celular <span class="fraco">(opcional)</span></label><input id="nTelBalcao" class="input" inputmode="tel" placeholder="(17) 90000-0000" value="${escNovo(novo.telBalcao)}"></div>
+    </div>
+    <span class="pequeno fraco">O celular é para ligar se precisar. Com o WhatsApp da loja conectado, o cliente também recebe os avisos do pedido (por exemplo, quando ficar pronto). Não faz cadastro.</span>`;
 
   const c = novo.cliente;
   return `
@@ -446,7 +450,9 @@ async function confirmarNovo() {
     renderPedidos();
     return toast(`Itens lançados na comanda da ${Fomito.comandas.mesaTexto(novo.mesa)}`, "mesa");
   } else {
-    Object.assign(base, { cliente: `Balcão · ${novo.nome || "Retirada"}`, modo: "local", pag: null });
+    const tel = String(novo.telBalcao || "").replace(/\D/g, "");
+    if (tel && ![10, 11].includes(tel.length)) return toast("Celular inválido: use DDD + número, ou deixe em branco", "info");
+    Object.assign(base, { cliente: `Balcão · ${novo.nome || "Retirada"}`, modo: "local", pag: null, ...(tel ? { telefone: tel } : {}) });
   }
   const { num } = await Fomito.pedidos.criar({ ...base, painel: true });
   pedidosSincronizados();
@@ -485,6 +491,7 @@ function digitacaoLancar(e) {
   if (t.id === "nTel") t.value = Fomito.clientes.formatarTelefone(t.value);
   if (t.id === "nNome") novo.nome = t.value;
   if (t.id === "nTelMesa") novo.telMesa = t.value;
+  if (t.id === "nTelBalcao") novo.telBalcao = t.value;
   /* Cliente novo da entrega: guarda o que foi digitado (trocar o pagamento redesenha a janela) */
   if (t.id === "nCpf") novo.cpf = t.value;
   if (t.id === "nRua") novo.end.rua = t.value;

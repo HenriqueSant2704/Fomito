@@ -207,7 +207,7 @@ async function avisar(pedido, tipo) {
     if (!modelo?.ativo || (st.estado !== 'on' && !SIMULAR) || !pedido.telefone) return;
     const forma = cardapio.formasPagamento.find((f) => f.id === pedido.pag);
     const texto = montar(modelo.texto, {
-      nome: String(pedido.cliente || '').split(' ')[0] || 'tudo bem',
+      nome: String(pedido.cliente || '').replace(/^Balcão · (Retirada$)?/, '').split(' ')[0] || 'tudo bem', // balcão do painel: "Balcão · Marcos"
       pedido: pedido.num ?? '',
       loja: config.marca.nome,
       total: moeda(pedido.total || 0),
