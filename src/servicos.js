@@ -80,9 +80,12 @@ const cent = ponte.cent;
 const usaJson = (caixa) => !turnoNovo(caixa);
 
 /* Id do pagamento: m<hora>-<n>, o detalhes.ref do caixa novo. No turno antigo n é a posição no JSON; no marcado,
-   sem a lista, um contador do servidor desempata os pagamentos do mesmo milissegundo (o adaptador ordena por hora e por n). */
+   sem a lista, um contador do servidor desempata os pagamentos do mesmo milissegundo (o adaptador ordena por hora e por n).
+   No marcado o n também leva 3 dígitos aleatórios no fim (contador × 1000 + sorteio): mantém a ordem dentro do servidor
+   e torna quase impossível repetir o id entre dois servidores no mesmo milissegundo (ex.: sobreposição num deploy).
+   Se repetir mesmo assim, ponte.espelhar recusa com erro em vez de descartar o pagamento. */
 let sequencia = 0;
-const idNovo = (caixa, agora) => `m${agora}-${usaJson(caixa) ? caixa.dados.movimentos.length : sequencia++}`;
+const idNovo = (caixa, agora) => `m${agora}-${usaJson(caixa) ? caixa.dados.movimentos.length : sequencia++ * 1000 + crypto.randomInt(1000)}`;
 
 /**
  * Lacuna 6 (turno marcado): a venda paga com convênio não entra em caixa nenhum. Ela fica guardada, com o id do turno,

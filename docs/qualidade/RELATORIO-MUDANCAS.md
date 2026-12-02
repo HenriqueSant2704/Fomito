@@ -443,6 +443,29 @@ O caixa novo passa a ser a única fonte dos pagamentos, mas **só nos turnos abe
   - P5: o estado de cada perfil vem sem `fechamentos`, e `aberto.movimentos` é igual ao adaptador; a página do dia funciona nos dois caminhos;
   - **suíte completa: 157 de 157.**
 
+### Fase C · revisão independente ✅ (local)
+
+Um revisor independente, com olhar de auditoria financeira, conferiu do P0 ao P5.
+
+- **Conclusão:** **sem defeito crítico ou alto.** O dinheiro bate entre os dois caminhos nos cenários do roteiro e em outros quatro que o revisor montou:
+  - entrega com taxa corrigida duas vezes e estornada;
+  - correção abaixo da taxa;
+  - venda rápida corrigida e desfeita;
+  - mesa 100% no convênio, redividida e corrigida.
+
+  O turno antigo não regrediu, e a transição entre o dia antigo e o dia novo funciona.
+- **MÉDIO, corrigido: pagamento sumindo com id repetido.**
+  - **Problema:** no dia novo, o caixa novo é a única fonte dos pagamentos. Se dois servidores gerassem o mesmo id de pagamento no mesmo milissegundo (por exemplo, numa sobreposição durante um deploy), o segundo pagamento era descartado sem aviso.
+  - **Correção:**
+    - o id ganhou 3 dígitos sorteados, o que torna a repetição quase impossível e mantém a ordem;
+    - se a repetição acontecer mesmo assim, o lançamento é **recusado com erro** ("Não foi possível registrar o pagamento agora. Tente novamente."), em vez de sumir.
+  - **Teste novo:** `test/fase-c-id-repetido.test.js`.
+- **BAIXO, corrigido: dados internos do convênio na tela do cliente.** O pedido enviado às telas, inclusive ao cliente, levava a ligação interna do convênio com o dia, com o nome de quem recebeu. Agora esse dado é retirado na saída para as telas. O servidor continua guardando o dado.
+- **BAIXOS para o P6:**
+  - **Correção de mesa lenta:** a correção de uma mesa no dia novo ainda consulta o histórico antigo à toa. O resultado está certo, mas fica mais lento conforme o histórico cresce.
+  - **Troca de nome de garçom ou motoboy com o dia novo aberto:** os pagamentos já feitos mantêm o nome antigo. Uma correção que troca a forma sem escolher o caixa pode cair no caixa padrão do nome antigo.
+- **Suíte completa: 160 de 160.**
+
 ---
 
 ## Próximos lotes

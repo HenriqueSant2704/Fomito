@@ -99,7 +99,14 @@ async function proximaVersao(c, turnoId, ref) {
 async function espelhar(c, turno, m, { migrar = null, substitui = null, corrigindo = false } = {}) {
   const versao = corrigindo ? await proximaVersao(c, turno.id, m.id) : (m.correcoes || []).length;
   const chave = `cx${turno.id}:${m.id}:${versao}`;
-  if (await jaLancado(c, chave)) return [];
+  if (await jaLancado(c, chave)) {
+    /* Turno marcado (fase C): o caixa novo é a única fonte. Um pagamento novo cuja chave já existe é um id repetido
+       (dois servidores no mesmo milissegundo): recusa com erro para a pessoa tentar de novo, em vez de sumir sem aviso. */
+    if (!migrar && !corrigindo && versao === 0 && turno.dados?.contabilidade === 'nova') {
+      falhar(409, 'Não foi possível registrar o pagamento agora. Tente novamente.');
+    }
+    return [];
+  }
   const data = diaDoTurno(turno);
   const livre = !!migrar;
 

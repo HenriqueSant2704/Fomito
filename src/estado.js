@@ -7,6 +7,9 @@
 const db = require('./db');
 const loja = require('./loja');
 const { pedidoDaLinha, comandaDaLinha, comandaDaEquipe, clienteParaTela } = require('./servicos');
+/* Pedido para as telas: sem pagamentoConvenio (fase C), que liga a venda no convênio ao turno e é só do servidor
+   (traz o nome de quem recebeu e o motivo de estorno; o cliente não deve ver). Na gravação o servidor usa pedidoDaLinha inteiro. */
+const pedidoParaTela = (r) => { const { pagamentoConvenio: _, ...p } = pedidoDaLinha(r); return p; };
 const { inicioDoDia, dispositivoDe, arred, separarNumero } = require('./util');
 const turno = require('./turno');
 const avaliacoes = require('./avaliacoes');
@@ -259,7 +262,7 @@ async function estado(req, res) {
       const { rows } = tel
         ? await db.query(`SELECT * FROM pedidos WHERE telefone = $1 AND criado_em > now() - interval '90 days' ORDER BY criado_em DESC LIMIT 40`, [tel])
         : await db.query(`SELECT * FROM pedidos WHERE dispositivo = $1 AND status NOT IN ('concluido', 'cancelado') AND criado_em > now() - interval '12 hours' ORDER BY criado_em DESC LIMIT 10`, [disp]);
-      r.pedidos = rows.map(pedidoDaLinha);
+      r.pedidos = rows.map(pedidoParaTela);
       /* A avaliação de cada pedido (ajuste 74): mostra as estrelas ou o botão "Avaliar" */
       const notas = await avaliacoes.dosPedidos(r.pedidos.map((p) => p.num));
       r.pedidos.forEach((p) => { p.avaliacao = notas[p.num] || null; });
@@ -303,7 +306,7 @@ async function estado(req, res) {
 
   if (u.perfil === 'motoboy') {
     const { rows } = await db.query(`SELECT * FROM pedidos WHERE modo = 'entrega' AND ${ENTREGAS_DO_DIA} ORDER BY criado_em DESC LIMIT 300`, [await comecoDoTurno()]);
-    r.pedidos = rows.map(pedidoDaLinha);
+    r.pedidos = rows.map(pedidoParaTela);
     r.caixa = await caixaResumido(u.nome);
     return res.json(r);
   }
@@ -313,7 +316,7 @@ async function estado(req, res) {
      O mais recente primeiro pela hora em que foi ENCERRADO, para nenhum concluído ficar de fora do limite. */
   const desde = await comecoDoTurno();
   const { rows: pedidos } = await db.query(`SELECT * FROM pedidos WHERE ${PEDIDOS_DO_DIA} ORDER BY GREATEST(criado_em, ${ENCERRADO_EM}) DESC LIMIT 400`, [desde]);
-  r.pedidos = pedidos.map(pedidoDaLinha);
+  r.pedidos = pedidos.map(pedidoParaTela);
   r.comandas = await comandasDoDia(u, desde);
   const { rows: aberto } = await db.query('SELECT id, dados FROM caixas WHERE aberto');
   /* Fase C (P5): turno marcado manda os pagamentos remontados do caixa novo, no mesmo formato do JSON (as telas não mudam).
