@@ -1598,14 +1598,20 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 .incluso-previa__radio { width: 16px; height: 16px; border-radius: 50%; border: 1.75px solid var(--borda-forte, #C9C3D6); flex: none; }
 
 /* Pedidos com 5 colunas (Aguardando pagamento entrou antes de Concluídos):
-   na tela de Pedidos o conteúdo usa a largura toda do monitor, e em notebook
-   as colunas ficam mais juntas. "Mesa 08" não quebra no meio. */
+   os cartões ficam do tamanho de antes e o quadro rola para o lado quando não cabe
+   (setas em cima, arrastar com o mouse ou Shift + roda). Em monitor grande cabe tudo. */
 .principal:has(> .secao[data-secao="pedidos"]:not([hidden])) { max-width: 1800px; }
+.kanban { grid-template-columns: repeat(5, minmax(300px, 1fr)); overflow-x: auto; padding-bottom: 8px; scroll-behavior: smooth; }
+.kanban.arrastando { scroll-behavior: auto; cursor: grabbing; user-select: none; }
+.kanban.arrastando * { cursor: grabbing; }
+@media (hover: hover) and (pointer: fine) {
+  .kanban { scrollbar-width: thin; scrollbar-color: var(--roxo-medio) transparent; }
+  .kanban::-webkit-scrollbar { height: 8px; }
+  .kanban::-webkit-scrollbar-thumb { background: var(--roxo-medio); border-radius: 99px; }
+  .kanban::-webkit-scrollbar-track { background: transparent; }
+}
+.kanban-topo { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-bottom: -10px; }
+.kanban-topo[hidden] { display: none; }
 .kanban .pedido > .entre:first-child { flex-wrap: wrap; row-gap: 2px; }
 .kanban .pedido > .entre:first-child > .forte { white-space: nowrap; }
-@media (max-width: 1560px) {
-  .principal:has(> .secao[data-secao="pedidos"]:not([hidden])) { padding-left: 24px; padding-right: 24px; }
-  .kanban { gap: 10px; }
-  .kanban .coluna { padding: 10px; }
-  .kanban .pedido { padding: 12px; }
-}
+@media (max-width: 760px) { .kanban { grid-template-columns: minmax(0, 1fr); overflow-x: visible; } }

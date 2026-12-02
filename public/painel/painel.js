@@ -574,6 +574,11 @@ function renderPedidos() {
       <span class="pequeno suave">Você aceita e marca pronto. A entrega é finalizada pelo motoboy. Na mesa, o garçom serve e o pedido fica em Aguardando pagamento até a conta ser fechada.</span>
       <button class="btn btn--primario btn--sm" data-lancar-pedido>${icone("mais", "ic--sm")} Lançar pedido</button>
     </div>
+    <div class="kanban-topo" hidden>
+      <span class="pequeno fraco">Arraste o quadro ou use as setas para ver as outras colunas</span>
+      <button class="btn-icone" data-kanban-ir="-1" aria-label="Ver as colunas da esquerda" title="Colunas da esquerda">${icone("esquerda", "ic--sm")}</button>
+      <button class="btn-icone" data-kanban-ir="1" aria-label="Ver as colunas da direita" title="Colunas da direita">${icone("seta", "ic--sm")}</button>
+    </div>
     <div class="kanban">
       ${colunas.map((c) => {
         const lista = todos.filter((p) => c.status.includes(p.status));
@@ -609,8 +614,63 @@ function renderPedidos() {
           </div>`;
       }).join("")}
     </div>`;
+  /* Volta o quadro para onde estava (renderiza a cada 3 s) e mostra as setas se não couber */
+  const quadro = $('[data-secao="pedidos"].secao .kanban');
+  quadro.style.scrollBehavior = "auto";
+  quadro.scrollLeft = rolagemKanban;
+  quadro.style.scrollBehavior = "";
+  quadro.onscroll = () => { rolagemKanban = quadro.scrollLeft; setasKanban(); };
+  setasKanban();
   atualizarBadge();
 }
+
+/* Quadro de Pedidos mais largo que a tela: rola para o lado (setas, arrastar ou Shift + roda) */
+let rolagemKanban = 0;
+function setasKanban() {
+  const quadro = $('[data-secao="pedidos"].secao .kanban');
+  const topo = $('[data-secao="pedidos"].secao .kanban-topo');
+  if (!quadro || !topo) return;
+  const max = quadro.scrollWidth - quadro.clientWidth;
+  topo.hidden = max <= 2;
+  topo.querySelector('[data-kanban-ir="-1"]').disabled = quadro.scrollLeft <= 2;
+  topo.querySelector('[data-kanban-ir="1"]').disabled = quadro.scrollLeft >= max - 2;
+}
+window.addEventListener("resize", setasKanban);
+document.addEventListener("click", (e) => {
+  const seta = e.target.closest("[data-kanban-ir]");
+  if (!seta) return;
+  const quadro = $('[data-secao="pedidos"].secao .kanban');
+  const coluna = quadro.querySelector(".coluna");
+  quadro.scrollLeft += Number(seta.dataset.kanbanIr) * ((coluna?.offsetWidth || 300) + 14);
+});
+/* Arrastar o quadro com o mouse (o clique do arrasto não abre o pedido embaixo) */
+(() => {
+  let arrasto = null;
+  document.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "mouse" || e.button !== 0 || e.target.closest("button, a, input, select, textarea")) return;
+    const quadro = e.target.closest(".kanban");
+    if (quadro && quadro.scrollWidth - quadro.clientWidth > 2) arrasto = { quadro, x: e.clientX, inicio: quadro.scrollLeft, moveu: false };
+  });
+  document.addEventListener("pointermove", (e) => {
+    if (!arrasto) return;
+    const dx = e.clientX - arrasto.x;
+    if (!arrasto.moveu && Math.abs(dx) < 6) return;
+    if (!arrasto.moveu) { arrasto.moveu = true; arrasto.quadro.classList.add("arrastando"); }
+    arrasto.quadro.scrollLeft = arrasto.inicio - dx;
+  });
+  const soltar = () => {
+    if (!arrasto) return;
+    const { quadro, moveu } = arrasto;
+    arrasto = null;
+    quadro.classList.remove("arrastando");
+    if (!moveu) return;
+    const engolir = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+    document.addEventListener("click", engolir, { capture: true, once: true });
+    setTimeout(() => document.removeEventListener("click", engolir, { capture: true }), 0);
+  };
+  document.addEventListener("pointerup", soltar);
+  document.addEventListener("pointercancel", soltar);
+})();
 
 /* As mensagens de WhatsApp saem do servidor: recebido, em preparo (ao aceitar),
    saiu para entrega e entregue (pelo motoboy). */
