@@ -261,7 +261,7 @@ function renderComandas() {
       </div>
     </div>
 
-    <p class="pequeno fraco">Toque numa mesa para ver os pedidos, lançar itens ou fechar a conta (ex.: o cliente veio pagar no balcão).</p>`;
+    <p class="pequeno fraco">Toque numa mesa para ver os pedidos, lançar itens ou fechar a conta (ex.: o cliente veio pagar no caixa).</p>`;
 }
 
 /* QR Code de verdade de cada mesa: leva um código difícil de adivinhar (?m=abc123),

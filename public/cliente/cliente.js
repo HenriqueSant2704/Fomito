@@ -612,7 +612,7 @@ function blocoRecebimento() {
   if (estado.modo === "retirada") return `
     <div class="bloco recebimento">
       <span class="recebimento__icone">${icone("loja")}</span>
-      <div class="pilha" style="gap:1px;flex:1;min-width:0"><span class="rotulo">Retirar no balcão</span><span class="forte">${comandas.esc(estado.cliente.nome)}</span><span class="pequeno suave">${clientes.formatarTelefone(estado.cliente.telefone)}</span></div>
+      <div class="pilha" style="gap:1px;flex:1;min-width:0"><span class="rotulo">Retirada</span><span class="forte">${comandas.esc(estado.cliente.nome)}</span><span class="pequeno suave">${clientes.formatarTelefone(estado.cliente.telefone)}</span></div>
       <button class="link" data-voltar-etapa>Alterar</button>
     </div>`;
   const c = estado.cliente;
@@ -686,7 +686,7 @@ function renderCheckout() {
         </button>
         <button class="modo-card ${retirada ? "ativo" : ""}" data-modo="retirada">
           <span class="modo-card__icone">${icone("loja")}</span>
-          <b>Retirar no balcão</b><span>Sem taxa de entrega</span>
+          <b>Retirada</b><span>Sem taxa de entrega</span>
         </button>
         <button class="modo-card ${estado.modo === "local" ? "ativo" : ""}" data-modo="local">
           <span class="modo-card__icone">${icone("local")}</span>
@@ -801,14 +801,14 @@ function mostrarErro(texto) {
 }
 
 /* --- Pagamento na entrega --- */
-/* --- Retirar no balcão: quem entrou com o celular (avisamos quando ficar pronto) --- */
+/* --- Retirada: quem entrou com o celular (avisamos quando ficar pronto) --- */
 function blocoRetirada() {
   if (!estado.cliente) return blocoEntrar("Para retirar, precisamos saber quem é você. É só o celular e o nome: avisamos no WhatsApp quando ficar pronto.");
   return `
     <div class="bloco">
-      <h3 class="bloco__titulo">${icone("loja")} Retirada no balcão</h3>
+      <h3 class="bloco__titulo">${icone("loja")} Retirada</h3>
       ${cartaoQuemEsta()}
-      <div class="aviso">${icone("info", "ic--sm")}<span>Retire em <b>${dados.lanchonete.endereco || "nosso balcão"}</b>. Avisamos quando o pedido ficar pronto.</span></div>
+      <div class="aviso">${icone("info", "ic--sm")}<span>Retire em <b>${dados.lanchonete.endereco || "nossa loja"}</b>. Avisamos quando o pedido ficar pronto.</span></div>
     </div>`;
 }
 
@@ -1379,12 +1379,12 @@ function telaEntrega(pedido) {
     <div class="aviso">${icone(forma?.icone || "dinheiro", "ic--sm")}<span>${pagamento}</span></div>`;
 }
 
-/* Pedido para retirar no balcão: recebido → em preparo → pronto para retirar → retirado */
+/* Pedido para retirar na loja: recebido → em preparo → pronto para retirar → retirado */
 function telaRetirada(pedido) {
   const passos = [
     { icone: "recebido", titulo: "Pedido recebido", sub: SUB_RECEBIDO },
     { icone: "chama", titulo: "Em preparo", sub: "Seu pedido está sendo preparado" },
-    { icone: "sino", titulo: "Pronto para retirar", sub: "Pode vir buscar no balcão" },
+    { icone: "sino", titulo: "Pronto para retirar", sub: "Pode vir buscar na loja" },
     { icone: "check", titulo: "Retirado", sub: "Bom apetite!" },
   ];
   const passo = { novo: 0, preparo: 1, pronto: 2, concluido: 3 }[pedido.status] ?? 0;
@@ -1392,7 +1392,7 @@ function telaRetirada(pedido) {
   const forma = Fomito.formaPag(pedido.pag);
   return `
     <div class="status">
-      <span class="rotulo">Pedido #${pedido.num} · Retirada no balcão</span>
+      <span class="rotulo">Pedido #${pedido.num} · Retirada</span>
       <h3 class="status__titulo" style="font-family:var(--fonte-marca);font-weight:800">${passos[passo].titulo}</h3>
       <span class="suave">${passos[passo].sub}</span>
       <div class="status__progresso" style="grid-template-columns:repeat(${passos.length},1fr)">
@@ -1412,12 +1412,12 @@ function telaRetirada(pedido) {
       ${pedido.itens.map((item) => `<div class="entre pequeno"><span>${item[1]}× ${item[5] || Fomito.produto(item[0]).nome}${item[3] ? `<br><span class="fraco">${comandas.esc(item[3])}</span>` : ""}</span><span class="num">${moeda(Fomito.pedidos.precoItem(item))}</span></div>`).join("")}
       <div class="entre resumo__total"><span class="forte">Total</span><span class="preco">${moeda(pedido.total)}</span></div>
     </div>
-    <div class="aviso">${icone("loja", "ic--sm")}<span>Retirar em <b>${dados.lanchonete.endereco || "nosso balcão"}</b> em nome de <b>${pedido.cliente}</b>.</span></div>
+    <div class="aviso">${icone("loja", "ic--sm")}<span>Retirar em <b>${dados.lanchonete.endereco || "nossa loja"}</b> em nome de <b>${pedido.cliente}</b>.</span></div>
     ${forma ? `<div class="aviso">${icone(forma.icone, "ic--sm")}<span>Pagamento na retirada: <b>${forma.nome}</b>${pedido.pag === "dinheiro" && pedido.troco ? `, troco para ${moeda(pedido.troco)}` : ""}.</span></div>` : ""}`;
 }
 
 const dataHora = (ts) => new Date(ts).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) + " às " + comandas.hora(ts);
-const TITULO_TIPO = { entrega: "Entrega", retirada: "Retirada no balcão", comanda: "Comanda" };
+const TITULO_TIPO = { entrega: "Entrega", retirada: "Retirada", comanda: "Comanda" };
 const ICONE_TIPO = { entrega: "entrega", retirada: "loja", comanda: "mesa" };
 
 function listaAnteriores(lista) {
@@ -1483,7 +1483,7 @@ function abrirDetalhePedido(chave) {
         ${p.status === "cancelado" ? "" : `<span class="pequeno suave">Valor pago: <b>${moeda(p.total)}</b>${retirada ? " na retirada" : " na entrega"}</span>`}
       </div>
       <div class="detalhe-bloco"><span class="rotulo">${retirada ? "Retirada" : "Entrega"}</span>
-        <span class="pequeno">${retirada ? `No balcão, em nome de ${p.cliente}` : `${p.cliente} · ${p.endereco}`}</span>
+        <span class="pequeno">${retirada ? `Retirada em nome de ${p.cliente}` : `${p.cliente} · ${p.endereco}`}</span>
         ${!retirada && p.motoboy && p.entregueEm ? `<span class="pequeno suave">Entregue por ${p.motoboy.split(" ")[0]} às ${comandas.hora(p.entregueEm)}</span>` : ""}
       </div>
       ${blocoAvaliacao(`p${p.num}`)}`;
@@ -2143,7 +2143,7 @@ document.addEventListener("fomito:avaliacoes", () => {
 Fomito.avaliacoes.carregar();
 setInterval(() => Fomito.avaliacoes.carregar(), 2 * 60 * 1000);
 
-/* O que dá para avaliar (ajuste 81): pedidos de entrega/balcão e comandas da mesa pagas, só com a conta aberta.
+/* O que dá para avaliar (ajuste 81): pedidos de entrega/retirada e comandas da mesa pagas, só com a conta aberta.
    Cada um vira { chave: "p1016" | "c2009", fim, avaliacao, produtos: [[id, nome]], ... } */
 function avaliavel(chave) {
   if (!estado.cliente) return null;

@@ -115,9 +115,9 @@ window.Fomito = window.Fomito || {};
   /* Rótulos do meio da notinha: o dono pode trocar as PALAVRAS (ex.: "TOTAL" → "Subtotal").
      Os valores, itens e dados do pedido nunca são editáveis. */
   const ROTULOS = {
-    pedido: "PEDIDO", entrega: "ENTREGA", retirada: "RETIRADA BALCAO", cliente: "Cliente", tel: "Tel", end: "End",
+    pedido: "PEDIDO", entrega: "ENTREGA", retirada: "RETIRADA", cliente: "Cliente", tel: "Tel", end: "End",
     taxa: "Taxa de entrega", total: "TOTAL", pagamento: "Pagamento", naEntrega: "(na entrega)", naRetirada: "(na retirada)",
-    pagBalcao: "Pagamento no balcão", trocoPara: "Troco para", levarTroco: "LEVAR DE TROCO",
+    pagBalcao: "Pagamento na retirada", trocoPara: "Troco para", levarTroco: "LEVAR DE TROCO",
     naoCobrar: "NAO COBRAR - fica no convenio", ref: "Ref", semTroco: "Sem troco (valor certo)",
   };
   const rotulosDe = (m) => {

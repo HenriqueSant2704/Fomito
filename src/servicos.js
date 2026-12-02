@@ -525,7 +525,7 @@ async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente 
     /* Balcão lançado pela loja: o celular é opcional (para ligar se precisar e, com o WhatsApp da loja, os avisos de retirada) */
     const tel = soDigitos(corpo.telefone);
     if (tel && (tel.length < 10 || tel.length > 11)) falhar(400, 'Celular inválido: use DDD + número, ou deixe em branco.');
-    Object.assign(dados, { cliente: texto(corpo.cliente, 80) || 'Balcão · Retirada', pag: null, ...(tel ? { telefone: formatarTelefone(tel) } : {}) });
+    Object.assign(dados, { cliente: texto(corpo.cliente, 80) || 'Retirada', pag: null, ...(tel ? { telefone: formatarTelefone(tel) } : {}) });
   }
 
   const { rows } = await db.query(
@@ -576,7 +576,7 @@ async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa } = 
       falhar(409, `O pedido #${atual.num} já mudou em outro aparelho. A tela vai atualizar.`);
     });
     if (pagamento) {
-      await registrar(c, caixa, { tipo: 'balcao', pedido: p.num, ref: `${p.retirada ? 'Retirada' : 'Balcão'} #${p.num} · ${p.cliente}`, ...pagamento, ...ajusteDoMovimento(ajusteValor), ...(pagamento.forma === 'convenio' ? { telefone: soDigitos(p.telefone), cliente: p.cliente } : {}), por });
+      await registrar(c, caixa, { tipo: 'balcao', pedido: p.num, ref: `Retirada #${p.num} · ${String(p.cliente || '').replace(/^Balcão · /, '')}`, ...pagamento, ...ajusteDoMovimento(ajusteValor), ...(pagamento.forma === 'convenio' ? { telefone: soDigitos(p.telefone), cliente: p.cliente } : {}), por });
     }
     return p;
   });
@@ -1284,7 +1284,7 @@ async function movimentosConvenio(c, tel) {
   const { rows: pags } = await c.query('SELECT id, valor, forma, por, obs, em, recebido, troco, comprovante_em, desconto, motivo_desconto FROM convenio_pagamentos WHERE telefone = $1 ORDER BY em, id', [tel]);
   const compras = [
     ...peds.map((p) => ({ tipo: 'pedido', num: p.num, em: new Date(p.criado_em).getTime(), valor: Number(p.total), status: p.status,
-      descricao: `${p.dados.modo === 'entrega' ? 'Entrega' : p.dados.retirada ? 'Retirada' : 'Balcão'} #${p.num}`,
+      descricao: `${p.dados.modo === 'entrega' ? 'Entrega' : 'Retirada'} #${p.num}`,
       itens: (p.dados.itens || []).map((i) => `${i[1]}× ${i[5]}`) })),
     ...cmds.map((m) => ({ tipo: 'comanda', num: m.numero, em: new Date(m.fechada_em).getTime(), status: 'concluido',
       valor: arred(m.dados.pagamentos.filter((p) => p.forma === 'convenio' && p.telefone === tel).reduce((s, p) => s + p.valor, 0)),

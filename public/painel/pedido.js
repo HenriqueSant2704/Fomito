@@ -3,7 +3,7 @@
    --------------------------------------------------------------------------
    Carregado antes do painel.js (usa Fomito.pedidos, acaoDoPedido, totalPedido...).
      1. Detalhe do pedido: abre ao clicar num card do quadro
-     2. Lançar pedido: para pedidos por telefone, balcão ou mesa
+     2. Lançar pedido: entrega (por telefone), retirada ou mesa
    ========================================================================== */
 
 const hora = (ts) => Fomito.pedidos.hora(ts);
@@ -23,7 +23,7 @@ function abrirPedido(num, pedido) {
     ["chama", "Aceito e em preparo", null, passo >= 1],
     ["sino", entrega ? "Pronto · motoboys avisados" : "Pronto para retirar", p.prontoEm, passo >= 2],
     ...(entrega ? [["entrega", `Saiu para entrega${p.motoboy ? ` com ${p.motoboy}` : ""}`, p.saiuEm, passo >= 3]] : []),
-    ["concluido", entrega ? "Entregue e pago" : "Retirado no balcão", p.entregueEm, passo >= 4],
+    ["concluido", entrega ? "Entregue e pago" : "Retirado pelo cliente", p.entregueEm, passo >= 4],
   ];
   const acao = acaoDoPedido(p);
   const cadastro = p.telefone && Fomito.clientes.buscar(p.telefone);
@@ -56,7 +56,7 @@ function abrirPedido(num, pedido) {
         ${p.telefone ? `<span class="linha pequeno suave" style="gap:8px">${icone("telefone", "ic--sm")}${p.telefone}</span>` : ""}
         ${p.endereco ? `<span class="linha pequeno suave" style="gap:8px;align-items:flex-start">${icone("pin", "ic--sm")}${p.endereco}</span>` : ""}
         ${p.ref ? `<span class="pequeno suave" style="padding-left:24px">Referência: ${p.ref}</span>` : ""}
-        ${!entrega ? `<span class="linha pequeno suave" style="gap:8px">${icone("loja", "ic--sm")}Retirada no balcão</span>` : ""}
+        ${!entrega ? `<span class="linha pequeno suave" style="gap:8px">${icone("loja", "ic--sm")}Retirada</span>` : ""}
       </div>
 
       <div class="ficha-bloco">
@@ -88,7 +88,7 @@ function abrirPedido(num, pedido) {
              ${p.pag === "dinheiro" && p.troco ? `<div class="troco-painel">Troco para <b>${moeda(p.troco)}</b> · levar <b>${moeda(p.troco - totalPedido(p))}</b></div>` : ""}
              ${pagoCom ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>${p.motoboy} recebeu ${p.ajusteValor ? `<b>${moeda(p.ajusteValor.cobrado)}</b> ` : ""}no ${pagoCom.nome.toLowerCase()}${p.recebido ? `: ${moeda(p.recebido)}, troco de ${moeda(p.trocoDado || 0)}` : ""}. Já está no caixa.</span></div>` : ""}
              ${Fomito.ajusteValor.detalhe(p.ajusteValor)}`
-          : `<span class="linha" style="gap:8px">${icone(p.pag ? forma.icone : "usuario", "ic--sm")}${p.pag ? `${forma.nome} na retirada` : "No balcão, na retirada"}</span>
+          : `<span class="linha" style="gap:8px">${icone(p.pag ? forma.icone : "usuario", "ic--sm")}${p.pag ? `${forma.nome} na retirada` : "Pagamento na retirada"}</span>
              ${pagoCom ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Pago ${p.ajusteValor ? `<b>${moeda(p.ajusteValor.cobrado)}</b> ` : ""}no ${pagoCom.nome.toLowerCase()}${p.recebido ? `: recebeu ${moeda(p.recebido)}, troco de ${moeda(p.trocoDado || 0)}` : ""}. Já está no caixa.</span></div>` : ""}
              ${Fomito.ajusteValor.detalhe(p.ajusteValor)}`}
       </div>
@@ -207,7 +207,7 @@ document.addEventListener("click", async (e) => {
   if (card) abrirPedido(Number(card.dataset.pedido));
 });
 
-/* ---------- 2. LANÇAR PEDIDO (telefone, balcão ou mesa) ----------
+/* ---------- 2. LANÇAR PEDIDO (entrega, retirada ou mesa) ----------
    Os itens são LINHAS, como a sacola do cliente (Fomito.personalizar):
      • na lista de produtos, "Adicionar" põe UM item SEPARADO no pedido a cada clique
        (sem contador ali), para cada um poder ser personalizado à parte;
@@ -218,7 +218,7 @@ let novo = null; // rascunho do pedido sendo lançado
 const P = () => Fomito.personalizar;
 
 /* { mesa }: aberto pelo "Lançar itens" de uma mesa (Comandas → mesa): a mesma janela,
-   já na mesa, sem trocar para entrega/balcão nem de mesa */
+   já na mesa, sem trocar para entrega/retirada nem de mesa */
 function abrirLancarPedido({ mesa = null } = {}) {
   /* A loja só lança pedido com o caixa de hoje aberto */
   if (!Fomito.turno.conferir({ novo: true })) return;
@@ -241,12 +241,12 @@ const totalNovo = () => novo.linhas.reduce((s, l) => s + P().preco(l), 0) + (nov
 const novaLinha = (l) => novo.linhas.push({ id: l.id, qtd: l.qtd || 1, extras: [...(l.extras || [])], sem: [...(l.sem || [])], obs: String(l.obs || "").trim(), ...(l.escolha ? { escolha: l.escolha } : {}), ...(l.tam ? { tam: l.tam } : {}) });
 
 function renderLancarPedido() {
-  const modos = [["entrega", "entrega", "Entrega"], ["balcao", "loja", "Balcão"], ["mesa", "mesa", "Mesa"]];
+  const modos = [["entrega", "entrega", "Entrega"], ["balcao", "loja", "Retirada"], ["mesa", "mesa", "Mesa"]];
   $("#lancarPedido .folha").innerHTML = `
     <div class="folha__topo">
       ${novo.mesaFixa
         ? `<div class="pilha" style="gap:2px"><h2>Lançar itens · ${Fomito.comandas.mesaTexto(novo.mesa)}</h2><span class="pequeno suave">Escolha os itens; eles vão juntos para a cozinha, na comanda da mesa.</span></div>`
-        : `<div class="pilha" style="gap:2px"><h2>Lançar pedido</h2><span class="pequeno suave">Para pedidos que chegam por telefone, no balcão ou na mesa.</span></div>`}
+        : `<div class="pilha" style="gap:2px"><h2>Lançar pedido</h2><span class="pequeno suave">Para pedidos de entrega (por telefone), retirada na loja ou mesa.</span></div>`}
       <button class="btn-icone" data-fechar-lancar aria-label="Fechar">${icone("fechar")}</button>
     </div>
     <div class="lancar">
@@ -452,7 +452,7 @@ async function confirmarNovo() {
   } else {
     const tel = String(novo.telBalcao || "").replace(/\D/g, "");
     if (tel && ![10, 11].includes(tel.length)) return toast("Celular inválido: use DDD + número, ou deixe em branco", "info");
-    Object.assign(base, { cliente: `Balcão · ${novo.nome || "Retirada"}`, modo: "local", pag: null, ...(tel ? { telefone: tel } : {}) });
+    Object.assign(base, { cliente: novo.nome.trim() || "Retirada", modo: "local", pag: null, ...(tel ? { telefone: tel } : {}) });
   }
   const { num } = await Fomito.pedidos.criar({ ...base, painel: true });
   pedidosSincronizados();

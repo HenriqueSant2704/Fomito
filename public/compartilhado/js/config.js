@@ -39,9 +39,9 @@ window.Fomito = window.Fomito || {};
         preparo:  { ativo: true, titulo: "Em preparo (entrega)", texto: "{nome}, seu pedido #{pedido} já está na chapa! 🔥 Previsão de entrega: {previsao}." },
         saiu:     { ativo: true, titulo: "Saiu para entrega", texto: "Boa notícia, {nome}! Seu pedido #{pedido} saiu para entrega e chega em breve. 🛵 Pagamento na entrega: {pagamento}." },
         entregue: { ativo: true, titulo: "Entregue", texto: "Pedido #{pedido} entregue. Obrigado pela preferência, {nome}! Bom apetite. 😋" },
-        /* Retirada no balcão e mesa pelo QR Code */
+        /* Retirada e mesa pelo QR Code */
         preparo_balcao: {ativo: true,titulo: "Em preparo (retirada)",texto: "{nome}, seu pedido #{pedido} já está sendo preparado! 🔥 Avisamos aqui assim que ficar pronto para retirar."},
-        pronto_balcao: {ativo: true,titulo: "Pronto para retirar",texto: "{nome}, seu pedido #{pedido} está pronto! 🎉 Pode vir retirar no balcão da {loja} ({endereco}). Total: {total}."},
+        pronto_balcao: {ativo: true,titulo: "Pronto para retirar",texto: "{nome}, seu pedido #{pedido} está pronto! 🎉 Pode vir retirar aqui na loja: {endereco}. Total: {total}."},
         retirado: {ativo: true,titulo: "Retirado",texto: "Pedido #{pedido} retirado. Obrigado pela preferência, {nome}! Bom apetite. 😋"},
         cancelado: {ativo: true,titulo: "Pedido cancelado",texto: "Oi, {nome}, tudo bem? Seu pedido #{pedido} na {loja} foi cancelado. Motivo: {motivo}. Pedimos desculpas! Qualquer dúvida, é só responder aqui."},
         mesa_recebido: {ativo: true,titulo: "Mesa: pedido recebido",texto: "Olá, {nome}! Recebemos seu pedido na {mesa} da {loja}. Já vai para a cozinha. 🍔"},

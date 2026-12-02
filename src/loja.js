@@ -30,6 +30,12 @@ async function carregar() {
     atual.cardapio.produtos.forEach((p) => delete p.avulsos);
     await db.query("UPDATE loja SET cardapio = $1 WHERE id = 1", [atual.cardapio]);
   }
+  /* "Balcão" virou "Retirada" (02/12): a mensagem de pronto para retirar que ainda está com o texto padrão antigo muda sozinha */
+  const pronto = atual.config.whatsapp?.modelos?.pronto_balcao;
+  if (pronto?.texto?.includes('Pode vir retirar no balcão da {loja} ({endereco}).')) {
+    pronto.texto = pronto.texto.replace('Pode vir retirar no balcão da {loja} ({endereco}).', 'Pode vir retirar aqui na loja: {endereco}.');
+    await db.query('UPDATE loja SET config = $1 WHERE id = 1', [atual.config]);
+  }
   /* Cardápio do primeiro restaurante cliente: entra uma vez só em cada banco (ver src/cargas/).
      Com MODO_DEMO=1 (ambiente para apresentar o sistema a outros restaurantes) não roda:
      fica o cardápio de exemplo do Fomito, com as ilustrações. */

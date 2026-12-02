@@ -408,10 +408,10 @@ function renderDashboard() {
 }
 
 /* Tipo do pedido sempre explícito, com ícone próprio (não confunde com quem lançou):
-   Entrega · Rua, Retirada no balcão, Comer no local. Sem etiqueta e sem cor (item 15). */
+   Entrega · Rua, Retirada, Comer no local. Sem etiqueta e sem cor (item 15). */
 const TIPOS_PEDIDO = {
   entrega: { nome: "Entrega", icone: "entrega" },
-  retirada: { nome: "Retirada no balcão", icone: "loja" },
+  retirada: { nome: "Retirada", icone: "loja" },
   local: { nome: "Comer no local", icone: "mesa" },
 };
 function seloTipo(tipo, detalhe = "") {
@@ -446,10 +446,10 @@ function ruaCurta(p) {
   const curto = nome.join(" ") || nomeRua;
   return numero ? `${curto}, ${numero}` : curto;
 }
-/* "Balcão · Pedro" (lançado no painel) vira só "Pedro": o selo já diz que é no balcão */
+/* "Balcão · Pedro" (pedidos antigos lançados no painel) vira só "Pedro": o selo já diz que é retirada */
 function nomeDoCliente(p) {
   const nome = String(p.cliente || "").replace(/^Balcão · /, "");
-  return !nome || nome === "Retirada" ? "Cliente no balcão" : nome;
+  return !nome || nome === "Retirada" ? "Cliente da retirada" : nome;
 }
 
 /* "há 12 min", "há 2 h" ou, para pedido de outro dia, "feito ontem às 21:40" / "feito em 27/11" */
@@ -512,7 +512,7 @@ function cardPedido(p) {
   const pagamento = p.modo === "local"
     ? (p.pag
       ? `${icone(forma.icone, "ic--sm")}<span>${forma.nome} na retirada${p.pag === "dinheiro" && p.troco ? `<br>Troco para ${moeda(p.troco)}: separar <b>${moeda(p.troco - totalPedido(p))}</b>` : ""}${p.telefone ? `<br>${p.telefone}` : ""}</span>`
-      : `${icone("usuario", "ic--sm")}<span>Pagamento no balcão${p.telefone ? `<br>${p.telefone}` : ""}</span>`)
+      : `${icone("usuario", "ic--sm")}<span>Pagamento na retirada${p.telefone ? `<br>${p.telefone}` : ""}</span>`)
     : `${icone(forma.icone, "ic--sm")}<span>${forma.nome} na entrega${p.pag === "dinheiro" && p.troco ? `<br>Troco para ${moeda(p.troco)}: levar <b>${moeda(p.troco - totalPedido(p))}</b>` : ""}</span>`;
   return `
     <div class="card pedido ${p.status === "novo" ? "pedido--novo" : ""} ${p.status === "cancelado" ? "pedido--cancelado" : ""}" data-pedido="${p.num}" title="Ver detalhes do pedido">
@@ -594,7 +594,7 @@ document.addEventListener("click", async (e) => {
 
   if (aceitou && Fomito.config.ler().impressao.aoAceitar) mostrarCupom(p, true);
   else if (p.status === "pronto" && p.modo === "entrega") toast(`Pedido #${p.num} pronto. Os motoboys foram avisados.`, "sino");
-  else if (p.status === "pronto") toast(`Pedido #${p.num} pronto para retirar no balcão`, "sino");
+  else if (p.status === "pronto") toast(`Pedido #${p.num} pronto para o cliente retirar`, "sino");
   else if (p.status === "concluido") toast(`Pedido #${p.num} retirado${p.trocoDado ? ` · troco ${moeda(p.trocoDado)}` : ""}. Pagamento no caixa.`, "check");
   else toast(`Pedido #${p.num} atualizado`, "check");
 });
@@ -606,7 +606,7 @@ function janelaRetirada(p) {
     titulo: `Cliente retirou · #${p.num}`,
     subtitulo: p.cliente,
     total,
-    combinado: p.pag ? `Combinado: ${Fomito.formaPag(p.pag)?.nome || "-"}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}` : "Pagamento no balcão",
+    combinado: p.pag ? `Combinado: ${Fomito.formaPag(p.pag)?.nome || "-"}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}` : "Pagamento na retirada",
     forma: p.pag === "convenio" ? "convenio" : p.pag || "",
     trocoCombinado: p.troco,
     botao: p.pag === "convenio" ? "Cliente retirou" : "Recebi e o cliente retirou",
@@ -1103,7 +1103,7 @@ function previaApp(m) {
 const exemploMensagem = () => ({
   nome: "Ana", pedido: 1042, loja: rascunho.marca.nome, total: moeda(69.9), previsao: dados.lanchonete.tempoEntrega,
   link: `${location.origin}/?avaliar=1042`,
-  pagamento: "Dinheiro, troco para R$ 100,00", mesa: "Mesa 05", endereco: dados.lanchonete.endereco || "nosso balcão", motivo: "Produto esgotado: X-Burguer",
+  pagamento: "Dinheiro, troco para R$ 100,00", mesa: "Mesa 05", endereco: dados.lanchonete.endereco || "nossa loja", motivo: "Produto esgotado: X-Burguer",
   comprovante: ["*COMPROVANTE DE PAGAMENTO · CONVÊNIO*", rascunho.marca.nome, "28/11/2026 às 19:40", "", "Cliente: Ana Souza", "",
     "*O que estava em aberto*", "• 10/11 · Entrega #1012: R$ 32,00", "   1× X-Burguer, 1× Batata", "• 18/11 · Retirada #1030: R$ 18,00", "   1× X-Salada",
     "*Total em aberto: R$ 50,00*", "", "*Pagamento*", "Valor pago: R$ 50,00", "Forma: Dinheiro", "Valor entregue: R$ 100,00", "Troco: R$ 50,00", "",

@@ -207,13 +207,13 @@ async function avisar(pedido, tipo) {
     if (!modelo?.ativo || (st.estado !== 'on' && !SIMULAR) || !pedido.telefone) return;
     const forma = cardapio.formasPagamento.find((f) => f.id === pedido.pag);
     const texto = montar(modelo.texto, {
-      nome: String(pedido.cliente || '').replace(/^Balcão · (Retirada$)?/, '').split(' ')[0] || 'tudo bem', // balcão do painel: "Balcão · Marcos"
+      nome: String(pedido.cliente || '').replace(/^(Balcão · )?(Retirada$)?/, '').split(' ')[0] || 'tudo bem', // retirada lançada no painel sem nome ("Retirada") e pedidos antigos ("Balcão · Marcos")
       pedido: pedido.num ?? '',
       loja: config.marca.nome,
       total: moeda(pedido.total || 0),
       previsao: cardapio.lanchonete.tempoEntrega,
       mesa: pedido.mesa || '',
-      endereco: cardapio.lanchonete.endereco || 'nosso balcão',
+      endereco: cardapio.lanchonete.endereco || 'nossa loja',
       motivo: String(pedido.motivoCancelamento || '').replace(/[.!\s]+$/, ''), // o ponto final já está no texto
       /* Convênio não está nas formas do cardápio: sem isto a mensagem saía "Pagamento na entrega: -" */
       pagamento: pedido.pag === 'convenio' ? 'convênio (não precisa pagar na entrega)'
