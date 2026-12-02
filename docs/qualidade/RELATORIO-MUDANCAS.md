@@ -466,7 +466,7 @@ Um revisor independente, com olhar de auditoria financeira, conferiu do P0 ao P5
   - **Troca de nome de garçom ou motoboy com o dia novo aberto:** os pagamentos já feitos mantêm o nome antigo. Uma correção que troca a forma sem escolher o caixa pode cair no caixa padrão do nome antigo.
 - **Suíte completa: 160 de 160.**
 
-### Fase C · P6 (telas) ✅ (local)
+### Fase C · P6 (telas) ✅ (local, conferido pelo dono no navegador em 02/12/2026)
 
 As telas mostram as mesmas informações de antes. O que mudou é **de onde** elas tiram os dados: deixam de somar a lista antiga de pagamentos no navegador e deixam de receber essa lista a cada atualização do tempo real.
 
