@@ -9,6 +9,21 @@ const { zerar, abrirGaveta, fecharGaveta, pular } = require('./ajuda-banco');
 test.after(() => { if (!pular) return require('../src/db').pool.end(); });
 
 const TEL = '11987654321';
+
+/** Os pagamentos do turno aberto: do JSON (turno antigo) ou do caixa novo (turno marcado) */
+async function pagamentosAbertos(db) {
+  const pagamentos = require('../src/caixa/pagamentos');
+  const { rows: [t] } = await db.query('SELECT id, dados FROM caixas WHERE aberto');
+  return pagamentos.turnoNovo(t) ? pagamentos.doTurno(db, t.id) : t.dados.movimentos;
+}
+
+/** Abre um turno como o código de antes da fase C abria (sem a marca dados.contabilidade) */
+async function turnoAntigo(db) {
+  const dia = require('../src/turno').diaDaLoja();
+  const { rows: [t] } = await db.query('INSERT INTO caixas (dados) VALUES ($1) RETURNING id',
+    [{ abertoEm: Date.now(), por: 'Ana', fundo: 0, motoboys: {}, garcons: {}, movimentos: [], dia, dias: [dia] }]);
+  return t.id;
+}
 const CPF = '52998224725';
 
 /**
@@ -19,17 +34,20 @@ const CPF = '52998224725';
  *   · venda rápida no Pix · retirada no convênio · convênio recebido com desconto · fechar o dia.
  * Devolve o turno (antes de fechar), os números dos pedidos e da comanda e os ids dos pagamentos.
  */
-async function roteiro(db, s) {
+async function roteiro(db, s, { antigo = false } = {}) {
   const turno = require('../src/turno');
   const { somarDias } = require('../src/caixa/dinheiro');
   const estoque = require('../src/estoque');
   const pedido = async (modo, status, dados, total) => (await db.query(
     'INSERT INTO pedidos (modo, status, telefone, dados, total) VALUES ($1, $2, $3, $4, $5) RETURNING num',
     [modo, status, dados.telefone || null, { modo, itens: [], ...dados }, total])).rows[0].num;
-  const movimentos = async () => (await db.query('SELECT dados FROM caixas WHERE aberto')).rows[0].dados.movimentos;
+  const movimentos = () => pagamentosAbertos(db);
   const ultimo = async () => (await movimentos()).slice(-1)[0];
   const ids = {};
 
+  /* Turno "à moda antiga" (como o que estiver aberto no dia da publicação): já existe, sem a marca da fase C,
+     e a gaveta abre dentro dele. Sem isso, a gaveta abre o turno novo, já marcado. */
+  if (antigo) await turnoAntigo(db);
   /* O dia abre com a gaveta; ficou "de ontem" e é juntado com o de hoje */
   await abrirGaveta(s, 0, { por: 'Ana' });
   const ontem = somarDias(turno.diaDaLoja(), -1);
@@ -100,7 +118,7 @@ test('fase C · dia de referência (caixa antigo e caixa novo)', { skip: pular }
   const mov = require('../src/caixa/movimentos');
   const { resumoCaixa } = require('../src/regras');
 
-  const r = await roteiro(db, s);
+  const r = await roteiro(db, s, { antigo: true });
   const { ids, pedidos, comanda } = r;
   const dados = r.turno.dados;
   const movs = dados.movimentos;
@@ -348,7 +366,7 @@ test('fase C · P2: o adaptador lado a lado com o caixa antigo num turno aberto'
   const s = require('../src/servicos');
   const pagamentos = require('../src/caixa/pagamentos');
   const contasCaixa = require('../public/compartilhado/js/contas-caixa.js');
-  const r = await roteiro(db, s);
+  const r = await roteiro(db, s, { antigo: true });
   const semHora = (m) => (m.desfeita ? { ...m, desfeita: { ...m.desfeita, em: 0 } } : m);
   const comparar = async () => {
     const { rows: [t0] } = await db.query('SELECT id, dados FROM caixas WHERE aberto');
@@ -431,5 +449,32 @@ test('fase C · P1: duas correções seguidas do mesmo pagamento (versão contad
     const { rows } = await db.query("SELECT chave, status FROM caixa_movimentos WHERE detalhes->>'ref' = $1 ORDER BY id", [nova]);
     assert.deepEqual(rows.map((x) => [x.chave.replace(`cx${turnoId}:${nova}:`, ''), x.status]), [['1', 'cancelado'], ['2', 'cancelado'], ['3', 'ativo']]);
     assert.deepEqual(await mov.conferir(), []);
+  });
+});
+
+test('fase C · marca por turno: só o turno aberto depois da publicação usa a contabilidade nova', { skip: pular }, async (t) => {
+  const db = await zerar();
+  await require('../src/loja').carregar();
+  const s = require('../src/servicos');
+  const pagamentos = require('../src/caixa/pagamentos');
+  const turnoAberto = async () => (await db.query('SELECT id, dados FROM caixas WHERE aberto')).rows[0];
+
+  await t.test('o turno que a gaveta abre nasce marcado', async () => {
+    const r = await abrirGaveta(s, 0, { por: 'Ana' });
+    assert.equal(r.novoDia, true);
+    const t0 = await turnoAberto();
+    assert.equal(t0.dados.contabilidade, 'nova');
+    assert.equal(pagamentos.turnoNovo(t0), true);
+    await fecharGaveta(s, { contado: 0 });
+  });
+
+  await t.test('turno aberto antes da publicação (sem a marca): abrir outro caixa nele não o marca', async () => {
+    const id = await turnoAntigo(db);
+    const r = await abrirGaveta(s, 0, { por: 'Bia' });
+    assert.deepEqual([r.novoDia, r.turno], [false, id]);
+    const t0 = await turnoAberto();
+    assert.equal(t0.dados.contabilidade, undefined);
+    assert.equal(pagamentos.turnoNovo(t0), false);
+    assert.equal(pagamentos.turnoNovo(null), false);
   });
 });

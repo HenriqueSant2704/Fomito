@@ -12,6 +12,12 @@
 // Sangria e suprimento do caixa antigo só existem em turnos de antes da fase 2 (que continuam lendo o JSON): ficam de fora.
 const db = require('../db');
 
+/**
+ * Marca por turno (fase C): só o turno aberto com dados.contabilidade = 'nova' usa o caixa novo como fonte única.
+ * Turno sem a marca (os antigos e o que estiver aberto na publicação) segue inteiro no caminho antigo, pelo JSON.
+ */
+const turnoNovo = (turno) => turno?.dados?.contabilidade === 'nova';
+
 /* Linhas gravadas antes do P1 não têm tipo nem hora: o tipo sai da categoria e a hora, do lançamento */
 const TIPO_DA_CATEGORIA = { venda_delivery: 'entrega', taxa_entrega: 'entrega', venda_salao: 'comanda', venda_balcao: 'balcao', revenda: 'rapida', convenio: 'convenio' };
 
@@ -131,4 +137,4 @@ async function daComanda(c = db, numero) {
   return emOrdem([...remontar(rows), ...(await convenioDoJson(c, { comanda: n }))]).filter((m) => m.tipo === 'comanda');
 }
 
-module.exports = { doTurno, porRef, daComanda, convenioDoJson };
+module.exports = { turnoNovo, doTurno, porRef, daComanda, convenioDoJson };

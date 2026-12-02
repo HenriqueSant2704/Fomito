@@ -112,7 +112,8 @@ async function abrirCaixas({ caixas } = {}, por, usuario = null) {
     let novoDia = false;
     if (!caixa) {
       const dia = turno.diaDaLoja();
-      const dados = { abertoEm: Date.now(), por, fundo: 0, motoboys: {}, garcons: {}, movimentos: [], dia, dias: [dia] };
+      /* Fase C: o turno novo nasce marcado (pagamentos.turnoNovo); o que já estava aberto continua no caminho antigo */
+      const dados = { abertoEm: Date.now(), por, fundo: 0, motoboys: {}, garcons: {}, movimentos: [], dia, dias: [dia], contabilidade: 'nova' };
       const { rows: [linha] } = await c.query('INSERT INTO caixas (dados) VALUES ($1) RETURNING id', [dados]);
       caixa = { id: linha.id, dados };
       novoDia = true;
