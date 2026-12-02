@@ -28,13 +28,14 @@ const pedidoDaLinha = (r) => ({ ...r.dados, num: r.num, status: r.status, total:
 
 function comandaDaLinha(r, { equipe = false, usuario = null } = {}) {
   /* pagamentosConvenio e turnoConvenio (fase C): a parte do convênio ligada ao turno, só para o servidor */
-  const { dispositivos, telefone, erros, equipeLiberada, pagamentosConvenio: _pc, turnoConvenio: _tc, ...dados } = r.dados;
+  const { dispositivos, telefone, erros, equipeLiberada, pagamentosConvenio: _pc, turnoConvenio: _tc, correcoes, ...dados } = r.dados;
   /* Comanda aberta pelo cliente: garçom e atendente só veem a palavra-chave depois de digitá-la (o administrador vê sempre) */
   if (usuario && precisaPalavraEquipe(r.dados, usuario)) { delete dados.palavra; dados.palavraTrancada = true; }
   /* O celular de quem pediu pelo QR fica só no servidor (para o WhatsApp), não vai para as telas */
   const rodadas = (dados.rodadas || []).map(({ telefone: _t, ...rd }) => rd);
   /* O celular que o garçom anotou ao abrir a comanda só aparece para a equipe (painel e garçom), nunca no celular do cliente */
-  return { ...dados, ...(equipe && telefone ? { telefone } : {}), rodadas, mesa: r.mesa, numero: r.numero || undefined, total: Number(r.total) };
+  /* As correções do caixa na comanda (quem corrigiu e o motivo) também são só da equipe */
+  return { ...dados, ...(equipe && telefone ? { telefone } : {}), ...(equipe && correcoes ? { correcoes } : {}), rodadas, mesa: r.mesa, numero: r.numero || undefined, total: Number(r.total) };
 }
 const comandaDaEquipe = (r, usuario = null) => comandaDaLinha(r, { equipe: true, usuario });
 
@@ -372,7 +373,10 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '') {
       if (cmd) {
         const pags = await pagamentosDaComanda(c, caixa, m.comanda);
         const formas = [...new Set(pags.map((x) => x.forma))];
-        await c.query('UPDATE comandas SET dados = $2 WHERE id = $1', [cmd.id, { ...cmd.dados, pagamentos: pags, forma: pags.length > 1 ? 'misto' : formas[0] }]);
+        /* A correção fica também na comanda (fase C, P6): o detalhe da comanda fechada mostra "Correções no caixa"
+           sem precisar da lista de pagamentos do dia. A redivisão já fica em historicoDivisao. */
+        const naComanda = { em: correcao.em, por, motivo: correcao.motivo, antes: { forma: antes.forma, valor: antes.valor }, depois: { forma: depois.forma, valor: depois.valor } };
+        await c.query('UPDATE comandas SET dados = $2 WHERE id = $1', [cmd.id, { ...cmd.dados, pagamentos: pags, forma: pags.length > 1 ? 'misto' : formas[0], correcoes: [...(cmd.dados.correcoes || []), naComanda] }]);
       }
     }
     /* Entrega e balcão: o pedido também passa a mostrar a forma certa (e o acerto do motoboy) */

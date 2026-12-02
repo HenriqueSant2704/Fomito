@@ -95,4 +95,20 @@ test('fase C · P6: troca de nome com o turno marcado aberto e pagamentos da com
     const { rows } = await db.query("SELECT DISTINCT usuario FROM caixa_movimentos WHERE detalhes->>'turno' = $1 ORDER BY 1", [String(turno.id)]);
     assert.deepEqual(rows.map((x) => x.usuario), ['Ana', `Gilberto ${SUFIXO}`, `Leonardo ${SUFIXO}`], 'a entrega com taxa (duas linhas) inteira');
   });
+
+  await t.test('comanda fechada: pagamentos e correções vêm da própria comanda (só a equipe vê as correções)', async () => {
+    const { comandaDaLinha, comandaDaEquipe } = s;
+    const pix = (await pagamentos.daComanda(db, comConvenio, { turno })).find((m) => m.forma === 'pix');
+    await s.corrigirMovimento(pix.id, { forma: 'dinheiro', recebido: 50 }, { motivo: 'Pagou em dinheiro' }, 'Ana', 'atendente');
+    const { rows: [linha] } = await db.query('SELECT * FROM comandas WHERE numero = $1', [comConvenio]);
+    const equipe = comandaDaEquipe(linha);
+    assert.deepEqual(equipe.pagamentos, [
+      { forma: 'dinheiro', valor: 20, recebido: 50, troco: 30 },
+      { forma: 'convenio', valor: 20, telefone: TEL, cliente: 'Carlos' },
+    ], 'o mesmo que o caixa do dia mostra');
+    assert.deepEqual(equipe.correcoes.map((c) => [c.por, c.motivo, c.antes, c.depois]),
+      [['Ana', 'Pagou em dinheiro', { forma: 'pix', valor: 20 }, { forma: 'dinheiro', valor: 20 }]]);
+    assert.equal(typeof equipe.correcoes[0].em, 'number');
+    assert.equal('correcoes' in comandaDaLinha(linha), false, 'o cliente não recebe quem corrigiu nem o motivo');
+  });
 });

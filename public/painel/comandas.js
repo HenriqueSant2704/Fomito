@@ -315,13 +315,14 @@ function abrirComandaFechada(numero, comanda, movimentosDoDia) {
   const nomeForma = { ...Object.fromEntries(dados.formasPagamento.map((x) => [x.id, x.nome])), convenio: "Convênio" };
   const nomeItem = (it) => it.nome || Fomito.produto(it.id)?.nome || "Item";
   const valorItem = (it) => (it.preco != null ? it.preco * it.qtd : cmd.precoItem(it));
-  /* Pagamentos: se o caixa ainda está aberto, vale o que está nele (já com as correções) */
-  const movs = (movimentosDoDia || (comanda ? [] : Fomito.caixa.aberto()?.movimentos) || []).filter((m) => m.tipo === "comanda" && (m.comanda === numero || String(m.ref || "").endsWith(`comanda #${numero}`)));
+  /* Pagamentos e correções: os que o servidor mantém na própria comanda (f.pagamentos, já com as correções,
+     e f.correcoes). Página de um dia anterior: os pagamentos daquele dia, como foram guardados (movimentosDoDia). */
+  const movs = (movimentosDoDia || []).filter((m) => m.tipo === "comanda" && (m.comanda === numero || String(m.ref || "").endsWith(`comanda #${numero}`)));
   const pagamentos = movs.length ? movs : (f.pagamentos || []);
   const atendentes = [...new Set(f.rodadas.map((r) => r.quem).filter(Boolean))];
   const divisao = f.divisao || pagamentos.length || 1;
   const historico = f.historicoDivisao || [];
-  const correcoes = movs.flatMap((m) => (m.correcoes || []).map((c) => ({ ...c, m })));
+  const correcoes = movimentosDoDia ? movs.flatMap((m) => m.correcoes || []) : (f.correcoes || []);
   const dataHora = (t) => t ? new Date(t).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "-";
 
   const camada = document.createElement("div");
