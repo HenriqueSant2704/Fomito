@@ -344,7 +344,7 @@ function itensDoNovo() {
     <div class="itens-novo">
       ${novo.linhas.map((l, i) => `
         <div class="item-novo" data-item-novo="${i}">
-          ${Fomito.foto(Fomito.produto(l.id), 44)}
+          ${Fomito.foto(Fomito.comFotoDoTamanho(Fomito.produto(l.id), l.tam), 44)}
           <div class="pilha" style="gap:0;flex:1;min-width:0">
             <span class="forte">${Fomito.nomeComTamanho(Fomito.produto(l.id), l.tam)}</span>
             ${Fomito.ajustesItemHtml(l, { completo: true })}

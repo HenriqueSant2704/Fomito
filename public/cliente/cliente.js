@@ -541,7 +541,7 @@ function renderCarrinho() {
         const p = Fomito.produto(item.id);
         return `
           <div class="item">
-            ${Fomito.foto(p, 52)}
+            ${Fomito.foto(Fomito.comFotoDoTamanho(p, item.tam), 52)}
             <div class="item__info">
               <div class="forte">${escA(Fomito.nomeComTamanho(p, item.tam))}</div>
               ${item.escolha ? `<div class="item__obs item__incluso">Com ${escA(Fomito.produto(item.escolha).nome)}</div>` : ""}

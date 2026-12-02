@@ -73,6 +73,12 @@ Fomito.precoVitrine = (prod) => {
   if (new Set(precos).size > 1) return `<span class="a-partir">a partir de</span> ${Fomito.moeda(Math.min(...precos))}`;
   return Fomito.moeda(precos.length ? precos[0] : prod.preco);
 };
+/** O produto com a foto do tamanho escolhido na frente (sacola, itens do pedido) */
+Fomito.comFotoDoTamanho = (prod, tam) => {
+  const nome = String(Fomito.tamanhoDo(prod, tam)?.nome || "").toLowerCase();
+  const i = nome ? (prod.fotos || []).findIndex((f) => String(f?.legenda || "").toLowerCase().split(" · ").includes(nome)) : -1;
+  return i > 0 ? { ...prod, fotos: [prod.fotos[i], ...prod.fotos.filter((_, j) => j !== i)] } : prod;
+};
 /** "300 ml · 900 ml · 1 litro" (para a lista do cardápio) */
 Fomito.textoTamanhos = (prod) => Fomito.tamanhosDo(prod).map((t) => Fomito.nomeTamanho(t).replace(/ /g, "\u00a0")).join(" · "); // "Garrafa 600 ml" não quebra no meio
 

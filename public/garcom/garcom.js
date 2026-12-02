@@ -381,7 +381,7 @@ function abrirLancamento(mesa) {
               const p = Fomito.produto(l.id);
               return `
               <div class="lancar__item" data-item="${j}">
-                ${Fomito.foto(p, 40)}
+                ${Fomito.foto(Fomito.comFotoDoTamanho(p, l.tam), 40)}
                 <div style="flex:1;min-width:0">
                   <span class="forte">${esc(Fomito.nomeComTamanho(p, l.tam))}</span> <span class="pequeno suave num">${moeda(P.preco(l))}</span>
                   ${Fomito.ajustesItemHtml(l)}
