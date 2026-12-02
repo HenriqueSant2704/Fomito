@@ -375,6 +375,17 @@ button, a, label, select, input, textarea, [data-ir], [data-produto] { touch-act
   mask-image: linear-gradient(to right, transparent, #000 44px, #000 calc(100% - 44px), transparent);
 }
 
+/* Computador com mouse: a fileira cortada mostra uma barrinha de rolagem fina embaixo
+   (além da roda do mouse e do arrastar, ver utils.js). No celular continua sem barra. */
+@media (hover: hover) and (pointer: fine) {
+  .rola-x:is(.filtros, .abas, .filtros-forma, .categorias) { scrollbar-width: thin; scrollbar-color: var(--roxo-medio) transparent; cursor: grab; }
+  .rola-x:is(.filtros, .abas, .filtros-forma, .categorias)::-webkit-scrollbar { display: block; height: 6px; }
+  .rola-x:is(.filtros, .abas, .filtros-forma, .categorias)::-webkit-scrollbar-thumb { background: var(--roxo-medio); border-radius: 99px; }
+  .rola-x:is(.filtros, .abas, .filtros-forma, .categorias)::-webkit-scrollbar-track { background: transparent; }
+  .rola-x.arrastando { cursor: grabbing; user-select: none; }
+  .rola-x.arrastando * { cursor: grabbing; }
+}
+
 /* ---------- Caixa de escolha (no lugar do <select>; ver js/selecao.js) ---------- */
 .sel__nativa {
   position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important;
@@ -528,12 +539,26 @@ button, a, label, select, input, textarea, [data-ir], [data-produto] { touch-act
 .ingrediente-p--fixo { cursor: default; color: var(--texto-suave); }
 .ingrediente-p--fixo:hover { border-color: var(--borda); }
 .personalizar__adicionais { display: flex; flex-direction: column; }
-.personalizar__inclusos { display: flex; flex-direction: column; }
+.personalizar__inclusos, .personalizar__tamanhos { display: flex; flex-direction: column; }
 .personalizar__obrigatorio { margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--laranja-escuro); background: var(--laranja-claro); }
 .adicional-p { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--borda); cursor: pointer; font-size: 14px; }
 .adicional-p:last-child { border-bottom: 0; }
 .adicional-p input { width: 18px; height: 18px; accent-color: var(--roxo); flex: none; }
 .adicional-p span:nth-child(2) { flex: 1; }
+/* Adicional com quantidade (02/12): "Ovo  + R$ 2,00  [− 2 +]". Com 0 aparece só o "+"; escolhido fica roxo.
+   Vale para o cardápio do cliente (.adicional) e para o Personalizar do painel/garçom (.adicional-p). */
+.adicional-qtd { cursor: default; }
+.adicional-qtd .adicional-qtd__texto { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; cursor: pointer; }
+.adicional-qtd .adicional-qtd__preco { flex: none; font-size: .9em; }
+.adicional-qtd__botoes { flex: none; overflow: hidden; }
+.adicional-qtd__botoes button:disabled { opacity: .35; cursor: not-allowed; }
+.adicional-qtd:not(.adicional-qtd--tem) [data-adicional-passo="-1"],
+.adicional-qtd:not(.adicional-qtd--tem) .adicional-qtd__n { display: none; }
+.adicional-qtd:not(.adicional-qtd--tem) .adicional-qtd__botoes { border-color: var(--roxo); border-radius: 999px; }
+.adicional-qtd--tem .adicional-qtd__nome { font-weight: 600; color: var(--roxo); }
+.adicional-qtd--tem .adicional-qtd__preco { color: var(--roxo); }
+.adicional-qtd--tem .adicional-qtd__botoes { border-color: var(--roxo); background: var(--roxo-claro, var(--superficie-2)); }
+.ajuste .ajuste__qtd { display: inline; font-weight: 700; color: var(--texto); }
 .personalizar__entendi { margin-top: 2px; color: var(--texto-suave); }
 .personalizar__entendi b { color: var(--vermelho-escuro); font-weight: 600; }
 /* Botões "Voltar" e "Adicionar" sempre à vista, mesmo com muitos adicionais (a janela rola por baixo) */
@@ -583,3 +608,6 @@ button, a, label, select, input, textarea, [data-ir], [data-produto] { touch-act
   .sobreposicao .entrada__folha { justify-content: center; }
 }
 @keyframes entrarTela { from { transform: translateX(28px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* "a partir de R$ 8,00": produto com tamanhos de preços diferentes */
+.a-partir { font-size: .78em; font-weight: 500; color: var(--texto-suave); margin-right: 2px; }

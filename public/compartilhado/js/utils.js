@@ -60,7 +60,7 @@ Fomito.foto = (produto, tamanho = 56) =>
 
 /* Soma o total de uma lista de itens [{id, qtd}] */
 Fomito.totalItens = (itens) =>
-  itens.reduce((soma, item) => soma + Fomito.produto(item.id).preco * item.qtd, 0);
+  itens.reduce((soma, item) => soma + Fomito.precoBase(Fomito.produto(item.id), item.tam) * item.qtd, 0);
 
 /* ---------- Janelas no estilo do sistema (no lugar de prompt, alert e confirm) ----------
    Fomito.dialogo({ titulo, texto, topo, campos: [{ id, rotulo, valor, tipo, placeholder, obrigatorio, ajuda }],
@@ -186,6 +186,59 @@ Fomito.linkMapa = (loja) => {
   if (document.body) iniciar(); else document.addEventListener("DOMContentLoaded", iniciar);
 })();
 
+/* Fileiras que deslizam para o lado, no COMPUTADOR (só mouse): sem isto não dava para ver
+   as categorias escondidas à direita (pedido do Miguel, 01/12).
+     • roda do mouse em cima da fileira → rola para o lado (no fim dela, volta a rolar a página);
+     • clicar e arrastar → rola para o lado (o clique do arrasto não aperta o botão embaixo);
+     • a barrinha de rolagem fica à vista (base.css, "Computador com mouse"). */
+(() => {
+  const SEL = ".filtros, .abas, .filtros-forma, .categorias, .miniaturas, .destaques__trilho";
+  const fileira = (alvo) => {
+    const el = alvo?.closest?.(SEL);
+    return el && el.scrollWidth - el.clientWidth > 2 ? el : null;
+  };
+
+  document.addEventListener("wheel", (e) => {
+    if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; // zoom, ou touchpad já rolando para o lado
+    const el = fileira(e.target);
+    if (!el) return;
+    const max = el.scrollWidth - el.clientWidth;
+    const passo = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY; // roda "por linhas" (Firefox)
+    if ((passo < 0 && el.scrollLeft <= 0) || (passo > 0 && el.scrollLeft >= max - 1)) return;
+    e.preventDefault();
+    el.scrollLeft += passo;
+  }, { passive: false });
+
+  let arrasto = null; // { el, x, inicio, moveu }
+  document.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    const el = fileira(e.target);
+    if (el) arrasto = { el, x: e.clientX, inicio: el.scrollLeft, moveu: false };
+  });
+  document.addEventListener("pointermove", (e) => {
+    if (!arrasto) return;
+    const dx = e.clientX - arrasto.x;
+    if (!arrasto.moveu && Math.abs(dx) < 6) return;
+    if (!arrasto.moveu) { arrasto.moveu = true; arrasto.el.classList.add("arrastando"); }
+    arrasto.el.scrollLeft = arrasto.inicio - dx;
+  });
+  const soltar = () => {
+    if (!arrasto) return;
+    const { el, moveu } = arrasto;
+    arrasto = null;
+    el.classList.remove("arrastando");
+    if (!moveu) return;
+    /* Arrastou: o clique que vem em seguida não vale (não troca de categoria sem querer) */
+    const engolir = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+    document.addEventListener("click", engolir, { capture: true, once: true });
+    setTimeout(() => document.removeEventListener("click", engolir, { capture: true }), 0);
+  };
+  document.addEventListener("pointerup", soltar);
+  document.addEventListener("pointercancel", soltar);
+  /* Não deixa o navegador "arrastar" o texto ou a imagem do botão no lugar de rolar */
+  document.addEventListener("dragstart", (e) => { if (fileira(e.target)) e.preventDefault(); });
+})();
+
 /* ---------- Máscaras: telefone e CPF em todos os campos ----------
    Telefone: (00) 00000-0000 (ou (00) 0000-0000 no fixo), no máximo 11 números.
    CPF: 000.000.000-00, no máximo 11 números. O sistema guarda só os números.
@@ -242,7 +295,7 @@ Fomito.linkMapa = (loja) => {
 Fomito.ajustesDoItem = (item) => {
   const [id, , extras = [], obsBruta = "", , , semGuardado] = Array.isArray(item)
     ? item : [item.id, item.qtd, item.extras, item.obs, null, null, item.sem];
-  const adicionais = Fomito.todosAdicionaisDo(Fomito.produto(id)).filter((a) => (extras || []).includes(a.id));
+  const adicionais = Fomito.adicionaisEscolhidos(Fomito.produto(id), extras); // com a quantidade de cada ("2x Ovo")
   let partes = String(obsBruta || "").split(" · ");
   let sem = [];
   const primeira = partes[0].split(", ");
@@ -275,8 +328,52 @@ Fomito.ajustesItemHtml = (item, { completo = false } = {}) => {
     ? `<span class="ajuste__etiqueta">${titulo}</span>` : `<b>${titulo}:</b>`}${linhas.map((l) => `<div class="ajuste__linha">${l}</div>`).join("")}</div>`;
   return `<div class="ajustes${completo ? " ajustes--completo" : ""}">${[
     incluso ? bloco("Incluso", [`<span class="ajuste__sinal">✓</span> ${esc(incluso)}`], "incluso") : "",
-    adicionais.length ? bloco("Adicionais", adicionais.map((a) => `<span class="ajuste__sinal">+</span> ${esc(a.nome)}${completo && a.preco ? ` <span class="ajuste__preco">${Fomito.moeda(a.preco)}</span>` : ""}`), "mais") : "",
+    adicionais.length ? bloco("Adicionais", adicionais.map((a) => `<span class="ajuste__sinal">+</span> ${a.qtd > 1 ? `<b class="ajuste__qtd">${a.qtd}x</b> ` : ""}${esc(a.nome)}${completo && a.preco ? ` <span class="ajuste__preco">${Fomito.moeda(a.preco * a.qtd)}</span>` : ""}`), "mais") : "",
     sem.length ? bloco("Remover", sem.map((x) => `<span class="ajuste__sinal">−</span> ${esc(maiuscula(x))}`), "menos") : "",
     obs ? bloco("Observação", [esc(obs)]) : "",
   ].join("")}</div>`;
+};
+
+/* ---------- Adicional com quantidade (02/12): "Ovo  + R$ 2,00  [− 2 +]" ----------
+   Usado no cardápio do cliente e no Personalizar do painel/garçom. Com 0 aparece só o "+";
+   tocar no nome também coloca 1. Quem chama cuida do clique em [data-adicional-passo]. */
+Fomito.adicionalQtdHtml = (a, qtd = 0, classe = "adicional") => {
+  const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  const max = qtd >= Fomito.MAX_POR_ADICIONAL;
+  return `
+    <div class="${classe} adicional-qtd${qtd ? " adicional-qtd--tem" : ""}" data-adicional="${esc(a.id)}">
+      <span class="adicional-qtd__texto">
+        <span class="adicional-qtd__nome">${esc(a.nome)}</span>
+        <span class="suave num adicional-qtd__preco" data-preco="${a.preco}">${Fomito.precoAdicionalTexto(a.preco, qtd)}</span>
+      </span>
+      <div class="qtd qtd--sm adicional-qtd__botoes" role="group" aria-label="Quantidade de ${esc(a.nome)}">
+        <button type="button" data-adicional-passo="-1" aria-label="Tirar um ${esc(a.nome)}">${Fomito.icone("menos", "ic--sm")}</button>
+        <span class="adicional-qtd__n" aria-live="polite">${qtd}</span>
+        <button type="button" data-adicional-passo="1" aria-label="Mais um ${esc(a.nome)}" ${max ? "disabled" : ""}>${Fomito.icone("mais", "ic--sm")}</button>
+      </div>
+    </div>`;
+};
+/** "+ R$ 4,50" ou, com 2 ou mais, "+ R$ 4,50 cada · R$ 9,00" */
+Fomito.precoAdicionalTexto = (preco, qtd) => (qtd > 1 ? `+ ${Fomito.moeda(preco)} cada · ${Fomito.moeda(preco * qtd)}` : `+ ${Fomito.moeda(preco)}`);
+/** Atualiza as linhas de adicional já desenhadas (sem redesenhar a tela) */
+Fomito.pintarAdicionaisQtd = (raiz, extras) => {
+  const q = Fomito.qtdAdicionais(extras);
+  raiz.querySelectorAll("[data-adicional]").forEach((linha) => {
+    const n = q[linha.dataset.adicional] || 0;
+    linha.classList.toggle("adicional-qtd--tem", n > 0);
+    linha.querySelector(".adicional-qtd__n").textContent = n;
+    const preco = linha.querySelector(".adicional-qtd__preco");
+    preco.textContent = Fomito.precoAdicionalTexto(Number(preco.dataset.preco), n);
+    linha.querySelector('[data-adicional-passo="1"]').disabled = n >= Fomito.MAX_POR_ADICIONAL;
+  });
+};
+/** Clique numa linha de adicional: devolve a nova lista de extras, ou null se o clique não foi ali */
+Fomito.cliqueAdicionalQtd = (e, extras) => {
+  const linha = e.target.closest("[data-adicional]");
+  if (!linha) return null;
+  const id = linha.dataset.adicional;
+  const botao = e.target.closest("[data-adicional-passo]");
+  if (botao) return Fomito.mudarAdicional(extras, id, Number(botao.dataset.adicionalPasso));
+  /* Tocou no nome ou no preço: com 0, coloca 1 (como marcar a caixinha antes) */
+  return Fomito.qtdAdicionais(extras)[id] ? null : Fomito.mudarAdicional(extras, id, 1);
 };

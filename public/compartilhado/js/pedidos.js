@@ -24,8 +24,7 @@ window.Fomito = window.Fomito || {};
   const precoItem = ([id, qtd, extras = [], , preco]) => {
     if (preco != null) return preco * qtd;
     const p = Fomito.produto(id);
-    const adicionais = Fomito.todosAdicionaisDo(p).filter((a) => extras.includes(a.id));
-    return (p.preco + adicionais.reduce((s, a) => s + a.preco, 0)) * qtd;
+    return (p.preco + Fomito.somaAdicionais(p, extras)) * qtd;
   };
   const total = (p) => p.total ?? p.itens.reduce((s, item) => s + precoItem(item), 0) + (p.modo === "entrega" ? Fomito.dados.lanchonete.taxaEntrega : 0);
   const qtdItens = (p) => p.itens.reduce((s, [, qtd]) => s + qtd, 0);
@@ -58,7 +57,12 @@ window.Fomito = window.Fomito || {};
   /** Avança o pedido. No "Cliente retirou" do balcão vai junto o pagamento: { forma, recebido } */
   const avancar = async (num, pagamento) => completar(await Fomito.acao("POST", `/pedidos/${num}/avancar`, pagamento));
 
+  /** Painel: troca os itens (e o pagamento) de um pedido que ainda está em Novos */
+  const editar = async (num, dados) => completar(await Fomito.acao("POST", `/pedidos/${num}/editar`, dados));
+
   /** Painel: cancela o pedido com o motivo (vai para o cliente no WhatsApp; fica registrado quem cancelou) */
+  /* O cliente pagou antes (ex.: Pix por telefone): { forma, recebido, ajuste, caixa } */
+  const pagarAntes = async (num, pagamento) => completar(await Fomito.acao("POST", `/pedidos/${num}/pagar`, pagamento));
   const cancelar = (num, motivo) => Fomito.acao("POST", `/pedidos/${num}/cancelar`, { motivo });
 
   /** O motoboy sai com um ou mais pedidos prontos */
@@ -80,5 +84,5 @@ window.Fomito = window.Fomito || {};
   };
   const hora = (ts) => (ts ? new Date(ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "-");
 
-  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, avancar, cancelar, sairParaEntrega, concluirEntrega, total, precoItem, qtdItens, textoEndereco, STATUS, hora };
+  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, editar, avancar, pagarAntes, cancelar, sairParaEntrega, concluirEntrega, total, precoItem, qtdItens, textoEndereco, STATUS, hora };
 })();

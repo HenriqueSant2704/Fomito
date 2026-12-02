@@ -372,7 +372,7 @@ function relDescontos(r) {
       <div class="card kpi"><span class="kpi__rotulo">Diferença no período</span><span class="kpi__valor num ${t.aMais - t.descontos < 0 ? "valor-saida" : ""}">${t.aMais - t.descontos < 0 ? "−" : ""} ${moedaC(Math.abs(t.aMais - t.descontos))}</span></div>
     </div>
     <div class="card painel-card">
-      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Vendas cobradas com outro valor <span class="suave" style="font-weight:500">· ${periodoTextoRel(r.periodo)}</span></h3><span class="pequeno suave">O "Cobrar outro valor" do motoboy, do garçom e do balcão, sempre com o motivo.</span></div></div>
+      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Vendas cobradas com outro valor <span class="suave" style="font-weight:500">· ${periodoTextoRel(r.periodo)}</span></h3><span class="pequeno suave">O "Cobrar outro valor" do motoboy, do garçom e do atendente, sempre com o motivo.</span></div></div>
       <div class="tabela-rolagem">
         <table class="tabela rel-tabela">
           <thead><tr><th>Dia</th><th>Venda</th><th>Quem cobrou</th><th>Forma</th><th class="dir">Pedido</th><th class="dir">Cobrado</th><th class="dir">Diferença</th><th>Motivo</th></tr></thead>

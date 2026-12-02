@@ -79,7 +79,7 @@ async function calcularClientes() {
   const diasSumido = loja.obter().config.clientes?.reativacao?.dias || 30;
   const DIA = 86400000;
   const agora = Date.now();
-  const { rows: clientes } = await db.query('SELECT telefone, nome, enderecos, criado_em, convenio, contato FROM clientes ORDER BY nome LIMIT 5000');
+  const { rows: clientes } = await db.query('SELECT telefone, nome, cpf, enderecos, criado_em, convenio, contato FROM clientes ORDER BY nome LIMIT 5000');
   const { rows: peds } = await db.query(
     `SELECT telefone, total, criado_em, dados->'itens' AS itens FROM pedidos
       WHERE telefone IS NOT NULL AND status <> 'cancelado' ORDER BY criado_em`);
@@ -105,7 +105,7 @@ async function calcularClientes() {
       : diasSem >= Math.round(diasSumido * 0.6) || (intervalo && diasSem > intervalo * 2 && lista.length >= 2) ? 'risco'
       : 'ativo';
     return {
-      telefone: c.telefone, nome: c.nome, desde: desde(c.criado_em),
+      telefone: c.telefone, nome: c.nome, cpf: c.cpf || '', desde: desde(c.criado_em),
       convenio: c.convenio ? { ativo: !!c.convenio.ativo, empresa: c.convenio.empresa || '', limite: c.convenio.limite || 0, diaFechamento: c.convenio.diaFechamento || 1 } : null,
       pedidos: lista.length, gasto, ticket: lista.length ? arred(gasto / lista.length) : 0,
       ultimo: quando(ultimoTs), ultimoTs, primeiroTs: primeiro, diasSem, intervalo, ultimos60, favoritos, segmento,

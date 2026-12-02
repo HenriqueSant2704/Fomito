@@ -42,9 +42,10 @@ if (estado.mesaQR) estado.mesa = String(estado.mesaQR);
 const iniciais = (nome) => nome.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
 
 const taxaEntrega = () => (estado.modo === "entrega" ? dados.lanchonete.taxaEntrega : 0);
-/* Preço de uma unidade do item, já com os adicionais escolhidos */
-const adicionaisDe = (item) => Fomito.todosAdicionaisDo(Fomito.produto(item.id)).filter((a) => item.extras?.includes(a.id));
-const precoUnitario = (item) => Fomito.produto(item.id).preco + adicionaisDe(item).reduce((s, a) => s + a.preco, 0);
+/* Preço de uma unidade do item, já com os adicionais escolhidos (cada um vezes a quantidade: 2 ovos = 2 × o preço do ovo) */
+const adicionaisDe = (item) => Fomito.adicionaisEscolhidos(Fomito.produto(item.id), item.extras);
+const textoAdicionais = (item) => adicionaisDe(item).map(Fomito.nomeAdicional).join(", "); // "2x Ovo, Bacon"
+const precoUnitario = (item) => Fomito.precoBase(Fomito.produto(item.id), item.tam) + Fomito.somaAdicionais(Fomito.produto(item.id), item.extras);
 const subtotal = () => estado.carrinho.reduce((s, i) => s + precoUnitario(i) * i.qtd, 0);
 const total = () => subtotal() + taxaEntrega();
 const qtdItens = () => estado.carrinho.reduce((s, i) => s + i.qtd, 0);
@@ -166,7 +167,7 @@ function renderDestaques() {
     <button class="destaque" data-produto="${p.id}">
       <div class="destaque__wrap">${Fomito.foto(p, 168)}<span class="produto__add" aria-hidden="true">${icone("mais", "ic--sm")}</span></div>
       <span class="destaque__nome">${p.nome}</span>
-      <span class="destaque__preco">${moeda(p.preco)}</span>
+      <span class="destaque__preco">${Fomito.precoVitrine(p)}</span>
     </button>`).join("");
 }
 
@@ -207,8 +208,9 @@ function linhaProduto(p) {
       <div class="produto__info">
         ${p.esgotado ? `<span class="tag tag--cinza">Esgotado</span>` : p.destaque ? `<span class="selo">${icone("chama", "ic--sm")}Mais pedido</span>` : ""}
         <span class="produto__nome">${p.nome}</span>
+        ${Fomito.temTamanhos(p) ? `<span class="produto__tamanhos">${escA(Fomito.textoTamanhos(p))}</span>` : ""}
         <span class="produto__desc">${p.desc}</span>
-        <span class="produto__base"><span class="produto__preco">${moeda(p.preco)}</span>${notaMini(p.id)}</span>
+        <span class="produto__base"><span class="produto__preco">${Fomito.precoVitrine(p)}</span>${notaMini(p.id)}</span>
       </div>
       <div class="produto__midia">
         ${Fomito.foto(p, 92)}
@@ -300,7 +302,8 @@ function abrirProduto(id) {
   const p = Fomito.produto(id);
   const extras = Fomito.adicionaisDo(p);
   const opcoesIncluso = Fomito.opcoesEscolha(p); // ex.: a jantinha vem com 1 espeto à escolha
-  const escolha = { qtd: 1, extras: [], sem: [], semObs: [], incluso: null }; // sem: tocou para tirar · semObs: escreveu "sem X" na observação
+  const tamanhos = Fomito.tamanhosDo(p); // ex.: suco 300 ml / 900 ml / 1 litro, cada um com o seu preço
+  const escolha = { qtd: 1, extras: [], sem: [], semObs: [], incluso: null, tam: Fomito.tamanhoDo(p, null)?.id || null }; // sem: tocou para tirar · semObs: escreveu "sem X" na observação
   const fixos = p.fixos || [];
   const podeTirar = p.ingredientes.filter((i) => !fixos.includes(i));
   const tela = $('[data-tela="produto"]');
@@ -335,12 +338,22 @@ function abrirProduto(id) {
       <div class="detalhe__cabeca">
         <span class="rotulo">${dados.categorias.find((c) => c.id === p.cat)?.nome || ""}${p.destaque ? " · Mais pedido" : ""}</span>
         <h1>${p.nome}</h1>
-        <span class="detalhe__preco">${moeda(p.preco)}</span>
+        <span class="detalhe__preco">${Fomito.precoVitrine(p)}</span>
         <p class="suave">${p.desc}</p>
         ${linhaNotaProduto(p.id)}
       </div>
 
-      <div class="detalhe__bloco">
+      ${tamanhos.length ? `
+        <div class="detalhe__bloco" id="blocoTamanho">
+          <h3>${tamanhos.length > 1 ? `Escolha o tamanho <span class="selo-obrigatorio">Obrigatório</span>` : "Tamanho"}</h3>
+          ${tamanhos.length > 1 ? `<p class="pequeno fraco" style="margin:-4px 0 2px">Escolha 1 · cada tamanho tem o seu preço</p>` : ""}
+          <div id="tamanhos">
+            ${tamanhos.map((t) => `
+              <label class="adicional adicional--radio"><input type="radio" name="tamanho" value="${escA(t.id)}" ${escolha.tam === t.id ? "checked" : ""}><span>${escA(Fomito.nomeTamanho(t))}</span><span class="num forte">${moeda(t.preco)}</span></label>`).join("")}
+          </div>
+        </div>` : ""}
+
+      <div class="detalhe__bloco" ${p.ingredientes.length ? "" : "hidden"}>
         <h3>O que vem</h3>
         ${podeTirar.length ? `<p class="pequeno fraco" style="margin:-4px 0 2px">Toque no ingrediente que deseja remover <span class="fraco">(opcional)</span></p>` : ""}
         <div class="ingredientes" id="ingredientes">${p.ingredientes.map((i) => fixos.includes(i)
@@ -351,7 +364,7 @@ function abrirProduto(id) {
       ${opcoesIncluso.length ? `
         <div class="detalhe__bloco" id="blocoIncluso">
           <h3>${escA(p.escolha.titulo)} <span class="selo-obrigatorio">Obrigatório</span></h3>
-          <p class="pequeno fraco" style="margin:-4px 0 2px">Escolha 1 · já está no preço</p>
+          <p class="pequeno fraco" style="margin:-4px 0 2px">Escolha 1 · já está no preço, sem pagar a mais</p>
           <div id="incluso">
             ${opcoesIncluso.map((o) => `
               <label class="adicional adicional--radio"><input type="radio" name="incluso" value="${o.id}"><span>${escA(o.nome)}</span><span class="suave pequeno">incluso</span></label>`).join("")}
@@ -361,9 +374,9 @@ function abrirProduto(id) {
       ${extras.length ? `
         <div class="detalhe__bloco">
           <h3>${opcoesIncluso.length ? "Quer mais? Adicione" : "Turbine seu pedido"} <span class="pequeno fraco" style="font-weight:400">Opcional</span></h3>
+          <p class="pequeno fraco" style="margin:-4px 0 2px">Use o + para escolher quantos quer de cada</p>
           <div id="adicionais">
-            ${extras.map((a) => `
-              <label class="adicional"><input type="checkbox" value="${a.id}"><span>${a.nome}</span><span class="suave num">+ ${moeda(a.preco)}</span></label>`).join("")}
+            ${extras.map((a) => Fomito.adicionalQtdHtml(a, 0)).join("")}
           </div>
         </div>` : ""}
 
@@ -385,7 +398,7 @@ function abrirProduto(id) {
 
   const atualizarPreco = () => {
     $("#qtdProduto", tela).textContent = escolha.qtd;
-    $("#precoProduto", tela).textContent = moeda(precoUnitario({ id, extras: escolha.extras }) * escolha.qtd);
+    $("#precoProduto", tela).textContent = (tamanhos.length && !escolha.tam ? "" : moeda(precoUnitario({ id, extras: escolha.extras, tam: escolha.tam }) * escolha.qtd)); // sem o tamanho ainda não tem preço
   };
   atualizarPreco();
 
@@ -434,15 +447,35 @@ function abrirProduto(id) {
     aviso.innerHTML = escolha.semObs.length ? `Entendemos: <b>sem ${escolha.semObs.join(", ").toLowerCase()}</b>` : "";
     pintarIngredientes();
   });
+  $("#tamanhos", tela)?.addEventListener("change", (e) => {
+    escolha.tam = e.target.value;
+    $("#blocoTamanho", tela).classList.remove("detalhe__bloco--falta");
+    atualizarPreco();
+    /* A galeria vai para a foto daquele tamanho (as fotos têm o nome do tamanho na legenda) */
+    const nome = String(Fomito.tamanhoDo(p, escolha.tam)?.nome || "").toLowerCase();
+    const i = p.fotos.findIndex((f) => String(f?.legenda || "").toLowerCase().split(" · ").includes(nome));
+    const galeria = $("#galeria", tela);
+    if (i >= 0 && galeria) galeria.scrollTo({ left: i * galeria.clientWidth, behavior: semMovimento ? "auto" : "smooth" });
+  });
   $("#incluso", tela)?.addEventListener("change", (e) => {
     escolha.incluso = Number(e.target.value);
     $("#blocoIncluso", tela).classList.remove("detalhe__bloco--falta");
   });
-  $("#adicionais", tela)?.addEventListener("change", () => {
-    escolha.extras = $$("#adicionais input:checked", tela).map((c) => c.value);
+  /* Quantidade de cada adicional: − / + (ex.: 2 ovos). O preço soma cada unidade. */
+  $("#adicionais", tela)?.addEventListener("click", (e) => {
+    const nova = Fomito.cliqueAdicionalQtd(e, escolha.extras);
+    if (!nova) return;
+    escolha.extras = nova;
+    Fomito.pintarAdicionaisQtd($("#adicionais", tela), escolha.extras);
     atualizarPreco();
   });
   $("#adicionar", tela).addEventListener("click", () => {
+    if (tamanhos.length && !escolha.tam) {
+      const bloco = $("#blocoTamanho", tela);
+      bloco.classList.add("detalhe__bloco--falta");
+      bloco.scrollIntoView({ behavior: "smooth", block: "center" });
+      return toast("Escolha o tamanho", "info");
+    }
     if (opcoesIncluso.length && !escolha.incluso) {
       const bloco = $("#blocoIncluso", tela);
       bloco.classList.add("detalhe__bloco--falta");
@@ -450,7 +483,7 @@ function abrirProduto(id) {
       return toast(p.escolha.titulo, "info");
     }
     const origem = $("#adicionar", tela).getBoundingClientRect();
-    adicionarASacola(id, escolha.qtd, $("#obs", tela).value.trim(), escolha.extras, [...new Set([...escolha.sem, ...escolha.semObs])], escolha.incluso);
+    adicionarASacola(id, escolha.qtd, $("#obs", tela).value.trim(), escolha.extras, [...new Set([...escolha.sem, ...escolha.semObs])], escolha.incluso, escolha.tam);
     irPara("cardapio");
     voarParaSacola(p, origem);
   });
@@ -486,14 +519,14 @@ function voarParaSacola(produto, origem) {
   });
 }
 
-function adicionarASacola(id, qtd, obs = "", extras = [], sem = [], incluso = null) {
-  const chave = (i) => `${i.id}|${i.obs}|${[...(i.extras || [])].sort()}|${[...(i.sem || [])].sort()}|${i.escolha || ""}`;
-  const novo = { id, qtd, obs, extras, sem, ...(incluso ? { escolha: incluso } : {}) };
+function adicionarASacola(id, qtd, obs = "", extras = [], sem = [], incluso = null, tam = null) {
+  const chave = (i) => `${i.id}|${i.obs}|${[...(i.extras || [])].sort()}|${[...(i.sem || [])].sort()}|${i.escolha || ""}|${i.tam || ""}`;
+  const novo = { id, qtd, obs, extras, sem, ...(incluso ? { escolha: incluso } : {}), ...(tam ? { tam } : {}) };
   const existente = estado.carrinho.find((i) => chave(i) === chave(novo));
   if (existente) existente.qtd += qtd;
   else estado.carrinho.push(novo);
   atualizarBarraSacola();
-  toast(`${Fomito.produto(id).nome} adicionado à sacola`, "sacola");
+  toast(`${Fomito.nomeComTamanho(Fomito.produto(id), tam)} adicionado à sacola`, "sacola");
 }
 
 /* ---------- 5. SACOLA ---------- */
@@ -513,11 +546,11 @@ function renderCarrinho() {
         const p = Fomito.produto(item.id);
         return `
           <div class="item">
-            ${Fomito.foto(p, 52)}
+            ${Fomito.foto(Fomito.comFotoDoTamanho(p, item.tam), 52)}
             <div class="item__info">
-              <div class="forte">${p.nome}</div>
+              <div class="forte">${escA(Fomito.nomeComTamanho(p, item.tam))}</div>
               ${item.escolha ? `<div class="item__obs item__incluso">Com ${escA(Fomito.produto(item.escolha).nome)}</div>` : ""}
-              ${adicionaisDe(item).length ? `<div class="item__obs">+ ${adicionaisDe(item).map((a) => a.nome).join(", ")}</div>` : ""}
+              ${adicionaisDe(item).length ? `<div class="item__obs">+ ${escA(textoAdicionais(item))}</div>` : ""}
               ${item.sem?.length ? `<div class="item__obs item__sem">Sem ${item.sem.join(", ").toLowerCase()}</div>` : ""}
               ${item.obs ? `<div class="item__obs">${comandas.esc(item.obs)}</div>` : ""}
               <div class="preco pequeno">${moeda(precoUnitario(item) * item.qtd)}</div>
@@ -584,7 +617,7 @@ function blocoRecebimento() {
   if (estado.modo === "retirada") return `
     <div class="bloco recebimento">
       <span class="recebimento__icone">${icone("loja")}</span>
-      <div class="pilha" style="gap:1px;flex:1;min-width:0"><span class="rotulo">Retirar no balcão</span><span class="forte">${comandas.esc(estado.cliente.nome)}</span><span class="pequeno suave">${clientes.formatarTelefone(estado.cliente.telefone)}</span></div>
+      <div class="pilha" style="gap:1px;flex:1;min-width:0"><span class="rotulo">Retirada</span><span class="forte">${comandas.esc(estado.cliente.nome)}</span><span class="pequeno suave">${clientes.formatarTelefone(estado.cliente.telefone)}</span></div>
       <button class="link" data-voltar-etapa>Alterar</button>
     </div>`;
   const c = estado.cliente;
@@ -637,7 +670,7 @@ function renderCheckout() {
       ${blocoPagamento()}
       <div class="bloco">
         <h3 class="bloco__titulo">${icone("pedidos")} Resumo</h3>
-        ${estado.carrinho.map((i) => `<div class="entre pequeno"><span>${i.qtd}× ${Fomito.produto(i.id).nome}</span><span class="num">${moeda(precoUnitario(i) * i.qtd)}</span></div>`).join("")}
+        ${estado.carrinho.map((i) => `<div class="entre pequeno"><span>${i.qtd}× ${escA(Fomito.nomeComTamanho(Fomito.produto(i.id), i.tam))}</span><span class="num">${moeda(precoUnitario(i) * i.qtd)}</span></div>`).join("")}
       </div>`;
     renderRodapeCheckout();
     ligarEventosTroco();
@@ -658,7 +691,7 @@ function renderCheckout() {
         </button>
         <button class="modo-card ${retirada ? "ativo" : ""}" data-modo="retirada">
           <span class="modo-card__icone">${icone("loja")}</span>
-          <b>Retirar no balcão</b><span>Sem taxa de entrega</span>
+          <b>Retirada</b><span>Sem taxa de entrega</span>
         </button>
         <button class="modo-card ${estado.modo === "local" ? "ativo" : ""}" data-modo="local">
           <span class="modo-card__icone">${icone("local")}</span>
@@ -670,7 +703,7 @@ function renderCheckout() {
     ${estado.modo === "local" ? `
       <div class="bloco">
         <h3 class="bloco__titulo">${icone("pedidos")} Resumo</h3>
-        ${estado.carrinho.map((i) => `<div class="entre pequeno"><span>${i.qtd}× ${Fomito.produto(i.id).nome}</span><span class="num">${moeda(precoUnitario(i) * i.qtd)}</span></div>`).join("")}
+        ${estado.carrinho.map((i) => `<div class="entre pequeno"><span>${i.qtd}× ${escA(Fomito.nomeComTamanho(Fomito.produto(i.id), i.tam))}</span><span class="num">${moeda(precoUnitario(i) * i.qtd)}</span></div>`).join("")}
       </div>` : ""}`;
   renderRodapeCheckout();
 }
@@ -773,14 +806,14 @@ function mostrarErro(texto) {
 }
 
 /* --- Pagamento na entrega --- */
-/* --- Retirar no balcão: quem entrou com o celular (avisamos quando ficar pronto) --- */
+/* --- Retirada: quem entrou com o celular (avisamos quando ficar pronto) --- */
 function blocoRetirada() {
   if (!estado.cliente) return blocoEntrar("Para retirar, precisamos saber quem é você. É só o celular e o nome: avisamos no WhatsApp quando ficar pronto.");
   return `
     <div class="bloco">
-      <h3 class="bloco__titulo">${icone("loja")} Retirada no balcão</h3>
+      <h3 class="bloco__titulo">${icone("loja")} Retirada</h3>
       ${cartaoQuemEsta()}
-      <div class="aviso">${icone("info", "ic--sm")}<span>Retire em <b>${dados.lanchonete.endereco || "nosso balcão"}</b>. Avisamos quando o pedido ficar pronto.</span></div>
+      <div class="aviso">${icone("info", "ic--sm")}<span>Retire em <b>${dados.lanchonete.endereco || "nossa loja"}</b>. Avisamos quando o pedido ficar pronto.</span></div>
     </div>`;
 }
 
@@ -1178,7 +1211,7 @@ let minhaEntrega = recuperar(CHAVE_ENTREGA, null); // número do pedido de entre
 
 async function confirmarPedido() {
   if (estado.modo === "local") return enviarParaComanda();
-  const itens = estado.carrinho.map((i) => [i.id, i.qtd, i.extras || [], i.obs || "", i.sem || [], i.escolha || null]);
+  const itens = estado.carrinho.map((i) => [i.id, i.qtd, i.extras || [], i.obs || "", i.sem || [], i.escolha || null, i.tam || null]);
   const pagamento = { pag: estado.pagamento, troco: estado.pagamento === "dinheiro" && !estado.semTroco ? valorTroco() : null, ...(estado.pagamento === "convenio" ? { cpf: estado.cpfConvenio } : {}) };
   /* Nome, celular e endereço saem da conta do cliente no servidor: aqui vai só QUAL endereço */
   const corpo = estado.modo === "retirada" ? { modo: "retirada", itens, ...pagamento } : { modo: "entrega", enderecoId: estado.enderecoId, itens, ...pagamento };
@@ -1271,7 +1304,7 @@ function telaComanda(c) {
         return `
           <div class="rodada">
             <div class="entre"><span class="forte">${i + 1}º pedido <span class="pequeno fraco">· ${comandas.hora(r.hora)} · ${r.por === "qr" ? comandas.esc(r.nome || "pelo QR") : "pelo garçom"}</span></span><span class="tag tag--${st.cor}">${st.nome}</span></div>
-            ${r.itens.map((it) => `<div class="entre pequeno"><span>${it.qtd}× ${it.nome || Fomito.produto(it.id).nome}${adicionaisDe(it).length ? ` <span class="fraco">+ ${adicionaisDe(it).map((a) => a.nome).join(", ")}</span>` : ""}${it.obs ? `<br><span class="fraco">${comandas.esc(it.obs)}</span>` : ""}</span><span class="num">${moeda(comandas.precoItem(it))}</span></div>`).join("")}
+            ${r.itens.map((it) => `<div class="entre pequeno"><span>${it.qtd}× ${it.nome || Fomito.produto(it.id).nome}${adicionaisDe(it).length ? ` <span class="fraco">+ ${escA(textoAdicionais(it))}</span>` : ""}${it.obs ? `<br><span class="fraco">${comandas.esc(it.obs)}</span>` : ""}</span><span class="num">${moeda(comandas.precoItem(it))}</span></div>`).join("")}
           </div>`;
       }).join("")}
       <div class="entre resumo__total"><span class="forte">Total da comanda</span><span class="preco">${moeda(comandas.total(c))}</span></div>
@@ -1311,13 +1344,13 @@ function telaEntrega(pedido) {
       <span class="rotulo">Pedido #${pedido.num} · ${pedido.modo === "local" ? "Retirada" : "Entrega"}</span>
       <h3 class="status__titulo" style="font-family:var(--fonte-marca);font-weight:800">Pedido cancelado</h3>
       ${motivoDoCancelamento(pedido)}
-      <span class="suave">Nada foi cobrado. Se tiver dúvida, fale com a loja${dados.lanchonete.telefone ? ` pelo ${dados.lanchonete.telefone}` : ""}.</span>
+      <span class="suave">${pedido.pagoAntes ? "Você já tinha pago: a loja vai devolver o valor." : "Nada foi cobrado."} Se tiver dúvida, fale com a loja${dados.lanchonete.telefone ? ` pelo ${dados.lanchonete.telefone}` : ""}.</span>
     </div>`;
   if (pedido.modo === "local") return telaRetirada(pedido);
   const passo = etapaDoStatus[pedido.status];
   const atual = etapas[passo];
   const forma = Fomito.formaPag(pedido.pag);
-  const pagamento = `Pagamento na entrega: <b>${forma?.nome}</b>${pedido.pag === "dinheiro" ? (pedido.troco ? `, troco para ${moeda(pedido.troco)} (o entregador leva ${moeda(pedido.troco - pedido.total)})` : ", sem troco") : ""}.`;
+  const pagamento = pedido.pagoAntes ? textoPagoAntes(pedido, "entrega") : `Pagamento na entrega: <b>${forma?.nome}</b>${pedido.pag === "dinheiro" ? (pedido.troco ? `, troco para ${moeda(pedido.troco)} (o entregador leva ${moeda(pedido.troco - pedido.total)})` : ", sem troco") : ""}.`;
   const sub = {
     novo: atual.sub,
     preparo: atual.sub,
@@ -1348,15 +1381,22 @@ function telaEntrega(pedido) {
       <div class="entre resumo__total"><span class="forte">Total</span><span class="preco">${moeda(pedido.total)}</span></div>
     </div>
     <div class="aviso">${icone("pin", "ic--sm")}<span>Entregar para <b>${pedido.cliente}</b> em ${pedido.endereco}</span></div>
-    <div class="aviso">${icone(forma?.icone || "dinheiro", "ic--sm")}<span>${pagamento}</span></div>`;
+    <div class="aviso ${pedido.pagoAntes ? "aviso--pago" : ""}">${icone(pedido.pagoAntes ? "check" : forma?.icone || "dinheiro", "ic--sm")}<span>${pagamento}</span></div>`;
 }
 
-/* Pedido para retirar no balcão: recebido → em preparo → pronto para retirar → retirado */
+/* Pago antes (ex.: pagou o Pix por telefone): o entregador ou a loja não cobram de novo */
+function textoPagoAntes(pedido, tipo) {
+  const f = Fomito.formaPag(pedido.pagoCom);
+  const valor = pedido.ajusteValor?.cobrado ?? pedido.total;
+  return `<b>Pagamento recebido</b>: ${moeda(valor)} no ${(f?.nome || pedido.pagoCom || "").toLowerCase().replace(/^pix$/, "Pix")}. ${tipo === "entrega" ? "O entregador não vai cobrar nada." : "Na retirada, você não paga de novo."}`;
+}
+
+/* Pedido para retirar na loja: recebido → em preparo → pronto para retirar → retirado */
 function telaRetirada(pedido) {
   const passos = [
     { icone: "recebido", titulo: "Pedido recebido", sub: SUB_RECEBIDO },
     { icone: "chama", titulo: "Em preparo", sub: "Seu pedido está sendo preparado" },
-    { icone: "sino", titulo: "Pronto para retirar", sub: "Pode vir buscar no balcão" },
+    { icone: "sino", titulo: "Pronto para retirar", sub: "Pode vir buscar na loja" },
     { icone: "check", titulo: "Retirado", sub: "Bom apetite!" },
   ];
   const passo = { novo: 0, preparo: 1, pronto: 2, concluido: 3 }[pedido.status] ?? 0;
@@ -1364,7 +1404,7 @@ function telaRetirada(pedido) {
   const forma = Fomito.formaPag(pedido.pag);
   return `
     <div class="status">
-      <span class="rotulo">Pedido #${pedido.num} · Retirada no balcão</span>
+      <span class="rotulo">Pedido #${pedido.num} · Retirada</span>
       <h3 class="status__titulo" style="font-family:var(--fonte-marca);font-weight:800">${passos[passo].titulo}</h3>
       <span class="suave">${passos[passo].sub}</span>
       <div class="status__progresso" style="grid-template-columns:repeat(${passos.length},1fr)">
@@ -1384,12 +1424,12 @@ function telaRetirada(pedido) {
       ${pedido.itens.map((item) => `<div class="entre pequeno"><span>${item[1]}× ${item[5] || Fomito.produto(item[0]).nome}${item[3] ? `<br><span class="fraco">${comandas.esc(item[3])}</span>` : ""}</span><span class="num">${moeda(Fomito.pedidos.precoItem(item))}</span></div>`).join("")}
       <div class="entre resumo__total"><span class="forte">Total</span><span class="preco">${moeda(pedido.total)}</span></div>
     </div>
-    <div class="aviso">${icone("loja", "ic--sm")}<span>Retirar em <b>${dados.lanchonete.endereco || "nosso balcão"}</b> em nome de <b>${pedido.cliente}</b>.</span></div>
-    ${forma ? `<div class="aviso">${icone(forma.icone, "ic--sm")}<span>Pagamento na retirada: <b>${forma.nome}</b>${pedido.pag === "dinheiro" && pedido.troco ? `, troco para ${moeda(pedido.troco)}` : ""}.</span></div>` : ""}`;
+    <div class="aviso">${icone("loja", "ic--sm")}<span>Retirar em <b>${dados.lanchonete.endereco || "nossa loja"}</b> em nome de <b>${pedido.cliente}</b>.</span></div>
+    ${pedido.pagoAntes ? `<div class="aviso aviso--pago">${icone("check", "ic--sm")}<span>${textoPagoAntes(pedido, "retirada")}</span></div>` : forma ? `<div class="aviso">${icone(forma.icone, "ic--sm")}<span>Pagamento na retirada: <b>${forma.nome}</b>${pedido.pag === "dinheiro" && pedido.troco ? `, troco para ${moeda(pedido.troco)}` : ""}.</span></div>` : ""}`;
 }
 
 const dataHora = (ts) => new Date(ts).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) + " às " + comandas.hora(ts);
-const TITULO_TIPO = { entrega: "Entrega", retirada: "Retirada no balcão", comanda: "Comanda" };
+const TITULO_TIPO = { entrega: "Entrega", retirada: "Retirada", comanda: "Comanda" };
 const ICONE_TIPO = { entrega: "entrega", retirada: "loja", comanda: "mesa" };
 
 function listaAnteriores(lista) {
@@ -1428,7 +1468,7 @@ function abrirDetalhePedido(chave) {
       ${extras.length ? `<span class="pequeno suave">+ ${extras.join(", ")}</span>` : ""}
       ${obs ? `<span class="pequeno detalhe-item__obs">${comandas.esc(obs)}</span>` : ""}
     </div>`;
-  const nomesExtras = (id, ids = []) => Fomito.todosAdicionaisDo(Fomito.produto(id)).filter((a) => ids.includes(a.id)).map((a) => a.nome);
+  const nomesExtras = (id, ids = []) => Fomito.adicionaisEscolhidos(Fomito.produto(id), ids).map(Fomito.nomeAdicional); // "2x Ovo"
   let corpo;
   if (p) {
     const retirada = p.modo === "local";
@@ -1451,11 +1491,11 @@ function abrirDetalhePedido(chave) {
         </div>
       </div>
       <div class="detalhe-bloco"><span class="rotulo">Pagamento</span>
-        <span>${p.status === "cancelado" ? "Pedido cancelado: nada foi cobrado." : pago}</span>
-        ${p.status === "cancelado" ? "" : `<span class="pequeno suave">Valor pago: <b>${moeda(p.total)}</b>${retirada ? " na retirada" : " na entrega"}</span>`}
+        <span>${p.status === "cancelado" ? (p.pagoAntes ? "Pedido cancelado: a loja devolve o valor que você pagou." : "Pedido cancelado: nada foi cobrado.") : pago}</span>
+        ${p.status === "cancelado" ? "" : `<span class="pequeno suave">Valor pago: <b>${moeda(p.ajusteValor?.cobrado ?? p.total)}</b>${p.pagoAntes ? (retirada ? " antes da retirada" : " antes da entrega") : retirada ? " na retirada" : " na entrega"}</span>`}
       </div>
       <div class="detalhe-bloco"><span class="rotulo">${retirada ? "Retirada" : "Entrega"}</span>
-        <span class="pequeno">${retirada ? `No balcão, em nome de ${p.cliente}` : `${p.cliente} · ${p.endereco}`}</span>
+        <span class="pequeno">${retirada ? `Retirada em nome de ${p.cliente}` : `${p.cliente} · ${p.endereco}`}</span>
         ${!retirada && p.motoboy && p.entregueEm ? `<span class="pequeno suave">Entregue por ${p.motoboy.split(" ")[0]} às ${comandas.hora(p.entregueEm)}</span>` : ""}
       </div>
       ${blocoAvaliacao(`p${p.num}`)}`;
@@ -2115,7 +2155,7 @@ document.addEventListener("fomito:avaliacoes", () => {
 Fomito.avaliacoes.carregar();
 setInterval(() => Fomito.avaliacoes.carregar(), 2 * 60 * 1000);
 
-/* O que dá para avaliar (ajuste 81): pedidos de entrega/balcão e comandas da mesa pagas, só com a conta aberta.
+/* O que dá para avaliar (ajuste 81): pedidos de entrega/retirada e comandas da mesa pagas, só com a conta aberta.
    Cada um vira { chave: "p1016" | "c2009", fim, avaliacao, produtos: [[id, nome]], ... } */
 function avaliavel(chave) {
   if (!estado.cliente) return null;

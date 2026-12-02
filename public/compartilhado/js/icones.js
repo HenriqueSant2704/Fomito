@@ -18,6 +18,7 @@ Fomito.icones = {
   busca:      '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
   voltar:     '<path d="M19 12H5M11 18l-6-6 6-6"/>',
   seta:       '<path d="m9 6 6 6-6 6"/>',
+  esquerda:   '<path d="m15 6-6 6 6 6"/>',
   cima:       '<path d="m6 15 6-6 6 6"/>',
   baixo:      '<path d="m6 9 6 6 6-6"/>',
   telefone:   '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
@@ -84,6 +85,8 @@ Fomito.icones = {
   saudavel:   '<path d="M3 12h18a9 7 0 0 1-18 0z"/><path d="M8.5 12c-.9-2.6.6-4.9 3-6 .2 2.2-.3 4.2-1.8 6"/><path d="M13 12c.2-2.4 2-4.3 4.5-4.5-.1 1.9-1 3.4-2.6 4.5"/>',
   frango:     '<path d="M14.5 3.5a5.5 5.5 0 1 1-4.1 9.2l-3.7 3.7"/><path d="M14.5 3.5a5.5 5.5 0 0 0-4.1 9.2"/><circle cx="5.4" cy="18.6" r="1.9"/>',
   carnes:     '<path d="M14 4c4 0 7 2.6 7 6.5 0 3-1.8 5-4.5 5.6-2.2.5-3.2 1.4-4.4 3-1.4 1.9-4.8 2-6.6.4S3.2 14.6 4.5 12.6C6.2 9.8 8 4 14 4z"/><circle cx="15" cy="10" r="2"/>',
+  /* espeto: palito na diagonal com carne, cebola e carne (categoria Espetos) */
+  espeto:     '<path d="M4.26 19.74 7.65 16.35"/><path d="M10.91 13.09 11.97 12.03"/><path d="M14.37 9.63 15.43 8.57"/><path d="M18.69 5.31 21.16 2.84"/><rect x="6.98" y="10.12" width="4.6" height="9.2" rx="1.2" transform="rotate(-45 9.28 14.72)"/><rect x="11.47" y="7.43" width="3.4" height="6.8" rx="1.2" transform="rotate(-45 13.17 10.83)"/><rect x="14.76" y="2.34" width="4.6" height="9.2" rx="1.2" transform="rotate(-45 17.06 6.94)"/><circle cx="3.2" cy="20.8" r="1.5"/>',
   peixe:      '<path d="M2.5 12c3-4 7-5.6 11-4.6 2 .5 3.6 2.1 4.6 4.6-1 2.5-2.6 4.1-4.6 4.6-4 1-8-.6-11-4.6z"/><path d="M18.1 12 21.5 8.8v6.4z"/><circle cx="13.5" cy="11" r=".7"/>',
   drinks:     '<path d="M4 4h16l-8 9z"/><path d="M12 13v7.5M8 20.5h8"/><path d="M15.5 4 18 1.5"/>',
   cerveja:    '<path d="M5 8h10v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/><path d="M15 10.5h2a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-2"/><path d="M5 8a2.5 2.5 0 0 1 2.6-3 3.2 3.2 0 0 1 4.8 0A2.5 2.5 0 0 1 15 8"/><path d="M8.5 11.5v6M11.5 11.5v6"/>',
@@ -93,7 +96,7 @@ Fomito.icones = {
 };
 
 /* Ícones que dá para escolher numa categoria (a galeria do painel) */
-Fomito.ICONES_CATEGORIA = ["lanches", "porcoes", "bebidas", "marmita", "pizza", "hotdog", "salgados", "combo", "sobremesa", "sorvete", "acai", "doces", "cafe", "saudavel", "frango", "carnes", "peixe", "pao", "cerveja", "drinks", "cardapio", "estrela", "chama", "loja"];
+Fomito.ICONES_CATEGORIA = ["lanches", "porcoes", "bebidas", "marmita", "pizza", "hotdog", "salgados", "combo", "sobremesa", "sorvete", "acai", "doces", "cafe", "saudavel", "frango", "carnes", "espeto", "peixe", "pao", "cerveja", "drinks", "cardapio", "estrela", "chama", "loja"];
 
 /** Sugere o ícone pelo nome da categoria ("Marmitas" → marmita, "Açaí" → acai...) */
 Fomito.sugerirIconeCategoria = (nome) => {
@@ -112,7 +115,8 @@ Fomito.sugerirIconeCategoria = (nome) => {
     [/salgad|coxinh|pastel|pasteis|empad|kibe|quibe|esfirr/, "salgados"],
     [/salad|fit|saudav|natural|vegan|veget/, "saudavel"],
     [/frango|galinh|asinh|nugget|chicken/, "frango"],
-    [/carne|churras|espet|grelh|picanha|costel|bife/, "carnes"],
+    [/espet|kebab|churrasquinh/, "espeto"],
+    [/carne|churras|grelh|picanha|costel|bife/, "carnes"],
     [/peix|frutos do mar|camar|sushi|japon|poke/, "peixe"],
     [/cervej|chopp|chope/, "cerveja"],
     [/drink|coquet|caipi|bar\b|dose/, "drinks"],

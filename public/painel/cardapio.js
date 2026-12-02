@@ -62,7 +62,7 @@ function abaProdutos() {
               <td class="suave">${nomeCategoria(p.cat)}</td>
               <td>${seloFicha(p)}</td>
               <td class="suave pequeno">${Fomito.adicionaisDo(p).length || "-"}</td>
-              <td class="dir preco">${moeda(p.preco)}</td>
+              <td class="dir preco">${Fomito.precoVitrine(p)}${Fomito.temTamanhos(p) ? `<div class="pequeno suave" style="font-weight:400">${Fomito.tamanhosDo(p).length} ${Fomito.tamanhosDo(p).length === 1 ? "tamanho" : "tamanhos"}</div>` : ""}</td>
               <td><label class="interruptor" data-sem-abrir><input type="checkbox" data-disponivel="${p.id}" ${p.esgotado ? "" : "checked"}><span></span></label></td>
               <td class="dir"><button class="btn-icone" aria-label="Editar ${p.nome}">${icone("editar", "ic--sm")}</button></td>
             </tr>`).join("") || `<tr><td colspan="7" class="suave" style="text-align:center;padding:28px">Nenhum produto encontrado.</td></tr>`}
@@ -117,7 +117,7 @@ function abaCategorias() {
 
 function abaAdicionais() {
   return `
-    <p class="suave pequeno">Adicionais são os extras que o cliente marca no detalhe do produto (ex.: bacon extra). Cada categoria tem a sua lista. No cadastro do produto dá para desmarcar os que ele não oferece.${estoqueLigado() ? ` Toque em ${icone("estoque", "ic--sm")} para dizer o que cada adicional gasta do estoque (ex.: Bacon = 30 g de bacon).` : ""}</p>
+    <p class="suave pequeno">Adicionais são extras que o cliente paga a mais se quiser (ex.: bacon extra por R$ 4,00). Cada categoria tem a sua lista, e no cadastro de cada produto você escolhe quais ele oferece. Para um item que já vem no preço, como o espeto da Jantinha, use “Item incluso no preço” no cadastro do produto.${estoqueLigado() ? ` Toque em ${icone("estoque", "ic--sm")} para dizer o que cada adicional gasta do estoque (ex.: Bacon = 30 g de bacon).` : ""}</p>
     <div class="grade-adicionais">
       ${dados.categorias.map((c) => `
         <div class="card painel-card">
@@ -172,52 +172,100 @@ async function ligarAdicional(cat, id) {
 
 function abaVitrine() {
   const slides = dados.lanchonete.vitrine;
+  const total = slides.length;
   return `
-    <p class="suave pequeno">As imagens da vitrine aparecem no topo do cardápio e passam sozinhas a cada 5 segundos. Use fotos na horizontal (1200 × 800).</p>
+    <p class="suave pequeno">As imagens da vitrine aparecem no topo do cardápio e passam sozinhas a cada 5 segundos, nesta ordem. Use as setas ou escolha o número para mudar a posição. Fotos na horizontal (1200 × 800).</p>
     <div class="grade-vitrine">
       ${slides.map((v, i) => `
-        <div class="card slide-card">
-          <div class="slide-card__imagem">${Fomito.imagemFoto(v)}<span class="slide-card__ordem">${i + 1}</span>
-            <div class="slide-card__texto"><strong>${v.titulo}</strong><span>${v.texto}</span></div></div>
-          ${v.produto ? `<span class="pequeno suave" style="padding:8px 12px 0;display:flex;gap:6px;align-items:center">${icone("seta", "ic--sm")}Abre: ${Fomito.produto(v.produto).nome}</span>` : ""}
-          <div class="entre" style="padding:10px 12px">
+        <div class="card slide-card ${v.oculto ? "slide-card--oculta" : ""}">
+          <div class="slide-card__imagem">${Fomito.imagemFoto(v)}<span class="slide-card__ordem" title="Posição na vitrine">${i + 1}º</span>
+            ${v.oculto ? `<span class="slide-card__escondida">Escondida</span>` : ""}
+            <div class="slide-card__texto">${v.selo ? `<em class="slide-card__selo">${escTexto(v.selo)}</em>` : ""}<strong>${v.titulo}</strong><span>${v.texto}</span></div></div>
+          ${v.produto ? `<span class="pequeno suave" style="padding:8px 12px 0;display:flex;gap:6px;align-items:center">${icone("seta", "ic--sm")}Abre: ${Fomito.produto(v.produto)?.nome || "produto removido"}</span>` : ""}
+          <div class="slide-card__acoes">
             <label class="interruptor" title="Mostrar no cardápio"><input type="checkbox" data-mostrar-slide="${i}" ${v.oculto ? "" : "checked"}><span></span></label>
             <span class="linha" style="gap:4px">
-              <button class="btn-icone" data-editar-slide="${i}" aria-label="Editar título e frase">${icone("editar", "ic--sm")}</button>
+              <button class="btn-icone" data-editar-slide="${i}" aria-label="Editar título, frase e selo">${icone("editar", "ic--sm")}</button>
               <button class="btn-icone" data-remover-slide="${i}" aria-label="Remover">${icone("lixo", "ic--sm")}</button>
             </span>
           </div>
+          <div class="slide-card__ordenar" title="Mudar a posição na vitrine">
+            <span class="pequeno suave">Posição na vitrine</span>
+            <span class="linha" style="gap:4px">
+              <button class="btn-icone btn-icone--sm" data-mover-slide="${i},-1" ${i === 0 ? "disabled" : ""} aria-label="Passar para antes">${icone("esquerda", "ic--sm")}</button>
+              <select class="input input--sm slide-card__posicao" data-posicao-slide="${i}" aria-label="Posição na vitrine">
+                ${slides.map((_, n) => `<option value="${n}" ${n === i ? "selected" : ""}>${n + 1}º</option>`).join("")}
+              </select>
+              <button class="btn-icone btn-icone--sm" data-mover-slide="${i},1" ${i === total - 1 ? "disabled" : ""} aria-label="Passar para depois">${icone("seta", "ic--sm")}</button>
+            </span>
+          </div>
         </div>`).join("")}
-      <label class="card slide-card slide-card--nova" for="novoSlide">${icone("fotos")}<b>Adicionar imagem</b><span class="pequeno suave">Título e frase aparecem por cima</span></label>
+      <label class="card slide-card slide-card--nova" for="novoSlide">${icone("fotos")}<b>Adicionar imagem</b><span class="pequeno suave">Título, frase e selo aparecem por cima</span></label>
       <input type="file" id="novoSlide" accept="image/*" hidden>
     </div>`;
 }
 
-/* Editor da imagem da vitrine: prévia ao vivo de como fica no topo do cardápio */
+const escTexto = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+
+/* Muda a imagem da posição "de" para a posição "para" (as outras andam uma casa) */
+async function moverSlide(de, para) {
+  const slides = dados.lanchonete.vitrine;
+  if (para < 0 || para >= slides.length || para === de) return;
+  slides.splice(para, 0, ...slides.splice(de, 1));
+  await Fomito.salvarCardapio();
+  renderCardapio();
+  toast(`“${slides[para].titulo || "Imagem"}” agora é a ${para + 1}ª da vitrine`, "fotos");
+}
+
+/* Prévia igual à vitrine do cliente: mesma foto, selo, título, frase, "Ver produto" e pontinhos */
+function previaVitrine(v, { titulo, texto, selo, produto }, posicao, total) {
+  const pontos = Array.from({ length: Math.max(total, 1) }, (_, n) => `<span class="${n === posicao ? "ativo" : ""}"></span>`).join("");
+  return `
+    <div class="previa-vitrine">
+      ${Fomito.imagemFoto(v, "lanches")}
+      <div class="previa-vitrine__topo"><span class="previa-vitrine__marca">${Fomito.config.simbolo(Fomito.config.ler().marca)}</span></div>
+      <div class="previa-vitrine__texto">
+        ${selo ? `<em class="previa-vitrine__selo">${escTexto(selo)}</em>` : ""}
+        <strong class="${titulo ? "" : "previa-vitrine__vazio"}">${titulo ? escTexto(titulo) : "Título da imagem"}</strong>
+        ${texto ? `<span>${escTexto(texto)}</span>` : `<span class="previa-vitrine__vazio">Uma frase curta sobre a casa</span>`}
+        ${produto ? `<b class="previa-vitrine__ver">Ver produto ${icone("seta", "ic--sm")}</b>` : ""}
+      </div>
+      <div class="previa-vitrine__pontos">${pontos}</div>
+    </div>`;
+}
+
+/* Editor da imagem da vitrine: prévia ao vivo, igual ao topo do cardápio no celular */
 async function editarSlide(indice, nova = null) {
-  const v = nova || dados.lanchonete.vitrine[indice];
+  const slides = dados.lanchonete.vitrine;
+  const v = nova || slides[indice];
   if (!v) return;
-  const previa = (titulo, texto) => `
-    <div class="slide-card__imagem editor-slide__previa">${Fomito.imagemFoto(v)}
-      <div class="slide-card__texto"><strong>${titulo || "Título da imagem"}</strong><span>${texto || "Uma frase curta sobre a casa"}</span></div></div>`;
-  const esc = (t) => String(t).replace(/</g, "&lt;");
+  const total = nova ? slides.length + 1 : slides.length;
+  const posAtual = nova ? slides.length : indice;
+  const desenhar = (val) => previaVitrine(v, val, Number(val.posicao ?? posAtual), total);
   const r = await Fomito.dialogo({
     titulo: nova ? "Nova imagem da vitrine" : "Editar imagem da vitrine",
-    topo: `<div id="previaSlide">${previa(esc(v.titulo), esc(v.texto))}</div><span class="pequeno fraco">Assim aparece no topo do cardápio, passando a cada 5 segundos.</span>`,
+    topo: `<div class="previa-vitrine__moldura"><div id="previaSlide">${desenhar({ titulo: v.titulo, texto: v.texto, selo: v.selo, produto: v.produto })}</div>
+      <span class="pequeno fraco">Assim aparece no topo do cardápio, no celular do cliente. Muda enquanto você digita.</span></div>`,
     campos: [
       { id: "titulo", rotulo: "Título", valor: v.titulo, placeholder: "Ex.: Combo da casa", obrigatorio: true, max: 40 },
       { id: "texto", rotulo: "Frase", valor: v.texto, placeholder: "Ex.: Lanche + batata + refri por R$ 39,90", tipo: "textarea", max: 90 },
-      { id: "selo", rotulo: "Selo (opcional)", valor: v.selo || "", placeholder: "Ex.: Promoção", max: 20 },
+      { id: "selo", rotulo: "Selo (opcional)", valor: v.selo || "", placeholder: "Ex.: Novidade, Promoção, Só hoje", max: 20,
+        ajuda: "Etiqueta laranja que aparece em cima do título." },
       { id: "produto", rotulo: "Ao tocar, abre o produto", tipo: "select", valor: v.produto || "",
         opcoes: [["", "Nenhum (só a imagem)"], ...dados.produtos.map((p) => [p.id, `${p.nome} · ${moeda(p.preco)}`])],
         ajuda: "O cliente toca no banner e já cai no produto para pedir." },
+      { id: "posicao", rotulo: "Posição na vitrine", tipo: "select", valor: posAtual,
+        opcoes: Array.from({ length: total }, (_, n) => [n, `${n + 1}º${n === 0 ? " (a primeira que o cliente vê)" : n === total - 1 ? " (a última)" : ""}`]) },
     ],
     confirmar: nova ? "Publicar na vitrine" : "Salvar",
-    aoDigitar: (val, camada) => { camada.querySelector("#previaSlide").innerHTML = previa(esc(val.titulo), esc(val.texto)); },
+    aoDigitar: (val, camada) => { camada.querySelector("#previaSlide").innerHTML = desenhar(val); },
   });
   if (!r) return;
   Object.assign(v, { titulo: r.titulo, texto: r.texto, selo: (r.selo || "").trim(), produto: r.produto ? Number(r.produto) : null });
-  if (nova) dados.lanchonete.vitrine.push(v);
+  if (nova) slides.push(v);
+  const para = Math.min(Math.max(Number(r.posicao), 0), slides.length - 1);
+  const de = slides.indexOf(v);
+  if (para !== de) slides.splice(para, 0, ...slides.splice(de, 1));
   await Fomito.salvarCardapio();
   renderCardapio();
   toast(nova ? "Imagem publicada na vitrine" : "Vitrine atualizada", "check");
@@ -229,6 +277,7 @@ function abrirEditor(id) {
     ? Fomito.produto(id)
     : { id: null, cat: cardapio.filtro === "todas" ? dados.categorias[0]?.id : cardapio.filtro, nome: "", preco: 0, desc: "", ingredientes: [], ficha: [], fotos: [], destaque: false };
   cardapio.produto = { entrega: true, local: true, adicionaisFora: [], ...structuredClone(base) };
+  if (!Array.isArray(cardapio.produto.tamanhos)) cardapio.produto.tamanhos = [];
   /* Produto antigo sem ficha: as etiquetas viram linhas, esperando ser ligadas ao estoque */
   if (!Array.isArray(cardapio.produto.ficha)) cardapio.produto.ficha = (cardapio.produto.ingredientes || []).map((rotulo) => ({ item: null, qtd: null, rotulo, mostra: true, tira: true }));
   renderCardapio();
@@ -247,7 +296,7 @@ function editorProduto() {
       <div class="editor__principal">
         <div class="card painel-card">
           <div class="painel-card__topo">
-            <div class="pilha" style="gap:2px"><h3>Fotos</h3><span class="pequeno suave">A primeira é a capa. Inclua fotos do lanche e da casa: o cliente desliza para ver todas.</span></div>
+            <div class="pilha" style="gap:2px"><h3>Fotos</h3><span class="pequeno suave">A primeira foto é a que aparece na lista do cardápio. As outras o cliente vê deslizando dentro do produto (pode ser do prato, da porção ou da casa).</span></div>
             <span class="tag tag--cinza">${p.fotos.length} de 8</span>
           </div>
           <div class="galeria-editor" id="galeriaEditor">${galeriaEditor()}</div>
@@ -258,11 +307,12 @@ function editorProduto() {
           <div class="form-grade">
             <div class="campo"><label for="pNome">Nome do produto</label><input id="pNome" class="input" data-campo="nome" value="${p.nome}" placeholder="Ex.: X-Salada"></div>
             <div class="campo"><label for="pCat">Categoria</label><select id="pCat" class="input" data-campo="cat">${dados.categorias.map((c) => `<option value="${c.id}" ${c.id === p.cat ? "selected" : ""}>${c.nome}</option>`).join("")}</select></div>
-            <div class="campo"><label for="pPreco">Preço</label><div class="campo-moeda"><span>R$</span><input id="pPreco" class="input" data-campo="preco" inputmode="decimal" value="${p.preco ? p.preco.toFixed(2).replace(".", ",") : ""}" placeholder="0,00"></div></div>
-            <div class="campo"><label for="pTempo">Tempo de preparo</label><select id="pTempo" class="input"><option>Até 15 min</option><option selected>15 a 25 min</option><option>25 a 40 min</option></select></div>
-            <div class="campo" style="grid-column:1/-1"><label for="pDesc">Descrição <span class="fraco" id="contaDesc">${p.desc.length}/200</span></label><textarea id="pDesc" class="input" rows="3" maxlength="200" data-campo="desc" placeholder="Conte o que vem no lanche, o tamanho e o que ele tem de especial.">${p.desc}</textarea></div>
+            <div class="campo"><label for="pPreco">Preço</label><div class="campo-moeda"><span>R$</span><input id="pPreco" class="input" data-campo="preco" inputmode="decimal" value="${p.preco ? p.preco.toFixed(2).replace(".", ",") : ""}" placeholder="0,00" ${p.tamanhos.length ? "disabled" : ""}></div><span class="pequeno suave" id="dicaPreco" ${p.tamanhos.length ? "" : "hidden"}>Cada tamanho tem o seu preço (veja Tamanhos, logo abaixo).</span></div>
+            <div class="campo" style="grid-column:1/-1"><label for="pDesc">Descrição (o cliente lê no cardápio) <span class="fraco" id="contaDesc">${p.desc.length}/200</span></label><textarea id="pDesc" class="input" rows="3" maxlength="200" data-campo="desc" placeholder="O que vem no produto, o tamanho e o que ele tem de especial. Ex.: arroz, feijão tropeiro, mandioca e vinagrete.">${p.desc}</textarea></div>
           </div>
         </div>
+
+        <div class="card painel-card" id="cartaoTamanhos">${cartaoTamanhos()}</div>
 
         <div class="card painel-card" id="cartaoFicha">${cartaoFicha()}</div>
 
@@ -274,13 +324,13 @@ function editorProduto() {
       <aside class="editor__lateral">
         <div class="card painel-card">
           <h3>Disponibilidade</h3>
-          <div class="config-pag"><span>Disponível agora</span><label class="interruptor"><input type="checkbox" data-campo-check="disponivel" ${p.esgotado ? "" : "checked"}><span></span></label></div>
-          <div class="config-pag"><span>Destaque em “Os mais pedidos”</span><label class="interruptor"><input type="checkbox" data-campo-check="destaque" ${p.destaque ? "checked" : ""}><span></span></label></div>
+          <div class="config-pag"><span class="pilha" style="gap:1px"><span>Disponível agora</span><span class="pequeno fraco">Desligado, aparece como esgotado</span></span><label class="interruptor"><input type="checkbox" data-campo-check="disponivel" ${p.esgotado ? "" : "checked"}><span></span></label></div>
+          <div class="config-pag"><span class="pilha" style="gap:1px"><span>Mostrar em “Os mais pedidos”</span><span class="pequeno fraco">Faixa de destaque no topo do cardápio</span></span><label class="interruptor"><input type="checkbox" data-campo-check="destaque" ${p.destaque ? "checked" : ""}><span></span></label></div>
           <div class="config-pag"><span>Vende para entrega</span><label class="interruptor"><input type="checkbox" data-campo-check="entrega" ${p.entrega ? "checked" : ""}><span></span></label></div>
           <div class="config-pag"><span>Vende para comer no local</span><label class="interruptor"><input type="checkbox" data-campo-check="local" ${p.local ? "checked" : ""}><span></span></label></div>
         </div>
         <div class="card painel-card">
-          <div class="painel-card__topo"><h3>Prévia no cardápio</h3><span class="tag tag--cinza">Cliente</span></div>
+          <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Prévia no cardápio</h3><span class="pequeno fraco">Assim o cliente vê o produto na lista</span></div></div>
           <div class="previa-produto" id="previaProduto">${previaProduto()}</div>
         </div>
       </aside>
@@ -293,6 +343,48 @@ function editorProduto() {
         <button class="btn btn--primario" data-salvar-produto>${p.id ? "Salvar alterações" : "Cadastrar produto"}</button>
       </span>
     </div>`;
+}
+
+/* ---------- Tamanhos com preço próprio ----------
+   Um produto só (ex.: "Suco de laranja") vendido em tamanhos diferentes, cada um com o seu preço
+   (300 ml R$ 8, 1 litro R$ 20). O cliente escolhe 1; o cardápio mostra "a partir de" o menor preço. */
+function cartaoTamanhos() {
+  const p = cardapio.produto;
+  const t = p.tamanhos;
+  return `
+    <div class="painel-card__topo">
+      <div class="pilha" style="gap:2px"><h3>Tamanhos</h3><span class="pequeno suave">Use quando o mesmo produto é vendido em tamanhos diferentes e cada tamanho tem o seu preço. Exemplo: Suco de laranja em 300 ml por R$ 8,00 ou 1 litro por R$ 20,00.</span></div>
+      <button class="btn btn--contorno btn--sm" data-novo-tamanho>${icone("mais", "ic--sm")} Tamanho</button>
+    </div>
+    ${t.length ? `
+      <div class="tamanhos-editor">
+        <div class="tamanhos-editor__linha tamanhos-editor__linha--titulo"><span>Tamanho</span><span>Preço</span><span></span></div>
+        ${t.map((x, i) => `
+          <div class="tamanhos-editor__linha" data-tamanho="${i}">
+            <input class="input" data-tam-campo="nome" value="${String(x.nome || "").replace(/"/g, "&quot;")}" maxlength="40" placeholder="${["Ex.: 300 ml", "Ex.: 1 litro", "Ex.: lata 350 ml"][i % 3]}" aria-label="Nome do tamanho">
+            <div class="campo-moeda"><span>R$</span><input class="input" data-tam-campo="preco" inputmode="decimal" value="${x.preco ? Number(x.preco).toFixed(2).replace(".", ",") : ""}" placeholder="0,00" aria-label="Preço do tamanho"></div>
+            <button class="btn-icone btn-icone--sm" data-tirar-tamanho="${i}" aria-label="Tirar tamanho" title="Tirar">${icone("lixo", "ic--sm")}</button>
+          </div>`).join("")}
+      </div>
+      <span class="pequeno suave">${t.length === 1
+        ? "Com um tamanho só, ele já vem escolhido e aparece no nome do pedido (ex.: “Suco de goiaba 300 ml”)."
+        : "O cliente escolhe 1 tamanho (obrigatório) e paga o preço dele. No cardápio aparece “a partir de” o menor preço, e o pedido chega na cozinha com o tamanho no nome (ex.: “Suco de laranja 1 litro”)."}</span>`
+      : `<p class="pequeno fraco">Este produto tem um preço só. Toque em “Tamanho” se ele é vendido em tamanhos diferentes.</p>`}`;
+}
+
+/** Depois de mexer nos tamanhos: o campo Preço fica com o menor (e travado) e a prévia acompanha */
+function precoDosTamanhos() {
+  const p = cardapio.produto;
+  const validos = p.tamanhos.filter((t) => t.preco > 0);
+  if (validos.length) p.preco = Math.min(...validos.map((t) => t.preco));
+  const campo = $("#pPreco");
+  if (campo) {
+    campo.disabled = p.tamanhos.length > 0;
+    if (p.tamanhos.length) campo.value = validos.length ? p.preco.toFixed(2).replace(".", ",") : "";
+  }
+  if ($("#dicaPreco")) $("#dicaPreco").hidden = !p.tamanhos.length;
+  if ($("#custoFicha")) $("#custoFicha").innerHTML = custoFicha();
+  atualizarPrevia();
 }
 
 /* ---------- Ficha técnica (ajuste 80) ----------
@@ -336,8 +428,8 @@ function linhaFicha(l, i) {
       <div class="ficha__qtd"><input class="input" data-ficha-campo="qtd" value="${l.qtd ? String(l.qtd).replace(".", ",") : ""}" inputmode="decimal" placeholder="${unidade === "g" ? "Ex.: 120" : unidade === "ml" ? "Ex.: 30" : "Ex.: 1"}" aria-label="Quanto vai" ${it ? "" : "disabled"}><span>${unidade ? Fomito.unidades.UNIDADES[unidade].curto : ""}</span></div>
       <span class="ficha__rotulo ${it ? "" : "fraco"}" title="O ingrediente aparece com o nome do item do estoque. O jeito do cardápio (ex.: “2 hambúrgueres de 100 g”) vai na descrição.">${it ? estEsc(it.nome) : l.rotulo ? `Antes: ${estEsc(l.rotulo)}` : "Escolha o item"}</span>
       <div class="ficha__opcoes">
-        <label title="Aparece nas etiquetas do produto no cardápio"><input type="checkbox" data-ficha-check="mostra" ${l.mostra !== false ? "checked" : ""}> Aparece</label>
-        <label title="O cliente pode tocar para tirar (ex.: sem cebola). O que ele tira não sai do estoque."><input type="checkbox" data-ficha-check="tira" ${l.tira !== false ? "checked" : ""} ${l.mostra === false ? "disabled" : ""}> Pode tirar</label>
+        <label title="Aparece nas etiquetas do produto no cardápio"><input type="checkbox" data-ficha-check="mostra" ${l.mostra !== false ? "checked" : ""}> Mostrar no cardápio</label>
+        <label title="O cliente pode tocar para tirar (ex.: sem cebola). O que ele tira não sai do estoque."><input type="checkbox" data-ficha-check="tira" ${l.tira !== false ? "checked" : ""} ${l.mostra === false ? "disabled" : ""}> Cliente pode tirar</label>
       </div>
       <button class="btn-icone btn-icone--sm" data-tirar-ficha="${i}" aria-label="Tirar ingrediente" title="Tirar">${icone("lixo", "ic--sm")}</button>
     </div>`;
@@ -348,7 +440,7 @@ function linhaFicha(l, i) {
 function cartaoIngredientes(p) {
   return `
     <div class="painel-card__topo">
-      <div class="pilha" style="gap:2px"><h3>Ingredientes</h3><span class="pequeno suave">O que vai no produto. Aparecem no cardápio e o cliente pode tocar para tirar (ex.: sem cebola).</span></div>
+      <div class="pilha" style="gap:2px"><h3>Ingredientes</h3><span class="pequeno suave">O que vai no produto. Aparecem como etiquetas no cardápio. Em <b>Cliente pode tirar</b>, ele toca para pedir sem (ex.: sem cebola).</span></div>
       <button class="btn btn--contorno btn--sm" data-linha-ficha>${icone("mais", "ic--sm")} Ingrediente</button>
     </div>
     ${p.ficha.length ? `
@@ -358,8 +450,8 @@ function cartaoIngredientes(p) {
           <div class="ficha__linha" data-ficha="${i}">
             <input class="input" data-ficha-campo="rotulo" value="${estEsc(l.rotulo || "")}" maxlength="60" placeholder="Ex.: Cebola" aria-label="Ingrediente">
             <div class="ficha__opcoes">
-              <label title="Aparece nas etiquetas do produto no cardápio"><input type="checkbox" data-ficha-check="mostra" ${l.mostra !== false ? "checked" : ""}> Aparece</label>
-              <label title="O cliente pode tocar para tirar (ex.: sem cebola)"><input type="checkbox" data-ficha-check="tira" ${l.tira !== false ? "checked" : ""} ${l.mostra === false ? "disabled" : ""}> Pode tirar</label>
+              <label title="Aparece nas etiquetas do produto no cardápio"><input type="checkbox" data-ficha-check="mostra" ${l.mostra !== false ? "checked" : ""}> Mostrar no cardápio</label>
+              <label title="O cliente pode tocar para tirar (ex.: sem cebola)"><input type="checkbox" data-ficha-check="tira" ${l.tira !== false ? "checked" : ""} ${l.mostra === false ? "disabled" : ""}> Cliente pode tirar</label>
             </div>
             <button class="btn-icone btn-icone--sm" data-tirar-ficha="${i}" aria-label="Tirar ingrediente" title="Tirar">${icone("lixo", "ic--sm")}</button>
           </div>`).join("")}
@@ -392,30 +484,58 @@ function cartaoAdicionaisProduto() {
   const p = cardapio.produto;
   const daCategoria = dados.adicionais[p.cat] || [];
   return `
-    <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Adicionais</h3><span class="pequeno suave">Desmarque os que este produto não oferece. Só os marcados aparecem para o cliente.</span></div><button class="link pequeno" data-ir-adicionais>Gerenciar adicionais</button></div>
+    <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Adicionais</h3><span class="pequeno suave">Extras que o cliente paga a mais se quiser (ex.: bacon extra). Deixe marcados só os que este produto oferece.</span></div><button class="link pequeno" data-ir-adicionais style="white-space:nowrap">Gerenciar adicionais</button></div>
     ${daCategoria.map((a) => `<label class="config-pag check-linha"><span class="linha" style="gap:10px"><input type="checkbox" data-adicional-cat="${a.id}" ${p.adicionaisFora.includes(a.id) ? "" : "checked"}> ${a.nome}</span><span class="num suave">+ ${moeda(a.preco)}</span></label>`).join("")
-      || `<p class="pequeno fraco">A categoria ${nomeCategoria(p.cat)} não tem adicionais.</p>`}`;
+      || `<p class="pequeno fraco">A categoria ${nomeCategoria(p.cat)} ainda não tem adicionais. Para criar, toque em “Gerenciar adicionais”.</p>`}`;
 }
 
-/* Vem junto no preço: o cliente escolhe 1 produto de outra categoria sem pagar a mais
-   (ex.: Jantinha com direito a 1 espeto da categoria Espetos). Obrigatório para o cliente. */
+/* Item incluso no preço: o cliente escolhe 1 produto de outra categoria sem pagar a mais
+   (ex.: Jantinha com direito a 1 espeto da categoria Espetos). Obrigatório para o cliente.
+   O cartão mostra, ao lado, como a escolha aparece para o cliente. */
 function cartaoInclusoProduto() {
   const p = cardapio.produto;
   const e = p.escolha || null;
   const daCategoria = e ? dados.produtos.filter((x) => x.cat === e.cat && x.id !== p.id) : [];
   const fora = e?.fora || [];
   return `
-    <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Vem junto no preço</h3><span class="pequeno suave">O cliente escolhe 1 item de outra categoria, sem pagar a mais. Ex.: jantinha com direito a 1 espeto.</span></div></div>
+    <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Item incluso no preço</h3><span class="pequeno suave">Use quando o preço deste produto já paga um item que o cliente escolhe de outra categoria. Exemplo: a Jantinha já vem com 1 espeto, e o cliente escolhe qual espeto quer, sem pagar nada a mais.</span></div></div>
     <div class="form-grade">
-      <div class="campo"><label for="pInclusoCat">Escolher de</label><select id="pInclusoCat" class="input" data-incluso-cat>
-        <option value="">Nada vem junto</option>
+      <div class="campo"><label for="pInclusoCat">O cliente escolhe o item de qual categoria?</label><select id="pInclusoCat" class="input" data-incluso-cat>
+        <option value="">Não tem item incluso</option>
         ${dados.categorias.filter((c) => c.id !== p.cat).map((c) => `<option value="${c.id}" ${e?.cat === c.id ? "selected" : ""}>${c.nome}</option>`).join("")}
       </select></div>
-      ${e ? `<div class="campo"><label for="pInclusoTitulo">Título para o cliente</label><input id="pInclusoTitulo" class="input" data-incluso-titulo maxlength="60" value="${String(e.titulo || "").replace(/"/g, "&quot;")}" placeholder="Ex.: Escolha seu espeto"></div>` : ""}
+      ${e ? `<div class="campo"><label for="pInclusoTitulo">Pergunta que o cliente vê</label><input id="pInclusoTitulo" class="input" data-incluso-titulo maxlength="60" value="${String(e.titulo || "").replace(/"/g, "&quot;")}" placeholder="Ex.: Qual espeto você quer?"></div>` : ""}
     </div>
-    ${e ? `<span class="pequeno suave" style="margin-top:4px">Desmarque o que não vale para este produto. Esgotado não aparece para o cliente.</span>
-      ${daCategoria.map((x) => `<label class="config-pag check-linha"><span class="linha" style="gap:10px"><input type="checkbox" data-incluso-fora="${x.id}" ${fora.includes(x.id) ? "" : "checked"}> ${x.nome}</span><span class="num suave">${x.esgotado ? "esgotado" : "incluso"}</span></label>`).join("")
-        || `<p class="pequeno fraco">A categoria escolhida ainda não tem produtos.</p>`}` : ""}`;
+    ${e ? `
+      <div class="incluso-corpo">
+        <div class="pilha" style="gap:4px;min-width:0">
+          <span class="forte" style="font-size:14px">Quais o cliente pode escolher</span>
+          <span class="pequeno suave">Desmarque o que não vale para este produto. Os esgotados somem sozinhos para o cliente.</span>
+          <div class="incluso-lista">
+            ${daCategoria.map((x) => `<label class="check-linha incluso-lista__item"><input type="checkbox" data-incluso-fora="${x.id}" ${fora.includes(x.id) ? "" : "checked"}><span>${x.nome}</span>${x.esgotado ? `<span class="tag tag--cinza">esgotado</span>` : ""}</label>`).join("")
+              || `<p class="pequeno fraco">A categoria escolhida ainda não tem produtos.</p>`}
+          </div>
+        </div>
+        <div class="incluso-previa" id="previaIncluso">${previaIncluso()}</div>
+      </div>` : ""}`;
+}
+
+/* Como a escolha aparece no produto para o cliente (mesmo texto do cardápio) */
+function previaIncluso() {
+  const p = cardapio.produto;
+  const e = p.escolha;
+  if (!e) return "";
+  const fora = e.fora || [];
+  const opcoes = dados.produtos.filter((x) => x.cat === e.cat && x.id !== p.id && !x.esgotado && !fora.includes(x.id));
+  return `
+    <span class="incluso-previa__rotulo">${icone("usuario", "ic--sm")} Assim o cliente vê no produto</span>
+    <div class="incluso-previa__caixa">
+      <div class="forte">${estEsc(e.titulo || "Escolha uma opção")} <span class="incluso-previa__selo">Obrigatório</span></div>
+      <span class="pequeno suave">Escolha 1 · já está no preço, sem pagar a mais</span>
+      ${opcoes.slice(0, 3).map((x) => `<div class="incluso-previa__opcao"><span class="incluso-previa__radio"></span><span>${estEsc(x.nome)}</span><span class="pequeno suave">incluso</span></div>`).join("")
+        || `<span class="pequeno fraco">Nenhum item marcado: o cliente não vai conseguir pedir este produto.</span>`}
+      ${opcoes.length > 3 ? `<span class="pequeno fraco">e mais ${opcoes.length - 3}</span>` : ""}
+    </div>`;
 }
 
 function galeriaEditor() {
@@ -447,7 +567,8 @@ function previaProduto() {
       <strong>${p.nome || "Nome do produto"}</strong>
       <span class="pequeno suave">${p.desc || "A descrição aparece aqui."}</span>
       <div class="linha" style="gap:6px;flex-wrap:wrap">${p.ficha.filter((l) => l.mostra !== false).map((l) => l.rotulo || estItem(l.item)?.nome).filter(Boolean).slice(0, 4).map((i) => `<span class="tag tag--cinza">${estEsc(i)}</span>`).join("")}</div>
-      <span class="preco">${moeda(Number(p.preco) || 0)}</span>
+      ${(p.tamanhos || []).filter((t) => t.nome && t.preco > 0).length > 1 ? `<span class="pequeno" style="color:var(--roxo);font-weight:600">${p.tamanhos.filter((t) => t.nome && t.preco > 0).map(Fomito.nomeTamanho).join(" · ")}</span>` : ""}
+      <span class="preco">${(p.tamanhos || []).some((t) => t.preco > 0) ? Fomito.precoVitrine({ ...p, tamanhos: p.tamanhos.filter((t) => t.preco > 0) }) : moeda(Number(p.preco) || 0)}</span>
     </div>`;
 }
 
@@ -457,6 +578,14 @@ const atualizarGaleria = () => renderCardapio(); // redesenha fotos, contador e 
 async function salvarProduto() {
   const p = cardapio.produto;
   if (p.nome.trim().length < 2) return toast("Dê um nome ao produto", "info");
+  /* Tamanhos: linha toda vazia sai; meio preenchida pede o que falta */
+  p.tamanhos = p.tamanhos.map((t) => ({ ...t, nome: String(t.nome || "").trim() })).filter((t) => t.nome || t.preco > 0);
+  const semPreco = p.tamanhos.find((t) => !(t.preco > 0));
+  if (semPreco) return toast(`Informe o preço do tamanho ${semPreco.nome}`, "info");
+  if (p.tamanhos.some((t) => !t.nome)) return toast("Dê um nome a cada tamanho (ex.: 300 ml)", "info");
+  const nomesTam = p.tamanhos.map((t) => t.nome.toLowerCase());
+  if (new Set(nomesTam).size !== nomesTam.length) return toast("Dois tamanhos com o mesmo nome", "info");
+  if (p.tamanhos.length) p.preco = Math.min(...p.tamanhos.map((t) => t.preco));
   if (!(p.preco > 0)) return toast("Informe o preço", "info");
   /* Ficha técnica: linha ligada ao estoque precisa da quantidade (senão não dá baixa) */
   p.ficha = p.ficha.filter((l) => l.item || (l.rotulo || "").trim());
@@ -494,6 +623,21 @@ document.addEventListener("click", async (e) => {
     const nova = $(`[data-ficha="${cardapio.produto.ficha.length - 1}"]`);
     return estoqueLigado() ? $(".sel__botao", nova)?.click() : $('[data-ficha-campo="rotulo"]', nova)?.focus();
   }
+  if (alvo("[data-novo-tamanho]")) {
+    const p = cardapio.produto;
+    const usados = new Set(p.tamanhos.map((t) => t.id));
+    let n = p.tamanhos.length + 1;
+    while (usados.has(`t${n}`)) n++;
+    p.tamanhos.push({ id: `t${n}`, nome: "", preco: 0 });
+    $("#cartaoTamanhos").innerHTML = cartaoTamanhos();
+    precoDosTamanhos();
+    return $(`[data-tamanho="${p.tamanhos.length - 1}"] [data-tam-campo="nome"]`)?.focus();
+  }
+  if (alvo("[data-tirar-tamanho]")) {
+    cardapio.produto.tamanhos.splice(Number(alvo("[data-tirar-tamanho]").dataset.tirarTamanho), 1);
+    $("#cartaoTamanhos").innerHTML = cartaoTamanhos();
+    return precoDosTamanhos();
+  }
   if (alvo("[data-tirar-ficha]")) { cardapio.produto.ficha.splice(Number(alvo("[data-tirar-ficha]").dataset.tirarFicha), 1); return atualizarFicha(); }
   if (alvo("[data-novo-produto]")) return abrirEditor(null);
   if (alvo("[data-sem-abrir]")) return;
@@ -530,10 +674,10 @@ document.addEventListener("click", async (e) => {
     const cat = alvo("[data-novo-adicional]").dataset.novoAdicional;
     const r = await Fomito.dialogo({
       titulo: "Novo adicional",
-      texto: `Aparece no produto como opcional, em <b>${nomeCategoria(cat)}</b>.`,
+      texto: `Um extra que o cliente pode marcar nos produtos de <b>${nomeCategoria(cat)}</b>, pagando o valor abaixo a mais.`,
       campos: [
         { id: "nome", rotulo: "Nome", placeholder: "Ex.: Bacon extra", obrigatorio: true, max: 50 },
-        { id: "preco", rotulo: "Preço (R$)", placeholder: "Ex.: 5,00", tipo: "moeda", obrigatorio: true, max: 10,
+        { id: "preco", rotulo: "Quanto custa a mais (R$)", placeholder: "Ex.: 5,00", tipo: "moeda", obrigatorio: true, max: 10,
           validar: (v) => (parseFloat(v.replace(",", ".")) >= 0 ? null : "Digite um preço válido, ex.: 5,00.") },
       ],
       confirmar: "Adicionar",
@@ -554,6 +698,10 @@ document.addEventListener("click", async (e) => {
     await Fomito.salvarCardapio();
     renderCardapio();
     return toast("Adicional removido", "lixo");
+  }
+  if (alvo("[data-mover-slide]")) {
+    const [i, passo] = alvo("[data-mover-slide]").dataset.moverSlide.split(",").map(Number);
+    return moverSlide(i, i + passo);
   }
   if (alvo("[data-editar-slide]")) return editarSlide(Number(alvo("[data-editar-slide]").dataset.editarSlide));
   if (alvo("[data-remover-slide]")) {
@@ -611,7 +759,15 @@ document.addEventListener("input", (e) => {
   else if (t.dataset.campo) p[t.dataset.campo] = t.value;
   if (t.dataset.campo === "desc") $("#contaDesc").textContent = `${t.value.length}/200`;
   if (t.dataset.legenda) p.fotos[t.dataset.legenda].legenda = t.value;
-  if (t.hasAttribute("data-incluso-titulo") && p.escolha) p.escolha.titulo = t.value;
+  /* Tamanhos: nome e preço (sem redesenhar, para o cursor não pular) */
+  const linhaT = t.closest("[data-tamanho]");
+  if (linhaT && t.dataset.tamCampo) {
+    const tam = p.tamanhos[Number(linhaT.dataset.tamanho)];
+    if (t.dataset.tamCampo === "preco") tam.preco = parseFloat(t.value.replace(/\./g, "").replace(",", ".")) || 0;
+    else tam.nome = t.value;
+    return precoDosTamanhos();
+  }
+  if (t.hasAttribute("data-incluso-titulo") && p.escolha) { p.escolha.titulo = t.value; if ($("#previaIncluso")) $("#previaIncluso").innerHTML = previaIncluso(); }
   /* Ficha técnica: quantidade e nome no cardápio (sem redesenhar, para o cursor não pular) */
   const linhaF = t.closest("[data-ficha]");
   if (linhaF && (t.dataset.fichaCampo === "qtd" || t.dataset.fichaCampo === "rotulo")) {
@@ -627,6 +783,7 @@ document.addEventListener("input", (e) => {
 document.addEventListener("change", async (e) => {
   if (!secaoCardapio().contains(e.target)) return;
   const t = e.target;
+  if (t.dataset.posicaoSlide) return moverSlide(Number(t.dataset.posicaoSlide), Number(t.value));
   if (t.dataset.mostrarSlide) {
     dados.lanchonete.vitrine[Number(t.dataset.mostrarSlide)].oculto = !t.checked;
     await Fomito.salvarCardapio();
@@ -639,10 +796,10 @@ document.addEventListener("change", async (e) => {
     return toast(t.checked ? `${p.nome} voltou ao cardápio` : `${p.nome} pausado (aparece como esgotado)`, t.checked ? "check" : "info");
   }
   if (t.dataset.campo === "cat") return renderCardapio(); // troca a lista de adicionais
-  /* Vem junto no preço: categoria escolhida e o que fica de fora */
+  /* Item incluso no preço: categoria escolhida e o que fica de fora */
   if (t.hasAttribute("data-incluso-cat") && cardapio.produto) {
     const pr = cardapio.produto;
-    pr.escolha = t.value ? { titulo: pr.escolha?.titulo || "Escolha uma opção", cat: t.value, fora: [] } : null;
+    pr.escolha = t.value ? { titulo: pr.escolha?.titulo || `Escolha seu item de ${nomeCategoria(t.value)}`, cat: t.value, fora: [] } : null;
     $("#cartaoIncluso").innerHTML = cartaoInclusoProduto();
     return;
   }
@@ -650,6 +807,7 @@ document.addEventListener("change", async (e) => {
     const id = Number(t.dataset.inclusoFora);
     const e = cardapio.produto.escolha;
     e.fora = t.checked ? (e.fora || []).filter((x) => x !== id) : [...new Set([...(e.fora || []), id])];
+    if ($("#previaIncluso")) $("#previaIncluso").innerHTML = previaIncluso();
     return;
   }
   /* Ficha técnica: escolheu o item (ou "cadastrar novo") e as opções para o cliente */

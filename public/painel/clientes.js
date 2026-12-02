@@ -1,12 +1,13 @@
 /* ==========================================================================
    FOMITO · PAINEL › CLIENTES (gestão de clientes)
    --------------------------------------------------------------------------
-   Carregado antes do painel.js. O cadastro nasce sozinho quando o cliente
-   informa o celular no finalizar pedido.
+   Carregado antes do painel.js. O cadastro nasce quando o cliente entra com o
+   celular no app, no Lançar pedido ou pelo botão "Novo cliente".
      1. Ranking no topo (pódio): quem mais gasta, mais pede ou é mais frequente
      2. Clientes: filtros por segmento (Fiéis, Novos, Em risco, Sumidos, Convênio)
      3. Sumidos: escolher quem recebe a mensagem e a mensagem automática
-     4. Ficha do cliente: números, favoritos, histórico, convênio e endereços
+     4. Ficha do cliente: números, favoritos, contato, endereços (editar, somar, remover), convênio e histórico
+     5. Novo cliente: a loja cria a conta (celular + senha) e a senha vai no WhatsApp
    Os números vêm prontos do servidor (src/estado.js › clientesComResumo).
    ========================================================================== */
 
@@ -114,6 +115,7 @@ function blocoListaClientes(todos) {
       <div class="painel-card__topo" style="flex-wrap:wrap">
         <div class="pilha" style="gap:2px"><h3>Clientes</h3><span class="pequeno suave">${lista.length} de ${todos.length} · toque para ver a ficha</span></div>
         <span class="linha clientes-busca" style="gap:8px;flex-wrap:wrap">
+          <button class="btn btn--primario btn--sm" data-novo-cliente>${icone("mais", "ic--sm")} Novo cliente</button>
           <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaClientes" placeholder="Nome ou telefone" value="${escCli(buscaClientes)}"></label>
           <label class="ordenar">${icone("baixo", "ic--sm")}<select id="ordemClientes" aria-label="Ordenar">${Object.entries(ORDENS).map(([id, [nome]]) => `<option value="${id}" ${id === ordemClientes ? "selected" : ""}>${nome}</option>`).join("")}</select></label>
         </span>
@@ -225,14 +227,178 @@ async function enviarSelecionados() {
   } catch (err) { toast(err.message, "info"); }
 }
 
+/* ---------- 5. NOVO CLIENTE (a loja cria a conta) ----------
+   Mesma conta do cardápio: celular + senha. CPF e endereço são opcionais.
+   Com o WhatsApp da loja conectado, o cliente recebe a senha e o link do app na hora;
+   sem ele, o atendente pode mandar a mesma mensagem pelo WhatsApp dele (botão no fim). */
+const senhaSorteada = () => String(Math.floor(1000 + Math.random() * 9000));
+function janelaNovoCliente() {
+  const whatsLigado = !!Fomito.config.ler().whatsapp?.conectado;
+  const camada = document.createElement("div");
+  camada.className = "sobreposicao sobreposicao--centro";
+  camada.innerHTML = `
+    <form class="folha novo-cliente" style="--largura:560px" novalidate>
+      <div class="folha__topo">
+        <div class="pilha" style="gap:2px"><h2>Novo cliente</h2><span class="pequeno suave">Crie a conta para o cliente pedir pelo app com o celular e a senha.</span></div>
+        <button type="button" class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button>
+      </div>
+      <div class="campo"><label for="ncNome">Nome <span class="obrigatorio">*</span></label><input class="input" id="ncNome" maxlength="80" placeholder="Ex.: Ana Souza" autocomplete="off"></div>
+      <div class="form-grade">
+        <div class="campo"><label for="ncTel">Celular (WhatsApp) <span class="obrigatorio">*</span></label><input class="input" id="ncTel" inputmode="tel" placeholder="(17) 90000-0000" autocomplete="off"></div>
+        <div class="campo"><label for="ncCpf">CPF <span class="fraco">(opcional)</span></label><input class="input" id="ncCpf" inputmode="numeric" data-mascara="cpf" maxlength="14" placeholder="000.000.000-00" autocomplete="off"></div>
+      </div>
+      <div class="campo">
+        <label for="ncSenha">Senha do cliente <span class="obrigatorio">*</span></label>
+        <div class="linha" style="gap:8px"><input class="input" id="ncSenha" maxlength="20" placeholder="Pelo menos 4 letras ou números" autocomplete="off" style="flex:1"><button type="button" class="btn btn--contorno btn--sm" data-sortear-senha>Criar uma para mim</button></div>
+        <span class="pequeno fraco">É com ela que o cliente entra no app. Depois, o cliente pode trocar a senha no perfil do app.</span>
+      </div>
+      <div class="novo-cliente__endereco">
+        <span class="rotulo">Endereço para entrega <span class="fraco" style="text-transform:none;letter-spacing:0">(opcional)</span></span>
+        <div class="form-grade form-grade--endereco">
+          <div class="campo"><label for="ncRua">Rua</label><input class="input" id="ncRua" maxlength="120" placeholder="Ex.: Rua das Flores" autocomplete="off"></div>
+          <div class="campo"><label for="ncNumero">Número</label><input class="input" id="ncNumero" maxlength="12" inputmode="numeric" placeholder="120" autocomplete="off"></div>
+        </div>
+        <div class="form-grade">
+          <div class="campo"><label for="ncBairro">Bairro</label><input class="input" id="ncBairro" maxlength="60" placeholder="Ex.: Centro" autocomplete="off"></div>
+          <div class="campo"><label for="ncCompl">Complemento</label><input class="input" id="ncCompl" maxlength="60" placeholder="Ex.: Casa 2, fundos" autocomplete="off"></div>
+        </div>
+        <span class="pequeno fraco">Se não souber agora, deixe vazio: o endereço pode ser salvo no primeiro pedido de entrega.</span>
+      </div>
+      <div class="pilha" style="gap:6px">
+        <span class="rotulo">${whatsLigado ? "Mensagem que o cliente vai receber no WhatsApp" : "Mensagem para o cliente"}</span>
+        ${whatsLigado ? "" : `<div class="aviso">${icone("info", "ic--sm")}<span>O WhatsApp da loja está desconectado, então a mensagem não vai sozinha. Depois de cadastrar, você poderá mandar pelo seu WhatsApp.</span></div>`}
+        <div class="balao-whats"><p id="ncPrevia"></p></div>
+      </div>
+      <p class="form-erro" hidden></p>
+      <div class="dialogo__acoes">
+        <button type="button" class="btn btn--contorno" data-fechar>Cancelar</button>
+        <button type="submit" class="btn btn--primario">${icone("check", "ic--sm")} Cadastrar cliente</button>
+      </div>
+    </form>`;
+  document.body.appendChild(camada);
+  const form = camada.querySelector("form");
+  const campo = (id) => camada.querySelector(`#${id}`);
+  const erro = (msg) => { const el = camada.querySelector(".form-erro"); el.textContent = msg; el.hidden = !msg; if (msg) el.scrollIntoView({ block: "nearest" }); };
+  /* Prévia: o mesmo texto que o servidor manda (src/servicos.js › mensagemNovaConta) */
+  const previa = () => {
+    const nome = primeiroNomeCli(campo("ncNome").value.trim()) || "Ana";
+    const tel = Fomito.clientes.formatarTelefone(campo("ncTel").value) || "(17) 90000-0000";
+    campo("ncPrevia").textContent = `Olá, ${nome}! Seu cadastro no ${Fomito.config.ler().marca.nome} está pronto.\n\n`
+      + `Para fazer pedidos pelo nosso app:\n1. Abra este link: ${location.origin}/\n2. Quando o app pedir, digite o seu celular: ${tel}\n`
+      + `3. Depois, digite a sua senha: ${campo("ncSenha").value.trim() || "****"}\n\n`
+      + "Guarde esta senha e não passe para ninguém. Se quiser, você pode trocar a senha depois, no seu perfil do app.";
+  };
+  previa();
+  const fechar = () => { document.removeEventListener("keydown", tecla, true); camada.remove(); };
+  const tecla = (e) => { if (e.key === "Escape") { e.stopPropagation(); fechar(); } };
+  document.addEventListener("keydown", tecla, true);
+  camada.addEventListener("click", (e) => {
+    if (e.target === camada || e.target.closest("[data-fechar]")) return fechar();
+    if (e.target.closest("[data-sortear-senha]")) { campo("ncSenha").value = senhaSorteada(); erro(""); previa(); }
+  });
+  form.addEventListener("input", (e) => {
+    if (e.target.id === "ncTel") e.target.value = Fomito.clientes.formatarTelefone(e.target.value);
+    erro("");
+    previa();
+  });
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const v = (id) => campo(id).value.trim();
+    const tel = Fomito.clientes.soDigitos(v("ncTel"));
+    const cpf = v("ncCpf").replace(/\D/g, "");
+    const endereco = { rua: v("ncRua"), numero: v("ncNumero"), bairro: v("ncBairro"), compl: v("ncCompl") };
+    const comEndereco = Object.values(endereco).some(Boolean);
+    if (v("ncNome").length < 2) return erro("Digite o nome do cliente."), campo("ncNome").focus();
+    if (tel.length < 10) return erro("Digite o celular com DDD. Ex.: (17) 99123-4567."), campo("ncTel").focus();
+    if (Fomito.clientes.buscar(tel)) return erro(`Este celular já está cadastrado, no nome de ${Fomito.clientes.buscar(tel).nome}. Procure por ele na lista de clientes.`), campo("ncTel").focus();
+    if (cpf && cpf.length !== 11) return erro("O CPF tem 11 números. Confira ou deixe o campo vazio (não é obrigatório)."), campo("ncCpf").focus();
+    if (v("ncSenha").length < 4) return erro("A senha precisa ter pelo menos 4 letras ou números. Se preferir, toque em “Criar uma para mim”."), campo("ncSenha").focus();
+    if (comEndereco && (!endereco.rua || !endereco.numero || !endereco.bairro)) return erro("Para salvar o endereço, preencha a rua, o número e o bairro. Ou deixe tudo vazio.");
+    const botao = form.querySelector("[type=submit]");
+    botao.disabled = true;
+    botao.textContent = whatsLigado ? "Cadastrando e mandando no WhatsApp..." : "Cadastrando...";
+    try {
+      const feito = await Fomito.acao("POST", "/clientes/novo", { nome: v("ncNome"), telefone: tel, senha: v("ncSenha"), cpf, endereco: comEndereco ? endereco : null });
+      fechar();
+      renderClientes();
+      if (feito.whatsapp === "enviado") return toast(`Cliente cadastrado: ${primeiroNomeCli(feito.nome)}. A senha foi enviada no WhatsApp do cliente.`, "whatsapp");
+      const motivo = {
+        desconectado: "O WhatsApp da loja está desconectado, então a mensagem com a senha não foi enviada.",
+        "sem-whatsapp": "Esse celular não tem WhatsApp, então a mensagem com a senha não foi enviada. Passe a senha para o cliente por ligação ou pessoalmente.",
+      }[feito.whatsapp] || "Não consegui mandar a mensagem com a senha agora.";
+      const mandar = feito.whatsapp !== "sem-whatsapp" && await Fomito.dialogo({
+        titulo: `Cliente cadastrado: ${escCli(primeiroNomeCli(feito.nome))}`,
+        texto: `${motivo} Toque em <b>Mandar pelo meu WhatsApp</b> para abrir a conversa com a mensagem pronta, ou passe a senha para o cliente.`,
+        confirmar: "Mandar pelo meu WhatsApp", cancelar: "Agora não",
+      });
+      if (feito.whatsapp === "sem-whatsapp") toast(motivo, "info");
+      if (mandar) window.open(`https://wa.me/55${feito.telefone}?text=${encodeURIComponent(feito.mensagem)}`, "_blank", "noopener");
+    } catch (err) {
+      erro(err.message);
+      botao.disabled = false;
+      botao.innerHTML = `${icone("check", "ic--sm")} Cadastrar cliente`;
+    }
+  });
+  campo("ncNome").focus();
+}
+
 /* ---------- 4. FICHA DO CLIENTE ---------- */
+/* Endereços na ficha: a loja edita, soma ou remove (ex.: o cliente não conseguiu mudar no app e mandou
+   mensagem). Fica na conta do cliente, então aparece também no app dele. Os pedidos já feitos guardam
+   o endereço da hora do pedido: mudar aqui não muda nenhum pedido. */
+const END_FICHA_VAZIO = { apelido: "", rua: "", numero: "", bairro: "", compl: "", ref: "" };
+function formEnderecoFicha(e, f) {
+  const nomes = typeof NOMES_ENDERECO !== "undefined" ? NOMES_ENDERECO : ["Casa", "Trabalho", "Outro"]; // atalhos do Lançar pedido (pedido.js)
+  return `
+    <div class="novo-endereco" id="fichaFormEnd">
+      <div class="novo-endereco__topo">
+        <span class="forte">${e ? `Editar o endereço “${escCli(e.apelido)}”` : "Novo endereço"}</span>
+        <span class="pequeno suave">${e
+          ? "A mudança fica salva no cadastro e aparece no app do cliente. Vale para os próximos pedidos: pedidos já feitos não mudam."
+          : "Fica salvo no cadastro do cliente e aparece também no app dele, para ele escolher no próximo pedido."}</span>
+      </div>
+      <div class="campo"><label for="feApelido">Nome do endereço</label>
+        <input id="feApelido" class="input" maxlength="30" placeholder="Ex.: Casa" value="${escCli(f.apelido)}" autocomplete="off">
+        <div class="motivos-rapidos" style="margin-top:2px">${nomes.map((a) => `<button type="button" class="${a === f.apelido.trim() ? "ativo" : ""}" data-apelido-ficha="${a}">${a}</button>`).join("")}</div>
+      </div>
+      <div class="duas-campos novo-endereco__rua"><div class="campo"><label for="feRua">Rua</label><input id="feRua" class="input" maxlength="120" placeholder="Ex.: Rua das Flores" value="${escCli(f.rua)}" autocomplete="off"></div><div class="campo"><label for="feNumero">Número</label><input id="feNumero" class="input" inputmode="numeric" maxlength="12" placeholder="120" value="${escCli(f.numero)}" autocomplete="off"></div></div>
+      <div class="duas-campos"><div class="campo"><label for="feBairro">Bairro</label><input id="feBairro" class="input" maxlength="60" placeholder="Ex.: Centro" value="${escCli(f.bairro)}" autocomplete="off"></div><div class="campo"><label for="feCompl">Complemento <span class="fraco">(opcional)</span></label><input id="feCompl" class="input" maxlength="60" placeholder="Ex.: Casa 2, fundos" value="${escCli(f.compl)}" autocomplete="off"></div></div>
+      <div class="campo"><label for="feRef">Ponto de referência <span class="fraco">(opcional)</span></label><input id="feRef" class="input" maxlength="120" placeholder="Ex.: ao lado da farmácia" value="${escCli(f.ref)}" autocomplete="off"></div>
+      <p class="form-erro" id="feErro" hidden></p>
+      <div class="novo-endereco__acoes">
+        <button type="button" class="btn btn--contorno btn--sm" data-ficha-cancelar-end>Cancelar</button>
+        <button type="button" class="btn btn--primario btn--sm" data-ficha-salvar-end>${icone("check", "ic--sm")} ${e ? "Salvar mudanças" : "Salvar endereço"}</button>
+      </div>
+    </div>`;
+}
+
 async function abrirCliente(telefone) {
-  const c = Fomito.clientes.buscar(telefone);
+  let c = Fomito.clientes.buscar(telefone);
   if (!c) return;
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--lado";
   const conv = c.convenio;
-  const desenhar = (historico) => {
+  let historico = null;
+  /* Endereço aberto para mexer: null = nenhum; { id: null } = novo; { id: 3 } = editando o 3 */
+  let endForm = null;
+  const desenhar = () => {
+    const rolagem = camada.querySelector(".folha")?.scrollTop || 0;
+    const focado = camada.contains(document.activeElement) ? document.activeElement.id : ""; // o histórico pode chegar com alguém digitando
+    const blocoEnderecos = `
+      <div class="ficha-bloco" id="fichaEnderecos">
+        <div class="entre"><span class="rotulo">Endereços salvos (${c.enderecos.length})</span>
+          ${endForm ? "" : `<button class="btn btn--secundario btn--sm" data-ficha-novo-end>${icone("mais", "ic--sm")} Novo endereço</button>`}</div>
+        ${c.enderecos.map((e) => (endForm?.id === e.id ? formEnderecoFicha(e, endForm) : `
+          <div class="endereco-ficha">
+            <span class="opcao__icone">${icone("pin", "ic--sm")}</span>
+            <div class="pilha" style="gap:0;flex:1;min-width:0"><span class="forte">${escCli(e.apelido)}</span><span class="pequeno suave">${escCli(Fomito.clientes.textoEndereco(e))}${e.ref ? ` · Ref.: ${escCli(e.ref)}` : ""}</span></div>
+            ${endForm ? "" : `<span class="endereco-ficha__acoes">
+              <button class="btn btn--contorno btn--sm" data-ficha-editar-end="${e.id}">${icone("editar", "ic--sm")} Editar</button>
+              <button class="btn-icone btn-icone--sm btn-icone--perigo" data-ficha-remover-end="${e.id}" title="Remover este endereço" aria-label="Remover o endereço ${escCli(e.apelido)}">${icone("lixo", "ic--sm")}</button>
+            </span>`}
+          </div>`)).join("") || (endForm ? "" : `<p class="pequeno fraco">Nenhum endereço salvo. Toque em <b>Novo endereço</b> para cadastrar.</p>`)}
+        ${endForm && endForm.id === null ? formEnderecoFicha(null, endForm) : ""}
+      </div>`;
     camada.innerHTML = `
     <div class="folha folha--lado">
       <div class="folha__topo">
@@ -259,8 +425,11 @@ async function abrirCliente(telefone) {
         <span class="rotulo">Contato</span>
         <div class="entre"><span class="linha" style="gap:8px">${icone("telefone", "ic--sm")}<span class="num">${Fomito.clientes.formatarTelefone(c.telefone)}</span></span>
           <a class="btn btn--contorno btn--sm" href="https://wa.me/55${c.telefone}" target="_blank" rel="noopener">${icone("whatsapp", "ic--sm")} WhatsApp</a></div>
+        ${c.cpf ? `<span class="linha" style="gap:8px">${icone("conta", "ic--sm")}<span>CPF <span class="num">${Fomito.mascaraCpf(c.cpf)}</span></span></span>` : ""}
         ${c.reativadoEm ? `<span class="pequeno fraco">Recebeu a mensagem de “sentimos sua falta” em ${new Date(c.reativadoEm).toLocaleDateString("pt-BR")}</span>` : ""}
       </div>
+
+      ${blocoEnderecos}
 
       <div class="ficha-bloco">
         <span class="rotulo">Convênio</span>
@@ -274,34 +443,99 @@ async function abrirCliente(telefone) {
         <div class="lista-rolagem pilha" style="gap:0">
           ${historico === null ? `<p class="pequeno fraco">Carregando...</p>` : historico.map((p) => `
             <div class="extrato-linha">
-              <div class="pilha" style="gap:1px;min-width:0"><span class="forte">#${p.num} · ${p.modo === "entrega" ? "Entrega" : p.retirada ? "Retirada" : "Balcão"}</span><span class="pequeno fraco">${new Date(p.em).toLocaleDateString("pt-BR")} · ${escCli(p.itens.slice(0, 3).join(", "))}${p.itens.length > 3 ? "..." : ""}</span></div>
+              <div class="pilha" style="gap:1px;min-width:0"><span class="forte">#${p.num} · ${p.modo === "entrega" ? "Entrega" : "Retirada"}</span><span class="pequeno fraco">${new Date(p.em).toLocaleDateString("pt-BR")} · ${escCli(p.itens.slice(0, 3).join(", "))}${p.itens.length > 3 ? "..." : ""}</span></div>
               <span class="pilha" style="gap:2px;align-items:flex-end"><span class="num forte">${moeda(p.total)}</span>${p.status === "cancelado" ? `<span class="tag tag--vermelho">Cancelado</span>` : ""}</span>
             </div>${p.status === "cancelado" && p.motivo ? `<span class="pequeno" style="color:var(--vermelho-escuro);margin:-4px 0 6px">Motivo: ${escCli(p.motivo)}</span>` : ""}`).join("") || `<p class="pequeno fraco">Nenhum pedido ainda.</p>`}
         </div>
       </div>
-
-      <div class="ficha-bloco">
-        <span class="rotulo">Endereços salvos (${c.enderecos.length})</span>
-        ${c.enderecos.map((e) => `
-          <div class="endereco-ficha">
-            <span class="opcao__icone">${icone("pin", "ic--sm")}</span>
-            <div class="pilha" style="gap:0"><span class="forte">${escCli(e.apelido)}</span><span class="pequeno suave">${escCli(Fomito.clientes.textoEndereco(e))}${e.ref ? ` · Ref.: ${escCli(e.ref)}` : ""}</span></div>
-          </div>`).join("") || `<p class="pequeno fraco">Nenhum endereço salvo.</p>`}
-      </div>
     </div>`;
+    const folha = camada.querySelector(".folha");
+    if (folha) folha.scrollTop = rolagem;
+    const campo = focado && camada.querySelector(`#${focado}`);
+    if (campo) { campo.focus({ preventScroll: true }); campo.setSelectionRange?.(campo.value.length, campo.value.length); }
   };
-  desenhar(null);
+  const erroEnd = (msg) => { const el = camada.querySelector("#feErro"); if (el) { el.textContent = msg; el.hidden = !msg; } };
+  const abrirForm = (dados) => {
+    endForm = dados;
+    desenhar();
+    const form = camada.querySelector("#fichaFormEnd");
+    form?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    camada.querySelector(dados.id === null ? "#feApelido" : "#feRua")?.focus({ preventScroll: true });
+  };
+  const salvarEnd = async () => {
+    const f = endForm;
+    const end = { apelido: f.apelido.trim() || "Casa", rua: f.rua.trim(), numero: f.numero.trim(), bairro: f.bairro.trim(), compl: f.compl.trim(), ref: f.ref.trim() };
+    if (!end.rua || !end.numero || !end.bairro) {
+      erroEnd(`Falta ${[!end.rua && "a rua", !end.numero && "o número", !end.bairro && "o bairro"].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " e $1")}. Preencha para salvar.`);
+      return camada.querySelector(!end.rua ? "#feRua" : !end.numero ? "#feNumero" : "#feBairro")?.focus();
+    }
+    const botao = camada.querySelector("[data-ficha-salvar-end]");
+    if (botao) botao.disabled = true;
+    try {
+      const r = f.id === null
+        ? await Fomito.clientes.adicionarEndereco(c.telefone, end)
+        : await Fomito.clientes.editarEndereco(c.telefone, f.id, end);
+      c = { ...c, enderecos: r.enderecos };
+      endForm = null;
+      desenhar();
+      toast(f.id === null ? `Endereço “${end.apelido}” salvo no cadastro de ${primeiroNomeCli(c.nome)}` : `Endereço “${end.apelido}” atualizado`, "check");
+    } catch (err) {
+      erroEnd(err.message);
+      if (botao) botao.disabled = false;
+    }
+  };
+  const removerEnd = async (id) => {
+    const e = c.enderecos.find((x) => x.id === id);
+    if (!e) return;
+    const ok = await Fomito.confirmar(`Remover o endereço “${escCli(e.apelido)}”?`,
+      `${escCli(Fomito.clientes.textoEndereco(e))}<br><br>Ele sai do cadastro e do app do cliente. Os pedidos já feitos não mudam.`, "Remover endereço");
+    if (!ok) return;
+    try {
+      const r = await Fomito.acao("DELETE", `/clientes/${c.telefone}/enderecos/${id}`);
+      c = { ...c, enderecos: r.enderecos };
+      desenhar();
+      toast(`Endereço “${e.apelido}” removido`, "check");
+    } catch (err) { toast(err.message, "info"); }
+  };
+  desenhar();
   document.body.appendChild(camada);
   camada.addEventListener("click", (e) => {
-    if (e.target === camada || e.target.closest("[data-fechar]")) camada.remove();
+    if (e.target === camada || e.target.closest("[data-fechar]")) return camada.remove();
+    const alvo = (sel) => e.target.closest(sel);
+    if (alvo("[data-ficha-novo-end]")) return abrirForm({ id: null, ...END_FICHA_VAZIO, apelido: c.enderecos.length ? "" : "Casa" });
+    if (alvo("[data-ficha-editar-end]")) {
+      const end = c.enderecos.find((x) => x.id === Number(alvo("[data-ficha-editar-end]").dataset.fichaEditarEnd));
+      if (end) abrirForm({ ...END_FICHA_VAZIO, ...end, id: end.id });
+      return;
+    }
+    if (alvo("[data-ficha-remover-end]")) return removerEnd(Number(alvo("[data-ficha-remover-end]").dataset.fichaRemoverEnd));
+    if (alvo("[data-ficha-cancelar-end]")) { endForm = null; return desenhar(); }
+    if (alvo("[data-ficha-salvar-end]")) return salvarEnd();
+    if (alvo("[data-apelido-ficha]") && endForm) {
+      endForm.apelido = alvo("[data-apelido-ficha]").dataset.apelidoFicha;
+      camada.querySelector("#feApelido").value = endForm.apelido;
+      camada.querySelectorAll("[data-apelido-ficha]").forEach((b) => b.classList.toggle("ativo", b.dataset.apelidoFicha === endForm.apelido));
+    }
   });
-  try { desenhar(await Fomito.api("GET", `/clientes/${c.telefone}/historico`)); } catch { desenhar([]); }
+  camada.addEventListener("input", (e) => {
+    const campo = { feApelido: "apelido", feRua: "rua", feNumero: "numero", feBairro: "bairro", feCompl: "compl", feRef: "ref" }[e.target.id];
+    if (!campo || !endForm) return;
+    endForm[campo] = e.target.value;
+    erroEnd("");
+    if (campo === "apelido") camada.querySelectorAll("[data-apelido-ficha]").forEach((b) => b.classList.toggle("ativo", b.dataset.apelidoFicha === e.target.value.trim()));
+  });
+  camada.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && endForm && e.target.closest?.("#fichaFormEnd input")) { e.preventDefault(); salvarEnd(); }
+  });
+  try { historico = await Fomito.api("GET", `/clientes/${c.telefone}/historico`); } catch { historico = []; }
+  desenhar();
 }
 
 /* ---------- Cliques e digitação ---------- */
 document.addEventListener("click", (e) => {
   if (!e.target.closest('[data-secao="clientes"].secao')) return;
   if (e.target.closest(".sumido-linha, [data-marcar-todos]")) return; // checkboxes: tratados no "change"
+  if (e.target.closest("[data-novo-cliente]")) return janelaNovoCliente();
   const linha = e.target.closest("[data-cliente]");
   if (linha) return abrirCliente(linha.dataset.cliente);
   const seg = e.target.closest("[data-segmento]");

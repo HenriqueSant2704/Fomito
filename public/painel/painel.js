@@ -42,6 +42,8 @@ const colunas = [
   { id: "novo",      titulo: "Novos",            cor: "var(--laranja)",        status: ["novo"],          acao: "Aceitar",       proximo: "preparo" },
   { id: "preparo",   titulo: "Em preparo",       cor: "var(--amarelo-escuro)", status: ["preparo"],       acao: "Marcar pronto", proximo: "pronto" },
   { id: "pronto",    titulo: "Pronto / em rota", cor: "var(--roxo)",           status: ["pronto", "rota"], acao: null },
+  /* Mesas que já receberam a comida e ainda não pagaram (a conta da mesa não foi fechada) */
+  { id: "pagamento", titulo: "Aguardando pagamento", cor: "var(--azul)",       status: [], acao: null },
   { id: "concluido", titulo: "Concluídos",       cor: "var(--verde-escuro)",   status: ["concluido", "cancelado"], acao: null },
 ];
 const colunaDoStatus = (status) => colunas.find((c) => c.status.includes(status));
@@ -66,7 +68,7 @@ const titulos = {
   comandas: ["Comandas", "Mesas abertas pelo QR Code ou pelo garçom, contas fechadas e os QR Codes das mesas."],
   cardapio: ["Cardápio", "Produtos, fotos, categorias, adicionais e a vitrine do topo."],
   estoque: ["Estoque", "Ingredientes e revenda, compras, fornecedores e tudo o que entrou e saiu do estoque."],
-  clientes: ["Clientes", "Cadastros feitos pelo telefone no finalizar pedido, com os endereços salvos."],
+  clientes: ["Clientes", "Quem pede na loja: cadastros do app, do Lançar pedido e os criados aqui em Novo cliente."],
   avaliacoes: ["Avaliações", "O que os clientes acharam dos pedidos: estrelas, comentários e sugestões."],
   convenios: ["Convênios", "Clientes que compram agora e pagam no fechamento: quanto cada um deve, extrato e recebimento."],
   equipe: ["Equipe", "Crie o acesso de atendentes, garçons e motoboys. Cada um entra pelo Portal e vai direto para a sua tela."],
@@ -408,10 +410,10 @@ function renderDashboard() {
 }
 
 /* Tipo do pedido sempre explícito, com ícone próprio (não confunde com quem lançou):
-   Entrega · Rua, Retirada no balcão, Comer no local. Sem etiqueta e sem cor (item 15). */
+   Entrega · Rua, Retirada, Comer no local. Sem etiqueta e sem cor (item 15). */
 const TIPOS_PEDIDO = {
   entrega: { nome: "Entrega", icone: "entrega" },
-  retirada: { nome: "Retirada no balcão", icone: "loja" },
+  retirada: { nome: "Retirada", icone: "loja" },
   local: { nome: "Comer no local", icone: "mesa" },
 };
 function seloTipo(tipo, detalhe = "") {
@@ -446,10 +448,10 @@ function ruaCurta(p) {
   const curto = nome.join(" ") || nomeRua;
   return numero ? `${curto}, ${numero}` : curto;
 }
-/* "Balcão · Pedro" (lançado no painel) vira só "Pedro": o selo já diz que é no balcão */
+/* "Balcão · Pedro" (pedidos antigos lançados no painel) vira só "Pedro": o selo já diz que é retirada */
 function nomeDoCliente(p) {
   const nome = String(p.cliente || "").replace(/^Balcão · /, "");
-  return !nome || nome === "Retirada" ? "Cliente no balcão" : nome;
+  return !nome || nome === "Retirada" ? "Cliente da retirada" : nome;
 }
 
 /* "há 12 min", "há 2 h" ou, para pedido de outro dia, "feito ontem às 21:40" / "feito em 27/11" */
@@ -485,9 +487,12 @@ const seloAjuste = (p) => (p.ajusteValor ? ` · <b class="${p.ajusteValor.difere
 /* Quem está com o pedido depois de pronto */
 function situacaoEntrega(p) {
   const h = Fomito.pedidos.hora;
-  const pago = p.pagoCom === "dinheiro" && p.recebido ? ` · recebeu ${moeda(p.recebido)}${p.trocoDado ? `, troco ${moeda(p.trocoDado)}` : ""}` : "";
+  const pago = p.pagoAntes
+    ? ` · <b>já estava pago</b> (${(Fomito.formaPag(p.pagoCom)?.nome || p.pagoCom || "-").toLowerCase().replace(/^pix$/, "Pix")})`
+    : p.pagoCom === "dinheiro" && p.recebido ? ` · recebeu ${moeda(p.recebido)}${p.trocoDado ? `, troco ${moeda(p.trocoDado)}` : ""}` : "";
   if (p.modo !== "entrega") {
     if (p.status !== "concluido") return "";
+    if (p.pagoAntes) return `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Retirado às ${h(p.entregueEm)}${p.retiradoPor ? `, por <b>${p.retiradoPor}</b>` : ""}${pago}${seloAjuste(p)}</span></div>`;
     const forma = p.pagoCom ? ` · ${(Fomito.formaPag(p.pagoCom)?.nome || p.pagoCom).toLowerCase()}` : "";
     return `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Retirado às ${h(p.entregueEm)}${p.retiradoPor ? `, por <b>${p.retiradoPor}</b>` : ""}${p.pagoCom === "dinheiro" ? pago : forma}${seloAjuste(p)}</span></div>`;
   }
@@ -506,25 +511,55 @@ function motivoCancelado(p) {
   return `<div class="pedido__situacao pedido__situacao--cancelado">${icone("fechar", "ic--sm")}<span>Cancelado${p.canceladoPor ? ` por <b>${esc(p.canceladoPor)}</b>` : ""}${p.canceladoEm ? ` às ${Fomito.pedidos.hora(p.canceladoEm)}` : ""}${p.motivoCancelamento ? `<br>Motivo: ${esc(p.motivoCancelamento)}` : ""}</span></div>`;
 }
 
+/* ---------- Pago antes (02/12) ----------
+   O cliente pagou antes de receber ou retirar (ex.: ligou e pagou no Pix). O botão de dinheiro
+   no card (e "Marcar como pago" no detalhe) registra a forma e o valor; o pagamento entra no
+   caixa de quem recebeu e o motoboy (ou a retirada) não cobra de novo. */
+const podePagarAntes = (p) => !p.pagoAntes && p.pag !== "convenio" && ["novo", "preparo", "pronto", "rota"].includes(p.status) && ["entrega", "local"].includes(p.modo);
+function linhaPagoAntes(p) {
+  const forma = Fomito.formaPag(p.pagoCom);
+  const valor = p.ajusteValor ? ` <b>${moeda(p.ajusteValor.cobrado)}</b>` : "";
+  return `${icone("check", "ic--sm")}<span><b>Já pago</b>${valor} · ${forma?.nome || p.pagoCom}<br>${p.modo === "entrega" ? "Não cobrar na entrega" : "Não cobrar na retirada"}</span>`;
+}
+async function janelaPagoAntes(p) {
+  const r = await janelaPagamento({
+    titulo: `Cliente já pagou · #${p.num}`,
+    subtitulo: nomeDoCliente(p),
+    total: totalPedido(p),
+    combinado: p.modo === "entrega" ? "Depois de confirmar, o motoboy só entrega: não cobra nada." : "Depois de confirmar, o cliente só retira: não paga de novo.",
+    forma: p.pag && p.pag !== "convenio" ? p.pag : "",
+    botao: "Confirmar pagamento",
+    ajuste: true, // combinou outro valor (ex.: deu 30, pagou 25): com motivo
+  });
+  if (!r) return;
+  const feito = await Fomito.pedidos.pagarAntes(p.num, { forma: r.forma, recebido: r.recebido, ajuste: r.ajuste, caixa: r.caixa });
+  pedidosSincronizados();
+  renderPedidos();
+  toast(`Pedido #${feito.num} pago${r.ajuste ? ` (${moeda(r.valor)})` : ""}. ${feito.modo === "entrega" ? "O motoboy não vai cobrar." : "Na retirada não cobra de novo."}`, "check");
+}
+
 function cardPedido(p) {
   const forma = Fomito.formaPag(p.pag) || { icone: "dinheiro", nome: "Pagamento" };
   const acao = acaoDoPedido(p);
   const pagamento = p.modo === "local"
     ? (p.pag
       ? `${icone(forma.icone, "ic--sm")}<span>${forma.nome} na retirada${p.pag === "dinheiro" && p.troco ? `<br>Troco para ${moeda(p.troco)}: separar <b>${moeda(p.troco - totalPedido(p))}</b>` : ""}${p.telefone ? `<br>${p.telefone}` : ""}</span>`
-      : `${icone("usuario", "ic--sm")}<span>Pagamento no balcão</span>`)
+      : `${icone("usuario", "ic--sm")}<span>Pagamento na retirada${p.telefone ? `<br>${p.telefone}` : ""}</span>`)
     : `${icone(forma.icone, "ic--sm")}<span>${forma.nome} na entrega${p.pag === "dinheiro" && p.troco ? `<br>Troco para ${moeda(p.troco)}: levar <b>${moeda(p.troco - totalPedido(p))}</b>` : ""}</span>`;
+  const aberto = !["concluido", "cancelado"].includes(p.status);
   return `
     <div class="card pedido ${p.status === "novo" ? "pedido--novo" : ""} ${p.status === "cancelado" ? "pedido--cancelado" : ""}" data-pedido="${p.num}" title="Ver detalhes do pedido">
       <div class="entre"><span class="forte num">#${p.num}</span><span class="pequeno fraco">${idadePedido(p)}</span></div>
       <div class="entre pedido__cliente"><span class="forte">${nomeDoCliente(p)}</span>${seloDoPedido(p)}</div>
       <div class="pedido__itens">${p.itens.map((item) => `<div class="pedido__item"><span class="pedido__item-nome"><b class="num">${item[1]}×</b> ${nomeItem(item)}</span>${Fomito.ajustesItemHtml(item)}</div>`).join("")}</div>
-      ${["concluido", "cancelado"].includes(p.status) ? "" : `<div class="pedido__pag">${pagamento}</div>`}
+      ${!aberto ? "" : p.pagoAntes ? `<div class="pedido__pag pedido__pag--pago">${linhaPagoAntes(p)}</div>` : `<div class="pedido__pag">${pagamento}</div>`}
       ${situacaoEntrega(p)}${motivoCancelado(p)}
+      ${p.editadoEm && p.status === "novo" ? `<div class="pedido__editado">${icone("editar", "ic--sm")}<span>Editado${p.editadoPor ? ` por ${String(p.editadoPor).replace(/</g, "&lt;")}` : ""} às ${Fomito.pedidos.hora(p.editadoEm)}</span></div>` : ""}
       ${p.whats && !["concluido", "cancelado"].includes(p.status) ? `<div class="pedido__whats">${icone("whatsapp", "ic--sm")}<span>WhatsApp enviado: ${p.whats}</span></div>` : ""}
       <div class="entre"><span class="preco">${moeda(totalPedido(p))}</span>
         <span class="linha" style="gap:6px">
           ${p.status === "cancelado" ? `<span class="tag tag--vermelho">Cancelado</span>` : ""}
+          ${podePagarAntes(p) ? `<button class="btn-icone" data-pagar-antes="${p.num}" aria-label="O cliente já pagou: marcar o pedido ${p.num} como pago" title="Cliente já pagou? Marcar como pago">${icone("dinheiro", "ic--sm")}</button>` : ""}
           ${!["novo", "cancelado"].includes(p.status) ? `<button class="btn-icone" data-cupom="${p.num}" aria-label="Imprimir cupom do pedido ${p.num}" title="Imprimir cupom">${icone("impressora", "ic--sm")}</button>` : ""}
           ${acao ? `<button class="btn ${p.status === "novo" ? "btn--primario" : "btn--contorno"} btn--sm" data-avancar="${p.num}">${acao.texto}</button>` : ""}
         </span>
@@ -536,13 +571,27 @@ function renderPedidos() {
   const todos = lerPedidos();
   $('[data-secao="pedidos"].secao').innerHTML = `
     <div class="entre" style="flex-wrap:wrap">
-      <span class="pequeno suave">Você aceita e marca pronto. A entrega é finalizada pelo motoboy e a mesa pelo garçom, que recebem o aviso.</span>
+      <span class="pequeno suave">Você aceita e marca pronto. A entrega é finalizada pelo motoboy. Na mesa, o garçom serve e o pedido fica em Aguardando pagamento até a conta ser fechada.</span>
       <button class="btn btn--primario btn--sm" data-lancar-pedido>${icone("mais", "ic--sm")} Lançar pedido</button>
+    </div>
+    <div class="kanban-topo" hidden>
+      <span class="pequeno fraco">Arraste o quadro ou use as setas para ver as outras colunas</span>
+      <button class="btn-icone" data-kanban-ir="-1" aria-label="Ver as colunas da esquerda" title="Colunas da esquerda">${icone("esquerda", "ic--sm")}</button>
+      <button class="btn-icone" data-kanban-ir="1" aria-label="Ver as colunas da direita" title="Colunas da direita">${icone("seta", "ic--sm")}</button>
     </div>
     <div class="kanban">
       ${colunas.map((c) => {
         const lista = todos.filter((p) => c.status.includes(p.status));
         const rodadas = rodadasDaColuna(c.id); // pedidos das mesas (comandas)
+        /* Aguardando pagamento: uma ficha por mesa com pedido já servido e a conta ainda aberta */
+        if (c.id === "pagamento") {
+          const mesas = mesasAguardandoPagamento();
+          return `
+          <div class="coluna" style="--cor-coluna:${c.cor}">
+            <div class="coluna__topo"><h3>${c.titulo}</h3><span class="coluna__qtd">${mesas.length}</span></div>
+            ${mesas.map(cardMesaAguardando).join("") || `<p class="vazio-coluna">Nenhuma mesa</p>`}
+          </div>`;
+        }
         /* Concluídos: entregas e balcão finalizados + comandas das mesas com a conta fechada, o mais recente primeiro */
         if (c.id === "concluido") {
           const fechadas = Fomito.comandas.fechadas();
@@ -565,14 +614,71 @@ function renderPedidos() {
           </div>`;
       }).join("")}
     </div>`;
+  /* Volta o quadro para onde estava (renderiza a cada 3 s) e mostra as setas se não couber */
+  const quadro = $('[data-secao="pedidos"].secao .kanban');
+  quadro.style.scrollBehavior = "auto";
+  quadro.scrollLeft = rolagemKanban;
+  quadro.style.scrollBehavior = "";
+  quadro.onscroll = () => { rolagemKanban = quadro.scrollLeft; setasKanban(); };
+  setasKanban();
   atualizarBadge();
 }
+
+/* Quadro de Pedidos mais largo que a tela: rola para o lado (setas, arrastar ou Shift + roda) */
+let rolagemKanban = 0;
+function setasKanban() {
+  const quadro = $('[data-secao="pedidos"].secao .kanban');
+  const topo = $('[data-secao="pedidos"].secao .kanban-topo');
+  if (!quadro || !topo) return;
+  const max = quadro.scrollWidth - quadro.clientWidth;
+  topo.hidden = max <= 2;
+  topo.querySelector('[data-kanban-ir="-1"]').disabled = quadro.scrollLeft <= 2;
+  topo.querySelector('[data-kanban-ir="1"]').disabled = quadro.scrollLeft >= max - 2;
+}
+window.addEventListener("resize", setasKanban);
+document.addEventListener("click", (e) => {
+  const seta = e.target.closest("[data-kanban-ir]");
+  if (!seta) return;
+  const quadro = $('[data-secao="pedidos"].secao .kanban');
+  const coluna = quadro.querySelector(".coluna");
+  quadro.scrollLeft += Number(seta.dataset.kanbanIr) * ((coluna?.offsetWidth || 300) + 14);
+});
+/* Arrastar o quadro com o mouse (o clique do arrasto não abre o pedido embaixo) */
+(() => {
+  let arrasto = null;
+  document.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "mouse" || e.button !== 0 || e.target.closest("button, a, input, select, textarea")) return;
+    const quadro = e.target.closest(".kanban");
+    if (quadro && quadro.scrollWidth - quadro.clientWidth > 2) arrasto = { quadro, x: e.clientX, inicio: quadro.scrollLeft, moveu: false };
+  });
+  document.addEventListener("pointermove", (e) => {
+    if (!arrasto) return;
+    const dx = e.clientX - arrasto.x;
+    if (!arrasto.moveu && Math.abs(dx) < 6) return;
+    if (!arrasto.moveu) { arrasto.moveu = true; arrasto.quadro.classList.add("arrastando"); }
+    arrasto.quadro.scrollLeft = arrasto.inicio - dx;
+  });
+  const soltar = () => {
+    if (!arrasto) return;
+    const { quadro, moveu } = arrasto;
+    arrasto = null;
+    quadro.classList.remove("arrastando");
+    if (!moveu) return;
+    const engolir = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+    document.addEventListener("click", engolir, { capture: true, once: true });
+    setTimeout(() => document.removeEventListener("click", engolir, { capture: true }), 0);
+  };
+  document.addEventListener("pointerup", soltar);
+  document.addEventListener("pointercancel", soltar);
+})();
 
 /* As mensagens de WhatsApp saem do servidor: recebido, em preparo (ao aceitar),
    saiu para entrega e entregue (pelo motoboy). */
 document.addEventListener("click", async (e) => {
   const reimprimir = e.target.closest("[data-cupom]");
   if (reimprimir) return mostrarCupom(Fomito.pedidos.doNumero(reimprimir.dataset.cupom), false);
+  const pagar = e.target.closest("[data-pagar-antes]");
+  if (pagar) return janelaPagoAntes(Fomito.pedidos.doNumero(pagar.dataset.pagarAntes)).catch(() => {});
 
   const b = e.target.closest("[data-avancar]");
   if (!b) return;
@@ -584,7 +690,7 @@ document.addEventListener("click", async (e) => {
   if (!Fomito.turno.conferir({ novo: aceitou })) return;
   /* Cliente retirou no balcão: antes de concluir, registra como pagou (vai para o caixa) */
   let pagamento;
-  if (acao.proximo === "concluido") {
+  if (acao.proximo === "concluido" && !antes.pagoAntes) { // já pago antes: só retira
     pagamento = await janelaRetirada(antes);
     if (!pagamento) return;
   }
@@ -594,7 +700,8 @@ document.addEventListener("click", async (e) => {
 
   if (aceitou && Fomito.config.ler().impressao.aoAceitar) mostrarCupom(p, true);
   else if (p.status === "pronto" && p.modo === "entrega") toast(`Pedido #${p.num} pronto. Os motoboys foram avisados.`, "sino");
-  else if (p.status === "pronto") toast(`Pedido #${p.num} pronto para retirar no balcão`, "sino");
+  else if (p.status === "pronto") toast(`Pedido #${p.num} pronto para o cliente retirar`, "sino");
+  else if (p.status === "concluido" && p.pagoAntes) toast(`Pedido #${p.num} retirado. Já estava pago.`, "check");
   else if (p.status === "concluido") toast(`Pedido #${p.num} retirado${p.trocoDado ? ` · troco ${moeda(p.trocoDado)}` : ""}. Pagamento no caixa.`, "check");
   else toast(`Pedido #${p.num} atualizado`, "check");
 });
@@ -606,7 +713,7 @@ function janelaRetirada(p) {
     titulo: `Cliente retirou · #${p.num}`,
     subtitulo: p.cliente,
     total,
-    combinado: p.pag ? `Combinado: ${Fomito.formaPag(p.pag)?.nome || "-"}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}` : "Pagamento no balcão",
+    combinado: p.pag ? `Combinado: ${Fomito.formaPag(p.pag)?.nome || "-"}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}` : "Pagamento na retirada",
     forma: p.pag === "convenio" ? "convenio" : p.pag || "",
     trocoCombinado: p.troco,
     botao: p.pag === "convenio" ? "Cliente retirou" : "Recebi e o cliente retirou",
@@ -1103,7 +1210,7 @@ function previaApp(m) {
 const exemploMensagem = () => ({
   nome: "Ana", pedido: 1042, loja: rascunho.marca.nome, total: moeda(69.9), previsao: dados.lanchonete.tempoEntrega,
   link: `${location.origin}/?avaliar=1042`,
-  pagamento: "Dinheiro, troco para R$ 100,00", mesa: "Mesa 05", endereco: dados.lanchonete.endereco || "nosso balcão", motivo: "Produto esgotado: X-Burguer",
+  pagamento: "Dinheiro, troco para R$ 100,00", mesa: "Mesa 05", endereco: dados.lanchonete.endereco || "nossa loja", motivo: "Produto esgotado: X-Burguer",
   comprovante: ["*COMPROVANTE DE PAGAMENTO · CONVÊNIO*", rascunho.marca.nome, "28/11/2026 às 19:40", "", "Cliente: Ana Souza", "",
     "*O que estava em aberto*", "• 10/11 · Entrega #1012: R$ 32,00", "   1× X-Burguer, 1× Batata", "• 18/11 · Retirada #1030: R$ 18,00", "   1× X-Salada",
     "*Total em aberto: R$ 50,00*", "", "*Pagamento*", "Valor pago: R$ 50,00", "Forma: Dinheiro", "Valor entregue: R$ 100,00", "Troco: R$ 50,00", "",
@@ -1248,7 +1355,7 @@ function pedidoTesteDe(p) {
     itens: (p.itens || []).map((it) => {
       const [id, qtd = 1, extras = [], obs = "", preco, nome] = it;
       const prod = Fomito.produto(id);
-      const adicionais = Fomito.todosAdicionaisDo(prod).filter((a) => extras.includes(a.id)).map((a) => a.nome).join(", ");
+      const adicionais = Fomito.adicionaisEscolhidos(prod, extras).map(Fomito.nomeAdicional).join(", ");
       return { qtd: String(qtd), nome: nome || prod?.nome || "", adicionais, obs, valor: valorBR(preco ?? precoItem(it) / qtd) };
     }),
   };
