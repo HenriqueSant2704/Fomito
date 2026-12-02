@@ -4,18 +4,12 @@
 // a partir do caixa novo tem que bater com o que está aqui.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { zerar, abrirGaveta, fecharGaveta, pular } = require('./ajuda-banco');
+const { zerar, abrirGaveta, fecharGaveta, pagamentosAbertos, pular } = require('./ajuda-banco');
 
 test.after(() => { if (!pular) return require('../src/db').pool.end(); });
 
 const TEL = '11987654321';
-
-/** Os pagamentos do turno aberto: do JSON (turno antigo) ou do caixa novo (turno marcado) */
-async function pagamentosAbertos(db) {
-  const pagamentos = require('../src/caixa/pagamentos');
-  const { rows: [t] } = await db.query('SELECT id, dados FROM caixas WHERE aberto');
-  return pagamentos.turnoNovo(t) ? pagamentos.doTurno(db, t.id) : t.dados.movimentos;
-}
+const CPF = '52998224725';
 
 /** Abre um turno como o código de antes da fase C abria (sem a marca dados.contabilidade) */
 async function turnoAntigo(db) {
@@ -24,7 +18,6 @@ async function turnoAntigo(db) {
     [{ abertoEm: Date.now(), por: 'Ana', fundo: 0, motoboys: {}, garcons: {}, movimentos: [], dia, dias: [dia] }]);
   return t.id;
 }
-const CPF = '52998224725';
 
 /**
  * O dia do roteiro, com os serviços de verdade:
@@ -476,5 +469,69 @@ test('fase C · marca por turno: só o turno aberto depois da publicação usa a
     assert.equal(t0.dados.contabilidade, undefined);
     assert.equal(pagamentos.turnoNovo(t0), false);
     assert.equal(pagamentos.turnoNovo(null), false);
+  });
+});
+
+test('fase C · P3: no turno marcado o servidor lê os pagamentos do caixa novo', { skip: pular }, async (t) => {
+  const db = await zerar();
+  await require('../src/loja').carregar();
+  const s = require('../src/servicos');
+  const pagamentos = require('../src/caixa/pagamentos');
+  const mov = require('../src/caixa/movimentos');
+  const r = await roteiro(db, s);
+  const turnoId = r.turno.id;
+  assert.equal(pagamentos.turnoNovo(r.turno), true);
+  /* Tira do JSON tudo o que o servidor já lê do caixa novo. Fica só a venda paga com convênio,
+     que não entra em caixa nenhum e ainda vem do JSON até o P4 (lacuna 6). */
+  const semJson = () => db.query(`UPDATE caixas SET dados = jsonb_set(dados, '{movimentos}',
+    COALESCE((SELECT jsonb_agg(x) FROM jsonb_array_elements(dados->'movimentos') x WHERE x->>'forma' = 'convenio'), '[]')) WHERE id = $1`, [turnoId]);
+
+  await t.test('correção de forma lida do caixa novo', async () => {
+    await semJson();
+    const feito = await s.corrigirMovimento(r.ids.B, { forma: 'credito' }, { motivo: 'Foi no crédito' }, 'Ana', 'atendente');
+    assert.deepEqual([feito.forma, feito.correcoes.length], ['credito', 1]);
+    const b = await pagamentos.porRef(db, turnoId, r.ids.B);
+    assert.deepEqual([b.forma, b.correcoes.length, b.correcoes[0].antes.forma], ['credito', 1, 'pix']);
+    const { rows: [p] } = await db.query('SELECT dados FROM pedidos WHERE num = $1', [r.pedidos.B]);
+    assert.equal(p.dados.pagoCom, 'credito');
+  });
+
+  await t.test('redivisão da mesa: os pagamentos do turno aberto vêm do caixa novo, com a parte do convênio', async () => {
+    await semJson();
+    await s.redividirComanda(r.comanda, { pessoas: 5, forma: 'pix', motivo: 'Chegou mais uma pessoa' }, 'Ana');
+    const { rows: [cmd] } = await db.query('SELECT dados FROM comandas WHERE numero = $1', [r.comanda]);
+    assert.deepEqual(cmd.dados.pagamentos.map((p) => [p.forma, p.valor]), [['dinheiro', 18], ['pix', 18], ['convenio', 18], ['pix', 18], ['pix', 18]]);
+    assert.equal(cmd.dados.pagamentos[2].telefone, TEL, 'o telefone do convênio continua na comanda');
+    const mesa = (await pagamentos.doTurno(db, turnoId)).filter((m) => m.comanda === r.comanda && m.forma !== 'convenio');
+    assert.deepEqual(mesa.map((m) => m.valor), [18, 18, 18, 18]);
+  });
+
+  await t.test('venda rápida desfeita e estorno de pedido pago, lidos do caixa novo', async () => {
+    await semJson();
+    const v = await s.vendaRapida({ descricao: 'Chiclete', valor: 3, forma: 'pix' }, 'Ana');
+    await semJson();
+    const desfeita = await s.desfazerVendaRapida(v.id, { motivo: 'Lançada duas vezes' }, 'Ana');
+    assert.equal(desfeita.desfeita.motivo, 'Lançada duas vezes');
+    await assert.rejects(s.desfazerVendaRapida(v.id, { motivo: 'De novo' }, 'Ana'), /já foi desfeita/);
+    const { rows: [{ num }] } = await db.query("INSERT INTO pedidos (modo, status, dados, total) VALUES ('entrega', 'preparo', $1, 20) RETURNING num", [{ modo: 'entrega', cliente: 'Zé', taxa: 0, itens: [], pag: 'pix' }]);
+    await s.pagarPedido(num, { forma: 'pix' }, 'Ana');
+    await semJson();
+    const cancelado = await s.cancelarPedido(num, 'Ana', 'Cliente desistiu');
+    assert.deepEqual([cancelado.estorno.valor, cancelado.estorno.forma], [20, 'pix']);
+    const { rows: [n] } = await db.query("SELECT count(*)::int AS n FROM caixa_movimentos WHERE pedido = $1 AND status = 'ativo'", [num]);
+    assert.equal(n.n, 0);
+    assert.deepEqual(await mov.conferir(), []);
+  });
+
+  await t.test('o retrato do fechamento do dia sai do caixa novo', async () => {
+    await semJson();
+    const { rows: [g] } = await db.query("SELECT id FROM caixa_contas WHERE papel = 'gaveta'");
+    await fecharGaveta(s, { contado: (await mov.saldoDinheiro(db, g.id)) / 100 });
+    const { rows: [f] } = await db.query('SELECT aberto, dados FROM caixas WHERE id = $1', [turnoId]);
+    assert.equal(f.aberto, false);
+    const res = require('../src/regras').resumoCaixa({ ...f.dados, movimentos: await pagamentos.doTurno(db, turnoId) });
+    assert.deepEqual([f.dados.vendas, f.dados.porForma, f.dados.rapidas, f.dados.pix], [res.vendas, res.porForma, res.rapidas, res.pixTotal]);
+    assert.equal(f.dados.vendas, 180, 'o mesmo do dia de referência: a correção e a redivisão não mudam o total, e o pedido estornado não conta');
+    assert.equal(f.dados.correcoes, 11, 'as 5 do roteiro, mais a da forma e as 5 da nova redivisão');
   });
 });

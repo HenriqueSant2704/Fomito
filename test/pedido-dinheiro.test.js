@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const { zerar, abrirGaveta, ADMIN, pular } = require('./ajuda-banco');
+const { zerar, abrirGaveta, pagamentosAbertos, ADMIN, pular } = require('./ajuda-banco');
 
 /* ---------- Telas: valor digitado (não precisa de banco) ---------- */
 test('telas: valor em reais digitado com vírgula ou ponto', () => {
@@ -95,8 +95,7 @@ test('pedido e caixa', { skip: pular }, async (t) => {
     assert.equal(normal.trocoDado, 20);
 
     /* "Corrigir pagamento" no caixa: o atendente corrige forma e troco, mas mudar o valor é desconto */
-    const { rows: [cx] } = await db.query('SELECT dados FROM caixas ORDER BY id DESC LIMIT 1');
-    const pag = cx.dados.movimentos.find((m) => m.pedido === outro);
+    const pag = (await pagamentosAbertos(db)).find((m) => m.pedido === outro);
     await vaiFalhar(() => s.corrigirMovimento(pag.id, { valor: 25 }, { motivo: 'Cliente reclamou' }, 'Ana', 'atendente'), 403, /Só o administrador/);
     await s.corrigirMovimento(pag.id, { forma: 'pix', valor: 30 }, { motivo: 'Foi no Pix' }, 'Ana', 'atendente');
     await s.corrigirMovimento(pag.id, { valor: 25 }, { motivo: 'Cortesia' }, 'Dono', 'admin');
@@ -179,13 +178,15 @@ test('pedido e caixa', { skip: pular }, async (t) => {
     assert.equal(ativos.n, 0, 'o lançamento foi cancelado (estornado)');
     const { rows: [riscado] } = await db.query("SELECT count(*)::int AS n FROM caixa_movimentos WHERE pedido = $1 AND status = 'cancelado'", [num]);
     assert.equal(riscado.n, 1, 'nada é apagado: o lançamento fica cancelado, com o motivo');
+    /* Os pagamentos do turno (turno marcado: do caixa novo; turno antigo: do JSON) */
     const { rows: [cx] } = await db.query('SELECT dados FROM caixas WHERE aberto');
-    const m = cx.dados.movimentos.find((x) => x.pedido === num);
+    const dados = { ...cx.dados, movimentos: await pagamentosAbertos(db) };
+    const m = dados.movimentos.find((x) => x.pedido === num);
     assert.ok(m.desfeita?.estorno);
     /* O resumo do caixa (fechamento, bolsas) não conta o pagamento estornado */
     const { resumoCaixa } = require('../src/regras');
-    const semEle = { ...cx.dados, movimentos: cx.dados.movimentos.filter((x) => x !== m) };
-    assert.deepEqual([resumoCaixa(cx.dados).vendas, resumoCaixa(cx.dados).porForma.pix], [resumoCaixa(semEle).vendas, resumoCaixa(semEle).porForma.pix]);
+    const semEle = { ...dados, movimentos: dados.movimentos.filter((x) => x !== m) };
+    assert.deepEqual([resumoCaixa(dados).vendas, resumoCaixa(dados).porForma.pix], [resumoCaixa(semEle).vendas, resumoCaixa(semEle).porForma.pix]);
     assert.deepEqual(await mov.conferir(), []);
   });
 

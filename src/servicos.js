@@ -14,6 +14,9 @@ const estoque = require('./estoque');
 const ponte = require('./caixa/ponte');
 const mov = require('./caixa/movimentos');
 const sessoes = require('./caixa/sessoes');
+/* Fase C: os pagamentos do turno marcado vêm do caixa novo (adaptador); os do turno antigo, do JSON */
+const pagamentos = require('./caixa/pagamentos');
+const { turnoNovo } = pagamentos;
 const { reais: emReais, periodo: periodoCaixa, FUSO } = require('./caixa/dinheiro');
 
 const mesaTexto = (n) => `Mesa ${String(n).padStart(2, '0')}`;
@@ -65,6 +68,31 @@ async function registrar(c, caixa, movimento) {
 }
 /** Reais (da tela) → centavos (do caixa novo) */
 const cent = ponte.cent;
+
+/* ---------- Fase C: de onde vêm os pagamentos do turno ----------
+   Turno marcado (pagamentos.turnoNovo): o servidor lê do caixa novo pelo adaptador (src/caixa/pagamentos.js),
+   no mesmo formato do JSON. Turno antigo: continua lendo e gravando caixas.dados.movimentos, como sempre. */
+
+/** O JSON do turno ainda é gravado? (P3: em todo turno, até o P4 parar no turno marcado) */
+const usaJson = () => true;
+
+/** Os pagamentos do turno, no formato do JSON */
+const pagamentosDoTurno = async (c, caixa) => (turnoNovo(caixa) ? pagamentos.doTurno(c, caixa.id) : caixa.dados.movimentos);
+
+/** Um pagamento do turno pelo id (ou undefined). Turno marcado: uma cópia remontada; turno antigo: o próprio item do JSON. */
+const pagamentoDoTurno = async (c, caixa, id) => (turnoNovo(caixa)
+  ? (await pagamentos.porRef(c, caixa.id, id)) || undefined
+  : caixa.dados.movimentos.find((x) => x.id === id));
+
+/** Anota no JSON o pagamento novo ou mudado (troca pelo id). No turno antigo m já é o item do JSON: não muda nada. */
+function anotar(caixa, m) {
+  if (!usaJson(caixa)) return;
+  const lista = caixa.dados.movimentos;
+  const i = lista.findIndex((x) => x.id === m.id);
+  if (i < 0) lista.push(m); else lista[i] = m;
+}
+/** Grava o JSON do turno, quando ele ainda é usado */
+const gravarTurno = async (c, caixa) => { if (usaJson(caixa)) await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]); };
 
 const CAIXA_FECHADO = 'O caixa ainda não foi aberto. Abra o caixa no painel (menu Caixa) para aceitar e movimentar os pedidos.';
 
@@ -171,8 +199,7 @@ async function vendaRapida({ descricao, valor, forma, recebido, itens = [], caix
   return db.tx(async (c) => {
     const caixa = await exigirCaixa(c, { doDia: true });
     const saiu = doEstoque.length ? await estoque.aplicar(c, doEstoque.map(([id, q]) => [id, -q]), { tipo: 'venda', ref: `Venda rápida · ${desc}`, origem: { venda: true }, por }) : [];
-    await registrar(c, caixa, { tipo: 'rapida', ref: `Venda rápida · ${desc}`, descricao: desc, ...pagamento, ...(saiu.length ? { estoque: saiu.map(([id, q]) => [id, -q]) } : {}), por });
-    return caixa.dados.movimentos[caixa.dados.movimentos.length - 1];
+    return registrar(c, caixa, { tipo: 'rapida', ref: `Venda rápida · ${desc}`, descricao: desc, ...pagamento, ...(saiu.length ? { estoque: saiu.map(([id, q]) => [id, -q]) } : {}), por });
   });
 }
 
@@ -182,14 +209,15 @@ async function desfazerVendaRapida(id, { motivo }, por) {
   return db.tx(async (c) => {
     const caixa = await caixaAberto(c, true);
     if (!caixa) falhar(409, 'Só é possível desfazer com o caixa aberto.');
-    const m = caixa.dados.movimentos.find((x) => x.id === id && x.tipo === 'rapida');
-    if (!m) falhar(404, 'Essa venda rápida não está no caixa aberto.');
+    const m = await pagamentoDoTurno(c, caixa, id);
+    if (m?.tipo !== 'rapida') falhar(404, 'Essa venda rápida não está no caixa aberto.');
     if (m.desfeita) falhar(409, 'Essa venda rápida já foi desfeita.');
     m.desfeita = { em: Date.now(), por, motivo: texto(motivo, 200) };
     await ponte.cancelarEspelho(c, caixa, m.id, { motivo: `Venda rápida desfeita: ${texto(motivo, 160)}`, por, tipo: 'desfeita' });
-    /* O que tinha saído do estoque volta */
+    /* O que tinha saído do estoque volta (turno marcado: o estoque vem guardado no lançamento do caixa novo) */
     if (m.estoque?.length) await estoque.aplicar(c, m.estoque, { tipo: 'devolucao', ref: `Venda rápida desfeita · ${m.descricao}`, origem: { venda: true }, por });
-    await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
+    anotar(caixa, m);
+    await gravarTurno(c, caixa);
     return { ...m };
   });
 }
@@ -205,10 +233,13 @@ async function desfazerVendaRapida(id, { motivo }, por) {
  */
 /* Pagamentos da comanda como estão no caixa. Mantém o telefone do convênio:
    sem ele, o que o cliente deve sumia do extrato depois de uma correção. */
-const pagamentosDaComanda = (dadosCaixa, numero) => dadosCaixa.movimentos
-  .filter((m) => m.tipo === 'comanda' && m.comanda === numero)
+const formatoComanda = (lista) => lista
   .map(({ forma, valor, recebido, troco, telefone, cliente }) => Object.fromEntries(
     Object.entries({ forma, valor, recebido, troco, telefone, cliente }).filter(([, v]) => v != null)));
+/** Turno marcado: do caixa novo (adaptador, com a parte do convênio); turno antigo: do JSON do turno aberto */
+const pagamentosDaComanda = async (c, caixa, numero) => formatoComanda(turnoNovo(caixa)
+  ? await pagamentos.daComanda(c, numero)
+  : caixa.dados.movimentos.filter((m) => m.tipo === 'comanda' && m.comanda === numero));
 
 async function redividirComanda(numero, { pessoas, forma = 'pix', motivo }, por) {
   if (!texto(motivo)) falhar(400, 'Informe o motivo da correção.');
@@ -218,7 +249,8 @@ async function redividirComanda(numero, { pessoas, forma = 'pix', motivo }, por)
     const { rows } = await c.query('SELECT * FROM comandas WHERE numero = $1 FOR UPDATE', [Number(numero)]);
     if (!rows[0]) falhar(404, 'Comanda não encontrada.');
     const linha = rows[0];
-    const movs = caixa.dados.movimentos.filter((m) => m.tipo === 'comanda' && (m.comanda === Number(numero) || String(m.ref || '').endsWith(`comanda #${numero}`)));
+    /* Só os pagamentos do turno aberto (turno marcado: remontados do caixa novo) */
+    const movs = (await pagamentosDoTurno(c, caixa)).filter((m) => m.tipo === 'comanda' && (m.comanda === Number(numero) || String(m.ref || '').endsWith(`comanda #${numero}`)));
     if (!movs.length) falhar(404, 'Os pagamentos dessa comanda não estão no caixa aberto.');
     const novas = parseInt(pessoas, 10);
     if (!(novas >= movs.length && novas <= 50)) falhar(400, `Escolha de ${movs.length} a 50 pessoas (já há ${movs.length} pagamento${movs.length > 1 ? 's' : ''}).`);
@@ -235,20 +267,26 @@ async function redividirComanda(numero, { pessoas, forma = 'pix', motivo }, por)
       (m.correcoes ||= []).push(registro(antes, Object.fromEntries(CAMPOS.map((k) => [k, m[k] ?? null]))));
     });
     /* Caixa novo: cada pagamento refeito = cancela e lança de novo, ligados */
-    for (const m of movs) await ponte.corrigir(c, caixa, m, { motivo: `Divisão refeita: ${texto(motivo, 160)}`, por });
+    for (const m of movs) {
+      await ponte.corrigir(c, caixa, m, { motivo: `Divisão refeita: ${texto(motivo, 160)}`, por });
+      anotar(caixa, m);
+    }
     const f = ['dinheiro', 'pix', 'credito', 'debito'].includes(forma) ? forma : 'pix';
+    const novos = [];
     for (let i = movs.length; i < novas; i++) {
       const novo = { id: `m${agora}-${caixa.dados.movimentos.length}`, hora: agora, tipo: 'comanda', comanda: Number(numero), divisao: novas,
         ref: `${mesaTexto(linha.mesa)} · comanda #${numero}`, forma: f, valor: valores[i], ...(f === 'dinheiro' ? { recebido: valores[i], troco: 0 } : {}), por };
       novo.correcoes = [registro({ forma: null, valor: null, recebido: null, troco: null, ref: null }, Object.fromEntries(CAMPOS.map((k) => [k, novo[k] ?? null])))];
-      caixa.dados.movimentos.push(novo);
       await ponte.espelhar(c, caixa, novo);
+      anotar(caixa, novo);
+      novos.push(novo);
     }
-    await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
+    await gravarTurno(c, caixa);
     const d = linha.dados;
     (d.historicoDivisao ||= []).push({ em: agora, por, de: d.divisao || movs.length, para: novas, motivo: texto(motivo, 200) });
     d.divisao = novas;
-    d.pagamentos = pagamentosDaComanda(caixa.dados, Number(numero));
+    /* Turno marcado: a lista refeita aqui mesmo (a parte do convênio não passa pelo caixa novo) */
+    d.pagamentos = turnoNovo(caixa) ? formatoComanda([...movs, ...novos].filter((m) => m.comanda === Number(numero))) : await pagamentosDaComanda(c, caixa, Number(numero));
     await c.query('UPDATE comandas SET dados = $2 WHERE id = $1', [linha.id, d]);
     return { divisao: novas, valores };
   });
@@ -260,7 +298,7 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '') {
   return db.tx(async (c) => {
     const caixa = await caixaAberto(c, true);
     if (!caixa) falhar(409, 'Só é possível corrigir com o caixa aberto.');
-    const m = caixa.dados.movimentos.find((x) => x.id === id);
+    const m = await pagamentoDoTurno(c, caixa, id);
     if (!m) falhar(404, 'Esse movimento não está no caixa aberto.');
     if (m.forma === 'convenio' || novo.forma === 'convenio' || m.tipo === 'convenio') falhar(400, 'Pagamentos de convênio não são corrigidos aqui. Utilize a página Convênios.');
     if (m.desfeita) falhar(409, 'Essa venda rápida foi desfeita.');
@@ -293,13 +331,14 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '') {
     /* Caixa novo: cancela o lançamento errado e lança o certo, ligados (nada some). Ele anota em m o caixa onde entrou. */
     await ponte.corrigir(c, caixa, m, { motivo: texto(motivo, 200), por });
     if (m.caixa !== antesCaixa) Object.assign(correcao.depois, { caixa: m.caixa ?? null, caixaNome: m.caixaNome || null });
-    await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
+    anotar(caixa, m);
+    await gravarTurno(c, caixa);
 
     /* Mesa: a comanda fechada também passa a mostrar a forma certa (Concluídos, detalhe e notinha) */
     if (m.tipo === 'comanda' && m.comanda) {
       const { rows: [cmd] } = await c.query('SELECT id, dados FROM comandas WHERE numero = $1 FOR UPDATE', [m.comanda]);
       if (cmd) {
-        const pags = pagamentosDaComanda(caixa.dados, m.comanda);
+        const pags = await pagamentosDaComanda(c, caixa, m.comanda);
         const formas = [...new Set(pags.map((x) => x.forma))];
         await c.query('UPDATE comandas SET dados = $2 WHERE id = $1', [cmd.id, { ...cmd.dados, pagamentos: pags, forma: pags.length > 1 ? 'misto' : formas[0] }]);
       }
@@ -433,9 +472,11 @@ async function fecharUmCaixa({ caixa: id, contado, credito, debito, obs, cedulas
 
     let fechouDia = false;
     if (ultimo) {
-      /* Último caixa: encerra o dia da loja com o resumo das vendas (Concluídos e a página do dia leem dele) */
-      const r = resumoCaixa(dia.dados);
-      const correcoes = dia.dados.movimentos.reduce((n, m) => n + (m.correcoes?.length || 0), 0);
+      /* Último caixa: encerra o dia da loja com o resumo das vendas (Concluídos e a página do dia leem dele).
+         Turno marcado: o retrato sai dos pagamentos remontados do caixa novo. */
+      const movs = await pagamentosDoTurno(c, dia);
+      const r = resumoCaixa({ ...dia.dados, movimentos: movs });
+      const correcoes = movs.reduce((n, m) => n + (m.correcoes?.length || 0), 0);
       const fechamento = {
         ...dia.dados, fechadoEm: Date.now(), fechadoPor: por, vendas: r.vendas, porForma: r.porForma, correcoes,
         rapidas: r.rapidas, ajustes: r.ajustes, pix: r.pixTotal,
@@ -693,7 +734,9 @@ async function cancelarPedido(num, por, motivo) {
     const p = await alterarPedido(c, num, async (atual) => {
       if (['concluido', 'cancelado'].includes(atual.status)) falhar(409, 'Este pedido já foi finalizado.');
       if (atual.pagoAntecipado) {
-        estornar = caixa?.dados.movimentos.find((m) => m.id === atual.pagamentoMov && !m.desfeita);
+        /* Só o pagamento do turno aberto (turno marcado: remontado do caixa novo) */
+        estornar = caixa ? await pagamentoDoTurno(c, caixa, atual.pagamentoMov) : null;
+        if (estornar?.desfeita) estornar = null;
         if (!estornar) falhar(409, `O pagamento do pedido #${atual.num} foi registrado em um caixa já fechado. Estorne o pagamento pelo caixa antes de cancelar.`);
       }
       /* Estoque: ainda na cozinha (em preparo ou pronto), os ingredientes voltam. Depois que saiu para entrega, não. */
@@ -706,7 +749,8 @@ async function cancelarPedido(num, por, motivo) {
     if (estornar) {
       estornar.desfeita = { em: Date.now(), por, motivo: `Pedido cancelado: ${porque}`, estorno: true };
       await ponte.cancelarEspelho(c, caixa, estornar.id, { motivo: `Estorno · pedido #${p.num} cancelado: ${texto(porque, 160)}`, por, tipo: 'estorno' });
-      await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
+      anotar(caixa, estornar);
+      await gravarTurno(c, caixa);
     }
     return p;
   });

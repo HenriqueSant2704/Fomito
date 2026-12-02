@@ -58,7 +58,15 @@ async function fecharGaveta(s, corpo, por = 'Ana') {
   return s.fecharUmCaixa({ caixa: g.id, ...corpo }, por);
 }
 
+/** Os pagamentos do turno aberto, no formato do JSON: do caixa novo (turno marcado, fase C) ou do JSON (turno antigo) */
+async function pagamentosAbertos(db = require('../src/db')) {
+  const pagamentos = require('../src/caixa/pagamentos');
+  const { rows: [t] } = await db.query('SELECT id, dados FROM caixas WHERE aberto');
+  if (!t) return [];
+  return pagamentos.turnoNovo(t) ? pagamentos.doTurno(db, t.id) : t.dados.movimentos;
+}
+
 const ADMIN = { nome: 'Dono', perfil: 'admin' };
 const ATENDENTE = { nome: 'Ana', perfil: 'atendente' };
 
-module.exports = { URL_TESTE, zerar, abrirGaveta, fecharGaveta, ADMIN, ATENDENTE, pular: !URL_TESTE && 'Defina DATABASE_URL_TESTE para rodar os testes do caixa' };
+module.exports = { URL_TESTE, zerar, abrirGaveta, fecharGaveta, pagamentosAbertos, ADMIN, ATENDENTE, pular: !URL_TESTE && 'Defina DATABASE_URL_TESTE para rodar os testes do caixa' };
