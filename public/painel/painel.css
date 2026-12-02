@@ -1512,3 +1512,18 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 [data-fech-resultado-area] { display: flex; flex-direction: column; gap: 20px; }
 .fech-dia .num { white-space: nowrap; }
 .fech-caixa { display: flex; flex-direction: column; gap: 2px; min-width: 130px; }
+
+/* Cadastro de produto › Item incluso no preço: como a escolha aparece para o cliente (02/12) */
+.incluso-corpo { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; margin-top: 6px; }
+@media (max-width: 1100px) { .incluso-corpo { grid-template-columns: 1fr; } }
+.incluso-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0 16px; margin-top: 4px; }
+.incluso-lista__item { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--borda); font-size: 14px; }
+.incluso-lista__item > span:first-of-type { flex: 1; min-width: 0; }
+.incluso-previa { display: flex; flex-direction: column; gap: 6px; position: sticky; top: 16px; }
+.incluso-previa__rotulo { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--texto-suave, #6B6577); }
+.incluso-previa__caixa { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border: 1px dashed var(--borda); border-radius: var(--raio-lg); background: var(--fundo, #F7F6FA); }
+.incluso-previa__selo { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; vertical-align: 2px; color: var(--laranja-escuro); background: var(--laranja-claro); }
+.incluso-previa__opcao { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--borda); font-size: 14px; }
+.incluso-previa__opcao:last-of-type { border-bottom: 0; }
+.incluso-previa__opcao > span:nth-child(2) { flex: 1; }
+.incluso-previa__radio { width: 16px; height: 16px; border-radius: 50%; border: 1.75px solid var(--borda-forte, #C9C3D6); flex: none; }

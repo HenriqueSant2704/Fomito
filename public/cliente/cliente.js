@@ -351,7 +351,7 @@ function abrirProduto(id) {
       ${opcoesIncluso.length ? `
         <div class="detalhe__bloco" id="blocoIncluso">
           <h3>${escA(p.escolha.titulo)} <span class="selo-obrigatorio">Obrigatório</span></h3>
-          <p class="pequeno fraco" style="margin:-4px 0 2px">Escolha 1 · já está no preço</p>
+          <p class="pequeno fraco" style="margin:-4px 0 2px">Escolha 1 · já está no preço, sem pagar a mais</p>
           <div id="incluso">
             ${opcoesIncluso.map((o) => `
               <label class="adicional adicional--radio"><input type="radio" name="incluso" value="${o.id}"><span>${escA(o.nome)}</span><span class="suave pequeno">incluso</span></label>`).join("")}

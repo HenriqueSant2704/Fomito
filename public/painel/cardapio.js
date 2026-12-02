@@ -117,7 +117,7 @@ function abaCategorias() {
 
 function abaAdicionais() {
   return `
-    <p class="suave pequeno">Adicionais são os extras que o cliente marca no detalhe do produto (ex.: bacon extra). Cada categoria tem a sua lista. No cadastro do produto dá para desmarcar os que ele não oferece.${estoqueLigado() ? ` Toque em ${icone("estoque", "ic--sm")} para dizer o que cada adicional gasta do estoque (ex.: Bacon = 30 g de bacon).` : ""}</p>
+    <p class="suave pequeno">Adicionais são extras que o cliente paga a mais se quiser (ex.: bacon extra por R$ 4,00). Cada categoria tem a sua lista, e no cadastro de cada produto você escolhe quais ele oferece. Para um item que já vem no preço, como o espeto da Jantinha, use “Item incluso no preço” no cadastro do produto.${estoqueLigado() ? ` Toque em ${icone("estoque", "ic--sm")} para dizer o que cada adicional gasta do estoque (ex.: Bacon = 30 g de bacon).` : ""}</p>
     <div class="grade-adicionais">
       ${dados.categorias.map((c) => `
         <div class="card painel-card">
@@ -247,7 +247,7 @@ function editorProduto() {
       <div class="editor__principal">
         <div class="card painel-card">
           <div class="painel-card__topo">
-            <div class="pilha" style="gap:2px"><h3>Fotos</h3><span class="pequeno suave">A primeira é a capa. Inclua fotos do lanche e da casa: o cliente desliza para ver todas.</span></div>
+            <div class="pilha" style="gap:2px"><h3>Fotos</h3><span class="pequeno suave">A primeira foto é a que aparece na lista do cardápio. As outras o cliente vê deslizando dentro do produto (pode ser do prato, da porção ou da casa).</span></div>
             <span class="tag tag--cinza">${p.fotos.length} de 8</span>
           </div>
           <div class="galeria-editor" id="galeriaEditor">${galeriaEditor()}</div>
@@ -259,8 +259,7 @@ function editorProduto() {
             <div class="campo"><label for="pNome">Nome do produto</label><input id="pNome" class="input" data-campo="nome" value="${p.nome}" placeholder="Ex.: X-Salada"></div>
             <div class="campo"><label for="pCat">Categoria</label><select id="pCat" class="input" data-campo="cat">${dados.categorias.map((c) => `<option value="${c.id}" ${c.id === p.cat ? "selected" : ""}>${c.nome}</option>`).join("")}</select></div>
             <div class="campo"><label for="pPreco">Preço</label><div class="campo-moeda"><span>R$</span><input id="pPreco" class="input" data-campo="preco" inputmode="decimal" value="${p.preco ? p.preco.toFixed(2).replace(".", ",") : ""}" placeholder="0,00"></div></div>
-            <div class="campo"><label for="pTempo">Tempo de preparo</label><select id="pTempo" class="input"><option>Até 15 min</option><option selected>15 a 25 min</option><option>25 a 40 min</option></select></div>
-            <div class="campo" style="grid-column:1/-1"><label for="pDesc">Descrição <span class="fraco" id="contaDesc">${p.desc.length}/200</span></label><textarea id="pDesc" class="input" rows="3" maxlength="200" data-campo="desc" placeholder="Conte o que vem no lanche, o tamanho e o que ele tem de especial.">${p.desc}</textarea></div>
+            <div class="campo" style="grid-column:1/-1"><label for="pDesc">Descrição (o cliente lê no cardápio) <span class="fraco" id="contaDesc">${p.desc.length}/200</span></label><textarea id="pDesc" class="input" rows="3" maxlength="200" data-campo="desc" placeholder="O que vem no produto, o tamanho e o que ele tem de especial. Ex.: arroz, feijão tropeiro, mandioca e vinagrete.">${p.desc}</textarea></div>
           </div>
         </div>
 
@@ -274,13 +273,13 @@ function editorProduto() {
       <aside class="editor__lateral">
         <div class="card painel-card">
           <h3>Disponibilidade</h3>
-          <div class="config-pag"><span>Disponível agora</span><label class="interruptor"><input type="checkbox" data-campo-check="disponivel" ${p.esgotado ? "" : "checked"}><span></span></label></div>
-          <div class="config-pag"><span>Destaque em “Os mais pedidos”</span><label class="interruptor"><input type="checkbox" data-campo-check="destaque" ${p.destaque ? "checked" : ""}><span></span></label></div>
+          <div class="config-pag"><span class="pilha" style="gap:1px"><span>Disponível agora</span><span class="pequeno fraco">Desligado, aparece como esgotado</span></span><label class="interruptor"><input type="checkbox" data-campo-check="disponivel" ${p.esgotado ? "" : "checked"}><span></span></label></div>
+          <div class="config-pag"><span class="pilha" style="gap:1px"><span>Mostrar em “Os mais pedidos”</span><span class="pequeno fraco">Faixa de destaque no topo do cardápio</span></span><label class="interruptor"><input type="checkbox" data-campo-check="destaque" ${p.destaque ? "checked" : ""}><span></span></label></div>
           <div class="config-pag"><span>Vende para entrega</span><label class="interruptor"><input type="checkbox" data-campo-check="entrega" ${p.entrega ? "checked" : ""}><span></span></label></div>
           <div class="config-pag"><span>Vende para comer no local</span><label class="interruptor"><input type="checkbox" data-campo-check="local" ${p.local ? "checked" : ""}><span></span></label></div>
         </div>
         <div class="card painel-card">
-          <div class="painel-card__topo"><h3>Prévia no cardápio</h3><span class="tag tag--cinza">Cliente</span></div>
+          <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Prévia no cardápio</h3><span class="pequeno fraco">Assim o cliente vê o produto na lista</span></div></div>
           <div class="previa-produto" id="previaProduto">${previaProduto()}</div>
         </div>
       </aside>
@@ -336,8 +335,8 @@ function linhaFicha(l, i) {
       <div class="ficha__qtd"><input class="input" data-ficha-campo="qtd" value="${l.qtd ? String(l.qtd).replace(".", ",") : ""}" inputmode="decimal" placeholder="${unidade === "g" ? "Ex.: 120" : unidade === "ml" ? "Ex.: 30" : "Ex.: 1"}" aria-label="Quanto vai" ${it ? "" : "disabled"}><span>${unidade ? Fomito.unidades.UNIDADES[unidade].curto : ""}</span></div>
       <span class="ficha__rotulo ${it ? "" : "fraco"}" title="O ingrediente aparece com o nome do item do estoque. O jeito do cardápio (ex.: “2 hambúrgueres de 100 g”) vai na descrição.">${it ? estEsc(it.nome) : l.rotulo ? `Antes: ${estEsc(l.rotulo)}` : "Escolha o item"}</span>
       <div class="ficha__opcoes">
-        <label title="Aparece nas etiquetas do produto no cardápio"><input type="checkbox" data-ficha-check="mostra" ${l.mostra !== false ? "checked" : ""}> Aparece</label>
-        <label title="O cliente pode tocar para tirar (ex.: sem cebola). O que ele tira não sai do estoque."><input type="checkbox" data-ficha-check="tira" ${l.tira !== false ? "checked" : ""} ${l.mostra === false ? "disabled" : ""}> Pode tirar</label>
+        <label title="Aparece nas etiquetas do produto no cardápio"><input type="checkbox" data-ficha-check="mostra" ${l.mostra !== false ? "checked" : ""}> Mostrar no cardápio</label>
+        <label title="O cliente pode tocar para tirar (ex.: sem cebola). O que ele tira não sai do estoque."><input type="checkbox" data-ficha-check="tira" ${l.tira !== false ? "checked" : ""} ${l.mostra === false ? "disabled" : ""}> Cliente pode tirar</label>
       </div>
       <button class="btn-icone btn-icone--sm" data-tirar-ficha="${i}" aria-label="Tirar ingrediente" title="Tirar">${icone("lixo", "ic--sm")}</button>
     </div>`;
@@ -348,7 +347,7 @@ function linhaFicha(l, i) {
 function cartaoIngredientes(p) {
   return `
     <div class="painel-card__topo">
-      <div class="pilha" style="gap:2px"><h3>Ingredientes</h3><span class="pequeno suave">O que vai no produto. Aparecem no cardápio e o cliente pode tocar para tirar (ex.: sem cebola).</span></div>
+      <div class="pilha" style="gap:2px"><h3>Ingredientes</h3><span class="pequeno suave">O que vai no produto. Aparecem como etiquetas no cardápio. Em <b>Cliente pode tirar</b>, ele toca para pedir sem (ex.: sem cebola).</span></div>
       <button class="btn btn--contorno btn--sm" data-linha-ficha>${icone("mais", "ic--sm")} Ingrediente</button>
     </div>
     ${p.ficha.length ? `
@@ -358,8 +357,8 @@ function cartaoIngredientes(p) {
           <div class="ficha__linha" data-ficha="${i}">
             <input class="input" data-ficha-campo="rotulo" value="${estEsc(l.rotulo || "")}" maxlength="60" placeholder="Ex.: Cebola" aria-label="Ingrediente">
             <div class="ficha__opcoes">
-              <label title="Aparece nas etiquetas do produto no cardápio"><input type="checkbox" data-ficha-check="mostra" ${l.mostra !== false ? "checked" : ""}> Aparece</label>
-              <label title="O cliente pode tocar para tirar (ex.: sem cebola)"><input type="checkbox" data-ficha-check="tira" ${l.tira !== false ? "checked" : ""} ${l.mostra === false ? "disabled" : ""}> Pode tirar</label>
+              <label title="Aparece nas etiquetas do produto no cardápio"><input type="checkbox" data-ficha-check="mostra" ${l.mostra !== false ? "checked" : ""}> Mostrar no cardápio</label>
+              <label title="O cliente pode tocar para tirar (ex.: sem cebola)"><input type="checkbox" data-ficha-check="tira" ${l.tira !== false ? "checked" : ""} ${l.mostra === false ? "disabled" : ""}> Cliente pode tirar</label>
             </div>
             <button class="btn-icone btn-icone--sm" data-tirar-ficha="${i}" aria-label="Tirar ingrediente" title="Tirar">${icone("lixo", "ic--sm")}</button>
           </div>`).join("")}
@@ -392,30 +391,58 @@ function cartaoAdicionaisProduto() {
   const p = cardapio.produto;
   const daCategoria = dados.adicionais[p.cat] || [];
   return `
-    <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Adicionais</h3><span class="pequeno suave">Desmarque os que este produto não oferece. Só os marcados aparecem para o cliente.</span></div><button class="link pequeno" data-ir-adicionais>Gerenciar adicionais</button></div>
+    <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Adicionais</h3><span class="pequeno suave">Extras que o cliente paga a mais se quiser (ex.: bacon extra). Deixe marcados só os que este produto oferece.</span></div><button class="link pequeno" data-ir-adicionais style="white-space:nowrap">Gerenciar adicionais</button></div>
     ${daCategoria.map((a) => `<label class="config-pag check-linha"><span class="linha" style="gap:10px"><input type="checkbox" data-adicional-cat="${a.id}" ${p.adicionaisFora.includes(a.id) ? "" : "checked"}> ${a.nome}</span><span class="num suave">+ ${moeda(a.preco)}</span></label>`).join("")
-      || `<p class="pequeno fraco">A categoria ${nomeCategoria(p.cat)} não tem adicionais.</p>`}`;
+      || `<p class="pequeno fraco">A categoria ${nomeCategoria(p.cat)} ainda não tem adicionais. Para criar, toque em “Gerenciar adicionais”.</p>`}`;
 }
 
-/* Vem junto no preço: o cliente escolhe 1 produto de outra categoria sem pagar a mais
-   (ex.: Jantinha com direito a 1 espeto da categoria Espetos). Obrigatório para o cliente. */
+/* Item incluso no preço: o cliente escolhe 1 produto de outra categoria sem pagar a mais
+   (ex.: Jantinha com direito a 1 espeto da categoria Espetos). Obrigatório para o cliente.
+   O cartão mostra, ao lado, como a escolha aparece para o cliente. */
 function cartaoInclusoProduto() {
   const p = cardapio.produto;
   const e = p.escolha || null;
   const daCategoria = e ? dados.produtos.filter((x) => x.cat === e.cat && x.id !== p.id) : [];
   const fora = e?.fora || [];
   return `
-    <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Vem junto no preço</h3><span class="pequeno suave">O cliente escolhe 1 item de outra categoria, sem pagar a mais. Ex.: jantinha com direito a 1 espeto.</span></div></div>
+    <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Item incluso no preço</h3><span class="pequeno suave">Use quando o preço deste produto já paga um item que o cliente escolhe de outra categoria. Exemplo: a Jantinha já vem com 1 espeto, e o cliente escolhe qual espeto quer, sem pagar nada a mais.</span></div></div>
     <div class="form-grade">
-      <div class="campo"><label for="pInclusoCat">Escolher de</label><select id="pInclusoCat" class="input" data-incluso-cat>
-        <option value="">Nada vem junto</option>
+      <div class="campo"><label for="pInclusoCat">O cliente escolhe o item de qual categoria?</label><select id="pInclusoCat" class="input" data-incluso-cat>
+        <option value="">Não tem item incluso</option>
         ${dados.categorias.filter((c) => c.id !== p.cat).map((c) => `<option value="${c.id}" ${e?.cat === c.id ? "selected" : ""}>${c.nome}</option>`).join("")}
       </select></div>
-      ${e ? `<div class="campo"><label for="pInclusoTitulo">Título para o cliente</label><input id="pInclusoTitulo" class="input" data-incluso-titulo maxlength="60" value="${String(e.titulo || "").replace(/"/g, "&quot;")}" placeholder="Ex.: Escolha seu espeto"></div>` : ""}
+      ${e ? `<div class="campo"><label for="pInclusoTitulo">Pergunta que o cliente vê</label><input id="pInclusoTitulo" class="input" data-incluso-titulo maxlength="60" value="${String(e.titulo || "").replace(/"/g, "&quot;")}" placeholder="Ex.: Qual espeto você quer?"></div>` : ""}
     </div>
-    ${e ? `<span class="pequeno suave" style="margin-top:4px">Desmarque o que não vale para este produto. Esgotado não aparece para o cliente.</span>
-      ${daCategoria.map((x) => `<label class="config-pag check-linha"><span class="linha" style="gap:10px"><input type="checkbox" data-incluso-fora="${x.id}" ${fora.includes(x.id) ? "" : "checked"}> ${x.nome}</span><span class="num suave">${x.esgotado ? "esgotado" : "incluso"}</span></label>`).join("")
-        || `<p class="pequeno fraco">A categoria escolhida ainda não tem produtos.</p>`}` : ""}`;
+    ${e ? `
+      <div class="incluso-corpo">
+        <div class="pilha" style="gap:4px;min-width:0">
+          <span class="forte" style="font-size:14px">Quais o cliente pode escolher</span>
+          <span class="pequeno suave">Desmarque o que não vale para este produto. Os esgotados somem sozinhos para o cliente.</span>
+          <div class="incluso-lista">
+            ${daCategoria.map((x) => `<label class="check-linha incluso-lista__item"><input type="checkbox" data-incluso-fora="${x.id}" ${fora.includes(x.id) ? "" : "checked"}><span>${x.nome}</span>${x.esgotado ? `<span class="tag tag--cinza">esgotado</span>` : ""}</label>`).join("")
+              || `<p class="pequeno fraco">A categoria escolhida ainda não tem produtos.</p>`}
+          </div>
+        </div>
+        <div class="incluso-previa" id="previaIncluso">${previaIncluso()}</div>
+      </div>` : ""}`;
+}
+
+/* Como a escolha aparece no produto para o cliente (mesmo texto do cardápio) */
+function previaIncluso() {
+  const p = cardapio.produto;
+  const e = p.escolha;
+  if (!e) return "";
+  const fora = e.fora || [];
+  const opcoes = dados.produtos.filter((x) => x.cat === e.cat && x.id !== p.id && !x.esgotado && !fora.includes(x.id));
+  return `
+    <span class="incluso-previa__rotulo">${icone("usuario", "ic--sm")} Assim o cliente vê no produto</span>
+    <div class="incluso-previa__caixa">
+      <div class="forte">${estEsc(e.titulo || "Escolha uma opção")} <span class="incluso-previa__selo">Obrigatório</span></div>
+      <span class="pequeno suave">Escolha 1 · já está no preço, sem pagar a mais</span>
+      ${opcoes.slice(0, 3).map((x) => `<div class="incluso-previa__opcao"><span class="incluso-previa__radio"></span><span>${estEsc(x.nome)}</span><span class="pequeno suave">incluso</span></div>`).join("")
+        || `<span class="pequeno fraco">Nenhum item marcado: o cliente não vai conseguir pedir este produto.</span>`}
+      ${opcoes.length > 3 ? `<span class="pequeno fraco">e mais ${opcoes.length - 3}</span>` : ""}
+    </div>`;
 }
 
 function galeriaEditor() {
@@ -530,10 +557,10 @@ document.addEventListener("click", async (e) => {
     const cat = alvo("[data-novo-adicional]").dataset.novoAdicional;
     const r = await Fomito.dialogo({
       titulo: "Novo adicional",
-      texto: `Aparece no produto como opcional, em <b>${nomeCategoria(cat)}</b>.`,
+      texto: `Um extra que o cliente pode marcar nos produtos de <b>${nomeCategoria(cat)}</b>, pagando o valor abaixo a mais.`,
       campos: [
         { id: "nome", rotulo: "Nome", placeholder: "Ex.: Bacon extra", obrigatorio: true, max: 50 },
-        { id: "preco", rotulo: "Preço (R$)", placeholder: "Ex.: 5,00", tipo: "moeda", obrigatorio: true, max: 10,
+        { id: "preco", rotulo: "Quanto custa a mais (R$)", placeholder: "Ex.: 5,00", tipo: "moeda", obrigatorio: true, max: 10,
           validar: (v) => (parseFloat(v.replace(",", ".")) >= 0 ? null : "Digite um preço válido, ex.: 5,00.") },
       ],
       confirmar: "Adicionar",
@@ -611,7 +638,7 @@ document.addEventListener("input", (e) => {
   else if (t.dataset.campo) p[t.dataset.campo] = t.value;
   if (t.dataset.campo === "desc") $("#contaDesc").textContent = `${t.value.length}/200`;
   if (t.dataset.legenda) p.fotos[t.dataset.legenda].legenda = t.value;
-  if (t.hasAttribute("data-incluso-titulo") && p.escolha) p.escolha.titulo = t.value;
+  if (t.hasAttribute("data-incluso-titulo") && p.escolha) { p.escolha.titulo = t.value; if ($("#previaIncluso")) $("#previaIncluso").innerHTML = previaIncluso(); }
   /* Ficha técnica: quantidade e nome no cardápio (sem redesenhar, para o cursor não pular) */
   const linhaF = t.closest("[data-ficha]");
   if (linhaF && (t.dataset.fichaCampo === "qtd" || t.dataset.fichaCampo === "rotulo")) {
@@ -639,10 +666,10 @@ document.addEventListener("change", async (e) => {
     return toast(t.checked ? `${p.nome} voltou ao cardápio` : `${p.nome} pausado (aparece como esgotado)`, t.checked ? "check" : "info");
   }
   if (t.dataset.campo === "cat") return renderCardapio(); // troca a lista de adicionais
-  /* Vem junto no preço: categoria escolhida e o que fica de fora */
+  /* Item incluso no preço: categoria escolhida e o que fica de fora */
   if (t.hasAttribute("data-incluso-cat") && cardapio.produto) {
     const pr = cardapio.produto;
-    pr.escolha = t.value ? { titulo: pr.escolha?.titulo || "Escolha uma opção", cat: t.value, fora: [] } : null;
+    pr.escolha = t.value ? { titulo: pr.escolha?.titulo || `Escolha seu item de ${nomeCategoria(t.value)}`, cat: t.value, fora: [] } : null;
     $("#cartaoIncluso").innerHTML = cartaoInclusoProduto();
     return;
   }
@@ -650,6 +677,7 @@ document.addEventListener("change", async (e) => {
     const id = Number(t.dataset.inclusoFora);
     const e = cardapio.produto.escolha;
     e.fora = t.checked ? (e.fora || []).filter((x) => x !== id) : [...new Set([...(e.fora || []), id])];
+    if ($("#previaIncluso")) $("#previaIncluso").innerHTML = previaIncluso();
     return;
   }
   /* Ficha técnica: escolheu o item (ou "cadastrar novo") e as opções para o cliente */

@@ -60,6 +60,13 @@ async function carregar() {
     const queijoCoalho = require('./cargas/grupo3irmaos').fotosV7(atual.cardapio);
     if (queijoCoalho) await gravar(queijoCoalho);
   }
+  /* Ícone próprio de espeto (02/12): categoria de espetos que ainda usa o ícone de carne passa a usar o do espeto.
+     Só troca quem está com "carnes"; se o restaurante escolheu outro ícone na mão, fica como está. */
+  const espetosComCarne = (atual.cardapio.categorias || []).filter((c) => c.icone === 'carnes' && /espet/i.test(`${c.id} ${c.nome}`));
+  if (espetosComCarne.length) {
+    const categorias = atual.cardapio.categorias.map((c) => (espetosComCarne.includes(c) ? { ...c, icone: 'espeto' } : c));
+    await gravar({ cardapio: { ...atual.cardapio, categorias } });
+  }
   /* Ajuste 83: estoque do 3 Irmãos montado pelo cardápio (uma vez; depois da migração da ficha abaixo) */
   const comEstoque = process.env.MODO_DEMO !== '1' && estoqueLigado();
   /* Estoque (ajuste 80): os ingredientes que eram só texto viram linhas da ficha técnica,
