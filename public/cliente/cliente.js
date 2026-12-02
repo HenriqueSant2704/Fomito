@@ -42,9 +42,10 @@ if (estado.mesaQR) estado.mesa = String(estado.mesaQR);
 const iniciais = (nome) => nome.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
 
 const taxaEntrega = () => (estado.modo === "entrega" ? dados.lanchonete.taxaEntrega : 0);
-/* Preço de uma unidade do item, já com os adicionais escolhidos */
-const adicionaisDe = (item) => Fomito.todosAdicionaisDo(Fomito.produto(item.id)).filter((a) => item.extras?.includes(a.id));
-const precoUnitario = (item) => Fomito.precoBase(Fomito.produto(item.id), item.tam) + adicionaisDe(item).reduce((s, a) => s + a.preco, 0);
+/* Preço de uma unidade do item, já com os adicionais escolhidos (cada um vezes a quantidade: 2 ovos = 2 × o preço do ovo) */
+const adicionaisDe = (item) => Fomito.adicionaisEscolhidos(Fomito.produto(item.id), item.extras);
+const textoAdicionais = (item) => adicionaisDe(item).map(Fomito.nomeAdicional).join(", "); // "2x Ovo, Bacon"
+const precoUnitario = (item) => Fomito.precoBase(Fomito.produto(item.id), item.tam) + Fomito.somaAdicionais(Fomito.produto(item.id), item.extras);
 const subtotal = () => estado.carrinho.reduce((s, i) => s + precoUnitario(i) * i.qtd, 0);
 const total = () => subtotal() + taxaEntrega();
 const qtdItens = () => estado.carrinho.reduce((s, i) => s + i.qtd, 0);
@@ -373,9 +374,9 @@ function abrirProduto(id) {
       ${extras.length ? `
         <div class="detalhe__bloco">
           <h3>${opcoesIncluso.length ? "Quer mais? Adicione" : "Turbine seu pedido"} <span class="pequeno fraco" style="font-weight:400">Opcional</span></h3>
+          <p class="pequeno fraco" style="margin:-4px 0 2px">Use o + para escolher quantos quer de cada</p>
           <div id="adicionais">
-            ${extras.map((a) => `
-              <label class="adicional"><input type="checkbox" value="${a.id}"><span>${a.nome}</span><span class="suave num">+ ${moeda(a.preco)}</span></label>`).join("")}
+            ${extras.map((a) => Fomito.adicionalQtdHtml(a, 0)).join("")}
           </div>
         </div>` : ""}
 
@@ -460,8 +461,12 @@ function abrirProduto(id) {
     escolha.incluso = Number(e.target.value);
     $("#blocoIncluso", tela).classList.remove("detalhe__bloco--falta");
   });
-  $("#adicionais", tela)?.addEventListener("change", () => {
-    escolha.extras = $$("#adicionais input:checked", tela).map((c) => c.value);
+  /* Quantidade de cada adicional: − / + (ex.: 2 ovos). O preço soma cada unidade. */
+  $("#adicionais", tela)?.addEventListener("click", (e) => {
+    const nova = Fomito.cliqueAdicionalQtd(e, escolha.extras);
+    if (!nova) return;
+    escolha.extras = nova;
+    Fomito.pintarAdicionaisQtd($("#adicionais", tela), escolha.extras);
     atualizarPreco();
   });
   $("#adicionar", tela).addEventListener("click", () => {
@@ -545,7 +550,7 @@ function renderCarrinho() {
             <div class="item__info">
               <div class="forte">${escA(Fomito.nomeComTamanho(p, item.tam))}</div>
               ${item.escolha ? `<div class="item__obs item__incluso">Com ${escA(Fomito.produto(item.escolha).nome)}</div>` : ""}
-              ${adicionaisDe(item).length ? `<div class="item__obs">+ ${adicionaisDe(item).map((a) => a.nome).join(", ")}</div>` : ""}
+              ${adicionaisDe(item).length ? `<div class="item__obs">+ ${escA(textoAdicionais(item))}</div>` : ""}
               ${item.sem?.length ? `<div class="item__obs item__sem">Sem ${item.sem.join(", ").toLowerCase()}</div>` : ""}
               ${item.obs ? `<div class="item__obs">${comandas.esc(item.obs)}</div>` : ""}
               <div class="preco pequeno">${moeda(precoUnitario(item) * item.qtd)}</div>
@@ -1299,7 +1304,7 @@ function telaComanda(c) {
         return `
           <div class="rodada">
             <div class="entre"><span class="forte">${i + 1}º pedido <span class="pequeno fraco">· ${comandas.hora(r.hora)} · ${r.por === "qr" ? comandas.esc(r.nome || "pelo QR") : "pelo garçom"}</span></span><span class="tag tag--${st.cor}">${st.nome}</span></div>
-            ${r.itens.map((it) => `<div class="entre pequeno"><span>${it.qtd}× ${it.nome || Fomito.produto(it.id).nome}${adicionaisDe(it).length ? ` <span class="fraco">+ ${adicionaisDe(it).map((a) => a.nome).join(", ")}</span>` : ""}${it.obs ? `<br><span class="fraco">${comandas.esc(it.obs)}</span>` : ""}</span><span class="num">${moeda(comandas.precoItem(it))}</span></div>`).join("")}
+            ${r.itens.map((it) => `<div class="entre pequeno"><span>${it.qtd}× ${it.nome || Fomito.produto(it.id).nome}${adicionaisDe(it).length ? ` <span class="fraco">+ ${escA(textoAdicionais(it))}</span>` : ""}${it.obs ? `<br><span class="fraco">${comandas.esc(it.obs)}</span>` : ""}</span><span class="num">${moeda(comandas.precoItem(it))}</span></div>`).join("")}
           </div>`;
       }).join("")}
       <div class="entre resumo__total"><span class="forte">Total da comanda</span><span class="preco">${moeda(comandas.total(c))}</span></div>
@@ -1456,7 +1461,7 @@ function abrirDetalhePedido(chave) {
       ${extras.length ? `<span class="pequeno suave">+ ${extras.join(", ")}</span>` : ""}
       ${obs ? `<span class="pequeno detalhe-item__obs">${comandas.esc(obs)}</span>` : ""}
     </div>`;
-  const nomesExtras = (id, ids = []) => Fomito.todosAdicionaisDo(Fomito.produto(id)).filter((a) => ids.includes(a.id)).map((a) => a.nome);
+  const nomesExtras = (id, ids = []) => Fomito.adicionaisEscolhidos(Fomito.produto(id), ids).map(Fomito.nomeAdicional); // "2x Ovo"
   let corpo;
   if (p) {
     const retirada = p.modo === "local";

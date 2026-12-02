@@ -106,7 +106,7 @@ window.Fomito = window.Fomito || {};
       colunas(nomeLinhas[0], preco),
       ...nomeLinhas.slice(1),
       ...(incluso ? quebrar(`   * INCLUSO: ${incluso.toUpperCase()}`, 42, "     ") : []),
-      ...adicionais.flatMap((a) => quebrar(`   + ${a.nome}`, 42, "     ")),
+      ...adicionais.flatMap((a) => quebrar(`   + ${Fomito.nomeAdicional(a)}`, 42, "     ")), // "+ 2x Ovo"
       ...sem.flatMap((x) => quebrar(`   - SEM ${x.toUpperCase()}`, 42, "     ")),
       ...(obs && m.mostrar.observacoes ? quebrar(`   OBS: ${obs}`, 42, "        ") : []),
     ].join("\n");
@@ -151,7 +151,7 @@ window.Fomito = window.Fomito || {};
     const itens = pedido.itens.map((item) => {
       const [id, qtd, , , preco, nome] = item;
       const p = Fomito.produto(id);
-      const unit = preco ?? p.preco + Fomito.ajustesDoItem(item).adicionais.reduce((s, a) => s + a.preco, 0);
+      const unit = preco ?? p.preco + Fomito.ajustesDoItem(item).adicionais.reduce((s, a) => s + a.preco * a.qtd, 0);
       return linhasItem(qtd, nome || p.nome, unit * qtd, item, m);
     }).join("\n");
     const total = pedido.total;

@@ -1248,7 +1248,7 @@ function pedidoTesteDe(p) {
     itens: (p.itens || []).map((it) => {
       const [id, qtd = 1, extras = [], obs = "", preco, nome] = it;
       const prod = Fomito.produto(id);
-      const adicionais = Fomito.todosAdicionaisDo(prod).filter((a) => extras.includes(a.id)).map((a) => a.nome).join(", ");
+      const adicionais = Fomito.adicionaisEscolhidos(prod, extras).map(Fomito.nomeAdicional).join(", ");
       return { qtd: String(qtd), nome: nome || prod?.nome || "", adicionais, obs, valor: valorBR(preco ?? precoItem(it) / qtd) };
     }),
   };

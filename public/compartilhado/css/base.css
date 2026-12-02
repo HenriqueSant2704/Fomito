@@ -545,6 +545,20 @@ button, a, label, select, input, textarea, [data-ir], [data-produto] { touch-act
 .adicional-p:last-child { border-bottom: 0; }
 .adicional-p input { width: 18px; height: 18px; accent-color: var(--roxo); flex: none; }
 .adicional-p span:nth-child(2) { flex: 1; }
+/* Adicional com quantidade (02/12): "Ovo  + R$ 2,00  [− 2 +]". Com 0 aparece só o "+"; escolhido fica roxo.
+   Vale para o cardápio do cliente (.adicional) e para o Personalizar do painel/garçom (.adicional-p). */
+.adicional-qtd { cursor: default; }
+.adicional-qtd .adicional-qtd__texto { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; cursor: pointer; }
+.adicional-qtd .adicional-qtd__preco { flex: none; font-size: .9em; }
+.adicional-qtd__botoes { flex: none; overflow: hidden; }
+.adicional-qtd__botoes button:disabled { opacity: .35; cursor: not-allowed; }
+.adicional-qtd:not(.adicional-qtd--tem) [data-adicional-passo="-1"],
+.adicional-qtd:not(.adicional-qtd--tem) .adicional-qtd__n { display: none; }
+.adicional-qtd:not(.adicional-qtd--tem) .adicional-qtd__botoes { border-color: var(--roxo); border-radius: 999px; }
+.adicional-qtd--tem .adicional-qtd__nome { font-weight: 600; color: var(--roxo); }
+.adicional-qtd--tem .adicional-qtd__preco { color: var(--roxo); }
+.adicional-qtd--tem .adicional-qtd__botoes { border-color: var(--roxo); background: var(--roxo-claro, var(--superficie-2)); }
+.ajuste .ajuste__qtd { display: inline; font-weight: 700; color: var(--texto); }
 .personalizar__entendi { margin-top: 2px; color: var(--texto-suave); }
 .personalizar__entendi b { color: var(--vermelho-escuro); font-weight: 600; }
 /* Botões "Voltar" e "Adicionar" sempre à vista, mesmo com muitos adicionais (a janela rola por baixo) */
