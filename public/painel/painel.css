@@ -340,7 +340,9 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
 .mini-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .mini-kpis div { background: var(--superficie-2); border-radius: var(--raio-md); padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
 .mini-kpis strong { font-family: var(--fonte-marca); font-size: 17px; font-variant-numeric: tabular-nums; }
-.endereco-ficha { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border: 1px solid var(--borda); border-radius: var(--raio-md); }
+.endereco-ficha { display: flex; gap: 10px; align-items: center; padding: 10px; border: 1px solid var(--borda); border-radius: var(--raio-md); }
+.endereco-ficha__acoes { display: flex; gap: 6px; align-items: center; flex: none; }
+#fichaEnderecos .novo-endereco { scroll-margin: 16px; }
 .item-pedido { display: flex; gap: 12px; align-items: flex-start; padding: 6px 0; }
 .item-pedido .foto { flex: none; border-radius: var(--raio-sm); }
 .obs { color: var(--laranja-escuro); font-weight: 500; }
