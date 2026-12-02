@@ -9,6 +9,7 @@ const avaliacoes = require('./avaliacoes');
 const estoque = require('./estoque');
 const s = require('./servicos');
 const { estado } = require('./estado');
+const { turnoNovo } = require('./caixa/pagamentos');
 const { abrirSessao, fecharSessao, exigir, abrirSessaoCliente, fecharSessaoCliente } = require('./auth');
 const { falhar, texto, dispositivoDe, limitador, soDigitos } = require('./util');
 
@@ -111,10 +112,11 @@ r.put('/usuarios/:usuario', admin, ok(async (req, res) => {
       if (err.code === '23505') falhar(409, 'Já existe alguém com esse usuário.');
       throw err;
     }
-    /* Garçom com bolsa mudou de nome: a bolsa e as mesas dele no caixa aberto acompanham o nome novo */
+    /* Garçom com bolsa mudou de nome: a bolsa e as mesas dele no caixa aberto acompanham o nome novo.
+       Turno marcado (fase C): não há JSON para trocar; a bolsa dele no caixa novo é renomeada logo abaixo. */
     if (u.perfil === 'garcom' && u.nome !== n) {
       const { rows: cx } = await c.query('SELECT id, dados FROM caixas WHERE aberto FOR UPDATE');
-      const d = cx[0]?.dados;
+      const d = turnoNovo(cx[0]) ? null : cx[0]?.dados;
       if (d?.garcons?.[u.nome] && !d.garcons[n]) {
         d.garcons[n] = d.garcons[u.nome]; delete d.garcons[u.nome];
         (d.movimentos || []).forEach((m) => { if (m.tipo === 'comanda' && m.por === u.nome) m.por = n; });
@@ -125,7 +127,7 @@ r.put('/usuarios/:usuario', admin, ok(async (req, res) => {
     if (u.perfil === 'motoboy' && u.nome !== n) {
       await c.query("UPDATE pedidos SET dados = jsonb_set(dados, '{motoboy}', to_jsonb($2::text)) WHERE status = 'rota' AND dados->>'motoboy' = $1", [u.nome, n]);
       const { rows: cx } = await c.query('SELECT id, dados FROM caixas WHERE aberto FOR UPDATE');
-      if (cx[0]) {
+      if (cx[0] && !turnoNovo(cx[0])) { // turno marcado: sem JSON para trocar (fase C)
         const d = cx[0].dados;
         if (d.motoboys?.[u.nome] && !d.motoboys[n]) { d.motoboys[n] = d.motoboys[u.nome]; delete d.motoboys[u.nome]; }
         (d.movimentos || []).forEach((m) => { if (m.tipo === 'entrega' && m.por === u.nome) m.por = n; });

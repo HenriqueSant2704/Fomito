@@ -395,8 +395,8 @@ test('fase C · P1: duas correções seguidas do mesmo pagamento (versão contad
     [{ modo: 'entrega', cliente: 'João', taxa: 5, motoboy: 'Leo', itens: [], pag: 'dinheiro' }]);
   await s.concluirEntrega(num, { forma: 'dinheiro', recebido: 50 }, 'Leo', 'motoboy');
   const turno = async () => (await db.query('SELECT id, dados FROM caixas WHERE aberto')).rows[0];
-  const { id: turnoId, dados } = await turno();
-  const ref = dados.movimentos[0].id;
+  const { id: turnoId } = await turno();
+  const ref = (await pagamentosAbertos(db))[0].id;
   const linhas = async () => (await db.query("SELECT chave, status, valor::int AS valor, caixa, substitui, id FROM caixa_movimentos WHERE detalhes->>'ref' = $1 ORDER BY id", [ref])).rows;
   const ativos = async () => (await linhas()).filter((x) => x.status === 'ativo');
 
@@ -420,7 +420,7 @@ test('fase C · P1: duas correções seguidas do mesmo pagamento (versão contad
     for (const forma of ['pix', 'debito']) {
       await db.tx(async (c) => {
         const t0 = await turno();
-        const m = { ...t0.dados.movimentos[0], forma, correcoes: [] };
+        const m = { ...(await require('../src/caixa/pagamentos').porRef(c, t0.id, ref)), forma, correcoes: [] };
         delete m.caixa;
         await ponte.corrigir(c, t0, m, { motivo: 'Teste sem histórico', por: 'Ana' });
       });
@@ -436,7 +436,7 @@ test('fase C · P1: duas correções seguidas do mesmo pagamento (versão contad
     await db.query('INSERT INTO comandas (mesa, dados, total) VALUES (3, $1, 40)', [{ mesa: 3, rodadas: [], abertaPor: 'equipe' }]);
     const f = await s.fecharComanda(3, { pagamentos: [{ forma: 'pix', valor: 40 }], pessoas: 1 }, 'Ana', 'atendente');
     await s.redividirComanda(f.numero, { pessoas: 2, forma: 'pix', motivo: 'Eram duas pessoas' }, 'Ana');
-    const nova = (await turno()).dados.movimentos.slice(-1)[0].id;
+    const nova = (await pagamentosAbertos(db)).slice(-1)[0].id;
     await s.corrigirMovimento(nova, { forma: 'dinheiro', recebido: 20 }, { motivo: 'Pagou em dinheiro' }, 'Ana', 'atendente');
     await s.corrigirMovimento(nova, { forma: 'debito' }, { motivo: 'Foi no débito' }, 'Ana', 'atendente');
     const { rows } = await db.query("SELECT chave, status FROM caixa_movimentos WHERE detalhes->>'ref' = $1 ORDER BY id", [nova]);
@@ -481,10 +481,12 @@ test('fase C · P3: no turno marcado o servidor lê os pagamentos do caixa novo'
   const r = await roteiro(db, s);
   const turnoId = r.turno.id;
   assert.equal(pagamentos.turnoNovo(r.turno), true);
-  /* Tira do JSON tudo o que o servidor já lê do caixa novo. Fica só a venda paga com convênio,
-     que não entra em caixa nenhum e ainda vem do JSON até o P4 (lacuna 6). */
-  const semJson = () => db.query(`UPDATE caixas SET dados = jsonb_set(dados, '{movimentos}',
-    COALESCE((SELECT jsonb_agg(x) FROM jsonb_array_elements(dados->'movimentos') x WHERE x->>'forma' = 'convenio'), '[]')) WHERE id = $1`, [turnoId]);
+  /* Desde o P4 o turno marcado não grava o JSON: tudo o que o servidor lê vem do caixa novo
+     (e a venda paga com convênio, do pedido ou da comanda) */
+  const semJson = async () => {
+    const { rows: [t0] } = await db.query('SELECT dados FROM caixas WHERE id = $1', [turnoId]);
+    assert.deepEqual([t0.dados.movimentos, t0.dados.motoboys, t0.dados.garcons], [undefined, undefined, undefined], 'o turno marcado não grava o JSON');
+  };
 
   await t.test('correção de forma lida do caixa novo', async () => {
     await semJson();
@@ -533,5 +535,132 @@ test('fase C · P3: no turno marcado o servidor lê os pagamentos do caixa novo'
     assert.deepEqual([f.dados.vendas, f.dados.porForma, f.dados.rapidas, f.dados.pix], [res.vendas, res.porForma, res.rapidas, res.pixTotal]);
     assert.equal(f.dados.vendas, 180, 'o mesmo do dia de referência: a correção e a redivisão não mudam o total, e o pedido estornado não conta');
     assert.equal(f.dados.correcoes, 11, 'as 5 do roteiro, mais a da forma e as 5 da nova redivisão');
+  });
+});
+
+/**
+ * Tudo o que o dia do roteiro produz e que o dono vê, num formato comparável entre dois bancos zerados:
+ * sem ids e horas dos pagamentos e com os números dos pedidos e da comanda e o item do estoque trocados por nomes
+ * (os números continuam correndo de um banco zerado para o outro).
+ */
+async function retrato(db, s, r, fechou) {
+  const mov = require('../src/caixa/movimentos');
+  const pagamentos = require('../src/caixa/pagamentos');
+  const { resumoCaixa } = require('../src/regras');
+  const nomePedido = Object.fromEntries(Object.entries(r.pedidos).map(([k, n]) => [n, `PEDIDO_${k}`]));
+  const trocar = (x) => JSON.parse(JSON.stringify(x, (k, v) => {
+    if (['id', 'hora', 'em', 'ultima'].includes(k) && v != null) return 0;
+    if (k === 'comanda' && v === r.comanda) return 'COMANDA';
+    if (k === 'pedido' && nomePedido[v]) return nomePedido[v];
+    if (k === 'estoque' && Array.isArray(v)) return v.map(([id, q]) => [id === r.item ? 'ITEM' : id, q]);
+    if (typeof v === 'string') return v.replace(/^m\d+-\d+$/, 'm').replaceAll(`#${r.comanda}`, '#COMANDA').replace(/#(\d+)/g, (t, n) => (nomePedido[n] ? `#${nomePedido[n]}` : t));
+    return v;
+  }));
+  const movs = r.movs;
+  const { rows: [f] } = await db.query('SELECT aberto, dados FROM caixas WHERE id = $1', [r.turno.id]);
+  const { rows: [cmd] } = await db.query('SELECT dados FROM comandas WHERE numero = $1', [r.comanda]);
+  const { rows: peds } = await db.query('SELECT num, status, dados FROM pedidos ORDER BY num');
+  const campos = ['pagoCom', 'recebido', 'trocoDado', 'motoboy', 'retiradoPor', 'pagoAntecipado', 'estorno', 'ajusteValor'];
+  const { rows: [it] } = await db.query('SELECT atual FROM estoque_itens WHERE id = $1', [r.item]);
+  const { rows: porCaixa } = await db.query(`SELECT caixa, sum(valor)::int AS v FROM caixa_movimentos
+    WHERE status = 'ativo' AND origem = 'venda' AND detalhes->>'turno' = $1 GROUP BY caixa ORDER BY caixa`, [String(r.turno.id)]);
+  const ext = await s.extratoConvenio(TEL);
+  return trocar({
+    pagamentos: movs,
+    resumo: resumoCaixa({ ...r.turno.dados, movimentos: movs }),
+    fechamento: [fechou.fechouDia, f.aberto, ...['vendas', 'porForma', 'rapidas', 'ajustes', 'pix', 'correcoes', 'caixasNovos'].map((k) => f.dados[k])],
+    comanda: [cmd.dados.pagamentos, cmd.dados.divisao, cmd.dados.forma, cmd.dados.historicoDivisao.map((h) => [h.de, h.para])],
+    daComanda: await pagamentos.daComanda(db, r.comanda),
+    pedidos: peds.map((p) => [p.status, ...campos.map((k) => (k === 'estorno' ? p.dados.estorno && [p.dados.estorno.valor, p.dados.estorno.forma] : p.dados[k] ?? null))]),
+    estoque: Number(it.atual),
+    convenio: [ext.devido, ext.compras.map((x) => [x.tipo, x.valor, x.descricao]), ext.pagos.map((x) => [x.valor, x.forma, x.desconto])],
+    conferir: await mov.conferir(),
+    porCaixa,
+  });
+}
+
+/** O roteiro do P0 inteiro, com o dia fechado no fim */
+async function diaCompleto({ antigo }) {
+  const db = await zerar();
+  await require('../src/loja').carregar();
+  const s = require('../src/servicos');
+  const r = await roteiro(db, s, { antigo });
+  r.movs = await pagamentosAbertos(db);
+  const fechou = await fecharODia(db, s);
+  return { db, s, r, retrato: await retrato(db, s, r, fechou) };
+}
+
+test('fase C · P4: o turno marcado não grava o JSON e o dia dá o mesmo resultado do caixa antigo', { skip: pular }, async (t) => {
+  const pagamentos = require('../src/caixa/pagamentos');
+  const ref = await diaCompleto({ antigo: true });
+  assert.equal(pagamentos.turnoNovo(ref.r.turno), false);
+  assert.equal(ref.r.movs.length, 12, 'a referência veio do JSON do turno antigo');
+  const novo = await diaCompleto({ antigo: false });
+  const { db, r } = novo;
+
+  await t.test('o turno marcado guarda só o turno: sem movimentos, motoboys e garcons no JSON', async () => {
+    assert.equal(pagamentos.turnoNovo(r.turno), true);
+    const { rows: [f] } = await db.query('SELECT dados FROM caixas WHERE id = $1', [r.turno.id]);
+    for (const k of ['movimentos', 'motoboys', 'garcons']) {
+      assert.equal(k in r.turno.dados, false, `${k} no turno aberto`);
+      assert.equal(k in f.dados, false, `${k} no fechamento`);
+    }
+    assert.deepEqual(f.dados.dias, r.juntado.dias, 'o turno continua guardando os dias (juntar com o de hoje)');
+  });
+
+  await t.test('mesmo resultado: pagamentos, resumo do dia, fechamento, comanda, pedidos, estoque, convênio, conferência e soma por caixa', () => {
+    for (const k of Object.keys(ref.retrato)) assert.deepEqual(novo.retrato[k], ref.retrato[k], k);
+    assert.deepEqual(novo.retrato, ref.retrato);
+    assert.deepEqual(novo.retrato.conferir, []);
+    assert.equal(novo.retrato.estoque, 10, 'a venda rápida desfeita devolveu o estoque');
+    assert.equal(novo.retrato.convenio[0], 0, 'o convênio ficou quitado');
+    assert.deepEqual(novo.retrato.comanda[0][2], { forma: 'convenio', valor: 22.5, telefone: TEL, cliente: 'Carlos' }, 'o telefone do convênio continua na comanda');
+  });
+
+  await t.test('lacuna 6: a venda paga com convênio fica ligada ao turno, no pedido e na comanda', async () => {
+    const { rows: [e] } = await db.query('SELECT dados FROM pedidos WHERE num = $1', [r.pedidos.E]);
+    const pc = e.dados.pagamentoConvenio;
+    assert.deepEqual([pc.turno, pc.id, pc.forma, pc.valor], [String(r.turno.id), r.ids.E, 'convenio', 15]);
+    const { rows: [cmd] } = await db.query('SELECT dados FROM comandas WHERE numero = $1', [r.comanda]);
+    assert.equal(cmd.dados.turnoConvenio, String(r.turno.id));
+    assert.deepEqual(cmd.dados.pagamentosConvenio.map((x) => [x.turno, x.valor, x.divisao, x.telefone, x.correcoes.length]), [[String(r.turno.id), 22.5, 4, TEL, 1]], 'a redivisão regravou a parte do convênio');
+    const conv = await pagamentos.porRef(db, r.turno.id, r.ids.E);
+    assert.deepEqual([conv.forma, conv.telefone, conv.pedido, 'turno' in conv], ['convenio', TEL, r.pedidos.E, false]);
+  });
+});
+
+test('fase C · P4: pedido tirado do convênio no turno marcado', { skip: pular }, async (t) => {
+  const db = await zerar();
+  await require('../src/loja').carregar();
+  const s = require('../src/servicos');
+  const pagamentos = require('../src/caixa/pagamentos');
+  await s.definirConvenio(TEL, { ativo: true, cpf: CPF, limite: 0, diaFechamento: 10, empresa: 'Oficina', nome: 'Carlos' }, 'Dono');
+  await abrirGaveta(s, 0, { por: 'Ana' });
+  const retirada = async () => {
+    const { rows: [{ num }] } = await db.query("INSERT INTO pedidos (modo, status, telefone, dados, total) VALUES ('local', 'pronto', $1, $2, 15) RETURNING num",
+      [TEL, { modo: 'local', itens: [], cliente: 'Carlos', pag: 'convenio', telefone: TEL }]);
+    await s.avancarPedido(num, { de: 'pronto' }, 'Ana', 'atendente');
+    return num;
+  };
+  const doTurnoAberto = async () => (await pagamentosAbertos(db)).filter((m) => m.forma === 'convenio').map((m) => m.pedido);
+  const a = await retirada();
+  const b = await retirada();
+
+  await t.test('com o turno aberto: sai da lista do turno e do que o cliente deve (fica registrado no pedido)', async () => {
+    assert.deepEqual(await doTurnoAberto(), [a, b]);
+    const r = await s.estornarConvenio(TEL, { num: a, motivo: 'Lançado errado' }, 'Dono');
+    assert.equal(r.devido, 15);
+    assert.deepEqual(await doTurnoAberto(), [b]);
+    const { rows: [p] } = await db.query('SELECT status, dados FROM pedidos WHERE num = $1', [a]);
+    assert.deepEqual([p.status, p.dados.pagamentoConvenio.estornado.motivo], ['cancelado', 'Lançado errado']);
+  });
+
+  await t.test('com o turno já fechado: continua no dia em que foi vendida (como no JSON)', async () => {
+    const { rows: [t0] } = await db.query('SELECT id FROM caixas WHERE aberto');
+    await fecharGaveta(s, { contado: 0 });
+    await abrirGaveta(s, 0, { por: 'Ana' });
+    await s.estornarConvenio(TEL, { num: b, motivo: 'Pedido de teste' }, 'Dono');
+    assert.deepEqual((await pagamentos.doTurno(db, t0.id)).map((m) => m.pedido), [b]);
+    assert.equal((await s.extratoConvenio(TEL)).devido, 0);
   });
 });

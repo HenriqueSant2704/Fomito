@@ -27,7 +27,8 @@ const mesaTexto = (n) => `Mesa ${String(n).padStart(2, '0')}`;
 const pedidoDaLinha = (r) => ({ ...r.dados, num: r.num, status: r.status, total: Number(r.total) });
 
 function comandaDaLinha(r, { equipe = false, usuario = null } = {}) {
-  const { dispositivos, telefone, erros, equipeLiberada, ...dados } = r.dados;
+  /* pagamentosConvenio e turnoConvenio (fase C): a parte do convênio ligada ao turno, só para o servidor */
+  const { dispositivos, telefone, erros, equipeLiberada, pagamentosConvenio: _pc, turnoConvenio: _tc, ...dados } = r.dados;
   /* Comanda aberta pelo cliente: garçom e atendente só veem a palavra-chave depois de digitá-la (o administrador vê sempre) */
   if (usuario && precisaPalavraEquipe(r.dados, usuario)) { delete dados.palavra; dados.palavraTrancada = true; }
   /* O celular de quem pediu pelo QR fica só no servidor (para o WhatsApp), não vai para as telas */
@@ -56,14 +57,16 @@ async function caixaAberto(c, travar = false) {
  * Coloca um movimento no caixa aberto (dentro de uma transação que já travou o caixa).
  * Fase 2: o mesmo pagamento entra no caixa novo, no caixa certo (gaveta, bolsa, banco ou maquininha),
  * na mesma transação: ou grava os dois, ou nenhum.
+ * Fase C (P4): no turno marcado o caixa novo é a única fonte e o JSON do turno não é mais gravado.
  */
 async function registrar(c, caixa, movimento) {
-  const m = caixa.dados.movimentos;
-  const novo = { id: `m${Date.now()}-${m.length}`, hora: Date.now(), ...movimento };
-  m.push(novo);
+  const agora = Date.now();
+  const novo = { id: idNovo(caixa, agora), hora: agora, ...movimento };
   /* Primeiro o caixa novo: ele confere o caixa escolhido e anota nele (novo.caixa e novo.caixaNome) */
   await ponte.espelhar(c, caixa, novo);
-  await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
+  anotar(caixa, novo);
+  await gravarTurno(c, caixa);
+  if (!usaJson(caixa) && novo.forma === 'convenio') await guardarConvenio(c, caixa, [novo]);
   return novo;
 }
 /** Reais (da tela) → centavos (do caixa novo) */
@@ -71,10 +74,33 @@ const cent = ponte.cent;
 
 /* ---------- Fase C: de onde vêm os pagamentos do turno ----------
    Turno marcado (pagamentos.turnoNovo): o servidor lê do caixa novo pelo adaptador (src/caixa/pagamentos.js),
-   no mesmo formato do JSON. Turno antigo: continua lendo e gravando caixas.dados.movimentos, como sempre. */
+   no mesmo formato do JSON, e não grava mais caixas.dados.movimentos. Turno antigo: continua lendo e gravando o JSON. */
 
-/** O JSON do turno ainda é gravado? (P3: em todo turno, até o P4 parar no turno marcado) */
-const usaJson = () => true;
+/** O JSON do turno ainda é gravado? Só no turno antigo (sem a marca) */
+const usaJson = (caixa) => !turnoNovo(caixa);
+
+/* Id do pagamento: m<hora>-<n>, o detalhes.ref do caixa novo. No turno antigo n é a posição no JSON; no marcado,
+   sem a lista, um contador do servidor desempata os pagamentos do mesmo milissegundo (o adaptador ordena por hora e por n). */
+let sequencia = 0;
+const idNovo = (caixa, agora) => `m${agora}-${usaJson(caixa) ? caixa.dados.movimentos.length : sequencia++}`;
+
+/**
+ * Lacuna 6 (turno marcado): a venda paga com convênio não entra em caixa nenhum. Ela fica guardada, com o id do turno,
+ * no pedido (dados.pagamentoConvenio) ou na comanda (dados.pagamentosConvenio, uma parte por pagamento), de onde o adaptador a lê.
+ * A redivisão regrava as partes da comanda ela mesma (redividirComanda).
+ */
+async function guardarConvenio(c, caixa, lista) {
+  const turnoId = String(caixa.id);
+  const comComanda = lista.filter((m) => m.comanda != null);
+  for (const m of lista.filter((x) => x.comanda == null && x.pedido != null)) {
+    await c.query("UPDATE pedidos SET dados = dados || jsonb_build_object('pagamentoConvenio', $2::jsonb) WHERE num = $1", [Number(m.pedido), { turno: turnoId, ...m }]);
+  }
+  for (const numero of new Set(comComanda.map((m) => m.comanda))) {
+    const partes = comComanda.filter((m) => m.comanda === numero).map((m) => ({ turno: turnoId, ...m }));
+    await c.query(`UPDATE comandas SET dados = dados || jsonb_build_object('turnoConvenio', $2::text,
+      'pagamentosConvenio', COALESCE(dados->'pagamentosConvenio', '[]'::jsonb) || $3::jsonb) WHERE numero = $1`, [Number(numero), turnoId, JSON.stringify(partes)]);
+  }
+}
 
 /** Os pagamentos do turno, no formato do JSON */
 const pagamentosDoTurno = async (c, caixa) => (turnoNovo(caixa) ? pagamentos.doTurno(c, caixa.id) : caixa.dados.movimentos);
@@ -84,7 +110,7 @@ const pagamentoDoTurno = async (c, caixa, id) => (turnoNovo(caixa)
   ? (await pagamentos.porRef(c, caixa.id, id)) || undefined
   : caixa.dados.movimentos.find((x) => x.id === id));
 
-/** Anota no JSON o pagamento novo ou mudado (troca pelo id). No turno antigo m já é o item do JSON: não muda nada. */
+/** Turno antigo: anota no JSON o pagamento novo (push) ou mudado (troca pelo id; m já é o item do JSON). Turno marcado: nada. */
 function anotar(caixa, m) {
   if (!usaJson(caixa)) return;
   const lista = caixa.dados.movimentos;
@@ -140,8 +166,9 @@ async function abrirCaixas({ caixas } = {}, por, usuario = null) {
     let novoDia = false;
     if (!caixa) {
       const dia = turno.diaDaLoja();
-      /* Fase C: o turno novo nasce marcado (pagamentos.turnoNovo); o que já estava aberto continua no caminho antigo */
-      const dados = { abertoEm: Date.now(), por, fundo: 0, motoboys: {}, garcons: {}, movimentos: [], dia, dias: [dia], contabilidade: 'nova' };
+      /* Fase C: o turno novo nasce marcado (pagamentos.turnoNovo); o que já estava aberto continua no caminho antigo.
+         Marcado, ele guarda só o turno: sem movimentos, motoboys e garcons (os pagamentos e as bolsas moram no caixa novo). */
+      const dados = { abertoEm: Date.now(), por, fundo: 0, dia, dias: [dia], contabilidade: 'nova' };
       const { rows: [linha] } = await c.query('INSERT INTO caixas (dados) VALUES ($1) RETURNING id', [dados]);
       caixa = { id: linha.id, dados };
       novoDia = true;
@@ -274,7 +301,7 @@ async function redividirComanda(numero, { pessoas, forma = 'pix', motivo }, por)
     const f = ['dinheiro', 'pix', 'credito', 'debito'].includes(forma) ? forma : 'pix';
     const novos = [];
     for (let i = movs.length; i < novas; i++) {
-      const novo = { id: `m${agora}-${caixa.dados.movimentos.length}`, hora: agora, tipo: 'comanda', comanda: Number(numero), divisao: novas,
+      const novo = { id: idNovo(caixa, agora), hora: agora, tipo: 'comanda', comanda: Number(numero), divisao: novas,
         ref: `${mesaTexto(linha.mesa)} · comanda #${numero}`, forma: f, valor: valores[i], ...(f === 'dinheiro' ? { recebido: valores[i], troco: 0 } : {}), por };
       novo.correcoes = [registro({ forma: null, valor: null, recebido: null, troco: null, ref: null }, Object.fromEntries(CAMPOS.map((k) => [k, novo[k] ?? null])))];
       await ponte.espelhar(c, caixa, novo);
@@ -285,8 +312,10 @@ async function redividirComanda(numero, { pessoas, forma = 'pix', motivo }, por)
     const d = linha.dados;
     (d.historicoDivisao ||= []).push({ em: agora, por, de: d.divisao || movs.length, para: novas, motivo: texto(motivo, 200) });
     d.divisao = novas;
-    /* Turno marcado: a lista refeita aqui mesmo (a parte do convênio não passa pelo caixa novo) */
+    /* Turno marcado: a lista refeita aqui mesmo (a parte do convênio não passa pelo caixa novo)
+       e a parte do convênio, já com a divisão nova e a correção, volta para a comanda (lacuna 6) */
     d.pagamentos = turnoNovo(caixa) ? formatoComanda([...movs, ...novos].filter((m) => m.comanda === Number(numero))) : await pagamentosDaComanda(c, caixa, Number(numero));
+    if (turnoNovo(caixa) && d.pagamentosConvenio) d.pagamentosConvenio = movs.filter((m) => m.forma === 'convenio').map((m) => ({ turno: String(caixa.id), ...m }));
     await c.query('UPDATE comandas SET dados = $2 WHERE id = $1', [linha.id, d]);
     return { divisao: novas, valores };
   });
@@ -1606,7 +1635,12 @@ async function estornarConvenio(telefone, { num, motivo }, por) {
     const dados = { ...p.dados, statusAntes: p.status, canceladoEm: Date.now(), canceladoPor: por, estornoConvenio: { em: Date.now(), por, motivo: texto(motivo, 200) } };
     await c.query("UPDATE pedidos SET status = 'cancelado', dados = $2, atualizado_em = now() WHERE num = $1", [p.num, dados]);
     const caixa = await caixaAberto(c, true);
-    if (caixa) {
+    /* Turno marcado: a venda está no próprio pedido. Com o turno dela ainda aberto, ela sai da lista do turno
+       (fica marcada como estornada, nada é apagado). Turno já fechado: continua no dia em que foi vendida, como no JSON. */
+    if (turnoNovo(caixa) && p.dados.pagamentoConvenio?.turno === String(caixa.id)) {
+      await c.query("UPDATE pedidos SET dados = jsonb_set(dados, '{pagamentoConvenio,estornado}', $2::jsonb) WHERE num = $1",
+        [p.num, { em: Date.now(), por, motivo: texto(motivo, 200) }]);
+    } else if (caixa && usaJson(caixa)) {
       const i = caixa.dados.movimentos.findIndex((m) => m.pedido === p.num && m.forma === 'convenio');
       if (i >= 0) {
         const [m] = caixa.dados.movimentos.splice(i, 1);

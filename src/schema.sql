@@ -358,6 +358,10 @@ CREATE INDEX IF NOT EXISTS caixa_mov_sessao ON caixa_movimentos (sessao) WHERE s
 CREATE INDEX IF NOT EXISTS caixa_mov_ref ON caixa_movimentos ((detalhes->>'turno'), (detalhes->>'ref')) WHERE detalhes ? 'ref';
 -- Fase C: os pagamentos de uma comanda saem do caixa novo (pagamentos.daComanda), sem ler o JSON do turno
 CREATE INDEX IF NOT EXISTS caixa_mov_comanda ON caixa_movimentos (comanda) WHERE comanda IS NOT NULL;
+-- Fase C (P4): a venda paga com convênio não entra em caixa nenhum; no turno marcado ela fica no pedido
+-- (dados.pagamentoConvenio) ou na comanda (dados.pagamentosConvenio), ligada ao turno. Só as que têm a ligação entram no índice.
+CREATE INDEX IF NOT EXISTS pedidos_convenio_turno ON pedidos ((dados->'pagamentoConvenio'->>'turno')) WHERE dados ? 'pagamentoConvenio';
+CREATE INDEX IF NOT EXISTS comandas_convenio_turno ON comandas ((dados->>'turnoConvenio')) WHERE dados ? 'turnoConvenio';
 -- Marcos que rodam uma vez só (ex.: a migração dos fechamentos antigos)
 CREATE TABLE IF NOT EXISTS caixa_marcos (
   nome   text PRIMARY KEY,

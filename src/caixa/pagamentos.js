@@ -7,8 +7,8 @@
 //   • correção: versão nova (chave cx<turno>:<ref>:<versão>) que "substitui" a anterior, cancelada.
 //     A última versão é o pagamento de agora; correcoes[] = detalhes.correcao de cada versão, em ordem;
 //   • a última versão cancelada como desfeita (venda rápida) ou estorno (pedido pago e cancelado) vira "desfeita".
-// Venda paga com convênio não entra em caixa nenhum e o caixa novo ainda não a liga ao turno (lacuna 6):
-// por enquanto ela vem do JSON do turno, isolada em convenioDoJson, até o P4 gravar essa ligação.
+// Venda paga com convênio não entra em caixa nenhum (lacuna 6). No turno marcado (P4) ela fica guardada no
+// próprio pedido ou na comanda, com o id do turno (convenioGravado); nos turnos antigos, vem do JSON (convenioDoJson).
 // Sangria e suprimento do caixa antigo só existem em turnos de antes da fase 2 (que continuam lendo o JSON): ficam de fora.
 const db = require('../db');
 
@@ -99,8 +99,8 @@ const posicao = (id) => Number(String(id).split('-').pop()) || 0;
 const emOrdem = (lista) => lista.sort((a, b) => (a.hora - b.hora) || (posicao(a.id) - posicao(b.id)));
 
 /**
- * PROVISÓRIO (lacuna 6, até o P4): vendas pagas com convênio, que não entram em caixa nenhum.
- * Vêm do JSON do turno. Filtro opcional: { ref } ou { comanda } (procura em qualquer turno).
+ * Turnos antigos (sem a marca): vendas pagas com convênio, que não entram em caixa nenhum, vêm do JSON do turno.
+ * Filtro opcional: { ref } ou { comanda } (procura em qualquer turno).
  */
 async function convenioDoJson(c, { turno = null, ref = null, comanda = null } = {}) {
   if (comanda != null) {
@@ -116,17 +116,43 @@ async function convenioDoJson(c, { turno = null, ref = null, comanda = null } = 
   return rows.map((r) => r.x);
 }
 
+/** O pagamento guardado no pedido ou na comanda, sem a ligação com o turno (o formato do JSON) */
+const semTurno = ({ turno: _t, estornado: _e, ...m }) => m;
+
+/**
+ * Turno marcado (lacuna 6, P4): vendas pagas com convênio, guardadas com o id do turno
+ * no pedido (dados.pagamentoConvenio) ou na comanda (dados.pagamentosConvenio). Filtro: { turno, ref } ou { comanda }.
+ * Pedido tirado do convênio com o turno ainda aberto fica com "estornado" e sai da lista, como saía do JSON.
+ */
+async function convenioGravado(c, { turno = null, ref = null, comanda = null } = {}) {
+  if (comanda != null) {
+    const { rows } = await c.query(`SELECT x FROM comandas, jsonb_array_elements(dados->'pagamentosConvenio') x
+      WHERE numero = $1 AND dados ? 'pagamentosConvenio'`, [Number(comanda)]);
+    return rows.map((r) => semTurno(r.x));
+  }
+  const { rows } = await c.query(`
+    SELECT dados->'pagamentoConvenio' AS x FROM pedidos
+    WHERE dados ? 'pagamentoConvenio' AND dados->'pagamentoConvenio'->>'turno' = $1 AND NOT (dados->'pagamentoConvenio' ? 'estornado')
+    UNION ALL
+    SELECT x FROM comandas, jsonb_array_elements(dados->'pagamentosConvenio') x
+    WHERE dados ? 'turnoConvenio' AND dados->>'turnoConvenio' = $1`, [String(turno)]);
+  return rows.map((r) => r.x).filter((x) => ref == null || x.id === String(ref)).map(semTurno);
+}
+
+/** Vendas pagas com convênio de um turno: do JSON (turno antigo) e do pedido ou da comanda (turno marcado) */
+const convenioDoTurno = async (c, filtro) => [...(await convenioDoJson(c, filtro)), ...(await convenioGravado(c, filtro))];
+
 /** Os pagamentos de um turno (a linha de caixas), no formato de caixas.dados.movimentos */
 async function doTurno(c = db, turnoId) {
   const { rows } = await c.query(`${SQL_LINHAS} AND m.detalhes->>'turno' = $1 ORDER BY m.id`, [String(turnoId)]);
-  return emOrdem([...remontar(rows), ...(await convenioDoJson(c, { turno: turnoId }))]);
+  return emOrdem([...remontar(rows), ...(await convenioDoTurno(c, { turno: turnoId }))]);
 }
 
 /** Um pagamento do turno pelo id dele (m.id do caixa antigo = detalhes.ref), ou null */
 async function porRef(c = db, turnoId, ref) {
   const { rows } = await c.query(`${SQL_LINHAS} AND m.detalhes->>'turno' = $1 AND m.detalhes->>'ref' = $2 ORDER BY m.id`, [String(turnoId), String(ref)]);
   if (rows.length) return remontarUm(rows);
-  return (await convenioDoJson(c, { turno: turnoId, ref }))[0] || null;
+  return (await convenioDoTurno(c, { turno: turnoId, ref }))[0] || null;
 }
 
 /** Os pagamentos de uma comanda fechada (pelo número), com a parte do convênio, na ordem em que foram feitos */
@@ -134,7 +160,10 @@ async function daComanda(c = db, numero) {
   const n = Number(numero);
   if (!Number.isInteger(n)) return [];
   const { rows } = await c.query(`${SQL_LINHAS} AND m.comanda = $1 ORDER BY m.id`, [n]);
-  return emOrdem([...remontar(rows), ...(await convenioDoJson(c, { comanda: n }))]).filter((m) => m.tipo === 'comanda');
+  /* Comanda de turno marcado já traz a parte do convênio: não precisa procurar nos JSON de todos os turnos */
+  const gravado = await convenioGravado(c, { comanda: n });
+  const convenio = gravado.length ? gravado : await convenioDoJson(c, { comanda: n });
+  return emOrdem([...remontar(rows), ...convenio]).filter((m) => m.tipo === 'comanda');
 }
 
-module.exports = { turnoNovo, doTurno, porRef, daComanda, convenioDoJson };
+module.exports = { turnoNovo, doTurno, porRef, daComanda, convenioDoJson, convenioGravado };
