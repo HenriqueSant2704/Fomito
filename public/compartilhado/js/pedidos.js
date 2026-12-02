@@ -32,8 +32,11 @@ window.Fomito = window.Fomito || {};
   /** Endereço numa linha: "Rua Pará, 77, Casa 2, Centro" */
   const textoEndereco = (p) => [p.rua, p.compl, p.bairro].filter(Boolean).join(", ");
 
-  /* Com desconto dado pelo administrador (botão "Pagamento" do cartão), o que o cliente paga */
-  const aCobrar = (p) => (p.desconto ? Math.round((total(p) - p.desconto.valor) * 100) / 100 : total(p));
+  /* Desconto ou acréscimo dado pelo administrador (botão "Pagamento" do cartão): diferença e valor que o cliente paga */
+  const difAjuste = (p) => (p.ajustePedido ? (p.ajustePedido.tipo === "acrescimo" ? 1 : -1) * p.ajustePedido.valor : 0);
+  const aCobrar = (p) => Math.round((total(p) + difAjuste(p)) * 100) / 100;
+  /** Pago antes do fim (botão "Pagamento"): na entrega ou na retirada não se cobra de novo */
+  const pagoAntes = (p) => !!p.pagoAntecipado && p.status !== "cancelado";
 
   /* Cada pedido sai com os campos calculados que as telas usam */
   const completar = (p) => {
@@ -66,8 +69,10 @@ window.Fomito = window.Fomito || {};
       "de" é o status que a tela mostrava: se outro aparelho já avançou, o servidor recusa em vez de pular uma etapa */
   const avancar = async (num, pagamento, de) => completar(await Fomito.acao("POST", `/pedidos/${num}/avancar`, { ...(pagamento || {}), de }));
 
-  /** Administrador: desconto no pedido, { tipo: "valor" | "percentual", valor, motivo } ou { remover: true } */
-  const desconto = async (num, corpo) => completar(await Fomito.acao("POST", `/pedidos/${num}/desconto`, corpo));
+  /** Administrador: { tipo: "desconto" | "acrescimo", modo: "valor" | "percentual", valor, motivo } ou { remover: true } */
+  const ajustar = async (num, corpo) => completar(await Fomito.acao("POST", `/pedidos/${num}/ajuste`, corpo));
+  /** Administrador ou atendente: registra o pagamento antes do fim, { forma, recebido, caixa } */
+  const pagar = async (num, corpo) => completar(await Fomito.acao("POST", `/pedidos/${num}/pagar`, corpo));
 
   /** Painel: cancela o pedido com o motivo (vai para o cliente no WhatsApp; fica registrado quem cancelou) */
   const cancelar = (num, motivo) => Fomito.acao("POST", `/pedidos/${num}/cancelar`, { motivo });
@@ -91,5 +96,5 @@ window.Fomito = window.Fomito || {};
   };
   const hora = (ts) => (ts ? new Date(ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "-");
 
-  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, avancar, desconto, cancelar, sairParaEntrega, concluirEntrega, total, aCobrar, precoItem, qtdItens, textoEndereco, STATUS, hora };
+  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, avancar, ajustar, pagar, cancelar, sairParaEntrega, concluirEntrega, total, aCobrar, difAjuste, pagoAntes, precoItem, qtdItens, textoEndereco, STATUS, hora };
 })();

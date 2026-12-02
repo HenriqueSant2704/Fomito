@@ -1380,9 +1380,9 @@ function telaEntrega(pedido) {
 }
 
 /* Desconto dado pela loja (no pedido ou na hora de pagar): o cliente vê o valor do pedido, o desconto e quanto paga */
-const aPagar = (p) => p.ajusteValor?.cobrado ?? (p.desconto ? Math.round((p.total - p.desconto.valor) * 100) / 100 : p.total);
+const aPagar = (p) => p.ajusteValor?.cobrado ?? Fomito.pedidos.aCobrar(p);
 function linhaDesconto(p) {
-  const dif = p.ajusteValor ? p.ajusteValor.diferenca : p.desconto ? -p.desconto.valor : 0;
+  const dif = p.ajusteValor ? p.ajusteValor.diferenca : Fomito.pedidos.difAjuste(p);
   if (!dif) return "";
   return `<div class="entre pequeno"><span class="suave">Valor do pedido</span><span class="num">${moeda(p.total)}</span></div>
     <div class="entre pequeno"><span class="${dif < 0 ? "texto-desconto" : "suave"}">${dif < 0 ? "Desconto da loja" : "Acréscimo"}</span><span class="num">${dif < 0 ? "−" : "+"} ${moeda(Math.abs(dif))}</span></div>`;

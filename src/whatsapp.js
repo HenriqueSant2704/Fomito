@@ -212,7 +212,8 @@ async function avisar(pedido, tipo) {
       nome: String(pedido.cliente || '').replace(/^(Balcão · )?(Retirada$)?/, '').split(' ')[0] || 'tudo bem', // retirada lançada no painel sem nome ("Retirada") e pedidos antigos ("Balcão · Marcos")
       pedido: pedido.num ?? '',
       loja: config.marca.nome,
-      total: moeda(pedido.ajusteValor?.cobrado ?? (pedido.desconto ? pedido.total - pedido.desconto.valor : pedido.total || 0)), // com desconto, o valor a pagar
+      /* Com desconto ou acréscimo do pedido, o valor a pagar */
+      total: moeda(pedido.ajusteValor?.cobrado ?? (Number(pedido.total || 0) + (pedido.ajustePedido ? (pedido.ajustePedido.tipo === 'acrescimo' ? 1 : -1) * pedido.ajustePedido.valor : 0))),
       previsao: cardapio.lanchonete.tempoEntrega,
       mesa: pedido.mesa || '',
       endereco: cardapio.lanchonete.endereco || 'nossa loja',

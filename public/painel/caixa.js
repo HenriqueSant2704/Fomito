@@ -254,7 +254,7 @@ function cartaoMovimento(g, leitura = false) {
         <span class="mov__seta">${icone("baixo", "ic--sm")}</span>
       </summary>
       <div class="mov__corpo">
-        ${g.desfeita ? `<div class="mov__aviso">${icone("fechar", "ic--sm")}<span><b>Venda desfeita</b> por ${escDia(m0.desfeita.por)} às ${horaCaixa(m0.desfeita.em)}<br><span class="fraco">“${escDia(m0.desfeita.motivo)}”</span></span></div>` : ""}
+        ${g.desfeita ? `<div class="mov__aviso">${icone("fechar", "ic--sm")}<span><b>${m0.desfeita.estorno ? "Pagamento estornado" : "Venda desfeita"}</b> por ${escDia(m0.desfeita.por)} às ${horaCaixa(m0.desfeita.em)}<br><span class="fraco">“${escDia(m0.desfeita.motivo)}”</span></span></div>` : ""}
         ${avisoAjuste(g)}
         ${avisoCorrecao(g)}
         ${g.movs.map((m, i) => `

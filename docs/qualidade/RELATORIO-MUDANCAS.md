@@ -39,6 +39,9 @@ Quatro revisões independentes leram o código inteiro: servidor e segurança, r
 | 02/12/2026 | Código de recuperação de senha do cliente passa de **4 para 6 números** |
 | 02/12/2026 | **Desconto no próprio pedido:** botão "Pagamento" no cartão, só para o administrador, em **R$ ou %**, **com motivo**, do início até o pedido ser pago. O total é atualizado em todas as telas. Vale para **entrega e retirada**; a mesa continua com desconto no fechamento da conta (só admin) |
 | 02/12/2026 | No cartão da coluna "Novos", o botão **"Aceitar" passa a se chamar "Iniciar"** |
+| 02/12/2026 | O botão "Pagamento" passa a oferecer **desconto, acréscimo e registro do pagamento** a qualquer momento do pedido, e não só no fim. **Registrar pagamento: administrador e atendente.** Desconto e acréscimo: só administrador |
+| 02/12/2026 | **Pedido pago e depois cancelado: o pagamento é estornado no caixa** automaticamente, com confirmação. A devolução ao cliente é feita pela loja |
+| 02/12/2026 | Linguagem do sistema: tom **profissional e cordial** (sem gírias nem exclamações em excesso; cliente tratado com cortesia; equipe com instruções diretas) |
 
 ---
 
@@ -228,10 +231,65 @@ Um revisor independente conferiu os lotes 1 e 2. Os achados e o que foi feito co
 
 ---
 
+## Lote 2b · Pagamento a qualquer momento, acréscimo e estorno ✅ (local)
+
+Substitui o desconto do item 2.6: o pedido agora guarda um **ajuste** (desconto **ou** acréscimo) no lugar do antigo campo de desconto.
+
+### Botão "Pagamento" do cartão (entrega e retirada)
+
+- **O que cada perfil vê:**
+  - **Administrador:** a janela mostra o valor do pedido, o ajuste atual e o valor a cobrar, com as opções:
+    - **Registrar pagamento**;
+    - **Aplicar ou alterar desconto**;
+    - **Aplicar ou alterar acréscimo**;
+    - **Remover** o desconto ou acréscimo (só quando o pedido tem um).
+  - **Atendente:** vai direto para **Registrar pagamento**.
+- **Desconto e acréscimo:**
+  - em R$ ou %, com motivo obrigatório e prévia do novo valor;
+  - um ajuste por vez: um novo substitui o anterior;
+  - o acréscimo tem limite de R$ 200,00;
+  - tudo fica no histórico do pedido.
+- **Registrar pagamento:**
+  - Usa a mesma janela de pagamento do balcão: forma, valor recebido, troco e caixa.
+  - O valor **entra no caixa na hora**, no caixa de quem registrou. Não vai para a bolsa do motoboy.
+  - O cartão mostra a etiqueta **"Pago"** e a faixa "Pagamento recebido: R$ X em Pix · Ana às 19:40. Não cobrar novamente".
+- **Depois de pago:**
+  - O pedido segue normalmente na cozinha.
+  - **Motoboy:** vê "Pagamento já recebido pela loja · Não cobrar na entrega" e só **confirma a entrega**. Nada entra na bolsa dele.
+  - **Retirada:** "Cliente retirou" conclui sem pedir pagamento.
+  - **Cupom:** imprime "PAGO - NAO COBRAR" e não mostra troco.
+  - Desconto, acréscimo e novo pagamento ficam bloqueados.
+
+### Cancelar um pedido já pago
+
+- A janela de cancelamento avisa que o pagamento será **estornado no caixa** e que a devolução ao cliente deve ser feita pela loja.
+- Ao confirmar:
+  - o lançamento no caixa é **cancelado**, mas não é apagado: fica riscado como "Pagamento estornado", com o motivo e quem cancelou;
+  - o fechamento e as bolsas deixam de contá-lo;
+  - o pedido guarda o estorno (valor, forma, quem e quando).
+- **Exceção:** se o pagamento foi registrado num caixa que **já fechou**, o cancelamento é recusado com a orientação de estornar pelo caixa antes.
+
+### Arquivos
+
+- **Servidor:** `src/servicos.js` (`ajustarPedido`, `pagarPedido`, entrega, retirada e cancelamento), `src/rotas.js` (`POST /api/pedidos/:num/ajuste`, só admin; `POST /api/pedidos/:num/pagar`, admin e atendente), `src/regras.js`, `src/whatsapp.js`
+- **Telas:** `public/compartilhado/js/pedidos.js`, `public/compartilhado/js/contas-caixa.js`, `public/compartilhado/js/alertas.js`, `public/painel/painel.js`, `public/painel/pedido.js`, `public/painel/caixa.js`, `public/motoboy/motoboy.js`, `public/cliente/cliente.js`
+
+### Testes
+
+- **Desconto:** em % e R$, mudança e histórico; motoboy cobrando o valor com desconto; caixa recebendo o valor certo; bloqueado depois de pago.
+- **Acréscimo:** com limite; substitui o desconto anterior; remoção; convênio recusado.
+- **Pagamento antecipado:** caixa recebe na hora com o acréscimo; pagamento duplicado bloqueado; motoboy só confirma, sem cobrar de novo; retirada paga só confirma.
+- **Cancelamento de pedido pago:** estorno no caixa, lançamento cancelado e não apagado, resumo do caixa sem o valor, saldos conferidos.
+- **Suíte completa:** **111 de 111 passando**.
+- **Ainda não verificado no navegador:** a janela "Pagamento" e as faixas novas do cartão.
+
+---
+
 ## Próximos lotes
 
 | Lote | Conteúdo | Situação |
 |---|---|---|
+| 5 · Linguagem | Revisão de todos os textos do sistema (telas, mensagens de erro, WhatsApp e cupom) para o tom profissional e cordial | A fazer |
 | 3 · Telas e rede | Tela travada ou desatualizada sem aviso com rede ruim; avisos do motoboy e do garçom no Android | A fazer |
 
 ## Pontos para discutir com o gestor

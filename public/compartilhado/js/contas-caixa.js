@@ -68,6 +68,7 @@
         continue;
       }
       const venda = VENDAS.includes(m.tipo);
+      if (venda && m.desfeita) continue; // pagamento estornado (pedido pago antes e cancelado): não conta
       if (venda) {
         r.vendas += m.valor;
         r.qtdVendas++;

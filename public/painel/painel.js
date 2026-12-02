@@ -506,17 +506,25 @@ function motivoCancelado(p) {
   return `<div class="pedido__situacao pedido__situacao--cancelado">${icone("fechar", "ic--sm")}<span>Cancelado${p.canceladoPor ? ` por <b>${esc(p.canceladoPor)}</b>` : ""}${p.canceladoEm ? ` às ${Fomito.pedidos.hora(p.canceladoEm)}` : ""}${p.motivoCancelamento ? `<br>Motivo: ${esc(p.motivoCancelamento)}` : ""}</span></div>`;
 }
 
-/* Desconto do pedido (botão "Pagamento", só o administrador): enquanto não foi pago */
+/* Botão "Pagamento" do cartão (entrega e retirada), enquanto o pedido não foi pago:
+   administrador → desconto, acréscimo e registrar pagamento; atendente → registrar pagamento. */
 const emAberto = (p) => !["concluido", "cancelado"].includes(p.status);
-const podeDarDesconto = (p) => Fomito.ajusteValor.permitido() && emAberto(p) && p.pag !== "convenio";
-const seloDesconto = (p) => (p.desconto && emAberto(p)
-  ? `<div class="pedido__situacao pedido__desconto texto-desconto">${icone("editar", "ic--sm")}<span>Desconto de <b>${moeda(p.desconto.valor)}</b>${p.desconto.percentual ? ` (${String(p.desconto.percentual).replace(".", ",")}%)` : ""} · ${Fomito.esc(p.desconto.motivo)}</span></div>`
-  : "");
+const pagoAntes = (p) => Fomito.pedidos.pagoAntes(p);
+const podePagamento = (p) => emAberto(p) && !pagoAntes(p) && p.pag !== "convenio" && ["admin", "atendente"].includes(Fomito.estado.sessao?.perfil);
+const NOME_AJUSTE = { desconto: "Desconto", acrescimo: "Acréscimo" };
+const textoAjuste = (a) => `${NOME_AJUSTE[a.tipo]} de ${moeda(a.valor)}${a.percentual ? ` (${String(a.percentual).replace(".", ",")}%)` : ""}`;
+function seloPagamento(p) {
+  if (!emAberto(p)) return "";
+  const a = p.ajustePedido;
+  const forma = Fomito.formaPag(p.pagoCom)?.nome || p.pagoCom;
+  return (a ? `<div class="pedido__situacao ${a.tipo === "desconto" ? "texto-desconto" : "texto-amais"}">${icone("editar", "ic--sm")}<span>${textoAjuste(a)} · ${Fomito.esc(a.motivo)}</span></div>` : "")
+    + (pagoAntes(p) ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Pagamento recebido: <b>${moeda(Fomito.pedidos.aCobrar(p))}</b> em ${String(forma).toLowerCase()}${p.trocoDado ? `, troco de ${moeda(p.trocoDado)}` : ""} · ${Fomito.esc(p.pagoPor)} às ${Fomito.pedidos.hora(p.pagoEm)}. Não cobrar novamente.</span></div>` : "");
+}
 
 function cardPedido(p) {
   const forma = Fomito.formaPag(p.pag) || { icone: "dinheiro", nome: "Pagamento" };
   const acao = acaoDoPedido(p);
-  const cobrar = Fomito.pedidos.aCobrar(p); // com o desconto do pedido, se houver
+  const cobrar = Fomito.pedidos.aCobrar(p); // com o desconto ou acréscimo do pedido, se houver
   const pagamento = p.modo === "local"
     ? (p.pag
       ? `${icone(forma.icone, "ic--sm")}<span>${forma.nome} na retirada${p.pag === "dinheiro" && p.troco ? `<br>Troco para ${moeda(p.troco)}: separar <b>${moeda(p.troco - cobrar)}</b>` : ""}${p.telefone ? `<br>${p.telefone}` : ""}</span>`
@@ -527,13 +535,14 @@ function cardPedido(p) {
       <div class="entre"><span class="forte num">#${p.num}</span><span class="pequeno fraco">${idadePedido(p)}</span></div>
       <div class="entre pedido__cliente"><span class="forte">${nomeDoCliente(p)}</span>${seloDoPedido(p)}</div>
       <div class="pedido__itens">${p.itens.map((item) => `<div class="pedido__item"><span class="pedido__item-nome"><b class="num">${item[1]}×</b> ${nomeItem(item)}</span>${Fomito.ajustesItemHtml(item)}</div>`).join("")}</div>
-      ${["concluido", "cancelado"].includes(p.status) ? "" : `<div class="pedido__pag">${pagamento}</div>`}
-      ${seloDesconto(p)}${situacaoEntrega(p)}${motivoCancelado(p)}
+      ${!emAberto(p) || pagoAntes(p) ? "" : `<div class="pedido__pag">${pagamento}</div>`}
+      ${seloPagamento(p)}${situacaoEntrega(p)}${motivoCancelado(p)}
       ${p.whats && !["concluido", "cancelado"].includes(p.status) ? `<div class="pedido__whats">${icone("whatsapp", "ic--sm")}<span>WhatsApp enviado: ${p.whats}</span></div>` : ""}
-      <div class="entre"><span class="preco">${p.desconto && emAberto(p) ? `<s class="fraco pequeno">${moeda(totalPedido(p))}</s> ${moeda(cobrar)}` : moeda(totalPedido(p))}</span>
+      <div class="entre"><span class="preco">${p.ajustePedido && emAberto(p) ? `<s class="fraco pequeno">${moeda(totalPedido(p))}</s> ${moeda(cobrar)}` : moeda(totalPedido(p))}</span>
         <span class="linha" style="gap:6px">
           ${p.status === "cancelado" ? `<span class="tag tag--vermelho">Cancelado</span>` : ""}
-          ${podeDarDesconto(p) ? `<button class="btn-icone ${p.desconto ? "btn-icone--ativo" : ""}" data-pagamento="${p.num}" aria-label="Pagamento e desconto do pedido ${p.num}" title="Pagamento: dar desconto">${icone("moeda", "ic--sm")}</button>` : ""}
+          ${pagoAntes(p) && emAberto(p) ? `<span class="tag tag--verde">Pago</span>` : ""}
+          ${podePagamento(p) ? `<button class="btn-icone ${p.ajustePedido ? "btn-icone--ativo" : ""}" data-pagamento="${p.num}" aria-label="Pagamento do pedido ${p.num}" title="Pagamento">${icone("moeda", "ic--sm")}</button>` : ""}
           ${!["novo", "cancelado"].includes(p.status) ? `<button class="btn-icone" data-cupom="${p.num}" aria-label="Imprimir cupom do pedido ${p.num}" title="Imprimir cupom">${icone("impressora", "ic--sm")}</button>` : ""}
           ${acao ? `<button class="btn ${p.status === "novo" ? "btn--primario" : "btn--contorno"} btn--sm" data-avancar="${p.num}">${acao.texto}</button>` : ""}
         </span>
@@ -577,61 +586,133 @@ function renderPedidos() {
   atualizarBadge();
 }
 
-/* Botão "Pagamento" do cartão (só o administrador): desconto em R$ ou %, com motivo, até o pedido ser pago.
-   O novo total aparece na hora em todas as telas; quem recebe já cobra o valor com desconto. */
-const MOTIVOS_DESCONTO = ["Cortesia da casa", "Cliente fiel", "Atraso na entrega", "Produto com problema"];
-async function janelaDescontoPedido(p) {
-  if (!p || !podeDarDesconto(p)) return;
+/* ---------- Botão "Pagamento" do cartão ----------
+   Administrador: escolhe entre registrar o pagamento, aplicar desconto, aplicar acréscimo ou remover o ajuste.
+   Atendente: vai direto para registrar o pagamento. Pedido pago não cobra de novo na entrega nem na retirada. */
+const MOTIVOS_AJUSTE = {
+  desconto: ["Cortesia da casa", "Cliente fiel", "Atraso na entrega", "Produto com problema"],
+  acrescimo: ["Item adicional solicitado", "Embalagem adicional", "Taxa de entrega diferenciada", "Ajuste de valor"],
+};
+
+async function janelaPagamentoPedido(p) {
+  if (!p || !podePagamento(p)) return;
+  const acao = Fomito.ajusteValor.permitido() ? await escolherAcaoPagamento(p) : "pagar";
+  if (!acao) return;
+  if (acao === "pagar") return registrarPagamentoPedido(p);
+  if (acao === "remover") {
+    const nome = NOME_AJUSTE[p.ajustePedido.tipo].toLowerCase();
+    if (!(await Fomito.confirmar(`Remover ${nome}`, `O pedido #${p.num} volta ao valor original de ${moeda(totalPedido(p))}.`, `Remover ${nome}`))) return;
+    await Fomito.pedidos.ajustar(p.num, { remover: true });
+    renderPedidos();
+    return toast(`O ${nome} do pedido #${p.num} foi removido. Valor a cobrar: ${moeda(totalPedido(p))}.`, "check");
+  }
+  return janelaAjustePedido(p, acao);
+}
+
+/** Resumo do valor do pedido, usado nas janelas de pagamento */
+function resumoValorPedido(p) {
+  const a = p.ajustePedido;
+  return `<div class="pilha" style="gap:4px">
+    <div class="entre"><span class="suave">Valor do pedido</span><span class="num">${moeda(totalPedido(p))}</span></div>
+    ${a ? `<div class="entre pequeno ${a.tipo === "desconto" ? "texto-desconto" : "texto-amais"}"><span>${textoAjuste(a)} · ${Fomito.esc(a.motivo)}</span><span class="num">${a.tipo === "desconto" ? "−" : "+"} ${moeda(a.valor)}</span></div>` : ""}
+    <div class="entre"><span class="forte">Valor a cobrar</span><span class="preco">${moeda(Fomito.pedidos.aCobrar(p))}</span></div>
+  </div>`;
+}
+
+/** Administrador: o que fazer no pagamento do pedido. Devolve "pagar" | "desconto" | "acrescimo" | "remover" | null */
+function escolherAcaoPagamento(p) {
+  let escolha = null;
+  const a = p.ajustePedido;
+  const opcoes = [
+    ["pagar", "dinheiro", "Registrar pagamento", "O cliente realizou o pagamento agora. Na entrega ou na retirada, nada será cobrado."],
+    ["desconto", "menos", a?.tipo === "desconto" ? "Alterar desconto" : "Aplicar desconto", "Reduz o valor a cobrar. O motivo é obrigatório."],
+    ["acrescimo", "mais", a?.tipo === "acrescimo" ? "Alterar acréscimo" : "Aplicar acréscimo", "Aumenta o valor a cobrar. O motivo é obrigatório."],
+    ...(a ? [["remover", "fechar", `Remover ${NOME_AJUSTE[a.tipo].toLowerCase()}`, "O pedido volta ao valor original."]] : []),
+  ];
+  return Fomito.dialogo({
+    titulo: `Pagamento do pedido #${p.num}`,
+    topo: `${resumoValorPedido(p)}
+      <div class="pilha" style="gap:8px">${opcoes.map(([id, ic, titulo, desc]) => `
+        <button type="button" class="opcao" data-acao-pagamento="${id}" style="justify-content:flex-start;text-align:left">
+          <span class="opcao__icone">${icone(ic, "ic--sm")}</span>
+          <span class="pilha" style="gap:0"><span class="opcao__titulo">${titulo}</span><span class="pequeno fraco">${desc}</span></span>
+        </button>`).join("")}</div>`,
+    cancelar: "Fechar",
+  }, (camada) => {
+    camada.querySelector("[type=submit]").hidden = true;
+    camada.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-acao-pagamento]");
+      if (b) { escolha = b.dataset.acaoPagamento; camada.querySelector("[data-cancelar]").click(); }
+    });
+  }).then(() => escolha);
+}
+
+/** Administrador: desconto ou acréscimo em R$ ou %, com motivo. Substitui o ajuste anterior, se houver. */
+async function janelaAjustePedido(p, tipo) {
   const total = totalPedido(p);
-  const d = p.desconto;
-  let remover = false;
-  const calcular = ({ tipo, valor }) => {
+  const nome = NOME_AJUSTE[tipo];
+  const atual = p.ajustePedido?.tipo === tipo ? p.ajustePedido : null;
+  const outro = p.ajustePedido && !atual ? p.ajustePedido : null;
+  const calcular = ({ modo, valor }) => {
     const n = Fomito.valor(valor);
-    const desc = tipo === "percentual" ? Math.round(total * n) / 100 : n;
-    return { n, desc: Math.round(desc * 100) / 100 };
+    return Math.round((modo === "percentual" ? (total * n) / 100 : n) * 100) / 100;
   };
-  const previa = (v) => {
-    const { desc } = calcular(v);
-    return desc > 0 && desc < total
-      ? `<div class="ajuste-dif ajuste-dif--desconto"><span>Desconto</span><strong class="num">− ${moeda(desc)}</strong></div><div class="entre"><span class="forte">Novo total</span><span class="preco">${moeda(total - desc)}</span></div>`
-      : `<span class="pequeno fraco">Digite o desconto para ver o novo total.</span>`;
+  const valido = (v) => v > 0 && (tipo === "desconto" ? v < total : v <= 200);
+  const previa = (r) => {
+    const v = calcular(r);
+    return valido(v)
+      ? `<div class="ajuste-dif ${tipo === "desconto" ? "ajuste-dif--desconto" : "ajuste-dif--amais"}"><span>${nome}</span><strong class="num">${tipo === "desconto" ? "−" : "+"} ${moeda(v)}</strong></div>
+         <div class="entre"><span class="forte">Novo valor a cobrar</span><span class="preco">${moeda(total + (tipo === "desconto" ? -v : v))}</span></div>`
+      : `<span class="pequeno fraco">Informe o ${nome.toLowerCase()} para visualizar o novo valor.</span>`;
   };
   const r = await Fomito.dialogo({
-    titulo: `Pagamento · pedido #${p.num}`,
+    titulo: `${atual ? "Alterar" : "Aplicar"} ${nome.toLowerCase()} · pedido #${p.num}`,
     topo: `<div class="entre"><span class="suave">Valor do pedido</span><span class="preco">${moeda(total)}</span></div>
-      ${d ? `<div class="entre pequeno"><span class="texto-desconto">Desconto atual: ${moeda(d.valor)} · ${Fomito.esc(d.motivo)} (${Fomito.esc(d.por)})</span><button type="button" class="link" data-tirar-desconto>Tirar o desconto</button></div>` : ""}`,
+      ${outro ? `<p class="pequeno fraco">O ${NOME_AJUSTE[outro.tipo].toLowerCase()} atual (${moeda(outro.valor)}) será substituído.</p>` : ""}`,
     campos: [
-      { id: "tipo", rotulo: "Desconto em", tipo: "select", opcoes: [["valor", "R$ (valor)"], ["percentual", "% (porcentagem)"]], valor: d?.percentual ? "percentual" : "valor" },
-      { id: "valor", rotulo: "Quanto", tipo: "moeda", obrigatorio: true, valor: d ? String(d.percentual ?? d.valor).replace(".", ",") : "", placeholder: "Ex.: 5,00 ou 10",
-        validar: (v) => { const n = Fomito.valor(v); return n > 0 ? null : "Digite o desconto."; } },
-      { id: "motivo", rotulo: "Motivo", obrigatorio: true, valor: d?.motivo || "", placeholder: "Ex.: cliente fiel, atraso na entrega", max: 200,
-        validar: (v) => (v.length >= 3 ? null : "Escreva o motivo do desconto."), ajuda: MOTIVOS_DESCONTO.map((m) => `<button type="button" class="link" data-motivo-desconto="${Fomito.esc(m)}">${m}</button>`).join(" · ") },
+      { id: "modo", rotulo: `${nome} em`, tipo: "select", opcoes: [["valor", "R$ (valor)"], ["percentual", "% (porcentagem)"]], valor: atual?.percentual ? "percentual" : "valor" },
+      { id: "valor", rotulo: "Valor", tipo: "moeda", obrigatorio: true, valor: atual ? String(atual.percentual ?? atual.valor).replace(".", ",") : "", placeholder: "Ex.: 5,00 ou 10",
+        validar: (v) => (Fomito.valor(v) > 0 ? null : `Informe o valor do ${nome.toLowerCase()}.`) },
+      { id: "motivo", rotulo: "Motivo", obrigatorio: true, valor: atual?.motivo || "", placeholder: tipo === "desconto" ? "Ex.: cliente fiel, atraso na entrega" : "Ex.: item adicional solicitado", max: 200,
+        validar: (v) => (v.length >= 3 ? null : `Informe o motivo do ${nome.toLowerCase()}.`),
+        ajuda: MOTIVOS_AJUSTE[tipo].map((m) => `<button type="button" class="link" data-motivo-ajuste="${Fomito.esc(m)}">${m}</button>`).join(" · ") },
     ],
-    confirmar: "Aplicar desconto",
+    confirmar: `${atual ? "Salvar" : "Aplicar"} ${nome.toLowerCase()}`,
     foco: false,
-    aoDigitar: (v, camada) => { camada.querySelector("#previaDesconto").innerHTML = previa(v); },
+    aoDigitar: (v, camada) => { camada.querySelector("#previaAjuste").innerHTML = previa(v); },
   }, (camada) => {
-    camada.querySelector(".form-erro").insertAdjacentHTML("beforebegin", `<div id="previaDesconto" class="pilha" style="gap:6px"></div>`);
-    const ler = () => ({ tipo: camada.querySelector("#dlg-tipo").value, valor: camada.querySelector("#dlg-valor").value });
-    camada.querySelector("#previaDesconto").innerHTML = previa(ler());
-    camada.querySelector("#dlg-tipo").addEventListener("change", () => { camada.querySelector("#previaDesconto").innerHTML = previa(ler()); });
+    camada.querySelector(".form-erro").insertAdjacentHTML("beforebegin", `<div id="previaAjuste" class="pilha" style="gap:6px"></div>`);
+    const ler = () => ({ modo: camada.querySelector("#dlg-modo").value, valor: camada.querySelector("#dlg-valor").value });
+    camada.querySelector("#previaAjuste").innerHTML = previa(ler());
+    camada.querySelector("#dlg-modo").addEventListener("change", () => { camada.querySelector("#previaAjuste").innerHTML = previa(ler()); });
     camada.addEventListener("click", (e) => {
-      const m = e.target.closest("[data-motivo-desconto]");
-      if (m) { camada.querySelector("#dlg-motivo").value = m.dataset.motivoDesconto; return; }
-      if (e.target.closest("[data-tirar-desconto]")) { remover = true; camada.querySelector("[data-cancelar]").click(); }
+      const m = e.target.closest("[data-motivo-ajuste]");
+      if (m) camada.querySelector("#dlg-motivo").value = m.dataset.motivoAjuste;
     });
   });
-  if (remover) {
-    await Fomito.pedidos.desconto(p.num, { remover: true });
-    renderPedidos();
-    return toast(`Desconto tirado do pedido #${p.num}. Total: ${moeda(total)}`, "check");
-  }
   if (!r) return;
-  const { desc } = calcular(r);
-  if (!(desc < total)) return toast("O desconto precisa ser menor que o valor do pedido.", "info");
-  const novo = await Fomito.pedidos.desconto(p.num, { tipo: r.tipo, valor: r.valor, motivo: r.motivo });
+  if (!valido(calcular(r))) return toast(tipo === "desconto" ? "O desconto deve ser menor que o valor do pedido." : "O acréscimo não pode passar de R$ 200,00.", "info");
+  const novo = await Fomito.pedidos.ajustar(p.num, { tipo, modo: r.modo, valor: r.valor, motivo: r.motivo });
   renderPedidos();
-  toast(`Pedido #${p.num}: desconto de ${moeda(novo.desconto.valor)}. Novo total ${moeda(novo.aCobrar)}`, "check");
+  toast(`${textoAjuste(novo.ajustePedido)} aplicado ao pedido #${p.num}. Valor a cobrar: ${moeda(novo.aCobrar)}.`, "check");
+}
+
+/** Administrador ou atendente: o cliente pagou antes do fim. O valor entra no caixa agora. */
+async function registrarPagamentoPedido(p) {
+  const r = await janelaPagamento({
+    titulo: `Registrar pagamento · pedido #${p.num}`,
+    subtitulo: p.cliente,
+    total: Fomito.pedidos.aCobrar(p),
+    rotuloTotal: p.ajustePedido ? `Valor a cobrar (${textoAjuste(p.ajustePedido).toLowerCase()})` : "Valor do pedido",
+    combinado: p.pag ? `Forma informada pelo cliente: ${Fomito.formaPag(p.pag)?.nome || "-"}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}` : "",
+    forma: p.pag || "",
+    trocoCombinado: p.troco,
+    botao: "Registrar pagamento",
+  });
+  if (!r) return;
+  const pago = await Fomito.pedidos.pagar(p.num, { forma: r.forma, recebido: r.recebido, caixa: r.caixa });
+  renderPedidos();
+  toast(`Pagamento do pedido #${p.num} registrado: ${moeda(pago.aCobrar)}${pago.trocoDado ? `, troco de ${moeda(pago.trocoDado)}` : ""}.`, "check");
 }
 
 /* As mensagens de WhatsApp saem do servidor: recebido, em preparo (ao aceitar),
@@ -640,7 +721,7 @@ document.addEventListener("click", async (e) => {
   const reimprimir = e.target.closest("[data-cupom]");
   if (reimprimir) return mostrarCupom(Fomito.pedidos.doNumero(reimprimir.dataset.cupom), false);
   const pagamentoPedido = e.target.closest("[data-pagamento]");
-  if (pagamentoPedido) return janelaDescontoPedido(Fomito.pedidos.doNumero(pagamentoPedido.dataset.pagamento));
+  if (pagamentoPedido) return janelaPagamentoPedido(Fomito.pedidos.doNumero(pagamentoPedido.dataset.pagamento));
 
   const b = e.target.closest("[data-avancar]");
   if (!b) return;
@@ -652,7 +733,7 @@ document.addEventListener("click", async (e) => {
   if (!Fomito.turno.conferir({ novo: aceitou })) return;
   /* Cliente retirou no balcão: antes de concluir, registra como pagou (vai para o caixa) */
   let pagamento;
-  if (acao.proximo === "concluido") {
+  if (acao.proximo === "concluido" && !pagoAntes(antes)) { // pago antes (botão "Pagamento"): só confirma a retirada
     pagamento = await janelaRetirada(antes);
     if (!pagamento) return;
   }
@@ -669,12 +750,12 @@ document.addEventListener("click", async (e) => {
 
 /* "Cliente retirou": como ele pagou no balcão. Convênio não cobra. */
 function janelaRetirada(p) {
-  const total = p.pag === "convenio" ? totalPedido(p) : Fomito.pedidos.aCobrar(p); // com o desconto do pedido, se houver
+  const total = p.pag === "convenio" ? totalPedido(p) : Fomito.pedidos.aCobrar(p); // com o desconto ou acréscimo do pedido, se houver
   return janelaPagamento({
     titulo: `Cliente retirou · #${p.num}`,
     subtitulo: p.cliente,
     total,
-    ...(p.desconto ? { rotuloTotal: `A cobrar (com desconto de ${moeda(p.desconto.valor)})` } : {}),
+    ...(p.ajustePedido ? { rotuloTotal: `Valor a cobrar (${textoAjuste(p.ajustePedido).toLowerCase()})` } : {}),
     combinado: p.pag ? `Combinado: ${Fomito.formaPag(p.pag)?.nome || "-"}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}` : "Pagamento na retirada",
     forma: p.pag === "convenio" ? "convenio" : p.pag || "",
     trocoCombinado: p.troco,

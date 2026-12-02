@@ -127,4 +127,4 @@ function conferirAjuste(total, ajuste, por, perfil) {
 /** O que o movimento do caixa guarda do ajuste (sem repetir quem e quando, que o movimento já tem) */
 const ajusteDoMovimento = (a) => (a ? { ajuste: { total: a.total, diferenca: a.diferenca, motivo: a.motivo, ...(a.doPedido ? { autorizadoPor: a.por } : {}) } } : {});
 
-module.exports = { adicionaisDo, opcoesEscolha, bolsasMotoboys, bolsasDe, montarItem, montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, SO_ADMIN_AJUSTA, FORMAS, VENDAS };
+module.exports = { adicionaisDo, opcoesEscolha, bolsasMotoboys, bolsasDe, montarItem, montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, SO_ADMIN_AJUSTA, MAX_A_MAIS, FORMAS, VENDAS };

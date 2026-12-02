@@ -78,9 +78,9 @@ function abrirPedido(num, pedido) {
           <div class="entre pequeno"><span class="suave">Subtotal</span><span class="num">${moeda(subtotalPedido)}</span></div>
           ${entrega ? `<div class="entre pequeno"><span class="suave">Taxa de entrega</span><span class="num">${Fomito.taxaTexto(p.taxa ?? dados.lanchonete.taxaEntrega)}</span></div>` : ""}
           <div class="entre"><span class="forte">Total</span><span class="preco">${moeda(totalPedido(p))}</span></div>
-          ${p.desconto && emAberto(p) ? `<div class="entre pequeno texto-desconto"><span>Desconto (${Fomito.esc(p.desconto.motivo)}, por ${Fomito.esc(p.desconto.por)})</span><span class="num">− ${moeda(p.desconto.valor)}</span></div>
-            <div class="entre"><span class="forte">A cobrar</span><span class="preco">${moeda(Fomito.pedidos.aCobrar(p))}</span></div>` : ""}
-          ${podeDarDesconto(p) ? `<button class="btn btn--contorno btn--sm" data-pagamento="${p.num}">${icone("moeda", "ic--sm")} ${p.desconto ? "Mudar desconto" : "Dar desconto"}</button>` : ""}
+          ${p.ajustePedido && emAberto(p) ? `<div class="entre pequeno ${p.ajustePedido.tipo === "desconto" ? "texto-desconto" : "texto-amais"}"><span>${textoAjuste(p.ajustePedido)} · ${Fomito.esc(p.ajustePedido.motivo)} (${Fomito.esc(p.ajustePedido.por)})</span><span class="num">${p.ajustePedido.tipo === "desconto" ? "−" : "+"} ${moeda(p.ajustePedido.valor)}</span></div>
+            <div class="entre"><span class="forte">Valor a cobrar</span><span class="preco">${moeda(Fomito.pedidos.aCobrar(p))}</span></div>` : ""}
+          ${podePagamento(p) ? `<button class="btn btn--contorno btn--sm" data-pagamento="${p.num}">${icone("moeda", "ic--sm")} Pagamento</button>` : ""}
         </div>
       </div>
 
@@ -88,8 +88,8 @@ function abrirPedido(num, pedido) {
         <span class="rotulo">Pagamento</span>
         ${entrega
           ? `<span class="linha" style="gap:8px">${icone(forma.icone, "ic--sm")}${forma.nome} na entrega</span>
-             ${p.pag === "dinheiro" && p.troco ? `<div class="troco-painel">Troco para <b>${moeda(p.troco)}</b> · levar <b>${moeda(p.troco - Fomito.pedidos.aCobrar(p))}</b></div>` : ""}
-             ${pagoCom ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>${p.motoboy} recebeu ${p.ajusteValor ? `<b>${moeda(p.ajusteValor.cobrado)}</b> ` : ""}no ${pagoCom.nome.toLowerCase()}${p.recebido ? `: ${moeda(p.recebido)}, troco de ${moeda(p.trocoDado || 0)}` : ""}. Já está no caixa.</span></div>` : ""}
+             ${p.pag === "dinheiro" && p.troco && !p.pagoAntecipado ? `<div class="troco-painel">Troco para <b>${moeda(p.troco)}</b> · levar <b>${moeda(p.troco - Fomito.pedidos.aCobrar(p))}</b></div>` : ""}
+             ${pagoCom ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>${p.pagoAntecipado ? `Pagamento antecipado: ${escPed(p.pagoPor)}` : p.motoboy} recebeu ${p.ajusteValor ? `<b>${moeda(p.ajusteValor.cobrado)}</b> ` : ""}no ${pagoCom.nome.toLowerCase()}${p.recebido ? `: ${moeda(p.recebido)}, troco de ${moeda(p.trocoDado || 0)}` : ""}. Já está no caixa.</span></div>` : ""}
              ${Fomito.ajusteValor.detalhe(p.ajusteValor)}`
           : `<span class="linha" style="gap:8px">${icone(p.pag ? forma.icone : "usuario", "ic--sm")}${p.pag ? `${forma.nome} na retirada` : "Pagamento na retirada"}</span>
              ${pagoCom ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Pago ${p.ajusteValor ? `<b>${moeda(p.ajusteValor.cobrado)}</b> ` : ""}no ${pagoCom.nome.toLowerCase()}${p.recebido ? `: recebeu ${moeda(p.recebido)}, troco de ${moeda(p.trocoDado || 0)}` : ""}. Já está no caixa.</span></div>` : ""}
@@ -153,6 +153,7 @@ async function cancelarComMotivo(num) {
   const r = await Fomito.dialogo({
     titulo: `Cancelar o pedido #${num}?`,
     topo: `
+      ${Fomito.pedidos.pagoAntes(p) ? `<div class="aviso">${icone("info", "ic--sm")}<span>Este pedido já foi pago (${moeda(Fomito.pedidos.aCobrar(p))}). Ao cancelar, o pagamento será <b>estornado no caixa</b>. A devolução do valor ao cliente deve ser feita pela loja.</span></div>` : ""}
       <p class="suave dialogo__texto">Escolha um motivo ou escreva o seu.${vaiNoWhats ? ` ${escPed(String(p.cliente).split(" ")[0])} recebe no WhatsApp.` : ""}</p>
       <div class="pilha" style="gap:6px">
         <span class="rotulo">Motivos rápidos</span>

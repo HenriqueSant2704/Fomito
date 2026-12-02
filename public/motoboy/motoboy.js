@@ -68,13 +68,20 @@ function blocoItens(p) {
 
 /* Quanto cobrar, de que jeito, e o troco que precisa levar */
 function blocoCobrar(p) {
+  /* Pago antes na loja (botão "Pagamento" do painel): não cobrar nada na entrega */
+  if (pedidos.pagoAntes(p)) return `
+    <div class="cobrar">
+      <span class="cobrar__icone">${icone("check", "ic--sm")}</span>
+      <div class="cobrar__texto"><span class="pequeno suave">Pagamento já recebido pela loja</span><span class="pequeno"><b>Não cobrar</b> na entrega.</span></div>
+      <span class="cobrar__valor">${moeda(p.aCobrar)}</span>
+    </div>`;
   const f = forma(p.pag);
   const dinheiro = p.pag === "dinheiro";
   const sub = dinheiro
     ? (p.troco ? `Cliente paga com ${moeda(p.troco)} · <span class="levar-troco">levar ${moeda(p.troco - p.aCobrar)} de troco</span>` : "Cliente disse que não precisa de troco")
     : p.pag === "pix" ? "Mostrar o QR Code do Pix da loja"
     : "Levar a maquininha";
-  const rotulo = (dinheiro ? "Cobrar em dinheiro" : p.pag === "pix" ? "Receber no Pix" : `Cobrar no ${f.nome.toLowerCase()}`) + (p.desconto ? " · com desconto" : "");
+  const rotulo = (dinheiro ? "Cobrar em dinheiro" : p.pag === "pix" ? "Receber no Pix" : `Cobrar no ${f.nome.toLowerCase()}`) + (p.ajustePedido ? ` · com ${p.ajustePedido.tipo === "desconto" ? "desconto" : "acréscimo"}` : "");
   return `
     <div class="cobrar ${dinheiro ? "cobrar--dinheiro" : ""}">
       <span class="cobrar__icone">${icone(f.icone, "ic--sm")}</span>
@@ -277,8 +284,20 @@ async function sair() {
    "Cobrar outro valor" (item 20): o cliente não tem o valor todo e o dono
    autorizou. Cobra o combinado em qualquer forma, com o motivo, que fica
    anotado no caixa e na bolsa. */
+/* Pedido pago antes na loja: o motoboy só confirma a entrega (nada é cobrado nem entra na bolsa dele) */
+async function confirmarEntregaPaga(p) {
+  const ok = await Fomito.confirmar(`Confirmar entrega do pedido #${p.num}`,
+    `O pagamento de ${moeda(p.aCobrar)} já foi recebido pela loja. Não cobre o cliente.`, "Confirmar entrega", false);
+  if (!ok) return;
+  await pedidos.concluirEntrega(p.num, {});
+  versao = versaoAtual();
+  render();
+  toast(`Pedido #${p.num} entregue.`, "check");
+}
+
 function abrirRecebimento(num) {
   const p = pedidos.doNumero(num);
+  if (pedidos.pagoAntes(p)) return confirmarEntregaPaga(p);
   const r = { forma: p.pag, recebido: "", caixa: null };
   /* Em qual caixa entra (caixas do restaurante): o do motoboy já vem marcado. A maquininha dele
      descarregou e passou na do garçom? Troca para o caixa do garçom. */
@@ -287,7 +306,7 @@ function abrirRecebimento(num) {
   const AV = Fomito.ajusteValor;
   const aj = AV.novo();
   const convenio = p.pag === "convenio";
-  const base = convenio ? p.total : p.aCobrar; // com o desconto dado pelo administrador no pedido, se houver
+  const base = convenio ? p.total : p.aCobrar; // com o desconto ou acréscimo dado pelo administrador no pedido, se houver
   const valor = () => (convenio ? base : AV.cobrado(aj, base)); // o que o cliente paga agora
   const camada = document.createElement("div");
   camada.className = "sobreposicao";
@@ -327,7 +346,7 @@ function abrirRecebimento(num) {
     camada.innerHTML = `
       <div class="folha receber">
         <div class="folha__topo"><div class="pilha" style="gap:2px"><h2>Finalizar entrega #${p.num}</h2><span class="pequeno suave">${p.cliente} · ${p.bairro}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
-        <div class="receber__total"><span class="rotulo">${p.desconto && !convenio ? `A cobrar · pedido ${moeda(p.total)} com desconto de ${moeda(p.desconto.valor)}` : "Valor do pedido"}</span><span class="preco">${moeda(base)}</span><span class="pequeno suave">Combinado: ${forma(p.pag).nome}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}</span></div>
+        <div class="receber__total"><span class="rotulo">${p.ajustePedido && !convenio ? `Valor a cobrar · pedido ${moeda(p.total)} com ${p.ajustePedido.tipo === "desconto" ? "desconto" : "acréscimo"} de ${moeda(p.ajustePedido.valor)}` : "Valor do pedido"}</span><span class="preco">${moeda(base)}</span><span class="pequeno suave">Combinado: ${forma(p.pag).nome}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}</span></div>
         ${convenio ? `<div class="aviso aviso--convenio">${icone("conta", "ic--sm")}<span><b>Convênio:</b> não cobre nada. O valor vai para a conta do cliente na loja.</span></div>` : `<div class="campo"><span class="rotulo-campo">Como o cliente pagou?</span>
           <div class="formas">
             ${dados.formasPagamento.map((f) => `

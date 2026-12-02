@@ -102,19 +102,18 @@ test('pedido e caixa', { skip: pular }, async (t) => {
     await s.corrigirMovimento(pag.id, { valor: 25 }, { motivo: 'Cortesia' }, 'Dono', 'admin');
   });
 
-  await t.test('botão "Pagamento": o administrador dá desconto no pedido e quem recebe já cobra o valor com desconto', async () => {
+  await t.test('botão "Pagamento": desconto do administrador; quem recebe já cobra o valor com desconto', async () => {
     const num = await novoPedido('novo', { troco: 50 });
-    await vaiFalhar(() => s.descontoPedido(num, { tipo: 'valor', valor: 5, motivo: 'Cliente fiel' }, 'Ana', 'atendente'), 403, /Só o administrador/);
-    await vaiFalhar(() => s.descontoPedido(num, { tipo: 'valor', valor: 30, motivo: 'Cliente fiel' }, 'Dono', 'admin'), 400, /menor que o valor/);
-    await vaiFalhar(() => s.descontoPedido(num, { tipo: 'percentual', valor: 100, motivo: 'Cliente fiel' }, 'Dono', 'admin'), 400, /porcentagem/);
-    await vaiFalhar(() => s.descontoPedido(num, { tipo: 'valor', valor: 5, motivo: 'x' }, 'Dono', 'admin'), 400, /motivo/);
-    const p = await s.descontoPedido(num, { tipo: 'percentual', valor: '10', motivo: 'Atraso na entrega' }, 'Dono', 'admin');
-    assert.deepEqual([p.desconto.valor, p.desconto.percentual, s.aCobrar(p)], [3, 10, 27]);
-    /* Pode mudar enquanto não foi pago (fica o histórico) */
-    const p2 = await s.descontoPedido(num, { tipo: 'valor', valor: '5,00', motivo: 'Cliente fiel' }, 'Dono', 'admin');
+    await vaiFalhar(() => s.ajustarPedido(num, { tipo: 'desconto', modo: 'valor', valor: 5, motivo: 'Cliente fiel' }, 'Ana', 'atendente'), 403, /Só o administrador/);
+    await vaiFalhar(() => s.ajustarPedido(num, { tipo: 'desconto', modo: 'valor', valor: 30, motivo: 'Cliente fiel' }, 'Dono', 'admin'), 400, /menor que o valor/);
+    await vaiFalhar(() => s.ajustarPedido(num, { tipo: 'desconto', modo: 'percentual', valor: 100, motivo: 'Cliente fiel' }, 'Dono', 'admin'), 400, /porcentagem/);
+    await vaiFalhar(() => s.ajustarPedido(num, { tipo: 'desconto', modo: 'valor', valor: 5, motivo: 'x' }, 'Dono', 'admin'), 400, /motivo/);
+    await vaiFalhar(() => s.ajustarPedido(num, { tipo: 'brinde', modo: 'valor', valor: 5, motivo: 'Cliente fiel' }, 'Dono', 'admin'), 400, /desconto ou acréscimo/);
+    const p = await s.ajustarPedido(num, { tipo: 'desconto', modo: 'percentual', valor: '10', motivo: 'Atraso na entrega' }, 'Dono', 'admin');
+    assert.deepEqual([p.ajustePedido.valor, p.ajustePedido.percentual, s.aCobrar(p)], [3, 10, 27]);
+    const p2 = await s.ajustarPedido(num, { tipo: 'desconto', modo: 'valor', valor: '5,00', motivo: 'Cliente fiel' }, 'Dono', 'admin');
     assert.equal(s.aCobrar(p2), 25);
-    assert.equal(p2.descontoHistorico.length, 2);
-    /* Segue o caminho normal: aceitar, pronto, sair. O motoboy cobra R$ 25 sem escolher nada. */
+    assert.equal(p2.ajustePedidoHistorico.length, 2, 'cada mudança fica no histórico');
     await s.avancarPedido(num, { de: 'novo' }, 'Ana', 'atendente');
     await s.avancarPedido(num, { de: 'preparo' }, 'Ana', 'atendente');
     await s.sairParaEntrega([num], 'Leo');
@@ -124,19 +123,70 @@ test('pedido e caixa', { skip: pular }, async (t) => {
     assert.equal(feito.ajusteValor.por, 'Dono', 'quem deu o desconto fica registrado');
     const { rows: [soma] } = await db.query("SELECT sum(valor)::int AS v FROM caixa_movimentos WHERE pedido = $1 AND status = 'ativo'", [num]);
     assert.equal(soma.v, 2500, 'no caixa entra o valor com desconto');
-    /* Pago: o desconto não muda mais */
-    await vaiFalhar(() => s.descontoPedido(num, { remover: true }, 'Dono', 'admin'), 409, /já foi pago/);
+    await vaiFalhar(() => s.ajustarPedido(num, { remover: true }, 'Dono', 'admin'), 409, /já foi registrado/);
   });
 
-  await t.test('botão "Pagamento": tirar o desconto e pedido de convênio', async () => {
+  await t.test('botão "Pagamento": acréscimo, remoção e convênio', async () => {
     const num = await novoPedido('preparo');
-    await s.descontoPedido(num, { tipo: 'valor', valor: 4, motivo: 'Cortesia da casa' }, 'Dono', 'admin');
-    const sem = await s.descontoPedido(num, { remover: true }, 'Dono', 'admin');
-    assert.equal(sem.desconto, null);
+    await vaiFalhar(() => s.ajustarPedido(num, { tipo: 'acrescimo', modo: 'valor', valor: 250, motivo: 'Item adicional' }, 'Dono', 'admin'), 400, /não pode passar/);
+    const a = await s.ajustarPedido(num, { tipo: 'acrescimo', modo: 'valor', valor: 4, motivo: 'Embalagem adicional' }, 'Dono', 'admin');
+    assert.equal(s.aCobrar(a), 34);
+    /* Desconto depois do acréscimo: substitui (um ajuste por vez) */
+    const d = await s.ajustarPedido(num, { tipo: 'desconto', modo: 'valor', valor: 2, motivo: 'Cortesia da casa' }, 'Dono', 'admin');
+    assert.equal(s.aCobrar(d), 28);
+    const sem = await s.ajustarPedido(num, { remover: true }, 'Dono', 'admin');
+    assert.equal(sem.ajustePedido, null);
     assert.equal(s.aCobrar(sem), 30);
-    assert.equal(sem.descontoHistorico.at(-1).depois, null);
     const conv = await novoPedido('novo', { pag: 'convenio' });
-    await vaiFalhar(() => s.descontoPedido(conv, { tipo: 'valor', valor: 4, motivo: 'Cortesia da casa' }, 'Dono', 'admin'), 400, /convênio/);
+    await vaiFalhar(() => s.ajustarPedido(conv, { tipo: 'desconto', modo: 'valor', valor: 4, motivo: 'Cortesia da casa' }, 'Dono', 'admin'), 400, /convênio/);
+    await vaiFalhar(() => s.pagarPedido(conv, { forma: 'pix' }, 'Ana'), 400, /convênio/);
+  });
+
+  await t.test('pagamento antecipado: entra no caixa na hora e o motoboy só confirma a entrega', async () => {
+    const num = await novoPedido('preparo', { troco: 50 });
+    await s.ajustarPedido(num, { tipo: 'acrescimo', modo: 'valor', valor: 2, motivo: 'Embalagem adicional' }, 'Dono', 'admin');
+    const pago = await s.pagarPedido(num, { forma: 'dinheiro', recebido: 40 }, 'Ana');
+    assert.equal(pago.trocoDado, 8);
+    assert.equal(pago.pagoAntecipado, true);
+    assert.equal(pago.status, 'preparo', 'o pedido segue na cozinha');
+    const { rows: [soma] } = await db.query("SELECT sum(valor)::int AS v FROM caixa_movimentos WHERE pedido = $1 AND status = 'ativo'", [num]);
+    assert.equal(soma.v, 3200, 'no caixa entra o valor com acréscimo, na hora');
+    await vaiFalhar(() => s.pagarPedido(num, { forma: 'pix' }, 'Ana'), 409, /já foi registrado/);
+    await vaiFalhar(() => s.ajustarPedido(num, { tipo: 'desconto', modo: 'valor', valor: 2, motivo: 'Cortesia da casa' }, 'Dono', 'admin'), 409, /já foi registrado/);
+    await s.avancarPedido(num, { de: 'preparo' }, 'Ana', 'atendente');
+    await s.sairParaEntrega([num], 'Leo');
+    const entregue = await s.concluirEntrega(num, {}, 'Leo', 'motoboy');
+    assert.equal(entregue.status, 'concluido');
+    const { rows: [depois] } = await db.query("SELECT sum(valor)::int AS v, count(*)::int AS n FROM caixa_movimentos WHERE pedido = $1 AND status = 'ativo'", [num]);
+    assert.deepEqual([depois.v, depois.n], [3200, 1], 'a entrega não cobra de novo');
+
+    /* Retirada paga antes: "Cliente retirou" não pede pagamento */
+    const ret = await novoPedido('pronto', { modo: 'local', cliente: 'Balcão · Bia' });
+    await s.pagarPedido(ret, { forma: 'pix' }, 'Ana');
+    const retirado = await s.avancarPedido(ret, { de: 'pronto' }, 'Ana', 'atendente');
+    assert.equal(retirado.status, 'concluido');
+    const { rows: [r2] } = await db.query("SELECT count(*)::int AS n FROM caixa_movimentos WHERE pedido = $1 AND status = 'ativo'", [ret]);
+    assert.equal(r2.n, 1);
+  });
+
+  await t.test('pedido pago e cancelado: o pagamento é estornado no caixa', async () => {
+    const num = await novoPedido('preparo');
+    await s.pagarPedido(num, { forma: 'pix' }, 'Ana');
+    const cancelado = await s.cancelarPedido(num, 'Ana', 'Cliente desistiu do pedido');
+    assert.equal(cancelado.status, 'cancelado');
+    assert.equal(cancelado.estorno.valor, 30);
+    const { rows: [ativos] } = await db.query("SELECT count(*)::int AS n FROM caixa_movimentos WHERE pedido = $1 AND status = 'ativo'", [num]);
+    assert.equal(ativos.n, 0, 'o lançamento foi cancelado (estornado)');
+    const { rows: [riscado] } = await db.query("SELECT count(*)::int AS n FROM caixa_movimentos WHERE pedido = $1 AND status = 'cancelado'", [num]);
+    assert.equal(riscado.n, 1, 'nada é apagado: o lançamento fica cancelado, com o motivo');
+    const { rows: [cx] } = await db.query('SELECT dados FROM caixas WHERE aberto');
+    const m = cx.dados.movimentos.find((x) => x.pedido === num);
+    assert.ok(m.desfeita?.estorno);
+    /* O resumo do caixa (fechamento, bolsas) não conta o pagamento estornado */
+    const { resumoCaixa } = require('../src/regras');
+    const semEle = { ...cx.dados, movimentos: cx.dados.movimentos.filter((x) => x !== m) };
+    assert.deepEqual([resumoCaixa(cx.dados).vendas, resumoCaixa(cx.dados).porForma.pix], [resumoCaixa(semEle).vendas, resumoCaixa(semEle).porForma.pix]);
+    assert.deepEqual(await mov.conferir(), []);
   });
 
   await t.test('retirada no balcão: o atendente cobra o valor do pedido; desconto, só o administrador', async () => {

@@ -301,8 +301,10 @@ r.post('/pedidos', ok(async (req) => {
   return s.criarPedido(req.body, { equipe, dispositivo: equipe ? null : dispositivoDe(req), cliente: equipe ? null : req.cliente });
 }));
 r.post('/pedidos/:num/avancar', balcao, ok((req) => s.avancarPedido(req.params.num, req.body || {}, nome(req), req.usuario.perfil)));
-/* Botão "Pagamento" do cartão: desconto no pedido (R$ ou %, com motivo) até ele ser pago. Só o administrador. */
-r.post('/pedidos/:num/desconto', admin, ok((req) => s.descontoPedido(req.params.num, req.body || {}, nome(req), req.usuario.perfil)));
+/* Botão "Pagamento" do cartão (entrega e retirada), enquanto o pedido não foi pago:
+   desconto ou acréscimo (R$ ou %, com motivo) só o administrador; registrar o pagamento, administrador ou atendente. */
+r.post('/pedidos/:num/ajuste', admin, ok((req) => s.ajustarPedido(req.params.num, req.body || {}, nome(req), req.usuario.perfil)));
+r.post('/pedidos/:num/pagar', balcao, ok((req) => s.pagarPedido(req.params.num, req.body || {}, nome(req))));
 r.post('/pedidos/:num/cancelar', balcao, ok((req) => s.cancelarPedido(req.params.num, nome(req), req.body?.motivo)));
 r.post('/pedidos/sair', motoboy, ok((req) => s.sairParaEntrega(req.body.nums, nome(req))));
 r.post('/pedidos/:num/entregar', motoboy, ok((req) => s.concluirEntrega(req.params.num, req.body, nome(req), req.usuario.perfil)));

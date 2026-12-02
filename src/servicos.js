@@ -6,7 +6,7 @@ const db = require('./db');
 const loja = require('./loja');
 const whatsapp = require('./whatsapp');
 const { erro, falhar, arred, numero, texto, soDigitos, formatarTelefone, separarNumero } = require('./util');
-const { montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, SO_ADMIN_AJUSTA } = require('./regras');
+const { montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, SO_ADMIN_AJUSTA, MAX_A_MAIS } = require('./regras');
 const turno = require('./turno');
 const { montarComprovante } = require('./comprovante-convenio');
 const estoque = require('./estoque');
@@ -552,42 +552,78 @@ async function alterarPedido(c, num, fn) {
   return novo;
 }
 
-/* ---------- Desconto do pedido (regra do dono, 02/12/2026) ----------
-   O administrador dá o desconto pelo botão "Pagamento" do cartão do pedido (entrega e retirada), em R$ ou %,
-   com motivo, a qualquer momento até o pedido ser pago. O total a cobrar já aparece com desconto em todas as
-   telas, e quem recebe (motoboy, balcão) cobra esse valor. No pagamento o desconto vira o "ajuste" do item 20
-   (caixa, bolsas e relatório de descontos continuam iguais). */
-const aCobrar = (p) => (p.desconto ? arred(Number(p.total) - p.desconto.valor) : Number(p.total));
-const ajusteDoDesconto = (p) => (p.desconto
-  ? { total: arred(Number(p.total)), cobrado: aCobrar(p), diferenca: arred(-p.desconto.valor), motivo: p.desconto.motivo, por: p.desconto.por, em: p.desconto.em, doPedido: true }
+/* ---------- Botão "Pagamento" do cartão do pedido (regra do dono, 02/12/2026) ----------
+   Entrega e retirada. Enquanto o pedido não foi pago:
+     • o ADMINISTRADOR aplica desconto ou acréscimo (R$ ou %, com motivo): o valor a cobrar muda em todas as telas;
+     • o ADMINISTRADOR ou o ATENDENTE registra o pagamento a qualquer momento (o cliente pagou antes do fim):
+       o valor entra no caixa na hora e, na entrega ou na retirada, nada mais é cobrado.
+   No pagamento, o desconto ou acréscimo vira o "ajuste" do item 20 (caixa, bolsas e relatório continuam iguais).
+   Pedido pago e depois cancelado: o pagamento é estornado no caixa (cancelarPedido). */
+const difAjuste = (a) => (a ? (a.tipo === 'acrescimo' ? a.valor : -a.valor) : 0);
+const aCobrar = (p) => arred(Number(p.total) + difAjuste(p.ajustePedido));
+const ajusteDoPedido = (p) => (p.ajustePedido
+  ? { total: arred(Number(p.total)), cobrado: aCobrar(p), diferenca: arred(difAjuste(p.ajustePedido)), motivo: p.ajustePedido.motivo, por: p.ajustePedido.por, em: p.ajustePedido.em, doPedido: true }
   : null);
+const NOME_AJUSTE = { desconto: 'desconto', acrescimo: 'acréscimo' };
 
-async function descontoPedido(num, { tipo, valor, motivo, remover } = {}, por, perfil) {
+/** Pedido ainda aberto para mudar o valor ou receber: nem pago, nem concluído, nem cancelado */
+function exigirEmAberto(p, acao) {
+  if (p.status === 'cancelado') falhar(409, `O pedido #${p.num} foi cancelado.`);
+  if (p.status === 'concluido' || p.pagoCom) falhar(409, `O pagamento do pedido #${p.num} já foi registrado. Não é possível ${acao}.`);
+}
+
+/** Administrador: desconto ou acréscimo no pedido. corpo: { tipo: 'desconto' | 'acrescimo', modo: 'valor' | 'percentual', valor, motivo } ou { remover: true } */
+async function ajustarPedido(num, { tipo, modo, valor, motivo, remover } = {}, por, perfil) {
   if (perfil !== 'admin') falhar(403, SO_ADMIN_AJUSTA);
   return db.tx((c) => alterarPedido(c, num, async (p) => {
-    if (p.status === 'concluido') falhar(409, `O pedido #${p.num} já foi pago: o desconto não muda mais.`);
-    if (p.status === 'cancelado') falhar(409, `O pedido #${p.num} foi cancelado.`);
-    if (p.pag === 'convenio') falhar(400, 'Pedido de convênio: o desconto é dado ao receber o convênio (página Convênios).');
-    const antes = p.desconto || null;
-    const historico = [...(p.descontoHistorico || [])];
+    exigirEmAberto(p, 'alterar o valor');
+    if (p.pag === 'convenio') falhar(400, 'Pedidos de convênio não recebem desconto ou acréscimo nesta tela. Utilize a página Convênios no recebimento.');
+    const antes = p.ajustePedido || null;
+    const historico = [...(p.ajustePedidoHistorico || [])];
     if (remover) {
-      if (!antes) falhar(400, 'Esse pedido não tem desconto.');
+      if (!antes) falhar(400, 'Este pedido não possui desconto nem acréscimo.');
       historico.push({ em: Date.now(), por, antes, depois: null });
-      return { desconto: null, descontoHistorico: historico };
+      return { ajustePedido: null, ajustePedidoHistorico: historico };
     }
+    if (!NOME_AJUSTE[tipo]) falhar(400, 'Informe se é desconto ou acréscimo.');
+    const nome = NOME_AJUSTE[tipo];
     const total = Number(p.total);
     const n = numero(valor);
-    const percentual = tipo === 'percentual' ? n : null;
-    if (percentual !== null && !(percentual > 0 && percentual < 100)) falhar(400, 'Digite uma porcentagem maior que 0 e menor que 100.');
+    const percentual = modo === 'percentual' ? n : null;
+    if (percentual !== null && !(percentual > 0 && percentual < 100)) falhar(400, 'Informe uma porcentagem maior que 0 e menor que 100.');
     const v = percentual !== null ? arred((total * percentual) / 100) : n;
-    if (!(v > 0)) falhar(400, 'Digite o valor do desconto.');
-    if (v > total - 0.01) falhar(400, `O desconto precisa ser menor que o valor do pedido (R$ ${total.toFixed(2).replace('.', ',')}).`);
+    if (!(v > 0)) falhar(400, `Informe o valor do ${nome}.`);
+    if (tipo === 'desconto' && v > total - 0.01) falhar(400, `O desconto deve ser menor que o valor do pedido (R$ ${total.toFixed(2).replace('.', ',')}).`);
+    if (tipo === 'acrescimo' && v > MAX_A_MAIS) falhar(400, `O acréscimo não pode passar de R$ ${MAX_A_MAIS},00.`);
     const porque = texto(motivo, 200);
-    if (porque.length < 3) falhar(400, 'Escreva o motivo do desconto.');
-    const desconto = { valor: v, ...(percentual !== null ? { percentual } : {}), motivo: porque, por, em: Date.now() };
-    historico.push({ em: desconto.em, por, antes, depois: desconto });
-    return { desconto, descontoHistorico: historico };
+    if (porque.length < 3) falhar(400, `Informe o motivo do ${nome}.`);
+    const ajustePedido = { tipo, valor: v, ...(percentual !== null ? { percentual } : {}), motivo: porque, por, em: Date.now() };
+    historico.push({ em: ajustePedido.em, por, antes, depois: ajustePedido });
+    return { ajustePedido, ajustePedidoHistorico: historico };
   }));
+}
+
+/** Administrador ou atendente: registra o pagamento antes do fim (o cliente pagou no balcão, no Pix...). */
+async function pagarPedido(num, { forma, recebido, caixa: noCaixa } = {}, por) {
+  return db.tx(async (c) => {
+    const caixa = await exigirCaixa(c); // caixa primeiro, depois o pedido (mesma ordem de sempre)
+    let pagamento, ajusteValor;
+    const p = await alterarPedido(c, num, async (atual) => {
+      exigirEmAberto(atual, 'registrar outro pagamento');
+      if (atual.pag === 'convenio') falhar(400, 'Pedidos de convênio são pagos no fechamento do convênio, não no pedido.');
+      ajusteValor = ajusteDoPedido(atual);
+      pagamento = conferirPagamento({ forma, valor: aCobrar(atual), recebido, caixa: noCaixa });
+      return { pagoCom: pagamento.forma, recebido: pagamento.recebido ?? null, trocoDado: pagamento.troco ?? null, pagoEm: Date.now(), pagoPor: por, pagoAntecipado: true, ...(ajusteValor ? { ajusteValor } : {}) };
+    });
+    const entrega = p.modo === 'entrega';
+    const mov = await registrar(c, caixa, {
+      tipo: entrega ? 'entrega' : 'balcao', pedido: p.num,
+      ref: `${entrega ? 'Entrega' : 'Retirada'} #${p.num} · ${String(p.cliente || '').replace(/^Balcão · /, '')} · pagamento antecipado`,
+      ...pagamento, ...ajusteDoMovimento(ajusteValor), por,
+    });
+    await c.query("UPDATE pedidos SET dados = dados || jsonb_build_object('pagamentoMov', $2::text) WHERE num = $1", [p.num, mov.id]);
+    return { ...p, pagamentoMov: mov.id };
+  });
 }
 
 /** Painel: aceitar (preparo), marcar pronto e, no balcão, cliente retirou. */
@@ -613,8 +649,10 @@ async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, de 
       }
       if (atual.status === 'preparo') return { status: 'pronto', prontoEm: Date.now() };
       if (atual.status === 'pronto' && atual.modo === 'local') {
+        /* Já pago antes (botão "Pagamento"): o cliente só retira, nada é cobrado de novo */
+        if (atual.pagoAntecipado) return { status: 'concluido', entregueEm: Date.now(), retiradoPor: por };
         /* Desconto ou valor a mais (item 20): não vale no convênio, que não cobra na hora */
-        ajusteValor = atual.pag === 'convenio' ? null : (conferirAjuste(atual.total, ajuste, por, perfil) || ajusteDoDesconto(atual)); // sem outro valor na hora, vale o desconto dado no pedido
+        ajusteValor = atual.pag === 'convenio' ? null : (conferirAjuste(atual.total, ajuste, por, perfil) || ajusteDoPedido(atual)); // sem outro valor na hora, vale o desconto ou acréscimo do pedido
         const cobrar = ajusteValor ? ajusteValor.cobrado : atual.total;
         pagamento = atual.pag === 'convenio' ? { forma: 'convenio', valor: atual.total } : conferirPagamento({ forma, valor: cobrar, recebido, caixa: noCaixa });
         return { status: 'concluido', entregueEm: Date.now(), pagoCom: pagamento.forma, recebido: pagamento.recebido ?? null, trocoDado: pagamento.troco ?? null, retiradoPor: por, ...(ajusteValor ? { ajusteValor } : {}) };
@@ -640,16 +678,37 @@ function avisarMesa(comanda, rodada, tipo, total) {
   whatsapp.avisar({ cliente: rodada.nome || comanda.nome, telefone: rodada.telefone, mesa: mesaTexto(comanda.mesa), total, comanda: comanda.numero }, tipo);
 }
 
-/** Painel: cancela o pedido com o motivo, que vai para o cliente no WhatsApp e fica no pedido. */
+/**
+ * Painel: cancela o pedido com o motivo, que vai para o cliente no WhatsApp e fica no pedido.
+ * Pedido já pago (pagamento antecipado): o pagamento é estornado no caixa (o lançamento fica riscado, com o motivo;
+ * nada é apagado). A devolução do dinheiro ao cliente (Pix, cartão, espécie) é feita pela loja.
+ */
 async function cancelarPedido(num, por, motivo) {
   const porque = texto(motivo, 200);
-  if (!porque) falhar(400, 'Escreva o motivo do cancelamento.');
-  const pedido = await db.tx((c) => alterarPedido(c, num, async (p) => {
-    if (['concluido', 'cancelado'].includes(p.status)) falhar(409, 'Esse pedido já foi finalizado.');
-    /* Estoque: ainda na cozinha (em preparo ou pronto), os ingredientes voltam. Depois que saiu para entrega, não. */
-    const devolvido = ['preparo', 'pronto'].includes(p.status) ? await estoque.devolverPedido(c, p, por) : null;
-    return { status: 'cancelado', canceladoEm: Date.now(), canceladoPor: por, motivoCancelamento: porque, statusAntes: p.status, ...(devolvido ? { estoque: devolvido } : {}) };
-  }));
+  if (!porque) falhar(400, 'Informe o motivo do cancelamento.');
+  const pedido = await db.tx(async (c) => {
+    const caixa = await caixaAberto(c, true); // caixa primeiro, depois o pedido (para o estorno)
+    let estornar = null;
+    const p = await alterarPedido(c, num, async (atual) => {
+      if (['concluido', 'cancelado'].includes(atual.status)) falhar(409, 'Este pedido já foi finalizado.');
+      if (atual.pagoAntecipado) {
+        estornar = caixa?.dados.movimentos.find((m) => m.id === atual.pagamentoMov && !m.desfeita);
+        if (!estornar) falhar(409, `O pagamento do pedido #${atual.num} foi registrado em um caixa já fechado. Estorne o pagamento pelo caixa antes de cancelar.`);
+      }
+      /* Estoque: ainda na cozinha (em preparo ou pronto), os ingredientes voltam. Depois que saiu para entrega, não. */
+      const devolvido = ['preparo', 'pronto'].includes(atual.status) ? await estoque.devolverPedido(c, atual, por) : null;
+      return {
+        status: 'cancelado', canceladoEm: Date.now(), canceladoPor: por, motivoCancelamento: porque, statusAntes: atual.status, ...(devolvido ? { estoque: devolvido } : {}),
+        ...(estornar ? { estorno: { em: Date.now(), por, valor: estornar.valor, forma: estornar.forma } } : {}),
+      };
+    });
+    if (estornar) {
+      estornar.desfeita = { em: Date.now(), por, motivo: `Pedido cancelado: ${porque}`, estorno: true };
+      await ponte.cancelarEspelho(c, caixa, estornar.id, { motivo: `Estorno · pedido #${p.num} cancelado: ${texto(porque, 160)}`, por });
+      await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
+    }
+    return p;
+  });
   whatsapp.avisar(pedido, 'cancelado');
   return pedido;
 }
@@ -685,8 +744,13 @@ async function concluirEntrega(num, { forma, recebido, ajuste, caixa: noCaixa },
          O administrador pode finalizar por ele: o dinheiro vai para a bolsa de quem levou. */
       if (atual.status !== 'rota') falhar(409, `O pedido #${atual.num} ainda não saiu para entrega.`);
       if (perfil === 'motoboy' && atual.motoboy && atual.motoboy !== por) falhar(403, `O pedido #${atual.num} está com ${atual.motoboy}.`);
+      /* Já pago antes (botão "Pagamento"): o motoboy só confirma a entrega, nada é cobrado nem entra na bolsa dele */
+      if (atual.pagoAntecipado) {
+        pagamento = null;
+        return { status: 'concluido', entregueEm: Date.now(), motoboy: atual.motoboy || por, ...(atual.motoboy && atual.motoboy !== por ? { finalizadoPor: por } : {}) };
+      }
       /* Desconto ou valor a mais autorizado na porta do cliente (item 20). Convênio não cobra na hora. */
-      ajusteValor = atual.pag === 'convenio' ? null : (conferirAjuste(atual.total, ajuste, por, perfil) || ajusteDoDesconto(atual)); // sem outro valor na hora, vale o desconto dado no pedido
+      ajusteValor = atual.pag === 'convenio' ? null : (conferirAjuste(atual.total, ajuste, por, perfil) || ajusteDoPedido(atual)); // sem outro valor na hora, vale o desconto ou acréscimo do pedido
       const cobrar = ajusteValor ? ajusteValor.cobrado : atual.total;
       pagamento = atual.pag === 'convenio' ? { forma: 'convenio', valor: atual.total } : conferirPagamento({ forma, valor: cobrar, recebido, caixa: noCaixa });
       return {
@@ -695,7 +759,7 @@ async function concluirEntrega(num, { forma, recebido, ajuste, caixa: noCaixa },
         ...(ajusteValor ? { ajusteValor } : {}),
       };
     });
-    await registrar(c, caixa, { tipo: 'entrega', pedido: p.num, ref: `Entrega #${p.num} · ${p.cliente}`, ...pagamento, ...ajusteDoMovimento(ajusteValor), ...(pagamento.forma === 'convenio' ? { telefone: soDigitos(p.telefone) } : {}), por: p.motoboy });
+    if (pagamento) await registrar(c, caixa, { tipo: 'entrega', pedido: p.num, ref: `Entrega #${p.num} · ${p.cliente}`, ...pagamento, ...ajusteDoMovimento(ajusteValor), ...(pagamento.forma === 'convenio' ? { telefone: soDigitos(p.telefone) } : {}), por: p.motoboy });
     return p;
   });
   whatsapp.avisar(pedido, 'entregue');
@@ -1532,7 +1596,7 @@ module.exports = {
   definirConvenio, listarConvenios, extratoConvenio, receberConvenio, enviarExtratoConvenio, estornarConvenio, enviarComprovanteConvenio, textoComprovanteConvenio,
   mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe,
   abrirCaixas, fecharUmCaixa, juntarCaixa, vendaRapida, desfazerVendaRapida, corrigirMovimento, redividirComanda,
-  criarPedido, avancarPedido, descontoPedido, aCobrar, cancelarPedido, sairParaEntrega, concluirEntrega,
+  criarPedido, avancarPedido, ajustarPedido, pagarPedido, aCobrar, cancelarPedido, sairParaEntrega, concluirEntrega,
   lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
   buscarCliente, salvarCliente, criarClientePelaLoja, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, definirSenhaComCodigo,
 };

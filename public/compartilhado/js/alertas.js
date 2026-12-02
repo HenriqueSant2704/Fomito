@@ -155,7 +155,8 @@ window.Fomito = window.Fomito || {};
       return linhasItem(qtd, nome || p.nome, unit * qtd, item, m);
     }).join("\n");
     const total = pedido.total;
-    const cobrar = pedido.desconto ? Math.round((total - pedido.desconto.valor) * 100) / 100 : total;
+    const a = pedido.ajustePedido; // desconto ou acréscimo dado pelo administrador no pedido
+    const cobrar = a ? Math.round((total + (a.tipo === "acrescimo" ? a.valor : -a.valor)) * 100) / 100 : total;
     const meio = [
       { col: [[{ r: "pedido" }, ` #${pedido.num}`], [{ r: pedido.modo === "entrega" ? "entrega" : "retirada" }]] },
       { t: data },
@@ -169,16 +170,18 @@ window.Fomito = window.Fomito || {};
       { t: linha },
       ...(pedido.modo === "entrega" ? [{ col: [[{ r: "taxa" }], [(pedido.taxa ?? loja.taxaEntrega) > 0 ? valor(pedido.taxa ?? loja.taxaEntrega) : "Grátis"]] }] : []),
       { col: [[{ r: "total" }], ["R$ " + valor(total)]] },
-      /* Desconto dado pelo administrador no pedido: a notinha mostra quanto cobrar de verdade */
-      ...(pedido.desconto ? [{ col: [["Desconto"], ["- " + valor(pedido.desconto.valor)]] }, { col: [["A COBRAR"], ["R$ " + valor(cobrar)]] }] : []),
+      /* Desconto ou acréscimo do pedido: a notinha mostra quanto cobrar de verdade */
+      ...(a ? [{ col: [[a.tipo === "acrescimo" ? "Acrescimo" : "Desconto"], [(a.tipo === "acrescimo" ? "+ " : "- ") + valor(a.valor)]] }, { col: [["A COBRAR"], ["R$ " + valor(cobrar)]] }] : []),
+      /* Pago antes na loja: a notinha avisa para não cobrar na entrega/retirada */
+      ...(pedido.pagoAntecipado ? [{ p: ["PAGO - NAO COBRAR"] }] : []),
       { t: linha },
       /* Convênio: o cliente paga no fechamento, então a notinha avisa para não cobrar na entrega/retirada */
       ...(pedido.pag === "convenio"
         ? [{ p: [{ r: "pagamento" }, `: ${forma.nome}${pedido.convenio?.empresa ? ` ${pedido.convenio.empresa}` : ""}`] }, { p: [{ r: "naoCobrar" }] }]
         : [{ p: pedido.modo === "entrega" ? [{ r: "pagamento" }, `: ${forma?.nome || "-"} `, { r: "naEntrega" }] : forma ? [{ r: "pagamento" }, `: ${forma.nome} `, { r: "naRetirada" }] : [{ r: "pagBalcao" }] }]),
-      ...(pedido.pag === "dinheiro" && pedido.troco ? [{ col: [[{ r: "trocoPara" }], [valor(pedido.troco)]] }, { col: [[{ r: "levarTroco" }], [valor(pedido.troco - cobrar)]] }] : []),
+      ...(pedido.pag === "dinheiro" && pedido.troco && !pedido.pagoAntecipado ? [{ col: [[{ r: "trocoPara" }], [valor(pedido.troco)]] }, { col: [[{ r: "levarTroco" }], [valor(pedido.troco - cobrar)]] }] : []),
       /* Dinheiro sem "troco para": o cliente disse que tem o valor certo (o motoboy não precisa levar troco) */
-      ...(pedido.pag === "dinheiro" && !pedido.troco && pedido.modo === "entrega" ? [{ p: [{ r: "semTroco" }] }] : []),
+      ...(pedido.pag === "dinheiro" && !pedido.troco && !pedido.pagoAntecipado && pedido.modo === "entrega" ? [{ p: [{ r: "semTroco" }] }] : []),
     ].filter((x) => !x.ocultar || m.mostrar[x.ocultar]).map((x) => ({ ...x, texto: textoLinha(x, m.rotulos) }));
     return { topo: m.topo, meio, fim: m.fim, rotulos: m.rotulos, mostrar: m.mostrar, ocultaveis: { telefoneCliente: !!pedido.telefone, enderecoCliente: !!pedido.endereco } };
   }
