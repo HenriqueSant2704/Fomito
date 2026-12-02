@@ -128,7 +128,7 @@ r.put('/usuarios/:usuario', admin, ok(async (req, res) => {
       if (cx[0]) {
         const d = cx[0].dados;
         if (d.motoboys?.[u.nome] && !d.motoboys[n]) { d.motoboys[n] = d.motoboys[u.nome]; delete d.motoboys[u.nome]; }
-        (d.movimentos || []).forEach((m) => { if (m.tipo === 'entrega' && m.por === u.nome) m.por = n; });
+        (d.movimentos || []).forEach((m) => { if (m.tipo === 'entrega' && !m.antecipado && m.por === u.nome) m.por = n; });
         await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [cx[0].id, d]);
       }
     }
@@ -296,8 +296,10 @@ r.post('/pedidos', ok(async (req) => {
      mesmo navegador, o pedido segue o caminho do cliente (com a conta dele) */
   const equipe = ehEquipeLoja(req) && req.body?.painel === true;
   if (!equipe) limitePedidos(req);
-  return s.criarPedido(req.body, { equipe, dispositivo: equipe ? null : dispositivoDe(req), cliente: equipe ? null : req.cliente });
+  return s.criarPedido(req.body, { equipe, dispositivo: equipe ? null : dispositivoDe(req), cliente: equipe ? null : req.cliente, por: equipe ? nome(req) : '' });
 }));
+/* O cliente pagou antes de receber ou retirar (ex.: Pix por telefone): entra no caixa e ninguém cobra de novo */
+r.post('/pedidos/:num/pagar', balcao, ok((req) => s.pagarPedidoAntes(req.params.num, req.body || {}, nome(req))));
 r.post('/pedidos/:num/avancar', balcao, ok((req) => s.avancarPedido(req.params.num, req.body || {}, nome(req))));
 r.post('/pedidos/:num/editar', balcao, ok((req) => s.editarPedido(req.params.num, req.body || {}, nome(req))));
 r.post('/pedidos/:num/cancelar', balcao, ok((req) => s.cancelarPedido(req.params.num, nome(req), req.body?.motivo)));

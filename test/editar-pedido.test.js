@@ -40,6 +40,12 @@ test('editar pedido em Novos', { skip: pular }, async (t) => {
     await assert.rejects(s.editarPedido(p.num, { itens: [] }, 'Ana'), /pelo menos um item/);
   });
 
+  await t.test('pedido já pago antes não edita (o valor já está no caixa)', async () => {
+    const pago = await s.criarPedido({ ...entrega, pag: 'pix', troco: null, itens: [{ id: a.id, qtd: 1 }], pagoAntes: { forma: 'pix' } }, { equipe: true, por: 'Ana' });
+    assert.ok(pago.pagoAntes);
+    await assert.rejects(s.editarPedido(pago.num, { itens: [{ id: a.id, qtd: 2 }] }, 'Ana'), /já foi pago/);
+  });
+
   await t.test('depois de aceito não edita mais', async () => {
     await s.avancarPedido(p.num, {}, 'Ana');
     await assert.rejects(s.editarPedido(p.num, { itens: [{ id: a.id, qtd: 1 }] }, 'Ana'), /já foi aceito/);
