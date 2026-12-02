@@ -141,7 +141,7 @@ body { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
 .ranking__pos { width: 18px; color: var(--texto-fraco); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* ---------- Quadro de pedidos ---------- */
-.kanban { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.kanban { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; align-items: start; }
 .coluna { background: var(--superficie-2); border: 1px solid var(--borda); border-radius: var(--raio-lg); padding: 12px; display: flex; flex-direction: column; gap: 10px; min-height: 320px; }
 .coluna__topo { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 4px; }
 .coluna__topo h3 { font-size: 13.5px; display: flex; gap: 8px; align-items: center; }
@@ -240,6 +240,10 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
 .pedido__situacao .ic { width: 15px; height: 15px; flex: none; margin-top: 1px; }
 .pedido__situacao--pronto { background: var(--amarelo-claro); color: var(--amarelo-escuro); }
 .pedido__situacao--concluido { background: var(--verde-claro); color: var(--verde-escuro); }
+/* Aguardando pagamento (mesa servida, conta aberta) e "Pediu a conta" */
+.pedido__situacao--pagamento { background: var(--azul-claro); color: var(--azul); }
+.pedido__situacao--conta { background: var(--laranja-claro); color: var(--laranja-escuro); }
+.pedido--aguardando { border-left: 3px solid var(--azul); }
 .pedido__situacao--cancelado { background: var(--vermelho-claro, #FEE2E2); color: var(--vermelho-escuro, #B91C1C); }
 .pedido--cancelado .pedido__itens { opacity: .6; text-decoration: line-through; text-decoration-color: rgba(0,0,0,.25); }
 .pedido--cancelado .preco { color: var(--texto-fraco, #9CA3AF); text-decoration: line-through; }
@@ -336,7 +340,9 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
 .mini-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .mini-kpis div { background: var(--superficie-2); border-radius: var(--raio-md); padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
 .mini-kpis strong { font-family: var(--fonte-marca); font-size: 17px; font-variant-numeric: tabular-nums; }
-.endereco-ficha { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border: 1px solid var(--borda); border-radius: var(--raio-md); }
+.endereco-ficha { display: flex; gap: 10px; align-items: center; padding: 10px; border: 1px solid var(--borda); border-radius: var(--raio-md); }
+.endereco-ficha__acoes { display: flex; gap: 6px; align-items: center; flex: none; }
+#fichaEnderecos .novo-endereco { scroll-margin: 16px; }
 .item-pedido { display: flex; gap: 12px; align-items: flex-start; padding: 6px 0; }
 .item-pedido .foto { flex: none; border-radius: var(--raio-sm); }
 .obs { color: var(--laranja-escuro); font-weight: 500; }
@@ -1573,3 +1579,16 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 .incluso-previa__opcao:last-of-type { border-bottom: 0; }
 .incluso-previa__opcao > span:nth-child(2) { flex: 1; }
 .incluso-previa__radio { width: 16px; height: 16px; border-radius: 50%; border: 1.75px solid var(--borda-forte, #C9C3D6); flex: none; }
+
+/* Pedidos com 5 colunas (Aguardando pagamento entrou antes de Concluídos):
+   na tela de Pedidos o conteúdo usa a largura toda do monitor, e em notebook
+   as colunas ficam mais juntas. "Mesa 08" não quebra no meio. */
+.principal:has(> .secao[data-secao="pedidos"]:not([hidden])) { max-width: 1800px; }
+.kanban .pedido > .entre:first-child { flex-wrap: wrap; row-gap: 2px; }
+.kanban .pedido > .entre:first-child > .forte { white-space: nowrap; }
+@media (max-width: 1560px) {
+  .principal:has(> .secao[data-secao="pedidos"]:not([hidden])) { padding-left: 24px; padding-right: 24px; }
+  .kanban { gap: 10px; }
+  .kanban .coluna { padding: 10px; }
+  .kanban .pedido { padding: 12px; }
+}
