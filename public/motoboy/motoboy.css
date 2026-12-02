@@ -95,6 +95,11 @@ body { background: var(--fundo); min-height: 100vh; padding-bottom: 96px; }
 .cobrar__valor { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cobrar--dinheiro { border-color: #F3C58C; background: var(--creme); }
 .cobrar--dinheiro .cobrar__icone { background: var(--laranja-claro); color: var(--laranja-escuro); }
+/* Já pago na loja (02/12): verde, para o motoboy não cobrar */
+.cobrar--pago { border-color: #A7E3BF; background: var(--verde-claro); color: var(--verde-escuro); }
+.cobrar--pago .cobrar__icone { background: #fff; color: var(--verde-escuro); }
+.cobrar--pago .cobrar__valor { color: var(--verde-escuro); opacity: .7; font-size: 15px; }
+.receber > .cobrar--pago { margin: 4px 0 6px; }
 .levar-troco { color: var(--laranja-escuro); font-weight: 600; }
 
 .acoes-moto { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 8px; }

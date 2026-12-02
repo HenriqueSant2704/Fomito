@@ -83,7 +83,7 @@ function abrirPedido(num, pedido) {
 
       <div class="ficha-bloco">
         <span class="rotulo">Pagamento</span>
-        ${entrega
+        ${p.pagoAntes ? blocoPagoAntes(p) : `${entrega
           ? `<span class="linha" style="gap:8px">${icone(forma.icone, "ic--sm")}${forma.nome} na entrega</span>
              ${p.pag === "dinheiro" && p.troco ? `<div class="troco-painel">Troco para <b>${moeda(p.troco)}</b> · levar <b>${moeda(p.troco - totalPedido(p))}</b></div>` : ""}
              ${pagoCom ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>${p.motoboy} recebeu ${p.ajusteValor ? `<b>${moeda(p.ajusteValor.cobrado)}</b> ` : ""}no ${pagoCom.nome.toLowerCase()}${p.recebido ? `: ${moeda(p.recebido)}, troco de ${moeda(p.trocoDado || 0)}` : ""}. Já está no caixa.</span></div>` : ""}
@@ -91,6 +91,11 @@ function abrirPedido(num, pedido) {
           : `<span class="linha" style="gap:8px">${icone(p.pag ? forma.icone : "usuario", "ic--sm")}${p.pag ? `${forma.nome} na retirada` : "Pagamento na retirada"}</span>
              ${pagoCom ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Pago ${p.ajusteValor ? `<b>${moeda(p.ajusteValor.cobrado)}</b> ` : ""}no ${pagoCom.nome.toLowerCase()}${p.recebido ? `: recebeu ${moeda(p.recebido)}, troco de ${moeda(p.trocoDado || 0)}` : ""}. Já está no caixa.</span></div>` : ""}
              ${Fomito.ajusteValor.detalhe(p.ajusteValor)}`}
+        ${!antigo && podePagarAntes(p) ? `
+          <div class="pagar-antes">
+            <span class="pequeno suave">O cliente já pagou (por exemplo, Pix por telefone)? Marque aqui: ${entrega ? "o motoboy só entrega, sem cobrar" : "na retirada ninguém cobra de novo"}.</span>
+            <button class="btn btn--contorno btn--sm" data-fechar data-pagar-antes="${p.num}">${icone("dinheiro", "ic--sm")} Marcar como pago</button>
+          </div>` : ""}`}
       </div>
 
       <div class="ficha-bloco">
@@ -124,6 +129,20 @@ function abrirPedido(num, pedido) {
   });
 }
 
+/* Detalhe: pedido pago antes (quem recebeu, quando, a forma e o valor) */
+function blocoPagoAntes(p) {
+  const entrega = p.modo === "entrega";
+  const forma = Fomito.formaPag(p.pagoCom);
+  const valor = p.ajusteValor ? p.ajusteValor.cobrado : totalPedido(p);
+  const aberto = !["concluido", "cancelado"].includes(p.status);
+  return `
+    <div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span><b>Já pago: ${moeda(valor)} no ${(forma?.nome || p.pagoCom).toLowerCase().replace(/^pix$/, "Pix")}</b>${p.recebido ? ` (recebeu ${moeda(p.recebido)}, troco de ${moeda(p.trocoDado || 0)})` : ""}.<br>
+      Recebido${p.pagoAntes.por ? ` por <b>${escPed(p.pagoAntes.por)}</b>` : ""} às ${hora(p.pagoAntes.em)}, antes ${entrega ? "da entrega" : "da retirada"}. Já está no caixa.
+      ${aberto ? `<br><b>${entrega ? "O motoboy só entrega: não cobra nada." : "O cliente só retira: não paga de novo."}</b>` : ""}</span></div>
+    ${Fomito.ajusteValor.detalhe(p.ajusteValor)}
+    ${p.status === "cancelado" && p.pagoAntes.devolver ? `<div class="pedido__situacao pedido__situacao--cancelado">${icone("info", "ic--sm")}<span>O pedido foi cancelado depois de pago: devolva <b>${moeda(valor)}</b> ao cliente.${p.pagoAntes.saiuDoCaixa ? " O pagamento já saiu do caixa." : ""}</span></div>` : ""}`;
+}
+
 /* ---------- Cancelar com motivo ----------
    O motivo vai para o cliente no WhatsApp ("Oi, Ana, tudo bem? Seu pedido #1042 foi cancelado. Motivo: ...")
    e fica no pedido: no painel (Concluídos e detalhe) e em Meus pedidos do cliente. */
@@ -147,6 +166,10 @@ async function cancelarComMotivo(num) {
     : !cfg.whatsapp.conectado
       ? `<div class="aviso">${icone("info", "ic--sm")}<span>O WhatsApp da loja está desconectado: o motivo fica no pedido, mas a mensagem não sai.</span></div>`
       : "";
+  /* Já pago antes: avisa que o pagamento sai do caixa e que precisa devolver ao cliente */
+  const avisoPago = p.pagoAntes
+    ? `<div class="aviso aviso--perigo">${icone("dinheiro", "ic--sm")}<span><b>Este pedido já foi pago</b> (${moeda(p.ajusteValor?.cobrado ?? totalPedido(p))} no ${(Fomito.formaPag(p.pagoCom)?.nome || p.pagoCom).toLowerCase().replace(/^pix$/, "Pix")}). Ao cancelar, o pagamento sai do caixa: devolva o valor ao cliente.</span></div>`
+    : "";
   const r = await Fomito.dialogo({
     titulo: `Cancelar o pedido #${num}?`,
     topo: `
@@ -173,7 +196,7 @@ async function cancelarComMotivo(num) {
   }, (camada) => {
     /* Prévia da mensagem logo abaixo do campo, como no WhatsApp */
     const campo = camada.querySelector(".campo");
-    campo.insertAdjacentHTML("afterend", `${vaiNoWhats ? `<div class="pilha previa-whats" style="gap:6px"><span class="rotulo">Mensagem para o cliente</span><div class="bolha" data-previa-cancelado>${previa("")}</div></div>` : ""}${aviso}`);
+    campo.insertAdjacentHTML("afterend", `${avisoPago}${vaiNoWhats ? `<div class="pilha previa-whats" style="gap:6px"><span class="rotulo">Mensagem para o cliente</span><div class="bolha" data-previa-cancelado>${previa("")}</div></div>` : ""}${aviso}`);
   });
   if (!r) return;
   try {
@@ -446,7 +469,10 @@ function rodapeLancar() {
       <span class="pequeno suave corta">${itens.length ? resumoNovo() : "Nenhum item ainda"}</span>
       <span class="linha" style="gap:8px"><span class="forte">Total</span><span class="preco">${moeda(totalNovo())}</span>${novo.modo === "entrega" ? `<span class="pequeno fraco">${dados.lanchonete.taxaEntrega > 0 ? `com taxa de ${moeda(dados.lanchonete.taxaEntrega)}` : "frete grátis"}</span>` : ""}</span>
     </div>
-    <button class="btn btn--primario" data-confirmar-novo ${itens.length ? "" : "disabled"}>${icone("check", "ic--sm")} ${novo.mesaFixa ? "Enviar para a cozinha" : "Lançar pedido"}</button>`;
+    <span class="lancar__botoes">
+      ${novo.modo === "mesa" ? "" : `<button class="btn btn--contorno" data-confirmar-novo data-ja-pago ${itens.length ? "" : "disabled"} title="O cliente já pagou (ex.: Pix por telefone): o motoboy ou a retirada não cobra">${icone("dinheiro", "ic--sm")} Já foi pago</button>`}
+      <button class="btn btn--primario" data-confirmar-novo ${itens.length ? "" : "disabled"}>${icone("check", "ic--sm")} ${novo.mesaFixa ? "Enviar para a cozinha" : "Lançar pedido"}</button>
+    </span>`;
 }
 
 /** Resumo do rodapé por produto: "3× X-Burger, 1× Coca" (mesmo com itens separados) */
@@ -468,7 +494,21 @@ async function buscarClienteNovo() {
   renderLancarPedido();
 }
 
-async function confirmarNovo() {
+/* "Já foi pago": o cliente pagou antes (ex.: Pix por telefone, ou pagou no balcão antes de ficar pronto).
+   Abre a mesma janela de pagamento do painel (forma, dinheiro com troco, cobrar outro valor e caixa). */
+function janelaJaPagoNovo(total) {
+  return janelaPagamento({
+    titulo: "Lançar pedido já pago",
+    subtitulo: novo.modo === "entrega" ? "Entrega" : "Retirada",
+    total,
+    combinado: novo.modo === "entrega" ? "O motoboy só entrega: não cobra nada." : "Na retirada, o cliente não paga de novo.",
+    forma: novo.modo === "entrega" ? novo.pag : "",
+    botao: "Lançar pedido pago",
+    ajuste: true,
+  });
+}
+
+async function confirmarNovo(jaPago = false) {
   const base = { itens: itensNovo() };
   if (novo.modo === "entrega") {
     if (!novo.buscou) return toast("Busque o telefone do cliente", "info");
@@ -509,11 +549,18 @@ async function confirmarNovo() {
     if (tel && ![10, 11].includes(tel.length)) return toast("Celular inválido: use DDD + número, ou deixe em branco", "info");
     Object.assign(base, { cliente: novo.nome.trim() || "Retirada", modo: "local", pag: null, ...(tel ? { telefone: tel } : {}) });
   }
+  let pago = null;
+  if (jaPago) {
+    pago = await janelaJaPagoNovo(totalNovo());
+    if (!pago || !$("#lancarPedido")) return;
+    base.pagoAntes = { forma: pago.forma, recebido: pago.recebido, ajuste: pago.ajuste, caixa: pago.caixa };
+    if (base.modo === "entrega") Object.assign(base, { pag: pago.forma, troco: null }); // o combinado passa a ser a forma que pagou
+  }
   const { num } = await Fomito.pedidos.criar({ ...base, painel: true });
   pedidosSincronizados();
   $("#lancarPedido").remove();
   renderPedidos();
-  toast(`Pedido #${num} lançado em Novos`, "check");
+  toast(pago ? `Pedido #${num} lançado em Novos · já pago no ${(Fomito.formaPag(pago.forma)?.nome || pago.forma).toLowerCase().replace(/^pix$/, "Pix")}` : `Pedido #${num} lançado em Novos`, "check");
 }
 
 function cliqueLancar(e) {
@@ -556,7 +603,7 @@ function cliqueLancar(e) {
     return atualizarItensNovo();
   }
   if (alvo("[data-editar-linha]")) return personalizarNovo({ indice: Number(alvo("[data-editar-linha]").dataset.editarLinha) });
-  if (alvo("[data-confirmar-novo]")) return confirmarNovo();
+  if (alvo("[data-confirmar-novo]")) return confirmarNovo(!!alvo("[data-ja-pago]"));
 }
 
 function digitacaoLancar(e) {
@@ -596,6 +643,7 @@ document.addEventListener("click", (e) => {
 /* Esc fecha o painel lateral ou a janela de lançar pedido */
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
+  if (document.querySelector(".folha.receber")) return; // a janela de pagamento por cima fecha sozinha
   const aberta = [...document.querySelectorAll(".sobreposicao--lado, #lancarPedido")].pop();
   if (!aberta) return;
   aberta.remove();

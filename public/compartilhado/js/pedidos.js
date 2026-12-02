@@ -59,6 +59,8 @@ window.Fomito = window.Fomito || {};
   const avancar = async (num, pagamento) => completar(await Fomito.acao("POST", `/pedidos/${num}/avancar`, pagamento));
 
   /** Painel: cancela o pedido com o motivo (vai para o cliente no WhatsApp; fica registrado quem cancelou) */
+  /* O cliente pagou antes (ex.: Pix por telefone): { forma, recebido, ajuste, caixa } */
+  const pagarAntes = async (num, pagamento) => completar(await Fomito.acao("POST", `/pedidos/${num}/pagar`, pagamento));
   const cancelar = (num, motivo) => Fomito.acao("POST", `/pedidos/${num}/cancelar`, { motivo });
 
   /** O motoboy sai com um ou mais pedidos prontos */
@@ -80,5 +82,5 @@ window.Fomito = window.Fomito || {};
   };
   const hora = (ts) => (ts ? new Date(ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "-");
 
-  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, avancar, cancelar, sairParaEntrega, concluirEntrega, total, precoItem, qtdItens, textoEndereco, STATUS, hora };
+  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, avancar, pagarAntes, cancelar, sairParaEntrega, concluirEntrega, total, precoItem, qtdItens, textoEndereco, STATUS, hora };
 })();

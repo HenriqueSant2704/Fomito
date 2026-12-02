@@ -1339,13 +1339,13 @@ function telaEntrega(pedido) {
       <span class="rotulo">Pedido #${pedido.num} · ${pedido.modo === "local" ? "Retirada" : "Entrega"}</span>
       <h3 class="status__titulo" style="font-family:var(--fonte-marca);font-weight:800">Pedido cancelado</h3>
       ${motivoDoCancelamento(pedido)}
-      <span class="suave">Nada foi cobrado. Se tiver dúvida, fale com a loja${dados.lanchonete.telefone ? ` pelo ${dados.lanchonete.telefone}` : ""}.</span>
+      <span class="suave">${pedido.pagoAntes ? "Você já tinha pago: a loja vai devolver o valor." : "Nada foi cobrado."} Se tiver dúvida, fale com a loja${dados.lanchonete.telefone ? ` pelo ${dados.lanchonete.telefone}` : ""}.</span>
     </div>`;
   if (pedido.modo === "local") return telaRetirada(pedido);
   const passo = etapaDoStatus[pedido.status];
   const atual = etapas[passo];
   const forma = Fomito.formaPag(pedido.pag);
-  const pagamento = `Pagamento na entrega: <b>${forma?.nome}</b>${pedido.pag === "dinheiro" ? (pedido.troco ? `, troco para ${moeda(pedido.troco)} (o entregador leva ${moeda(pedido.troco - pedido.total)})` : ", sem troco") : ""}.`;
+  const pagamento = pedido.pagoAntes ? textoPagoAntes(pedido, "entrega") : `Pagamento na entrega: <b>${forma?.nome}</b>${pedido.pag === "dinheiro" ? (pedido.troco ? `, troco para ${moeda(pedido.troco)} (o entregador leva ${moeda(pedido.troco - pedido.total)})` : ", sem troco") : ""}.`;
   const sub = {
     novo: atual.sub,
     preparo: atual.sub,
@@ -1376,7 +1376,14 @@ function telaEntrega(pedido) {
       <div class="entre resumo__total"><span class="forte">Total</span><span class="preco">${moeda(pedido.total)}</span></div>
     </div>
     <div class="aviso">${icone("pin", "ic--sm")}<span>Entregar para <b>${pedido.cliente}</b> em ${pedido.endereco}</span></div>
-    <div class="aviso">${icone(forma?.icone || "dinheiro", "ic--sm")}<span>${pagamento}</span></div>`;
+    <div class="aviso ${pedido.pagoAntes ? "aviso--pago" : ""}">${icone(pedido.pagoAntes ? "check" : forma?.icone || "dinheiro", "ic--sm")}<span>${pagamento}</span></div>`;
+}
+
+/* Pago antes (ex.: pagou o Pix por telefone): o entregador ou a loja não cobram de novo */
+function textoPagoAntes(pedido, tipo) {
+  const f = Fomito.formaPag(pedido.pagoCom);
+  const valor = pedido.ajusteValor?.cobrado ?? pedido.total;
+  return `<b>Pagamento recebido</b>: ${moeda(valor)} no ${(f?.nome || pedido.pagoCom || "").toLowerCase().replace(/^pix$/, "Pix")}. ${tipo === "entrega" ? "O entregador não vai cobrar nada." : "Na retirada, você não paga de novo."}`;
 }
 
 /* Pedido para retirar na loja: recebido → em preparo → pronto para retirar → retirado */
@@ -1413,7 +1420,7 @@ function telaRetirada(pedido) {
       <div class="entre resumo__total"><span class="forte">Total</span><span class="preco">${moeda(pedido.total)}</span></div>
     </div>
     <div class="aviso">${icone("loja", "ic--sm")}<span>Retirar em <b>${dados.lanchonete.endereco || "nossa loja"}</b> em nome de <b>${pedido.cliente}</b>.</span></div>
-    ${forma ? `<div class="aviso">${icone(forma.icone, "ic--sm")}<span>Pagamento na retirada: <b>${forma.nome}</b>${pedido.pag === "dinheiro" && pedido.troco ? `, troco para ${moeda(pedido.troco)}` : ""}.</span></div>` : ""}`;
+    ${pedido.pagoAntes ? `<div class="aviso aviso--pago">${icone("check", "ic--sm")}<span>${textoPagoAntes(pedido, "retirada")}</span></div>` : forma ? `<div class="aviso">${icone(forma.icone, "ic--sm")}<span>Pagamento na retirada: <b>${forma.nome}</b>${pedido.pag === "dinheiro" && pedido.troco ? `, troco para ${moeda(pedido.troco)}` : ""}.</span></div>` : ""}`;
 }
 
 const dataHora = (ts) => new Date(ts).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) + " às " + comandas.hora(ts);
@@ -1479,8 +1486,8 @@ function abrirDetalhePedido(chave) {
         </div>
       </div>
       <div class="detalhe-bloco"><span class="rotulo">Pagamento</span>
-        <span>${p.status === "cancelado" ? "Pedido cancelado: nada foi cobrado." : pago}</span>
-        ${p.status === "cancelado" ? "" : `<span class="pequeno suave">Valor pago: <b>${moeda(p.total)}</b>${retirada ? " na retirada" : " na entrega"}</span>`}
+        <span>${p.status === "cancelado" ? (p.pagoAntes ? "Pedido cancelado: a loja devolve o valor que você pagou." : "Pedido cancelado: nada foi cobrado.") : pago}</span>
+        ${p.status === "cancelado" ? "" : `<span class="pequeno suave">Valor pago: <b>${moeda(p.ajusteValor?.cobrado ?? p.total)}</b>${p.pagoAntes ? (retirada ? " antes da retirada" : " antes da entrega") : retirada ? " na retirada" : " na entrega"}</span>`}
       </div>
       <div class="detalhe-bloco"><span class="rotulo">${retirada ? "Retirada" : "Entrega"}</span>
         <span class="pequeno">${retirada ? `Retirada em nome de ${p.cliente}` : `${p.cliente} · ${p.endereco}`}</span>

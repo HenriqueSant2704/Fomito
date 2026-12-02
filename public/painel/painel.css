@@ -159,6 +159,11 @@ body { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
 .pedido--cancelado .ajustes { opacity: .7; }
 .pedido__pag { font-size: 12.5px; color: var(--texto-suave); display: flex; gap: 8px; align-items: flex-start; padding-top: 10px; border-top: 1px solid var(--borda); }
 .pedido__pag .ic { color: var(--texto-fraco); margin-top: 1px; }
+/* Pago antes (02/12): verde, para ninguém cobrar de novo */
+.pedido__pag--pago { color: var(--verde-escuro); background: var(--verde-claro); border-top: 0; padding: 8px 10px; border-radius: var(--raio-sm); line-height: 1.4; }
+.pedido__pag--pago .ic { color: var(--verde-escuro); }
+.pagar-antes { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 4px; padding: 10px 12px; border: 1px dashed var(--borda); border-radius: var(--raio-sm); }
+.pagar-antes .btn { flex: none; }
 .vazio-coluna { text-align: center; font-size: 12.5px; color: var(--texto-fraco); padding: 24px 0; }
 
 /* ---------- Comandas ---------- */
@@ -362,6 +367,7 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
 /* Total e "Lançar pedido" sempre à vista, mesmo com muitos itens (a janela rola por baixo) */
 #lancarPedido .lancar__rodape { position: sticky; bottom: calc(0px - var(--folha-p, 22px)); z-index: 2; background: var(--superficie); padding: 16px var(--folha-p, 22px) var(--folha-p, 22px); margin: 0 calc(0px - var(--folha-p, 22px)) calc(0px - var(--folha-p, 22px)); box-shadow: 0 -6px 12px -8px rgba(17, 12, 34, .18); }
 /* O rodapé vai de ponta a ponta da janela: o que rola por baixo (bordas, quadros) não aparece pelos lados */
+.lancar__botoes { display: flex; gap: 8px; flex: none; }
 .duas-campos { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
 .busca-tel-painel { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 .cliente-achado { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--raio-md); background: #ECFDF3; color: #15803D; font-size: 13px; }
@@ -394,6 +400,10 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
   /* Total: "com taxa de R$ 6,00" desce inteiro para a linha de baixo em vez de quebrar palavra por palavra */
   .lancar__rodape .linha { flex-wrap: wrap; row-gap: 0; }
   .lancar__rodape .linha > .pequeno { white-space: nowrap; }
+  /* "Já foi pago" e "Lançar pedido" dividem a linha de baixo */
+  #lancarPedido .lancar__rodape { flex-wrap: wrap; row-gap: 10px; }
+  .lancar__botoes { width: 100%; }
+  .lancar__botoes .btn { flex: 1; justify-content: center; }
 }
 /* Itens do pedido (item 16 de 01/12): cada linha com o que foi mudado, preço e − / + */
 .itens-novo { display: flex; flex-direction: column; border: 1px solid var(--borda); border-radius: var(--raio-md); padding: 2px 12px; max-height: clamp(170px, 32vh, 320px); overflow-y: auto; }
