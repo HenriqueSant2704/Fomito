@@ -921,7 +921,7 @@ function sugestoesTroco() {
 }
 
 function valorTroco() {
-  return parseFloat(String(estado.trocoPara).replace(",", ".")) || 0;
+  return Fomito.valor(estado.trocoPara);
 }
 
 function atualizarResultadoTroco() {
@@ -1345,7 +1345,7 @@ function telaEntrega(pedido) {
   const passo = etapaDoStatus[pedido.status];
   const atual = etapas[passo];
   const forma = Fomito.formaPag(pedido.pag);
-  const pagamento = `Pagamento na entrega: <b>${forma?.nome}</b>${pedido.pag === "dinheiro" ? (pedido.troco ? `, troco para ${moeda(pedido.troco)} (o entregador leva ${moeda(pedido.troco - pedido.total)})` : ", sem troco") : ""}.`;
+  const pagamento = `Pagamento na entrega: <b>${forma?.nome}</b>${pedido.pag === "dinheiro" ? (pedido.troco ? `, troco para ${moeda(pedido.troco)} (o entregador leva ${moeda(pedido.troco - aPagar(pedido))})` : ", sem troco") : ""}.`;
   const sub = {
     novo: atual.sub,
     preparo: atual.sub,
@@ -1373,10 +1373,19 @@ function telaEntrega(pedido) {
     <div class="card resumo">
       <span class="rotulo">Itens</span>
       ${pedido.itens.map((item) => `<div class="entre pequeno"><span>${item[1]}× ${item[5] || Fomito.produto(item[0]).nome}${item[3] ? `<br><span class="fraco">${comandas.esc(item[3])}</span>` : ""}</span><span class="num">${moeda(Fomito.pedidos.precoItem(item))}</span></div>`).join("")}
-      <div class="entre resumo__total"><span class="forte">Total</span><span class="preco">${moeda(pedido.total)}</span></div>
+      ${linhaDesconto(pedido)}<div class="entre resumo__total"><span class="forte">${aPagar(pedido) !== pedido.total ? "Total a pagar" : "Total"}</span><span class="preco">${moeda(aPagar(pedido))}</span></div>
     </div>
     <div class="aviso">${icone("pin", "ic--sm")}<span>Entregar para <b>${pedido.cliente}</b> em ${pedido.endereco}</span></div>
     <div class="aviso">${icone(forma?.icone || "dinheiro", "ic--sm")}<span>${pagamento}</span></div>`;
+}
+
+/* Desconto dado pela loja (no pedido ou na hora de pagar): o cliente vê o valor do pedido, o desconto e quanto paga */
+const aPagar = (p) => p.ajusteValor?.cobrado ?? (p.desconto ? Math.round((p.total - p.desconto.valor) * 100) / 100 : p.total);
+function linhaDesconto(p) {
+  const dif = p.ajusteValor ? p.ajusteValor.diferenca : p.desconto ? -p.desconto.valor : 0;
+  if (!dif) return "";
+  return `<div class="entre pequeno"><span class="suave">Valor do pedido</span><span class="num">${moeda(p.total)}</span></div>
+    <div class="entre pequeno"><span class="${dif < 0 ? "texto-desconto" : "suave"}">${dif < 0 ? "Desconto da loja" : "Acréscimo"}</span><span class="num">${dif < 0 ? "−" : "+"} ${moeda(Math.abs(dif))}</span></div>`;
 }
 
 /* Pedido para retirar na loja: recebido → em preparo → pronto para retirar → retirado */
@@ -1410,7 +1419,7 @@ function telaRetirada(pedido) {
     <div class="card resumo">
       <span class="rotulo">Itens</span>
       ${pedido.itens.map((item) => `<div class="entre pequeno"><span>${item[1]}× ${item[5] || Fomito.produto(item[0]).nome}${item[3] ? `<br><span class="fraco">${comandas.esc(item[3])}</span>` : ""}</span><span class="num">${moeda(Fomito.pedidos.precoItem(item))}</span></div>`).join("")}
-      <div class="entre resumo__total"><span class="forte">Total</span><span class="preco">${moeda(pedido.total)}</span></div>
+      ${linhaDesconto(pedido)}<div class="entre resumo__total"><span class="forte">${aPagar(pedido) !== pedido.total ? "Total a pagar" : "Total"}</span><span class="preco">${moeda(aPagar(pedido))}</span></div>
     </div>
     <div class="aviso">${icone("loja", "ic--sm")}<span>Retirar em <b>${dados.lanchonete.endereco || "nossa loja"}</b> em nome de <b>${pedido.cliente}</b>.</span></div>
     ${forma ? `<div class="aviso">${icone(forma.icone, "ic--sm")}<span>Pagamento na retirada: <b>${forma.nome}</b>${pedido.pag === "dinheiro" && pedido.troco ? `, troco para ${moeda(pedido.troco)}` : ""}.</span></div>` : ""}`;
@@ -1475,12 +1484,12 @@ function abrirDetalhePedido(chave) {
         <div class="detalhe-totais">
           <div class="entre pequeno"><span class="suave">Subtotal</span><span class="num">${moeda(subtotal)}</span></div>
           ${retirada ? "" : `<div class="entre pequeno"><span class="suave">Taxa de entrega</span><span class="num">${Fomito.taxaTexto(p.taxa ?? 0)}</span></div>`}
-          <div class="entre"><span class="forte">Total</span><span class="preco">${moeda(p.total)}</span></div>
+          ${linhaDesconto(p)}<div class="entre"><span class="forte">Total</span><span class="preco">${moeda(aPagar(p))}</span></div>
         </div>
       </div>
       <div class="detalhe-bloco"><span class="rotulo">Pagamento</span>
         <span>${p.status === "cancelado" ? "Pedido cancelado: nada foi cobrado." : pago}</span>
-        ${p.status === "cancelado" ? "" : `<span class="pequeno suave">Valor pago: <b>${moeda(p.total)}</b>${retirada ? " na retirada" : " na entrega"}</span>`}
+        ${p.status === "cancelado" ? "" : `<span class="pequeno suave">Valor pago: <b>${moeda(aPagar(p))}</b>${retirada ? " na retirada" : " na entrega"}</span>`}
       </div>
       <div class="detalhe-bloco"><span class="rotulo">${retirada ? "Retirada" : "Entrega"}</span>
         <span class="pequeno">${retirada ? `Retirada em nome de ${p.cliente}` : `${p.cliente} · ${p.endereco}`}</span>

@@ -23,7 +23,7 @@
 let filtroCaixa = "todas";
 let diaCaixa = null; // fechamento anterior aberto na página do dia: { id, dados, erro }
 let filtroDia = "todos";
-const formatoDinheiro = (texto) => parseFloat(String(texto).replace(/\./g, "").replace(",", ".")) || 0;
+const formatoDinheiro = (texto) => Fomito.valor(texto); // aceita "50,00" e "50.00"
 const horaCaixa = (ts) => new Date(ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 /* Quantas entregas (motoboy) ou mesas (garçom; mesa dividida conta uma vez) */
 const qtdBolsa = (tipo, b) => (tipo === "garcom" ? (b.mesas ?? b.qtd) : b.qtd);
@@ -1224,6 +1224,8 @@ function janelaCaixa(titulo, conteudo, aoConfirmar, aoDigitar, { largura = 440 }
 function janelaCorrigir(id) {
   const m = Fomito.caixa.aberto().movimentos.find((x) => x.id === id);
   const venda = !["sangria", "suprimento"].includes(m.tipo);
+  /* Valor de venda de pedido ou mesa: só o administrador muda (é desconto). O servidor confere de novo. */
+  const valorTravado = ["comanda", "entrega", "balcao"].includes(m.tipo) && !Fomito.ajusteValor.permitido();
   const r = { forma: m.forma, valor: m.valor, recebido: m.recebido ?? (m.forma === "dinheiro" ? m.valor : ""), caixa: null };
   /* Entrou no caixa errado (ex.: era a maquininha do colega)? Troca aqui. Começa no caixa em que entrou. */
   const CR = Fomito.caixasReceber;
@@ -1252,7 +1254,7 @@ function janelaCorrigir(id) {
       <div class="pequeno suave">Lançado por ${m.por} às ${horaCaixa(m.hora)}${m.caixaNome ? ` · entrou em ${escDia(m.caixaNome)}` : ""} · ${venda ? `${nomes[m.forma]} ${moeda(m.valor)}${m.recebido ? `, cliente deu ${moeda(m.recebido)}` : ""}` : moeda(m.valor)}</div>
     </div>
     <div id="corrForma">${blocoForma()}</div>
-    <div class="campo"><label for="corrValor">Valor ${venda ? "do pagamento" : ""} <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="corrValor" class="input" inputmode="decimal" value="${texto(r.valor)}"></div></div>
+    <div class="campo"><label for="corrValor">Valor ${venda ? "do pagamento" : ""} <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="corrValor" class="input" inputmode="decimal" value="${texto(r.valor)}" ${valorTravado ? "readonly" : ""}></div>${valorTravado ? `<span class="pequeno fraco">Mudar o valor de um pedido ou mesa é desconto: só o administrador.</span>` : ""}</div>
     <div id="corrDinheiro">${blocoTroco()}</div>
     <div id="corrCaixa">${blocoCaixa()}</div>
     <div class="campo"><label for="corrMotivo">Motivo da correção <span class="obrigatorio">*</span></label><input id="corrMotivo" class="input" placeholder="Ex.: o motoboy marcou cartão, mas o cliente pagou no Pix"></div>

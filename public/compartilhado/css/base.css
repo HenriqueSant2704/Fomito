@@ -86,6 +86,8 @@ img { max-width: 100%; display: block; }
   transition: color var(--transicao), border-color var(--transicao);
 }
 .btn-icone:hover { color: var(--roxo); border-color: var(--borda-forte); }
+/* Ex.: botão "Pagamento" de um pedido que já tem desconto */
+.btn-icone--ativo { color: var(--vermelho-escuro); border-color: currentColor; }
 
 /* ---------- Cartões ---------- */
 .card {

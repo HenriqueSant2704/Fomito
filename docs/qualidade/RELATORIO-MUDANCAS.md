@@ -37,10 +37,12 @@ Quatro revisões independentes leram o código inteiro: servidor e segurança, r
 | 02/12/2026 | Trabalho local na branch `qualidade`; o merge para a `main` acontece só no momento combinado |
 | 02/12/2026 | **Desconto e acréscimo: só o administrador.** Motoboy (e demais perfis) só registram o valor informado, sem alterar (entra no lote 2) |
 | 02/12/2026 | Código de recuperação de senha do cliente passa de **4 para 6 números** |
+| 02/12/2026 | **Desconto no próprio pedido:** botão "Pagamento" no cartão, só para o administrador, em **R$ ou %**, **com motivo**, do início até o pedido ser pago. O total é atualizado em todas as telas. Vale para **entrega e retirada**; a mesa continua com desconto no fechamento da conta (só admin) |
+| 02/12/2026 | No cartão da coluna "Novos", o botão **"Aceitar" passa a se chamar "Iniciar"** |
 
 ---
 
-## Lote 1 · Segurança ✅ (local, aguardando commit)
+## Lote 1 · Segurança ✅ (commit local `4741c98`)
 
 ### 1.1 Texto do cliente virando código nas telas (XSS)
 
@@ -92,7 +94,7 @@ Quatro revisões independentes leram o código inteiro: servidor e segurança, r
 
 ---
 
-## Lote 4 · Proteção dos testes ✅ (local, aguardando commit)
+## Lote 4 · Proteção dos testes ✅ (commit local `4741c98`)
 
 - **Problema:** os testes apagam tabelas (caixa, pedidos, comandas) do banco indicado em `DATABASE_URL_TESTE`, sem conferir nada. Colar a URL de produção por engano apagaria os dados reais.
 - **O que mudou:** os testes só rodam se o banco tiver nome terminado em `_teste` (ou `_test`) **e** for diferente do `DATABASE_URL`. Caso contrário, param com uma mensagem explicando o motivo.
@@ -101,11 +103,135 @@ Quatro revisões independentes leram o código inteiro: servidor e segurança, r
 
 ---
 
+## Lote 2 · Pedido e dinheiro ✅ (local, revisado, aguardando commit)
+
+### 2.1 "Aceitar" em dois aparelhos fazia o pedido pular para "pronto"
+
+- **Problema:** o servidor avançava o pedido a partir do status atual, sem saber o que a tela mostrava. Quando o balcão e a cozinha tocavam "Aceitar" quase juntos, o primeiro toque levava a "em preparo" e o segundo a "pronto".
+- **Consequências:** o pedido sumia da fila da cozinha, o motoboy era avisado e o cliente recebia no WhatsApp "pronto" com o lanche ainda na chapa. Na retirada por convênio, um terceiro toque concluía o pedido sem pagamento.
+- **O que mudou:**
+  - A tela envia o status que estava mostrando (`de`).
+  - Se outro aparelho já mudou o pedido, o servidor recusa com "O pedido #X já mudou em outro aparelho. A tela vai atualizar."
+  - Pedido sem essa informação, vindo de uma tela antiga, também é recusado e pede para atualizar a página.
+- **Arquivos:** `src/servicos.js`, `public/compartilhado/js/pedidos.js`, `public/painel/painel.js`
+
+### 2.2 Desconto e valor a mais: só o administrador (decisão do dono)
+
+- **Problema:** motoboy, garçom e atendente podiam registrar qualquer valor menor que o pedido (ex.: R$ 1) com um motivo qualquer. A bolsa dele fechava "batendo".
+- **O que mudou:**
+  - **Servidor:** mudar o valor cobrado (desconto ou a mais) só é aceito do perfil **administrador**, em **cinco caminhos**:
+    - entrega (motoboy);
+    - fechar conta da mesa (garçom);
+    - retirada no balcão;
+    - "dar de desconto" ao receber o convênio;
+    - **"Corrigir pagamento" no caixa.** O atendente continua corrigindo forma, troco e caixa, mas não o valor de uma venda de pedido ou mesa. Esse caminho foi apontado pela revisão independente.
+
+    Os outros perfis recebem: "Só o administrador pode dar desconto ou cobrar outro valor. Cobre o valor do pedido ou chame o administrador."
+  - **Telas:**
+    - O link "Cobrar outro valor" e a opção "Dar de desconto" do convênio **só aparecem para o administrador**.
+    - No "Corrigir pagamento", o campo valor fica travado para os demais.
+- **Arquivos:** `src/regras.js`, `src/servicos.js`, `src/rotas.js`, `public/compartilhado/js/ajuste-valor.js`, `public/painel/convenios.js`, `public/painel/caixa.js`
+- **Como fica a operação:** o desconto é dado pelo administrador **no próprio pedido** (botão "Pagamento", item 2.6), antes de o motoboy sair ou o cliente retirar. Quem recebe já cobra o valor com desconto.
+
+### 2.3 Valor digitado com ponto virava 100 vezes maior
+
+- **Problema:** as telas tratavam todo ponto como separador de milhar. Num celular cujo teclado mostra ".", "50.00" virava R$ 5.000. Isso errava o troco calculado e, no fechamento, "220.50" virava R$ 22.050.
+- **O que mudou:** criada a função única `Fomito.valor`, que aceita vírgula ou ponto como decimal:
+  - `50,00` e `50.00` → 50
+  - `1.500,00` e `1.500` → 1.500
+
+  Ela substitui 13 leituras de valor: motoboy, garçom, janela de pagamento do painel, caixa, "cobrar outro valor", preço do produto, preço por tamanho, preço de adicional (2), limite do convênio, "troco para" do cliente, troco do pedido lançado no painel e taxa de entrega.
+- **Arquivos:** `public/compartilhado/js/utils.js`, `public/motoboy/motoboy.js`, `public/garcom/garcom.js`, `public/painel/painel.js`, `public/painel/caixa.js`, `public/painel/cardapio.js`, `public/painel/convenios.js`, `public/compartilhado/js/ajuste-valor.js`
+
+### 2.4 Corrigir um pagamento depois que o caixa fechou dava erro
+
+- **Problema:** para lançar a correção num caixa já fechado, o sistema reabre esse caixa sozinho. Na reabertura, ele "contava" o saldo total (dinheiro, cartão e Pix) e comparava só com o dinheiro. Em caixas que guardam cartão ou Pix, como a bolsa do motoboy, a diferença falsa travava a correção com "escreva o motivo da diferença".
+- **O que mudou:** a reabertura conta só o dinheiro do caixa. Não aparece diferença falsa nem ajuste de abertura indevido.
+- **Arquivo:** `src/caixa/ponte.js`
+
+### 2.5 Revisar um fechamento já acertado na abertura seguinte contava a diferença duas vezes
+
+- **Problema:**
+  1. Dia 1 fechou com falta de R$ 20.
+  2. O dia 2 abriu contando R$ 20 a mais, e a abertura acertou a diferença.
+  3. Depois, o admin revisou o dia 1.
+  4. O caixa passava a "ter" R$ 20 que não existiam, e o próximo fechamento mostrava uma falta falsa na conta de quem fechou.
+
+  O mesmo acontecia ao cancelar um lançamento daquele dia.
+- **O que mudou:**
+  - Se a abertura **imediatamente seguinte** já acertou a diferença, revisar o fechamento antigo ou cancelar lançamento dele é recusado, com a explicação.
+  - Quando a abertura seguinte bateu, a revisão continua permitida, mesmo que outro dia mais adiante tenha diferença.
+- **Arquivos:** `src/caixa/sessoes.js`, `src/caixa/revisao.js`, `src/caixa/movimentos.js`
+
+### 2.6 Botão "Pagamento" no cartão do pedido: desconto do início ao fim (pedido do dono)
+
+- **Como funciona:**
+  - No cartão do pedido (entrega e retirada), o **administrador** vê o ícone de moeda "Pagamento". Ele também aparece como botão "Dar desconto" no detalhe do pedido.
+  - O botão acompanha o pedido em **Novos → Em preparo → Pronto → Em rota**, até ele ser pago.
+  - Na janela, o admin escolhe **R$ ou %**, digita o valor, vê o **novo total na hora** e escreve o **motivo**. Há atalhos: cortesia da casa, cliente fiel, atraso na entrega e produto com problema.
+  - Dá para **mudar** ou **tirar** o desconto enquanto o pedido não foi pago. Cada mudança fica no histórico do pedido, com quem fez e quando.
+- **Onde o novo total aparece:**
+  - **Painel:** cartão com o valor riscado e o novo total, faixa "Desconto de R$ X (10%) · motivo", troco a separar ou a levar, detalhe do pedido, janela "Cliente retirou" e **cupom** impresso (linhas "Desconto" e "A COBRAR").
+  - **Motoboy:** "Cobrar em dinheiro · com desconto", valor a cobrar, troco a levar e janela de finalizar a entrega.
+  - **Cliente (cardápio):** acompanhamento e "Meus pedidos" mostram "Valor do pedido", "Desconto da loja" e "Total a pagar". O motivo não aparece para o cliente.
+  - **WhatsApp:** as mensagens com `{total}` passam a usar o valor com desconto.
+- **No pagamento:**
+  - Quem recebe cobra o valor com desconto **sem precisar fazer nada**.
+  - O desconto entra no caixa como o "ajuste" que já existia: caixa, bolsas e relatório "Descontos e valores a mais" continuam funcionando.
+  - O movimento guarda **quem autorizou** (`autorizadoPor`).
+- **Regras:**
+  - Só administrador.
+  - O desconto precisa ser maior que 0 e menor que o valor do pedido; a porcentagem fica entre 0 e 100.
+  - Motivo com pelo menos 3 letras.
+  - Pedido pago ou cancelado não muda mais.
+  - **Pedido de convênio não tem desconto aqui**: ele é dado ao receber o convênio, na página Convênios.
+- **Fora do escopo, por decisão do dono:** mesas. O desconto da mesa continua no fechamento da conta, só pelo administrador.
+- **Arquivos:**
+  - **Servidor:** `src/servicos.js` (`descontoPedido`, `aCobrar`), `src/rotas.js` (`POST /api/pedidos/:num/desconto`, só admin), `src/regras.js`, `src/whatsapp.js`
+  - **Telas:** `public/compartilhado/js/pedidos.js`, `public/painel/painel.js`, `public/painel/pedido.js`, `public/motoboy/motoboy.js`, `public/cliente/cliente.js`, `public/compartilhado/js/alertas.js`, `public/compartilhado/css/base.css`
+
+### 2.7 "Aceitar" passa a se chamar "Iniciar" (pedido do dono)
+
+- **O que mudou:**
+  - O botão do cartão na coluna "Novos" agora diz **"Iniciar"**, tanto para pedidos quanto para rodadas de mesa.
+  - O título do cupom impresso nesse momento passa a ser "Pedido iniciado".
+  - O comportamento não mudou: o pedido vai para "Em preparo" e, se configurado, imprime o cupom.
+- **Arquivos:** `public/painel/painel.js`, `public/painel/comandas.js`
+
+### 2.8 Ajustes da revisão independente
+
+Um revisor independente conferiu os lotes 1 e 2. Os achados e o que foi feito com cada um:
+
+- **ALTO, corrigido:** "Corrigir pagamento" permitia ao atendente mudar o valor da venda, o que era um quinto caminho para dar desconto. Ver 2.2.
+- **MÉDIO, corrigido:** a trava da revisão olhava qualquer abertura futura e acabava bloqueando todo o histórico. Agora olha só a abertura seguinte. Ver 2.5.
+- **MÉDIO, corrigido:** o teste de cancelamento não testava o código novo. Agora usa um lançamento manual.
+- **BAIXO, corrigido:** nomes da equipe com aspas deixavam de bater com os pedidos (ex.: as entregas do motoboy sumiam da tela dele). O filtro de aspas passou a valer também para a sessão e a lista da equipe.
+- **BAIXO, corrigido:** 5 campos de valor ainda usavam a leitura antiga. Ver 2.3.
+- **BAIXO, corrigido:** faltavam testes para a retirada e para o "Corrigir pagamento" feitos por quem não é admin. Os testes foram criados.
+- **BAIXO, risco registrado e não corrigido:** o limite de códigos de senha fica na memória do servidor.
+  - Ele zera quando o servidor reinicia, e o plano grátis do Render reinicia com frequência.
+  - Alguém pode gastar os 10 códigos do dia de um cliente, que fica sem recuperar a senha até o dia seguinte.
+  - **Para decidir:** guardar a contagem no banco.
+
+### Testes do lote 2
+
+- **Novo arquivo** `test/pedido-dinheiro.test.js`, com 12 verificações:
+  - leitura de valores digitados;
+  - desconto recusado para motoboy, garçom e atendente e aceito para o admin;
+  - dois "Iniciar" simultâneos resultam num aceite só;
+  - motoboy, balcão e "Corrigir pagamento" barrados ao tentar desconto;
+  - botão "Pagamento": desconto em % e R$, mudança, histórico, motoboy cobrando o valor com desconto, caixa recebendo o valor certo, pedido pago travado, tirar o desconto e convênio recusado;
+  - reabertura sem diferença falsa;
+  - revisão e cancelamento conforme a abertura seguinte.
+- **Suíte completa:** **109 de 109 passando**.
+- **Ainda não verificado no navegador:** o visual do botão "Pagamento" e da janela. Esse teste fica com o Lucas.
+
+---
+
 ## Próximos lotes
 
 | Lote | Conteúdo | Situação |
 |---|---|---|
-| 2 · Pedido e dinheiro | "Aceitar" em dois aparelhos pula para "pronto"; **desconto/acréscimo só pelo admin**; valor com ponto (`50.00`) virando R$ 5.000; reabertura e revisão do caixa | A fazer |
 | 3 · Telas e rede | Tela travada ou desatualizada sem aviso com rede ruim; avisos do motoboy e do garçom no Android | A fazer |
 
 ## Pontos para discutir com o gestor

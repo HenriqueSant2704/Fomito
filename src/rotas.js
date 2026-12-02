@@ -300,7 +300,9 @@ r.post('/pedidos', ok(async (req) => {
   if (!equipe) limitePedidos(req);
   return s.criarPedido(req.body, { equipe, dispositivo: equipe ? null : dispositivoDe(req), cliente: equipe ? null : req.cliente });
 }));
-r.post('/pedidos/:num/avancar', balcao, ok((req) => s.avancarPedido(req.params.num, req.body || {}, nome(req))));
+r.post('/pedidos/:num/avancar', balcao, ok((req) => s.avancarPedido(req.params.num, req.body || {}, nome(req), req.usuario.perfil)));
+/* Botão "Pagamento" do cartão: desconto no pedido (R$ ou %, com motivo) até ele ser pago. Só o administrador. */
+r.post('/pedidos/:num/desconto', admin, ok((req) => s.descontoPedido(req.params.num, req.body || {}, nome(req), req.usuario.perfil)));
 r.post('/pedidos/:num/cancelar', balcao, ok((req) => s.cancelarPedido(req.params.num, nome(req), req.body?.motivo)));
 r.post('/pedidos/sair', motoboy, ok((req) => s.sairParaEntrega(req.body.nums, nome(req))));
 r.post('/pedidos/:num/entregar', motoboy, ok((req) => s.concluirEntrega(req.params.num, req.body, nome(req), req.usuario.perfil)));
@@ -368,7 +370,7 @@ r.post('/comandas/:mesa/rodadas/:i/itens/:j/tirar', balcao, ok((req) => s.tirarI
 /* Cancelar um pedido inteiro da mesa ou a comanda toda (aberta por engano): atendente e administrador, com motivo */
 r.post('/comandas/:mesa/rodadas/:i/cancelar', balcao, ok((req) => s.cancelarRodada(req.params.mesa, req.params.i, req.body || {}, nome(req))));
 r.post('/comandas/:mesa/cancelar', balcao, ok((req) => s.cancelarComanda(req.params.mesa, req.body || {}, nome(req))));
-r.post('/comandas/:mesa/fechar', garcom, ok((req) => s.fecharComanda(req.params.mesa, req.body, nome(req))));
+r.post('/comandas/:mesa/fechar', garcom, ok((req) => s.fecharComanda(req.params.mesa, req.body, nome(req), req.usuario.perfil)));
 
 /* ---------- Caixa (administrador e atendente) ---------- */
 /* ---------- Convênios ---------- */
@@ -377,7 +379,7 @@ r.get('/convenios', balcao, ok(() => s.listarConvenios()));
 r.get('/convenios/nomes', garcom, ok(async () => (await db.query("SELECT telefone, nome, convenio->>'empresa' AS empresa FROM clientes WHERE (convenio->>'ativo')::boolean ORDER BY nome")).rows));
 r.get('/convenios/:telefone', balcao, ok((req) => s.extratoConvenio(req.params.telefone)));
 r.put('/convenios/:telefone', admin, ok((req) => s.definirConvenio(req.params.telefone, req.body, nome(req))));
-r.post('/convenios/:telefone/receber', balcao, ok((req) => s.receberConvenio(req.params.telefone, req.body, nome(req))));
+r.post('/convenios/:telefone/receber', balcao, ok((req) => s.receberConvenio(req.params.telefone, req.body, nome(req), req.usuario.perfil)));
 r.post('/convenios/:telefone/estornar', admin, ok((req) => s.estornarConvenio(req.params.telefone, req.body, nome(req))));
 r.post('/convenios/:telefone/enviar', balcao, ok((req) => s.enviarExtratoConvenio(req.params.telefone, req.body.texto)));
 r.post('/convenios/:telefone/comprovante/:id', balcao, ok((req) => s.enviarComprovanteConvenio(req.params.telefone, req.params.id, { forcar: true })));
@@ -391,7 +393,7 @@ r.post('/caixa/juntar', balcao, ok((req) => s.juntarCaixa(nome(req))));
 /* Venda rápida: bala, chiclete, refri... (fora dos lanches, ajuste 75) */
 r.post('/caixa/venda-rapida', balcao, ok((req) => s.vendaRapida(req.body, nome(req))));
 r.post('/caixa/venda-rapida/desfazer', balcao, ok((req) => s.desfazerVendaRapida(String(req.body.id), req.body, nome(req))));
-r.post('/caixa/corrigir', balcao, ok((req) => s.corrigirMovimento(String(req.body.id), req.body.novo || {}, req.body, nome(req))));
+r.post('/caixa/corrigir', balcao, ok((req) => s.corrigirMovimento(String(req.body.id), req.body.novo || {}, req.body, nome(req), req.usuario.perfil)));
 r.post('/caixa/redividir', balcao, ok((req) => s.redividirComanda(req.body.comanda, req.body, nome(req))));
 /* Fechamentos anteriores: a página completa de um dia (pedidos e mesas) */
 r.get('/caixa/fechamentos', balcao, ok((req) => s.listarFechamentos(req.query)));

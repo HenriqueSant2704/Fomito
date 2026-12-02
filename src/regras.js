@@ -107,13 +107,17 @@ function conferirPagamento({ forma, valor, recebido, caixa }) {
  * Quem recebe cobra o valor combinado (qualquer forma: dinheiro, Pix ou cartão) e escreve o motivo,
  * que fica no pedido, no caixa e na bolsa de quem recebeu. O pedido continua com o valor original.
  * Sem ajuste, ou com o mesmo valor do pedido: null.
+ * Regra do dono (02/12/2026): SÓ O ADMINISTRADOR dá desconto ou cobra a mais. Motoboy, garçom e
+ * atendente cobram exatamente o valor do pedido.
  */
 const MAX_A_MAIS = 200;
-function conferirAjuste(total, ajuste, por) {
+const SO_ADMIN_AJUSTA = 'Só o administrador pode dar desconto ou cobrar outro valor. Cobre o valor do pedido ou chame o administrador.';
+function conferirAjuste(total, ajuste, por, perfil) {
   if (!ajuste || ajuste.cobrado == null || ajuste.cobrado === '') return null;
   const cobrado = numero(ajuste.cobrado);
   if (!(cobrado > 0)) falhar(400, 'Informe o valor cobrado do cliente.');
   if (Math.abs(cobrado - total) < 0.005) return null;
+  if (perfil !== 'admin') falhar(403, SO_ADMIN_AJUSTA);
   if (cobrado - total > MAX_A_MAIS) falhar(400, `O valor a mais passa de R$ ${MAX_A_MAIS},00. Confira o valor digitado.`);
   const motivo = texto(ajuste.motivo, 200);
   if (motivo.length < 3) falhar(400, cobrado < total ? 'Escreva o motivo do desconto.' : 'Escreva o motivo do valor a mais.');
@@ -121,6 +125,6 @@ function conferirAjuste(total, ajuste, por) {
 }
 
 /** O que o movimento do caixa guarda do ajuste (sem repetir quem e quando, que o movimento já tem) */
-const ajusteDoMovimento = (a) => (a ? { ajuste: { total: a.total, diferenca: a.diferenca, motivo: a.motivo } } : {});
+const ajusteDoMovimento = (a) => (a ? { ajuste: { total: a.total, diferenca: a.diferenca, motivo: a.motivo, ...(a.doPedido ? { autorizadoPor: a.por } : {}) } } : {});
 
-module.exports = { adicionaisDo, opcoesEscolha, bolsasMotoboys, bolsasDe, montarItem, montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, FORMAS, VENDAS };
+module.exports = { adicionaisDo, opcoesEscolha, bolsasMotoboys, bolsasDe, montarItem, montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, SO_ADMIN_AJUSTA, FORMAS, VENDAS };

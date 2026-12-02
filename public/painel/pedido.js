@@ -78,6 +78,9 @@ function abrirPedido(num, pedido) {
           <div class="entre pequeno"><span class="suave">Subtotal</span><span class="num">${moeda(subtotalPedido)}</span></div>
           ${entrega ? `<div class="entre pequeno"><span class="suave">Taxa de entrega</span><span class="num">${Fomito.taxaTexto(p.taxa ?? dados.lanchonete.taxaEntrega)}</span></div>` : ""}
           <div class="entre"><span class="forte">Total</span><span class="preco">${moeda(totalPedido(p))}</span></div>
+          ${p.desconto && emAberto(p) ? `<div class="entre pequeno texto-desconto"><span>Desconto (${Fomito.esc(p.desconto.motivo)}, por ${Fomito.esc(p.desconto.por)})</span><span class="num">− ${moeda(p.desconto.valor)}</span></div>
+            <div class="entre"><span class="forte">A cobrar</span><span class="preco">${moeda(Fomito.pedidos.aCobrar(p))}</span></div>` : ""}
+          ${podeDarDesconto(p) ? `<button class="btn btn--contorno btn--sm" data-pagamento="${p.num}">${icone("moeda", "ic--sm")} ${p.desconto ? "Mudar desconto" : "Dar desconto"}</button>` : ""}
         </div>
       </div>
 
@@ -85,7 +88,7 @@ function abrirPedido(num, pedido) {
         <span class="rotulo">Pagamento</span>
         ${entrega
           ? `<span class="linha" style="gap:8px">${icone(forma.icone, "ic--sm")}${forma.nome} na entrega</span>
-             ${p.pag === "dinheiro" && p.troco ? `<div class="troco-painel">Troco para <b>${moeda(p.troco)}</b> · levar <b>${moeda(p.troco - totalPedido(p))}</b></div>` : ""}
+             ${p.pag === "dinheiro" && p.troco ? `<div class="troco-painel">Troco para <b>${moeda(p.troco)}</b> · levar <b>${moeda(p.troco - Fomito.pedidos.aCobrar(p))}</b></div>` : ""}
              ${pagoCom ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>${p.motoboy} recebeu ${p.ajusteValor ? `<b>${moeda(p.ajusteValor.cobrado)}</b> ` : ""}no ${pagoCom.nome.toLowerCase()}${p.recebido ? `: ${moeda(p.recebido)}, troco de ${moeda(p.trocoDado || 0)}` : ""}. Já está no caixa.</span></div>` : ""}
              ${Fomito.ajusteValor.detalhe(p.ajusteValor)}`
           : `<span class="linha" style="gap:8px">${icone(p.pag ? forma.icone : "usuario", "ic--sm")}${p.pag ? `${forma.nome} na retirada` : "Pagamento na retirada"}</span>
@@ -490,7 +493,7 @@ async function confirmarNovo() {
     }
     const e = c.enderecos.find((x) => x.id === novo.enderecoId);
     if (!e) return toast("Escolha o endereço de entrega", "info");
-    const troco = parseFloat(String(novo.troco).replace(",", ".")) || null;
+    const troco = Fomito.valor(novo.troco) || null;
     Object.assign(base, { cliente: c.nome, modo: "entrega", telefone: Fomito.clientes.formatarTelefone(c.telefone), rua: e.rua, numero: e.numero, compl: e.compl, bairro: e.bairro, ref: e.ref, pag: novo.pag, troco });
   } else if (novo.modo === "mesa") {
     /* Mesa não vira pedido solto: entra na comanda da mesa */

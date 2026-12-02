@@ -87,6 +87,26 @@ async function fechar(c, conta, { contado, motivo = '', por, extra = {}, em = nu
   return { ...s, aberta: false, fechadaPor: por, esperado, contado, diferenca, dados };
 }
 
+/**
+ * Depois da sessão "sessao" (já fechada), o caixa abriu de novo COM diferença (ajuste de abertura ativo)?
+ * Nesse caso a diferença daquele fechamento já foi acertada na abertura seguinte: revisar o fechamento
+ * ou cancelar um lançamento dele agora contaria a mesma diferença duas vezes (e criaria uma falta que não existe).
+ * Devolve o ajuste ({ valor, direcao, data }) ou null.
+ */
+async function aberturaDepoisComDiferenca(c, caixa, sessao) {
+  /* Só a abertura IMEDIATAMENTE seguinte: a diferença de uma abertura de outro dia não tem a ver com este fechamento */
+  const { rows: [a] } = await c.query(`
+    WITH seguinte AS (SELECT id FROM caixa_sessoes WHERE caixa = $1 AND id > $2 ORDER BY id LIMIT 1)
+    SELECT m.valor, m.direcao, m.data::text AS data FROM caixa_movimentos m JOIN seguinte s ON s.id = m.sessao
+    WHERE m.origem = 'ajuste_abertura' AND m.status = 'ativo' LIMIT 1`, [caixa, sessao]);
+  return a ? { valor: Number(a.valor), direcao: a.direcao, data: a.data } : null;
+}
+
+/** Mensagem para quando a diferença já foi acertada na abertura seguinte */
+const msgAcertadaNaAbertura = (conta, a) => `${conta.nome} já abriu de novo depois desse fechamento e a diferença foi acertada na abertura `
+  + `(${a.direcao === 'entrada' ? 'sobra' : 'falta'} de ${reais(a.valor)} em ${a.data.split('-').reverse().join('/')}). `
+  + 'Mexer agora contaria a mesma diferença duas vezes. Se a abertura estava errada, fale com quem abriu e corrija pela próxima conferência.';
+
 /** Muda dados da sessão aberta (ex.: dia da loja quando junta o caixa de ontem com o de hoje) */
 async function atualizarDados(c, caixa, mudancas) {
   await c.query('UPDATE caixa_sessoes SET dados = dados || $2::jsonb WHERE caixa = $1 AND aberta', [caixa, mudancas]);
@@ -109,4 +129,4 @@ async function totais(c, sessao) {
   return { entrou: Number(t.entrou), saiu: Number(t.saiu), qtd: Number(t.qtd), vendas: Number(t.vendas), credito: Number(t.credito), debito: Number(t.debito), pix: Number(t.pix) };
 }
 
-module.exports = { daLinha, aberta, abrir, fechar, atualizarDados, totais };
+module.exports = { daLinha, aberta, abrir, fechar, atualizarDados, totais, aberturaDepoisComDiferenca, msgAcertadaNaAbertura };

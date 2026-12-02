@@ -9,6 +9,7 @@ const { centavos, reais, dia, diaValido, periodo } = require('./dinheiro');
 const { auditar, historico } = require('./auditoria');
 const travas = require('./travas');
 const anexos = () => require('./anexos'); // comprovantes (fase 4); carregado na hora para não dar volta nos require
+const sessoes = () => require('./sessoes'); // idem (sessoes.js usa este arquivo)
 
 const FORMAS = ['dinheiro', 'pix', 'debito', 'credito', 'vale', 'app'];
 const ORIGENS = ['manual', 'venda', 'repasse', 'ajuste_abertura', 'ajuste_fechamento', 'saldo_inicial', 'estorno', 'ajuste_diferenca'];
@@ -238,6 +239,11 @@ async function cancelar(id, corpo, usuario) {
     if (m.origem === 'ajuste_diferenca') falhar(409, 'Ajuste da diferença se desfaz em Fechamentos, no fechamento daquele dia.');
     if (m.origem === 'venda') falhar(409, 'Venda se corrige pelo pagamento do pedido ou da mesa.');
     await podeMexer(c, usuario, conta, m);
+    /* Lançamento de uma sessão já fechada cuja diferença a abertura seguinte acertou: cancelar contaria duas vezes */
+    if (m.sessao && m.sessao !== (await sessaoAberta(c, conta.id))) {
+      const acertada = await sessoes().aberturaDepoisComDiferenca(c, conta.id, m.sessao);
+      if (acertada) falhar(409, sessoes().msgAcertadaNaAbertura(conta, acertada));
+    }
     if (m.repasse) {
       /* Os dois lados do repasse: trava os caixas sempre na mesma ordem (o menor id primeiro) */
       const { rows: lados } = await c.query(`SELECT ${COLUNAS} FROM caixa_movimentos m WHERE repasse = $1 AND status = 'ativo' ORDER BY caixa`, [m.repasse]);

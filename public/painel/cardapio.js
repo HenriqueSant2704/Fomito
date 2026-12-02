@@ -678,13 +678,13 @@ document.addEventListener("click", async (e) => {
       campos: [
         { id: "nome", rotulo: "Nome", placeholder: "Ex.: Bacon extra", obrigatorio: true, max: 50 },
         { id: "preco", rotulo: "Quanto custa a mais (R$)", placeholder: "Ex.: 5,00", tipo: "moeda", obrigatorio: true, max: 10,
-          validar: (v) => (parseFloat(v.replace(",", ".")) >= 0 ? null : "Digite um preço válido, ex.: 5,00.") },
+          validar: (v) => (/\d/.test(v) && Fomito.valor(v) >= 0 ? null : "Digite um preço válido, ex.: 5,00.") },
       ],
       confirmar: "Adicionar",
     });
     if (!r) return;
     const nome = r.nome;
-    const preco = Math.round(parseFloat(r.preco.replace(",", ".")) * 100) / 100;
+    const preco = Math.round(Fomito.valor(r.preco) * 100) / 100;
     let id = nome.toLowerCase().normalize("NFD").replace(/[^\w]/g, "") || "adicional";
     while ((dados.adicionais[cat] || []).some((a) => a.id === id)) id += "2";
     (dados.adicionais[cat] ||= []).push({ id, nome, preco });
@@ -755,7 +755,7 @@ document.addEventListener("input", (e) => {
   }
   const p = cardapio.produto;
   if (!p) return;
-  if (t.dataset.campo === "preco") p.preco = parseFloat(t.value.replace(/\./g, "").replace(",", ".")) || 0;
+  if (t.dataset.campo === "preco") p.preco = Fomito.valor(t.value);
   else if (t.dataset.campo) p[t.dataset.campo] = t.value;
   if (t.dataset.campo === "desc") $("#contaDesc").textContent = `${t.value.length}/200`;
   if (t.dataset.legenda) p.fotos[t.dataset.legenda].legenda = t.value;
@@ -763,7 +763,7 @@ document.addEventListener("input", (e) => {
   const linhaT = t.closest("[data-tamanho]");
   if (linhaT && t.dataset.tamCampo) {
     const tam = p.tamanhos[Number(linhaT.dataset.tamanho)];
-    if (t.dataset.tamCampo === "preco") tam.preco = parseFloat(t.value.replace(/\./g, "").replace(",", ".")) || 0;
+    if (t.dataset.tamCampo === "preco") tam.preco = Fomito.valor(t.value);
     else tam.nome = t.value;
     return precoDosTamanhos();
   }

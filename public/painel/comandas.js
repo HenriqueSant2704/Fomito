@@ -13,7 +13,7 @@
    recebido → Novos · preparo → Em preparo · pronto → Pronto
    Quando fica pronta, o garçom é avisado e ele marca "servido" na tela dele. */
 const colunaDaRodada = { recebido: "novo", preparo: "preparo", pronto: "pronto" };
-const acaoDaRodada = { recebido: "Aceitar", preparo: "Marcar pronto" };
+const acaoDaRodada = { recebido: "Iniciar", preparo: "Marcar pronto" };
 
 function rodadasDaColuna(colunaId) {
   return Fomito.comandas.abertas()

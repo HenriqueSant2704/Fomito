@@ -32,8 +32,15 @@ window.Fomito = window.Fomito || {};
   /** Endereço numa linha: "Rua Pará, 77, Casa 2, Centro" */
   const textoEndereco = (p) => [p.rua, p.compl, p.bairro].filter(Boolean).join(", ");
 
+  /* Com desconto dado pelo administrador (botão "Pagamento" do cartão), o que o cliente paga */
+  const aCobrar = (p) => (p.desconto ? Math.round((total(p) - p.desconto.valor) * 100) / 100 : total(p));
+
   /* Cada pedido sai com os campos calculados que as telas usam */
-  const completar = (p) => ({ modo: "entrega", ...p, min: Math.max(0, Math.round((Date.now() - p.criadoEm) / 60000)), endereco: p.rua ? textoEndereco(p) : p.endereco || "", total: total({ modo: "entrega", ...p }) });
+  const completar = (p) => {
+    const c = { modo: "entrega", ...p, min: Math.max(0, Math.round((Date.now() - p.criadoEm) / 60000)), endereco: p.rua ? textoEndereco(p) : p.endereco || "", total: total({ modo: "entrega", ...p }) };
+    c.aCobrar = aCobrar(c);
+    return c;
+  };
 
   /* ---------- Consultas ---------- */
   const lista = () => (Fomito.estado.pedidos || []).map(completar).sort((a, b) => b.criadoEm - a.criadoEm);
@@ -55,8 +62,12 @@ window.Fomito = window.Fomito || {};
   const criar = async (dados) => completar(await Fomito.acao("POST", "/pedidos", dados));
 
   /** Painel: aceitar → em preparo → pronto (e, no balcão, cliente retirou) */
-  /** Avança o pedido. No "Cliente retirou" do balcão vai junto o pagamento: { forma, recebido } */
-  const avancar = async (num, pagamento) => completar(await Fomito.acao("POST", `/pedidos/${num}/avancar`, pagamento));
+  /** Avança o pedido. No "Cliente retirou" do balcão vai junto o pagamento: { forma, recebido }
+      "de" é o status que a tela mostrava: se outro aparelho já avançou, o servidor recusa em vez de pular uma etapa */
+  const avancar = async (num, pagamento, de) => completar(await Fomito.acao("POST", `/pedidos/${num}/avancar`, { ...(pagamento || {}), de }));
+
+  /** Administrador: desconto no pedido, { tipo: "valor" | "percentual", valor, motivo } ou { remover: true } */
+  const desconto = async (num, corpo) => completar(await Fomito.acao("POST", `/pedidos/${num}/desconto`, corpo));
 
   /** Painel: cancela o pedido com o motivo (vai para o cliente no WhatsApp; fica registrado quem cancelou) */
   const cancelar = (num, motivo) => Fomito.acao("POST", `/pedidos/${num}/cancelar`, { motivo });
@@ -80,5 +91,5 @@ window.Fomito = window.Fomito || {};
   };
   const hora = (ts) => (ts ? new Date(ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "-");
 
-  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, avancar, cancelar, sairParaEntrega, concluirEntrega, total, precoItem, qtdItens, textoEndereco, STATUS, hora };
+  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, avancar, desconto, cancelar, sairParaEntrega, concluirEntrega, total, aCobrar, precoItem, qtdItens, textoEndereco, STATUS, hora };
 })();

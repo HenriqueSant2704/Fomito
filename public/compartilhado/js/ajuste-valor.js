@@ -10,6 +10,9 @@
    (cliente retirou). Fechado, é só um link. O servidor confere tudo de novo
    (src/regras.js → conferirAjuste).
 
+   Regra do dono (02/12/2026): só o ADMINISTRADOR dá desconto ou cobra a mais.
+   Para os outros perfis o bloco nem aparece: cobram o valor do pedido.
+
    Uso em cada tela:
      const aj = Fomito.ajusteValor.novo();
      html: Fomito.ajusteValor.html(aj, total)            → bloco (link ou campos)
@@ -22,7 +25,7 @@
    ========================================================================== */
 (function () {
   const arred = (n) => Math.round(n * 100) / 100;
-  const numero = (t) => parseFloat(String(t).replace(/\./g, "").replace(",", ".")) || 0;
+  const numero = (t) => Fomito.valor(t); // aceita "50,00" e "50.00"
   const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
   const moeda = (v) => Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const MAX_A_MAIS = 200; // igual ao servidor
@@ -55,7 +58,11 @@
       : `<div class="ajuste-dif ajuste-dif--amais"><span>Cobrado a mais</span><strong class="num">+ ${moeda(d)}</strong></div>`;
   }
 
+  /** Quem está logado pode mudar o valor cobrado? (o servidor confere de novo) */
+  const permitido = () => Fomito.estado?.sessao?.perfil === "admin";
+
   function html(a, total, { texto = "Cobrar outro valor (desconto ou a mais)" } = {}) {
+    if (!permitido()) return "";
     if (!a.aberto) return `<button type="button" class="ajuste-link" data-ajuste-abrir>${icone("editar", "ic--sm")} ${texto}</button>`;
     return `
       <div class="ajuste-valor">
@@ -109,5 +116,5 @@
     </div>`;
   }
 
-  Fomito.ajusteValor = { novo, cobrado, diferenca, mudou, problema, paraEnviar, html, clique, digitou, atualizar, rotulo, rotuloMeio, detalhe, MOTIVOS };
+  Fomito.ajusteValor = { novo, cobrado, diferenca, mudou, problema, paraEnviar, html, clique, digitou, atualizar, rotulo, rotuloMeio, detalhe, permitido, MOTIVOS };
 })();

@@ -38,7 +38,7 @@ const minhasEntregues = () => pedidos.entregas("concluido").filter((p) => p.moto
 const forma = (id) => Fomito.formaPag(id);
 const minutosDesde = (ts) => Math.max(0, Math.round((Date.now() - ts) / 60000));
 const arred = (n) => Math.round(n * 100) / 100;
-const numero = (texto) => parseFloat(String(texto).replace(/\./g, "").replace(",", ".")) || 0;
+const numero = (texto) => Fomito.valor(texto); // aceita "50,00" e "50.00"
 
 /* ---------- 2. PARTES DO CARTÃO ---------- */
 function blocoEndereco(p) {
@@ -71,15 +71,15 @@ function blocoCobrar(p) {
   const f = forma(p.pag);
   const dinheiro = p.pag === "dinheiro";
   const sub = dinheiro
-    ? (p.troco ? `Cliente paga com ${moeda(p.troco)} · <span class="levar-troco">levar ${moeda(p.troco - p.total)} de troco</span>` : "Cliente disse que não precisa de troco")
+    ? (p.troco ? `Cliente paga com ${moeda(p.troco)} · <span class="levar-troco">levar ${moeda(p.troco - p.aCobrar)} de troco</span>` : "Cliente disse que não precisa de troco")
     : p.pag === "pix" ? "Mostrar o QR Code do Pix da loja"
     : "Levar a maquininha";
-  const rotulo = dinheiro ? "Cobrar em dinheiro" : p.pag === "pix" ? "Receber no Pix" : `Cobrar no ${f.nome.toLowerCase()}`;
+  const rotulo = (dinheiro ? "Cobrar em dinheiro" : p.pag === "pix" ? "Receber no Pix" : `Cobrar no ${f.nome.toLowerCase()}`) + (p.desconto ? " · com desconto" : "");
   return `
     <div class="cobrar ${dinheiro ? "cobrar--dinheiro" : ""}">
       <span class="cobrar__icone">${icone(f.icone, "ic--sm")}</span>
       <div class="cobrar__texto"><span class="pequeno suave">${rotulo}</span><span class="pequeno">${sub}</span></div>
-      <span class="cobrar__valor">${moeda(p.total)}</span>
+      <span class="cobrar__valor">${moeda(p.aCobrar)}</span>
     </div>`;
 }
 
@@ -287,7 +287,8 @@ function abrirRecebimento(num) {
   const AV = Fomito.ajusteValor;
   const aj = AV.novo();
   const convenio = p.pag === "convenio";
-  const valor = () => (convenio ? p.total : AV.cobrado(aj, p.total)); // o que o cliente paga agora
+  const base = convenio ? p.total : p.aCobrar; // com o desconto dado pelo administrador no pedido, se houver
+  const valor = () => (convenio ? base : AV.cobrado(aj, base)); // o que o cliente paga agora
   const camada = document.createElement("div");
   camada.className = "sobreposicao";
   document.body.appendChild(camada);
@@ -295,12 +296,12 @@ function abrirRecebimento(num) {
   const caixaAberto = () => !Fomito.caixa || !!Fomito.caixa.aberto();
   function problema() {
     if (!caixaAberto()) return "O caixa da loja está fechado. Peça ao responsável para abrir o caixa no painel.";
-    const ajuste = convenio ? null : AV.problema(aj, p.total);
+    const ajuste = convenio ? null : AV.problema(aj, base);
     if (ajuste) return ajuste;
     if (!convenio && CR.problema(r.forma, r.caixa, eu)) return CR.problema(r.forma, r.caixa, eu);
     if (r.forma !== "dinheiro") return null; // convênio e cartão/Pix: nada a calcular
     if (!r.recebido) return "Informe quanto o cliente entregou em dinheiro para calcular o troco.";
-    if (numero(r.recebido) < valor()) return `Faltam ${moeda(valor() - numero(r.recebido))} para cobrir ${AV.mudou(aj, p.total) ? "o valor combinado" : "o pedido"}.`;
+    if (numero(r.recebido) < valor()) return `Faltam ${moeda(valor() - numero(r.recebido))} para cobrir ${AV.mudou(aj, base) ? "o valor combinado" : "o pedido"}.`;
     return null;
   }
   function blocoTroco() {
@@ -316,7 +317,7 @@ function abrirRecebimento(num) {
     const mostrar = erro && (r.recebido !== "" || !caixaAberto() || /caixa/i.test(erro) || (aj.aberto && String(aj.cobrado).trim() !== ""));
     return `
       ${mostrar ? `<p class="form-erro">${erro}</p>` : ""}
-      <button class="btn btn--sucesso btn--bloco" data-confirmar ${erro ? "disabled" : ""} style="height:50px">${icone("check", "ic--sm")} ${convenio ? "Entreguei" : AV.mudou(aj, p.total) ? `Recebi ${moeda(valor())} e entreguei` : "Recebi e entreguei"}</button>`;
+      <button class="btn btn--sucesso btn--bloco" data-confirmar ${erro ? "disabled" : ""} style="height:50px">${icone("check", "ic--sm")} ${convenio ? "Entreguei" : AV.mudou(aj, base) ? `Recebi ${moeda(valor())} e entreguei` : "Recebi e entreguei"}</button>`;
   }
   const notas = () => { const v = valor(); return [...new Set([p.troco, Math.ceil(v / 10) * 10, Math.ceil(v / 50) * 50, Math.ceil(v / 100) * 100])].filter((n) => n && n > v).slice(0, 3); };
   const botoesNotas = () => `<button data-nota="${valor()}">Valor exato</button>
@@ -326,7 +327,7 @@ function abrirRecebimento(num) {
     camada.innerHTML = `
       <div class="folha receber">
         <div class="folha__topo"><div class="pilha" style="gap:2px"><h2>Finalizar entrega #${p.num}</h2><span class="pequeno suave">${p.cliente} · ${p.bairro}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
-        <div class="receber__total"><span class="rotulo">Valor do pedido</span><span class="preco">${moeda(p.total)}</span><span class="pequeno suave">Combinado: ${forma(p.pag).nome}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}</span></div>
+        <div class="receber__total"><span class="rotulo">${p.desconto && !convenio ? `A cobrar · pedido ${moeda(p.total)} com desconto de ${moeda(p.desconto.valor)}` : "Valor do pedido"}</span><span class="preco">${moeda(base)}</span><span class="pequeno suave">Combinado: ${forma(p.pag).nome}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}</span></div>
         ${convenio ? `<div class="aviso aviso--convenio">${icone("conta", "ic--sm")}<span><b>Convênio:</b> não cobre nada. O valor vai para a conta do cliente na loja.</span></div>` : `<div class="campo"><span class="rotulo-campo">Como o cliente pagou?</span>
           <div class="formas">
             ${dados.formasPagamento.map((f) => `
@@ -336,7 +337,7 @@ function abrirRecebimento(num) {
           </div>
         </div>
         ${CR.html(r.forma, eu, r.caixa)}
-        ${AV.html(aj, p.total)}`}
+        ${AV.html(aj, base)}`}
         ${r.forma === "dinheiro" ? `
           <div class="campo"><label for="recebido">Valor recebido em dinheiro <span class="obrigatorio">*</span></label>
             <input class="input num ${r.recebido ? "" : "input--pendente"}" id="recebido" inputmode="decimal" placeholder="Quanto o cliente entregou" value="${r.recebido}">
@@ -351,7 +352,7 @@ function abrirRecebimento(num) {
     if ($("#notasRecebido", camada)) $("#notasRecebido", camada).innerHTML = botoesNotas();
     $("#areaConfirmar", camada).innerHTML = areaConfirmar();
     $("#recebido", camada)?.classList.toggle("input--pendente", !r.recebido);
-    AV.atualizar(camada, aj, p.total);
+    AV.atualizar(camada, aj, base);
   };
   desenhar();
 
@@ -362,13 +363,13 @@ function abrirRecebimento(num) {
     const dinheiro = r.forma === "dinheiro";
     const recebido = dinheiro ? numero(r.recebido) : null;
     const troco = dinheiro ? arred(recebido - valor()) : null;
-    const ajuste = convenio ? null : AV.paraEnviar(aj, p.total);
+    const ajuste = convenio ? null : AV.paraEnviar(aj, base);
     try { await pedidos.concluirEntrega(p.num, { forma: r.forma, recebido, ajuste, caixa: convenio ? null : r.caixa }); }
     finally { enviando = false; }
     camada.remove();
     versao = versaoAtual();
     render();
-    toast(`Pedido #${p.num} entregue${ajuste ? ` · ${AV.rotuloMeio(AV.diferenca(aj, p.total))}` : ""}${troco ? ` · troco ${moeda(troco)}` : ""}`, "check");
+    toast(`Pedido #${p.num} entregue${ajuste ? ` · ${AV.rotuloMeio(AV.diferenca(aj, base))}` : ""}${troco ? ` · troco ${moeda(troco)}` : ""}`, "check");
   }
 
   camada.addEventListener("click", (e) => {

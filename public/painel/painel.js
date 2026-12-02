@@ -39,7 +39,7 @@ const lerPedidos = () => Fomito.pedidos.lista();
 
 /* status: quais status do pedido entram em cada coluna */
 const colunas = [
-  { id: "novo",      titulo: "Novos",            cor: "var(--laranja)",        status: ["novo"],          acao: "Aceitar",       proximo: "preparo" },
+  { id: "novo",      titulo: "Novos",            cor: "var(--laranja)",        status: ["novo"],          acao: "Iniciar",       proximo: "preparo" },
   { id: "preparo",   titulo: "Em preparo",       cor: "var(--amarelo-escuro)", status: ["preparo"],       acao: "Marcar pronto", proximo: "pronto" },
   { id: "pronto",    titulo: "Pronto / em rota", cor: "var(--roxo)",           status: ["pronto", "rota"], acao: null },
   { id: "concluido", titulo: "Concluídos",       cor: "var(--verde-escuro)",   status: ["concluido", "cancelado"], acao: null },
@@ -473,7 +473,7 @@ function tagStatus(status) {
    Pronto avisa quem leva: o motoboy (entrega) ou o garçom (mesa).
    Só o pedido de balcão é concluído aqui, quando o cliente retira. */
 function acaoDoPedido(p) {
-  if (p.status === "novo") return { texto: "Aceitar", proximo: "preparo" };
+  if (p.status === "novo") return { texto: "Iniciar", proximo: "preparo" };
   if (p.status === "preparo") return { texto: "Marcar pronto", proximo: "pronto" };
   if (p.status === "pronto" && p.modo === "local") return { texto: "Cliente retirou", proximo: "concluido" };
   return null;
@@ -506,25 +506,34 @@ function motivoCancelado(p) {
   return `<div class="pedido__situacao pedido__situacao--cancelado">${icone("fechar", "ic--sm")}<span>Cancelado${p.canceladoPor ? ` por <b>${esc(p.canceladoPor)}</b>` : ""}${p.canceladoEm ? ` às ${Fomito.pedidos.hora(p.canceladoEm)}` : ""}${p.motivoCancelamento ? `<br>Motivo: ${esc(p.motivoCancelamento)}` : ""}</span></div>`;
 }
 
+/* Desconto do pedido (botão "Pagamento", só o administrador): enquanto não foi pago */
+const emAberto = (p) => !["concluido", "cancelado"].includes(p.status);
+const podeDarDesconto = (p) => Fomito.ajusteValor.permitido() && emAberto(p) && p.pag !== "convenio";
+const seloDesconto = (p) => (p.desconto && emAberto(p)
+  ? `<div class="pedido__situacao pedido__desconto texto-desconto">${icone("editar", "ic--sm")}<span>Desconto de <b>${moeda(p.desconto.valor)}</b>${p.desconto.percentual ? ` (${String(p.desconto.percentual).replace(".", ",")}%)` : ""} · ${Fomito.esc(p.desconto.motivo)}</span></div>`
+  : "");
+
 function cardPedido(p) {
   const forma = Fomito.formaPag(p.pag) || { icone: "dinheiro", nome: "Pagamento" };
   const acao = acaoDoPedido(p);
+  const cobrar = Fomito.pedidos.aCobrar(p); // com o desconto do pedido, se houver
   const pagamento = p.modo === "local"
     ? (p.pag
-      ? `${icone(forma.icone, "ic--sm")}<span>${forma.nome} na retirada${p.pag === "dinheiro" && p.troco ? `<br>Troco para ${moeda(p.troco)}: separar <b>${moeda(p.troco - totalPedido(p))}</b>` : ""}${p.telefone ? `<br>${p.telefone}` : ""}</span>`
+      ? `${icone(forma.icone, "ic--sm")}<span>${forma.nome} na retirada${p.pag === "dinheiro" && p.troco ? `<br>Troco para ${moeda(p.troco)}: separar <b>${moeda(p.troco - cobrar)}</b>` : ""}${p.telefone ? `<br>${p.telefone}` : ""}</span>`
       : `${icone("usuario", "ic--sm")}<span>Pagamento na retirada${p.telefone ? `<br>${p.telefone}` : ""}</span>`)
-    : `${icone(forma.icone, "ic--sm")}<span>${forma.nome} na entrega${p.pag === "dinheiro" && p.troco ? `<br>Troco para ${moeda(p.troco)}: levar <b>${moeda(p.troco - totalPedido(p))}</b>` : ""}</span>`;
+    : `${icone(forma.icone, "ic--sm")}<span>${forma.nome} na entrega${p.pag === "dinheiro" && p.troco ? `<br>Troco para ${moeda(p.troco)}: levar <b>${moeda(p.troco - cobrar)}</b>` : ""}</span>`;
   return `
     <div class="card pedido ${p.status === "novo" ? "pedido--novo" : ""} ${p.status === "cancelado" ? "pedido--cancelado" : ""}" data-pedido="${p.num}" title="Ver detalhes do pedido">
       <div class="entre"><span class="forte num">#${p.num}</span><span class="pequeno fraco">${idadePedido(p)}</span></div>
       <div class="entre pedido__cliente"><span class="forte">${nomeDoCliente(p)}</span>${seloDoPedido(p)}</div>
       <div class="pedido__itens">${p.itens.map((item) => `<div class="pedido__item"><span class="pedido__item-nome"><b class="num">${item[1]}×</b> ${nomeItem(item)}</span>${Fomito.ajustesItemHtml(item)}</div>`).join("")}</div>
       ${["concluido", "cancelado"].includes(p.status) ? "" : `<div class="pedido__pag">${pagamento}</div>`}
-      ${situacaoEntrega(p)}${motivoCancelado(p)}
+      ${seloDesconto(p)}${situacaoEntrega(p)}${motivoCancelado(p)}
       ${p.whats && !["concluido", "cancelado"].includes(p.status) ? `<div class="pedido__whats">${icone("whatsapp", "ic--sm")}<span>WhatsApp enviado: ${p.whats}</span></div>` : ""}
-      <div class="entre"><span class="preco">${moeda(totalPedido(p))}</span>
+      <div class="entre"><span class="preco">${p.desconto && emAberto(p) ? `<s class="fraco pequeno">${moeda(totalPedido(p))}</s> ${moeda(cobrar)}` : moeda(totalPedido(p))}</span>
         <span class="linha" style="gap:6px">
           ${p.status === "cancelado" ? `<span class="tag tag--vermelho">Cancelado</span>` : ""}
+          ${podeDarDesconto(p) ? `<button class="btn-icone ${p.desconto ? "btn-icone--ativo" : ""}" data-pagamento="${p.num}" aria-label="Pagamento e desconto do pedido ${p.num}" title="Pagamento: dar desconto">${icone("moeda", "ic--sm")}</button>` : ""}
           ${!["novo", "cancelado"].includes(p.status) ? `<button class="btn-icone" data-cupom="${p.num}" aria-label="Imprimir cupom do pedido ${p.num}" title="Imprimir cupom">${icone("impressora", "ic--sm")}</button>` : ""}
           ${acao ? `<button class="btn ${p.status === "novo" ? "btn--primario" : "btn--contorno"} btn--sm" data-avancar="${p.num}">${acao.texto}</button>` : ""}
         </span>
@@ -568,11 +577,70 @@ function renderPedidos() {
   atualizarBadge();
 }
 
+/* Botão "Pagamento" do cartão (só o administrador): desconto em R$ ou %, com motivo, até o pedido ser pago.
+   O novo total aparece na hora em todas as telas; quem recebe já cobra o valor com desconto. */
+const MOTIVOS_DESCONTO = ["Cortesia da casa", "Cliente fiel", "Atraso na entrega", "Produto com problema"];
+async function janelaDescontoPedido(p) {
+  if (!p || !podeDarDesconto(p)) return;
+  const total = totalPedido(p);
+  const d = p.desconto;
+  let remover = false;
+  const calcular = ({ tipo, valor }) => {
+    const n = Fomito.valor(valor);
+    const desc = tipo === "percentual" ? Math.round(total * n) / 100 : n;
+    return { n, desc: Math.round(desc * 100) / 100 };
+  };
+  const previa = (v) => {
+    const { desc } = calcular(v);
+    return desc > 0 && desc < total
+      ? `<div class="ajuste-dif ajuste-dif--desconto"><span>Desconto</span><strong class="num">− ${moeda(desc)}</strong></div><div class="entre"><span class="forte">Novo total</span><span class="preco">${moeda(total - desc)}</span></div>`
+      : `<span class="pequeno fraco">Digite o desconto para ver o novo total.</span>`;
+  };
+  const r = await Fomito.dialogo({
+    titulo: `Pagamento · pedido #${p.num}`,
+    topo: `<div class="entre"><span class="suave">Valor do pedido</span><span class="preco">${moeda(total)}</span></div>
+      ${d ? `<div class="entre pequeno"><span class="texto-desconto">Desconto atual: ${moeda(d.valor)} · ${Fomito.esc(d.motivo)} (${Fomito.esc(d.por)})</span><button type="button" class="link" data-tirar-desconto>Tirar o desconto</button></div>` : ""}`,
+    campos: [
+      { id: "tipo", rotulo: "Desconto em", tipo: "select", opcoes: [["valor", "R$ (valor)"], ["percentual", "% (porcentagem)"]], valor: d?.percentual ? "percentual" : "valor" },
+      { id: "valor", rotulo: "Quanto", tipo: "moeda", obrigatorio: true, valor: d ? String(d.percentual ?? d.valor).replace(".", ",") : "", placeholder: "Ex.: 5,00 ou 10",
+        validar: (v) => { const n = Fomito.valor(v); return n > 0 ? null : "Digite o desconto."; } },
+      { id: "motivo", rotulo: "Motivo", obrigatorio: true, valor: d?.motivo || "", placeholder: "Ex.: cliente fiel, atraso na entrega", max: 200,
+        validar: (v) => (v.length >= 3 ? null : "Escreva o motivo do desconto."), ajuda: MOTIVOS_DESCONTO.map((m) => `<button type="button" class="link" data-motivo-desconto="${Fomito.esc(m)}">${m}</button>`).join(" · ") },
+    ],
+    confirmar: "Aplicar desconto",
+    foco: false,
+    aoDigitar: (v, camada) => { camada.querySelector("#previaDesconto").innerHTML = previa(v); },
+  }, (camada) => {
+    camada.querySelector(".form-erro").insertAdjacentHTML("beforebegin", `<div id="previaDesconto" class="pilha" style="gap:6px"></div>`);
+    const ler = () => ({ tipo: camada.querySelector("#dlg-tipo").value, valor: camada.querySelector("#dlg-valor").value });
+    camada.querySelector("#previaDesconto").innerHTML = previa(ler());
+    camada.querySelector("#dlg-tipo").addEventListener("change", () => { camada.querySelector("#previaDesconto").innerHTML = previa(ler()); });
+    camada.addEventListener("click", (e) => {
+      const m = e.target.closest("[data-motivo-desconto]");
+      if (m) { camada.querySelector("#dlg-motivo").value = m.dataset.motivoDesconto; return; }
+      if (e.target.closest("[data-tirar-desconto]")) { remover = true; camada.querySelector("[data-cancelar]").click(); }
+    });
+  });
+  if (remover) {
+    await Fomito.pedidos.desconto(p.num, { remover: true });
+    renderPedidos();
+    return toast(`Desconto tirado do pedido #${p.num}. Total: ${moeda(total)}`, "check");
+  }
+  if (!r) return;
+  const { desc } = calcular(r);
+  if (!(desc < total)) return toast("O desconto precisa ser menor que o valor do pedido.", "info");
+  const novo = await Fomito.pedidos.desconto(p.num, { tipo: r.tipo, valor: r.valor, motivo: r.motivo });
+  renderPedidos();
+  toast(`Pedido #${p.num}: desconto de ${moeda(novo.desconto.valor)}. Novo total ${moeda(novo.aCobrar)}`, "check");
+}
+
 /* As mensagens de WhatsApp saem do servidor: recebido, em preparo (ao aceitar),
    saiu para entrega e entregue (pelo motoboy). */
 document.addEventListener("click", async (e) => {
   const reimprimir = e.target.closest("[data-cupom]");
   if (reimprimir) return mostrarCupom(Fomito.pedidos.doNumero(reimprimir.dataset.cupom), false);
+  const pagamentoPedido = e.target.closest("[data-pagamento]");
+  if (pagamentoPedido) return janelaDescontoPedido(Fomito.pedidos.doNumero(pagamentoPedido.dataset.pagamento));
 
   const b = e.target.closest("[data-avancar]");
   if (!b) return;
@@ -588,7 +656,7 @@ document.addEventListener("click", async (e) => {
     pagamento = await janelaRetirada(antes);
     if (!pagamento) return;
   }
-  const p = await Fomito.pedidos.avancar(antes.num, pagamento);
+  const p = await Fomito.pedidos.avancar(antes.num, pagamento, antes.status);
   pedidosSincronizados();
   renderPedidos();
 
@@ -601,11 +669,12 @@ document.addEventListener("click", async (e) => {
 
 /* "Cliente retirou": como ele pagou no balcão. Convênio não cobra. */
 function janelaRetirada(p) {
-  const total = totalPedido(p);
+  const total = p.pag === "convenio" ? totalPedido(p) : Fomito.pedidos.aCobrar(p); // com o desconto do pedido, se houver
   return janelaPagamento({
     titulo: `Cliente retirou · #${p.num}`,
     subtitulo: p.cliente,
     total,
+    ...(p.desconto ? { rotuloTotal: `A cobrar (com desconto de ${moeda(p.desconto.valor)})` } : {}),
     combinado: p.pag ? `Combinado: ${Fomito.formaPag(p.pag)?.nome || "-"}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}` : "Pagamento na retirada",
     forma: p.pag === "convenio" ? "convenio" : p.pag || "",
     trocoCombinado: p.troco,
@@ -625,7 +694,7 @@ function janelaRetirada(p) {
  */
 function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor do pedido", combinado = "", forma = "", trocoCombinado = null, botao = "Confirmar", valorEditavel = false, observacao = false, ajuste = false, descontoConvenio = false }) {
   const arred = (n) => Math.round(n * 100) / 100;
-  const numero = (t) => parseFloat(String(t).replace(/\./g, "").replace(",", ".")) || 0;
+  const numero = (t) => Fomito.valor(t); // aceita "50,00" e "50.00"
   const convenio = forma === "convenio";
   const r = { forma, recebido: "", valor: total.toFixed(2).replace(".", ","), obs: "", quitar: false, motivo: "", caixa: null };
   /* Em qual caixa entra (caixas do restaurante): já vem o da pessoa; dá para trocar */
@@ -773,7 +842,7 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
 /* Janela com a prévia do cupom de 80mm. Ao aceitar, já manda imprimir. */
 function mostrarCupom(p, aoAceitar) {
   janelaCupom({
-    titulo: aoAceitar ? "Pedido aceito" : "Cupom do pedido",
+    titulo: aoAceitar ? "Pedido iniciado" : "Cupom do pedido",
     texto: alertas.textoCupom(comTotal(p)),
     imprimir: () => alertas.imprimirCupom(comTotal(p)),
     aoAceitar,
@@ -1581,7 +1650,7 @@ function ligarConfig() {
       await Fomito.config.salvar(rascunho);
       if (rascunhoLoja) {
         const { formas, ...loja } = rascunhoLoja;
-        Object.assign(dados.lanchonete, loja, { taxaEntrega: parseFloat(String(loja.taxaEntrega).replace(",", ".")) || 0, mesas: Number(loja.mesas) || 0, horario: Fomito.textoFuncionamento(loja) });
+        Object.assign(dados.lanchonete, loja, { taxaEntrega: Fomito.valor(loja.taxaEntrega), mesas: Number(loja.mesas) || 0, horario: Fomito.textoFuncionamento(loja) });
         dados.formasPagamento.forEach((f) => { f.ativa = formas[f.id]; });
         await Fomito.salvarCardapio();
         rascunhoLoja = null;

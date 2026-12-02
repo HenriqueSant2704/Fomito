@@ -61,7 +61,9 @@ async function bolsa(c, tipo, nome, { criar = true } = {}) {
 async function garantirSessao(c, conta, { dia, por, em = null, livre = false }) {
   const s = await sessoes.aberta(c, conta.id);
   if (s) return s;
-  return sessoes.abrir(c, conta, { contado: Number(conta.saldo), por: por || 'Sistema', dia, dados: { reaberta: true, troco: 0 }, em, livre });
+  /* Reabre "contando" só o DINHEIRO: a abertura compara com o dinheiro do caixa. O saldo total também tem cartão e Pix,
+     e num caixa que recebe tudo (ex.: bolsa do motoboy) isso virava uma diferença falsa e a correção falhava. */
+  return sessoes.abrir(c, conta, { contado: await mov.saldoDinheiro(c, conta.id), por: por || 'Sistema', dia, dados: { reaberta: true, troco: 0 }, em, livre });
 }
 
 /** Dia do caixa (dia da loja) do turno */

@@ -116,7 +116,7 @@ async function janelaConvenio(telefone) {
     try {
       await Fomito.api("PUT", `/convenios/${tel}`, {
         ativo, cpf: cpf || undefined, nome: $("#cvNome", camada)?.value || "",
-        empresa: $("#cvEmpresa", camada).value, limite: parseFloat($("#cvLimite", camada).value.replace(/\./g, "").replace(",", ".")) || 0, diaFechamento: Number($("#cvDia", camada).value),
+        empresa: $("#cvEmpresa", camada).value, limite: Fomito.valor($("#cvLimite", camada).value), diaFechamento: Number($("#cvDia", camada).value),
         ...(atual && !cpf ? { manterCpf: true } : {}),
       });
     } catch (err) { return erro(err.message); }
@@ -267,7 +267,7 @@ async function janelaReceberConvenio(telefone, extrato) {
     subtitulo: "O valor entra no caixa escolhido e baixa a conta do convênio.",
     total: x.devido, rotuloTotal: "Em aberto no convênio",
     forma: "pix", valorEditavel: true, observacao: true, botao: "Receber pagamento",
-    descontoConvenio: true, // pagou menos: deixar a diferença em aberto ou dar de desconto (item 20)
+    descontoConvenio: Fomito.ajusteValor.permitido(), // pagou menos: em aberto ou, só o administrador, dar de desconto (item 20)
   });
   if (!r) return;
   try {

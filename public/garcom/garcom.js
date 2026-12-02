@@ -475,7 +475,7 @@ function abrirLancamento(mesa) {
      • "Cobrar outro valor" (item 20): desconto ou valor a mais autorizado, com motivo.
        A conta passa a ser o valor cobrado e o motivo fica no caixa e no fechamento. */
 const arred = (n) => Math.round(n * 100) / 100;
-const numero = (texto) => parseFloat(String(texto).replace(/\./g, "").replace(",", ".")) || 0;
+const numero = (texto) => Fomito.valor(texto); // aceita "50,00" e "50.00"
 
 function abrirFechamento(mesa) {
   /* Sem taxa de serviço (decisão do restaurante): a conta é só o consumo */

@@ -6,7 +6,7 @@ const db = require('./db');
 const loja = require('./loja');
 const whatsapp = require('./whatsapp');
 const { erro, falhar, arred, numero, texto, soDigitos, formatarTelefone, separarNumero } = require('./util');
-const { montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento } = require('./regras');
+const { montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, SO_ADMIN_AJUSTA } = require('./regras');
 const turno = require('./turno');
 const { montarComprovante } = require('./comprovante-convenio');
 const estoque = require('./estoque');
@@ -254,7 +254,7 @@ async function redividirComanda(numero, { pessoas, forma = 'pix', motivo }, por)
 }
 
 const CAMPOS = ['forma', 'valor', 'recebido', 'troco', 'ref'];
-async function corrigirMovimento(id, novo, { motivo }, por) {
+async function corrigirMovimento(id, novo, { motivo }, por, perfil = '') {
   if (!texto(motivo)) falhar(400, 'Escreva o motivo da correção.');
   return db.tx(async (c) => {
     const caixa = await caixaAberto(c, true);
@@ -267,6 +267,9 @@ async function corrigirMovimento(id, novo, { motivo }, por) {
     const depois = { ...antes };
     if (novo.valor !== undefined) depois.valor = numero(novo.valor);
     if (!(depois.valor > 0)) falhar(400, 'Informe o valor.');
+    /* Mudar o VALOR de uma venda de pedido ou mesa é dar desconto (ou cobrar a mais): só o administrador.
+       O atendente continua corrigindo a forma, o recebido e o caixa. Venda rápida: o valor é o que se digitou na hora. */
+    if (['comanda', 'entrega', 'balcao'].includes(m.tipo) && Math.abs(depois.valor - Number(antes.valor)) >= 0.005 && perfil !== 'admin') falhar(403, SO_ADMIN_AJUSTA);
     if (['comanda', 'entrega', 'balcao', 'rapida'].includes(m.tipo) && novo.forma) {
       Object.assign(depois, conferirPagamento({ forma: novo.forma, valor: depois.valor, recebido: novo.recebido }));
     }
@@ -549,8 +552,50 @@ async function alterarPedido(c, num, fn) {
   return novo;
 }
 
+/* ---------- Desconto do pedido (regra do dono, 02/12/2026) ----------
+   O administrador dá o desconto pelo botão "Pagamento" do cartão do pedido (entrega e retirada), em R$ ou %,
+   com motivo, a qualquer momento até o pedido ser pago. O total a cobrar já aparece com desconto em todas as
+   telas, e quem recebe (motoboy, balcão) cobra esse valor. No pagamento o desconto vira o "ajuste" do item 20
+   (caixa, bolsas e relatório de descontos continuam iguais). */
+const aCobrar = (p) => (p.desconto ? arred(Number(p.total) - p.desconto.valor) : Number(p.total));
+const ajusteDoDesconto = (p) => (p.desconto
+  ? { total: arred(Number(p.total)), cobrado: aCobrar(p), diferenca: arred(-p.desconto.valor), motivo: p.desconto.motivo, por: p.desconto.por, em: p.desconto.em, doPedido: true }
+  : null);
+
+async function descontoPedido(num, { tipo, valor, motivo, remover } = {}, por, perfil) {
+  if (perfil !== 'admin') falhar(403, SO_ADMIN_AJUSTA);
+  return db.tx((c) => alterarPedido(c, num, async (p) => {
+    if (p.status === 'concluido') falhar(409, `O pedido #${p.num} já foi pago: o desconto não muda mais.`);
+    if (p.status === 'cancelado') falhar(409, `O pedido #${p.num} foi cancelado.`);
+    if (p.pag === 'convenio') falhar(400, 'Pedido de convênio: o desconto é dado ao receber o convênio (página Convênios).');
+    const antes = p.desconto || null;
+    const historico = [...(p.descontoHistorico || [])];
+    if (remover) {
+      if (!antes) falhar(400, 'Esse pedido não tem desconto.');
+      historico.push({ em: Date.now(), por, antes, depois: null });
+      return { desconto: null, descontoHistorico: historico };
+    }
+    const total = Number(p.total);
+    const n = numero(valor);
+    const percentual = tipo === 'percentual' ? n : null;
+    if (percentual !== null && !(percentual > 0 && percentual < 100)) falhar(400, 'Digite uma porcentagem maior que 0 e menor que 100.');
+    const v = percentual !== null ? arred((total * percentual) / 100) : n;
+    if (!(v > 0)) falhar(400, 'Digite o valor do desconto.');
+    if (v > total - 0.01) falhar(400, `O desconto precisa ser menor que o valor do pedido (R$ ${total.toFixed(2).replace('.', ',')}).`);
+    const porque = texto(motivo, 200);
+    if (porque.length < 3) falhar(400, 'Escreva o motivo do desconto.');
+    const desconto = { valor: v, ...(percentual !== null ? { percentual } : {}), motivo: porque, por, em: Date.now() };
+    historico.push({ em: desconto.em, por, antes, depois: desconto });
+    return { desconto, descontoHistorico: historico };
+  }));
+}
+
 /** Painel: aceitar (preparo), marcar pronto e, no balcão, cliente retirou. */
-async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa } = {}, por = '') {
+const STATUS_AVANCAR = ['novo', 'preparo', 'pronto'];
+async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, de } = {}, por = '', perfil = '') {
+  /* "de": o status que a tela mostrava. Sem ele, dois aparelhos tocando "Aceitar" juntos
+     faziam o pedido pular de "novo" direto para "pronto" (o segundo toque avançava de novo). */
+  if (!STATUS_AVANCAR.includes(de)) falhar(400, 'A tela está desatualizada. Atualize a página e tente de novo.');
   const pedido = await db.tx(async (c) => {
     /* Balcão/retirada: quando o cliente retira, o pagamento entra no caixa (como a entrega e a mesa) */
     /* Sem caixa aberto, a loja não mexe no pedido. Para ACEITAR, o caixa tem que ser de hoje. */
@@ -558,6 +603,7 @@ async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa } = 
     let pagamento = null;
     let ajusteValor = null;
     const p = await alterarPedido(c, num, async (atual) => {
+      if (atual.status !== de) falhar(409, `O pedido #${atual.num} já mudou em outro aparelho. A tela vai atualizar.`);
       if (atual.status === 'novo') {
         const s = turno.situacao(caixa.dados);
         if (s.caixa === 'atrasado') falhar(409, turno.mensagemAtrasado(s));
@@ -568,7 +614,7 @@ async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa } = 
       if (atual.status === 'preparo') return { status: 'pronto', prontoEm: Date.now() };
       if (atual.status === 'pronto' && atual.modo === 'local') {
         /* Desconto ou valor a mais (item 20): não vale no convênio, que não cobra na hora */
-        ajusteValor = atual.pag === 'convenio' ? null : conferirAjuste(atual.total, ajuste, por);
+        ajusteValor = atual.pag === 'convenio' ? null : (conferirAjuste(atual.total, ajuste, por, perfil) || ajusteDoDesconto(atual)); // sem outro valor na hora, vale o desconto dado no pedido
         const cobrar = ajusteValor ? ajusteValor.cobrado : atual.total;
         pagamento = atual.pag === 'convenio' ? { forma: 'convenio', valor: atual.total } : conferirPagamento({ forma, valor: cobrar, recebido, caixa: noCaixa });
         return { status: 'concluido', entregueEm: Date.now(), pagoCom: pagamento.forma, recebido: pagamento.recebido ?? null, trocoDado: pagamento.troco ?? null, retiradoPor: por, ...(ajusteValor ? { ajusteValor } : {}) };
@@ -640,7 +686,7 @@ async function concluirEntrega(num, { forma, recebido, ajuste, caixa: noCaixa },
       if (atual.status !== 'rota') falhar(409, `O pedido #${atual.num} ainda não saiu para entrega.`);
       if (perfil === 'motoboy' && atual.motoboy && atual.motoboy !== por) falhar(403, `O pedido #${atual.num} está com ${atual.motoboy}.`);
       /* Desconto ou valor a mais autorizado na porta do cliente (item 20). Convênio não cobra na hora. */
-      ajusteValor = atual.pag === 'convenio' ? null : conferirAjuste(atual.total, ajuste, por);
+      ajusteValor = atual.pag === 'convenio' ? null : (conferirAjuste(atual.total, ajuste, por, perfil) || ajusteDoDesconto(atual)); // sem outro valor na hora, vale o desconto dado no pedido
       const cobrar = ajusteValor ? ajusteValor.cobrado : atual.total;
       pagamento = atual.pag === 'convenio' ? { forma: 'convenio', valor: atual.total } : conferirPagamento({ forma, valor: cobrar, recebido, caixa: noCaixa });
       return {
@@ -946,7 +992,7 @@ async function pedirConta(mesa, sim = true) {
  * Fecha a conta: confere que os pagamentos cobrem o total (com ou sem os 10%),
  * a comanda vira um pedido antigo e cada pagamento entra no caixa.
  */
-async function fecharComanda(mesa, { pagamentos, pessoas = 1, ajuste }, por) {
+async function fecharComanda(mesa, { pagamentos, pessoas = 1, ajuste }, por, perfil = '') {
   if (!Array.isArray(pagamentos) || !pagamentos.length) falhar(400, 'Informe o pagamento.');
   return db.tx(async (c) => {
     const caixa = await exigirCaixa(c); // a mesa de ontem ainda fecha no caixa de ontem
@@ -964,7 +1010,7 @@ async function fecharComanda(mesa, { pagamentos, pessoas = 1, ajuste }, por) {
       conferidos.push({ forma: 'convenio', valor: v, telefone: conv.telefone, cliente: conv.nome });
     }
     /* Desconto ou valor a mais na conta da mesa (item 20): os pagamentos somam o valor cobrado */
-    const ajusteValor = conferirAjuste(totalFinal, ajuste, por);
+    const ajusteValor = conferirAjuste(totalFinal, ajuste, por, perfil);
     const cobrar = ajusteValor ? ajusteValor.cobrado : totalFinal;
     const pago = arred(conferidos.reduce((s, p) => s + p.valor, 0));
     if (Math.abs(pago - cobrar) > 0.02) falhar(400, `Os pagamentos somam ${pago.toFixed(2).replace('.', ',')}, mas a conta é ${cobrar.toFixed(2).replace('.', ',')}.`);
@@ -1372,7 +1418,7 @@ async function extratoConvenio(telefone) {
  * Pagou menos que o devido: a diferença fica em aberto para o próximo acerto (padrão) ou,
  * com desconto ({ motivo }), a loja dá a diferença de desconto e a conta fica quitada (item 20).
  */
-async function receberConvenio(telefone, { valor, forma, recebido, obs, desconto, caixa: noCaixa }, por) {
+async function receberConvenio(telefone, { valor, forma, recebido, obs, desconto, caixa: noCaixa }, por, perfil = '') {
   const tel = soDigitos(telefone);
   const feito = await db.tx(async (c) => {
     const caixa = await caixaAberto(c, true);
@@ -1385,6 +1431,7 @@ async function receberConvenio(telefone, { valor, forma, recebido, obs, desconto
     const falta = arred(devido - pagamento.valor);
     let dado = 0, motivo = null;
     if (desconto && falta > 0.005) {
+      if (perfil !== 'admin') falhar(403, SO_ADMIN_AJUSTA); // desconto, só o administrador (regra do dono)
       motivo = texto(desconto.motivo, 200);
       if (motivo.length < 3) falhar(400, 'Escreva o motivo do desconto.');
       dado = falta;
@@ -1485,7 +1532,7 @@ module.exports = {
   definirConvenio, listarConvenios, extratoConvenio, receberConvenio, enviarExtratoConvenio, estornarConvenio, enviarComprovanteConvenio, textoComprovanteConvenio,
   mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe,
   abrirCaixas, fecharUmCaixa, juntarCaixa, vendaRapida, desfazerVendaRapida, corrigirMovimento, redividirComanda,
-  criarPedido, avancarPedido, cancelarPedido, sairParaEntrega, concluirEntrega,
+  criarPedido, avancarPedido, descontoPedido, aCobrar, cancelarPedido, sairParaEntrega, concluirEntrega,
   lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
   buscarCliente, salvarCliente, criarClientePelaLoja, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, definirSenhaComCodigo,
 };

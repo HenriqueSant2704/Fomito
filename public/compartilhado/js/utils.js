@@ -9,6 +9,16 @@ window.Fomito = window.Fomito || {};
    Use sempre esta, no lugar de escapes locais em cada tela. */
 Fomito.esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+/* Valor em reais digitado na tela → número. Aceita vírgula ou ponto como decimal:
+   "50,00" e "50.00" → 50 · "1.500,00" e "1.500" → 1500 · "R$ 12,5" → 12.5
+   (antes "50.00" virava 5000: o ponto era sempre tratado como milhar) */
+Fomito.valor = (texto) => {
+  const t = String(texto ?? "").replace(/R\$|\s/g, "");
+  if (t.includes(",")) return parseFloat(t.replace(/\./g, "").replace(",", ".")) || 0; // 1.500,00
+  if (/^\d{1,3}(\.\d{3})+$/.test(t)) return parseFloat(t.replace(/\./g, "")) || 0; // 1.500 (milhar)
+  return parseFloat(t) || 0; // 50.00 ou 50
+};
+
 /* Formata número como moeda: 24.9 -> "R$ 24,90" */
 /* Taxa de entrega: R$ 0 vira "Frete grátis" */
 Fomito.taxaTexto = (valor) => (Number(valor) > 0 ? Fomito.moeda(Number(valor)) : "Frete grátis");

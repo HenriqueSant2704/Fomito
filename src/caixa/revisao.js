@@ -17,6 +17,7 @@ const { auditar, historico } = require('./auditoria');
 const mov = require('./movimentos');
 const categorias = require('./categorias');
 const travas = require('./travas');
+const sessoes = require('./sessoes');
 
 const dataCurta = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '');
 
@@ -133,6 +134,9 @@ async function revisar(id, corpo, usuario) {
     const conta = await mov.travarCaixa(c, pre.caixa);
     const { rows: [s] } = await c.query('SELECT * FROM caixa_sessoes WHERE id = $1 FOR UPDATE', [n]);
     if (s.aberta) falhar(409, `${conta.nome} ainda está aberto: a diferença se acerta no fechamento.`);
+    /* A abertura seguinte já acertou a diferença deste fechamento: revisar agora contaria duas vezes */
+    const acertada = await sessoes.aberturaDepoisComDiferenca(c, conta.id, n);
+    if (acertada) falhar(409, sessoes.msgAcertadaNaAbertura(conta, acertada));
     const esperado = Number(s.esperado);
     const antes = { contado: Number(s.contado), diferenca: Number(s.diferenca) };
 
