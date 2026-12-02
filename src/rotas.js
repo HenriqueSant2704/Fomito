@@ -269,6 +269,8 @@ r.post('/clientes/novo', balcao, ok(async (req) => {
   require('./estado').limparCacheClientes(); // já aparece na lista
   return feito;
 }));
+/* Remover um endereço salvo do cliente (ficha do cliente). Editar e somar endereço usam o POST /clientes. */
+r.delete('/clientes/:telefone/enderecos/:id', balcao, ok((req) => s.removerEnderecoCliente(req.params.telefone, req.params.id)));
 /* Histórico de pedidos de um cliente (os 40 últimos) */
 r.get('/clientes/:telefone/historico', balcao, ok(async (req) => {
   const { rows } = await db.query(

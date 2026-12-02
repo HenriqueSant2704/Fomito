@@ -34,6 +34,26 @@ Fomito.adicionaisDo = (prod) => {
 };
 Fomito.todosAdicionaisDo = (prod) => (prod ? Fomito.dados.adicionais[prod.cat] || [] : []);
 
+/* ---------- Quantidade de cada adicional (02/12) ----------
+   O item guarda o código do adicional uma vez por unidade: ["ovo", "ovo", "bacon"] = 2 ovos e 1 bacon.
+   Pedido antigo (cada código uma vez só) continua igual. O servidor confere o preço (regras.js).
+   adicionaisEscolhidos → [{ ...adicional, qtd }] na ordem do cardápio
+   nomeAdicional → "2x Ovo" (ou só "Ovo" quando é 1) */
+Fomito.MAX_POR_ADICIONAL = 10;
+Fomito.qtdAdicionais = (extras) => (Array.isArray(extras) ? extras : []).reduce((m, id) => ((m[id] = (m[id] || 0) + 1), m), {});
+Fomito.adicionaisEscolhidos = (prod, extras) => {
+  const q = Fomito.qtdAdicionais(extras);
+  return Fomito.todosAdicionaisDo(prod).filter((a) => q[a.id]).map((a) => ({ ...a, qtd: q[a.id] }));
+};
+Fomito.somaAdicionais = (prod, extras) => Fomito.adicionaisEscolhidos(prod, extras).reduce((s, a) => s + a.preco * a.qtd, 0);
+Fomito.nomeAdicional = (a) => (a.qtd > 1 ? `${a.qtd}x ${a.nome}` : a.nome);
+/** Muda a quantidade de um adicional na lista (passo +1/−1), entre 0 e o máximo */
+Fomito.mudarAdicional = (extras, id, passo) => {
+  const q = Fomito.qtdAdicionais(extras);
+  const novo = Math.max(0, Math.min(Fomito.MAX_POR_ADICIONAL, (q[id] || 0) + passo));
+  return [...(extras || []).filter((x) => x !== id), ...Array(novo).fill(id)];
+};
+
 /* ---------- Escolha incluída (ex.: jantinha com direito a 1 espeto) ----------
    prod.escolha = { titulo, cat, fora: [ids] }: o cliente escolhe UM produto da categoria "cat",
    sem pagar a mais. Esgotado não aparece. O servidor confere de novo (regras.js). */
