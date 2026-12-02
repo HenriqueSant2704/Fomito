@@ -46,7 +46,7 @@ window.Fomito = window.Fomito || {};
   const buscarRemoto = async (telefone) => (await Fomito.api("POST", "/clientes/buscar", { telefone })).cliente;
 
   /** Cria o cadastro com o primeiro endereço (ou soma o endereço ao cadastro existente) */
-  const cadastrar = ({ telefone, nome, endereco }) => Fomito.acao("POST", "/clientes", { telefone, nome, endereco });
+  const cadastrar = ({ telefone, nome, endereco, cpf }) => Fomito.acao("POST", "/clientes", { telefone, nome, endereco, ...(cpf ? { cpf } : {}) });
 
   /** Soma mais um endereço ao cliente. Retorna o cliente atualizado, com enderecoId do novo. */
   const adicionarEndereco = (telefone, endereco) => Fomito.acao("POST", "/clientes", { telefone, endereco });

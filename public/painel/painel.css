@@ -790,6 +790,10 @@ button.tag { cursor: pointer; }
 .chip-fav { display: inline-flex; gap: 6px; align-items: center; padding: 6px 10px; border-radius: 999px; background: var(--laranja-claro); color: var(--laranja-escuro); font-size: 13px; }
 .balao-whats { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 4px 14px 14px 14px; background: #E7FFDB; border: 1px solid #CDEFC0; }
 .balao-whats p { margin: 0; font-size: 13.5px; color: #1F2937; white-space: pre-wrap; }
+/* Novo cliente (menu Clientes) */
+.novo-cliente { display: flex; flex-direction: column; gap: 14px; }
+.novo-cliente__endereco { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px dashed var(--borda-forte); border-radius: 12px; background: var(--superficie-2); }
+.form-grade--endereco { grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); }
 .input--sm { height: 38px; min-height: 38px; padding: 0 10px; font-size: 13.5px; width: auto; }
 
 /* ---------- Clientes: ranking em pódio ---------- */

@@ -223,7 +223,7 @@ function abrirLancarPedido({ mesa = null } = {}) {
   /* A loja só lança pedido com o caixa de hoje aberto */
   if (!Fomito.turno.conferir({ novo: true })) return;
   if ($("#lancarPedido")) $("#lancarPedido").remove();
-  novo = { mesaFixa: !!mesa, modo: mesa ? "mesa" : "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, mesa: "1", nome: "", telMesa: "", linhas: [], pag: Fomito.formasAtivas()[0]?.id || "dinheiro", troco: "", cat: dados.categorias[0]?.id || "", busca: "" };
+  novo = { mesaFixa: !!mesa, modo: mesa ? "mesa" : "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, mesa: "1", nome: "", telMesa: "", cpf: "", end: { rua: "", numero: "", bairro: "" }, linhas: [], pag: Fomito.formasAtivas()[0]?.id || "dinheiro", troco: "", cat: dados.categorias[0]?.id || "", busca: "" };
   if (mesa) novo.mesa = String(mesa);
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--centro";
@@ -271,6 +271,7 @@ function renderLancarPedido() {
     <div class="lancar__rodape" id="rodapeLancar">${rodapeLancar()}</div>`;
 }
 
+const escNovo = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 function blocoClienteNovo() {
   if (novo.modo === "mesa") {
     /* Mesa sem comanda: o nome é obrigatório e o celular, opcional. Ficam só na comanda (não fazem cadastro). */
@@ -306,9 +307,9 @@ function blocoClienteNovo() {
       </div>` : ""}
     ${novo.buscou && !c ? `
       <div class="aviso">${icone("info", "ic--sm")}<span>Telefone sem cadastro. Preencha para salvar o cliente.</span></div>
-      <div class="campo"><label for="nNome">Nome</label><input id="nNome" class="input" value="${novo.nome}"></div>
-      <div class="duas-campos"><div class="campo"><label for="nRua">Rua</label><input id="nRua" class="input" placeholder="Ex.: Rua das Flores"></div><div class="campo"><label for="nNumero">Número</label><input id="nNumero" class="input" inputmode="numeric" placeholder="120"></div></div>
-      <div class="campo"><label for="nBairro">Bairro</label><input id="nBairro" class="input"></div>` : ""}`;
+      <div class="campo"><label for="nNome">Nome</label><input id="nNome" class="input" value="${escNovo(novo.nome)}"></div>
+      <div class="duas-campos"><div class="campo"><label for="nRua">Rua</label><input id="nRua" class="input" placeholder="Ex.: Rua das Flores" value="${escNovo(novo.end.rua)}"></div><div class="campo"><label for="nNumero">Número</label><input id="nNumero" class="input" inputmode="numeric" placeholder="120" value="${escNovo(novo.end.numero)}"></div></div>
+      <div class="duas-campos"><div class="campo"><label for="nBairro">Bairro</label><input id="nBairro" class="input" value="${escNovo(novo.end.bairro)}"></div><div class="campo"><label for="nCpf">CPF <span class="fraco">(opcional)</span></label><input id="nCpf" class="input" inputmode="numeric" data-mascara="cpf" maxlength="14" placeholder="000.000.000-00" value="${escNovo(novo.cpf)}"></div></div>` : ""}`;
 }
 
 function seletorProdutos() {
@@ -418,8 +419,10 @@ async function confirmarNovo() {
     let c = novo.cliente;
     if (!c) {
       const nome = $("#nNome").value.trim(), rua = $("#nRua").value.trim(), numero = $("#nNumero").value.trim(), bairro = $("#nBairro").value.trim();
+      const cpf = $("#nCpf").value.replace(/\D/g, "");
       if (!nome || !rua || !numero || !bairro) return toast("Preencha nome, rua, número e bairro do cliente", "info");
-      c = await Fomito.clientes.cadastrar({ telefone: novo.telefone, nome, endereco: { apelido: "Casa", rua, numero, bairro, compl: "", ref: "" } });
+      if (cpf && cpf.length !== 11) return toast("O CPF tem 11 números. Confira ou deixe vazio (não é obrigatório).", "info");
+      c = await Fomito.clientes.cadastrar({ telefone: novo.telefone, nome, cpf, endereco: { apelido: "Casa", rua, numero, bairro, compl: "", ref: "" } });
       novo.cliente = c;
       novo.enderecoId = c.enderecoId;
     }
@@ -476,6 +479,11 @@ function digitacaoLancar(e) {
   if (t.id === "nTel") t.value = Fomito.clientes.formatarTelefone(t.value);
   if (t.id === "nNome") novo.nome = t.value;
   if (t.id === "nTelMesa") novo.telMesa = t.value;
+  /* Cliente novo da entrega: guarda o que foi digitado (trocar o pagamento redesenha a janela) */
+  if (t.id === "nCpf") novo.cpf = t.value;
+  if (t.id === "nRua") novo.end.rua = t.value;
+  if (t.id === "nNumero") novo.end.numero = t.value;
+  if (t.id === "nBairro") novo.end.bairro = t.value;
   if (t.id === "nMesa") {
     novo.mesa = t.value;
     const bloco = $("#blocoMesaNovo");
