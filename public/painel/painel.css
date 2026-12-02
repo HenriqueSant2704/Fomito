@@ -371,7 +371,19 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
 .produto-seletor .foto { flex: none; border-radius: var(--raio-sm); }
 .produto-seletor.ativo .forte { color: var(--roxo); }
 .produto-seletor .personalizados { color: var(--roxo); font-weight: 600; }
+.produto-seletor__acoes { display: flex; gap: 8px; flex: none; }
 .produto-seletor .btn-personalizar { color: var(--texto-suave); }
+/* Celular: o nome do produto usa a linha toda e os dois botões vão para baixo, lado a lado */
+@media (max-width: 640px) {
+  .produto-seletor { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 8px 12px; padding: 10px 0; }
+  .produto-seletor > .foto { align-self: start; }
+  .produto-seletor__acoes { grid-column: 1 / -1; }
+  .produto-seletor__acoes .btn { flex: 1; justify-content: center; height: 36px; }
+  .item-novo > .foto { width: 36px !important; height: 36px !important; }
+  /* Total: "com taxa de R$ 6,00" desce inteiro para a linha de baixo em vez de quebrar palavra por palavra */
+  .lancar__rodape .linha { flex-wrap: wrap; row-gap: 0; }
+  .lancar__rodape .linha > .pequeno { white-space: nowrap; }
+}
 .produto-seletor .btn-personalizar:hover { color: var(--roxo); border-color: var(--roxo-medio); }
 /* Itens do pedido (item 16 de 01/12): cada linha com o que foi mudado, preço e − / + */
 .itens-novo { display: flex; flex-direction: column; border: 1px solid var(--borda); border-radius: var(--raio-md); padding: 2px 12px; max-height: clamp(170px, 32vh, 320px); overflow-y: auto; }
