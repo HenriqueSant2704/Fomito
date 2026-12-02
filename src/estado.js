@@ -12,6 +12,7 @@ const turno = require('./turno');
 const avaliacoes = require('./avaliacoes');
 const estoque = require('./estoque');
 const ponte = require('./caixa/ponte');
+const pagamentos = require('./caixa/pagamentos');
 const { dia: diaCalendario } = require('./caixa/dinheiro');
 
 /* Pedidos que as telas da equipe recebem: os que ainda estão andando e os ENCERRADOS (concluídos
@@ -35,7 +36,7 @@ async function comecoDoTurno() {
 
 async function caixaResumido(nome) {
   const { rows } = await db.query('SELECT dados FROM caixas WHERE aberto');
-  const r = { aberto: rows[0] ? { abertoEm: rows[0].dados.abertoEm, fundo: 0, movimentos: [] } : null, fechamentos: [] };
+  const r = { aberto: rows[0] ? { abertoEm: rows[0].dados.abertoEm, fundo: 0, movimentos: [] } : null };
   /* Dia da loja de hoje, de um dia anterior (atrasado) ou fechado: as telas avisam e travam os botões */
   r.turno = turno.situacao(rows[0]?.dados || null);
   /* Caixas do restaurante: os abertos que recebem (para escolher onde entra o pagamento) e os caixas da pessoa */
@@ -314,9 +315,12 @@ async function estado(req, res) {
   const { rows: pedidos } = await db.query(`SELECT * FROM pedidos WHERE ${PEDIDOS_DO_DIA} ORDER BY GREATEST(criado_em, ${ENCERRADO_EM}) DESC LIMIT 400`, [desde]);
   r.pedidos = pedidos.map(pedidoDaLinha);
   r.comandas = await comandasDoDia(u, desde);
-  const { rows: aberto } = await db.query('SELECT dados FROM caixas WHERE aberto');
-  const { rows: fechados } = await db.query('SELECT id, dados FROM caixas WHERE NOT aberto ORDER BY fechado_em DESC LIMIT 30');
-  r.caixa = { aberto: aberto[0]?.dados || null, fechamentos: fechados.map((x) => ({ ...x.dados, id: x.id })), turno: turno.situacao(aberto[0]?.dados || null) };
+  const { rows: aberto } = await db.query('SELECT id, dados FROM caixas WHERE aberto');
+  /* Fase C (P5): turno marcado manda os pagamentos remontados do caixa novo, no mesmo formato do JSON (as telas não mudam).
+     Os 30 fechamentos completos não vão mais a cada 3 s: nenhuma tela os usa (a página Fechamentos e a do dia pedem ao servidor). */
+  const t = aberto[0] || null;
+  const abertoTela = t && pagamentos.turnoNovo(t) ? { ...t.dados, movimentos: await pagamentos.doTurno(db, t.id) } : t?.dados || null;
+  r.caixa = { aberto: abertoTela, turno: turno.situacao(t?.dados || null) };
   /* Caixa novo (fase 2): gaveta (abriu com, entrou, saiu, deveria ter), bolsas, Pix e cartão do dia e as últimas movimentações */
   const diasDoTurno = aberto[0] ? (aberto[0].dados.dias?.length ? aberto[0].dados.dias : [aberto[0].dados.dia]) : [diaCalendario()];
   r.caixa.novo = await ponte.resumoDoDia(db, { dias: diasDoTurno, atendente: u.perfil !== 'admin' });

@@ -399,6 +399,50 @@ Primeiros passos do plano técnico [`FASE-C-PLANO-TECNICO.md`](FASE-C-PLANO-TECN
   - adaptador comparado lado a lado com o caixa antigo: mesmos pagamentos, campos e ordem, e o mesmo resumo do dia, num turno fechado e num turno aberto com novas correções;
   - **suíte completa: 138 de 138.**
 
+### Fase C · P3 a P5 ✅ (local)
+
+O caixa novo passa a ser a única fonte dos pagamentos, mas **só nos turnos abertos depois da publicação**. As telas não mudaram: elas recebem os pagamentos no mesmo formato de antes.
+
+- **Marca por turno** (`dados.contabilidade = 'nova'`)
+  - O turno aberto pelo primeiro caixa já nasce marcado. Um helper único (`pagamentos.turnoNovo`) decide o caminho.
+  - Turno sem a marca segue **inteiro no caminho antigo**: lê e grava o JSON como antes. Isso vale para os turnos antigos e para o que estiver aberto no dia da publicação.
+- **P3 · O servidor lê do caixa novo** (só no turno marcado)
+  - Usam o adaptador: corrigir pagamento, desfazer venda rápida, refazer a divisão da mesa, estorno do pedido pago e cancelado, pagamentos da comanda e o retrato do fechamento do dia.
+  - Continua valendo a regra de só mexer nos pagamentos do turno aberto.
+- **P4 · Fim da gravação no JSON** (só no turno marcado)
+  - O turno guarda só o turno: dias, abertura e o fechamento. Ele não tem mais `movimentos`, `motoboys` nem `garcons`.
+  - O id do pagamento continua `m<hora>-<n>`, gerado no servidor, e é o `detalhes.ref` do caixa novo. Sem a lista do JSON, o `n` vem de um contador do servidor, que desempata pagamentos do mesmo milissegundo.
+  - **Venda paga com convênio (lacuna 6):** ela fica guardada com o id do turno no pedido (`pagamentoConvenio`) ou na comanda (`pagamentosConvenio` e `turnoConvenio`). A refação da divisão regrava a parte do convênio. Esses campos da comanda não vão para as telas.
+  - **Pedido tirado do convênio:** com o turno ainda aberto, a venda sai da lista do dia. Ela fica marcada como estornada no pedido e nada é apagado. Com o turno já fechado, a venda continua no dia em que foi vendida, como já acontecia no caminho antigo.
+  - Na troca de nome de garçom ou motoboy, o turno marcado não mexe no JSON. A bolsa no caixa novo continua sendo renomeada.
+  - Dois índices parciais novos em `schema.sql`, para achar a venda no convênio pelo turno.
+- **P5 · Tempo real e página do dia**
+  - Administrador e atendente: com o turno marcado, `caixa.aberto.movimentos` vem do adaptador, no mesmo formato de antes.
+  - **Os 30 fechamentos completos deixaram de ir a cada 3 s**, para todos os perfis. Conferido com `grep` em `public/`: nenhuma tela usa. O único lugar é `renderCaixa`, que lê `fechamentos` e não usa. A página Fechamentos e a página do dia pedem os dados ao servidor.
+  - Página do dia (`fechamentoCompleto`): o turno marcado usa o adaptador e o turno antigo continua lendo o JSON guardado.
+- **Diferenças entre o caminho antigo e o novo que continuam**
+  - As três do P2: a hora do "desfeita", que fica alguns milissegundos depois; o motivo do "desfeita", com até 160 caracteres; e o nome atual do caixa.
+  - **Troca de nome de garçom ou motoboy com o turno marcado aberto:** os pagamentos já feitos continuam com o nome da época. No caminho antigo, eles passavam para o nome novo. Por isso, a conta antiga das "bolsas" por nome, que é calculada na tela, separa a mesma pessoa em duas até o turno fechar. O dinheiro no caixa novo não muda.
+  - O contador do id parte do princípio de **um servidor só**, como hoje no Render. Com dois servidores, dois pagamentos no mesmo milissegundo poderiam repetir o id.
+- **Ficou para o P6 (telas):**
+  - a comanda, o resumo do caixa e o agrupamento por caixa ainda somam `aberto.movimentos` no navegador;
+  - o painel ainda recebe todos os pagamentos do turno a cada 3 s, agora montados pelo adaptador;
+  - "Pagamentos do dia" ainda não é carregado só quando aberto;
+  - o valor padrão `caixa.fechamentos` em `api.js` e `caixa.js` e a variável sem uso em `renderCaixa` saem junto com o resto.
+- **Riscos para a publicação**
+  - **Turno aberto no dia:** ele termina no caminho antigo. O próximo turno, aberto depois que o último caixa fechar, já nasce marcado. Não é preciso fechar o dia antes de publicar.
+  - **Voltar à versão anterior com um turno marcado aberto quebra os recebimentos**, porque o código antigo espera `dados.movimentos`. Se for preciso voltar, feche o dia antes. Mesmo assim, os turnos marcados já fechados ficam sem os pagamentos no JSON, e a página desses dias perde a lista na versão antiga.
+  - Na primeira subida, o `schema.sql` cria os dois índices novos em `pedidos` e `comandas`. É rápido em tabelas pequenas, mas trava as escritas nessas tabelas durante a criação. Por isso, publique fora do horário de pico.
+- **Arquivos:** `src/servicos.js`, `src/caixa/pagamentos.js` (marca e convênio gravado), `src/estado.js`, `src/rotas.js` (troca de nome), `src/schema.sql` (índices), `test/ajuda-banco.js` (`pagamentosAbertos`), `test/pedido-dinheiro.test.js` (lê pelos dois caminhos), `test/fase-c-equivalencia.test.js`
+- **Testes:**
+  - a marca: o turno novo nasce marcado e o turno aberto à moda antiga continua sem a marca;
+  - o teste de referência roda num turno à moda antiga, inserido sem a marca;
+  - P3: com o JSON esvaziado, o turno marcado corrige, refaz a divisão, desfaz, estorna e fecha o dia lendo do caixa novo;
+  - **P4: o roteiro do P0 num turno marcado dá exatamente o mesmo resultado do turno antigo.** São comparados os pagamentos, o resumo do dia, o fechamento, a comanda com o telefone do convênio, os pedidos, o estoque devolvido, o convênio quitado, a conferência vazia e a soma por caixa. O turno marcado fica sem `movimentos` no JSON;
+  - P4: pedido tirado do convênio com o turno aberto e com o turno fechado;
+  - P5: o estado de cada perfil vem sem `fechamentos`, e `aberto.movimentos` é igual ao adaptador; a página do dia funciona nos dois caminhos;
+  - **suíte completa: 157 de 157.**
+
 ---
 
 ## Próximos lotes

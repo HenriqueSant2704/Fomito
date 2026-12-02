@@ -664,3 +664,57 @@ test('fase C · P4: pedido tirado do convênio no turno marcado', { skip: pular 
     assert.equal((await s.extratoConvenio(TEL)).devido, 0);
   });
 });
+
+/** GET /api/estado de alguém da equipe, sem servidor: chama a função com um pedido e uma resposta de mentira */
+async function estadoDe(perfil, nome = 'Dono') {
+  const { estado } = require('../src/estado');
+  let corpo = null;
+  await estado({ query: {}, usuario: { nome, usuario: nome.toLowerCase(), perfil }, cliente: null, headers: {}, cookies: {} }, { json: (x) => { corpo = x; } });
+  return corpo;
+}
+
+test('fase C · P5: tempo real e página do dia', { skip: pular }, async (t) => {
+  const db = await zerar();
+  await require('../src/loja').carregar();
+  const s = require('../src/servicos');
+  const pagamentos = require('../src/caixa/pagamentos');
+  const r = await roteiro(db, s);
+  assert.equal(pagamentos.turnoNovo(r.turno), true);
+
+  await t.test('administrador e atendente: sem os fechamentos, e os pagamentos do turno marcado vêm do adaptador', async () => {
+    for (const perfil of ['admin', 'atendente']) {
+      const e = await estadoDe(perfil, perfil === 'admin' ? 'Dono' : 'Ana');
+      assert.equal('fechamentos' in e.caixa, false, perfil);
+      assert.deepEqual(e.caixa.aberto.movimentos, await pagamentos.doTurno(db, r.turno.id), perfil);
+      assert.equal(e.caixa.aberto.movimentos.length, 12);
+      assert.deepEqual([e.caixa.aberto.contabilidade, e.caixa.aberto.dias], ['nova', r.juntado.dias], 'o resto do turno vai como antes');
+      assert.equal(e.caixa.turno.caixa, 'aberto');
+    }
+  });
+
+  await t.test('garçom e motoboy: sem os fechamentos (continuam sem os pagamentos)', async () => {
+    for (const perfil of ['garcom', 'motoboy']) {
+      const e = await estadoDe(perfil, 'Leo');
+      assert.equal('fechamentos' in e.caixa, false, perfil);
+      assert.deepEqual(e.caixa.aberto.movimentos, []);
+    }
+  });
+
+  await t.test('página do dia: turno marcado lê do adaptador; turno antigo continua no JSON', async () => {
+    await fecharODia(db, s);
+    const novo = await s.fechamentoCompleto(r.turno.id);
+    assert.deepEqual(novo.caixa.movimentos, await pagamentos.doTurno(db, r.turno.id));
+    assert.equal(novo.caixa.movimentos.length, 12);
+    assert.deepEqual([novo.caixa.id, novo.caixa.vendas, novo.caixa.correcoes], [r.turno.id, 180, 5]);
+    assert.ok(novo.pedidos.some((p) => p.num === r.pedidos.E), 'os pedidos pagos no dia');
+    assert.ok(novo.comandas.some((c) => c.numero === r.comanda));
+    assert.equal('pagamentosConvenio' in novo.comandas.find((c) => c.numero === r.comanda), false, 'a ligação do convênio com o turno fica só no servidor');
+    /* Turno antigo fechado: a página lê o JSON guardado, mesmo que o caixa novo diga outra coisa */
+    const id = await turnoAntigo(db);
+    const falso = { id: 'm1-0', hora: 1, tipo: 'rapida', ref: 'Venda rápida · Bala', descricao: 'Bala', forma: 'pix', valor: 2, por: 'Ana' };
+    await db.query("UPDATE caixas SET aberto = false, fechado_em = now(), dados = dados || jsonb_build_object('movimentos', $2::jsonb) WHERE id = $1", [id, JSON.stringify([falso])]);
+    const antigo = await s.fechamentoCompleto(id);
+    assert.deepEqual(antigo.caixa.movimentos, [falso]);
+    assert.equal(antigo.caixa.contabilidade, undefined);
+  });
+});

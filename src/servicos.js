@@ -405,7 +405,9 @@ async function fechamentoCompleto(id) {
   const { rows } = await db.query('SELECT id, dados, aberto_em, fechado_em FROM caixas WHERE id = $1 AND NOT aberto', [id]);
   if (!rows[0]) falhar(404, 'Fechamento não encontrado.');
   const cx = rows[0];
-  const movs = cx.dados.movimentos || [];
+  /* Fase C (P5): turno marcado lê os pagamentos do caixa novo; turno antigo continua no JSON guardado no fechamento */
+  const novo = turnoNovo(cx);
+  const movs = novo ? await pagamentos.doTurno(db, cx.id) : cx.dados.movimentos || [];
   const nums = [...new Set(movs.map((m) => Number(m.pedido)).filter(Number.isInteger))];
   const numeros = [...new Set(movs.map((m) => Number(m.comanda)).filter(Number.isInteger))];
   const de = cx.aberto_em, ate = cx.fechado_em || new Date();
@@ -414,7 +416,7 @@ async function fechamentoCompleto(id) {
   const { rows: comandas } = await db.query(
     'SELECT * FROM comandas WHERE NOT aberta AND ((fechada_em BETWEEN $1 AND $2) OR numero = ANY($3::int[])) ORDER BY fechada_em', [de, ate, numeros]);
   return {
-    caixa: { ...cx.dados, id: cx.id },
+    caixa: { ...cx.dados, ...(novo ? { movimentos: movs } : {}), id: cx.id },
     pedidos: pedidos.map(pedidoDaLinha),
     comandas: comandas.map((linha) => {
       const c = comandaDaEquipe(linha);
