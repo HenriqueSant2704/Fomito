@@ -25,7 +25,7 @@ window.Fomito = window.Fomito || {};
     if (item.preco != null) return item.preco * item.qtd;
     const p = Fomito.produto(item.id);
     const extras = Fomito.todosAdicionaisDo(p).filter((a) => item.extras?.includes(a.id));
-    return (p.preco + extras.reduce((s, a) => s + a.preco, 0)) * item.qtd;
+    return (Fomito.precoBase(p, item.tam) + extras.reduce((s, a) => s + a.preco, 0)) * item.qtd;
   };
   const totalRodada = (r) => r.itens.reduce((s, i) => s + precoItem(i), 0);
   /** Total dos itens (sem a taxa de serviço) */
@@ -44,7 +44,7 @@ window.Fomito = window.Fomito || {};
    */
   const lancar = (mesa, itens, { nome = "", telefone = "", palavra = "" } = {}) => Fomito.acao("POST", "/comandas/lancar", {
     mesa: Number(mesa), codigo: Fomito.codigoMesa, nome, telefone, palavra,
-    itens: itens.map(({ id, qtd, extras = [], obs = "", sem = [], escolha = null }) => ({ id, qtd, extras, obs, sem, ...(escolha ? { escolha } : {}) })),
+    itens: itens.map(({ id, qtd, extras = [], obs = "", sem = [], escolha = null, tam = null }) => ({ id, qtd, extras, obs, sem, ...(escolha ? { escolha } : {}), ...(tam ? { tam } : {}) })),
   });
 
   /** Muda o status de uma rodada (índice) da mesa */

@@ -44,7 +44,7 @@ const iniciais = (nome) => nome.split(" ").map((p) => p[0]).slice(0, 2).join("")
 const taxaEntrega = () => (estado.modo === "entrega" ? dados.lanchonete.taxaEntrega : 0);
 /* Preço de uma unidade do item, já com os adicionais escolhidos */
 const adicionaisDe = (item) => Fomito.todosAdicionaisDo(Fomito.produto(item.id)).filter((a) => item.extras?.includes(a.id));
-const precoUnitario = (item) => Fomito.produto(item.id).preco + adicionaisDe(item).reduce((s, a) => s + a.preco, 0);
+const precoUnitario = (item) => Fomito.precoBase(Fomito.produto(item.id), item.tam) + adicionaisDe(item).reduce((s, a) => s + a.preco, 0);
 const subtotal = () => estado.carrinho.reduce((s, i) => s + precoUnitario(i) * i.qtd, 0);
 const total = () => subtotal() + taxaEntrega();
 const qtdItens = () => estado.carrinho.reduce((s, i) => s + i.qtd, 0);
@@ -166,7 +166,7 @@ function renderDestaques() {
     <button class="destaque" data-produto="${p.id}">
       <div class="destaque__wrap">${Fomito.foto(p, 168)}<span class="produto__add" aria-hidden="true">${icone("mais", "ic--sm")}</span></div>
       <span class="destaque__nome">${p.nome}</span>
-      <span class="destaque__preco">${moeda(p.preco)}</span>
+      <span class="destaque__preco">${Fomito.precoVitrine(p)}</span>
     </button>`).join("");
 }
 
@@ -207,8 +207,9 @@ function linhaProduto(p) {
       <div class="produto__info">
         ${p.esgotado ? `<span class="tag tag--cinza">Esgotado</span>` : p.destaque ? `<span class="selo">${icone("chama", "ic--sm")}Mais pedido</span>` : ""}
         <span class="produto__nome">${p.nome}</span>
+        ${Fomito.temTamanhos(p) ? `<span class="produto__tamanhos">${escA(Fomito.textoTamanhos(p))}</span>` : ""}
         <span class="produto__desc">${p.desc}</span>
-        <span class="produto__base"><span class="produto__preco">${moeda(p.preco)}</span>${notaMini(p.id)}</span>
+        <span class="produto__base"><span class="produto__preco">${Fomito.precoVitrine(p)}</span>${notaMini(p.id)}</span>
       </div>
       <div class="produto__midia">
         ${Fomito.foto(p, 92)}
@@ -300,7 +301,8 @@ function abrirProduto(id) {
   const p = Fomito.produto(id);
   const extras = Fomito.adicionaisDo(p);
   const opcoesIncluso = Fomito.opcoesEscolha(p); // ex.: a jantinha vem com 1 espeto à escolha
-  const escolha = { qtd: 1, extras: [], sem: [], semObs: [], incluso: null }; // sem: tocou para tirar · semObs: escreveu "sem X" na observação
+  const tamanhos = Fomito.tamanhosDo(p); // ex.: suco 300 ml / 900 ml / 1 litro, cada um com o seu preço
+  const escolha = { qtd: 1, extras: [], sem: [], semObs: [], incluso: null, tam: Fomito.tamanhoDo(p, null)?.id || null }; // sem: tocou para tirar · semObs: escreveu "sem X" na observação
   const fixos = p.fixos || [];
   const podeTirar = p.ingredientes.filter((i) => !fixos.includes(i));
   const tela = $('[data-tela="produto"]');
@@ -335,12 +337,22 @@ function abrirProduto(id) {
       <div class="detalhe__cabeca">
         <span class="rotulo">${dados.categorias.find((c) => c.id === p.cat)?.nome || ""}${p.destaque ? " · Mais pedido" : ""}</span>
         <h1>${p.nome}</h1>
-        <span class="detalhe__preco">${moeda(p.preco)}</span>
+        <span class="detalhe__preco">${Fomito.precoVitrine(p)}</span>
         <p class="suave">${p.desc}</p>
         ${linhaNotaProduto(p.id)}
       </div>
 
-      <div class="detalhe__bloco">
+      ${tamanhos.length ? `
+        <div class="detalhe__bloco" id="blocoTamanho">
+          <h3>${tamanhos.length > 1 ? `Escolha o tamanho <span class="selo-obrigatorio">Obrigatório</span>` : "Tamanho"}</h3>
+          ${tamanhos.length > 1 ? `<p class="pequeno fraco" style="margin:-4px 0 2px">Escolha 1 · cada tamanho tem o seu preço</p>` : ""}
+          <div id="tamanhos">
+            ${tamanhos.map((t) => `
+              <label class="adicional adicional--radio"><input type="radio" name="tamanho" value="${escA(t.id)}" ${escolha.tam === t.id ? "checked" : ""}><span>${escA(Fomito.nomeTamanho(t))}</span><span class="num forte">${moeda(t.preco)}</span></label>`).join("")}
+          </div>
+        </div>` : ""}
+
+      <div class="detalhe__bloco" ${p.ingredientes.length ? "" : "hidden"}>
         <h3>O que vem</h3>
         ${podeTirar.length ? `<p class="pequeno fraco" style="margin:-4px 0 2px">Toque no ingrediente que deseja remover <span class="fraco">(opcional)</span></p>` : ""}
         <div class="ingredientes" id="ingredientes">${p.ingredientes.map((i) => fixos.includes(i)
@@ -385,7 +397,7 @@ function abrirProduto(id) {
 
   const atualizarPreco = () => {
     $("#qtdProduto", tela).textContent = escolha.qtd;
-    $("#precoProduto", tela).textContent = moeda(precoUnitario({ id, extras: escolha.extras }) * escolha.qtd);
+    $("#precoProduto", tela).textContent = (tamanhos.length && !escolha.tam ? "" : moeda(precoUnitario({ id, extras: escolha.extras, tam: escolha.tam }) * escolha.qtd)); // sem o tamanho ainda não tem preço
   };
   atualizarPreco();
 
@@ -434,6 +446,16 @@ function abrirProduto(id) {
     aviso.innerHTML = escolha.semObs.length ? `Entendemos: <b>sem ${escolha.semObs.join(", ").toLowerCase()}</b>` : "";
     pintarIngredientes();
   });
+  $("#tamanhos", tela)?.addEventListener("change", (e) => {
+    escolha.tam = e.target.value;
+    $("#blocoTamanho", tela).classList.remove("detalhe__bloco--falta");
+    atualizarPreco();
+    /* A galeria vai para a foto daquele tamanho (as fotos têm o nome do tamanho na legenda) */
+    const nome = String(Fomito.tamanhoDo(p, escolha.tam)?.nome || "").toLowerCase();
+    const i = p.fotos.findIndex((f) => String(f?.legenda || "").toLowerCase().split(" · ").includes(nome));
+    const galeria = $("#galeria", tela);
+    if (i >= 0 && galeria) galeria.scrollTo({ left: i * galeria.clientWidth, behavior: semMovimento ? "auto" : "smooth" });
+  });
   $("#incluso", tela)?.addEventListener("change", (e) => {
     escolha.incluso = Number(e.target.value);
     $("#blocoIncluso", tela).classList.remove("detalhe__bloco--falta");
@@ -443,6 +465,12 @@ function abrirProduto(id) {
     atualizarPreco();
   });
   $("#adicionar", tela).addEventListener("click", () => {
+    if (tamanhos.length && !escolha.tam) {
+      const bloco = $("#blocoTamanho", tela);
+      bloco.classList.add("detalhe__bloco--falta");
+      bloco.scrollIntoView({ behavior: "smooth", block: "center" });
+      return toast("Escolha o tamanho", "info");
+    }
     if (opcoesIncluso.length && !escolha.incluso) {
       const bloco = $("#blocoIncluso", tela);
       bloco.classList.add("detalhe__bloco--falta");
@@ -450,7 +478,7 @@ function abrirProduto(id) {
       return toast(p.escolha.titulo, "info");
     }
     const origem = $("#adicionar", tela).getBoundingClientRect();
-    adicionarASacola(id, escolha.qtd, $("#obs", tela).value.trim(), escolha.extras, [...new Set([...escolha.sem, ...escolha.semObs])], escolha.incluso);
+    adicionarASacola(id, escolha.qtd, $("#obs", tela).value.trim(), escolha.extras, [...new Set([...escolha.sem, ...escolha.semObs])], escolha.incluso, escolha.tam);
     irPara("cardapio");
     voarParaSacola(p, origem);
   });
@@ -486,14 +514,14 @@ function voarParaSacola(produto, origem) {
   });
 }
 
-function adicionarASacola(id, qtd, obs = "", extras = [], sem = [], incluso = null) {
-  const chave = (i) => `${i.id}|${i.obs}|${[...(i.extras || [])].sort()}|${[...(i.sem || [])].sort()}|${i.escolha || ""}`;
-  const novo = { id, qtd, obs, extras, sem, ...(incluso ? { escolha: incluso } : {}) };
+function adicionarASacola(id, qtd, obs = "", extras = [], sem = [], incluso = null, tam = null) {
+  const chave = (i) => `${i.id}|${i.obs}|${[...(i.extras || [])].sort()}|${[...(i.sem || [])].sort()}|${i.escolha || ""}|${i.tam || ""}`;
+  const novo = { id, qtd, obs, extras, sem, ...(incluso ? { escolha: incluso } : {}), ...(tam ? { tam } : {}) };
   const existente = estado.carrinho.find((i) => chave(i) === chave(novo));
   if (existente) existente.qtd += qtd;
   else estado.carrinho.push(novo);
   atualizarBarraSacola();
-  toast(`${Fomito.produto(id).nome} adicionado à sacola`, "sacola");
+  toast(`${Fomito.nomeComTamanho(Fomito.produto(id), tam)} adicionado à sacola`, "sacola");
 }
 
 /* ---------- 5. SACOLA ---------- */
@@ -515,7 +543,7 @@ function renderCarrinho() {
           <div class="item">
             ${Fomito.foto(p, 52)}
             <div class="item__info">
-              <div class="forte">${p.nome}</div>
+              <div class="forte">${escA(Fomito.nomeComTamanho(p, item.tam))}</div>
               ${item.escolha ? `<div class="item__obs item__incluso">Com ${escA(Fomito.produto(item.escolha).nome)}</div>` : ""}
               ${adicionaisDe(item).length ? `<div class="item__obs">+ ${adicionaisDe(item).map((a) => a.nome).join(", ")}</div>` : ""}
               ${item.sem?.length ? `<div class="item__obs item__sem">Sem ${item.sem.join(", ").toLowerCase()}</div>` : ""}
@@ -637,7 +665,7 @@ function renderCheckout() {
       ${blocoPagamento()}
       <div class="bloco">
         <h3 class="bloco__titulo">${icone("pedidos")} Resumo</h3>
-        ${estado.carrinho.map((i) => `<div class="entre pequeno"><span>${i.qtd}× ${Fomito.produto(i.id).nome}</span><span class="num">${moeda(precoUnitario(i) * i.qtd)}</span></div>`).join("")}
+        ${estado.carrinho.map((i) => `<div class="entre pequeno"><span>${i.qtd}× ${escA(Fomito.nomeComTamanho(Fomito.produto(i.id), i.tam))}</span><span class="num">${moeda(precoUnitario(i) * i.qtd)}</span></div>`).join("")}
       </div>`;
     renderRodapeCheckout();
     ligarEventosTroco();
@@ -670,7 +698,7 @@ function renderCheckout() {
     ${estado.modo === "local" ? `
       <div class="bloco">
         <h3 class="bloco__titulo">${icone("pedidos")} Resumo</h3>
-        ${estado.carrinho.map((i) => `<div class="entre pequeno"><span>${i.qtd}× ${Fomito.produto(i.id).nome}</span><span class="num">${moeda(precoUnitario(i) * i.qtd)}</span></div>`).join("")}
+        ${estado.carrinho.map((i) => `<div class="entre pequeno"><span>${i.qtd}× ${escA(Fomito.nomeComTamanho(Fomito.produto(i.id), i.tam))}</span><span class="num">${moeda(precoUnitario(i) * i.qtd)}</span></div>`).join("")}
       </div>` : ""}`;
   renderRodapeCheckout();
 }
@@ -1178,7 +1206,7 @@ let minhaEntrega = recuperar(CHAVE_ENTREGA, null); // número do pedido de entre
 
 async function confirmarPedido() {
   if (estado.modo === "local") return enviarParaComanda();
-  const itens = estado.carrinho.map((i) => [i.id, i.qtd, i.extras || [], i.obs || "", i.sem || [], i.escolha || null]);
+  const itens = estado.carrinho.map((i) => [i.id, i.qtd, i.extras || [], i.obs || "", i.sem || [], i.escolha || null, i.tam || null]);
   const pagamento = { pag: estado.pagamento, troco: estado.pagamento === "dinheiro" && !estado.semTroco ? valorTroco() : null, ...(estado.pagamento === "convenio" ? { cpf: estado.cpfConvenio } : {}) };
   /* Nome, celular e endereço saem da conta do cliente no servidor: aqui vai só QUAL endereço */
   const corpo = estado.modo === "retirada" ? { modo: "retirada", itens, ...pagamento } : { modo: "entrega", enderecoId: estado.enderecoId, itens, ...pagamento };

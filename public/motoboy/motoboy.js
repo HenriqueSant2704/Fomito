@@ -60,7 +60,7 @@ function blocoItens(p) {
         const [id, qtd, extras = []] = item;
         const { obs } = Fomito.ajustesDoItem(item); // só o que o cliente escreveu (o "SEM ..." é da cozinha e repetia o texto)
         return `
-        <div><b>${qtd}×</b> ${Fomito.produto(id).nome}${extras.length ? ` <span class="suave pequeno">+ ${extras.length} ${extras.length === 1 ? "adicional" : "adicionais"}</span>` : ""}</div>
+        <div><b>${qtd}×</b> ${item[5] || Fomito.produto(id).nome}${extras.length ? ` <span class="suave pequeno">+ ${extras.length} ${extras.length === 1 ? "adicional" : "adicionais"}</span>` : ""}</div>
         ${obs ? `<div class="obs">Obs.: ${obs.replace(/</g, "&lt;")}</div>` : ""}`;
       }).join("")}
     </div>`;

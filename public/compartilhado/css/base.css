@@ -539,7 +539,7 @@ button, a, label, select, input, textarea, [data-ir], [data-produto] { touch-act
 .ingrediente-p--fixo { cursor: default; color: var(--texto-suave); }
 .ingrediente-p--fixo:hover { border-color: var(--borda); }
 .personalizar__adicionais { display: flex; flex-direction: column; }
-.personalizar__inclusos { display: flex; flex-direction: column; }
+.personalizar__inclusos, .personalizar__tamanhos { display: flex; flex-direction: column; }
 .personalizar__obrigatorio { margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--laranja-escuro); background: var(--laranja-claro); }
 .adicional-p { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--borda); cursor: pointer; font-size: 14px; }
 .adicional-p:last-child { border-bottom: 0; }
@@ -594,3 +594,6 @@ button, a, label, select, input, textarea, [data-ir], [data-produto] { touch-act
   .sobreposicao .entrada__folha { justify-content: center; }
 }
 @keyframes entrarTela { from { transform: translateX(28px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* "a partir de R$ 8,00": produto com tamanhos de preços diferentes */
+.a-partir { font-size: .78em; font-weight: 500; color: var(--texto-suave); margin-right: 2px; }

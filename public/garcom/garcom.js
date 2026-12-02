@@ -103,7 +103,7 @@ function renderParaServir() {
             <div class="servir__mesa"><span class="pequeno">Mesa</span><strong>${String(c.mesa).padStart(2, "0")}</strong></div>
             <div class="pilha" style="gap:2px;flex:1;min-width:0">
               <span class="pequeno suave">${i + 1}º pedido${r.prontoEm ? ` · pronto às ${comandas.hora(r.prontoEm)}` : ""}</span>
-              <span class="forte corta">${r.itens.map((it) => `${it.qtd}× ${Fomito.produto(it.id).nome}`).join(", ")}</span>
+              <span class="forte corta">${r.itens.map((it) => `${it.qtd}× ${it.nome || Fomito.produto(it.id).nome}`).join(", ")}</span>
             </div>
             <button class="btn btn--sucesso btn--sm" data-servir-pronto="${c.mesa},${i}">${icone("check", "ic--sm")} Servido</button>
           </div>`).join("")}
@@ -148,7 +148,7 @@ const MOTIVOS_TIRAR = ["Lançado errado", "Cliente desistiu", "Acabou na cozinha
 function abrirTirarItem(mesa, ri, ii) {
   const item = mesa.comanda?.rodadas[ri]?.itens[ii];
   if (!item) return;
-  const nomeItem = Fomito.produto(item.id)?.nome || item.nome;
+  const nomeItem = item.nome || Fomito.produto(item.id)?.nome;
   const escolha = { qtd: item.qtd, motivo: "" };
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--centro";
@@ -216,9 +216,9 @@ function renderComanda() {
               return `
                 <div class="linha-item">
                   ${Fomito.foto(p, 40)}
-                  <div class="linha-item__info"><div class="forte">${item.qtd}× ${esc(p.nome)}</div>${Fomito.ajustesItemHtml(item)}</div>
+                  <div class="linha-item__info"><div class="forte">${item.qtd}× ${esc(item.nome || p.nome)}</div>${Fomito.ajustesItemHtml(item)}</div>
                   <span class="preco">${moeda(comandas.precoItem(item))}</span>
-                  ${podeTirar ? `<button class="btn-icone btn-icone--sm tirar-item" data-tirar-item="${i}:${j}" aria-label="Tirar ${esc(p.nome)} da conta" title="Tirar da conta">${icone("lixo", "ic--sm")}</button>` : ""}
+                  ${podeTirar ? `<button class="btn-icone btn-icone--sm tirar-item" data-tirar-item="${i}:${j}" aria-label="Tirar ${esc(item.nome || p.nome)} da conta" title="Tirar da conta">${icone("lixo", "ic--sm")}</button>` : ""}
                 </div>`;
             }).join("")}
             ${r.status === "pronto" ? `<button class="btn btn--sucesso btn--sm" data-servir="${i}">${icone("check", "ic--sm")} Marcar como servido</button>` : ""}
@@ -320,7 +320,7 @@ function avisoPalavra(mesa, palavra, trocada = false) {
 function abrirLancamento(mesa) {
   const linhas = [];               // [{ id, qtd, extras, sem, obs }]
   const P = Fomito.personalizar;
-  const novaLinha = (l) => linhas.push({ id: l.id, qtd: l.qtd || 1, extras: [...(l.extras || [])], sem: [...(l.sem || [])], obs: String(l.obs || "").trim(), ...(l.escolha ? { escolha: l.escolha } : {}) });
+  const novaLinha = (l) => linhas.push({ id: l.id, qtd: l.qtd || 1, extras: [...(l.extras || [])], sem: [...(l.sem || [])], obs: String(l.obs || "").trim(), ...(l.escolha ? { escolha: l.escolha } : {}), ...(l.tam ? { tam: l.tam } : {}) });
   const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
   let categoria = dados.categorias[0].id;
   /* Mesa sem comanda (o cliente não usou o QR): antes dos itens, o garçom anota o NOME
@@ -362,12 +362,15 @@ function abrirLancamento(mesa) {
         <div class="lancar__lista">
           ${dados.produtos.filter((p) => p.cat === categoria && !p.esgotado).map((p) => {
             const noPedido = linhas.filter((l) => l.id === p.id).reduce((s, l) => s + l.qtd, 0);
+            /* Com tamanhos (ex.: suco 300 ml / 1 litro): um botão por tamanho, já com o preço */
+            const tamanhos = Fomito.escolheTamanho(p) ? Fomito.tamanhosDo(p) : [];
             return `
-            <div class="lancar__produto ${noPedido ? "tem" : ""}">
+            <div class="lancar__produto ${noPedido ? "tem" : ""} ${tamanhos.length ? "lancar__produto--tamanhos" : ""}">
               ${Fomito.foto(p, 44)}
-              <div style="flex:1;min-width:0"><div class="forte">${p.nome}</div><span class="pequeno suave num">${moeda(p.preco)}${noPedido ? ` · <b class="lancar__no-pedido">${noPedido} no pedido</b>` : ""}</span>
+              <div style="flex:1;min-width:0"><div class="forte">${p.nome}</div><span class="pequeno suave num">${Fomito.temTamanhos(p) && !tamanhos.length ? `${esc(Fomito.textoTamanhos(p))} · ` : ""}${Fomito.precoVitrine(p)}${noPedido ? ` · <b class="lancar__no-pedido">${noPedido} no pedido</b>` : ""}</span>
                 <div><button class="link pequeno" data-personalizar="${p.id}">${icone("editar", "ic--sm")} Personalizar</button></div></div>
-              <button class="btn btn--contorno btn--sm" data-adicionar="${p.id}">${icone("mais", "ic--sm")} Adicionar</button>
+              ${tamanhos.length ? `<div class="lancar__tamanhos">${tamanhos.map((t) => `<button class="btn btn--contorno btn--sm" data-adicionar="${p.id}" data-tam="${esc(t.id)}">${icone("mais", "ic--sm")} ${esc(Fomito.nomeTamanho(t))} <span class="num suave">${moeda(t.preco)}</span></button>`).join("")}</div>`
+                : `<button class="btn btn--contorno btn--sm" data-adicionar="${p.id}">${icone("mais", "ic--sm")} Adicionar</button>`}
             </div>`;
           }).join("")}
         </div>
@@ -380,7 +383,7 @@ function abrirLancamento(mesa) {
               <div class="lancar__item" data-item="${j}">
                 ${Fomito.foto(p, 40)}
                 <div style="flex:1;min-width:0">
-                  <span class="forte">${esc(p.nome)}</span> <span class="pequeno suave num">${moeda(P.preco(l))}</span>
+                  <span class="forte">${esc(Fomito.nomeComTamanho(p, l.tam))}</span> <span class="pequeno suave num">${moeda(P.preco(l))}</span>
                   ${Fomito.ajustesItemHtml(l)}
                   <button class="link pequeno" data-editar-linha="${j}">${P.simples(l) ? "Personalizar" : "Editar"}</button>
                 </div>
@@ -407,14 +410,14 @@ function abrirLancamento(mesa) {
   }
 
   /* Personalizar: lanche novo (produto) ou editar um item que já está no pedido (muda só aquele item) */
-  async function personalizar({ id, indice = null }) {
-    const atual = indice != null ? linhas[indice] : null;
-    const r = await P.abrir(atual ? atual.id : id, atual);
+  async function personalizar({ id, indice = null, tam = null }) {
+    const atual = indice != null ? linhas[indice] : tam ? { qtd: 1, tam } : null; // tam: tocou num tamanho e ainda falta escolher (ex.: o espeto)
+    const r = await P.abrir(indice != null ? atual.id : id, atual);
     if (!r || !camada.isConnected) return;
-    if (atual) linhas[indice] = r;
+    if (indice != null) linhas[indice] = r;
     else novaLinha(r);
     render();
-    if (!atual) mostrarItem(linhas.length - 1);
+    if (indice == null) mostrarItem(linhas.length - 1);
   }
   render();
 
@@ -439,8 +442,10 @@ function abrirLancamento(mesa) {
     const add = e.target.closest("[data-adicionar]");
     if (add) {
       const id = Number(add.dataset.adicionar);
-      if (P.precisaEscolher(Fomito.produto(id))) return personalizar({ id }); // ex.: jantinha: escolher o espeto
-      novaLinha({ id, qtd: 1 });
+      const tam = add.dataset.tam || null; // botão do tamanho (ex.: suco 300 ml)
+      const p = Fomito.produto(id);
+      if (Fomito.temEscolha(p) || (!tam && Fomito.escolheTamanho(p))) return personalizar({ id, tam }); // ex.: jantinha: escolher o espeto
+      novaLinha({ id, qtd: 1, ...(tam ? { tam } : {}) });
       render();
       return mostrarItem(linhas.length - 1);
     }
@@ -778,7 +783,7 @@ const verificarMudancasGarcom = () => {
       if (r.status === "pronto" && velha.rodadas[i]?.status !== "pronto") {
         novasProntas.add(`${c.mesa}-${i}`);
         setTimeout(() => { novasProntas.delete(`${c.mesa}-${i}`); renderParaServir(); }, 4000);
-        alertas.avisar(`Mesa ${String(c.mesa).padStart(2, "0")}: pronto para servir`, `${i + 1}º pedido · ${r.itens.map((it) => `${it.qtd}× ${Fomito.produto(it.id).nome}`).join(", ")}`, `mesa-${c.mesa}-${i}`);
+        alertas.avisar(`Mesa ${String(c.mesa).padStart(2, "0")}: pronto para servir`, `${i + 1}º pedido · ${r.itens.map((it) => `${it.qtd}× ${it.nome || Fomito.produto(it.id).nome}`).join(", ")}`, `mesa-${c.mesa}-${i}`);
         toast(`Mesa ${c.mesa}: pedido pronto para servir`, "sino");
       }
     });

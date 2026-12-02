@@ -60,7 +60,7 @@ Fomito.foto = (produto, tamanho = 56) =>
 
 /* Soma o total de uma lista de itens [{id, qtd}] */
 Fomito.totalItens = (itens) =>
-  itens.reduce((soma, item) => soma + Fomito.produto(item.id).preco * item.qtd, 0);
+  itens.reduce((soma, item) => soma + Fomito.precoBase(Fomito.produto(item.id), item.tam) * item.qtd, 0);
 
 /* ---------- Janelas no estilo do sistema (no lugar de prompt, alert e confirm) ----------
    Fomito.dialogo({ titulo, texto, topo, campos: [{ id, rotulo, valor, tipo, placeholder, obrigatorio, ajuda }],

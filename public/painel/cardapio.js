@@ -62,7 +62,7 @@ function abaProdutos() {
               <td class="suave">${nomeCategoria(p.cat)}</td>
               <td>${seloFicha(p)}</td>
               <td class="suave pequeno">${Fomito.adicionaisDo(p).length || "-"}</td>
-              <td class="dir preco">${moeda(p.preco)}</td>
+              <td class="dir preco">${Fomito.precoVitrine(p)}${Fomito.temTamanhos(p) ? `<div class="pequeno suave" style="font-weight:400">${Fomito.tamanhosDo(p).length} ${Fomito.tamanhosDo(p).length === 1 ? "tamanho" : "tamanhos"}</div>` : ""}</td>
               <td><label class="interruptor" data-sem-abrir><input type="checkbox" data-disponivel="${p.id}" ${p.esgotado ? "" : "checked"}><span></span></label></td>
               <td class="dir"><button class="btn-icone" aria-label="Editar ${p.nome}">${icone("editar", "ic--sm")}</button></td>
             </tr>`).join("") || `<tr><td colspan="7" class="suave" style="text-align:center;padding:28px">Nenhum produto encontrado.</td></tr>`}
@@ -277,6 +277,7 @@ function abrirEditor(id) {
     ? Fomito.produto(id)
     : { id: null, cat: cardapio.filtro === "todas" ? dados.categorias[0]?.id : cardapio.filtro, nome: "", preco: 0, desc: "", ingredientes: [], ficha: [], fotos: [], destaque: false };
   cardapio.produto = { entrega: true, local: true, adicionaisFora: [], ...structuredClone(base) };
+  if (!Array.isArray(cardapio.produto.tamanhos)) cardapio.produto.tamanhos = [];
   /* Produto antigo sem ficha: as etiquetas viram linhas, esperando ser ligadas ao estoque */
   if (!Array.isArray(cardapio.produto.ficha)) cardapio.produto.ficha = (cardapio.produto.ingredientes || []).map((rotulo) => ({ item: null, qtd: null, rotulo, mostra: true, tira: true }));
   renderCardapio();
@@ -306,10 +307,12 @@ function editorProduto() {
           <div class="form-grade">
             <div class="campo"><label for="pNome">Nome do produto</label><input id="pNome" class="input" data-campo="nome" value="${p.nome}" placeholder="Ex.: X-Salada"></div>
             <div class="campo"><label for="pCat">Categoria</label><select id="pCat" class="input" data-campo="cat">${dados.categorias.map((c) => `<option value="${c.id}" ${c.id === p.cat ? "selected" : ""}>${c.nome}</option>`).join("")}</select></div>
-            <div class="campo"><label for="pPreco">Preço</label><div class="campo-moeda"><span>R$</span><input id="pPreco" class="input" data-campo="preco" inputmode="decimal" value="${p.preco ? p.preco.toFixed(2).replace(".", ",") : ""}" placeholder="0,00"></div></div>
+            <div class="campo"><label for="pPreco">Preço</label><div class="campo-moeda"><span>R$</span><input id="pPreco" class="input" data-campo="preco" inputmode="decimal" value="${p.preco ? p.preco.toFixed(2).replace(".", ",") : ""}" placeholder="0,00" ${p.tamanhos.length ? "disabled" : ""}></div><span class="pequeno suave" id="dicaPreco" ${p.tamanhos.length ? "" : "hidden"}>Cada tamanho tem o seu preço (veja Tamanhos, logo abaixo).</span></div>
             <div class="campo" style="grid-column:1/-1"><label for="pDesc">Descrição (o cliente lê no cardápio) <span class="fraco" id="contaDesc">${p.desc.length}/200</span></label><textarea id="pDesc" class="input" rows="3" maxlength="200" data-campo="desc" placeholder="O que vem no produto, o tamanho e o que ele tem de especial. Ex.: arroz, feijão tropeiro, mandioca e vinagrete.">${p.desc}</textarea></div>
           </div>
         </div>
+
+        <div class="card painel-card" id="cartaoTamanhos">${cartaoTamanhos()}</div>
 
         <div class="card painel-card" id="cartaoFicha">${cartaoFicha()}</div>
 
@@ -340,6 +343,48 @@ function editorProduto() {
         <button class="btn btn--primario" data-salvar-produto>${p.id ? "Salvar alterações" : "Cadastrar produto"}</button>
       </span>
     </div>`;
+}
+
+/* ---------- Tamanhos com preço próprio ----------
+   Um produto só (ex.: "Suco de laranja") vendido em tamanhos diferentes, cada um com o seu preço
+   (300 ml R$ 8, 1 litro R$ 20). O cliente escolhe 1; o cardápio mostra "a partir de" o menor preço. */
+function cartaoTamanhos() {
+  const p = cardapio.produto;
+  const t = p.tamanhos;
+  return `
+    <div class="painel-card__topo">
+      <div class="pilha" style="gap:2px"><h3>Tamanhos</h3><span class="pequeno suave">Use quando o mesmo produto é vendido em tamanhos diferentes e cada tamanho tem o seu preço. Exemplo: Suco de laranja em 300 ml por R$ 8,00 ou 1 litro por R$ 20,00.</span></div>
+      <button class="btn btn--contorno btn--sm" data-novo-tamanho>${icone("mais", "ic--sm")} Tamanho</button>
+    </div>
+    ${t.length ? `
+      <div class="tamanhos-editor">
+        <div class="tamanhos-editor__linha tamanhos-editor__linha--titulo"><span>Tamanho</span><span>Preço</span><span></span></div>
+        ${t.map((x, i) => `
+          <div class="tamanhos-editor__linha" data-tamanho="${i}">
+            <input class="input" data-tam-campo="nome" value="${String(x.nome || "").replace(/"/g, "&quot;")}" maxlength="40" placeholder="${["Ex.: 300 ml", "Ex.: 1 litro", "Ex.: lata 350 ml"][i % 3]}" aria-label="Nome do tamanho">
+            <div class="campo-moeda"><span>R$</span><input class="input" data-tam-campo="preco" inputmode="decimal" value="${x.preco ? Number(x.preco).toFixed(2).replace(".", ",") : ""}" placeholder="0,00" aria-label="Preço do tamanho"></div>
+            <button class="btn-icone btn-icone--sm" data-tirar-tamanho="${i}" aria-label="Tirar tamanho" title="Tirar">${icone("lixo", "ic--sm")}</button>
+          </div>`).join("")}
+      </div>
+      <span class="pequeno suave">${t.length === 1
+        ? "Com um tamanho só, ele já vem escolhido e aparece no nome do pedido (ex.: “Suco de goiaba 300 ml”)."
+        : "O cliente escolhe 1 tamanho (obrigatório) e paga o preço dele. No cardápio aparece “a partir de” o menor preço, e o pedido chega na cozinha com o tamanho no nome (ex.: “Suco de laranja 1 litro”)."}</span>`
+      : `<p class="pequeno fraco">Este produto tem um preço só. Toque em “Tamanho” se ele é vendido em tamanhos diferentes.</p>`}`;
+}
+
+/** Depois de mexer nos tamanhos: o campo Preço fica com o menor (e travado) e a prévia acompanha */
+function precoDosTamanhos() {
+  const p = cardapio.produto;
+  const validos = p.tamanhos.filter((t) => t.preco > 0);
+  if (validos.length) p.preco = Math.min(...validos.map((t) => t.preco));
+  const campo = $("#pPreco");
+  if (campo) {
+    campo.disabled = p.tamanhos.length > 0;
+    if (p.tamanhos.length) campo.value = validos.length ? p.preco.toFixed(2).replace(".", ",") : "";
+  }
+  if ($("#dicaPreco")) $("#dicaPreco").hidden = !p.tamanhos.length;
+  if ($("#custoFicha")) $("#custoFicha").innerHTML = custoFicha();
+  atualizarPrevia();
 }
 
 /* ---------- Ficha técnica (ajuste 80) ----------
@@ -522,7 +567,8 @@ function previaProduto() {
       <strong>${p.nome || "Nome do produto"}</strong>
       <span class="pequeno suave">${p.desc || "A descrição aparece aqui."}</span>
       <div class="linha" style="gap:6px;flex-wrap:wrap">${p.ficha.filter((l) => l.mostra !== false).map((l) => l.rotulo || estItem(l.item)?.nome).filter(Boolean).slice(0, 4).map((i) => `<span class="tag tag--cinza">${estEsc(i)}</span>`).join("")}</div>
-      <span class="preco">${moeda(Number(p.preco) || 0)}</span>
+      ${(p.tamanhos || []).filter((t) => t.nome && t.preco > 0).length > 1 ? `<span class="pequeno" style="color:var(--roxo);font-weight:600">${p.tamanhos.filter((t) => t.nome && t.preco > 0).map(Fomito.nomeTamanho).join(" · ")}</span>` : ""}
+      <span class="preco">${(p.tamanhos || []).some((t) => t.preco > 0) ? Fomito.precoVitrine({ ...p, tamanhos: p.tamanhos.filter((t) => t.preco > 0) }) : moeda(Number(p.preco) || 0)}</span>
     </div>`;
 }
 
@@ -532,6 +578,14 @@ const atualizarGaleria = () => renderCardapio(); // redesenha fotos, contador e 
 async function salvarProduto() {
   const p = cardapio.produto;
   if (p.nome.trim().length < 2) return toast("Dê um nome ao produto", "info");
+  /* Tamanhos: linha toda vazia sai; meio preenchida pede o que falta */
+  p.tamanhos = p.tamanhos.map((t) => ({ ...t, nome: String(t.nome || "").trim() })).filter((t) => t.nome || t.preco > 0);
+  const semPreco = p.tamanhos.find((t) => !(t.preco > 0));
+  if (semPreco) return toast(`Informe o preço do tamanho ${semPreco.nome}`, "info");
+  if (p.tamanhos.some((t) => !t.nome)) return toast("Dê um nome a cada tamanho (ex.: 300 ml)", "info");
+  const nomesTam = p.tamanhos.map((t) => t.nome.toLowerCase());
+  if (new Set(nomesTam).size !== nomesTam.length) return toast("Dois tamanhos com o mesmo nome", "info");
+  if (p.tamanhos.length) p.preco = Math.min(...p.tamanhos.map((t) => t.preco));
   if (!(p.preco > 0)) return toast("Informe o preço", "info");
   /* Ficha técnica: linha ligada ao estoque precisa da quantidade (senão não dá baixa) */
   p.ficha = p.ficha.filter((l) => l.item || (l.rotulo || "").trim());
@@ -568,6 +622,21 @@ document.addEventListener("click", async (e) => {
     atualizarFicha();
     const nova = $(`[data-ficha="${cardapio.produto.ficha.length - 1}"]`);
     return estoqueLigado() ? $(".sel__botao", nova)?.click() : $('[data-ficha-campo="rotulo"]', nova)?.focus();
+  }
+  if (alvo("[data-novo-tamanho]")) {
+    const p = cardapio.produto;
+    const usados = new Set(p.tamanhos.map((t) => t.id));
+    let n = p.tamanhos.length + 1;
+    while (usados.has(`t${n}`)) n++;
+    p.tamanhos.push({ id: `t${n}`, nome: "", preco: 0 });
+    $("#cartaoTamanhos").innerHTML = cartaoTamanhos();
+    precoDosTamanhos();
+    return $(`[data-tamanho="${p.tamanhos.length - 1}"] [data-tam-campo="nome"]`)?.focus();
+  }
+  if (alvo("[data-tirar-tamanho]")) {
+    cardapio.produto.tamanhos.splice(Number(alvo("[data-tirar-tamanho]").dataset.tirarTamanho), 1);
+    $("#cartaoTamanhos").innerHTML = cartaoTamanhos();
+    return precoDosTamanhos();
   }
   if (alvo("[data-tirar-ficha]")) { cardapio.produto.ficha.splice(Number(alvo("[data-tirar-ficha]").dataset.tirarFicha), 1); return atualizarFicha(); }
   if (alvo("[data-novo-produto]")) return abrirEditor(null);
@@ -690,6 +759,14 @@ document.addEventListener("input", (e) => {
   else if (t.dataset.campo) p[t.dataset.campo] = t.value;
   if (t.dataset.campo === "desc") $("#contaDesc").textContent = `${t.value.length}/200`;
   if (t.dataset.legenda) p.fotos[t.dataset.legenda].legenda = t.value;
+  /* Tamanhos: nome e preço (sem redesenhar, para o cursor não pular) */
+  const linhaT = t.closest("[data-tamanho]");
+  if (linhaT && t.dataset.tamCampo) {
+    const tam = p.tamanhos[Number(linhaT.dataset.tamanho)];
+    if (t.dataset.tamCampo === "preco") tam.preco = parseFloat(t.value.replace(/\./g, "").replace(",", ".")) || 0;
+    else tam.nome = t.value;
+    return precoDosTamanhos();
+  }
   if (t.hasAttribute("data-incluso-titulo") && p.escolha) { p.escolha.titulo = t.value; if ($("#previaIncluso")) $("#previaIncluso").innerHTML = previaIncluso(); }
   /* Ficha técnica: quantidade e nome no cardápio (sem redesenhar, para o cursor não pular) */
   const linhaF = t.closest("[data-ficha]");

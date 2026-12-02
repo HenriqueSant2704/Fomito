@@ -195,6 +195,7 @@ body { background: var(--fundo); }
   padding: 6px 10px; border-radius: var(--raio-sm); display: inline-flex; align-items: center; gap: 6px;
   backdrop-filter: blur(4px);
 }
+.galeria__foto .galeria__legenda svg { width: 14px; height: 14px; display: inline-block; flex: none; } /* o ícone da legenda não estica como a foto */
 .galeria__topo { position: absolute; top: 16px; left: 16px; right: 16px; display: flex; justify-content: space-between; align-items: center; z-index: 2; }
 .galeria__contador { background: rgba(27,21,48,.6); color: #fff; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: var(--raio-pill); font-variant-numeric: tabular-nums; }
 .galeria__pontos { position: absolute; left: 0; right: 0; bottom: 14px; display: flex; justify-content: center; gap: 5px; }
@@ -227,6 +228,10 @@ body { background: var(--fundo); }
 .selo-obrigatorio { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; vertical-align: 2px; color: var(--laranja-escuro); background: var(--laranja-claro); }
 .detalhe__bloco--falta { border-radius: var(--raio-md); box-shadow: 0 0 0 2px var(--laranja); padding: 8px 10px; transition: box-shadow .2s; }
 .detalhe__bloco--falta .selo-obrigatorio { color: #fff; background: var(--laranja); }
+/* Tamanhos com preço próprio (ex.: suco 300 ml / 900 ml / 1 litro) */
+.produto__tamanhos { font-size: 12.5px; font-weight: 600; color: var(--roxo); }
+#tamanhos .adicional .num { color: var(--texto); }
+#tamanhos .adicional:has(input:checked) .num { color: var(--roxo); }
 
 /* ---------- Cabeçalho das telas internas ---------- */
 .cabecalho {
