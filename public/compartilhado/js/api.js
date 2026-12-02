@@ -95,9 +95,10 @@ window.Fomito = window.Fomito || {};
   }
 
   /* Texto digitado por clientes e pela equipe (nomes, endereços, observações) nunca vira código na tela:
-     tira "<" e ">" de tudo que vem dos pedidos, comandas, clientes e caixa (o servidor também não grava mais) */
+     tira "<" e ">" de tudo que vem dos pedidos, comandas, clientes e caixa (o servidor também não grava mais)
+     e troca a aspa reta (") pela tipográfica (”), para o texto não fechar um atributo como title="..." */
   const semTags = (v) => {
-    if (typeof v === "string") return v.includes("<") || v.includes(">") ? v.replace(/[<>]/g, "") : v;
+    if (typeof v === "string") return /[<>"]/.test(v) ? v.replace(/[<>]/g, "").replace(/"/g, "”") : v;
     if (Array.isArray(v)) { for (let i = 0; i < v.length; i++) v[i] = semTags(v[i]); return v; }
     if (v && typeof v === "object") { for (const k of Object.keys(v)) v[k] = semTags(v[k]); return v; }
     return v;

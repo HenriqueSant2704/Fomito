@@ -22,6 +22,12 @@ function abrirSessao(res, usuario) {
 }
 function fecharSessao(res) { res.clearCookie(COOKIE, { path: '/' }); }
 
+/* Falha do banco ao conferir a sessão: não é motivo para deslogar ninguém (antes o cookie era apagado) */
+function bancoFora(err) {
+  console.error('Banco indisponível ao conferir a sessão:', err.message);
+  return erro(503, 'O sistema perdeu a conexão por um instante. Tente de novo.');
+}
+
 /**
  * Lê o cookie e coloca em req.usuario { id, nome, usuario, perfil } (ou null).
  * Confere no banco a cada vez: se o administrador removeu a pessoa ou trocou a senha dela,
@@ -32,8 +38,15 @@ function lerSessao(db) {
     req.usuario = null;
     const token = req.cookies && req.cookies[COOKIE];
     if (!token) return next();
+    let sessao;
     try {
-      const { id, v } = jwt.verify(token, SECRET);
+      sessao = jwt.verify(token, SECRET);
+    } catch {
+      fecharSessao(res); // sessão vencida ou adulterada
+      return next();
+    }
+    try {
+      const { id, v } = sessao;
       const { rows } = await db.query('SELECT id, nome, usuario, perfil, senha_hash FROM usuarios WHERE id = $1', [id]);
       const u = rows[0];
       if (!u || (v && v !== marcaDaSenha(u.senha_hash))) {
@@ -44,8 +57,8 @@ function lerSessao(db) {
         const { senha_hash: _, ...semSenha } = u;
         req.usuario = semSenha;
       }
-    } catch {
-      fecharSessao(res);
+    } catch (err) {
+      return next(bancoFora(err)); // o banco falhou: a pessoa continua logada, só esta chamada falha
     }
     next();
   };
@@ -81,14 +94,20 @@ function lerSessaoCliente(db) {
     req.cliente = null;
     const token = req.cookies && req.cookies[COOKIE_CLIENTE];
     if (!token) return next();
+    let sessao;
     try {
-      const { tel, tipo, exp } = jwt.verify(token, SECRET);
-      if (tipo !== 'cliente') throw new Error('sessão inválida');
-      const { rows } = await db.query('SELECT * FROM clientes WHERE telefone = $1', [tel]);
-      if (rows[0]) req.cliente = { ...rows[0], expiraEm: exp * 1000 };
-      else fecharSessaoCliente(res); // o cadastro foi apagado
+      sessao = jwt.verify(token, SECRET);
+      if (sessao.tipo !== 'cliente') throw new Error('sessão inválida');
     } catch {
       fecharSessaoCliente(res); // passou dos 30 minutos
+      return next();
+    }
+    try {
+      const { rows } = await db.query('SELECT * FROM clientes WHERE telefone = $1', [sessao.tel]);
+      if (rows[0]) req.cliente = { ...rows[0], expiraEm: sessao.exp * 1000 };
+      else fecharSessaoCliente(res); // o cadastro foi apagado
+    } catch (err) {
+      return next(bancoFora(err));
     }
     next();
   };

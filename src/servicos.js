@@ -1067,7 +1067,7 @@ async function entrarCliente({ telefone, nome, senha }) {
   return { cliente: criado, novo: true };
 }
 
-/* Código de 4 números no WhatsApp do próprio cliente: criar a senha (1º acesso), esqueci a senha e trocar a senha */
+/* Código de 6 números no WhatsApp do próprio cliente: criar a senha (1º acesso), esqueci a senha e trocar a senha */
 const codigosSenha = new Map(); // celular → { codigo, ate, erros, enviadoEm }
 async function pedirCodigoSenha(telefone) {
   const tel = telDoCliente(telefone);
@@ -1075,7 +1075,7 @@ async function pedirCodigoSenha(telefone) {
   if (!rows[0]) falhar(404, 'Este celular não tem cadastro. Faça o cadastro com nome e senha.');
   const atual = codigosSenha.get(tel);
   if (atual && atual.enviadoEm > Date.now() - 45000) falhar(429, 'Espere alguns segundos para pedir outro código.');
-  const codigo = String(crypto.randomInt(0, 10000)).padStart(4, '0');
+  const codigo = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
   const { config } = loja.obter();
   await whatsapp.enviarTexto(tel, `${config.marca.nome}: seu código para criar a senha é *${codigo}*. Não passe para ninguém. Se não foi você, ignore esta mensagem.`)
     .catch((err) => falhar(err.status === 400 ? 400 : 503, err.status === 400 ? err.message : 'Não consegui mandar o código agora (WhatsApp da loja fora do ar). Tente mais tarde ou fale com a loja.'));
@@ -1106,7 +1106,7 @@ async function trocarNomeCliente(tel, nome) {
   return rows[0];
 }
 
-/* Trocar o celular (WhatsApp) da conta: manda um código de 4 números para o NÚMERO NOVO e só troca
+/* Trocar o celular (WhatsApp) da conta: manda um código de 6 números para o NÚMERO NOVO e só troca
    depois que a pessoa digita o código. Os códigos ficam na memória por 10 minutos. */
 const codigosTroca = new Map(); // celular atual → { novo, codigo, ate, erros }
 async function pedirCodigoTroca(tel, novoTelefone) {
@@ -1117,7 +1117,7 @@ async function pedirCodigoTroca(tel, novoTelefone) {
   if (rows[0]) falhar(409, 'Esse celular já tem outro cadastro na loja. Use outro número ou fale com a loja.');
   const atual = codigosTroca.get(tel);
   if (atual && atual.novo === novo && atual.enviadoEm > Date.now() - 45000) falhar(429, 'Espere alguns segundos para pedir outro código.');
-  const codigo = String(crypto.randomInt(0, 10000)).padStart(4, '0');
+  const codigo = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
   const { config } = loja.obter();
   await whatsapp.enviarTexto(novo, `${config.marca.nome}: seu código para confirmar este WhatsApp é *${codigo}*. Se não foi você, ignore esta mensagem.`)
     .catch((err) => falhar(err.status === 400 ? 400 : 503, err.status === 400 ? err.message : 'Não consegui mandar o código agora (WhatsApp da loja fora do ar). Tente mais tarde.'));

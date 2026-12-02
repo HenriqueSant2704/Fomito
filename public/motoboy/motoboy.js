@@ -124,7 +124,7 @@ function abaSair() {
           <section class="bairro">
             <div class="bairro__topo">
               <span class="bairro__nome">${icone("pin")}<span class="corta">${g.bairro}</span><span class="bairro__qtd">${g.pedidos.length} ${g.pedidos.length > 1 ? "pedidos" : "pedido"}</span></span>
-              ${g.pedidos.length > 1 ? `<button class="btn btn--secundario btn--sm" data-bairro="${g.bairro}">${todos ? "Desmarcar" : "Levar todos"}</button>` : ""}
+              ${g.pedidos.length > 1 ? `<button class="btn btn--secundario btn--sm" data-bairro="${Fomito.esc(g.bairro)}">${todos ? "Desmarcar" : "Levar todos"}</button>` : ""}
             </div>
             <div class="lista-cartoes">${g.pedidos.map(cartao).join("")}</div>
           </section>`;
@@ -171,7 +171,7 @@ function abaRota() {
             ${blocoCobrar(p)}
             <div class="acoes-moto">
               <a class="btn btn--contorno" href="${linkMapa(p)}" target="_blank" rel="noopener" aria-label="Abrir no mapa">${icone("pin", "ic--sm")} Mapa</a>
-              <a class="btn btn--contorno" href="${linkTelefone(p)}" aria-label="Ligar para ${p.cliente}">${icone("telefone", "ic--sm")} Ligar</a>
+              <a class="btn btn--contorno" href="${linkTelefone(p)}" aria-label="Ligar para ${Fomito.esc(p.cliente)}">${icone("telefone", "ic--sm")} Ligar</a>
               <button class="btn btn--sucesso" data-entregar="${p.num}">${icone("check", "ic--sm")} Entreguei</button>
             </div>
           </article>`).join("")}

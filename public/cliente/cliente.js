@@ -1708,7 +1708,7 @@ function pedirIdentificacao(motivo = "chegada") {
         <div class="campo" data-passo="tel"><label for="entTel">Seu celular (WhatsApp)</label><input id="entTel" class="input input--grande" inputmode="tel" autocomplete="tel" placeholder="(11) 90000-0000" maxlength="15"></div>
         <div class="entrada__tel-escolhido" data-passo="senha novo codigo"><span data-tel-escolhido></span><button type="button" class="link" data-outro-tel>Trocar</button></div>
         <div class="campo" data-passo="novo"><label for="entNome">Seu nome</label><input id="entNome" class="input input--grande" autocomplete="name" placeholder="Nome e sobrenome" maxlength="80"></div>
-        <div class="campo" data-passo="codigo"><label for="entCodigo">Código que chegou no WhatsApp</label><input id="entCodigo" class="input input--grande codigo-whats" inputmode="numeric" autocomplete="one-time-code" maxlength="4" placeholder="0000"></div>
+        <div class="campo" data-passo="codigo"><label for="entCodigo">Código que chegou no WhatsApp</label><input id="entCodigo" class="input input--grande codigo-whats" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"></div>
         <div class="campo" data-passo="senha novo codigo"><label for="entSenha" data-rotulo-senha>Sua senha</label>
           <div class="entrada__senha"><input id="entSenha" class="input input--grande" type="password" autocomplete="current-password" placeholder="Senha" maxlength="60">${olho("entSenha")}</div>
           <span class="pequeno fraco" data-ajuda-senha></span>
@@ -1729,7 +1729,7 @@ function pedirIdentificacao(motivo = "chegada") {
     const TEXTOS = {
       senha: () => ({ titulo: `Olá, ${comandas.esc(quem.nome.split(" ")[0])}!`, texto: "Que bom te ver de novo. Digite sua senha para entrar.", botao: "Entrar", rotulo: "Sua senha", ajuda: "", auto: "current-password" }),
       novo: () => ({ titulo: "Vamos fazer seu cadastro rapidinho", texto: "É a sua primeira vez por aqui. Coloque seu nome e crie uma senha.", botao: "Criar cadastro e entrar", rotulo: "Crie uma senha", ajuda: "Pelo menos 4 caracteres. Você vai usar para entrar nas próximas vezes.", auto: "new-password" }),
-      codigo: () => ({ titulo: quem?.temSenha ? "Criar uma senha nova" : `Olá, ${comandas.esc(quem.nome.split(" ")[0])}! Crie sua senha`, texto: `Mandamos um código de 4 números no WhatsApp ${clientes.formatarTelefone(tel.value)}. Digite o código e a senha que você quer usar.`, botao: "Salvar senha e entrar", rotulo: "Senha nova", ajuda: "Pelo menos 4 caracteres.", auto: "new-password" }),
+      codigo: () => ({ titulo: quem?.temSenha ? "Criar uma senha nova" : `Olá, ${comandas.esc(quem.nome.split(" ")[0])}! Crie sua senha`, texto: `Mandamos um código de 6 números no WhatsApp ${clientes.formatarTelefone(tel.value)}. Digite o código e a senha que você quer usar.`, botao: "Salvar senha e entrar", rotulo: "Senha nova", ajuda: "Pelo menos 4 caracteres.", auto: "new-password" }),
     };
     const irPasso = (novo) => {
       passo = novo;
@@ -1766,7 +1766,7 @@ function pedirIdentificacao(motivo = "chegada") {
       } catch (err) { mostrar(err.message || "Não deu certo. Tente de novo."); }
     });
     tel.addEventListener("input", () => { tel.value = clientes.formatarTelefone(tel.value); erro.hidden = true; });
-    codigo.addEventListener("input", () => { codigo.value = codigo.value.replace(/\D/g, "").slice(0, 4); erro.hidden = true; });
+    codigo.addEventListener("input", () => { codigo.value = codigo.value.replace(/\D/g, "").slice(0, 6); erro.hidden = true; });
     [nome, senha].forEach((c) => c.addEventListener("input", () => { erro.hidden = true; }));
     const entrou = (r, novo) => {
       fechar(true);
@@ -1787,7 +1787,7 @@ function pedirIdentificacao(motivo = "chegada") {
           return irPasso("codigo");
         }
         if (passo === "novo" && nome.value.trim().length < 2) return mostrar("Digite seu nome.");
-        if (passo === "codigo" && codigo.value.length !== 4) return mostrar("Digite os 4 números do código.");
+        if (passo === "codigo" && codigo.value.length !== 6) return mostrar("Digite os 6 números do código.");
         if (senha.value.length < (passo === "senha" ? 1 : 4)) return mostrar(passo === "senha" ? "Digite sua senha." : "A senha precisa ter pelo menos 4 caracteres.");
         if (passo === "codigo") return entrou(await Fomito.acao("POST", "/cliente/senha", { telefone: fone, codigo: codigo.value, senha: senha.value }), false);
         const r = await clientes.entrar(fone, passo === "novo" ? nome.value.trim() : "", senha.value);
@@ -1914,28 +1914,28 @@ function renderPerfil() {
     <div class="bloco">
       <div class="perfil__atual"><span class="pequeno suave">Seu número hoje</span><b>${clientes.formatarTelefone(c.telefone)}</b></div>
       <div class="campo"><label for="perfilTel">Número novo (WhatsApp)</label><input id="perfilTel" class="input input--grande" inputmode="tel" autocomplete="tel" placeholder="(11) 90000-0000" maxlength="15" value="${clientes.formatarTelefone(perfil.novoTel)}"></div>
-      <div class="aviso">${icone("whatsapp", "ic--sm")}<span>Vamos mandar um <b>código de 4 números</b> no WhatsApp do número novo. O número só muda depois que você digitar o código.</span></div>
+      <div class="aviso">${icone("whatsapp", "ic--sm")}<span>Vamos mandar um <b>código de 6 números</b> no WhatsApp do número novo. O número só muda depois que você digitar o código.</span></div>
       <p class="form-erro" hidden></p>
       <button class="btn btn--primario btn--bloco" data-enviar-codigo>${icone("whatsapp", "ic--sm")} Enviar código no WhatsApp</button>
     </div>`;
   if (perfil.tela === "codigo") el.innerHTML = `
     <div class="bloco">
-      <p class="suave">Mandamos um código de 4 números no WhatsApp <b>${clientes.formatarTelefone(perfil.novoTel)}</b>. Digite aqui para trocar o seu número.</p>
-      <input id="perfilCodigo" class="input codigo-whats" inputmode="numeric" autocomplete="one-time-code" maxlength="4" placeholder="0000" aria-label="Código">
+      <p class="suave">Mandamos um código de 6 números no WhatsApp <b>${clientes.formatarTelefone(perfil.novoTel)}</b>. Digite aqui para trocar o seu número.</p>
+      <input id="perfilCodigo" class="input codigo-whats" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" aria-label="Código">
       <p class="form-erro" hidden></p>
       <button class="btn btn--primario btn--bloco" data-confirmar-codigo>Confirmar e trocar</button>
       <button class="link entrada__depois" data-enviar-codigo>Não chegou? Enviar de novo</button>
     </div>`;
   if (perfil.tela === "senha") el.innerHTML = `
     <div class="bloco">
-      <div class="aviso">${icone("whatsapp", "ic--sm")}<span>Para trocar a senha, vamos mandar um <b>código de 4 números</b> no seu WhatsApp <b>${clientes.formatarTelefone(c.telefone)}</b>.</span></div>
+      <div class="aviso">${icone("whatsapp", "ic--sm")}<span>Para trocar a senha, vamos mandar um <b>código de 6 números</b> no seu WhatsApp <b>${clientes.formatarTelefone(c.telefone)}</b>.</span></div>
       <p class="form-erro" hidden></p>
       <button class="btn btn--primario btn--bloco" data-codigo-senha>${icone("whatsapp", "ic--sm")} Enviar código no WhatsApp</button>
     </div>`;
   if (perfil.tela === "senhaCodigo") el.innerHTML = `
     <div class="bloco">
-      <p class="suave">Mandamos um código de 4 números no seu WhatsApp <b>${clientes.formatarTelefone(c.telefone)}</b>.</p>
-      <div class="campo"><label for="perfilCodigo">Código</label><input id="perfilCodigo" class="input codigo-whats" inputmode="numeric" autocomplete="one-time-code" maxlength="4" placeholder="0000"></div>
+      <p class="suave">Mandamos um código de 6 números no seu WhatsApp <b>${clientes.formatarTelefone(c.telefone)}</b>.</p>
+      <div class="campo"><label for="perfilCodigo">Código</label><input id="perfilCodigo" class="input codigo-whats" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"></div>
       <div class="campo"><label for="perfilSenha">Senha nova</label><input id="perfilSenha" class="input input--grande" type="password" autocomplete="new-password" maxlength="60" placeholder="Pelo menos 4 caracteres"></div>
       <p class="form-erro" hidden></p>
       <button class="btn btn--primario btn--bloco" data-salvar-senha>Salvar senha nova</button>
@@ -1955,7 +1955,7 @@ function renderPerfil() {
 $("#voltarPerfil").addEventListener("click", () => (perfil.tela === "inicio" ? irPara("cardapio") : irPerfil(({ codigo: "telefone", senhaCodigo: "senha" })[perfil.tela] || "inicio")));
 $("#perfil").addEventListener("input", (e) => {
   if (e.target.id === "perfilTel") e.target.value = clientes.formatarTelefone(e.target.value);
-  if (e.target.id === "perfilCodigo") e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4);
+  if (e.target.id === "perfilCodigo") e.target.value = e.target.value.replace(/\D/g, "").slice(0, 6);
   const el = $("#perfil .form-erro"); if (el) el.hidden = true;
 });
 $("#perfil").addEventListener("keydown", (e) => {
@@ -1990,7 +1990,7 @@ $("#perfil").addEventListener("click", async (e) => {
     }
     if (e.target.closest("[data-confirmar-codigo]")) {
       const cod = $("#perfilCodigo").value;
-      if (cod.length !== 4) return erroPerfil("Digite os 4 números do código.");
+      if (cod.length !== 6) return erroPerfil("Digite os 6 números do código.");
       await comSessao(() => Fomito.acao("POST", "/cliente/telefone/confirmar", { codigo: cod }));
       clienteAntes = estado.cliente?.telefone || null; // trocou o número: não é "outra pessoa"
       perfil.novoTel = "";
@@ -2006,7 +2006,7 @@ $("#perfil").addEventListener("click", async (e) => {
     if (e.target.closest("[data-salvar-senha]")) {
       const cod = $("#perfilCodigo").value;
       const nova = $("#perfilSenha").value;
-      if (cod.length !== 4) return erroPerfil("Digite os 4 números do código.");
+      if (cod.length !== 6) return erroPerfil("Digite os 6 números do código.");
       if (nova.length < 4) return erroPerfil("A senha precisa ter pelo menos 4 caracteres.");
       await comSessao(() => Fomito.acao("POST", "/cliente/senha", { codigo: cod, senha: nova }));
       toast("Senha trocada", "check");

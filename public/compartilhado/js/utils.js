@@ -5,6 +5,10 @@
 
 window.Fomito = window.Fomito || {};
 
+/* Texto que vai para dentro do HTML (conteúdo ou atributo entre aspas): nunca vira código.
+   Use sempre esta, no lugar de escapes locais em cada tela. */
+Fomito.esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
 /* Formata número como moeda: 24.9 -> "R$ 24,90" */
 /* Taxa de entrega: R$ 0 vira "Frete grátis" */
 Fomito.taxaTexto = (valor) => (Number(valor) > 0 ? Fomito.moeda(Number(valor)) : "Frete grátis");

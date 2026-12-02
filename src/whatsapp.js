@@ -91,8 +91,9 @@ async function ligar() {
   });
   sock = s;
   let viuQr = false;
-  s.ev.on('creds.update', auth.salvarCreds);
-  s.ev.on('connection.update', async (u) => {
+  /* O Baileys não espera estas funções: uma falha do banco aqui não pode derrubar o servidor */
+  s.ev.on('creds.update', () => auth.salvarCreds().catch((err) => console.error('WhatsApp da loja: não consegui salvar a sessão:', err.message)));
+  async function aoMudarConexao(u) {
     if (sock !== s) return;
     if (u.qr) {
       viuQr = true;
@@ -125,7 +126,8 @@ async function ligar() {
       st.estado = 'conectando';
       timerReconectar = setTimeout(() => ligar().catch(falhou), Math.min(120000, 3000 * 2 ** Math.min(tentativas, 6)));
     }
-  });
+  }
+  s.ev.on('connection.update', (u) => aoMudarConexao(u).catch((err) => console.error('WhatsApp da loja:', err.message)));
 }
 
 function falhou(err) {

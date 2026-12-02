@@ -10,7 +10,7 @@ const estoque = require('./estoque');
 const s = require('./servicos');
 const { estado } = require('./estado');
 const { abrirSessao, fecharSessao, exigir, abrirSessaoCliente, fecharSessaoCliente } = require('./auth');
-const { falhar, texto, dispositivoDe, limitador } = require('./util');
+const { falhar, texto, dispositivoDe, limitador, soDigitos } = require('./util');
 
 const r = express.Router();
 const ok = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).then((v) => { if (!res.headersSent) res.json(v ?? { ok: true }); }).catch(next);
@@ -215,10 +215,14 @@ r.post('/cliente/conferir', ok(async (req) => {
 }));
 /* Código no WhatsApp do próprio número para criar/trocar a senha (1º acesso, esqueci a senha, perfil) */
 const limiteCodigoSenha = limitador(6, 60 * 60 * 1000);
+const limiteCodigoSenhaDia = limitador(10, 24 * 60 * 60 * 1000);
 r.post('/cliente/senha/codigo', ok(async (req) => {
   limiteClientes(req);
   const tel = req.cliente?.telefone || req.body?.telefone;
-  limiteCodigoSenha(String(tel || '').replace(/\D/g, '') || req.ip);
+  /* Conta pelo celular já normalizado: "5511...", "11..." e "(11) ..." são a mesma conta e somam no mesmo limite */
+  const conta = soDigitos(tel) || req.ip;
+  limiteCodigoSenha(conta);
+  limiteCodigoSenhaDia(conta);
   return s.pedirCodigoSenha(tel);
 }));
 r.post('/cliente/senha', ok(async (req, res) => {

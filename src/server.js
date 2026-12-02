@@ -68,12 +68,17 @@ app.use(express.static(PUBLIC, {
 app.use((err, req, res, next) => {
   if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message, ...(err.codigo ? { codigo: err.codigo } : {}) });
   if (err.status === 502) return res.status(502).json({ error: `WhatsApp: ${err.message}` });
+  if (err.status === 503) return res.status(503).json({ error: err.message }); // fora do ar por um instante (banco, WhatsApp): a mensagem já explica
   if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Arquivo muito grande.' });
   console.error(err);
   res.status(500).json({ error: 'Algo deu errado no servidor. Tente de novo.' });
 });
 
 const PORT = Number(process.env.PORT) || 3000;
+
+/* Uma promessa que falhou sem ninguém tratar (ex.: o banco caiu enquanto o WhatsApp salvava a sessão)
+   fica registrada no terminal, mas não derruba a loja inteira no meio do serviço */
+process.on('unhandledRejection', (err) => console.error('Erro não tratado (o servidor segue no ar):', err));
 
 // Ao ligar, garante as tabelas (é seguro rodar sempre): uma atualização no Render já ajusta o Neon sozinha.
 async function iniciar() {

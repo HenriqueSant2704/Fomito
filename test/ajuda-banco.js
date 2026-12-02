@@ -6,7 +6,17 @@ const fs = require('fs');
 const path = require('path');
 
 const URL_TESTE = process.env.DATABASE_URL_TESTE;
-if (URL_TESTE) process.env.DATABASE_URL = URL_TESTE;
+if (URL_TESTE) {
+  /* Trava: os testes APAGAM tabelas. Só rodam num banco cujo nome termina em "_teste" (ou "_test")
+     e que não seja o mesmo do DATABASE_URL (o banco de uso). Assim a URL de produção colada por engano não apaga nada. */
+  let nome = '';
+  try { nome = decodeURIComponent(new URL(URL_TESTE).pathname.replace(/^\//, '')); } catch { /* URL inválida: cai na trava */ }
+  if (!/_teste?$/i.test(nome) || URL_TESTE.trim() === String(process.env.DATABASE_URL || '').trim()) {
+    console.error(`\n  DATABASE_URL_TESTE recusado: o banco "${nome || '?'}" não parece ser só de teste.\n  Os testes apagam tabelas. Use um banco com nome terminado em "_teste" (ex.: fomito_teste) e diferente do DATABASE_URL.\n`);
+    process.exit(1);
+  }
+  process.env.DATABASE_URL = URL_TESTE;
+}
 process.env.TZ ||= 'America/Sao_Paulo';
 process.env.JWT_SECRET ||= 'segredo-so-dos-testes-123';
 
