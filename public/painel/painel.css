@@ -1204,8 +1204,8 @@ button.tag { cursor: pointer; }
 
 .tabela--extrato td { white-space: nowrap; }
 .tabela--extrato th, .tabela--extrato td { padding-left: 9px; padding-right: 9px; }
-.tabela--extrato td:nth-child(4) { white-space: normal; }
-.tabela--extrato td:nth-child(3) { white-space: normal; min-width: 180px; }
+.tabela--extrato td:nth-child(2) { white-space: normal; min-width: 220px; } /* Lançamento: descrição e, embaixo, tipo · categoria · forma */
+.tabela--extrato td:nth-child(3) { white-space: normal; }
 .fin-desc { font-weight: 500; }
 .fin-cancelado td { color: var(--texto-fraco); }
 .fin-cancelado td.num, .fin-cancelado .fin-desc { text-decoration: line-through; }
@@ -1573,3 +1573,67 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 .incluso-previa__opcao:last-of-type { border-bottom: 0; }
 .incluso-previa__opcao > span:nth-child(2) { flex: 1; }
 .incluso-previa__radio { width: 16px; height: 16px; border-radius: 50%; border: 1.75px solid var(--borda-forte, #C9C3D6); flex: none; }
+
+/* ==========================================================================
+   ETAPA 1 · Página Caixas em lista, Movimentações e Frente de caixa provisória
+   ========================================================================== */
+/* Caixas: topo com a situação do dia e os atalhos */
+.caixas-topo { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; }
+.caixas-topo__dia { gap: 4px; min-width: 0; flex: 1 1 320px; }
+.caixas-topo__botoes { gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+/* Caixas: uma linha por caixa, em dois grupos */
+.caixas-card { padding: 8px 10px; }
+.tabela--caixas td { vertical-align: middle; }
+.caixas-grupo td { background: var(--superficie-2); font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--texto-fraco); padding: 8px 12px; }
+.tabela--caixas tbody tr.caixas-grupo:hover td { background: var(--superficie-2); }
+.caixas-nome { display: flex; align-items: center; gap: 10px; min-width: 200px; }
+.caixas-linha--aberto .caixa-cx__icone { background: var(--verde-claro); color: var(--verde-escuro); }
+.caixas-situacao { gap: 2px; align-items: flex-start; }
+.caixas-situacao .tag { white-space: nowrap; }
+.caixas-resumo { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 13px; color: var(--texto-suave); }
+.caixas-resumo b { font-weight: 600; }
+.caixas-saldo { gap: 1px; align-items: flex-end; }
+.caixas-saldo__rotulo { font-size: 11px; color: var(--texto-fraco); }
+.caixas-saldo__valor { font-size: 16px; white-space: nowrap; }
+.caixas-acoes { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+/* No celular, cada linha vira um cartão, com o nome da coluna em cima de cada valor */
+@media (max-width: 760px) {
+  .caixas-card { padding: 8px; }
+  .tabela--caixas thead { display: none; }
+  .tabela--caixas, .tabela--caixas tbody, .tabela--caixas tr, .tabela--caixas td { display: block; width: 100%; }
+  .tabela--caixas tr:not(.caixas-grupo) { border: 1px solid var(--borda); border-radius: var(--raio-md); padding: 10px 12px; margin-bottom: 10px; }
+  .tabela--caixas tr.caixas-grupo td { border-radius: var(--raio-sm); margin-bottom: 8px; padding: 8px 12px; }
+  .tabela--caixas td { border: 0; padding: 5px 0; }
+  .tabela--caixas td.dir { text-align: left; }
+  .tabela--caixas tbody tr:not(.caixas-grupo):hover td { background: none; }
+  .tabela--caixas td[data-rotulo]:not(:first-child)::before { content: attr(data-rotulo); display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; color: var(--texto-fraco); margin-bottom: 3px; }
+  .caixas-nome { min-width: 0; }
+  .caixas-saldo { align-items: flex-start; }
+  .caixas-acoes { justify-content: flex-start; }
+}
+
+/* Movimentações: botões do topo, menu Exportar, busca, "Mais filtros" e o contador */
+.pagina-acoes { display: flex; justify-content: flex-end; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fin-exportar { position: relative; }
+.fin-exportar > summary { list-style: none; cursor: pointer; }
+.fin-exportar > summary::-webkit-details-marker { display: none; }
+.fin-exportar__menu { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; min-width: 210px; background: var(--superficie, #fff); border: 1px solid var(--borda); border-radius: var(--raio-md); box-shadow: 0 12px 32px rgba(31, 22, 51, .14); padding: 6px; display: flex; flex-direction: column; }
+.fin-exportar__menu a { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; font-size: 14px; color: var(--texto); text-decoration: none; }
+.fin-exportar__menu a:hover { background: var(--superficie-2); }
+.fin-filtro--busca { flex: 1 1 220px; }
+.fin-mais > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.fin-mais > summary::-webkit-details-marker { display: none; }
+.fin-mais[open] > summary .ic { transform: rotate(180deg); }
+.fin-mais[open] { display: flex; flex-direction: column; gap: 14px; }
+.fin-contador { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
+.fin-contador__qtd { color: var(--texto); }
+.fin-contador .check-linha { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.fin-pagamento { padding-top: 10px; border-top: 1px solid var(--borda); }
+
+/* Histórico de fechamentos: "‹ Caixas" no topo */
+.link-voltar { background: none; border: 0; padding: 0; cursor: pointer; align-self: flex-start; }
+
+/* Frente de caixa provisória */
+.frente-opcoes { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.frente-opcao { padding: 16px 18px; }
+.frente-opcao > .ic:last-child { color: var(--texto-fraco); flex: none; }

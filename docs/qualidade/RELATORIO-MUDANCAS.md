@@ -531,6 +531,129 @@ Use um dia aberto com algumas vendas: mesa dividida, entrega, retirada e venda r
     - `/api/estado` não leva mais `movimentos` em `caixa.aberto`; leva `resumo`;
     - `/api/caixa/pagamentos` só aparece quando o bloco é aberto ou uma janela de correção é usada.
 
+### Etapa 1 · Menu e páginas do caixa ✅ (local, aguardando a conferência do dono no navegador)
+
+Primeira etapa da ordem aprovada em 05/12/2026 (PLANO-CAIXA-E-CONFIGURACOES.md, seção 7), executada pelo plano técnico [`ETAPA1-PLANO-TECNICO.md`](ETAPA1-PLANO-TECNICO.md), com o mockup v3 aprovado e as decisões das seções 6 a 8. **Muda a organização das telas, não a contabilidade:** nenhuma regra de saldo, sessão ou pagamento foi alterada. No servidor entraram só a busca em Movimentações, o campo `hoje` (somente leitura) no resumo dos caixas e a exportação sem saldos.
+
+- **Menu**
+  - O grupo **Caixa** reúne **Frente de caixa**, **Caixas** e **Movimentações**. Tocar no grupo abre Caixas.
+  - **Relatórios** virou item próprio em Gestão.
+  - **Fechamentos** e **Caixas e contas** saíram do menu. As páginas continuam existindo, com os mesmos ids (`fechamentos` e `contas`): o Histórico de fechamentos abre pela página Caixas e o cadastro dos caixas, por Configurações › Caixa. Nessas páginas o menu marca o item de onde se chega a elas (Caixas e Configurações).
+  - O atendente ganhou a Frente de caixa. Relatórios e Configurações continuam só para o administrador.
+- **Página Caixas** (era "Caixa do dia")
+  - Tabela com uma linha por caixa, nos grupos **"Dinheiro · gavetas e bolsas"** (gaveta, cofre e bolsas dos entregadores) e **"Contas e maquininhas"** (banco, maquininha, apps).
+  - Colunas: **Caixa · Situação · Resumo de hoje · Saldo · Ações**.
+  - **Situação:** "Aberto desde 07:30" (verde, com quem abriu), "Fechado" (cinza) ou "Sempre aberto" (verde).
+  - **Resumo de hoje:** caixa aberto mostra abertura, entradas e saídas em dinheiro (e, embaixo, cartão, Pix, vendas, troco recebido e diferença na abertura, como antes); caixa fechado mostra o último fechamento; caixa sempre aberto mostra as entradas e saídas do dia em todas as formas.
+  - **Regra do "hoje":** o resumo soma **todos os dias do dia da loja aberto**. Num dia juntado (ontem unido a hoje) ou num dia de ontem ainda aberto, os caixas sempre abertos mostram as entradas e saídas desses dias juntos, e não só as da data do calendário.
+  - **Saldo:** nas gavetas e bolsas é o **dinheiro que deve estar no caixa**, com cartão e Pix numa linha menor (decisão do dono). Na maquininha, o rótulo é **"A receber"** (sem data: a data é da B1). Caixa fechado mostra o rótulo **"Ficou no caixa"** (o dinheiro que está nele); a data e quem fechou ficam no Resumo de hoje.
+  - **Ações:** Movimentações (abre a lista só daquele caixa, no dia aberto), Entrada ou saída (só em caixa aberto ou sempre aberto) e o botão principal Abrir caixa ou Fechar caixa, com as mesmas janelas de antes.
+  - **Topo:** a situação do dia em uma linha ("Dia aberto", desde quando, quantos caixas abertos, Unir ao dia de hoje, Abrir caixas), e os botões **Histórico de fechamentos** e **+ Novo caixa** (só administrador).
+  - Continuam a linha "Vendas do dia" e o aviso de mesas abertas. **Saíram** "Últimas movimentações" e "Pagamentos do dia" (as correções foram para Movimentações). A venda rápida saiu desta página e ficou na Frente de caixa.
+  - A página se redesenha sozinha quando os caixas mudam (venda, abertura, fechamento, lançamento). No celular, cada linha vira um cartão.
+- **"Entrada ou saída de dinheiro" (provisório até a Etapa 2):** uma janela pergunta **Entrada, Saída ou Passar para outro caixa** e abre a janela de sempre (Registrar entrada, Registrar saída, Repassar dinheiro ou, para o administrador em Movimentações, Repasse entre caixas com forma e comprovante).
+- **Movimentações**
+  - Topo com **Exportar** (menu com Planilha CSV e PDF) e **Entrada ou saída de dinheiro**.
+  - Filtros à vista: período (**Hoje, Ontem, 7 dias, Escolher datas**), Caixa, **Tipo** (a origem do lançamento ou, nas vendas, **"Corrigidos"** e **"Com ajuste de valor"**, decisão do dono) e **Buscar**. Os demais (Mostrar, Categoria, Forma, Responsável, Comprovante, Sessão, Mostrar cancelados) ficam em **"Mais filtros"**, que abre sozinho quando algum deles está ligado. Um período salvo antigo (Mês atual, Mês anterior) vira Hoje.
+  - Acima da tabela: o contador **"N lançamentos"** e a caixa **"Ocultar movimentações entre caixas"** (o antigo "Ignorar repasses").
+  - Tabela **Hora · Lançamento (descrição e, embaixo, tipo · categoria · forma) · Caixa · Por · Valor**, com "+" verde e "−" vermelho. Rodapé igual: Entradas − Saídas = Consolidado.
+  - A busca procura um instante depois que a pessoa para de digitar, sem tirar o foco do campo. Trocar outro filtro ou "Limpar todos os filtros" cancela a busca que ainda estava esperando.
+  - **Tipo › Corrigidos:** vendas cujo pagamento foi corrigido (a versão atual traz a correção que a criou). **Tipo › Com ajuste de valor:** vendas com desconto ou acréscimo. É a mesma regra dos filtros do antigo "Pagamentos do dia", agora no servidor, só nos caixas que a pessoa pode ver.
+  - **Exportação CSV e PDF sem saldos**, igual à tela: Entradas, Saídas e Consolidado (decisão do dono).
+- **Corrigir pagamento em Movimentações** (decisão do dono): o detalhe de uma venda do dia aberto ganhou o bloco **"Pagamento"**, com as ações que ficavam em "Pagamentos do dia": **Corrigir pagamento, Ver a correção, Refazer a divisão, Ver a comanda e Desfazer venda rápida**. O lançamento acha o pagamento pelo `detalhes.ref` e pelo dia (`detalhes.turno`), com `GET /api/caixa/pagamentos?turno=`, e usa as mesmas janelas de correção. As regras são as de antes: só o dia aberto; convênio e venda desfeita não se corrigem. Venda de dia já fechado mostra o aviso de que não pode mais ser corrigida e aponta o Histórico de fechamentos. Venda sem a ligação com o pagamento (lançamento antigo) ou cujo pagamento não está na lista do dia mostra "Esta venda é corrigida pelo pagamento do pedido ou da mesa."
+- **Histórico de fechamentos:** a mesma página de antes, com o link **"‹ Caixas"** no topo.
+- **Configurações › Caixa:** nova aba "Caixa" em Configurações. Ela abre o cadastro dos caixas (a página "Caixas e contas"), com a mesma barra de abas de Configurações em cima e, embaixo, Caixas ou Categorias. "Ver extrato" de um caixa abre Movimentações do dia 1 do mês até hoje, como antes.
+- **Frente de caixa provisória:** aviso de que a nova frente chega na próxima etapa, com **Venda rápida** e **Registrar pedido no balcão** (a janela de lançar pedido, já em Retirada).
+- **Textos** (GUIA-LINGUAGEM): menções às telas antigas atualizadas ("Caixa do dia" → página Caixas; "Caixas e contas" → Configurações › Caixa; "Fechamentos" → Histórico de fechamentos, nas telas) e **"Registrar"** no lugar de "Lançar" nos botões e títulos tocados (Registrar entrada, Registrar saída).
+
+#### O que mudou, por arquivo
+
+- `public/painel/index.html`: itens do grupo Caixa, Relatórios em Gestão e a seção nova `frente`.
+- `public/painel/painel.js`: títulos e subtítulos das páginas; `MENU_PAI` (fechamentos → Caixas, contas → Configurações) usado em `abrirSecao` e no grupo do menu; `frente` no atendente e nos renderizadores; barra de abas de Configurações compartilhada (`ABAS_CONFIG`, `barraAbasConfig`, `irAbaConfig`) com a aba Caixa.
+- `public/painel/caixa.js`: a página Caixas em lista (`paginaCaixas`, `tabelaCaixas`, `linhaCaixa`, `topoCaixas` e as colunas), o redesenho ao mudar `caixa.novo`, a Frente de caixa provisória (`renderFrente`), a janela provisória `janelaEntradaSaida`, o bloco "Pagamento" do detalhe de Movimentações (`acoesPagamentoMov`, `ligarAcoesPagamentoMov`), o link "‹ Caixas" e os cliques novos. Saíram os cartões do Caixa do dia, "Últimas movimentações" e o bloco "Pagamentos do dia" (a lista sob demanda continua: as janelas de correção a pedem quando precisam). `renderTelasCaixa` também atualiza Movimentações depois de uma correção. Na revisão saiu o código morto: os ramos com botões de correção de `cartaoMovimento` e `blocoVendasRapidas` (hoje só a página do dia, só leitura, os usa), os tratadores `data-passar-de`, `data-lancar-despesa`, `data-ver-movimentacoes`, `data-corrigir`, `data-historico`, `data-redividir`, `data-desfazer-rapida` e `data-ver-comanda` (nenhum botão os gera nas seções que escutam; conferido com grep) e o ouvinte do antigo item de menu Fechamentos.
+- `public/painel/financeiro.js`: Movimentações (filtros à vista e "Mais filtros", busca, contador, "Ocultar movimentações entre caixas", tabela nova, menu Exportar, botão único); detalhe com o bloco "Pagamento"; atalhos `verMovimentacoesDoCaixa` e `novoCaixaPelaPagina`; Configurações › Caixa com a barra de abas; textos "Registrar". Os períodos de Relatórios não mudaram (lista própria, `PERIODOS_FIN`).
+- `public/painel/pedido.js`: `abrirLancarPedido` aceita `{ modo: "balcao" }` para abrir já em Retirada (sem nada, começa em Entrega, como antes).
+- `public/painel/fechamentos.js`: texto da trava do mês e saída do ouvinte do antigo item de menu Fechamentos (o botão "Histórico de fechamentos" da página Caixas já pede a lista de novo).
+- `public/compartilhado/js/caixas-receber.js`: só o texto que citava o Caixa do dia.
+- `public/painel/painel.css`: lista de caixas (e cartões no celular), menu Exportar, "Mais filtros", contador, link "‹ Caixas", Frente de caixa e as colunas novas da tabela de Movimentações.
+- `src/caixa/movimentos.js`: filtro `busca` em `listar` (descrição, quem lançou e nome da categoria; `ILIKE` com `%`, `_` e `\` escapados; até 60 caracteres). A busca conta como filtro que quebra a sequência do saldo, como os outros. Filtro `marca` (`corrigidos` ou `ajuste`), com SQL fixo de uma lista (nada da tela entra na consulta; valor desconhecido é ignorado). Textos de erro com as telas novas ("Configurações › Caixa" e "Histórico de fechamentos").
+- `src/caixa/ponte.js`: `resumoDoDia` traz `hoje: { entradas, saidas }` em cada caixa, de uma consulta agrupada dos movimentos ativos dos dias do turno, em todas as formas. Só leitura. Saiu `ultimos` (as 5 últimas movimentações): a tela não usa mais e a consulta rodava a cada `/api/estado` (conferido com grep: nenhum outro lugar lê o campo). Texto de erro com as telas novas.
+- `src/caixa/exportar.js`: CSV e PDF sem a coluna Saldo e sem "Saldo no início" e "Saldo no fim"; o total passa a se chamar **Consolidado**; período "7 dias" e a busca escritos no cabeçalho; "Repasses entre caixas escondidos" → "Movimentações entre caixas ocultas"; o filtro Corrigidos ou Com ajuste de valor escrito no cabeçalho; a linha "nenhum movimento" do PDF ocupa o número certo de colunas.
+- `src/caixa/ajustes.js` e `src/caixa/travas.js`: "Fechamentos → Trava do mês" → "Histórico de fechamentos → Trava do mês".
+
+#### Testes
+
+- **Novo:** `test/etapa1-caixas.test.js` (17 testes): período "7 dias", "hoje", "ontem" e período desconhecido; busca na descrição sem diferenciar maiúsculas e com os totais do que foi achado; busca pela categoria e por quem lançou; `%` e `_` como texto; busca vazia e o limite de 60 caracteres; busca com cancelados (aparece e não soma); atendente só nos caixas dele; campo `hoje` por caixa (todas as formas, sem cancelados, com os dias juntados); `hoje` não mexe em saldo nem na conferência; CSV e PDF sem saldo, com Consolidado e a busca no cabeçalho. Depois da revisão: busca com `\`; o resumo visto pelo atendente (só os caixas dele, o mesmo `hoje` do administrador e sem `ultimos`); Tipo › Corrigidos (só a versão nova do pagamento corrigido); Tipo › Com ajuste de valor (desconto e acréscimo entram; diferença zero, valor estranho e venda sem ajuste não; valor de filtro desconhecido é ignorado; atendente só nos caixas dele; filtro no cabeçalho do CSV).
+- **Ajustado (revisão):** `test/caixa-ajuste-diferenca.test.js` reconhecia "Fechamentos" na mensagem do servidor; agora reconhece "Histórico de fechamentos".
+- **Ajustado (decisão do dono):** `test/caixa-fase4.test.js` esperava a coluna Saldo, o "Saldo no início/fim", "Resultado" e "Repasses entre caixas escondidos". Agora confere que não há saldo, que Entradas − Saídas = Consolidado e o texto novo.
+- **Suíte completa: 188 de 188** (171 de antes + 17 novos), com `node --env-file=.env --test --test-concurrency=1 test/*.test.js` (`DATABASE_URL_TESTE` apontando para `fomito_teste`). O `npm test` sem a variável no ambiente pula os testes de banco.
+- `node --check` sem erro em `caixa.js`, `financeiro.js`, `painel.js`, `pedido.js`, `fechamentos.js` e `caixas-receber.js`. As telas foram desenhadas num teste de fumaça fora do repositório (Caixas aberto e fechado, Frente, Movimentações, Configurações › Caixa e o bloco Pagamento), conferindo o escape dos nomes e descrições. Falta a conferência no navegador.
+
+#### Desvios do plano (opção mais conservadora)
+
+1. **Corrigir pagamento também no dia aberto à moda antiga.** O plano fala em "dia com a contabilidade nova", mas o painel não recebe a marca do dia. As ações aparecem para toda venda do **dia aberto** que tenha a ligação com o pagamento (`detalhes.ref`), como "Pagamentos do dia" fazia nos dois caminhos. Lançamentos antigos sem essa ligação mostram só a linha "Esta venda é corrigida pelo pagamento do pedido ou da mesa."
+2. **"Registrar pedido no balcão"** no lugar de "Lançar pedido no balcão", pela decisão de padronizar "Registrar" no caixa. A janela aberta é a mesma de "Lançar pedido" (o botão de Pedidos não mudou).
+3. **Venda rápida saiu da página Caixas** e ficou só na Frente de caixa. "Registrar despesa" e "Repassar dinheiro" do topo viraram "Entrada ou saída" em cada linha e em Movimentações. Saída sem caixa escolhido continua indo para o caixa aberto da pessoa, como o antigo "Registrar despesa".
+4. **"Passar para outro caixa":** na página Caixas abre "Repassar dinheiro" (só dinheiro, como antes); em Movimentações, o administrador continua com "Repasse entre caixas" (forma e comprovante, o antigo "Novo repasse") e o atendente com "Repassar dinheiro".
+5. **Relatórios mantêm os períodos** Mês atual e Mês anterior. Só Movimentações passou para Hoje, Ontem, 7 dias e Escolher datas. "Ver extrato" do cadastro, que abria o mês atual, abre "Escolher datas" do dia 1 até hoje (mesmo período).
+6. **CSV:** além de tirar os saldos, o total "Resultado" virou "Consolidado". As demais colunas do CSV ficaram (data do caixa, lançado em, categoria, grupo, forma, origem, situação, motivo, comprovantes e nº). O PDF também ficou com as colunas de antes, sem a de saldo.
+7. **Ver o dia de um dia sem a marca nova:** o plano dizia que as correções desses dias ficariam no "Ver o dia" do Histórico. Não ficam: a página do dia é só leitura. A correção de um turno aberto sem a marca funciona por Movimentações, porque o espelho ao vivo também grava o `ref`. O plano técnico (passo 5) foi corrigido.
+
+#### Revisão independente e decisões do dono
+
+Um revisor independente avaliou a etapa (184 de 184, nada crítico nem alto). O dono respondeu os pontos em aberto.
+
+- **Decisões do dono:**
+  1. Correções do dia aberto: **filtro em Movimentações** (Tipo › Corrigidos e Com ajuste de valor). Feito.
+  2. CSV e PDF: **manter as colunas extras**; só os saldos saem. Já estava assim.
+  3. a 6. Soluções conservadoras: rótulo "Ficou no caixa" no caixa fechado; a regra do "hoje" mantida e registrada acima; a busca continua em descrição, quem lançou e categoria; a venda rápida continua só na Frente de caixa.
+- **MÉDIO, corrigido:** a busca que esperava o fim da digitação reaplicava o texto antigo depois de "Limpar" ou de outra mudança de filtro. Agora outra mudança cancela a espera e, na hora de procurar, vale o que está no campo.
+- **MÉDIO, corrigido:** o detalhe de uma venda sem a ligação com o pagamento, ou cujo pagamento não está na lista do dia, ficava sem ação e sem explicação. Agora mostra "Esta venda é corrigida pelo pagamento do pedido ou da mesa."
+- **BAIXOS, corrigidos:** `ultimos` fora do resumo; regra do "hoje" registrada; rótulo "Ficou no caixa"; código morto removido; "Histórico de fechamentos →" nas mensagens do servidor; `colspan` do PDF; passo 5 do plano técnico; testes da busca com `\` e do resumo visto pelo atendente.
+
+#### Roteiro de conferência no navegador (para o dono)
+
+Use um dia aberto com algumas vendas (mesa, entrega, retirada e venda rápida), um cofre e uma maquininha cadastrados. Antes, corrija um pagamento e registre uma venda com desconto, para os filtros novos terem o que mostrar.
+
+**Como administrador**
+
+1. **Menu.** O grupo Caixa mostra Frente de caixa, Caixas e Movimentações. Relatórios aparece em Gestão. Fechamentos e Caixas e contas não aparecem mais.
+2. **Toque em "Caixa".** Abre a página **Caixas**, com o subtítulo "Abra, acompanhe e feche cada caixa. O saldo se atualiza a cada venda." e, no topo, a situação do dia e os botões Histórico de fechamentos e + Novo caixa.
+3. **Lista.** Confira os dois grupos, as colunas Caixa, Situação, Resumo de hoje, Saldo e Ações, as etiquetas ("Aberto desde…", "Fechado", "Sempre aberto") e os rótulos do saldo ("Saldo atual", "A receber", "Ficou no caixa"). Num caixa fechado, o Resumo de hoje mostra quando e por quem ele foi fechado. Na gaveta, o saldo é só o dinheiro; cartão e Pix aparecem embaixo, menores.
+4. **Abra um caixa fechado** pelo botão da linha. A janela de abrir vem com esse caixa marcado. Depois de abrir, a linha mostra "Aberto desde HH:MM" e o resumo com a abertura.
+5. **Registre uma venda** (venda rápida pela Frente de caixa ou um pedido). Volte para Caixas: o saldo e o resumo da linha mudaram sozinhos, sem atualizar a página.
+6. **"Entrada ou saída" numa linha.** Aparecem as três opções. Escolha **Saída**: abre "Registrar saída" com o caixa já escolhido. Registre e confira o saldo da linha.
+7. **"Passar para outro caixa"** numa linha abre "Repassar dinheiro" com a origem já escolhida.
+8. **Cofre (sempre aberto):** o resumo mostra as entradas e saídas do dia (num dia juntado, dos dias juntos).
+9. **"Movimentações" numa linha** abre Movimentações só daquele caixa, no dia de hoje.
+10. **Movimentações.** Confira os chips Hoje, Ontem, 7 dias e Escolher datas; Caixa, Tipo e Buscar; "Mais filtros"; o contador "N lançamentos"; "Ocultar movimentações entre caixas"; a tabela Hora, Lançamento, Caixa, Por e Valor, com "+" verde e "−" vermelho; e o rodapé Entradas − Saídas = Consolidado.
+11. **Busca.** Digite parte de uma descrição (ex.: "gás"): a lista filtra sem tirar o cursor do campo. Teste também o nome de uma categoria e o nome de quem lançou. Digite um texto e, logo em seguida, toque em "Mais filtros › Limpar todos os filtros": o campo fica vazio e a busca antiga não volta.
+    - **Tipo › Corrigidos:** a lista mostra só as vendas com pagamento corrigido (a versão nova). **Tipo › Com ajuste de valor:** só as vendas com desconto ou acréscimo. Voltar para "Todos os tipos" mostra tudo de novo. Exporte com um desses filtros: o cabeçalho do CSV diz qual.
+12. **Exportar.** Baixe o CSV e abra o PDF: não há coluna nem linha de saldo; o fim mostra Entradas, Saídas e Consolidado; os filtros (e a busca) aparecem no cabeçalho.
+13. **Toque numa venda de hoje.** O detalhe mostra o bloco "Pagamento".
+    - "Corrigir pagamento" abre a janela de correção. Troque cartão por Pix e salve: a lista se atualiza (com "Mostrar cancelados", a versão antiga aparece riscada).
+    - Numa mesa: "Refazer a divisão" e "Ver a comanda". Numa venda rápida: "Desfazer venda rápida". Depois de uma correção: "Ver a correção".
+14. **Toque numa venda de um dia já fechado** (período Ontem): aparece o aviso de que não pode mais ser corrigida. Numa venda antiga, sem a ligação com o pagamento, aparece "Esta venda é corrigida pelo pagamento do pedido ou da mesa."
+15. **Caixas › Histórico de fechamentos.** O título é "Histórico de fechamentos", o menu marca Caixas e o link "‹ Caixas" volta. Tocar num dia abre a página do dia, como antes.
+16. **Feche o último caixa aberto.** Tudo como antes (pendências, conferência, fechamento do dia). A lista mostra "Fechado" e o resumo do fechamento.
+17. **+ Novo caixa** abre a janela de cadastro. O caixa criado aparece na lista.
+18. **Configurações › aba Caixa.** Abre "Configurações · Caixa" com a mesma barra de abas (Caixa marcada) e o menu em Configurações. Troque entre Caixas e Categorias, use "Ver extrato" (Movimentações do dia 1 do mês até hoje) e volte para outra aba de Configurações.
+19. **Frente de caixa.** Mostra o aviso e as opções Venda rápida e Registrar pedido no balcão (a janela abre já em Retirada).
+20. **Celular ou janela estreita:** em Caixas, cada linha vira um cartão com o nome de cada coluna.
+21. **Filtro antigo:** se antes Movimentações estava em "Mês atual", agora abre em Hoje.
+
+**Como atendente**
+
+22. **Menu:** o grupo Caixa com os três itens; sem Relatórios e sem Configurações.
+23. **Caixas:** só os caixas liberados para o atendente; sem "+ Novo caixa"; com Histórico de fechamentos; abrir e fechar funcionam.
+24. **Movimentações:** só os caixas dele, inclusive em Tipo › Corrigidos e Com ajuste de valor. "Entrada ou saída de dinheiro" → "Passar para outro caixa" abre "Repassar dinheiro".
+25. **Corrija um pagamento** de uma venda de hoje pelo detalhe. Funciona como antes (o valor de pedido ou mesa continua travado para o atendente).
+26. **Endereço com `?secao=contas`:** o atendente cai em Pedidos.
+
+#### Pontos em aberto
+
+Os seis pontos da primeira entrega foram respondidos pelo dono (acima). Nenhum ponto novo ficou em aberto nesta etapa; falta a conferência no navegador.
+
 ---
 
 ## Próximos lotes

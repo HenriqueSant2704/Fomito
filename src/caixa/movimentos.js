@@ -237,9 +237,9 @@ async function cancelar(id, corpo, usuario) {
   return db.tx(async (c) => {
     const { conta, m } = await travarMovimento(c, id);
     if (m.status === 'cancelado') falhar(409, 'Esse lançamento já foi cancelado.');
-    if (m.origem === 'saldo_inicial') falhar(409, 'O saldo inicial se altera no cadastro do caixa (Caixas e contas).');
-    if (m.origem === 'ajuste_abertura' || m.origem === 'ajuste_fechamento') falhar(409, 'Diferença de caixa se corrige em Fechamentos → Revisar fechamento.');
-    if (m.origem === 'ajuste_diferenca') falhar(409, 'Ajuste da diferença se desfaz em Fechamentos, no fechamento daquele dia.');
+    if (m.origem === 'saldo_inicial') falhar(409, 'O saldo inicial se altera no cadastro do caixa (Configurações › Caixa).');
+    if (m.origem === 'ajuste_abertura' || m.origem === 'ajuste_fechamento') falhar(409, 'Diferença de caixa se corrige em Histórico de fechamentos → Revisar fechamento.');
+    if (m.origem === 'ajuste_diferenca') falhar(409, 'Ajuste da diferença se desfaz em Histórico de fechamentos, no fechamento daquele dia.');
     if (m.origem === 'venda') falhar(409, 'Venda se corrige pelo pagamento do pedido ou da mesa.');
     await podeMexer(c, usuario, conta, m);
     /* Lançamento de uma sessão já fechada cuja diferença a abertura seguinte acertou: cancelar contaria duas vezes */
@@ -273,10 +273,21 @@ async function caixasVisiveis(usuario) {
 
 const lista = (v) => String(v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
 
+/* Filtro "Tipo" › Corrigidos e Com ajuste de valor (Etapa 1): só vendas. O valor do ajuste é conferido
+   como número antes da conversão (CASE), para um JSON diferente não derrubar a consulta. */
+const MARCAS = {
+  corrigidos: "(m.origem = 'venda' AND m.detalhes ? 'correcao')",
+  ajuste: `(m.origem = 'venda' AND CASE WHEN jsonb_typeof(m.detalhes->'ajuste'->'diferenca') = 'number'
+    THEN (m.detalhes->'ajuste'->>'diferenca')::numeric <> 0 ELSE false END)`,
+};
+
 /**
  * Extrato com filtros. Devolve os movimentos (mais novos primeiro), os totais do filtro
  * (cancelados nunca somam) e, quando a sequência não quebra, o saldo inicial, o final e o acumulado.
  *   caixas: "1,3" (vazio = todos) · direcao · periodo/de/ate · origem · categoria · forma · usuario · sessao
+ *   busca: texto (até 60 caracteres) procurado na descrição, em quem lançou e no nome da categoria.
+ *   marca: corrigidos (venda cujo pagamento foi corrigido: a versão traz detalhes.correcao) | ajuste (venda com
+ *          desconto ou acréscimo: detalhes.ajuste.diferenca ≠ 0). A mesma regra do antigo "Pagamentos do dia".
  *   ignorarRepasses=1 só esconde os repasses da lista e dos totais: o saldo do caixa não muda.
  *   cancelados=1 mostra os cancelados (riscados).
  */
@@ -300,6 +311,8 @@ async function listar(q, usuario, { limite = 1000 } = {}) {
     usuario: texto(q.usuario, 60) || null,
     sessao: Number.isInteger(Number(q.sessao)) && q.sessao ? Number(q.sessao) : null,
     comprovante: ['com', 'sem'].includes(q.comprovante) ? q.comprovante : null,
+    busca: texto(q.busca, 60) || null,
+    marca: Object.hasOwn(MARCAS, String(q.marca)) ? String(q.marca) : null,
   };
   if (filtros.direcao) add('m.direcao = ?', filtros.direcao);
   if (filtros.origem.length) add('m.origem = ANY(?::text[])', filtros.origem);
@@ -308,6 +321,14 @@ async function listar(q, usuario, { limite = 1000 } = {}) {
   if (filtros.usuario) add('m.usuario = ?', filtros.usuario);
   if (filtros.sessao) add('m.sessao = ?', filtros.sessao);
   if (filtros.comprovante) onde.push(`${filtros.comprovante === 'sem' ? 'NOT ' : ''}EXISTS (${TEM_ANEXO})`);
+  if (filtros.busca) {
+    /* % e _ digitados são procurados como texto, não como curinga do ILIKE */
+    params.push(`%${filtros.busca.replace(/[\\%_]/g, (x) => `\\${x}`)}%`);
+    const n = `$${params.length}`;
+    onde.push(`(m.descricao ILIKE ${n} ESCAPE '\\' OR m.usuario ILIKE ${n} ESCAPE '\\'
+      OR EXISTS (SELECT 1 FROM caixa_categorias bc WHERE bc.id = m.categoria AND bc.nome ILIKE ${n} ESCAPE '\\'))`);
+  }
+  if (filtros.marca) onde.push(MARCAS[filtros.marca]); // SQL fixo da lista, sem nada vindo da tela
   const ignorarRepasses = q.ignorarRepasses === '1' || q.ignorarRepasses === true;
   if (ignorarRepasses) onde.push("m.origem <> 'repasse'");
   const comCancelados = q.cancelados === '1' || q.cancelados === true;
@@ -324,7 +345,7 @@ async function listar(q, usuario, { limite = 1000 } = {}) {
 
   /* Saldo inicial e final: com UM caixa ou TODOS, sem filtro que quebre a sequência.
      "Ignorar repasses" num caixa só quebra (some um lado); com todos, o repasse soma zero. */
-  const quebra = filtros.direcao || filtros.origem.length || filtros.categoria.length || filtros.forma.length || filtros.usuario || filtros.sessao || filtros.comprovante;
+  const quebra = filtros.direcao || filtros.origem.length || filtros.categoria.length || filtros.forma.length || filtros.usuario || filtros.sessao || filtros.comprovante || filtros.busca || filtros.marca;
   const comSaldo = !quebra && (umCaixa || todos) && !(ignorarRepasses && !todos);
   let saldoInicial = null, saldoFinal = null;
   if (comSaldo) {

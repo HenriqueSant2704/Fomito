@@ -22,7 +22,7 @@ const usuarioLogado = sessao.exigir("admin", "atendente");
 const ehAdmin = usuarioLogado.perfil === "admin";
 /* O atendente cuida dos pedidos, das comandas, do caixa e dos clientes.
    Não vê a Visão geral (faturamento), o Cardápio e as Configurações, e só olha a Equipe. */
-const SECOES_ATENDENTE = ["pedidos", "comandas", "caixa", "movimentacoes", "fechamentos", "estoque", "clientes", "avaliacoes", "convenios", "equipe"];
+const SECOES_ATENDENTE = ["pedidos", "comandas", "frente", "caixa", "movimentacoes", "fechamentos", "estoque", "clientes", "avaliacoes", "convenios", "equipe"];
 const podeVer = (secao) => (secao !== "estoque" || estoqueLigado()) && (ehAdmin || SECOES_ATENDENTE.includes(secao));
 const iniciais = (nome) => nome.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
 
@@ -58,11 +58,12 @@ const ultimoPedidoEntrega = () => lerPedidos().find((x) => x.modo === "entrega")
 const titulos = {
   dashboard: ["Visão geral", ""],
   pedidos: ["Pedidos", "Acompanhe e avance os pedidos em tempo real."],
-  caixa: ["Caixa do dia", "Abertura e fechamento de cada caixa: valor inicial, entradas, saídas e saldo esperado."],
-  movimentacoes: ["Movimentações", "Entradas e saídas de cada caixa, com filtros, totais e saldo."],
-  fechamentos: ["Fechamentos", "Caixas já fechados: vendas, valores conferidos e diferenças. Filtre os fechamentos com diferença e toque em um dia para ver os detalhes."],
-  relatorios: ["Relatórios do caixa", "Fluxo de caixa por categoria e por dia, saldo de cada caixa em uma data, sobras e faltas, formas de pagamento e descontos."],
-  contas: ["Caixas e contas", "Locais onde o dinheiro da loja é mantido (gaveta, cofre, banco, maquininha), o saldo de cada um e as categorias."],
+  frente: ["Frente de caixa", "Vendas no balcão: venda rápida e pedidos registrados na loja."],
+  caixa: ["Caixas", "Abra, acompanhe e feche cada caixa. O saldo se atualiza a cada venda."],
+  movimentacoes: ["Movimentações", "Tudo o que entrou e saiu dos caixas, numa lista só."],
+  fechamentos: ["Histórico de fechamentos", "Caixas já fechados: vendas, valores conferidos e diferenças. Filtre os fechamentos com diferença e toque em um dia para ver os detalhes."],
+  relatorios: ["Relatórios", "Fluxo de caixa por categoria e por dia, saldo de cada caixa em uma data, sobras e faltas, formas de pagamento e descontos."],
+  contas: ["Configurações · Caixa", "Cadastro dos caixas onde o dinheiro da loja é mantido (gaveta, cofre, banco, maquininha), com o saldo de cada um, e as categorias."],
   comandas: ["Comandas", "Mesas abertas pelo QR Code ou pelo garçom, contas fechadas e os QR Codes das mesas."],
   cardapio: ["Cardápio", "Produtos, fotos, categorias, adicionais e a vitrine do topo."],
   estoque: ["Estoque", "Ingredientes e revenda, compras, fornecedores e todas as entradas e saídas do estoque."],
@@ -77,13 +78,16 @@ const titulos = {
 /* Grupos do menu (hoje só o Caixa): o botão do grupo abre e fecha as subpáginas logo abaixo.
    Um grupo é o botão [data-grupo-menu="x"] + a lista [data-sub-menu="x"] com os botões das subpáginas. */
 let secaoAtual = null;
-const grupoDaSecao = (nome) => $(`[data-sub-menu] [data-secao="${nome}"]`)?.closest("[data-sub-menu]").dataset.subMenu;
+/* Páginas sem item no menu (Etapa 1): marcam o item de onde se chega a elas, e o grupo dele fica aberto */
+const MENU_PAI = { fechamentos: "caixa", contas: "configuracoes" };
+const itemDoMenu = (nome) => MENU_PAI[nome] || nome;
+const grupoDaSecao = (nome) => $(`[data-sub-menu] [data-secao="${itemDoMenu(nome)}"]`)?.closest("[data-sub-menu]").dataset.subMenu;
 function mostrarGrupo(grupo, aberto) {
   $(`[data-grupo-menu="${grupo}"]`).setAttribute("aria-expanded", String(aberto));
   $(`[data-sub-menu="${grupo}"]`).hidden = !aberto;
 }
 /* Tocar no grupo: aberto → fecha (fica na mesma página); fechado → abre, e se a página
-   da tela não é dele, vai para a primeira subpágina (no Caixa, o Caixa do dia) */
+   da tela não é dele, vai para a página do botão do grupo (no Caixa, a página Caixas) */
 function tocarGrupo(botao) {
   const grupo = botao.dataset.grupoMenu;
   if (botao.getAttribute("aria-expanded") === "true") return mostrarGrupo(grupo, false);
@@ -94,7 +98,7 @@ function tocarGrupo(botao) {
 function abrirSecao(nome) {
   if (!titulos[nome] || !podeVer(nome)) nome = ehAdmin ? "dashboard" : "pedidos";
   secaoAtual = nome;
-  $$(".menu__item, .menu__subitem").forEach((b) => b.classList.toggle("ativo", !b.dataset.grupoMenu && b.dataset.secao === nome));
+  $$(".menu__item, .menu__subitem").forEach((b) => b.classList.toggle("ativo", !b.dataset.grupoMenu && b.dataset.secao === itemDoMenu(nome)));
   /* O grupo fica marcado e aberto quando qualquer subpágina dele está na tela; os outros fecham */
   const grupoAtual = grupoDaSecao(nome);
   $$("[data-grupo-menu]").forEach((b) => {
@@ -1196,11 +1200,21 @@ const RESTAURAR = {
     aplicar: (p) => { rascunho.impressao = p.impressao; rascunho.som = p.som; } },
 };
 
+/* Abas de Configurações. "Caixa" (Etapa 1) abre a página do cadastro dos caixas (seção contas, financeiro.js),
+   que mostra esta mesma barra no topo */
+const ABAS_CONFIG = [["marca", "paleta", "Sua marca"], ["whatsapp", "whatsapp", "WhatsApp"], ["impressao", "impressora", "Impressora e som"], ["loja", "loja", "Loja e entrega"], ["caixa", "dinheiro", "Caixa"]];
+const barraAbasConfig = (ativa) => `<nav class="abas">${ABAS_CONFIG.map(([id, ic, nome]) => `<button class="aba ${ativa === id ? "ativo" : ""}" data-aba="${id}">${icone(ic, "ic--sm")}${nome}</button>`).join("")}</nav>`;
+/** Toque numa aba de Configurações, de qualquer uma das duas páginas */
+function irAbaConfig(id) {
+  if (id === "caixa") return abrirSecao("contas");
+  abaConfig = id;
+  if (secaoAtual === "configuracoes") renderConfiguracoes(); else abrirSecao("configuracoes");
+}
+
 function renderConfiguracoes() {
   rascunho ||= Fomito.config.ler();
-  const abas = [["marca", "paleta", "Sua marca"], ["whatsapp", "whatsapp", "WhatsApp"], ["impressao", "impressora", "Impressora e som"], ["loja", "loja", "Loja e entrega"]];
   $('[data-secao="configuracoes"].secao').innerHTML = `
-    <nav class="abas">${abas.map(([id, ic, nome]) => `<button class="aba ${abaConfig === id ? "ativo" : ""}" data-aba="${id}">${icone(ic, "ic--sm")}${nome}</button>`).join("")}</nav>
+    ${barraAbasConfig(abaConfig)}
     <div id="conteudoConfig">${{ marca: configMarca, whatsapp: configWhatsApp, impressao: configImpressao, loja: configLoja }[abaConfig]()}</div>
     <div class="barra-salvar">
       <span class="pequeno suave">As alterações se aplicam ao cardápio, ao Portal, ao painel e às comandas.</span>
@@ -1663,7 +1677,7 @@ function ligarConfig() {
 
   sec.onclick = async (e) => {
     const aba = e.target.closest("[data-aba]");
-    if (aba) { abaConfig = aba.dataset.aba; return renderConfiguracoes(); }
+    if (aba) return irAbaConfig(aba.dataset.aba);
     const paleta = e.target.closest("[data-paleta]");
     if (paleta) {
       [rascunho.marca.corPrincipal, rascunho.marca.corDestaque] = paleta.dataset.paleta.split(",");
@@ -1984,6 +1998,7 @@ const renderizadores = {
   dashboard: renderDashboard,
   pedidos: renderPedidos,
   comandas: renderComandas,
+  frente: renderFrente,
   caixa: renderCaixa,
   movimentacoes: renderMovimentacoes,
   fechamentos: renderFechamentos,

@@ -231,7 +231,7 @@ async function destinoDoPagamento(c, m, { dia, corrigindo = false } = {}) {
       const { rows: [x] } = await c.query('SELECT id FROM caixa_contas WHERE ativo AND $1 = ANY(recebe) ORDER BY ordem, nome LIMIT 1', [g]);
       id = x?.id || null;
     }
-    if (!id) falhar(409, `Nenhum caixa aberto recebe ${NOME_GRUPO[g]}. Abra um caixa no painel (menu Caixa) ou marque em Caixas e contas qual caixa recebe ${NOME_GRUPO[g]}.`);
+    if (!id) falhar(409, `Nenhum caixa aberto recebe ${NOME_GRUPO[g]}. Abra um caixa no painel (Caixa › Caixas) ou marque em Configurações › Caixa qual caixa recebe ${NOME_GRUPO[g]}.`);
   }
   const conta = await mov.travarCaixa(c, id);
   if (conta.controla_sessao && !(await sessoes.aberta(c, conta.id))) {
@@ -316,12 +316,6 @@ async function fecharSessao(c, conta, { contado, motivo, por, extra = {}, levar 
 
 /* ---------- Resumo para as telas ---------- */
 
-const COLS = `m.id, m.caixa, k.nome AS caixa_nome, k.papel, m.direcao, m.origem, m.valor, m.data::text AS data, m.criado_em, m.forma, m.descricao,
-  m.pedido, m.comanda, m.status, m.usuario, cat.nome AS categoria_nome`;
-const linhaMov = (x) => ({ id: Number(x.id), caixa: x.caixa, caixaNome: x.caixa_nome, papel: x.papel, direcao: x.direcao, origem: x.origem, valor: Number(x.valor),
-  data: x.data, criadoEm: new Date(x.criado_em).getTime(), forma: x.forma, descricao: x.descricao, pedido: x.pedido, comanda: x.comanda, status: x.status,
-  usuario: x.usuario, categoria: x.categoria_nome });
-
 const ultimaSessao = (u) => (u ? {
   id: u.id, em: new Date(u.fechada_em).getTime(), por: u.fechada_por, contado: Number(u.contado), esperado: Number(u.esperado), diferenca: Number(u.diferenca),
   motivo: u.dados?.motivo || '', levou: Number(u.dados?.levouCofre || 0), levouPara: u.dados?.levouParaNome || null, sozinha: !!u.dados?.sozinha,
@@ -329,8 +323,9 @@ const ultimaSessao = (u) => (u ? {
 
 /**
  * O Caixa do dia: cada caixa ativo (o atendente vê só os dele) com o saldo (e por forma), se está aberto,
- * a sessão (abriu com, entrou, saiu, deveria ter, cartão e Pix) e o último fechamento.
- * Mais o Pix e o cartão do dia e as últimas movimentações. dias: os dias do turno aberto (ou o de hoje).
+ * a sessão (abriu com, entrou, saiu, deveria ter, cartão e Pix), o último fechamento e as entradas e saídas do dia (hoje).
+ * Mais o Pix e o cartão do dia. dias: os dias do turno aberto (ou o de hoje).
+ * (As "últimas movimentações" saíram na Etapa 1: a página Caixas não as mostra mais.)
  */
 async function resumoDoDia(c = db, { dias = [diaHoje()], atendente = false } = {}) {
   const { rows: ks } = await c.query(`
@@ -340,6 +335,12 @@ async function resumoDoDia(c = db, { dias = [diaHoje()], atendente = false } = {
     FROM caixa_contas k LEFT JOIN caixa_sessoes s ON s.caixa = k.id AND s.aberta
     WHERE k.ativo AND k.papel IS DISTINCT FROM 'historico' ${atendente ? 'AND k.atendente' : ''} ORDER BY k.ordem, k.nome`);
   const porForma = await mov.saldosPorForma(c, ks.map((k) => k.id));
+  /* Entradas e saídas do dia de cada caixa, em todas as formas (página Caixas: resumo dos que ficam sempre abertos).
+     Só leitura: não entra em saldo nem em sessão. */
+  const { rows: doDia } = await c.query(`
+    SELECT m.caixa, COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada'), 0) AS entradas, COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'saida'), 0) AS saidas
+    FROM caixa_movimentos m WHERE m.caixa = ANY($1::int[]) AND m.status = 'ativo' AND m.data = ANY($2::date[]) GROUP BY m.caixa`, [ks.map((k) => k.id), dias]);
+  const hojeDo = Object.fromEntries(doDia.map((x) => [x.caixa, { entradas: Number(x.entradas), saidas: Number(x.saidas) }]));
   const caixas = [];
   for (const k of ks) {
     let sessao = null;
@@ -351,7 +352,8 @@ async function resumoDoDia(c = db, { dias = [diaHoje()], atendente = false } = {
         troco: k.sdados?.troco?.valor ? k.sdados.troco : null, ...t };
     }
     caixas.push({ id: k.id, nome: k.nome, tipo: k.tipo, papel: k.papel, controlaSessao: k.controla_sessao, recebe: k.recebe || [], usuarios: k.usuarios || [],
-      destinoOutros: k.destino_outros || null, atendente: k.atendente, saldo: Number(k.saldo), saldos: porForma[k.id], aberto: !!k.sessao, sessao, ultima: ultimaSessao(k.ultima) });
+      destinoOutros: k.destino_outros || null, atendente: k.atendente, saldo: Number(k.saldo), saldos: porForma[k.id], aberto: !!k.sessao, sessao, ultima: ultimaSessao(k.ultima),
+      hoje: hojeDo[k.id] || { entradas: 0, saidas: 0 } });
   }
   const { rows: [f] } = await c.query(`
     SELECT COALESCE(sum(m.valor) FILTER (WHERE m.forma = 'pix'), 0) AS pix, COALESCE(sum(m.valor) FILTER (WHERE m.forma IN ('credito', 'debito')), 0) AS cartao,
@@ -359,14 +361,9 @@ async function resumoDoDia(c = db, { dias = [diaHoje()], atendente = false } = {
            COALESCE(sum(m.valor) FILTER (WHERE m.forma = 'dinheiro'), 0) AS dinheiro
     FROM caixa_movimentos m
     WHERE m.status = 'ativo' AND m.origem = 'venda' AND m.data = ANY($1::date[]) AND m.direcao = 'entrada'`, [dias]);
-  /* Últimas movimentações do dia (o atendente vê só os caixas marcados para ele) */
-  const { rows: ult } = await c.query(`
-    SELECT ${COLS} FROM caixa_movimentos m JOIN caixa_contas k ON k.id = m.caixa LEFT JOIN caixa_categorias cat ON cat.id = m.categoria
-    WHERE m.status = 'ativo' AND m.data = ANY($1::date[]) ${atendente ? 'AND k.atendente' : ''} ORDER BY m.id DESC LIMIT 5`, [dias]);
   return {
     caixas,
     hoje: { pix: Number(f.pix), cartao: Number(f.cartao), credito: Number(f.credito), debito: Number(f.debito), dinheiro: Number(f.dinheiro) },
-    ultimos: ult.map(linhaMov),
   };
 }
 

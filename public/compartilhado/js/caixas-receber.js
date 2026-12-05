@@ -52,7 +52,7 @@
     const g = grupo(forma);
     if (!g) return "";
     const ops = opcoes(lista, forma, pessoa);
-    if (!ops.length) return `<div class="aviso aviso--erro caixa-receber__nenhum"><span>Nenhum caixa aberto recebe ${NOMES[g]}. Abra um caixa que receba ${NOMES[g]} no Caixa do dia.</span></div>`;
+    if (!ops.length) return `<div class="aviso aviso--erro caixa-receber__nenhum"><span>Nenhum caixa aberto recebe ${NOMES[g]}. Abra um caixa que receba ${NOMES[g]} na página Caixas.</span></div>`;
     const sub = (k) => (ehDe(k, pessoa) ? "seu caixa" : !(k.usuarios || []).length ? "de todos" : `de ${esc((k.usuarios || []).join(", "))}`);
     return `
       <div class="campo caixa-receber"><span class="rotulo-campo">Entra no caixa</span>

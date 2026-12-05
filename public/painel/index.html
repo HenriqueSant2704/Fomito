@@ -36,14 +36,15 @@
       <!-- Grupo de menu: tocar abre as subpáginas logo abaixo; tocar de novo fecha.
            Para criar outro grupo igual: botão com data-grupo-menu="x" + <div class="menu__sub" data-sub-menu="x"> -->
       <button class="menu__item menu__item--grupo" data-secao="caixa" data-grupo-menu="caixa" aria-controls="menuCaixa" aria-expanded="false"><i data-icone="dinheiro"></i>Caixa<i class="menu__seta" data-icone="baixo"></i></button>
+      <!-- Histórico de fechamentos (fechamentos) e Configurações › Caixa (contas) não têm item: abrem pela página Caixas
+           e por Configurações (MENU_PAI no painel.js marca o item certo) -->
       <div class="menu__sub" id="menuCaixa" data-sub-menu="caixa" hidden>
-        <button class="menu__subitem" data-secao="caixa">Caixa do dia</button>
+        <button class="menu__subitem" data-secao="frente">Frente de caixa</button>
+        <button class="menu__subitem" data-secao="caixa">Caixas</button>
         <button class="menu__subitem" data-secao="movimentacoes">Movimentações</button>
-        <button class="menu__subitem" data-secao="fechamentos">Fechamentos</button>
-        <button class="menu__subitem" data-secao="relatorios">Relatórios</button>
-        <button class="menu__subitem" data-secao="contas">Caixas e contas</button>
       </div>
       <span class="menu__grupo">Gestão</span>
+      <button class="menu__item" data-secao="relatorios"><i data-icone="sobe"></i>Relatórios</button>
       <button class="menu__item" data-secao="cardapio"><i data-icone="cardapio"></i>Cardápio</button>
       <button class="menu__item" data-secao="estoque"><i data-icone="estoque"></i>Estoque <span class="menu__ponto" id="pontoEstoque" hidden title="Há itens para repor"></span></button>
       <button class="menu__item" data-secao="clientes"><i data-icone="pessoas"></i>Clientes</button>
@@ -81,6 +82,7 @@
     <section class="secao" data-secao="dashboard"></section>
     <section class="secao" data-secao="pedidos" hidden></section>
     <section class="secao" data-secao="comandas" hidden></section>
+    <section class="secao" data-secao="frente" hidden></section>
     <section class="secao" data-secao="caixa" hidden></section>
     <section class="secao" data-secao="movimentacoes" hidden></section>
     <section class="secao" data-secao="fechamentos" hidden></section>

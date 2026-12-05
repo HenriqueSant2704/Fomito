@@ -251,9 +251,6 @@ document.addEventListener("click", (e) => {
   if (destravar) return janelaTravarMes(destravar.dataset.destravarMes, false);
 });
 
-/* Tocar em Fechamentos no menu lê de novo do servidor */
-document.addEventListener("click", (e) => { if (e.target.closest('[data-secao="fechamentos"]:not(.secao)')) fech.sessoes = null; }, true);
-
 /* ==========================================================================
    6. Página Fechamentos: filtros, números do topo e a lista
    --------------------------------------------------------------------------
@@ -730,7 +727,7 @@ async function janelaAjusteFech(id) {
     <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} Registrar ajuste</button>` : "";
   const camada = janelaFin(`Ajuste do fechamento · ${nome}`, `
     <p class="suave pequeno">O fechamento continua registrando que ${textoDif(s.diferenca)}. O ajuste torna o caixa conferido: nos filtros, ele aparece como <b>Conferido com ajuste</b>, separado dos fechamentos sem diferença.</p>
-    ${s.mesTravado ? `<div class="fin-aviso">${icone("cadeado", "ic--sm")}<span><b>Mês travado.</b> Nenhum registro com data no período pode ser lançado ou desfeito. Para ajustar, destrave o mês em Fechamentos → Trava do mês.</span></div>` : ""}
+    ${s.mesTravado ? `<div class="fin-aviso">${icone("cadeado", "ic--sm")}<span><b>Mês travado.</b> Nenhum registro com data no período pode ser lançado ou desfeito. Para ajustar, destrave o mês em Histórico de fechamentos → Trava do mês.</span></div>` : ""}
     <div class="fin-detalhe">
       ${linha("Dia do caixa", dataCx)}
       ${linha("Fechado por", `${escFech(s.fechadaPor || "-")} · ${quandoFech(s.fechadaEm)}`)}

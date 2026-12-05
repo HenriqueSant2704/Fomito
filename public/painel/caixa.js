@@ -2,13 +2,15 @@
    FOMITO · PAINEL › CAIXA
    --------------------------------------------------------------------------
    Carregado antes do painel.js. Usa compartilhado/js/caixa.js.
-     1. Tela do caixa (aberto ou fechado) e a subpágina Fechamentos
-     2. Janelas: abrir caixas, passar dinheiro, venda rápida, corrigir, fechar um caixa
+     1. Página Caixas (os caixas em lista), Histórico de fechamentos e Frente de caixa (provisória)
+     2. Janelas: abrir caixas, passar dinheiro, entrada ou saída, venda rápida, corrigir, fechar um caixa
      3. Cliques
 
    Caixas do restaurante (01/12): cada caixa (os que o restaurante criou) abre e fecha sozinho; o
    DINHEIRO vem do caixa novo (Fomito.estado.caixa.novo, em centavos). O caixa do dia de antes
-   continua como o DIA da loja e o registro das vendas (Pagamentos do dia, correções, página do dia).
+   continua como o DIA da loja e o registro das vendas (correções, página do dia).
+   Etapa 1 (05/12/2026): a lista "Pagamentos do dia" saiu da página Caixas. Corrigir um pagamento,
+   refazer a divisão e desfazer a venda rápida ficam no detalhe do lançamento, em Movimentações.
 
    De onde vêm as entradas:
      • conta da mesa fechada pelo garçom (com recebido e troco)
@@ -20,7 +22,6 @@
    corrigiu, quando, o motivo e o antes/depois. Nada é apagado.
    ========================================================================== */
 
-let filtroCaixa = "todas";
 let diaCaixa = null; // fechamento anterior aberto na página do dia: { id, dados, erro }
 let filtroDia = "todos";
 const formatoDinheiro = (texto) => Fomito.valor(texto); // aceita "50,00" e "50.00"
@@ -58,26 +59,26 @@ function mudancas(c) {
 }
 const resumoCorrecao = (c) => `Corrigido por ${c.por} às ${horaCaixa(c.em)}: ${mudancas(c).join(" · ").replace(/<[^>]+>/g, "")}`;
 
-/* ---------- 1. TELA DO CAIXA ---------- */
+/* ---------- 1. PÁGINA CAIXAS ---------- */
 function renderCaixa() {
-  const { aberto } = Fomito.caixa.estado();
-  $('[data-secao="caixa"].secao').innerHTML = aberto ? caixaAberto(aberto) : caixaFechado();
-  atualizarPagamentosDia(); // "Pagamentos do dia" aberto com a lista desatualizada: pede ao servidor
+  $('[data-secao="caixa"].secao').innerHTML = paginaCaixas();
 }
 
-/* ---------- 1a. FECHAMENTOS (subpágina do menu Caixa) ----------
+/* ---------- 1a. HISTÓRICO DE FECHAMENTOS (sem item no menu: abre pela página Caixas) ----------
    A lista dos caixas já fechados; tocar num dia abre a página dele (1b). */
 function renderFechamentos() {
   const secao = $('[data-secao="fechamentos"].secao');
   if (diaCaixa) { secao.innerHTML = paginaDia(); return; }
   /* A lista com os filtros, os números do topo e a trava do mês ficam no fechamentos.js */
-  secao.innerHTML = paginaFechamentos();
+  secao.innerHTML = `<button class="link link-voltar" data-ir-secao="caixa">‹ Caixas</button>${paginaFechamentos()}`;
 }
 
-/* Redesenha a subpágina do caixa que estiver aberta (Caixa do dia ou Fechamentos) */
+/* Redesenha a página do caixa que estiver aberta (Caixas, Histórico de fechamentos ou Movimentações,
+   onde o detalhe de um lançamento também corrige o pagamento) */
 function renderTelasCaixa() {
   if (!$('[data-secao="caixa"].secao').hidden) renderCaixa();
   if (!$('[data-secao="fechamentos"].secao').hidden) renderFechamentos();
+  if (!$('[data-secao="movimentacoes"].secao').hidden) atualizarFin();
 }
 
 /* "Deveria ter R$ 220,65 · Contado R$ 220,65 [Bateu]" numa célula */
@@ -139,15 +140,13 @@ const TIPOS_MOV = {
   convenio: { nome: "Convênio recebido", icone: "conta", cor: "verde" },
   rapida: { nome: "Venda rápida", icone: "doces", cor: "ciano" },
 };
-let filtroForma = "todas";
 const abertosCaixa = new Set(); // cartões de movimentação abertos (continuam abertos ao atualizar a tela)
 
-/* ---------- "Pagamentos do dia" sob demanda (fase C, P6) ----------
-   A lista de pagamentos do dia não vem mais a cada atualização do tempo real: o servidor manda só o resumo
+/* ---------- Pagamentos do dia sob demanda (fase C, P6) ----------
+   A lista de pagamentos do dia não vem a cada atualização do tempo real: o servidor manda só o resumo
    (cx.resumo: as vendas, quantos pagamentos e a versão da lista). A lista é pedida (GET /caixa/pagamentos) quando
-   o bloco está aberto ou uma janela precisa dela (corrigir, refazer a divisão, desfazer), e de novo só quando a versão muda.
-   pedidaEm: a versão do resumo que motivou o último pedido. Se a resposta já vier mais nova que o resumo (pagamento
-   novo no meio) ou der erro, não pede de novo até o resumo mudar (ou o bloco ser reaberto): sem pedidos em sequência. */
+   uma janela precisa dela (corrigir, refazer a divisão, desfazer, ou o detalhe de uma venda em Movimentações),
+   e de novo só quando a versão muda. pedidaEm: a versão do resumo que motivou o último pedido. */
 const pagDia = { turno: null, versao: null, lista: null, pedidoTurno: null, pedidaEm: null, pedido: null, erro: "" };
 /** A lista que a tela já tem do dia aberto (pode estar uma versão atrás enquanto a nova chega), ou null */
 const pagamentosCarregados = (cx = Fomito.caixa.aberto()) => (cx && pagDia.turno === cx.id ? pagDia.lista : null);
@@ -165,13 +164,6 @@ function carregarPagamentosDia() {
       .finally(() => { pagDia.pedido = null; });
   }
   return pagDia.pedido;
-}
-/** Bloco aberto e lista desatualizada: pede e redesenha a tela quando chegar */
-function atualizarPagamentosDia() {
-  const cx = Fomito.caixa.aberto();
-  if (!cx || !abertosCaixa.has("pagamentos") || pagDia.pedido || pagamentosEmDia(cx)) return;
-  const redesenhar = () => { if (!$('[data-secao="caixa"].secao').hidden) renderCaixa(); };
-  carregarPagamentosDia().then(redesenhar, redesenhar);
 }
 
 function gruposMovimentos(movimentos, cx = Fomito.caixa.aberto() || { garcons: {} }) {
@@ -269,7 +261,9 @@ function efeitoGrupo(g) {
   return "entra na conta";
 }
 
-function cartaoMovimento(g, leitura = false) {
+/* Cartão de um pagamento (ou de vários da mesma mesa/pedido) na página de um dia do Histórico: só consulta.
+   As correções do dia aberto ficam no detalhe do lançamento, em Movimentações (Etapa 1). */
+function cartaoMovimento(g) {
   const t = TIPOS_MOV[g.tipo] || TIPOS_MOV.balcao;
   const m0 = g.movs[0];
   const gaveta = g.tipo === "sangria" || g.tipo === "suprimento";
@@ -298,19 +292,10 @@ function cartaoMovimento(g, leitura = false) {
             <span class="mov-pag__texto">
               <span class="forte">${g.movs.length > 1 ? `${g.tipo === "comanda" ? "Pessoa" : "Pagamento"} ${i + 1} · ` : ""}${gaveta ? "Dinheiro" : Fomito.caixa.FORMAS_TODAS[m.forma]}${m.forma === "convenio" && m.cliente ? ` · ${m.cliente}` : ""}</span>
               <span class="pequeno fraco">${m.forma === "dinheiro" && !gaveta ? `Recebido ${moeda(m.recebido ?? m.valor)} · troco ${moeda(m.troco || 0)} · ` : ""}${horaCaixa(m.hora)} · ${m.por}${m.caixaNome ? ` · ${icone("dinheiro", "ic--sm")} ${escDia(m.caixaNome)}` : ""}</span>
-              ${m.correcoes?.length && !leitura ? `<button class="mov-pag__corr" data-historico="${m.id}">${icone("editar", "ic--sm")} Ver a correção</button>` : ""}
             </span>
             <span class="num forte">${moeda(m.valor)}</span>
-            ${leitura ? "" : m.forma === "convenio" || m.tipo === "convenio" || m.desfeita ? `<span style="width:32px"></span>` : `<button class="btn-icone btn-icone--sm" data-corrigir="${m.id}" aria-label="Corrigir este pagamento" title="Corrigir">${icone("editar", "ic--sm")}</button>`}
           </div>`).join("")}
-        ${leitura ? acoesMovimentoDia(g) : g.tipo === "comanda" && g.comanda ? `
-          <div class="mov__acoes">
-            <button class="btn btn--contorno btn--sm" data-redividir="${g.comanda}">${icone("equipe", "ic--sm")} Refazer a divisão</button>
-            ${Fomito.comandas.fechadas().some((f) => f.numero === g.comanda) ? `<button class="btn btn--contorno btn--sm" data-ver-comanda="${g.comanda}">${icone("conta", "ic--sm")} Ver a comanda</button>` : ""}
-          </div>` : !leitura && g.tipo === "rapida" && !g.desfeita ? `
-          <div class="mov__acoes">
-            <button class="btn btn--contorno btn--sm" data-desfazer-rapida="${m0.id}">${icone("fechar", "ic--sm")} Desfazer esta venda</button>
-          </div>` : ""}
+        ${acoesMovimentoDia(g)}
       </div>
     </details>`;
 }
@@ -609,7 +594,7 @@ function paginaDia() {
 
     ${novos ? "" : bolsasDia(r, "motoboy")}
     ${novos ? "" : bolsasDia(r, "garcom")}
-    ${blocoVendasRapidas(f, r, true)}
+    ${blocoVendasRapidas(f, r)}
     ${blocoAjustes(f)}
 
     <div class="card painel-card">
@@ -637,7 +622,7 @@ function paginaDia() {
 
     <div class="card painel-card">
       <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Movimentações do caixa</h3><span class="pequeno suave">${grupos.length} · pagamentos com valor recebido e troco, e entradas e saídas da gaveta</span></div></div>
-      <div class="movs">${grupos.map((g) => cartaoMovimento(g, true)).join("") || `<div class="suave pequeno" style="text-align:center;padding:24px">Nenhuma movimentação.</div>`}</div>
+      <div class="movs">${grupos.map((g) => cartaoMovimento(g)).join("") || `<div class="suave pequeno" style="text-align:center;padding:24px">Nenhuma movimentação.</div>`}</div>
     </div>
     ${blocoCorrecoes(correcoes)}
     <div class="dia-rodape">${voltar}</div>`;
@@ -662,25 +647,23 @@ function notaRapidasCartao(r) {
   return `<span class="pequeno fraco">${icone("doces", "ic--sm")} Já inclui vendas rápidas: ${[p.credito ? `crédito ${moeda(p.credito)}` : "", p.debito ? `débito ${moeda(p.debito)}` : ""].filter(Boolean).join(" · ")}</span>`;
 }
 
-/* Cartão com a lista das vendas rápidas do caixa (hoje ou de um fechamento anterior) */
-function blocoVendasRapidas(cx, r, leitura = false) {
+/* Cartão com a lista das vendas rápidas de um fechamento anterior (página do dia: só consulta) */
+function blocoVendasRapidas(cx, r) {
   const lista = rapidasDoCaixa(cx, true).reverse();
-  if (leitura && !lista.length) return "";
+  if (!lista.length) return "";
   const q = r.rapidas;
   return `
     <div class="card painel-card rapidas">
       <div class="painel-card__topo">
         <div class="pilha" style="gap:2px"><h3>Vendas rápidas</h3><span class="pequeno suave">Balas, chicletes, refrigerantes e outros itens fora do cardápio de lanches. Entram no caixa, mas ficam separadas do total de vendas.</span></div>
-        ${leitura ? "" : `<button class="btn btn--secundario btn--sm" data-venda-rapida>${icone("mais", "ic--sm")} Nova venda rápida</button>`}
       </div>
-      ${lista.length ? `
         <div class="rapidas__resumo">
           <div class="rapidas__total"><span class="pequeno suave">Total</span><strong class="num">${moeda(q.total)}</strong><span class="pequeno fraco">${q.qtd} ${q.qtd === 1 ? "venda" : "vendas"}${q.desfeitas ? ` · ${q.desfeitas} desfeita${q.desfeitas > 1 ? "s" : ""}` : ""}</span></div>
           ${["dinheiro", "pix", "credito", "debito"].map((f) => `<div class="rapidas__forma ${q.porForma[f] ? "" : "rapidas__forma--zero"}"><span class="pequeno suave">${icone(ICONE_FORMA[f], "ic--sm")} ${CURTAS[f]}</span><strong class="num">${moeda(q.porForma[f])}</strong><span class="pequeno fraco">${f === "dinheiro" ? "na gaveta" : f === "pix" ? "apenas registro" : "na maquininha"}</span></div>`).join("")}
         </div>
         <div class="tabela-rolagem">
           <table class="tabela tabela--rapidas">
-            <thead><tr><th>Hora</th><th>Descrição</th><th>Pagamento</th><th>Lançado por</th><th class="dir">Valor</th>${leitura ? "" : "<th></th>"}</tr></thead>
+            <thead><tr><th>Hora</th><th>Descrição</th><th>Pagamento</th><th>Lançado por</th><th class="dir">Valor</th></tr></thead>
             <tbody>
               ${lista.map((m) => `
                 <tr class="${m.desfeita ? "linha-cancelada" : ""}">
@@ -689,12 +672,10 @@ function blocoVendasRapidas(cx, r, leitura = false) {
                   <td class="pequeno"><span class="linha" style="gap:6px">${icone(ICONE_FORMA[m.forma], "ic--sm")} ${CURTAS[m.forma]}</span>${m.forma === "dinheiro" && m.recebido ? `<span class="fraco">recebido ${moeda(m.recebido)} · troco ${moeda(m.troco || 0)}</span>` : ""}</td>
                   <td class="suave">${escDia(m.por)}</td>
                   <td class="dir num forte">${m.desfeita ? `<s class="fraco">${moeda(m.valor)}</s>` : moeda(m.valor)}</td>
-                  ${leitura ? "" : `<td class="dir">${m.desfeita ? "" : `<button class="btn-icone btn-icone--sm" data-corrigir="${m.id}" aria-label="Corrigir" title="Corrigir">${icone("editar", "ic--sm")}</button><button class="btn-icone btn-icone--sm" data-desfazer-rapida="${m.id}" aria-label="Desfazer" title="Desfazer">${icone("lixo", "ic--sm")}</button>`}</td>`}
                 </tr>`).join("")}
             </tbody>
           </table>
-        </div>`
-      : `<div class="rapidas__vazio">${icone("doces")}<span class="suave pequeno">Nenhuma venda rápida registrada hoje. Registre aqui as vendas avulsas para manter o caixa conferido.</span></div>`}
+        </div>
     </div>`;
 }
 
@@ -838,19 +819,19 @@ async function janelaDesfazerRapida(id) {
   });
 }
 
-/* ---------- Caixa do dia: os caixas do restaurante (01/12) ----------
-   Quem monta os caixas é o restaurante (Caixa › Caixas e contas): um caixa só, um por atendente, por
-   motoboy, por maquininha, o cofre... Aqui cada caixa aparece com o que tem e ABRE e FECHA sozinho.
+/* ---------- Página Caixas: os caixas do restaurante em lista (Etapa 1, 05/12/2026) ----------
+   Quem monta os caixas é o restaurante (Configurações › Caixa): um caixa só, um por atendente, por
+   motoboy, por maquininha, o cofre... Aqui cada caixa é uma linha, com o que tem, e ABRE e FECHA sozinho.
    O dia da loja abre com o primeiro caixa aberto e fecha quando o último caixa fecha.
-   Os números vêm do caixa novo (Fomito.estado.caixa.novo), em centavos. "Deveria ter" é só o DINHEIRO:
-   o cartão e o Pix se conferem à parte no fechamento. Troco e repasse sempre DE um caixa PARA outro. */
+   Os números vêm do caixa novo (Fomito.estado.caixa.novo), em centavos. "Saldo" das gavetas e bolsas é só
+   o DINHEIRO (o que deve estar no caixa); o cartão e o Pix aparecem numa linha menor e se conferem à parte
+   no fechamento. Troco e repasse sempre DE um caixa PARA outro. */
 const reaisC = (c) => moeda((Number(c) || 0) / 100);
 const novoCaixa = () => {
   const n = Fomito.caixa.estado().novo || {};
-  return { caixas: n.caixas || [], hoje: n.hoje || {}, ultimos: n.ultimos || [] };
+  return { caixas: n.caixas || [], hoje: n.hoje || {} };
 };
 const caixaDoDia = (id) => novoCaixa().caixas.find((k) => k.id === Number(id)) || null;
-const ORIGEM_CURTA = { manual: "Lançamento", venda: "Venda", repasse: "Repasse", ajuste_abertura: "Ajuste na abertura", ajuste_fechamento: "Ajuste no fechamento", saldo_inicial: "Saldo inicial", estorno: "Estorno", ajuste_diferenca: "Ajuste da diferença" };
 const dinheiroDe = (k) => k?.saldos?.dinheiro ?? k?.saldo ?? 0;
 /* Caixa que pode dar ou receber dinheiro agora: aberto ou que fica sempre aberto (cofre, banco) */
 const caixaDisponivel = (k) => !k.controlaSessao || k.aberto;
@@ -858,148 +839,147 @@ const nomesQuemUsa = (k) => ((k.usuarios || []).length ? (k.usuarios || []).map(
 const RECEBE_CURTO = { dinheiro: "dinheiro", cartao: "cartão", pix: "Pix" };
 const textoRecebeDia = (k) => ((k.recebe || []).length ? `recebe ${(k.recebe || []).map((f) => RECEBE_CURTO[f]).join(", ").replace(/, ([^,]*)$/, " e $1")}` : "apenas guarda valores");
 
-/* Um caixa no Caixa do dia */
-function cartaoCaixaDia(k) {
+/* Os dois grupos da lista: o dinheiro (gavetas, bolsas dos entregadores, cofre) e o resto (banco, maquininhas, apps) */
+const GRUPOS_CAIXAS = [["Dinheiro · gavetas e bolsas", (k) => k.tipo === "dinheiro_fisico" || k.tipo === "entregador"], ["Contas e maquininhas", (k) => k.tipo !== "dinheiro_fisico" && k.tipo !== "entregador"]];
+const ehCaixaDeDinheiro = (k) => GRUPOS_CAIXAS[0][1](k);
+/* "07:30" se abriu hoje; "04/12 às 22:10" se abriu em outro dia (dia de ontem ainda aberto ou juntado) */
+const desdeCaixa = (ms) => (new Date(ms).toDateString() === new Date().toDateString() ? horaCaixa(ms) : `${new Date(ms).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} às ${horaCaixa(ms)}`);
+
+function situacaoCaixa(k) {
+  if (!k.controlaSessao) return `<span class="tag tag--verde">Sempre aberto</span>`;
+  if (k.sessao) return `<span class="tag tag--verde">Aberto desde ${desdeCaixa(k.sessao.abertaEm)}</span><span class="pequeno fraco">por ${escDia(k.sessao.abertaPor || "-")}</span>`;
+  return `<span class="tag tag--cinza">Fechado</span>`;
+}
+
+/* Resumo de hoje: aberto → abertura, entradas e saídas em dinheiro da sessão; fechado → o último fechamento;
+   sempre aberto → entradas e saídas do dia em todas as formas (campo "hoje" do servidor) */
+function resumoHojeCaixa(k) {
   const s = k.sessao;
-  const din = dinheiroDe(k);
-  const outros = [["cartao", "Cartão"], ["pix", "Pix"]].filter(([f]) => k.saldos?.[f]);
   if (!k.controlaSessao) {
-    return `
-      <div class="card caixa-cx caixa-cx--sempre">
-        <div class="caixa-cx__topo"><span class="caixa-cx__icone">${icone(k.papel === "cofre" ? "cadeado" : "conta", "ic--sm")}</span>
-          <div class="pilha" style="gap:0;min-width:0;flex:1"><b>${escDia(k.nome)}</b><span class="pequeno fraco">Sempre aberto · ${textoRecebeDia(k)}</span></div></div>
-        <div class="entre"><span class="pequeno suave">Saldo atual</span><b class="num caixa-cx__saldo">${reaisC(k.saldo)}</b></div>
-        ${outros.length ? `<span class="pequeno fraco num">Dinheiro ${reaisC(din)} · ${outros.map(([f, t]) => `${t} ${reaisC(k.saldos[f])}`).join(" · ")}</span>` : ""}
-        <div class="linha caixa-cx__acoes"><button class="btn btn--contorno btn--sm" data-passar-de="${k.id}">${icone("seta", "ic--sm")} Repassar dinheiro</button></div>
-      </div>`;
+    const h = k.hoje || { entradas: 0, saidas: 0 };
+    if (!h.entradas && !h.saidas) return `<span class="pequeno fraco">Nenhuma movimentação hoje.</span>`;
+    return `<span class="caixas-resumo"><span>Entradas <b class="num valor-entrada">${reaisC(h.entradas)}</b></span><span>Saídas <b class="num valor-saida">${reaisC(h.saidas)}</b></span></span>
+      <span class="pequeno fraco">Todas as formas de pagamento</span>`;
   }
-  if (!s) {
-    const u = k.ultima;
-    return `
-      <div class="card caixa-cx caixa-cx--fechado">
-        <div class="caixa-cx__topo"><span class="caixa-cx__icone">${icone("cadeado", "ic--sm")}</span>
-          <div class="pilha" style="gap:0;min-width:0;flex:1"><span class="linha" style="gap:6px"><b>${escDia(k.nome)}</b><span class="tag tag--cinza">Fechado</span></span><span class="pequeno fraco">Usuários: ${nomesQuemUsa(k)} · ${textoRecebeDia(k)}</span></div></div>
-        <div class="entre"><span class="pequeno suave">Saldo no caixa</span><b class="num caixa-cx__saldo">${reaisC(din)}</b></div>
-        ${u ? `<span class="pequeno fraco">Fechado ${diaHoraCurta(u.em)} por ${escDia(u.por || "-")}: ${u.diferenca ? `${u.diferenca < 0 ? "falta de" : "sobra de"} ${reaisC(Math.abs(u.diferenca))}` : "sem diferença"}${u.levou ? ` · ${reaisC(u.levou)} transferidos para ${escDia(u.levouPara || "outro caixa")}` : ""}</span>` : `<span class="pequeno fraco">Este caixa ainda não foi aberto.</span>`}
-        <div class="linha caixa-cx__acoes"><button class="btn btn--primario btn--sm" data-abrir-um="${k.id}">${icone("dinheiro", "ic--sm")} Abrir</button></div>
-      </div>`;
-  }
-  const cartao = (s.credito || 0) + (s.debito || 0);
-  return `
-    <div class="card caixa-cx caixa-cx--aberto">
-      <div class="caixa-cx__topo"><span class="caixa-cx__icone">${icone("dinheiro", "ic--sm")}</span>
-        <div class="pilha" style="gap:0;min-width:0;flex:1"><span class="linha" style="gap:6px"><b>${escDia(k.nome)}</b><span class="tag tag--verde">Aberto</span></span><span class="pequeno fraco">Desde ${horaCaixa(s.abertaEm)} · aberto por ${escDia(s.abertaPor || "-")} · usuários: ${nomesQuemUsa(k)}</span></div></div>
-      <div class="caixa-cx__contas">
-        <div><span class="pequeno fraco">Abertura</span><b class="num">${reaisC(s.abriuCom)}</b></div>
-        <div><span class="pequeno fraco">Entradas</span><b class="num valor-entrada">${reaisC(s.entrou)}</b></div>
-        <div><span class="pequeno fraco">Saídas</span><b class="num valor-saida">${reaisC(s.saiu)}</b></div>
-        <div class="caixa-cx__deveria"><span class="pequeno fraco">Saldo esperado</span><b class="num">${reaisC(din)}</b></div>
-      </div>
-      <span class="pequeno suave">${icone("cartao", "ic--sm")} Cartão ${reaisC(cartao)} · ${icone("pix", "ic--sm")} Pix ${reaisC(s.pix)}${s.vendas ? ` · ${s.vendas} ${s.vendas === 1 ? "venda" : "vendas"}` : ""}</span>
+  if (s) {
+    const cartao = (s.credito || 0) + (s.debito || 0);
+    const extras = [cartao ? `Cartão ${reaisC(cartao)}` : "", s.pix ? `Pix ${reaisC(s.pix)}` : "", s.vendas ? `${s.vendas} ${s.vendas === 1 ? "venda" : "vendas"}` : ""].filter(Boolean);
+    return `<span class="caixas-resumo" title="Valores em dinheiro desde a abertura"><span>Abertura <b class="num">${reaisC(s.abriuCom)}</b></span><span>Entradas <b class="num valor-entrada">${reaisC(s.entrou)}</b></span><span>Saídas <b class="num valor-saida">${reaisC(s.saiu)}</b></span></span>
+      ${extras.length ? `<span class="pequeno fraco">${extras.join(" · ")}</span>` : ""}
       ${s.troco ? `<span class="pequeno fraco">Troco: ${reaisC(s.troco.valor)} recebido de ${escDia(s.troco.deNome || "outro caixa")}</span>` : ""}
-      ${s.diferencaAbertura ? `<span class="pequeno fraco">Na abertura: ${s.diferencaAbertura < 0 ? "falta de" : "sobra de"} ${reaisC(Math.abs(s.diferencaAbertura))}${s.motivoAbertura ? `: ${escDia(s.motivoAbertura)}` : ""}</span>` : ""}
-      <div class="linha caixa-cx__acoes">
-        <button class="btn btn--contorno btn--sm" data-passar-de="${k.id}">${icone("seta", "ic--sm")} Repassar dinheiro</button>
-        <button class="btn btn--primario btn--sm" data-fechar-um="${k.id}">${icone("cadeado", "ic--sm")} Fechar</button>
-      </div>
+      ${s.diferencaAbertura ? `<span class="pequeno fraco">Na abertura: ${s.diferencaAbertura < 0 ? "falta de" : "sobra de"} ${reaisC(Math.abs(s.diferencaAbertura))}${s.motivoAbertura ? ` (${escDia(s.motivoAbertura)})` : ""}</span>` : ""}`;
+  }
+  const u = k.ultima;
+  if (!u) return `<span class="pequeno fraco">Este caixa ainda não foi aberto.</span>`;
+  return `<span class="pequeno">Fechado ${diaHoraCurta(u.em)} por ${escDia(u.por || "-")}</span>
+    <span class="pequeno fraco">${u.diferenca ? `${u.diferenca < 0 ? "Falta de" : "Sobra de"} ${reaisC(Math.abs(u.diferenca))}` : "Sem diferença"}${u.levou ? ` · ${reaisC(u.levou)} transferidos para ${escDia(u.levouPara || "outro caixa")}` : ""}</span>`;
+}
+
+/* Saldo: gavetas e bolsas mostram o dinheiro (cartão e Pix embaixo); a maquininha, o que há "a receber" */
+function saldoCaixa(k) {
+  const valor = (c, rotulo, extra = "") => `<span class="caixas-saldo__rotulo">${rotulo}</span><b class="num caixas-saldo__valor ${c < 0 ? "valor-saida" : ""}">${reaisC(c)}</b>${extra}`;
+  const linhaMenor = (partes) => (partes.length ? `<span class="pequeno fraco num">${partes.map(([f, t]) => `${t} ${reaisC(k.saldos[f])}`).join(" · ")}</span>` : "");
+  if (ehCaixaDeDinheiro(k)) {
+    const rotulo = k.controlaSessao && !k.sessao ? "Ficou no caixa" : "Saldo atual"; // fechado: o dinheiro que está nele (a data e quem fechou ficam no Resumo)
+    return valor(dinheiroDe(k), rotulo, linhaMenor([["cartao", "Cartão"], ["pix", "Pix"]].filter(([f]) => k.saldos?.[f])));
+  }
+  const partes = [["dinheiro", "Dinheiro"], ["cartao", "Cartão"], ["pix", "Pix"], ["outros", "Outros"]].filter(([f]) => k.saldos?.[f]);
+  return valor(k.saldo, k.tipo === "carteira_digital" ? "A receber" : "Saldo atual", partes.length > 1 ? linhaMenor(partes) : "");
+}
+
+function acoesCaixa(k) {
+  const principal = !k.controlaSessao ? ""
+    : k.sessao ? `<button class="btn btn--primario btn--sm" data-fechar-um="${k.id}">${icone("cadeado", "ic--sm")} Fechar caixa</button>`
+    : `<button class="btn btn--primario btn--sm" data-abrir-um="${k.id}">${icone("dinheiro", "ic--sm")} Abrir caixa</button>`;
+  return `
+    <div class="caixas-acoes">
+      <button class="btn btn--contorno btn--sm" data-mov-caixa="${k.id}">Movimentações</button>
+      ${caixaDisponivel(k) ? `<button class="btn btn--contorno btn--sm" data-entrada-saida="${k.id}">Entrada ou saída</button>` : ""}
+      ${principal}
     </div>`;
 }
 
-function blocoCaixasDia() {
+const linhaCaixa = (k) => `
+  <tr class="${k.sessao ? "caixas-linha--aberto" : ""}">
+    <td data-rotulo="Caixa"><div class="caixas-nome"><span class="caixa-cx__icone">${icone(iconeConta(k), "ic--sm")}</span>
+      <span class="pilha" style="gap:0;min-width:0"><b>${escDia(k.nome)}</b><span class="pequeno fraco">${k.controlaSessao ? `Usuários: ${nomesQuemUsa(k)} · ` : ""}${textoRecebeDia(k)}</span></span></div></td>
+    <td data-rotulo="Situação"><span class="pilha caixas-situacao">${situacaoCaixa(k)}</span></td>
+    <td data-rotulo="Resumo de hoje"><span class="pilha" style="gap:3px">${resumoHojeCaixa(k)}</span></td>
+    <td class="dir" data-rotulo="Saldo"><span class="pilha caixas-saldo">${saldoCaixa(k)}</span></td>
+    <td class="dir" data-rotulo="Ações">${acoesCaixa(k)}</td>
+  </tr>`;
+
+function tabelaCaixas() {
   const { caixas } = novoCaixa();
-  const abreFecha = caixas.filter((k) => k.controlaSessao);
-  const sempre = caixas.filter((k) => !k.controlaSessao);
-  if (!caixas.length) return `<div class="card painel-card"><p class="suave">Nenhum caixa disponível para você. ${ehAdmin ? "Crie um caixa em Caixa › Caixas e contas." : "Solicite ao administrador a liberação de um caixa para o seu usuário."}</p></div>`;
+  if (!caixas.length) return `<div class="card painel-card"><p class="suave">Nenhum caixa disponível para você. ${ehAdmin ? "Crie um caixa em Configurações › Caixa." : "Solicite ao administrador a liberação de um caixa para o seu usuário."}</p></div>`;
+  const grupos = GRUPOS_CAIXAS.map(([titulo, doGrupo]) => [titulo, caixas.filter(doGrupo)]).filter(([, lista]) => lista.length);
   return `
-    <div class="caixa-cxs">${abreFecha.map(cartaoCaixaDia).join("")}</div>
-    ${sempre.length ? `<div class="caixa-cxs caixa-cxs--sempre">${sempre.map(cartaoCaixaDia).join("")}</div>` : ""}`;
-}
-
-/* As últimas movimentações do dia (de todos os caixas que a pessoa vê), com "Ver todas" */
-function blocoUltimos() {
-  const lista = novoCaixa().ultimos || [];
-  return `
-    <div class="card painel-card">
-      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Últimas movimentações</h3><span class="pequeno suave">Entradas e saídas mais recentes de cada caixa.</span></div><button class="btn btn--contorno btn--sm" data-ver-movimentacoes>Ver todas ${icone("seta", "ic--sm")}</button></div>
-      <div class="ultimos-movs">
-        ${lista.map((m) => `
-          <div class="ultimo-mov">
-            <span class="pequeno fraco num">${horaCaixa(m.criadoEm)}</span>
-            <div class="pilha" style="gap:0;min-width:0;flex:1"><span class="ultimo-mov__desc">${escDia(m.descricao || m.categoria || ORIGEM_CURTA[m.origem])}</span><span class="pequeno fraco">${escDia(m.caixaNome)} · ${escDia(m.categoria || ORIGEM_CURTA[m.origem])}</span></div>
-            <b class="num ${m.direcao === "saida" ? "valor-saida" : "valor-entrada"}">${m.direcao === "saida" ? "−" : "+"} ${reaisC(m.valor)}</b>
-          </div>`).join("") || `<div class="suave pequeno" style="padding:16px 0;text-align:center">Nenhuma movimentação registrada hoje.</div>`}
+    <div class="card painel-card caixas-card">
+      <div class="tabela-rolagem">
+        <table class="tabela tabela--caixas">
+          <thead><tr><th>Caixa</th><th>Situação</th><th>Resumo de hoje</th><th class="dir">Saldo</th><th class="dir">Ações</th></tr></thead>
+          <tbody>${grupos.map(([titulo, lista]) => `<tr class="caixas-grupo"><td colspan="5">${titulo}</td></tr>${lista.map(linhaCaixa).join("")}`).join("")}</tbody>
+        </table>
       </div>
     </div>`;
 }
 
-function caixaAberto(cx) {
-  const n = novoCaixa();
-  /* O resumo das vendas vem pronto do servidor; a lista, só quando "Pagamentos do dia" está aberto (pags) */
-  const r = cx.resumo || Fomito.contasCaixa.resumoVendas([]);
+/* Topo da página: a situação do dia em uma linha (unir ao dia de hoje, abrir caixas) e os atalhos da página */
+function topoCaixas() {
+  const cx = Fomito.caixa.aberto();
   const turno = Fomito.turno.situacao();
-  const pags = pagamentosCarregados(cx);
-  const correcoes = Fomito.caixa.correcoes({ movimentos: pags || [] });
-  const grupos = gruposMovimentos(pags || [], cx);
-  const doTipo = {
-    todas: () => true,
-    comanda: (x) => x.tipo === "comanda",
-    entrega: (x) => x.tipo === "entrega",
-    balcao: (x) => x.tipo === "balcao",
-    rapida: (x) => x.tipo === "rapida",
-    corrigidos: (x) => x.corrigido,
-    ajustes: (x) => !!x.ajuste,
-  };
-  const vendas = grupos.filter((x) => x.tipo !== "sangria" && x.tipo !== "suprimento");
-  const qtdPags = pags ? vendas.length : r.qtdPagamentos ?? 0; // com o bloco fechado, a contagem vem no resumo
-  if (!doTipo[filtroCaixa]) filtroCaixa = "todas";
-  const lista = vendas.filter((x) => doTipo[filtroCaixa](x));
-  const conta = (f) => vendas.filter(doTipo[f]).length;
-  const filtrosTipo = [["todas", "Todos"], ["comanda", "Mesas"], ["entrega", "Entregas"], ["balcao", "Balcão"], ["rapida", "Vendas rápidas"], ["corrigidos", "Corrigidos"], ["ajustes", "Com ajuste de valor"]].filter(([id]) => id === "todas" || conta(id));
-  const abertas = Fomito.comandas.abertas();
-  const sessoes = n.caixas.filter((k) => k.controlaSessao);
-  const qtdAbertos = sessoes.filter((k) => k.aberto).length;
-  const fechados = sessoes.length - qtdAbertos;
-
+  const comSessao = novoCaixa().caixas.filter((k) => k.controlaSessao);
+  const abertos = comSessao.filter((k) => k.aberto).length;
+  const abrir = comSessao.length > abertos ? `<button class="btn ${cx ? "btn--contorno" : "btn--primario"} btn--sm" data-abrir-caixa>${icone("dinheiro", "ic--sm")} Abrir caixas</button>` : "";
+  const dia = cx ? `
+      <span class="linha" style="gap:8px;flex-wrap:wrap">${turno.caixa === "atrasado" ? `<span class="tag tag--vermelho">Dia de ${escDia(turno.diaDoCaixa)} aberto</span>` : `<span class="tag tag--verde">Dia aberto</span>`}${tagDiasJuntos(cx)}
+        <span class="pequeno suave">Desde ${dataCaixa(cx.abertoEm)}, ${horaCaixa(cx.abertoEm)} · ${abertos} ${abertos === 1 ? "caixa aberto" : "caixas abertos"} · o dia fecha quando o último caixa fechar</span></span>
+      ${turno.caixa === "atrasado" ? `<span class="pequeno" style="color:var(--vermelho-escuro)">Este dia não foi fechado. Para aceitar pedidos hoje, feche os caixas e abra-os novamente, ou una este dia ao de hoje.</span>` : ""}`
+    : `
+      <span class="linha" style="gap:8px;flex-wrap:wrap"><span class="tag tag--cinza">Dia fechado</span>
+        <span class="pequeno suave">Abra os caixas que serão usados hoje. Enquanto nenhum caixa estiver aberto, a equipe não consegue aceitar, servir nem enviar pedidos.</span></span>`;
   return `
-    <div class="card caixa-status">
-      <span class="caixa-status__icone">${icone("dinheiro")}</span>
-      <div class="pilha" style="gap:2px;flex:1;min-width:0">
-        <span class="linha" style="gap:8px;flex-wrap:wrap"><b>Dia aberto</b>${turno.caixa === "atrasado" ? `<span class="tag tag--vermelho">De ${turno.diaDoCaixa}</span>` : `<span class="tag tag--verde">${qtdAbertos} ${qtdAbertos === 1 ? "caixa aberto" : "caixas abertos"}</span>`}${tagDiasJuntos(cx)}</span>
-        <span class="pequeno suave">Desde ${dataCaixa(cx.abertoEm)}, ${horaCaixa(cx.abertoEm)} · aberto por ${escDia(cx.por)}${cx.dias?.length > 1 ? ` · junta os dias ${diasDoCaixa(cx)}` : ""} · o dia fecha quando o último caixa fechar</span>
-        ${turno.caixa === "atrasado" ? `<span class="pequeno" style="color:var(--vermelho-escuro)">Este caixa não foi fechado. Para aceitar pedidos hoje, feche os caixas e abra-os novamente, ou una este dia ao de hoje.</span>` : ""}
+    <div class="caixas-topo">
+      <div class="pilha caixas-topo__dia">${dia}</div>
+      <div class="linha caixas-topo__botoes">
+        ${cx && turno.caixa === "atrasado" ? `<button class="btn btn--contorno btn--sm" data-turno="juntar">${icone("mais", "ic--sm")} Unir ao dia de hoje</button>` : ""}
+        ${abrir}
+        <button class="btn btn--contorno btn--sm" data-ir-secao="fechamentos">${icone("relogio", "ic--sm")} Histórico de fechamentos</button>
+        ${ehAdmin ? `<button class="btn btn--primario btn--sm" data-novo-caixa>${icone("mais", "ic--sm")} Novo caixa</button>` : ""}
       </div>
-      <div class="linha" style="gap:8px;flex-wrap:wrap">
-        ${turno.caixa === "atrasado" ? `<button class="btn btn--contorno btn--sm" data-turno="juntar">${icone("mais", "ic--sm")} Unir ao dia de hoje</button>` : ""}
-        <button class="btn btn--secundario btn--sm" data-venda-rapida>${icone("doces", "ic--sm")} Venda rápida</button>
-        <button class="btn btn--contorno btn--sm" data-lancar-despesa>${icone("menos", "ic--sm")} Registrar despesa</button>
-        <button class="btn btn--contorno btn--sm" data-passar-de="">${icone("seta", "ic--sm")} Repassar dinheiro</button>
-        ${fechados ? `<button class="btn btn--primario btn--sm" data-abrir-caixa>${icone("dinheiro", "ic--sm")} Abrir caixas</button>` : ""}
-      </div>
-    </div>
+    </div>`;
+}
 
+function paginaCaixas() {
+  const cx = Fomito.caixa.aberto();
+  const n = novoCaixa();
+  /* O resumo das vendas vem pronto do servidor (cx.resumo) */
+  const r = cx ? cx.resumo || Fomito.contasCaixa.resumoVendas([]) : null;
+  const abertas = Fomito.comandas.abertas();
+  return `
+    ${topoCaixas()}
+    ${r ? `
     <div class="caixa-dia-linha pequeno">
       <span><b>Vendas do dia</b> ${moeda(r.vendas)}${r.rapidas.qtd ? ` <span class="fraco">+ vendas rápidas ${moeda(r.rapidas.total)}</span>` : ""}</span>
       <span>${icone("dinheiro", "ic--sm")} Dinheiro ${reaisC(n.hoje.dinheiro)}</span>
       <span>${icone("cartao", "ic--sm")} Cartão ${reaisC(n.hoje.cartao)}</span>
       <span>${icone("pix", "ic--sm")} Pix ${reaisC(n.hoje.pix)}</span>
       ${r.ajustes.descontos ? `<span class="texto-desconto">${icone("editar", "ic--sm")} ${moeda(r.ajustes.descontos)} de desconto</span>` : ""}
-    </div>
-
-    ${blocoCaixasDia()}
-    ${blocoUltimos()}
-    ${abertas.length ? `<div class="aviso">${icone("mesa", "ic--sm")}<span>${abertas.length} ${abertas.length > 1 ? "mesas com comanda aberta" : "mesa com comanda aberta"} (${moeda(abertas.reduce((t, c) => t + Fomito.comandas.total(c), 0))}). Entram no caixa quando a conta for fechada.</span></div>` : ""}
-
-    <details class="card painel-card pagamentos-dia" ${abertosCaixa.has("pagamentos") ? "open" : ""} data-pagamentos-dia>
-      <summary class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Pagamentos do dia</h3><span class="pequeno suave">${qtdPags} ${qtdPags === 1 ? "pagamento" : "pagamentos"} · para conferência e correção (ex.: pagamento em Pix registrado como cartão, ou lançado no caixa errado)</span></div><span class="ver-dia">Abrir ${icone("seta", "ic--sm")}</span></summary>
-      ${pags ? `
-      <nav class="filtros">${filtrosTipo.map(([id, nome]) => `<button class="filtro ${filtroCaixa === id ? "ativo" : ""}" data-filtro-caixa="${id}">${nome} <small>${id === "todas" ? vendas.length : conta(id)}</small></button>`).join("")}</nav>
-      <div class="movs">
-        ${lista.map(cartaoMovimento).join("") || `<div class="suave pequeno" style="text-align:center;padding:24px">Nenhum pagamento neste filtro.</div>`}
-      </div>` : `<div class="suave pequeno" style="text-align:center;padding:24px">${pagDia.erro && !pagDia.pedido ? escDia(pagDia.erro) : "Carregando os pagamentos…"}</div>`}
-      <p class="pequeno fraco">A correção não apaga registros: o lançamento incorreto fica cancelado no caixa, com o motivo, e o lançamento correto o substitui.</p>
-      ${blocoCorrecoes(correcoes)}
-    </details>`;
+    </div>` : ""}
+    ${tabelaCaixas()}
+    ${cx && abertas.length ? `<div class="aviso">${icone("mesa", "ic--sm")}<span>${abertas.length} ${abertas.length > 1 ? "mesas com comanda aberta" : "mesa com comanda aberta"} (${moeda(abertas.reduce((t, c) => t + Fomito.comandas.total(c), 0))}). Entram no caixa quando a conta for fechada.</span></div>` : ""}`;
 }
+
+/* A página se redesenha quando os caixas mudam (venda, abertura, fechamento, lançamento), sem esperar outra mudança */
+let versaoCaixasTela = "";
+document.addEventListener("fomito:estado", () => {
+  const n = Fomito.caixa.estado().novo || {};
+  const cx = Fomito.caixa.aberto();
+  const versao = JSON.stringify([n.caixas, n.hoje, cx?.id, cx?.resumo?.versao]);
+  if (versao === versaoCaixasTela) return;
+  versaoCaixasTela = versao;
+  if (!$('[data-secao="caixa"].secao').hidden) renderCaixa();
+});
 
 /* "hoje às 02:40", "ontem às 23:10" ou "29/11 às 23:10" */
 function diaHoraCurta(ms) {
@@ -1008,17 +988,95 @@ function diaHoraCurta(ms) {
   return dias === 0 ? `hoje às ${h}` : dias === 1 ? `ontem às ${h}` : `em ${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} às ${h}`;
 }
 
-function caixaFechado() {
-  return `
-    <div class="card caixa-status caixa-status--fechado">
-      <span class="caixa-status__icone">${icone("cadeado")}</span>
-      <div class="pilha" style="gap:2px;flex:1;min-width:0">
-        <span class="linha" style="gap:8px"><b>Caixas fechados</b><span class="tag tag--cinza">Dia fechado</span></span>
-        <span class="pequeno suave">Abra os caixas que serão usados hoje. Enquanto nenhum caixa estiver aberto, os clientes podem fazer pedidos, mas a equipe não consegue aceitá-los, servi-los ou enviá-los para entrega.</span>
-      </div>
-      <button class="btn btn--primario" data-abrir-caixa>${icone("dinheiro", "ic--sm")} Abrir caixas</button>
+/* ---------- Frente de caixa (provisória, Etapa 1) ----------
+   A frente de caixa nova (busca no cardápio, várias formas de pagamento) chega na Etapa 3. Até lá, a página
+   reúne a venda rápida e o pedido no balcão, com as mesmas janelas de antes. */
+function renderFrente() {
+  const opcao = (attr, ic, titulo, texto) => `<button type="button" class="opcao frente-opcao" ${attr}><span class="opcao__icone">${icone(ic)}</span><span class="opcao__texto"><span class="opcao__titulo">${titulo}</span><span class="opcao__sub">${texto}</span></span>${icone("seta", "ic--sm")}</button>`;
+  $('[data-secao="frente"].secao').innerHTML = `
+    <div class="aviso aviso--info">${icone("info", "ic--sm")}<span>A nova frente de caixa, com busca no cardápio e pagamento em várias formas, será disponibilizada na próxima etapa. Até lá, utilize as opções abaixo.</span></div>
+    <div class="frente-opcoes">
+      ${opcao("data-venda-rapida", "doces", "Venda rápida", "Itens avulsos fora do cardápio, como balas, chicletes e refrigerantes.")}
+      ${opcao("data-pedido-balcao", "loja", "Registrar pedido no balcão", "Pedido do cardápio para retirada na loja, com o pagamento registrado no balcão.")}
+    </div>`;
+}
+
+/* ---------- "Entrada ou saída de dinheiro" (provisório, Etapa 1) ----------
+   A janela única, com origem e destino, chega na Etapa 2. Por enquanto, esta janela pergunta o que é e abre a de sempre:
+   entrada ou saída (janelaLancarMov) ou passar para outro caixa (janelaPassar; em Movimentações, o administrador
+   continua com a janelaRepasse, que aceita outras formas e comprovante). */
+function janelaEntradaSaida(caixaId = null, { repasseCompleto = false } = {}) {
+  const k = caixaId ? caixaDoDia(caixaId) : null;
+  const opcao = (id, ic, titulo, texto) => `<button type="button" class="opcao" data-es="${id}"><span class="opcao__icone">${icone(ic, "ic--sm")}</span><span class="opcao__texto"><span class="opcao__titulo">${titulo}</span><span class="opcao__sub">${texto}</span></span></button>`;
+  const camada = janelaCaixa("Entrada ou saída de dinheiro", `
+    ${k ? `<p class="suave pequeno">Caixa: <b>${escDia(k.nome)}</b></p>` : `<p class="suave pequeno">Selecione o tipo de registro. Todo registro guarda quem fez, quando e o motivo.</p>`}
+    <div class="pilha" style="gap:8px">
+      ${opcao("entrada", "mais", "Entrada", "Valor que entrou no caixa sem ser venda, como outra receita.")}
+      ${opcao("saida", "menos", "Saída", "Despesa ou retirada: compra, conta, pagamento de motoboy.")}
+      ${opcao("passar", "seta", "Passar para outro caixa", "Transferência entre caixas, como troco do cofre ou envio de valores ao cofre.")}
     </div>
-    ${blocoCaixasDia()}`;
+    <p class="form-erro" id="erroCaixa" hidden></p>`, () => false);
+  camada.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-es]");
+    if (!b) return;
+    camada.remove();
+    const qual = b.dataset.es;
+    if (qual === "passar") return repasseCompleto ? janelaRepasse() : janelaPassar(caixaId);
+    if (qual === "saida" && caixaId == null) return lancarDespesaNaGaveta(); // sem caixa escolhido: o caixa aberto da pessoa, como antes
+    await carregarBaseFin(true);
+    if (fin.erro) return toast(fin.erro, "info");
+    janelaLancarMov(qual, caixaId);
+  });
+}
+
+/* ---------- Corrigir pagamento pelas Movimentações (Etapa 1, decisão do dono) ----------
+   O lançamento de uma venda guarda o pagamento de origem (detalhes.ref) e o dia da loja (detalhes.turno).
+   Com esse dia ainda aberto, o detalhe do lançamento mostra as ações que ficavam em "Pagamentos do dia":
+   corrigir o pagamento, ver a correção, refazer a divisão da mesa e desfazer a venda rápida.
+   As regras são as mesmas de antes (só o dia aberto; convênio e venda desfeita não se corrigem). */
+/* Venda sem a ligação com o pagamento (lançamento antigo) ou cujo pagamento não está na lista do dia: uma linha explica */
+const SEM_ACAO_PAGAMENTO = `<p class="pequeno fraco">Esta venda é corrigida pelo pagamento do pedido ou da mesa.</p>`;
+async function acoesPagamentoMov(m) {
+  if (m.origem !== "venda" || m.status !== "ativo") return "";
+  const cx = Fomito.caixa.aberto();
+  if (!m.detalhes?.ref) return SEM_ACAO_PAGAMENTO;
+  if (!cx || String(m.detalhes.turno) !== String(cx.id)) {
+    return `<p class="pequeno fraco">Venda de um dia já fechado: o pagamento não pode mais ser corrigido. Os detalhes do dia estão em Caixas › Histórico de fechamentos.</p>`;
+  }
+  let p;
+  try { p = (await carregarPagamentosDia()).find((x) => x.id === m.detalhes.ref); } catch (err) { return `<p class="form-erro">${escDia(err.message)}</p>`; }
+  if (!p) return SEM_ACAO_PAGAMENTO;
+  const botao = (attr, ic, texto) => `<button type="button" class="btn btn--contorno btn--sm" ${attr}>${icone(ic, "ic--sm")} ${texto}</button>`;
+  const comanda = p.tipo === "comanda" && p.comanda;
+  const botoes = p.desfeita ? [] : [
+    p.forma !== "convenio" && p.tipo !== "convenio" ? botao(`data-pag-corrigir="${escDia(p.id)}"`, "editar", "Corrigir pagamento") : "",
+    p.correcoes?.length ? botao(`data-pag-historico="${escDia(p.id)}"`, "relogio", "Ver a correção") : "",
+    comanda ? botao(`data-pag-redividir="${Number(p.comanda)}"`, "equipe", "Refazer a divisão") : "",
+    comanda && Fomito.comandas.fechadas().some((f) => f.numero === p.comanda) ? botao(`data-pag-comanda="${Number(p.comanda)}"`, "conta", "Ver a comanda") : "",
+    p.tipo === "rapida" ? botao(`data-pag-desfazer="${escDia(p.id)}"`, "fechar", "Desfazer venda rápida") : "",
+  ].filter(Boolean);
+  return `
+    <div class="pilha fin-pagamento" style="gap:8px">
+      <span class="pequeno forte">Pagamento</span>
+      <span class="pequeno suave">${escDia(p.ref)} · ${CURTAS[p.forma] || escDia(p.forma)} ${moeda(p.valor)} · registrado por ${escDia(p.por)} às ${horaCaixa(p.hora)}${p.caixaNome ? ` · em ${escDia(p.caixaNome)}` : ""}</span>
+      ${p.desfeita ? `<span class="pequeno fraco">${p.desfeita.estorno ? "Pagamento estornado" : "Venda desfeita"} por ${escDia(p.desfeita.por)} às ${horaCaixa(p.desfeita.em)}.</span>` : ""}
+      ${botoes.length ? `<div class="linha" style="gap:8px;flex-wrap:wrap">${botoes.join("")}</div>` : ""}
+      <p class="pequeno fraco">A correção não apaga registros: o lançamento incorreto fica cancelado, com o motivo, e o lançamento correto o substitui.</p>
+    </div>`;
+}
+/** Liga os botões do bloco "Pagamento" na janela do detalhe: fecha o detalhe e abre a janela da ação */
+function ligarAcoesPagamentoMov(camada) {
+  camada.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-pag-corrigir], [data-pag-historico], [data-pag-redividir], [data-pag-comanda], [data-pag-desfazer]");
+    if (!b) return;
+    camada.remove();
+    const d = b.dataset;
+    if (d.pagCorrigir) return janelaCorrigir(d.pagCorrigir);
+    if (d.pagHistorico) return janelaHistorico(d.pagHistorico);
+    if (d.pagRedividir) return janelaRedividir(Number(d.pagRedividir));
+    if (d.pagComanda) return abrirComandaFechada(Number(d.pagComanda));
+    if (d.pagDesfazer) return janelaDesfazerRapida(d.pagDesfazer);
+  });
 }
 
 /* Resultado da conferência na hora em que digita: Bateu / Está faltando / Está sobrando (centavos) */
@@ -1059,7 +1117,7 @@ const opcoesCaixas = (lista, sel, comSaldo = true) => lista.map((k) => `<option 
 function janelaAbrir(preId = null) {
   const { caixas } = novoCaixa();
   const fechados = caixas.filter((k) => k.controlaSessao && !k.aberto);
-  if (!fechados.length) return toast(caixas.some((k) => k.controlaSessao) ? "Todos os caixas já estão abertos." : "Não há caixas com abertura e fechamento. Crie um em Caixa › Caixas e contas.", "info");
+  if (!fechados.length) return toast(caixas.some((k) => k.controlaSessao) ? "Todos os caixas já estão abertos." : "Não há caixas com abertura e fechamento. Crie um em Configurações › Caixa.", "info");
   const origens = caixas.filter((k) => caixaDisponivel(k));
   const origemPadrao = (origens.find((k) => k.papel === "cofre") || origens[0])?.id;
   const marcado = (k) => (preId ? k.id === Number(preId) : fechados.length === 1 || !(k.usuarios || []).length);
@@ -1405,13 +1463,28 @@ async function janelaRedividir(numero) {
   });
   if (!r) return;
   const feito = await Fomito.acao("POST", "/caixa/redividir", { comanda: numero, pessoas: Number(r.pessoas), forma: r.forma, motivo: r.motivo });
-  renderCaixa();
+  renderTelasCaixa();
   toast(`Comanda #${numero} dividida por ${feito.divisao}: ${feito.valores.map(moeda).join(" + ")}`, "check");
 }
 
 /* ---------- 3. CLIQUES ---------- */
 document.addEventListener("click", (e) => {
-  if (!e.target.closest?.('[data-secao="caixa"].secao, [data-secao="fechamentos"].secao')) return;
+  if (!e.target.closest?.('[data-secao="caixa"].secao, [data-secao="fechamentos"].secao, [data-secao="frente"].secao')) return;
+  /* Atalhos entre as páginas: Caixas ⇄ Histórico de fechamentos (a lista, não um dia aberto antes) */
+  const ir = e.target.closest("[data-ir-secao]");
+  if (ir) {
+    if (ir.dataset.irSecao === "fechamentos") { diaCaixa = null; fech.sessoes = null; }
+    abrirSecao(ir.dataset.irSecao);
+    return window.scrollTo({ top: 0 });
+  }
+  /* Página Caixas: cada linha */
+  const movCaixa = e.target.closest("[data-mov-caixa]");
+  if (movCaixa) return verMovimentacoesDoCaixa(Number(movCaixa.dataset.movCaixa));
+  const entradaSaida = e.target.closest("[data-entrada-saida]");
+  if (entradaSaida) return janelaEntradaSaida(Number(entradaSaida.dataset.entradaSaida));
+  if (e.target.closest("[data-novo-caixa]")) return novoCaixaPelaPagina();
+  /* Frente de caixa (provisória) */
+  if (e.target.closest("[data-pedido-balcao]")) return abrirLancarPedido({ modo: "balcao" });
   /* Página de um dia anterior */
   const dia = e.target.closest("[data-ver-dia]");
   if (dia) return abrirDia(Number(dia.dataset.verDia));
@@ -1426,44 +1499,17 @@ document.addEventListener("click", (e) => {
     const c = diaCaixa.dados.comandas.find((x) => (comandaDia.dataset.diaComanda ? x.numero === Number(comandaDia.dataset.diaComanda) : x.mesa === mesa && x.abertaEm === aberta));
     return c && abrirComandaFechada(c.numero, c, diaCaixa.dados.caixa.movimentos);
   }
-  const filtro = e.target.closest("[data-filtro-caixa]");
-  if (filtro) { filtroCaixa = filtro.dataset.filtroCaixa; return renderCaixa(); }
-  const forma = e.target.closest("[data-filtro-forma]");
-  if (forma) { filtroForma = forma.dataset.filtroForma; return renderCaixa(); }
-  const verComanda = e.target.closest("[data-ver-comanda]");
-  if (verComanda) return abrirComandaFechada(Number(verComanda.dataset.verComanda));
   if (e.target.closest("[data-abrir-caixa]")) return janelaAbrir();
   const abrirUm = e.target.closest("[data-abrir-um]");
   if (abrirUm) return janelaAbrir(Number(abrirUm.dataset.abrirUm));
   const fecharUm = e.target.closest("[data-fechar-um]");
   if (fecharUm) return janelaFechar(Number(fecharUm.dataset.fecharUm));
-  const passar = e.target.closest("[data-passar-de]");
-  if (passar) return janelaPassar(passar.dataset.passarDe ? Number(passar.dataset.passarDe) : null);
-  const redividir = e.target.closest("[data-redividir]");
-  if (redividir) return janelaRedividir(Number(redividir.dataset.redividir));
-  const corrigir = e.target.closest("[data-corrigir]");
-  if (corrigir) return janelaCorrigir(corrigir.dataset.corrigir);
-  const historico = e.target.closest("[data-historico]");
-  if (historico) return janelaHistorico(historico.dataset.historico);
   if (e.target.closest("[data-venda-rapida]")) return janelaVendaRapida();
-  if (e.target.closest("[data-lancar-despesa]")) return lancarDespesaNaGaveta();
-  if (e.target.closest("[data-ver-movimentacoes]")) return verMovimentacoesDoDia();
-  const desfazer = e.target.closest("[data-desfazer-rapida]");
-  if (desfazer) return janelaDesfazerRapida(desfazer.dataset.desfazerRapida);
 });
 
 /* Lembra quais cartões de movimentação estão abertos (a tela se atualiza sozinha) */
 document.addEventListener("toggle", (e) => {
   const d = e.target;
-  if (d.matches?.("[data-pagamentos-dia]")) {
-    if (!d.open) { abertosCaixa.delete("pagamentos"); return; }
-    /* Abriu agora (não é o redesenho de um bloco que já estava aberto): pede a lista, de novo mesmo depois de um erro */
-    if (!abertosCaixa.has("pagamentos")) { abertosCaixa.add("pagamentos"); pagDia.pedidaEm = null; }
-    return atualizarPagamentosDia();
-  }
   if (!d.matches?.("details.mov")) return;
   if (d.open) abertosCaixa.add(d.dataset.mov); else abertosCaixa.delete(d.dataset.mov);
 }, true);
-
-/* Tocar em Fechamentos no menu volta sempre para a lista */
-document.addEventListener("click", (e) => { if (e.target.closest('[data-secao="fechamentos"]:not(.secao)')) diaCaixa = null; }, true);

@@ -93,7 +93,7 @@ test('ajuste da diferença do fechamento', { skip: pular }, async (t) => {
     assert.equal(aj.length, 2);
     assert.ok(aj[0].criadoEm > 0 && aj[0].usuario === 'Ana');
     assert.ok(d.historico.some((h) => h.acao === 'ajustar'));
-    await vaiFalhar(() => mov.cancelar(aj[0].id, { motivo: 'x' }, ADMIN), 409, /Fechamentos/);
+    await vaiFalhar(() => mov.cancelar(aj[0].id, { motivo: 'x' }, ADMIN), 409, /Histórico de fechamentos/);
   });
 
   await t.test('desfazer um ajuste volta a mostrar o que falta', async () => {

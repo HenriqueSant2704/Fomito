@@ -11,7 +11,7 @@
 //     nem vai para o lado errado.
 //   • Desfazer: cancela o movimento (fica riscado nas Movimentações), com motivo opcional.
 //   • Quem pode: o administrador sempre; o atendente só se a loja ligar (config.caixa.atendenteAjusta).
-//   • Mês travado: não entra nada com data dentro dele (destrave em Fechamentos → Trava do mês).
+//   • Mês travado: não entra nada com data dentro dele (destrave em Histórico de fechamentos → Trava do mês).
 //   • Fica na auditoria da sessão (acao 'ajustar' e 'desfazer_ajuste').
 const db = require('../db');
 const { falhar, texto } = require('../util');
@@ -90,7 +90,7 @@ async function ajustar(id, corpo, usuario) {
     const dados = s.dados || {};
     const diaSessao = dados.dia || dia(new Date(s.fechada_em));
     if (await travas.mesTravado(c, diaSessao)) {
-      falhar(409, `O mês de ${travas.nomeMes(travas.mesDe(diaSessao))} está travado: destrave em Fechamentos → Trava do mês para fazer o ajuste.`);
+      falhar(409, `O mês de ${travas.nomeMes(travas.mesDe(diaSessao))} está travado: destrave em Histórico de fechamentos → Trava do mês para fazer o ajuste.`);
     }
     const categoria = await categorias.porCodigo(c, 'diferenca');
     const novo = await mov.gravar(c, conta, {
@@ -121,7 +121,7 @@ async function desfazer(id, movimento, corpo, usuario) {
     if (!m || m.sessao !== n || m.origem !== ORIGEM) falhar(404, 'Ajuste não encontrado neste fechamento.');
     if (m.status !== 'ativo') falhar(409, 'Esse ajuste já foi desfeito.');
     if (await travas.mesTravado(c, m.data)) {
-      falhar(409, `O mês de ${travas.nomeMes(travas.mesDe(m.data))} está travado: destrave em Fechamentos → Trava do mês para desfazer o ajuste.`);
+      falhar(409, `O mês de ${travas.nomeMes(travas.mesDe(m.data))} está travado: destrave em Histórico de fechamentos → Trava do mês para desfazer o ajuste.`);
     }
     await mov.estornar(c, conta, { ...m, id: Number(m.id), valor: Number(m.valor) }, { por, motivo });
     const restante = Number((await c.query('SELECT diferenca FROM caixa_sessoes WHERE id = $1', [n])).rows[0].diferenca || 0) + await somaAjustes(c, n);

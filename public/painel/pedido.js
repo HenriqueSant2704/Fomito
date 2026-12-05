@@ -222,12 +222,13 @@ let novo = null; // rascunho do pedido sendo lançado
 const P = () => Fomito.personalizar;
 
 /* { mesa }: aberto pelo "Lançar itens" de uma mesa (Comandas → mesa): a mesma janela,
-   já na mesa, sem trocar para entrega/retirada nem de mesa */
-function abrirLancarPedido({ mesa = null } = {}) {
+   já na mesa, sem trocar para entrega/retirada nem de mesa.
+   { modo: "balcao" }: aberto pela Frente de caixa, já começa em Retirada (sem nada, começa em Entrega, como antes) */
+function abrirLancarPedido({ mesa = null, modo = null } = {}) {
   /* A loja só lança pedido com o caixa de hoje aberto */
   if (!Fomito.turno.conferir({ novo: true })) return;
   if ($("#lancarPedido")) $("#lancarPedido").remove();
-  novo = { mesaFixa: !!mesa, modo: mesa ? "mesa" : "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, novoEnd: null, mesa: "1", nome: "", telMesa: "", telBalcao: "", cpf: "", end: { rua: "", numero: "", bairro: "" }, linhas: [], pag: Fomito.formasAtivas()[0]?.id || "dinheiro", troco: "", cat: dados.categorias[0]?.id || "", busca: "" };
+  novo = { mesaFixa: !!mesa, modo: mesa ? "mesa" : modo || "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, novoEnd: null, mesa: "1", nome: "", telMesa: "", telBalcao: "", cpf: "", end: { rua: "", numero: "", bairro: "" }, linhas: [], pag: Fomito.formasAtivas()[0]?.id || "dinheiro", troco: "", cat: dados.categorias[0]?.id || "", busca: "" };
   if (mesa) novo.mesa = String(mesa);
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--centro";
