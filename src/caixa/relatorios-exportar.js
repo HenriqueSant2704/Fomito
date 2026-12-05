@@ -35,7 +35,7 @@ const QUADROS = {
         for (const k of g.categorias) linha(k.nome, k.valores, k.total, 'cat');
       }
     }
-    if (r.repasses && r.repasses.valores.some(Boolean)) linha('Repasses entre caixas (entrou − saiu)', r.repasses.valores, r.repasses.total, 'sub');
+    if (r.repasses && r.repasses.valores.some(Boolean)) linha('Repasses (entrou − saiu)', r.repasses.valores, r.repasses.total, 'sub');
     linha('Resultado (entradas − saídas)', r.resultado.valores, r.resultado.total, 'total');
     linha('Saldo no fim', r.colunas.map((c) => c.saldoFinal), r.saldoFinal, 'saldo');
     return {
@@ -105,7 +105,7 @@ const QUADROS = {
 /* saldo no início + entradas − saídas (± repasses) = saldo no fim */
 function somaPadrao(ini, ent, sai, rep, fim) {
   return [['Saldo no início', ini, '+'], ['Entradas', ent, '−'], ['Saídas', sai, rep ? (rep > 0 ? '+' : '−') : '='],
-    ...(rep ? [['Repasses entre caixas', Math.abs(rep), '=']] : []), ['Saldo no fim', fim, 'total']];
+    ...(rep ? [['Repasses', Math.abs(rep), '=']] : []), ['Saldo no fim', fim, 'total']];
 }
 
 async function montar(tipo, q, usuario) {
@@ -117,7 +117,7 @@ async function montar(tipo, q, usuario) {
   const info = [
     ...(p ? [['Período', `${p.de === p.ate ? dataBR(p.de) : `${dataBR(p.de)} a ${dataBR(p.ate)}`} (${PERIODOS[p.nome] || p.nome})`]] : [['Data', dataBR(r.data)]]),
     ['Caixas', r.todos ? 'Todos os caixas' : r.caixas.map((id) => nome[id]).join(', ')],
-    ...(r.ignorarRepasses != null ? [['Repasses entre caixas', r.ignorarRepasses ? 'Escondidos das entradas e saídas (o saldo não muda)' : 'Incluídos nas entradas e saídas']] : []),
+    ...(r.ignorarRepasses != null ? [['Repasses', r.ignorarRepasses ? 'Escondidos das entradas e saídas (o saldo não muda)' : 'Incluídos nas entradas e saídas']] : []),
     ...(q2.info || []),
   ];
   const sufixo = p ? `${p.de}${p.de === p.ate ? '' : `_a_${p.ate}`}` : r.data;

@@ -140,8 +140,8 @@ function filtrosRel() {
       </div>
       <div class="fin-filtros__linha fin-filtros__checks">
         ${REL_COM_REPASSE.includes(f.aba)
-    ? `<label class="check-linha" title="Oculta os repasses entre caixas (envio ao cofre, reforço de troco, depósito) das entradas e saídas. O saldo dos caixas não é alterado."><input type="checkbox" data-check-rel="ignorarRepasses" ${f.ignorarRepasses ? "checked" : ""}> Ignorar repasses entre caixas</label>`
-    : `<span class="pequeno fraco">${f.aba === "saldos" ? "Repasses não alteram o saldo total dos caixas: apenas transferem valores de um caixa para outro." : "Cada sessão corresponde ao período entre a abertura e o fechamento de um caixa (gaveta ou bolsa)."}</span>`}
+    ? `<label class="check-linha" title="Oculta os repasses (envio ao cofre, reforço de troco, depósito) das entradas e saídas. O saldo dos caixas não é alterado."><input type="checkbox" data-check-rel="ignorarRepasses" ${f.ignorarRepasses ? "checked" : ""}> Ignorar repasses</label>`
+    : `<span class="pequeno fraco">${f.aba === "saldos" ? "Repasses não alteram o saldo total dos caixas: o valor sai de um caixa e entra em outro." : "Cada sessão corresponde ao período entre a abertura e o fechamento de um caixa (gaveta ou bolsa)."}</span>`}
         <span class="rel-exportar">${exportar}</span>
       </div>
     </div>`;
@@ -214,7 +214,7 @@ function relCategorias(r) {
             ${linha("Saldo inicial", cols.map((c) => c.saldoInicial), r.saldoInicial, "rel-saldo")}
             ${lado("Entradas", r.entradas, "rel-titulo--entrada")}
             ${lado("Saídas", r.saidas, "rel-titulo--saida")}
-            ${temRepasse ? linha(`Repasses entre caixas <span class="pequeno fraco">(entradas − saídas)</span>`, r.repasses.valores, r.repasses.total, "rel-sub") : ""}
+            ${temRepasse ? linha(`Repasses <span class="pequeno fraco">(entradas − saídas)</span>`, r.repasses.valores, r.repasses.total, "rel-sub") : ""}
             ${linha("Resultado", r.resultado.valores, r.resultado.total, "rel-resultado")}
             ${linha("Saldo final", cols.map((c) => c.saldoFinal), r.saldoFinal, "rel-saldo")}
           </tbody>

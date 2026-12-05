@@ -75,7 +75,7 @@ async function repassarTela(corpo, usuario) {
       }
       if (de.exige_comprovante && !comprovantes.length) falhar(400, `${de.nome} exige a foto do comprovante nas saídas. Anexe o comprovante.`);
       const comSessoes = [de, para].filter((k) => k.controla_sessao);
-      for (const k of comSessoes) if (!(await mov.sessaoAberta(c, k.id))) falhar(409, `${k.nome} está fechado. Abra o caixa para passar dinheiro ${k === de ? 'dele' : 'para ele'}.`);
+      for (const k of comSessoes) if (!(await mov.sessaoAberta(c, k.id))) falhar(409, `${k.nome} está fechado. Abra o caixa para fazer o repasse.`);
       const r = await repassar(c, { origem: de.id, destino: para.id, valor, data, descricao: corpo.descricao, por, chave, forma }, contas);
       if (comprovantes.length) await anexos.gravar(c, comprovantes, { repasse: r.id }, por);
       return { ...r, anexos: comprovantes.length };

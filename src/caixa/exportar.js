@@ -13,6 +13,8 @@ const FORMAS = { dinheiro: 'Dinheiro', pix: 'Pix', debito: 'Débito', credito: '
 const ORIGENS = { manual: 'Lançamento', venda: 'Venda', repasse: 'Repasse', ajuste_abertura: 'Ajuste na abertura', ajuste_fechamento: 'Ajuste no fechamento', saldo_inicial: 'Saldo inicial', estorno: 'Estorno', ajuste_diferenca: 'Ajuste da diferença' };
 const PERIODOS = { hoje: 'Hoje', ontem: 'Ontem', '7dias': '7 dias', mes: 'Mês atual', mes_anterior: 'Mês anterior', personalizado: 'Datas escolhidas' };
 
+/* Movimentações chama o mês atual de "Este mês" (conferência do dono); Relatórios continua com PERIODOS */
+const PERIODOS_MOV = { ...PERIODOS, mes: 'Este mês' };
 const dataBR = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
 const horaBR = (ts) => new Intl.DateTimeFormat('pt-BR', { timeZone: FUSO, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(ts));
 /** 1234567 → "12.345,67" (PDF) · numero(…, false) → "12345,67" (CSV: o Excel lê como número) */
@@ -45,14 +47,14 @@ async function montar(q, usuario) {
   if (f.comprovante) filtros.push(f.comprovante === 'com' ? 'Só com comprovante' : 'Só sem comprovante');
   if (f.busca) filtros.push(`Busca: ${f.busca}`);
   if (f.marca) filtros.push(f.marca === 'corrigidos' ? 'Só vendas com pagamento corrigido' : 'Só vendas com ajuste de valor');
-  if (e.ignorarRepasses) filtros.push('Movimentações entre caixas ocultas');
+  if (e.ignorarRepasses) filtros.push('Repasses ocultos');
   if (e.comCancelados) filtros.push('Mostrando os cancelados (não entram nos totais)');
 
   const p = e.periodo;
   return {
     e, nomeCaixa, cat,
     loja: require('../loja').obter()?.config?.marca?.nome || 'Fomito',
-    periodo: `${p.de === p.ate ? dataBR(p.de) : `${dataBR(p.de)} a ${dataBR(p.ate)}`} (${PERIODOS[p.nome] || p.nome})`,
+    periodo: `${p.de === p.ate ? dataBR(p.de) : `${dataBR(p.de)} a ${dataBR(p.ate)}`} (${PERIODOS_MOV[p.nome] || p.nome})`,
     caixas: e.todos ? 'Todos os caixas' : e.caixas.map((id) => nomeCaixa[id]).join(', '),
     filtros: filtros.length ? filtros.join(' · ') : 'Nenhum',
     geradoEm: horaBR(Date.now()),

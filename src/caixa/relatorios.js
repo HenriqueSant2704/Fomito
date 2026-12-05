@@ -24,7 +24,7 @@ const MAX_DIAS = 93;       // visão diária: até 3 meses de colunas
 const MAX_DIAS_DIARIO = 400;
 const MAX_MESES = 36;
 const FORMAS = { dinheiro: 'Dinheiro', pix: 'Pix', debito: 'Cartão de débito', credito: 'Cartão de crédito', vale: 'Vale', app: 'App de delivery' };
-const ORIGENS = { manual: 'Lançamentos sem forma', venda: 'Vendas sem forma', repasse: 'Repasses entre caixas', ajuste_abertura: 'Ajustes na abertura', ajuste_fechamento: 'Sobras no fechamento', saldo_inicial: 'Saldo inicial', estorno: 'Estornos', ajuste_diferenca: 'Ajustes da diferença' };
+const ORIGENS = { manual: 'Lançamentos sem forma', venda: 'Vendas sem forma', repasse: 'Repasses', ajuste_abertura: 'Ajustes na abertura', ajuste_fechamento: 'Sobras no fechamento', saldo_inicial: 'Saldo inicial', estorno: 'Estornos', ajuste_diferenca: 'Ajustes da diferença' };
 
 const lista = (v) => String(v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
 const mesDe = (d) => d.slice(0, 7);

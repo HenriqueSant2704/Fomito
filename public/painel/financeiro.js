@@ -5,8 +5,8 @@
    Páginas que vêm deste arquivo:
      1. Movimentações       → a lista única: filtros, busca, totais (Entradas − Saídas = Consolidado)
      2. Configurações › Caixa (seção contas) → cada caixa com o saldo agora, cadastro e categorias
-     3. Janelas         → lançar entrada/saída, detalhe (editar, cancelar),
-                          caixa, categoria
+     3. Janelas         → nova movimentação (entrada, saída ou repasse), detalhe
+                          (editar, cancelar), caixa, categoria
      4. Comprovantes    → foto ou PDF no lançamento, no repasse e no detalhe
      5. Cliques
 
@@ -26,6 +26,7 @@ const fin = {
   abaContas: "caixas",
   filtro: null,      // lido do navegador na primeira vez (filtroMov)
   multiAberto: false, // a lista de caixas do filtro está aberta (continua aberta ao marcar)
+  atalho: false,      // chegou por um atalho que já escolheu o caixa (senão a página abre com todos os caixas)
   maisAberto: null,   // "Mais filtros" aberto (null: abre sozinho quando há um desses filtros ligado)
 };
 /* Caixas escolhidos no filtro ("1,3" → [1, 3]; vazio = todos) */
@@ -37,7 +38,7 @@ function filtroMov() {
   if (fin.filtro) return fin.filtro;
   fin.filtro = { ...FILTRO_MOV_PADRAO };
   try { Object.assign(fin.filtro, JSON.parse(localStorage.getItem(chaveFiltroMov()) || "{}")); } catch { /* sem armazenamento */ }
-  /* Período guardado que não existe mais na tela (Mês atual, Mês anterior): volta para hoje */
+  /* Período guardado que não existe mais na tela (7 dias, Mês anterior): volta para hoje. "Mês atual" (mes) é o "Este mês" */
   if (!PERIODOS_MOV.some(([id]) => id === fin.filtro.periodo)) fin.filtro.periodo = "hoje";
   return fin.filtro;
 }
@@ -58,8 +59,8 @@ const horaFin = (ts) => new Date(ts).toLocaleString("pt-BR", { day: "2-digit", m
 const FORMAS_FIN = { dinheiro: "Dinheiro", pix: "Pix", debito: "Débito", credito: "Crédito", vale: "Vale", app: "App" };
 const ORIGENS_FIN = { manual: "Lançamento", venda: "Venda", repasse: "Repasse", ajuste_abertura: "Ajuste na abertura", ajuste_fechamento: "Ajuste no fechamento", saldo_inicial: "Saldo inicial", estorno: "Estorno", ajuste_diferenca: "Ajuste da diferença" };
 const PERIODOS_FIN = [["hoje", "Hoje"], ["ontem", "Ontem"], ["mes", "Mês atual"], ["mes_anterior", "Mês anterior"], ["personalizado", "Período personalizado"]]; // Relatórios
-/* Movimentações (Etapa 1): Hoje, Ontem, 7 dias e Escolher datas */
-const PERIODOS_MOV = [["hoje", "Hoje"], ["ontem", "Ontem"], ["7dias", "7 dias"], ["personalizado", "Escolher datas"]];
+/* Movimentações (conferência do dono): Hoje, Ontem, Este mês e Período (datas) */
+const PERIODOS_MOV = [["hoje", "Hoje"], ["ontem", "Ontem"], ["mes", "Este mês"], ["personalizado", "Período"]];
 const ICONE_CAIXA = { dinheiro_fisico: "dinheiro", conta_bancaria: "conta", carteira_digital: "cartao", app_delivery: "externo", entregador: "entrega", outro: "moeda" };
 /* O que um caixa recebe nos pagamentos (o restaurante escolhe no cadastro) */
 const RECEBE_FIN = { dinheiro: "Dinheiro", cartao: "Cartão", pix: "Pix" };
@@ -116,17 +117,20 @@ async function atualizarFin() {
    ========================================================================== */
 async function renderMovimentacoes() {
   const secao = $('[data-secao="movimentacoes"].secao');
+  /* Pelo menu, a página abre com todos os caixas (conferência do dono). Por um atalho, fica o caixa dele,
+     se ainda existir e for deste acesso. Zera antes do primeiro desenho, para não piscar a lista do filtro antigo. */
+  if (!fin.atalho && filtroMov().caixas) { Object.assign(filtroMov(), { caixas: "", sessao: "" }); lembrarFiltroMov(); fin.extrato = null; }
+  fin.atalho = false;
   if (!fin.contas) secao.innerHTML = `<div class="card painel-card"><p class="suave">Carregando…</p></div>`;
   else desenharMovimentacoes();
   await carregarBaseFin(true);
-  /* O caixa escolhido antes pode não existir mais (ou não ser deste acesso) */
   if (filtroMov().caixas) filtroMov().caixas = caixasDoFiltro().join(",");
   await carregarExtrato();
   desenharMovimentacoes();
 }
 
 function selectFin(id, rotulo, valor, opcoes, vazio) {
-  return `<label class="fin-filtro"><span>${rotulo}</span><select class="input" data-filtro-mov="${id}">
+  return `<label class="fin-filtro"><span>${rotulo}</span><select class="input fin-sel--${id}" data-filtro-mov="${id}">
     <option value="">${vazio}</option>${opcoes.map(([v, t]) => `<option value="${finEsc(v)}" ${String(valor) === String(v) ? "selected" : ""}>${finEsc(t)}</option>`).join("")}</select></label>`;
 }
 
@@ -158,7 +162,7 @@ function filtrosMov() {
           <div class="fin-filtro"><span>Mostrar</span>
             <div class="filtros-forma">${[["", "Entradas e saídas"], ["entrada", "Somente entradas"], ["saida", "Somente saídas"]].map(([id, nome]) => `<button class="chip-forma ${f.direcao === id ? "ativo" : ""}" data-direcao-mov="${id}">${nome}</button>`).join("")}</div>
           </div>
-          ${selectFin("categoria", "Categoria", f.categoria, cats.map((k) => [k.id, `${k.direcao === "saida" ? "Saída" : k.direcao === "entrada" ? "Entrada" : "Sistema"} · ${k.nome}`]), "Todas")}
+          ${selectFin("categoria", "Categoria", f.categoria, cats.map((k) => [k.id, `${k.nome} · ${k.direcao === "saida" ? "saída" : k.direcao === "entrada" ? "entrada" : "sistema"}`]), "Todas")}
           ${selectFin("forma", "Forma", f.forma, Object.entries(FORMAS_FIN), "Todas")}
           ${selectFin("usuario", "Responsável", f.usuario, fin.usuarios.map((u) => [u, u]), "Todos")}
           ${selectFin("comprovante", "Comprovante", f.comprovante, [["com", "Com comprovante"], ["sem", "Sem comprovante"]], "Todos")}
@@ -239,19 +243,23 @@ function rodapeMov(e) {
     </div>`;
 }
 
-/* Uma linha: Hora | Lançamento (descrição e, embaixo, tipo · categoria · forma) | Caixa | Por | Valor (+ verde, − vermelho) */
-function linhaMov(m, variosDias) {
+/* "sex. 05/12" a partir do dia do caixa (AAAA-MM-DD) */
+const dataCurtaMov = (iso) => `${new Date(`${iso}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "short" })} ${diaCurtoFin(iso)}`;
+
+/* Uma linha: Data | Lançamento (descrição e, embaixo, tipo · categoria · forma) | Caixa | Por | Valor (+ verde, − vermelho) */
+function linhaMov(m) {
   const k = finConta(m.caixa);
   const cat = finCategoria(m.categoria);
   const cancelado = m.status === "cancelado";
   const entrada = m.direcao === "entrada";
   const lancadoEm = diaLocal(m.criadoEm);
-  /* Mais de um dia na tela: o dia do caixa embaixo da hora. Lançado em outro dia (madrugada, data escolhida): avisa */
-  const embaixo = [variosDias ? diaCurtoFin(m.data) : "", lancadoEm !== m.data ? `lançado ${diaCurtoFin(lancadoEm)}` : ""].filter(Boolean).join(" · ");
+  /* Embaixo da data, a hora. Lançado em outro dia (madrugada, data escolhida pelo administrador): avisa o dia */
+  const hora = new Date(m.criadoEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const embaixo = lancadoEm !== m.data ? `lançado ${diaCurtoFin(lancadoEm)} às ${hora}` : hora;
   const sub = [ORIGENS_FIN[m.origem], cat?.nome, FORMAS_FIN[m.forma]].filter(Boolean).map(finEsc).join(" · ");
   return `
     <tr class="linha-clicavel ${cancelado ? "fin-cancelado" : ""}" data-ver-mov="${m.id}">
-      <td class="num"><span class="forte">${new Date(m.criadoEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span>${embaixo ? `<br><span class="pequeno fraco">${embaixo}</span>` : ""}</td>
+      <td class="num"><span class="forte fin-data">${dataCurtaMov(m.data)}</span><br><span class="pequeno fraco">${embaixo}</span></td>
       <td><span class="fin-desc">${finEsc(m.descricao) || finEsc(ORIGENS_FIN[m.origem])}</span>${m.anexos ? ` <span class="fin-clipe" title="${m.anexos} ${m.anexos === 1 ? "comprovante" : "comprovantes"}">${icone("clipe", "ic--sm")}${m.anexos > 1 ? m.anexos : ""}</span>` : ""}${cancelado ? ` <span class="tag tag--vermelho">Cancelado</span>` : ""}
         ${sub ? `<br><span class="pequeno fraco">${sub}</span>` : ""}</td>
       <td>${finEsc(k?.nome || "-")}</td>
@@ -275,20 +283,20 @@ function desenharMovimentacoes() {
   secao.innerHTML = `
     <div class="pagina-acoes">
       ${botoesExportar()}
-      ${podeLancar ? `<button class="btn btn--primario btn--sm" data-entrada-saida-mov>${icone("mais", "ic--sm")} Entrada ou saída de dinheiro</button>` : ""}
+      ${podeLancar ? `<button class="btn btn--primario btn--sm" data-nova-mov>${icone("mais", "ic--sm")} Nova movimentação</button>` : ""}
     </div>
     ${filtrosMov()}
     <div class="card painel-card">
       <div class="fin-contador">
         <span class="pequeno suave">${e ? `<b class="fin-contador__qtd">${e.itens.length}${e.mais ? "+" : ""} ${e.itens.length === 1 ? "lançamento" : "lançamentos"}</b> · ${periodoTexto} · ${finEsc(caixasTexto)}` : ""}</span>
-        <label class="check-linha" title="Oculta da lista e dos totais as transferências entre caixas (troco, envio ao cofre, depósito). O saldo dos caixas não é alterado."><input type="checkbox" data-check-mov="ignorarRepasses" ${f.ignorarRepasses ? "checked" : ""}> Ocultar movimentações entre caixas</label>
+        <label class="check-linha" title="Oculta da lista e dos totais os repasses (troco, envio ao cofre, depósito). O saldo dos caixas não é alterado."><input type="checkbox" data-check-mov="ignorarRepasses" ${f.ignorarRepasses ? "checked" : ""}> Ocultar repasses</label>
       </div>
       ${fin.erro ? `<p class="form-erro">${finEsc(fin.erro)}</p>` : ""}
       ${f.periodo === "personalizado" && (!f.de || !f.ate) ? `<p class="suave" style="text-align:center;padding:20px">Selecione as datas inicial e final.</p>` : !e ? `<p class="suave" style="text-align:center;padding:20px">Carregando…</p>` : `
         <div class="tabela-rolagem">
           <table class="tabela tabela--extrato">
-            <thead><tr><th>Hora</th><th>Lançamento</th><th>Caixa</th><th>Por</th><th class="dir">Valor</th></tr></thead>
-            <tbody>${e.itens.map((m) => linhaMov(m, e.periodo.de !== e.periodo.ate)).join("") || `<tr><td colspan="5" class="suave" style="text-align:center;padding:28px">Nenhum lançamento neste período com estes filtros.</td></tr>`}</tbody>
+            <thead><tr><th>Data</th><th>Lançamento</th><th>Caixa</th><th>Por</th><th class="dir">Valor</th></tr></thead>
+            <tbody>${e.itens.map((m) => linhaMov(m)).join("") || `<tr><td colspan="5" class="suave" style="text-align:center;padding:28px">Nenhum lançamento neste período com estes filtros.</td></tr>`}</tbody>
           </table>
         </div>
         ${e.mais ? `<p class="pequeno fraco">Exibindo os 1.000 lançamentos mais recentes. Reduza o período para ver os demais.</p>` : ""}
@@ -341,7 +349,7 @@ function cartaoConta(k) {
       <div class="pilha fin-conta__regras" style="gap:2px">
         <span class="pequeno">${icone("moeda", "ic--sm")} ${textoRecebe(k)}</span>
         <span class="pequeno">${icone("equipe", "ic--sm")} ${textoUsuarios(k)}</span>
-        ${destino ? `<span class="pequeno">${icone("seta", "ic--sm")} No fechamento, cartão e Pix são transferidos para ${finEsc(destino.nome)}</span>` : ""}
+        ${destino ? `<span class="pequeno">${icone("seta", "ic--sm")} No fechamento, cartão e Pix vão em repasse para ${finEsc(destino.nome)}</span>` : ""}
       </div>`}
       ${k.obs ? `<p class="pequeno suave">${finEsc(k.obs)}</p>` : ""}
       ${abertura}
@@ -432,55 +440,150 @@ const opcoesCategorias = (direcao, atual) => {
   return grupos.map((g) => `<optgroup label="${finEsc(g)}">${lista.filter((k) => k.grupo === g).map((k) => `<option value="${k.id}" ${k.id === atual ? "selected" : ""}>${finEsc(k.nome)}</option>`).join("")}</optgroup>`).join("");
 };
 
-/** Lançar entrada ou saída num caixa (despesa, receita avulsa) */
-function janelaLancarMov(direcao, preferido = null) {
-  const entrada = direcao === "entrada";
-  const contas = finContas().filter((k) => k.ativo && !contaFechada(k));
-  if (!contas.length) return toast("Nenhum caixa disponível para lançamentos no momento.", "info");
-  const escolhido = finConta(preferido ?? caixasDoFiltro()[0]);
-  const padrao = contas.includes(escolhido) ? escolhido : contas[0];
-  const chave = crypto.randomUUID ? crypto.randomUUID() : `j${Date.now()}${Math.random()}`; // clique duplo não lança duas vezes
-  const fechadas = finContas().filter((k) => k.ativo && contaFechada(k));
-  janelaFin(entrada ? "Registrar entrada" : "Registrar saída", `
-    <p class="suave pequeno">${entrada ? "Valor que entrou em um caixa sem ser venda do sistema (ex.: outra receita)." : "Valor que saiu de um caixa: compra, conta, pagamento de motoboy, retirada dos sócios."}</p>
-    <div class="form-grade">
-      <div class="campo"><label for="finCaixa">Caixa <span class="obrigatorio">*</span></label><select id="finCaixa" class="input">${contas.map((k) => `<option value="${k.id}" ${k === padrao ? "selected" : ""}>${finEsc(k.nome)} · ${moedaC(k.saldo)}</option>`).join("")}</select></div>
-      <div class="campo"><label for="finValor">Valor <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="finValor" class="input" inputmode="decimal" placeholder="0,00"></div></div>
-    </div>
-    ${fechadas.length ? `<p class="pequeno fraco">${fechadas.map((k) => finEsc(k.nome)).join(", ")} ${fechadas.length > 1 ? "estão fechados" : "está fechado"}: a abertura e o fechamento são feitos na página Caixas.</p>` : ""}
-    <div class="campo"><label for="finCategoria">Categoria <span class="obrigatorio">*</span></label><select id="finCategoria" class="input"><option value="">Selecione</option>${opcoesCategorias(direcao)}</select></div>
-    <div class="form-grade">
-      <div class="campo"><label for="finForma">Forma</label><select id="finForma" class="input"><option value="">Não informar</option>${Object.entries(FORMAS_FIN).map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></div>
-      ${ehAdmin ? `<div class="campo"><label for="finData">Data</label><input id="finData" type="date" class="input" value="${diaHoje()}" max="${diaHoje()}"></div>` : ""}
-    </div>
-    <div class="campo"><label for="finDesc">Descrição</label><input id="finDesc" class="input" maxlength="200" placeholder="${entrada ? "Ex.: venda de sucata" : "Ex.: gás da cozinha, nota 1234"}"></div>
-    ${campoComprovante(!entrada && padrao.exigeComprovante)}
-    <button class="btn ${entrada ? "btn--primario" : "btn--primario"} btn--bloco" data-ok>${icone("check", "ic--sm")} Registrar ${entrada ? "entrada" : "saída"}</button>`,
-  async (c, erro) => {
-    const valor = lerCentavos($("#finValor", c).value);
-    if (!(valor > 0)) return erro("Informe o valor.");
-    if (!$("#finCategoria", c).value) return erro("Selecione a categoria.");
-    const conta = finConta($("#finCaixa", c).value);
-    const anexos = comprovantesDa(c);
-    if (anexos.carregando) return erro("Aguarde o carregamento da foto.");
-    if (!entrada && conta.exigeComprovante && !anexos.lista.length) return erro(`${conta.nome} exige a foto do comprovante nas saídas.`);
-    const corpo = { caixa: conta.id, direcao, valor, categoria: Number($("#finCategoria", c).value), forma: $("#finForma", c).value || null, descricao: $("#finDesc", c).value, chave, anexos: anexos.lista };
-    if ($("#finData", c)) corpo.data = $("#finData", c).value || diaHoje();
-    await Fomito.api("POST", "/financeiro/movimentos", corpo);
-    toast(`${entrada ? "Entrada" : "Saída"} de ${moedaC(valor)} registrada em ${conta.nome}`, "check");
-  }, {
-    /* Caixa que pede comprovante: o campo vira obrigatório ao escolher ele */
-    aoMudar: (c, e) => { if (e.target.id === "finCaixa" && !entrada) marcarComprovanteObrigatorio(c, finConta(e.target.value)?.exigeComprovante); },
-  });
+/* ==========================================================================
+   NOVA MOVIMENTAÇÃO (Etapa 2 antecipada na conferência do dono): uma janela só para Entrada, Saída e Repasse.
+   Usa as rotas de sempre: POST /financeiro/movimentos (entrada e saída) e POST /financeiro/repasses (repasse).
+   As regras e as permissões são as do servidor. A tela mostra só os campos de cada caso, como antes:
+     • o administrador escolhe a data da entrada ou da saída e a forma do repasse (dinheiro, cartão ou Pix);
+     • o atendente registra no dia e repassa só dinheiro.
+   ========================================================================== */
+const TIPOS_NOVA_MOV = [["entrada", "Entrada"], ["saida", "Saída"], ["repasse", "Repasse"]];
+const MOTIVOS_REPASSE = ["Troco", "Envio ao cofre", "Depósito no banco", "Acerto da bolsa"];
+const mesmoNome = (a, b) => String(a || "").toLowerCase() === String(b || "").toLowerCase();
+
+/* O caixa que já vem escolhido: o do filtro (quando é um só), senão o caixa aberto da pessoa, senão um aberto, senão o primeiro */
+function caixaPreferido(contas) {
+  const doFiltro = caixasDoFiltro().length === 1 ? finConta(caixasDoFiltro()[0]) : null;
+  const abertos = contas.filter((k) => k.controlaSessao && k.sessaoAberta);
+  const meu = abertos.find((k) => (k.usuarios || []).some((u) => mesmoNome(u, usuarioLogado.nome)));
+  return [doFiltro, meu, abertos[0], contas[0]].find((k) => k && contas.includes(k));
 }
 
-/** "Entrada ou saída" → Saída sem caixa escolhido: já vem o caixa aberto da pessoa (ex.: gás, embalagem, motoboy) */
-async function lancarDespesaNaGaveta(preferido = null) {
+let novaMovAberta = false; // clique duplo no botão não abre duas janelas
+async function janelaNovaMov(tipoInicial = "saida") {
+  if (novaMovAberta) return;
+  novaMovAberta = true;
+  let camada = null;
+  try { await abrirNovaMov(tipoInicial, (c) => { camada = c; }); } finally {
+    /* Destrava quando a janela fecha (ou se nem chegou a abrir) */
+    if (!camada?.isConnected) novaMovAberta = false;
+    else new MutationObserver((_, obs) => { if (!camada.isConnected) { novaMovAberta = false; obs.disconnect(); } }).observe(document.body, { childList: true });
+  }
+}
+async function abrirNovaMov(tipoInicial, aberta) {
   await carregarBaseFin(true);
-  if (fin.erro) return toast(fin.erro, "info");
-  const abertos = finContas().filter((k) => k.ativo && k.controlaSessao && k.sessaoAberta);
-  const meu = abertos.find((k) => (k.usuarios || []).some((u) => u.toLowerCase() === String(usuarioLogado.nome || "").toLowerCase()));
-  janelaLancarMov("saida", preferido ?? (meu || abertos[0])?.id);
+  if (!fin.contas) return toast(fin.erro || "Não foi possível carregar os caixas. Tente novamente.", "info");
+  const contas = finContas().filter((k) => k.ativo && !contaFechada(k));
+  if (!contas.length) return toast("Nenhum caixa disponível para movimentações no momento.", "info");
+  const fechadas = finContas().filter((k) => k.ativo && contaFechada(k));
+  const padrao = caixaPreferido(contas);
+  const outro = (id) => (contas.find((k) => k.id !== id && k.papel === "cofre") || contas.find((k) => k.id !== id))?.id;
+  const r = { tipo: tipoInicial, caixa: padrao.id, de: padrao.id, para: outro(padrao.id), valor: "", obs: "", motivo: "", categoria: "", forma: "", formaRep: "dinheiro", data: diaHoje() };
+  const marcada = (v, atual) => (v === atual ? "selected" : "");
+  const chave = crypto.randomUUID ? crypto.randomUUID() : `n${Date.now()}${Math.random()}`; // clique duplo não registra duas vezes
+  const comDinheiro = (k) => k.tipo === "dinheiro_fisico" || k.tipo === "entregador";
+  const quanto = (k) => (r.tipo !== "entrada" && comDinheiro(k) ? `${moedaC(k.saldos?.dinheiro ?? k.saldo)} em dinheiro` : moedaC(k.saldo));
+  const opcoes = (sel) => contas.map((k) => `<option value="${k.id}" ${k.id === sel ? "selected" : ""}>${finEsc(k.nome)} · ${quanto(k)}</option>`).join("");
+  const exigeComprovante = () => (r.tipo === "repasse" ? finConta(r.de)?.exigeComprovante : r.tipo === "saida" && finConta(r.caixa)?.exigeComprovante);
+  const textoBotao = () => ({ entrada: "Registrar entrada", saida: "Registrar saída", repasse: "Registrar repasse" })[r.tipo];
+
+  const corpo = () => {
+    if (r.tipo === "repasse") {
+      if (contas.length < 2) return `<p class="suave">São necessários dois caixas disponíveis para registrar um repasse.</p>`;
+      return `
+        <div class="form-grade">
+          <div class="campo"><label for="nmDe">De <span class="obrigatorio">*</span></label><select id="nmDe" class="input">${opcoes(r.de)}</select></div>
+          <div class="campo"><label for="nmPara">Para <span class="obrigatorio">*</span></label><select id="nmPara" class="input">${opcoes(r.para)}</select></div>
+        </div>
+        <div class="form-grade">
+          <div class="campo"><label for="nmValor">Valor <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="nmValor" class="input" inputmode="decimal" placeholder="0,00" value="${finEsc(r.valor)}"></div></div>
+          ${ehAdmin ? `<div class="campo"><label for="nmFormaRep">Forma do repasse</label><select id="nmFormaRep" class="input">${[["dinheiro", "Dinheiro"], ["credito", "Cartão de crédito"], ["debito", "Cartão de débito"], ["pix", "Pix"]].map(([v, t]) => `<option value="${v}" ${marcada(v, r.formaRep)}>${t}</option>`).join("")}</select></div>` : ""}
+        </div>
+        <div class="campo"><label for="nmMotivo">Motivo <span class="obrigatorio">*</span></label><input id="nmMotivo" class="input" maxlength="120" placeholder="Ex.: troco para as entregas" value="${finEsc(r.motivo)}">
+          <div class="filtros-forma">${MOTIVOS_REPASSE.map((t) => `<button type="button" class="chip-forma" data-motivo-repasse="${t}">${t}</button>`).join("")}</div></div>
+        <div class="campo"><label for="nmObs">Observação <span class="fraco">(opcional)</span></label><input id="nmObs" class="input" maxlength="70" value="${finEsc(r.obs)}"></div>`;
+    }
+    const entrada = r.tipo === "entrada";
+    return `
+      <div class="form-grade">
+        <div class="campo"><label for="nmCaixa">Caixa <span class="obrigatorio">*</span></label><select id="nmCaixa" class="input">${opcoes(r.caixa)}</select></div>
+        <div class="campo"><label for="nmValor">Valor <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="nmValor" class="input" inputmode="decimal" placeholder="0,00" value="${finEsc(r.valor)}"></div></div>
+      </div>
+      ${fechadas.length ? `<p class="pequeno fraco">${fechadas.map((k) => finEsc(k.nome)).join(", ")} ${fechadas.length > 1 ? "estão fechados" : "está fechado"}: a abertura e o fechamento são feitos na página Caixas.</p>` : ""}
+      <div class="campo"><label for="nmCategoria">Categoria (motivo) <span class="obrigatorio">*</span></label><select id="nmCategoria" class="input"><option value="">Selecione</option>${opcoesCategorias(r.tipo, Number(r.categoria) || null)}</select></div>
+      <div class="form-grade">
+        <div class="campo"><label for="nmForma">Forma</label><select id="nmForma" class="input"><option value="">Não informar</option>${Object.entries(FORMAS_FIN).map(([v, t]) => `<option value="${v}" ${marcada(v, r.forma)}>${t}</option>`).join("")}</select></div>
+        ${ehAdmin ? `<div class="campo"><label for="nmData">Data</label><input id="nmData" type="date" class="input" value="${finEsc(r.data)}" max="${diaHoje()}"></div>` : ""}
+      </div>
+      <div class="campo"><label for="nmObs">Observação <span class="fraco">(opcional)</span></label><input id="nmObs" class="input" maxlength="200" placeholder="${entrada ? "Ex.: venda de sucata" : "Ex.: gás da cozinha, nota 1234"}" value="${finEsc(r.obs)}"></div>`;
+  };
+  /* Guarda o que já foi preenchido antes de trocar o tipo */
+  const guardar = (c) => {
+    const v = (id) => $(`#${id}`, c)?.value;
+    r.valor = v("nmValor") ?? r.valor;
+    r.obs = v("nmObs") ?? r.obs;
+    r.motivo = v("nmMotivo") ?? r.motivo;
+    if (v("nmCaixa")) r.caixa = Number(v("nmCaixa"));
+    if (v("nmDe")) r.de = Number(v("nmDe"));
+    if (v("nmPara")) r.para = Number(v("nmPara"));
+    r.categoria = v("nmCategoria") ?? r.categoria;
+    r.forma = v("nmForma") ?? r.forma;
+    r.formaRep = v("nmFormaRep") ?? r.formaRep;
+    r.data = v("nmData") ?? r.data;
+  };
+
+  const camada = janelaFin("Nova movimentação", `
+    <div class="segmentado nova-mov__tipos" role="tablist" aria-label="Tipo da movimentação">${TIPOS_NOVA_MOV.map(([id, nome]) => `<button type="button" role="tab" data-nm-tipo="${id}" class="${r.tipo === id ? "ativo" : ""}" aria-selected="${r.tipo === id}">${nome}</button>`).join("")}</div>
+    <div class="pilha" style="gap:14px" data-nm-corpo>${corpo()}</div>
+    ${campoComprovante(exigeComprovante())}
+    <p class="pequeno fraco nova-mov__registro">${icone("cadeado", "ic--sm")} Fica registrado quem fez, quando e o motivo.</p>
+    <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} <span data-nm-botao>${textoBotao()}</span></button>`,
+  async (c, erro) => {
+    guardar(c);
+    if (r.tipo === "repasse" && contas.length < 2) return erro("São necessários dois caixas disponíveis para registrar um repasse.");
+    const valor = lerCentavos(r.valor);
+    if (!(valor > 0)) return erro("Informe o valor.");
+    const anexos = comprovantesDa(c);
+    if (anexos.carregando) return erro("Aguarde o carregamento da foto.");
+    const obs = r.obs.trim();
+    if (r.tipo === "repasse") {
+      const de = finConta(r.de), para = finConta(r.para);
+      if (de.id === para.id) return erro("Selecione caixas diferentes.");
+      const motivo = r.motivo.trim();
+      if (!motivo) return erro("Informe o motivo do repasse.");
+      if (de.exigeComprovante && !anexos.lista.length) return erro(`${de.nome} exige a foto do comprovante nas saídas.`);
+      await Fomito.api("POST", "/financeiro/repasses", { origem: de.id, destino: para.id, valor, forma: ehAdmin ? r.formaRep : "dinheiro", descricao: obs ? `${motivo} · ${obs}` : motivo, chave, anexos: anexos.lista });
+      toast(`Repasse de ${moedaC(valor)} registrado: ${finEsc(de.nome)} → ${finEsc(para.nome)}`, "check");
+      return;
+    }
+    const entrada = r.tipo === "entrada";
+    if (!r.categoria) return erro("Selecione a categoria.");
+    const conta = finConta(r.caixa);
+    if (!entrada && conta.exigeComprovante && !anexos.lista.length) return erro(`${conta.nome} exige a foto do comprovante nas saídas.`);
+    const dados = { caixa: conta.id, direcao: r.tipo, valor, categoria: Number(r.categoria), forma: r.forma || null, descricao: obs, chave, anexos: anexos.lista };
+    if (ehAdmin) dados.data = r.data || diaHoje();
+    await Fomito.api("POST", "/financeiro/movimentos", dados);
+    toast(`${entrada ? "Entrada" : "Saída"} de ${moedaC(valor)} registrada em ${finEsc(conta.nome)}`, "check");
+  }, {
+    largura: 520,
+    /* Caixa (ou origem do repasse) que pede comprovante: o campo vira obrigatório */
+    aoMudar: (c) => { guardar(c); marcarComprovanteObrigatorio(c, exigeComprovante()); },
+  });
+  camada.addEventListener("click", (e) => {
+    const motivo = e.target.closest("[data-motivo-repasse]");
+    if (motivo) { const campo = $("#nmMotivo", camada); campo.value = motivo.dataset.motivoRepasse; r.motivo = campo.value; return campo.focus(); }
+    const tipo = e.target.closest("[data-nm-tipo]");
+    if (!tipo || tipo.dataset.nmTipo === r.tipo) return;
+    guardar(camada);
+    if (r.tipo !== "repasse" && tipo.dataset.nmTipo !== "repasse") r.categoria = ""; // a categoria de entrada não serve para saída
+    r.tipo = tipo.dataset.nmTipo;
+    $$("[data-nm-tipo]", camada).forEach((b) => { b.classList.toggle("ativo", b === tipo); b.setAttribute("aria-selected", String(b === tipo)); });
+    $("[data-nm-corpo]", camada).innerHTML = corpo();
+    $("[data-nm-botao]", camada).textContent = textoBotao();
+    marcarComprovanteObrigatorio(camada, exigeComprovante());
+    $("#nmValor", camada)?.focus();
+  });
+  aberta(camada);
 }
 
 /* O período do dia aberto (de madrugada ainda é o da noite anterior; juntado, são dois dias) */
@@ -494,47 +597,16 @@ function verMovimentacoesDoCaixa(id) {
   clearTimeout(esperaBuscaMov);
   Object.assign(filtroMov(), { ...FILTRO_MOV_PADRAO, ...periodoDoDiaAberto(), caixas: id ? String(id) : "" });
   lembrarFiltroMov();
+  fin.atalho = !!id;
   fin.extrato = null;
   abrirSecao("movimentacoes");
 }
-/** Página Caixas → "+ Novo caixa": a mesma janela de Configurações › Caixa */
-async function novoCaixaPelaPagina() {
+/** Página Caixas → "+ Novo caixa" (id null) e "Editar" de uma linha: a mesma janela de Configurações › Caixa */
+async function editarCaixaPelaPagina(id) {
   await carregarBaseFin(true);
   if (!fin.contas) return toast(fin.erro || "Não foi possível carregar os caixas. Tente novamente.", "info");
-  janelaConta(null);
-}
-
-/** Passar dinheiro entre caixas (troco, sangria, depósito, maquininha que caiu no banco): sempre DE um caixa PARA outro */
-function janelaRepasse() {
-  const contas = finContas().filter((k) => k.ativo && !contaFechada(k));
-  if (contas.length < 2) return toast("São necessários dois caixas disponíveis para registrar um repasse.", "info");
-  const chave = crypto.randomUUID ? crypto.randomUUID() : `r${Date.now()}${Math.random()}`;
-  const op = (sel) => contas.map((k) => `<option value="${k.id}" ${k.id === sel ? "selected" : ""}>${finEsc(k.nome)} · ${moedaC(k.saldo)}</option>`).join("");
-  const cofre = contas.find((k) => k.papel === "cofre"), banco = contas.find((k) => k.papel === "banco");
-  janelaFin("Repasse entre caixas", `
-    <p class="suave pequeno">Transferência de valores entre caixas (ex.: troco do cofre para o caixa do motoboy, depósito no banco). Não é receita nem despesa: o valor sai de um caixa e entra no outro ao mesmo tempo.</p>
-    <div class="form-grade">
-      <div class="campo"><label for="repOrigem">De <span class="obrigatorio">*</span></label><select id="repOrigem" class="input">${op((cofre || contas[0]).id)}</select></div>
-      <div class="campo"><label for="repDestino">Para <span class="obrigatorio">*</span></label><select id="repDestino" class="input">${op((banco || contas[1]).id)}</select></div>
-    </div>
-    <div class="form-grade">
-      <div class="campo"><label for="repValor">Valor <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="repValor" class="input" inputmode="decimal" placeholder="0,00"></div></div>
-      <div class="campo"><label for="repForma">Forma do repasse</label><select id="repForma" class="input"><option value="dinheiro">Dinheiro</option><option value="credito">Cartão de crédito</option><option value="debito">Cartão de débito</option><option value="pix">Pix</option></select></div>
-    </div>
-    <div class="campo"><label for="repDesc">Descrição</label><input id="repDesc" class="input" maxlength="200" placeholder="Ex.: depósito no banco"></div>
-    ${campoComprovante((cofre || contas[0]).exigeComprovante)}
-    <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} Registrar repasse</button>`,
-  async (c, erro) => {
-    const valor = lerCentavos($("#repValor", c).value);
-    if (!(valor > 0)) return erro("Informe o valor.");
-    if ($("#repOrigem", c).value === $("#repDestino", c).value) return erro("Selecione caixas diferentes.");
-    const origem = finConta($("#repOrigem", c).value);
-    const anexos = comprovantesDa(c);
-    if (anexos.carregando) return erro("Aguarde o carregamento da foto.");
-    if (origem.exigeComprovante && !anexos.lista.length) return erro(`${origem.nome} exige a foto do comprovante nas saídas.`);
-    await Fomito.api("POST", "/financeiro/repasses", { origem: origem.id, destino: Number($("#repDestino", c).value), valor, forma: $("#repForma", c).value, descricao: $("#repDesc", c).value, chave, anexos: anexos.lista });
-    toast(`${moedaC(valor)} repassado de ${origem.nome} para ${finConta($("#repDestino", c).value)?.nome || "o outro caixa"}`, "check");
-  }, { aoMudar: (c, e) => { if (e.target.id === "repOrigem") marcarComprovanteObrigatorio(c, finConta(e.target.value)?.exigeComprovante); } });
+  if (id != null && !finConta(id)) return toast("Este caixa não foi encontrado. Atualize a página.", "info");
+  janelaConta(id);
 }
 
 /** Detalhe de um movimento, com o histórico e as ações (editar, cancelar) */
@@ -856,7 +928,7 @@ document.addEventListener("click", (e) => {
   const direcao = alvo("[data-direcao-mov]");
   if (direcao) return mudarFiltroMov({ direcao: direcao.dataset.direcaoMov });
   if (alvo("[data-limpar-mov]")) return mudarFiltroMov({ ...FILTRO_MOV_PADRAO });
-  if (alvo("[data-entrada-saida-mov]")) return janelaEntradaSaida(caixasDoFiltro().length === 1 ? caixasDoFiltro()[0] : null, { repasseCompleto: ehAdmin });
+  if (alvo("[data-nova-mov]")) return janelaNovaMov();
   /* Configurações › Caixa: a barra de abas de Configurações */
   const abaCfg = alvo("[data-aba]");
   if (abaCfg) return irAbaConfig(abaCfg.dataset.aba);
@@ -869,9 +941,9 @@ document.addEventListener("click", (e) => {
   if (editar) return janelaConta(Number(editar.dataset.editarConta));
   const extrato = alvo("[data-extrato-conta]");
   if (extrato) {
-    /* O mês atual (o chip "Mês atual" saiu da tela: vai como datas escolhidas, do dia 1 até hoje) */
-    Object.assign(filtroMov(), { ...FILTRO_MOV_PADRAO, caixas: extrato.dataset.extratoConta, periodo: "personalizado", de: `${diaHoje().slice(0, 8)}01`, ate: diaHoje() });
+    Object.assign(filtroMov(), { ...FILTRO_MOV_PADRAO, caixas: extrato.dataset.extratoConta, periodo: "mes" });
     lembrarFiltroMov();
+    fin.atalho = true;
     fin.extrato = null;
     return abrirSecao("movimentacoes");
   }

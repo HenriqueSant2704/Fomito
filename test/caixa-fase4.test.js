@@ -154,7 +154,7 @@ test('caixa novo · fase 4 (exportar, filtros e comprovantes)', { skip: pular },
 
   await t.test('CSV com "Ignorar repasses" escrito no cabeçalho e sem os repasses', async () => {
     const { conteudo } = await exportar.csv({ ...P, ignorarRepasses: '1' }, ADMIN);
-    assert.match(conteudo, /Movimentações entre caixas ocultas/);
+    assert.match(conteudo, /Repasses ocultos/);
     assert.ok(!conteudo.includes(';Repasse;'));
   });
 

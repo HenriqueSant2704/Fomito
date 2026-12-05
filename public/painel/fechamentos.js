@@ -96,8 +96,8 @@ function versoesFech(s) {
 function linhaSessaoFech(s) {
   const num = (rotulo, valor, classe = "") => `<div class="fech-num"><span>${rotulo}</span><b class="num ${classe}">${valor}</b></div>`;
   const bolsa = s.papel === "bolsa";
-  const depois = s.levouCofre ? `Após a contagem, ${moedaFech(s.levouCofre)} foram transferidos para ${escFech(s.levouPara || "o cofre")} e ${moedaFech(s.contado - s.levouCofre)} permaneceram no caixa.`
-    : s.passouGaveta ? `Após a contagem, ${moedaFech(s.passouGaveta)} foram transferidos para a gaveta e ${moedaFech(s.ficou ?? 0)} permaneceram na bolsa.` : "";
+  const depois = s.levouCofre ? `Após a contagem, ${moedaFech(s.levouCofre)} foram repassados para ${escFech(s.levouPara || "o cofre")} e ${moedaFech(s.contado - s.levouCofre)} permaneceram no caixa.`
+    : s.passouGaveta ? `Após a contagem, ${moedaFech(s.passouGaveta)} foram repassados para a gaveta e ${moedaFech(s.ficou ?? 0)} permaneceram na bolsa.` : "";
   const cartao = (s.credito || 0) + (s.debito || 0);
   const ex = s.cartao ? centFech(s.cartao.contado.credito) + centFech(s.cartao.contado.debito) : null;
   return `
@@ -119,7 +119,7 @@ function linhaSessaoFech(s) {
         ${num("Saldo esperado", moedaFech(s.esperado))}
         ${num("Contado", moedaFech(s.contado), "forte")}
       </div>
-      ${cartao || s.pix ? `<span class="pequeno suave">${icone("cartao", "ic--sm")} Cartão ${moedaFech(cartao)}${ex != null && cartao ? ` · extrato ${moedaFech(ex)} ${ex === cartao ? "(sem diferença)" : `(${textoDif(ex - cartao)})`}` : ""} · ${icone("pix", "ic--sm")} Pix ${moedaFech(s.pix)}${s.outrosPara ? ` · transferidos para ${escFech(s.outrosPara)}` : ""}</span>` : ""}
+      ${cartao || s.pix ? `<span class="pequeno suave">${icone("cartao", "ic--sm")} Cartão ${moedaFech(cartao)}${ex != null && cartao ? ` · extrato ${moedaFech(ex)} ${ex === cartao ? "(sem diferença)" : `(${textoDif(ex - cartao)})`}` : ""} · ${icone("pix", "ic--sm")} Pix ${moedaFech(s.pix)}${s.outrosPara ? ` · repassados para ${escFech(s.outrosPara)}` : ""}</span>` : ""}
       ${s.troco?.valor ? `<span class="pequeno fraco">Troco na abertura: ${moedaFech(s.troco.valor)} recebido de ${escFech(s.troco.deNome || "outro caixa")}</span>` : ""}
       ${s.motivo ? `<span class="pequeno suave">${icone("info", "ic--sm")} Motivo no fechamento: “${escFech(s.motivo)}”</span>` : ""}
       ${depois ? `<span class="pequeno fraco">${depois}</span>` : ""}
@@ -274,7 +274,7 @@ const FECH_MARCAS = [
   ["ajuste", "Com ajuste", "Ajuste da diferença (entrada ou saída) registrado após o fechamento"],
   ["revisado", "Revisado após o fechamento", "A diferença foi revisada pelo administrador após o fechamento"],
   ["obs", "Com observação", "O responsável pelo fechamento registrou uma observação ou motivo"],
-  ["levou", "Transferência no fechamento", "Após a contagem, houve transferência de dinheiro para outro caixa (ex.: o cofre)"],
+  ["levou", "Repasse no fechamento", "Após a contagem, houve repasse de dinheiro para outro caixa (ex.: o cofre)"],
   ["semMaquininha", "Cartão não conferido", "Houve pagamentos em cartão, mas o extrato da maquininha não foi conferido"],
   ["travado", "Mês travado", "O mês do fechamento já está travado"],
 ];
@@ -475,7 +475,7 @@ function linhaFech(a) {
   const restos = restosFech(a, onde);
   const falta = restos.some((d) => d < 0), sobra = restos.some((d) => d > 0);
   const mesmoDia = new Date(s.fechadaEm).toDateString() === new Date(s.abertaEm).toDateString();
-  const depois = [s.levouCofre ? `${moedaFech(s.levouCofre)} transferidos para ${escFech(s.levouPara || "o cofre")}` : "", s.outrosPara ? `cartão e Pix transferidos para ${escFech(s.outrosPara)}` : ""].filter(Boolean).join(" · ");
+  const depois = [s.levouCofre ? `${moedaFech(s.levouCofre)} repassados para ${escFech(s.levouPara || "o cofre")}` : "", s.outrosPara ? `cartão e Pix repassados para ${escFech(s.outrosPara)}` : ""].filter(Boolean).join(" · ");
   return `
     <tr class="linha-clicavel fechamento-linha ${falta ? "fech-linha--faltou" : sobra ? "fech-linha--sobrou" : ""}" ${s.turno ? `data-ver-dia="${s.turno}" title="Ver o dia deste fechamento"` : ""}>
       <td>
@@ -597,7 +597,7 @@ function baixarCsvFech() {
   const { lista } = resultadoFech();
   const num = (c) => ((Number(c) || 0) / 100).toFixed(2).replace(".", ",");
   const cel = (t) => { let s = String(t ?? ""); if (/^[=+\-@]/.test(s)) s = `'${s}`; return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const linhas = [["Dia", "Caixa", "Abertura", "Fechamento", "Vendas", "Valor de abertura", "Entradas", "Saídas", "Dinheiro esperado", "Dinheiro contado", "Dinheiro diferença", "Ajuste", "Resultado", "Cartão esperado", "Cartão extrato", "Cartão diferença", "Pix", "Transferido no fechamento", "Destino", "Fechado por", "Revisado", "Observação"]];
+  const linhas = [["Dia", "Caixa", "Abertura", "Fechamento", "Vendas", "Valor de abertura", "Entradas", "Saídas", "Dinheiro esperado", "Dinheiro contado", "Dinheiro diferença", "Ajuste", "Resultado", "Cartão esperado", "Cartão extrato", "Cartão diferença", "Pix", "Repasse no fechamento", "Destino", "Fechado por", "Revisado", "Observação"]];
   lista.forEach((a) => linhas.push([
     a.dia.split("-").reverse().join("/"), a.nome, new Date(a.s.abertaEm).toLocaleString("pt-BR"), new Date(a.s.fechadaEm).toLocaleString("pt-BR"),
     num(a.vendas), num(a.s.abriuCom), num(a.s.entrou), num(a.s.saiu), num(a.dinheiro.esperado), num(a.dinheiro.contado), num(a.dinheiro.dif), a.dinheiro.aj ? num(a.dinheiro.aj) : "",

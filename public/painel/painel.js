@@ -59,7 +59,7 @@ const titulos = {
   dashboard: ["Visão geral", ""],
   pedidos: ["Pedidos", "Acompanhe e avance os pedidos em tempo real."],
   frente: ["Frente de caixa", "Vendas no balcão: venda rápida e pedidos registrados na loja."],
-  caixa: ["Caixas", "Abra, acompanhe e feche cada caixa. O saldo se atualiza a cada venda."],
+  caixa: ["Caixas", ""], // sem subtítulo (conferência do dono): só o título e os botões
   movimentacoes: ["Movimentações", "Tudo o que entrou e saiu dos caixas, numa lista só."],
   fechamentos: ["Histórico de fechamentos", "Caixas já fechados: vendas, valores conferidos e diferenças. Filtre os fechamentos com diferença e toque em um dia para ver os detalhes."],
   relatorios: ["Relatórios", "Fluxo de caixa por categoria e por dia, saldo de cada caixa em uma data, sobras e faltas, formas de pagamento e descontos."],

@@ -654,6 +654,122 @@ Use um dia aberto com algumas vendas (mesa, entrega, retirada e venda rápida), 
 
 Os seis pontos da primeira entrega foram respondidos pelo dono (acima). Nenhum ponto novo ficou em aberto nesta etapa; falta a conferência no navegador.
 
+### Etapa 1 · ajustes da conferência do dono e Etapa 2 (janela única) ✅ (local, aguardando nova conferência)
+
+O dono conferiu a Etapa 1 no navegador (commit `44ef5d9`) e pediu os ajustes abaixo. A Etapa 2 (janela única de entrada, saída e repasse) entrou junto. **A contabilidade não muda:** a janela nova usa as rotas que já existiam, com as mesmas regras e permissões.
+
+#### Página Caixas
+
+- **Editar caixa:** cada linha ganhou "Editar" (só administrador), que abre a mesma janela de Configurações › Caixa.
+- **Saiu "Entrada ou saída" das linhas.** Ficam Movimentações, Editar e Abrir/Fechar caixa, alinhados à direita.
+- **Três grupos**, pelo tipo e pela sessão (não pelo nome, que o comerciante escolhe):
+  - **"Dinheiro · gavetas e bolsas":** dinheiro físico que abre e fecha, e as bolsas dos entregadores;
+  - **"Cofre":** dinheiro físico que não abre nem fecha (sempre aberto);
+  - **"Contas e maquininhas":** banco, maquininhas, apps e outros.
+- **Topo sem textos:** sem subtítulo e sem a faixa explicativa do dia. Ficam só os botões: "Unir ao dia de hoje" (dia de ontem aberto), "Abrir caixas" (há caixa fechado), "Histórico de fechamentos" e "+ Novo caixa". A explicação do dia fechado ou atrasado continua na faixa do topo do painel. A linha "Vendas do dia" passou para baixo da tabela.
+- **Rodapé com uma linha só, "Saldo total dos caixas"** (decisão do dono, depois da revisão): a soma do saldo **inteiro** de cada caixa que a pessoa vê (dinheiro, Pix, cartão e outros), inclusive contas e maquininhas. Sem subtotais por grupo. O atendente soma só os caixas dele. A coluna Saldo de cada linha continua igual (nas gavetas, o dinheiro em destaque e o cartão e o Pix pequenos embaixo); por isso o total é a soma do valor grande **mais** o cartão e o Pix das linhas pequenas.
+- **Linha organizada**, uma informação principal por coluna:
+  - **Caixa:** o nome em destaque e o tipo pequeno embaixo ("Dinheiro físico", "Cofre", "Maquininha / carteira digital"...);
+  - **Situação:** só a etiqueta ("Aberto desde 07:30", "Fechado", "Sempre aberto"); quem abriu aparece ao passar o mouse;
+  - **Resumo de hoje:** até duas linhas: "Abertura R$ 150,00" e "Entradas R$ 382,50 · Saídas R$ 120,00" (caixa aberto, só dinheiro); "Fechado hoje às 02:40 por Ana" e o resultado (caixa fechado); entradas e saídas do dia em todas as formas (sempre aberto);
+  - **Saldo:** o valor grande, com números tabulares, e embaixo, pequeno, cartão e Pix (gavetas e bolsas), "a receber" (maquininha) ou a divisão por forma (conta que guarda mais de uma).
+  - Saíram da linha os usuários, o que o caixa recebe, o troco recebido e a diferença da abertura (estão no cadastro e em Movimentações). O rótulo "Ficou no caixa" também saiu: a etiqueta "Fechado" já diz a situação.
+
+#### Repasse e "Nova movimentação" (Etapa 2)
+
+- **"Repasse" em todo lugar** que fala de passar dinheiro de um caixa para outro: "Ocultar repasses" (era "Ocultar movimentações entre caixas"), "Ignorar repasses" e "Repasses" em Relatórios, "Repasse agora" no fechamento do caixa, "repassados para" no histórico e no resumo, "Repasse no fechamento" (filtro e coluna do CSV de Fechamentos), "Repasses ocultos" no cabeçalho da exportação e as mensagens do servidor ("Abra o caixa para fazer o repasse.", "Escolha o caixa de destino do repasse.", "O repasse não pode ser maior que o saldo de …", "Escolha outro caixa como destino do repasse."). Os nomes internos de código e de banco não mudaram. A categoria do sistema "Repasse entre caixas" ficou como está, porque é um registro do banco.
+- **Um botão só: "Nova movimentação"** (em Movimentações), que abre uma janela única:
+  - no topo, o seletor **Entrada · Saída · Repasse**;
+  - Entrada ou Saída: caixa, valor, **categoria (o motivo)**, forma, data (só administrador), observação opcional e comprovante;
+  - Repasse: **De** e **Para**, valor, forma do repasse (só administrador; o atendente repassa dinheiro, como antes), **motivo** (com sugestões: Troco, Envio ao cofre, Depósito no banco, Acerto da bolsa), observação opcional e comprovante;
+  - no fim: **"Fica registrado quem fez, quando e o motivo."**
+  - O caixa já vem escolhido: o do filtro (quando é um só), senão o caixa aberto da pessoa.
+- **Rotas:** entrada e saída usam `POST /financeiro/movimentos`; repasse usa `POST /financeiro/repasses`, para os dois perfis (já era a mesma rota nas duas janelas antigas). A diferença por perfil continua na tela: só o administrador escolhe a data e a forma do repasse.
+- **Saíram** a janela provisória de três opções, "Registrar entrada", "Registrar saída", "Repassar dinheiro" e "Repasse entre caixas".
+
+#### Movimentações
+
+- **Períodos:** Hoje, Ontem, **Este mês** e **Período** (datas). Saiu "7 dias". Filtro salvo antigo: "Mês atual" vira "Este mês"; "7 dias", "Mês anterior" e outros viram Hoje. "Ver extrato" do cadastro abre Este mês.
+- **Padrão: todos os caixas.** Pelo menu, a página abre sempre com todos os caixas. O caixa só vem escolhido quando se chega por um atalho (Movimentações de uma linha de Caixas ou "Ver extrato" do cadastro). Os outros filtros continuam lembrados.
+- **Filtro Categoria ilegível, causa:** o painel troca todo `<select>` por uma caixa própria (`selecao.js`), que mostra as opções no formato "Nome · detalhe" com o detalhe em cinza, à direita. As opções eram "Saída · Aluguel": o tipo virava o nome e a categoria ia para o cinza, cortada pela largura. **Correção:** a opção agora é "Aluguel · saída" (a categoria em destaque, o tipo em cinza) e o campo ficou mais largo.
+- **Coluna Data:** a data em destaque ("sex. 05/12", o dia do caixa) e a hora pequena embaixo (ou "lançado 06/12 às 00:30", quando foi registrado em outro dia).
+
+#### Por arquivo
+
+- `public/painel/caixa.js`: página Caixas (grupos, colunas, subtotais, total, topo só com botões, Editar); saíram `janelaEntradaSaida`, `janelaPassar` e ajudantes sem uso; textos de repasse no abrir e no fechar.
+- `public/painel/financeiro.js`: `janelaNovaMov` (janela única) no lugar de `janelaLancarMov`, `lancarDespesaNaGaveta` e `janelaRepasse`; `editarCaixaPelaPagina`; períodos; caixa padrão; coluna Data; opções do filtro Categoria; textos de repasse.
+- `public/painel/painel.js`: Caixas sem subtítulo.
+- `public/painel/fechamentos.js` e `public/painel/relatorios.js`: textos de repasse.
+- `public/painel/painel.css`: lista de Caixas (tipo, resumo, saldo, subtotal, total, celular), janela nova, coluna Data e largura do filtro Categoria.
+- `src/caixa/exportar.js`: "Este mês" no cabeçalho de Movimentações (Relatórios continua com "Mês atual") e "Repasses ocultos".
+- `src/caixa/relatorios.js` e `src/caixa/relatorios-exportar.js`: "Repasses".
+- `src/caixa/repasses.js` e `src/caixa/ponte.js`: mensagens com "repasse".
+
+#### Testes
+
+- `test/etapa1-caixas.test.js` (+3): período "mes" (do dia 1 até hoje, "Este mês" no cabeçalho, o resto do cabeçalho igual); repasse para caixa fechado com a mensagem nova; repasse no fechamento com as três mensagens novas e nada mudando quando é recusado.
+- Ajustados: `test/caixa-fase4.test.js` ("Repasses ocultos") e `test/caixa-fase5.test.js` ("Repasses;Escondidos").
+- **Suíte completa: 191 de 191** (`node --env-file=.env --test --test-concurrency=1 test/*.test.js`, banco `fomito_teste`). `node --check` sem erro em `caixa.js`, `financeiro.js`, `painel.js`, `fechamentos.js` e `relatorios.js`. A janela "Nova movimentação" não passou pelo teste de fumaça (precisa de navegador): conferir no roteiro.
+
+#### Roteiro de conferência no navegador (para o dono)
+
+Atualize a página (F5). Use um dia aberto, com uma gaveta aberta, um cofre, uma maquininha e uma conta Pix.
+
+**Como administrador**
+
+1. **Caixas:** só o título "Caixas", sem subtítulo nem textos; no topo, os botões (Abrir caixas e Unir ao dia de hoje só quando cabem, Histórico de fechamentos e + Novo caixa).
+2. **Grupos:** "Dinheiro · gavetas e bolsas", "Cofre" e "Contas e maquininhas", sem subtotais.
+3. **Total:** a última linha mostra um valor só, "Saldo total dos caixas". Some de cabeça os valores grandes da coluna Saldo mais o cartão e o Pix das linhas pequenas das gavetas: dá o total. Entre como atendente: o total soma só os caixas dele.
+4. **Leitura da linha:** nome em destaque e o tipo embaixo; só a etiqueta na Situação; o resumo em até duas linhas; o saldo grande com cartão e Pix pequenos embaixo; os botões à direita.
+5. **Editar** numa linha abre o cadastro daquele caixa. Mude a observação, salve e veja a lista.
+6. **Movimentações** numa linha abre a lista só daquele caixa. Saia pelo menu e volte em Caixa › Movimentações: a lista abre com todos os caixas.
+7. **Movimentações › Período:** Hoje, Ontem, Este mês e Período (com as datas). Quem usava "7 dias" cai em Hoje.
+8. **Filtro Categoria** (em "Mais filtros"): as opções mostram o nome da categoria e, em cinza, "entrada" ou "saída". Dá para ler e buscar.
+9. **Coluna Data:** "sex. 05/12" em destaque e a hora pequena embaixo.
+10. **"Ocultar repasses"** esconde os repasses da lista e dos totais.
+11. **Nova movimentação › Saída:** caixa já escolhido, valor, categoria, forma, data, observação e comprovante. Registre: a linha aparece na lista e o saldo do caixa muda em Caixas.
+12. **Nova movimentação › Entrada:** a categoria muda para as de entrada.
+13. **Nova movimentação › Repasse:** De, Para, valor, forma do repasse, motivo (toque numa sugestão) e observação. Sem motivo, aparece "Informe o motivo do repasse.". Registre do cofre para a gaveta: as duas pontas aparecem na lista e o total dos caixas não muda.
+14. **Troque o tipo no meio:** o valor e a observação continuam preenchidos.
+15. **Fechar caixa:** o bloco opcional agora se chama "Repasse agora".
+16. **Relatórios:** "Ignorar repasses" e a linha "Repasses".
+
+**Como atendente**
+
+17. **Caixas:** sem "Editar" e sem "+ Novo caixa".
+18. **Nova movimentação › Repasse:** sem o campo "Forma do repasse" (vai em dinheiro, como antes); só os caixas liberados para o atendente.
+19. **Nova movimentação › Saída:** sem o campo Data (registra no dia, como antes).
+
+#### Pontos para o dono decidir
+
+1. **Cartão e Pix nas gavetas fora do total.** ✅ **Respondido:** "somar tudo e mostrar somente um valor total (considerando dinheiro, Pix, cartão)". Feito: ver o rodapé acima.
+2. **Comprovante no repasse do atendente.** A janela antiga do atendente ("Repassar dinheiro") não tinha o campo de comprovante; a nova mostra o campo para todos. O servidor já aceitava o comprovante do atendente e o exigia quando o caixa de origem pede comprovante. Antes, nesse caso, o atendente ficava sem como registrar. Confirmar.
+3. **Motivo obrigatório no repasse.** A janela nova exige o motivo, pela decisão de 05/12 ("sempre com motivo e registro de quem fez"). Antes, a descrição do repasse era opcional.
+4. **Caixa escolhido não fica lembrado.** Pela regra "padrão: todos os caixas", a escolha de caixa em Movimentações vale só até sair da página. Período, tipo, busca e os demais filtros continuam lembrados.
+
+#### Revisão independente (191 de 191, nada crítico nem alto)
+
+- **MÉDIO, corrigido:** na "Nova movimentação", trocar o tipo voltava a data escolhida, a forma e a forma do repasse ao padrão, sem aviso. Agora esses campos continuam como a pessoa deixou, como o valor e a observação.
+- **BAIXOS, corrigidos:**
+  - na saída e no repasse, a lista de caixas mostra o **dinheiro** de cada caixa ("R$ 120,00 em dinheiro"), como a antiga janela do atendente; nos caixas sem dinheiro físico (banco, maquininha) e na entrada, o saldo;
+  - os nomes de caixa nos avisos de "registrada" passaram pelo escape de HTML;
+  - Histórico de fechamentos: "cartão e Pix repassados para…" (faltava um "transferidos");
+  - Movimentações aberta pelo menu zera o filtro de caixa **antes** de desenhar a tela, sem piscar a lista do filtro antigo;
+  - clique duplo em "Nova movimentação" não abre duas janelas: o botão fica travado enquanto a janela carrega ou está aberta.
+- **Decisões do dono sobre os dois pendentes:**
+  - **Rótulo do total da página Caixas:** "somar tudo e mostrar somente um valor total (considerando dinheiro, Pix, cartão)". O rodapé ficou com a linha única "Saldo total dos caixas", soma de `k.saldo` (centavos) dos caixas que a pessoa vê; saíram os subtotais e as linhas "Em dinheiro" e "Em contas e a receber".
+  - **Repasse em Pix ou cartão vindo do atendente:** "Deixar como está". O servidor continua aceitando a forma Pix ou cartão no repasse do atendente (`repasses.js`); a tela dele continua mandando dinheiro. Nada mudou.
+- **Testes do total:** o teste do resumo visto pelo atendente confere que a soma do saldo dos caixas do resumo é igual à dos caixas ativos de cada perfil (atendente só os dele, administrador todos), em centavos inteiros.
+- **Testes:** suíte completa **191 de 191**; `node --check` sem erro nos JS do front tocados.
+
+**Roteiro extra no navegador:**
+
+1. Nova movimentação › Saída: escolha uma data passada e a forma Pix; troque para Repasse e escolha a forma "Cartão de débito"; volte para Saída: a data e o Pix continuam; volte para Repasse: o débito continua.
+2. Em Saída e em Repasse, a lista de caixas mostra "R$ … em dinheiro" nas gavetas, bolsas e cofre; em Entrada, o saldo.
+3. Dê dois cliques rápidos em "Nova movimentação": abre uma janela só. Feche e abra de novo: abre normalmente.
+4. Abra Movimentações de uma linha de Caixas, vá para outra página e volte pelo menu: a lista já aparece com todos os caixas, sem mostrar antes a do caixa anterior.
+5. **Caixas, rodapé:** uma linha só, "Saldo total dos caixas", sem subtotais. O valor é a soma de dinheiro, Pix e cartão de todos os caixas da lista (os valores grandes mais o cartão e o Pix pequenos das gavetas). Como atendente, soma só os caixas dele.
+
 ---
 
 ## Próximos lotes

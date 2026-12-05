@@ -17,6 +17,7 @@ test('etapa 1 · busca, períodos, resumo de hoje e exportação sem saldos', { 
   const categorias = require('../src/caixa/categorias');
   const ponte = require('../src/caixa/ponte');
   const exportar = require('../src/caixa/exportar');
+  const { repassarTela } = require('../src/caixa/repasses');
   const { dia, somarDias } = require('../src/caixa/dinheiro');
 
   const conta = async (papel) => (await contas.listar(ADMIN)).contas.find((k) => k.papel === papel);
@@ -155,6 +156,12 @@ test('etapa 1 · busca, períodos, resumo de hoje e exportação sem saldos', { 
     for (const k of r.caixas) assert.deepEqual(k.hoje, adm.caixas.find((x) => x.id === k.id).hoje, `${k.nome}: o mesmo "hoje" do administrador`);
     assert.equal(r.caixas.find((k) => k.id === gaveta.id).hoje.entradas, 800);
     assert.equal(r.ultimos, undefined, 'as últimas movimentações saíram do resumo');
+    /* Saldo total da página Caixas (decisão do dono): a soma do saldo inteiro dos caixas que a pessoa vê, em centavos */
+    const soma = (lista) => lista.reduce((t, k) => t + k.saldo, 0);
+    const ativos = (u) => contas.listar(u).then((l) => l.contas.filter((k) => k.ativo && k.papel !== 'historico'));
+    assert.equal(soma(r.caixas), soma(await ativos(ATENDENTE)), 'atendente: só os caixas dele');
+    assert.equal(soma(adm.caixas), soma(await ativos(ADMIN)), 'administrador: todos os caixas');
+    assert.ok(r.caixas.every((k) => Number.isSafeInteger(k.saldo)), 'centavos inteiros');
   });
 
   await t.test('Tipo › Corrigidos: só as vendas cujo pagamento foi corrigido', async () => {
@@ -195,6 +202,41 @@ test('etapa 1 · busca, períodos, resumo de hoje e exportação sem saldos', { 
     if (!dele.includes(cofre.id)) assert.equal(doAtendente.itens.length, 0, 'o cofre não é do atendente');
     /* Exportação com o filtro escrito no cabeçalho */
     assert.match((await exportar.csv({ periodo: 'hoje', marca: 'ajuste' }, ADMIN)).conteudo, /Só vendas com ajuste de valor/);
+    assert.deepEqual(await mov.conferir(), []);
+  });
+
+  /* ---------- Conferência do dono: "Este mês" e "Repasse" nas mensagens ---------- */
+
+  await t.test('período "mes" (Este mês): do dia 1 até hoje, e "Este mês" no cabeçalho da exportação', async () => {
+    const primeiro = `${hoje.slice(0, 8)}01`;
+    const e = await mov.listar({ periodo: 'mes', caixas: String(cofre.id) }, ADMIN);
+    assert.deepEqual([e.periodo.de, e.periodo.ate, e.periodo.nome], [primeiro, hoje, 'mes']);
+    assert.ok(e.itens.every((m) => m.data >= primeiro && m.data <= hoje));
+    const ids = e.itens.map((m) => m.id);
+    assert.equal(ids.includes(recente.id), recente.data >= primeiro, 'o lançamento de 3 dias atrás entra só se for deste mês');
+    assert.equal(ids.includes(antigo.id), antigo.data >= primeiro);
+    assert.ok(ids.includes(deHoje.id));
+    const { conteudo } = await exportar.csv({ periodo: 'mes', caixas: String(cofre.id) }, ADMIN);
+    assert.match(conteudo.slice(1).split('\r\n')[1], /\(Este mês\)/);
+    assert.match((await exportar.csv({ periodo: 'personalizado', de: hoje, ate: hoje }, ADMIN)).conteudo, /\(Datas escolhidas\)/, 'o resto do cabeçalho não muda');
+  });
+
+  await t.test('repasse para um caixa fechado: "Abra o caixa para fazer o repasse."', async () => {
+    const bolsa = await contas.salvar(null, { nome: 'Bolsa de teste', tipo: 'entregador', controlaSessao: true, atendente: true }, 'Dono');
+    await assert.rejects(() => repassarTela({ origem: cofre.id, destino: bolsa.id, valor: 1000 }, ADMIN),
+      (err) => { assert.equal(err.status, 409); assert.equal(err.message, 'Bolsa de teste está fechado. Abra o caixa para fazer o repasse.'); return true; });
+  });
+
+  await t.test('repasse no fechamento: mensagens com "repasse" e nada muda quando recusa', async () => {
+    const antes = (await contas.listar(ADMIN)).contas.find((k) => k.id === gaveta.id);
+    const falha = async (levar, texto) => assert.rejects(() => s.fecharUmCaixa({ caixa: gaveta.id, contado: 1, obs: 'Teste', levar }, 'Ana'),
+      (err) => { assert.equal(err.status, 400); assert.match(err.message, texto); return true; });
+    await falha({ valor: 0.5 }, /^Escolha o caixa de destino do repasse\.$/);
+    await falha({ destino: cofre.id, valor: 5 }, /^O repasse não pode ser maior que o saldo de Gaveta do balcão\.$/);
+    await falha({ destino: gaveta.id, valor: 0.5 }, /^Escolha outro caixa como destino do repasse\.$/);
+    const depois = (await contas.listar(ADMIN)).contas.find((k) => k.id === gaveta.id);
+    assert.ok(depois.sessaoAberta, 'a gaveta continua aberta');
+    assert.equal(depois.saldo, antes.saldo, 'o saldo não mudou');
     assert.deepEqual(await mov.conferir(), []);
   });
 });

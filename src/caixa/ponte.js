@@ -252,7 +252,7 @@ async function sessoesAbertas(c) {
 /** Confere o outro caixa de um repasse: ativo e, se abre e fecha, aberto */
 async function outroCaixa(c, id, conta, papel) {
   const k = await mov.travarCaixa(c, id);
-  if (k.id === conta.id) falhar(400, `Escolha outro caixa ${papel === 'origem' ? 'de onde sai o troco' : 'para onde vai o dinheiro'}.`);
+  if (k.id === conta.id) falhar(400, `Escolha outro caixa ${papel === 'origem' ? 'de onde sai o troco' : 'como destino do repasse'}.`);
   if (!k.ativo) falhar(409, `O caixa ${k.nome} está desativado.`);
   if (k.controla_sessao && !(await sessoes.aberta(c, k.id))) falhar(409, `${k.nome} está fechado. Abra ele antes${papel === 'origem' ? ' de tirar o troco dele' : ''}.`);
   return k;
@@ -295,8 +295,8 @@ async function fecharSessao(c, conta, { contado, motivo, por, extra = {}, levar 
     antesDeFechar: async (s) => {
       const feito = {};
       if (levar && levar.valor > 0) {
-        if (!levar.destino) falhar(400, 'Escolha para qual caixa vai o dinheiro.');
-        if (levar.valor > contado) falhar(400, `Não é possível retirar mais do que o saldo de ${conta.nome}.`);
+        if (!levar.destino) falhar(400, 'Escolha o caixa de destino do repasse.');
+        if (levar.valor > contado) falhar(400, `O repasse não pode ser maior que o saldo de ${conta.nome}.`);
         const para = await outroCaixa(c, levar.destino, conta, 'destino');
         await repassar(c, { origem: conta.id, destino: para.id, valor: levar.valor, data: s.dados.dia, descricao: `${conta.nome} → ${para.nome} no fechamento`, por }, { [conta.id]: conta, [para.id]: para });
         Object.assign(feito, { levouCofre: levar.valor, levouPara: para.id, levouParaNome: para.nome, ficou: contado - levar.valor });
