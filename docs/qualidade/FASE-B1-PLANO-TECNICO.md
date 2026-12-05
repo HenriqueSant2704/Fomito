@@ -76,6 +76,8 @@ Cada passo tem a suíte verde e commit próprio.
 
 ## Decisões pendentes do dono, com recomendação
 
+> **Respondidas em 05/12/2026.** As respostas estão em PLANO-CAIXA-E-CONFIGURACOES.md, seção 8. Mudam este plano: caixa de destino configurável com várias maquininhas e contas Pix (item 1), prazo configurável por forma (item 4), entrega com **taxa única** sem bairros (itens 5, 6 e 7, e a seção "Taxa de entrega por bairro"), sem pedido mínimo, e retirada do serviço sem motivo (item 11). Este plano técnico precisa ser revisto antes da etapa 5.
+
 1. **Caixa padrão da forma contra o caixa da pessoa:** recomendado que vença o caixa padrão da forma, quando estiver definido.
 2. **"Pago no app/online":** usar só em pedidos lançados pelo painel (apps de terceiros), com "PAGO - NÃO COBRAR". Não aparece no cardápio.
 3. **Taxa numa correção:** se a forma for a mesma, mantém a taxa da época da venda; se a forma mudar, usa a taxa atual da forma nova.

@@ -101,7 +101,7 @@ Cada fase segue o mesmo processo:
 | **Cliente na venda (aprovado 05/12/2026)** | **Opcional**. Busca por nome ou telefone; em branco, a venda sai como "Consumidor final". Convênio exige o cliente identificado |
 | **Entrada e saída de dinheiro (aprovado 05/12/2026)** | Janela única "Entrada ou saída de dinheiro", acessível pela Frente de caixa, por Caixas e por Movimentações, sempre com motivo e registro de quem fez. Quando o destino é outro caixa (ex.: cofre), as duas pontas são lançadas automaticamente |
 | **Mockup aprovado (05/12/2026)** | Versão 3 do mockup aprovada pelo dono: https://claude.ai/artifact/5TjMPxpvRZGakSv8uzYQYt (8 telas: Caixas, Movimentações, Frente de caixa com venda avulsa e contas para receber, janela de pagamento, janela de entrada ou saída, Relatórios e Configurações › Caixa) |
-| Em aberto | (1) itens que aparecem só na frente de caixa, e não no cardápio online; (2) senha do administrador para saída de dinheiro acima de um valor. Sugestões ainda não decididas |
+| Em aberto (respondido na seção 8) | (1) itens que aparecem só na frente de caixa; (2) senha do administrador para saída grande |
 
 ## 7. Ordem de implementação (aprovada em 05/12/2026)
 
@@ -112,7 +112,50 @@ Cada etapa é um lote próprio: testes automáticos, revisão independente quand
 | **1. Menu e páginas do caixa** | Grupo "Caixa" no menu com Frente de caixa, Caixas e Movimentações; página **Caixas** em lista (saldo, situação, abrir, fechar); página **Movimentações** com rodapé de entradas, saídas e consolidado; **Relatórios** como item próprio em Gestão; histórico de fechamentos acessível pela página Caixas; cadastro de caixas em Configurações › Caixa | Reaproveita as rotas e telas que já existem; muda a organização, não a contabilidade |
 | **2. Entrada ou saída de dinheiro** | Janela única com motivo, caixa de origem e, quando houver, caixa de destino (as duas pontas automáticas) | Junta o lançamento manual e o repasse entre caixas numa tela só |
 | **3. Frente de caixa v1** | Substitui a venda rápida. Aba "Nova venda" (busca no cardápio com sugestões filtradas, lista de itens, cliente opcional) e aba "Contas para receber" (mesas, comandas e pedidos, com a trava contra cobrança em dobro); janela de pagamento com várias formas e troco | Vende só os itens do cardápio |
-| **4. Permissão de desconto** | Permissão por usuário em Equipe; o campo de desconto ou acréscimo só aparece para quem a tem; o administrador sempre a tem; o motoboy continua sem | Altera `regras.conferirAjuste` (hoje só o administrador) |
-| **5. B1 · Formas de pagamento e taxas** | Configurações › Caixa › Formas de pagamento (por canal, taxa, prazo, caixa de destino), taxa de entrega por bairro e serviço da mesa | Depende das 11 decisões pendentes em FASE-B1-PLANO-TECNICO.md |
+| **4. Permissões configuráveis** | O comerciante define o que cada usuário (ou perfil) acessa: telas como Relatórios, Configurações e Movimentações, e a permissão de desconto ou acréscimo (o campo só aparece para quem a tem). O administrador tem tudo; o motoboy continua sem desconto | Altera `regras.conferirAjuste` (hoje só o administrador) |
+| **5. B1 · Formas de pagamento e taxas** | Configurações › Caixa › Formas de pagamento (por canal, taxa, prazo configurável, caixas de destino), taxa de entrega única e serviço da mesa | Decisões respondidas na seção 8; o plano técnico da B1 precisa ser revisto (entrega sem bairro, várias maquininhas) |
 | Próximo módulo | Cadastro de produtos, estoque e código de barras na frente de caixa | Fora deste plano |
 | Depois | B2, D, E e F; nota fiscal (NFC-e) não é prioridade | |
+
+## 8. Respostas do dono às pendências (05/12/2026)
+
+### Caixa, frente de caixa e permissões
+
+| Tema | Decisão |
+|---|---|
+| Itens só da frente de caixa | Todos os itens são cadastrados no **Cardápio**. Em cada item, o comerciante marca se ele está **disponível no cardápio online** ou **somente na frente de caixa**. O item "somente frente de caixa" **aparece também para o garçom** lançar na mesa; some só do cardápio online do cliente. Entra na Etapa 3 |
+| Senha para saída grande | **Não.** Saída de dinheiro só registra quem fez, quando e o motivo. Substitui a sugestão "em aberto" (2) da seção 6 |
+| Exportação de Movimentações | CSV e PDF **iguais à tela**: Entradas, Saídas e Consolidado, sem colunas de saldo. Entra na Etapa 1 |
+| Nome do garçom renomeado | Confirmado: nos dias com a contabilidade nova, os pagamentos mostram o **nome atual** |
+| Coluna "Saldo" da página Caixas | Para gavetas e bolsas: **dinheiro que deve estar na gaveta**; cartão e Pix em linha menor embaixo |
+| "Pagamentos do dia" (corrigir pagamento) | Sai da página do caixa e vai para **Movimentações**: corrigir pagamento vira ação ao abrir o lançamento da venda. A página Caixas fica só com os caixas |
+| O que o atendente acessa | **Configurável pelo comerciante.** As permissões de tela (Relatórios, Configurações, Movimentações etc.) e a de desconto ou acréscimo passam a ser definidas por ele. A Etapa 4 vira "Permissões configuráveis" |
+
+### Formas de pagamento e taxas (fase B1)
+
+| Tema | Decisão |
+|---|---|
+| Caixa de destino de cada forma | **Configurável pelo comerciante**, porque a loja pode ter várias maquininhas e várias contas Pix. Proposta de desenho (a confirmar no plano técnico da B1): cada maquininha ou conta Pix é um caixa; a forma lista em quais ela pode entrar; com mais de uma opção, o operador escolhe no momento do pagamento, já com a padrão marcada |
+| "Pago no app" | Só no painel, para pedidos de outros apps lançados pela loja. Cupom com "PAGO - NÃO COBRAR". Não aparece no cardápio online |
+| Taxa numa correção | Mesma forma: mantém a taxa da época da venda. Forma diferente: usa a taxa atual da forma nova |
+| Prazo de recebimento | **Configurável por forma**: o comerciante escolhe os dias e se são corridos ou úteis |
+| Taxa de entrega | **Primeira versão: taxa única para a cidade inteira**, com o valor configurado pelo comerciante. **Sem taxa por bairro e sem seleção de bairro** no cardápio online. Isso **substitui** as decisões de 02/12 sobre "taxa de entrega por bairro" e "bairro fora da lista" (ficam para uma versão futura) |
+| Pedido mínimo | **Sem pedido mínimo** |
+| Taxa de serviço da mesa | Cobrar, registrar por garçom e mostrar no relatório. O repasse aos garçons fica para depois |
+| Retirar a taxa de serviço | **Sem motivo obrigatório**: só registra quem retirou |
+| Desconto em conta com serviço | Calculado sobre o **total já com o serviço** |
+| Conferência da maquininha | Soma separada de **crédito e débito**; vales só como informação até a B2 |
+
+### Redação (pendências do lote 5)
+
+| Ponto | Decisão |
+|---|---|
+| Saudação | "Bem-vindo, {nome}!" (como está) |
+| Botão de pedido pronto | "Marcar pronto" |
+| Segmento de clientes | "Sumidos" (como está) |
+| Comer no local | **"Comer no local" no cliente e no painel** (alinhar o painel) |
+| Resultado do fechamento | Manter "Sem diferença" e "Conferido com ajuste" |
+| Cabeçalhos do CSV de Fechamentos | Manter os novos |
+| Verbo no caixa e no estoque | Padronizar para **"Registrar"** |
+| Máquina de cartão | "Maquininha" |
+| Emoji no WhatsApp | Manter no máximo um, no fim |

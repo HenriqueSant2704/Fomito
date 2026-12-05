@@ -333,6 +333,8 @@ Decisão do dono: tom **profissional e cordial**. As regras, o vocabulário e os
 
 ### Pontos de redação para o dono decidir
 
+> **Respondidos em 05/12/2026** (PLANO-CAIXA-E-CONFIGURACOES.md, seção 8): 1 "Bem-vindo"; 2 "Marcar pronto"; 3 "Sumidos"; 4 "Comer no local" nos dois; 5 manter; 6 "Registrar"; 7 manter os novos; 8 "Maquininha"; 9 manter um emoji no fim. Os itens 4 e 6 pedem ajuste de texto, a fazer num lote de redação.
+
 1. Saudação no masculino ("Bem-vindo, {nome}!") ou neutra ("Boas-vindas")?
 2. "Marcar pronto" ou "Concluir preparo"?
 3. "Sumidos" ou "Inativos", no segmento de clientes?
