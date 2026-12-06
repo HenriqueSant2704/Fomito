@@ -2245,8 +2245,17 @@ const renderizadores = {
 $("#logo").innerHTML = Fomito.logo(true);
 if (usuarioLogado) {
   $("#avatar").textContent = iniciais(usuarioLogado.nome);
-  $("#avatar").title = usuarioLogado.nome;
+  $("#avatar").title = `Minha conta: ${usuarioLogado.nome}`;
+  $("#avatar").setAttribute("aria-label", `Minha conta: ${usuarioLogado.nome}`);
 }
+/* Menu do usuário no avatar (computador e celular): senha, sair de todos os aparelhos, ajuda e sair.
+   O administrador tem também os atalhos para Equipe e Configurações. O "Sair" do menu lateral continua. */
+Fomito.conta.ligarMenu($("#avatar"), {
+  atalhos: ehAdmin ? [
+    { id: "equipe", rotulo: "Equipe", icone: "equipe", acao: () => abrirSecao("equipe") },
+    { id: "configuracoes", rotulo: "Configurações", icone: "ajustes", acao: () => abrirSecao("configuracoes") },
+  ] : [],
+});
 $("#btnSair").addEventListener("click", () => sessao.sair());
 atualizarMenuLoja();
 atualizarBotaoSom();

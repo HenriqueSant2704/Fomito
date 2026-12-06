@@ -12,6 +12,7 @@ const { estado } = require('./estado');
 const { turnoNovo, renomear: renomearVendasDoTurno } = require('./caixa/pagamentos');
 const { abrirSessao, fecharSessao, exigir, abrirSessaoCliente, fecharSessaoCliente } = require('./auth');
 const { falhar, texto, dispositivoDe, limitador, soDigitos } = require('./util');
+const VERSAO = require('../package.json').version;
 
 const r = express.Router();
 const ok = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).then((v) => { if (!res.headersSent) res.json(v ?? { ok: true }); }).catch(next);
@@ -68,6 +69,68 @@ r.post('/login', ok(async (req, res) => {
 }));
 r.post('/logout', ok((req, res) => { fecharSessao(res); }));
 
+/* ---------- Minha conta (qualquer pessoa da equipe, sobre a própria conta) ----------
+   Menu do usuário no painel, no garçom e no motoboy. Mexe SEMPRE na conta de quem está logado
+   (req.usuario.id): nada que venha no corpo do pedido escolhe outra pessoa. */
+const logado = exigir('admin', 'atendente', 'garcom', 'motoboy');
+/* Como no login: conta as tentativas (certas e erradas) por pessoa; 10 em 15 minutos */
+const limiteTrocaSenha = limitador(10, 15 * 60 * 1000);
+/* Erros SEGUIDOS da senha atual, por pessoa. No 5º, todas as sessões dela saem (a versão sobe) e ela precisa
+   passar pelo login, que tem limite próprio: quem roubou uma sessão não fica testando senhas por aqui.
+   Acertou a senha atual: o contador zera. Fica na memória (reinício do servidor também zera). */
+const errosSenhaAtual = new Map();
+const MAX_ERROS_SENHA_ATUAL = 5;
+r.post('/conta/senha', logado, ok(async (req, res) => {
+  const id = req.usuario.id;
+  limiteTrocaSenha(String(id));
+  const { atual, nova } = req.body || {};
+  if (typeof atual !== 'string' || !atual) falhar(400, 'Informe a senha atual.');
+  if (typeof nova !== 'string' || nova.length < 4) falhar(400, 'A nova senha precisa ter pelo menos 4 caracteres.');
+  /* O bcrypt só usa os primeiros 72 bytes: senha maior teria um pedaço ignorado sem a pessoa saber */
+  if (Buffer.byteLength(nova) > 72) falhar(400, 'A senha pode ter no máximo 72 caracteres.');
+  const r0 = await db.tx(async (c) => {
+    const { rows: [u] } = await c.query('SELECT id, senha_hash FROM usuarios WHERE id = $1 FOR UPDATE', [id]);
+    if (!u) falhar(401, 'Faça login para continuar.');
+    if (!(await bcrypt.compare(atual, u.senha_hash))) return { errada: true };
+    errosSenhaAtual.delete(id);
+    if (await bcrypt.compare(nova, u.senha_hash)) falhar(400, 'A nova senha precisa ser diferente da atual.');
+    /* Senha nova e versão nova: os outros aparelhos saem, inclusive um cookie sem marca (de antes da marca da senha) */
+    const { rows: [n] } = await c.query('UPDATE usuarios SET senha_hash = $2, sessao_versao = sessao_versao + 1 WHERE id = $1 RETURNING id, senha_hash, sessao_versao',
+      [u.id, await bcrypt.hash(nova, 10)]);
+    return { novo: n };
+  });
+  if (r0.errada) {
+    const erros = (errosSenhaAtual.get(id) || 0) + 1;
+    if (erros >= MAX_ERROS_SENHA_ATUAL) {
+      errosSenhaAtual.delete(id);
+      await db.query('UPDATE usuarios SET sessao_versao = sessao_versao + 1 WHERE id = $1', [id]);
+      fecharSessao(res);
+      falhar(401, 'Por segurança, entre novamente.');
+    }
+    errosSenhaAtual.set(id, erros);
+    /* 400 (e não 401): o 401 faz a tela voltar ao Portal, e aqui a pessoa só digitou a senha atual errada */
+    falhar(400, 'A senha atual não confere. Confira e tente novamente.');
+  }
+  /* A marca das sessões mudou: este aparelho ganha a marca nova e continua entrado */
+  abrirSessao(res, r0.novo);
+}));
+/* Sair de todos os aparelhos: a versão das sessões sobe e nenhuma sessão antiga vale mais, nem a deste aparelho */
+r.post('/conta/sair-de-todos', logado, ok(async (req, res) => {
+  await db.query('UPDATE usuarios SET sessao_versao = sessao_versao + 1 WHERE id = $1', [req.usuario.id]);
+  fecharSessao(res);
+}));
+/* Ajuda e suporte: contato do suporte (configuração da loja "suporte") e versão do sistema (package.json) */
+r.get('/conta/ajuda', logado, ok((req) => {
+  const sup = loja.obter().config.suporte || {};
+  const tel = soDigitos(sup.whatsapp);
+  /* O commit da publicação (o Render informa) só aparece para o administrador; os demais veem só a versão */
+  const commit = req.usuario.perfil === 'admin' ? String(process.env.RENDER_GIT_COMMIT || '').slice(0, 7) : '';
+  return {
+    versao: commit ? `${VERSAO} (${commit})` : VERSAO,
+    suporte: { nome: sup.nome || '', whatsapp: sup.whatsapp || '', link: tel.length >= 10 ? `https://wa.me/55${tel}` : '' },
+  };
+}));
+
 /* ---------- Equipe (só o administrador) ---------- */
 r.post('/usuarios', admin, ok(async (req) => {
   const n = texto(req.body.nome, 60);
@@ -106,7 +169,7 @@ r.put('/usuarios/:usuario', admin, ok(async (req, res) => {
       if (!adms[0].n) falhar(400, 'O sistema precisa de pelo menos um administrador.');
     }
     try {
-      await c.query('UPDATE usuarios SET nome = $2, usuario = $3, perfil = $4' + (senha ? ', senha_hash = $5' : '') + ' WHERE id = $1',
+      await c.query('UPDATE usuarios SET nome = $2, usuario = $3, perfil = $4' + (senha ? ', senha_hash = $5, sessao_versao = sessao_versao + 1' : '') + ' WHERE id = $1',
         [u.id, n, usuario, perfil, ...(senha ? [await bcrypt.hash(senha, 10)] : [])]);
     } catch (err) {
       if (err.code === '23505') falhar(409, 'Já existe alguém com esse usuário.');
@@ -153,10 +216,11 @@ r.put('/usuarios/:usuario', admin, ok(async (req, res) => {
           AND NOT EXISTS (SELECT 1 FROM caixa_contas x WHERE x.papel = 'bolsa' AND x.pessoa_tipo = $1 AND lower(x.pessoa) = lower($3))
           AND NOT EXISTS (SELECT 1 FROM caixa_contas y WHERE lower(y.nome) = lower('Bolsa · ' || $3))`, [u.perfil, u.nome, n]);
     }
-    /* Senha nova: todos os aparelhos dessa pessoa saem (a sessão leva a marca da senha).
+    /* Senha nova: todos os aparelhos dessa pessoa saem (a sessão leva a marca da senha e da versão, que também
+       sobe acima: assim um cookie sem marca, de antes da marca da senha, também deixa de valer).
        Se foi o próprio administrador, este aparelho continua entrado com a senha nova. */
     if (senha && u.id === req.usuario.id) {
-      const { rows: [novo] } = await c.query('SELECT id, senha_hash FROM usuarios WHERE id = $1', [u.id]);
+      const { rows: [novo] } = await c.query('SELECT id, senha_hash, sessao_versao FROM usuarios WHERE id = $1', [u.id]);
       abrirSessao(res, novo);
     }
   });

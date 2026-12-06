@@ -1317,3 +1317,155 @@ A revisão aprovou a parte principal e apontou os pontos abaixo, todos corrigido
 3. Busque "12": aparece o pedido #12, e não os pedidos com 12 no celular. Busque os 4 últimos números de um celular: o pedido aparece. Busque "Mesa 5": aparece a Mesa 05.
 4. No Safari, digite na busca e toque em "Limpar filtros": o campo fica vazio.
 5. Histórico: o cabeçalho mostra "contado de esperado" embaixo de Dinheiro e Cartão. Em "Travar mês", um toque duplo em "Travar" abre uma confirmação só.
+
+## Menu do usuário ✅ (local, branch `qualidade`; revisão independente feita e corrigida; 253/253 em 05/12; aguardando a conferência no navegador)
+
+Pedido do dono (05/12/2026): "o ícone do usuário na parte superior do sistema não é clicável; deveria ter as opções da conta, alterar senha etc.". Opções escolhidas por ele: **Alterar minha senha**, **Sair de todos os aparelhos**, **atalhos do administrador (Equipe e Configurações)** e **Ajuda e suporte (contato e versão)**. Suporte, por enquanto: WhatsApp do Miguel, (17) 99202-0369, guardado como configuração da loja (não fixo na tela).
+
+### O que mudou, por arquivo
+
+**`src/schema.sql`** (linha 19)
+- Coluna nova, não destrutiva: `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS sessao_versao int NOT NULL DEFAULT 0`. Ela sobe 1 cada vez que a pessoa usa "Sair de todos os aparelhos" e também a cada troca de senha (pela rota própria ou pela Equipe; ver "Revisão independente").
+
+**`src/auth.js`** (linhas 13–24, 57–72)
+- **Marca da sessão.** Antes, o cookie levava `v` = os 12 primeiros caracteres do SHA-256 do hash da senha (`marcaDaSenha`): trocou a senha, a marca mudava e todo aparelho com a marca antiga saía. Agora a marca é `marcaDaSessao(u)`:
+  - com `sessao_versao = 0`, é **exatamente a mesma marca de antes** (`marcaDaSenha(senha_hash)`). Na publicação, todo mundo está com 0, então **ninguém é deslogado por causa da coluna nova**;
+  - com `sessao_versao > 0`, é `marcaDaSenha(senha_hash + "|" + versão)`.
+- A marca muda, portanto, quando muda a senha **ou** a versão. `lerSessao` lê `sessao_versao` junto com a senha e compara. O cookie sem marca (de antes da marca da senha) continua aceito e ganha a marca atual, como já era.
+- `req.usuario` continua só com `id, nome, usuario, perfil` (sem o hash e sem a versão).
+
+**`src/rotas.js`**
+- `POST /api/conta/senha` (linha 83), para qualquer pessoa logada (admin, atendente, garçom e motoboy):
+  - mexe sempre na conta de quem está logado (`req.usuario.id`); nada no corpo do pedido escolhe outra pessoa;
+  - exige a senha atual correta (bcrypt). Errada: **400** "A senha atual não confere. Confira e tente novamente." (não 401, porque o 401 faz a tela voltar ao Portal);
+  - nova com pelo menos 4 caracteres (o mesmo mínimo da Equipe) e diferente da atual;
+  - grava com `bcrypt.hash(nova, 10)`, como o resto, e abre a sessão de novo neste aparelho com a marca nova. Os outros aparelhos saem; este continua (igual a quando o administrador troca a própria senha na Equipe);
+  - limite de tentativas, como no login: 10 a cada 15 minutos por pessoa (`limiteTrocaSenha`). Depois disso responde 429 "Limite de tentativas atingido…". Como a rota só serve a quem está logado, não há como descobrir por ela se um usuário existe.
+- `POST /api/conta/sair-de-todos` (linha 118): `sessao_versao = sessao_versao + 1` e apaga o cookie deste aparelho. Todos os aparelhos saem, inclusive este.
+- `GET /api/conta/ajuda` (linha 123): `{ versao, suporte: { nome, whatsapp, link } }`. A versão vem do `package.json` (hoje "1.0.0"). No Render, **só para o administrador**, vai junto o commit curto da publicação (`RENDER_GIT_COMMIT`), ex.: "1.0.0 (340c860)". O link é `https://wa.me/55` + os números do telefone.
+- `PUT /api/usuarios/:usuario` (linha 223): ao reabrir a sessão do próprio administrador depois de trocar a senha, lê também `sessao_versao`. Sem isso, quem já tinha usado "Sair de todos" seria deslogado ao trocar a própria senha pela Equipe.
+
+**`src/padrao/config.json`** (linha 123) e **`src/loja.js`** (linha 222)
+- Configuração nova da loja: `"suporte": { "nome": "Miguel", "whatsapp": "(17) 99202-0369" }`. Ela entra sozinha nas lojas que já existem (a configuração salva é juntada com o padrão ao ligar).
+- `salvarConfig` limpa os dois campos (até 60 e 30 caracteres). Em branco, volta ao padrão.
+- Não há campo na tela de Configurações para editar o suporte: para mudar, basta trocar o padrão no `config.json` (vale para todas as lojas que não gravaram outro valor). Se o dono quiser editar pela tela, é um campo a mais em Configurações.
+- O contato **não** vai para a configuração pública (`configPublica`): o cliente do cardápio não vê. Só a equipe logada recebe, pela rota `/conta/ajuda`.
+
+**`public/compartilhado/js/conta.js`** (novo, usado pelo painel, pelo garçom e pelo motoboy)
+- `ligarMenu(botao, { atalhos })` (linha 131): menu suspenso no botão, com:
+  - cabeçalho com as iniciais, o nome, o perfil e o usuário;
+  - Alterar minha senha e Sair de todos os aparelhos;
+  - os atalhos da tela, quando houver;
+  - Ajuda e suporte;
+  - Sair (em vermelho).
+- Acessibilidade:
+  - o botão tem `aria-haspopup="menu"`, `aria-expanded` e `aria-controls`;
+  - o menu tem `role="menu"` e os itens têm `role="menuitem"`;
+  - ao abrir, o foco vai para o primeiro item; setas, Home e End andam pelos itens;
+  - Esc fecha e devolve o foco ao botão. Tab também fecha;
+  - tocar fora fecha;
+  - a seta para baixo no botão abre o menu.
+- O menu é posicionado embaixo do botão, alinhado à direita, igual ao painel de avisos. Funciona com o avatar no cabeçalho (computador) e na barra do topo (celular). Fecha se a largura da janela mudar.
+- `alterarSenha` (linha 52): janela com Senha atual, Nova senha e Confirmar nova senha, cada uma com "Mostrar/Ocultar" (`aria-pressed`). Antes de enviar, a tela confere: senha atual em branco, nova com menos de 4 caracteres, confirmação diferente e nova igual à atual. O erro do servidor aparece dentro da janela (`role="alert"`) e a janela continua aberta. Se der certo, fecha e mostra o aviso "Senha alterada. Os outros aparelhos foram desconectados."
+- `sairDeTodos` (linha 100): pede confirmação ("Você sairá deste e de todos os outros aparelhos. …"). Confirmado, sai como no botão "Sair" (`sessao.sair`, mesmo destino).
+- `ajuda` (linha 110): janela com o contato do suporte, o botão "Falar com o suporte no WhatsApp" (abre `https://wa.me/5517992020369` em nova aba, `rel="noopener"`) e a versão do sistema.
+
+**`public/compartilhado/css/base.css`** (linhas 325–351)
+- `.campo-senha` saiu do `painel.css` e veio para cá, para o garçom e o motoboy usarem também. A regra é a mesma, e a Equipe continua igual.
+- Estilos novos: `.avatar--botao` (cursor, anel ao passar o mouse e com o menu aberto, contorno de foco), `.conta-menu*` e `.conta-suporte*`.
+
+**Painel** (`public/painel/index.html:73` e `108`; `public/painel/painel.js:2246–2261`)
+- O avatar virou `<button>` ("Minha conta: nome"). Para o administrador, o menu tem os atalhos **Equipe** e **Configurações**, que abrem as seções. O atendente não tem esses atalhos.
+- O botão **Sair** do menu lateral continua.
+
+**Garçom e motoboy**
+- Os dois entram pelo Portal com usuário e senha, e o menu compartilhado já servia sem ajuste. Por isso também ganharam o menu, sem os atalhos do administrador.
+- **Garçom** (`public/garcom/index.html:24` e `68`; `garcom.js:740` e `745`): o avatar do topo virou o botão do menu.
+- **Motoboy** (`public/motoboy/index.html:26` e `52`; `motoboy.js:500`): não tinha avatar. Entrou um botão "Minha conta" (ícone de pessoa) ao lado do Sair.
+- Nos dois, o botão Sair que já existia continua.
+
+**`test/conta.test.js`** (novo, 16 testes com banco: os 8 abaixo e os 8 da revisão independente). Ele confere:
+- as rotas pedem login;
+- senha atual errada responde 400, nova curta responde 400, nova igual à atual responde 400, e a senha não muda;
+- a troca certa: entra com a nova e não com a antiga; o outro aparelho sai, este continua, e o cookie antigo não vale mais;
+- "Sair de todos": derruba este e o outro aparelho, a versão vai a 1, o login novo funciona e a troca de senha depois disso mantém o aparelho;
+- o atendente não troca a senha de outra pessoa: com a senha do outro, recebe 400; com a própria senha e o outro no corpo, muda só a dele; a sessão do outro continua; o `PUT /usuarios` continua 403 para ele;
+- coluna nova: nasce com 0, e o cookie no formato antigo (marca = hash da senha) e o cookie sem marca continuam valendo. Depois de "Sair de todos", o antigo sai;
+- Ajuda: Miguel, "(17) 99202-0369", `https://wa.me/5517992020369` e a versão do `package.json`.
+
+**Verificação:**
+- `node --check` sem erro em `conta.js`, `painel.js`, `garcom.js`, `motoboy.js`, `rotas.js`, `auth.js` e `loja.js`;
+- suíte completa (`node --env-file=.env --test --test-concurrency=1 test/*.test.js`): **253 de 253** (237 de antes e os 16 novos), com `linguagem` passando.
+
+**Publicação:** a coluna é criada sozinha ao ligar o servidor (`schema.sql` roda a cada início). Ela não apaga nem muda nada que já existe, e ninguém sai por causa dela.
+
+### Roteiro de conferência no navegador
+
+1. **Painel, administrador (computador):**
+   - clique no avatar do topo à direita. Abre o menu com o seu nome, "Administrador · usuário", Alterar minha senha, Sair de todos os aparelhos, Equipe, Configurações, Ajuda e suporte e Sair;
+   - clique fora do menu e ele fecha. Abra de novo e tecle Esc: ele fecha e o foco volta ao avatar;
+   - pelo teclado: Tab até o avatar, Enter abre, setas andam pelos itens, Enter escolhe;
+   - Equipe e Configurações abrem as seções.
+2. **Alterar minha senha:**
+   - deixe a senha atual em branco e envie. Aparece "Informe a senha atual.";
+   - digite uma nova com 3 caracteres e envie. Aparece o aviso do mínimo de 4;
+   - digite uma confirmação diferente da nova. Aparece o aviso de que a confirmação não confere;
+   - digite uma senha atual errada. Aparece "A senha atual não confere…", e a janela continua aberta, sem voltar ao Portal;
+   - "Mostrar" mostra a senha e o botão passa a dizer "Ocultar";
+   - preencha certo. A janela fecha e aparece o aviso "Senha alterada. Os outros aparelhos foram desconectados.";
+   - com outro navegador (ou janela anônima) logado com o mesmo usuário antes da troca: em alguns segundos ele volta ao Portal. Este navegador continua no painel;
+   - saia e entre com a senha nova; a antiga não entra.
+3. **Sair de todos os aparelhos:** aparece a confirmação "Você sairá deste e de todos os outros aparelhos…". Em "Voltar", nada acontece. Ao confirmar, este navegador sai como no botão "Sair", e o outro navegador logado com o mesmo usuário volta ao Portal em alguns segundos. Entre de novo normalmente.
+4. **Ajuda e suporte:** a janela mostra "Miguel · (17) 99202-0369", o botão "Falar com o suporte no WhatsApp" (abre `wa.me/5517992020369` em nova aba) e "Versão do sistema: 1.0.0".
+5. **Atendente:** o menu não tem Equipe nem Configurações. O resto é igual.
+6. **Celular (painel ≤ 1024 px):** o avatar fica na barra do topo. Tocar abre o menu logo embaixo dele, dentro da tela, e tocar fora fecha.
+7. **Garçom:** tocar no avatar do topo abre o mesmo menu, sem os atalhos. Alterar a senha e Ajuda funcionam, e o botão Sair ao lado continua.
+8. **Motoboy:** o botão "Minha conta" (ícone de pessoa) ao lado do Sair abre o mesmo menu.
+9. **Sessões que já existiam:** quem já estava logado antes de atualizar o servidor continua logado depois (a coluna nova começa em 0).
+
+### Revisão independente ✅ (05/12; correções feitas)
+
+A revisão de segurança não achou nada grave. Ela comprovou um defeito (S1) e apontou uma corrida provável (F1). Os cenários do teste temporário do revisor viraram testes do repositório (`test/conta.test.js`).
+
+**Defeitos**
+
+1. **S1. O cookie sem marca sobrevivia a "Sair de todos" e à troca de senha.** Um cookie de antes da marca da senha (sem `v`) era sempre aceito e ainda ganhava um cookie novo, já com a marca atual. Correção sem deslogar ninguém na publicação:
+   - `lerSessao` (`auth.js:61`) recusa o cookie sem marca quando `sessao_versao > 0`. Com a versão 0 (todo mundo na publicação), ele continua valendo e ganhando a marca, como antes;
+   - toda troca de senha também sobe a versão: `POST /conta/senha` (`rotas.js:98`) e `PUT /usuarios` com senha (`rotas.js:172`). A sessão de quem trocou continua, com a marca nova (`abrirSessao` lê a versão nova; `rotas.js:223` no PUT);
+   - testes: antes de qualquer troca, o cookie sem marca vale como hoje. Depois de "Sair de todos", da troca pela rota própria e da troca pelo `PUT /usuarios` (do funcionário e do próprio administrador), ele responde 401 **sem Set-Cookie**.
+2. **F1. Uma resposta atrasada apagava o cookie novo.** Com a marca divergente, `lerSessao` mandava apagar o cookie. Se um pedido feito com o cookie velho (por exemplo, a atualização de 3 em 3 segundos) fosse respondido depois da resposta da troca de senha, o navegador perdia o cookie novo. Agora, com a marca velha, a chamada só vale como sem login (`req.usuario = null`, e a rota responde 401 como já fazia), **sem apagar o cookie** (`auth.js:61-67`). O cookie só é apagado quando a pessoa foi removida da equipe (`auth.js:60`), quando o token é inválido ou vencido, e em "Sair"/"Sair de todos". Teste: depois da troca, um pedido com o cookie antigo recebe 401 sem Set-Cookie, e o cookie novo continua valendo.
+3. **Volta ao Portal quando a sessão cai com a tela aberta** (`public/compartilhado/js/api.js:125-151`). Ao conferir o `api.js`, apareceu um ponto: o 401 só leva ao Portal se `Fomito.estado.sessao` ainda existir. Só que a atualização de 3 s (`GET /estado`) responde 200 com `sessao: null`, e isso zerava a sessão na tela; depois, nenhum 401 levava ao Portal. Isso já acontecia antes deste lote. Correção: no painel, no garçom e no motoboy, quando a sessão some na atualização, a tela confere de novo 1,5 s depois. Se continuar sem sessão, volta ao Portal. Se a sessão voltou (era a resposta atrasada da corrida F1), segue normal. Assim fica verdadeiro o passo do roteiro "o outro navegador volta ao Portal em alguns segundos".
+
+**Sugestões feitas**
+
+4. **Foco do erro** (`conta.js:94`): `/senha atual/i` no lugar de `/atual/i`. Com "A nova senha precisa ser diferente da atual", o foco não vai mais para "Senha atual".
+5. **Tipos e tamanho** (`rotas.js:86-90`): `atual` e `nova` precisam ser texto (`typeof === 'string'`). Número, lista ou objeto dão 400, nunca 500. A nova pode ter no máximo 72 bytes (`Buffer.byteLength`, o limite do bcrypt), com a mensagem "A senha pode ter no máximo 72 caracteres." A senha atual não tem esse limite, para não travar quem já tem uma senha longa. Na tela, os três campos passaram de `maxlength="60"` para `72` (`conta.js:51`).
+6. **Força bruta com sessão roubada** (`rotas.js:78-82` e `102-112`): a rota conta, por pessoa, os erros **seguidos** da senha atual. No 5º, a versão das sessões sobe (todas as sessões da pessoa saem), o cookie deste aparelho é apagado e a resposta é **401 "Por segurança, entre novamente."**. A pessoa precisa passar pelo login, que tem limite próprio. Acertar a senha atual zera a conta. O contador fica na memória do servidor, então reiniciar também zera. O limite de 10 tentativas em 15 minutos continua. Na tela, o erro aparece na janela e, 1,2 s depois, o `api.js` leva ao Portal (é um 401 com a sessão ainda na tela).
+7. **Commit só para o administrador** (`rotas.js:127`): os demais veem só a versão (ex.: "1.0.0").
+8. **Acessibilidade:**
+   - `role="none"` no cabeçalho `.conta-menu__topo` (`conta.js:180`);
+   - `aria-controls` só existe enquanto o menu está aberto: entra em `abrir` (`conta.js:197`) e sai em `fechar` (`conta.js:158`);
+   - o Tab fica preso dentro da janela: `Fomito.prenderFoco` (`utils.js:78-93`) vale em `Fomito.dialogo`/`Fomito.confirmar` (`utils.js:130`, em todas as telas) e na `janela()` do `conta.js` (`conta.js:35`). Tab no último elemento volta ao primeiro, e Shift+Tab faz o caminho inverso. Com uma janela por cima de outra, só a de cima prende o foco.
+9. **"Sair de todos" sai como o "Sair"** (`conta.js:109`): chama `Fomito.sessao.sair()`, o mesmo destino do botão Sair.
+
+**Achados que não mudaram nada:** duas trocas ao mesmo tempo da mesma pessoa — só uma vence. A outra recebe 400 (a senha atual já mudou) ou 401 (a sessão dela caiu com a troca da primeira). Ficou como teste. O limite de 10 tentativas vale só para quem tentou: as outras pessoas e o login seguem normais.
+
+**Testes novos (8):**
+- S1: depois de "Sair de todos";
+- S1: depois da troca pela rota própria;
+- S1: depois da troca pelo `PUT /usuarios`;
+- F1: o cookie antigo é recusado sem apagar;
+- duas trocas ao mesmo tempo;
+- 5 erros seguidos e a conta que zera ao acertar;
+- tipos e 72 caracteres (72 passam; 73, 37 letras acentuadas e 5000 não);
+- commit só para o administrador.
+
+**Verificação:**
+- `node --check` sem erro em `auth.js`, `rotas.js`, `loja.js`, `conta.js`, `utils.js`, `api.js`, `painel.js`, `garcom.js`, `motoboy.js` e `test/conta.test.js`;
+- suíte completa: **253 de 253**.
+
+**Roteiro (acréscimos):**
+1. Na janela "Alterar minha senha", erre a senha atual 5 vezes seguidas: na 5ª aparece "Por segurança, entre novamente." e a tela vai para o Portal. O outro aparelho logado também sai. Entre de novo com a senha de sempre (ela não mudou).
+2. Erre a senha atual 4 vezes, acerte uma vez (por exemplo, com a nova igual à atual) e erre de novo: a contagem recomeçou.
+3. Na janela, com o foco no último botão, Tab volta ao primeiro campo; Shift+Tab no primeiro vai ao último. O mesmo vale na confirmação de "Sair de todos os aparelhos".
+4. Ajuda e suporte: como garçom ou atendente, aparece só a versão; como administrador no Render, aparece a versão com o commit.

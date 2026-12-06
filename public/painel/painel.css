@@ -726,9 +726,6 @@ button.tag { cursor: pointer; }
 
 /* ---------- Equipe: editar acesso ---------- */
 .membro__acoes { display: flex; gap: 6px; flex: none; }
-.campo-senha { position: relative; }
-.campo-senha .input { padding-right: 84px; }
-.campo-senha .link { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); }
 @media (max-width: 520px) { .membro { flex-wrap: wrap; } .membro__info { flex: 1; min-width: 0; } }
 
 

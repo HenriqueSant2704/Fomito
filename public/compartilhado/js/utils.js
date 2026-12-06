@@ -76,6 +76,22 @@ Fomito.foto = (produto, tamanho = 56) =>
 Fomito.totalItens = (itens) =>
   itens.reduce((soma, item) => soma + Fomito.precoBase(Fomito.produto(item.id), item.tam) * item.qtd, 0);
 
+/* Tab e Shift+Tab ficam dentro da janela aberta (do último campo volta ao primeiro e vice-versa).
+   Com uma janela por cima de outra, só a de cima prende o foco. */
+Fomito.prenderFoco = (e, raiz) => {
+  if (e.key !== "Tab") return;
+  const camadas = document.querySelectorAll(".sobreposicao");
+  if (camadas.length && !camadas[camadas.length - 1].contains(raiz)) return;
+  const focaveis = [...raiz.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+    .filter((el) => el.offsetParent !== null || el === document.activeElement);
+  if (!focaveis.length) return;
+  const primeiro = focaveis[0];
+  const ultimo = focaveis.at(-1);
+  if (!raiz.contains(document.activeElement)) { e.preventDefault(); primeiro.focus(); }
+  else if (e.shiftKey && document.activeElement === primeiro) { e.preventDefault(); ultimo.focus(); }
+  else if (!e.shiftKey && document.activeElement === ultimo) { e.preventDefault(); primeiro.focus(); }
+};
+
 /* ---------- Janelas no estilo do sistema (no lugar de prompt, alert e confirm) ----------
    Fomito.dialogo({ titulo, texto, topo, campos: [{ id, rotulo, valor, tipo, placeholder, obrigatorio, ajuda }],
                     confirmar, cancelar, perigo, aoDigitar(valores, camada), foco }, aoAbrir(camada))
@@ -111,7 +127,7 @@ Fomito.dialogo = ({ titulo, texto = "", topo = "", campos = [], confirmar = "Con
     const form = camada.querySelector("form");
     const valores = () => Object.fromEntries(campos.map((c) => [c.id, form.querySelector(`[data-campo-dialogo="${c.id}"]`).value.trim()]));
     const fechar = (resultado) => { document.removeEventListener("keydown", tecla, true); camada.remove(); resolver(resultado); };
-    const tecla = (e) => { if (e.key === "Escape") { e.stopPropagation(); fechar(null); } };
+    const tecla = (e) => { if (e.key === "Escape") { e.stopPropagation(); fechar(null); } else Fomito.prenderFoco(e, camada); };
     document.addEventListener("keydown", tecla, true);
     camada.addEventListener("click", (e) => { if (e.target === camada || e.target.closest("[data-cancelar]")) fechar(null); });
     form.addEventListener("input", () => { form.querySelector(".form-erro").hidden = true; aoDigitar?.(valores(), camada); });

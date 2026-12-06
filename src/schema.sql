@@ -14,6 +14,9 @@ CREATE TABLE IF NOT EXISTS usuarios (
 -- Perfis: admin (dono), atendente (balcão/expedição), garcom e motoboy
 ALTER TABLE usuarios DROP CONSTRAINT IF EXISTS usuarios_perfil_check;
 ALTER TABLE usuarios ADD CONSTRAINT usuarios_perfil_check CHECK (perfil IN ('admin', 'atendente', 'garcom', 'motoboy'));
+-- Versão das sessões da pessoa: sobe quando ela usa "Sair de todos os aparelhos" (todo aparelho logado sai).
+-- Começa em 0 e, com 0, a marca da sessão é a mesma de antes desta coluna: ninguém sai na publicação (src/auth.js).
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS sessao_versao int NOT NULL DEFAULT 0;
 
 -- Uma linha só: configurações (marca, WhatsApp, impressão, som) e o cardápio.
 -- "versao" sobe a cada mudança, para as telas baixarem de novo só quando muda.

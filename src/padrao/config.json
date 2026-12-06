@@ -119,5 +119,9 @@
   },
   "caixa": {
     "atendenteAjusta": false
+  },
+  "suporte": {
+    "nome": "Miguel",
+    "whatsapp": "(17) 99202-0369"
   }
 }
