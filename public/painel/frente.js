@@ -468,7 +468,7 @@ async function frEnviarVenda(corpo) {
   }
   if (feito?.num) { v.pendente = null; return feito; }
   v.pendente = { corpo };
-  throw Object.assign(new Error("Sem resposta do servidor. A venda pode ter sido registrada: toque em Confirmar a venda para confirmar a mesma venda (ela não será cobrada duas vezes)."), { rede: true });
+  throw Object.assign(new Error("Sem resposta do servidor. A venda pode ter sido registrada: toque em Confirmar a venda. Ela não será cobrada duas vezes."), { rede: true });
 }
 
 /* Venda concluída: comprovante (se marcado), aviso, venda limpa e, para celular sem cadastro, a pergunta "Cadastrar este cliente?"
