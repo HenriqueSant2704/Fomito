@@ -179,7 +179,11 @@ function desenharRelatorios() {
     <nav class="abas">${relAbas().map(([id, ic, nome]) => `<button class="aba ${f.aba === id ? "ativo" : ""}" data-aba-rel="${id}">${icone(ic, "ic--sm")}${nome}</button>`).join("")}</nav>
     ${f.aba === "clientes" ? "" : filtrosRel()}
     ${corpo}`;
-  if (r && r.tipo === "diario" && f.aba === "diario") ligarGraficoRel(secao.querySelector(".rel-grafico"), r.dias);
+  if (r && r.tipo === "diario" && f.aba === "diario") {
+    /* Tela larga: o desenho acompanha a largura do cartão (as letras não esticam) */
+    if (larguraDoDesenho(GRAF_REL, secao.querySelector(".rel-grafico"), 300)) return desenharRelatorios();
+    ligarGraficoRel(secao.querySelector(".rel-grafico"), r.dias);
+  }
 }
 
 /* ---------- Clientes: os 5 que mais gastam, mais pedem ou são mais frequentes ----------

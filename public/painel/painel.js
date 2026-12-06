@@ -283,6 +283,26 @@ const PERIODOS_GRAFICO = {
 };
 let periodoGrafico = (() => { try { return PERIODOS_GRAFICO[localStorage.getItem("fomito.periodoGrafico")] ? localStorage.getItem("fomito.periodoGrafico") : "semana"; } catch { return "semana"; } })();
 const GRAF = { L: 640, A: 210, m: { e: 48, d: 14, t: 16, b: 28 } };
+/* O SVG estica na largura (preserveAspectRatio="none"). Para as letras e a linha não ficarem esticadas em telas
+   largas, a largura do desenho (L) segue a do lugar onde ele aparece, na mesma proporção da altura.
+   Devolve true quando L mudou (quem chamou desenha de novo). */
+function larguraDoDesenho(g, el, alturaPx) {
+  const w = el ? el.clientWidth : 0;
+  if (!w) return false;
+  const novo = Math.max(320, Math.round((w * g.A) / alturaPx));
+  if (Math.abs(novo - g.L) < 4) return false;
+  g.L = novo;
+  return true;
+}
+/* Mudou o tamanho da janela (ou girou a TV/monitor): redesenha os gráficos visíveis */
+let esperaGraficos = null;
+window.addEventListener("resize", () => {
+  clearTimeout(esperaGraficos);
+  esperaGraficos = setTimeout(() => {
+    if (document.querySelector("#cardGrafico .grafico") && !document.querySelector('[data-secao="dashboard"].secao')?.hidden) renderGrafico();
+    if (typeof desenharRelatorios === "function" && document.querySelector(".rel-grafico")) desenharRelatorios();
+  }, 200);
+});
 
 /* Topo do eixo arredondado para um número "bonito" (100, 250, 500, 1 mil, 2,5 mil...) */
 function topoDoEixo(maior) {
@@ -378,6 +398,8 @@ function renderGrafico() {
       </div>
     </div>
     <div class="grafico">${graficoLinha(pontos)}</div>`;
+  /* Tela larga (TV, monitor grande): o desenho acompanha a largura do cartão, sem esticar as letras */
+  if (larguraDoDesenho(GRAF, alvo.querySelector(".grafico"), 230)) return renderGrafico();
   ligarDicaGrafico(alvo.querySelector(".grafico"), pontos);
   alvo.querySelectorAll("[data-periodo]").forEach((b) => b.addEventListener("click", () => {
     periodoGrafico = b.dataset.periodo;
