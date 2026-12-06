@@ -323,3 +323,33 @@ Roteiro: `ROTEIRO-CAIXA-ZERADO.md`. Respostas do dono:
 | Serviço da mesa como venda | **Conta como venda** (Total de vendas, Visão geral e ticket médio incluem o serviço) |
 | Acréscimo numa conta com serviço | **O acréscimo é da loja**: o serviço fica no valor cheio; o desconto continua reduzindo o serviço proporcionalmente (seção 14) |
 | 31/12 no prazo em dias úteis | **Não conta** como dia útil (tratado como feriado bancário) |
+
+## 25. Respostas do dono (07/12/2026, pendências e segurança)
+
+Respostas à lista `PENDENCIAS-DO-DONO.md` (o número entre parênteses é o item da lista).
+
+| Tema | Decisão |
+|---|---|
+| Cadastro de cliente (24) | **Exigir o código de 6 números pelo WhatsApp** para criar a conta; "Meus pedidos" mostra só o que foi feito depois de criar a conta |
+| QR e palavra-chave da mesa (25) | **Backlog** (próxima onda) |
+| Senha mínima da equipe (16) | **Backlog**; a trava de login por erros já entrou no lote de segurança |
+| Formas de pagamento, modo da taxa e "Formas que entram aqui" (5) | **Só o administrador**; taxa fixa máxima R$ 10 por venda |
+| Tirar item já servido da mesa (1) | **Exige "Cancelar pedidos e mesas"**; item ainda não servido continua livre |
+| Gerente com Cardápio (2) | **Mantém** |
+| Correção de pagamento com desconto maior dado pelo administrador (3) | **Quem tem limite pode corrigir até o seu limite a mais sobre o que já foi autorizado** |
+| Edição de pedido com desconto em R$ do administrador (4) | **Travar**: se o desconto passar do limite de quem edita, a edição pede para ajustar o desconto antes |
+| Perfil com desconto e limite em branco (7) | **Exigir o número** para salvar; sem limite = 100 |
+| "Já foi pago" reenviado (6) | **Mantém** (devolve o já registrado e avisa o caixa) |
+| "Pago no app" em pedido antigo (8) | **Mantém** |
+| Repasse (10) | **Motivo opcional** no repasse (entrada e saída continuam com motivo); comprovante para todos |
+| Caixa em Movimentações (11) | **Lembrar** o caixa escolhido, como os outros filtros |
+| Tela Caixas e Histórico (12) | **Chips do filtro Resultado numa linha só** no notebook de 1280 px; o resto fica como está |
+| Correção de valor no relatório de descontos (13) | **Entra** no total de "Descontos e acréscimos" |
+| Item servido pelo caixa e estoque (14) | Segunda versão, junto com o estoque |
+| Mensagem automática a clientes sumidos (19) | **Backlog** (próximas ondas); na publicação fica **desligada** |
+| Suporte no primeiro dia (20) | **Miguel**, no horário da loja |
+| Sugestões do ensaio do caixa zerado (22) | **Aplicar as três** antes do ensaio final |
+| NFC-e (18) | **Continua como hoje, fora do Fomito**; nota fiscal no Fomito vai para o backlog |
+| Primeira configuração (9) | **O dono cadastra sozinho depois**; a publicação sai neutra (taxas 0, serviço desligado, todos no perfil Atendente) |
+| Sugestões de nomes do cardápio (23) | **Não aplicar**; o dono muda pelo painel se quiser |
+| Janela da publicação (15) | **Em aberto** |
