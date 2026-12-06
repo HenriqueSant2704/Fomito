@@ -1567,3 +1567,18 @@ A revisão de segurança não achou nada grave. Ela comprovou um defeito (S1) e 
 5. Tente desativar um **caixa aberto**: "… está aberto. Feche o caixa antes de mudar isso." Tente desativar o **único caixa que abre e fecha**: "É necessário manter pelo menos um caixa ativo que abre e fecha…".
 6. Com um caixa desativado: ele não aparece em **Abrir caixas**, na escolha do caixa ao **receber um pagamento**, na **Nova movimentação** nem em **Devolver de**. Em **Movimentações**, o filtro de caixas ainda o mostra "(desativado)" e o extrato dele continua lá.
 7. **Como atendente:** a página Caixas não tem "Mostrar desativados" nem o grupo Desativados; o resto está igual.
+
+## Estoque desligado até a segunda versão ✅ (local, branch `qualidade`; 260/260 em 06/12)
+
+**Pedido do dono (06/12/2026):** "deixe a janela estoque desativada por enquanto porque ela vai entrar na segunda versão."
+
+- `src/loja.js`, `estoqueLigado()`: o módulo só liga com `ESTOQUE=1`. Antes, sem a variável, ele ligava no computador de desenvolvimento e no Teste (`prontito.onrender.com`); na Produção já vinha desligado.
+- Com o estoque desligado (comportamento do ajuste 87):
+  - o menu Estoque some, para o administrador e para o atendente;
+  - somem os avisos de estoque no sininho;
+  - não há baixa automática, revenda nem contagem no fechamento;
+  - as rotas `/api/estoque` respondem 404.
+- `test/fase-c-equivalencia.test.js` liga `ESTOQUE=1` só para ele, porque o dia de referência inclui a revenda do estoque.
+- **Atenção, Teste do Miguel:** no `prontito.onrender.com`, o estoque também desliga depois da publicação. Para manter o estoque lá, basta pôr `ESTOQUE=1` no Environment desse serviço no Render.
+
+**Roteiro:** Ctrl+F5 no painel. O menu não mostra Estoque, nem para o administrador nem para o atendente. O endereço `?secao=estoque` abre a página inicial.
