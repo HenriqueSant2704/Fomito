@@ -9,7 +9,12 @@ const loja = require('./loja');
 const { pedidoDaLinha, comandaDaLinha, comandaDaEquipe, clienteParaTela } = require('./servicos');
 /* Pedido para as telas: sem pagamentoConvenio (fase C), que liga a venda no convênio ao turno e é só do servidor
    (traz o nome de quem recebeu e o motivo de estorno; o cliente não deve ver). Na gravação o servidor usa pedidoDaLinha inteiro. */
-const pedidoParaTela = (r) => { const { pagamentoConvenio: _, ...p } = pedidoDaLinha(r); return p; };
+const pedidoParaTela = (r) => {
+  const { pagamentoConvenio: _, recebendo, ...p } = pedidoDaLinha(r);
+  /* Etapa 3: o aviso "em recebimento no caixa" vai para a equipe só enquanto vale (2 minutos, renovado pela tela) */
+  if (recebendo && Number(recebendo.ate) > Date.now()) p.recebendo = { por: recebendo.por, quem: recebendo.quem, ate: recebendo.ate };
+  return p;
+};
 /* App do cliente (segunda revisão da junção): do estorno vai só o que a tela dele pode usar (quando, quanto e a forma).
    Ficam no servidor o caixa, o nome do caixa, o lançamento e quem fez a devolução. */
 /* Terceira revisão: do desconto ou do "outro valor" vai só a conta (sem o motivo interno nem quem deu); os históricos ficam no servidor */

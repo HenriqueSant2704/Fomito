@@ -248,7 +248,9 @@ function renderComanda() {
       ${podeTirar && c ? `<button class="link pequeno cancelar-comanda" data-cancelar-comanda>${icone("lixo", "ic--sm")} Cancelar a comanda (aberta por engano)</button>` : ""}
       <div class="comanda__acoes">
         <button class="btn btn--contorno" id="btnLancar">${icone("mais", "ic--sm")} Lançar itens</button>
-        <button class="btn btn--primario" id="btnFechar" ${c ? "" : "disabled"}>Fechar conta</button>
+        ${recebendoNoCaixa(c)
+          ? `<button class="btn btn--primario" id="btnFechar" disabled title="A conta desta mesa está sendo recebida na Frente de caixa">Em recebimento no caixa (${esc(recebendoNoCaixa(c).por)})</button>`
+          : `<button class="btn btn--primario" id="btnFechar" ${c ? "" : "disabled"}>Fechar conta</button>`}
       </div>
     </div>`;
 
@@ -477,7 +479,17 @@ function abrirLancamento(mesa) {
 const arred = (n) => Math.round(n * 100) / 100;
 const numero = (texto) => Fomito.valor(texto); // aceita "50,00" e "50.00"
 
+/* Etapa 3: a conta da mesa está sendo recebida na Frente de caixa por OUTRA pessoa (o servidor só manda o aviso
+   enquanto vale). "Fechar conta" fica desativado; o servidor também recusa (409). */
+function recebendoNoCaixa(c) {
+  const r = c?.recebendo;
+  const eu = Fomito.estado.sessao?.usuario || usuarioLogado.usuario;
+  return r && r.quem !== eu ? r : null;
+}
+
 function abrirFechamento(mesa) {
+  const outro = recebendoNoCaixa(mesa?.comanda);
+  if (outro) return toast(`A conta desta mesa está sendo recebida no caixa por ${outro.por}.`, "info");
   /* Sem taxa de serviço (decisão do restaurante): a conta é só o consumo */
   const conta = { pessoas: 1, pagamentos: [], forma: "dinheiro", valor: "", recebido: "", caixa: null };
   /* Em qual caixa entra (caixas do restaurante): o do garçom já vem marcado; usou a maquininha de outro, troca */
