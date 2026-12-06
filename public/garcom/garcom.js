@@ -210,7 +210,7 @@ function renderComanda() {
               <span class="forte pequeno">${i + 1}º pedido · ${comandas.hora(r.hora)}</span>
               <span class="tag tag--${st.cor}">${st.nome}</span>
             </div>
-            <span class="quem-pediu pequeno">${icone(r.por === "qr" ? "grade" : "usuario", "ic--sm")}<span>${r.por === "qr" ? `Pedido de <b>${esc(r.nome || "cliente")}</b> pelo QR da mesa` : `Lançado ${r.por === "caixa" ? "pelo caixa" : "pelo garçom"}${r.quem ? ` <b>${esc(r.quem)}</b>` : ""}`}</span></span>
+            <span class="quem-pediu pequeno">${icone(r.por === "qr" ? "grade" : "usuario", "ic--sm")}<span>${r.por === "qr" ? `Pedido de <b>${esc(r.nome || "cliente")}</b> pelo QR da mesa` : (r.por === "caixa" ? `Lançado pelo caixa${r.quem ? ` (<b>${esc(r.quem)}</b>)` : ""}` : `Lançado pelo garçom${r.quem ? ` <b>${esc(r.quem)}</b>` : ""}`)}</span></span>
             ${r.itens.map((item, j) => {
               const p = Fomito.produto(item.id) || { nome: item.nome, fotos: [] };
               return `
@@ -663,7 +663,8 @@ function abrirFechamento(mesa) {
     /* Tudo pago: a comanda fecha, vira pedido antigo e os pagamentos vão para o caixa */
     const troco = conta.pagamentos.reduce((s, p) => s + (p.troco || 0), 0);
     try {
-      await comandas.fechar(mesa.numero, { pagamentos: conta.pagamentos, pessoas: conta.pessoas, ajuste: AV.paraEnviar(aj, totalFinal()) });
+      /* esperado (Etapa 3): o total que esta tela mostrava; se a conta mudou (ex.: o caixa acrescentou um item), o servidor recusa */
+      await comandas.fechar(mesa.numero, { pagamentos: conta.pagamentos, pessoas: conta.pessoas, ajuste: AV.paraEnviar(aj, totalFinal()), esperado: totalFinal() });
     } catch (err) {
       conta.pagamentos.pop(); // não deu certo: o último pagamento volta a ficar pendente
       render();

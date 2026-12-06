@@ -55,8 +55,9 @@ window.Fomito = window.Fomito || {};
    * Fecha a conta: a comanda vira um pedido antigo e cada pagamento
    * entra no caixa com o valor recebido e o troco.
    * pagamentos: [{ forma, valor, recebido? }]
+   * esperado (Etapa 3): o total que a tela mostrava; se a conta mudou nesse meio tempo, o servidor recusa (409) para conferir.
    */
-  const fechar = (mesa, { pagamentos, pessoas = 1, ajuste = null }) => Fomito.acao("POST", `/comandas/${mesa}/fechar`, { pagamentos, pessoas, ajuste });
+  const fechar = (mesa, { pagamentos, pessoas = 1, ajuste = null, esperado }) => Fomito.acao("POST", `/comandas/${mesa}/fechar`, { pagamentos, pessoas, ajuste, esperado });
 
   /**
    * Cancelar um pedido da mesa (rodada) ou a comanda inteira, com motivo (atendente e administrador).
@@ -132,8 +133,10 @@ window.Fomito = window.Fomito || {};
   /** "Miguel" (pelo QR) ou "Garçom Ana" */
   /* Etapa 3: item acrescentado pela Frente de caixa (por: "caixa") aparece como "Caixa Ana" */
   const quemPediu = (r) => (r.por === "qr" ? (r.nome || "Cliente") : `${r.por === "caixa" ? "Caixa" : "Garçom"}${r.quem ? ` ${r.quem}` : ""}`);
-  /** "Miguel · QR da mesa" ou "Lançado por Ana" */
-  const origem = (r) => (r.por === "qr" ? `${r.nome || "Cliente"} · QR da mesa` : (r.quem ? `Lançado por ${r.quem}` : "Garçom"));
+  /** "Miguel · QR da mesa", "Lançado por Ana" ou, pela Frente de caixa, "Lançado pelo caixa (Ana)" */
+  const origem = (r) => (r.por === "qr" ? `${r.nome || "Cliente"} · QR da mesa`
+    : r.por === "caixa" ? `Lançado pelo caixa${r.quem ? ` (${r.quem})` : ""}`
+    : (r.quem ? `Lançado por ${r.quem}` : "Garçom"));
   /** Quem fez pedido nesta comanda: o responsável primeiro, depois cada pessoa que pediu pelo QR */
   const integrantes = (c) => {
     const nomes = [];

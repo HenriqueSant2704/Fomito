@@ -161,8 +161,22 @@ window.Fomito = window.Fomito || {};
     const pago = !!(pedido.pagoAntecipado || pedido.pagoAntes); // pago antes da entrega ou da retirada
     /* O que entrou no caixa: o "outro valor" do pagamento, senão o valor a cobrar (igual a Fomito.pedidos.valorPago) */
     const valorPago = pedido.ajusteValor?.cobrado ?? cobrar;
+    /* Etapa 3: pago na hora em uma ou mais formas (venda da Frente de caixa, retirada em várias formas): o cupom
+       mostra o valor pago, cada forma e, no dinheiro, o recebido e o troco. O convênio continua com "NAO COBRAR". */
+    const partesPagas = !pago && pedido.pag !== "convenio" && Array.isArray(pedido.pagamentos) && pedido.pagamentos.length ? pedido.pagamentos : null;
+    const difPaga = partesPagas && pedido.ajusteValor?.diferenca ? pedido.ajusteValor.diferenca : 0;
+    const linhasPagas = partesPagas ? [
+      ...(difPaga ? [{ col: [[difPaga < 0 ? "Desconto" : "Acrescimo"], [(difPaga < 0 ? "- " : "+ ") + valor(Math.abs(difPaga))]] }] : []),
+      { col: [["PAGO"], ["R$ " + valor(valorPago)]] },
+      { t: linha },
+      { p: [{ r: "pagamento" }, partesPagas.length > 1 ? ":" : ""] },
+      ...partesPagas.flatMap((x) => [
+        { col: [[`  ${Fomito.formaPag(x.forma)?.nome || x.forma}`], [valor(Number(x.valor) || 0)]] },
+        ...(x.forma === "dinheiro" && x.recebido != null ? [{ col: [["    Recebido"], [valor(Number(x.recebido))]] }, { col: [["    Troco"], [valor(Number(x.troco) || 0)]] }] : []),
+      ]),
+    ] : null;
     const meio = [
-      { col: [[{ r: "pedido" }, ` #${pedido.num}`], [{ r: pedido.modo === "entrega" ? "entrega" : "retirada" }]] },
+      { col: [[{ r: "pedido" }, ` #${pedido.num}`], [pedido.origem === "frente" ? "FRENTE DE CAIXA" : { r: pedido.modo === "entrega" ? "entrega" : "retirada" }]] },
       { t: data },
       { t: linha },
       { p: [{ r: "cliente" }, `: ${pedido.cliente}`] },
@@ -174,6 +188,7 @@ window.Fomito = window.Fomito || {};
       { t: linha },
       ...(pedido.modo === "entrega" ? [{ col: [[{ r: "taxa" }], [(pedido.taxa ?? loja.taxaEntrega) > 0 ? valor(pedido.taxa ?? loja.taxaEntrega) : "Grátis"]] }] : []),
       { col: [[{ r: "total" }], ["R$ " + valor(total)]] },
+      ...(linhasPagas || [
       /* Desconto ou acréscimo do pedido: a notinha mostra quanto cobrar de verdade */
       ...(a ? [{ col: [[a.tipo === "acrescimo" ? "Acrescimo" : "Desconto"], [(a.tipo === "acrescimo" ? "+ " : "- ") + valor(a.valor)]] }, ...(pago ? [] : [{ col: [["A COBRAR"], ["R$ " + valor(cobrar)]] }])] : []),
       /* Pedido já pago: em vez de "A COBRAR", o valor que foi pago */
@@ -190,6 +205,7 @@ window.Fomito = window.Fomito || {};
       ...(!pago && pedido.pag === "dinheiro" && pedido.troco ? [{ col: [[{ r: "trocoPara" }], [valor(pedido.troco)]] }, { col: [[{ r: "levarTroco" }], [valor(pedido.troco - cobrar)]] }] : []),
       /* Dinheiro sem "troco para": o cliente disse que tem o valor certo (o motoboy não precisa levar troco) */
       ...(!pago && pedido.pag === "dinheiro" && !pedido.troco && pedido.modo === "entrega" ? [{ p: [{ r: "semTroco" }] }] : []),
+      ]),
     ].filter((x) => !x.ocultar || m.mostrar[x.ocultar]).map((x) => ({ ...x, texto: textoLinha(x, m.rotulos) }));
     return { topo: m.topo, meio, fim: m.fim, rotulos: m.rotulos, mostrar: m.mostrar, ocultaveis: { telefoneCliente: !!pedido.telefone, enderecoCliente: !!pedido.endereco } };
   }

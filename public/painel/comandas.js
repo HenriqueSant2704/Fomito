@@ -189,7 +189,7 @@ function abrirRodada(mesa, i) {
         <span class="rotulo">Comanda</span>
         <span class="forte">${esc(c.nome || "Sem nome")}</span>
         ${c.telefone ? `<span class="linha pequeno suave" style="gap:8px">${icone("telefone", "ic--sm")}${Fomito.mascaraTelefone(c.telefone)}</span>` : ""}
-        <span class="pequeno suave">${r.por === "qr" ? `Pedido de <b>${esc(r.nome || "cliente")}</b> pelo QR Code da mesa` : `Lançado por ${esc(r.quem || "garçom")}`} · ${c.rodadas.length} ${c.rodadas.length > 1 ? "pedidos" : "pedido"} na mesa · conta até o momento ${moeda(cmd.total(c))}</span>
+        <span class="pequeno suave">${r.por === "qr" ? `Pedido de <b>${esc(r.nome || "cliente")}</b> pelo QR Code da mesa` : r.por === "caixa" ? `Lançado pelo caixa${r.quem ? ` (${esc(r.quem)})` : ""}` : `Lançado por ${esc(r.quem || "garçom")}`} ·${c.rodadas.length} ${c.rodadas.length > 1 ? "pedidos" : "pedido"} na mesa · conta até o momento ${moeda(cmd.total(c))}</span>
       </div>
       <div class="ficha-bloco">
         <span class="rotulo">Itens</span>
@@ -453,8 +453,8 @@ const verificarMudancasPainel = () => {
   const versaoPedidos = resumoPedidos(pedidosAgora);
   if (agora === versaoComandasPainel && versaoPedidos === versaoPedidosPainel) return;
 
-  /* Rodada nova de uma mesa */
-  const rodadas = (lista) => lista.reduce((s, c) => s + c.rodadas.length, 0);
+  /* Rodada nova de uma mesa (a do caixa, "Acrescentar item" da Frente de caixa, já nasce servida: não avisa a cozinha) */
+  const rodadas = (lista) => lista.reduce((s, c) => s + c.rodadas.filter((r) => r.por !== "caixa").length, 0);
   if (rodadas(Fomito.comandas.abertas()) > rodadas(JSON.parse(versaoComandasPainel))) {
     alertas.tocarAlerta();
     toast("Novo pedido de mesa (QR Code)", "mesa");

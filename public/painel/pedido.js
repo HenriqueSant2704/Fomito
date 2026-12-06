@@ -18,7 +18,8 @@ function abrirPedido(num, pedido) {
   const subtotalPedido = p.itens.reduce((s, item) => s + precoItem(item), 0);
   const passo = ["novo", "preparo", "pronto", "rota", "concluido"].indexOf(p.status);
   /* [ícone, etapa, quando, já aconteceu?] */
-  const etapas = [
+  const frenteCaixa = p.origem === "frente"; // venda direta da Frente de caixa (Etapa 3): já nasce concluída
+  const etapas = frenteCaixa ? [["loja", `Venda na Frente de caixa${p.vendidoPor ? ` por ${escPed(p.vendidoPor)}` : ""}`, p.criadoEm, passo >= 4]] : [
     ["recebido", "Pedido recebido", p.criadoEm, true],
     ["chama", "Aceito e em preparo", null, passo >= 1],
     ["sino", entrega ? "Pronto · motoboys avisados" : "Pronto para retirada", p.prontoEm, passo >= 2],
@@ -56,7 +57,7 @@ function abrirPedido(num, pedido) {
         ${p.telefone ? `<span class="linha pequeno suave" style="gap:8px">${icone("telefone", "ic--sm")}${p.telefone}</span>` : ""}
         ${p.endereco ? `<span class="linha pequeno suave" style="gap:8px;align-items:flex-start">${icone("pin", "ic--sm")}${p.endereco}</span>` : ""}
         ${p.ref ? `<span class="pequeno suave" style="padding-left:24px">Referência: ${p.ref}</span>` : ""}
-        ${!entrega ? `<span class="linha pequeno suave" style="gap:8px">${icone("loja", "ic--sm")}Retirada</span>` : ""}
+        ${!entrega ? `<span class="linha pequeno suave" style="gap:8px">${icone("loja", "ic--sm")}${frenteCaixa ? "Frente de caixa" : "Retirada"}</span>` : ""}
       </div>
 
       <div class="ficha-bloco">
@@ -92,8 +93,9 @@ function abrirPedido(num, pedido) {
              ${p.pag === "dinheiro" && p.troco && !p.pagoAntecipado ? `<div class="troco-painel">Troco para <b>${moeda(p.troco)}</b> · levar <b>${moeda(p.troco - Fomito.pedidos.aCobrar(p))}</b></div>` : ""}
              ${pagoCom ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>${p.pagoAntecipado ? `Pagamento antecipado: ${escPed(p.pagoPor)}` : p.motoboy} recebeu ${p.ajusteValor ? `<b>${moeda(p.ajusteValor.cobrado)}</b> ` : ""}no ${pagoCom.nome.toLowerCase()}${p.recebido ? `: ${moeda(p.recebido)}, troco de ${moeda(p.trocoDado || 0)}` : ""}. Valor já registrado no caixa.</span></div>` : ""}
              ${Fomito.ajusteValor.detalhe(p.ajusteValor)}`
+          : p.pagamentos?.length ? blocoFormasPagas(p)
           :`<span class="linha" style="gap:8px">${icone(p.pag ? forma.icone : "usuario", "ic--sm")}${p.pag ? `${forma.nome} na retirada` : "Pagamento na retirada"}</span>
-             ${pagoCom ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Pago ${p.ajusteValor ? `<b>${moeda(p.ajusteValor.cobrado)}</b> ` : ""}no ${pagoCom.nome.toLowerCase()}${p.recebido ? `: recebido ${moeda(p.recebido)}, troco de ${moeda(p.trocoDado || 0)}` : ""}. Valor já registrado no caixa.</span></div>` : ""}
+             ${pagoCom ?`<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Pago ${p.ajusteValor ? `<b>${moeda(p.ajusteValor.cobrado)}</b> ` : ""}no ${pagoCom.nome.toLowerCase()}${p.recebido ? `: recebido ${moeda(p.recebido)}, troco de ${moeda(p.trocoDado || 0)}` : ""}. Valor já registrado no caixa.</span></div>` : ""}
              ${Fomito.ajusteValor.detalhe(p.ajusteValor)}`}`}
       </div>
 
@@ -134,6 +136,18 @@ function avisoEditado(p) {
   const antes = (p.edicoes || []).slice(-1)[0];
   const lista = antes ? antes.itens.map((i) => `${i[1]}× ${escPed(i[5] || Fomito.produto(i[0])?.nome || "Item")}`).join(", ") : "";
   return `<div class="pedido-editado">${icone("editar", "ic--sm")}<span>Pedido editado${p.editadoPor ? ` por <b>${escPed(p.editadoPor)}</b>` : ""} às ${hora(p.editadoEm)}.${antes ? ` Antes era <b>${moeda(antes.total)}</b>: ${lista}.` : ""}</span></div>`;
+}
+
+/* Detalhe (Etapa 3): pago na hora em uma ou mais formas (venda da Frente de caixa, retirada em várias formas):
+   cada forma com o valor e, no dinheiro, o recebido e o troco; "misto" quando há mais de uma */
+function blocoFormasPagas(p) {
+  const formas = Fomito.pedidos.formasPagas(p);
+  const titulo = p.pag === "convenio" ? "No convênio: o cliente paga no fechamento" : formas.length > 1 ? `Pago em ${formas.length} formas (misto)` : `Pago no ${String(formas[0]?.nome || "").toLowerCase().replace(/^pix$/, "Pix")}`;
+  return `
+    <div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span><b>${titulo}</b>${p.status === "cancelado" ? "" : ". Valor já registrado no caixa."}</span></div>
+    ${formas.map((x) => `
+      <div class="entre pequeno"><span>${escPed(x.nome)}${x.forma === "dinheiro" && x.recebido != null ? ` <span class="fraco">· recebido ${moeda(Number(x.recebido))}, troco ${moeda(Number(x.troco) || 0)}</span>` : ""}</span><span class="num">${moeda(Number(x.valor) || 0)}</span></div>`).join("")}
+    ${Fomito.ajusteValor.detalhe(p.ajusteValor)}`;
 }
 
 /* Detalhe: pedido pago antes (quem recebeu, quando, a forma e o valor) */

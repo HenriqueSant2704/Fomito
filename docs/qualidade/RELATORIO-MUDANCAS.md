@@ -1410,6 +1410,68 @@ Regras seguidas em todo o dinheiro: **turno travado** (`exigirCaixa`/`caixaAbert
 - Sai `janelaVendaRapida`; a rota antiga fica para o histórico e para o dia aberto na publicação.
 - O garçom manda `esperado` ao fechar a conta (hoje ele não manda; o servidor aceita sem).
 - Revisão independente (mexe em dinheiro) e roteiro de conferência no navegador (lote 8).
+
+### Tela · lotes 6 e 7 (Nova venda, janela de receber e Contas para receber) ✅ (local, branch `etapa3`; 298/298 em 06/12; aguardando a conferência no navegador)
+
+Base: mockups aprovados (FrenteCaixa, FrenteContas, FrenteReceber), no visual do painel atual, sem descrição de página (telas limpas), cabendo em notebook de 14" a partir de 1280 px com o menu aberto. Decisões do dono incluídas nesta rodada: **"Cadastrar este cliente?"** depois da venda de um celular sem cadastro; **acrescentar item sem a palavra-chave** da comanda aberta pelo QR, com "Lançado pelo caixa (Nome)"; e, da revisão do servidor, **`esperado` em todas as cobranças** e as regras da chave da venda.
+
+**`public/painel/frente.js` (novo, carregado antes do `painel.js`)**
+- **Topo** (`renderFrente`, linha 91): o caixa do operador ("Caixa Balcão · aberto por Diego às 07:30", pela regra de `Fomito.caixasReceber`; sem caixa aberto, o atalho para Caixas), **Nova movimentação** (a janela do `financeiro.js`) e **Lançar pedido** (a janela de pedido, já em Retirada, para itens com cozinha). Abas **Nova venda** e **Contas para receber (N)**; o número anda sozinho.
+- **Busca no cardápio com sugestões** (`frBuscarCardapio`, linha 141): a mesma lógica do `selecao.js` (palavras, sem acento, `Fomito.paraBusca`); uma linha por tamanho; itens "Somente na loja" aparecem. Vão para a cozinha, têm escolha incluída ou estão esgotados: aparecem desativados, com o motivo ("Lance pelo pedido para ir à cozinha"). Setas andam pelos itens que podem ser escolhidos, Enter adiciona o destacado, Esc limpa.
+- **Lista**: quantidade − / + (1 a 99), remover, unitário e total; se um item mudar no cardápio com a venda aberta (passou a ir para a cozinha, esgotou), a linha avisa e o "Receber" fica desativado.
+- **Cliente opcional** (`frBuscarClientes`, linha 153): por nome ou celular na lista de clientes; etiqueta do convênio; em branco, "Consumidor final". Celular completo sem cadastro: "Usar o celular … sem cadastro", com o campo do nome (opcional).
+- **Desconto ou acréscimo** (`frCalcAjuste`, linha 368): só com `Fomito.ajusteValor.permitido()` (hoje, o administrador); R$ ou %, motivo obrigatório; vai como `{ cobrado, motivo }`.
+- **Receber a venda** (`frReceberVenda`, linha 483; `frEnviarVenda`, linha 449): um `POST /frente/vender` só, com `pagamentos[]`, `ajuste`, **`esperado`** (o total dos itens que a tela mostrava) e a **chave da venda**:
+  - a chave é gerada uma vez por venda e nunca é reaproveitada depois de dar certo;
+  - **sem resposta** (rede): a venda fica travada (`frVendaTravada`, linha 359), com o aviso no resumo e o botão "Confirmar a venda", que reenvia **exatamente o mesmo corpo com a mesma chave** (o servidor devolve a venda se ela já foi gravada; aviso "Esta venda já estava registrada como #N");
+  - o servidor **respondeu** que não gravou (erro com código): a chave é descartada e a próxima tentativa gera outra;
+  - "Limpar" com a venda travada pede confirmação (conferir em Pedidos › Concluídos antes).
+- **Concluída** (`frVendaConcluida`, linha 464): o comprovante sai pelo cupom de sempre (`alertas.imprimirCupom`) se "Imprimir comprovante" estiver marcado (vem marcado, decisão do dono); aviso com o número e o troco; a venda é limpa. Se o cliente era um celular sem cadastro com nome, aparece **"Cadastrar este cliente?"** (nome e celular; Cadastrar / Agora não). Cadastrar abre o **Novo cliente** de Clientes já preenchido (mesma rota `POST /clientes/novo`, com a senha e a mensagem no WhatsApp). A pergunta vem depois da venda e do comprovante: não segura nada.
+- **`janelaReceber`** (linha 546): formas acumuladas, cada uma com o seu caixa (`Fomito.caixasReceber`); "Falta receber"; no dinheiro, o valor recebido e o troco (com Valor exato e notas); "Adicionar R$ X e continuar" até cobrir o total; Remover uma parte. O envio é **um só**, no fim; se o servidor recusar, a janela continua aberta com as partes. Convênio: na venda, só com o cliente conveniado e sem desconto (forma única); na mesa, escolhendo o conveniado. Retirada em preparo: uma forma só.
+- **Contas para receber** (`frContas`, linha 766): mesas abertas ("Pediu a conta" primeiro, com destaque) e retiradas não pagas (novo, preparo, pronto; sem convênio; entrega não entra). Quem está recebendo outra conta aparece como "Em recebimento · Ana".
+  - **Abrir uma conta** reserva (`/frente/reservar`, `frAbrirConta` linha 920 e `frReservar` linha 928), renova a cada 60 s e libera ao fechar, trocar de conta, trocar de aba, sair da página (`sairDaFrente`, linha 977, chamada pelo `abrirSecao`) e ao fechar a aba (`pagehide`, linha 1096, com `keepalive`). 409 de outra pessoa: "Em recebimento no caixa por Ana."; o administrador tem **Assumir**.
+  - Detalhe: itens da comanda e, à parte, "Lançado pelo caixa (Nome)"; **Acrescentar item** (`frAcrescentar`, linha 984; só itens sem cozinha, a mesma busca; `/frente/acrescentar`, sem a palavra-chave, decisão do dono); desconto conforme a permissão (a retirada que já tem desconto no pedido mostra esse desconto e não abre outro).
+  - **Receber** (`frReceberConta`, linha 998), sempre com `esperado`: mesa → `/comandas/:mesa/fechar`; retirada em preparo (ou nova) → `/pedidos/:num/pagar` (uma forma); retirada pronta → `/pedidos/:num/avancar` com `pagamentos[]`. 409 ("A conta mudou", "está sendo recebida") ou 404: a janela fecha, o detalhe recarrega e o aviso aparece. Retirada recebida pode imprimir o comprovante.
+- **Mesa pediu a conta** (`frAvisarContaPedida`, linha 1057): em qualquer página do painel, aviso "Mesa 07 pediu a conta" e o som do painel (`alertas.tocarAlerta`, só com o som ligado).
+
+**Outros arquivos**
+- `public/painel/caixa.js`: saíram `janelaVendaRapida`, as sugestões da venda rápida e o `renderFrente` provisório (e os dois cliques deles). Ficam o desfazer da venda rápida antiga e da venda da frente em Movimentações. Página de um dia (Histórico de fechamentos): "Frente de caixa", "vendido por" e "Dinheiro + Pix" (linhas 447-451).
+- `public/painel/painel.js`: selo **"Frente de caixa"** no cartão (`TIPOS_PEDIDO.frente`, `seloDoPedido`); cartão de Concluídos com "Vendido às 14:05, por Ana · misto (dinheiro R$ 20,00 · Pix R$ 15,00)" e a retirada em várias formas (`situacaoEntrega`); `abrirSecao` chama `sairDaFrente`.
+- `public/painel/pedido.js`: no detalhe, "Frente de caixa" no lugar de "Retirada", o andamento "Venda na Frente de caixa por Ana" e o bloco do pagamento com cada forma, recebido e troco (`blocoFormasPagas`).
+- `public/compartilhado/js/pedidos.js`: `formasPagas(p)` e `textoFormas(p)` (a lista de `pagamentos[]` ou a forma única; "misto").
+- `public/compartilhado/js/alertas.js`: o cupom da venda da frente diz "FRENTE DE CAIXA" no topo e, para quem pagou na hora em uma ou mais formas, mostra desconto, **PAGO** e cada forma (no dinheiro, recebido e troco). Convênio continua com "NAO COBRAR".
+- `public/painel/clientes.js`: histórico do cliente com "Frente de caixa" e a forma ("Misto: Dinheiro + Pix"); `janelaNovoCliente({ nome, telefone })` aceita os dados já preenchidos.
+- `public/painel/comandas.js` e `public/compartilhado/js/comandas.js`: "Lançado pelo caixa (Nome)"; a rodada do caixa não toca o aviso "Novo pedido de mesa"; `Fomito.comandas.fechar` passa o `esperado`.
+- `public/garcom/garcom.js`: o garçom passa a mandar `esperado` ao fechar a conta e mostra "Lançado pelo caixa (Nome)".
+- `public/painel/painel.css`: bloco `.frente-*` (no lugar de `.frente-opcoes`, `.rapida-*` e `.sugestoes-rapida`). Lista + resumo de 360 px a partir de 1100 px; abaixo disso, o resumo desce.
+
+**Servidor (mínimo, só leitura):** `src/rotas.js:357-359`, o histórico do cliente devolve também `origem` e `formas` (para mostrar "Frente de caixa" e "misto"). Nada de dinheiro mudou no servidor. A venda já manda `esperado`; o servidor ainda não o confere (vem no lote da revisão).
+
+**Verificação:** `node --check` sem erro em todos os JS alterados; suíte completa (`fomito_e3_teste`): **298 de 298**.
+
+**Pontos de atenção**
+- A conta de mesa paga pela Frente de caixa não tem comprovante (o cupom de hoje é só da cozinha, por rodada).
+- O aviso "pediu a conta" aparece em qualquer página do painel; o som segue o botão de som do topo.
+
+### Roteiro de conferência no navegador (Frente de caixa)
+
+Antes: caixa de hoje aberto; em Cardápio, desmarque "Vai para a cozinha" das bebidas (atalho da categoria). Janela de 1280 px de largura, menu aberto.
+
+1. **Venda em dinheiro com troco:** digite "agu", veja as sugestões, use as setas e Enter. Some + e −. Receber → Dinheiro, "Valor recebido" R$ 50,00: o troco aparece. Concluir venda: o comprovante sai (marcado), aparece "Venda #N registrada · troco R$ X", a venda fica limpa. Em Pedidos › Concluídos, o cartão tem o selo **Frente de caixa** e "Vendido às …, por …".
+2. **Venda em duas formas:** Receber → Pix, troque o valor para uma parte → "Adicionar R$ … e continuar"; aparece "Falta receber". Dinheiro no resto → Concluir. O cartão mostra "misto (pix … · dinheiro …)"; o detalhe e o cupom listam as duas formas.
+3. **Item de cozinha bloqueado:** busque um lanche: aparece desativado com "Lance pelo pedido para ir à cozinha"; Enter e clique não adicionam.
+4. **Cliente e convênio:** busque um cliente pelo nome e depois pelo celular; o convênio aparece como etiqueta. Com cliente conveniado e sem desconto, o Convênio fica ativo na janela e leva a venda inteira; sem cliente, fica desativado com o motivo. Digite um celular sem cadastro, use "Usar o celular", informe o nome e conclua: aparece "Cadastrar este cliente?"; Cadastrar abre o Novo cliente preenchido; Agora não deixa só na venda.
+5. **Desconto como administrador:** R$ e %, motivo obrigatório (sem motivo, o Receber fica desativado com a mensagem). Como atendente, o bloco não aparece.
+6. **Comprovante:** desmarque "Imprimir comprovante" numa venda: não imprime. Reimprima pelo cartão do pedido.
+7. **Desfazer em Movimentações:** abra o lançamento da venda e use "Desfazer venda"; o pedido fica cancelado e o valor sai do caixa.
+8. **Conta de mesa com acrescentar item:** abra Contas para receber; a mesa que pediu a conta vem primeiro, com som (som ligado). Abra a mesa, acrescente uma água: aparece em "Lançado pelo caixa (Seu nome)" e o total muda. Receber → fechar a conta.
+9. **Duas abas na mesma conta:** abra a mesma mesa em outra aba (outro usuário): aparece "Em recebimento no caixa por …"; como administrador, Assumir. Feche a conta na primeira aba e veja a segunda avisar.
+10. **Retirada em duas formas:** lance um pedido de retirada, marque pronto, receba em Contas para receber em Pix + dinheiro; o pedido vai para Concluídos com "misto". Uma retirada em preparo recebe em uma forma só (fica paga e continua no quadro).
+11. **"A conta mudou":** com a janela de receber aberta, acrescente um item pelo garçom: ao concluir, aparece "A conta mudou…" e o detalhe recarrega.
+12. **Garçom vendo "Em recebimento":** com a mesa aberta na Frente de caixa, o celular do garçom mostra "Em recebimento no caixa (Nome)" e não deixa fechar; ao fechar o detalhe (ou trocar de página), libera. A rodada do caixa aparece como "Lançado pelo caixa (Nome)".
+13. **Sem internet:** desligue a rede e conclua uma venda: aparece "Sem resposta do servidor…", a venda fica travada com "Confirmar a venda". Volte a rede e confirme: a venda é registrada uma vez só.
+14. **1280 px:** nas duas abas e na janela de receber, nada rola para o lado; abaixo de 1100 px o resumo desce para baixo da lista.
+
 ## Menu do usuário ✅ (local, branch `qualidade`; revisão independente feita e corrigida; 253/253 em 05/12; aguardando a conferência no navegador)
 
 Pedido do dono (05/12/2026): "o ícone do usuário na parte superior do sistema não é clicável; deveria ter as opções da conta, alterar senha etc.". Opções escolhidas por ele: **Alterar minha senha**, **Sair de todos os aparelhos**, **atalhos do administrador (Equipe e Configurações)** e **Ajuda e suporte (contato e versão)**. Suporte, por enquanto: WhatsApp do Miguel, (17) 99202-0369, guardado como configuração da loja (não fixo na tela).

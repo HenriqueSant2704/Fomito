@@ -101,6 +101,8 @@ function tocarGrupo(botao) {
 
 function abrirSecao(nome) {
   if (!titulos[nome] || !podeVer(nome)) nome = ehAdmin ? "dashboard" : "pedidos";
+  /* Saiu da Frente de caixa: a conta aberta em "Contas para receber" deixa de estar "em recebimento" (frente.js) */
+  if (secaoAtual === "frente" && nome !== "frente") sairDaFrente();
   secaoAtual = nome;
   $$(".menu__item, .menu__subitem").forEach((b) => b.classList.toggle("ativo", !b.dataset.grupoMenu && b.dataset.secao === itemDoMenu(nome)));
   /* O grupo fica marcado e aberto quando qualquer subpágina dele está na tela; os outros fecham */
@@ -454,6 +456,7 @@ const TIPOS_PEDIDO = {
   entrega: { nome: "Entrega", icone: "entrega" },
   retirada: { nome: "Retirada", icone: "loja" },
   local: { nome: "Comer no local", icone: "mesa" },
+  frente: { nome: "Frente de caixa", icone: "loja" }, // venda direta no balcão (Etapa 3)
 };
 /* completo: o texto inteiro (endereço) no title, para quando o cartão estreito corta o detalhe com reticências */
 function seloTipo(tipo, detalhe = "", completo = "") {
@@ -462,7 +465,7 @@ function seloTipo(tipo, detalhe = "", completo = "") {
   return `<span class="selo-tipo selo-tipo--${tipo}">${icone(t.icone, "ic--sm")}${t.nome}${det ? `<span class="selo-tipo__det" title="${Fomito.esc(completo || detalhe)}">· ${det}</span>` : ""}</span>`;
 }
 /* Entrega e balcão/retirada (pedido); a mesa usa seloTipo("local") */
-const seloDoPedido = (p) => (p.modo === "entrega" ? seloTipo("entrega", ruaCurta(p), p.endereco) : seloTipo("retirada"));
+const seloDoPedido = (p) => (p.modo === "entrega" ? seloTipo("entrega", ruaCurta(p), p.endereco) : p.origem === "frente" ? seloTipo("frente") : seloTipo("retirada"));
 /* Cidade pequena não usa bairro: o cartão mostra o primeiro nome da rua e o número
    ("Rua Assad Calil Chabroer, 120" → "Assad, 120"). O endereço completo fica no detalhe.
    Título (Dr., Padre, São...) leva a palavra seguinte junto: "Dr. Mário", "São Paulo". */
@@ -532,6 +535,9 @@ function situacaoEntrega(p) {
     : p.pagoCom === "dinheiro" && p.recebido ? ` · recebeu ${moeda(p.recebido)}${p.trocoDado ? `, troco ${moeda(p.trocoDado)}` : ""}` : "";
   if (p.modo !== "entrega") {
     if (p.status !== "concluido") return "";
+    /* Etapa 3: venda da Frente de caixa e retirada paga em várias formas ("misto" e a lista das formas) */
+    if (p.origem === "frente") return `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Vendido às ${h(p.entregueEm || p.criadoEm)}${p.vendidoPor ? `, por <b>${Fomito.esc(p.vendidoPor)}</b>` : ""}${Fomito.pedidos.textoFormas(p) ? ` · ${Fomito.pedidos.textoFormas(p)}` : ""}${p.trocoDado ? `, troco ${moeda(p.trocoDado)}` : ""}${seloAjuste(p)}</span></div>`;
+    if (p.pagamentos?.length > 1 && !p.pagoAntes) return `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Retirado às ${h(p.entregueEm)}${p.retiradoPor ? `, por <b>${p.retiradoPor}</b>` : ""} · ${Fomito.pedidos.textoFormas(p)}${p.trocoDado ? `, troco ${moeda(p.trocoDado)}` : ""}${seloAjuste(p)}</span></div>`;
     if (p.pagoAntes) return `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Retirado às ${h(p.entregueEm)}${p.retiradoPor ? `, por <b>${p.retiradoPor}</b>` : ""}${pago}${seloAjuste(p)}</span></div>`;
     const forma = p.pagoCom ? ` · ${(Fomito.formaPag(p.pagoCom)?.nome || p.pagoCom).toLowerCase()}` : "";
     return `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Retirado às ${h(p.entregueEm)}${p.retiradoPor ? `, por <b>${p.retiradoPor}</b>` : ""}${p.pagoCom === "dinheiro" ? pago : forma}${seloAjuste(p)}</span></div>`;
