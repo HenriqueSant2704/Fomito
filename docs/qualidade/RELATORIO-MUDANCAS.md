@@ -1682,3 +1682,85 @@ Os guias descrevem o sistema como ele vai estar na publicação. O que ainda dep
 **Riscos.**
 - O prazo de 20 s pode marcar como "sem resposta" um envio lento que foi gravado. A mensagem pede para conferir a tela, e a 3C (chave de envio) entra antes da publicação.
 - A faixa desloca o topo pelos seletores conhecidos de cada tela. Uma janela de tela cheia (diálogo) pode ficar com os primeiros 30 px por baixo da faixa enquanto ela estiver à vista.
+
+### 3B · Avisos no Android, sem push
+
+**Problema.**
+- No Chrome do Android, `new Notification()` lança erro, então a notificação do garçom e do motoboy **nunca aparecia**.
+- O Chrome ignora `vibrate` com a página escondida.
+- O ícone era SVG, e o Android pede PNG.
+- A `tag` fixa "pronto" do motoboy trocava a notificação anterior sem tocar.
+- Não havia Service Worker, manifest nem Wake Lock.
+
+**O que mudou.**
+- **`public/sw.js` (novo, mínimo):**
+  - só `install` e `activate` (`skipWaiting` e `clients.claim`) e `notificationclick` (volta para a tela que avisou ou abre a tela);
+  - **sem handler de `fetch`**: nada fica guardado no aparelho;
+  - registrado só no garçom e no motoboy, com o escopo da própria tela (`/garcom/` e `/motoboy/`), então não controla o cardápio nem o painel;
+  - para remover no futuro, basta publicar um `sw.js` que chama `self.registration.unregister()`.
+- **`public/compartilhado/js/alertas.js`, seção 4 (avisos):**
+  - `avisar()` usa `registration.showNotification` com `renotify: true`, `tag` por pedido ou mesa, ícone PNG, selo PNG para a barra do Android e `data.url` da tela;
+  - `new Notification` fica só como reserva no computador;
+  - a vibração direta só acontece com a tela à vista (escondida, quem vibra é a notificação);
+  - o som é retomado (`resume`) ao voltar para a tela;
+  - **"Manter a tela acesa"** (Wake Lock): desligado por padrão, guardado no aparelho e pedido de novo a cada volta para a tela;
+  - **quadro de avisos honesto** (`Fomito.alertas.quadroAvisos`). Mostra:
+    - Som: liberado, ou "Toque em qualquer lugar da tela para liberar";
+    - Notificação: permitida, bloqueada, ainda não permitida (com o botão **Permitir notificação**) ou indisponível;
+    - Tela acesa: caixa **Manter a tela acesa**;
+    - os botões **Enviar aviso de teste** e **Testar em 10 segundos** (para conferir com outro aplicativo aberto);
+    - as explicações: como liberar a notificação no Chrome; no iPhone, a notificação só funciona com o app instalado na tela de início e, por enquanto, sem aviso com a tela bloqueada; com a tela bloqueada, o aviso chega ao desbloquear.
+- **`public/garcom/garcom.js` (seção 7) e `public/motoboy/motoboy.js` (seção 9):** usam o quadro novo. No motoboy, a `tag` agora é por pedido (`pronto-1001`).
+- **Apps instaláveis:**
+  - `public/garcom/manifest.webmanifest` ("Garçom") e `public/motoboy/manifest.webmanifest` ("Entregas"), cada um com o próprio `id`;
+  - linhas de manifest, ícone e `apple-touch-icon` nos dois `index.html`.
+- **Ícones PNG** em `public/compartilhado/img/`, gerados a partir do `simbolo.svg` com o `sharp` que já estava no `node_modules` (dependência do Baileys), sem baixar nada:
+  - `icone-192.png` e `icone-512.png`;
+  - `icone-mascaravel-512.png` (Android recorta em círculo);
+  - `icone-apple-180.png`;
+  - `icone-selo-96.png` (barra de notificações).
+
+**Testes (sem banco):** `test/lote3-avisos-celular.test.js`. O `alertas.js` e o `sw.js` rodam num celular simulado (`node:vm`). Cobre:
+- notificação pelo Service Worker com tag, renotify, PNG e endereço;
+- reserva no computador;
+- vibração só com a tela à vista;
+- Service Worker só no garçom e no motoboy;
+- quadro em cada estado, inclusive iPhone;
+- "Manter a tela acesa" e som retomado;
+- aviso de teste;
+- `sw.js` sem `fetch`;
+- manifests e ícones (PNG e tamanhos).
+
+**Limites que continuam (decisão do dono: Web Push no backlog).**
+- Com a tela bloqueada, o Android congela a página e nada toca até desbloquear. "Manter a tela acesa" (de preferência no carregador) é a saída na v1.
+- Economia de bateria agressiva (Samsung, Xiaomi) pode fechar o Chrome em segundo plano.
+- No iPhone, a notificação só funciona com o app instalado na tela de início (iOS 16.4 ou mais novo).
+
+### Roteiro de conferência manual
+
+**Antes.** O celular precisa de **HTTPS** (Service Worker, notificação e Wake Lock não funcionam em `http://` com IP). Use o Render de teste com esta branch ou um túnel HTTPS para o computador. No computador, `http://localhost:3000` serve. Faça Ctrl+F5 em cada tela.
+
+**Computador (Chrome, F12 › aba Rede/Network).**
+1. Abra o painel, o garçom e o cardápio. Em Rede, escolha **Offline**.
+   - Em até uns 15 s, a faixa vermelha "Sem conexão. As informações podem estar desatualizadas desde HH:MM." aparece com **Tentar agora**.
+   - A faixa não cobre o topo do garçom, do motoboy nem do painel no celular (F12 › modo celular).
+2. Ainda offline, tente uma ação (ex.: avançar um pedido). Aparece "Sem conexão com a internet. Nada foi enviado. Confira a rede e tente novamente." e nada muda no servidor.
+3. Volte para **Sem limitação**. A faixa verde "Conexão restabelecida. Informações atualizadas às HH:MM." some em 5 s.
+4. Em Rede, escolha **Slow 3G** (ou um perfil personalizado bem lento). A faixa amarela "Conexão instável…" pode aparecer. Um envio que passar de 20 s mostra "Sem resposta do servidor. A operação pode ter sido registrada. Confira a tela antes de repetir." Confira na tela se a operação entrou antes de repetir.
+5. Com o servidor parado por alguns segundos (ou numa publicação no Render), a faixa aparece. Quando o servidor volta, a tela se atualiza sozinha, e o aviso em tempo real volta sem recarregar.
+6. Abertura sem rede: com Offline marcado, recarregue a tela. Aparece "Sem conexão com o servidor. Tentando novamente…". Desmarque Offline e a tela abre sozinha.
+
+**Celulares Samsung e Motorola (Chrome).**
+1. Entre como garçom (ou motoboy) e toque em **Ativar avisos**. Permita a notificação.
+2. Abra **Detalhes** no quadro. Confira Som "Liberado", Notificação "Permitida" e a caixa "Manter a tela acesa".
+3. Toque em **Enviar aviso de teste**: a notificação aparece na barra, com o ícone laranja, e o celular toca e vibra.
+4. Toque em **Testar em 10 segundos** e vá para outro aplicativo (tela acesa). Em 10 s, a notificação chega. Ao tocar nela, a tela do Fomito volta.
+5. Marque **Manter a tela acesa** e deixe o celular parado. A tela não apaga. Troque de app e volte: continua acesa.
+6. Instale o app: menu do Chrome › **Instalar app** (ou Adicionar à tela inicial). O ícone "Garçom" ou "Entregas" aparece. Abra pelo ícone e repita o passo 3.
+7. Bloqueie a tela, peça para alguém marcar um pedido como pronto e desbloqueie. O aviso chega ao desbloquear. Esse é o limite da v1, sem Web Push.
+8. Bloqueie a notificação nas configurações do site e volte. O quadro mostra "Bloqueada" e a explicação de como liberar.
+
+**iPhone (Safari).**
+1. No navegador, o quadro mostra a Notificação "Indisponível neste navegador" e a explicação do iPhone. O som toca com a tela aberta.
+2. Compartilhar › **Adicionar à Tela de Início**. Abra pelo ícone, toque em **Ativar avisos** e permita. **Enviar aviso de teste** mostra a notificação com o app aberto (iOS 16.4 ou mais novo).
+3. Com a tela bloqueada, não há aviso. Isso está escrito no quadro.

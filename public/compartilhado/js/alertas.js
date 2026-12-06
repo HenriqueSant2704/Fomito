@@ -275,42 +275,233 @@ window.Fomito = window.Fomito || {};
   }
 
   /* ---------- 4. AVISOS PARA GARÇOM E MOTOBOY ----------
-     Som + vibração sempre; notificação do navegador quando ele permite
-     (aparece mesmo com a aba em segundo plano). Próximo passo: Web Push com
-     Service Worker, para o celular avisar com a tela bloqueada. */
+     Lote 3B (sem Web Push, que ficou no backlog por decisão do dono):
+     • notificação pelo Service Worker (registration.showNotification): é o único jeito que o Chrome do
+       Android aceita ("new Notification()" lança erro lá). new Notification fica só como reserva no computador;
+     • cada aviso tem a própria tag (por pedido ou mesa) e renotify: o segundo aviso toca de novo, em vez de
+       trocar o primeiro em silêncio; ícone em PNG (o Android não mostra SVG);
+     • vibração direta só com a tela à vista (escondida, o Chrome ignora: quem vibra é a notificação);
+     • som retomado ao voltar para a tela e "Manter a tela acesa" (Wake Lock), guardado no aparelho;
+     • quadro honesto: o que funciona e o que não funciona neste aparelho, com "Enviar aviso de teste".
+     Com a tela bloqueada, o celular congela a página: o aviso chega ao desbloquear. */
   const CHAVE_AVISOS = "fomito.avisos";
+  const CHAVE_TELA_ACESA = "fomito.telaAcesa";
+  const ICONE = "../compartilhado/img/icone-192.png";
+  const SELO = "../compartilhado/img/icone-selo-96.png"; // ícone pequeno da barra de notificações do Android
+  const telaComAvisos = ["garcom", "motoboy"].includes(location.pathname.split("/").filter(Boolean)[0]);
+  const ehIphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const instalado = () => { try { return matchMedia("(display-mode: standalone)").matches || navigator.standalone === true; } catch { return false; } };
   const podeNotificar = () => "Notification" in window;
   const notificacoesAtivas = () => podeNotificar() && Notification.permission === "granted";
+  const guardado = (chave) => { try { return localStorage.getItem(chave) === "1"; } catch { return false; } };
+  const guardar = (chave, sim) => { try { localStorage.setItem(chave, sim ? "1" : "0"); } catch { /* sem armazenamento */ } };
   /** Avisos ligados neste aparelho: o navegador liberou a notificação OU a pessoa já tocou em Ativar (som e vibração) */
-  const avisosLigados = () => {
-    if (notificacoesAtivas()) return true;
-    try { return localStorage.getItem(CHAVE_AVISOS) === "1"; } catch { return false; }
-  };
+  const avisosLigados = () => notificacoesAtivas() || guardado(CHAVE_AVISOS);
+
+  /* Service Worker mínimo (../sw.js, sem cópia offline): só no garçom e no motoboy, com o escopo da própria tela */
+  const comSW = telaComAvisos && "serviceWorker" in navigator && window.isSecureContext;
+  if (comSW) navigator.serviceWorker.register("../sw.js", { scope: "./" }).catch(() => { /* sem Service Worker: fica a reserva */ });
+  const registroAtivo = () => (comSW
+    ? Promise.race([navigator.serviceWorker.ready, new Promise((ok) => setTimeout(() => ok(null), 3000))])
+    : Promise.resolve(null));
 
   /** Pede permissão para notificar. Retorna "granted", "denied", "default" ou "indisponivel". */
   async function ativarNotificacoes() {
-    audio ||= new (window.AudioContext || window.webkitAudioContext)();
-    audio.resume?.();
-    try { localStorage.setItem(CHAVE_AVISOS, "1"); } catch { /* sem armazenamento */ }
+    liberarSom();
+    guardar(CHAVE_AVISOS, true);
     if (!podeNotificar()) return "indisponivel";
     try { return await Notification.requestPermission(); } catch { return "denied"; }
   }
 
   /* O navegador só deixa tocar som depois de um toque na tela: o primeiro toque já libera */
-  const liberarSom = () => {
+  function liberarSom() {
     try { audio ||= new (window.AudioContext || window.webkitAudioContext)(); audio.resume?.(); } catch { /* sem áudio */ }
-  };
-  ["pointerdown", "keydown"].forEach((ev) => document.addEventListener(ev, liberarSom, { once: true, capture: true }));
+  }
+  ["pointerdown", "keydown"].forEach((ev) => document.addEventListener(ev, () => { liberarSom(); redesenharQuadros(); }, { once: true, capture: true }));
 
-  /** Som + vibração + notificação. tag evita repetir o mesmo aviso. */
+  /** Mostra a notificação do sistema. true: o navegador aceitou mostrar. */
+  async function notificar(titulo, texto, tag) {
+    if (!notificacoesAtivas()) return false;
+    const url = location.origin + location.pathname; // tocar na notificação volta para esta tela
+    try {
+      const reg = await registroAtivo();
+      if (reg?.showNotification) {
+        await reg.showNotification(titulo, { body: texto, tag, renotify: true, icon: ICONE, badge: SELO, vibrate: [200, 100, 200, 100, 200], data: { url } });
+        return true;
+      }
+    } catch { /* segue para a reserva */ }
+    try { new Notification(titulo, { body: texto, tag, icon: ICONE }); return true; } catch { return false; } // reserva: computador
+  }
+
+  /** Som + vibração + notificação. tag: um aviso por pedido ou mesa (o mesmo aviso não se repete). */
   function avisar(titulo, texto, tag) {
     const tocou = tocarAlerta();
-    try { navigator.vibrate?.([200, 100, 200]); } catch { /* sem vibração */ }
-    if (notificacoesAtivas() && document.visibilityState !== "visible") {
-      try { new Notification(titulo, { body: texto, tag, icon: "../compartilhado/img/simbolo.svg" }); } catch { /* alguns celulares exigem Service Worker */ }
+    if (document.visibilityState === "visible") {
+      try { navigator.vibrate?.([200, 100, 200]); } catch { /* sem vibração */ }
+    } else {
+      notificar(titulo, texto, tag); // com a tela à vista, o aviso na tela e o som bastam
     }
     return tocou;
   }
 
-  Fomito.alertas = { imprimirTexto, tocarAlerta, textoCupom, partesCupom, ROTULOS, imprimirCupom, textoCupomComanda, imprimirComanda, enviarWhatsApp, ativarNotificacoes, notificacoesAtivas, avisosLigados, podeNotificar, avisar };
+  /** Aviso de teste do quadro: som, vibração e notificação, mesmo com a tela à vista. */
+  async function avisoDeTeste() {
+    const { som } = Fomito.config.ler();
+    const tocou = tocarAlerta(som?.volume ?? 0.6);
+    try { navigator.vibrate?.([200, 100, 200]); } catch { /* sem vibração */ }
+    const notificou = await notificar("Aviso de teste", "Os avisos estão funcionando neste aparelho.", `teste-${Date.now()}`);
+    const msg = notificou
+      ? "Aviso de teste enviado. Confira a notificação na barra do celular."
+      : tocou ? "Aviso de teste: o som tocou. A notificação não está liberada neste aparelho." : "Aviso de teste enviado. Toque na tela para liberar o som e tente novamente.";
+    Fomito.toast?.(msg, notificou ? "sino" : "info");
+    redesenharQuadros();
+  }
+
+  /* ---------- Manter a tela acesa (Wake Lock) ----------
+     Desligado por padrão e guardado só neste aparelho. O celular solta a trava quando a tela some
+     (outro app, bloqueio): ela é pedida de novo a cada volta para a tela. */
+  let travaTela = null;
+  const podeTelaAcesa = () => "wakeLock" in navigator;
+  const querTelaAcesa = () => guardado(CHAVE_TELA_ACESA);
+  async function pedirTelaAcesa() {
+    if (!querTelaAcesa() || !podeTelaAcesa() || document.visibilityState !== "visible" || travaTela) return;
+    try {
+      travaTela = await navigator.wakeLock.request("screen");
+      travaTela.addEventListener("release", () => { travaTela = null; redesenharQuadros(); });
+    } catch { travaTela = null; }
+    redesenharQuadros();
+  }
+  async function manterTelaAcesa(ligar) {
+    guardar(CHAVE_TELA_ACESA, ligar);
+    if (ligar) return pedirTelaAcesa();
+    try { await travaTela?.release(); } catch { /* já solta */ }
+    travaTela = null;
+    redesenharQuadros();
+  }
+  /* Voltou para a tela: retoma o som (o celular suspende o áudio em segundo plano) e pede a tela acesa de novo */
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    try { if (audio && audio.state !== "running") audio.resume?.(); } catch { /* sem áudio */ }
+    pedirTelaAcesa();
+    redesenharQuadros(); // a permissão pode ter mudado nas configurações do celular
+  });
+
+  /* ---------- Quadro de avisos (garçom e motoboy) ----------
+     Mostra o que funciona neste aparelho: som, notificação (permitida, bloqueada ou indisponível) e tela acesa. */
+  const quadros = new Map(); // elemento → { quando }
+  let quadroAberto = false;
+  let estiloQuadro = false;
+  const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  function colocarEstilo() {
+    if (estiloQuadro) return;
+    estiloQuadro = true;
+    const s = document.createElement("style");
+    s.textContent = `
+      .quadro-avisos { border-radius: var(--raio-md); background: var(--verde-claro); color: var(--verde-escuro); font-size: 12.5px; }
+      .quadro-avisos--atencao { background: var(--laranja-claro); color: #6B4A1F; border: 1px solid #F6D3A8; }
+      .quadro-avisos > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-weight: 500; }
+      .quadro-avisos > summary::-webkit-details-marker { display: none; }
+      .quadro-avisos__ver { margin-left: auto; white-space: nowrap; font-weight: 700; text-decoration: underline; }
+      .quadro-avisos__corpo { padding: 2px 12px 12px; display: flex; flex-direction: column; gap: 10px; color: var(--texto); }
+      .quadro-avisos__lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+      .quadro-avisos__lista li { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; background: var(--superficie); border: 1px solid var(--borda); border-radius: 10px; padding: 8px 10px; }
+      .quadro-avisos__lista b { min-width: 92px; }
+      .quadro-avisos__ok { color: var(--verde-escuro); font-weight: 700; }
+      .quadro-avisos__alerta { color: #9A3412; font-weight: 700; }
+      .quadro-avisos__lista .btn { margin-left: auto; }
+      .quadro-avisos__tela { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+      .quadro-avisos__nota { margin: 0; color: var(--texto-suave, #5b5470); line-height: 1.45; }
+      .quadro-avisos__botoes { display: flex; gap: 8px; flex-wrap: wrap; }`;
+    document.head.appendChild(s);
+  }
+
+  function htmlQuadro({ quando }) {
+    if (!avisosLigados()) {
+      return `
+        <div class="ativar-avisos">
+          ${Fomito.icone ? Fomito.icone("sino") : ""}
+          <span>Ative os avisos para ser notificado quando ${esc(quando)}.</span>
+          <button type="button" class="btn btn--destaque btn--sm" data-quadro="ativar">Ativar avisos</button>
+        </div>`;
+    }
+    const somOk = !!audio && audio.state === "running";
+    const notif = podeNotificar() ? Notification.permission : "indisponivel";
+    const tela = !podeTelaAcesa() ? "indisponivel" : travaTela ? "ligada" : querTelaAcesa() ? "pedida" : "desligada";
+    const atencao = !somOk || notif !== "granted";
+    const estadoNotif = {
+      granted: `<span class="quadro-avisos__ok">Permitida</span>`,
+      denied: `<span class="quadro-avisos__alerta">Bloqueada</span>`,
+      default: `<span class="quadro-avisos__alerta">Ainda não permitida</span><button type="button" class="btn btn--sm" data-quadro="permitir">Permitir notificação</button>`,
+      indisponivel: `<span class="quadro-avisos__alerta">Indisponível neste navegador</span>`,
+    }[notif];
+    const estadoTela = tela === "indisponivel"
+      ? `<span class="quadro-avisos__alerta">Indisponível neste navegador</span>`
+      : `<label class="quadro-avisos__tela"><input type="checkbox" data-quadro="tela"${querTelaAcesa() ? " checked" : ""}> Manter a tela acesa</label>
+         <span class="${tela === "ligada" ? "quadro-avisos__ok" : ""}">${tela === "ligada" ? "Ligada" : tela === "pedida" ? "Volta ao abrir esta tela" : "Desligada"}</span>`;
+    const notas = [
+      "Com a tela bloqueada, o celular pausa esta página: o aviso chega quando a tela for desbloqueada. Para receber na hora, mantenha esta tela aberta e a tela acesa (de preferência no carregador).",
+      ...(notif === "denied" && !ehIphone ? ["Para liberar a notificação no Chrome: toque no ícone ao lado do endereço › Permissões › Notificações › Permitir e recarregue a página. No app instalado: Configurações do Android › Apps › Chrome › Notificações."] : []),
+      ...(ehIphone ? [`No iPhone, a notificação só funciona com o app instalado na tela de início (Compartilhar › Adicionar à Tela de Início)${instalado() ? "" : ". Este aparelho está usando o navegador"}. Por enquanto, não há aviso com a tela bloqueada.`] : []),
+      ...(notif === "indisponivel" && !ehIphone ? ["Este navegador não mostra notificações. Use o Chrome atualizado."] : []),
+      ...(tela === "indisponivel" ? ["Este navegador não mantém a tela acesa. Aumente o tempo de bloqueio da tela nas configurações do celular."] : []),
+    ];
+    return `
+      <details class="quadro-avisos${atencao ? " quadro-avisos--atencao" : ""}"${quadroAberto ? " open" : ""}>
+        <summary>${Fomito.icone ? Fomito.icone(atencao ? "info" : "check", "ic--sm") : ""}<span>Avisos ativados${atencao ? " com limitações neste aparelho" : ""}. Você será avisado quando ${esc(quando)}.</span><span class="quadro-avisos__ver">Detalhes</span></summary>
+        <div class="quadro-avisos__corpo">
+          <ul class="quadro-avisos__lista">
+            <li><b>Som</b>${somOk ? `<span class="quadro-avisos__ok">Liberado</span>` : `<span class="quadro-avisos__alerta">Toque em qualquer lugar da tela para liberar</span>`}</li>
+            <li><b>Notificação</b>${estadoNotif}</li>
+            <li><b>Tela acesa</b>${estadoTela}</li>
+          </ul>
+          ${notas.map((n) => `<p class="quadro-avisos__nota">${n}</p>`).join("")}
+          <div class="quadro-avisos__botoes">
+            <button type="button" class="btn btn--sm btn--destaque" data-quadro="teste">Enviar aviso de teste</button>
+            <button type="button" class="btn btn--sm" data-quadro="teste10">Testar em 10 segundos</button>
+          </div>
+        </div>
+      </details>`;
+  }
+
+  function redesenharQuadros() {
+    for (const [el, op] of quadros) {
+      if (!el.isConnected) { quadros.delete(el); continue; }
+      el.innerHTML = htmlQuadro(op);
+    }
+  }
+
+  /**
+   * Monta o quadro de avisos no elemento. quando: "um pedido ficar pronto" (completa a frase
+   * "Você será avisado quando ..."). Os botões do quadro funcionam sozinhos.
+   */
+  function quadroAvisos(el, { quando }) {
+    if (!el) return;
+    colocarEstilo();
+    quadros.set(el, { quando });
+    el.innerHTML = htmlQuadro({ quando });
+    if (el.dataset.quadroLigado) return;
+    el.dataset.quadroLigado = "1";
+    el.addEventListener("toggle", (e) => { if (e.target.matches?.(".quadro-avisos")) quadroAberto = e.target.open; }, true);
+    el.addEventListener("change", (e) => { if (e.target.matches('[data-quadro="tela"]')) manterTelaAcesa(e.target.checked); });
+    el.addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-quadro]");
+      if (!b || b.dataset.quadro === "tela") return;
+      if (b.dataset.quadro === "ativar" || b.dataset.quadro === "permitir") {
+        const r = await ativarNotificacoes();
+        tocarAlerta(Fomito.config.ler().som?.volume ?? 0.6);
+        Fomito.toast?.(r === "granted" ? "Avisos ativados" : "Som ativado. O navegador não liberou a notificação: mantenha esta tela aberta.", r === "granted" ? "sino" : "info");
+        pedirTelaAcesa();
+        return redesenharQuadros();
+      }
+      if (b.dataset.quadro === "teste") return avisoDeTeste();
+      if (b.dataset.quadro === "teste10") {
+        Fomito.toast?.("Saia desta tela ou abra outro aplicativo. O aviso de teste chega em 10 segundos.", "info");
+        setTimeout(avisoDeTeste, 10000);
+      }
+    });
+  }
+
+  if (telaComAvisos) pedirTelaAcesa(); // escolha guardada neste aparelho: já pede ao abrir
+
+  Fomito.alertas = { imprimirTexto, tocarAlerta, textoCupom, partesCupom, ROTULOS, imprimirCupom, textoCupomComanda, imprimirComanda, enviarWhatsApp, ativarNotificacoes, notificacoesAtivas, avisosLigados, podeNotificar, avisar, quadroAvisos, manterTelaAcesa };
 })();

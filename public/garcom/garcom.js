@@ -756,27 +756,8 @@ if (estado.mesaAtual) renderComanda();
    A cada 3 segundos confere as comandas (o cliente pede pelo QR e a
    cozinha marca pronto em outros aparelhos). Pedido pronto para servir
    e conta pedida tocam o som, vibram e mostram a notificação do celular. */
-function renderAvisoNotificacao() {
-  const el = $("#avisoNotificacao");
-  if (alertas.avisosLigados()) {
-    el.innerHTML = `<div class="avisos-ok">${icone("check", "ic--sm")}Avisos ativados${alertas.notificacoesAtivas() ? "" : " (som e vibração: mantenha esta tela aberta)"}. Você será avisado quando um pedido ficar pronto ou uma mesa pedir a conta.</div>`;
-    return;
-  }
-  el.innerHTML = `
-    <div class="ativar-avisos">
-      ${icone("sino")}
-      <span>Ative os avisos para ser notificado quando um pedido ficar pronto ou uma mesa pedir a conta.</span>
-      <button class="btn btn--destaque btn--sm" data-ativar-avisos>Ativar avisos</button>
-    </div>`;
-}
-$("#avisoNotificacao").addEventListener("click", async (e) => {
-  if (!e.target.closest("[data-ativar-avisos]")) return;
-  const r = await alertas.ativarNotificacoes();
-  alertas.tocarAlerta();
-  toast(r === "granted" ? "Avisos ativados" : "Som ativado. O navegador não liberou a notificação: mantenha esta tela aberta.", r === "granted" ? "sino" : "info");
-  renderAvisoNotificacao();
-});
-renderAvisoNotificacao();
+/* Quadro de avisos (Lote 3B, alertas.js): som, notificação e "Manter a tela acesa", com aviso de teste */
+alertas.quadroAvisos($("#avisoNotificacao"), { quando: "um pedido ficar pronto ou uma mesa pedir a conta" });
 
 const verificarMudancasGarcom = () => {
   const agora = JSON.stringify(comandas.abertas());
