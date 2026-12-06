@@ -312,6 +312,8 @@ r.put('/config/servico', exigirPode('tela.configuracoes'), grava(async (req) => 
 r.put('/cardapio', exigirPode('tela.cardapio'), grava(async (req) => { await loja.salvarCardapio(req.body); }));
 /* Etapa 5 · lote 5: aba Entrega de Configurações (taxa única e tempo estimado). Junção com a Etapa 4: quem tem "Configurações" */
 r.put('/loja/entrega', exigirPode('tela.configuracoes'), grava((req) => loja.salvarEntrega(req.body || {})));
+/* Configurações › Loja (decisão do dono, 07/12): contato, endereço e horário com "Configurações" (o PUT /cardapio pede "Cardápio") */
+r.put('/loja/funcionamento', exigirPode('tela.configuracoes'), grava((req) => loja.salvarFuncionamento(req.body || {})));
 
 /** Pausar ou voltar a receber pedidos (o atendente também pode) */
 /** Número de mesas do salão (tela de Comandas) */

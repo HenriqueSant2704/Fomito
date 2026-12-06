@@ -48,7 +48,7 @@ function entraEm(f) {
 /* ---------- Aba: Pagamentos (só o administrador) ---------- */
 function abaFormasFin() {
   const cfg = fin.formasCfg;
-  if (!cfg || !fin.contas) return `<div class="card painel-card">${fin.erro ? `<p class="form-erro">${finEsc(fin.erro)}</p>` : `<p class="suave">Carregando…</p>`}</div>`;
+  if (!cfg || !fin.contas) return cadastroSemDados(fin.erro || (!cfg && fin.erroFormas) || "");
   rascunhoTaxa ||= novoRascunhoTaxa(Fomito.config.ler().caixa?.taxaModo);
   acompanharServidor({ taxa: rascunhoTaxa }, { taxaModo: Fomito.config.ler().caixa?.taxaModo });
   const modo = rascunhoTaxa.modo;

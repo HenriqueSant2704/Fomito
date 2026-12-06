@@ -271,7 +271,7 @@ async function destinoDoPagamento(c, m, { dia, corrigindo = false } = {}) {
         : await c.query('SELECT id FROM caixa_contas WHERE ativo AND $1 = ANY(recebe) ORDER BY ordem, nome LIMIT 1', [g]);
       id = x?.id || null;
     }
-    if (!id) falhar(409, `Nenhum caixa aberto recebe ${nome}. Abra um caixa no painel (Caixa › Caixas) ou marque em Configurações › Pagamentos qual caixa recebe ${nome}.`);
+    if (!id) falhar(409, `Nenhum caixa aberto recebe ${nome}. Abra um caixa no painel (Caixa › Caixas) ou marque em Configurações › Pagamentos qual caixa recebe ${nome} (peça ao administrador).`);
   }
   const conta = await mov.travarCaixa(c, id);
   if (conta.controla_sessao && !(await sessoes.aberta(c, conta.id))) {

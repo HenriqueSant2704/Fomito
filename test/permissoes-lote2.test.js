@@ -39,6 +39,8 @@ const TABELA = [
   /* Etapa 5 (junção com a Etapa 4): serviço da mesa e aba Entrega de Configurações */
   ['PUT /config/servico',                                'admin', 'pode tela.configuracoes'],
   ['PUT /loja/entrega',                                  'admin', 'pode tela.configuracoes'],
+  /* Configurações reorganizadas (decisão do dono, 07/12): contato, endereço e horário da aba Loja, com aviso às telas */
+  ['PUT /loja/funcionamento',                            'admin', 'pode tela.configuracoes'],
   ['POST /loja/mesas',                                   'balcao', 'pode tela.comandas'],
   ['POST /loja/aberta',                                  'balcao', 'pode tela.pedidos'],
   ['GET /mesas/:numero/qr.svg',                          'balcao', 'pode tela.comandas'],

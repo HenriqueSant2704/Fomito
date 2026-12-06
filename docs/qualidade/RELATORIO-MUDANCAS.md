@@ -5207,5 +5207,51 @@ Também conferido no Chromium, clicando: Salvar sem mudança não manda nada; ta
 9. No celular: as abas rolam na própria linha, as formas e os caixas viram cartões e a faixa mostra "Restaurar" e "Salvar alterações" lado a lado.
 
 **Pendências e avisos:**
-- Quem tem "Configurações" e não tem "Cardápio" não grava contato, endereço e horário: eles vão pelo `PUT /cardapio`, que pede `tela.cardapio` (era assim antes; a taxa e o tempo de entrega gravam). Decisão do dono: mudar a rota ou a permissão.
-- A janela do perfil Atendente, em Equipe, ainda cita "Configurações › Caixa" (`equipe.js`, outra branch).
+- ~~Quem tem "Configurações" e não tem "Cardápio" não grava contato, endereço e horário~~: resolvido nas correções da revisão (abaixo), com a rota própria `PUT /loja/funcionamento` (decisão do dono).
+- A janela do perfil Atendente, em Equipe, ainda cita "Configurações › Caixa" (`equipe.js`, outra branch; ajustado na junção).
+
+### Correções da revisão independente e horário com Configurações (07/12)
+
+A revisão deu "não pronto". O que mudou:
+
+**Decisão nova do dono: contato, endereço e horário com "Configurações"** (seção 26 do `PLANO-CAIXA-E-CONFIGURACOES.md`):
+- Rota nova `PUT /loja/funcionamento` (`src/rotas.js`, `src/loja.js › salvarFuncionamento`), com `exigirPode('tela.configuracoes')` e aviso às telas (`grava`), como a da Entrega.
+- Grava só rua, número, bairro, cidade, telefone, abre, fecha, dias, link do mapa e o texto do horário, sobre o que está gravado. Campo que não veio fica como está. Produtos, preços, categorias, mesas, "Recebendo pedidos", formas, taxa e tempo de entrega não mudam, mesmo se vierem no corpo. Horário fora do formato (ex.: 25:00) ou dias que não são lista: 400.
+- O endereço completo é montado no servidor com os quatro campos.
+- O painel salva a aba Loja por ela; Configurações não usa mais o `PUT /cardapio`. Quem não tem "Cardápio" continua sem mexer em produtos e preços.
+- Mapa de rotas (`test/permissoes-lote2.test.js`): `PUT /loja/funcionamento` com `pode tela.configuracoes` e o aviso "telas".
+
+**Achados:**
+1. **(Alta) Falha no meio do Salvar.**
+   - Antes, quando uma parte falhava, os rascunhos ficavam nulos sem a tela ser refeita: digitar depois quebrava (`TypeError`) e a edição se perdia. O rascunho da loja não era esquecido ao sair e travava os salvamentos seguintes.
+   - Agora (`configuracoes.js › executarPlano`, `mensagemDoSalvar`, `passosSemPermissao`; `painel.js › salvarConfiguracoes`):
+     - antes de enviar, confere a permissão de cada parte; se alguma for recusada, nada vai ("Sem permissão para salvar …. Nada foi salvo.");
+     - cada parte gravada sai do rascunho; na primeira falha, as seguintes não vão, a tela é refeita e o rascunho da parte que falhou continua, para tentar de novo;
+     - a mensagem diz o que foi salvo e o que não foi, com o motivo: "Salvo: Entrega e configurações. Não salvo: contato, endereço e horário (motivo).";
+     - campo de um rascunho já esquecido refaz a tela em vez de quebrar;
+     - sair de Configurações esquece também a loja.
+2. **(Média, já existia) O `PUT /config` regravava a configuração inteira a partir da cópia de quando a tela abriu.** Agora o Salvar manda só as partes que a pessoa mudou (cada texto do WhatsApp, cada cor, o volume…), sobre a configuração de agora do servidor (`configComMudancas`). Ao abrir a página ou trocar de aba, a cópia acompanha o servidor no que a pessoa não mexeu. Ao sair de Configurações, a cópia sem mudança é esquecida. Exemplo testado: outro computador muda um texto do WhatsApp, esta tela muda só o volume, e o texto do outro fica.
+3. **(Baixa)** A cor escolhida no seletor (que vem em minúsculas) é guardada em maiúsculas: escolher a mesma cor não conta como mudança.
+4. **(Baixa)** O botão da variável, sem a pessoa ter posto o cursor no texto, coloca a variável no fim (antes ia para o começo). Com o cursor no texto, entra onde ele está.
+5. **(Baixa)** Endereço: mexeu num campo, os outros três vão com o valor de agora do servidor (não com o do rascunho).
+6. **(Baixa)** Configurações não usa mais o `PUT /cardapio` (item da decisão).
+7. **Sugestões feitas:**
+   - Pagamentos e Caixas mostram o erro com **Tentar de novo** quando o cadastro não carrega (antes ficava "Carregando…" para sempre se `GET /financeiro/formas` falhasse);
+   - a mensagem "Nenhum caixa aberto recebe …" termina com "(peça ao administrador)";
+   - o contador "X de Y ligadas" do WhatsApp muda ao ligar ou desligar.
+
+**Testes** (`test/telas-configuracoes.test.js`):
+- falha simulada em cada um dos cinco passos: o que foi antes fica salvo, o resto não vai, e a mensagem diz o quê;
+- conferência de permissão antes de enviar;
+- a configuração mesclada com a de outro computador;
+- o endereço com o valor de agora;
+- os botões e as mensagens novas;
+- no banco: um perfil só com "Configurações" muda o horário e o endereço pela rota nova, recebe 403 no `PUT /cardapio`, e o cardápio (produtos, categorias, formas), a taxa, as mesas e "Recebendo pedidos" ficam intactos; sem "Configurações", 403.
+
+Conferido também no Chromium sem janela com o roteiro do revisor (a rota da loja respondendo 403): a mensagem "Salvo: Entrega e configurações. Não salvo: contato, endereço e horário (…)", nenhum erro ao digitar depois, a segunda tentativa reenviando o horário e, depois de sair e voltar, o Salvar da marca sem a loja velha. Quem tem só "Configurações" agora manda o horário pela rota nova.
+
+Suíte inteira: 788 testes, 788 passaram (eram 784).
+
+**Roteiro para o dono** (além do anterior):
+1. Entre como uma pessoa só com "Configurações", sem "Cardápio": em Configurações › Loja, mude o horário e o endereço e salve. Confira no cardápio do cliente; em Cardápio, essa pessoa continua sem acesso.
+2. Em dois computadores: num, mude o texto de uma mensagem do WhatsApp e salve; no outro, já aberto em Configurações, mude só o volume e salve. O texto do primeiro continua.

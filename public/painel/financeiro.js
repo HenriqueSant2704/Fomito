@@ -80,7 +80,8 @@ async function carregarBaseFin(forcar = false) {
       pode("tela.movimentacoes") ? Fomito.api("GET", "/financeiro/movimentos/usuarios") : []]);
     Object.assign(fin, { contas, categorias, usuarios, erro: "" });
     /* Etapa 5 · lote 7: o cadastro das formas (Configurações › Pagamentos; só o administrador) */
-    if (souAdmin()) fin.formasCfg = await Fomito.api("GET", "/financeiro/formas").catch(() => fin.formasCfg || null);
+    /* Revisão (07/12): a falha fica guardada, para Configurações › Pagamentos mostrar o erro e "Tentar de novo" */
+    if (souAdmin()) fin.formasCfg = await Fomito.api("GET", "/financeiro/formas").then((r) => { fin.erroFormas = ""; return r; }, (err) => { fin.erroFormas = err.message; return fin.formasCfg || null; });
   } catch (err) { fin.erro = err.message; }
 }
 
@@ -385,8 +386,10 @@ function cartaoCategorias() {
 }
 
 /** A aba Caixas de Configurações: a tabela dos caixas e as categorias */
+/** Carregando, ou o erro com "Tentar de novo" (Configurações › Caixas e Pagamentos) */
+const cadastroSemDados = (erro) => `<div class="card painel-card">${erro ? `<div class="entre" style="gap:12px;flex-wrap:wrap"><p class="form-erro" style="margin:0">${finEsc(erro)}</p><button type="button" class="btn btn--contorno btn--sm" data-recarregar-cfg>${icone("relogio", "ic--sm")} Tentar de novo</button></div>` : `<p class="suave">Carregando…</p>`}</div>`;
 function abaCaixasCfg() {
-  if (!fin.contas) return `<div class="card painel-card">${fin.erro ? `<p class="form-erro">${finEsc(fin.erro)}</p>` : `<p class="suave">Carregando…</p>`}</div>`;
+  if (!fin.contas) return cadastroSemDados(fin.erro);
   return `
     <div class="card painel-card">
       <div class="painel-card__topo">

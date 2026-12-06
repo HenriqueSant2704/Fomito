@@ -375,3 +375,4 @@ Base: auditoria das telas Configurações e Equipe (capturas em 1280, 1366 e 390
 | Defeitos | Etiqueta "80mm" da prévia do cupom seguir o papel; o liga/desliga do som em um lugar só |
 | Equipe | Pessoas em tabela (filtros, busca e "Novo acesso" na barra); Perfis com ações em ícones; janela do perfil legível (uma coluna por grupo, títulos visíveis, "marcar todos", nomes curtos, limite na linha do desconto); janela da pessoa enxuta (lista de marcar pré-preenchida pelo perfil, etiqueta "Só desta pessoa") |
 | Horário por dia, feriado, área de entrega | **Backlog** |
+| Contato, endereço e horário (Configurações › Loja) | **Passam a ser de quem tem "Configurações"** (revisão de 07/12): rota própria `PUT /loja/funcionamento` (`exigirPode('tela.configuracoes')`, aviso às telas), que grava só esses campos sobre o que está gravado; produtos, preços, mesas, `aberta`, formas e taxa não mudam; quem não tem Cardápio continua sem mexer em produtos e preços |

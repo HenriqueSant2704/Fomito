@@ -1353,20 +1353,36 @@ function avisarPedidoNovo(texto) {
    Sua marca) e um jeito só de salvar. Quem vê cada aba e o plano do Salvar: configuracoes.js */
 let abaConfig = "loja";
 let rascunho = null; // cópia das configurações enquanto o dono edita
-let rascunhoBase = null; // como a cópia estava ao ser criada (o Salvar só manda o PUT /config se algo mudou)
-/* Os rascunhos das rotas próprias (configuracoes.js): Loja › Entrega, Mesa e "Como mostrar a taxa" */
+let rascunhoBase = null; // a configuração de quando a cópia foi feita (o Salvar manda só o que mudou desde ela)
+/* Os rascunhos das rotas próprias (configuracoes.js): Loja (contato, endereço e horário; Entrega), Mesa e "Como mostrar a taxa" */
 let rascunhoServico = null;
 let rascunhoTaxa = null;
+/* A configuração de agora (Fomito.estado, sincronizado), com o exemplo da notinha (abrir Impressora não conta como mudança) */
+function configDeAgora() {
+  const c = Fomito.config.ler();
+  if (!Array.isArray(c.impressao.pedidoTeste?.itens) || !c.impressao.pedidoTeste.itens.length) c.impressao.pedidoTeste = pedidoTestePadrao();
+  return c;
+}
 function garantirRascunho() {
   if (rascunho) return rascunho;
-  rascunho = Fomito.config.ler();
-  lerPedidoTeste(); // o exemplo da notinha já entra na base (abrir a aba Impressora não conta como mudança)
-  rascunhoBase = marcaDaConfig(rascunho);
+  rascunho = configDeAgora();
+  rascunhoBase = structuredClone(rascunho);
   return rascunho;
 }
-/* Saiu de Configurações: os rascunhos que vão para rotas próprias são esquecidos (lote 5b); a cópia da configuração e a
-   da loja continuam, como antes (o Salvar só manda o que mudou, com o valor de agora no que não mudou) */
-function esquecerRascunhosDoServidor() { rascunhoEntrega = null; rascunhoServico = null; rascunhoTaxa = null; }
+/* Revisão (07/12): ao abrir a página ou trocar de aba, a cópia acompanha o servidor no que a pessoa não mexeu (um texto do
+   WhatsApp mudado em outro computador aparece aqui e não é desfeito pelo Salvar) */
+function acompanharConfig() {
+  if (!rascunho) return;
+  const agora = configDeAgora();
+  rascunho = configComMudancas(rascunho, rascunhoBase, agora);
+  rascunhoBase = agora;
+}
+/* Saiu de Configurações: os rascunhos das rotas próprias são esquecidos (lote 5b; desde a revisão de 07/12 também o da loja);
+   a cópia da configuração, só se não tiver mudança (com mudança ela fica e acompanha o servidor no resto) */
+function esquecerRascunhosDoServidor() {
+  rascunhoEntrega = null; rascunhoServico = null; rascunhoTaxa = null; rascunhoLoja = null;
+  if (!configMudou(rascunho, rascunhoBase)) { rascunho = null; rascunhoBase = null; }
+}
 
 /* "Restaurar" volta ao padrão SÓ a parte da aba aberta (antes voltava tudo, até as cores) */
 const RESTAURAR = {
@@ -1390,6 +1406,7 @@ function irAbaConfig(id) {
 
 /* Ao abrir a página ou trocar de aba: Pagamentos e Caixas buscam os cadastros de novo (como fazia a página do caixa) */
 function abrirConfiguracoes() {
+  acompanharConfig();
   renderConfiguracoes();
   if (!ABAS_COM_CADASTRO.includes(abaConfig)) return;
   const aba = abaConfig;
@@ -1504,6 +1521,7 @@ const VARIAVEIS_WHATS = [
   ["motivo", "Motivo do cancelamento", "cancelado"], ["comprovante", "Comprovante montado pelo sistema com os valores reais", "convenio_pago"],
   ["link", "Link para Meus pedidos", "avaliar"],
 ];
+const textoLigadas = (modelos) => `${Object.values(modelos).filter((m) => m.ativo).length} de ${Object.keys(modelos).length} ligadas`;
 let whatsAberta = null; // a mensagem aberta para editar (uma de cada vez)
 /* A caixa de texto cresce com o texto (sem barra de rolagem dentro dela) */
 const ajustarAltura = (ta) => { if (!ta) return; ta.style.height = "auto"; ta.style.height = `${ta.scrollHeight + 2}px`; };
@@ -1534,7 +1552,7 @@ function configWhatsApp() {
       </div>
 
       <div class="card painel-card">
-        <div class="painel-card__topo"><h3>Mensagens automáticas</h3><span class="pequeno fraco">${Object.values(w.modelos).filter((m) => m.ativo).length} de ${Object.keys(w.modelos).length} ligadas</span></div>
+        <div class="painel-card__topo"><h3>Mensagens automáticas</h3><span class="pequeno fraco" id="contaLigadas">${textoLigadas(w.modelos)}</span></div>
         <div class="cfg-msgs">${Object.entries(w.modelos).map(([id, m]) => `
           <div class="cfg-msg ${whatsAberta === id ? "cfg-msg--aberta" : ""}">
             <div class="cfg-msg__linha">
@@ -1546,13 +1564,16 @@ function configWhatsApp() {
       </div>
     </div>`;
 }
-/** Insere a variável no cursor da mensagem (ou no fim, se a caixa não tinha o cursor) e atualiza a prévia */
+/** Insere a variável no cursor da mensagem e atualiza a prévia. Se a pessoa ainda não pôs o cursor no texto (a caixa nunca
+    recebeu o foco; o navegador diz 0, o começo), a variável vai para o fim (revisão de 07/12) */
 function inserirVariavel(id, variavel) {
   const ta = $(`#modelo-${id}`);
   if (!ta) return;
-  const ini = ta.selectionStart ?? ta.value.length, fim = ta.selectionEnd ?? ini;
+  const usouCursor = ta.dataset.cursor === "1";
+  const ini = usouCursor ? ta.selectionStart : ta.value.length, fim = usouCursor ? ta.selectionEnd : ini;
   ta.setRangeText(variavel, ini, fim, "end");
   ta.focus();
+  ta.dataset.cursor = "1";
   ta.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
@@ -1895,10 +1916,15 @@ function ligarConfig() {
   const sec = $('[data-secao="configuracoes"].secao');
   const atualizarPrevia = () => { const el = $("#previaApp"); if (el) el.innerHTML = previaApp(rascunho.marca); };
   ligarDadosTeste(sec);
+  if (!sec.dataset.cursorLigado) {
+    sec.dataset.cursorLigado = "1";
+    sec.addEventListener("focusin", (e) => { if (e.target.matches?.(".cfg-msg__texto")) e.target.dataset.cursor = "1"; });
+  }
 
   sec.onclick = async (e) => {
     const aba = e.target.closest("[data-aba]");
     if (aba) return irAbaConfig(aba.dataset.aba);
+    if (e.target.closest("[data-recarregar-cfg]")) { fin.erro = ""; fin.erroFormas = ""; return abrirConfiguracoes(); }
     const paleta = e.target.closest("[data-paleta]");
     if (paleta) {
       [rascunho.marca.corPrincipal, rascunho.marca.corDestaque] = paleta.dataset.paleta.split(",");
@@ -1907,6 +1933,7 @@ function ligarConfig() {
     if (e.target.closest("#mLogoRemover")) { rascunho.marca.logo = ""; return renderConfiguracoes(); }
     const dia = e.target.closest("[data-dia]");
     if (dia) {
+      if (!rascunhoLoja) return renderConfiguracoes();
       const d = Number(dia.dataset.dia);
       rascunhoLoja.dias = (rascunhoLoja.dias || []).includes(d) ? rascunhoLoja.dias.filter((x) => x !== d) : [...(rascunhoLoja.dias || []), d];
       dia.classList.toggle("ativo");
@@ -1927,6 +1954,7 @@ function ligarConfig() {
     if (e.target.closest("#wDesconectar")) {
       await Fomito.acao("POST", "/whatsapp/desconectar");
       rascunho.whatsapp.conectado = false;
+      if (rascunhoBase) rascunhoBase.whatsapp.conectado = false; // a conexão não é mudança da pessoa
       toast("WhatsApp desconectado", "whatsapp");
       return renderConfiguracoes();
     }
@@ -2023,7 +2051,7 @@ function ligarConfig() {
       }
     }
     if (t.dataset.marca) {
-      rascunho.marca[t.dataset.marca] = t.value;
+      rascunho.marca[t.dataset.marca] = t.type === "color" ? t.value.toUpperCase() : t.value;
       if (t.type === "color") t.nextElementSibling.value = t.value.toUpperCase();
       atualizarPrevia();
       const previaLogo = $(".logo-envio__previa"); if (previaLogo) previaLogo.innerHTML = Fomito.config.simbolo(rascunho.marca);
@@ -2034,6 +2062,7 @@ function ligarConfig() {
       $(`#previa-${t.dataset.modelo}`).innerHTML = previaWhats(t.value);
       ajustarAltura(t);
     }
+    if ((t.dataset.entrega && !rascunhoEntrega) || (t.dataset.loja && !rascunhoLoja) || (t.dataset.servico && !rascunhoServico)) return renderConfiguracoes();
     if (t.dataset.entrega) rascunhoEntrega[t.dataset.entrega] = t.value;
     if (t.dataset.servico === "pct") rascunhoServico.pct = t.value;
     if (t.dataset.loja) {
@@ -2058,8 +2087,11 @@ function ligarConfig() {
 
   sec.onchange = (e) => {
     const t = e.target;
-    if (t.dataset.marca) { rascunho.marca[t.dataset.marca] = t.value; atualizarPrevia(); }
-    if (t.dataset.modeloAtivo) rascunho.whatsapp.modelos[t.dataset.modeloAtivo].ativo = t.checked;
+    if (t.dataset.marca) { rascunho.marca[t.dataset.marca] = t.type === "color" ? t.value.toUpperCase() : t.value; atualizarPrevia(); }
+    if (t.dataset.modeloAtivo) {
+      rascunho.whatsapp.modelos[t.dataset.modeloAtivo].ativo = t.checked;
+      const conta = $("#contaLigadas"); if (conta) conta.textContent = textoLigadas(rascunho.whatsapp.modelos);
+    }
     if (t.id === "iAuto") rascunho.impressao.aoAceitar = t.checked;
     if (t.dataset.ptestePag != null) { lerPedidoTeste().pag = t.value; redesenharPreviaTeste(); }
     if (t.id === "iLargura") {
@@ -2067,6 +2099,7 @@ function ligarConfig() {
       const etiqueta = $("#etiquetaPapel"); if (etiqueta) etiqueta.textContent = t.value; // a etiqueta da prévia segue o papel
     }
     /* Mesa (serviço) e Pagamentos ("Como mostrar a taxa"): vão pelo Salvar, como o resto */
+    if ((t.dataset.servico && !rascunhoServico) || (t.dataset.taxaModo != null && !rascunhoTaxa)) return renderConfiguracoes();
     if (t.dataset.servico === "ativo") rascunhoServico.ativo = t.checked;
     if (t.dataset.servico === "modo") rascunhoServico.modo = t.value;
     if (t.dataset.taxaModo != null && t.checked) rascunhoTaxa.modo = t.value;
@@ -2081,46 +2114,46 @@ function ligarConfig() {
 
 /* "Salvar alterações": o mesmo botão em todas as abas com campos simples. Manda, na ordem, só o que mudou (configuracoes.js:
    planoSalvarConfig): Entrega (PUT /loja/entrega), Serviço da mesa (PUT /config/servico), "Como mostrar a taxa"
-   (PUT /financeiro/taxa-modo), a configuração (PUT /config) e contato, endereço e horário (PUT /cardapio, só os campos mudados,
-   sobre o que o servidor tem agora). Com a taxa, o tempo ou o percentual inválidos, nada é salvo. Cada parte que deu certo
-   sai do rascunho na hora: se uma falhar, as seguintes não vão e a mensagem do servidor aparece. */
+   (PUT /financeiro/taxa-modo), a configuração (PUT /config, só as partes mudadas sobre a de agora) e contato, endereço e
+   horário (PUT /loja/funcionamento, só os campos mudados). Com a taxa, o tempo ou o percentual inválidos, ou com uma parte que
+   a pessoa não pode gravar, nada é enviado. Cada parte gravada sai do rascunho; se uma falhar, as seguintes não vão, a tela é
+   redesenhada com o que ficou (o rascunho da parte que falhou continua, para tentar de novo) e a mensagem diz o que foi
+   salvo e o que não foi (revisão de 07/12). */
 let salvandoConfig = false;
 async function salvarConfiguracoes(botao) {
   if (salvandoConfig) return;
+  garantirRascunho();
   const plano = planoSalvarConfig(
     { loja: rascunhoLoja, entrega: rascunhoEntrega, servico: rascunhoServico, taxa: rascunhoTaxa, config: rascunho, configBase: rascunhoBase },
-    { lanchonete: dados.lanchonete, somAtivo: Fomito.estado.config?.som?.ativo !== false });
+    { lanchonete: dados.lanchonete, config: configDeAgora(), somAtivo: Fomito.estado.config?.som?.ativo !== false });
   if (plano.erro) return toast(plano.erro, "info");
   if (!plano.passos.length) return toast("Nenhuma alteração para salvar.", "info");
+  const semPermissao = passosSemPermissao(plano.passos, { admin: podeAbaConfig("pagamentos"), podeConfig: podeAbaConfig("loja") });
+  if (semPermissao.length) return toast(`Sem permissão para salvar ${listaDePartes(semPermissao.map((p) => p.qual))}. Nada foi salvo.`, "info");
   salvandoConfig = true;
   if (botao) botao.disabled = true;
+  /* O horário como aparece no cardápio vai junto, montado sobre a loja de agora */
+  const corpoDe = (p) => (p.qual === "loja" ? { ...p.corpo, horario: Fomito.textoFuncionamento({ ...dados.lanchonete, ...p.corpo }) } : p.corpo);
+  let resultado;
   try {
-    for (const p of plano.passos) {
-      if (p.qual === "loja") {
-        /* Só os campos mudados, sobre a loja de agora (a taxa, o tempo e as mesas ficam como o servidor tem) */
-        Object.assign(dados.lanchonete, p.corpo);
-        dados.lanchonete.horario = Fomito.textoFuncionamento(dados.lanchonete);
-        await Fomito.salvarCardapio();
-        rascunhoLoja = null;
-        continue;
-      }
-      const r = await Fomito.acao(p.metodo, p.url, p.corpo);
+    resultado = await executarPlano(plano.passos, (p) => Fomito.acao(p.metodo, p.url, corpoDe(p)), (p, r) => {
       if (p.qual === "entrega") rascunhoEntrega = null;
       if (p.qual === "servico") { if (Fomito.estado?.config) Fomito.estado.config.mesa = { ...(Fomito.estado.config.mesa || {}), servico: r }; rascunhoServico = null; }
       if (p.qual === "taxa") { if (Fomito.estado?.config) Fomito.estado.config.caixa = { ...(Fomito.estado.config.caixa || {}), taxaModo: r.taxaModo }; rascunhoTaxa = null; }
-      if (p.qual === "config") rascunho = null;
-    }
+      if (p.qual === "config") { rascunho = null; rascunhoBase = null; }
+      if (p.qual === "loja") rascunhoLoja = null;
+    });
   } finally {
     salvandoConfig = false;
     if (botao) botao.disabled = false;
   }
-  rascunho = null;
   garantirRascunho();
-  Fomito.config.aplicarMarca(rascunho.marca);
+  if (!resultado.falhou) acompanharConfig();
+  Fomito.config.aplicarMarca(Fomito.config.ler().marca);
   $("#logo").innerHTML = Fomito.logo(true);
   atualizarMenuLoja();
-  renderConfiguracoes();
-  toast("Configurações salvas e aplicadas em todo o sistema");
+  if (secaoAtual === "configuracoes") renderConfiguracoes();
+  toast(mensagemDoSalvar(resultado), resultado.falhou ? "info" : "check");
 }
 
 /* WhatsApp: pede o QR Code ao servidor
@@ -2155,6 +2188,7 @@ async function conectarWhatsApp() {
     const agora = Fomito.config.ler().whatsapp;
     garantirRascunho();
     Object.assign(rascunho.whatsapp, { conectado: agora.conectado, numero: agora.numero });
+    if (rascunhoBase) Object.assign(rascunhoBase.whatsapp, { conectado: agora.conectado, numero: agora.numero });
     renderConfiguracoes();
     toast("WhatsApp conectado", "whatsapp");
   }, 2000);

@@ -3,7 +3,7 @@
 //     administrador (as rotas das formas e do modo da taxa são só dele); as outras com "Configurações". Sem nenhuma aba,
 //     a página não abre. A antiga página "Configurações › Caixa" (seção contas) virou a aba Caixas (links antigos levam lá).
 //   • Um jeito só de salvar (configuracoes.js › planoSalvarConfig): a faixa salva a Entrega (PUT /loja/entrega), o serviço
-//     da mesa, o modo da taxa, a configuração e o funcionamento (PUT /cardapio), só o que mudou. Um rascunho velho não
+//     da mesa, o modo da taxa, a configuração e o funcionamento (PUT /loja/funcionamento), só o que mudou. Um rascunho velho não
 //     regrava a taxa (o que a pessoa não mexeu vai com o valor de agora); a taxa inválida não deixa salvar nada.
 //   • O som liga e desliga só no sino do topo (neste computador); Configurações fica com o volume e o teste, e o Salvar
 //     manda o som.ativo que o servidor já tem.
@@ -14,7 +14,9 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const { zerar, pular } = require('./ajuda-banco');
 
+test.after(() => { if (!pular) return require('../src/db').pool.end(); });
 const ler = (rel) => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
 const semComentarios = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
 
@@ -23,11 +25,13 @@ function carregar({ admin = false, permissoes = [] } = {}) {
   const ctx = { structuredClone, souAdmin: () => admin, pode: (k) => admin || permissoes.includes(k) };
   vm.runInNewContext(`${ler('public/painel/configuracoes.js')}
     ;this.api = { ABAS_CONFIG, ABAS_COM_FAIXA, abasConfigVisiveis, podeAbaConfig, planoSalvarConfig, acompanharServidor,
-      novoRascunhoLoja, novoRascunhoEntrega, novoRascunhoServico, novoRascunhoTaxa, marcaDaConfig, lojaMudada, CAMPOS_LOJA };`, ctx);
+      novoRascunhoLoja, novoRascunhoEntrega, novoRascunhoServico, novoRascunhoTaxa, lojaMudada, CAMPOS_LOJA,
+      configComMudancas, configMudou, executarPlano, mensagemDoSalvar, passosSemPermissao };`, ctx);
   /* O que sai do contexto vira objeto comum (o deepStrictEqual compara também o protótipo) */
   const comum = (x) => (x === undefined ? x : JSON.parse(JSON.stringify(x)));
   const api = { ...ctx.api };
-  for (const k of ['abasConfigVisiveis', 'planoSalvarConfig', 'lojaMudada']) api[k] = (...a) => comum(ctx.api[k](...a));
+  for (const k of ['abasConfigVisiveis', 'planoSalvarConfig', 'lojaMudada', 'configComMudancas', 'passosSemPermissao']) api[k] = (...a) => comum(ctx.api[k](...a));
+  api.executarPlano = async (...a) => comum(await ctx.api.executarPlano(...a));
   for (const k of ['ABAS_CONFIG', 'ABAS_COM_FAIXA', 'CAMPOS_LOJA']) api[k] = comum(ctx.api[k]);
   return api;
 }
@@ -90,7 +94,7 @@ test('painel: a seção contas leva à aba Caixas; sem nenhuma aba, Configuraç�
 const LANCHONETE = { rua: 'Av. Brasil', numero: '1500', bairro: 'Centro', cidade: 'São Paulo - SP', telefone: '(11) 3333-4444', abre: '18:00', fecha: '23:00', dias: [5, 6, 0], mapa: '', taxaEntrega: 5, tempoEntrega: '30–40 min', mesas: 12 };
 const rascunhos = (api, extra = {}) => ({ loja: api.novoRascunhoLoja(LANCHONETE), entrega: api.novoRascunhoEntrega(LANCHONETE), servico: null, taxa: null, config: null, configBase: null, ...extra });
 
-test('faixa "Salvar alterações": Loja salva a Entrega (PUT /loja/entrega) e o funcionamento (PUT /cardapio), só o que mudou', () => {
+test('faixa "Salvar alterações": Loja salva a Entrega (PUT /loja/entrega) e o funcionamento (PUT /loja/funcionamento), só o que mudou', () => {
   const api = carregar({ admin: true });
   const agora = { lanchonete: LANCHONETE, somAtivo: true };
   /* Nada mudou: nada vai */
@@ -101,20 +105,24 @@ test('faixa "Salvar alterações": Loja salva a Entrega (PUT /loja/entrega) e o 
   r.loja.abre = '17:30';
   r.loja.dias = [5, 6, 0, 4];
   const { passos } = api.planoSalvarConfig(r, agora);
-  assert.deepEqual(passos.map((p) => [p.metodo, p.url]), [['PUT', '/loja/entrega'], ['PUT', '/cardapio']], 'a Entrega primeiro');
+  assert.deepEqual(passos.map((p) => [p.metodo, p.url]), [['PUT', '/loja/entrega'], ['PUT', '/loja/funcionamento']], 'a Entrega primeiro');
   assert.deepEqual(passos[0].corpo, { taxaEntrega: '7,50', tempoEntrega: '30–40 min' });
   assert.deepEqual(passos[1].corpo, { abre: '17:30', dias: [5, 6, 0, 4] }, 'só os campos mudados; nada de taxa, tempo ou mesas');
   /* Mexeu na rua: o endereço vai inteiro (o servidor monta o endereço completo com os quatro) */
   const e = rascunhos(api);
   e.loja.numero = '1600';
   assert.deepEqual(api.planoSalvarConfig(e, agora).passos[0].corpo, { numero: '1600', rua: 'Av. Brasil', bairro: 'Centro', cidade: 'São Paulo - SP' });
+  /* Revisão: os do endereço que a pessoa não mexeu vão como estão no servidor agora (outra pessoa mudou o bairro) */
+  assert.deepEqual(api.planoSalvarConfig(e, { ...agora, lanchonete: { ...LANCHONETE, bairro: 'Jardins' } }).passos[0].corpo,
+    { numero: '1600', rua: 'Av. Brasil', bairro: 'Jardins', cidade: 'São Paulo - SP' });
   /* Endereço antigo num campo só: separado em rua, número e bairro, sem contar como mudança */
   const antigo = api.novoRascunhoLoja({ endereco: 'Rua das Flores, 25, Jardim', cidade: 'Jaborandi/SP' });
   assert.deepEqual([antigo.rua, antigo.numero, antigo.bairro], ['Rua das Flores', '25', 'Jardim']);
   assert.deepEqual(api.lojaMudada(antigo), {});
-  /* O corpo da loja nunca leva a taxa (o 409 do PUT /cardapio é para tela antiga que manda outra taxa) */
-  for (const c of api.CAMPOS_LOJA) assert.ok(!/taxa|tempo|mesas/.test(c), c);
-  assert.match(ler('public/compartilhado/js/dados.js'), /const \{ taxaEntrega: _taxa, \.\.\.lanchonete \} = Fomito\.dados\.lanchonete;/);
+  /* O corpo da loja nunca leva a taxa, o tempo, as mesas ou o cardápio */
+  for (const c of api.CAMPOS_LOJA) assert.ok(!/taxa|tempo|mesas|aberta|produtos/.test(c), c);
+  /* Configurações não usa mais o PUT /cardapio */
+  assert.doesNotMatch(ler('public/painel/painel.js').slice(ler('public/painel/painel.js').indexOf('8. CONFIGURAÇÕES')), /salvarCardapio\(|"\/cardapio"/);
 });
 
 test('faixa: a taxa inválida não deixa salvar nada; o rascunho velho não regrava a taxa', () => {
@@ -150,11 +158,11 @@ test('faixa: Mesa, "Como mostrar a taxa" e a configuração (o som.ativo é o do
   const taxa = api.novoRascunhoTaxa('lancar');
   taxa.modo = 'relatorio';
   const config = { marca: { nome: 'Loja' }, impressao: { largura: '80mm' }, som: { ativo: false, volume: 0.6 } };
-  const configBase = api.marcaDaConfig(config);
+  const configBase = structuredClone(config);
   /* Só o sino mexeu no som.ativo (neste computador): a configuração não conta como mudada */
-  assert.deepEqual(api.planoSalvarConfig({ config: { ...config, som: { ...config.som, ativo: true } }, configBase }, { somAtivo: true }).passos, []);
+  assert.deepEqual(api.planoSalvarConfig({ config: { ...config, som: { ...config.som, ativo: true } }, configBase }, { somAtivo: true, config: configBase }).passos, []);
   config.impressao = { largura: '58mm' };
-  const { passos } = api.planoSalvarConfig({ servico, taxa, config, configBase }, { somAtivo: true });
+  const { passos } = api.planoSalvarConfig({ servico, taxa, config, configBase }, { somAtivo: true, config: configBase });
   assert.deepEqual(passos.map((p) => [p.qual, p.url]), [['servico', '/config/servico'], ['taxa', '/financeiro/taxa-modo'], ['config', '/config']]);
   assert.deepEqual(passos[0].corpo, { bp: 1250 }, 'só o que mudou');
   assert.deepEqual(passos[1].corpo, { modo: 'relatorio' });
@@ -186,7 +194,7 @@ test('telas: um jeito só de salvar (sem "Salvar serviço" e sem o modo da taxa 
   assert.match(painel, /if \(t\.dataset\.taxaModo != null && t\.checked\) rascunhoTaxa\.modo = t\.value;/);
   /* Sair de Configurações esquece os rascunhos das rotas próprias (lote 5b), como fazia o da Entrega */
   assert.match(painel, /if \(nome !== "configuracoes"\) esquecerRascunhosDoServidor\(\);/);
-  assert.match(painel, /function esquecerRascunhosDoServidor\(\) \{ rascunhoEntrega = null; rascunhoServico = null; rascunhoTaxa = null; \}/);
+  assert.match(painel, /function esquecerRascunhosDoServidor\(\) \{\s*rascunhoEntrega = null;/);
   /* A Entrega usa o campo de moeda padrão */
   assert.match(painel, /<div class="campo-moeda"><span>R\$<\/span><input id="cfgTaxa"/);
 });
@@ -241,4 +249,152 @@ test('WhatsApp: lista com liga/desliga, edição com variáveis; nenhum texto pa
   const tela = ctx.Fomito.config.padrao().whatsapp.modelos;
   const servidor = require('../src/padrao/config.json').whatsapp.modelos;
   for (const [id, m] of Object.entries(tela)) assert.equal(m.texto, servidor[id]?.texto, id);
+});
+
+/* ---------- Correções da revisão independente (07/12) ---------- */
+test('revisão: falha no meio do Salvar (cada passo): as partes de antes ficam salvas, as de depois não vão, a mensagem diz o quê', async () => {
+  const api = carregar({ admin: true });
+  const r = rascunhos(api);
+  r.entrega.taxaEntrega = '7,50';
+  r.loja.abre = '17:00';
+  r.servico = api.novoRascunhoServico({ ativo: false, bp: 1000, modo: 'incluso' });
+  r.servico.pct = '12';
+  r.taxa = api.novoRascunhoTaxa('lancar');
+  r.taxa.modo = 'relatorio';
+  r.configBase = { marca: { nome: 'Loja' }, som: { ativo: true, volume: 0.6 } };
+  r.config = { marca: { nome: 'Loja Nova' }, som: { ativo: true, volume: 0.6 } };
+  const { passos } = api.planoSalvarConfig(r, { lanchonete: LANCHONETE, config: r.configBase, somAtivo: true });
+  const ordem = passos.map((p) => p.qual);
+  assert.deepEqual(ordem, ['entrega', 'servico', 'taxa', 'config', 'loja']);
+  const NOMES = { entrega: 'Entrega', servico: 'serviço da mesa', taxa: 'modo da taxa', config: 'configurações', loja: 'contato, endereço e horário' };
+  for (let k = 0; k < ordem.length; k++) {
+    const enviados = [], gravados = [];
+    const res = await api.executarPlano(passos, async (p) => { enviados.push(p.qual); if (p.qual === ordem[k]) throw new Error('Sem permissão.'); return {}; }, (p) => gravados.push(p.qual));
+    assert.deepEqual(enviados, ordem.slice(0, k + 1), `falha em ${ordem[k]}: os seguintes não vão`);
+    assert.deepEqual(gravados, ordem.slice(0, k), 'só as partes que deram certo saem do rascunho');
+    assert.deepEqual(res, { salvos: ordem.slice(0, k), falhou: ordem[k], naoForam: ordem.slice(k + 1), erro: 'Sem permissão.' });
+    const msg = api.mensagemDoSalvar(res);
+    assert.ok(msg.includes(`Não salvo: ${NOMES[ordem[k]]}`), msg);
+    assert.ok(msg.endsWith('(Sem permissão).'), msg);
+    assert.equal(msg.startsWith('Salvo: Entrega'), k > 0, msg);
+  }
+  assert.equal(api.mensagemDoSalvar({ salvos: ['entrega'], falhou: 'loja', naoForam: [], erro: 'Sem permissão.' }), 'Salvo: Entrega. Não salvo: contato, endereço e horário (Sem permissão).');
+  assert.equal(api.mensagemDoSalvar(await api.executarPlano(passos, async () => ({}))), 'Configurações salvas e aplicadas em todo o sistema');
+  /* Antes de enviar: com uma parte que a pessoa não pode gravar, nada vai */
+  assert.deepEqual(api.passosSemPermissao(passos, { admin: false, podeConfig: true }).map((p) => p.qual), ['taxa']);
+  assert.deepEqual(api.passosSemPermissao(passos, { admin: true, podeConfig: true }), []);
+  const painel = ler('public/painel/painel.js');
+  assert.match(painel, /const semPermissao = passosSemPermissao\(plano\.passos,/);
+  assert.match(painel, /if \(semPermissao\.length\) return toast\(/);
+  /* Depois de uma falha a tela é refeita (os rascunhos esquecidos voltam) e digitar não quebra */
+  assert.match(painel, /garantirRascunho\(\);\s*if \(!resultado\.falhou\) acompanharConfig\(\);/);
+  assert.match(painel, /if \(secaoAtual === "configuracoes"\) renderConfiguracoes\(\);\s*toast\(mensagemDoSalvar\(resultado\)/);
+  assert.match(painel, /if \(\(t\.dataset\.entrega && !rascunhoEntrega\) \|\| \(t\.dataset\.loja && !rascunhoLoja\) \|\| \(t\.dataset\.servico && !rascunhoServico\)\) return renderConfiguracoes\(\);/);
+  /* Sair de Configurações esquece também a loja; a configuração, só sem mudança */
+  assert.match(painel, /rascunhoEntrega = null; rascunhoServico = null; rascunhoTaxa = null; rascunhoLoja = null;\s*if \(!configMudou\(rascunho, rascunhoBase\)\) \{ rascunho = null; rascunhoBase = null; \}/);
+});
+
+test('revisão: o PUT /config leva só o que a pessoa mudou, sobre a configuração de agora (outro computador não é desfeito)', () => {
+  const api = carregar({ admin: true });
+  const base = { marca: { nome: 'Loja', corPrincipal: '#4B2B8F' }, whatsapp: { modelos: { recebido: { ativo: true, texto: 'A' }, saiu: { ativo: true, texto: 'B' } } }, som: { ativo: true, volume: 0.6 } };
+  const rascunho = structuredClone(base);
+  rascunho.som.volume = 0.9; // esta tela muda só o volume
+  const agora = structuredClone(base);
+  agora.whatsapp.modelos.recebido.texto = 'Texto do outro computador';
+  agora.marca.nome = 'Nome novo do outro';
+  const { passos } = api.planoSalvarConfig({ config: rascunho, configBase: base }, { config: agora, somAtivo: false });
+  assert.equal(passos.length, 1);
+  assert.equal(passos[0].corpo.whatsapp.modelos.recebido.texto, 'Texto do outro computador', 'o texto do outro fica');
+  assert.equal(passos[0].corpo.marca.nome, 'Nome novo do outro');
+  assert.equal(passos[0].corpo.som.volume, 0.9);
+  assert.equal(passos[0].corpo.som.ativo, false, 'som.ativo do servidor');
+  /* As duas mudaram coisas diferentes na mesma mensagem: desta tela, só o que ela mexeu */
+  rascunho.whatsapp.modelos.saiu.ativo = false;
+  const c = api.configComMudancas(rascunho, base, agora);
+  assert.deepEqual(c.whatsapp.modelos, { recebido: { ativo: true, texto: 'Texto do outro computador' }, saiu: { ativo: false, texto: 'B' } });
+  /* Sem mudança não há PUT; a cor do seletor (minúsculas) é guardada em maiúsculas */
+  assert.equal(api.configMudou(base, structuredClone(base)), false);
+  const painel = ler('public/painel/painel.js');
+  assert.equal((painel.match(/rascunho\.marca\[t\.dataset\.marca\] = t\.type === "color" \? t\.value\.toUpperCase\(\) : t\.value;/g) || []).length, 2);
+  /* Ao abrir a página ou trocar de aba, a cópia acompanha o servidor */
+  assert.match(painel, /function abrirConfiguracoes\(\) \{\s*acompanharConfig\(\);/);
+});
+
+test('revisão: variável sem o cursor vai para o fim; contador das ligadas; Pagamentos com "Tentar de novo"', () => {
+  const painel = ler('public/painel/painel.js');
+  assert.match(painel, /const usouCursor = ta\.dataset\.cursor === "1";\s*const ini = usouCursor \? ta\.selectionStart : ta\.value\.length/);
+  assert.match(painel, /if \(e\.target\.matches\?\.\("\.cfg-msg__texto"\)\) e\.target\.dataset\.cursor = "1";/);
+  assert.match(painel, /const conta = \$\("#contaLigadas"\); if \(conta\) conta\.textContent = textoLigadas\(rascunho\.whatsapp\.modelos\);/);
+  assert.match(painel, /if \(e\.target\.closest\("\[data-recarregar-cfg\]"\)\) \{ fin\.erro = ""; fin\.erroFormas = ""; return abrirConfiguracoes\(\); \}/);
+  const fin = ler('public/painel/financeiro.js');
+  assert.match(fin, /\(err\) => \{ fin\.erroFormas = err\.message; return fin\.formasCfg \|\| null; \}/);
+  assert.match(fin, /data-recarregar-cfg>.*Tentar de novo/);
+  assert.match(ler('public/painel/formas.js'), /if \(!cfg \|\| !fin\.contas\) return cadastroSemDados\(fin\.erro \|\| \(!cfg && fin\.erroFormas\) \|\| ""\);/);
+  assert.match(ler('src/caixa/ponte.js'), /marque em Configurações › Pagamentos qual caixa recebe \$\{nome\} \(peça ao administrador\)\./);
+});
+
+test('decisão do dono: perfil só com "Configurações" muda horário e endereço (PUT /loja/funcionamento); o cardápio fica intacto', { skip: pular }, async (t) => {
+  const db = await zerar();
+  const jwt = require('jsonwebtoken');
+  const catalogo = require('../public/compartilhado/js/permissoes.js');
+  const loja = require('../src/loja');
+  await loja.carregar();
+  const { rows: [antes] } = await db.query('SELECT cardapio FROM loja WHERE id = 1');
+  const SUF = String(Date.now()).slice(-6);
+  const criados = [];
+  t.after(async () => {
+    if (criados.length) await db.query('DELETE FROM usuarios WHERE id = ANY($1)', [criados]);
+    await db.query('DELETE FROM perfis WHERE nome LIKE $1', [`%${SUF}`]);
+    await db.query('UPDATE loja SET cardapio = $1 WHERE id = 1', [antes.cardapio]);
+    await loja.carregar();
+  });
+  const express = require('express');
+  const app = express();
+  app.use(express.json());
+  app.use(require('cookie-parser')());
+  app.use('/api', require('../src/auth').lerSessao(db), require('../src/rotas'));
+  app.use((err, req, res, _n) => res.status(err.status || 500).json({ error: err.message }));
+  const sv = await new Promise((ok) => { const s = app.listen(0, () => ok(s)); });
+  sv.keepAliveTimeout = 1;
+  t.after(() => new Promise((ok) => sv.close(ok)));
+  const base = `http://127.0.0.1:${sv.address().port}/api`;
+  const pessoa = async (lista) => {
+    const { rows: [p] } = await db.query('INSERT INTO perfis (nome, permissoes) VALUES ($1, $2) RETURNING id', [`Perfil ${criados.length} ${SUF}`, catalogo.limpar(lista)]);
+    const { rows: [u] } = await db.query("INSERT INTO usuarios (nome, usuario, senha_hash, perfil, perfil_id) VALUES ($1, $2, 'x', 'atendente', $3) RETURNING id",
+      [`Teste cfg ${criados.length}`, `cfg_${SUF}_${criados.length}`, p.id]);
+    criados.push(u.id);
+    return `fomito_sessao=${jwt.sign({ id: u.id }, process.env.JWT_SECRET)}`;
+  };
+  const chamar = async (metodo, url, cookie, corpo) => {
+    const r = await fetch(base + url, { method: metodo, headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: corpo === undefined ? undefined : JSON.stringify(corpo) });
+    return { status: r.status, corpo: await r.json().catch(() => ({})) };
+  };
+  const config = await pessoa(['tela.configuracoes']);
+  const sem = await pessoa(['tela.pedidos']);
+  const cardapioAntes = structuredClone(loja.obter().cardapio);
+  const l0 = cardapioAntes.lanchonete;
+
+  /* Sem "Configurações": 403, nada muda */
+  assert.equal((await chamar('PUT', '/loja/funcionamento', sem, { abre: '09:00' })).status, 403);
+  /* Só com "Configurações": o PUT /cardapio continua recusado (produtos e preços), o funcionamento vai */
+  assert.equal((await chamar('PUT', '/cardapio', config, { ...cardapioAntes })).status, 403);
+  const r = await chamar('PUT', '/loja/funcionamento', config, {
+    abre: '09:30', fecha: '22:00', dias: [1, 2, 3, 3, 9], rua: 'Rua Nova', numero: '77', bairro: 'Centro', cidade: 'Jaborandi/SP', horario: 'Seg a Qua · 9h30 às 22h',
+    /* Campos que não são da aba: ignorados */
+    taxaEntrega: 99, tempoEntrega: 'x', mesas: 99, aberta: false, produtos: [], formasPagamento: [],
+  });
+  assert.equal(r.status, 200, JSON.stringify(r.corpo));
+  const depois = loja.obter().cardapio;
+  const l = depois.lanchonete;
+  assert.deepEqual([l.abre, l.fecha, l.dias, l.rua, l.numero, l.endereco, l.horario], ['09:30', '22:00', [1, 2, 3], 'Rua Nova', '77', 'Rua Nova, 77, Centro, Jaborandi/SP', 'Seg a Qua · 9h30 às 22h']);
+  assert.deepEqual([l.taxaEntrega, l.tempoEntrega, l.mesas, l.aberta, l.telefone, l.mapa], [l0.taxaEntrega, l0.tempoEntrega, l0.mesas, l0.aberta, l0.telefone, l0.mapa], 'o resto da loja fica');
+  assert.deepEqual(depois.produtos, cardapioAntes.produtos, 'produtos e preços intactos');
+  assert.deepEqual(depois.categorias, cardapioAntes.categorias);
+  assert.deepEqual(depois.formasPagamento, cardapioAntes.formasPagamento);
+  /* Gravado no banco, não só na memória */
+  const { rows: [gravado] } = await db.query('SELECT cardapio FROM loja WHERE id = 1');
+  assert.equal(gravado.cardapio.lanchonete.abre, '09:30');
+  /* Horário fora do formato e dias que não são lista: 400 */
+  assert.equal((await chamar('PUT', '/loja/funcionamento', config, { abre: '25:00' })).status, 400);
+  assert.equal((await chamar('PUT', '/loja/funcionamento', config, { dias: 'seg' })).status, 400);
 });

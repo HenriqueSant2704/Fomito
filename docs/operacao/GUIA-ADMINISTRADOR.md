@@ -249,13 +249,14 @@ Iniciais (no topo) › **Configurações**. Aparece para o administrador e para 
 **Como salvar:**
 - Nas abas Loja, Pagamentos ("Como mostrar a taxa"), Mesa, Impressora e som, WhatsApp e Sua marca, mude o que quiser (pode passar de uma aba para outra: nada se perde) e toque em **Salvar alterações**, na faixa de baixo. Vai só o que mudou; sem mudança, aparece "Nenhuma alteração para salvar.".
 - Os cadastros (formas de pagamento, caixas e categorias) salvam na própria janela, em **Criar** ou **Salvar**.
-- Saiu de Configurações sem salvar: a taxa e o tempo de entrega, o serviço da mesa e o modo da taxa voltam ao que está gravado. Os outros campos ficam como você deixou até salvar.
-- Se outra pessoa mudar a taxa de entrega enquanto você mexe em outra coisa, o seu Salvar não volta a taxa antiga: o que você não mexeu vai com o valor de agora.
+- Saiu de Configurações sem salvar: o contato, o endereço, o horário, a taxa e o tempo de entrega, o serviço da mesa e o modo da taxa voltam ao que está gravado. As mudanças de marca, WhatsApp e impressora ficam como você deixou até salvar.
+- Se outra pessoa mudar alguma coisa (a taxa de entrega, um texto do WhatsApp) enquanto você mexe em outra, o seu Salvar não desfaz a mudança dela: vai só o que você mexeu.
+- Se uma parte não puder ser salva, a mensagem diz o que foi salvo e o que não foi, com o motivo (ex.: "Salvo: Entrega e configurações. Não salvo: contato, endereço e horário (…)."). O que não foi salvo continua na tela para tentar de novo. Se você não tiver permissão para alguma parte, nada é enviado.
 - A explicação de cada campo aparece ao parar o mouse sobre ele.
 
 **O som de novo pedido** liga e desliga só no **botão do som** do topo (ao lado do sino dos avisos). A escolha vale para aquele computador: cada balcão escolhe o seu. Em Impressora e som ficam o **Volume** e **Testar som**.
 
-Quem tem "Configurações" no perfil vê todas as abas menos **Pagamentos**, e muda inclusive a **Entrega** e o **Serviço da mesa**. Ficam só com o administrador:
+Quem tem "Configurações" no perfil vê todas as abas menos **Pagamentos**, e muda inclusive o **contato, o endereço e o horário** da Loja (mesmo sem a permissão "Cardápio", decisão do dono de 07/12; produtos e preços continuam só com "Cardápio"), a **Entrega** e o **Serviço da mesa**. Ficam só com o administrador:
 - a aba **Pagamentos** (formas de pagamento e **Como mostrar a taxa**). Ela nem aparece para os outros (confirmado pelo dono em 07/12);
 - as **Formas que entram aqui**, no cadastro de cada caixa (veja abaixo);
 - o botão **Permissões** da aba Caixas (Equipe e Perfis são só do administrador).
