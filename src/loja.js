@@ -201,11 +201,15 @@ async function extrairImagens(valor) {
   return valor;
 }
 
-async function gravar(campos) {
+const CARDAPIO_ALTERADO = 'O cardápio foi alterado em outro aparelho. A tela foi atualizada; repita a mudança.';
+
+/* versaoEsperada (opcional): só grava se a versão no banco ainda for essa (dois envios ao mesmo tempo: o segundo recebe 409) */
+async function gravar(campos, versaoEsperada = null) {
   const novo = { ...atual, ...campos };
   const { rows } = await db.query(
-    'UPDATE loja SET config = $1, cardapio = $2, versao = versao + 1, atualizado_em = now() WHERE id = 1 RETURNING versao',
-    [novo.config, novo.cardapio]);
+    'UPDATE loja SET config = $1, cardapio = $2, versao = versao + 1, atualizado_em = now() WHERE id = 1 AND ($3::int IS NULL OR versao = $3::int) RETURNING versao',
+    [novo.config, novo.cardapio, versaoEsperada]);
+  if (!rows.length) falhar(409, CARDAPIO_ALTERADO);
   atual = { ...novo, versao: rows[0].versao };
   return atual;
 }
@@ -300,7 +304,14 @@ function configPublica(config) {
 /* ---------- Cardápio ---------- */
 async function salvarCardapio(recebido) {
   if (!recebido || !Array.isArray(recebido.produtos) || !Array.isArray(recebido.categorias)) falhar(400, 'Cardápio inválido.');
-  const c = await extrairImagens(recebido);
+  /* Ordem dos produtos (revisão independente, 06/12): o painel manda a "versao" que conhece e o servidor só grava se
+     ninguém mudou a loja desde então (conferido de novo, no banco, ao gravar). Sem o campo (os outros salvamentos
+     do cardápio), grava como sempre. A versão não fica guardada no cardápio. */
+  const { versao: versaoRecebida, ...semVersao } = recebido;
+  const versaoEsperada = versaoRecebida == null || versaoRecebida === '' ? null : Number(versaoRecebida);
+  if (versaoEsperada !== null && !Number.isInteger(versaoEsperada)) falhar(400, 'Cardápio inválido.');
+  if (versaoEsperada !== null && versaoEsperada !== Number(atual.versao)) falhar(409, CARDAPIO_ALTERADO);
+  const c = await extrairImagens(semVersao);
   const l = c.lanchonete || {};
   const lanchonete = {
     ...atual.cardapio.lanchonete,
@@ -350,7 +361,7 @@ async function salvarCardapio(recebido) {
   const adicionais = Object.fromEntries(Object.entries(resto.adicionais || {}).map(([cat, lista]) => [cat, (Array.isArray(lista) ? lista : []).map(adicionalLimpo)]));
   const cardapio = { ...resto, adicionais, lanchonete, produtos, formasPagamento };
   await garantirMesas(lanchonete.mesas);
-  return gravar({ cardapio });
+  return gravar({ cardapio }, versaoEsperada);
 }
 
 /* Tamanhos do produto: [{ id, nome, preco }], sem nome repetido, até 12. Com tamanhos, preco = o menor. */

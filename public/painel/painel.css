@@ -709,6 +709,15 @@ button.tag { cursor: pointer; }
 .grade-icones__sugerido { position: absolute; bottom: 3px; left: 50%; transform: translateX(-50%); font-size: 9px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; color: var(--laranja-escuro); }
 @media (max-width: 520px) { .item-ordem { flex-wrap: wrap; } .item-ordem__acoes { width: 100%; justify-content: flex-end; } }
 
+/* ---------- Cardápio: ordem dos produtos dentro da categoria (06/12) ----------
+   Setas e posição na lista de produtos, com a categoria escolhida. No celular e na tela de toque, área de 44px. */
+.ordem-produto { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.ordem-produto .ordem-produto__posicao { width: 58px; min-width: 0; height: 32px; min-height: 32px; padding: 0 4px; text-align: center; font-weight: 700; }
+@media (max-width: 900px), (pointer: coarse) {
+  .ordem-produto .btn-icone--sm { width: 44px; height: 44px; }
+  .ordem-produto .ordem-produto__posicao { width: 64px; height: 44px; min-height: 44px; }
+}
+
 /* ---------- Equipe: editar acesso ---------- */
 .membro__acoes { display: flex; gap: 6px; flex: none; }
 @media (max-width: 520px) { .membro { flex-wrap: wrap; } .membro__info { flex: 1; min-width: 0; } }

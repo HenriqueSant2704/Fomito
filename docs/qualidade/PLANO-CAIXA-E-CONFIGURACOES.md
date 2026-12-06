@@ -232,4 +232,4 @@ Proposta em `PROPOSTA-CATEGORIAS-CARDAPIO.md` (15 → 8 categorias). **Aprovada 
 | 5 | Bebidas | 30 | Refrigerantes e água, Sucos, Energéticos, Cervejas, Cervejas zero álcool |
 | 6 | Doces | 1 | (sem mudança) |
 
-Sucos saem prontos do balcão (não vão para a cozinha): Bebidas inteira fica marcada como "não vai para a cozinha" na Etapa 3. Atenção: o painel não reordena itens dentro da categoria; as porções da casa ficam na ordem em que forem movidas.
+Sucos saem prontos do balcão (não vão para a cozinha): Bebidas inteira fica marcada como "não vai para a cozinha" na Etapa 3. Atenção: o painel não reordena itens dentro da categoria; as porções da casa ficam na ordem em que forem movidas. **Atualização (06/12):** o painel passou a ordenar os itens dentro da categoria, e o produto movido para outra categoria vai para o fim dela; o passo a passo para aplicar as 6 categorias com a ordem aprovada está em `RELATORIO-MUDANCAS.md`, seção "Cardápio: ordenar itens dentro da categoria".

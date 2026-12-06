@@ -1919,3 +1919,159 @@ A revisão de segurança não achou nada grave. Ela comprovou um defeito (S1) e 
 3. Com um pedido novo, o número aparece ao lado de Pedidos. Com o estoque ligado e um item abaixo do mínimo, o ponto aparece em Estoque; com o estoque desligado (Configurações), Estoque some do menu.
 4. **Como atendente:** sem Visão geral, Relatórios, Cardápio e Configurações. O painel abre em Pedidos, o primeiro item. Os títulos Atendimento, Caixa, Gestão e Cadastros aparecem, cada um com os itens do atendente.
 5. **No celular (ou janela estreita):** a barra do topo mostra o símbolo e o nome da loja e a página aberta. O ☰ abre a gaveta com o mesmo menu (títulos, itens e rodapé com Configurações), sem a marca Fomito. Tocar em um item, inclusive Configurações, abre a página e fecha a gaveta.
+
+## Cardápio: ordenar itens dentro da categoria ✅ (local, branch `cardapio-ordem`, criada de `etapa3` em `ea82f0b`; 324/324 em 06/12; revisão independente corrigida, 326/326 em 06/12; aguardando a conferência no navegador)
+
+**Decisão do dono (06/12/2026):** criar a opção de ordenar os itens dentro de cada categoria, para aplicar em produção a nova organização em 6 categorias com a ordem aprovada (`PLANO-CAIXA-E-CONFIGURACOES.md`, seção 15, e `PROPOSTA-CATEGORIAS-CARDAPIO.md`): Porções da Casa primeiro dentro de Porções; em Bebidas, refrigerantes e água, sucos, energéticos, cervejas e cervejas zero álcool.
+
+**Como a ordem funciona**
+- Não existe campo de ordem: a ordem de um produto é a **posição dele no array `cardapio.produtos`**. Cada tela que lista por categoria filtra esse array e mantém a posição.
+- **Antes:** o painel não tinha como mudar essa posição. Ao mudar um produto de categoria (no cadastro do produto ou em "Excluir categoria › Mover os produtos para"), só o campo `cat` mudava: o produto ficava no mesmo lugar do array e, por isso, entrava **no meio** da categoria de destino, conforme a posição antiga. Exemplo: ao mover Promoções para Lanches, o Hambúrguer Caseiro entrava antes dos lanches da Chapa (estava antes no array); ao mover Porções para Porções da Casa, as porções avulsas entravam antes das porções da casa. O resultado dependia da ordem interna, que o dono não vê.
+- **Agora:**
+  1. Em **Cardápio › Produtos**, com uma categoria escolhida no filtro e sem busca, a lista ganha a coluna **Ordem** (primeira coluna), com seta para subir, seta para descer e a **posição** (1º, 2º...). Escolher **1º** leva o produto ao topo; escolher o último número leva ao fim (é o mesmo padrão da Vitrine). Mover troca só os lugares ocupados pelos produtos **da mesma categoria**: os produtos das outras categorias continuam exatamente onde estavam.
+  2. Produto que **muda de categoria** vai para o **fim da categoria de destino**. Na exclusão de categoria, todos os produtos movidos vão juntos para o fim, **na mesma ordem entre si**. O texto da janela "Excluir ...?" e o aviso no fim dizem isso.
+  3. Cada mudança **grava na hora** (`PUT /cardapio` com `Fomito.salvarCardapio()`), como a ordem das categorias; não há rascunho nem botão Salvar.
+- Com "Todos", com busca ou com "Ficha incompleta", a lista não mostra a coluna (as posições não seriam as da categoria) e um aviso explica: "Para alterar a ordem dos produtos no cardápio, selecione uma categoria." ou "Para alterar a ordem dos produtos, limpe a busca."
+
+**O que mudou no código**
+- `public/painel/cardapio.js:47`: `ordenar` liga a coluna só com categoria escolhida, sem busca e sem "Ficha incompleta" (`podeOrdenarProdutos`, `:125`).
+- `public/painel/cardapio.js:57`, `:60`, `:64` e `:72`: aviso acima da tabela (`avisoOrdemProdutos`, `:127-131`), cabeçalho "Ordem", célula da ordem em cada linha (`celulaOrdemProduto`, `:133-143`) e `colspan` da linha "Nenhum produto encontrado".
+- `public/painel/cardapio.js:95-204`: bloco novo "Ordem dos produtos dentro da categoria":
+  - `moverNaCategoria(produtos, id, para)` (`:103-114`): recalcula só os lugares da categoria do produto; posição fora da lista vira a primeira ou a última; devolve -1 quando nada muda;
+  - `paraOFimDaCategoria(produtos, ids)` (`:117-122`): leva os produtos que mudaram de categoria ao fim do array (portanto, ao fim da categoria nova), na mesma ordem entre si, sem trocar o objeto do array (as telas guardam a referência);
+  - `moverProduto` (`:151-176`): move, grava (uma gravação por vez e com a versão, consulte "Revisão independente"), redesenha e **devolve o foco** ao mesmo controle (se a seta ficou desativada no topo ou no fim, o foco vai para a posição), para quem usa o teclado continuar; mostra o aviso "X agora ocupa a 2ª posição de 19 em Bebidas";
+  - `aplicarPosicao` (`:181-186`): confirmação do seletor de posição;
+  - `anunciarCardapio` (`:194-204`): o mesmo aviso numa região `role="status"`/`aria-live` fora da seção (o aviso rápido não é lido pelo leitor de tela).
+- `public/painel/cardapio.js:737-741` e `:746`: no cadastro do produto, trocou de categoria → `paraOFimDaCategoria`; o aviso passa a dizer "salvo no fim da categoria ...". Produto novo já entrava no fim (continua igual).
+- `public/painel/cardapio.js:783-789`: clique nas setas, antes do `data-sem-abrir` (a célula da ordem não abre o editor do produto).
+- `public/painel/cardapio.js:935` e `:1019-1036`: escolha da posição no seletor (mouse e toque na hora; teclado ao confirmar).
+- `public/painel/cardapio.js:1129`, `:1136` e `:1143`: "Excluir categoria": texto da janela, produtos movidos para o fim do destino e aviso final com o nome da categoria de destino.
+- `public/painel/painel.css:712-719`: `.ordem-produto` (setas e posição lado a lado). No celular e na tela de toque (`max-width: 900px` ou `pointer: coarse`), setas de 44 × 44 px e posição com 44 px de altura.
+- Acessibilidade: setas são `<button>` com `aria-label` "Subir/Descer {produto}"; a posição é um `<select>` nativo com `aria-label` "Posição de {produto} em {categoria}, de 1 a N"; setas desativadas no topo e no fim; categoria com um só produto deixa a posição desativada.
+
+**Servidor (conferido; a única mudança é a versão opcional da revisão independente)**
+- `src/rotas.js:238`: `PUT /cardapio` (só administrador) chama `loja.salvarCardapio(req.body)`.
+- `src/loja.js:305-365`: `salvarCardapio` monta `produtos` com `c.produtos.map(...)` (`:333`): **mesma ordem do que chegou**, sem `sort`. A normalização de `online` e `cozinha` (`:342-343`) acontece dentro desse `map`, produto a produto, e não muda a ordem. A conferência de código repetido (`:358`) só lê. `gravar` (`:207-215`) grava o objeto como está (o `jsonb` guarda a ordem do array).
+- `src/loja.js:158-163` (`cardapioPublico`, equipe) e `:169-179` (`cardapioDoCliente`, cliente): `map` e `filter`, que mantêm a ordem; o cliente só não recebe os itens "Somente na loja".
+- `src/estado.js:279`: administrador recebe o cardápio salvo; equipe, o público; cliente (inclusive `?tela=cliente` com a equipe logada), o do cliente.
+- As cargas do Grupo 3 Irmãos (`src/cargas/grupo3irmaos.js`) reordenaram bebidas uma única vez (`bebidasV8`, marca em `cardapio.cargas`) e não rodam de novo.
+
+**Onde a ordem aparece (conferido, sem mudança)**
+
+| Tela | Onde | Como lista |
+|---|---|---|
+| Cardápio do cliente (online e QR da mesa) | `public/cliente/cliente.js:227-236` | abas na ordem das categorias; dentro de cada uma, `dados.produtos.filter(p.cat === c.id)` |
+| Garçom (Lançar itens na mesa) | `public/garcom/garcom.js:364-365` | aba da categoria; `dados.produtos.filter(p.cat === categoria && !p.esgotado)` |
+| Painel › Lançar pedido | `public/painel/pedido.js:551-554` | filtro da categoria; mesmo `filter` (com busca, todos os que combinam, na ordem do array) |
+| Frente de caixa (busca) | `public/painel/frente.js:121-150` | não lista por categoria: a busca percorre `dados.produtos` na ordem do array, mostra primeiro os que podem ser vendidos direto e depois os desativados, no máximo 8 |
+| "Escolha seu espeto" (item incluso) | `public/compartilhado/js/dados.js:60-65` e `src/regras.js:18-24` | os produtos da categoria escolhida, na ordem do array: a ordem de Espetos vale também aqui |
+
+Efeitos para saber:
+- A faixa **"Os mais pedidos"** do cliente (`cliente.js:160-164`) completa os 5 lugares com os produtos marcados como destaque **na ordem do array**. Depois de reorganizar, ela pode mostrar outros 5 entre os 6 destaques (consulte a seção 3.3 da proposta).
+- O filtro **"Todos"** do painel mostra o array como está; depois de mover produtos entre categorias, os itens de uma categoria podem aparecer separados. A ordem de cada categoria é a que aparece com o filtro dela.
+
+**Testes (novo arquivo `test/cardapio-ordem.test.js`, 7 testes; 9 depois da revisão)**
+- Sem banco, com as funções copiadas do `cardapio.js` como estão (`vm`): mover dentro da categoria com categorias intercaladas (os lugares da outra categoria não mudam, posição além do fim, primeiro não sobe, mesma posição, produto inexistente, posição inválida, mesmo objeto); troca de categoria no cadastro vai para o fim; as exclusões do roteiro de produção dão a ordem aprovada (Porções da Casa + Porções + Porções Especiais; Bebidas na ordem aprovada; Lanches com o Hambúrguer Caseiro no fim, para levar a 1º).
+- Com banco, por HTTP de verdade (Express com `lerSessao` e `rotas`, login de administrador e de garçom): `PUT /cardapio` sem login (401) e como garçom (403) não muda nada; ordem invertida dentro de cada categoria é gravada como veio, no estado e no banco, e **nenhum campo de nenhum produto muda** (comparação completa por produto, e categorias iguais); com um produto sem `online`/`cozinha`, um com valores inválidos e um "Somente na loja", a normalização acontece e a ordem não muda; administrador, garçom e cliente (`/api/estado?tela=cliente`, também com o dono logado) recebem a mesma ordem, inclusive categoria por categoria, e o cliente sem o item "Somente na loja".
+
+**Verificação**
+- `node --check` sem erro em `public/painel/cardapio.js` e `test/cardapio-ordem.test.js`;
+- `test/cardapio-ordem.test.js`: 7 de 7;
+- suíte completa: **324 de 324** (317 antes + 7 novos).
+
+**Revisão independente (06/12) e correções**
+
+A revisão simulou o passo a passo de produção sobre o cardápio real e o resultado saiu exatamente como aprovado. Os quatro pontos levantados foram corrigidos:
+
+1. **Corrida ao gravar a cada clique.** Enter ou Espaço repetidos nas setas, ou o seletor, disparavam outra gravação enquanto a anterior ainda estava em andamento (o bloqueio de botões do painel vale para o mouse, não para o teclado), e um movimento se perdia.
+   - `public/painel/cardapio.js:148` e `:151-176`: **uma gravação de ordem por vez**. Enquanto uma gravação (e o redesenho que vem depois) não termina, os novos movimentos são ignorados; a lista redesenhada mostra a ordem salva. Escolhi ignorar em vez de juntar os cliques com atraso: é mais simples, não deixa nada pendente se a pessoa sair da tela e cada movimento continua com o seu aviso.
+   - **Versão no `PUT /cardapio`:** o painel manda a `versao` que conhece, só nos movimentos da ordem (`cardapio.js:159`; `public/compartilhado/js/dados.js:22-25`, `Fomito.salvarCardapio({ versao })`). No servidor (`src/loja.js:306-313`), com a versão diferente da atual, a resposta é **409 "O cardápio foi alterado em outro aparelho. A tela foi atualizada; repita a mudança."**. A versão é conferida de novo **no banco, ao gravar** (`src/loja.js:204-212`: `UPDATE ... WHERE versao = $3`), então dois envios ao mesmo tempo com a mesma versão não gravam os dois: o segundo recebe 409. Versão que não é número: 400. A versão não fica guardada no cardápio.
+   - **Sem o campo** (os outros salvamentos do cardápio: produto, categorias, adicionais, vitrine, Configurações), grava como antes. `versao: null` vale como sem o campo.
+   - No 409, o painel busca o cardápio salvo, redesenha a lista e mostra a mensagem (`cardapio.js:160-164`).
+   - A versão é a da loja (`loja.versao`): sobe com qualquer gravação da loja, inclusive Configurações e abrir ou fechar a loja. Se isso acontecer no meio de um movimento, a pessoa vê a mensagem e repete o movimento, já com a tela atualizada.
+2. **Seletor de posição movia a cada seta do teclado** (no Windows, Chrome e Firefox disparam `change` a cada seta com a lista fechada).
+   - `cardapio.js:181-191` (`aplicarPosicao`), `:935` (`change`) e `:1019-1036` (teclado, toque e saída do campo): **pelo teclado**, a mudança só vale ao confirmar: **Enter**, ou **sair do campo** com o valor mudado; **Esc** desfaz. Ao sair do campo para outro controle da lista (seta, posição ou "Disponível"), o foco vai para esse controle depois do redesenho.
+   - **Pelo mouse ou toque**, escolher um número na lista aberta já é a confirmação e move na hora (exigir Enter ou sair do campo aqui obrigaria a tocar fora do campo depois de escolher). Abrir a lista pelo teclado (Espaço, Alt+seta ou F4) e escolher nela também vale na hora.
+   - As setas ↑ ↓ continuam como estavam.
+3. **Adicionais órfãos.** O cardápio de produção guarda listas de adicionais de categorias que já não existem (`lanches` com 4 itens, `bebidas`, `sucos-1l`...), que não aparecem em nenhuma tela. O id de uma categoria nova vem do nome ("Lanches" → `lanches`), então uma categoria nova podia herdar em silêncio uma dessas listas.
+   - **Escolha: limpar a chave** (`cardapio.js:1040-1048`, `novaCategoriaSemAdicionaisAntigos`, chamada em `:814`). Uma categoria nova começa sem adicionais, como o dono espera ao tocar em "Criar categoria". A lista antiga não aparece em lugar nenhum: um aviso falaria de algo que o dono não consegue ver nem conferir. Excluir uma categoria já apaga os adicionais dela, então limpar segue a mesma regra. Só a lista com o mesmo id é apagada; as outras listas antigas ficam como estão.
+   - O passo a passo de produção **não é afetado**: ele renomeia categorias que já existem (Lanches na Chapa → Lanches mantém o id `chapa` e os adicionais dela) e não cria nenhuma categoria.
+4. **Escape:** o nome da categoria entra no aviso acima da lista com `escTexto` (`cardapio.js:128`). Os avisos rápidos acrescentados nesta mudança também escapam o nome do produto e da categoria (`:172`, `:746` e `:1143`); o aviso para o leitor de tela usa `textContent`.
+
+**Testes acrescentados** (`test/cardapio-ordem.test.js`, agora 9 testes):
+- `:106-121`: categoria nova não herda a lista antiga com o mesmo id; os adicionais das categorias que existem e as outras listas antigas não mudam.
+- `:249-291`: com a versão certa, grava (a versão sobe e não fica no cardápio, nem no banco); com a versão velha, **409** com a mensagem e nada muda (estado e banco); versão que não é número, 400; dois envios ao mesmo tempo com a mesma versão, um 200 e um 409, e só um grava; sem a versão ou com `versao: null`, grava como antes.
+
+**Verificação da revisão**
+- `node --check` sem erro em `src/loja.js`, `public/painel/cardapio.js`, `public/compartilhado/js/dados.js` e `test/cardapio-ordem.test.js`;
+- `test/cardapio-ordem.test.js` e `test/etapa3-cardapio.test.js`: 16 de 16;
+- suíte completa: **326 de 326** (317 + 9 deste item).
+
+**Roteiro (acréscimos da revisão)**
+1. Com uma categoria escolhida, pressione Enter várias vezes, bem rápido, na seta de descer: os toques durante a gravação são ignorados; no fim, a lista e o aviso mostram a posição salva, sem movimento perdido no meio.
+2. No seletor de posição, use as setas do teclado: o número muda, mas o produto **não** se move. Pressione Enter: move. Mude de novo e pressione Esc: volta ao número de antes, sem mover. Mude e saia com Tab: move ao sair, e o foco fica na seta seguinte.
+3. Com o mouse, abra o seletor e escolha um número: move na hora.
+4. O 409 é coberto pelo teste automático. À mão é difícil de provocar, porque a tela se atualiza sozinha em instantes quando outro aparelho grava; se acontecer, aparece "O cardápio foi alterado em outro aparelho. A tela foi atualizada; repita a mudança." e a lista mostra a ordem salva.
+5. Em Categorias, crie "Lanches" numa cópia do banco de produção: em Adicionais, a categoria nova aparece **sem** adicionais. Exclua a categoria de teste depois.
+
+**Roteiro no navegador (local)**
+1. **Cardápio › Produtos › Todos:** sem a coluna Ordem; aparece "Para alterar a ordem dos produtos no cardápio, selecione uma categoria."
+2. Escolha uma categoria com 3 ou mais produtos (ex.: Bebidas): aparece a coluna **Ordem** e o texto "A ordem desta lista é a ordem dos produtos de Bebidas no cardápio...". O 1º tem a seta de subir desativada e o último, a de descer.
+3. Toque na seta de descer do 1º: ele passa a 2º, o aviso confirma "... agora ocupa a 2ª posição de N em Bebidas" e o editor do produto **não** abre. Toque no nome do produto: o editor abre normalmente.
+4. No último produto, escolha **1º** na posição: ele vai para o topo e os demais descem uma casa. Escolha o último número em outro produto: ele vai para o fim.
+5. **Teclado:** com Tab, chegue à seta de descer e pressione Enter, esperando o aviso a cada vez: o produto desce uma posição por vez e o foco continua na seta; ao chegar ao fim, o foco vai para a posição. Na posição, as setas do teclado só mudam o número; Enter confirma e Esc desfaz.
+6. Digite algo na busca com a categoria escolhida: a coluna some e aparece "Para alterar a ordem dos produtos, limpe a busca." Limpe a busca: a coluna volta.
+7. **Celular (ou janela estreita):** a tabela rola para o lado; as setas e a posição têm 44 px de altura e são fáceis de tocar.
+8. **Trocar de categoria no cadastro:** abra um produto de Bebidas, mude a categoria para outra e salve: o aviso diz "... salvo no fim da categoria ..." e, no filtro da categoria nova, ele é o último.
+9. **Excluir categoria com produtos:** crie uma categoria de teste, mova 2 produtos para ela (eles ficam na ordem em que foram movidos), exclua-a movendo os produtos para outra: a janela avisa que eles entram no fim, na mesma ordem; o aviso final diz "... movidos para o fim de ...". Confira no filtro da categoria de destino.
+10. **Cardápio do cliente:** a categoria mostra os produtos na ordem escolhida no painel (abra em outra aba e atualize). Um item "Somente na loja" não aparece, e os outros mantêm a ordem.
+11. **Garçom:** em Lançar itens de uma mesa, a aba da categoria mostra a mesma ordem. **Painel › Lançar pedido:** o filtro da categoria mostra a mesma ordem. **Frente de caixa:** a busca lista os itens que combinam na ordem do cardápio (primeiro os que podem ser vendidos direto).
+12. Na Jantinha (cardápio do cliente ou garçom), "Escolha seu espeto" segue a ordem da categoria Espetos.
+
+**Passo a passo para o dono aplicar em produção as 6 categorias (depois da publicação desta versão, que é decisão do dono)**
+
+Base: `PLANO-CAIXA-E-CONFIGURACOES.md`, seção 15 (aprovado em 06/12) e `PROPOSTA-CATEGORIAS-CARDAPIO.md` (seções 2.2 e 4). Os números abaixo são os do cardápio lido em 02/12 (versão 130); se o dono mudou algo depois, a contagem final muda na mesma medida.
+
+Antes de começar:
+- Fazer fora do horário de pico, com uma só pessoa mexendo no cardápio. Cada passo grava na hora.
+- Em **Cardápio › Produtos › Todos**, conferir **80** produtos.
+- Em **Cardápio › Adicionais**, conferir: Promoções, Lanches na Brasa e Churrascos com os mesmos adicionais de Lanches na Chapa; Porções, Porções Especiais, Sucos, Energéticos, Cervejas e Cervejas zero álcool sem adicionais. Ao excluir uma categoria, os adicionais **dela** são excluídos; se alguma tiver adicional que precise continuar, anote e cadastre de novo na categoria que fica.
+- Na janela de exclusão, o destino que vem selecionado é a primeira categoria da lista: **confira o destino em todos os passos** antes de tocar em "Mover e excluir".
+
+**A. Lanches (14)**
+1. **Categorias › Lanches na Chapa › Editar** (lápis): nome **Lanches**, ícone de lanches › **Salvar categoria**.
+2. **Promoções › Excluir** › Mover os produtos para **Lanches** › **Mover e excluir**. (O Hambúrguer Caseiro entra no fim de Lanches, como 6º.)
+3. **Lanches na Brasa › Excluir** › **Lanches**.
+4. **Churrascos › Excluir** › **Lanches**.
+5. **Produtos › filtro Lanches:** na linha do **Hambúrguer Caseiro**, em Ordem, escolha **1º**. Resultado: Hambúrguer Caseiro; os 5 da Chapa (Chapa Burguer #1 a #4 e Burguer La Moda Chapeiro); os 5 da Brasa; Churrasco Cheddar, Churrasco ao Queijo e X Toscana.
+
+**B. Porções (20), com as Porções da Casa primeiro**
+6. **Porções › Excluir** › Mover os produtos para **Porções da Casa**. (As 9 porções entram depois das 5 da casa.)
+7. **Porções Especiais › Excluir** › **Porções da Casa**. (As 6 entram no fim.)
+8. **Porções da Casa › Editar**: nome **Porções**; confira o ícone de porções (o sugerido acompanha o nome) › **Salvar categoria**. (O nome "Porções" só fica livre depois do passo 6.)
+   Resultado: Caixa 3 Irmãos, Porção Casal, Porção Resenha, Porção Familiar e Porção Moda da Casa; depois as 9 de Porções (Batata Simples ... Frango à Passarinho c/ Batata Frita Completa); depois as 6 de Porções Especiais (Frango à Passarinho c/ Batata Simples ... Porção de Frios). Nenhuma seta é necessária.
+
+**C. Bebidas (30), na ordem aprovada**
+9. **Refrigerantes e água › Editar**: nome **Bebidas** › **Salvar categoria**.
+10. **Sucos › Excluir** › **Bebidas**.
+11. **Energéticos › Excluir** › **Bebidas**.
+12. **Cervejas › Excluir** › **Bebidas**.
+13. **Cervejas zero álcool › Excluir** › **Bebidas**.
+   Faça os passos 10 a 13 **nesta ordem**: cada grupo entra no fim. Resultado: os 10 refrigerantes e águas; os 7 sucos; Monster e TNT; as 9 cervejas (Skol ... Original); Heineken zero álcool e Amstel zero álcool. Nenhuma seta é necessária.
+
+**D. Ordem das categorias**
+14. Em **Categorias**, depois dos passos 1 a 13, a lista fica: Jantinha, Lanches, Porções, Espetos, Bebidas, Doces. Toque em **subir** em Lanches 1 vez e em Espetos 1 vez. Resultado: **Lanches, Jantinha, Espetos, Porções, Bebidas, Doces**. Se a lista estiver diferente, use as setas até chegar a essa ordem.
+
+**E. Vai para a cozinha (Etapa 3)**
+15. **Produtos › filtro Bebidas › Vai para a cozinha · Bebidas › Desmarcar todos** (seção 15: os sucos saem prontos do balcão). As bebidas passam a poder ser vendidas direto na Frente de caixa.
+
+**Conferência depois de aplicar**
+- **Produtos › Todos: 80.** Por filtro: Lanches 14, Jantinha 2, Espetos 13, Porções 20, Bebidas 30, Doces 1.
+- Filtro **Porções**: 1º Caixa 3 Irmãos e 6º Porção de Batata Simples. Filtro **Bebidas**: 11º Suco de laranja, 18º Monster, 20º Skol e 30º Amstel zero álcool. Filtro **Lanches**: 1º Hambúrguer Caseiro.
+- Abrir um Brasa Burguer e o Churrasco Cheddar: os adicionais (Ovo, Bacon, Cheddar, Catupiry, Cebola roxa, Batata palha, Hambúrguer) continuam.
+- Cardápio do cliente no celular: 6 abas, na ordem acima, e a mesma ordem de itens do painel. Jantinha M: "Escolha seu espeto" com os 13 espetos.
+- App do garçom e **Lançar pedido**: as mesmas 6 abas e a mesma ordem.
+- **Frente de caixa:** buscar "coca" e "skol": aparecem para venda direta (Bebidas desmarcada no passo 15).
+- Faixa **"Os mais pedidos"**: conferir quais 5 destaques aparecem; se o dono quiser outro conjunto, ajustar a marca "Mais pedido" (proposta, seção 3.3).
+
+**O que não muda:** preço, foto, tamanhos, ficha técnica, estoque, destaque, esgotado, vitrine, sacolas abertas e comandas em andamento. Nenhum produto é excluído.
