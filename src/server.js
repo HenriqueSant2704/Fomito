@@ -84,6 +84,7 @@ process.on('unhandledRejection', (err) => console.error('Erro não tratado (o se
 async function iniciar() {
   await db.query(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
   await loja.carregar();
+  await require('./permissoes').preparar(); // Etapa 4: perfil "Atendente" (uma vez) e atendentes sem perfil ligados a ele
   await require('./caixa').preparar(); // caixas e categorias do sistema (caixa novo)
   await criarAdminInicial();
   app.listen(PORT, () => {

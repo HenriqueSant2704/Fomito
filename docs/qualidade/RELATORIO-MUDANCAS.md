@@ -1567,3 +1567,51 @@ A revisão de segurança não achou nada grave. Ela comprovou um defeito (S1) e 
 5. Tente desativar um **caixa aberto**: "… está aberto. Feche o caixa antes de mudar isso." Tente desativar o **único caixa que abre e fecha**: "É necessário manter pelo menos um caixa ativo que abre e fecha…".
 6. Com um caixa desativado: ele não aparece em **Abrir caixas**, na escolha do caixa ao **receber um pagamento**, na **Nova movimentação** nem em **Devolver de**. Em **Movimentações**, o filtro de caixas ainda o mostra "(desativado)" e o extrato dele continua lá.
 7. **Como atendente:** a página Caixas não tem "Mostrar desativados" nem o grupo Desativados; o resto está igual.
+
+## Etapa 4 · Permissões · lote 1 (base, sem mudar comportamento)
+
+Branch `etapa4` (worktree a partir de `qualidade` em `6ce51d4`). Plano: `ETAPA4-PLANO-TECNICO.md`, lote 1. **Nenhuma rota, serviço, `lerSessao` ou tela mudou**: quem entra continua vendo e fazendo exatamente o mesmo. O lote só prepara o banco, o catálogo e as funções que os lotes 2 a 6 vão usar.
+
+**O que mudou**
+- **Catálogo** (`public/compartilhado/js/permissoes.js`, novo; o mesmo arquivo no servidor e nas telas, como `caixas-receber.js`):
+  - `CATALOGO` (`:30-60`): as 29 chaves da tabela do plano, na mesma ordem, com nome visível e grupo (Telas; Pedidos e pagamentos; Caixa e financeiro; Gestão). A Frente de caixa usa a chave `tela.frente`;
+  - `ATENDENTE_PADRAO` (`:66-72`): as 17 chaves marcadas "sim" na coluna "Atendente migrado". "Ajustar a diferença" fica fora; `padraoDoAtendente(atendenteAjusta)` (`:75-76`) devolve o padrão com ela quando a loja tinha ligado `config.caixa.atendenteAjusta`;
+  - `TELA_DA_SECAO` (`:79-96`): cada página do painel (`data-secao` de `painel/index.html`) e a chave que a mostra. `dashboard` → `tela.visao_geral`; `caixa` → `tela.caixas`; `contas` (Configurações › Caixa) e `configuracoes` → `tela.configuracoes`;
+  - `limpar(lista)` (`:99-102`): deixa só chaves do catálogo, sem repetir, na ordem do catálogo.
+- **Banco** (`src/schema.sql:425-442`, não destrutivo, tudo com `IF NOT EXISTS`):
+  - tabela `perfis` (`id`, `nome` único, `permissoes text[]`, `teto_ajuste numeric(5,2)` entre 0 e 100, `sistema` único, `criado_em`);
+  - em `usuarios`: `perfil_id` (referência a `perfis`, **sem** `ON DELETE`: perfil com gente ligada não pode ser excluído), `permissoes_mais` e `permissoes_menos` (`text[]`, padrão vazio) e `teto_ajuste` (0 a 100). `usuarios.perfil` não mudou.
+- **Servidor** (`src/permissoes.js`, novo):
+  - `preparar()` (`:80-99`): **uma vez só**, com o marco `permissoes_v1` em `caixa_marcos` e `LOCK TABLE caixa_marcos IN EXCLUSIVE MODE` (o mesmo padrão de `contas.migrarRestaurante`), cria o perfil "Atendente" (`sistema = 'atendente'`) com o padrão e, se a loja tinha `config.caixa.atendenteAjusta` ligado, com `caixa.ajustar_diferenca`. A opção é lida direto do banco, não da memória. **Em toda inicialização**, liga ao perfil do sistema os atendentes ainda sem perfil. Perfil renomeado ou editado não volta ao original;
+  - `pode(usuario, chave)` (`:32-39`): admin = sim; tipo que não é atendente = não; com `usuario.permissoes` (lista), consulta a lista; sem a lista, usa o padrão de hoje (`padraoDaLoja`, `:24`, que segue a opção `atendenteAjusta` como `ajustes.podeAjustar`). **Uma chave fora do catálogo gera um erro**, para que uma guarda com nome errado não vire um buraco silencioso;
+  - `podeAlguma(usuario, ...chaves)` (`:42-46`), que também aceita uma lista;
+  - `efetivas(doPerfil, mais, menos)` (`:49-52`) = `(perfil ∪ mais) − menos`, só com chaves do catálogo; `menos` vence `mais`;
+  - `tetoDe(tetoPessoa, tetoPerfil)` (`:57-59`): o da pessoa; se ela não tiver, o do perfil; sem nenhum dos dois, `null`. Zero é um teto (não cai para o do perfil);
+  - `daPessoa(id)` (`:65-77`): lê do banco o perfil, as efetivas e o teto da pessoa. O admin recebe todas as chaves; garçom e motoboy, nenhuma; o atendente sem perfil recebe o padrão de hoje com os ajustes dele. A consulta é a mesma que o `lerSessao` vai precisar no lote 2.
+- **Inicialização**: `preparar()` é chamada logo depois de `loja.carregar()` em `src/server.js:87` (antes de aceitar requisições) e em `src/setup-db.js:33`.
+
+**Testes** (`test/permissoes-lote1.test.js`, novo, 13 testes):
+- **catálogo:** 29 chaves sem repetição, todas com nome e grupo; padrão com 17 chaves, sem "Ajustar a diferença"; toda página do `painel/index.html` tem chave em `TELA_DA_SECAO`; as telas do padrão são exatamente as `SECOES_ATENDENTE` de `painel.js`;
+- **esquema:** roda de novo sem erro;
+- **migração:**
+  - sem `atendenteAjusta`, cria "Atendente" com exatamente `ATENDENTE_PADRAO`; com a opção ligada, cria o padrão mais `caixa.ajustar_diferenca`;
+  - rodar duas vezes, ou com dois `preparar()` ao mesmo tempo, não duplica nem o perfil nem o marco;
+  - um perfil renomeado e editado não volta ao original;
+  - um atendente criado depois da migração é ligado na inicialização seguinte. Quem já tem outro perfil fica nele. Admin, garçom e motoboy não são tocados;
+- **equivalência:** com e sem `atendenteAjusta`, para as 29 chaves, `pode({perfil:'atendente'})` sem lista dá o mesmo resultado que o atendente migrado. Também bate com `ajustes.podeAjustar` de hoje. O atendente sem perfil recebe as mesmas efetivas;
+- **`pode`:**
+  - admin pode tudo (até com uma lista vazia);
+  - garçom, motoboy, `null` e um tipo desconhecido não podem nada, mesmo com a lista completa;
+  - `podeAlguma` funciona;
+  - uma chave errada gera um erro;
+- **`efetivas` e `tetoDe`:**
+  - `efetivas` respeita `mais` e `menos` (`menos` vence) e ignora chave inventada, nas funções e pelo banco;
+  - `tetoDe` usa o teto da pessoa ou, se ela não tiver, o do perfil (zero conta como teto). Um teto acima de 100% o banco recusa;
+- **exclusão:** perfil com gente ligada não pode ser excluído (o banco recusa).
+
+**Verificação:** a suíte completa passou com **273 de 273** (260 + 13 novos).
+
+**Para o lote 2 (proteção das rotas, `lerSessao` e estado)**
+- Enquanto o lote 2 não entra, `config.caixa.atendenteAjusta` continua valendo em `ajustes.podeAjustar`, e o interruptor de Configurações › Caixa ainda muda só a configuração, sem mexer no perfil. A migração copia a opção **uma vez**, na primeira inicialização com este lote. Quando as guardas passarem a usar `pode()`, o interruptor precisa levar a Equipe › Perfis (como está no plano), senão ligar ou desligar deixa de ter efeito.
+- As rotas de Equipe (`POST`/`PUT /usuarios`) ainda não preenchem `perfil_id`. Um atendente novo, ou alguém que passou a ser atendente, fica sem perfil até a próxima inicialização. Nesse intervalo, `pode()` sem lista e `daPessoa()` dão o padrão de hoje, sem perda nem ganho de acesso. O lote 4 deve ligar o perfil na criação e na troca de tipo.
+- Se o perfil do sistema for excluído, a ligação da inicialização não faz nada, e os atendentes sem perfil ficam no padrão. O lote 4 decide se o perfil do sistema pode ser excluído.

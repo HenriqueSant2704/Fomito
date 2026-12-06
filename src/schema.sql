@@ -421,3 +421,22 @@ DO $$ BEGIN
       CHECK (origem IN ('manual','venda','repasse','ajuste_abertura','ajuste_fechamento','saldo_inicial','estorno','ajuste_diferenca'));
   END IF;
 END $$;
+
+-- ETAPA 4 · PERMISSÕES CONFIGURÁVEIS (docs/qualidade/ETAPA4-PLANO-TECNICO.md). Não destrutivo: usuarios.perfil continua
+-- igual (admin, atendente, garcom, motoboy). Quem é "atendente" passa a ter um PERFIL com a lista de chaves do catálogo
+-- (public/compartilhado/js/permissoes.js), mais os ajustes só dela: efetivas = (perfil ∪ mais) − menos.
+--   sistema = 'atendente' marca o perfil "Atendente" que a migração cria (src/permissoes.js, marco permissoes_v1).
+--   teto_ajuste = limite do desconto em % (o da pessoa vale; vazio = o do perfil).
+CREATE TABLE IF NOT EXISTS perfis (
+  id           serial PRIMARY KEY,
+  nome         text NOT NULL UNIQUE,
+  permissoes   text[] NOT NULL DEFAULT '{}',
+  teto_ajuste  numeric(5,2) CHECK (teto_ajuste >= 0 AND teto_ajuste <= 100),
+  sistema      text UNIQUE,
+  criado_em    timestamptz NOT NULL DEFAULT now()
+);
+-- Sem ON DELETE: perfil com gente ligada não pode ser excluído (o banco recusa)
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS perfil_id int REFERENCES perfis(id);
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS permissoes_mais text[] NOT NULL DEFAULT '{}';
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS permissoes_menos text[] NOT NULL DEFAULT '{}';
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS teto_ajuste numeric(5,2) CHECK (teto_ajuste >= 0 AND teto_ajuste <= 100);
