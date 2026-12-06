@@ -1434,7 +1434,8 @@ const RESTAURAR = {
 
 /* Abas de Configurações. "Caixa" (Etapa 1) abre a página do cadastro dos caixas (seção contas, financeiro.js),
    que mostra esta mesma barra no topo */
-const ABAS_CONFIG = [["marca", "paleta", "Sua marca"], ["whatsapp", "whatsapp", "WhatsApp"], ["impressao", "impressora", "Impressora e som"], ["loja", "loja", "Loja e entrega"], ["caixa", "dinheiro", "Caixa"]];
+/* Etapa 5 · lote 5: "Loja e entrega" virou "Funcionamento" (o id "loja" continua) e a taxa e o tempo foram para "Entrega" */
+const ABAS_CONFIG = [["marca", "paleta", "Sua marca"], ["whatsapp", "whatsapp", "WhatsApp"], ["impressao", "impressora", "Impressora e som"], ["loja", "loja", "Funcionamento"], ["entrega", "entrega", "Entrega"], ["caixa", "dinheiro", "Caixa"]];
 const barraAbasConfig = (ativa) => `<nav class="abas">${ABAS_CONFIG.map(([id, ic, nome]) => `<button class="aba ${ativa === id ? "ativo" : ""}" data-aba="${id}">${icone(ic, "ic--sm")}${nome}</button>`).join("")}</nav>`;
 /** Toque numa aba de Configurações, de qualquer uma das duas páginas */
 function irAbaConfig(id) {
@@ -1447,7 +1448,7 @@ function renderConfiguracoes() {
   rascunho ||= Fomito.config.ler();
   $('[data-secao="configuracoes"].secao').innerHTML = `
     ${barraAbasConfig(abaConfig)}
-    <div id="conteudoConfig">${{ marca: configMarca, whatsapp: configWhatsApp, impressao: configImpressao, loja: configLoja }[abaConfig]()}</div>
+    <div id="conteudoConfig">${{ marca: configMarca, whatsapp: configWhatsApp, impressao: configImpressao, loja: configLoja, entrega: configEntrega }[abaConfig]()}</div>
     <div class="barra-salvar">
       <span class="pequeno suave">As alterações se aplicam ao cardápio, ao Portal, ao painel e às comandas.</span>
       <span class="linha" style="gap:8px">
@@ -1886,8 +1887,6 @@ function configLoja() {
             <span class="pequeno suave" id="previaFuncionamento">Exibição no cardápio: <b>${Fomito.textoFuncionamento(l) || "-"}</b></span></div>
           <div class="campo" style="grid-column:1/-1"><label for="cfgMapa">Link do Google Maps <span class="fraco">(opcional)</span></label><input id="cfgMapa" class="input" data-loja="mapa" value="${esc(l.mapa)}" placeholder="https://maps.app.goo.gl/...">
             <span class="pequeno fraco">No Google Maps, procure a loja → Compartilhar → Copiar link. Sem o link, o cardápio abre o mapa pelo endereço.</span></div>
-          <div class="campo"><label for="cfgTaxa">Taxa de entrega (R$)</label><input id="cfgTaxa" class="input" inputmode="decimal" data-loja="taxaEntrega" value="${String(l.taxaEntrega).replace(".", ",")}"></div>
-          <div class="campo"><label for="cfgTempo">Tempo estimado</label><input id="cfgTempo" class="input" data-loja="tempoEntrega" value="${esc(l.tempoEntrega)}"></div>
         </div>
       </div>
       <div class="card painel-card">
@@ -1896,6 +1895,28 @@ function configLoja() {
           ${dados.formasPagamento.map((f) => `
             <div class="config-pag"><span class="linha" style="gap:10px"><span class="opcao__icone">${icone(f.icone, "ic--sm")}</span>${f.nome}</span>
             <label class="interruptor"><input type="checkbox" id="pag-${f.id}" data-forma-ativa="${f.id}" ${l.formas[f.id] ? "checked" : ""}><span></span></label></div>`).join("")}
+        </div>
+      </div>
+    </div>`;
+}
+
+/* --- Aba: Entrega (Etapa 5 · lote 5): taxa única para a cidade inteira e tempo estimado ---
+   Salva pelo PUT /loja/entrega (o PUT /cardapio não mexe mais nesses dois campos) */
+let rascunhoEntrega = null;
+
+function configEntrega() {
+  const l = dados.lanchonete;
+  rascunhoEntrega ||= { taxaEntrega: Number(l.taxaEntrega || 0).toFixed(2).replace(".", ","), tempoEntrega: l.tempoEntrega || "" };
+  const r = rascunhoEntrega;
+  const esc = (v) => String(v ?? "").replace(/"/g, "&quot;");
+  return `
+    <div class="duas-colunas">
+      <div class="card painel-card">
+        <h3>Entrega</h3>
+        <div class="form-grade">
+          <div class="campo"><label for="cfgTaxa">Taxa de entrega (R$)</label><input id="cfgTaxa" class="input" inputmode="decimal" data-entrega="taxaEntrega" value="${esc(r.taxaEntrega)}">
+            <span class="pequeno fraco">Valor único para toda a cidade. Com 0, o cardápio mostra "Frete grátis". Pedidos já feitos mantêm a taxa da época.</span></div>
+          <div class="campo"><label for="cfgTempo">Tempo estimado</label><input id="cfgTempo" class="input" maxlength="30" data-entrega="tempoEntrega" value="${esc(r.tempoEntrega)}" placeholder="Ex.: 35–50 min"></div>
         </div>
       </div>
     </div>`;
@@ -2007,10 +2028,17 @@ function ligarConfig() {
       return toast("Padrão carregado apenas nesta aba. Salve para aplicar.", "info");
     }
     if (e.target.closest("#cfgSalvar")) {
+      /* Entrega primeiro: com a taxa ou o tempo inválidos, nada é salvo e a mensagem do servidor aparece */
+      if (rascunhoEntrega) {
+        if (!/\d/.test(rascunhoEntrega.taxaEntrega)) return toast("Informe a taxa de entrega. Para frete grátis, use 0.", "info");
+        await Fomito.acao("PUT", "/loja/entrega", { taxaEntrega: Fomito.valor(rascunhoEntrega.taxaEntrega), tempoEntrega: rascunhoEntrega.tempoEntrega.trim() });
+        rascunhoEntrega = null;
+      }
       await Fomito.config.salvar(rascunho);
       if (rascunhoLoja) {
-        const { formas, ...loja } = rascunhoLoja;
-        Object.assign(dados.lanchonete, loja, { taxaEntrega: Fomito.valor(loja.taxaEntrega), mesas: Number(loja.mesas) || 0, horario: Fomito.textoFuncionamento(loja) });
+        /* Taxa e tempo de entrega são da aba Entrega: a cópia da loja não volta os valores antigos */
+        const { formas, taxaEntrega: _taxa, tempoEntrega: _tempo, ...loja } = rascunhoLoja;
+        Object.assign(dados.lanchonete, loja, { mesas: Number(loja.mesas) || 0, horario: Fomito.textoFuncionamento(loja) });
         dados.formasPagamento.forEach((f) => { f.ativa = formas[f.id]; });
         await Fomito.salvarCardapio();
         rascunhoLoja = null;
@@ -2049,6 +2077,7 @@ function ligarConfig() {
       rascunho.whatsapp.modelos[t.dataset.modelo].texto = t.value;
       $(`#previa-${t.dataset.modelo}`).innerHTML = previaWhats(t.value);
     }
+    if (t.dataset.entrega) rascunhoEntrega[t.dataset.entrega] = t.value;
     if (t.dataset.loja) {
       rascunhoLoja[t.dataset.loja] = t.value;
       const previa = $("#previaFuncionamento");

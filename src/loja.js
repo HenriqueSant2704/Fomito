@@ -302,8 +302,8 @@ async function salvarCardapio(recebido) {
     fecha: texto(l.fecha, 5),
     dias: Array.isArray(l.dias) ? [...new Set(l.dias.map(Number))].filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : (atual.cardapio.lanchonete.dias || []),
     mapa: /^https:\/\/[^\s"<>]+$/i.test(texto(l.mapa, 500)) ? texto(l.mapa, 500) : '', // link do Google Maps (opcional)
-    tempoEntrega: texto(l.tempoEntrega, 30),
-    taxaEntrega: Math.max(0, numero(l.taxaEntrega) || 0),
+    /* Etapa 5 · lote 5: taxaEntrega e tempoEntrega não vêm mais daqui (aba Entrega, PUT /loja/entrega).
+       Ficam os gravados ("...atual.cardapio.lanchonete" acima): uma tela antiga não desfaz a mudança */
     mesas: Math.min(200, Math.max(0, parseInt(l.mesas, 10) || 0)),
     aberta: l.aberta !== false,
     vitrine: Array.isArray(l.vitrine) ? l.vitrine.slice(0, 12) : [],
@@ -338,6 +338,25 @@ async function salvarCardapio(recebido) {
   const cardapio = { ...resto, adicionais, lanchonete, produtos, formasPagamento };
   await garantirMesas(lanchonete.mesas);
   return gravar({ cardapio });
+}
+
+/* ---------- Entrega (Etapa 5 · lote 5): taxa única para a cidade inteira e tempo estimado ----------
+   O dado continua em cardapio.lanchonete (o cardápio do cliente lê dali), com a taxa em reais, como antes.
+   Sem bairros e sem pedido mínimo (decisão do dono, 05/12). Sobe a versão: as telas abertas buscam de novo.
+   Os pedidos já feitos guardam a taxa da época (dados.taxa). */
+const TAXA_ENTREGA_MAX = 100;
+async function salvarEntrega(corpo = {}) {
+  const bruto = corpo.taxaEntrega;
+  const taxa = bruto === '' || bruto == null || typeof bruto === 'boolean' ? NaN : numero(bruto);
+  if (!Number.isFinite(taxa)) falhar(400, 'Informe a taxa de entrega. Para frete grátis, use 0.');
+  if (taxa < 0) falhar(400, 'A taxa de entrega não pode ser negativa.');
+  if (taxa > TAXA_ENTREGA_MAX) falhar(400, `A taxa de entrega pode ser de no máximo R$ ${TAXA_ENTREGA_MAX},00.`);
+  if (String(corpo.tempoEntrega ?? '').trim().length > 30) falhar(400, 'O tempo estimado pode ter no máximo 30 caracteres.');
+  const tempo = texto(corpo.tempoEntrega, 30);
+  if (!tempo) falhar(400, 'Informe o tempo estimado de entrega. Ex.: 35–50 min.');
+  const lanchonete = { ...atual.cardapio.lanchonete, taxaEntrega: taxa, tempoEntrega: tempo };
+  const r = await gravar({ cardapio: { ...atual.cardapio, lanchonete } });
+  return { taxaEntrega: taxa, tempoEntrega: tempo, versao: r.versao };
 }
 
 /* Tamanhos do produto: [{ id, nome, preco }], sem nome repetido, até 12. Com tamanhos, preco = o menor. */
@@ -411,4 +430,4 @@ function funcionamento(l = atual?.cardapio?.lanchonete || {}, agora = new Date()
   return { aberta: !pausada && noHorario, pausada, foraDoHorario: !noHorario, abreEm };
 }
 
-module.exports = { estoqueLigado, baixaAutomatica, cardapioPublico, funcionamento, carregar, obter, trocarFormas, salvarConfig, salvarCardapio, definirAberta, definirMesas, marcarWhatsApp, configPublica, mesas, mesaDoCodigo, mesclar };
+module.exports = { estoqueLigado, baixaAutomatica, cardapioPublico, funcionamento, carregar, obter, trocarFormas, salvarConfig, salvarCardapio, salvarEntrega, definirAberta, definirMesas, marcarWhatsApp, configPublica, mesas, mesaDoCodigo, mesclar };

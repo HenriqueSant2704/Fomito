@@ -1670,3 +1670,71 @@ Base: `ETAPA5-PLANO-TECNICO.md` (lotes 0 e 1) e `PLANO-CAIXA-E-CONFIGURACOES.md`
   - a tela Caixas › "Formas que entram aqui" passa a editar a lista de cada forma; `sincronizarCaixa` continua valendo para o `recebe` por grupo.
 - **Lote 5** (entrega): `salvarCardapio` ainda grava `taxaEntrega` e `tempoEntrega` (`loja.js:305-306`).
 - **Lote 3**: `taxa_bp`, `taxa_fixa`, `prazo_dias` e `prazo_tipo` já existem, todos zerados.
+
+## Etapa 5 · lote 5: taxa de entrega única e aba Entrega (local, branch `etapa5`; 301/301 em 06/12; aguardando a conferência no navegador)
+
+Base: `ETAPA5-PLANO-TECNICO.md` (desenho, item 8) e `PLANO-CAIXA-E-CONFIGURACOES.md`, seções 8 e 11: **uma taxa só para a cidade inteira**, sem bairros e sem pedido mínimo. A Etapa 4 (permissões) ainda não existe: a rota nova é só do administrador.
+
+### O que mudou, por arquivo
+
+**Servidor**
+- `src/loja.js:343-362` (novo `salvarEntrega`):
+  - grava `taxaEntrega` (em **reais**, como já era) e `tempoEntrega` em `cardapio.lanchonete`, onde o cardápio do cliente já lê; sobe a `versao` (as telas abertas buscam o cardápio de novo);
+  - recusa com 400: taxa vazia ou que não é número ("Informe a taxa de entrega. Para frete grátis, use 0."), negativa, acima de **R$ 100,00** (`TAXA_ENTREGA_MAX`), tempo vazio ou com mais de 30 caracteres;
+  - a taxa é arredondada aos centavos (`numero`) e aceita "7,50" e 7.5; 0 = frete grátis.
+- `src/loja.js:305-306`: `salvarCardapio` **não grava mais** `taxaEntrega` nem `tempoEntrega`. Ficam os gravados (vêm do `...atual.cardapio.lanchonete`), para uma tela antiga (ou a versão anterior aberta num aparelho) não desfazer a mudança.
+- `src/loja.js:433`: `salvarEntrega` no `module.exports`.
+- `src/rotas.js:239-240`: `PUT /loja/entrega`, só o administrador (atendente: 403; sem login: 401). Responde `{ taxaEntrega, tempoEntrega, versao }`.
+- `src/servicos.js:600-604` (`criarPedido`): aceita `taxaVista`.
+  - Entrega com `taxaVista` diferente da taxa atual (comparação em centavos): **409** com `codigo: "taxa_mudou"` e a mensagem "A taxa de entrega mudou para R$ X. Confira o pedido e confirme novamente." Com a taxa zerada: "A entrega passou a ser grátis. Confira o pedido e confirme novamente.";
+  - a recusa vem **antes** de gravar o pedido e antes do "Já foi pago" (nada entra no caixa);
+  - sem o campo (ou `null`), aceita com a taxa atual (tela antiga). Retirada e balcão ignoram o campo;
+  - o pedido continua guardando `dados.taxa`; a edição do pedido continua usando a taxa que ele já tinha.
+
+**Telas**
+- `public/cliente/cliente.js:1217-1231` (`confirmarPedido`): a entrega manda `taxaVista` (a taxa que a tela mostra). No 409, busca o cardápio de novo, redesenha o rodapé com o novo total e pergunta "Taxa de entrega atualizada · A taxa de entrega agora é R$ X. O novo total do pedido é R$ Y." Com "Confirmar pedido", envia de novo; com "Voltar", fica no finalizar.
+- `public/painel/pedido.js:700-715` (Lançar pedido): o mesmo na entrega. A janela é redesenhada com o novo total e o botão é "Lançar pedido". No "Já foi pago", a pergunta avisa para registrar o pagamento de novo com o valor atualizado (a janela de pagamento abre outra vez com o total novo).
+- `public/painel/painel.js`:
+  - `:1437-1438`: as abas de Configurações ficam Sua marca, WhatsApp, Impressora e som, **Funcionamento** (era "Loja e entrega"; o id interno `loja` continua), **Entrega** e Caixa;
+  - `configLoja` (antigo `:1889-1890`): os campos de taxa e tempo saíram de Funcionamento (o cartão "Formas de pagamento" continua lá até o lote 7);
+  - `:1903-1923` (novo `configEntrega`): taxa de entrega (R$, com duas casas) e tempo estimado, com uma ajuda curta só sobre a consequência ("Valor único para toda a cidade. Com 0, o cardápio mostra "Frete grátis". Pedidos já feitos mantêm a taxa da época.");
+  - `:2031-2041` (Salvar alterações): a entrega é salva **primeiro** (`PUT /loja/entrega`); com valor inválido, para ali e mostra a mensagem do servidor. A cópia de Funcionamento não devolve mais a taxa e o tempo antigos para a memória da tela;
+  - `:2080`: os campos `data-entrega` atualizam o rascunho da aba.
+- `public/painel/comandas.js:313`: o aviso dos QR Codes sem mesas apontava para "Configurações → Loja e entrega", aba que deixou de existir (e onde as mesas nunca estiveram). Agora: "Informe o número de mesas em "Mesas no salão"." (o controle fica na mesma página).
+
+**Testes** (`test/etapa5-entrega.test.js`, novo, 11 partes):
+- `PUT /loja/entrega` pela rota: sem login 401, atendente 403 (nada muda), administrador 200 com a `versao` + 1, no banco e na memória;
+- validações: vazio, ausente, texto, booleano, negativo, acima de R$ 100,00, tempo vazio e longo (nada muda); 0, 100 e "6,499" (vira 6,50) valem;
+- `PUT /cardapio` antigo com taxa 99 e outro tempo (e também sem os campos): a taxa e o tempo ficam, o resto é salvo;
+- `taxaVista` igual (número e "7,50"): aceita e guarda a taxa; diferente: 409 com a mensagem exata e nenhum pedido gravado; diferente com "Já foi pago": nenhum lançamento no caixa; sem o campo ou `null`: aceita; balcão ignora;
+- frete grátis: a mensagem "A entrega passou a ser grátis..." e o pedido com taxa 0;
+- pedido antigo: a taxa muda para R$ 9,00 e o pedido continua com R$ 7,50 (no banco e ao editar);
+- `POST /pedidos` pela rota: 409 com `codigo: "taxa_mudou"` e "R$ 9,00" na mensagem; com a taxa certa, 200;
+- no fim, o teste devolve a loja como estava (o banco de teste é usado pelos outros arquivos).
+
+**Verificação**
+- `node --check` nos arquivos alterados, sem erro;
+- suíte completa: **301 de 301** (289 + 12 deste lote).
+
+### Roteiro de conferência no navegador
+1. Painel como administrador › Configurações: as abas são Sua marca, WhatsApp, Impressora e som, **Funcionamento**, **Entrega** e Caixa. Em Funcionamento não há mais taxa nem tempo.
+2. Aba Entrega: mude a taxa para 7,50 e o tempo para "40–55 min" › Salvar alterações. Recarregue: os valores ficam. No cardápio do cliente, o topo e o finalizar mostram R$ 7,50 e "40–55 min".
+3. Ainda na aba Entrega: apague a taxa e salve (aviso "Informe a taxa de entrega..."); tente -1, 150 e um tempo vazio (mensagens de erro, nada muda). Com taxa 0, o cardápio mostra "Frete grátis".
+4. Funcionamento: mude o horário e salve. A taxa e o tempo da aba Entrega continuam os mesmos.
+5. Cardápio do cliente no finalizar (entrega). Em outra aba, mude a taxa para 9,00 e salve. Volte ao cardápio **sem recarregar** e toque logo em "Confirmar pedido" (antes da atualização automática; com a rede lenta fica mais fácil): aparece "Taxa de entrega atualizada" com a taxa e o total novos. "Voltar" fica no finalizar com o total atualizado; "Confirmar pedido" envia, e o pedido mostra R$ 9,00 de taxa.
+6. Painel › Lançar pedido (entrega) aberto; mude a taxa em outra aba; toque em "Lançar pedido": a mesma pergunta, a janela mostra o total novo e o pedido entra com a taxa nova. Repita com "Já foi pago": depois da pergunta, a janela de pagamento abre de novo com o valor atualizado.
+7. Um pedido feito antes da mudança continua com a taxa antiga no cartão, no detalhe e no cupom; editar esse pedido mantém a taxa antiga.
+8. Entre como atendente: Configurações não aparece (como antes) e o `PUT /loja/entrega` é recusado.
+9. Comandas sem mesas: o aviso dos QR Codes indica "Mesas no salão".
+
+### Conflitos esperados com a Etapa 3
+- `src/loja.js`, `salvarCardapio`: aqui só saíram as duas linhas de `tempoEntrega`/`taxaEntrega` (`:305-306`, viraram um comentário). A Etapa 3 normaliza `online`/`cozinha` nos **produtos**, outro trecho da mesma função: junção de texto simples. O `module.exports` ganhou `salvarEntrega` (a Etapa 3 pode ter mexido na mesma linha).
+- `src/servicos.js`, `criarPedido`: entrou um bloco de 5 linhas logo depois de `const total` (`:600-604`). Se a recusa de item "Somente na loja" da Etapa 3 cair no mesmo ponto, manter as duas (a ordem não importa: as duas recusam antes de gravar).
+- `src/rotas.js`: uma rota nova logo depois de `PUT /cardapio`.
+- `public/cliente/cliente.js` (`confirmarPedido`) e `public/painel/pedido.js` (`confirmarNovo`): se a Etapa 3 mexer no envio do pedido, manter o `taxaVista` e o tratamento do 409.
+- `public/painel/painel.js` (`ABAS_CONFIG`, `configLoja`, salvar): a Etapa 3 não deve mexer; a Etapa 4 (Permissões) entra na mesma lista de abas.
+
+### Para os lotes seguintes
+- **Etapa 4:** com as permissões, decidir se o atendente pode mudar a entrega (hoje, só o administrador).
+- **Lote 7:** o cartão "Formas de pagamento" ainda está em Funcionamento, sem efeito desde o lote 1; sai para Configurações › Caixa.
+- Garçom e motoboy não criam pedido de entrega, então não mandam `taxaVista`.

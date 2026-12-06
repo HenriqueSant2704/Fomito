@@ -1214,8 +1214,21 @@ async function confirmarPedido() {
   const itens = estado.carrinho.map((i) => [i.id, i.qtd, i.extras || [], i.obs || "", i.sem || [], i.escolha || null, i.tam || null]);
   const pagamento = { pag: estado.pagamento, troco: estado.pagamento === "dinheiro" && !estado.semTroco ? valorTroco() : null, ...(estado.pagamento === "convenio" ? { cpf: estado.cpfConvenio } : {}) };
   /* Nome, celular e endereço saem da conta do cliente no servidor: aqui vai só QUAL endereço */
-  const corpo = estado.modo === "retirada" ? { modo: "retirada", itens, ...pagamento } : { modo: "entrega", enderecoId: estado.enderecoId, itens, ...pagamento };
-  const p = await comSessao(() => Fomito.pedidos.criar(corpo));
+  /* taxaVista (Etapa 5 · lote 5): a taxa que a tela mostrou; se a loja mudou, o servidor recusa com 409 */
+  const corpo = estado.modo === "retirada" ? { modo: "retirada", itens, ...pagamento } : { modo: "entrega", enderecoId: estado.enderecoId, itens, ...pagamento, taxaVista: taxaEntrega() };
+  let p;
+  try {
+    p = await comSessao(() => Fomito.pedidos.criar(corpo));
+  } catch (err) {
+    if (err.codigo !== "taxa_mudou") throw err;
+    /* A taxa mudou com a tela aberta: busca o cardápio de novo, atualiza o total e pede a confirmação */
+    await Fomito.sincronizar().catch(() => {});
+    if (!$('[data-tela="checkout"]').hidden) renderRodapeCheckout();
+    const taxa = taxaEntrega();
+    const texto = `${taxa > 0 ? `A taxa de entrega agora é ${moeda(taxa)}` : "A entrega agora é grátis"}. O novo total do pedido é ${moeda(total())}.`;
+    if (!(await Fomito.confirmar("Taxa de entrega atualizada", texto, "Confirmar pedido", false))) return;
+    return confirmarPedido();
+  }
   if (!p) return;
   minhaEntrega = p.num;
   guardar(CHAVE_ENTREGA, minhaEntrega);

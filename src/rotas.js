@@ -236,6 +236,8 @@ r.delete('/usuarios/:usuario', admin, ok(async (req) => {
 /* ---------- Configurações, cardápio e mesas (administrador) ---------- */
 r.put('/config', admin, ok(async (req) => { await loja.salvarConfig(req.body); }));
 r.put('/cardapio', admin, ok(async (req) => { await loja.salvarCardapio(req.body); }));
+/* Etapa 5 · lote 5: aba Entrega de Configurações (taxa única e tempo estimado). Só o administrador, até a Etapa 4 */
+r.put('/loja/entrega', admin, ok((req) => loja.salvarEntrega(req.body || {})));
 
 /** Pausar ou voltar a receber pedidos (o atendente também pode) */
 /** Número de mesas do salão (tela de Comandas) */

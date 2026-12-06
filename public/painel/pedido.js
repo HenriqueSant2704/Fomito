@@ -697,7 +697,22 @@ async function confirmarNovo(jaPago = false) {
     base.pagoAntes = { forma: pago.forma, recebido: pago.recebido, ajuste: pago.ajuste, caixa: pago.caixa };
     if (base.modo === "entrega") Object.assign(base, { pag: pago.forma, troco: null }); // o combinado passa a ser a forma que pagou
   }
-  const { num } = await Fomito.pedidos.criar({ ...base, painel: true });
+  /* taxaVista (Etapa 5 · lote 5): a taxa que a janela mostrou; se a loja mudou, o servidor recusa com 409 */
+  if (base.modo === "entrega") base.taxaVista = taxaNovo();
+  let num;
+  try {
+    ({ num } = await Fomito.pedidos.criar({ ...base, painel: true }));
+  } catch (err) {
+    if (err.codigo !== "taxa_mudou") throw err;
+    /* A taxa mudou com a janela aberta: busca o cardápio de novo, atualiza o total e pede a confirmação */
+    await Fomito.sincronizar().catch(() => {});
+    if (!$("#lancarPedido")) return;
+    renderLancarPedido();
+    const taxa = taxaNovo();
+    const texto = `${taxa > 0 ? `A taxa de entrega agora é ${moeda(taxa)}` : "A entrega agora é grátis"}. O novo total do pedido é ${moeda(totalNovo())}.${jaPago ? " Registre o pagamento novamente com o valor atualizado." : ""}`;
+    if (!(await Fomito.confirmar("Taxa de entrega atualizada", texto, "Lançar pedido", false)) || !$("#lancarPedido")) return;
+    return confirmarNovo(jaPago);
+  }
   pedidosSincronizados();
   $("#lancarPedido").remove();
   renderPedidos();

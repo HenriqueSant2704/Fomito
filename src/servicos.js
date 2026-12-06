@@ -597,6 +597,11 @@ async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente 
   const subtotal = somaItens(itens);
   const taxa = modo === 'entrega' ? cardapio.lanchonete.taxaEntrega : 0;
   const total = arred(subtotal + taxa);
+  /* Etapa 5 · lote 5: a tela manda a taxa que mostrou (taxaVista). Se a loja mudou a taxa com a tela aberta,
+     recusa antes de gravar ou cobrar, para quem pede conferir o novo total. Sem o campo (tela antiga), aceita. */
+  if (modo === 'entrega' && corpo.taxaVista != null && Math.round(numero(corpo.taxaVista) * 100) !== Math.round(taxa * 100)) {
+    throw Object.assign(erro(409, `${taxa > 0 ? `A taxa de entrega mudou para ${moedaTexto(taxa)}` : 'A entrega passou a ser grátis'}. Confira o pedido e confirme novamente.`), { codigo: 'taxa_mudou' });
+  }
 
   const dados = { modo, criadoEm: Date.now(), itens: itens.map((i) => [i.id, i.qtd, i.extras, i.obs, i.preco, i.nome, ...(i.sem ? [i.sem] : [])]), taxa }; // 7º: ingredientes tirados
   /* Convênio: só para o cliente conveniado. Pelo cardápio ele SEMPRE confirma com o CPF/CNPJ do convênio,

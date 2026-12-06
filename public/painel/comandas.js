@@ -310,7 +310,7 @@ function renderComandas() {
 let qrMesa = 1;
 function blocoQrMesa() {
   const mesas = Fomito.estado.mesas || [];
-  if (!mesas.length) return `<p class="pequeno suave">Informe o número de mesas em Configurações → Loja e entrega.</p>`;
+  if (!mesas.length) return `<p class="pequeno suave">Informe o número de mesas em "Mesas no salão".</p>`;
   const m = mesas.find((x) => x.numero === qrMesa) || mesas[0];
   qrMesa = m.numero;
   const endereco = `${location.origin}/?m=${m.codigo}`;
