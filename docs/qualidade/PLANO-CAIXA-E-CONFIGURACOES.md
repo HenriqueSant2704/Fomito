@@ -289,3 +289,10 @@ Roteiro: `ROTEIRO-CAIXA-ZERADO.md`. Respostas do dono:
 | Comprovante da conta de mesa na Frente de caixa | **Perguntar, igual à venda** ("Imprimir comprovante?" com Sim marcado) |
 | Sem internet (contingência) | **Confirmado**: comandas de papel, cobrar normalmente na maquininha e no dinheiro, registrar no sistema quando a internet voltar (horário na observação) |
 | Taxa de entrega (Etapa 5, lote 5) | Feito na `etapa5`: aba Entrega, limite de R$ 100, tempo estimado obrigatório, só o administrador altera (revisar na Etapa 4) |
+
+## 21. Respostas do dono (06/12/2026)
+
+| Tema | Decisão |
+|---|---|
+| Entrega ou retirada só com itens sem cozinha | **Fica como está**: o pedido chega em Novos e o botão "Aceitar e marcar pronto" leva direto para Pronto |
+| Quantidade de mesas e QR das mesas (Etapa 4) | **Junto da permissão de Comandas** (`tela.comandas`), como hoje |
