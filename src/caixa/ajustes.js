@@ -24,11 +24,10 @@ const travas = require('./travas');
 const ORIGEM = 'ajuste_diferenca';
 const dataCurta = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '');
 
-/** Quem pode ajustar: administrador sempre; atendente só com a opção ligada pela loja */
+/** Quem pode ajustar: administrador sempre; atendente pela permissão "Ajustar a diferença do fechamento" (Etapa 4).
+    O perfil "Atendente" acompanha o interruptor da loja (definirQuem); sem perfil, vale o interruptor (padrão de hoje). */
 function podeAjustar(usuario) {
-  if (usuario?.perfil === 'admin') return true;
-  if (usuario?.perfil !== 'atendente') return false;
-  return require('../loja').obter()?.config?.caixa?.atendenteAjusta === true;
+  return require('../permissoes').pode(usuario, 'caixa.ajustar_diferenca');
 }
 function exigirPermissao(usuario) {
   if (podeAjustar(usuario)) return;
@@ -130,12 +129,24 @@ async function desfazer(id, movimento, corpo, usuario) {
   });
 }
 
-/** Liga ou desliga "o atendente também faz ajuste" (só o administrador) */
+/** Liga ou desliga "o atendente também faz ajuste" (só o administrador).
+    Etapa 4: na mesma transação, põe ou tira "Ajustar a diferença" do perfil "Atendente" (sistema), para o
+    interruptor e o perfil nunca ficarem diferentes. A memória só muda depois do commit (loja.gravar não mexe nela
+    dentro da transação); se a transação falhar, a memória é relida do banco. */
 async function definirQuem(corpo, usuario) {
   if (usuario?.perfil !== 'admin') falhar(403, 'Só o administrador decide quem faz ajuste.');
   const loja = require('../loja');
-  const config = loja.obter().config;
-  await loja.salvarConfig({ ...config, caixa: { ...(config.caixa || {}), atendenteAjusta: corpo?.atendente === true } });
+  const ligado = corpo?.atendente === true;
+  try {
+    await db.tx(async (t) => {
+      await require('../permissoes').acertarAjusteDoAtendente(t, ligado);
+      await loja.salvarConfig(loja.obter().config, { c: t, atendenteAjusta: ligado });
+    });
+    await loja.carregar();
+  } catch (err) {
+    await loja.carregar().catch(() => {});
+    throw err;
+  }
   return { atendenteAjusta: loja.obter().config.caixa.atendenteAjusta };
 }
 

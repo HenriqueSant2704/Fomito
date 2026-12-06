@@ -96,7 +96,7 @@ function consultaExtrato() {
 let pedidoExtrato = 0;
 async function carregarExtrato() {
   const f = filtroMov();
-  if (f.periodo === "personalizado" && (!f.de || !f.ate)) { fin.extrato = null; return; }
+  if (!movSoDoDia() && f.periodo === "personalizado" && (!f.de || !f.ate)) { fin.extrato = null; return; }
   const meu = ++pedidoExtrato;
   try {
     const r = await Fomito.api("GET", `/financeiro/movimentos?${consultaExtrato()}`);
@@ -138,6 +138,10 @@ function selectFin(id, rotulo, valor, opcoes, vazio) {
 const FILTROS_MAIS = ["direcao", "categoria", "forma", "usuario", "comprovante", "sessao", "cancelados"];
 const filtrosMaisLigados = () => FILTROS_MAIS.filter((k) => filtroMov()[k]).length;
 
+/* Etapa 4: sem "Ver saldos dos caixas", Movimentações mostra só os lançamentos do dia, sem o rodapé de totais
+   (o servidor já manda assim: totais null e soDoDia). O filtro de período some e fica a frase "Lançamentos de hoje". */
+const movSoDoDia = () => !pode("caixa.saldos");
+
 function filtrosMov() {
   const f = filtroMov();
   const cats = (fin.categorias || []).filter((k) => k.ativo || k.usos);
@@ -146,10 +150,10 @@ function filtrosMov() {
   return `
     <div class="card painel-card fin-filtros">
       <div class="fin-filtros__linha">
-        <div class="fin-filtro"><span>Período</span>
+        ${movSoDoDia() ? `<div class="fin-filtro"><span>Período</span><span class="pequeno suave">Lançamentos de hoje</span></div>` : `<div class="fin-filtro"><span>Período</span>
           <div class="filtros-forma">${PERIODOS_MOV.map(([id, nome]) => `<button class="chip-forma ${f.periodo === id ? "ativo" : ""}" data-periodo-mov="${id}">${nome}</button>`).join("")}</div>
-        </div>
-        ${f.periodo === "personalizado" ? `
+        </div>`}
+        ${!movSoDoDia() && f.periodo === "personalizado" ? `
           <label class="fin-filtro fin-filtro--data"><span>De</span><input type="date" class="input" data-filtro-mov="de" value="${finEsc(f.de)}" max="${diaHoje()}"></label>
           <label class="fin-filtro fin-filtro--data"><span>Até</span><input type="date" class="input" data-filtro-mov="ate" value="${finEsc(f.ate)}" max="${diaHoje()}"></label>` : ""}
         ${filtroCaixas()}
@@ -225,7 +229,8 @@ function filtroSessao() {
 /* Exportar o que está na tela (o servidor usa o mesmo filtro). CSV e PDF sem saldos, iguais à tela (decisão do dono) */
 function botoesExportar() {
   const f = filtroMov();
-  if (f.periodo === "personalizado" && (!f.de || !f.ate)) return "";
+  if (!pode("exportar")) return "";
+  if (!movSoDoDia() && f.periodo === "personalizado" && (!f.de || !f.ate)) return "";
   const q = consultaExtrato();
   return `<details class="fin-exportar">
     <summary class="btn btn--contorno btn--sm">${icone("nota", "ic--sm")} Exportar ${icone("baixo", "ic--sm")}</summary>
@@ -240,6 +245,7 @@ function botoesExportar() {
    Saldo anterior e saldo atual não aparecem nesta página (o saldo de cada caixa fica na página Caixas e na Visão geral). */
 function rodapeMov(e) {
   const t = e.totais;
+  if (!t) return ""; // sem "Ver saldos": sem totais (com o filtro certo, o consolidado dava o saldo)
   return `
     <div class="fin-soma">
       <div class="fin-soma__item"><span>Entradas</span><b class="num valor-entrada">${moedaC(t.entradas)}</b></div>
@@ -283,7 +289,7 @@ function desenharMovimentacoes() {
   const ids = caixasDoFiltro();
   const caixasTexto = ids.length ? ids.map((id) => finConta(id).nome).join(", ") : "Todos os caixas";
   const periodoTexto = e ? (e.periodo.de === e.periodo.ate ? dataInteira(e.periodo.de) : `${dataInteira(e.periodo.de)} a ${dataInteira(e.periodo.ate)}`) : "";
-  const podeLancar = finContas().some((k) => k.ativo && !contaFechada(k));
+  const podeLancar = pode("caixa.movimentar") && finContas().some((k) => k.ativo && !contaFechada(k));
   /* Redesenhar não pode tirar o foco da busca nem apagar o que a pessoa digitou enquanto a lista carregava */
   const busca = document.activeElement?.matches?.("[data-busca-mov]") ? document.activeElement : null;
   const foco = busca && { valor: busca.value, ini: busca.selectionStart, fim: busca.selectionEnd };
@@ -299,7 +305,7 @@ function desenharMovimentacoes() {
         <label class="check-linha" title="Oculta da lista e dos totais os repasses (troco, envio ao cofre, depósito). O saldo dos caixas não é alterado."><input type="checkbox" data-check-mov="ignorarRepasses" ${f.ignorarRepasses ? "checked" : ""}> Ocultar repasses</label>
       </div>
       ${fin.erro ? `<p class="form-erro">${finEsc(fin.erro)}</p>` : ""}
-      ${f.periodo === "personalizado" && (!f.de || !f.ate) ? `<p class="suave" style="text-align:center;padding:20px">Selecione as datas inicial e final.</p>` : !e ? `<p class="suave" style="text-align:center;padding:20px">Carregando…</p>` : `
+      ${!movSoDoDia() && f.periodo === "personalizado" && (!f.de || !f.ate) ? `<p class="suave" style="text-align:center;padding:20px">Selecione as datas inicial e final.</p>` : !e ? `<p class="suave" style="text-align:center;padding:20px">Carregando…</p>` : `
         <div class="tabela-rolagem">
           <table class="tabela tabela--extrato">
             <thead><tr><th>Data</th><th>Lançamento</th><th>Caixa</th><th>Por</th><th class="dir">Valor</th></tr></thead>
@@ -411,35 +417,21 @@ function desenharContas() {
       ${blocoFechamentoPermissoes()}`}`;
 }
 
-/* ---------- Fechamento e permissões (decisão do dono, 05/12/2026) ----------
-   A permissão do atendente para fazer o ajuste da diferença saiu do Histórico de fechamentos e veio para cá.
-   Só o administrador vê (a página Configurações › Caixa já é só dele). PUT /financeiro/ajustes/quem, como antes.
-   A trava do mês continua no Histórico de fechamentos (botão "Travar mês"). */
+/* ---------- Fechamento e permissões ----------
+   Etapa 4 (lote 6): quem ajusta a diferença do fechamento, quem vê os saldos e quem dá desconto se escolhe nos
+   perfis da equipe. O cartão leva para Equipe › Perfis (equipe.js); o interruptor antigo saiu daqui. A rota
+   PUT /financeiro/ajustes/quem continua no servidor por compatibilidade e acerta o perfil "Atendente". */
 function blocoFechamentoPermissoes() {
-  if (!ehAdmin) return "";
-  const ligado = Fomito.config.ler().caixa?.atendenteAjusta === true;
+  if (!souAdmin()) return ""; // Equipe e Perfis: só o administrador
   return `
     <div class="card painel-card fin-permissoes">
       <h3>Fechamento e permissões</h3>
-      <div class="campo">
-        <label class="check-linha"><input type="checkbox" data-ajuste-atendente ${ligado ? "checked" : ""}> Permitir que o atendente faça o ajuste da diferença no fechamento</label>
-        <span class="pequeno fraco">O administrador sempre pode fazer ajustes. Cada ajuste fica registrado com o nome do responsável.</span>
+      <div class="entre" style="gap:12px;flex-wrap:wrap">
+        <span class="pequeno suave">Ajustar a diferença, ver saldos e dar desconto ficam nos perfis da equipe.</span>
+        <button type="button" class="btn btn--contorno btn--sm" data-ir-equipe-perfis>${icone("equipe", "ic--sm")} Abrir Equipe › Perfis</button>
       </div>
     </div>`;
 }
-
-async function mudarQuemAjusta(caixa) {
-  const atendente = caixa.checked;
-  caixa.disabled = true;
-  try {
-    const r = await Fomito.api("PUT", "/financeiro/ajustes/quem", { atendente });
-    if (Fomito.estado?.config) Fomito.estado.config.caixa = { ...(Fomito.estado.config.caixa || {}), atendenteAjusta: r.atendenteAjusta };
-    toast(r.atendenteAjusta ? "O atendente agora também pode fazer ajustes" : "Somente o administrador pode fazer ajustes", "check");
-  } catch (err) { caixa.checked = !atendente; toast(err.message, "info"); } finally { caixa.disabled = false; }
-}
-document.addEventListener("change", (e) => {
-  if (e.target.matches?.('[data-secao="contas"].secao [data-ajuste-atendente]')) mudarQuemAjusta(e.target);
-});
 
 /* ==========================================================================
    3. JANELAS
@@ -524,7 +516,7 @@ async function abrirNovaMov(tipoInicial, aberta, pre = {}) {
   else if (prePara) Object.assign(r, { para: prePara.id, de: outro(prePara.id) });
   const preAlvo = preDe || prePara;
   const formasComSaldo = preAlvo ? ["dinheiro", "cartao", "pix", "outros"].filter((f) => preAlvo.saldos?.[f]) : [];
-  if (preAlvo && formasComSaldo.length === 1 && (formasComSaldo[0] === "dinheiro" || (ehAdmin && formasComSaldo[0] === "pix"))) {
+  if (preAlvo && formasComSaldo.length === 1 && (formasComSaldo[0] === "dinheiro" || (pode("financeiro.gerenciar") && formasComSaldo[0] === "pix"))) {
     r.formaRep = formasComSaldo[0];
     r.valor = campoCentavos(preAlvo.saldos[formasComSaldo[0]]);
   }
@@ -546,7 +538,7 @@ async function abrirNovaMov(tipoInicial, aberta, pre = {}) {
         </div>
         <div class="form-grade">
           <div class="campo"><label for="nmValor">Valor <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="nmValor" class="input" inputmode="decimal" placeholder="0,00" value="${finEsc(r.valor)}"></div></div>
-          ${ehAdmin ? `<div class="campo"><label for="nmFormaRep">Forma do repasse</label><select id="nmFormaRep" class="input">${[["dinheiro", "Dinheiro"], ["credito", "Cartão de crédito"], ["debito", "Cartão de débito"], ["pix", "Pix"]].map(([v, t]) => `<option value="${v}" ${marcada(v, r.formaRep)}>${t}</option>`).join("")}</select></div>` : ""}
+          ${pode("financeiro.gerenciar") ? `<div class="campo"><label for="nmFormaRep">Forma do repasse</label><select id="nmFormaRep" class="input">${[["dinheiro", "Dinheiro"], ["credito", "Cartão de crédito"], ["debito", "Cartão de débito"], ["pix", "Pix"]].map(([v, t]) => `<option value="${v}" ${marcada(v, r.formaRep)}>${t}</option>`).join("")}</select></div>` : ""}
         </div>
         <div class="campo"><label for="nmMotivo">Motivo <span class="obrigatorio">*</span></label><input id="nmMotivo" class="input" maxlength="120" placeholder="Ex.: troco para as entregas" value="${finEsc(r.motivo)}">
           <div class="filtros-forma">${MOTIVOS_REPASSE.map((t) => `<button type="button" class="chip-forma" data-motivo-repasse="${t}">${t}</button>`).join("")}</div></div>
@@ -562,7 +554,7 @@ async function abrirNovaMov(tipoInicial, aberta, pre = {}) {
       <div class="campo"><label for="nmCategoria">Categoria (motivo) <span class="obrigatorio">*</span></label><select id="nmCategoria" class="input"><option value="">Selecione</option>${opcoesCategorias(r.tipo, Number(r.categoria) || null)}</select></div>
       <div class="form-grade">
         <div class="campo"><label for="nmForma">Forma</label><select id="nmForma" class="input"><option value="">Não informar</option>${Object.entries(FORMAS_FIN).map(([v, t]) => `<option value="${v}" ${marcada(v, r.forma)}>${t}</option>`).join("")}</select></div>
-        ${ehAdmin ? `<div class="campo"><label for="nmData">Data</label><input id="nmData" type="date" class="input" value="${finEsc(r.data)}" max="${diaHoje()}"></div>` : ""}
+        ${pode("financeiro.gerenciar") ? `<div class="campo"><label for="nmData">Data</label><input id="nmData" type="date" class="input" value="${finEsc(r.data)}" max="${diaHoje()}"></div>` : ""}
       </div>
       <div class="campo"><label for="nmObs">Observação <span class="fraco">(opcional)</span></label><input id="nmObs" class="input" maxlength="200" placeholder="${entrada ? "Ex.: venda de sucata" : "Ex.: gás da cozinha, nota 1234"}" value="${finEsc(r.obs)}"></div>`;
   };
@@ -601,7 +593,7 @@ async function abrirNovaMov(tipoInicial, aberta, pre = {}) {
       const motivo = r.motivo.trim();
       if (!motivo) return erro("Informe o motivo do repasse.");
       if (de.exigeComprovante && !anexos.lista.length) return erro(`${de.nome} exige a foto do comprovante nas saídas.`);
-      await Fomito.api("POST", "/financeiro/repasses", { origem: de.id, destino: para.id, valor, forma: ehAdmin ? r.formaRep : "dinheiro", descricao: obs ? `${motivo} · ${obs}` : motivo, chave, anexos: anexos.lista });
+      await Fomito.api("POST", "/financeiro/repasses", { origem: de.id, destino: para.id, valor, forma: pode("financeiro.gerenciar") ? r.formaRep : "dinheiro", descricao: obs ? `${motivo} · ${obs}` : motivo, chave, anexos: anexos.lista });
       toast(`Repasse de ${moedaC(valor)} registrado: ${finEsc(de.nome)} → ${finEsc(para.nome)}`, "check");
       return;
     }
@@ -610,7 +602,7 @@ async function abrirNovaMov(tipoInicial, aberta, pre = {}) {
     const conta = finConta(r.caixa);
     if (!entrada && conta.exigeComprovante && !anexos.lista.length) return erro(`${conta.nome} exige a foto do comprovante nas saídas.`);
     const dados = { caixa: conta.id, direcao: r.tipo, valor, categoria: Number(r.categoria), forma: r.forma || null, descricao: obs, chave, anexos: anexos.lista };
-    if (ehAdmin) dados.data = r.data || diaHoje();
+    if (pode("financeiro.gerenciar")) dados.data = r.data || diaHoje();
     await Fomito.api("POST", "/financeiro/movimentos", dados);
     toast(`${entrada ? "Entrada" : "Saída"} de ${moedaC(valor)} registrada em ${finEsc(conta.nome)}`, "check");
   }, {
@@ -808,7 +800,7 @@ function secaoComprovantes(m, cancelado) {
           ${campoComprovante(false, "Foto ou PDF")}
           <button class="btn btn--contorno btn--bloco" data-ok="anexar">${icone("check", "ic--sm")} Anexar comprovante</button>
         </details>` : ""}
-      ${ehAdmin && ativos.length ? `
+      ${pode("financeiro.gerenciar") && ativos.length ? `
         <details class="fin-acao">
           <summary>${icone("lixo", "ic--sm")} Remover comprovante</summary>
           <div class="campo"><label for="finQualAnexo">Comprovante</label><select id="finQualAnexo" class="input">${ativos.map((a) => `<option value="${a.id}">${finEsc(a.nome)} · ${horaFin(a.em)}</option>`).join("")}</select></div>

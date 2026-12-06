@@ -148,7 +148,7 @@ function blocoListaAvaliacoes(lista) {
             </div>
             <div class="av-item__acoes">
               ${link ? `<a class="btn btn--contorno btn--sm" href="${link}" target="_blank" rel="noopener">${icone("whatsapp", "ic--sm")} Enviar mensagem</a>` : ""}
-              ${ehAdmin && a.comentario ? `<button class="btn btn--contorno btn--sm" data-ocultar-av="${a.id}" data-oculta="${a.oculta ? "0" : "1"}">${icone(a.oculta ? "externo" : "cadeado", "ic--sm")} ${a.oculta ? "Exibir no cardápio" : "Ocultar do cardápio"}</button>` : ""}
+              ${pode("avaliacoes.ocultar") && a.comentario ? `<button class="btn btn--contorno btn--sm" data-ocultar-av="${a.id}" data-oculta="${a.oculta ? "0" : "1"}">${icone(a.oculta ? "externo" : "cadeado", "ic--sm")} ${a.oculta ? "Exibir no cardápio" : "Ocultar do cardápio"}</button>` : ""}
             </div>
           </article>`;
         }).join("") || `<div class="vazio">${lista.length ? "Nenhuma avaliação com esse filtro." : "Nenhuma avaliação recebida até o momento. As avaliações aparecem aqui quando os clientes avaliam em Meus pedidos (o link é enviado pelo WhatsApp)."}</div>`}

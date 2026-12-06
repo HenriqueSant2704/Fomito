@@ -7,6 +7,7 @@
 //     com referência à sessão original (revisao.js).
 const db = require('../db');
 const { falhar, texto } = require('../util');
+const { pode } = require('../permissoes');
 const { dia } = require('./dinheiro');
 const { auditar, historico } = require('./auditoria');
 
@@ -65,7 +66,7 @@ function conferirMes(mes) {
 
 /** Trava o mês. Só mês que já acabou e sem caixa aberto com o dia dentro dele. */
 async function travar(corpo, usuario) {
-  if (usuario?.perfil !== 'admin') falhar(403, 'Só o administrador trava o mês.');
+  if (!pode(usuario, 'financeiro.gerenciar')) falhar(403, 'Só o administrador trava o mês.'); // Etapa 4: financeiro.gerenciar
   const mes = conferirMes(corpo.mes);
   if (mes >= mesDe(dia())) falhar(409, 'Só é possível travar um mês que já acabou.');
   const por = usuario.nome || 'Administrador';
@@ -87,7 +88,7 @@ async function travar(corpo, usuario) {
 
 /** Destrava o mês (motivo obrigatório) */
 async function destravar(mesParam, corpo, usuario) {
-  if (usuario?.perfil !== 'admin') falhar(403, 'Só o administrador destrava o mês.');
+  if (!pode(usuario, 'financeiro.gerenciar')) falhar(403, 'Só o administrador destrava o mês.');
   const mes = conferirMes(mesParam);
   const motivo = texto(corpo?.motivo, 200);
   if (!motivo) falhar(400, 'Informe o motivo para destravar o mês.');

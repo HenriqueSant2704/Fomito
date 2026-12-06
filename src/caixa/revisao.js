@@ -93,7 +93,7 @@ async function listar(q = {}, usuario) {
   const params = [];
   const onde = ["NOT COALESCE((s.dados->>'sozinha')::boolean, false)"];
   if (!(q.abertas === '1' || q.abertas === true)) onde.push('NOT s.aberta');
-  if (usuario?.perfil !== 'admin') onde.push('k.atendente');
+  if (!mov.todosOsCaixas(usuario)) onde.push('k.atendente'); // Etapa 4: "Usar todos os caixas"
   const ids = String(q.caixas ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0);
   if (ids.length) { params.push(ids); onde.push(`s.caixa = ANY($${params.length}::int[])`); }
   if (q.turno != null && q.turno !== '') { params.push(String(Number(q.turno))); onde.push(`s.dados->>'turno' = $${params.length}`); }
@@ -116,6 +116,9 @@ async function detalhe(id, usuario) {
   if (!Number.isSafeInteger(n)) falhar(404, 'Fechamento não encontrado.');
   const { rows: [x] } = await db.query(`${RESUMO} WHERE s.id = $1 GROUP BY s.id, k.id`, [n]);
   if (!x) falhar(404, 'Fechamento não encontrado.');
+  /* Revisão de segurança do lote 2: o caixa tem que ser um que a pessoa vê (como na lista) */
+  const { rows: [conta] } = await db.query('SELECT * FROM caixa_contas WHERE id = $1', [x.caixa]);
+  mov.podeVer(usuario, conta);
   const s = daLinha(x, await mesesTravados());
   const { rows: ajustes } = await db.query(`
     SELECT id, direcao, origem, valor, data::text AS data, status, descricao, cancelado, substitui, sessao, usuario, criado_em, detalhes
@@ -128,7 +131,7 @@ async function detalhe(id, usuario) {
  * Só o administrador (o "gerente/admin" do Lucas).
  */
 async function revisar(id, corpo, usuario) {
-  if (usuario?.perfil !== 'admin') falhar(403, 'Só o administrador revisa um fechamento.');
+  if (!mov.gerencia(usuario)) falhar(403, 'Só o administrador revisa um fechamento.'); // Etapa 4: financeiro.gerenciar
   const por = usuario.nome || 'Administrador';
   const motivo = texto(corpo?.motivo, 200);
   if (!motivo) falhar(400, 'Informe o motivo da revisão.');

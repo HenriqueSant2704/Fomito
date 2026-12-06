@@ -35,7 +35,7 @@ function abrirPedido(num, pedido) {
   const pagoCom = Fomito.formaPag(p.pagoCom);
   /* Venda da Frente de caixa (revisão da Etapa 3): "Desfazer venda" também no detalhe. Com o dia da venda já fechado,
      a janela pede "Devolver de" e a devolução entra no caixa de hoje (decisão do dono, 06/12). Convênio: página Convênios. */
-  const desfazerFrente = frenteCaixa && p.status === "concluido" && p.pag !== "convenio" && Fomito.caixa.aberto()
+  const desfazerFrente = pode("pagamentos.corrigir") && frenteCaixa && p.status === "concluido" && p.pag !== "convenio" && Fomito.caixa.aberto()
     ? `<button class="btn btn--contorno" data-fechar data-desfazer-frente="${p.num}" style="color:var(--vermelho-escuro)">Desfazer venda</button>` : "";
 
   const camada = document.createElement("div");
@@ -126,7 +126,7 @@ function abrirPedido(num, pedido) {
         <button class="btn btn--contorno" data-fechar data-cupom="${p.num}">${icone("impressora", "ic--sm")} Imprimir</button>
         ${desfazerFrente}
         ${p.status === "novo" && !Fomito.pedidos.pagoAntes(p) ? `<button class="btn btn--contorno" data-fechar data-editar-pedido="${p.num}" title="Remover, trocar ou adicionar itens antes de iniciar o preparo">${icone("editar", "ic--sm")} Editar pedido</button>` : ""}
-        ${!["concluido", "cancelado"].includes(p.status) ? `<button class="btn btn--contorno" data-fechar data-cancelar-pedido="${p.num}" style="color:var(--vermelho-escuro)">Cancelar</button>` : ""}
+        ${pode("pedidos.cancelar") && !["concluido", "cancelado"].includes(p.status) ? `<button class="btn btn--contorno" data-fechar data-cancelar-pedido="${p.num}" style="color:var(--vermelho-escuro)">Cancelar</button>` : ""}
         ${acao ? `<button class="btn btn--primario" data-fechar data-avancar="${p.num}" style="flex:1">${acao.texto}</button>` : ""}
       </div>`}
     </div>`;
@@ -217,7 +217,7 @@ async function cancelarComMotivo(num) {
     if (dev.precisa && dev.semCaixa) return toast(dev.mensagem, "info");
     if (dev.precisa && !dev.caixas.length) {
       const nomeForma = GRUPO_DEVOLVER[dev.grupo] || "essa forma";
-      return toast(Fomito.estado.sessao?.perfil === "admin"
+      return toast(pode("caixa.todos")
         ? `Nenhum caixa aberto guarda ${nomeForma} para devolver o pedido #${num}. Abra o caixa ou faça um repasse antes de cancelar.`
         : `Nenhum caixa que você pode usar guarda ${nomeForma} para devolver o pedido #${num}. Peça ao administrador para cancelar o pedido.`, "info");
     }

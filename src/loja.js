@@ -201,19 +201,27 @@ async function extrairImagens(valor) {
 
 const CARDAPIO_ALTERADO = 'O cardápio foi alterado em outro aparelho. A tela foi atualizada; repita a mudança.';
 
-/* versaoEsperada (opcional): só grava se a versão no banco ainda for essa (dois envios ao mesmo tempo: o segundo recebe 409) */
-async function gravar(campos, versaoEsperada = null) {
+/* versaoEsperada (opcional): só grava se a versão no banco ainda for essa (dois envios ao mesmo tempo: o segundo recebe 409).
+   c (opcional): transação de quem chama (ex.: ajustes.definirQuem grava a config junto com o perfil "Atendente"). */
+async function gravar(campos, versaoEsperada = null, c = db) {
   const novo = { ...atual, ...campos };
-  const { rows } = await db.query(
+  const { rows } = await c.query(
     'UPDATE loja SET config = $1, cardapio = $2, versao = versao + 1, atualizado_em = now() WHERE id = 1 AND ($3::int IS NULL OR versao = $3::int) RETURNING versao',
     [novo.config, novo.cardapio, versaoEsperada]);
   if (!rows.length) falhar(409, CARDAPIO_ALTERADO);
+  /* Dentro da transação de quem chama, a memória só muda depois do commit (quem chama recarrega: loja.carregar).
+     Antes, um rollback deixava a memória com uma configuração que o banco não tinha (revisão de segurança do lote 2). */
+  if (c !== db) return { ...novo, versao: rows[0].versao };
   atual = { ...novo, versao: rows[0].versao };
   return atual;
 }
 
-/* ---------- Configurações ---------- */
-async function salvarConfig(recebida) {
+/* ---------- Configurações ----------
+   opcoes.c: transação de quem chama (grava junto com o resto dela).
+   opcoes.atendenteAjusta: só ajustes.definirQuem muda essa opção (junto com o perfil "Atendente", Etapa 4).
+   Sem ela, fica a que já estava: a tela de Configurações (PUT /config) manda a config inteira, às vezes de antes
+   de alguém mexer no interruptor, e não pode desfazer o interruptor nem deixar o perfil diferente dele. */
+async function salvarConfig(recebida, { c = db, atendenteAjusta } = {}) {
   if (!recebida || typeof recebida !== 'object') falhar(400, 'Configurações inválidas.');
   const config = mesclar(CONFIG_PADRAO, await extrairImagens(recebida));
   const m = config.marca;
@@ -235,14 +243,14 @@ async function salvarConfig(recebida) {
   /* Estoque (ajuste 84): false = saída manual (retirada do dia); true = baixa automática pela ficha técnica */
   config.estoque = { automatico: config.estoque?.automatico === true };
   /* Ajuste da diferença no fechamento: o administrador sempre faz; o atendente só se a loja ligar */
-  config.caixa = { ...(config.caixa || {}), atendenteAjusta: config.caixa?.atendenteAjusta === true };
+  config.caixa = { ...(config.caixa || {}), atendenteAjusta: typeof atendenteAjusta === 'boolean' ? atendenteAjusta : atual.config.caixa?.atendenteAjusta === true };
   /* Contato do suporte (menu do usuário → Ajuda e suporte). Em branco volta ao padrão de src/padrao/config.json */
   config.suporte = {
     nome: texto(config.suporte?.nome, 60) || CONFIG_PADRAO.suporte.nome,
     whatsapp: texto(config.suporte?.whatsapp, 30) || CONFIG_PADRAO.suporte.whatsapp,
   };
   const cardapio = { ...atual.cardapio, lanchonete: { ...atual.cardapio.lanchonete, nome: m.nome, slogan: m.slogan } };
-  return gravar({ config, cardapio });
+  return gravar({ config, cardapio }, null, c);
 }
 
 /** Pedido de exemplo da prévia da notinha (Configurações > Impressora e som).

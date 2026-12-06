@@ -92,7 +92,7 @@ async function anexar(id, corpo, usuario) {
 /** Tira um comprovante (só o administrador, com motivo). Ele continua guardado, marcado como removido. */
 async function remover(id, corpo, usuario) {
   const por = usuario?.nome || 'Equipe';
-  if (usuario?.perfil !== 'admin') falhar(403, 'Só o administrador pode remover um comprovante.');
+  if (!require('../permissoes').pode(usuario, 'financeiro.gerenciar')) falhar(403, 'Só o administrador pode remover um comprovante.'); // Etapa 4
   const motivo = texto(corpo?.motivo, 200);
   if (!motivo) falhar(400, 'Informe o motivo.');
   return db.tx(async (c) => {

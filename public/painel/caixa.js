@@ -117,12 +117,12 @@ function blocoDiferenca(contado, esperado, vazio) {
 const valorCampo = (el) => (el && el.value.trim() !== "" ? formatoDinheiro(el.value) : null);
 
 /* Bloco "Maquininha": crédito e débito do extrato, comparados com o que o sistema registrou */
-const blocoMaquininha = (esp, prefixo, titulo) => `
+const blocoMaquininha = (esp, prefixo, titulo, semEsperado = false) => `
   <div class="conferir-bloco">
-    <div class="entre"><span class="conferir-bloco__titulo">${icone("cartao", "ic--sm")} ${titulo}</span><span class="pequeno suave">esperado ${moeda(esp.credito + esp.debito)}</span></div>
+    <div class="entre"><span class="conferir-bloco__titulo">${icone("cartao", "ic--sm")} ${titulo}</span>${semEsperado ? "" : `<span class="pequeno suave">esperado ${moeda(esp.credito + esp.debito)}</span>`}</div>
     <div class="duas-entradas">
-      <div class="campo"><label for="${prefixo}Credito">Crédito no extrato <span class="fraco">(esperado ${moeda(esp.credito)})</span></label><div class="campo-moeda"><span>R$</span><input id="${prefixo}Credito" class="input" inputmode="decimal" placeholder="0,00"></div></div>
-      <div class="campo"><label for="${prefixo}Debito">Débito no extrato <span class="fraco">(esperado ${moeda(esp.debito)})</span></label><div class="campo-moeda"><span>R$</span><input id="${prefixo}Debito" class="input" inputmode="decimal" placeholder="0,00"></div></div>
+      <div class="campo"><label for="${prefixo}Credito">Crédito no extrato ${semEsperado ? "" : `<span class="fraco">(esperado ${moeda(esp.credito)})</span>`}</label><div class="campo-moeda"><span>R$</span><input id="${prefixo}Credito" class="input" inputmode="decimal" placeholder="0,00"></div></div>
+      <div class="campo"><label for="${prefixo}Debito">Débito no extrato ${semEsperado ? "" : `<span class="fraco">(esperado ${moeda(esp.debito)})</span>`}</label><div class="campo-moeda"><span>R$</span><input id="${prefixo}Debito" class="input" inputmode="decimal" placeholder="0,00"></div></div>
     </div>
     <div id="${prefixo}DifCartao"></div>
   </div>`;
@@ -721,7 +721,7 @@ async function janelaDesfazerFrente(num) {
   const semOpcao = (op.devolver || []).find((d) => !d.caixas.length);
   if (semOpcao) {
     const g = GRUPO_DEV_FRENTE[semOpcao.grupo] || "essa forma";
-    return toast(Fomito.estado.sessao?.perfil === "admin"
+    return toast(pode("caixa.todos")
       ? `Nenhum caixa aberto guarda ${g} para devolver a venda #${num}. Abra o caixa ou faça um repasse antes de desfazer.`
       : `Nenhum caixa que você pode usar guarda ${g} para devolver a venda #${num}. Peça ao administrador para desfazer a venda.`, "info");
   }
@@ -761,6 +761,10 @@ const novoCaixa = () => {
   return { caixas: n.caixas || [], hoje: n.hoje || {} };
 };
 const dinheiroDe = (k) => k?.saldos?.dinheiro ?? k?.saldo ?? 0;
+/* Etapa 4: sem "Ver saldos dos caixas", a pessoa abre e fecha às cegas (o servidor nem manda o saldo, o esperado e os
+   totais do caixa aberto). Até a 3ª contagem que não bate, ela pode contar de novo ou confirmar com o motivo; depois,
+   só com o motivo (respostas recontar_ou_motivo e motivo do servidor). */
+const cego = () => !pode("caixa.saldos");
 /* Caixa que pode dar ou receber dinheiro agora: aberto ou que fica sempre aberto (cofre, banco) */
 const caixaDisponivel = (k) => !k.controlaSessao || k.aberto;
 const nomesQuemUsa = (k) => ((k.usuarios || []).length ? (k.usuarios || []).map(escDia).join(", ") : "todos");
@@ -793,6 +797,13 @@ function situacaoCaixa(k) {
    sempre aberto → entradas e saídas do dia em todas as formas (campo "hoje"; num dia juntado, dos dias juntos) */
 function resumoHojeCaixa(k) {
   const duas = (l1, l2 = "") => `<span class="caixas-resumo__1">${l1}</span>${l2 ? `<span class="caixas-resumo__2">${l2}</span>` : ""}`;
+  /* Às cegas: só o que não dá o saldo (quantos lançamentos; no fechado, a diferença) */
+  if (cego()) {
+    if (!k.controlaSessao) return `<span class="caixas-resumo__2">Sempre aberto</span>`;
+    if (k.sessao) return `<span class="caixas-resumo__2">${k.sessao.qtd || 0} ${k.sessao.qtd === 1 ? "lançamento" : "lançamentos"} desde a abertura</span>`;
+    if (!k.ultima) return `<span class="caixas-resumo__2">Ainda não foi aberto</span>`;
+    return duas(`Fechado ${diaHoraCurta(k.ultima.em)} por ${escDia(k.ultima.por || "-")}`, k.ultima.diferenca ? `${k.ultima.diferenca < 0 ? "Falta de" : "Sobra de"} ${reaisC(Math.abs(k.ultima.diferenca))}` : "Sem diferença");
+  }
   /* Cada pedaço fica inteiro (rótulo junto do valor): numa coluna estreita a linha quebra só entre os pedaços */
   const p = (t) => `<span class="caixas-resumo__peca">${t}</span>`;
   const es = (ent, sai) => `${p(`Entradas <b class="num">${reaisC(ent)}</b> ·`)} ${p(`Saídas <b class="num">${reaisC(sai)}</b>`)}`;
@@ -828,13 +839,14 @@ function saldoCaixa(k) {
 const botaoEditarCaixa = (k) => `<button class="btn btn--contorno btn--sm caixas-acoes__editar" data-editar-caixa="${k.id}" aria-label="Editar ${escDia(k.nome)}" title="Editar ${escDia(k.nome)}">${icone("editar", "ic--sm")}<span class="caixas-acoes__texto">Editar</span></button>`;
 
 function acoesCaixa(k) {
-  const principal = !k.controlaSessao ? ""
+  /* Etapa 4: abrir e fechar pedem "Abrir e fechar caixa"; o atalho para Movimentações, a tela de Movimentações */
+  const principal = !k.controlaSessao || !pode("caixa.abrir_fechar") ? ""
     : k.sessao ? `<button class="btn btn--primario btn--sm" data-fechar-um="${k.id}">${icone("cadeado", "ic--sm")} Fechar caixa</button>`
     : `<button class="btn btn--primario btn--sm" data-abrir-um="${k.id}">${icone("dinheiro", "ic--sm")} Abrir caixa</button>`;
   return `
     <div class="caixas-acoes">
-      <button class="btn btn--contorno btn--sm" data-mov-caixa="${k.id}">Movimentações</button>
-      ${ehAdmin ? botaoEditarCaixa(k) : ""}
+      ${podeVer("movimentacoes") ? `<button class="btn btn--contorno btn--sm" data-mov-caixa="${k.id}">Movimentações</button>` : ""}
+      ${pode("tela.configuracoes") ? botaoEditarCaixa(k) : ""}
       ${principal}
     </div>`;
 }
@@ -845,7 +857,7 @@ const linhaCaixa = (k) => `
       <span class="pilha" style="gap:0;min-width:0"><b class="caixas-nome__titulo">${escDia(k.nome)}</b><span class="caixas-nome__tipo">${k.papel === "cofre" ? "Cofre" : TIPOS_CAIXA[k.tipo] || "Outro"}</span></span></div></td>
     <td data-rotulo="Situação">${situacaoCaixa(k)}</td>
     <td data-rotulo="Resumo de hoje"><span class="caixas-resumo">${resumoHojeCaixa(k)}</span></td>
-    <td class="dir" data-rotulo="Saldo"><span class="caixas-saldo">${saldoCaixa(k)}</span></td>
+    ${cego() ? "" : `<td class="dir" data-rotulo="Saldo"><span class="caixas-saldo">${saldoCaixa(k)}</span></td>`}
     <td class="dir" data-rotulo="Ações">${acoesCaixa(k)}</td>
   </tr>`;
 
@@ -859,7 +871,7 @@ const saldoTotalDosCaixas = (lista) => lista.reduce((s, k) => s + (Number(k.sald
 let mostrarDesativadosCaixas = false;
 let pediuDesativadosCaixas = false;
 function caixasDesativados(ativos) {
-  if (!ehAdmin) return [];
+  if (!pode("tela.configuracoes")) return [];
   if (!fin.contas && !pediuDesativadosCaixas) {
     pediuDesativadosCaixas = true;
     carregarBaseFin().then(() => { if (fin.contas && !$('[data-secao="caixa"].secao').hidden) renderCaixa(); });
@@ -883,7 +895,7 @@ const linhaDesativado = (k) => `
 
 function tabelaCaixas() {
   const { caixas } = novoCaixa();
-  if (!caixas.length) return `<div class="card painel-card"><p class="suave">Nenhum caixa disponível para você. ${ehAdmin ? "Crie um caixa em Configurações › Caixa." : "Solicite ao administrador a liberação de um caixa para o seu usuário."}</p></div>`;
+  if (!caixas.length) return `<div class="card painel-card"><p class="suave">Nenhum caixa disponível para você. ${pode("tela.configuracoes") ? "Crie um caixa em Configurações › Caixa." : "Solicite ao administrador a liberação de um caixa para o seu usuário."}</p></div>`;
   const grupos = GRUPOS_CAIXAS.map(([id, titulo, doGrupo]) => ({ id, titulo, lista: caixas.filter(doGrupo) })).filter((g) => g.lista.length);
   const desativados = caixasDesativados(caixas);
   if (!desativados.length) mostrarDesativadosCaixas = false;
@@ -892,15 +904,15 @@ function tabelaCaixas() {
     <div class="card painel-card caixas-card">
       <div class="tabela-rolagem">
         <table class="tabela tabela--caixas">
-          <thead><tr><th>Caixa</th><th>Situação</th><th>Resumo de hoje</th><th class="dir">Saldo</th><th class="dir">Ações</th></tr></thead>
+          <thead><tr><th>Caixa</th><th>Situação</th><th>Resumo de hoje</th>${cego() ? "" : '<th class="dir">Saldo</th>'}<th class="dir">Ações</th></tr></thead>
           <tbody>${grupos.map((g) => `<tr class="caixas-grupo"><td colspan="5">${g.titulo}</td></tr>${g.lista.map(linhaCaixa).join("")}`).join("")}${comDesativados ? `<tr class="caixas-grupo"><td colspan="5">Desativados</td></tr>${desativados.map(linhaDesativado).join("")}` : ""}</tbody>
-          <tfoot>
+          ${cego() ? "" : `<tfoot>
             <tr class="caixas-total">
               <td colspan="3">${comDesativados ? "Saldo total dos caixas ativos" : "Saldo total dos caixas"}</td>
               <td class="dir"><span class="caixas-saldo"><b class="num caixas-saldo__valor">${reaisC(saldoTotalDosCaixas(caixas))}</b></span></td>
               <td></td>
             </tr>
-          </tfoot>
+          </tfoot>`}
         </table>
       </div>
       ${desativados.length ? `<div class="caixas-desativados"><button type="button" class="link pequeno" data-mostrar-desativados>${comDesativados ? "Ocultar desativados" : `Mostrar desativados (${desativados.length})`}</button></div>` : ""}
@@ -935,13 +947,13 @@ document.addEventListener("click", async (e) => {
 function topoCaixas() {
   const cx = Fomito.caixa.aberto();
   const comSessao = novoCaixa().caixas.filter((k) => k.controlaSessao);
-  const fechados = comSessao.some((k) => !k.aberto);
+  const fechados = pode("caixa.abrir_fechar") && comSessao.some((k) => !k.aberto);
   return `
     <div class="pagina-acoes">
-      ${cx && Fomito.turno.situacao().caixa === "atrasado" ? `<button class="btn btn--contorno btn--sm" data-turno="juntar">${icone("mais", "ic--sm")} Unir ao dia de hoje</button>` : ""}
+      ${cx && pode("caixa.abrir_fechar") && Fomito.turno.situacao().caixa === "atrasado" ? `<button class="btn btn--contorno btn--sm" data-turno="juntar">${icone("mais", "ic--sm")} Unir ao dia de hoje</button>` : ""}
       ${fechados ? `<button class="btn ${cx ? "btn--contorno" : "btn--primario"} btn--sm" data-abrir-caixa>${icone("dinheiro", "ic--sm")} Abrir caixas</button>` : ""}
-      <button class="btn btn--contorno btn--sm" data-ir-secao="fechamentos">${icone("relogio", "ic--sm")} Histórico de fechamentos</button>
-      ${ehAdmin ? `<button class="btn btn--primario btn--sm" data-novo-caixa>${icone("mais", "ic--sm")} Novo caixa</button>` : ""}
+      ${podeVer("fechamentos") ? `<button class="btn btn--contorno btn--sm" data-ir-secao="fechamentos">${icone("relogio", "ic--sm")} Histórico de fechamentos</button>` : ""}
+      ${pode("tela.configuracoes") ? `<button class="btn btn--primario btn--sm" data-novo-caixa>${icone("mais", "ic--sm")} Novo caixa</button>` : ""}
     </div>`;
 }
 
@@ -954,7 +966,8 @@ function paginaCaixas() {
   return `
     ${topoCaixas()}
     ${tabelaCaixas()}
-    ${r ? `
+    ${r && cego() ? `<div class="caixa-dia-linha pequeno"><span><b>Vendas do dia</b> ${r.qtdVendas || 0}${r.rapidas?.qtd ? ` <span class="fraco">+ ${r.rapidas.qtd} vendas rápidas</span>` : ""}</span></div>` : ""}
+    ${r && !cego() ? `
     <div class="caixa-dia-linha pequeno">
       <span><b>Vendas do dia</b> ${moeda(r.vendas)}${r.rapidas.qtd ? ` <span class="fraco">+ vendas rápidas ${moeda(r.rapidas.total)}</span>` : ""}</span>
       <span>${icone("dinheiro", "ic--sm")} Dinheiro ${reaisC(n.hoje.dinheiro)}</span>
@@ -991,7 +1004,7 @@ function diaHoraCurta(ms) {
 /* Venda sem a ligação com o pagamento (lançamento antigo) ou cujo pagamento não está na lista do dia: uma linha explica */
 const SEM_ACAO_PAGAMENTO = `<p class="pequeno fraco">Esta venda é corrigida pelo pagamento do pedido ou da mesa.</p>`;
 async function acoesPagamentoMov(m) {
-  if (m.origem !== "venda" || m.status !== "ativo") return "";
+  if (m.origem !== "venda" || m.status !== "ativo" || !pode("pagamentos.corrigir")) return ""; // Etapa 4: Corrigir ou estornar pagamento
   const cx = Fomito.caixa.aberto();
   if (!m.detalhes?.ref) return SEM_ACAO_PAGAMENTO;
   if (!cx || String(m.detalhes.turno) !== String(cx.id)) {
@@ -1085,15 +1098,15 @@ function janelaAbrir(preId = null) {
     <div class="abrir-cx ${marcado(k) ? "" : "abrir-cx--off"}" data-abrir-linha="${k.id}">
       <label class="abrir-cx__topo"><input type="checkbox" data-abrir-id="${k.id}" ${marcado(k) ? "checked" : ""}>
         <span class="pilha" style="gap:0;min-width:0;flex:1"><span class="forte">${escDia(k.nome)}</span><span class="pequeno fraco">Usuários: ${nomesQuemUsa(k)}</span></span>
-        <span class="pilha" style="gap:0;text-align:right"><span class="pequeno fraco">Saldo esperado</span><b class="num">${reaisC(dinheiroDe(k))}</b></span></label>
+        ${cego() ? "" : `<span class="pilha" style="gap:0;text-align:right"><span class="pequeno fraco">Saldo esperado</span><b class="num">${reaisC(dinheiroDe(k))}</b></span>`}</label>
       <div class="abrir-cx__corpo">
         <div class="campo"><label>Dinheiro contado agora <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input class="input" inputmode="decimal" placeholder="0,00" data-contado="${k.id}"></div></div>
-        <div data-resultado="${k.id}">${blocoResultado(null, 0, "Conte o dinheiro e informe o valor.")}</div>
+        <div data-resultado="${k.id}">${cego() ? "" : blocoResultado(null, 0, "Conte o dinheiro e informe o valor.")}</div>
         <div class="campo" data-motivo-campo="${k.id}" hidden><label>Motivo da diferença <span class="obrigatorio">*</span></label><input class="input" maxlength="200" data-motivo="${k.id}" placeholder="Ex.: reforço de troco deixado pelo proprietário"></div>
         ${origens.length ? `
         <div class="form-grade">
           <div class="campo"><label>Troco recebido na abertura <span class="fraco">(opcional)</span></label><div class="campo-moeda"><span>R$</span><input class="input" inputmode="decimal" placeholder="0,00" data-troco-valor="${k.id}"></div></div>
-          <div class="campo"><label>Caixa de origem do troco</label><select class="input" data-troco-de="${k.id}">${opcoesCaixas(origens, origemPadrao)}</select></div>
+          <div class="campo"><label>Caixa de origem do troco</label><select class="input" data-troco-de="${k.id}">${opcoesCaixas(origens, origemPadrao, !cego())}</select></div>
         </div>` : ""}
       </div>
     </div>`;
@@ -1110,19 +1123,24 @@ function janelaAbrir(preId = null) {
       const contado = centCampo($(`[data-contado="${k.id}"]`, c));
       if (contado == null) return erro(`Informe o valor contado em ${k.nome} (pode ser R$ 0,00).`);
       const motivo = $(`[data-motivo="${k.id}"]`, c).value.trim();
-      if (contado !== dinheiroDe(k) && !motivo) return erro(`${k.nome}: o valor contado difere do saldo esperado. Informe o motivo.`);
+      if (!cego() && contado !== dinheiroDe(k) && !motivo) return erro(`${k.nome}: o valor contado difere do saldo esperado. Informe o motivo.`);
       const troco = centCampo($(`[data-troco-valor="${k.id}"]`, c)) || 0;
       const de = Number($(`[data-troco-de="${k.id}"]`, c)?.value) || null;
       if (troco > 0 && !de) return erro(`Selecione o caixa de origem do troco de ${k.nome}.`);
       lista.push({ id: k.id, contado: contado / 100, motivo, troco: troco > 0 ? { de, valor: troco / 100 } : null });
     }
     if (!lista.length) return erro("Selecione pelo menos um caixa.");
-    try { await Fomito.caixa.abrir({ caixas: lista }); } catch (err) { return erro(err.message); }
+    try { await Fomito.caixa.abrir({ caixas: lista }); } catch (err) {
+      /* Às cegas, não bateu: a mensagem diz o caixa e a tentativa; o motivo aparece para confirmar (ou contar de novo) */
+      if (err.codigo === "recontar_ou_motivo" || err.codigo === "motivo") lista.forEach((x) => { $(`[data-motivo-campo="${x.id}"]`, c).hidden = false; });
+      return erro(err.message);
+    }
     toast(lista.length === 1 ? `${fechados.find((k) => k.id === lista[0].id).nome} aberto` : `${lista.length} caixas abertos`, "dinheiro");
   },
   (c, e) => {
     const check = e?.target?.closest?.("[data-abrir-id]");
     if (check) check.closest("[data-abrir-linha]").classList.toggle("abrir-cx--off", !check.checked);
+    if (cego()) return; // às cegas: sem a diferença na hora (o motivo aparece se o servidor pedir)
     for (const k of fechados) {
       const contado = centCampo($(`[data-contado="${k.id}"]`, c));
       $(`[data-resultado="${k.id}"]`, c).innerHTML = blocoResultado(contado, dinheiroDe(k), "Conte o dinheiro e informe o valor.");
@@ -1150,7 +1168,8 @@ function janelaFechar(id = null) {
   const esp = { credito: (s.credito || 0) / 100, debito: (s.debito || 0) / 100 };
   /* Com devolução em cartão no dia (terceira revisão), o bloco aparece mesmo com o esperado zero ou negativo: a pessoa
      confere o extrato e, se não bater, informa o motivo que o servidor pede */
-  const temCartao = esp.credito + esp.debito > 0 || !!(s.devolucoes?.credito || s.devolucoes?.debito);
+  /* Às cegas, o extrato da maquininha é pedido sempre (sem o esperado, a pessoa não sabe se entrou cartão) */
+  const temCartao = cego() || esp.credito + esp.debito > 0 || !!(s.devolucoes?.credito || s.devolucoes?.debito);
   const temOutros = (k.saldos?.cartao || 0) + (k.saldos?.pix || 0) > 0;
   const destinos = caixas.filter((x) => x.id !== k.id && caixaDisponivel(x));
   const sempre = caixas.filter((x) => x.id !== k.id && !x.controlaSessao);
@@ -1162,19 +1181,19 @@ function janelaFechar(id = null) {
     ${ultimo && turno.caixa === "atrasado" ? `<div class="aviso">${icone("info", "ic--sm")}<span>Este dia é de <b>${turno.diaDoCaixa}</b>. Depois de fechar, abra os caixas de hoje para aceitar os pedidos.</span></div>` : ""}
     <div class="conferir-bloco">
       <span class="conferir-bloco__titulo">${icone("dinheiro", "ic--sm")} Dinheiro em ${escDia(k.nome)}</span>
-      <div class="conferencia">
+      ${cego() ? "" : `<div class="conferencia">
         <div class="entre"><span>Abertura</span><span class="num">${reaisC(s.abriuCom)}</span></div>
         <div class="entre"><span>+ Entradas</span><span class="num">${reaisC(s.entrou)}</span></div>
         <div class="entre"><span>− Saídas</span><span class="num valor-saida">${reaisC(s.saiu)}</span></div>
         <div class="entre conferencia__total"><span>Saldo esperado</span><span class="num">${reaisC(esperado)}</span></div>
-      </div>
+      </div>`}
       <div class="campo"><label for="contado">Dinheiro contado <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="contado" class="input" inputmode="decimal" placeholder="0,00"></div></div>
       ${blocoCedulas()}
-      <div id="diferencaCaixa">${blocoResultado(null, 0, "Conte o dinheiro e informe o valor.")}</div>
+      <div id="diferencaCaixa">${cego() ? "" : blocoResultado(null, 0, "Conte o dinheiro e informe o valor.")}</div>
     </div>
-    ${temCartao ? blocoMaquininha(esp, "caixa", "Cartão (extrato da maquininha)") : `<p class="pequeno fraco">${icone("cartao", "ic--sm")} Nenhum pagamento em cartão neste caixa desde a abertura.</p>`}
-    ${s.pix || s.devolucoes?.pix ? `<p class="pequeno fraco">${icone("pix", "ic--sm")} Pix ${reaisC(s.pix)}: apenas registro (creditado diretamente na conta${s.devolucoes?.pix ? ", já sem as devoluções" : ""}).</p>` : ""}
-    ${s.devolucoes ? `<p class="pequeno fraco">${icone("info", "ic--sm")} Devoluções de pedidos pagos em outro dia (“Estorno do pedido”): ${[["credito", "crédito"], ["debito", "débito"], ["pix", "Pix"]].filter(([f]) => s.devolucoes[f]).map(([f, n]) => `${n} ${reaisC(s.devolucoes[f])}`).join(" · ")}. Já descontadas do cartão e do Pix acima.</p>` : ""}
+    ${temCartao ? blocoMaquininha(esp, "caixa", "Cartão (extrato da maquininha)", cego()) : `<p class="pequeno fraco">${icone("cartao", "ic--sm")} Nenhum pagamento em cartão neste caixa desde a abertura.</p>`}
+    ${!cego() && (s.pix || s.devolucoes?.pix) ? `<p class="pequeno fraco">${icone("pix", "ic--sm")} Pix ${reaisC(s.pix)}: apenas registro (creditado diretamente na conta${s.devolucoes?.pix ? ", já sem as devoluções" : ""}).</p>` : ""}
+    ${!cego() && s.devolucoes ? `<p class="pequeno fraco">${icone("info", "ic--sm")} Devoluções de pedidos pagos em outro dia (“Estorno do pedido”): ${[["credito", "crédito"], ["debito", "débito"], ["pix", "Pix"]].filter(([f]) => s.devolucoes[f]).map(([f, n]) => `${n} ${reaisC(s.devolucoes[f])}`).join(" · ")}. Já descontadas do cartão e do Pix acima.</p>` : ""}
     ${temOutros && sempre.length ? `
     <div class="campo"><label for="outrosPara">Destino do cartão e do Pix (${reaisC((k.saldos?.cartao || 0) + (k.saldos?.pix || 0))})</label>
       <select id="outrosPara" class="input"><option value="">Manter em ${escDia(k.nome)}</option>${opcoesCaixas(sempre, k.destinoOutros, false)}</select></div>` : ""}
@@ -1196,19 +1215,30 @@ function janelaFechar(id = null) {
     if (contado == null) return erro("Informe o valor em dinheiro contado no caixa.");
     const notas = lerCedulas(c);
     if (notas && notas.soma !== contado) return erro(`A contagem das cédulas totaliza ${reaisC(notas.soma)}, mas o valor contado informado é ${reaisC(contado)}.`);
-    const credito = temCartao ? valorCampo($("#caixaCredito", c)) : 0;
-    const debito = temCartao ? valorCampo($("#caixaDebito", c)) : 0;
+    /* Às cegas, crédito e débito em branco valem 0 (sem o esperado, não dá para saber se entrou cartão) */
+    const credito = temCartao ? valorCampo($("#caixaCredito", c)) ?? (cego() ? 0 : null) : 0;
+    const debito = temCartao ? valorCampo($("#caixaDebito", c)) ?? (cego() ? 0 : null) : 0;
     if (temCartao && (credito == null || debito == null)) return erro("Informe o crédito e o débito do extrato da maquininha (pode ser 0,00).");
     const levar = centCampo($("#levarValor", c)) || 0;
     if (levar > contado) return erro("O valor do repasse não pode ser maior que o valor contado no caixa.");
     const obs = $("#obsCaixa", c).value.trim();
     const bateu = contado === esperado && Math.abs(credito - esp.credito) < 0.005 && Math.abs(debito - esp.debito) < 0.005;
-    if (!bateu && !obs) return erro("Há diferença na conferência. Informe o motivo.");
+    if (!cego() && !bateu && !obs) return erro("Há diferença na conferência. Informe o motivo.");
     const corpo = { caixa: k.id, contado: contado / 100, credito, debito, obs, cedulas: notas?.lista || null, levar: levar ? { destino: Number($("#levarPara", c).value), valor: levar / 100 } : null };
     if ($("#outrosPara", c)) corpo.outrosPara = Number($("#outrosPara", c).value) || null;
     let r;
-    try { r = await Fomito.caixa.fechar(corpo); } catch (err) { return erro(err.message); }
-    toast(`${k.nome} fechado${contado === esperado ? " sem diferença" : `: ${contado < esperado ? "falta de" : "sobra de"} ${reaisC(Math.abs(contado - esperado))}`}${r?.fechouDia ? " · dia fechado" : ""}`, "cadeado");
+    try { r = await Fomito.caixa.fechar(corpo); } catch (err) {
+      /* Às cegas, não bateu: "Conte de novo (tentativa N de 3) ou confirme com o motivo" (recontar_ou_motivo) ou,
+         depois da 3ª, só com o motivo. O campo Motivo fica em destaque; a pessoa reconta ou escreve o motivo. */
+      if (err.codigo === "recontar_ou_motivo" || err.codigo === "motivo") {
+        $("#obsCaixa", c).closest(".campo").querySelector("label").innerHTML = `Motivo da diferença ${err.codigo === "motivo" ? '<span class="obrigatorio">*</span>' : '<span class="fraco">(para confirmar sem contar de novo)</span>'}`;
+        $("#obsCaixa", c).focus();
+      }
+      return erro(err.message);
+    }
+    /* A diferença aparece depois de confirmar (às cegas, a do servidor: o esperado não vem para a tela) */
+    const dif = cego() ? Number(r?.diferenca) || 0 : contado - esperado;
+    toast(`${k.nome} fechado${!dif ? " sem diferença" : `: ${dif < 0 ? "falta de" : "sobra de"} ${reaisC(Math.abs(dif))}`}${r?.fechouDia ? " · dia fechado" : ""}`, "cadeado");
     if (r?.fechouDia) setTimeout(oferecerContagem, 400); // estoque: contagem opcional no fim do dia (ajuste 80)
   },
   (c, e) => {
@@ -1219,8 +1249,8 @@ function janelaFechar(id = null) {
       if (notas) $("#contado", c).value = campoC(notas.soma);
     }
     const contado = centCampo($("#contado", c));
-    $("#diferencaCaixa", c).innerHTML = blocoResultado(contado, esperado, "Conte o dinheiro e informe o valor.");
-    if (temCartao) $("#caixaDifCartao", c).innerHTML = diferencaMaquininha(c, esp, "caixa");
+    if (!cego()) $("#diferencaCaixa", c).innerHTML = blocoResultado(contado, esperado, "Conte o dinheiro e informe o valor.");
+    if (temCartao && !cego()) $("#caixaDifCartao", c).innerHTML = diferencaMaquininha(c, esp, "caixa");
     const levar = centCampo($("#levarValor", c)) || 0;
     if (contado != null && $("#ficaCaixa", c)) $("#ficaCaixa", c).innerHTML = levar > contado ? `<span class="valor-saida">O valor do repasse não pode ser maior que o valor contado no caixa.</span>` : `Permanece em ${escDia(k.nome)} para a próxima abertura: <b>${reaisC(contado - levar)}</b>.`;
     $("#erroCaixa", c).hidden = true;

@@ -94,7 +94,7 @@ const SELECT = `
 
 /** Lista com o saldo agora (e por forma) e o total geral (o atendente vê só os caixas marcados para ele). */
 async function listar(usuario) {
-  const admin = mov.ehAdmin(usuario);
+  const admin = mov.todosOsCaixas(usuario); // Etapa 4: "Usar todos os caixas"
   const { rows } = await db.query(`${SELECT} ${admin ? '' : 'WHERE k.atendente'} ORDER BY k.ativo DESC, k.ordem, k.nome`);
   const contas = rows.map(daLinha);
   const porForma = await mov.saldosPorForma(db, contas.map((k) => k.id));
@@ -135,7 +135,20 @@ async function lerDestino(c, v, id) {
 }
 
 /** Cria (id null) ou edita um caixa. Só o administrador. */
-async function salvar(id, corpo, por) {
+/* Revisão de segurança do lote 2 (usuario: quem pede pela tela; sem ele, o servidor e os testes, que podem tudo):
+   o campo "atendente" (o caixa aparece para o atendente) só muda com "Usar todos os caixas" (caixa.todos) ou sendo o
+   administrador. Sem isso, Configurações liberaria qualquer caixa para todos. Caixa que a pessoa não vê: recusa. */
+const SO_COM_TODOS = 'Liberar um caixa para o atendente pede a permissão "Usar todos os caixas".';
+function podeMexerNoCaixa(usuario, conta) {
+  if (usuario) mov.podeVer(usuario, conta);
+}
+async function conferirDestinoVisivel(c, usuario, destino) {
+  if (!usuario || !destino || mov.todosOsCaixas(usuario)) return;
+  const { rows: [k] } = await c.query('SELECT * FROM caixa_contas WHERE id = $1', [destino]);
+  if (k) mov.podeVer(usuario, k);
+}
+
+async function salvar(id, corpo, por, usuario = null) {
   const nome = texto(corpo.nome, 60);
   if (!nome) falhar(400, 'Informe o nome do caixa.');
   const tipo = corpo.tipo;
@@ -151,7 +164,9 @@ async function salvar(id, corpo, por) {
   try {
     return await db.tx(async (c) => {
       if (id == null) {
+        if (usuario && bool(corpo.atendente, false) && !mov.todosOsCaixas(usuario)) falhar(403, SO_COM_TODOS);
         const destino = await lerDestino(c, corpo.destinoOutros, 0);
+        await conferirDestinoVisivel(c, usuario, destino);
         const { rows: [k] } = await c.query(
           `INSERT INTO caixa_contas (nome, tipo, controla_sessao, permite_negativo, atendente, responsavel, obs, exige_comprovante, recebe, usuarios, destino_outros, ordem)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, (SELECT COALESCE(max(ordem), 0) + 1 FROM caixa_contas WHERE papel IS DISTINCT FROM 'historico')) RETURNING *`,
@@ -163,8 +178,10 @@ async function salvar(id, corpo, por) {
         return daLinha({ ...k, saldo: k.saldo });
       }
       const conta = await mov.travarCaixa(c, id);
+      podeMexerNoCaixa(usuario, conta);
       if (conta.papel === 'historico') falhar(409, 'O caixa do histórico antigo não se altera.');
       const destino = await lerDestino(c, corpo.destinoOutros, conta.id);
+      await conferirDestinoVisivel(c, usuario, destino);
       const novo = {
         nome, tipo,
         controla_sessao: bool(corpo.controlaSessao, conta.controla_sessao),
@@ -178,6 +195,7 @@ async function salvar(id, corpo, por) {
         usuarios: lerUsuarios(corpo.usuarios, conta.usuarios || []),
         destino_outros: destino === undefined ? conta.destino_outros : destino,
       };
+      if (usuario && novo.atendente !== conta.atendente && !mov.todosOsCaixas(usuario)) falhar(403, SO_COM_TODOS);
       if (!novo.ativo && conta.ativo && Number(conta.saldo) !== 0) falhar(409, `${conta.nome} ainda tem saldo. Transfira o dinheiro para outro caixa antes de desativar.`);
       const aberta = await mov.sessaoAberta(c, conta.id);
       if (aberta && (!novo.controla_sessao || !novo.ativo)) falhar(409, `${conta.nome} está aberto. Feche o caixa antes de mudar isso.`);
@@ -214,9 +232,10 @@ async function salvar(id, corpo, por) {
  * Com histórico: DESATIVA (some das escolhas, mas extrato, fechamentos e relatórios continuam certos).
  * Nos dois casos precisa estar fechado e com saldo zero.
  */
-async function excluir(id, por) {
+async function excluir(id, por, usuario = null) {
   return db.tx(async (c) => {
     const conta = await mov.travarCaixa(c, id);
+    podeMexerNoCaixa(usuario, conta);
     if (conta.papel === 'historico') falhar(409, 'O caixa do histórico antigo não se exclui.');
     if (await mov.sessaoAberta(c, conta.id)) falhar(409, `${conta.nome} está aberto. Feche o caixa antes de excluir.`);
     if (Number(conta.saldo) !== 0) falhar(409, `${conta.nome} ainda tem saldo. Transfira o dinheiro para outro caixa antes de excluir.`);

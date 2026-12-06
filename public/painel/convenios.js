@@ -49,7 +49,7 @@ function desenharConvenios() {
         <h3>Clientes com convênio</h3>
         <span class="linha" style="gap:8px;flex-wrap:wrap">
           <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaConvenios" placeholder="Nome, empresa ou telefone" value="${escConv(buscaConvenios)}"></label>
-          ${ehAdmin ? `<button class="btn btn--primario btn--sm" data-novo-convenio>${icone("mais", "ic--sm")} Novo convênio</button>` : ""}
+          ${pode("convenios.gerenciar") ? `<button class="btn btn--primario btn--sm" data-novo-convenio>${icone("mais", "ic--sm")} Novo convênio</button>` : ""}
         </span>
       </div>
       <div class="convenios">
@@ -68,7 +68,7 @@ function desenharConvenios() {
             <div class="linha" style="gap:8px;flex-wrap:wrap">
               <button class="btn btn--contorno btn--sm" data-extrato="${c.telefone}">${icone("conta", "ic--sm")} Extrato</button>
               ${c.devido > 0 ? `<button class="btn btn--primario btn--sm" data-receber-convenio="${c.telefone}">${icone("dinheiro", "ic--sm")} Receber pagamento</button>` : ""}
-              ${ehAdmin ? `<button class="btn-icone btn-icone--sm" data-editar-convenio="${c.telefone}" aria-label="Editar convênio" title="Editar convênio">${icone("editar", "ic--sm")}</button>` : ""}
+              ${pode("convenios.gerenciar") ? `<button class="btn-icone btn-icone--sm" data-editar-convenio="${c.telefone}" aria-label="Editar convênio" title="Editar convênio">${icone("editar", "ic--sm")}</button>` : ""}
             </div>
           </div>`;
         }).join("") || `<p class="suave" style="padding:12px 0">${lista.length ? "Nenhum convênio nesta busca." : "Nenhum cliente com convênio. Use “Novo convênio” ou ative o convênio na ficha do cliente."}</p>`}
@@ -183,7 +183,7 @@ async function abrirExtrato(telefone) {
             ${compras.map((c) => `
               <div class="extrato-linha">
                 <div class="pilha" style="gap:1px;min-width:0"><span class="forte">${escConv(c.descricao)}</span><span class="pequeno fraco">${dataCurta(c.em)} · ${escConv(c.itens.slice(0, 3).join(", "))}${c.itens.length > 3 ? "..." : ""}</span></div>
-                <span class="linha" style="gap:6px"><span class="num forte">${moeda(c.valor)}</span>${ehAdmin && c.tipo === "pedido" ? `<button class="btn-icone btn-icone--sm btn-icone--perigo" data-estornar="${c.num}" title="Remover do convênio" aria-label="Remover o pedido #${c.num} do convênio">${icone("lixo", "ic--sm")}</button>` : ""}</span>
+                <span class="linha" style="gap:6px"><span class="num forte">${moeda(c.valor)}</span>${pode("convenios.gerenciar") && c.tipo === "pedido" ? `<button class="btn-icone btn-icone--sm btn-icone--perigo" data-estornar="${c.num}" title="Remover do convênio" aria-label="Remover o pedido #${c.num} do convênio">${icone("lixo", "ic--sm")}</button>` : ""}</span>
               </div>`).join("") || `<p class="pequeno fraco">Nenhuma compra neste mês.</p>`}
           </div>
         </div>
