@@ -424,3 +424,12 @@ DO $$ BEGIN
       CHECK (origem IN ('manual','venda','repasse','ajuste_abertura','ajuste_fechamento','saldo_inicial','estorno','ajuste_diferenca'));
   END IF;
 END $$;
+
+-- LOTE 3C (07/12): chave de envio contra pedido, rodada e recebimento em dobro. A tela manda uma chave por envio e
+-- repete a mesma quando a resposta se perde; o servidor devolve o que já foi gravado (modelo: pedidos_frente_chave).
+-- Pedido (cardápio e Lançar pedido): dados.envio = { chave, hash, equipe }.
+CREATE UNIQUE INDEX IF NOT EXISTS pedidos_envio ON pedidos ((dados->'envio'->>'chave')) WHERE dados ? 'envio';
+-- Recebimento do convênio.
+ALTER TABLE convenio_pagamentos ADD COLUMN IF NOT EXISTS chave text;
+CREATE UNIQUE INDEX IF NOT EXISTS convenio_pagamentos_chave ON convenio_pagamentos (chave) WHERE chave IS NOT NULL;
+-- A rodada da mesa guarda a chave dentro da comanda (dados.rodadas[].chave), conferida com a comanda travada.

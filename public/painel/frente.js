@@ -1040,7 +1040,7 @@ async function frReceberConta() {
       frente.recebida = `${k.tipo}:${k.id}`; // a lista atualiza antes da resposta: sem o aviso "fechada em outro aparelho"
       const op = { tempo: FR_TEMPO_MS };
       try {
-        if (alvo.tipo === "mesa") return await Fomito.acao("POST", `/comandas/${alvo.c.mesa}/fechar`, { pagamentos: partes.map(limpa), pessoas: 1, ajuste, esperado }, op);
+        if (alvo.tipo === "mesa") return await Fomito.acao("POST", `/comandas/${alvo.c.mesa}/fechar`, { pagamentos: partes.map(limpa), pessoas: 1, ajuste, esperado, abertaEm: alvo.c.abertaEm }, op); // Lote 3C: qual comanda
         if (umaForma) {
           const x = partes[0];
           return await Fomito.acao("POST", `/pedidos/${alvo.p.num}/pagar`, { forma: x.forma, recebido: x.recebido, caixa: x.caixa, ajuste, esperado }, op);
@@ -1054,7 +1054,7 @@ async function frReceberConta() {
     /* A janela fecha só quando a conta mudou, outra pessoa está recebendo ou a conta não existe mais (404).
        Os outros erros (ex.: limite do convênio, caixa sem a forma) aparecem na janela, com as partes mantidas. */
     aoErro: (err) => {
-      const fecha = err.status === 404 || (err.status === 409 && (/A conta mudou/.test(err.message) || FR_SENDO_RECEBIDA.test(err.message)));
+      const fecha = err.status === 404 || (err.status === 409 && (/A conta mudou|fechada e reaberta/.test(err.message) || FR_SENDO_RECEBIDA.test(err.message)));
       if (!fecha) return false;
       toast(err.message, "info");
       frente.assinaturaDetalhe = "";

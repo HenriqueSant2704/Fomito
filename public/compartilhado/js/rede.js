@@ -226,6 +226,8 @@
     semInternet: "Sem conexão com a internet. Nada foi enviado. Confira a rede e tente novamente.",
     semServidor: "Sem conexão com o servidor. Nada foi enviado. Confira a rede e tente novamente.",
     semResposta: "Sem resposta do servidor. A operação pode ter sido registrada. Confira a tela antes de repetir.",
+    /* Lote 3C: envio com chave (pedido, rodada da mesa, recebimento do convênio): repetir é seguro */
+    semRespostaComChave: "Sem resposta do servidor. A operação pode ter sido registrada. Toque novamente para confirmar: ela não será registrada duas vezes.",
     leituraFalhou: "Sem conexão com o servidor. Verifique a internet e tente novamente.",
     abrindo: "Sem conexão com o servidor. Tentando novamente…",
     novaVersao: "Nova versão do sistema. Toque para atualizar.",

@@ -2183,7 +2183,7 @@ Cada guia cobre:
 
 Os guias descrevem o sistema como ele vai estar na publicação. O que ainda depende das Etapas 4 e 5 e do Lote 3 está marcado "(em construção)". Eles precisam ser revisados depois dessas etapas e da conferência do dono.
 
-## Lote 3 · Telas e rede · 3A e 3B (local, branch `lote3`; aguardando a conferência no computador e nos celulares)
+## Lote 3 · Telas e rede · 3A, 3B e 3C (local, branch `lote3`; aguardando a conferência no computador e nos celulares)
 
 **Plano:** `LOTE3-TELAS-E-REDE-PLANO-TECNICO.md`. **Decisões do dono:** `PLANO-CAIXA-E-CONFIGURACOES.md`, seções 18 e 20 (Web Push fica no backlog; celulares da equipe: Samsung, Motorola e iPhone; sem internet, a contingência é o papel).
 
@@ -2350,6 +2350,8 @@ A revisão não achou nada que trave a tela. Achou 3 defeitos de função, com p
 
 **Antes.** O celular precisa de **HTTPS** (Service Worker, notificação e Wake Lock não funcionam em `http://` com IP). Use o Render de teste com esta branch ou um túnel HTTPS para o computador. No computador, `http://localhost:3000` serve. Faça Ctrl+F5 em cada tela.
 
+**Chave de envio (3C):** roteiro próprio no fim da subseção 3C, abaixo.
+
 **Computador (Chrome, F12 › aba Rede/Network).**
 1. Abra o painel, o garçom e o cardápio. Em Rede, escolha **Offline**.
    - Em até uns 15 s, a faixa vermelha "Sem conexão. As informações podem estar desatualizadas desde HH:MM." aparece com **Tentar agora**.
@@ -2384,3 +2386,73 @@ A revisão não achou nada que trave a tela. Achou 3 defeitos de função, com p
 - **Sem resposta na reserva:** a tela mostra "Sem conexão com o servidor. Verifique a internet e tente novamente." com **Tentar novamente**, como antes. O texto do `api.js` ("pode ter sido registrada") é para vendas e pagamentos, e a reserva pode ser repetida sem risco.
 - **Venda e cobranças:** já usavam `Fomito.acao` com `tempo: FR_TEMPO_MS`. A regra da chave não mudou: a chave só é descartada num 4xx com a mensagem do servidor; com `naoEnviado`, a chave fica e a venda não vira pendente.
 - **Teste novo** em `test/lote3-api-navegador.test.js`: `frente.js` não tem `fetch(` próprio, e a liberação com `{ semTravar, manter }` sai no mesmo passo (`keepalive`, sem prazo, sem travar), mesmo com a conexão "sem".
+
+### 3C · Chave de envio contra pedido, rodada e recebimento em dobro (07/12)
+
+**Problema.** Quando a resposta de um envio se perdia ("sem resposta") e a pessoa tocava de novo, o servidor gravava duas vezes:
+- `POST /pedidos` (cardápio e Lançar pedido): **pedido em dobro**;
+- `POST /comandas/lancar` (QR, garçom e painel): **rodada em dobro na cozinha**;
+- `POST /convenios/:tel/receber`: **recebimento em dobro**.
+
+Além disso, "Fechar conta" ia só pelo número da mesa, e uma nova tentativa podia fechar a comanda seguinte da mesma mesa.
+
+**Modelo.** A venda da Frente de caixa (`frenteChave`). A tela manda uma chave por envio e repete a MESMA chave depois de "sem resposta". O servidor devolve o que já gravou. Sem chave (tela antiga), nada muda.
+
+**Servidor (`src/servicos.js`).**
+- **Pedido (`criarPedido`, ~638):**
+  - a chave vai em `dados.envio = { chave, hash, equipe }`, com índice único parcial `pedidos_envio` no fim do `schema.sql`;
+  - antes de conferir de novo horário, itens e caixa, a função procura a chave (`pedidoPeloEnvio`, ~611) e devolve o pedido achado só para o mesmo dono: a equipe, no Lançar pedido, ou o mesmo cliente, pelo celular da conta. Outro dono: 409 "Este envio não pertence a este aparelho…";
+  - mesma chave com outro conteúdo (hash dos itens, modo, pagamento, endereço e "Já foi pago", como no `frenteHash`): 409 "Este pedido já foi registrado (#N) com outros itens.";
+  - duas tentativas ao mesmo tempo: a segunda esbarra no índice (23505) e devolve a primeira;
+  - o reenvio não conta no limite de pedidos por hora (`envioJaGravado` na rota, `src/rotas.js` ~377);
+  - a chave não vai para as telas: `pedidoParaTela` (`src/estado.js` ~13) e a resposta do `criarPedido`.
+- **Rodada (`lancarNaComanda`, ~1308):**
+  - a rodada leva a chave, e as DUAS partes da rodada mista (com e sem cozinha, lote 10 da Etapa 3) levam a mesma;
+  - com a comanda travada, se já existe uma rodada com essa chave, a comanda volta como está, sem rodada nova, sem baixa de estoque e sem aviso (~1372);
+  - mesa sem comanda com duas tentativas ao mesmo tempo: o 23505 de `comandas_uma_aberta_por_mesa` refaz uma vez, e a segunda vira reenvio;
+  - pelo QR, o reenvio não conta no limite (`rodadaJaGravada`, rota ~433);
+  - a chave das rodadas não vai para as telas (`comandaDaLinha`, ~41).
+- **Convênio (`receberConvenio`, ~2486):**
+  - coluna `chave` em `convenio_pagamentos`, com índice único parcial `convenio_pagamentos_chave` no fim do schema;
+  - o reenvio devolve o recebimento gravado (com o devido atual);
+  - outro cliente: 409; outro valor ou forma: 409;
+  - ao mesmo tempo: o 23505 devolve o primeiro;
+  - a gravação ficou em `receberConvenioNovo` (~2516), sem mudar as regras.
+- **Fechar conta (`fecharComanda`, ~1611):** a tela manda qual comanda estava vendo. Se não for a aberta, 409 "Esta mesa foi fechada e reaberta. Confira a conta.".
+  - **Diferença do plano:** o plano falava no número da comanda, mas a comanda aberta ainda não tem número (ele sai no fechamento). Por isso a identificação é o `abertaEm` da comanda, que as telas já têm.
+
+**Telas.**
+- `Fomito.novaChave()` usa o mesmo código do `frChave`, e `Fomito.comChave(nome, corpo, enviar)` está no `api.js` (~643 e ~662).
+- A chave fica guardada enquanto o conteúdo não muda. Ela é descartada depois do sucesso e quando o servidor responde 4xx com a mensagem dele. "Sem resposta" e "nada foi enviado" mantêm a chave.
+- Nas rotas com chave, a mensagem de "sem resposta" é: "Sem resposta do servidor. A operação pode ter sido registrada. Toque novamente para confirmar: ela não será registrada duas vezes." (`rede.js` ~230).
+- **Onde entrou:** nos envoltórios compartilhados, que cobrem todas as telas sem mexer nelas:
+  - `pedidos.js` (`criar`): cardápio (`confirmarPedido`) e painel (Lançar pedido);
+  - `comandas.js` (`lancar`): QR do cliente (`enviarParaComanda`), garçom (Enviar para a cozinha) e painel (lançar na mesa). A palavra-chave fica fora do conteúdo comparado;
+  - `convenios.js`: convênio recebido no painel;
+  - `comandas.js` (`fechar`) e `frente.js` mandam o `abertaEm`. Na Frente, o 409 "fechada e reaberta" fecha a janela, como "A conta mudou".
+
+**Testes.**
+- `test/lote3c-chave.test.js` (banco, 8):
+  - mesma chave em sequência e em `Promise.all` gera 1 pedido (cliente e Lançar pedido);
+  - chave de outro cliente ou da equipe dá 409;
+  - outros itens dão 409;
+  - chave inválida dá 400;
+  - sem chave, continua como antes;
+  - a chave não aparece no estado (equipe e cliente);
+  - rodada com a mesma chave: 1 rodada, inclusive na mesa sem comanda ao mesmo tempo e na rodada mista (nenhuma das duas partes em dobro);
+  - fechar com `abertaEm` de outra comanda dá 409;
+  - convênio com a mesma chave: 1 recebimento e 1 lançamento no caixa, em sequência e ao mesmo tempo.
+- `test/lote3-api-navegador.test.js`: a chave na tela. Mesma chave com o mesmo conteúdo; "sem resposta" e 502 mantêm; sucesso e 4xx do servidor descartam; conteúdo diferente gera chave nova; mensagem nova.
+
+**Suíte:** 410/410 (401 da `qualidade` em `591f392`, mais 9).
+
+**Limite.** Se o caixa fechar ou um item esgotar entre a primeira tentativa e o reenvio da RODADA, o reenvio é recusado com a mensagem certa (a rodada já tinha entrado). O pedido e o convênio devolvem o que foi gravado antes dessas conferências.
+
+**Roteiro da 3C (computador, F12 › Rede).**
+1. **Cardápio do cliente.**
+   - Monte uma retirada e, em Rede, crie um perfil lento (ex.: 30 s de latência) ou marque **Offline** logo depois de tocar em Confirmar.
+   - Aparece "Sem resposta do servidor… Toque novamente para confirmar: ela não será registrada duas vezes.".
+   - Volte a rede e toque de novo: um pedido só no painel.
+2. **Garçom.** Faça o mesmo com "Enviar para a cozinha" numa mesa nova e numa rodada com bebida e lanche. Na cozinha, a rodada aparece uma vez só, e a bebida também.
+3. **Painel.** Faça o mesmo com o Lançar pedido, o lançar na mesa e o "Receber" do convênio. O extrato mostra um recebimento só.
+4. **Fechar conta.** Abra a conta de uma mesa em dois aparelhos. Feche num deles e abra a mesma mesa de novo. No outro aparelho, tente fechar: aparece "Esta mesa foi fechada e reaberta. Confira a conta.".

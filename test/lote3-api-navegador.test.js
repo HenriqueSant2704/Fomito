@@ -64,7 +64,7 @@ function navegador({ caminho = '/garcom/', rotas = {}, semAbort = false, toque =
     location: { pathname: caminho, search: '', href: `http://loja.teste${caminho}`, replace(u) { ctx.redirecionou = u; }, reload() { ctx.recarregou = true; } },
     history: { replaceState() {} },
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-    crypto: { randomUUID: () => 'aparelho-teste' },
+    crypto: { randomUUID: ((i) => () => `aparelho-teste-${++i}`)(0) }, // um valor novo a cada chamada (chave de envio)
     URLSearchParams, URL, AbortController: semAbort ? undefined : AbortController,
     ...(toque === null ? {} : { matchMedia: (q) => ({ matches: q === '(pointer: coarse)' ? toque : false }) }),
     CustomEvent: class { constructor(type, op) { this.type = type; this.detail = op?.detail; } },
@@ -384,4 +384,49 @@ test('revisão: tempo, semResposta, respondeu e naoEnviado do jeito que a Frente
   const e6 = await n.F.acao('POST', '/frente/vender', { chave: 'f' }, { tempo: 150 }).catch((e) => e);
   assert.equal(e6.naoEnviado, true, 'nada saiu: a Frente mantém a chave e não marca a venda como pendente');
   assert.equal(frServidorRecusou(e6), false);
+});
+
+/* ---------- Lote 3C: chave de envio na tela ---------- */
+test('3C: a mesma chave enquanto o conteúdo não muda; "sem resposta" mantém, 4xx do servidor e sucesso descartam', async () => {
+  let modo = 'pendurado';
+  const n = navegador({ caminho: '/cliente/', rotas: {
+    '/api/estado': async () => resposta({ sessao: null, versao: 1 }),
+    '/api/pedidos': (url, op) => {
+      if (modo === 'pendurado') return pendurado(op);
+      if (modo === '409') return Promise.resolve(resposta({ error: 'Item esgotado.' }, 409));
+      if (modo === '502') return Promise.resolve(resposta(undefined, 502));
+      return Promise.resolve(resposta({ num: 1001 }));
+    },
+  } });
+  await n.F.iniciar([]);
+  const enviar = (corpo) => n.F.comChave('pedido', corpo, (c, op) => n.F.acao('POST', '/pedidos', c, { ...op, prazo: 60 }));
+  const chaves = () => n.chamadas.filter((c) => c.url === '/api/pedidos').map((c) => JSON.parse(c.op.body).chave);
+  const corpo = { modo: 'retirada', itens: [{ id: 1, qtd: 1 }] };
+  await assert.rejects(enviar(corpo), (e) => e.semResposta === true && e.message === MSG.semRespostaComChave);
+  assert.equal(MSG.semRespostaComChave, 'Sem resposta do servidor. A operação pode ter sido registrada. Toque novamente para confirmar: ela não será registrada duas vezes.');
+  modo = '502';
+  await assert.rejects(enviar(corpo), (e) => e.semResposta === true && e.message === MSG.semRespostaComChave);
+  modo = 'ok';
+  await enviar(corpo);
+  let k = chaves();
+  assert.equal(k.length, 3);
+  assert.ok(/^[A-Za-z0-9_-]{8,80}$/.test(k[0]));
+  assert.equal(k[1], k[0], 'reenvio depois de "sem resposta": a mesma chave');
+  assert.equal(k[2], k[0]);
+  await enviar(corpo); // depois do sucesso, o mesmo conteúdo é outro pedido
+  k = chaves();
+  assert.notEqual(k[3], k[0]);
+  modo = '409';
+  await assert.rejects(enviar(corpo), (e) => e.status === 409 && e.respondeu === true);
+  await assert.rejects(enviar(corpo));
+  k = chaves();
+  assert.notEqual(k[5], k[4], 'o servidor respondeu que não gravou: chave nova');
+  modo = 'pendurado';
+  await assert.rejects(enviar(corpo));
+  await assert.rejects(enviar({ ...corpo, itens: [{ id: 1, qtd: 2 }] }));
+  k = chaves();
+  assert.notEqual(k[7], k[6], 'conteúdo mudou: chave nova');
+  assert.equal(typeof n.F.novaChave(), 'string');
+  /* Envio sem chave continua com a mensagem de sempre */
+  await assert.rejects(n.F.api('POST', '/pedidos', corpo, { prazo: 40 }), (e) => e.message === MSG.semResposta);
 });

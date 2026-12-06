@@ -73,7 +73,8 @@ window.Fomito = window.Fomito || {};
   const saude = R.criarSaude();
   const semInternet = () => typeof navigator !== "undefined" && navigator.onLine === false;
   const erroRede = (mensagem, marcas) => Object.assign(new Error(mensagem), marcas);
-  const erroSemResposta = (metodo, extra) => erroRede(metodo === "GET" ? R.MENSAGENS.leituraFalhou : R.MENSAGENS.semResposta, { semResposta: true, ...extra });
+  const erroSemResposta = (metodo, extra, comChave = false) => erroRede(
+    metodo === "GET" ? R.MENSAGENS.leituraFalhou : comChave ? R.MENSAGENS.semRespostaComChave : R.MENSAGENS.semResposta, { semResposta: true, ...extra });
 
   /**
    * Chamada à API. opcoes:
@@ -162,16 +163,16 @@ window.Fomito = window.Fomito || {};
       }));
       dados = await correr(r.json().catch(() => null));
     } catch {
-      throw erroSemResposta(metodo);
+      throw erroSemResposta(metodo, {}, opcoes.comChave);
     } finally {
       clearTimeout(relogio);
       reserva?.cancelar();
     }
-    if (esgotou) throw erroSemResposta(metodo); // o prazo acabou enquanto lia a resposta
+    if (esgotou) throw erroSemResposta(metodo, {}, opcoes.comChave); // o prazo acabou enquanto lia a resposta
     if (!r.ok) {
       if (r.status === 401 && Fomito.estado.sessao) setTimeout(() => location.replace("../portal/"), 1200);
       /* 5xx sem a mensagem do nosso servidor: é o proxy (Render reiniciando). O envio pode ter sido registrado. */
-      if (r.status >= 500 && !dados?.error) throw erroSemResposta(metodo, { status: r.status, respondeu: false });
+      if (r.status >= 500 && !dados?.error) throw erroSemResposta(metodo, { status: r.status, respondeu: false }, opcoes.comChave);
       throw Object.assign(new Error(dados?.error || "Não foi possível concluir a operação. Tente novamente."), { status: r.status, codigo: dados?.codigo, respondeu: !!dados?.error });
     }
     return dados ?? {};
@@ -632,6 +633,45 @@ window.Fomito = window.Fomito || {};
   };
   Fomito.iniciar = iniciar;
   Fomito.dispositivo = dispositivo;
+
+  /* ---------- Chave de envio (Lote 3C) ----------
+     Pedido, rodada da mesa e recebimento do convênio levam uma chave. Enquanto o conteúdo não muda, a tela guarda a
+     MESMA chave: depois de "sem resposta", tocar de novo reenvia a mesma e o servidor devolve o que já gravou, sem
+     registrar em dobro. A chave é descartada depois do sucesso e quando o servidor RESPONDEU que não gravou
+     (4xx com a mensagem dele); qualquer outra falha mantém a chave. Mesmo modelo da venda da Frente de caixa. */
+  /* Letras, números e traço, 8 a 80 (o servidor confere): crypto.randomUUID só existe em https/localhost */
+  function novaChave() {
+    if (crypto.randomUUID) { try { return crypto.randomUUID(); } catch { /* endereço sem https */ } }
+    const b = crypto.getRandomValues(new Uint8Array(16));
+    return [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+  }
+  const chavesDeEnvio = new Map(); // nome do envio → { conteudo, chave }
+  /** A chave deste envio: a mesma enquanto o conteúdo for o mesmo. */
+  function chaveDeEnvio(nome, corpo) {
+    const conteudo = JSON.stringify(corpo ?? null);
+    const guardada = chavesDeEnvio.get(nome);
+    if (guardada && guardada.conteudo === conteudo) return guardada.chave;
+    const chave = novaChave();
+    chavesDeEnvio.set(nome, { conteudo, chave });
+    return chave;
+  }
+  /**
+   * Envia com a chave. nome: o tipo do envio (ex.: "pedido", "rodada-4"); enviar(corpoComChave, opcoes) faz a chamada
+   * (Fomito.acao ou Fomito.api) e recebe { comChave: true } para a mensagem de "sem resposta" certa.
+   */
+  async function comChave(nome, corpo, enviar) {
+    const chave = chaveDeEnvio(nome, corpo);
+    try {
+      const resposta = await enviar({ ...corpo, chave }, { comChave: true });
+      chavesDeEnvio.delete(nome);
+      return resposta;
+    } catch (err) {
+      if (err.status >= 400 && err.status < 500 && err.respondeu) chavesDeEnvio.delete(nome); // o servidor disse que não gravou
+      throw err;
+    }
+  }
+  Fomito.novaChave = novaChave;
+  Fomito.comChave = comChave;
 
   /* Foto escolhida no celular ou no computador: diminui antes de enviar (máx. 1400px, JPG) */
   Fomito.lerImagem = (arquivo, max = 1400) => new Promise((ok, falha) => {

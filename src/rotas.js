@@ -374,7 +374,7 @@ r.post('/pedidos', ok(async (req) => {
   /* Só o "Lançar pedido" do painel conta como equipe; no cardápio, mesmo com a equipe logada no
      mesmo navegador, o pedido segue o caminho do cliente (com a conta dele) */
   const equipe = ehEquipeLoja(req) && req.body?.painel === true;
-  if (!equipe) limitePedidos(req);
+  if (!equipe && !(await s.envioJaGravado(req.body?.chave))) limitePedidos(req); // Lote 3C: o reenvio não conta no limite
   /* "Já foi pago" no Lançar pedido (corpo.pagoAntes): quem recebeu e o perfil ("cobrar outro valor" só o administrador) */
   return s.criarPedido(req.body, { equipe, dispositivo: equipe ? null : dispositivoDe(req), cliente: equipe ? null : req.cliente, por: equipe ? nome(req) : '', perfil: equipe ? req.usuario?.perfil : '' });
 }));
@@ -428,10 +428,11 @@ async function mesaDoCliente(req) {
 
 r.post('/comandas/lancar', ok(async (req) => {
   const equipe = ehSalao(req);
-  if (equipe) return s.lancarNaComanda(req.body.mesa, req.body.itens, { nome: req.body.nome, telefone: req.body.telefone, por: 'garcom', quem: nome(req), usuario: req.usuario, palavra: req.body.palavra });
-  limitePedidos(req);
+  if (equipe) return s.lancarNaComanda(req.body.mesa, req.body.itens, { nome: req.body.nome, telefone: req.body.telefone, por: 'garcom', quem: nome(req), usuario: req.usuario, palavra: req.body.palavra, chave: req.body.chave });
+  const mesa = await mesaDoCliente(req);
+  if (!(await s.rodadaJaGravada(mesa, req.body.chave))) limitePedidos(req); // Lote 3C: o reenvio não conta no limite
   /* Pelo QR o celular é opcional: só vale o da sessão (quem entrou com o celular), nunca um número digitado */
-  return s.lancarNaComanda(await mesaDoCliente(req), req.body.itens, { nome: req.body.nome || req.cliente?.nome, por: 'qr', telefone: req.cliente?.telefone || '', dispositivo: dispositivoDe(req), palavra: req.body.palavra });
+  return s.lancarNaComanda(mesa, req.body.itens, { nome: req.body.nome || req.cliente?.nome, por: 'qr', telefone: req.cliente?.telefone || '', dispositivo: dispositivoDe(req), palavra: req.body.palavra, chave: req.body.chave });
 }));
 /* Cliente pelo QR: digita a palavra-chave e a comanda da mesa fica liberada neste celular */
 r.post('/comandas/entrar', ok(async (req) => {

@@ -83,7 +83,8 @@ window.Fomito = window.Fomito || {};
 
   /* ---------- Ações (todas passam pelo servidor) ---------- */
   /** Cria um pedido novo (entrega ou balcão). Retorna o pedido completo. */
-  const criar = async (dados) => completar(await Fomito.acao("POST", "/pedidos", dados));
+  /* Lote 3C: com chave de envio (a mesma chave no reenvio depois de "sem resposta": sem pedido em dobro) */
+  const criar = async (dados) => completar(await Fomito.comChave("pedido", dados, (corpo, op) => Fomito.acao("POST", "/pedidos", corpo, op)));
 
   /** Painel: aceitar → em preparo → pronto (e, no balcão, cliente retirou) */
   /** Avança o pedido. No "Cliente retirou" do balcão vai junto o pagamento: { forma, recebido }

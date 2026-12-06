@@ -271,7 +271,9 @@ async function janelaReceberConvenio(telefone, extrato) {
   });
   if (!r) return;
   try {
-    const feito = await Fomito.api("POST", `/convenios/${telefone}/receber`, { valor: r.valor, forma: r.forma, recebido: r.recebido ?? undefined, caixa: r.caixa, obs: r.obs, desconto: r.desconto ? { motivo: r.desconto.motivo } : undefined });
+    /* Lote 3C: com chave de envio (a mesma chave no reenvio depois de "sem resposta": sem recebimento em dobro) */
+    const feito = await Fomito.comChave(`convenio-${telefone}`, { valor: r.valor, forma: r.forma, recebido: r.recebido ?? undefined, caixa: r.caixa, obs: r.obs, desconto: r.desconto ? { motivo: r.desconto.motivo } : undefined },
+      (corpo, op) => Fomito.api("POST", `/convenios/${telefone}/receber`, corpo, op));
     toast(`${moeda(r.valor)} recebido${feito.desconto ? ` · desconto ${moeda(feito.desconto)}` : ""}${feito.troco ? ` · troco ${moeda(feito.troco)}` : ""}. ${feito.devido > 0 ? `Ainda em aberto: ${moeda(feito.devido)}` : "Convênio quitado."}`, "check");
     /* O comprovante vai sozinho no WhatsApp do cliente; desligado ou sem conexão, avisa que dá para mandar pelo extrato */
     setTimeout(() => toast(feito.comprovante === "enviando" ? `Comprovante em envio pelo WhatsApp para ${x.nome}` : "Comprovante não enviado (WhatsApp desativado). É possível enviá-lo pelo extrato.", feito.comprovante === "enviando" ? "whatsapp" : "info"), 600);
