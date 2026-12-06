@@ -298,6 +298,8 @@ Achado junto: nesse mesmo perfil, os botões **Cancelar este pedido** e **Cancel
 
 **Se não responder.** O roteiro roda como está (é seguro, mas os dois primeiros casos passariam sem aviso).
 
+**Situação (07/12).** Respondida (aplicar as três) e aplicada no roteiro na branch `cadastro`. Ver `RELATORIO-MUDANCAS.md`, "Cadastro com código e roteiro (07/12)".
+
 ### 23. Sugestões de nome e destaque no cardápio (opcional)
 
 **Contexto.** A proposta das 6 categorias foi aprovada. Ficaram sugestões que não mudam nenhuma categoria (`PROPOSTA-CATEGORIAS-CARDAPIO.md`, 3.2 e 3.3):

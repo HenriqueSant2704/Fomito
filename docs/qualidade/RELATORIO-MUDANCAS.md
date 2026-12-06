@@ -4869,3 +4869,37 @@ No primeiro acesso, a loja já tinha ligado o cadastro a essa pessoa (nome e cel
 5. Faça um pedido de retirada pelo próprio cardápio: ele aparece em **Meus pedidos** (foi feito depois da conta).
 6. Com outro celular, faça antes uma venda na **Frente de caixa**: toque em "Usar o celular … sem cadastro" e, em **Cadastrar este cliente?**, toque em **Agora não**. Depois crie a conta desse celular pelo cardápio: **Meus pedidos** fica vazio, e a ficha do cliente no painel (depois de cadastrado) mostra a venda.
 7. Primeiro acesso: use um celular que pediu pela mesa (QR) sem conta. No cardápio, ele pede o código do primeiro acesso; depois de criar a senha, **Meus pedidos** mostra os pedidos antigos.
+
+### 2. Roteiro do caixa zerado: as três sugestões do ensaio
+
+As três sugestões do ensaio local (`ensaio/ENSAIO-CAIXA-ZERADO-LOCAL.md`, 5.1) foram aplicadas no bloco único do roteiro (`ROTEIRO-CAIXA-ZERADO.md`, seção 3.4). O bloco continua um só, e o `rodar-bloco.cjs` continua lendo o SQL do próprio roteiro.
+
+1. **Marcador de texto sem preencher para o bloco** (`ROTEIRO-CAIXA-ZERADO.md:243-251`, passo 0).
+   - **Antes:** `'<DATA_E_HORA_DO_GO>'` e `'<NOME_DE_QUEM_AUTORIZOU>'` ficam entre aspas. Esquecidos, não davam erro de sintaxe, e o bloco gravava o texto do marcador no marco `caixa_zerado_v1` e na auditoria.
+   - **Agora:** o passo 0, antes da trava e de qualquer gravação, para com "Marcador de texto sem preencher: data e hora do GO." ou "Marcador de texto sem preencher: nome de quem autorizou.". Vale também para o marcador preenchido com texto vazio ou só com espaços.
+   - O cabeçalho do bloco diz isso (`:236`). Os marcadores numéricos continuam parando com erro de sintaxe.
+2. **Caixa com destino no "Histórico do caixa antigo" para o bloco** (`ROTEIRO-CAIXA-ZERADO.md:304-308`, passo 3, "Condições").
+   - **Antes:** `caixa_contas.destino_outros` é `ON DELETE SET NULL`. Se algum caixa mandasse o cartão e o Pix do fechamento para o "histórico", o `DELETE` do passo 5 esvaziaria esse destino sem avisar.
+   - **Agora:** para com "Um caixa tem como destino o Histórico do caixa antigo: investigar.". Fica junto das outras condições, antes de qualquer `DELETE`. O caixa criado pela tela tem `papel` vazio: por isso a conferência usa `IS DISTINCT FROM 'historico'`, e não `<>`, que deixaria esses caixas de fora.
+3. **Z5 explica o contador interno** (`ROTEIRO-CAIXA-ZERADO.md:170`). "Nada muda" virou "Nada muda nos dados", com a explicação: a sequência `caixa_auditoria_id_seq` (o `INSERT` da auditoria no passo 8) avança 1 a cada rodada a seco, porque o PostgreSQL não volta esse contador no `ROLLBACK`. Não tem efeito: o próximo registro da auditoria só pula um número, e isso aparece apenas numa comparação fina da fotografia.
+
+**Junto:**
+- Seção 4, passo 3 do roteiro (`:454-455`): os dois testes de recusa novos, com a mensagem esperada.
+- `ensaio/rodar-bloco.cjs:12-13`: a ajuda do `--sem-preencher` diz a mensagem esperada para os marcadores de texto.
+- `ensaio/ENSAIO-CAIXA-ZERADO-LOCAL.md:188`: a 5.1 registra que as sugestões 1, 2 e 3 foram aplicadas. A 4 (números da seção 1.2) continua só como observação.
+
+**Prova, sem banco real.** Nada rodou no Neon, no `fomito_ensaio` nem no Docker. O teste novo **`test/roteiro-caixa-zerado.test.js`** lê o bloco do próprio roteiro, como o `rodar-bloco.cjs`, e roda no banco de teste (`fomito_cad_teste`) dentro de uma transação desfeita no fim. O `BEGIN` e o `COMMIT` do bloco saem; só as sequências avançam. Os marcadores numéricos são preenchidos com as contagens do momento.
+- preenchido: o bloco roda até o fim, com a conferência do passo 9, e grava o GO informado no marco;
+- data e hora do GO ou nome de quem autorizou sem preencher, vazio ou só com espaços: para no passo 0, com a mensagem de cada um;
+- marcador numérico sem preencher: continua com erro de sintaxe;
+- caixa com destino no histórico: para; o histórico sem ninguém apontando para ele sai normalmente no passo 5;
+- o texto do Z5 tem a explicação do contador;
+- no fim, o banco de teste não tem o marco nem o caixa histórico do teste.
+
+De quebra, o teste confirma que o bloco roda até o fim com o esquema atual, com as tabelas das Etapas 4 e 5 (`perfis` e `formas_pagamento`).
+
+**Para conferir** (não precisa de navegador): abra `ROTEIRO-CAIXA-ZERADO.md`, seção 3.2, e leia o Z5; na seção 3.4, procure "Marcador de texto sem preencher" (passo 0) e "Histórico do caixa antigo: investigar" (passo 3). O próximo ensaio local (`rodar-bloco.cjs --sem-preencher DATA_E_HORA_DO_GO --a-seco`) deve parar com a mensagem nova.
+
+### Suíte
+
+**745 testes, todos passando** (eram 729 na `4b8e0cd`): 10 do cadastro com código (`test/cadastro-codigo.test.js`) e 6 do roteiro (`test/roteiro-caixa-zerado.test.js`). Saída da suíte inteira: `ℹ tests 745`, `ℹ pass 745`, `ℹ fail 0`, `ℹ cancelled 0`, `ℹ skipped 0`, `ℹ todo 0`.

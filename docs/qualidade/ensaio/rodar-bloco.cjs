@@ -9,7 +9,8 @@
 // Opções só para os TESTES DE RECUSA (roteiro, seção 4, passo 3): sempre a seco
 //   --banco-alvo <nome>        preenche <BANCO_ALVO> com outro nome  → esperado "Banco errado"
 //   --pedidos-errado           soma 1 ao número de pedidos           → esperado "Os números mudaram"
-//   --sem-preencher <MARCADOR> deixa um marcador como está           → esperado erro de sintaxe (numéricos)
+//   --sem-preencher <MARCADOR> deixa um marcador como está           → esperado erro de sintaxe (numéricos) ou
+//                              "Marcador de texto sem preencher: …" (DATA_E_HORA_DO_GO e NOME_DE_QUEM_AUTORIZOU, 07/12)
 //
 // Segurança: confere (sem imprimir a URL) que o DATABASE_URL é 127.0.0.1/localhost:5443, conecta no fomito_ensaio
 // e confere current_database(); depois roda o psql DENTRO do container fomito-db18 com -d fomito_ensaio e confere
