@@ -260,12 +260,23 @@ async function formas(q, usuario) {
       ${f.ignorarRepasses ? "AND m.origem <> 'repasse'" : ''}
     GROUP BY 1, 2`, [f.caixas, f.periodo.de, f.periodo.ate]);
   const total = rows.reduce((s, x) => s + Number(x.valor), 0);
+  /* Etapa 5 · lote 3: a taxa da forma de cada venda (a fotografia detalhes.taxa, nos dois modos), por forma.
+     Bruto = o que entrou; Líquido = bruto − taxa. A devolução de outro dia não devolve a taxa. */
+  const { rows: taxasRows } = await db.query(`
+    SELECT m.forma, sum((m.detalhes->'taxa'->>'valor')::bigint) AS taxa
+    FROM caixa_movimentos m
+    WHERE m.caixa = ANY($1::int[]) AND m.status = 'ativo' AND m.direcao = 'entrada' AND m.origem = 'venda' AND m.data BETWEEN $2 AND $3
+      AND m.detalhes ? 'taxa'
+    GROUP BY 1`, [f.caixas, f.periodo.de, f.periodo.ate]);
+  const taxaDe = Object.fromEntries(taxasRows.map((x) => [x.forma, Number(x.taxa) || 0]));
   /* Etapa 5 · lote 2: o nome do cadastro (ex.: "Vale-refeição", "Crédito Stone"); a ordem de antes e as formas novas depois */
   const doCadastro = await formasCad.nomes();
   const NOMES = { ...FORMAS, ...doCadastro };
   const formasLista = [...Object.keys(FORMAS), ...Object.keys(doCadastro).filter((id) => !FORMAS[id])].map((id) => {
     const r = rows.filter((x) => x.forma === id && COM_FORMA.includes(x.origem));
-    return { forma: id, nome: NOMES[id], valor: r.reduce((s, x) => s + Number(x.valor), 0), qtd: r.reduce((s, x) => s + Number(x.qtd), 0) };
+    const valor = r.reduce((s, x) => s + Number(x.valor), 0);
+    const taxa = taxaDe[id] || 0;
+    return { forma: id, nome: NOMES[id], valor, bruto: valor, taxa, liquido: valor - taxa, qtd: r.reduce((s, x) => s + Number(x.qtd), 0) };
   }).filter((x) => x.valor);
   /* O que entrou sem forma (ajustes, saldo inicial, repasses): aparece à parte, por origem, para o total bater */
   const semForma = Object.keys(ORIGENS).map((o) => {
@@ -278,6 +289,7 @@ async function formas(q, usuario) {
     formas: formasLista.map((x) => ({ ...x, pct: pct(x.valor) })),
     semForma: semForma.map((x) => ({ ...x, pct: pct(x.valor) })),
     totalFormas: formasLista.reduce((s, x) => s + x.valor, 0), total,
+    taxa: formasLista.reduce((s, x) => s + x.taxa, 0), liquido: total - formasLista.reduce((s, x) => s + x.taxa, 0),
   };
 }
 

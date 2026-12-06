@@ -24,6 +24,7 @@ const { repassar } = require('./repasses');
 const contasCaixa = require('../../public/compartilhado/js/contas-caixa.js');
 const receber = require('../../public/compartilhado/js/caixas-receber.js');
 const formas = require('../formas'); // Etapa 5 · lote 2: a lista de caixas e o caixa padrão de cada forma vêm do cadastro
+const taxas = require('./taxas'); // Etapa 5 · lote 3: a taxa da forma (fotografia e a saída "Taxa da maquininha")
 
 const cent = (v) => Math.round(Number(v || 0) * 100);
 const CATEGORIA_DO_TIPO = { entrega: 'venda_delivery', comanda: 'venda_salao', balcao: 'venda_balcao', rapida: 'revenda', convenio: 'convenio' };
@@ -73,7 +74,7 @@ const diaDoTurno = (turno) => turno?.dados?.dia || turno?.dados?.dias?.[turno.da
 /* ---------- Pagamentos → movimentos ---------- */
 
 async function jaLancado(c, chave) {
-  const { rows } = await c.query('SELECT id FROM caixa_movimentos WHERE chave = ANY($1::text[]) LIMIT 1', [[chave, `${chave}:taxa`, `${chave}:s`]]);
+  const { rows } = await c.query('SELECT id FROM caixa_movimentos WHERE chave = ANY($1::text[]) LIMIT 1', [[chave, `${chave}:taxa`, `${chave}:s`, `${chave}:maq`]]);
   return rows.length > 0;
 }
 
@@ -165,9 +166,14 @@ async function espelhar(c, turno, m, { migrar = null, substitui = null, corrigin
     ...(m.estoque?.length ? { estoque: m.estoque } : {}), ...(correcao ? { correcao } : {}) };
   const base = { direcao: 'entrada', origem: 'venda', data, forma: m.forma, descricao: m.ref || '', pedido: m.pedido ?? null, comanda: m.comanda ?? null,
     detalhes, criadoEm: m.hora || null, substitui };
+  /* Etapa 5 · lote 3: a fotografia da taxa da forma vai no PRIMEIRO lançamento do pagamento (a migração não tem taxa) */
+  const foto = migrar ? null : await taxas.fotografia(c, { turno, m, versao, total });
+  const comFoto = (d) => (foto ? { ...d, taxa: foto } : d);
   const feitos = [];
-  if (total - taxa > 0) feitos.push(await mov.gravar(c, conta, { ...base, valor: total - taxa, categoria: await categorias.porCodigo(c, codigo), chave }, m.por, { livre }));
-  if (taxa > 0) feitos.push(await mov.gravar(c, conta, { ...base, valor: taxa, categoria: await categorias.porCodigo(c, 'taxa_entrega'), descricao: `Taxa de entrega · ${m.ref || ''}`, chave: `${chave}:taxa`, substitui: feitos.length ? null : substitui }, m.por, { livre }));
+  if (total - taxa > 0) feitos.push(await mov.gravar(c, conta, { ...base, detalhes: comFoto(detalhes), valor: total - taxa, categoria: await categorias.porCodigo(c, codigo), chave }, m.por, { livre }));
+  if (taxa > 0) feitos.push(await mov.gravar(c, conta, { ...base, detalhes: feitos.length ? detalhes : comFoto(detalhes), valor: taxa, categoria: await categorias.porCodigo(c, 'taxa_entrega'), descricao: `Taxa de entrega · ${m.ref || ''}`, chave: `${chave}:taxa`, substitui: feitos.length ? null : substitui }, m.por, { livre }));
+  /* Modo "lançar": a saída "Taxa da maquininha" no mesmo caixa, forma, sessão e data (chave :maq) */
+  if (feitos.length) await taxas.lancarSaida(c, conta, { foto, venda: feitos[0], m, turno, chave, data, por: m.por });
   /* Venda rápida desfeita (na migração): entra e já sai cancelada, como foi */
   if (m.desfeita) for (const f of feitos) await mov.estornar(c, conta, f, { por: m.desfeita.por, motivo: m.desfeita.motivo || 'Venda rápida desfeita', livre: true, tipo: m.desfeita.estorno ? 'estorno' : 'desfeita' });
   return feitos;

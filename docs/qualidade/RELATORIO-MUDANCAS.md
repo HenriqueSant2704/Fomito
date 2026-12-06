@@ -2506,3 +2506,85 @@ Base: `ETAPA5-PLANO-TECNICO.md` (itens 2 a 4) e as notas dos lotes 1 e 5b. **Sem
 - **Lote 7** (telas de Configurações): ao editar as formas, chamar `formas.invalidar()` e regravar o espelho. O acerto pelo `recebe` no início (lote 5b) precisa sair ou inverter.
 - **Lote 8** (telas por canal): a lista de formas de cada tela (Frente `FR_FORMAS`, garçom, motoboy, Lançar pedido) pelo cadastro e pelo canal, o botão "Entra no caixa" para formas novas e rever a regra "antigas aceitas mesmo desligadas".
 - **Conflitos com a Etapa 4:** `servicos.js` mudou nas chamadas de `conferirPagamento` (agora com `await` e o canal) e em `conferirPartes` (assíncrona). `conferirAjuste` não foi tocada.
+
+## Etapa 5 · lote 3: taxa da forma e modo configurável (local, branch `etapa5`; 425/425 em 06/12)
+
+Base: `ETAPA5-PLANO-TECNICO.md`, item 5, e a decisão do dono na seção 13 de `PLANO-CAIXA-E-CONFIGURACOES.md`: **o comerciante escolhe** entre lançar a saída "Taxa da maquininha" a cada venda (caixa líquido, bate com o extrato) ou mostrar a taxa só no relatório (caixa bruto). **Sem taxa no cadastro (a carga vem zerada), nada muda**: a publicação neutra continua idêntica. A tela para configurar a taxa e o modo é o lote 7.
+
+### O que mudou, por arquivo
+**`src/caixa/taxas.js`** (novo)
+- `:25` `calcular(valor, bp, fixa)`: centavos inteiros, `min(valor, round(valor × bp / 10000) + fixa)`, nunca negativa.
+- `:37` `fotografia`: `{ bp, fixa, valor, modo }`.
+  - Dinheiro e convênio não têm taxa, mesmo que alguém configure uma por engano.
+  - Correção: com uma versão anterior do mesmo pagamento na **mesma forma**, vale a taxa da época (a fotografia dela). Sem fotografia (venda de antes, ou taxa zero na época), a taxa é 0. Em **forma diferente**, vale a taxa atual do cadastro.
+  - Sem `bp` nem `fixa`: não há fotografia (publicação neutra).
+- `:68` `lancarSaida` (modo `lancar`), a saída da taxa:
+  - `direcao` saída, origem `taxa`, mesma forma, caixa, sessão e data da venda;
+  - categoria `taxa_cartao` (no app, `comissao_app`, descrição "Comissão do app · ...");
+  - descrição "Taxa da maquininha · {ref}", chave da venda + `:maq`, `detalhes.venda` = o id da venda;
+  - grava sempre (`livre`): o valor nunca passa do que acabou de entrar.
+- `:83` `definirModo`: só o administrador; aceita só `lancar` ou `relatorio`.
+
+**`src/caixa/ponte.js`**
+- `:77`: `jaLancado` também procura a chave `:maq`.
+- `:170-176` (`espelhar`):
+  - a fotografia vai no **primeiro** lançamento do pagamento: a linha principal ou, se só houver ela, a da taxa de entrega;
+  - em seguida vem a saída de taxa;
+  - a migração dos fechamentos antigos não tem taxa.
+- **Cancelada junto com a venda:** `cancelarEspelho` já cancela tudo do mesmo pagamento (`detalhes.ref`), o que cobre a correção, a venda rápida desfeita, o estorno no mesmo dia e a redivisão. A devolução de outro dia (`saidaDeDevolucao`) é uma saída à parte e **não devolve a taxa**.
+
+**Configuração**
+- `src/padrao/config.json:122`: `caixa.taxaModo` vem `lancar` por padrão.
+- `src/loja.js:245`: `salvarConfig` guarda só `lancar` ou `relatorio`.
+- `src/loja.js:306`: `configPublica` leva o `taxaModo` para as telas.
+- Rota: `src/caixa/rotas.js:73`, `PUT /api/financeiro/taxa-modo` com `{ modo }`, só o administrador.
+
+**Banco**
+- `src/schema.sql:463`: origem `taxa` no CHECK de `caixa_movimentos`, no modelo `DO $$` da `ajuste_diferenca`.
+- **Publicação:** trocar o CHECK trava a escrita por um instante; publicar fora do pico (risco do plano).
+
+**Caixa**
+- `src/caixa/categorias.js:25` e `:50`: "Comissão de app de delivery" ganha o código `comissao_app`. Num banco onde ela já existe sem código, o código entra na mesma categoria, sem duplicar.
+- `src/caixa/movimentos.js:17`: a origem `taxa` entra no filtro do extrato.
+- `src/caixa/movimentos.js:262`: `cancelar` recusa a taxa com 409 ("A taxa da maquininha acompanha a venda: corrija ou desfaça o pagamento da venda."). `editar` já recusava o que não é manual.
+- **Conferência do fechamento continua bruta:** `sessoes.totais` e `revisao.RESUMO` só somam as vendas no cartão e no Pix. A taxa fica fora da contagem de lançamentos (`sessoes.js:130`, `revisao.js:39`).
+- **Saldo do caixa no modo `lancar`:** fica líquido, e o "destino do cartão e do Pix" no fechamento leva o líquido.
+- `src/caixa/exportar.js:14`: no extrato exportado, a origem aparece como "Taxa da maquininha".
+
+**Relatório "Formas de pagamento"**
+- `src/caixa/relatorios.js:262-292`: cada forma tem `bruto`, `taxa` e `liquido`, com os totais `taxa` e `liquido`.
+- A taxa vem das fotografias das vendas ativas do período, nos dois modos, sem contar duas vezes a saída do modo `lancar`.
+- `src/caixa/relatorios-exportar.js:88-96`: o CSV e o PDF ganham as colunas Bruto, Taxa e Líquido e a soma "Total de entradas − Taxas = Líquido".
+- A tela do relatório é o lote 9.
+
+### Testes (`test/etapa5-taxas.test.js`, novo: 2 testes, 15 partes)
+- Cálculo: 3,19% de R$ 100,00 = R$ 3,19; arredondamento; só a fixa; percentual + fixa; limitado ao valor; zero.
+- Sem taxa no cadastro: sem fotografia e sem saída.
+- Modo lançar:
+  - fotografia `{ bp: 319, fixa: 0, valor: 319, modo: 'lancar' }`;
+  - saída com mesma forma, caixa, sessão e data, categoria `taxa_cartao` e chave `:maq`;
+  - o caixa fica líquido;
+  - `mov.cancelar` recusa a taxa.
+- Correção:
+  - mesma forma, com o cadastro mudado para 5%: vale a taxa da época (3,19% do novo valor), e a venda e a taxa antigas são canceladas juntas;
+  - para débito: vale a taxa atual do débito (1,5% + R$ 0,10);
+  - venda sem fotografia: a correção fica sem taxa.
+- Venda rápida desfeita: a taxa sai junto.
+- **Frente de caixa com várias formas** (débito + crédito): uma taxa por parte.
+- **Mesa paga em partes** (dinheiro + débito + crédito): uma taxa por parte; o dinheiro não tem taxa, mesmo configurado.
+- "Pago no app" ("Já foi pago" no Lançar pedido): a comissão do app (`comissao_app`).
+- Pago antes e cancelado no mesmo dia: o estorno leva a taxa.
+- Conferência do fechamento: o crédito esperado é o bruto, com a venda e a taxa na mesma sessão da gaveta.
+- Relatório: taxa = soma das fotografias; líquido = bruto − taxa.
+- Devolução de outro dia: a venda e a taxa ficam, e a devolução sai à parte.
+- Modo relatório: fotografia com `modo: 'relatorio'` e nenhuma saída. Modo inválido dá 400; atendente dá 403.
+- A configuração guarda só os dois modos.
+
+Publicação neutra: idêntica. **Suíte completa: 425 de 425.**
+
+**Atenção (banco de teste):** a primeira versão deste teste devolvia a configuração depois do cardápio. Isso regravou o cardápio do Frente de caixa no banco `fomito_e5_teste` (produtos sem cozinha e esgotados), e `pago-antes` e `juncao-turno-antigo` falharam. O teste foi corrigido: restaura por último. O banco foi reparado: produtos 3001, 3034, 3003, 3004 e 3005 com a cozinha ligada e sem "esgotado". O horário do banco de teste ficou vazio (sempre aberto), como os testes da Frente deixam.
+
+### Para os lotes seguintes
+- **Lote 4** (prazo): a fotografia do recebimento entra no mesmo ponto (`ponte.espelhar`, primeiro lançamento).
+- **Lote 7** (telas): editar `taxa_bp`, `taxa_fixa` e o modo (`PUT /api/financeiro/taxa-modo`) em Configurações › Caixa.
+- **Lote 9:** a tela do relatório com Bruto, Taxa e Líquido.

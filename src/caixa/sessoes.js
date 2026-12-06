@@ -127,7 +127,7 @@ async function totais(c, sessao) {
            COALESCE(sum(valor) FILTER (WHERE direcao = 'saida' AND origem = 'estorno' AND ${mov.SQL_TIPO} = 'debito'), 0) AS dev_debito,
            COALESCE(sum(valor) FILTER (WHERE direcao = 'saida' AND origem = 'estorno' AND ${mov.SQL_TIPO} = 'pix'), 0) AS dev_pix,
            COALESCE(sum(CASE WHEN direcao = 'entrada' THEN valor ELSE -valor END) FILTER (WHERE origem IN ('venda', 'estorno') AND ${mov.SQL_TIPO} IN ('vale_refeicao', 'vale_alimentacao')), 0) AS vales,
-           count(*) FILTER (WHERE origem NOT IN ('ajuste_abertura', 'ajuste_fechamento')) AS qtd,
+           count(*) FILTER (WHERE origem NOT IN ('ajuste_abertura', 'ajuste_fechamento', 'taxa')) AS qtd, -- a taxa acompanha a venda: não é lançamento à parte
            count(DISTINCT COALESCE(detalhes->>'ref', id::text)) FILTER (WHERE origem = 'venda') AS vendas
     FROM caixa_movimentos m WHERE sessao = $1 AND status = 'ativo'`, [sessao]);
   /* Devoluções de pedido pago num caixa que já fechou ("Estorno do pedido #N", origem estorno): saem do cartão e do Pix

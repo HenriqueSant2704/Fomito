@@ -459,3 +459,13 @@ CREATE TABLE IF NOT EXISTS formas_pagamento (
   CONSTRAINT formas_pagamento_um_convenio CHECK ((tipo = 'convenio') = (codigo = 'convenio')),
   CONSTRAINT formas_pagamento_padrao_na_lista CHECK (caixa_padrao IS NULL OR caixa_padrao = ANY(caixas))
 );
+
+-- ETAPA 5 · LOTE 3 (06/12): origem nova 'taxa' = a saída "Taxa da maquininha" (ou a comissão do app) que acompanha
+-- uma venda no modo "lançar" (config.caixa.taxaModo). Mesma chave da venda com o sufixo :maq; cancelada junto com ela.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'caixa_movimentos_origem_check' AND pg_get_constraintdef(oid) LIKE '%''taxa''%') THEN
+    ALTER TABLE caixa_movimentos DROP CONSTRAINT IF EXISTS caixa_movimentos_origem_check;
+    ALTER TABLE caixa_movimentos ADD CONSTRAINT caixa_movimentos_origem_check
+      CHECK (origem IN ('manual','venda','repasse','ajuste_abertura','ajuste_fechamento','saldo_inicial','estorno','ajuste_diferenca','taxa'));
+  END IF;
+END $$;

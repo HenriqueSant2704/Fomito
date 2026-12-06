@@ -69,6 +69,8 @@ const ajustes = require('./ajustes');
 r.post('/sessoes/:id/ajustar', balcao, ok((req) => ajustes.ajustar(req.params.id, req.body || {}, req.usuario)));
 r.post('/sessoes/:id/ajustes/:mov/desfazer', balcao, ok((req) => ajustes.desfazer(req.params.id, req.params.mov, req.body || {}, req.usuario)));
 r.put('/ajustes/quem', admin, ok((req) => ajustes.definirQuem(req.body || {}, req.usuario)));
+/* Etapa 5 · lote 3: como a taxa da forma entra no caixa ({ modo: 'lancar' | 'relatorio' }), só o administrador */
+r.put('/taxa-modo', admin, ok((req) => require('./taxas').definirModo(req.body || {}, req.usuario)));
 r.post('/sessoes/:id/revisar', admin, ok((req) => revisao.revisar(req.params.id, req.body || {}, req.usuario)));
 r.get('/travas', balcao, ok(() => travas.listar()));
 r.get('/travas/:mes', admin, ok((req) => travas.historicoMes(req.params.mes)));

@@ -85,13 +85,15 @@ const QUADROS = {
     };
   },
   formas(r) {
-    const linhas = r.formas.map((x) => ({ k: '', c: [x.nome, String(x.qtd), R(x.valor), `${String(x.pct).replace('.', ',')}%`] }));
+    /* Etapa 5 · lote 3: Bruto, Taxa (da forma, na época da venda) e Líquido */
+    const linhas = r.formas.map((x) => ({ k: '', c: [x.nome, String(x.qtd), R(x.valor), R(x.taxa || 0), R(x.valor - (x.taxa || 0)), `${String(x.pct).replace('.', ',')}%`] }));
     if (r.semForma.length) {
-      linhas.push({ k: 'grupo', c: ['Sem forma de pagamento', String(total(r.semForma.map((x) => x.qtd))), R(total(r.semForma.map((x) => x.valor))), ''] });
-      for (const x of r.semForma) linhas.push({ k: 'cat', c: [x.nome, String(x.qtd), R(x.valor), `${String(x.pct).replace('.', ',')}%`] });
+      const soma = total(r.semForma.map((x) => x.valor));
+      linhas.push({ k: 'grupo', c: ['Sem forma de pagamento', String(total(r.semForma.map((x) => x.qtd))), R(soma), R(0), R(soma), ''] });
+      for (const x of r.semForma) linhas.push({ k: 'cat', c: [x.nome, String(x.qtd), R(x.valor), R(0), R(x.valor), `${String(x.pct).replace('.', ',')}%`] });
     }
-    linhas.push({ k: 'total', c: ['Total de entradas', String(total([...r.formas, ...r.semForma].map((x) => x.qtd))), R(r.total), r.total ? '100%' : ''] });
-    return { tabelas: [{ colunas: ['Forma', 'Lançamentos', 'Valor', 'Parte'], linhas }], soma: [['Total de entradas', r.total, 'total']] };
+    linhas.push({ k: 'total', c: ['Total de entradas', String(total([...r.formas, ...r.semForma].map((x) => x.qtd))), R(r.total), R(r.taxa || 0), R(r.total - (r.taxa || 0)), r.total ? '100%' : ''] });
+    return { tabelas: [{ colunas: ['Forma', 'Lançamentos', 'Bruto', 'Taxa', 'Líquido', 'Parte'], linhas }], soma: [['Total de entradas', r.total, '−'], ['Taxas', r.taxa || 0, '='], ['Líquido', r.total - (r.taxa || 0), 'total']] };
   },
   descontos(r, nomesFormas = FORMAS) {
     const t = r.totais;

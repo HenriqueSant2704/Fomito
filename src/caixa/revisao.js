@@ -36,7 +36,7 @@ const RESUMO = `
     COALESCE(sum(CASE WHEN m.direcao = 'entrada' THEN m.valor ELSE -m.valor END) FILTER (WHERE m.origem IN ('venda', 'estorno') AND ${mov.SQL_TIPO} IN ('vale_refeicao', 'vale_alimentacao')), 0) AS vales,
     COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada' AND m.origem = 'venda'), 0) AS vendido,
     count(DISTINCT COALESCE(m.detalhes->>'ref', m.id::text)) FILTER (WHERE m.origem = 'venda') AS vendas,
-    count(m.id) FILTER (WHERE m.origem NOT IN ('ajuste_abertura', 'ajuste_fechamento', 'ajuste_diferenca')) AS qtd,
+    count(m.id) FILTER (WHERE m.origem NOT IN ('ajuste_abertura', 'ajuste_fechamento', 'ajuste_diferenca', 'taxa')) AS qtd,
     COALESCE(sum(CASE WHEN m.direcao = 'entrada' THEN m.valor ELSE -m.valor END) FILTER (WHERE m.origem = 'ajuste_diferenca'), 0) AS ajustado,
     count(m.id) FILTER (WHERE m.origem = 'ajuste_diferenca') AS qtd_ajustes
   FROM caixa_sessoes s JOIN caixa_contas k ON k.id = s.caixa

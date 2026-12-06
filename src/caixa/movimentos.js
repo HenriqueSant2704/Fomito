@@ -14,7 +14,7 @@ const formasCad = require('../formas'); // Etapa 5 · lote 2: tipo e grupo de ca
 
 /* As formas de antes da Etapa 5 (todas existem no cadastro; ficam como reserva se o cadastro não tiver o código) */
 const FORMAS = ['dinheiro', 'pix', 'debito', 'credito', 'vale', 'app'];
-const ORIGENS = ['manual', 'venda', 'repasse', 'ajuste_abertura', 'ajuste_fechamento', 'saldo_inicial', 'estorno', 'ajuste_diferenca'];
+const ORIGENS = ['manual', 'venda', 'repasse', 'ajuste_abertura', 'ajuste_fechamento', 'saldo_inicial', 'estorno', 'ajuste_diferenca', 'taxa'];
 
 const COLUNAS = `m.id, m.caixa, m.sessao, m.direcao, m.origem, m.valor, m.data::text AS data, m.criado_em, m.categoria, m.forma,
   m.descricao, m.pedido, m.comanda, m.repasse, m.substitui, m.detalhes, m.status, m.cancelado, m.usuario`;
@@ -258,6 +258,8 @@ async function cancelar(id, corpo, usuario) {
     if (m.origem === 'ajuste_abertura' || m.origem === 'ajuste_fechamento') falhar(409, 'Diferença de caixa se corrige em Histórico de fechamentos → Revisar fechamento.');
     if (m.origem === 'ajuste_diferenca') falhar(409, 'Ajuste da diferença se desfaz em Histórico de fechamentos, no fechamento daquele dia.');
     if (m.origem === 'venda') falhar(409, 'Venda se corrige pelo pagamento do pedido ou da mesa.');
+    /* Etapa 5 · lote 3: a taxa da forma sai e volta junto com a venda */
+    if (m.origem === 'taxa') falhar(409, 'A taxa da maquininha acompanha a venda: corrija ou desfaça o pagamento da venda.');
     /* Devolução de pedido pago num caixa que já fechou (chave pedido:N:devolucao): é parte do cancelamento do pedido.
        Cancelar só a saída deixaria o pedido cancelado sem a devolução registrada (terceira revisão da junção). */
     if (ehDevolucaoDePedido(m)) falhar(409, `Esta devolução faz parte do cancelamento do pedido #${m.pedido ?? m.detalhes?.pedido} e não pode ser cancelada aqui.`);

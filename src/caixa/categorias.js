@@ -22,7 +22,7 @@ const PADRAO = [
   ['Operação', 'Entregadores e motoboys', 'saida'],
   ['Operação', 'Combustível', 'saida'],
   ['Operação', 'Taxas de cartão e maquininha', 'saida', 'taxa_cartao'],
-  ['Operação', 'Comissão de app de delivery', 'saida'],
+  ['Operação', 'Comissão de app de delivery', 'saida', 'comissao_app'], // Etapa 5 · lote 3: código para a taxa do "Pago no app"
   ['Operação', 'Manutenção', 'saida'],
   ['Operação', 'Marketing', 'saida'],
   ['Despesas fixas', 'Aluguel', 'saida'],
@@ -45,6 +45,11 @@ async function preparar(c = db) {
       ? await c.query('SELECT 1 FROM caixa_categorias WHERE codigo = $1', [codigo])
       : await c.query('SELECT 1 FROM caixa_categorias WHERE lower(nome) = lower($1) AND direcao = $2', [nome, direcao]);
     if (ja.rows.length) continue;
+    /* Categoria que já existia sem código (ex.: "Comissão de app de delivery", Etapa 5 · lote 3): ganha o código, sem duplicar */
+    if (codigo) {
+      const r = await c.query('UPDATE caixa_categorias SET codigo = $1 WHERE codigo IS NULL AND lower(nome) = lower($2) AND direcao = $3 RETURNING id', [codigo, nome, direcao]);
+      if (r.rowCount) continue;
+    }
     await c.query(
       `INSERT INTO caixa_categorias (grupo, nome, direcao, codigo, travada, ordem) VALUES ($1, $2, $3, $4, $5, $6)
        ON CONFLICT DO NOTHING`, [grupo, nome, direcao, codigo, travada, i + 1]);

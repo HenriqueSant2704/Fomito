@@ -240,7 +240,9 @@ async function salvarConfig(recebida) {
   /* Estoque (ajuste 84): false = saída manual (retirada do dia); true = baixa automática pela ficha técnica */
   config.estoque = { automatico: config.estoque?.automatico === true };
   /* Ajuste da diferença no fechamento: o administrador sempre faz; o atendente só se a loja ligar */
-  config.caixa = { ...(config.caixa || {}), atendenteAjusta: config.caixa?.atendenteAjusta === true };
+  config.caixa = { ...(config.caixa || {}), atendenteAjusta: config.caixa?.atendenteAjusta === true,
+    /* Etapa 5 · lote 3: a taxa da forma sai do caixa a cada venda ('lancar', padrão) ou só aparece no relatório */
+    taxaModo: config.caixa?.taxaModo === 'relatorio' ? 'relatorio' : 'lancar' };
   /* Contato do suporte (menu do usuário → Ajuda e suporte). Em branco volta ao padrão de src/padrao/config.json */
   config.suporte = {
     nome: texto(config.suporte?.nome, 60) || CONFIG_PADRAO.suporte.nome,
@@ -301,7 +303,7 @@ function configPublica(config) {
   const { marca, impressao, som } = config;
   /* O exemplo da prévia da notinha pode ter dados de um cliente de verdade ("Usar o último pedido real"): fica só com o administrador */
   const { pedidoTeste: _exemplo, ...imp } = impressao || {};
-  return { marca, impressao: imp, som, estoque: { automatico: config.estoque?.automatico === true, ligado: estoqueLigado() }, caixa: { atendenteAjusta: config.caixa?.atendenteAjusta === true }, avisosWhatsApp: avisosWhatsApp(config) };
+  return { marca, impressao: imp, som, estoque: { automatico: config.estoque?.automatico === true, ligado: estoqueLigado() }, caixa: { atendenteAjusta: config.caixa?.atendenteAjusta === true, taxaModo: config.caixa?.taxaModo === 'relatorio' ? 'relatorio' : 'lancar' }, avisosWhatsApp: avisosWhatsApp(config) };
 }
 
 /* ---------- Cardápio ---------- */

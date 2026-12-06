@@ -118,7 +118,8 @@
     "automatico": true
   },
   "caixa": {
-    "atendenteAjusta": false
+    "atendenteAjusta": false,
+    "taxaModo": "lancar"
   },
   "suporte": {
     "nome": "Miguel",
