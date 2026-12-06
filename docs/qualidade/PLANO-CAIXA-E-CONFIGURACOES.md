@@ -306,4 +306,4 @@ Roteiro: `ROTEIRO-CAIXA-ZERADO.md`. Respostas do dono:
 | Motoboy com iPhone na rua | **Ele confere a aba "Para sair" ao voltar** para a loja |
 | Backup do período de teste (caixa zerado) | **Guardar 30 dias e depois apagar** (dados pessoais) |
 | Perfis prontos (Etapa 4) | **Sim: Gerente e Caixa**, além do Atendente. Gerente: quase tudo, menos Equipe e Configurações, desconto até 10%. Caixa: Frente de caixa, Pedidos, Comandas e Caixas, sem ver saldos (fecha às cegas), sem desconto. O dono ajusta ou apaga |
-| Ensaio local do caixa zerado | Passou no `fomito_ensaio` (1 correção de SQL no roteiro); banco de ensaio mantido até autorização do dono para apagar |
+| Ensaio local do caixa zerado | Passou no `fomito_ensaio` (1 correção de SQL no roteiro). **O banco `fomito_ensaio` fica até a publicação** (para repetir o ensaio com a versão final); apagar depois, porque tem dados pessoais da cópia |
