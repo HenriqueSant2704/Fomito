@@ -356,6 +356,9 @@ body { background: var(--fundo); }
 .comanda-cliente__info { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--texto-suave); padding: 10px 12px; background: var(--superficie-2); border-radius: var(--raio-md); }
 .comanda-cliente__info .ic { color: var(--roxo); }
 .aviso--mesa { background: var(--roxo-claro); border-color: transparent; color: var(--roxo-escuro); }
+/* Pedido pago antes (02/12) */
+.aviso--pago { background: var(--verde-claro); border-color: #C6EBD3; color: var(--verde-escuro); }
+.aviso--pago .ic { color: var(--verde-escuro); }
 .comanda-resumo { display: flex; justify-content: space-between; padding: 12px 14px; background: var(--superficie-2); border-radius: var(--raio-md); font-size: 14px; }
 .rodadas { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
 .rodada { display: flex; flex-direction: column; gap: 6px; padding-bottom: 14px; border-bottom: 1px dashed var(--borda); }

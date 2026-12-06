@@ -61,6 +61,7 @@ function remontarUm(linhas) {
   if (p0.pedido != null) p.pedido = p0.pedido;
   if (p0.comanda != null) p.comanda = p0.comanda;
   if (d.divisao != null) p.divisao = d.divisao;
+  if (d.antecipado) p.antecipado = true; // pedido pago antes (recebido pela loja, não pelo motoboy)
   /* A taxa sozinha (entrega que só cobrou a taxa) guarda a descrição com o prefixo */
   p.ref = partes(p0.chave).taxa ? String(p0.descricao || '').replace(/^Taxa de entrega · /, '') : p0.descricao;
   p.forma = p0.forma;

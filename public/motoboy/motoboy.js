@@ -68,12 +68,12 @@ function blocoItens(p) {
 
 /* Quanto cobrar, de que jeito, e o troco que precisa levar */
 function blocoCobrar(p) {
-  /* Pago antes na loja (botão "Pagamento" do painel): não cobrar nada na entrega */
+  /* Pago antes na loja (botão "Pagamento" do painel ou "Já foi pago" no Lançar pedido, ex.: Pix por telefone): não cobrar nada na entrega */
   if (pedidos.pagoAntes(p)) return `
-    <div class="cobrar">
+    <div class="cobrar cobrar--pago">
       <span class="cobrar__icone">${icone("check", "ic--sm")}</span>
-      <div class="cobrar__texto"><span class="pequeno suave">Pagamento já recebido pela loja</span><span class="pequeno"><b>Não cobrar</b> na entrega.</span></div>
-      <span class="cobrar__valor">${moeda(p.aCobrar)}</span>
+      <div class="cobrar__texto"><span class="forte">Pagamento já recebido pela loja</span><span class="pequeno"><b>Não cobrar</b> na entrega · ${forma(p.pagoCom)?.nome || p.pagoCom || "-"}</span></div>
+      <span class="cobrar__valor"><s>${moeda(p.ajusteValor?.cobrado ?? p.aCobrar)}</s></span>
     </div>`;
   const f = forma(p.pag);
   const dinheiro = p.pag === "dinheiro";
@@ -192,18 +192,18 @@ function abaFeitas() {
   const lista = minhasEntregues();
   if (!lista.length) return `${Fomito.caixasReceber.htmlMeus(Fomito.estado.caixa?.meus || [])}<div class="vazio-moto"><span class="vazio-moto__icone">${icone("check", "ic--lg")}</span><strong>Nenhuma entrega finalizada hoje</strong></div>`;
   const cobradoDe = (p) => p.ajusteValor?.cobrado ?? p.total; // com desconto (item 20), vale o que foi cobrado
-  const total = lista.reduce((s, p) => s + cobradoDe(p), 0);
+  const total = lista.reduce((s, p) => s + (p.pagoAntes ? 0 : cobradoDe(p)), 0); // pago antes, na loja: não passou pela mão dele
   return `
     ${Fomito.caixasReceber.htmlMeus(Fomito.estado.caixa?.meus || [])}
     <section class="acerto">
-      <div class="entre"><span class="rotulo">Resumo do dia</span><span class="pequeno suave">${lista.length} ${lista.length > 1 ? "entregas" : "entrega"} · ${moeda(total)}</span></div>
+      <div class="entre"><span class="rotulo">Resumo do dia</span><span class="pequeno suave">${lista.length} ${lista.length > 1 ? "entregas" : "entrega"} · ${lista.some((p) => p.pagoAntes) ? `você recebeu ${moeda(total)}` : moeda(total)}</span></div>
       <span class="pequeno suave">Toque em uma entrega para ver o pedido.</span>
       <div>
         ${lista.map((p) => `
           <div class="feita" data-ver-entrega="${p.num}" role="button" tabindex="0">
             <span class="feita__icone">${icone("check", "ic--sm")}</span>
             <div class="pilha" style="gap:0;flex:1;min-width:0"><span class="forte corta">#${p.num} · ${p.bairro}</span><span class="pequeno suave corta">${p.rua} · ${pedidos.hora(p.entregueEm)}</span></div>
-            <div class="pilha" style="gap:0;align-items:flex-end"><span class="num forte">${moeda(cobradoDe(p))}</span>${p.ajusteValor ? `<span class="pequeno ${p.ajusteValor.diferenca < 0 ? "texto-desconto" : "texto-amais"}">${Fomito.ajusteValor.rotuloMeio(p.ajusteValor.diferenca)}</span>` : ""}<span class="pequeno suave">${forma(p.pagoCom)?.nome || "-"}${p.trocoDado ? ` · troco ${moeda(p.trocoDado)}` : ""}</span></div>
+            <div class="pilha" style="gap:0;align-items:flex-end"><span class="num forte">${moeda(cobradoDe(p))}</span>${p.ajusteValor ? `<span class="pequeno ${p.ajusteValor.diferenca < 0 ? "texto-desconto" : "texto-amais"}">${Fomito.ajusteValor.rotuloMeio(p.ajusteValor.diferenca)}</span>` : ""}<span class="pequeno suave">${p.pagoAntes ? "já pago na loja" : `${forma(p.pagoCom)?.nome || "-"}${p.trocoDado ? ` · troco ${moeda(p.trocoDado)}` : ""}`}</span></div>
           </div>`).join("")}
       </div>
     </section>`;
@@ -225,7 +225,7 @@ function abrirDetalheEntrega(num) {
       </div>
       <div class="pilha" style="gap:2px;border-top:1px solid var(--borda);padding-top:10px">
         ${Fomito.ajusteValor.detalhe(p.ajusteValor)}
-        <span class="pequeno">Pago com <b>${forma(p.pagoCom)?.nome || "-"}</b>${p.ajusteValor ? ` · cobrado ${moeda(p.ajusteValor.cobrado)}` : ""}${p.recebido ? ` · cliente entregou ${moeda(p.recebido)}, troco ${moeda(p.trocoDado || 0)}` : ""}</span>
+        ${p.pagoAntes ? `<span class="pequeno"><b>Já estava pago</b>: o cliente pagou na loja antes da entrega (${forma(p.pagoCom)?.nome || "-"}). Nada foi cobrado na entrega.</span>` : `<span class="pequeno">Pago com <b>${forma(p.pagoCom)?.nome || "-"}</b>${p.ajusteValor ? ` · cobrado ${moeda(p.ajusteValor.cobrado)}` : ""}${p.recebido ? ` · cliente entregou ${moeda(p.recebido)}, troco ${moeda(p.trocoDado || 0)}` : ""}</span>`}
         <span class="pequeno suave">Saiu às ${pedidos.hora(p.saiuEm)} · entregue às ${pedidos.hora(p.entregueEm)}</span>
       </div>
       <button class="btn btn--contorno btn--bloco" data-fechar>Fechar</button>

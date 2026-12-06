@@ -6,7 +6,7 @@
      1. Ranking no topo (pódio): quem mais gasta, mais pede ou é mais frequente
      2. Clientes: filtros por segmento (Fiéis, Novos, Em risco, Sumidos, Convênio)
      3. Sumidos: escolher quem recebe a mensagem e a mensagem automática
-     4. Ficha do cliente: números, favoritos, histórico, convênio e endereços
+     4. Ficha do cliente: números, favoritos, contato, endereços (editar, somar, remover), convênio e histórico
      5. Novo cliente: a loja cria a conta (celular + senha) e a senha vai no WhatsApp
    Os números vêm prontos do servidor (src/estado.js › clientesComResumo).
    ========================================================================== */
@@ -343,13 +343,62 @@ function janelaNovoCliente() {
 }
 
 /* ---------- 4. FICHA DO CLIENTE ---------- */
+/* Endereços na ficha: a loja edita, soma ou remove (ex.: o cliente não conseguiu mudar no app e mandou
+   mensagem). Fica na conta do cliente, então aparece também no app dele. Os pedidos já feitos guardam
+   o endereço da hora do pedido: mudar aqui não muda nenhum pedido. */
+const END_FICHA_VAZIO = { apelido: "", rua: "", numero: "", bairro: "", compl: "", ref: "" };
+function formEnderecoFicha(e, f) {
+  const nomes = typeof NOMES_ENDERECO !== "undefined" ? NOMES_ENDERECO : ["Casa", "Trabalho", "Outro"]; // atalhos do Lançar pedido (pedido.js)
+  return `
+    <div class="novo-endereco" id="fichaFormEnd">
+      <div class="novo-endereco__topo">
+        <span class="forte">${e ? `Editar o endereço “${escCli(e.apelido)}”` : "Novo endereço"}</span>
+        <span class="pequeno suave">${e
+          ? "A mudança fica salva no cadastro e aparece no app do cliente. Vale para os próximos pedidos: pedidos já feitos não mudam."
+          : "Fica salvo no cadastro do cliente e aparece também no app dele, para ele escolher no próximo pedido."}</span>
+      </div>
+      <div class="campo"><label for="feApelido">Nome do endereço</label>
+        <input id="feApelido" class="input" maxlength="30" placeholder="Ex.: Casa" value="${escCli(f.apelido)}" autocomplete="off">
+        <div class="motivos-rapidos" style="margin-top:2px">${nomes.map((a) => `<button type="button" class="${a === f.apelido.trim() ? "ativo" : ""}" data-apelido-ficha="${a}">${a}</button>`).join("")}</div>
+      </div>
+      <div class="duas-campos novo-endereco__rua"><div class="campo"><label for="feRua">Rua</label><input id="feRua" class="input" maxlength="120" placeholder="Ex.: Rua das Flores" value="${escCli(f.rua)}" autocomplete="off"></div><div class="campo"><label for="feNumero">Número</label><input id="feNumero" class="input" inputmode="numeric" maxlength="12" placeholder="120" value="${escCli(f.numero)}" autocomplete="off"></div></div>
+      <div class="duas-campos"><div class="campo"><label for="feBairro">Bairro</label><input id="feBairro" class="input" maxlength="60" placeholder="Ex.: Centro" value="${escCli(f.bairro)}" autocomplete="off"></div><div class="campo"><label for="feCompl">Complemento <span class="fraco">(opcional)</span></label><input id="feCompl" class="input" maxlength="60" placeholder="Ex.: Casa 2, fundos" value="${escCli(f.compl)}" autocomplete="off"></div></div>
+      <div class="campo"><label for="feRef">Ponto de referência <span class="fraco">(opcional)</span></label><input id="feRef" class="input" maxlength="120" placeholder="Ex.: ao lado da farmácia" value="${escCli(f.ref)}" autocomplete="off"></div>
+      <p class="form-erro" id="feErro" hidden></p>
+      <div class="novo-endereco__acoes">
+        <button type="button" class="btn btn--contorno btn--sm" data-ficha-cancelar-end>Cancelar</button>
+        <button type="button" class="btn btn--primario btn--sm" data-ficha-salvar-end>${icone("check", "ic--sm")} ${e ? "Salvar mudanças" : "Salvar endereço"}</button>
+      </div>
+    </div>`;
+}
+
 async function abrirCliente(telefone) {
-  const c = Fomito.clientes.buscar(telefone);
+  let c = Fomito.clientes.buscar(telefone);
   if (!c) return;
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--lado";
   const conv = c.convenio;
-  const desenhar = (historico) => {
+  let historico = null;
+  /* Endereço aberto para mexer: null = nenhum; { id: null } = novo; { id: 3 } = editando o 3 */
+  let endForm = null;
+  const desenhar = () => {
+    const rolagem = camada.querySelector(".folha")?.scrollTop || 0;
+    const focado = camada.contains(document.activeElement) ? document.activeElement.id : ""; // o histórico pode chegar com alguém digitando
+    const blocoEnderecos = `
+      <div class="ficha-bloco" id="fichaEnderecos">
+        <div class="entre"><span class="rotulo">Endereços salvos (${c.enderecos.length})</span>
+          ${endForm ? "" : `<button class="btn btn--secundario btn--sm" data-ficha-novo-end>${icone("mais", "ic--sm")} Novo endereço</button>`}</div>
+        ${c.enderecos.map((e) => (endForm?.id === e.id ? formEnderecoFicha(e, endForm) : `
+          <div class="endereco-ficha">
+            <span class="opcao__icone">${icone("pin", "ic--sm")}</span>
+            <div class="pilha" style="gap:0;flex:1;min-width:0"><span class="forte">${escCli(e.apelido)}</span><span class="pequeno suave">${escCli(Fomito.clientes.textoEndereco(e))}${e.ref ? ` · Ref.: ${escCli(e.ref)}` : ""}</span></div>
+            ${endForm ? "" : `<span class="endereco-ficha__acoes">
+              <button class="btn btn--contorno btn--sm" data-ficha-editar-end="${e.id}">${icone("editar", "ic--sm")} Editar</button>
+              <button class="btn-icone btn-icone--sm btn-icone--perigo" data-ficha-remover-end="${e.id}" title="Remover este endereço" aria-label="Remover o endereço ${escCli(e.apelido)}">${icone("lixo", "ic--sm")}</button>
+            </span>`}
+          </div>`)).join("") || (endForm ? "" : `<p class="pequeno fraco">Nenhum endereço salvo. Toque em <b>Novo endereço</b> para cadastrar.</p>`)}
+        ${endForm && endForm.id === null ? formEnderecoFicha(null, endForm) : ""}
+      </div>`;
     camada.innerHTML = `
     <div class="folha folha--lado">
       <div class="folha__topo">
@@ -380,6 +429,8 @@ async function abrirCliente(telefone) {
         ${c.reativadoEm ? `<span class="pequeno fraco">Recebeu a mensagem de “sentimos sua falta” em ${new Date(c.reativadoEm).toLocaleDateString("pt-BR")}</span>` : ""}
       </div>
 
+      ${blocoEnderecos}
+
       <div class="ficha-bloco">
         <span class="rotulo">Convênio</span>
         ${conv?.ativo
@@ -397,23 +448,87 @@ async function abrirCliente(telefone) {
             </div>${p.status === "cancelado" && p.motivo ? `<span class="pequeno" style="color:var(--vermelho-escuro);margin:-4px 0 6px">Motivo: ${escCli(p.motivo)}</span>` : ""}`).join("") || `<p class="pequeno fraco">Nenhum pedido registrado.</p>`}
         </div>
       </div>
-
-      <div class="ficha-bloco">
-        <span class="rotulo">Endereços salvos (${c.enderecos.length})</span>
-        ${c.enderecos.map((e) => `
-          <div class="endereco-ficha">
-            <span class="opcao__icone">${icone("pin", "ic--sm")}</span>
-            <div class="pilha" style="gap:0"><span class="forte">${escCli(e.apelido)}</span><span class="pequeno suave">${escCli(Fomito.clientes.textoEndereco(e))}${e.ref ? ` · Ref.: ${escCli(e.ref)}` : ""}</span></div>
-          </div>`).join("") || `<p class="pequeno fraco">Nenhum endereço salvo.</p>`}
-      </div>
     </div>`;
+    const folha = camada.querySelector(".folha");
+    if (folha) folha.scrollTop = rolagem;
+    const campo = focado && camada.querySelector(`#${focado}`);
+    if (campo) { campo.focus({ preventScroll: true }); campo.setSelectionRange?.(campo.value.length, campo.value.length); }
   };
-  desenhar(null);
+  const erroEnd = (msg) => { const el = camada.querySelector("#feErro"); if (el) { el.textContent = msg; el.hidden = !msg; } };
+  const abrirForm = (dados) => {
+    endForm = dados;
+    desenhar();
+    const form = camada.querySelector("#fichaFormEnd");
+    form?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    camada.querySelector(dados.id === null ? "#feApelido" : "#feRua")?.focus({ preventScroll: true });
+  };
+  const salvarEnd = async () => {
+    const f = endForm;
+    const end = { apelido: f.apelido.trim() || "Casa", rua: f.rua.trim(), numero: f.numero.trim(), bairro: f.bairro.trim(), compl: f.compl.trim(), ref: f.ref.trim() };
+    if (!end.rua || !end.numero || !end.bairro) {
+      erroEnd(`Falta ${[!end.rua && "a rua", !end.numero && "o número", !end.bairro && "o bairro"].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " e $1")}. Preencha para salvar.`);
+      return camada.querySelector(!end.rua ? "#feRua" : !end.numero ? "#feNumero" : "#feBairro")?.focus();
+    }
+    const botao = camada.querySelector("[data-ficha-salvar-end]");
+    if (botao) botao.disabled = true;
+    try {
+      const r = f.id === null
+        ? await Fomito.clientes.adicionarEndereco(c.telefone, end)
+        : await Fomito.clientes.editarEndereco(c.telefone, f.id, end);
+      c = { ...c, enderecos: r.enderecos };
+      endForm = null;
+      desenhar();
+      toast(f.id === null ? `Endereço “${end.apelido}” salvo no cadastro de ${primeiroNomeCli(c.nome)}` : `Endereço “${end.apelido}” atualizado`, "check");
+    } catch (err) {
+      erroEnd(err.message);
+      if (botao) botao.disabled = false;
+    }
+  };
+  const removerEnd = async (id) => {
+    const e = c.enderecos.find((x) => x.id === id);
+    if (!e) return;
+    const ok = await Fomito.confirmar(`Remover o endereço “${escCli(e.apelido)}”?`,
+      `${escCli(Fomito.clientes.textoEndereco(e))}<br><br>Ele sai do cadastro e do app do cliente. Os pedidos já feitos não mudam.`, "Remover endereço");
+    if (!ok) return;
+    try {
+      const r = await Fomito.acao("DELETE", `/clientes/${c.telefone}/enderecos/${id}`);
+      c = { ...c, enderecos: r.enderecos };
+      desenhar();
+      toast(`Endereço “${e.apelido}” removido`, "check");
+    } catch (err) { toast(err.message, "info"); }
+  };
+  desenhar();
   document.body.appendChild(camada);
   camada.addEventListener("click", (e) => {
-    if (e.target === camada || e.target.closest("[data-fechar]")) camada.remove();
+    if (e.target === camada || e.target.closest("[data-fechar]")) return camada.remove();
+    const alvo = (sel) => e.target.closest(sel);
+    if (alvo("[data-ficha-novo-end]")) return abrirForm({ id: null, ...END_FICHA_VAZIO, apelido: c.enderecos.length ? "" : "Casa" });
+    if (alvo("[data-ficha-editar-end]")) {
+      const end = c.enderecos.find((x) => x.id === Number(alvo("[data-ficha-editar-end]").dataset.fichaEditarEnd));
+      if (end) abrirForm({ ...END_FICHA_VAZIO, ...end, id: end.id });
+      return;
+    }
+    if (alvo("[data-ficha-remover-end]")) return removerEnd(Number(alvo("[data-ficha-remover-end]").dataset.fichaRemoverEnd));
+    if (alvo("[data-ficha-cancelar-end]")) { endForm = null; return desenhar(); }
+    if (alvo("[data-ficha-salvar-end]")) return salvarEnd();
+    if (alvo("[data-apelido-ficha]") && endForm) {
+      endForm.apelido = alvo("[data-apelido-ficha]").dataset.apelidoFicha;
+      camada.querySelector("#feApelido").value = endForm.apelido;
+      camada.querySelectorAll("[data-apelido-ficha]").forEach((b) => b.classList.toggle("ativo", b.dataset.apelidoFicha === endForm.apelido));
+    }
   });
-  try { desenhar(await Fomito.api("GET", `/clientes/${c.telefone}/historico`)); } catch { desenhar([]); }
+  camada.addEventListener("input", (e) => {
+    const campo = { feApelido: "apelido", feRua: "rua", feNumero: "numero", feBairro: "bairro", feCompl: "compl", feRef: "ref" }[e.target.id];
+    if (!campo || !endForm) return;
+    endForm[campo] = e.target.value;
+    erroEnd("");
+    if (campo === "apelido") camada.querySelectorAll("[data-apelido-ficha]").forEach((b) => b.classList.toggle("ativo", b.dataset.apelidoFicha === e.target.value.trim()));
+  });
+  camada.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && endForm && e.target.closest?.("#fichaFormEnd input")) { e.preventDefault(); salvarEnd(); }
+  });
+  try { historico = await Fomito.api("GET", `/clientes/${c.telefone}/historico`); } catch { historico = []; }
+  desenhar();
 }
 
 /* ---------- Cliques e digitação ---------- */

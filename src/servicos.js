@@ -334,7 +334,7 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '') {
     const m = await pagamentoDoTurno(c, caixa, id);
     if (!m) falhar(404, 'Esse movimento não está no caixa aberto.');
     if (m.forma === 'convenio' || novo.forma === 'convenio' || m.tipo === 'convenio') falhar(400, 'Pagamentos de convênio não são corrigidos aqui. Utilize a página Convênios.');
-    if (m.desfeita) falhar(409, 'Essa venda rápida foi desfeita.');
+    if (m.desfeita) falhar(409, m.tipo === 'rapida' ? 'Essa venda rápida foi desfeita.' : 'Este pagamento foi estornado porque o pedido foi cancelado.');
     const antes = Object.fromEntries(CAMPOS.map((k) => [k, m[k] ?? null]));
     const depois = { ...antes };
     if (novo.valor !== undefined) depois.valor = numero(novo.valor);
@@ -548,7 +548,7 @@ async function fecharUmCaixa({ caixa: id, contado, credito, debito, obs, cedulas
  * Cria um pedido. O preço sai do cardápio do servidor, nunca do navegador.
  * equipe = true quando foi lançado pelo painel (por telefone ou balcão).
  */
-async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente = null } = {}) {
+async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente = null, por = '', perfil = '' } = {}) {
   const { cardapio } = loja.obter();
   /* Cardápio do cliente (ajuste 66): entrega e retirada só com o cliente identificado (sessão de 30 min).
      Nome, celular e endereço saem da CONTA dele no servidor, não do que o navegador mandou. */
@@ -624,12 +624,56 @@ async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente 
     Object.assign(dados, { cliente: texto(corpo.cliente, 80) || 'Retirada', pag: null, ...(tel ? { telefone: formatarTelefone(tel) } : {}) });
   }
 
-  const { rows } = await db.query(
+  /* "Já foi pago" no Lançar pedido (02/12): o cliente pagou antes (ex.: Pix por telefone).
+     O pagamento entra no caixa agora e o motoboy (ou a retirada) não cobra nada. Convênio não paga antes. */
+  const antes = peloPainel && dados.pag !== 'convenio' && corpo.pagoAntes ? corpo.pagoAntes : null;
+  let pagamentoAntes = null;
+  let ajusteAntes = null;
+  if (antes) {
+    ajusteAntes = conferirAjuste(total, antes.ajuste, por, perfil); // outro valor: só o administrador (lote 2)
+    pagamentoAntes = conferirPagamento({ forma: antes.forma, valor: ajusteAntes ? ajusteAntes.cobrado : total, recebido: antes.recebido, caixa: antes.caixa });
+    Object.assign(dados, camposPago(pagamentoAntes, ajusteAntes, por));
+  }
+  const inserir = (c) => c.query(
     `INSERT INTO pedidos (modo, status, telefone, dispositivo, dados, total) VALUES ($1, 'novo', $2, $3, $4, $5) RETURNING *`,
     [modo, soDigitos(dados.telefone) || null, dispositivo, dados, total]);
-  const pedido = pedidoDaLinha(rows[0]);
+  const pedido = !antes
+    ? pedidoDaLinha((await inserir(db)).rows[0])
+    : await db.tx(async (c) => {
+      const caixa = await exigirCaixa(c, { doDia: true });
+      const p = pedidoDaLinha((await inserir(c)).rows[0]);
+      return registrarPagoAntes(c, caixa, p, pagamentoAntes, ajusteAntes, por);
+    });
   whatsapp.avisar(pedido, 'recebido'); // entrega, retirada e balcão com celular (sem celular, não envia)
   return pedido;
+}
+
+/* ---------- Pedido pago antes da entrega ou da retirada ----------
+   Dois caminhos feitos em paralelo em 02/12 e juntados aqui (junção com a main d29f3b4):
+     • Qualidade: botão "Pagamento" do cartão → pagarPedido (campos pagoAntecipado, pagoEm, pagoPor e pagamentoMov);
+     • Miguel: "Já foi pago" no Lançar pedido (criarPedido com corpo.pagoAntes) e "cliente já pagou" (campo pagoAntes).
+   Os dois gravam os MESMOS campos, com os dois nomes, para todas as telas e para os pedidos já pagos em produção
+   (que só têm pagoAntes). O pagamento entra no caixa na hora, por registrar() (turno marcado: só no caixa novo),
+   e o id do lançamento fica em pagamentoMov: o cancelamento estorna exatamente esse lançamento (cancelarPedido). */
+const jaPago = (p) => !!(p.pagoAntecipado || p.pagoAntes);
+const camposPago = (pagamento, ajusteValor, por) => {
+  const em = Date.now();
+  return {
+    pagoCom: pagamento.forma, recebido: pagamento.recebido ?? null, trocoDado: pagamento.troco ?? null,
+    pagoEm: em, pagoPor: por, pagoAntecipado: true, pagoAntes: { em, por }, ...(ajusteValor ? { ajusteValor } : {}),
+  };
+};
+/* No caixa: quem recebeu foi a loja, não o motoboy ("antecipado" tira da bolsa do motoboy nos dias antigos, contas-caixa.js) */
+const movimentoPago = (p, pagamento, ajusteValor, por) => ({
+  tipo: p.modo === 'entrega' ? 'entrega' : 'balcao', antecipado: true, pedido: p.num,
+  ref: `${p.modo === 'entrega' ? 'Entrega' : 'Retirada'} #${p.num} · ${String(p.cliente || '').replace(/^Balcão · /, '')} · pagamento antecipado`,
+  ...pagamento, ...ajusteDoMovimento(ajusteValor), por,
+});
+/** Lança o pagamento antecipado no caixa (na transação que já travou o caixa e o pedido) e guarda o id dele no pedido */
+async function registrarPagoAntes(c, caixa, p, pagamento, ajusteValor, por) {
+  const m = await registrar(c, caixa, movimentoPago(p, pagamento, ajusteValor, por));
+  await c.query("UPDATE pedidos SET dados = dados || jsonb_build_object('pagamentoMov', $2::text) WHERE num = $1", [p.num, m.id]);
+  return { ...p, pagamentoMov: m.id };
 }
 
 /** Muda o pedido dentro de uma transação, com ele travado. */
@@ -662,7 +706,7 @@ const NOME_AJUSTE = { desconto: 'desconto', acrescimo: 'acréscimo' };
 /** Pedido ainda aberto para mudar o valor ou receber: nem pago, nem concluído, nem cancelado */
 function exigirEmAberto(p, acao) {
   if (p.status === 'cancelado') falhar(409, `O pedido #${p.num} foi cancelado.`);
-  if (p.status === 'concluido' || p.pagoCom) falhar(409, `O pagamento do pedido #${p.num} já foi registrado. Não é possível ${acao}.`);
+  if (p.status === 'concluido' || p.pagoCom || jaPago(p)) falhar(409, `O pagamento do pedido #${p.num} já foi registrado. Não é possível ${acao}.`);
 }
 
 /** Administrador: desconto ou acréscimo no pedido. corpo: { tipo: 'desconto' | 'acrescimo', modo: 'valor' | 'percentual', valor, motivo } ou { remover: true } */
@@ -696,26 +740,23 @@ async function ajustarPedido(num, { tipo, modo, valor, motivo, remover } = {}, p
   }));
 }
 
-/** Administrador ou atendente: registra o pagamento antes do fim (o cliente pagou no balcão, no Pix...). */
-async function pagarPedido(num, { forma, recebido, caixa: noCaixa } = {}, por) {
+/**
+ * Administrador ou atendente: registra o pagamento antes do fim (o cliente pagou no balcão, no Pix...).
+ * ajuste (opcional, "cobrar outro valor" da janela de pagamento): só o administrador (lote 2).
+ * Sem ele, vale o desconto ou acréscimo do pedido (botão "Pagamento").
+ */
+async function pagarPedido(num, { forma, recebido, ajuste, caixa: noCaixa } = {}, por, perfil = '') {
   return db.tx(async (c) => {
     const caixa = await exigirCaixa(c); // caixa primeiro, depois o pedido (mesma ordem de sempre)
     let pagamento, ajusteValor;
     const p = await alterarPedido(c, num, async (atual) => {
       exigirEmAberto(atual, 'registrar outro pagamento');
       if (atual.pag === 'convenio') falhar(400, 'Pedidos de convênio são pagos no fechamento do convênio, não no pedido.');
-      ajusteValor = ajusteDoPedido(atual);
-      pagamento = conferirPagamento({ forma, valor: aCobrar(atual), recebido, caixa: noCaixa });
-      return { pagoCom: pagamento.forma, recebido: pagamento.recebido ?? null, trocoDado: pagamento.troco ?? null, pagoEm: Date.now(), pagoPor: por, pagoAntecipado: true, ...(ajusteValor ? { ajusteValor } : {}) };
+      ajusteValor = conferirAjuste(atual.total, ajuste, por, perfil) || ajusteDoPedido(atual);
+      pagamento = conferirPagamento({ forma, valor: ajusteValor ? ajusteValor.cobrado : atual.total, recebido, caixa: noCaixa });
+      return camposPago(pagamento, ajusteValor, por);
     });
-    const entrega = p.modo === 'entrega';
-    const mov = await registrar(c, caixa, {
-      tipo: entrega ? 'entrega' : 'balcao', pedido: p.num,
-      ref: `${entrega ? 'Entrega' : 'Retirada'} #${p.num} · ${String(p.cliente || '').replace(/^Balcão · /, '')} · pagamento antecipado`,
-      ...pagamento, ...ajusteDoMovimento(ajusteValor), por,
-    });
-    await c.query("UPDATE pedidos SET dados = dados || jsonb_build_object('pagamentoMov', $2::text) WHERE num = $1", [p.num, mov.id]);
-    return { ...p, pagamentoMov: mov.id };
+    return registrarPagoAntes(c, caixa, p, pagamento, ajusteValor, por);
   });
 }
 
@@ -742,8 +783,8 @@ async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, de 
       }
       if (atual.status === 'preparo') return { status: 'pronto', prontoEm: Date.now() };
       if (atual.status === 'pronto' && atual.modo === 'local') {
-        /* Já pago antes (botão "Pagamento"): o cliente só retira, nada é cobrado de novo */
-        if (atual.pagoAntecipado) return { status: 'concluido', entregueEm: Date.now(), retiradoPor: por };
+        /* Já pago antes (botão "Pagamento" ou "Já foi pago"): o cliente só retira, nada é cobrado de novo */
+        if (jaPago(atual)) return { status: 'concluido', entregueEm: Date.now(), retiradoPor: por };
         /* Desconto ou valor a mais (item 20): não vale no convênio, que não cobra na hora */
         ajusteValor = atual.pag === 'convenio' ? null : (conferirAjuste(atual.total, ajuste, por, perfil) || ajusteDoPedido(atual)); // sem outro valor na hora, vale o desconto ou acréscimo do pedido
         const cobrar = ajusteValor ? ajusteValor.cobrado : atual.total;
@@ -765,6 +806,57 @@ async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, de 
   return pedido;
 }
 
+/**
+ * Painel: editar um pedido que ainda está em NOVOS (Miguel, 02/12). Ex.: o cliente ligou para trocar
+ * o lanche ou pôr mais um refrigerante. Só antes de aceitar: depois do aceite a notinha já saiu para a cozinha.
+ * Troca a lista de itens (preço do cardápio de agora) e, na entrega/retirada paga na hora, a forma de pagamento e o troco.
+ * O cliente, o endereço e a taxa de entrega ficam como estavam. Guarda quem editou e como estava antes.
+ */
+const moedaTexto = (v) => `R$ ${Number(v).toFixed(2).replace('.', ',')}`;
+async function editarPedido(num, corpo = {}, por = '') {
+  const { cardapio } = loja.obter();
+  return db.tx(async (c) => {
+    let mudou = null;
+    const p = await alterarPedido(c, num, async (atual) => {
+      if (atual.status !== 'novo') falhar(409, `O pedido #${atual.num} já foi iniciado e não pode mais ser editado. A tela será atualizada.`);
+      /* Já pago antes (02/12): o valor já entrou no caixa; mudar o total deixaria o caixa errado */
+      if (jaPago(atual)) falhar(409, `O pedido #${atual.num} já foi pago. Para mudar os itens, cancele o pedido (o pagamento é estornado no caixa) e lance novamente.`);
+      /* O que o cliente já tinha pedido pode continuar no pedido, mesmo que tenha esgotado depois */
+      const jaTinha = (atual.itens || []).map((i) => Number(i[0]));
+      const itens = montarItens(cardapio, (corpo.itens || []).map((i) => (Array.isArray(i) ? { id: i[0], qtd: i[1], extras: i[2], obs: i[3], sem: i[4], escolha: i[5], tam: i[6] } : i)), { aceitarEsgotados: jaTinha });
+      const taxa = atual.modo === 'entrega' ? Number(atual.taxa ?? cardapio.lanchonete.taxaEntrega) || 0 : 0;
+      const total = arred(somaItens(itens) + taxa);
+      const mudancas = { itens: itens.map((i) => [i.id, i.qtd, i.extras, i.obs, i.preco, i.nome, ...(i.sem ? [i.sem] : [])]) };
+      /* Desconto ou acréscimo do pedido (botão "Pagamento", junção com a main): em %, acompanha o novo total;
+         o desconto precisa continuar menor que o pedido. O troco é conferido com o valor a cobrar. */
+      let ajustePedido = atual.ajustePedido || null;
+      if (ajustePedido?.percentual) {
+        ajustePedido = { ...ajustePedido, valor: arred((total * ajustePedido.percentual) / 100) };
+        mudancas.ajustePedido = ajustePedido;
+      }
+      if (ajustePedido?.tipo === 'desconto' && ajustePedido.valor > total - 0.01) falhar(409, `O desconto do pedido #${atual.num} (${moedaTexto(ajustePedido.valor)}) ficaria maior que o novo total. Remova ou altere o desconto antes de editar.`);
+      const cobrar = arred(total + difAjuste(ajustePedido));
+      /* Pagamento: só quando o pedido já tem uma forma (entrega e retirada do cardápio). Balcão da loja paga na retirada. */
+      if (atual.pag === 'convenio') {
+        /* Convênio: o pedido já conta no "em aberto"; confere só a diferença com o limite */
+        if (total > atual.total) await conferirConvenio(c, atual.telefone, arred(total - atual.total), null);
+      } else if (atual.pag) {
+        const formas = cardapio.formasPagamento.filter((f) => f.ativa !== false).map((f) => f.id);
+        const pag = corpo.pag === undefined ? atual.pag : corpo.pag;
+        if (!formas.includes(pag) && pag !== atual.pag) falhar(400, 'Escolha a forma de pagamento.');
+        const troco = pag === 'dinheiro' ? (corpo.troco === undefined ? atual.troco : (corpo.troco ? numero(corpo.troco) : null)) : null;
+        if (troco != null && !(troco >= cobrar)) falhar(400, `O troco é para ${moedaTexto(troco)}, mas o pedido agora custa ${moedaTexto(cobrar)}. Altere o valor do troco ou deixe o campo vazio.`);
+        Object.assign(mudancas, { pag, troco: troco ?? null });
+      }
+      const antes = { em: Date.now(), por, itens: atual.itens, total: atual.total, ...(atual.pag ? { pag: atual.pag, troco: atual.troco ?? null } : {}) };
+      mudou = { total };
+      return { ...mudancas, editadoEm: antes.em, editadoPor: por, edicoes: [...(atual.edicoes || []), antes].slice(-5) };
+    });
+    await c.query('UPDATE pedidos SET total = $2 WHERE num = $1', [p.num, mudou.total]);
+    return { ...p, total: mudou.total };
+  });
+}
+
 /** Mensagem do WhatsApp para quem pediu pela mesa (QR Code) e deixou o celular. O garçom não avisa ninguém. */
 function avisarMesa(comanda, rodada, tipo, total) {
   if (rodada?.por !== 'qr' || !rodada.telefone) return;
@@ -784,9 +876,12 @@ async function cancelarPedido(num, por, motivo) {
     let estornar = null;
     const p = await alterarPedido(c, num, async (atual) => {
       if (['concluido', 'cancelado'].includes(atual.status)) falhar(409, 'Este pedido já foi finalizado.');
-      if (atual.pagoAntecipado) {
-        /* Só o pagamento do turno aberto (turno marcado: remontado do caixa novo) */
-        estornar = caixa ? await pagamentoDoTurno(c, caixa, atual.pagamentoMov) : null;
+      if (jaPago(atual)) {
+        /* Só o pagamento do turno aberto (turno marcado: remontado do caixa novo), pelo id guardado no pedido.
+           Pedido pago em produção antes da junção (caminho do Miguel: só pagoAntes, sem pagamentoMov):
+           procura no JSON do turno antigo, como ele fazia. */
+        if (caixa && atual.pagamentoMov) estornar = await pagamentoDoTurno(c, caixa, atual.pagamentoMov);
+        else if (caixa && usaJson(caixa)) estornar = caixa.dados.movimentos.find((m) => m.antecipado && m.pedido === atual.num && !m.desfeita) || null;
         if (estornar?.desfeita) estornar = null;
         if (!estornar) falhar(409, `O pagamento do pedido #${atual.num} foi registrado em um caixa já fechado. Estorne o pagamento pelo caixa antes de cancelar.`);
       }
@@ -795,6 +890,8 @@ async function cancelarPedido(num, por, motivo) {
       return {
         status: 'cancelado', canceladoEm: Date.now(), canceladoPor: por, motivoCancelamento: porque, statusAntes: atual.status, ...(devolvido ? { estoque: devolvido } : {}),
         ...(estornar ? { estorno: { em: Date.now(), por, valor: estornar.valor, forma: estornar.forma } } : {}),
+        /* Telas do Miguel: "devolva o valor ao cliente" e "o pagamento já saiu do caixa" */
+        ...(estornar ? { pagoAntes: { ...(atual.pagoAntes || { em: atual.pagoEm, por: atual.pagoPor }), devolver: true, saiuDoCaixa: true } } : {}),
       };
     });
     if (estornar) {
@@ -840,8 +937,8 @@ async function concluirEntrega(num, { forma, recebido, ajuste, caixa: noCaixa },
          O administrador pode finalizar por ele: o dinheiro vai para a bolsa de quem levou. */
       if (atual.status !== 'rota') falhar(409, `O pedido #${atual.num} ainda não saiu para entrega.`);
       if (perfil === 'motoboy' && atual.motoboy && atual.motoboy !== por) falhar(403, `O pedido #${atual.num} está com ${atual.motoboy}.`);
-      /* Já pago antes (botão "Pagamento"): o motoboy só confirma a entrega, nada é cobrado nem entra na bolsa dele */
-      if (atual.pagoAntecipado) {
+      /* Já pago antes (botão "Pagamento" ou "Já foi pago"): o motoboy só confirma a entrega, nada é cobrado nem entra na bolsa dele */
+      if (jaPago(atual)) {
         pagamento = null;
         return { status: 'concluido', entregueEm: Date.now(), motoboy: atual.motoboy || por, ...(atual.motoboy && atual.motoboy !== por ? { finalizadoPor: por } : {}) };
       }
@@ -1413,6 +1510,21 @@ async function salvarCliente({ telefone, nome, endereco, enderecoId, cpf }, disp
   });
 }
 
+/* Remove um endereço salvo (menu Clientes › ficha, admin e atendente). Os pedidos já feitos guardam
+   o endereço deles, então não mudam; o endereço só some do cadastro e do app do cliente. */
+async function removerEnderecoCliente(telefone, enderecoId) {
+  const tel = soDigitos(telefone);
+  return db.tx(async (c) => {
+    const { rows } = await c.query('SELECT nome, enderecos FROM clientes WHERE telefone = $1 FOR UPDATE', [tel]);
+    if (!rows[0]) falhar(404, 'Cliente não encontrado.');
+    const lista = rows[0].enderecos || [];
+    const resto = lista.filter((e) => e.id !== Number(enderecoId));
+    if (resto.length === lista.length) falhar(404, 'Esse endereço não está mais no cadastro.');
+    await c.query('UPDATE clientes SET enderecos = $2 WHERE telefone = $1', [tel, JSON.stringify(resto)]);
+    return { telefone: tel, nome: rows[0].nome, enderecos: resto.map(limparEndereco) };
+  });
+}
+
 /* ---------- Novo cliente pelo painel (menu Clientes, admin e atendente) ----------
    A loja cria a mesma conta do cardápio: celular + senha (criptografada, bcrypt). CPF e endereço são
    opcionais. Com o WhatsApp da loja conectado, o cliente recebe na hora a senha e como entrar no app;
@@ -1697,7 +1809,7 @@ module.exports = {
   definirConvenio, listarConvenios, extratoConvenio, receberConvenio, enviarExtratoConvenio, estornarConvenio, enviarComprovanteConvenio, textoComprovanteConvenio,
   mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe,
   abrirCaixas, fecharUmCaixa, juntarCaixa, vendaRapida, desfazerVendaRapida, corrigirMovimento, redividirComanda,
-  criarPedido, avancarPedido, ajustarPedido, pagarPedido, aCobrar, cancelarPedido, sairParaEntrega, concluirEntrega,
+  criarPedido, editarPedido, avancarPedido, ajustarPedido, pagarPedido, aCobrar, cancelarPedido, sairParaEntrega, concluirEntrega,
   lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
-  buscarCliente, salvarCliente, criarClientePelaLoja, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, definirSenhaComCodigo,
+  buscarCliente, salvarCliente, removerEnderecoCliente, criarClientePelaLoja, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, definirSenhaComCodigo,
 };

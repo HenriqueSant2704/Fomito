@@ -785,3 +785,110 @@ Atualize a página (F5). Use um dia aberto, com uma gaveta aberta, um cofre, uma
 - O plano grátis do Render "dorme" sem acesso. Para a loja em produção, é preciso um plano pago.
 - As credenciais do Neon passaram por uma conversa: **trocar a senha do banco e o `JWT_SECRET`** antes da produção.
 - A senha mínima da equipe é de 4 caracteres, inclusive para o admin, e a conta da equipe não trava após várias tentativas erradas. Isso entra num próximo lote.
+
+---
+
+## Junção com a produção (main d29f3b4, mudanças do Miguel de 02/12) ✅ (local, branch `junta-main`, aguardando testes com banco e conferência no navegador)
+
+A `main` (produção, commit `d29f3b4`) recebeu 15 commits do Miguel em 02/12 que não estavam na `qualidade`. Eles foram juntados na branch `junta-main` (criada da `qualidade` em `df14c6d`) com `git merge origin/main`. Regra seguida: **manter as duas intenções inteiras** (as funcionalidades do Miguel e as correções, os textos e a contabilidade nova da Qualidade), sem escolher um lado inteiro sem entender o outro.
+
+### O que veio de produção
+
+- **Pedidos:** o quadro rola para o lado (setas, arrastar com o mouse ou Shift + roda) e as colunas encolhem um pouco para sempre aparecer um pedaço de Concluídos; coluna nova **"Aguardando pagamento"** (mesa servida com a conta aberta); "Fechar conta" já abre a janela de fechar a conta.
+- **Editar pedido** em Novos: a mesma janela do Lançar pedido, já com os itens do cliente (`POST /pedidos/:num/editar`, `editarPedido`). O cartão e o detalhe mostram quem editou e como era antes.
+- **Adicionais com quantidade:** − / + em cada adicional ("2x Ovo") no cardápio do cliente e no Personalizar (painel, mesa e garçom); aparece no pedido, na comanda, na notinha e em Meus pedidos. O servidor confere até 10 de cada (`montarItem`).
+- **Pedido já pago antes da entrega ou da retirada:** botão **"Já foi pago"** no Lançar pedido; motoboy, retirada, notinha e app do cliente mostram que não precisa cobrar; **cancelar pedido pago tira o pagamento do caixa**.
+- **Clientes (ficha):** editar, somar e remover endereços (`DELETE /clientes/:telefone/enderecos/:id`, `removerEnderecoCliente`).
+- **Testes novos:** `test/editar-pedido.test.js` e `test/pago-antes.test.js`.
+
+### Ponto crítico: "pago antes" × contabilidade nova
+
+**O que se encontrou:** a Qualidade e o Miguel fizeram, no mesmo dia, duas versões do mesmo recurso, com nomes diferentes e a **mesma rota** `POST /pedidos/:num/pagar`:
+
+| | Qualidade (lote 2b) | Miguel (produção) |
+|---|---|---|
+| Servidor | `pagarPedido` | `pagarPedidoAntes` e `criarPedido` com `pagoAntes` |
+| Campos no pedido | `pagoAntecipado`, `pagoEm`, `pagoPor`, `pagamentoMov` | `pagoAntes: { em, por }` |
+| Tela | botão "Pagamento" do cartão (desconto, acréscimo e registrar pagamento) | botão de dinheiro no cartão, "Marcar como pago" no detalhe e "Já foi pago" no Lançar pedido |
+| Cancelamento | estorna o lançamento pelo id (`pagamentoMov`), também no turno da contabilidade nova | procurava o pagamento em `caixas.dados.movimentos` |
+
+**O problema do caminho do Miguel no turno novo:** no turno com `dados.contabilidade = 'nova'` o JSON do turno não guarda mais os pagamentos. Lá, `cancelarPedido` do Miguel lia `caixa.dados.movimentos.find(...)` de uma lista que não existe: o cancelamento de um pedido pago **daria erro** (e, se não desse, o pagamento ficaria no caixa novo). Além disso ele cancelava o espelho como "correção", e não como "estorno".
+
+**Como ficou (um caminho só, em `src/servicos.js`):**
+
+- `jaPago(p)` = `pagoAntecipado` **ou** `pagoAntes`. Vale em `avancarPedido` (retirada só confirma), `concluirEntrega` (motoboy só confirma), `editarPedido` (pedido pago não edita), `exigirEmAberto` (não paga duas vezes nem muda desconto depois de pago) e `cancelarPedido`.
+- `camposPago` grava **os dois nomes** no pedido (`pagoAntecipado`, `pagoEm`, `pagoPor` e `pagoAntes: { em, por }`), além de `pagoCom`, `recebido`, `trocoDado` e `ajusteValor`. Assim todas as telas, das duas origens, funcionam.
+- `movimentoPago` monta o pagamento do caixa: tipo `entrega` ou `balcao`, **`antecipado: true`** (quem recebeu foi a loja, não o motoboy), referência "Entrega #N · Cliente · pagamento antecipado".
+- `registrarPagoAntes` lança o pagamento com `registrar()` (que chama `ponte.espelhar`: no turno marcado, só no caixa novo, em `caixa_movimentos`, no caixa escolhido ou no padrão de quem recebeu) e guarda o id do lançamento em `pagamentoMov`.
+- **"Já foi pago" no Lançar pedido:** `criarPedido` com `corpo.pagoAntes` → `registrarPagoAntes`, na mesma transação que grava o pedido.
+- **Pagar um pedido em andamento:** `pagarPedido` (rota `/pedidos/:num/pagar`, administrador e atendente). Aceita também o "cobrar outro valor" da janela do Miguel (`ajuste`), mas **só do administrador** (`conferirAjuste` com o perfil, regra do lote 2); sem ele, vale o desconto ou acréscimo do pedido. `pagarPedidoAntes` deixou de existir (era o mesmo que `pagarPedido`).
+- **Cancelar pedido pago:** `cancelarPedido` acha o pagamento pelo `pagamentoMov` com `pagamentoDoTurno` (turno marcado: `pagamentos.porRef`, do caixa novo; turno antigo: o item do JSON) e estorna com `ponte.cancelarEspelho(..., { tipo: 'estorno' })`. O lançamento fica cancelado, não apagado, e o adaptador da fase C o devolve como `desfeita.estorno`. O pedido guarda `estorno` (Qualidade) e `pagoAntes.devolver` / `pagoAntes.saiuDoCaixa` (telas do Miguel).
+- **Pedidos já pagos em produção** (só `pagoAntes`, sem `pagamentoMov`): se forem cancelados com o mesmo turno antigo ainda aberto, o pagamento é procurado no JSON desse turno, como o Miguel fazia, e estornado do mesmo jeito.
+- **Sem lançamento em dobro:** o pagamento entra uma vez (no "Já foi pago" ou no "Pagamento"); entrega e retirada de pedido pago não chamam `registrar`; um segundo pagamento é recusado ("já foi registrado").
+- **`antecipado` no caixa novo:** `ponte.espelhar` passou a guardar `detalhes.antecipado` e o adaptador (`src/caixa/pagamentos.js`) a devolvê-lo. Sem isso, o teste de equivalência da fase C (JSON × caixa novo) acusaria diferença e o resumo de dias antigos mandaria o pagamento para a "bolsa" de quem recebeu.
+- **Telas:** `Fomito.pedidos.pagoAntes(p)` vale para os dois nomes, e `Fomito.pedidos.completar` preenche o nome que faltar (pedidos antigos de um lado ou de outro).
+
+### Conflitos e como foram resolvidos
+
+| Arquivo | Trechos | Decisão |
+|---|---|---|
+| `src/servicos.js` | 4 | Caminho único do pago antes (acima). `corrigirMovimento`: texto da Qualidade + mensagem do Miguel para pagamento estornado. `concluirEntrega`: `jaPago`. Exportações das duas listas (`editarPedido`, `ajustarPedido`, `pagarPedido`, `aCobrar`, `pagamentosDoDia`). |
+| `src/rotas.js` | 1 | Uma rota `/pedidos/:num/pagar` → `pagarPedido` com o perfil; `/ajuste` (Qualidade) e `/editar` (Miguel); `avancarPedido` com o perfil. `POST /pedidos` passa também o perfil (para o "outro valor" do "Já foi pago"). |
+| `src/regras.js` | 2 | Lógica do Miguel (esgotado aceito ao editar, adicionais com quantidade) com os textos da Qualidade. |
+| `public/compartilhado/js/pedidos.js` | 1 | Exporta `editar` (Miguel) e `ajustar`, `pagar`, `aCobrar`, `difAjuste`, `pagoAntes` (Qualidade). `pagarAntes` saiu (igual a `pagar`). |
+| `public/compartilhado/js/alertas.js` | 1 | Cupom: uma marca só de "já pago" (a do Miguel, `*** JA PAGO - NAO COBRAR ***`, com a forma de pagamento e rótulo editável); troco calculado sobre o valor a cobrar (Qualidade). |
+| `public/painel/painel.js` | 8 | Fica o botão **"Pagamento"** da Qualidade no cartão; o botão de dinheiro do Miguel saiu (fazia o mesmo). Entraram a rolagem do quadro, a coluna Aguardando pagamento, o aviso "Editado" e o toast "Já estava pago". |
+| `public/painel/pedido.js` | 3 | Editar pedido inteiro (Miguel) com os textos da Qualidade. "Marcar como pago" do detalhe saiu (o botão "Pagamento" faz o mesmo); o bloco "Já pago" do detalhe (Miguel) ficou. Na janela de cancelar, um aviso só. |
+| `public/painel/painel.css` | 1 | Os dois blocos (Etapa 1 do caixa e quadro com 5 colunas). |
+| `public/motoboy/motoboy.js` | 4 | Visual "pago" do Miguel com o valor a cobrar da Qualidade; total do dia sem os pagos antes (Miguel); textos da Qualidade. Havia **duas** `confirmarEntregaPaga`: ficou a da Qualidade (botão "Confirmar entrega"). |
+| `public/cliente/cliente.js` | 4 | Adicionais com quantidade e textos de "já pago" do Miguel, com os títulos e o tom da Qualidade; troco e "valor pago" com o valor a cobrar (Qualidade). |
+
+### Arquivos que juntaram sozinhos (revisados)
+
+`base.css`, `compartilhado/js/comandas.js`, `contas-caixa.js`, `dados.js`, `personalizar.js`, `utils.js`, `garcom/garcom.js`, `painel/clientes.js` e `painel/comandas.js`. Achados:
+
+- **`contas-caixa.js`:** a linha do Miguel `if (m.desfeita) continue;` repetia a regra que a Qualidade já tem e passaria a esconder também recebimentos de convênio. Saiu; fica a regra da Qualidade (só vendas estornadas deixam de contar). A regra do Miguel de não mandar o pago antes para a bolsa do motoboy ficou.
+- **`garcom/garcom.js` (código já em produção):** o atalho "Fechar conta" do Aguardando pagamento fica dentro de `atualizarTudo()`, que roda a cada mudança nas comandas: a janela de fechar a conta **reabria sozinha**. Agora abre uma vez só.
+- **`painel/comandas.js`:** o quadro do painel passa a redesenhar também quando o pedido é pago ou ganha desconto em outro aparelho (antes só status, motoboy e edição).
+- Os outros juntaram certo (adicionais com quantidade, ficha do cliente e coluna Aguardando pagamento).
+
+### Ajustes de texto nos textos novos do Miguel (guia de linguagem)
+
+- Servidor: "já foi aceito: não dá mais para editar. A tela vai atualizar." → "já foi iniciado e não pode mais ser editado. A tela será atualizada."; "já foi pago: para mudar os itens, cancele (o pagamento sai do caixa) e lance de novo." → "já foi pago. Para mudar os itens, cancele o pedido (o pagamento é estornado no caixa) e lance novamente."; "o pedido agora dá X. Mude o valor do troco ou deixe vazio." → "o pedido agora custa X. Altere o valor do troco ou deixe o campo vazio."; "Esse pagamento foi desfeito (o pedido foi cancelado)." → "Este pagamento foi estornado porque o pedido foi cancelado.".
+- Editar pedido: "Tire, troque ou adicione itens. Ao salvar, o pedido continua em Novos, esperando você aceitar." → "Remova, troque ou adicione itens. Ao salvar, o pedido continua em Novos, aguardando o início do preparo."; "Você tirou todos os itens. Clique em Adicionar num produto para pôr outro." → "Todos os itens foram removidos. Clique em Adicionar em um produto para incluir outro."; dica do botão "antes de aceitar" → "antes de iniciar o preparo"; avisos "não dá mais para editar" e "lance de novo" no mesmo padrão do servidor.
+- Detalhe do pedido pago: "Já está no caixa." → "Valor já registrado no caixa."; "não paga de novo" → "não cobrar novamente"; "O pagamento já saiu do caixa." → "O pagamento foi estornado no caixa.". "Já foi pago" no Lançar pedido: "não paga de novo" → "não paga novamente".
+- Motoboy: "Já pago · não cobrar / Pago na loja (pix). É só entregar." → "Pagamento já recebido pela loja / Não cobrar na entrega · Pix"; "Você não cobrou nada." → "Nada foi cobrado na entrega."; "Seu dia" → "Resumo do dia"; "Toque numa" → "Toque em uma".
+- App do cliente: "Quer mais? Adicione" e "Turbine seu pedido" → "Deseja acrescentar algo?" e "Adicionais" (títulos da Qualidade); "Use o + para escolher quantos quer de cada" → "Use o botão + para escolher a quantidade de cada adicional."; "Você já tinha pago: a loja vai devolver o valor." → "O valor que você pagou será devolvido pela loja."; "Pedido cancelado: a loja devolve o valor que você pagou." → "Pedido cancelado. O valor que você pagou será devolvido pela loja."; "O entregador não vai cobrar nada." → "O entregador não fará nenhuma cobrança."; "Na retirada, você não paga de novo." → "Na retirada, não é necessário pagar novamente.".
+- Aguardando pagamento: "esperando o cliente pedir a conta" → "aguardando o cliente pedir a conta". Texto do topo de Pedidos: a frase da Qualidade com a parte nova do Miguel sobre a mesa.
+- Mantidos como o Miguel escreveu: "Já foi pago", "Lançar pedido já pago", "Lançar pedido pago" ("Lançar pedido" é o nome atual do botão), "Já estava pago", "Aguardando pagamento", "Fechar conta" e o aviso do garçom ao servir. "Retirada" no lugar de "Balcão" segue a decisão dele.
+
+### Testes
+
+- `node --check` sem erro em todos os JS alterados (front e servidor); nenhum marcador de conflito; `git diff --check` limpo.
+- `npm test` (sem banco): **39 testes, 13 passaram, 0 falharam, 26 pulados** (precisam do `fomito_teste`).
+- Checagem rápida sem banco: o servidor monta "2x Ovo + Bacon" com o preço certo, recusa produto esgotado e o aceita ao editar; o pagamento antecipado não vai para a bolsa do motoboy; o estornado não conta nas vendas.
+- **Testes do Miguel ajustados** ao comportamento juntado: `pago-antes.test.js` passou a usar `pagarPedido`, os pagamentos do caixa novo (`pagamentosAbertos`), o `de` no avanço do pedido e o administrador no "outro valor" (o atendente recebe 403). Confere também `pagamentoMov`, os dois nomes do "pago antes", `antecipado` no caixa novo, o lanche e a taxa lançados uma vez só e o estorno sem nada ativo no caixa novo. `editar-pedido.test.js` ganhou: pedido pago pelo botão "Pagamento" não edita; desconto em % acompanha o novo total; desconto em R$ maior que o novo total é recusado.
+- **Falta rodar a suíte completa com banco** (`node --env-file=.env --test --test-concurrency=1 test/*.test.js`), em especial `pago-antes`, `editar-pedido`, `pedido-dinheiro` e `fase-c-equivalencia` (o campo `antecipado` entra no teste P2).
+
+### Riscos e pontos para o dono decidir
+
+1. **Um botão para "cliente já pagou".** No cartão ficou o botão "Pagamento" (administrador e atendente), que já fazia o mesmo que o botão de dinheiro do Miguel, mais desconto e acréscimo. A equipe que usa a produção desde 02/12 vai notar a troca. Confirmar.
+2. **Cancelar pedido pago num caixa já fechado.** Na versão do Miguel o cancelamento passava e o pagamento ficava no caixa (só o aviso de devolver). Ficou a regra da Qualidade (decisão de 02/12): é recusado com "Estorne o pagamento pelo caixa antes de cancelar". Confirmar.
+3. **Pedidos pagos em produção antes da publicação** (só `pagoAntes`): o cancelamento acha o pagamento no JSON do turno antigo aberto. Esse caminho não tem teste automático (precisaria de um turno sem a marca com um pedido assim).
+4. **Editar pedido com desconto (regra nova da junção):** desconto em % é recalculado sobre o novo total; desconto em R$ maior que o novo total impede a edição até tirar ou mudar o desconto. Confirmar.
+5. **"Fechar conta" do Aguardando pagamento:** a correção da janela que reabria muda o comportamento que está em produção (para melhor). Avisar o Miguel.
+6. **Os testes do Miguel foram reescritos** para o caminho novo. Combinar com ele antes do merge na `main`.
+
+### Roteiro de conferência no navegador
+
+Atualize a página (F5) e abra um dia novo (turno com a contabilidade nova): abra a gaveta e tenha uma conta Pix ou maquininha.
+
+1. **"Já foi pago" com a contabilidade nova:** Lançar pedido › Entrega › escolha itens › **Já foi pago** › Pix › Lançar pedido pago. O cartão mostra a etiqueta "Pago" e "Pagamento recebido… Não cobrar novamente"; a notinha sai com "*** JA PAGO - NAO COBRAR ***". Em **Caixa › Movimentações** aparece a entrada "Entrega #N · … · pagamento antecipado" (e a taxa de entrega à parte) **uma vez só**, no caixa do Pix.
+2. **Motoboy:** saia com esse pedido; a tela mostra "Pagamento já recebido pela loja · Não cobrar na entrega"; "Confirmar entrega" conclui sem pedir pagamento. Em Movimentações **nada novo** entra; em Entregues, "Já estava pago" e o total do dia sem esse valor.
+3. **Retirada paga antes em dinheiro:** Lançar pedido › Retirada › Já foi pago › dinheiro, recebido R$ 50 (troco calculado). Inicie, marque pronto e "Confirmar retirada": conclui sem janela de pagamento; Movimentações com uma entrada só.
+4. **Cancelar pedido pago e conferir Movimentações:** lance outro pedido "Já foi pago" no Pix; abra e **Cancelar**: a janela avisa "Este pedido já foi pago (… no Pix). Ao cancelar, o pagamento será estornado no caixa…". Confirme. Em Movimentações o lançamento aparece **cancelado (estorno)**, não apagado, e o saldo do caixa do Pix volta. O detalhe do pedido diz "devolva R$ … ao cliente. O pagamento foi estornado no caixa." e Meus pedidos do cliente diz que a loja devolve o valor.
+5. **Botão "Pagamento" num pedido do cardápio:** como atendente, "Pagamento" vai direto para registrar; como administrador, aparecem desconto, acréscimo e registrar. Depois de pago, "Editar pedido" some do detalhe.
+6. **Adicionais com quantidade:** no cardápio do cliente e no Personalizar do Lançar pedido, use − / + num adicional (ex.: 2 ovos). O preço soma cada unidade; o pedido, a comanda, a notinha e Meus pedidos mostram "2x Ovo".
+7. **Editar pedido:** num pedido em Novos, detalhe › **Editar pedido**: troque e adicione itens e salve. O cartão mostra "Editado por … às …", o detalhe mostra como era antes e o total muda. Depois de **Iniciar**, o botão some. Com desconto de 10% no pedido, edite e confira que o desconto acompanha o novo total.
+8. **Coluna Aguardando pagamento:** no garçom, sirva um pedido da mesa: ele vai para "Aguardando pagamento" no quadro do painel. "Fechar conta" abre a mesa já na janela de fechar a conta; feche a janela, lance um item na mesa e confira que a janela **não** reabre sozinha. Fechada a conta, a mesa vai para Concluídos. Com tela estreita, o quadro rola para o lado pelas setas ou arrastando.
+9. **Endereços na ficha do cliente:** Clientes › ficha › Endereços: edite um, some um novo e remova outro. Confira no app do cliente que a lista mudou e que um pedido antigo continua com o endereço da época.

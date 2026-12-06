@@ -118,7 +118,7 @@ $("#paraServir").addEventListener("click", async (e) => {
   if (!Fomito.turno.conferir()) return;
   await comandas.statusRodada(mesa, i, "servido");
   atualizarTudo();
-  toast(`Pedido servido na mesa ${mesa}`, "check");
+  toast(`Pedido servido na mesa ${mesa}. Fica aguardando o pagamento até fechar a conta.`, "check");
 });
 
 $("#filtros").addEventListener("click", (e) => {
@@ -281,7 +281,7 @@ function renderComanda() {
     if (!servir || !Fomito.turno.conferir()) return;
     await comandas.statusRodada(m.numero, Number(servir.dataset.servir), "servido");
     atualizarTudo();
-    toast(`Pedido servido na mesa ${m.numero}`, "check");
+    toast(`Pedido servido na mesa ${m.numero}. Fica aguardando o pagamento até fechar a conta.`, "check");
   };
 }
 
@@ -723,6 +723,12 @@ function atualizarTudo() {
   renderFiltros();
   renderMesas();
   if (estado.mesaAtual) renderComanda();
+  /* Painel › Pedidos › Aguardando pagamento › "Fechar conta": já abre a janela de fechar a conta.
+     Uma vez só (junção com a main): atualizarTudo roda a cada mudança nas comandas e reabria a janela. */
+  if (estado.mesaAtual && paramsTela.get("conta") && mesas[estado.mesaAtual - 1]?.comanda && Fomito.turno.conferir()) {
+    paramsTela.delete("conta");
+    abrirFechamento(mesas[estado.mesaAtual - 1]);
+  }
 }
 
 $("#logo").innerHTML = Fomito.logo();

@@ -24,8 +24,7 @@ window.Fomito = window.Fomito || {};
   const precoItem = ([id, qtd, extras = [], , preco]) => {
     if (preco != null) return preco * qtd;
     const p = Fomito.produto(id);
-    const adicionais = Fomito.todosAdicionaisDo(p).filter((a) => extras.includes(a.id));
-    return (p.preco + adicionais.reduce((s, a) => s + a.preco, 0)) * qtd;
+    return (p.preco + Fomito.somaAdicionais(p, extras)) * qtd;
   };
   const total = (p) => p.total ?? p.itens.reduce((s, item) => s + precoItem(item), 0) + (p.modo === "entrega" ? Fomito.dados.lanchonete.taxaEntrega : 0);
   const qtdItens = (p) => p.itens.reduce((s, [, qtd]) => s + qtd, 0);
@@ -35,12 +34,16 @@ window.Fomito = window.Fomito || {};
   /* Desconto ou acréscimo dado pelo administrador (botão "Pagamento" do cartão): diferença e valor que o cliente paga */
   const difAjuste = (p) => (p.ajustePedido ? (p.ajustePedido.tipo === "acrescimo" ? 1 : -1) * p.ajustePedido.valor : 0);
   const aCobrar = (p) => Math.round((total(p) + difAjuste(p)) * 100) / 100;
-  /** Pago antes do fim (botão "Pagamento"): na entrega ou na retirada não se cobra de novo */
-  const pagoAntes = (p) => !!p.pagoAntecipado && p.status !== "cancelado";
+  /** Pago antes do fim (botão "Pagamento" ou "Já foi pago" do Lançar pedido): na entrega ou na retirada não se cobra de novo */
+  const pagoAntes = (p) => !!(p.pagoAntecipado || p.pagoAntes) && p.status !== "cancelado";
 
   /* Cada pedido sai com os campos calculados que as telas usam */
   const completar = (p) => {
     const c = { modo: "entrega", ...p, min: Math.max(0, Math.round((Date.now() - p.criadoEm) / 60000)), endereco: p.rua ? textoEndereco(p) : p.endereco || "", total: total({ modo: "entrega", ...p }) };
+    /* Pedido pago antes pelo caminho de produção de 02/12 (só "pagoAntes"): as telas leem também quem recebeu e quando */
+    if (c.pagoAntes && !c.pagoAntecipado) Object.assign(c, { pagoAntecipado: true, pagoPor: c.pagoAntes.por, pagoEm: c.pagoAntes.em });
+    /* ...e o contrário (pagos pelo botão "Pagamento" antes da junção): as telas do Miguel leem "pagoAntes" */
+    if (c.pagoAntecipado && !c.pagoAntes) c.pagoAntes = { em: c.pagoEm, por: c.pagoPor, ...(c.estorno ? { devolver: true, saiuDoCaixa: true } : {}) };
     c.aCobrar = aCobrar(c);
     return c;
   };
@@ -71,8 +74,11 @@ window.Fomito = window.Fomito || {};
 
   /** Administrador: { tipo: "desconto" | "acrescimo", modo: "valor" | "percentual", valor, motivo } ou { remover: true } */
   const ajustar = async (num, corpo) => completar(await Fomito.acao("POST", `/pedidos/${num}/ajuste`, corpo));
-  /** Administrador ou atendente: registra o pagamento antes do fim, { forma, recebido, caixa } */
+  /** Administrador ou atendente: registra o pagamento antes do fim (o cliente já pagou), { forma, recebido, ajuste, caixa } */
   const pagar = async (num, corpo) => completar(await Fomito.acao("POST", `/pedidos/${num}/pagar`, corpo));
+
+  /** Painel: troca os itens (e o pagamento) de um pedido que ainda está em Novos */
+  const editar = async (num, dados) => completar(await Fomito.acao("POST", `/pedidos/${num}/editar`, dados));
 
   /** Painel: cancela o pedido com o motivo (vai para o cliente no WhatsApp; fica registrado quem cancelou) */
   const cancelar = (num, motivo) => Fomito.acao("POST", `/pedidos/${num}/cancelar`, { motivo });
@@ -96,5 +102,5 @@ window.Fomito = window.Fomito || {};
   };
   const hora = (ts) => (ts ? new Date(ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "-");
 
-  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, avancar, ajustar, pagar, cancelar, sairParaEntrega, concluirEntrega, total, aCobrar, difAjuste, pagoAntes, precoItem, qtdItens, textoEndereco, STATUS, hora };
+  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, editar, avancar, ajustar, pagar, cancelar, sairParaEntrega, concluirEntrega, total, aCobrar, difAjuste, pagoAntes, precoItem, qtdItens, textoEndereco, STATUS, hora };
 })();

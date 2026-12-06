@@ -14,6 +14,7 @@
      • Mesa fechada por garçom → bolsa do GARÇOM, se ele trabalha com bolsa própria
                                  (pochete + maquininha). Sem bolsa, vai para o caixa.
      • Balcão, retirada, mesa fechada pelo atendente e convênio recebido → CAIXA
+     • Pedido pago antes (entrega ou retirada, "antecipado") → CAIXA de quem recebeu
        (gaveta do dinheiro + maquininha do balcão)
 
      • Venda rápida (bala, chiclete, refri, ajuste 75) → CAIXA, mas SEPARADA das vendas
@@ -39,7 +40,8 @@
 
   /** Para onde foi o pagamento: { tipo: "motoboy" | "garcom", nome } ou null (caixa) */
   function destino(caixa, m) {
-    if (m.tipo === "entrega") return { tipo: "motoboy", nome: m.por };
+    /* Entrega paga antes (na loja, ex.: Pix por telefone): quem recebeu foi a loja, não o motoboy */
+    if (m.tipo === "entrega" && !m.antecipado) return { tipo: "motoboy", nome: m.por };
     if (m.tipo === "comanda") {
       const g = (caixa.garcons || {})[m.por];
       if (g && m.hora >= (g.definidoEm || 0)) return { tipo: "garcom", nome: m.por };
