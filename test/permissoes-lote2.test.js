@@ -324,7 +324,9 @@ test('mapa de rotas: as rotas do server.js (fora da API) são só as conhecidas'
   const server = fs.readFileSync(path.join(__dirname, '..', 'src', 'server.js'), 'utf8');
   const achadas = [...server.matchAll(/^app\.(get|post|put|delete|all|use)\((\[[^\]]*\]|'[^']*')?/gm)].map((m) => `${m[1].toUpperCase()} ${m[2] || '(tudo)'}`);
   assert.deepEqual(achadas, [
-    'USE (tudo)', 'USE (tudo)', 'USE (tudo)', // express.json, cookieParser, cabeçalhos de segurança
+    'USE (tudo)', // cabeçalhos de segurança
+    "USE '/api'", // M5: escrita só com JSON e do próprio site (src/seguranca.js)
+    'USE (tudo)', 'USE (tudo)', // M6: corpo (100 kb; 12 MB nas rotas de fotos e comprovantes) e cookieParser
     "GET '/saude'", // saúde do serviço (Render): só { ok: true }
     "GET '/api/eventos'", // tempo real: avisa que algo mudou, sem dados (as telas pedem o /estado, que tem as guardas)
     "USE '/api'", "USE '/api'", // origem pública (link de avaliação) e o aviso às telas só das rotas que gravam (A2)

@@ -6,6 +6,8 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { zerar, pular } = require('./ajuda-banco');
 
+test.after(() => { if (!pular) return require('../src/db').pool.end(); });
+
 const conexao = (ip = '10.0.0.1') => {
   const escritos = [];
   const res = { codigo: 200, corpo: null, set() {}, flushHeaders() {}, write(s) { escritos.push(s); }, status(c) { this.codigo = c; return this; }, json(b) { this.corpo = b; } };
@@ -67,29 +69,34 @@ test('A2 · marcar e responder: "clientes" vale mais que "telas"; aviso desconhe
 });
 
 /* ---------- Servidor de teste, montado como o src/server.js ---------- */
-async function subir(db, { antes = [] } = {}) {
+async function subir(db) {
   const express = require('express');
   const cookieParser = require('cookie-parser');
   const { lerSessao, lerSessaoCliente } = require('../src/auth');
   const avisos = require('../src/avisos');
+  const seguranca = require('../src/seguranca');
   const contagem = { limpezas: 0 };
   const app = express();
   app.set('trust proxy', true); // os testes escolhem o IP pelo X-Forwarded-For
-  for (const passo of antes) app.use(...passo);
-  app.use(express.json({ limit: '12mb' }));
+  /* A mesma ordem do src/server.js: M5 antes de ler o corpo, M6, cookies, aviso às telas, sessão e rotas */
+  app.use('/api', seguranca.recusarDeFora);
+  app.use(seguranca.lerCorpo);
   app.use(cookieParser());
   app.use('/api', avisos.aoTerminar(() => { contagem.limpezas++; }));
   app.use('/api', lerSessao(db), lerSessaoCliente(db), require('../src/rotas'));
   app.use((err, req, res, next) => {
+    if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message });
     if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Arquivo muito grande.' });
-    res.status(err.status || 500).json({ error: err.message });
+    res.status(500).json({ error: err.message });
   });
   const sv = await new Promise((ok) => { const s = app.listen(0, () => ok(s)); });
   sv.keepAliveTimeout = 1;
   const base = `http://127.0.0.1:${sv.address().port}`;
   const chamar = async (metodo, url, { corpo, headers = {}, cookie } = {}) => {
     const h = { ...headers };
-    if (corpo !== undefined && !h['Content-Type']) h['Content-Type'] = 'application/json';
+    /* Como o api.js: toda escrita vai com Content-Type JSON, mesmo sem corpo. null tira o cabeçalho */
+    if (metodo !== 'GET' && h['Content-Type'] === undefined) h['Content-Type'] = 'application/json';
+    if (h['Content-Type'] === null) delete h['Content-Type'];
     if (cookie) h.Cookie = cookie;
     const r = await fetch(base + url, { method: metodo, headers: h, body: corpo === undefined ? undefined : (typeof corpo === 'string' ? corpo : JSON.stringify(corpo)) });
     const txt = await r.text();
@@ -97,7 +104,7 @@ async function subir(db, { antes = [] } = {}) {
     return { status: r.status, json, setCookie: r.headers.get('set-cookie') };
   };
   const fechar = () => new Promise((ok) => sv.close(ok));
-  return { chamar, contagem, fechar, base };
+  return { chamar, contagem, fechar, base, host: base.replace("http://", "") };
 }
 const cookieDe = (sc) => (sc || '').split(/,(?=\s*fomito_)/).map((c) => c.split(';')[0].trim()).filter((c) => /=./.test(c)).join('; ');
 const esperar = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -122,7 +129,6 @@ test('A2 · chamadas de verdade: quem avisa e quem não avisa', { skip: pular },
     await sv.fechar();
     await db.query("DELETE FROM usuarios WHERE usuario = 'seg_a2_admin'");
     await db.query('DELETE FROM clientes WHERE telefone = ANY($1)', [TELS]);
-    await db.pool.end();
   });
   /* Faz a chamada e devolve quantos avisos e limpezas da lista de clientes ela gerou */
   const medir = async (...args) => {
@@ -171,3 +177,125 @@ test('A2 · chamadas de verdade: quem avisa e quem não avisa', { skip: pular },
   });
 });
 
+
+/* ---------- M5 · CSRF e M6 · tamanho do corpo ---------- */
+test('M5 e M6 · chamadas de verdade', { skip: pular }, async (t) => {
+  const db = await zerar();
+  const loja = require('../src/loja');
+  await loja.carregar();
+  const bcrypt = require('bcryptjs');
+  await db.query("DELETE FROM usuarios WHERE usuario = 'seg_m5_admin'");
+  await db.query("INSERT INTO usuarios (nome, usuario, senha_hash, perfil) VALUES ('Seg M5', 'seg_m5_admin', $1, 'admin')", [await bcrypt.hash('senha-m5-123', 4)]);
+  const sv = await subir(db);
+  t.after(async () => {
+    await sv.fechar();
+    await db.query("DELETE FROM usuarios WHERE usuario = 'seg_m5_admin'");
+  });
+  const login = await sv.chamar('POST', '/api/login', { corpo: { usuario: 'seg_m5_admin', senha: 'senha-m5-123' } });
+  assert.equal(login.status, 200);
+  const cookie = cookieDe(login.setCookie);
+  await sv.chamar('POST', '/api/loja/aberta', { corpo: { aberta: true }, cookie });
+  const aberta = () => loja.obter().cardapio.lanchonete.aberta;
+  const DE_FORA = 'https://site-malicioso.example';
+
+  await t.test('formulário de outro site (urlencoded e multipart) com o cookie da equipe: 403 e a loja não fecha', async () => {
+    for (const [tipo, corpo] of [['application/x-www-form-urlencoded', 'aberta=false'], ['multipart/form-data; boundary=x', '--x\r\nContent-Disposition: form-data; name="aberta"\r\n\r\nfalse\r\n--x--']]) {
+      const r = await sv.chamar('POST', '/api/loja/aberta', { corpo, headers: { 'Content-Type': tipo, Origin: DE_FORA }, cookie });
+      assert.equal(r.status, 403, tipo);
+      assert.equal(r.json.error, 'Requisição recusada.');
+    }
+    assert.equal(aberta(), true);
+  });
+
+  await t.test('text/plain com JSON dentro (o truque do formulário enctype=text/plain): 403, mesmo sem Origin', async () => {
+    const r = await sv.chamar('POST', '/api/loja/aberta', { corpo: '{"aberta":false}', headers: { 'Content-Type': 'text/plain' }, cookie });
+    assert.equal(r.status, 403);
+    assert.equal(r.json.error, 'Requisição recusada.');
+    assert.equal(aberta(), true);
+  });
+
+  await t.test('JSON com Origin de outro site, Origin "null" ou Sec-Fetch-Site cross-site: 403', async () => {
+    for (const headers of [{ Origin: DE_FORA }, { Origin: 'null' }, { 'Sec-Fetch-Site': 'cross-site' }, { Origin: `http://${sv.host}.example` }]) {
+      const r = await sv.chamar('PUT', '/api/loja/entrega', { corpo: { taxa: 0 }, headers, cookie });
+      assert.equal(r.status, 403, JSON.stringify(headers));
+    }
+    const d = await sv.chamar('DELETE', '/api/perfis/999', { headers: { Origin: DE_FORA }, cookie });
+    assert.equal(d.status, 403, 'DELETE também');
+    const f = await sv.chamar('POST', '/api/loja/aberta', { corpo: { aberta: false }, headers: { Origin: DE_FORA }, cookie });
+    assert.equal(f.status, 403);
+    assert.equal(aberta(), true);
+  });
+
+  await t.test('escrita sem Content-Type (POST vazio de outro lugar): 403; o api.js sempre manda JSON', async () => {
+    const r = await sv.chamar('POST', '/api/logout', { headers: { 'Content-Type': null }, cookie });
+    assert.equal(r.status, 403);
+  });
+
+  await t.test('do próprio site passa: mesmo Host, Sec-Fetch-Site same-origin, URL_PUBLICA e sem Origin', async () => {
+    const proprio = await sv.chamar('POST', '/api/loja/aberta', { corpo: { aberta: true }, headers: { Origin: sv.base, 'Sec-Fetch-Site': 'same-origin' }, cookie });
+    assert.equal(proprio.status, 200);
+    const semOrigem = await sv.chamar('POST', '/api/loja/aberta', { corpo: { aberta: true }, headers: { 'Content-Type': 'application/json; charset=utf-8' }, cookie });
+    assert.equal(semOrigem.status, 200);
+    const antes = process.env.URL_PUBLICA;
+    process.env.URL_PUBLICA = 'https://fomito.exemplo.com.br/';
+    try {
+      const publica = await sv.chamar('POST', '/api/loja/aberta', { corpo: { aberta: true }, headers: { Origin: 'https://fomito.exemplo.com.br' }, cookie });
+      assert.equal(publica.status, 200, 'o endereço público também é do próprio site');
+    } finally {
+      if (antes === undefined) delete process.env.URL_PUBLICA; else process.env.URL_PUBLICA = antes;
+    }
+    /* Leitura não passa pela trava: o GET com Origin de fora segue (a resposta não vai para o outro site: não há CORS) */
+    assert.equal((await sv.chamar('GET', '/api/estado?tela=cliente', { headers: { Origin: DE_FORA } })).status, 200);
+  });
+
+  await t.test('M6: 100 kb nas rotas comuns (413); 12 MB só nas de fotos e comprovantes', async () => {
+    const grande = 'a'.repeat(200 * 1024);
+    const publica = await sv.chamar('POST', '/api/cliente/conferir', { corpo: { telefone: '11900000000', lixo: grande }, headers: { 'X-Dispositivo': 'seg-m6-aparelho-1' } });
+    assert.equal(publica.status, 413, 'rota pública sem login não lê 200 kb');
+    assert.equal((await sv.chamar('PUT', '/api/config/servico', { corpo: { lixo: grande }, cookie })).status, 413);
+    assert.equal((await sv.chamar('POST', '/api/financeiro/movimentos/1/cancelar', { corpo: { lixo: grande }, cookie })).status, 413);
+    /* As rotas de arquivo leem o corpo grande: sem login, a resposta é a da guarda (401), e não 413 */
+    const doisMb = 'a'.repeat(2 * 1024 * 1024);
+    for (const [m, u] of [['PUT', '/api/cardapio'], ['PUT', '/api/config'], ['POST', '/api/financeiro/movimentos'], ['POST', '/api/financeiro/repasses'], ['POST', '/api/financeiro/movimentos/7/anexos'], ['POST', '/api/estoque/compras/nota']]) {
+      const r = await sv.chamar(m, u, { corpo: { lixo: doisMb } });
+      assert.ok([401, 404].includes(r.status), `${m} ${u}: ${r.status}`); // 404: o estoque desligado (ESTOQUE vazio) responde antes da guarda
+    }
+    const treze = await sv.chamar('PUT', '/api/cardapio', { corpo: { lixo: 'a'.repeat(13 * 1024 * 1024) } });
+    assert.equal(treze.status, 413, 'acima de 12 MB, nem as rotas de arquivo');
+  });
+});
+
+test('M5 · as telas mandam toda escrita como JSON pelo api.js (sem sendBeacon, sem formulário enviado ao servidor)', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const PUBLIC = path.join(__dirname, '..', 'public');
+  const arquivos = [];
+  (function andar(dir) {
+    for (const n of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, n.name);
+      if (n.isDirectory()) andar(p); else if (/\.(js|html)$/.test(n.name)) arquivos.push(p);
+    }
+  })(PUBLIC);
+  for (const arq of arquivos) {
+    const txt = fs.readFileSync(arq, 'utf8');
+    assert.doesNotMatch(txt, /sendBeacon|XMLHttpRequest|<form[^>]*\baction=|\.submit\(\)/, arq);
+    if (!arq.endsWith(path.join('compartilhado', 'js', 'api.js'))) assert.doesNotMatch(txt, /fetch\(\s*["'`]\/api/, `${arq}: chamada à API fora do api.js`);
+  }
+  const api = fs.readFileSync(path.join(PUBLIC, 'compartilhado', 'js', 'api.js'), 'utf8');
+  /* O único fetch da API leva o Content-Type JSON (o keepalive da liberação da Frente de caixa vai por ele também) */
+  assert.equal((api.match(/fetch\(`\/api\$\{url\}`/g) || []).length, 1);
+  assert.match(api, /headers: \{ "Content-Type": "application\/json", "X-Dispositivo": dispositivo/);
+  assert.match(api, /\.\.\.\(manter \? \{ keepalive: true \} : \{\}\)/);
+});
+
+test('M1 · TRUST_PROXY: vazio mantém o 1 de hoje; aceita true/false, número e lista', () => {
+  const { lerTrustProxy } = require('../src/seguranca');
+  assert.equal(lerTrustProxy(undefined), 1);
+  assert.equal(lerTrustProxy(''), 1);
+  assert.equal(lerTrustProxy('2'), 2);
+  assert.equal(lerTrustProxy('true'), true);
+  assert.equal(lerTrustProxy('FALSE'), false);
+  assert.equal(lerTrustProxy('loopback, 10.0.0.0/8'), 'loopback, 10.0.0.0/8');
+  const server = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'server.js'), 'utf8');
+  assert.match(server, /app\.set\('trust proxy', seguranca\.lerTrustProxy\(process\.env\.TRUST_PROXY\)\)/);
+});

@@ -9,18 +9,23 @@ const db = require('./db');
 const loja = require('./loja');
 const { lerSessao, lerSessaoCliente, temSessaoDaEquipe } = require('./auth');
 const { criarAdminInicial } = require('./setup-db');
+const seguranca = require('./seguranca');
 
 const app = express();
 const PUBLIC = path.join(__dirname, '..', 'public');
 
 app.disable('x-powered-by');
-app.set('trust proxy', 1);
-app.use(express.json({ limit: '12mb' })); // fotos do cardápio chegam junto
-app.use(cookieParser());
+/* M1: quantos proxies na frente (o IP do cliente sai do X-Forwarded-For). Padrão 1, como antes; medir no Render antes de mudar */
+app.set('trust proxy', seguranca.lerTrustProxy(process.env.TRUST_PROXY));
 app.use((req, res, next) => {
   res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'SAMEORIGIN' });
   next();
 });
+/* M5: POST, PUT e DELETE na API só com JSON e do próprio site (403 "Requisição recusada."), antes de ler o corpo */
+app.use('/api', seguranca.recusarDeFora);
+/* M6: corpo de até 100 kb; 12 MB só nas rotas de fotos e comprovantes (lista em src/seguranca.js) */
+app.use(seguranca.lerCorpo);
+app.use(cookieParser());
 
 app.get('/saude', (req, res) => res.json({ ok: true }));
 
