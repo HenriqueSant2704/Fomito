@@ -155,13 +155,15 @@ Base: decisões do dono em PLANO-CAIXA-E-CONFIGURACOES.md, seções 6 a 13. A se
   - `PUT /financeiro/ajustes/quem` continua (compatibilidade, só o administrador).
 - **Decisão: atendente sem perfil** (lote 4):
   - antes da migração, o padrão de hoje;
-  - depois dela, todo atendente tem perfil (a migração liga e a Equipe exige), e um atendente com `perfil_id` nulo **não pode nada**;
+  - depois dela, todo atendente tem perfil (a migração liga e a Equipe exige). Um atendente com `perfil_id` nulo usa o perfil do sistema ("Atendente"). Revisão final (lote 6b): antes, ele não podia nada;
   - escolhida no lugar de uma restrição `NOT NULL` no banco, que exigiria validar as linhas antigas antes do backfill.
 - **Para a junção com a Etapa 5:** `PUT /financeiro/taxa-modo` e `definirModo` passam a usar `tela.configuracoes` (guarda `exigirPode('tela.configuracoes')` e uma linha nova na tabela do mapa de rotas).
 - **Teto** (`regras.js`):
   - `podeAjustar(quem)`: motoboy e garçom nunca; admin sempre; os demais pela chave.
   - `conferirTeto(quem, total, cobrado)`: 403 com a mensagem "O desconto passa do seu limite de 10% (até R$ 4,50 neste pedido)."
-  - Vale em `venderNaFrente`, `pagarPedido`, `avancarPedido`, `concluirEntrega`, `criarPedido` (pago antes), `fecharComanda`, `ajustarPedido`, `corrigirMovimento` (sobre a parte) e `receberConvenio`.
+  - Vale em `venderNaFrente`, `pagarPedido`, `avancarPedido`, `concluirEntrega`, `criarPedido` (pago antes), `fecharComanda`, `ajustarPedido`, `corrigirMovimento` e `receberConvenio`.
+  - `corrigirMovimento` (lote 6b): o teto e os R$ 200 a mais valem sobre a venda inteira. A base é `pedidos.total` ou `comandas.total` com o serviço, comparada com a soma das partes ativas depois da correção.
+  - Desconto em R$ dado por quem tem teto (lote 6b): o `ajustePedido` guarda o `teto`. `editarPedido` dá 409 quando o novo total faria o desconto passar dele.
   - O limite de R$ 200 no acréscimo continua para todos.
   - **Como ficou no lote 3:**
     - a mensagem termina com "Chame quem tem permissão." e diz "nesta conta" na mesa e no convênio, e "neste pagamento" na correção;

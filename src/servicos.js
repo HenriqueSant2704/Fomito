@@ -7,7 +7,7 @@ const loja = require('./loja');
 const whatsapp = require('./whatsapp');
 const { erro, falhar, arred, numero, texto, soDigitos, formatarTelefone, separarNumero } = require('./util');
 const { montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, SO_ADMIN_AJUSTA, MAX_A_MAIS,
-  opcoesEscolha, vaiParaCozinha, formasDaFrente, servicoDaMesa, podeAjustar, conferirTeto } = require('./regras');
+  opcoesEscolha, vaiParaCozinha, formasDaFrente, servicoDaMesa, podeAjustar, conferirTeto, limiteDe } = require('./regras');
 const turno = require('./turno');
 const { montarComprovante } = require('./comprovante-convenio');
 const estoque = require('./estoque');
@@ -354,6 +354,27 @@ async function redividirComanda(numero, { pessoas, forma = 'pix', motivo }, por)
 }
 
 const CAMPOS = ['forma', 'valor', 'recebido', 'troco', 'ref'];
+
+/**
+ * A venda de um pagamento para a correção (lote 6b): base = o total do pedido (pedidos.total) ou da mesa (comandas.total,
+ * mais o serviço quando existir) e somaPartes = a soma das partes ativas dessa venda no turno aberto (com a parte de
+ * agora ainda com o valor antigo). null quando a venda não é achada (pagamento antigo sem ligação).
+ */
+async function vendaDaCorrecao(c, caixa, m) {
+  if (m.tipo === 'comanda' && m.comanda) {
+    const { rows: [cmd] } = await c.query('SELECT * FROM comandas WHERE numero = $1', [m.comanda]);
+    if (!cmd) return null;
+    const partes = (await pagamentosDaComanda(c, caixa, m.comanda)).filter((x) => !x.desfeita);
+    return { base: arred(Number(cmd.total) + (servicoDaMesa(cmd) || 0)), somaPartes: arred(partes.reduce((t, x) => t + Number(x.valor), 0)), onde: 'nesta conta' };
+  }
+  if (['entrega', 'balcao'].includes(m.tipo) && m.pedido) {
+    const { rows: [pl] } = await c.query('SELECT total FROM pedidos WHERE num = $1', [Number(m.pedido)]);
+    if (!pl) return null;
+    const partes = (await pagamentosDoTurno(c, caixa)).filter((x) => Number(x.pedido) === Number(m.pedido) && ['entrega', 'balcao'].includes(x.tipo) && !x.desfeita);
+    return { base: arred(Number(pl.total)), somaPartes: arred(partes.reduce((t, x) => t + Number(x.valor), 0)), onde: 'neste pedido' };
+  }
+  return null;
+}
 async function corrigirMovimento(id, novo, { motivo }, por, perfil = '', usuario = null) {
   if (!texto(motivo)) falhar(400, 'Informe o motivo da correção.');
   return db.tx(async (c) => {
@@ -368,12 +389,21 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '', usuario
     if (novo.valor !== undefined) depois.valor = numero(novo.valor);
     if (!(depois.valor > 0)) falhar(400, 'Informe o valor.');
     /* Mudar o VALOR de uma venda de pedido ou mesa é dar desconto (ou cobrar a mais): quem pode ajustar (Etapa 4: a
-       permissão pedidos.desconto, com o teto em % sobre o valor desta parte). O atendente sem ela continua corrigindo
-       a forma, o recebido e o caixa. Venda rápida: o valor é o que se digitou na hora. */
+       permissão pedidos.desconto). O atendente sem ela continua corrigindo a forma, o recebido e o caixa.
+       Venda rápida: o valor é o que se digitou na hora.
+       Revisão final (lote 6b): o teto e o limite de R$ 200 a mais valem sobre a VENDA INTEIRA (o total do pedido ou da
+       mesa contra a soma das partes ativas depois da correção). Conferido só sobre a parte, correções seguidas
+       somavam mais que o teto (R$ 100 → 90 → 81 → …) e o acréscimo não tinha limite (R$ 100 → R$ 5.000). */
     if (['comanda', 'entrega', 'balcao'].includes(m.tipo) && Math.abs(depois.valor - Number(antes.valor)) >= 0.005) {
       const quem = usuario || perfil;
       if (!podeAjustar(quem)) falhar(403, SO_ADMIN_AJUSTA);
-      conferirTeto(quem, Number(antes.valor), depois.valor, 'neste pagamento');
+      const venda = await vendaDaCorrecao(c, caixa, m);
+      if (venda) {
+        const somaDepois = arred(venda.somaPartes - Number(antes.valor) + depois.valor);
+        if (somaDepois - venda.base > MAX_A_MAIS + 0.005) falhar(400, `O valor a mais passa de R$ ${MAX_A_MAIS},00 ${venda.onde}. Confira o valor digitado.`);
+        /* O teto só pesa quando a correção diminui o que foi pago (um desconto dado antes por quem podia não trava a correção para cima) */
+        if (depois.valor < Number(antes.valor)) conferirTeto(quem, venda.base, somaDepois, venda.onde);
+      } else conferirTeto(quem, Number(antes.valor), depois.valor, 'neste pagamento');
     }
     if (['comanda', 'entrega', 'balcao', 'rapida'].includes(m.tipo) && novo.forma) {
       Object.assign(depois, conferirPagamento({ forma: novo.forma, valor: depois.valor, recebido: novo.recebido }));
@@ -931,7 +961,9 @@ async function ajustarPedido(num, { tipo, modo, valor, motivo, remover } = {}, p
     if (tipo === 'desconto') conferirTeto(quem, total, arred(total - v));
     const porque = texto(motivo, 200);
     if (porque.length < 3) falhar(400, `Informe o motivo do ${nome}.`);
-    const ajustePedido = { tipo, valor: v, ...(percentual !== null ? { percentual } : {}), motivo: porque, por, em: Date.now() };
+    /* Lote 6b: desconto em R$ dado por quem tem teto guarda o teto (editar o pedido depois não pode fazê-lo passar dele) */
+    const tetoDeQuem = tipo === 'desconto' && percentual === null ? limiteDe(quem, total)?.teto ?? null : null;
+    const ajustePedido = { tipo, valor: v, ...(percentual !== null ? { percentual } : {}), ...(tetoDeQuem !== null ? { teto: tetoDeQuem } : {}), motivo: porque, por, em: Date.now() };
     historico.push({ em: ajustePedido.em, por, antes, depois: ajustePedido });
     return { ajustePedido, ajustePedidoHistorico: historico };
   }));
@@ -1076,6 +1108,10 @@ async function editarPedido(num, corpo = {}, por = '') {
         if (antesAjuste.valor !== ajustePedido.valor) {
           mudancas.ajustePedidoHistorico = [...(atual.ajustePedidoHistorico || []), { em: Date.now(), por, antes: antesAjuste, depois: ajustePedido, motivo: 'Pedido editado' }];
         }
+      }
+      /* Lote 6b: o desconto em R$ de quem tem teto não pode passar do teto no novo total (em %, ele acompanha o total) */
+      if (ajustePedido?.tipo === 'desconto' && !ajustePedido.percentual && ajustePedido.teto != null && ajustePedido.valor > arred((total * ajustePedido.teto) / 100) + 0.005) {
+        falhar(409, `Remova ou altere o desconto antes de editar o pedido: ele passaria do limite de ${Number(ajustePedido.teto).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%.`);
       }
       if (ajustePedido?.tipo === 'desconto' && ajustePedido.valor > total - 0.01) falhar(409, `O desconto do pedido #${atual.num} (${moedaTexto(ajustePedido.valor)}) ficaria maior que o novo total. Remova ou altere o desconto antes de editar.`);
       const cobrar = arred(total + difAjuste(ajustePedido));

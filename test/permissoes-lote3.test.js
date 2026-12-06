@@ -172,13 +172,14 @@ test('teto em todos os caminhos do servidor', { skip: pular }, async (t) => {
     assert.ok(p.num);
   });
 
-  await t.test('corrigirMovimento (valor da venda): até o teto, sobre a parte', async () => {
+  /* Lote 6b: o teto vale sobre a venda inteira (o pedido), não sobre a parte (ver permissoes-lote6b) */
+  await t.test('corrigirMovimento (valor da venda): até o teto, sobre o pedido', async () => {
     const num = await pedido('entrega', 'preparo');
     await s.pagarPedido(num, { forma: 'pix', esperado: 45 }, 'Ana', 'atendente', ATENDENTE);
     const pag = (await pagamentosAbertos(db)).find((m) => m.pedido === num);
     assert.ok(pag, 'o pagamento está no caixa aberto');
     await vaiFalhar(() => s.corrigirMovimento(pag.id, { valor: 44 }, { motivo }, 'Ana', 'atendente', ATENDENTE), 403, /não permite dar desconto/);
-    await vaiFalhar(() => s.corrigirMovimento(pag.id, { valor: 40.49 }, { motivo }, 'Gil', 'atendente', GERENTE), 403, LIMITE('neste pagamento'));
+    await vaiFalhar(() => s.corrigirMovimento(pag.id, { valor: 40.49 }, { motivo }, 'Gil', 'atendente', GERENTE), 403, LIMITE('neste pedido'));
     await s.corrigirMovimento(pag.id, { valor: 40.5 }, { motivo }, 'Gil', 'atendente', GERENTE);
     /* O atendente continua corrigindo a forma sem mudar o valor */
     const depois = (await pagamentosAbertos(db)).find((m) => m.pedido === num);

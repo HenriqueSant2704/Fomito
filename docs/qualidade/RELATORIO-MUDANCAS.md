@@ -3286,3 +3286,55 @@ A `qualidade` atual entrou na `etapa4`. Ela traz:
 - O mapa de rotas e a lista do `server.js` não mudaram: a 3C não criou rotas novas, e o `/sw.js` é estático.
 - O teste estático de chaves e o `node --check` de todo `public/` e `src/` passaram.
 - Suíte completa: **506 de 506** (425 da `qualidade` e os testes da Etapa 4).
+
+### Revisão final e correções (lote 6b)
+
+A revisão final da `etapa4` (em `cfadbb6`) deu "não pronta". Ela achou dois furos no teto de desconto, um furo na contagem às cegas e uma falha na subida. Os cenários do revisor viraram o teste `test/permissoes-lote6b.test.js`. Antes, os cenários passavam porque provavam o furo; agora eles provam que o furo fechou.
+
+**Bloqueantes**
+- **Correções seguidas passavam do teto** (`src/servicos.js`, `corrigirMovimento` e a nova `vendaDaCorrecao`):
+  - antes, o teto era conferido só sobre a parte corrigida. Com teto de 10%, um pedido de R$ 100 recebido por R$ 90 podia ser corrigido para 81, depois 72,90, e assim por diante;
+  - agora a conta é sobre a venda inteira. A base é `pedidos.total` no pedido, ou `comandas.total` mais o serviço na mesa. Ela é comparada com a soma das partes ativas depois da correção;
+  - a mensagem diz "neste pedido" ou "nesta conta";
+  - o teto só pesa quando a correção diminui o valor. Corrigir para cima, voltando para perto do total, continua livre.
+- **Acréscimo sem limite na correção:** antes, um Gerente corrigia R$ 100 para R$ 5.000. Agora, passar de R$ 200 a mais sobre a venda dá 400 para todos, inclusive o administrador. É o mesmo limite do acréscimo no pedido.
+- **Desconto em R$ e depois editar o pedido** (`ajustarPedido` e `editarPedido`):
+  - o desconto em R$ dado por quem tem teto guarda esse teto em `ajustePedido.teto`;
+  - ao editar, se o novo total fizer o desconto passar do teto, dá 409: "Remova ou altere o desconto antes de editar o pedido: ele passaria do limite de 10%.";
+  - aumentar o pedido continua livre;
+  - o desconto em % acompanha o novo total, como antes;
+  - o administrador, sem teto, segue a regra de antes: só trava se o desconto ficar maior que o novo total.
+  - Pedidos com desconto dado antes do lote 6b não têm `teto` guardado e seguem a regra antiga.
+
+**Rápidas**
+- **Contagem às cegas** (`src/caixa/contagem-cega.js`):
+  - antes, depois da 3ª contagem errada, quem continuasse chutando valores acabava acertando e fechava sem motivo. A contagem funcionava como um oráculo sem limite;
+  - agora vale `aceita = (bate && erradas < MAX_TENTATIVAS) || motivo`: depois da 3ª errada, só fecha com o motivo, mesmo que a contagem bata;
+  - a mensagem depois da 3ª passou a ser neutra: "chegou ao limite de tentativas… Informe o motivo da diferença". Ela é igual com a contagem certa ou errada. Dizer "não bateu de novo" para uma contagem certa seria mentira, e mensagens diferentes revelariam o esperado.
+- **Subida pela metade** (`src/permissoes.js`, `preparar` e `daLinha`):
+  - a ligação dos atendentes ao perfil do sistema agora vai na mesma transação do marco `permissoes_v1`. Se o marco já existe, a ligação roda na transação que confere o marco;
+  - o `JUNTAR_PERFIL` traz o perfil do sistema para o atendente ainda sem `perfil_id`;
+  - na `daLinha`, um atendente migrado e sem perfil usa o perfil do sistema. Antes, ele não podia nada;
+  - isso muda a decisão do lote 4 ("atendente sem perfil não pode nada"). O `ETAPA4-PLANO-TECNICO.md` foi atualizado, e os testes do lote 1 e do lote 4 que provavam a regra antiga também.
+  - O comentário do `src/server.js` (`prepararPermissoes`) foi corrigido.
+
+**Sugestões feitas**
+- **Último administrador** (`src/rotas.js`, `PUT` e `DELETE /usuarios`):
+  - o `PUT` trava os outros administradores com `FOR UPDATE` antes de contar;
+  - o `DELETE` agora roda numa transação e também trava os administradores antes de contar;
+  - assim, dois rebaixamentos ou duas remoções ao mesmo tempo não deixam a loja sem nenhum administrador.
+- **Excluir perfil enquanto alguém é ligado a ele** (`src/permissoes.js`):
+  - o `acertarTipo` lê o perfil com `FOR KEY SHARE`, e a exclusão (`FOR UPDATE`) espera a ligação terminar e depois conta a pessoa;
+  - se ainda assim o banco recusar pela chave estrangeira (23503), a resposta é 409, não 500.
+- **"Quem usa" o caixa em Configurações** (`src/estado.js`): com `tela.configuracoes` e sem `tela.equipe`, o `/estado` agora manda `usuarios` só com o nome e o tipo, sem o login. Antes, a lista vinha vazia e não dava para escolher quem usa cada caixa.
+- **Nomes escapados na Equipe** (`public/painel/equipe.js`): as iniciais, os avisos (`toast`, que monta HTML) com nomes e as mensagens de erro do servidor agora são escapados em quem chama. O `toast` de `utils.js` não mudou.
+
+**Deixado para o dono (sem mudança)**
+- Tirar item já servido da mesa pede `pedidos.cancelar`.
+- O perfil pronto Gerente tem `tela.cardapio`.
+
+**Testes**
+- Novo: `test/permissoes-lote6b.test.js`. Ele cobre os cenários A, B, C e D do revisor, a mesa dividida, a migração com a ligação, o atendente migrado sem perfil, o 409 ao excluir perfil em uso, os nomes para Configurações e o escape na Equipe.
+- Ajustados:
+  - `permissoes-lote3`: a correção agora é "sobre o pedido";
+  - `permissoes-lote1` e `permissoes-lote4`: o atendente migrado sem perfil usa o do sistema.

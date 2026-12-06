@@ -80,7 +80,9 @@ function tetoDe(tetoPessoa, tetoPerfil) {
 const CAMPOS_PESSOA = `u.perfil, u.perfil_id, u.permissoes_mais, u.permissoes_menos, u.teto_ajuste,
   p.nome AS perfil_nome, p.permissoes AS perfil_permissoes, p.teto_ajuste AS perfil_teto,
   EXISTS (SELECT 1 FROM caixa_marcos WHERE nome = '${MARCO}') AS permissoes_migradas`;
-const JUNTAR_PERFIL = 'LEFT JOIN perfis p ON p.id = u.perfil_id';
+/* Atendente sem perfil (ainda não ligado): junta o perfil do sistema, que vale para ele depois da migração (lote 6b) */
+const JUNTAR_PERFIL = `LEFT JOIN perfis p ON p.id = COALESCE(u.perfil_id,
+  CASE WHEN u.perfil = 'atendente' THEN (SELECT id FROM perfis WHERE sistema = '${SISTEMA_ATENDENTE}') END)`;
 
 /**
  * Perfil, permissões efetivas e teto a partir de uma linha com CAMPOS_PESSOA (é o que vai para req.usuario no lote 2).
@@ -92,10 +94,15 @@ function daLinha(u) {
   const base = { perfilId: u.perfil_id ?? null, perfilNome: u.perfil_nome || null };
   if (u.perfil === 'admin') return { ...base, permissoes: [...catalogo.CHAVES], teto: null };
   if (u.perfil !== 'atendente') return { ...base, permissoes: [], teto: null };
-  /* Lote 4 (decisão): "atendente sem perfil" não é uma forma de dar acesso. Antes da migração (ou se ela falhou na
-     subida), o padrão de hoje, para ninguém perder acesso. Depois dela, todo atendente tem perfil (a migração liga e a
-     Equipe exige); se ainda assim aparecer um sem perfil, ele não pode nada. */
-  if (base.perfilId === null && u.permissoes_migradas) return { ...base, permissoes: [], teto: null };
+  /* "Atendente sem perfil" não é uma forma de dar nem de tirar acesso:
+       • antes da migração (marco permissoes_v1 ausente), o padrão de hoje, para ninguém perder acesso;
+       • depois dela, vale o perfil do sistema ("Atendente"), que o JUNTAR_PERFIL já trouxe (revisão final, lote 6b:
+         antes, um atendente que ficasse sem a ligação perdia todo o acesso). A migração liga e a Equipe exige o perfil;
+       • migrado e sem nenhum perfil do sistema (não deve acontecer: ele nasce junto com o marco): não pode nada. */
+  if (base.perfilId === null && u.permissoes_migradas) {
+    if (!u.perfil_permissoes) return { ...base, permissoes: [], teto: null };
+    return { ...base, permissoes: efetivas(u.perfil_permissoes, u.permissoes_mais, u.permissoes_menos), teto: tetoDe(u.teto_ajuste, u.perfil_teto) };
+  }
   const doPerfil = base.perfilId === null ? padraoDaLoja() : u.perfil_permissoes;
   return { ...base, permissoes: efetivas(doPerfil, u.permissoes_mais, u.permissoes_menos), teto: tetoDe(u.teto_ajuste, u.perfil_teto) };
 }
@@ -119,7 +126,8 @@ async function acertarTipo(c, id, perfil, acesso = {}) {
   /* Lote 4: o perfil escolhido (perfilId) ou, sem ele (corpo antigo { perfil: 'atendente' }), o que já tinha;
      sem nenhum, o perfil do sistema ("Atendente") */
   if (acesso.perfilId !== undefined) {
-    const { rows: [p] } = await c.query('SELECT id FROM perfis WHERE id = $1', [acesso.perfilId]);
+    /* FOR KEY SHARE: excluir este perfil ao mesmo tempo espera esta ligação (e depois vê a pessoa nele) */
+    const { rows: [p] } = await c.query('SELECT id FROM perfis WHERE id = $1 FOR KEY SHARE', [acesso.perfilId]);
     if (!p) falhar(400, 'Perfil não encontrado. Atualize a página e escolha de novo.');
     await c.query('UPDATE usuarios SET perfil_id = $2 WHERE id = $1', [id, p.id]);
   } else {
@@ -243,7 +251,13 @@ async function excluirPerfil(id) {
     if (p.sistema) falhar(409, `O perfil ${p.nome} é o perfil do sistema para os atendentes e não pode ser excluído. Ele pode ser editado.`);
     const { rows: [q] } = await t.query('SELECT count(*)::int AS n FROM usuarios WHERE perfil_id = $1', [n]);
     if (q.n) falhar(409, `${p.nome} tem ${q.n} ${q.n === 1 ? 'pessoa' : 'pessoas'}. Troque o perfil delas antes de excluir.`);
-    await t.query('DELETE FROM perfis WHERE id = $1', [n]);
+    try {
+      await t.query('DELETE FROM perfis WHERE id = $1', [n]);
+    } catch (err) {
+      /* Alguém foi ligado ao perfil no mesmo instante: o banco recusa (chave estrangeira) */
+      if (err.code === '23503') falhar(409, `${p.nome} acabou de receber uma pessoa. Troque o perfil dela antes de excluir.`);
+      throw err;
+    }
     return { excluido: true, nome: p.nome };
   });
 }
@@ -272,13 +286,21 @@ const ROTA_CHAVE = {
   'POST /clientes/novo': 'tela.clientes', // cadastrar cliente pelo painel
 };
 
-/** Migração (uma vez) e ligação dos atendentes sem perfil (toda vez). Roda logo depois de loja.carregar(), antes de aceitar requisições. */
+/* Liga ao perfil do sistema os atendentes sem perfil (na transação de quem chama) */
+const ligarAtendentes = async (t) => (await t.query(
+  `UPDATE usuarios SET perfil_id = p.id FROM perfis p
+    WHERE p.sistema = $1 AND usuarios.perfil = 'atendente' AND usuarios.perfil_id IS NULL`, [SISTEMA_ATENDENTE])).rowCount;
+
+/** Migração (uma vez) e ligação dos atendentes sem perfil (toda vez). Roda logo depois de loja.carregar(), antes de aceitar requisições.
+    Revisão final (lote 6b): a ligação vai na MESMA transação do marco. Antes, se a subida falhasse entre o marco e a
+    ligação, os atendentes ficavam migrados e sem perfil. */
 async function preparar() {
   const db = banco();
+  let ligados = 0;
   const migrou = await db.tx(async (t) => {
     await t.query('LOCK TABLE caixa_marcos IN EXCLUSIVE MODE');
     const { rows: ja } = await t.query('SELECT 1 FROM caixa_marcos WHERE nome = $1', [MARCO]);
-    if (ja.length) return null;
+    if (ja.length) { ligados = await ligarAtendentes(t); return null; }
     /* Lê a opção direto do banco (não depende de a loja já estar na memória) */
     const { rows: [l] } = await t.query("SELECT (config->'caixa'->>'atendenteAjusta') = 'true' AS ajusta FROM loja WHERE id = 1");
     const ajusta = l?.ajusta === true;
@@ -287,6 +309,7 @@ async function preparar() {
       [permissoes, SISTEMA_ATENDENTE]);
     const resumo = { permissoes, atendenteAjusta: ajusta };
     await t.query('INSERT INTO caixa_marcos (nome, dados) VALUES ($1, $2)', [MARCO, resumo]);
+    ligados = await ligarAtendentes(t);
     return resumo;
   });
   const prontos = await db.tx(async (t) => {
@@ -301,9 +324,6 @@ async function preparar() {
     await t.query('INSERT INTO caixa_marcos (nome, dados) VALUES ($1, $2)', [MARCO_PRONTOS, { criados }]);
     return criados;
   });
-  const { rowCount: ligados } = await db.query(
-    `UPDATE usuarios SET perfil_id = p.id FROM perfis p
-      WHERE p.sistema = $1 AND usuarios.perfil = 'atendente' AND usuarios.perfil_id IS NULL`, [SISTEMA_ATENDENTE]);
   return { migrou, prontos, ligados };
 }
 

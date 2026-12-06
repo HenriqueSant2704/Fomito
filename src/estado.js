@@ -411,7 +411,9 @@ async function estado(req, res) {
   /* Clientes (com CPF e endereços): só com uma tela que usa o cadastro */
   r.clientes = ve('tela.clientes', 'tela.frente', 'tela.pedidos') ? await clientesComResumo() : [];
   /* A equipe (nomes e logins): é o efeito de "Ver a equipe" (tela.equipe) */
-  r.usuarios = ve('tela.equipe') ? (await db.query("SELECT nome, usuario, perfil FROM usuarios ORDER BY perfil = 'admin' DESC, nome")).rows : [];
+  /* Revisão final (lote 6b): com Configurações (e sem "Ver a equipe"), só o nome e o tipo, para escolher "quem usa" cada caixa */
+  r.usuarios = ve('tela.equipe') ? (await db.query("SELECT nome, usuario, perfil FROM usuarios ORDER BY perfil = 'admin' DESC, nome")).rows
+    : ve('tela.configuracoes') ? (await db.query("SELECT nome, perfil FROM usuarios ORDER BY perfil = 'admin' DESC, nome")).rows : [];
   r.mesas = ve('tela.comandas', 'tela.frente') ? await loja.mesas() : [];
   /* sem o módulo (Produção): nada de estoque nas telas; itens do estoque: avisos de estoque baixo, venda rápida e a página Estoque */
   r.estoque = loja.estoqueLigado() && ve('tela.estoque') ? await estoque.listarItens() : [];

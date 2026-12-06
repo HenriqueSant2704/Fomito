@@ -4,7 +4,7 @@
 //   • não bateu: o dono decidiu que a pessoa PODE recontar até 3 vezes (não que tem de recontar). A resposta oferece as
 //     duas saídas, sem dizer o valor: "Conte de novo (tentativa N de 3)" ou "confirme com o motivo da diferença"
 //     (codigo 'recontar_ou_motivo'). Com o motivo, aceita já na 1ª ou na 2ª contagem;
-//   • depois da 3ª contagem que não bate, aceita só com o motivo (codigo 'motivo');
+//   • depois da 3ª contagem que não bate, aceita só com o motivo (codigo 'motivo'), mesmo que a próxima bata (lote 6b);
 //   • a contagem registrada é sempre a última.
 // Toda tentativa (com o valor contado e o horário) fica na auditoria (acao 'contagem_abertura' ou 'contagem_fechamento')
 // e, quando a sessão abre ou fecha, também na própria sessão (dados.contagensAbertura / dados.contagensFechamento).
@@ -34,7 +34,9 @@ async function anteriores(c, tipo, { caixa, sessao }) {
 async function conferir(c, tipo, { caixa, sessao, nome, contado, bate, motivo, por }) {
   const antes = await anteriores(c, tipo, { caixa, sessao });
   const erradas = antes.filter((x) => !x.bateu).length;
-  const aceita = bate || !!String(motivo || '').trim(); // com o motivo, aceita em qualquer tentativa (Lote 2c)
+  /* Com o motivo, aceita em qualquer tentativa (lote 2c). Sem ele, só a que bate e só até a 3ª errada: depois dela, nem a
+     contagem que bate passa sem o motivo (revisão final, lote 6b; senão, chutar valores até acertar viraria o esperado) */
+  const aceita = (bate && erradas < MAX_TENTATIVAS) || !!String(motivo || '').trim();
   const tentativa = { contado, em: Date.now(), por, bateu: bate };
   await auditar(c, {
     por, acao: ACAO[tipo], alvo: tipo === 'fechamento' ? 'sessao' : 'caixa', alvoId: tipo === 'fechamento' ? sessao : caixa,
@@ -47,7 +49,8 @@ async function conferir(c, tipo, { caixa, sessao, nome, contado, bate, motivo, p
     aceita: false,
     pedeMotivo: n >= MAX_TENTATIVAS,
     recontar: n >= MAX_TENTATIVAS
-      ? `A contagem de ${nome} não bateu de novo (${Math.min(n, MAX_TENTATIVAS)}ª de ${MAX_TENTATIVAS}). Informe o motivo da diferença para ${acao} o caixa.`
+      /* Neutra: a mesma mensagem com a contagem certa ou errada (dizer "bateu" depois da 3ª revelaria o esperado) */
+      ? `A contagem de ${nome} chegou ao limite de tentativas (${Math.min(n, MAX_TENTATIVAS)}ª de ${MAX_TENTATIVAS}). Informe o motivo da diferença para ${acao} o caixa.`
       : `A contagem de ${nome} não bateu. Conte de novo (tentativa ${n} de ${MAX_TENTATIVAS}) ou confirme com o motivo da diferença.`,
   };
 }

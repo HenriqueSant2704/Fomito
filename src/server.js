@@ -80,9 +80,10 @@ const PORT = Number(process.env.PORT) || 3000;
    fica registrada no terminal, mas não derruba a loja inteira no meio do serviço */
 process.on('unhandledRejection', (err) => console.error('Erro não tratado (o servidor segue no ar):', err));
 
-/* Etapa 4: perfis do sistema e prontos (uma vez) e atendentes sem perfil ligados ao "Atendente". Se falhar, avisa no
-   terminal e o sistema sobe mesmo assim: as rotas já conferem as permissões (lote 2), e o atendente ainda sem perfil
-   fica com o acesso de hoje (o padrão do atendente). Tenta de novo no próximo início. */
+/* Etapa 4: perfis do sistema e prontos (uma vez) e atendentes sem perfil ligados ao "Atendente". O marco, o perfil do
+   sistema e a ligação vão numa transação só: não ficam pela metade. Se falhar, avisa no terminal e o sistema sobe mesmo
+   assim (as rotas já conferem as permissões): sem a migração, o atendente fica com o acesso de hoje (o padrão);
+   depois dela, quem ainda não estiver ligado usa o perfil do sistema. Tenta de novo no próximo início. */
 async function prepararPermissoes() {
   try {
     const r = await require('./permissoes').preparar();

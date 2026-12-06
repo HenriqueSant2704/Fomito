@@ -20,7 +20,8 @@
 const eq = { aba: "pessoas", pessoas: null, perfis: null, catalogo: [], grupos: {}, erro: "" };
 const eqEsc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 const eqPct = (n) => `${Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`;
-const eqIniciais = (nome) => String(nome || "?").split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
+/* As iniciais vão para o HTML: escapadas (o nome é digitado pela loja) */
+const eqIniciais = (nome) => eqEsc(String(nome || "?").split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase());
 const EQ_TIPOS = { admin: "Administrador", garcom: "Garçom", motoboy: "Motoboy" };
 const EQ_COR = { admin: "roxo", atendente: "amarelo", garcom: "laranja", motoboy: "verde" };
 
@@ -212,8 +213,8 @@ function janelaPessoa(u = null) {
       else await Fomito.acao("POST", "/usuarios", corpo);
     } catch (err) { return erro(err.message); }
     camada.remove();
-    if (euMesmo) { usuarioLogado.nome = nome; usuarioLogado.usuario = usuario; $("#avatar").textContent = eqIniciais(nome); }
-    toast(u ? `${nome} atualizado` : `Acesso criado para ${nome}. Usuário: ${usuario}`, "equipe");
+    if (euMesmo) { usuarioLogado.nome = nome; usuarioLogado.usuario = usuario; $("#avatar").textContent = String(nome).split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase(); }
+    toast(u ? `${eqEsc(nome)} atualizado` : `Acesso criado para ${eqEsc(nome)}. Usuário: ${eqEsc(usuario)}`, "equipe"); // o toast monta HTML
     await carregarEquipe();
     desenharEquipe();
   });
@@ -289,7 +290,7 @@ function janelaPerfil(p = null, { duplicar = false } = {}) {
       else await Fomito.api("POST", "/perfis", corpo);
     } catch (err) { return erro(err.message); }
     camada.remove();
-    toast(editar ? `Perfil ${nome} salvo` : `Perfil ${nome} criado`, "check");
+    toast(editar ? `Perfil ${eqEsc(nome)} salvo` : `Perfil ${eqEsc(nome)} criado`, "check");
     await Fomito.sincronizar().catch(() => {}); // o "Atendente" mexe no interruptor de Configurações › Caixa
     await carregarEquipe();
     desenharEquipe();
@@ -309,7 +310,7 @@ document.addEventListener("click", async (e) => {
   const rm = e.target.closest("[data-eq-remover]");
   if (rm) {
     if (!(await Fomito.confirmar("Remover acesso?", `O usuário <b>${eqEsc(rm.dataset.eqRemover)}</b> é desconectado na hora e não consegue mais entrar.`, "Remover acesso"))) return;
-    try { await sessao.removerUsuario(rm.dataset.eqRemover); } catch (err) { return toast(err.message, "info"); }
+    try { await sessao.removerUsuario(rm.dataset.eqRemover); } catch (err) { return toast(eqEsc(err.message), "info"); }
     toast("Acesso removido", "lixo");
     await carregarEquipe();
     return desenharEquipe();
@@ -323,8 +324,8 @@ document.addEventListener("click", async (e) => {
   if (xp && !xp.disabled) {
     const p = eqPerfil(xp.dataset.eqExcluirPerfil);
     if (!p || !(await Fomito.confirmar("Excluir perfil?", `O perfil <b>${eqEsc(p.nome)}</b> será excluído.`, "Excluir perfil"))) return;
-    try { await Fomito.api("DELETE", `/perfis/${p.id}`); } catch (err) { return toast(err.message, "info"); }
-    toast(`Perfil ${p.nome} excluído`, "lixo");
+    try { await Fomito.api("DELETE", `/perfis/${p.id}`); } catch (err) { return toast(eqEsc(err.message), "info"); }
+    toast(`Perfil ${eqEsc(p.nome)} excluído`, "lixo");
     await carregarEquipe();
     desenharEquipe();
   }

@@ -201,16 +201,16 @@ test('permissões · lote 4 (Equipe e Perfis)', { skip: pular }, async (t) => {
     assert.equal(JSON.stringify(lista.corpo).includes('senha'), false, 'sem senha');
   });
 
-  await t.test('decisão: atendente sem perfil depois da migração não pode nada', async () => {
+  await t.test('atendente sem perfil depois da migração: usa o perfil do sistema (lote 6b) e a próxima subida liga', async () => {
     const solto = await pessoa('atendente', null);
+    const { rows: [sis] } = await db.query("SELECT permissoes FROM perfis WHERE sistema = 'atendente'");
     const e = await chamar('GET', '/estado', solto.cookie);
     assert.equal(e.status, 200);
-    assert.deepEqual(e.corpo.sessao.permissoes, []);
-    assert.equal((await chamar('GET', '/avaliacoes', solto.cookie)).status, 403);
-    assert.equal((await chamar('GET', '/financeiro/contas', solto.cookie)).status, 403);
-    /* A próxima subida liga ao "Atendente" (a migração já feita não roda de novo; a ligação roda sempre) */
-    await permissoes.preparar();
+    assert.deepEqual(e.corpo.sessao.permissoes, catalogo.limpar(sis.permissoes), 'o do sistema, sem perder o acesso');
+    assert.equal(e.corpo.sessao.perfilNome, 'Atendente');
     assert.equal((await chamar('GET', '/avaliacoes', solto.cookie)).status, 200);
+    await permissoes.preparar();
+    assert.equal((await linha(solto.usuario)).perfil_id, sistema.id, 'a próxima subida liga');
   });
 
   await t.test('o último administrador continua protegido', async () => {

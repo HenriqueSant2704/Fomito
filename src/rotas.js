@@ -191,8 +191,10 @@ r.put('/usuarios/:usuario', admin, ok(async (req, res) => {
     if (!u) falhar(404, 'Funcionário não encontrado.');
     if (u.id === req.usuario.id && perfil !== 'admin') falhar(400, 'Você não pode tirar o seu próprio acesso de administrador.');
     if (u.perfil === 'admin' && perfil !== 'admin') {
-      const { rows: adms } = await c.query("SELECT count(*)::int AS n FROM usuarios WHERE perfil = 'admin' AND id <> $1", [u.id]);
-      if (!adms[0].n) falhar(400, 'O sistema precisa de pelo menos um administrador.');
+      /* Revisão final (lote 6b): trava os outros administradores antes de contar. Dois rebaixamentos ao mesmo tempo não
+         deixam a loja sem nenhum (o segundo espera o primeiro e conta de novo) */
+      const { rows: adms } = await c.query("SELECT id FROM usuarios WHERE perfil = 'admin' AND id <> $1 FOR UPDATE", [u.id]);
+      if (!adms.length) falhar(400, 'O sistema precisa de pelo menos um administrador.');
     }
     try {
       await c.query('UPDATE usuarios SET nome = $2, usuario = $3, perfil = $4' + (senha ? ', senha_hash = $5, sessao_versao = sessao_versao + 1' : '') + ' WHERE id = $1',
@@ -256,10 +258,13 @@ r.put('/usuarios/:usuario', admin, ok(async (req, res) => {
 }));
 r.delete('/usuarios/:usuario', admin, ok(async (req) => {
   if (req.params.usuario === req.usuario.usuario) falhar(400, 'Você não pode remover o seu próprio acesso.');
-  const { rows } = await db.query("SELECT count(*)::int AS n FROM usuarios WHERE perfil = 'admin' AND usuario <> $1", [req.params.usuario]);
-  const { rows: alvo } = await db.query('SELECT perfil FROM usuarios WHERE usuario = $1', [req.params.usuario]);
-  if (alvo[0]?.perfil === 'admin' && !rows[0].n) falhar(400, 'O sistema precisa de pelo menos um administrador.');
-  await db.query('DELETE FROM usuarios WHERE usuario = $1', [req.params.usuario]);
+  /* Revisão final (lote 6b): numa transação, com os administradores travados antes de contar (sem corrida) */
+  await db.tx(async (c) => {
+    const { rows: adms } = await c.query("SELECT usuario FROM usuarios WHERE perfil = 'admin' ORDER BY id FOR UPDATE");
+    const alvoEAdmin = adms.some((x) => x.usuario === req.params.usuario);
+    if (alvoEAdmin && adms.length < 2) falhar(400, 'O sistema precisa de pelo menos um administrador.');
+    await c.query('DELETE FROM usuarios WHERE usuario = $1', [req.params.usuario]);
+  });
 }));
 
 /* ---------- Configurações, cardápio e mesas (administrador) ---------- */
