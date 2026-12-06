@@ -5143,3 +5143,77 @@ Pedido do dono: Equipe, Configurações e Sair já estão no menu das iniciais (
 - Guias atualizados (administrador e atendente/caixa).
 
 Roteiro: entre como administrador e como atendente; confira o menu lateral sem Equipe, Configurações e Sair, e o menu das iniciais com Equipe (atendente: só a lista), Configurações (quem tem a permissão) e Sair. Repita no celular.
+
+## Equipe padronizada (07/12)
+
+Pedido do dono (seção 26 de `docs/qualidade/PLANO-CAIXA-E-CONFIGURACOES.md`): a tela Equipe no mesmo padrão de Caixas, Movimentações, Clientes e Convênios. **Só tela:** o servidor de permissões (`src/permissoes.js`) e as regras não mudaram. Continuam iguais:
+- só o administrador cria, edita e exclui; quem tem "Ver a equipe" vê só a lista;
+- os tipos de acesso (Administrador, perfil do painel, Garçom, Motoboy) e o perfil do sistema;
+- o limite de desconto obrigatório no perfil e na liberação só da pessoa quando o perfil não dá desconto (0 a 100, com as mensagens de hoje);
+- quem tem o desconto liberado só para si e sem limite próprio fica com 0;
+- a senha e o "sair de todos".
+
+### O que mudou
+
+1. **Pessoas em tabela** (`public/painel/equipe.js`, `tabelaPessoas`):
+   - dentro do cartão, uma barra com os chips **Todos**, **Administradores**, **Painel**, **Garçom** e **Motoboy** (com a contagem), a busca por nome ou usuário e **Novo acesso**;
+   - colunas **Nome**, **Usuário**, **Acesso** e **Ações** (lápis e lixeira; o administrador sem lixeira);
+   - cada perfil com a sua cor (azul, rosa, ardósia; depois, cinza), diferente do roxo do Administrador, do laranja do Garçom e do verde do Motoboy. O resumo do que a pessoa pode ("11 telas · 6 ações…" e a lista por grupo) foi para o `title` da etiqueta. Quem tem ajustes ganha a etiqueta **Com ajustes** (o `title` diz quantas liberadas, bloqueadas e o limite próprio);
+   - o chip fica lembrado para cada usuário neste computador (`fomito.filtroEquipe.<usuário>`), como em Clientes;
+   - quem só vê a equipe recebe a mesma tabela, com chips e busca, sem ações e sem "Novo acesso". O perfil não vem para essa pessoa: quem é de um perfil aparece como **Painel**;
+   - no celular, cada pessoa vira um cartão (nome e ações em cima; usuário e acesso embaixo), sem apertar o nome.
+2. **Perfis em tabela com ações em ícones** (`abaPerfis`): **Editar**, **Duplicar** (ícone novo `copiar` em `public/compartilhado/js/icones.js`) e **Excluir**, numa linha. "O que pode" numa linha, com a lista no `title`. O excluir desligado leva o motivo no `title` (no botão e no invólucro, porque botão desligado nem sempre mostra o `title`). No celular, cartões.
+3. **Janela do perfil legível** (`janelaPerfil` e `eqListaDeMarcar`):
+   - os grupos um embaixo do outro, cada um com o título em h3 e **Marcar todos** ou **Desmarcar todos**;
+   - rótulos curtos só na tela (`EQ_CURTO`; ex.: "Revisar e travar o mês", "Gerenciar o estoque"), com o nome completo do catálogo no `title`. O catálogo compartilhado (`public/compartilhado/js/permissoes.js`), que o servidor e as mensagens usam, **não mudou**, nem as chaves;
+   - o limite **até __ %** na linha de "Dar desconto ou acréscimo"; a dica do limite e a nota do perfil do sistema foram para o `title` (a nota, na etiqueta "Do sistema" do topo);
+   - no computador (a partir de 900 px), as telas em três colunas e as ações em duas; no celular, uma.
+4. **Janela da pessoa enxuta** (`janelaPessoa`):
+   - os 29 conjuntos de três botões (Como no perfil / Liberar / Bloquear) viraram a mesma lista de marcar da janela do perfil, já preenchida com o que a pessoa pode;
+   - marcar o que o perfil não dá = liberar (`mais`); desmarcar o que o perfil dá = bloquear (`menos`); o que fica igual ao perfil não grava nada (`eqMarcar`);
+   - o que é diferente do perfil ganha a etiqueta **Só desta pessoa** (o `title` diz se foi liberado ou bloqueado, e o limite próprio na linha do desconto). O grupo com diferença ganha **Voltar ao perfil** (`eqVoltarAoPerfil`; em Pedidos e pagamentos, apaga também o limite só da pessoa);
+   - o limite só da pessoa fica na linha do desconto, com as regras de hoje. Ele aparece com o desconto marcado ou quando já tem número (o servidor recusa limite sem desconto: o número fica à vista para apagar);
+   - o resumo "O que a pessoa pode" saiu (a lista já mostra tudo). A frase "Você não pode mudar o seu próprio tipo de acesso" e as dicas foram para o `title`;
+   - o nome da pessoa vai no subtítulo, como em Convênios. Nome, usuário, senha e tipo ficam numa linha no computador.
+5. **Regra ao trocar o perfil na janela da pessoa** (`eqTrocarPerfil`): a lista se refaz com o novo perfil.
+   - **Fica** o ajuste que continua diferente do novo perfil: liberar o que ele não dá, bloquear o que ele dá.
+   - **Sai** o que ficou igual: o novo perfil já dá o que estava liberado, ou já não dá o que estava bloqueado.
+   - Nas chaves que tinham ajuste, o que a pessoa pode não muda. O limite só da pessoa digitado fica.
+   - Passar para Administrador, Garçom ou Motoboy não mexe na lista guardada na janela (o servidor apaga os ajustes ao salvar, como antes). Voltar a um perfil aplica a regra.
+6. **O que é gravado é o mesmo da janela antiga.** A janela continua guardando `{ chave: "mais" | "menos" }` e manda o mesmo corpo `{ perfil, perfilId, mais, menos, teto }` (`eqCorpoDoPerfil`). O teste novo abre a janela antiga de verdade (o `equipe.js` da `5d715cc`, guardado em `test/referencias/equipe-5d715cc.js`, com um DOM falso) e compara o que o servidor grava (`lerAcesso`) nos dois. São 15 casos: liberar; bloquear; marcar e desmarcar; voltar ao perfil num grupo e em Pedidos; abrir e salvar sem mexer; o desconto com limite; marcar e desmarcar todos; trocar de perfil (com ajustes novos, com os que a pessoa já tinha, mexendo depois); Administrador; Garçom e volta. Conferido também no Chromium sem janela, com cliques de verdade nas duas janelas: o PUT saiu igual, caractere por caractere.
+7. **CSS** (`public/painel/painel.css`): o bloco antigo da Equipe virou "EQUIPE PADRONIZADA", no mesmo lugar. Saíram `.membro`, `.membro__info`, `.membro__acoes`, `.eq-ajustes`, `.eq-ajuste`, `.eq-resumo` e `.eq-resumo__grupo` (procurados em todo `public/`: só a Equipe usava). Nenhuma regra compartilhada foi reescrita; as cores novas de etiqueta são `eq-tag--*`.
+
+### Medidas (Chromium sem janela, painel de verdade com `/api/*` falso)
+
+Área útil: 1265 px (1280), 1351 px (1366) e 1521 px (1536), com a barra de rolagem do Windows. Janela: altura do conteúdo / altura que cabe na tela.
+
+| Tela | 390 px | 1280 px | 1366 px | 1536 px |
+|---|---|---|---|---|
+| Pessoas | sem rolagem lateral; cartões | sem rolagem lateral; 811 px | sem rolagem lateral; 811 px | sem rolagem lateral; 793 px |
+| Pessoas (só ver) | sem rolagem lateral | sem rolagem lateral | sem rolagem lateral | sem rolagem lateral |
+| Perfis | sem rolagem lateral; cartões | sem rolagem lateral | sem rolagem lateral | sem rolagem lateral |
+| Janela da pessoa (existente) | tela cheia, 1555 px | **811 / 720** (antes 2466) | 811 / 720 (antes 2466) | 811 / 720 |
+| Janela da pessoa (nova) | tela cheia, 1504 px | 802 / 720 (antes 604, com os ajustes recolhidos) | 802 / 720 | 802 / 720 |
+| Janela do perfil | tela cheia, 1264 px | 811 / 720 (antes 926) | 811 / 720 (antes 926) | 811 / 720 |
+
+- Em 1280, 1366 e 1536 px: nenhuma rolagem para o lado e nenhum cabeçalho, chip, rótulo, etiqueta ou botão quebrando linha. Antes, três rótulos da janela do perfil quebravam.
+- Em 390 px: nenhuma rolagem para o lado. Uma única linha passa para baixo: na janela da pessoa, quando o desconto é só dela, a etiqueta "Só desta pessoa" desce para debaixo de "Dar desconto ou acréscimo até __ %" (o rótulo em si não quebra). Nos cartões de Perfis, "O que pode" tem uma linha própria.
+- A janela nova da pessoa ficou mais alta que antes (604 → 802 px) porque a lista agora vem aberta, já marcada pelo perfil do sistema.
+
+### Testes
+
+- `test/telas-equipe.test.js` reescrito. Protege o que protegia: só o administrador gere, as rotas, os tipos, os ajustes, o limite. Novos: a tabela (com e sem ações), os chips lembrados, a lista de marcar, os rótulos curtos (o catálogo não muda), os ícones de Perfis e a **equivalência com a janela antiga** (15 casos e a prova de que trocar o perfil não muda o que a pessoa pode).
+- `test/respostas-dono-0712-descontos.test.js`: o resumo saiu da janela. A regra do 0% continua conferida pela dica do limite e pelo servidor.
+- `test/telas-permissoes.test.js`: `equipe.js` passa a ter uma comparação com "admin" (o botão remover), e não duas; o resumo "Tudo" virou o `title` da etiqueta.
+- Suíte: **793 testes, todos passando** (eram 773 na `5d715cc`; 20 a mais em `telas-equipe`, com os 15 casos de equivalência e a prova da troca de perfil). Código no commit `cc1ca6e`.
+
+### Roteiro curto para o dono
+
+1. **Pessoas:** Equipe › Pessoas. Toque em **Garçom**: só os garçons. Saia, entre de novo: o chip continua. Digite parte de um nome em **Buscar**. Pare o mouse sobre a etiqueta de um perfil: aparece o que a pessoa pode.
+2. **Ajuste de uma pessoa:** no lápis de alguém do Atendente, marque **Relatórios** e desmarque **Exportar**. As duas linhas ganham "Só desta pessoa", e os grupos ganham **Voltar ao perfil**. Salve: a linha da pessoa mostra **Com ajustes**.
+3. **Voltar ao perfil:** abra a mesma pessoa e toque em **Voltar ao perfil** em Telas: Relatórios volta a ficar desmarcado, sem etiqueta. Salve.
+4. **Desconto só dela:** marque **Dar desconto ou acréscimo** numa pessoa do Atendente e salve com o limite em branco: aparece a mensagem pedindo o limite. Informe 10 e salve.
+5. **Trocar o perfil:** numa pessoa do Atendente, marque **Relatórios** e desmarque **Clientes**. Troque o Tipo de acesso para **Gerente**: "Relatórios" perde a etiqueta (o Gerente já dá), "Clientes" continua desmarcado com a etiqueta.
+6. **Perfis:** em Equipe › Perfis, os três ícones ficam numa linha. Pare o mouse sobre a lixeira desligada: aparece o motivo. Toque em **Editar** num perfil: os grupos com título, **Marcar todos** e o limite ao lado de "Dar desconto ou acréscimo".
+7. **Celular:** repita 1 e 6 no celular: cartões, sem arrastar a tela para o lado.
+8. **Quem só vê:** entre como Atendente e abra Equipe: a mesma tabela, sem lápis, sem lixeira e sem "Novo acesso".

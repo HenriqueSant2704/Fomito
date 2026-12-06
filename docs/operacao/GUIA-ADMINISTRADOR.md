@@ -166,7 +166,7 @@ Menu › **Relatórios**. No perfil, os relatórios pedem "Relatórios" e "Ver s
 Escolha o período e os caixas. **Ignorar repasses** tira do cálculo o dinheiro que só passou de um caixa para outro. Exporte em **CSV** ou **PDF**.
 
 ### 2.9 Equipe e perfis
-Iniciais (no topo) › **Equipe**. Só o administrador cria, edita e exclui acessos e perfis. Quem tem "Ver a equipe" no perfil vê só a lista (nome, usuário e tipo).
+Iniciais (no topo) › **Equipe**. Só o administrador cria, edita e exclui acessos e perfis. Quem tem "Ver a equipe" no perfil vê a mesma tabela de Pessoas, sem os botões (nome, usuário e tipo; quem é de um perfil aparece como "Painel").
 
 A página tem duas abas: **Pessoas** e **Perfis**.
 
@@ -185,11 +185,11 @@ A página tem duas abas: **Pessoas** e **Perfis**.
 
 O Gerente tem a tela **Cardápio**: ele pode mudar preços, o que, na prática, permite contornar o limite de desconto. O dono decidiu manter assim (07/12). Se um dia não quiser, tire "Cardápio" do perfil Gerente.
 
-**As permissões** (os nomes que aparecem nas janelas):
-- **Telas:** Visão geral (faturamento), Pedidos, Comandas (inclui a quantidade de mesas e os QR das mesas), Frente de caixa, Caixas, Movimentações, Histórico de fechamentos, Relatórios, Cardápio, Estoque, Clientes, Avaliações, Convênios, Ver a equipe e Configurações.
-- **Pedidos e pagamentos:** Dar desconto ou acréscimo (até o teto em %); Cancelar pedidos e mesas (inclui pedido pago, com devolução); Corrigir ou estornar pagamento.
-- **Caixa e financeiro:** Abrir e fechar caixa; Registrar entrada, saída e repasse; Ajustar a diferença do fechamento; Ver saldos dos caixas; Usar todos os caixas; Exportar (CSV e PDF); Revisar fechamento, travar mês, alterar dias anteriores, remover comprovante.
-- **Gestão:** Criar e editar convênios, retirar pedido do convênio; Excluir item e fornecedor, cancelar compra, modo do estoque; Mensagem a clientes sumidos; Ocultar comentário de avaliação.
+**As permissões** (o nome curto que aparece nas janelas; pare o mouse sobre ele para ver o nome completo):
+- **Telas:** Visão geral (o faturamento), Pedidos, Comandas (inclui a quantidade de mesas e os QR das mesas), Frente de caixa, Caixas, Movimentações, Histórico de fechamentos, Relatórios, Cardápio, Estoque, Clientes, Avaliações, Convênios, Ver a equipe e Configurações.
+- **Pedidos e pagamentos:** Dar desconto ou acréscimo (até o limite em %); Cancelar pedidos e mesas (inclui pedido pago, com devolução); Corrigir ou estornar pagamento.
+- **Caixa e financeiro:** Abrir e fechar caixa; Entrada, saída e repasse (registrar); Ajustar a diferença (do fechamento); Ver saldos dos caixas; Usar todos os caixas; Exportar (CSV e PDF); Revisar e travar o mês (revisar fechamento, travar mês, alterar dias anteriores, remover comprovante).
+- **Gestão:** Gerenciar convênios (criar e editar convênios, retirar pedido do convênio); Gerenciar o estoque (excluir item e fornecedor, cancelar compra, modo do estoque); Mensagem a clientes sumidos; Ocultar comentário (de avaliação).
 
 Bom saber:
 - **Sem "Ver saldos dos caixas":** a pessoa abre e fecha às cegas; a página Caixas aparece sem a coluna Saldo e sem o total; a Movimentações mostra só os lançamentos de hoje, sem os totais; e os Relatórios não abrem.
@@ -197,34 +197,46 @@ Bom saber:
 - Os botões que a pessoa não pode usar somem da tela (ex.: **Cancelar**, **Desfazer venda**, **Exportar**, **Nova movimentação**).
 - **Tirar da conta** (lixeira no item da mesa): item que ainda não foi servido pede só a tela Comandas; item **já servido** pede também "Cancelar pedidos e mesas" (decisão do dono de 07/12). Sem ela, a lixeira nem aparece no item servido. **Cancelar este pedido** e **Cancelar a comanda** pedem "Cancelar pedidos e mesas" e também não aparecem para quem não tem.
 
-**Criar um acesso (aba Pessoas):**
+**Aba Pessoas:** uma tabela com **Nome**, **Usuário**, **Acesso** e as ações (lápis para editar, lixeira para remover; o administrador não tem lixeira).
+- Em cima, os chips **Todos**, **Administradores**, **Painel** (quem segue um perfil), **Garçom** e **Motoboy**, cada um com a quantidade. O chip escolhido fica guardado para você neste computador.
+- **Buscar** procura pelo nome ou pelo usuário.
+- Na coluna Acesso, cada perfil tem a sua cor (Administrador roxo, Garçom laranja, Motoboy verde). Pare o mouse sobre a etiqueta para ver o que a pessoa pode, por exemplo "6 telas · 3 ações · desconto até 10%", e a lista por grupo. **Com ajustes** indica permissões só desta pessoa (o mouse mostra quantas foram liberadas e bloqueadas e o limite próprio).
+- No celular, cada pessoa vira um cartão.
+
+**Criar um acesso:**
 1. Toque em **Novo acesso**.
-2. Informe o **Nome**, o **Usuário (para entrar)** (ex.: "paula") e a **Senha** (mínimo 4 caracteres).
+2. Informe o **Nome**, o **Usuário** (o que a pessoa digita para entrar, ex.: "paula") e a **Senha** (mínimo 4 caracteres).
 3. Em **Tipo de acesso**, escolha **Administrador**, um perfil (no grupo "Painel, pelo perfil"), **Garçom** ou **Motoboy**.
-4. Confira o quadro **O que a pessoa pode** e toque em **Criar acesso**. Entregue usuário e senha à pessoa.
+4. Num perfil, a lista de permissões já vem marcada com o que o perfil dá. Ajuste só se precisar (veja abaixo) e toque em **Criar acesso**. Entregue usuário e senha à pessoa.
 
-Na lista, cada pessoa mostra o tipo (Administrador, o nome do perfil, Garçom ou Motoboy) e um resumo, por exemplo "6 telas · 3 ações · desconto até 10% · com ajustes só desta pessoa".
+**Editar:** toque no lápis da pessoa. O nome dela aparece embaixo do título da janela.
+- Mude o nome, o usuário, o tipo de acesso ou a senha. Deixe **Senha nova** em branco para manter a atual. Ao trocar a senha, a pessoa sai de todos os aparelhos.
+- Você não pode mudar o seu próprio tipo de acesso (o campo fica desligado). Para ter outro administrador, crie o acesso e escolha **Administrador** no Tipo de acesso.
 
-**Editar:** toque no lápis da pessoa.
-- Mude o nome, o usuário, o tipo de acesso ou a senha. Em "Senha nova (em branco: mantém)", deixe em branco para manter a atual. Ao trocar a senha, a pessoa sai de todos os aparelhos.
-- Você não pode mudar o seu próprio tipo de acesso. Para ter outro administrador, crie o acesso e escolha **Administrador** no Tipo de acesso.
+**Ajustes só desta pessoa** (na janela da pessoa com perfil):
+1. A lista mostra os grupos (Telas, Pedidos e pagamentos, Caixa e financeiro, Gestão) já marcados com o que o perfil dá.
+2. **Marque** o que o perfil não dá para liberar só para ela; **desmarque** o que o perfil dá para bloquear só para ela. O que ficar igual ao perfil não é guardado como ajuste.
+3. O que ficou diferente do perfil ganha a etiqueta **Só desta pessoa** (o mouse diz se foi liberado ou bloqueado). No grupo com diferença aparece **Voltar ao perfil**, que desfaz os ajustes daquele grupo (em Pedidos e pagamentos, apaga também o limite só dela).
+4. **Marcar todos** ou **Desmarcar todos** muda o grupo inteiro de uma vez.
+5. **Limite só desta pessoa:** na linha de "Dar desconto ou acréscimo" aparece **até __ %**, de 0% a 100%. Em branco, vale o limite do perfil (que aparece apagado dentro do campo). Se você **liberar** "Dar desconto ou acréscimo" para uma pessoa cujo perfil não dá desconto, o limite dela é obrigatório ("Informe o limite de desconto só desta pessoa…"); para não limitar, informe 100%. Se o perfil deixar de dar desconto depois, quem tinha a permissão liberada só para si e sem limite próprio fica com 0%: dá acréscimo, mas não desconto, até você informar o limite dela. O limite só vale com a permissão de desconto: se ela ficar desmarcada com um número no campo, apague o número antes de salvar.
+6. Toque em **Salvar**.
 
-**Ajustes só desta pessoa** (na janela da pessoa com perfil; abre sozinho se ela já tem ajustes):
-1. Cada permissão tem três botões: **Como no perfil**, **Liberar** ou **Bloquear**. A marca "· no perfil" mostra o que o perfil já dá.
-2. **Desconto e acréscimo: até __ %** (limite só desta pessoa), de 0% a 100%. Em branco, vale o limite do perfil. Só vale com a permissão de desconto. Se você **liberar** "Dar desconto ou acréscimo" para uma pessoa cujo perfil não dá desconto, o limite dela é obrigatório ("Informe o limite de desconto só desta pessoa…"); para não limitar, informe 100%. Se o perfil deixar de dar desconto depois, quem tinha a permissão liberada só para si e sem limite próprio fica com 0%: dá acréscimo, mas não desconto, até você informar o limite dela.
-3. O quadro **O que a pessoa pode** muda na hora. Toque em **Salvar**.
+**Trocar o perfil de alguém na janela:** a lista se refaz com o que o novo perfil dá.
+- Os ajustes que continuam diferentes do novo perfil ficam. Ex.: "Cardápio" liberado só para ela continua liberado se o novo perfil também não dá Cardápio.
+- Os que ficaram iguais ao novo perfil saem. Ex.: "Relatórios" liberado só para ela sai se o novo perfil já dá Relatórios; "Ver a equipe" bloqueado sai se o novo perfil já não dá.
+- Nas permissões que tinham ajuste, o que a pessoa pode não muda. O limite só dela digitado continua.
+- Se você passar a pessoa para Administrador, Garçom ou Motoboy, os ajustes são apagados ao salvar.
 
-Exemplo: no perfil Caixa, liberar "Clientes" só para a Bia e bloquear "Exportar" só para ela.
+Exemplo: no perfil Caixa, liberar "Clientes" só para a Bia (marcar) e bloquear "Exportar" só para ela (desmarcar).
 
-**Perfis (aba Perfis):**
-- A tabela mostra o perfil (o Atendente com a etiqueta "Do sistema"), quantas pessoas estão nele e o que ele pode.
-- **Novo perfil**, **Editar** e **Duplicar** (cria "Cópia de …") abrem a mesma janela:
+**Aba Perfis:** uma tabela com o **Perfil** (o Atendente com a etiqueta "Do sistema"), quantas **Pessoas** estão nele, **O que pode** (ex.: "13 telas · 14 ações · desconto até 10%"; o mouse mostra a lista) e as ações em ícones: **Editar** (lápis), **Duplicar** (cria "Cópia de …") e **Excluir** (lixeira).
+- **Novo perfil**, **Editar** e **Duplicar** abrem a mesma janela:
   1. **Nome** (de 2 a 40 letras, sem repetir);
-  2. marque as permissões, por grupo (pelo menos uma tela);
-  3. com "Dar desconto ou acréscimo" marcado, aparece **Desconto e acréscimo: até __ %**, obrigatório, de 0% a 100% (decisão do dono de 07/12). Para não limitar, informe 100%; com 0%, a pessoa só dá acréscimo. Em branco, aparece "Informe o limite de desconto do perfil, de 0% a 100%. Para não limitar, informe 100%.". Perfis salvos antes sem o número continuam sem limite até você editá-los;
+  2. marque as permissões, por grupo (pelo menos uma tela). Cada grupo tem **Marcar todos** ou **Desmarcar todos**;
+  3. com "Dar desconto ou acréscimo" marcado, aparece na mesma linha **até __ %**, obrigatório, de 0% a 100% (decisão do dono de 07/12). Para não limitar, informe 100%; com 0%, a pessoa só dá acréscimo. Em branco, aparece "Informe o limite de desconto do perfil, de 0% a 100%. Para não limitar, informe 100%.". Perfis salvos antes sem o número continuam sem limite até você editá-los;
   4. toque em **Criar perfil** ou **Salvar perfil**.
-- **Excluir** só funciona num perfil sem ninguém. Com pessoas, o botão fica desligado: "Troque o perfil das pessoas antes de excluir". O Atendente não se exclui (pode ser editado).
-- No Atendente, "Ajustar a diferença do fechamento" muda junto a opção de Configurações › Caixa.
+- **Excluir** só funciona num perfil sem ninguém. Com pessoas, a lixeira fica desligada; o mouse sobre ela mostra "Troque o perfil das pessoas antes de excluir". O Atendente não se exclui (pode ser editado).
+- No Atendente, "Ajustar a diferença do fechamento" muda junto a opção de Configurações › Caixa (o mouse sobre "Do sistema", no topo da janela, lembra isso).
 
 **Quando você muda uma permissão:** vale na hora, sem a pessoa sair do sistema.
 - A tela dela mostra "Seu acesso foi alterado pelo administrador." e o menu muda.
@@ -382,7 +394,7 @@ Use um número exclusivo da loja, não um WhatsApp pessoal. Em **Mensagens autom
 | **Erro de pagamento num dia já fechado** | Não se corrige pela Movimentações. Use **Fazer ajuste** no fechamento do dia, ou registre uma entrada ou saída com a data certa (Nova movimentação › Data). |
 | **Venda da Frente de caixa de um dia já fechado** | **Desfazer venda** pela Movimentações ou pelo detalhe do pedido: a devolução sai hoje, do caixa escolhido em **Devolver de**. O fechamento do dia da venda não muda. |
 | **"Mês travado"** ao lançar ou desfazer | Histórico de fechamentos › **Travar mês** › **Destravar** (com motivo), corrija e trave de novo. |
-| **Funcionário diz que não vê uma tela ou um botão** | Equipe › Pessoas › lápis da pessoa: confira o **Tipo de acesso** (perfil) e os **Ajustes só desta pessoa**. O quadro "O que a pessoa pode" mostra o resultado. A mudança vale na hora. |
+| **Funcionário diz que não vê uma tela ou um botão** | Equipe › Pessoas › lápis da pessoa: confira o **Tipo de acesso** (perfil) e a lista de permissões. O que está marcado é o que ela pode; a etiqueta "Só desta pessoa" mostra o que foi mudado só para ela. A mudança vale na hora. |
 | **"Seu perfil não tem telas liberadas. Fale com o administrador."** | O perfil da pessoa não tem nenhuma tela. Libere pelo menos uma no perfil ou só para ela. |
 | **"O desconto passa do seu limite…"** | A pessoa tentou dar mais que o limite dela. Dê você o desconto, ou aumente o limite no perfil ou só para ela (Equipe). |
 | **Pedido sumiu do quadro** | Filtro ligado: **Limpar filtros** ou **Mostrar tudo**. |
