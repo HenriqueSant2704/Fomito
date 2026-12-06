@@ -1270,9 +1270,12 @@ async function editarPedido(num, corpo = {}, por = '', usuario = null) {
       }
       /* Lote 6b: o desconto em R$ de quem tem teto não pode passar do teto no novo total (em %, ele acompanha o total).
          Decisão do dono de 07/12: o desconto em R$ sem teto guardado (do administrador ou de perfil sem limite) passa a seguir
-         o teto de QUEM EDITA. Quem edita sem teto (administrador ou perfil sem limite) continua livre. */
+         o teto de QUEM EDITA. Quem edita sem teto (administrador ou perfil sem limite) continua livre.
+         Regra final do dono: só trava quando o desconto CRESCE em % (o pedido diminui: o mesmo R$ pesa mais) e, depois de
+         editar, passa do teto. Acrescentar item (o % cai) ou editar sem mudar o total passa, mesmo com o % acima do teto. */
       const tetoDaEdicao = ajustePedido?.teto ?? limiteDe(usuario, total)?.teto ?? null;
-      if (ajustePedido?.tipo === 'desconto' && !ajustePedido.percentual && tetoDaEdicao != null && ajustePedido.valor > arred((total * tetoDaEdicao) / 100) + 0.005) {
+      const cresceEmPercentual = total < Number(atual.total) - 0.005;
+      if (ajustePedido?.tipo === 'desconto' && !ajustePedido.percentual && tetoDaEdicao != null && cresceEmPercentual && ajustePedido.valor > arred((total * tetoDaEdicao) / 100) + 0.005) {
         falhar(409, `Remova ou altere o desconto antes de editar o pedido: ele passaria do limite de ${Number(tetoDaEdicao).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%.`);
       }
       if (ajustePedido?.tipo === 'desconto' && ajustePedido.valor > total - 0.01) falhar(409, `O desconto do pedido #${atual.num} (${moedaTexto(ajustePedido.valor)}) ficaria maior que o novo total. Remova ou altere o desconto antes de editar.`);

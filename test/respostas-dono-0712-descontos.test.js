@@ -146,7 +146,7 @@ test('respostas do dono de 07/12 · permissões e descontos (servidor)', { skip:
     assert.equal((await m.lista()).reduce((x, y) => x + y.valor, 0), 40);
   });
 
-  await t.test('3 · editar pedido: o desconto em R$ do administrador segue o teto de quem edita', async () => {
+  await t.test('3 · editar pedido: o desconto em R$ do administrador só trava quando cresce em % e passa do teto de quem edita', async () => {
     const itens = [{ id: bebida.id, qtd: 10 }];
     const total = reais(10 * cent(bebida.preco));
     const trinta = reais(Math.round(cent(total) * 0.3));
@@ -155,8 +155,16 @@ test('respostas do dono de 07/12 · permissões e descontos (servidor)', { skip:
     assert.equal(aj.ajustePedido.teto, undefined, 'o administrador não tem teto');
     const recusa = /Remova ou altere o desconto antes de editar o pedido: ele passaria do limite de 10%\./;
     await vaiFalhar(() => s.editarPedido(p.num, { itens: [{ id: bebida.id, qtd: 8 }] }, 'Gil', GERENTE), 409, recusa);
-    /* Literal: o desconto de 30% já passa dos 10% de quem edita, então aumentar o pedido também pede o ajuste antes */
-    await vaiFalhar(() => s.editarPedido(p.num, { itens: [{ id: bebida.id, qtd: 12 }] }, 'Gil', GERENTE), 409, recusa);
+    /* Regra final do dono: acrescentar item (o % cai de 30% para 25%) passa, mesmo com o % acima do teto */
+    await s.editarPedido(p.num, { itens: [{ id: bebida.id, qtd: 12 }] }, 'Gil', GERENTE);
+    /* Editar sem mudar o total (troca a ordem dos mesmos itens): passa */
+    await s.editarPedido(p.num, { itens: [{ id: bebida.id, qtd: 6 }, { id: bebida.id, qtd: 6 }] }, 'Gil', GERENTE);
+    /* Reduzir o pedido: o % sobe (25% → 27,3%) e passa do teto, mesmo já estando acima dele antes: recusa */
+    await vaiFalhar(() => s.editarPedido(p.num, { itens: [{ id: bebida.id, qtd: 11 }] }, 'Gil', GERENTE), 409, recusa);
+    /* 50% do administrador: acrescentar item passa */
+    const c50 = await s.criarPedido({ modo: 'local', painel: true, itens, cliente: 'Zé' }, { equipe: true, por: 'Dono', perfil: 'admin', usuario: DONO });
+    await s.ajustarPedido(c50.num, { tipo: 'desconto', modo: 'valor', valor: reais(Math.round(cent(total) / 2)), motivo }, 'Dono', 'admin', DONO);
+    await s.editarPedido(c50.num, { itens: [{ id: bebida.id, qtd: 11 }] }, 'Gil', GERENTE);
     /* Sem teto (perfil sem limite ou administrador): livre */
     await s.editarPedido(p.num, { itens: [{ id: bebida.id, qtd: 8 }] }, 'Rui', SEM_TETO);
     await s.editarPedido(p.num, { itens: [{ id: bebida.id, qtd: 6 }] }, 'Dono', DONO);

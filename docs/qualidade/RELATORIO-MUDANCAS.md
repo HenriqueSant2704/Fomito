@@ -4806,9 +4806,11 @@ Branch local `respostas`, criada da `qualidade` em `4b8e0cd`. Decisões da seç�
 ### 3 · Edição de pedido com desconto em R$ do administrador
 
 - O desconto em R$ sem teto guardado (do administrador ou de perfil sem limite) passa a seguir o teto de **quem edita** (`editarPedido`, que agora recebe a pessoa).
-- Se, depois da edição, ele passar desse teto, a edição é recusada com a mensagem de sempre: "Remova ou altere o desconto antes de editar o pedido: ele passaria do limite de 10%.".
+- A edição só é recusada quando o desconto **cresce em %** (o pedido diminui, e o mesmo valor em R$ pesa mais) **e**, depois de editar, passa desse teto. A mensagem é a de sempre: "Remova ou altere o desconto antes de editar o pedido: ele passaria do limite de 10%.".
+- Acrescentar item (o % cai) ou editar sem mudar o total continua permitido, mesmo com o % acima do teto. Reduzir o pedido e passar do teto é recusado, mesmo que o % de antes já estivesse acima dele.
+- A mesma regra vale para o desconto em R$ de quem tem teto (o teto guardado nele).
 - Quem edita sem teto (administrador ou perfil sem limite) continua livre. O desconto em % acompanha o total, como antes.
-- **Para o dono conferir:** a regra foi aplicada ao pé da letra ("se o desconto passar do limite de quem edita"). Por isso, se o desconto do administrador já passa do limite de quem edita, **aumentar** o pedido também é recusado. Se a ideia era travar só quando o pedido diminui, é uma linha a mudar.
+- **Ajuste da regra (coordenação, 07/12):** a primeira versão recusava também o pedido aumentado quando o desconto já passava do teto. A pergunta do dono era sobre o desconto crescer em %, então a trava passou a exigir as duas condições (commit "edição só trava quando o desconto cresce em %").
 
 ### 4 · Perfil com desconto e limite em branco
 
@@ -4867,6 +4869,7 @@ Branch local `respostas`, criada da `qualidade` em `4b8e0cd`. Decisões da seç�
 3. **Editar pedido:**
    - como administrador, dê R$ 30 de desconto num pedido novo de R$ 100;
    - como Gerente, tire itens do pedido: aparece "Remova ou altere o desconto…";
+   - como Gerente, acrescente um item: a edição passa;
    - como administrador, a mesma edição passa.
 4. **Perfil:** em Equipe › Perfis › Novo perfil, marque "Dar desconto ou acréscimo" e deixe o limite em branco. Ao salvar, aparece a mensagem pedindo o número. Com 100, salva.
 5. **Repasse:** em Nova movimentação › Repasse, registre sem motivo. Na lista, aparece "Origem → Destino".
