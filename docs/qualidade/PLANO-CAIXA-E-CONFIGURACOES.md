@@ -267,3 +267,15 @@ Sucos saem prontos do balcão (não vão para a cozinha): Bebidas inteira fica m
 - Estoque, cadastro de produtos e código de barras (segunda versão).
 - Política de privacidade (LGPD).
 - Fases B2, D, E e F (ver seção 4).
+
+## 19. Caixa zerado na publicação (06/12/2026)
+
+Roteiro: `ROTEIRO-CAIXA-ZERADO.md`. Respostas do dono:
+
+| Tema | Decisão |
+|---|---|
+| Escopo | **Opção B aprovada**: apaga todo o movimento de teste (pedidos, comandas, turnos, sessões, lançamentos, repasses, comprovantes, travas, avaliações, pagamentos de convênio, auditoria de movimento) e o caixa "Histórico do caixa antigo"; mantém cardápio, configurações, equipe, mesas, caixas cadastrados (saldo zero), categorias, clientes, perfis, formas e marcos |
+| Numeração | **Recomeça**: pedido #1001 e comanda #2001 (o ensaio precisa provar que é seguro, inclusive o `ROLLBACK` da rodada a seco) |
+| Dados reais no Neon | **Não há**: tudo é teste (inclusive os R$ 23,00 de convênio em aberto) |
+| Quem executa | **O Claude**, na noite da publicação, depois do teste com a equipe e do aceite do dono, com backup duplo antes, rodada a seco com os números e **GO explícito do dono no momento** |
+| Pendente | Por quanto tempo guardar o `.dump` do período de teste (tem dados pessoais) — perguntar no dia |
