@@ -2344,7 +2344,7 @@ A revisão não achou nada que trave a tela. Achou 3 defeitos de função, com p
 
 **Suíte depois da junção:** 400/400 (351 da `qualidade` e 49 do Lote 3). Antes da junção, depois das correções da revisão: 309/309.
 
-**Pendente.** A reserva e a liberação da Frente (`frPost`) ainda usam `fetch` próprio. Elas podem passar a usar `Fomito.api(..., { semTravar, manter })` numa próxima rodada.
+**Pendente (resolvido, veja o fim desta seção).** A reserva e a liberação da Frente (`frPost`) ainda usavam `fetch` próprio. Passaram a usar `Fomito.api(..., { semTravar, manter })`.
 
 ### Roteiro de conferência manual
 
@@ -2374,3 +2374,13 @@ A revisão não achou nada que trave a tela. Achou 3 defeitos de função, com p
 1. No navegador, o quadro mostra a Notificação "Indisponível neste navegador" e a explicação do iPhone. O som toca com a tela aberta.
 2. Compartilhar › **Adicionar à Tela de Início**. Abra pelo ícone, toque em **Ativar avisos** e permita. **Enviar aviso de teste** mostra a notificação com o app aberto (iOS 16.4 ou mais novo).
 3. Com a tela bloqueada, não há aviso. Isso está escrito no quadro.
+
+### Frente de caixa usa Fomito.api na reserva e liberação (07/12)
+
+- **`frente.js`, `frPost`:** o `fetch` próprio saiu. A reserva, a renovação de 40 s e a liberação passam por `Fomito.api("POST", url, corpo, { semTravar: true, prazo: FR_TEMPO_MS })`. Ganham a conferência de "sem internet", as marcas `naoEnviado`, `semResposta`, `status` e `respondeu`, o cabeçalho do aparelho e a volta ao Portal no 401. A tela não fica "ocupada" a cada renovação.
+- **Saída da página (`pagehide`):** a liberação vai com `manter: true`, que no `api.js` é `keepalive` e sem prazo. O `fetch` sai na hora, ainda dentro do `pagehide`, porque `/frente/liberar` não é rota crítica (não há conferência antes). Só com o aparelho sem internet o envio espera a conferência e pode não sair; aí a reserva vence sozinha no servidor em 2 minutos. Não foi preciso `fetch` próprio nem `sendBeacon`.
+- **409 da reserva:** igual. "sendo recebida por X" mostra quem está recebendo e o botão **Assumir** do administrador, pela mensagem do servidor.
+- **404:** só fecha a conta (ou para a renovação) quando a mensagem é do nosso servidor (`respondeu`). Um 404 do proxy virava "a conta não existe".
+- **Sem resposta na reserva:** a tela mostra "Sem conexão com o servidor. Verifique a internet e tente novamente." com **Tentar novamente**, como antes. O texto do `api.js` ("pode ter sido registrada") é para vendas e pagamentos, e a reserva pode ser repetida sem risco.
+- **Venda e cobranças:** já usavam `Fomito.acao` com `tempo: FR_TEMPO_MS`. A regra da chave não mudou: a chave só é descartada num 4xx com a mensagem do servidor; com `naoEnviado`, a chave fica e a venda não vira pendente.
+- **Teste novo** em `test/lote3-api-navegador.test.js`: `frente.js` não tem `fetch(` próprio, e a liberação com `{ semTravar, manter }` sai no mesmo passo (`keepalive`, sem prazo, sem travar), mesmo com a conexão "sem".

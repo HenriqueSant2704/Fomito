@@ -50,22 +50,13 @@ function frChave() {
   return [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 
-/* Reserva e liberação sem travar os botões da tela (Fomito.api deixa a página "ocupada" enquanto espera) */
-async function frPost(url, corpo, { manter = false } = {}) {
-  let r;
-  const ctl = manter || typeof AbortController === "undefined" ? null : new AbortController();
-  const relogio = ctl ? setTimeout(() => ctl.abort(), FR_TEMPO_MS) : null;
-  try {
-    r = await fetch(`/api${url}`, { method: "POST", credentials: "same-origin", keepalive: manter, headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo || {}), ...(ctl ? { signal: ctl.signal } : {}) });
-  } catch {
-    throw new Error("Sem conexão com o servidor. Verifique a internet e tente novamente.");
-  } finally {
-    clearTimeout(relogio);
-  }
-  const dados = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(dados.error || "Não foi possível concluir a operação. Tente novamente."), { status: r.status });
-  return dados;
-}
+/* Reserva, renovação e liberação da conta pelo Fomito.api (Lote 3): mesmo prazo, mesma conferência de "sem internet" e as
+   mesmas marcas de erro (naoEnviado, semResposta, status, respondeu) do resto do sistema. semTravar: a renovação de 40 s
+   não deixa a página "ocupada". manter (saída da página, pagehide): keepalive e sem prazo; o api.js chama o fetch na hora,
+   ainda dentro do pagehide (/frente/liberar não é rota crítica: não há conferência antes). Só sem internet no aparelho
+   o envio espera a conferência do servidor e pode não sair: aí a reserva vence sozinha no servidor (2 minutos). */
+const frPost = (url, corpo, { manter = false } = {}) =>
+  Fomito.api("POST", url, corpo || {}, { semTravar: true, ...(manter ? { manter: true } : { prazo: FR_TEMPO_MS }) });
 
 /* ---------- 1. PÁGINA ---------- */
 const frSecao = () => $('[data-secao="frente"].secao');
@@ -938,7 +929,7 @@ function frPintarContas({ forcar = false } = {}) {
   caixa.innerHTML = frDetalheConta();
 }
 
-/* Abrir uma conta: reserva ("em recebimento no caixa", 2 minutos no servidor), renovada a cada 60 s enquanto está aberta */
+/* Abrir uma conta: reserva ("em recebimento no caixa", 2 minutos no servidor), renovada a cada 40 s enquanto está aberta */
 async function frAbrirConta(tipo, id) {
   if (frente.conta?.tipo === tipo && frente.conta.id === id) return;
   frSoltarConta();
@@ -961,12 +952,15 @@ async function frReservar(assumir) {
     if (era !== "minha") frPintarContas({ forcar: true });
   } catch (err) {
     if (frente.conta !== k) return;
-    if (err.status === 404) {
+    if (err.status === 404 && err.respondeu) { // 404 do proxy (sem a mensagem do servidor) não é "a conta não existe"
       frente.conta = null;
       toast(err.message, "info");
     } else if (err.status === 409 && FR_SENDO_RECEBIDA.test(err.message)) {
       Object.assign(k, { estado: "outro", por: frQuemRecebe(err.message), msg: err.message });
-    } else Object.assign(k, { estado: "erro", msg: err.message }); // ex.: pedido já pago, caixa fechado
+    } else if (err.semResposta) {
+      /* Sem resposta: a reserva é segura de repetir (o texto do api.js, "pode ter sido registrada", é para vendas e pagamentos) */
+      Object.assign(k, { estado: "erro", msg: "Sem conexão com o servidor. Verifique a internet e tente novamente." });
+    } else Object.assign(k, { estado: "erro", msg: err.message }); // ex.: pedido já pago, caixa fechado, sem internet (nada enviado)
     frPintarContas({ forcar: true });
   }
 }
@@ -984,7 +978,7 @@ async function frRenovar() {
       clearInterval(frente.renovar);
       toast(err.message, "info");
       frPintarContas({ forcar: true });
-    } else if (err.status === 404) {
+    } else if (err.status === 404 && err.respondeu) {
       clearInterval(frente.renovar);
     }
   }

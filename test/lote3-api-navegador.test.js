@@ -324,6 +324,29 @@ test('revisão: painel no computador diz "Atualize a página"; com tela de toque
   }
 });
 
+/* Frente de caixa: reserva, renovação e liberação pelo Fomito.api (sem fetch próprio em frente.js) */
+test('Frente de caixa: a liberação do pagehide sai na hora (keepalive, sem travar), mesmo com a conexão "sem"', async () => {
+  const fonte = fs.readFileSync(path.join(__dirname, '..', 'public', 'painel', 'frente.js'), 'utf8');
+  assert.doesNotMatch(fonte, /\bfetch\(/, 'frente.js não tem fetch próprio');
+  assert.match(fonte, /Fomito\.api\("POST", url, corpo \|\| \{\}, \{ semTravar: true/, 'frPost usa Fomito.api com semTravar');
+  let quebrado = false;
+  const n = navegador({ caminho: '/painel/', rotas: {
+    '/api/estado': async () => { if (quebrado) throw new TypeError('Failed to fetch'); return resposta({ sessao: SESSAO, versao: 1 }); },
+  } });
+  await n.F.iniciar([]);
+  quebrado = true;
+  for (let i = 0; i < 4; i++) await n.F.sincronizar().catch(() => {});
+  assert.equal(n.F.conexao.estado, 'sem');
+  /* Como no pagehide: nenhum await entre a chamada e o fetch (a página pode sumir logo depois) */
+  const envio = n.F.api('POST', '/frente/liberar', { mesa: 4 }, { semTravar: true, manter: true });
+  const liberar = n.chamadas.find((c) => c.url === '/api/frente/liberar');
+  assert.ok(liberar, 'o fetch saiu ainda dentro do mesmo passo');
+  assert.equal(liberar.op.keepalive, true);
+  assert.equal(liberar.op.signal, undefined, 'sem prazo');
+  await envio;
+  assert.ok(!n.document.body.adicionadas.includes('ocupado'), 'sem travar');
+});
+
 /* Junção com a Etapa 3: a regra da Frente de caixa (frServidorRecusou) com o api.js do Lote 3 */
 const frServidorRecusou = (err) => err.status >= 400 && err.status < 500 && err.respondeu;
 test('revisão: tempo, semResposta, respondeu e naoEnviado do jeito que a Frente de caixa usa', { timeout: 10000 }, async () => {
