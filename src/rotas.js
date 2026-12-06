@@ -345,7 +345,8 @@ r.post('/cliente/entrar', publica, ok(async (req, res) => { // avisa por dentro,
   limiteClientes(req);
   limiteEntrar(dispositivoDe(req) || req.ip);
   if (!(await s.conferirCelular(req.body?.telefone)).cadastrado) novasContasPorRede(req.ip);
-  const { cliente, novo } = await s.entrarCliente(req.body || {}, { ip: req.ip }); // B6: a trava das senhas erradas conta por IP
+  /* B6: a trava das senhas erradas conta por IP. Celular novo: o corpo traz o código do /cliente/cadastro/codigo (07/12) */
+  const { cliente, novo } = await s.entrarCliente(req.body || {}, { ip: req.ip });
   /* A2: só o cadastro novo muda o que o painel mostra (Clientes); entrar numa conta que já existe não avisa ninguém */
   if (novo) avisos.marcar(res, 'clientes');
   const expiraEm = abrirSessaoCliente(res, cliente.telefone);
@@ -367,6 +368,15 @@ r.post('/cliente/senha/codigo', publica, ok(async (req) => {
   limiteCodigoSenha(conta);
   limiteCodigoSenhaDia(conta);
   return s.pedirCodigoSenha(tel, { ip: req.ip, aparelho: dispositivoDe(req) }); // M4: por aparelho, por IP e na loja toda, contado no envio
+}));
+/* Cadastro com código (07/12, decisão do dono; item 24): o celular SEM cadastro recebe o código no próprio WhatsApp e só
+   então o /cliente/entrar cria a conta. Os mesmos limites do código de senha: por celular (somando com ele) e o M4. */
+r.post('/cliente/cadastro/codigo', publica, ok(async (req) => {
+  limiteClientes(req);
+  const conta = soDigitos(req.body?.telefone) || req.ip;
+  limiteCodigoSenha(conta);
+  limiteCodigoSenhaDia(conta);
+  return s.pedirCodigoCadastro(req.body?.telefone, { ip: req.ip, aparelho: dispositivoDe(req) });
 }));
 r.post('/cliente/senha', publica, ok(async (req, res) => {
   limiteClientes(req);
@@ -479,13 +489,14 @@ const limiteAvaliar = limitador(30, 60 * 60 * 1000);
 r.get('/avaliacoes/resumo', publica, ok(() => avaliacoes.publicas().then(({ loja: l, produtos }) => ({ loja: l, produtos }))));
 r.get('/avaliacoes/comentarios', publica, ok((req) => avaliacoes.comentarios(req.query.produto)));
 /* Avaliar pede a conta (ajuste 81): o link do WhatsApp só leva a "Meus pedidos", onde a pessoa entra com o celular e a senha */
+/* Cadastro com código (07/12): só avalia o que a conta vê em "Meus pedidos" (feito a partir de clientes.conta_desde) */
 r.post('/avaliacoes/comanda/:numero', publica, grava((req) => {
   limiteAvaliar(dispositivoDe(req) || req.ip);
-  return avaliacoes.avaliarComanda(req.params.numero, req.body || {}, req.cliente?.telefone || null);
+  return avaliacoes.avaliarComanda(req.params.numero, req.body || {}, req.cliente?.telefone || null, req.cliente?.conta_desde || null);
 }));
 r.post('/avaliacoes/:num', publica, grava((req) => {
   limiteAvaliar(dispositivoDe(req) || req.ip);
-  return avaliacoes.avaliar(req.params.num, req.body || {}, req.cliente?.telefone || null);
+  return avaliacoes.avaliar(req.params.num, req.body || {}, req.cliente?.telefone || null, req.cliente?.conta_desde || null);
 }));
 r.get('/avaliacoes', exigirPode('tela.avaliacoes'), ok(() => avaliacoes.doPainel()));
 r.post('/avaliacoes/:id/ocultar', exigirPode('avaliacoes.ocultar'), grava((req) => avaliacoes.ocultar(req.params.id, req.body?.oculta !== false)));

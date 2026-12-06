@@ -4779,3 +4779,93 @@ Sem `Origin`, a chamada passa. Isso vale para chamadas de fora do navegador e pa
      - aceitar a regra como está;
      - usar logins que não sejam o primeiro nome;
      - pedir que cada funcionário entre uma vez no aparelho que vai usar no dia a dia, para ele passar a ser conhecido.
+
+---
+
+## Cadastro com código e roteiro (07/12)
+
+Branch `cadastro`, a partir da `qualidade` em `4b8e0cd` (729 testes). Duas decisões do dono de 07/12 (`PLANO-CAIXA-E-CONFIGURACOES.md`, seção 25):
+- **Cadastro de cliente (item 24 de `PENDENCIAS-DO-DONO.md`; achado A1 da revisão de segurança):** criar conta exige o código de 6 números pelo WhatsApp, e "Meus pedidos" mostra só o que foi feito depois de criar a conta.
+- **Roteiro do caixa zerado (item 22):** aplicar as três sugestões do ensaio local.
+
+O QR e a palavra-chave da mesa (item 25) ficaram para o backlog e não foram mexidos.
+
+### 1. Cadastro de cliente com código
+
+**O problema.** Qualquer pessoa criava conta com o celular de outra, sem prova. Com a conta, via os pedidos feitos com aquele celular (inclusive no balcão, com endereço, complemento e referência) e podia avaliá-los em nome da outra pessoa.
+
+**Como ficou para o cliente** (janela "Quem é você?" do cardápio):
+1. Digita o celular e toca em **Continuar**.
+2. Celular sem cadastro: o código vai na hora para o WhatsApp do próprio número, e a janela mostra "Crie seu cadastro", com o texto "Este é o seu primeiro acesso. Para confirmar que o celular é seu, enviamos um código de 6 dígitos para o WhatsApp (11) 9…. Informe seu nome, o código e crie uma senha.".
+3. Preenche nome, código e senha e toca em **Criar cadastro e entrar**. Sem os 6 números, a tela avisa "Informe os 6 dígitos do código." antes de enviar.
+4. **Não recebeu? Reenviar código** aparece nesse passo, como no primeiro acesso.
+
+Celular com cadastro continua igual: com senha, pede a senha; sem senha (a loja ou a mesa cadastrou), manda o código do primeiro acesso.
+
+**O que mudou no servidor:**
+- **Rota nova `POST /cliente/cadastro/codigo`** (`src/rotas.js:374`). Manda o código só para celular **sem** cadastro (`src/servicos.js:2577`, `pedirCodigoCadastro`). Com cadastro, recusa com 409:
+  - com senha: "Este celular já tem cadastro. Informe a sua senha para entrar.";
+  - sem senha: "Este celular já tem cadastro na loja. Crie a sua senha com o código de primeiro acesso.".
+- **Os mesmos limites do código de senha.** Por celular, somando com ele: 6 por hora e 10 por dia (`limiteCodigoSenha` e `limiteCodigoSenhaDia`). E o M4: 5 por aparelho, 30 por IP e 60 na loja por hora, somando os três tipos de código. A vaga é devolvida se o envio falhar. Pedido repetido em 45 s é recusado.
+- **Mensagem do WhatsApp:** "Loja: seu código para confirmar o cadastro é \*123456\*. Não compartilhe com ninguém. Se não foi você, ignore esta mensagem.". Com `WHATSAPP_SIMULAR=1`, o código aparece no log com o celular mascarado, como os outros códigos.
+- **`/cliente/entrar` com celular novo pede o código** (`src/servicos.js:2471`, `entrarCliente`; conferência em `:2500-2503`):
+  - sem código: 400 "Para criar a conta, informe o código de 6 números enviado para o seu WhatsApp." (`src/servicos.js:2576`);
+  - código errado: 400 "Código incorreto. Confira a mensagem no WhatsApp."; no 5º erro, 429 "Código incorreto várias vezes. Solicite um novo.", e o código deixa de valer;
+  - código vencido (10 minutos) ou que ninguém pediu: 400 "O código expirou. Solicite um novo.";
+  - o código é conferido **depois** do nome e da senha: nome ou senha fora da regra não gastam tentativa.
+- **Código num só lugar.** A conferência dos três códigos (senha, cadastro e troca de celular) passou para `usarCodigo` (`src/servicos.js:2546`), e o envio dos códigos de senha e de cadastro, para `mandarCodigo` (`:2557`). Os textos, os prazos e as mensagens de erro continuam os mesmos. Cada tipo de código fica no seu mapa: o código do cadastro não serve para criar senha, e o contrário também não.
+- **Tela** (`public/cliente/cliente.js`): campo do código também no passo "novo" (`:1766`), texto do passo (`:1786`), reenviar no passo "novo" (`:1799`), rota do código pelo tipo de celular (`:1808`), envio do código ao confirmar o celular novo (`:1840`), conferência dos 6 números (`:1847`) e o código no `entrar` (`:1850`; `public/compartilhado/js/clientes.js:63`).
+
+**"Meus pedidos" desde a criação da conta** (decisão 2):
+- **Coluna nova `clientes.conta_desde`** (`src/schema.sql:503-515`). A conta vê o que foi feito **a partir** dessa data. Vazio quer dizer "tudo".
+  - **Conta nova:** a hora em que foi criada (padrão da coluna).
+  - **Cadastros que já existiam:** a data em que foram criados (`criado_em`). A coluna é criada e preenchida juntas, uma vez só. Nas outras subidas do servidor, o bloco não faz nada.
+  - **1º acesso por código** de um cadastro sem senha (a loja, a mesa ou o balcão criou): `conta_desde` fica vazio, e o histórico aparece inteiro (`src/servicos.js:2586-2597`, `definirSenhaComCodigo`). "Esqueci a senha" numa conta que já tinha senha não muda a data.
+- **Onde vale o corte** (tudo o que a sessão do cliente vê de pedidos):
+  - "Meus pedidos" (`src/estado.js:316-325`);
+  - mesas pagas: só aparecem se a pessoa pediu nelas depois de criar a conta, e só essas rodadas ficam marcadas como dela (`src/estado.js:334-339` e `:357`);
+  - avaliar pedido e mesa: o pedido de antes recebe 403 "Este pedido não é da sua conta."; a mesa, "Esta comanda não é da sua conta." (`src/avaliacoes.js:46-48`, `daConta`; `:72` e `:94`; rotas em `src/rotas.js:492-500`).
+- **Endereços salvos:** não precisaram de corte. Eles ficam no próprio cadastro, e não nos pedidos do celular. A conta nova nasce sem endereço. O cadastro que já existia só abre com a senha dele ou com o código do primeiro acesso.
+- **A equipe continua vendo tudo.** A ficha do cliente no painel (`GET /clientes/:telefone/historico`) mostra todos os pedidos do celular, como antes.
+
+**Por que o primeiro acesso vê tudo e a conta nova não, se as duas provam o celular com o código.** O código prova que a pessoa tem o celular **hoje**. Não prova que foi ela quem fez os pedidos antigos com aquele número:
+- a operadora reaproveita números de quem cancelou a linha;
+- o celular pode ter sido digitado errado no balcão, ou ser de outra pessoa da casa.
+
+No primeiro acesso, a loja já tinha ligado o cadastro a essa pessoa (nome e celular) quando ela pediu. O histórico é **do cadastro**, e o código confirma que quem entra é o dono desse cadastro. Por isso ele vê tudo, como o dono decidiu. Na conta nova, não existia cadastro: os pedidos antigos estão ligados só ao número, e a decisão 2 vale como proteção extra. O código e o corte juntos fecham o achado A1 mesmo nos casos em que o código sozinho não bastaria.
+
+**Casos de borda conferidos:**
+- **Troca de celular** pela conta: continua pedindo o código no número novo (`src/servicos.js:2629`). A conta leva a data dela. Os pedidos do número novo feitos depois dessa data passam a aparecer: o código provou o número novo, como no primeiro acesso.
+- **Pedido do cardápio sem conta:** continua como antes. A mesa pelo QR funciona sem conta. Sem entrar, o aparelho vê só os pedidos dele em andamento nas últimas 12 horas. Entrega e retirada já pediam a conta.
+- **QR da mesa e palavra-chave:** não foram mexidos (backlog).
+- **"Novo cliente" do painel:** a loja cria a conta com senha e manda a senha pelo WhatsApp do cliente. A conta vale desde a criação, como as outras.
+
+**Guias:**
+- `docs/operacao/GUIA-ADMINISTRADOR.md:358` (Clientes) e `:395-396` (tabela "Se acontecer…"): o código para criar a conta e os pedidos antigos que não aparecem.
+- `docs/operacao/GUIA-ATENDENTE-CAIXA.md:340-341`: o mesmo, para o balcão.
+- `README.md:77`: a conta do cliente na lista de segurança. O item saiu dos "Próximos passos".
+
+**Testes:**
+- **Novo `test/cadastro-codigo.test.js`** (10 testes):
+  - sem código: recusado, e nada é criado; código que ninguém pediu também;
+  - código errado: recusado 4 vezes, o 5º dá 429, e o código certo não vale mais; pedido repetido em 45 s recusado;
+  - código certo: cria a conta e já entra; nome ou senha fora da regra não gastam o código; `conta_desde` = agora; o celular com cadastro não recebe código de cadastro;
+  - "Meus pedidos" da conta nova não mostra o pedido de balcão nem a mesa paga de antes e mostra os de depois; avaliar os de antes recebe 403, e os de depois passa; a equipe continua vendo os dois;
+  - 1º acesso por código (cadastro sem senha): `conta_desde` vazio, e o pedido antigo aparece; o código de cadastro é recusado para esse celular; "Esqueci a senha" não muda a data;
+  - WhatsApp fora do ar: 503, e o celular pede de novo em seguida;
+  - M4: o 6º código do mesmo aparelho na hora é recusado;
+  - `WHATSAPP_SIMULAR=1` (num processo à parte): o código aparece no log, sem o celular inteiro;
+  - migração: o cadastro antigo vale desde `criado_em`; rodar o schema de novo não mexe em nada; cadastro novo vale desde agora.
+- **Alterados:**
+  - `test/permissoes-lote2.test.js:53` e `:262`: a rota nova no mapa (pública) e na lista das escritas que não avisam as telas (só manda o código). O `/cliente/entrar` continua avisando por dentro, só no cadastro novo;
+  - `test/seguranca-publicacao.test.js:131-147` (A2): o cadastro novo pede o código antes; pedir o código não avisa nenhuma tela, e o cadastro avisa e refaz a lista de clientes, como antes.
+- **Suíte depois do item 1:** 739 testes, todos passando (eram 729).
+
+**Para o dono conferir no navegador** (servidor local com `WHATSAPP_SIMULAR=1`; o código aparece no terminal):
+1. Abra o cardápio numa janela anônima e toque no ícone de usuário.
+2. Digite um celular que nunca pediu na loja e toque em **Continuar**. Confira o título "Crie seu cadastro" e o campo **Código recebido no WhatsApp**. No terminal aparece "seu código para confirmar o cadastro é \*……\*".
+3. Digite um código errado: aparece "Código incorreto. Confira a mensagem no WhatsApp.". Toque em **Não recebeu? Reenviar código**: antes de 45 s, aparece "Aguarde alguns segundos…".
+4. Digite o código certo, o nome e a senha: aparece "Cadastro criado. Bem-vindo, …!".
+5. Faça um pedido de retirada pelo próprio cardápio: ele aparece em **Meus pedidos** (foi feito depois da conta).
+6. Com outro celular, faça antes uma venda na **Frente de caixa**: toque em "Usar o celular … sem cadastro" e, em **Cadastrar este cliente?**, toque em **Agora não**. Depois crie a conta desse celular pelo cardápio: **Meus pedidos** fica vazio, e a ficha do cliente no painel (depois de cadastrado) mostra a venda.
+7. Primeiro acesso: use um celular que pediu pela mesa (QR) sem conta. No cardápio, ele pede o código do primeiro acesso; depois de criar a senha, **Meus pedidos** mostra os pedidos antigos.

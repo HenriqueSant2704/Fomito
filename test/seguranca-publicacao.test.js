@@ -129,7 +129,16 @@ test('A2 · chamadas de verdade: quem avisa e quem não avisa', { skip: pular },
   });
 
   await t.test('cliente: o cadastro novo avisa e refaz a lista; entrar de novo não; trocar o nome refaz', async () => {
-    const corpo = { telefone: TELS[1], nome: 'Cliente A2', senha: 'abcd1234' };
+    /* Cadastro com código (07/12): o código do WhatsApp vem antes. Pedir o código não avisa nenhuma tela */
+    const whatsapp = require('../src/whatsapp');
+    const enviarDeVerdade = whatsapp.enviarTexto;
+    let mensagem = '';
+    whatsapp.enviarTexto = async (numero, txt) => { mensagem = txt; };
+    let pedido;
+    try { pedido = await medir('POST', '/api/cliente/cadastro/codigo', { corpo: { telefone: TELS[1] }, headers: { 'X-Dispositivo': 'seg-a2-aparelho-2' } }); } finally { whatsapp.enviarTexto = enviarDeVerdade; }
+    assert.equal(pedido.status, 200);
+    assert.deepEqual([pedido.mudou, pedido.limpezas], [0, 0]);
+    const corpo = { telefone: TELS[1], nome: 'Cliente A2', senha: 'abcd1234', codigo: mensagem.match(/\*(\d{6})\*/)[1] };
     const novo = await medir('POST', '/api/cliente/entrar', { corpo, headers: { 'X-Dispositivo': 'seg-a2-aparelho-2' } });
     assert.equal(novo.status, 200);
     assert.equal(novo.json.novo, true);

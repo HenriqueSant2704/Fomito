@@ -332,6 +332,7 @@ Atualizado em 07/12/2026 com o sistema completo (Etapas 3, 4 e 5 e Lote 3)
 - **Opções:** (a) exigir o código de 6 números pelo WhatsApp no cadastro novo; (b) mostrar em "Meus pedidos" só o que foi feito depois de criar a conta.
 - **Recomendação:** (a), e (b) junto como proteção extra.
 - **Sem resposta:** fica como hoje (risco de dados pessoais de clientes).
+- **Situação (07/12):** respondida (a e b) e aplicada na branch `cadastro`. Ver `RELATORIO-MUDANCAS.md`, "Cadastro com código e roteiro (07/12)".
 
 ### 25. QR e palavra-chave da mesa
 - **Contexto:** o link do QR de cada mesa nunca muda e a palavra-chave tem só 48 possibilidades. Quem já sentou na mesa guarda o link e, de fora da loja, vê o primeiro nome e o total de quem está lá e consegue abrir comanda numa mesa vazia e mandar pedido para a cozinha.

@@ -500,3 +500,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS pedidos_envio ON pedidos ((dados->'envio'->>'c
 ALTER TABLE convenio_pagamentos ADD COLUMN IF NOT EXISTS chave text;
 CREATE UNIQUE INDEX IF NOT EXISTS convenio_pagamentos_chave ON convenio_pagamentos (chave) WHERE chave IS NOT NULL;
 -- A rodada da mesa guarda a chave dentro da comanda (dados.rodadas[].chave), conferida com a comanda travada.
+
+-- CADASTRO COM CÓDIGO (07/12, decisão do dono; PENDENCIAS-DO-DONO item 24). A sessão do cliente do cardápio vê
+-- ("Meus pedidos", mesas pagas e avaliar) só o que foi feito a partir de clientes.conta_desde. Vazio = o histórico todo:
+-- é o 1º acesso por código de um cadastro que a loja (ou a mesa) criou sem senha (src/servicos.js, definirSenhaComCodigo).
+-- Conta nova: a hora em que foi criada (DEFAULT). Os cadastros que já existiam valem desde a data em que foram criados.
+-- Roda uma vez só: a coluna é criada e preenchida juntas; nas outras subidas o bloco não faz nada.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = current_schema() AND table_name = 'clientes' AND column_name = 'conta_desde') THEN
+    ALTER TABLE clientes ADD COLUMN conta_desde timestamptz DEFAULT now();
+    UPDATE clientes SET conta_desde = criado_em;
+  END IF;
+END $$;

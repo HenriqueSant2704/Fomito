@@ -2425,7 +2425,8 @@ async function buscarCliente(telefone) {
 
 /* ---------- Entrar como cliente (janelinha "Quem é você?", ajustes 66 e 72) ----------
    1) O cliente digita o celular (conferirCelular): cadastrado mostra o nome e pede a SENHA;
-      celular novo pede nome + uma senha criada na hora.
+      celular novo recebe o código no WhatsApp (pedirCodigoCadastro) e pede nome + uma senha criada na hora + o código
+      (cadastro com código, 07/12).
    2) Cliente antigo sem senha (cadastrado pela loja, pela mesa ou antes do ajuste 72) e "Esqueci a senha":
       chega um código no WhatsApp DO PRÓPRIO número e ele cria a senha (definirSenhaComCodigo).
    A senha fica criptografada (bcrypt), como a da equipe. */
@@ -2467,7 +2468,7 @@ function travasVigentes(erros) {
   return Object.fromEntries(Object.entries(erros?.ips || {}).filter(([, t]) => t && t.ate > agora)); // trava vencida não conta mais
 }
 
-async function entrarCliente({ telefone, nome, senha }, { ip } = {}) {
+async function entrarCliente({ telefone, nome, senha, codigo }, { ip } = {}) {
   const tel = telDoCliente(telefone);
   const { rows } = await db.query('SELECT * FROM clientes WHERE telefone = $1', [tel]);
   const cli = rows[0];
@@ -2491,10 +2492,16 @@ async function entrarCliente({ telefone, nome, senha }, { ip } = {}) {
     }
     return { cliente: cli, novo: false };
   }
-  /* Celular novo: cadastro com nome + senha (vai para Clientes do painel) */
+  /* Celular novo: cadastro com nome + senha + o código que chegou no WhatsApp deste número (vai para Clientes do painel).
+     Cadastro com código (07/12, decisão do dono; item 24): sem o código, qualquer pessoa criava a conta com o celular de outra
+     e via os pedidos feitos com ele (inclusive no balcão). O código é conferido por último: nome ou senha fora da regra não
+     gastam a tentativa. A conta nova vê só o que for feito daqui em diante (clientes.conta_desde = agora, o padrão). */
   const n = texto(nome, 80);
   if (n.length < 2 || !/[A-Za-zÀ-ÿ]{2}/.test(n)) falhar(400, 'Digite seu nome.');
-  const hash = await bcrypt.hash(lerSenha(senha), 10);
+  const senhaNova = lerSenha(senha);
+  if (!String(codigo ?? '').replace(/\D/g, '')) falhar(400, CADASTRO_SEM_CODIGO);
+  usarCodigo(codigosCadastro, tel, codigo);
+  const hash = await bcrypt.hash(senhaNova, 10);
   const { rows: [criado] } = await db.query(
     `INSERT INTO clientes (telefone, nome, senha_hash) VALUES ($1, $2, $3)
      ON CONFLICT (telefone) DO NOTHING RETURNING *`, [tel, n, hash]);
@@ -2505,7 +2512,7 @@ async function entrarCliente({ telefone, nome, senha }, { ip } = {}) {
 /* Código de 6 números no WhatsApp do próprio cliente: criar a senha (1º acesso), esqueci a senha e trocar a senha */
 const codigosSenha = new Map(); // celular → { codigo, ate, erros, enviadoEm }
 /* M4 (segurança antes da publicação, com as correções da revisão): WhatsApp em massa. Além do limite por celular
-   (rotas.js), cada código conta, por hora, SOMANDO os dois tipos (senha e troca de celular):
+   (rotas.js), cada código conta, por hora, SOMANDO os três tipos (senha, cadastro novo e troca de celular):
      • 5 por aparelho (X-Dispositivo; sem ele, 5 pelo IP)
      • 30 por IP: cabe o Wi-Fi da loja, onde todos saem pelo mesmo IP (com 5 por IP, o 6º cliente da loja ficava sem código)
      • 60 na loja toda. RISCO ACEITO, DECISÃO DO DONO: quem tiver 2 redes e celulares cadastrados pode gastar os 60 da hora,
@@ -2535,30 +2542,57 @@ async function enviarCodigo(origem, numero, texto, mensagemFora) {
     falhar(err.status === 400 ? 400 : 503, err.status === 400 ? err.message : mensagemFora);
   }
 }
+/** Confere o código guardado em "mapa" (10 minutos; 5 erros apagam o código) e o tira do mapa quando acerta */
+function usarCodigo(mapa, chave, codigo) {
+  const p = mapa.get(chave);
+  if (!p || p.ate < Date.now()) { mapa.delete(chave); falhar(400, 'O código expirou. Solicite um novo.'); }
+  if (String(codigo || '').replace(/\D/g, '') !== p.codigo) {
+    if (++p.erros >= 5) { mapa.delete(chave); falhar(429, 'Código incorreto várias vezes. Solicite um novo.'); }
+    falhar(400, 'Código incorreto. Confira a mensagem no WhatsApp.');
+  }
+  mapa.delete(chave);
+  return p;
+}
+/** Sorteia e manda o código de 6 números para o próprio celular; o código só vale depois que o WhatsApp aceitou o envio */
+async function mandarCodigo(mapa, tel, para, origem) {
+  const atual = mapa.get(tel);
+  if (atual && atual.enviadoEm > Date.now() - 45000) falhar(429, 'Aguarde alguns segundos para solicitar outro código.');
+  const codigo = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+  const { config } = loja.obter();
+  await enviarCodigo(origem, tel, `${config.marca.nome}: seu código para ${para} é *${codigo}*. Não compartilhe com ninguém. Se não foi você, ignore esta mensagem.`,
+    'Não foi possível enviar o código agora (WhatsApp da loja fora do ar). Tente mais tarde ou entre em contato com a loja.');
+  mapa.set(tel, { codigo, ate: Date.now() + 10 * 60 * 1000, erros: 0, enviadoEm: Date.now() });
+  return { enviadoPara: formatarTelefone(tel) };
+}
 async function pedirCodigoSenha(telefone, origem = {}) {
   const tel = telDoCliente(telefone);
   const { rows } = await db.query('SELECT 1 FROM clientes WHERE telefone = $1', [tel]);
   if (!rows[0]) falhar(404, 'Este celular não tem cadastro. Faça o cadastro com nome e senha.');
-  const atual = codigosSenha.get(tel);
-  if (atual && atual.enviadoEm > Date.now() - 45000) falhar(429, 'Aguarde alguns segundos para solicitar outro código.');
-  const codigo = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
-  const { config } = loja.obter();
-  await enviarCodigo(origem, tel, `${config.marca.nome}: seu código para criar a senha é *${codigo}*. Não compartilhe com ninguém. Se não foi você, ignore esta mensagem.`,
-    'Não foi possível enviar o código agora (WhatsApp da loja fora do ar). Tente mais tarde ou entre em contato com a loja.');
-  codigosSenha.set(tel, { codigo, ate: Date.now() + 10 * 60 * 1000, erros: 0, enviadoEm: Date.now() });
-  return { enviadoPara: formatarTelefone(tel) };
+  return mandarCodigo(codigosSenha, tel, 'criar a senha', origem);
+}
+/* Cadastro com código (07/12, decisão do dono): o celular SEM cadastro recebe o código para criar a conta (entrarCliente).
+   Mesmo envio, mesmos limites (M4) e o mesmo prazo do código de senha, num mapa próprio: um não serve no lugar do outro. */
+const codigosCadastro = new Map(); // celular → { codigo, ate, erros, enviadoEm }
+const CADASTRO_SEM_CODIGO = 'Para criar a conta, informe o código de 6 números enviado para o seu WhatsApp.';
+async function pedirCodigoCadastro(telefone, origem = {}) {
+  const tel = telDoCliente(telefone);
+  const { rows } = await db.query('SELECT senha_hash FROM clientes WHERE telefone = $1', [tel]);
+  if (rows[0]) {
+    falhar(409, rows[0].senha_hash ? 'Este celular já tem cadastro. Informe a sua senha para entrar.'
+      : 'Este celular já tem cadastro na loja. Crie a sua senha com o código de primeiro acesso.');
+  }
+  return mandarCodigo(codigosCadastro, tel, 'confirmar o cadastro', origem);
 }
 async function definirSenhaComCodigo({ telefone, codigo, senha }) {
   const tel = telDoCliente(telefone);
   const nova = lerSenha(senha);
-  const p = codigosSenha.get(tel);
-  if (!p || p.ate < Date.now()) { codigosSenha.delete(tel); falhar(400, 'O código expirou. Solicite um novo.'); }
-  if (String(codigo || '').replace(/\D/g, '') !== p.codigo) {
-    if (++p.erros >= 5) { codigosSenha.delete(tel); falhar(429, 'Código incorreto várias vezes. Solicite um novo.'); }
-    falhar(400, 'Código incorreto. Confira a mensagem no WhatsApp.');
-  }
-  codigosSenha.delete(tel);
-  const { rows } = await db.query('UPDATE clientes SET senha_hash = $2, erros_senha = NULL WHERE telefone = $1 RETURNING *', [tel, await bcrypt.hash(nova, 10)]);
+  usarCodigo(codigosSenha, tel, codigo);
+  /* 1º acesso (o cadastro não tinha senha: a loja ou a mesa criou): o código prova que o celular é desta pessoa, e o
+     histórico do cadastro passa a aparecer inteiro (conta_desde vazio). "Esqueci a senha" não muda o que a conta vê.
+     No UPDATE, o "senha_hash" do CASE é o valor de antes da troca. */
+  const { rows } = await db.query(
+    `UPDATE clientes SET senha_hash = $2, erros_senha = NULL, conta_desde = CASE WHEN senha_hash IS NULL THEN NULL ELSE conta_desde END
+      WHERE telefone = $1 RETURNING *`, [tel, await bcrypt.hash(nova, 10)]);
   if (!rows[0]) falhar(404, 'Cadastro não encontrado.');
   return rows[0];
 }
@@ -2592,14 +2626,7 @@ async function pedirCodigoTroca(tel, novoTelefone, origem = {}) {
   return { enviadoPara: formatarTelefone(novo) };
 }
 async function confirmarTrocaTelefone(tel, codigo) {
-  const p = codigosTroca.get(tel);
-  if (!p || p.ate < Date.now()) { codigosTroca.delete(tel); falhar(400, 'O código expirou. Solicite um novo.'); }
-  if (String(codigo || '').replace(/\D/g, '') !== p.codigo) {
-    if (++p.erros >= 5) { codigosTroca.delete(tel); falhar(429, 'Código incorreto várias vezes. Solicite um novo.'); }
-    falhar(400, 'Código incorreto. Confira a mensagem no WhatsApp.');
-  }
-  codigosTroca.delete(tel);
-  const novo = p.novo;
+  const { novo } = usarCodigo(codigosTroca, tel, codigo);
   return db.tx(async (c) => {
     const { rows: ja } = await c.query('SELECT 1 FROM clientes WHERE telefone = $1', [novo]);
     if (ja[0]) falhar(409, 'Esse celular já tem outro cadastro na loja.');
@@ -3012,5 +3039,5 @@ module.exports = {
   venderNaFrente, desfazerVendaFrente, opcoesDesfazerFrente, reservarRecebimento, liberarRecebimento, acrescentarNaConta,
   criarPedido, envioJaGravado, rodadaJaGravada, editarPedido, avancarPedido, ajustarPedido, pagarPedido, aCobrar, cancelarPedido, opcoesDevolucao, sairParaEntrega, concluirEntrega,
   lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, servicoNaComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
-  buscarCliente, salvarCliente, removerEnderecoCliente, criarClientePelaLoja, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, definirSenhaComCodigo,
+  buscarCliente, salvarCliente, removerEnderecoCliente, criarClientePelaLoja, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, pedirCodigoCadastro, definirSenhaComCodigo,
 };
