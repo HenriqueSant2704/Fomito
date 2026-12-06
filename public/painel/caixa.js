@@ -825,6 +825,8 @@ function saldoCaixa(k) {
   return `<b class="num caixas-saldo__valor ${v < 0 ? "valor-saida" : ""}">${reaisC(v)}</b>${menor ? `<span class="caixas-saldo__menor num">${menor}</span>` : ""}`;
 }
 
+const botaoEditarCaixa = (k) => `<button class="btn btn--contorno btn--sm caixas-acoes__editar" data-editar-caixa="${k.id}" aria-label="Editar ${escDia(k.nome)}" title="Editar ${escDia(k.nome)}">${icone("editar", "ic--sm")}<span class="caixas-acoes__texto">Editar</span></button>`;
+
 function acoesCaixa(k) {
   const principal = !k.controlaSessao ? ""
     : k.sessao ? `<button class="btn btn--primario btn--sm" data-fechar-um="${k.id}">${icone("cadeado", "ic--sm")} Fechar caixa</button>`
@@ -832,7 +834,7 @@ function acoesCaixa(k) {
   return `
     <div class="caixas-acoes">
       <button class="btn btn--contorno btn--sm" data-mov-caixa="${k.id}">Movimentações</button>
-      ${ehAdmin ? `<button class="btn btn--contorno btn--sm caixas-acoes__editar" data-editar-caixa="${k.id}" aria-label="Editar ${escDia(k.nome)}" title="Editar ${escDia(k.nome)}">${icone("editar", "ic--sm")}<span class="caixas-acoes__texto">Editar</span></button>` : ""}
+      ${ehAdmin ? botaoEditarCaixa(k) : ""}
       ${principal}
     </div>`;
 }
@@ -851,27 +853,82 @@ const linhaCaixa = (k) => `
    inclusive contas e maquininhas. Centavos inteiros: a soma não arredonda. */
 const saldoTotalDosCaixas = (lista) => lista.reduce((s, k) => s + (Number(k.saldo) || 0), 0);
 
+/* Caixas desativados (pedido do dono, 06/12/2026): só o administrador vê, num grupo "Desativados" no fim da lista,
+   escondido até "Mostrar desativados (N)". O estado do painel traz só os ativos; os desativados vêm da lista do
+   cadastro (financeiro.js, fin.contas), carregada uma vez ao abrir a página e de novo ao mostrar. Para o atendente nada muda. */
+let mostrarDesativadosCaixas = false;
+let pediuDesativadosCaixas = false;
+function caixasDesativados(ativos) {
+  if (!ehAdmin) return [];
+  if (!fin.contas && !pediuDesativadosCaixas) {
+    pediuDesativadosCaixas = true;
+    carregarBaseFin().then(() => { if (fin.contas && !$('[data-secao="caixa"].secao').hidden) renderCaixa(); });
+  }
+  const ids = new Set(ativos.map((k) => k.id));
+  return finContas().filter((k) => !k.ativo && k.papel !== "historico" && !ids.has(k.id));
+}
+const linhaDesativado = (k) => `
+  <tr class="caixas-linha--desativado">
+    <td data-rotulo="Caixa"><div class="caixas-nome"><span class="caixa-cx__icone">${icone(iconeConta(k), "ic--sm")}</span>
+      <span class="pilha" style="gap:0;min-width:0"><b class="caixas-nome__titulo">${escDia(k.nome)}</b><span class="caixas-nome__tipo">${k.papel === "cofre" ? "Cofre" : TIPOS_CAIXA[k.tipo] || "Outro"}</span></span></div></td>
+    <td data-rotulo="Situação"><span class="tag tag--cinza">Desativado</span></td>
+    <td data-rotulo="Resumo de hoje"><span class="caixas-resumo"><span class="caixas-resumo__2">Fora das opções; histórico mantido</span></span></td>
+    <td class="dir" data-rotulo="Saldo"><span class="caixas-saldo"><b class="num caixas-saldo__valor">${reaisC(k.saldo)}</b></span></td>
+    <td class="dir" data-rotulo="Ações"><div class="caixas-acoes">
+      <button class="btn btn--contorno btn--sm" data-mov-caixa="${k.id}">Movimentações</button>
+      ${botaoEditarCaixa(k)}
+      <button class="btn btn--primario btn--sm" data-ativar-caixa="${k.id}">${icone("check", "ic--sm")} Ativar</button>
+    </div></td>
+  </tr>`;
+
 function tabelaCaixas() {
   const { caixas } = novoCaixa();
   if (!caixas.length) return `<div class="card painel-card"><p class="suave">Nenhum caixa disponível para você. ${ehAdmin ? "Crie um caixa em Configurações › Caixa." : "Solicite ao administrador a liberação de um caixa para o seu usuário."}</p></div>`;
   const grupos = GRUPOS_CAIXAS.map(([id, titulo, doGrupo]) => ({ id, titulo, lista: caixas.filter(doGrupo) })).filter((g) => g.lista.length);
+  const desativados = caixasDesativados(caixas);
+  if (!desativados.length) mostrarDesativadosCaixas = false;
+  const comDesativados = mostrarDesativadosCaixas && desativados.length;
   return `
     <div class="card painel-card caixas-card">
       <div class="tabela-rolagem">
         <table class="tabela tabela--caixas">
           <thead><tr><th>Caixa</th><th>Situação</th><th>Resumo de hoje</th><th class="dir">Saldo</th><th class="dir">Ações</th></tr></thead>
-          <tbody>${grupos.map((g) => `<tr class="caixas-grupo"><td colspan="5">${g.titulo}</td></tr>${g.lista.map(linhaCaixa).join("")}`).join("")}</tbody>
+          <tbody>${grupos.map((g) => `<tr class="caixas-grupo"><td colspan="5">${g.titulo}</td></tr>${g.lista.map(linhaCaixa).join("")}`).join("")}${comDesativados ? `<tr class="caixas-grupo"><td colspan="5">Desativados</td></tr>${desativados.map(linhaDesativado).join("")}` : ""}</tbody>
           <tfoot>
             <tr class="caixas-total">
-              <td colspan="3">Saldo total dos caixas</td>
+              <td colspan="3">${comDesativados ? "Saldo total dos caixas ativos" : "Saldo total dos caixas"}</td>
               <td class="dir"><span class="caixas-saldo"><b class="num caixas-saldo__valor">${reaisC(saldoTotalDosCaixas(caixas))}</b></span></td>
               <td></td>
             </tr>
           </tfoot>
         </table>
       </div>
+      ${desativados.length ? `<div class="caixas-desativados"><button type="button" class="link pequeno" data-mostrar-desativados>${comDesativados ? "Ocultar desativados" : `Mostrar desativados (${desativados.length})`}</button></div>` : ""}
     </div>`;
 }
+
+/* "Mostrar desativados" e "Ativar" (sem confirmação: só volta o caixa às opções). Ativar manda só nome, tipo e
+   ativo: o resto do cadastro fica como estava (contas.salvar). */
+document.addEventListener("click", async (e) => {
+  if (!e.target.closest?.('[data-secao="caixa"].secao')) return;
+  if (e.target.closest("[data-mostrar-desativados]")) {
+    mostrarDesativadosCaixas = !mostrarDesativadosCaixas;
+    if (mostrarDesativadosCaixas) await carregarBaseFin(true);
+    return renderCaixa();
+  }
+  const ativar = e.target.closest("[data-ativar-caixa]");
+  if (!ativar || ativar.disabled) return;
+  const k = finConta(ativar.dataset.ativarCaixa);
+  if (!k) return toast("Este caixa não foi encontrado. Atualize a página.", "info");
+  ativar.disabled = true;
+  try {
+    await Fomito.api("PUT", `/financeiro/contas/${k.id}`, { nome: k.nome, tipo: k.tipo, ativo: true });
+  } catch (err) { ativar.disabled = false; return toast(err.message, "info"); }
+  toast(`${escDia(k.nome)} ativado`, "check");
+  await carregarBaseFin(true);
+  await Fomito.sincronizar().catch(() => {});
+  renderCaixa();
+});
 
 /* Topo: só as ações (unir ao dia de hoje e abrir caixas, quando cabem) e os atalhos da página.
    A explicação do dia fechado ou atrasado fica na faixa do topo do painel (painel.js). */

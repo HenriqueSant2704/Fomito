@@ -4,6 +4,8 @@
 // a partir do caixa novo tem que bater com o que está aqui.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+/* O dia de referência inclui a revenda do estoque: o módulo vem desligado desde 06/12/2026 e é ligado só aqui */
+process.env.ESTOQUE = '1';
 const { zerar, abrirGaveta, fecharGaveta, pagamentosAbertos, pular } = require('./ajuda-banco');
 
 test.after(() => { if (!pular) return require('../src/db').pool.end(); });

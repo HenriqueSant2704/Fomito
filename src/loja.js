@@ -118,12 +118,10 @@ async function carregar() {
   return atual;
 }
 
-/* Módulo de estoque (ajuste 87): a Produção do cliente vai SEM estoque, que fica só no Teste (decisão do Miguel, 30/11).
-   ESTOQUE=1 liga e ESTOQUE=0 desliga em qualquer servidor. Sem a variável: liga no Teste (prontito.onrender.com)
-   e no computador de desenvolvimento; em qualquer outro serviço do Render (a Produção) fica desligado. */
-const estoqueLigado = () => (process.env.ESTOQUE
-  ? process.env.ESTOQUE === '1'
-  : !process.env.RENDER || process.env.RENDER_EXTERNAL_HOSTNAME === 'prontito.onrender.com');
+/* Módulo de estoque (ajuste 87): a Produção do cliente vai SEM estoque (decisão do Miguel, 30/11).
+   Desde 06/12/2026 (decisão do Lucas): o estoque fica para a segunda versão e vem DESLIGADO em todo lugar,
+   inclusive no Teste e no computador de desenvolvimento. Só liga com a variável ESTOQUE=1. */
+const estoqueLigado = () => process.env.ESTOQUE === '1';
 /* Baixa automática pela ficha: só com o módulo ligado e o modo Automático escolhido */
 const baixaAutomatica = () => estoqueLigado() && atual?.config?.estoque?.automatico === true;
 

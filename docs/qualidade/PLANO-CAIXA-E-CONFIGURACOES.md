@@ -233,3 +233,67 @@ Proposta em `PROPOSTA-CATEGORIAS-CARDAPIO.md` (15 → 8 categorias). **Aprovada 
 | 6 | Doces | 1 | (sem mudança) |
 
 Sucos saem prontos do balcão (não vão para a cozinha): Bebidas inteira fica marcada como "não vai para a cozinha" na Etapa 3. Atenção: o painel não reordena itens dentro da categoria; as porções da casa ficam na ordem em que forem movidas. **Atualização (06/12):** o painel passou a ordenar os itens dentro da categoria, e o produto movido para outra categoria vai para o fim dela; o passo a passo para aplicar as 6 categorias com a ordem aprovada está em `RELATORIO-MUDANCAS.md`, seção "Cardápio: ordenar itens dentro da categoria".
+Sucos saem prontos do balcão (não vão para a cozinha): Bebidas inteira fica marcada como "não vai para a cozinha" na Etapa 3. Atenção: o painel não reordena itens dentro da categoria; as porções da casa ficam na ordem em que forem movidas.
+
+## 16. Respostas do dono (06/12/2026, Frente de caixa)
+
+| Tema | Decisão |
+|---|---|
+| Acrescentar item em comanda aberta pelo QR | O caixa acrescenta **sem pedir a palavra-chave**; fica registrado "Lançado pelo caixa (nome)" |
+| Cliente sem cadastro na venda direta | **Perguntar ao operador** ao concluir: "Cadastrar este cliente?" |
+| Venda da Frente de caixa de um dia já fechado | **Igual ao pedido pago**: cancela e devolve pelo caixa aberto de hoje, com "Devolver de"; o caixa do dia da venda não muda; o estoque volta |
+| Ativar e desativar caixa | Pedido do dono: interruptor "Caixa ativo" no Editar e "Mostrar desativados" na página Caixas |
+
+## 17. Respostas do dono (06/12/2026, publicação)
+
+| Tema | Decisão |
+|---|---|
+| Estoque | **Desligado até a segunda versão** (só liga com `ESTOQUE=1`) |
+| Lote 3 da auditoria (telas e rede) | **Entra antes da publicação** |
+| Dados que já estão no Neon (D3) | **Começar com o caixa zerado.** Exige roteiro próprio, com backup e autorização explícita no momento (ação destrutiva/irreversível). O escopo exato (saldos, pedidos e fechamentos de teste) será proposto no roteiro para o dono aprovar |
+| Política de privacidade (LGPD) | **Depois** da publicação |
+| Merge para a `main` | **Pedir acesso de escrita** para a conta do dono; o merge é feito por ele, com o Claude, no dia |
+
+## 18. Respostas do dono (06/12/2026, Lote 3 · telas e rede)
+
+| Tema | Decisão |
+|---|---|
+| Web Push (aviso com a tela bloqueada) | **Backlog: fica para uma próxima etapa.** Na v1, com a tela bloqueada o aviso chega ao desbloquear; com a tela acesa (ou "Manter a tela acesa") os avisos funcionam |
+| Celulares da equipe | **Android Samsung, Android Motorola/outros e iPhone.** O roteiro de conferência roda nesses aparelhos. No iPhone, sem Web Push, não há notificação em segundo plano: só som e aviso com o app aberto |
+| Escopo da v1 do Lote 3 | 3A (conexão e indicador), 3B (avisos no Android sem push: notificação real, quadro honesto, Manter a tela acesa, app instalável) e 3C (chave de envio contra pedido/rodada/recebimento em dobro) |
+
+## Backlog (depois da publicação)
+
+- Web Push para garçom e motoboy (pronto para servir, conta pedida, pronto para entrega) — plano em `LOTE3-TELAS-E-REDE-PLANO-TECNICO.md`, item 3D.
+- Estoque, cadastro de produtos e código de barras (segunda versão).
+- Política de privacidade (LGPD).
+- Fases B2, D, E e F (ver seção 4).
+
+## 19. Caixa zerado na publicação (06/12/2026)
+
+Roteiro: `ROTEIRO-CAIXA-ZERADO.md`. Respostas do dono:
+
+| Tema | Decisão |
+|---|---|
+| Escopo | **Opção B aprovada**: apaga todo o movimento de teste (pedidos, comandas, turnos, sessões, lançamentos, repasses, comprovantes, travas, avaliações, pagamentos de convênio, auditoria de movimento) e o caixa "Histórico do caixa antigo"; mantém cardápio, configurações, equipe, mesas, caixas cadastrados (saldo zero), categorias, clientes, perfis, formas e marcos |
+| Numeração | **Recomeça**: pedido #1001 e comanda #2001 (o ensaio precisa provar que é seguro, inclusive o `ROLLBACK` da rodada a seco) |
+| Dados reais no Neon | **Não há**: tudo é teste (inclusive os R$ 23,00 de convênio em aberto) |
+| Quem executa | **O Claude**, na noite da publicação, depois do teste com a equipe e do aceite do dono, com backup duplo antes, rodada a seco com os números e **GO explícito do dono no momento** |
+| Pendente | Por quanto tempo guardar o `.dump` do período de teste (tem dados pessoais) — perguntar no dia |
+
+## 20. Respostas do dono (06/12/2026, guias de operação)
+
+| Tema | Decisão |
+|---|---|
+| Itens sem "Vai para a cozinha" na mesa (garçom e QR) | **Já saem prontos**: não entram na fila nem no cupom da cozinha; rodada mista manda só a parte da cozinha |
+| "Mandar para o caixa" no app do garçom | **Criar**: marca a mesa como "pediu a conta" e ela aparece em primeiro em Contas para receber, com aviso e som |
+| Comprovante da conta de mesa na Frente de caixa | **Perguntar, igual à venda** ("Imprimir comprovante?" com Sim marcado) |
+| Sem internet (contingência) | **Confirmado**: comandas de papel, cobrar normalmente na maquininha e no dinheiro, registrar no sistema quando a internet voltar (horário na observação) |
+| Taxa de entrega (Etapa 5, lote 5) | Feito na `etapa5`: aba Entrega, limite de R$ 100, tempo estimado obrigatório, só o administrador altera (revisar na Etapa 4) |
+
+## 21. Respostas do dono (06/12/2026)
+
+| Tema | Decisão |
+|---|---|
+| Entrega ou retirada só com itens sem cozinha | **Fica como está**: o pedido chega em Novos e o botão "Aceitar e marcar pronto" leva direto para Pronto |
+| Quantidade de mesas e QR das mesas (Etapa 4) | **Junto da permissão de Comandas** (`tela.comandas`), como hoje |
