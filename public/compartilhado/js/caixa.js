@@ -39,6 +39,8 @@ window.Fomito = window.Fomito || {};
   /** Venda rápida (fora dos lanches) e desfazer uma lançada errado (fica riscada, com o motivo) */
   const vendaRapida = ({ descricao, valor, forma, recebido, itens = [], caixa = null }) => Fomito.acao("POST", "/caixa/venda-rapida", { descricao, valor, forma, recebido, itens, caixa }); // itens: do estoque (ajuste 80)
   const desfazerRapida = (id, motivo) => Fomito.acao("POST", "/caixa/venda-rapida/desfazer", { id, motivo });
+  /** Venda da Frente de caixa lançada errado (Etapa 3): desfaz a venda inteira (todas as formas), com o motivo */
+  const desfazerFrente = (num, motivo) => Fomito.acao("POST", "/frente/desfazer", { num, motivo });
 
   /** Corrige um pagamento. Retorna o movimento corrigido, ou a mensagem de erro (texto). */
   async function corrigir(id, novo, { motivo }) {
@@ -60,5 +62,5 @@ window.Fomito = window.Fomito || {};
   /* Nomes que aparecem na tela (simples, para qualquer um entender) */
   const NOMES = { sangria: "Levar ao cofre", suprimento: "Trazer troco", fundo: "Abriu com" };
 
-  Fomito.caixa = { estado, aberto, abrir, vendaRapida, desfazerRapida, corrigir, correcoes, fechar, resumo, FORMAS, FORMAS_TODAS, NOMES };
+  Fomito.caixa = { estado, aberto, abrir, vendaRapida, desfazerRapida, desfazerFrente, corrigir, correcoes, fechar, resumo, FORMAS, FORMAS_TODAS, NOMES };
 })();

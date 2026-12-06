@@ -349,8 +349,9 @@ function blocoCorrecoes(correcoes) {
    todos os pedidos e mesas do dia (com o detalhe ao tocar). Não muda o caixa de hoje. */
 const escDia = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 /* "Pagamento estornado" ou "Venda desfeita". O estorno do cancelamento de pedido pago feito em produção antes da junção
-   (Miguel, 02 a 05/12) não tem "estorno: true", mas só venda rápida se desfaz: pagamento de pedido desfeito é estorno. */
-const foiEstorno = (m) => !!m.desfeita?.estorno || (m.tipo !== "rapida" && m.pedido != null);
+   (Miguel, 02 a 05/12) não tem "estorno: true", mas só venda rápida se desfaz: pagamento de pedido desfeito é estorno.
+   Etapa 3: a venda da Frente de caixa (frente) também se desfaz ("Venda desfeita"). */
+const foiEstorno = (m) => !!m.desfeita?.estorno || (m.tipo !== "rapida" && !m.frente && m.pedido != null);
 const diaLongo = (ts) => { const t = new Date(ts).toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" }); return t[0].toUpperCase() + t.slice(1); };
 const duracaoDia = (de, ate) => { const min = Math.max(0, Math.round((ate - de) / 60000)); return min >= 60 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, "0")}` : `${min} min`; };
 const bateu = (contado, esperado) => Math.abs(contado - esperado) < 0.005;
@@ -826,6 +827,27 @@ async function janelaDesfazerRapida(id) {
   });
 }
 
+/* Desfazer uma venda da Frente de caixa (Etapa 3): todas as formas saem do caixa (ficam riscadas, com o motivo),
+   o estoque volta e o pedido fica cancelado. Só com o dia da venda aberto (o servidor confere). */
+async function janelaDesfazerFrente(num) {
+  const partes = (await carregarPagamentosDia()).filter((x) => x.frente && Number(x.pedido) === num && !x.desfeita);
+  if (!partes.length) return toast("Esta venda não está no caixa aberto.", "info");
+  const total = partes.reduce((s, x) => s + x.valor, 0);
+  janelaCaixa(`Desfazer venda #${num}`, `
+    <div class="conferencia"><div class="entre"><span class="forte">${escDia(String(partes[0].ref || "").replace(/^Frente de caixa #\d+ · /, ""))}</span><span class="num forte">${moeda(total)}</span></div><div class="pequeno suave">${partes.map((x) => `${CURTAS[x.forma] || escDia(x.forma)} ${moeda(x.valor)}`).join(" · ")} · lançada por ${escDia(partes[0].por)} às ${horaCaixa(partes[0].hora)}</div></div>
+    <div class="campo"><label for="motivoFrente">Motivo <span class="obrigatorio">*</span></label><input id="motivoFrente" class="input" placeholder="Ex.: registrada em duplicidade"></div>
+    <div class="aviso">${icone("cadeado", "ic--sm")}<span>Todas as formas de pagamento desta venda deixam de contar no caixa, mas continuam visíveis, riscadas, com o seu nome e o motivo. Devolva o valor ao cliente, se for o caso.</span></div>
+    <p class="form-erro" id="erroCaixa" hidden></p>
+    <button class="btn btn--perigo btn--bloco" data-ok>${icone("fechar", "ic--sm")} Desfazer venda</button>`,
+  async (c) => {
+    const erro = (t) => { $("#erroCaixa", c).textContent = t; $("#erroCaixa", c).hidden = false; return false; };
+    const motivo = $("#motivoFrente", c).value.trim();
+    if (!motivo) return erro("Informe o motivo.");
+    try { await Fomito.caixa.desfazerFrente(num, motivo); } catch (err) { return erro(err.message); }
+    toast(`Venda #${num} desfeita`, "fechar");
+  });
+}
+
 /* ---------- Página Caixas: os caixas do restaurante em lista (Etapa 1, 05/12/2026) ----------
    Quem monta os caixas é o restaurante (Configurações › Caixa): um caixa só, um por atendente, por
    motoboy, por maquininha, o cofre... Aqui cada caixa é uma linha, com o que tem, e ABRE e FECHA sozinho.
@@ -1042,6 +1064,8 @@ async function acoesPagamentoMov(m) {
     comanda ? botao(`data-pag-redividir="${Number(p.comanda)}"`, "equipe", "Refazer a divisão") : "",
     comanda && Fomito.comandas.fechadas().some((f) => f.numero === p.comanda) ? botao(`data-pag-comanda="${Number(p.comanda)}"`, "conta", "Ver a comanda") : "",
     p.tipo === "rapida" ? botao(`data-pag-desfazer="${escDia(p.id)}"`, "fechar", "Desfazer venda rápida") : "",
+    /* Venda da Frente de caixa (Etapa 3): desfaz a venda inteira (todas as formas), com motivo. Convênio: pela página Convênios */
+    p.frente && p.pedido && p.forma !== "convenio" ? botao(`data-pag-desfazer-frente="${Number(p.pedido)}"`, "fechar", "Desfazer venda") : "",
   ].filter(Boolean);
   return `
     <div class="pilha fin-pagamento" style="gap:8px">
@@ -1055,10 +1079,11 @@ async function acoesPagamentoMov(m) {
 /** Liga os botões do bloco "Pagamento" na janela do detalhe: fecha o detalhe e abre a janela da ação */
 function ligarAcoesPagamentoMov(camada) {
   camada.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-pag-corrigir], [data-pag-historico], [data-pag-redividir], [data-pag-comanda], [data-pag-desfazer]");
+    const b = e.target.closest("[data-pag-corrigir], [data-pag-historico], [data-pag-redividir], [data-pag-comanda], [data-pag-desfazer], [data-pag-desfazer-frente]");
     if (!b) return;
     camada.remove();
     const d = b.dataset;
+    if (d.pagDesfazerFrente) return janelaDesfazerFrente(Number(d.pagDesfazerFrente));
     if (d.pagCorrigir) return janelaCorrigir(d.pagCorrigir);
     if (d.pagHistorico) return janelaHistorico(d.pagHistorico);
     if (d.pagRedividir) return janelaRedividir(Number(d.pagRedividir));

@@ -417,6 +417,8 @@ r.post('/caixa/corrigir', balcao, ok((req) => s.corrigirMovimento(String(req.bod
 r.post('/caixa/redividir', balcao, ok((req) => s.redividirComanda(req.body.comanda, req.body, nome(req))));
 /* Frente de caixa (Etapa 3): venda direta de itens que não vão para a cozinha, em uma ou mais formas */
 r.post('/frente/vender', balcao, ok((req) => s.venderNaFrente(req.body || {}, nome(req), req.usuario.perfil)));
+/* Desfazer uma venda da frente lançada errado (Movimentações › lançamento): só com o dia dela aberto, com motivo */
+r.post('/frente/desfazer', balcao, ok((req) => s.desfazerVendaFrente(req.body?.num, req.body || {}, nome(req))));
 /* "Pagamentos do dia" do turno aberto, pedidos só quando a tela precisa (fase C, P6): mesmos perfis que viam a lista no tempo real */
 r.get('/caixa/pagamentos', balcao, ok((req) => s.pagamentosDoDia(req.query.turno)));
 /* Fechamentos anteriores: a página completa de um dia (pedidos e mesas) */

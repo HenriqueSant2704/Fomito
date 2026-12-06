@@ -337,7 +337,7 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '') {
     const m = await pagamentoDoTurno(c, caixa, id);
     if (!m) falhar(404, 'Esse movimento não está no caixa aberto.');
     if (m.forma === 'convenio' || novo.forma === 'convenio' || m.tipo === 'convenio') falhar(400, 'Pagamentos de convênio não são corrigidos aqui. Utilize a página Convênios.');
-    if (m.desfeita) falhar(409, m.tipo === 'rapida' ? 'Essa venda rápida foi desfeita.' : 'Este pagamento foi estornado porque o pedido foi cancelado.');
+    if (m.desfeita) falhar(409, m.tipo === 'rapida' ? 'Essa venda rápida foi desfeita.' : m.frente ? 'Esta venda da Frente de caixa foi desfeita.' : 'Este pagamento foi estornado porque o pedido foi cancelado.');
     const antes = Object.fromEntries(CAMPOS.map((k) => [k, m[k] ?? null]));
     const depois = { ...antes };
     if (novo.valor !== undefined) depois.valor = numero(novo.valor);
@@ -384,11 +384,18 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '') {
     }
     /* Entrega e balcão: o pedido também passa a mostrar a forma certa (e o acerto do motoboy) */
     if (['entrega', 'balcao'].includes(m.tipo) && m.pedido) {
-      const mud = { pagoCom: m.forma, recebido: m.recebido ?? null, trocoDado: m.troco ?? null };
+      const { rows: [pl] } = await c.query('SELECT total, dados FROM pedidos WHERE num = $1 FOR UPDATE', [Number(m.pedido)]);
+      /* Pedido pago em várias formas (Etapa 3: venda da Frente de caixa e retirada paga na hora em várias formas):
+         como o ramo da comanda, pagamentos e pagoCom são remontados das partes ATIVAS do pedido no turno aberto
+         (a correção já lançou a versão nova); o valor pago passa a ser a soma das partes. */
+      const partes = Array.isArray(pl?.dados.pagamentos)
+        ? (await pagamentosDoTurno(c, caixa)).filter((x) => Number(x.pedido) === Number(m.pedido) && ['entrega', 'balcao'].includes(x.tipo) && !x.desfeita)
+        : null;
+      const mud = partes ? resumoDasPartes(partes) : { pagoCom: m.forma, recebido: m.recebido ?? null, trocoDado: m.troco ?? null };
+      const valorPago = partes ? arred(partes.reduce((s, x) => s + Number(x.valor), 0)) : depois.valor;
       /* Valor corrigido (segunda revisão da junção): o pedido passa a dizer quanto foi pago de verdade. As telas leem
          Fomito.pedidos.valorPago (ajusteValor.cobrado, senão o valor a cobrar); a devolução lê do caixa (pagoDoPedido). */
       if (Math.abs(Number(depois.valor) - Number(antes.valor)) >= 0.005) {
-        const { rows: [pl] } = await c.query('SELECT total, dados FROM pedidos WHERE num = $1', [Number(m.pedido)]);
         if (pl) {
           /* Terceira revisão: o ajuste é montado do zero (nada do anterior é espalhado). Valor corrigido igual ao valor a
              cobrar do pedido: vale o desconto ou acréscimo do pedido (ajusteDoPedido) ou nenhum; diferença zero não vira
@@ -397,9 +404,9 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '') {
           const total = arred(ped.total);
           const em = Date.now();
           const porque = texto(`Pagamento corrigido no caixa: ${texto(motivo, 160)}`, 200);
-          let novoAjuste = Math.abs(depois.valor - aCobrar(ped)) < 0.005
+          let novoAjuste = Math.abs(valorPago - aCobrar(ped)) < 0.005
             ? ajusteDoPedido(ped)
-            : { total, cobrado: depois.valor, diferenca: arred(depois.valor - total), motivo: porque, por, em, correcao: true };
+            : { total, cobrado: valorPago, diferenca: arred(valorPago - total), motivo: porque, por, em, correcao: true };
           /* Diferença zero: sem desconto no pedido, nenhum ajuste. Com desconto no pedido (ex.: o desconto não foi dado), fica
              o registro de que se pagou o total, para valorPago mostrar o valor pago de fato; as telas não mostram diferença zero. */
           if (novoAjuste && Math.abs(novoAjuste.diferenca) < 0.005) novoAjuste = ped.ajustePedido ? { ...novoAjuste, diferenca: 0 } : null;
@@ -1620,6 +1627,48 @@ async function venderNaFrente({ itens, telefone, cliente: nomeCliente, pagamento
   }
 }
 
+/**
+ * Desfaz uma venda da Frente de caixa lançada errado (POST /frente/desfazer, em Movimentações › lançamento › "Desfazer venda").
+ * Só com o dia da venda ainda aberto. Todas as partes do pagamento saem do caixa (canceladas como "desfeita", com o
+ * motivo; nada é apagado), o que saiu do estoque volta e o pedido fica cancelado (sai das vendas e da Visão geral).
+ * Venda no convênio não se desfaz aqui: vai pela página Convênios (retirar o pedido do convênio), como os outros pedidos.
+ */
+async function desfazerVendaFrente(num, { motivo } = {}, por) {
+  const porque = texto(motivo, 200);
+  if (!porque) falhar(400, 'Informe o motivo.');
+  return db.tx(async (c) => {
+    const caixa = await caixaAberto(c, true); // turno primeiro, depois o pedido (a ordem de sempre)
+    if (!caixa) falhar(409, 'Só é possível desfazer com o caixa aberto.');
+    const em = Date.now();
+    let partes = [];
+    const p = await alterarPedido(c, num, async (atual) => {
+      if (atual.origem !== 'frente') falhar(404, `O pedido #${atual.num} não é uma venda da Frente de caixa.`);
+      if (atual.status === 'cancelado') falhar(409, `A venda #${atual.num} já foi desfeita.`);
+      if (atual.pag === 'convenio') falhar(409, `A venda #${atual.num} foi no convênio. Para desfazer, retire o pedido do convênio na página Convênios.`);
+      for (const { id } of atual.pagamentos || []) {
+        const m = await pagamentoDoTurno(c, caixa, id);
+        if (!m) falhar(409, `A venda #${atual.num} é de um dia já fechado e não pode mais ser desfeita.`);
+        partes.push(m);
+      }
+      if (!partes.length) falhar(409, `A venda #${atual.num} é de um dia já fechado e não pode mais ser desfeita.`);
+      partes = partes.filter((m) => !m.desfeita);
+      /* Estoque: o que saiu na venda volta (uma vez só: devolverPedido marca devolvidoEm) */
+      const estoqueVolta = atual.estoque ? await estoque.devolverPedido(c, atual, por) : null;
+      return {
+        status: 'cancelado', canceladoEm: em, canceladoPor: por, motivoCancelamento: porque, statusAntes: atual.status,
+        desfeita: { em, por, motivo: porque }, ...(estoqueVolta ? { estoque: estoqueVolta } : {}),
+      };
+    });
+    for (const m of partes) {
+      m.desfeita = { em, por, motivo: porque };
+      await ponte.cancelarEspelho(c, caixa, m.id, { motivo: `Venda desfeita: ${texto(porque, 160)}`, por, tipo: 'desfeita' });
+      anotar(caixa, m);
+    }
+    await gravarTurno(c, caixa);
+    return p;
+  });
+}
+
 /* ==========================================================================
    CLIENTES (cadastro pelo telefone)
    ========================================================================== */
@@ -2136,7 +2185,7 @@ module.exports = {
   definirConvenio, listarConvenios, extratoConvenio, receberConvenio, enviarExtratoConvenio, estornarConvenio, enviarComprovanteConvenio, textoComprovanteConvenio,
   mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe,
   abrirCaixas, fecharUmCaixa, juntarCaixa, vendaRapida, desfazerVendaRapida, corrigirMovimento, redividirComanda,
-  venderNaFrente,
+  venderNaFrente, desfazerVendaFrente,
   criarPedido, editarPedido, avancarPedido, ajustarPedido, pagarPedido, aCobrar, cancelarPedido, opcoesDevolucao, sairParaEntrega, concluirEntrega,
   lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
   buscarCliente, salvarCliente, removerEnderecoCliente, criarClientePelaLoja, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, definirSenhaComCodigo,
