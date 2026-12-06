@@ -112,8 +112,13 @@ const FORMAS = ['dinheiro', 'pix', 'credito', 'debito'];
  * retirada (só nele vale "Pago no app"). c: dentro de uma transação.
  */
 /* caixa: o caixa que quem recebeu escolheu (caixas do restaurante, 01/12). Sem ele, o servidor usa o padrão da pessoa. */
-async function conferirPagamento({ forma, valor, recebido, caixa }, { canal = null, antecipado = false, c = null } = {}) {
-  await formas.conferirForma(forma, { canal, antecipado, c });
+/* relancamento (lote 3b): a correção na MESMA forma da venda que já entrou: basta a forma existir e não ser convênio
+   (a venda não pode sumir do caixa porque a forma foi desligada depois) */
+async function conferirPagamento({ forma, valor, recebido, caixa }, { canal = null, antecipado = false, relancamento = false, c = null } = {}) {
+  if (relancamento) {
+    const f = await formas.porCodigo(forma, { c });
+    if (!f || f.tipo === 'convenio') falhar(400, 'Forma de pagamento inválida.');
+  } else await formas.conferirForma(forma, { canal, antecipado, c });
   const v = numero(valor);
   if (!(v > 0)) falhar(400, 'Informe o valor do pagamento.');
   const k = Number(caixa);

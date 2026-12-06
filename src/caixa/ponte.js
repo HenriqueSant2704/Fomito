@@ -137,8 +137,13 @@ async function espelhar(c, turno, m, { migrar = null, substitui = null, corrigin
     else return [];
     if (conta.controla_sessao) await garantirSessao(c, conta, { dia: data, por: m.por, em: m.hora, livre });
   } else {
-    /* Forma que não entra em caixa (convênio; vale e app desligados): nada a lançar. Etapa 5 · lote 2: pelo cadastro */
-    if (!receber.grupo(m.forma) && !formas.recebivel(await formas.porCodigo(m.forma, { c }))) return [];
+    /* Forma que não entra em caixa (convênio; vale e app desligados): nada a lançar. Etapa 5 · lote 2: pelo cadastro.
+       Lote 3b (revisão do lote 2): RELANÇAMENTO (correção, redivisão, versão > 0) de uma venda que já entrou: basta a forma
+       existir no cadastro e não ser convênio, mesmo desligada depois (senão a correção cancelava e o dinheiro sumia). */
+    const relancando = corrigindo || !!substitui || versao > 0 || (m.correcoes || []).length > 0;
+    const fCad = await formas.porCodigo(m.forma, { c });
+    const entra = relancando ? !!fCad && fCad.tipo !== 'convenio' : formas.recebivel(fCad);
+    if (!receber.grupo(m.forma) && !entra) return [];
     conta = await destinoDoPagamento(c, m, { dia: data, corrigindo: corrigindo || !!substitui || versao > 0 });
     m.caixa = conta.id;
     m.caixaNome = conta.nome;
@@ -237,7 +242,8 @@ async function destinoDoPagamento(c, m, { dia, corrigindo = false } = {}) {
   const g = receber.grupo(m.forma);
   /* Etapa 5 · lote 2: a forma no cadastro (lista de caixas e caixa padrão). Os nomes das mensagens continuam os do grupo. */
   const f = await formas.porCodigo(m.forma, { c });
-  const nome = NOME_GRUPO[g] || f?.nome || m.forma;
+  /* Lote 3b: forma no cadastro → o nome dela ("Maquininha Stone não recebe Crédito Stone"); fora dele, o do grupo */
+  const nome = f?.nome || NOME_GRUPO[g] || m.forma;
   let id = m.caixa ? Number(m.caixa) : null;
   if (id) {
     const { rows: [k] } = await c.query('SELECT id, nome, ativo, recebe FROM caixa_contas WHERE id = $1', [id]);
@@ -296,13 +302,26 @@ async function abrirSessao(c, conta, { contado, motivo, por, dia, turno, troco =
   return s;
 }
 
-/** Saldo de cada forma de cartão e Pix de um caixa: o que vai para a conta no fechamento.
-    Etapa 5 · lote 2: as formas de grupo cartão e Pix do cadastro (ex.: "Crédito Stone"), além das de antes. */
+/** O que não é dinheiro num caixa (cartão, Pix, vales, app): o que vai para a conta no fechamento, por forma.
+    Etapa 5 · lote 2: as formas do cadastro (ex.: "Crédito Stone"). Lote 3b (revisão do lote 2 e plano, item 3):
+    vales e app também vão (a gaveta não acumula), e o valor é o LÍQUIDO de cada grupo: uma forma negativa (ex.: uma
+    saída no crédito) desconta das positivas do mesmo grupo, que levam até o seu saldo, na ordem em que entraram.
+    Assim a saída nunca passa do que o grupo tem (antes, "Crédito Stone" + 100 e crédito − 40 davam 409). */
 async function outrosDoCaixa(c, caixa) {
-  const { rows } = await c.query(`SELECT forma, sum(CASE WHEN direcao = 'entrada' THEN valor ELSE -valor END) AS s FROM caixa_movimentos
-    WHERE caixa = $1 AND status = 'ativo' AND (forma IN ('credito', 'debito', 'pix') OR forma IN (SELECT codigo FROM formas_pagamento WHERE grupo IN ('cartao', 'pix')))
-    GROUP BY forma ORDER BY min(id)`, [caixa]);
-  return Object.fromEntries(rows.map((x) => [x.forma, Number(x.s)]).filter(([, v]) => v > 0));
+  const { rows } = await c.query(`SELECT m.forma, ${mov.SQL_GRUPO} AS grupo, sum(CASE WHEN m.direcao = 'entrada' THEN m.valor ELSE -m.valor END) AS s
+    FROM caixa_movimentos m WHERE m.caixa = $1 AND m.status = 'ativo' AND m.forma IS NOT NULL
+    GROUP BY 1, 2 ORDER BY min(m.id)`, [caixa]);
+  const naoDinheiro = rows.filter((x) => ['cartao', 'pix', 'outros'].includes(x.grupo)).map((x) => ({ forma: x.forma, grupo: x.grupo, s: Number(x.s) }));
+  const resta = {};
+  for (const x of naoDinheiro) resta[x.grupo] = (resta[x.grupo] || 0) + x.s;
+  const r = {};
+  for (const x of naoDinheiro) {
+    if (!(x.s > 0) || !(resta[x.grupo] > 0)) continue;
+    const leva = Math.min(x.s, resta[x.grupo]);
+    r[x.forma] = leva;
+    resta[x.grupo] -= leva;
+  }
+  return r;
 }
 
 /**
@@ -382,8 +401,8 @@ async function resumoDoDia(c = db, { dias = [diaHoje()], atendente = false } = {
       hoje: hojeDo[k.id] || { entradas: 0, saidas: 0 } });
   }
   const { rows: [f] } = await c.query(`
-    SELECT COALESCE(sum(m.valor) FILTER (WHERE m.forma = 'pix'), 0) AS pix, COALESCE(sum(m.valor) FILTER (WHERE m.forma IN ('credito', 'debito')), 0) AS cartao,
-           COALESCE(sum(m.valor) FILTER (WHERE m.forma = 'credito'), 0) AS credito, COALESCE(sum(m.valor) FILTER (WHERE m.forma = 'debito'), 0) AS debito,
+    SELECT COALESCE(sum(m.valor) FILTER (WHERE ${mov.SQL_GRUPO} = 'pix'), 0) AS pix, COALESCE(sum(m.valor) FILTER (WHERE ${mov.SQL_GRUPO} = 'cartao'), 0) AS cartao,
+           COALESCE(sum(m.valor) FILTER (WHERE ${mov.SQL_TIPO} = 'credito'), 0) AS credito, COALESCE(sum(m.valor) FILTER (WHERE ${mov.SQL_TIPO} = 'debito'), 0) AS debito,
            COALESCE(sum(m.valor) FILTER (WHERE m.forma = 'dinheiro'), 0) AS dinheiro
     FROM caixa_movimentos m
     WHERE m.status = 'ativo' AND m.origem = 'venda' AND m.data = ANY($1::date[]) AND m.direcao = 'entrada'`, [dias]);

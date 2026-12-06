@@ -309,7 +309,8 @@ async function redividirComanda(numero, { pessoas, forma = 'pix', motivo }, por)
       await ponte.corrigir(c, caixa, m, { motivo: `Divisão refeita: ${texto(motivo, 160)}`, por });
       anotar(caixa, m);
     }
-    const f = ['dinheiro', 'pix', 'credito', 'debito'].includes(forma) ? forma : 'pix';
+    /* Lote 3b (revisão do lote 2): a forma das partes novas vem das formas da mesa no cadastro; fora delas, Pix (como antes) */
+    const f = (await formasPag.recebiveisDoCanal('mesa', { c })).includes(forma) ? forma : 'pix';
     const novos = [];
     for (let i = movs.length; i < novas; i++) {
       const novo = { id: idNovo(caixa, agora), hora: agora, tipo: 'comanda', comanda: Number(numero), divisao: novas,
@@ -335,7 +336,7 @@ async function redividirComanda(numero, { pessoas, forma = 'pix', motivo }, por)
 /* Etapa 5 · lote 2: resumo do dia por TIPO (crédito soma "Crédito Cielo" e "Crédito Stone"), só quando o dia teve forma
    além das 4 de antes; sem elas, o resumo fica exatamente como antes ({}). porForma continua por código. */
 async function porTipoDoDia(c, porForma) {
-  const codigos = Object.keys(porForma || {});
+  const codigos = Object.keys(porForma || {}).filter((k) => k !== 'convenio'); // lote 3b: o convênio não conta (não é forma nova)
   if (codigos.every((k) => ['dinheiro', 'pix', 'credito', 'debito'].includes(k))) return {};
   const porTipo = {};
   for (const k of codigos) {
@@ -365,7 +366,8 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '') {
        O atendente continua corrigindo a forma, o recebido e o caixa. Venda rápida: o valor é o que se digitou na hora. */
     if (['comanda', 'entrega', 'balcao'].includes(m.tipo) && Math.abs(depois.valor - Number(antes.valor)) >= 0.005 && perfil !== 'admin') falhar(403, SO_ADMIN_AJUSTA);
     if (['comanda', 'entrega', 'balcao', 'rapida'].includes(m.tipo) && novo.forma) {
-      Object.assign(depois, await conferirPagamento({ forma: novo.forma, valor: depois.valor, recebido: novo.recebido }, { canal: CANAL_DO_TIPO[m.tipo], antecipado: !!m.antecipado, c }));
+      /* Lote 3b: a MESMA forma da venda (só o valor ou o recebido mudou) vale mesmo desligada depois; forma nova, pelo canal */
+      Object.assign(depois, await conferirPagamento({ forma: novo.forma, valor: depois.valor, recebido: novo.recebido }, { canal: CANAL_DO_TIPO[m.tipo], antecipado: !!m.antecipado, relancamento: novo.forma === antes.forma, c }));
     }
     if (depois.forma !== 'dinheiro') Object.assign(depois, { recebido: null, troco: null });
     /* Caixa (caixas do restaurante): o escolhido na correção; trocou a forma e o caixa não recebe a nova: vai para o padrão */
@@ -373,9 +375,8 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '') {
     let novoCaixa = antesCaixa;
     if (novo.caixa) novoCaixa = Number(novo.caixa) || null;
     else if (antesCaixa && depois.forma !== antes.forma) {
-      const { rows: [k] } = await c.query('SELECT recebe FROM caixa_contas WHERE id = $1', [antesCaixa]);
-      const g = depois.forma === 'pix' ? 'pix' : depois.forma === 'dinheiro' ? 'dinheiro' : 'cartao';
-      if (!(k?.recebe || []).includes(g)) novoCaixa = null;
+      /* Lote 3b (revisão do lote 2): pela lista da forma nova no cadastro; o caixa de antes não está nela → o padrão da forma */
+      if (!(await formasPag.aceitaCaixa(depois.forma, antesCaixa, { c }))) novoCaixa = null;
     }
     if (CAMPOS.every((k) => antes[k] === depois[k]) && novoCaixa === antesCaixa) falhar(400, 'Nada foi alterado.');
     CAMPOS.forEach((k) => { if (depois[k] == null) delete m[k]; else m[k] = depois[k]; });
@@ -699,7 +700,11 @@ async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente 
     conferirTotal(antes.esperado, total, { ajuste: antes.ajuste, exigir: antes.forma !== 'dinheiro' });
     pagamentoAntes = await conferirPagamento({ forma: antes.forma, valor: ajusteAntes ? ajusteAntes.cobrado : total, recebido: antes.recebido, caixa: antes.caixa }, { canal: modo === 'entrega' ? 'entrega' : 'balcao', antecipado: true });
     Object.assign(dados, camposPago(pagamentoAntes, ajusteAntes, por));
+    /* Lote 3b (revisão do lote 2): o combinado do pedido passa a ser a forma do pagamento registrado ("Já foi pago") */
+    if (dados.pag !== pagamentoAntes.forma) Object.assign(dados, { pag: pagamentoAntes.forma, troco: null });
   }
+  /* Lote 3b: pedido lançado pela loja no painel (o "Pago no app" do botão "Pagamento" só vale para estes) */
+  if (peloPainel) dados.painel = true;
   const inserir = (c) => c.query(
     `INSERT INTO pedidos (modo, status, telefone, dispositivo, dados, total) VALUES ($1, 'novo', $2, $3, $4, $5) RETURNING *`,
     [modo, soDigitos(dados.telefone) || null, dispositivo, dados, total]);
@@ -827,6 +832,8 @@ async function pagarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, esper
       conferirEsperado(esperado, aCobrar(atual));
       ajusteValor = conferirAjuste(atual.total, ajuste, por, perfil) || ajusteDoPedido(atual);
       pagamento = await conferirPagamento({ forma, valor: ajusteValor ? ajusteValor.cobrado : atual.total, recebido, caixa: noCaixa }, { canal: atual.modo === 'entrega' ? 'entrega' : 'balcao', antecipado: true, c });
+      /* Lote 3b (decisão do dono): "Pago no app" só para pedido de outro app lançado pela loja no painel, não para o do cardápio online */
+      if (!atual.painel && (await formasPag.tipo(pagamento.forma, { c })) === 'app') falhar(400, 'Pago no app só vale para pedidos de outros apps lançados pela loja no painel.');
       /* Revisão: o total mostrado é obrigatório com desconto e no Pix e no cartão (o valor da maquininha foi o da tela) */
       conferirTotal(esperado, aCobrar(atual), { ajuste, exigir: pagamento.forma !== 'dinheiro' });
       return { ...camposPago(pagamento, ajusteValor, por), recebendo: undefined };
@@ -989,6 +996,8 @@ function avisarMesa(comanda, rodada, tipo, total) {
  */
 const SEM_CAIXA_PARA_DEVOLVER = 'Abra o caixa para registrar a devolução e depois cancele o pedido.';
 const NOME_GRUPO_DEV = { dinheiro: 'dinheiro', cartao: 'cartão', pix: 'Pix' };
+/* Lote 3b (revisão do lote 2): a forma da venda pode ser devolvida hoje se existe no cadastro e não é convênio (ex.: "Crédito Stone") */
+const devolvivel = async (c, forma) => { const f = await formasPag.porCodigo(forma, { c }); return !!f && f.tipo !== 'convenio'; };
 const reaisTexto = (v) => `R$ ${arred(v).toFixed(2).replace('.', ',')}`;
 
 /** O pagamento antecipado do pedido no turno aberto (para o estorno do próprio lançamento) ou null */
@@ -1094,7 +1103,7 @@ async function devolverHoje(c, caixa, p, porque, por, { caixa: escolhido = null,
   if (escolhido != null && escolhido !== '' && !(Number.isSafeInteger(Number(escolhido)) && Number(escolhido) > 0)) falhar(400, 'Caixa inválido.');
   if (!caixa) falhar(409, SEM_CAIXA_PARA_DEVOLVER);
   const { valor, forma } = await pagoDoPedido(c, p);
-  if (!['dinheiro', 'pix', 'credito', 'debito'].includes(forma) || !(valor > 0)) falhar(409, PAGAMENTO_NAO_LOCALIZADO);
+  if (!(await devolvivel(c, forma)) || !(valor > 0)) falhar(409, PAGAMENTO_NAO_LOCALIZADO);
   const s = await saidaDeDevolucao(c, caixa, p, {
     forma, valor, escolhido, por, usuario, chave: `pedido:${p.num}:devolucao`,
     descricao: `Estorno do pedido #${p.num} · ${porque}`,
@@ -1112,14 +1121,16 @@ async function devolverHoje(c, caixa, p, porque, por, { caixa: escolhido = null,
  */
 async function saidaDeDevolucao(c, caixa, p, { forma, valor, escolhido, por, usuario, chave, descricao, detalhes, acao = 'cancelar' }) {
   const g = await mov.grupoDe(c, forma); // Etapa 5 · lote 2: pelo cadastro
+  /* Lote 3b: nas mensagens, dinheiro/cartão/Pix; vale, app e outras formas pelo nome do cadastro */
+  const nomeG = NOME_GRUPO_DEV[g] || (await formasPag.porCodigo(forma, { c }))?.nome || forma;
   const { rows: [ja] } = await c.query("SELECT id FROM caixa_movimentos WHERE chave = $1 AND status = 'ativo'", [chave]);
   if (ja) falhar(409, `A devolução do pedido #${p.num} já foi registrada no caixa.`);
   const ops = await caixasParaDevolver(c, forma, por, usuario, cent(valor));
   const id = escolhido ? Number(escolhido) : ops.padrao;
   if (!id) {
     falhar(409, usuario?.perfil === 'atendente'
-      ? `Nenhum caixa que você pode usar guarda ${NOME_GRUPO_DEV[g]} para devolver o pedido #${p.num}. Peça ao administrador para ${acao === 'desfazer' ? 'desfazer a venda' : 'cancelar o pedido'}.`
-      : `Nenhum caixa aberto guarda ${NOME_GRUPO_DEV[g]} para devolver o pedido #${p.num}. Abra o caixa ou faça um repasse antes de ${acao}.`);
+      ? `Nenhum caixa que você pode usar guarda ${nomeG} para devolver o pedido #${p.num}. Peça ao administrador para ${acao === 'desfazer' ? 'desfazer a venda' : 'cancelar o pedido'}.`
+      : `Nenhum caixa aberto guarda ${nomeG} para devolver o pedido #${p.num}. Abra o caixa ou faça um repasse antes de ${acao}.`);
   }
   /* O caixa escolhido: existe, a pessoa pode usar, está aberto e guarda essa forma (a mesma lista da janela) */
   const conta = await mov.travarCaixa(c, id);
@@ -1128,10 +1139,10 @@ async function saidaDeDevolucao(c, caixa, p, { forma, valor, escolhido, por, usu
   if (!op) {
     if (!conta.ativo) falhar(409, `O caixa ${conta.nome} está desativado. Escolha outro caixa.`);
     if (conta.controla_sessao && !(await sessoes.aberta(c, conta.id))) falhar(409, `${conta.nome} está fechado. Escolha outro caixa ou abra-o antes.`);
-    falhar(400, `${conta.nome} não guarda ${NOME_GRUPO_DEV[g]}. Escolha outro caixa.`);
+    falhar(400, `${conta.nome} não guarda ${nomeG}. Escolha outro caixa.`);
   }
   if (op.saldo < cent(valor)) {
-    falhar(409, `Não há ${reaisTexto(valor)} em ${NOME_GRUPO_DEV[g]} em ${conta.nome} para devolver o pedido #${p.num}. Escolha outro caixa ou faça um repasse antes.`);
+    falhar(409, `Não há ${reaisTexto(valor)} em ${nomeG} em ${conta.nome} para devolver o pedido #${p.num}. Escolha outro caixa ou faça um repasse antes.`);
   }
   const dia = ponte.diaDoTurno(caixa);
   const m = await mov.gravar(c, conta, {
@@ -1800,8 +1811,9 @@ function resumoDasPartes(partes) {
 async function conferirPartes(partes, cobrar, { aceitaConvenio = false, c = null } = {}) {
   if (!Array.isArray(partes) || !partes.length) falhar(400, 'Informe o pagamento.');
   if (partes.length > 10) falhar(400, 'Utilize no máximo 10 formas de pagamento na mesma conta.');
-  const formas = await formasDaFrente({ c }); // Etapa 5 · lote 2: as do cadastro no canal balcão, e o convênio
-  for (const x of partes) if (!formas.includes(x?.forma) || (x.forma === 'convenio' && !aceitaConvenio)) falhar(400, 'Forma de pagamento inválida.');
+  /* Lote 3b (revisão do lote 2): as formas que não são convênio são conferidas por conferirPagamento (canal balcão), que dá
+     a mensagem certa ("Débito do salão não é aceito no balcão"); aqui só o convênio, que é à parte */
+  for (const x of partes) if (x?.forma === 'convenio' && !aceitaConvenio) falhar(400, 'Forma de pagamento inválida.');
   if (partes.some((x) => x.forma === 'convenio')) {
     if (partes.length > 1) falhar(400, 'No convênio, a conta é paga com uma forma só.');
     return null; // quem chama confere o convênio (cliente, limite)
@@ -1964,7 +1976,7 @@ async function devolverVendaHoje(c, caixa, p, porque, por, { escolhas = {}, usua
   if (!caixa) falhar(409, 'Abra o caixa para registrar a devolução e depois desfaça a venda.');
   const lista = [];
   for (const { forma, valor } of await pagoDaVendaFrente(c, p)) {
-    if (!['dinheiro', 'pix', 'credito', 'debito'].includes(forma)) falhar(409, PAGAMENTO_NAO_LOCALIZADO);
+    if (!(await devolvivel(c, forma))) falhar(409, PAGAMENTO_NAO_LOCALIZADO);
     const s = await saidaDeDevolucao(c, caixa, p, {
       forma, valor, escolhido: caixaDaForma(escolhas, forma), por, usuario, chave: `frente:${p.num}:devolucao:${forma}`, acao: 'desfazer',
       descricao: `Estorno da venda #${p.num} (Frente de caixa) · ${porque}`,

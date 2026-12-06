@@ -64,7 +64,9 @@ async function repassarTela(corpo, usuario) {
       if (!mov.ehAdmin(usuario) && !(usuario?.perfil === 'atendente' && de.atendente && para.atendente)) {
         falhar(403, `Seu acesso não permite movimentar ${!de.atendente ? de.nome : para.nome}. Peça ao administrador para liberar esse caixa para o atendente.`);
       }
-      const forma = ['dinheiro', 'credito', 'debito', 'pix'].includes(corpo.forma) ? corpo.forma : 'dinheiro';
+      /* Lote 3b (revisão do lote 2): qualquer forma do cadastro (menos o convênio), além das de antes; senão, dinheiro */
+      const doCadastro = corpo.forma ? await require('../formas').porCodigo(corpo.forma, { c }) : null;
+      const forma = ['dinheiro', 'credito', 'debito', 'pix'].includes(corpo.forma) || (doCadastro && doCadastro.tipo !== 'convenio') ? corpo.forma : 'dinheiro';
       /* Data: a do caixa que abre e fecha, ou hoje */
       const comSessao = [de, para].find((k) => k.controla_sessao);
       let data = dia();

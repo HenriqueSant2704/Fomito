@@ -2588,3 +2588,39 @@ Publicação neutra: idêntica. **Suíte completa: 425 de 425.**
 - **Lote 4** (prazo): a fotografia do recebimento entra no mesmo ponto (`ponte.espelhar`, primeiro lançamento).
 - **Lote 7** (telas): editar `taxa_bp`, `taxa_fixa` e o modo (`PUT /api/financeiro/taxa-modo`) em Configurações › Caixa.
 - **Lote 9:** a tela do relatório com Bruto, Taxa e Líquido.
+
+### Revisão independente do lote 2 e correções (lote 3b, 06/12; 435/435)
+
+A revisão leu os commits `9555e9d` (lote 2) e `d89f7db` (junção) e montou os cenários A–H. Eles viraram `test/etapa5-revisao-lote2.test.js` com o comportamento corrigido e foram conferidos junto com as taxas do lote 3.
+
+**Dinheiro (comprovados)**
+1. **Correção de uma venda numa forma desligada depois** (cenário G). A correção cancelava a venda e não lançava de novo, e o dinheiro sumia do caixa.
+   - No relançamento (correção, redivisão, `substitui` ou versão > 0), basta a forma existir no cadastro e não ser convênio (`ponte.js:143-146`).
+   - Na correção, a **mesma** forma da venda vale mesmo desligada: `conferirPagamento` ganhou `relancamento` (`regras.js:115-121`, `servicos.js:370`). Trocar **para** uma forma desligada continua recusado.
+   - A taxa do relançamento é a da época (lote 3).
+2. **"Pix e cartão do dia"** (`resumoDoDia.hoje`, cenário C): soma por grupo e por tipo do cadastro (`ponte.js:404-405`), e não mais pelos códigos fixos.
+
+**Função (comprovados)**
+3. **Devolução de outro dia de uma forma nova** (pedido pago antes e venda da Frente; cenário E). Antes dava 409 "Não foi possível localizar o pagamento". Agora vale qualquer forma do cadastro que não seja convênio (`devolvivel`, `servicos.js:1000`, usado nas duas devoluções).
+4. **Correção que troca a forma sem escolher o caixa** (cenário B). Se o caixa de antes não está na lista da forma nova, a correção vai para o padrão dela (`formasPag.aceitaCaixa`, `servicos.js:379`).
+5. **`outrosDoCaixa`** (`ponte.js:310`, cenários F e H).
+   - Leva o **líquido** de cada grupo: uma forma negativa desconta das positivas do mesmo grupo, que levam até o seu saldo, na ordem em que entraram. Exemplo: "Crédito Stone" + 100 e crédito − 40 levam 60. Antes dava 409.
+   - Passa a levar **tudo o que não é dinheiro**, inclusive vales e app (plano, item 3), para a gaveta não acumular. A descrição usa o nome do cadastro ("Vale-refeição de Gaveta do balcão → ...").
+6. **`porTipo` do resumo do dia** (cenário A): ignora o convênio, para não gravar `porTipo` num dia sem forma nova (`servicos.js:339`).
+
+**Texto**
+7. Com a forma no cadastro, a mensagem usa o nome dela: "Gaveta do balcão não recebe Crédito Stone. Escolha outro caixa." (`ponte.js:246`).
+8. Na Frente e no pagamento em várias formas, a mensagem é a do canal ("Débito do salão não é aceito no balcão."). Antes era "Forma de pagamento inválida." Agora `conferirPartes` só trata o convênio à parte (`servicos.js:1816`).
+9. As mensagens da devolução usam "dinheiro", "cartão" ou "Pix"; vale, app e outras formas aparecem pelo nome do cadastro (`servicos.js:1125`).
+
+**Prováveis (seguindo o plano e as decisões)**
+- **Repasse manual** (`repasses.js:67-69`): aceita qualquer forma do cadastro, menos o convênio. Antes trocava por dinheiro.
+- **Redivisão da mesa** (`servicos.js:313`): as partes novas usam as formas do canal mesa no cadastro. Fora delas, Pix, como antes.
+- **"Pago no app" no botão "Pagamento"** (`servicos.js:836`): só para pedido lançado pela loja no painel (decisão do dono). O pedido lançado pelo painel passa a guardar `painel: true` (`servicos.js:707`). Pedido do cardápio online recebe 400 "Pago no app só vale para pedidos de outros apps lançados pela loja no painel.".
+- **"Já foi pago"** (`servicos.js:704`): o `pag` do pedido passa a ser a forma do pagamento registrado (o troco combinado sai).
+- **Antigas aceitas mesmo desligadas para a equipe:** continua para o lote 8.
+
+**Testes**
+- `test/etapa5-revisao-lote2.test.js` (novo, 9 partes): A a H, com as taxas do lote 3 em B (forma nova = taxa atual) e G (relançamento com a taxa da época), e o repasse manual com forma do cadastro.
+- `test/etapa5-lote2.test.js`: duas expectativas mudaram com a revisão. Os vales agora vão no `outrosDoCaixa`, e a Frente dá a mensagem do canal.
+- Suíte completa: **435 de 435**. Publicação neutra: idêntica.
