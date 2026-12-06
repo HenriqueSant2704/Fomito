@@ -2934,3 +2934,73 @@ As listas fixas de formas saíram das telas. **Cada tela lista as formas ligadas
 4. Ligue "Pago no app" (balcão e entrega, com um caixa). Ele aparece só no "Já foi pago" do Lançar pedido.
 5. Movimentações: o filtro "Forma" lista as formas do cadastro, inclusive as desligadas. Uma venda no Crédito Stone mostra o nome.
 6. Corrija o valor de uma venda no Crédito depois de desligar o Crédito: a forma atual continua na lista e a correção passa.
+
+## Etapa 5 · lote 9: telas do serviço e relatórios (local, branch `etapa5`; 469/469 em 06/12; aguardando a conferência no navegador)
+
+### Serviço da mesa nas telas
+- **`public/compartilhado/js/comandas.js:36-40`**:
+  - `servico(c)`: o `servicoConta` que o servidor manda na conta aberta, com o serviço ligado;
+  - `totalComServico(c)`: o que se cobra e o **esperado** do fechamento;
+  - `textoServico` ("Serviço (10%)") e `servicoNaConta(mesa, aplicar)`.
+- **Garçom** (`public/garcom/garcom.js`):
+  - o total das mesas e da conta com o serviço (`:47`);
+  - na janela Fechar conta, a linha "Serviço (10%): R$ X · consumo R$ Y" com **Retirar serviço / Incluir serviço** (`:590`, `:738`), só antes do 1º pagamento (depois, a correção é no Caixa);
+  - o `esperado` do fechamento passa a ser o total com serviço.
+- **Painel › Comandas** (`public/painel/comandas.js:79`, `:162`):
+  - o cartão da mesa mostra "Total da mesa · com serviço (10%)" e o botão Retirar/Incluir;
+  - o total em aberto e a lista de mesas somam o serviço;
+  - o "Fechar conta" do painel abre o garçom embutido (mesmo caminho).
+- **Frente de caixa › Contas para receber** (`public/painel/frente.js:805`, `:845`, `:914`): o total da mesa e o esperado com o serviço.
+- **Cardápio do cliente (QR da mesa)** (`public/cliente/cliente.js:1119`, `:1341`): a linha "Serviço (10%)" e o total com serviço.
+- **Conta impressa** (`public/compartilhado/js/alertas.js:275`): "Consumo" e "Servico (10%)" em linhas à parte; o total, como antes. O cupom fica sem acento, como os outros rótulos.
+
+### Relatórios
+- **"A receber"**:
+  - na página Caixas, já estava desde o lote 4 (conferido);
+  - na aba "A receber", **o filtro de período saiu**: aparece "De hoje em diante (o período não se aplica)" (`public/painel/relatorios.js:130`), e o período personalizado não trava a aba.
+- **Formas de pagamento** (`relatorios.js:338-361`):
+  - as formas novas têm cor e ícone;
+  - no resumo, cada forma com taxa mostra "Taxa · líquido";
+  - no fim, "Taxas das formas" e "Líquido das formas";
+  - a exportação já tinha Bruto, Taxa e Líquido (lote 3).
+- **Serviço por garçom**: a aba e a exportação desde o lote 6 (conferidas).
+
+### Testes
+- `test/etapa5-telas.test.js`: mais 1 teste (`comandas.js` sem navegador). O total com serviço é o esperado; serviço retirado e serviço desligado na loja também.
+- **Suíte completa: 469 de 469.**
+
+### Roteiro no navegador (com o serviço ligado em Configurações › Caixa › Serviço da mesa, 10%, já incluído)
+1. **Garçom:**
+   - lance itens numa mesa; o total da mesa já tem o serviço;
+   - em Fechar conta, veja "Serviço (10%)"; toque em Retirar serviço, depois em Incluir serviço;
+   - feche a conta com dois pagamentos.
+2. **Painel › Comandas:** o cartão mostra "com serviço (10%)"; Retirar ou Incluir muda o total.
+3. **Frente de caixa › Contas para receber:** a mesa aparece com o total com serviço; receba por ali (sem "A conta mudou").
+4. **Cardápio do cliente pelo QR:** "Serviço (10%)" e o total da comanda.
+5. **Conta impressa** (Frente, "Imprimir comprovante"): Consumo, Servico (10%) e Total.
+6. **Relatórios:**
+   - Serviço por garçom;
+   - Formas de pagamento com uma forma com taxa (Taxa · líquido);
+   - A receber, sem o filtro de período.
+
+### Guias de operação (`docs/operacao`, na `qualidade`): o que precisa mudar quando a Etapa 5 for publicada
+- **GUIA-ADMINISTRADOR.md**:
+  - aviso do topo (l. 11): tirar formas de pagamento, maquininhas, entrega e serviço do "(em construção)";
+  - l. 63: a taxa de entrega fica em Configurações › **Entrega**;
+  - l. 135: os relatórios de taxa (Bruto/Taxa/Líquido), "A receber" e "Serviço por garçom" já existem;
+  - tabela l. 164: "Loja e entrega" vira **Funcionamento**, mais a linha da aba **Entrega**; as formas saem de lá;
+  - l. 170: no Editar caixa, "Formas de pagamento recebidas" vira **"Formas que entram aqui"**;
+  - bloco l. 182-190 "Em construção (Etapa 5)": vira o texto definitivo, com Configurações › Caixa › Formas de pagamento (tabela, Nova forma, Editar, "Como mostrar a taxa"), Serviço da mesa ("Ligue só depois de atualizar os celulares dos garçons") e "A receber" na página Caixas;
+  - l. 260: "Configurações › Loja e entrega" vira "Configurações › Funcionamento".
+- **GUIA-ATENDENTE-CAIXA.md**:
+  - l. 11: o aviso "(em construção)" das formas e taxas sai;
+  - l. 124: "Pago no app" existe, só no "Já foi pago" do Lançar pedido;
+  - l. 144: as formas são as do cadastro (as que o dono ligou);
+  - l. 155: várias maquininhas e contas Pix por forma já existem, com o padrão marcado;
+  - l. 182: o serviço da mesa na conta existe (Retirar/Incluir, sem motivo);
+  - l. 291: a mensagem passa a citar o nome da forma (ex.: "Nenhum caixa aberto recebe Crédito Stone");
+  - acrescentar o aviso "{forma} está desligada. Atualize a página".
+- **GUIA-GARCOM.md**:
+  - l. 11: o aviso "(em construção)" sai;
+  - acrescentar o serviço na conta (Retirar/Incluir antes do 1º pagamento) e as formas do cadastro.
+- **GUIA-MOTOBOY.md**: as formas que aparecem são as ligadas para a entrega.

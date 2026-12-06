@@ -62,3 +62,18 @@ test('etapa 5 · lote 8: "Entra no caixa" para as formas do cadastro', () => {
   assert.equal(CR.problema('vale', null, 'Ana', lista), 'Escolha o caixa que vai receber o valor.');
   assert.equal(CR.problema('app', null, 'Ana', lista), 'Nenhum caixa aberto recebe Pago no app.');
 });
+
+test('etapa 5 · lote 9: total da conta com o serviço da mesa (compartilhado/js/comandas.js)', () => {
+  const ctx = { window: {}, console };
+  ctx.window.Fomito = { estado: { cardapio, comandas: { abertas: [], fechadas: [] } } };
+  ctx.Fomito = ctx.window.Fomito;
+  vm.createContext(ctx);
+  for (const arq of ['dados.js', 'comandas.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'compartilhado', 'js', arq), 'utf8'), ctx, { filename: arq });
+  const C = ctx.window.Fomito.comandas;
+  const conta = { rodadas: [{ itens: [{ id: 1, qtd: 2, preco: 25 }] }], servicoConta: { bp: 1000, valor: 5, aplicado: true } };
+  assert.equal(C.total(conta), 50);
+  assert.equal(C.totalComServico(conta), 55, 'o esperado do fechamento inclui o serviço');
+  assert.equal(C.textoServico(conta.servicoConta), 'Serviço (10%)');
+  assert.equal(C.totalComServico({ ...conta, servicoConta: { bp: 1000, valor: 0, aplicado: false } }), 50, 'retirado');
+  assert.equal(C.totalComServico({ rodadas: conta.rodadas }), 50, 'serviço desligado na loja');
+});

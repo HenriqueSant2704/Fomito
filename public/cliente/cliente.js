@@ -1115,7 +1115,8 @@ function renderMinhaComanda() {
           <span>${comandas.qtdItens(c)} itens · ${c.rodadas.length} ${c.rodadas.length > 1 ? "pedidos" : "pedido"} · desde ${comandas.hora(c.abertaEm)}</span>
           <span class="linha" style="gap:5px">${icone(st.icone, "ic--sm")}Último pedido: <b>${st.nome}</b></span>
         </div>
-        <div class="entre"><span class="suave">Total até agora</span><span class="preco">${moeda(comandas.total(c))}</span></div>
+        ${comandas.servico(c)?.aplicado ? `<div class="entre pequeno"><span class="suave">${comandas.textoServico(comandas.servico(c))}</span><span class="num">${moeda(comandas.servico(c).valor)}</span></div>` : ""}
+        <div class="entre"><span class="suave">Total até agora</span><span class="preco">${moeda(comandas.totalComServico(c))}</span></div>
         <div class="duas">
           <button class="btn btn--contorno" data-ir="acompanhamento">Ver comanda</button>
           <button class="btn btn--primario" data-pedir-mais>${icone("mais", "ic--sm")} Pedir mais</button>
@@ -1336,7 +1337,8 @@ function telaComanda(c) {
             ${r.itens.map((it) => `<div class="entre pequeno"><span>${it.qtd}× ${it.nome || Fomito.produto(it.id).nome}${adicionaisDe(it).length ? ` <span class="fraco">+ ${escA(textoAdicionais(it))}</span>` : ""}${it.obs ? `<br><span class="fraco">${comandas.esc(it.obs)}</span>` : ""}</span><span class="num">${moeda(comandas.precoItem(it))}</span></div>`).join("")}
           </div>`;
       }).join("")}
-      <div class="entre resumo__total"><span class="forte">Total da comanda</span><span class="preco">${moeda(comandas.total(c))}</span></div>
+      ${comandas.servico(c)?.aplicado ? `<div class="entre pequeno"><span class="suave">${comandas.textoServico(comandas.servico(c))}</span><span class="num">${moeda(comandas.servico(c).valor)}</span></div>` : ""}
+      <div class="entre resumo__total"><span class="forte">Total da comanda</span><span class="preco">${moeda(comandas.totalComServico(c))}</span></div>
     </div>
     ${c.pediuConta ? `
       <div class="aviso">${icone("conta", "ic--sm")}<span>O pagamento é feito na mesa, em dinheiro, Pix ou cartão. Ainda é possível fazer novos pedidos.</span></div>` : ""}

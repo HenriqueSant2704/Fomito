@@ -802,7 +802,7 @@ function frAlvoConta() {
   if (k.tipo === "mesa") {
     const c = Fomito.comandas.daMesa(k.id);
     if (!c) return null;
-    return { tipo: "mesa", c, titulo: Fomito.comandas.mesaTexto(c.mesa), total: frArred(Fomito.comandas.total(c)), recebendo: frRecebendoOutro(c) };
+    return { tipo: "mesa", c, titulo: Fomito.comandas.mesaTexto(c.mesa), total: frArred(Fomito.comandas.totalComServico(c)), recebendo: frRecebendoOutro(c) }; // lote 9: com o serviço
   }
   const p = Fomito.pedidos.doNumero(k.id);
   if (!p || !["novo", "preparo", "pronto"].includes(p.status) || Fomito.pedidos.pagoAntes(p) || p.pagoCom) return null;
@@ -842,7 +842,7 @@ function frListaContas() {
             <span class="linha" style="gap:8px;flex-wrap:wrap"><b class="frente-conta__nome">${Fomito.comandas.mesaTexto(c.mesa)}</b>${c.pediuConta ? `<span class="tag tag--laranja">Pediu a conta</span>` : ""}${outro ? `<span class="tag tag--cinza">Em recebimento · ${frEsc(outro.por)}</span>` : ""}</span>
             <span class="pequeno fraco">${sub}</span>
           </span>
-          <b class="num frente-conta__valor">${moeda(Fomito.comandas.total(c))}</b>
+          <b class="num frente-conta__valor">${moeda(Fomito.comandas.totalComServico(c))}</b>
         </button>`;
     }
     const p = x.p;
@@ -911,7 +911,7 @@ function frSituacaoConta() {
 }
 
 /* Assinaturas: a lista e o detalhe só se redesenham quando algo deles mudou (a atualização de 3 s não tira o clique nem o foco) */
-const frAssinaturaLista = () => JSON.stringify(frContas().map((x) => [x.chave, x.c ? Fomito.comandas.total(x.c) : Fomito.pedidos.aCobrar(x.p), x.c?.pediuConta, x.p?.status, frRecebendoOutro(x.c || x.p)?.por || "", frente.conta?.tipo, frente.conta?.id, Math.floor(Date.now() / 60000)]));
+const frAssinaturaLista = () => JSON.stringify(frContas().map((x) => [x.chave, x.c ? Fomito.comandas.totalComServico(x.c) : Fomito.pedidos.aCobrar(x.p), x.c?.pediuConta, x.p?.status, frRecebendoOutro(x.c || x.p)?.por || "", frente.conta?.tipo, frente.conta?.id, Math.floor(Date.now() / 60000)]));
 function frAssinaturaDetalhe() {
   const a = frAlvoConta();
   if (!a) return `vazio|${frente.conta?.tipo}|${frente.conta?.id}`;

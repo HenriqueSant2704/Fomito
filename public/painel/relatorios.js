@@ -50,7 +50,7 @@ function consultaRel() {
   if (f.aba === "categorias") q.set("visao", f.visao);
   return q.toString();
 }
-const faltaData = () => { const f = filtroRel(); return f.aba !== "saldos" && f.periodo === "personalizado" && (!f.de || !f.ate); };
+const faltaData = () => { const f = filtroRel(); return !["saldos", "receber"].includes(f.aba) && f.periodo === "personalizado" && (!f.de || !f.ate); };
 
 let pedidoRel = 0;
 async function carregarRel() {
@@ -127,7 +127,7 @@ function filtrosRel() {
     <div class="card painel-card fin-filtros rel-filtros">
       <div class="fin-filtros__linha">
         ${filtroCaixasRel()}
-        ${f.aba === "saldos" ? `
+        ${f.aba === "receber" ? `<span class="pequeno fraco">De hoje em diante (o período não se aplica).</span>` : f.aba === "saldos" ? `
           <label class="fin-filtro fin-filtro--data"><span>Saldo no fim do dia</span><input type="date" class="input" data-filtro-rel="data" value="${f.data || diaHoje()}" max="${diaHoje()}"></label>` : `
           <div class="fin-filtro"><span>Período</span>
             <div class="filtros-forma">${PERIODOS_FIN.map(([id, nome]) => `<button class="chip-forma ${f.periodo === id ? "ativo" : ""}" data-periodo-rel="${id}">${nome}</button>`).join("")}</div>
@@ -334,8 +334,11 @@ function relSessoes(r) {
 }
 
 /* ---------- 10.5 Entradas por forma de pagamento ---------- */
-const COR_FORMA_REL = { dinheiro: "var(--verde-escuro)", pix: "#0F766E", debito: "var(--roxo-medio)", credito: "var(--roxo)", vale: "var(--laranja)", app: "var(--laranja-escuro)" };
-const ICONE_FORMA_REL = { dinheiro: "dinheiro", pix: "pix", debito: "cartao", credito: "cartao", vale: "nota", app: "externo" };
+/* Lote 9: as formas novas do cadastro com a cor do grupo e o ícone do cadastro */
+const COR_FORMA_REL = new Proxy({ dinheiro: "var(--verde-escuro)", pix: "#0F766E", debito: "var(--roxo-medio)", credito: "var(--roxo)", vale: "var(--laranja)", app: "var(--laranja-escuro)" },
+  { get: (o, k) => (k in o ? o[k] : "var(--roxo)") });
+const ICONE_FORMA_REL = new Proxy({ dinheiro: "dinheiro", pix: "pix", debito: "cartao", credito: "cartao", vale: "nota", app: "externo" },
+  { get: (o, k) => (k in o ? o[k] : typeof k === "string" ? Fomito.iconeForma(k) : undefined) });
 function relFormas(r) {
   const maior = Math.max(1, ...r.formas.map((x) => x.valor));
   const pct = (p) => `${String(p).replace(".", ",")}%`;
@@ -354,7 +357,8 @@ function relFormas(r) {
       <div class="card painel-card">
         <div class="pilha" style="gap:2px"><span class="pequeno suave">Total de entradas</span><span class="fin-total__valor num">${moedaC(r.total)}</span></div>
         <div class="fin-detalhe">
-          ${r.formas.map((x) => `<div class="entre"><span>${finEsc(x.nome)}</span><span class="num">${moedaC(x.valor)}</span></div>`).join("")}
+          ${r.formas.map((x) => `<div class="entre"><span>${finEsc(x.nome)}</span><span class="num">${moedaC(x.valor)}</span></div>${x.taxa ? `<div class="entre pequeno suave"><span>Taxa · líquido</span><span class="num">− ${moedaC(x.taxa)} · ${moedaC(x.liquido)}</span></div>` : ""}`).join("")}
+          ${r.taxa ? `<div class="entre forte"><span>Taxas das formas</span><span class="num valor-saida">− ${moedaC(r.taxa)}</span></div><div class="entre forte"><span>Líquido das formas</span><span class="num">${moedaC(r.liquido)}</span></div>` : ""}
           ${r.semForma.length ? `
             <div class="entre rel-sem-forma"><span class="forte">Sem forma de pagamento</span><span class="num forte">${moedaC(semForma)}</span></div>
             ${r.semForma.map((x) => `<div class="entre pequeno suave"><span>${finEsc(x.nome)}</span><span class="num">${moedaC(x.valor)}</span></div>`).join("")}` : ""}

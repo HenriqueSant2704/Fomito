@@ -76,7 +76,8 @@ function cardMesaAguardando(c) {
       ${situacao}
       ${naCozinha ? `<span class="pequeno suave">${naCozinha > 1 ? `Mais ${naCozinha} pedidos ainda na cozinha` : "Mais 1 pedido ainda na cozinha"}</span>` : ""}
       <div class="entre">
-        <span class="pilha" style="gap:0"><span class="pequeno fraco">Total da mesa</span><span class="preco">${moeda(cmd.total(c))}</span></span>
+        <span class="pilha" style="gap:0"><span class="pequeno fraco">Total da mesa${cmd.servico(c) ? ` · ${cmd.servico(c).aplicado ? `com ${cmd.textoServico(cmd.servico(c)).toLowerCase()}` : "sem serviço"}` : ""}</span><span class="preco">${moeda(cmd.totalComServico(c))}</span></span>
+        ${cmd.servico(c) ? `<button class="btn btn--contorno btn--sm" data-servico-mesa="${c.mesa}" data-aplicar="${cmd.servico(c).aplicado ? 0 : 1}">${cmd.servico(c).aplicado ? "Retirar serviço" : "Incluir serviço"}</button>` : ""}
         <button class="btn ${c.pediuConta ? "btn--primario" : "btn--contorno"} btn--sm" data-fechar-conta-mesa="${c.mesa}">Fechar conta</button>
       </div>
     </div>`;
@@ -157,6 +158,12 @@ document.addEventListener("click", async (e) => {
   /* Aguardando pagamento: "Fechar conta" abre a mesa já na janela de fechar a conta */
   const fecharConta = e.target.closest("[data-fechar-conta-mesa]");
   if (fecharConta) return abrirComandaPainel(Number(fecharConta.dataset.fecharContaMesa), { fecharConta: true });
+  /* Serviço da mesa (Etapa 5 · lote 9): retirar ou incluir, sem motivo (o servidor registra quem fez) */
+  const servico = e.target.closest("[data-servico-mesa]");
+  if (servico) {
+    return Fomito.comandas.servicoNaConta(Number(servico.dataset.servicoMesa), servico.dataset.aplicar === "1")
+      .then(() => toast(servico.dataset.aplicar === "1" ? "Serviço incluído na conta" : "Serviço retirado da conta", "check"));
+  }
   const verMesa = e.target.closest("[data-ver-mesa]");
   if (verMesa) return abrirComandaPainel(Number(verMesa.dataset.verMesa));
   if (e.target.closest("button, a, input, label")) return;
@@ -254,7 +261,7 @@ function renderComandas() {
   const cmd = Fomito.comandas;
   const abertas = cmd.abertas();
   const fechadas = cmd.fechadas();
-  const emAberto = abertas.reduce((s, c) => s + cmd.total(c), 0);
+  const emAberto = abertas.reduce((s, c) => s + cmd.totalComServico(c), 0);
   const conta = abertas.filter((c) => c.pediuConta).length;
   const texto = { livre: "Livre", ocupada: "Ocupada", conta: "Conta" };
   const cor = { livre: "cinza", ocupada: "roxo", conta: "laranja" };
@@ -277,7 +284,7 @@ function renderComandas() {
           <button class="card mini-mesa ${s}" data-abrir-mesa="${i + 1}" title="${c ? "Ver a comanda" : "Mesa livre: toque para lançar itens"}">
             <div class="entre"><span class="pequeno fraco">Mesa</span><span class="tag tag--${cor[s]}">${texto[s]}</span></div>
             <strong>${String(i + 1).padStart(2, "0")}</strong>
-            <span class="preco pequeno">${c ? moeda(cmd.total(c)) : "—"}</span>
+            <span class="preco pequeno">${c ? moeda(cmd.totalComServico(c)) : "—"}</span>
             ${c?.rodadas.some((r) => r.por === "qr") ? `<span class="pequeno fraco linha" style="gap:4px">${icone("grade", "ic--sm")}Pedido pelo QR</span>` : ""}
           </button>`;
       }).join("")}

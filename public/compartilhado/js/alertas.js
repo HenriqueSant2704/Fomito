@@ -271,6 +271,8 @@ window.Fomito = window.Fomito || {};
     }
     const itens = [...grupos.values()].map((g) => linhasItem(g.qtd, g.item.nome || Fomito.produto(g.item.id).nome, g.unit * g.qtd, g.item, m)).join("\n");
     const subtotal = Number(comanda.total) || 0;
+    /* Serviço da mesa (lote 9): consumo e serviço em linhas à parte (comanda.total já inclui o serviço) */
+    const servico = Number(comanda.servico) || 0;
     const dif = comanda.ajusteValor?.diferenca || 0;
     const pago = comanda.ajusteValor?.cobrado ?? subtotal;
     const nomeForma = (f) => (f === "convenio" ? "Convenio" : Fomito.formaPag(f)?.nome || f);
@@ -285,6 +287,7 @@ window.Fomito = window.Fomito || {};
       linha,
       itens,
       linha,
+      ...(servico > 0 ? [colunas("Consumo", "R$ " + valor(subtotal - servico)), colunas(`Servico (${(Number(comanda.servicoBp || 1000) / 100).toLocaleString("pt-BR")}%)`, "R$ " + valor(servico))] : []),
       /* Subtotal só com desconto ou acréscimo (sem ajuste é igual ao total); se o dono chamou o TOTAL de "Subtotal", a linha
          de cima vira "Consumo" (revisão do lote 10: nada de duas linhas com o mesmo nome) */
       ...(Math.abs(dif) >= 0.005 ? [

@@ -44,7 +44,7 @@ let mesas = lerMesas();
 
 const estado = { filtro: "todas", mesaAtual: null };
 
-const totalMesa = (m) => (m.comanda ? comandas.total(m.comanda) : 0);
+const totalMesa = (m) => (m.comanda ? comandas.totalComServico(m.comanda) : 0); // lote 9: com o serviço da mesa
 const rotulo = { livre: "Livre", ocupada: "Ocupada", conta: "Conta" };
 const corTag = { livre: "cinza", ocupada: "roxo", conta: "laranja" };
 
@@ -520,7 +520,7 @@ function recebendoNoCaixa(c) {
 function abrirFechamento(mesa) {
   const outro = recebendoNoCaixa(mesa?.comanda);
   if (outro) return toast(`A conta desta mesa está sendo recebida no caixa por ${outro.por}.`, "info");
-  /* Sem taxa de serviço (decisão do restaurante): a conta é só o consumo */
+  /* Serviço da mesa (lote 9): com o serviço ligado, a conta é consumo + serviço; o garçom pode retirar ou incluir antes do 1º pagamento */
   const conta = { pessoas: 1, pagamentos: [], forma: "dinheiro", valor: "", recebido: "", caixa: null };
   /* Em qual caixa entra (caixas do restaurante): o do garçom já vem marcado; usou a maquininha de outro, troca */
   const CR = Fomito.caixasReceber;
@@ -586,6 +586,14 @@ function abrirFechamento(mesa) {
   }
 
   /* "12 itens consumidos" ou, com desconto, "Consumo R$ 80,00 · desconto R$ 5,00" */
+  /* Serviço da mesa (lote 9): a linha com Retirar/Incluir (só antes do 1º pagamento: depois, a correção é no Caixa) */
+  function blocoServico() {
+    const sv = comandas.servico(mesa.comanda);
+    if (!sv) return "";
+    return `<div class="entre conta__servico"><span class="pequeno">${comandas.textoServico(sv)}: ${sv.aplicado ? `<b class="num">${moeda(sv.valor)}</b>` : "retirado"} <span class="fraco">· consumo ${moeda(comandas.total(mesa.comanda))}</span></span>
+      <button class="btn btn--contorno btn--sm" data-servico-conta="${sv.aplicado ? 0 : 1}" ${conta.pagamentos.length ? "disabled title=\"Já há pagamento registrado\"" : ""}>${sv.aplicado ? "Retirar serviço" : "Incluir serviço"}</button></div>`;
+  }
+
   function linhaConsumo() {
     const d = AV.mudou(aj, totalFinal()) ? AV.diferenca(aj, totalFinal()) : 0;
     return d ? `Consumo ${moeda(totalFinal())} · ${AV.rotuloMeio(d)}` : `${comandas.qtdItens(mesa.comanda)} itens consumidos`;
@@ -608,6 +616,7 @@ function abrirFechamento(mesa) {
           <span class="preco" id="contaCobrar">${moeda(cobrar())}</span>
           <span class="pequeno suave num" id="contaConsumo">${linhaConsumo()}</span>
         </div>
+        ${blocoServico()}
         ${AV.html(aj, totalFinal())}
 
         <div class="divisao card">
@@ -726,6 +735,10 @@ function abrirFechamento(mesa) {
     const remover = e.target.closest("[data-remover]");
     if (remover) { conta.pagamentos.splice(Number(remover.dataset.remover), 1); return render(); }
     if (e.target.closest("[data-confirmar]")) confirmar();
+    const sv = e.target.closest("[data-servico-conta]");
+    if (sv && !conta.pagamentos.length) {
+      comandas.servicoNaConta(mesa.numero, sv.dataset.servicoConta === "1").then((c) => { mesa.comanda = c; conta.valor = ""; render(); });
+    }
   });
   camada.addEventListener("change", (e) => {
     if (e.target.matches("[data-convenio]")) { conta.convenioTel = e.target.value; atualizarParcial(); }

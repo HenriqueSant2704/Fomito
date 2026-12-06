@@ -30,6 +30,14 @@ window.Fomito = window.Fomito || {};
   /** Total dos itens (sem a taxa de serviço) */
   const total = (c) => c.rodadas.reduce((s, r) => s + totalRodada(r), 0);
   const qtdItens = (c) => c.rodadas.reduce((s, r) => s + r.itens.reduce((t, i) => t + i.qtd, 0), 0);
+  /* ---------- Serviço da mesa (Etapa 5 · lotes 6 e 9) ----------
+     Com o serviço ligado na loja, a conta aberta vem com servicoConta = { bp, valor, aplicado } (o servidor calcula).
+     totalComServico é o que se cobra (e o "esperado" que vai no fechamento). */
+  const servico = (c) => c?.servicoConta || null;
+  const totalComServico = (c) => Math.round((total(c) + (servico(c)?.valor || 0)) * 100) / 100;
+  const textoServico = (s) => `Serviço (${(Number(s?.bp || 0) / 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%)`;
+  /** Incluir (true) ou retirar (false) o serviço da conta aberta; sem motivo, o servidor registra quem fez */
+  const servicoNaConta = (mesa, aplicar) => Fomito.acao("POST", `/comandas/${Number(mesa)}/servico`, { aplicar: !!aplicar });
 
   /* ---------- Consultas ---------- */
   const abertas = () => [...(Fomito.estado.comandas?.abertas || [])].sort((a, b) => a.mesa - b.mesa);
@@ -171,5 +179,5 @@ window.Fomito = window.Fomito || {};
   /** Quantas mesas a loja tem (Configurações → Loja e entrega) */
   const totalMesas = () => Number(Fomito.dados?.lanchonete?.mesas) || 0;
 
-  Fomito.comandas = { abertas, fechadas, daMesa, lancar, trocarPalavra, liberarEquipe, quemPediu, origem, integrantes, ehComplemento, numeroPedido, rotuloPedido, esc, statusRodada, pedirConta, fechar, cancelar, total, totalRodada, precoItem, qtdItens, STATUS, PROXIMO, hora, mesaTexto, totalMesas };
+  Fomito.comandas = { abertas, fechadas, daMesa, lancar, trocarPalavra, liberarEquipe, quemPediu, origem, integrantes, ehComplemento, numeroPedido, rotuloPedido, esc, statusRodada, pedirConta, fechar, cancelar, total, totalRodada, servico, totalComServico, textoServico, servicoNaConta, precoItem, qtdItens, STATUS, PROXIMO, hora, mesaTexto, totalMesas };
 })();
