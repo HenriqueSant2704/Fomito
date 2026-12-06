@@ -1,5 +1,6 @@
 // Etapa 3 · Lote 8: correções da revisão independente do servidor (cenários do revisor, rev3-achados) e a devolução
 // de hoje da venda da Frente de caixa de um dia já fechado (decisão do dono, 06/12: "igual ao pedido pago").
+process.env.ESTOQUE = '1'; // estoque desligado por padrão desde 06/12/2026: estes testes cobrem a baixa automática
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { zerar, abrirGaveta, fecharGaveta, pular } = require('./ajuda-banco');

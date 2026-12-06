@@ -1,6 +1,7 @@
 // Etapa 3 · Lote 5: retirada pronta paga na hora em várias formas (avancarPedido com pagamentos[]) e
 // "acrescentar itens na conta" da mesa pela Frente de caixa (rodada já servida, por: 'caixa', só itens sem cozinha,
 // estoque na hora).
+process.env.ESTOQUE = '1'; // estoque desligado por padrão desde 06/12/2026: estes testes cobrem a baixa automática
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { zerar, abrirGaveta, pagamentosAbertos, pular } = require('./ajuda-banco');

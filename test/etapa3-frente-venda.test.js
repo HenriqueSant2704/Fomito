@@ -1,6 +1,7 @@
 // Etapa 3 · Lote 2: venda direta da Frente de caixa (venderNaFrente, POST /frente/vender).
 // A venda é um pedido já concluído (origem 'frente'), paga em uma ou mais formas, numa transação só, com o turno
 // travado e a chave da venda contra reenvio. Conta como venda normal e não vai para a cozinha.
+process.env.ESTOQUE = '1'; // estoque desligado por padrão desde 06/12/2026: estes testes cobrem a baixa automática
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { zerar, abrirGaveta, pagamentosAbertos, pular } = require('./ajuda-banco');

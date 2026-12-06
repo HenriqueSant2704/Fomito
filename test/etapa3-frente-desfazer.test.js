@@ -2,6 +2,7 @@
 // corrigirMovimento remonta pagamentos e pagoCom do pedido a partir das partes ativas (como a comanda);
 // desfazerVendaFrente tira todas as partes do caixa (desfeita, com motivo), devolve o estoque e cancela o pedido,
 // só com o dia da venda aberto. Convênio vai pela página Convênios.
+process.env.ESTOQUE = '1'; // estoque desligado por padrão desde 06/12/2026: estes testes cobrem a baixa automática
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { zerar, abrirGaveta, fecharGaveta, pagamentosAbertos, pular } = require('./ajuda-banco');
