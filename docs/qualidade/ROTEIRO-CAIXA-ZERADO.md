@@ -76,7 +76,7 @@ Legenda da coluna "Classe": **CONFIG** = configuração e cadastros da loja · *
 |---|---|---|---|
 | 3 · Frente de caixa | Sem tabela nova. Venda direta = **pedido** concluído (`origem = 'frente'`); índice `pedidos_frente_chave` | MOVIMENTO | Sai junto com `pedidos` |
 | 4 · Permissões | Tabela `perfis`; colunas `perfil_id`, `permissoes_mais`, `permissoes_menos`, `teto_ajuste` em `usuarios`; marco `permissoes_v1` | CONFIG / CONTROLE | Fica |
-| 5 · Formas e taxas | Tabela `formas_pagamento` (`caixa_padrao` → `caixa_contas` com `ON DELETE SET NULL`; `caixas int[]`); marco `formas_b1`; movimentos de taxa (origem nova, **a confirmar**); serviço da mesa no JSON da comanda | CONFIG / CONTROLE / MOVIMENTO | Cadastro e marco ficam; taxas e serviço saem com os movimentos e as comandas |
+| 5 · Formas e taxas | Tabela `formas_pagamento` (`caixa_padrao` → `caixa_contas` com `ON DELETE SET NULL`; `caixas int[]`); marco `formas_b1`; movimentos de taxa (origem `taxa`) e de serviço (linha `:serv`); serviço da mesa no JSON da comanda | CONFIG / CONTROLE / MOVIMENTO | Cadastro e marco ficam; taxas e serviço saem com os movimentos e as comandas |
 
 O bloco SQL (seção 3) **para sozinho** se encontrar uma tabela que não está nesta lista, para que nada criado depois deste roteiro fique de fora sem decisão.
 

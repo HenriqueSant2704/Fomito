@@ -690,5 +690,5 @@ Rotina dos 7 primeiros dias: ao abrir, o log da noite; ao fechar, "Conferir sald
 18. `wa_auth` com linhas no Neon antes e depois do caixa zerado (no ensaio local estava vazia).
 19. Mensagem automática a clientes sumidos: ligada ou desligada no Neon (D12).
 20. **Respostas do dono às perguntas de `PENDENCIAS-DO-DONO.md`** (D16 e D23). Sem resposta, o sistema sai como está hoje, descrito em cada item.
-21. A frase "origem nova, a confirmar" do `ROTEIRO-CAIXA-ZERADO.md` (linha "5 · Formas e taxas"): a origem é `taxa`; atualizar antes do ensaio.
+21. ~~Frase "origem nova, a confirmar" do roteiro~~ (corrigida em 07/12: a origem é `taxa`).
 22. Quantos proxies o Render põe na frente do Fomito (e se haverá Cloudflare com domínio próprio): o valor de `TRUST_PROXY` sai da medição da seção 1.7, no Teste do Render.
