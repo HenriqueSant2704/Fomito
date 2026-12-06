@@ -2504,6 +2504,28 @@ Uma revisão independente leu os commits `536bba1` e `f3b5029` e comprovou furos
 - os testes de permissões e os vizinhos passaram;
 - suíte completa: **411 de 411** (398 + 11 novos + 2 novos no mapa).
 
+### Lote 2c · ajuste do F3 (abrir e fechar às cegas)
+
+O dono decidiu que a pessoa **pode** recontar até 3 vezes, não que **tem de** recontar 3 vezes. O lote 2b recusava o motivo antes da 3ª contagem; agora:
+- **Contagem errada, até a 3ª:** a resposta (400, `codigo: 'recontar_ou_motivo'`) oferece as duas saídas: "Conte de novo (tentativa N de 3) ou confirme com o motivo da diferença". Com o motivo, aceita já na 1ª ou na 2ª contagem (`src/caixa/contagem-cega.js`, `conferir`).
+- **Depois da 3ª contagem errada:** só aceita com o motivo (`codigo: 'motivo'`).
+- **Como antes:**
+  - a contagem registrada é a última;
+  - todas as tentativas ficam na auditoria e na sessão;
+  - o esperado nunca aparece, nem na mensagem nem na resposta.
+
+**Teste** (`test/permissoes-lote2b.test.js`, F3):
+- **Fechamento:**
+  - 1ª e 2ª erradas dão `recontar_ou_motivo`; a 3ª dá `motivo`; a 4ª, com motivo, fecha com a última contagem;
+  - as 4 tentativas ficam na sessão e na auditoria.
+- **Abertura:**
+  - uma errada e, na 2ª, o motivo: abre com a 2ª contagem;
+  - errada já com o motivo na 1ª: abre de primeira.
+- **Bate de primeira:** fecha sem recontar.
+- **Quem vê saldos:** segue como antes.
+
+O plano técnico foi atualizado.
+
 ## Etapa 4 · Permissões · lote 3 (teto de desconto)
 
 Branch `etapa4`, por cima do lote 2 (`536bba1`, em revisão independente; não foi reescrito).

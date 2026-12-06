@@ -280,20 +280,23 @@ test('permissões · lote 2b (revisão de segurança)', { skip: pular }, async (
     assert.equal(c.corpo.total, undefined);
   });
 
-  await t.test('F3 · fechar e abrir às cegas: até 3 recontagens, todas registradas; depois, só com o motivo', async () => {
+  await t.test('F3 · fechar e abrir às cegas: pode recontar até 3 vezes ou confirmar com o motivo; tudo registrado', async () => {
     const fechar = (contado, obs) => chamar('POST', '/caixa/fechar', caixaP, { caixa: gaveta.id, contado, ...(obs ? { obs } : {}) });
     const { rows: [ses] } = await db.query('SELECT id FROM caixa_sessoes WHERE caixa = $1 AND aberta', [gaveta.id]);
+    /* 1ª e 2ª erradas, sem motivo: as duas saídas (contar de novo ou confirmar com o motivo), sem o valor */
     const r1 = await fechar(1);
     assert.equal(r1.status, 400);
-    assert.equal(r1.corpo.codigo, 'recontar');
-    assert.match(r1.corpo.error, /Conte de novo \(tentativa 1 de 3\)/);
+    assert.equal(r1.corpo.codigo, 'recontar_ou_motivo');
+    assert.match(r1.corpo.error, /Conte de novo \(tentativa 1 de 3\) ou confirme com o motivo da diferença/);
     assert.doesNotMatch(r1.corpo.error, /R\$/, 'sem o valor do caixa');
-    const r2 = await fechar(2, 'Já tenho o motivo');
-    assert.equal(r2.status, 400, 'antes da 3ª, nem com o motivo: conta de novo');
+    const r2 = await fechar(2);
+    assert.equal(r2.corpo.codigo, 'recontar_ou_motivo');
     assert.match(r2.corpo.error, /tentativa 2 de 3/);
+    /* 3ª errada: daí em diante, só com o motivo */
     const r3 = await fechar(3);
     assert.equal(r3.corpo.codigo, 'motivo');
     assert.match(r3.corpo.error, /3ª de 3\)\. Informe o motivo da diferença para fechar o caixa/);
+    assert.doesNotMatch(r3.corpo.error, /R\$/);
     const r4 = await fechar(4, 'Faltou troco');
     assert.equal(r4.status, 200, JSON.stringify(r4.corpo));
     assert.equal(r4.corpo.contado, 400, 'a contagem registrada é a última');
@@ -305,36 +308,44 @@ test('permissões · lote 2b (revisão de segurança)', { skip: pular }, async (
     const { rows: aud } = await db.query("SELECT depois FROM caixa_auditoria WHERE alvo = 'sessao' AND alvo_id = $1 AND acao = 'contagem_fechamento' ORDER BY id", [String(ses.id)]);
     assert.deepEqual(aud.map((x) => x.depois.contado), [100, 200, 300, 400], 'e na auditoria');
 
-    /* Abrir às cegas: a gaveta ficou com R$ 4,00 */
+    /* Abrir às cegas (a gaveta ficou com R$ 4,00): errou a 1ª e já confirmou com o motivo na 2ª */
     const abrir = (contado, motivo) => chamar('POST', '/caixa/abrir', caixaP, { caixas: [{ id: gaveta.id, contado, ...(motivo ? { motivo } : {}) }] });
-    for (const [n, v] of [[1, 5], [2, 6]]) {
-      const r = await abrir(v);
-      assert.equal(r.status, 400);
-      assert.match(r.corpo.error, new RegExp(`tentativa ${n} de 3`));
-    }
-    const a3 = await abrir(7);
-    assert.equal(a3.corpo.codigo, 'motivo');
+    const a1 = await abrir(5);
+    assert.equal(a1.status, 400);
+    assert.equal(a1.corpo.codigo, 'recontar_ou_motivo');
+    assert.match(a1.corpo.error, /tentativa 1 de 3/);
     assert.equal((await db.query('SELECT count(*)::int AS n FROM caixa_sessoes WHERE caixa = $1 AND aberta', [gaveta.id])).rows[0].n, 0, 'não abriu');
-    const a4 = await abrir(8, 'Troco a mais');
-    assert.equal(a4.status, 200, JSON.stringify(a4.corpo));
-    assert.equal(a4.corpo.abertos[0].abertura.esperado, undefined, 'sem o esperado na resposta');
+    const a2 = await abrir(6, 'Troco a mais');
+    assert.equal(a2.status, 200, JSON.stringify(a2.corpo));
+    assert.equal(a2.corpo.abertos[0].abertura.esperado, undefined, 'sem o esperado na resposta');
     const { rows: [aberta] } = await db.query('SELECT id, dados FROM caixa_sessoes WHERE caixa = $1 AND aberta', [gaveta.id]);
-    assert.equal(aberta.dados.abertura.contado, 800);
-    assert.deepEqual(aberta.dados.contagensAbertura.map((x) => x.contado), [500, 600, 700, 800]);
+    assert.equal(aberta.dados.abertura.contado, 600, 'a contagem registrada é a última');
+    assert.deepEqual(aberta.dados.contagensAbertura.map((x) => [x.contado, x.bateu]), [[500, false], [600, false]]);
 
-    /* Bateu de primeira: fecha sem recontar (a gaveta tem R$ 8,00) */
-    const ok = await fechar(8);
+    /* As duas tentativas da abertura também ficam na auditoria */
+    const { rows: [aud1] } = await db.query("SELECT count(*)::int AS n FROM caixa_auditoria WHERE acao = 'contagem_abertura' AND alvo_id = $1", [String(gaveta.id)]);
+    assert.equal(aud1.n, 2);
+
+    /* Bateu de primeira: fecha sem recontar (a gaveta tem R$ 6,00) */
+    const ok = await fechar(6);
     assert.equal(ok.status, 200, JSON.stringify(ok.corpo));
     const { rows: [f2] } = await db.query('SELECT dados FROM caixa_sessoes WHERE id = $1', [aberta.id]);
-    assert.deepEqual(f2.dados.contagensFechamento.map((x) => [x.contado, x.bateu]), [[800, true]]);
+    assert.deepEqual(f2.dados.contagensFechamento.map((x) => [x.contado, x.bateu]), [[600, true]]);
+
+    /* Errou e confirmou com o motivo já na 1ª contagem */
+    const a3 = await abrir(7, 'Achei mais uma moeda');
+    assert.equal(a3.status, 200, JSON.stringify(a3.corpo));
+    const { rows: [aberta2] } = await db.query('SELECT id, dados FROM caixa_sessoes WHERE caixa = $1 AND aberta', [gaveta.id]);
+    assert.deepEqual(aberta2.dados.contagensAbertura.map((x) => x.contado), [700]);
+    assert.equal((await fechar(7)).status, 200);
 
     /* Quem vê saldos segue como antes: não bateu, pede o motivo na hora (sem recontagem) */
-    await abrirGaveta(s, 8);
+    await abrirGaveta(s, 7);
     const comSaldo = await chamar('POST', '/caixa/fechar', atendente, { caixa: gaveta.id, contado: 1 });
     assert.equal(comSaldo.status, 400);
     assert.match(comSaldo.corpo.error, /não bateu: informe o motivo/);
     assert.equal(comSaldo.corpo.codigo, undefined);
-    assert.equal((await chamar('POST', '/caixa/fechar', atendente, { caixa: gaveta.id, contado: 8 })).status, 200);
+    assert.equal((await chamar('POST', '/caixa/fechar', atendente, { caixa: gaveta.id, contado: 7 })).status, 200);
   });
 
   await t.test('P3 · a memória da loja só muda depois do commit', async () => {

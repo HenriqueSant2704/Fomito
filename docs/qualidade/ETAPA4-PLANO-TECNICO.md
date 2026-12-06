@@ -135,8 +135,9 @@ Base: decisões do dono em PLANO-CAIXA-E-CONFIGURACOES.md, seções 6 a 13. A se
     - As mensagens de erro de saldo saem sem o valor.
     - (Decisão do dono de 07/12, PLANO seção 23, na `qualidade`.)
     - Os relatórios do caixa pedem `tela.relatorios` **e** `caixa.saldos`, porque todos mostram saldo ou esperado.
-  - **Abrir e fechar às cegas (lote 2b, decisão do dono de 07/12):** quem não vê saldos pode recontar até 3 vezes (`src/caixa/contagem-cega.js`).
-    - Depois da 3ª contagem que não bate, aceita só com o motivo, e a contagem registrada é a última.
+  - **Abrir e fechar às cegas (decisão do dono de 07/12; lote 2b, ajustado no lote 2c):** quem não vê saldos **pode** recontar até 3 vezes (`src/caixa/contagem-cega.js`).
+    - Até a 3ª contagem errada, a resposta oferece contar de novo ou confirmar com o motivo (`recontar_ou_motivo`), e o motivo é aceito em qualquer tentativa.
+    - Depois da 3ª, aceita só com o motivo (`motivo`). A contagem registrada é a última, e o esperado nunca aparece.
     - Todas as tentativas ficam na auditoria e na sessão.
 - **Perfis prontos** (decisão do dono, PLANO seção 22): a migração cria uma vez (marco `permissoes_v2_perfis_prontos`), sem ninguém ligado.
   - **Gerente:** todas as chaves menos `tela.equipe` e `tela.configuracoes`, com teto de 10%.
