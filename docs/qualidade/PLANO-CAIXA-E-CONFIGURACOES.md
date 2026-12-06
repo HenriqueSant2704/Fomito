@@ -279,3 +279,13 @@ Roteiro: `ROTEIRO-CAIXA-ZERADO.md`. Respostas do dono:
 | Dados reais no Neon | **Não há**: tudo é teste (inclusive os R$ 23,00 de convênio em aberto) |
 | Quem executa | **O Claude**, na noite da publicação, depois do teste com a equipe e do aceite do dono, com backup duplo antes, rodada a seco com os números e **GO explícito do dono no momento** |
 | Pendente | Por quanto tempo guardar o `.dump` do período de teste (tem dados pessoais) — perguntar no dia |
+
+## 20. Respostas do dono (06/12/2026, guias de operação)
+
+| Tema | Decisão |
+|---|---|
+| Itens sem "Vai para a cozinha" na mesa (garçom e QR) | **Já saem prontos**: não entram na fila nem no cupom da cozinha; rodada mista manda só a parte da cozinha |
+| "Mandar para o caixa" no app do garçom | **Criar**: marca a mesa como "pediu a conta" e ela aparece em primeiro em Contas para receber, com aviso e som |
+| Comprovante da conta de mesa na Frente de caixa | **Perguntar, igual à venda** ("Imprimir comprovante?" com Sim marcado) |
+| Sem internet (contingência) | **Confirmado**: comandas de papel, cobrar normalmente na maquininha e no dinheiro, registrar no sistema quando a internet voltar (horário na observação) |
+| Taxa de entrega (Etapa 5, lote 5) | Feito na `etapa5`: aba Entrega, limite de R$ 100, tempo estimado obrigatório, só o administrador altera (revisar na Etapa 4) |
