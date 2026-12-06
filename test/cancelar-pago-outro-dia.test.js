@@ -33,7 +33,7 @@ test('cancelar pedido pago num caixa já fechado: devolve hoje', { skip: pular }
   /* Dia 1: dois pedidos pagos antes (dinheiro e Pix) e o dia fecha com eles ainda na cozinha */
   const primeiro = await abrirGaveta(s, 0);
   const din = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'dinheiro', recebido: 100 } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
-  const pix = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix' } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
+  const pix = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix', esperado: total } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
   await s.avancarPedido(din.num, { de: 'novo' }, 'Ana', 'atendente');
   await db.query("UPDATE pedidos SET status = 'concluido' WHERE num = ANY($1)", [[din.num, pix.num]]);
   await fecharGaveta(s, { contado: total }, 'Ana');
@@ -89,7 +89,7 @@ test('cancelar pedido pago num caixa já fechado: devolve hoje', { skip: pular }
   });
 
   await t.test('pago no turno aberto continua com o estorno do próprio lançamento (sem saída nova)', async () => {
-    const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix' } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
+    const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix', esperado: total } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
     const c = await s.cancelarPedido(p.num, 'Ana', 'Cliente desistiu');
     assert.equal(c.estorno.devolucao, undefined);
     assert.equal((await devolucoes(p.num)).length, 0);

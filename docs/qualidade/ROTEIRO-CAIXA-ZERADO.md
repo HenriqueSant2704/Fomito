@@ -325,10 +325,13 @@ DELETE FROM pedidos;
 -- 5. Saldos a zero e o caixa técnico da migração
 UPDATE caixa_contas SET saldo = 0 WHERE saldo <> 0;
 DO $$ BEGIN
-  IF to_regclass('public.formas_pagamento') IS NOT NULL AND EXISTS (
-       SELECT 1 FROM formas_pagamento f JOIN caixa_contas k ON k.id = f.caixa_padrao OR k.id = ANY (f.caixas)
-        WHERE k.papel = 'historico') THEN
-    RAISE EXCEPTION 'Uma forma de pagamento usa o Histórico do caixa antigo: investigar.'; END IF;
+  -- IF aninhado (ensaio local de 06/12): num IF único com "AND", o PL/pgSQL prepara a consulta inteira e dá
+  -- 'relation "formas_pagamento" does not exist' num banco sem a Etapa 5. Assim ela só é lida quando a tabela existe.
+  IF to_regclass('public.formas_pagamento') IS NOT NULL THEN
+    IF EXISTS (SELECT 1 FROM formas_pagamento f JOIN caixa_contas k ON k.id = f.caixa_padrao OR k.id = ANY (f.caixas)
+                WHERE k.papel = 'historico') THEN
+      RAISE EXCEPTION 'Uma forma de pagamento usa o Histórico do caixa antigo: investigar.'; END IF;
+  END IF;
 END $$;
 DELETE FROM caixa_contas WHERE papel = 'historico' AND NOT ativo;
 

@@ -232,7 +232,16 @@ async function enviarSelecionados() {
    Com o WhatsApp da loja conectado, o cliente recebe a senha e o link do app na hora;
    sem ele, o atendente pode mandar a mesma mensagem pelo WhatsApp dele (botão no fim). */
 const senhaSorteada = () => String(Math.floor(1000 + Math.random() * 9000));
-function janelaNovoCliente() {
+/* Histórico do cliente (Etapa 3): a forma de pagamento; "Misto: Dinheiro + Pix" quando foi em várias formas */
+const formaHistorico = (p) => {
+  const nome = (f) => Fomito.formaPag(f)?.nome || Fomito.caixa.FORMAS_TODAS[f] || f;
+  if (p.formas?.length > 1) return `Misto: ${[...new Set(p.formas)].map(nome).join(" + ")}`;
+  const f = p.formas?.[0] || (p.pag !== "misto" ? p.pag : null);
+  return f ? escCli(nome(f)) : "";
+};
+
+/* { nome, telefone }: já preenchidos (Frente de caixa: "Cadastrar este cliente?" depois da venda) */
+function janelaNovoCliente({ nome = "", telefone = "" } = {}) {
   const whatsLigado = !!Fomito.config.ler().whatsapp?.conectado;
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--centro";
@@ -279,6 +288,8 @@ function janelaNovoCliente() {
   const form = camada.querySelector("form");
   const campo = (id) => camada.querySelector(`#${id}`);
   const erro = (msg) => { const el = camada.querySelector(".form-erro"); el.textContent = msg; el.hidden = !msg; if (msg) el.scrollIntoView({ block: "nearest" }); };
+  if (nome) campo("ncNome").value = nome;
+  if (telefone) campo("ncTel").value = Fomito.clientes.formatarTelefone(telefone);
   /* Prévia: o mesmo texto que o servidor manda (src/servicos.js › mensagemNovaConta) */
   const previa = () => {
     const nome = primeiroNomeCli(campo("ncNome").value.trim()) || "Ana";
@@ -339,7 +350,7 @@ function janelaNovoCliente() {
       botao.innerHTML = `${icone("check", "ic--sm")} Cadastrar cliente`;
     }
   });
-  campo("ncNome").focus();
+  campo(nome && telefone ? "ncSenha" : "ncNome").focus();
 }
 
 /* ---------- 4. FICHA DO CLIENTE ---------- */
@@ -443,7 +454,7 @@ async function abrirCliente(telefone) {
         <div class="lista-rolagem pilha" style="gap:0">
           ${historico === null ? `<p class="pequeno fraco">Carregando...</p>` : historico.map((p) => `
             <div class="extrato-linha">
-              <div class="pilha" style="gap:1px;min-width:0"><span class="forte">#${p.num} · ${p.modo === "entrega" ? "Entrega" : "Retirada"}</span><span class="pequeno fraco">${new Date(p.em).toLocaleDateString("pt-BR")} · ${escCli(p.itens.slice(0, 3).join(", "))}${p.itens.length > 3 ? "..." : ""}</span></div>
+              <div class="pilha" style="gap:1px;min-width:0"><span class="forte">#${p.num} · ${p.modo === "entrega" ? "Entrega" : p.origem === "frente" ? "Frente de caixa" : "Retirada"}</span><span class="pequeno fraco">${new Date(p.em).toLocaleDateString("pt-BR")} · ${escCli(p.itens.slice(0, 3).join(", "))}${p.itens.length > 3 ? "..." : ""}</span>${formaHistorico(p) ? `<span class="pequeno suave">${formaHistorico(p)}</span>` : ""}</div>
               <span class="pilha" style="gap:2px;align-items:flex-end"><span class="num forte">${moeda(p.total)}</span>${p.status === "cancelado" ? `<span class="tag tag--vermelho">Cancelado</span>` : ""}</span>
             </div>${p.status === "cancelado" && p.motivo ? `<span class="pequeno" style="color:var(--vermelho-escuro);margin:-4px 0 6px">Motivo: ${escCli(p.motivo)}</span>` : ""}`).join("") || `<p class="pequeno fraco">Nenhum pedido registrado.</p>`}
         </div>

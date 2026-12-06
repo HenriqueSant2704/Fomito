@@ -354,7 +354,9 @@ r.get('/clientes/:telefone/historico', balcao, ok(async (req) => {
     'SELECT num, status, total, criado_em, dados FROM pedidos WHERE telefone = $1 ORDER BY criado_em DESC LIMIT 40',
     [String(req.params.telefone).replace(/\D/g, '')]);
   return rows.map((p) => ({ num: p.num, status: p.status, total: Number(p.total), em: new Date(p.criado_em).getTime(),
-    modo: p.dados.modo, retirada: !!p.dados.retirada, pag: p.dados.pag || p.dados.pagoCom || null, itens: (p.dados.itens || []).map((i) => `${i[1]}× ${i[5]}`), motivo: p.dados.motivoCancelamento || null }));
+    modo: p.dados.modo, retirada: !!p.dados.retirada, pag: p.dados.pag || p.dados.pagoCom || null,
+    /* Etapa 3 (tela): venda da Frente de caixa e as formas de um pagamento em várias formas ("misto") */
+    origem: p.dados.origem || null, formas: (p.dados.pagamentos || []).map((x) => x.forma), itens: (p.dados.itens || []).map((i) => `${i[1]}× ${i[5]}`), motivo: p.dados.motivoCancelamento || null }));
 }));
 /* Quem vai receber a mensagem de "sentimos sua falta" e o envio manual */
 r.get('/clientes/sumidos', admin, ok(async () => {
@@ -376,12 +378,12 @@ r.post('/pedidos', ok(async (req) => {
   /* "Já foi pago" no Lançar pedido (corpo.pagoAntes): quem recebeu e o perfil ("cobrar outro valor" só o administrador) */
   return s.criarPedido(req.body, { equipe, dispositivo: equipe ? null : dispositivoDe(req), cliente: equipe ? null : req.cliente, por: equipe ? nome(req) : '', perfil: equipe ? req.usuario?.perfil : '' });
 }));
-r.post('/pedidos/:num/avancar', balcao, ok((req) => s.avancarPedido(req.params.num, req.body || {}, nome(req), req.usuario.perfil)));
+r.post('/pedidos/:num/avancar', balcao, ok((req) => s.avancarPedido(req.params.num, req.body || {}, nome(req), req.usuario.perfil, req.usuario)));
 /* Botão "Pagamento" do cartão (entrega e retirada), enquanto o pedido não foi pago:
    desconto ou acréscimo (R$ ou %, com motivo) só o administrador; registrar o pagamento, administrador ou atendente.
    O cliente pagou antes de receber ou retirar (ex.: Pix por telefone): entra no caixa e ninguém cobra de novo. */
 r.post('/pedidos/:num/ajuste', admin, ok((req) => s.ajustarPedido(req.params.num, req.body || {}, nome(req), req.usuario.perfil)));
-r.post('/pedidos/:num/pagar', balcao, ok((req) => s.pagarPedido(req.params.num, req.body || {}, nome(req), req.usuario.perfil)));
+r.post('/pedidos/:num/pagar', balcao, ok((req) => s.pagarPedido(req.params.num, req.body || {}, nome(req), req.usuario.perfil, req.usuario)));
 /* Editar pedido em Novos (Miguel, 02/12) */
 r.post('/pedidos/:num/editar', balcao, ok((req) => s.editarPedido(req.params.num, req.body || {}, nome(req))));
 /* Pedido pago num caixa que já fechou ("Cancelar e devolver hoje"): a janela pergunta de qual caixa sai a devolução
@@ -443,18 +445,19 @@ r.post('/comandas/:mesa/liberar', garcom, ok((req) => s.liberarParaEquipe(req.pa
 r.post('/comandas/:mesa/rodadas/:i', garcom, ok((req) => s.statusRodada(req.params.mesa, req.params.i, req.body.status, req.usuario.perfil, nome(req))));
 r.post('/comandas/conta', ok(async (req) => {
   const equipe = ehSalao(req);
-  if (equipe) return s.pedirConta(req.body.mesa, req.body.sim !== false);
+  /* Lote 10: "Mandar para o caixa" do garçom (e do painel): guarda quem mandou */
+  if (equipe) return s.pedirConta(req.body.mesa, req.body.sim !== false, { tipo: req.usuario.perfil === 'garcom' ? 'garcom' : 'equipe', quem: nome(req) });
   /* Pelo celular, só quem faz parte da comanda (abriu ou entrou com a palavra-chave) pede a conta */
   const mesa = await mesaDoCliente(req);
   const { rows } = await db.query(`SELECT 1 FROM comandas WHERE aberta AND mesa = $1 AND (dados->'dispositivos') ? $2`, [mesa, dispositivoDe(req) || '-']);
   if (!rows[0]) falhar(403, 'Para pedir a conta por aqui, faça antes um pedido nesta comanda (com a palavra-chave da mesa).');
-  return s.pedirConta(mesa, req.body.sim !== false);
+  return s.pedirConta(mesa, req.body.sim !== false, { tipo: 'cliente' });
 }));
 r.post('/comandas/:mesa/rodadas/:i/itens/:j/tirar', balcao, ok((req) => s.tirarItemComanda(req.params.mesa, req.params.i, req.params.j, req.body || {}, nome(req))));
 /* Cancelar um pedido inteiro da mesa ou a comanda toda (aberta por engano): atendente e administrador, com motivo */
 r.post('/comandas/:mesa/rodadas/:i/cancelar', balcao, ok((req) => s.cancelarRodada(req.params.mesa, req.params.i, req.body || {}, nome(req))));
 r.post('/comandas/:mesa/cancelar', balcao, ok((req) => s.cancelarComanda(req.params.mesa, req.body || {}, nome(req))));
-r.post('/comandas/:mesa/fechar', garcom, ok((req) => s.fecharComanda(req.params.mesa, req.body, nome(req), req.usuario.perfil)));
+r.post('/comandas/:mesa/fechar', garcom, ok((req) => s.fecharComanda(req.params.mesa, req.body || {}, nome(req), req.usuario.perfil, req.usuario)));
 
 /* ---------- Caixa (administrador e atendente) ---------- */
 /* ---------- Convênios ---------- */
@@ -479,6 +482,18 @@ r.post('/caixa/venda-rapida', balcao, ok((req) => s.vendaRapida(req.body, nome(r
 r.post('/caixa/venda-rapida/desfazer', balcao, ok((req) => s.desfazerVendaRapida(String(req.body.id), req.body, nome(req))));
 r.post('/caixa/corrigir', balcao, ok((req) => s.corrigirMovimento(String(req.body.id), req.body.novo || {}, req.body, nome(req), req.usuario.perfil)));
 r.post('/caixa/redividir', balcao, ok((req) => s.redividirComanda(req.body.comanda, req.body, nome(req))));
+/* Frente de caixa (Etapa 3): venda direta de itens que não vão para a cozinha, em uma ou mais formas */
+r.post('/frente/vender', balcao, ok((req) => s.venderNaFrente(req.body || {}, nome(req), req.usuario.perfil)));
+/* Desfazer uma venda da frente lançada errado (Movimentações › lançamento e detalhe do pedido), com motivo.
+   Dia da venda aberto: desfaz os lançamentos. Dia já fechado (decisão do dono, 06/12): devolve hoje, de "Devolver de"
+   (caixas: { forma: id }); o atendente só usa os caixas liberados para ele. GET: a janela (formas e caixas possíveis). */
+r.get('/frente/:num/desfazer', balcao, ok((req) => s.opcoesDesfazerFrente(req.params.num, req.usuario)));
+r.post('/frente/desfazer', balcao, ok((req) => s.desfazerVendaFrente(req.body?.num, req.body || {}, nome(req), req.usuario)));
+/* Contas para receber: aviso "em recebimento" (2 minutos, renovado pela tela; o administrador pode assumir) */
+r.post('/frente/reservar', balcao, ok((req) => s.reservarRecebimento(req.body || {}, req.usuario)));
+r.post('/frente/liberar', balcao, ok((req) => s.liberarRecebimento(req.body || {}, req.usuario)));
+/* Acrescentar itens (sem cozinha) na conta da mesa, como rodada já servida */
+r.post('/frente/acrescentar', balcao, ok((req) => s.acrescentarNaConta(req.body?.mesa, req.body?.itens, nome(req))));
 /* "Pagamentos do dia" do turno aberto, pedidos só quando a tela precisa (fase C, P6): mesmos perfis que viam a lista no tempo real */
 r.get('/caixa/pagamentos', balcao, ok((req) => s.pagamentosDoDia(req.query.turno)));
 /* Fechamentos anteriores: a página completa de um dia (pedidos e mesas) */

@@ -19,8 +19,10 @@ Fomito.produto = (id) => Fomito.dados.produtos.find((p) => p.id === Number(id))
 /* Formas de pagamento que a loja aceita (o dono liga e desliga nas Configurações) */
 Fomito.formasAtivas = () => Fomito.dados.formasPagamento.filter((f) => f.ativa !== false);
 
-/** Grava o cardápio inteiro no servidor (produtos, categorias, adicionais, vitrine e loja). */
-Fomito.salvarCardapio = () => Fomito.acao("PUT", "/cardapio", Fomito.dados)
+/** Grava o cardápio inteiro no servidor (produtos, categorias, adicionais, vitrine e loja).
+    Com { versao } (a ordem dos produtos no painel), o servidor recusa (409) se o cardápio mudou desde essa versão;
+    sem ela, grava como sempre. */
+Fomito.salvarCardapio = ({ versao } = {}) => Fomito.acao("PUT", "/cardapio", versao == null ? Fomito.dados : { ...Fomito.dados, versao })
   .catch((err) => { Fomito.estado.versao = null; Fomito.sincronizar().catch(() => {}); throw err; }); // se falhar, volta ao que está salvo
 
 /* ---------- Adicionais de um produto ----------

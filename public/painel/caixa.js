@@ -2,8 +2,9 @@
    FOMITO · PAINEL › CAIXA
    --------------------------------------------------------------------------
    Carregado antes do painel.js. Usa compartilhado/js/caixa.js.
-     1. Página Caixas (os caixas em lista), Histórico de fechamentos e Frente de caixa (provisória)
-     2. Janelas: abrir caixas, venda rápida, corrigir, fechar um caixa (a janela "Nova movimentação" fica no financeiro.js)
+     1. Página Caixas (os caixas em lista) e Histórico de fechamentos (a Frente de caixa fica no frente.js)
+     2. Janelas: abrir caixas, desfazer venda rápida (as antigas) e da Frente de caixa, corrigir, fechar um caixa
+        (a janela "Nova movimentação" fica no financeiro.js)
      3. Cliques
 
    Caixas do restaurante (01/12): cada caixa (os que o restaurante criou) abre e fecha sozinho; o
@@ -349,8 +350,9 @@ function blocoCorrecoes(correcoes) {
    todos os pedidos e mesas do dia (com o detalhe ao tocar). Não muda o caixa de hoje. */
 const escDia = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 /* "Pagamento estornado" ou "Venda desfeita". O estorno do cancelamento de pedido pago feito em produção antes da junção
-   (Miguel, 02 a 05/12) não tem "estorno: true", mas só venda rápida se desfaz: pagamento de pedido desfeito é estorno. */
-const foiEstorno = (m) => !!m.desfeita?.estorno || (m.tipo !== "rapida" && m.pedido != null);
+   (Miguel, 02 a 05/12) não tem "estorno: true", mas só venda rápida se desfaz: pagamento de pedido desfeito é estorno.
+   Etapa 3: a venda da Frente de caixa (frente) também se desfaz ("Venda desfeita"). */
+const foiEstorno = (m) => !!m.desfeita?.estorno || (m.tipo !== "rapida" && !m.frente && m.pedido != null);
 const diaLongo = (ts) => { const t = new Date(ts).toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" }); return t[0].toUpperCase() + t.slice(1); };
 const duracaoDia = (de, ate) => { const min = Math.max(0, Math.round((ate - de) / 60000)); return min >= 60 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, "0")}` : `${min} min`; };
 const bateu = (contado, esperado) => Math.abs(contado - esperado) < 0.005;
@@ -442,10 +444,11 @@ function vendasDoDia({ pedidos, comandas, caixa }) {
       const forma = p.pagoCom || p.pag;
       return {
         chave: `p${p.num}`, attr: `data-dia-pedido="${p.num}"`, num: `#${p.num}`, hora: p.criadoEm,
-        tipo: entrega ? "entrega" : "balcao", tipoNome: entrega ? "Entrega" : p.retirada ? "Retirada" : "Balcão",
-        quem: p.cliente || "-", sub: entrega && p.motoboy ? `com ${p.motoboy}` : p.retiradoPor ? `entregue por ${p.retiradoPor}` : "",
+        tipo: entrega ? "entrega" : "balcao", tipoNome: entrega ? "Entrega" : p.origem === "frente" ? "Frente de caixa" : p.retirada ? "Retirada" : "Balcão",
+        quem: p.cliente || "-", sub: entrega && p.motoboy ? `com ${p.motoboy}` : p.origem === "frente" && p.vendidoPor ? `vendido por ${p.vendidoPor}` : p.retiradoPor ? `entregue por ${p.retiradoPor}` : "",
         itens: (p.itens || []).map((i) => `${i[1]}× ${i[5] || Fomito.produto(i[0])?.nome || "Item"}`),
-        forma: forma ? (CURTAS[forma] || Fomito.formaPag(forma)?.nome || forma) : "-",
+        /* Etapa 3: venda ou retirada em várias formas ("misto"): "Dinheiro + Pix" */
+        forma: p.pagamentos?.length > 1 ? [...new Set(p.pagamentos.map((x) => CURTAS[x.forma] || x.forma))].join(" + ") : forma ? (CURTAS[forma] || Fomito.formaPag(forma)?.nome || forma) : "-",
         cancelado: p.status === "cancelado", status: tagStatus(p.status), total: p.status === "cancelado" ? 0 : p.ajusteValor?.cobrado ?? (Number(p.total) || 0), totalOriginal: Number(p.total) || 0, ajuste: p.ajusteValor || null,
       };
     }),
@@ -686,127 +689,6 @@ function blocoVendasRapidas(cx, r) {
     </div>`;
 }
 
-const SUGESTOES_RAPIDA = ["Bala", "Chiclete", "Pirulito", "Chocolate", "Doce", "Refrigerante", "Água", "Suco"];
-
-function janelaVendaRapida() {
-  const turno = Fomito.turno.situacao();
-  if (turno.caixa === "atrasado") return toast("Este caixa é de outro dia. Feche-o ou una-o ao de hoje para registrar vendas rápidas.", "info");
-  const r = { forma: "dinheiro", valor: "", recebido: "", itens: {}, descManual: false, valorManual: false, caixa: null };
-  /* Em qual caixa entra (caixas do restaurante): o da pessoa já vem marcado */
-  const CR = Fomito.caixasReceber;
-  r.caixa = CR.acertar(null, r.forma, usuarioLogado.nome);
-  const blocoCaixa = () => CR.html(r.forma, usuarioLogado.nome, r.caixa);
-  const icones = { dinheiro: "dinheiro", pix: "pix", credito: "cartao", debito: "cartao" };
-  /* Produtos de revenda do estoque (ajuste 80): escolhidos na lista com busca; saem do estoque ao lançar */
-  const revenda = estItens().filter((i) => i.tipo === "revenda");
-  const escolhidos = () => Object.entries(r.itens).filter(([, q]) => q > 0).map(([id, q]) => ({ it: estItem(id), q })).filter((x) => x.it);
-  const blocoEstoque = () => {
-    const lista = escolhidos();
-    return `
-      <select class="input" id="rapidaAdd" aria-label="Produto do estoque"><option value="">${lista.length ? "Adicionar outro produto" : "Escolher produto do estoque"}</option>${revenda.map((i) => `<option value="${i.id}">${estEsc(i.nome)} · ${i.precoVenda != null ? moeda(i.precoVenda) : "sem preço"} · estoque ${qtdTexto(i.atual, i.unidade)}</option>`).join("")}</select>
-      ${lista.length ? `<div class="rapida-itens">${lista.map(({ it, q }) => `
-        <div class="rapida-item rapida-item--ativo">
-          <span class="rapida-item__nome"><span class="forte corta">${estEsc(it.nome)}</span><span class="pequeno fraco">${it.precoVenda != null ? `${moeda(it.precoVenda)} cada` : "sem preço cadastrado"} · estoque ${qtdTexto(it.atual, it.unidade)}</span></span>
-          <span class="rapida-item__qtd"><button type="button" class="btn-icone btn-icone--sm" data-rapida-menos="${it.id}" aria-label="Diminuir quantidade">${icone("menos", "ic--sm")}</button><b>${q}</b><button type="button" class="btn-icone btn-icone--sm" data-rapida-mais="${it.id}" aria-label="Aumentar quantidade">${icone("mais", "ic--sm")}</button></span>
-        </div>`).join("")}</div>` : ""}`;
-  };
-  /* Descrição e valor saem dos produtos escolhidos (dá para mudar à mão depois) */
-  const preencherDosItens = (c) => {
-    const lista = escolhidos();
-    if (!r.descManual) $("#rapidaDesc", c).value = lista.map(({ it, q }) => `${q}x ${it.nome}`).join(", ");
-    if (!r.valorManual && lista.length && lista.every(({ it }) => it.precoVenda != null)) {
-      const v = lista.reduce((s, { it, q }) => s + it.precoVenda * q, 0);
-      r.valor = v.toFixed(2).replace(".", ",");
-      $("#rapidaValor", c).value = r.valor;
-      const t = $("#rapidaTroco", c);
-      if (t) t.innerHTML = trocoHtml();
-    }
-  };
-  const blocoForma = () => `
-    <div class="formas-painel">
-      ${Object.entries(Fomito.caixa.FORMAS).map(([id, nome]) => `<button type="button" class="opcao ${r.forma === id ? "ativa" : ""}" data-forma-rapida="${id}"><span class="opcao__icone">${icone(icones[id], "ic--sm")}</span><span class="opcao__titulo pequeno">${nome}</span></button>`).join("")}
-    </div>`;
-  const blocoTroco = () => {
-    if (r.forma !== "dinheiro") return `<p class="pequeno fraco">${r.forma === "pix" ? "O Pix é creditado diretamente na conta e fica apenas como registro." : "Entra na conferência da maquininha do caixa escolhido."}</p>`;
-    return `
-      <div class="campo"><label for="rapidaRecebido">Valor recebido do cliente <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="rapidaRecebido" class="input" inputmode="decimal" placeholder="0,00" value="${r.recebido}"></div></div>
-      <div id="rapidaTroco">${trocoHtml()}</div>`;
-  };
-  const trocoHtml = () => {
-    const valor = formatoDinheiro(r.valor), deu = formatoDinheiro(r.recebido);
-    if (r.recebido === "" || !valor) return "";
-    return deu < valor ? `<div class="diferenca diferenca--falta"><span>Faltam</span><strong>${moeda(valor - deu)}</strong></div>` : `<div class="diferenca diferenca--ok"><span>Troco</span><strong>${moeda(deu - valor)}</strong></div>`;
-  };
-  const camada = janelaCaixa("Venda rápida", `
-    <p class="suave pequeno">Para itens fora do cardápio de lanches, como balas, chicletes ou refrigerantes. O valor entra no caixa escolhido e aparece separado no fechamento.</p>
-    ${revenda.length ? `<div class="campo"><span class="rotulo-campo">Do estoque <span class="fraco">(baixa automática)</span></span><div id="rapidaEstoque" class="pilha" style="gap:8px">${blocoEstoque()}</div></div>` : ""}
-    <div class="campo"><label for="rapidaDesc">Descrição da venda <span class="obrigatorio">*</span></label><input id="rapidaDesc" class="input" maxlength="80" placeholder="Ex.: 2 chicletes e 1 bala" autocomplete="off">
-      <div class="sugestoes-rapida">${SUGESTOES_RAPIDA.map((t) => `<button type="button" class="chip-forma" data-sugestao-rapida="${t}">${t}</button>`).join("")}</div>
-    </div>
-    <div class="campo"><label for="rapidaValor">Valor <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="rapidaValor" class="input" inputmode="decimal" placeholder="0,00"></div></div>
-    <div class="campo"><span class="rotulo-campo">Forma de pagamento <span class="obrigatorio">*</span></span><div id="rapidaForma">${blocoForma()}</div></div>
-    <div id="rapidaCaixa">${blocoCaixa()}</div>
-    <div id="rapidaDinheiro">${blocoTroco()}</div>
-    <p class="form-erro" id="erroCaixa" hidden></p>
-    <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} Registrar venda rápida</button>`,
-  async (c) => {
-    const erro = (t) => { $("#erroCaixa", c).textContent = t; $("#erroCaixa", c).hidden = false; return false; };
-    const descricao = $("#rapidaDesc", c).value.trim();
-    const valor = formatoDinheiro(r.valor);
-    if (!descricao) return erro("Informe a descrição da venda.");
-    if (valor <= 0) return erro("Informe o valor.");
-    const semCaixa = CR.problema(r.forma, r.caixa, usuarioLogado.nome);
-    if (semCaixa) return erro(semCaixa);
-    const corpo = { descricao, valor, forma: r.forma, caixa: r.caixa, itens: escolhidos().map(({ it, q }) => ({ item: it.id, qtd: q })) };
-    if (r.forma === "dinheiro") {
-      if (r.recebido === "") return erro("Informe o valor recebido em dinheiro.");
-      corpo.recebido = formatoDinheiro(r.recebido);
-      if (corpo.recebido < valor) return erro("O valor recebido é menor que o valor da venda.");
-    }
-    try { await Fomito.caixa.vendaRapida(corpo); } catch (err) { return erro(err.message); }
-    toast(`Venda rápida registrada: ${descricao} · ${moeda(valor)}`, "doces");
-  },
-  (c, e) => {
-    if (e?.target?.id === "rapidaDesc") r.descManual = true;
-    if (e?.target?.id === "rapidaValor") r.valorManual = true;
-    r.valor = $("#rapidaValor", c).value;
-    if ($("#rapidaRecebido", c)) r.recebido = $("#rapidaRecebido", c).value;
-    const t = $("#rapidaTroco", c);
-    if (t) t.innerHTML = trocoHtml();
-  });
-  camada.addEventListener("change", (e) => {
-    if (e.target.id !== "rapidaAdd" || !e.target.value) return;
-    r.itens[e.target.value] = (r.itens[e.target.value] || 0) + 1;
-    $("#rapidaEstoque", camada).innerHTML = blocoEstoque();
-    preencherDosItens(camada);
-  });
-  camada.addEventListener("click", (e) => {
-    const passo = e.target.closest("[data-rapida-mais], [data-rapida-menos]");
-    if (passo) {
-      const id = passo.dataset.rapidaMais || passo.dataset.rapidaMenos;
-      r.itens[id] = Math.max(0, (r.itens[id] || 0) + (passo.dataset.rapidaMais ? 1 : -1));
-      $("#rapidaEstoque", camada).innerHTML = blocoEstoque();
-      return preencherDosItens(camada);
-    }
-    const sug = e.target.closest("[data-sugestao-rapida]");
-    if (sug) {
-      const campo = $("#rapidaDesc", camada);
-      campo.value = campo.value.trim() ? `${campo.value.trim()}, ${sug.dataset.sugestaoRapida.toLowerCase()}` : sug.dataset.sugestaoRapida;
-      return campo.focus();
-    }
-    const cx = e.target.closest("[data-caixa-receber]");
-    if (cx) { r.caixa = Number(cx.dataset.caixaReceber); $("#rapidaCaixa", camada).innerHTML = blocoCaixa(); return; }
-    const f = e.target.closest("[data-forma-rapida]");
-    if (!f) return;
-    r.forma = f.dataset.formaRapida;
-    r.caixa = CR.acertar(r.caixa, r.forma, usuarioLogado.nome);
-    $("#rapidaCaixa", camada).innerHTML = blocoCaixa();
-    $("#rapidaForma", camada).innerHTML = blocoForma();
-    $("#rapidaDinheiro", camada).innerHTML = blocoTroco();
-    $("#rapidaRecebido", camada)?.focus();
-  });
-}
-
 /* Desfazer uma venda rápida lançada errado: fica riscada no caixa, com o motivo (não apaga) */
 async function janelaDesfazerRapida(id) {
   const m = (await carregarPagamentosDia()).find((x) => x.id === id); // a lista do dia, pedida ao servidor se estiver desatualizada
@@ -823,6 +705,46 @@ async function janelaDesfazerRapida(id) {
     if (!motivo) return erro("Informe o motivo.");
     try { await Fomito.caixa.desfazerRapida(id, motivo); } catch (err) { return erro(err.message); }
     toast("Venda rápida desfeita", "fechar");
+  });
+}
+
+/* Desfazer uma venda da Frente de caixa (Etapa 3): o estoque volta e o pedido fica cancelado.
+   • Dia da venda aberto: todas as formas saem do caixa (ficam riscadas, com o motivo).
+   • Dia da venda já fechado (decisão do dono, 06/12, "igual ao pedido pago"): a devolução entra HOJE como saída
+     "Estorno da venda #N", uma por forma, cada uma no caixa escolhido em "Devolver de" (com o saldo na forma);
+     o fechamento do dia da venda não muda. Quem abre a janela é o servidor (GET /frente/:num/desfazer). */
+const GRUPO_DEV_FRENTE = { dinheiro: "dinheiro", cartao: "cartão", pix: "Pix" };
+async function janelaDesfazerFrente(num) {
+  let op;
+  try { op = await Fomito.api("GET", `/frente/${num}/desfazer`); } catch (err) { return toast(err.message, "info"); }
+  if (op.semCaixa) return toast(op.mensagem, "info");
+  const semOpcao = (op.devolver || []).find((d) => !d.caixas.length);
+  if (semOpcao) {
+    const g = GRUPO_DEV_FRENTE[semOpcao.grupo] || "essa forma";
+    return toast(Fomito.estado.sessao?.perfil === "admin"
+      ? `Nenhum caixa aberto guarda ${g} para devolver a venda #${num}. Abra o caixa ou faça um repasse antes de desfazer.`
+      : `Nenhum caixa que você pode usar guarda ${g} para devolver a venda #${num}. Peça ao administrador para desfazer a venda.`, "info");
+  }
+  const campoDevolver = (d) => `
+    <div class="campo"><label for="devolverFrente-${d.forma}">Devolver de · ${CURTAS[d.forma] || escDia(d.forma)} ${moeda(d.valor)} <span class="obrigatorio">*</span></label>
+      <select id="devolverFrente-${d.forma}" class="input" data-devolver-forma="${escDia(d.forma)}">${d.caixas.map((k) => `<option value="${k.id}" ${k.id === d.padrao ? "selected" : ""}>${escDia(k.nome)} · ${moeda(k.saldo / 100)} em ${GRUPO_DEV_FRENTE[d.grupo]}</option>`).join("")}</select>
+      <span class="pequeno fraco">${d.trocado ? `${d.grupo === "dinheiro" ? "A sua gaveta" : `O caixa ${escDia(d.trocado.de)}`} não tem ${moeda(d.valor)} em ${GRUPO_DEV_FRENTE[d.grupo]}; foi sugerido o caixa ${escDia(d.trocado.para)}. ` : ""}Sem saldo suficiente, escolha outro caixa ou faça um repasse antes.</span></div>`;
+  janelaCaixa(`Desfazer venda #${num}`, `
+    <div class="conferencia"><div class="entre"><span class="forte">${escDia(op.cliente)}</span><span class="num forte">${moeda(op.valor)}</span></div><div class="pequeno suave">${op.formas.map((x) => `${CURTAS[x.forma] || escDia(x.forma)} ${moeda(x.valor)}`).join(" · ")}</div></div>
+    <div class="campo"><label for="motivoFrente">Motivo <span class="obrigatorio">*</span></label><input id="motivoFrente" class="input" placeholder="Ex.: registrada em duplicidade"></div>
+    ${op.hoje
+      ? `<div class="aviso">${icone("cadeado", "ic--sm")}<span>Todas as formas de pagamento desta venda deixam de contar no caixa, mas continuam visíveis, riscadas, com o seu nome e o motivo. Devolva o valor ao cliente, se for o caso.</span></div>`
+      : `<div class="aviso aviso--perigo">${icone("dinheiro", "ic--sm")}<span>Esta venda é de um <b>dia já fechado</b>. Ao desfazer, a devolução entra hoje como saída “Estorno da venda #${num}”, uma por forma, no caixa escolhido abaixo; o fechamento do dia da venda não muda. O estoque volta. A devolução do valor ao cliente deve ser feita pela loja.</span></div>
+         ${op.devolver.map(campoDevolver).join("")}`}
+    <p class="form-erro" id="erroCaixa" hidden></p>
+    <button class="btn btn--perigo btn--bloco" data-ok>${icone("fechar", "ic--sm")} ${op.hoje ? "Desfazer venda" : "Desfazer e devolver hoje"}</button>`,
+  async (c) => {
+    const erro = (t) => { $("#erroCaixa", c).textContent = t; $("#erroCaixa", c).hidden = false; return false; };
+    const motivo = $("#motivoFrente", c).value.trim();
+    if (!motivo) return erro("Informe o motivo.");
+    const caixas = Object.fromEntries([...c.querySelectorAll("[data-devolver-forma]")].map((s) => [s.dataset.devolverForma, Number(s.value)]));
+    try { await Fomito.caixa.desfazerFrente(num, motivo, op.hoje ? null : caixas, !!op.hoje); } catch (err) { return erro(err.message); }
+    toast(op.hoje ? `Venda #${num} desfeita` : `Venda #${num} desfeita: devolução registrada no caixa de hoje`, "fechar");
   });
 }
 
@@ -1061,19 +983,6 @@ function diaHoraCurta(ms) {
   return dias === 0 ? `hoje às ${h}` : dias === 1 ? `ontem às ${h}` : `em ${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} às ${h}`;
 }
 
-/* ---------- Frente de caixa (provisória, Etapa 1) ----------
-   A frente de caixa nova (busca no cardápio, várias formas de pagamento) chega na Etapa 3. Até lá, a página
-   reúne a venda rápida e o pedido no balcão, com as mesmas janelas de antes. */
-function renderFrente() {
-  const opcao = (attr, ic, titulo, texto) => `<button type="button" class="opcao frente-opcao" ${attr}><span class="opcao__icone">${icone(ic)}</span><span class="opcao__texto"><span class="opcao__titulo">${titulo}</span><span class="opcao__sub">${texto}</span></span>${icone("seta", "ic--sm")}</button>`;
-  $('[data-secao="frente"].secao').innerHTML = `
-    <div class="aviso aviso--info">${icone("info", "ic--sm")}<span>A nova frente de caixa, com busca no cardápio e pagamento em várias formas, será disponibilizada na próxima etapa. Até lá, utilize as opções abaixo.</span></div>
-    <div class="frente-opcoes">
-      ${opcao("data-venda-rapida", "doces", "Venda rápida", "Itens avulsos fora do cardápio, como balas, chicletes e refrigerantes.")}
-      ${opcao("data-pedido-balcao", "loja", "Registrar pedido no balcão", "Pedido do cardápio para retirada na loja, com o pagamento registrado no balcão.")}
-    </div>`;
-}
-
 /* ---------- Corrigir pagamento pelas Movimentações (Etapa 1, decisão do dono) ----------
    O lançamento de uma venda guarda o pagamento de origem (detalhes.ref) e o dia da loja (detalhes.turno).
    Com esse dia ainda aberto, o detalhe do lançamento mostra as ações que ficavam em "Pagamentos do dia":
@@ -1086,7 +995,10 @@ async function acoesPagamentoMov(m) {
   const cx = Fomito.caixa.aberto();
   if (!m.detalhes?.ref) return SEM_ACAO_PAGAMENTO;
   if (!cx || String(m.detalhes.turno) !== String(cx.id)) {
-    return `<p class="pequeno fraco">Venda de um dia já fechado: o pagamento não pode mais ser corrigido. Os detalhes do dia estão em Caixas › Histórico de fechamentos.</p>`;
+    /* Venda da Frente de caixa de um dia já fechado (decisão do dono, 06/12): desfaz com a devolução de hoje */
+    const frente = m.detalhes?.frente && m.pedido != null && m.forma !== "convenio" && cx
+      ? `<div class="linha" style="gap:8px;flex-wrap:wrap"><button type="button" class="btn btn--contorno btn--sm" data-pag-desfazer-frente="${Number(m.pedido)}">${icone("fechar", "ic--sm")} Desfazer venda (devolver hoje)</button></div>` : "";
+    return `<p class="pequeno fraco">Venda de um dia já fechado: o pagamento não pode mais ser corrigido. Os detalhes do dia estão em Caixas › Histórico de fechamentos.</p>${frente}`;
   }
   let p;
   try { p = (await carregarPagamentosDia()).find((x) => x.id === m.detalhes.ref); } catch (err) { return `<p class="form-erro">${escDia(err.message)}</p>`; }
@@ -1099,6 +1011,8 @@ async function acoesPagamentoMov(m) {
     comanda ? botao(`data-pag-redividir="${Number(p.comanda)}"`, "equipe", "Refazer a divisão") : "",
     comanda && Fomito.comandas.fechadas().some((f) => f.numero === p.comanda) ? botao(`data-pag-comanda="${Number(p.comanda)}"`, "conta", "Ver a comanda") : "",
     p.tipo === "rapida" ? botao(`data-pag-desfazer="${escDia(p.id)}"`, "fechar", "Desfazer venda rápida") : "",
+    /* Venda da Frente de caixa (Etapa 3): desfaz a venda inteira (todas as formas), com motivo. Convênio: pela página Convênios */
+    p.frente && p.pedido && p.forma !== "convenio" ? botao(`data-pag-desfazer-frente="${Number(p.pedido)}"`, "fechar", "Desfazer venda") : "",
   ].filter(Boolean);
   return `
     <div class="pilha fin-pagamento" style="gap:8px">
@@ -1112,10 +1026,11 @@ async function acoesPagamentoMov(m) {
 /** Liga os botões do bloco "Pagamento" na janela do detalhe: fecha o detalhe e abre a janela da ação */
 function ligarAcoesPagamentoMov(camada) {
   camada.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-pag-corrigir], [data-pag-historico], [data-pag-redividir], [data-pag-comanda], [data-pag-desfazer]");
+    const b = e.target.closest("[data-pag-corrigir], [data-pag-historico], [data-pag-redividir], [data-pag-comanda], [data-pag-desfazer], [data-pag-desfazer-frente]");
     if (!b) return;
     camada.remove();
     const d = b.dataset;
+    if (d.pagDesfazerFrente) return janelaDesfazerFrente(Number(d.pagDesfazerFrente));
     if (d.pagCorrigir) return janelaCorrigir(d.pagCorrigir);
     if (d.pagHistorico) return janelaHistorico(d.pagHistorico);
     if (d.pagRedividir) return janelaRedividir(Number(d.pagRedividir));
@@ -1500,8 +1415,6 @@ document.addEventListener("click", (e) => {
   const editarCaixa = e.target.closest("[data-editar-caixa]");
   if (editarCaixa) return editarCaixaPelaPagina(Number(editarCaixa.dataset.editarCaixa));
   if (e.target.closest("[data-novo-caixa]")) return editarCaixaPelaPagina(null);
-  /* Frente de caixa (provisória) */
-  if (e.target.closest("[data-pedido-balcao]")) return abrirLancarPedido({ modo: "balcao" });
   /* Página de um dia anterior */
   const dia = e.target.closest("[data-ver-dia]");
   if (dia) return abrirDia(Number(dia.dataset.verDia));
@@ -1521,7 +1434,6 @@ document.addEventListener("click", (e) => {
   if (abrirUm) return janelaAbrir(Number(abrirUm.dataset.abrirUm));
   const fecharUm = e.target.closest("[data-fechar-um]");
   if (fecharUm) return janelaFechar(Number(fecharUm.dataset.fecharUm));
-  if (e.target.closest("[data-venda-rapida]")) return janelaVendaRapida();
 });
 
 /* Lembra quais cartões de movimentação estão abertos (a tela se atualiza sozinha) */

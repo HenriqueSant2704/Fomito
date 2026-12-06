@@ -40,6 +40,21 @@ window.Fomito = window.Fomito || {};
       Use em toda tela que mostra o valor pago (cartão, detalhe, motoboy, cupom, app do cliente). */
   const valorPago = (p) => p.ajusteValor?.cobrado ?? aCobrar(p);
 
+  /* Etapa 3: as formas do pagamento já recebido. A venda da Frente de caixa e a retirada paga em várias formas guardam
+     pagamentos[] (pagoCom = "misto" com mais de uma); as outras, só a forma em pagoCom. [{ forma, nome, valor, recebido, troco }] */
+  const nomeForma = (id) => (id === "convenio" ? "Convênio" : Fomito.formaPag(id)?.nome || Fomito.caixa?.FORMAS_TODAS?.[id] || id);
+  const formasPagas = (p) => (Array.isArray(p.pagamentos) && p.pagamentos.length
+    ? p.pagamentos
+    : p.pagoCom && p.pagoCom !== "misto" ? [{ forma: p.pagoCom, valor: valorPago(p), recebido: p.recebido, troco: p.trocoDado }] : [])
+    .map((x) => ({ ...x, nome: nomeForma(x.forma) }));
+  /** Texto curto: "pix", "cartão de crédito" ou "misto (dinheiro R$ 20,00 · Pix R$ 15,00)" */
+  const textoFormas = (p) => {
+    const lista = formasPagas(p);
+    const min = (n) => n.toLowerCase().replace(/^pix$/, "Pix");
+    if (lista.length > 1) return `misto (${lista.map((x) => `${min(x.nome)} ${Fomito.moeda(Number(x.valor) || 0)}`).join(" · ")})`;
+    return lista[0] ? min(lista[0].nome) : "";
+  };
+
   /* Cada pedido sai com os campos calculados que as telas usam */
   const completar = (p) => {
     const c = { modo: "entrega", ...p, min: Math.max(0, Math.round((Date.now() - p.criadoEm) / 60000)), endereco: p.rua ? textoEndereco(p) : p.endereco || "", total: total({ modo: "entrega", ...p }) };
@@ -106,5 +121,5 @@ window.Fomito = window.Fomito || {};
   };
   const hora = (ts) => (ts ? new Date(ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "-");
 
-  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, editar, avancar, ajustar, pagar, cancelar, sairParaEntrega, concluirEntrega, total, aCobrar, valorPago, difAjuste, pagoAntes, precoItem, qtdItens, textoEndereco, STATUS, hora };
+  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, editar, avancar, ajustar, pagar, cancelar, sairParaEntrega, concluirEntrega, total, aCobrar, valorPago, formasPagas, textoFormas, difAjuste, pagoAntes, precoItem, qtdItens, textoEndereco, STATUS, hora };
 })();

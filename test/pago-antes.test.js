@@ -34,7 +34,7 @@ test('pedido pago antes da entrega ou da retirada', { skip: pular }, async (t) =
 
   await t.test('Lançar pedido "Já foi pago" (Pix): entra no caixa agora, com a taxa à parte, fora da bolsa do motoboy', async () => {
     const banco = await saldo('banco');
-    const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix' } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
+    const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix', esperado: total } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
     assert.equal(p.pagoCom, 'pix');
     assert.equal(p.pagoAntes.por, 'Ana');
     assert.equal(p.pagoAntecipado, true, 'os dois nomes do "pago antes" ficam no pedido');
@@ -67,7 +67,9 @@ test('pedido pago antes da entrega ou da retirada', { skip: pular }, async (t) =
     const menos2 = Math.round((total - 2) * 100) / 100;
     await vaiFalhar(() => s.pagarPedido(p.num, { forma: 'pix', ajuste: { cobrado: menos2, motivo: 'Cliente só tinha isso' } }, 'Ana', 'atendente'), 403, /Só o administrador/);
     await vaiFalhar(() => s.pagarPedido(p.num, { forma: 'pix', ajuste: { cobrado: menos2 } }, 'Dono', 'admin'), 400, /motivo/);
-    const pago = await s.pagarPedido(p.num, { forma: 'pix', ajuste: { cobrado: menos2, motivo: 'Cliente só tinha isso' } }, 'Dono', 'admin');
+    /* Revisão da Etapa 3: desconto só com o total que a janela mostrava */
+    await vaiFalhar(() => s.pagarPedido(p.num, { forma: 'pix', ajuste: { cobrado: menos2, motivo: 'Cliente só tinha isso' } }, 'Dono', 'admin'), 400, /Confira o total antes de dar desconto/);
+    const pago = await s.pagarPedido(p.num, { forma: 'pix', esperado: total, ajuste: { cobrado: menos2, motivo: 'Cliente só tinha isso' } }, 'Dono', 'admin');
     assert.equal(pago.ajusteValor.cobrado, menos2);
     assert.ok(pago.pagoAntes && pago.pagoAntecipado);
     await vaiFalhar(() => s.pagarPedido(p.num, { forma: 'pix' }, 'Ana', 'atendente'), 409, /já foi registrado/);
@@ -96,7 +98,7 @@ test('pedido pago antes da entrega ou da retirada', { skip: pular }, async (t) =
     await s.avancarPedido(e.num, { de: 'novo' }, 'Ana', 'atendente');
     await s.avancarPedido(e.num, { de: 'preparo' }, 'Ana', 'atendente');
     await s.sairParaEntrega([e.num], 'Leo');
-    await s.pagarPedido(e.num, { forma: 'pix' }, 'Ana', 'atendente');
+    await s.pagarPedido(e.num, { forma: 'pix', esperado: e.total }, 'Ana', 'atendente');
     await vaiFalhar(() => s.concluirEntrega(e.num, { forma: 'dinheiro', recebido: 50 }, 'Leo', 'motoboy'), 409, JA);
     await vaiFalhar(() => s.concluirEntrega(e.num, { forma: 'pix' }, 'Leo', 'motoboy'), 409, JA);
     const feita = await s.concluirEntrega(e.num, {}, 'Leo', 'motoboy'); // a tela atualiza e ele só confirma
@@ -116,7 +118,7 @@ test('pedido pago antes da entrega ou da retirada', { skip: pular }, async (t) =
 
   await t.test('cancelar um pedido já pago: o pagamento é estornado no caixa novo e o pedido avisa para devolver', async () => {
     const banco = await saldo('banco');
-    const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix' } }, { equipe: true, por: 'Ana' });
+    const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix', esperado: total } }, { equipe: true, por: 'Ana' });
     assert.equal(await saldo('banco'), banco + Math.round(total * 100));
     const vendasAntes = resumoCaixa(await caixaDoDia()).vendas;
     const c = await s.cancelarPedido(p.num, 'Ana', 'Cliente desistiu');

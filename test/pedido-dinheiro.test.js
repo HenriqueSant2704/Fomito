@@ -161,7 +161,7 @@ test('pedido e caixa', { skip: pular }, async (t) => {
 
     /* Retirada paga antes: "Cliente retirou" não pede pagamento */
     const ret = await novoPedido('pronto', { modo: 'local', cliente: 'Balcão · Bia' });
-    await s.pagarPedido(ret, { forma: 'pix' }, 'Ana');
+    await s.pagarPedido(ret, { forma: 'pix', esperado: 30 }, 'Ana');
     const retirado = await s.avancarPedido(ret, { de: 'pronto' }, 'Ana', 'atendente');
     assert.equal(retirado.status, 'concluido');
     const { rows: [r2] } = await db.query("SELECT count(*)::int AS n FROM caixa_movimentos WHERE pedido = $1 AND status = 'ativo'", [ret]);
@@ -170,7 +170,7 @@ test('pedido e caixa', { skip: pular }, async (t) => {
 
   await t.test('pedido pago e cancelado: o pagamento é estornado no caixa', async () => {
     const num = await novoPedido('preparo');
-    await s.pagarPedido(num, { forma: 'pix' }, 'Ana');
+    await s.pagarPedido(num, { forma: 'pix', esperado: 30 }, 'Ana');
     const cancelado = await s.cancelarPedido(num, 'Ana', 'Cliente desistiu do pedido');
     assert.equal(cancelado.status, 'cancelado');
     assert.equal(cancelado.estorno.valor, 30);

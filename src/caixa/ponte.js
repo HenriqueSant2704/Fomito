@@ -153,8 +153,10 @@ async function espelhar(c, turno, m, { migrar = null, substitui = null, corrigin
   let correcao = ultima;
   /* A troca de caixa da correção: o mesmo que corrigirMovimento anota em "depois" (só se mudou de caixa) */
   if (corrigindo && correcao && (m.caixa ?? null) !== caixaAntes) correcao = { ...correcao, depois: { ...correcao.depois, caixa: m.caixa ?? null, caixaNome: m.caixaNome || null } };
-  /* antecipado (junção com a main, 02/12): pedido pago antes da entrega ou da retirada, recebido pela loja e não pelo motoboy */
+  /* antecipado (junção com a main, 02/12): pedido pago antes da entrega ou da retirada, recebido pela loja e não pelo motoboy
+     frente (Etapa 3): venda direta da Frente de caixa (pedido já concluído); Movimentações oferece "Desfazer venda" */
   const detalhes = { ref: m.id, turno: String(turno.id), tipo: m.tipo, ...(m.hora ? { hora: m.hora } : {}), ...(m.antecipado ? { antecipado: true } : {}),
+    ...(m.frente ? { frente: true } : {}),
     ...(m.ajuste ? { ajuste: m.ajuste } : {}), ...(m.divisao != null ? { divisao: m.divisao } : {}),
     ...(m.telefone ? { telefone: m.telefone } : {}), ...(m.cliente ? { cliente: m.cliente } : {}), ...(m.descricao ? { itens: m.descricao } : {}),
     ...(m.recebido != null ? { recebido: m.recebido } : {}), ...(m.troco != null ? { troco: m.troco } : {}),

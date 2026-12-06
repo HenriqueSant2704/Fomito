@@ -15,12 +15,21 @@ function adicionaisDo(cardapio, p) {
  * Escolha incluída no preço (ex.: jantinha com direito a 1 espeto): os produtos da categoria
  * p.escolha.cat, menos os que o dono tirou (p.escolha.fora) e os esgotados. Igual ao Fomito.opcoesEscolha.
  */
-function opcoesEscolha(cardapio, p) {
+function opcoesEscolha(cardapio, p, { cliente = false } = {}) {
   const e = p.escolha;
   if (!e || !e.cat) return [];
   const fora = e.fora || [];
-  return cardapio.produtos.filter((x) => x.cat === e.cat && x.id !== p.id && !x.esgotado && !fora.includes(x.id));
+  /* Pedido do cliente (cardápio online e QR da mesa): sem os itens "Somente na loja" (Etapa 3), que ele não vê */
+  return cardapio.produtos.filter((x) => x.cat === e.cat && x.id !== p.id && !x.esgotado && !fora.includes(x.id) && !(cliente && soNaLoja(x)));
 }
+
+/* Etapa 3 (cardápio), dois campos no produto; campo ausente = comportamento de antes:
+     online  (padrão true): aparece no cardápio online e no QR da mesa; false = "Somente na loja"
+             (frente de caixa, garçom e Lançar pedido);
+     cozinha (padrão true, decisão do dono): "Vai para a cozinha". A frente de caixa não vende esses itens
+             direto: eles vêm de um pedido (janela de pedidos) e depois são cobrados em "Contas para receber". */
+const soNaLoja = (p) => p?.online === false;
+const vaiParaCozinha = (p) => p?.cozinha !== false;
 
 /**
  * Monta um item com o preço do cardápio de agora (o que o cliente mandou só diz o quê e quanto).
@@ -29,10 +38,12 @@ function opcoesEscolha(cardapio, p) {
 /** Máximo de cada adicional num item (ex.: até 10 ovos). Igual ao Fomito.MAX_POR_ADICIONAL do navegador. */
 const MAX_POR_ADICIONAL = 10;
 
-/* aceitarEsgotados: produtos que podem passar mesmo esgotados (ao editar um pedido, o que o cliente já tinha pedido) */
-function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [], escolha = null, tam = null }, { aceitarEsgotados = [] } = {}) {
+/* aceitarEsgotados: produtos que podem passar mesmo esgotados (ao editar um pedido, o que o cliente já tinha pedido)
+   cliente: pedido do cliente (cardápio online ou QR da mesa), que recusa os itens "Somente na loja" (Etapa 3) */
+function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [], escolha = null, tam = null }, { aceitarEsgotados = [], cliente = false } = {}) {
   const p = cardapio.produtos.find((x) => x.id === Number(id));
   if (!p) falhar(400, 'Um dos produtos não está mais no cardápio. Atualize a página.');
+  if (cliente && soNaLoja(p)) falhar(409, `${p.nome} não está mais disponível no cardápio online. Remova o item da sacola para continuar.`);
   if (p.esgotado && !aceitarEsgotados.includes(p.id)) falhar(409, `${p.nome} acabou de esgotar. Remova o item da sacola para continuar.`);
   const q = Number(qtd);
   if (!Number.isInteger(q) || q < 1 || q > 99) falhar(400, 'Quantidade inválida.');
@@ -60,7 +71,7 @@ function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [], escolh
   const tirados = podeTirar.filter((x) => pediu.includes(x));
   /* Escolha incluída: obrigatória quando o produto tem; vira "INCLUSO Espeto de Frango" na observação,
      logo depois do SEM, para aparecer no painel, no garçom e na notinha da cozinha */
-  const podeEscolher = opcoesEscolha(cardapio, p);
+  const podeEscolher = opcoesEscolha(cardapio, p, { cliente });
   let incluso = null;
   if (podeEscolher.length) {
     incluso = podeEscolher.find((x) => x.id === Number(escolha));
@@ -119,12 +130,15 @@ function conferirPagamento({ forma, valor, recebido, caixa }) {
  */
 const MAX_A_MAIS = 200;
 const SO_ADMIN_AJUSTA = 'Só o administrador pode dar desconto ou cobrar outro valor. Cobre o valor do pedido ou chame o administrador.';
+/* Gancho da Etapa 4 (permissões configuráveis, com teto em %): hoje só o administrador dá desconto ou acréscimo.
+   quem: { perfil } (e, na Etapa 4, o usuário e o perfil livre dele) */
+const podeAjustar = (quem) => quem?.perfil === 'admin';
 function conferirAjuste(total, ajuste, por, perfil) {
   if (!ajuste || ajuste.cobrado == null || ajuste.cobrado === '') return null;
   const cobrado = numero(ajuste.cobrado);
   if (!(cobrado > 0)) falhar(400, 'Informe o valor cobrado do cliente.');
   if (Math.abs(cobrado - total) < 0.005) return null;
-  if (perfil !== 'admin') falhar(403, SO_ADMIN_AJUSTA);
+  if (!podeAjustar({ perfil })) falhar(403, SO_ADMIN_AJUSTA);
   if (cobrado - total > MAX_A_MAIS) falhar(400, `O valor a mais passa de R$ ${MAX_A_MAIS},00. Confira o valor digitado.`);
   const motivo = texto(ajuste.motivo, 200);
   if (motivo.length < 3) falhar(400, cobrado < total ? 'Informe o motivo do desconto.' : 'Informe o motivo do valor a mais.');
@@ -134,4 +148,10 @@ function conferirAjuste(total, ajuste, por, perfil) {
 /** O que o movimento do caixa guarda do ajuste (sem repetir quem e quando, que o movimento já tem) */
 const ajusteDoMovimento = (a) => (a ? { ajuste: { total: a.total, diferenca: a.diferenca, motivo: a.motivo, ...(a.doPedido ? { autorizadoPor: a.por } : {}) } } : {});
 
-module.exports = { adicionaisDo, opcoesEscolha, bolsasMotoboys, bolsasDe, montarItem, montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, SO_ADMIN_AJUSTA, MAX_A_MAIS, FORMAS, VENDAS };
+/* ---------- Frente de caixa (Etapa 3): ganchos da Etapa 5 ----------
+   formasDaFrente: as formas que a Frente de caixa aceita (na Etapa 5 virão de Configurações › Caixa › Formas de pagamento).
+   servicoDaMesa: a taxa de serviço da mesa (Etapa 5, configurável); hoje não existe (0). */
+const formasDaFrente = () => [...FORMAS, 'convenio'];
+const servicoDaMesa = (_comanda) => 0;
+
+module.exports = { adicionaisDo, opcoesEscolha, soNaLoja, vaiParaCozinha, bolsasMotoboys, bolsasDe, montarItem, montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, podeAjustar, formasDaFrente, servicoDaMesa, SO_ADMIN_AJUSTA, MAX_A_MAIS, FORMAS, VENDAS };

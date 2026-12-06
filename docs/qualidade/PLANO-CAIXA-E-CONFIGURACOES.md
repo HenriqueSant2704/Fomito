@@ -232,6 +232,7 @@ Proposta em `PROPOSTA-CATEGORIAS-CARDAPIO.md` (15 → 8 categorias). **Aprovada 
 | 5 | Bebidas | 30 | Refrigerantes e água, Sucos, Energéticos, Cervejas, Cervejas zero álcool |
 | 6 | Doces | 1 | (sem mudança) |
 
+Sucos saem prontos do balcão (não vão para a cozinha): Bebidas inteira fica marcada como "não vai para a cozinha" na Etapa 3. Atenção: o painel não reordena itens dentro da categoria; as porções da casa ficam na ordem em que forem movidas. **Atualização (06/12):** o painel passou a ordenar os itens dentro da categoria, e o produto movido para outra categoria vai para o fim dela; o passo a passo para aplicar as 6 categorias com a ordem aprovada está em `RELATORIO-MUDANCAS.md`, seção "Cardápio: ordenar itens dentro da categoria".
 Sucos saem prontos do balcão (não vão para a cozinha): Bebidas inteira fica marcada como "não vai para a cozinha" na Etapa 3. Atenção: o painel não reordena itens dentro da categoria; as porções da casa ficam na ordem em que forem movidas.
 
 ## 16. Respostas do dono (06/12/2026, Frente de caixa)
@@ -289,3 +290,20 @@ Roteiro: `ROTEIRO-CAIXA-ZERADO.md`. Respostas do dono:
 | Comprovante da conta de mesa na Frente de caixa | **Perguntar, igual à venda** ("Imprimir comprovante?" com Sim marcado) |
 | Sem internet (contingência) | **Confirmado**: comandas de papel, cobrar normalmente na maquininha e no dinheiro, registrar no sistema quando a internet voltar (horário na observação) |
 | Taxa de entrega (Etapa 5, lote 5) | Feito na `etapa5`: aba Entrega, limite de R$ 100, tempo estimado obrigatório, só o administrador altera (revisar na Etapa 4) |
+
+## 21. Respostas do dono (06/12/2026)
+
+| Tema | Decisão |
+|---|---|
+| Entrega ou retirada só com itens sem cozinha | **Fica como está**: o pedido chega em Novos e o botão "Aceitar e marcar pronto" leva direto para Pronto |
+| Quantidade de mesas e QR das mesas (Etapa 4) | **Junto da permissão de Comandas** (`tela.comandas`), como hoje |
+
+## 22. Respostas do dono (06/12/2026)
+
+| Tema | Decisão |
+|---|---|
+| Sem internet: quem registra depois | **O caixa, pela Frente de caixa**, a partir das comandas de papel, com a forma usada e a observação "Registrado depois · sem internet às HH:MM"; mesas já pagas não voltam para a cozinha |
+| Motoboy com iPhone na rua | **Ele confere a aba "Para sair" ao voltar** para a loja |
+| Backup do período de teste (caixa zerado) | **Guardar 30 dias e depois apagar** (dados pessoais) |
+| Perfis prontos (Etapa 4) | **Sim: Gerente e Caixa**, além do Atendente. Gerente: quase tudo, menos Equipe e Configurações, desconto até 10%. Caixa: Frente de caixa, Pedidos, Comandas e Caixas, sem ver saldos (fecha às cegas), sem desconto. O dono ajusta ou apaga |
+| Ensaio local do caixa zerado | Passou no `fomito_ensaio` (1 correção de SQL no roteiro). **O banco `fomito_ensaio` fica até a publicação** (para repetir o ensaio com a versão final); apagar depois, porque tem dados pessoais da cópia |
