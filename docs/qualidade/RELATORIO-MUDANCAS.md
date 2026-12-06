@@ -1582,3 +1582,37 @@ A revisão de segurança não achou nada grave. Ela comprovou um defeito (S1) e 
 - **Atenção, Teste do Miguel:** no `prontito.onrender.com`, o estoque também desliga depois da publicação. Para manter o estoque lá, basta pôr `ESTOQUE=1` no Environment desse serviço no Render.
 
 **Roteiro:** Ctrl+F5 no painel. O menu não mostra Estoque, nem para o administrador nem para o atendente. O endereço `?secao=estoque` abre a página inicial.
+
+## Cardápio do Grupo 3 Irmãos reorganizado em 6 categorias (só no banco local) ✅ (06/12)
+
+**Decisão do dono:** PLANO-CAIXA-E-CONFIGURACOES.md, seção 15.
+
+**O que foi feito.** No banco local `fomito` (cópia do Neon, localhost:5443), o cardápio passou da versão 130 para a 131. O servidor de desenvolvimento foi parado e religado com autorização do dono, porque `loja.carregar()` só lê o cardápio quando o servidor sobe.
+
+**Antes e depois.**
+- Antes: 15 categorias, 80 itens.
+- Depois: 6 categorias, 80 itens: Lanches 14, Jantinha 2, Espetos 13, Porções 20, Bebidas 30, Doces 1.
+
+**Como as categorias foram montadas.**
+- Ids mantidos:
+  - `chapa` → Lanches;
+  - `porcoes` → Porções;
+  - `refrigerantes` → Bebidas;
+  - `jantinha`, `espetos` e `doces` sem mudança.
+- Ordem dos itens: Porções começa pelas 5 porções da casa. Bebidas segue refrigerantes e água, sucos, energéticos, cervejas e zero álcool. A ordem é a posição no array `produtos`.
+
+**Conferências, todas dentro da transação:**
+- os mesmos 80 ids, cada produto igual ao anterior, exceto `cat`;
+- os adicionais de cada produto iguais aos de antes. Os adicionais de Promoções, Chapa, Brasa e Churrascos eram idênticos, e os de Porções e Bebidas estavam vazios;
+- a Jantinha M e a G continuam com 13 opções em "Escolha seu espeto";
+- lanchonete, vitrine, formas de pagamento e cargas não mudaram.
+
+O servidor religado serve a versão 131.
+
+**Backup:** `C:\Users\Leticia\AppData\Local\Temp\claude\C--dev-Delivery\ea3b344b-4828-4aa4-9379-2f842666a8fb\scratchpad\cardapio-antes.json` (versão 130). Para desfazer, regrave esse JSON com o servidor parado.
+
+**Efeito na vitrine.** A faixa "Os mais pedidos" completa os lugares vazios com os itens em destaque, na ordem do array. Com a ordem nova, a Porção Familiar 3 Irmãos entra no top 5 e a Porção de Frios sai.
+
+**Em produção.** O painel não mudava a ordem dos itens dentro da categoria. O dono decidiu criar essa opção no Cardápio (setas para ordenar os itens). Depois que ela existir, ele aplica as categorias e a ordem pelo painel, com backup.
+
+**Roteiro.** Ctrl+F5 no cardápio do cliente e no painel › Cardápio: 6 abas na ordem aprovada, 80 itens. A Jantinha continua oferecendo os 13 espetos.
