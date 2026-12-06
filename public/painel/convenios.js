@@ -266,7 +266,7 @@ async function janelaReceberConvenio(telefone, extrato) {
     titulo: `Receber de ${x.nome}`,
     subtitulo: "O valor entra no caixa selecionado e abate o saldo do convênio.",
     total: x.devido, rotuloTotal: "Em aberto no convênio",
-    forma: "pix", valorEditavel: true, observacao: true, botao: "Receber pagamento",
+    forma: "pix", avisarForma: false, valorEditavel: true, observacao: true, botao: "Receber pagamento", // Pix desligado: começa sem forma, sem aviso
     descontoConvenio: Fomito.ajusteValor.permitido(), // pagou menos: em aberto ou, só o administrador, dar de desconto (item 20)
   });
   if (!r) return;

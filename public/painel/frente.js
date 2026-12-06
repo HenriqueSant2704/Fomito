@@ -416,8 +416,14 @@ function frTotais(ctx) {
   const alvo = venda ? null : frAlvoConta();
   const vazio = venda ? !frente.venda.linhas.length : !alvo;
   const bloqueado = venda ? frente.venda.linhas.some((l) => frMotivoItem(l.id)) : frente.conta?.estado !== "minha";
+  /* Lote 9c (revisão): conta da mesa com o serviço ligado → consumo e serviço em linhas à parte; com a conta reservada,
+     dá para retirar ou incluir o serviço antes de receber (o mesmo botão do painel, Mesas) */
+  const sv = alvo?.tipo === "mesa" ? Fomito.comandas.servico(alvo.c) : null;
   const linhas = [
-    `<div class="entre suave"><span>${venda ? `Subtotal · ${frQtdItens()} ${frQtdItens() === 1 ? "item" : "itens"}` : "Subtotal"}</span><span class="num">${moeda(base)}</span></div>`,
+    ...(sv ? [
+      `<div class="entre suave"><span>Consumo</span><span class="num">${moeda(Fomito.comandas.total(alvo.c))}</span></div>`,
+      `<div class="entre suave frente-servico"><span>${frEsc(Fomito.comandas.textoServico(sv))}${sv.aplicado ? "" : " · retirado"}${bloqueado ? "" : ` <button type="button" class="link frente-link" data-fr-servico="${sv.aplicado ? 0 : 1}">${sv.aplicado ? "Retirar" : "Incluir"}</button>`}</span><span class="num">${moeda(sv.valor || 0)}</span></div>`,
+    ] : [`<div class="entre suave"><span>${venda ? `Subtotal · ${frQtdItens()} ${frQtdItens() === 1 ? "item" : "itens"}` : "Subtotal"}</span><span class="num">${moeda(base)}</span></div>`]),
     ...(alvo?.ajusteFixo ? [`<div class="entre pequeno ${alvo.ajusteFixo.dif < 0 ? "texto-desconto" : "texto-amais"}"><span>${frEsc(alvo.ajusteFixo.texto)}</span><span class="num">${alvo.ajusteFixo.dif < 0 ? "−" : "+"} ${moeda(Math.abs(alvo.ajusteFixo.dif))}</span></div>`] : []),
     ...(aj.ativo && !aj.erro ? [`<div class="entre pequeno ${aj.dif < 0 ? "texto-desconto" : "texto-amais"}"><span>${aj.dif < 0 ? "Desconto" : "Acréscimo"}</span><span class="num">${aj.dif < 0 ? "−" : "+"} ${moeda(Math.abs(aj.dif))}</span></div>`] : []),
   ];
@@ -616,7 +622,7 @@ function janelaReceber({ titulo, resumo = [], total, umaForma = false, convenio 
       const mostraConvenio = convenio?.tipo === "mesa" ? conveniados.length > 0 : !!(convenio || semConvenio);
       const botoesFormas = [...formas, ...(mostraConvenio ? ["convenio"] : [])].map((f) => {
         const desligada = f === "convenio" && !podeConvenio();
-        return `<button type="button" class="opcao frente-forma ${st.forma === f ? "ativa" : ""}" data-fr-forma="${f}" ${desligada ? `disabled title="${frEsc(semConvenio || "O convênio recebe a venda inteira, em uma forma só.")}"` : ""} aria-pressed="${st.forma === f}"><span class="opcao__icone">${icone(FR_ICONES[f], "ic--sm")}</span><span class="opcao__titulo pequeno">${FR_FORMAS[f]}</span></button>`;
+        return `<button type="button" class="opcao frente-forma ${st.forma === f ? "ativa" : ""}" data-fr-forma="${f}" ${desligada ? `disabled title="${frEsc(semConvenio || "O convênio recebe a venda inteira, em uma forma só.")}"` : ""} aria-pressed="${st.forma === f}"><span class="opcao__icone">${icone(FR_ICONES[f], "ic--sm")}</span><span class="opcao__titulo pequeno">${frEsc(FR_FORMAS[f] || f)}</span></button>`;
       }).join("");
       const convDica = (convenio || semConvenio) && !podeConvenio() ? `<span class="pequeno fraco">${frEsc(convenio && convUnico && st.partes.length ? "O convênio recebe a venda inteira, em uma forma só. Remova as outras formas para usar o convênio." : semConvenio)}</span>` : "";
       let campos = "";
@@ -658,7 +664,7 @@ function janelaReceber({ titulo, resumo = [], total, umaForma = false, convenio 
         </div>
         ${st.partes.length ? `<div class="frente-partes">${st.partes.map((x, i) => `
           <div class="frente-parte">
-            <span class="pilha" style="gap:1px;min-width:0"><span><b>${FR_FORMAS[x.forma]}</b>${x.caixaNome ? ` <span class="pequeno fraco">· ${frEsc(x.caixaNome)}</span>` : ""}${x.forma === "convenio" && x.nome ? ` <span class="pequeno fraco">· ${frEsc(x.nome)}</span>` : ""}</span>${x.forma === "dinheiro" ? `<span class="pequeno suave">recebido ${moeda(x.recebido)} · troco ${moeda(x.troco)}</span>` : ""}</span>
+            <span class="pilha" style="gap:1px;min-width:0"><span><b>${frEsc(FR_FORMAS[x.forma] || x.forma)}</b>${x.caixaNome ? ` <span class="pequeno fraco">· ${frEsc(x.caixaNome)}</span>` : ""}${x.forma === "convenio" && x.nome ? ` <span class="pequeno fraco">· ${frEsc(x.nome)}</span>` : ""}</span>${x.forma === "dinheiro" ? `<span class="pequeno suave">recebido ${moeda(x.recebido)} · troco ${moeda(x.troco)}</span>` : ""}</span>
             <span class="linha" style="gap:10px"><b class="num">${moeda(x.valor)}</b><button type="button" class="link frente-link" data-fr-rec-remover="${i}">Remover</button></span>
           </div>`).join("")}</div>` : ""}
         <div id="frRecForma" class="frente-receber__forma">${blocoForma()}</div>
@@ -1029,7 +1035,8 @@ async function frReceberConta() {
   const ajuste = aj.ativo && Math.abs(aj.dif) >= 0.005 ? { cobrado: aj.cobrado, motivo: frente.contaAjuste.motivo.trim() } : null;
   const total = alvo.ajusteFixo ? alvo.cobrarFixo : aj.cobrado;
   const esperado = alvo.tipo === "mesa" ? alvo.total : Fomito.pedidos.aCobrar(alvo.p);
-  const resumo = [["Subtotal", alvo.total], ...(alvo.ajusteFixo ? [[alvo.ajusteFixo.dif < 0 ? "Desconto do pedido" : "Acréscimo do pedido", alvo.ajusteFixo.dif]] : []), ...(ajuste ? [[aj.dif < 0 ? "Desconto" : "Acréscimo", aj.dif]] : [])];
+  const sv = alvo.tipo === "mesa" ? Fomito.comandas.servico(alvo.c) : null; // lote 9c: o serviço em linha à parte
+  const resumo = [...(sv ? [["Consumo", Fomito.comandas.total(alvo.c)], [Fomito.comandas.textoServico(sv) + (sv.aplicado ? "" : " · retirado"), sv.valor || 0]] : [["Subtotal", alvo.total]]), ...(alvo.ajusteFixo ? [[alvo.ajusteFixo.dif < 0 ? "Desconto do pedido" : "Acréscimo do pedido", alvo.ajusteFixo.dif]] : []), ...(ajuste ? [[aj.dif < 0 ? "Desconto" : "Acréscimo", aj.dif]] : [])];
   const umaForma = alvo.tipo === "pedido" && alvo.p.status !== "pronto";
   const limpa = (x) => (x.forma === "convenio" ? { forma: "convenio", valor: x.valor, telefone: x.telefone } : { forma: x.forma, valor: x.valor, ...(x.forma === "dinheiro" ? { recebido: x.recebido } : {}), caixa: x.caixa });
   const r = await janelaReceber({
@@ -1235,5 +1242,13 @@ document.addEventListener("click", (e) => {
   if (conta) { const [tipo, id] = conta.dataset.frConta.split(":"); return frAbrirConta(tipo, Number(id)); }
   if (e.target.closest("[data-fr-conta-fechar]")) { frSoltarConta(); frente.contaAjuste = frAjusteNovo(); return frPintarContas({ forcar: true }); }
   if (e.target.closest("[data-fr-assumir]")) return frReservar(true);
+  const servico = e.target.closest("[data-fr-servico]");
+  if (servico && frente.conta?.tipo === "mesa" && frente.conta.estado === "minha") {
+    const aplicar = servico.dataset.frServico === "1";
+    servico.disabled = true;
+    return Fomito.comandas.servicoNaConta(frente.conta.id, aplicar)
+      .then(() => { toast(aplicar ? "Serviço incluído na conta" : "Serviço retirado da conta", "check"); frPintarContas({ forcar: true }); })
+      .catch((err) => { servico.disabled = false; toast(err.message, "info"); });
+  }
   if (e.target.closest("[data-fr-reservar]")) { frente.conta.estado = "reservando"; frPintarContas({ forcar: true }); return frReservar(false); }
 });

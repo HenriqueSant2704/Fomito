@@ -241,7 +241,9 @@ window.Fomito = window.Fomito || {};
       itens,
       linha,
       colunas("Total deste pedido", "R$ " + valor(totalRodada)),
-      colunas("Total da comanda", "R$ " + valor(Fomito.comandas.total(comanda))),
+      /* Lote 9c (revisão): com o serviço na conta, ele aparece e o total da comanda já o inclui (como nas telas) */
+      ...(Fomito.comandas.servico?.(comanda)?.valor ? [colunas(`Servico (${(Number(Fomito.comandas.servico(comanda).bp || 0) / 100).toLocaleString("pt-BR")}%)`, "R$ " + valor(Fomito.comandas.servico(comanda).valor))] : []),
+      colunas("Total da comanda", "R$ " + valor(Fomito.comandas.totalComServico ? Fomito.comandas.totalComServico(comanda) : Fomito.comandas.total(comanda))),
       linha,
       "Pagamento ao final, com o garçom",
     ].map((t) => ({ t }));
@@ -291,7 +293,8 @@ window.Fomito = window.Fomito || {};
       /* Subtotal só com desconto ou acréscimo (sem ajuste é igual ao total); se o dono chamou o TOTAL de "Subtotal", a linha
          de cima vira "Consumo" (revisão do lote 10: nada de duas linhas com o mesmo nome) */
       ...(Math.abs(dif) >= 0.005 ? [
-        colunas(/^\s*subtotal\s*$/i.test(m.rotulos.total) ? "Consumo" : "Subtotal", "R$ " + valor(subtotal)),
+        /* Lote 9c (revisão): com o serviço, "Consumo" já é a linha de cima; esta vira "Total da conta" */
+        colunas(/^\s*subtotal\s*$/i.test(m.rotulos.total) ? (servico > 0 ? "Total da conta" : "Consumo") : "Subtotal", "R$ " + valor(subtotal)),
         colunas(dif < 0 ? "Desconto" : "Acrescimo", (dif < 0 ? "- " : "+ ") + valor(Math.abs(dif))),
       ] : []),
       colunas(m.rotulos.total, "R$ " + valor(pago)),

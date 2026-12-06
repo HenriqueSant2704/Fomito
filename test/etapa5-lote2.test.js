@@ -44,7 +44,7 @@ test('etapa 5 · lote 2: servidor pelo cadastro das formas', { skip: pular }, as
   await t.test('conferirPagamento: a forma do cadastro e o canal', async () => {
     await vaiFalhar(() => regras.conferirPagamento({ forma: 'f90', valor: 10 }, { canal: 'mesa' }), 400, /^Crédito Stone não é aceito na mesa\. Escolha outra forma de pagamento\.$/);
     assert.deepEqual(await regras.conferirPagamento({ forma: 'f90', valor: 10 }, { canal: 'frente' }), { forma: 'f90', valor: 10 });
-    await vaiFalhar(() => regras.conferirPagamento({ forma: 'vale', valor: 10 }), 400, /^Vale-refeição está desligada\. Atualize a página/); // desligada (lote 8)
+    await vaiFalhar(() => regras.conferirPagamento({ forma: 'vale', valor: 10 }), 400, /^A forma Vale-refeição está desligada\. Atualize a página/); // desligada (lote 8)
     await vaiFalhar(() => regras.conferirPagamento({ forma: 'convenio', valor: 10 }), 400, /inválida/);
     await vaiFalhar(() => regras.conferirPagamento({ forma: 'cheque', valor: 10 }), 400, /inválida/);
     /* Lote 8: as de antes também só ligadas (tela antiga em cache recebe o aviso para atualizar; nada é gravado) */

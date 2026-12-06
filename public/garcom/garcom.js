@@ -640,7 +640,7 @@ function abrirFechamento(mesa) {
           <div class="formas">
             ${Fomito.formasDoCanal("mesa").map((f) => `
               <button class="opcao ${conta.forma === f.id ? "ativa" : ""}" data-forma="${f.id}">
-                <span class="opcao__icone">${icone(f.icone, "ic--sm")}</span><span class="opcao__titulo pequeno">${f.nome}</span>
+                <span class="opcao__icone">${icone(f.icone, "ic--sm")}</span><span class="opcao__titulo pequeno">${esc(f.nome)}</span>
               </button>`).join("")}
             ${conveniados.length ? `<button class="opcao ${conta.forma === "convenio" ? "ativa" : ""}" data-forma="convenio"><span class="opcao__icone">${icone("conta", "ic--sm")}</span><span class="opcao__titulo pequeno">Convênio</span></button>` : ""}
           </div>

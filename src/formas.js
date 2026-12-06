@@ -127,7 +127,7 @@ const recebivel = (f) => !!f && f.tipo !== 'convenio' && f.ativa === true;
  */
 async function conferirForma(codigo, { canal = null, antecipado = false, c = null } = {}) {
   const f = await porCodigo(codigo, { c });
-  if (f && f.tipo !== 'convenio' && !f.ativa) falhar(400, `${f.nome} está desligada. Atualize a página e escolha outra forma de pagamento.`);
+  if (f && f.tipo !== 'convenio' && !f.ativa) falhar(400, `A forma ${f.nome} está desligada. Atualize a página e escolha outra forma de pagamento.`);
   if (!recebivel(f)) falhar(400, 'Forma de pagamento inválida.');
   if (canal) {
     const k = CANAL[canal];
@@ -156,7 +156,10 @@ async function nomes({ c = null } = {}) {
 async function formasDosCaixas({ c = null } = {}) {
   const r = new Map();
   for (const f of await lista({ c })) {
-    if (!recebivel(f)) continue;
+    /* Lote 9c (revisão): TODAS as que não são convênio, também as desligadas. A correção na mesma forma de uma venda
+       que já entrou (relancamento) continua valendo depois de desligar; sem a forma aqui, "Entra no caixa" da tela
+       recusava o que o servidor aceita. Quem diz se a forma pode ser recebida é conferirForma/destinoDoPagamento. */
+    if (!f || f.tipo === 'convenio') continue;
     for (const id of f.caixas) {
       if (!r.has(id)) r.set(id, { formas: [], padraoDas: [] });
       r.get(id).formas.push(f.codigo);
@@ -261,6 +264,26 @@ async function recalcularRecebe(c, ids = null) {
    deadlock. São poucas linhas; quem já travou caixa_contas (contas.salvar/excluir) trava as formas depois, sempre. */
 async function travarFormas(c) {
   await c.query('SELECT id FROM formas_pagamento ORDER BY id FOR UPDATE');
+}
+
+/* Lote 9c (revisão): trava as LINHAS dos caixas, na ordem do id, em vez de LOCK TABLE caixa_contas SHARE ROW EXCLUSIVE.
+   Com a trava da tabela, um pagamento que já tinha travado a linha do caixa (mov.travarCaixa) e ia gravar o saldo nela
+   esperava a edição, que esperava a linha: deadlock (40P01). Travando linha a linha, a edição só espera o pagamento
+   terminar. Caixa novo criado no meio não muda nada (ele ainda não está em forma nenhuma e o "recebe" dele é recalculado
+   por quem o criou). */
+async function travarCaixas(c) {
+  await c.query('SELECT id FROM caixa_contas ORDER BY id FOR UPDATE');
+}
+
+/* Uma transação que trava caixas e formas: se mesmo assim o PostgreSQL apontar deadlock (40P01, por exemplo com uma
+   transferência entre dois caixas), tenta de novo uma vez; a transação desfeita não gravou nada. */
+async function txComCaixas(fn) {
+  try {
+    return await db.tx(fn);
+  } catch (e) {
+    if (e?.code !== '40P01') throw e;
+    return db.tx(fn);
+  }
 }
 
 /** O caixa sai de todas as formas (desativado ou excluído); se era o padrão de alguma, ela volta a "Caixa de quem recebe" */
@@ -388,6 +411,9 @@ function lerForma(corpo, antes) {
   if (!TIPOS[tipo]) falhar(400, 'Escolha o tipo da forma de pagamento.');
   const canais = Array.isArray(corpo.canais) ? [...new Set(corpo.canais.filter((k) => CANAIS.includes(k)))] : (antes?.canais || []);
   if (!canais.length) falhar(400, 'Escolha pelo menos um canal onde a forma aparece.');
+  /* Lote 9c (revisão): o pedido do cardápio online pode ser entrega ou retirada; o servidor confere a forma pelo canal do
+     pedido (entrega ou balcão). Forma no online sem os dois: o cliente escolhia e o pedido era recusado. */
+  if (canais.includes('online') && !(canais.includes('entrega') && canais.includes('balcao'))) falhar(400, 'Para aparecer no cardápio online a forma precisa valer também na entrega e na retirada.');
   const caixas = Array.isArray(corpo.caixas) ? [...new Set(corpo.caixas.map(Number).filter((k) => Number.isSafeInteger(k) && k > 0))] : (antes?.caixas || []);
   const caixaPadrao = corpo.caixaPadrao === undefined ? (antes?.caixaPadrao ?? null) : (corpo.caixaPadrao == null || corpo.caixaPadrao === '' ? null : Number(corpo.caixaPadrao));
   if (caixaPadrao != null && !caixas.includes(caixaPadrao)) falhar(400, 'O caixa padrão precisa estar entre os caixas em que a forma entra.');
@@ -410,13 +436,14 @@ function lerForma(corpo, antes) {
 async function salvarForma(codigo, corpo = {}, usuario = null) {
   if (usuario?.perfil !== 'admin') falhar(403, 'Só o administrador muda as formas de pagamento.');
   const { auditar } = require('./caixa/auditoria');
-  const feito = await db.tx(async (c) => {
-    await c.query('LOCK TABLE caixa_contas IN SHARE ROW EXCLUSIVE MODE'); // caixa_contas antes das formas
+  const feito = await txComCaixas(async (c) => {
+    await travarCaixas(c); // caixa_contas antes das formas
     await travarFormas(c);
     const antes = codigo ? (await ler(c)).mapa.get(String(codigo)) : null;
     if (codigo && !antes) falhar(404, 'Forma de pagamento não encontrada.');
-    const f = lerForma(corpo, antes);
-    if (!antes && ['dinheiro', 'convenio'].includes(f.tipo)) falhar(400, f.tipo === 'dinheiro' ? 'Já existe a forma Dinheiro: só pode haver uma.' : 'O convênio é do sistema e já existe.');
+    /* Lote 9c (revisão): o convênio é controlado em Convênios; aqui ele não liga, desliga nem muda de canal */
+    const f = lerForma(antes?.tipo === 'convenio' ? { ...corpo, ativa: antes.ativa, canais: antes.canais } : corpo, antes);
+    if (!antes &&['dinheiro', 'convenio'].includes(f.tipo)) falhar(400, f.tipo === 'dinheiro' ? 'Já existe a forma Dinheiro: só pode haver uma.' : 'O convênio é do sistema e já existe.');
     if (antes && f.tipo !== antes.tipo) {
       if (['dinheiro', 'convenio'].includes(antes.tipo) || ['dinheiro', 'convenio'].includes(f.tipo)) falhar(400, 'O tipo desta forma não pode ser alterado.');
       if ((await codigosEmUso(c)).has(antes.codigo)) falhar(400, 'O tipo não pode mais ser alterado: a forma já foi usada em pagamentos.');
@@ -470,19 +497,50 @@ async function definirFormasDoCaixa(c, id, codigos) {
 }
 
 /**
+ * O que a versão anterior (que não conhece formas_pagamento) pode ter feito nos caixas, acertado na subida:
+ *   • caixa desativado (ou excluído) que ainda está em formas → sai delas (se era o padrão, a forma volta a
+ *     "Caixa de quem recebe"), como tirarCaixa faria;
+ *   • caixa ativo que não está em forma nenhuma e tem "recebe" (criado ou reativado por ela) → entra nas formas dos
+ *     grupos que recebe, como sincronizarCaixa faria, em vez de ter o "recebe" apagado.
+ * Nos caixas que o cadastro já conhece, o cadastro continua mandando (recalcularRecebe depois).
+ * Devolve { tirados, incluidos } (ids). Na transação, com caixas e formas travados.
+ */
+async function acertarCaixasDaVersaoAnterior(c) {
+  const { rows: contas } = await c.query('SELECT id, ativo, recebe FROM caixa_contas ORDER BY id');
+  const { rows: fs } = await c.query("SELECT caixas FROM formas_pagamento WHERE tipo <> 'convenio'");
+  const emForma = new Set(fs.flatMap((f) => (f.caixas || []).map(Number)));
+  const ativos = new Set(contas.filter((k) => k.ativo).map((k) => k.id));
+  const tirados = [...emForma].filter((id) => !ativos.has(id)).sort((a, b) => a - b);
+  for (const id of tirados) await tirarCaixa(c, id);
+  const incluidos = [];
+  for (const k of contas) {
+    const grupos = (k.recebe || []).filter((g) => GRUPOS_DO_CAIXA.includes(g));
+    if (!k.ativo || emForma.has(k.id) || !grupos.length) continue;
+    const { rowCount } = await c.query(`UPDATE formas_pagamento SET caixas = caixas || $1::int, atualizado_em = now()
+      WHERE grupo = ANY($2::text[]) AND NOT ($1::int = ANY(caixas))`, [k.id, grupos]);
+    if (rowCount) incluidos.push(k.id);
+  }
+  return { tirados, incluidos };
+}
+
+/**
  * Ao ligar o servidor (depois da loja e dos caixas): a carga única e o espelho do cardápio em dia.
- * Lote 7: o cadastro manda. O acerto pelo "recebe" (lote 5b) saiu: agora o "recebe" de cada caixa ativo é que é
- * refeito a partir das formas (a versão anterior pode ter mexido nele), com aviso no terminal.
+ * Lote 7: o cadastro manda; o "recebe" de cada caixa ativo é refeito a partir das formas, com aviso no terminal.
+ * Lote 9c (revisão): antes disso, o que a versão anterior fez nos caixas (criou, desativou, reativou) entra no cadastro
+ * (acertarCaixasDaVersaoAnterior): um caixa criado por ela não perde o "recebe" e um desativado sai das formas.
  */
 async function preparar() {
   const r = await cargaB1();
   if (!r) {
-    const n = await db.tx(async (c) => {
-      await c.query('LOCK TABLE caixa_contas IN SHARE ROW EXCLUSIVE MODE');
+    const feito = await txComCaixas(async (c) => {
+      await travarCaixas(c);
       await travarFormas(c);
-      return recalcularRecebe(c);
+      const acerto = await acertarCaixasDaVersaoAnterior(c);
+      return { ...acerto, recebe: await recalcularRecebe(c) };
     });
-    if (n) console.warn(`⚠ "Recebe" de ${n} caixa(s) refeito pelo cadastro das formas de pagamento (um caixa foi mudado fora dele, por exemplo pela versão anterior).`);
+    if (feito.tirados.length) console.warn(`⚠ Caixa(s) desativado(s) fora do cadastro tirado(s) das formas de pagamento: ${feito.tirados.join(', ')}.`);
+    if (feito.incluidos.length) console.warn(`⚠ Caixa(s) novo(s) ou reativado(s) fora do cadastro incluído(s) nas formas do que recebem: ${feito.incluidos.join(', ')}.`);
+    if (feito.recebe) console.warn(`⚠ "Recebe" de ${feito.recebe} caixa(s) refeito pelo cadastro das formas de pagamento (um caixa foi mudado fora dele, por exemplo pela versão anterior).`);
     await espelharCardapio();
   }
   invalidar();

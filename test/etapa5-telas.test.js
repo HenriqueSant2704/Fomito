@@ -77,3 +77,40 @@ test('etapa 5 · lote 9: total da conta com o serviço da mesa (compartilhado/js
   assert.equal(C.totalComServico({ ...conta, servicoConta: { bp: 1000, valor: 0, aplicado: false } }), 50, 'retirado');
   assert.equal(C.totalComServico({ rodadas: conta.rodadas }), 50, 'serviço desligado na loja');
 });
+
+test('lote 9c: NOMES_FORMAS de forma vazia ou desconhecida é undefined (o "|| \'-\'" de quem lê funciona)', () => {
+  const F = carregar({ cardapio, formas: FORMAS });
+  assert.equal(F.NOMES_FORMAS[null], undefined, 'forma vazia não vira "null"');
+  assert.equal(F.NOMES_FORMAS[undefined], undefined);
+  assert.equal(F.NOMES_FORMAS.f999, undefined, 'código desconhecido');
+  assert.equal(['Lançamento', 'Gás', F.NOMES_FORMAS[null]].filter(Boolean).join(' · '), 'Lançamento · Gás');
+  assert.equal(F.NOMES_FORMAS.credito, 'Cartão de crédito', 'a desligada continua com o nome');
+  assert.equal(F.NOMES_FORMAS.pix, 'Pix', 'fora do cadastro, a do cardápio');
+  assert.equal(F.NOMES_FORMAS.convenio, 'Convênio');
+  assert.equal(F.nomeForma('f999'), 'f999', 'nomeForma continua devolvendo o código');
+});
+
+test('lote 9c: cupom da conta e notinha da rodada com o serviço da mesa (compartilhado/js/alertas.js)', () => {
+  const ctx = { window: {}, console, document: { addEventListener() {} } };
+  const config = { marca: { nome: 'Loja' }, impressao: { modelo: { topo: [], fim: [], rotulos: { total: 'Subtotal' } } } };
+  ctx.window.Fomito = { estado: { cardapio, formas: FORMAS, comandas: { abertas: [], fechadas: [] } }, moeda: (n) => `R$ ${n}`, config: { ler: () => config }, ajustesDoItem: () => ({ adicionais: [], sem: [] }) };
+  ctx.Fomito = ctx.window.Fomito;
+  vm.createContext(ctx);
+  for (const arq of ['dados.js', 'comandas.js', 'alertas.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'compartilhado', 'js', arq), 'utf8'), ctx, { filename: arq });
+  const A = ctx.window.Fomito.alertas;
+  const rodadas = [{ itens: [{ id: 1, nome: 'Lanche', qtd: 2, preco: 25 }] }];
+  /* Conta fechada (total já com o serviço) com desconto e o rótulo do total renomeado para "Subtotal": uma linha "Consumo" só */
+  const fechada = { mesa: 3, numero: 9, rodadas, total: 55, servico: 5, servicoBp: 1000, ajusteValor: { diferenca: -5, cobrado: 50 }, pagamentos: [{ forma: 'dinheiro', valor: 50 }] };
+  const texto = A.textoCupomConta(fechada);
+  assert.equal((texto.match(/^Consumo /gm) || []).length, 1, texto);
+  assert.match(texto, /^Consumo +R\$ 50,00$/m);
+  assert.match(texto, /^Servico \(10%\) +R\$ 5,00$/m);
+  assert.match(texto, /^Total da conta +R\$ 55,00$/m);
+  assert.match(texto, /^Subtotal +R\$ 50,00$/m, 'o total pago, com o rótulo do dono');
+  /* Notinha da rodada: o total da comanda com o serviço (como nas telas) */
+  const aberta = { mesa: 3, rodadas, servicoConta: { bp: 1000, valor: 5, aplicado: true } };
+  const rodada = A.textoCupomComanda(aberta, 0);
+  assert.match(rodada, /^Servico \(10%\) +R\$ 5,00$/m);
+  assert.match(rodada, /^Total da comanda +R\$ 55,00$/m);
+  assert.match(A.textoCupomComanda({ mesa: 3, rodadas, servicoConta: { bp: 1000, valor: 0, aplicado: false } }, 0), /^Total da comanda +R\$ 50,00$/m, 'serviço retirado');
+});

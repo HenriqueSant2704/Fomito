@@ -75,16 +75,15 @@ function blocoCobrar(p) {
       <div class="cobrar__texto"><span class="forte">Pagamento já recebido pela loja</span><span class="pequeno"><b>Não cobrar</b> na entrega · ${forma(p.pagoCom)?.nome || p.pagoCom || "-"}</span></div>
       <span class="cobrar__valor"><s>${moeda(pedidos.valorPago(p))}</s></span>
     </div>`;
-  const f = forma(p.pag);
   const dinheiro = p.pag === "dinheiro";
   const sub = dinheiro
     ? (p.troco ? `Cliente paga com ${moeda(p.troco)} · <span class="levar-troco">levar ${moeda(p.troco - p.aCobrar)} de troco</span>` : "Cliente informou que não precisa de troco")
     : p.pag === "pix" ? "Mostrar o QR Code do Pix da loja"
     : "Levar a maquininha";
-  const rotulo = (dinheiro ? "Cobrar em dinheiro" : p.pag === "pix" ? "Receber no Pix" : `Cobrar no ${f.nome.toLowerCase()}`) + (p.ajustePedido ? ` · com ${p.ajustePedido.tipo === "desconto" ? "desconto" : "acréscimo"}` : "");
+  const rotulo = (dinheiro ? "Cobrar em dinheiro" : p.pag === "pix" ? "Receber no Pix" : `Cobrar no ${Fomito.esc(Fomito.nomeForma(p.pag).toLowerCase())}`) + (p.ajustePedido ? ` · com ${p.ajustePedido.tipo === "desconto" ? "desconto" : "acréscimo"}` : "");
   return `
     <div class="cobrar ${dinheiro ? "cobrar--dinheiro" : ""}">
-      <span class="cobrar__icone">${icone(f.icone, "ic--sm")}</span>
+      <span class="cobrar__icone">${icone(Fomito.iconeForma(p.pag), "ic--sm")}</span>
       <div class="cobrar__texto"><span class="pequeno suave">${rotulo}</span><span class="pequeno">${sub}</span></div>
       <span class="cobrar__valor">${moeda(p.aCobrar)}</span>
     </div>`;
@@ -328,7 +327,9 @@ async function erroNaEntrega(err, camada) {
 function abrirRecebimento(num) {
   const p = pedidos.doNumero(num);
   if (pedidos.pagoAntes(p)) return confirmarEntregaPaga(p);
-  const r = { forma: p.pag, recebido: "", caixa: null };
+  /* Lote 9c (revisão): começa na forma combinada só se ela ainda vale na entrega; desligada depois do pedido → escolher outra */
+  const combinadaVale = p.pag === "convenio" || Fomito.formasDoCanal("entrega").some((f) => f.id === p.pag);
+  const r = { forma: combinadaVale ? p.pag : "", recebido: "", caixa: null };
   /* Em qual caixa entra (caixas do restaurante): o do motoboy já vem marcado. A maquininha dele
      descarregou e passou na do garçom? Troca para o caixa do garçom. */
   const CR = Fomito.caixasReceber;
@@ -347,6 +348,7 @@ function abrirRecebimento(num) {
     if (!caixaAberto()) return "O caixa da loja está fechado. Peça ao responsável que abra o caixa no painel.";
     const ajuste = convenio ? null : AV.problema(aj, base);
     if (ajuste) return ajuste;
+    if (!convenio && !r.forma) return "Escolha a forma de pagamento utilizada.";
     if (!convenio && CR.problema(r.forma, r.caixa, eu)) return CR.problema(r.forma, r.caixa, eu);
     if (r.forma !== "dinheiro") return null; // convênio e cartão/Pix: nada a calcular
     if (!r.recebido) return "Informe quanto o cliente entregou em dinheiro para calcular o troco.";
@@ -376,12 +378,13 @@ function abrirRecebimento(num) {
     camada.innerHTML = `
       <div class="folha receber">
         <div class="folha__topo"><div class="pilha" style="gap:2px"><h2>Finalizar entrega #${p.num}</h2><span class="pequeno suave">${p.cliente} · ${p.bairro}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
-        <div class="receber__total"><span class="rotulo">${p.ajustePedido && !convenio ? `Valor a cobrar · pedido ${moeda(p.total)} com ${p.ajustePedido.tipo === "desconto" ? "desconto" : "acréscimo"} de ${moeda(p.ajustePedido.valor)}` : "Valor do pedido"}</span><span class="preco">${moeda(base)}</span><span class="pequeno suave">Combinado: ${forma(p.pag).nome}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}</span></div>
-        ${convenio ? `<div class="aviso aviso--convenio">${icone("conta", "ic--sm")}<span><b>Convênio:</b> não cobre nada. O valor vai para a conta do cliente na loja.</span></div>` : `<div class="campo"><span class="rotulo-campo">Forma de pagamento utilizada</span>
+        <div class="receber__total"><span class="rotulo">${p.ajustePedido && !convenio ? `Valor a cobrar · pedido ${moeda(p.total)} com ${p.ajustePedido.tipo === "desconto" ? "desconto" : "acréscimo"} de ${moeda(p.ajustePedido.valor)}` : "Valor do pedido"}</span><span class="preco">${moeda(base)}</span><span class="pequeno suave">Combinado: ${Fomito.esc(Fomito.nomeForma(p.pag))}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}</span></div>
+        ${convenio ? `<div class="aviso aviso--convenio">${icone("conta", "ic--sm")}<span><b>Convênio:</b> não cobre nada. O valor vai para a conta do cliente na loja.</span></div>` : `${combinadaVale ? "" : `<div class="aviso">${icone("info", "ic--sm")}<span>A forma ${Fomito.esc(Fomito.nomeForma(p.pag))} foi desligada; escolha outra.</span></div>`}
+        <div class="campo"><span class="rotulo-campo">Forma de pagamento utilizada</span>
           <div class="formas">
             ${Fomito.formasDoCanal("entrega").map((f) => `
               <button class="opcao ${r.forma === f.id ? "ativa" : ""}" data-forma="${f.id}">
-                <span class="opcao__icone">${icone(f.icone, "ic--sm")}</span><span class="opcao__titulo pequeno">${f.nome}</span>
+                <span class="opcao__icone">${icone(f.icone, "ic--sm")}</span><span class="opcao__titulo pequeno">${Fomito.esc(f.nome)}</span>
               </button>`).join("")}
           </div>
         </div>

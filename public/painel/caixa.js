@@ -296,7 +296,7 @@ function cartaoMovimento(g) {
           <div class="mov-pag">
             <span class="mov-pag__forma">${icone(gaveta ? "dinheiro" : ICONE_FORMA[m.forma], "ic--sm")}</span>
             <span class="mov-pag__texto">
-              <span class="forte">${g.movs.length > 1 ? `${g.tipo === "comanda" ? "Pessoa" : "Pagamento"} ${i + 1} · ` : ""}${gaveta ? "Dinheiro" : Fomito.caixa.FORMAS_TODAS[m.forma]}${m.forma === "convenio" && m.cliente ? ` · ${m.cliente}` : ""}</span>
+              <span class="forte">${g.movs.length > 1 ? `${g.tipo === "comanda" ? "Pessoa" : "Pagamento"} ${i + 1} · ` : ""}${gaveta ? "Dinheiro" : escDia(Fomito.caixa.FORMAS_TODAS[m.forma] || m.forma || "-")}${m.forma === "convenio" && m.cliente ? ` · ${m.cliente}` : ""}</span>
               <span class="pequeno fraco">${m.forma === "dinheiro" && !gaveta ? `Recebido ${moeda(m.recebido ?? m.valor)} · troco ${moeda(m.troco || 0)} · ` : ""}${horaCaixa(m.hora)} · ${m.por}${m.caixaNome ? ` · ${icone("dinheiro", "ic--sm")} ${escDia(m.caixaNome)}` : ""}</span>
             </span>
             <span class="num forte">${moeda(m.valor)}</span>
@@ -967,7 +967,7 @@ function paginaCaixas() {
       <span>${icone("pix", "ic--sm")} Pix ${reaisC(n.hoje.pix)}</span>
       ${r.ajustes.descontos ? `<span class="texto-desconto">${icone("editar", "ic--sm")} ${moeda(r.ajustes.descontos)} de desconto</span>` : ""}
     </div>` : ""}
-    ${cx && abertas.length ? `<div class="aviso">${icone("mesa", "ic--sm")}<span>${abertas.length} ${abertas.length > 1 ? "mesas com comanda aberta" : "mesa com comanda aberta"} (${moeda(abertas.reduce((t, c) => t + Fomito.comandas.total(c), 0))}). Entram no caixa quando a conta for fechada.</span></div>` : ""}`;
+    ${cx && abertas.length ? `<div class="aviso">${icone("mesa", "ic--sm")}<span>${abertas.length} ${abertas.length > 1 ? "mesas com comanda aberta" : "mesa com comanda aberta"} (${moeda(abertas.reduce((t, c) => t + Fomito.comandas.totalComServico(c), 0))}). Entram no caixa quando a conta for fechada.</span></div>` : ""}`;
 }
 
 /* A página se redesenha quando os caixas mudam (venda, abertura, fechamento, lançamento), sem esperar outra mudança */
@@ -1156,7 +1156,9 @@ function janelaFechar(id = null) {
   /* Com devolução em cartão no dia (terceira revisão), o bloco aparece mesmo com o esperado zero ou negativo: a pessoa
      confere o extrato e, se não bater, informa o motivo que o servidor pede */
   const temCartao = esp.credito + esp.debito > 0 || !!(s.devolucoes?.credito || s.devolucoes?.debito);
-  const temOutros = (k.saldos?.cartao || 0) + (k.saldos?.pix || 0) > 0;
+  /* Lote 9c (revisão): o vale e o app (grupo "outros") também vão para o destino no fechamento (ponte.outrosDoCaixa) */
+  const valorOutros = (k.saldos?.cartao || 0) + (k.saldos?.pix || 0) + (k.saldos?.outros || 0);
+  const temOutros = valorOutros > 0;
   const destinos = caixas.filter((x) => x.id !== k.id && caixaDisponivel(x));
   const sempre = caixas.filter((x) => x.id !== k.id && !x.controlaSessao);
   const levarPadrao = (destinos.find((x) => x.papel === "cofre") || sempre[0] || destinos[0])?.id;
@@ -1180,9 +1182,9 @@ function janelaFechar(id = null) {
     ${temCartao ? blocoMaquininha(esp, "caixa", "Cartão (extrato da maquininha)") : `<p class="pequeno fraco">${icone("cartao", "ic--sm")} Nenhum pagamento em cartão neste caixa desde a abertura.</p>`}
     ${s.pix || s.devolucoes?.pix ? `<p class="pequeno fraco">${icone("pix", "ic--sm")} Pix ${reaisC(s.pix)}: apenas registro (creditado diretamente na conta${s.devolucoes?.pix ? ", já sem as devoluções" : ""}).</p>` : ""}
     ${s.devolucoes ? `<p class="pequeno fraco">${icone("info", "ic--sm")} Devoluções de pedidos pagos em outro dia (“Estorno do pedido”): ${[["credito", "crédito"], ["debito", "débito"], ["pix", "Pix"]].filter(([f]) => s.devolucoes[f]).map(([f, n]) => `${n} ${reaisC(s.devolucoes[f])}`).join(" · ")}. Já descontadas do cartão e do Pix acima.</p>` : ""}
-    ${s.taxas ? `<p class="pequeno fraco">${icone("info", "ic--sm")} Taxa da maquininha descontada: ${reaisC(s.taxas)}. O destino recebe o valor já sem a taxa.</p>` : ""}
+    ${s.taxas ? `<p class="pequeno fraco">${icone("info", "ic--sm")} Taxas descontadas: ${reaisC(s.taxas)}.${temOutros && sempre.length ? " O destino recebe o valor já sem as taxas." : ""}</p>` : ""}
     ${temOutros && sempre.length ? `
-    <div class="campo"><label for="outrosPara">Destino do cartão e do Pix (${reaisC((k.saldos?.cartao || 0) + (k.saldos?.pix || 0))})</label>
+    <div class="campo"><label for="outrosPara">Destino do cartão, do Pix e dos vales (${reaisC(valorOutros)})</label>
       <select id="outrosPara" class="input"><option value="">Manter em ${escDia(k.nome)}</option>${opcoesCaixas(sempre, k.destinoOutros, false)}</select></div>` : ""}
     <div class="campo"><label for="obsCaixa">Motivo <span class="fraco">(obrigatório em caso de diferença)</span></label><input id="obsCaixa" class="input" maxlength="300" placeholder="Ex.: troco incorreto na mesa 5"></div>
     ${destinos.length ? `
@@ -1271,12 +1273,14 @@ async function janelaCorrigir(id) {
   const texto = (n) => (n === "" || n == null ? "" : Number(n).toFixed(2).replace(".", ","));
   /* Lote 8: as formas ligadas do canal da venda e a forma atual (corrigir na mesma forma vale mesmo desligada) */
   const canalCorr = { comanda: "mesa", entrega: "entrega", balcao: "balcao", rapida: "balcao" }[m.tipo] || "balcao";
-  const nomes = Object.fromEntries([...Fomito.formasDoCanal(canalCorr, { antecipado: !!m.antecipado }).map((f) => [f.id, f.nome]), ...(m.forma && m.forma !== "convenio" ? [[m.forma, Fomito.nomeForma(m.forma)]] : [])]);
+  /* Lote 9c (revisão): "Pago no app" só no pagamento antecipado de pedido lançado pela loja no painel (o servidor confere) */
+  const doPainel = !!m.antecipado && !!Fomito.pedidos?.doNumero?.(m.pedido)?.painel;
+  const nomes = Object.fromEntries([...Fomito.formasDoCanal(canalCorr, { antecipado: doPainel }).map((f) => [f.id, f.nome]), ...(m.forma && m.forma !== "convenio" ? [[m.forma, Fomito.nomeForma(m.forma)]] : [])]);
 
   const blocoForma = () => !venda ? "" : `
     <div class="campo"><span class="rotulo-campo">Forma de pagamento</span>
       <div class="formas-painel">
-        ${Object.entries(nomes).map(([id, nome]) => `<button class="opcao ${r.forma === id ? "ativa" : ""}" data-forma-corr="${id}"><span class="opcao__icone">${icone(Fomito.iconeForma(id), "ic--sm")}</span><span class="opcao__titulo pequeno">${nome}</span></button>`).join("")}
+        ${Object.entries(nomes).map(([id, nome]) => `<button class="opcao ${r.forma === id ? "ativa" : ""}" data-forma-corr="${id}"><span class="opcao__icone">${icone(Fomito.iconeForma(id), "ic--sm")}</span><span class="opcao__titulo pequeno">${escDia(nome)}</span></button>`).join("")}
       </div>
     </div>`;
   const blocoTroco = () => {
@@ -1289,7 +1293,7 @@ async function janelaCorrigir(id) {
   const camada = janelaCaixa(venda ? "Corrigir pagamento" : "Corrigir valor", `
     <div class="conferencia">
       <div class="forte">${m.ref}</div>
-      <div class="pequeno suave">Lançado por ${m.por} às ${horaCaixa(m.hora)}${m.caixaNome ? ` · registrado em ${escDia(m.caixaNome)}` : ""} · ${venda ? `${nomes[m.forma]} ${moeda(m.valor)}${m.recebido ? `, valor recebido ${moeda(m.recebido)}` : ""}` : moeda(m.valor)}</div>
+      <div class="pequeno suave">Lançado por ${m.por} às ${horaCaixa(m.hora)}${m.caixaNome ? ` · registrado em ${escDia(m.caixaNome)}` : ""} · ${venda ? `${escDia(nomes[m.forma])} ${moeda(m.valor)}${m.recebido ? `, valor recebido ${moeda(m.recebido)}` : ""}` : moeda(m.valor)}</div>
     </div>
     <div id="corrForma">${blocoForma()}</div>
     <div class="campo"><label for="corrValor">Valor ${venda ? "do pagamento" : ""} <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="corrValor" class="input" inputmode="decimal" value="${texto(r.valor)}" ${valorTravado ? "readonly" : ""}></div>${valorTravado ? `<span class="pequeno fraco">A alteração do valor de um pedido ou mesa é um desconto e só pode ser feita pelo administrador.</span>` : ""}</div>

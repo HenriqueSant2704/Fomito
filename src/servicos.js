@@ -380,6 +380,11 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '') {
     if (['comanda', 'entrega', 'balcao', 'rapida'].includes(m.tipo) && novo.forma) {
       /* Lote 3b: a MESMA forma da venda (só o valor ou o recebido mudou) vale mesmo desligada depois; forma nova, pelo canal */
       Object.assign(depois, await conferirPagamento({ forma: novo.forma, valor: depois.valor, recebido: novo.recebido }, { canal: CANAL_DO_TIPO[m.tipo], antecipado: !!m.antecipado, relancamento: novo.forma === antes.forma, c }));
+      /* Lote 9c (revisão): como no botão "Pagamento" (pagarPedido), "Pago no app" só para pedido lançado pela loja no painel */
+      if (novo.forma !== antes.forma && (await formasPag.tipo(novo.forma, { c })) === 'app') {
+        const { rows: [p] } = m.pedido ? await c.query("SELECT dados->>'painel' AS painel FROM pedidos WHERE num = $1", [Number(m.pedido)]) : { rows: [] };
+        if (p?.painel !== 'true') falhar(400, 'Pago no app só vale para pedidos de outros apps lançados pela loja no painel.');
+      }
     }
     if (depois.forma !== 'dinheiro') Object.assign(depois, { recebido: null, troco: null });
     /* Caixa (caixas do restaurante): o escolhido na correção; trocou a forma e o caixa não recebe a nova: vai para o padrão */

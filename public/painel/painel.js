@@ -929,7 +929,7 @@ async function registrarPagamentoPedido(p) {
     subtitulo: p.cliente,
     total: Fomito.pedidos.aCobrar(p),
     rotuloTotal: p.ajustePedido ? `Valor a cobrar (${textoAjuste(p.ajustePedido).toLowerCase()})` : "Valor do pedido",
-    combinado: p.pag ? `Forma informada pelo cliente: ${Fomito.formaPag(p.pag)?.nome || "-"}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}` : "",
+    combinado: p.pag ? `Forma informada pelo cliente: ${Fomito.esc(Fomito.formaPag(p.pag)?.nome || "-")}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}` : "",
     forma: p.pag || "",
     trocoCombinado: p.troco,
     botao: "Registrar pagamento",
@@ -1039,7 +1039,7 @@ function janelaRetirada(p) {
     subtitulo: p.cliente,
     total,
     ...(p.ajustePedido ? { rotuloTotal: `Valor a cobrar (${textoAjuste(p.ajustePedido).toLowerCase()})` } : {}),
-    combinado: p.pag ? `Forma informada pelo cliente: ${Fomito.formaPag(p.pag)?.nome || "-"}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}` : "Pagamento na retirada",
+    combinado: p.pag ? `Forma informada pelo cliente: ${Fomito.esc(Fomito.formaPag(p.pag)?.nome || "-")}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}` : "Pagamento na retirada",
     forma: p.pag === "convenio" ? "convenio" : p.pag || "",
     trocoCombinado: p.troco,
     botao: p.pag === "convenio" ? "Confirmar retirada" : "Confirmar recebimento e retirada",
@@ -1056,16 +1056,18 @@ function janelaRetirada(p) {
  *   ou dar de desconto e quitar (com motivo).
  * Devolve { forma, valor, recebido, obs, ajuste, desconto } ou null se fechar a janela.
  */
-function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor do pedido", combinado = "", forma = "", trocoCombinado = null, botao = "Confirmar", valorEditavel = false, observacao = false, ajuste = false, descontoConvenio = false, canal = "balcao", antecipado = false }) {
+function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor do pedido", combinado = "", forma = "", trocoCombinado = null, botao = "Confirmar", valorEditavel = false, observacao = false, ajuste = false, descontoConvenio = false, canal = "balcao", antecipado = false, avisarForma = true }) {
   const arred = (n) => Math.round(n * 100) / 100;
   const numero = (t) => Fomito.valor(t); // aceita "50,00" e "50.00"
   const convenio = forma === "convenio";
-  const r = { forma, recebido: "", valor: total.toFixed(2).replace(".", ","), obs: "", quitar: false, motivo: "", caixa: null };
+  const formas = Fomito.formasDoCanal(canal, { antecipado }); // lote 8: as formas ligadas do canal no cadastro
+  /* Lote 9c (revisão): começa na forma informada só se ela vale neste canal; desligada depois (ou de outro canal) → escolher outra */
+  const formaVale = !forma || convenio || formas.some((f) => f.id === forma);
+  const r = { forma: formaVale ? forma : "", recebido: "", valor: total.toFixed(2).replace(".", ","), obs: "", quitar: false, motivo: "", caixa: null };
   /* Em qual caixa entra (caixas do restaurante): já vem o da pessoa; dá para trocar */
   const CR = Fomito.caixasReceber;
   const pessoa = usuarioLogado.nome;
   r.caixa = CR.acertar(null, r.forma, pessoa);
-  const formas = Fomito.formasDoCanal(canal, { antecipado }); // lote 8: as formas ligadas do canal no cadastro
   const AV = Fomito.ajusteValor;
   const aj = AV.novo();
   const comAjuste = ajuste && !convenio;
@@ -1129,7 +1131,7 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
     const desenhar = () => {
       camada.innerHTML = `
         <div class="folha receber" style="--largura:460px">
-          <div class="folha__topo"><div class="pilha" style="gap:2px"><h2>${titulo}</h2><span class="pequeno suave">${subtitulo}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+          <div class="folha__topo"><div class="pilha" style="gap:2px"><h2>${Fomito.esc(titulo)}</h2><span class="pequeno suave">${Fomito.esc(subtitulo)}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
           <div class="receber__total"><span class="rotulo">${rotuloTotal}</span><span class="preco">${moeda(total)}</span>${combinado ? `<span class="pequeno suave">${combinado}</span>` : ""}</div>
           ${comAjuste ? AV.html(aj, total) : ""}
           ${valorEditavel ? `
@@ -1139,9 +1141,10 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
           ${descontoConvenio ? `<div id="blocoFalta" class="pilha" style="gap:10px">${blocoFalta()}</div>` : ""}
           ${convenio
             ? `<div class="aviso aviso--convenio">${icone("conta", "ic--sm")}<span><b>Convênio:</b> não realize cobrança. O valor será lançado na conta do cliente na loja.</span></div>`
-            : `<div class="campo"><span class="rotulo-campo">Forma de pagamento</span>
+            : `${formaVale || !avisarForma ? "" : `<div class="aviso">${icone("info", "ic--sm")}<span>A forma ${Fomito.esc(Fomito.nomeForma(forma))} foi desligada; escolha outra.</span></div>`}
+              <div class="campo"><span class="rotulo-campo">Forma de pagamento</span>
                 <div class="formas-painel">
-                  ${formas.map((f) => `<button class="opcao ${r.forma === f.id ? "ativa" : ""}" data-forma="${f.id}"><span class="opcao__icone">${icone(f.icone, "ic--sm")}</span><span class="opcao__titulo pequeno">${f.nome}</span></button>`).join("")}
+                  ${formas.map((f) => `<button class="opcao ${r.forma === f.id ? "ativa" : ""}" data-forma="${f.id}"><span class="opcao__icone">${icone(f.icone, "ic--sm")}</span><span class="opcao__titulo pequeno">${Fomito.esc(f.nome)}</span></button>`).join("")}
                 </div></div>
               ${CR.html(r.forma, pessoa, r.caixa)}`}
           ${r.forma === "dinheiro" ? `

@@ -855,7 +855,7 @@ function blocoPagamento() {
         ${Fomito.formasDoCanal("online").map((f) => `
           <button class="opcao ${estado.pagamento === f.id ? "ativa" : ""}" data-pag="${f.id}">
             <span class="opcao__icone">${icone(f.icone)}</span>
-            <span class="opcao__texto"><span class="opcao__titulo">${f.nome}</span><span class="opcao__sub">${estado.modo === "retirada" ? f.sub.replace(/(na|da) entrega/, "$1 retirada") : f.sub}</span></span>
+            <span class="opcao__texto"><span class="opcao__titulo">${Fomito.esc(f.nome)}</span><span class="opcao__sub">${Fomito.esc(estado.modo === "retirada" ? f.sub.replace(/(na|da) entrega/, "$1 retirada") : f.sub)}</span></span>
             <span class="opcao__radio"></span>
           </button>
           ${f.id === "dinheiro" && estado.pagamento === "dinheiro" ? blocoTroco() : ""}`).join("")}
@@ -1160,7 +1160,7 @@ function blocoLocal() {
     <div class="bloco">
       <h3 class="bloco__titulo">${icone("mesa")} Comanda da ${comandas.mesaTexto(c.mesa)}</h3>
       ${c.nome ? `<span class="pequeno suave">Aberta em nome de <b>${comandas.esc(c.nome)}</b></span>` : ""}
-      <div class="comanda-resumo"><span>Já na comanda: ${comandas.qtdItens(c)} itens</span><span class="num forte">${moeda(comandas.total(c))}</span></div>
+      <div class="comanda-resumo"><span>Já na comanda: ${comandas.qtdItens(c)} itens${comandas.servico(c)?.valor ? " (com serviço)" : ""}</span><span class="num forte">${moeda(comandas.totalComServico(c))}</span></div>
       <div class="aviso">${icone("info", "ic--sm")}<span>Estes itens serão adicionados à sua comanda. <b>Não é necessário escolher o pagamento agora:</b> o pagamento é feito no fechamento da conta, com o garçom.</span></div>
     </div>
     ${blocoQuemPede()}`;

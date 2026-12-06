@@ -2902,7 +2902,7 @@ As listas fixas de formas saíram das telas. **Cada tela lista as formas ligadas
 - Janela Pagamento (`public/painel/painel.js:1068`), que ganhou `canal` e `antecipado`:
   - botão "Pagamento" do pedido: o canal do pedido, e antecipado só em pedido lançado pela loja (`p.painel`);
   - "Cliente retirou" e convênio: `balcao`.
-- Lançar pedido (`public/painel/pedido.js:314` e `:396`): as formas do canal do pedido. O "Já foi pago" é o antecipado, o **único lugar com "Pago no app"**.
+- Lançar pedido (`public/painel/pedido.js:314` e `:396`): as formas do canal do pedido. O "Já foi pago" é o antecipado e tem "Pago no app". *(Correção no lote 9c: "Pago no app" também aparece no botão "Pagamento" de um pedido lançado pela loja no painel, `painel.js`; não é o único lugar.)*
 - Correção do pagamento (`public/painel/caixa.js:1274`): as formas ligadas do canal da venda **mais a forma atual** (corrigir na mesma forma vale mesmo desligada).
 - Redivisão (`caixa.js:1399`): as formas da mesa.
 - Vendas rápidas: o resumo mostra também as formas novas.
@@ -2931,7 +2931,7 @@ As listas fixas de formas saíram das telas. **Cada tela lista as formas ligadas
 1. Desligue o Crédito em Configurações › Caixa › Formas de pagamento. O crédito some do cardápio online, do garçom, do motoboy, da Frente de caixa, do Lançar pedido e da janela Pagamento.
 2. Crie "Crédito Stone" só no balcão e na mesa. Ele aparece na Frente de caixa e no garçom, mas não no cardápio online nem no motoboy.
 3. Na Frente de caixa, receba no Crédito Stone. "Entra no caixa" mostra os caixas dele, com o padrão marcado.
-4. Ligue "Pago no app" (balcão e entrega, com um caixa). Ele aparece só no "Já foi pago" do Lançar pedido.
+4. Ligue "Pago no app" (balcão e entrega, com um caixa). Ele aparece no "Já foi pago" do Lançar pedido e no botão "Pagamento" de um pedido lançado pela loja no painel (correção no lote 9c); não aparece no pedido do cardápio online.
 5. Movimentações: o filtro "Forma" lista as formas do cadastro, inclusive as desligadas. Uma venda no Crédito Stone mostra o nome.
 6. Corrija o valor de uma venda no Crédito depois de desligar o Crédito: a forma atual continua na lista e a correção passa.
 
@@ -2994,7 +2994,7 @@ As listas fixas de formas saíram das telas. **Cada tela lista as formas ligadas
   - l. 260: "Configurações › Loja e entrega" vira "Configurações › Funcionamento".
 - **GUIA-ATENDENTE-CAIXA.md**:
   - l. 11: o aviso "(em construção)" das formas e taxas sai;
-  - l. 124: "Pago no app" existe, só no "Já foi pago" do Lançar pedido;
+  - l. 124: "Pago no app" existe no "Já foi pago" do Lançar pedido e no botão "Pagamento" de um pedido lançado pela loja no painel (lote 9c);
   - l. 144: as formas são as do cadastro (as que o dono ligou);
   - l. 155: várias maquininhas e contas Pix por forma já existem, com o padrão marcado;
   - l. 182: o serviço da mesa na conta existe (Retirar/Incluir, sem motivo);
@@ -3059,3 +3059,102 @@ Os cenários do revisor viraram `test/etapa5-revisao-l46.test.js`. O teste usa o
   - modo trocado com a comanda aberta; comanda aberta antes de ligar; o 400 do percentual; pesos com login;
   - o índice; o "A receber" vazio e o hoje do calendário; a devolução de outro dia; o resultado guardado.
 - `test/etapa5-receber.test.js`: o 31/12 na lista de feriados e a data da venda pela hora do pagamento.
+
+### Revisão independente dos lotes 3b a 9 e correções (lote 9c, 06/12; 495/495)
+
+A revisão leu os lotes 3b, 3c, 7, 8 e 9. Os cenários do revisor (`rev789-achados`, `rev789-deadlock` e `vm-nomes`) viraram `test/etapa5-revisao-telas.test.js` (novo) e dois testes novos em `test/etapa5-telas.test.js`. Os testes usam o banco `fomito_e5_teste`.
+
+**Função (comprovado)**
+1. **Correção na mesma forma depois de desligá-la** (`src/formas.js:162`, `formasDosCaixas`). A tela bloqueava e o servidor aceitava.
+   - A lista dos caixas que recebem (`ponte.caixasParaReceber`) agora traz todas as formas que não são convênio, também as desligadas. Com isso, "Entra no caixa" da correção encontra o caixa.
+   - Quem decide se a forma pode ser recebida continua sendo `conferirForma` e `destinoDoPagamento`. Pagamento novo numa forma desligada recebe 400.
+   - Ao abrir o recebimento, a forma combinada só vem marcada se ainda vale no canal. Se não vale, nenhuma forma vem marcada e aparece o aviso **"A forma X foi desligada; escolha outra."**. Isso vale:
+     - no motoboy (`public/motoboy/motoboy.js:330` e `:382`);
+     - na janela Pagamento do painel (`public/painel/painel.js:1064` e `:1144`), que atende o botão "Pagamento", o "Cliente retirou" e o "Já foi pago".
+   - Em Receber do convênio, o Pix é só a sugestão. Se estiver desligado, a janela abre sem forma e sem aviso (`public/painel/convenios.js:269`, `avisarForma: false`).
+2. **Subida depois da versão anterior** (`src/formas.js:508`, `acertarCaixasDaVersaoAnterior`, chamada por `preparar` em `:532`). Antes, "o cadastro manda" apagava o que a versão anterior tinha feito nos caixas. Agora, antes de refazer o "recebe":
+   - um caixa **desativado ou excluído** que ainda está em formas sai delas. Se era o padrão de uma forma, ela volta a "Caixa de quem recebe";
+   - um caixa **ativo** que não está em forma nenhuma e tem "recebe" (criado ou reativado pela versão anterior) **entra nas formas dos grupos que recebe**, como `sincronizarCaixa` faria. O "recebe" dele não é mais zerado;
+   - nos caixas que o cadastro já conhece, o cadastro continua mandando;
+   - o terminal avisa o que foi tirado e o que foi incluído;
+   - subir de novo não muda nada.
+3. **Deadlock entre `salvarForma` e um pagamento** (`src/formas.js:274`, `:280` e `:440`).
+   - `LOCK TABLE caixa_contas SHARE ROW EXCLUSIVE` virou `SELECT id FROM caixa_contas ORDER BY id FOR UPDATE` (`travarCaixas`). Um pagamento que já travou a linha do caixa termina, e a edição espera por ele.
+   - Se o PostgreSQL ainda apontar deadlock (40P01), a edição tenta de novo uma vez (`txComCaixas`). A tentativa desfeita não grava nada, nem a auditoria.
+   - `preparar` usa as mesmas travas.
+4. **Forma vazia aparecia como "null"** (`public/compartilhado/js/dados.js:40`).
+   - `NOMES_FORMAS` devolve `undefined` para código vazio ou desconhecido, como o mapa fixo de antes, e o `|| "-"` de quem lê volta a funcionar.
+   - `Fomito.nomeForma` continua devolvendo o código.
+   - Onde não havia `||`, ele foi acrescentado: na lista do caixa (`caixa.js`) e na Frente (`frente.js:625` e `:667`).
+
+**Provável**
+
+5. **P2 · Vale e app no fechamento** (`public/painel/caixa.js:1160` e `:1187`). O saldo `outros` (vale e app) entra em `temOutros` e no valor. O rótulo virou **"Destino do cartão, do Pix e dos vales"**. O servidor (`ponte.outrosDoCaixa`) já levava o grupo `outros`.
+6. **P3 · "Pago no app" numa correção** (`src/servicos.js:383`). A correção para uma forma do tipo `app` é recusada quando o pedido não foi lançado pela loja no painel, com o mesmo 400 do botão "Pagamento". A janela Corrigir só oferece "Pago no app" nesse caso (`caixa.js:1277`).
+7. **P4 · Forma no cardápio online** (`src/formas.js:416`, `lerForma`).
+   - Com o canal online, a forma precisa valer também na entrega e no balcão, porque o pedido do cardápio pode ser entrega ou retirada.
+   - Sem isso, o servidor responde 400 "Para aparecer no cardápio online a forma precisa valer também na entrega e na retirada.".
+   - A tela confere antes e explica a regra embaixo dos canais (`public/painel/formas.js`).
+8. **P5 · Lançar pedido** (`public/painel/pedido.js:396` e `:788`). Ao trocar entre entrega e retirada, se a forma escolhida não vale no canal novo, `novo.pag` passa para a primeira forma do canal e o troco é limpo. Antes, a lista mostrava a primeira forma, mas o pedido ia com a forma antiga.
+9. **P1:** nada a fazer.
+
+**Segurança (defesa em profundidade)**
+
+10. O nome e o texto da forma são escapados ao montar o HTML:
+    - no cardápio online (`public/cliente/cliente.js:858`);
+    - no garçom (`public/garcom/garcom.js:643`);
+    - no motoboy (`motoboy.js:387`; também o "Cobrar no …" e o "Combinado");
+    - na Frente (`FR_FORMAS`, `frente.js:625` e `:667`);
+    - na janela Pagamento (as formas, "Forma informada pelo cliente", o título e o subtítulo);
+    - na janela Corrigir (`caixa.js:1283`, e o nome da forma no resumo);
+    - no Lançar pedido (as opções da forma).
+
+**Texto**
+
+11. `src/formas.js:130`: "A forma {X} está desligada. Atualize a página e escolha outra forma de pagamento.".
+12. Fechamento do caixa (`caixa.js:1185`):
+    - "Taxa da maquininha descontada" virou **"Taxas descontadas"** (o vale também tem taxa);
+    - "O destino recebe o valor já sem as taxas." só aparece quando há a escolha do destino.
+13. **Total sem o serviço com o serviço ligado.** O total passa a ser `totalComServico`, com "(com serviço)" quando há serviço, em:
+    - Comandas e Pedidos do painel (`public/painel/comandas.js:33` e `:205`);
+    - o aviso das mesas abertas no caixa (`caixa.js:970`);
+    - "Já na comanda" do cliente (`cliente.js:1163`);
+    - a notinha da rodada (`alertas.js:244`), com a linha "Servico (10%)" antes do "Total da comanda".
+    - O detalhe da comanda fechada (`comandas.js:405`) mostra Consumo e Serviço antes do Total.
+14. **Frente de caixa, conta da mesa** (`frente.js:419` e `:1245`):
+    - Consumo e Serviço aparecem em linhas à parte;
+    - com a conta reservada, **Retirar/Incluir** fica ao lado do serviço (o mesmo `servicoNaConta` do painel, sem motivo);
+    - o resumo da janela Receber também separa as duas linhas (`:1039`).
+15. **Cupom da conta com o rótulo renomeado** (`alertas.js:297`). Com o serviço e um desconto, se o dono chamou o total de "Subtotal", a linha antes do ajuste vira **"Total da conta"**. Antes ficavam duas linhas "Consumo".
+16. **Convênio em Configurações** (`public/painel/formas.js:87` e `:109`):
+    - "Onde aparece" e "Forma ativa" saem da janela, com o aviso "O convênio é controlado em Convênios.";
+    - a tela manda só o nome;
+    - o servidor também mantém `ativa` e `canais` do convênio (`src/formas.js:445`).
+17. **Relatório do lote 8 corrigido:** "Pago no app" também existe no botão "Pagamento" de um pedido lançado pela loja no painel. O texto do lote 8, o roteiro e a nota do guia do atendente foram ajustados.
+
+**Testes**
+- `test/etapa5-revisao-telas.test.js` (novo, 3 testes):
+  - F1: a correção na forma desligada passa na tela e no servidor; a venda nova recebe 400 com o texto novo;
+  - P3: "Pago no app" na correção é recusado no pedido do cardápio e aceito no do painel;
+  - P4 e convênio: os canais do online e o convênio, que só muda o nome;
+  - F2: caixa criado, caixa desativado (padrão do Pix), "recebe" mudado e caixa reativado pela versão anterior; subir duas vezes não muda nada;
+  - F3: o cenário do revisor termina sem 40P01. Nele, o pagamento travou a linha do caixa e o dono edita o Débito para entrar nesse caixa;
+  - nova tentativa: um 40P01 simulado tenta de novo uma vez, e a tentativa desfeita não deixa auditoria.
+- `test/etapa5-telas.test.js`, 2 testes novos (sem navegador):
+  - `NOMES_FORMAS[null]` e código desconhecido dão `undefined`;
+  - o cupom da conta com serviço, desconto e "Subtotal" renomeado tem um "Consumo" só;
+  - a notinha da rodada mostra o serviço.
+- `test/etapa5-lote2.test.js`: o texto novo da forma desligada.
+- **Suíte completa: 495 de 495.**
+
+**Roteiro no navegador**
+1. Faça uma venda rápida no Crédito, desligue o Crédito e corrija o valor dessa venda. "Entra no caixa" mostra a maquininha e a correção passa.
+2. Faça um pedido de entrega no Crédito, desligue o Crédito e finalize no motoboy. Aparece o aviso "A forma Cartão de crédito foi desligada; escolha outra." e nenhuma forma vem marcada. Repita no "Cliente retirou" e no botão "Pagamento".
+3. Feche um caixa com vale. O destino diz "Destino do cartão, do Pix e dos vales", com o valor do vale somado. Com taxa, aparece "Taxas descontadas".
+4. Em Configurações › Caixa › Formas de pagamento, marque só "Cardápio online" e "Mesa" numa forma: a tela recusa e explica a regra. Abra o Convênio: só o nome pode ser editado.
+5. No Lançar pedido, escolha uma forma que só vale na entrega e troque para retirada. A forma muda para a primeira da retirada.
+6. Com o serviço ligado, abra uma mesa na Frente de caixa:
+   - Consumo e Serviço aparecem em linhas à parte;
+   - Retirar e Incluir mudam o total;
+   - confira o total "com serviço" em Pedidos, em Comandas, no aviso do caixa, no "Já na comanda" do cliente e na notinha da rodada.
+7. Imprima a conta de uma mesa com serviço e desconto, com o rótulo do total renomeado para "Subtotal". Deve haver uma linha "Consumo" só.

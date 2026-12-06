@@ -84,8 +84,10 @@ function janelaForma(codigo) {
       <div class="campo"><label for="fpTipo">Tipo</label><select id="fpTipo" class="input" ${f?.tipoTravado ? "disabled" : ""}>${tiposNovos.map(([v, t]) => `<option value="${v}" ${v === tipo ? "selected" : ""}>${t}</option>`).join("")}</select>
         ${f?.tipoTravado ? `<span class="pequeno fraco">O tipo não muda depois que a forma foi usada.</span>` : ""}</div>
     </div>
+    ${tipo === "convenio" ? `<div class="aviso">${icone("info", "ic--sm")}<span>O convênio é controlado em Convênios.</span></div>` : `
     <div class="campo"><span class="rotulo-campo">Onde aparece</span>
-      <div class="linha fin-escolhas">${Object.entries(CANAIS_FORMA).map(([v, t]) => `<label class="fin-escolha"><input type="checkbox" data-canal-forma="${v}" ${(f ? f.canais : Object.keys(CANAIS_FORMA)).includes(v) ? "checked" : ""}><span>${t}</span></label>`).join("")}</div></div>
+      <div class="linha fin-escolhas">${Object.entries(CANAIS_FORMA).map(([v, t]) => `<label class="fin-escolha"><input type="checkbox" data-canal-forma="${v}" ${(f ? f.canais : Object.keys(CANAIS_FORMA)).includes(v) ? "checked" : ""}><span>${t}</span></label>`).join("")}</div>
+      <span class="pequeno fraco">Para aparecer no cardápio online, a forma precisa valer também na entrega e no balcão (o pedido do cardápio pode ser entrega ou retirada).</span></div>`}
     ${semCaixa ? "" : `
     <div class="campo"><span class="rotulo-campo">Entra nos caixas</span>
       <div class="linha fin-escolhas">${caixas.map((k) => `<label class="fin-escolha"><input type="checkbox" data-caixa-forma="${k.id}" ${naForma(k.id) ? "checked" : ""}><span>${finEsc(k.nome)}</span></label>`).join("") || `<span class="pequeno suave">Nenhum caixa ativo.</span>`}</div></div>
@@ -98,16 +100,18 @@ function janelaForma(codigo) {
       <div class="campo"><label for="fpPrazo">Quando o dinheiro chega (dias)</label><input id="fpPrazo" class="input" inputmode="numeric" placeholder="0 = na hora" value="${f?.prazoDias || ""}"></div>
       <div class="campo"><label for="fpPrazoTipo">Contando</label><select id="fpPrazoTipo" class="input"><option value="corridos" ${f?.prazoTipo !== "uteis" ? "selected" : ""}>Dias corridos</option><option value="uteis" ${f?.prazoTipo === "uteis" ? "selected" : ""}>Dias úteis</option></select></div>
     </div>`}
-    <div class="config-pag"><span>Forma ativa</span><label class="interruptor" title="Forma ativa"><input type="checkbox" id="fpAtiva" aria-label="Forma ativa" ${f ? (f.ativa ? "checked" : "") : "checked"}><span></span></label></div>
+    ${tipo === "convenio" ? "" : `<div class="config-pag"><span>Forma ativa</span><label class="interruptor" title="Forma ativa"><input type="checkbox" id="fpAtiva" aria-label="Forma ativa" ${f ? (f.ativa ? "checked" : "") : "checked"}><span></span></label></div>`}
     <p class="pequeno fraco">A mudança vale para os próximos pagamentos.</p>
     <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} ${f ? "Salvar forma" : "Criar forma"}</button>`,
   async (c, erro) => {
     const nome = $("#fpNome", c).value.trim();
     if (!nome) return erro("Informe o nome da forma de pagamento.");
-    const corpo = {
+    /* Lote 9c (revisão): o convênio não liga, desliga nem muda de canal aqui (é controlado em Convênios): só o nome */
+    const corpo = tipo === "convenio" ? { nome } : {
       nome, ativa: $("#fpAtiva", c).checked,
       canais: $$("[data-canal-forma]", c).filter((x) => x.checked).map((x) => x.dataset.canalForma),
     };
+    if (corpo.canais?.includes("online") && !(corpo.canais.includes("entrega") && corpo.canais.includes("balcao"))) return erro("Para aparecer no cardápio online a forma precisa valer também na entrega e na retirada.");
     if (!f?.tipoTravado) corpo.tipo = $("#fpTipo", c).value;
     if ($("#fpPadrao", c)) {
       corpo.caixas = $$("[data-caixa-forma]", c).filter((x) => x.checked).map((x) => Number(x.dataset.caixaForma));

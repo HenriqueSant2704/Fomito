@@ -391,13 +391,23 @@ function blocoEditando() {
       : `<span class="pequeno fraco">O cliente paga na retirada, no balcão.</span>`}`;
 }
 
+/* Lote 9c (revisão): trocou entre entrega e retirada e a forma escolhida não vale no canal novo → a primeira do canal
+   (senão a lista mostrava a primeira, mas o pedido ia com a forma antiga e o servidor recusava) */
+function acertarPagNovo() {
+  if (novo.editando) return;
+  const formas = Fomito.formasDoCanal(novo.modo === "entrega" ? "entrega" : "balcao");
+  if (formas.some((f) => f.id === novo.pag)) return;
+  novo.pag = formas[0]?.id || "dinheiro";
+  novo.troco = "";
+}
+
 /* Forma de pagamento (e troco no dinheiro). Ao editar, a forma que o cliente escolheu aparece mesmo se a loja desligou depois. */
 function blocoPagamentoNovo(rotulo) {
   const formas = Fomito.formasDoCanal(novo.modo === "entrega" ? "entrega" : "balcao"); // lote 8: o canal do pedido
   const original = novo.editando && novo.pedido.pag && !formas.some((f) => f.id === novo.pedido.pag) ? [Fomito.formaPag(novo.pedido.pag) || { id: novo.pedido.pag, nome: novo.pedido.pag }] : [];
   return `
     <div class="campo"><label for="nPag">${rotulo}</label>
-      <select id="nPag" class="input">${[...formas, ...original].map((f) => `<option value="${f.id}" ${f.id === novo.pag ? "selected" : ""}>${f.nome}</option>`).join("")}</select></div>
+      <select id="nPag" class="input">${[...formas, ...original].map((f) => `<option value="${f.id}" ${f.id === novo.pag ? "selected" : ""}>${escNovo(f.nome)}</option>`).join("")}</select></div>
     ${novo.pag === "dinheiro" ? `<div class="campo"><label for="nTroco">Troco para quanto?</label><div class="campo-moeda"><span>R$</span><input id="nTroco" class="input" inputmode="decimal" placeholder="Sem troco" value="${escNovo(novo.troco)}"></div></div>` : ""}`;
 }
 
@@ -775,7 +785,7 @@ document.addEventListener("fomito:loja", () => {
 function cliqueLancar(e) {
   const alvo = (sel) => e.target.closest(sel);
   if (e.target.id === "lancarPedido" || alvo("[data-fechar-lancar]")) return $("#lancarPedido").remove();
-  if (alvo("[data-modo-novo]")) { novo.modo = alvo("[data-modo-novo]").dataset.modoNovo; return renderLancarPedido(); }
+  if (alvo("[data-modo-novo]")) { novo.modo = alvo("[data-modo-novo]").dataset.modoNovo; acertarPagNovo(); return renderLancarPedido(); }
   if (alvo("[data-buscar-novo]")) return buscarClienteNovo();
   if (alvo("[data-end-novo]")) {
     novo.enderecoId = Number(alvo("[data-end-novo]").dataset.endNovo);

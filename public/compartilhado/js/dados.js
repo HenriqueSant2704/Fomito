@@ -34,8 +34,10 @@ Fomito.formasDoCanal = (canal, { antecipado = false } = {}) => {
 };
 /** O nome de uma forma pelo código (também as desligadas e as antigas; "convenio" é o Convênio) */
 Fomito.nomeForma = (id) => (id === "convenio" ? "Convênio" : Fomito.formaPag(id)?.nome || id || "-");
-/** Para as telas que liam um mapa fixo { codigo: nome }: o mesmo jeito de ler, agora pelo cadastro */
-Fomito.NOMES_FORMAS = new Proxy({}, { get: (_, k) => (typeof k === "string" ? Fomito.nomeForma(k) : undefined) });
+/** Para as telas que liam um mapa fixo { codigo: nome }: o mesmo jeito de ler, agora pelo cadastro.
+    Lote 9c (revisão): como o mapa fixo, código desconhecido (ou vazio: mapa[null] lê "null") dá undefined, para o
+    "|| '-'" de quem lê funcionar (antes vinha o próprio código, e a forma vazia aparecia como "null"). */
+Fomito.NOMES_FORMAS = new Proxy({}, { get: (_, k) => (typeof k === "string" ? Fomito.formaPag(k)?.nome : undefined) });
 /** O ícone de uma forma pelo código */
 Fomito.iconeForma = (id) => (id === "convenio" ? "conta" : Fomito.formaPag(id)?.icone || "cartao");
 /** Todas as formas do cadastro (também as desligadas), para os filtros do histórico: [[codigo, nome]] */
