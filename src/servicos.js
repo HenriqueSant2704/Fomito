@@ -389,12 +389,21 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '') {
       if (Math.abs(Number(depois.valor) - Number(antes.valor)) >= 0.005) {
         const { rows: [pl] } = await c.query('SELECT total, dados FROM pedidos WHERE num = $1', [Number(m.pedido)]);
         if (pl) {
-          const total = arred(Number(pl.total));
-          const igualAoPedido = Math.abs(depois.valor - total) < 0.005 && !pl.dados.ajustePedido;
-          mud.ajusteValor = igualAoPedido ? null : {
-            ...(pl.dados.ajusteValor || {}), total, cobrado: depois.valor, diferenca: arred(depois.valor - total),
-            motivo: texto(`Pagamento corrigido no caixa: ${texto(motivo, 160)}`, 200), por, em: Date.now(), correcao: true,
-          };
+          /* Terceira revisão: o ajuste é montado do zero (nada do anterior é espalhado). Valor corrigido igual ao valor a
+             cobrar do pedido: vale o desconto ou acréscimo do pedido (ajusteDoPedido) ou nenhum; diferença zero não vira
+             ajuste (nada de "R$ 0,00 a mais"). O ajuste anterior vai para ajusteValorHistorico, com o motivo e o autor. */
+          const ped = { ...pl.dados, total: Number(pl.total) };
+          const total = arred(ped.total);
+          const em = Date.now();
+          const porque = texto(`Pagamento corrigido no caixa: ${texto(motivo, 160)}`, 200);
+          let novoAjuste = Math.abs(depois.valor - aCobrar(ped)) < 0.005
+            ? ajusteDoPedido(ped)
+            : { total, cobrado: depois.valor, diferenca: arred(depois.valor - total), motivo: porque, por, em, correcao: true };
+          /* Diferença zero: sem desconto no pedido, nenhum ajuste. Com desconto no pedido (ex.: o desconto não foi dado), fica
+             o registro de que se pagou o total, para valorPago mostrar o valor pago de fato; as telas não mostram diferença zero. */
+          if (novoAjuste && Math.abs(novoAjuste.diferenca) < 0.005) novoAjuste = ped.ajustePedido ? { ...novoAjuste, diferenca: 0 } : null;
+          mud.ajusteValor = novoAjuste;
+          if (pl.dados.ajusteValor) mud.ajusteValorHistorico = [...(pl.dados.ajusteValorHistorico || []), { em, por, motivo: porque, antes: pl.dados.ajusteValor, depois: novoAjuste }];
         }
       }
       await c.query(`UPDATE pedidos SET dados = dados || $2::jsonb, atualizado_em = now() WHERE num = $1`, [m.pedido, mud]);
@@ -909,24 +918,38 @@ async function pagamentoNoTurnoAberto(c, caixa, p) {
      (caminho do Miguel: só pagoAntes, sem pagamentoMov): procura no JSON do turno antigo, como ele fazia. */
   if (caixa && p.pagamentoMov) return (await pagamentoDoTurno(c, caixa, p.pagamentoMov)) || null;
   if (caixa && usaJson(caixa)) return caixa.dados.movimentos.find((m) => m.antecipado && m.pedido === p.num && !m.desfeita) || null;
+  /* Turno marcado e pedido sem pagamentoMov (terceira revisão): a venda ativa do pedido marcada como antecipada neste turno */
+  if (caixa) {
+    const { rows: [v] } = await c.query(`SELECT detalhes->>'ref' AS ref FROM caixa_movimentos
+      WHERE pedido = $1 AND origem = 'venda' AND status = 'ativo' AND detalhes->>'antecipado' = 'true' AND detalhes->>'turno' = $2 LIMIT 1`, [p.num, String(caixa.id)]);
+    if (v?.ref) return (await pagamentoDoTurno(c, caixa, v.ref)) || null;
+  }
   return null;
 }
 
+const PAGAMENTO_JA_ESTORNADO = 'O pagamento deste pedido já foi estornado.';
+const PAGAMENTO_NAO_LOCALIZADO = 'Não foi possível localizar o pagamento deste pedido no caixa. Peça ao administrador para conferir em Movimentações.';
 /**
  * Quanto do pagamento antecipado entrou no caixa, e em qual forma (segunda revisão da junção): os lançamentos ATIVOS
  * da venda do pedido no caixa novo (origem venda; uma correção no caixa cancela a versão antiga e lança a certa).
- * Pedido de produção sem lançamento na tabela: o JSON do turno antigo. Por último, o que o pedido guarda.
+ * Com pagamentoMov, só os lançamentos desse pagamento (detalhes.ref). Pedido de produção sem lançamento na tabela:
+ * o JSON dos turnos antigos (com pagamentoMov, o item desse id; sem, o pagamento antecipado do pedido).
+ * Terceira revisão: se o pagamento já foi estornado, ou se não dá para achá-lo com segurança, RECUSA (nunca adivinha
+ * pelo valor a cobrar do pedido).
  */
 async function pagoDoPedido(c, p) {
-  const porRef = p.pagamentoMov ? "AND detalhes->>'ref' = $2" : '';
-  const { rows } = await c.query(`SELECT forma, sum(valor)::bigint AS v FROM caixa_movimentos
-    WHERE pedido = $1 AND origem = 'venda' AND direcao = 'entrada' AND status = 'ativo' ${porRef}
-    GROUP BY forma ORDER BY sum(valor) DESC`, p.pagamentoMov ? [p.num, p.pagamentoMov] : [p.num]);
-  if (rows.length) return { valor: rows.reduce((s, x) => s + Number(x.v), 0) / 100, forma: rows[0].forma };
+  const ref = p.pagamentoMov || null;
+  const { rows } = await c.query(`SELECT forma, status, sum(valor)::bigint AS v FROM caixa_movimentos
+    WHERE pedido = $1 AND origem = 'venda' AND direcao = 'entrada' ${ref ? "AND detalhes->>'ref' = $2" : ''}
+    GROUP BY forma, status`, ref ? [p.num, ref] : [p.num]);
+  const ativas = rows.filter((x) => x.status === 'ativo').sort((a, b) => Number(b.v) - Number(a.v));
+  if (ativas.length) return { valor: ativas.reduce((s, x) => s + Number(x.v), 0) / 100, forma: ativas[0].forma };
+  if (rows.length) falhar(409, PAGAMENTO_JA_ESTORNADO); // há lançamentos desse pagamento, mas nenhum ativo
   const { rows: [j] } = await c.query(`SELECT x FROM caixas t, jsonb_array_elements(COALESCE(t.dados->'movimentos', '[]'::jsonb)) x
-    WHERE x->>'pedido' = $1 AND x->>'antecipado' = 'true' AND NOT (x ? 'desfeita') ORDER BY t.id DESC LIMIT 1`, [String(p.num)]);
-  if (j) return { valor: Number(j.x.valor), forma: j.x.forma };
-  return { valor: arred(p.ajusteValor?.cobrado ?? aCobrar(p)), forma: p.pagoCom };
+    WHERE x->>'pedido' = $1 AND ${ref ? "x->>'id' = $2" : "x->>'antecipado' = 'true'"} ORDER BY t.id DESC LIMIT 1`, ref ? [String(p.num), ref] : [String(p.num)]);
+  if (j?.x.desfeita) falhar(409, PAGAMENTO_JA_ESTORNADO);
+  if (j && Number(j.x.valor) > 0 && j.x.forma) return { valor: Number(j.x.valor), forma: j.x.forma };
+  falhar(409, PAGAMENTO_NAO_LOCALIZADO);
 }
 
 /** O atendente só usa os caixas liberados para ele (igual a mov.podeVer); sem usuário (servidor, testes): todos */
@@ -957,7 +980,9 @@ async function caixasParaDevolver(c, forma, por, usuario, valorCent) {
   const candidatos = preferidos.filter(Boolean).map((id) => lista.find((k) => k.id === Number(id))).filter(Boolean);
   const comSaldo = (k) => k.saldo >= valorCent;
   const padrao = candidatos.find(comSaldo) || lista.find(comSaldo) || candidatos[0] || lista[0] || null;
-  return { grupo: g, lista, padrao: padrao?.id ?? null };
+  /* O caixa preferido não tem saldo e veio marcado outro (terceira revisão): a janela explica a troca */
+  const trocado = candidatos[0] && padrao && padrao.id !== candidatos[0].id ? { de: candidatos[0].nome, saldo: candidatos[0].saldo, para: padrao.nome } : null;
+  return { grupo: g, lista, padrao: padrao?.id ?? null, ...(trocado ? { trocado } : {}) };
 }
 
 /**
@@ -974,7 +999,7 @@ async function opcoesDevolucao(num, usuario) {
     if (!caixa) return { precisa: true, semCaixa: true, mensagem: SEM_CAIXA_PARA_DEVOLVER };
     const { valor, forma } = await pagoDoPedido(c, p);
     const ops = await caixasParaDevolver(c, forma, usuario?.nome, usuario, cent(valor));
-    return { precisa: true, valor, forma, grupo: ops.grupo, padrao: ops.padrao, caixas: ops.lista.map(({ id, nome, saldo }) => ({ id, nome, saldo })) };
+    return { precisa: true, valor, forma, grupo: ops.grupo, padrao: ops.padrao, ...(ops.trocado ? { trocado: ops.trocado } : {}), caixas: ops.lista.map(({ id, nome, saldo }) => ({ id, nome, saldo })) };
   });
 }
 
@@ -986,10 +1011,12 @@ async function opcoesDevolucao(num, usuario) {
  * turno antigo. O caixa e o fechamento do dia do pagamento não mudam. A chave "pedido:N:devolucao" impede lançar duas vezes.
  */
 async function devolverHoje(c, caixa, p, porque, por, { caixa: escolhido = null, usuario = null } = {}) {
+  /* Caixa escolhido: um id (inteiro positivo) ou nada (vale o padrão) */
+  if (escolhido != null && escolhido !== '' && !(Number.isSafeInteger(Number(escolhido)) && Number(escolhido) > 0)) falhar(400, 'Caixa inválido.');
   if (!caixa) falhar(409, SEM_CAIXA_PARA_DEVOLVER);
   const { valor, forma } = await pagoDoPedido(c, p);
   const g = mov.grupoForma(forma);
-  if (!['dinheiro', 'pix', 'credito', 'debito'].includes(forma) || !(valor > 0)) falhar(409, `O pagamento do pedido #${p.num} não foi encontrado no caixa. Fale com o administrador antes de cancelar.`);
+  if (!['dinheiro', 'pix', 'credito', 'debito'].includes(forma) || !(valor > 0)) falhar(409, PAGAMENTO_NAO_LOCALIZADO);
   const chave = `pedido:${p.num}:devolucao`;
   const { rows: [ja] } = await c.query("SELECT id FROM caixa_movimentos WHERE chave = $1 AND status = 'ativo'", [chave]);
   if (ja) falhar(409, `A devolução do pedido #${p.num} já foi registrada no caixa.`);

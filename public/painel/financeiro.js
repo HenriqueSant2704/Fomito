@@ -629,7 +629,9 @@ async function janelaDetalheMov(id) {
     <li><b>${ACOES[h.acao] || h.acao}</b>${h.acao === "anexar" || h.acao === "tirar_anexo" ? ` <span class="suave">(${finEsc((h.depois || h.antes)?.nome || "")})</span>` : ""} por ${finEsc(h.por || "-")} · ${horaFin(h.em)}${h.motivo ? `<br><span class="pequeno suave">Motivo: ${finEsc(h.motivo)}</span>` : ""}${h.acao === "editar" ? `<br><span class="pequeno suave">${h.antes.descricao !== h.depois.descricao ? `Descrição: <s>${finEsc(h.antes.descricao) || "-"}</s> → ${finEsc(h.depois.descricao) || "-"} ` : ""}${h.antes.categoria !== h.depois.categoria ? `Categoria: <s>${finEsc(finCategoria(h.antes.categoria)?.nome || "-")}</s> → ${finEsc(finCategoria(h.depois.categoria)?.nome || "-")}` : ""}</span>` : ""}</li>`).join("");
   const motivoSistema = { venda: "", saldo_inicial: "O saldo inicial é alterado no cadastro do caixa.", ajuste_abertura: "Diferenças de caixa são corrigidas no Histórico de fechamentos.", ajuste_fechamento: "Diferenças de caixa são corrigidas no Histórico de fechamentos.", ajuste_diferenca: "O ajuste da diferença é desfeito no Histórico de fechamentos, no fechamento do dia correspondente.", repasse: "" }[m.origem];
   const blocoPagamento = await acoesPagamentoMov(m); // caixa.js: só nas vendas
-  const podeMexer = !cancelado && (m.origem === "manual" || m.origem === "estorno" || m.origem === "repasse");
+  /* Devolução de pedido pago num caixa que já fechou ("Estorno do pedido #N"): faz parte do cancelamento do pedido, sem cancelar aqui */
+  const devolucaoPedido = m.origem === "estorno" && !!m.detalhes?.devolucao;
+  const podeMexer = !cancelado && !devolucaoPedido && (m.origem === "manual" || m.origem === "estorno" || m.origem === "repasse");
   const camada = janelaFin(`${m.direcao === "entrada" ? "Entrada" : "Saída"} de ${moedaC(m.valor)}`, `
     <div class="fin-detalhe">
       ${cancelado ? `<div class="aviso aviso--erro">${icone("info", "ic--sm")}<span>Cancelado por ${finEsc(m.cancelado.por)} em ${horaFin(m.cancelado.em)}. Motivo: ${finEsc(m.cancelado.motivo)}. Não é considerado no saldo nem nos totais.</span></div>` : ""}
@@ -645,6 +647,7 @@ async function janelaDetalheMov(id) {
     ${secaoComprovantes(m, cancelado)}
     <div class="pilha" style="gap:6px"><span class="pequeno forte">Histórico</span><ul class="fin-historico">${historico}</ul></div>
     ${!podeMexer && !cancelado && motivoSistema ? `<p class="pequeno fraco">${motivoSistema}</p>` : ""}
+    ${devolucaoPedido && !cancelado ? `<p class="pequeno fraco">Esta devolução faz parte do cancelamento do pedido #${finEsc(m.pedido ?? m.detalhes?.pedido ?? "")} e não pode ser cancelada aqui.</p>` : ""}
     ${podeMexer ? `
       <details class="fin-acao" ${m.origem === "manual" ? "" : "hidden"}>
         <summary>${icone("editar", "ic--sm")} Editar descrição ou categoria</summary>

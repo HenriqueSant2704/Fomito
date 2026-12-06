@@ -519,7 +519,7 @@ function acaoDoPedido(p) {
 }
 
 /* " · desconto de R$ 5,00" no cartão do pedido concluído (item 20) */
-const seloAjuste = (p) => (p.ajusteValor ? ` · <b class="${p.ajusteValor.diferenca < 0 ? "texto-desconto" : "texto-amais"}">${Fomito.ajusteValor.rotuloMeio(p.ajusteValor.diferenca)}</b>` : "");
+const seloAjuste = (p) => (p.ajusteValor?.diferenca ? ` · <b class="${p.ajusteValor.diferenca < 0 ? "texto-desconto" : "texto-amais"}">${Fomito.ajusteValor.rotuloMeio(p.ajusteValor.diferenca)}</b>` : "");
 
 /* Quem está com o pedido depois de pronto */
 function situacaoEntrega(p) {

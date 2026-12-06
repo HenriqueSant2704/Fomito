@@ -30,6 +30,9 @@ const RESUMO = `
     COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada' AND m.origem = 'venda' AND m.forma = 'credito'), 0) AS credito,
     COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada' AND m.origem = 'venda' AND m.forma = 'debito'), 0) AS debito,
     COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada' AND m.origem = 'venda' AND m.forma = 'pix'), 0) AS pix,
+    COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'saida' AND m.origem = 'estorno' AND m.forma = 'credito'), 0) AS dev_credito,
+    COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'saida' AND m.origem = 'estorno' AND m.forma = 'debito'), 0) AS dev_debito,
+    COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'saida' AND m.origem = 'estorno' AND m.forma = 'pix'), 0) AS dev_pix,
     COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada' AND m.origem = 'venda'), 0) AS vendido,
     count(DISTINCT COALESCE(m.detalhes->>'ref', m.id::text)) FILTER (WHERE m.origem = 'venda') AS vendas,
     count(m.id) FILTER (WHERE m.origem NOT IN ('ajuste_abertura', 'ajuste_fechamento', 'ajuste_diferenca')) AS qtd,
@@ -51,7 +54,12 @@ function daLinha(x, travados) {
     fechadaEm: x.fechada_em ? new Date(x.fechada_em).getTime() : null, fechadaPor: x.fechada_por,
     abriuCom: Number(ab.contado ?? 0), diferencaAbertura: Number(ab.diferenca ?? 0), motivoAbertura: ab.motivo || '',
     entrou: Number(x.entrou), saiu: Number(x.saiu) - depois, qtd: Number(x.qtd),
-    credito: Number(x.credito || 0), debito: Number(x.debito || 0), pix: Number(x.pix || 0), vendido: Number(x.vendido || 0), vendas: Number(x.vendas || 0),
+    /* Cartão e Pix LÍQUIDOS (vendas − devoluções "Estorno do pedido #N"), como o fechamento conferiu (sessoes.totais);
+       as devoluções vêm à parte, para a linha "Devoluções" (terceira revisão da junção) */
+    credito: Number(x.credito || 0) - Number(x.dev_credito || 0), debito: Number(x.debito || 0) - Number(x.dev_debito || 0), pix: Number(x.pix || 0) - Number(x.dev_pix || 0),
+    ...(Number(x.dev_credito || 0) + Number(x.dev_debito || 0) + Number(x.dev_pix || 0) > 0
+      ? { devolucoes: { credito: Number(x.dev_credito || 0), debito: Number(x.dev_debito || 0), pix: Number(x.dev_pix || 0) } } : {}),
+    vendido: Number(x.vendido || 0), vendas: Number(x.vendas || 0),
     cartao: d.cartao || null, levouPara: d.levouParaNome || null, outrosPara: d.outrosParaNome || null, outros: d.outros || null, troco: d.troco || null,
     esperado: x.esperado == null ? null : Number(x.esperado), contado: x.contado == null ? null : Number(x.contado),
     diferenca: x.diferenca == null ? null : Number(x.diferenca), motivo: d.motivo || '',

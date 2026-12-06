@@ -484,7 +484,8 @@ function paginaDia() {
   const maqEsperado = cartao ? cartao.esperado.credito + cartao.esperado.debito : r.cartoesEsperado.credito + r.cartoesEsperado.debito;
   const maqContado = cartao ? cartao.contado.credito + cartao.contado.debito : null;
   /* Cartão dos caixas novos: o que entrou × o extrato que cada caixa conferiu */
-  const cartaoNovo = sessoesDia.reduce((t, s) => t + (s.credito || 0) + (s.debito || 0), 0) / 100;
+  const cartaoNovo = sessoesDia.reduce((t, s) => t + (s.credito || 0) + (s.debito || 0), 0) / 100; // líquido: já sem as devoluções
+  const devCartaoDia = sessoesDia.reduce((t, s) => t + (s.devolucoes?.credito || 0) + (s.devolucoes?.debito || 0), 0) / 100;
   const extratoNovo = sessoesDia.filter((s) => s.cartao).reduce((t, s) => t + s.cartao.contado.credito + s.cartao.contado.debito, 0);
   const okDinheiro = novos ? sessoesDia.every((s) => !s.diferenca) : bateu(f.contado, esperado);
   const okMaq = novos ? sessoesDia.every((s) => !s.cartao || bateu(s.cartao.contado.credito + s.cartao.contado.debito, s.cartao.esperado.credito + s.cartao.esperado.debito)) : !cartao || bateu(maqContado, maqEsperado);
@@ -532,7 +533,7 @@ function paginaDia() {
     <div class="kpis kpis--caixa">
       <div class="card kpi"><div class="kpi__rotulo">Total de vendas${icone("moeda")}</div><div class="kpi__valor">${moeda(r.vendas)}</div><span class="variacao">todas as formas · ${r.qtdVendas} pagamentos · ticket ${moeda(ticket)}</span>${r.ajustes.descontos ? `<span class="variacao kpi__desconto">já com ${moeda(r.ajustes.descontos)} de desconto</span>` : ""}${r.rapidas.qtd ? `<span class="variacao kpi__rapidas">+ vendas rápidas ${moeda(r.rapidas.total)} à parte</span>` : ""}</div>
       <div class="card kpi kpi--destaque"><div class="kpi__rotulo">Dinheiro nos caixas${icone("dinheiro")}</div><div class="kpi__valor">${moeda(f.contado)}</div><span class="variacao">contado em ${sessoesDia.length} ${sessoesDia.length === 1 ? "caixa" : "caixas"} · esperado ${moeda(esperado)}</span></div>
-      <div class="card kpi kpi--destaque"><div class="kpi__rotulo">Cartão${icone("cartao")}</div><div class="kpi__valor">${moeda(cartaoNovo)}</div><span class="variacao">${cartaoNovo ? `extrato conferido ${moeda(extratoNovo)}` : "nenhum cartão"}</span></div>
+      <div class="card kpi kpi--destaque"><div class="kpi__rotulo">Cartão${icone("cartao")}</div><div class="kpi__valor">${moeda(cartaoNovo)}</div><span class="variacao">${cartaoNovo || devCartaoDia ? `extrato conferido ${moeda(extratoNovo)}` : "nenhum cartão"}</span>${devCartaoDia ? `<span class="variacao">já descontadas ${moeda(devCartaoDia)} de devoluções</span>` : ""}</div>
       <div class="card kpi"><div class="kpi__rotulo">Pix${icone("pix")}</div><div class="kpi__valor">${moeda(pix)}</div><span class="variacao">creditado na conta · apenas registro</span></div>
     </div>` : `
     <div class="kpis kpis--caixa">
@@ -1172,7 +1173,9 @@ function janelaFechar(id = null) {
   const s = k.sessao;
   const esperado = dinheiroDe(k);
   const esp = { credito: (s.credito || 0) / 100, debito: (s.debito || 0) / 100 };
-  const temCartao = esp.credito + esp.debito > 0;
+  /* Com devolução em cartão no dia (terceira revisão), o bloco aparece mesmo com o esperado zero ou negativo: a pessoa
+     confere o extrato e, se não bater, informa o motivo que o servidor pede */
+  const temCartao = esp.credito + esp.debito > 0 || !!(s.devolucoes?.credito || s.devolucoes?.debito);
   const temOutros = (k.saldos?.cartao || 0) + (k.saldos?.pix || 0) > 0;
   const destinos = caixas.filter((x) => x.id !== k.id && caixaDisponivel(x));
   const sempre = caixas.filter((x) => x.id !== k.id && !x.controlaSessao);
@@ -1195,7 +1198,7 @@ function janelaFechar(id = null) {
       <div id="diferencaCaixa">${blocoResultado(null, 0, "Conte o dinheiro e informe o valor.")}</div>
     </div>
     ${temCartao ? blocoMaquininha(esp, "caixa", "Cartão (extrato da maquininha)") : `<p class="pequeno fraco">${icone("cartao", "ic--sm")} Nenhum pagamento em cartão neste caixa desde a abertura.</p>`}
-    ${s.pix ? `<p class="pequeno fraco">${icone("pix", "ic--sm")} Pix ${reaisC(s.pix)}: apenas registro (creditado diretamente na conta).</p>` : ""}
+    ${s.pix || s.devolucoes?.pix ? `<p class="pequeno fraco">${icone("pix", "ic--sm")} Pix ${reaisC(s.pix)}: apenas registro (creditado diretamente na conta${s.devolucoes?.pix ? ", já sem as devoluções" : ""}).</p>` : ""}
     ${s.devolucoes ? `<p class="pequeno fraco">${icone("info", "ic--sm")} Devoluções de pedidos pagos em outro dia (“Estorno do pedido”): ${[["credito", "crédito"], ["debito", "débito"], ["pix", "Pix"]].filter(([f]) => s.devolucoes[f]).map(([f, n]) => `${n} ${reaisC(s.devolucoes[f])}`).join(" · ")}. Já descontadas do cartão e do Pix acima.</p>` : ""}
     ${temOutros && sempre.length ? `
     <div class="campo"><label for="outrosPara">Destino do cartão e do Pix (${reaisC((k.saldos?.cartao || 0) + (k.saldos?.pix || 0))})</label>

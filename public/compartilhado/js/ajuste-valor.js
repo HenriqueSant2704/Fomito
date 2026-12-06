@@ -108,7 +108,7 @@
 
   /** Linha para os detalhes (pedido, entrega, mesa): valor do pedido, cobrado e o motivo */
   function detalhe(av, { compacto = false } = {}) {
-    if (!av) return "";
+    if (!av || !av.diferenca) return ""; // diferença zero (pagou o valor do pedido): nada a mostrar
     const d = av.diferenca;
     return `<div class="ajuste-registro ${d < 0 ? "ajuste-registro--desconto" : "ajuste-registro--amais"}">
       ${icone("editar", "ic--sm")}

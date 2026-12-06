@@ -881,7 +881,7 @@ Atualize a página (F5). Para testar as larguras no computador: F12 › ícone d
 
 ---
 
-## Junção com a produção (main d29f3b4, mudanças do Miguel de 02/12) ✅ (local, branch `qualidade`; duas revisões independentes feitas e corrigidas; 227/227 com banco em 05/12; aguardando a conferência no navegador)
+## Junção com a produção (main d29f3b4, mudanças do Miguel de 02/12) ✅ (local, branch `qualidade`; três revisões independentes feitas e corrigidas; 237/237 com banco em 05/12; aguardando a conferência no navegador)
 
 A `main` (produção, commit `d29f3b4`) recebeu 15 commits do Miguel em 02/12 que não estavam na `qualidade`. Eles foram juntados na branch `junta-main` (criada da `qualidade` em `df14c6d`) com `git merge origin/main`. Regra seguida: **manter as duas intenções inteiras** (as funcionalidades do Miguel e as correções, os textos e a contabilidade nova da Qualidade), sem escolher um lado inteiro sem entender o outro.
 
@@ -961,7 +961,7 @@ A `main` (produção, commit `d29f3b4`) recebeu 15 commits do Miguel em 02/12 qu
 - `npm test` (sem banco): **39 testes, 13 passaram, 0 falharam, 26 pulados** (precisam do `fomito_teste`).
 - Checagem rápida sem banco: o servidor monta "2x Ovo + Bacon" com o preço certo, recusa produto esgotado e o aceita ao editar; o pagamento antecipado não vai para a bolsa do motoboy; o estornado não conta nas vendas.
 - **Testes do Miguel ajustados** ao comportamento juntado: `pago-antes.test.js` passou a usar `pagarPedido`, os pagamentos do caixa novo (`pagamentosAbertos`), o `de` no avanço do pedido e o administrador no "outro valor" (o atendente recebe 403). Confere também `pagamentoMov`, os dois nomes do "pago antes", `antecipado` no caixa novo, o lanche e a taxa lançados uma vez só e o estorno sem nada ativo no caixa novo. `editar-pedido.test.js` ganhou: pedido pago pelo botão "Pagamento" não edita; desconto em % acompanha o novo total; desconto em R$ maior que o novo total é recusado.
-- ✅ **Suíte completa com banco rodada:** **204 de 204** em 05/12, logo depois da junção (`node --env-file=.env --test --test-concurrency=1 test/*.test.js`, banco `fomito_teste`), incluindo `pago-antes`, `editar-pedido`, `pedido-dinheiro` e `fase-c-equivalencia`. Depois das correções da primeira revisão independente: **218 de 218**; da segunda: **227 de 227**.
+- ✅ **Suíte completa com banco rodada:** **204 de 204** em 05/12, logo depois da junção (`node --env-file=.env --test --test-concurrency=1 test/*.test.js`, banco `fomito_teste`), incluindo `pago-antes`, `editar-pedido`, `pedido-dinheiro` e `fase-c-equivalencia`. Depois das correções da primeira revisão independente: **218 de 218**; da segunda: **227 de 227**; da terceira: **237 de 237**.
 
 ### Riscos e pontos para o dono decidir
 
@@ -1032,6 +1032,41 @@ O revisor conferiu as correções acima. Aprovou tudo, menos dois defeitos compr
 
 **Suíte completa: 227 de 227**; `node --check` sem erro nos JS alterados.
 
+### Terceira revisão independente da junção ✅ (05/12, 237 de 237)
+
+O revisor conferiu o commit `5f722f0` e aprovou o núcleo: não há devolução em dobro (nem com duas abas ao mesmo tempo), o valor está certo e a validação do caixa não se fura. Achou pontos de borda; o que foi feito:
+
+1. **(média) Falta de cartão falsa no Histórico de fechamentos.** A consulta do histórico (`RESUMO` em `src/caixa/revisao.js`) somava o cartão e o Pix brutos, mas o fechamento grava os líquidos: uma venda de R$ 35,98 no crédito com devolução de R$ 20,99 aparecia como "extrato R$ 14,99 (falta R$ 20,99)". **Corrigido:** o resumo desconta as saídas de origem estorno por forma, como `sessoes.totais`, e devolve `devolucoes` à parte. O Histórico de fechamentos mostra a linha "Devoluções de pedidos pagos em outro dia" e o cartão de "Caixas do dia" diz "já descontadas R$ … de devoluções".
+2. **(média) `pagoDoPedido` sem adivinhar.**
+   - Com `pagamentoMov`, só os lançamentos daquele pagamento; se existem e nenhum está ativo: **409 "O pagamento deste pedido já foi estornado."**;
+   - no JSON dos turnos antigos, com `pagamentoMov` só o item desse id;
+   - não usa mais o valor a cobrar do pedido como último recurso: sem achar o pagamento com segurança, **409 "Não foi possível localizar o pagamento deste pedido no caixa. Peça ao administrador para conferir em Movimentações."**;
+   - os pedidos de produção que só têm `pagoAntes` continuam funcionando pelos lançamentos do pedido ou pelo JSON (R7).
+3. **(baixa) `corrigirMovimento`.** O `ajusteValor` é montado do zero (nada do anterior é espalhado). Valor corrigido igual ao valor a cobrar: vale o desconto ou acréscimo do pedido (`ajusteDoPedido`) ou nenhum. Diferença zero não vira ajuste, exceto quando o pedido tinha desconto e se cobrou o total: aí fica um registro com diferença zero, para o valor pago aparecer certo. As telas não mostram ajuste com diferença zero (`Fomito.ajusteValor.detalhe`, selo do cartão e motoboy). O ajuste anterior vai para `ajusteValorHistorico`, com o motivo e o autor.
+4. **(baixa) Caixa escolhido inválido** (texto, zero ou negativo): **400 "Caixa inválido."**
+5. **(baixa) Pedido sem `pagamentoMov` pago no turno marcado aberto:** `pagamentoNoTurnoAberto` procura a venda ativa do pedido marcada como antecipada neste turno e estorna o próprio lançamento, em vez de lançar uma devolução (R8).
+6. **A saída de devolução não se cancela em Movimentações:** o servidor responde "Esta devolução faz parte do cancelamento do pedido #N e não pode ser cancelada aqui." e o detalhe do lançamento esconde o botão e mostra essa frase.
+7. **Fechamento com esperado zero ou negativo:** com devolução em cartão ou Pix no dia, a janela de fechar mostra o bloco da maquininha (e a linha do Pix) mesmo com o esperado zero ou negativo, junto da linha "Devoluções", para conferir e, se for o caso, informar o motivo.
+8. **Dados internos.**
+   - App do cliente: do `ajusteValor` vão só `total`, `cobrado` e `diferenca`; do desconto do pedido, só o tipo e o valor; os históricos não vão.
+   - Motoboy: o estorno vai sem o caixa, o nome do caixa e o lançamento.
+   - Atendente: o mesmo, quando o caixa da devolução não é liberado para ele. O detalhe do pedido, sem o nome do caixa, diz "registrada como saída no caixa".
+9. **Padrão trocado no "Devolver de":** quando o caixa preferido não tem saldo, a janela explica: "A sua gaveta não tem R$ X em dinheiro; foi sugerido o caixa Y." (no Pix e no cartão, "O caixa A não tem …").
+
+**Testes:** `test/devolucao-bordas.test.js`, a partir dos testes R1–R8 do revisor:
+- duas abas cancelando ao mesmo tempo;
+- pagamento já estornado → 409;
+- pagamento não localizado → 409;
+- correções de forma, valor e caixa;
+- Histórico de fechamentos sem falta falsa;
+- ajuste de valor do zero com histórico;
+- validações do caixa escolhido (desativado, não guarda a forma, inexistente, texto, negativo, atendente);
+- pedido de produção num turno fechado e no turno aberto;
+- devolução que não se cancela em Movimentações;
+- padrão trocado explicado.
+
+**Suíte completa: 237 de 237**; `node --check` sem erro nos JS alterados.
+
 ### Roteiro de conferência no navegador
 
 Atualize a página (F5) e abra um dia novo (turno com a contabilidade nova): abra a gaveta e tenha uma conta Pix ou maquininha.
@@ -1055,3 +1090,11 @@ Atualize a página (F5) e abra um dia novo (turno com a contabilidade nova): abr
 15. **Valor corrigido:** corrija no caixa o valor de um pagamento antecipado (ex.: R$ 20,99 → R$ 15,99): o cartão e o detalhe passam a mostrar R$ 15,99; no dia seguinte, a devolução sai em R$ 15,99.
 16. **Fechar o caixa depois de uma devolução em cartão ou Pix:** a janela mostra a linha "Devoluções de pedidos pagos em outro dia" e o esperado do cartão já descontado; informe o extrato líquido: fecha sem diferença, e o "Destino do cartão e do Pix" leva o mesmo valor.
 14. **Editar pedido com desconto em %:** depois de salvar, o desconto do cartão acompanha o novo total. (O histórico do desconto, com a linha "Pedido editado", fica gravado no pedido; nenhuma tela o mostra hoje. Ele é conferido pelo teste.)
+
+**Depois da terceira revisão:**
+
+17. **Histórico de fechamentos:** no dia em que houve devolução em cartão, a linha do caixa mostra o cartão já líquido, "extrato … (sem diferença)" e a linha "Devoluções de pedidos pagos em outro dia"; o cartão de "Caixas do dia" diz "já descontadas R$ … de devoluções". Não aparece "falta".
+18. **"Devolver de" com a gaveta vazia:** num pedido pago em dinheiro de outro dia, com a sua gaveta sem o valor, a janela vem com o Cofre (ou outro caixa com saldo) marcado e a frase "A sua gaveta não tem R$ … em dinheiro; foi sugerido o caixa …".
+19. **Movimentações › a saída "Estorno do pedido #N":** abra o lançamento: não há botão de cancelar, e aparece "Esta devolução faz parte do cancelamento do pedido #N e não pode ser cancelada aqui.".
+20. **Fechar um caixa só com devolução em cartão, sem venda em cartão:** o bloco da maquininha aparece com o esperado negativo e a linha "Devoluções"; se o extrato não bater, informe o motivo.
+21. **Corrigir de volta ao total um pagamento com desconto:** o cartão do pedido não mostra "R$ 0,00 a mais"; o valor pago aparece como o total.

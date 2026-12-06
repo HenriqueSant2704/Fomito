@@ -230,6 +230,9 @@ async function editar(id, corpo, usuario) {
  * Cancela um lançamento (com motivo). Repasse cancela os DOIS lados juntos, nunca um só.
  * Ajustes de abertura/fechamento e saldo inicial têm caminho próprio.
  */
+/** Saída "Estorno do pedido #N" lançada pelo cancelamento de um pedido pago num caixa que já fechou */
+const ehDevolucaoDePedido = (m) => m.origem === 'estorno' && !!m.detalhes?.devolucao;
+
 async function cancelar(id, corpo, usuario) {
   const por = usuario?.nome || 'Equipe';
   const motivo = texto(corpo?.motivo, 200);
@@ -241,6 +244,9 @@ async function cancelar(id, corpo, usuario) {
     if (m.origem === 'ajuste_abertura' || m.origem === 'ajuste_fechamento') falhar(409, 'Diferença de caixa se corrige em Histórico de fechamentos → Revisar fechamento.');
     if (m.origem === 'ajuste_diferenca') falhar(409, 'Ajuste da diferença se desfaz em Histórico de fechamentos, no fechamento daquele dia.');
     if (m.origem === 'venda') falhar(409, 'Venda se corrige pelo pagamento do pedido ou da mesa.');
+    /* Devolução de pedido pago num caixa que já fechou (chave pedido:N:devolucao): é parte do cancelamento do pedido.
+       Cancelar só a saída deixaria o pedido cancelado sem a devolução registrada (terceira revisão da junção). */
+    if (ehDevolucaoDePedido(m)) falhar(409, `Esta devolução faz parte do cancelamento do pedido #${m.pedido ?? m.detalhes?.pedido} e não pode ser cancelada aqui.`);
     await podeMexer(c, usuario, conta, m);
     /* Lançamento de uma sessão já fechada cuja diferença a abertura seguinte acertou: cancelar contaria duas vezes */
     if (m.sessao && m.sessao !== (await sessaoAberta(c, conta.id))) {

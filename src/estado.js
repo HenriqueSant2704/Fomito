@@ -12,10 +12,20 @@ const { pedidoDaLinha, comandaDaLinha, comandaDaEquipe, clienteParaTela } = requ
 const pedidoParaTela = (r) => { const { pagamentoConvenio: _, ...p } = pedidoDaLinha(r); return p; };
 /* App do cliente (segunda revisão da junção): do estorno vai só o que a tela dele pode usar (quando, quanto e a forma).
    Ficam no servidor o caixa, o nome do caixa, o lançamento e quem fez a devolução. */
+/* Terceira revisão: do desconto ou do "outro valor" vai só a conta (sem o motivo interno nem quem deu); os históricos ficam no servidor */
 const pedidoParaCliente = (r) => {
-  const p = pedidoParaTela(r);
+  const { ajusteValorHistorico: _h, ajustePedidoHistorico: _hp, ...p } = pedidoParaTela(r);
   if (p.estorno) p.estorno = { em: p.estorno.em, valor: p.estorno.valor, forma: p.estorno.forma, ...(p.estorno.devolucao ? { devolucao: true } : {}) };
+  if (p.ajusteValor) p.ajusteValor = { total: p.ajusteValor.total, cobrado: p.ajusteValor.cobrado, diferenca: p.ajusteValor.diferenca };
+  if (p.ajustePedido) p.ajustePedido = { tipo: p.ajustePedido.tipo, valor: p.ajustePedido.valor, ...(p.ajustePedido.percentual ? { percentual: p.ajustePedido.percentual } : {}) };
   return p;
+};
+/* Motoboy e atendente que não vê o caixa da devolução: sem o caixa, o nome do caixa e o lançamento do estorno.
+   caixasVistos: ids dos caixas que a pessoa vê (null = todos, o administrador). */
+const semCaixaDoEstorno = (p, caixasVistos) => {
+  if (!p.estorno?.caixa || (caixasVistos && caixasVistos.has(Number(p.estorno.caixa)))) return p;
+  const { caixa: _c, caixaNome: _n, movimento: _m, ...estorno } = p.estorno;
+  return { ...p, estorno };
 };
 const { inicioDoDia, dispositivoDe, arred, separarNumero } = require('./util');
 const turno = require('./turno');
@@ -313,7 +323,7 @@ async function estado(req, res) {
 
   if (u.perfil === 'motoboy') {
     const { rows } = await db.query(`SELECT * FROM pedidos WHERE modo = 'entrega' AND ${ENTREGAS_DO_DIA} ORDER BY criado_em DESC LIMIT 300`, [await comecoDoTurno()]);
-    r.pedidos = rows.map(pedidoParaTela);
+    r.pedidos = rows.map(pedidoParaTela).map((p) => semCaixaDoEstorno(p, new Set())); // motoboy: nenhum caixa da loja
     r.caixa = await caixaResumido(u.nome);
     return res.json(r);
   }
@@ -323,7 +333,9 @@ async function estado(req, res) {
      O mais recente primeiro pela hora em que foi ENCERRADO, para nenhum concluído ficar de fora do limite. */
   const desde = await comecoDoTurno();
   const { rows: pedidos } = await db.query(`SELECT * FROM pedidos WHERE ${PEDIDOS_DO_DIA} ORDER BY GREATEST(criado_em, ${ENCERRADO_EM}) DESC LIMIT 400`, [desde]);
-  r.pedidos = pedidos.map(pedidoParaTela);
+  /* Atendente: só os caixas liberados para ele aparecem no estorno do pedido (terceira revisão) */
+  const vistos = u.perfil === 'admin' ? null : new Set((await db.query('SELECT id FROM caixa_contas WHERE atendente')).rows.map((k) => Number(k.id)));
+  r.pedidos = pedidos.map(pedidoParaTela).map((p) => (vistos ? semCaixaDoEstorno(p, vistos) : p));
   r.comandas = await comandasDoDia(u, desde);
   const { rows: aberto } = await db.query('SELECT id, dados FROM caixas WHERE aberto');
   /* Fase C: os 30 fechamentos completos não vão mais a cada 3 s (P5): nenhuma tela os usa.

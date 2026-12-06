@@ -120,7 +120,8 @@ function linhaSessaoFech(s) {
         ${num("Saldo esperado", moedaFech(s.esperado))}
         ${num("Contado", moedaFech(s.contado), "forte")}
       </div>
-      ${cartao || s.pix ? `<span class="pequeno suave">${icone("cartao", "ic--sm")} Cartão ${moedaFech(cartao)}${ex != null && cartao ? ` · extrato ${moedaFech(ex)} ${ex === cartao ? "(sem diferença)" : `(${textoDif(ex - cartao)})`}` : ""} · ${icone("pix", "ic--sm")} Pix ${moedaFech(s.pix)}${s.outrosPara ? ` · repassados para ${escFech(s.outrosPara)}` : ""}</span>` : ""}
+      ${cartao || s.pix || s.devolucoes ? `<span class="pequeno suave">${icone("cartao", "ic--sm")} Cartão ${moedaFech(cartao)}${ex != null && (cartao || s.devolucoes) ? ` · extrato ${moedaFech(ex)} ${ex === cartao ? "(sem diferença)" : `(${textoDif(ex - cartao)})`}` : ""} · ${icone("pix", "ic--sm")} Pix ${moedaFech(s.pix)}${s.outrosPara ? ` · repassados para ${escFech(s.outrosPara)}` : ""}</span>` : ""}
+      ${s.devolucoes ? `<span class="pequeno fraco">Devoluções de pedidos pagos em outro dia: ${[["credito", "crédito"], ["debito", "débito"], ["pix", "Pix"]].filter(([f]) => s.devolucoes[f]).map(([f, n]) => `${n} ${moedaFech(s.devolucoes[f])}`).join(" · ")} (já descontadas do cartão e do Pix acima).</span>` : ""}
       ${s.troco?.valor ? `<span class="pequeno fraco">Troco na abertura: ${moedaFech(s.troco.valor)} recebido de ${escFech(s.troco.deNome || "outro caixa")}</span>` : ""}
       ${s.motivo ? `<span class="pequeno suave">${icone("info", "ic--sm")} Motivo no fechamento: “${escFech(s.motivo)}”</span>` : ""}
       ${depois ? `<span class="pequeno fraco">${depois}</span>` : ""}
