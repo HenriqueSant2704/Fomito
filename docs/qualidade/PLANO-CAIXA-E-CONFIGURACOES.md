@@ -218,3 +218,18 @@ Cada etapa é um lote próprio: testes automáticos, revisão independente quand
 | Desconto numa conta com serviço (Etapa 5) | O desconto é **rateado entre consumo e serviço na mesma proporção** (o serviço do garçom diminui junto) |
 
 Planos técnicos: `ETAPA4-PLANO-TECNICO.md` e `ETAPA5-PLANO-TECNICO.md` (este substitui o `FASE-B1-PLANO-TECNICO.md`).
+
+## 15. Organização do cardápio do Grupo 3 Irmãos (06/12/2026)
+
+Proposta em `PROPOSTA-CATEGORIAS-CARDAPIO.md` (15 → 8 categorias). **Aprovada pelo dono com dois ajustes:** Porções da Casa e Porções numa categoria só; Bebidas e Cervejas numa categoria só. Resultado: **6 categorias, 80 itens, nenhum removido**:
+
+| Ordem | Categoria | Itens | Junta |
+|---|---|---:|---|
+| 1 | Lanches | 14 | Promoções, Lanches na Chapa, Lanches na Brasa, Churrascos |
+| 2 | Jantinha | 2 | (sem mudança; os adicionais de espeto só existem nela) |
+| 3 | Espetos | 13 | (sem mudança; é a lista da escolha "Escolha seu espeto") |
+| 4 | Porções | 20 | Porções da Casa, Porções, Porções Especiais |
+| 5 | Bebidas | 30 | Refrigerantes e água, Sucos, Energéticos, Cervejas, Cervejas zero álcool |
+| 6 | Doces | 1 | (sem mudança) |
+
+Sucos saem prontos do balcão (não vão para a cozinha): Bebidas inteira fica marcada como "não vai para a cozinha" na Etapa 3. Atenção: o painel não reordena itens dentro da categoria; as porções da casa ficam na ordem em que forem movidas.

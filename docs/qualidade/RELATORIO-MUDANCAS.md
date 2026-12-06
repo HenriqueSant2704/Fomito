@@ -1469,3 +1469,54 @@ A revisão de segurança não achou nada grave. Ela comprovou um defeito (S1) e 
 2. Erre a senha atual 4 vezes, acerte uma vez (por exemplo, com a nova igual à atual) e erre de novo: a contagem recomeçou.
 3. Na janela, com o foco no último botão, Tab volta ao primeiro campo; Shift+Tab no primeiro vai ao último. O mesmo vale na confirmação de "Sair de todos os aparelhos".
 4. Ajuda e suporte: como garçom ou atendente, aparece só a versão; como administrador no Render, aparece a versão com o commit.
+
+## Menu lateral reorganizado e sem a marca Fomito ✅ (local, branch `qualidade`; 253/253 em 05/12; aguardando a conferência no navegador)
+
+**Pedido do dono (05/12/2026):** organizar o menu lateral com as mudanças recentes e remover a marca do Fomito do menu.
+
+**Antes → depois**
+
+| Antes | Depois |
+|---|---|
+| Logo da loja + selo "Fomito · Plano Pro" | Só o logo da loja (`#logo`) |
+| **Operação:** Visão geral, Pedidos, Comandas, grupo **Caixa** que abre e fecha (Frente de caixa · Caixas · Movimentações) | **Visão geral** (primeiro item, sem título) |
+| | **Atendimento:** Pedidos, Comandas, Frente de caixa |
+| | **Caixa:** Caixas, Movimentações |
+| **Gestão:** Relatórios, Cardápio, Estoque, Clientes, Avaliações, Convênios, Equipe, Configurações | **Gestão:** Relatórios, Clientes, Convênios, Avaliações |
+| | **Cadastros:** Cardápio, Estoque (só com o estoque ligado), Equipe |
+| Rodapé: Ver cardápio do cliente, Sair | Rodapé: **Configurações**, Ver cardápio do cliente, Sair |
+
+**Motivo de cada grupo**
+- **Visão geral no topo, sem título:** é a página inicial do administrador. O atendente não a vê, e para ele o primeiro item passa a ser Pedidos, que é a página inicial dele. Assim, para os dois perfis, o primeiro item do menu é a página em que o painel abre.
+- **Atendimento:** o que se usa o dia todo para atender o cliente: Pedidos (com o selo de novos), Comandas (mesas) e Frente de caixa (a venda no balcão, Etapa 3). A Frente de caixa ficou só aqui, sem repetir no grupo Caixa: é uma tela de atender, não de conferir dinheiro, e um item duplicado deixaria dois lugares marcados para a mesma página.
+- **Caixa:** abrir, fechar e conferir o dinheiro: Caixas (de onde se chega ao Histórico de fechamentos) e Movimentações. Com dois itens só, o grupo que abria e fechava deixou de fazer sentido: agora cada página está a um toque, sem abrir nada antes.
+- **Gestão:** acompanhar a loja: Relatórios (só o administrador), Clientes, Convênios e Avaliações.
+- **Cadastros:** o que se cadastra uma vez e se ajusta de vez em quando: Cardápio, Estoque (continua só com o estoque ligado, com o ponto de reposição) e Equipe (que ganhará a aba Perfis na Etapa 4).
+- **Configurações no rodapé:** é usada poucas vezes (hoje com a aba Caixa; Entrega e Formas de pagamento virão) e o administrador também a encontra no menu do avatar. No rodapé fica junto do que é da loja e da conta (Ver cardápio do cliente, Sair) e não disputa espaço com o trabalho do dia.
+
+**O que mudou no código**
+- `public/painel/index.html:24-57`: saiu o bloco `.menu__loja` (símbolo e nome "Fomito" + "Plano Pro"); o menu ganhou os títulos Atendimento, Caixa, Gestão e Cadastros; Frente de caixa, Caixas e Movimentações viraram itens comuns (`.menu__item`, com ícones `loja`, `dinheiro` e `moeda`); Configurações foi para o rodapé (`#menuRodape`). Todos os `data-secao` e ids continuam os mesmos (`badgeNovos`, `pontoEstoque`, `btnSair`, `logo`, `menu`).
+- `public/painel/painel.js:80-83`: comentário dos grupos atualizado. O mecanismo do grupo que abre e fecha (`mostrarGrupo`, `tocarGrupo`, `grupoDaSecao`) continua pronto, sem grupo em uso hoje. `MENU_PAI` (`painel.js:86`) não mudou: Histórico de fechamentos continua marcando Caixas, e Configurações › Caixa continua marcando Configurações (agora no rodapé).
+- `public/painel/painel.js:130-136`: o clique vale também no rodapé (Configurações).
+- `public/painel/painel.js:2272-2277`: título de grupo sem nenhum item visível some (proteção para perfis futuros; hoje, para o atendente, todos os títulos têm itens).
+- `public/painel/painel.js:2122`: comentário corrigido (a função preenche a barra do celular com a marca da loja, não a do Fomito).
+- `public/painel/painel.css`: saíram as regras `.menu__loja`, `.menu__loja-avatar`, `.menu__fomito` e `.menu__fomito-nome` (e as duas menções em `@media`, `painel.css:431` e `:660`); entrou `painel.css:45` (item do rodapé fica branco ao passar o mouse e quando é a página aberta); dois comentários atualizados (`:12` e `:35`).
+
+**O que não mudou:** perfis e `podeVer` (o atendente vê exatamente as mesmas páginas: Pedidos, Comandas, Frente de caixa, Caixas, Movimentações, Clientes, Convênios, Avaliações, Estoque com o estoque ligado e Equipe); página inicial (admin: Visão geral; atendente: Pedidos); selo de novos pedidos; ponto do estoque; menu do avatar; barra do celular com o símbolo e o nome da loja.
+
+**Onde mais a marca Fomito aparece (não mexido, só para registro):**
+- título da aba de cada tela antes de carregar a loja (`<title>Fomito · …` em `painel`, `cliente`, `garcom`, `motoboy`, `portal`); o `config.js:133` troca pelo nome do restaurante;
+- tela de carregamento: rodapé "Pedidos com Fomito" (`public/compartilhado/js/api.js:272`) e marca padrão "Fomito" enquanto a loja não carregou (`api.js:218`, `config.js:23`);
+- notinha impressa: linha "Pedidos com Fomito" no fim, que o restaurante pode desligar (`public/compartilhado/js/alertas.js:94`, opção `mostrar.fomito`);
+- ícone das notificações do navegador (`alertas.js:310`, `img/simbolo.svg`).
+
+**Verificação**
+- `node --check public/painel/painel.js` sem erro;
+- suíte completa: **253 de 253**.
+
+**Roteiro de conferência**
+1. **Como administrador (computador):** o menu abre com o logo da loja e sem o selo "Fomito · Plano Pro". A ordem é: Visão geral; Atendimento (Pedidos, Comandas, Frente de caixa); Caixa (Caixas, Movimentações); Gestão (Relatórios, Clientes, Convênios, Avaliações); Cadastros (Cardápio, Estoque, Equipe); no rodapé, Configurações, Ver cardápio do cliente e Sair. O painel abre em Visão geral, marcada.
+2. Toque em cada item: a página certa abre e só ela fica marcada. Em Caixas, abra o Histórico de fechamentos: Caixas continua marcado. Em Configurações, abra a aba Caixa: Configurações (no rodapé) continua marcado.
+3. Com um pedido novo, o número aparece ao lado de Pedidos. Com o estoque ligado e um item abaixo do mínimo, o ponto aparece em Estoque; com o estoque desligado (Configurações), Estoque some do menu.
+4. **Como atendente:** sem Visão geral, Relatórios, Cardápio e Configurações. O painel abre em Pedidos, o primeiro item. Os títulos Atendimento, Caixa, Gestão e Cadastros aparecem, cada um com os itens do atendente.
+5. **No celular (ou janela estreita):** a barra do topo mostra o símbolo e o nome da loja e a página aberta. O ☰ abre a gaveta com o mesmo menu (títulos, itens e rodapé com Configurações), sem a marca Fomito. Tocar em um item, inclusive Configurações, abre a página e fecha a gaveta.
