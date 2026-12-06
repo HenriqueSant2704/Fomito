@@ -210,7 +210,7 @@ function renderComanda() {
               <span class="forte pequeno">${i + 1}º pedido · ${comandas.hora(r.hora)}</span>
               <span class="tag tag--${st.cor}">${st.nome}</span>
             </div>
-            <span class="quem-pediu pequeno">${icone(r.por === "qr" ? "grade" : "usuario", "ic--sm")}<span>${r.por === "qr" ? `Pedido de <b>${esc(r.nome || "cliente")}</b> pelo QR da mesa` : `Lançado pelo garçom${r.quem ? ` <b>${esc(r.quem)}</b>` : ""}`}</span></span>
+            <span class="quem-pediu pequeno">${icone(r.por === "qr" ? "grade" : "usuario", "ic--sm")}<span>${r.por === "qr" ? `Pedido de <b>${esc(r.nome || "cliente")}</b> pelo QR da mesa` : `Lançado ${r.por === "caixa" ? "pelo caixa" : "pelo garçom"}${r.quem ? ` <b>${esc(r.quem)}</b>` : ""}`}</span></span>
             ${r.itens.map((item, j) => {
               const p = Fomito.produto(item.id) || { nome: item.nome, fotos: [] };
               return `

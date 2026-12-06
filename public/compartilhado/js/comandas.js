@@ -130,7 +130,8 @@ window.Fomito = window.Fomito || {};
      pelo QR, o nome que a pessoa escreveu; pelo garçom, quem lançou. */
   const esc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
   /** "Miguel" (pelo QR) ou "Garçom Ana" */
-  const quemPediu = (r) => (r.por === "qr" ? (r.nome || "Cliente") : `Garçom${r.quem ? ` ${r.quem}` : ""}`);
+  /* Etapa 3: item acrescentado pela Frente de caixa (por: "caixa") aparece como "Caixa Ana" */
+  const quemPediu = (r) => (r.por === "qr" ? (r.nome || "Cliente") : `${r.por === "caixa" ? "Caixa" : "Garçom"}${r.quem ? ` ${r.quem}` : ""}`);
   /** "Miguel · QR da mesa" ou "Lançado por Ana" */
   const origem = (r) => (r.por === "qr" ? `${r.nome || "Cliente"} · QR da mesa` : (r.quem ? `Lançado por ${r.quem}` : "Garçom"));
   /** Quem fez pedido nesta comanda: o responsável primeiro, depois cada pessoa que pediu pelo QR */

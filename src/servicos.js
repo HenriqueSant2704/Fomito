@@ -805,15 +805,19 @@ async function pagarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, esper
 
 /** Painel: aceitar (preparo), marcar pronto e, no balcão, cliente retirou. */
 const STATUS_AVANCAR = ['novo', 'preparo', 'pronto'];
-async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, de, esperado } = {}, por = '', perfil = '', usuario = null) {
+/* pagamentos (Etapa 3): a retirada pronta paga na hora em várias formas ([{ forma, valor, recebido, caixa }]),
+   pela Frente de caixa (Contas para receber). Sem ele, uma forma só (forma, recebido), como antes. */
+async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, de, esperado, pagamentos: partes } = {}, por = '', perfil = '', usuario = null) {
   /* "de": o status que a tela mostrava. Sem ele, dois aparelhos tocando "Aceitar" juntos
      faziam o pedido pular de "novo" direto para "pronto" (o segundo toque avançava de novo). */
   if (!STATUS_AVANCAR.includes(de)) falhar(400, 'A tela está desatualizada. Atualize a página e tente novamente.');
+  const variasFormas = Array.isArray(partes) && partes.length > 0;
   const pedido = await db.tx(async (c) => {
     /* Balcão/retirada: quando o cliente retira, o pagamento entra no caixa (como a entrega e a mesa) */
     /* Sem caixa aberto, a loja não mexe no pedido. Para ACEITAR, o caixa tem que ser de hoje. */
     const caixa = await exigirCaixa(c); // trava o caixa antes do pedido, na mesma ordem da entrega
     let pagamento = null;
+    let conferidas = null; // várias formas
     let ajusteValor = null;
     const p = await alterarPedido(c, num, async (atual) => {
       if (atual.status !== de) falhar(409, `O pedido #${atual.num} já mudou em outro aparelho. A tela vai atualizar.`);
@@ -828,22 +832,37 @@ async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, de,
       if (atual.status === 'pronto' && atual.modo === 'local') {
         /* Já pago antes (botão "Pagamento" ou "Já foi pago"): o cliente só retira, nada é cobrado de novo */
         if (jaPago(atual)) {
-          if (trouxeCobranca({ forma, recebido })) falhar(409, JA_PAGO_NAO_COBRAR);
+          if (trouxeCobranca({ forma, recebido }) || variasFormas) falhar(409, JA_PAGO_NAO_COBRAR);
           return { status: 'concluido', entregueEm: Date.now(), retiradoPor: por, recebendo: undefined };
         }
         /* Etapa 3: aviso "em recebimento" de outra pessoa e o total que a tela mostrava (Contas para receber) */
         conferirRecebendo(atual, usuario || { nome: por }, `O pedido #${atual.num} está sendo recebido`);
         conferirEsperado(esperado, atual.pag === 'convenio' ? atual.total : aCobrar(atual));
+        if (variasFormas && atual.pag === 'convenio') falhar(400, 'Pedidos de convênio não são pagos na retirada.');
         /* Desconto ou valor a mais (item 20): não vale no convênio, que não cobra na hora */
         ajusteValor = atual.pag === 'convenio' ? null : (conferirAjuste(atual.total, ajuste, por, perfil) || ajusteDoPedido(atual)); // sem outro valor na hora, vale o desconto ou acréscimo do pedido
         const cobrar = ajusteValor ? ajusteValor.cobrado : atual.total;
+        /* Várias formas (Etapa 3): as partes somam o valor a cobrar, em centavos; os campos do pedido vêm depois de lançar */
+        if (variasFormas) {
+          conferidas = conferirPartes(partes, cobrar);
+          return { status: 'concluido', entregueEm: Date.now(), retiradoPor: por, ...(ajusteValor ? { ajusteValor } : {}), recebendo: undefined };
+        }
         pagamento = atual.pag === 'convenio' ? { forma: 'convenio', valor: atual.total } : conferirPagamento({ forma, valor: cobrar, recebido, caixa: noCaixa });
         return { status: 'concluido', entregueEm: Date.now(), pagoCom: pagamento.forma, recebido: pagamento.recebido ?? null, trocoDado: pagamento.troco ?? null, retiradoPor: por, ...(ajusteValor ? { ajusteValor } : {}), recebendo: undefined };
       }
       falhar(409, `O pedido #${atual.num} já mudou em outro aparelho. A tela vai atualizar.`);
     });
+    const refRetirada = `Retirada #${p.num} · ${String(p.cliente || '').replace(/^Balcão · /, '')}`;
     if (pagamento) {
-      await registrar(c, caixa, { tipo: 'balcao', pedido: p.num, ref: `Retirada #${p.num} · ${String(p.cliente || '').replace(/^Balcão · /, '')}`, ...pagamento, ...ajusteDoMovimento(ajusteValor), ...(pagamento.forma === 'convenio' ? { telefone: soDigitos(p.telefone), cliente: p.cliente } : {}), por });
+      await registrar(c, caixa, { tipo: 'balcao', pedido: p.num, ref: refRetirada, ...pagamento, ...ajusteDoMovimento(ajusteValor), ...(pagamento.forma === 'convenio' ? { telefone: soDigitos(p.telefone), cliente: p.cliente } : {}), por });
+    }
+    if (conferidas) {
+      /* Um pagamento por forma (o desconto ou acréscimo só no primeiro, como na mesa); o pedido guarda as partes */
+      const lancados = [];
+      for (const [i, x] of conferidas.entries()) lancados.push(await registrar(c, caixa, { tipo: 'balcao', pedido: p.num, ref: refRetirada, ...x, ...(i === 0 ? ajusteDoMovimento(ajusteValor) : {}), por }));
+      const mud = resumoDasPartes(lancados);
+      await c.query('UPDATE pedidos SET dados = dados || $2::jsonb WHERE num = $1', [p.num, mud]);
+      return { ...p, ...mud };
     }
     return p;
   });
@@ -1597,6 +1616,40 @@ async function liberarRecebimento({ mesa, pedido } = {}, usuario) {
   });
 }
 
+/**
+ * Acrescentar itens na conta da mesa pela Frente de caixa (decisão do dono, quarta rodada): POST /frente/acrescentar.
+ * Ex.: o cliente vai pagar e leva uma água. Só itens que NÃO vão para a cozinha, lançados como uma rodada já servida
+ * (por: 'caixa', quem lançou em "quem"), sem adicionais nem observação. A comanda precisa estar aberta.
+ * Estoque: com a baixa automática, os itens saem na hora (a rodada não passa pela cozinha).
+ * O total da mesa muda: quem estiver recebendo com o total antigo recebe "A conta mudou" (esperado).
+ */
+async function acrescentarNaConta(mesa, itensRecebidos, por) {
+  const { cardapio } = loja.obter();
+  const n = Number(mesa);
+  if (!Number.isInteger(n) || n < 1) falhar(400, 'Mesa inválida.');
+  if (!Array.isArray(itensRecebidos) || !itensRecebidos.length) falhar(400, 'Escolha pelo menos um item.');
+  for (const i of itensRecebidos) {
+    const p = cardapio.produtos.find((x) => x.id === Number(i?.id));
+    if (!p) continue; // montarItens dá a mensagem certa
+    if (vaiParaCozinha(p)) falhar(409, `${p.nome} vai para a cozinha. Lance pelo pedido para ir à cozinha.`);
+    if (opcoesEscolha(cardapio, p).length) falhar(409, `${p.nome} tem um item incluso para escolher. Lance pelo pedido.`);
+  }
+  const itens = montarItens(cardapio, itensRecebidos.map((i) => ({ id: i?.id, qtd: i?.qtd, tam: i?.tam })));
+  return db.tx(async (c) => {
+    await exigirCaixa(c, { doDia: true }); // como lançar na mesa: o caixa de hoje aberto
+    const linha = await comandaAberta(c, n);
+    if (!linha) falhar(404, `A ${mesaTexto(n)} não tem conta aberta.`);
+    const agora = Date.now();
+    const rodada = { hora: agora, por: 'caixa', quem: por, status: 'servido', servidoEm: agora, itens };
+    if (loja.baixaAutomatica()) await estoque.baixarRodada(c, cardapio, linha.mesa, rodada, por);
+    const d = linha.dados;
+    d.rodadas.push(rodada);
+    const total = arred(d.rodadas.reduce((s, r) => s + somaItens(r.itens), 0));
+    const { rows: [nova] } = await c.query('UPDATE comandas SET dados = $2, total = $3 WHERE id = $1 RETURNING *', [linha.id, d, total]);
+    return comandaDaEquipe(nova);
+  });
+}
+
 /** A venda da frente já gravada com esta chave (reenvio), ou null */
 async function vendaPelaChave(c, chave) {
   const { rows: [linha] } = await c.query("SELECT * FROM pedidos WHERE dados->>'frenteChave' = $1", [chave]);
@@ -2282,7 +2335,7 @@ module.exports = {
   definirConvenio, listarConvenios, extratoConvenio, receberConvenio, enviarExtratoConvenio, estornarConvenio, enviarComprovanteConvenio, textoComprovanteConvenio,
   mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe,
   abrirCaixas, fecharUmCaixa, juntarCaixa, vendaRapida, desfazerVendaRapida, corrigirMovimento, redividirComanda,
-  venderNaFrente, desfazerVendaFrente, reservarRecebimento, liberarRecebimento,
+  venderNaFrente, desfazerVendaFrente, reservarRecebimento, liberarRecebimento, acrescentarNaConta,
   criarPedido, editarPedido, avancarPedido, ajustarPedido, pagarPedido, aCobrar, cancelarPedido, opcoesDevolucao, sairParaEntrega, concluirEntrega,
   lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
   buscarCliente, salvarCliente, removerEnderecoCliente, criarClientePelaLoja, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, definirSenhaComCodigo,

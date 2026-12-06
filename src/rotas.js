@@ -422,6 +422,8 @@ r.post('/frente/desfazer', balcao, ok((req) => s.desfazerVendaFrente(req.body?.n
 /* Contas para receber: aviso "em recebimento" (2 minutos, renovado pela tela; o administrador pode assumir) */
 r.post('/frente/reservar', balcao, ok((req) => s.reservarRecebimento(req.body || {}, req.usuario)));
 r.post('/frente/liberar', balcao, ok((req) => s.liberarRecebimento(req.body || {}, req.usuario)));
+/* Acrescentar itens (sem cozinha) na conta da mesa, como rodada já servida */
+r.post('/frente/acrescentar', balcao, ok((req) => s.acrescentarNaConta(req.body?.mesa, req.body?.itens, nome(req))));
 /* "Pagamentos do dia" do turno aberto, pedidos só quando a tela precisa (fase C, P6): mesmos perfis que viam a lista no tempo real */
 r.get('/caixa/pagamentos', balcao, ok((req) => s.pagamentosDoDia(req.query.turno)));
 /* Fechamentos anteriores: a página completa de um dia (pedidos e mesas) */
