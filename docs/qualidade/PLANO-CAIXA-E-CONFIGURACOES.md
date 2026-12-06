@@ -252,3 +252,18 @@ Sucos saem prontos do balcão (não vão para a cozinha): Bebidas inteira fica m
 | Dados que já estão no Neon (D3) | **Começar com o caixa zerado.** Exige roteiro próprio, com backup e autorização explícita no momento (ação destrutiva/irreversível). O escopo exato (saldos, pedidos e fechamentos de teste) será proposto no roteiro para o dono aprovar |
 | Política de privacidade (LGPD) | **Depois** da publicação |
 | Merge para a `main` | **Pedir acesso de escrita** para a conta do dono; o merge é feito por ele, com o Claude, no dia |
+
+## 18. Respostas do dono (06/12/2026, Lote 3 · telas e rede)
+
+| Tema | Decisão |
+|---|---|
+| Web Push (aviso com a tela bloqueada) | **Backlog: fica para uma próxima etapa.** Na v1, com a tela bloqueada o aviso chega ao desbloquear; com a tela acesa (ou "Manter a tela acesa") os avisos funcionam |
+| Celulares da equipe | **Android Samsung, Android Motorola/outros e iPhone.** O roteiro de conferência roda nesses aparelhos. No iPhone, sem Web Push, não há notificação em segundo plano: só som e aviso com o app aberto |
+| Escopo da v1 do Lote 3 | 3A (conexão e indicador), 3B (avisos no Android sem push: notificação real, quadro honesto, Manter a tela acesa, app instalável) e 3C (chave de envio contra pedido/rodada/recebimento em dobro) |
+
+## Backlog (depois da publicação)
+
+- Web Push para garçom e motoboy (pronto para servir, conta pedida, pronto para entrega) — plano em `LOTE3-TELAS-E-REDE-PLANO-TECNICO.md`, item 3D.
+- Estoque, cadastro de produtos e código de barras (segunda versão).
+- Política de privacidade (LGPD).
+- Fases B2, D, E e F (ver seção 4).
