@@ -1387,12 +1387,12 @@ function telaEntrega(pedido) {
 /* Pago antes (ex.: pagou o Pix por telefone): o entregador ou a loja não cobram de novo */
 function textoPagoAntes(pedido, tipo) {
   const f = Fomito.formaPag(pedido.pagoCom);
-  const valor = pedido.ajusteValor?.cobrado ?? pedido.total;
+  const valor = aPagar(pedido);
   return `<b>Pagamento recebido</b>: ${moeda(valor)} no ${(f?.nome || pedido.pagoCom || "").toLowerCase().replace(/^pix$/, "Pix")}. ${tipo === "entrega" ? "O entregador não fará nenhuma cobrança." : "Na retirada, não é necessário pagar novamente."}`;
 }
 
 /* Desconto dado pela loja (no pedido ou na hora de pagar): o cliente vê o valor do pedido, o desconto e quanto paga */
-const aPagar = (p) => p.ajusteValor?.cobrado ?? Fomito.pedidos.aCobrar(p);
+const aPagar = (p) => Fomito.pedidos.valorPago(p); // "outro valor" do pagamento, senão o valor com o desconto do pedido
 function linhaDesconto(p) {
   const dif = p.ajusteValor ? p.ajusteValor.diferenca : Fomito.pedidos.difAjuste(p);
   if (!dif) return "";

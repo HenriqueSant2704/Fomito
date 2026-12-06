@@ -123,10 +123,21 @@ async function totais(c, sessao) {
            COALESCE(sum(valor) FILTER (WHERE direcao = 'entrada' AND origem = 'venda' AND forma = 'credito'), 0) AS credito,
            COALESCE(sum(valor) FILTER (WHERE direcao = 'entrada' AND origem = 'venda' AND forma = 'debito'), 0) AS debito,
            COALESCE(sum(valor) FILTER (WHERE direcao = 'entrada' AND origem = 'venda' AND forma = 'pix'), 0) AS pix,
+           COALESCE(sum(valor) FILTER (WHERE direcao = 'saida' AND origem = 'estorno' AND forma = 'credito'), 0) AS dev_credito,
+           COALESCE(sum(valor) FILTER (WHERE direcao = 'saida' AND origem = 'estorno' AND forma = 'debito'), 0) AS dev_debito,
+           COALESCE(sum(valor) FILTER (WHERE direcao = 'saida' AND origem = 'estorno' AND forma = 'pix'), 0) AS dev_pix,
            count(*) FILTER (WHERE origem NOT IN ('ajuste_abertura', 'ajuste_fechamento')) AS qtd,
            count(DISTINCT COALESCE(detalhes->>'ref', id::text)) FILTER (WHERE origem = 'venda') AS vendas
     FROM caixa_movimentos m WHERE sessao = $1 AND status = 'ativo'`, [sessao]);
-  return { entrou: Number(t.entrou), saiu: Number(t.saiu), qtd: Number(t.qtd), vendas: Number(t.vendas), credito: Number(t.credito), debito: Number(t.debito), pix: Number(t.pix) };
+  /* Devoluções de pedido pago num caixa que já fechou ("Estorno do pedido #N", origem estorno): saem do cartão e do Pix
+     desta sessão. credito, debito e pix já vêm LÍQUIDOS (vendas − devoluções), para o esperado da maquininha e o
+     "Pix: apenas registro" fecharem com o saldo que vai em "Destino do cartão e do Pix". devolucoes: a linha à parte. */
+  const dev = { credito: Number(t.dev_credito), debito: Number(t.dev_debito), pix: Number(t.dev_pix) };
+  return {
+    entrou: Number(t.entrou), saiu: Number(t.saiu), qtd: Number(t.qtd), vendas: Number(t.vendas),
+    credito: Number(t.credito) - dev.credito, debito: Number(t.debito) - dev.debito, pix: Number(t.pix) - dev.pix,
+    ...(dev.credito || dev.debito || dev.pix ? { devolucoes: dev } : {}),
+  };
 }
 
 module.exports = { daLinha, aberta, abrir, fechar, atualizarDados, totais, aberturaDepoisComDiferenca, msgAcertadaNaAbertura };

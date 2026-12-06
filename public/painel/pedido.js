@@ -140,14 +140,14 @@ function avisoEditado(p) {
 function blocoPagoAntes(p) {
   const entrega = p.modo === "entrega";
   const forma = Fomito.formaPag(p.pagoCom);
-  const valor = p.ajusteValor ? p.ajusteValor.cobrado : totalPedido(p);
+  const valor = Fomito.pedidos.valorPago(p); // o que entrou no caixa ("outro valor" ou o valor a cobrar)
   const aberto = !["concluido", "cancelado"].includes(p.status);
   return `
     <div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span><b>Já pago: ${moeda(valor)} no ${(forma?.nome || p.pagoCom).toLowerCase().replace(/^pix$/, "Pix")}</b>${p.recebido ? ` (recebeu ${moeda(p.recebido)}, troco de ${moeda(p.trocoDado || 0)})` : ""}.<br>
       Recebido${p.pagoAntes.por ? ` por <b>${escPed(p.pagoAntes.por)}</b>` : ""} às ${hora(p.pagoAntes.em)}, antes ${entrega ? "da entrega" : "da retirada"}. Valor já registrado no caixa.
       ${aberto ? `<br><b>${entrega ? "O motoboy só entrega: não cobra nada." : "O cliente só retira: não cobrar novamente."}</b>` : ""}</span></div>
     ${Fomito.ajusteValor.detalhe(p.ajusteValor)}
-    ${p.status === "cancelado" && p.pagoAntes.devolver ? `<div class="pedido__situacao pedido__situacao--cancelado">${icone("info", "ic--sm")}<span>O pedido foi cancelado depois de pago: devolva <b>${moeda(valor)}</b> ao cliente.${p.pagoAntes.saiuDoCaixa ? " O pagamento foi estornado no caixa." : ""}</span></div>` : ""}`;
+    ${p.status === "cancelado" && p.pagoAntes.devolver ? `<div class="pedido__situacao pedido__situacao--cancelado">${icone("info", "ic--sm")}<span>O pedido foi cancelado depois de pago: devolva <b>${moeda(p.estorno?.valor ?? valor)}</b> ao cliente.${p.estorno?.devolucao ? ` A devolução foi registrada como saída em ${escPed(p.estorno.caixaNome)} às ${hora(p.estorno.em)}.` : p.pagoAntes.saiuDoCaixa ? " O pagamento foi estornado no caixa." : ""}</span></div>` : ""}`;
 }
 
 /* ---------- Cancelar com motivo ----------
@@ -155,6 +155,8 @@ function blocoPagoAntes(p) {
    e fica no pedido: no painel (Concluídos e detalhe) e em Meus pedidos do cliente. */
 const MOTIVOS_RAPIDOS = ["Produto esgotado", "Fora da área de entrega", "Alta demanda no momento", "Encerramento antecipado do atendimento hoje", "Pedido repetido", "Cancelamento solicitado pelo cliente"];
 const ESGOTADO = "Produto esgotado";
+/** Nome da forma no campo "Devolver de" (o grupo do caixa: crédito e débito são cartão) */
+const GRUPO_DEVOLVER = { dinheiro: "dinheiro", cartao: "cartão", pix: "Pix" };
 const escPed = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 
 async function cancelarComMotivo(num) {
@@ -175,11 +177,33 @@ async function cancelarComMotivo(num) {
       : "";
   /* Já pago antes (botão "Pagamento" ou "Já foi pago"): avisa que o pagamento é estornado no caixa e que a loja devolve ao cliente.
      Junção com a main: um aviso só (o do Miguel dizia o mesmo, com a forma de pagamento, que passou para este). */
-  const pagoFormaTexto = (Fomito.formaPag(p.pagoCom)?.nome || p.pagoCom || "").toLowerCase().replace(/^pix$/, "Pix");
+  /* Pedido pago num caixa que JÁ FECHOU ("Cancelar e devolver hoje", decisão do dono, 05/12): a devolução sai hoje do caixa
+     escolhido em "Devolver de" (os que a pessoa pode usar e que guardam a forma do pagamento, com o saldo nela).
+     Pago no turno aberto: o pagamento é estornado no próprio lançamento, sem escolher caixa. */
+  let dev = { precisa: false };
+  if (Fomito.pedidos.pagoAntes(p)) {
+    try { dev = await Fomito.api("GET", `/pedidos/${num}/devolucao`); } catch (err) { return toast(err.message, "info"); }
+    if (dev.precisa && dev.semCaixa) return toast(dev.mensagem, "info");
+    if (dev.precisa && !dev.caixas.length) {
+      const nomeForma = GRUPO_DEVOLVER[dev.grupo] || "essa forma";
+      return toast(Fomito.estado.sessao?.perfil === "admin"
+        ? `Nenhum caixa aberto guarda ${nomeForma} para devolver o pedido #${num}. Abra o caixa ou faça um repasse antes de cancelar.`
+        : `Nenhum caixa que você pode usar guarda ${nomeForma} para devolver o pedido #${num}. Peça ao administrador para cancelar o pedido.`, "info");
+    }
+  }
+  const pagoFormaTexto = (Fomito.formaPag(dev.forma || p.pagoCom)?.nome || dev.forma || p.pagoCom || "").toLowerCase().replace(/^pix$/, "Pix");
+  const valorPagoTexto = moeda(dev.precisa ? dev.valor : Fomito.pedidos.valorPago(p));
+  const campoDevolver = dev.precisa ? [{
+    id: "devolverDe", rotulo: "Devolver de", tipo: "select", obrigatorio: true, valor: String(dev.padrao ?? dev.caixas[0].id),
+    opcoes: dev.caixas.map((k) => [String(k.id), `${k.nome} · ${moeda(k.saldo / 100)} em ${GRUPO_DEVOLVER[dev.grupo]}`]),
+    ajuda: `Saldo de cada caixa em ${GRUPO_DEVOLVER[dev.grupo]}. Sem saldo suficiente, escolha outro caixa ou faça um repasse antes.`,
+  }] : [];
   const r = await Fomito.dialogo({
     titulo: `Cancelar o pedido #${num}?`,
     topo: `
-      ${Fomito.pedidos.pagoAntes(p) ? `<div class="aviso aviso--perigo">${icone("dinheiro", "ic--sm")}<span><b>Este pedido já foi pago</b> (${moeda(p.ajusteValor?.cobrado ?? Fomito.pedidos.aCobrar(p))}${pagoFormaTexto ? ` no ${pagoFormaTexto}` : ""}). Ao cancelar, o pagamento será <b>estornado no caixa</b>. A devolução do valor ao cliente deve ser feita pela loja.</span></div>` : ""}
+      ${!Fomito.pedidos.pagoAntes(p) ? "" : dev.precisa
+        ? `<div class="aviso aviso--perigo">${icone("dinheiro", "ic--sm")}<span><b>Este pedido já foi pago</b> (${valorPagoTexto}${pagoFormaTexto ? ` no ${pagoFormaTexto}` : ""}) num caixa que <b>já foi fechado</b>. Ao cancelar, a devolução entra hoje como saída “Estorno do pedido #${num}” no caixa escolhido abaixo; o fechamento do dia do pagamento não muda. A devolução do valor ao cliente deve ser feita pela loja.</span></div>`
+        : `<div class="aviso aviso--perigo">${icone("dinheiro", "ic--sm")}<span><b>Este pedido já foi pago</b> (${valorPagoTexto}${pagoFormaTexto ? ` no ${pagoFormaTexto}` : ""}). Ao cancelar, o pagamento será <b>estornado no caixa</b>. A devolução do valor ao cliente deve ser feita pela loja.</span></div>`}
       <p class="suave dialogo__texto">Selecione um motivo ou informe outro.${vaiNoWhats ? ` ${escPed(String(p.cliente).split(" ")[0])} receberá a mensagem no WhatsApp.` : ""}</p>
       <div class="pilha" style="gap:6px">
         <span class="rotulo">Motivos rápidos</span>
@@ -192,7 +216,7 @@ async function cancelarComMotivo(num) {
             ${produtos.map((n) => `<button type="button" class="motivo-rapido" data-motivo-esgotado="${escPed(n)}">Esgotado: ${escPed(n)}</button>`).join("")}
           </div>` : ""}
       </div>`,
-    campos: [{ id: "motivo", rotulo: "Motivo do cancelamento", tipo: "textarea", obrigatorio: true, max: 200, placeholder: "Ex.: hambúrguer esgotado hoje" }],
+    campos: [{ id: "motivo", rotulo: "Motivo do cancelamento", tipo: "textarea", obrigatorio: true, max: 200, placeholder: "Ex.: hambúrguer esgotado hoje" }, ...campoDevolver],
     confirmar: "Cancelar pedido", cancelar: "Voltar", perigo: true,
     aoDigitar: (v, camada) => {
       const bolha = camada.querySelector("[data-previa-cancelado]");
@@ -207,7 +231,7 @@ async function cancelarComMotivo(num) {
   });
   if (!r) return;
   try {
-    await Fomito.pedidos.cancelar(num, r.motivo);
+    await Fomito.pedidos.cancelar(num, r.motivo, dev.precisa ? Number(r.devolverDe) : null);
     pedidosSincronizados();
     renderPedidos();
     toast(`Pedido #${num} cancelado${vaiNoWhats && cfg.whatsapp.conectado ? ". Motivo enviado pelo WhatsApp" : ""}`, vaiNoWhats ? "whatsapp" : "info");
@@ -351,7 +375,7 @@ async function salvarEdicao() {
   const p = novo.pedido;
   const corpo = { itens: itensNovo() };
   if (p.pag && p.pag !== "convenio") {
-    const troco = novo.pag === "dinheiro" ? parseFloat(String(novo.troco).replace(",", ".")) || null : null;
+    const troco = novo.pag === "dinheiro" ? Fomito.valor(novo.troco) || null : null; // aceita "50,00", "50.00" e "1.500,00" (lote 2)
     Object.assign(corpo, { pag: novo.pag, troco });
   }
   let editado;

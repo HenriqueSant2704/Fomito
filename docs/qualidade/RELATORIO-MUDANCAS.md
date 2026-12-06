@@ -881,7 +881,7 @@ Atualize a página (F5). Para testar as larguras no computador: F12 › ícone d
 
 ---
 
-## Junção com a produção (main d29f3b4, mudanças do Miguel de 02/12) ✅ (local, branch `qualidade`; 204/204 com banco em 05/12; aguardando revisão independente e conferência no navegador)
+## Junção com a produção (main d29f3b4, mudanças do Miguel de 02/12) ✅ (local, branch `qualidade`; duas revisões independentes feitas e corrigidas; 227/227 com banco em 05/12; aguardando a conferência no navegador)
 
 A `main` (produção, commit `d29f3b4`) recebeu 15 commits do Miguel em 02/12 que não estavam na `qualidade`. Eles foram juntados na branch `junta-main` (criada da `qualidade` em `df14c6d`) com `git merge origin/main`. Regra seguida: **manter as duas intenções inteiras** (as funcionalidades do Miguel e as correções, os textos e a contabilidade nova da Qualidade), sem escolher um lado inteiro sem entender o outro.
 
@@ -961,16 +961,76 @@ A `main` (produção, commit `d29f3b4`) recebeu 15 commits do Miguel em 02/12 qu
 - `npm test` (sem banco): **39 testes, 13 passaram, 0 falharam, 26 pulados** (precisam do `fomito_teste`).
 - Checagem rápida sem banco: o servidor monta "2x Ovo + Bacon" com o preço certo, recusa produto esgotado e o aceita ao editar; o pagamento antecipado não vai para a bolsa do motoboy; o estornado não conta nas vendas.
 - **Testes do Miguel ajustados** ao comportamento juntado: `pago-antes.test.js` passou a usar `pagarPedido`, os pagamentos do caixa novo (`pagamentosAbertos`), o `de` no avanço do pedido e o administrador no "outro valor" (o atendente recebe 403). Confere também `pagamentoMov`, os dois nomes do "pago antes", `antecipado` no caixa novo, o lanche e a taxa lançados uma vez só e o estorno sem nada ativo no caixa novo. `editar-pedido.test.js` ganhou: pedido pago pelo botão "Pagamento" não edita; desconto em % acompanha o novo total; desconto em R$ maior que o novo total é recusado.
-- **Falta rodar a suíte completa com banco** (`node --env-file=.env --test --test-concurrency=1 test/*.test.js`), em especial `pago-antes`, `editar-pedido`, `pedido-dinheiro` e `fase-c-equivalencia` (o campo `antecipado` entra no teste P2).
+- ✅ **Suíte completa com banco rodada:** **204 de 204** em 05/12, logo depois da junção (`node --env-file=.env --test --test-concurrency=1 test/*.test.js`, banco `fomito_teste`), incluindo `pago-antes`, `editar-pedido`, `pedido-dinheiro` e `fase-c-equivalencia`. Depois das correções da primeira revisão independente: **218 de 218**; da segunda: **227 de 227**.
 
 ### Riscos e pontos para o dono decidir
 
-1. **Um botão para "cliente já pagou".** No cartão ficou o botão "Pagamento" (administrador e atendente), que já fazia o mesmo que o botão de dinheiro do Miguel, mais desconto e acréscimo. A equipe que usa a produção desde 02/12 vai notar a troca. Confirmar.
-2. **Cancelar pedido pago num caixa já fechado.** Na versão do Miguel o cancelamento passava e o pagamento ficava no caixa (só o aviso de devolver). Ficou a regra da Qualidade (decisão de 02/12): é recusado com "Estorne o pagamento pelo caixa antes de cancelar". Confirmar.
-3. **Pedidos pagos em produção antes da publicação** (só `pagoAntes`): o cancelamento acha o pagamento no JSON do turno antigo aberto. Esse caminho não tem teste automático (precisaria de um turno sem a marca com um pedido assim).
-4. **Editar pedido com desconto (regra nova da junção):** desconto em % é recalculado sobre o novo total; desconto em R$ maior que o novo total impede a edição até tirar ou mudar o desconto. Confirmar.
+1. **Um botão para "cliente já pagou".** No cartão ficou o botão "Pagamento" (administrador e atendente), que já fazia o mesmo que o botão de dinheiro do Miguel, mais desconto e acréscimo. A equipe que usa a produção desde 02/12 vai notar a troca. **Dono confirmou em 05/12: fica só o "Pagamento"; avisar a equipe da troca.**
+2. **Cancelar pedido pago num caixa já fechado.** Na versão do Miguel o cancelamento passava e o pagamento ficava no caixa (só o aviso de devolver). Na junção ficou a regra da Qualidade (recusar e pedir estorno), confirmada numa primeira resposta do dono em 05/12. **Substituída pela segunda resposta do dono em 05/12: "Cancelar e devolver hoje"** (ver "Revisão independente da junção", item 2). ✅ Feito.
+3. **Pedidos pagos em produção antes da publicação** (só `pagoAntes`): o cancelamento acha o pagamento no JSON do turno antigo aberto. ✅ **Comprovado pela revisão independente com teste**, que virou teste do repositório (`test/juncao-turno-antigo.test.js`).
+4. **Editar pedido com desconto (regra nova da junção):** desconto em % é recalculado sobre o novo total; desconto em R$ maior que o novo total impede a edição até tirar ou mudar o desconto. **Dono confirmou em 05/12.**
 5. **"Fechar conta" do Aguardando pagamento:** a correção da janela que reabria muda o comportamento que está em produção (para melhor). Avisar o Miguel.
 6. **Os testes do Miguel foram reescritos** para o caminho novo. Combinar com ele antes do merge na `main`.
+
+### Revisão independente da junção ✅ (05/12, 218 de 218)
+
+Um revisor independente conferiu a junção (`8096da9`, trazida para a `qualidade` em `cd8abef`). Os achados e o que foi feito:
+
+1. **Valor pago errado na tela.** Com "cobrar outro valor" no pagamento, o cartão do pedido e a confirmação do motoboy mostravam o valor a cobrar (ex.: R$ 30) enquanto o caixa recebeu R$ 25. **Corrigido:** criado `Fomito.pedidos.valorPago(p)` (o "outro valor" do pagamento, senão o valor a cobrar) e usado no cartão ("Pagamento recebido"), no detalhe ("Já pago"), na janela de cancelar, no motoboy (bloco "não cobrar" e folha de finalizar), no cupom (a mesma conta) e no app do cliente (`aPagar`).
+2. **Cancelar pedido pago com o caixa do pagamento já fechado.** **Decisão do dono (05/12, segunda resposta): "Cancelar e devolver hoje"**, no lugar de "bloquear e pedir estorno". **Feito** (`devolverHoje` em `src/servicos.js`):
+   - o pedido cancela normalmente, com as mesmas permissões e o mesmo motivo;
+   - a devolução entra como **saída "Estorno do pedido #N · motivo"** no caixa aberto de hoje, na **mesma forma** e no **mesmo valor** que entraram no caixa, saindo do caixa escolhido em **"Devolver de"** (ver a segunda revisão, abaixo);
+   - vai para `caixa_movimentos` pelo mesmo caminho das saídas do caixa (`mov.gravar`, origem e categoria do sistema "Estorno"), nos dois tipos de turno (as saídas nunca foram para o JSON do turno antigo);
+   - o caixa e o fechamento do dia do pagamento **não mudam**;
+   - o pedido grava `estorno` (com `devolucao`, `movimento`, `caixa`, `caixaNome` e `dia`) e `pagoAntes.devolver`; a chave `pedido:N:devolucao` impede lançar duas vezes;
+   - sem caixa aberto: **"Abra o caixa para registrar a devolução e depois cancele o pedido."** (409), e o pedido continua como estava;
+   - pago no turno aberto: continua o estorno do próprio lançamento.
+   - Telas: a janela de cancelar avisa que, com o caixa do pagamento fechado, a devolução entra hoje como "Estorno do pedido #N"; o detalhe do pedido cancelado diz em qual caixa e a que horas a devolução foi registrada.
+   - **Observação:** o último caixa só fecha sem pedido em andamento (`pendentesDoDia`). Na prática o caso aparece com pedidos de produção pagos num turno que já encerrou.
+   - ~~Risco: caixa de hoje sem saldo na forma~~ → resolvido na segunda revisão (o caixa é escolhido, com o saldo à vista, e a mensagem diz o que fazer).
+   - **Testes:** `test/cancelar-pago-outro-dia.test.js` (sem caixa aberto → 409 e nada muda; dinheiro → saída na gaveta de hoje, venda e fechamento do dia anterior intactos; repetir não duplica; Pix → saída da conta Pix; pago no turno aberto continua com o estorno do lançamento).
+3. **Troco do Editar pedido com `parseFloat`.** "1.500,00" ou "50.00" eram lidos errado. **Corrigido:** `Fomito.valor(novo.troco) || null`. Os outros `parseFloat` do front (`numBR` do cupom de teste e `estNum` do estoque) já eram da nossa branch e tratam vírgula e milhar.
+4. **Cupom de pedido pago com desconto ou acréscimo** imprimia "A COBRAR R$ X" e logo depois "*** JA PAGO - NAO COBRAR ***". **Corrigido:** pedido pago não imprime "A COBRAR"; imprime **"PAGO R$ X"** com o valor pago; a linha "Pagamento" fica só com a forma.
+5. **Cobrança duplicada em corrida.** Com a tela de cobrar aberta enquanto a loja registrava o pagamento, a entrega ou a retirada mandava forma e valor e o servidor ignorava em silêncio. **Corrigido:** `concluirEntrega` e `avancarPedido` respondem **409 "Este pedido já foi pago. Não cobre o cliente de novo."** quando o pedido já pago chega com forma ou valor recebido. O motoboy e o painel mostram a mensagem, fecham a janela e atualizam o pedido. Teste em `pago-antes.test.js`.
+6. **Troca de nome de usuário pulava `m.antecipado`.** O trecho só roda quando quem muda de nome é motoboy, e o pagamento antecipado é registrado por administrador ou atendente: o `por` dele nunca é o nome de um motoboy, e a condição não tinha efeito. Além disso, o caminho do turno novo (`renomearVendasDoTurno`) não faz essa exclusão. **Removida** para os dois caminhos ficarem iguais.
+7. **Histórico do desconto ao editar.** O recálculo do desconto em % não entrava em `ajustePedidoHistorico`. **Corrigido:** entra uma linha `{ em, por, antes, depois, motivo: "Pedido editado" }`, no formato de `ajustarPedido`. Teste em `editar-pedido.test.js`.
+8. **CSS órfão.** `.pedido__pag--pago` e `.pagar-antes` não eram usados (conferido com grep). **Removidos.**
+9. **Toast repetido no garçom.** Com `conta=1` e o dia bloqueado, o aviso do turno aparecia a cada atualização. **Corrigido:** o parâmetro sai antes de conferir o turno; o aviso aparece uma vez.
+10. **Estornos feitos em produção antes da publicação** (formato do Miguel, sem `estorno: true`) apareciam como "Venda desfeita". **Corrigido nas telas do caixa** (`foiEstorno` em `public/painel/caixa.js`): só venda rápida se desfaz, então um pagamento de pedido desfeito aparece como "Pagamento estornado". A migração antiga (`ponte.espelhar` com `migrar`) não foi mudada: ela só roda para os fechamentos de antes da fase 2.
+11. **Folha do motoboy para pedido pago.** Na junção, a folha do Miguel virou uma confirmação simples. **Restaurada** com o visual e as informações dele (cliente, bairro, forma de pagamento) e o valor pago correto (item 1), mantendo a lógica da Qualidade. O botão ficou **"Confirmar entrega"** (guia de linguagem: sem primeira pessoa, como "Recebi e entreguei" → "Confirmar entrega e recebimento"); o do Miguel era "Entreguei". Confirmar com o dono.
+12. **Risco 3 comprovado:** o teste da revisão (pedido só com `pagoAntes` no turno antigo) virou `test/juncao-turno-antigo.test.js`, junto com: estorno no JSON e no caixa novo do turno antigo, entrega paga antes fora da bolsa do motoboy, dois pagamentos ao mesmo tempo (só um entra), atendente sem "outro valor" no "Já foi pago", e desconto e edição recusados em pedido pago.
+
+**Testes:** suíte completa **218 de 218** (`node --env-file=.env --test --test-concurrency=1 test/*.test.js`, banco `fomito_teste`); `node --check` sem erro nos JS alterados.
+
+### Segunda revisão independente da junção ✅ (05/12, 227 de 227)
+
+O revisor conferiu as correções acima. Aprovou tudo, menos dois defeitos comprovados no "Cancelar e devolver hoje", com mais dois pontos ligados a eles. O que foi feito:
+
+1. **Valor da devolução.** A devolução usava o valor do pedido. Se o administrador corrigiu o pagamento no caixa (ex.: de R$ 20,99 para R$ 15,99), saía R$ 20,99. **Corrigido:**
+   - `pagoDoPedido` tira o valor e a forma dos **lançamentos ativos da venda** do pedido em `caixa_movimentos` (origem venda); a correção cancela a versão antiga e lança a certa, então vale a certa;
+   - pedido de produção sem lançamento na tabela: o JSON do turno antigo; por último, o que o pedido guarda;
+   - `corrigirMovimento` passa a gravar no pedido o valor corrigido (`ajusteValor.cobrado`, motivo "Pagamento corrigido no caixa: …"), que é o que `Fomito.pedidos.valorPago` lê: o cartão, o detalhe, o motoboy, o cupom e o app do cliente mostram o valor certo;
+   - o detalhe do pedido cancelado mostra `estorno.valor` em "devolva R$ … ao cliente".
+2. **Pedido preso sem saldo e de qual caixa sai a devolução.** O caixa era o de quem cancela até no Pix e no cartão, e a falta de saldo dava uma mensagem sem contexto. **Novo desenho**, coerente com "o operador escolhe o caixa no momento do pagamento":
+   - a janela de cancelar um pedido pago de outro dia ganhou o campo **"Devolver de"**, com os caixas abertos que guardam aquela forma (recebem a forma ou têm saldo nela) e o saldo ao lado, ex.: "Gaveta do balcão · R$ 50,00 em dinheiro" (`GET /pedidos/:num/devolucao`, `opcoesDevolucao`);
+   - **vem marcado:** no dinheiro, a gaveta de quem cancela; no Pix e no cartão, o "destino do cartão e do Pix" do caixa de quem cancela, senão o caixa de papel banco (Pix) ou maquininha (cartão). Se o padrão não tem saldo, vem marcado o primeiro que tem (ex.: o Pix levado para o Cofre no fechamento; o crédito já liquidado no banco);
+   - o **atendente** só vê e só escolhe os caixas liberados para ele; escolher outro dá 403. Se nenhum servir, a janela e o servidor pedem: "… Peça ao administrador para cancelar o pedido.";
+   - o **servidor** recebe o caixa escolhido e confere que está aberto, que guarda a forma, que a pessoa pode usá-lo e que tem saldo;
+   - **sem saldo:** "Não há R$ 20,99 em Pix em Caixa 1 para devolver o pedido #123. Escolha outro caixa ou faça um repasse antes." (409), e o pedido continua igual;
+   - saiu a orientação de "registrar a devolução em Movimentações e depois cancelar", que levava a devolver em dobro;
+   - pago no mesmo dia (turno aberto): continua o estorno do próprio lançamento, sem escolher caixa.
+3. **Fechamento de hoje.** O esperado da maquininha e o "Pix: apenas registro" somavam só as vendas. **Corrigido** em `sessoes.totais`: crédito, débito e Pix vêm **líquidos** (vendas − devoluções de origem estorno) e as devoluções vêm à parte (`devolucoes`). A janela de fechar mostra a linha **"Devoluções de pedidos pagos em outro dia"**, e a conta bate com o "Destino do cartão e do Pix" (o saldo do caixa na forma). Quando só houve devolução em cartão e nenhuma venda, o esperado fica negativo e o fechamento pede motivo (raro).
+4. **App do cliente.** `pedidoParaCliente` (`src/estado.js`) manda do estorno só `em`, `valor`, `forma` e `devolucao`; o caixa, o nome do caixa, o lançamento e quem fez ficam no servidor.
+
+**Testes novos** em `test/devolucao-outro-dia.test.js` (base: testes da revisão):
+- valor corrigido no caixa e depois a devolução de outro dia (sai o valor corrigido, e o pedido mostra o corrigido);
+- caixa escolhido sem saldo (409 com a mensagem nova, pedido igual) e o padrão com saldo (Cofre);
+- Pix com o padrão no caixa que guarda o Pix (banco; e o Cofre na loja nova);
+- crédito liquidado no banco sai do banco;
+- atendente escolhendo um caixa que não pode ver (403) e sem nenhum caixa possível (409, "Peça ao administrador");
+- fechamento com devolução em cartão batendo (esperado líquido, linha de devoluções, destino do cartão e saldo zerado).
+
+**Suíte completa: 227 de 227**; `node --check` sem erro nos JS alterados.
 
 ### Roteiro de conferência no navegador
 
@@ -985,3 +1045,13 @@ Atualize a página (F5) e abra um dia novo (turno com a contabilidade nova): abr
 7. **Editar pedido:** num pedido em Novos, detalhe › **Editar pedido**: troque e adicione itens e salve. O cartão mostra "Editado por … às …", o detalhe mostra como era antes e o total muda. Depois de **Iniciar**, o botão some. Com desconto de 10% no pedido, edite e confira que o desconto acompanha o novo total.
 8. **Coluna Aguardando pagamento:** no garçom, sirva um pedido da mesa: ele vai para "Aguardando pagamento" no quadro do painel. "Fechar conta" abre a mesa já na janela de fechar a conta; feche a janela, lance um item na mesa e confira que a janela **não** reabre sozinha. Fechada a conta, a mesa vai para Concluídos. Com tela estreita, o quadro rola para o lado pelas setas ou arrastando.
 9. **Endereços na ficha do cliente:** Clientes › ficha › Endereços: edite um, some um novo e remova outro. Confira no app do cliente que a lista mudou e que um pedido antigo continua com o endereço da época.
+
+**Depois da revisão independente:**
+
+10. **Valor pago com "outro valor":** como administrador, "Pagamento" › Registrar pagamento › "Cobrar outro valor" (ex.: pedido de R$ 30, cobrado R$ 25, com motivo). O cartão, o detalhe, a folha do motoboy e o app do cliente mostram **R$ 25**; o cupom imprime "PAGO R$ 25,00" e não imprime "A COBRAR".
+11. **Folha do motoboy:** num pedido pago, "Finalizar entrega" abre a folha com cliente, bairro, forma e valor, e o botão "Confirmar entrega".
+12. **Corrida:** abra a janela de cobrar no motoboy (ou "Confirmar retirada" no painel) e, em outro aparelho, registre o pagamento do mesmo pedido. Confirme na primeira tela: aparece "Este pedido já foi pago. Não cobre o cliente de novo.", a janela fecha e o pedido atualiza como pago.
+13. **Cancelar e devolver hoje:** com um pedido pago cujo caixa já fechou, cancele: a janela avisa que o caixa do pagamento fechou e mostra **"Devolver de"** com os caixas e o saldo na forma (no Pix, vem marcada a conta Pix; no dinheiro, a sua gaveta). Confirme: em Movimentações aparece a saída "Estorno do pedido #N · motivo" hoje, no caixa escolhido e na mesma forma, e o fechamento do dia do pagamento continua igual. Escolha um caixa sem saldo: aparece "Não há R$ … em … para devolver o pedido #N. Escolha outro caixa ou faça um repasse antes." e o pedido não cancela. Sem caixa aberto: "Abra o caixa para registrar a devolução e depois cancele o pedido.". Como atendente, a lista mostra só os seus caixas.
+15. **Valor corrigido:** corrija no caixa o valor de um pagamento antecipado (ex.: R$ 20,99 → R$ 15,99): o cartão e o detalhe passam a mostrar R$ 15,99; no dia seguinte, a devolução sai em R$ 15,99.
+16. **Fechar o caixa depois de uma devolução em cartão ou Pix:** a janela mostra a linha "Devoluções de pedidos pagos em outro dia" e o esperado do cartão já descontado; informe o extrato líquido: fecha sem diferença, e o "Destino do cartão e do Pix" leva o mesmo valor.
+14. **Editar pedido com desconto em %:** depois de salvar, o desconto do cartão acompanha o novo total. (O histórico do desconto, com a linha "Pedido editado", fica gravado no pedido; nenhuma tela o mostra hoje. Ele é conferido pelo teste.)

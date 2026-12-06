@@ -89,6 +89,31 @@ test('pedido pago antes da entrega ou da retirada', { skip: pular }, async (t) =
     assert.equal(await saldo('gaveta'), gaveta + Math.round(produto.preco * 100));
   });
 
+  await t.test('corrida: a tela de cobrar estava aberta quando a loja registrou o pagamento → 409, nada entra de novo', async () => {
+    const JA = /Este pedido já foi pago\. Não cobre o cliente de novo\./;
+    /* Entrega: o motoboy manda a forma e o valor recebido de um pedido que a loja acabou de marcar como pago */
+    const e = await s.criarPedido({ ...entregaTel }, { equipe: true, por: 'Ana' });
+    await s.avancarPedido(e.num, { de: 'novo' }, 'Ana', 'atendente');
+    await s.avancarPedido(e.num, { de: 'preparo' }, 'Ana', 'atendente');
+    await s.sairParaEntrega([e.num], 'Leo');
+    await s.pagarPedido(e.num, { forma: 'pix' }, 'Ana', 'atendente');
+    await vaiFalhar(() => s.concluirEntrega(e.num, { forma: 'dinheiro', recebido: 50 }, 'Leo', 'motoboy'), 409, JA);
+    await vaiFalhar(() => s.concluirEntrega(e.num, { forma: 'pix' }, 'Leo', 'motoboy'), 409, JA);
+    const feita = await s.concluirEntrega(e.num, {}, 'Leo', 'motoboy'); // a tela atualiza e ele só confirma
+    assert.equal(feita.status, 'concluido');
+    assert.equal((await caixaDoDia()).movimentos.filter((x) => x.pedido === e.num).length, 1, 'um pagamento só');
+    /* Retirada: "Confirmar retirada" com a janela de pagamento aberta */
+    const r = await s.criarPedido({ modo: 'local', painel: true, itens, cliente: 'Bia' }, { equipe: true, por: 'Ana' });
+    await s.avancarPedido(r.num, { de: 'novo' }, 'Ana', 'atendente');
+    await s.avancarPedido(r.num, { de: 'preparo' }, 'Ana', 'atendente');
+    await s.pagarPedido(r.num, { forma: 'dinheiro', recebido: 50 }, 'Ana', 'atendente');
+    await vaiFalhar(() => s.avancarPedido(r.num, { de: 'pronto', forma: 'dinheiro', recebido: 50 }, 'Ana', 'atendente'), 409, JA);
+    const { rows: [st] } = await db.query('SELECT status FROM pedidos WHERE num = $1', [r.num]);
+    assert.equal(st.status, 'pronto', 'recusado: o pedido continua pronto');
+    assert.equal((await s.avancarPedido(r.num, { de: 'pronto' }, 'Ana', 'atendente')).status, 'concluido');
+    assert.equal((await caixaDoDia()).movimentos.filter((x) => x.pedido === r.num).length, 1);
+  });
+
   await t.test('cancelar um pedido já pago: o pagamento é estornado no caixa novo e o pedido avisa para devolver', async () => {
     const banco = await saldo('banco');
     const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix' } }, { equipe: true, por: 'Ana' });

@@ -36,6 +36,9 @@ window.Fomito = window.Fomito || {};
   const aCobrar = (p) => Math.round((total(p) + difAjuste(p)) * 100) / 100;
   /** Pago antes do fim (botão "Pagamento" ou "Já foi pago" do Lançar pedido): na entrega ou na retirada não se cobra de novo */
   const pagoAntes = (p) => !!(p.pagoAntecipado || p.pagoAntes) && p.status !== "cancelado";
+  /** Quanto o cliente pagou de verdade (ou vai pagar): o "outro valor" do pagamento (ajusteValor), senão o valor a cobrar.
+      Use em toda tela que mostra o valor pago (cartão, detalhe, motoboy, cupom, app do cliente). */
+  const valorPago = (p) => p.ajusteValor?.cobrado ?? aCobrar(p);
 
   /* Cada pedido sai com os campos calculados que as telas usam */
   const completar = (p) => {
@@ -81,7 +84,8 @@ window.Fomito = window.Fomito || {};
   const editar = async (num, dados) => completar(await Fomito.acao("POST", `/pedidos/${num}/editar`, dados));
 
   /** Painel: cancela o pedido com o motivo (vai para o cliente no WhatsApp; fica registrado quem cancelou) */
-  const cancelar = (num, motivo) => Fomito.acao("POST", `/pedidos/${num}/cancelar`, { motivo });
+  /* caixa: de onde sai a devolução de hoje, quando o pedido foi pago num caixa que já fechou ("Devolver de") */
+  const cancelar = (num, motivo, caixa = null) => Fomito.acao("POST", `/pedidos/${num}/cancelar`, { motivo, ...(caixa ? { caixa } : {}) });
 
   /** O motoboy sai com um ou mais pedidos prontos */
   const sairParaEntrega = async (nums) => (await Fomito.acao("POST", "/pedidos/sair", { nums })).map(completar);
@@ -102,5 +106,5 @@ window.Fomito = window.Fomito || {};
   };
   const hora = (ts) => (ts ? new Date(ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "-");
 
-  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, editar, avancar, ajustar, pagar, cancelar, sairParaEntrega, concluirEntrega, total, aCobrar, difAjuste, pagoAntes, precoItem, qtdItens, textoEndereco, STATUS, hora };
+  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, editar, avancar, ajustar, pagar, cancelar, sairParaEntrega, concluirEntrega, total, aCobrar, valorPago, difAjuste, pagoAntes, precoItem, qtdItens, textoEndereco, STATUS, hora };
 })();

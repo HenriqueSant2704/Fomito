@@ -14,6 +14,8 @@ const estoque = require('./estoque');
 const ponte = require('./caixa/ponte');
 const mov = require('./caixa/movimentos');
 const sessoes = require('./caixa/sessoes');
+const categorias = require('./caixa/categorias'); // categoria do sistema "estorno" (devolução de pedido pago num caixa já fechado)
+const receber = require('../public/compartilhado/js/caixas-receber.js'); // caixa padrão da devolução (a mesma regra de quem recebe)
 /* Fase C: os pagamentos do turno marcado vêm do caixa novo (adaptador); os do turno antigo, do JSON */
 const pagamentos = require('./caixa/pagamentos');
 const { turnoNovo } = pagamentos;
@@ -381,8 +383,21 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '') {
     }
     /* Entrega e balcão: o pedido também passa a mostrar a forma certa (e o acerto do motoboy) */
     if (['entrega', 'balcao'].includes(m.tipo) && m.pedido) {
-      await c.query(`UPDATE pedidos SET dados = dados || $2::jsonb, atualizado_em = now() WHERE num = $1`,
-        [m.pedido, { pagoCom: m.forma, recebido: m.recebido ?? null, trocoDado: m.troco ?? null }]);
+      const mud = { pagoCom: m.forma, recebido: m.recebido ?? null, trocoDado: m.troco ?? null };
+      /* Valor corrigido (segunda revisão da junção): o pedido passa a dizer quanto foi pago de verdade. As telas leem
+         Fomito.pedidos.valorPago (ajusteValor.cobrado, senão o valor a cobrar); a devolução lê do caixa (pagoDoPedido). */
+      if (Math.abs(Number(depois.valor) - Number(antes.valor)) >= 0.005) {
+        const { rows: [pl] } = await c.query('SELECT total, dados FROM pedidos WHERE num = $1', [Number(m.pedido)]);
+        if (pl) {
+          const total = arred(Number(pl.total));
+          const igualAoPedido = Math.abs(depois.valor - total) < 0.005 && !pl.dados.ajustePedido;
+          mud.ajusteValor = igualAoPedido ? null : {
+            ...(pl.dados.ajusteValor || {}), total, cobrado: depois.valor, diferenca: arred(depois.valor - total),
+            motivo: texto(`Pagamento corrigido no caixa: ${texto(motivo, 160)}`, 200), por, em: Date.now(), correcao: true,
+          };
+        }
+      }
+      await c.query(`UPDATE pedidos SET dados = dados || $2::jsonb, atualizado_em = now() WHERE num = $1`, [m.pedido, mud]);
     }
     return { ...m };
   });
@@ -656,6 +671,10 @@ async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente 
    (que só têm pagoAntes). O pagamento entra no caixa na hora, por registrar() (turno marcado: só no caixa novo),
    e o id do lançamento fica em pagamentoMov: o cancelamento estorna exatamente esse lançamento (cancelarPedido). */
 const jaPago = (p) => !!(p.pagoAntecipado || p.pagoAntes);
+/* Corrida (revisão da junção): a tela de cobrar estava aberta quando a loja registrou o pagamento. Se a entrega
+   ou a retirada chega com forma ou valor recebido, o pedido já pago recusa, em vez de ignorar a cobrança em silêncio. */
+const JA_PAGO_NAO_COBRAR = 'Este pedido já foi pago. Não cobre o cliente de novo.';
+const trouxeCobranca = ({ forma, recebido }) => !!forma || (recebido != null && recebido !== '');
 const camposPago = (pagamento, ajusteValor, por) => {
   const em = Date.now();
   return {
@@ -784,7 +803,10 @@ async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, de 
       if (atual.status === 'preparo') return { status: 'pronto', prontoEm: Date.now() };
       if (atual.status === 'pronto' && atual.modo === 'local') {
         /* Já pago antes (botão "Pagamento" ou "Já foi pago"): o cliente só retira, nada é cobrado de novo */
-        if (jaPago(atual)) return { status: 'concluido', entregueEm: Date.now(), retiradoPor: por };
+        if (jaPago(atual)) {
+          if (trouxeCobranca({ forma, recebido })) falhar(409, JA_PAGO_NAO_COBRAR);
+          return { status: 'concluido', entregueEm: Date.now(), retiradoPor: por };
+        }
         /* Desconto ou valor a mais (item 20): não vale no convênio, que não cobra na hora */
         ajusteValor = atual.pag === 'convenio' ? null : (conferirAjuste(atual.total, ajuste, por, perfil) || ajusteDoPedido(atual)); // sem outro valor na hora, vale o desconto ou acréscimo do pedido
         const cobrar = ajusteValor ? ajusteValor.cobrado : atual.total;
@@ -831,8 +853,14 @@ async function editarPedido(num, corpo = {}, por = '') {
          o desconto precisa continuar menor que o pedido. O troco é conferido com o valor a cobrar. */
       let ajustePedido = atual.ajustePedido || null;
       if (ajustePedido?.percentual) {
+        const antesAjuste = ajustePedido;
         ajustePedido = { ...ajustePedido, valor: arred((total * ajustePedido.percentual) / 100) };
         mudancas.ajustePedido = ajustePedido;
+        /* Histórico do desconto ou acréscimo (revisão da junção): o valor novo fica registrado, com quem e quando,
+           no mesmo formato de ajustarPedido ({ em, por, antes, depois }) e o motivo "Pedido editado" */
+        if (antesAjuste.valor !== ajustePedido.valor) {
+          mudancas.ajustePedidoHistorico = [...(atual.ajustePedidoHistorico || []), { em: Date.now(), por, antes: antesAjuste, depois: ajustePedido, motivo: 'Pedido editado' }];
+        }
       }
       if (ajustePedido?.tipo === 'desconto' && ajustePedido.valor > total - 0.01) falhar(409, `O desconto do pedido #${atual.num} (${moedaTexto(ajustePedido.valor)}) ficaria maior que o novo total. Remova ou altere o desconto antes de editar.`);
       const cobrar = arred(total + difAjuste(ajustePedido));
@@ -865,10 +893,138 @@ function avisarMesa(comanda, rodada, tipo, total) {
 
 /**
  * Painel: cancela o pedido com o motivo, que vai para o cliente no WhatsApp e fica no pedido.
- * Pedido já pago (pagamento antecipado): o pagamento é estornado no caixa (o lançamento fica riscado, com o motivo;
- * nada é apagado). A devolução do dinheiro ao cliente (Pix, cartão, espécie) é feita pela loja.
+ * Pedido já pago (pagamento antecipado), duas situações:
+ *   • pago no turno aberto: o pagamento é estornado no caixa (o lançamento fica riscado, com o motivo; nada é apagado);
+ *   • pago num caixa que JÁ FECHOU (decisão do dono, 05/12, "Cancelar e devolver hoje"): o caixa do dia do pagamento
+ *     não muda; a devolução entra HOJE como saída "Estorno do pedido #N" (devolverHoje).
+ * A devolução do dinheiro ao cliente (Pix, cartão, espécie) é feita pela loja.
  */
-async function cancelarPedido(num, por, motivo) {
+const SEM_CAIXA_PARA_DEVOLVER = 'Abra o caixa para registrar a devolução e depois cancele o pedido.';
+const NOME_GRUPO_DEV = { dinheiro: 'dinheiro', cartao: 'cartão', pix: 'Pix' };
+const reaisTexto = (v) => `R$ ${arred(v).toFixed(2).replace('.', ',')}`;
+
+/** O pagamento antecipado do pedido no turno aberto (para o estorno do próprio lançamento) ou null */
+async function pagamentoNoTurnoAberto(c, caixa, p) {
+  /* Turno marcado: remontado do caixa novo, pelo id guardado no pedido. Pedido pago em produção antes da junção
+     (caminho do Miguel: só pagoAntes, sem pagamentoMov): procura no JSON do turno antigo, como ele fazia. */
+  if (caixa && p.pagamentoMov) return (await pagamentoDoTurno(c, caixa, p.pagamentoMov)) || null;
+  if (caixa && usaJson(caixa)) return caixa.dados.movimentos.find((m) => m.antecipado && m.pedido === p.num && !m.desfeita) || null;
+  return null;
+}
+
+/**
+ * Quanto do pagamento antecipado entrou no caixa, e em qual forma (segunda revisão da junção): os lançamentos ATIVOS
+ * da venda do pedido no caixa novo (origem venda; uma correção no caixa cancela a versão antiga e lança a certa).
+ * Pedido de produção sem lançamento na tabela: o JSON do turno antigo. Por último, o que o pedido guarda.
+ */
+async function pagoDoPedido(c, p) {
+  const porRef = p.pagamentoMov ? "AND detalhes->>'ref' = $2" : '';
+  const { rows } = await c.query(`SELECT forma, sum(valor)::bigint AS v FROM caixa_movimentos
+    WHERE pedido = $1 AND origem = 'venda' AND direcao = 'entrada' AND status = 'ativo' ${porRef}
+    GROUP BY forma ORDER BY sum(valor) DESC`, p.pagamentoMov ? [p.num, p.pagamentoMov] : [p.num]);
+  if (rows.length) return { valor: rows.reduce((s, x) => s + Number(x.v), 0) / 100, forma: rows[0].forma };
+  const { rows: [j] } = await c.query(`SELECT x FROM caixas t, jsonb_array_elements(COALESCE(t.dados->'movimentos', '[]'::jsonb)) x
+    WHERE x->>'pedido' = $1 AND x->>'antecipado' = 'true' AND NOT (x ? 'desfeita') ORDER BY t.id DESC LIMIT 1`, [String(p.num)]);
+  if (j) return { valor: Number(j.x.valor), forma: j.x.forma };
+  return { valor: arred(p.ajusteValor?.cobrado ?? aCobrar(p)), forma: p.pagoCom };
+}
+
+/** O atendente só usa os caixas liberados para ele (igual a mov.podeVer); sem usuário (servidor, testes): todos */
+const podeUsarCaixa = (u, k) => !u || u.perfil === 'admin' || (u.perfil === 'atendente' && !!k.atendente);
+
+/**
+ * Caixas de onde pode sair a devolução de hoje: ativos, abertos (os que abrem e fecham) e que guardam a forma do pagamento
+ * (recebem essa forma ou têm saldo nela), com o saldo nela (centavos). Só os que a pessoa pode usar.
+ * padrao: dinheiro → a gaveta de quem cancela (regra de caixas-receber); Pix e cartão → o "destino do cartão e do Pix"
+ * do caixa de quem cancela, senão o caixa de papel banco (Pix) ou maquininha (cartão). Se o padrão não tem saldo,
+ * vem marcado o primeiro que tem.
+ */
+async function caixasParaDevolver(c, forma, por, usuario, valorCent) {
+  const g = mov.grupoForma(forma);
+  const { rows } = await c.query(`SELECT k.*, s.id AS sessao_aberta FROM caixa_contas k LEFT JOIN caixa_sessoes s ON s.caixa = k.id AND s.aberta
+    WHERE k.ativo AND k.papel IS DISTINCT FROM 'historico' AND (NOT k.controla_sessao OR s.id IS NOT NULL) ORDER BY k.ordem, k.nome`);
+  const saldos = await mov.saldosPorForma(c, rows.map((k) => k.id));
+  const lista = rows.filter((k) => podeUsarCaixa(usuario, k) && ((k.recebe || []).includes(g) || saldos[k.id][g] > 0))
+    .map((k) => ({ id: k.id, nome: k.nome, papel: k.papel, saldo: saldos[k.id][g], recebe: k.recebe || [], usuarios: k.usuarios || [], abreEFecha: k.controla_sessao, destinoOutros: k.destino_outros || null }));
+  const preferidos = [];
+  if (g === 'dinheiro') preferidos.push(receber.padrao(lista, forma, por)?.id);
+  else {
+    const { rows: meus } = await c.query('SELECT destino_outros FROM caixa_contas WHERE ativo AND EXISTS (SELECT 1 FROM unnest(usuarios) u WHERE lower(u) = lower($1)) ORDER BY ordem, nome', [por || '']);
+    meus.forEach((k) => preferidos.push(k.destino_outros));
+    preferidos.push(lista.find((k) => k.papel === (g === 'pix' ? 'banco' : 'maquininha'))?.id);
+    preferidos.push(receber.padrao(lista, forma, por)?.id);
+  }
+  const candidatos = preferidos.filter(Boolean).map((id) => lista.find((k) => k.id === Number(id))).filter(Boolean);
+  const comSaldo = (k) => k.saldo >= valorCent;
+  const padrao = candidatos.find(comSaldo) || lista.find(comSaldo) || candidatos[0] || lista[0] || null;
+  return { grupo: g, lista, padrao: padrao?.id ?? null };
+}
+
+/**
+ * Painel, janela de cancelar: o pedido pago precisa de devolução de hoje? (o pagamento não está no turno aberto)
+ * Devolve { precisa, valor, forma, caixas: [{ id, nome, saldo }], padrao } para o campo "Devolver de".
+ */
+async function opcoesDevolucao(num, usuario) {
+  return db.tx(async (c) => {
+    const caixa = await caixaAberto(c);
+    const { rows: [linha] } = await c.query('SELECT * FROM pedidos WHERE num = $1', [Number(num)]);
+    if (!linha) falhar(404, `Pedido #${num} não encontrado.`);
+    const p = pedidoDaLinha(linha);
+    if (!jaPago(p) || ['concluido', 'cancelado'].includes(p.status) || (await pagamentoNoTurnoAberto(c, caixa, p))) return { precisa: false };
+    if (!caixa) return { precisa: true, semCaixa: true, mensagem: SEM_CAIXA_PARA_DEVOLVER };
+    const { valor, forma } = await pagoDoPedido(c, p);
+    const ops = await caixasParaDevolver(c, forma, usuario?.nome, usuario, cent(valor));
+    return { precisa: true, valor, forma, grupo: ops.grupo, padrao: ops.padrao, caixas: ops.lista.map(({ id, nome, saldo }) => ({ id, nome, saldo })) };
+  });
+}
+
+/**
+ * Devolução de hoje de um pedido pago num caixa que já fechou (dentro da transação que já travou o turno e o pedido).
+ * Saída "Estorno do pedido #N" no caixa novo (caixa_movimentos, origem e categoria do sistema "estorno"), na MESMA forma
+ * e no MESMO valor que entraram no caixa (pagoDoPedido), no caixa escolhido em "Devolver de" (ou no padrão).
+ * É o mesmo caminho das saídas do caixa (mov.gravar) nos dois tipos de turno: as saídas nunca foram para o JSON do
+ * turno antigo. O caixa e o fechamento do dia do pagamento não mudam. A chave "pedido:N:devolucao" impede lançar duas vezes.
+ */
+async function devolverHoje(c, caixa, p, porque, por, { caixa: escolhido = null, usuario = null } = {}) {
+  if (!caixa) falhar(409, SEM_CAIXA_PARA_DEVOLVER);
+  const { valor, forma } = await pagoDoPedido(c, p);
+  const g = mov.grupoForma(forma);
+  if (!['dinheiro', 'pix', 'credito', 'debito'].includes(forma) || !(valor > 0)) falhar(409, `O pagamento do pedido #${p.num} não foi encontrado no caixa. Fale com o administrador antes de cancelar.`);
+  const chave = `pedido:${p.num}:devolucao`;
+  const { rows: [ja] } = await c.query("SELECT id FROM caixa_movimentos WHERE chave = $1 AND status = 'ativo'", [chave]);
+  if (ja) falhar(409, `A devolução do pedido #${p.num} já foi registrada no caixa.`);
+  const ops = await caixasParaDevolver(c, forma, por, usuario, cent(valor));
+  const id = escolhido ? Number(escolhido) : ops.padrao;
+  if (!id) {
+    falhar(409, usuario?.perfil === 'atendente'
+      ? `Nenhum caixa que você pode usar guarda ${NOME_GRUPO_DEV[g]} para devolver o pedido #${p.num}. Peça ao administrador para cancelar o pedido.`
+      : `Nenhum caixa aberto guarda ${NOME_GRUPO_DEV[g]} para devolver o pedido #${p.num}. Abra o caixa ou faça um repasse antes de cancelar.`);
+  }
+  /* O caixa escolhido: existe, a pessoa pode usar, está aberto e guarda essa forma (a mesma lista da janela) */
+  const conta = await mov.travarCaixa(c, id);
+  mov.podeVer(usuario || { perfil: 'admin' }, conta);
+  const op = ops.lista.find((k) => k.id === conta.id);
+  if (!op) {
+    if (!conta.ativo) falhar(409, `O caixa ${conta.nome} está desativado. Escolha outro caixa.`);
+    if (conta.controla_sessao && !(await sessoes.aberta(c, conta.id))) falhar(409, `${conta.nome} está fechado. Escolha outro caixa ou abra-o antes.`);
+    falhar(400, `${conta.nome} não guarda ${NOME_GRUPO_DEV[g]}. Escolha outro caixa.`);
+  }
+  if (op.saldo < cent(valor)) {
+    falhar(409, `Não há ${reaisTexto(valor)} em ${NOME_GRUPO_DEV[g]} em ${conta.nome} para devolver o pedido #${p.num}. Escolha outro caixa ou faça um repasse antes.`);
+  }
+  const dia = ponte.diaDoTurno(caixa);
+  const m = await mov.gravar(c, conta, {
+    direcao: 'saida', origem: 'estorno', valor: cent(valor), data: dia, categoria: await categorias.porCodigo(c, 'estorno'), forma,
+    descricao: texto(`Estorno do pedido #${p.num} · ${porque}`, 200), pedido: p.num, chave,
+    detalhes: { devolucao: true, pedido: p.num, motivo: porque, pagoEm: p.pagoEm ?? p.pagoAntes?.em ?? null, pagamentoMov: p.pagamentoMov ?? null },
+  }, por);
+  return { em: Date.now(), por, valor, forma, devolucao: true, movimento: m.id, caixa: conta.id, caixaNome: conta.nome, dia };
+}
+
+/**
+ * opcoes: { caixa } = o caixa escolhido em "Devolver de" (pedido pago num caixa que já fechou) e { usuario } = quem cancela.
+ */
+async function cancelarPedido(num, por, motivo, { caixa: devolverDe = null, usuario = null } = {}) {
   const porque = texto(motivo, 200);
   if (!porque) falhar(400, 'Informe o motivo do cancelamento.');
   const pedido = await db.tx(async (c) => {
@@ -876,22 +1032,21 @@ async function cancelarPedido(num, por, motivo) {
     let estornar = null;
     const p = await alterarPedido(c, num, async (atual) => {
       if (['concluido', 'cancelado'].includes(atual.status)) falhar(409, 'Este pedido já foi finalizado.');
+      let devolucao = null;
       if (jaPago(atual)) {
-        /* Só o pagamento do turno aberto (turno marcado: remontado do caixa novo), pelo id guardado no pedido.
-           Pedido pago em produção antes da junção (caminho do Miguel: só pagoAntes, sem pagamentoMov):
-           procura no JSON do turno antigo, como ele fazia. */
-        if (caixa && atual.pagamentoMov) estornar = await pagamentoDoTurno(c, caixa, atual.pagamentoMov);
-        else if (caixa && usaJson(caixa)) estornar = caixa.dados.movimentos.find((m) => m.antecipado && m.pedido === atual.num && !m.desfeita) || null;
-        if (estornar?.desfeita) estornar = null;
-        if (!estornar) falhar(409, `O pagamento do pedido #${atual.num} foi registrado em um caixa já fechado. Estorne o pagamento pelo caixa antes de cancelar.`);
+        estornar = await pagamentoNoTurnoAberto(c, caixa, atual);
+        if (estornar?.desfeita) falhar(409, `O pagamento do pedido #${atual.num} já foi estornado no caixa.`);
+        /* Não está no turno aberto: o caixa do pagamento já fechou (ou não há caixa aberto) → devolve hoje */
+        if (!estornar) devolucao = await devolverHoje(c, caixa, atual, porque, por, { caixa: devolverDe, usuario });
       }
       /* Estoque: ainda na cozinha (em preparo ou pronto), os ingredientes voltam. Depois que saiu para entrega, não. */
       const devolvido = ['preparo', 'pronto'].includes(atual.status) ? await estoque.devolverPedido(c, atual, por) : null;
+      const estorno = estornar ? { em: Date.now(), por, valor: estornar.valor, forma: estornar.forma } : devolucao;
       return {
         status: 'cancelado', canceladoEm: Date.now(), canceladoPor: por, motivoCancelamento: porque, statusAntes: atual.status, ...(devolvido ? { estoque: devolvido } : {}),
-        ...(estornar ? { estorno: { em: Date.now(), por, valor: estornar.valor, forma: estornar.forma } } : {}),
+        ...(estorno ? { estorno } : {}),
         /* Telas do Miguel: "devolva o valor ao cliente" e "o pagamento já saiu do caixa" */
-        ...(estornar ? { pagoAntes: { ...(atual.pagoAntes || { em: atual.pagoEm, por: atual.pagoPor }), devolver: true, saiuDoCaixa: true } } : {}),
+        ...(estorno ? { pagoAntes: { ...(atual.pagoAntes || { em: atual.pagoEm, por: atual.pagoPor }), devolver: true, saiuDoCaixa: true } } : {}),
       };
     });
     if (estornar) {
@@ -939,6 +1094,7 @@ async function concluirEntrega(num, { forma, recebido, ajuste, caixa: noCaixa },
       if (perfil === 'motoboy' && atual.motoboy && atual.motoboy !== por) falhar(403, `O pedido #${atual.num} está com ${atual.motoboy}.`);
       /* Já pago antes (botão "Pagamento" ou "Já foi pago"): o motoboy só confirma a entrega, nada é cobrado nem entra na bolsa dele */
       if (jaPago(atual)) {
+        if (trouxeCobranca({ forma, recebido })) falhar(409, JA_PAGO_NAO_COBRAR);
         pagamento = null;
         return { status: 'concluido', entregueEm: Date.now(), motoboy: atual.motoboy || por, ...(atual.motoboy && atual.motoboy !== por ? { finalizadoPor: por } : {}) };
       }
@@ -1809,7 +1965,7 @@ module.exports = {
   definirConvenio, listarConvenios, extratoConvenio, receberConvenio, enviarExtratoConvenio, estornarConvenio, enviarComprovanteConvenio, textoComprovanteConvenio,
   mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe,
   abrirCaixas, fecharUmCaixa, juntarCaixa, vendaRapida, desfazerVendaRapida, corrigirMovimento, redividirComanda,
-  criarPedido, editarPedido, avancarPedido, ajustarPedido, pagarPedido, aCobrar, cancelarPedido, sairParaEntrega, concluirEntrega,
+  criarPedido, editarPedido, avancarPedido, ajustarPedido, pagarPedido, aCobrar, cancelarPedido, opcoesDevolucao, sairParaEntrega, concluirEntrega,
   lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
   buscarCliente, salvarCliente, removerEnderecoCliente, criarClientePelaLoja, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, definirSenhaComCodigo,
 };

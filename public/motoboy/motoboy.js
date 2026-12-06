@@ -73,7 +73,7 @@ function blocoCobrar(p) {
     <div class="cobrar cobrar--pago">
       <span class="cobrar__icone">${icone("check", "ic--sm")}</span>
       <div class="cobrar__texto"><span class="forte">Pagamento já recebido pela loja</span><span class="pequeno"><b>Não cobrar</b> na entrega · ${forma(p.pagoCom)?.nome || p.pagoCom || "-"}</span></div>
-      <span class="cobrar__valor"><s>${moeda(p.ajusteValor?.cobrado ?? p.aCobrar)}</s></span>
+      <span class="cobrar__valor"><s>${moeda(pedidos.valorPago(p))}</s></span>
     </div>`;
   const f = forma(p.pag);
   const dinheiro = p.pag === "dinheiro";
@@ -284,15 +284,45 @@ async function sair() {
    "Cobrar outro valor" (item 20): o cliente não tem o valor todo e o dono
    autorizou. Cobra o combinado em qualquer forma, com o motivo, que fica
    anotado no caixa e na bolsa. */
-/* Pedido pago antes na loja: o motoboy só confirma a entrega (nada é cobrado nem entra na bolsa dele) */
-async function confirmarEntregaPaga(p) {
-  const ok = await Fomito.confirmar(`Confirmar entrega do pedido #${p.num}`,
-    `O pagamento de ${moeda(p.aCobrar)} já foi recebido pela loja. Não cobre o cliente.`, "Confirmar entrega", false);
-  if (!ok) return;
-  await pedidos.concluirEntrega(p.num, {});
+/* Pedido pago antes na loja: o motoboy só confirma a entrega (nada é cobrado nem entra na bolsa dele).
+   Folha do Miguel (produção, 02/12), restaurada na revisão da junção: cliente, bairro, forma e o valor que a loja recebeu. */
+function confirmarEntregaPaga(p) {
+  const camada = document.createElement("div");
+  camada.className = "sobreposicao";
+  camada.innerHTML = `
+    <div class="folha receber">
+      <div class="folha__topo"><div class="pilha" style="gap:2px"><h2>Finalizar entrega #${p.num}</h2><span class="pequeno suave">${Fomito.esc(p.cliente)} · ${Fomito.esc(p.bairro)}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+      <div class="cobrar cobrar--pago">
+        <span class="cobrar__icone">${icone("check", "ic--sm")}</span>
+        <div class="cobrar__texto"><span class="forte">Já pago · não cobrar nada</span><span class="pequeno">O cliente pagou na loja (${(forma(p.pagoCom)?.nome || p.pagoCom || "-").toLowerCase().replace(/^pix$/, "Pix")}). Entregue o pedido sem cobrar.</span></div>
+        <span class="cobrar__valor">${moeda(pedidos.valorPago(p))}</span>
+      </div>
+      <button class="btn btn--sucesso btn--bloco" data-confirmar style="height:50px">${icone("check", "ic--sm")} Confirmar entrega</button>
+    </div>`;
+  document.body.appendChild(camada);
+  let enviando = false;
+  camada.addEventListener("click", async (e) => {
+    if (e.target === camada || e.target.closest("[data-fechar]")) return camada.remove();
+    if (!e.target.closest("[data-confirmar]") || enviando) return;
+    enviando = true;
+    try { await pedidos.concluirEntrega(p.num, {}); }
+    catch (err) { enviando = false; return erroNaEntrega(err, camada); }
+    camada.remove();
+    versao = versaoAtual();
+    render();
+    toast(`Pedido #${p.num} entregue. Já estava pago.`, "check");
+  });
+}
+
+/* A entrega foi recusada (ex.: 409 "Este pedido já foi pago. Não cobre o cliente de novo.", quando a loja registrou
+   o pagamento enquanto a tela de cobrar estava aberta): mostra a mensagem, fecha a janela e atualiza o pedido */
+async function erroNaEntrega(err, camada) {
+  toast(err.message || "Não foi possível concluir a operação. Tente novamente.", "info");
+  if (err.status !== 409) return;
+  camada.remove();
+  await Fomito.sincronizar().catch(() => {});
   versao = versaoAtual();
   render();
-  toast(`Pedido #${p.num} entregue.`, "check");
 }
 
 function abrirRecebimento(num) {
@@ -384,6 +414,7 @@ function abrirRecebimento(num) {
     const troco = dinheiro ? arred(recebido - valor()) : null;
     const ajuste = convenio ? null : AV.paraEnviar(aj, base);
     try { await pedidos.concluirEntrega(p.num, { forma: r.forma, recebido, ajuste, caixa: convenio ? null : r.caixa }); }
+    catch (err) { return erroNaEntrega(err, camada); } // ex.: a loja registrou o pagamento enquanto esta tela estava aberta
     finally { enviando = false; }
     camada.remove();
     versao = versaoAtual();

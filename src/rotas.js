@@ -130,7 +130,7 @@ r.put('/usuarios/:usuario', admin, ok(async (req, res) => {
       if (cx[0] && !turnoNovo(cx[0])) { // turno marcado: sem JSON para trocar (fase C)
         const d = cx[0].dados;
         if (d.motoboys?.[u.nome] && !d.motoboys[n]) { d.motoboys[n] = d.motoboys[u.nome]; delete d.motoboys[u.nome]; }
-        (d.movimentos || []).forEach((m) => { if (m.tipo === 'entrega' && !m.antecipado && m.por === u.nome) m.por = n; });
+        (d.movimentos || []).forEach((m) => { if (m.tipo === 'entrega' && m.por === u.nome) m.por = n; });
         await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [cx[0].id, d]);
       }
     }
@@ -320,7 +320,10 @@ r.post('/pedidos/:num/ajuste', admin, ok((req) => s.ajustarPedido(req.params.num
 r.post('/pedidos/:num/pagar', balcao, ok((req) => s.pagarPedido(req.params.num, req.body || {}, nome(req), req.usuario.perfil)));
 /* Editar pedido em Novos (Miguel, 02/12) */
 r.post('/pedidos/:num/editar', balcao, ok((req) => s.editarPedido(req.params.num, req.body || {}, nome(req))));
-r.post('/pedidos/:num/cancelar', balcao, ok((req) => s.cancelarPedido(req.params.num, nome(req), req.body?.motivo)));
+/* Pedido pago num caixa que já fechou ("Cancelar e devolver hoje"): a janela pergunta de qual caixa sai a devolução
+   (os que a pessoa pode usar, com o saldo na forma do pagamento); o cancelamento leva o caixa escolhido */
+r.get('/pedidos/:num/devolucao', balcao, ok((req) => s.opcoesDevolucao(req.params.num, req.usuario)));
+r.post('/pedidos/:num/cancelar', balcao, ok((req) => s.cancelarPedido(req.params.num, nome(req), req.body?.motivo, { caixa: req.body?.caixa || null, usuario: req.usuario })));
 r.post('/pedidos/sair', motoboy, ok((req) => s.sairParaEntrega(req.body.nums, nome(req))));
 r.post('/pedidos/:num/entregar', motoboy, ok((req) => s.concluirEntrega(req.params.num, req.body, nome(req), req.usuario.perfil)));
 

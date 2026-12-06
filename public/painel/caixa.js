@@ -283,7 +283,7 @@ function cartaoMovimento(g) {
         <span class="mov__seta">${icone("baixo", "ic--sm")}</span>
       </summary>
       <div class="mov__corpo">
-        ${g.desfeita ? `<div class="mov__aviso">${icone("fechar", "ic--sm")}<span><b>${m0.desfeita.estorno ? "Pagamento estornado" : "Venda desfeita"}</b> por ${escDia(m0.desfeita.por)} às ${horaCaixa(m0.desfeita.em)}<br><span class="fraco">“${escDia(m0.desfeita.motivo)}”</span></span></div>` : ""}
+        ${g.desfeita ? `<div class="mov__aviso">${icone("fechar", "ic--sm")}<span><b>${foiEstorno(m0) ? "Pagamento estornado" : "Venda desfeita"}</b> por ${escDia(m0.desfeita.por)} às ${horaCaixa(m0.desfeita.em)}<br><span class="fraco">“${escDia(m0.desfeita.motivo)}”</span></span></div>` : ""}
         ${avisoAjuste(g)}
         ${avisoCorrecao(g)}
         ${g.movs.map((m, i) => `
@@ -345,6 +345,9 @@ function blocoCorrecoes(correcoes) {
    as bolsas com a conferência de cada uma, as movimentações, as correções e
    todos os pedidos e mesas do dia (com o detalhe ao tocar). Não muda o caixa de hoje. */
 const escDia = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+/* "Pagamento estornado" ou "Venda desfeita". O estorno do cancelamento de pedido pago feito em produção antes da junção
+   (Miguel, 02 a 05/12) não tem "estorno: true", mas só venda rápida se desfaz: pagamento de pedido desfeito é estorno. */
+const foiEstorno = (m) => !!m.desfeita?.estorno || (m.tipo !== "rapida" && m.pedido != null);
 const diaLongo = (ts) => { const t = new Date(ts).toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" }); return t[0].toUpperCase() + t.slice(1); };
 const duracaoDia = (de, ate) => { const min = Math.max(0, Math.round((ate - de) / 60000)); return min >= 60 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, "0")}` : `${min} min`; };
 const bateu = (contado, esperado) => Math.abs(contado - esperado) < 0.005;
@@ -1040,7 +1043,7 @@ async function acoesPagamentoMov(m) {
     <div class="pilha fin-pagamento" style="gap:8px">
       <span class="pequeno forte">Pagamento</span>
       <span class="pequeno suave">${escDia(p.ref)} · ${CURTAS[p.forma] || escDia(p.forma)} ${moeda(p.valor)} · registrado por ${escDia(p.por)} às ${horaCaixa(p.hora)}${p.caixaNome ? ` · em ${escDia(p.caixaNome)}` : ""}</span>
-      ${p.desfeita ? `<span class="pequeno fraco">${p.desfeita.estorno ? "Pagamento estornado" : "Venda desfeita"} por ${escDia(p.desfeita.por)} às ${horaCaixa(p.desfeita.em)}.</span>` : ""}
+      ${p.desfeita ? `<span class="pequeno fraco">${foiEstorno(p) ? "Pagamento estornado" : "Venda desfeita"} por ${escDia(p.desfeita.por)} às ${horaCaixa(p.desfeita.em)}.</span>` : ""}
       ${botoes.length ? `<div class="linha" style="gap:8px;flex-wrap:wrap">${botoes.join("")}</div>` : ""}
       <p class="pequeno fraco">A correção não apaga registros: o lançamento incorreto fica cancelado, com o motivo, e o lançamento correto o substitui.</p>
     </div>`;
@@ -1193,6 +1196,7 @@ function janelaFechar(id = null) {
     </div>
     ${temCartao ? blocoMaquininha(esp, "caixa", "Cartão (extrato da maquininha)") : `<p class="pequeno fraco">${icone("cartao", "ic--sm")} Nenhum pagamento em cartão neste caixa desde a abertura.</p>`}
     ${s.pix ? `<p class="pequeno fraco">${icone("pix", "ic--sm")} Pix ${reaisC(s.pix)}: apenas registro (creditado diretamente na conta).</p>` : ""}
+    ${s.devolucoes ? `<p class="pequeno fraco">${icone("info", "ic--sm")} Devoluções de pedidos pagos em outro dia (“Estorno do pedido”): ${[["credito", "crédito"], ["debito", "débito"], ["pix", "Pix"]].filter(([f]) => s.devolucoes[f]).map(([f, n]) => `${n} ${reaisC(s.devolucoes[f])}`).join(" · ")}. Já descontadas do cartão e do Pix acima.</p>` : ""}
     ${temOutros && sempre.length ? `
     <div class="campo"><label for="outrosPara">Destino do cartão e do Pix (${reaisC((k.saldos?.cartao || 0) + (k.saldos?.pix || 0))})</label>
       <select id="outrosPara" class="input"><option value="">Manter em ${escDia(k.nome)}</option>${opcoesCaixas(sempre, k.destinoOutros, false)}</select></div>` : ""}

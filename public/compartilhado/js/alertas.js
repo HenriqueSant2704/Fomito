@@ -159,6 +159,8 @@ window.Fomito = window.Fomito || {};
     const a = pedido.ajustePedido; // desconto ou acréscimo dado pelo administrador no pedido
     const cobrar = a ? Math.round((total + (a.tipo === "acrescimo" ? a.valor : -a.valor)) * 100) / 100 : total;
     const pago = !!(pedido.pagoAntecipado || pedido.pagoAntes); // pago antes da entrega ou da retirada
+    /* O que entrou no caixa: o "outro valor" do pagamento, senão o valor a cobrar (igual a Fomito.pedidos.valorPago) */
+    const valorPago = pedido.ajusteValor?.cobrado ?? cobrar;
     const meio = [
       { col: [[{ r: "pedido" }, ` #${pedido.num}`], [{ r: pedido.modo === "entrega" ? "entrega" : "retirada" }]] },
       { t: data },
@@ -173,12 +175,14 @@ window.Fomito = window.Fomito || {};
       ...(pedido.modo === "entrega" ? [{ col: [[{ r: "taxa" }], [(pedido.taxa ?? loja.taxaEntrega) > 0 ? valor(pedido.taxa ?? loja.taxaEntrega) : "Grátis"]] }] : []),
       { col: [[{ r: "total" }], ["R$ " + valor(total)]] },
       /* Desconto ou acréscimo do pedido: a notinha mostra quanto cobrar de verdade */
-      ...(a ? [{ col: [[a.tipo === "acrescimo" ? "Acrescimo" : "Desconto"], [(a.tipo === "acrescimo" ? "+ " : "- ") + valor(a.valor)]] }, { col: [["A COBRAR"], ["R$ " + valor(cobrar)]] }] : []),
+      ...(a ? [{ col: [[a.tipo === "acrescimo" ? "Acrescimo" : "Desconto"], [(a.tipo === "acrescimo" ? "+ " : "- ") + valor(a.valor)]] }, ...(pago ? [] : [{ col: [["A COBRAR"], ["R$ " + valor(cobrar)]] }])] : []),
+      /* Pedido já pago: em vez de "A COBRAR", o valor que foi pago */
+      ...(pago ? [{ col: [["PAGO"], ["R$ " + valor(valorPago)]] }] : []),
       { t: linha },
       /* Pago antes (botão "Pagamento" ou "Já foi pago", ex.: Pix por telefone): a notinha avisa para não cobrar na entrega/retirada.
          Junção com a main: uma marca só ("*** JA PAGO - NAO COBRAR ***", rótulo editável), com a forma de pagamento. */
       ...(pago
-        ? [{ p: [{ r: "pagamento" }, `: ${Fomito.formaPag(pedido.pagoCom)?.nome || pedido.pagoCom}${pedido.ajusteValor ? ` R$ ${valor(pedido.ajusteValor.cobrado)}` : ""}`] }, { p: [{ r: "jaPago" }] }]
+        ? [{ p: [{ r: "pagamento" }, `: ${Fomito.formaPag(pedido.pagoCom)?.nome || pedido.pagoCom}`] }, { p: [{ r: "jaPago" }] }]
       /* Convênio: o cliente paga no fechamento, então a notinha avisa para não cobrar na entrega/retirada */
       : pedido.pag === "convenio"
         ? [{ p: [{ r: "pagamento" }, `: ${forma.nome}${pedido.convenio?.empresa ? ` ${pedido.convenio.empresa}` : ""}`] }, { p: [{ r: "naoCobrar" }] }]

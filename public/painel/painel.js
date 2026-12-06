@@ -562,7 +562,7 @@ function seloPagamento(p) {
   const a = p.ajustePedido;
   const forma = Fomito.formaPag(p.pagoCom)?.nome || p.pagoCom;
   return (a ? `<div class="pedido__situacao ${a.tipo === "desconto" ? "texto-desconto" : "texto-amais"}">${icone("editar", "ic--sm")}<span>${textoAjuste(a)} · ${Fomito.esc(a.motivo)}</span></div>` : "")
-    + (pagoAntes(p) ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Pagamento recebido: <b>${moeda(Fomito.pedidos.aCobrar(p))}</b> em ${String(forma).toLowerCase()}${p.trocoDado ? `, troco de ${moeda(p.trocoDado)}` : ""} · ${Fomito.esc(p.pagoPor)} às ${Fomito.pedidos.hora(p.pagoEm)}. Não cobrar novamente.</span></div>` : "");
+    + (pagoAntes(p) ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Pagamento recebido: <b>${moeda(Fomito.pedidos.valorPago(p))}</b> em ${String(forma).toLowerCase()}${p.trocoDado ? `, troco de ${moeda(p.trocoDado)}` : ""} · ${Fomito.esc(p.pagoPor)} às ${Fomito.pedidos.hora(p.pagoEm)}. Não cobrar novamente.</span></div>` : "");
 }
 
 function cardPedido(p) {
@@ -851,7 +851,14 @@ document.addEventListener("click", async (e) => {
     pagamento = await janelaRetirada(antes);
     if (!pagamento) return;
   }
-  const p = await Fomito.pedidos.avancar(antes.num, pagamento, antes.status);
+  let p;
+  try { p = await Fomito.pedidos.avancar(antes.num, pagamento, antes.status); }
+  catch (err) {
+    /* 409: o pedido mudou em outro aparelho (ex.: "Este pedido já foi pago. Não cobre o cliente de novo."): avisa e atualiza */
+    toast(err.message || "Não foi possível concluir a operação. Tente novamente.", "info");
+    if (err.status === 409) { await Fomito.sincronizar().catch(() => {}); pedidosSincronizados(); renderPedidos(); }
+    return;
+  }
   pedidosSincronizados();
   renderPedidos();
 

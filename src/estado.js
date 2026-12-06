@@ -10,6 +10,13 @@ const { pedidoDaLinha, comandaDaLinha, comandaDaEquipe, clienteParaTela } = requ
 /* Pedido para as telas: sem pagamentoConvenio (fase C), que liga a venda no convênio ao turno e é só do servidor
    (traz o nome de quem recebeu e o motivo de estorno; o cliente não deve ver). Na gravação o servidor usa pedidoDaLinha inteiro. */
 const pedidoParaTela = (r) => { const { pagamentoConvenio: _, ...p } = pedidoDaLinha(r); return p; };
+/* App do cliente (segunda revisão da junção): do estorno vai só o que a tela dele pode usar (quando, quanto e a forma).
+   Ficam no servidor o caixa, o nome do caixa, o lançamento e quem fez a devolução. */
+const pedidoParaCliente = (r) => {
+  const p = pedidoParaTela(r);
+  if (p.estorno) p.estorno = { em: p.estorno.em, valor: p.estorno.valor, forma: p.estorno.forma, ...(p.estorno.devolucao ? { devolucao: true } : {}) };
+  return p;
+};
 const { inicioDoDia, dispositivoDe, arred, separarNumero } = require('./util');
 const turno = require('./turno');
 const avaliacoes = require('./avaliacoes');
@@ -262,7 +269,7 @@ async function estado(req, res) {
       const { rows } = tel
         ? await db.query(`SELECT * FROM pedidos WHERE telefone = $1 AND criado_em > now() - interval '90 days' ORDER BY criado_em DESC LIMIT 40`, [tel])
         : await db.query(`SELECT * FROM pedidos WHERE dispositivo = $1 AND status NOT IN ('concluido', 'cancelado') AND criado_em > now() - interval '12 hours' ORDER BY criado_em DESC LIMIT 10`, [disp]);
-      r.pedidos = rows.map(pedidoParaTela);
+      r.pedidos = rows.map(pedidoParaCliente);
       /* A avaliação de cada pedido (ajuste 74): mostra as estrelas ou o botão "Avaliar" */
       const notas = await avaliacoes.dosPedidos(r.pedidos.map((p) => p.num));
       r.pedidos.forEach((p) => { p.avaliacao = notas[p.num] || null; });

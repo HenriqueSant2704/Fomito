@@ -55,6 +55,10 @@ test('editar pedido em Novos', { skip: pular }, async (t) => {
     await s.ajustarPedido(pct.num, { tipo: 'desconto', modo: 'percentual', valor: 10, motivo: 'Cliente fiel' }, 'Dono', 'admin');
     const e = await s.editarPedido(pct.num, { itens: [{ id: a.id, qtd: 1 }] }, 'Ana');
     assert.equal(e.ajustePedido.valor, Math.round(((e.total * 10) / 100) * 100) / 100);
+    /* O recálculo entra no histórico do desconto (quem, quando, antes e depois, "Pedido editado") */
+    const h = e.ajustePedidoHistorico.at(-1);
+    assert.deepEqual([h.por, h.motivo, h.depois.valor, h.antes.valor > h.depois.valor], ['Ana', 'Pedido editado', e.ajustePedido.valor, true]);
+    assert.equal(e.ajustePedidoHistorico.length, 2, 'o desconto e a edição');
     const reais = await s.criarPedido({ ...entrega, pag: 'pix', troco: null, itens: [{ id: a.id, qtd: 3 }] }, { equipe: true });
     const grande = Math.round((a.preco * 2 + taxa) * 100) / 100;
     await s.ajustarPedido(reais.num, { tipo: 'desconto', modo: 'valor', valor: grande, motivo: 'Cortesia da casa' }, 'Dono', 'admin');

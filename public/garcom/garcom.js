@@ -724,10 +724,11 @@ function atualizarTudo() {
   renderMesas();
   if (estado.mesaAtual) renderComanda();
   /* Painel › Pedidos › Aguardando pagamento › "Fechar conta": já abre a janela de fechar a conta.
-     Uma vez só (junção com a main): atualizarTudo roda a cada mudança nas comandas e reabria a janela. */
-  if (estado.mesaAtual && paramsTela.get("conta") && mesas[estado.mesaAtual - 1]?.comanda && Fomito.turno.conferir()) {
+     Uma vez só (junção com a main): atualizarTudo roda a cada mudança nas comandas e reabria a janela.
+     O parâmetro sai ANTES de conferir o turno: com o dia bloqueado, o aviso aparece uma vez, e não a cada atualização. */
+  if (estado.mesaAtual && paramsTela.get("conta") && mesas[estado.mesaAtual - 1]?.comanda) {
     paramsTela.delete("conta");
-    abrirFechamento(mesas[estado.mesaAtual - 1]);
+    if (Fomito.turno.conferir()) abrirFechamento(mesas[estado.mesaAtual - 1]);
   }
 }
 
