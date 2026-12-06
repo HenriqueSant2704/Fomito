@@ -1873,7 +1873,7 @@ let rascunhoLoja = null; // cópia dos dados da loja enquanto o dono edita
 
 function configLoja() {
   if (!rascunhoLoja) {
-    rascunhoLoja = { ...structuredClone(dados.lanchonete), formas: Object.fromEntries(dados.formasPagamento.map((f) => [f.id, f.ativa !== false])) };
+    rascunhoLoja = { ...structuredClone(dados.lanchonete) }; // lote 7: as formas saíram daqui (Configurações › Caixa › Formas de pagamento)
     /* Endereço antigo num campo só ("Av. Brasil, 1500, Centro"): separa em rua, número e bairro */
     if (!rascunhoLoja.rua && rascunhoLoja.endereco) {
       const m = rascunhoLoja.endereco.match(/^(.*?),\s*(\d+\w*|s\/?n)\s*(?:,\s*(.*))?$/i);
@@ -1901,14 +1901,6 @@ function configLoja() {
             <span class="pequeno suave" id="previaFuncionamento">Exibição no cardápio: <b>${Fomito.textoFuncionamento(l) || "-"}</b></span></div>
           <div class="campo" style="grid-column:1/-1"><label for="cfgMapa">Link do Google Maps <span class="fraco">(opcional)</span></label><input id="cfgMapa" class="input" data-loja="mapa" value="${esc(l.mapa)}" placeholder="https://maps.app.goo.gl/...">
             <span class="pequeno fraco">No Google Maps, procure a loja → Compartilhar → Copiar link. Sem o link, o cardápio abre o mapa pelo endereço.</span></div>
-        </div>
-      </div>
-      <div class="card painel-card">
-        <h3>Formas de pagamento</h3>
-        <div>
-          ${dados.formasPagamento.map((f) => `
-            <div class="config-pag"><span class="linha" style="gap:10px"><span class="opcao__icone">${icone(f.icone, "ic--sm")}</span>${f.nome}</span>
-            <label class="interruptor"><input type="checkbox" id="pag-${f.id}" data-forma-ativa="${f.id}" ${l.formas[f.id] ? "checked" : ""}><span></span></label></div>`).join("")}
         </div>
       </div>
     </div>`;
@@ -2065,9 +2057,8 @@ function ligarConfig() {
       await Fomito.config.salvar(rascunho);
       if (rascunhoLoja) {
         /* Taxa e tempo de entrega são da aba Entrega: a cópia da loja não volta os valores antigos */
-        const { formas, taxaEntrega: _taxa, tempoEntrega: _tempo, ...loja } = rascunhoLoja;
+        const { taxaEntrega: _taxa, tempoEntrega: _tempo, ...loja } = rascunhoLoja;
         Object.assign(dados.lanchonete, loja, { mesas: Number(loja.mesas) || 0, horario: Fomito.textoFuncionamento(loja) });
-        dados.formasPagamento.forEach((f) => { f.ativa = formas[f.id]; });
         await Fomito.salvarCardapio();
         rascunhoLoja = null;
       }
@@ -2135,7 +2126,6 @@ function ligarConfig() {
 
     if (t.id === "sAtivo") rascunho.som.ativo = t.checked;
     if (t.id === "sVolume") alertas.tocarAlerta(rascunho.som.volume); // ao soltar o controle, já toca no volume escolhido
-    if (t.dataset.formaAtiva) rascunhoLoja.formas[t.dataset.formaAtiva] = t.checked;
     if (t.id === "mLogo" && t.files[0]) {
       Fomito.lerImagem(t.files[0], 512).then((url) => { rascunho.marca.logo = url; renderConfiguracoes(); });
     }

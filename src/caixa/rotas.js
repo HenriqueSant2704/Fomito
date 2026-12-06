@@ -70,6 +70,10 @@ r.post('/sessoes/:id/ajustar', balcao, ok((req) => ajustes.ajustar(req.params.id
 r.post('/sessoes/:id/ajustes/:mov/desfazer', balcao, ok((req) => ajustes.desfazer(req.params.id, req.params.mov, req.body || {}, req.usuario)));
 r.put('/ajustes/quem', admin, ok((req) => ajustes.definirQuem(req.body || {}, req.usuario)));
 /* Etapa 5 · lote 3: como a taxa da forma entra no caixa ({ modo: 'lancar' | 'relatorio' }), só o administrador */
+/* Etapa 5 · lote 7: Configurações › Caixa › Formas de pagamento (só o administrador; a Etapa 4 troca por tela.configuracoes) */
+r.get('/formas', admin, ok(() => require('../formas').paraConfig()));
+r.post('/formas', admin, ok((req) => require('../formas').salvarForma(null, req.body || {}, req.usuario)));
+r.put('/formas/:codigo', admin, ok((req) => require('../formas').salvarForma(req.params.codigo, req.body || {}, req.usuario)));
 r.put('/taxa-modo', admin, ok((req) => require('./taxas').definirModo(req.body || {}, req.usuario)));
 /* Etapa 5 · lote 4: "A receber" (o que as maquininhas, o Pix e os vales ainda vão depositar). O atendente vê só os caixas dele */
 r.get('/receber', balcao, ok(async (req) => {

@@ -80,6 +80,8 @@ async function carregarBaseFin(forcar = false) {
     const [contas, categorias, usuarios] = await Promise.all([
       Fomito.api("GET", "/financeiro/contas"), Fomito.api("GET", "/financeiro/categorias"), Fomito.api("GET", "/financeiro/movimentos/usuarios")]);
     Object.assign(fin, { contas, categorias, usuarios, erro: "" });
+    /* Etapa 5 · lote 7: o cadastro das formas (Configurações › Caixa; só o administrador) */
+    if (ehAdmin) fin.formasCfg = await Fomito.api("GET", "/financeiro/formas").catch(() => fin.formasCfg || null);
   } catch (err) { fin.erro = err.message; }
 }
 
@@ -397,12 +399,13 @@ function desenharContas() {
   if (!secao || secao.hidden) return;
   if (!fin.contas) { secao.innerHTML = `<div class="card painel-card"><p class="form-erro">${finEsc(fin.erro || "Não foi possível carregar os caixas. Tente novamente.")}</p></div>`; return; }
   const ativos = finContas().filter((k) => k.ativo);
-  const abas = [["caixas", "Caixas"], ["categorias", "Categorias"]];
+  /* Etapa 5 · lote 7: Formas de pagamento e Serviço da mesa (formas.js), como no mockup ConfigCaixa */
+  const abas = [["caixas", "Caixas"], ...(ehAdmin ? [["formas", "Formas de pagamento"], ["servico", "Serviço da mesa"]] : []), ["categorias", "Categorias"]];
   /* A barra de abas de Configurações em cima (painel.js); embaixo, Caixas ou Categorias */
   secao.innerHTML = `
     ${barraAbasConfig("caixa")}
     <div class="segmentado" role="tablist" aria-label="Cadastro do caixa">${abas.map(([id, nome]) => `<button type="button" role="tab" class="${fin.abaContas === id ? "ativo" : ""}" aria-selected="${fin.abaContas === id}" data-aba-contas="${id}">${nome}</button>`).join("")}</div>
-    ${fin.abaContas === "categorias" ? abaCategoriasFin() : `
+    ${fin.abaContas === "formas" && ehAdmin ? abaFormasFin() : fin.abaContas === "servico" && ehAdmin ? abaServicoFin() : fin.abaContas === "categorias" ? abaCategoriasFin() : `
       <div class="card painel-card fin-total">
         <div class="pilha" style="gap:2px"><span class="pequeno suave">Saldo atual de todos os caixas</span><span class="fin-total__valor num ${fin.contas.total < 0 ? "valor-saida" : ""}">${moedaC(fin.contas.total)}</span><span class="pequeno fraco">${ativos.length} ${ativos.length === 1 ? "caixa ativo" : "caixas ativos"}</span></div>
         <button class="btn btn--primario" data-nova-conta>${icone("mais", "ic--sm")} Novo caixa</button>
@@ -828,6 +831,9 @@ function janelaConta(id) {
   const comSessaoPadrao = (t) => t === "dinheiro_fisico" || t === "entregador";
   const recebePadrao = (t) => ({ dinheiro_fisico: ["dinheiro", "cartao", "pix"], entregador: ["dinheiro", "cartao", "pix"], conta_bancaria: ["pix"], carteira_digital: ["cartao"] }[t] || []);
   const recebe = k ? k.recebe || [] : recebePadrao(tipo);
+  /* Etapa 5 · lote 7: "Formas que entram aqui" pelo cadastro (o cadastro manda); sem ele (atendente), o recebe de antes */
+  const formasDoCadastro = (fin.formasCfg?.formas || []).filter((f) => f.tipo !== "convenio");
+  const entraAqui = (f) => (k ? (f.caixas || []).includes(k.id) : recebe.includes(f.grupo) && f.ativa);
   /* Quem usa: a equipe (menos o administrador) e quem já estava marcado */
   const equipe = (sessao.usuarios() || []).filter((u) => u.perfil !== "admin").map((u) => u.nome);
   const usuarios = k?.usuarios || [];
@@ -840,9 +846,13 @@ function janelaConta(id) {
       <div class="campo"><label for="ctNome">Nome <span class="obrigatorio">*</span></label><input id="ctNome" class="input" maxlength="60" value="${finEsc(k?.nome || "")}" placeholder="Ex.: Caixa do Leo, Maquininha 2"></div>
       <div class="campo"><label for="ctTipo">Tipo</label><select id="ctTipo" class="input">${Object.entries(tipos).map(([v, t]) => `<option value="${v}" ${v === tipo ? "selected" : ""}>${t}</option>`).join("")}</select></div>
     </div>
+    ${formasDoCadastro.length ? `
+    <div class="campo"><span class="rotulo-campo">Formas que entram aqui</span>
+      <div class="linha fin-escolhas">${formasDoCadastro.map((f) => `<label class="fin-escolha"><input type="checkbox" data-forma-caixa="${finEsc(f.codigo)}" data-grupo-forma="${f.grupo}" ${entraAqui(f) ? "checked" : ""}><span>${finEsc(f.nome)}${f.ativa ? "" : " (desligada)"}</span></label>`).join("")}</div>
+      <span class="pequeno fraco">Sem nenhuma marcada, o caixa apenas guarda valores (ex.: cofre).</span></div>` : `
     <div class="campo"><span class="rotulo-campo">Formas de pagamento recebidas</span>
       <div class="linha fin-escolhas">${Object.entries(RECEBE_FIN).map(([v, t]) => `<label class="fin-escolha"><input type="checkbox" data-recebe="${v}" ${recebe.includes(v) ? "checked" : ""}><span>${t}</span></label>`).join("")}</div>
-      <span class="pequeno fraco">Ao receber um pagamento, a pessoa escolhe entre os caixas abertos que aceitam aquela forma. Sem nenhuma opção marcada, o caixa apenas guarda valores (ex.: cofre).</span></div>
+      <span class="pequeno fraco">Ao receber um pagamento, a pessoa escolhe entre os caixas abertos que aceitam aquela forma. Sem nenhuma opção marcada, o caixa apenas guarda valores (ex.: cofre).</span></div>`}
     <div class="campo"><span class="rotulo-campo">Usuários do caixa</span>
       ${nomes.length ? `<div class="linha fin-escolhas">${nomes.map((n) => `<label class="fin-escolha"><input type="checkbox" data-usuario-caixa="${finEsc(n)}" ${marcado(n) ? "checked" : ""}><span>${finEsc(n)}</span></label>`).join("")}</div>` : `<p class="pequeno suave">Nenhum membro da equipe cadastrado (menu Equipe).</p>`}
       <span class="pequeno fraco">Quando o usuário marcado recebe um pagamento, este caixa já vem selecionado (é possível trocar). Sem usuários marcados, o caixa fica disponível para toda a equipe.</span></div>
@@ -881,6 +891,7 @@ function janelaConta(id) {
       nome, tipo: $("#ctTipo", c).value, controlaSessao: $("#ctSessao", c).checked, permiteNegativo: $("#ctNegativo", c).checked,
       atendente: $("#ctAtendente", c).checked, exigeComprovante: $("#ctComprovante", c).checked, responsavel: $("#ctResp", c).value, obs: $("#ctObs", c).value,
       recebe: $$("[data-recebe]", c).filter((x) => x.checked).map((x) => x.dataset.recebe),
+      ...($("[data-forma-caixa]", c) ? { formas: $$("[data-forma-caixa]", c).filter((x) => x.checked).map((x) => x.dataset.formaCaixa) } : {}),
       usuarios: $$("[data-usuario-caixa]", c).filter((x) => x.checked).map((x) => x.dataset.usuarioCaixa),
       destinoOutros: $("#ctSessao", c).checked ? Number($("#ctDestino", c).value) || null : null,
     };
@@ -918,6 +929,7 @@ function janelaConta(id) {
       $("#ctSessao", c).checked = comSessaoPadrao(e.target.value);
       const r = recebePadrao(e.target.value);
       $$("[data-recebe]", c).forEach((x) => { x.checked = r.includes(x.dataset.recebe); });
+      $$("[data-forma-caixa]", c).forEach((x) => { x.checked = r.includes(x.dataset.grupoForma); });
     },
   });
   /* "Fazer repasse" (desativar com saldo): fecha esta janela e abre o Repasse com este caixa já escolhido

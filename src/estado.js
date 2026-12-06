@@ -280,6 +280,8 @@ async function estado(req, res) {
     /* A ficha técnica fica só com o administrador. O cliente (cardápio online e QR da mesa) não recebe os itens
        "Somente na loja" (Etapa 3); a equipe (garçom, atendente, motoboy) recebe todos. */
     r.cardapio = u?.perfil === 'admin' ? atual.cardapio : u ? loja.cardapioPublico() : loja.cardapioDoCliente();
+    /* Etapa 5 · lote 8: as formas ligadas do cadastro, com os canais (as telas listam por elas: Fomito.formasDoCanal) */
+    r.formas = await require('./formas').paraTelas();
   }
   r.maisPedidos = await maisPedidos();
   /* Revisão da Etapa 3: o cliente não recebe os itens "Somente na loja" também na lista dos mais pedidos */

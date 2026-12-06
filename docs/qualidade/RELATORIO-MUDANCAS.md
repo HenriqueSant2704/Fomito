@@ -2796,3 +2796,85 @@ Base:
 - Relatório "Serviço por garçom" e exportação.
 
 Publicação neutra: idêntica. **Suíte completa: 462 de 462.**
+
+## Etapa 5 · lote 7: telas de Configurações (formas, serviço, caixas) (local, branch `etapa5`; 466/466 em 06/12; aguardando a conferência no navegador)
+
+Base: `ETAPA5-PLANO-TECNICO.md`, item 9, e o mockup ConfigCaixa. **A partir deste lote o cadastro das formas manda.**
+
+### Servidor
+**`src/formas.js`**
+- `:359` `paraTelas`: as formas ligadas, com tipo, grupo e canais. Vão para todas as telas em `estado.formas` (`src/estado.js:284`) junto com o cardápio.
+- `:364` `codigosEmUso`: os códigos já usados em pagamentos do caixa ou em pedidos.
+- `:371` `paraConfig`: todas as formas, com `tipoTravado`, os tipos, os canais e os limites.
+- `:380` `lerForma` e `:406` `salvarForma` (criar ou editar, só o administrador). Validações:
+  - **um dinheiro e um convênio só** (são do sistema);
+  - **tipo travado depois do primeiro uso** (o do dinheiro e o do convênio, sempre);
+  - pelo menos um canal;
+  - caixas ativos e o **padrão dentro da lista**;
+  - o convênio não entra em caixa;
+  - **taxa de 0 a 20%** e fixa até R$ 100,00;
+  - prazo de 0 a 365 dias, corridos ou úteis.
+- Na mesma transação de `salvarForma`:
+  - trava `caixa_contas` antes de `formas_pagamento`;
+  - recalcula o "recebe" de todos os caixas;
+  - regrava o espelho do cardápio (versão + 1: as telas buscam as formas de novo);
+  - registra a **auditoria** (ação criar ou editar, alvo `forma`, com o antes e o depois).
+  - Depois da transação, `invalidar()`.
+  - A forma nova recebe o código `f<id>`.
+- `:453` `definirFormasDoCaixa`: Caixas › "Formas que entram aqui". O caixa fica exatamente nas formas marcadas. Se saiu de uma forma em que era o padrão, ela volta a "Caixa de quem recebe". O "recebe" do caixa sai do cadastro.
+- `:473` `preparar`: **o acerto pelo "recebe" do lote 5b saiu** (`acertarPeloRecebe` foi apagada). Nos inícios seguintes, o "recebe" de cada caixa ativo é que é refeito pelas formas, com aviso no terminal. Se a versão anterior mexer num caixa, vale o cadastro.
+
+**`src/caixa/contas.js:163` e `:197`:** com `formas` no corpo (a tela nova), o cadastro manda. Sem ele (tela antiga), continua o acerto pelo "recebe", como antes.
+
+**Rotas novas** (`src/caixa/rotas.js:74-76`): `GET /api/financeiro/formas`, `POST /api/financeiro/formas`, `PUT /api/financeiro/formas/:codigo`.
+
+### Telas
+**`public/painel/formas.js`** (novo, carregado depois de `financeiro.js`)
+- **Formas de pagamento** (`:41`):
+  - tabela Forma / Quando o dinheiro chega / Taxa / Entra em / Ativa / Editar. Exemplos: "Pede troco", "Na hora", "Cai em 30 dias", "Cobrado no fechamento do convênio"; "3,19% + R$ 0,10"; o caixa padrão ou "Caixa de quem recebe";
+  - "Como mostrar a taxa", com os dois modos (`PUT /financeiro/taxa-modo`);
+  - "+ Nova forma".
+- **Editar forma** (`:73`):
+  - nome; tipo (travado depois do uso, com o aviso);
+  - "Onde aparece" (cardápio online, balcão e Frente de caixa, entrega, mesa);
+  - "Entra nos caixas" e "Caixa que já vem marcado" (com a opção "Caixa de quem recebe");
+  - taxa em % e fixa em R$; prazo em dias, corridos ou úteis; ativa;
+  - o aviso "A mudança vale para os próximos pagamentos.".
+- **Serviço da mesa** (`:132`): ligado, percentual e "Na conta" (já vem incluído / só entra se o garçom incluir), com a ajuda "Ligue só depois de atualizar os celulares dos garçons." (`PUT /config/servico`).
+
+**`public/painel/financeiro.js`**
+- `:84`: carrega o cadastro para o administrador.
+- `:403`: as abas Caixas · Formas de pagamento · Serviço da mesa · Categorias.
+- Caixas › Editar (`:835`, `:851`, `:894`): **"Formas que entram aqui"**, uma opção por forma do cadastro, no lugar de Dinheiro/Cartão/Pix. Num caixa novo, as marcadas seguem o tipo.
+
+**`public/painel/painel.js:1876`:** o interruptor antigo das formas saiu de Configurações › Funcionamento.
+
+Sem descrição de página. A tabela tem 6 colunas e cabe em 1280 px.
+
+### Rotas que a Etapa 4 troca por `tela.configuracoes` (hoje, só o administrador)
+| Rota | Lote |
+|---|---|
+| `GET /api/financeiro/formas`, `POST /api/financeiro/formas`, `PUT /api/financeiro/formas/:codigo` | 7 |
+| `PUT /api/financeiro/taxa-modo` (`taxas.definirModo` confere `perfil === 'admin'`) | 3 |
+| `PUT /api/config/servico` | 6 |
+| `PUT /api/loja/entrega` | 5 |
+| `GET /api/financeiro/relatorios/receber` e `/servico` (e as exportações) | 4 e 6 |
+
+Ficam como estão: `GET /api/financeiro/receber` (administrador e atendente, este só com os seus caixas) e `POST /api/comandas/:mesa/servico` (garçom, atendente e administrador).
+
+### Testes
+- `test/etapa5-config.test.js` (novo, 5 partes): criar com código, espelho, recebe e auditoria; as validações; tipo travado depois do uso; forma desligada some das telas; "Formas que entram aqui", com o padrão que sai e a tela antiga.
+- `test/etapa5-formas.test.js`: o teste do lote 5b (formas pelo recebe) virou o do lote 7 (o recebe pelo cadastro).
+- **Suíte completa: 466 de 466.**
+
+### Roteiro no navegador
+1. Configurações › Caixa: as abas Caixas, Formas de pagamento, Serviço da mesa e Categorias.
+2. Formas de pagamento:
+   - a tabela com as formas da carga (taxa "—", "Na hora", "Caixa de quem recebe");
+   - "+ Nova forma": Crédito Stone, crédito, só balcão e mesa, na Maquininha, taxa 2,99 + R$ 0,10, 30 dias;
+   - salve: aparece na tabela.
+3. Edite o Crédito, tente pôr o padrão fora dos caixas marcados (o aviso aparece) e depois salve certo.
+4. Mude "Como mostrar a taxa" e recarregue: a escolha fica.
+5. Serviço da mesa: ligue 10% "já vem incluído", salve e recarregue.
+6. Caixas › Editar a Maquininha: "Formas que entram aqui" mostra as formas do cadastro. Desmarque o Débito e salve. Em Formas de pagamento, o Débito deixa de listar a Maquininha.
+7. Configurações › Funcionamento não tem mais os interruptores das formas.

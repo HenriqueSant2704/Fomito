@@ -345,43 +345,140 @@ async function cargaB1() {
   return { formas: feito.formas, recebeMudou: feito.recebeMudou, versao: feito.gravado?.versao ?? null };
 }
 
-/**
- * Lote 5b (revisão): a versão anterior (sem a Etapa 5) muda o "recebe" dos caixas sem acertar as formas. Nos inícios
- * depois da carga, as formas de dinheiro, cartão e Pix voltam a ter exatamente os caixas ATIVOS cujo "recebe" tem o
- * grupo delas: mantém a ordem, tira o que sobra (e o padrão, se ele saiu), acrescenta o que falta. Avisa no terminal.
- * VALE SÓ ATÉ O LOTE 7: lá a lista de caixas de cada forma passa a ser editada na tela (ex.: tirar um caixa só do Pix)
- * e o cadastro das formas passa a mandar; este acerto precisa sair (ou passar a ir das formas para o "recebe").
- * Devolve os códigos das formas acertadas.
- */
-async function acertarPeloRecebe() {
-  const acertadas = await db.tx(async (c) => {
-    await c.query('LOCK TABLE caixa_contas IN SHARE ROW EXCLUSIVE MODE'); // caixa_contas antes das formas, como em contas.salvar
-    await travarFormas(c);
-    const { rows: contas } = await c.query('SELECT id, recebe FROM caixa_contas WHERE ativo ORDER BY ordem, nome, id');
-    const { rows: fs } = await c.query('SELECT id, codigo, grupo, caixas, caixa_padrao FROM formas_pagamento WHERE grupo = ANY($1::text[]) ORDER BY id', [GRUPOS_DO_CAIXA]);
-    const lista = [];
-    for (const f of fs) {
-      const esperado = contas.filter((k) => (k.recebe || []).includes(f.grupo)).map((k) => k.id);
-      const atuais = (f.caixas || []).map(Number);
-      const novo = [...atuais.filter((id) => esperado.includes(id)), ...esperado.filter((id) => !atuais.includes(id))];
-      if (JSON.stringify(novo) === JSON.stringify(atuais)) continue;
-      const padrao = f.caixa_padrao != null && novo.includes(Number(f.caixa_padrao)) ? f.caixa_padrao : null;
-      await c.query('UPDATE formas_pagamento SET caixas = $2, caixa_padrao = $3, atualizado_em = now() WHERE id = $1', [f.id, novo, padrao]);
-      lista.push(f.codigo);
-    }
-    return lista;
-  });
-  if (acertadas.length) {
-    console.warn(`⚠ Formas de pagamento acertadas pelo "recebe" dos caixas: ${acertadas.join(', ')} (um caixa foi mudado sem acertar as formas, por exemplo pela versão anterior).`);
-  }
-  return acertadas;
+/* Lote 7: o acerto pelo "recebe" (lote 5b, acertarPeloRecebe) saiu: agora o cadastro manda (ver preparar) */
+
+
+/* ---------- Lote 7: o cadastro pela tela (Configurações › Caixa › Formas de pagamento) ----------
+   A partir daqui o CADASTRO MANDA: a lista de caixas de cada forma é editada aqui (ou em Caixas › "Formas que entram
+   aqui") e o "recebe" dos caixas é recalculado a partir dela. Ordem das travas: caixa_contas antes de formas_pagamento. */
+const TAXA_BP_MAX = 2000;      // 20%
+const TAXA_FIXA_MAX = 10000;   // R$ 100,00
+const PRAZO_MAX = 365;
+
+/** As formas para as telas (estado): as ligadas, com o que cada tela precisa para listar pelo canal */
+async function paraTelas() {
+  return (await lista({ ativas: true })).map((f) => ({ codigo: f.codigo, nome: f.nome, descricao: f.descricao, icone: f.icone, tipo: f.tipo, grupo: f.grupo, canais: f.canais }));
 }
 
-/** Ao ligar o servidor (depois da loja e dos caixas): a carga única, o acerto pelo "recebe" e o espelho do cardápio em dia */
+/** Os códigos já usados (pagamentos no caixa ou pedidos): o tipo deles fica travado */
+async function codigosEmUso(c = db) {
+  const { rows } = await c.query(`SELECT DISTINCT forma AS codigo FROM caixa_movimentos WHERE forma IS NOT NULL
+    UNION SELECT DISTINCT dados->>'pag' FROM pedidos WHERE dados ? 'pag' AND dados->>'pag' IS NOT NULL`);
+  return new Set(rows.map((x) => x.codigo));
+}
+
+/** A tela de Configurações: as formas (todas), os tipos e os canais */
+async function paraConfig() {
+  const emUso = await codigosEmUso();
+  return {
+    formas: (await lista()).map((f) => ({ ...f, tipoTravado: ['dinheiro', 'convenio'].includes(f.tipo) || emUso.has(f.codigo) })),
+    tipos: TIPOS, canais: CANAIS, limites: { taxaBp: TAXA_BP_MAX, taxaFixa: TAXA_FIXA_MAX, prazo: PRAZO_MAX },
+  };
+}
+
+/** Confere e limpa o que veio da tela */
+function lerForma(corpo, antes) {
+  const nome = texto(corpo.nome, 60);
+  if (!nome) falhar(400, 'Informe o nome da forma de pagamento.');
+  const tipo = corpo.tipo === undefined && antes ? antes.tipo : String(corpo.tipo || '');
+  if (!TIPOS[tipo]) falhar(400, 'Escolha o tipo da forma de pagamento.');
+  const canais = Array.isArray(corpo.canais) ? [...new Set(corpo.canais.filter((k) => CANAIS.includes(k)))] : (antes?.canais || []);
+  if (!canais.length) falhar(400, 'Escolha pelo menos um canal onde a forma aparece.');
+  const caixas = Array.isArray(corpo.caixas) ? [...new Set(corpo.caixas.map(Number).filter((k) => Number.isSafeInteger(k) && k > 0))] : (antes?.caixas || []);
+  const caixaPadrao = corpo.caixaPadrao === undefined ? (antes?.caixaPadrao ?? null) : (corpo.caixaPadrao == null || corpo.caixaPadrao === '' ? null : Number(corpo.caixaPadrao));
+  if (caixaPadrao != null && !caixas.includes(caixaPadrao)) falhar(400, 'O caixa padrão precisa estar entre os caixas em que a forma entra.');
+  const taxaBp = corpo.taxaBp === undefined ? (antes?.taxaBp ?? 0) : Math.round(Number(corpo.taxaBp));
+  if (!(Number.isSafeInteger(taxaBp) && taxaBp >= 0 && taxaBp <= TAXA_BP_MAX)) falhar(400, 'A taxa precisa estar entre 0% e 20%.');
+  const taxaFixa = corpo.taxaFixa === undefined ? (antes?.taxaFixa ?? 0) : Math.round(Number(corpo.taxaFixa));
+  if (!(Number.isSafeInteger(taxaFixa) && taxaFixa >= 0 && taxaFixa <= TAXA_FIXA_MAX)) falhar(400, 'A taxa fixa precisa estar entre R$ 0,00 e R$ 100,00.');
+  const prazoDias = corpo.prazoDias === undefined ? (antes?.prazoDias ?? 0) : Math.round(Number(corpo.prazoDias));
+  if (!(Number.isSafeInteger(prazoDias) && prazoDias >= 0 && prazoDias <= PRAZO_MAX)) falhar(400, 'O prazo precisa estar entre 0 e 365 dias.');
+  const prazoTipo = (corpo.prazoTipo ?? antes?.prazoTipo) === 'uteis' ? 'uteis' : 'corridos';
+  return { nome, descricao: texto(corpo.descricao ?? antes?.descricao ?? '', 120), tipo, canais, caixas, caixaPadrao, taxaBp, taxaFixa, prazoDias, prazoTipo, ativa: corpo.ativa === undefined ? (antes?.ativa ?? true) : corpo.ativa === true };
+}
+
+/**
+ * Cria (codigo null) ou edita uma forma (só o administrador). Valida: um dinheiro e um convênio só (o sistema), tipo
+ * travado depois do primeiro uso, caixas ativos e o padrão dentro da lista, faixas da taxa e do prazo. Na mesma
+ * transação: o "recebe" dos caixas recalculado e o espelho do cardápio regravado (versão + 1: as telas buscam de novo).
+ * Auditoria: quem, quando, antes e depois. A mudança vale para os próximos pagamentos (a venda guarda a fotografia).
+ */
+async function salvarForma(codigo, corpo = {}, usuario = null) {
+  if (usuario?.perfil !== 'admin') falhar(403, 'Só o administrador muda as formas de pagamento.');
+  const { auditar } = require('./caixa/auditoria');
+  const feito = await db.tx(async (c) => {
+    await c.query('LOCK TABLE caixa_contas IN SHARE ROW EXCLUSIVE MODE'); // caixa_contas antes das formas
+    await travarFormas(c);
+    const antes = codigo ? (await ler(c)).mapa.get(String(codigo)) : null;
+    if (codigo && !antes) falhar(404, 'Forma de pagamento não encontrada.');
+    const f = lerForma(corpo, antes);
+    if (!antes && ['dinheiro', 'convenio'].includes(f.tipo)) falhar(400, f.tipo === 'dinheiro' ? 'Já existe a forma Dinheiro: só pode haver uma.' : 'O convênio é do sistema e já existe.');
+    if (antes && f.tipo !== antes.tipo) {
+      if (['dinheiro', 'convenio'].includes(antes.tipo) || ['dinheiro', 'convenio'].includes(f.tipo)) falhar(400, 'O tipo desta forma não pode ser alterado.');
+      if ((await codigosEmUso(c)).has(antes.codigo)) falhar(400, 'O tipo não pode mais ser alterado: a forma já foi usada em pagamentos.');
+    }
+    if (f.tipo === 'convenio' && f.caixas.length) falhar(400, 'O convênio não entra em caixa: é cobrado no fechamento do convênio.');
+    if (f.caixas.length) {
+      const { rows } = await c.query('SELECT id FROM caixa_contas WHERE ativo AND id = ANY($1::int[])', [f.caixas]);
+      if (rows.length !== f.caixas.length) falhar(400, 'Um dos caixas escolhidos não existe ou está desativado.');
+    }
+    const valores = [f.nome, f.descricao, f.tipo, f.ativa, f.canais, f.caixas, f.caixaPadrao, f.taxaBp, f.taxaFixa, f.prazoDias, f.prazoTipo];
+    let linha;
+    if (antes) {
+      ({ rows: [linha] } = await c.query(`UPDATE formas_pagamento SET nome = $2, descricao = $3, tipo = $4, ativa = $5, canais = $6, caixas = $7, caixa_padrao = $8,
+        taxa_bp = $9, taxa_fixa = $10, prazo_dias = $11, prazo_tipo = $12, atualizado_em = now() WHERE codigo = $1 RETURNING *`, [antes.codigo, ...valores]));
+    } else {
+      const { rows: [{ id }] } = await c.query("SELECT nextval(pg_get_serial_sequence('formas_pagamento', 'id'))::int AS id");
+      ({ rows: [linha] } = await c.query(`INSERT INTO formas_pagamento (id, codigo, nome, descricao, tipo, ativa, canais, caixas, caixa_padrao, taxa_bp, taxa_fixa, prazo_dias, prazo_tipo, icone, ordem)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, (SELECT COALESCE(max(ordem), 0) + 1 FROM formas_pagamento)) RETURNING *`,
+      [id, `f${id}`, ...valores, ICONE_DO_TIPO[f.tipo] || 'cartao']));
+    }
+    await recalcularRecebe(c);
+    const gravado = await gravarEspelho(c, { sempre: true });
+    const depois = daLinha(linha);
+    await auditar(c, { por: usuario?.nome || 'Administrador', acao: antes ? 'editar' : 'criar', alvo: 'forma', alvoId: depois.codigo, antes: antes || null, depois });
+    return { forma: depois, gravado };
+  });
+  invalidar();
+  aplicarEspelho(feito.gravado);
+  return feito.forma;
+}
+const ICONE_DO_TIPO = { dinheiro: 'dinheiro', pix: 'pix', credito: 'cartao', debito: 'cartao', vale_refeicao: 'cartao', vale_alimentacao: 'cartao', app: 'telefone', convenio: 'conta', outro: 'cartao' };
+
+/**
+ * Caixas › "Formas que entram aqui": o caixa passa a estar exatamente nas formas da lista (as que não são convênio).
+ * Saiu de uma forma em que era o padrão: ela volta a "Caixa de quem recebe". O "recebe" do caixa sai do cadastro.
+ * Dentro da transação de contas.salvar (que já travou o caixa).
+ */
+async function definirFormasDoCaixa(c, id, codigos) {
+  await travarFormas(c);
+  const quero = new Set((codigos || []).map(String));
+  const { rows } = await c.query("SELECT id, codigo, caixas, caixa_padrao FROM formas_pagamento WHERE tipo <> 'convenio' ORDER BY id");
+  for (const f of rows) {
+    const tem = (f.caixas || []).map(Number).includes(Number(id));
+    if (quero.has(f.codigo) && !tem) await c.query('UPDATE formas_pagamento SET caixas = caixas || $2::int, atualizado_em = now() WHERE id = $1', [f.id, id]);
+    if (!quero.has(f.codigo) && tem) {
+      await c.query(`UPDATE formas_pagamento SET caixas = array_remove(caixas, $2::int), caixa_padrao = CASE WHEN caixa_padrao = $2::int THEN NULL ELSE caixa_padrao END,
+        atualizado_em = now() WHERE id = $1`, [f.id, id]);
+    }
+  }
+  await recalcularRecebe(c, [Number(id)]); // o espelho do cardápio não muda (ele não tem os caixas)
+}
+
+/**
+ * Ao ligar o servidor (depois da loja e dos caixas): a carga única e o espelho do cardápio em dia.
+ * Lote 7: o cadastro manda. O acerto pelo "recebe" (lote 5b) saiu: agora o "recebe" de cada caixa ativo é que é
+ * refeito a partir das formas (a versão anterior pode ter mexido nele), com aviso no terminal.
+ */
 async function preparar() {
   const r = await cargaB1();
   if (!r) {
-    await acertarPeloRecebe();
+    const n = await db.tx(async (c) => {
+      await c.query('LOCK TABLE caixa_contas IN SHARE ROW EXCLUSIVE MODE');
+      await travarFormas(c);
+      return recalcularRecebe(c);
+    });
+    if (n) console.warn(`⚠ "Recebe" de ${n} caixa(s) refeito pelo cadastro das formas de pagamento (um caixa foi mudado fora dele, por exemplo pela versão anterior).`);
     await espelharCardapio();
   }
   invalidar();
@@ -392,6 +489,7 @@ module.exports = {
   TIPOS, CANAIS, GRUPOS_DO_CAIXA, grupoDoTipo,
   lista, porCodigo, tipo, grupo, doCanal, aceitaCaixa, opcoesDe, padraoDe, invalidar,
   ANTIGAS, recebivel, conferirForma, recebiveisDoCanal, nomes, formasDosCaixas,
+  paraTelas, paraConfig, codigosEmUso, salvarForma, definirFormasDoCaixa, TAXA_BP_MAX, TAXA_FIXA_MAX,
   espelho, espelharCardapio, recalcularRecebe, sincronizarCaixa, tirarCaixa,
-  cargaB1, acertarPeloRecebe, preparar,
+  cargaB1, preparar,
 };

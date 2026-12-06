@@ -386,19 +386,19 @@ test('formas de pagamento · lote 5b: duas edições cruzadas de caixas ao mesmo
   assert.ok((await caixasDe('pix')).includes(b) && !(await caixasDe('credito')).includes(b) && !(await caixasDe('debito')).includes(b), 'B só no Pix');
 });
 
-test('formas de pagamento · lote 5b: caixa mudado sem acertar as formas (versão anterior): o próximo início acerta pelo recebe', { skip: pular }, async (t) => {
+test('formas de pagamento · lote 7: caixa mudado fora do cadastro (versão anterior): o próximo início refaz o recebe pelo cadastro', { skip: pular }, async (t) => {
+  /* Lote 5b fazia o contrário (as formas seguiam o recebe). Desde o lote 7 o cadastro das formas manda. */
   const db = await zerar();
-  const loja = require('../src/loja');
-  await loja.carregar();
+  await require('../src/loja').carregar();
   const formas = require('../src/formas');
   const idDo = async (papel) => (await db.query('SELECT id FROM caixa_contas WHERE papel = $1', [papel])).rows[0].id;
   const maq = await idDo('maquininha');
-  const banco = await idDo('banco');
   const gaveta = await idDo('gaveta');
   const avisos = [];
   const warn = console.warn;
   console.warn = (...a) => avisos.push(a.join(' '));
   t.after(() => { console.warn = warn; });
+  const recebe = async (id) => (await db.query('SELECT recebe FROM caixa_contas WHERE id = $1', [id])).rows[0].recebe;
 
   await t.test('em dia: o início não mexe em nada nem avisa', async () => {
     const antes = await linhas(db);
@@ -407,32 +407,17 @@ test('formas de pagamento · lote 5b: caixa mudado sem acertar as formas (versã
     assert.deepEqual(avisos, []);
   });
 
-  await t.test('a versão anterior mexe nos caixas direto: as formas voltam a seguir o recebe, com aviso', async () => {
-    await db.query("UPDATE formas_pagamento SET caixa_padrao = $1 WHERE codigo = 'pix'", [banco]); // o banco era o padrão do Pix
-    await db.query("UPDATE caixa_contas SET recebe = '{cartao,pix}' WHERE id = $1", [maq]); // a maquininha passa a receber Pix
-    await db.query('UPDATE caixa_contas SET ativo = false WHERE id = $1', [banco]); // o banco é desativado
-    await db.query("UPDATE caixa_contas SET recebe = '{}' WHERE id = $1", [gaveta]); // a gaveta deixa de receber dinheiro
-    const fora = await linhas(db).then((ls) => ls.filter((f) => ['vale', 'app', 'convenio'].includes(f.codigo)));
-    const v = await versao(db);
-    assert.equal(await formas.preparar(), null, 'a carga não roda de novo');
-    formas.invalidar();
-    const pix = await formas.porCodigo('pix');
-    assert.ok(pix.caixas.includes(maq), 'a maquininha entrou no Pix');
-    assert.ok(!pix.caixas.includes(banco), 'o banco desativado saiu do Pix');
-    assert.equal(pix.caixaPadrao, null, 'o padrão que saiu da lista volta a "Caixa de quem recebe"');
-    assert.ok(!(await formas.porCodigo('dinheiro')).caixas.includes(gaveta), 'a gaveta saiu do dinheiro');
-    assert.ok((await formas.porCodigo('credito')).caixas.includes(maq), 'o cartão continua');
-    assert.deepEqual(await linhas(db).then((ls) => ls.filter((f) => ['vale', 'app', 'convenio'].includes(f.codigo))), fora, 'vale, app e convênio não mudam');
-    assert.equal(await formas.recalcularRecebe(db), 0, 'o recebe e as formas estão em dia');
-    assert.equal(await versao(db), v, 'o espelho do cardápio não muda (as formas ligadas são as mesmas)');
+  await t.test('a versão anterior mexe no recebe direto: o início volta ao que o cadastro diz, com aviso; as formas não mudam', async () => {
+    const formasAntes = await linhas(db);
+    await db.query("UPDATE caixa_contas SET recebe = '{cartao,pix}' WHERE id = $1", [maq]);
+    await db.query("UPDATE caixa_contas SET recebe = '{}' WHERE id = $1", [gaveta]);
+    assert.equal(await formas.preparar(), null);
+    assert.deepEqual(await recebe(maq), ['cartao']);
+    assert.deepEqual(await recebe(gaveta), ['dinheiro']);
+    assert.deepEqual(await linhas(db), formasAntes);
     assert.equal(avisos.length, 1);
-    assert.match(avisos[0], /acertadas pelo "recebe" dos caixas: dinheiro, pix/);
-  });
-
-  await t.test('rodar de novo não muda nada e não avisa', async () => {
-    const antes = await linhas(db);
+    assert.ok(avisos[0].includes('de 2 caixa(s) refeito pelo cadastro'), avisos[0]);
     await formas.preparar();
-    assert.deepEqual(await linhas(db), antes);
-    assert.equal(avisos.length, 1);
+    assert.equal(avisos.length, 1, 'rodar de novo não muda nada');
   });
 });

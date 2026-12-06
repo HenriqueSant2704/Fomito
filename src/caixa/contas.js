@@ -159,7 +159,8 @@ async function salvar(id, corpo, por) {
           [nome, tipo, bool(corpo.controlaSessao, comSessaoPadrao(tipo)), bool(corpo.permiteNegativo, false), bool(corpo.atendente, false),
             texto(corpo.responsavel, 60), texto(corpo.obs, 300), bool(corpo.exigeComprovante, false),
             lerRecebe(corpo.recebe, recebePadrao(tipo)), lerUsuarios(corpo.usuarios, []), destino ?? null]);
-        await formas.sincronizarCaixa(c, k.id, null, k);
+        /* Lote 7: "Formas que entram aqui" (o cadastro manda); tela antiga, pelo recebe */
+        if (Array.isArray(corpo.formas)) await formas.definirFormasDoCaixa(c, k.id, corpo.formas); else await formas.sincronizarCaixa(c, k.id, null, k);
         await auditar(c, { por, acao: 'criar', alvo: 'conta', alvoId: k.id, depois: daLinha(k) });
         if (saldoInicial) await lancarSaldoInicial(c, k, saldoInicial, dataSaldo, por);
         return daLinha({ ...k, saldo: k.saldo });
@@ -193,7 +194,7 @@ async function salvar(id, corpo, por) {
           novo.recebe, novo.usuarios, novo.destino_outros]);
       /* Desativado: os outros caixas que mandavam o cartão e o Pix para ele deixam de mandar */
       if (!k.ativo) await c.query('UPDATE caixa_contas SET destino_outros = NULL WHERE destino_outros = $1', [k.id]);
-      await formas.sincronizarCaixa(c, k.id, conta, k);
+      if (Array.isArray(corpo.formas) && k.ativo) await formas.definirFormasDoCaixa(c, k.id, corpo.formas); else await formas.sincronizarCaixa(c, k.id, conta, k);
       await auditar(c, { por, acao: 'editar', alvo: 'conta', alvoId: k.id, antes: daLinha(conta), depois: daLinha(k) });
       /* Saldo inicial: só se troca enquanto o caixa não tem outro movimento. Depois, a correção é por ajuste. */
       if (temSaldo) {
