@@ -1175,6 +1175,7 @@ function janelaFechar(id = null) {
     ${temCartao ? blocoMaquininha(esp, "caixa", "Cartão (extrato da maquininha)") : `<p class="pequeno fraco">${icone("cartao", "ic--sm")} Nenhum pagamento em cartão neste caixa desde a abertura.</p>`}
     ${s.pix || s.devolucoes?.pix ? `<p class="pequeno fraco">${icone("pix", "ic--sm")} Pix ${reaisC(s.pix)}: apenas registro (creditado diretamente na conta${s.devolucoes?.pix ? ", já sem as devoluções" : ""}).</p>` : ""}
     ${s.devolucoes ? `<p class="pequeno fraco">${icone("info", "ic--sm")} Devoluções de pedidos pagos em outro dia (“Estorno do pedido”): ${[["credito", "crédito"], ["debito", "débito"], ["pix", "Pix"]].filter(([f]) => s.devolucoes[f]).map(([f, n]) => `${n} ${reaisC(s.devolucoes[f])}`).join(" · ")}. Já descontadas do cartão e do Pix acima.</p>` : ""}
+    ${s.taxas ? `<p class="pequeno fraco">${icone("info", "ic--sm")} Taxa da maquininha descontada: ${reaisC(s.taxas)}. O destino recebe o valor já sem a taxa.</p>` : ""}
     ${temOutros && sempre.length ? `
     <div class="campo"><label for="outrosPara">Destino do cartão e do Pix (${reaisC((k.saldos?.cartao || 0) + (k.saldos?.pix || 0))})</label>
       <select id="outrosPara" class="input"><option value="">Manter em ${escDia(k.nome)}</option>${opcoesCaixas(sempre, k.destinoOutros, false)}</select></div>` : ""}

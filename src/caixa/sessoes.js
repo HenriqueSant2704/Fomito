@@ -127,12 +127,16 @@ async function totais(c, sessao) {
            COALESCE(sum(valor) FILTER (WHERE direcao = 'saida' AND origem = 'estorno' AND ${mov.SQL_TIPO} = 'debito'), 0) AS dev_debito,
            COALESCE(sum(valor) FILTER (WHERE direcao = 'saida' AND origem = 'estorno' AND ${mov.SQL_TIPO} = 'pix'), 0) AS dev_pix,
            COALESCE(sum(CASE WHEN direcao = 'entrada' THEN valor ELSE -valor END) FILTER (WHERE origem IN ('venda', 'estorno') AND ${mov.SQL_TIPO} IN ('vale_refeicao', 'vale_alimentacao')), 0) AS vales,
+           COALESCE(sum(valor) FILTER (WHERE direcao = 'saida' AND origem = 'taxa'), 0) AS taxas,
            count(*) FILTER (WHERE origem NOT IN ('ajuste_abertura', 'ajuste_fechamento', 'taxa')) AS qtd, -- a taxa acompanha a venda: não é lançamento à parte
            count(DISTINCT COALESCE(detalhes->>'ref', id::text)) FILTER (WHERE origem = 'venda') AS vendas
     FROM caixa_movimentos m WHERE sessao = $1 AND status = 'ativo'`, [sessao]);
   /* Devoluções de pedido pago num caixa que já fechou ("Estorno do pedido #N", origem estorno): saem do cartão e do Pix
-     desta sessão. credito, debito e pix já vêm LÍQUIDOS (vendas − devoluções), para o esperado da maquininha e o
-     "Pix: apenas registro" fecharem com o saldo que vai em "Destino do cartão e do Pix". devolucoes: a linha à parte. */
+     desta sessão. credito, debito e pix vêm sem as devoluções (vendas − devoluções), para o esperado da maquininha e o
+     "Pix: apenas registro"; devolucoes: a linha à parte.
+     Etapa 5 · lote 3: a taxa da forma NÃO sai daqui (a conferência continua bruta, como o extrato da maquininha mostra as
+     vendas). No modo "lançar", o saldo do caixa (e o "Destino do cartão e do Pix") já vem sem a taxa: taxas = o que saiu
+     de taxa nesta sessão, para a tela mostrar a linha "Taxa da maquininha descontada". */
   const dev = { credito: Number(t.dev_credito), debito: Number(t.dev_debito), pix: Number(t.dev_pix) };
   return {
     entrou: Number(t.entrou), saiu: Number(t.saiu), qtd: Number(t.qtd), vendas: Number(t.vendas),
@@ -140,6 +144,7 @@ async function totais(c, sessao) {
     ...(dev.credito || dev.debito || dev.pix ? { devolucoes: dev } : {}),
     /* Etapa 5 · lote 2: por TIPO (todas as formas de crédito etc.); os vales só como informação, fora do esperado */
     ...(Number(t.vales) ? { vales: Number(t.vales) } : {}),
+    ...(Number(t.taxas) ? { taxas: Number(t.taxas) } : {}), // lote 3c: só quando houve taxa lançada
   };
 }
 

@@ -17,6 +17,9 @@ const formas = require('../formas');
 const categorias = require('./categorias');
 
 const MODOS = ['lancar', 'relatorio'];
+/** O nome da saída pelo tipo da forma (lote 3c): cartão, Pix, vale e app */
+const nomeDaTaxa = (tipo) => (tipo === 'app' ? 'Comissão do app' : tipo === 'pix' ? 'Taxa do Pix'
+  : tipo === 'vale_refeicao' || tipo === 'vale_alimentacao' ? 'Taxa do vale' : 'Taxa da maquininha');
 const loja = () => require('../loja'); // na hora: a loja carrega depois
 /** O modo da loja: 'lancar' (padrão) ou 'relatorio' */
 const modo = () => (loja().obter()?.config?.caixa?.taxaModo === 'relatorio' ? 'relatorio' : 'lancar');
@@ -39,6 +42,7 @@ async function fotografia(c, { turno, m, versao, total }) {
   if (!f || f.tipo === 'dinheiro' || f.tipo === 'convenio') return null;
   let bp = f.taxaBp;
   let fixa = f.taxaFixa;
+  let modoDaTaxa = modo(); // lote 3c: o modo atual; na mesma forma com fotografia, o da época
   if (versao > 0) {
     /* A versão anterior do mesmo pagamento (a que a correção cancelou): a linha principal tem a fotografia */
     const { rows } = await c.query(`SELECT forma, chave, detalhes->'taxa' AS taxa FROM caixa_movimentos
@@ -53,11 +57,14 @@ async function fotografia(c, { turno, m, versao, total }) {
         if (!foto) return null;
         bp = Number(foto.bp) || 0;
         fixa = Number(foto.fixa) || 0;
+        /* Lote 3c (revisão do lote 3): o MODO também é o da época (venda lançada líquida continua líquida, e a do
+           relatório continua sem saída), mesmo que o comerciante tenha trocado o modo depois */
+        if (MODOS.includes(foto.modo)) modoDaTaxa = foto.modo;
       }
     }
   }
   if (!(bp > 0 || fixa > 0)) return null;
-  return { bp, fixa, valor: calcular(total, bp, fixa), modo: modo() };
+  return { bp, fixa, valor: calcular(total, bp, fixa), modo: modoDaTaxa };
 }
 
 /**
@@ -67,12 +74,13 @@ async function fotografia(c, { turno, m, versao, total }) {
  */
 async function lancarSaida(c, conta, { foto, venda, m, turno, chave, data, por }) {
   if (!foto || foto.modo !== 'lancar' || !(foto.valor > 0)) return null;
-  const app = (await formas.tipo(m.forma, { c })) === 'app';
+  const tipo = await formas.tipo(m.forma, { c });
+  const app = tipo === 'app';
   const { gravar } = require('./movimentos');
   return gravar(c, conta, {
     direcao: 'saida', origem: 'taxa', data, forma: m.forma, valor: foto.valor, sessao: venda.sessao ?? null,
     categoria: await categorias.porCodigo(c, app ? 'comissao_app' : 'taxa_cartao'),
-    descricao: `${app ? 'Comissão do app' : 'Taxa da maquininha'} · ${m.ref || ''}`,
+    descricao: `${nomeDaTaxa(tipo)} · ${m.ref || ''}`,
     pedido: m.pedido ?? null, comanda: m.comanda ?? null,
     detalhes: { ref: m.id, turno: String(turno.id), tipo: m.tipo, taxa: foto, venda: Number(venda.id) },
     chave: `${chave}:maq`, criadoEm: m.hora || null,
@@ -86,8 +94,11 @@ async function definirModo(corpo, usuario) {
   if (!MODOS.includes(novo)) falhar(400, 'Escolha como a taxa entra: lançar no caixa ou só no relatório.');
   const l = loja();
   const config = l.obter().config;
+  const antes = modo();
   await l.salvarConfig({ ...config, caixa: { ...(config.caixa || {}), taxaModo: novo } });
+  /* Lote 3c: quem trocou o modo, quando, o de antes e o novo (auditoria do caixa) */
+  if (antes !== novo) await require('./auditoria').auditar(require('../db'), { por: usuario?.nome || 'Administrador', acao: 'taxa_modo', alvo: 'config', alvoId: 'caixa.taxaModo', antes: { taxaModo: antes }, depois: { taxaModo: novo } });
   return { taxaModo: modo() };
 }
 
-module.exports = { MODOS, modo, calcular, fotografia, lancarSaida, definirModo };
+module.exports = { MODOS, modo, nomeDaTaxa, calcular, fotografia, lancarSaida, definirModo };

@@ -2624,3 +2624,32 @@ A revisão leu os commits `9555e9d` (lote 2) e `d89f7db` (junção) e montou os 
 - `test/etapa5-revisao-lote2.test.js` (novo, 9 partes): A a H, com as taxas do lote 3 em B (forma nova = taxa atual) e G (relançamento com a taxa da época), e o repasse manual com forma do cadastro.
 - `test/etapa5-lote2.test.js`: duas expectativas mudaram com a revisão. Os vales agora vão no `outrosDoCaixa`, e a Frente dá a mensagem do canal.
 - Suíte completa: **435 de 435**. Publicação neutra: idêntica.
+
+### Revisão independente do lote 3 e correções (lote 3c, 06/12)
+
+A revisão (commit `85d488c`) não achou defeito que duplique ou perca dinheiro nos fluxos principais. Correções:
+
+1. **[Dinheiro] Correção na mesma forma usa o MODO da época** (`src/caixa/taxas.js:45`, `:62` e `:67`).
+   - Com fotografia e na mesma forma, vale `foto.modo`. Assim uma venda lançada líquida continua líquida, e uma do modo relatório continua sem saída, mesmo que o comerciante tenha trocado o modo depois.
+   - Em forma diferente ou sem fotografia, vale o modo atual.
+   - Testes: cenários A (`lancar` › `relatorio` › corrigir) e A2 (`relatorio` › `lancar` › corrigir; e, em forma diferente, o modo atual).
+2. **Movimentações** (`public/painel/financeiro.js:60` e `:672`):
+   - a origem "Taxa da maquininha" aparece no lançamento e no filtro "Tipo" (o filtro usa a mesma lista);
+   - no detalhe da saída de taxa, a explicação: "Acompanha a venda: corrija ou desfaça o pagamento.".
+3. **Comentário de `sessoes.totais`** (`src/caixa/sessoes.js:133-138`): diz que a conferência continua bruta e que, no modo "lançar", o saldo e o "Destino do cartão e do Pix" já vêm sem a taxa.
+   - `taxas` (`:130`, `:147`): o que saiu de taxa na sessão, só quando houve.
+   - Na janela de fechamento (`public/painel/caixa.js:1178`), uma linha nova: "Taxa da maquininha descontada: R$ Y. O destino recebe o valor já sem a taxa." Só aparece com taxa lançada no modo "lançar".
+4. **Devolução de outro dia num caixa líquido** (`src/servicos.js:1144-1152`): a recusa continua. Quando a falta cabe na taxa já descontada naquele caixa e grupo, a mensagem explica: "Não há R$ 100,00 em cartão em Maquininha (a receber): a taxa da maquininha já foi descontada (faltam R$ 3,19). Escolha outro caixa ou faça um repasse antes." (teste novo).
+5. **`renomear`** (`src/caixa/pagamentos.js:200`): a saída de taxa acompanha a venda na troca do nome do garçom ou do motoboy.
+6. **Mudança visível:** a categoria "Comissão de app de delivery" ganhou o código `comissao_app` no lote 3. Por isso **não pode mais ser desativada** (pode ser renomeada), como as outras categorias usadas pelo sistema.
+
+**Sugestões feitas**
+- **Auditoria** (`src/caixa/taxas.js:100`): a troca do modo grava quem fez, quando, o modo anterior e o novo (`caixa_auditoria`, ação `taxa_modo`).
+- **Nome da saída pelo tipo** (`src/caixa/taxas.js:21`): "Taxa da maquininha" (cartão), "Taxa do Pix", "Taxa do vale" e "Comissão do app".
+- **Relatório:** o "Líquido" do total passa a ser calculado sobre o total das **formas** (`relatorios.js:293`). Na exportação, a soma fica "Total das formas − Taxas = Líquido" (`relatorios-exportar.js:96`).
+
+**Para a Etapa 4:** a rota `PUT /api/financeiro/taxa-modo` e a conferência de `taxas.definirModo` (hoje "só o administrador") passam a usar a permissão `tela.configuracoes`, como `ajustes.definirQuem`.
+
+**Para os lotes 8 e 9:** a lista `FORMAS_FIN` das Movimentações (nomes das formas) ainda é fixa; passa a vir do cadastro.
+
+**Testes:** `test/etapa5-taxas.test.js` ganhou um teste com 6 partes: A, A2, auditoria, nome pelo tipo, líquido do relatório e a mensagem da devolução no caixa líquido.

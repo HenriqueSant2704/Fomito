@@ -1142,6 +1142,13 @@ async function saidaDeDevolucao(c, caixa, p, { forma, valor, escolhido, por, usu
     falhar(400, `${conta.nome} não guarda ${nomeG}. Escolha outro caixa.`);
   }
   if (op.saldo < cent(valor)) {
+    /* Lote 3c (revisão do lote 3): no caixa líquido (modo "lançar"), a falta pode ser a taxa da maquininha já descontada */
+    const { rows: [tx] } = await c.query(`SELECT COALESCE(sum(m.valor), 0)::bigint AS v FROM caixa_movimentos m
+      WHERE m.caixa = $1 AND m.status = 'ativo' AND m.origem = 'taxa' AND ${mov.SQL_GRUPO} = $2`, [conta.id, g]);
+    const falta = cent(valor) - op.saldo;
+    if (Number(tx.v) > 0 && falta <= Number(tx.v)) {
+      falhar(409, `Não há ${reaisTexto(valor)} em ${nomeG} em ${conta.nome}: a taxa da maquininha já foi descontada (faltam ${reaisTexto(falta / 100)}). Escolha outro caixa ou faça um repasse antes.`);
+    }
     falhar(409, `Não há ${reaisTexto(valor)} em ${nomeG} em ${conta.nome} para devolver o pedido #${p.num}. Escolha outro caixa ou faça um repasse antes.`);
   }
   const dia = ponte.diaDoTurno(caixa);

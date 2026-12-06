@@ -289,7 +289,8 @@ async function formas(q, usuario) {
     formas: formasLista.map((x) => ({ ...x, pct: pct(x.valor) })),
     semForma: semForma.map((x) => ({ ...x, pct: pct(x.valor) })),
     totalFormas: formasLista.reduce((s, x) => s + x.valor, 0), total,
-    taxa: formasLista.reduce((s, x) => s + x.taxa, 0), liquido: total - formasLista.reduce((s, x) => s + x.taxa, 0),
+    /* Lote 3c: o líquido é sobre o total das FORMAS (o que tem taxa), não sobre o total de entradas */
+    taxa: formasLista.reduce((s, x) => s + x.taxa, 0), liquido: formasLista.reduce((s, x) => s + x.valor - x.taxa, 0),
   };
 }
 

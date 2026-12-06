@@ -93,7 +93,7 @@ const QUADROS = {
       for (const x of r.semForma) linhas.push({ k: 'cat', c: [x.nome, String(x.qtd), R(x.valor), R(0), R(x.valor), `${String(x.pct).replace('.', ',')}%`] });
     }
     linhas.push({ k: 'total', c: ['Total de entradas', String(total([...r.formas, ...r.semForma].map((x) => x.qtd))), R(r.total), R(r.taxa || 0), R(r.total - (r.taxa || 0)), r.total ? '100%' : ''] });
-    return { tabelas: [{ colunas: ['Forma', 'Lançamentos', 'Bruto', 'Taxa', 'Líquido', 'Parte'], linhas }], soma: [['Total de entradas', r.total, '−'], ['Taxas', r.taxa || 0, '='], ['Líquido', r.total - (r.taxa || 0), 'total']] };
+    return { tabelas: [{ colunas: ['Forma', 'Lançamentos', 'Bruto', 'Taxa', 'Líquido', 'Parte'], linhas }], soma: [['Total das formas', r.totalFormas, '−'], ['Taxas', r.taxa || 0, '='], ['Líquido', r.liquido ?? r.totalFormas - (r.taxa || 0), 'total']] };
   },
   descontos(r, nomesFormas = FORMAS) {
     const t = r.totais;

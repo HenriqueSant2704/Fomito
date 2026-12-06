@@ -219,3 +219,91 @@ test('etapa 5 · lote 3: taxa da forma no caixa', { skip: pular }, async (t) => 
     assert.equal(loja.configPublica(loja.obter().config).caixa.taxaModo, 'lancar');
   });
 });
+
+/* ---------- Lote 3c: correções da revisão do lote 3 ---------- */
+test('etapa 5 · lote 3c: modo da época, nomes da saída, auditoria, devolução no caixa líquido e relatório', { skip: pular }, async (t) => {
+  const db = await zerar();
+  const loja = require('../src/loja');
+  await loja.carregar();
+  const s = require('../src/servicos');
+  const formas = require('../src/formas');
+  const mov = require('../src/caixa/movimentos');
+  const taxas = require('../src/caixa/taxas');
+  const configAntes = structuredClone(loja.obter().config);
+  t.after(() => loja.salvarConfig(configAntes));
+  const maq = (await db.query("SELECT id FROM caixa_contas WHERE papel = 'maquininha'")).rows[0].id;
+  const definirTaxa = async (codigo, bp, fixa = 0) => {
+    await db.query('UPDATE formas_pagamento SET taxa_bp = $2, taxa_fixa = $3 WHERE codigo = $1', [codigo, bp, fixa]);
+    formas.invalidar();
+  };
+  const linhas = async (ref) => (await db.query(`SELECT origem, valor::int AS valor, status, descricao, detalhes->'taxa' AS taxa
+    FROM caixa_movimentos WHERE detalhes->>'ref' = $1 ORDER BY id`, [String(ref)])).rows;
+  const ativas = async (ref) => (await linhas(ref)).filter((x) => x.status === 'ativo');
+  await abrirGaveta(s, 0);
+  await definirTaxa('credito', 319);
+
+  await t.test('A. venda no modo lançar, modo trocado para relatório, correção na mesma forma: continua lançada (modo da época)', async () => {
+    await taxas.definirModo({ modo: 'lancar' }, ADMIN);
+    const v = await s.vendaRapida({ descricao: 'Combo', forma: 'credito', valor: 100 }, 'Ana');
+    await taxas.definirModo({ modo: 'relatorio' }, ADMIN);
+    await s.corrigirMovimento(v.id, { valor: 99.99 }, { motivo: 'valor' }, 'Dono', 'admin');
+    const a = await ativas(v.id);
+    assert.deepEqual(a.map((x) => [x.origem, x.valor]), [['venda', 9999], ['taxa', 319]]);
+    assert.equal(a[0].taxa.modo, 'lancar');
+  });
+
+  await t.test('A2. venda no modo relatório, modo trocado para lançar, correção na mesma forma: continua sem saída', async () => {
+    await taxas.definirModo({ modo: 'relatorio' }, ADMIN);
+    const v = await s.vendaRapida({ descricao: 'Combo', forma: 'credito', valor: 50 }, 'Ana');
+    await taxas.definirModo({ modo: 'lancar' }, ADMIN);
+    await s.corrigirMovimento(v.id, { valor: 49 }, { motivo: 'valor' }, 'Dono', 'admin');
+    const a = await ativas(v.id);
+    assert.deepEqual(a.map((x) => x.origem), ['venda']);
+    assert.equal(a[0].taxa.modo, 'relatorio');
+    /* Forma diferente: o modo atual (lançar) */
+    await definirTaxa('debito', 100);
+    await s.corrigirMovimento(v.id, { forma: 'debito' }, { motivo: 'era débito' }, 'Ana', 'atendente');
+    assert.deepEqual((await ativas(v.id)).map((x) => [x.origem, x.valor]), [['venda', 4900], ['taxa', 49]]);
+  });
+
+  await t.test('a troca do modo fica na auditoria (quem, quando, antes e depois)', async () => {
+    const { rows } = await db.query("SELECT por, antes, depois FROM caixa_auditoria WHERE acao = 'taxa_modo' ORDER BY id");
+    assert.deepEqual(rows.slice(-2).map((x) => [x.antes.taxaModo, x.depois.taxaModo]), [['lancar', 'relatorio'], ['relatorio', 'lancar']]);
+    assert.equal(rows.at(-1).por, ADMIN.nome);
+  });
+
+  await t.test('o nome da saída segue o tipo da forma', async () => {
+    await definirTaxa('pix', 99);
+    const v = await s.vendaRapida({ descricao: 'Água', forma: 'pix', valor: 10 }, 'Ana');
+    assert.match((await ativas(v.id))[1].descricao, /^Taxa do Pix · /);
+    assert.equal(taxas.nomeDaTaxa('credito'), 'Taxa da maquininha');
+    assert.equal(taxas.nomeDaTaxa('vale_refeicao'), 'Taxa do vale');
+    assert.equal(taxas.nomeDaTaxa('app'), 'Comissão do app');
+    await definirTaxa('pix', 0);
+  });
+
+  await t.test('relatório: o líquido do total é sobre o total das formas', async () => {
+    const r = await require('../src/caixa/relatorios').gerar('formas', { periodo: '7dias' }, ADMIN);
+    assert.equal(r.liquido, r.totalFormas - r.taxa);
+  });
+
+  await t.test('devolução de outro dia num caixa líquido: a mensagem explica a taxa já descontada', async () => {
+    const { rows: [{ num }] } = await db.query("INSERT INTO pedidos (modo, status, dados, total) VALUES ('local', 'preparo', $1, 100) RETURNING num", [{ modo: 'local', itens: [], cliente: 'Hugo', pag: 'credito' }]);
+    /* A maquininha só com esta venda: esvazia o cartão que já estava nela (vai para o banco, como no fechamento) */
+    const cartao = (await mov.saldosPorForma(db, [maq]))[maq].cartao;
+    if (cartao > 0) {
+      const banco = (await db.query("SELECT id FROM caixa_contas WHERE papel = 'banco'")).rows[0].id;
+      await require('../src/caixa/repasses').repassarTela({ origem: maq, destino: banco, valor: cartao, forma: 'credito', descricao: 'esvaziar', chave: `esv-${Date.now()}` }, ADMIN);
+    }
+    await s.pagarPedido(num, { forma: 'credito', esperado: 100 }, 'Ana');
+    assert.equal((await mov.saldosPorForma(db, [maq]))[maq].cartao, 10000 - 319);
+    const pend = (await db.query("SELECT num, status FROM pedidos WHERE status NOT IN ('concluido', 'cancelado')")).rows;
+    await db.query("UPDATE pedidos SET status = 'concluido' WHERE num = ANY($1)", [pend.map((x) => x.num)]);
+    const gaveta = (await db.query("SELECT id FROM caixa_contas WHERE papel = 'gaveta'")).rows[0].id;
+    await fecharGaveta(s, { contado: (await mov.saldoDinheiro(db, gaveta)) / 100 }, 'Ana');
+    for (const x of pend) await db.query('UPDATE pedidos SET status = $2 WHERE num = $1', [x.num, x.status]);
+    await abrirGaveta(s, (await mov.saldoDinheiro(db, gaveta)) / 100);
+    await vaiFalhar(() => s.cancelarPedido(num, 'Dono', 'Cliente desistiu', { caixa: maq, usuario: ADMIN }), 409,
+      /^Não há R\$ 100,00 em cartão em Maquininha \(a receber\): a taxa da maquininha já foi descontada \(faltam R\$ 3,19\)\. Escolha outro caixa ou faça um repasse antes\.$/);
+  });
+});

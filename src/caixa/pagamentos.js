@@ -197,7 +197,7 @@ const resumoDoTurno = (movs) => ({ ...contasCaixa.resumoVendas(movs), qtdPagamen
 async function renomear(c, turnoId, tipo, de, para) {
   const turno = String(turnoId);
   await c.query(`UPDATE caixa_movimentos SET usuario = $4
-    WHERE origem = 'venda' AND detalhes ? 'ref' AND detalhes->>'turno' = $1 AND detalhes->>'tipo' = $2 AND usuario = $3`, [turno, tipo, de, para]);
+    WHERE origem IN ('venda', 'taxa') AND detalhes ? 'ref' AND detalhes->>'turno' = $1 AND detalhes->>'tipo' = $2 AND usuario = $3`, [turno, tipo, de, para]); // lote 3c: a taxa acompanha
   await c.query(`UPDATE pedidos SET dados = jsonb_set(dados, '{pagamentoConvenio,por}', to_jsonb($4::text))
     WHERE dados ? 'pagamentoConvenio' AND dados->'pagamentoConvenio'->>'turno' = $1
       AND dados->'pagamentoConvenio'->>'tipo' = $2 AND dados->'pagamentoConvenio'->>'por' = $3`, [turno, tipo, de, para]);
