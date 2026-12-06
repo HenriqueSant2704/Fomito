@@ -174,7 +174,8 @@ async function espelhar(c, turno, m, { migrar = null, substitui = null, corrigin
   /* Etapa 5 · lote 3: a fotografia da taxa da forma vai no PRIMEIRO lançamento do pagamento (a migração não tem taxa) */
   const foto = migrar ? null : await taxas.fotografia(c, { turno, m, versao, total });
   /* Etapa 5 · lote 4: a previsão do recebimento vai em TODAS as linhas da venda (o "A receber" soma o valor de cada uma) */
-  const receb = migrar ? null : await taxas.recebimento(c, { turno, m, versao, data });
+  /* Lote 9b: o prazo conta da data REAL da venda (a hora do pagamento no fuso da loja), não do dia do turno */
+  const receb = migrar ? null : await taxas.recebimento(c, { turno, m, versao, data: m.hora ? diaHoje(new Date(m.hora)) : data });
   const comReceb = (d) => (receb ? { ...d, recebimento: receb } : d);
   const comFoto = (d) => comReceb(foto ? { ...d, taxa: foto } : d);
   const feitos = [];
@@ -392,7 +393,7 @@ async function resumoDoDia(c = db, { dias = [diaHoje()], atendente = false } = {
     WHERE k.ativo AND k.papel IS DISTINCT FROM 'historico' ${atendente ? 'AND k.atendente' : ''} ORDER BY k.ordem, k.nome`);
   const porForma = await mov.saldosPorForma(c, ks.map((k) => k.id));
   /* Etapa 5 · lote 4: "A receber R$ X · próximo R$ Y em dd/mm" na linha do caixa (só leitura) */
-  const aReceber = (await require('./receber').listar(c, { caixas: ks.map((k) => k.id), hoje: dias[dias.length - 1] || diaHoje() })).porCaixa;
+  const aReceber = (await require('./receber').listar(c, { caixas: ks.map((k) => k.id), guardar: true })).porCaixa; // lote 9b: o mesmo "hoje" do relatório (o dia do calendário)
   /* Entradas e saídas do dia de cada caixa, em todas as formas (página Caixas: resumo dos que ficam sempre abertos).
      Só leitura: não entra em saldo nem em sessão. */
   const { rows: doDia } = await c.query(`

@@ -254,7 +254,7 @@ const COM_FORMA = ['venda', 'manual'];
 async function formas(q, usuario) {
   const f = await filtro(q, usuario);
   const { rows } = await db.query(`
-    SELECT m.forma, m.origem, sum(m.valor) AS valor, count(*) AS qtd
+    SELECT m.forma, m.origem, sum(m.valor) AS valor, count(DISTINCT COALESCE(m.detalhes->>'ref', m.id::text)) AS qtd -- lote 9b: um pagamento conta uma vez (lanche, taxa de entrega e serviço)
     FROM caixa_movimentos m
     WHERE m.caixa = ANY($1::int[]) AND m.status = 'ativo' AND m.direcao = 'entrada' AND m.data BETWEEN $2 AND $3
       ${f.ignorarRepasses ? "AND m.origem <> 'repasse'" : ''}
@@ -303,19 +303,36 @@ async function servico(q, usuario) {
     SELECT m.valor, m.comanda, m.detalhes->'servico' AS servico FROM caixa_movimentos m JOIN caixa_categorias cat ON cat.id = m.categoria
     WHERE m.caixa = ANY($1::int[]) AND m.status = 'ativo' AND m.origem = 'venda' AND cat.codigo = 'taxa_servico' AND m.data BETWEEN $2 AND $3`,
   [f.caixas, f.periodo.de, f.periodo.ate]);
+  /* Lote 9b (revisão): a parte do serviço paga no CONVÊNIO não entra no caixa, mas é dos garçons: vem das comandas fechadas
+     no período (dados.pagamentosConvenio[].servico, com os pesos), só com todos os caixas (ela não está em caixa nenhum) */
+  const { rows: conv } = f.todos ? await db.query(`
+    SELECT c.numero AS comanda, p AS pagamento FROM comandas c, jsonb_array_elements(COALESCE(c.dados->'pagamentosConvenio', '[]'::jsonb)) p
+    WHERE NOT c.aberta AND (p->>'servico') IS NOT NULL AND (c.fechada_em AT TIME ZONE '${require('./dinheiro').FUSO}')::date BETWEEN $1 AND $2`,
+  [f.periodo.de, f.periodo.ate]) : { rows: [] };
+  /* Lote 9b: agrupa pelo LOGIN quando há (o nome atual vem da equipe: garçom renomeado continua o mesmo); senão, pelo nome */
+  const { rows: equipe } = await db.query('SELECT usuario, nome FROM usuarios');
+  const nomeAtual = Object.fromEntries(equipe.map((u) => [String(u.usuario).toLowerCase(), u.nome]));
   const por = new Map();
+  const somar = (p, comanda, onde) => {
+    const k = p.usuario ? `u:${String(p.usuario).toLowerCase()}` : `n:${p.nome || ''}`;
+    if (!por.has(k)) por.set(k, { nome: (p.usuario && nomeAtual[String(p.usuario).toLowerCase()]) || p.nome || 'Sem garçom', ...(p.usuario ? { usuario: p.usuario } : {}), valor: 0, noCaixa: 0, noConvenio: 0, mesas: new Set() });
+    const g = por.get(k);
+    const v = Number(p.valor) || 0;
+    g.valor += v;
+    g[onde] += v;
+    if (comanda != null) g.mesas.add(comanda);
+  };
   for (const x of rows) {
-    const partes = x.servico?.partes?.length ? x.servico.partes : [{ nome: '', valor: Number(x.valor) }];
-    for (const p of partes) {
-      const k = p.nome || '';
-      if (!por.has(k)) por.set(k, { nome: k || 'Sem garçom', valor: 0, mesas: new Set() });
-      const g = por.get(k);
-      g.valor += Number(p.valor) || 0;
-      if (x.comanda != null) g.mesas.add(x.comanda);
-    }
+    for (const p of x.servico?.partes?.length ? x.servico.partes : [{ nome: '', valor: Number(x.valor) }]) somar(p, x.comanda, 'noCaixa');
   }
-  const lista = [...por.values()].map((g) => ({ nome: g.nome, valor: g.valor, mesas: g.mesas.size })).sort((a, b) => b.valor - a.valor || a.nome.localeCompare(b.nome));
-  return { tipo: 'servico', periodo: f.periodo, caixas: f.caixas, todos: f.todos, lista, total: lista.reduce((s, x) => s + x.valor, 0) };
+  const servicoMesa = require('../servico');
+  for (const x of conv) {
+    const cents = Math.round(Number(x.pagamento.servico) * 100);
+    for (const p of servicoMesa.partes(cents, x.pagamento.servicoPor || [])) somar(p, x.comanda, 'noConvenio');
+  }
+  const lista = [...por.values()].map((g) => ({ nome: g.nome, ...(g.usuario ? { usuario: g.usuario } : {}), valor: g.valor, noCaixa: g.noCaixa, noConvenio: g.noConvenio, mesas: g.mesas.size }))
+    .sort((a, b) => b.valor - a.valor || a.nome.localeCompare(b.nome));
+  return { tipo: 'servico', periodo: f.periodo, caixas: f.caixas, todos: f.todos, lista, total: lista.reduce((s, x) => s + x.valor, 0), noConvenio: lista.reduce((s, x) => s + x.noConvenio, 0) };
 }
 
 /* ---------- A receber (Etapa 5 · lote 4) ----------

@@ -3004,3 +3004,58 @@ As listas fixas de formas saíram das telas. **Cada tela lista as formas ligadas
   - l. 11: o aviso "(em construção)" sai;
   - acrescentar o serviço na conta (Retirar/Incluir antes do 1º pagamento) e as formas do cadastro.
 - **GUIA-MOTOBOY.md**: as formas que aparecem são as ligadas para a entrega.
+
+### Revisão independente dos lotes 4 e 6 e correções (lote 9b, 06/12; 486/486)
+
+A revisão leu os commits `5e29174` (lote 4) e `67db352` (lote 6). **Não achou erro de centavos nem dinheiro contado duas vezes.** As decisões do dono estão na seção 24 do PLANO, na `qualidade` (`2f022f8`):
+- o serviço **conta como venda** (fica como está);
+- o **acréscimo não aumenta o serviço**;
+- **31/12 não é dia útil**.
+
+Os cenários do revisor viraram `test/etapa5-revisao-l46.test.js`. O teste usa o banco `fomito_e5_teste`; o `fomito_rev46_teste` não foi usado.
+
+**Dinheiro**
+1. **Acréscimo** (`src/servicos.js`, `servCobrado`): `min(serviço cheio, rateio)`. Com acréscimo, o serviço fica no valor cheio e o acréscimo vai todo para o consumo. O desconto continua rateado. Teste: a conta de 110 cobrada a 120 dá serviço 10 e consumo 110.
+2. **Relatório "Serviço por garçom"** (`src/caixa/relatorios.js`, `servico`): passa a somar a parte do serviço **paga no convênio**, que vem de `dados.pagamentosConvenio[].servico` com os pesos das comandas fechadas no período. Detalhes:
+   - só entra com todos os caixas, porque o convênio não está em caixa nenhum;
+   - cada garçom tem "no caixa", "no convênio" e o total;
+   - a tela mostra "R$ X no convênio" e a exportação ganhou as colunas No caixa e No convênio.
+
+**Função**
+
+3. **"A receber" a cada 3 s:**
+   - o índice parcial `caixa_movimentos_a_receber` fica no fim do `schema.sql`;
+   - sem nenhuma venda com previsão de hoje em diante, a lista volta vazia depois de uma consulta só, que usa o índice;
+   - a página Caixas guarda o resultado por 5 s (`guardar: true`, `src/caixa/receber.js`);
+   - o relatório e a rota leem sempre o atual.
+   - **Diferença do pedido:** o pedido sugeria pular quando nenhuma forma tem prazo. Em vez disso, a lista é pulada quando não há venda com previsão. Se o dono zerar o prazo depois de vender, as vendas antigas continuam no "A receber".
+4. **Trocar o modo do serviço não muda comandas abertas** (`src/servico.js`, `aplicado` e `aoAbrir`):
+   - a comanda grava o estado do serviço quando abre com ele ligado (`servicos.js`, em `lancarNaComanda`);
+   - a escolha de incluir ou retirar fica sempre gravada (`servicoNaComanda`), e o histórico ganha linha só quando muda; a resposta vem do que foi gravado;
+   - `config.mesa.servico.ligadoEm` (`src/loja.js`) marca quando o serviço foi ligado: comanda aberta antes disso não ganha serviço sozinha.
+5. **Percentual inválido** (`src/servico.js`, `validar`; `src/rotas.js`, `PUT /config/servico`): responde 400 para percentual fora de 0 a 30% (ou não inteiro em pontos-base), `ativo` que não seja booleano e modo inválido.
+6. **Data:**
+   - "hoje" é o **dia do calendário** no relatório e na página Caixas (`ponte.resumoDoDia` não usa mais o último dia do turno);
+   - o prazo conta da **data real da venda**, a hora do pagamento no fuso da loja (`ponte.espelhar`).
+7. **Devolução de outro dia** (`src/caixa/receber.js`, `SEM_DEVOLUCAO`):
+   - a venda que teve saída de estorno no mesmo pedido e na mesma forma **sai** do "A receber";
+   - ela aparece à parte, em `devolvidas` (cartão "Fora: com devolução" na aba).
+   - **Por que tirar, e não subtrair:** a maquininha estorna ou desconta, e o dinheiro devolvido já saiu do caixa. Prometer esse valor seria o erro perigoso. Subtrair só o devolvido poderia dar um número que não bate com o extrato (estorno parcial, em outro dia).
+8. **Garçom renomeado:**
+   - a rodada grava o `login` de quem lançou;
+   - os pesos e as partes do serviço levam o `usuario`; nas rodadas antigas, ele vem da equipe pelo nome;
+   - o relatório agrupa pelo login e mostra o **nome atual** (decisão da seção 8).
+9. **31/12** é feriado bancário (`src/caixa/dinheiro.js`, `FIXOS`).
+
+**Texto e privacidade**
+10. **Celular do cliente** (`servicos.js`, `comandaDaLinha`): fora da equipe, a comanda vai sem `servicoPor` e sem o histórico de quem incluiu ou retirou o serviço (só `servicoMesa.aplicado`).
+11. **"Serviço (10%)" fixo** em "Meus pedidos" do cliente (`public/cliente/cliente.js`): passa a usar o percentual da comanda (`servicoBp`). O lote 9 não tinha resolvido esta linha.
+12. **Relatório de formas**: os lançamentos contam com `count(DISTINCT ref)`. Um pagamento conta uma vez, mesmo com as linhas de consumo, taxa de entrega e serviço.
+
+**Testes**
+- `test/etapa5-revisao-l46.test.js` (novo):
+  - feriados e Páscoas de 2024 a 2038, Carnaval em ano bissexto e a virada de ano com o 31/12;
+  - 3 formas com desconto de 7%; acréscimo; convênio no relatório; garçom renomeado; contagem do relatório de formas; privacidade do cliente;
+  - modo trocado com a comanda aberta; comanda aberta antes de ligar; o 400 do percentual; pesos com login;
+  - o índice; o "A receber" vazio e o hoje do calendário; a devolução de outro dia; o resultado guardado.
+- `test/etapa5-receber.test.js`: o 31/12 na lista de feriados e a data da venda pela hora do pagamento.

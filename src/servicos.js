@@ -36,6 +36,11 @@ function comandaDaLinha(r, { equipe = false, usuario = null } = {}) {
      recebendo (Etapa 3, "em recebimento no caixa"): só para a equipe, e só enquanto vale (o garçom desativa "Fechar conta") */
   const { dispositivos, telefone, erros, equipeLiberada, pagamentosConvenio: _pc, turnoConvenio: _tc, correcoes, recebendo: _rc, ...dados } = r.dados;
   const recebendo = equipe ? recebendoValido(r.dados) : null;
+  /* Lote 9b (revisão): o celular do cliente não recebe quem incluiu ou retirou o serviço nem a divisão por garçom */
+  if (!equipe) {
+    delete dados.servicoPor;
+    if (dados.servicoMesa) dados.servicoMesa = { aplicado: dados.servicoMesa.aplicado };
+  }
   if (recebendo) dados.recebendo = { por: recebendo.por, quem: recebendo.quem, ate: recebendo.ate };
   /* Comanda aberta pelo cliente: garçom e atendente só veem a palavra-chave depois de digitá-la (o administrador vê sempre) */
   if (usuario && precisaPalavraEquipe(r.dados, usuario)) { delete dados.palavra; dados.palavraTrancada = true; }
@@ -1308,7 +1313,7 @@ async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', qu
   const agora = Date.now();
   const comCozinha = itens.filter((i) => vaiParaCozinha(cardapio.produtos.find((p) => p.id === i.id)));
   const semCozinha = itens.filter((i) => !comCozinha.includes(i));
-  const base = { hora: agora, por, ...(quem ? { quem } : {}), ...(por !== 'qr' && usuario?.perfil ? { perfil: usuario.perfil } : {}) }; // quem: nome do garçom/atendente que lançou; perfil (lote 6): para o serviço por garçom
+  const base = { hora: agora, por, ...(quem ? { quem } : {}), ...(por !== 'qr' && usuario?.perfil ? { perfil: usuario.perfil } : {}), ...(por !== 'qr' && usuario?.usuario ? { login: usuario.usuario } : {}) }; // quem: nome do garçom/atendente que lançou; perfil (lote 6): para o serviço por garçom
   const rodadas = [
     ...(comCozinha.length ? [{ ...base, status: 'recebido', itens: comCozinha }] : []),
     ...(semCozinha.length ? [{ ...base, status: 'pronto', prontoEm: agora, semCozinha: true, itens: semCozinha }] : []),
@@ -1336,7 +1341,8 @@ async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', qu
     let linha = await comandaAberta(c, n);
     if (por !== 'qr' && !linha?.dados.nome && nomeEquipe.length < 2) falhar(400, 'Informe o nome do cliente para abrir a comanda.');
     if (!linha) {
-      const dados = { nome: texto(nome, 60), pessoas: 2, abertaEm: Date.now(), pediuConta: false, rodadas: [], dispositivos: [], palavra: sortearPalavra(), abertaPor: por === 'qr' ? 'qr' : 'equipe' };
+      const dados = { nome: texto(nome, 60), pessoas: 2, abertaEm: Date.now(), pediuConta: false, rodadas: [], dispositivos: [], palavra: sortearPalavra(), abertaPor: por === 'qr' ? 'qr' : 'equipe',
+        ...(servicoMesa.aoAbrir() ? { servicoMesa: servicoMesa.aoAbrir() } : {}) }; // lote 9b: o serviço como estava ao abrir
       ({ rows: [linha] } = await c.query('INSERT INTO comandas (mesa, dados) VALUES ($1, $2) RETURNING *', [n, dados]));
     } else if (por === 'qr' && !(dispositivo && (linha.dados.dispositivos || []).includes(dispositivo))) {
       /* Comanda já aberta e este celular ainda não faz parte dela: precisa da palavra-chave */
@@ -1608,10 +1614,11 @@ async function fecharComanda(mesa, { pagamentos, pessoas = 1, ajuste, esperado }
 
     /* Serviço (lote 6): o desconto (ou acréscimo) é rateado na mesma proporção entre consumo e serviço; o serviço cobrado
        é dividido entre os pagamentos (centavos exatos) e, em cada um, por garçom (servicoPor) */
-    const servCobrado = taxa > 0 ? Math.round((cent(taxa) * cent(cobrar)) / cent(totalFinal)) : 0;
+    /* Lote 9b (decisão do dono, seção 24): o ACRÉSCIMO é da loja e não aumenta o serviço (fica no consumo); o desconto continua rateado */
+    const servCobrado = taxa > 0 ? Math.min(cent(taxa), Math.round((cent(taxa) * cent(cobrar)) / cent(totalFinal))) : 0;
     const servPartes = servicoMesa.ratear(servCobrado, conferidos.map((p) => cent(p.valor)));
-    const servicoPor = servCobrado > 0 ? await servicoMesa.pesos(linha.dados, { nome: por, perfil: usuario?.perfil || perfil },
-      async (quem) => (await c.query('SELECT perfil FROM usuarios WHERE lower(nome) = lower($1) LIMIT 1', [quem])).rows[0]?.perfil || null) : [];
+    const servicoPor = servCobrado > 0 ? await servicoMesa.pesos(linha.dados, { nome: por, perfil: usuario?.perfil || perfil, usuario: usuario?.usuario || null },
+      async (quem) => (await c.query('SELECT perfil, usuario FROM usuarios WHERE lower(nome) = lower($1) LIMIT 1', [quem])).rows[0] || null) : [];
 
     const { rows: [{ n }] } = await c.query("SELECT nextval('comandas_num')::int AS n");
     const forma = conferidos.length > 1 ? 'misto' : conferidos[0].forma;
@@ -1652,8 +1659,10 @@ async function servicoNaComanda(mesa, { aplicar } = {}, por, usuario = null) {
     conferirRecebendo(linha.dados, usuario || { nome: por }, `A ${mesaTexto(linha.mesa)} está sendo recebida`);
     const d = linha.dados;
     const antes = servicoMesa.aplicado(d, cfg);
-    d.servicoMesa = { aplicado: aplicar, historico: [...(d.servicoMesa?.historico || []), { em: Date.now(), por, aplicado: aplicar }].slice(-50) };
-    if (antes === aplicar) return comandaDaEquipe(linha); // nada mudou (não registra de novo)
+    /* Lote 9b: a escolha fica SEMPRE gravada na comanda (trocar o modo da loja depois não muda esta conta); o histórico
+       ganha uma linha só quando mudou. A resposta vem do que foi gravado. */
+    d.servicoMesa = { ...(d.servicoMesa || {}), aplicado: aplicar,
+      historico: [...(d.servicoMesa?.historico || []), ...(antes !== aplicar ? [{ em: Date.now(), por, aplicado: aplicar }] : [])].slice(-50) };
     const { rows: [nova] } = await c.query('UPDATE comandas SET dados = $2 WHERE id = $1 RETURNING *', [linha.id, d]);
     return comandaDaEquipe(nova);
   });

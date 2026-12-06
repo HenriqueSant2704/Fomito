@@ -469,3 +469,7 @@ DO $$ BEGIN
       CHECK (origem IN ('manual','venda','repasse','ajuste_abertura','ajuste_fechamento','saldo_inicial','estorno','ajuste_diferenca','taxa'));
   END IF;
 END $$;
+
+-- ETAPA 5 · LOTE 9b (06/12): "A receber" (src/caixa/receber.js), pedido a cada 3 s pela página Caixas: índice parcial só das vendas com previsão
+CREATE INDEX IF NOT EXISTS caixa_movimentos_a_receber ON caixa_movimentos (((detalhes->'recebimento'->>'previsto')))
+  WHERE status = 'ativo' AND origem = 'venda' AND direcao = 'entrada' AND detalhes ? 'recebimento';

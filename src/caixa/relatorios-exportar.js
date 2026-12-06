@@ -99,9 +99,9 @@ const QUADROS = {
   },
   /* Etapa 5 · lote 6: o serviço da mesa por garçom, no período */
   servico(r) {
-    const linhas = r.lista.map((x) => ({ k: '', c: [x.nome, String(x.mesas), R(x.valor)] }));
-    linhas.push({ k: 'total', c: ['Total', String(r.lista.reduce((s, x) => s + x.mesas, 0)), R(r.total)] });
-    return { tabelas: [{ colunas: ['Garçom', 'Mesas', 'Serviço'], linhas }], soma: [['Total do serviço', r.total, 'total']] };
+    const linhas = r.lista.map((x) => ({ k: '', c: [x.nome, String(x.mesas), R(x.noCaixa || 0), R(x.noConvenio || 0), R(x.valor)] }));
+    linhas.push({ k: 'total', c: ['Total', String(r.lista.reduce((s, x) => s + x.mesas, 0)), R(r.total - (r.noConvenio || 0)), R(r.noConvenio || 0), R(r.total)] });
+    return { tabelas: [{ colunas: ['Garçom', 'Mesas', 'No caixa', 'No convênio', 'Serviço'], linhas }], soma: [['Total do serviço', r.total, 'total']] };
   },
   /* Etapa 5 · lote 4: o que ainda vai entrar (de hoje em diante), por data prevista, forma e caixa */
   receber(r) {

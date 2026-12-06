@@ -1550,7 +1550,7 @@ function abrirDetalhePedido(chave) {
         <div class="lista-rolagem">${f.rodadas.flatMap((r) => r.itens).map((it) => linhaItem(it.qtd, it.nome || Fomito.produto(it.id).nome, comandas.precoItem(it), it.obs, nomesExtras(it.id, it.extras))).join("")}</div>
         <div class="detalhe-totais">
           <div class="entre pequeno"><span class="suave">Consumo</span><span class="num">${moeda(consumo)}</span></div>
-          ${f.servico ? `<div class="entre pequeno"><span class="suave">Serviço (10%)</span><span class="num">${moeda(f.servico)}</span></div>` : ""}
+          ${f.servico ? `<div class="entre pequeno"><span class="suave">Serviço (${((f.servicoBp || 1000) / 100).toLocaleString("pt-BR")}%)</span><span class="num">${moeda(f.servico)}</span></div>` : ""}
           <div class="entre"><span class="forte">Total</span><span class="preco">${moeda(f.total)}</span></div>
         </div>
       </div>

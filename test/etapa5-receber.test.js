@@ -16,7 +16,7 @@ test('etapa 5 · lote 4: dias úteis e feriados bancários', () => {
   const d = require('../src/caixa/dinheiro');
   assert.deepEqual([d.pascoa(2024), d.pascoa(2025), d.pascoa(2026), d.pascoa(2027)], ['2024-03-31', '2025-04-20', '2026-04-05', '2027-03-28']);
   assert.deepEqual([...d.feriados(2026)].sort(), ['2026-01-01', '2026-02-16', '2026-02-17', '2026-04-03', '2026-04-21', '2026-05-01', '2026-06-04',
-    '2026-09-07', '2026-10-12', '2026-11-02', '2026-11-15', '2026-11-20', '2026-12-25']);
+    '2026-09-07', '2026-10-12', '2026-11-02', '2026-11-15', '2026-11-20', '2026-12-25', '2026-12-31']); // 31/12: decisão do dono (lote 9b)
   assert.equal(d.somarDiasUteis('2026-12-04', 1), '2026-12-07', 'sexta + 1 = segunda');
   assert.equal(d.somarDiasUteis('2026-02-13', 1), '2026-02-18', 'Carnaval (segunda e terça)');
   assert.equal(d.somarDiasUteis('2026-04-02', 1), '2026-04-06', 'Sexta-feira Santa');
@@ -65,7 +65,7 @@ test('etapa 5 · lote 4: prazo e "A receber"', { skip: pular }, async (t) => {
     await definir('debito', { prazo_dias: 1, prazo_tipo: 'uteis' });
     credito = await s.vendaRapida({ descricao: 'Combo', forma: 'credito', valor: 100 }, 'Ana');
     const [venda, saida] = await linhas(credito.id);
-    dataVenda = venda.data;
+    dataVenda = require('../src/caixa/dinheiro').dia(new Date(venda.detalhes.hora)); // lote 9b: o prazo conta da data real da venda
     assert.deepEqual(venda.detalhes.recebimento, { prazo: 30, tipo: 'corridos', previsto: somarDias(dataVenda, 30) });
     assert.equal(saida.origem, 'taxa');
     const deb = await s.vendaRapida({ descricao: 'Água', forma: 'debito', valor: 20 }, 'Ana');

@@ -59,7 +59,8 @@ function periodo({ periodo: nome, de, ate } = {}, agora = new Date()) {
 /* ---------- Dias úteis (Etapa 5 · lote 4: prazo de recebimento) ----------
    Feriados bancários nacionais: os fixos e os móveis pela Páscoa (Carnaval segunda e terça, Sexta-feira Santa e
    Corpus Christi). Feriado estadual ou municipal não entra (o banco da loja pode ter outros). */
-const FIXOS = ['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25'];
+/* 31/12 (decisão do dono, seção 24): sem expediente bancário, não é dia útil */
+const FIXOS = ['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25', '12-31'];
 /** Domingo de Páscoa (algoritmo de Meeus/Jones/Butcher), AAAA-MM-DD */
 function pascoa(ano) {
   const a = ano % 19, b = Math.floor(ano / 100), c = ano % 100, d = Math.floor(b / 4), e = b % 4;

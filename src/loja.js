@@ -244,7 +244,11 @@ async function salvarConfig(recebida) {
     /* Etapa 5 · lote 3: a taxa da forma sai do caixa a cada venda ('lancar', padrão) ou só aparece no relatório */
     taxaModo: config.caixa?.taxaModo === 'relatorio' ? 'relatorio' : 'lancar' };
   /* Etapa 5 · lote 6: serviço da mesa { ativo, bp, modo } (desligado por padrão) */
-  config.mesa = { ...(config.mesa || {}), servico: require('./servico').limpar(config.mesa?.servico) };
+  /* ligadoEm (lote 9b): quando o serviço passa de desligado para ligado; comanda aberta antes disso não ganha serviço sozinha */
+  const servicoNovo = require('./servico').limpar(config.mesa?.servico);
+  const servicoAntes = atual.config.mesa?.servico || {};
+  if (servicoNovo.ativo) servicoNovo.ligadoEm = servicoAntes.ativo === true && Number(servicoAntes.ligadoEm) > 0 ? Number(servicoAntes.ligadoEm) : (servicoAntes.ativo === true ? servicoNovo.ligadoEm || Date.now() : Date.now());
+  config.mesa = { ...(config.mesa || {}), servico: servicoNovo };
   /* Contato do suporte (menu do usuário → Ajuda e suporte). Em branco volta ao padrão de src/padrao/config.json */
   config.suporte = {
     nome: texto(config.suporte?.nome, 60) || CONFIG_PADRAO.suporte.nome,

@@ -21,24 +21,42 @@ const BP_MAX = 3000;
 const cent = (v) => Math.round(Number(v || 0) * 100);
 const loja = () => require('./loja'); // na hora: a loja carrega depois
 
-/** A configuração limpa (o que vier de fora vira um valor válido) */
+/** A configuração limpa (o que vier de fora vira um valor válido). ligadoEm (lote 9b): quando o serviço foi ligado */
 function limpar(s = {}) {
   const bp = Math.round(Number(s?.bp));
   return {
     ativo: s?.ativo === true,
     bp: Number.isFinite(bp) && bp >= 0 && bp <= BP_MAX ? bp : PADRAO.bp,
     modo: MODOS.includes(s?.modo) ? s.modo : PADRAO.modo,
+    ...(Number(s?.ligadoEm) > 0 ? { ligadoEm: Number(s.ligadoEm) } : {}),
   };
+}
+
+/** Lote 9b (revisão): PUT /config/servico recusa o que estiver fora da faixa, em vez de voltar a 10% em silêncio */
+function validar(corpo = {}) {
+  const { falhar } = require('./util');
+  if ('ativo' in corpo && typeof corpo.ativo !== 'boolean') falhar(400, 'Informe se o serviço da mesa está ligado.');
+  if ('bp' in corpo && !(Number.isInteger(corpo.bp) && corpo.bp >= 0 && corpo.bp <= BP_MAX)) falhar(400, 'O percentual do serviço precisa estar entre 0% e 30%.');
+  if ('modo' in corpo && !MODOS.includes(corpo.modo)) falhar(400, 'Escolha como o serviço entra na conta: incluído ou opcional.');
 }
 /** A configuração da loja agora */
 const config = () => limpar(loja().obter()?.config?.mesa?.servico || PADRAO);
 
-/** O serviço está aplicado nesta comanda? (desligado na loja: nunca) */
+/**
+ * O serviço está aplicado nesta comanda? (desligado na loja: nunca)
+ * Lote 9b (revisão): a comanda guarda o estado dela (dados.servicoMesa.aplicado) quando abre com o serviço ligado e a
+ * cada escolha. Trocar o modo depois não muda as comandas já abertas. Sem nada guardado: só vale o modo se a comanda abriu
+ * depois que o serviço foi ligado (uma comanda aberta antes de ligar não ganha serviço sozinha).
+ */
 function aplicado(dados, cfg = config()) {
   if (!cfg.ativo) return false;
   const escolha = dados?.servicoMesa?.aplicado;
-  return typeof escolha === 'boolean' ? escolha : cfg.modo === 'incluso';
+  if (typeof escolha === 'boolean') return escolha;
+  if (cfg.ligadoEm && Number(dados?.abertaEm) > 0 && Number(dados.abertaEm) < cfg.ligadoEm) return false;
+  return cfg.modo === 'incluso';
 }
+/** O estado do serviço para gravar numa comanda que abre agora (null: serviço desligado) */
+const aoAbrir = (cfg = config()) => (cfg.ativo ? { aplicado: cfg.modo === 'incluso', modo: cfg.modo, historico: [] } : null);
 
 /** O serviço de uma comanda aberta: { bp, valor (reais), aplicado } sobre o consumo (comanda.total) */
 function daComanda(comanda, cfg = config()) {
@@ -60,32 +78,47 @@ function ratear(total, pesos) {
 }
 
 /**
- * Os pesos do serviço por garçom: [{ nome, peso }] (peso = centavos que ele lançou; '' = sem garçom).
- * fechou: { nome, perfil } de quem fechou a conta. perfilDe(nome): o perfil de uma pessoa da equipe (rodadas antigas, sem perfil).
+ * Os pesos do serviço por garçom: [{ nome, usuario?, peso }] (peso = centavos que ele lançou; nome '' = sem garçom).
+ * Lote 9b: com o login (usuario) quando se sabe (rodada nova ou a equipe pelo nome): o relatório agrupa pelo login e
+ * mostra o nome atual, mesmo que o garçom seja renomeado (decisão do dono, seção 8).
+ * fechou: { nome, perfil, usuario } de quem fechou a conta. perfilDe(nome): { perfil, usuario } (ou só o perfil) de uma
+ * pessoa da equipe (rodadas antigas, sem perfil nem login).
  */
 async function pesos(dados, fechou, perfilDe = async () => null) {
   const lancou = new Map();
+  const somar = (nome, usuario, v) => {
+    const k = usuario ? `u:${usuario.toLowerCase()}` : `n:${nome}`;
+    const atual = lancou.get(k) || { nome, ...(usuario ? { usuario } : {}), peso: 0 };
+    atual.peso += v;
+    lancou.set(k, atual);
+  };
   let semDono = 0;
   for (const r of dados?.rodadas || []) {
     const v = cent(somaItens(r.itens || []));
     if (!(v > 0)) continue;
-    const perfil = r.perfil || (r.por !== 'qr' && r.por !== 'caixa' && r.quem ? await perfilDe(r.quem) : null);
-    if (r.por !== 'qr' && perfil === 'garcom' && r.quem) lancou.set(r.quem, (lancou.get(r.quem) || 0) + v);
+    let perfil = r.perfil || null;
+    let login = r.login || null;
+    if (r.por !== 'qr' && r.por !== 'caixa' && r.quem && (!perfil || !login)) {
+      const x = await perfilDe(r.quem);
+      if (!perfil) perfil = typeof x === 'string' ? x : x?.perfil || null;
+      if (!login && x && typeof x === 'object') login = x.usuario || null;
+    }
+    if (r.por !== 'qr' && perfil === 'garcom' && r.quem) somar(r.quem, login, v);
     else semDono += v;
   }
   if (semDono > 0) {
-    if (fechou?.perfil === 'garcom' && fechou.nome) lancou.set(fechou.nome, (lancou.get(fechou.nome) || 0) + semDono);
+    if (fechou?.perfil === 'garcom' && fechou.nome) somar(fechou.nome, fechou.usuario || null, semDono);
     /* Quem fechou foi o caixa: a parte sem dono fica dividida entre os garçons da mesa na mesma proporção (os pesos não mudam) */
-    else if (!lancou.size) lancou.set('', semDono);
+    else if (!lancou.size) somar('', null, semDono);
   }
-  return [...lancou].map(([nome, peso]) => ({ nome, peso }));
+  return [...lancou.values()];
 }
 
-/** As partes de um serviço (centavos) por garçom: [{ nome, valor }] */
+/** As partes de um serviço (centavos) por garçom: [{ nome, usuario?, valor }] */
 const partes = (valor, listaPesos) => {
   const p = listaPesos?.length ? listaPesos : [{ nome: '', peso: 1 }];
   const r = ratear(valor, p.map((x) => x.peso));
-  return p.map((x, i) => ({ nome: x.nome, valor: r[i] })).filter((x) => x.valor > 0);
+  return p.map((x, i) => ({ nome: x.nome, ...(x.usuario ? { usuario: x.usuario } : {}), valor: r[i] })).filter((x) => x.valor > 0);
 };
 
-module.exports = { PADRAO, MODOS, BP_MAX, limpar, config, aplicado, daComanda, ratear, pesos, partes };
+module.exports = { PADRAO, MODOS, BP_MAX, limpar, validar, config, aplicado, aoAbrir, daComanda, ratear, pesos, partes };

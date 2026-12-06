@@ -376,8 +376,8 @@ function relServico(r) {
       <div class="tabela-rolagem">
         <table class="tabela rel-tabela">
           <thead><tr><th>Garçom</th><th class="dir">Mesas</th><th class="dir">Serviço</th></tr></thead>
-          <tbody>${r.lista.map((x) => `<tr><td>${finEsc(x.nome)}</td><td class="dir num">${x.mesas}</td><td class="dir num forte">${moedaC(x.valor)}</td></tr>`).join("") || `<tr><td colspan="3" class="suave rel-vazio">Nenhum serviço neste período.</td></tr>`}</tbody>
-          ${r.lista.length ? `<tfoot><tr><td class="forte">Total</td><td></td><td class="dir num forte">${moedaC(r.total)}</td></tr></tfoot>` : ""}
+          <tbody>${r.lista.map((x) => `<tr><td>${finEsc(x.nome)}</td><td class="dir num">${x.mesas}</td><td class="dir num forte">${moedaC(x.valor)}${x.noConvenio ? `<br><span class="pequeno fraco">${moedaC(x.noConvenio)} no convênio</span>` : ""}</td></tr>`).join("") || `<tr><td colspan="3" class="suave rel-vazio">Nenhum serviço neste período.</td></tr>`}</tbody>
+          ${r.lista.length ? `<tfoot><tr><td class="forte">Total</td><td></td><td class="dir num forte">${moedaC(r.total)}${r.noConvenio ? `<br><span class="pequeno fraco">${moedaC(r.noConvenio)} no convênio</span>` : ""}</td></tr></tfoot>` : ""}
         </table>
       </div>
       <p class="pequeno fraco">Na proporção do que cada garçom lançou. O que veio pelo QR vai para quem fechou a conta.</p>
@@ -391,6 +391,7 @@ function relReceber(r) {
   return `
     <div class="kpis rel-kpis rel-kpis--3">
       <div class="card kpi"><span class="kpi__rotulo">A receber</span><span class="kpi__valor num">${moedaC(t.liquido)}</span><span class="pequeno fraco">bruto ${moedaC(t.bruto)} · taxas ${moedaC(t.taxa)}</span></div>
+      ${r.devolvidas?.qtd ? `<div class="card kpi"><span class="kpi__rotulo">Fora: com devolução</span><span class="kpi__valor num">${moedaC(r.devolvidas.bruto)}</span><span class="pequeno fraco">${r.devolvidas.qtd} ${r.devolvidas.qtd === 1 ? "venda" : "vendas"} devolvidas em outro dia</span></div>` : ""}
       <div class="card kpi"><span class="kpi__rotulo">Próximo recebimento</span><span class="kpi__valor num">${r.proximo ? moedaC(r.proximo.valor) : "-"}</span><span class="pequeno fraco">${r.proximo ? `em ${data(r.proximo.data)}` : "Nada a receber"}</span></div>
     </div>
     <div class="card painel-card">

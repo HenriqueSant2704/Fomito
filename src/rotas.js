@@ -237,6 +237,7 @@ r.delete('/usuarios/:usuario', admin, ok(async (req) => {
 r.put('/config', admin, ok(async (req) => { await loja.salvarConfig(req.body); }));
 /* Etapa 5 · lote 6: serviço da mesa { ativo, bp, modo }, só o administrador */
 r.put('/config/servico', admin, ok(async (req) => {
+  require('./servico').validar(req.body || {}); // lote 9b: 400 fora da faixa, em vez de voltar a 10% em silêncio
   const { config } = loja.obter();
   await loja.salvarConfig({ ...config, mesa: { ...(config.mesa || {}), servico: { ...(config.mesa?.servico || {}), ...(req.body || {}) } } });
   return loja.obter().config.mesa.servico;
