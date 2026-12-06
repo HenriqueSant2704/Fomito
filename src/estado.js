@@ -49,6 +49,8 @@ const avaliacoes = require('./avaliacoes');
 const estoque = require('./estoque');
 const ponte = require('./caixa/ponte');
 const pagamentos = require('./caixa/pagamentos');
+const mov = require('./caixa/movimentos');
+const permissoes = require('./permissoes');
 const { dia: diaCalendario } = require('./caixa/dinheiro');
 
 /* Pedidos que as telas da equipe recebem: os que ainda estão andando e os ENCERRADOS (concluídos
@@ -271,15 +273,17 @@ async function estado(req, res) {
      no mesmo navegador (ajuste 81): antes, quem estava no painel via em "Meus pedidos" os pedidos da loja toda. */
   const u = req.query.tela === 'cliente' ? null : req.usuario;
   const atual = loja.obter();
-  const r = { sessao: u ? { nome: u.nome, usuario: u.usuario, perfil: u.perfil } : null, versao: atual.versao, agora: Date.now() };
+  /* Etapa 4: a sessão leva o perfil, as permissões efetivas e o teto (as telas do lote 5 usam). Vêm do banco a cada
+     chamada (lerSessao): o administrador muda a permissão e o painel recebe a nova no próximo /estado, sem novo login. */
+  const r = { sessao: u ? { nome: u.nome, usuario: u.usuario, perfil: u.perfil, perfilNome: u.perfilNome || null, permissoes: u.permissoes || [], teto: u.teto ?? null } : null, versao: atual.versao, agora: Date.now() };
   /* Cliente do cardápio identificado (vale também se a equipe está logada no mesmo navegador) */
   r.cliente = req.cliente ? clienteParaTela(req.cliente, req.cliente.expiraEm) : null;
 
   if (String(req.query.v) !== String(atual.versao)) {
-    r.config = u?.perfil === 'admin' ? { ...atual.config, estoque: { ...(atual.config.estoque || {}), ligado: loja.estoqueLigado() } } : loja.configPublica(atual.config);
+    r.config = permissoes.pode(u, 'tela.configuracoes') ? { ...atual.config, estoque: { ...(atual.config.estoque || {}), ligado: loja.estoqueLigado() } } : loja.configPublica(atual.config);
     /* A ficha técnica fica só com o administrador. O cliente (cardápio online e QR da mesa) não recebe os itens
        "Somente na loja" (Etapa 3); a equipe (garçom, atendente, motoboy) recebe todos. */
-    r.cardapio = u?.perfil === 'admin' ? atual.cardapio : u ? loja.cardapioPublico() : loja.cardapioDoCliente();
+    r.cardapio = permissoes.pode(u, 'tela.cardapio') ? atual.cardapio : u ? loja.cardapioPublico() : loja.cardapioDoCliente();
   }
   r.maisPedidos = await maisPedidos();
   /* Revisão da Etapa 3: o cliente não recebe os itens "Somente na loja" também na lista dos mais pedidos */
@@ -354,13 +358,14 @@ async function estado(req, res) {
     return res.json(r);
   }
 
-  // Administrador: tudo. Atendente: o mesmo, menos a Visão geral (faturamento).
+  // Administrador: tudo. Atendente: pelas permissões do perfil (Etapa 4): Visão geral, todos os caixas e saldos.
   /* Andando + encerrados no dia (concluídos e cancelados, que ficam em Concluídos com a tag vermelha).
      O mais recente primeiro pela hora em que foi ENCERRADO, para nenhum concluído ficar de fora do limite. */
   const desde = await comecoDoTurno();
   const { rows: pedidos } = await db.query(`SELECT * FROM pedidos WHERE ${PEDIDOS_DO_DIA} ORDER BY GREATEST(criado_em, ${ENCERRADO_EM}) DESC LIMIT 400`, [desde]);
   /* Atendente: só os caixas liberados para ele aparecem no estorno do pedido (terceira revisão) */
-  const vistos = u.perfil === 'admin' ? null : new Set((await db.query('SELECT id FROM caixa_contas WHERE atendente')).rows.map((k) => Number(k.id)));
+  const todos = mov.todosOsCaixas(u);
+  const vistos = todos ? null : new Set((await db.query('SELECT id FROM caixa_contas WHERE atendente')).rows.map((k) => Number(k.id)));
   r.pedidos = pedidos.map(pedidoParaTela).map((p) => (vistos ? semCaixaDoEstorno(p, vistos) : p));
   r.comandas = await comandasDoDia(u, desde);
   const { rows: aberto } = await db.query('SELECT id, dados FROM caixas WHERE aberto');
@@ -377,7 +382,9 @@ async function estado(req, res) {
   r.caixa = { aberto: abertoTela, turno: turno.situacao(t?.dados || null) };
   /* Caixa novo (fase 2): gaveta (abriu com, entrou, saiu, deveria ter), bolsas, Pix e cartão do dia e as últimas movimentações */
   const diasDoTurno = aberto[0] ? (aberto[0].dados.dias?.length ? aberto[0].dados.dias : [aberto[0].dados.dia]) : [diaCalendario()];
-  r.caixa.novo = await ponte.resumoDoDia(db, { dias: diasDoTurno, atendente: u.perfil !== 'admin' });
+  r.caixa.novo = await ponte.resumoDoDia(db, { dias: diasDoTurno, atendente: !todos });
+  /* Sem "Ver saldos": abre e fecha às cegas (o resto das chaves de saldo sai no filtro de rotas.js) */
+  if (req.semSaldos) r.caixa.novo = permissoes.semSaldosNoResumo(r.caixa.novo);
   /* Caixas abertos que recebem: balcão, venda rápida, convênio e mesa fechada pelo painel escolhem onde entra */
   r.caixa.receber = await ponte.caixasParaReceber();
   r.clientes = await clientesComResumo();
@@ -385,7 +392,7 @@ async function estado(req, res) {
   r.usuarios = usuarios;
   r.mesas = await loja.mesas();
   r.estoque = loja.estoqueLigado() ? await estoque.listarItens() : []; // sem o módulo (Produção): nada de estoque nas telas; itens do estoque: avisos de estoque baixo, venda rápida e a página Estoque
-  if (u.perfil === 'admin') r.relatorio = await relatorio(atual.cardapio);
+  if (permissoes.pode(u, 'tela.visao_geral')) r.relatorio = await relatorio(atual.cardapio);
   res.json(r);
 }
 

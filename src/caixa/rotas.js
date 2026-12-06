@@ -1,35 +1,42 @@
 // Rotas do caixa novo: /api/financeiro/...
 //   administrador → tudo (cadastro de caixas e categorias, qualquer extrato, cancelar depois do dia)
-//   atendente     → os caixas marcados para ele: ver, lançar e corrigir o que é do dia
+//   atendente     → pelas permissões do perfil dele (Etapa 4). Sem "Usar todos os caixas", só os caixas marcados
+//                   para o atendente; sem "Revisar fechamento, travar mês, alterar dias anteriores", só o que é do dia.
+//   Cada rota declara a guarda (src/auth.js) e o teste do mapa de rotas confere com a tabela fixa.
 const express = require('express');
-const { exigir } = require('../auth');
+const { exigir, exigirPode, exigirTodas } = require('../auth');
 const contas = require('./contas');
 const categorias = require('./categorias');
 const mov = require('./movimentos');
 
 const r = express.Router();
 const ok = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).then((v) => { if (!res.headersSent) res.json(v ?? { ok: true }); }).catch(next);
-const admin = exigir('admin');
-const balcao = exigir('admin', 'atendente');
+const admin = exigir('admin'); // só o que mexe em permissão ("o atendente também faz ajuste" muda o perfil Atendente)
+/* Listas que várias telas do caixa usam (caixas, categorias, meses travados): basta ter uma delas */
+const telasDoCaixa = exigirPode('tela.caixas', 'tela.movimentacoes', 'tela.fechamentos', 'tela.relatorios', 'tela.configuracoes', 'tela.frente');
 const nome = (req) => req.usuario?.nome || 'Equipe';
 
-r.get('/contas', balcao, ok((req) => contas.listar(req.usuario)));
-r.post('/contas', admin, ok((req) => contas.salvar(null, req.body || {}, nome(req))));
-r.put('/contas/:id', admin, ok((req) => contas.salvar(req.params.id, req.body || {}, nome(req))));
+r.get('/contas', telasDoCaixa, ok(async (req) => {
+  const lista = await contas.listar(req.usuario);
+  if (req.semSaldos) delete lista.total; // sem "Ver saldos" (o saldo de cada caixa sai no filtro de rotas.js)
+  return lista;
+}));
+r.post('/contas', exigirPode('tela.configuracoes'), ok((req) => contas.salvar(null, req.body || {}, nome(req))));
+r.put('/contas/:id', exigirPode('tela.configuracoes'), ok((req) => contas.salvar(req.params.id, req.body || {}, nome(req))));
 /* Excluir: sem histórico apaga; com histórico desativa (caixas do restaurante, 01/12) */
-r.post('/contas/:id/excluir', admin, ok((req) => contas.excluir(req.params.id, nome(req))));
+r.post('/contas/:id/excluir', exigirPode('tela.configuracoes'), ok((req) => contas.excluir(req.params.id, nome(req))));
 
-r.get('/categorias', balcao, ok(() => categorias.listar()));
-r.post('/categorias', admin, ok((req) => categorias.salvar(null, req.body || {}, nome(req))));
-r.put('/categorias/:id', admin, ok((req) => categorias.salvar(req.params.id, req.body || {}, nome(req))));
+r.get('/categorias', telasDoCaixa, ok(() => categorias.listar()));
+r.post('/categorias', exigirPode('tela.configuracoes'), ok((req) => categorias.salvar(null, req.body || {}, nome(req))));
+r.put('/categorias/:id', exigirPode('tela.configuracoes'), ok((req) => categorias.salvar(req.params.id, req.body || {}, nome(req))));
 
-r.get('/movimentos', balcao, ok((req) => mov.listar(req.query, req.usuario)));
-r.get('/movimentos/usuarios', balcao, ok(() => mov.usuarios()));
+r.get('/movimentos', exigirPode('tela.movimentacoes'), ok((req) => mov.listar(req.query, req.usuario)));
+r.get('/movimentos/usuarios', exigirPode('tela.movimentacoes'), ok(() => mov.usuarios()));
 
 /* Fase 4: exportar o extrato (o mesmo filtro da tela) e os comprovantes */
 const exportar = require('./exportar');
 const anexos = require('./anexos');
-r.get('/movimentos/exportar', balcao, async (req, res, next) => {
+r.get('/movimentos/exportar', exigirTodas('tela.movimentacoes', 'exportar'), async (req, res, next) => {
   try {
     const formato = req.query.formato === 'pdf' ? 'pdf' : 'csv';
     const arq = await exportar[formato](req.query, req.usuario);
@@ -41,8 +48,8 @@ r.get('/movimentos/exportar', balcao, async (req, res, next) => {
     res.type('html').send(arq.conteudo);
   } catch (err) { next(err); }
 });
-r.post('/movimentos/:id/anexos', balcao, ok((req) => anexos.anexar(req.params.id, req.body || {}, req.usuario)));
-r.get('/anexos/:id', balcao, async (req, res, next) => {
+r.post('/movimentos/:id/anexos', exigirPode('tela.movimentacoes'), ok((req) => anexos.anexar(req.params.id, req.body || {}, req.usuario)));
+r.get('/anexos/:id', exigirPode('tela.movimentacoes'), async (req, res, next) => {
   try {
     const a = await anexos.arquivo(req.params.id, req.usuario);
     res.set({ 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': `inline; filename="${encodeURIComponent(a.nome)}"` });
@@ -50,35 +57,36 @@ r.get('/anexos/:id', balcao, async (req, res, next) => {
     res.type(a.tipo).send(a.dados);
   } catch (err) { next(err); }
 });
-r.post('/anexos/:id/remover', admin, ok((req) => anexos.remover(req.params.id, req.body || {}, req.usuario)));
-r.get('/movimentos/:id', balcao, ok((req) => mov.detalhe(req.params.id, req.usuario)));
-r.post('/movimentos', balcao, ok((req) => mov.lancarManual(req.body || {}, req.usuario)));
-r.put('/movimentos/:id', balcao, ok((req) => mov.editar(req.params.id, req.body || {}, req.usuario)));
-r.post('/movimentos/:id/cancelar', balcao, ok((req) => mov.cancelar(req.params.id, req.body || {}, req.usuario)));
+r.post('/anexos/:id/remover', exigirPode('financeiro.gerenciar'), ok((req) => anexos.remover(req.params.id, req.body || {}, req.usuario)));
+r.get('/movimentos/:id', exigirPode('tela.movimentacoes'), ok((req) => mov.detalhe(req.params.id, req.usuario)));
+r.post('/movimentos', exigirPode('caixa.movimentar'), ok((req) => mov.lancarManual(req.body || {}, req.usuario)));
+r.put('/movimentos/:id', exigirPode('caixa.movimentar'), ok((req) => mov.editar(req.params.id, req.body || {}, req.usuario)));
+r.post('/movimentos/:id/cancelar', exigirPode('caixa.movimentar'), ok((req) => mov.cancelar(req.params.id, req.body || {}, req.usuario)));
 
 /* Repasse entre caixas (fase 2): o administrador entre quaisquer caixas; o atendente só gaveta ↔ cofre */
-r.post('/repasses', balcao, ok((req) => require('./repasses').repassarTela(req.body || {}, req.usuario)));
+r.post('/repasses', exigirPode('caixa.movimentar'), ok((req) => require('./repasses').repassarTela(req.body || {}, req.usuario)));
 
 /* Fechamentos (fase 3): a gaveta e as bolsas de cada dia, revisão da diferença (só admin) e trava do mês */
 const revisao = require('./revisao');
 const travas = require('./travas');
-r.get('/sessoes', balcao, ok((req) => revisao.listar(req.query, req.usuario)));
-r.get('/sessoes/:id', balcao, ok((req) => revisao.detalhe(req.params.id, req.usuario)));
+r.get('/sessoes', exigirPode('tela.fechamentos', 'tela.caixas'), ok((req) => revisao.listar(req.query, req.usuario)));
+r.get('/sessoes/:id', exigirPode('tela.fechamentos', 'tela.caixas'), ok((req) => revisao.detalhe(req.params.id, req.usuario)));
 /* Ajuste da diferença (01/12): administrador sempre; atendente se a loja ligar (ajustes.js confere) */
 const ajustes = require('./ajustes');
-r.post('/sessoes/:id/ajustar', balcao, ok((req) => ajustes.ajustar(req.params.id, req.body || {}, req.usuario)));
-r.post('/sessoes/:id/ajustes/:mov/desfazer', balcao, ok((req) => ajustes.desfazer(req.params.id, req.params.mov, req.body || {}, req.usuario)));
+r.post('/sessoes/:id/ajustar', exigirPode('tela.fechamentos'), ok((req) => ajustes.ajustar(req.params.id, req.body || {}, req.usuario)));
+r.post('/sessoes/:id/ajustes/:mov/desfazer', exigirPode('tela.fechamentos'), ok((req) => ajustes.desfazer(req.params.id, req.params.mov, req.body || {}, req.usuario)));
 r.put('/ajustes/quem', admin, ok((req) => ajustes.definirQuem(req.body || {}, req.usuario)));
-r.post('/sessoes/:id/revisar', admin, ok((req) => revisao.revisar(req.params.id, req.body || {}, req.usuario)));
-r.get('/travas', balcao, ok(() => travas.listar()));
-r.get('/travas/:mes', admin, ok((req) => travas.historicoMes(req.params.mes)));
-r.post('/travas', admin, ok((req) => travas.travar(req.body || {}, req.usuario)));
-r.post('/travas/:mes/destravar', admin, ok((req) => travas.destravar(req.params.mes, req.body || {}, req.usuario)));
+r.post('/sessoes/:id/revisar', exigirPode('financeiro.gerenciar'), ok((req) => revisao.revisar(req.params.id, req.body || {}, req.usuario)));
+r.get('/travas', telasDoCaixa, ok(() => travas.listar()));
+r.get('/travas/:mes', exigirPode('financeiro.gerenciar'), ok((req) => travas.historicoMes(req.params.mes)));
+r.post('/travas', exigirPode('financeiro.gerenciar'), ok((req) => travas.travar(req.body || {}, req.usuario)));
+r.post('/travas/:mes/destravar', exigirPode('financeiro.gerenciar'), ok((req) => travas.destravar(req.params.mes, req.body || {}, req.usuario)));
 
-/* Relatórios (fase 5): fluxo por categoria, fluxo diário, saldo numa data, sessões, formas e descontos. Só o administrador. */
+/* Relatórios (fase 5): fluxo por categoria, fluxo diário, saldo numa data, sessões, formas e descontos.
+   Etapa 4: "Relatórios" e "Ver saldos" (todos os relatórios mostram saldo, esperado ou o saldo inicial e final); exportar pede também "Exportar". */
 const relatorios = require('./relatorios');
 const relExportar = require('./relatorios-exportar');
-r.get('/relatorios/:tipo/exportar', admin, async (req, res, next) => {
+r.get('/relatorios/:tipo/exportar', exigirTodas('tela.relatorios', 'caixa.saldos', 'exportar'), async (req, res, next) => {
   try {
     const formato = req.query.formato === 'pdf' ? 'pdf' : 'csv';
     const arq = await relExportar[formato](req.params.tipo, req.query, req.usuario);
@@ -90,9 +98,9 @@ r.get('/relatorios/:tipo/exportar', admin, async (req, res, next) => {
     res.type('html').send(arq.conteudo);
   } catch (err) { next(err); }
 });
-r.get('/relatorios/:tipo', admin, ok((req) => relatorios.gerar(req.params.tipo, req.query, req.usuario)));
+r.get('/relatorios/:tipo', exigirTodas('tela.relatorios', 'caixa.saldos'), ok((req) => relatorios.gerar(req.params.tipo, req.query, req.usuario)));
 
 /* Conferência: o saldo guardado de cada caixa bate com a soma dos movimentos? (lista vazia = tudo certo) */
-r.get('/conferir', admin, ok(async () => ({ diferencas: await mov.conferir() })));
+r.get('/conferir', exigirTodas('financeiro.gerenciar', 'caixa.saldos'), ok(async () => ({ diferencas: await mov.conferir() })));
 
 module.exports = r;

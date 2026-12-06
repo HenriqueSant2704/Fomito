@@ -18,7 +18,7 @@ test.after(() => { if (!pular) return require('../src/db').pool.end(); });
 const SUFIXO = String(Date.now()).slice(-6);
 const AJUSTE = 'caixa.ajustar_diferenca';
 
-test('ROTA_CHAVE: ações do atendente sem chave própria usam chaves do padrão, e as rotas são do balcão hoje', () => {
+test('ROTA_CHAVE: ações do atendente sem chave própria usam chaves do padrão, e a rota é guardada por elas (lote 2)', () => {
   const { ROTA_CHAVE } = require('../src/permissoes');
   const rotas = fs.readFileSync(path.join(__dirname, '..', 'src', 'rotas.js'), 'utf8');
   const rotasCaixa = fs.readFileSync(path.join(__dirname, '..', 'src', 'caixa', 'rotas.js'), 'utf8');
@@ -36,7 +36,10 @@ test('ROTA_CHAVE: ações do atendente sem chave própria usam chaves do padrão
     assert.ok(catalogo.ATENDENTE_PADRAO.includes(chave), `${rota}: ${chave} está no padrão (o atendente migrado continua com ela)`);
     const [metodo, url] = rota.split(' ');
     const [arquivo, caminho] = url.startsWith('/financeiro/') ? [rotasCaixa, url.slice('/financeiro'.length)] : [rotas, url];
-    assert.ok(arquivo.includes(`r.${metodo.toLowerCase()}('${caminho}', balcao,`), `${rota} existe e hoje é do balcão (admin e atendente)`);
+    /* Lote 2: a guarda da rota é exigirPode com essa chave (o /clientes/novo aceita também a Frente de caixa) */
+    const guarda = arquivo.match(new RegExp(`^r\\.${metodo.toLowerCase()}\\('${caminho.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}', (exigirPode\\([^)]*\\)),`, 'm'));
+    assert.ok(guarda, `${rota} existe e tem guarda exigirPode`);
+    assert.ok(guarda[1].includes(`'${chave}'`), `${rota}: a guarda ${guarda[1]} usa ${chave}`);
   }
 });
 
@@ -194,7 +197,7 @@ test('permissões · lote 1b (banco)', { skip: pular }, async (t) => {
     assert.equal((await linha(id)).perfil_id, sistema.id, 'garçom → atendente: perfil do sistema, sem esperar o reinício');
 
     /* Atendente num perfil próprio, com ajustes só dele: continuar atendente não mexe em nada */
-    const { rows: [gerente] } = await db.query("INSERT INTO perfis (nome, permissoes, teto_ajuste) VALUES ('Gerente', '{tela.relatorios}', 15) RETURNING id");
+    const { rows: [gerente] } = await db.query("INSERT INTO perfis (nome, permissoes, teto_ajuste) VALUES ('Gerente do teste', '{tela.relatorios}', 15) RETURNING id");
     await db.query("UPDATE usuarios SET perfil_id = $2, permissoes_mais = '{caixa.todos}', permissoes_menos = '{exportar}', teto_ajuste = 5 WHERE id = $1", [id, gerente.id]);
     assert.equal((await put('atendente')).status, 200);
     assert.deepEqual(await linha(id), { perfil: 'atendente', perfil_id: gerente.id, permissoes_mais: ['caixa.todos'], permissoes_menos: ['exportar'], teto_ajuste: 5 });

@@ -16,6 +16,7 @@
 //     própria ("Repasses entre caixas") para a conta continuar fechando.
 const db = require('../db');
 const { falhar } = require('../util');
+const { pode } = require('../permissoes');
 const { dia, diaValido, somarDias, periodo } = require('./dinheiro');
 const { TIPOS } = require('./contas');
 const revisao = require('./revisao');
@@ -31,8 +32,9 @@ const mesDe = (d) => d.slice(0, 7);
 const proximoMes = (m) => { const [a, mm] = m.split('-').map(Number); return mm === 12 ? `${a + 1}-01` : `${a}-${String(mm + 1).padStart(2, '0')}`; };
 const ultimoDiaDoMes = (m) => somarDias(`${proximoMes(m)}-01`, -1);
 
+/* Etapa 4: "Relatórios" e "Ver saldos" (a rota confere o mesmo; o serviço repete para quem chama direto) */
 function exigirAdmin(u) {
-  if (u?.perfil !== 'admin') falhar(403, 'Só o administrador vê os relatórios do caixa.');
+  if (!pode(u, 'tela.relatorios') || !pode(u, 'caixa.saldos')) falhar(403, 'Seu acesso não permite ver os relatórios do caixa.');
 }
 
 /** Filtro comum: caixas, período e "Ignorar repasses" (marcado se não vier nada) */

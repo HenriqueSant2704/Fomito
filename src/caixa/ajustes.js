@@ -24,11 +24,10 @@ const travas = require('./travas');
 const ORIGEM = 'ajuste_diferenca';
 const dataCurta = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '');
 
-/** Quem pode ajustar: administrador sempre; atendente só com a opção ligada pela loja */
+/** Quem pode ajustar: administrador sempre; atendente pela permissão "Ajustar a diferença do fechamento" (Etapa 4).
+    O perfil "Atendente" acompanha o interruptor da loja (definirQuem); sem perfil, vale o interruptor (padrão de hoje). */
 function podeAjustar(usuario) {
-  if (usuario?.perfil === 'admin') return true;
-  if (usuario?.perfil !== 'atendente') return false;
-  return require('../loja').obter()?.config?.caixa?.atendenteAjusta === true;
+  return require('../permissoes').pode(usuario, 'caixa.ajustar_diferenca');
 }
 function exigirPermissao(usuario) {
   if (podeAjustar(usuario)) return;

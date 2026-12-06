@@ -5,6 +5,7 @@
 // e não entra no saldo nem nos totais.
 const db = require('../db');
 const { falhar, texto } = require('../util');
+const { pode } = require('../permissoes');
 const { centavos, reais, dia, diaValido, periodo } = require('./dinheiro');
 const { auditar, historico } = require('./auditoria');
 const travas = require('./travas');
@@ -55,10 +56,14 @@ async function saldoDinheiro(c, caixa) {
 
 /* ---------- Quem pode o quê ----------
    Administrador: tudo. Atendente (o "operador" do Lucas): só nos caixas marcados para ele, e só
-   mexe no que é do dia (ou da sessão aberta, nos caixas que abrem e fecham). */
+   mexe no que é do dia (ou da sessão aberta, nos caixas que abrem e fecham).
+   Etapa 4: "Usar todos os caixas" (caixa.todos) libera os caixas não marcados; "Revisar fechamento, travar mês,
+   alterar dias anteriores" (financeiro.gerenciar) libera mexer no que não é do dia. O administrador tem as duas. */
 const ehAdmin = (u) => u?.perfil === 'admin';
+const todosOsCaixas = (u) => pode(u, 'caixa.todos');
+const gerencia = (u) => pode(u, 'financeiro.gerenciar');
 function podeVer(u, conta) {
-  if (ehAdmin(u)) return;
+  if (todosOsCaixas(u)) return;
   if (!(u?.perfil === 'atendente' && conta.atendente)) falhar(403, `Seu acesso não permite movimentar o caixa ${conta.nome}.`);
 }
 
@@ -173,7 +178,7 @@ async function lancarManual(corpo, usuario) {
         const { rows: [s] } = await c.query("SELECT dados->>'dia' AS dia FROM caixa_sessoes WHERE caixa = $1 AND aberta", [conta.id]);
         if (!s) falhar(409, `${conta.nome} está fechado. Abra o caixa para lançar nele.`);
         data = s.dia || hoje;
-      } else if (!ehAdmin(usuario) && data !== hoje) falhar(403, 'Só o administrador lança com data de outro dia.');
+      } else if (!gerencia(usuario) && data !== hoje) falhar(403, 'Só o administrador lança com data de outro dia.');
       const categoria = await categoriaManual(c, corpo.categoria, direcao);
       if (direcao === 'saida' && conta.exige_comprovante && !comprovantes.length) falhar(400, `${conta.nome} pede a foto do comprovante nas saídas. Anexe a nota ou o recibo.`);
       const m = await gravar(c, conta, { direcao, origem: 'manual', valor, data, categoria, forma, descricao: texto(corpo.descricao, 200), chave }, por);
@@ -201,7 +206,7 @@ async function travarMovimento(c, id) {
 /** O atendente só mexe no que é dele: caixa marcado para ele e lançamento do dia (ou da sessão aberta). */
 async function podeMexer(c, usuario, conta, m) {
   podeVer(usuario, conta);
-  if (ehAdmin(usuario)) return;
+  if (gerencia(usuario)) return;
   if (conta.controla_sessao) {
     const aberta = await sessaoAberta(c, conta.id);
     if (!aberta || m.sessao !== aberta) falhar(403, 'Este caixa já foi fechado: só o administrador pode alterar este lançamento.');
@@ -271,9 +276,9 @@ async function cancelar(id, corpo, usuario) {
 
 /* ---------- Extrato (tela Movimentações) ---------- */
 
-/** Caixas que a pessoa pode ver (todos para o administrador; os marcados para o atendente) */
+/** Caixas que a pessoa pode ver (todos com "Usar todos os caixas"; senão os marcados para o atendente) */
 async function caixasVisiveis(usuario) {
-  const { rows } = await db.query(`SELECT id FROM caixa_contas ${ehAdmin(usuario) ? '' : 'WHERE atendente'} ORDER BY id`);
+  const { rows } = await db.query(`SELECT id FROM caixa_contas ${todosOsCaixas(usuario) ? '' : 'WHERE atendente'} ORDER BY id`);
   return rows.map((x) => x.id);
 }
 
@@ -411,4 +416,4 @@ async function usuarios() {
   return rows.map((x) => x.usuario);
 }
 
-module.exports = { GRUPOS, grupoForma, SQL_GRUPO, SQL_DINHEIRO, saldosPorForma, saldoDinheiro, FORMAS, ORIGENS, ehAdmin, podeVer, podeMexer, travarCaixa, sessaoAberta, gravar, estornar, lancarManual, editar, cancelar, listar, detalhe, conferir, usuarios, doMov, efeito };
+module.exports = { GRUPOS, grupoForma, SQL_GRUPO, SQL_DINHEIRO, saldosPorForma, saldoDinheiro, FORMAS, ORIGENS, ehAdmin, todosOsCaixas, gerencia, podeVer, podeMexer, travarCaixa, sessaoAberta, gravar, estornar, lancarManual, editar, cancelar, listar, detalhe, conferir, usuarios, doMov, efeito };

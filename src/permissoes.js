@@ -13,11 +13,23 @@
 // Migração (preparar): uma vez só, com o marco "permissoes_v1" em caixa_marcos e LOCK (dois servidores subindo
 // juntos: só um migra), cria o perfil "Atendente" (sistema = 'atendente') com o que o atendente pode hoje.
 // Depois, em TODA inicialização, liga a esse perfil os atendentes que ainda estão sem perfil.
-const db = require('./db');
+/* O banco é carregado na hora do uso: auth.js usa este arquivo, e o teste de sessão roda sem banco */
+const banco = () => require('./db');
 const catalogo = require('../public/compartilhado/js/permissoes.js');
 
 const MARCO = 'permissoes_v1';
+const MARCO_PRONTOS = 'permissoes_v2_perfis_prontos';
 const SISTEMA_ATENDENTE = 'atendente';
+
+/* Perfis prontos (decisão do dono, 06/12, PLANO seção 22), criados uma vez, sem ninguém ligado. O dono ajusta ou apaga.
+   Não são "do sistema" (sistema vazio): apagar ou renomear não faz voltar. Já existe um perfil com o mesmo nome: fica o dele.
+     Gerente: quase tudo, menos Equipe e Configurações, com desconto até 10%.
+     Caixa:   Frente de caixa, Pedidos, Comandas e Caixas, sem ver saldos (abre e fecha às cegas: por isso leva
+              "Abrir e fechar caixa"), sem desconto. */
+const PERFIS_PRONTOS = [
+  { nome: 'Gerente', permissoes: catalogo.CHAVES.filter((k) => !['tela.equipe', 'tela.configuracoes'].includes(k)), teto: 10 },
+  { nome: 'Caixa', permissoes: catalogo.limpar(['tela.frente', 'tela.pedidos', 'tela.comandas', 'tela.caixas', 'caixa.abrir_fechar']), teto: null },
+];
 
 /** "Ajustar a diferença" ligada para o atendente nesta loja (Configurações › Caixa, antes da Etapa 4) */
 const atendenteAjusta = () => require('./loja').obter()?.config?.caixa?.atendenteAjusta === true;
@@ -81,7 +93,7 @@ function daLinha(u) {
 }
 
 /** daLinha() de uma pessoa da equipe, lida do banco (null se ela não existe) */
-async function daPessoa(id, c = db) {
+async function daPessoa(id, c = banco()) {
   const { rows: [u] } = await c.query(`SELECT ${CAMPOS_PESSOA} FROM usuarios u ${JUNTAR_PERFIL} WHERE u.id = $1`, [id]);
   return u ? daLinha(u) : null;
 }
@@ -115,7 +127,8 @@ async function acertarAjusteDoAtendente(c, ligado) {
 
 /*
  * Ações que o atendente faz hoje e que não têm chave própria no catálogo: usam a chave da tela onde estão.
- * É a base do mapa "rota → chave" do lote 2 (o teste confere que toda chave daqui está no padrão do atendente).
+ * Foi a base do mapa "rota → chave" do lote 2: as guardas estão nas rotas e a tabela completa em test/permissoes-lote2.test.js
+ * (o /clientes/novo aceita também tela.frente, para o "Cadastrar este cliente?" da Frente de caixa).
  */
 const ROTA_CHAVE = {
   'POST /loja/aberta': 'tela.pedidos', // pausar/retomar os pedidos (interruptor do topo do painel)
@@ -129,6 +142,7 @@ const ROTA_CHAVE = {
 
 /** Migração (uma vez) e ligação dos atendentes sem perfil (toda vez). Roda logo depois de loja.carregar(), antes de aceitar requisições. */
 async function preparar() {
+  const db = banco();
   const migrou = await db.tx(async (t) => {
     await t.query('LOCK TABLE caixa_marcos IN EXCLUSIVE MODE');
     const { rows: ja } = await t.query('SELECT 1 FROM caixa_marcos WHERE nome = $1', [MARCO]);
@@ -143,13 +157,58 @@ async function preparar() {
     await t.query('INSERT INTO caixa_marcos (nome, dados) VALUES ($1, $2)', [MARCO, resumo]);
     return resumo;
   });
+  const prontos = await db.tx(async (t) => {
+    await t.query('LOCK TABLE caixa_marcos IN EXCLUSIVE MODE');
+    const { rows: ja } = await t.query('SELECT 1 FROM caixa_marcos WHERE nome = $1', [MARCO_PRONTOS]);
+    if (ja.length) return null;
+    const criados = [];
+    for (const p of PERFIS_PRONTOS) {
+      const r = await t.query('INSERT INTO perfis (nome, permissoes, teto_ajuste) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [p.nome, p.permissoes, p.teto]);
+      if (r.rowCount) criados.push(p.nome);
+    }
+    await t.query('INSERT INTO caixa_marcos (nome, dados) VALUES ($1, $2)', [MARCO_PRONTOS, { criados }]);
+    return criados;
+  });
   const { rowCount: ligados } = await db.query(
     `UPDATE usuarios SET perfil_id = p.id FROM perfis p
       WHERE p.sistema = $1 AND usuarios.perfil = 'atendente' AND usuarios.perfil_id IS NULL`, [SISTEMA_ATENDENTE]);
-  return { migrou, ligados };
+  return { migrou, prontos, ligados };
+}
+
+/* ---------- Sem "Ver saldos dos caixas" (caixa.saldos) ----------
+   Decisão do dono (05/12): quem não tem abre e fecha às cegas. Nenhuma resposta leva estas chaves, em qualquer nível
+   (rotas.js aplica a todas as respostas JSON). A contagem e a diferença depois de confirmar continuam (decisão 14).
+   O estado do painel tira à parte os totais do caixa aberto (semSaldosNoResumo), que somados dariam o esperado. */
+const CHAVES_DE_SALDO = new Set(['saldo', 'saldos', 'saldoInicial', 'saldoFinal', 'saldoDepois', 'esperado', 'esperadoAbertura', 'esperadoCartao']);
+function esconderSaldos(valor) {
+  if (Array.isArray(valor)) return valor.map(esconderSaldos);
+  if (!valor || typeof valor !== 'object' || valor instanceof Date || Buffer.isBuffer(valor)) return valor;
+  const r = {};
+  for (const [k, v] of Object.entries(valor)) if (!CHAVES_DE_SALDO.has(k)) r[k] = esconderSaldos(v);
+  return r;
+}
+
+/** O resumo do caixa do dia (ponte.resumoDoDia) sem os números que revelam quanto cada caixa tem ou deveria ter */
+function semSaldosNoResumo(novo) {
+  if (!novo) return novo;
+  const sessao = (x) => x && { id: x.id, abertaEm: x.abertaEm, abertaPor: x.abertaPor, dia: x.dia, qtd: x.qtd, vendas: x.vendas,
+    diferencaAbertura: x.diferencaAbertura, motivoAbertura: x.motivoAbertura };
+  const ultima = (x) => x && { id: x.id, em: x.em, por: x.por, motivo: x.motivo, sozinha: x.sozinha, diferenca: x.diferenca };
+  const { hoje: _hoje, ...resto } = novo;
+  return { ...resto, caixas: (novo.caixas || []).map(({ hoje: _h, saldo: _s, saldos: _ss, ...k }) => ({ ...k, sessao: sessao(k.sessao), ultima: ultima(k.ultima) })) };
+}
+
+/** Mensagem de erro sem o valor do caixa ("deveria ter R$ 50,00", "tem R$ 12,00", "saldo negativo (R$ -5,00)") */
+function mensagemSemSaldo(msg) {
+  return String(msg)
+    .replace(/ deveria ter R\$\s?-?[\d.,]+/g, ' não bate com a contagem')
+    .replace(/: tem R\$\s?-?[\d.,]+/g, '')
+    .replace(/ \(R\$\s?-?[\d.,]+\)/g, '')
+    .replace(/ maior que o saldo de /g, ' maior que o que há em ');
 }
 
 module.exports = {
-  MARCO, SISTEMA_ATENDENTE, ROTA_CHAVE, CAMPOS_PESSOA, JUNTAR_PERFIL,
+  MARCO, MARCO_PRONTOS, SISTEMA_ATENDENTE, PERFIS_PRONTOS, ROTA_CHAVE, CAMPOS_PESSOA, JUNTAR_PERFIL, CHAVES_DE_SALDO,
   preparar, pode, podeAlguma, efetivas, tetoDe, daLinha, daPessoa, padraoDaLoja, acertarTipo, acertarAjusteDoAtendente,
+  esconderSaldos, semSaldosNoResumo, mensagemSemSaldo,
 };

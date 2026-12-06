@@ -114,8 +114,16 @@ Base: decisões do dono em PLANO-CAIXA-E-CONFIGURACOES.md, seções 6 a 13. A se
     - No lote 2, o `lerSessao` monta `req.usuario` com `daLinha()` (colunas `CAMPOS_PESSOA` e junção `JUNTAR_PERFIL`), que sempre traz `perfilId` e a lista.
   - Sem cache: `lerSessao` faz um JOIN com `perfis` a cada requisição, então uma mudança de permissão vale na próxima requisição sem derrubar a sessão.
   - Guardas marcadas (`exigirPode`, `painel`, `admin`, `publica`) e a tabela "rota → chave" do plano completo.
+    - **Como ficou no lote 2:** as guardas são `publica`, `exigir(...tipos)`, `exigirPode` (pelo menos uma chave), `exigirTodas` e `exigirSalao` (o garçom passa pela regra fixa), em `src/auth.js`.
+    - A tabela fixa das 132 rotas, com a guarda de antes e a nova, está em `test/permissoes-lote2.test.js`.
   - Serviços repetem a conferência (`mov.podeVer` com `caixa.todos`; `financeiro.gerenciar`; `caixa.ajustar_diferenca`).
   - Sem `caixa.saldos`, os saldos não saem no estado nem nas listas.
+    - No lote 2, isso vale para todas as respostas JSON (`permissoes.esconderSaldos`), para os totais do caixa aberto no estado e para as mensagens de erro.
+    - Os relatórios do caixa pedem `tela.relatorios` **e** `caixa.saldos`, porque todos mostram saldo ou esperado.
+- **Perfis prontos** (decisão do dono, PLANO seção 22): a migração cria uma vez (marco `permissoes_v2_perfis_prontos`), sem ninguém ligado.
+  - **Gerente:** todas as chaves menos `tela.equipe` e `tela.configuracoes`, com teto de 10%.
+  - **Caixa:** `tela.frente`, `tela.pedidos`, `tela.comandas`, `tela.caixas` e `caixa.abrir_fechar`. Fica sem `caixa.saldos` e sem desconto. O `caixa.abrir_fechar` entra porque "fecha às cegas" pressupõe abrir e fechar.
+  - O dono ajusta ou apaga os dois; apagado ou renomeado não volta.
 - **Teto** (`regras.js`):
   - `podeAjustar(quem)`: motoboy e garçom nunca; admin sempre; os demais pela chave.
   - `conferirTeto(quem, total, cobrado)`: 403 com a mensagem "O desconto passa do seu limite de 10% (até R$ 4,50 neste pedido)."

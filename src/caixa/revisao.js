@@ -93,7 +93,7 @@ async function listar(q = {}, usuario) {
   const params = [];
   const onde = ["NOT COALESCE((s.dados->>'sozinha')::boolean, false)"];
   if (!(q.abertas === '1' || q.abertas === true)) onde.push('NOT s.aberta');
-  if (usuario?.perfil !== 'admin') onde.push('k.atendente');
+  if (!mov.todosOsCaixas(usuario)) onde.push('k.atendente'); // Etapa 4: "Usar todos os caixas"
   const ids = String(q.caixas ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0);
   if (ids.length) { params.push(ids); onde.push(`s.caixa = ANY($${params.length}::int[])`); }
   if (q.turno != null && q.turno !== '') { params.push(String(Number(q.turno))); onde.push(`s.dados->>'turno' = $${params.length}`); }
@@ -128,7 +128,7 @@ async function detalhe(id, usuario) {
  * Só o administrador (o "gerente/admin" do Lucas).
  */
 async function revisar(id, corpo, usuario) {
-  if (usuario?.perfil !== 'admin') falhar(403, 'Só o administrador revisa um fechamento.');
+  if (!mov.gerencia(usuario)) falhar(403, 'Só o administrador revisa um fechamento.'); // Etapa 4: financeiro.gerenciar
   const por = usuario.nome || 'Administrador';
   const motivo = texto(corpo?.motivo, 200);
   if (!motivo) falhar(400, 'Informe o motivo da revisão.');

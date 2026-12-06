@@ -94,7 +94,7 @@ const SELECT = `
 
 /** Lista com o saldo agora (e por forma) e o total geral (o atendente vê só os caixas marcados para ele). */
 async function listar(usuario) {
-  const admin = mov.ehAdmin(usuario);
+  const admin = mov.todosOsCaixas(usuario); // Etapa 4: "Usar todos os caixas"
   const { rows } = await db.query(`${SELECT} ${admin ? '' : 'WHERE k.atendente'} ORDER BY k.ativo DESC, k.ordem, k.nome`);
   const contas = rows.map(daLinha);
   const porForma = await mov.saldosPorForma(db, contas.map((k) => k.id));

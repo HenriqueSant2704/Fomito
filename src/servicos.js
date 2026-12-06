@@ -1005,8 +1005,9 @@ async function pagoDoPedido(c, p) {
   falhar(409, PAGAMENTO_NAO_LOCALIZADO);
 }
 
-/** O atendente só usa os caixas liberados para ele (igual a mov.podeVer); sem usuário (servidor, testes): todos */
-const podeUsarCaixa = (u, k) => !u || u.perfil === 'admin' || (u.perfil === 'atendente' && !!k.atendente);
+/** O atendente só usa os caixas liberados para ele (igual a mov.podeVer); sem usuário (servidor, testes): todos.
+    Etapa 4: com "Usar todos os caixas" (caixa.todos), todos. */
+const podeUsarCaixa = (u, k) => !u || mov.todosOsCaixas(u) || (u.perfil === 'atendente' && !!k.atendente);
 
 /**
  * Caixas de onde pode sair a devolução de hoje: ativos, abertos (os que abrem e fecham) e que guardam a forma do pagamento
@@ -1634,7 +1635,7 @@ function conferirTotal(esperado, valor, { ajuste = null, exigir = false, telaAnt
 
 /**
  * Reserva (ou renova) a conta para receber: { mesa } ou { pedido } (retirada ainda não paga).
- * assumir: o administrador toma a conta de outra pessoa. Devolve o aviso e o total de agora.
+ * assumir: o administrador toma a conta de outra pessoa (Etapa 4: quem tem financeiro.gerenciar). Devolve o aviso e o total de agora.
  */
 async function reservarRecebimento({ mesa, pedido, assumir = false } = {}, usuario) {
   const quem = quemE(usuario);
@@ -1646,7 +1647,7 @@ async function reservarRecebimento({ mesa, pedido, assumir = false } = {}, usuar
     const r = recebendoValido(d, agora);
     if (r && r.quem === quem) marca.em = r.em;
     else if (r) {
-      if (!(assumir && usuario.perfil === 'admin')) falhar(409, `${alvo} no caixa por ${r.por}.`);
+      if (!(assumir && mov.gerencia(usuario))) falhar(409, `${alvo} no caixa por ${r.por}.`);
       marca.assumiuDe = r.por;
     }
     return marca;
@@ -1673,7 +1674,7 @@ async function reservarRecebimento({ mesa, pedido, assumir = false } = {}, usuar
 /** Libera a conta (a tela fechou a janela de receber). Só quem reservou, o administrador, ou um aviso vencido. */
 async function liberarRecebimento({ mesa, pedido } = {}, usuario) {
   const quem = quemE(usuario);
-  const pode = (d) => { const r = recebendoValido(d); return !!d?.recebendo && (!r || r.quem === quem || usuario?.perfil === 'admin'); };
+  const pode = (d) => { const r = recebendoValido(d); return !!d?.recebendo && (!r || r.quem === quem || mov.gerencia(usuario)); };
   return db.tx(async (c) => {
     if (mesa != null && mesa !== '') {
       const linha = await comandaAberta(c, Number(mesa));

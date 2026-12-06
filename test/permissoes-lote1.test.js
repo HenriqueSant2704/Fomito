@@ -80,7 +80,8 @@ test('permissões: migração, pode(), efetivas e teto', { skip: pular }, async 
   const perfilDe = async (id) => (await db.query('SELECT perfil_id FROM usuarios WHERE id = $1', [id])).rows[0].perfil_id;
   const sistema = async () => (await db.query("SELECT * FROM perfis WHERE sistema = 'atendente'")).rows;
   const contar = async () => ({
-    perfis: (await db.query('SELECT count(*)::int AS n FROM perfis')).rows[0].n,
+    /* Só o do sistema: os perfis prontos (Gerente e Caixa, lote 2) têm o teste próprio em permissoes-lote2 */
+    perfis: (await db.query("SELECT count(*)::int AS n FROM perfis WHERE sistema = 'atendente'")).rows[0].n,
     marcos: (await db.query('SELECT count(*)::int AS n FROM caixa_marcos WHERE nome = $1', [permissoes.MARCO])).rows[0].n,
   });
 
@@ -137,7 +138,7 @@ test('permissões: migração, pode(), efetivas e teto', { skip: pular }, async 
     const [p] = await sistema();
     assert.equal(await perfilDe(antigo), p.id, 'quem já existia é ligado na migração');
 
-    const { rows: [gerente] } = await db.query("INSERT INTO perfis (nome, permissoes) VALUES ('Gerente', '{tela.relatorios}') RETURNING id");
+    const { rows: [gerente] } = await db.query("INSERT INTO perfis (nome, permissoes) VALUES ('Gerente do teste', '{tela.relatorios}') RETURNING id");
     const comPerfil = await pessoa('atendente');
     await db.query('UPDATE usuarios SET perfil_id = $2 WHERE id = $1', [comPerfil, gerente.id]);
     const novo = await pessoa('atendente');
