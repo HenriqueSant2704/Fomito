@@ -4779,3 +4779,15 @@ Sem `Origin`, a chamada passa. Isso vale para chamadas de fora do navegador e pa
      - aceitar a regra como está;
      - usar logins que não sejam o primeiro nome;
      - pedir que cada funcionário entre uma vez no aparelho que vai usar no dia a dia, para ele passar a ser conhecido.
+
+## Lançar pedido sem textos de ajuda (07/12)
+
+Pedido do dono: a janela Lançar pedido estava poluída. Saíram os textos explicativos (`public/painel/pedido.js`):
+- a frase embaixo do título nas três formas da janela (Lançar pedido, Lançar itens da mesa e Editar pedido);
+- as frases embaixo do celular (mesa e retirada);
+- as instruções da lista vazia de itens (agora "Nenhum item ainda." e "Todos os itens foram removidos.");
+- o texto do novo endereço ficou curto ("O endereço fica salvo no cadastro do cliente.").
+
+Ficaram os avisos que mudam a ação (por exemplo, "A mesa já possui comanda aberta").
+
+Roteiro: Pedidos › Lançar pedido, nas abas Entrega, Retirada e Mesa, e Editar em um pedido Novo.

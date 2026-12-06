@@ -459,10 +459,10 @@ function renderLancarPedido() {
   $("#lancarPedido .folha").innerHTML = `
     <div class="folha__topo">
       ${novo.editando
-        ? `<div class="pilha" style="gap:2px"><h2>Editar pedido #${novo.editando}</h2><span class="pequeno suave">Remova, troque ou adicione itens. Ao salvar, o pedido continua em Novos, aguardando o início do preparo.</span></div>`
+        ? `<h2>Editar pedido #${novo.editando}</h2>`
         : novo.mesaFixa
-        ? `<div class="pilha" style="gap:2px"><h2>Lançar itens · ${Fomito.comandas.mesaTexto(novo.mesa)}</h2><span class="pequeno suave">Selecione os itens. Eles serão enviados juntos para a cozinha, na comanda da mesa.</span></div>`
-        : `<div class="pilha" style="gap:2px"><h2>Lançar pedido</h2><span class="pequeno suave">Para pedidos de entrega (por telefone), retirada na loja ou mesa.</span></div>`}
+        ? `<h2>Lançar itens · ${Fomito.comandas.mesaTexto(novo.mesa)}</h2>`
+        : `<h2>Lançar pedido</h2>`}
       <button class="btn-icone" data-fechar-lancar aria-label="Fechar">${icone("fechar")}</button>
     </div>
     <div class="lancar">
@@ -500,15 +500,14 @@ function blocoClienteNovo() {
         : `<div class="campo"><label for="nNome">Nome do cliente</label><input id="nNome" class="input" maxlength="60" placeholder="Ex.: Lucas" value="${esc(novo.nome)}"></div>`}
     </div>
     ${aberta?.nome ? `<span class="pequeno fraco">A mesa já possui comanda aberta. Os itens serão incluídos nela.</span>`
-      : `<div class="campo"><label for="nTelMesa">Celular <span class="fraco">(opcional)</span></label><input id="nTelMesa" class="input" inputmode="tel" placeholder="(17) 90000-0000" value="${esc(novo.telMesa)}"><span class="pequeno fraco">Para contato com o cliente, se necessário. Não gera cadastro.</span></div>`}
+      : `<div class="campo"><label for="nTelMesa">Celular <span class="fraco">(opcional)</span></label><input id="nTelMesa" class="input" inputmode="tel" placeholder="(17) 90000-0000" value="${esc(novo.telMesa)}"></div>`}
     </div>`;
   }
   if (novo.modo === "balcao") return `
     <div class="duas-campos">
       <div class="campo"><label for="nNome">Nome de quem fará a retirada</label><input id="nNome" class="input" value="${escNovo(novo.nome)}" placeholder="Ex.: Marcos"></div>
       <div class="campo"><label for="nTelBalcao">Celular <span class="fraco">(opcional)</span></label><input id="nTelBalcao" class="input" inputmode="tel" placeholder="(17) 90000-0000" value="${escNovo(novo.telBalcao)}"></div>
-    </div>
-    <span class="pequeno fraco">O celular é usado para contato, se necessário. Com o WhatsApp da loja conectado, o cliente também recebe os avisos do pedido (por exemplo, quando estiver pronto). Não gera cadastro.</span>`;
+    </div>`;
 
   const c = novo.cliente;
   return `
@@ -541,7 +540,7 @@ function formNovoEndereco(c) {
     <div class="novo-endereco" id="formNovoEnd">
       <div class="novo-endereco__topo">
         <span class="forte">${semNenhum ? "Endereço de entrega" : "Novo endereço"}</span>
-        <span class="pequeno suave">${semNenhum ? "Este cliente ainda não possui endereço salvo." : "Para entrega em outro local."} O endereço será salvo no cadastro do cliente e usado neste pedido.</span>
+        <span class="pequeno suave">${semNenhum ? "Este cliente ainda não possui endereço salvo." : "O endereço fica salvo no cadastro do cliente."}</span>
       </div>
       <div class="campo"><label for="neApelido">Nome do endereço</label>
         <input id="neApelido" class="input" maxlength="30" placeholder="Ex.: Trabalho" value="${escNovo(n.apelido)}">
@@ -602,8 +601,8 @@ function seletorProdutos() {
 /* Itens do pedido: cada item com a foto, o que foi mudado, o preço e − / +.
    O mesmo lanche pode estar em vários itens; o + repete a personalização daquele item. */
 function itensDoNovo() {
-  if (!novo.linhas.length && novo.editando) return `<span class="rotulo">Itens do pedido</span><p class="pequeno fraco itens-novo__vazio">Todos os itens foram removidos. Clique em <b>Adicionar</b> em um produto para incluir outro. Se o cliente desistiu do pedido, feche esta janela e use <b>Cancelar</b> no pedido.</p>`;
-  if (!novo.linhas.length) return `<span class="rotulo">Itens do pedido</span><p class="pequeno fraco itens-novo__vazio">Clique em <b>Adicionar</b> nos produtos: cada clique inclui um item aqui. Para retirar ingredientes, incluir adicionais ou registrar uma observação, clique em <b>Personalizar</b> no item.</p>`;
+  if (!novo.linhas.length && novo.editando) return `<span class="rotulo">Itens do pedido</span><p class="pequeno fraco itens-novo__vazio">Todos os itens foram removidos.</p>`;
+  if (!novo.linhas.length) return `<span class="rotulo">Itens do pedido</span><p class="pequeno fraco itens-novo__vazio">Nenhum item ainda.</p>`;
   return `
     <span class="rotulo">Itens do pedido</span>
     <div class="itens-novo">
