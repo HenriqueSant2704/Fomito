@@ -821,6 +821,9 @@ function saldoCaixa(k) {
     const partes = [["dinheiro", "Dinheiro"], ["cartao", "Cartão"], ["pix", "Pix"], ["outros", "Outros"]].filter(([f]) => k.saldos?.[f]);
     if (partes.length > 1) menor = linhaMenor(partes);
   }
+  /* Etapa 5 · lote 4: o que as vendas com prazo ainda vão depositar ("A receber R$ X · próximo R$ Y em dd/mm") */
+  const ar = k.aReceber;
+  if (ar?.total > 0) menor = `${menor && k.tipo !== "carteira_digital" ? `${menor} · ` : ""}<span class="caixas-resumo__peca">A receber ${reaisC(ar.total)}${ar.proximo ? ` · próximo ${reaisC(ar.proximo.valor)} em ${ar.proximo.data.slice(8, 10)}/${ar.proximo.data.slice(5, 7)}` : ""}</span>`;
   const v = saldoMostrado(k);
   return `<b class="num caixas-saldo__valor ${v < 0 ? "valor-saida" : ""}">${reaisC(v)}</b>${menor ? `<span class="caixas-saldo__menor num">${menor}</span>` : ""}`;
 }

@@ -56,4 +56,36 @@ function periodo({ periodo: nome, de, ate } = {}, agora = new Date()) {
   }
 }
 
-module.exports = { FUSO, centavos, reais, dia, diaValido, somarDias, periodo };
+/* ---------- Dias úteis (Etapa 5 · lote 4: prazo de recebimento) ----------
+   Feriados bancários nacionais: os fixos e os móveis pela Páscoa (Carnaval segunda e terça, Sexta-feira Santa e
+   Corpus Christi). Feriado estadual ou municipal não entra (o banco da loja pode ter outros). */
+const FIXOS = ['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25'];
+/** Domingo de Páscoa (algoritmo de Meeus/Jones/Butcher), AAAA-MM-DD */
+function pascoa(ano) {
+  const a = ano % 19, b = Math.floor(ano / 100), c = ano % 100, d = Math.floor(b / 4), e = b % 4;
+  const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const mes = Math.floor((h + l - 7 * m + 114) / 31), diaMes = ((h + l - 7 * m + 114) % 31) + 1;
+  return `${ano}-${String(mes).padStart(2, '0')}-${String(diaMes).padStart(2, '0')}`;
+}
+const feriadosCache = new Map();
+/** Os feriados bancários nacionais de um ano (Set de AAAA-MM-DD) */
+function feriados(ano) {
+  if (!feriadosCache.has(ano)) {
+    const p = pascoa(ano);
+    feriadosCache.set(ano, new Set([...FIXOS.map((x) => `${ano}-${x}`), somarDias(p, -48), somarDias(p, -47), somarDias(p, -2), somarDias(p, 60)]));
+  }
+  return feriadosCache.get(ano);
+}
+const diaDaSemana = (t) => new Date(`${t}T00:00:00Z`).getUTCDay();
+/** É dia útil bancário? (segunda a sexta, fora dos feriados nacionais) */
+const diaUtil = (t) => ![0, 6].includes(diaDaSemana(t)) && !feriados(Number(t.slice(0, 4))).has(t);
+/** Soma n dias úteis a um AAAA-MM-DD (n = 0: o próprio dia, ou o próximo dia útil se ele não for) */
+function somarDiasUteis(t, n) {
+  let d = t;
+  if (n <= 0) { while (!diaUtil(d)) d = somarDias(d, 1); return d; }
+  for (let i = 0; i < n;) { d = somarDias(d, 1); if (diaUtil(d)) i += 1; }
+  return d;
+}
+
+module.exports = { FUSO, centavos, reais, dia, diaValido, somarDias, periodo, pascoa, feriados, diaUtil, somarDiasUteis };

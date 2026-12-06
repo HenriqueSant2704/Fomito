@@ -22,6 +22,7 @@ const REL_ABAS = [
   ["sessoes", "relogio", "Sessões e fechamentos"],
   ["formas", "cartao", "Formas de pagamento"],
   ["descontos", "moeda", "Descontos"],
+  ["receber", "relogio", "A receber"], // Etapa 5 · lote 4
 ];
 /* Em quais abas o "Ignorar repasses" muda alguma coisa (no saldo numa data e nas sessões não muda) */
 const REL_COM_REPASSE = ["categorias", "diario", "formas"];
@@ -158,7 +159,7 @@ function desenharRelatorios() {
   const corpo = faltaData() ? `<div class="card painel-card"><p class="suave rel-vazio">Selecione as datas inicial e final.</p></div>`
     : rel.erro ? `<div class="card painel-card"><p class="form-erro">${finEsc(rel.erro)}</p></div>`
       : !r || r.tipo !== f.aba ? `<div class="card painel-card"><p class="suave rel-vazio">Carregando…</p></div>`
-        : ({ categorias: relCategorias, diario: relDiario, saldos: relSaldos, sessoes: relSessoes, formas: relFormas, descontos: relDescontos })[f.aba](r);
+        : ({ categorias: relCategorias, diario: relDiario, saldos: relSaldos, sessoes: relSessoes, formas: relFormas, descontos: relDescontos, receber: relReceber })[f.aba](r);
   secao.innerHTML = `
     <nav class="abas">${REL_ABAS.map(([id, ic, nome]) => `<button class="aba ${f.aba === id ? "ativo" : ""}" data-aba-rel="${id}">${icone(ic, "ic--sm")}${nome}</button>`).join("")}</nav>
     ${filtrosRel()}
@@ -358,6 +359,28 @@ function relFormas(r) {
             ${r.semForma.map((x) => `<div class="entre pequeno suave"><span>${finEsc(x.nome)}</span><span class="num">${moedaC(x.valor)}</span></div>`).join("")}` : ""}
         </div>
         <p class="pequeno fraco">Vendas em convênio são consideradas quando o cliente efetua o pagamento. A taxa de entrega é somada à forma em que foi paga.</p>
+      </div>
+    </div>`;
+}
+
+/* ---------- A receber (Etapa 5 · lote 4): de hoje em diante, por data prevista, forma e caixa ---------- */
+function relReceber(r) {
+  const t = r.total;
+  const data = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+  return `
+    <div class="kpis rel-kpis rel-kpis--3">
+      <div class="card kpi"><span class="kpi__rotulo">A receber</span><span class="kpi__valor num">${moedaC(t.liquido)}</span><span class="pequeno fraco">bruto ${moedaC(t.bruto)} · taxas ${moedaC(t.taxa)}</span></div>
+      <div class="card kpi"><span class="kpi__rotulo">Próximo recebimento</span><span class="kpi__valor num">${r.proximo ? moedaC(r.proximo.valor) : "-"}</span><span class="pequeno fraco">${r.proximo ? `em ${data(r.proximo.data)}` : "Nada a receber"}</span></div>
+    </div>
+    <div class="card painel-card">
+      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>A receber <span class="suave" style="font-weight:500">· a partir de ${data(r.data)}</span></h3><span class="pequeno suave">${finEsc(nomeCaixasRel(r))}</span></div></div>
+      <div class="tabela-rolagem">
+        <table class="tabela rel-tabela">
+          <thead><tr><th>Previsto</th><th>Forma</th><th>Caixa</th><th class="dir">Vendas</th><th class="dir">Bruto</th><th class="dir">Taxa</th><th class="dir">Líquido</th></tr></thead>
+          <tbody>${r.itens.map((x) => `
+            <tr><td><span class="forte">${data(x.previsto)}</span></td><td>${finEsc(x.nome)}</td><td>${finEsc(x.caixaNome)}</td><td class="dir num">${x.qtd}</td>
+              <td class="dir num">${moedaC(x.bruto)}</td><td class="dir num suave">${moedaC(x.taxa)}</td><td class="dir num forte">${moedaC(x.liquido)}</td></tr>`).join("") || `<tr><td colspan="7" class="suave rel-vazio">Nada a receber.</td></tr>`}</tbody>
+        </table>
       </div>
     </div>`;
 }

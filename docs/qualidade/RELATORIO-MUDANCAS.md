@@ -2653,3 +2653,57 @@ A revisão (commit `85d488c`) não achou defeito que duplique ou perca dinheiro 
 **Para os lotes 8 e 9:** a lista `FORMAS_FIN` das Movimentações (nomes das formas) ainda é fixa; passa a vir do cadastro.
 
 **Testes:** `test/etapa5-taxas.test.js` ganhou um teste com 6 partes: A, A2, auditoria, nome pelo tipo, líquido do relatório e a mensagem da devolução no caixa líquido.
+
+## Etapa 5 · lote 4: prazo e "A receber" (local, branch `etapa5`; 452/452 em 06/12; aguardando a conferência no navegador)
+
+Base: `ETAPA5-PLANO-TECNICO.md`, item 6. **Sem prazo no cadastro (a carga vem com 0), nada muda**: nenhuma venda ganha fotografia e o "A receber" fica vazio. O prazo é configurado no lote 7.
+
+### O que mudou, por arquivo
+**`src/caixa/dinheiro.js:64-90`**
+- `pascoa(ano)` (Meeus) e `feriados(ano)`: os feriados bancários nacionais, os fixos e os móveis pela Páscoa (Carnaval segunda e terça, Sexta-feira Santa e Corpus Christi). Feriado estadual e municipal não entra.
+- `diaUtil` e `somarDiasUteis(dia, n)`: com `n` = 0, o próprio dia ou o próximo dia útil.
+
+**`src/caixa/taxas.js`**
+- `:37` `anterior`: a versão anterior do mesmo pagamento (forma, taxa e recebimento da época). A taxa (lote 3) e o prazo usam a mesma regra.
+- `:118` `recebimento`: `{ prazo, tipo, previsto }`.
+  - Vêm o prazo e o tipo da forma no cadastro: corridos com `somarDias`, úteis com `somarDiasUteis`, contados do dia da venda.
+  - Correção na mesma forma: a **previsão da época**. Forma diferente: a da forma nova.
+  - Dinheiro, convênio ou forma sem prazo: `null`.
+
+**`src/caixa/ponte.js:177-182`** (`espelhar`): a previsão vai em **todas** as linhas da venda (o lanche e a taxa de entrega). A fotografia da taxa continua só na primeira.
+
+**`src/caixa/receber.js`** (novo), `listar`: as vendas ativas com previsão de hoje em diante, agrupadas por data prevista, forma e caixa.
+- Para cada grupo: bruto, taxa (a fotografia), líquido e quantidade.
+- Também devolve o total, o próximo recebimento (data e líquido) e o resumo por caixa.
+- Só leitura: **saldo, sessão e fechamento não mudam**. Venda desfeita, cancelada ou corrigida sai sozinha (só lançamentos ativos).
+
+**Rotas e telas**
+- `src/caixa/rotas.js:75`: `GET /api/financeiro/receber`. O atendente vê só os caixas liberados para ele.
+- Página Caixas:
+  - `ponte.resumoDoDia` (`ponte.js:387` e `:406`) leva `aReceber: { total, proximo }` em cada caixa, só quando há algo a receber;
+  - na linha do caixa (`public/painel/caixa.js:826`), embaixo do saldo, aparece "A receber R$ X · próximo R$ Y em dd/mm", no lugar de "a receber" nas maquininhas.
+- Relatório "A receber":
+  - servidor: `relatorios.js:299`;
+  - exportação CSV e PDF: `relatorios-exportar.js:100`, com Previsto para, Forma, Caixa, Vendas, Bruto, Taxa, Líquido e a soma Bruto − Taxas = Líquido a receber;
+  - aba nova na tela: `public/painel/relatorios.js:25` e `:367`, com o total líquido, o próximo recebimento e a tabela. O período do filtro não se aplica (é sempre de hoje em diante); o filtro de caixas vale.
+
+### Limites (para depois)
+- A **devolução de outro dia** não tira a venda do "A receber": a venda continua ativa e a devolução é uma saída à parte. A maquininha costuma descontar o estorno do próximo depósito, e a fase E (baixa do recebido) acerta isso.
+- Prazo em **dias corridos** não é empurrado para o próximo dia útil quando cai num fim de semana ou feriado. Se o dono quiser, isso entra junto com a tela (lote 7).
+- A tela do relatório mostra o filtro de período, que não muda nada nesta aba.
+
+### Testes (`test/etapa5-receber.test.js`, novo: 2 testes, 8 partes)
+- Páscoa de 2024 a 2027, os feriados de 2026, e os dias úteis passando por Carnaval, Sexta-feira Santa, Corpus Christi, Natal, fim de semana e prazo 0 num sábado.
+- Sem prazo no cadastro: nada muda.
+- Crédito em 30 dias corridos (com taxa) e débito em 1 dia útil: a fotografia.
+- Entrega com taxa de entrega: as duas linhas com a previsão, a taxa só na primeira.
+- "A receber": itens, total, próximo e por caixa; a linha da página Caixas.
+- Correção: a mesma forma mantém a previsão da época; outra forma usa a da forma nova.
+- Venda desfeita sai do "A receber".
+- Saldo e sessão não mudam.
+- Relatório, exportação, filtro por caixa e 403 para o atendente.
+
+**Roteiro no navegador** (com prazo e taxa colocados no banco até o lote 7):
+1. Faça uma venda no crédito. A página Caixas mostra, na maquininha, "A receber R$ X · próximo R$ X em dd/mm".
+2. Abra Relatórios › A receber: a linha da venda, com Bruto, Taxa e Líquido. Exporte em CSV e PDF.
+3. Desfaça a venda: ela sai do relatório e da linha da página Caixas.

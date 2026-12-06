@@ -15,6 +15,7 @@ const NOMES = {
   sessoes: 'Sessões e fechamentos',
   formas: 'Entradas por forma de pagamento',
   descontos: 'Descontos e valores a mais',
+  receber: 'A receber',
 };
 const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 const rotuloColuna = (id) => (id.length === 7 ? `${MESES[Number(id.slice(5, 7)) - 1]}/${id.slice(2, 4)}` : `${id.slice(8, 10)}/${id.slice(5, 7)}`);
@@ -94,6 +95,16 @@ const QUADROS = {
     }
     linhas.push({ k: 'total', c: ['Total de entradas', String(total([...r.formas, ...r.semForma].map((x) => x.qtd))), R(r.total), R(r.taxa || 0), R(r.total - (r.taxa || 0)), r.total ? '100%' : ''] });
     return { tabelas: [{ colunas: ['Forma', 'Lançamentos', 'Bruto', 'Taxa', 'Líquido', 'Parte'], linhas }], soma: [['Total das formas', r.totalFormas, '−'], ['Taxas', r.taxa || 0, '='], ['Líquido', r.liquido ?? r.totalFormas - (r.taxa || 0), 'total']] };
+  },
+  /* Etapa 5 · lote 4: o que ainda vai entrar (de hoje em diante), por data prevista, forma e caixa */
+  receber(r) {
+    const linhas = r.itens.map((x) => ({ k: '', c: [dataBR(x.previsto), x.nome, x.caixaNome, String(x.qtd), R(x.bruto), R(x.taxa), R(x.liquido)] }));
+    linhas.push({ k: 'total', c: ['Total', '', '', String(r.itens.reduce((s, x) => s + x.qtd, 0)), R(r.total.bruto), R(r.total.taxa), R(r.total.liquido)] });
+    return {
+      tabelas: [{ colunas: ['Previsto para', 'Forma', 'Caixa', 'Vendas', 'Bruto', 'Taxa', 'Líquido'], linhas }],
+      soma: [['Bruto', r.total.bruto, '−'], ['Taxas', r.total.taxa, '='], ['Líquido a receber', r.total.liquido, 'total']],
+      info: [['A partir de', dataBR(r.data)], ...(r.proximo ? [['Próximo recebimento', `${dataBR(r.proximo.data)}: R$ ${numero(r.proximo.valor)}`]] : [])],
+    };
   },
   descontos(r, nomesFormas = FORMAS) {
     const t = r.totais;

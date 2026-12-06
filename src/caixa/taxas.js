@@ -15,6 +15,7 @@
 const { falhar } = require('../util');
 const formas = require('../formas');
 const categorias = require('./categorias');
+const { somarDias, somarDiasUteis } = require('./dinheiro');
 
 const MODOS = ['lancar', 'relatorio'];
 /** O nome da saída pelo tipo da forma (lote 3c): cartão, Pix, vale e app */
@@ -32,6 +33,18 @@ function calcular(valor, bp, fixa) {
   return Math.max(0, Math.min(v, t));
 }
 
+/** A versão anterior do mesmo pagamento (a que a correção cancelou): forma, taxa e recebimento da época, ou null */
+async function anterior(c, { turno, m, versao }) {
+  if (!(versao > 0)) return null;
+  const { rows } = await c.query(`SELECT forma, chave, detalhes->'taxa' AS taxa, detalhes->'recebimento' AS recebimento FROM caixa_movimentos
+    WHERE origem = 'venda' AND detalhes->>'turno' = $1 AND detalhes->>'ref' = $2 ORDER BY id`, [String(turno.id), String(m.id)]);
+  const ant = rows.map((x) => ({ ...x, v: Number(String(x.chave || '').split(':')[2]) })).filter((x) => Number.isInteger(x.v) && x.v < versao);
+  if (!ant.length) return null;
+  const ultima = Math.max(...ant.map((x) => x.v));
+  const daUltima = ant.filter((x) => x.v === ultima);
+  return { forma: daUltima[0].forma, taxa: daUltima.find((x) => x.taxa)?.taxa || null, recebimento: daUltima.find((x) => x.recebimento)?.recebimento || null };
+}
+
 /**
  * A fotografia da taxa de um pagamento do turno (m) que está sendo lançado, ou null (sem taxa).
  *   total: o valor do pagamento em centavos (com a taxa de entrega, se houver);
@@ -43,17 +56,12 @@ async function fotografia(c, { turno, m, versao, total }) {
   let bp = f.taxaBp;
   let fixa = f.taxaFixa;
   let modoDaTaxa = modo(); // lote 3c: o modo atual; na mesma forma com fotografia, o da época
-  if (versao > 0) {
-    /* A versão anterior do mesmo pagamento (a que a correção cancelou): a linha principal tem a fotografia */
-    const { rows } = await c.query(`SELECT forma, chave, detalhes->'taxa' AS taxa FROM caixa_movimentos
-      WHERE origem = 'venda' AND detalhes->>'turno' = $1 AND detalhes->>'ref' = $2 ORDER BY id`, [String(turno.id), String(m.id)]);
-    const ant = rows.map((x) => ({ ...x, v: Number(String(x.chave || '').split(':')[2]) })).filter((x) => Number.isInteger(x.v) && x.v < versao);
-    if (ant.length) {
-      const ultima = Math.max(...ant.map((x) => x.v));
-      const daUltima = ant.filter((x) => x.v === ultima);
-      if (daUltima[0].forma === m.forma) {
+  {
+    const a = await anterior(c, { turno, m, versao });
+    if (a) {
+      if (a.forma === m.forma) {
         /* Mesma forma: a taxa da época. Venda de antes (sem fotografia): 0 */
-        const foto = daUltima.find((x) => x.taxa)?.taxa;
+        const foto = a.taxa;
         if (!foto) return null;
         bp = Number(foto.bp) || 0;
         fixa = Number(foto.fixa) || 0;
@@ -101,4 +109,20 @@ async function definirModo(corpo, usuario) {
   return { taxaModo: modo() };
 }
 
-module.exports = { MODOS, modo, nomeDaTaxa, calcular, fotografia, lancarSaida, definirModo };
+/**
+ * Etapa 5 · lote 4: a fotografia do RECEBIMENTO da venda = { prazo, tipo, previsto } (previsto = AAAA-MM-DD), ou null.
+ * O prazo e o tipo (dias corridos ou úteis) vêm da forma no cadastro; dias úteis pulam fins de semana e os feriados
+ * bancários nacionais (dinheiro.somarDiasUteis). Sem prazo (a carga vem com 0): null, nada muda.
+ * Correção na mesma forma: a previsão da época; forma diferente: a da forma nova, contada do dia da venda.
+ */
+async function recebimento(c, { turno, m, versao, data }) {
+  const f = await formas.porCodigo(m.forma, { c });
+  if (!f || f.tipo === 'dinheiro' || f.tipo === 'convenio') return null;
+  const a = await anterior(c, { turno, m, versao });
+  if (a && a.forma === m.forma) return a.recebimento || null;
+  if (!(f.prazoDias > 0)) return null;
+  const tipo = f.prazoTipo === 'uteis' ? 'uteis' : 'corridos';
+  return { prazo: f.prazoDias, tipo, previsto: tipo === 'uteis' ? somarDiasUteis(data, f.prazoDias) : somarDias(data, f.prazoDias) };
+}
+
+module.exports = { MODOS, modo, nomeDaTaxa, calcular, fotografia, recebimento, lancarSaida, definirModo };

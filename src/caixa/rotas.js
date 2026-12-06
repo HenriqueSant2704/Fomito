@@ -71,6 +71,11 @@ r.post('/sessoes/:id/ajustes/:mov/desfazer', balcao, ok((req) => ajustes.desfaze
 r.put('/ajustes/quem', admin, ok((req) => ajustes.definirQuem(req.body || {}, req.usuario)));
 /* Etapa 5 · lote 3: como a taxa da forma entra no caixa ({ modo: 'lancar' | 'relatorio' }), só o administrador */
 r.put('/taxa-modo', admin, ok((req) => require('./taxas').definirModo(req.body || {}, req.usuario)));
+/* Etapa 5 · lote 4: "A receber" (o que as maquininhas, o Pix e os vales ainda vão depositar). O atendente vê só os caixas dele */
+r.get('/receber', balcao, ok(async (req) => {
+  const ids = req.usuario.perfil === 'admin' ? null : (await require('../db').query('SELECT id FROM caixa_contas WHERE atendente')).rows.map((x) => x.id);
+  return require('./receber').listar(undefined, { caixas: ids });
+}));
 r.post('/sessoes/:id/revisar', admin, ok((req) => revisao.revisar(req.params.id, req.body || {}, req.usuario)));
 r.get('/travas', balcao, ok(() => travas.listar()));
 r.get('/travas/:mes', admin, ok((req) => travas.historicoMes(req.params.mes)));

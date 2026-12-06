@@ -173,10 +173,13 @@ async function espelhar(c, turno, m, { migrar = null, substitui = null, corrigin
     detalhes, criadoEm: m.hora || null, substitui };
   /* Etapa 5 · lote 3: a fotografia da taxa da forma vai no PRIMEIRO lançamento do pagamento (a migração não tem taxa) */
   const foto = migrar ? null : await taxas.fotografia(c, { turno, m, versao, total });
-  const comFoto = (d) => (foto ? { ...d, taxa: foto } : d);
+  /* Etapa 5 · lote 4: a previsão do recebimento vai em TODAS as linhas da venda (o "A receber" soma o valor de cada uma) */
+  const receb = migrar ? null : await taxas.recebimento(c, { turno, m, versao, data });
+  const comReceb = (d) => (receb ? { ...d, recebimento: receb } : d);
+  const comFoto = (d) => comReceb(foto ? { ...d, taxa: foto } : d);
   const feitos = [];
   if (total - taxa > 0) feitos.push(await mov.gravar(c, conta, { ...base, detalhes: comFoto(detalhes), valor: total - taxa, categoria: await categorias.porCodigo(c, codigo), chave }, m.por, { livre }));
-  if (taxa > 0) feitos.push(await mov.gravar(c, conta, { ...base, detalhes: feitos.length ? detalhes : comFoto(detalhes), valor: taxa, categoria: await categorias.porCodigo(c, 'taxa_entrega'), descricao: `Taxa de entrega · ${m.ref || ''}`, chave: `${chave}:taxa`, substitui: feitos.length ? null : substitui }, m.por, { livre }));
+  if (taxa > 0) feitos.push(await mov.gravar(c, conta, { ...base, detalhes: feitos.length ? comReceb(detalhes) : comFoto(detalhes), valor: taxa, categoria: await categorias.porCodigo(c, 'taxa_entrega'), descricao: `Taxa de entrega · ${m.ref || ''}`, chave: `${chave}:taxa`, substitui: feitos.length ? null : substitui }, m.por, { livre }));
   /* Modo "lançar": a saída "Taxa da maquininha" no mesmo caixa, forma, sessão e data (chave :maq) */
   if (feitos.length) await taxas.lancarSaida(c, conta, { foto, venda: feitos[0], m, turno, chave, data, por: m.por });
   /* Venda rápida desfeita (na migração): entra e já sai cancelada, como foi */
@@ -380,6 +383,8 @@ async function resumoDoDia(c = db, { dias = [diaHoje()], atendente = false } = {
     FROM caixa_contas k LEFT JOIN caixa_sessoes s ON s.caixa = k.id AND s.aberta
     WHERE k.ativo AND k.papel IS DISTINCT FROM 'historico' ${atendente ? 'AND k.atendente' : ''} ORDER BY k.ordem, k.nome`);
   const porForma = await mov.saldosPorForma(c, ks.map((k) => k.id));
+  /* Etapa 5 · lote 4: "A receber R$ X · próximo R$ Y em dd/mm" na linha do caixa (só leitura) */
+  const aReceber = (await require('./receber').listar(c, { caixas: ks.map((k) => k.id), hoje: dias[dias.length - 1] || diaHoje() })).porCaixa;
   /* Entradas e saídas do dia de cada caixa, em todas as formas (página Caixas: resumo dos que ficam sempre abertos).
      Só leitura: não entra em saldo nem em sessão. */
   const { rows: doDia } = await c.query(`
@@ -398,7 +403,7 @@ async function resumoDoDia(c = db, { dias = [diaHoje()], atendente = false } = {
     }
     caixas.push({ id: k.id, nome: k.nome, tipo: k.tipo, papel: k.papel, controlaSessao: k.controla_sessao, recebe: k.recebe || [], usuarios: k.usuarios || [],
       destinoOutros: k.destino_outros || null, atendente: k.atendente, saldo: Number(k.saldo), saldos: porForma[k.id], aberto: !!k.sessao, sessao, ultima: ultimaSessao(k.ultima),
-      hoje: hojeDo[k.id] || { entradas: 0, saidas: 0 } });
+      hoje: hojeDo[k.id] || { entradas: 0, saidas: 0 }, ...(aReceber[k.id] ? { aReceber: aReceber[k.id] } : {}) });
   }
   const { rows: [f] } = await c.query(`
     SELECT COALESCE(sum(m.valor) FILTER (WHERE ${mov.SQL_GRUPO} = 'pix'), 0) AS pix, COALESCE(sum(m.valor) FILTER (WHERE ${mov.SQL_GRUPO} = 'cartao'), 0) AS cartao,

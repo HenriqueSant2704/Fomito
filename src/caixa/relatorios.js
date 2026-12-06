@@ -294,6 +294,14 @@ async function formas(q, usuario) {
   };
 }
 
+/* ---------- A receber (Etapa 5 · lote 4) ----------
+   As vendas com prazo que ainda vão entrar, de hoje em diante (o período não se aplica), por data prevista, forma e caixa */
+async function receber(q, usuario) {
+  const f = await filtro(q, usuario, { comPeriodo: false });
+  const r = await require('./receber').listar(db, { caixas: f.caixas });
+  return { tipo: 'receber', data: r.hoje, caixas: f.caixas, todos: f.todos, ...r };
+}
+
 /* ---------- Descontos e valores a mais (item 20) ---------- */
 async function descontos(q, usuario) {
   const f = await filtro(q, usuario);
@@ -321,7 +329,7 @@ async function descontos(q, usuario) {
   };
 }
 
-const RELATORIOS = { categorias, diario, saldos, sessoes, formas, descontos };
+const RELATORIOS = { categorias, diario, saldos, sessoes, formas, descontos, receber };
 function gerar(tipo, q, usuario) {
   if (!RELATORIOS[tipo]) falhar(404, 'Relatório não encontrado.');
   return RELATORIOS[tipo](q, usuario);
