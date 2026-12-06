@@ -149,7 +149,17 @@ async function conferirDestinoVisivel(c, usuario, destino) {
   if (k) mov.podeVer(usuario, k);
 }
 
+/* Lote 10c (conferência do 10b; A CONFIRMAR COM O DONO, como as formas no lote 10b): "Formas que entram aqui" decide em
+   qual caixa o dinheiro de cada forma entra. Só o administrador manda o campo formas: para os outros, 403 (a tela nem
+   mostra a seção; responder 403 em vez de ignorar deixa claro que nada mudou). O "recebe" da tela antiga é o caminho
+   indireto para o mesmo (sincronizarCaixa põe o caixa nas formas do grupo): para os outros ele é ignorado, e o caixa novo
+   começa sem receber nada (o administrador escolhe as formas depois). Sem usuario (servidor e testes): tudo, como antes. */
+const SO_ADMIN_FORMAS = 'Só o administrador escolhe as formas de pagamento que entram num caixa.';
+const escolheFormas = (usuario) => !usuario || usuario.perfil === 'admin';
+
 async function salvar(id, corpo, por, usuario = null) {
+  if (Array.isArray(corpo.formas) && !escolheFormas(usuario)) falhar(403, SO_ADMIN_FORMAS);
+  if (!escolheFormas(usuario)) corpo = { ...corpo, recebe: undefined };
   const nome = texto(corpo.nome, 60);
   if (!nome) falhar(400, 'Informe o nome do caixa.');
   const tipo = corpo.tipo;
@@ -173,7 +183,7 @@ async function salvar(id, corpo, por, usuario = null) {
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, (SELECT COALESCE(max(ordem), 0) + 1 FROM caixa_contas WHERE papel IS DISTINCT FROM 'historico')) RETURNING *`,
           [nome, tipo, bool(corpo.controlaSessao, comSessaoPadrao(tipo)), bool(corpo.permiteNegativo, false), bool(corpo.atendente, false),
             texto(corpo.responsavel, 60), texto(corpo.obs, 300), bool(corpo.exigeComprovante, false),
-            lerRecebe(corpo.recebe, recebePadrao(tipo)), lerUsuarios(corpo.usuarios, []), destino ?? null]);
+            lerRecebe(corpo.recebe, escolheFormas(usuario) ? recebePadrao(tipo) : []), lerUsuarios(corpo.usuarios, []), destino ?? null]);
         /* Lote 7: "Formas que entram aqui" (o cadastro manda); tela antiga, pelo recebe */
         if (Array.isArray(corpo.formas)) await formas.definirFormasDoCaixa(c, k.id, corpo.formas); else await formas.sincronizarCaixa(c, k.id, null, k);
         await auditar(c, { por, acao: 'criar', alvo: 'conta', alvoId: k.id, depois: daLinha(k) });

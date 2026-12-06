@@ -65,10 +65,11 @@ async function roteiro(db, s, { antigo = false } = {}) {
   ids.C = pagoC.pagamentoMov;
   await s.cancelarPedido(C, 'Ana', 'Cliente desistiu');
 
-  /* Mesa dividida em 3, uma parte no convênio; depois a divisão é refeita para 4 */
+  /* Mesa dividida em 3, uma parte no convênio; depois a divisão é refeita para 4. Lote 10c: a redivisão mantém a parte do
+     convênio e reparte só o resto; o convênio já fecha em 22,50 para o dia continuar o mesmo (4 × 22,50) */
   await s.definirConvenio(TEL, { ativo: true, cpf: CPF, limite: 0, diaFechamento: 10, empresa: 'Oficina', nome: 'Carlos' }, 'Dono');
   await db.query('INSERT INTO comandas (mesa, dados, total) VALUES (5, $1, 90)', [{ mesa: 5, rodadas: [], abertaPor: 'equipe', abertaEm: Date.now() }]);
-  const fechada = await s.fecharComanda(5, { pagamentos: [{ forma: 'dinheiro', valor: 30, recebido: 50 }, { forma: 'pix', valor: 30 }, { forma: 'convenio', valor: 30, telefone: TEL }], pessoas: 3 }, 'Gil', 'garcom');
+  const fechada = await s.fecharComanda(5, { pagamentos: [{ forma: 'dinheiro', valor: 33.75, recebido: 50 }, { forma: 'pix', valor: 33.75 }, { forma: 'convenio', valor: 22.5, telefone: TEL }], pessoas: 3 }, 'Gil', 'garcom');
   const comanda = fechada.numero;
   ids.mesa = (await movimentos()).filter((m) => m.comanda === comanda).map((m) => m.id);
   await s.redividirComanda(comanda, { pessoas: 4, forma: 'pix', motivo: 'Eram quatro pessoas na mesa' }, 'Ana');
@@ -136,7 +137,7 @@ test('fase C · dia de referência (caixa antigo e caixa novo)', { skip: pular }
       ['entrega', 'credito', 40, 0, 'estorno'],
       ['comanda', 'dinheiro', 22.5, 1, ''],
       ['comanda', 'pix', 22.5, 1, ''],
-      ['comanda', 'convenio', 22.5, 1, ''],
+      ['comanda', 'convenio', 22.5, 0, ''], // lote 10c: a redivisão não mexe na parte do convênio
       ['comanda', 'pix', 22.5, 1, ''],
       ['balcao', 'pix', 18, 1, ''],
       ['rapida', 'dinheiro', 12, 0, 'desfeita'],
@@ -153,7 +154,7 @@ test('fase C · dia de referência (caixa antigo e caixa novo)', { skip: pular }
     assert.equal(c.ref, `Entrega #${pedidos.C} · Rita · pagamento antecipado`);
     const [din, pix, conv] = ids.mesa.map(porId);
     assert.deepEqual([din.recebido, din.troco, din.divisao, din.por], [50, 27.5, 4, 'Gil']);
-    assert.deepEqual(din.correcoes[0].antes, { forma: 'dinheiro', valor: 30, recebido: 50, troco: 20, ref: din.ref });
+    assert.deepEqual(din.correcoes[0].antes, { forma: 'dinheiro', valor: 33.75, recebido: 50, troco: 16.25, ref: din.ref });
     assert.deepEqual(din.correcoes[0].depois, { forma: 'dinheiro', valor: 22.5, recebido: 50, troco: 27.5, ref: din.ref });
     assert.equal(pix.caixa, caixa('banco').id);
     assert.deepEqual([conv.telefone, conv.cliente, conv.caixa], [TEL, 'Carlos', undefined], 'convênio não entra em caixa nenhum');
@@ -190,7 +191,7 @@ test('fase C · dia de referência (caixa antigo e caixa novo)', { skip: pular }
     assert.equal(f.aberto, false);
     const res = resumoCaixa(dados);
     assert.deepEqual([f.dados.vendas, f.dados.porForma, f.dados.rapidas, f.dados.ajustes, f.dados.pix], [res.vendas, res.porForma, res.rapidas, res.ajustes, res.pixTotal]);
-    assert.equal(f.dados.correcoes, 5, 'quatro da redivisão e uma da forma');
+    assert.equal(f.dados.correcoes, 4, 'três da redivisão (o convênio fica, lote 10c) e uma da forma');
     assert.equal(f.dados.caixasNovos, true);
     assert.deepEqual(f.dados.movimentos, movs, 'o fechamento guarda os pagamentos como estavam');
   });
@@ -295,7 +296,7 @@ test('fase C · dia de referência (caixa antigo e caixa novo)', { skip: pular }
     assert.equal(d[1].detalhes.recebido, undefined);
     /* Redivisão: a parte em dinheiro foi refeita (versão 1, divisão 4); a parte nova nasce na versão 1 */
     const din = await linhas(ids.mesa[0]);
-    assert.deepEqual(din.map((x) => [x.status, x.detalhes.divisao, x.valor]), [['cancelado', 3, 3000], ['ativo', 4, 2250]]);
+    assert.deepEqual(din.map((x) => [x.status, x.detalhes.divisao, x.valor]), [['cancelado', 3, 3375], ['ativo', 4, 2250]]);
     assert.deepEqual(din[1].detalhes.correcao, porId(ids.mesa[0]).correcoes[0]);
     assert.deepEqual([din[1].detalhes.recebido, din[1].detalhes.troco], [50, 27.5]);
     const nova = await linhas(ids.mesaNova);
@@ -333,7 +334,7 @@ test('fase C · dia de referência (caixa antigo e caixa novo)', { skip: pular }
     const novo = await pagamentos.doTurno(db, r.turno.id);
     assert.deepEqual(contasCaixa.resumo({ ...dados, movimentos: novo }), contasCaixa.resumo(dados));
     /* O que o fechamento guardaria: correções contadas do adaptador */
-    assert.equal(novo.reduce((n, m) => n + (m.correcoes?.length || 0), 0), 5);
+    assert.equal(novo.reduce((n, m) => n + (m.correcoes?.length || 0), 0), 4); // lote 10c: sem a do convênio
   });
 
   await t.test('P2 · porRef: cada pagamento pelo id (com a venda do convênio) e null para o que não existe', async () => {
@@ -504,10 +505,10 @@ test('fase C · P3: no turno marcado o servidor lê os pagamentos do caixa novo'
     await semJson();
     await s.redividirComanda(r.comanda, { pessoas: 5, forma: 'pix', motivo: 'Chegou mais uma pessoa' }, 'Ana');
     const { rows: [cmd] } = await db.query('SELECT dados FROM comandas WHERE numero = $1', [r.comanda]);
-    assert.deepEqual(cmd.dados.pagamentos.map((p) => [p.forma, p.valor]), [['dinheiro', 18], ['pix', 18], ['convenio', 18], ['pix', 18], ['pix', 18]]);
+    assert.deepEqual(cmd.dados.pagamentos.map((p) => [p.forma, p.valor]), [['dinheiro', 16.87], ['pix', 16.87], ['convenio', 22.5], ['pix', 16.87], ['pix', 16.89]]); // lote 10c: o convênio fica
     assert.equal(cmd.dados.pagamentos[2].telefone, TEL, 'o telefone do convênio continua na comanda');
     const mesa = (await pagamentos.doTurno(db, turnoId)).filter((m) => m.comanda === r.comanda && m.forma !== 'convenio');
-    assert.deepEqual(mesa.map((m) => m.valor), [18, 18, 18, 18]);
+    assert.deepEqual(mesa.map((m) => m.valor), [16.87, 16.87, 16.87, 16.89]);
   });
 
   await t.test('venda rápida desfeita e estorno de pedido pago, lidos do caixa novo', async () => {
@@ -536,7 +537,7 @@ test('fase C · P3: no turno marcado o servidor lê os pagamentos do caixa novo'
     const res = require('../src/regras').resumoCaixa({ ...f.dados, movimentos: await pagamentos.doTurno(db, turnoId) });
     assert.deepEqual([f.dados.vendas, f.dados.porForma, f.dados.rapidas, f.dados.pix], [res.vendas, res.porForma, res.rapidas, res.pixTotal]);
     assert.equal(f.dados.vendas, 180, 'o mesmo do dia de referência: a correção e a redivisão não mudam o total, e o pedido estornado não conta');
-    assert.equal(f.dados.correcoes, 11, 'as 5 do roteiro, mais a da forma e as 5 da nova redivisão');
+    assert.equal(f.dados.correcoes, 9, 'as 4 do roteiro, mais a da forma e as 4 da nova redivisão (o convênio fica, lote 10c)');
   });
 });
 
@@ -625,7 +626,7 @@ test('fase C · P4: o turno marcado não grava o JSON e o dia dá o mesmo result
     assert.deepEqual([pc.turno, pc.id, pc.forma, pc.valor], [String(r.turno.id), r.ids.E, 'convenio', 15]);
     const { rows: [cmd] } = await db.query('SELECT dados FROM comandas WHERE numero = $1', [r.comanda]);
     assert.equal(cmd.dados.turnoConvenio, String(r.turno.id));
-    assert.deepEqual(cmd.dados.pagamentosConvenio.map((x) => [x.turno, x.valor, x.divisao, x.telefone, x.correcoes.length]), [[String(r.turno.id), 22.5, 4, TEL, 1]], 'a redivisão regravou a parte do convênio');
+    assert.deepEqual(cmd.dados.pagamentosConvenio.map((x) => [x.turno, x.valor, x.divisao, x.telefone, (x.correcoes || []).length]), [[String(r.turno.id), 22.5, 4, TEL, 0]], 'a redivisão regravou a parte do convênio (a divisão nova; valor e correções ficam, lote 10c)');
     const conv = await pagamentos.porRef(db, r.turno.id, r.ids.E);
     assert.deepEqual([conv.forma, conv.telefone, conv.pedido, 'turno' in conv], ['convenio', TEL, r.pedidos.E, false]);
   });
@@ -710,7 +711,7 @@ test('fase C · P5: tempo real e página do dia', { skip: pular }, async (t) => 
     const novo = await s.fechamentoCompleto(r.turno.id);
     assert.deepEqual(novo.caixa.movimentos, await pagamentos.doTurno(db, r.turno.id));
     assert.equal(novo.caixa.movimentos.length, 12);
-    assert.deepEqual([novo.caixa.id, novo.caixa.vendas, novo.caixa.correcoes], [r.turno.id, 180, 5]);
+    assert.deepEqual([novo.caixa.id, novo.caixa.vendas, novo.caixa.correcoes], [r.turno.id, 180, 4]);
     assert.ok(novo.pedidos.some((p) => p.num === r.pedidos.E), 'os pedidos pagos no dia');
     assert.ok(novo.comandas.some((c) => c.numero === r.comanda));
     assert.equal('pagamentosConvenio' in novo.comandas.find((c) => c.numero === r.comanda), false, 'a ligação do convênio com o turno fica só no servidor');

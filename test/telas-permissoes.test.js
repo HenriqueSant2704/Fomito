@@ -50,6 +50,21 @@ test('comparações com o tipo "admin" só nos lugares da lista fixa', () => {
   assert.deepEqual(achadas, PERMITIDAS);
 });
 
+test('souAdmin() só nos lugares da lista fixa (o que não é permissão: Equipe, Perfis e as formas de pagamento)', () => {
+  /* Lote 10c: cada lugar tem motivo. Equipe e Perfis (Etapa 4); as formas de pagamento, o modo da taxa e as formas que entram
+     em cada caixa (Etapa 5, lotes 10b e 10c, a confirmar com o dono). Lugar novo: decida se é mesmo só do administrador. */
+  const PERMITIDAS = {
+    'painel/equipe.js': 2, // a página Equipe (só leitura para os outros) e o clique nela
+    'painel/financeiro.js': 6, // carregar as formas, a aba Formas, o conteúdo dela, Equipe e Perfis, "Formas que entram aqui" e o recebe
+  };
+  const achadas = {};
+  for (const arq of arquivos) {
+    const n = (semComentarios(fs.readFileSync(arq, 'utf8')).match(/\bsouAdmin\(\)/g) || []).length;
+    if (n) achadas[relativo(arq)] = n;
+  }
+  assert.deepEqual(achadas, PERMITIDAS);
+});
+
 test('toda chave literal de pode(...) nas telas existe no catálogo', () => {
   const catalogo = require('../public/compartilhado/js/permissoes.js');
   let vistas = 0;

@@ -838,7 +838,7 @@ function janelaConta(id) {
       <div class="campo"><label for="ctNome">Nome <span class="obrigatorio">*</span></label><input id="ctNome" class="input" maxlength="60" value="${finEsc(k?.nome || "")}" placeholder="Ex.: Caixa do Leo, Maquininha 2"></div>
       <div class="campo"><label for="ctTipo">Tipo</label><select id="ctTipo" class="input">${Object.entries(tipos).map(([v, t]) => `<option value="${v}" ${v === tipo ? "selected" : ""}>${t}</option>`).join("")}</select></div>
     </div>
-    ${formasDoCadastro.length ? `
+    ${!souAdmin() ? `<p class="pequeno fraco">As formas de pagamento que entram neste caixa são escolhidas pelo administrador.</p>` : formasDoCadastro.length ? `
     <div class="campo"><span class="rotulo-campo">Formas que entram aqui</span>
       <div class="linha fin-escolhas">${formasDoCadastro.map((f) => `<label class="fin-escolha"><input type="checkbox" data-forma-caixa="${finEsc(f.codigo)}" data-grupo-forma="${f.grupo}" ${entraAqui(f) ? "checked" : ""}><span>${finEsc(f.nome)}${f.ativa ? "" : " (desligada)"}</span></label>`).join("")}</div>
       <span class="pequeno fraco">Sem nenhuma marcada, o caixa apenas guarda valores (ex.: cofre).</span></div>` : `
@@ -882,7 +882,8 @@ function janelaConta(id) {
     const corpo = {
       nome, tipo: $("#ctTipo", c).value, controlaSessao: $("#ctSessao", c).checked, permiteNegativo: $("#ctNegativo", c).checked,
       atendente: $("#ctAtendente", c).checked, exigeComprovante: $("#ctComprovante", c).checked, responsavel: $("#ctResp", c).value, obs: $("#ctObs", c).value,
-      recebe: $$("[data-recebe]", c).filter((x) => x.checked).map((x) => x.dataset.recebe),
+      /* Lote 10c (a confirmar com o dono): as formas do caixa, só o administrador (o servidor recusa o campo dos outros) */
+      ...(souAdmin() ? { recebe: $$("[data-recebe]", c).filter((x) => x.checked).map((x) => x.dataset.recebe) } : {}),
       ...($("[data-forma-caixa]", c) ? { formas: $$("[data-forma-caixa]", c).filter((x) => x.checked).map((x) => x.dataset.formaCaixa) } : {}),
       usuarios: $$("[data-usuario-caixa]", c).filter((x) => x.checked).map((x) => x.dataset.usuarioCaixa),
       destinoOutros: $("#ctSessao", c).checked ? Number($("#ctDestino", c).value) || null : null,

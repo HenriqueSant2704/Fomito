@@ -326,16 +326,23 @@ async function redividirComanda(numero, { pessoas, forma = 'pix', motivo }, por)
     /* Lote 10b (revisão final): divide a SOMA DAS PARTES ATIVAS (com as correções feitas depois do fechamento), não o que foi
        cobrado no fechamento. Antes, uma redivisão depois de uma correção mudava o valor da venda sem passar pelo desconto
        (pedidos.desconto) nem pelo teto. A soma não muda: a redivisão só reparte. */
-    const total = arred(movs.reduce((s, m) => s + Number(m.valor), 0));
-    const parte = arred(Math.floor((total / novas) * 100) / 100);
-    const valores = Array.from({ length: novas }, (_, i) => (i === novas - 1 ? arred(total - parte * (novas - 1)) : parte));
+    /* Lote 10c (conferência do 10b): a parte do CONVÊNIO fica como está (é o que o cliente deve na conta dele; mudar ela
+       mudava a dívida dele sem ninguém ver). Só o resto é repartido, entre as outras pessoas. */
+    const fixas = movs.filter((m) => m.forma === 'convenio');
+    const livres = movs.filter((m) => m.forma !== 'convenio');
+    if (!livres.length) falhar(400, 'Esta conta foi paga só no convênio: não há o que redividir.');
+    const qtd = novas - fixas.length; // as partes que dividem o resto (as de agora, sem o convênio, e as novas)
+    const total = arred(livres.reduce((s, m) => s + Number(m.valor), 0));
+    const parte = arred(Math.floor((total / qtd) * 100) / 100);
+    const valores = Array.from({ length: qtd }, (_, i) => (i === qtd - 1 ? arred(total - parte * (qtd - 1)) : parte));
     const agora = Date.now();
     const registro = (antes, depois) => ({ em: agora, por, motivo: texto(motivo, 200), antes, depois });
     /* Serviço da mesa (lote 6): o serviço é redividido entre as partes, na proporção do valor de cada uma. Lote 10b: o serviço
        ATUAL das partes (depois das correções), não o do fechamento */
-    const servRedividido = servicoMesa.ratear(movs.reduce((s, m) => s + cent(m.servico), 0), valores.map((v) => Math.round(v * 100)));
+    const servRedividido = servicoMesa.ratear(livres.reduce((s, m) => s + cent(m.servico), 0), valores.map((v) => Math.round(v * 100)));
     const servDe = (i) => (servRedividido[i] > 0 ? { servico: servRedividido[i] / 100, servicoBp: linha.dados.servicoBp, servicoPor: linha.dados.servicoPor || [] } : null);
-    movs.forEach((m, i) => {
+    for (const m of fixas) m.divisao = novas; // o convênio: só a divisão nova (valor e serviço ficam)
+    livres.forEach((m, i) => {
       const antes = Object.fromEntries(CAMPOS.map((k) => [k, m[k] ?? null]));
       m.valor = valores[i];
       if (servDe(i)) Object.assign(m, servDe(i)); else delete m.servico;
@@ -344,14 +351,14 @@ async function redividirComanda(numero, { pessoas, forma = 'pix', motivo }, por)
       (m.correcoes ||= []).push(registro(antes, Object.fromEntries(CAMPOS.map((k) => [k, m[k] ?? null]))));
     });
     /* Caixa novo: cada pagamento refeito = cancela e lança de novo, ligados */
-    for (const m of movs) {
+    for (const m of livres) {
       await ponte.corrigir(c, caixa, m, { motivo: `Divisão refeita: ${texto(motivo, 160)}`, por });
       anotar(caixa, m);
     }
     /* Lote 3b (revisão do lote 2): a forma das partes novas vem das formas da mesa no cadastro; fora delas, Pix (como antes) */
     const f = (await formasPag.recebiveisDoCanal('mesa', { c })).includes(forma) ? forma : 'pix';
     const novos = [];
-    for (let i = movs.length; i < novas; i++) {
+    for (let i = livres.length; i < qtd; i++) {
       const novo = { id: idNovo(caixa, agora), hora: agora, tipo: 'comanda', comanda: Number(numero), divisao: novas,
         ref: `${mesaTexto(linha.mesa)} · comanda #${numero}`, forma: f, valor: valores[i], ...(f === 'dinheiro' ? { recebido: valores[i], troco: 0 } : {}), ...(servDe(i) || {}), por };
       novo.correcoes = [registro({ forma: null, valor: null, recebido: null, troco: null, ref: null }, Object.fromEntries(CAMPOS.map((k) => [k, novo[k] ?? null])))];
@@ -412,27 +419,38 @@ async function vendaDaCorrecao(c, caixa, m) {
   }
   return null;
 }
-/** As partes ATIVAS de uma comanda no turno aberto, com o serviço de cada uma (turno marcado: caixa novo e a parte do convênio) */
+/** As partes ATIVAS de uma comanda no turno aberto, com o serviço de cada uma (como a redivisão: com a parte do convênio).
+    São os objetos do turno: dá para relançá-los com ponte.corrigir. */
 async function partesDaComanda(c, caixa, numero) {
-  const lista = turnoNovo(caixa) ? await pagamentos.daComanda(c, numero, { turno: caixa }) : caixa.dados.movimentos.filter((x) => x.tipo === 'comanda' && x.comanda === numero);
-  return lista.filter((x) => !x.desfeita);
+  return (await pagamentosDoTurno(c, caixa)).filter((x) => x.tipo === 'comanda' && !x.desfeita && (x.comanda === Number(numero) || String(x.ref || '').endsWith(`comanda #${numero}`)));
 }
 /**
  * Lote 10b: o serviço de uma parte de mesa corrigida para "valor". cheio = o serviço cheio da conta (dados.servico, gravado
- * no fechamento); base = o total da conta (comandas.total, consumo + serviço). Devolve { total, parte } em centavos, ou null
- * (mesa sem serviço).
+ * no fechamento); base = o total da conta (comandas.total, consumo + serviço). O serviço da conta é SEMPRE
+ * total = min(cheio, round(cheio × soma das partes depois / base)).
+ *   • Normalmente as outras partes ficam como estão e esta fica com a diferença (total − o das outras).
+ *   • Lote 10c (conferência do 10b): se a diferença cai fora de [0, valor desta parte], o total é repartido entre TODAS as
+ *     partes ativas na proporção do valor de cada uma (ratear, limitado ao valor), e as outras partes que mudaram voltam em
+ *     "outras" para serem relançadas (a do convênio só muda o serviço, não o valor).
+ * Devolve { total, parte, outras: [{ x, servico }] } em centavos, ou null (mesa sem serviço).
  */
 async function servicoDaCorrecao(c, caixa, m, valor) {
   const { rows: [cmd] } = await c.query('SELECT total, dados FROM comandas WHERE numero = $1', [m.comanda]);
   const cheio = cent(cmd?.dados?.servico);
   const base = cent(cmd?.total);
   if (!(cheio > 0 && base > 0)) return null;
+  const extra = { bp: cmd.dados.servicoBp, por: cmd.dados.servicoPor || [] };
   const outras = (await partesDaComanda(c, caixa, Number(m.comanda))).filter((x) => x.id !== m.id);
   const somaDepois = outras.reduce((s, x) => s + cent(x.valor), 0) + cent(valor);
   const total = Math.min(cheio, Math.round((cheio * somaDepois) / base));
   const dasOutras = outras.reduce((s, x) => s + cent(x.servico), 0);
-  const parte = Math.max(0, Math.min(cent(valor), total - dasOutras));
-  return { total: dasOutras + parte, parte, bp: cmd.dados.servicoBp, por: cmd.dados.servicoPor || [] };
+  const parte = total - dasOutras;
+  if (parte >= 0 && parte <= cent(valor)) return { total, parte, outras: [], ...extra };
+  /* Borda: reparte o total entre todas as partes, na proporção do valor (a parte corrigida é a última da lista) */
+  const valores = [...outras.map((x) => cent(x.valor)), cent(valor)];
+  const novos = servicoMesa.ratear(total, valores).map((v, i) => Math.min(v, valores[i]));
+  const mudaram = outras.map((x, i) => ({ x, servico: novos[i] })).filter(({ x, servico }) => servico !== cent(x.servico));
+  return { total: novos.reduce((s, v) => s + v, 0), parte: novos.at(-1), outras: mudaram, ...extra };
 }
 async function corrigirMovimento(id, novo, { motivo }, por, perfil = '', usuario = null) {
   if (!texto(motivo)) falhar(400, 'Informe o motivo da correção.');
@@ -492,14 +510,16 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '', usuario
     CAMPOS.forEach((k) => { if (depois[k] == null) delete m[k]; else m[k] = depois[k]; });
     /* Serviço da mesa (lote 10b, revisão final; decisão 24): valor corrigido → o serviço da CONTA é refeito como no
        fechamento, servTotal = min(cheio, cheio × soma das partes depois / total da conta). O acréscimo não aumenta o
-       serviço e tirar um acréscimo devolve o serviço cheio. As outras partes ficam como estão (os lançamentos delas não
-       são refeitos); esta parte fica com a diferença. */
+       serviço e tirar um acréscimo devolve o serviço cheio. Normalmente as outras partes ficam como estão e esta fica com a
+       diferença; na borda (lote 10c), o total é repartido entre todas e as outras são relançadas (servicoDaCorrecao). */
     let servicoDaConta = null;
     if (m.tipo === 'comanda' && m.comanda && depois.valor !== Number(antes.valor)) servicoDaConta = await servicoDaCorrecao(c, caixa, m, depois.valor);
-    if (servicoDaConta) {
-      if (servicoDaConta.parte > 0) Object.assign(m, { servico: servicoDaConta.parte / 100, servicoBp: m.servicoBp ?? servicoDaConta.bp, servicoPor: m.servicoPor || servicoDaConta.por });
-      else delete m.servico;
-    }
+    /* O serviço de uma parte: com ele, a parte leva também o percentual e os pesos por garçom da conta */
+    const comServico = (x, centavos) => {
+      if (centavos > 0) Object.assign(x, { servico: centavos / 100, servicoBp: x.servicoBp ?? servicoDaConta.bp, servicoPor: x.servicoPor || servicoDaConta.por });
+      else delete x.servico;
+    };
+    if (servicoDaConta) comServico(m, servicoDaConta.parte);
     if (novoCaixa) m.caixa = novoCaixa; else delete m.caixa;
     if (novoCaixa !== antesCaixa) Object.assign(antes, { caixa: antesCaixa, caixaNome: m.caixaNome || null });
     const correcao = { em: Date.now(), por, motivo: texto(motivo, 200), antes, depois };
@@ -508,6 +528,15 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '', usuario
     await ponte.corrigir(c, caixa, m, { motivo: texto(motivo, 200), por });
     if (m.caixa !== antesCaixa) Object.assign(correcao.depois, { caixa: m.caixa ?? null, caixaNome: m.caixaNome || null });
     anotar(caixa, m);
+    /* Lote 10c: na borda, as outras partes cujo serviço mudou são relançadas (como na redivisão); a do convênio não passa
+       pelo caixa: o serviço dela muda em pagamentosConvenio, logo abaixo, e o valor dela fica */
+    const convenioMudou = new Map();
+    for (const { x, servico } of servicoDaConta?.outras || []) {
+      comServico(x, servico);
+      if (x.forma === 'convenio') { convenioMudou.set(String(x.id), x); continue; }
+      await ponte.corrigir(c, caixa, x, { motivo: `Serviço da conta refeito: ${texto(motivo, 160)}`, por });
+      anotar(caixa, x);
+    }
     await gravarTurno(c, caixa);
 
     /* Mesa: a comanda fechada também passa a mostrar a forma certa (Concluídos, detalhe e notinha) */
@@ -520,7 +549,14 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '', usuario
            sem precisar da lista de pagamentos do dia. A redivisão já fica em historicoDivisao. */
         const naComanda = { em: correcao.em, por, motivo: correcao.motivo, antes: { forma: antes.forma, valor: antes.valor }, depois: { forma: depois.forma, valor: depois.valor } };
         await c.query('UPDATE comandas SET dados = $2 WHERE id = $1', [cmd.id, { ...cmd.dados, pagamentos: pags, forma: pags.length > 1 ? 'misto' : formas[0], correcoes: [...(cmd.dados.correcoes || []), naComanda],
-          ...(servicoDaConta ? { servicoCobrado: servicoDaConta.total / 100 } : {}) }]); // lote 10b: o serviço cobrado da conta acompanha
+          ...(servicoDaConta ? { servicoCobrado: servicoDaConta.total / 100 } : {}), // lote 10b: o serviço cobrado da conta acompanha
+          /* Lote 10c: a parte do convênio com o serviço novo (o valor dela não muda) */
+          ...(convenioMudou.size && Array.isArray(cmd.dados.pagamentosConvenio) ? { pagamentosConvenio: cmd.dados.pagamentosConvenio.map((p) => {
+            const x = convenioMudou.get(String(p.id));
+            if (!x) return p;
+            const { servico: _s, ...resto } = p;
+            return x.servico > 0 ? { ...resto, servico: x.servico, servicoBp: x.servicoBp, servicoPor: x.servicoPor } : resto;
+          }) } : {}) }]);
       }
     }
     /* Entrega e balcão: o pedido também passa a mostrar a forma certa (e o acerto do motoboy) */

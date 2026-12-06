@@ -4471,3 +4471,42 @@ A revisão final da Etapa 5, sobre `eb795d1`, concluiu "não pronta". Os problem
 - `test/etapa5-config.test.js`: a taxa fixa vai até R$ 10,00.
 - `test/etapa5-servico.test.js` e `etapa5-revisao-l46.test.js`: o login e o perfil da rodada são conferidos na comanda gravada.
 - Os testes da Etapa 5 que ligam o serviço usam `salvarConfigCompleta`.
+
+### Conferência do 10b e borda (lote 10c, 06/12)
+
+A conferência do lote 10b (`280252a`) aprovou D2, D3, S2 no geral, a regressão e a publicação neutra. Ficou uma borda no D1, que impedia a junção, e três ajustes. Os cenários do revisor (`rev10b-cenarios`, A e F) e os casos novos estão em `test/etapa5-conferencia-10b.test.js` (novo).
+
+1. **Borda do serviço na correção** (`src/servicos.js:437`, `servicoDaCorrecao`). No 10b, as outras partes ficavam como estavam e a parte corrigida ficava com a diferença, limitada entre 0 e o valor dela. Quando a diferença caía fora desses limites, o serviço da conta deixava de seguir a fórmula:
+   - cenário A: 55 + 55, a parte 2 vai a 255 e a parte 1 a 1. O serviço ficava em 6,00, e devia ser 10,00;
+   - cenário F: fechou em 120 com acréscimo, depois 1 e 1. Ficava em 1,00, e devia ser 0,18.
+   
+   Agora:
+   - nesse caso, o total da fórmula é repartido entre **todas** as partes ativas, na proporção do valor de cada uma (`ratear`, limitado ao valor);
+   - as outras partes que mudaram são relançadas com `ponte.corrigir` (`:537`), como na redivisão;
+   - a parte do convênio muda só o serviço, em `pagamentosConvenio` (`:554`). O valor dela, que é a dívida do cliente, não muda;
+   - o serviço da conta é **sempre** `min(cheio, round(cheio × soma das partes / total))`, nas linhas `:serv`, na parte do convênio, no `servicoCobrado` e no serviço das partes. O teste confere isso a cada passo, junto com as partes por garçom (60% e 40%).
+   
+   Fora da borda, nada muda: as outras partes ficam como estão.
+2. **"Formas que entram aqui" só do administrador. A CONFIRMAR COM O DONO**, como as formas no 10b. A nota no plano foi atualizada.
+   - `contas.salvar` (`src/caixa/contas.js:157` e `:161`) responde 403 a quem não é administrador e manda o campo `formas`. **Por que 403 e não ignorar:** a pessoa fica sabendo que nada mudou, e a tela nem mostra a seção.
+   - O `recebe` da tela antiga é o caminho indireto para o mesmo, porque `sincronizarCaixa` põe o caixa nas formas do grupo. Para quem não é administrador ele é **ignorado**, e o caixa novo começa sem receber nada. O administrador escolhe as formas depois.
+   - Na tela (`public/painel/financeiro.js:841` e `:886`), quem não é administrador vê "As formas de pagamento que entram neste caixa são escolhidas pelo administrador.", e o `recebe` não vai junto.
+3. **A redivisão alterava a parte do convênio.** O problema vinha de antes da Etapa 5. Agora (`src/servicos.js:331`):
+   - a parte do convênio fica com o mesmo valor e o mesmo serviço;
+   - só o resto é repartido, entre as outras pessoas, e `valores` devolve só essas partes;
+   - conta paga só no convênio: 400 "Esta conta foi paga só no convênio: não há o que redividir.";
+   - a janela avisa: "A parte do convênio fica como está…" (`public/painel/caixa.js:1431`).
+4. **`souAdmin()`:**
+   - o comentário de `public/painel/painel.js:23` passou a dizer onde ele é usado;
+   - `test/telas-permissoes.test.js:53` conta as chamadas numa lista fixa: `painel/equipe.js` 2 e `painel/financeiro.js` 6.
+
+**Testes** (`test/etapa5-conferencia-10b.test.js`)
+- **Cenário A:** os quatro passos e a redivisão em 3 depois deles.
+- **Cenário F:** a conta com acréscimo, 60 + 60, depois 1 e 1.
+- **Borda com convênio:** 40 + 40 + 40 com acréscimo, depois 1 e 1. O serviço da conta é 3,82: 3,64 fica no convênio e 0,18 no caixa. O valor do convênio continua 40.
+- **Redivisão com convênio:** 55 + 55 em 3 pessoas. O convênio fica, e o resto vai em 27,50 + 27,50. A conta paga só no convênio recebe 400.
+- **"Formas que entram aqui":** 403 para quem tem só Configurações, o `recebe` ignorado, o caixa novo sem formas, e o administrador escolhe.
+- **`test/fase-c-equivalencia.test.js`:** o roteiro do dia de referência redividia uma mesa com o convênio.
+  - Agora ela fecha em 33,75 + 33,75 + 22,50 (convênio), e a redivisão em 4 dá 4 × 22,50 como antes. O resto do dia (vendas 180, convênio 37,50) fica igual.
+  - Muda a contagem de correções: a parte do convênio não ganha registro.
+  - Na segunda redivisão do turno marcado, em 5 pessoas, o convênio fica em 22,50 e o resto vai em 16,87 + 16,87 + 16,87 + 16,89.

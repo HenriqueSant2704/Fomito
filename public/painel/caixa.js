@@ -1428,7 +1428,7 @@ async function janelaRedividir(numero) {
   const atual = movs[0]?.divisao || movs.length;
   const r = await Fomito.dialogo({
     titulo: `Refazer a divisão · comanda #${numero}`,
-    texto: `Total de <b>${moeda(total)}</b>, dividido hoje por <b>${atual}</b>: ${movs.map((m) => `${Fomito.nomeForma(m.forma)} ${moeda(m.valor)}`).join(" · ")}. Cada pagamento passa a ter o novo valor da parte; cada pessoa incluída na divisão gera um novo pagamento.`,
+    texto: `Total de <b>${moeda(total)}</b>, dividido hoje por <b>${atual}</b>: ${movs.map((m) => `${escDia(Fomito.nomeForma(m.forma))} ${moeda(m.valor)}`).join(" · ")}. Cada pagamento passa a ter o novo valor da parte; cada pessoa incluída na divisão gera um novo pagamento.${movs.some((m) => m.forma === "convenio") ? " A parte do convênio fica como está: o resto é dividido entre as outras pessoas." : ""}`, // lote 10c
     campos: [
       { id: "pessoas", rotulo: "Número de pessoas", valor: String(atual + 1), tipo: "moeda", obrigatorio: true, max: 2,
         validar: (v) => (Number(v) >= movs.length ? null : `Informe no mínimo ${movs.length} (já existe${movs.length > 1 ? "m" : ""} ${movs.length} pagamento${movs.length > 1 ? "s" : ""}).`) },

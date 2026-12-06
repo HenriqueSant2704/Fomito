@@ -19,8 +19,10 @@ const { dados, moeda, icone, $, $$, toast, sessao, alertas } = Fomito;
 /* No painel entram o administrador (tudo) e o atendente (pelo perfil dele). Garçom, motoboy ou visitante voltam ao Portal. */
 const usuarioLogado = sessao.exigir("admin", "atendente");
 /* Etapa 4 (lote 5): cada tela e cada botão perguntam pela permissão (Fomito.pode, de compartilhado/js/permissoes.js),
-   que vem do servidor a cada /estado. O servidor confere tudo de novo. Só gerir a Equipe e os Perfis é do administrador
-   (não é uma permissão): souAdmin() serve só para isso. Teste: test/telas-permissoes.test.js (nenhum atalho novo de administrador). */
+   que vem do servidor a cada /estado. O servidor confere tudo de novo. O que é só do administrador (não é uma permissão)
+   usa souAdmin(): gerir a Equipe e os Perfis e, desde a Etapa 5 (lotes 10b e 10c, a confirmar com o dono), as formas de
+   pagamento, o modo da taxa e as formas que entram em cada caixa. Teste: test/telas-permissoes.test.js (os lugares de
+   souAdmin() numa lista fixa; nenhum atalho novo de administrador). */
 const pode = (chave) => Fomito.pode(chave);
 const souAdmin = () => Fomito.estado.sessao?.perfil === "admin";
 const podeVer = (secao) => (secao !== "estoque" || estoqueLigado()) && !!Fomito.permissoes.TELA_DA_SECAO[secao] && pode(Fomito.permissoes.TELA_DA_SECAO[secao]);
