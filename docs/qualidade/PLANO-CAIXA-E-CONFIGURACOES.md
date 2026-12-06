@@ -376,4 +376,5 @@ Base: auditoria das telas Configurações e Equipe (capturas em 1280, 1366 e 390
 | Equipe | Pessoas em tabela (filtros, busca e "Novo acesso" na barra); Perfis com ações em ícones; janela do perfil legível (uma coluna por grupo, títulos visíveis, "marcar todos", nomes curtos, limite na linha do desconto); janela da pessoa enxuta (lista de marcar pré-preenchida pelo perfil, etiqueta "Só desta pessoa") |
 | Contato, endereço e horário em Configurações › Loja | **Liberar para quem tem "Configurações"** (caminho próprio, como a Entrega); quem não tem Cardápio continua sem mexer em produtos e preços |
 | Permissões em 3 colunas dentro de cada grupo (janelas do perfil e da pessoa) | **Está bom assim** |
+| Frente de caixa: acrescentar item num pedido de retirada não pago | **Sim, só itens que saem prontos** (refrigerante, água, sucos prontos…), como na conta da mesa; lanche a mais = pedido novo |
 | Horário por dia, feriado, área de entrega | **Backlog** |
