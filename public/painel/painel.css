@@ -164,11 +164,6 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
 .mini-mesa.livre strong { color: var(--texto-fraco); }
 .mini-mesa.conta { border-color: #F3C58C; }
 
-/* ---------- Equipe ---------- */
-.membro { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--borda); }
-.membro:last-child { border-bottom: 0; }
-.membro .avatar { width: 36px; height: 36px; font-size: 12px; }
-.membro__info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .regras { display: grid; gap: 10px; }
 .regra { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; color: var(--texto-suave); }
 .regra .ic { color: var(--roxo); margin-top: 1px; }
@@ -717,10 +712,6 @@ button.tag { cursor: pointer; }
   .ordem-produto .btn-icone--sm { width: 44px; height: 44px; }
   .ordem-produto .ordem-produto__posicao { width: 64px; height: 44px; min-height: 44px; }
 }
-
-/* ---------- Equipe: editar acesso ---------- */
-.membro__acoes { display: flex; gap: 6px; flex: none; }
-@media (max-width: 520px) { .membro { flex-wrap: wrap; } .membro__info { flex: 1; min-width: 0; } }
 
 
 /* ---------- Notinha editável na prévia ---------- */
@@ -1825,21 +1816,92 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 .fech-travas-ponto { width: 8px; height: 8px; border-radius: 50%; background: var(--laranja); box-shadow: 0 0 0 2px var(--superficie); }
 .fech-meses--janela { grid-template-columns: minmax(0, 1fr); }
 
-/* ---------- Equipe: Pessoas e Perfis (Etapa 4, lote 6; equipe.js) ---------- */
+/* ==========================================================================
+   EQUIPE PADRONIZADA (07/12/2026, pedido do dono; equipe.js)
+   Pessoas e Perfis em tabela, como Caixas, Clientes e Convênios: chips com a contagem, busca e o botão numa
+   barra dentro do cartão; ações em ícones. Notebook (1280 e 1366 px com o menu aberto): nada rola para o lado e
+   cabeçalho, rótulo e botão não quebram linha. Celular (≤ 760 px): cada linha vira um cartão.
+   Janelas da pessoa e do perfil: os grupos um embaixo do outro, com título, "Marcar todos" e o limite de desconto
+   na linha de "Dar desconto ou acréscimo".
+   ========================================================================== */
+/* Etiquetas dos perfis: cores que não são as do Administrador (roxo), do Garçom (laranja) nem do Motoboy (verde) */
+.eq-tag--azul { background: var(--azul-claro); color: var(--azul); }
+.eq-tag--rosa { background: #FCE7F3; color: #BE185D; }
+.eq-tag--ardosia { background: #E2E8F0; color: #334155; }
+.eq-tag--so { background: var(--roxo-claro); color: var(--roxo); font-size: 11.5px; padding: 2px 8px; }
+.eq-tag--so::before { display: none; } /* sem o ponto: cabe ao lado do rótulo */
+.eq-tag--ajustes { font-size: 11.5px; padding: 2px 8px; }
+.eq-card { gap: 14px; }
+.eq-barra { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.eq-barra--perfis { justify-content: flex-end; }
+.eq-filtros { flex: none; flex-wrap: nowrap; gap: 4px; }
+.eq-filtros .chip-forma { white-space: nowrap; }
+.eq-barra__busca { flex: 1 1 160px; min-width: 140px; }
+.eq-barra .btn { flex: none; white-space: nowrap; }
+.tabela--equipe td, .tabela--perfis td { white-space: nowrap; }
+/* A primeira coluna fica com o espaço que sobra: o nome encolhe com reticências */
+.tabela--equipe td:first-child, .tabela--perfis td:first-child { width: 100%; max-width: 0; }
+.eq-nome { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.eq-nome .avatar { width: 32px; height: 32px; font-size: 12px; flex: none; }
+.eq-nome__texto { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.eq-nome > .pequeno { flex: none; }
+.eq-usuario { color: var(--texto-suave); }
+.eq-acesso { display: inline-flex; align-items: center; gap: 6px; }
+.eq-acoes { display: flex; gap: 6px; justify-content: flex-end; align-items: center; flex-wrap: nowrap; }
+.eq-acoes__motivo { display: inline-flex; }
+.eq-perfil { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.eq-perfil__nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.eq-perfil .tag { flex: none; }
+/* Janelas da pessoa e do perfil */
 .eq-folha { display: flex; flex-direction: column; gap: 14px; max-height: calc(100vh - 48px); overflow-y: auto; }
-.eq-ajustes { border: 1px solid var(--borda); border-radius: 10px; padding: 10px 12px; }
-.eq-ajustes summary { cursor: pointer; }
-.eq-ajustes[open] summary { margin-bottom: 8px; }
-.eq-grupo { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 0; border: 0; padding: 0; }
-.eq-ajuste { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 4px 0; border-bottom: 1px dashed var(--borda); }
-.eq-ajuste .filtro { padding: 0 9px; font-size: 12.5px; }
-.eq-checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; }
-.eq-check { display: flex; align-items: flex-start; gap: 8px; font-size: 13.5px; }
-.eq-check input { margin-top: 2px; flex: none; }
-.eq-teto { margin-top: 6px; }
-.eq-resumo { display: flex; flex-direction: column; gap: 4px; background: var(--superficie-2); border-radius: 10px; padding: 10px 12px; }
-.eq-resumo__grupo { display: flex; flex-direction: column; gap: 1px; }
-@media (max-width: 620px) { .eq-checks { grid-template-columns: minmax(0, 1fr); } .eq-ajuste { grid-template-columns: minmax(0, 1fr); } }
+.eq-lista { display: flex; flex-direction: column; gap: 12px; }
+.eq-lista:empty { display: none; }
+.eq-grupo { display: flex; flex-direction: column; gap: 4px; }
+.eq-grupo__topo { display: flex; align-items: center; gap: 4px 14px; flex-wrap: wrap; padding-bottom: 4px; border-bottom: 1px solid var(--borda); }
+.eq-grupo__topo h3 { font-size: 16px; margin-right: auto; }
+/* "Voltar ao perfil" e "Marcar todos" juntos: se não couberem ao lado do título, descem juntos, à direita */
+.eq-grupo__acoes { display: inline-flex; gap: 14px; margin-left: auto; white-space: nowrap; }
+.eq-link { all: unset; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--roxo); white-space: nowrap; }
+.eq-link:hover { text-decoration: underline; }
+.eq-link:focus-visible { outline: 2px solid var(--roxo); outline-offset: 2px; border-radius: 4px; }
+.eq-checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+.eq-check { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; min-height: 30px; min-width: 0; }
+.eq-check--desconto { grid-column: 1 / -1; }
+.eq-check .check-linha { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; white-space: nowrap; }
+.eq-check .check-linha input { flex: none; }
+.eq-teto { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; white-space: nowrap; }
+.eq-teto[hidden] { display: none; }
+.eq-teto .input, .sobreposicao .folha .eq-teto .input { width: 72px; height: 30px; min-height: 30px; padding: 0 8px; }
+/* Computador: nome, usuário, senha e tipo numa linha; as telas em três colunas (rótulos curtos), as ações em duas */
+@media (min-width: 900px) {
+  .eq-dados { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .eq-checks--telas { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) { .eq-checks { grid-template-columns: minmax(0, 1fr); } }
+@media (min-width: 761px) and (max-width: 1536px) {
+  .eq-filtros .chip-forma { padding: 6px 8px; gap: 5px; }
+  .eq-filtros .chip-forma__n { padding: 0 4px; }
+}
+@media (max-width: 760px) {
+  /* Os chips à vista (quebram em duas linhas se precisar); embaixo, a busca e o botão */
+  .eq-filtros { flex: 1 1 100%; flex-wrap: wrap; }
+  .eq-barra__busca { flex: 1 1 auto; }
+  /* Cada linha vira um cartão: nome e ações em cima; usuário e acesso embaixo. Em flex (não em grade): a largura
+     da segunda linha não aperta o nome */
+  .tabela--equipe thead, .tabela--perfis thead { display: none; }
+  .tabela--equipe, .tabela--equipe tbody, .tabela--perfis, .tabela--perfis tbody { display: block; width: 100%; }
+  .tabela--equipe tbody tr, .tabela--perfis tbody tr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; border: 1px solid var(--borda); border-radius: var(--raio-md); padding: 10px 12px; margin-bottom: 10px; }
+  .tabela--equipe td, .tabela--equipe td.dir, .tabela--perfis td, .tabela--perfis td.dir { display: block; border: 0; padding: 0; text-align: left; min-width: 0; }
+  .tabela--equipe td:first-child, .tabela--perfis td:first-child { flex: 1 1 calc(100% - 130px); max-width: none; width: auto; }
+  .tabela--equipe td[data-rotulo="Ações"], .tabela--perfis td[data-rotulo="Ações"] { order: 1; flex: none; margin-left: auto; }
+  .tabela--equipe td[colspan], .tabela--perfis td[colspan] { flex: 1 1 100%; text-align: center; }
+  .tabela--equipe tbody tr:hover td, .tabela--perfis tbody tr:hover td { background: none; }
+  .tabela--equipe td[data-rotulo="Usuário"] { order: 2; flex: 1 1 35%; padding-left: 42px; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+  .tabela--equipe td[data-rotulo="Acesso"] { order: 3; flex: none; margin-left: auto; }
+  .tabela--perfis td[data-rotulo="O que pode"] { order: 2; flex: 1 1 100%; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--texto-suave); }
+  .tabela--perfis td[data-rotulo="Pessoas"] { order: 3; flex: 1 1 100%; font-size: 13px; color: var(--texto-suave); }
+  .tabela--perfis td[data-rotulo="Pessoas"]::before { content: "Pessoas: "; }
+}
 
 /* ==========================================================================
    CLIENTES E CONVÊNIOS EM TABELA (07/12/2026, pedido do dono)
