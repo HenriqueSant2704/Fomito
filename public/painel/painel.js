@@ -933,6 +933,7 @@ async function registrarPagamentoPedido(p) {
     forma: p.pag || "",
     trocoCombinado: p.troco,
     botao: "Registrar pagamento",
+    canal: p.modo === "entrega" ? "entrega" : "balcao", antecipado: !!p.painel, // lote 8: "Pago no app" só em pedido lançado pela loja
   });
   if (!r) return;
   /* esperado (revisão da Etapa 3): o valor que a janela mostrava; se o pedido mudou nesse meio tempo, o servidor recusa */
@@ -1055,7 +1056,7 @@ function janelaRetirada(p) {
  *   ou dar de desconto e quitar (com motivo).
  * Devolve { forma, valor, recebido, obs, ajuste, desconto } ou null se fechar a janela.
  */
-function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor do pedido", combinado = "", forma = "", trocoCombinado = null, botao = "Confirmar", valorEditavel = false, observacao = false, ajuste = false, descontoConvenio = false }) {
+function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor do pedido", combinado = "", forma = "", trocoCombinado = null, botao = "Confirmar", valorEditavel = false, observacao = false, ajuste = false, descontoConvenio = false, canal = "balcao", antecipado = false }) {
   const arred = (n) => Math.round(n * 100) / 100;
   const numero = (t) => Fomito.valor(t); // aceita "50,00" e "50.00"
   const convenio = forma === "convenio";
@@ -1064,7 +1065,7 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
   const CR = Fomito.caixasReceber;
   const pessoa = usuarioLogado.nome;
   r.caixa = CR.acertar(null, r.forma, pessoa);
-  const formas = Fomito.formasAtivas();
+  const formas = Fomito.formasDoCanal(canal, { antecipado }); // lote 8: as formas ligadas do canal no cadastro
   const AV = Fomito.ajusteValor;
   const aj = AV.novo();
   const comAjuste = ajuste && !convenio;
@@ -1794,7 +1795,7 @@ function linhaEditorTeste(x, partes, pedido) {
     return linhaTeste(`<span>${rotuloTeste("total", rot)}</span><span>${auto} R$ ${dadoTeste("total", valorBR(pedido.total), "Total (apague para calcular automaticamente)")}</span>`, true);
   }
   if (temRotulo(x, "pagamento")) {
-    const formas = dados.formasPagamento.map((f) => `<option value="${f.id}" ${f.id === t.pag ? "selected" : ""}>${escHtml(f.nome)}</option>`).join("");
+    const formas = Fomito.formasDoCanal("entrega").map((f) => `<option value="${f.id}" ${f.id === t.pag ? "selected" : ""}>${escHtml(f.nome)}</option>`).join("");
     const resto = x.p.slice(2).map((q) => (typeof q === "string" ? escHtml(q) : rotuloTeste(q.r, rot))).join("");
     const troco = t.pag === "dinheiro" && !numBR(t.troco) ? botaoTeste("data-pteste-troco", "+ troco") : "";
     return linhaTeste(`${rotuloTeste("pagamento", rot)}: <select class="cupom__select" data-pteste-pag aria-label="Forma de pagamento">${formas}</select> ${resto}`) + (troco ? `<div class="pteste-acoes">${troco}</div>` : "");

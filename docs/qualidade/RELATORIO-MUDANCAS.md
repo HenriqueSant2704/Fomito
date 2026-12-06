@@ -2878,3 +2878,59 @@ Ficam como estão: `GET /api/financeiro/receber` (administrador e atendente, est
 5. Serviço da mesa: ligue 10% "já vem incluído", salve e recarregue.
 6. Caixas › Editar a Maquininha: "Formas que entram aqui" mostra as formas do cadastro. Desmarque o Débito e salve. Em Formas de pagamento, o Débito deixa de listar a Maquininha.
 7. Configurações › Funcionamento não tem mais os interruptores das formas.
+
+## Etapa 5 · lote 8: telas de pagamento por canal (local, branch `etapa5`; 468/468 em 06/12; aguardando a conferência no navegador)
+
+As listas fixas de formas saíram das telas. **Cada tela lista as formas ligadas do seu canal, pelo cadastro.**
+
+### O que mudou, por arquivo
+**Base**
+- `src/formas.js:362` `paraTelas`: todas as formas (as desligadas com `ativa: false`). Vão em `estado.formas` com o cardápio, e `public/compartilhado/js/api.js:122` passa a guardar essa chave.
+- `public/compartilhado/js/dados.js:29-42`:
+  - `Fomito.formasDoCanal(canal, { antecipado })`: só as ligadas do canal. "Pago no app" só no antecipado. Sem a lista (servidor antigo), as do cardápio, como antes;
+  - `Fomito.nomeForma`, `Fomito.NOMES_FORMAS` (o mesmo jeito de ler dos mapas fixos de antes), `Fomito.iconeForma` e `Fomito.formasDoHistorico` (todas, para os filtros);
+  - `Fomito.formaPag` (`:137`): pelo cadastro primeiro (formas novas também).
+- Os canais: cardápio online = `online`; entrega e motoboy = `entrega`; retirada, balcão e Frente de caixa = `balcao`; garçom e conta da mesa = `mesa`.
+
+**Telas**
+- Cardápio do cliente (`public/cliente/cliente.js:855`): `online`. Os detalhes de "Meus pedidos" usam os nomes do cadastro.
+- Garçom (`public/garcom/garcom.js:632`): `mesa`.
+- Motoboy (`public/motoboy/motoboy.js:382`): `entrega`.
+- Frente de caixa (`public/painel/frente.js`):
+  - `FR_FORMAS` e `FR_ICONES` pelo cadastro;
+  - `janelaReceber` recebe o canal (`:562`): nova venda = `frente`; Contas para receber: mesa = `mesa`, retirada = `balcao`.
+- Janela Pagamento (`public/painel/painel.js:1068`), que ganhou `canal` e `antecipado`:
+  - botão "Pagamento" do pedido: o canal do pedido, e antecipado só em pedido lançado pela loja (`p.painel`);
+  - "Cliente retirou" e convênio: `balcao`.
+- Lançar pedido (`public/painel/pedido.js:314` e `:396`): as formas do canal do pedido. O "Já foi pago" é o antecipado, o **único lugar com "Pago no app"**.
+- Correção do pagamento (`public/painel/caixa.js:1274`): as formas ligadas do canal da venda **mais a forma atual** (corrigir na mesma forma vale mesmo desligada).
+- Redivisão (`caixa.js:1399`): as formas da mesa.
+- Vendas rápidas: o resumo mostra também as formas novas.
+- Os nomes curtos de antes continuam nas 4 formas antigas; as outras usam o nome e o ícone do cadastro.
+- Comandas (`public/painel/comandas.js`), cupom (`alertas.js`, via `formaPag`), cupom de teste (`painel.js:1798`) e Movimentações (`public/painel/financeiro.js:59`: `FORMAS_FIN` pelo cadastro; os filtros e o lançamento manual por `formasDoHistorico`).
+- `public/compartilhado/js/caixa.js:62`: `FORMAS` pelo cadastro. Lido como lista, dá as formas ligadas do balcão; lido como mapa, dá o nome.
+- WhatsApp (`src/whatsapp.js:211`): o nome da forma pelo cadastro.
+- **"Entra no caixa"** (`public/compartilhado/js/caixas-receber.js:57`): vale para todas as formas do cadastro (vale, app, "Crédito Stone"), com o nome delas na mensagem. Para o convênio, não aparece.
+
+### A decisão "antigas aceitas mesmo desligadas", revista
+- Até o lote 7, dinheiro, Pix, crédito e débito eram aceitos mesmo desligados, porque o garçom e o motoboy mostravam até os desligados.
+- **Agora todas as telas listam pelo cadastro, e a forma desligada não aparece.** O servidor (`src/formas.js:121`) aceita só as ligadas.
+- Uma **tela antiga em cache** que ainda ofereça uma desligada recebe 400: "{forma} está desligada. Atualize a página e escolha outra forma de pagamento." (`:130`). Nada é gravado. É o caminho seguro: o atendente atualiza e escolhe outra forma, e nenhum dinheiro entra numa forma que o dono desligou.
+- **Continua valendo:** a correção na **mesma forma** de uma venda que já entrou, e o relançamento (correção e redivisão) do lote 3b. A venda não some do caixa porque a forma foi desligada depois.
+
+### Testes
+- `test/etapa5-telas.test.js` (novo, 2 testes, sem navegador): carrega `dados.js` e `caixas-receber.js` e confere:
+  - as formas por canal, sem a desligada e sem o convênio;
+  - "Pago no app" só no antecipado;
+  - os nomes e ícones pelo cadastro e o servidor antigo;
+  - "Entra no caixa" para vale e "Crédito Stone", e nada para o convênio.
+- `test/etapa5-lote2.test.js`, `etapa5-revisao-lote2.test.js` e `etapa5-config.test.js`: as expectativas da forma desligada seguem a regra nova.
+- **Suíte completa: 468 de 468.**
+
+### Roteiro no navegador
+1. Desligue o Crédito em Configurações › Caixa › Formas de pagamento. O crédito some do cardápio online, do garçom, do motoboy, da Frente de caixa, do Lançar pedido e da janela Pagamento.
+2. Crie "Crédito Stone" só no balcão e na mesa. Ele aparece na Frente de caixa e no garçom, mas não no cardápio online nem no motoboy.
+3. Na Frente de caixa, receba no Crédito Stone. "Entra no caixa" mostra os caixas dele, com o padrão marcado.
+4. Ligue "Pago no app" (balcão e entrega, com um caixa). Ele aparece só no "Já foi pago" do Lançar pedido.
+5. Movimentações: o filtro "Forma" lista as formas do cadastro, inclusive as desligadas. Uma venda no Crédito Stone mostra o nome.
+6. Corrija o valor de uma venda no Crédito depois de desligar o Crédito: a forma atual continua na lista e a correção passa.

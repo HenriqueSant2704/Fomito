@@ -207,7 +207,9 @@ async function avisar(pedido, tipo) {
     const { config, cardapio } = loja.obter();
     const modelo = config.whatsapp.modelos[tipo];
     if (!modelo?.ativo || (st.estado !== 'on' && !SIMULAR) || !pedido.telefone) return;
-    const forma = cardapio.formasPagamento.find((f) => f.id === pedido.pag);
+    /* Etapa 5 · lote 8: o nome da forma pelo cadastro (formas novas também); o espelho do cardápio fica de reserva */
+    const fCad = pedido.pag && pedido.pag !== 'convenio' ? await require('./formas').porCodigo(pedido.pag).catch(() => null) : null;
+    const forma = fCad ? { id: fCad.codigo, nome: fCad.nome } : cardapio.formasPagamento.find((f) => f.id === pedido.pag);
     const texto = montar(modelo.texto, {
       nome: String(pedido.cliente || '').replace(/^(Balcão · )?(Retirada$)?/, '').split(' ')[0] || 'Cliente', // retirada lançada no painel sem nome ("Retirada") e pedidos antigos ("Balcão · Marcos")
       pedido: pedido.num ?? '',

@@ -17,8 +17,9 @@
      • abrir uma conta reserva por 2 minutos (POST /frente/reservar), renovada a cada 60 s e liberada ao sair.
    ========================================================================== */
 
-const FR_FORMAS = { dinheiro: "Dinheiro", pix: "Pix", credito: "Crédito", debito: "Débito", convenio: "Convênio" };
-const FR_ICONES = { dinheiro: "dinheiro", pix: "pix", credito: "cartao", debito: "cartao", convenio: "conta" };
+/* Etapa 5 · lote 8: nomes e ícones das formas pelo cadastro (as listas fixas saíram) */
+const FR_FORMAS = Fomito.NOMES_FORMAS;
+const FR_ICONES = new Proxy({}, { get: (_, k) => (typeof k === "string" ? Fomito.iconeForma(k) : undefined) });
 const FR_RENOVAR_MS = 40 * 1000; // a reserva vale 2 minutos no servidor
 const FR_TEMPO_MS = 25 * 1000; // envio sem resposta nesse tempo: tratado como "sem resposta" (AbortController no api.js)
 const FR_MAX_A_MAIS = 200; // igual ao servidor (regras.MAX_A_MAIS)
@@ -553,12 +554,12 @@ async function frReceberVenda() {
    partes, no "Concluir": se o servidor recusar, a janela continua aberta com as partes já registradas.
      umaForma: retirada em preparo (POST /pedidos/:num/pagar aceita uma forma só).
      aoErro(err): true quando quem chamou tratou o erro (a janela fecha). */
-function janelaReceber({ titulo, resumo = [], total, umaForma = false, convenio = null, semConvenio = "", comprovante = false, botao = "Receber", enviar, aoErro }) {
+function janelaReceber({ titulo, resumo = [], total, umaForma = false, convenio = null, semConvenio = "", comprovante = false, botao = "Receber", enviar, aoErro, canal = "frente" }) {
   return new Promise((resolver) => {
     const CR = Fomito.caixasReceber;
     const pessoa = usuarioLogado.nome;
-    const ativas = Fomito.formasAtivas().map((f) => f.id);
-    const formas = ["dinheiro", "pix", "credito", "debito"].filter((f) => !ativas.length || ativas.includes(f));
+    /* Lote 8: as formas ligadas do canal no cadastro (Frente de caixa e retirada = balcão; conta da mesa = mesa) */
+    const formas = Fomito.formasDoCanal(canal).map((f) => f.id);
     const conveniados = convenio?.tipo === "mesa" ? Fomito.clientes.lista().filter((c) => c.convenio?.ativo) : [];
     const st = { partes: [], forma: formas[0] || "dinheiro", valor: "", recebido: "", caixa: null, convTel: "", imprimir: comprovante, enviando: false };
     st.caixa = CR.acertar(null, st.forma, pessoa);
@@ -1036,6 +1037,7 @@ async function frReceberConta() {
     resumo,
     total,
     umaForma,
+    canal: alvo.tipo === "mesa" ? "mesa" : "balcao",
     convenio: alvo.tipo === "mesa" && !ajuste ? { tipo: "mesa" } : null,
     comprovante: true,
     botao: alvo.tipo === "mesa" ? "Receber e fechar a conta" : alvo.p.status === "pronto" ? "Receber e entregar" : "Registrar pagamento",

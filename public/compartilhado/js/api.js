@@ -119,7 +119,7 @@ window.Fomito = window.Fomito || {};
     const e = Fomito.estado;
     /* sessao e usuarios também: os nomes da equipe são comparados com os dos pedidos (ex.: p.motoboy === eu) */
     ["sessao", "usuarios", "cliente", "pedidos", "comandas", "caixa", "clientes", "relatorio", "maisPedidos"].forEach((k) => { if (novo[k]) semTags(novo[k]); });
-    ["sessao", "cliente", "versao", "mesaQR", "pedidos", "comandas", "caixa", "clientes", "usuarios", "mesas", "relatorio", "maisPedidos", "loja", "estoque"]
+    ["sessao", "cliente", "versao", "mesaQR", "pedidos", "comandas", "caixa", "clientes", "usuarios", "mesas", "relatorio", "maisPedidos", "loja", "estoque", "formas"]
       .forEach((k) => { if (k in novo) e[k] = novo[k]; });
     if (novo.config) e.config = novo.config;
     if (novo.cardapio) {

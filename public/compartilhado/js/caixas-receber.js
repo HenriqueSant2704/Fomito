@@ -52,12 +52,18 @@
     const ops = opcoes(lista, forma, pessoa);
     return ops.some((k) => k.id === Number(escolhido)) ? Number(escolhido) : ops[0]?.id ?? null;
   }
+  /* Lote 8: "Entra no caixa" vale para todas as formas do cadastro (a lista traz as formas de cada caixa); o nome vem do
+     cadastro nas telas (Fomito.nomeForma). Sem forma de recebimento (convênio): vazio. */
+  const temCadastro = (lista) => (lista || []).some((k) => Array.isArray(k.formas));
+  const nomeDe = (forma, g) => NOMES[g] || (typeof Fomito !== "undefined" && Fomito.nomeForma ? Fomito.nomeForma(forma) : forma);
+  const recebe = (forma, lista) => forma && forma !== "convenio" && (!!grupo(forma) || temCadastro(lista));
+
   /** "Entra no caixa": um botão por caixa que aceita a forma (o da pessoa primeiro). Sem forma de recebimento: vazio. */
   function html(forma, pessoa, escolhido, lista = agora()) {
     const g = grupo(forma);
-    if (!g) return "";
+    if (!recebe(forma, lista)) return "";
     const ops = opcoes(lista, forma, pessoa);
-    if (!ops.length) return `<div class="aviso aviso--erro caixa-receber__nenhum"><span>Nenhum caixa aberto recebe ${NOMES[g]}. Abra um caixa que receba ${NOMES[g]} na página Caixas.</span></div>`;
+    if (!ops.length) return `<div class="aviso aviso--erro caixa-receber__nenhum"><span>Nenhum caixa aberto recebe ${esc(nomeDe(forma, g))}. Abra um caixa que receba ${esc(nomeDe(forma, g))} na página Caixas.</span></div>`;
     const sub = (k) => (ehDe(k, pessoa) ? "seu caixa" : !(k.usuarios || []).length ? "de todos" : `de ${esc((k.usuarios || []).join(", "))}`);
     return `
       <div class="campo caixa-receber"><span class="rotulo-campo">Entra no caixa</span>
@@ -68,8 +74,8 @@
   /** O problema para confirmar (ou null) */
   function problema(forma, escolhido, pessoa, lista = agora()) {
     const g = grupo(forma);
-    if (!g) return null;
-    if (!opcoes(lista, forma, pessoa).length) return `Nenhum caixa aberto recebe ${NOMES[g]}.`;
+    if (!recebe(forma, lista)) return null;
+    if (!opcoes(lista, forma, pessoa).length) return `Nenhum caixa aberto recebe ${nomeDe(forma, g)}.`;
     if (!escolhido) return "Escolha o caixa que vai receber o valor.";
     return null;
   }

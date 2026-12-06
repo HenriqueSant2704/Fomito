@@ -58,9 +58,14 @@ window.Fomito = window.Fomito || {};
   /** Fecha UM caixa: { caixa, contado, credito, debito, obs, cedulas, levar: { destino, valor }, outrosPara } (reais) */
   const fechar = (corpo) => Fomito.acao("POST", "/caixa/fechar", corpo);
 
-  const FORMAS = { dinheiro: "Dinheiro", pix: "Pix", credito: "Cartão de crédito", debito: "Cartão de débito" };
+  /* Etapa 5 · lote 8: os nomes pelo cadastro (Fomito.NOMES_FORMAS); quem lê FORMAS como lista recebe as formas ligadas do balcão */
+  const FORMAS = new Proxy({}, {
+    get: (_, k) => (typeof k === "string" ? Fomito.nomeForma(k) : undefined),
+    ownKeys: () => Fomito.formasDoCanal("balcao").map((f) => f.id),
+    getOwnPropertyDescriptor: (_, k) => ({ enumerable: true, configurable: true, value: Fomito.nomeForma(k) }),
+  });
   /* Para mostrar (o convênio não é escolhido no caixa: vem do pedido ou da comanda) */
-  const FORMAS_TODAS = { ...FORMAS, convenio: "Convênio" };
+  const FORMAS_TODAS = Fomito.NOMES_FORMAS;
   /* Nomes que aparecem na tela (simples, para qualquer um entender) */
   const NOMES = { sangria: "Levar ao cofre", suprimento: "Trazer troco", fundo: "Abriu com" };
 

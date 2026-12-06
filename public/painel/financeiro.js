@@ -56,7 +56,7 @@ const diaCurtoFin = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : "
 const dataInteira = (iso) => (iso ? iso.split("-").reverse().join("/") : "-");
 const horaFin = (ts) => new Date(ts).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
-const FORMAS_FIN = { dinheiro: "Dinheiro", pix: "Pix", debito: "Débito", credito: "Crédito", vale: "Vale", app: "App" };
+const FORMAS_FIN = Fomito.NOMES_FORMAS; // lote 8: os nomes pelo cadastro (os filtros usam Fomito.formasDoHistorico)
 const ORIGENS_FIN = { manual: "Lançamento", venda: "Venda", repasse: "Repasse", ajuste_abertura: "Ajuste na abertura", ajuste_fechamento: "Ajuste no fechamento", saldo_inicial: "Saldo inicial", estorno: "Estorno", ajuste_diferenca: "Ajuste da diferença", taxa: "Taxa da maquininha" };
 const PERIODOS_FIN = [["hoje", "Hoje"], ["ontem", "Ontem"], ["mes", "Mês atual"], ["mes_anterior", "Mês anterior"], ["personalizado", "Período personalizado"]]; // Relatórios
 /* Movimentações (conferência do dono): Hoje, Ontem, Este mês e Período (datas) */
@@ -166,7 +166,7 @@ function filtrosMov() {
             <div class="filtros-forma">${[["", "Entradas e saídas"], ["entrada", "Somente entradas"], ["saida", "Somente saídas"]].map(([id, nome]) => `<button class="chip-forma ${f.direcao === id ? "ativo" : ""}" data-direcao-mov="${id}">${nome}</button>`).join("")}</div>
           </div>
           ${selectFin("categoria", "Categoria", f.categoria, cats.map((k) => [k.id, `${k.nome} · ${k.direcao === "saida" ? "saída" : k.direcao === "entrada" ? "entrada" : "sistema"}`]), "Todas")}
-          ${selectFin("forma", "Forma", f.forma, Object.entries(FORMAS_FIN), "Todas")}
+          ${selectFin("forma", "Forma", f.forma, Fomito.formasDoHistorico(), "Todas")}
           ${selectFin("usuario", "Responsável", f.usuario, fin.usuarios.map((u) => [u, u]), "Todos")}
           ${selectFin("comprovante", "Comprovante", f.comprovante, [["com", "Com comprovante"], ["sem", "Sem comprovante"]], "Todos")}
           ${filtroSessao()}
@@ -564,7 +564,7 @@ async function abrirNovaMov(tipoInicial, aberta, pre = {}) {
       ${fechadas.length ? `<p class="pequeno fraco">${fechadas.map((k) => finEsc(k.nome)).join(", ")} ${fechadas.length > 1 ? "estão fechados" : "está fechado"}: a abertura e o fechamento são feitos na página Caixas.</p>` : ""}
       <div class="campo"><label for="nmCategoria">Categoria (motivo) <span class="obrigatorio">*</span></label><select id="nmCategoria" class="input"><option value="">Selecione</option>${opcoesCategorias(r.tipo, Number(r.categoria) || null)}</select></div>
       <div class="form-grade">
-        <div class="campo"><label for="nmForma">Forma</label><select id="nmForma" class="input"><option value="">Não informar</option>${Object.entries(FORMAS_FIN).map(([v, t]) => `<option value="${v}" ${marcada(v, r.forma)}>${t}</option>`).join("")}</select></div>
+        <div class="campo"><label for="nmForma">Forma</label><select id="nmForma" class="input"><option value="">Não informar</option>${Fomito.formasDoHistorico().map(([v, t]) => `<option value="${v}" ${marcada(v, r.forma)}>${t}</option>`).join("")}</select></div>
         ${ehAdmin ? `<div class="campo"><label for="nmData">Data</label><input id="nmData" type="date" class="input" value="${finEsc(r.data)}" max="${diaHoje()}"></div>` : ""}
       </div>
       <div class="campo"><label for="nmObs">Observação <span class="fraco">(opcional)</span></label><input id="nmObs" class="input" maxlength="200" placeholder="${entrada ? "Ex.: venda de sucata" : "Ex.: gás da cozinha, nota 1234"}" value="${finEsc(r.obs)}"></div>`;

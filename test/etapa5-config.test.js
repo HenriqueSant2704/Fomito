@@ -68,9 +68,9 @@ test('etapa 5 · lote 7: cadastro das formas pela tela', { skip: pular }, async 
     const cfg = await formas.paraConfig();
     assert.equal(cfg.formas.find((f) => f.codigo === outra.codigo).tipoTravado, true);
     assert.equal(cfg.formas.find((f) => f.codigo === 'dinheiro').tipoTravado, true);
-    /* Desligar: some das telas */
+    /* Desligar: as telas recebem com ativa false (não listam; o nome continua no histórico) */
     await formas.salvarForma(outra.codigo, { nome: 'Débito Stone', ativa: false }, ADMIN);
-    assert.ok(!(await formas.paraTelas()).some((f) => f.codigo === outra.codigo));
+    assert.equal((await formas.paraTelas()).find((f) => f.codigo === outra.codigo).ativa, false);
   });
 
   await t.test('Caixas › "Formas que entram aqui": o cadastro manda e o recebe sai dele', async () => {

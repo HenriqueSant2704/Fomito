@@ -629,7 +629,7 @@ function abrirFechamento(mesa) {
 
         <div class="campo"><label>Forma de pagamento</label>
           <div class="formas">
-            ${dados.formasPagamento.map((f) => `
+            ${Fomito.formasDoCanal("mesa").map((f) => `
               <button class="opcao ${conta.forma === f.id ? "ativa" : ""}" data-forma="${f.id}">
                 <span class="opcao__icone">${icone(f.icone, "ic--sm")}</span><span class="opcao__titulo pequeno">${f.nome}</span>
               </button>`).join("")}

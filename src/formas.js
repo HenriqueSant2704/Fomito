@@ -112,11 +112,13 @@ async function doCanal(canal, { antecipado = false, c = null } = {}) {
 const NOME_CANAL = { online: 'no cardápio online', balcao: 'no balcão', entrega: 'na entrega', mesa: 'na mesa' };
 /**
  * A forma pode ser RECEBIDA (entrar no caixa)? O convênio não (vai para a conta do cliente; quem chama trata à parte).
- * As 4 formas antigas (dinheiro, Pix, crédito e débito) são aceitas mesmo desligadas, como antes da Etapa 5: o garçom
- * e o motoboy mostram até as desligadas, e desligar no cardápio nunca impediu de receber. As outras (vale, app e as
- * criadas no cadastro) só ligadas. Revisar no lote 8 (telas de pagamento por canal).
+ * Lote 8 (telas por canal): só as LIGADAS. Até o lote 7 as 4 antigas eram aceitas mesmo desligadas, porque o garçom e o
+ * motoboy mostravam até as desligadas; agora todas as telas listam pelo cadastro (Fomito.formasDoCanal) e a forma
+ * desligada não aparece. Tela antiga em cache que ainda ofereça uma desligada recebe 400 com o aviso para atualizar
+ * (nada é gravado: é o caminho seguro). A correção na mesma forma de uma venda que já entrou continua valendo
+ * (regras.conferirPagamento com relancamento; ponte.espelhar no relançamento).
  */
-const recebivel = (f) => !!f && f.tipo !== 'convenio' && (f.ativa || !!ANTIGAS[f.codigo]);
+const recebivel = (f) => !!f && f.tipo !== 'convenio' && f.ativa === true;
 
 /**
  * Confere a forma de um recebimento e devolve a forma do cadastro.
@@ -125,6 +127,7 @@ const recebivel = (f) => !!f && f.tipo !== 'convenio' && (f.ativa || !!ANTIGAS[f
  */
 async function conferirForma(codigo, { canal = null, antecipado = false, c = null } = {}) {
   const f = await porCodigo(codigo, { c });
+  if (f && f.tipo !== 'convenio' && !f.ativa) falhar(400, `${f.nome} está desligada. Atualize a página e escolha outra forma de pagamento.`);
   if (!recebivel(f)) falhar(400, 'Forma de pagamento inválida.');
   if (canal) {
     const k = CANAL[canal];
@@ -357,7 +360,8 @@ const PRAZO_MAX = 365;
 
 /** As formas para as telas (estado): as ligadas, com o que cada tela precisa para listar pelo canal */
 async function paraTelas() {
-  return (await lista({ ativas: true })).map((f) => ({ codigo: f.codigo, nome: f.nome, descricao: f.descricao, icone: f.icone, tipo: f.tipo, grupo: f.grupo, canais: f.canais }));
+  /* Todas (as desligadas com ativa: false): as telas listam só as ligadas, mas o nome de uma desligada ainda aparece no histórico */
+  return (await lista()).map((f) => ({ codigo: f.codigo, nome: f.nome, descricao: f.descricao, icone: f.icone, tipo: f.tipo, grupo: f.grupo, canais: f.canais, ativa: f.ativa }));
 }
 
 /** Os códigos já usados (pagamentos no caixa ou pedidos): o tipo deles fica travado */

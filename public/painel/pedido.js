@@ -311,7 +311,7 @@ function abrirLancarPedido({ mesa = null, modo = null } = {}) {
   /* A loja só lança pedido com o caixa de hoje aberto */
   if (!Fomito.turno.conferir({ novo: true })) return;
   if ($("#lancarPedido")) $("#lancarPedido").remove();
-  novo = { mesaFixa: !!mesa, modo: mesa ? "mesa" : modo || "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, novoEnd: null, mesa: "1", nome: "", telMesa: "", telBalcao: "", cpf: "", end: { rua: "", numero: "", bairro: "" }, linhas: [], pag: Fomito.formasAtivas()[0]?.id || "dinheiro", troco: "", cat: dados.categorias[0]?.id || "", busca: "" };
+  novo = { mesaFixa: !!mesa, modo: mesa ? "mesa" : modo || "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, novoEnd: null, mesa: "1", nome: "", telMesa: "", telBalcao: "", cpf: "", end: { rua: "", numero: "", bairro: "" }, linhas: [], pag: Fomito.formasDoCanal(modo === "local" || modo === "balcao" ? "balcao" : "entrega")[0]?.id || "dinheiro", troco: "", cat: dados.categorias[0]?.id || "", busca: "" };
   if (mesa) novo.mesa = String(mesa);
   montarJanelaLancar();
 }
@@ -393,7 +393,7 @@ function blocoEditando() {
 
 /* Forma de pagamento (e troco no dinheiro). Ao editar, a forma que o cliente escolheu aparece mesmo se a loja desligou depois. */
 function blocoPagamentoNovo(rotulo) {
-  const formas = Fomito.formasAtivas();
+  const formas = Fomito.formasDoCanal(novo.modo === "entrega" ? "entrega" : "balcao"); // lote 8: o canal do pedido
   const original = novo.editando && novo.pedido.pag && !formas.some((f) => f.id === novo.pedido.pag) ? [Fomito.formaPag(novo.pedido.pag) || { id: novo.pedido.pag, nome: novo.pedido.pag }] : [];
   return `
     <div class="campo"><label for="nPag">${rotulo}</label>
@@ -687,6 +687,7 @@ function janelaJaPagoNovo(total) {
     subtitulo: novo.modo === "entrega" ? "Entrega" : "Retirada",
     total,
     combinado: novo.modo === "entrega" ? "O motoboy só entrega: não cobra nada." : "Na retirada, o cliente não paga novamente.",
+    canal: novo.modo === "entrega" ? "entrega" : "balcao", antecipado: true, // lote 8: "Pago no app" só aqui (pedido de outro app lançado pela loja)
     forma: novo.modo === "entrega" ? novo.pag : "",
     botao: "Lançar pedido pago",
     ajuste: true,

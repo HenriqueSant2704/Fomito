@@ -85,7 +85,7 @@ function cardMesaAguardando(c) {
 /* Comanda com a conta fechada: entra em "Concluídos" no quadro de Pedidos, marcada como Mesa */
 function cardComandaFechada(f) {
   const cmd = Fomito.comandas;
-  const formas = { ...Object.fromEntries(dados.formasPagamento.map((x) => [x.id, x.nome])), convenio: "Convênio" };
+  const formas = Fomito.NOMES_FORMAS; // lote 8
   const forma = f.forma === "misto" ? "mais de uma forma" : (formas[f.forma] || "").toLowerCase();
   /* Junta os itens de todas as rodadas: "2× X-Bacon" */
   const itens = {};
@@ -258,7 +258,7 @@ function renderComandas() {
   const conta = abertas.filter((c) => c.pediuConta).length;
   const texto = { livre: "Livre", ocupada: "Ocupada", conta: "Conta" };
   const cor = { livre: "cinza", ocupada: "roxo", conta: "laranja" };
-  const formas = { ...Object.fromEntries(dados.formasPagamento.map((f) => [f.id, f.nome])), convenio: "Convênio" };
+  const formas = Fomito.NOMES_FORMAS; // lote 8
 
   $('[data-secao="comandas"].secao').innerHTML = `
     <div class="kpis">
@@ -359,7 +359,7 @@ function abrirComandaFechada(numero, comanda, movimentosDoDia) {
   const cmd = Fomito.comandas;
   const f = comanda || cmd.fechadas().find((x) => x.numero === numero);
   if (!f) return toast("Comanda não encontrada.", "alerta");
-  const nomeForma = { ...Object.fromEntries(dados.formasPagamento.map((x) => [x.id, x.nome])), convenio: "Convênio" };
+  const nomeForma = Fomito.NOMES_FORMAS; // lote 8
   const nomeItem = (it) => it.nome || Fomito.produto(it.id)?.nome || "Item";
   const valorItem = (it) => (it.preco != null ? it.preco * it.qtd : cmd.precoItem(it));
   /* Pagamentos e correções: os que o servidor mantém na própria comanda (f.pagamentos, já com as correções,

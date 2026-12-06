@@ -47,7 +47,7 @@ function tagDiferenca(contado, esperado) {
 
 /* O que mudou numa correção, em frases curtas: "Forma: Crédito → Pix" */
 function mudancas(c) {
-  const curtas = { dinheiro: "Dinheiro", pix: "Pix", credito: "Crédito", debito: "Débito" };
+  const curtas = Fomito.NOMES_FORMAS; // lote 8: pelo cadastro
   const valor = (v) => (v == null ? "-" : moeda(v));
   const linhas = [];
   if (c.antes.forma !== c.depois.forma) linhas.push(`Forma: <s>${curtas[c.antes.forma] || "-"}</s> → <b>${curtas[c.depois.forma] || "-"}</b>`);
@@ -93,8 +93,10 @@ function linhaConferida(esperado, contado, onde) {
 /* Iniciais para o círculo do nome: "João Pereira" → "JP" */
 const iniciaisCaixa = (nome) => String(nome || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join("");
 const escAttr = (t) => String(t).replace(/"/g, "&quot;");
-const ICONE_FORMA = { dinheiro: "dinheiro", pix: "pix", credito: "cartao", debito: "cartao", convenio: "conta" };
-const CURTAS = { dinheiro: "Dinheiro", pix: "Pix", credito: "Crédito", debito: "Débito", convenio: "Convênio" };
+/* Etapa 5 · lote 8: os nomes curtos de antes nas 4 formas antigas; as outras pelo nome e pelo ícone do cadastro */
+const CURTAS_ANTIGAS = { dinheiro: "Dinheiro", pix: "Pix", credito: "Crédito", debito: "Débito", convenio: "Convênio" };
+const ICONE_FORMA = new Proxy({}, { get: (_, k) => (typeof k === "string" ? Fomito.iconeForma(k) : undefined) });
+const CURTAS = new Proxy(CURTAS_ANTIGAS, { get: (o, k) => (k in o ? o[k] : typeof k === "string" ? Fomito.nomeForma(k) : undefined) });
 
 /* ---------- Bolsas: motoboys e garçons ----------
    Cada um com o seu dinheiro (troco + o que recebeu) e a sua maquininha, separados da gaveta.
@@ -669,7 +671,7 @@ function blocoVendasRapidas(cx, r) {
       </div>
         <div class="rapidas__resumo">
           <div class="rapidas__total"><span class="pequeno suave">Total</span><strong class="num">${moeda(q.total)}</strong><span class="pequeno fraco">${q.qtd} ${q.qtd === 1 ? "venda" : "vendas"}${q.desfeitas ? ` · ${q.desfeitas} desfeita${q.desfeitas > 1 ? "s" : ""}` : ""}</span></div>
-          ${["dinheiro", "pix", "credito", "debito"].map((f) => `<div class="rapidas__forma ${q.porForma[f] ? "" : "rapidas__forma--zero"}"><span class="pequeno suave">${icone(ICONE_FORMA[f], "ic--sm")} ${CURTAS[f]}</span><strong class="num">${moeda(q.porForma[f])}</strong><span class="pequeno fraco">${f === "dinheiro" ? "na gaveta" : f === "pix" ? "apenas registro" : "na maquininha"}</span></div>`).join("")}
+          ${[...new Set(["dinheiro", "pix", "credito", "debito", ...Object.keys(q.porForma)])].map((f) => `<div class="rapidas__forma ${q.porForma[f] ? "" : "rapidas__forma--zero"}"><span class="pequeno suave">${icone(ICONE_FORMA[f], "ic--sm")} ${CURTAS[f]}</span><strong class="num">${moeda(q.porForma[f])}</strong><span class="pequeno fraco">${f === "dinheiro" ? "na gaveta" : f === "pix" ? "apenas registro" : "na maquininha"}</span></div>`).join("")}
         </div>
         <div class="tabela-rolagem">
           <table class="tabela tabela--rapidas">
@@ -1267,12 +1269,14 @@ async function janelaCorrigir(id) {
   r.caixa = CR.acertar(m.caixa, r.forma, m.por);
   const blocoCaixa = () => (comCaixa ? CR.html(r.forma, m.por, r.caixa) : "");
   const texto = (n) => (n === "" || n == null ? "" : Number(n).toFixed(2).replace(".", ","));
-  const nomes = Fomito.caixa.FORMAS;
+  /* Lote 8: as formas ligadas do canal da venda e a forma atual (corrigir na mesma forma vale mesmo desligada) */
+  const canalCorr = { comanda: "mesa", entrega: "entrega", balcao: "balcao", rapida: "balcao" }[m.tipo] || "balcao";
+  const nomes = Object.fromEntries([...Fomito.formasDoCanal(canalCorr, { antecipado: !!m.antecipado }).map((f) => [f.id, f.nome]), ...(m.forma && m.forma !== "convenio" ? [[m.forma, Fomito.nomeForma(m.forma)]] : [])]);
 
   const blocoForma = () => !venda ? "" : `
     <div class="campo"><span class="rotulo-campo">Forma de pagamento</span>
       <div class="formas-painel">
-        ${Object.entries(nomes).map(([id, nome]) => `<button class="opcao ${r.forma === id ? "ativa" : ""}" data-forma-corr="${id}"><span class="opcao__icone">${icone({ dinheiro: "dinheiro", pix: "pix", credito: "cartao", debito: "cartao" }[id], "ic--sm")}</span><span class="opcao__titulo pequeno">${nome}</span></button>`).join("")}
+        ${Object.entries(nomes).map(([id, nome]) => `<button class="opcao ${r.forma === id ? "ativa" : ""}" data-forma-corr="${id}"><span class="opcao__icone">${icone(Fomito.iconeForma(id), "ic--sm")}</span><span class="opcao__titulo pequeno">${nome}</span></button>`).join("")}
       </div>
     </div>`;
   const blocoTroco = () => {
@@ -1388,11 +1392,11 @@ async function janelaRedividir(numero) {
   const atual = movs[0]?.divisao || movs.length;
   const r = await Fomito.dialogo({
     titulo: `Refazer a divisão · comanda #${numero}`,
-    texto: `Total de <b>${moeda(total)}</b>, dividido hoje por <b>${atual}</b>: ${movs.map((m) => `${Fomito.caixa.FORMAS[m.forma]} ${moeda(m.valor)}`).join(" · ")}. Cada pagamento passa a ter o novo valor da parte; cada pessoa incluída na divisão gera um novo pagamento.`,
+    texto: `Total de <b>${moeda(total)}</b>, dividido hoje por <b>${atual}</b>: ${movs.map((m) => `${Fomito.nomeForma(m.forma)} ${moeda(m.valor)}`).join(" · ")}. Cada pagamento passa a ter o novo valor da parte; cada pessoa incluída na divisão gera um novo pagamento.`,
     campos: [
       { id: "pessoas", rotulo: "Número de pessoas", valor: String(atual + 1), tipo: "moeda", obrigatorio: true, max: 2,
         validar: (v) => (Number(v) >= movs.length ? null : `Informe no mínimo ${movs.length} (já existe${movs.length > 1 ? "m" : ""} ${movs.length} pagamento${movs.length > 1 ? "s" : ""}).`) },
-      { id: "forma", rotulo: "Forma de pagamento das novas pessoas", tipo: "select", valor: "pix", opcoes: Object.entries(Fomito.caixa.FORMAS) },
+      { id: "forma", rotulo: "Forma de pagamento das novas pessoas", tipo: "select", valor: "pix", opcoes: Fomito.formasDoCanal("mesa").map((f) => [f.id, f.nome]) }, // lote 8: as formas da mesa no cadastro
       { id: "motivo", rotulo: "Motivo", obrigatorio: true, placeholder: "Ex.: mais uma pessoa entrou na divisão", max: 200 },
     ],
     confirmar: "Refazer a divisão",

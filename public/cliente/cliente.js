@@ -852,7 +852,7 @@ function blocoPagamento() {
     <div class="bloco">
       <h3 class="bloco__titulo">${icone("dinheiro")} Pagamento <small>${estado.modo === "retirada" ? "na retirada" : "na entrega"}</small></h3>
       <div class="pilha" style="gap:8px" id="formasPagamento">
-        ${Fomito.formasAtivas().map((f) => `
+        ${Fomito.formasDoCanal("online").map((f) => `
           <button class="opcao ${estado.pagamento === f.id ? "ativa" : ""}" data-pag="${f.id}">
             <span class="opcao__icone">${icone(f.icone)}</span>
             <span class="opcao__texto"><span class="opcao__titulo">${f.nome}</span><span class="opcao__sub">${estado.modo === "retirada" ? f.sub.replace(/(na|da) entrega/, "$1 retirada") : f.sub}</span></span>
@@ -1499,7 +1499,7 @@ function abrirDetalhePedido(chave) {
   const p = tipoChave === "p" ? Fomito.pedidos.doNumero(numero) : null;
   const f = tipoChave === "c" ? comandas.fechadas().find((x) => x.numero === numero) : null;
   if (!p && !f) return;
-  const formas = { ...Object.fromEntries(dados.formasPagamento.map((x) => [x.id, x.nome])), convenio: "Convênio" };
+  const formas = Fomito.NOMES_FORMAS; // lote 8: pelo cadastro
   const linhaItem = (qtd, nome, valor, obs, extras = []) => `
     <div class="detalhe-item">
       <div class="entre"><span><b>${qtd}×</b> ${nome}</span><span class="num">${moeda(valor)}</span></div>

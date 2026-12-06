@@ -19,6 +19,28 @@ Fomito.produto = (id) => Fomito.dados.produtos.find((p) => p.id === Number(id))
 /* Formas de pagamento que a loja aceita (o dono liga e desliga nas Configurações) */
 Fomito.formasAtivas = () => Fomito.dados.formasPagamento.filter((f) => f.ativa !== false);
 
+/* ---------- Etapa 5 · lote 8: as formas do cadastro, por canal ----------
+   O servidor manda em Fomito.estado.formas as formas do cadastro (codigo, nome, icone, tipo, grupo, canais, ativa).
+   Cada tela lista as LIGADAS do seu canal: cardápio online = online; entrega e motoboy = entrega; retirada, balcão e
+   Frente de caixa = balcão; garçom e conta da mesa = mesa. "Pago no app" só no pagamento antecipado do painel.
+   Sem a lista (servidor antigo), as formas do cardápio, como antes. Devolve no formato de sempre: { id, nome, icone, sub }. */
+const CANAL_TELA = { online: "online", cardapio: "online", entrega: "entrega", motoboy: "entrega", balcao: "balcao", retirada: "balcao", frente: "balcao", mesa: "mesa", garcom: "mesa", conta: "mesa" };
+const formaDaTela = (f) => ({ id: f.codigo, nome: f.nome, icone: f.icone || "cartao", sub: f.descricao || "", tipo: f.tipo, grupo: f.grupo, ativa: f.ativa !== false });
+Fomito.formasDoCanal = (canal, { antecipado = false } = {}) => {
+  const lista = Fomito.estado.formas;
+  if (!Array.isArray(lista)) return Fomito.formasAtivas();
+  const k = CANAL_TELA[canal] || canal;
+  return lista.filter((f) => f.ativa !== false && f.tipo !== "convenio" && (f.canais || []).includes(k) && (f.tipo !== "app" || antecipado)).map(formaDaTela);
+};
+/** O nome de uma forma pelo código (também as desligadas e as antigas; "convenio" é o Convênio) */
+Fomito.nomeForma = (id) => (id === "convenio" ? "Convênio" : Fomito.formaPag(id)?.nome || id || "-");
+/** Para as telas que liam um mapa fixo { codigo: nome }: o mesmo jeito de ler, agora pelo cadastro */
+Fomito.NOMES_FORMAS = new Proxy({}, { get: (_, k) => (typeof k === "string" ? Fomito.nomeForma(k) : undefined) });
+/** O ícone de uma forma pelo código */
+Fomito.iconeForma = (id) => (id === "convenio" ? "conta" : Fomito.formaPag(id)?.icone || "cartao");
+/** Todas as formas do cadastro (também as desligadas), para os filtros do histórico: [[codigo, nome]] */
+Fomito.formasDoHistorico = () => (Array.isArray(Fomito.estado.formas) ? Fomito.estado.formas.filter((f) => f.tipo !== "convenio").map((f) => [f.codigo, f.nome]) : (Fomito.dados.formasPagamento || []).map((f) => [f.id, f.nome]));
+
 /** Grava o cardápio inteiro no servidor (produtos, categorias, adicionais, vitrine e loja).
     Com { versao } (a ordem dos produtos no painel), o servidor recusa (409) se o cardápio mudou desde essa versão;
     sem ela, grava como sempre.
@@ -112,4 +134,8 @@ Fomito.textoTamanhos = (prod) => Fomito.tamanhosDo(prod).map((t) => Fomito.nomeT
 
 /* Forma de pagamento pelo id. "convenio" não fica na lista da loja: só aparece para cliente conveniado. */
 Fomito.FORMA_CONVENIO = { id: "convenio", nome: "Convênio", icone: "conta", sub: "O valor é lançado na sua conta do convênio e pago no fechamento" };
-Fomito.formaPag = (id) => (id === "convenio" ? Fomito.FORMA_CONVENIO : (Fomito.dados.formasPagamento || []).find((f) => f.id === id));
+Fomito.formaPag = (id) => {
+  if (id === "convenio") return Fomito.FORMA_CONVENIO;
+  const doCadastro = (Fomito.estado.formas || []).find((f) => f.codigo === id); // lote 8: o cadastro (também formas novas)
+  return doCadastro ? formaDaTela(doCadastro) : (Fomito.dados.formasPagamento || []).find((f) => f.id === id);
+};

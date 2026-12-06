@@ -1,6 +1,6 @@
 // Etapa 5 · lote 2: o servidor pelo cadastro das formas de pagamento.
 //   • conferirPagamento: a forma vem do cadastro e o canal é conferido (400 fora do canal); "Pago no app" só no antecipado;
-//     as 4 formas de antes continuam aceitas mesmo desligadas; as outras, só ligadas.
+//     desde o lote 8, só as ligadas (até o lote 7, as 4 antigas eram aceitas mesmo desligadas).
 //   • grupo e tipo pelo cadastro: saldo por forma (SQL_GRUPO), totais da sessão por tipo (vales só como informação).
 //   • caixa: a lista e o caixa padrão da forma (caixasParaReceber, destinoDoPagamento e compartilhado/js/caixas-receber.js).
 //   • criar pedido, mesa e Frente de caixa pelo canal; "outros" do fechamento; relatório e lançamento manual com as formas novas.
@@ -44,13 +44,15 @@ test('etapa 5 · lote 2: servidor pelo cadastro das formas', { skip: pular }, as
   await t.test('conferirPagamento: a forma do cadastro e o canal', async () => {
     await vaiFalhar(() => regras.conferirPagamento({ forma: 'f90', valor: 10 }, { canal: 'mesa' }), 400, /^Crédito Stone não é aceito na mesa\. Escolha outra forma de pagamento\.$/);
     assert.deepEqual(await regras.conferirPagamento({ forma: 'f90', valor: 10 }, { canal: 'frente' }), { forma: 'f90', valor: 10 });
-    await vaiFalhar(() => regras.conferirPagamento({ forma: 'vale', valor: 10 }), 400, /^Forma de pagamento inválida\.$/); // desligada
+    await vaiFalhar(() => regras.conferirPagamento({ forma: 'vale', valor: 10 }), 400, /^Vale-refeição está desligada\. Atualize a página/); // desligada (lote 8)
     await vaiFalhar(() => regras.conferirPagamento({ forma: 'convenio', valor: 10 }), 400, /inválida/);
     await vaiFalhar(() => regras.conferirPagamento({ forma: 'cheque', valor: 10 }), 400, /inválida/);
-    /* As de antes continuam aceitas mesmo desligadas (como sempre foram no garçom e no motoboy) */
+    /* Lote 8: as de antes também só ligadas (tela antiga em cache recebe o aviso para atualizar; nada é gravado) */
     await db.query("UPDATE formas_pagamento SET ativa = false WHERE codigo = 'credito'");
     formas.invalidar();
-    assert.equal((await regras.conferirPagamento({ forma: 'credito', valor: 10 }, { canal: 'entrega' })).forma, 'credito');
+    await vaiFalhar(() => regras.conferirPagamento({ forma: 'credito', valor: 10 }, { canal: 'entrega' }), 400, /está desligada\. Atualize a página/);
+    /* A correção na mesma forma de uma venda que já entrou continua valendo */
+    assert.equal((await regras.conferirPagamento({ forma: 'credito', valor: 10 }, { relancamento: true })).forma, 'credito');
     await db.query("UPDATE formas_pagamento SET ativa = true WHERE codigo = 'credito'");
     /* "Pago no app" ligado: só no pagamento antecipado */
     await db.query("UPDATE formas_pagamento SET ativa = true WHERE codigo = 'app'");

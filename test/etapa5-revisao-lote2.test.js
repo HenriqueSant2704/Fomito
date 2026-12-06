@@ -197,7 +197,7 @@ test('etapa 5 · lote 3b: cenários da revisão do lote 2', { skip: pular }, asy
     assert.equal((await pagamentosAbertos(db)).find((x) => x.id === m.id).valor, 27);
     /* Trocar para a forma desligada continua recusado */
     const n = await s.vendaRapida({ descricao: 'Refri', forma: 'pix', valor: 5 }, 'Ana');
-    await vaiFalhar(() => s.corrigirMovimento(n.id, { forma: 'vale' }, { motivo: 'x' }, 'Ana', 'atendente'), 400, /inválida/);
+    await vaiFalhar(() => s.corrigirMovimento(n.id, { forma: 'vale' }, { motivo: 'x' }, 'Ana', 'atendente'), 400, /está desligada/);
     await definirTaxa('vale', 0);
   });
 
