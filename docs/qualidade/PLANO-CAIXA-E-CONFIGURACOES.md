@@ -307,3 +307,11 @@ Roteiro: `ROTEIRO-CAIXA-ZERADO.md`. Respostas do dono:
 | Backup do período de teste (caixa zerado) | **Guardar 30 dias e depois apagar** (dados pessoais) |
 | Perfis prontos (Etapa 4) | **Sim: Gerente e Caixa**, além do Atendente. Gerente: quase tudo, menos Equipe e Configurações, desconto até 10%. Caixa: Frente de caixa, Pedidos, Comandas e Caixas, sem ver saldos (fecha às cegas), sem desconto. O dono ajusta ou apaga |
 | Ensaio local do caixa zerado | Passou no `fomito_ensaio` (1 correção de SQL no roteiro). **O banco `fomito_ensaio` fica até a publicação** (para repetir o ensaio com a versão final); apagar depois, porque tem dados pessoais da cópia |
+
+## 23. Respostas do dono (07/12/2026, permissões)
+
+| Tema | Decisão |
+|---|---|
+| Perfil pronto "Caixa" | Frente de caixa, Pedidos, Comandas e Caixas **+ abrir e fechar caixa, registrar entrada/saída/repasse, ver Movimentações e cancelar pedido**; sem ver saldos (fecha às cegas); sem desconto |
+| Movimentações para quem não vê saldos | **Sem totais**: só os lançamentos do dia, sem rodapé de totais e sem o resumo em R$ do turno |
+| Fechamento às cegas | **Pode recontar até 3 vezes**; todas as tentativas ficam registradas |
