@@ -52,12 +52,32 @@ function limitador(max, janelaMs, mensagem = 'Limite de tentativas atingido. Agu
   };
 }
 
-/* B5 · celulares nos logs: só os 4 últimos números. Pega 10 ou 11 números seguidos (com ou sem espaço, traço, parênteses)
-   e 12 ou 13 começando com 55. Outros números (pedido #1234, valores, horas) ficam como estão. */
+/**
+ * Contagem por janela fixa que só soma o que deu certo (M4, correções da revisão): reservar() conta antes de enviar e
+ * devolve uma função que desfaz a reserva se o envio falhar. Duas chamadas ao mesmo tempo não passam do limite.
+ */
+function contador(max, janelaMs) {
+  const contagem = new Map();
+  setInterval(() => contagem.clear(), janelaMs).unref();
+  return {
+    cheio: (chave) => (contagem.get(chave) || 0) >= max,
+    somar: (chave, d = 1) => { const n = (contagem.get(chave) || 0) + d; if (n > 0) contagem.set(chave, n); else contagem.delete(chave); },
+    total: (chave) => contagem.get(chave) || 0,
+  };
+}
+
+/* B5 · celulares nos logs: só os 4 últimos números. Só CELULAR brasileiro com DDD (correções da revisão: antes qualquer
+   número de 10 ou 11 dígitos era mascarado):
+     • DDD válido (lista da Anatel), depois o 9 e mais 8 números (11 dígitos);
+     • com ou sem o 55 do Brasil, espaço, ponto, traço e parênteses.
+   Número de pedido, valor, hora, data em segundos ou milissegundos, CNPJ e chave de nota ficam como estão.
+   Telefone fixo (10 dígitos) não é mascarado: não dá para separá-lo de um número qualquer de 10 dígitos (ex.: data em segundos). */
+const DDDS = new Set('11 12 13 14 15 16 17 18 19 21 22 24 27 28 31 32 33 34 35 37 38 41 42 43 44 45 46 47 48 49 51 53 54 55 61 62 63 64 65 66 67 68 69 71 73 74 75 77 79 81 82 83 84 85 86 87 88 89 91 92 93 94 95 96 97 98 99'.split(' '));
 const CELULAR = /(?<![\d])(?:\+?55[\s.-]?)?(?:\(\d{2}\)|\d{2})[\s.-]?\d{4,5}[\s.-]?\d{4}(?![\d])/g;
+const ehCelular = (d) => d.length === 11 && DDDS.has(d.slice(0, 2)) && d[2] === '9';
 const mascararCelulares = (texto) => String(texto ?? '').replace(CELULAR, (m) => {
   const d = m.replace(/\D/g, '');
-  const ok = d.length === 10 || d.length === 11 || ((d.length === 12 || d.length === 13) && d.startsWith('55'));
+  const ok = ehCelular(d) || (d.length === 13 && d.startsWith('55') && ehCelular(d.slice(2)));
   return ok ? `***${d.slice(-4)}` : m;
 });
 
@@ -70,4 +90,4 @@ function separarNumero(rua) {
   return m && m[1].trim() ? { rua: m[1].trim().replace(/,$/, ''), numero: m[2] } : { rua: String(rua || '').trim(), numero: '' };
 }
 
-module.exports = { erro, falhar, arred, numero, soDigitos, formatarTelefone, texto, inicioDoDia, dispositivoDe, limitador, mascararCelulares, separarNumero };
+module.exports = { erro, falhar, arred, numero, soDigitos, formatarTelefone, texto, inicioDoDia, dispositivoDe, limitador, contador, mascararCelulares, separarNumero };

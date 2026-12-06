@@ -72,10 +72,12 @@ app.use(express.static(PUBLIC, {
 
 // Erros: mensagens claras para quem usa, detalhes técnicos só no terminal
 app.use((err, req, res, next) => {
+  /* Corpo acima do limite (M6): vem do express.json com status 413, então precisa vir antes do ramo "< 500", que mostrava
+     o texto técnico em inglês (correções da revisão) */
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: seguranca.GRANDE_DEMAIS });
   if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message, ...(err.codigo ? { codigo: err.codigo } : {}) });
   if (err.status === 502) return res.status(502).json({ error: `WhatsApp: ${err.message}` });
   if (err.status === 503) return res.status(503).json({ error: err.message }); // fora do ar por um instante (banco, WhatsApp): a mensagem já explica
-  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Arquivo muito grande.' });
   console.error(semCelulares(err)); // B5: o erro do banco pode trazer o celular (ex.: "Key (telefone)=(...)")
   res.status(500).json({ error: 'Não foi possível concluir a operação. Tente novamente.' });
 });

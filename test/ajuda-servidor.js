@@ -16,9 +16,10 @@ async function subir(db) {
   app.use(cookieParser());
   app.use('/api', avisos.aoTerminar(() => { contagem.limpezas++; }));
   app.use('/api', lerSessao(db), lerSessaoCliente(db), require('../src/rotas'));
-  app.use((err, req, res, next) => {
+  app.use((err, req, res, next) => { // a mesma ordem do src/server.js: o 413 do corpo antes do "< 500"
+    if (err.type === 'entity.too.large') return res.status(413).json({ error: seguranca.GRANDE_DEMAIS });
     if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message });
-    if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Arquivo muito grande.' });
+    if (err.status === 503) return res.status(503).json({ error: err.message }); // como o server.js
     res.status(500).json({ error: err.message });
   });
   const sv = await new Promise((ok) => { const s = app.listen(0, () => ok(s)); });

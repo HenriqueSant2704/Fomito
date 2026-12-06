@@ -427,4 +427,6 @@ async function estado(req, res) {
 }
 
 const limparCacheClientes = () => { cacheClientes.em = 0; };
-module.exports = { limparCacheClientes, estado };
+/** Quando a lista de clientes do painel foi refeita pela última vez (0: ainda não, ou já marcada para refazer) */
+const recargaClientesEm = () => cacheClientes.em;
+module.exports = { limparCacheClientes, recargaClientesEm, estado };

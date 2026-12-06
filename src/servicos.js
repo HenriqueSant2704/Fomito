@@ -5,7 +5,7 @@ const bcrypt = require('bcryptjs');
 const db = require('./db');
 const loja = require('./loja');
 const whatsapp = require('./whatsapp');
-const { erro, falhar, arred, numero, texto, soDigitos, formatarTelefone, separarNumero, limitador, mascararCelulares } = require('./util');
+const { erro, falhar, arred, numero, texto, soDigitos, formatarTelefone, separarNumero, contador, mascararCelulares } = require('./util');
 const { montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, SO_ADMIN_AJUSTA, MAX_A_MAIS,
   opcoesEscolha, vaiParaCozinha, formasDaFrente, servicoDaMesa, valorDoServico, podeAjustar, conferirTeto, limiteDe } = require('./regras');
 const turno = require('./turno');
@@ -2504,28 +2504,47 @@ async function entrarCliente({ telefone, nome, senha }, { ip } = {}) {
 
 /* Código de 6 números no WhatsApp do próprio cliente: criar a senha (1º acesso), esqueci a senha e trocar a senha */
 const codigosSenha = new Map(); // celular → { codigo, ate, erros, enviadoEm }
-/* M4 (segurança antes da publicação): WhatsApp em massa. Além do limite por celular (rotas.js), cada código ENVIADO conta
-   por IP (5 por hora) e na loja toda (60 por hora), somando os dois tipos de código (senha e troca de celular). Conta só
-   quando vai mesmo enviar: pedido para celular sem cadastro ou repetido em 45 s não gasta o limite da loja.
-   O limite por IP vem antes: um IP sozinho gasta no máximo 5 dos 60. */
+/* M4 (segurança antes da publicação, com as correções da revisão): WhatsApp em massa. Além do limite por celular
+   (rotas.js), cada código conta, por hora, SOMANDO os dois tipos (senha e troca de celular):
+     • 5 por aparelho (X-Dispositivo; sem ele, 5 pelo IP)
+     • 30 por IP: cabe o Wi-Fi da loja, onde todos saem pelo mesmo IP (com 5 por IP, o 6º cliente da loja ficava sem código)
+     • 60 na loja toda. RISCO ACEITO, DECISÃO DO DONO: quem tiver 2 redes e celulares cadastrados pode gastar os 60 da hora,
+       e nesse tempo ninguém recebe código (o cliente vê a mensagem abaixo e tenta depois).
+   Só conta o código que o WhatsApp enviou: celular sem cadastro, repetido em 45 s ou envio que falhou não gastam nada.
+   A vaga é reservada antes do envio e devolvida se ele falhar: chamadas ao mesmo tempo não passam do limite. */
 const MUITOS_CODIGOS = 'Muitos pedidos de código agora. Tente novamente em alguns minutos.';
-const codigosPorIp = limitador(5, 60 * 60 * 1000, MUITOS_CODIGOS);
-const codigosNaLoja = limitador(60, 60 * 60 * 1000, MUITOS_CODIGOS);
-function contarCodigo(ip) {
-  codigosPorIp(String(ip || '-'));
-  codigosNaLoja('loja');
+const HORA = 60 * 60 * 1000;
+const LIMITES_CODIGO = { aparelho: 5, ip: 30, loja: 60 };
+const codigosPorAparelho = contador(LIMITES_CODIGO.aparelho, HORA);
+const codigosPorIp = contador(LIMITES_CODIGO.ip, HORA);
+const codigosNaLoja = contador(LIMITES_CODIGO.loja, HORA);
+/** Reserva a vaga do código (429 se não houver) e devolve a função que a devolve, para o envio que falhou */
+function reservarCodigo({ ip, aparelho } = {}) {
+  const vagas = [[codigosPorAparelho, aparelho ? `aparelho|${aparelho}` : `ip|${ip || '-'}`], [codigosPorIp, String(ip || '-')], [codigosNaLoja, 'loja']];
+  if (vagas.some(([c, k]) => c.cheio(k))) falhar(429, MUITOS_CODIGOS);
+  vagas.forEach(([c, k]) => c.somar(k));
+  return () => vagas.forEach(([c, k]) => c.somar(k, -1));
 }
-async function pedirCodigoSenha(telefone, { ip } = {}) {
+/** Envia o código: a vaga só fica gasta se o WhatsApp aceitou */
+async function enviarCodigo(origem, numero, texto, mensagemFora) {
+  const devolver = reservarCodigo(origem);
+  try {
+    await whatsapp.enviarTexto(numero, texto);
+  } catch (err) {
+    devolver();
+    falhar(err.status === 400 ? 400 : 503, err.status === 400 ? err.message : mensagemFora);
+  }
+}
+async function pedirCodigoSenha(telefone, origem = {}) {
   const tel = telDoCliente(telefone);
   const { rows } = await db.query('SELECT 1 FROM clientes WHERE telefone = $1', [tel]);
   if (!rows[0]) falhar(404, 'Este celular não tem cadastro. Faça o cadastro com nome e senha.');
   const atual = codigosSenha.get(tel);
   if (atual && atual.enviadoEm > Date.now() - 45000) falhar(429, 'Aguarde alguns segundos para solicitar outro código.');
-  contarCodigo(ip);
   const codigo = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
   const { config } = loja.obter();
-  await whatsapp.enviarTexto(tel, `${config.marca.nome}: seu código para criar a senha é *${codigo}*. Não compartilhe com ninguém. Se não foi você, ignore esta mensagem.`)
-    .catch((err) => falhar(err.status === 400 ? 400 : 503, err.status === 400 ? err.message : 'Não foi possível enviar o código agora (WhatsApp da loja fora do ar). Tente mais tarde ou entre em contato com a loja.'));
+  await enviarCodigo(origem, tel, `${config.marca.nome}: seu código para criar a senha é *${codigo}*. Não compartilhe com ninguém. Se não foi você, ignore esta mensagem.`,
+    'Não foi possível enviar o código agora (WhatsApp da loja fora do ar). Tente mais tarde ou entre em contato com a loja.');
   codigosSenha.set(tel, { codigo, ate: Date.now() + 10 * 60 * 1000, erros: 0, enviadoEm: Date.now() });
   return { enviadoPara: formatarTelefone(tel) };
 }
@@ -2556,7 +2575,7 @@ async function trocarNomeCliente(tel, nome) {
 /* Trocar o celular (WhatsApp) da conta: manda um código de 6 números para o NÚMERO NOVO e só troca
    depois que a pessoa digita o código. Os códigos ficam na memória por 10 minutos. */
 const codigosTroca = new Map(); // celular atual → { novo, codigo, ate, erros }
-async function pedirCodigoTroca(tel, novoTelefone, { ip } = {}) {
+async function pedirCodigoTroca(tel, novoTelefone, origem = {}) {
   const novo = soDigitos(novoTelefone);
   if (novo.length < 10 || novo.length > 11) falhar(400, 'Digite o celular novo com DDD.');
   if (novo === tel) falhar(400, 'Esse já é o seu celular.');
@@ -2564,11 +2583,11 @@ async function pedirCodigoTroca(tel, novoTelefone, { ip } = {}) {
   if (rows[0]) falhar(409, 'Esse celular já tem outro cadastro na loja. Use outro número ou entre em contato com a loja.');
   const atual = codigosTroca.get(tel);
   if (atual && atual.novo === novo && atual.enviadoEm > Date.now() - 45000) falhar(429, 'Aguarde alguns segundos para solicitar outro código.');
-  contarCodigo(ip); // M4: o mesmo limite do código de senha (por IP e na loja toda)
   const codigo = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
   const { config } = loja.obter();
-  await whatsapp.enviarTexto(novo, `${config.marca.nome}: seu código para confirmar este WhatsApp é *${codigo}*. Se não foi você, ignore esta mensagem.`)
-    .catch((err) => falhar(err.status === 400 ? 400 : 503, err.status === 400 ? err.message : 'Não foi possível enviar o código agora (WhatsApp da loja fora do ar). Tente mais tarde.'));
+  /* M4: o mesmo limite do código de senha (por aparelho, por IP e na loja toda) */
+  await enviarCodigo(origem, novo, `${config.marca.nome}: seu código para confirmar este WhatsApp é *${codigo}*. Se não foi você, ignore esta mensagem.`,
+    'Não foi possível enviar o código agora (WhatsApp da loja fora do ar). Tente mais tarde.');
   codigosTroca.set(tel, { novo, codigo, ate: Date.now() + 10 * 60 * 1000, erros: 0, enviadoEm: Date.now() });
   return { enviadoPara: formatarTelefone(novo) };
 }

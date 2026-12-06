@@ -14,8 +14,10 @@ const ouvintes = new Set();
    A tela conta o tempo desde o último sinal e recria a conexão se ela ficar muda por mais de 45 s
    (conexão morta que não fechou, comum no celular trocando de rede). Os testes trocam o intervalo.
    A2: juntar (60 ms) junta avisos seguidos; intervaloMinimo (250 ms) é o espaço mínimo entre dois "mudou" para cada tela.
-   porIp: conexões abertas por endereço (sem sessão da equipe); porIpEquipe: com a sessão da equipe. */
-const opcoes = { intervaloOi: 20000, juntar: 60, intervaloMinimo: 250, porIp: 20, porIpEquipe: 40 };
+   porIp: conexões abertas por endereço (sem sessão da equipe); porIpEquipe: com a sessão da equipe.
+   Correções da revisão: 60 sem sessão, para caber um salão cheio no Wi-Fi da loja (todos com o mesmo IP). Passou disso,
+   o celular seguinte fica sem o aviso na hora e a tela dele busca o estado de 3 em 3 segundos (funciona, só pesa mais). */
+const opcoes = { intervaloOi: 20000, juntar: 60, intervaloMinimo: 250, porIp: 60, porIpEquipe: 40 };
 function configurar(novas) { Object.assign(opcoes, novas); }
 
 /* Conexões abertas por IP, separadas: a equipe não perde o tempo real porque os clientes no Wi-Fi da loja lotaram as vagas */

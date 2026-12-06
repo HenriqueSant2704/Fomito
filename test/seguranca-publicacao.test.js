@@ -21,10 +21,10 @@ const conexao = (ip = '10.0.0.1') => {
 const contarMudou = (escritos) => escritos.filter((s) => s.startsWith('event: mudou')).length;
 
 /* ---------- A2 · sem banco ---------- */
-test('A2 · /api/eventos: 20 conexões por IP sem sessão da equipe; a equipe tem vagas próprias; fechar libera a vaga', () => {
+test('A2 · /api/eventos: 60 conexões por IP sem sessão da equipe (um salão cheio); a equipe tem vagas próprias; fechar libera a vaga', () => {
   const avisos = require('../src/avisos');
   const abertas = [];
-  for (let i = 0; i < 20; i++) { const c = conexao('10.9.9.9'); assert.equal(avisos.assinar(c.req, c.res), true, `conexão ${i + 1}`); abertas.push(c); }
+  for (let i = 0; i < 60; i++) { const c = conexao('10.9.9.9'); assert.equal(avisos.assinar(c.req, c.res), true, `conexão ${i + 1}`); abertas.push(c); }
   const recusada = conexao('10.9.9.9');
   assert.equal(avisos.assinar(recusada.req, recusada.res), false);
   assert.equal(recusada.res.codigo, 429);
@@ -140,6 +140,18 @@ test('A2 · chamadas de verdade: quem avisa e quem não avisa', { skip: pular },
     const nome = await medir('PUT', '/api/cliente/nome', { corpo: { nome: 'Cliente A2 Novo' }, cookie: cookieDe(denovo.setCookie) });
     assert.equal(nome.status, 200);
     assert.deepEqual([nome.mudou, nome.limpezas], [1, 1]);
+    /* Correções da revisão: o painel acabou de refazer a lista (menos de 1 s): trocar o nome avisa, mas não refaz de novo */
+    const adm = await sv.chamar('POST', '/api/login', { corpo: { usuario: 'seg_a2_admin', senha: 'senha-a2-123' } });
+    await sv.chamar('GET', '/api/estado', { cookie: cookieDe(adm.setCookie) }); // a lista de clientes é refeita aqui
+    const logo = await medir('PUT', '/api/cliente/nome', { corpo: { nome: 'Cliente A2 Outro' }, cookie: cookieDe(denovo.setCookie) });
+    assert.equal(logo.status, 200);
+    assert.deepEqual([logo.mudou, logo.limpezas], [1, 0]);
+    await esperar(1100);
+    const depois = await medir('PUT', '/api/cliente/nome', { corpo: { nome: 'Cliente A2 Depois' }, cookie: cookieDe(denovo.setCookie) });
+    assert.deepEqual([depois.mudou, depois.limpezas], [1, 1], 'passou 1 segundo: refaz');
+    /* E o mesmo limite das outras rotas do cliente (40 por aparelho em 1 hora) */
+    const rotas = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'rotas.js'), 'utf8');
+    assert.match(rotas, /r\.put\('\/cliente\/nome', publica, grava\(async \(req, res\) => \{\s+limiteClientes\(req\);/);
   });
 });
 
@@ -228,7 +240,32 @@ test('M5 e M6 · chamadas de verdade', { skip: pular }, async (t) => {
     }
     const treze = await sv.chamar('PUT', '/api/cardapio', { corpo: { lixo: 'a'.repeat(13 * 1024 * 1024) } });
     assert.equal(treze.status, 413, 'acima de 12 MB, nem as rotas de arquivo');
+    /* Correções da revisão: a resposta do 413 é a mensagem do sistema, não o texto técnico do express.json */
+    assert.equal(treze.json.error, 'O envio passou do tamanho permitido. Tente com menos itens ou uma imagem menor.');
+    assert.equal(publica.json.error, 'O envio passou do tamanho permitido. Tente com menos itens ou uma imagem menor.');
+    /* A compra do estoque (todos os itens da nota) aceita até 1 MB */
+    const meioMb = await sv.chamar('POST', '/api/estoque/compras', { corpo: { lixo: 'a'.repeat(500 * 1024) }, cookie });
+    assert.notEqual(meioMb.status, 413, `500 kb na compra: ${meioMb.status}`);
+    assert.equal((await sv.chamar('POST', '/api/estoque/compras', { corpo: { lixo: 'a'.repeat(1100 * 1024) }, cookie })).status, 413);
   });
+});
+
+test('M6 · server.js: o 413 do corpo vem antes do ramo "< 500" (senão o express.json responde em inglês)', () => {
+  const server = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'server.js'), 'utf8');
+  const erros = server.slice(server.indexOf('app.use((err, req, res, next) => {'));
+  const i413 = erros.indexOf("if (err.type === 'entity.too.large') return res.status(413).json({ error: seguranca.GRANDE_DEMAIS });");
+  assert.ok(i413 > 0, 'o 413 usa a mensagem do sistema');
+  assert.ok(i413 < erros.indexOf('if (err.status && err.status < 500)'), 'antes do "< 500"');
+});
+
+test('M5 · Origin e Host com a porta padrão são o mesmo site', () => {
+  const { origemConfere } = require('../src/seguranca');
+  const req = (origin, host) => ({ get: (h) => ({ origin, host }[h.toLowerCase()]) });
+  assert.equal(origemConfere(req('https://loja.exemplo.com', 'loja.exemplo.com:443')), true);
+  assert.equal(origemConfere(req('http://loja.exemplo.com:80', 'loja.exemplo.com')), true);
+  assert.equal(origemConfere(req('https://loja.exemplo.com:443', 'loja.exemplo.com')), true);
+  assert.equal(origemConfere(req('https://loja.exemplo.com:8443', 'loja.exemplo.com')), false, 'outra porta é outro site');
+  assert.equal(origemConfere(req('https://golpe.exemplo.com', 'loja.exemplo.com')), false);
 });
 
 test('M5 · as telas mandam toda escrita como JSON pelo api.js (sem sendBeacon, sem formulário enviado ao servidor)', () => {
@@ -296,6 +333,61 @@ test('M2 · trava por usuário: 5 erros → 1 min, 10 → 5 min, 20 → 15 min; 
   assert.equal(trava.erros('ana'), 1, '1 hora sem erro: a contagem recomeça');
 });
 
+test('M2 · correções da revisão: o cenário do trava.cjs não deixa mais o administrador de fora', () => {
+  const { criarTravaPorUsuario } = require('../src/seguranca');
+  let t = 0;
+  const trava = criarTravaPorUsuario({ agora: () => t });
+  const ATACANTE = '203.0.113.66';
+  const tenta = (certa, ip, conhecido = false) => {
+    try { trava.conferir('admin', { ip, conhecido }); } catch (e) { return `travado: ${e.message}`; }
+    if (certa) { trava.acertou('admin'); return 'entrou'; }
+    trava.errou('admin', ip);
+    return 'errou';
+  };
+  /* O atacante: 20 erros rápidos (esperando cada trava acabar) */
+  for (let i = 0; i < 20; i++) { let r = tenta(false, ATACANTE); while (r.startsWith('travado')) { t += 1000; r = tenta(false, ATACANTE); } }
+  assert.equal(trava.erros('admin'), 20);
+  /* Logo depois dos 20 erros a conta está travada por 15 minutos: só para quem errou */
+  assert.match(tenta(true, ATACANTE), /travado: .*Aguarde 15 minutos/);
+  assert.ok(trava.ate('admin') - t <= 15 * 60000, 'a espera nunca passa de 15 minutos do último erro');
+  /* ...mas o administrador de outro IP, ou do aparelho conhecido no mesmo IP do atacante, passa pela trava */
+  trava.conferir('admin', { ip: '192.0.2.10' });
+  trava.conferir('admin', { ip: ATACANTE, conhecido: true });
+  /* E o administrador entra de verdade nas 24 janelas: de outro IP e do aparelho conhecido no mesmo IP do atacante */
+  for (const [ip, conhecido] of [['192.0.2.10', false], [ATACANTE, true]]) {
+    let entrou = 0;
+    for (let h = 0; h < 24; h++) {
+      t += 15 * 60000 + 1;
+      tenta(false, ATACANTE);
+      assert.ok(trava.ate('admin') - t <= 15 * 60000, 'a espera nunca passa de 15 minutos do último erro');
+      t += 7 * 60000;
+      if (tenta(true, ip, conhecido) === 'entrou') entrou++;
+      t -= 7 * 60000;
+    }
+    assert.equal(entrou, 24, `${ip}${conhecido ? ' (aparelho conhecido)' : ''}: entrou 24 de 24`);
+  }
+});
+
+test('M2 · a série zera 1 hora depois do primeiro erro, mesmo com erros espaçados; com a conta travada, cada IP novo tem 1 tentativa', () => {
+  const { criarTravaPorUsuario } = require('../src/seguranca');
+  let t = 0;
+  const trava = criarTravaPorUsuario({ agora: () => t });
+  for (let i = 0; i < 5; i++) trava.errou('bia', '198.51.100.1');
+  assert.throws(() => trava.conferir('bia', { ip: '198.51.100.1' }), /Aguarde 1 minuto/);
+  /* IP rodando: o primeiro erro de cada IP novo é aceito; depois, aquele IP também fica travado */
+  trava.conferir('bia', { ip: '198.51.100.2' });
+  trava.errou('bia', '198.51.100.2');
+  assert.throws(() => trava.conferir('bia', { ip: '198.51.100.2' }), /Limite de tentativas/);
+  /* Erros espaçados (1 a cada 10 minutos): a série não passa de 1 hora */
+  for (let i = 0; i < 6; i++) { t += 10 * 60000; trava.errou('bia', '198.51.100.1'); }
+  assert.ok(trava.erros('bia') >= 7);
+  t += 15 * 60000 + 1; // a espera em curso terminou e já passou 1 hora do primeiro erro
+  assert.equal(trava.erros('bia'), 0, 'a série acabou');
+  trava.errou('bia', '198.51.100.1');
+  assert.equal(trava.erros('bia'), 1);
+  trava.conferir('bia', { ip: '198.51.100.1' }); // 1 erro na série nova: sem espera
+});
+
 test('M2 e B6 · chamadas de verdade', { skip: pular }, async (t) => {
   const db = await zerar();
   await require('../src/loja').carregar();
@@ -312,13 +404,47 @@ test('M2 e B6 · chamadas de verdade', { skip: pular }, async (t) => {
     await db.query('DELETE FROM usuarios WHERE usuario = $1', [USUARIO]);
     await db.query('DELETE FROM clientes WHERE telefone = $1', [TEL]);
   });
-  const entrar = (usuario, senha, ip) => sv.chamar('POST', '/api/login', { corpo: { usuario, senha }, headers: { 'X-Forwarded-For': ip } });
+  const entrar = (usuario, senha, ip, cookie) => sv.chamar('POST', '/api/login', { corpo: { usuario, senha }, headers: { 'X-Forwarded-For': ip }, cookie });
+  let aparelho = '';
 
-  await t.test('5 senhas erradas, cada uma de um IP: o 6º login trava, mesmo com a senha certa e de outro IP', async () => {
-    for (let i = 1; i <= 5; i++) assert.equal((await entrar(USUARIO, `errada${i}`, `198.51.100.${i}`)).status, 401);
-    const certo = await entrar(USUARIO, 'senha-m2-123', '198.51.100.99');
-    assert.equal(certo.status, 429);
-    assert.match(certo.json.error, /^Limite de tentativas atingido para este usuário\. Aguarde 1 minuto/);
+  await t.test('aparelho conhecido: entrar com sucesso deixa o cookie assinado, sem o nome nem o login', async () => {
+    const r = await entrar(USUARIO, 'senha-m2-123', '198.51.100.40');
+    assert.equal(r.status, 200);
+    aparelho = cookieDe(r.setCookie).split('; ').find((c) => c.startsWith('fomito_aparelho='));
+    assert.ok(aparelho, 'cookie do aparelho');
+    const cabecalho = r.setCookie.split(/,(?=\s*fomito_)/).find((c) => c.trim().startsWith('fomito_aparelho='));
+    assert.match(cabecalho, /Path=\/api\/login/i, 'só vai para o login');
+    assert.match(cabecalho, /HttpOnly/i);
+    assert.match(cabecalho, /SameSite=Lax/i);
+    const dados = JSON.stringify(require('jsonwebtoken').decode(aparelho.split('=')[1]));
+    assert.ok(!dados.includes(USUARIO) && !dados.includes('Seg M2'), 'só a marca (HMAC), sem o login nem o nome');
+  });
+
+  await t.test('5 senhas erradas de um IP: aquele IP trava; o administrador entra de outro IP e do aparelho conhecido no mesmo IP', async () => {
+    for (let i = 1; i <= 5; i++) assert.equal((await entrar(USUARIO, `errada${i}`, '198.51.100.1')).status, 401);
+    const travado = await entrar(USUARIO, 'senha-m2-123', '198.51.100.1');
+    assert.equal(travado.status, 429, 'o IP que errou fica travado, mesmo com a senha certa');
+    assert.match(travado.json.error, /^Limite de tentativas atingido para este usuário\. Aguarde 1 minuto/);
+    /* O aparelho conhecido, no IP do atacante, passa */
+    assert.equal((await entrar(USUARIO, 'senha-m2-123', '198.51.100.1', aparelho)).status, 200);
+    /* De novo travado (a série recomeça com o acerto): 5 erros do atacante e o administrador entra de outro IP */
+    for (let i = 1; i <= 5; i++) await entrar(USUARIO, `errada${i}`, '198.51.100.1');
+    assert.equal((await entrar(USUARIO, 'senha-m2-123', '198.51.100.1')).status, 429);
+    assert.equal((await entrar(USUARIO, 'senha-m2-123', '198.51.100.99')).status, 200, 'outro IP sem erro entra');
+    /* Com a conta travada, cada IP novo do atacante tem 1 tentativa e depois fica travado */
+    for (let i = 1; i <= 5; i++) await entrar(USUARIO, `errada${i}`, '198.51.100.2');
+    assert.equal((await entrar(USUARIO, 'chute', '198.51.100.3')).status, 401, 'IP novo: tenta uma vez');
+    assert.equal((await entrar(USUARIO, 'senha-m2-123', '198.51.100.3')).status, 429, 'e fica travado');
+  });
+
+  await t.test('limite só pelo IP: 60 logins em 10 minutos, trocando o usuário a cada vez', async () => {
+    let barrado = null;
+    for (let i = 1; i <= 61 && !barrado; i++) {
+      const r = await entrar(`seg_m2_rodando_${i}`, 'x', '198.51.100.77');
+      if (r.status === 429) barrado = i;
+    }
+    assert.equal(barrado, 61, 'o 61º login do mesmo IP é barrado');
+    assert.equal((await entrar(USUARIO, 'senha-m2-123', '198.51.100.78')).status, 200, 'outro IP segue');
   });
 
   await t.test('usuário que não existe: a mesma resposta, passa pelo bcrypt (hash falso de custo 10) e trava igual', async () => {
@@ -333,8 +459,8 @@ test('M2 e B6 · chamadas de verdade', { skip: pular }, async (t) => {
       assert.equal(hashes.length, 1, 'o bcrypt roda mesmo sem o usuário');
       assert.equal(bc.getRounds(hashes[0]), 10, 'o mesmo custo das senhas de verdade');
     } finally { bc.compare = original; }
-    for (let i = 2; i <= 5; i++) await entrar('seg_m2_ninguem', 'qualquer', `198.51.100.${50 + i}`);
-    assert.equal((await entrar('seg_m2_ninguem', 'qualquer', '198.51.100.60')).status, 429, 'não revela que não existe');
+    for (let i = 2; i <= 5; i++) await entrar('seg_m2_ninguem', 'qualquer', '198.51.100.50');
+    assert.equal((await entrar('seg_m2_ninguem', 'qualquer', '198.51.100.50')).status, 429, 'trava como um usuário que existe: não revela que não existe');
   });
 
   const corpo = (senha) => ({ telefone: TEL, senha });
@@ -404,9 +530,14 @@ test('B4 · o cliente não recebe arquivados, cargas nem o modo da taxa; a equip
 test('B5 · celulares nos logs: só os 4 últimos números; o resto do texto fica', () => {
   const { mascararCelulares: m } = require('../src/util');
   assert.equal(m('Key (telefone)=(11987654321) already exists.'), 'Key (telefone)=(***4321) already exists.');
-  assert.equal(m('para 5511987654321 e (11) 98765-4321 e +55 11 3456-7890'), 'para ***4321 e ***4321 e ***7890');
+  assert.equal(m('para 5511987654321 e (11) 98765-4321 e +55 11 98765-4321'), 'para ***4321 e ***4321 e ***4321');
   assert.equal(m('pedido #1234, total 87,50, às 19:40, em 1765000000000'), 'pedido #1234, total 87,50, às 19:40, em 1765000000000', 'número de pedido, valor, hora e data em ms ficam');
   assert.equal(m(undefined), '');
+  /* Correções da revisão (hash.cjs): só celular com DDD válido; números quaisquer de 10 ou 11 dígitos ficam */
+  const ficam = ['Pedido #12345 total 1234567890', 'ts 1733456789', 'erro em 2026-12-06T10:00:00.000Z', 'valor 1.234.567,89', 'CNPJ 12.345.678/0001-90',
+    'R$ 1234 5678', 'id 55119876543210', 'chave 35241212345678000190550010000012341000012345', 'pedido 1234 e 5678', 'mesa 12 3456 7890',
+    'DDD que não existe 20987654321', 'sem o 9 do celular 11887654321', 'fixo 1133334444'];
+  for (const s of ficam) assert.equal(m(s), s, s);
 });
 
 test('B5 · WHATSAPP_SIMULAR=1: o log não tem a senha nem o celular inteiro', () => {
@@ -421,6 +552,9 @@ test('B5 · WHATSAPP_SIMULAR=1: o log não tem a senha nem o celular inteiro', (
   /* A conta nova manda a senha como segredo */
   const servicos = require('fs').readFileSync(path.join(__dirname, '..', 'src', 'servicos.js'), 'utf8');
   assert.match(servicos, /whatsapp\.enviarTexto\(tel, mensagem, \{ segredos: \[s\] \}\)/);
+  /* Correções da revisão: só a senha some; a mesma sequência em outro lugar do texto fica */
+  const { textoDoLog } = require('../src/whatsapp');
+  assert.equal(textoDoLog('Pedido #1234, total R$ 12,34. Sua senha: *1234*.', ['1234']), 'Pedido #1234, total R$ 12,34. Sua senha: *••••*.');
 });
 
 test('B5 e B1 · avisos ao subir em produção: WhatsApp simulado e sem URL_PUBLICA', () => {
@@ -431,6 +565,14 @@ test('B5 e B1 · avisos ao subir em produção: WhatsApp simulado e sem URL_PUBL
   assert.equal(avisos.length, 2);
   assert.match(avisos[0], /WHATSAPP_SIMULAR=1 em produção/);
   assert.match(avisos[1], /URL_PUBLICA não definida/);
+  /* Correções da revisão: URL_PUBLICA sem https:// é inválida, avisa e não é usada */
+  const invalida = avisosDaPublicacao({ NODE_ENV: 'production', URL_PUBLICA: 'fomito.onrender.com' });
+  assert.equal(invalida.length, 1);
+  assert.match(invalida[0], /URL_PUBLICA inválida/);
+  const { urlPublica } = require('../src/seguranca');
+  assert.equal(urlPublica({ URL_PUBLICA: 'fomito.onrender.com' }), '');
+  assert.equal(urlPublica({ URL_PUBLICA: 'ftp://fomito.onrender.com' }), '');
+  assert.equal(urlPublica({ URL_PUBLICA: ' https://fomito.onrender.com/ ' }), 'https://fomito.onrender.com');
   const server = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'server.js'), 'utf8');
   assert.match(server, /for \(const aviso of seguranca\.avisosDaPublicacao\(\)\) console\.warn\(aviso\);/);
 });

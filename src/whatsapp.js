@@ -166,7 +166,9 @@ const SIMULAR = process.env.WHATSAPP_SIMULAR === '1';
 /* B5 (segurança antes da publicação): no modo simulado o log não grava a senha em texto claro (segredos: a senha da conta
    nova vira "••••") e mostra o celular só com os 4 últimos números. O código de 6 números continua aparecendo: é o que
    permite testar o primeiro acesso sem celular. */
-const textoDoLog = (texto, segredos = []) => segredos.filter((x) => String(x || '').length).reduce((t, x) => t.split(String(x)).join('••••'), String(texto));
+/* Só a senha, onde ela aparece na mensagem (em negrito: *senha*). Antes, a mesma sequência em outro lugar do texto também
+   sumia (uma senha "1234" apagava parte do celular ou do total) */
+const textoDoLog = (texto, segredos = []) => segredos.filter((x) => String(x || '').length).reduce((t, x) => t.split(`*${x}*`).join('*••••*'), String(texto));
 
 async function enviar(telefone, texto, { segredos = [] } = {}) {
   if (SIMULAR) { console.log(`[WhatsApp simulado] para ${mascararCelulares(telefone)}: ${textoDoLog(texto, segredos)}`); return; }

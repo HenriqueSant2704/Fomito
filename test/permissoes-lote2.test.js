@@ -265,9 +265,11 @@ const NAO_AVISAM = {
 };
 /* Avisam por dentro, só quando gravam: o cadastro novo do cliente (entrar numa conta que já existe não avisa) */
 const AVISAM_POR_DENTRO = { 'POST /cliente/entrar': 'clientes' };
+/* Avisam as telas e refazem a lista de clientes por dentro, só se a última recarga tiver mais de 1 s (correções da revisão) */
+const CLIENTES_POR_DENTRO = ['PUT /cliente/nome'];
 /* Mudam o cadastro de cliente ou os pedidos: refazem também a lista de clientes do painel */
 const MUDAM_CLIENTES = [
-  'PUT /cliente/nome', 'POST /cliente/telefone/confirmar', 'POST /clientes', 'POST /clientes/novo', 'DELETE /clientes/:telefone/enderecos/:id',
+  'POST /cliente/telefone/confirmar', 'POST /clientes', 'POST /clientes/novo', 'DELETE /clientes/:telefone/enderecos/:id',
   'POST /clientes/sumidos/enviar', 'POST /pedidos', 'POST /pedidos/:num/avancar', 'POST /pedidos/:num/ajuste', 'POST /pedidos/:num/pagar',
   'POST /pedidos/:num/editar', 'POST /pedidos/:num/cancelar', 'POST /pedidos/sair', 'POST /pedidos/:num/entregar', 'POST /comandas/lancar',
   'PUT /convenios/:telefone', 'POST /convenios/:telefone/receber', 'POST /convenios/:telefone/estornar', 'POST /caixa/corrigir',
@@ -292,6 +294,8 @@ test('mapa de rotas: toda escrita da tabela avisa as telas; /logout, /cliente/sa
   /* O cadastro novo pelo /cliente/entrar marca o aviso por dentro da rota (conferido em test/seguranca-publicacao.test.js) */
   const fonte = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'rotas.js'), 'utf8');
   assert.match(fonte, /if \(novo\) avisos\.marcar\(res, 'clientes'\)/);
+  for (const k of CLIENTES_POR_DENTRO) assert.equal(finais.get(k).aviso, 'telas', `${k}: avisa sempre; a lista de clientes, por dentro`);
+  assert.match(fonte, /if \(Date\.now\(\) - require\('\.\/estado'\)\.recargaClientesEm\(\) > 1000\) avisos\.marcar\(res, 'clientes'\);/);
 });
 
 test('mapa de rotas: rota fictícia num sub-roteador novo, ou sem guarda, faz o teste falhar', { skip: pular }, () => {

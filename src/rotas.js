@@ -11,7 +11,7 @@ const permissoes = require('./permissoes');
 const s = require('./servicos');
 const { estado } = require('./estado');
 const { turnoNovo, renomear: renomearVendasDoTurno } = require('./caixa/pagamentos');
-const { abrirSessao, fecharSessao, exigir, exigirPode, exigirSalao, exigirSeEquipe, publica, abrirSessaoCliente, fecharSessaoCliente } = require('./auth');
+const { abrirSessao, fecharSessao, aparelhoConhecido, lembrarAparelho, exigir, exigirPode, exigirSalao, exigirSeEquipe, publica, abrirSessaoCliente, fecharSessaoCliente } = require('./auth');
 const { falhar, texto, dispositivoDe, limitador, soDigitos } = require('./util');
 const VERSAO = require('../package.json').version;
 
@@ -48,8 +48,11 @@ const ehEquipeLoja = (req) => !doCardapio(req) && ['admin', 'atendente'].include
 const ehSalao = (req) => !doCardapio(req) && ['garcom', 'atendente', 'admin'].includes(req.usuario?.perfil);
 
 const limiteLogin = limitador(10, 10 * 60 * 1000);
-/* M2 (segurança antes da publicação): trava por usuário de qualquer IP, com espera crescente, e o hash falso do usuário
-   que não existe (bcrypt de custo 10, como as senhas de verdade: o tempo é o mesmo) */
+/* Correções da revisão: só pelo IP, 60 logins em 10 minutos (certos e errados, qualquer usuário). Sem ele, quem troca o
+   usuário a cada tentativa passava ileso pelo limite de IP + usuário e gastava CPU com o bcrypt do hash falso */
+const limiteLoginPorIp = limitador(60, 10 * 60 * 1000);
+/* M2 (segurança antes da publicação): trava por usuário com espera crescente e teto (regra em src/seguranca.js), e o hash
+   falso do usuário que não existe (bcrypt de custo 10, como as senhas de verdade: o tempo é o mesmo) */
 const travaDoLogin = require('./seguranca').criarTravaPorUsuario();
 const HASH_FALSO = '$2a$10$2hMc8yrvE9lr/7OpqTYWkuD8aNox/IzuQosSXY.psRPsLfmRd.fH.';
 /* Limites contra trote: contam por APARELHO (cada celular tem o seu) e, com folga, pela rede.
@@ -82,17 +85,20 @@ r.post('/login', publica, ok(async (req, res) => {
   const usuario = texto(req.body.usuario, 40).toLowerCase();
   /* Conta por rede + usuário: a equipe toda entra pelo mesmo Wi-Fi e, contando só pela rede,
      10 logins em 10 minutos (até os certos) travavam o Portal no começo do turno */
+  limiteLoginPorIp(req.ip);
   limiteLogin(`${req.ip}|${usuario}`);
-  travaDoLogin.conferir(usuario); // M2: o mesmo usuário, de qualquer rede (src/seguranca.js)
+  /* M2: travado para quem já errou este usuário; o aparelho que já entrou nele passa (src/seguranca.js e src/auth.js) */
+  travaDoLogin.conferir(usuario, { ip: req.ip, conhecido: aparelhoConhecido(req, usuario) });
   const { rows } = await db.query('SELECT * FROM usuarios WHERE usuario = $1', [usuario]);
   const u = rows[0];
   /* M2: usuário que não existe também passa pelo bcrypt (contra um hash falso fixo): o tempo da resposta não revela quem existe */
   const senhaConfere = await bcrypt.compare(String(req.body.senha || ''), u ? u.senha_hash : HASH_FALSO);
   if (!u || !senhaConfere) {
-    travaDoLogin.errou(usuario);
+    travaDoLogin.errou(usuario, req.ip);
     falhar(401, 'Usuário ou senha incorretos. Confira e tente novamente.');
   }
   travaDoLogin.acertou(usuario);
+  lembrarAparelho(req, res, usuario); // este aparelho passa a ser conhecido para este usuário
   abrirSessao(res, u);
   return { nome: u.nome, usuario: u.usuario, perfil: u.perfil };
 }));
@@ -360,7 +366,7 @@ r.post('/cliente/senha/codigo', publica, ok(async (req) => {
   const conta = soDigitos(tel) || req.ip;
   limiteCodigoSenha(conta);
   limiteCodigoSenhaDia(conta);
-  return s.pedirCodigoSenha(tel, { ip: req.ip }); // M4: limite por IP e da loja toda, contado no envio
+  return s.pedirCodigoSenha(tel, { ip: req.ip, aparelho: dispositivoDe(req) }); // M4: por aparelho, por IP e na loja toda, contado no envio
 }));
 r.post('/cliente/senha', publica, ok(async (req, res) => {
   limiteClientes(req);
@@ -371,12 +377,19 @@ r.post('/cliente/senha', publica, ok(async (req, res) => {
 r.post('/cliente/sair', publica, ok((req, res) => { fecharSessaoCliente(res); }));
 const exigirCliente = (req) => req.cliente || falhar(401, 'Sua identificação expirou. Entre novamente com o celular.');
 /* Perfil (ícone de usuário): trocar o nome e trocar o celular com código no WhatsApp do número novo */
-r.put('/cliente/nome', publica, gravaClientes(async (req) => s.clienteParaTela(await s.trocarNomeCliente(exigirCliente(req).telefone, req.body?.nome))));
+/* Correções da revisão: o mesmo limite das outras rotas do cliente, e a lista de clientes do painel só é refeita se a última
+   recarga tiver mais de 1 segundo (trocar o nome sem parar não faz o painel recontar todos os pedidos a cada vez) */
+r.put('/cliente/nome', publica, grava(async (req, res) => {
+  limiteClientes(req);
+  const cli = await s.trocarNomeCliente(exigirCliente(req).telefone, req.body?.nome);
+  if (Date.now() - require('./estado').recargaClientesEm() > 1000) avisos.marcar(res, 'clientes');
+  return s.clienteParaTela(cli);
+}));
 const limiteCodigo = limitador(6, 60 * 60 * 1000);
 r.post('/cliente/telefone/codigo', publica, ok(async (req) => {
   const cli = exigirCliente(req);
   limiteCodigo(cli.telefone);
-  return s.pedirCodigoTroca(cli.telefone, req.body?.telefone, { ip: req.ip });
+  return s.pedirCodigoTroca(cli.telefone, req.body?.telefone, { ip: req.ip, aparelho: dispositivoDe(req) });
 }));
 r.post('/cliente/telefone/confirmar', publica, gravaClientes(async (req, res) => {
   const cli = await s.confirmarTrocaTelefone(exigirCliente(req).telefone, req.body?.codigo);

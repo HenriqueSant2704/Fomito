@@ -146,7 +146,7 @@ A branch `seguranca` (`RELATORIO-MUDANCAS.md`, "Segurança antes da publicação
 | Variável | Valor em produção | Por quê |
 |---|---|---|
 | `NODE_ENV` | `production` (já está no `render.yaml`) | Cookie de sessão só em HTTPS e os avisos de produção no log |
-| `URL_PUBLICA` | O endereço público, ex.: `https://fomito.onrender.com` (com ou sem a barra do fim) | Os links do WhatsApp (conta nova e avaliação) deixam de usar o `Host` da requisição, que pode ser trocado por quem chama. Também vale como "próprio site" na trava de CSRF. Sem ela, o log mostra "⚠ URL_PUBLICA não definida" |
+| `URL_PUBLICA` | O endereço público completo, com `https://`, ex.: `https://fomito.onrender.com` (com ou sem a barra do fim; sem `https://` ela é ignorada e o log avisa "URL_PUBLICA inválida") | Os links do WhatsApp (conta nova e avaliação) deixam de usar o `Host` da requisição, que pode ser trocado por quem chama. Também vale como "próprio site" na trava de CSRF. Sem ela, o log mostra "⚠ URL_PUBLICA não definida" |
 | `JWT_SECRET` | Novo, com 16 ou mais caracteres, trocado no D-1 (seção 4.2) | Assina as sessões. Trocar desconecta todo mundo (seção 0, item 5) |
 | `ADMIN_PASSWORD` | Só para criar o primeiro administrador, com 6 ou mais caracteres | Se o admin já existe, a variável não muda nada (seção 0, item 4) |
 | `WHATSAPP_SIMULAR` | **Ausente** (apagar a variável; não basta `0`) | Com `1`, nenhuma mensagem vai para o cliente e o log mostra "⚠ WHATSAPP_SIMULAR=1 em produção" |
@@ -169,6 +169,7 @@ Roteiro, no serviço Teste com a branch publicada, `TRUST_PROXY` vazio e `URL_PU
    - **Respondeu "Senha incorreta várias vezes":** certo, o IP inventado foi ignorado.
    - **Entrou:** o valor está alto demais. Diminua `TRUST_PROXY` (de 2 para 1) e repita.
 5. Anote o valor que passou nos passos 3 e 4. Ele vai para o `TRUST_PROXY` de produção, no mesmo plano e com o mesmo caminho até o Fomito. Apague o cliente de teste.
+6. **Uma escrita pelo navegador funciona no Teste, sem 403** (a trava de CSRF, M5). No computador, entre no painel do Teste pelo endereço público e faça uma ação que grava, por exemplo pausar e voltar a receber pedidos. Ela precisa dar certo. Se aparecer "Requisição recusada.", confira se a `URL_PUBLICA` é exatamente o endereço aberto no navegador, com `https://`, e se o Render entrega o `Host` original.
 
 **Com a Cloudflare na frente** (domínio próprio com o proxy da Cloudflare ligado), o `X-Forwarded-For` chega com dois endereços: o do cliente, posto pela Cloudflare, e o da Cloudflare, posto pelo Render.
 - O caminho é `TRUST_PROXY=2`, confirmado pelo mesmo roteiro, feito pelo domínio da Cloudflare.
@@ -176,6 +177,7 @@ Roteiro, no serviço Teste com a branch publicada, `TRUST_PROXY` vazio e `URL_PU
 
 - [ ] Variáveis conferidas no Environment do Render de produção (tabela acima), sem copiar valores para fora do painel.
 - [ ] IP medido no Teste do Render (passos 1 a 5) e `TRUST_PROXY` definido com o valor medido.
+- [ ] Escrita pelo navegador sem 403 no Teste do Render (passo 6).
 - [ ] Log da subida em produção sem as linhas "⚠ WHATSAPP_SIMULAR" e "⚠ URL_PUBLICA".
 
 ---

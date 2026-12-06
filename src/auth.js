@@ -30,6 +30,28 @@ function abrirSessao(res, usuario) {
 }
 function fecharSessao(res) { res.clearCookie(COOKIE, { path: '/' }); }
 
+/* Segurança antes da publicação (M2, correções da revisão): APARELHO CONHECIDO. Quem entra com sucesso ganha um cookie
+   assinado com o JWT_SECRET (fomito_aparelho, 180 dias, só enviado ao /api/login) com a marca do usuário: um HMAC do
+   login, sem nome nem dado pessoal. Esse aparelho ignora a trava por usuário (src/seguranca.js): o administrador entra
+   do computador de sempre mesmo com alguém errando a senha dele de propósito. Guarda até 10 usuários (computador do
+   balcão usado por várias pessoas). Sair não apaga: o aparelho continua conhecido. */
+const COOKIE_APARELHO = 'fomito_aparelho';
+const DURACAO_APARELHO = 180 * 24 * 3600 * 1000;
+const marcaDoUsuario = (usuario) => crypto.createHmac('sha256', SECRET).update(`aparelho|${String(usuario || '').toLowerCase()}`).digest('base64url').slice(0, 16);
+function marcasDoAparelho(req) {
+  const token = req.cookies && req.cookies[COOKIE_APARELHO];
+  if (!token) return [];
+  try { const t = jwt.verify(token, SECRET); return Array.isArray(t.a) ? t.a.filter((x) => typeof x === 'string') : []; } catch { return []; }
+}
+const aparelhoConhecido = (req, usuario) => marcasDoAparelho(req).includes(marcaDoUsuario(usuario));
+function lembrarAparelho(req, res, usuario) {
+  const m = marcaDoUsuario(usuario);
+  const lista = [m, ...marcasDoAparelho(req).filter((x) => x !== m)].slice(0, 10);
+  res.cookie(COOKIE_APARELHO, jwt.sign({ a: lista }, SECRET, { expiresIn: Math.round(DURACAO_APARELHO / 1000) }), {
+    httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: DURACAO_APARELHO, path: '/api/login',
+  });
+}
+
 /* Segurança antes da publicação (A2): o aviso em tempo real separa as conexões da equipe das demais, sem ir ao banco.
    Basta a assinatura do cookie valer (ninguém fabrica um cookie assinado sem o JWT_SECRET). */
 function temSessaoDaEquipe(req) {
@@ -203,6 +225,6 @@ function lerSessaoCliente(db) {
 }
 
 module.exports = {
-  marcaDaSessao, abrirSessao, fecharSessao, temSessaoDaEquipe, lerSessao, exigir, exigirPode, exigirTodas, exigirSalao, exigirSeEquipe, publica,
+  marcaDaSessao, abrirSessao, fecharSessao, temSessaoDaEquipe, aparelhoConhecido, lembrarAparelho, lerSessao, exigir, exigirPode, exigirTodas, exigirSalao, exigirSeEquipe, publica,
   abrirSessaoCliente, fecharSessaoCliente, lerSessaoCliente,
 };

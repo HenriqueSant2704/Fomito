@@ -27,16 +27,20 @@ function lerTrustProxy(valor) {
      • Origin presente e com outro endereço que não o deste servidor (Host) nem o da URL_PUBLICA → 403 */
 const ESCRITA = new Set(['POST', 'PUT', 'DELETE', 'PATCH']);
 const RECUSADA = 'Requisição recusada.';
+const GRANDE_DEMAIS = 'O envio passou do tamanho permitido. Tente com menos itens ou uma imagem menor.';
 function hostDe(url) {
-  try { return new URL(url).host.toLowerCase(); } catch { return null; }
+  try { return new URL(url).host.toLowerCase(); } catch { return null; } // o URL já tira a porta padrão (:443 no https, :80 no http)
 }
+/* Host do cabeçalho sem a porta padrão: "loja.com:443" e "loja.com" são o mesmo site (revisão independente) */
+const hostSemPortaPadrao = (host) => String(host || '').toLowerCase().replace(/:(80|443)$/, '');
 function origemConfere(req) {
   const origem = req.get('origin');
   if (origem === undefined) return true; // sem Origin: chamadas de fora do navegador e navegadores antigos (o SameSite segura)
   const host = hostDe(origem); // "null" (página sem endereço, iframe isolado) não vira host: recusa
   if (!host) return false;
-  if (host === String(req.get('host') || '').toLowerCase()) return true;
-  return !!process.env.URL_PUBLICA && host === hostDe(process.env.URL_PUBLICA);
+  if (hostSemPortaPadrao(host) === hostSemPortaPadrao(req.get('host'))) return true;
+  const publica = urlPublica();
+  return !!publica && hostSemPortaPadrao(host) === hostSemPortaPadrao(hostDe(publica));
 }
 function recusarDeFora(req, res, next) {
   if (!ESCRITA.has(req.method)) return next();
@@ -58,53 +62,75 @@ const CORPO_GRANDE = [
   ['POST', /^\/api\/financeiro\/movimentos\/[^/]+\/anexos\/?$/i],
   ['POST', /^\/api\/estoque\/compras\/nota\/?$/i],
 ];
+/* 1 MB: a compra do estoque (POST /estoque/compras) leva todos os itens da nota (revisão independente) */
+const CORPO_MEDIO = [['POST', /^\/api\/estoque\/compras\/?$/i]];
 const jsonPadrao = express.json({ limit: '100kb' });
+const jsonMedio = express.json({ limit: '1mb' });
 const jsonGrande = express.json({ limit: '12mb' });
-const corpoGrande = (req) => CORPO_GRANDE.some(([metodo, caminho]) => req.method === metodo && caminho.test(req.path));
+const casa = (lista, req) => lista.some(([metodo, caminho]) => req.method === metodo && caminho.test(req.path));
+const corpoGrande = (req) => casa(CORPO_GRANDE, req);
 function lerCorpo(req, res, next) {
-  return (corpoGrande(req) ? jsonGrande : jsonPadrao)(req, res, next);
+  return (corpoGrande(req) ? jsonGrande : casa(CORPO_MEDIO, req) ? jsonMedio : jsonPadrao)(req, res, next);
 }
 
-/* ---------- M2 · login da equipe: trava por usuário, de qualquer IP, com espera crescente ----------
-   Soma com a trava de hoje por IP + usuário (10 em 10 minutos, src/rotas.js). Esta conta os erros do usuário digitado
-   vindos de QUALQUER rede: quem troca de IP para testar senhas também para. Conta o que foi digitado, exista ou não o
-   usuário (a resposta não revela quem existe). Acertou a senha: zera. 1 hora sem erro: zera.
-     5 erros seguidos → 1 minuto | 10 → 5 minutos | 20 → 15 minutos (cada erro a partir daí espera de novo)
+/* ---------- M2 · login da equipe: trava por usuário, com espera crescente e com teto ----------
+   Soma com os limites do src/rotas.js: 10 tentativas por IP + usuário em 10 minutos e 60 por IP em 10 minutos.
+   Conta os erros do usuário digitado, exista ou não (a resposta não revela quem existe).
+
+   A regra (correções da revisão independente: a versão anterior deixava o administrador de fora para sempre com
+   1 erro a cada 15 minutos):
+     • Espera: 5 erros na série → 1 minuto | 10 → 5 minutos | 20 → 15 minutos. Cada erro a partir daí espera de novo,
+       mas a espera conta do último erro e NUNCA passa de 15 minutos.
+     • A série zera 1 hora depois do primeiro erro dela (a espera em curso termina antes), mesmo que os erros continuem
+       espaçados: quem erra 1 vez a cada 15 minutos não acumula para sempre. Acertar a senha também zera.
+     • A trava vale só para quem já errou: com a conta travada, um IP que ainda não errou este usuário na série pode
+       tentar (e fica contido pelos 10 em 10 minutos e, ao errar, entra na trava). Quem ataca trocando de IP ganha
+       1 tentativa por IP novo enquanto a conta está travada.
+     • Aparelho conhecido (já entrou com sucesso neste usuário: cookie assinado com o JWT_SECRET, ver src/auth.js)
+       ignora a trava por usuário. O administrador entra do computador de sempre, mesmo no Wi-Fi do atacante.
    Fica na memória: reiniciar o servidor zera (um servidor só, ver PLANO-DE-PUBLICACAO.md). */
 const { falhar } = require('./util');
 const ESPERAS_LOGIN = [[20, 15], [10, 5], [5, 1]]; // [erros, minutos], do maior para o menor
-function criarTravaPorUsuario({ agora = () => Date.now(), esquecerEm = 60 * 60 * 1000, maximo = 10000 } = {}) {
-  const erros = new Map(); // usuário → { n, ate, ultimo }
-  const relogio = setInterval(() => {
-    const t = agora();
-    for (const [k, e] of erros) if (e.ate <= t && t - e.ultimo > esquecerEm) erros.delete(k);
-  }, 10 * 60 * 1000);
+const SERIE_LOGIN = 60 * 60 * 1000;
+const MAX_IPS_POR_USUARIO = 200;
+function criarTravaPorUsuario({ agora = () => Date.now(), serie = SERIE_LOGIN, maximo = 10000 } = {}) {
+  const erros = new Map(); // usuário → { n, inicio, ultimo, ate, ips: Set }
+  /* A série acabou: passou 1 hora do primeiro erro e a espera em curso já terminou */
+  const vencida = (e, t) => t - e.inicio > serie && t >= e.ate;
+  const daSerie = (usuario) => {
+    const e = erros.get(usuario);
+    if (e && vencida(e, agora())) { erros.delete(usuario); return null; }
+    return e || null;
+  };
+  const relogio = setInterval(() => { const t = agora(); for (const [k, e] of erros) if (vencida(e, t)) erros.delete(k); }, 10 * 60 * 1000);
   relogio.unref?.();
   return {
-    /** Antes de conferir a senha: travado, 429 com o tempo que falta */
-    conferir(usuario) {
-      const e = erros.get(usuario);
-      const falta = e ? e.ate - agora() : 0;
+    /** Antes de conferir a senha. ip: quem tenta; conhecido: aparelho que já entrou neste usuário. Travado: 429 */
+    conferir(usuario, { ip = '-', conhecido = false } = {}) {
+      const e = daSerie(usuario);
+      if (!e || conhecido || !e.ips.has(ip)) return;
+      const falta = e.ate - agora();
       if (falta > 0) {
         const min = Math.ceil(falta / 60000);
         falhar(429, `Limite de tentativas atingido para este usuário. Aguarde ${min} ${min === 1 ? 'minuto' : 'minutos'} e tente novamente.`);
       }
     },
-    errou(usuario) {
+    errou(usuario, ip = '-') {
       const t = agora();
-      const antes = erros.get(usuario);
-      const e = antes && t - antes.ultimo <= esquecerEm ? antes : { n: 0, ate: 0, ultimo: t };
+      const e = daSerie(usuario) || { n: 0, inicio: t, ultimo: t, ate: 0, ips: new Set() };
       e.n += 1;
       e.ultimo = t;
+      if (e.ips.size < MAX_IPS_POR_USUARIO || e.ips.has(ip)) e.ips.add(ip);
       const espera = ESPERAS_LOGIN.find(([n]) => e.n >= n);
-      e.ate = espera ? t + espera[1] * 60000 : 0;
+      e.ate = espera ? t + espera[1] * 60000 : 0; // do último erro: nunca mais que 15 minutos
       erros.delete(usuario);
       erros.set(usuario, e); // o mais recente vai para o fim: com a lista cheia, sai o mais antigo
       if (erros.size > maximo) erros.delete(erros.keys().next().value);
       return e.n;
     },
     acertou(usuario) { erros.delete(usuario); },
-    erros: (usuario) => erros.get(usuario)?.n || 0,
+    erros: (usuario) => daSerie(usuario)?.n || 0,
+    ate: (usuario) => daSerie(usuario)?.ate || 0,
   };
 }
 
@@ -112,7 +138,11 @@ function criarTravaPorUsuario({ agora = () => Date.now(), esquecerEm = 60 * 60 *
    URL_PUBLICA (ex.: https://fomito.onrender.com), sem a barra do fim. Os links que vão no WhatsApp usam ela quando está
    definida: o Host da requisição pode ser trocado por quem faz a chamada. Sem ela, o comportamento de antes (o Host),
    e o aviso no log ao subir em produção (avisosDaPublicacao). */
-const urlPublica = (env = process.env) => String(env.URL_PUBLICA || '').trim().replace(/\/+$/, '');
+/* Só vale um endereço http(s) completo; outro texto (ex.: "fomito.com" sem https://) é ignorado e o log avisa */
+function urlValida(texto) {
+  try { const u = new URL(texto); return /^https?:$/.test(u.protocol) ? u.origin : ''; } catch { return ''; }
+}
+const urlPublica = (env = process.env) => urlValida(String(env.URL_PUBLICA || '').trim());
 const origemPublica = (req) => urlPublica() || `${req.protocol}://${req.get('host')}`;
 
 /* ---------- B5 e B1 · avisos ao subir em produção ---------- */
@@ -120,8 +150,10 @@ function avisosDaPublicacao(env = process.env) {
   if (env.NODE_ENV !== 'production') return [];
   const lista = [];
   if (env.WHATSAPP_SIMULAR === '1') lista.push('⚠ WHATSAPP_SIMULAR=1 em produção: nenhuma mensagem vai para os clientes (aparecem só no log). Remova a variável no Render.');
-  if (!String(env.URL_PUBLICA || '').trim()) lista.push('⚠ URL_PUBLICA não definida: os links do WhatsApp usam o endereço que chegou na requisição. Defina URL_PUBLICA no Render (ex.: https://fomito.onrender.com).');
+  const url = String(env.URL_PUBLICA || '').trim();
+  if (!url) lista.push('⚠ URL_PUBLICA não definida: os links do WhatsApp usam o endereço que chegou na requisição. Defina URL_PUBLICA no Render (ex.: https://fomito.onrender.com).');
+  else if (!urlPublica(env)) lista.push('⚠ URL_PUBLICA inválida: informe o endereço completo, com https:// (ex.: https://fomito.onrender.com). Enquanto isso, os links do WhatsApp usam o endereço que chegou na requisição.');
   return lista;
 }
 
-module.exports = { urlPublica, origemPublica, lerTrustProxy, recusarDeFora, origemConfere, lerCorpo, corpoGrande, CORPO_GRANDE, criarTravaPorUsuario, avisosDaPublicacao, RECUSADA };
+module.exports = { urlPublica, origemPublica, lerTrustProxy, recusarDeFora, origemConfere, lerCorpo, corpoGrande, CORPO_GRANDE, criarTravaPorUsuario, avisosDaPublicacao, RECUSADA, GRANDE_DEMAIS };
