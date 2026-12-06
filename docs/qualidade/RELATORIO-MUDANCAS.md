@@ -2183,6 +2183,383 @@ Cada guia cobre:
 
 Os guias descrevem o sistema como ele vai estar na publicação. O que ainda depende das Etapas 4 e 5 e do Lote 3 está marcado "(em construção)". Eles precisam ser revisados depois dessas etapas e da conferência do dono.
 
+## Lote 3 · Telas e rede · 3A, 3B e 3C (local, branch `lote3`; aguardando a conferência no computador e nos celulares)
+
+**Plano:** `LOTE3-TELAS-E-REDE-PLANO-TECNICO.md`. **Decisões do dono:** `PLANO-CAIXA-E-CONFIGURACOES.md`, seções 18 e 20 (Web Push fica no backlog; celulares da equipe: Samsung, Motorola e iPhone; sem internet, a contingência é o papel).
+
+### 3A · Conexão e indicador
+
+**Problema.** Nenhuma tela avisava quando a rede caía: as buscas falhavam em silêncio e a tela parecia viva. O envio não tinha prazo, então um POST pendurado travava todos os botões sem mensagem. O aviso em tempo real (SSE) não voltava depois de um 502 e não percebia uma conexão morta. Uma resposta antiga podia sobrescrever uma nova.
+
+**O que mudou.**
+- **`public/compartilhado/js/rede.js` (novo):** as regras puras da conexão, testadas no Node.
+  - Prazos: GET 10 s, envio 20 s, envio grande 90 s (cardápio, configurações, anexos, corpo acima de 200 KB).
+  - Recuo nas falhas: 2, 4, 8 e 15 s (30 s no cardápio do cliente), com variação de ±20 %. Volta ao normal no primeiro sucesso.
+  - Saúde da conexão: `ok`; `instavel` com 2 falhas seguidas; `sem` com 3 falhas ou quando o aparelho avisa que está sem rede. Uma falha só (troca de Wi-Fi para 4G) não mostra nada.
+  - Fila de uma busca por vez e número de sequência (resposta antiga é descartada).
+  - Rotas críticas: pedido novo, pagar, entregar, avançar, cancelar, saída para entrega, rodada da mesa, fechar e cancelar conta, abrir e fechar caixa, venda rápida, convênio (receber e estornar), movimentos e repasses do caixa, venda e desfazer da Frente de caixa.
+  - Textos da faixa e das mensagens.
+- **`public/compartilhado/js/api.js`:**
+  - Toda chamada tem prazo (AbortController). Os erros vêm marcados: `naoEnviado` (nada saiu do aparelho), `semResposta` (saiu e a resposta não veio), `status` e `respondeu` (a mensagem é do nosso servidor e não do proxy).
+  - **Sem internet, nenhum envio sai:** "Sem conexão com a internet. Nada foi enviado. Confira a rede e tente novamente."
+  - Com a conexão caída, as rotas críticas fazem antes uma busca rápida de 5 s em `/saude`. Sem resposta: "Sem conexão com o servidor. Nada foi enviado. Confira a rede e tente novamente."
+  - Envio sem resposta no prazo, ou 502/503 do proxy: "Sem resposta do servidor. A operação pode ter sido registrada. Confira a tela antes de repetir." A tela busca o estado na hora.
+  - `sincronizar()` faz uma busca por vez. Quando a sessão parece ter caído e não caiu (`sessaoCaiu`), a busca repete **dentro da mesma vez** (antes chamava `sincronizar()` de novo, o que com a fila travaria a tela para sempre; há teste específico).
+  - Busca periódica com agenda: 3 s; 20 s com o aviso em tempo real ligado; recuo nas falhas. Voltar para a tela, a rede voltar, a página voltar do histórico e "Tentar agora" buscam na hora.
+  - Vigia do aviso em tempo real: recria a conexão quando ela fecha de vez (ex.: 502 na publicação) ou fica muda por mais de 45 s, com recuo entre as tentativas.
+  - Faixa fixa no topo (`role="status"`), com CSS próprio. Atributo `data-conexao` no `<html>` e evento `fomito:conexao`. O topo do garçom, do motoboy, do painel no celular, o menu do painel, a comanda do garçom, as abas do cardápio e o aviso rápido (toast) descem o tamanho da faixa.
+    - "Conexão instável. Tentando novamente… Última atualização às 19:40."
+    - "Sem conexão. As informações podem estar desatualizadas desde 19:40." e o botão **Tentar agora**.
+    - "Conexão restabelecida. Informações atualizadas às 19:42." (some em 5 s).
+    - "Nova versão do sistema. Toque para atualizar." e o botão **Atualizar** (quando a versão publicada muda com a tela aberta).
+  - Abertura: sem resposta, tenta de novo sozinha (2, 4, 8 e 15 s) e mostra "Sem conexão com o servidor. Tentando novamente…" na tela de carregamento. Depois de 5 tentativas, a tela de erro abre sozinha quando a rede volta.
+  - `acao()` atualiza a tela também no erro (ex.: outro aparelho já fez a operação).
+  - `Fomito.api(metodo, url, corpo, { semTravar, manter, prazo })` para a Frente de caixa usar quando a Etapa 3 e a 3A estiverem juntas. `tempo` vale como `prazo` (nome usado pela Frente na Etapa 3). `manter` usa `keepalive`, sem prazo.
+  - `Fomito.conexao`: `estado`, `ultimaAtualizacao` e `tentarAgora()`.
+- **`src/avisos.js`:** o servidor troca o comentário `: ping` de 25 s, que o JavaScript não via, pelo evento `oi` ao conectar e a cada 20 s. O intervalo é configurável no teste (`configurar`).
+- **`src/estado.js`:** `/estado` traz `sistema`, um resumo de 10 caracteres da versão publicada (commit do Render ou versão do `package.json`). O commit em si não aparece.
+- **Os 5 `index.html`:** uma linha `<script src="../compartilhado/js/rede.js">` antes do `api.js`.
+
+**Testes (sem banco).**
+- `test/lote3-rede.test.js`: prazos, recuo e limites, saúde, fila, sequência, agenda com `mock.timers`, vigia, rotas críticas e textos sem exclamação.
+- `test/lote3-avisos.test.js`: `retry`, `oi` com intervalo configurável, `mudou` e limpeza ao fechar.
+- `test/lote3-api-navegador.test.js`: o `api.js` roda num navegador simulado (`node:vm`). Cobre:
+  - a busca repetida depois de `sessaoCaiu` termina (com a recursão antiga, o teste acusa "travou");
+  - sem internet nada é enviado;
+  - rota crítica confere antes;
+  - "sem resposta" e 502 do proxy;
+  - `acao()` busca no erro;
+  - `semTravar` e `manter`;
+  - abertura que tenta de novo;
+  - aviso de versão nova.
+
+**Riscos.**
+- O prazo de 20 s pode marcar como "sem resposta" um envio lento que foi gravado. A mensagem pede para conferir a tela, e a 3C (chave de envio) entra antes da publicação.
+- A faixa desloca o topo pelos seletores conhecidos de cada tela. Depois da revisão, as folhas e janelas (`.sobreposicao`) também descem o tamanho da faixa.
+
+### 3B · Avisos no Android, sem push
+
+**Problema.**
+- No Chrome do Android, `new Notification()` lança erro, então a notificação do garçom e do motoboy **nunca aparecia**.
+- O Chrome ignora `vibrate` com a página escondida.
+- O ícone era SVG, e o Android pede PNG.
+- A `tag` fixa "pronto" do motoboy trocava a notificação anterior sem tocar.
+- Não havia Service Worker, manifest nem Wake Lock.
+
+**O que mudou.**
+- **`public/sw.js` (novo, mínimo):**
+  - só `install` e `activate` (`skipWaiting` e `clients.claim`) e `notificationclick` (volta para a tela que avisou ou abre a tela);
+  - **sem handler de `fetch`**: nada fica guardado no aparelho;
+  - registrado só no garçom e no motoboy, com o escopo da própria tela (`/garcom/` e `/motoboy/`), então não controla o cardápio nem o painel;
+  - para remover no futuro, basta publicar um `sw.js` que chama `self.registration.unregister()`.
+- **`public/compartilhado/js/alertas.js`, seção 4 (avisos):**
+  - `avisar()` usa `registration.showNotification` com `renotify: true`, `tag` por pedido ou mesa, ícone PNG, selo PNG para a barra do Android e `data.url` da tela;
+  - `new Notification` fica só como reserva no computador;
+  - a vibração direta só acontece com a tela à vista (escondida, quem vibra é a notificação);
+  - o som é retomado (`resume`) ao voltar para a tela;
+  - **"Manter a tela acesa"** (Wake Lock): desligado por padrão, guardado no aparelho e pedido de novo a cada volta para a tela;
+  - **quadro de avisos honesto** (`Fomito.alertas.quadroAvisos`). Mostra:
+    - Som: liberado, ou "Toque em qualquer lugar da tela para liberar";
+    - Notificação: permitida, bloqueada, ainda não permitida (com o botão **Permitir notificação**) ou indisponível;
+    - Tela acesa: caixa **Manter a tela acesa**;
+    - os botões **Enviar aviso de teste** e **Testar em 10 segundos** (para conferir com outro aplicativo aberto);
+    - as explicações: como liberar a notificação no Android (no Chrome ou no app instalado); no iPhone, "os avisos chegam só com esta tela aberta"; com a tela bloqueada, o aviso chega ao desbloquear (textos ajustados na revisão, abaixo).
+- **`public/garcom/garcom.js` (seção 7) e `public/motoboy/motoboy.js` (seção 9):** usam o quadro novo. No motoboy, a `tag` agora é por pedido (`pronto-1001`).
+- **Apps instaláveis:**
+  - `public/garcom/manifest.webmanifest` ("Garçom") e `public/motoboy/manifest.webmanifest` ("Entregas"), cada um com o próprio `id`;
+  - linhas de manifest, ícone e `apple-touch-icon` nos dois `index.html`.
+- **Ícones PNG** em `public/compartilhado/img/`, gerados a partir do `simbolo.svg` com o `sharp` que já estava no `node_modules` (dependência do Baileys), sem baixar nada:
+  - `icone-192.png` e `icone-512.png`;
+  - `icone-mascaravel-512.png` (Android recorta em círculo);
+  - `icone-apple-180.png`;
+  - `icone-selo-96.png` (barra de notificações).
+
+**Testes (sem banco):** `test/lote3-avisos-celular.test.js`. O `alertas.js` e o `sw.js` rodam num celular simulado (`node:vm`). Cobre:
+- notificação pelo Service Worker com tag, renotify, PNG e endereço;
+- reserva no computador;
+- vibração só com a tela à vista;
+- Service Worker só no garçom e no motoboy;
+- quadro em cada estado, inclusive iPhone;
+- "Manter a tela acesa" e som retomado;
+- aviso de teste;
+- `sw.js` sem `fetch`;
+- manifests e ícones (PNG e tamanhos).
+
+**Limites que continuam (decisão do dono: Web Push no backlog).**
+- Com a tela bloqueada, o Android congela a página e nada toca até desbloquear. "Manter a tela acesa" (de preferência no carregador) é a saída na v1.
+- Economia de bateria agressiva (Samsung, Xiaomi) pode fechar o Chrome em segundo plano.
+- No iPhone, a notificação só funciona com o app instalado na tela de início (iOS 16.4 ou mais novo).
+
+### Revisão independente (07/12)
+
+A revisão não achou nada que trave a tela. Achou 3 defeitos de função, com prova, e alguns ajustes. As provas do revisor viraram testes do repositório (nos três arquivos `lote3-*` que já existiam).
+
+**Defeitos corrigidos.**
+1. **A busca pedida pelo aviso em tempo real era cancelada.** Quando o "mudou" chegava enquanto outra busca terminava, o `sucesso()` dessa busca trocava a busca de 40 ms pela reserva de 20 s, e a tela atrasava até 20 s.
+   - Correção: a agenda (`rede.js`, `criarAgenda`) ganhou a marca `urgente`. `agora()` liga a marca; `sucesso()` e `falha()` não trocam uma busca urgente pendente; a marca sai quando a busca roda.
+2. **O quadro dizia "Toque em qualquer lugar da tela para liberar" depois do toque.** O estado do áudio só muda depois do `resume()`, que é assíncrono.
+   - Correção: o quadro é refeito quando o áudio muda (`onstatechange` e o fim do `resume()`).
+3. **"Manter a tela acesa" podia ficar presa.** Ligar e desligar rápido deixava a tela acesa com a caixa desmarcada.
+   - Correção: um pedido de trava por vez; a trava que chega depois da caixa desmarcada é solta na hora; o `release` de uma trava velha não apaga a atual.
+
+**Ajustes.**
+- **O primeiro clique no quadro podia se perder.** O quadro era refeito entre o toque e o clique. Agora ele só é refeito depois do clique (ou em 1,5 s, sem clique).
+- **A faixa cobria o topo das folhas e janelas.** Agora `.sobreposicao` também desce o tamanho medido da faixa.
+- **iPhone.** O texto passou a ser: "No iPhone, os avisos chegam só com esta tela aberta. Com outro app aberto ou a tela bloqueada, não há aviso." O botão "Testar em 10 segundos" não aparece no iPhone.
+- **Android.** A nota de como liberar a notificação só aparece no Android. No app instalado, o caminho é "Configurações › Apps › Garçom (ou Entregas) › Notificações".
+- **Aparelho dizendo "sem internet".** O Chrome às vezes erra. Agora o envio confere o servidor (`/saude`, 5 s) antes de recusar, e a faixa não pisca.
+- **Só "sem resposta" conta como falha de rede.** Um erro de JavaScript da tela ao aplicar o estado não vira mais "Sem conexão".
+- **Rotas críticas** também incluem: juntar e redividir no caixa, ajuste e edição do pedido, tirar item da rodada, acrescentar na Frente, ajuste da sessão do caixa e edição de movimento (`PUT`).
+- **Navegador sem AbortController.** A espera desiste no prazo com uma reserva (`Promise.race`).
+- **`acao()`.** Os botões voltam assim que o servidor responde. A busca do estado continua, e quem chamou recebe a tela já atualizada.
+- **Leitor de tela.** A faixa (`role="status"`) é criada vazia na abertura, porque a região `aria-live` precisa existir antes do primeiro aviso.
+- **Painel no computador** (sem tela de toque): "Nova versão do sistema. Atualize a página."
+
+**Mantido.** O prazo de 20 s continua sem chave de envio; a 3C resolve isso antes da publicação.
+
+### Junção com a `qualidade` (07/12)
+
+`git merge qualidade` dentro da `lote3`. A `qualidade` estava em `88da09e`: a Etapa 3 inteira (`9c47e17`) e mais três commits de documentação.
+
+- **`api.js`:** ficou o lado `lote3`. A Etapa 3 tinha acrescentado `tempo`, `semResposta` e `respondeu`, e o `api.js` do Lote 3 já tem os três com o mesmo sentido. Há teste com a regra da Frente (`frServidorRecusou`) em `test/lote3-api-navegador.test.js`:
+  - prazo pelo `tempo`;
+  - 409 com a mensagem do servidor descarta a chave;
+  - 404 e 502 do proxy mantêm a chave;
+  - 503 do nosso servidor;
+  - `naoEnviado`.
+- **`alertas.js`:**
+  - ficou a seção 4 da `lote3`;
+  - a exportação leva as duas listas: `textoCupomConta` e `imprimirConta` (Etapa 3), e `quadroAvisos` e `manterTelaAcesa` (Lote 3);
+  - conferido que `alertas.imprimirConta` (`frente.js`) e `alertas.quadroAvisos` (`garcom.js`, `motoboy.js`) existem;
+  - o topo da seção de avisos passou a aceitar um contexto sem `location` e `navigator`, porque o teste `etapa3-lote11` carrega o `alertas.js` assim para conferir o cupom.
+- **Frente de caixa (`frente.js`, `frEnviarVenda`):** com `err.naoEnviado` (sem internet, ou servidor fora numa rota crítica):
+  - a chave da venda fica;
+  - a venda **não** vira pendente;
+  - aparece a mensagem do `api.js`: "Sem conexão com a internet. Nada foi enviado…".
+
+  Os outros casos continuam como estavam.
+- **Texto da Frente corrigido:** "toque em Receber" virou "toque em Confirmar a venda" (o botão que aparece nessa hora tem esse nome). Mudou na mensagem de "sem resposta" e no aviso de venda travada.
+- **Estoque:** os testes que cobrem a baixa já ligam `ESTOQUE=1` na `qualidade`.
+- Os demais arquivos (`garcom.js`, `estado.js`, `painel/index.html` e este relatório) juntaram sozinhos.
+
+**Suíte depois da junção:** 400/400 (351 da `qualidade` e 49 do Lote 3). Antes da junção, depois das correções da revisão: 309/309.
+
+**Pendente (resolvido, veja o fim desta seção).** A reserva e a liberação da Frente (`frPost`) ainda usavam `fetch` próprio. Passaram a usar `Fomito.api(..., { semTravar, manter })`.
+
+### Roteiro de conferência manual
+
+**Antes.** O celular precisa de **HTTPS** (Service Worker, notificação e Wake Lock não funcionam em `http://` com IP). Use o Render de teste com esta branch ou um túnel HTTPS para o computador. No computador, `http://localhost:3000` serve. Faça Ctrl+F5 em cada tela.
+
+**Chave de envio (3C):** roteiro próprio no fim da subseção 3C, abaixo.
+
+**Computador (Chrome, F12 › aba Rede/Network).**
+1. Abra o painel, o garçom e o cardápio. Em Rede, escolha **Offline**.
+   - Em até uns 15 s, a faixa vermelha "Sem conexão. As informações podem estar desatualizadas desde HH:MM." aparece com **Tentar agora**.
+   - A faixa não cobre o topo do garçom, do motoboy nem do painel no celular (F12 › modo celular).
+2. Ainda offline, tente uma ação (ex.: avançar um pedido). Aparece "Sem conexão com a internet. Nada foi enviado. Confira a rede e tente novamente." e nada muda no servidor.
+3. Volte para **Sem limitação**. A faixa verde "Conexão restabelecida. Informações atualizadas às HH:MM." some em 5 s.
+4. Em Rede, escolha **Slow 3G** (ou um perfil personalizado bem lento). A faixa amarela "Conexão instável…" pode aparecer. Um envio que passar de 20 s mostra "Sem resposta do servidor. A operação pode ter sido registrada. Confira a tela antes de repetir." Confira na tela se a operação entrou antes de repetir.
+5. Com o servidor parado por alguns segundos (ou numa publicação no Render), a faixa aparece. Quando o servidor volta, a tela se atualiza sozinha, e o aviso em tempo real volta sem recarregar.
+6. Abertura sem rede: com Offline marcado, recarregue a tela. Aparece "Sem conexão com o servidor. Tentando novamente…". Desmarque Offline e a tela abre sozinha.
+
+**Celulares Samsung e Motorola (Chrome).**
+1. Entre como garçom (ou motoboy) e toque em **Ativar avisos**. Permita a notificação.
+2. Abra **Detalhes** no quadro. Confira Som "Liberado", Notificação "Permitida" e a caixa "Manter a tela acesa".
+3. Toque em **Enviar aviso de teste**: a notificação aparece na barra, com o ícone laranja, e o celular toca e vibra.
+4. Toque em **Testar em 10 segundos** e vá para outro aplicativo (tela acesa). Em 10 s, a notificação chega. Ao tocar nela, a tela do Fomito volta.
+5. Marque **Manter a tela acesa** e deixe o celular parado. A tela não apaga. Troque de app e volte: continua acesa.
+6. Instale o app: menu do Chrome › **Instalar app** (ou Adicionar à tela inicial). O ícone "Garçom" ou "Entregas" aparece. Abra pelo ícone e repita o passo 3.
+7. Bloqueie a tela, peça para alguém marcar um pedido como pronto e desbloqueie. O aviso chega ao desbloquear. Esse é o limite da v1, sem Web Push.
+8. Bloqueie a notificação nas configurações do site e volte. O quadro mostra "Bloqueada" e a explicação de como liberar.
+
+**iPhone (Safari).**
+1. No navegador, o quadro mostra a Notificação "Indisponível neste navegador" e a explicação do iPhone. O som toca com a tela aberta.
+2. Compartilhar › **Adicionar à Tela de Início**. Abra pelo ícone, toque em **Ativar avisos** e permita. **Enviar aviso de teste** mostra a notificação com o app aberto (iOS 16.4 ou mais novo).
+3. Com a tela bloqueada, não há aviso. Isso está escrito no quadro.
+
+### Frente de caixa usa Fomito.api na reserva e liberação (07/12)
+
+- **`frente.js`, `frPost`:** o `fetch` próprio saiu. A reserva, a renovação de 40 s e a liberação passam por `Fomito.api("POST", url, corpo, { semTravar: true, prazo: FR_TEMPO_MS })`. Ganham a conferência de "sem internet", as marcas `naoEnviado`, `semResposta`, `status` e `respondeu`, o cabeçalho do aparelho e a volta ao Portal no 401. A tela não fica "ocupada" a cada renovação.
+- **Saída da página (`pagehide`):** a liberação vai com `manter: true`, que no `api.js` é `keepalive` e sem prazo. O `fetch` sai na hora, ainda dentro do `pagehide`, porque `/frente/liberar` não é rota crítica (não há conferência antes). Só com o aparelho sem internet o envio espera a conferência e pode não sair; aí a reserva vence sozinha no servidor em 2 minutos. Não foi preciso `fetch` próprio nem `sendBeacon`.
+- **409 da reserva:** igual. "sendo recebida por X" mostra quem está recebendo e o botão **Assumir** do administrador, pela mensagem do servidor.
+- **404:** só fecha a conta (ou para a renovação) quando a mensagem é do nosso servidor (`respondeu`). Um 404 do proxy virava "a conta não existe".
+- **Sem resposta na reserva:** a tela mostra "Sem conexão com o servidor. Verifique a internet e tente novamente." com **Tentar novamente**, como antes. O texto do `api.js` ("pode ter sido registrada") é para vendas e pagamentos, e a reserva pode ser repetida sem risco.
+- **Venda e cobranças:** já usavam `Fomito.acao` com `tempo: FR_TEMPO_MS`. A regra da chave não mudou: a chave só é descartada num 4xx com a mensagem do servidor; com `naoEnviado`, a chave fica e a venda não vira pendente.
+- **Teste novo** em `test/lote3-api-navegador.test.js`: `frente.js` não tem `fetch(` próprio, e a liberação com `{ semTravar, manter }` sai no mesmo passo (`keepalive`, sem prazo, sem travar), mesmo com a conexão "sem".
+
+### 3C · Chave de envio contra pedido, rodada e recebimento em dobro (07/12)
+
+**Problema.** Quando a resposta de um envio se perdia ("sem resposta") e a pessoa tocava de novo, o servidor gravava duas vezes:
+- `POST /pedidos` (cardápio e Lançar pedido): **pedido em dobro**;
+- `POST /comandas/lancar` (QR, garçom e painel): **rodada em dobro na cozinha**;
+- `POST /convenios/:tel/receber`: **recebimento em dobro**.
+
+Além disso, "Fechar conta" ia só pelo número da mesa, e uma nova tentativa podia fechar a comanda seguinte da mesma mesa.
+
+**Modelo.** A venda da Frente de caixa (`frenteChave`). A tela manda uma chave por envio e repete a MESMA chave depois de "sem resposta". O servidor devolve o que já gravou. Sem chave (tela antiga), nada muda.
+
+**Servidor (`src/servicos.js`).**
+- **Pedido (`criarPedido`, ~638):**
+  - a chave vai em `dados.envio = { chave, hash, equipe }`, com índice único parcial `pedidos_envio` no fim do `schema.sql`;
+  - antes de conferir de novo horário, itens e caixa, a função procura a chave (`pedidoPeloEnvio`, ~611) e devolve o pedido achado só para o mesmo dono: a equipe, no Lançar pedido, ou o mesmo cliente, pelo celular da conta. Outro dono: 409 "Este envio não pertence a esta conta…" (texto corrigido na revisão);
+  - mesma chave com outro conteúdo (hash dos itens, modo, pagamento, endereço e "Já foi pago", como no `frenteHash`): 409 "Este pedido já foi registrado (#N) com outros itens.";
+  - duas tentativas ao mesmo tempo: a segunda esbarra no índice (23505) e devolve a primeira;
+  - limite de pedidos por hora: o limitador conta primeiro e, só quando ele recusa, um reenvio já gravado passa (`limiteOuReenvio`, `src/rotas.js`; corrigido na revisão);
+  - a chave não vai para as telas: `pedidoParaTela` (`src/estado.js` ~13), a resposta do `criarPedido` e, depois da revisão, também as respostas da equipe (`alterarPedido` e o fechamento).
+- **Rodada (`lancarNaComanda`, ~1308):**
+  - a rodada leva a chave, e as DUAS partes da rodada mista (com e sem cozinha, lote 10 da Etapa 3) levam a mesma;
+  - com a comanda travada, se já existe uma rodada com essa chave, a comanda volta como está, sem rodada nova, sem baixa de estoque e sem aviso (~1372);
+  - mesa sem comanda com duas tentativas ao mesmo tempo: o 23505 de `comandas_uma_aberta_por_mesa` refaz uma vez, e a segunda vira reenvio;
+  - pelo QR, o mesmo limite (o limitador primeiro; `rodadaJaGravada` só quando ele recusa);
+  - a chave das rodadas não vai para as telas (`comandaDaLinha`, ~41).
+- **Convênio (`receberConvenio`, ~2486):**
+  - coluna `chave` em `convenio_pagamentos`, com índice único parcial `convenio_pagamentos_chave` no fim do schema;
+  - o reenvio devolve o recebimento gravado (com o devido atual);
+  - outro cliente: 409; outro valor ou forma: 409;
+  - ao mesmo tempo: o 23505 devolve o primeiro;
+  - a gravação ficou em `receberConvenioNovo` (~2516), sem mudar as regras.
+- **Fechar conta (`fecharComanda`, ~1611):** a tela manda qual comanda estava vendo. Se não for a aberta, 409 "Esta mesa foi fechada e reaberta. Confira a conta.".
+  - **Diferença do plano:** o plano falava no número da comanda, mas a comanda aberta ainda não tem número (ele sai no fechamento). Por isso a identificação é o `abertaEm` da comanda, que as telas já têm.
+
+**Telas.**
+- `Fomito.novaChave()` usa o mesmo código do `frChave`, e `Fomito.comChave(nome, corpo, enviar)` está no `api.js` (~643 e ~662).
+- A chave fica guardada enquanto o conteúdo não muda. Ela é descartada depois do sucesso e quando o servidor responde 4xx com a mensagem dele. "Sem resposta" e "nada foi enviado" mantêm a chave.
+- Nas rotas com chave, a mensagem de "sem resposta" é: "Sem resposta do servidor. A operação pode ter sido registrada. Toque novamente para confirmar: ela não será registrada duas vezes." (`rede.js` ~230).
+- **Onde entrou:** nos envoltórios compartilhados, que cobrem todas as telas sem mexer nelas:
+  - `pedidos.js` (`criar`): cardápio (`confirmarPedido`) e painel (Lançar pedido);
+  - `comandas.js` (`lancar`): QR do cliente (`enviarParaComanda`), garçom (Enviar para a cozinha) e painel (lançar na mesa). A palavra-chave fica fora do conteúdo comparado;
+  - `convenios.js`: convênio recebido no painel;
+  - `comandas.js` (`fechar`) e `frente.js` mandam o `abertaEm`. Na Frente, o 409 "fechada e reaberta" fecha a janela, como "A conta mudou".
+
+**Testes.**
+- `test/lote3c-chave.test.js` (banco, 8):
+  - mesma chave em sequência e em `Promise.all` gera 1 pedido (cliente e Lançar pedido);
+  - chave de outro cliente ou da equipe dá 409;
+  - outros itens dão 409;
+  - chave inválida dá 400;
+  - sem chave, continua como antes;
+  - a chave não aparece no estado (equipe e cliente);
+  - rodada com a mesma chave: 1 rodada, inclusive na mesa sem comanda ao mesmo tempo e na rodada mista (nenhuma das duas partes em dobro);
+  - fechar com `abertaEm` de outra comanda dá 409;
+  - convênio com a mesma chave: 1 recebimento e 1 lançamento no caixa, em sequência e ao mesmo tempo.
+- `test/lote3-api-navegador.test.js`: a chave na tela. Mesma chave com o mesmo conteúdo; "sem resposta" e 502 mantêm; sucesso e 4xx do servidor descartam; conteúdo diferente gera chave nova; mensagem nova.
+
+**Suíte:** 410/410 (401 da `qualidade` em `591f392`, mais 9).
+
+**Limite (resolvido na revisão).** Antes, se o caixa fechasse ou um item esgotasse entre a 1ª tentativa e o reenvio da rodada, o reenvio era recusado. Agora a rodada repetida é conferida antes dessas conferências, como no pedido e no convênio.
+
+**Roteiro da 3C (computador, F12 › Rede).**
+1. **Cardápio do cliente.**
+   - Monte uma retirada e, em Rede, crie um perfil lento (ex.: 30 s de latência) ou marque **Offline** logo depois de tocar em Confirmar.
+   - Aparece "Sem resposta do servidor… Toque novamente para confirmar: ela não será registrada duas vezes.".
+   - Volte a rede e toque de novo: um pedido só no painel.
+2. **Garçom.** Faça o mesmo com "Enviar para a cozinha" numa mesa nova e numa rodada com bebida e lanche. Na cozinha, a rodada aparece uma vez só, e a bebida também.
+3. **Painel.** Faça o mesmo com o Lançar pedido, o lançar na mesa e o "Receber" do convênio. O extrato mostra um recebimento só.
+4. **Fechar conta.** Abra a conta de uma mesa em dois aparelhos. Feche num deles e abra a mesma mesa de novo. No outro aparelho, tente fechar: aparece "Esta mesa foi fechada e reaberta. Confira a conta.".
+
+### Revisão independente da 3C e correções (07/12)
+
+A revisão confirmou que o servidor deduplica certo. Ela achou **3 defeitos de dinheiro nas telas**, além de ajustes de função, segurança e texto. Os cenários do revisor viraram testes do repositório: `test/lote3c-chave.test.js` (banco) e `test/lote3-api-navegador.test.js` (tela).
+
+**Dinheiro.**
+1. **D1 · O "Fechar conta" do garçom reenviado fechava a comanda seguinte da mesa.**
+   - Causa: o `comandas.fechar` lia o `abertaEm` do estado ao vivo, na hora do envio. Se a mesa fosse fechada e reaberta com o mesmo total enquanto a resposta se perdia, o reenvio fechava a comanda nova e lançava o pagamento de novo.
+   - Correção: o garçom captura o `abertaEm` quando a janela de fechar abre (`garcom.js`, `abrirFechamento`) e o passa por parâmetro. A Frente de caixa já fazia assim.
+   - O reenvio agora dá 409 e não lança nada.
+2. **D2 · Uma chave antiga reaproveitada engolia um envio legítimo e igual.** Exemplos: as mesmas 2 cervejas 40 minutos depois; dois clientes sem nome no balcão com "Já foi pago".
+   - **Na tela,** a chave vencia em 3 minutos depois da última tentativa sem resposta (trocado na segunda revisão, abaixo: com o formulário aberto, ela não vence). Ela é descartada ao fechar a janela de lançar (garçom, Lançar pedido e convênio). Fica também no `sessionStorage`, para resistir a um recarregar da página.
+   - **No servidor,** só é reenvio o pedido, a rodada ou o recebimento com menos de 10 minutos. Depois disso, a mesma chave dá 409 "Este envio é antigo. Confira e lance de novo.", a tela descarta a chave e o próximo toque lança normalmente.
+   - **Em todas as telas** (garçom, QR, Lançar pedido, convênio e cardápio do cliente), quando o servidor devolve o que já estava gravado, aparece "Já estava registrado (#N às HH:MM). Confira antes de lançar de novo." no lugar de "enviado" ou "lançado". Na rodada, o "#N" vira o número do pedido da mesa ("2º pedido da mesa 04 às 19:40"), porque a comanda aberta ainda não tem número. No convênio, vira "recebimento #N".
+3. **D3 · No Lançar pedido › Mesa, a rodada que abre a comanda gerava chave nova no reenvio.**
+   - Causa: a 1ª tentativa ia com o nome e o celular, e o reenvio ia sem, porque a mesa já tinha nome.
+   - Correção: o nome e o celular saíram do conteúdo comparado da chave, como a palavra-chave.
+
+**Função.**
+- **F1:** no convênio, a chave é procurada de novo depois de travar o cliente. A 2ª tentativa ao mesmo tempo devolve o recebimento gravado, em vez de um 400 falso ("não é possível receber um valor maior").
+- **F2:** na rodada, o reenvio é conferido antes do caixa, dos itens (esgotado) e do horário da loja.
+  - A leitura é sem trava (só devolve o que já está gravado), com o mesmo acesso da trava: o celular já faz parte da comanda, ou a equipe não precisa da palavra.
+  - A trava da comanda não foi colocada antes da do caixa, para não inverter a ordem das travas, o que poderia travar duas operações uma esperando a outra.
+- **F3:** coberto pelo aviso "Já estava registrado".
+
+**Segurança e texto.**
+- A chave precisa ser texto (`typeof chave === 'string'`). Lista, objeto ou número dão 400.
+- O `envio` saiu das respostas da equipe (`alterarPedido` e o fechamento).
+- No limite de pedidos, o limitador conta primeiro, e a chave só é consultada quando ele recusa.
+- **T1:** no convênio, a janela de pagamento envia com ela aberta. Com "sem resposta", ela continua aberta, com os campos, para tocar de novo (`janelaPagamento` com `enviar`, `painel.js`).
+- **T2:** "não pertence a este aparelho" virou "não pertence a esta conta".
+
+**"Já foi pago" no Lançar pedido.**
+- A sugestão era travar os campos depois de "sem resposta". A solução adotada deixa o caixa e o valor recebido fora do conteúdo comparado da chave.
+- Assim, trocar um deles no reenvio manda a MESMA chave, e o servidor devolve o pedido gravado, com o aviso "Já estava registrado". Não há pedido em dobro, e a tela não precisou de um estado novo.
+- Trocar a forma de pagamento ou os itens continua sendo outro envio.
+
+**Testes novos.**
+- **Banco (7):**
+  - **A:** fechar reenviado depois de reabrir com o mesmo total dá 409, sem lançamento;
+  - **B:** a mesma rodada 40 minutos depois dá 409 "antigo" e, com chave nova, entra; dentro dos 10 minutos, volta com o número do pedido e a hora;
+  - **C:** "Já foi pago" no balcão: a chave antiga dá 409, o 2º pedido entra (e no caixa); ao mesmo tempo, 1 pedido e 1 lançamento; outro caixa ou valor recebido no reenvio devolve o mesmo pedido;
+  - **D (F1):** convênio quitado ao mesmo tempo com a mesma chave;
+  - **E:** chave só como texto de 8 a 80; reenvio de pedido cancelado devolve o cancelado; texto "esta conta";
+  - **F2:** reenvio da rodada com o item esgotado depois;
+  - a chave fica fora das respostas da equipe.
+- **Tela (4):**
+  - validade de 3 minutos, `esquecerChave` e `sessionStorage`;
+  - D1 (o `abertaEm` capturado) e D3 (a mesma chave sem o nome e com a palavra);
+  - "Já foi pago" com outro caixa;
+  - textos de "Já estava registrado".
+
+**Suíte:** 421/421.
+
+**Roteiro (acrescenta ao da 3C).**
+1. **Garçom.**
+   - Abra "Fechar conta", deixe a rede Offline logo depois de tocar em Confirmar e volte a rede.
+   - Em outro aparelho, feche e reabra a mesa com o mesmo consumo.
+   - No primeiro aparelho, toque de novo: aparece "Esta mesa foi fechada e reaberta. Confira a conta." e nada entra no caixa.
+2. **Cardápio, garçom, Lançar pedido e convênio.**
+   - Depois de um "sem resposta", toque de novo: aparece "Já estava registrado (…). Confira antes de lançar de novo.".
+   - Feche a janela e lance de novo: entra como envio novo.
+3. **Convênio.** Com Offline depois de "Receber pagamento", a janela continua aberta com os valores. Volte a rede e toque de novo.
+
+### Segunda revisão da 3C e correções (07/12)
+
+A segunda revisão confirmou as correções D1 e D3. Ela achou mais dois casos de duplicação, um aviso fraco e três problemas prováveis nas telas. Os cenários do revisor viraram testes do repositório.
+
+**Duplicação.**
+1. **A chave vencia em 3 minutos na tela, e um reenvio depois disso duplicava.**
+   - Com o formulário aberto, a chave não vence mais (`api.js`).
+   - Ela só é descartada no sucesso, num 4xx do servidor ou quando a janela fecha. Passados 10 minutos, quem recusa é o servidor.
+   - Ao abrir a página, as chaves guardadas no `sessionStorage` há mais de 10 minutos não voltam.
+2. **A rodada reenviada depois de a comanda fechar abria uma comanda nova em dobro.**
+   - Se a chave não está na comanda aberta, o servidor procura também nas comandas fechadas há menos de 10 minutos, antes do caixa e dos itens e de novo com a comanda travada (`recusarRodadaDeComandaFechada`).
+   - Achando, responde 409 "Esse pedido já entrou na comanda #N, fechada às HH:MM.". Isso vale também se outra pessoa já reabriu a mesa.
+   - O `rodadaJaGravada` do limite do QR enxerga essas comandas.
+
+**Aviso.**
+3. **O 409 de envio antigo agora diz o que já foi registrado:** "Já foi registrado há mais de 10 minutos (#N às HH:MM). Confira antes de lançar de novo." Na rodada, o rótulo é "2º pedido da mesa 04 às 19:40"; no convênio, "recebimento #77 às 19:40". A tela mostra a mensagem do servidor.
+- **Sugestão feita:** no "Já foi pago", o aviso de "Já estava registrado" diz em qual caixa o pagamento ficou, por exemplo "(#1042 às 19:40; pagamento registrado no caixa Gaveta do balcão)". O nome vem do lançamento do pedido no caixa novo.
+
+**Telas.**
+4. **Convênio:** a chave compara só o valor, a forma e o desconto, como no "Já foi pago". Mudar o caixa, o valor entregue ou a observação depois de "sem resposta" reenvia o MESMO recebimento.
+5. **Fechar a janela durante o envio.**
+   - O `Fomito.esquecerChave` não apaga uma chave com envio no ar; ela sai sozinha no sucesso ou no 4xx.
+   - Com o envio no ar, a janela não fecha (Esc, fundo e botão fechar mostram "Aguarde: … ainda está sendo enviado."). Vale na janela de pagamento do painel (`janelaPagamento`), na janela de lançar do garçom e no Lançar pedido (fechar, Esc, abrir de novo e editar).
+   - Como a janela não fecha, a resposta sempre chega com ela aberta. Por segurança, o Lançar pedido também não quebra se a janela já tiver saído: mostra o toast e atualiza a lista.
+6. **Lançar pedido:** Esc e abrir a janela de novo descartam as chaves do pedido e da rodada, menos a que está com envio no ar.
+
+**Testes.**
+- **Banco (`test/lote3c-chave.test.js`, 2 novos e 3 atualizados):**
+  - **X1:** o reenvio depois de fechar dá 409 com o número e a hora, sem comanda nova. Com a mesa já reaberta por outra pessoa, também dá 409 e a comanda nova não ganha a rodada. Depois de 10 minutos, entra como envio novo.
+  - convênio antigo com "recebimento #id";
+  - as mensagens novas de "antigo" na rodada e no pedido;
+  - o caixa no "Já foi pago" repetido.
+- **Tela (`test/lote3-api-navegador.test.js`):**
+  - a chave não vence com o formulário aberto (30 minutos), resiste a recarregar a página, não volta guardada há mais de 10 minutos e morre ao fechar;
+  - fechar com o envio no ar não apaga a chave;
+  - o convênio compara valor, forma e desconto;
+  - texto do caixa no aviso.
+
+**Suíte:** 425/425.
+
 ## Etapa 4 · Permissões · lote 1 (base, sem mudar comportamento)
 
 Branch `etapa4` (worktree a partir de `qualidade` em `6ce51d4`). Plano: `ETAPA4-PLANO-TECNICO.md`, lote 1. **Nenhuma rota, serviço, `lerSessao` ou tela mudou**: quem entra continua vendo e fazendo exatamente o mesmo. O lote só prepara o banco, o catálogo e as funções que os lotes 2 a 6 vão usar.
@@ -2883,3 +3260,29 @@ Os guias não estão nesta branch e não foram editados. Ao juntar, é preciso a
 - **GUIA-MOTOBOY.md**
   - **§2.2:** a tabela "com desconto / com acréscimo" passa a "A loja mudou o valor"; quem muda não é só o administrador.
   - **§3:** "Cliente não tem o valor todo" passa a "Se a loja autorizar…", porque qualquer pessoa com a permissão pode.
+
+## Etapa 4 · Junção da qualidade (2f022f8, Lote 3 completo)
+
+A `qualidade` atual entrou na `etapa4`. Ela traz:
+- o Lote 3A e 3B (rede, alertas, `sw.js` e apps instaláveis);
+- o Lote 3C (chave de envio em `criarPedido`, `lancarNaComanda`, `receberConvenio` e `fecharComanda`, e o `limiteOuReenvio` nas rotas);
+- a Frente de caixa com `Fomito.api` na reserva;
+- documentos.
+
+**Conflitos e como ficaram**
+- **`src/estado.js`:** a sessão da Etapa 4 (perfil, permissões e teto) ganhou o campo `sistema` da `qualidade`.
+- **`src/schema.sql`:** os dois blocos ficaram, um depois do outro: a Etapa 4 (`perfis` e as colunas novas de `usuarios`) e o Lote 3C (os índices de chave de envio e `convenio_pagamentos.chave`).
+- **`src/servicos.js` (`receberConvenio`):** juntou a `chave` da 3C com o `usuario` da Etapa 4. A 3C passou o corpo para `receberConvenioNovo`, e o `usuario` (o teto do desconto) agora também é passado para ela. Sem isso, o desconto no acerto do convênio dava `usuario is not defined` (a suíte pegou).
+- **Este relatório:** a seção do Lote 3 vem antes das seções da Etapa 4.
+
+**O que se juntou sozinho e foi conferido**
+- `POST /pedidos` e `/comandas/lancar`: a guarda `exigirSeEquipe` continua como primeiro passo da rota, antes do `limiteOuReenvio` da 3C.
+- O `conferirAjuste(…, usuario || perfil)` continua nos nove caminhos.
+- `garcom.js`, `pedido.js`, `convenios.js`, `painel.js` e `frente.js` ficaram com as duas mudanças: as permissões da Etapa 4 e a trava da janela durante o envio e o `esquecerChave` do Lote 3.
+- `api.js` e `alertas.js` não tinham mudança da Etapa 4.
+- O `sw.js` não guarda arquivos, e os arquivos novos (`permissoes.js` e `equipe.js`) não precisam entrar nele.
+
+**Verificação**
+- O mapa de rotas e a lista do `server.js` não mudaram: a 3C não criou rotas novas, e o `/sw.js` é estático.
+- O teste estático de chaves e o `node --check` de todo `public/` e `src/` passaram.
+- Suíte completa: **506 de 506** (425 da `qualidade` e os testes da Etapa 4).

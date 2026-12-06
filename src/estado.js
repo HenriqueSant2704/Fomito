@@ -10,7 +10,7 @@ const { pedidoDaLinha, comandaDaLinha, comandaDaEquipe, clienteParaTela } = requ
 /* Pedido para as telas: sem pagamentoConvenio (fase C), que liga a venda no convênio ao turno e é só do servidor
    (traz o nome de quem recebeu e o motivo de estorno; o cliente não deve ver). Na gravação o servidor usa pedidoDaLinha inteiro. */
 const pedidoParaTela = (r) => {
-  const { pagamentoConvenio: _, recebendo, ...p } = pedidoDaLinha(r);
+  const { pagamentoConvenio: _, recebendo, envio: _envio, ...p } = pedidoDaLinha(r); // envio: a chave de envio (Lote 3C) fica no servidor
   /* Etapa 3: o aviso "em recebimento no caixa" vai para a equipe só enquanto vale (2 minutos, renovado pela tela) */
   if (recebendo && Number(recebendo.ate) > Date.now()) p.recebendo = { por: recebendo.por, quem: recebendo.quem, ate: recebendo.ate };
   return p;
@@ -268,6 +268,11 @@ async function maisPedidos() {
   return cacheMaisPedidos.ids;
 }
 
+/* Lote 3A: versão publicada (commit do Render ou a do package.json), resumida e sem revelar o commit.
+   Quando muda com a tela aberta, a faixa do topo oferece "Atualizar". */
+const SISTEMA = require('crypto').createHash('sha256')
+  .update(String(process.env.RENDER_GIT_COMMIT || require('../package.json').version)).digest('hex').slice(0, 10);
+
 async function estado(req, res) {
   /* O cardápio do cliente (?tela=cliente) recebe sempre a visão de CLIENTE, mesmo com a equipe logada
      no mesmo navegador (ajuste 81): antes, quem estava no painel via em "Meus pedidos" os pedidos da loja toda. */
@@ -275,7 +280,7 @@ async function estado(req, res) {
   const atual = loja.obter();
   /* Etapa 4: a sessão leva o perfil, as permissões efetivas e o teto (as telas do lote 5 usam). Vêm do banco a cada
      chamada (lerSessao): o administrador muda a permissão e o painel recebe a nova no próximo /estado, sem novo login. */
-  const r = { sessao: u ? { nome: u.nome, usuario: u.usuario, perfil: u.perfil, perfilNome: u.perfilNome || null, permissoes: u.permissoes || [], teto: u.teto ?? null } : null, versao: atual.versao, agora: Date.now() };
+  const r = { sessao: u ? { nome: u.nome, usuario: u.usuario, perfil: u.perfil, perfilNome: u.perfilNome || null, permissoes: u.permissoes || [], teto: u.teto ?? null } : null, versao: atual.versao, agora: Date.now(), sistema: SISTEMA };
   /* Cliente do cardápio identificado (vale também se a equipe está logada no mesmo navegador) */
   r.cliente = req.cliente ? clienteParaTela(req.cliente, req.cliente.expiraEm) : null;
 

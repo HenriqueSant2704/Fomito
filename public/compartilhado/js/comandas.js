@@ -41,10 +41,19 @@ window.Fomito = window.Fomito || {};
    * Lança uma rodada. Se a mesa não tem comanda aberta, abre uma.
    * O cliente manda o código do QR da mesa; o garçom e o painel mandam o número.
    */
-  const lancar = (mesa, itens, { nome = "", telefone = "", palavra = "" } = {}) => Fomito.acao("POST", "/comandas/lancar", {
-    mesa: Number(mesa), codigo: Fomito.codigoMesa, nome, telefone, palavra,
-    itens: itens.map(({ id, qtd, extras = [], obs = "", sem = [], escolha = null, tam = null }) => ({ id, qtd, extras, obs, sem, ...(escolha ? { escolha } : {}), ...(tam ? { tam } : {}) })),
-  });
+  /* Lote 3C: com chave de envio (a mesma chave no reenvio depois de "sem resposta": sem rodada em dobro na cozinha).
+     Ficam fora do conteúdo comparado a palavra-chave e, na revisão, o nome e o celular: a 1ª tentativa abre a comanda
+     com eles e o reenvio vai sem (a mesa já tem nome), e precisa ser o MESMO envio. */
+  const nomeDaRodada = (mesa) => `rodada-${Number(mesa) || Fomito.codigoMesa}`;
+  const lancar = (mesa, itens, { nome = "", telefone = "", palavra = "" } = {}) => {
+    const corpo = {
+      mesa: Number(mesa), codigo: Fomito.codigoMesa,
+      itens: itens.map(({ id, qtd, extras = [], obs = "", sem = [], escolha = null, tam = null }) => ({ id, qtd, extras, obs, sem, ...(escolha ? { escolha } : {}), ...(tam ? { tam } : {}) })),
+    };
+    return Fomito.comChave(nomeDaRodada(mesa), corpo, (c, op) => Fomito.acao("POST", "/comandas/lancar", { ...c, nome, telefone, palavra }, op));
+  };
+  /** Fechou a janela de lançar ou trocou de mesa: a chave guardada da rodada vai junto */
+  const esquecerRodada = (mesa) => Fomito.esquecerChave(nomeDaRodada(mesa));
 
   /** Muda o status de uma rodada (índice) da mesa */
   const statusRodada = (mesa, indice, status) => Fomito.acao("POST", `/comandas/${mesa}/rodadas/${indice}`, { status });
@@ -57,7 +66,10 @@ window.Fomito = window.Fomito || {};
    * pagamentos: [{ forma, valor, recebido? }]
    * esperado (Etapa 3): o total que a tela mostrava; se a conta mudou nesse meio tempo, o servidor recusa (409) para conferir.
    */
-  const fechar = (mesa, { pagamentos, pessoas = 1, ajuste = null, esperado }) => Fomito.acao("POST", `/comandas/${mesa}/fechar`, { pagamentos, pessoas, ajuste, esperado });
+  /* Lote 3C: vai junto qual comanda a tela estava vendo (abertaEm): se a mesa foi fechada e reaberta, o servidor recusa (409).
+     Revisão: o abertaEm vem de quem chama, capturado quando a janela de fechar ABRIU. Lido aqui, na hora do envio, um
+     reenvio depois de a mesa reabrir mandaria o da comanda nova e fecharia a conta errada. */
+  const fechar = (mesa, { pagamentos, pessoas = 1, ajuste = null, esperado, abertaEm }) => Fomito.acao("POST", `/comandas/${mesa}/fechar`, { pagamentos, pessoas, ajuste, esperado, abertaEm });
 
   /**
    * Cancelar um pedido da mesa (rodada) ou a comanda inteira, com motivo (atendente e administrador).
@@ -171,5 +183,5 @@ window.Fomito = window.Fomito || {};
   /** Quantas mesas a loja tem (Configurações → Loja e entrega) */
   const totalMesas = () => Number(Fomito.dados?.lanchonete?.mesas) || 0;
 
-  Fomito.comandas = { abertas, fechadas, daMesa, lancar, trocarPalavra, liberarEquipe, quemPediu, origem, integrantes, ehComplemento, numeroPedido, rotuloPedido, esc, statusRodada, pedirConta, fechar, cancelar, total, totalRodada, precoItem, qtdItens, STATUS, PROXIMO, hora, mesaTexto, totalMesas };
+  Fomito.comandas = { abertas, fechadas, daMesa, lancar, esquecerRodada, trocarPalavra, liberarEquipe, quemPediu, origem, integrantes, ehComplemento, numeroPedido, rotuloPedido, esc, statusRodada, pedirConta, fechar, cancelar, total, totalRodada, precoItem, qtdItens, STATUS, PROXIMO, hora, mesaTexto, totalMesas };
 })();

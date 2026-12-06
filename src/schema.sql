@@ -443,3 +443,12 @@ ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS perfil_id int REFERENCES perfis(id
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS permissoes_mais text[] NOT NULL DEFAULT '{}';
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS permissoes_menos text[] NOT NULL DEFAULT '{}';
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS teto_ajuste numeric(5,2) CHECK (teto_ajuste >= 0 AND teto_ajuste <= 100);
+
+-- LOTE 3C (07/12): chave de envio contra pedido, rodada e recebimento em dobro. A tela manda uma chave por envio e
+-- repete a mesma quando a resposta se perde; o servidor devolve o que já foi gravado (modelo: pedidos_frente_chave).
+-- Pedido (cardápio e Lançar pedido): dados.envio = { chave, hash, equipe }.
+CREATE UNIQUE INDEX IF NOT EXISTS pedidos_envio ON pedidos ((dados->'envio'->>'chave')) WHERE dados ? 'envio';
+-- Recebimento do convênio.
+ALTER TABLE convenio_pagamentos ADD COLUMN IF NOT EXISTS chave text;
+CREATE UNIQUE INDEX IF NOT EXISTS convenio_pagamentos_chave ON convenio_pagamentos (chave) WHERE chave IS NOT NULL;
+-- A rodada da mesa guarda a chave dentro da comanda (dados.rodadas[].chave), conferida com a comanda travada.

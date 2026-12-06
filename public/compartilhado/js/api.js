@@ -6,7 +6,10 @@
      2. carrega os scripts da tela, na ordem;
      3. pede o estado de novo a cada 3 segundos (o "tempo real": o cliente
         pede no celular e o painel, o garçom e o motoboy veem na hora);
-     4. faz as ações (Fomito.acao), que sempre passam pelo servidor.
+     4. faz as ações (Fomito.acao), que sempre passam pelo servidor;
+     5. cuida da conexão (Lote 3A): prazos, uma busca por vez, recuo nas
+        falhas, vigia do aviso em tempo real e a faixa "Sem conexão" no topo.
+        As regras puras ficam em rede.js (carregado antes deste arquivo).
 
    As telas leem tudo de Fomito.estado de forma imediata (sem esperar),
    como no protótipo. Só as ações esperam o servidor responder.
@@ -15,6 +18,9 @@
 window.Fomito = window.Fomito || {};
 
 (() => {
+  const R = Fomito.rede; // rede.js: uma linha <script> antes desta em cada index.html
+  const tela = location.pathname.split("/").filter(Boolean)[0] || "cliente";
+  document.documentElement.setAttribute("data-fomito-tela", tela); // a faixa da conexão desloca o topo de cada tela
   /* Cardápio do cliente (não é painel, garçom, motoboy nem portal). Vai em cada chamada como "X-Tela: cliente":
      com a equipe logada no mesmo navegador, o pedido feito pelo cardápio continua sendo do CLIENTE */
   const telaDoCliente = !["painel", "garcom", "motoboy", "portal"].includes(location.pathname.split("/").filter(Boolean)[0]);
@@ -63,43 +69,110 @@ window.Fomito = window.Fomito || {};
   const travar = () => { ocupadas++; document.body?.classList.add("ocupado"); };
   const destravar = () => { if (--ocupadas === 0) document.body?.classList.remove("ocupado"); };
 
-  /* opcoes.tempo (ms, Frente de caixa): sem resposta nesse tempo, a chamada é cancelada e vira "sem resposta" (erro sem status). */
+  /* Saúde da conexão ("ok", "instavel" ou "sem"), alimentada pelas buscas do estado */
+  const saude = R.criarSaude();
+  const semInternet = () => typeof navigator !== "undefined" && navigator.onLine === false;
+  const erroRede = (mensagem, marcas) => Object.assign(new Error(mensagem), marcas);
+  const erroSemResposta = (metodo, extra, comChave = false) => erroRede(
+    metodo === "GET" ? R.MENSAGENS.leituraFalhou : comChave ? R.MENSAGENS.semRespostaComChave : R.MENSAGENS.semResposta, { semResposta: true, ...extra });
+
+  /**
+   * Chamada à API. opcoes:
+   *   semTravar → não trava os botões da tela enquanto espera (ex.: reserva da Frente de caixa);
+   *   manter    → o envio continua mesmo se a página fechar (keepalive, sem prazo);
+   *   prazo     → prazo próprio em ms (tempo: o mesmo, nome usado pela Frente de caixa).
+   * Erros: naoEnviado (nada saiu do aparelho), semResposta (saiu, mas a resposta não veio a tempo),
+   * status (o servidor respondeu com erro) e respondeu (a mensagem é do NOSSO servidor, não do proxy).
+   */
   function api(metodo, url, corpo, opcoes = {}) {
     if (metodo === "GET") return chamar(metodo, url, corpo, opcoes);
     const chave = `${metodo} ${url} ${corpo === undefined ? "" : JSON.stringify(corpo)}`;
     if (emAndamento.has(chave)) return emAndamento.get(chave);
     /* Enquanto o servidor não responde, os botões ficam travados (sem envio em dobro) */
-    travar();
-    const envio = chamar(metodo, url, corpo, opcoes).finally(() => { emAndamento.delete(chave); destravar(); });
+    const trava = !opcoes.semTravar;
+    if (trava) travar();
+    const envio = enviar(metodo, url, corpo, opcoes).finally(() => { emAndamento.delete(chave); if (trava) destravar(); });
     emAndamento.set(chave, envio);
     return envio;
   }
 
-  /* Erro de quem chama: status (HTTP) e respondeu = o NOSSO servidor respondeu com a mensagem de erro (JSON com "error").
-     Sem status = sem resposta (rede caiu, tempo esgotado). 5xx do proxy (Render reiniciando) vem sem "error": respondeu = false. */
-  const SEM_RESPOSTA = "Sem conexão com o servidor. Verifique a internet e tente novamente.";
-  async function chamar(metodo, url, corpo, { tempo = 0 } = {}) {
-    const ctl = tempo && typeof AbortController !== "undefined" ? new AbortController() : null;
-    const relogio = ctl ? setTimeout(() => ctl.abort(), tempo) : null;
+  /* Envio (POST/PUT/DELETE): sem internet nada sai; rota crítica com a conexão caída confere antes.
+     O aparelho dizer "sem internet" não basta (o Chrome às vezes erra): confere o servidor antes de recusar. */
+  async function enviar(metodo, url, corpo, opcoes) {
+    if (semInternet() && !(await servidorResponde())) {
+      perdeuRede();
+      throw erroRede(R.MENSAGENS.semInternet, { naoEnviado: true });
+    }
+    if (saude.estado === "sem" && R.rotaCritica(metodo, url) && !(await servidorResponde())) {
+      throw erroRede(semInternet() ? R.MENSAGENS.semInternet : R.MENSAGENS.semServidor, { naoEnviado: true });
+    }
+    try {
+      return await chamar(metodo, url, corpo, opcoes);
+    } catch (err) {
+      if (err.semResposta) buscarJa(0); // a operação pode ter sido registrada: a tela mostra o que o servidor tem
+      throw err;
+    }
+  }
+
+  /* Prazo de reserva para navegador sem AbortController: a espera desiste sozinha (a resposta, se vier, é ignorada) */
+  function reservaDePrazo(ms, aoEsgotar) {
+    let relogio = null;
+    const promessa = new Promise((_, erro) => { relogio = setTimeout(() => { aoEsgotar?.(); erro(new Error("prazo")); }, ms); });
+    promessa.catch(() => {});
+    return { correr: (p) => Promise.race([p, promessa]), cancelar: () => clearTimeout(relogio) };
+  }
+
+  /* Busca rápida (5 s) antes de um envio crítico quando a conexão está caída */
+  async function servidorResponde() {
+    const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const reserva = ctl ? null : reservaDePrazo(R.PRAZOS.rapida);
+    const relogio = ctl ? setTimeout(() => ctl.abort(), R.PRAZOS.rapida) : null;
+    try {
+      const pedido = fetch("/saude", { cache: "no-store", credentials: "same-origin", ...(ctl ? { signal: ctl.signal } : {}) });
+      const r = await (reserva ? reserva.correr(pedido) : pedido);
+      if (!r.ok) return false;
+      buscarJa(0); // respondeu: o estado da tela é atualizado em seguida
+      return true;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(relogio);
+      reserva?.cancelar();
+    }
+  }
+
+  async function chamar(metodo, url, corpo, opcoes = {}) {
+    const texto = corpo === undefined ? undefined : JSON.stringify(corpo);
+    const manter = !!opcoes.manter;
+    const prazo = opcoes.prazo || opcoes.tempo || R.prazoDe(metodo, url, texto ? texto.length : 0);
+    const ctl = !manter && typeof AbortController !== "undefined" ? new AbortController() : null;
+    let esgotou = false;
+    const relogio = ctl ? setTimeout(() => { esgotou = true; ctl.abort(); }, prazo) : null;
+    const reserva = !manter && !ctl ? reservaDePrazo(prazo, () => { esgotou = true; }) : null;
+    const correr = (p) => (reserva ? reserva.correr(p) : p);
     let r;
     let dados = null;
     try {
-      r = await fetch(`/api${url}`, {
+      r = await correr(fetch(`/api${url}`, {
         method: metodo,
         credentials: "same-origin",
         headers: { "Content-Type": "application/json", "X-Dispositivo": dispositivo, ...(telaDoCliente ? { "X-Tela": "cliente" } : {}) },
-        body: corpo === undefined ? undefined : JSON.stringify(corpo),
+        body: texto,
+        ...(manter ? { keepalive: true } : {}),
         ...(ctl ? { signal: ctl.signal } : {}),
-      });
-      dados = await r.json().catch(() => null);
+      }));
+      dados = await correr(r.json().catch(() => null));
     } catch {
-      throw Object.assign(new Error(SEM_RESPOSTA), { semResposta: true });
+      throw erroSemResposta(metodo, {}, opcoes.comChave);
     } finally {
       clearTimeout(relogio);
+      reserva?.cancelar();
     }
-    if (ctl?.signal.aborted) throw Object.assign(new Error(SEM_RESPOSTA), { semResposta: true }); // o tempo acabou enquanto lia a resposta
+    if (esgotou) throw erroSemResposta(metodo, {}, opcoes.comChave); // o prazo acabou enquanto lia a resposta
     if (!r.ok) {
       if (r.status === 401 && Fomito.estado.sessao) setTimeout(() => location.replace("../portal/"), 1200);
+      /* 5xx sem a mensagem do nosso servidor: é o proxy (Render reiniciando). O envio pode ter sido registrado. */
+      if (r.status >= 500 && !dados?.error) throw erroSemResposta(metodo, { status: r.status, respondeu: false }, opcoes.comChave);
       throw Object.assign(new Error(dados?.error || "Não foi possível concluir a operação. Tente novamente."), { status: r.status, codigo: dados?.codigo, respondeu: !!dados?.error });
     }
     return dados ?? {};
@@ -131,7 +204,14 @@ window.Fomito = window.Fomito || {};
       Fomito.config?.aplicarMarca();
       document.dispatchEvent(new CustomEvent("fomito:loja"));
     }
+    /* Versão do sistema publicada: mudou com a tela aberta → a faixa oferece "Atualizar" */
+    if (novo.sistema) {
+      if (!versaoSistema) versaoSistema = novo.sistema;
+      else if (novo.sistema !== versaoSistema && !versaoNova) { versaoNova = true; desenharFaixa(); }
+    }
   }
+  let versaoSistema = null;
+  let versaoNova = false;
 
   /* Painel, garçom e motoboy: a sessão caiu com a tela aberta (senha trocada em outro aparelho, "Sair de todos
      os aparelhos", acesso removido): a tela volta ao Portal. Antes confere de novo, 1,5 s depois: uma resposta
@@ -149,52 +229,235 @@ window.Fomito = window.Fomito || {};
     } finally { conferindoSessao = false; }
   }
 
-  /** Baixa o estado atual do servidor. */
-  async function sincronizar() {
-    const q = new URLSearchParams({ v: Fomito.estado.versao ?? "" });
-    if (codigoMesa) q.set("m", codigoMesa);
-    if (telaDoCliente) q.set("tela", "cliente"); // cardápio: sempre a visão do cliente, mesmo com a equipe logada neste navegador
-    const novo = await api("GET", `/estado?${q}`);
-    if (telaDaEquipe && iniciado && Fomito.estado.sessao && !novo.sessao) {
-      if (await sessaoCaiu()) return;
-      return sincronizar(); // a sessão continua (cookie novo deste aparelho): busca de novo, normalmente
+  /* Uma busca do estado por vez. Pedidos feitos durante uma busca viram UMA próxima busca, que sai quando
+     a atual termina (a resposta reflete o que mudou no meio). Cada busca leva um número: resposta de uma
+     busca mais antiga que a última aplicada é descartada. */
+  const fila = R.criarFila();
+  const sequencia = R.criarSequencia();
+
+  async function buscarEstado(opcoes) {
+    /* Até 3 voltas: quando a sessão parece ter caído e não caiu, busca de novo AQUI, dentro da mesma vez da fila.
+       (Chamar sincronizar() daqui esperaria a própria busca terminar: a tela travaria para sempre.) */
+    for (let volta = 0; volta < 3; volta++) {
+      const n = sequencia.proximo();
+      const q = new URLSearchParams({ v: Fomito.estado.versao ?? "" });
+      if (codigoMesa) q.set("m", codigoMesa);
+      if (telaDoCliente) q.set("tela", "cliente"); // cardápio: sempre a visão do cliente, mesmo com a equipe logada neste navegador
+      const novo = await chamar("GET", `/estado?${q}`, undefined, opcoes);
+      if (telaDaEquipe && iniciado && Fomito.estado.sessao && !novo.sessao) {
+        if (await sessaoCaiu()) return;
+        continue; // a sessão continua (cookie novo deste aparelho): busca de novo, normalmente
+      }
+      if (!sequencia.aceitar(n)) return; // resposta antiga: já foi aplicada uma mais nova
+      aplicar(novo);
+      if (iniciado) document.dispatchEvent(new CustomEvent("fomito:estado")); // as telas conferem o que mudou na hora
+      return;
     }
-    aplicar(novo);
-    if (iniciado) document.dispatchEvent(new CustomEvent("fomito:estado")); // as telas conferem o que mudou na hora
   }
 
-  /* Tempo real: o servidor avisa na hora quando algo muda (pedido novo, pronto, conta...).
-     Com o aviso ligado, a busca de 3 em 3 s vira só uma reserva (a cada 20 s). */
-  let avisoLigado = false;
-  let buscando = null;
-  const buscarJa = () => {
-    clearTimeout(buscando);
-    buscando = setTimeout(() => sincronizar().catch(() => {}), 40);
-  };
+  /** Baixa o estado atual do servidor. */
+  function sincronizar(opcoes) {
+    return fila.pedir(async () => {
+      try {
+        await buscarEstado(opcoes);
+        conexaoOk();
+      } catch (err) {
+        /* Só "sem resposta" é falha de rede. Erro do servidor (respondeu) ou da tela ao aplicar o estado
+           (revisão: um erro de JavaScript não pode virar "Sem conexão") deixa a conexão como boa. */
+        if (err.semResposta) conexaoFalhou();
+        else conexaoOk();
+        throw err;
+      }
+    });
+  }
+
+  /* ---------- Conexão: saúde, agenda das buscas e faixa no topo ---------- */
+  /* A agenda marca a próxima busca: normal (3 s, ou 20 s com o aviso em tempo real ligado) ou com recuo nas falhas */
+  const agenda = R.criarAgenda({ executar: () => sincronizar(), cardapio: telaDoCliente });
+  const buscarJa = (ms = 40) => agenda.agora(ms);
+
+  function conexaoOk() {
+    agenda.sucesso();
+    mudouConexao(saude.sucesso(Date.now()));
+  }
+  function conexaoFalhou() {
+    agenda.falha();
+    mudouConexao(saude.falha({ semInternet: semInternet() }));
+  }
+  function perdeuRede() { mudouConexao(saude.foraDoAr()); }
+
+  let restabelecidaAte = 0;
+  let apagarRestabelecida = null;
+  function mudouConexao({ antes, depois, mudou }) {
+    if (!mudou) return;
+    document.documentElement.setAttribute("data-conexao", depois);
+    if (depois === "ok") {
+      restabelecidaAte = Date.now() + 5000;
+      clearTimeout(apagarRestabelecida);
+      apagarRestabelecida = setTimeout(desenharFaixa, 5100);
+    }
+    document.dispatchEvent(new CustomEvent("fomito:conexao", { detail: { estado: depois, antes, ultimaAtualizacao: saude.ultimoSucesso } }));
+    desenharFaixa();
+  }
+  document.documentElement.setAttribute("data-conexao", "ok");
+
+  /* Faixa fixa no topo: "Conexão instável", "Sem conexão" (com "Tentar agora"), "Conexão restabelecida"
+     ou "Nova versão do sistema". O conteúdo da tela desce o tamanho da faixa (--faixa-altura). */
+  let faixa = null;
+  function criarFaixa() {
+    const estilo = document.createElement("style");
+    estilo.textContent = `
+      .faixa-conexao { position:fixed; top:0; left:0; right:0; z-index:900; display:flex; align-items:center; justify-content:center;
+        flex-wrap:wrap; gap:6px 12px; padding:8px 16px; padding-top:max(8px, env(safe-area-inset-top, 0px));
+        font:600 13px/1.35 Inter, system-ui, sans-serif; text-align:center;
+        background:#FFF4D6; color:#6B4A1F; border-bottom:1px solid #F3D99B; box-shadow:0 4px 12px -8px rgba(27,21,48,.35); }
+      .faixa-conexao[data-situacao="nenhuma"] { position:fixed; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden;
+        clip:rect(0 0 0 0); border:0; box-shadow:none; }
+      .faixa-conexao[data-situacao="sem"] { background:#FDECEC; color:#8A1C1C; border-color:#F5C2C2; }
+      .faixa-conexao[data-situacao="restabelecida"] { background:#E7F6EC; color:#1E6B3A; border-color:#BFE5CB; }
+      .faixa-conexao[data-situacao="versao"] { background:#EFE9FA; color:#3B2275; border-color:#D6CAF0; }
+      .faixa-conexao__botao { height:30px; padding:0 12px; border-radius:8px; border:1px solid currentColor; background:#fff;
+        color:inherit; font:inherit; cursor:pointer; }
+      .faixa-conexao__botao[hidden] { display:none; }
+      body.ocupado .faixa-conexao__botao { pointer-events:auto; }
+      html[data-faixa] { padding-top:var(--faixa-altura, 0px); }
+      html[data-faixa] .barra, html[data-faixa] .topo-moto, html[data-faixa] .barra-menu,
+      html[data-faixa] .categorias, html[data-faixa] .cabecalho, html[data-faixa] .pagina-avaliar__topo { top:var(--faixa-altura, 0px); }
+      html[data-faixa] .toast { top:calc(14px + var(--faixa-altura, 0px)); }
+      html[data-faixa] .sobreposicao { top:var(--faixa-altura, 0px); }
+      html[data-faixa][data-fomito-tela="painel"] .menu { top:var(--faixa-altura, 0px); height:calc(100vh - var(--faixa-altura, 0px)); }
+      html[data-faixa][data-fomito-tela="garcom"] .comanda { top:calc(64px + var(--faixa-altura, 0px)); height:calc(100vh - 64px - var(--faixa-altura, 0px)); }
+      @media (max-width: 860px) { html[data-faixa][data-fomito-tela="garcom"] .comanda { top:var(--faixa-altura, 0px); height:auto; } }`;
+    document.head.appendChild(estilo);
+    /* Sempre na página (vazia e fora da vista quando está tudo bem): o leitor de tela só anuncia
+       mudanças de uma região "aria-live" que já existia antes (revisão) */
+    const el = document.createElement("div");
+    el.className = "faixa-conexao";
+    el.dataset.situacao = "nenhuma";
+    el.setAttribute("role", "status");
+    el.setAttribute("aria-live", "polite");
+    el.innerHTML = `<span class="faixa-conexao__texto"></span><button type="button" class="faixa-conexao__botao" hidden></button>`;
+    el.querySelector(".faixa-conexao__botao").addEventListener("click", () => {
+      if (el.dataset.situacao === "versao") location.reload();
+      else tentarAgora();
+    });
+    document.body.appendChild(el);
+    const medir = () => document.documentElement.style.setProperty("--faixa-altura", `${el.dataset.situacao === "nenhuma" ? 0 : el.offsetHeight || 0}px`);
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(medir).observe(el);
+    else window.addEventListener("resize", medir);
+    faixa = { el, medir };
+    return faixa;
+  }
+  function situacaoDaFaixa() {
+    if (saude.estado !== "ok") return saude.estado;
+    if (Date.now() < restabelecidaAte) return "restabelecida";
+    if (versaoNova) return "versao";
+    return null;
+  }
+  function desenharFaixa() {
+    if (!iniciado) return;
+    const situacao = situacaoDaFaixa();
+    const { el, medir } = faixa || criarFaixa();
+    if (!situacao) {
+      el.dataset.situacao = "nenhuma";
+      el.querySelector(".faixa-conexao__texto").textContent = "";
+      el.querySelector(".faixa-conexao__botao").hidden = true;
+      document.documentElement.removeAttribute("data-faixa");
+      medir();
+      return;
+    }
+    /* Painel no computador (sem tela de toque): "Atualize a página" em vez de "Toque para atualizar" */
+    const toque = tela !== "painel" || (() => { try { return matchMedia("(pointer: coarse)").matches; } catch { return true; } })();
+    const { texto, botao } = R.textoFaixa(situacao, saude.ultimoSucesso, { toque });
+    el.dataset.situacao = situacao;
+    el.querySelector(".faixa-conexao__texto").textContent = texto;
+    const b = el.querySelector(".faixa-conexao__botao");
+    b.hidden = !botao;
+    b.textContent = botao || "";
+    document.documentElement.setAttribute("data-faixa", situacao);
+    medir();
+  }
+
+  /* ---------- Aviso em tempo real (SSE) ----------
+     O servidor avisa na hora quando algo muda (pedido novo, pronto, conta...) e manda um "oi" a cada 20 s.
+     Com o aviso ligado, a busca de 3 em 3 s vira só uma reserva (a cada 20 s). A vigia recria a conexão
+     quando ela fecha de vez (ex.: 502 durante a publicação) ou fica muda por mais de 45 s. */
+  let fonte = null;
+  let ultimoSinal = 0;
+  let tentativasAviso = 0;
+  let proximaRecriacao = 0;
   function ouvirServidor() {
     if (!("EventSource" in window)) return;
-    const fonte = new EventSource("/api/eventos");
-    fonte.addEventListener("mudou", buscarJa);
-    fonte.onopen = () => { if (!avisoLigado) { avisoLigado = true; buscarJa(); } };
-    fonte.onerror = () => { avisoLigado = false; }; // o navegador reconecta sozinho
+    try { fonte?.close(); } catch { /* já fechada */ }
+    ultimoSinal = Date.now();
+    const f = new EventSource("/api/eventos");
+    fonte = f;
+    const sinal = () => { if (fonte === f) ultimoSinal = Date.now(); };
+    f.addEventListener("mudou", () => { sinal(); buscarJa(); });
+    f.addEventListener("oi", sinal);
+    f.onopen = () => {
+      sinal();
+      tentativasAviso = 0;
+      if (!agenda.avisoLigado) { agenda.avisoLigado = true; buscarJa(); }
+    };
+    /* O navegador tenta reconectar sozinho; se fechar de vez, a vigia recria. Enquanto isso, a reserva volta a 3 s. */
+    f.onerror = () => {
+      if (fonte !== f || !agenda.avisoLigado) return;
+      agenda.avisoLigado = false;
+      if (!agenda.falhas) buscarJa(R.INTERVALO.normal);
+    };
   }
-  /* Voltou para a tela (desbloqueou o celular, trocou de aba): busca na hora */
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") buscarJa(); });
+  function vigiarAviso() {
+    if (!fonte) return;
+    const agora = Date.now();
+    if (!R.avisoPrecisaRecriar({ estado: fonte.readyState, ultimoSinal, agora })) return;
+    if (agora < proximaRecriacao) return;
+    tentativasAviso++;
+    proximaRecriacao = agora + R.recuo(tentativasAviso, { cardapio: telaDoCliente });
+    agenda.avisoLigado = false;
+    ouvirServidor();
+  }
+
+  /** "Tentar agora" (faixa) e a volta da rede: busca na hora e reabre o aviso em tempo real se ele fechou. */
+  function tentarAgora() {
+    buscarJa(0);
+    if (fonte && fonte.readyState === R.SSE.fechado) { proximaRecriacao = 0; vigiarAviso(); }
+  }
+
+  /* Voltou para a tela (desbloqueou o celular, trocou de aba), a rede voltou ou a página voltou do histórico: busca na hora */
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible" || !iniciado) return;
+    buscarJa(0);
+    vigiarAviso();
+  });
+  window.addEventListener("online", () => { if (iniciado) tentarAgora(); });
+  window.addEventListener("offline", () => perdeuRede());
+  window.addEventListener("pageshow", (ev) => {
+    if (!iniciado || !ev.persisted) return;
+    buscarJa(0);
+    ouvirServidor(); // a página guardada pelo navegador volta com a conexão do aviso fechada
+  });
 
   /**
    * Faz uma ação no servidor e já atualiza o estado.
    * Enquanto espera, os botões ficam travados (evita pedido em dobro).
    * Se der erro, a mensagem aparece sozinha (veja "unhandledrejection" abaixo).
+   * No erro, a tela também é atualizada: o servidor pode ter recusado porque outro aparelho já fez.
    */
   async function acao(metodo, url, corpo, opcoes = {}) {
-    travar();
+    const trava = !opcoes.semTravar;
+    if (trava) travar();
+    let resposta;
     try {
-      const resposta = await api(metodo, url, corpo, opcoes);
-      await sincronizar().catch(() => {});
-      return resposta;
+      resposta = await api(metodo, url, corpo, opcoes);
+    } catch (err) {
+      if (!err.naoEnviado && !err.semResposta) sincronizar().catch(() => {}); // sem resposta: o envio já pediu a busca
+      throw err;
     } finally {
-      destravar();
+      if (trava) destravar(); // revisão: os botões voltam assim que o servidor responde, sem esperar a busca do estado
     }
+    await sincronizar().catch(() => {}); // a busca segue sem travar a tela; quem chamou recebe o estado já atualizado
+    return resposta;
   }
 
   /* Qualquer ação que falhar mostra a mensagem do servidor */
@@ -312,6 +575,26 @@ window.Fomito = window.Fomito || {};
           <button onclick="location.reload()" style="height:46px;border:0;border-radius:12px;background:#4B2B8F;color:#fff;font-weight:700;font-size:15px;cursor:pointer">Tentar novamente</button>
         </div>
       </div>`);
+    window.addEventListener("online", () => location.reload(), { once: true }); // a rede voltou: abre sozinha
+  }
+
+  /* Texto da tela de carregamento (ex.: "Sem conexão com o servidor. Tentando novamente…") */
+  function textoCarregando(texto) {
+    const t = carregando?.querySelector(".carregando__texto");
+    if (t?.firstChild) t.firstChild.nodeValue = texto;
+  }
+
+  /* Abertura: sem resposta, tenta de novo sozinha (2, 4, 8 e 15 s) antes de mostrar a tela de erro */
+  async function abrirComTentativas() {
+    for (let tentativa = 1; ; tentativa++) {
+      try {
+        return await sincronizar();
+      } catch (err) {
+        if (!err.semResposta || tentativa >= 5) throw err; // o servidor respondeu com erro: insistir não adianta
+        textoCarregando(R.MENSAGENS.abrindo);
+        await new Promise((ok) => setTimeout(ok, R.recuo(tentativa, { cardapio: telaDoCliente })));
+      }
+    }
   }
 
   /**
@@ -321,7 +604,7 @@ window.Fomito = window.Fomito || {};
   async function iniciar(scripts) {
     mostrarCarregando();
     try {
-      await sincronizar();
+      await abrirComTentativas();
       guardarMarca();
       for (const src of scripts) await carregarScript(src);
     } catch (err) {
@@ -330,22 +613,115 @@ window.Fomito = window.Fomito || {};
     Fomito.aplicarIcones?.();
     esconderCarregando();
     iniciado = true;
+    if (!faixa) criarFaixa(); // vazia: a região "aria-live" existe antes do primeiro aviso
     ouvirServidor();
-    let ultimaBusca = 0;
-    setInterval(() => {
-      const intervalo = avisoLigado ? 20000 : 3000; // reserva: se o aviso cair, volta a buscar de 3 em 3 s
-      if (Date.now() - ultimaBusca < intervalo) return;
-      ultimaBusca = Date.now();
-      sincronizar().catch(() => {});
-    }, 3000);
+    agenda.iniciar(); // próxima busca: 3 s (20 s com o aviso ligado); nas falhas, recuo de 2, 4, 8 e 15 s
+    setInterval(vigiarAviso, 5000);
+    desenharFaixa();
   }
 
   Fomito.api = api;
   Fomito.semTags = semTags; // o que vem de fora do estado (ex.: "Pagamentos do dia") passa pela mesma limpeza
   Fomito.acao = acao;
   Fomito.sincronizar = sincronizar;
+  /* Conexão: estado ("ok", "instavel", "sem"), hora da última atualização e "Tentar agora".
+     Mudanças chegam também pelo evento "fomito:conexao" e pelo atributo data-conexao do <html>. */
+  Fomito.conexao = {
+    get estado() { return saude.estado; },
+    get ultimaAtualizacao() { return saude.ultimoSucesso; },
+    tentarAgora,
+  };
   Fomito.iniciar = iniciar;
   Fomito.dispositivo = dispositivo;
+
+  /* ---------- Chave de envio (Lote 3C) ----------
+     Pedido, rodada da mesa e recebimento do convênio levam uma chave. Enquanto o conteúdo não muda, a tela guarda a
+     MESMA chave: depois de "sem resposta", tocar de novo reenvia a mesma e o servidor devolve o que já gravou, sem
+     registrar em dobro. A chave é descartada depois do sucesso e quando o servidor RESPONDEU que não gravou
+     (4xx com a mensagem dele); qualquer outra falha mantém a chave. Mesmo modelo da venda da Frente de caixa. */
+  /* Letras, números e traço, 8 a 80 (o servidor confere): crypto.randomUUID só existe em https/localhost */
+  function novaChave() {
+    if (crypto.randomUUID) { try { return crypto.randomUUID(); } catch { /* endereço sem https */ } }
+    const b = crypto.getRandomValues(new Uint8Array(16));
+    return [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+  }
+  /* A chave morre com o formulário: depois do sucesso, num 4xx do servidor ou quando a janela fecha
+     (Fomito.esquecerChave). Segunda revisão: com o formulário aberto ela NÃO vence (antes vencia em 3 minutos e um
+     reenvio depois disso duplicava). Passados 10 minutos, quem recusa é o servidor ("Já foi registrado há mais de 10
+     minutos…"), e a tela descarta a chave. Fica também no sessionStorage: um recarregar da página logo depois de "sem
+     resposta" ainda reenvia a mesma; ao abrir a página, as guardadas há mais de 10 minutos não voltam. */
+  const RECENTE_CHAVE = 10 * 60 * 1000;
+  const GUARDA_CHAVES = "fomito.chavesDeEnvio";
+  const chavesDeEnvio = new Map(); // nome do envio → { conteudo, chave, em (última tentativa) }
+  const emUso = new Set(); // nomes com um envio no ar: esquecerChave não apaga a chave deles
+  try {
+    for (const [nome, g] of Object.entries(JSON.parse(sessionStorage.getItem(GUARDA_CHAVES) || "{}"))) {
+      if (g?.chave && Date.now() - (g.em || 0) < RECENTE_CHAVE) chavesDeEnvio.set(nome, g);
+    }
+  } catch { /* sem armazenamento: fica só na memória */ }
+  const salvarChaves = () => {
+    try { sessionStorage.setItem(GUARDA_CHAVES, JSON.stringify(Object.fromEntries(chavesDeEnvio))); } catch { /* sem armazenamento */ }
+  };
+  /** A chave deste envio: a mesma enquanto o conteúdo for o mesmo (e o formulário não fechou). */
+  function chaveDeEnvio(nome, conteudo) {
+    const texto = JSON.stringify(conteudo ?? null);
+    const guardada = chavesDeEnvio.get(nome);
+    if (guardada && guardada.conteudo === texto) { guardada.em = Date.now(); salvarChaves(); return guardada.chave; }
+    const chave = novaChave();
+    chavesDeEnvio.set(nome, { conteudo: texto, chave, em: Date.now() });
+    salvarChaves();
+    return chave;
+  }
+  const apagarChave = (nome) => { if (chavesDeEnvio.delete(nome)) salvarChaves(); };
+  /**
+   * Descarta a chave guardada (o formulário fechou, o carrinho foi limpo, trocou de mesa). Segunda revisão: uma chave
+   * com envio no ar NÃO é apagada; ela sai sozinha no sucesso ou no 4xx (ou fica, se a resposta se perder).
+   */
+  function esquecerChave(nome) {
+    if (emUso.has(nome)) return;
+    apagarChave(nome);
+  }
+  /** Há um envio com esta chave no ar? (as janelas não fecham enquanto isso) */
+  const enviandoChave = (nome) => emUso.has(nome);
+  /**
+   * Envia com a chave. nome: o tipo do envio (ex.: "pedido", "rodada-4"); enviar(corpoComChave, opcoes) faz a chamada
+   * (Fomito.acao ou Fomito.api) e recebe { comChave: true } para a mensagem de "sem resposta" certa.
+   * comparar: o conteúdo que decide se é o MESMO envio (padrão: o corpo). Campos que a tela pode mudar sem mudar o
+   * envio (nome e celular da mesa já aberta, palavra-chave, caixa e valor recebido do "Já foi pago") ficam de fora.
+   */
+  async function comChave(nome, corpo, enviar, { comparar = corpo } = {}) {
+    const chave = chaveDeEnvio(nome, comparar);
+    emUso.add(nome);
+    try {
+      const resposta = await enviar({ ...corpo, chave }, { comChave: true });
+      apagarChave(nome);
+      return resposta;
+    } catch (err) {
+      if (err.status >= 400 && err.status < 500 && err.respondeu) apagarChave(nome); // o servidor disse que não gravou (ou o envio é antigo)
+      throw err; // sem resposta: a mesma chave fica para o próximo toque
+    } finally {
+      emUso.delete(nome);
+    }
+  }
+  /**
+   * Aviso de reenvio: o servidor devolveu o que JÁ estava gravado (pedido, rodada da mesa ou recebimento do convênio).
+   * Devolve o texto para mostrar no lugar de "enviado"/"lançado", ou null se o envio era novo.
+   */
+  function textoRepetido(r) {
+    if (!r || !(r.repetido || r.repetida)) return null;
+    const quando = (ms) => (ms ? ` às ${R.hora(ms)}` : "");
+    const qual = r.repetida
+      ? `${r.repetidaPedido ? `${r.repetidaPedido}º pedido da ` : ""}mesa ${String(r.mesa).padStart(2, "0")}${quando(r.repetidaEm)}`
+      : r.num ? `#${r.num}${quando(r.criadoEm)}` : `recebimento #${r.id}${quando(r.em)}`;
+    /* "Já foi pago": em qual caixa o pagamento ficou (sugestão da segunda revisão) */
+    const caixa = r.pagoNoCaixa ? `; pagamento registrado no caixa ${r.pagoNoCaixa}` : "";
+    return `Já estava registrado (${qual}${caixa}). Confira antes de lançar de novo.`;
+  }
+  Fomito.novaChave = novaChave;
+  Fomito.comChave = comChave;
+  Fomito.esquecerChave = esquecerChave;
+  Fomito.enviandoChave = enviandoChave;
+  Fomito.textoRepetido = textoRepetido;
 
   /* Foto escolhida no celular ou no computador: diminui antes de enviar (máx. 1400px, JPG) */
   Fomito.lerImagem = (arquivo, max = 1400) => new Promise((ok, falha) => {

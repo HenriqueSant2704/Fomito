@@ -445,27 +445,8 @@ function abrirRecebimento(num) {
 /* ---------- 9. AVISOS E ATUALIZAÇÃO ----------
    A cada 3 segundos confere os pedidos. Pedido novo pronto:
    toca o som, vibra, mostra o aviso e (com permissão) a notificação do celular. */
-function renderAvisoNotificacao() {
-  const el = $("#avisoNotificacao");
-  if (alertas.avisosLigados()) {
-    el.innerHTML = `<div class="avisos-ok">${icone("check", "ic--sm")}Avisos ativados${alertas.notificacoesAtivas() ? "" : " (som e vibração: mantenha esta tela aberta)"}. Você será avisado quando um pedido ficar pronto.</div>`;
-    return;
-  }
-  el.innerHTML = `
-    <div class="ativar-avisos">
-      ${icone("sino")}
-      <span>Ative os avisos para tocar e vibrar quando um pedido ficar pronto, mesmo com outro aplicativo aberto.</span>
-      <button class="btn btn--destaque btn--sm" data-ativar-avisos>Ativar avisos</button>
-    </div>`;
-}
-
-async function ativarAvisos() {
-  const r = await alertas.ativarNotificacoes();
-  alertas.tocarAlerta();
-  if (r === "granted") toast("Avisos ativados", "sino");
-  else toast("Som ativado. O navegador não liberou a notificação: mantenha esta tela aberta.", "info");
-  renderAvisoNotificacao();
-}
+/* Quadro de avisos (Lote 3B, alertas.js): som, notificação e "Manter a tela acesa", com aviso de teste */
+const renderAvisoNotificacao = () => alertas.quadroAvisos($("#avisoNotificacao"), { quando: "um pedido ficar pronto para entrega" });
 
 const versaoAtual = () => JSON.stringify(pedidos.entregas("preparo", "pronto", "rota", "concluido").map(({ num, status, motoboy }) => [num, status, motoboy]));
 let versao = versaoAtual();
@@ -482,7 +463,8 @@ const verificarMudancasMotoboy = () => {
     setTimeout(() => novos.forEach((p) => estado.destacados.delete(p.num)), 4000);
     const bairros = [...new Set(novos.map((p) => p.bairro))].join(", ");
     const titulo = novos.length > 1 ? `${novos.length} pedidos prontos para entrega` : `Pedido #${novos[0].num} pronto para entrega`;
-    alertas.avisar(titulo, `${bairros} · toque para ver`, "pronto");
+    /* Uma tag por pedido (antes era sempre "pronto": o aviso novo trocava o anterior sem tocar) */
+    alertas.avisar(titulo, `${bairros} · toque para ver`, `pronto-${novos.map((p) => p.num).join("-")}`);
     toast(`${titulo} · ${bairros}`, "sino");
   }
   render();
@@ -502,7 +484,6 @@ Fomito.conta.ligarMenu($("#btnConta"));
 document.addEventListener("click", (e) => {
   const aba = e.target.closest("[data-aba]");
   if (aba) { estado.aba = aba.dataset.aba; render(); return scrollTo({ top: 0 }); }
-  if (e.target.closest("[data-ativar-avisos]")) return ativarAvisos();
   if (e.target.closest("[data-sair]")) return sair();
   const entregar = e.target.closest("[data-entregar]");
   if (entregar) return abrirRecebimento(Number(entregar.dataset.entregar));
