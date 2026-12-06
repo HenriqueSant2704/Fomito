@@ -417,35 +417,21 @@ function desenharContas() {
       ${blocoFechamentoPermissoes()}`}`;
 }
 
-/* ---------- Fechamento e permissões (decisão do dono, 05/12/2026) ----------
-   A permissão do atendente para fazer o ajuste da diferença saiu do Histórico de fechamentos e veio para cá.
-   Só o administrador vê (a página Configurações › Caixa já é só dele). PUT /financeiro/ajustes/quem, como antes.
-   A trava do mês continua no Histórico de fechamentos (botão "Travar mês"). */
+/* ---------- Fechamento e permissões ----------
+   Etapa 4 (lote 6): quem ajusta a diferença do fechamento, quem vê os saldos e quem dá desconto se escolhe nos
+   perfis da equipe. O cartão leva para Equipe › Perfis (equipe.js); o interruptor antigo saiu daqui. A rota
+   PUT /financeiro/ajustes/quem continua no servidor por compatibilidade e acerta o perfil "Atendente". */
 function blocoFechamentoPermissoes() {
-  if (!souAdmin()) return ""; // o interruptor muda o perfil Atendente: só o administrador (PUT /financeiro/ajustes/quem)
-  const ligado = Fomito.config.ler().caixa?.atendenteAjusta === true;
+  if (!souAdmin()) return ""; // Equipe e Perfis: só o administrador
   return `
     <div class="card painel-card fin-permissoes">
       <h3>Fechamento e permissões</h3>
-      <div class="campo">
-        <label class="check-linha"><input type="checkbox" data-ajuste-atendente ${ligado ? "checked" : ""}> Permitir que o atendente faça o ajuste da diferença no fechamento</label>
-        <span class="pequeno fraco">O administrador sempre pode fazer ajustes. Cada ajuste fica registrado com o nome do responsável.</span>
+      <div class="entre" style="gap:12px;flex-wrap:wrap">
+        <span class="pequeno suave">Ajustar a diferença, ver saldos e dar desconto ficam nos perfis da equipe.</span>
+        <button type="button" class="btn btn--contorno btn--sm" data-ir-equipe-perfis>${icone("equipe", "ic--sm")} Abrir Equipe › Perfis</button>
       </div>
     </div>`;
 }
-
-async function mudarQuemAjusta(caixa) {
-  const atendente = caixa.checked;
-  caixa.disabled = true;
-  try {
-    const r = await Fomito.api("PUT", "/financeiro/ajustes/quem", { atendente });
-    if (Fomito.estado?.config) Fomito.estado.config.caixa = { ...(Fomito.estado.config.caixa || {}), atendenteAjusta: r.atendenteAjusta };
-    toast(r.atendenteAjusta ? "O atendente agora também pode fazer ajustes" : "Somente o administrador pode fazer ajustes", "check");
-  } catch (err) { caixa.checked = !atendente; toast(err.message, "info"); } finally { caixa.disabled = false; }
-}
-document.addEventListener("change", (e) => {
-  if (e.target.matches?.('[data-secao="contas"].secao [data-ajuste-atendente]')) mudarQuemAjusta(e.target);
-});
 
 /* ==========================================================================
    3. JANELAS

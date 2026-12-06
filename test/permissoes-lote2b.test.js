@@ -266,10 +266,12 @@ test('permissões · lote 2b (revisão de segurança)', { skip: pular }, async (
     const id = it.corpo?.id ?? it.corpo?.item?.id;
     assert.equal((await chamar('POST', `/estoque/itens/${id}/ajuste`, admin, { qtd: 5, tipo: 'entrada', motivo: 'Compra' })).status, 200);
     const lista = (r) => r.corpo.itens || r.corpo.lista || r.corpo;
-    /* O movimento do item deste teste (os outros arquivos deixam movimentos no mesmo banco; a ordem pode mudar) */
+    /* O movimento do item deste teste (os outros arquivos deixam movimentos no mesmo banco; a ordem pode mudar).
+       Até amanhã: o fim padrão do período é o relógio do servidor, e o movimento leva a hora do banco (pode estar adiantado) */
+    const amanha = new Date(Date.now() + 864e5).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
     const doItem = (r) => lista(r).find((m) => Number(m.item) === Number(id));
-    const ma = doItem(await chamar('GET', '/estoque/movimentos', admin));
-    const mc = doItem(await chamar('GET', '/estoque/movimentos', semSaldo));
+    const ma = doItem(await chamar('GET', `/estoque/movimentos?item=${id}&ate=${amanha}`, admin));
+    const mc = doItem(await chamar('GET', `/estoque/movimentos?item=${id}&ate=${amanha}`, semSaldo));
     assert.ok(ma && mc, 'o movimento do item aparece para os dois');
     assert.ok('saldo' in ma);
     assert.equal(mc.saldo, ma.saldo, 'o saldo do estoque (quantidade) continua para quem não vê saldos de caixa');

@@ -2763,3 +2763,123 @@ Também mudaram:
 **Verificação:**
 - suíte completa: **427 de 427** (419 + 8 novos);
 - `node --check` em todos os arquivos de `public/` (dentro do teste).
+
+## Etapa 4 · Permissões · lote 6 (tela Equipe com Pessoas e Perfis)
+
+Branch `etapa4`, por cima do lote 5 (`530588b`). A tela Equipe saiu do `painel.js` e foi para um arquivo próprio, `public/painel/equipe.js`, carregado antes do `painel.js`. Ela usa a API do lote 4.
+
+**O que mudou**
+- **Quem vê o quê:**
+  - só o administrador gere a Equipe e os Perfis (`renderEquipe`, `:34`; os cliques de gestão, `:300`);
+  - quem tem "Ver a equipe" e não é administrador vê só a lista: nome, usuário e tipo (`equipeSoLeitura`, `:43`).
+- **Aba Pessoas** (`:90` e `:113`):
+  - a lista com o tipo de cada pessoa (Administrador, o nome do perfil, Garçom ou Motoboy) e um resumo curto (ex.: "6 telas · 3 ações · desconto até 10% · com ajustes só desta pessoa");
+  - **Novo acesso** e o lápis abrem a mesma janela, com nome, usuário, senha (em branco no editar: mantém) e **Tipo de acesso**: Administrador, cada perfil ("Painel, pelo perfil"), Garçom e Motoboy. O próprio tipo não muda;
+  - **Ajustes só desta pessoa** (recolhido; abre sozinho se a pessoa já tem ajustes):
+    - cada permissão do catálogo, por grupo, com **Como no perfil / Liberar / Bloquear**, e a marca "no perfil" nas que o perfil já tem;
+    - **Desconto e acréscimo: até __ %**, só desta pessoa (em branco: o limite do perfil);
+  - **O que a pessoa pode:** o resumo calculado na hora, por grupo, com o limite de desconto;
+  - salva com `perfilId`, `mais`, `menos` e `teto` (lote 4). A lixeira remove o acesso (não aparece no administrador).
+- **Aba Perfis** (`:223` e `:251`):
+  - tabela com o perfil (o do sistema com a etiqueta "Do sistema"), o número de pessoas e o resumo do que o perfil pode;
+  - ações Editar, **Duplicar** ("Cópia de …") e Excluir. Excluir fica desligado, com o motivo no título, quando há pessoas no perfil ou quando é o perfil do sistema;
+  - a janela tem o nome, as caixas de seleção por grupo do catálogo e **Desconto e acréscimo: até __ %**, que só aparece com "Dar desconto ou acréscimo" marcado (em branco: sem limite em %);
+  - no "Atendente" do sistema, uma linha avisa que "Ajustar a diferença do fechamento" também muda a opção de Configurações › Caixa (o servidor acerta os dois juntos, lote 4).
+- **Configurações › Caixa › "Fechamento e permissões"** (`public/painel/financeiro.js:424`):
+  - o cartão traz uma linha curta ("Ajustar a diferença, ver saldos e dar desconto ficam nos perfis da equipe.") e o botão **Abrir Equipe › Perfis**, que abre a Equipe já na aba Perfis;
+  - **o interruptor saiu da tela.** Ficou redundante com o perfil "Atendente", que é onde a permissão mora agora, e dois lugares para a mesma coisa confundem;
+  - a rota `PUT /financeiro/ajustes/quem` continua no servidor, por compatibilidade, só para o administrador.
+- **Estilos** (`public/painel/painel.css:1901` em diante): a janela tem rolagem própria; os ajustes ficam numa grade de nome e botões; as caixas de seleção ficam em duas colunas, numa só abaixo de 620 px. As janelas têm 620 e 680 px, e a tabela de perfis tem quatro colunas: cabe em 1280 px.
+- **Sem descrições de página:** as ajudas curtas ficam só onde explicam uma consequência (limite em branco, perfil do sistema e Configurações › Caixa).
+
+**Testes** (`test/telas-equipe.test.js`, novo, 5 testes, sem banco e sem navegador):
+- `equipe.js` carrega antes do `painel.js`, é o único `renderEquipe` e só o administrador gere; as rotas do lote 4 são usadas;
+- Pessoas: os tipos de acesso, o bloco recolhido, Como no perfil / Liberar / Bloquear, o resumo, o corpo enviado e o próprio tipo travado;
+- Perfis: pessoas, duplicar, excluir desligado com o motivo, caixas por grupo e o limite só com desconto;
+- **a conta das permissões efetivas da tela é a mesma do servidor** (a função da tela rodando em `vm`, contra `src/permissoes.efetivas`);
+- Configurações › Caixa leva para Equipe › Perfis, e a rota antiga continua no servidor.
+
+Em `test/telas-permissoes.test.js`, a lista fixa das comparações com `"admin"` passa a incluir `equipe.js`.
+
+Em `test/permissoes-lote2b.test.js` (F1), o teste pede os movimentos do estoque pelo item criado e até amanhã. Ele voltou a falhar na suíte inteira por dois motivos: a listagem tem limite de 400, e o fim padrão do período é o relógio do servidor, enquanto o movimento leva a hora do banco, que pode estar adiantada. Depois da correção, rodei o arquivo 3 vezes seguidas sem falha.
+
+**Verificação:** suíte completa: **432 de 432** (427 + 5 novos).
+
+### Roteiro de conferência no navegador (lotes 5 e 6)
+
+Antes: na Equipe, crie três acessos.
+- **Dono** (administrador): o que já existe.
+- **Gerente**: tipo "Gerente", o perfil pronto, com desconto até 10%.
+- **Caixa**: tipo "Caixa", o perfil pronto, sem ver saldos.
+
+**1. Administrador**
+1. O menu tem todas as páginas. As iniciais › atalhos **Equipe** e **Configurações**.
+2. **Equipe › Pessoas:**
+   - crie "Bia" como Caixa;
+   - abra o lápis da Bia › **Ajustes só desta pessoa** › "Clientes" em **Liberar** e "Exportar" em **Bloquear**. O resumo muda na hora;
+   - salve. A linha da Bia mostra "com ajustes só desta pessoa".
+3. **Equipe › Perfis:**
+   - **Duplicar** "Caixa" vira "Cópia de Caixa"; marque "Dar desconto ou acréscimo", e o campo "até __ %" aparece; ponha 5 e salve;
+   - **Excluir** está desligado no "Atendente" e nos perfis com gente; num perfil vazio, exclui.
+4. **Equipe › Perfis › Atendente:** marque "Ajustar a diferença do fechamento" e salve. Em Configurações › Caixa, o cartão "Fechamento e permissões" leva para cá.
+5. Pedidos › um pedido › **Pagamento** › desconto: sem limite. A janela do Gerente, no roteiro 3, mostra o limite.
+
+**2. Caixa (às cegas), entrando como a Bia**
+1. **Menu:** Pedidos, Comandas, Frente de caixa, Caixas, Movimentações e Clientes (a liberada). Não aparecem Visão geral, Relatórios, Histórico de fechamentos, Cardápio, Estoque nem Equipe. A página inicial é Pedidos, e o interruptor "Recebendo pedidos" aparece. Nas iniciais, não há os atalhos Equipe e Configurações.
+2. **Caixas:** sem a coluna Saldo e sem o total. O caixa aberto mostra "N lançamentos desde a abertura", e as "Vendas do dia" mostram só as quantidades. Sem "Histórico de fechamentos" e sem "Novo caixa".
+3. **Fechar o caixa:**
+   - não aparecem Abertura, Entradas, Saídas nem Saldo esperado, e a maquininha aparece sem o esperado;
+   - informe um valor errado e toque em Fechar: "A contagem de … não bateu. Conte de novo (tentativa 1 de 3) ou confirme com o motivo da diferença.", com o campo Motivo em destaque;
+   - informe o motivo e feche: o aviso diz a falta ou a sobra.
+   - Em outro dia, erre 3 vezes: na 3ª, só fecha com o motivo.
+4. **Abrir o caixa:** sem o "Saldo esperado". Com um valor errado, o campo Motivo aparece com a mesma mensagem.
+5. **Movimentações:** no lugar do período, "Lançamentos de hoje"; sem o rodapé de totais e sem "Exportar" (bloqueado só para a Bia).
+6. **Pedidos:**
+   - o botão **Cancelar** aparece (a Caixa cancela pedidos);
+   - "Pagamento" › sem desconto: "Cobrar outro valor" não aparece;
+   - no detalhe de uma venda da Frente, sem "Desfazer venda" (falta "Corrigir pagamento").
+7. **Mudança sem novo login:** com a Bia aberta, como administrador, bloqueie "Comandas" para ela. No próximo segundo, a tela da Bia mostra "Seu acesso foi alterado pelo administrador." e o menu perde Comandas. Se ela estava em Comandas, vai para a primeira página permitida.
+
+**3. Gerente**
+1. **Menu:** tudo, menos Equipe e Configurações. A página inicial é a Visão geral. Nas iniciais, não há os atalhos.
+2. **Pedidos › Pagamento › desconto em %:** a janela mostra "Seu limite: até 10% (R$ X)"; com 11%, aparece a recusa antes de enviar; com 10%, aplica.
+3. **Frente de caixa:** com um desconto, aparece "Seu limite: até 10% (R$ X)" embaixo do total; acima do limite, a mensagem aparece e "Receber" não vai.
+4. **Caixas:** vê os saldos e todos os caixas; "Novo caixa" não aparece (falta Configurações).
+5. **Histórico de fechamentos:** "Revisar" e "Travar mês" aparecem.
+6. **Frente › Contas para receber:** consegue assumir uma conta que está "em recebimento" com outra pessoa.
+
+**4. Perfil sem telas**
+- Crie um perfil só com "Exportar" e ligue alguém a ele. Ao entrar, a pessoa vê "Seu perfil não tem telas liberadas. Fale com o administrador.", com o menu vazio.
+
+### Guias de operação (`docs/operacao/` na `qualidade`): o que precisa mudar
+
+Os guias não estão nesta branch e não foram editados. Ao juntar, é preciso atualizar:
+
+- **GUIA-ADMINISTRADOR.md**
+  - **§1 "Trocar a própria senha":** o atalho Equipe continua só para o administrador; Configurações aparece para quem tem a permissão.
+  - **§2.9 "Equipe e perfis":** reescrever.
+    - **Pessoas:** "Novo acesso" com o **Tipo de acesso** (Administrador, um perfil, Garçom, Motoboy); "Ajustes só desta pessoa" (Como no perfil / Liberar / Bloquear e o limite só dela) e o resumo "O que a pessoa pode".
+    - **Perfis:**
+      - os prontos (Atendente, Gerente e Caixa) e o que cada um pode;
+      - criar, editar e duplicar;
+      - excluir só sem ninguém;
+      - o "Atendente" não se exclui;
+      - "Desconto e acréscimo: até __ %".
+    - Tirar a lista "O que cada tipo vê hoje", que agora depende do perfil, e o "(em construção)".
+    - Avisar que a mudança vale na hora, sem a pessoa sair.
+  - **§2.10 "Configurações" › Caixa:** o interruptor "Permitir que o atendente faça o ajuste…" saiu; o cartão "Fechamento e permissões" leva para Equipe › Perfis.
+  - **§2.2 "Todo dia":** "Autorize descontos…" passa a valer também para quem tem a permissão, até o limite do perfil.
+  - **§3 "Se acontecer…":** "Funcionário diz que não vê uma tela" (conferir o perfil e os ajustes da pessoa) e "Seu perfil não tem telas liberadas".
+- **GUIA-ATENDENTE-CAIXA.md**
+  - **Início:** as telas dependem do perfil (Atendente, Caixa, Gerente).
+  - **§2.1 "Abrir o caixa":** para quem não vê saldos, sem o "Saldo esperado". Se a contagem não bater, a tela pede para contar de novo (até 3 vezes) ou confirmar com o motivo; depois da 3ª, só com o motivo.
+  - **§2.4 "Frente de caixa":** trocar "Desconto… hoje, só o administrador… (em construção)" por "com a permissão, até o limite do perfil (aparece embaixo do total)".
+  - **§2.8 "Conferir as movimentações":** quem não vê saldos vê só os lançamentos de hoje, sem os totais.
+  - **§2.9 "Fechar o caixa":** trocar o "(em construção)" do fechamento às cegas pelos passos. Sem o quadro de Abertura, Entradas, Saídas e Saldo esperado, a maquininha sem o esperado (em branco vale 0,00) e a recontagem (até 3) ou o motivo. A falta ou a sobra aparece no aviso depois de fechar.
+  - **§3 "Se acontecer…":** "Seu acesso foi alterado pelo administrador" (o menu muda na hora) e "Não vejo o botão Cancelar / Desfazer / Exportar" (é do perfil).
+- **GUIA-GARCOM.md**
+  - **§2.6 "Fechar a conta":** "Desconto ou outro valor: só o administrador" passa a "só quem tem a permissão de desconto no painel; o garçom não dá desconto".
+  - **§3:** "Cliente desistiu de um item" continua com o caixa ou o administrador.
+- **GUIA-MOTOBOY.md**
+  - **§2.2:** a tabela "com desconto / com acréscimo" passa a "A loja mudou o valor"; quem muda não é só o administrador.
+  - **§3:** "Cliente não tem o valor todo" passa a "Se a loja autorizar…", porque qualquer pessoa com a permissão pode.
