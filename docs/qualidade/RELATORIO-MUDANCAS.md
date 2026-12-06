@@ -1616,3 +1616,15 @@ O servidor religado serve a versão 131.
 **Em produção.** O painel não mudava a ordem dos itens dentro da categoria. O dono decidiu criar essa opção no Cardápio (setas para ordenar os itens). Depois que ela existir, ele aplica as categorias e a ordem pelo painel, com backup.
 
 **Roteiro.** Ctrl+F5 no cardápio do cliente e no painel › Cardápio: 6 abas na ordem aprovada, 80 itens. A Jantinha continua oferecendo os 13 espetos.
+
+## Guias rápidos de operação por função (rascunho, 06/12)
+
+Nova pasta `docs/operacao/` com quatro guias, um por função: `GUIA-ATENDENTE-CAIXA.md`, `GUIA-GARCOM.md`, `GUIA-MOTOBOY.md` e `GUIA-ADMINISTRADOR.md`.
+
+Cada guia cobre:
+- entrar, trocar a senha e sair;
+- a rotina do dia, com os nomes dos botões como aparecem na tela;
+- o que fazer quando algo sai do normal ("Se acontecer…");
+- onde pedir ajuda.
+
+Os guias descrevem o sistema como ele vai estar na publicação. O que ainda depende das Etapas 4 e 5 e do Lote 3 está marcado "(em construção)". Eles precisam ser revisados depois dessas etapas e da conferência do dono.
