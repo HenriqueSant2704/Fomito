@@ -445,7 +445,8 @@ function abrirLancamento(mesa) {
     }
   });
   camada.addEventListener("click", async (e) => {
-    if (e.target === camada || e.target.closest("[data-fechar]")) return camada.remove();
+    /* Fechou a janela de lançar: a chave guardada da rodada (Lote 3C) vai junto */
+    if (e.target === camada || e.target.closest("[data-fechar]")) { comandas.esquecerRodada(mesa.numero); return camada.remove(); }
     if (e.target.closest("[data-continuar]")) { etapa = "itens"; return render(); }
     if (e.target.closest("[data-trocar-nome]")) { etapa = "nome"; return render(); }
     const cat = e.target.closest("[data-cat]");
@@ -471,6 +472,8 @@ function abrirLancamento(mesa) {
       const c = await comandas.lancar(mesa.numero, itens, mesa.comanda?.nome ? {} : { nome: cliente.nome.trim(), telefone: telDigitos() });
       camada.remove();
       atualizarTudo();
+      /* Lote 3C: o servidor devolveu a rodada que JÁ estava lançada (reenvio depois de "sem resposta") */
+      if (c?.repetida) return toast(Fomito.textoRepetido(c), "info");
       /* Comanda nova: o garçom passa a palavra-chave para o cliente (quem pedir pelo QR da mesa vai precisar dela) */
       if (abriu && c?.palavra) avisoPalavra(mesa.numero, c.palavra);
       else toast(prontos ? `Pedido da mesa ${mesa.numero} registrado: pronto para servir` : `Pedido da mesa ${mesa.numero} enviado para a cozinha`, prontos ? "check" : "chama");
@@ -522,6 +525,9 @@ function abrirFechamento(mesa) {
   if (outro) return toast(`A conta desta mesa está sendo recebida no caixa por ${outro.por}.`, "info");
   /* Sem taxa de serviço (decisão do restaurante): a conta é só o consumo */
   const conta = { pessoas: 1, pagamentos: [], forma: "dinheiro", valor: "", recebido: "", caixa: null };
+  /* Lote 3C (revisão): a comanda que esta janela mostra. Vai no fechar: se a mesa for fechada e reaberta enquanto a
+     resposta se perdia, o reenvio recusa (409) em vez de fechar a comanda nova */
+  const abertaEm = mesa?.comanda?.abertaEm;
   /* Em qual caixa entra (caixas do restaurante): o do garçom já vem marcado; usou a maquininha de outro, troca */
   const CR = Fomito.caixasReceber;
   conta.caixa = CR.acertar(null, conta.forma, usuarioLogado.nome);
@@ -694,7 +700,7 @@ function abrirFechamento(mesa) {
     const troco = conta.pagamentos.reduce((s, p) => s + (p.troco || 0), 0);
     try {
       /* esperado (Etapa 3): o total que esta tela mostrava; se a conta mudou (ex.: o caixa acrescentou um item), o servidor recusa */
-      await comandas.fechar(mesa.numero, { pagamentos: conta.pagamentos, pessoas: conta.pessoas, ajuste: AV.paraEnviar(aj, totalFinal()), esperado: totalFinal() });
+      await comandas.fechar(mesa.numero, { pagamentos: conta.pagamentos, pessoas: conta.pessoas, ajuste: AV.paraEnviar(aj, totalFinal()), esperado: totalFinal(), abertaEm });
     } catch (err) {
       conta.pagamentos.pop(); // não deu certo: o último pagamento volta a ficar pendente
       render();

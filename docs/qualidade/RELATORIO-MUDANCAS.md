@@ -2401,16 +2401,16 @@ Além disso, "Fechar conta" ia só pelo número da mesa, e uma nova tentativa po
 **Servidor (`src/servicos.js`).**
 - **Pedido (`criarPedido`, ~638):**
   - a chave vai em `dados.envio = { chave, hash, equipe }`, com índice único parcial `pedidos_envio` no fim do `schema.sql`;
-  - antes de conferir de novo horário, itens e caixa, a função procura a chave (`pedidoPeloEnvio`, ~611) e devolve o pedido achado só para o mesmo dono: a equipe, no Lançar pedido, ou o mesmo cliente, pelo celular da conta. Outro dono: 409 "Este envio não pertence a este aparelho…";
+  - antes de conferir de novo horário, itens e caixa, a função procura a chave (`pedidoPeloEnvio`, ~611) e devolve o pedido achado só para o mesmo dono: a equipe, no Lançar pedido, ou o mesmo cliente, pelo celular da conta. Outro dono: 409 "Este envio não pertence a esta conta…" (texto corrigido na revisão);
   - mesma chave com outro conteúdo (hash dos itens, modo, pagamento, endereço e "Já foi pago", como no `frenteHash`): 409 "Este pedido já foi registrado (#N) com outros itens.";
   - duas tentativas ao mesmo tempo: a segunda esbarra no índice (23505) e devolve a primeira;
-  - o reenvio não conta no limite de pedidos por hora (`envioJaGravado` na rota, `src/rotas.js` ~377);
-  - a chave não vai para as telas: `pedidoParaTela` (`src/estado.js` ~13) e a resposta do `criarPedido`.
+  - limite de pedidos por hora: o limitador conta primeiro e, só quando ele recusa, um reenvio já gravado passa (`limiteOuReenvio`, `src/rotas.js`; corrigido na revisão);
+  - a chave não vai para as telas: `pedidoParaTela` (`src/estado.js` ~13), a resposta do `criarPedido` e, depois da revisão, também as respostas da equipe (`alterarPedido` e o fechamento).
 - **Rodada (`lancarNaComanda`, ~1308):**
   - a rodada leva a chave, e as DUAS partes da rodada mista (com e sem cozinha, lote 10 da Etapa 3) levam a mesma;
   - com a comanda travada, se já existe uma rodada com essa chave, a comanda volta como está, sem rodada nova, sem baixa de estoque e sem aviso (~1372);
   - mesa sem comanda com duas tentativas ao mesmo tempo: o 23505 de `comandas_uma_aberta_por_mesa` refaz uma vez, e a segunda vira reenvio;
-  - pelo QR, o reenvio não conta no limite (`rodadaJaGravada`, rota ~433);
+  - pelo QR, o mesmo limite (o limitador primeiro; `rodadaJaGravada` só quando ele recusa);
   - a chave das rodadas não vai para as telas (`comandaDaLinha`, ~41).
 - **Convênio (`receberConvenio`, ~2486):**
   - coluna `chave` em `convenio_pagamentos`, com índice único parcial `convenio_pagamentos_chave` no fim do schema;
@@ -2446,7 +2446,7 @@ Além disso, "Fechar conta" ia só pelo número da mesa, e uma nova tentativa po
 
 **Suíte:** 410/410 (401 da `qualidade` em `591f392`, mais 9).
 
-**Limite.** Se o caixa fechar ou um item esgotar entre a primeira tentativa e o reenvio da RODADA, o reenvio é recusado com a mensagem certa (a rodada já tinha entrado). O pedido e o convênio devolvem o que foi gravado antes dessas conferências.
+**Limite (resolvido na revisão).** Antes, se o caixa fechasse ou um item esgotasse entre a 1ª tentativa e o reenvio da rodada, o reenvio era recusado. Agora a rodada repetida é conferida antes dessas conferências, como no pedido e no convênio.
 
 **Roteiro da 3C (computador, F12 › Rede).**
 1. **Cardápio do cliente.**
@@ -2456,3 +2456,66 @@ Além disso, "Fechar conta" ia só pelo número da mesa, e uma nova tentativa po
 2. **Garçom.** Faça o mesmo com "Enviar para a cozinha" numa mesa nova e numa rodada com bebida e lanche. Na cozinha, a rodada aparece uma vez só, e a bebida também.
 3. **Painel.** Faça o mesmo com o Lançar pedido, o lançar na mesa e o "Receber" do convênio. O extrato mostra um recebimento só.
 4. **Fechar conta.** Abra a conta de uma mesa em dois aparelhos. Feche num deles e abra a mesma mesa de novo. No outro aparelho, tente fechar: aparece "Esta mesa foi fechada e reaberta. Confira a conta.".
+
+### Revisão independente da 3C e correções (07/12)
+
+A revisão confirmou que o servidor deduplica certo. Ela achou **3 defeitos de dinheiro nas telas**, além de ajustes de função, segurança e texto. Os cenários do revisor viraram testes do repositório: `test/lote3c-chave.test.js` (banco) e `test/lote3-api-navegador.test.js` (tela).
+
+**Dinheiro.**
+1. **D1 · O "Fechar conta" do garçom reenviado fechava a comanda seguinte da mesa.**
+   - Causa: o `comandas.fechar` lia o `abertaEm` do estado ao vivo, na hora do envio. Se a mesa fosse fechada e reaberta com o mesmo total enquanto a resposta se perdia, o reenvio fechava a comanda nova e lançava o pagamento de novo.
+   - Correção: o garçom captura o `abertaEm` quando a janela de fechar abre (`garcom.js`, `abrirFechamento`) e o passa por parâmetro. A Frente de caixa já fazia assim.
+   - O reenvio agora dá 409 e não lança nada.
+2. **D2 · Uma chave antiga reaproveitada engolia um envio legítimo e igual.** Exemplos: as mesmas 2 cervejas 40 minutos depois; dois clientes sem nome no balcão com "Já foi pago".
+   - **Na tela,** a chave vale 3 minutos depois da última tentativa sem resposta. Ela é descartada ao fechar a janela de lançar (garçom, Lançar pedido e convênio). Fica também no `sessionStorage`, para resistir a um recarregar da página.
+   - **No servidor,** só é reenvio o pedido, a rodada ou o recebimento com menos de 10 minutos. Depois disso, a mesma chave dá 409 "Este envio é antigo. Confira e lance de novo.", a tela descarta a chave e o próximo toque lança normalmente.
+   - **Em todas as telas** (garçom, QR, Lançar pedido, convênio e cardápio do cliente), quando o servidor devolve o que já estava gravado, aparece "Já estava registrado (#N às HH:MM). Confira antes de lançar de novo." no lugar de "enviado" ou "lançado". Na rodada, o "#N" vira o número do pedido da mesa ("2º pedido da mesa 04 às 19:40"), porque a comanda aberta ainda não tem número. No convênio, vira "recebimento #N".
+3. **D3 · No Lançar pedido › Mesa, a rodada que abre a comanda gerava chave nova no reenvio.**
+   - Causa: a 1ª tentativa ia com o nome e o celular, e o reenvio ia sem, porque a mesa já tinha nome.
+   - Correção: o nome e o celular saíram do conteúdo comparado da chave, como a palavra-chave.
+
+**Função.**
+- **F1:** no convênio, a chave é procurada de novo depois de travar o cliente. A 2ª tentativa ao mesmo tempo devolve o recebimento gravado, em vez de um 400 falso ("não é possível receber um valor maior").
+- **F2:** na rodada, o reenvio é conferido antes do caixa, dos itens (esgotado) e do horário da loja.
+  - A leitura é sem trava (só devolve o que já está gravado), com o mesmo acesso da trava: o celular já faz parte da comanda, ou a equipe não precisa da palavra.
+  - A trava da comanda não foi colocada antes da do caixa, para não inverter a ordem das travas, o que poderia travar duas operações uma esperando a outra.
+- **F3:** coberto pelo aviso "Já estava registrado".
+
+**Segurança e texto.**
+- A chave precisa ser texto (`typeof chave === 'string'`). Lista, objeto ou número dão 400.
+- O `envio` saiu das respostas da equipe (`alterarPedido` e o fechamento).
+- No limite de pedidos, o limitador conta primeiro, e a chave só é consultada quando ele recusa.
+- **T1:** no convênio, a janela de pagamento envia com ela aberta. Com "sem resposta", ela continua aberta, com os campos, para tocar de novo (`janelaPagamento` com `enviar`, `painel.js`).
+- **T2:** "não pertence a este aparelho" virou "não pertence a esta conta".
+
+**"Já foi pago" no Lançar pedido.**
+- A sugestão era travar os campos depois de "sem resposta". A solução adotada deixa o caixa e o valor recebido fora do conteúdo comparado da chave.
+- Assim, trocar um deles no reenvio manda a MESMA chave, e o servidor devolve o pedido gravado, com o aviso "Já estava registrado". Não há pedido em dobro, e a tela não precisou de um estado novo.
+- Trocar a forma de pagamento ou os itens continua sendo outro envio.
+
+**Testes novos.**
+- **Banco (7):**
+  - **A:** fechar reenviado depois de reabrir com o mesmo total dá 409, sem lançamento;
+  - **B:** a mesma rodada 40 minutos depois dá 409 "antigo" e, com chave nova, entra; dentro dos 10 minutos, volta com o número do pedido e a hora;
+  - **C:** "Já foi pago" no balcão: a chave antiga dá 409, o 2º pedido entra (e no caixa); ao mesmo tempo, 1 pedido e 1 lançamento; outro caixa ou valor recebido no reenvio devolve o mesmo pedido;
+  - **D (F1):** convênio quitado ao mesmo tempo com a mesma chave;
+  - **E:** chave só como texto de 8 a 80; reenvio de pedido cancelado devolve o cancelado; texto "esta conta";
+  - **F2:** reenvio da rodada com o item esgotado depois;
+  - a chave fica fora das respostas da equipe.
+- **Tela (4):**
+  - validade de 3 minutos, `esquecerChave` e `sessionStorage`;
+  - D1 (o `abertaEm` capturado) e D3 (a mesma chave sem o nome e com a palavra);
+  - "Já foi pago" com outro caixa;
+  - textos de "Já estava registrado".
+
+**Suíte:** 421/421.
+
+**Roteiro (acrescenta ao da 3C).**
+1. **Garçom.**
+   - Abra "Fechar conta", deixe a rede Offline logo depois de tocar em Confirmar e volte a rede.
+   - Em outro aparelho, feche e reabra a mesa com o mesmo consumo.
+   - No primeiro aparelho, toque de novo: aparece "Esta mesa foi fechada e reaberta. Confira a conta." e nada entra no caixa.
+2. **Cardápio, garçom, Lançar pedido e convênio.**
+   - Depois de um "sem resposta", toque de novo: aparece "Já estava registrado (…). Confira antes de lançar de novo.".
+   - Feche a janela e lance de novo: entra como envio novo.
+3. **Convênio.** Com Offline depois de "Receber pagamento", a janela continua aberta com os valores. Volte a rede e toque de novo.

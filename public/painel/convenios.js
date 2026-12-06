@@ -261,6 +261,7 @@ async function janelaReceberConvenio(telefone, extrato) {
   const x = extrato || await Fomito.api("GET", `/convenios/${telefone}`).catch((err) => { toast(err.message, "info"); return null; });
   if (!x) return;
   if (!Fomito.caixa.aberto()) return toast("Abra o caixa para receber o pagamento do convênio.", "info");
+  const nomeChave = `convenio-${telefone}`;
   /* Mesma janela de pagamento do balcão: no dinheiro, valor recebido obrigatório e troco calculado */
   const r = await janelaPagamento({
     titulo: `Receber de ${x.nome}`,
@@ -268,12 +269,20 @@ async function janelaReceberConvenio(telefone, extrato) {
     total: x.devido, rotuloTotal: "Em aberto no convênio",
     forma: "pix", valorEditavel: true, observacao: true, botao: "Receber pagamento",
     descontoConvenio: Fomito.ajusteValor.permitido(), // pagou menos: em aberto ou, só o administrador, dar de desconto (item 20)
+    /* Lote 3C: com chave de envio (a mesma chave no reenvio depois de "sem resposta": sem recebimento em dobro).
+       Revisão: o envio sai com a janela aberta; sem resposta, ela continua aberta com os campos para tocar de novo. */
+    enviar: (p) => Fomito.comChave(nomeChave, { valor: p.valor, forma: p.forma, recebido: p.recebido ?? undefined, caixa: p.caixa, obs: p.obs, desconto: p.desconto ? { motivo: p.desconto.motivo } : undefined },
+      (corpo, op) => Fomito.api("POST", `/convenios/${telefone}/receber`, corpo, op)),
   });
-  if (!r) return;
+  if (!r) return Fomito.esquecerChave(nomeChave); // fechou a janela: a chave vai junto
   try {
-    /* Lote 3C: com chave de envio (a mesma chave no reenvio depois de "sem resposta": sem recebimento em dobro) */
-    const feito = await Fomito.comChave(`convenio-${telefone}`, { valor: r.valor, forma: r.forma, recebido: r.recebido ?? undefined, caixa: r.caixa, obs: r.obs, desconto: r.desconto ? { motivo: r.desconto.motivo } : undefined },
-      (corpo, op) => Fomito.api("POST", `/convenios/${telefone}/receber`, corpo, op));
+    if (r.erro) throw r.erro;
+    const feito = r.feito;
+    if (feito.repetido) {
+      toast(Fomito.textoRepetido(feito), "info");
+      await Fomito.sincronizar().catch(() => {});
+      return carregarConvenios();
+    }
     toast(`${moeda(r.valor)} recebido${feito.desconto ? ` · desconto ${moeda(feito.desconto)}` : ""}${feito.troco ? ` · troco ${moeda(feito.troco)}` : ""}. ${feito.devido > 0 ? `Ainda em aberto: ${moeda(feito.devido)}` : "Convênio quitado."}`, "check");
     /* O comprovante vai sozinho no WhatsApp do cliente; desligado ou sem conexão, avisa que dá para mandar pelo extrato */
     setTimeout(() => toast(feito.comprovante === "enviando" ? `Comprovante em envio pelo WhatsApp para ${x.nome}` : "Comprovante não enviado (WhatsApp desativado). É possível enviá-lo pelo extrato.", feito.comprovante === "enviando" ? "whatsapp" : "info"), 600);

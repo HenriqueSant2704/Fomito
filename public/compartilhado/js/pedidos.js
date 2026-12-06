@@ -84,7 +84,13 @@ window.Fomito = window.Fomito || {};
   /* ---------- Ações (todas passam pelo servidor) ---------- */
   /** Cria um pedido novo (entrega ou balcão). Retorna o pedido completo. */
   /* Lote 3C: com chave de envio (a mesma chave no reenvio depois de "sem resposta": sem pedido em dobro) */
-  const criar = async (dados) => completar(await Fomito.comChave("pedido", dados, (corpo, op) => Fomito.acao("POST", "/pedidos", corpo, op)));
+  /* Revisão: no "Já foi pago", o caixa e o valor recebido ficam fora da comparação. Trocar um deles depois de "sem
+     resposta" reenvia o MESMO pedido (o servidor devolve o que gravou) em vez de lançar outro com outra chave. */
+  const criar = async (dados) => {
+    const comparar = dados.pagoAntes ? { ...dados, pagoAntes: { forma: dados.pagoAntes.forma, ajuste: dados.pagoAntes.ajuste ?? null, esperado: dados.pagoAntes.esperado } } : dados;
+    const r = await Fomito.comChave("pedido", dados, (corpo, op) => Fomito.acao("POST", "/pedidos", corpo, op), { comparar });
+    return { ...completar(r), ...(r.repetido ? { repetido: true } : {}) };
+  };
 
   /** Painel: aceitar → em preparo → pronto (e, no balcão, cliente retirou) */
   /** Avança o pedido. No "Cliente retirou" do balcão vai junto o pagamento: { forma, recebido }

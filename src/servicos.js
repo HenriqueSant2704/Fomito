@@ -472,7 +472,7 @@ async function fechamentoCompleto(id) {
     'SELECT * FROM comandas WHERE NOT aberta AND ((fechada_em BETWEEN $1 AND $2) OR numero = ANY($3::int[])) ORDER BY fechada_em', [de, ate, numeros]);
   return {
     caixa: { ...cx.dados, ...(novo ? { movimentos: movs } : {}), id: cx.id },
-    pedidos: pedidos.map(pedidoDaLinha),
+    pedidos: pedidos.map((l) => semEnvio(pedidoDaLinha(l))), // sem a chave de envio (Lote 3C)
     comandas: comandas.map((linha) => {
       const c = comandaDaEquipe(linha);
       return { ...c, abertaEm: c.abertaEm || new Date(linha.aberta_em).getTime(), fechadaEm: c.fechadaEm || new Date(linha.fechada_em).getTime() };
@@ -584,11 +584,17 @@ async function fecharUmCaixa({ caixa: id, contado, credito, debito, obs, cedulas
    a resposta se perde ("sem resposta"). O servidor grava a chave junto e, se ela já existe, devolve o que foi gravado
    em vez de gravar de novo. Modelo: a venda da Frente de caixa (frenteChave). Sem chave (tela antiga), nada muda. */
 const CHAVE_ENVIO = /^[A-Za-z0-9_-]{8,80}$/;
+const chaveValida = (chave) => typeof chave === 'string' && CHAVE_ENVIO.test(chave); // revisão: só texto (nada de lista ou objeto)
 function chaveDoEnvio(chave) {
   if (chave == null || chave === '') return null;
-  const k = String(chave);
-  if (!CHAVE_ENVIO.test(k)) falhar(400, 'A tela está desatualizada. Atualize a página e tente novamente.');
-  return k;
+  if (!chaveValida(chave)) falhar(400, 'A tela está desatualizada. Atualize a página e tente novamente.');
+  return chave;
+}
+/* Revisão: só um envio RECENTE (menos de 10 minutos) é reenvio. Uma chave antiga que a tela guardou não pode engolir
+   um pedido novo e igual (ex.: as mesmas 2 cervejas 40 minutos depois): recusa, e a tela gera outra chave. */
+const RECENTE_ENVIO = 10 * 60 * 1000;
+function exigirEnvioRecente(em) {
+  if (em && Date.now() - Number(em) > RECENTE_ENVIO) falhar(409, 'Este envio é antigo. Confira e lance de novo.');
 }
 /** O conteúdo do pedido como a tela mandou (itens, modo, pagamento, endereço): a mesma chave com outro conteúdo é recusada */
 function hashDoPedido(corpo, equipe) {
@@ -613,21 +619,33 @@ async function pedidoPeloEnvio(c, chave, hash, { equipe, telefone }) {
   if (!linha) return null;
   const p = pedidoDaLinha(linha);
   const dono = equipe ? p.envio.equipe === true : !p.envio.equipe && soDigitos(linha.telefone) === soDigitos(telefone);
-  if (!dono) falhar(409, 'Este envio não pertence a este aparelho. Atualize a página e tente novamente.');
+  if (!dono) falhar(409, 'Este envio não pertence a esta conta. Atualize a página e tente novamente.');
+  exigirEnvioRecente(p.criadoEm);
   if (p.envio.hash !== hash) falhar(409, `Este pedido já foi registrado (#${p.num}) com outros itens.`);
   return { ...semEnvio(p), repetido: true };
 }
-/** Para a rota: a chave já foi gravada? (o reenvio não conta no limite de pedidos por hora) */
+/** Para a rota: a chave já foi gravada? (só quando o limite de pedidos recusa: o reenvio não é barrado por ele) */
 async function envioJaGravado(chave) {
-  if (chave == null || !CHAVE_ENVIO.test(String(chave))) return false;
-  const { rows } = await db.query("SELECT 1 FROM pedidos WHERE dados ? 'envio' AND dados->'envio'->>'chave' = $1", [String(chave)]);
+  if (!chaveValida(chave)) return false;
+  const { rows } = await db.query("SELECT 1 FROM pedidos WHERE dados ? 'envio' AND dados->'envio'->>'chave' = $1", [chave]);
   return !!rows[0];
 }
-/** Para a rota do QR: a rodada com esta chave já está na comanda aberta da mesa? (o reenvio não conta no limite) */
+/** Para a rota do QR: a rodada com esta chave já está na comanda aberta da mesa? (idem) */
 async function rodadaJaGravada(mesa, chave) {
-  if (chave == null || !CHAVE_ENVIO.test(String(chave))) return false;
-  const { rows } = await db.query("SELECT 1 FROM comandas WHERE aberta AND mesa = $1 AND EXISTS (SELECT 1 FROM jsonb_array_elements(dados->'rodadas') r WHERE r->>'chave' = $2)", [Number(mesa), String(chave)]);
+  if (!chaveValida(chave)) return false;
+  const { rows } = await db.query("SELECT 1 FROM comandas WHERE aberta AND mesa = $1 AND EXISTS (SELECT 1 FROM jsonb_array_elements(dados->'rodadas') r WHERE r->>'chave' = $2)", [Number(mesa), chave]);
   return !!rows[0];
+}
+/**
+ * Rodada já lançada com esta chave na comanda (reenvio): a comanda como está, com o número do pedido da mesa e a hora
+ * (a tela avisa "Já estava registrado"); null se não há. Envio antigo (10 minutos): 409.
+ */
+function repeticaoDaRodada(linha, chave) {
+  const rodadas = linha?.dados?.rodadas || [];
+  const i = rodadas.findIndex((r) => r.chave === chave);
+  if (i < 0) return null;
+  exigirEnvioRecente(rodadas[i].hora);
+  return { ...comandaDaLinha(linha), repetida: true, repetidaEm: rodadas[i].hora, repetidaPedido: i + 1 };
 }
 
 /**
@@ -800,7 +818,7 @@ async function alterarPedido(c, num, fn) {
   const novo = { ...p, ...mudancas };
   const { num: _n, status, total, ...dados } = novo;
   await c.query('UPDATE pedidos SET status = $2, dados = $3, atualizado_em = now() WHERE num = $1', [p.num, status, dados]);
-  return novo;
+  return semEnvio(novo); // a chave de envio (Lote 3C) fica gravada, mas não volta para a tela
 }
 
 /* ---------- Botão "Pagamento" do cartão do pedido (regra do dono, 02/12/2026) ----------
@@ -1311,6 +1329,16 @@ async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', qu
   const chave = chaveDoEnvio(chaveRecebida);
   const n = Number(mesa);
   if (!Number.isInteger(n) || n < 1 || n > cardapio.lanchonete.mesas) falhar(400, 'Mesa inválida.');
+  /* Revisão: o reenvio é conferido ANTES do caixa, dos itens (esgotado) e do horário da loja, que podem ter mudado
+     depois da 1ª tentativa. Leitura sem trava (só devolve o que já está gravado), com o mesmo acesso da trava abaixo:
+     o celular já faz parte da comanda, ou a equipe não precisa da palavra. Sem achar, segue o caminho normal, que
+     confere de novo com a comanda travada. A trava não vem antes do caixa para não inverter a ordem das travas. */
+  if (chave) {
+    const { rows: [aberta] } = await db.query('SELECT * FROM comandas WHERE mesa = $1 AND aberta', [n]);
+    const pode = aberta && (por === 'qr' ? !!dispositivo && (aberta.dados.dispositivos || []).includes(dispositivo) : !precisaPalavraEquipe(aberta.dados, usuario));
+    const ja = pode ? repeticaoDaRodada(aberta, chave) : null;
+    if (ja) return ja;
+  }
   if (por === 'qr' && cardapio.lanchonete.aberta === false) falhar(409, 'A loja não está recebendo pedidos agora. Chame o garçom.');
   /* Fora do horário: quem já está com a comanda aberta ainda pede; mesa nova pelo QR, não */
   if (por === 'qr' && loja.funcionamento(cardapio.lanchonete).foraDoHorario) {
@@ -1369,7 +1397,8 @@ async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', qu
     }
     const d = linha.dados;
     /* Reenvio da mesma rodada (a resposta se perdeu): devolve a comanda como está, sem rodada nova nem aviso */
-    if (chave && (d.rodadas || []).some((r) => r.chave === chave)) return { ...comandaDaLinha(linha), repetida: true };
+    const ja = chave ? repeticaoDaRodada(linha, chave) : null;
+    if (ja) return ja;
     d.palavra ||= sortearPalavra();
     d.dispositivos ||= [];
     if (nome && !d.nome) d.nome = texto(nome, 60);
@@ -2492,15 +2521,17 @@ async function receberConvenio(telefone, { valor, forma, recebido, obs, desconto
     const { rows: [p] } = await db.query('SELECT * FROM convenio_pagamentos WHERE chave = $1', [chave]);
     if (!p) return null;
     if (p.telefone !== tel) falhar(409, 'Este envio não pertence a este cliente. Atualize a página e tente novamente.');
+    exigirEnvioRecente(new Date(p.em).getTime());
     if (cent(Number(p.valor)) !== cent(numero(valor)) || p.forma !== String(forma ?? '')) falhar(409, 'Este recebimento já foi registrado com outro valor ou forma.');
     const { devido } = await movimentosConvenio(db, tel);
-    return { id: p.id, devido, desconto: Number(p.desconto) || 0, forma: p.forma, valor: Number(p.valor), ...(p.recebido != null ? { recebido: Number(p.recebido), troco: Number(p.troco) || 0 } : {}), comprovante: 'desligado', repetido: true };
+    return { id: p.id, em: new Date(p.em).getTime(), devido, desconto: Number(p.desconto) || 0, forma: p.forma, valor: Number(p.valor), ...(p.recebido != null ? { recebido: Number(p.recebido), troco: Number(p.troco) || 0 } : {}), comprovante: 'desligado', repetido: true };
   };
   const repetido = await jaRecebido();
   if (repetido) return repetido;
   let feito;
   try {
     feito = await receberConvenioNovo(tel, { valor, forma, recebido, obs, desconto, noCaixa, chave }, por, perfil);
+    if (feito.jaGravado) return await jaRecebido(); // revisão: a 2ª tentativa achou a chave depois de travar o cliente
   } catch (err) {
     if (err.code !== '23505' || err.constraint !== 'convenio_pagamentos_chave') throw err;
     const ja = await jaRecebido(); // as duas tentativas ao mesmo tempo: a segunda devolve a primeira
@@ -2519,6 +2550,9 @@ async function receberConvenioNovo(tel, { valor, forma, recebido, obs, desconto,
     if (!caixa) falhar(409, CAIXA_FECHADO);
     const { rows: [cli] } = await c.query('SELECT nome, convenio FROM clientes WHERE telefone = $1 FOR UPDATE', [tel]);
     if (!cli?.convenio) falhar(404, 'Esse cliente não tem convênio.');
+    /* Revisão (Lote 3C): com o cliente travado, a mesma chave pode ter sido gravada pela tentativa que estava na frente.
+       Sem esta conferência, o devido já baixado dava um 400 falso ("não é possível receber um valor maior"). */
+    if (chave && (await c.query('SELECT 1 FROM convenio_pagamentos WHERE chave = $1', [chave])).rows[0]) return { jaGravado: true };
     const { devido } = await movimentosConvenio(c, tel);
     const pagamento = conferirPagamento({ forma, valor, recebido, caixa: noCaixa });
     if (pagamento.valor > devido + 0.005) falhar(400, `O cliente deve R$ ${devido.toFixed(2).replace('.', ',')}. Não é possível receber um valor maior.`);

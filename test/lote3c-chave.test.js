@@ -47,8 +47,8 @@ test('Lote 3C: chave de envio contra pedido, rodada e recebimento em dobro', { s
   await t.test('chave de outro cliente, da equipe ou com outros itens: 409; chave inválida: 400', async () => {
     const k = chave();
     const p = await s.criarPedido(retirada(k), { cliente: RUI });
-    await vaiFalhar(() => s.criarPedido(retirada(k), { cliente: BIA }), 409, /não pertence/);
-    await vaiFalhar(() => s.criarPedido({ ...retirada(k), modo: 'local', painel: true }, { equipe: true, por: 'Ana', perfil: 'atendente' }), 409, /não pertence/);
+    await vaiFalhar(() => s.criarPedido(retirada(k), { cliente: BIA }), 409, /não pertence a esta conta/);
+    await vaiFalhar(() => s.criarPedido({ ...retirada(k), modo: 'local', painel: true }, { equipe: true, por: 'Ana', perfil: 'atendente' }), 409, /não pertence a esta conta/);
     await vaiFalhar(() => s.criarPedido(retirada(k, [{ id: bebida.id, qtd: 2 }]), { cliente: RUI }), 409, new RegExp(`Este pedido já foi registrado \\(#${p.num}\\) com outros itens\\.`));
     await vaiFalhar(() => s.criarPedido(retirada('curta'), { cliente: RUI }), 400, /desatualizada/);
     /* Sem chave (tela antiga): continua criando como antes */
@@ -147,11 +147,125 @@ test('Lote 3C: chave de envio contra pedido, rodada e recebimento em dobro', { s
     assert.equal(r2.repetido, true);
     assert.equal(await pagamentos(), 1);
     await vaiFalhar(() => s.receberConvenio(TEL_CONV, { valor: 1, forma: 'pix', chave: k }, 'Ana', 'atendente'), 409, /outro valor ou forma/);
-    await vaiFalhar(() => s.receberConvenio('11911112222', { valor: parte, forma: 'pix', chave: k }, 'Ana', 'atendente'), 409, /não pertence/);
+    await vaiFalhar(() => s.receberConvenio('11911112222', { valor: parte, forma: 'pix', chave: k }, 'Ana', 'atendente'), 409, /não pertence a este cliente/);
     const k2 = chave();
     const [x, y] = await Promise.all([1, 2].map(() => s.receberConvenio(TEL_CONV, { valor: 1, forma: 'pix', chave: k2 }, 'Ana', 'atendente')));
     assert.equal(x.id, y.id, 'ao mesmo tempo: um recebimento');
     assert.equal(await pagamentos(), 2);
     assert.equal(await movimentos(), movs0 + 2, 'no caixa: um lançamento por recebimento');
   });
+
+  /* ---------- Revisão independente da 3C (cenários do revisor, agora como garantia) ---------- */
+  const movs = () => contar(db, "SELECT count(*) AS n FROM caixa_movimentos WHERE status = 'ativo'");
+  const LANCAR = (nome, k = chave()) => ({ por: 'garcom', nome, quem: 'Leo', usuario: LEO, chave: k });
+
+  await t.test('revisão A: reenvio do fechar depois de a mesa reabrir com o MESMO total dá 409 e não lança nada', async () => {
+    const a = await s.lancarNaComanda(4, [{ id: bebida.id, qtd: 2 }], LANCAR('Ana'));
+    const total = Number(a.total);
+    await s.fecharComanda(4, { pagamentos: [{ forma: 'pix', valor: total }], esperado: total, abertaEm: a.abertaEm }, 'Leo', 'garcom', LEO); // a resposta "se perdeu"
+    await s.lancarNaComanda(4, [{ id: bebida.id, qtd: 2 }], LANCAR('Bia')); // mesa nova, mesmo consumo
+    const m0 = await movs();
+    /* A tela manda o abertaEm capturado quando a janela de fechar abriu (o da comanda da Ana) */
+    await vaiFalhar(() => s.fecharComanda(4, { pagamentos: [{ forma: 'pix', valor: total }], esperado: total, abertaEm: a.abertaEm }, 'Leo', 'garcom', LEO), 409, /fechada e reaberta/);
+    assert.equal(await movs(), m0, 'nada entrou no caixa');
+    assert.equal(await contar(db, 'SELECT count(*) AS n FROM comandas WHERE mesa = 4 AND aberta'), 1, 'a comanda da Bia continua aberta');
+  });
+
+  await t.test('revisão B: a mesma rodada 40 minutos depois com a chave guardada não some: 409 "antigo" e, com chave nova, entra', async () => {
+    const k = chave();
+    const c1 = await s.lancarNaComanda(6, [{ id: bebida.id, qtd: 2 }], LANCAR('Caio', k));
+    await db.query("UPDATE comandas SET dados = jsonb_set(dados, '{rodadas,0,hora}', to_jsonb($1::bigint)) WHERE mesa = 6 AND aberta", [Date.now() - 40 * 60 * 1000]);
+    await vaiFalhar(() => s.lancarNaComanda(6, [{ id: bebida.id, qtd: 2 }], LANCAR('Caio', k)), 409, /^Este envio é antigo\. Confira e lance de novo\.$/);
+    const c2 = await s.lancarNaComanda(6, [{ id: bebida.id, qtd: 2 }], LANCAR('Caio'));
+    assert.equal(c2.rodadas.length, c1.rodadas.length + 1, 'as 2 cervejas novas entraram');
+    /* Dentro dos 10 minutos, o reenvio devolve a rodada com o número do pedido e a hora (aviso "Já estava registrado") */
+    const k3 = chave();
+    const c3 = await s.lancarNaComanda(6, [{ id: lanche.id, qtd: 1 }], LANCAR('Caio', k3));
+    const c4 = await s.lancarNaComanda(6, [{ id: lanche.id, qtd: 1 }], LANCAR('Caio', k3));
+    assert.equal(c4.repetida, true);
+    assert.equal(c4.repetidaPedido, c3.rodadas.length);
+    assert.ok(c4.repetidaEm > Date.now() - 60000);
+  });
+
+  await t.test('revisão C: dois clientes sem nome no balcão com "Já foi pago": a chave antiga dá 409 e o 2º pedido entra (no caixa também)', async () => {
+    const k = chave();
+    const corpo = { modo: 'local', painel: true, itens: [{ id: bebida.id, qtd: 1 }], cliente: 'Retirada', pagoAntes: { forma: 'dinheiro', recebido: 50 }, chave: k };
+    const como = { equipe: true, por: 'Ana', perfil: 'atendente' };
+    const m0 = await movs();
+    const p1 = await s.criarPedido({ ...corpo }, como);
+    assert.equal(p1.envio, undefined);
+    await db.query("UPDATE pedidos SET dados = jsonb_set(dados, '{criadoEm}', to_jsonb($2::bigint)) WHERE num = $1", [p1.num, Date.now() - 40 * 60 * 1000]);
+    await vaiFalhar(() => s.criarPedido({ ...corpo }, como), 409, /^Este envio é antigo\. Confira e lance de novo\.$/);
+    const p2 = await s.criarPedido({ ...corpo, chave: chave() }, como);
+    assert.notEqual(p2.num, p1.num);
+    assert.equal(await movs(), m0 + 2, 'os dois pagamentos entraram no caixa');
+    /* Ao mesmo tempo, chave nova: um pedido e um lançamento */
+    const k2 = chave();
+    const m1 = await movs();
+    const r = await Promise.all([1, 2, 3].map(() => s.criarPedido({ ...corpo, chave: k2 }, como)));
+    assert.equal(new Set(r.map((x) => x.num)).size, 1);
+    assert.equal(await movs(), m1 + 1);
+    /* Reenvio com outro caixa ou outro valor recebido (a tela não troca a chave por isso): o mesmo pedido */
+    const p3 = await s.criarPedido({ ...corpo, chave: k2, pagoAntes: { forma: 'dinheiro', recebido: 100 } }, como);
+    assert.equal(p3.num, r[0].num);
+    assert.equal(p3.repetido, true);
+  });
+
+  await t.test('revisão D (F1): convênio quitado ao mesmo tempo com a mesma chave: os dois recebem o mesmo recebimento, sem 400 falso', async () => {
+    const TEL = '11912345678';
+    await s.definirConvenio(TEL, { ativo: true, cpf: '11144477735', limite: 0, diaFechamento: 10, empresa: 'Oficina', nome: 'Davi' }, 'Dono');
+    await s.lancarNaComanda(10, [{ id: bebida.id, qtd: 3 }], LANCAR('Davi'));
+    const { rows: [m] } = await db.query('SELECT total FROM comandas WHERE mesa = 10 AND aberta');
+    const devia = Number(m.total);
+    await s.fecharComanda(10, { pagamentos: [{ forma: 'convenio', valor: devia, telefone: TEL }], esperado: devia }, 'Leo', 'garcom', LEO);
+    const k = chave();
+    const r = await Promise.all([1, 2].map(() => s.receberConvenio(TEL, { valor: devia, forma: 'pix', chave: k }, 'Ana', 'atendente')));
+    assert.equal(r[0].id, r[1].id);
+    assert.equal(r.filter((x) => x.repetido).length, 1);
+    assert.ok(r.find((x) => x.repetido).em > 0, 'o aviso mostra a hora do recebimento');
+    assert.equal(await contar(db, 'SELECT count(*) AS n FROM convenio_pagamentos WHERE telefone = $1', [TEL]), 1);
+  });
+
+  await t.test('revisão E: chave só como texto de 8 a 80; reenvio de pedido cancelado devolve o cancelado', async () => {
+    const corpo = { modo: 'retirada', pag: 'pix', itens: [{ id: bebida.id, qtd: 1 }] };
+    const tenta = async (c) => { try { await s.criarPedido({ ...corpo, chave: c }, { cliente: RUI }); return 'ok'; } catch (e) { return e.status; } };
+    assert.equal(await tenta('a'.repeat(80) + 'x'.slice(1)), 'ok');
+    assert.equal(await tenta('b'.repeat(81)), 400);
+    assert.equal(await tenta(['abcdefgh12']), 400, 'lista');
+    assert.equal(await tenta({ x: 1 }), 400, 'objeto');
+    assert.equal(await tenta(12345678901), 400, 'número');
+    assert.equal(await tenta('chaveçççççç'), 400);
+    assert.equal(await s.envioJaGravado(['abcdefgh12']), false);
+    const k = chave();
+    const p = await s.criarPedido({ ...corpo, chave: k }, { cliente: RUI });
+    await s.cancelarPedido(p.num, 'Ana', 'Cliente desistiu', {});
+    const de = await s.criarPedido({ ...corpo, chave: k }, { cliente: RUI });
+    assert.equal(de.num, p.num);
+    assert.equal(de.status, 'cancelado', 'a tela vê que o pedido foi cancelado (não cria outro em silêncio)');
+    await vaiFalhar(() => s.criarPedido({ ...corpo, chave: k }, { cliente: BIA }), 409, /^Este envio não pertence a esta conta\./);
+  });
+
+  await t.test('revisão F2: reenvio da rodada passa mesmo com o item esgotado depois da 1ª tentativa', async () => {
+    const k = chave();
+    const c1 = await s.lancarNaComanda(11, [{ id: lanche.id, qtd: 1 }], LANCAR('Edu', k));
+    const base = structuredClone(loja.obter().cardapio);
+    await loja.salvarCardapio({ ...base, produtos: base.produtos.map((p) => (p.id === lanche.id ? { ...p, esgotado: true } : p)) });
+    try {
+      const c2 = await s.lancarNaComanda(11, [{ id: lanche.id, qtd: 1 }], LANCAR('Edu', k));
+      assert.equal(c2.repetida, true);
+      assert.equal(c2.rodadas.length, c1.rodadas.length);
+      await vaiFalhar(() => s.lancarNaComanda(11, [{ id: lanche.id, qtd: 1 }], LANCAR('Edu')), 409); // chave nova: o esgotado vale
+    } finally {
+      await loja.salvarCardapio(base);
+    }
+  });
+
+  await t.test('revisão: a chave não volta nas respostas da equipe (avançar, fechamento)', async () => {
+    const p = await s.criarPedido({ modo: 'local', painel: true, cliente: 'Balcão', itens: [{ id: lanche.id, qtd: 1 }], chave: chave() }, { equipe: true, por: 'Ana', perfil: 'atendente' });
+    const a = await s.avancarPedido(p.num, { de: 'novo' }, 'Ana', 'atendente');
+    assert.equal(a.envio, undefined);
+    const { rows: [d] } = await db.query('SELECT dados FROM pedidos WHERE num = $1', [p.num]);
+    assert.ok(d.dados.envio?.chave, 'a chave continua gravada no banco');
+  });
+
 });

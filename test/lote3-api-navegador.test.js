@@ -21,7 +21,7 @@ const resposta = (corpo, status = 200) => ({ ok: status < 400, status, json: asy
 /** fetch que nunca responde (só desiste quando o prazo aborta) */
 const pendurado = (op) => new Promise((_, erro) => op?.signal?.addEventListener('abort', () => erro(new Error('abortado'))));
 
-function navegador({ caminho = '/garcom/', rotas = {}, semAbort = false, toque = null } = {}) {
+function navegador({ caminho = '/garcom/', rotas = {}, semAbort = false, toque = null, sessao = {}, scripts = [] } = {}) {
   const ouvintes = { window: {}, document: {} };
   const alvo = (nome) => ({
     addEventListener(tipo, f) { (ouvintes[nome][tipo] ||= []).push(f); },
@@ -64,7 +64,9 @@ function navegador({ caminho = '/garcom/', rotas = {}, semAbort = false, toque =
     location: { pathname: caminho, search: '', href: `http://loja.teste${caminho}`, replace(u) { ctx.redirecionou = u; }, reload() { ctx.recarregou = true; } },
     history: { replaceState() {} },
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-    crypto: { randomUUID: ((i) => () => `aparelho-teste-${++i}`)(0) }, // um valor novo a cada chamada (chave de envio)
+    /* sessionStorage de mentira: passar o mesmo objeto a dois navegadores simula o recarregar da página */
+    sessionStorage: { getItem: (k) => (k in sessao ? sessao[k] : null), setItem: (k, v) => { sessao[k] = String(v); }, removeItem: (k) => { delete sessao[k]; } },
+    crypto: { randomUUID: ((i) => () => `aparelho-teste-${++i}-${Math.random().toString(36).slice(2, 8)}`)(0) }, // um valor novo a cada chamada (chave de envio)
     URLSearchParams, URL, AbortController: semAbort ? undefined : AbortController,
     ...(toque === null ? {} : { matchMedia: (q) => ({ matches: q === '(pointer: coarse)' ? toque : false }) }),
     CustomEvent: class { constructor(type, op) { this.type = type; this.detail = op?.detail; } },
@@ -79,6 +81,7 @@ function navegador({ caminho = '/garcom/', rotas = {}, semAbort = false, toque =
   vm.createContext(ctx);
   vm.runInContext(REDE, ctx, { filename: 'rede.js' });
   vm.runInContext(API, ctx, { filename: 'api.js' });
+  for (const f of scripts) vm.runInContext(fs.readFileSync(path.join(JS, f), 'utf8'), ctx, { filename: f });
   return { ctx, F: ctx.Fomito, chamadas, criados, fontes, document, buscasEstado: () => chamadas.filter((c) => c.url.startsWith('/api/estado')).length };
 }
 
@@ -429,4 +432,84 @@ test('3C: a mesma chave enquanto o conteúdo não muda; "sem resposta" mantém, 
   assert.equal(typeof n.F.novaChave(), 'string');
   /* Envio sem chave continua com a mensagem de sempre */
   await assert.rejects(n.F.api('POST', '/pedidos', corpo, { prazo: 40 }), (e) => e.message === MSG.semResposta);
+});
+
+/* ---------- Revisão da 3C: chave de envio na tela ---------- */
+test('revisão 3C: a chave vale 3 minutos depois do "sem resposta", morre com o formulário e resiste a um recarregar', async () => {
+  const sessao = {};
+  const rotas = { '/api/estado': async () => resposta({ sessao: null, versao: 1 }), '/api/pedidos': (url, op) => pendurado(op) };
+  const n = navegador({ caminho: '/cliente/', rotas, sessao });
+  await n.F.iniciar([]);
+  const enviar = (nav, corpo) => nav.F.comChave('pedido', corpo, (c, op) => nav.F.acao('POST', '/pedidos', c, { ...op, prazo: 30 }));
+  const chaves = (nav) => nav.chamadas.filter((c) => c.url === '/api/pedidos').map((c) => JSON.parse(c.op.body).chave);
+  const corpo = { modo: 'retirada', itens: [{ id: 1, qtd: 2 }] };
+  await assert.rejects(enviar(n, corpo));
+  await assert.rejects(enviar(n, corpo));
+  assert.equal(chaves(n)[1], chaves(n)[0], 'dentro dos 3 minutos: a mesma');
+  /* Recarregou a página: a chave pendente vem do sessionStorage */
+  const n2 = navegador({ caminho: '/cliente/', rotas, sessao });
+  await n2.F.iniciar([]);
+  await assert.rejects(enviar(n2, corpo));
+  assert.equal(chaves(n2)[0], chaves(n)[0], 'depois de recarregar: a mesma');
+  /* 3 minutos sem tocar: chave nova (um envio igual mais tarde é outro envio) */
+  vm.runInContext('Date.now = ((agora) => () => agora() + 3 * 60 * 1000 + 1000)(Date.now)', n2.ctx);
+  await assert.rejects(enviar(n2, corpo));
+  assert.notEqual(chaves(n2)[1], chaves(n2)[0], 'vencida: chave nova');
+  /* Fechou o formulário: chave nova */
+  await assert.rejects(enviar(n, corpo));
+  const antes = chaves(n).at(-1);
+  n.F.esquecerChave('pedido');
+  await assert.rejects(enviar(n, corpo));
+  assert.notEqual(chaves(n).at(-1), antes, 'esquecida: chave nova');
+});
+
+test('revisão 3C (D1 e D3): fechar manda o abertaEm que a janela capturou; a rodada que abre a mesa reenvia com a mesma chave', async () => {
+  const n = navegador({ caminho: '/painel/', scripts: ['comandas.js'], rotas: {
+    '/api/estado': async () => resposta({ sessao: { nome: 'Ana', usuario: 'ana', perfil: 'atendente' }, versao: 1, comandas: { abertas: [{ mesa: 4, abertaEm: 2000, nome: 'Bia', rodadas: [] }], fechadas: [] } }),
+    '/api/comandas/4/fechar': async () => { throw new TypeError('Failed to fetch'); }, // sem resposta, na hora
+    '/api/comandas/lancar': async () => { throw new TypeError('Failed to fetch'); },
+  } });
+  await n.F.iniciar([]);
+  const C = n.F.comandas;
+  /* D1: a janela abriu com a comanda abertaEm=1000; a mesa já foi fechada e reaberta (no estado, 2000) */
+  await assert.rejects(C.fechar(4, { pagamentos: [{ forma: 'pix', valor: 24 }], esperado: 24, abertaEm: 1000 }));
+  const fechar = n.chamadas.find((c) => c.url === '/api/comandas/4/fechar');
+  assert.equal(JSON.parse(fechar.op.body).abertaEm, 1000, 'o capturado, não o do estado ao vivo');
+  /* D3: 1ª tentativa abre a comanda com nome e celular; o reenvio vai sem (a mesa já tem nome) */
+  const itens = [{ id: 1, qtd: 2 }];
+  await assert.rejects(C.lancar(5, itens, { nome: 'Caio', telefone: '11999990000' }));
+  await assert.rejects(C.lancar(5, itens, {}));
+  await assert.rejects(C.lancar(5, itens, { palavra: 'sol' }));
+  const lancados = n.chamadas.filter((c) => c.url === '/api/comandas/lancar').map((c) => JSON.parse(c.op.body));
+  assert.equal(lancados[0].nome, 'Caio', 'o nome vai no envio');
+  assert.equal(lancados[1].chave, lancados[0].chave, 'reenvio sem nome: a mesma chave');
+  assert.equal(lancados[2].chave, lancados[0].chave, 'com a palavra-chave: a mesma chave');
+  C.esquecerRodada(5); // fechou a janela de lançar
+  await assert.rejects(C.lancar(5, itens, {}));
+  assert.notEqual(JSON.parse(n.chamadas.filter((c) => c.url === '/api/comandas/lancar').at(-1).op.body).chave, lancados[0].chave);
+});
+
+test('revisão 3C: "Já foi pago" com outro caixa ou valor recebido no reenvio usa a mesma chave', async () => {
+  const n = navegador({ caminho: '/painel/', scripts: ['pedidos.js'], rotas: {
+    '/api/estado': async () => resposta({ sessao: { nome: 'Ana', usuario: 'ana', perfil: 'atendente' }, versao: 1 }),
+    '/api/pedidos': async () => { throw new TypeError('Failed to fetch'); }, // sem resposta, na hora
+  } });
+  await n.F.iniciar([]);
+  const base = { modo: 'local', painel: true, cliente: 'Retirada', itens: [{ id: 1, qtd: 1 }] };
+  await assert.rejects(n.F.pedidos.criar({ ...base, pagoAntes: { forma: 'dinheiro', recebido: 50, caixa: 1, esperado: 8 } }));
+  await assert.rejects(n.F.pedidos.criar({ ...base, pagoAntes: { forma: 'dinheiro', recebido: 100, caixa: 2, esperado: 8 } }));
+  await assert.rejects(n.F.pedidos.criar({ ...base, pagoAntes: { forma: 'pix', caixa: 3, esperado: 8 } }));
+  const k = n.chamadas.filter((c) => c.url === '/api/pedidos').map((c) => JSON.parse(c.op.body).chave);
+  assert.equal(k[1], k[0], 'trocou o caixa e o recebido: o mesmo pedido');
+  assert.notEqual(k[2], k[0], 'trocou a forma: outro pedido');
+});
+
+test('revisão 3C: aviso "Já estava registrado" para pedido, rodada e convênio', async () => {
+  const n = navegador({ rotas: { '/api/estado': async () => resposta({ sessao: SESSAO, versao: 1 }) } });
+  await n.F.iniciar([]);
+  const h = new Date(2026, 11, 7, 19, 40).getTime();
+  assert.equal(n.F.textoRepetido({ num: 1042 }), null, 'envio novo: sem aviso');
+  assert.equal(n.F.textoRepetido({ repetido: true, num: 1042, criadoEm: h }), 'Já estava registrado (#1042 às 19:40). Confira antes de lançar de novo.');
+  assert.equal(n.F.textoRepetido({ repetida: true, mesa: 4, repetidaPedido: 2, repetidaEm: h }), 'Já estava registrado (2º pedido da mesa 04 às 19:40). Confira antes de lançar de novo.');
+  assert.equal(n.F.textoRepetido({ repetido: true, id: 77, em: h }), 'Já estava registrado (recebimento #77 às 19:40). Confira antes de lançar de novo.');
 });

@@ -1222,6 +1222,7 @@ async function confirmarPedido() {
   estado.carrinho = [];
   atualizarBarraSacola();
   irPara("acompanhamento");
+  if (p.repetido) toast(Fomito.textoRepetido(p), "info"); // Lote 3C: o pedido JÁ estava registrado (reenvio)
 }
 
 async function enviarParaComanda() {
@@ -1238,6 +1239,7 @@ async function enviarParaComanda() {
   atualizarBarraSacola();
   renderMinhaComanda();
   irPara("acompanhamento");
+  if (c.repetida) return toast(Fomito.textoRepetido(c), "info"); // Lote 3C: a rodada JÁ estava registrada (reenvio)
   toast(aberta || jaTinha ? `Itens adicionados à comanda da ${comandas.mesaTexto(mesa)}` : `Comanda da ${comandas.mesaTexto(mesa)} aberta`, "mesa");
 }
 

@@ -712,9 +712,10 @@ async function confirmarNovo(jaPago = false) {
     if (tel && ![10, 11].includes(tel.length)) return toast("Celular inválido. Informe o DDD e o número ou deixe o campo em branco", "info");
     /* Comanda aberta pelo cliente: o atendente pergunta a palavra-chave a ele antes de lançar */
     if (aberta?.palavraTrancada && !(await Fomito.comandas.liberarEquipe(novo.mesa))) return;
-    await Fomito.comandas.lancar(novo.mesa, itensNovo(), aberta?.nome ? {} : { nome: novo.nome.trim(), telefone: tel });
+    const c = await Fomito.comandas.lancar(novo.mesa, itensNovo(), aberta?.nome ? {} : { nome: novo.nome.trim(), telefone: tel });
     $("#lancarPedido").remove();
     renderPedidos();
+    if (c?.repetida) return toast(Fomito.textoRepetido(c), "info"); // Lote 3C: a rodada JÁ estava lançada (reenvio)
     return toast(`Itens lançados na comanda da ${Fomito.comandas.mesaTexto(novo.mesa)}`, "mesa");
   } else {
     const tel = String(novo.telBalcao || "").replace(/\D/g, "");
@@ -729,16 +730,23 @@ async function confirmarNovo(jaPago = false) {
     base.pagoAntes = { forma: pago.forma, recebido: pago.recebido, ajuste: pago.ajuste, caixa: pago.caixa, esperado: totalMostrado };
     if (base.modo === "entrega") Object.assign(base, { pag: pago.forma, troco: null }); // o combinado passa a ser a forma que pagou
   }
-  const { num } = await Fomito.pedidos.criar({ ...base, painel: true });
+  const criado = await Fomito.pedidos.criar({ ...base, painel: true });
+  const { num } = criado;
   pedidosSincronizados();
   $("#lancarPedido").remove();
   renderPedidos();
+  if (criado.repetido) return toast(Fomito.textoRepetido(criado), "info"); // Lote 3C: o pedido JÁ estava lançado (reenvio)
   toast(pago ? `Pedido #${num} lançado em Novos · já pago no ${(Fomito.formaPag(pago.forma)?.nome || pago.forma).toLowerCase().replace(/^pix$/, "Pix")}` : `Pedido #${num} lançado em Novos`, "check");
 }
 
 function cliqueLancar(e) {
   const alvo = (sel) => e.target.closest(sel);
-  if (e.target.id === "lancarPedido" || alvo("[data-fechar-lancar]")) return $("#lancarPedido").remove();
+  if (e.target.id === "lancarPedido" || alvo("[data-fechar-lancar]")) {
+    /* Fechou a janela: as chaves guardadas do pedido e da rodada (Lote 3C) vão junto */
+    Fomito.esquecerChave("pedido");
+    if (novo.mesa) Fomito.comandas.esquecerRodada(novo.mesa);
+    return $("#lancarPedido").remove();
+  }
   if (alvo("[data-modo-novo]")) { novo.modo = alvo("[data-modo-novo]").dataset.modoNovo; return renderLancarPedido(); }
   if (alvo("[data-buscar-novo]")) return buscarClienteNovo();
   if (alvo("[data-end-novo]")) {

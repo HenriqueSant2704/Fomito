@@ -645,33 +645,71 @@ window.Fomito = window.Fomito || {};
     const b = crypto.getRandomValues(new Uint8Array(16));
     return [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
   }
-  const chavesDeEnvio = new Map(); // nome do envio → { conteudo, chave }
-  /** A chave deste envio: a mesma enquanto o conteúdo for o mesmo. */
-  function chaveDeEnvio(nome, corpo) {
-    const conteudo = JSON.stringify(corpo ?? null);
+  /* Revisão da 3C: a chave vale pouco tempo (3 minutos depois da última tentativa sem resposta) e morre com o formulário
+     (Fomito.esquecerChave ao fechar a janela ou trocar de mesa). Uma chave velha não pode engolir um envio novo e igual.
+     Fica também no sessionStorage: um recarregar da página logo depois de "sem resposta" ainda reenvia a mesma. */
+  const VALIDADE_CHAVE = 3 * 60 * 1000;
+  const GUARDA_CHAVES = "fomito.chavesDeEnvio";
+  const chavesDeEnvio = new Map(); // nome do envio → { conteudo, chave, ate }
+  try {
+    for (const [nome, g] of Object.entries(JSON.parse(sessionStorage.getItem(GUARDA_CHAVES) || "{}"))) {
+      if (g && g.ate > Date.now()) chavesDeEnvio.set(nome, g);
+    }
+  } catch { /* sem armazenamento: fica só na memória */ }
+  const salvarChaves = () => {
+    try { sessionStorage.setItem(GUARDA_CHAVES, JSON.stringify(Object.fromEntries(chavesDeEnvio))); } catch { /* sem armazenamento */ }
+  };
+  /** A chave deste envio: a mesma enquanto o conteúdo for o mesmo e ela estiver na validade. */
+  function chaveDeEnvio(nome, conteudo) {
+    const texto = JSON.stringify(conteudo ?? null);
     const guardada = chavesDeEnvio.get(nome);
-    if (guardada && guardada.conteudo === conteudo) return guardada.chave;
+    if (guardada && guardada.conteudo === texto && guardada.ate > Date.now()) return guardada.chave;
     const chave = novaChave();
-    chavesDeEnvio.set(nome, { conteudo, chave });
+    chavesDeEnvio.set(nome, { conteudo: texto, chave, ate: Date.now() + VALIDADE_CHAVE });
+    salvarChaves();
     return chave;
+  }
+  /** Descarta a chave guardada (o formulário fechou, o carrinho foi limpo, trocou de mesa). */
+  function esquecerChave(nome) {
+    if (chavesDeEnvio.delete(nome)) salvarChaves();
   }
   /**
    * Envia com a chave. nome: o tipo do envio (ex.: "pedido", "rodada-4"); enviar(corpoComChave, opcoes) faz a chamada
    * (Fomito.acao ou Fomito.api) e recebe { comChave: true } para a mensagem de "sem resposta" certa.
+   * comparar: o conteúdo que decide se é o MESMO envio (padrão: o corpo). Campos que a tela pode mudar sem mudar o
+   * envio (nome e celular da mesa já aberta, palavra-chave, caixa e valor recebido do "Já foi pago") ficam de fora.
    */
-  async function comChave(nome, corpo, enviar) {
-    const chave = chaveDeEnvio(nome, corpo);
+  async function comChave(nome, corpo, enviar, { comparar = corpo } = {}) {
+    const chave = chaveDeEnvio(nome, comparar);
     try {
       const resposta = await enviar({ ...corpo, chave }, { comChave: true });
-      chavesDeEnvio.delete(nome);
+      esquecerChave(nome);
       return resposta;
     } catch (err) {
-      if (err.status >= 400 && err.status < 500 && err.respondeu) chavesDeEnvio.delete(nome); // o servidor disse que não gravou
+      if (err.status >= 400 && err.status < 500 && err.respondeu) esquecerChave(nome); // o servidor disse que não gravou
+      else {
+        const g = chavesDeEnvio.get(nome); // sem resposta: a mesma chave por mais 3 minutos
+        if (g?.chave === chave) { g.ate = Date.now() + VALIDADE_CHAVE; salvarChaves(); }
+      }
       throw err;
     }
   }
+  /**
+   * Aviso de reenvio: o servidor devolveu o que JÁ estava gravado (pedido, rodada da mesa ou recebimento do convênio).
+   * Devolve o texto para mostrar no lugar de "enviado"/"lançado", ou null se o envio era novo.
+   */
+  function textoRepetido(r) {
+    if (!r || !(r.repetido || r.repetida)) return null;
+    const quando = (ms) => (ms ? ` às ${R.hora(ms)}` : "");
+    const qual = r.repetida
+      ? `${r.repetidaPedido ? `${r.repetidaPedido}º pedido da ` : ""}mesa ${String(r.mesa).padStart(2, "0")}${quando(r.repetidaEm)}`
+      : r.num ? `#${r.num}${quando(r.criadoEm)}` : `recebimento #${r.id}${quando(r.em)}`;
+    return `Já estava registrado (${qual}). Confira antes de lançar de novo.`;
+  }
   Fomito.novaChave = novaChave;
   Fomito.comChave = comChave;
+  Fomito.esquecerChave = esquecerChave;
+  Fomito.textoRepetido = textoRepetido;
 
   /* Foto escolhida no celular ou no computador: diminui antes de enviar (máx. 1400px, JPG) */
   Fomito.lerImagem = (arquivo, max = 1400) => new Promise((ok, falha) => {
