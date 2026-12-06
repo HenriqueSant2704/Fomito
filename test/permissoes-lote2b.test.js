@@ -266,8 +266,11 @@ test('permissões · lote 2b (revisão de segurança)', { skip: pular }, async (
     const id = it.corpo?.id ?? it.corpo?.item?.id;
     assert.equal((await chamar('POST', `/estoque/itens/${id}/ajuste`, admin, { qtd: 5, tipo: 'entrada', motivo: 'Compra' })).status, 200);
     const lista = (r) => r.corpo.itens || r.corpo.lista || r.corpo;
-    const ma = lista(await chamar('GET', '/estoque/movimentos', admin))[0];
-    const mc = lista(await chamar('GET', '/estoque/movimentos', semSaldo))[0];
+    /* O movimento do item deste teste (os outros arquivos deixam movimentos no mesmo banco; a ordem pode mudar) */
+    const doItem = (r) => lista(r).find((m) => Number(m.item) === Number(id));
+    const ma = doItem(await chamar('GET', '/estoque/movimentos', admin));
+    const mc = doItem(await chamar('GET', '/estoque/movimentos', semSaldo));
+    assert.ok(ma && mc, 'o movimento do item aparece para os dois');
     assert.ok('saldo' in ma);
     assert.equal(mc.saldo, ma.saldo, 'o saldo do estoque (quantidade) continua para quem não vê saldos de caixa');
     /* O cadastro dos caixas: o saldo inicial fica; o saldo de agora e o total saem */

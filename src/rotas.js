@@ -139,7 +139,15 @@ r.get('/conta/ajuda', logado, ok((req) => {
   };
 }));
 
-/* ---------- Equipe (só o administrador) ---------- */
+/* ---------- Equipe e Perfis (só o administrador; gerir a Equipe e os Perfis não é uma permissão delegável) ----------
+   Lote 4: o acesso de quem é atendente vem no corpo: perfilId (o perfil), mais (liberadas só para a pessoa), menos
+   (bloqueadas só para ela) e teto (limite de desconto só dela). Corpo antigo, só { perfil: 'atendente' }: o perfil que
+   já tinha ou, sem nenhum, o "Atendente" do sistema. Garçom, motoboy e administrador não têm perfil. */
+r.get('/usuarios', admin, ok(() => permissoes.listarEquipe()));
+r.get('/perfis', admin, ok(() => permissoes.listarPerfis()));
+r.post('/perfis', admin, ok((req) => permissoes.salvarPerfil(null, req.body || {})));
+r.put('/perfis/:id', admin, ok((req) => permissoes.salvarPerfil(req.params.id, req.body || {})));
+r.delete('/perfis/:id', admin, ok((req) => permissoes.excluirPerfil(req.params.id)));
 r.post('/usuarios', admin, ok(async (req) => {
   const n = texto(req.body.nome, 60);
   const usuario = texto(req.body.usuario, 30).toLowerCase();
@@ -149,11 +157,12 @@ r.post('/usuarios', admin, ok(async (req) => {
   if (!/^[a-z0-9._-]{3,30}$/.test(usuario)) falhar(400, 'O usuário precisa ter de 3 a 30 letras ou números, sem espaços nem acentos.');
   if (senha.length < 4) falhar(400, 'A senha precisa ter pelo menos 4 caracteres.');
   if (!['atendente', 'garcom', 'motoboy', 'admin'].includes(perfil)) falhar(400, 'Tipo de funcionário inválido.');
+  const acesso = permissoes.lerAcesso(req.body || {}); // chave desconhecida, teto fora de 0–100 ou perfil vazio: 400
   const hash = await bcrypt.hash(senha, 10);
   try {
     await db.tx(async (c) => {
       const { rows: [novo] } = await c.query('INSERT INTO usuarios (nome, usuario, senha_hash, perfil) VALUES ($1, $2, $3, $4) RETURNING id', [n, usuario, hash, perfil]);
-      await permissoes.acertarTipo(c, novo.id, perfil); // Etapa 4: atendente já entra no perfil "Atendente"
+      await permissoes.acertarTipo(c, novo.id, perfil, acesso); // atendente: o perfil escolhido ou o "Atendente" do sistema
     });
   } catch (err) {
     if (err.code === '23505') falhar(409, 'Já existe alguém com esse usuário.');
@@ -171,6 +180,7 @@ r.put('/usuarios/:usuario', admin, ok(async (req, res) => {
   if (!/^[a-z0-9._-]{3,30}$/.test(usuario)) falhar(400, 'O usuário precisa ter de 3 a 30 letras ou números, sem espaços nem acentos.');
   if (senha && senha.length < 4) falhar(400, 'A senha nova precisa ter pelo menos 4 caracteres.');
   if (!['atendente', 'garcom', 'motoboy', 'admin'].includes(perfil)) falhar(400, 'Tipo de funcionário inválido.');
+  const acesso = permissoes.lerAcesso(req.body || {});
   await db.tx(async (c) => {
     const { rows } = await c.query('SELECT * FROM usuarios WHERE usuario = $1 FOR UPDATE', [atualUsuario]);
     const u = rows[0];
@@ -187,9 +197,9 @@ r.put('/usuarios/:usuario', admin, ok(async (req, res) => {
       if (err.code === '23505') falhar(409, 'Já existe alguém com esse usuário.');
       throw err;
     }
-    /* Etapa 4: passou a ser atendente → perfil "Atendente" na hora (quem já era fica no perfil dele);
-       deixou de ser atendente → perfil, liberadas, bloqueadas e teto voltam a vazio */
-    await permissoes.acertarTipo(c, u.id, perfil);
+    /* Etapa 4: passou a ser atendente → o perfil escolhido ou o "Atendente" na hora (quem já era fica no perfil dele,
+       se o corpo não trouxer outro); deixou de ser atendente → perfil, liberadas, bloqueadas e teto voltam a vazio */
+    await permissoes.acertarTipo(c, u.id, perfil, acesso);
     /* Garçom com bolsa mudou de nome: a bolsa e as mesas dele no caixa aberto acompanham o nome novo.
        Turno marcado (fase C): não há JSON para trocar; a bolsa dele no caixa novo é renomeada logo abaixo. */
     if (u.perfil === 'garcom' && u.nome !== n) {

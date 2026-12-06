@@ -15,6 +15,7 @@
 // Depois, em TODA inicialização, liga a esse perfil os atendentes que ainda estão sem perfil.
 /* O banco é carregado na hora do uso: auth.js usa este arquivo, e o teste de sessão roda sem banco */
 const banco = () => require('./db');
+const { falhar, texto } = require('./util');
 const catalogo = require('../public/compartilhado/js/permissoes.js');
 
 const MARCO = 'permissoes_v1';
@@ -77,7 +78,8 @@ function tetoDe(tetoPessoa, tetoPerfil) {
 
 /* Colunas e junção que o lerSessao do lote 2 precisa (u = usuarios, p = perfis); daLinha() monta o resultado */
 const CAMPOS_PESSOA = `u.perfil, u.perfil_id, u.permissoes_mais, u.permissoes_menos, u.teto_ajuste,
-  p.nome AS perfil_nome, p.permissoes AS perfil_permissoes, p.teto_ajuste AS perfil_teto`;
+  p.nome AS perfil_nome, p.permissoes AS perfil_permissoes, p.teto_ajuste AS perfil_teto,
+  EXISTS (SELECT 1 FROM caixa_marcos WHERE nome = '${MARCO}') AS permissoes_migradas`;
 const JUNTAR_PERFIL = 'LEFT JOIN perfis p ON p.id = u.perfil_id';
 
 /**
@@ -90,6 +92,10 @@ function daLinha(u) {
   const base = { perfilId: u.perfil_id ?? null, perfilNome: u.perfil_nome || null };
   if (u.perfil === 'admin') return { ...base, permissoes: [...catalogo.CHAVES], teto: null };
   if (u.perfil !== 'atendente') return { ...base, permissoes: [], teto: null };
+  /* Lote 4 (decisão): "atendente sem perfil" não é uma forma de dar acesso. Antes da migração (ou se ela falhou na
+     subida), o padrão de hoje, para ninguém perder acesso. Depois dela, todo atendente tem perfil (a migração liga e a
+     Equipe exige); se ainda assim aparecer um sem perfil, ele não pode nada. */
+  if (base.perfilId === null && u.permissoes_migradas) return { ...base, permissoes: [], teto: null };
   const doPerfil = base.perfilId === null ? padraoDaLoja() : u.perfil_permissoes;
   return { ...base, permissoes: efetivas(doPerfil, u.permissoes_mais, u.permissoes_menos), teto: tetoDe(u.teto_ajuste, u.perfil_teto) };
 }
@@ -105,13 +111,29 @@ async function daPessoa(id, c = banco()) {
  *   passou a ser (ou continua) atendente → fica no perfil que já tinha; sem perfil → o perfil do sistema ("Atendente");
  *   deixou de ser atendente → perfil, liberadas, bloqueadas e teto voltam a vazio (nada fica guardado para uma volta).
  */
-async function acertarTipo(c, id, perfil) {
-  if (perfil === 'atendente') {
-    await c.query('UPDATE usuarios SET perfil_id = COALESCE(perfil_id, (SELECT id FROM perfis WHERE sistema = $2)) WHERE id = $1',
-      [id, SISTEMA_ATENDENTE]);
-  } else {
+async function acertarTipo(c, id, perfil, acesso = {}) {
+  if (perfil !== 'atendente') {
     await c.query("UPDATE usuarios SET perfil_id = NULL, permissoes_mais = '{}', permissoes_menos = '{}', teto_ajuste = NULL WHERE id = $1", [id]);
+    return;
   }
+  /* Lote 4: o perfil escolhido (perfilId) ou, sem ele (corpo antigo { perfil: 'atendente' }), o que já tinha;
+     sem nenhum, o perfil do sistema ("Atendente") */
+  if (acesso.perfilId !== undefined) {
+    const { rows: [p] } = await c.query('SELECT id FROM perfis WHERE id = $1', [acesso.perfilId]);
+    if (!p) falhar(400, 'Perfil não encontrado. Atualize a página e escolha de novo.');
+    await c.query('UPDATE usuarios SET perfil_id = $2 WHERE id = $1', [id, p.id]);
+  } else {
+    await c.query('UPDATE usuarios SET perfil_id = COALESCE(perfil_id, (SELECT id FROM perfis WHERE sistema = $2)) WHERE id = $1', [id, SISTEMA_ATENDENTE]);
+  }
+  if (acesso.mais !== undefined) await c.query('UPDATE usuarios SET permissoes_mais = $2 WHERE id = $1', [id, acesso.mais]);
+  if (acesso.menos !== undefined) await c.query('UPDATE usuarios SET permissoes_menos = $2 WHERE id = $1', [id, acesso.menos]);
+  if (acesso.teto !== undefined) await c.query('UPDATE usuarios SET teto_ajuste = $2 WHERE id = $1', [id, acesso.teto]);
+  /* O teto só da pessoa só vale com "Dar desconto ou acréscimo" nas permissões efetivas dela (conferido quando o corpo
+     mexe no acesso; o corpo antigo, sem nada disso, salva o resto como sempre) */
+  if ([acesso.perfilId, acesso.mais, acesso.menos, acesso.teto].every((v) => v === undefined)) return;
+  const p = await daPessoa(id, c);
+  const { rows: [u] } = await c.query('SELECT teto_ajuste FROM usuarios WHERE id = $1', [id]);
+  if (u.teto_ajuste != null && !p.permissoes.includes('pedidos.desconto')) falhar(400, SO_TETO_COM_DESCONTO);
 }
 
 /**
@@ -125,6 +147,114 @@ async function acertarAjusteDoAtendente(c, ligado) {
     `UPDATE perfis SET permissoes = CASE WHEN $2 THEN (CASE WHEN $3 = ANY(permissoes) THEN permissoes ELSE array_append(permissoes, $3) END)
                                          ELSE array_remove(permissoes, $3) END
       WHERE sistema = $1`, [SISTEMA_ATENDENTE, ligado === true, CHAVE]);
+}
+
+/* ---------- Lote 4: API da Equipe e dos Perfis (só o administrador; as rotas ficam em src/rotas.js) ---------- */
+const TETO_INVALIDO = 'O limite de desconto precisa ser maior que 0% e no máximo 100%.';
+const SO_TETO_COM_DESCONTO = 'O limite de desconto só vale com a permissão "Dar desconto ou acréscimo".';
+
+/** Teto em %: undefined = não veio (não muda); null ou '' = sem teto; senão, maior que 0 e até 100 */
+function lerTeto(v) {
+  if (v === undefined) return undefined;
+  if (v === null || v === '') return null;
+  const n = typeof v === 'number' ? v : Number(String(v).replace(',', '.'));
+  if (!Number.isFinite(n) || n <= 0 || n > 100) falhar(400, TETO_INVALIDO);
+  return Math.round(n * 100) / 100;
+}
+/** Lista de chaves: só do catálogo (chave desconhecida: 400); undefined = não veio */
+function lerChaves(v) {
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v)) falhar(400, 'Envie as permissões como uma lista.');
+  for (const k of v) if (typeof k !== 'string' || !catalogo.existe(k)) falhar(400, `Permissão desconhecida: ${String(k).slice(0, 60)}`);
+  return catalogo.limpar(v);
+}
+/** O acesso da pessoa vindo da Equipe: { perfilId, mais, menos, teto } (undefined = não veio, fica como está) */
+function lerAcesso(corpo = {}) {
+  let perfilId;
+  if (corpo.perfilId !== undefined) {
+    perfilId = Number(corpo.perfilId);
+    if (corpo.perfilId === null || corpo.perfilId === '' || !Number.isSafeInteger(perfilId) || perfilId <= 0) falhar(400, 'Escolha o perfil desta pessoa.');
+  }
+  return { perfilId, mais: lerChaves(corpo.mais), menos: lerChaves(corpo.menos), teto: lerTeto(corpo.teto) };
+}
+
+const daPerfil = (p) => ({ id: p.id, nome: p.nome, permissoes: p.permissoes || [], teto: p.teto_ajuste == null ? null : Number(p.teto_ajuste), sistema: p.sistema || null, pessoas: Number(p.pessoas || 0) });
+const SELECT_PERFIS = 'SELECT p.*, (SELECT count(*) FROM usuarios u WHERE u.perfil_id = p.id) AS pessoas FROM perfis p';
+
+/** Os perfis (com quantas pessoas cada um tem) e o catálogo para a tela */
+async function listarPerfis(c = banco()) {
+  const { rows } = await c.query(`${SELECT_PERFIS} ORDER BY p.sistema IS NULL, p.nome`);
+  return { perfis: rows.map(daPerfil), catalogo: catalogo.CATALOGO, grupos: catalogo.GRUPOS };
+}
+
+/**
+ * Cria (id nulo) ou edita um perfil. nome de 2 a 40 letras, único; permissoes: chaves do catálogo, com pelo menos uma
+ * tela; teto: maior que 0 e até 100, só com "Dar desconto ou acréscimo". O perfil "Atendente" do sistema pode ser
+ * editado (é o perfil dos atendentes de hoje), mas não perde a marca de sistema; mudar "Ajustar a diferença" nele
+ * acerta junto o interruptor de Configurações › Caixa (os dois nunca ficam diferentes).
+ */
+async function salvarPerfil(id, corpo = {}) {
+  const nome = texto(corpo.nome, 60).trim();
+  if (nome.length < 2 || nome.length > 40) falhar(400, 'O nome do perfil precisa ter de 2 a 40 letras.');
+  const lista = lerChaves(corpo.permissoes ?? []);
+  if (!lista.some((k) => k.startsWith('tela.'))) falhar(400, 'Escolha pelo menos uma tela para o perfil.');
+  const teto = lerTeto(corpo.teto) ?? null;
+  if (teto !== null && !lista.includes('pedidos.desconto')) falhar(400, SO_TETO_COM_DESCONTO);
+  const loja = require('./loja');
+  let mudouInterruptor = false;
+  try {
+    const p = await banco().tx(async (t) => {
+      let linha;
+      if (id == null) {
+        ({ rows: [linha] } = await t.query('INSERT INTO perfis (nome, permissoes, teto_ajuste) VALUES ($1, $2, $3) RETURNING *', [nome, lista, teto]));
+      } else {
+        const n = Number(id);
+        if (!Number.isSafeInteger(n)) falhar(404, 'Perfil não encontrado.');
+        ({ rows: [linha] } = await t.query('UPDATE perfis SET nome = $2, permissoes = $3, teto_ajuste = $4 WHERE id = $1 RETURNING *', [n, nome, lista, teto]));
+        if (!linha) falhar(404, 'Perfil não encontrado.');
+        /* O perfil do sistema e o interruptor "o atendente também faz ajuste" andam juntos */
+        if (linha.sistema === SISTEMA_ATENDENTE) {
+          const ajusta = lista.includes('caixa.ajustar_diferenca');
+          if (ajusta !== atendenteAjusta()) {
+            await loja.salvarConfig(loja.obter().config, { c: t, atendenteAjusta: ajusta });
+            mudouInterruptor = true;
+          }
+        }
+      }
+      const { rows: [comPessoas] } = await t.query(`${SELECT_PERFIS} WHERE p.id = $1`, [linha.id]);
+      return daPerfil(comPessoas);
+    });
+    if (mudouInterruptor) await loja.carregar();
+    return p;
+  } catch (err) {
+    if (mudouInterruptor) await loja.carregar().catch(() => {});
+    if (err.code === '23505') falhar(409, 'Já existe um perfil com esse nome.');
+    throw err;
+  }
+}
+
+/** Exclui um perfil sem ninguém. O "Atendente" do sistema nunca se exclui. */
+async function excluirPerfil(id) {
+  const n = Number(id);
+  if (!Number.isSafeInteger(n)) falhar(404, 'Perfil não encontrado.');
+  return banco().tx(async (t) => {
+    const { rows: [p] } = await t.query('SELECT * FROM perfis WHERE id = $1 FOR UPDATE', [n]);
+    if (!p) falhar(404, 'Perfil não encontrado.');
+    if (p.sistema) falhar(409, `O perfil ${p.nome} é o perfil do sistema para os atendentes e não pode ser excluído. Ele pode ser editado.`);
+    const { rows: [q] } = await t.query('SELECT count(*)::int AS n FROM usuarios WHERE perfil_id = $1', [n]);
+    if (q.n) falhar(409, `${p.nome} tem ${q.n} ${q.n === 1 ? 'pessoa' : 'pessoas'}. Troque o perfil delas antes de excluir.`);
+    await t.query('DELETE FROM perfis WHERE id = $1', [n]);
+    return { excluido: true, nome: p.nome };
+  });
+}
+
+/** A Equipe com o acesso de cada um (tela Equipe › Pessoas) */
+async function listarEquipe(c = banco()) {
+  const { rows } = await c.query(`SELECT u.nome, u.usuario, ${CAMPOS_PESSOA} FROM usuarios u ${JUNTAR_PERFIL} ORDER BY u.perfil = 'admin' DESC, u.nome`);
+  return rows.map((u) => ({
+    nome: u.nome, usuario: u.usuario, perfil: u.perfil, ...daLinha(u),
+    mais: u.permissoes_mais || [], menos: u.permissoes_menos || [], tetoProprio: u.teto_ajuste == null ? null : Number(u.teto_ajuste),
+  }));
 }
 
 /*
@@ -263,4 +393,5 @@ module.exports = {
   MARCO, MARCO_PRONTOS, SISTEMA_ATENDENTE, PERFIS_PRONTOS, ROTA_CHAVE, CAMPOS_PESSOA, JUNTAR_PERFIL, CHAVES_DE_SALDO, CHAVES_DA_SESSAO,
   preparar, pode, podeAlguma, efetivas, tetoDe, daLinha, daPessoa, padraoDaLoja, acertarTipo, acertarAjusteDoAtendente,
   esconderSaldos, semSaldosNaSessao, semSaldosNoResumo, resumoSemValores, FILTROS_DE_SALDO, tirarSaldos, mensagemSemSaldo,
+  lerTeto, lerChaves, lerAcesso, listarPerfis, salvarPerfil, excluirPerfil, listarEquipe,
 };

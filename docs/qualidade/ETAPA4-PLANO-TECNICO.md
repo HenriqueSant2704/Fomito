@@ -143,9 +143,21 @@ Base: decisões do dono em PLANO-CAIXA-E-CONFIGURACOES.md, seções 6 a 13. A se
   - **Gerente:** todas as chaves menos `tela.equipe` e `tela.configuracoes`, com teto de 10%.
   - **Caixa** (decisão do dono de 07/12, PLANO seção 23): `tela.frente`, `tela.pedidos`, `tela.comandas`, `tela.caixas`, `caixa.abrir_fechar`, `caixa.movimentar`, `tela.movimentacoes` e `pedidos.cancelar`. Fica sem `caixa.saldos` e sem desconto.
   - O dono ajusta ou apaga os dois; apagado ou renomeado não volta.
-- **Para o lote 4 (anotado na revisão de segurança):**
-  - proibir apagar o perfil "Atendente" do sistema;
-  - não aceitar "atendente sem perfil" como forma de tirar acesso, porque com `perfil_id` nulo vale o padrão completo do atendente.
+- **API da Equipe e dos Perfis (lote 4), só o administrador:**
+  - Rotas: `GET /usuarios`, `GET/POST/PUT/DELETE /perfis`.
+  - Validações dos perfis:
+    - nome de 2 a 40 letras e único;
+    - chaves do catálogo e pelo menos uma tela;
+    - teto maior que 0 e até 100, só com `pedidos.desconto`.
+  - Excluir perfil com gente: 409.
+  - O "Atendente" do sistema não se exclui e não fica sem tela. Editar "Ajustar a diferença" nele acerta junto o interruptor de Configurações › Caixa.
+  - `POST/PUT /usuarios` aceitam `perfilId`, `mais`, `menos` e `teto`; o corpo antigo `{ perfil: 'atendente' }` cai no perfil do sistema.
+  - `PUT /financeiro/ajustes/quem` continua (compatibilidade, só o administrador).
+- **Decisão: atendente sem perfil** (lote 4):
+  - antes da migração, o padrão de hoje;
+  - depois dela, todo atendente tem perfil (a migração liga e a Equipe exige), e um atendente com `perfil_id` nulo **não pode nada**;
+  - escolhida no lugar de uma restrição `NOT NULL` no banco, que exigiria validar as linhas antigas antes do backfill.
+- **Para a junção com a Etapa 5:** `PUT /financeiro/taxa-modo` e `definirModo` passam a usar `tela.configuracoes` (guarda `exigirPode('tela.configuracoes')` e uma linha nova na tabela do mapa de rotas).
 - **Teto** (`regras.js`):
   - `podeAjustar(quem)`: motoboy e garçom nunca; admin sempre; os demais pela chave.
   - `conferirTeto(quem, total, cobrado)`: 403 com a mensagem "O desconto passa do seu limite de 10% (até R$ 4,50 neste pedido)."

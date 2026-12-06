@@ -29,6 +29,11 @@ const TABELA = [
   ['POST /usuarios',                                     'admin', 'perfis admin'],
   ['PUT /usuarios/:usuario',                             'admin', 'perfis admin'],
   ['DELETE /usuarios/:usuario',                          'admin', 'perfis admin'],
+  ['GET /usuarios',                                      'nova-admin', 'perfis admin'],
+  ['GET /perfis',                                        'nova-admin', 'perfis admin'],
+  ['POST /perfis',                                       'nova-admin', 'perfis admin'],
+  ['PUT /perfis/:id',                                    'nova-admin', 'perfis admin'],
+  ['DELETE /perfis/:id',                                 'nova-admin', 'perfis admin'],
   ['PUT /config',                                        'admin', 'pode tela.configuracoes'],
   ['PUT /cardapio',                                      'admin', 'pode tela.cardapio'],
   ['POST /loja/mesas',                                   'balcao', 'pode tela.comandas'],
@@ -162,6 +167,7 @@ const PASSAVA = {
   balcao: ['admin', 'atendente'],
   garcom: ['admin', 'atendente', 'garcom'],
   motoboy: ['admin', 'motoboy'],
+  'nova-admin': ['admin'], // rota nova do lote 4 (Equipe e Perfis): só o administrador
 };
 
 const descrever = (g) => {

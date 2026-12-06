@@ -2607,3 +2607,71 @@ Branch `etapa4`, por cima do lote 2 (`536bba1`, em revisão independente; não f
   - o limite visível na janela de desconto em %/R$ do botão "Pagamento" e na Frente de caixa (`frente.js` tem o bloco próprio);
   - trocar "Só o administrador pode dar desconto…" por um texto que sirva também para os perfis.
 - **Lote 6:** o campo de teto da pessoa e do perfil na tela Equipe. O banco já aceita de 0 a 100.
+
+## Etapa 4 · Permissões · lote 4 (API da Equipe e dos Perfis)
+
+Branch `etapa4`, por cima do lote 2c (`e55ebd9`).
+
+**Regra:** gerir a Equipe e os Perfis é **só do administrador** e não é uma permissão delegável. Uma pessoa do painel com todas as chaves do catálogo continua recebendo 403.
+
+**O que mudou**
+- **Rotas** (`src/rotas.js:146-150`, guarda `admin`). As cinco rotas novas entraram na tabela fixa do mapa de rotas, com o "antes" `nova-admin` (só o administrador passa).
+
+  | Rota | O que faz |
+  |---|---|
+  | `GET /usuarios` | a Equipe com o acesso de cada um: perfil, efetivas, liberadas, bloqueadas e o teto próprio, sem senha |
+  | `GET /perfis` | os perfis, com quantas pessoas cada um tem, mais o catálogo e os grupos para a tela |
+  | `POST /perfis` | cria um perfil |
+  | `PUT /perfis/:id` | edita um perfil |
+  | `DELETE /perfis/:id` | exclui um perfil |
+
+- **Validações dos perfis** (`src/permissoes.js:153-250`):
+  - nome de 2 a 40 letras e único (repetido: 409);
+  - só chaves do catálogo (chave desconhecida: 400) e pelo menos uma `tela.*` (400);
+  - teto maior que 0 e até 100 (aceita "12,5"), e só com `pedidos.desconto` (400).
+- **Excluir** (`:237-249`):
+  - perfil com gente ligada: 409 ("tem N pessoas. Troque o perfil delas antes de excluir.");
+  - **o "Atendente" do sistema nunca se exclui** (409), mesmo sem ninguém ligado;
+  - ele pode ser editado, sem perder a marca de sistema, e não pode ficar sem nenhuma tela. Editar "Ajustar a diferença" nele acerta junto, na mesma transação, o interruptor de Configurações › Caixa (`:216`), e os dois nunca ficam diferentes.
+- **Equipe** (`POST` e `PUT /usuarios`, `src/rotas.js:160-202`): aceitam `perfilId`, `mais`, `menos` e `teto`, validados por `lerAcesso` (`src/permissoes.js:172`); `acertarTipo` grava (`:114-138`).
+  - O corpo antigo, só com `{ perfil: 'atendente' }`, fica no perfil que a pessoa já tinha ou cai no "Atendente" do sistema.
+  - `perfilId: null` ou um perfil que não existe: 400.
+  - O teto só da pessoa exige "Dar desconto ou acréscimo" nas permissões efetivas dela. É conferido quando o corpo mexe no acesso; o corpo antigo salva o resto como antes.
+  - Quem deixa de ser atendente fica sem perfil, sem liberadas, sem bloqueadas e sem teto.
+- **Decisão: "atendente sem perfil" não é uma forma de dar acesso** (`src/permissoes.js:82` e `:98`).
+  - **Antes da migração** (marco `permissoes_v1` ausente, ou se a migração falhou na subida), `perfil_id` nulo continua dando o padrão de hoje, para ninguém perder acesso.
+  - **Depois da migração**, todo atendente tem perfil: a migração liga, e a Equipe exige um perfil (`perfilId` nulo dá 400; o corpo antigo cai no do sistema). Se ainda assim aparecer um atendente com `perfil_id` nulo, ele **não pode nada**, e a próxima subida o liga ao "Atendente".
+  - Escolhi a segunda saída das duas oferecidas: negar com `perfil_id` nulo depois da migração, em vez de uma restrição `NOT NULL` no banco. Uma restrição exigiria validar as linhas antigas antes do backfill, que roda depois do `schema.sql`.
+  - O estado usa a mesma regra a cada requisição (a consulta do `lerSessao` lê o marco), sem depender da memória do processo.
+- **`PUT /financeiro/ajustes/quem`** continua só para o administrador, por compatibilidade (`src/caixa/rotas.js:77`).
+- **Anotado para a junção com a Etapa 5:** a rota do modo da taxa (`PUT /financeiro/taxa-modo`) e o `definirModo` devem usar `tela.configuracoes` (guarda `exigirPode('tela.configuracoes')`, e uma linha nova na tabela do mapa de rotas). Essa rota ainda não existe nesta branch.
+
+**Testes** (`test/permissoes-lote4.test.js`, novo, 8 testes):
+- **escalada:** uma pessoa com todas as chaves (perfil com tudo + liberadas com tudo) recebe 403 em `GET/POST/PUT/DELETE /usuarios`, `GET/POST/PUT/DELETE /perfis` e `PUT /financeiro/ajustes/quem`. Ela não vira administradora, não muda o perfil de ninguém e não cria ninguém;
+- **perfis:**
+  - 400 para chave desconhecida, lista que não é lista, teto 150, teto 0, teto sem desconto, sem tela, lista vazia e nome curto ou longo;
+  - 409 para nome repetido;
+  - criar (sem repetir, na ordem do catálogo, teto "12,5"), editar, 404 e listar (o do sistema primeiro, com os prontos, o catálogo e as pessoas);
+- **excluir:** em uso 409; o "Atendente" do sistema 409, com ou sem gente; sem ninguém sai; de novo, 404;
+- **o "Atendente" do sistema:** editar mantém a marca e acerta o interruptor na memória e no banco; sem nenhuma tela, 400;
+- **`POST` e `PUT /usuarios`:**
+  - o corpo antigo cai no sistema;
+  - com o acesso, grava os quatro campos;
+  - 400 sem criar ninguém para chave desconhecida, lista inválida, teto 150, perfil que não existe, `perfilId` nulo e teto sem desconto;
+  - no `PUT`, o corpo antigo mantém tudo, a troca de perfil limpa, e `perfilId` nulo dá 400;
+  - `GET /usuarios` traz o acesso, sem senha;
+- **decisão:** atendente sem perfil depois da migração recebe a sessão sem permissões, e as rotas dão 403; a próxima subida o liga;
+- **último administrador:** rebaixar a si mesmo ou se excluir dá 400. Rebaixar outro administrador coloca a pessoa no perfil do sistema.
+
+Também mudaram:
+- `test/permissoes-lote1.test.js`: o atendente sem perfil depois da migração passa a ter `[]`, e antes dela, o padrão;
+- `test/permissoes-lote2.test.js`: as cinco rotas novas na tabela.
+- `test/permissoes-lote2b.test.js` (F1): compara o movimento do item criado no teste, e não o primeiro da lista. Na suíte inteira, os outros arquivos deixam movimentos de estoque no mesmo banco, e a ordem mudava (falhou uma vez na suíte, passava sozinho).
+
+**Verificação:**
+- testes de permissões, `conta` e `fase-c-p6`;
+- suíte completa: **419 de 419** (411 + 8 novos).
+
+**Para os próximos lotes**
+- **Lote 5 (telas):** `Fomito.pode`, `podeVer` dinâmico, a troca dos `ehAdmin` e as telas tratando `recontar_ou_motivo`/`motivo`, Movimentações sem totais e as partes vazias do estado.
+- **Lote 6 (tela Equipe):** usar `GET /usuarios`, `GET /perfis` e o catálogo que ele traz. Quem já estiver ligado aos perfis prontos verá as telas antigas até o lote 5.

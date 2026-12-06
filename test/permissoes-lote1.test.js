@@ -173,9 +173,12 @@ test('permissões: migração, pode(), efetivas e teto', { skip: pular }, async 
       /* E bate com a regra de hoje do ajuste da diferença */
       assert.equal(permissoes.pode({ perfil: 'atendente' }, 'caixa.ajustar_diferenca'), ajustes.podeAjustar(ATENDENTE));
       assert.equal(permissoes.pode({ perfil: 'atendente' }, 'caixa.ajustar_diferenca'), ligado);
-      /* Atendente sem perfil (antes da ligação) também fica igual */
+      /* Lote 4 (decisão): depois da migração, atendente sem perfil não pode nada (não é uma forma de dar acesso).
+         Antes dela (marco permissoes_v1 ausente), o padrão de hoje: ver permissoes-lote1b, 'sem o perfil do sistema'. */
       await db.query('UPDATE usuarios SET perfil_id = NULL WHERE id = $1', [id]);
-      assert.deepEqual((await permissoes.daPessoa(id)).permissoes, migrado.permissoes);
+      assert.deepEqual((await permissoes.daPessoa(id)).permissoes, []);
+      await db.query('DELETE FROM caixa_marcos WHERE nome = $1', [permissoes.MARCO]);
+      assert.deepEqual((await permissoes.daPessoa(id)).permissoes, migrado.permissoes, 'antes da migração: o padrão de hoje');
     }
     await ligarAjuste(false);
   });
