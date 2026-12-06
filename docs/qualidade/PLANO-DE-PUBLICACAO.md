@@ -693,3 +693,11 @@ Rotina dos 7 primeiros dias: ao abrir, o log da noite; ao fechar, "Conferir sald
 20. **Respostas do dono às perguntas de `PENDENCIAS-DO-DONO.md`** (D16 e D23). Sem resposta, o sistema sai como está hoje, descrito em cada item.
 21. ~~Frase "origem nova, a confirmar" do roteiro~~ (corrigida em 07/12: a origem é `taxa`).
 22. Quantos proxies o Render põe na frente do Fomito (e se haverá Cloudflare com domínio próprio): o valor de `TRUST_PROXY` sai da medição da seção 1.7, no Teste do Render.
+
+## CI (testes automáticos no GitHub), 07/12
+
+Arquivo `.github/workflows/testes.yml`: a cada envio para `main`, `qualidade` ou `sistema-real`, e em todo pedido de merge, o GitHub Actions sobe um PostgreSQL 18 descartável e roda a suíte inteira (`npm test`). Só valores de teste no arquivo; nenhuma credencial real.
+
+Para valer como trava: em GitHub › Settings › Branches, proteger a `main` com "Require status checks to pass" marcando o check **Testes** (quem é administrador do repositório faz isso; combinar com o Henrique e o Miguel). Custo: minutos gratuitos do GitHub Actions (cerca de 5 min por rodada).
+
+A primeira rodada no GitHub é a prova de que o arquivo funciona (não dá para rodar o Actions aqui).
