@@ -5143,3 +5143,69 @@ Pedido do dono: Equipe, Configurações e Sair já estão no menu das iniciais (
 - Guias atualizados (administrador e atendente/caixa).
 
 Roteiro: entre como administrador e como atendente; confira o menu lateral sem Equipe, Configurações e Sair, e o menu das iniciais com Equipe (atendente: só a lista), Configurações (quem tem a permissão) e Sair. Repita no celular.
+
+## Configurações reorganizadas (07/12)
+
+Branch local `config`, criada da `qualidade` em `5d715cc`. Decisões do dono da seção 26 do `PLANO-CAIXA-E-CONFIGURACOES.md`: uma linha de abas na ordem de montar a loja, um jeito só de salvar, telas limpas no padrão de Caixas e Convênios, e dois defeitos (etiqueta do papel e o som em dois lugares).
+
+**Abas** (`public/painel/configuracoes.js`, novo; `painel.js`, `financeiro.js`, `formas.js`):
+- Uma linha só: **Loja**, **Pagamentos**, **Caixas**, **Mesa**, **Impressora e som**, **WhatsApp** e **Sua marca**. A página abre na Loja.
+- **Loja**: cartões **Contato e endereço** (rua e número, bairro e cidade, telefone e link do mapa), **Horário** (abre e fecha lado a lado, os dias embaixo; a etiqueta ao lado do título mostra como aparece no cardápio) e **Entrega** (taxa com o campo de moeda "R$" e tempo estimado). Antes, "Cidade" ficava ao lado de "Abre às".
+- **Pagamentos**: a tabela das formas e **Como mostrar a taxa**.
+- **Caixas**: a tabela dos caixas e as **Categorias**. A página "Configurações › Caixa", com abas em pílulas dentro das abas, saiu.
+- **Mesa**: o serviço da mesa.
+- A seção `contas` continua no `index.html` e no catálogo de permissões (o mapa de rotas depende dela), vazia: `abrirSecao("contas")` (link `?secao=contas`, `MENU_PAI`) abre Configurações na aba Caixas. Os nomes antigos das abas (`caixa`, `entrega`, `funcionamento`) também levam à aba certa.
+
+**Permissões (não mudaram):**
+- **Pagamentos** só para o administrador (`souAdmin()`), como as rotas `/financeiro/formas` e `/financeiro/taxa-modo`. As outras abas pedem `tela.configuracoes`, a mesma das rotas delas (`PUT /config`, `/config/servico`, `/loja/entrega`, cadastro de caixas e de categorias).
+- "Formas que entram aqui" do caixa e o recebe: só o administrador (a janela do caixa não mudou). O botão **Permissões** (Equipe › Perfis) aparece só para ele.
+- Cada aba aparece só para quem pode usá-la; sem nenhuma, a página não abre (vai para a primeira página permitida).
+- Correção junto: o cadastro dos caixas não carregava para quem tem "Configurações" e não tem "Movimentações" (a lista de quem já lançou, de Movimentações, era pedida junto e recusada). Agora essa lista só é pedida com a permissão dela.
+
+**Escolhas:**
+- **Categorias ficam na aba Caixas**, num cartão abaixo da tabela (Entradas e Saídas lado a lado). Motivos: a mesma permissão do cadastro dos caixas; são o motivo do dinheiro que entra e sai dos caixas; mudam pouco; e uma oitava aba não cabia numa linha em 1280 px sem encolher as outras.
+- **"Novo caixa" fica só em Configurações › Caixas** (saiu da página Caixas). A página Caixas é a do dia a dia (abrir, fechar, saldo, extrato); o cadastro é configuração e mora com o resto do cadastro. Na página Caixas continuam **Editar** e, em **Mostrar desativados**, **Ativar**. Desativar e ativar também pelo interruptor **Caixa ativo** da janela do caixa, como antes.
+- **Som:** o sino do topo grava a escolha no navegador (`localStorage` `fomito.som`), por computador, e `Fomito.config.ler()` usa esse valor por cima do da configuração. O interruptor de Configurações gravava `som.ativo` no servidor, que só vale para o computador que nunca tocou no sino: os dois mexiam em lugares diferentes. Agora o liga/desliga é só o sino; Impressora e som fica com o **Volume** (na cor do sistema) e **Testar som**. O Salvar de Configurações manda o `som.ativo` que o servidor já tem (o rascunho não o muda). O título do cartão explica, no `title`, onde ligar e desligar. Não existe escolha de toque hoje (o som é um só); nada foi criado.
+
+**Um jeito só de salvar** (`configuracoes.js › planoSalvarConfig`, `painel.js › salvarConfiguracoes`):
+- Loja, "Como mostrar a taxa", Mesa, Impressora e som, WhatsApp e Sua marca salvam pela faixa **Salvar alterações**. Saíram o "Salvar serviço" e o "Como mostrar a taxa" que gravava na hora. A aba Caixas não tem faixa: os cadastros (formas, caixas e categorias) continuam em janela.
+- A faixa manda, nesta ordem, só o que mudou: Entrega (`PUT /loja/entrega`), serviço da mesa (`PUT /config/servico`, só os campos mudados), modo da taxa (`PUT /financeiro/taxa-modo`), a configuração (`PUT /config`, só se mudou) e contato, endereço e horário (`PUT /cardapio`, como antes, só com os campos mudados sobre a loja de agora; o endereço vai inteiro). Sem mudança: "Nenhuma alteração para salvar.". Com a taxa, o tempo ou o percentual inválidos, nada é salvo. Cada parte que deu certo sai do rascunho; se uma falhar, as seguintes não vão.
+- **Rascunho e taxa velha:** cada rascunho guarda o valor de quando foi criado. Trocar de aba não perde nada (inclusive a Entrega, que antes era esquecida ao sair da aba dela). O que a pessoa não mexeu acompanha o servidor ao voltar à aba e vai no Salvar com o valor de agora: se outra pessoa mudou a taxa para R$ 9 e aqui só o tempo mudou, a taxa vai como R$ 9, nunca a do rascunho. Sair de Configurações esquece os rascunhos da Entrega, do serviço e do modo da taxa (como o da Entrega antes, lote 5b). O 409 da taxa no `PUT /cardapio` continua: o painel nunca manda a taxa por lá.
+- Antes, o Salvar mandava a loja inteira sempre que a aba Funcionamento tinha sido aberta, com as mesas e o resto de quando a aba abriu. Agora vão só os campos mudados.
+
+**Visual** (`painel.css`, bloco próprio `cfg-*`; as regras compartilhadas não mudaram):
+- Sem frases de ajuda: "Sem logo…", "Informe o código…", "Pronto para enviar…", "Funciona como o WhatsApp Web…", "Variáveis disponíveis…", "Toque em qualquer parte sublinhada…", "Exibição no cardápio…", "No Google Maps…", "Valor único para toda a cidade…", "As alterações se aplicam…", os textos dos cartões dos caixas, "Ajustar a diferença…", "Ligue só depois…" e "Categorias do sistema…". A explicação útil foi para o `title`. Fica um aviso curto no WhatsApp: "Use um número exclusivo da loja."
+- **WhatsApp em lista**: conexão e teste de um lado, as mensagens do outro (uma linha por mensagem, com o nome e o liga/desliga; o topo conta as ligadas). Tocar no nome abre a edição na própria lista: botões das variáveis (que inserem no cursor; `{motivo}`, `{comprovante}` e `{link}` só nas mensagens delas), o texto e a prévia. A caixa de texto cresce com o texto. Nenhum texto padrão mudou (há teste).
+- **Formas de pagamento**: uma linha por forma, sem quebra em 1280 px (nome numa linha, taxa como "1,39% + R$ 0,15", "No fechamento do convênio" no lugar de "Cobrado no fechamento do convênio"); **Situação** com a etiqueta Ativa ou Inativa e o lápis no lugar do botão Editar. No celular, cartões.
+- **Caixas**: tabela com Caixa, Tipo, Quem usa, Formas que entram (até duas e "+N"; a lista inteira no `title`), Situação e o lápis. No celular, cartões.
+- **Detalhes**: "Inverter as cores" com o ícone de duas setas (`trocar`, novo em `icones.js`); "Adicionar item" e "Alterar para retirada" lado a lado, e os dois links também; no celular, a faixa mostra só "Restaurar" (o nome inteiro fica no `title`); serviço da mesa com "Já vem incluído" e "Só se o garçom incluir"; o topo e o rodapé do cupom com a altura do texto.
+
+**Defeitos:**
+- A etiqueta da prévia do cupom mostra o papel escolhido (58mm ou 80mm) e muda na hora. O texto do cupom continua com 42 colunas nos dois papéis (como antes).
+- O som em um lugar só (acima).
+
+**Mensagens com o caminho novo:** "A taxa de entrega agora fica em Configurações › Loja." (`src/loja.js`), "…cadastro do caixa (Configurações › Caixas)." (`src/caixa/movimentos.js`) e "…marque em Configurações › Pagamentos qual caixa recebe…" (`src/caixa/ponte.js`); textos da página Caixas com "Configurações › Caixas".
+
+**Testes:** `test/telas-configuracoes.test.js` (novo): as abas por permissão (administrador, só "Configurações" e sem ela) e a regra de cada uma igual à das rotas; a seção `contas` levando à aba Caixas; a faixa salvando a Entrega e o funcionamento só com o que mudou, o endereço inteiro, a taxa inválida sem salvar nada, o rascunho velho sem regravar a taxa e acompanhando o servidor; Mesa, modo da taxa e configuração (com o `som.ativo` do servidor); o som num lugar só; a etiqueta do papel; Caixas sem saldo e extrato e o "Novo caixa" num lugar só; WhatsApp com a lista, as variáveis e os textos padrão iguais aos do servidor. `test/telas-permissoes.test.js`: a lista fixa do `souAdmin()` (a aba Pagamentos foi para `configuracoes.js`). `test/etapa5-entrega.test.js`: a mensagem do 409 com "Configurações › Loja". Suíte inteira: 784 testes, 784 passaram (eram 773).
+
+**Medidas** (Chromium sem janela, painel real com `/api/*` falso, barra de rolagem clássica: área útil de 1265 px em 1280, 1351 em 1366 e 1521 em 1536), em todas as abas, também com uma mensagem do WhatsApp aberta e pelo link antigo `contas`:
+- **1280, 1366 e 1536 px:** nenhuma aba rola para o lado (1265 de 1265, 1351 de 1351 e 1521 de 1521 px) e nada quebra linha em cabeçalho, rótulo, botão, etiqueta, aba ou célula de tabela (o medidor confere também as células). As sete abas cabem numa linha. Na tabela das formas, em 1280 px, a tabela tinha 5 px a mais que o cartão: as colunas ficaram mais justas no notebook e agora cabe inteira.
+- **390 px (celular):** a página não rola para o lado (390 de 390 px) em nenhuma aba. A linha de abas rola dentro dela (como nas outras páginas), as formas e os caixas viram cartões (no cartão, só "No fechamento do convênio" ocupa duas linhas, por estar em meia largura) e a faixa mostra "Restaurar" e "Salvar alterações" sem quebrar.
+- Antes (auditoria): o WhatsApp tinha 3.837 px de altura em 1280 px; agora 1.057 (1.283 com uma mensagem aberta). A página do caixa tinha 1.419 px; a aba Caixas tem 1.195.
+
+Também conferido no Chromium, clicando: Salvar sem mudança não manda nada; taxa "abc" não manda nada; taxa e horário mudados, trocar de aba e voltar mantém os dois; o Salvar manda, na ordem, `PUT /loja/entrega`, `/config/servico` (só `bp`), `/financeiro/taxa-modo`, `/config` (com `som.ativo` do servidor, mesmo com o sino desligado neste computador) e `/cardapio` (sem a taxa); quem tem só "Configurações" vê seis abas, não pede `/financeiro/formas` nem a lista de Movimentações e não manda o modo da taxa; sem "Configurações", `?secao=contas` vai para Pedidos.
+
+**Roteiro para o dono:**
+1. Iniciais › **Configurações**: uma linha de abas, começando em **Loja**, com Contato e endereço, Horário e Entrega.
+2. Mude o horário e a taxa de entrega, passe para **WhatsApp** e volte: os dois continuam. Toque em **Salvar alterações**.
+3. **WhatsApp**: toque no nome de uma mensagem, ponha o cursor no texto e toque em `{nome}`: a variável entra ali e a prévia muda.
+4. **Impressora e som**: troque o papel para 58mm (a etiqueta da prévia muda); confira que o liga/desliga do som é o botão do topo e que aqui ficam o volume e **Testar som**.
+5. **Mesa**: mude o percentual e salve pela faixa.
+6. **Pagamentos**: as formas numa linha cada; troque "Como mostrar a taxa" e salve pela faixa.
+7. **Caixas**: a tabela, **Novo caixa** e as Categorias embaixo; confira que a página Caixas não tem mais o "Novo caixa".
+8. Entre como uma pessoa com "Configurações" (sem ser administrador): não aparece Pagamentos nem o botão Permissões.
+9. No celular: as abas rolam na própria linha, as formas e os caixas viram cartões e a faixa mostra "Restaurar" e "Salvar alterações" lado a lado.
+
+**Pendências e avisos:**
+- Quem tem "Configurações" e não tem "Cardápio" não grava contato, endereço e horário: eles vão pelo `PUT /cardapio`, que pede `tela.cardapio` (era assim antes; a taxa e o tempo de entrega gravam). Decisão do dono: mudar a rota ou a permissão.
+- A janela do perfil Atendente, em Equipe, ainda cita "Configurações › Caixa" (`equipe.js`, outra branch).
