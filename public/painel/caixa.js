@@ -237,18 +237,34 @@ function linhaAjuste(m) {
       <strong class="num ${a.diferenca < 0 ? "texto-desconto" : "texto-amais"}">${a.diferenca < 0 ? "−" : "+"} ${moeda(Math.abs(a.diferenca))}</strong>
     </div>`;
 }
-const totaisAjuste = (lista) => ({
-  descontos: lista.filter((m) => m.ajuste.diferenca < 0).reduce((s, m) => s - m.ajuste.diferenca, 0),
-  acrescimos: lista.filter((m) => m.ajuste.diferenca > 0).reduce((s, m) => s + m.ajuste.diferenca, 0),
+/* Decisão do dono de 07/12: a correção de valor de pagamento entra aqui (redução = desconto, aumento = acréscimo), uma linha
+   por venda, com a origem escrita (Fomito.contasCaixa.correcoesDeValor; a mesma conta do relatório de descontos) */
+function linhaCorrecaoValor(v) {
+  const m = v.m, c = v.correcao;
+  const [titulo, detalhe] = String(m.ref || "").split(" · ");
+  return `
+    <div class="ajuste-linha">
+      <span class="pilha" style="gap:1px;min-width:0">
+        <span><b>${escDia(titulo)}</b>${detalhe ? ` <span class="fraco">${escDia(detalhe)}</span>` : ""} <span class="tag tag--amarelo">Correção de pagamento</span></span>
+        <span class="pequeno">Pago ${moeda(v.antes)} · corrigido para ${moeda(v.depois)} · ${escDia(c.por)} às ${horaCaixa(c.em)}</span>
+        <span class="pequeno fraco">“${escDia(c.motivo)}”</span>
+      </span>
+      <strong class="num ${v.diferenca < 0 ? "texto-desconto" : "texto-amais"}">${v.diferenca < 0 ? "−" : "+"} ${moeda(Math.abs(v.diferenca))}</strong>
+    </div>`;
+}
+const totaisAjuste = (lista, correcoes = []) => ({
+  descontos: lista.filter((m) => m.ajuste.diferenca < 0).reduce((s, m) => s - m.ajuste.diferenca, 0) + correcoes.filter((v) => v.diferenca < 0).reduce((s, v) => s - v.diferenca, 0),
+  acrescimos: lista.filter((m) => m.ajuste.diferenca > 0).reduce((s, m) => s + m.ajuste.diferenca, 0) + correcoes.filter((v) => v.diferenca > 0).reduce((s, v) => s + v.diferenca, 0),
 });
 const tagsAjuste = ({ descontos, acrescimos }) => `${descontos ? `<span class="tag tag--vermelho">Descontos ${moeda(descontos)}</span>` : ""}${acrescimos ? `<span class="tag tag--verde">Acréscimos ${moeda(acrescimos)}</span>` : ""}`;
 function blocoAjustes(cx) {
   const lista = movsComAjuste(cx);
-  if (!lista.length) return "";
+  const correcoes = Fomito.contasCaixa.correcoesDeValor(cx?.movimentos || []);
+  if (!lista.length && !correcoes.length) return "";
   return `
     <div class="card painel-card">
-      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Descontos e acréscimos</h3><span class="pequeno fraco">O caixa e as bolsas já consideram o valor cobrado.</span></div><span class="linha" style="gap:6px;flex-wrap:wrap">${tagsAjuste(totaisAjuste(lista))}</span></div>
-      <div class="ajustes-lista">${lista.map(linhaAjuste).join("")}</div>
+      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Descontos e acréscimos</h3><span class="pequeno fraco">O caixa e as bolsas já consideram o valor cobrado.</span></div><span class="linha" style="gap:6px;flex-wrap:wrap">${tagsAjuste(totaisAjuste(lista, correcoes))}</span></div>
+      <div class="ajustes-lista">${lista.map(linhaAjuste).join("")}${correcoes.map(linhaCorrecaoValor).join("")}</div>
     </div>`;
 }
 

@@ -174,7 +174,41 @@
     return Object.assign(r, gavetaEBolsas(caixa, r));
   }
 
-  const contas = { resumo, resumoVendas, gavetaEBolsas, grupo, qtdPagamentos, destino, VENDAS };
+  /**
+   * Correções de valor de pagamento em "Descontos e acréscimos" (decisão do dono de 07/12): redução = desconto, aumento =
+   * acréscimo. Uma linha por venda (mesa ou pedido), somando as correções de todas as partes dela:
+   *   • a redivisão da mesa só reparte (a soma não muda) e sai com diferença zero;
+   *   • pagamento desfeito ou estornado não conta, e a venda rápida não entra (o valor dela é o digitado);
+   *   • a mesma correção regravada numa versão seguinte (serviço da conta refeito, lote 10c) conta uma vez;
+   *   • o desconto dado na venda (o "ajuste") continua na linha dele: a correção entra só com a diferença dela.
+   * Devolve [{ m (a parte com a última correção de valor), antes, depois, diferenca, correcao (a última de valor) }].
+   */
+  function correcoesDeValor(movimentos) {
+    const porVenda = new Map();
+    for (const m of movimentos || []) {
+      if (!VENDAS.includes(m.tipo) || m.desfeita || !m.correcoes?.length) continue;
+      const k = m.tipo === "comanda" ? `c${grupo(m).comanda || m.id}` : m.pedido ? `p${m.pedido}` : `m${m.id}`;
+      const v = porVenda.get(k) || { m, antes: 0, depois: 0, correcao: null };
+      const vistas = new Set();
+      let primeira = null, ultima = null;
+      for (const c of m.correcoes) {
+        const id = `${c.em}|${c.motivo}`;
+        if (vistas.has(id)) continue;
+        vistas.add(id);
+        primeira ||= c;
+        ultima = c;
+        const d = Number(c.depois?.valor ?? 0) - Number(c.antes?.valor ?? 0);
+        if (Math.abs(d) >= 0.005 && (!v.correcao || c.em >= v.correcao.em)) Object.assign(v, { correcao: c, m });
+      }
+      v.antes += Number(primeira.antes?.valor ?? 0);
+      v.depois += Number(ultima.depois?.valor ?? 0);
+      porVenda.set(k, v);
+    }
+    return [...porVenda.values()].map((v) => ({ ...v, antes: arred(v.antes), depois: arred(v.depois), diferenca: arred(v.depois - v.antes) }))
+      .filter((v) => v.correcao && Math.abs(v.diferenca) >= 0.005);
+  }
+
+  const contas = { resumo, resumoVendas, gavetaEBolsas, grupo, qtdPagamentos, destino, correcoesDeValor, VENDAS };
   if (typeof module === "object" && module.exports) module.exports = contas;
   else { raiz.Fomito = raiz.Fomito || {}; raiz.Fomito.contasCaixa = contas; }
 })(typeof window !== "undefined" ? window : globalThis);

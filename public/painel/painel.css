@@ -1486,7 +1486,7 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 /* ==========================================================================
    FECHAMENTOS (fechamentos.js): filtros, números do topo e a lista
    ========================================================================== */
-.fech-filtros .chip-forma { display: inline-flex; align-items: center; gap: 6px; }
+.fech-filtros .chip-forma { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; } /* 07/12: cada chip numa linha só */
 .fech-ponto { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .fech-ponto--bateu { background: var(--verde); }
 .fech-ponto--diferenca { background: var(--roxo-medio); }
@@ -1804,7 +1804,7 @@ a.fin-anexo:hover { border-color: var(--roxo); }
   .fech-tabela th, .fech-tabela td { padding-left: 8px; padding-right: 8px; }
   .fech-caixa { min-width: 110px; }
   .fech-conf .pequeno { white-space: normal; }
-  .fech-filtros .chip-forma { padding: 6px 10px; }
+  .fech-filtros .chip-forma { padding: 6px 8px; } /* 07/12: os sete chips de Resultado numa linha a 1280 px */
 
   /* Relatórios: os cinco números (com repasses) cabem lado a lado */
   .rel-conta { gap: 8px; }

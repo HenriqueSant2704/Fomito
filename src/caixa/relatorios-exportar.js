@@ -115,7 +115,8 @@ const QUADROS = {
   },
   descontos(r, nomesFormas = FORMAS) {
     const t = r.totais;
-    const linhas = r.lista.map((x) => ({ k: '', c: [dataBR(x.data), x.caixaNome, x.descricao, nomesFormas[x.forma] || '', x.usuario || '', R(x.total), R(x.cobrado), R(x.diferenca), x.motivo] }));
+    /* 07/12: a correção de valor de pagamento entra com a origem no motivo */
+    const linhas = r.lista.map((x) => ({ k: '', c: [dataBR(x.data), x.caixaNome, x.descricao, nomesFormas[x.forma] || '', x.usuario || '', R(x.total), R(x.cobrado), R(x.diferenca), x.correcao ? `Correção de pagamento: ${x.motivo}` : x.motivo] }));
     return {
       tabelas: [{ colunas: ['Dia', 'Caixa', 'Venda', 'Forma', 'Quem cobrou', 'Valor do pedido', 'Cobrado', 'Diferença', 'Motivo'], linhas }],
       soma: [[`Descontos (${t.qtdDescontos})`, t.descontos, ''], [`Valores a mais (${t.qtdAMais})`, t.aMais, '']],

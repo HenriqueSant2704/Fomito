@@ -26,7 +26,6 @@ const fin = {
   abaContas: "caixas",
   filtro: null,      // lido do navegador na primeira vez (filtroMov)
   multiAberto: false, // a lista de caixas do filtro está aberta (continua aberta ao marcar)
-  atalho: false,      // chegou por um atalho que já escolheu o caixa (senão a página abre com todos os caixas)
   maisAberto: null,   // "Mais filtros" aberto (null: abre sozinho quando há um desses filtros ligado)
 };
 /* Caixas escolhidos no filtro ("1,3" → [1, 3]; vazio = todos) */
@@ -119,14 +118,15 @@ async function atualizarFin() {
    ========================================================================== */
 async function renderMovimentacoes() {
   const secao = $('[data-secao="movimentacoes"].secao');
-  /* Pelo menu, a página abre com todos os caixas (conferência do dono). Por um atalho, fica o caixa dele,
-     se ainda existir e for deste acesso. Zera antes do primeiro desenho, para não piscar a lista do filtro antigo. */
-  if (!fin.atalho && filtroMov().caixas) { Object.assign(filtroMov(), { caixas: "", sessao: "" }); lembrarFiltroMov(); fin.extrato = null; }
-  fin.atalho = false;
+  /* Decisão do dono de 07/12: o caixa escolhido fica lembrado, como o período, o tipo e a busca (pelo menu e por um atalho).
+     O caixa lembrado que não existe mais ou que este acesso não vê sai do filtro; sem nenhum, volta a "Todos os caixas". */
   if (!fin.contas) secao.innerHTML = `<div class="card painel-card"><p class="suave">Carregando…</p></div>`;
   else desenharMovimentacoes();
   await carregarBaseFin(true);
-  if (filtroMov().caixas) filtroMov().caixas = caixasDoFiltro().join(",");
+  if (filtroMov().caixas) {
+    const validos = caixasDoFiltro().join(",");
+    if (validos !== String(filtroMov().caixas)) { Object.assign(filtroMov(), { caixas: validos, sessao: "" }); lembrarFiltroMov(); fin.extrato = null; }
+  }
   await carregarExtrato();
   desenharMovimentacoes();
 }
@@ -543,7 +543,7 @@ async function abrirNovaMov(tipoInicial, aberta, pre = {}) {
           <div class="campo"><label for="nmValor">Valor <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="nmValor" class="input" inputmode="decimal" placeholder="0,00" value="${finEsc(r.valor)}"></div></div>
           ${pode("financeiro.gerenciar") ? `<div class="campo"><label for="nmFormaRep">Forma do repasse</label><select id="nmFormaRep" class="input">${[["dinheiro", "Dinheiro"], ["credito", "Cartão de crédito"], ["debito", "Cartão de débito"], ["pix", "Pix"]].map(([v, t]) => `<option value="${v}" ${marcada(v, r.formaRep)}>${t}</option>`).join("")}</select></div>` : ""}
         </div>
-        <div class="campo"><label for="nmMotivo">Motivo <span class="obrigatorio">*</span></label><input id="nmMotivo" class="input" maxlength="120" placeholder="Ex.: troco para as entregas" value="${finEsc(r.motivo)}">
+        <div class="campo"><label for="nmMotivo">Motivo <span class="fraco">(opcional)</span></label><input id="nmMotivo" class="input" maxlength="120" placeholder="Ex.: troco para as entregas" value="${finEsc(r.motivo)}">
           <div class="filtros-forma">${MOTIVOS_REPASSE.map((t) => `<button type="button" class="chip-forma" data-motivo-repasse="${t}">${t}</button>`).join("")}</div></div>
         <div class="campo"><label for="nmObs">Observação <span class="fraco">(opcional)</span></label><input id="nmObs" class="input" maxlength="70" value="${finEsc(r.obs)}"></div>`;
     }
@@ -593,10 +593,11 @@ async function abrirNovaMov(tipoInicial, aberta, pre = {}) {
     if (r.tipo === "repasse") {
       const de = finConta(r.de), para = finConta(r.para);
       if (de.id === para.id) return erro("Selecione caixas diferentes.");
+      /* Decisão do dono de 07/12: o motivo do repasse é opcional (entrada e saída continuam com a categoria). Sem motivo nem
+         observação, o servidor descreve como "Origem → Destino". O comprovante continua para todos. */
       const motivo = r.motivo.trim();
-      if (!motivo) return erro("Informe o motivo do repasse.");
       if (de.exigeComprovante && !anexos.lista.length) return erro(`${de.nome} exige a foto do comprovante nas saídas.`);
-      await Fomito.api("POST", "/financeiro/repasses", { origem: de.id, destino: para.id, valor, forma: pode("financeiro.gerenciar") ? r.formaRep : "dinheiro", descricao: obs ? `${motivo} · ${obs}` : motivo, chave, anexos: anexos.lista });
+      await Fomito.api("POST", "/financeiro/repasses", { origem: de.id, destino: para.id, valor, forma: pode("financeiro.gerenciar") ? r.formaRep : "dinheiro", descricao: [motivo, obs].filter(Boolean).join(" · "), chave, anexos: anexos.lista });
       toast(`Repasse de ${moedaC(valor)} registrado: ${finEsc(de.nome)} → ${finEsc(para.nome)}`, "check");
       return;
     }
@@ -641,7 +642,6 @@ function verMovimentacoesDoCaixa(id) {
   clearTimeout(esperaBuscaMov);
   Object.assign(filtroMov(), { ...FILTRO_MOV_PADRAO, ...periodoDoDiaAberto(), caixas: id ? String(id) : "" });
   lembrarFiltroMov();
-  fin.atalho = !!id;
   fin.extrato = null;
   abrirSecao("movimentacoes");
 }
@@ -1028,7 +1028,6 @@ document.addEventListener("click", (e) => {
   if (extrato) {
     Object.assign(filtroMov(), { ...FILTRO_MOV_PADRAO, caixas: extrato.dataset.extratoConta, periodo: "mes" });
     lembrarFiltroMov();
-    fin.atalho = true;
     fin.extrato = null;
     return abrirSecao("movimentacoes");
   }
