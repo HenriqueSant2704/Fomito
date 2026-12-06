@@ -4397,3 +4397,22 @@ A `etapa5` recebeu a `qualidade` em `0d05042`, com a Etapa 4 (permissões config
 - `public/compartilhado/js/comandas.js`: `esquecerRodada` (Etapa 4) junto com as funções do serviço (Etapa 5).
 
 **Relatório:** as seções das duas etapas foram mantidas, a da Etapa 5 antes da Etapa 4.
+
+### Lote 10a: rotas e telas da Etapa 5 sob as permissões da Etapa 4 (06/12)
+
+As rotas, os serviços e as telas já ficaram certos na junção (seção acima). Este lote acrescenta os testes de ponta a ponta, com as rotas de verdade e a sessão do banco, em `test/etapa5-permissoes.test.js` (novo):
+- **Quem tem "Configurações" sem ser administrador** (perfil só com `tela.configuracoes`):
+  - lê e edita as formas e cria uma forma nova; a auditoria grava o nome da pessoa;
+  - muda o modo da taxa, o serviço da mesa e a entrega.
+- **Quem não tem "Configurações"** (o "Atendente" migrado e o perfil pronto "Caixa"):
+  - recebe 403 nas seis rotas;
+  - `formas.salvarForma` e `taxas.definirModo`, chamados direto, também recusam;
+  - nada muda.
+- **Perfil "Caixa" (sem "Ver saldos"):**
+  - no `/estado`, a gaveta vem sem o `aReceber` e sem as `taxas` da sessão;
+  - `GET /financeiro/receber` traz só `{ semValores, qtd, proximo }`;
+  - os relatórios "A receber" e "Serviço por garçom" dão 403;
+  - quem tem "Ver saldos" vê o "A receber" e as taxas da sessão, com os valores.
+- **Teto na conta da mesa com o serviço** (`fecharComanda`, que a Frente de caixa usa): com consumo de R$ 100 e 10% de serviço, a conta é de R$ 110. O teto de 10% vale sobre ela:
+  - R$ 98,99 é recusado ("até R$ 11,00 nesta conta");
+  - R$ 99,00 passa, e o serviço cobrado fica rateado em R$ 9,00.
