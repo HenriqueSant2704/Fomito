@@ -285,7 +285,7 @@ async function estado(req, res) {
   r.cliente = req.cliente ? clienteParaTela(req.cliente, req.cliente.expiraEm) : null;
 
   if (String(req.query.v) !== String(atual.versao)) {
-    r.config = permissoes.pode(u, 'tela.configuracoes') ? { ...atual.config, estoque: { ...(atual.config.estoque || {}), ligado: loja.estoqueLigado() } } : loja.configPublica(atual.config);
+    r.config = permissoes.pode(u, 'tela.configuracoes') ? { ...atual.config, estoque: { ...(atual.config.estoque || {}), ligado: loja.estoqueLigado() } } : loja.configPublica(atual.config, { cliente: !u });
     /* A ficha técnica fica só com o administrador. O cliente (cardápio online e QR da mesa) não recebe os itens
        "Somente na loja" (Etapa 3); a equipe (garçom, atendente, motoboy) recebe todos. */
     r.cardapio = permissoes.pode(u, 'tela.cardapio') ? atual.cardapio : u ? loja.cardapioPublico() : loja.cardapioDoCliente();

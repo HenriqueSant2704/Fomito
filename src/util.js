@@ -54,7 +54,7 @@ function limitador(max, janelaMs, mensagem = 'Limite de tentativas atingido. Agu
 
 /* B5 · celulares nos logs: só os 4 últimos números. Pega 10 ou 11 números seguidos (com ou sem espaço, traço, parênteses)
    e 12 ou 13 começando com 55. Outros números (pedido #1234, valores, horas) ficam como estão. */
-const CELULAR = /(?<![\d])(?:\+?55[\s.-]?)?\(?\d{2}\)?[\s.-]?\d{4,5}[\s.-]?\d{4}(?![\d])/g;
+const CELULAR = /(?<![\d])(?:\+?55[\s.-]?)?(?:\(\d{2}\)|\d{2})[\s.-]?\d{4,5}[\s.-]?\d{4}(?![\d])/g;
 const mascararCelulares = (texto) => String(texto ?? '').replace(CELULAR, (m) => {
   const d = m.replace(/\D/g, '');
   const ok = d.length === 10 || d.length === 11 || ((d.length === 12 || d.length === 13) && d.startsWith('55'));

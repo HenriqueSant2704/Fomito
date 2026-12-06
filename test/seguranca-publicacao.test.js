@@ -2,6 +2,7 @@
 //   A2 · aviso às telas só das rotas que gravam, limite de conexões do /api/eventos por IP e junção dos avisos (250 ms)
 //   M5 · escrita só com JSON e do próprio site (CSRF)   M6 · corpo de 100 kb (12 MB nas rotas de arquivo)   M1 · TRUST_PROXY
 //   M2 · trava do login por usuário e hash falso   B6 · trava das senhas do cliente por IP
+//   B4 · cardápio do cliente sem arquivados, cargas e modo da taxa   B5 · logs   B1 · URL_PUBLICA
 //   (M4, os códigos no WhatsApp, fica em test/seguranca-codigos.test.js: o limite da loja é um só no processo)
 // O mapa de rotas (test/permissoes-lote2.test.js) confere a marca do aviso rota por rota; aqui vão as chamadas de verdade.
 const test = require('node:test');
@@ -359,4 +360,97 @@ test('M2 e B6 · chamadas de verdade', { skip: pular }, async (t) => {
     const { rows: [c] } = await db.query('SELECT erros_senha FROM clientes WHERE telefone = $1', [TEL]);
     assert.equal(c.erros_senha, null);
   });
+});
+
+/* ---------- B4 · cardápio público ---------- */
+test('B4 · o cliente não recebe arquivados, cargas nem o modo da taxa; a equipe continua recebendo', { skip: pular }, async (t) => {
+  const db = await zerar();
+  const loja = require('../src/loja');
+  await loja.carregar();
+  const bcrypt = require('bcryptjs');
+  await db.query("DELETE FROM usuarios WHERE usuario IN ('seg_b4_admin', 'seg_b4_garcom')");
+  const hash = await bcrypt.hash('senha-b4-123', 4);
+  await db.query("INSERT INTO usuarios (nome, usuario, senha_hash, perfil) VALUES ('Seg B4', 'seg_b4_admin', $1, 'admin'), ('Garçom B4', 'seg_b4_garcom', $1, 'garcom')", [hash]);
+  /* Garante as duas chaves no cardápio gravado (a carga do Grupo 3 Irmãos já cria; aqui fica explícito) */
+  const { rows: [l] } = await db.query('SELECT cardapio FROM loja WHERE id = 1');
+  const antes = l.cardapio;
+  await db.query('UPDATE loja SET cardapio = $1 WHERE id = 1', [{ ...antes, arquivados: { ...(antes.arquivados || {}), produtos: [...(antes.arquivados?.produtos || []), { id: 99901, nome: 'Produto antigo B4' }] }, cargas: [...(antes.cargas || []), 'marca-b4'] }]);
+  await loja.carregar();
+  const sv = await subir(db);
+  t.after(async () => {
+    await sv.fechar();
+    await db.query('UPDATE loja SET cardapio = $1 WHERE id = 1', [antes]);
+    await db.query("DELETE FROM usuarios WHERE usuario IN ('seg_b4_admin', 'seg_b4_garcom')");
+  });
+  const cliente = await sv.chamar('GET', '/api/estado?tela=cliente');
+  assert.equal(cliente.status, 200);
+  assert.ok(cliente.json.cardapio.produtos.length > 0);
+  assert.ok(!('arquivados' in cliente.json.cardapio), 'sem arquivados');
+  assert.ok(!('cargas' in cliente.json.cardapio), 'sem cargas');
+  assert.ok(!('taxaModo' in cliente.json.config.caixa), 'sem o modo da taxa');
+  assert.ok(!JSON.stringify(cliente.json).includes('Produto antigo B4'));
+  /* A equipe: o administrador recebe o cardápio inteiro; o garçom, a config pública com o modo da taxa (como antes) */
+  const entrar = async (usuario) => cookieDe((await sv.chamar('POST', '/api/login', { corpo: { usuario, senha: 'senha-b4-123' } })).setCookie);
+  const adm = await sv.chamar('GET', '/api/estado', { cookie: await entrar('seg_b4_admin') });
+  assert.ok(adm.json.cardapio.arquivados && adm.json.cardapio.cargas.includes('marca-b4'));
+  const garcom = await sv.chamar('GET', '/api/estado', { cookie: await entrar('seg_b4_garcom') });
+  assert.ok(['lancar', 'relatorio'].includes(garcom.json.config.caixa.taxaModo));
+  /* O cliente.js não usa nenhuma das três */
+  const fonte = require('fs').readFileSync(require('path').join(__dirname, '..', 'public', 'cliente', 'cliente.js'), 'utf8');
+  assert.doesNotMatch(fonte, /arquivados|\.cargas|taxaModo/);
+});
+
+/* ---------- B5 · logs e B1 · URL_PUBLICA ---------- */
+test('B5 · celulares nos logs: só os 4 últimos números; o resto do texto fica', () => {
+  const { mascararCelulares: m } = require('../src/util');
+  assert.equal(m('Key (telefone)=(11987654321) already exists.'), 'Key (telefone)=(***4321) already exists.');
+  assert.equal(m('para 5511987654321 e (11) 98765-4321 e +55 11 3456-7890'), 'para ***4321 e ***4321 e ***7890');
+  assert.equal(m('pedido #1234, total 87,50, às 19:40, em 1765000000000'), 'pedido #1234, total 87,50, às 19:40, em 1765000000000', 'número de pedido, valor, hora e data em ms ficam');
+  assert.equal(m(undefined), '');
+});
+
+test('B5 · WHATSAPP_SIMULAR=1: o log não tem a senha nem o celular inteiro', () => {
+  const { spawnSync } = require('child_process');
+  const path = require('path');
+  const script = `const w = require(${JSON.stringify(path.join(__dirname, '..', 'src', 'whatsapp.js'))});
+    w.enviarTexto('11987654321', 'Seu código é *123456*. Sua senha: *Segredo99*.', { segredos: ['Segredo99'] }).then(() => process.exit(0));`;
+  const r = spawnSync(process.execPath, ['-e', script], { env: { ...process.env, WHATSAPP_SIMULAR: '1' }, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /\[WhatsApp simulado\] para \*\*\*4321: Seu código é \*123456\*\. Sua senha: \*••••\*\./);
+  assert.doesNotMatch(r.stdout, /Segredo99|11987654321/);
+  /* A conta nova manda a senha como segredo */
+  const servicos = require('fs').readFileSync(path.join(__dirname, '..', 'src', 'servicos.js'), 'utf8');
+  assert.match(servicos, /whatsapp\.enviarTexto\(tel, mensagem, \{ segredos: \[s\] \}\)/);
+});
+
+test('B5 e B1 · avisos ao subir em produção: WhatsApp simulado e sem URL_PUBLICA', () => {
+  const { avisosDaPublicacao } = require('../src/seguranca');
+  assert.deepEqual(avisosDaPublicacao({}), [], 'fora de produção, nenhum aviso');
+  assert.deepEqual(avisosDaPublicacao({ NODE_ENV: 'production', URL_PUBLICA: 'https://fomito.onrender.com' }), []);
+  const avisos = avisosDaPublicacao({ NODE_ENV: 'production', WHATSAPP_SIMULAR: '1' });
+  assert.equal(avisos.length, 2);
+  assert.match(avisos[0], /WHATSAPP_SIMULAR=1 em produção/);
+  assert.match(avisos[1], /URL_PUBLICA não definida/);
+  const server = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'server.js'), 'utf8');
+  assert.match(server, /for \(const aviso of seguranca\.avisosDaPublicacao\(\)\) console\.warn\(aviso\);/);
+});
+
+test('B1 · com URL_PUBLICA, os links do WhatsApp não usam o Host da requisição', () => {
+  const { origemPublica } = require('../src/seguranca');
+  const avaliacoes = require('../src/avaliacoes');
+  const req = { protocol: 'https', get: (h) => (h === 'host' ? 'golpe.example' : undefined) };
+  const antes = process.env.URL_PUBLICA;
+  try {
+    delete process.env.URL_PUBLICA;
+    assert.equal(origemPublica(req), 'https://golpe.example', 'sem URL_PUBLICA: o comportamento de antes (e o aviso no log)');
+    process.env.URL_PUBLICA = 'https://fomito.exemplo.com.br/';
+    assert.equal(origemPublica(req), 'https://fomito.exemplo.com.br');
+    avaliacoes.lembrarOrigem(req); // um GET anônimo com o Host trocado
+    assert.equal(avaliacoes.link(12), 'https://fomito.exemplo.com.br/?avaliar=12');
+    assert.equal(avaliacoes.linkComanda(3), 'https://fomito.exemplo.com.br/?avaliar=m3');
+  } finally {
+    if (antes === undefined) delete process.env.URL_PUBLICA; else process.env.URL_PUBLICA = antes;
+  }
+  const rotas = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'rotas.js'), 'utf8');
+  assert.match(rotas, /criarClientePelaLoja\(req\.body \|\| \{\}, \{ link: `\$\{require\('\.\/seguranca'\)\.origemPublica\(req\)\}\/` \}\)/);
 });

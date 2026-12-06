@@ -1741,7 +1741,7 @@ async function cadastroDaMesa(tel, nome) {
   try {
     await db.query('INSERT INTO clientes (telefone, nome) VALUES ($1, $2) ON CONFLICT (telefone) DO NOTHING', [tel, nome]);
   } catch (err) {
-    console.error('Não consegui salvar o cadastro da mesa:', err.message); // o pedido já foi; o cadastro não pode travar a mesa
+    console.error('Não consegui salvar o cadastro da mesa:', mascararCelulares(err.message)); // o pedido já foi; o cadastro não pode travar a mesa
   }
 }
 
@@ -2707,7 +2707,7 @@ async function criarClientePelaLoja({ telefone, nome, senha, cpf, endereco }, { 
   const mensagem = mensagemNovaConta({ nome: n, telefone: tel, senha: s, link });
   /* enviado | desconectado (WhatsApp da loja fora) | sem-whatsapp (o número não tem WhatsApp) | falhou */
   let envio = 'enviado';
-  await whatsapp.enviarTexto(tel, mensagem).catch((err) => {
+  await whatsapp.enviarTexto(tel, mensagem, { segredos: [s] }).catch((err) => { // B5: no modo simulado, a senha não vai para o log
     envio = err.status === 409 ? 'desconectado' : /não tem WhatsApp/.test(err.message) ? 'sem-whatsapp' : 'falhou';
   });
   return { telefone: tel, nome: n, whatsapp: envio, mensagem };
@@ -2864,7 +2864,7 @@ async function receberConvenio(telefone, { valor, forma, recebido, obs, desconto
   /* Comprovante no WhatsApp do cliente (depois de gravar: se o WhatsApp falhar, o pagamento continua valendo) */
   const w = await whatsapp.status();
   const vaiEnviar = !!((w.conectado || process.env.WHATSAPP_SIMULAR === '1') && loja.obter().config.whatsapp.modelos.convenio_pago?.ativo);
-  if (vaiEnviar) enviarComprovanteConvenio(tel, feito.id).catch((err) => console.error(`WhatsApp (comprovante do convênio ${tel}):`, err.message));
+  if (vaiEnviar) enviarComprovanteConvenio(tel, feito.id).catch((err) => console.error(`WhatsApp (comprovante do convênio ${mascararCelulares(tel)}):`, mascararCelulares(err.message)));
   return { ...feito, comprovante: vaiEnviar ? 'enviando' : 'desligado' };
 }
 async function receberConvenioNovo(tel, { valor, forma, recebido, obs, desconto, noCaixa, chave }, por, perfil, usuario = null) {

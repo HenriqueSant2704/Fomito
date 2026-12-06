@@ -40,7 +40,7 @@ function temSessaoDaEquipe(req) {
 
 /* Falha do banco ao conferir a sessão: não é motivo para deslogar ninguém (antes o cookie era apagado) */
 function bancoFora(err) {
-  console.error('Banco indisponível ao conferir a sessão:', err.message);
+  console.error('Banco indisponível ao conferir a sessão:', require('./util').mascararCelulares(err.message));
   return erro(503, 'O sistema perdeu a conexão por um instante. Tente novamente.');
 }
 

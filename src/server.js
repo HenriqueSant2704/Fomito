@@ -10,6 +10,8 @@ const loja = require('./loja');
 const { lerSessao, lerSessaoCliente, temSessaoDaEquipe } = require('./auth');
 const { criarAdminInicial } = require('./setup-db');
 const seguranca = require('./seguranca');
+/* B5: erro no log com o celular só com os 4 últimos números (a pilha e o "detail" do banco vão juntos, como antes) */
+const semCelulares = (err) => require('./util').mascararCelulares(require('util').inspect(err));
 
 const app = express();
 const PUBLIC = path.join(__dirname, '..', 'public');
@@ -74,7 +76,7 @@ app.use((err, req, res, next) => {
   if (err.status === 502) return res.status(502).json({ error: `WhatsApp: ${err.message}` });
   if (err.status === 503) return res.status(503).json({ error: err.message }); // fora do ar por um instante (banco, WhatsApp): a mensagem já explica
   if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Arquivo muito grande.' });
-  console.error(err);
+  console.error(semCelulares(err)); // B5: o erro do banco pode trazer o celular (ex.: "Key (telefone)=(...)")
   res.status(500).json({ error: 'Não foi possível concluir a operação. Tente novamente.' });
 });
 
@@ -82,7 +84,7 @@ const PORT = Number(process.env.PORT) || 3000;
 
 /* Uma promessa que falhou sem ninguém tratar (ex.: o banco caiu enquanto o WhatsApp salvava a sessão)
    fica registrada no terminal, mas não derruba a loja inteira no meio do serviço */
-process.on('unhandledRejection', (err) => console.error('Erro não tratado (o servidor segue no ar):', err));
+process.on('unhandledRejection', (err) => console.error('Erro não tratado (o servidor segue no ar):', semCelulares(err)));
 
 /* Etapa 5: formas de pagamento (carga única e espelhos). Depois da loja e dos caixas, porque a carga lê os dois.
    Se falhar, avisa no terminal e o sistema sobe como antes (nada ainda depende do cadastro); tenta de novo no próximo início. */
@@ -116,6 +118,8 @@ async function iniciar() {
   await require('./caixa').preparar(); // caixas e categorias do sistema (caixa novo)
   await prepararFormas();
   await criarAdminInicial();
+  /* B5 e B1: em produção, avisa no log se o WhatsApp está simulado ou se falta a URL_PUBLICA (o sistema sobe mesmo assim) */
+  for (const aviso of seguranca.avisosDaPublicacao()) console.warn(aviso);
   app.listen(PORT, () => {
     console.log('\n  Fomito rodando:');
     console.log(`  Cardápio do cliente: http://localhost:${PORT}`);

@@ -149,6 +149,9 @@ $("#grade").addEventListener("click", (e) => {
    veio do QR Code da mesa ou do garçom e em que pé está na cozinha. */
 /* Tirar item da conta: só atendente e administrador (o garçom pede para eles) */
 const podeTirar = ["admin", "atendente"].includes(usuarioLogado.perfil);
+/* Cancelar um pedido da mesa ou a comanda toda: só quem tem "Cancelar pedidos" (o servidor recusa os outros, então o botão nem aparece).
+   Lida a cada desenho: a permissão vem no /estado e pode mudar com a tela aberta. */
+const podeCancelar = () => Fomito.pode("pedidos.cancelar");
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
 const MOTIVOS_TIRAR = ["Lançado por engano", "Cliente desistiu", "Item em falta na cozinha", "Item servido incorretamente", "Cortesia da casa"];
 
@@ -229,7 +232,7 @@ function renderComanda() {
                 </div>`;
             }).join("")}
             ${r.status === "pronto" ? `<button class="btn btn--sucesso btn--sm" data-servir="${i}">${icone("check", "ic--sm")} Marcar como servido</button>` : ""}
-            ${podeTirar ? `<button class="link pequeno cancelar-rodada" data-cancelar-rodada="${i}">${c.rodadas.length > 1 ? `Cancelar o ${comandas.rotuloPedido(c, i)}` : "Cancelar este pedido"}</button>` : ""}
+            ${podeCancelar() ? `<button class="link pequeno cancelar-rodada" data-cancelar-rodada="${i}">${c.rodadas.length > 1 ? `Cancelar o ${comandas.rotuloPedido(c, i)}` : "Cancelar este pedido"}</button>` : ""}
           </div>`;
       }).join("")
     : `<div class="comanda__vazia"><span class="vazio__icone">${icone("pedidos", "ic--lg")}</span><p class="suave">Mesa livre.<br>A comanda é aberta quando o cliente faz o pedido pelo QR Code ou quando o primeiro pedido é lançado.</p></div>`;
@@ -252,7 +255,7 @@ function renderComanda() {
     <div class="comanda__itens">${itensHtml}</div>
     <div class="comanda__rodape">
       <div class="entre"><span class="forte">Total da mesa</span><span class="preco comanda__total">${moeda(totalMesa(m))}</span></div>
-      ${podeTirar && c ? `<button class="link pequeno cancelar-comanda" data-cancelar-comanda>${icone("lixo", "ic--sm")} Cancelar a comanda (aberta por engano)</button>` : ""}
+      ${podeCancelar() && c ? `<button class="link pequeno cancelar-comanda" data-cancelar-comanda>${icone("lixo", "ic--sm")} Cancelar a comanda (aberta por engano)</button>` : ""}
       ${blocoMandarCaixa(c)}
       <div class="comanda__acoes">
         <button class="btn btn--contorno" id="btnLancar">${icone("mais", "ic--sm")} Lançar itens</button>

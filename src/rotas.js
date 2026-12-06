@@ -407,7 +407,7 @@ r.post('/clientes', exigirSeEquipe('loja', 'tela.clientes', 'tela.frente', 'tela
 /* ---------- Gestão de clientes (painel) ---------- */
 /* Novo cliente (menu Clientes): cria a conta com senha e manda a senha no WhatsApp do cliente */
 r.post('/clientes/novo', exigirPode('tela.clientes', 'tela.frente'), gravaClientes(async (req) => {
-  const feito = await s.criarClientePelaLoja(req.body || {}, { link: `${req.protocol}://${req.get('host')}/` });
+  const feito = await s.criarClientePelaLoja(req.body || {}, { link: `${require('./seguranca').origemPublica(req)}/` }); // B1: URL_PUBLICA, se definida
   require('./estado').limparCacheClientes(); // já aparece na lista
   return feito;
 }));

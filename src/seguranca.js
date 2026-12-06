@@ -108,6 +108,13 @@ function criarTravaPorUsuario({ agora = () => Date.now(), esquecerEm = 60 * 60 *
   };
 }
 
+/* ---------- B1 · endereço público ----------
+   URL_PUBLICA (ex.: https://fomito.onrender.com), sem a barra do fim. Os links que vão no WhatsApp usam ela quando está
+   definida: o Host da requisição pode ser trocado por quem faz a chamada. Sem ela, o comportamento de antes (o Host),
+   e o aviso no log ao subir em produção (avisosDaPublicacao). */
+const urlPublica = (env = process.env) => String(env.URL_PUBLICA || '').trim().replace(/\/+$/, '');
+const origemPublica = (req) => urlPublica() || `${req.protocol}://${req.get('host')}`;
+
 /* ---------- B5 e B1 · avisos ao subir em produção ---------- */
 function avisosDaPublicacao(env = process.env) {
   if (env.NODE_ENV !== 'production') return [];
@@ -117,4 +124,4 @@ function avisosDaPublicacao(env = process.env) {
   return lista;
 }
 
-module.exports = { lerTrustProxy, recusarDeFora, origemConfere, lerCorpo, corpoGrande, CORPO_GRANDE, criarTravaPorUsuario, avisosDaPublicacao, RECUSADA };
+module.exports = { urlPublica, origemPublica, lerTrustProxy, recusarDeFora, origemConfere, lerCorpo, corpoGrande, CORPO_GRANDE, criarTravaPorUsuario, avisosDaPublicacao, RECUSADA };
