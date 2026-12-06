@@ -56,13 +56,18 @@ function aplicado(dados, cfg = config()) {
   return cfg.modo === 'incluso';
 }
 /** O estado do serviço para gravar numa comanda que abre agora (null: serviço desligado) */
-const aoAbrir = (cfg = config()) => (cfg.ativo ? { aplicado: cfg.modo === 'incluso', modo: cfg.modo, historico: [] } : null);
+/* Lote 10b (revisão final): grava também o percentual (bp): mudar o percentual com a mesa aberta não muda a conta dela */
+const aoAbrir = (cfg = config()) => (cfg.ativo ? { aplicado: cfg.modo === 'incluso', modo: cfg.modo, bp: cfg.bp, historico: [] } : null);
+
+/** O percentual da comanda: o gravado nela (lote 10b) ou, sem ele (comanda aberta antes), o da loja */
+const bpDa = (dados, cfg = config()) => (Number.isInteger(dados?.servicoMesa?.bp) && dados.servicoMesa.bp >= 0 && dados.servicoMesa.bp <= BP_MAX ? dados.servicoMesa.bp : cfg.bp);
 
 /** O serviço de uma comanda aberta: { bp, valor (reais), aplicado } sobre o consumo (comanda.total) */
 function daComanda(comanda, cfg = config()) {
   const ap = aplicado(comanda?.dados || comanda, cfg);
   const consumo = cent(comanda?.total);
-  return { bp: cfg.bp, valor: ap ? arred(Math.round((consumo * cfg.bp) / 10000) / 100) : 0, aplicado: ap };
+  const bp = bpDa(comanda?.dados || comanda, cfg);
+  return { bp, valor: ap ? arred(Math.round((consumo * bp) / 10000) / 100) : 0, aplicado: ap };
 }
 
 /** Divide um total em centavos na proporção dos pesos, com os centavos exatos (maior resto) */

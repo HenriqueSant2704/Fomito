@@ -128,6 +128,7 @@ async function gravar(c, conta, mov, por, { livre = false, semSessao = false } =
   conta.saldo = saldo;
   const m = doMov(linha);
   await auditar(c, { por, acao: 'lancar', alvo: 'movimento', alvoId: m.id, depois: m });
+  if (m.direcao === 'saida' && m.pedido != null) esquecerReceber(); // lote 10b: devolução de pedido (o "A receber" guardado tira a venda)
   return m;
 }
 
@@ -148,7 +149,10 @@ async function estornar(c, conta, m, { por, motivo, livre = false, tipo = null }
   await c.query('UPDATE caixa_contas SET saldo = saldo + $2 WHERE id = $1', [conta.id, delta]);
   conta.saldo = saldo;
   await auditar(c, { por, acao: 'cancelar', alvo: 'movimento', alvoId: m.id, antes: { status: 'ativo' }, depois: { status: 'cancelado' }, motivo });
+  esquecerReceber(); // lote 10b: estorno (o "A receber" guardado por 5 s da página Caixas é refeito na próxima)
 }
+/* Lote 10b (revisão final): o "A receber" guardado (receber.js, 5 s) não mostra uma venda estornada ou devolvida */
+const esquecerReceber = () => require('./receber').esquecer();
 
 async function categoriaManual(c, id, direcao) {
   const { rows: [k] } = await c.query('SELECT * FROM caixa_categorias WHERE id = $1', [Number(id)]);

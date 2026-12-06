@@ -154,10 +154,11 @@ const TABELA = [
   ['POST /financeiro/sessoes/:id/ajustes/:mov/desfazer', 'balcao', 'pode tela.fechamentos'],
   ['PUT /financeiro/ajustes/quem',                       'admin', 'perfis admin'],
   /* Etapa 5 (junção com a Etapa 4): formas de pagamento e modo da taxa (Configurações) e "A receber" (Caixas ou Relatórios) */
-  ['GET /financeiro/formas',                             'admin', 'pode tela.configuracoes'],
-  ['POST /financeiro/formas',                            'admin', 'pode tela.configuracoes'],
-  ['PUT /financeiro/formas/:codigo',                     'admin', 'pode tela.configuracoes'],
-  ['PUT /financeiro/taxa-modo',                          'admin', 'pode tela.configuracoes'],
+  /* Lote 10b (revisão final; a confirmar com o dono): formas e modo da taxa só o administrador (decidem o dinheiro) */
+  ['GET /financeiro/formas',                             'admin', 'perfis admin'],
+  ['POST /financeiro/formas',                            'admin', 'perfis admin'],
+  ['PUT /financeiro/formas/:codigo',                     'admin', 'perfis admin'],
+  ['PUT /financeiro/taxa-modo',                          'admin', 'perfis admin'],
   ['GET /financeiro/receber',                            'balcao', 'pode tela.caixas|tela.relatorios'],
   ['POST /financeiro/sessoes/:id/revisar',               'admin', 'pode financeiro.gerenciar'],
   ['GET /financeiro/travas',                             'balcao', 'pode tela.caixas|tela.movimentacoes|tela.fechamentos|tela.relatorios|tela.configuracoes|tela.frente'],
@@ -379,6 +380,11 @@ test('permissões · lote 2 (banco e rotas de verdade)', { skip: pular }, async 
   const { rows: [sistema] } = await db.query("SELECT id FROM perfis WHERE sistema = 'atendente'");
   const admin = await pessoa('admin');
   const atendente = await pessoa('atendente', sistema.id); // o atendente migrado
+  /* Lote 10b: a Frente (horário vazio: o dia da loja não vira no meio) ANTES de abrir a gaveta. Depois, entre 00:00 e a
+     virada do dia, a gaveta abria num dia e a mesa caía em outro (o teste falhava de madrugada) */
+  const { prepararFrente } = require('./ajuda-frente');
+  const frente = await prepararFrente(db, loja);
+  t.after(frente.restaurar);
   await abrirGaveta(s, 0); // a gaveta (caixa do atendente) aberta
   const { rows: [gaveta] } = await db.query("SELECT id FROM caixa_contas WHERE papel = 'gaveta'");
   const { rows: [cofre] } = await db.query("SELECT id FROM caixa_contas WHERE papel = 'cofre'");
@@ -486,9 +492,7 @@ test('permissões · lote 2 (banco e rotas de verdade)', { skip: pular }, async 
   });
 
   await t.test('assumir o recebimento de outra pessoa: financeiro.gerenciar', async () => {
-    const { prepararFrente } = require('./ajuda-frente');
-    const { bebida, restaurar } = await prepararFrente(db, loja);
-    t.after(restaurar);
+    const { bebida } = frente;
     await s.lancarNaComanda(3, [{ id: bebida.id, qtd: 1 }], { por: 'garcom', nome: 'Cliente 3', quem: 'Leo', usuario: { usuario: 'leo', nome: 'Leo', perfil: 'garcom' } });
     const ANA = { usuario: 'ana', nome: 'Ana', perfil: 'atendente', perfilId: sistema.id, permissoes: semAjuste };
     const BIA = { usuario: 'bia', nome: 'Bia', perfil: 'atendente', perfilId: sistema.id, permissoes: semAjuste };

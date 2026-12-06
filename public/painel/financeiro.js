@@ -81,7 +81,7 @@ async function carregarBaseFin(forcar = false) {
       Fomito.api("GET", "/financeiro/contas"), Fomito.api("GET", "/financeiro/categorias"), Fomito.api("GET", "/financeiro/movimentos/usuarios")]);
     Object.assign(fin, { contas, categorias, usuarios, erro: "" });
     /* Etapa 5 · lote 7: o cadastro das formas (Configurações › Caixa; só o administrador) */
-    if (pode("tela.configuracoes")) fin.formasCfg = await Fomito.api("GET", "/financeiro/formas").catch(() => fin.formasCfg || null);
+    if (souAdmin()) fin.formasCfg = await Fomito.api("GET", "/financeiro/formas").catch(() => fin.formasCfg || null);
   } catch (err) { fin.erro = err.message; }
 }
 
@@ -406,12 +406,12 @@ function desenharContas() {
   if (!fin.contas) { secao.innerHTML = `<div class="card painel-card"><p class="form-erro">${finEsc(fin.erro || "Não foi possível carregar os caixas. Tente novamente.")}</p></div>`; return; }
   const ativos = finContas().filter((k) => k.ativo);
   /* Etapa 5 · lote 7: Formas de pagamento e Serviço da mesa (formas.js), como no mockup ConfigCaixa */
-  const abas = [["caixas", "Caixas"], ...(pode("tela.configuracoes") ? [["formas", "Formas de pagamento"], ["servico", "Serviço da mesa"]] : []), ["categorias", "Categorias"]];
+  const abas = [["caixas", "Caixas"], ...(souAdmin() ? [["formas", "Formas de pagamento"]] : []), ...(pode("tela.configuracoes") ? [["servico", "Serviço da mesa"]] : []), ["categorias", "Categorias"]];
   /* A barra de abas de Configurações em cima (painel.js); embaixo, Caixas ou Categorias */
   secao.innerHTML = `
     ${barraAbasConfig("caixa")}
     <div class="segmentado" role="tablist" aria-label="Cadastro do caixa">${abas.map(([id, nome]) => `<button type="button" role="tab" class="${fin.abaContas === id ? "ativo" : ""}" aria-selected="${fin.abaContas === id}" data-aba-contas="${id}">${nome}</button>`).join("")}</div>
-    ${fin.abaContas === "formas" && pode("tela.configuracoes") ? abaFormasFin() : fin.abaContas === "servico" && pode("tela.configuracoes") ? abaServicoFin() : fin.abaContas === "categorias" ? abaCategoriasFin() : `
+    ${fin.abaContas === "formas" && souAdmin() ? abaFormasFin() : fin.abaContas === "servico" && pode("tela.configuracoes") ? abaServicoFin() : fin.abaContas === "categorias" ? abaCategoriasFin() : `
       <div class="card painel-card fin-total">
         <div class="pilha" style="gap:2px"><span class="pequeno suave">Saldo atual de todos os caixas</span><span class="fin-total__valor num ${fin.contas.total < 0 ? "valor-saida" : ""}">${moedaC(fin.contas.total)}</span><span class="pequeno fraco">${ativos.length} ${ativos.length === 1 ? "caixa ativo" : "caixas ativos"}</span></div>
         <button class="btn btn--primario" data-nova-conta>${icone("mais", "ic--sm")} Novo caixa</button>

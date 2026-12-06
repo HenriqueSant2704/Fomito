@@ -126,3 +126,12 @@ Estado de partida: `qualidade` em `340c860`.
   - Voltar à versão anterior só com o dia fechado.
 - **Garçom com o app antigo.** É recusado ao fechar a conta com serviço. Só ligar o serviço depois de atualizar os aparelhos.
 - **Conflitos.** `servicos.js` e `ponte.js` também mudam na Etapa 3. Os lotes 2 e 6 vêm depois dos lotes correspondentes dela.
+
+## A confirmar com o dono (lote 10b, revisão final)
+
+**Quem mexe nas formas de pagamento e no modo da taxa.** A Etapa 4 deu "Configurações" (`tela.configuracoes`) a perfis que não são o administrador. A forma decide em qual caixa o dinheiro entra e quanto sai de taxa. Enquanto o dono não decidir, vale a opção mais segura:
+- **Criar e editar formas de pagamento e mudar "Como mostrar a taxa": só o administrador.** A rota tem a guarda `admin` e o serviço confere de novo. A tela mostra a aba Formas de pagamento só ao administrador.
+- **Serviço da mesa e Entrega:** continuam com `tela.configuracoes`.
+- **Taxa fixa por venda:** no máximo R$ 10,00. Antes eram R$ 100,00.
+
+Se o dono quiser liberar, basta trocar a guarda das quatro rotas (`/financeiro/formas` e `/financeiro/taxa-modo`) por `exigirPode('tela.configuracoes')`, a checagem em `formas.salvarForma` e em `taxas.definirModo`, e o `souAdmin()` da aba em `public/painel/financeiro.js`.

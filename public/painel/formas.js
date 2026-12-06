@@ -6,7 +6,9 @@
        (lançar no caixa ou só no relatório) e "+ Nova forma"; Editar abre a janela da forma (nome, tipo, canais,
        caixas e padrão, taxa em % e em R$, prazo, ativa). O cadastro manda: o servidor recalcula o que cada caixa recebe.
      • Serviço da mesa: ligado, percentual e modo (incluso ou opcional).
-   Tudo só do administrador (rotas /financeiro/formas, /financeiro/taxa-modo e /config/servico).
+   Lote 10b (revisão final; a confirmar com o dono): as Formas de pagamento e "Como mostrar a taxa" só o administrador
+   (rotas /financeiro/formas e /financeiro/taxa-modo), porque decidem em qual caixa o dinheiro entra e quanto sai de taxa;
+   o Serviço da mesa (/config/servico) e a Entrega, quem tem "Configurações".
    ========================================================================== */
 
 const CANAIS_FORMA = { online: "Cardápio online", balcao: "Balcão e Frente de caixa", entrega: "Entrega", mesa: "Mesa" };

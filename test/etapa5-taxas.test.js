@@ -38,7 +38,7 @@ test('etapa 5 · lote 3: taxa da forma no caixa', { skip: pular }, async (t) => 
   const taxas = require('../src/caixa/taxas');
   const { bebida, agua, restaurar } = await prepararFrente(db, loja);
   const configAntes = structuredClone(loja.obter().config);
-  t.after(async () => { await loja.salvarConfig(configAntes); await restaurar(); }); // restaurar por último: grava o cardápio e a configuração de antes no banco
+  t.after(async () => { await loja.salvarConfigCompleta(configAntes); await restaurar(); }); // restaurar por último: grava o cardápio e a configuração de antes no banco
   const idDo = async (papel) => (await db.query('SELECT id FROM caixa_contas WHERE papel = $1', [papel])).rows[0].id;
   const gaveta = await idDo('gaveta');
   const maq = await idDo('maquininha');
@@ -214,7 +214,7 @@ test('etapa 5 · lote 3: taxa da forma no caixa', { skip: pular }, async (t) => 
   });
 
   await t.test('a configuração guarda só os dois modos', async () => {
-    await loja.salvarConfig({ ...loja.obter().config, caixa: { ...loja.obter().config.caixa, taxaModo: 'qualquer' } });
+    await loja.salvarConfigCompleta({ ...loja.obter().config, caixa: { ...loja.obter().config.caixa, taxaModo: 'qualquer' } });
     assert.equal(loja.obter().config.caixa.taxaModo, 'lancar');
     assert.equal(loja.configPublica(loja.obter().config).caixa.taxaModo, 'lancar');
   });
@@ -230,7 +230,7 @@ test('etapa 5 · lote 3c: modo da época, nomes da saída, auditoria, devoluçã
   const mov = require('../src/caixa/movimentos');
   const taxas = require('../src/caixa/taxas');
   const configAntes = structuredClone(loja.obter().config);
-  t.after(() => loja.salvarConfig(configAntes));
+  t.after(() => loja.salvarConfigCompleta(configAntes));
   const maq = (await db.query("SELECT id FROM caixa_contas WHERE papel = 'maquininha'")).rows[0].id;
   const definirTaxa = async (codigo, bp, fixa = 0) => {
     await db.query('UPDATE formas_pagamento SET taxa_bp = $2, taxa_fixa = $3 WHERE codigo = $1', [codigo, bp, fixa]);

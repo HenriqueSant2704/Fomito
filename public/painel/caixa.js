@@ -1202,6 +1202,7 @@ function janelaFechar(id = null) {
     ${temCartao ? blocoMaquininha(esp, "caixa", "Cartão (extrato da maquininha)", cego()) : `<p class="pequeno fraco">${icone("cartao", "ic--sm")} Nenhum pagamento em cartão neste caixa desde a abertura.</p>`}
     ${!cego() && (s.pix || s.devolucoes?.pix) ? `<p class="pequeno fraco">${icone("pix", "ic--sm")} Pix ${reaisC(s.pix)}: apenas registro (creditado diretamente na conta${s.devolucoes?.pix ? ", já sem as devoluções" : ""}).</p>` : ""}
     ${!cego() && s.devolucoes ? `<p class="pequeno fraco">${icone("info", "ic--sm")} Devoluções de pedidos pagos em outro dia (“Estorno do pedido”): ${[["credito", "crédito"], ["debito", "débito"], ["pix", "Pix"]].filter(([f]) => s.devolucoes[f]).map(([f, n]) => `${n} ${reaisC(s.devolucoes[f])}`).join(" · ")}. Já descontadas do cartão e do Pix acima.</p>` : ""}
+    ${cego() ? `<p class="pequeno fraco">${icone("info", "ic--sm")} O cartão e o Pix seguem para o destino definido pelo administrador.</p>` : ""}
     ${!cego() && s.taxas ? `<p class="pequeno fraco">${icone("info", "ic--sm")} Taxas descontadas: ${reaisC(s.taxas)}.${temOutros && sempre.length ? " O destino recebe o valor já sem as taxas." : ""}</p>` : ""}
     ${temOutros && sempre.length ? `
     <div class="campo"><label for="outrosPara">Destino do cartão, do Pix e dos vales (${reaisC(valorOutros)})</label>

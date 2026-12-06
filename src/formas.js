@@ -378,7 +378,7 @@ async function cargaB1() {
    A partir daqui o CADASTRO MANDA: a lista de caixas de cada forma é editada aqui (ou em Caixas › "Formas que entram
    aqui") e o "recebe" dos caixas é recalculado a partir dela. Ordem das travas: caixa_contas antes de formas_pagamento. */
 const TAXA_BP_MAX = 2000;      // 20%
-const TAXA_FIXA_MAX = 10000;   // R$ 100,00
+const TAXA_FIXA_MAX = 1000;    // R$ 10,00 (lote 10b, revisão final; a confirmar com o dono)
 const PRAZO_MAX = 365;
 
 /** As formas para as telas (estado): as ligadas, com o que cada tela precisa para listar pelo canal */
@@ -420,7 +420,7 @@ function lerForma(corpo, antes) {
   const taxaBp = corpo.taxaBp === undefined ? (antes?.taxaBp ?? 0) : Math.round(Number(corpo.taxaBp));
   if (!(Number.isSafeInteger(taxaBp) && taxaBp >= 0 && taxaBp <= TAXA_BP_MAX)) falhar(400, 'A taxa precisa estar entre 0% e 20%.');
   const taxaFixa = corpo.taxaFixa === undefined ? (antes?.taxaFixa ?? 0) : Math.round(Number(corpo.taxaFixa));
-  if (!(Number.isSafeInteger(taxaFixa) && taxaFixa >= 0 && taxaFixa <= TAXA_FIXA_MAX)) falhar(400, 'A taxa fixa precisa estar entre R$ 0,00 e R$ 100,00.');
+  if (!(Number.isSafeInteger(taxaFixa) && taxaFixa >= 0 && taxaFixa <= TAXA_FIXA_MAX)) falhar(400, 'A taxa fixa precisa estar entre R$ 0,00 e R$ 10,00.');
   const prazoDias = corpo.prazoDias === undefined ? (antes?.prazoDias ?? 0) : Math.round(Number(corpo.prazoDias));
   if (!(Number.isSafeInteger(prazoDias) && prazoDias >= 0 && prazoDias <= PRAZO_MAX)) falhar(400, 'O prazo precisa estar entre 0 e 365 dias.');
   const prazoTipo = (corpo.prazoTipo ?? antes?.prazoTipo) === 'uteis' ? 'uteis' : 'corridos';
@@ -434,8 +434,8 @@ function lerForma(corpo, antes) {
  * Auditoria: quem, quando, antes e depois. A mudança vale para os próximos pagamentos (a venda guarda a fotografia).
  */
 async function salvarForma(codigo, corpo = {}, usuario = null) {
-  /* Junção com a Etapa 4: quem tem Configurações (a rota confere antes; aqui de novo, para quem chamar o serviço direto) */
-  if (!require('./permissoes').pode(usuario, 'tela.configuracoes')) falhar(403, 'Seu acesso não permite mudar as formas de pagamento.');
+  /* Lote 10b (revisão final; a confirmar com o dono): só o administrador (a rota confere antes; aqui de novo) */
+  if (usuario?.perfil !== 'admin') falhar(403, 'Só o administrador muda as formas de pagamento.');
   const { auditar } = require('./caixa/auditoria');
   const feito = await txComCaixas(async (c) => {
     await travarCaixas(c); // caixa_contas antes das formas

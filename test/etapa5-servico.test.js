@@ -46,8 +46,8 @@ test('etapa 5 · lote 6: serviço da mesa no caixa', { skip: pular }, async (t) 
   const formas = require('../src/formas');
   const sv = require('../src/servico');
   const configAntes = structuredClone(loja.obter().config);
-  t.after(() => loja.salvarConfig(configAntes));
-  const definir = (servico) => loja.salvarConfig({ ...loja.obter().config, mesa: { servico } });
+  t.after(() => loja.salvarConfigCompleta(configAntes));
+  const definir = (servico) => loja.salvarConfigCompleta({ ...loja.obter().config, mesa: { servico } });
   await abrirGaveta(s, 0);
   let mesaN = 10;
   const it = (v) => [{ id: 1, qtd: 1, preco: v, nome: 'Item' }];
@@ -147,7 +147,10 @@ test('etapa 5 · lote 6: serviço da mesa no caixa', { skip: pular }, async (t) 
   await t.test('a rodada lançada pelo garçom guarda o perfil', async () => {
     const produto = loja.obter().cardapio.produtos.find((p) => !p.esgotado && !(p.tamanhos || []).length && !p.escolha);
     const c = await s.lancarNaComanda(1, [{ id: produto.id, qtd: 1 }], { nome: 'Mesa 40', por: 'garcom', quem: 'Gil', usuario: { nome: 'Gil', usuario: 'gil', perfil: 'garcom' } });
-    assert.ok(c.rodadas.every((r) => r.perfil === 'garcom' && r.quem === 'Gil'));
+    /* Lote 10b: o perfil fica gravado na comanda (a resposta, que também vai para o cliente, não o leva) */
+    const { rows: [gravada] } = await db.query('SELECT dados FROM comandas WHERE mesa = 1 AND aberta');
+    assert.ok(gravada.dados.rodadas.every((r) => r.perfil === 'garcom' && r.quem === 'Gil'));
+    assert.ok(c.rodadas.every((r) => r.perfil === undefined && r.quem === 'Gil'));
   });
 
   await t.test('relatório "Serviço por garçom" e exportação', async () => {

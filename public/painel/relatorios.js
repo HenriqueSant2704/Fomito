@@ -381,6 +381,7 @@ function relServico(r) {
         </table>
       </div>
       <p class="pequeno fraco">Na proporção do que cada garçom lançou. O que veio pelo QR vai para quem fechou a conta.</p>
+      ${!r.todos || !pode("caixa.todos") ? `<div class="aviso">${icone("info", "ic--sm")}<span>A parte paga no convênio aparece só com todos os caixas.</span></div>` : ""}
     </div>`;
 }
 

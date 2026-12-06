@@ -76,11 +76,12 @@ r.post('/sessoes/:id/ajustar', exigirPode('tela.fechamentos'), ok((req) => ajust
 r.post('/sessoes/:id/ajustes/:mov/desfazer', exigirPode('tela.fechamentos'), ok((req) => ajustes.desfazer(req.params.id, req.params.mov, req.body || {}, req.usuario)));
 r.put('/ajustes/quem', admin, ok((req) => ajustes.definirQuem(req.body || {}, req.usuario)));
 /* Etapa 5 · lote 7: Configurações › Caixa › Formas de pagamento e (lote 3) como a taxa da forma entra no caixa.
-   Junção com a Etapa 4: quem tem "Configurações" (o serviço confere de novo: formas.salvarForma e taxas.definirModo). */
-r.get('/formas', exigirPode('tela.configuracoes'), ok(() => require('../formas').paraConfig()));
-r.post('/formas', exigirPode('tela.configuracoes'), ok((req) => require('../formas').salvarForma(null, req.body || {}, req.usuario)));
-r.put('/formas/:codigo', exigirPode('tela.configuracoes'), ok((req) => require('../formas').salvarForma(req.params.codigo, req.body || {}, req.usuario)));
-r.put('/taxa-modo', exigirPode('tela.configuracoes'), ok((req) => require('./taxas').definirModo(req.body || {}, req.usuario)));
+   Lote 10b (revisão final; A CONFIRMAR COM O DONO): só o administrador, porque a forma decide em qual caixa o dinheiro
+   entra e quanto sai de taxa. "Configurações" sozinha não mexe no dinheiro (o serviço confere de novo). */
+r.get('/formas', admin, ok(() => require('../formas').paraConfig()));
+r.post('/formas', admin, ok((req) => require('../formas').salvarForma(null, req.body || {}, req.usuario)));
+r.put('/formas/:codigo', admin, ok((req) => require('../formas').salvarForma(req.params.codigo, req.body || {}, req.usuario)));
+r.put('/taxa-modo', admin, ok((req) => require('./taxas').definirModo(req.body || {}, req.usuario)));
 /* Etapa 5 · lote 4: "A receber" (o que as maquininhas, o Pix e os vales ainda vão depositar). Junção com a Etapa 4: telas
    Caixas ou Relatórios; só os caixas que a pessoa usa (sem "Usar todos os caixas": os do atendente); sem "Ver saldos",
    os valores saem (tirarSaldos('receber'): fica só que existe algo a receber, sem quanto). */

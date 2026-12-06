@@ -225,8 +225,12 @@ async function gravar(campos, versaoEsperada = null, c = db) {
    opcoes.c: transação de quem chama (grava junto com o resto dela).
    opcoes.atendenteAjusta: só ajustes.definirQuem muda essa opção (junto com o perfil "Atendente", Etapa 4).
    Sem ela, fica a que já estava: a tela de Configurações (PUT /config) manda a config inteira, às vezes de antes
-   de alguém mexer no interruptor, e não pode desfazer o interruptor nem deixar o perfil diferente dele. */
-async function salvarConfig(recebida, { c = db, atendenteAjusta } = {}) {
+   de alguém mexer no interruptor, e não pode desfazer o interruptor nem deixar o perfil diferente dele.
+   opcoes.servico e opcoes.taxaModo (lote 10b, revisão final): o mesmo tratamento para o serviço da mesa (só PUT
+   /config/servico muda) e o modo da taxa (só taxas.definirModo muda). Sem elas, ficam os que já estavam: um rascunho
+   velho de Configurações não desliga o serviço nem volta o modo da taxa. salvarConfigCompleta grava os dois também
+   (restaurar uma configuração inteira). */
+async function salvarConfig(recebida, { c = db, atendenteAjusta, servico, taxaModo } = {}) {
   if (!recebida || typeof recebida !== 'object') falhar(400, 'Configurações inválidas.');
   const config = mesclar(CONFIG_PADRAO, await extrairImagens(recebida));
   const m = config.marca;
@@ -250,10 +254,10 @@ async function salvarConfig(recebida, { c = db, atendenteAjusta } = {}) {
   /* Ajuste da diferença no fechamento: o administrador sempre faz; o atendente só se a loja ligar */
   config.caixa = { ...(config.caixa || {}), atendenteAjusta: typeof atendenteAjusta === 'boolean' ? atendenteAjusta : atual.config.caixa?.atendenteAjusta === true,
     /* Etapa 5 · lote 3: a taxa da forma sai do caixa a cada venda ('lancar', padrão) ou só aparece no relatório */
-    taxaModo: config.caixa?.taxaModo === 'relatorio' ? 'relatorio' : 'lancar' };
+    taxaModo: (taxaModo !== undefined ? taxaModo : atual.config.caixa?.taxaModo) === 'relatorio' ? 'relatorio' : 'lancar' };
   /* Etapa 5 · lote 6: serviço da mesa { ativo, bp, modo } (desligado por padrão) */
   /* ligadoEm (lote 9b): quando o serviço passa de desligado para ligado; comanda aberta antes disso não ganha serviço sozinha */
-  const servicoNovo = require('./servico').limpar(config.mesa?.servico);
+  const servicoNovo = require('./servico').limpar(servico !== undefined ? servico : atual.config.mesa?.servico);
   const servicoAntes = atual.config.mesa?.servico || {};
   if (servicoNovo.ativo) servicoNovo.ligadoEm = servicoAntes.ativo === true && Number(servicoAntes.ligadoEm) > 0 ? Number(servicoAntes.ligadoEm) : (servicoAntes.ativo === true ? servicoNovo.ligadoEm || Date.now() : Date.now());
   config.mesa = { ...(config.mesa || {}), servico: servicoNovo };
@@ -416,6 +420,9 @@ function lerTaxaEntrega(bruto) {
   if (t > TAXA_ENTREGA_MAX) falhar(400, `A taxa de entrega pode ser de no máximo R$ ${TAXA_ENTREGA_MAX},00.`);
   return t + 0; // -0 vira 0
 }
+/** A configuração inteira, também o serviço da mesa e o modo da taxa (restaurar uma cópia; os testes usam) */
+const salvarConfigCompleta = (recebida, opcoes = {}) => salvarConfig(recebida, { ...opcoes, servico: recebida?.mesa?.servico ?? {}, taxaModo: recebida?.caixa?.taxaModo ?? 'lancar' });
+
 async function salvarEntrega(corpo = {}) {
   const taxa = lerTaxaEntrega(corpo.taxaEntrega);
   /* Tempo: só texto; tira "<" e ">" como o resto do sistema (util.texto) */
@@ -499,4 +506,4 @@ function funcionamento(l = atual?.cardapio?.lanchonete || {}, agora = new Date()
   return { aberta: !pausada && noHorario, pausada, foraDoHorario: !noHorario, abreEm };
 }
 
-module.exports = { estoqueLigado, baixaAutomatica, cardapioPublico, cardapioDoCliente, funcionamento, carregar, obter, trocarFormas, salvarConfig, salvarCardapio, salvarEntrega, definirAberta, definirMesas, marcarWhatsApp, configPublica, mesas, mesaDoCodigo, mesclar };
+module.exports = { estoqueLigado, baixaAutomatica, cardapioPublico, cardapioDoCliente, funcionamento, carregar, obter, trocarFormas, salvarConfig, salvarConfigCompleta, salvarCardapio, salvarEntrega, definirAberta, definirMesas, marcarWhatsApp, configPublica, mesas, mesaDoCodigo, mesclar };

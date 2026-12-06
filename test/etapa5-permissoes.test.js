@@ -1,6 +1,6 @@
 // Etapa 5 · lote 10a: as rotas e as telas da Etapa 5 sob as permissões da Etapa 4 (rotas de verdade, com sessão).
-//   • quem tem "Configurações" sem ser administrador edita as formas, o modo da taxa, o serviço da mesa e a entrega;
-//     quem não tem recebe 403 (na rota e no serviço);
+//   • quem tem "Configurações" sem ser administrador edita o serviço da mesa e a entrega; as formas e o modo da taxa,
+//     só o administrador (lote 10b, revisão final; a confirmar com o dono); quem não tem recebe 403 (rota e serviço);
 //   • o perfil Caixa (sem "Ver saldos") não vê o "A receber" com valores nem as taxas descontadas do caixa;
 //   • o teto do desconto vale na conta da mesa com o serviço (Frente de caixa: fecharComanda), sobre consumo + serviço.
 const test = require('node:test');
@@ -33,7 +33,7 @@ test('lote 10a: Etapa 5 sob as permissões', { skip: pular }, async (t) => {
   t.after(async () => {
     if (criados.length) await db.query('DELETE FROM usuarios WHERE id = ANY($1)', [criados]);
     await limpar();
-    await loja.salvarConfig(configAntes); // config antes do cardápio (a entrega), como nos outros testes
+    await loja.salvarConfigCompleta(configAntes); // config antes do cardápio (a entrega), como nos outros testes
     await loja.salvarEntrega(entregaAntes);
   });
 
@@ -75,21 +75,27 @@ test('lote 10a: Etapa 5 sob as permissões', { skip: pular }, async (t) => {
   const comSaldos = await pessoa('atendente', await perfil('Caixa com saldos', ['tela.caixas', 'caixa.abrir_fechar', 'caixa.saldos']));
   await abrirGaveta(s, 0);
 
-  await t.test('Configurações sem ser administrador: formas, modo da taxa, serviço e entrega', async () => {
+  await t.test('Configurações sem ser administrador: serviço e entrega; formas e modo da taxa, só o administrador', async () => {
     const pix = await formas.porCodigo('pix');
-    const lista = await chamar('GET', '/financeiro/formas', config);
+    /* Lote 10b (revisão final; a confirmar com o dono): as formas e o modo da taxa mexem no dinheiro: só o administrador */
+    assert.equal((await chamar('GET', '/financeiro/formas', config)).status, 403);
+    assert.equal((await chamar('PUT', '/financeiro/formas/pix', config, { nome: 'Pix da loja' })).status, 403);
+    assert.equal((await chamar('POST', '/financeiro/formas', config, { nome: 'Vale da firma', tipo: 'vale_alimentacao', canais: ['mesa'] })).status, 403);
+    assert.equal((await chamar('PUT', '/financeiro/taxa-modo', config, { modo: 'relatorio' })).status, 403);
+    const comConfig = { nome: 'Cid', perfil: 'atendente', perfilId: 1, permissoes: ['tela.configuracoes'] };
+    await assert.rejects(formas.salvarForma('pix', { nome: 'X' }, comConfig), (e) => e.status === 403 && /Só o administrador/.test(e.message));
+    await assert.rejects(require('../src/caixa/taxas').definirModo({ modo: 'relatorio' }, comConfig), (e) => e.status === 403);
+    /* O administrador continua */
+    const lista = await chamar('GET', '/financeiro/formas', admin);
     assert.equal(lista.status, 200);
     assert.ok(lista.corpo.formas.some((f) => f.codigo === 'pix'));
-    const salvo = await chamar('PUT', '/financeiro/formas/pix', config, { nome: 'Pix da loja' });
+    const salvo = await chamar('PUT', '/financeiro/formas/pix', admin, { nome: 'Pix da loja' });
     assert.equal(salvo.status, 200, JSON.stringify(salvo.corpo));
     assert.equal(salvo.corpo.nome, 'Pix da loja');
-    const nova = await chamar('POST', '/financeiro/formas', config, { nome: 'Vale da firma', tipo: 'vale_alimentacao', canais: ['mesa'] });
-    assert.equal(nova.status, 200, JSON.stringify(nova.corpo));
-    const { rows: [aud] } = await db.query("SELECT por FROM caixa_auditoria WHERE alvo = 'forma' AND alvo_id = 'pix' ORDER BY id DESC LIMIT 1");
-    assert.match(aud.por, /^Teste atendente/, 'a auditoria registra quem mudou');
-    assert.equal((await chamar('PUT', '/financeiro/taxa-modo', config, { modo: 'relatorio' })).status, 200);
+    assert.equal((await chamar('PUT', '/financeiro/taxa-modo', admin, { modo: 'relatorio' })).status, 200);
     assert.equal(loja.obter().config.caixa.taxaModo, 'relatorio');
-    assert.equal((await chamar('PUT', '/financeiro/taxa-modo', config, { modo: 'lancar' })).status, 200);
+    assert.equal((await chamar('PUT', '/financeiro/taxa-modo', admin, { modo: 'lancar' })).status, 200);
+    /* O serviço da mesa e a entrega: quem tem Configurações */
     const sv = await chamar('PUT', '/config/servico', config, { ativo: false, bp: 1200, modo: 'opcional' });
     assert.equal(sv.status, 200, JSON.stringify(sv.corpo));
     assert.deepEqual([sv.corpo.bp, sv.corpo.modo], [1200, 'opcional']);
@@ -146,7 +152,7 @@ test('lote 10a: Etapa 5 sob as permissões', { skip: pular }, async (t) => {
   });
 
   await t.test('teto do desconto na conta da mesa com o serviço (Frente de caixa)', async () => {
-    await loja.salvarConfig({ ...loja.obter().config, mesa: { servico: { ativo: true, bp: 1000, modo: 'incluso' } } });
+    await loja.salvarConfigCompleta({ ...loja.obter().config, mesa: { servico: { ativo: true, bp: 1000, modo: 'incluso' } } });
     const GERENTE = { nome: 'Gil', usuario: 'gil', perfil: 'atendente', perfilId: 90, permissoes: ['tela.frente', 'pedidos.desconto'], teto: 10 };
     await db.query('INSERT INTO comandas (mesa, dados, total) VALUES (7, $1, 100)', [{ mesa: 7, rodadas: [], abertaPor: 'equipe', abertaEm: Date.now(), servicoMesa: { aplicado: true, historico: [] } }]);
     const ajuste = (cobrado) => ({ cobrado, motivo: 'Cliente da casa' });

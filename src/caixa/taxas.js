@@ -97,14 +97,14 @@ async function lancarSaida(c, conta, { foto, venda, m, turno, chave, data, por }
 
 /** Muda o modo (só o administrador). Vale para as vendas daqui em diante. */
 async function definirModo(corpo, usuario) {
-  /* Junção com a Etapa 4: quem tem Configurações (a rota confere antes; aqui de novo, para quem chamar o serviço direto) */
-  if (!require('../permissoes').pode(usuario, 'tela.configuracoes')) falhar(403, 'Seu acesso não permite mudar como a taxa da maquininha entra no caixa.');
+  /* Lote 10b (revisão final; a confirmar com o dono): só o administrador (a rota confere antes; aqui de novo) */
+  if (usuario?.perfil !== 'admin') falhar(403, 'Só o administrador decide como a taxa da maquininha entra no caixa.');
   const novo = corpo?.modo;
   if (!MODOS.includes(novo)) falhar(400, 'Escolha como a taxa entra: lançar no caixa ou só no relatório.');
   const l = loja();
   const config = l.obter().config;
   const antes = modo();
-  await l.salvarConfig({ ...config, caixa: { ...(config.caixa || {}), taxaModo: novo } });
+  await l.salvarConfig(config, { taxaModo: novo }); // lote 10b: só aqui muda o modo (PUT /config mantém o que está)
   /* Lote 3c: quem trocou o modo, quando, o de antes e o novo (auditoria do caixa) */
   if (antes !== novo) await require('./auditoria').auditar(require('../db'), { por: usuario?.nome || 'Administrador', acao: 'taxa_modo', alvo: 'config', alvoId: 'caixa.taxaModo', antes: { taxaModo: antes }, depois: { taxaModo: novo } });
   return { taxaModo: modo() };

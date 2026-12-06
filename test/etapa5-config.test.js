@@ -1,6 +1,6 @@
 // Etapa 5 · lote 7: o cadastro das formas pela tela (Configurações › Caixa).
 //   • salvarForma: criar (código f<id>) e editar; um dinheiro e um convênio só; tipo travado depois do uso;
-//     caixas ativos e o padrão dentro da lista; faixas da taxa (0 a 20%, até R$ 100,00) e do prazo; só o administrador;
+//     caixas ativos e o padrão dentro da lista; faixas da taxa (0 a 20%, até R$ 10,00 desde o lote 10b) e do prazo; só o administrador;
 //   • na mesma transação: o "recebe" dos caixas recalculado, o espelho do cardápio regravado (versão + 1) e a auditoria;
 //   • Caixas › "Formas que entram aqui" (contas.salvar com formas): o cadastro manda;
 //   • paraTelas: as formas ligadas, com os canais (estado.formas).
@@ -51,7 +51,8 @@ test('etapa 5 · lote 7: cadastro das formas pela tela', { skip: pular }, async 
     await vaiFalhar(() => formas.salvarForma(null, { ...ok, caixaPadrao: banco }, ADMIN), 400, /caixa padrão precisa estar entre/);
     await vaiFalhar(() => formas.salvarForma(null, { ...ok, caixas: [99999] }, ADMIN), 400, /não existe ou está desativado/);
     await vaiFalhar(() => formas.salvarForma(null, { ...ok, taxaBp: 2001 }, ADMIN), 400, /entre 0% e 20%/);
-    await vaiFalhar(() => formas.salvarForma(null, { ...ok, taxaFixa: 10001 }, ADMIN), 400, /R\$ 100,00/);
+    await vaiFalhar(() => formas.salvarForma(null, { ...ok, taxaFixa: 1001 }, ADMIN), 400, /R\$ 10,00/); // lote 10b: até R$ 10,00
+    assert.equal((await formas.salvarForma(null, { ...ok, nome: 'Débito R$ 10', taxaFixa: 1000 }, ADMIN)).taxaFixa, 1000);
     await vaiFalhar(() => formas.salvarForma(null, { ...ok, prazoDias: 400 }, ADMIN), 400, /entre 0 e 365/);
     await vaiFalhar(() => formas.salvarForma('nao-existe', ok, ADMIN), 404);
     await vaiFalhar(() => formas.salvarForma('dinheiro', { nome: 'Dinheiro', tipo: 'pix' }, ADMIN), 400, /não pode ser alterado/);

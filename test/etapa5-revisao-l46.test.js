@@ -34,8 +34,8 @@ test('lote 9b: serviço da mesa (revisão dos lotes 4 e 6)', { skip: pular }, as
   const sv = require('../src/servico');
   const rel = require('../src/caixa/relatorios');
   const configAntes = structuredClone(loja.obter().config);
-  t.after(() => loja.salvarConfig(configAntes));
-  await loja.salvarConfig({ ...loja.obter().config, mesa: { servico: { ativo: true, bp: 1000, modo: 'incluso' } } });
+  t.after(() => loja.salvarConfigCompleta(configAntes));
+  await loja.salvarConfigCompleta({ ...loja.obter().config, mesa: { servico: { ativo: true, bp: 1000, modo: 'incluso' } } });
   await abrirGaveta(s, 0);
   const TEL = '11987654321';
   await s.definirConvenio(TEL, { ativo: true, cpf: '52998224725', limite: 0, diaFechamento: 10, empresa: 'Oficina', nome: 'Carlos' }, 'Dono');
@@ -121,16 +121,16 @@ test('lote 9b: serviço da mesa (revisão dos lotes 4 e 6)', { skip: pular }, as
     const c1 = await s.servicoNaComanda(mesa, { aplicar: true }, 'Gil'); // já estava aplicado (incluso): grava mesmo assim
     assert.equal(c1.servicoMesa.aplicado, true);
     assert.deepEqual(c1.servicoMesa.historico, [], 'o histórico só tem o que mudou');
-    await loja.salvarConfig({ ...loja.obter().config, mesa: { servico: { ...loja.obter().config.mesa.servico, modo: 'opcional' } } });
+    await loja.salvarConfigCompleta({ ...loja.obter().config, mesa: { servico: { ...loja.obter().config.mesa.servico, modo: 'opcional' } } });
     const { rows: [l] } = await db.query('SELECT * FROM comandas WHERE mesa = $1 AND aberta', [mesa]);
     assert.deepEqual(require('../src/regras').servicoDaMesa(l), { bp: 1000, valor: 5, aplicado: true });
-    await loja.salvarConfig({ ...loja.obter().config, mesa: { servico: { ...loja.obter().config.mesa.servico, modo: 'incluso' } } });
+    await loja.salvarConfigCompleta({ ...loja.obter().config, mesa: { servico: { ...loja.obter().config.mesa.servico, modo: 'incluso' } } });
   });
 
   await t.test('comanda aberta antes de ligar o serviço não ganha serviço sozinha; a que abre depois guarda o estado', async () => {
-    await loja.salvarConfig({ ...loja.obter().config, mesa: { servico: { ativo: false, bp: 1000, modo: 'incluso' } } });
+    await loja.salvarConfigCompleta({ ...loja.obter().config, mesa: { servico: { ativo: false, bp: 1000, modo: 'incluso' } } });
     const antes = await comanda([gil(30)], { abertaEm: Date.now() - 1000 });
-    await loja.salvarConfig({ ...loja.obter().config, mesa: { servico: { ativo: true, bp: 1000, modo: 'incluso' } } });
+    await loja.salvarConfigCompleta({ ...loja.obter().config, mesa: { servico: { ativo: true, bp: 1000, modo: 'incluso' } } });
     assert.ok(loja.obter().config.mesa.servico.ligadoEm > 0);
     const { rows: [l] } = await db.query('SELECT * FROM comandas WHERE mesa = $1 AND aberta', [antes]);
     assert.equal(require('../src/regras').servicoDaMesa(l).aplicado, false);
@@ -138,7 +138,10 @@ test('lote 9b: serviço da mesa (revisão dos lotes 4 e 6)', { skip: pular }, as
     const produto = loja.obter().cardapio.produtos.find((p) => !p.esgotado && !(p.tamanhos || []).length && !p.escolha);
     const c = await s.lancarNaComanda(2, [{ id: produto.id, qtd: 1 }], { nome: 'Mesa 2', por: 'garcom', quem: 'Gil', usuario: { nome: 'Gil', usuario: 'gil_l46', perfil: 'garcom' } });
     assert.equal(c.servicoMesa.aplicado, true);
-    assert.equal(c.rodadas[0].login, 'gil_l46', 'a rodada guarda o login');
+    /* Lote 10b: o login fica gravado na comanda (a resposta, que também vai para o cliente, não o leva) */
+    const { rows: [gravada] } = await db.query('SELECT dados FROM comandas WHERE mesa = 2 AND aberta');
+    assert.equal(gravada.dados.rodadas[0].login, 'gil_l46', 'a rodada guarda o login');
+    assert.equal(c.rodadas[0].login, undefined);
   });
 
   await t.test('PUT /config/servico: fora da faixa é 400 (não volta a 10% em silêncio)', () => {

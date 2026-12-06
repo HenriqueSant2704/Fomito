@@ -275,7 +275,7 @@ r.put('/config', exigirPode('tela.configuracoes'), ok(async (req) => { await loj
 r.put('/config/servico', exigirPode('tela.configuracoes'), ok(async (req) => {
   require('./servico').validar(req.body || {}); // lote 9b: 400 fora da faixa, em vez de voltar a 10% em silêncio
   const { config } = loja.obter();
-  await loja.salvarConfig({ ...config, mesa: { ...(config.mesa || {}), servico: { ...(config.mesa?.servico || {}), ...(req.body || {}) } } });
+  await loja.salvarConfig(config, { servico: { ...(config.mesa?.servico || {}), ...(req.body || {}) } }); // lote 10b: só esta rota muda o serviço
   return loja.obter().config.mesa.servico;
 }));
 r.put('/cardapio', exigirPode('tela.cardapio'), ok(async (req) => { await loja.salvarCardapio(req.body); }));

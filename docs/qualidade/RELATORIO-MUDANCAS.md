@@ -4416,3 +4416,58 @@ As rotas, os serviços e as telas já ficaram certos na junção (seção acima)
 - **Teto na conta da mesa com o serviço** (`fecharComanda`, que a Frente de caixa usa): com consumo de R$ 100 e 10% de serviço, a conta é de R$ 110. O teto de 10% vale sobre ela:
   - R$ 98,99 é recusado ("até R$ 11,00 nesta conta");
   - R$ 99,00 passa, e o serviço cobrado fica rateado em R$ 9,00.
+
+### Revisão final e correções (lote 10b, 06/12)
+
+A revisão final da Etapa 5, sobre `eb795d1`, concluiu "não pronta". Os problemas eram poucos e localizados. Os cenários do revisor (`rev5f-dinheiro`) viraram `test/etapa5-revisao-final.test.js` (novo), com o resultado certo de cada um.
+
+**Dinheiro**
+1. **D1 · Correção de parte da mesa** (`src/servicos.js:425`, `servicoDaCorrecao`; chamada em `:498`). Antes, o serviço da parte acompanhava o valor dela na mesma proporção. Isso violava a decisão 24: com um acréscimo pela correção, o serviço passava do cheio; ao tirar um acréscimo, ele não voltava.
+   - Agora o serviço da **conta** é refeito como no fechamento: `servTotal = min(cheio, round(cheio × soma das partes depois / total da conta))`. `cheio` é `dados.servico`; o total da conta é `comandas.total`, consumo + serviço.
+   - O `servicoCobrado` da comanda acompanha (`:523`). A comanda fechada mostra o valor certo no painel e no cliente.
+   - **Diferença do pedido:** o pedido era repartir o `servTotal` entre todas as partes ativas. As outras partes ficam como estão, e a parte corrigida fica com a diferença. Assim os lançamentos das outras partes (às vezes em outro caixa) não são cancelados e refeitos por uma correção que não é delas. O total do serviço e o rateio por garçom (os mesmos pesos em todas as partes) são os mesmos.
+   - Exemplos dos testes:
+     - 55 + 55 com a parte 1 corrigida para 75: o serviço continua 10,00 (antes, 11,82);
+     - fechou em 120 com acréscimo e a correção volta a 110: o serviço volta a 10,00 (antes, 9,17);
+     - corrigida para 100: 9,09.
+2. **D2 · Rascunho velho de Configurações** (`src/loja.js:233`).
+   - `salvarConfig` mantém o serviço da mesa e o modo da taxa que já estavam, como já fazia com `atendenteAjusta`. Só mudam pelas opções `servico` (`PUT /config/servico`, `src/rotas.js:278`) e `taxaModo` (`taxas.definirModo`, `src/caixa/taxas.js:107`).
+   - `salvarConfigCompleta` (`:424`) grava a configuração inteira, também esses dois campos. É para restaurar uma cópia; os testes usam.
+   - A tela pode continuar mandando a configuração inteira, porque o servidor ignora os dois campos.
+3. **D3 · Redivisão** (`src/servicos.js:329` e `:336`). O problema vinha de antes da Etapa 5.
+   - A redivisão reparte a **soma das partes ativas**, com as correções feitas depois do fechamento, e o **serviço atual** delas. Antes, ela repartia o valor cobrado no fechamento.
+   - Com isso, uma redivisão depois de um acréscimo do dono voltava o valor da venda, o que era um desconto sem `pedidos.desconto` nem teto.
+   - Como a soma não muda mais, não há ajuste a conferir.
+
+**Segurança**
+
+4. **S1 · Login da equipe no celular do cliente** (`src/servicos.js:52`). Fora da equipe, as rodadas vão sem `login` e sem `perfil`. A resposta de `lancarNaComanda` também, porque é a mesma visão; a comanda gravada guarda os dois.
+5. **S2 · "Configurações" com poder sobre o dinheiro. A CONFIRMAR COM O DONO** (também no `ETAPA5-PLANO-TECNICO.md`). Até ele decidir, vale a opção mais segura:
+   - criar e editar formas de pagamento e mudar o modo da taxa, **só o administrador**:
+     - guarda `admin` nas rotas (`src/caixa/rotas.js:81` a `:84`);
+     - o serviço confere de novo (`src/formas.js:438` e `src/caixa/taxas.js:101`);
+   - o serviço da mesa e a Entrega continuam com `tela.configuracoes`;
+   - **taxa fixa por venda: no máximo R$ 10,00** (`src/formas.js:381`). Antes era R$ 100,00;
+   - na tela (`public/painel/financeiro.js:84`, `:409` e `:414`), a aba Formas de pagamento, onde fica "Como mostrar a taxa", aparece só para o administrador. Quem tem só Configurações vê Serviço da mesa e Entrega. O texto do topo de `public/painel/formas.js` foi atualizado;
+   - o mapa de rotas (`test/permissoes-lote2.test.js`) e os testes do lote 10a foram atualizados.
+
+**Sugestões feitas**
+- **Percentual na comanda** (`src/servico.js:60` e `:63`). `aoAbrir` grava o `bp`, e `servicoNaComanda` grava o `bp` ao incluir ou retirar. Mudar o percentual com a mesa aberta não muda a conta dela. Uma comanda sem `bp` gravado, aberta antes desta versão, usa o da loja.
+- **"Serviço por garçom"** (`public/painel/relatorios.js:384`). Sem todos os caixas, ou sem `caixa.todos`, aparece o aviso "A parte paga no convênio aparece só com todos os caixas.".
+- **"A receber" guardado** (`src/caixa/movimentos.js:131` e `:152`). O resultado guardado é esquecido depois de um estorno ou de uma devolução de pedido. A venda estornada não fica até 5 s na página Caixas.
+- **Às cegas** (`public/painel/caixa.js:1205`). O fechamento mostra "O cartão e o Pix seguem para o destino definido pelo administrador.".
+- **Teste instável** (`test/permissoes-lote2.test.js:386`). `prepararFrente` vem antes de `abrirGaveta`. Assim o teste passa também entre 00:00 e a virada do dia.
+
+**Testes**
+- `test/etapa5-revisao-final.test.js` (novo):
+  - cenários 1 e 7 (D1);
+  - cenário 2, com as correções seguidas e o teto;
+  - cenário 3, a taxa da época;
+  - cenários 4 e 5 (D3);
+  - cenário 6 (D2);
+  - o percentual gravado e S1;
+  - o "A receber" depois de um estorno.
+- `test/etapa5-permissoes.test.js`: as formas e o modo da taxa só pelo administrador; quem tem só Configurações recebe 403 (rota e serviço).
+- `test/etapa5-config.test.js`: a taxa fixa vai até R$ 10,00.
+- `test/etapa5-servico.test.js` e `etapa5-revisao-l46.test.js`: o login e o perfil da rodada são conferidos na comanda gravada.
+- Os testes da Etapa 5 que ligam o serviço usam `salvarConfigCompleta`.

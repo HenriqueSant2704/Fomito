@@ -48,7 +48,8 @@ function comandaDaLinha(r, { equipe = false, usuario = null } = {}) {
   /* Comanda aberta pelo cliente: garçom e atendente só veem a palavra-chave depois de digitá-la (o administrador vê sempre) */
   if (usuario && precisaPalavraEquipe(r.dados, usuario)) { delete dados.palavra; dados.palavraTrancada = true; }
   /* O celular de quem pediu pelo QR fica só no servidor (para o WhatsApp), não vai para as telas; a chave de envio (Lote 3C) também */
-  const rodadas = (dados.rodadas || []).map(({ telefone: _t, chave: _k, ...rd }) => rd);
+  /* Lote 10b (revisão final): fora da equipe, a rodada vai sem o login e o perfil de quem lançou (serviço por garçom) */
+  const rodadas = (dados.rodadas || []).map(({ telefone: _t, chave: _k, ...rd }) => { if (!equipe) { delete rd.login; delete rd.perfil; } return rd; });
   /* O celular que o garçom anotou ao abrir a comanda só aparece para a equipe (painel e garçom), nunca no celular do cliente */
   /* As correções do caixa na comanda (quem corrigiu e o motivo) também são só da equipe */
   /* Etapa 5 · lote 6: na conta aberta, o serviço de agora (só com o serviço ligado na loja), para as telas */
@@ -318,17 +319,21 @@ async function redividirComanda(numero, { pessoas, forma = 'pix', motivo }, por)
     if (!rows[0]) falhar(404, 'Comanda não encontrada.');
     const linha = rows[0];
     /* Só os pagamentos do turno aberto (turno marcado: remontados do caixa novo) */
-    const movs = (await pagamentosDoTurno(c, caixa)).filter((m) => m.tipo === 'comanda' && (m.comanda === Number(numero) || String(m.ref || '').endsWith(`comanda #${numero}`)));
+    const movs = (await pagamentosDoTurno(c, caixa)).filter((m) => m.tipo === 'comanda' && !m.desfeita && (m.comanda === Number(numero) || String(m.ref || '').endsWith(`comanda #${numero}`)));
     if (!movs.length) falhar(404, 'Os pagamentos dessa comanda não estão no caixa aberto.');
     const novas = parseInt(pessoas, 10);
     if (!(novas >= movs.length && novas <= 50)) falhar(400, `Escolha de ${movs.length} a 50 pessoas (já há ${movs.length} pagamento${movs.length > 1 ? 's' : ''}).`);
-    const total = linha.dados.ajusteValor?.cobrado ?? Number(linha.total); // com desconto, divide o que foi cobrado
+    /* Lote 10b (revisão final): divide a SOMA DAS PARTES ATIVAS (com as correções feitas depois do fechamento), não o que foi
+       cobrado no fechamento. Antes, uma redivisão depois de uma correção mudava o valor da venda sem passar pelo desconto
+       (pedidos.desconto) nem pelo teto. A soma não muda: a redivisão só reparte. */
+    const total = arred(movs.reduce((s, m) => s + Number(m.valor), 0));
     const parte = arred(Math.floor((total / novas) * 100) / 100);
     const valores = Array.from({ length: novas }, (_, i) => (i === novas - 1 ? arred(total - parte * (novas - 1)) : parte));
     const agora = Date.now();
     const registro = (antes, depois) => ({ em: agora, por, motivo: texto(motivo, 200), antes, depois });
-    /* Serviço da mesa (lote 6): o serviço cobrado é redividido entre as partes, na proporção do valor de cada uma */
-    const servRedividido = servicoMesa.ratear(Math.round(Number(linha.dados.servicoCobrado || 0) * 100), valores.map((v) => Math.round(v * 100)));
+    /* Serviço da mesa (lote 6): o serviço é redividido entre as partes, na proporção do valor de cada uma. Lote 10b: o serviço
+       ATUAL das partes (depois das correções), não o do fechamento */
+    const servRedividido = servicoMesa.ratear(movs.reduce((s, m) => s + cent(m.servico), 0), valores.map((v) => Math.round(v * 100)));
     const servDe = (i) => (servRedividido[i] > 0 ? { servico: servRedividido[i] / 100, servicoBp: linha.dados.servicoBp, servicoPor: linha.dados.servicoPor || [] } : null);
     movs.forEach((m, i) => {
       const antes = Object.fromEntries(CAMPOS.map((k) => [k, m[k] ?? null]));
@@ -407,6 +412,28 @@ async function vendaDaCorrecao(c, caixa, m) {
   }
   return null;
 }
+/** As partes ATIVAS de uma comanda no turno aberto, com o serviço de cada uma (turno marcado: caixa novo e a parte do convênio) */
+async function partesDaComanda(c, caixa, numero) {
+  const lista = turnoNovo(caixa) ? await pagamentos.daComanda(c, numero, { turno: caixa }) : caixa.dados.movimentos.filter((x) => x.tipo === 'comanda' && x.comanda === numero);
+  return lista.filter((x) => !x.desfeita);
+}
+/**
+ * Lote 10b: o serviço de uma parte de mesa corrigida para "valor". cheio = o serviço cheio da conta (dados.servico, gravado
+ * no fechamento); base = o total da conta (comandas.total, consumo + serviço). Devolve { total, parte } em centavos, ou null
+ * (mesa sem serviço).
+ */
+async function servicoDaCorrecao(c, caixa, m, valor) {
+  const { rows: [cmd] } = await c.query('SELECT total, dados FROM comandas WHERE numero = $1', [m.comanda]);
+  const cheio = cent(cmd?.dados?.servico);
+  const base = cent(cmd?.total);
+  if (!(cheio > 0 && base > 0)) return null;
+  const outras = (await partesDaComanda(c, caixa, Number(m.comanda))).filter((x) => x.id !== m.id);
+  const somaDepois = outras.reduce((s, x) => s + cent(x.valor), 0) + cent(valor);
+  const total = Math.min(cheio, Math.round((cheio * somaDepois) / base));
+  const dasOutras = outras.reduce((s, x) => s + cent(x.servico), 0);
+  const parte = Math.max(0, Math.min(cent(valor), total - dasOutras));
+  return { total: dasOutras + parte, parte, bp: cmd.dados.servicoBp, por: cmd.dados.servicoPor || [] };
+}
 async function corrigirMovimento(id, novo, { motivo }, por, perfil = '', usuario = null) {
   if (!texto(motivo)) falhar(400, 'Informe o motivo da correção.');
   return db.tx(async (c) => {
@@ -463,8 +490,16 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '', usuario
     }
     if (CAMPOS.every((k) => antes[k] === depois[k]) && novoCaixa === antesCaixa) falhar(400, 'Nada foi alterado.');
     CAMPOS.forEach((k) => { if (depois[k] == null) delete m[k]; else m[k] = depois[k]; });
-    /* Serviço da mesa (lote 6): valor corrigido → a parte do serviço acompanha, na mesma proporção */
-    if (m.servico && Number(antes.valor) > 0 && depois.valor !== Number(antes.valor)) m.servico = Math.round(cent(m.servico) * depois.valor / Number(antes.valor)) / 100;
+    /* Serviço da mesa (lote 10b, revisão final; decisão 24): valor corrigido → o serviço da CONTA é refeito como no
+       fechamento, servTotal = min(cheio, cheio × soma das partes depois / total da conta). O acréscimo não aumenta o
+       serviço e tirar um acréscimo devolve o serviço cheio. As outras partes ficam como estão (os lançamentos delas não
+       são refeitos); esta parte fica com a diferença. */
+    let servicoDaConta = null;
+    if (m.tipo === 'comanda' && m.comanda && depois.valor !== Number(antes.valor)) servicoDaConta = await servicoDaCorrecao(c, caixa, m, depois.valor);
+    if (servicoDaConta) {
+      if (servicoDaConta.parte > 0) Object.assign(m, { servico: servicoDaConta.parte / 100, servicoBp: m.servicoBp ?? servicoDaConta.bp, servicoPor: m.servicoPor || servicoDaConta.por });
+      else delete m.servico;
+    }
     if (novoCaixa) m.caixa = novoCaixa; else delete m.caixa;
     if (novoCaixa !== antesCaixa) Object.assign(antes, { caixa: antesCaixa, caixaNome: m.caixaNome || null });
     const correcao = { em: Date.now(), por, motivo: texto(motivo, 200), antes, depois };
@@ -484,7 +519,8 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '', usuario
         /* A correção fica também na comanda (fase C, P6): o detalhe da comanda fechada mostra "Correções no caixa"
            sem precisar da lista de pagamentos do dia. A redivisão já fica em historicoDivisao. */
         const naComanda = { em: correcao.em, por, motivo: correcao.motivo, antes: { forma: antes.forma, valor: antes.valor }, depois: { forma: depois.forma, valor: depois.valor } };
-        await c.query('UPDATE comandas SET dados = $2 WHERE id = $1', [cmd.id, { ...cmd.dados, pagamentos: pags, forma: pags.length > 1 ? 'misto' : formas[0], correcoes: [...(cmd.dados.correcoes || []), naComanda] }]);
+        await c.query('UPDATE comandas SET dados = $2 WHERE id = $1', [cmd.id, { ...cmd.dados, pagamentos: pags, forma: pags.length > 1 ? 'misto' : formas[0], correcoes: [...(cmd.dados.correcoes || []), naComanda],
+          ...(servicoDaConta ? { servicoCobrado: servicoDaConta.total / 100 } : {}) }]); // lote 10b: o serviço cobrado da conta acompanha
       }
     }
     /* Entrega e balcão: o pedido também passa a mostrar a forma certa (e o acerto do motoboy) */
@@ -1886,7 +1922,7 @@ async function servicoNaComanda(mesa, { aplicar } = {}, por, usuario = null) {
     const antes = servicoMesa.aplicado(d, cfg);
     /* Lote 9b: a escolha fica SEMPRE gravada na comanda (trocar o modo da loja depois não muda esta conta); o histórico
        ganha uma linha só quando mudou. A resposta vem do que foi gravado. */
-    d.servicoMesa = { ...(d.servicoMesa || {}), aplicado: aplicar,
+    d.servicoMesa = { ...(d.servicoMesa || {}), aplicado: aplicar, bp: servicoMesa.daComanda(linha, cfg).bp, // lote 10b: o percentual fica gravado
       historico: [...(d.servicoMesa?.historico || []), ...(antes !== aplicar ? [{ em: Date.now(), por, aplicado: aplicar }] : [])].slice(-50) };
     const { rows: [nova] } = await c.query('UPDATE comandas SET dados = $2 WHERE id = $1 RETURNING *', [linha.id, d]);
     return comandaDaEquipe(nova);
