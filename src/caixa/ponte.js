@@ -23,6 +23,7 @@ const categorias = require('./categorias');
 const { repassar } = require('./repasses');
 const contasCaixa = require('../../public/compartilhado/js/contas-caixa.js');
 const receber = require('../../public/compartilhado/js/caixas-receber.js');
+const formas = require('../formas'); // Etapa 5 · lote 2: a lista de caixas e o caixa padrão de cada forma vêm do cadastro
 
 const cent = (v) => Math.round(Number(v || 0) * 100);
 const CATEGORIA_DO_TIPO = { entrega: 'venda_delivery', comanda: 'venda_salao', balcao: 'venda_balcao', rapida: 'revenda', convenio: 'convenio' };
@@ -135,7 +136,8 @@ async function espelhar(c, turno, m, { migrar = null, substitui = null, corrigin
     else return [];
     if (conta.controla_sessao) await garantirSessao(c, conta, { dia: data, por: m.por, em: m.hora, livre });
   } else {
-    if (!receber.grupo(m.forma)) return [];
+    /* Forma que não entra em caixa (convênio; vale e app desligados): nada a lançar. Etapa 5 · lote 2: pelo cadastro */
+    if (!receber.grupo(m.forma) && !formas.recebivel(await formas.porCodigo(m.forma, { c }))) return [];
     conta = await destinoDoPagamento(c, m, { dia: data, corrigindo: corrigindo || !!substitui || versao > 0 });
     m.caixa = conta.id;
     m.caixaNome = conta.nome;
@@ -204,14 +206,20 @@ async function corrigir(c, turno, m, { motivo, por }) {
 
 const NOME_GRUPO = receber.NOMES;
 
-/** Caixas que podem receber agora: ativos, que aceitam alguma forma e (os que abrem e fecham) abertos */
+/** Caixas que podem receber agora: ativos, que aceitam alguma forma e (os que abrem e fecham) abertos.
+    Etapa 5 · lote 2: cada um com as formas do cadastro que entram nele (formas) e as de que ele é o padrão (padraoDas);
+    compartilhado/js/caixas-receber.js escolhe por elas (no servidor e nas telas). */
 async function caixasParaReceber(c = db) {
+  const doCadastro = await formas.formasDosCaixas(c === db ? {} : { c });
   const { rows } = await c.query(`
     SELECT k.id, k.nome, k.recebe, k.usuarios, k.controla_sessao FROM caixa_contas k
     LEFT JOIN caixa_sessoes s ON s.caixa = k.id AND s.aberta
-    WHERE k.ativo AND cardinality(k.recebe) > 0 AND (NOT k.controla_sessao OR s.id IS NOT NULL)
-    ORDER BY k.ordem, k.nome`);
-  return rows.map((k) => ({ id: k.id, nome: k.nome, recebe: k.recebe, usuarios: k.usuarios, abreEFecha: k.controla_sessao }));
+    WHERE k.ativo AND (cardinality(k.recebe) > 0 OR k.id = ANY($1::int[])) AND (NOT k.controla_sessao OR s.id IS NOT NULL)
+    ORDER BY k.ordem, k.nome`, [[...doCadastro.keys()]]);
+  return rows.map((k) => ({
+    id: k.id, nome: k.nome, recebe: k.recebe, usuarios: k.usuarios, abreEFecha: k.controla_sessao,
+    formas: doCadastro.get(k.id)?.formas || [], padraoDas: doCadastro.get(k.id)?.padraoDas || [],
+  }));
 }
 
 /**
@@ -221,20 +229,25 @@ async function caixasParaReceber(c = db) {
  */
 async function destinoDoPagamento(c, m, { dia, corrigindo = false } = {}) {
   const g = receber.grupo(m.forma);
+  /* Etapa 5 · lote 2: a forma no cadastro (lista de caixas e caixa padrão). Os nomes das mensagens continuam os do grupo. */
+  const f = await formas.porCodigo(m.forma, { c });
+  const nome = NOME_GRUPO[g] || f?.nome || m.forma;
   let id = m.caixa ? Number(m.caixa) : null;
   if (id) {
     const { rows: [k] } = await c.query('SELECT id, nome, ativo, recebe FROM caixa_contas WHERE id = $1', [id]);
     if (!k) falhar(400, 'Esse caixa não existe mais. Escolha outro caixa.');
     if (!k.ativo) falhar(409, `O caixa ${k.nome} foi desativado. Escolha outro caixa.`);
-    if (!(k.recebe || []).includes(g)) falhar(400, `${k.nome} não recebe ${NOME_GRUPO[g]}. Escolha outro caixa.`);
+    if (!(f ? f.caixas.includes(k.id) : (k.recebe || []).includes(g))) falhar(400, `${k.nome} não recebe ${nome}. Escolha outro caixa.`);
   } else {
     const k = receber.padrao(await caixasParaReceber(c), m.forma, m.por);
     if (k) id = k.id;
     else if (corrigindo) {
-      const { rows: [x] } = await c.query('SELECT id FROM caixa_contas WHERE ativo AND $1 = ANY(recebe) ORDER BY ordem, nome LIMIT 1', [g]);
+      const { rows: [x] } = f
+        ? await c.query('SELECT id FROM caixa_contas WHERE ativo AND id = ANY($1::int[]) ORDER BY ordem, nome LIMIT 1', [f.caixas])
+        : await c.query('SELECT id FROM caixa_contas WHERE ativo AND $1 = ANY(recebe) ORDER BY ordem, nome LIMIT 1', [g]);
       id = x?.id || null;
     }
-    if (!id) falhar(409, `Nenhum caixa aberto recebe ${NOME_GRUPO[g]}. Abra um caixa no painel (Caixa › Caixas) ou marque em Configurações › Caixa qual caixa recebe ${NOME_GRUPO[g]}.`);
+    if (!id) falhar(409, `Nenhum caixa aberto recebe ${nome}. Abra um caixa no painel (Caixa › Caixas) ou marque em Configurações › Caixa qual caixa recebe ${nome}.`);
   }
   const conta = await mov.travarCaixa(c, id);
   if (conta.controla_sessao && !(await sessoes.aberta(c, conta.id))) {
@@ -277,10 +290,12 @@ async function abrirSessao(c, conta, { contado, motivo, por, dia, turno, troco =
   return s;
 }
 
-/** Saldo de cada forma (crédito, débito e Pix) de um caixa: o que vai para a conta no fechamento */
+/** Saldo de cada forma de cartão e Pix de um caixa: o que vai para a conta no fechamento.
+    Etapa 5 · lote 2: as formas de grupo cartão e Pix do cadastro (ex.: "Crédito Stone"), além das de antes. */
 async function outrosDoCaixa(c, caixa) {
   const { rows } = await c.query(`SELECT forma, sum(CASE WHEN direcao = 'entrada' THEN valor ELSE -valor END) AS s FROM caixa_movimentos
-    WHERE caixa = $1 AND status = 'ativo' AND forma IN ('credito', 'debito', 'pix') GROUP BY forma`, [caixa]);
+    WHERE caixa = $1 AND status = 'ativo' AND (forma IN ('credito', 'debito', 'pix') OR forma IN (SELECT codigo FROM formas_pagamento WHERE grupo IN ('cartao', 'pix')))
+    GROUP BY forma ORDER BY min(id)`, [caixa]);
   return Object.fromEntries(rows.map((x) => [x.forma, Number(x.s)]).filter(([, v]) => v > 0));
 }
 
@@ -306,11 +321,13 @@ async function fecharSessao(c, conta, { contado, motivo, por, extra = {}, levar 
       }
       if (outrosPara) {
         const para = await outroCaixa(c, outrosPara, conta, 'destino');
-        const formas = await outrosDoCaixa(c, conta.id);
-        for (const [forma, valor] of Object.entries(formas)) {
-          await repassar(c, { origem: conta.id, destino: para.id, valor, data: s.dados.dia, forma, descricao: `${forma === 'pix' ? 'Pix' : forma === 'credito' ? 'Crédito' : 'Débito'} de ${conta.nome} → ${para.nome} no fechamento`, por }, { [conta.id]: conta, [para.id]: para });
+        const saldos = await outrosDoCaixa(c, conta.id);
+        const nomes = await formas.nomes({ c }); // Etapa 5 · lote 2: formas novas pelo nome do cadastro
+        for (const [forma, valor] of Object.entries(saldos)) {
+          const nomeForma = { pix: 'Pix', credito: 'Crédito', debito: 'Débito' }[forma] || nomes[forma] || forma;
+          await repassar(c, { origem: conta.id, destino: para.id, valor, data: s.dados.dia, forma, descricao: `${nomeForma} de ${conta.nome} → ${para.nome} no fechamento`, por }, { [conta.id]: conta, [para.id]: para });
         }
-        if (Object.keys(formas).length) Object.assign(feito, { outrosPara: para.id, outrosParaNome: para.nome, outros: formas });
+        if (Object.keys(saldos).length) Object.assign(feito, { outrosPara: para.id, outrosParaNome: para.nome, outros: saldos });
       }
       return feito;
     },

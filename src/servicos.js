@@ -16,6 +16,7 @@ const ponte = require('./caixa/ponte');
 const mov = require('./caixa/movimentos');
 const sessoes = require('./caixa/sessoes');
 const categorias = require('./caixa/categorias'); // categoria do sistema "estorno" (devolução de pedido pago num caixa já fechado)
+const formasPag = require('./formas'); // Etapa 5 · lote 2: o cadastro das formas de pagamento
 const receber = require('../public/compartilhado/js/caixas-receber.js'); // caixa padrão da devolução (a mesma regra de quem recebe)
 /* Fase C: os pagamentos do turno marcado vêm do caixa novo (adaptador); os do turno antigo, do JSON */
 const pagamentos = require('./caixa/pagamentos');
@@ -232,7 +233,7 @@ async function vendaRapida({ descricao, valor, forma, recebido, itens = [], caix
     .map((x) => [Number(x.item), Math.round(Number(x.qtd))]).filter(([id, q]) => Number.isInteger(id) && q >= 1 && q <= 999);
   const desc = texto(descricao, 80).replace(/\s*·\s*/g, ', ');
   if (!desc) falhar(400, 'Informe o que foi vendido.');
-  const pagamento = conferirPagamento({ forma, valor, recebido, caixa: noCaixa });
+  const pagamento = await conferirPagamento({ forma, valor, recebido, caixa: noCaixa }, { canal: 'balcao' });
   return db.tx(async (c) => {
     const caixa = await exigirCaixa(c, { doDia: true });
     const saiu = doEstoque.length ? await estoque.aplicar(c, doEstoque.map(([id, q]) => [id, -q]), { tipo: 'venda', ref: `Venda rápida · ${desc}`, origem: { venda: true }, por }) : [];
@@ -331,7 +332,22 @@ async function redividirComanda(numero, { pessoas, forma = 'pix', motivo }, por)
   });
 }
 
+/* Etapa 5 · lote 2: resumo do dia por TIPO (crédito soma "Crédito Cielo" e "Crédito Stone"), só quando o dia teve forma
+   além das 4 de antes; sem elas, o resumo fica exatamente como antes ({}). porForma continua por código. */
+async function porTipoDoDia(c, porForma) {
+  const codigos = Object.keys(porForma || {});
+  if (codigos.every((k) => ['dinheiro', 'pix', 'credito', 'debito'].includes(k))) return {};
+  const porTipo = {};
+  for (const k of codigos) {
+    const t = (await formasPag.tipo(k, { c })) || k;
+    porTipo[t] = arred((porTipo[t] || 0) + porForma[k]);
+  }
+  return { porTipo };
+}
+
 const CAMPOS = ['forma', 'valor', 'recebido', 'troco', 'ref'];
+/* Etapa 5 · lote 2: o canal de cada tipo de venda, para conferir a forma nova de uma correção */
+const CANAL_DO_TIPO = { comanda: 'mesa', entrega: 'entrega', balcao: 'balcao', rapida: 'balcao' };
 async function corrigirMovimento(id, novo, { motivo }, por, perfil = '') {
   if (!texto(motivo)) falhar(400, 'Informe o motivo da correção.');
   return db.tx(async (c) => {
@@ -349,7 +365,7 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '') {
        O atendente continua corrigindo a forma, o recebido e o caixa. Venda rápida: o valor é o que se digitou na hora. */
     if (['comanda', 'entrega', 'balcao'].includes(m.tipo) && Math.abs(depois.valor - Number(antes.valor)) >= 0.005 && perfil !== 'admin') falhar(403, SO_ADMIN_AJUSTA);
     if (['comanda', 'entrega', 'balcao', 'rapida'].includes(m.tipo) && novo.forma) {
-      Object.assign(depois, conferirPagamento({ forma: novo.forma, valor: depois.valor, recebido: novo.recebido }));
+      Object.assign(depois, await conferirPagamento({ forma: novo.forma, valor: depois.valor, recebido: novo.recebido }, { canal: CANAL_DO_TIPO[m.tipo], antecipado: !!m.antecipado, c }));
     }
     if (depois.forma !== 'dinheiro') Object.assign(depois, { recebido: null, troco: null });
     /* Caixa (caixas do restaurante): o escolhido na correção; trocou a forma e o caixa não recebe a nova: vai para o padrão */
@@ -567,6 +583,7 @@ async function fecharUmCaixa({ caixa: id, contado, credito, debito, obs, cedulas
         ...dia.dados, fechadoEm: Date.now(), fechadoPor: por, vendas: r.vendas, porForma: r.porForma, correcoes,
         rapidas: r.rapidas, ajustes: r.ajustes, pix: r.pixTotal,
         caixasNovos: true, // fechamento de cada caixa: nas sessões (Fechamentos)
+        ...(await porTipoDoDia(c, r.porForma)),
       };
       await c.query('UPDATE caixas SET aberto = false, fechado_em = now(), dados = $2 WHERE id = $1', [dia.id, fechamento]);
       fechouDia = true;
@@ -629,10 +646,14 @@ async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente 
     dados.convenio = { empresa: conv.empresa || '' };
   }
   const formasValidas = (lista) => (convenio ? [...lista, 'convenio'] : lista);
+  /* Etapa 5 · lote 2: as formas ligadas do canal no cadastro (cardápio online, entrega ou balcão lançados pela loja).
+     "Pago no app" só no "Já foi pago" do Lançar pedido. */
+  const canalDoPedido = !equipe ? 'online' : modo === 'entrega' ? 'entrega' : 'balcao';
+  const formasDoCanal = (await formasPag.doCanal(canalDoPedido, { antecipado: !!(peloPainel && corpo.pagoAntes) })).map((f) => f.codigo);
   if (modo === 'entrega') {
     const tel = soDigitos(corpo.telefone);
     if (tel.length < 10) falhar(400, 'Informe o celular com DDD.');
-    const formas = formasValidas(cardapio.formasPagamento.filter((f) => f.ativa !== false).map((f) => f.id));
+    const formas = formasValidas(formasDoCanal);
     if (!formas.includes(corpo.pag)) falhar(400, 'Escolha a forma de pagamento.');
     const troco = corpo.pag === 'dinheiro' && corpo.troco ? numero(corpo.troco) : null;
     if (troco !== null && !(troco >= total)) falhar(400, 'O troco precisa ser para um valor maior que o total.');
@@ -647,7 +668,7 @@ async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente 
   } else if (retirada) {
     const tel = soDigitos(corpo.telefone);
     if (tel.length < 10) falhar(400, 'Informe o celular com DDD.');
-    const formas = formasValidas(cardapio.formasPagamento.filter((f) => f.ativa !== false).map((f) => f.id));
+    const formas = formasValidas(formasDoCanal);
     if (!formas.includes(corpo.pag)) falhar(400, 'Escolha a forma de pagamento.');
     const troco = corpo.pag === 'dinheiro' && corpo.troco ? numero(corpo.troco) : null;
     if (troco !== null && !(troco >= total)) falhar(400, 'O troco precisa ser para um valor maior que o total.');
@@ -676,7 +697,7 @@ async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente 
        entregue já protege. Mudou: 409 "A conta mudou". */
     ajusteAntes = conferirAjuste(total, antes.ajuste, por, perfil); // outro valor: só o administrador (lote 2)
     conferirTotal(antes.esperado, total, { ajuste: antes.ajuste, exigir: antes.forma !== 'dinheiro' });
-    pagamentoAntes = conferirPagamento({ forma: antes.forma, valor: ajusteAntes ? ajusteAntes.cobrado : total, recebido: antes.recebido, caixa: antes.caixa });
+    pagamentoAntes = await conferirPagamento({ forma: antes.forma, valor: ajusteAntes ? ajusteAntes.cobrado : total, recebido: antes.recebido, caixa: antes.caixa }, { canal: modo === 'entrega' ? 'entrega' : 'balcao', antecipado: true });
     Object.assign(dados, camposPago(pagamentoAntes, ajusteAntes, por));
   }
   const inserir = (c) => c.query(
@@ -805,7 +826,7 @@ async function pagarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, esper
       conferirRecebendo(atual, usuario || { nome: por }, `O pedido #${atual.num} está sendo recebido`);
       conferirEsperado(esperado, aCobrar(atual));
       ajusteValor = conferirAjuste(atual.total, ajuste, por, perfil) || ajusteDoPedido(atual);
-      pagamento = conferirPagamento({ forma, valor: ajusteValor ? ajusteValor.cobrado : atual.total, recebido, caixa: noCaixa });
+      pagamento = await conferirPagamento({ forma, valor: ajusteValor ? ajusteValor.cobrado : atual.total, recebido, caixa: noCaixa }, { canal: atual.modo === 'entrega' ? 'entrega' : 'balcao', antecipado: true, c });
       /* Revisão: o total mostrado é obrigatório com desconto e no Pix e no cartão (o valor da maquininha foi o da tela) */
       conferirTotal(esperado, aCobrar(atual), { ajuste, exigir: pagamento.forma !== 'dinheiro' });
       return { ...camposPago(pagamento, ajusteValor, por), recebendo: undefined };
@@ -862,11 +883,11 @@ async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, de,
         const cobrar = ajusteValor ? ajusteValor.cobrado : atual.total;
         /* Várias formas (Etapa 3): as partes somam o valor a cobrar, em centavos; os campos do pedido vêm depois de lançar */
         if (variasFormas) {
-          conferidas = conferirPartes(partes, cobrar);
+          conferidas = await conferirPartes(partes, cobrar, { c });
           conferirTotal(esperado, aCobrar(atual), { ajuste, exigir: true }); // revisão: o total mostrado é obrigatório
           return { status: 'concluido', entregueEm: Date.now(), retiradoPor: por, ...(ajusteValor ? { ajusteValor } : {}), recebendo: undefined };
         }
-        pagamento = atual.pag === 'convenio' ? { forma: 'convenio', valor: atual.total } : conferirPagamento({ forma, valor: cobrar, recebido, caixa: noCaixa });
+        pagamento = atual.pag === 'convenio' ? { forma: 'convenio', valor: atual.total } : await conferirPagamento({ forma, valor: cobrar, recebido, caixa: noCaixa }, { canal: 'balcao', c });
         /* Revisão: o total mostrado é obrigatório com desconto e no Pix e no cartão (convênio não cobra na hora) */
         if (atual.pag !== 'convenio') conferirTotal(esperado, aCobrar(atual), { ajuste, exigir: pagamento.forma !== 'dinheiro' });
         return { status: 'concluido', entregueEm: Date.now(), pagoCom: pagamento.forma, recebido: pagamento.recebido ?? null, trocoDado: pagamento.troco ?? null, retiradoPor: por, ...(ajusteValor ? { ajusteValor } : {}), recebendo: undefined };
@@ -936,7 +957,7 @@ async function editarPedido(num, corpo = {}, por = '') {
         /* Convênio: o pedido já conta no "em aberto"; confere só a diferença com o limite */
         if (total > atual.total) await conferirConvenio(c, atual.telefone, arred(total - atual.total), null);
       } else if (atual.pag) {
-        const formas = cardapio.formasPagamento.filter((f) => f.ativa !== false).map((f) => f.id);
+        const formas = (await formasPag.doCanal(atual.modo === 'entrega' ? 'entrega' : 'balcao', { c })).map((f) => f.codigo); // Etapa 5 · lote 2: do cadastro
         const pag = corpo.pag === undefined ? atual.pag : corpo.pag;
         if (!formas.includes(pag) && pag !== atual.pag) falhar(400, 'Escolha a forma de pagamento.');
         const troco = pag === 'dinheiro' ? (corpo.troco === undefined ? atual.troco : (corpo.troco ? numero(corpo.troco) : null)) : null;
@@ -1021,7 +1042,7 @@ const podeUsarCaixa = (u, k) => !u || u.perfil === 'admin' || (u.perfil === 'ate
  * vem marcado o primeiro que tem.
  */
 async function caixasParaDevolver(c, forma, por, usuario, valorCent) {
-  const g = mov.grupoForma(forma);
+  const g = await mov.grupoDe(c, forma); // Etapa 5 · lote 2: pelo cadastro
   const { rows } = await c.query(`SELECT k.*, s.id AS sessao_aberta FROM caixa_contas k LEFT JOIN caixa_sessoes s ON s.caixa = k.id AND s.aberta
     WHERE k.ativo AND k.papel IS DISTINCT FROM 'historico' AND (NOT k.controla_sessao OR s.id IS NOT NULL) ORDER BY k.ordem, k.nome`);
   const saldos = await mov.saldosPorForma(c, rows.map((k) => k.id));
@@ -1090,7 +1111,7 @@ async function devolverHoje(c, caixa, p, porque, por, { caixa: escolhido = null,
  * acao: o que a pessoa está fazendo, para as mensagens ('cancelar' o pedido ou 'desfazer' a venda).
  */
 async function saidaDeDevolucao(c, caixa, p, { forma, valor, escolhido, por, usuario, chave, descricao, detalhes, acao = 'cancelar' }) {
-  const g = mov.grupoForma(forma);
+  const g = await mov.grupoDe(c, forma); // Etapa 5 · lote 2: pelo cadastro
   const { rows: [ja] } = await c.query("SELECT id FROM caixa_movimentos WHERE chave = $1 AND status = 'ativo'", [chave]);
   if (ja) falhar(409, `A devolução do pedido #${p.num} já foi registrada no caixa.`);
   const ops = await caixasParaDevolver(c, forma, por, usuario, cent(valor));
@@ -1200,7 +1221,7 @@ async function concluirEntrega(num, { forma, recebido, ajuste, caixa: noCaixa },
       /* Desconto ou valor a mais autorizado na porta do cliente (item 20). Convênio não cobra na hora. */
       ajusteValor = atual.pag === 'convenio' ? null : (conferirAjuste(atual.total, ajuste, por, perfil) || ajusteDoPedido(atual)); // sem outro valor na hora, vale o desconto ou acréscimo do pedido
       const cobrar = ajusteValor ? ajusteValor.cobrado : atual.total;
-      pagamento = atual.pag === 'convenio' ? { forma: 'convenio', valor: atual.total } : conferirPagamento({ forma, valor: cobrar, recebido, caixa: noCaixa });
+      pagamento = atual.pag === 'convenio' ? { forma: 'convenio', valor: atual.total } : await conferirPagamento({ forma, valor: cobrar, recebido, caixa: noCaixa }, { canal: 'entrega', c });
       return {
         status: 'concluido', entregueEm: Date.now(), motoboy: atual.motoboy || por, pagoCom: pagamento.forma,
         recebido: pagamento.recebido ?? null, trocoDado: pagamento.troco ?? null, ...(atual.motoboy && atual.motoboy !== por ? { finalizadoPor: por } : {}),
@@ -1543,7 +1564,7 @@ async function fecharComanda(mesa, { pagamentos, pessoas = 1, ajuste, esperado }
     conferirEsperado(esperado, totalFinal);
     const conferidos = [];
     for (const p of pagamentos) {
-      if (p.forma !== 'convenio') { conferidos.push(conferirPagamento(p)); continue; }
+      if (p.forma !== 'convenio') { conferidos.push(await conferirPagamento(p, { canal: 'mesa', c })); continue; }
       const v = numero(p.valor);
       if (!(v > 0)) falhar(400, 'Informe o valor do convênio.');
       const conv = await conferirConvenio(c, p.telefone, v, null);
@@ -1776,16 +1797,17 @@ function resumoDasPartes(partes) {
  * Confere as partes do pagamento (várias formas) contra o valor a cobrar, em centavos.
  * Convênio: só como forma única (a conta vai para o cliente conveniado). Devolve as partes conferidas.
  */
-function conferirPartes(partes, cobrar, { aceitaConvenio = false } = {}) {
+async function conferirPartes(partes, cobrar, { aceitaConvenio = false, c = null } = {}) {
   if (!Array.isArray(partes) || !partes.length) falhar(400, 'Informe o pagamento.');
   if (partes.length > 10) falhar(400, 'Utilize no máximo 10 formas de pagamento na mesma conta.');
-  const formas = formasDaFrente();
+  const formas = await formasDaFrente({ c }); // Etapa 5 · lote 2: as do cadastro no canal balcão, e o convênio
   for (const x of partes) if (!formas.includes(x?.forma) || (x.forma === 'convenio' && !aceitaConvenio)) falhar(400, 'Forma de pagamento inválida.');
   if (partes.some((x) => x.forma === 'convenio')) {
     if (partes.length > 1) falhar(400, 'No convênio, a conta é paga com uma forma só.');
     return null; // quem chama confere o convênio (cliente, limite)
   }
-  const conferidas = partes.map((x) => conferirPagamento(x));
+  const conferidas = [];
+  for (const x of partes) conferidas.push(await conferirPagamento(x, { canal: 'frente', c }));
   const soma = conferidas.reduce((s, x) => s + cent(x.valor), 0);
   if (soma !== cent(cobrar)) falhar(400, `Os pagamentos somam ${reaisTexto(soma / 100)}, mas a conta é ${reaisTexto(cobrar)}.`);
   return conferidas;
@@ -1823,7 +1845,7 @@ async function venderNaFrente({ itens, telefone, cliente: nomeCliente, pagamento
   /* Revisão: desconto ou acréscimo só com o total dos itens que a tela mostrava (preço mudou: 409 "A conta mudou") */
   conferirTotal(esperado, total, { ajuste });
   const cobrar = ajusteValor ? ajusteValor.cobrado : total;
-  const conferidas = conferirPartes(partes, cobrar, { aceitaConvenio: true });
+  const conferidas = await conferirPartes(partes, cobrar, { aceitaConvenio: true });
   const convenio = !conferidas;
   if (convenio && ajusteValor) falhar(400, 'Venda no convênio não recebe desconto nem acréscimo na Frente de caixa.');
   const tel = soDigitos(telefone);
@@ -2418,7 +2440,7 @@ async function receberConvenio(telefone, { valor, forma, recebido, obs, desconto
     const { rows: [cli] } = await c.query('SELECT nome, convenio FROM clientes WHERE telefone = $1 FOR UPDATE', [tel]);
     if (!cli?.convenio) falhar(404, 'Esse cliente não tem convênio.');
     const { devido } = await movimentosConvenio(c, tel);
-    const pagamento = conferirPagamento({ forma, valor, recebido, caixa: noCaixa });
+    const pagamento = await conferirPagamento({ forma, valor, recebido, caixa: noCaixa }, { canal: 'balcao', c });
     if (pagamento.valor > devido + 0.005) falhar(400, `O cliente deve R$ ${devido.toFixed(2).replace('.', ',')}. Não é possível receber um valor maior.`);
     const falta = arred(devido - pagamento.valor);
     let dado = 0, motivo = null;
@@ -2448,7 +2470,7 @@ async function textoComprovanteConvenio(c, tel, id) {
   const { compras, pagos } = await movimentosConvenio(c, tel);
   const pagamento = pagos.find((p) => p.id === Number(id));
   if (!pagamento) falhar(404, 'Pagamento não encontrado.');
-  const { texto: comprovante } = montarComprovante({ loja: loja.obter().config.marca.nome, nome: cli.nome, empresa: cli.convenio.empresa, compras, pagos, pagamento });
+  const { texto: comprovante } = montarComprovante({ loja: loja.obter().config.marca.nome, nome: cli.nome, empresa: cli.convenio.empresa, compras, pagos, pagamento: { ...pagamento, nomeForma: (await formasPag.porCodigo(pagamento.forma))?.nome } });
   return { nome: cli.nome, comprovante };
 }
 

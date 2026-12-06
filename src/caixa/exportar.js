@@ -7,9 +7,10 @@
 const db = require('../db');
 const { FUSO } = require('./dinheiro');
 const mov = require('./movimentos');
+const formasCad = require('../formas'); // Etapa 5 · lote 2: o nome de cada forma vem do cadastro
 
 const LIMITE = 20000;
-const FORMAS = { dinheiro: 'Dinheiro', pix: 'Pix', debito: 'Débito', credito: 'Crédito', vale: 'Vale', app: 'App' };
+const FORMAS_ANTES = { dinheiro: 'Dinheiro', pix: 'Pix', debito: 'Débito', credito: 'Crédito', vale: 'Vale', app: 'App' };
 const ORIGENS = { manual: 'Lançamento', venda: 'Venda', repasse: 'Repasse', ajuste_abertura: 'Ajuste na abertura', ajuste_fechamento: 'Ajuste no fechamento', saldo_inicial: 'Saldo inicial', estorno: 'Estorno', ajuste_diferenca: 'Ajuste da diferença' };
 const PERIODOS = { hoje: 'Hoje', ontem: 'Ontem', '7dias': '7 dias', mes: 'Mês atual', mes_anterior: 'Mês anterior', personalizado: 'Datas escolhidas' };
 
@@ -27,6 +28,7 @@ const reais = (c) => `R$ ${numero(c)}`;
 /** Lê o extrato e os nomes (caixas, categorias) para escrever o arquivo */
 async function montar(q, usuario) {
   const e = await mov.listar(q, usuario, { limite: LIMITE });
+  const FORMAS = { ...FORMAS_ANTES, ...(await formasCad.nomes()) };
   const { rows: contas } = await db.query('SELECT id, nome FROM caixa_contas');
   const { rows: cats } = await db.query('SELECT id, nome, grupo FROM caixa_categorias');
   const nomeCaixa = Object.fromEntries(contas.map((k) => [k.id, k.nome]));

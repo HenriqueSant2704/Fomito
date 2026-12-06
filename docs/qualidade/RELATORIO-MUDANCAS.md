@@ -2420,3 +2420,89 @@ Conflitos resolvidos mantendo as duas intenções:
 **Publicação neutra:** a `qualidade` passou a exigir o total mostrado (`esperado`) no Pix e no cartão. O roteiro do teste (`test/etapa5-publicacao-neutra.test.js`) passou a mandar o `esperado` em cada cobrança, como as telas novas. A referência **não foi regravada**: o resultado continua idêntico ao gravado com o código de antes da Etapa 5.
 
 **Risco 9 da revisão (gravação do JSON inteiro):** a `qualidade` já trouxe a versão opcional no `gravar` (usada pela ordem dos produtos). O `PUT /loja/entrega` e o espelho das formas ainda gravam sem conferir a versão.
+
+## Etapa 5 · lote 2: servidor pelo cadastro das formas (local, branch `etapa5`; 408/408 em 06/12)
+
+Base: `ETAPA5-PLANO-TECNICO.md` (itens 2 a 4) e as notas dos lotes 1 e 5b. **Sem configurar nada, nada muda**: a publicação neutra passa com a referência gravada antes da Etapa 5. O que muda só aparece quando o cadastro tiver formas novas, canais restritos, um caixa padrão ou o vale ligado. Isso é o lote 7 (telas); até lá, só direto no banco.
+
+### O que mudou, por arquivo
+**`src/formas.js`**
+- `:112-170` (novos):
+  - `recebivel`: a forma pode entrar no caixa;
+  - `conferirForma(codigo, { canal, antecipado, c })`;
+  - `recebiveisDoCanal`, `nomes` e `formasDosCaixas`.
+- **Regra do "recebível":** o convênio fica de fora (tratado à parte). As 4 formas de antes são aceitas **mesmo desligadas**, como sempre foram (o garçom e o motoboy mostram até as desligadas). Vale, app e as formas criadas no cadastro só entram ligadas. Rever no lote 8 (telas de pagamento por canal).
+- **Canal fora da forma:** 400 "{nome} não é aceito {no balcão | na entrega | na mesa | no cardápio online}. Escolha outra forma de pagamento." "Pago no app" só no pagamento antecipado.
+
+**`src/regras.js`**
+- `:115` `conferirPagamento` passa a ser assíncrona e confere a forma pelo cadastro, com `{ canal, antecipado, c }`.
+- `:160` `formasDaFrente()`: as do cadastro no canal balcão, mais o convênio.
+
+**`src/servicos.js`** (cada recebimento com o seu canal)
+- `:19`: `formasPag` (o cadastro).
+- Balcão:
+  - venda rápida (`:236`);
+  - retirada e balcão (`:886-890`);
+  - convênio recebido no painel (`:2443`);
+  - Frente de caixa e várias formas (`conferirPartes`, `:1800-1810`, canal `frente` = balcão).
+- Entrega: o motoboy (`:1224`).
+- Mesa: `fecharComanda` (`:1567`).
+- Correção (`:350` e `:368`): o canal do tipo da venda (`CANAL_DO_TIPO`), antecipado se a venda era antecipada.
+- `criarPedido` (`:651-652`): as formas ligadas do canal no cadastro.
+  - Canais: cliente = `online`; Lançar pedido = `entrega` ou `balcao`.
+  - "Já foi pago": `antecipado` (`:686`). Botão "Pagamento": antecipado, pelo modo do pedido (`:815`).
+- `editarPedido` (`:960`): a lista do canal do pedido.
+- Devolução de outro dia (`caixasParaDevolver` e `saidaDeDevolucao`): o grupo pelo cadastro (`mov.grupoDe`).
+- Resumo do dia (`porTipoDoDia`, `:337`): `porTipo` (crédito soma "Crédito Cielo" e "Crédito Stone"), **só quando o dia teve forma além das 4 de antes**. `porForma` continua por código.
+- Comprovante do convênio (`:2473`): forma nova sai pelo nome do cadastro (`comprovante-convenio.js:71`).
+
+**`src/caixa/movimentos.js`**
+- `:38-46`: `SQL_GRUPO` pelo cadastro, com a regra de antes para código fora dele e para o convênio. `SQL_TIPO` e `grupoDe(c, forma)` são novos.
+- O saldo de cada forma (saída que não pode deixar a forma negativa) usa `grupoDe`.
+- Lançamento manual (`:171`) e filtro do extrato (`:322`): qualquer forma do cadastro, menos o convênio.
+
+**`src/caixa/sessoes.js:123-142`** (`totais`) e **`src/caixa/revisao.js:30-36`** (`RESUMO`)
+- Crédito, débito e Pix somam por **tipo**.
+- Os vales ficam à parte, **só como informação** (`vales`), fora do esperado e só quando houver.
+
+**`src/caixa/ponte.js`**
+- `:140`: forma que não entra em caixa, pelo cadastro.
+- `:212` `caixasParaReceber`: cada caixa vem com `formas` (as que entram nele) e `padraoDas` (as de que ele é o padrão). Entram também os caixas que só recebem formas novas.
+- `:233` `destinoDoPagamento`:
+  - o caixa escolhido precisa estar na lista da forma;
+  - sem escolha, vem o padrão da forma (aberto), depois o da pessoa, um sem dono e o primeiro;
+  - na correção, o primeiro caixa ativo da lista;
+  - as mensagens continuam com o nome do grupo (dinheiro, cartão, Pix) e, para formas novas, com o nome da forma.
+- `:295` `outrosDoCaixa`: o cartão e o Pix que vão para a conta no fechamento incluem as formas novas de grupo cartão e Pix (não os vales), em ordem fixa. A descrição usa o nome curto de antes nas 3 antigas e o nome do cadastro nas novas (`:327`).
+
+**`public/compartilhado/js/caixas-receber.js:29-39`**
+- Com `formas`/`padraoDas` na lista (que o servidor manda, inclusive para as telas em `estado.caixa.receber`), vale a lista de cada forma e o padrão da forma vem primeiro.
+- Lista sem esses campos (devolução, tela antiga): a regra de antes, pelo `recebe`.
+- O botão "Entra no caixa" das telas continua só para dinheiro, cartão e Pix. Formas novas nas telas: lote 8.
+
+**Relatórios e exportações:** o nome vem do cadastro.
+- Arquivos: `relatorios.js:264-272` ("Entradas por forma", na ordem de antes e as novas depois), `relatorios-exportar.js:114` (descontos) e `exportar.js:31` (extrato em CSV e PDF).
+- **Muda o texto:** "Vale" vira "Vale-refeição", "App de delivery" vira "Pago no app", e no extrato exportado "Débito"/"Crédito" viram os nomes do cadastro ("Cartão de débito"/"Cartão de crédito", ou como o dono deixou).
+
+**Frente de caixa:** o servidor confere o canal balcão. O caixa padrão da forma chega à tela pela lista `estado.caixa.receber` (a regra compartilhada). A lista de botões da tela (`frente.js`, `FR_FORMAS`) ainda é fixa: lote 8.
+
+### Testes
+- `test/etapa5-lote2.test.js` (novo, 8 partes), com "Crédito Stone" (só balcão, nas duas maquininhas, padrão a maquininha) e "Débito do salão" (só mesa) criados direto no banco:
+  - canal (400 com a mensagem);
+  - forma desligada: nova recusada, antiga aceita;
+  - "Pago no app" só antecipado;
+  - lista e padrão da forma antes do caixa da pessoa, e a regra antiga sem os campos;
+  - venda no balcão no padrão, no escolhido e recusada fora da lista;
+  - saldo por grupo, totais por tipo e vales à parte;
+  - `outrosDoCaixa`;
+  - mesa e Frente de caixa pelo canal;
+  - criar pedido pelo canal;
+  - relatório com os nomes e lançamento manual.
+- `test/etapa5-publicacao-neutra.test.js`: continua idêntica à referência.
+- Suíte completa: **408 de 408**.
+
+### Para os lotes seguintes
+- **Lote 3** (taxa da forma): `conferirPagamento` já devolve a forma conferida pelo cadastro. A fotografia da taxa entra em `ponte.espelhar`.
+- **Lote 7** (telas de Configurações): ao editar as formas, chamar `formas.invalidar()` e regravar o espelho. O acerto pelo `recebe` no início (lote 5b) precisa sair ou inverter.
+- **Lote 8** (telas por canal): a lista de formas de cada tela (Frente `FR_FORMAS`, garçom, motoboy, Lançar pedido) pelo cadastro e pelo canal, o botão "Entra no caixa" para formas novas e rever a regra "antigas aceitas mesmo desligadas".
+- **Conflitos com a Etapa 4:** `servicos.js` mudou nas chamadas de `conferirPagamento` (agora com `await` e o canal) e em `conferirPartes` (assíncrona). `conferirAjuste` não foi tocada.

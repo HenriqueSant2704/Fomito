@@ -68,7 +68,7 @@ function montarComprovante({ loja, nome, empresa, compras, pagos, pagamento: pag
     '',
     '*Pagamento*',
     `Valor pago: ${moeda(pag.valor)}`,
-    `Forma: ${FORMAS[pag.forma] || pag.forma}`,
+    `Forma: ${FORMAS[pag.forma] || pag.nomeForma || pag.forma}`, // nomeForma: forma nova do cadastro (Etapa 5 · lote 2)
     ...(pag.forma === 'dinheiro' && pag.recebido > 0 ? [`Valor entregue: ${moeda(pag.recebido)}`, `Troco: ${moeda(pag.troco || 0)}`] : []),
     ...(pag.desconto > 0 ? [`Desconto: ${moeda(pag.desconto)}${pag.motivoDesconto ? ` (${pag.motivoDesconto})` : ''}`] : []),
     ...(pag.por ? [`Recebido por: ${pag.por}`] : []),

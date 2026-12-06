@@ -120,12 +120,13 @@ async function totais(c, sessao) {
   const { rows: [t] } = await c.query(`
     SELECT COALESCE(sum(valor) FILTER (WHERE direcao = 'entrada' AND origem <> 'ajuste_abertura' AND ${mov.SQL_DINHEIRO}), 0) AS entrou,
            COALESCE(sum(valor) FILTER (WHERE direcao = 'saida' AND origem <> 'ajuste_abertura' AND ${mov.SQL_DINHEIRO}), 0) AS saiu,
-           COALESCE(sum(valor) FILTER (WHERE direcao = 'entrada' AND origem = 'venda' AND forma = 'credito'), 0) AS credito,
-           COALESCE(sum(valor) FILTER (WHERE direcao = 'entrada' AND origem = 'venda' AND forma = 'debito'), 0) AS debito,
-           COALESCE(sum(valor) FILTER (WHERE direcao = 'entrada' AND origem = 'venda' AND forma = 'pix'), 0) AS pix,
-           COALESCE(sum(valor) FILTER (WHERE direcao = 'saida' AND origem = 'estorno' AND forma = 'credito'), 0) AS dev_credito,
-           COALESCE(sum(valor) FILTER (WHERE direcao = 'saida' AND origem = 'estorno' AND forma = 'debito'), 0) AS dev_debito,
-           COALESCE(sum(valor) FILTER (WHERE direcao = 'saida' AND origem = 'estorno' AND forma = 'pix'), 0) AS dev_pix,
+           COALESCE(sum(valor) FILTER (WHERE direcao = 'entrada' AND origem = 'venda' AND ${mov.SQL_TIPO} = 'credito'), 0) AS credito,
+           COALESCE(sum(valor) FILTER (WHERE direcao = 'entrada' AND origem = 'venda' AND ${mov.SQL_TIPO} = 'debito'), 0) AS debito,
+           COALESCE(sum(valor) FILTER (WHERE direcao = 'entrada' AND origem = 'venda' AND ${mov.SQL_TIPO} = 'pix'), 0) AS pix,
+           COALESCE(sum(valor) FILTER (WHERE direcao = 'saida' AND origem = 'estorno' AND ${mov.SQL_TIPO} = 'credito'), 0) AS dev_credito,
+           COALESCE(sum(valor) FILTER (WHERE direcao = 'saida' AND origem = 'estorno' AND ${mov.SQL_TIPO} = 'debito'), 0) AS dev_debito,
+           COALESCE(sum(valor) FILTER (WHERE direcao = 'saida' AND origem = 'estorno' AND ${mov.SQL_TIPO} = 'pix'), 0) AS dev_pix,
+           COALESCE(sum(CASE WHEN direcao = 'entrada' THEN valor ELSE -valor END) FILTER (WHERE origem IN ('venda', 'estorno') AND ${mov.SQL_TIPO} IN ('vale_refeicao', 'vale_alimentacao')), 0) AS vales,
            count(*) FILTER (WHERE origem NOT IN ('ajuste_abertura', 'ajuste_fechamento')) AS qtd,
            count(DISTINCT COALESCE(detalhes->>'ref', id::text)) FILTER (WHERE origem = 'venda') AS vendas
     FROM caixa_movimentos m WHERE sessao = $1 AND status = 'ativo'`, [sessao]);
@@ -137,6 +138,8 @@ async function totais(c, sessao) {
     entrou: Number(t.entrou), saiu: Number(t.saiu), qtd: Number(t.qtd), vendas: Number(t.vendas),
     credito: Number(t.credito) - dev.credito, debito: Number(t.debito) - dev.debito, pix: Number(t.pix) - dev.pix,
     ...(dev.credito || dev.debito || dev.pix ? { devolucoes: dev } : {}),
+    /* Etapa 5 · lote 2: por TIPO (todas as formas de crédito etc.); os vales só como informação, fora do esperado */
+    ...(Number(t.vales) ? { vales: Number(t.vales) } : {}),
   };
 }
 

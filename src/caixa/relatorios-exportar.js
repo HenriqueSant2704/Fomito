@@ -5,6 +5,7 @@
 // vira CSV ou PDF. Assim o arquivo mostra exatamente o que a tela mostra.
 const db = require('../db');
 const rel = require('./relatorios');
+const formasCad = require('../formas'); // Etapa 5 · lote 2: o nome de cada forma vem do cadastro
 const { celula, numero, esc, horaBR, dataBR, PERIODOS } = require('./exportar');
 
 const NOMES = {
@@ -92,9 +93,9 @@ const QUADROS = {
     linhas.push({ k: 'total', c: ['Total de entradas', String(total([...r.formas, ...r.semForma].map((x) => x.qtd))), R(r.total), r.total ? '100%' : ''] });
     return { tabelas: [{ colunas: ['Forma', 'Lançamentos', 'Valor', 'Parte'], linhas }], soma: [['Total de entradas', r.total, 'total']] };
   },
-  descontos(r) {
+  descontos(r, nomesFormas = FORMAS) {
     const t = r.totais;
-    const linhas = r.lista.map((x) => ({ k: '', c: [dataBR(x.data), x.caixaNome, x.descricao, FORMAS[x.forma] || '', x.usuario || '', R(x.total), R(x.cobrado), R(x.diferenca), x.motivo] }));
+    const linhas = r.lista.map((x) => ({ k: '', c: [dataBR(x.data), x.caixaNome, x.descricao, nomesFormas[x.forma] || '', x.usuario || '', R(x.total), R(x.cobrado), R(x.diferenca), x.motivo] }));
     return {
       tabelas: [{ colunas: ['Dia', 'Caixa', 'Venda', 'Forma', 'Quem cobrou', 'Valor do pedido', 'Cobrado', 'Diferença', 'Motivo'], linhas }],
       soma: [[`Descontos (${t.qtdDescontos})`, t.descontos, ''], [`Valores a mais (${t.qtdAMais})`, t.aMais, '']],
@@ -110,7 +111,7 @@ function somaPadrao(ini, ent, sai, rep, fim) {
 
 async function montar(tipo, q, usuario) {
   const r = await rel.gerar(tipo, q, usuario);
-  const q2 = QUADROS[tipo](r);
+  const q2 = QUADROS[tipo](r, { ...FORMAS, ...(await formasCad.nomes()) });
   const { rows: contas } = await db.query('SELECT id, nome FROM caixa_contas');
   const nome = Object.fromEntries(contas.map((k) => [k.id, k.nome]));
   const p = r.periodo;

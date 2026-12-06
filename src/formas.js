@@ -12,7 +12,7 @@
 // (sincronizarCaixa / tirarCaixa). Os pagamentos, os totais e as telas ainda não leem daqui: isso é o lote 2.
 const { isDeepStrictEqual } = require('util');
 const db = require('./db');
-const { texto } = require('./util');
+const { texto, falhar } = require('./util');
 const CARDAPIO_PADRAO = require('./padrao/cardapio.json');
 
 const TIPOS = {
@@ -105,6 +105,62 @@ async function doCanal(canal, { antecipado = false, c = null } = {}) {
   const k = CANAL[canal];
   if (!k) throw new Error(`Canal de pagamento desconhecido: ${canal}`);
   return (await lista({ ativas: true, c })).filter((f) => f.canais.includes(k) && (f.tipo !== 'app' || antecipado));
+}
+
+/* ---------- Lote 2: o servidor pelo cadastro ---------- */
+
+const NOME_CANAL = { online: 'no cardápio online', balcao: 'no balcão', entrega: 'na entrega', mesa: 'na mesa' };
+/**
+ * A forma pode ser RECEBIDA (entrar no caixa)? O convênio não (vai para a conta do cliente; quem chama trata à parte).
+ * As 4 formas antigas (dinheiro, Pix, crédito e débito) são aceitas mesmo desligadas, como antes da Etapa 5: o garçom
+ * e o motoboy mostram até as desligadas, e desligar no cardápio nunca impediu de receber. As outras (vale, app e as
+ * criadas no cadastro) só ligadas. Revisar no lote 8 (telas de pagamento por canal).
+ */
+const recebivel = (f) => !!f && f.tipo !== 'convenio' && (f.ativa || !!ANTIGAS[f.codigo]);
+
+/**
+ * Confere a forma de um recebimento e devolve a forma do cadastro.
+ * canal (opcional): online/cardapio, entrega/motoboy, balcao/retirada/frente, mesa/garcom/conta → 400 se a forma
+ * não é aceita nesse canal. "Pago no app" (tipo app) só no pagamento antecipado (antecipado: true).
+ */
+async function conferirForma(codigo, { canal = null, antecipado = false, c = null } = {}) {
+  const f = await porCodigo(codigo, { c });
+  if (!recebivel(f)) falhar(400, 'Forma de pagamento inválida.');
+  if (canal) {
+    const k = CANAL[canal];
+    if (!k) throw new Error(`Canal de pagamento desconhecido: ${canal}`);
+    if (!f.canais.includes(k) || (f.tipo === 'app' && !antecipado)) falhar(400, `${f.nome} não é aceito ${NOME_CANAL[k]}. Escolha outra forma de pagamento.`);
+  }
+  return f;
+}
+
+/** Os códigos que podem ser recebidos num canal (ligadas ou antigas, como conferirForma), na ordem da tela */
+async function recebiveisDoCanal(canal, { antecipado = false, c = null } = {}) {
+  const k = CANAL[canal];
+  if (!k) throw new Error(`Canal de pagamento desconhecido: ${canal}`);
+  return (await lista({ c })).filter((f) => recebivel(f) && f.canais.includes(k) && (f.tipo !== 'app' || antecipado)).map((f) => f.codigo);
+}
+
+/** { codigo: nome } de todas as formas (relatórios e exportações); código desconhecido fica de fora */
+async function nomes({ c = null } = {}) {
+  return Object.fromEntries((await lista({ c })).map((f) => [f.codigo, f.nome]));
+}
+
+/**
+ * Para a lista dos caixas que podem receber (ponte.caixasParaReceber e as telas): em cada caixa, os códigos das
+ * formas que entram nele (formas) e as de que ele é o padrão (padraoDas). compartilhado/js/caixas-receber.js usa.
+ */
+async function formasDosCaixas({ c = null } = {}) {
+  const r = new Map();
+  for (const f of await lista({ c })) {
+    if (!recebivel(f)) continue;
+    for (const id of f.caixas) {
+      if (!r.has(id)) r.set(id, { formas: [], padraoDas: [] });
+      r.get(id).formas.push(f.codigo);
+      if (f.caixaPadrao === id) r.get(id).padraoDas.push(f.codigo);
+    }
+  }
+  return r;
 }
 
 /** A forma pode entrar nesse caixa? */
@@ -335,6 +391,7 @@ async function preparar() {
 module.exports = {
   TIPOS, CANAIS, GRUPOS_DO_CAIXA, grupoDoTipo,
   lista, porCodigo, tipo, grupo, doCanal, aceitaCaixa, opcoesDe, padraoDe, invalidar,
+  ANTIGAS, recebivel, conferirForma, recebiveisDoCanal, nomes, formasDosCaixas,
   espelho, espelharCardapio, recalcularRecebe, sincronizarCaixa, tirarCaixa,
   cargaB1, acertarPeloRecebe, preparar,
 };

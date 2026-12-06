@@ -15,6 +15,7 @@
 //   • Com só alguns caixas e repasses escondidos, o que entrou ou saiu por repasse aparece numa linha
 //     própria ("Repasses entre caixas") para a conta continuar fechando.
 const db = require('../db');
+const formasCad = require('../formas'); // Etapa 5 · lote 2: o nome de cada forma vem do cadastro
 const { falhar } = require('../util');
 const { dia, diaValido, somarDias, periodo } = require('./dinheiro');
 const { TIPOS } = require('./contas');
@@ -259,13 +260,16 @@ async function formas(q, usuario) {
       ${f.ignorarRepasses ? "AND m.origem <> 'repasse'" : ''}
     GROUP BY 1, 2`, [f.caixas, f.periodo.de, f.periodo.ate]);
   const total = rows.reduce((s, x) => s + Number(x.valor), 0);
-  const formasLista = Object.keys(FORMAS).map((id) => {
+  /* Etapa 5 · lote 2: o nome do cadastro (ex.: "Vale-refeição", "Crédito Stone"); a ordem de antes e as formas novas depois */
+  const doCadastro = await formasCad.nomes();
+  const NOMES = { ...FORMAS, ...doCadastro };
+  const formasLista = [...Object.keys(FORMAS), ...Object.keys(doCadastro).filter((id) => !FORMAS[id])].map((id) => {
     const r = rows.filter((x) => x.forma === id && COM_FORMA.includes(x.origem));
-    return { forma: id, nome: FORMAS[id], valor: r.reduce((s, x) => s + Number(x.valor), 0), qtd: r.reduce((s, x) => s + Number(x.qtd), 0) };
+    return { forma: id, nome: NOMES[id], valor: r.reduce((s, x) => s + Number(x.valor), 0), qtd: r.reduce((s, x) => s + Number(x.qtd), 0) };
   }).filter((x) => x.valor);
   /* O que entrou sem forma (ajustes, saldo inicial, repasses): aparece à parte, por origem, para o total bater */
   const semForma = Object.keys(ORIGENS).map((o) => {
-    const r = rows.filter((x) => x.origem === o && !(FORMAS[x.forma] && COM_FORMA.includes(x.origem)));
+    const r = rows.filter((x) => x.origem === o && !(NOMES[x.forma] && COM_FORMA.includes(x.origem)));
     return { origem: o, nome: ORIGENS[o], valor: r.reduce((s, x) => s + Number(x.valor), 0), qtd: r.reduce((s, x) => s + Number(x.qtd), 0) };
   }).filter((x) => x.valor);
   const pct = (v) => (total ? Math.round((v / total) * 1000) / 10 : 0);

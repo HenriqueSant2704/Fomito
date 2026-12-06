@@ -1,6 +1,7 @@
 // Regras de negócio que precisam valer no servidor (o navegador não decide preço nem caixa).
 const { falhar, arred, numero, texto } = require('./util');
 const { tiradosDaObs } = require('../public/compartilhado/js/tirar-da-obs.js');
+const formas = require('./formas'); // Etapa 5 · lote 2: as formas de pagamento vêm do cadastro
 
 /**
  * Adicionais que o cliente pode escolher num produto: os da categoria, menos os que o dono
@@ -100,15 +101,19 @@ const resumoCaixa = (caixa) => contasCaixa.resumo(caixa);
 const bolsasDe = (caixa, tipo = 'motoboy') => { const r = contasCaixa.resumo(caixa); return tipo === 'garcom' ? r.bolsasGarcons : r.bolsas; };
 const bolsasMotoboys = (caixa) => bolsasDe(caixa, 'motoboy');
 
+/* As 4 formas de antes da Etapa 5 (o cadastro manda desde o lote 2; ficam para quem ainda lê a lista) */
 const FORMAS = ['dinheiro', 'pix', 'credito', 'debito'];
 
 /**
  * Confere um pagamento: forma válida, valor positivo e, no dinheiro,
  * quanto o cliente deu (obrigatório) e o troco calculado aqui.
+ * Etapa 5 · lote 2: a forma vem do cadastro (formas.conferirForma). canal: onde está sendo recebido
+ * (online, entrega, balcao, mesa...); forma fora do canal = 400. antecipado: pagamento antes da entrega ou da
+ * retirada (só nele vale "Pago no app"). c: dentro de uma transação.
  */
 /* caixa: o caixa que quem recebeu escolheu (caixas do restaurante, 01/12). Sem ele, o servidor usa o padrão da pessoa. */
-function conferirPagamento({ forma, valor, recebido, caixa }) {
-  if (!FORMAS.includes(forma)) falhar(400, 'Forma de pagamento inválida.');
+async function conferirPagamento({ forma, valor, recebido, caixa }, { canal = null, antecipado = false, c = null } = {}) {
+  await formas.conferirForma(forma, { canal, antecipado, c });
   const v = numero(valor);
   if (!(v > 0)) falhar(400, 'Informe o valor do pagamento.');
   const k = Number(caixa);
@@ -149,9 +154,10 @@ function conferirAjuste(total, ajuste, por, perfil) {
 const ajusteDoMovimento = (a) => (a ? { ajuste: { total: a.total, diferenca: a.diferenca, motivo: a.motivo, ...(a.doPedido ? { autorizadoPor: a.por } : {}) } } : {});
 
 /* ---------- Frente de caixa (Etapa 3): ganchos da Etapa 5 ----------
-   formasDaFrente: as formas que a Frente de caixa aceita (na Etapa 5 virão de Configurações › Caixa › Formas de pagamento).
+   formasDaFrente: as formas que a Frente de caixa aceita. Etapa 5 · lote 2: as do cadastro no canal balcão
+   (formas.recebiveisDoCanal) e o convênio (só como forma única, conferido à parte).
    servicoDaMesa: a taxa de serviço da mesa (Etapa 5, configurável); hoje não existe (0). */
-const formasDaFrente = () => [...FORMAS, 'convenio'];
+const formasDaFrente = async ({ c = null } = {}) => [...(await formas.recebiveisDoCanal('frente', { c })), 'convenio'];
 const servicoDaMesa = (_comanda) => 0;
 
 module.exports = { adicionaisDo, opcoesEscolha, soNaLoja, vaiParaCozinha, bolsasMotoboys, bolsasDe, montarItem, montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, podeAjustar, formasDaFrente, servicoDaMesa, SO_ADMIN_AJUSTA, MAX_A_MAIS, FORMAS, VENDAS };

@@ -26,12 +26,17 @@
   const mesmoNome = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
   const ehDe = (k, pessoa) => !!pessoa && (k.usuarios || []).some((u) => mesmoNome(u, pessoa));
 
-  /** Os caixas (da lista dos que podem receber agora) que aceitam a forma, o da pessoa primeiro */
+  /* Etapa 5 · lote 2: a lista do servidor traz, em cada caixa, as formas do cadastro que entram nele (formas) e as de
+     que ele é o caixa padrão (padraoDas). Com elas, vale a lista de cada forma e o padrão vem primeiro (se estiver aberto).
+     Lista sem esses campos (tela antiga, devolução): a regra de antes, pelo que o caixa recebe (dinheiro, cartão, Pix). */
+  const aceitaForma = (k, forma, g) => (Array.isArray(k.formas) ? k.formas.includes(forma) : !!g && (k.recebe || []).includes(g));
+
+  /** Os caixas (da lista dos que podem receber agora) que aceitam a forma: o padrão da forma, depois o da pessoa */
   function opcoes(lista, forma, pessoa) {
     const g = grupo(forma);
-    if (!g) return [];
-    const aceita = (lista || []).filter((k) => (k.recebe || []).includes(g));
-    const peso = (k) => (ehDe(k, pessoa) ? 0 : !(k.usuarios || []).length ? 1 : 2);
+    if (!g && !(lista || []).some((k) => Array.isArray(k.formas) && k.formas.includes(forma))) return [];
+    const aceita = (lista || []).filter((k) => aceitaForma(k, forma, g));
+    const peso = (k) => ((k.padraoDas || []).includes(forma) ? -1 : ehDe(k, pessoa) ? 0 : !(k.usuarios || []).length ? 1 : 2);
     return aceita.map((k, i) => [k, i]).sort((a, b) => peso(a[0]) - peso(b[0]) || a[1] - b[1]).map(([k]) => k);
   }
 
@@ -93,7 +98,7 @@
       </section>`;
   }
 
-  const api = { grupo, NOMES, opcoes, padrao, ehDe, agora, acertar, html, problema, htmlMeus };
+  const api = { grupo, NOMES, aceitaForma, opcoes, padrao, ehDe, agora, acertar, html, problema, htmlMeus };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else { raiz.Fomito = raiz.Fomito || {}; raiz.Fomito.caixasReceber = api; }
 })(typeof window !== "undefined" ? window : globalThis);

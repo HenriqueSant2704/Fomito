@@ -10,7 +10,9 @@ const { auditar, historico } = require('./auditoria');
 const travas = require('./travas');
 const anexos = () => require('./anexos'); // comprovantes (fase 4); carregado na hora para não dar volta nos require
 const sessoes = () => require('./sessoes'); // idem (sessoes.js usa este arquivo)
+const formasCad = require('../formas'); // Etapa 5 · lote 2: tipo e grupo de cada forma vêm do cadastro
 
+/* As formas de antes da Etapa 5 (todas existem no cadastro; ficam como reserva se o cadastro não tiver o código) */
 const FORMAS = ['dinheiro', 'pix', 'debito', 'credito', 'vale', 'app'];
 const ORIGENS = ['manual', 'venda', 'repasse', 'ajuste_abertura', 'ajuste_fechamento', 'saldo_inicial', 'estorno', 'ajuste_diferenca'];
 
@@ -31,7 +33,17 @@ const efeito = (m) => (m.direcao === 'entrada' ? 1 : -1) * Number(m.valor);
    conferem à parte. Movimento sem forma (repasse antigo, ajuste, saldo inicial) é dinheiro. */
 const GRUPOS = ['dinheiro', 'cartao', 'pix', 'outros'];
 const grupoForma = (f) => (f === 'pix' ? 'pix' : f === 'credito' || f === 'debito' ? 'cartao' : f === 'vale' || f === 'app' ? 'outros' : 'dinheiro');
-const SQL_GRUPO = "CASE WHEN m.forma = 'pix' THEN 'pix' WHEN m.forma IN ('credito', 'debito') THEN 'cartao' WHEN m.forma IN ('vale', 'app') THEN 'outros' ELSE 'dinheiro' END";
+/* Etapa 5 · lote 2: o grupo vem do cadastro (formas_pagamento.grupo, gerado pelo tipo). Ex.: "Crédito Stone" (f12, tipo
+   crédito) é cartão. Código fora do cadastro (ou o convênio): a regra de antes. */
+const SQL_GRUPO_ANTES = "CASE WHEN m.forma = 'pix' THEN 'pix' WHEN m.forma IN ('credito', 'debito') THEN 'cartao' WHEN m.forma IN ('vale', 'app') THEN 'outros' ELSE 'dinheiro' END";
+const SQL_GRUPO = `COALESCE((SELECT CASE WHEN fp.grupo IN ('dinheiro', 'cartao', 'pix', 'outros') THEN fp.grupo END FROM formas_pagamento fp WHERE fp.codigo = m.forma), ${SQL_GRUPO_ANTES})`;
+/* O tipo da forma do movimento (credito, debito, pix, vale_refeicao...): os totais da conferência somam por tipo */
+const SQL_TIPO = 'COALESCE((SELECT fp.tipo FROM formas_pagamento fp WHERE fp.codigo = m.forma), m.forma)';
+/** O grupo de uma forma pelo cadastro (c: na transação); fora do cadastro, a regra de antes */
+async function grupoDe(c, forma) {
+  const f = forma ? await formasCad.porCodigo(forma, { c }) : null;
+  return f && GRUPOS.includes(f.grupo) ? f.grupo : grupoForma(forma);
+}
 /** Formas de um grupo, para filtrar no banco (dinheiro inclui os movimentos sem forma) */
 const SQL_DINHEIRO = "(m.forma IS NULL OR m.forma = 'dinheiro')";
 
@@ -93,7 +105,7 @@ async function gravar(c, conta, mov, por, { livre = false, semSessao = false } =
   if (!livre && delta < 0 && saldo < 0 && !conta.permite_negativo) falhar(409, `Não há saldo suficiente em ${conta.nome}: tem ${reais(conta.saldo)}.`);
   /* Saída de dinheiro num caixa que também guarda cartão ou Pix: o dinheiro sozinho não pode ficar negativo */
   if (!livre && delta < 0 && !conta.permite_negativo) {
-    const g = grupoForma(mov.forma);
+    const g = await grupoDe(c, mov.forma);
     const tem = (await saldosPorForma(c, [conta.id]))[conta.id][g];
     if (tem + delta < 0) {
       const nome = { dinheiro: 'dinheiro', cartao: 'cartão', pix: 'Pix', outros: 'saldo nessa forma' }[g];
@@ -155,7 +167,9 @@ async function lancarManual(corpo, usuario) {
   if (!(valor > 0)) falhar(400, 'Informe o valor.');
   if (valor > 100000000) falhar(400, 'Valor alto demais para um lançamento.');
   const forma = corpo.forma ? String(corpo.forma) : null;
-  if (forma && !FORMAS.includes(forma)) falhar(400, 'Forma de pagamento inválida.');
+  /* Etapa 5 · lote 2: qualquer forma do cadastro (menos o convênio), além das de antes */
+  const doCadastro = forma ? await formasCad.porCodigo(forma) : null;
+  if (forma && !FORMAS.includes(forma) && (!doCadastro || doCadastro.tipo === 'convenio')) falhar(400, 'Forma de pagamento inválida.');
   const hoje = dia();
   let data = corpo.data || hoje;
   if (!diaValido(data)) falhar(400, 'Data inválida.');
@@ -305,6 +319,7 @@ async function listar(q, usuario, { limite = 1000 } = {}) {
   const todos = !pedidos.length || visiveis.every((id) => pedidos.includes(id));
   const umCaixa = caixas.length === 1;
   const p = periodo(q);
+  const codigos = new Set(Object.keys(await formasCad.nomes())); // Etapa 5 · lote 2: filtro por qualquer forma do cadastro
 
   const onde = ['m.caixa = ANY($1::int[])', 'm.data BETWEEN $2 AND $3'];
   const params = [caixas, p.de, p.ate];
@@ -313,7 +328,7 @@ async function listar(q, usuario, { limite = 1000 } = {}) {
     direcao: ['entrada', 'saida'].includes(q.direcao) ? q.direcao : null,
     origem: lista(q.origem).filter((o) => ORIGENS.includes(o)),
     categoria: lista(q.categoria).map(Number).filter(Number.isInteger),
-    forma: lista(q.forma).filter((f) => FORMAS.includes(f)),
+    forma: lista(q.forma).filter((f) => FORMAS.includes(f) || codigos.has(f)),
     usuario: texto(q.usuario, 60) || null,
     sessao: Number.isInteger(Number(q.sessao)) && q.sessao ? Number(q.sessao) : null,
     comprovante: ['com', 'sem'].includes(q.comprovante) ? q.comprovante : null,
@@ -411,4 +426,4 @@ async function usuarios() {
   return rows.map((x) => x.usuario);
 }
 
-module.exports = { GRUPOS, grupoForma, SQL_GRUPO, SQL_DINHEIRO, saldosPorForma, saldoDinheiro, FORMAS, ORIGENS, ehAdmin, podeVer, podeMexer, travarCaixa, sessaoAberta, gravar, estornar, lancarManual, editar, cancelar, listar, detalhe, conferir, usuarios, doMov, efeito };
+module.exports = { GRUPOS, grupoForma, grupoDe, SQL_GRUPO, SQL_TIPO, SQL_DINHEIRO, saldosPorForma, saldoDinheiro, FORMAS, ORIGENS, ehAdmin, podeVer, podeMexer, travarCaixa, sessaoAberta, gravar, estornar, lancarManual, editar, cancelar, listar, detalhe, conferir, usuarios, doMov, efeito };
