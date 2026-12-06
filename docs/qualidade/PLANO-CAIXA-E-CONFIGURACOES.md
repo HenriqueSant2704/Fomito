@@ -343,6 +343,7 @@ Respostas à lista `PENDENCIAS-DO-DONO.md` (o número entre parênteses é o ite
 | Tirar item já servido da mesa (1) | **Exige "Cancelar pedidos e mesas"**; item ainda não servido continua livre |
 | Gerente com Cardápio (2) | **Mantém** |
 | Correção de pagamento com desconto maior dado pelo administrador (3) | **Quem tem limite pode corrigir até o seu limite a mais sobre o que já foi autorizado** |
+| Correção: base do limite (3, esclarecido em 07/12) | **O limite vale sobre o valor já autorizado**: pedido de R$ 100 com 30% do administrador (pago R$ 70) → o Gerente (10%) corrige até **R$ 63** |
 | Edição de pedido com desconto em R$ do administrador (4) | **Travar**: se o desconto passar do limite de quem edita, a edição pede para ajustar o desconto antes |
 | Perfil com desconto e limite em branco (7) | **Exigir o número** para salvar; sem limite = 100 |
 | "Já foi pago" reenviado (6) | **Mantém** (devolve o já registrado e avisa o caixa) |
