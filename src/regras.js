@@ -163,7 +163,8 @@ const tetoDe = (quem) => {
  * O desconto (total − cobrado) cabe no teto da pessoa? onde: "neste pedido", "nesta conta", "neste pagamento".
  * Acréscimo não tem teto em % (só o limite de R$ 200, conferido à parte). Passou: 403 com o limite em % e em reais.
  * autorizado (decisão do dono de 07/12, correção de pagamento): o desconto em R$ que quem não tem teto já autorizou nesta
- * venda. O teto da pessoa conta A MAIS sobre ele (ex.: 50% do administrador e teto de 10% → até 60%).
+ * venda. O teto da pessoa vale sobre o VALOR JÁ AUTORIZADO (o que sobra depois dele): desconto máximo = autorizado +
+ * teto% × (total − autorizado). Ex.: R$ 100 com 30% do administrador (R$ 70) e teto de 10% → até R$ 63.
  */
 function conferirTeto(quem, total, cobrado, onde = 'neste pedido', autorizado = 0) {
   const teto = tetoDe(quem);
@@ -173,9 +174,9 @@ function conferirTeto(quem, total, cobrado, onde = 'neste pedido', autorizado = 
   const desconto = arred(Number(total) - Number(cobrado));
   if (!(desconto > 0.005)) return;
   const jaAutorizado = Number(autorizado) > 0.005 ? arred(Number(autorizado)) : 0;
-  const maximo = arred((Number(total) * teto) / 100 + jaAutorizado); // o mesmo arredondamento do desconto em % (ajustarPedido)
+  const maximo = arred(jaAutorizado + arred(((Number(total) - jaAutorizado) * teto) / 100)); // o mesmo arredondamento do desconto em % (ajustarPedido)
   if (desconto > maximo + 0.005) {
-    if (jaAutorizado) falhar(403, `O desconto passa do seu limite de ${emPercentual(teto)} além dos ${emReais(jaAutorizado)} já autorizados (até ${emReais(maximo)} de desconto ${onde}). Chame quem tem permissão.`);
+    if (jaAutorizado) falhar(403, `O desconto passa do seu limite de ${emPercentual(teto)} sobre o valor já autorizado (${emReais(arred(Number(total) - jaAutorizado))}): o mínimo a cobrar ${onde} é ${emReais(arred(Number(total) - maximo))}. Chame quem tem permissão.`);
     falhar(403, `O desconto passa do seu limite de ${emPercentual(teto)} (até ${emReais(maximo)} ${onde}). Chame quem tem permissão.`);
   }
 }

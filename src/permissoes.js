@@ -142,6 +142,11 @@ async function acertarTipo(c, id, perfil, acesso = {}) {
   const p = await daPessoa(id, c);
   const { rows: [u] } = await c.query('SELECT teto_ajuste FROM usuarios WHERE id = $1', [id]);
   if (u.teto_ajuste != null && !p.permissoes.includes('pedidos.desconto')) falhar(400, SO_TETO_COM_DESCONTO);
+  /* Revisão de 07/12 (P1): desconto liberado só para a pessoa (o perfil não tem) pede o limite só dela, como no perfil */
+  if (u.teto_ajuste == null && p.permissoes.includes('pedidos.desconto')) {
+    const { rows: [pf] } = await c.query('SELECT pf.permissoes FROM usuarios u JOIN perfis pf ON pf.id = u.perfil_id WHERE u.id = $1', [id]);
+    if (!(pf?.permissoes || []).includes('pedidos.desconto')) falhar(400, TETO_DA_PESSOA);
+  }
 }
 
 /**
@@ -158,15 +163,16 @@ async function acertarAjusteDoAtendente(c, ligado) {
 }
 
 /* ---------- Lote 4: API da Equipe e dos Perfis (só o administrador; as rotas ficam em src/rotas.js) ---------- */
-const TETO_INVALIDO = 'O limite de desconto precisa ser maior que 0% e no máximo 100%.';
+const TETO_INVALIDO = 'O limite de desconto precisa ser de 0% a 100%.';
+const TETO_DA_PESSOA = 'Informe o limite de desconto só desta pessoa, de 0% a 100%: o perfil dela não dá desconto. Para não limitar, informe 100%.';
 const SO_TETO_COM_DESCONTO = 'O limite de desconto só vale com a permissão "Dar desconto ou acréscimo".';
 
-/** Teto em %: undefined = não veio (não muda); null ou '' = sem teto; senão, maior que 0 e até 100 */
+/** Teto em %: undefined = não veio (não muda); null ou '' = sem teto (o do perfil); senão, de 0 a 100 (0 desde 07/12) */
 function lerTeto(v) {
   if (v === undefined) return undefined;
-  if (v === null || v === '') return null;
+  if (v === null || String(v).trim() === '') return null; // espaços também (Number('  ') daria 0)
   const n = typeof v === 'number' ? v : Number(String(v).replace(',', '.'));
-  if (!Number.isFinite(n) || n <= 0 || n > 100) falhar(400, TETO_INVALIDO);
+  if (!Number.isFinite(n) || n < 0 || n > 100) falhar(400, TETO_INVALIDO);
   return Math.round(n * 100) / 100;
 }
 /* Decisão do dono de 07/12: no perfil, com "Dar desconto ou acréscimo", o limite é obrigatório, de 0 a 100 (sem limite = 100).

@@ -1240,8 +1240,14 @@ async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, de,
  * O cliente, o endereço e a taxa de entrega ficam como estavam. Guarda quem editou e como estava antes.
  */
 const moedaTexto = (v) => `R$ ${Number(v).toFixed(2).replace('.', ',')}`;
-/* usuario (07/12): quem edita; o teto dele vale para o desconto em R$ sem teto guardado. Sem usuario (uso interno), não confere. */
+/**
+ * Limite em % de quem edita um pedido com desconto em R$ (07/12): administrador → null (livre); quem tem "Dar desconto ou
+ * acréscimo" → o teto dele (null num perfil antigo sem limite); quem não tem a permissão → 0 (não faz o desconto crescer).
+ */
+const tetoDaEdicao = (usuario) => (usuario?.perfil === 'admin' ? null : !podeAjustar(usuario) ? 0 : limiteDe(usuario, 1)?.teto ?? null);
+/* usuario (07/12): quem edita, obrigatório (o limite do desconto é o dele) */
 async function editarPedido(num, corpo = {}, por = '', usuario = null) {
+  if (!usuario) falhar(403, 'Não foi possível identificar quem está editando o pedido. Entre de novo e tente novamente.');
   const { cardapio } = loja.obter();
   return db.tx(async (c) => {
     let mudou = null;
@@ -1268,15 +1274,16 @@ async function editarPedido(num, corpo = {}, por = '', usuario = null) {
           mudancas.ajustePedidoHistorico = [...(atual.ajustePedidoHistorico || []), { em: Date.now(), por, antes: antesAjuste, depois: ajustePedido, motivo: 'Pedido editado' }];
         }
       }
-      /* Lote 6b: o desconto em R$ de quem tem teto não pode passar do teto no novo total (em %, ele acompanha o total).
-         Decisão do dono de 07/12: o desconto em R$ sem teto guardado (do administrador ou de perfil sem limite) passa a seguir
-         o teto de QUEM EDITA. Quem edita sem teto (administrador ou perfil sem limite) continua livre.
-         Regra final do dono: só trava quando o desconto CRESCE em % (o pedido diminui: o mesmo R$ pesa mais) e, depois de
-         editar, passa do teto. Acrescentar item (o % cai) ou editar sem mudar o total passa, mesmo com o % acima do teto. */
-      const tetoDaEdicao = ajustePedido?.teto ?? limiteDe(usuario, total)?.teto ?? null;
+      /* Desconto em R$ e edição (regra final do dono, 07/12, depois da revisão): o limite é sempre o de QUEM EDITA
+         (tetoDaEdicao); o teto guardado no desconto não vale aqui. Só trava quando o desconto CRESCE em % (o pedido diminui:
+         o mesmo R$ pesa mais) e, depois de editar, passa desse limite. Acrescentar item (o % cai) ou editar sem mudar o
+         total passa sempre. Em %, o desconto acompanha o total. */
+      const teto = tetoDaEdicao(usuario);
       const cresceEmPercentual = total < Number(atual.total) - 0.005;
-      if (ajustePedido?.tipo === 'desconto' && !ajustePedido.percentual && tetoDaEdicao != null && cresceEmPercentual && ajustePedido.valor > arred((total * tetoDaEdicao) / 100) + 0.005) {
-        falhar(409, `Remova ou altere o desconto antes de editar o pedido: ele passaria do limite de ${Number(tetoDaEdicao).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%.`);
+      if (ajustePedido?.tipo === 'desconto' && !ajustePedido.percentual && teto != null && cresceEmPercentual && ajustePedido.valor > arred((total * teto) / 100) + 0.005) {
+        falhar(409, teto === 0 && !podeAjustar(usuario)
+          ? 'Remova ou altere o desconto antes de editar o pedido: com o pedido menor, ele passaria a pesar mais, e seu acesso não permite dar desconto.'
+          : `Remova ou altere o desconto antes de editar o pedido: ele passaria do limite de ${Number(teto).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%.`);
       }
       if (ajustePedido?.tipo === 'desconto' && ajustePedido.valor > total - 0.01) falhar(409, `O desconto do pedido #${atual.num} (${moedaTexto(ajustePedido.valor)}) ficaria maior que o novo total. Remova ou altere o desconto antes de editar.`);
       const cobrar = arred(total + difAjuste(ajustePedido));
@@ -1823,14 +1830,15 @@ async function statusRodada(mesa, indice, status, perfil, por = '') {
  * Só atendente e administrador, com motivo. Nada some: fica em "cancelamentos" com quem, quando e por quê.
  * Pode tirar só parte da quantidade (ex.: 1 de 3 refris). Se a mesa ficar sem nada, a comanda é encerrada sem conta.
  * usuario (decisão do dono de 07/12): item já servido só sai com "Cancelar pedidos e mesas" (na prática, é um desconto);
- * item que ainda não foi servido continua só com a tela Comandas. Sem usuario (uso interno), não confere.
+ * item que ainda não foi servido continua só com a tela Comandas. usuario é obrigatório (revisão de 07/12).
  */
 async function tirarItemComanda(mesa, rodadaI, itemI, { qtd, motivo }, por, usuario = null) {
+  if (!usuario) falhar(403, 'Não foi possível identificar quem está tirando o item. Entre de novo e tente novamente.');
   return mexerNaComanda(mesa, motivo, por, (d) => {
     const r = d.rodadas[Number(rodadaI)];
     const item = r?.itens[Number(itemI)];
     if (!item) falhar(409, 'Esse item já mudou em outro aparelho. A tela vai atualizar.');
-    if (usuario && r.status === 'servido' && !require('./permissoes').pode(usuario, 'pedidos.cancelar')) {
+    if (r.status === 'servido' && !require('./permissoes').pode(usuario, 'pedidos.cancelar')) {
       falhar(403, 'Este item já foi servido. Para tirá-lo da conta, é preciso a permissão "Cancelar pedidos e mesas".');
     }
     const q = qtd == null ? item.qtd : parseInt(qtd, 10);

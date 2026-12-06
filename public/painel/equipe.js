@@ -147,6 +147,9 @@ function janelaPessoa(u = null) {
   const perfilEscolhido = () => (st.tipo.startsWith("p:") ? eqPerfil(st.tipo.slice(2)) : null);
   const tetoCampo = () => $("#eqTeto", camada)?.value.trim() ?? (u?.tetoProprio != null ? String(u.tetoProprio).replace(".", ",") : "");
   const listas = () => ({ mais: Object.keys(st.ajuste).filter((k) => st.ajuste[k] === "mais"), menos: Object.keys(st.ajuste).filter((k) => st.ajuste[k] === "menos") });
+  /* Revisão de 07/12 (P1): desconto liberado só para a pessoa (o perfil não tem) pede o limite só dela, de 0% a 100% */
+  const tetoObrigatorio = () => { const p = perfilEscolhido(); return !!p && !p.permissoes.includes("pedidos.desconto") && st.ajuste["pedidos.desconto"] === "mais"; };
+  const dicaTeto = () => { const p = perfilEscolhido(); return tetoObrigatorio() ? "Obrigatório, de 0% a 100%: o perfil não dá desconto. Para não limitar, informe 100%." : `Em branco: o limite do perfil${p?.teto != null ? ` (${eqPct(p.teto)})` : ""}. De 0% a 100%.`; };
   function desenharAjustes() {
     const p = perfilEscolhido();
     const lugar = $("[data-eq-ajustes]", camada);
@@ -164,7 +167,7 @@ function janelaPessoa(u = null) {
         ${Object.entries(eq.grupos).map(([g, nome]) => `<div class="eq-grupo"><span class="rotulo-campo">${eqEsc(nome)}</span>${eq.catalogo.filter((c) => c.grupo === g).map(linha).join("")}</div>`).join("")}
         <div class="campo eq-teto"><label for="eqTeto">Desconto e acréscimo: até <span class="fraco">(limite só desta pessoa)</span></label>
           <div class="linha" style="gap:8px"><input class="input num" id="eqTeto" inputmode="decimal" style="max-width:110px" value="${eqEsc(tetoCampo())}" placeholder="${p.teto != null ? String(p.teto).replace(".", ",") : "—"}"><span>%</span></div>
-          <span class="pequeno fraco">Em branco: o limite do perfil${p.teto != null ? ` (${eqPct(p.teto)})` : ""}.</span></div>
+          <span class="pequeno fraco" data-eq-teto-dica>${eqEsc(dicaTeto())}</span></div>
       </details>`;
   }
   function desenharResumo() {
@@ -176,7 +179,9 @@ function janelaPessoa(u = null) {
     if (!p) { lugar.innerHTML = `<span class="pequeno">Escolha o perfil desta pessoa.</span>`; return; }
     const { mais, menos } = listas();
     const t = tetoCampo();
-    const teto = t !== "" && Fomito.valor(t) > 0 ? Fomito.valor(t) : p.teto;
+    const teto = t !== "" ? Fomito.valor(t) : p.teto; // 0% vale (07/12)
+    const dica = $("[data-eq-teto-dica]", camada);
+    if (dica) dica.textContent = dicaTeto();
     lugar.innerHTML = `<span class="pequeno forte">O que a pessoa pode</span>${eqResumoLista(eqEfetivas(p, mais, menos), teto)}`;
   }
   desenharAjustes();
@@ -206,6 +211,7 @@ function janelaPessoa(u = null) {
     if (st.tipo.startsWith("p:")) {
       const { mais, menos } = listas();
       const t = tetoCampo();
+      if (tetoObrigatorio() && t === "") return erro("Informe o limite de desconto só desta pessoa, de 0% a 100%: o perfil dela não dá desconto. Para não limitar, informe 100%.");
       Object.assign(corpo, { perfil: "atendente", perfilId: Number(st.tipo.slice(2)), mais, menos, teto: t === "" ? null : t });
     } else corpo.perfil = st.tipo;
     try {

@@ -350,7 +350,8 @@ async function receber(q, usuario) {
 /* Decisão do dono de 07/12: a correção de valor de pagamento entra em "Descontos e valores a mais" (redução = desconto,
    aumento = acréscimo), numa linha marcada correcao: true. A conta é a mesma da página do dia (contasCaixa.correcoesDeValor,
    uma linha por venda); entra a venda cuja parte com a última correção de valor está ativa num dos caixas e no período.
-   O desconto dado na venda continua na linha dele (detalhes.ajuste), sem somar a correção: nada conta duas vezes. */
+   Revisão (R1 e R2): a linha mostra o valor do pedido (base), o pago agora e o que a correção mudou (diferenca); os totais
+   usam o efeito (a correção para cima abate primeiro o desconto da venda; só o que passa da base vira acréscimo). */
 async function correcoesDeValor(f) {
   const { rows } = await db.query(`
     SELECT DISTINCT ON (m.detalhes->>'turno', m.detalhes->>'ref') m.id, m.data::text AS data, m.caixa, k.nome AS caixa_nome,
@@ -369,7 +370,8 @@ async function correcoesDeValor(f) {
       linhas.push({
         id: Number(x.id), data: x.data, criadoEm: Number(v.correcao.em) || 0, caixa: x.caixa, caixaNome: x.caixa_nome, forma: v.m.forma,
         descricao: v.m.ref || '', pedido: v.m.pedido ?? null, comanda: v.m.comanda ?? null, usuario: v.correcao.por || null,
-        total: c(v.antes), diferenca: c(v.depois) - c(v.antes), cobrado: c(v.depois), motivo: v.correcao.motivo || '', correcao: true,
+        total: c(v.base), pagoAntes: c(v.antes), cobrado: c(v.depois), diferenca: c(v.depois) - c(v.antes), motivo: v.correcao.motivo || '', correcao: true,
+        venda: v.venda, efeito: { descontos: c(v.efeito.descontos), acrescimos: c(v.efeito.acrescimos) },
       });
     }
   }
@@ -394,12 +396,20 @@ async function descontos(q, usuario) {
   })).map((x) => ({ ...x, cobrado: x.total + x.diferenca })).filter((x) => x.diferenca);
   lista.push(...(await correcoesDeValor(f)));
   lista.sort((a, b) => b.criadoEm - a.criadoEm);
-  const desc = lista.filter((x) => x.diferenca < 0), mais = lista.filter((x) => x.diferenca > 0);
+  /* Totais por venda (R2): o desconto ou acréscimo da venda e o efeito das correções dela; cada venda conta uma vez */
+  const porVenda = new Map();
+  for (const x of lista) {
+    const k = x.venda || (x.comanda != null ? `c${x.comanda}` : x.pedido != null ? `p${x.pedido}` : `m${x.id}`);
+    const v = porVenda.get(k) || { descontos: 0, aMais: 0 };
+    if (x.correcao) { v.descontos += x.efeito.descontos; v.aMais += x.efeito.acrescimos; } else if (x.diferenca < 0) v.descontos -= x.diferenca; else v.aMais += x.diferenca;
+    porVenda.set(k, v);
+  }
+  const vendas = [...porVenda.values()].map((v) => ({ descontos: Math.max(0, v.descontos), aMais: Math.max(0, v.aMais) }));
   return {
     tipo: 'descontos', periodo: f.periodo, caixas: f.caixas, todos: f.todos, lista,
     totais: {
-      descontos: desc.reduce((s, x) => s - x.diferenca, 0), qtdDescontos: desc.length,
-      aMais: mais.reduce((s, x) => s + x.diferenca, 0), qtdAMais: mais.length,
+      descontos: vendas.reduce((s, v) => s + v.descontos, 0), qtdDescontos: vendas.filter((v) => v.descontos > 0).length,
+      aMais: vendas.reduce((s, v) => s + v.aMais, 0), qtdAMais: vendas.filter((v) => v.aMais > 0).length,
     },
   };
 }

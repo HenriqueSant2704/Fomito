@@ -8,6 +8,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const bcrypt = require('bcryptjs');
 const { zerar, abrirGaveta, pular } = require('./ajuda-banco');
+/* Revisão de 07/12: editarPedido pede quem edita (o Atendente padrão: sem desconto, limite 0 ao reduzir o pedido) */
+const ANA_EDITA = { nome: 'Ana', usuario: 'ana', perfil: 'atendente', permissoes: require('../public/compartilhado/js/permissoes.js').padraoDoAtendente(false), teto: null };
 
 test('etapa 5 · taxa de entrega única', { skip: pular }, async (t) => {
   const db = await zerar({ lojaNova: true });
@@ -198,7 +200,7 @@ test('etapa 5 · taxa de entrega única', { skip: pular }, async (t) => {
     const { rows: [linha] } = await db.query('SELECT total, dados FROM pedidos WHERE num = $1', [antigo.num]);
     assert.equal(linha.dados.taxa, 7.5);
     assert.equal(Number(linha.total), antigo.total);
-    const e = await s.editarPedido(antigo.num, { itens: [{ id: a.id, qtd: 2 }] }, 'Ana');
+    const e = await s.editarPedido(antigo.num, { itens: [{ id: a.id, qtd: 2 }] }, 'Ana', ANA_EDITA);
     assert.equal(e.total, Math.round((a.preco * 2 + 7.5) * 100) / 100, 'a edição usa a taxa que o pedido já tinha');
   });
 

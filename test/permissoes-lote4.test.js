@@ -175,7 +175,7 @@ test('permissões · lote 4 (Equipe e Perfis)', { skip: pular }, async (t) => {
     /* Validações: nada é criado */
     for (const [extra, texto] of [
       [{ mais: ['tela.pedidos', 'admin.tudo'] }, /Permissão desconhecida/], [{ menos: 'exportar' }, /lista/],
-      [{ teto: 150 }, /no máximo 100%/], [{ perfilId: 999999 }, /Perfil não encontrado/], [{ perfilId: null }, /Escolha o perfil/],
+      [{ teto: 150 }, /de 0% a 100%/], [{ perfilId: 999999 }, /Perfil não encontrado/], [{ perfilId: null }, /Escolha o perfil/],
       [{ teto: 5 }, /só vale com a permissão "Dar desconto/], // o Atendente do sistema não tem desconto
     ]) {
       const u = `ruim_l4_${SUF}_${Math.floor(Math.random() * 1e6)}`;

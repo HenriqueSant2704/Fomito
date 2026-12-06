@@ -120,20 +120,20 @@ test('lote 6b · revisão final', { skip: pular }, async (t) => {
     const p = await s.criarPedido({ modo: 'local', painel: true, itens, cliente: 'Zé' }, { equipe: true, por: 'Gil', perfil: 'atendente', usuario: GERENTE });
     const aj = await s.ajustarPedido(p.num, { tipo: 'desconto', modo: 'valor', valor: dez, motivo }, 'Gil', 'atendente', GERENTE);
     assert.equal(aj.ajustePedido.teto, 10, 'o desconto guarda o teto de quem deu');
-    await vaiFalhar(() => s.editarPedido(p.num, { itens: [{ id: bebida.id, qtd: 2 }] }, 'Gil'), 409, /Remova ou altere o desconto antes de editar o pedido: ele passaria do limite de 10%\./);
+    await vaiFalhar(() => s.editarPedido(p.num, { itens: [{ id: bebida.id, qtd: 2 }] }, 'Gil', GERENTE), 409, /Remova ou altere o desconto antes de editar o pedido: ele passaria do limite de 10%\./);
     /* Aumentar o pedido continua livre (o desconto fica menor em %) */
-    const maior = await s.editarPedido(p.num, { itens: [{ id: bebida.id, qtd: 12 }] }, 'Gil');
+    const maior = await s.editarPedido(p.num, { itens: [{ id: bebida.id, qtd: 12 }] }, 'Gil', GERENTE);
     assert.ok(Number(maior.total) > total);
     /* Desconto em %: acompanha o novo total (sem trava) */
     const q = await s.criarPedido({ modo: 'local', painel: true, itens, cliente: 'Zé' }, { equipe: true, por: 'Gil', perfil: 'atendente', usuario: GERENTE });
     await s.ajustarPedido(q.num, { tipo: 'desconto', modo: 'percentual', valor: 10, motivo }, 'Gil', 'atendente', GERENTE);
-    await s.editarPedido(q.num, { itens: [{ id: bebida.id, qtd: 2 }] }, 'Gil');
+    await s.editarPedido(q.num, { itens: [{ id: bebida.id, qtd: 2 }] }, 'Gil', GERENTE);
     /* O administrador, sem teto: a regra de antes (só trava se o desconto passar do novo total) */
     const r = await s.criarPedido({ modo: 'local', painel: true, itens, cliente: 'Zé' }, { equipe: true, por: 'Dono', perfil: 'admin', usuario: DONO });
     const aj2 = await s.ajustarPedido(r.num, { tipo: 'desconto', modo: 'valor', valor: dez, motivo }, 'Dono', 'admin', DONO);
     assert.equal(aj2.ajustePedido.teto, undefined);
-    await s.editarPedido(r.num, { itens: [{ id: bebida.id, qtd: 2 }] }, 'Dono');
-    await vaiFalhar(() => s.editarPedido(r.num, { itens: [{ id: bebida.id, qtd: 1 }] }, 'Dono'), 409, /ficaria maior que o novo total/); // desconto = o novo total
+    await s.editarPedido(r.num, { itens: [{ id: bebida.id, qtd: 2 }] }, 'Dono', DONO);
+    await vaiFalhar(() => s.editarPedido(r.num, { itens: [{ id: bebida.id, qtd: 1 }] }, 'Dono', DONO), 409, /ficaria maior que o novo total/); // desconto = o novo total
   });
 
   await t.test('4 · a migração liga os atendentes na mesma transação; migrado e sem perfil usa o do sistema', async () => {

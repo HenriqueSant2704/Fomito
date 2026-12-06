@@ -426,7 +426,7 @@ function relDescontos(r) {
             <tr><td><span class="forte">${diaCurtoFin(x.data)}</span></td><td>${finEsc(x.descricao || "-")}<br><span class="pequeno fraco">${finEsc(x.caixaNome)}</span></td><td>${finEsc(x.usuario || "-")}</td><td>${FORMAS_FIN[x.forma] || "-"}</td>
               <td class="dir num suave">${moedaC(x.total)}</td><td class="dir num">${moedaC(x.cobrado)}</td>
               <td class="dir num forte ${x.diferenca < 0 ? "valor-saida" : "valor-entrada"}">${x.diferenca > 0 ? "+" : "−"} ${moedaC(Math.abs(x.diferenca))}</td>
-              <td class="suave">${x.correcao ? `<span class="tag tag--amarelo">Correção de pagamento</span> ` : ""}${finEsc(x.motivo)}</td></tr>`).join("") || `<tr><td colspan="8" class="suave rel-vazio">Nenhuma venda com desconto ou acréscimo neste período.</td></tr>`}</tbody>
+              <td class="suave">${x.correcao ? `<span class="tag tag--amarelo">Correção de pagamento</span> <span class="pequeno">pago antes ${moedaC(x.pagoAntes)}</span><br>` : ""}${finEsc(x.motivo)}</td></tr>`).join("") || `<tr><td colspan="8" class="suave rel-vazio">Nenhuma venda com desconto ou acréscimo neste período.</td></tr>`}</tbody>
         </table>
       </div>
     </div>`;

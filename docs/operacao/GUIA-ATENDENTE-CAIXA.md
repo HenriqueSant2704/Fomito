@@ -282,8 +282,8 @@ Menu › **Movimentações**.
 - **Exportar**: Planilha CSV ou PDF (só com a permissão "Exportar").
 - Toque num lançamento de venda de hoje para **Corrigir pagamento**, **Refazer a divisão** (mesa), **Ver a comanda** ou **Desfazer venda**.
 - **Refazer a divisão** de uma mesa com parte no convênio: a parte do convênio fica como está e só o resto é dividido ("A parte do convênio fica como está: o resto é dividido entre as outras pessoas."). Conta paga só no convênio não se redivide.
-- **Corrigir pagamento** com valor menor é desconto: só com a permissão de desconto e até o seu limite, contado sobre o pedido ou a conta inteira (somando as correções anteriores). Se o administrador já deu um desconto maior, o seu limite conta **a mais** sobre o dele (ex.: 50% do administrador e limite de 10%: até 60%).
-- A diferença de uma correção de valor entra em **Descontos e acréscimos** (redução = desconto, aumento = acréscimo), com a etiqueta "Correção de pagamento".
+- **Corrigir pagamento** com valor menor é desconto: só com a permissão de desconto e até o seu limite, contado sobre o pedido ou a conta inteira (somando as correções anteriores). Se o administrador já deu um desconto, o seu limite vale sobre o valor que ele autorizou (ex.: pedido de R$ 100 com 30% do administrador, pago R$ 70, e limite de 10%: até R$ 63).
+- A diferença de uma correção de valor entra em **Descontos e acréscimos**, com a etiqueta "Correção de pagamento". A correção para cima abate primeiro o desconto da venda; só o que passar do valor do pedido vira acréscimo.
 - **Taxa da maquininha:** quando a loja lança a taxa a cada venda, cada venda no cartão (ou no Pix, se tiver taxa) tem uma saída "Taxa da maquininha · …" logo depois. Ela acompanha a venda: "Acompanha a venda: corrija ou desfaça o pagamento." Não dá para cancelar só a taxa.
 
 **Sem "Ver saldos dos caixas"** (como o perfil Caixa): no lugar do período aparece "Lançamentos de hoje". Você vê só os lançamentos do dia, sem o rodapé de totais.
@@ -327,7 +327,7 @@ Todas as contagens (valor, horário e quem contou) ficam registradas. Vale o úl
 | **Cobrei errado (forma ou caixa)** | Movimentações › toque no lançamento de hoje › **Corrigir pagamento**. Troque a forma ou o caixa e escreva o motivo. O valor original não é apagado. |
 | **Cobrei o valor errado** | Mudar o valor de um pedido ou mesa é desconto: só quem tem a permissão de desconto, até o limite dele, contado sobre a venda inteira. Para mais, vai até R$ 200,00 acima da venda. Chame o administrador ou o gerente. |
 | **"Esta venda é antiga demais para corrigir o valor; peça ao administrador."** | O pagamento é antigo demais para o sistema achar a venda. Só o administrador diminui o valor. |
-| **"Remova ou altere o desconto antes de editar o pedido…"** | O pedido tem um desconto em R$ que passaria do limite de quem deu, com o pedido menor. Peça a quem tem permissão para tirar ou mudar o desconto e edite de novo. |
+| **"Remova ou altere o desconto antes de editar o pedido…"** | O pedido tem um desconto em R$ que, com o pedido menor, passaria do seu limite (sem a permissão de desconto, o limite é 0). Acrescentar item sempre pode. Para diminuir o pedido, peça a quem tem permissão para tirar ou mudar o desconto, ou para editar. |
 | **"Seu acesso não permite dar desconto ou cobrar outro valor…"** | O seu perfil não dá desconto. Cobre o valor do pedido ou chame quem tem permissão. |
 | **"O desconto passa do seu limite de 10%…"** | O desconto passou do seu limite. Diminua o desconto ou chame quem tem permissão. |
 | **"Seu acesso foi alterado pelo administrador."** | O administrador mudou o que você pode ver e fazer. O menu já mudou. Se faltar algo que você usa, fale com ele. |

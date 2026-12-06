@@ -18,6 +18,13 @@ const DONO = { nome: 'Dono', usuario: 'dono', perfil: 'admin', perfilId: null, p
 const motivo = 'Cliente da casa';
 
 
+test('7 · página do dia: o card Total de vendas usa a mesma conta do bloco Descontos e acréscimos (R3)', () => {
+  const cx = ler('public/painel/caixa.js');
+  assert.match(cx, /const descontosDoDia = \(cx\) => totaisAjuste\(movsComAjuste\(cx\), Fomito\.contasCaixa\.correcoesDeValor\(cx\?\.movimentos \|\| \[\]\)\)\.descontos;/);
+  assert.equal((cx.match(/já com \$\{moeda\(descontoDia\)\} de desconto/g) || []).length, 2, 'os dois cards do dia');
+  assert.doesNotMatch(cx, /já com \$\{moeda\(r\.ajustes\.descontos\)\}/);
+});
+
 test('5 e 6 · repasse sem motivo obrigatório; Movimentações lembra o caixa', () => {
   const fin = ler('public/painel/financeiro.js');
   assert.doesNotMatch(fin, /Informe o motivo do repasse/);
@@ -59,9 +66,21 @@ test('7 · correcoesDeValor: uma linha por venda; redivisão, desfeita e venda r
     { id: 'g', tipo: 'balcao', pedido: 2, forma: 'pix', valor: 30, correcoes: [{ em: 7, por: 'Gil', motivo: 'm7', antes: { forma: 'dinheiro', valor: 30 }, depois: { forma: 'pix', valor: 30 } }] },
     { id: 'h', tipo: 'balcao', pedido: 3, forma: 'pix', valor: 20, desfeita: { estorno: true }, correcoes: [c(8, 30, 20)] },
     { id: 'i', tipo: 'rapida', forma: 'pix', valor: 5, correcoes: [c(9, 6, 5)] },
+    /* Revisão R1 (C1): 50% do administrador (pagou 50), corrigido para 100 e depois para 90: sobra R$ 10 de desconto, sem acréscimo */
+    { id: 'j', tipo: 'entrega', pedido: 4, forma: 'pix', valor: 90, ajuste: { total: 100, diferenca: -50, motivo: 'adm' }, correcoes: [c(10, 50, 100), c(11, 100, 90)] },
+    /* 50% do administrador corrigido para 110: o desconto some e só R$ 10 viram acréscimo */
+    { id: 'k', tipo: 'balcao', pedido: 5, forma: 'pix', valor: 110, ajuste: { total: 100, diferenca: -50, motivo: 'adm' }, correcoes: [c(12, 50, 110)] },
+    /* Acréscimo de R$ 20 do administrador, corrigido para 90: o acréscimo some e R$ 10 viram desconto */
+    { id: 'l', tipo: 'balcao', pedido: 6, forma: 'pix', valor: 90, ajuste: { total: 100, diferenca: 20, motivo: 'adm' }, correcoes: [c(13, 120, 90)] },
   ];
   const r = contasCaixa.correcoesDeValor(movs);
-  assert.deepEqual(r.map((v) => [v.m.id, v.antes, v.depois, v.diferenca, v.correcao.em]), [['a', 100, 85, -15, 2], ['e', 50, 53, 3, 6]]);
+  assert.deepEqual(r.map((v) => [v.m.id, v.base, v.antes, v.depois, v.diferenca, v.correcao.em, v.efeito.descontos, v.efeito.acrescimos]), [
+    ['a', 100, 100, 85, -15, 2, 15, 0],
+    ['e', 100, 100, 103, 3, 6, 0, 3],
+    ['j', 100, 50, 90, 40, 11, -40, 0],
+    ['k', 100, 50, 110, 60, 12, -50, 10],
+    ['l', 100, 120, 90, -30, 13, 10, -20],
+  ]);
 });
 
 
@@ -122,6 +141,11 @@ test('respostas do dono de 07/12 · caixa e relatório (servidor)', { skip: pula
     /* Mesa redividida (a soma não muda): não entra */
     const m = await mesa(60, [30, 30], null, { nome: 'Ana', perfil: 'atendente', perfilId: 92, permissoes: catalogo.padraoDoAtendente(false), teto: null });
     await s.redividirComanda(m.numero, { pessoas: 3, motivo: 'Eram três' }, 'Ana');
+    /* C1 da revisão: 50% do administrador, ele corrige para 100 e o Gerente para 90 → R$ 10 de desconto, R$ 0 de acréscimo */
+    const c1 = await pedido(100);
+    await s.pagarPedido(c1, { forma: 'pix', esperado: 100, ajuste: { cobrado: 50, motivo: 'Metade' } }, 'Dono', 'admin', DONO);
+    await s.corrigirMovimento((await pagamentoDe(c1)).id, { valor: 100 }, { motivo: 'Desfeito' }, 'Dono', 'admin', DONO);
+    await s.corrigirMovimento((await pagamentoDe(c1)).id, { valor: 90 }, { motivo: 'Dez por cento' }, 'Gil', 'atendente', GERENTE);
     /* Só a forma mudou: não entra */
     const d = await pedido(40);
     await s.pagarPedido(d, { forma: 'pix', esperado: 40 }, 'Ana', 'atendente', null);
@@ -130,21 +154,27 @@ test('respostas do dono de 07/12 · caixa e relatório (servidor)', { skip: pula
     const r = await rel.descontos({ ...P }, DONO);
     const de = (num) => r.lista.filter((x) => x.pedido === num);
     assert.deepEqual(de(a).map((x) => [x.diferenca, !!x.correcao, x.motivo]).sort(), [[-1000, false, 'Cliente fiel'], [-500, true, 'Faltou um item']].sort(), 'o desconto da venda e a correção, cada um uma vez');
+    /* R2: a linha da correção mostra o valor do pedido (base), o pago antes e o pago agora */
     const corrA = de(a).find((x) => x.correcao);
-    assert.deepEqual([corrA.total, corrA.cobrado, corrA.usuario], [9000, 8500, 'Gil']);
-    assert.deepEqual(de(b).map((x) => [x.diferenca, !!x.correcao]), [[1000, true]]);
+    assert.deepEqual([corrA.total, corrA.pagoAntes, corrA.cobrado, corrA.usuario], [10000, 9000, 8500, 'Gil']);
+    assert.deepEqual(de(b).map((x) => [x.diferenca, !!x.correcao, x.total]), [[1000, true, 10000]]);
     assert.equal(r.lista.filter((x) => x.comanda === m.numero).length, 0, 'redivisão não é desconto');
     assert.equal(de(d).length, 0, 'trocar só a forma não é desconto');
-    /* Os totais somam tudo o que está na lista */
-    assert.equal(r.totais.descontos, r.lista.filter((x) => x.diferenca < 0).reduce((s2, x) => s2 - x.diferenca, 0));
-    assert.equal(r.totais.aMais, r.lista.filter((x) => x.diferenca > 0).reduce((s2, x) => s2 + x.diferenca, 0));
-    assert.equal(r.totais.qtdDescontos + r.totais.qtdAMais, r.lista.length);
+    /* C1: as duas linhas (−50 da venda, +40 da correção) dão R$ 10 de desconto e nada de acréscimo */
+    assert.deepEqual(de(c1).map((x) => [x.diferenca, !!x.correcao]).sort(), [[-5000, false], [4000, true]].sort());
+    /* Totais por venda (R1 e R2): a = 15, c1 = 10 de desconto; b = 10 de acréscimo; cada venda conta uma vez */
+    assert.deepEqual(r.totais, { descontos: 2500, qtdDescontos: 2, aMais: 1000, qtdAMais: 1 });
+    /* R3: a conta da página do dia (ajustes + efeito das correções) dá o mesmo total */
+    const movs = await pagamentosAbertos(db);
+    const doDia = movs.filter((x) => !x.desfeita && x.ajuste?.diferenca < 0).reduce((s2, x) => s2 - x.ajuste.diferenca, 0)
+      + contasCaixa.correcoesDeValor(movs).reduce((s2, v) => s2 + v.efeito.descontos, 0);
+    assert.equal(Math.round(doDia * 100), r.totais.descontos);
     /* Filtrar por outro caixa tira a correção */
     const { rows: [cofre] } = await db.query("SELECT id FROM caixa_contas WHERE papel = 'cofre'");
     assert.equal((await rel.descontos({ ...P, caixas: String(cofre.id) }, DONO)).lista.length, 0);
     /* Exportação: a linha diz que veio de correção */
     const csv = await relExp.csv('descontos', { ...P }, DONO);
-    assert.match(csv.conteudo, /Correção de pagamento: Faltou um item/);
+    assert.match(csv.conteudo, /Correção de pagamento \(pago antes R\$ 90,00\): Faltou um item/);
     assert.match(csv.conteudo, /Cliente fiel/);
   });
 });
