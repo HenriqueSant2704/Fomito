@@ -40,8 +40,8 @@ test('etapa 5 · taxa de entrega única', { skip: pular }, async (t) => {
   t.after(async () => {
     await new Promise((ok) => servidor.close(ok));
     /* A loja volta como estava (o banco de teste é usado pelos outros arquivos) */
+    await loja.salvarEntrega(original); // a taxa antes: com outra taxa, o PUT /cardapio recusa (lote 5b)
     await loja.salvarCardapio({ ...structuredClone(loja.obter().cardapio), lanchonete: original });
-    await loja.salvarEntrega(original);
     if (criados.length) await db.query('DELETE FROM usuarios WHERE id = ANY($1)', [criados]);
     await db.pool.end();
   });
@@ -85,26 +85,53 @@ test('etapa 5 · taxa de entrega única', { skip: pular }, async (t) => {
 
   await t.test('validações da taxa e do tempo', async () => {
     const antes = await doBanco();
-    const recusa = async (corpo, re) => assert.rejects(loja.salvarEntrega(corpo), (e) => e.status === 400 && re.test(e.message));
-    await recusa({ taxaEntrega: '', tempoEntrega: '30 min' }, /Informe a taxa de entrega\. Para frete grátis, use 0\./);
-    await recusa({ tempoEntrega: '30 min' }, /Informe a taxa/);
-    await recusa({ taxaEntrega: 'abc', tempoEntrega: '30 min' }, /Informe a taxa/);
-    await recusa({ taxaEntrega: true, tempoEntrega: '30 min' }, /Informe a taxa/);
+    const recusa = async (corpo, re) => assert.rejects(loja.salvarEntrega(corpo), (e) => e.status === 400 && re.test(e.message), JSON.stringify(corpo));
+    await recusa({ taxaEntrega: '', tempoEntrega: '30 min' }, /^Informe a taxa de entrega\. Para frete grátis, use 0\.$/);
+    await recusa({ taxaEntrega: '   ', tempoEntrega: '30 min' }, /^Informe a taxa de entrega\./);
+    await recusa({ tempoEntrega: '30 min' }, /^Informe a taxa de entrega\./);
+    /* Lote 5b: só reais com até 2 casas ("a5" virava frete grátis e "1.234,56" virava 1,23) */
+    for (const taxa of ['abc', 'a5', '5abc', '0x10', '1.234,56', '5,555', '6,499', '7,', ',5', '1e2', 5.555, 1e-9, true, [5], { v: 5 }, Infinity, NaN]) {
+      await recusa({ taxaEntrega: taxa, tempoEntrega: '30 min' }, /^Informe a taxa em reais, por exemplo 7,50\.$/);
+    }
     await recusa({ taxaEntrega: -1, tempoEntrega: '30 min' }, /não pode ser negativa/);
+    await recusa({ taxaEntrega: '-2,50', tempoEntrega: '30 min' }, /não pode ser negativa/);
     await recusa({ taxaEntrega: 100.01, tempoEntrega: '30 min' }, /no máximo R\$ 100,00/);
+    await recusa({ taxaEntrega: '100,01', tempoEntrega: '30 min' }, /no máximo R\$ 100,00/);
     await recusa({ taxaEntrega: 5, tempoEntrega: '   ' }, /Informe o tempo estimado/);
     await recusa({ taxaEntrega: 5, tempoEntrega: 'x'.repeat(31) }, /no máximo 30 caracteres/);
+    /* Lote 5b: o tempo só como texto */
+    for (const tempo of [['30 min'], { a: 1 }, 12, true]) await recusa({ taxaEntrega: 5, tempoEntrega: tempo }, /^Informe o tempo estimado como texto\./);
     assert.deepEqual(await doBanco(), antes, 'nada mudou');
-    /* Bordas que valem: 0 (frete grátis), 100 e centavos arredondados */
-    assert.equal((await loja.salvarEntrega({ taxaEntrega: 0, tempoEntrega: '30 min' })).taxaEntrega, 0);
-    assert.equal((await loja.salvarEntrega({ taxaEntrega: '100', tempoEntrega: '30 min' })).taxaEntrega, 100);
-    assert.equal((await loja.salvarEntrega({ taxaEntrega: '6,499', tempoEntrega: '30 min' })).taxaEntrega, 6.5);
+    /* Bordas que valem: 0 (frete grátis), -0, 100, ponto ou vírgula, espaços em volta */
+    const grava = async (taxa) => (await loja.salvarEntrega({ taxaEntrega: taxa, tempoEntrega: '30 min' })).taxaEntrega;
+    assert.equal(await grava(0), 0);
+    assert.ok(Object.is(await grava(-0), 0), '-0 vira 0');
+    assert.equal(await grava('100'), 100);
+    assert.equal(await grava('100,00'), 100);
+    assert.equal(await grava(' 7 '), 7);
+    assert.equal(await grava('7.5'), 7.5);
+    assert.equal(await grava('0,05'), 0.05);
+    assert.equal(await grava(1.15), 1.15);
+    /* Marcações saem do tempo, como no resto do sistema (util.texto) */
+    assert.equal((await loja.salvarEntrega({ taxaEntrega: 5, tempoEntrega: '<b>30</b> min' })).tempoEntrega, 'b30/b min');
     await loja.salvarEntrega({ taxaEntrega: 7.5, tempoEntrega: '40–55 min' });
   });
 
-  await t.test('PUT /cardapio da tela antiga não sobrescreve a taxa nem o tempo', async () => {
+  await t.test('PUT /cardapio da tela antiga com outra taxa: 409, nada é salvo', async () => {
+    const antes = await doBanco();
     const recebido = structuredClone(loja.obter().cardapio);
-    Object.assign(recebido.lanchonete, { taxaEntrega: 99, tempoEntrega: 'Tela antiga', horario: 'Todo dia (teste)' });
+    Object.assign(recebido.lanchonete, { taxaEntrega: 99, horario: 'Não pode salvar' });
+    await assert.rejects(loja.salvarCardapio(recebido),
+      (e) => e.status === 409 && e.message === 'A taxa de entrega agora fica em Configurações › Entrega. Atualize a página.');
+    recebido.lanchonete.taxaEntrega = 'abc';
+    await assert.rejects(loja.salvarCardapio(recebido), (e) => e.status === 409);
+    assert.deepEqual(await doBanco(), antes, 'nada mudou');
+    assert.notEqual(lanchonete().horario, 'Não pode salvar');
+  });
+
+  await t.test('PUT /cardapio com a mesma taxa ou sem ela: salva o resto e não mexe na taxa nem no tempo', async () => {
+    const recebido = structuredClone(loja.obter().cardapio);
+    Object.assign(recebido.lanchonete, { taxaEntrega: '7,50', tempoEntrega: 'Tela antiga', horario: 'Todo dia (teste)' });
     await loja.salvarCardapio(recebido);
     assert.equal(lanchonete().horario, 'Todo dia (teste)', 'o resto da loja foi salvo');
     assert.deepEqual([lanchonete().taxaEntrega, lanchonete().tempoEntrega], [7.5, '40–55 min']);
@@ -184,5 +211,22 @@ test('etapa 5 · taxa de entrega única', { skip: pular }, async (t) => {
     const ok = await chamar('POST', '/pedidos', { cookie: dono, corpo: { ...entrega, taxaVista: 9 } });
     assert.equal(ok.status, 200);
     assert.equal(ok.dados.taxa, 9);
+  });
+
+  await t.test('pela rota (lote 5b): taxa fora do formato 400; PUT /cardapio antigo com outra taxa 409; o painel atual (sem a taxa) salva', async () => {
+    const dono = await entrarComo('dono3', 'admin');
+    const r400 = await chamar('PUT', '/loja/entrega', { cookie: dono, corpo: { taxaEntrega: 'a5', tempoEntrega: '30 min' } });
+    assert.deepEqual([r400.status, r400.dados.error], [400, 'Informe a taxa em reais, por exemplo 7,50.']);
+    assert.equal(lanchonete().taxaEntrega, 9);
+    const antigoCardapio = structuredClone(loja.obter().cardapio);
+    antigoCardapio.lanchonete.taxaEntrega = 6;
+    const r409 = await chamar('PUT', '/cardapio', { cookie: dono, corpo: antigoCardapio });
+    assert.equal(r409.status, 409);
+    assert.match(r409.dados.error, /Configurações › Entrega\. Atualize a página\./);
+    /* O que public/compartilhado/js/dados.js manda agora: o cardápio sem a taxa */
+    const { taxaEntrega: _t, ...semTaxa } = loja.obter().cardapio.lanchonete;
+    const r = await chamar('PUT', '/cardapio', { cookie: dono, corpo: { ...structuredClone(loja.obter().cardapio), lanchonete: { ...semTaxa, horario: 'Painel atual' } } });
+    assert.equal(r.status, 200);
+    assert.deepEqual([lanchonete().horario, lanchonete().taxaEntrega], ['Painel atual', 9]);
   });
 });

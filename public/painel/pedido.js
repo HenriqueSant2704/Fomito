@@ -602,12 +602,26 @@ async function personalizarNovo({ id, indice = null, tam = null }) {
   atualizarItensNovo(indice != null ? null : novo.linhas.length - 1);
 }
 
+/* Etapa 5 · lote 5b: a taxa de entrega que o rodapé MOSTROU (novo.taxaMostrada) é a que vai no taxaVista.
+   Se a loja mudar a taxa com a janela aberta, o total passa a mostrar a nova com um aviso (fica até lançar). */
+function avisoTaxaDoRodape() {
+  if (novo.editando || novo.modo !== "entrega") return "";
+  const taxa = taxaNovo();
+  if (novo.taxaMostrada != null && Math.round(novo.taxaMostrada * 100) !== Math.round(taxa * 100)) novo.avisoTaxa = { de: novo.taxaMostrada, para: taxa };
+  novo.taxaMostrada = taxa;
+  const a = novo.avisoTaxa;
+  return a && Math.round(a.para * 100) === Math.round(taxa * 100)
+    ? `<span class="form-erro" style="flex-basis:100%">A taxa de entrega mudou de ${a.de > 0 ? moeda(a.de) : "frete grátis"} para ${taxa > 0 ? moeda(taxa) : "frete grátis"}. Confira o total.</span>`
+    : "";
+}
+
 function rodapeLancar() {
   const itens = itensNovo();
+  const avisoTaxa = avisoTaxaDoRodape();
   return `
     <div class="pilha" style="gap:2px;flex:1;min-width:0">
       <span class="pequeno suave corta">${itens.length ? resumoNovo() : "Nenhum item adicionado"}</span>
-      <span class="linha" style="gap:8px;flex-wrap:wrap"><span class="forte">Total</span><span class="preco">${moeda(totalNovo())}</span>${novo.modo === "entrega" ? `<span class="pequeno fraco">${taxaNovo() > 0 ? `com taxa de ${moeda(taxaNovo())}` : "sem taxa de entrega"}</span>` : ""}${novo.editando && Math.abs(totalNovo() - novo.pedido.total) > 0.005 ? `<span class="pequeno suave">· antes era ${moeda(novo.pedido.total)}</span>` : ""}</span>
+      <span class="linha" style="gap:8px;flex-wrap:wrap"><span class="forte">Total</span><span class="preco">${moeda(totalNovo())}</span>${novo.modo === "entrega" ? `<span class="pequeno fraco">${taxaNovo() > 0 ? `com taxa de ${moeda(taxaNovo())}` : "sem taxa de entrega"}</span>` : ""}${novo.editando && Math.abs(totalNovo() - novo.pedido.total) > 0.005 ? `<span class="pequeno suave">· antes era ${moeda(novo.pedido.total)}</span>` : ""}${avisoTaxa}</span>
     </div>
     <span class="lancar__botoes">
       ${novo.editando ? `<button class="btn btn--contorno" data-fechar-lancar>Desistir</button>` : novo.modo === "mesa" ? "" : `<button class="btn btn--contorno" data-confirmar-novo data-ja-pago ${itens.length ? "" : "disabled"} title="O cliente já pagou (ex.: Pix por telefone): o motoboy ou a retirada não cobra">${icone("dinheiro", "ic--sm")} Já foi pago</button>`}
@@ -697,8 +711,8 @@ async function confirmarNovo(jaPago = false) {
     base.pagoAntes = { forma: pago.forma, recebido: pago.recebido, ajuste: pago.ajuste, caixa: pago.caixa };
     if (base.modo === "entrega") Object.assign(base, { pag: pago.forma, troco: null }); // o combinado passa a ser a forma que pagou
   }
-  /* taxaVista (Etapa 5 · lote 5): a taxa que a janela mostrou; se a loja mudou, o servidor recusa com 409 */
-  if (base.modo === "entrega") base.taxaVista = taxaNovo();
+  /* taxaVista (Etapa 5 · lote 5): a taxa que o rodapé mostrou; se a loja mudou, o servidor recusa com 409 */
+  if (base.modo === "entrega") base.taxaVista = novo.taxaMostrada ?? taxaNovo();
   let num;
   try {
     ({ num } = await Fomito.pedidos.criar({ ...base, painel: true }));
@@ -711,6 +725,7 @@ async function confirmarNovo(jaPago = false) {
     const taxa = taxaNovo();
     const texto = `${taxa > 0 ? `A taxa de entrega agora é ${moeda(taxa)}` : "A entrega agora é grátis"}. O novo total do pedido é ${moeda(totalNovo())}.${jaPago ? " Registre o pagamento novamente com o valor atualizado." : ""}`;
     if (!(await Fomito.confirmar("Taxa de entrega atualizada", texto, "Lançar pedido", false)) || !$("#lancarPedido")) return;
+    novo.taxaMostrada = taxa; // a pessoa confirmou o total com a taxa nova
     return confirmarNovo(jaPago);
   }
   pedidosSincronizados();
@@ -718,6 +733,11 @@ async function confirmarNovo(jaPago = false) {
   renderPedidos();
   toast(pago ? `Pedido #${num} lançado em Novos · já pago no ${(Fomito.formaPag(pago.forma)?.nome || pago.forma).toLowerCase().replace(/^pix$/, "Pix")}` : `Pedido #${num} lançado em Novos`, "check");
 }
+
+/* A loja mudou o cardápio (ex.: a taxa de entrega) com a janela aberta: o rodapé redesenha o total na hora */
+document.addEventListener("fomito:loja", () => {
+  if (novo && !novo.editando && $("#rodapeLancar")) $("#rodapeLancar").innerHTML = rodapeLancar();
+});
 
 function cliqueLancar(e) {
   const alvo = (sel) => e.target.closest(sel);

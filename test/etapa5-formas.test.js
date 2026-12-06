@@ -343,3 +343,96 @@ test('formas de pagamento · o recebe do caixa e as formas andam juntos', { skip
     assert.deepEqual(await formas.lista(), antes);
   });
 });
+
+/* ---------- Lote 5b (revisão independente) ---------- */
+
+test('formas de pagamento · lote 5b: duas edições cruzadas de caixas ao mesmo tempo não dão deadlock', { skip: pular }, async () => {
+  const db = await zerar();
+  await require('../src/loja').carregar();
+  const formas = require('../src/formas');
+  const novo = async (nome, recebe, ordem) => (await db.query(
+    "INSERT INTO caixa_contas (nome, tipo, controla_sessao, atendente, recebe, ordem) VALUES ($1, 'conta_bancaria', false, false, $2, $3) RETURNING id", [nome, recebe, ordem])).rows[0].id;
+  const a = await novo('Cruzado A', ['pix'], 20);
+  const b = await novo('Cruzado B', ['cartao'], 21);
+  await formas.sincronizarCaixa(db, a, null, { ativo: true, recebe: ['pix'] });
+  await formas.sincronizarCaixa(db, b, null, { ativo: true, recebe: ['cartao'] });
+  /* A troca Pix por cartão e B troca cartão por Pix, em duas transações abertas ao mesmo tempo.
+     Antes (sem travar as formas numa ordem fixa), cada uma travava as linhas do seu grupo e esperava as da outra. */
+  const c1 = await db.pool.connect();
+  const c2 = await db.pool.connect();
+  try {
+    for (const c of [c1, c2]) {
+      await c.query('BEGIN');
+      await c.query("SET LOCAL deadlock_timeout = '100ms'");
+      await c.query("SET LOCAL lock_timeout = '10s'"); // se travar de outro jeito, o teste falha em vez de ficar parado
+    }
+    await formas.sincronizarCaixa(c1, a, { ativo: true, recebe: ['pix'] }, { ativo: true, recebe: [] }); // A: sai do Pix
+    const saiB = formas.sincronizarCaixa(c2, b, { ativo: true, recebe: ['cartao'] }, { ativo: true, recebe: [] }); // B: sai do cartão
+    const segundo = saiB
+      .then(() => formas.sincronizarCaixa(c2, b, { ativo: true, recebe: [] }, { ativo: true, recebe: ['pix'] })) // B: entra no Pix
+      .then(() => c2.query('COMMIT'));
+    /* Dá tempo de B travar o que conseguir antes de A continuar (sem a trava fixa, B trava o cartão e A fica preso nele) */
+    await Promise.race([saiB, new Promise((ok) => setTimeout(ok, 300))]);
+    const primeiro = formas.sincronizarCaixa(c1, a, { ativo: true, recebe: [] }, { ativo: true, recebe: ['cartao'] }) // A: entra no cartão
+      .then(() => c1.query('COMMIT'));
+    const r = await Promise.allSettled([primeiro, segundo]);
+    assert.deepEqual(r.map((x) => x.status), ['fulfilled', 'fulfilled'], r.map((x) => x.reason?.code || x.reason?.message).filter(Boolean).join(', '));
+  } finally {
+    for (const c of [c1, c2]) { await c.query('ROLLBACK').catch(() => {}); c.release(); }
+  }
+  formas.invalidar();
+  const caixasDe = async (codigo) => (await formas.porCodigo(codigo)).caixas;
+  assert.ok((await caixasDe('credito')).includes(a) && (await caixasDe('debito')).includes(a) && !(await caixasDe('pix')).includes(a), 'A só no cartão');
+  assert.ok((await caixasDe('pix')).includes(b) && !(await caixasDe('credito')).includes(b) && !(await caixasDe('debito')).includes(b), 'B só no Pix');
+});
+
+test('formas de pagamento · lote 5b: caixa mudado sem acertar as formas (versão anterior): o próximo início acerta pelo recebe', { skip: pular }, async (t) => {
+  const db = await zerar();
+  const loja = require('../src/loja');
+  await loja.carregar();
+  const formas = require('../src/formas');
+  const idDo = async (papel) => (await db.query('SELECT id FROM caixa_contas WHERE papel = $1', [papel])).rows[0].id;
+  const maq = await idDo('maquininha');
+  const banco = await idDo('banco');
+  const gaveta = await idDo('gaveta');
+  const avisos = [];
+  const warn = console.warn;
+  console.warn = (...a) => avisos.push(a.join(' '));
+  t.after(() => { console.warn = warn; });
+
+  await t.test('em dia: o início não mexe em nada nem avisa', async () => {
+    const antes = await linhas(db);
+    assert.equal(await formas.preparar(), null);
+    assert.deepEqual(await linhas(db), antes);
+    assert.deepEqual(avisos, []);
+  });
+
+  await t.test('a versão anterior mexe nos caixas direto: as formas voltam a seguir o recebe, com aviso', async () => {
+    await db.query("UPDATE formas_pagamento SET caixa_padrao = $1 WHERE codigo = 'pix'", [banco]); // o banco era o padrão do Pix
+    await db.query("UPDATE caixa_contas SET recebe = '{cartao,pix}' WHERE id = $1", [maq]); // a maquininha passa a receber Pix
+    await db.query('UPDATE caixa_contas SET ativo = false WHERE id = $1', [banco]); // o banco é desativado
+    await db.query("UPDATE caixa_contas SET recebe = '{}' WHERE id = $1", [gaveta]); // a gaveta deixa de receber dinheiro
+    const fora = await linhas(db).then((ls) => ls.filter((f) => ['vale', 'app', 'convenio'].includes(f.codigo)));
+    const v = await versao(db);
+    assert.equal(await formas.preparar(), null, 'a carga não roda de novo');
+    formas.invalidar();
+    const pix = await formas.porCodigo('pix');
+    assert.ok(pix.caixas.includes(maq), 'a maquininha entrou no Pix');
+    assert.ok(!pix.caixas.includes(banco), 'o banco desativado saiu do Pix');
+    assert.equal(pix.caixaPadrao, null, 'o padrão que saiu da lista volta a "Caixa de quem recebe"');
+    assert.ok(!(await formas.porCodigo('dinheiro')).caixas.includes(gaveta), 'a gaveta saiu do dinheiro');
+    assert.ok((await formas.porCodigo('credito')).caixas.includes(maq), 'o cartão continua');
+    assert.deepEqual(await linhas(db).then((ls) => ls.filter((f) => ['vale', 'app', 'convenio'].includes(f.codigo))), fora, 'vale, app e convênio não mudam');
+    assert.equal(await formas.recalcularRecebe(db), 0, 'o recebe e as formas estão em dia');
+    assert.equal(await versao(db), v, 'o espelho do cardápio não muda (as formas ligadas são as mesmas)');
+    assert.equal(avisos.length, 1);
+    assert.match(avisos[0], /acertadas pelo "recebe" dos caixas: dinheiro, pix/);
+  });
+
+  await t.test('rodar de novo não muda nada e não avisa', async () => {
+    const antes = await linhas(db);
+    await formas.preparar();
+    assert.deepEqual(await linhas(db), antes);
+    assert.equal(avisos.length, 1);
+  });
+});

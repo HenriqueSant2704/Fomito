@@ -197,8 +197,16 @@ async function recalcularRecebe(c, ids = null) {
 
 /* ---------- Caixa ↔ forma ---------- */
 
+/* Lote 5b (revisão): trava TODAS as formas numa ordem fixa antes de mexer nelas. Sem isso, duas edições cruzadas
+   (um caixa troca Pix por cartão e outro, cartão por Pix, ao mesmo tempo) travavam linhas em ordens diferentes e davam
+   deadlock. São poucas linhas; quem já travou caixa_contas (contas.salvar/excluir) trava as formas depois, sempre. */
+async function travarFormas(c) {
+  await c.query('SELECT id FROM formas_pagamento ORDER BY id FOR UPDATE');
+}
+
 /** O caixa sai de todas as formas (desativado ou excluído); se era o padrão de alguma, ela volta a "Caixa de quem recebe" */
 async function tirarCaixa(c, id, grupos = null) {
+  await travarFormas(c);
   await c.query(`UPDATE formas_pagamento SET caixas = array_remove(caixas, $1::int),
       caixa_padrao = CASE WHEN caixa_padrao = $1::int THEN NULL ELSE caixa_padrao END, atualizado_em = now()
     WHERE $1::int = ANY(caixas) ${grupos ? 'AND grupo = ANY($2::text[])' : ''}`, grupos ? [id, grupos] : [id]);
@@ -217,6 +225,8 @@ async function sincronizarCaixa(c, id, antes, depois) {
   const sao = grupos(depois);
   const sairam = eram.filter((g) => !sao.includes(g));
   const entraram = sao.filter((g) => !eram.includes(g));
+  if (!sairam.length && !entraram.length) return;
+  await travarFormas(c);
   if (sairam.length) await tirarCaixa(c, id, sairam);
   if (entraram.length) {
     await c.query(`UPDATE formas_pagamento SET caixas = caixas || $1::int, atualizado_em = now()
@@ -279,10 +289,45 @@ async function cargaB1() {
   return { formas: feito.formas, recebeMudou: feito.recebeMudou, versao: feito.gravado?.versao ?? null };
 }
 
-/** Ao ligar o servidor (depois da loja e dos caixas): a carga única e o espelho do cardápio em dia */
+/**
+ * Lote 5b (revisão): a versão anterior (sem a Etapa 5) muda o "recebe" dos caixas sem acertar as formas. Nos inícios
+ * depois da carga, as formas de dinheiro, cartão e Pix voltam a ter exatamente os caixas ATIVOS cujo "recebe" tem o
+ * grupo delas: mantém a ordem, tira o que sobra (e o padrão, se ele saiu), acrescenta o que falta. Avisa no terminal.
+ * VALE SÓ ATÉ O LOTE 7: lá a lista de caixas de cada forma passa a ser editada na tela (ex.: tirar um caixa só do Pix)
+ * e o cadastro das formas passa a mandar; este acerto precisa sair (ou passar a ir das formas para o "recebe").
+ * Devolve os códigos das formas acertadas.
+ */
+async function acertarPeloRecebe() {
+  const acertadas = await db.tx(async (c) => {
+    await c.query('LOCK TABLE caixa_contas IN SHARE ROW EXCLUSIVE MODE'); // caixa_contas antes das formas, como em contas.salvar
+    await travarFormas(c);
+    const { rows: contas } = await c.query('SELECT id, recebe FROM caixa_contas WHERE ativo ORDER BY ordem, nome, id');
+    const { rows: fs } = await c.query('SELECT id, codigo, grupo, caixas, caixa_padrao FROM formas_pagamento WHERE grupo = ANY($1::text[]) ORDER BY id', [GRUPOS_DO_CAIXA]);
+    const lista = [];
+    for (const f of fs) {
+      const esperado = contas.filter((k) => (k.recebe || []).includes(f.grupo)).map((k) => k.id);
+      const atuais = (f.caixas || []).map(Number);
+      const novo = [...atuais.filter((id) => esperado.includes(id)), ...esperado.filter((id) => !atuais.includes(id))];
+      if (JSON.stringify(novo) === JSON.stringify(atuais)) continue;
+      const padrao = f.caixa_padrao != null && novo.includes(Number(f.caixa_padrao)) ? f.caixa_padrao : null;
+      await c.query('UPDATE formas_pagamento SET caixas = $2, caixa_padrao = $3, atualizado_em = now() WHERE id = $1', [f.id, novo, padrao]);
+      lista.push(f.codigo);
+    }
+    return lista;
+  });
+  if (acertadas.length) {
+    console.warn(`⚠ Formas de pagamento acertadas pelo "recebe" dos caixas: ${acertadas.join(', ')} (um caixa foi mudado sem acertar as formas, por exemplo pela versão anterior).`);
+  }
+  return acertadas;
+}
+
+/** Ao ligar o servidor (depois da loja e dos caixas): a carga única, o acerto pelo "recebe" e o espelho do cardápio em dia */
 async function preparar() {
   const r = await cargaB1();
-  if (!r) await espelharCardapio();
+  if (!r) {
+    await acertarPeloRecebe();
+    await espelharCardapio();
+  }
   invalidar();
   return r;
 }
@@ -291,5 +336,5 @@ module.exports = {
   TIPOS, CANAIS, GRUPOS_DO_CAIXA, grupoDoTipo,
   lista, porCodigo, tipo, grupo, doCanal, aceitaCaixa, opcoesDe, padraoDe, invalidar,
   espelho, espelharCardapio, recalcularRecebe, sincronizarCaixa, tirarCaixa,
-  cargaB1, preparar,
+  cargaB1, acertarPeloRecebe, preparar,
 };

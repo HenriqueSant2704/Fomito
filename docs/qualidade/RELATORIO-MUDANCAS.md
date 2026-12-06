@@ -1738,3 +1738,58 @@ Base: `ETAPA5-PLANO-TECNICO.md` (desenho, item 8) e `PLANO-CAIXA-E-CONFIGURACOES
 - **Etapa 4:** com as permissões, decidir se o atendente pode mudar a entrega (hoje, só o administrador).
 - **Lote 7:** o cartão "Formas de pagamento" ainda está em Funcionamento, sem efeito desde o lote 1; sai para Configurações › Caixa.
 - Garçom e motoboy não criam pedido de entrega, então não mandam `taxaVista`.
+
+### Revisão independente (lotes 0, 1 e 5) · correções do lote 5b (06/12; 308/308)
+
+A revisão aprovou a publicação neutra e a idempotência da carga. Os pontos abaixo foram corrigidos no commit "Lote 5b".
+
+**Comprovados**
+1. **[Dinheiro] O `taxaVista` era a taxa do clique, não a taxa mostrada.** O painel lia `dados` na hora do clique. Esses dados já podiam ter sido atualizados pela sincronização, sem a janela ter sido redesenhada.
+   - `public/painel/pedido.js:605-617` (`avisoTaxaDoRodape`): o rodapé guarda a taxa que mostrou em `novo.taxaMostrada`, e é essa que vai no `taxaVista` (`:715`). Se a taxa muda com a janela aberta, o total passa a mostrar a nova, com o aviso "A taxa de entrega mudou de R$ X para R$ Y. Confira o total.", que fica até lançar. O rodapé é redesenhado na hora pelo `fomito:loja` (`:738`). Depois de confirmar o 409, a taxa confirmada passa a ser a mostrada (`:728`).
+   - `public/cliente/cliente.js:575-593` (`avisoTaxaDoResumo`): no cardápio, o mesmo. O resumo do finalizar guarda `taxaMostrada`, que vai no `taxaVista` (`:1231`), e mostra "A taxa de entrega mudou para R$ Y. Confira o total." Tudo zera depois de enviar o pedido (`:1247-1248`).
+   - **Sem teste automático:** são telas sem testes de navegador. O servidor (409 com a taxa diferente) já está coberto. Ficam no roteiro abaixo.
+2. **[Dinheiro] O rascunho da aba Entrega regravava uma taxa velha.** `public/painel/painel.js`:
+   - `:1909-1921`: o rascunho guarda o valor de quando foi criado (`de`);
+   - `:2041-2051`: o Salvar só manda o `PUT /loja/entrega` se a taxa ou o tempo mudaram;
+   - o rascunho é esquecido ao trocar de aba (`:1444`) e ao sair de Configurações (`abrirSecao`, `:104`).
+3. **[Função] Deadlock em `sincronizarCaixa`/`tirarCaixa`.**
+   - `src/formas.js:200-205` (`travarFormas`): `SELECT id FROM formas_pagamento ORDER BY id FOR UPDATE` no começo de `tirarCaixa` (`:209`) e de `sincronizarCaixa` quando algo muda (`:229`). A ordem das travas continua a mesma: `caixa_contas` antes das formas.
+   - Teste novo: duas transações cruzadas (A troca Pix por cartão e B troca cartão por Pix). Sem a correção, dá `40P01` (deadlock): conferi tirando a trava. Com ela, as duas gravam.
+   - O teste temporário do revisor (`rev45-e5.test.js`, primeira parte) agora **fica esperando para sempre**, e isso é esperado: ele espera o segundo `tirarCaixa` antes de fechar a primeira transação, e esse segundo agora espera a trava. As outras duas partes passam (a taxa "a5", "1.234,56" e outras recusadas; o tempo; a maquininha entrando no Pix).
+4. **[Publicação] `recebe` e `formas.caixas` divergentes.**
+   - `src/formas.js:291-322` (`acertarPeloRecebe`, chamado por `preparar()` nos inícios depois da carga, `:325-333`): as formas de dinheiro, cartão e Pix voltam a ter exatamente os caixas **ativos** cujo `recebe` tem o grupo delas. A ordem é mantida; o que sobra sai (o padrão também, se saiu da lista) e o que falta entra. O terminal mostra "⚠ Formas de pagamento acertadas pelo "recebe" dos caixas: ...". Vale, app e convênio não mudam.
+   - **Vale só até o lote 7.** Lá, a lista de caixas de cada forma passa a ser editada na tela (por exemplo, tirar um caixa só do Pix) e o cadastro das formas passa a mandar. Esse acerto precisa sair, ou inverter o sentido (das formas para o `recebe`). Está escrito no comentário da função.
+   - Teste novo: em dia, nada muda nem aparece aviso. Depois a versão anterior mexe direto: a maquininha passa a receber Pix, o banco (padrão do Pix) é desativado e a gaveta deixa de receber dinheiro. O início acerta tudo, com um aviso só, o `recebe` fica em dia e a `versao` do cardápio não muda. Rodar de novo não muda nada.
+
+**Prováveis**
+6. **[Dinheiro] Valor da taxa.** `src/loja.js:353-374` (`lerTaxaEntrega`):
+   - texto só no formato `^\d+([.,]\d{1,2})?$`, com espaços em volta aceitos; número só finito, com até 2 casas;
+   - o resto recebe "Informe a taxa em reais, por exemplo 7,50." Antes, "a5" virava frete grátis e "1.234,56" virava 1,23;
+   - negativo ("-1", -1, "-0") tem mensagem própria; -0 (número) vira 0;
+   - a tela confere o mesmo formato antes de enviar (`painel.js:1911` e `:2048`).
+7. **[Função] Tela antiga com a taxa.**
+   - `src/loja.js:291-297`: `PUT /cardapio` com `taxaEntrega` diferente da gravada responde **409** "A taxa de entrega agora fica em Configurações › Entrega. Atualize a página.", sem salvar nada. Com a mesma taxa, ou sem o campo, segue como antes (taxa e tempo preservados).
+   - `public/compartilhado/js/dados.js:23-29`: o painel atual não manda mais a taxa no `PUT /cardapio`. Assim, uma tela que ainda não buscou a taxa nova não recebe esse 409.
+
+**Sugestões**
+8. **Tempo estimado:** o que não for texto (lista, objeto, número, booleano) recebe "Informe o tempo estimado como texto. Ex.: 35–50 min." (`src/loja.js:378`). O `<` e o `>` saem pelo `util.texto`, como no resto do sistema ("<b>30</b>" vira "b30/b").
+9. **Risco já existente, não mudado agora:** `loja.gravar` regrava o JSON inteiro (`config` e `cardapio`) a partir da cópia em memória, sem conferir a `versao`. Duas gravações quase ao mesmo tempo (por exemplo, a aba Entrega e o cardápio, ou o espelho das formas) podem fazer a segunda desfazer a primeira. Hoje há um processo só e as gravações são curtas. A correção (gravar campo a campo com `jsonb_set`, ou conferir a `versao`) fica para depois. Ver também a nota do lote 7 sobre o espelho das formas.
+5. **Interruptor das formas sem efeito até o lote 7:** continua documentado (seção dos lotes 0 e 1). **A `etapa5` só entra na `qualidade` com o lote 7.**
+
+**Testes**
+- `test/etapa5-entrega.test.js` (14 partes):
+  - validações novas: as entradas estranhas da revisão e o tempo que não é texto;
+  - bordas: -0, " 7 ", "7.5", "0,05", 1.15 e "100,00";
+  - "6,499", que antes valia, agora é recusado;
+  - `PUT /cardapio` com outra taxa: 409, sem salvar nada; com a mesma taxa ou sem ela: salva;
+  - pela rota: "a5" dá 400, o cardápio antigo dá 409 e o painel atual (sem a taxa) dá 200.
+- `test/etapa5-formas.test.js`: os dois testes novos acima (deadlock e acerto pelo `recebe`).
+- **Suíte completa: 308 de 308.**
+
+**Roteiro no navegador (acréscimos)**
+1. Painel › Lançar pedido (entrega) aberto, com itens. Em outra aba, mude a taxa na aba Entrega e salve. Em até 20 segundos (ou na hora, com o aviso em tempo real), o total da janela muda e aparece em vermelho "A taxa de entrega mudou de R$ X para R$ Y. Confira o total.". Lance: o pedido entra com a taxa nova, sem a pergunta.
+2. O mesmo com a rede desligada logo depois de mudar a taxa (a janela não recebe a mudança). Ao lançar, aparece a pergunta "Taxa de entrega atualizada"; confirme e o pedido entra com a taxa nova.
+3. Cardápio do cliente no finalizar (entrega): mude a taxa em outra aba. O resumo mostra a taxa nova com o aviso "A taxa de entrega mudou para R$ Y. Confira o total.". Ao confirmar, o pedido sai com a taxa nova. Faça outro pedido: o aviso não aparece mais.
+4. Aba Entrega: abra a aba, vá para Funcionamento, mude a taxa em outra aba do navegador, volte e salve só o horário. A taxa nova continua (o rascunho velho não regrava). Abra Entrega, não mude nada e salve: nenhuma mudança é gravada.
+5. Aba Entrega: "a5", "1.234,56" e "7,555" dão o aviso "Informe a taxa em reais, por exemplo 7,50."; "7,5" e "7.50" salvam como R$ 7,50.
+6. Cardápio do painel (produtos): salvar continua funcionando normalmente, mesmo logo depois de mudar a taxa em outra aba.

@@ -289,6 +289,12 @@ function configPublica(config) {
 /* ---------- Cardápio ---------- */
 async function salvarCardapio(recebido) {
   if (!recebido || !Array.isArray(recebido.produtos) || !Array.isArray(recebido.categorias)) falhar(400, 'Cardápio inválido.');
+  /* Lote 5b (revisão): tela antiga que ainda edita a taxa aqui. Se mandar uma taxa diferente da gravada, avisa em vez de
+     dizer "salvo" e ignorar. A mesma taxa (o painel atual manda o cardápio inteiro) ou sem o campo: segue normalmente. */
+  const taxaRecebida = recebido.lanchonete?.taxaEntrega;
+  if (taxaRecebida !== undefined && Math.round(numero(taxaRecebida) * 100) !== Math.round(Number(atual.cardapio.lanchonete.taxaEntrega || 0) * 100)) {
+    falhar(409, 'A taxa de entrega agora fica em Configurações › Entrega. Atualize a página.');
+  }
   const c = await extrairImagens(recebido);
   const l = c.lanchonete || {};
   const lanchonete = {
@@ -345,12 +351,31 @@ async function salvarCardapio(recebido) {
    Sem bairros e sem pedido mínimo (decisão do dono, 05/12). Sobe a versão: as telas abertas buscam de novo.
    Os pedidos já feitos guardam a taxa da época (dados.taxa). */
 const TAXA_ENTREGA_MAX = 100;
+/* Lote 5b (revisão): a taxa em reais só com números e até 2 casas ("7,50", "7.5", 7.5). Antes "a5" virava 0
+   (frete grátis) e "1.234,56" virava 1,23. Número negativo tem mensagem própria. */
+const TAXA_EM_REAIS = /^\d+([.,]\d{1,2})?$/;
+const TAXA_FORMATO = 'Informe a taxa em reais, por exemplo 7,50.';
+function lerTaxaEntrega(bruto) {
+  if (bruto == null || (typeof bruto === 'string' && !bruto.trim())) falhar(400, 'Informe a taxa de entrega. Para frete grátis, use 0.');
+  let t;
+  if (typeof bruto === 'number') {
+    if (!Number.isFinite(bruto)) falhar(400, TAXA_FORMATO);
+    if (bruto < 0) falhar(400, 'A taxa de entrega não pode ser negativa.');
+    if (Math.abs(bruto * 100 - Math.round(bruto * 100)) > 1e-9) falhar(400, TAXA_FORMATO); // mais de 2 casas
+    t = Math.round(bruto * 100) / 100;
+  } else if (typeof bruto === 'string') {
+    const s = bruto.trim();
+    if (/^-/.test(s) && TAXA_EM_REAIS.test(s.slice(1))) falhar(400, 'A taxa de entrega não pode ser negativa.');
+    if (!TAXA_EM_REAIS.test(s)) falhar(400, TAXA_FORMATO);
+    t = Math.round(Number(s.replace(',', '.')) * 100) / 100;
+  } else falhar(400, TAXA_FORMATO);
+  if (t > TAXA_ENTREGA_MAX) falhar(400, `A taxa de entrega pode ser de no máximo R$ ${TAXA_ENTREGA_MAX},00.`);
+  return t + 0; // -0 vira 0
+}
 async function salvarEntrega(corpo = {}) {
-  const bruto = corpo.taxaEntrega;
-  const taxa = bruto === '' || bruto == null || typeof bruto === 'boolean' ? NaN : numero(bruto);
-  if (!Number.isFinite(taxa)) falhar(400, 'Informe a taxa de entrega. Para frete grátis, use 0.');
-  if (taxa < 0) falhar(400, 'A taxa de entrega não pode ser negativa.');
-  if (taxa > TAXA_ENTREGA_MAX) falhar(400, `A taxa de entrega pode ser de no máximo R$ ${TAXA_ENTREGA_MAX},00.`);
+  const taxa = lerTaxaEntrega(corpo.taxaEntrega);
+  /* Tempo: só texto; tira "<" e ">" como o resto do sistema (util.texto) */
+  if (corpo.tempoEntrega != null && typeof corpo.tempoEntrega !== 'string') falhar(400, 'Informe o tempo estimado como texto. Ex.: 35–50 min.');
   if (String(corpo.tempoEntrega ?? '').trim().length > 30) falhar(400, 'O tempo estimado pode ter no máximo 30 caracteres.');
   const tempo = texto(corpo.tempoEntrega, 30);
   if (!tempo) falhar(400, 'Informe o tempo estimado de entrega. Ex.: 35–50 min.');

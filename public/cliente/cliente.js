@@ -572,10 +572,23 @@ function renderCarrinho() {
     <button class="btn btn--primario btn--bloco" data-ir="checkout">Continuar</button>`;
 }
 
+/* Etapa 5 · lote 5b: a taxa de entrega que o resumo MOSTROU (taxaMostrada) é a que vai no taxaVista.
+   Se a loja mudar a taxa com o finalizar aberto, o resumo passa a mostrar a nova com um aviso (até enviar o pedido). */
+let taxaMostrada = null;
+let avisoTaxa = null;
+function avisoTaxaDoResumo() {
+  const taxa = taxaEntrega();
+  if (taxaMostrada != null && Math.round(taxaMostrada * 100) !== Math.round(taxa * 100)) avisoTaxa = { de: taxaMostrada, para: taxa };
+  taxaMostrada = taxa;
+  if (!avisoTaxa || Math.round(avisoTaxa.para * 100) !== Math.round(taxa * 100)) return "";
+  return `<span class="form-erro">${taxa > 0 ? `A taxa de entrega mudou para ${moeda(taxa)}` : "A entrega passou a ser grátis"}. Confira o total.</span>`;
+}
+
 function linhasResumo() {
+  const aviso = estado.modo === "entrega" ? avisoTaxaDoResumo() : "";
   return `
     <div class="entre pequeno"><span class="suave">Subtotal</span><span class="num">${moeda(subtotal())}</span></div>
-    ${estado.modo === "entrega" ? `<div class="entre pequeno"><span class="suave">Taxa de entrega</span><span class="num ${taxaEntrega() > 0 ? "" : "frete-gratis"}">${Fomito.taxaTexto(taxaEntrega())}</span></div>` : ""}
+    ${estado.modo === "entrega" ? `<div class="entre pequeno"><span class="suave">Taxa de entrega</span><span class="num ${taxaEntrega() > 0 ? "" : "frete-gratis"}">${Fomito.taxaTexto(taxaEntrega())}</span></div>${aviso}` : ""}
     <div class="entre linha-total"><span class="forte">Total</span><span class="preco">${moeda(total())}</span></div>`;
 }
 
@@ -1214,8 +1227,8 @@ async function confirmarPedido() {
   const itens = estado.carrinho.map((i) => [i.id, i.qtd, i.extras || [], i.obs || "", i.sem || [], i.escolha || null, i.tam || null]);
   const pagamento = { pag: estado.pagamento, troco: estado.pagamento === "dinheiro" && !estado.semTroco ? valorTroco() : null, ...(estado.pagamento === "convenio" ? { cpf: estado.cpfConvenio } : {}) };
   /* Nome, celular e endereço saem da conta do cliente no servidor: aqui vai só QUAL endereço */
-  /* taxaVista (Etapa 5 · lote 5): a taxa que a tela mostrou; se a loja mudou, o servidor recusa com 409 */
-  const corpo = estado.modo === "retirada" ? { modo: "retirada", itens, ...pagamento } : { modo: "entrega", enderecoId: estado.enderecoId, itens, ...pagamento, taxaVista: taxaEntrega() };
+  /* taxaVista (Etapa 5 · lote 5): a taxa que o resumo mostrou; se a loja mudou, o servidor recusa com 409 */
+  const corpo = estado.modo === "retirada" ? { modo: "retirada", itens, ...pagamento } : { modo: "entrega", enderecoId: estado.enderecoId, itens, ...pagamento, taxaVista: taxaMostrada ?? taxaEntrega() };
   let p;
   try {
     p = await comSessao(() => Fomito.pedidos.criar(corpo));
@@ -1227,9 +1240,12 @@ async function confirmarPedido() {
     const taxa = taxaEntrega();
     const texto = `${taxa > 0 ? `A taxa de entrega agora é ${moeda(taxa)}` : "A entrega agora é grátis"}. O novo total do pedido é ${moeda(total())}.`;
     if (!(await Fomito.confirmar("Taxa de entrega atualizada", texto, "Confirmar pedido", false))) return;
+    taxaMostrada = taxa; // a pessoa confirmou o total com a taxa nova
     return confirmarPedido();
   }
   if (!p) return;
+  taxaMostrada = null; // o próximo pedido começa sem aviso
+  avisoTaxa = null;
   minhaEntrega = p.num;
   guardar(CHAVE_ENTREGA, minhaEntrega);
   estado.carrinho = [];

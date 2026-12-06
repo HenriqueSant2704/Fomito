@@ -101,6 +101,7 @@ function tocarGrupo(botao) {
 
 function abrirSecao(nome) {
   if (!titulos[nome] || !podeVer(nome)) nome = ehAdmin ? "dashboard" : "pedidos";
+  if (nome !== "configuracoes") rascunhoEntrega = null; // saiu de Configurações: o rascunho da aba Entrega é esquecido (lote 5b)
   secaoAtual = nome;
   $$(".menu__item, .menu__subitem").forEach((b) => b.classList.toggle("ativo", !b.dataset.grupoMenu && b.dataset.secao === itemDoMenu(nome)));
   /* O grupo fica marcado e aberto quando qualquer subpágina dele está na tela; os outros fecham */
@@ -1440,6 +1441,7 @@ const barraAbasConfig = (ativa) => `<nav class="abas">${ABAS_CONFIG.map(([id, ic
 /** Toque numa aba de Configurações, de qualquer uma das duas páginas */
 function irAbaConfig(id) {
   if (id === "caixa") return abrirSecao("contas");
+  if (id !== "entrega") rascunhoEntrega = null; // saiu da aba Entrega: o rascunho dela é esquecido (lote 5b)
   abaConfig = id;
   if (secaoAtual === "configuracoes") renderConfiguracoes(); else abrirSecao("configuracoes");
 }
@@ -1902,11 +1904,18 @@ function configLoja() {
 
 /* --- Aba: Entrega (Etapa 5 · lote 5): taxa única para a cidade inteira e tempo estimado ---
    Salva pelo PUT /loja/entrega (o PUT /cardapio não mexe mais nesses dois campos) */
+/* Lote 5b (revisão): o rascunho guarda o valor de quando foi criado ("de"). O Salvar só manda o PUT se a pessoa
+   mudou algo, e o rascunho é esquecido ao sair da aba ou de Configurações: um rascunho velho não regrava a taxa antiga */
 let rascunhoEntrega = null;
+/* Taxa em reais: só números, com até 2 casas depois da vírgula (o mesmo formato que o servidor exige) */
+const TAXA_EM_REAIS = /^\d+([.,]\d{1,2})?$/;
 
 function configEntrega() {
   const l = dados.lanchonete;
-  rascunhoEntrega ||= { taxaEntrega: Number(l.taxaEntrega || 0).toFixed(2).replace(".", ","), tempoEntrega: l.tempoEntrega || "" };
+  if (!rascunhoEntrega) {
+    const de = { taxaEntrega: Number(l.taxaEntrega || 0), tempoEntrega: String(l.tempoEntrega || "") };
+    rascunhoEntrega = { taxaEntrega: de.taxaEntrega.toFixed(2).replace(".", ","), tempoEntrega: de.tempoEntrega, de };
+  }
   const r = rascunhoEntrega;
   const esc = (v) => String(v ?? "").replace(/"/g, "&quot;");
   return `
@@ -2030,8 +2039,15 @@ function ligarConfig() {
     if (e.target.closest("#cfgSalvar")) {
       /* Entrega primeiro: com a taxa ou o tempo inválidos, nada é salvo e a mensagem do servidor aparece */
       if (rascunhoEntrega) {
-        if (!/\d/.test(rascunhoEntrega.taxaEntrega)) return toast("Informe a taxa de entrega. Para frete grátis, use 0.", "info");
-        await Fomito.acao("PUT", "/loja/entrega", { taxaEntrega: Fomito.valor(rascunhoEntrega.taxaEntrega), tempoEntrega: rascunhoEntrega.tempoEntrega.trim() });
+        const taxa = String(rascunhoEntrega.taxaEntrega).trim();
+        const tempo = String(rascunhoEntrega.tempoEntrega).trim();
+        const { de } = rascunhoEntrega;
+        const mudou = !TAXA_EM_REAIS.test(taxa) || Math.round(Number(taxa.replace(",", ".")) * 100) !== Math.round(de.taxaEntrega * 100) || tempo !== de.tempoEntrega.trim();
+        if (mudou) {
+          if (!taxa) return toast("Informe a taxa de entrega. Para frete grátis, use 0.", "info");
+          if (!TAXA_EM_REAIS.test(taxa)) return toast("Informe a taxa em reais, por exemplo 7,50.", "info");
+          await Fomito.acao("PUT", "/loja/entrega", { taxaEntrega: taxa, tempoEntrega: tempo });
+        }
         rascunhoEntrega = null;
       }
       await Fomito.config.salvar(rascunho);

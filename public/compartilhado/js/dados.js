@@ -20,8 +20,13 @@ Fomito.produto = (id) => Fomito.dados.produtos.find((p) => p.id === Number(id))
 Fomito.formasAtivas = () => Fomito.dados.formasPagamento.filter((f) => f.ativa !== false);
 
 /** Grava o cardápio inteiro no servidor (produtos, categorias, adicionais, vitrine e loja). */
-Fomito.salvarCardapio = () => Fomito.acao("PUT", "/cardapio", Fomito.dados)
-  .catch((err) => { Fomito.estado.versao = null; Fomito.sincronizar().catch(() => {}); throw err; }); // se falhar, volta ao que está salvo
+/* Etapa 5 · lote 5b: a taxa de entrega não vai junto (é da aba Entrega). Com ela, uma tela que ainda não buscou
+   a taxa nova receberia o 409 que existe para as telas antigas */
+Fomito.salvarCardapio = () => {
+  const { taxaEntrega: _taxa, ...lanchonete } = Fomito.dados.lanchonete;
+  return Fomito.acao("PUT", "/cardapio", { ...Fomito.dados, lanchonete })
+    .catch((err) => { Fomito.estado.versao = null; Fomito.sincronizar().catch(() => {}); throw err; }); // se falhar, volta ao que está salvo
+};
 
 /* ---------- Adicionais de um produto ----------
    Os da categoria dele, menos os que o dono desmarcou neste produto ("adicionaisFora").
