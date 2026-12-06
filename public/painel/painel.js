@@ -929,7 +929,8 @@ async function registrarPagamentoPedido(p) {
     botao: "Registrar pagamento",
   });
   if (!r) return;
-  const pago = await Fomito.pedidos.pagar(p.num, { forma: r.forma, recebido: r.recebido, caixa: r.caixa });
+  /* esperado (revisão da Etapa 3): o valor que a janela mostrava; se o pedido mudou nesse meio tempo, o servidor recusa */
+  const pago = await Fomito.pedidos.pagar(p.num, { forma: r.forma, recebido: r.recebido, caixa: r.caixa, esperado: Fomito.pedidos.aCobrar(p) });
   renderPedidos();
   toast(`Pagamento do pedido #${p.num} registrado: ${moeda(pago.aCobrar)}${pago.trocoDado ? `, troco de ${moeda(pago.trocoDado)}` : ""}.`, "check");
 }
@@ -1036,7 +1037,7 @@ function janelaRetirada(p) {
     trocoCombinado: p.troco,
     botao: p.pag === "convenio" ? "Confirmar retirada" : "Confirmar recebimento e retirada",
     ajuste: p.pag !== "convenio", // desconto ou valor a mais, com motivo (item 20)
-  }).then((r) => r && { forma: r.forma, recebido: r.recebido, ajuste: r.ajuste, caixa: r.caixa });
+  }).then((r) => r && { forma: r.forma, recebido: r.recebido, ajuste: r.ajuste, caixa: r.caixa, esperado: total }); // esperado: o valor mostrado (revisão da Etapa 3)
 }
 
 /**

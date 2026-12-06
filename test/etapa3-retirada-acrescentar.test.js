@@ -61,7 +61,7 @@ test('frente de caixa: retirada pronta em várias formas e acrescentar itens na 
     assert.deepEqual(await contagem(db), antes);
     assert.equal((await pedido(p.num)).status, 'pronto', 'o pedido continua pronto');
     /* Pago antes pelo botão "Pagamento": a retirada não cobra de novo, nem em várias formas */
-    await s.pagarPedido(p.num, { forma: 'pix' }, 'Ana', 'atendente', ANA);
+    await s.pagarPedido(p.num, { forma: 'pix', esperado: p.total }, 'Ana', 'atendente', ANA);
     await vaiFalhar(() => s.avancarPedido(p.num, { de: 'pronto', pagamentos: [{ forma: 'pix', valor: p.total }] }, 'Ana', 'atendente', ANA), 409, /já foi pago/);
     await s.avancarPedido(p.num, { de: 'pronto' }, 'Ana', 'atendente', ANA);
   });
@@ -70,7 +70,7 @@ test('frente de caixa: retirada pronta em várias formas e acrescentar itens na 
     const p = await retiradaPronta(s, lanche, 2);
     const cobrado = reais(cent(p.total) - 200);
     await vaiFalhar(() => s.avancarPedido(p.num, { de: 'pronto', ajuste: { cobrado, motivo: 'Cliente da casa' }, pagamentos: [{ forma: 'pix', valor: cobrado }] }, 'Ana', 'atendente', ANA), 403);
-    const feito = await s.avancarPedido(p.num, { de: 'pronto', ajuste: { cobrado, motivo: 'Cliente da casa' }, pagamentos: [{ forma: 'pix', valor: 1 }, { forma: 'debito', valor: reais(cent(cobrado) - 100) }] }, 'Dono', 'admin');
+    const feito = await s.avancarPedido(p.num, { de: 'pronto', esperado: p.total, ajuste: { cobrado, motivo: 'Cliente da casa' }, pagamentos: [{ forma: 'pix', valor: 1 }, { forma: 'debito', valor: reais(cent(cobrado) - 100) }] }, 'Dono', 'admin');
     assert.equal(feito.ajusteValor.cobrado, cobrado);
     const movs = (await pagamentosAbertos(db)).filter((m) => m.pedido === p.num);
     assert.equal(movs.filter((m) => m.ajuste).length, 1);
@@ -136,7 +136,7 @@ test('frente de caixa: retirada em várias formas no turno antigo (sem a marca)'
     const turnoId = await turnoAntigo(db);
     await abrirGaveta(s, 0);
     const p = await retiradaPronta(s, lanche, 2);
-    await s.avancarPedido(p.num, { de: 'pronto', pagamentos: [{ forma: 'pix', valor: lanche.preco }, { forma: 'dinheiro', valor: lanche.preco, recebido: 100 }] }, 'Ana', 'atendente', ANA);
+    await s.avancarPedido(p.num, { de: 'pronto', esperado: p.total, pagamentos: [{ forma: 'pix', valor: lanche.preco }, { forma: 'dinheiro', valor: lanche.preco, recebido: 100 }] }, 'Ana', 'atendente', ANA);
     const { rows: [t] } = await db.query('SELECT dados FROM caixas WHERE id = $1', [turnoId]);
     const json = t.dados.movimentos.filter((m) => m.pedido === p.num);
     assert.equal(json.length, 2);

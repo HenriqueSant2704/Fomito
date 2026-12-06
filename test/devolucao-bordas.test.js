@@ -116,7 +116,7 @@ test('R5: correção de valor em pedido com desconto: ajuste montado do zero, se
   await abrirGaveta(s, 0);
   const p0 = await s.criarPedido({ ...entregaTel }, { equipe: true, por: 'Ana', perfil: 'atendente' });
   await s.ajustarPedido(p0.num, { tipo: 'desconto', modo: 'valor', valor: 2, motivo: 'cliente fiel' }, 'Dono', 'admin');
-  const pago = await s.pagarPedido(p0.num, { forma: 'pix' }, 'Ana', 'atendente');
+  const pago = await s.pagarPedido(p0.num, { forma: 'pix', esperado: Math.round((total - 2) * 100) / 100 }, 'Ana', 'atendente');
   const comDesconto = Math.round((total - 2) * 100) / 100;
   /* O desconto não foi dado: cobra o total */
   await s.corrigirMovimento(pago.pagamentoMov, { valor: total }, { motivo: 'desconto não foi dado' }, 'Dono', 'admin');
@@ -136,7 +136,7 @@ test('R5: correção de valor em pedido com desconto: ajuste montado do zero, se
   assert.match(d.ajusteValor.motivo, /^Pagamento corrigido no caixa: combinado com o cliente/);
   /* Pedido sem desconto corrigido para o próprio valor: nenhum ajuste */
   const p1 = await s.criarPedido({ ...entregaTel }, { equipe: true, por: 'Ana', perfil: 'atendente' });
-  const pg1 = await s.pagarPedido(p1.num, { forma: 'pix' }, 'Ana', 'atendente');
+  const pg1 = await s.pagarPedido(p1.num, { forma: 'pix', esperado: total }, 'Ana', 'atendente');
   await s.corrigirMovimento(pg1.pagamentoMov, { valor: total - 1 }, { motivo: 'errado' }, 'Dono', 'admin');
   await s.corrigirMovimento(pg1.pagamentoMov, { valor: total }, { motivo: 'certo' }, 'Dono', 'admin');
   assert.equal((await dados(p1.num)).dados.ajusteValor, null);

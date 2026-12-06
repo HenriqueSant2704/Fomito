@@ -483,8 +483,11 @@ r.post('/caixa/corrigir', balcao, ok((req) => s.corrigirMovimento(String(req.bod
 r.post('/caixa/redividir', balcao, ok((req) => s.redividirComanda(req.body.comanda, req.body, nome(req))));
 /* Frente de caixa (Etapa 3): venda direta de itens que não vão para a cozinha, em uma ou mais formas */
 r.post('/frente/vender', balcao, ok((req) => s.venderNaFrente(req.body || {}, nome(req), req.usuario.perfil)));
-/* Desfazer uma venda da frente lançada errado (Movimentações › lançamento): só com o dia dela aberto, com motivo */
-r.post('/frente/desfazer', balcao, ok((req) => s.desfazerVendaFrente(req.body?.num, req.body || {}, nome(req))));
+/* Desfazer uma venda da frente lançada errado (Movimentações › lançamento e detalhe do pedido), com motivo.
+   Dia da venda aberto: desfaz os lançamentos. Dia já fechado (decisão do dono, 06/12): devolve hoje, de "Devolver de"
+   (caixas: { forma: id }); o atendente só usa os caixas liberados para ele. GET: a janela (formas e caixas possíveis). */
+r.get('/frente/:num/desfazer', balcao, ok((req) => s.opcoesDesfazerFrente(req.params.num, req.usuario)));
+r.post('/frente/desfazer', balcao, ok((req) => s.desfazerVendaFrente(req.body?.num, req.body || {}, nome(req), req.usuario)));
 /* Contas para receber: aviso "em recebimento" (2 minutos, renovado pela tela; o administrador pode assumir) */
 r.post('/frente/reservar', balcao, ok((req) => s.reservarRecebimento(req.body || {}, req.usuario)));
 r.post('/frente/liberar', balcao, ok((req) => s.liberarRecebimento(req.body || {}, req.usuario)));

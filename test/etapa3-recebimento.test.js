@@ -130,8 +130,8 @@ test('frente de caixa: em recebimento e conferência do total', { skip: pular },
   await t.test('pagarPedido × avancarPedido ao mesmo tempo: o pagamento entra uma vez só', async () => {
     const p = await retiradaPronta();
     const r = await Promise.allSettled([
-      s.pagarPedido(p.num, { forma: 'pix' }, 'Ana', 'atendente', ANA),
-      s.avancarPedido(p.num, { de: 'pronto', forma: 'pix' }, 'Bia', 'atendente', BIA),
+      s.pagarPedido(p.num, { forma: 'pix', esperado: p.total }, 'Ana', 'atendente', ANA),
+      s.avancarPedido(p.num, { de: 'pronto', forma: 'pix', esperado: p.total }, 'Bia', 'atendente', BIA),
     ]);
     assert.equal(r.filter((x) => x.status === 'fulfilled').length, 1, r.map((x) => x.reason?.message).join(' | '));
     assert.equal(r.find((x) => x.status === 'rejected').reason.status, 409);

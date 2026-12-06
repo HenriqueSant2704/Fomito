@@ -46,7 +46,7 @@ test('editar pedido em Novos', { skip: pular }, async (t) => {
     await assert.rejects(s.editarPedido(pago.num, { itens: [{ id: a.id, qtd: 2 }] }, 'Ana'), /já foi pago/);
     /* Pago pelo botão "Pagamento" do cartão (Qualidade): também não edita */
     const outro = await s.criarPedido({ ...entrega, pag: 'pix', troco: null, itens: [{ id: a.id, qtd: 1 }] }, { equipe: true });
-    await s.pagarPedido(outro.num, { forma: 'pix' }, 'Ana', 'atendente');
+    await s.pagarPedido(outro.num, { forma: 'pix', esperado: outro.total }, 'Ana', 'atendente');
     await assert.rejects(s.editarPedido(outro.num, { itens: [{ id: a.id, qtd: 2 }] }, 'Ana'), /já foi pago/);
   });
 

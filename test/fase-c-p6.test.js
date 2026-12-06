@@ -67,7 +67,7 @@ test('fase C · P6: troca de nome com o turno marcado aberto e pagamentos da com
   await db.query('INSERT INTO comandas (mesa, dados, total) VALUES (6, $1, 12)', [{ mesa: 6, rodadas: [], abertaPor: 'equipe', abertaEm: Date.now() }]);
   const semConvenio = (await s.fecharComanda(6, { pagamentos: [{ forma: 'pix', valor: 12 }], pessoas: 1 }, GIL, 'garcom')).numero;
   const B = await pedido('local', 'pronto', { cliente: 'Balcão · Bia', pag: 'pix' }, 22);
-  await s.avancarPedido(B, { de: 'pronto', forma: 'pix' }, 'Ana', 'atendente');
+  await s.avancarPedido(B, { de: 'pronto', forma: 'pix', esperado: 22 }, 'Ana', 'atendente');
 
   await t.test('daComanda: com o turno marcado não procura a parte do convênio no JSON dos turnos antigos', async () => {
     /* Um turno antigo fechado com um "convênio" da mesma comanda no JSON: só a varredura do histórico o acharia */
@@ -157,7 +157,7 @@ test('fase C · P6: turno antigo (sem a marca) aberto: o resumo e a lista saem d
   await db.query('INSERT INTO caixas (dados) VALUES ($1)', [{ abertoEm: Date.now(), por: 'Ana', fundo: 0, motoboys: {}, garcons: { Gil: { fundo: 0, definidoEm: 0 } }, movimentos: [], dia, dias: [dia] }]);
   await abrirGaveta(s, 0, { por: 'Ana' });
   const { rows: [{ num }] } = await db.query("INSERT INTO pedidos (modo, status, dados, total) VALUES ('local', 'pronto', $1, 22) RETURNING num", [{ modo: 'local', itens: [], cliente: 'Balcão · Bia', pag: 'pix' }]);
-  await s.avancarPedido(num, { de: 'pronto', forma: 'pix' }, 'Ana', 'atendente');
+  await s.avancarPedido(num, { de: 'pronto', forma: 'pix', esperado: 22 }, 'Ana', 'atendente');
   const { rows: [turno] } = await db.query('SELECT id, dados FROM caixas WHERE aberto');
   assert.equal(pagamentos.turnoNovo(turno), false);
   assert.equal(turno.dados.movimentos.length, 1);

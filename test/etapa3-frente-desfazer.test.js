@@ -123,7 +123,7 @@ test('frente de caixa: corrigir e desfazer (turno da contabilidade nova)', { ski
     await s.cancelarPedido(outro.num, 'Ana', 'teste'); // não deixa pedido em aberto para o fechamento
   });
 
-  await t.test('fechamento da gaveta bate depois de vender e desfazer em dinheiro; dia fechado não desfaz', async () => {
+  await t.test('fechamento da gaveta bate depois de vender e desfazer em dinheiro; dia fechado não corrige', async () => {
     const p = await s.venderNaFrente({ chave: chave(), itens: [{ id: bebida.id, qtd: 1 }], pagamentos: [{ forma: 'dinheiro', valor: bebida.preco, recebido: 100 }] }, 'Ana', 'atendente');
     await s.desfazerVendaFrente(p.num, { motivo: 'Lançada errado' }, 'Ana');
     const fica = await s.venderNaFrente({ chave: chave(), itens: [{ id: bebida.id, qtd: 2 }], pagamentos: [{ forma: 'dinheiro', valor: reais(2 * cent(bebida.preco)), recebido: 100 }] }, 'Ana', 'atendente');
@@ -133,9 +133,9 @@ test('frente de caixa: corrigir e desfazer (turno da contabilidade nova)', { ski
     const fechado = await fecharGaveta(s, { contado: reais(esperado) });
     assert.equal(fechado.diferenca, 0, 'a gaveta bate: a venda desfeita não ficou no esperado');
     assert.equal(fechado.fechouDia, true);
-    /* Dia seguinte (outro turno): a venda do dia fechado não se desfaz mais */
+    /* Dia seguinte (outro turno): a venda do dia fechado não se corrige; desfazer vira devolução de hoje
+       (decisão do dono, 06/12; testes em etapa3-revisao-servidor.test.js) */
     await abrirGaveta(s, reais(esperado));
-    await vaiFalhar(() => s.desfazerVendaFrente(fica.num, { motivo: 'Tarde demais' }, 'Ana'), 409, /dia já fechado/);
     await vaiFalhar(() => s.corrigirMovimento(fica.pagamentos[0].id, { forma: 'pix' }, { motivo: 'x' }, 'Ana', 'atendente'), 404);
   });
 });

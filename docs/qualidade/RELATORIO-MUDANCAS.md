@@ -1320,7 +1320,7 @@ A revisão aprovou a parte principal e apontou os pontos abaixo, todos corrigido
 
 ---
 
-## Etapa 3 · Frente de caixa · servidor (lotes 1 a 5) ✅ (local, branch `etapa3`; 282/282 em 05/12; a tela vem nos lotes 6 e 7)
+## Etapa 3 · Frente de caixa · servidor (lotes 1 a 5) ✅ (local, branch `etapa3`; 282/282 em 05/12; tela nos lotes 6 e 7, 298/298 em 06/12; revisão independente do servidor corrigida no lote 8, 317/317 em 06/12)
 
 Base: plano técnico `docs/qualidade/ETAPA3-PLANO-TECNICO.md` e decisões do dono das seções 9 a 13 de `PLANO-CAIXA-E-CONFIGURACOES.md`. Branch `etapa3`, criada da `qualidade` em `340c860`. Um commit por lote. Esta rodada fez **só o servidor** (e as telas pequenas que o dono precisa para testar: cardápio, Movimentações e garçom). A tela da Frente de caixa (Nova venda, janela de receber, Contas para receber) fica para os lotes 6 e 7.
 
@@ -1385,9 +1385,9 @@ Regras seguidas em todo o dinheiro: **turno travado** (`exigirCaixa`/`caixaAbert
 
 ### Pontos para o dono decidir
 
-1. **Palavra-chave no "Acrescentar item".** O caixa acrescenta itens em qualquer mesa aberta **sem** a palavra-chave da comanda aberta pelo cliente (o garçom e o atendente precisam dela para lançar). A ideia é que o cliente está no caixa pedindo. Confirmar, ou exigir a palavra também aqui.
+1. **Palavra-chave no "Acrescentar item".** O caixa acrescenta itens em qualquer mesa aberta **sem** a palavra-chave da comanda aberta pelo cliente (o garçom e o atendente precisam dela para lançar). A ideia é que o cliente está no caixa pedindo. Confirmar, ou exigir a palavra também aqui. **Dono confirmou em 06/12: fica como está.**
 2. **Cliente informado sem cadastro.** Na venda direta, com um celular que não tem cadastro, o nome é o que a tela mandar (ou "Consumidor final") e **nenhum cadastro é criado**; o pedido fica ligado ao celular. Confirmar, ou criar o cadastro na hora.
-3. **Convênio na Frente de caixa.** Desfazer uma venda no convênio é pela página Convênios ("retirar do convênio"), como os outros pedidos; ali o **estoque não volta** (comportamento atual de `estornarConvenio`).
+3. **Convênio na Frente de caixa.** Desfazer uma venda no convênio é pela página Convênios ("retirar do convênio"), como os outros pedidos; ali o **estoque não volta** (comportamento atual de `estornarConvenio`). **Dono decidiu em 06/12: o estoque volta quando o pedido for da Frente de caixa.** ✅ Feito no lote 8.
 4. **Correção de valor e o relatório de descontos.** Corrigir o valor de uma parte (administrador) muda o valor pago do pedido, mas o lançamento corrigido não leva o `ajuste`: o total de "Descontos e acréscimos" do caixa não conta essa diferença. É o comportamento de antes para entrega e retirada.
 5. **Item servido pelo caixa e tirado depois.** A rodada do caixa já nasce servida: se o item for tirado da conta, o estoque não volta (regra de sempre para rodada servida).
 
@@ -1471,6 +1471,61 @@ Antes: caixa de hoje aberto; em Cardápio, desmarque "Vai para a cozinha" das be
 12. **Garçom vendo "Em recebimento":** com a mesa aberta na Frente de caixa, o celular do garçom mostra "Em recebimento no caixa (Nome)" e não deixa fechar; ao fechar o detalhe (ou trocar de página), libera. A rodada do caixa aparece como "Lançado pelo caixa (Nome)".
 13. **Sem internet:** desligue a rede e conclua uma venda: aparece "Sem resposta do servidor…", a venda fica travada com "Confirmar a venda". Volte a rede e confirme: a venda é registrada uma vez só.
 14. **1280 px:** nas duas abas e na janela de receber, nada rola para o lado; abaixo de 1100 px o resumo desce para baixo da lista.
+
+### Revisão independente do servidor ✅ (06/12; lote 8: correções e devolução de venda de outro dia; 317/317)
+
+O revisor conferiu o servidor dos lotes 1 a 5 com testes próprios (`rev3-achados`), que viraram `test/etapa3-revisao-servidor.test.js`. O que foi feito:
+
+**Defeitos comprovados**
+
+1. **[Dinheiro] Desconto sobre total velho.** Um "outro valor" fixo, mandado sem o total que a tela mostrava, virava um desconto maior em silêncio (R$ 1 combinado virou R$ 41 depois de acrescentarem itens). Agora (`conferirTotal`, `src/servicos.js:1589`):
+   - com desconto ou acréscimo, o `esperado` é **obrigatório**: sem ele, **400 "Confira o total antes de dar desconto."**; diferente do total de agora, **409 "A conta mudou…"**. Vale em `fecharComanda` (`servicos.js:1516`), `pagarPedido` (`801`), `avancarPedido` (`850` e `855`) e também na venda da Frente de caixa (`1783`);
+   - em `pagarPedido` e `avancarPedido`, **Pix e cartão** (uma forma) e as **várias formas** também exigem o `esperado` (o valor passado na maquininha foi o da tela). Sem ele: **400 "A tela está desatualizada: o total da conta não foi enviado. Atualize a página e tente novamente."**, e nada é gravado. Dinheiro sem desconto continua sem o `esperado` (o valor recebido já cobre o total), e a mesa sem desconto também (o total é conferido pelos pagamentos);
+   - **clientes antigos:** a Frente de caixa e o garçom já mandavam o `esperado`. O painel passou a mandar no botão "Pagamento" (`public/painel/painel.js:933`) e no "Confirmar retirada" (`painel.js:1040`). Um painel antigo **em cache**, no Pix ou no cartão, recebe o 400 pedindo para atualizar a página (nada é cobrado em dobro nem perdido). O motoboy (`concluirEntrega`) não usa essas rotas e não muda;
+   - a ordem das conferências ficou: permissão e motivo do desconto (403/400) → pagamento → total.
+2. **Mesma chave com conteúdo diferente.** A venda guarda `dados.frenteHash` (itens com quantidade e tamanho, formas e valores, ajuste e telefone; `hashDaVenda`, `servicos.js:1696`; gravado na linha 1819). Mesma chave com outro conteúdo: **409 "Esta venda já foi registrada (#N) com outros itens ou valores."**; venda já desfeita: **409**, e não mais "repetida" (`vendaPelaChave`, `servicos.js:1712`). O reenvio igual continua devolvendo a venda gravada.
+3. **Índice não usado.** A consulta da chave repete o predicado do índice parcial: `WHERE dados ? 'frenteChave' AND dados->>'frenteChave' = $1` (`servicos.js:1713`); o teste confere o plano com `pedidos_frente_chave`.
+4. **Avaliações.** A taxa de resposta não conta mais a venda da frente (`src/avaliacoes.js:178`).
+
+**Provável**
+
+5. **Deadlock em `estornarConvenio`.** Travava o pedido antes do turno; agora o turno primeiro (`servicos.js:2442`), como todo o resto.
+
+**Sugestões feitas**
+
+- Escolha incluída bloqueada por `p.escolha?.cat`, mesmo quando as opções esgotaram, na venda (`servicos.js:1777`) e no acrescentar (`1674`).
+- Extrato do convênio: "Frente de caixa #N" quando a compra foi na frente (`servicos.js:2281`).
+- "Os mais pedidos" do cliente sem os itens "Somente na loja" (`src/estado.js:285`).
+- A2 (parte de menos de 1 centavo) já era recusada (400, "Informe o valor do pagamento"): virou teste.
+
+**Decisões do dono (06/12, PLANO seção 16)**
+
+- **Venda da Frente de caixa de um dia já fechado: "igual ao pedido pago".** `desfazerVendaFrente` (`servicos.js:1941`) desfaz os próprios lançamentos quando o dia da venda está aberto e, com o dia já fechado, **devolve hoje**:
+  - **uma saída por forma** (`devolverVendaHoje`, `servicos.js:1900`), porque cada forma só pode sair de um caixa que guarda aquela forma (a gaveta não guarda Pix, o banco não guarda dinheiro). A tela tem um "Devolver de" por forma (`caixas: { dinheiro: id, pix: id, … }`); a mesma escolha para todas não seria segura. Cada saída tem o seu caixa conferido e o seu saldo;
+  - o valor de cada forma vem dos **lançamentos ativos** da venda (`pagoDaVendaFrente`, `1876`): uma correção feita no dia da venda vale (ex.: Pix corrigido para crédito devolve no crédito);
+  - mesmo mecanismo do pedido pago: `saidaDeDevolucao` (`servicos.js:1076`), extraída de `devolverHoje` sem mudar as mensagens do pedido; caixa escolhido (ou o padrão de `caixasParaDevolver`, com a troca explicada), conferido (existe, aberto, guarda a forma, a pessoa pode usar, tem saldo); saída de origem e categoria "estorno" no dia de hoje; **chave por forma** `frente:N:devolucao:<forma>`; tudo na mesma transação, com o turno travado primeiro (uma forma recusada desfaz a outra);
+  - o **atendente** só usa os caixas liberados para ele (escolher outro: 403; nenhum possível: "Peça ao administrador para desfazer a venda");
+  - o caixa e o fechamento do dia da venda **não mudam**; o estoque volta; o pedido fica cancelado com `desfeita.devolucoes` (forma, valor, caixa, lançamento). Para o atendente que não vê o caixa, os caixas saem da tela (`estado.js:35`); para o cliente, só `desfeita.em` (`estado.js:26`);
+  - parte da venda no turno aberto e parte não: 409 (não dá para saber com segurança, `partesNoTurnoAberto`, `1863`);
+  - rotas: **`GET /frente/:num/desfazer`** (a janela: formas, caixas e saldo por forma; `rotas.js:489`) e **`POST /frente/desfazer`** com `caixas` (`rotas.js:490`). Convênio continua pela página Convênios.
+  - Tela: em Movimentações, o lançamento de uma venda da frente de um dia já fechado mostra **"Desfazer venda (devolver hoje)"** (`public/painel/caixa.js:943`); no detalhe do pedido, **"Desfazer venda"** (`public/painel/pedido.js:36` e `136`), também no detalhe aberto pelo Histórico de fechamentos. A janela (`janelaDesfazerFrente`, `caixa.js:717`) pede o motivo e, com o dia fechado, o "Devolver de" de cada forma. O detalhe da venda desfeita mostra quem desfez, o motivo e as devoluções (`pedido.js:157`).
+- **Convênio desfeito pela página Convênios:** o estoque volta quando o pedido é da Frente de caixa (`servicos.js:2449`).
+- **Palavra-chave no "Acrescentar":** confirmada como está (teste A4).
+
+**Testes**
+
+- `test/etapa3-revisao-servidor.test.js` (19 novos): A1 a A7 do revisor (chave com outro conteúdo e venda desfeita; parte de menos de 1 centavo; desconto com total velho nas três rotas, Pix e cartão sem o total e dinheiro sem desconto; acrescentar sem a palavra-chave; plano com o índice; taxa de resposta; estoque da rodada servida e da venda desfeita), escolha sem opções, extrato "Frente de caixa #N", mais pedidos do cliente e, no dia já fechado: sem caixa aberto; janela com uma devolução por forma, o padrão trocado e a forma corrigida; atendente (403 e "peça ao administrador"); sem saldo, caixa que não guarda a forma e caixa inválido sem mudar nada (nem a forma que já tinha passado); devolução por forma com o fechamento do dia anterior igual e o estoque de volta; duas abas ao mesmo tempo; o que o atendente e o administrador recebem; venda do turno antigo desfeita no turno novo.
+- Testes existentes que pagavam no Pix ou no cartão sem o total passaram a mandar o `esperado` (devolucao-bordas, editar-pedido, fase-c-equivalencia, fase-c-p6, juncao-turno-antigo, pago-antes, pedido-dinheiro e os da Etapa 3); `pago-antes` ganhou o 400 do desconto sem o total; `etapa3-frente-venda` troca "reenvio com outro conteúdo devolve a venda" pelo 409; `etapa3-frente-desfazer` deixa o "dia fechado não desfaz" (agora devolve hoje).
+- `node --check` sem erro; suíte completa (`fomito_e3_teste`): **317 de 317** (eram 298).
+
+**Roteiro de conferência no navegador (acréscimos)**
+
+1. **Desconto com a conta mudando:** abra a conta de uma mesa na Frente de caixa, dê um desconto como administrador e, antes de concluir, acrescente um item pelo garçom: ao concluir, aparece "A conta mudou…"; o desconto não entra.
+2. **Painel › Pedidos:** "Pagamento" no Pix e "Confirmar retirada" no cartão funcionam (o painel atualizado manda o total). Se outra aba antiga (sem atualizar desde a publicação) tentar, aparece "A tela está desatualizada… Atualize a página".
+3. **Reenvio:** numa venda que deu "Sem resposta do servidor", troque um item e confirme: aparece "Esta venda já foi registrada (#N) com outros itens ou valores." (comece uma venda nova).
+4. **Venda de ontem:** com uma venda da frente de um dia já fechado (Pix + dinheiro), abra o lançamento em Movimentações → "Desfazer venda (devolver hoje)": a janela mostra um "Devolver de" para o dinheiro e outro para o Pix, com o saldo; escolha um caixa sem saldo e veja a recusa; escolha os certos e confirme. Aparecem duas saídas "Estorno da venda #N (Frente de caixa)" hoje; o Histórico de fechamentos do dia da venda não muda; o pedido mostra as devoluções. O mesmo pelo detalhe do pedido.
+5. **Atendente na venda de ontem:** no Pix (banco, que não é dele), a janela avisa "Peça ao administrador para desfazer a venda".
+6. **Convênio da frente:** retire uma venda da frente do convênio na página Convênios: o estoque volta; no extrato, a compra aparece como "Frente de caixa #N".
 
 ## Menu do usuário ✅ (local, branch `qualidade`; revisão independente feita e corrigida; 253/253 em 05/12; aguardando a conferência no navegador)
 

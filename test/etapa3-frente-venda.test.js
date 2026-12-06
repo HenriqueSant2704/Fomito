@@ -109,9 +109,12 @@ test('frente de caixa: venda direta (turno da contabilidade nova)', { skip: pula
     const ajuste = { cobrado, motivo: 'Cliente da casa' };
     await vaiFalhar(() => s.venderNaFrente({ chave: chave(), ajuste, itens: [{ id: bebida.id, qtd: 2 }], pagamentos: [{ forma: 'pix', valor: cobrado }] }, 'Ana', 'atendente'), 403, /Só o administrador/);
     await vaiFalhar(() => s.venderNaFrente({ chave: chave(), ajuste: { cobrado }, itens: [{ id: bebida.id, qtd: 2 }], pagamentos: [{ forma: 'pix', valor: cobrado }] }, 'Dono', 'admin'), 400, /motivo/);
-    await vaiFalhar(() => s.venderNaFrente({ chave: chave(), ajuste, itens: [{ id: bebida.id, qtd: 2 }], pagamentos: [{ forma: 'pix', valor: total }] }, 'Dono', 'admin'), 400, /somam/);
+    /* Revisão: desconto só com o total que a tela mostrava (esperado); sem ele, 400; com outro total, 409 */
+    await vaiFalhar(() => s.venderNaFrente({ chave: chave(), ajuste, itens: [{ id: bebida.id, qtd: 2 }], pagamentos: [{ forma: 'pix', valor: cobrado }] }, 'Dono', 'admin'), 400, /Confira o total antes de dar desconto/);
+    await vaiFalhar(() => s.venderNaFrente({ chave: chave(), ajuste, esperado: reais(cent(total) - 1), itens: [{ id: bebida.id, qtd: 2 }], pagamentos: [{ forma: 'pix', valor: cobrado }] }, 'Dono', 'admin'), 409, /A conta mudou/);
+    await vaiFalhar(() => s.venderNaFrente({ chave: chave(), ajuste, esperado: total, itens: [{ id: bebida.id, qtd: 2 }], pagamentos: [{ forma: 'pix', valor: total }] }, 'Dono', 'admin'), 400, /somam/);
     assert.deepEqual(await contagem(db), antes);
-    const p = await s.venderNaFrente({ chave: chave(), ajuste, itens: [{ id: bebida.id, qtd: 2 }], pagamentos: [{ forma: 'pix', valor: 0.5 }, { forma: 'dinheiro', valor: reais(cent(cobrado) - 50), recebido: 50 }] }, 'Dono', 'admin');
+    const p = await s.venderNaFrente({ chave: chave(), ajuste, esperado: total, itens: [{ id: bebida.id, qtd: 2 }], pagamentos: [{ forma: 'pix', valor: 0.5 }, { forma: 'dinheiro', valor: reais(cent(cobrado) - 50), recebido: 50 }] }, 'Dono', 'admin');
     assert.equal(p.ajusteValor.cobrado, cobrado);
     assert.equal(p.ajusteValor.diferenca, -1);
     const movs = (await pagamentosAbertos(db)).filter((m) => m.pedido === p.num);
@@ -127,7 +130,7 @@ test('frente de caixa: venda direta (turno da contabilidade nova)', { skip: pula
     const itens = [{ id: bebida.id, qtd: 1 }];
     await vaiFalhar(() => s.venderNaFrente({ chave: chave(), itens, pagamentos: [{ forma: 'convenio' }] }, 'Ana', 'atendente'), 400, /conveniado/);
     await vaiFalhar(() => s.venderNaFrente({ chave: chave(), telefone: tel, itens, pagamentos: [{ forma: 'convenio' }, { forma: 'pix', valor: 1 }] }, 'Ana', 'atendente'), 400, /uma forma só/);
-    await vaiFalhar(() => s.venderNaFrente({ chave: chave(), telefone: tel, itens, ajuste: { cobrado: reais(cent(bebida.preco) - 50), motivo: 'Desconto' }, pagamentos: [{ forma: 'convenio' }] }, 'Dono', 'admin'), 400, /convênio/);
+    await vaiFalhar(() => s.venderNaFrente({ chave: chave(), telefone: tel, itens, esperado: bebida.preco, ajuste: { cobrado: reais(cent(bebida.preco) - 50), motivo: 'Desconto' }, pagamentos: [{ forma: 'convenio' }] }, 'Dono', 'admin'), 400, /convênio/);
     await vaiFalhar(() => s.venderNaFrente({ chave: chave(), telefone: '17911112222', itens, pagamentos: [{ forma: 'convenio' }] }, 'Ana', 'atendente'), 403, /convênio/);
     assert.deepEqual(await contagem(db), antes);
     const p = await s.venderNaFrente({ chave: chave(), telefone: tel, itens, pagamentos: [{ forma: 'convenio' }] }, 'Ana', 'atendente');
@@ -151,8 +154,8 @@ test('frente de caixa: venda direta (turno da contabilidade nova)', { skip: pula
     const [a, b] = await Promise.all([s.venderNaFrente(corpo, 'Ana', 'atendente'), s.venderNaFrente(corpo, 'Ana', 'atendente')]);
     assert.equal(a.num, b.num);
     assert.ok(a.repetida || b.repetida, 'a segunda recebe a venda que já existe');
-    const c = await s.venderNaFrente({ ...corpo, pagamentos: [{ forma: 'pix', valor: 999 }] }, 'Ana', 'atendente');
-    assert.equal(c.num, a.num, 'reenvio com outro conteúdo devolve a venda gravada, sem cobrar de novo');
+    /* Revisão: a mesma chave com outro conteúdo não devolve a venda antiga em silêncio */
+    await vaiFalhar(() => s.venderNaFrente({ ...corpo, pagamentos: [{ forma: 'pix', valor: 999 }] }, 'Ana', 'atendente'), 409, new RegExp(`já foi registrada \\(#${a.num}\\) com outros itens ou valores`));
     const { rows: [x] } = await db.query("SELECT count(*)::int AS n FROM pedidos WHERE dados->>'frenteChave' = $1", [k]);
     assert.equal(x.n, 1);
     assert.equal(await saldo(db, 'banco'), banco0 + cent(agua.preco), 'o dinheiro entrou uma vez');

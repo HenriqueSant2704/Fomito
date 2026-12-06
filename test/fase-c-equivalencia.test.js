@@ -54,12 +54,12 @@ async function roteiro(db, s, { antigo = false } = {}) {
 
   /* Retirada no Pix */
   const B = await pedido('local', 'pronto', { cliente: 'Balcão · Bia', pag: 'pix' }, 22);
-  await s.avancarPedido(B, { de: 'pronto', forma: 'pix' }, 'Ana', 'atendente');
+  await s.avancarPedido(B, { de: 'pronto', forma: 'pix', esperado: 22 }, 'Ana', 'atendente');
   ids.B = (await ultimo()).id;
 
   /* Pagamento antecipado no crédito, depois o pedido é cancelado: estorno */
   const C = await pedido('entrega', 'preparo', { cliente: 'Rita', taxa: 6, pag: 'credito' }, 40);
-  const pagoC = await s.pagarPedido(C, { forma: 'credito' }, 'Ana');
+  const pagoC = await s.pagarPedido(C, { forma: 'credito', esperado: 40 }, 'Ana');
   ids.C = pagoC.pagamentoMov;
   await s.cancelarPedido(C, 'Ana', 'Cliente desistiu');
 
@@ -74,7 +74,7 @@ async function roteiro(db, s, { antigo = false } = {}) {
 
   /* Retirada no débito (maquininha) corrigida para Pix: o pagamento troca de caixa (vai para o banco) */
   const D = await pedido('local', 'pronto', { cliente: 'Balcão · Duda', pag: 'debito' }, 18);
-  await s.avancarPedido(D, { de: 'pronto', forma: 'debito' }, 'Ana', 'atendente');
+  await s.avancarPedido(D, { de: 'pronto', forma: 'debito', esperado: 18 }, 'Ana', 'atendente');
   ids.D = (await ultimo()).id;
   await s.corrigirMovimento(ids.D, { forma: 'pix' }, { motivo: 'Cliente pagou no Pix' }, 'Ana', 'atendente');
 
@@ -516,7 +516,7 @@ test('fase C · P3: no turno marcado o servidor lê os pagamentos do caixa novo'
     assert.equal(desfeita.desfeita.motivo, 'Lançada duas vezes');
     await assert.rejects(s.desfazerVendaRapida(v.id, { motivo: 'De novo' }, 'Ana'), /já foi desfeita/);
     const { rows: [{ num }] } = await db.query("INSERT INTO pedidos (modo, status, dados, total) VALUES ('entrega', 'preparo', $1, 20) RETURNING num", [{ modo: 'entrega', cliente: 'Zé', taxa: 0, itens: [], pag: 'pix' }]);
-    await s.pagarPedido(num, { forma: 'pix' }, 'Ana');
+    await s.pagarPedido(num, { forma: 'pix', esperado: 20 }, 'Ana');
     await semJson();
     const cancelado = await s.cancelarPedido(num, 'Ana', 'Cliente desistiu');
     assert.deepEqual([cancelado.estorno.valor, cancelado.estorno.forma], [20, 'pix']);

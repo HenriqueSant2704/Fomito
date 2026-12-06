@@ -708,24 +708,43 @@ async function janelaDesfazerRapida(id) {
   });
 }
 
-/* Desfazer uma venda da Frente de caixa (Etapa 3): todas as formas saem do caixa (ficam riscadas, com o motivo),
-   o estoque volta e o pedido fica cancelado. Só com o dia da venda aberto (o servidor confere). */
+/* Desfazer uma venda da Frente de caixa (Etapa 3): o estoque volta e o pedido fica cancelado.
+   • Dia da venda aberto: todas as formas saem do caixa (ficam riscadas, com o motivo).
+   • Dia da venda já fechado (decisão do dono, 06/12, "igual ao pedido pago"): a devolução entra HOJE como saída
+     "Estorno da venda #N", uma por forma, cada uma no caixa escolhido em "Devolver de" (com o saldo na forma);
+     o fechamento do dia da venda não muda. Quem abre a janela é o servidor (GET /frente/:num/desfazer). */
+const GRUPO_DEV_FRENTE = { dinheiro: "dinheiro", cartao: "cartão", pix: "Pix" };
 async function janelaDesfazerFrente(num) {
-  const partes = (await carregarPagamentosDia()).filter((x) => x.frente && Number(x.pedido) === num && !x.desfeita);
-  if (!partes.length) return toast("Esta venda não está no caixa aberto.", "info");
-  const total = partes.reduce((s, x) => s + x.valor, 0);
+  let op;
+  try { op = await Fomito.api("GET", `/frente/${num}/desfazer`); } catch (err) { return toast(err.message, "info"); }
+  if (op.semCaixa) return toast(op.mensagem, "info");
+  const semOpcao = (op.devolver || []).find((d) => !d.caixas.length);
+  if (semOpcao) {
+    const g = GRUPO_DEV_FRENTE[semOpcao.grupo] || "essa forma";
+    return toast(Fomito.estado.sessao?.perfil === "admin"
+      ? `Nenhum caixa aberto guarda ${g} para devolver a venda #${num}. Abra o caixa ou faça um repasse antes de desfazer.`
+      : `Nenhum caixa que você pode usar guarda ${g} para devolver a venda #${num}. Peça ao administrador para desfazer a venda.`, "info");
+  }
+  const campoDevolver = (d) => `
+    <div class="campo"><label for="devolverFrente-${d.forma}">Devolver de · ${CURTAS[d.forma] || escDia(d.forma)} ${moeda(d.valor)} <span class="obrigatorio">*</span></label>
+      <select id="devolverFrente-${d.forma}" class="input" data-devolver-forma="${escDia(d.forma)}">${d.caixas.map((k) => `<option value="${k.id}" ${k.id === d.padrao ? "selected" : ""}>${escDia(k.nome)} · ${moeda(k.saldo / 100)} em ${GRUPO_DEV_FRENTE[d.grupo]}</option>`).join("")}</select>
+      <span class="pequeno fraco">${d.trocado ? `${d.grupo === "dinheiro" ? "A sua gaveta" : `O caixa ${escDia(d.trocado.de)}`} não tem ${moeda(d.valor)} em ${GRUPO_DEV_FRENTE[d.grupo]}; foi sugerido o caixa ${escDia(d.trocado.para)}. ` : ""}Sem saldo suficiente, escolha outro caixa ou faça um repasse antes.</span></div>`;
   janelaCaixa(`Desfazer venda #${num}`, `
-    <div class="conferencia"><div class="entre"><span class="forte">${escDia(String(partes[0].ref || "").replace(/^Frente de caixa #\d+ · /, ""))}</span><span class="num forte">${moeda(total)}</span></div><div class="pequeno suave">${partes.map((x) => `${CURTAS[x.forma] || escDia(x.forma)} ${moeda(x.valor)}`).join(" · ")} · lançada por ${escDia(partes[0].por)} às ${horaCaixa(partes[0].hora)}</div></div>
+    <div class="conferencia"><div class="entre"><span class="forte">${escDia(op.cliente)}</span><span class="num forte">${moeda(op.valor)}</span></div><div class="pequeno suave">${op.formas.map((x) => `${CURTAS[x.forma] || escDia(x.forma)} ${moeda(x.valor)}`).join(" · ")}</div></div>
     <div class="campo"><label for="motivoFrente">Motivo <span class="obrigatorio">*</span></label><input id="motivoFrente" class="input" placeholder="Ex.: registrada em duplicidade"></div>
-    <div class="aviso">${icone("cadeado", "ic--sm")}<span>Todas as formas de pagamento desta venda deixam de contar no caixa, mas continuam visíveis, riscadas, com o seu nome e o motivo. Devolva o valor ao cliente, se for o caso.</span></div>
+    ${op.hoje
+      ? `<div class="aviso">${icone("cadeado", "ic--sm")}<span>Todas as formas de pagamento desta venda deixam de contar no caixa, mas continuam visíveis, riscadas, com o seu nome e o motivo. Devolva o valor ao cliente, se for o caso.</span></div>`
+      : `<div class="aviso aviso--perigo">${icone("dinheiro", "ic--sm")}<span>Esta venda é de um <b>dia já fechado</b>. Ao desfazer, a devolução entra hoje como saída “Estorno da venda #${num}”, uma por forma, no caixa escolhido abaixo; o fechamento do dia da venda não muda. O estoque volta. A devolução do valor ao cliente deve ser feita pela loja.</span></div>
+         ${op.devolver.map(campoDevolver).join("")}`}
     <p class="form-erro" id="erroCaixa" hidden></p>
-    <button class="btn btn--perigo btn--bloco" data-ok>${icone("fechar", "ic--sm")} Desfazer venda</button>`,
+    <button class="btn btn--perigo btn--bloco" data-ok>${icone("fechar", "ic--sm")} ${op.hoje ? "Desfazer venda" : "Desfazer e devolver hoje"}</button>`,
   async (c) => {
     const erro = (t) => { $("#erroCaixa", c).textContent = t; $("#erroCaixa", c).hidden = false; return false; };
     const motivo = $("#motivoFrente", c).value.trim();
     if (!motivo) return erro("Informe o motivo.");
-    try { await Fomito.caixa.desfazerFrente(num, motivo); } catch (err) { return erro(err.message); }
-    toast(`Venda #${num} desfeita`, "fechar");
+    const caixas = Object.fromEntries([...c.querySelectorAll("[data-devolver-forma]")].map((s) => [s.dataset.devolverForma, Number(s.value)]));
+    try { await Fomito.caixa.desfazerFrente(num, motivo, op.hoje ? null : caixas); } catch (err) { return erro(err.message); }
+    toast(op.hoje ? `Venda #${num} desfeita` : `Venda #${num} desfeita: devolução registrada no caixa de hoje`, "fechar");
   });
 }
 
@@ -919,7 +938,10 @@ async function acoesPagamentoMov(m) {
   const cx = Fomito.caixa.aberto();
   if (!m.detalhes?.ref) return SEM_ACAO_PAGAMENTO;
   if (!cx || String(m.detalhes.turno) !== String(cx.id)) {
-    return `<p class="pequeno fraco">Venda de um dia já fechado: o pagamento não pode mais ser corrigido. Os detalhes do dia estão em Caixas › Histórico de fechamentos.</p>`;
+    /* Venda da Frente de caixa de um dia já fechado (decisão do dono, 06/12): desfaz com a devolução de hoje */
+    const frente = m.detalhes?.frente && m.pedido != null && m.forma !== "convenio" && cx
+      ? `<div class="linha" style="gap:8px;flex-wrap:wrap"><button type="button" class="btn btn--contorno btn--sm" data-pag-desfazer-frente="${Number(m.pedido)}">${icone("fechar", "ic--sm")} Desfazer venda (devolver hoje)</button></div>` : "";
+    return `<p class="pequeno fraco">Venda de um dia já fechado: o pagamento não pode mais ser corrigido. Os detalhes do dia estão em Caixas › Histórico de fechamentos.</p>${frente}`;
   }
   let p;
   try { p = (await carregarPagamentosDia()).find((x) => x.id === m.detalhes.ref); } catch (err) { return `<p class="form-erro">${escDia(err.message)}</p>`; }

@@ -20,8 +20,10 @@ const pedidoParaTela = (r) => {
 /* Terceira revisão: do desconto ou do "outro valor" vai só a conta (sem o motivo interno nem quem deu); os históricos ficam no servidor */
 /* Etapa 3: a chave da venda da Frente de caixa e o aviso "em recebimento" também ficam com a equipe */
 const pedidoParaCliente = (r) => {
-  const { ajusteValorHistorico: _h, ajustePedidoHistorico: _hp, frenteChave: _fc, recebendo: _rc, ...p } = pedidoParaTela(r);
+  const { ajusteValorHistorico: _h, ajustePedidoHistorico: _hp, frenteChave: _fc, frenteHash: _fh, recebendo: _rc, ...p } = pedidoParaTela(r);
   if (p.estorno) p.estorno = { em: p.estorno.em, valor: p.estorno.valor, forma: p.estorno.forma, ...(p.estorno.devolucao ? { devolucao: true } : {}) };
+  /* Venda da frente desfeita (revisão): só quando; o motivo interno, quem desfez e os caixas da devolução ficam com a equipe */
+  if (p.desfeita) p.desfeita = { em: p.desfeita.em, ...(p.desfeita.devolucao ? { devolucao: true } : {}) };
   if (p.ajusteValor) p.ajusteValor = { total: p.ajusteValor.total, cobrado: p.ajusteValor.cobrado, diferenca: p.ajusteValor.diferenca };
   if (p.ajustePedido) p.ajustePedido = { tipo: p.ajustePedido.tipo, valor: p.ajustePedido.valor, ...(p.ajustePedido.percentual ? { percentual: p.ajustePedido.percentual } : {}) };
   return p;
@@ -29,6 +31,14 @@ const pedidoParaCliente = (r) => {
 /* Motoboy e atendente que não vê o caixa da devolução: sem o caixa, o nome do caixa e o lançamento do estorno.
    caixasVistos: ids dos caixas que a pessoa vê (null = todos, o administrador). */
 const semCaixaDoEstorno = (p, caixasVistos) => {
+  /* Venda da frente desfeita num dia fechado (revisão): o mesmo para cada devolução (uma por forma) */
+  if (p.desfeita?.devolucoes && caixasVistos) {
+    p = { ...p, desfeita: { ...p.desfeita, devolucoes: p.desfeita.devolucoes.map((d) => {
+      if (caixasVistos.has(Number(d.caixa))) return d;
+      const { caixa: _c, caixaNome: _n, movimento: _m, ...resto } = d;
+      return resto;
+    }) } };
+  }
   if (!p.estorno?.caixa || (caixasVistos && caixasVistos.has(Number(p.estorno.caixa)))) return p;
   const { caixa: _c, caixaNome: _n, movimento: _m, ...estorno } = p.estorno;
   return { ...p, estorno };
@@ -269,6 +279,11 @@ async function estado(req, res) {
     r.cardapio = u?.perfil === 'admin' ? atual.cardapio : u ? loja.cardapioPublico() : loja.cardapioDoCliente();
   }
   r.maisPedidos = await maisPedidos();
+  /* Revisão da Etapa 3: o cliente não recebe os itens "Somente na loja" também na lista dos mais pedidos */
+  if (!u) {
+    const soLoja = new Set(atual.cardapio.produtos.filter((p) => p.online === false).map((p) => p.id));
+    if (soLoja.size) r.maisPedidos = r.maisPedidos.filter((id) => !soLoja.has(id));
+  }
   r.loja = loja.funcionamento(); // aberto agora? (horário + "Recebendo pedidos")
 
   // Mesa do QR Code (?m=código). Vale também para a equipe testar o cardápio como cliente.

@@ -69,8 +69,8 @@ test('junção: pago antes no turno antigo e travas do caminho único', { skip: 
   await t.test('dois pagamentos ao mesmo tempo: só um entra', async () => {
     const p = await s.criarPedido({ ...entregaTel }, { equipe: true, por: 'Ana' });
     const r = await Promise.allSettled([
-      s.pagarPedido(p.num, { forma: 'pix' }, 'Ana', 'atendente'),
-      s.pagarPedido(p.num, { forma: 'pix' }, 'Bia', 'atendente'),
+      s.pagarPedido(p.num, { forma: 'pix', esperado: p.total }, 'Ana', 'atendente'),
+      s.pagarPedido(p.num, { forma: 'pix', esperado: p.total }, 'Bia', 'atendente'),
     ]);
     assert.equal(r.filter((x) => x.status === 'fulfilled').length, 1);
     assert.equal((await turnoAberto()).dados.movimentos.filter((x) => x.pedido === p.num).length, 1);
