@@ -21,6 +21,7 @@ const contaAsCegas = (usuario) => !!usuario && !require('./permissoes').pode(usu
 const sessoes = require('./caixa/sessoes');
 const categorias = require('./caixa/categorias'); // categoria do sistema "estorno" (devolução de pedido pago num caixa já fechado)
 const formasPag = require('./formas'); // Etapa 5 · lote 2: o cadastro das formas de pagamento
+const taxas = require('./caixa/taxas'); // receber juntas (07/12): a taxa de uma passada repartida entre as contas
 const servicoMesa = require('./servico'); // Etapa 5 · lote 6: o serviço da mesa
 const receber = require('../public/compartilhado/js/caixas-receber.js'); // caixa padrão da devolução (a mesma regra de quem recebe)
 /* Fase C: os pagamentos do turno marcado vêm do caixa novo (adaptador); os do turno antigo, do JSON */
@@ -2247,6 +2248,8 @@ async function gravarPedido(c, p, total) {
  */
 async function acrescentarNaRetirada(num, { itens: itensRecebidos, chave } = {}, por, usuario = null) {
   if (!usuario) falhar(401, 'Entre novamente para continuar.');
+  /* Revisão (07/12): como receber a retirada na Frente, mexer no pedido pede também "Pedidos" */
+  if (!require('./permissoes').pode(usuario, 'tela.pedidos')) falhar(403, 'Para acrescentar itens na retirada, é preciso a permissão "Pedidos".');
   const k = chaveDoEnvio(chave);
   const hash = hashDoAcrescimo(itensRecebidos);
   const n = Number(num);
@@ -2277,8 +2280,11 @@ async function acrescentarNaRetirada(num, { itens: itensRecebidos, chave } = {},
       baixa = await estoque.baixarPedido(c, cardapio, { num: p.num, itens: novos }, por);
       if (baixa) mud.estoque = p.estoque ? { ...p.estoque, baixado: [...(p.estoque.baixado || []), ...baixa.baixado] } : { ...baixa, soAcrescimos: true };
     }
+    /* Revisão (07/12): o total e o desconto em R$ de antes, para tirar o acréscimo voltar a um estado já autorizado */
+    const descontoAntes = p.ajustePedido?.tipo === 'desconto' && !p.ajustePedido.percentual ? Number(p.ajustePedido.valor) : null;
     const acrescimo = {
       id: crypto.randomBytes(6).toString('base64url'), em: Date.now(), por, quem: quemE(usuario), itens: novos,
+      antes: { total: Number(p.total), ...(descontoAntes != null ? { desconto: descontoAntes } : {}) },
       ...(baixa ? { estoque: baixa.baixado } : {}), ...(trocoAntes != null ? { trocoAntes } : {}), ...(k ? { chave: k, hash } : {}),
     };
     mud.acrescimos = [...(p.acrescimos || []), acrescimo];
@@ -2297,6 +2303,7 @@ async function acrescentarNaRetirada(num, { itens: itensRecebidos, chave } = {},
 async function tirarAcrescimoRetirada(num, { acrescimo, motivo } = {}, por, usuario = null) {
   if (!usuario) falhar(401, 'Entre novamente para continuar.');
   if (!require('./permissoes').pode(usuario, 'pedidos.cancelar')) falhar(403, 'Para tirar um item acrescentado, é preciso a permissão "Cancelar pedidos e mesas".');
+  if (!require('./permissoes').pode(usuario, 'tela.pedidos')) falhar(403, 'Para tirar itens da retirada, é preciso a permissão "Pedidos".');
   const porque = texto(motivo, 200);
   if (!porque) falhar(400, 'Informe o motivo.');
   const n = Number(num);
@@ -2321,12 +2328,18 @@ async function tirarAcrescimoRetirada(num, { acrescimo, motivo } = {}, por, usua
     const mud = { itens, ...ajusteNoTotalNovo(p, total, por, 'Item acrescentado tirado na Frente de caixa') };
     const aj = mud.ajustePedido || p.ajustePedido;
     const teto = tetoDaEdicao(usuario);
-    if (aj?.tipo === 'desconto' && !aj.percentual && teto != null && aj.valor > arred((total * teto) / 100) + 0.005) {
+    /* Revisão (07/12): tirar só volta a um estado já autorizado quando, depois de tirar, o desconto em R$ pesa no máximo o
+       que pesava antes do acréscimo (em %). Aí ninguém fica travado pelo próprio limite; fora disso, vale o limite de quem tira. */
+    const voltaAoAutorizado = aj?.tipo === 'desconto' && !aj.percentual && a.antes?.desconto != null && Number(a.antes.total) > 0
+      && Number(aj.valor) / total <= Number(a.antes.desconto) / Number(a.antes.total) + 1e-9;
+    if (aj?.tipo === 'desconto' && !aj.percentual && teto != null && !voltaAoAutorizado && aj.valor > arred((total * teto) / 100) + 0.005) {
       falhar(409, teto === 0 && !podeAjustar(usuario)
         ? 'Remova ou altere o desconto antes de tirar o item: com o pedido menor, ele passaria a pesar mais, e seu acesso não permite dar desconto.'
         : `Remova ou altere o desconto antes de tirar o item: ele passaria do limite de ${Number(teto).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%.`);
     }
     if (aj?.tipo === 'desconto' && aj.valor > total - 0.01) falhar(409, `O desconto do pedido #${p.num} (${moedaTexto(aj.valor)}) ficaria maior que o novo total. Remova ou altere o desconto antes de tirar o item.`);
+    /* Revisão (07/12): o troco "para" que o acréscimo tirou volta, se cobrir o valor a cobrar de novo */
+    if (a.trocoAntes != null && p.troco == null && p.pag === 'dinheiro' && Number(a.trocoAntes) >= arred(total + difAjuste(aj)) - 0.005) mud.troco = a.trocoAntes;
     /* Estoque: o que saiu com o acréscimo (em preparo ou pronto) ou, acrescentado em Novos, o que saiu no aceite por ele */
     const saiuNoAceite = !a.estoque && p.estoque?.baixado?.length && !p.estoque.soAcrescimos && Number(p.aceitoEm) > Number(a.em);
     const devolver = a.estoque || (saiuNoAceite
@@ -2349,6 +2362,7 @@ async function tirarAcrescimoRetirada(num, { acrescimo, motivo } = {}, por, usua
    transação), com a sua parte do pagamento. Serviço da mesa, caixa novo (ponte.espelhar), taxa da maquininha, prazo e
    "A receber" seguem cada conta como se ela fosse recebida sozinha. Qualquer recusa (conta mudou, reservada por outra
    pessoa, caixa sem a forma...) desfaz tudo.
+   Taxa da forma (revisão): uma passada só por forma; a taxa é calculada uma vez e repartida pelas fatias (taxas.repartir).
    Regra de divisão (dividirPartes): as contas na ordem em que foram abertas (a mais antiga primeiro); as formas na ordem em
    que vieram, com o dinheiro por último. Cada conta é preenchida forma por forma até fechar o valor dela, em centavos; o que
    sobra da forma passa para a conta seguinte. Assim o dinheiro fica nas últimas contas e o troco inteiro fica numa conta só:
@@ -2364,7 +2378,7 @@ const semChaveJuntas = ({ chave: _c, hash: _h, ...j }) => j;
 const hashDasJuntas = ({ contas, pagamentos: partes }) => {
   const c2 = (v) => (v == null || v === '' ? null : cent(numero(v)));
   return crypto.createHash('sha256').update(JSON.stringify({
-    contas: (Array.isArray(contas) ? contas : []).map((x) => [String(x?.tipo ?? ''), Number(x?.id), c2(x?.esperado)]),
+    contas: (Array.isArray(contas) ? contas : []).map((x) => [String(x?.tipo ?? ''), Number(x?.id), c2(x?.esperado), x?.abertaEm == null ? null : Number(x.abertaEm)]),
     pagamentos: (Array.isArray(partes) ? partes : []).map((x) => [String(x?.forma ?? ''), c2(x?.valor), c2(x?.recebido), x?.caixa ?? null]),
   })).digest('base64url').slice(0, 32);
 };
@@ -2411,10 +2425,11 @@ async function contasDasJuntas(c, j) {
  * Procura só nos últimos 15 minutos (o reenvio vale por 10, exigirEnvioRecente). Outro conteúdo: 409.
  */
 async function juntasPelaChave(c, chave, hash) {
+  /* Os índices parciais pedidos_recebido_junto e comandas_recebido_junto (fim do schema.sql): o mesmo predicado */
   const { rows: [linha] } = await c.query(`SELECT dados->'recebidoJunto' AS j FROM pedidos
-      WHERE atualizado_em > now() - interval '15 minutes' AND dados->'recebidoJunto'->>'chave' = $1
+      WHERE dados ? 'recebidoJunto' AND dados->'recebidoJunto'->>'chave' = $1 AND atualizado_em > now() - interval '15 minutes'
     UNION ALL SELECT dados->'recebidoJunto' FROM comandas
-      WHERE NOT aberta AND fechada_em > now() - interval '15 minutes' AND dados->'recebidoJunto'->>'chave' = $1
+      WHERE dados ? 'recebidoJunto' AND dados->'recebidoJunto'->>'chave' = $1 AND NOT aberta AND fechada_em > now() - interval '15 minutes'
     LIMIT 1`, [chave]);
   if (!linha) return null;
   const j = linha.j;
@@ -2438,7 +2453,7 @@ async function receberJuntas({ contas, pagamentos: partes, chave } = {}, por, pe
   if (antes) return antes;
   if (!Array.isArray(contas) || contas.length < 2) falhar(400, 'Escolha pelo menos duas contas para receber juntas.');
   if (contas.length > 20) falhar(400, 'Receba no máximo 20 contas juntas.');
-  const lista = contas.map((x) => ({ tipo: ['mesa', 'pedido'].includes(x?.tipo) ? x.tipo : null, id: Number(x?.id), esperado: x?.esperado }));
+  const lista = contas.map((x) => ({ tipo: ['mesa', 'pedido'].includes(x?.tipo) ? x.tipo : null, id: Number(x?.id), esperado: x?.esperado, abertaEm: x?.abertaEm ?? null }));
   if (lista.some((x) => !x.tipo || !Number.isInteger(x.id) || x.esperado == null || x.esperado === '')) falhar(400, 'A tela está desatualizada. Atualize a página e tente novamente.');
   if (new Set(lista.map((x) => `${x.tipo}:${x.id}`)).size !== lista.length) falhar(400, 'A mesma conta foi escolhida duas vezes.');
   if (!Array.isArray(partes) || !partes.length) falhar(400, 'Informe o pagamento.');
@@ -2453,6 +2468,8 @@ async function receberJuntas({ contas, pagamentos: partes, chave } = {}, por, pe
       if (x.tipo === 'mesa') {
         const linha = await comandaAberta(c, x.id);
         if (!linha) falhar(404, `A ${mesaTexto(x.id)} não tem conta aberta.`);
+        /* Lote 3C (revisão, 07/12): a comanda que a tela mostrava (abertaEm). Fechada e reaberta com o mesmo total: 409 */
+        if (x.abertaEm != null && linha.dados.abertaEm && Number(x.abertaEm) !== Number(linha.dados.abertaEm)) falhar(409, `A ${mesaTexto(linha.mesa)} foi fechada e reaberta. Confira a conta.`);
         conferirRecebendo(linha.dados, usuario, `A ${mesaTexto(linha.mesa)} está sendo recebida`);
         Object.assign(x, {
           valor: arred(Number(linha.total) + valorDoServico(servicoDaMesa(linha))), rotulo: mesaTexto(linha.mesa), oQue: `a ${mesaTexto(linha.mesa)}`,
@@ -2473,7 +2490,9 @@ async function receberJuntas({ contas, pagamentos: partes, chave } = {}, por, pe
     }
     const ordem = [...lista].sort((a, b) => a.desde - b.desde); // a mais antiga primeiro (empate: a ordem da tela)
     const total = arred(ordem.reduce((s, x) => s + x.valor, 0));
-    const conferidas = await conferirPartes(partes, total, { c }); // formas, caixas e a soma exata em centavos
+    /* Só mesas: as formas da mesa (como receber a mesa sozinha); com retirada, as da Frente de caixa */
+    const canal = ordem.every((x) => x.tipo === 'mesa') ? 'mesa' : 'frente';
+    const conferidas = await conferirPartes(partes, total, { c, canal }); // formas, caixas e a soma exata em centavos
     const naoPronta = ordem.find((x) => x.tipo === 'pedido' && x.status !== 'pronto');
     if (naoPronta && conferidas.length > 1) falhar(400, `O pedido #${naoPronta.id} ainda não está pronto: com ele, receba as contas em uma forma só.`);
     /* Divisão: o dinheiro por último; o troco de cada parte de dinheiro fica na última fatia dela */
@@ -2488,20 +2507,32 @@ async function receberJuntas({ contas, pagamentos: partes, chave } = {}, por, pe
       if (x.forma !== 'dinheiro') return base;
       return { ...base, recebido: ultima.get(f.parte) === `${i}:${j}` ? arred(valor + Number(x.troco || 0)) : valor };
     }));
+    /* Taxa da forma (revisão, 07/12): uma passada só por forma. Calculada uma vez sobre o valor inteiro da forma e repartida
+       pelas fatias (taxas.repartir: a fixa na primeira, o percentual pelo maior resto). Cada conta grava a sua fatia. */
+    const taxaDe = new Map();
+    for (const [k, x] of formas.entries()) {
+      const fc = await formasPag.porCodigo(x.forma, { c });
+      if (!fc || fc.tipo === 'dinheiro' || fc.tipo === 'convenio' || !(fc.taxaBp > 0 || fc.taxaFixa > 0)) continue;
+      const posicoes = [];
+      divisao.forEach((l, i) => l.forEach((fa, j) => { if (fa.parte === k) posicoes.push([i, j, fa.valor]); }));
+      const rep = taxas.repartir(posicoes.map((p) => p[2]), fc.taxaBp, fc.taxaFixa);
+      posicoes.forEach(([i, j, valor], n) => taxaDe.set(`${i}:${j}`, { forma: x.forma, valor, ...rep[n] }));
+    }
+    const filaDa = (i) => divisao[i].map((_, j) => taxaDe.get(`${i}:${j}`)).filter(Boolean);
     /* Cada conta pelo caminho de sempre, nesta transação */
     const depois = [];
     for (const [i, x] of ordem.entries()) {
       const fs = fatias[i];
       if (x.tipo === 'mesa') {
-        const r = await fecharComanda(x.id, { pagamentos: fs, pessoas: 1, esperado: x.valor }, por, perfil, usuario, { c, semAviso: true });
+        const r = await taxas.comPartes(filaDa(i), () => fecharComanda(x.id, { pagamentos: fs, pessoas: 1, esperado: x.valor, abertaEm: x.abertaEm }, por, perfil, usuario, { c, semAviso: true }));
         x.numero = r.fechada.numero;
         depois.push(r.agradecer);
       } else if (x.status === 'pronto') {
-        const p = await avancarPedido(x.id, { de: 'pronto', esperado: x.valor, pagamentos: fs }, por, perfil, usuario, { c, semAviso: true });
+        const p = await taxas.comPartes(filaDa(i), () => avancarPedido(x.id, { de: 'pronto', esperado: x.valor, pagamentos: fs }, por, perfil, usuario, { c, semAviso: true }));
         depois.push(() => whatsapp.avisar(p, 'retirado'));
       } else {
         const f = fs[0];
-        await pagarPedido(x.id, { forma: f.forma, recebido: f.recebido, caixa: f.caixa, esperado: x.valor }, por, perfil, usuario, { c });
+        await taxas.comPartes(filaDa(i), () => pagarPedido(x.id, { forma: f.forma, recebido: f.recebido, caixa: f.caixa, esperado: x.valor }, por, perfil, usuario, { c }));
       }
       x.partes = fs.map((f) => ({ forma: f.forma, valor: f.valor, ...(f.recebido != null ? { recebido: f.recebido, troco: arred(f.recebido - f.valor) } : {}) }));
     }
@@ -2570,7 +2601,8 @@ function resumoDasPartes(partes) {
  * Confere as partes do pagamento (várias formas) contra o valor a cobrar, em centavos.
  * Convênio: só como forma única (a conta vai para o cliente conveniado). Devolve as partes conferidas.
  */
-async function conferirPartes(partes, cobrar, { aceitaConvenio = false, c = null } = {}) {
+/* canal (receber juntas, 07/12): 'frente' (padrão); um conjunto só de mesas confere pelo canal da mesa */
+async function conferirPartes(partes, cobrar, { aceitaConvenio = false, c = null, canal = 'frente' } = {}) {
   if (!Array.isArray(partes) || !partes.length) falhar(400, 'Informe o pagamento.');
   if (partes.length > 10) falhar(400, 'Utilize no máximo 10 formas de pagamento na mesma conta.');
   /* Lote 3b (revisão do lote 2): as formas que não são convênio são conferidas por conferirPagamento (canal balcão), que dá
@@ -2581,7 +2613,7 @@ async function conferirPartes(partes, cobrar, { aceitaConvenio = false, c = null
     return null; // quem chama confere o convênio (cliente, limite)
   }
   const conferidas = [];
-  for (const x of partes) conferidas.push(await conferirPagamento(x, { canal: 'frente', c }));
+  for (const x of partes) conferidas.push(await conferirPagamento(x, { canal, c }));
   const soma = conferidas.reduce((s, x) => s + cent(x.valor), 0);
   if (soma !== cent(cobrar)) falhar(400, `Os pagamentos somam ${reaisTexto(soma / 100)}, mas a conta é ${reaisTexto(cobrar)}.`);
   return conferidas;

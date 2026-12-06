@@ -208,6 +208,7 @@ Entrega não aparece aqui: quem recebe é o motoboy.
 4. Com **Imprimir comprovante**, sai o comprovante de cada conta e um resumo com o total e as formas.
 - No recebimento conjunto não há desconto, acréscimo nem convênio. Para isso, receba a conta sozinha. O desconto que o pedido já tinha (botão "Pagamento") continua valendo.
 - Retirada ainda não pronta entra no conjunto só com uma forma de pagamento.
+- A taxa da maquininha é a de uma passada só por forma, dividida entre as contas.
 - **Cancelar** sai do modo e libera as contas.
 
 **Serviço da mesa na conta** (quando a loja cobra o serviço):

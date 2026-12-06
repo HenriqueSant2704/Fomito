@@ -126,7 +126,16 @@ window.Fomito = window.Fomito || {};
     concluido: { nome: "Entregue", cor: "verde", icone: "check" },
     cancelado: { nome: "Cancelado", cor: "vermelho", icone: "fechar" },
   };
+  /* Receber várias contas juntas (07/12): "Recebida junto com Pedido #12 e Mesa 03 (comanda #5)", sem a própria conta.
+     propria: { tipo: "pedido", id } ou { tipo: "mesa", numero }. Só a equipe recebe a marca (o app do cliente, não). */
+  const textoJunto = (j, propria = {}) => {
+    if (!Array.isArray(j?.contas)) return "";
+    const outras = j.contas.filter((x) => !(x.tipo === propria.tipo && (x.tipo === "mesa" ? x.numero === propria.numero : x.id === propria.id)));
+    const nomes = outras.map((x) => (x.tipo === "mesa" && x.numero ? `${x.rotulo} (comanda #${x.numero})` : x.rotulo));
+    if (!nomes.length) return "";
+    return `Recebida junto com ${nomes.length > 1 ? `${nomes.slice(0, -1).join(", ")} e ${nomes.at(-1)}` : nomes[0]}`;
+  };
   const hora = (ts) => (ts ? new Date(ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "-");
 
-  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, editar, avancar, ajustar, pagar, cancelar, sairParaEntrega, concluirEntrega, total, aCobrar, valorPago, formasPagas, textoFormas, difAjuste, pagoAntes, precoItem, qtdItens, textoEndereco, STATUS, hora };
+  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, editar, avancar, ajustar, pagar, cancelar, sairParaEntrega, concluirEntrega, total, aCobrar, valorPago, formasPagas, textoFormas, difAjuste, pagoAntes, precoItem, qtdItens, textoEndereco, STATUS, hora, textoJunto };
 })();

@@ -910,7 +910,7 @@ function frItensConta(alvo) {
     const { doPedido, acrescimos } = frAcrescimosDoPedido(alvo.p);
     if (!acrescimos.length) return frLinhasItens(alvo.p.itens.map(linha));
     /* Tirar um acréscimo: quem está com a conta e tem "Cancelar pedidos e mesas" (a mesma regra de tirar da mesa um item servido) */
-    const tirar = frente.conta?.estado === "minha" && pode("pedidos.cancelar");
+    const tirar = frente.conta?.estado === "minha" && pode("pedidos.cancelar") && pode("tela.pedidos");
     const quem = [...new Set(acrescimos.map((a) => a.por).filter(Boolean))].join(", ");
     return `
       <span class="rotulo">Do pedido</span>${frLinhasItens(doPedido.map(linha))}
@@ -944,7 +944,7 @@ function frDetalheConta() {
     <div id="frContaSituacao">${frSituacaoConta()}</div>
     <span class="pequeno suave" id="frContaSub">${sub}</span>
     <div class="frente-itens" id="frContaItens">${frItensConta(alvo)}</div>
-    ${minha ? frCampoBusca("conta", { id: "frBuscaConta", placeholder: "Acrescentar item do cardápio" }) : ""}
+    ${minha && (alvo.tipo === "mesa" || pode("tela.pedidos")) ? frCampoBusca("conta", { id: "frBuscaConta", placeholder: "Acrescentar item do cardápio" }) : ""}
     ${minha && !alvo.ajusteFixo ? frBlocoAjuste("conta") : ""}
     <div id="frTotaisConta">${frTotais("conta")}</div>`;
 }
@@ -1268,7 +1268,9 @@ async function frReservarJuntas(alvos) {
   return ok;
 }
 /* As formas que valem em todas as contas do conjunto: Frente de caixa, mesa (com mesa) e balcão (com retirada não pronta) */
-const frCanaisJuntas = (alvos) => ["frente", ...(alvos.some((x) => x.tipo === "mesa") ? ["mesa"] : []), ...(alvos.some((x) => x.umaForma) ? ["balcao"] : [])];
+/* Revisão (07/12): só mesas, as formas da mesa (como no servidor) */
+const frCanaisJuntas = (alvos) => (alvos.every((x) => x.tipo === "mesa") ? ["mesa"]
+  : ["frente", ...(alvos.some((x) => x.tipo === "mesa") ? ["mesa"] : []), ...(alvos.some((x) => x.umaForma) ? ["balcao"] : [])]);
 
 async function frReceberJuntas() {
   const j = frente.juntas;
@@ -1288,7 +1290,8 @@ async function frReceberJuntas() {
   frPintarContas({ forcar: true });
   const alvos = frAlvosJuntas(); // os valores de agora
   const total = frArred(alvos.reduce((s, x) => s + x.valor, 0));
-  const contas = alvos.map((x) => ({ tipo: x.tipo, id: x.id, esperado: x.valor }));
+  /* Revisão (07/12): a mesa leva qual comanda a tela mostrava (abertaEm): fechada e reaberta com o mesmo total, 409 */
+  const contas = alvos.map((x) => ({ tipo: x.tipo, id: x.id, esperado: x.valor, ...(x.tipo === "mesa" && x.c.abertaEm ? { abertaEm: x.c.abertaEm } : {}) }));
   const limpa = (x) => ({ forma: x.forma, valor: x.valor, ...(x.forma === "dinheiro" ? { recebido: x.recebido } : {}), caixa: x.caixa });
   j.enviando = true;
   const r = await janelaReceber({

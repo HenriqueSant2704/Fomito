@@ -110,8 +110,8 @@ const TABELA = [
   ['POST /frente/reservar',                              'balcao', 'pode tela.frente'],
   ['POST /frente/liberar',                               'balcao', 'pode tela.frente'],
   ['POST /frente/acrescentar',                           'balcao', 'pode tela.frente'],
-  ['POST /frente/pedidos/:num/acrescentar',              'balcao', 'pode tela.frente'], // 07/12: acrescentar na retirada
-  ['POST /frente/pedidos/:num/tirar',                    'balcao', 'pode tela.frente'], // 07/12: tirar o acréscimo (pedidos.cancelar no serviço)
+  ['POST /frente/pedidos/:num/acrescentar',              'balcao', 'pode tela.frente'], // 07/12: acrescentar na retirada (tela.pedidos no serviço, revisão)
+  ['POST /frente/pedidos/:num/tirar',                    'balcao', 'pode tela.frente'], // 07/12: tirar o acréscimo (pedidos.cancelar e tela.pedidos no serviço)
   ['POST /frente/receber-juntas',                        'balcao', 'pode tela.frente'], // 07/12: receber várias contas juntas (retirada: tela.pedidos no serviço)
   ['GET /caixa/pagamentos',                              'balcao', 'pode tela.caixas|tela.fechamentos'],
   ['GET /caixa/fechamentos',                             'balcao', 'pode tela.fechamentos'],

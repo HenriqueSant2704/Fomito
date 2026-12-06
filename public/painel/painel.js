@@ -575,8 +575,13 @@ const soSemCozinha = (p) => (p.itens || []).length > 0 && p.itens.every(([id]) =
 /* " · desconto de R$ 5,00" no cartão do pedido concluído (item 20) */
 const seloAjuste = (p) => (p.ajusteValor?.diferenca ? ` · <b class="${p.ajusteValor.diferenca < 0 ? "texto-desconto" : "texto-amais"}">${Fomito.ajusteValor.rotuloMeio(p.ajusteValor.diferenca)}</b>` : "");
 
-/* Quem está com o pedido depois de pronto */
+/* Quem está com o pedido depois de pronto. Receber várias contas juntas (07/12): "Recebida junto com…" no fim */
 function situacaoEntrega(p) {
+  const html = situacaoDoPedido(p);
+  const junto = Fomito.pedidos.textoJunto(p.recebidoJunto, { tipo: "pedido", id: p.num });
+  return junto && html ? html.replace(/<\/span><\/div>$/, ` · ${Fomito.esc(junto)}</span></div>`) : html;
+}
+function situacaoDoPedido(p) {
   const h = Fomito.pedidos.hora;
   const pago = p.pagoAntes
     ? ` · <b>já estava pago</b> (${(Fomito.formaPag(p.pagoCom)?.nome || p.pagoCom || "-").toLowerCase().replace(/^pix$/, "Pix")})`

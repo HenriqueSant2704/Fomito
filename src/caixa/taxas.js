@@ -33,6 +33,46 @@ function calcular(valor, bp, fixa) {
   return Math.max(0, Math.min(v, t));
 }
 
+/* ---------- Uma passada dividida entre várias contas (receber várias contas juntas, 07/12) ----------
+   A maquininha cobra a taxa UMA vez pela passada: min(valor, round(valor × bp / 10000) + fixa) sobre o valor inteiro da forma.
+   Quando a passada é dividida entre contas (cada conta é um pagamento do turno), a taxa é calculada uma vez e repartida:
+     • a fixa vai inteira na primeira fatia (se a primeira for pequena demais para ela, na maior);
+     • o percentual, proporcional ao valor de cada fatia, pelo maior resto (a soma bate exatamente com o cálculo único).
+   Quem recebe as contas juntas roda cada conta dentro de comPartes(fila, fn): a fotografia do primeiro lançamento de cada
+   fatia usa o valor repartido (e guarda parte.fixa: a fixa que ficou nela), em vez de calcular de novo com a fixa.
+   Cancelar ou estornar uma conta cancela a venda dela e a taxa da fatia dela, como sempre. Se for a conta que levou a fixa,
+   a fixa volta junto com ela (a maquininha cobrou a fixa uma vez pela passada; a diferença aparece na conferência). */
+const { AsyncLocalStorage } = require('node:async_hooks');
+const contexto = new AsyncLocalStorage();
+
+/** Reparte a taxa de uma passada (centavos) entre as fatias (centavos): a soma é calcular(soma das fatias, bp, fixa) */
+function repartir(valores, bp, fixa) {
+  const v = valores.map((x) => Math.max(0, Math.round(Number(x) || 0)));
+  const total = v.reduce((a, b) => a + b, 0);
+  const p = calcular(total, bp, fixa);
+  const fixaUsada = Math.min(Math.round(Number(fixa) || 0), p);
+  const q = p - fixaUsada;
+  if (!total) return v.map(() => 0);
+  const exatos = v.map((x) => (q * x) / total);
+  const partes = exatos.map(Math.floor);
+  let sobra = q - partes.reduce((a, b) => a + b, 0);
+  const ordem = exatos.map((x, i) => [x - Math.floor(x), i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  for (let k = 0; sobra > 0; k = (k + 1) % ordem.length, sobra--) partes[ordem[k][1]]++;
+  const daFixa = v[0] >= partes[0] + fixaUsada ? 0 : v.indexOf(Math.max(...v));
+  partes[daFixa] += fixaUsada;
+  return partes.map((t, i) => ({ taxa: t, fixa: i === daFixa ? fixaUsada : 0 }));
+}
+
+/** Roda fn com a fila das fatias desta conta: [{ forma, valor (centavos), taxa, fixa }] (a fotografia consome a sua) */
+const comPartes = (fila, fn) => contexto.run({ fila: [...fila] }, fn);
+/** A fatia repartida deste lançamento (forma e valor iguais, a primeira da fila), ou null */
+function fatiaDe(m, total) {
+  const fila = contexto.getStore()?.fila;
+  if (!fila) return null;
+  const i = fila.findIndex((x) => x.forma === m.forma && x.valor === total);
+  return i < 0 ? null : fila.splice(i, 1)[0];
+}
+
 /** A versão anterior do mesmo pagamento (a que a correção cancelou): forma, taxa e recebimento da época, ou null */
 async function anterior(c, { turno, m, versao }) {
   if (!(versao > 0)) return null;
@@ -64,7 +104,8 @@ async function fotografia(c, { turno, m, versao, total }) {
         const foto = a.taxa;
         if (!foto) return null;
         bp = Number(foto.bp) || 0;
-        fixa = Number(foto.fixa) || 0;
+        /* Fatia de uma passada dividida (receber juntas): a correção leva só a fixa que ficou nesta fatia */
+        fixa = foto.parte ? Number(foto.parte.fixa) || 0 : Number(foto.fixa) || 0;
         /* Lote 3c (revisão do lote 3): o MODO também é o da época (venda lançada líquida continua líquida, e a do
            relatório continua sem saída), mesmo que o comerciante tenha trocado o modo depois */
         if (MODOS.includes(foto.modo)) modoDaTaxa = foto.modo;
@@ -72,6 +113,9 @@ async function fotografia(c, { turno, m, versao, total }) {
     }
   }
   if (!(bp > 0 || fixa > 0)) return null;
+  /* Primeiro lançamento de uma fatia (receber juntas): a taxa repartida da passada */
+  const fatia = !(versao > 0) ? fatiaDe(m, total) : null;
+  if (fatia) return { bp, fixa, valor: Math.min(total, fatia.taxa), modo: modoDaTaxa, parte: { fixa: fatia.fixa } };
   return { bp, fixa, valor: calcular(total, bp, fixa), modo: modoDaTaxa };
 }
 
@@ -126,4 +170,4 @@ async function recebimento(c, { turno, m, versao, data }) {
   return { prazo: f.prazoDias, tipo, previsto: tipo === 'uteis' ? somarDiasUteis(data, f.prazoDias) : somarDias(data, f.prazoDias) };
 }
 
-module.exports = { MODOS, modo, nomeDaTaxa, calcular, fotografia, recebimento, lancarSaida, definirModo };
+module.exports = { MODOS, modo, nomeDaTaxa, calcular, repartir, comPartes, fotografia, recebimento, lancarSaida, definirModo };

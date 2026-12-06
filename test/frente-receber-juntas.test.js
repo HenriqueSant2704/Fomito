@@ -23,6 +23,22 @@ test('regra de divisão: contas em ordem, forma por forma, o que sobra passa par
   assert.throws(() => s.dividirPartes([500, 600], [1000]), /não cobrem/);
 });
 
+test('taxa de uma passada repartida: a soma é o cálculo único (fixa na primeira, percentual pelo maior resto)', () => {
+  const taxas = require('../src/caixa/taxas');
+  const soma = (l) => l.reduce((a, x) => a + x.taxa, 0);
+  const r1 = taxas.repartir([3333, 3333, 3334], 199, 50);
+  assert.equal(soma(r1), taxas.calcular(10000, 199, 50));
+  assert.equal(soma(r1), 249, '1,99% + R$ 0,50 de R$ 100,00 (e não 3 × R$ 0,50)');
+  assert.deepEqual(r1.map((x) => x.fixa), [50, 0, 0], 'a fixa só na primeira fatia');
+  const r2 = taxas.repartir([1010, 1010, 1010, 1010, 1010, 1010], 250, 0);
+  assert.equal(soma(r2), taxas.calcular(6060, 250, 0));
+  assert.equal(soma(r2), 152);
+  /* Primeira fatia pequena demais para a fixa: a fixa vai para a maior */
+  const r3 = taxas.repartir([20, 9980], 199, 50);
+  assert.equal(soma(r3), taxas.calcular(10000, 199, 50));
+  assert.deepEqual(r3.map((x) => x.fixa), [0, 50]);
+});
+
 test('frente de caixa: receber várias contas juntas', { skip: pular }, async (t) => {
   const db = await zerar();
   const loja = require('../src/loja');
@@ -195,6 +211,77 @@ test('frente de caixa: receber várias contas juntas', { skip: pular }, async (t
     const pb = await pedido(b);
     assert.equal(pb.status, 'concluido');
     assert.deepEqual(pb.pagamentos.map((x) => [x.forma, x.valor, x.recebido, x.troco]), [['dinheiro', 12, 42, 30]]);
+  });
+
+  await t.test('revisão D1: a taxa da maquininha é calculada uma vez por forma e repartida; cancelar devolve só a da conta', async () => {
+    await db.query("UPDATE formas_pagamento SET taxa_bp = 199, taxa_fixa = 50 WHERE codigo = 'credito'");
+    formas.invalidar();
+    try {
+      const a = await retirada(33.33);
+      const b = await retirada(33.33);
+      const c = await retirada(33.34);
+      const n = await marco();
+      await receber([ped(a, 33.33), ped(b, 33.33), ped(c, 33.34)], [{ forma: 'credito', valor: 100 }]);
+      const l = await desde(n);
+      const maq = l.filter((x) => x.origem === 'taxa');
+      assert.equal(maq.reduce((s2, x) => s2 + x.valor, 0), 249, 'uma passada de R$ 100,00: 1,99% + R$ 0,50');
+      const fotos = l.filter((x) => x.origem === 'venda').map((x) => x.detalhes.taxa);
+      assert.deepEqual(fotos.map((f) => [f.valor, f.parte.fixa]), maq.map((x, i) => [x.valor, i === 0 ? 50 : 0]));
+      /* Só percentual: 2,5% em 6 partes de R$ 10,10 = o cálculo de R$ 60,60 de uma vez */
+      await db.query("UPDATE formas_pagamento SET taxa_bp = 250, taxa_fixa = 0 WHERE codigo = 'credito'");
+      formas.invalidar();
+      const nums = [];
+      for (let i = 0; i < 6; i++) nums.push(await retirada(10.1));
+      const n2 = await marco();
+      await receber(nums.map((x) => ped(x, 10.1)), [{ forma: 'credito', valor: 60.6 }]);
+      assert.equal((await desde(n2)).filter((x) => x.origem === 'taxa').reduce((s2, x) => s2 + x.valor, 0), 152);
+      /* Cancelar a conta em preparo (pagamento antecipado) devolve só a taxa da fatia dela */
+      await db.query("UPDATE formas_pagamento SET taxa_bp = 199, taxa_fixa = 50 WHERE codigo = 'credito'");
+      formas.invalidar();
+      const pa = await retirada(20);
+      const pb = await retirada(30, 'preparo');
+      const n3 = await marco();
+      await receber([ped(pa, 20), ped(pb, 30)], [{ forma: 'credito', valor: 50 }]);
+      const ativas = async () => (await db.query("SELECT pedido, valor::int AS valor FROM caixa_movimentos WHERE id > $1 AND origem = 'taxa' AND status = 'ativo' ORDER BY id", [n3])).rows;
+      assert.deepEqual((await ativas()).map((x) => [x.pedido, x.valor]), [[pa, 90], [pb, 60]], 'R$ 1,50 = 1,00 de percentual (0,40 + 0,60) + 0,50 de fixa na primeira');
+      await s.cancelarPedido(pb, 'Ana', 'Cliente desistiu', { usuario: ANA });
+      assert.deepEqual((await ativas()).map((x) => [x.pedido, x.valor]), [[pa, 90]]);
+    } finally {
+      await db.query("UPDATE formas_pagamento SET taxa_bp = 0, taxa_fixa = 0 WHERE codigo = 'credito'");
+      formas.invalidar();
+    }
+  });
+
+  await t.test('revisão D2: mesa fechada e reaberta com o mesmo total durante o conjunto: 409, nada gravado', async () => {
+    const a = await retirada(9);
+    const m = await mesa(21);
+    const { rows: [x] } = await db.query('SELECT dados FROM comandas WHERE mesa = $1 AND aberta', [m]);
+    const vista = x.dados.abertaEm;
+    /* Outro aparelho fecha a comanda X e a mesa abre a comanda Y, com o mesmo total */
+    await s.fecharComanda(m, { pagamentos: [{ forma: 'pix', valor: 21 }], esperado: 21 }, 'Ana', 'atendente', ANA);
+    await db.query('INSERT INTO comandas (mesa, dados, total) VALUES ($1, $2, $3)', [m, { ...x.dados, abertaEm: vista + 5000 }, 21]);
+    const n = await marco();
+    await vaiFalhar(() => receber([ped(a, 9), { tipo: 'mesa', id: m, esperado: 21, abertaEm: vista }], [{ forma: 'pix', valor: 30 }]), 409, /fechada e reaberta/);
+    assert.equal((await desde(n)).length, 0);
+    assert.equal((await pedido(a)).status, 'pronto');
+    /* Com a comanda certa, passa */
+    await receber([ped(a, 9), { tipo: 'mesa', id: m, esperado: 21, abertaEm: vista + 5000 }], [{ forma: 'pix', valor: 30 }]);
+  });
+
+  await t.test('revisão T2: um conjunto só de mesas confere as formas pelo canal da mesa', async () => {
+    await db.query("UPDATE formas_pagamento SET canais = '{mesa}' WHERE codigo = 'debito'");
+    formas.invalidar();
+    try {
+      const m1 = await mesa(5);
+      const m2 = await mesa(6);
+      await receber([{ tipo: 'mesa', id: m1, esperado: 5 }, { tipo: 'mesa', id: m2, esperado: 6 }], [{ forma: 'debito', valor: 11 }]);
+      const a = await retirada(4);
+      const m3 = await mesa(7);
+      await vaiFalhar(() => receber([ped(a, 4), { tipo: 'mesa', id: m3, esperado: 7 }], [{ forma: 'debito', valor: 11 }]), 400);
+    } finally {
+      await db.query("UPDATE formas_pagamento SET canais = '{online,balcao,entrega,mesa}' WHERE codigo = 'debito'");
+      formas.invalidar();
+    }
   });
 
   await t.test('o app do cliente não recebe a marca; a equipe recebe sem a chave', async () => {

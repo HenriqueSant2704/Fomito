@@ -215,6 +215,41 @@ test('frente de caixa: acrescentar item na retirada não paga', { skip: pular },
     }
   });
 
+  await t.test('revisão: acrescentar e tirar pedem também "Pedidos"; o troco volta; tirar volta ao desconto já autorizado (G3)', async () => {
+    /* P1: sem "Pedidos" (como receber a retirada), nem acrescenta nem tira */
+    const p = await retirada('preparo');
+    const soFrente = { ...ANA, perfilId: 1, permissoes: ['tela.frente', 'pedidos.cancelar'] };
+    await vaiFalhar(() => acrescentar(p.num, [{ id: bebida.id, qtd: 1 }], { usuario: soFrente }), 403, /Pedidos/);
+    const r = await acrescentar(p.num, [{ id: bebida.id, qtd: 1 }]);
+    await vaiFalhar(() => s.tirarAcrescimoRetirada(p.num, { acrescimo: r.acrescimos[0].id, motivo: 'Engano' }, 'Ana', soFrente), 403, /Pedidos/);
+    assert.deepEqual(r.acrescimos[0].antes, { total: p.total }, 'o total de antes fica no acréscimo');
+
+    /* A1: o troco "para" que o acréscimo tirou volta quando o acréscimo sai */
+    const q = await s.criarPedido({ modo: 'retirada', painel: true, cliente: 'Bia', telefone: '11999990001', pag: 'dinheiro', troco: lanche.preco + 1, itens: [{ id: lanche.id, qtd: 1 }] }, { equipe: true, por: 'Ana', perfil: 'atendente' });
+    await s.reservarRecebimento({ pedido: q.num }, ANA);
+    const rq = await acrescentar(q.num, [{ id: bebida.id, qtd: 2 }]);
+    assert.equal(rq.troco, null);
+    const tq = await s.tirarAcrescimoRetirada(q.num, { acrescimo: rq.acrescimos[0].id, motivo: 'Desistiu' }, 'Ana', ANA);
+    assert.equal(tq.troco, lanche.preco + 1, 'o troco de antes volta');
+
+    /* A2 (cenário G3): desconto em R$ do administrador (30%), acréscimo e tirar por quem tem limite de 10%: só volta ao que
+       já estava autorizado, então passa. Tirar o acréscimo DEPOIS de o administrador aumentar o desconto continua travado. */
+    const d = await retirada('pronto');
+    await s.ajustarPedido(d.num, { tipo: 'desconto', modo: 'valor', valor: reais(Math.round(cent(d.total) * 0.3)), motivo: 'Cliente' }, 'Dono', 'admin', DONO);
+    await s.reservarRecebimento({ pedido: d.num }, ANA);
+    const rd = await acrescentar(d.num, [{ id: bebida.id, qtd: 1 }]);
+    const TETO = { ...ANA, perfilId: 1, permissoes: ['tela.frente', 'tela.pedidos', 'pedidos.cancelar', 'pedidos.desconto'], teto: 10 };
+    const td = await s.tirarAcrescimoRetirada(d.num, { acrescimo: rd.acrescimos[0].id, motivo: 'Engano' }, 'Ana', TETO);
+    assert.equal(td.total, d.total);
+    const e = await retirada('pronto');
+    await s.ajustarPedido(e.num, { tipo: 'desconto', modo: 'valor', valor: reais(Math.round(cent(e.total) * 0.3)), motivo: 'Cliente' }, 'Dono', 'admin', DONO);
+    await s.reservarRecebimento({ pedido: e.num }, ANA);
+    const re = await acrescentar(e.num, [{ id: bebida.id, qtd: 1 }]);
+    await s.ajustarPedido(e.num, { tipo: 'desconto', modo: 'valor', valor: reais(Math.round(cent(e.total) * 0.4)), motivo: 'Mais desconto' }, 'Dono', 'admin', DONO);
+    await s.reservarRecebimento({ pedido: e.num }, ANA);
+    await vaiFalhar(() => s.tirarAcrescimoRetirada(e.num, { acrescimo: re.acrescimos[0].id, motivo: 'Engano' }, 'Ana', TETO), 409, /limite de 10%/);
+  });
+
   await t.test('tirar um item acrescentado: com "Cancelar pedidos e mesas", motivo e a reserva; o total volta', async () => {
     const p = await retirada('pronto');
     await s.ajustarPedido(p.num, { tipo: 'desconto', modo: 'percentual', valor: 10, motivo: 'Cliente fiel' }, 'Dono', 'admin', DONO);
@@ -235,15 +270,14 @@ test('frente de caixa: acrescentar item na retirada não paga', { skip: pular },
     const cobrar = s.aCobrar(t1);
     await s.avancarPedido(p.num, { de: 'pronto', esperado: cobrar, pagamentos: [{ forma: 'pix', valor: cobrar }] }, 'Ana', 'atendente', ANA);
 
-    /* Desconto em R$ de quem tem limite: tirar o item faria o desconto passar do limite de quem tira */
+    /* Desconto em R$ do administrador (50%) e quem não pode dar desconto: tirar só volta ao estado já autorizado (revisão,
+       07/12), então passa. Aumentar o desconto depois e tirar continua travado (teste "revisão" acima). */
     const q = await retirada('preparo');
     await s.ajustarPedido(q.num, { tipo: 'desconto', modo: 'valor', valor: reais(Math.round(cent(q.total) * 0.5)), motivo: 'Cortesia' }, 'Dono', 'admin', DONO);
     await s.reservarRecebimento({ pedido: q.num }, ANA);
     const rq = await acrescentar(q.num, [{ id: bebida.id, qtd: 5 }]);
-    await vaiFalhar(() => s.tirarAcrescimoRetirada(q.num, { acrescimo: rq.acrescimos[0].id, motivo: 'Engano' }, 'Ana', ANA), 409, /Remova ou altere o desconto/);
-    await s.reservarRecebimento({ pedido: q.num, assumir: true }, DONO);
-    const tq = await s.tirarAcrescimoRetirada(q.num, { acrescimo: rq.acrescimos[0].id, motivo: 'Engano' }, 'Dono', DONO);
-    assert.equal(tq.total, q.total, 'o administrador não tem limite');
+    const tq = await s.tirarAcrescimoRetirada(q.num, { acrescimo: rq.acrescimos[0].id, motivo: 'Engano' }, 'Ana', ANA);
+    assert.equal(tq.total, q.total, 'volta ao total de antes do acréscimo');
   });
 
   await t.test('rota: garçom não entra (tela.frente); a resposta avisa as telas e refaz a lista de clientes', async () => {
@@ -293,7 +327,7 @@ test('tela: a retirada mostra o acrescentado à parte, com "Tirar", e acrescenta
     console, Date, JSON, Math, Number, String, Set, Map, Proxy, Promise,
     document: nada, window: nada, setInterval: () => 0, clearInterval() {}, crypto: { randomUUID: () => 'chave-de-teste-1' },
     $: () => null, toast: (msg, tipo) => avisos.push([msg, tipo]), moeda: (v) => `R$ ${Number(v).toFixed(2).replace('.', ',')}`,
-    pode: (k) => k === 'pedidos.cancelar' && permitido, icone: () => '',
+    pode: (k) => (k === 'pedidos.cancelar' ? permitido : k === 'tela.pedidos'), icone: () => '',
     Fomito: {
       NOMES_FORMAS: {}, iconeForma: () => '', esc: (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'),
       produto: (id) => ({ id, nome: `Produto ${id}` }),
@@ -356,5 +390,5 @@ test('tela: a retirada mostra o acrescentado à parte, com "Tirar", e acrescenta
   await rodar('frAcrescentar({ id: 20, nome: "Refrigerante lata", tam: null })');
   assert.equal(chamadas.length, n);
   /* O campo "Acrescentar item do cardápio" vale para a mesa e para a retirada (com a conta reservada) */
-  assert.match(fonte, /\$\{minha \? frCampoBusca\("conta", \{ id: "frBuscaConta", placeholder: "Acrescentar item do cardápio" \}\) : ""\}/);
+  assert.match(fonte, /\$\{minha && \(alvo\.tipo === "mesa" \|\| pode\("tela\.pedidos"\)\) \? frCampoBusca\("conta", \{ id: "frBuscaConta", placeholder: "Acrescentar item do cardápio" \}\) : ""\}/);
 });
