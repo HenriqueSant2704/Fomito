@@ -1520,3 +1520,50 @@ A revisão de segurança não achou nada grave. Ela comprovou um defeito (S1) e 
 3. Com um pedido novo, o número aparece ao lado de Pedidos. Com o estoque ligado e um item abaixo do mínimo, o ponto aparece em Estoque; com o estoque desligado (Configurações), Estoque some do menu.
 4. **Como atendente:** sem Visão geral, Relatórios, Cardápio e Configurações. O painel abre em Pedidos, o primeiro item. Os títulos Atendimento, Caixa, Gestão e Cadastros aparecem, cada um com os itens do atendente.
 5. **No celular (ou janela estreita):** a barra do topo mostra o símbolo e o nome da loja e a página aberta. O ☰ abre a gaveta com o mesmo menu (títulos, itens e rodapé com Configurações), sem a marca Fomito. Tocar em um item, inclusive Configurações, abre a página e fecha a gaveta.
+
+## Ativar e desativar caixa ✅ (local, branch `qualidade`; 260/260 em 06/12; aguardando a conferência no navegador)
+
+**Pedido do dono:** "senti falta de ativar e desativar um caixa."
+
+**O que já existia no servidor (não mudou):** `contas.salvar` (`src/caixa/contas.js:175-193`) já aceitava `ativo`, com as regras: não desativa com saldo diferente de zero (409), nem aberto (409), e mantém pelo menos um caixa ativo que abre e fecha (409, `exigirUmQueAbre`, `:120-123`). Desativado, os outros caixas deixam de mandar o cartão e o Pix para ele. Faltava a tela: a janela de editar só mostrava "Ativo (reativar este caixa)" num caixa já desativado, e a página Caixas escondia os desativados (o estado do painel, `ponte.resumoDoDia`, traz só os ativos) sem nenhum jeito de vê-los ou ativá-los ali.
+
+**O que mudou**
+- **Janela de editar caixa** (`public/painel/financeiro.js:862`): interruptor **Caixa ativo** (ligado/desligado) em todo caixa existente (menos o do histórico antigo), com a ajuda "Caixa desativado não aparece para abrir, receber nem lançar; o histórico continua." Substitui o antigo "Ativo (reativar este caixa)".
+- **Salvar** (`financeiro.js:887-912`): o `ativo` só vai ao servidor quando o interruptor muda. Desligar pede confirmação ("Desativar …?"). A recusa do servidor (saldo, aberto, último que abre) aparece na própria janela, com a mensagem dele. Quando a recusa é de **saldo**:
+  - caixa que fica sempre aberto (cofre, banco, maquininha): aparece o botão **Fazer repasse**, que fecha a janela e abre a **Nova movimentação** já em **Repasse**, com esse caixa na origem (ou no destino, se o saldo for negativo) e o motivo "Zerar o saldo antes de desativar …". Se o saldo está numa forma só (dinheiro, ou Pix para o administrador), o valor e a forma já vêm preenchidos (`financeiro.js:519-529` e `:923-929`);
+  - caixa que abre e fecha: a mensagem explica que o dinheiro sai no fechamento, em "Repasse agora" (abrir e fechar, ou só fechar se já estiver aberto). Não há botão: o repasse de um caixa que abre e fecha só é possível com ele aberto, e aberto ele não pode ser desativado.
+  - O aviso ao salvar diz "… desativado" ou "… ativado".
+- **Nova movimentação** (`financeiro.js:501`, `:511`, `:519-529`): aceita um caixa já escolhido para o repasse (`{ de }` ou `{ para }` e o motivo). Sem isso, nada muda.
+- **Página Caixas** (`public/painel/caixa.js:935-1007`), só para o administrador:
+  - embaixo da tabela, discreto, **Mostrar desativados (N)**, que só aparece se houver desativados (vêm da lista do cadastro, `GET /financeiro/contas`, carregada ao abrir a página e de novo ao mostrar);
+  - ligado, aparece o grupo **Desativados** depois dos três grupos, com as linhas acinzentadas, a etiqueta "Desativado" e as ações **Movimentações**, **Editar** e **Ativar** (sem confirmação; manda só nome, tipo e `ativo`, e o resto do cadastro fica como estava). O controle vira "Ocultar desativados";
+  - o **Saldo total dos caixas** continua somando só os ativos; com os desativados à mostra, o rótulo vira "Saldo total dos caixas ativos";
+  - o botão Editar das linhas virou `botaoEditarCaixa` (`caixa.js:906`), usado nas linhas ativas e nas desativadas.
+  - **Para o atendente nada muda.**
+  - Os cliques novos ficam num ouvinte próprio, junto da lista (`caixa.js:988-1007`), fora do bloco de cliques do fim do arquivo.
+- **Na linha de cada caixa ativo não entrou "Desativar"**: com Movimentações, Editar e Abrir/Fechar caixa, a coluna Ações já está no limite em 1280 px. Desativar fica só no Editar, o que também evita clique acidental.
+- `public/painel/painel.css:1603-1609`: linhas desativadas acinzentadas (as ações continuam normais) e o "Mostrar desativados" à direita, embaixo da tabela.
+
+**Conferência: o caixa desativado aparece em alguma lista de escolha?** Não. Nenhuma correção foi necessária:
+- abrir caixas, fechar (destino do "Repasse agora"), troco e a lista da página Caixas: vêm de `ponte.resumoDoDia` (`src/caixa/ponte.js:337`, `WHERE k.ativo`);
+- receber pagamento (balcão, mesa, entrega, convênio, garçom e motoboy): `ponte.caixasParaReceber` (`ponte.js:210`, `WHERE k.ativo`) e `ponte.caixasDaPessoa` (`ponte.js:376`); pagamento num caixa escolhido que foi desativado é recusado (`ponte.js:226`);
+- Nova movimentação (entrada, saída e repasse): `financeiro.js:514-516` filtra `k.ativo`; o servidor recusa lançamento (`src/caixa/movimentos.js:83`) e repasse (`src/caixa/repasses.js:25`) em caixa desativado;
+- Devolver de (cancelar pedido pago num caixa que já fechou): `servicos.caixasParaDevolver` (`src/servicos.js:968`, `WHERE k.ativo`);
+- destino do cartão e do Pix no cadastro: `financeiro.js:837` filtra `ativo` (e o servidor, `contas.js:132`);
+- abrir sessão em caixa desativado é recusado (`ponte.js:267`);
+- os filtros de caixa de Movimentações e Relatórios continuam listando os desativados, marcados "(desativado)": é o histórico.
+
+**Testes** (`test/caixa-ativar-desativar.test.js`, novo, 7 testes): o último caixa ativo que abre e fecha não se desativa (409); com saldo não se desativa (409, mensagem do repasse); aberto não se desativa (409); desativado sai de `caixasParaReceber` e de `resumoDoDia`, continua na lista do administrador marcado como desativado, o total é só dos ativos, recusa lançamento e repasse e o extrato dele continua; reativar com só nome, tipo e `ativo` mantém o cadastro (recebe, abre e fecha, tipo, nome) e volta às escolhas; conferência do saldo guardado.
+
+**Verificação**
+- `node --check` em `public/painel/caixa.js`, `public/painel/financeiro.js` e no teste novo, sem erro;
+- suíte completa: **260 de 260** (253 + 7 novos).
+
+**Roteiro de conferência no navegador**
+1. **Administrador › Caixas › Editar** um caixa sem saldo e fechado (ex.: uma maquininha zerada): o interruptor **Caixa ativo** está ligado, com a ajuda embaixo. Desligue e salve: aparece a confirmação "Desativar …?"; confirme. O aviso diz "… desativado" e o caixa sai da lista.
+2. Embaixo da tabela aparece **Mostrar desativados (1)**. Toque: surge o grupo **Desativados**, com o caixa acinzentado e as ações Movimentações, Editar e Ativar. O "Saldo total dos caixas ativos" não muda.
+3. Toque em **Ativar**: sem confirmação, o caixa volta ao grupo dele, com o cadastro como antes. Como não há mais desativados, o "Mostrar desativados" some.
+4. Edite o **Cofre com saldo** e tente desativar: a janela continua aberta com "Cofre ainda tem saldo. Transfira o dinheiro para outro caixa antes de desativar." e o botão **Fazer repasse**. Toque: abre a Nova movimentação em Repasse, De: Cofre, com o motivo e (saldo só em dinheiro) o valor preenchidos. Registre, volte ao Editar e desative.
+5. Tente desativar um **caixa aberto**: "… está aberto. Feche o caixa antes de mudar isso." Tente desativar o **único caixa que abre e fecha**: "É necessário manter pelo menos um caixa ativo que abre e fecha…".
+6. Com um caixa desativado: ele não aparece em **Abrir caixas**, na escolha do caixa ao **receber um pagamento**, na **Nova movimentação** nem em **Devolver de**. Em **Movimentações**, o filtro de caixas ainda o mostra "(desativado)" e o extrato dele continua lá.
+7. **Como atendente:** a página Caixas não tem "Mostrar desativados" nem o grupo Desativados; o resto está igual.

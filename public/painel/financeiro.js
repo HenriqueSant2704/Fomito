@@ -497,17 +497,18 @@ function caixaPreferido(contas) {
 }
 
 let novaMovAberta = false; // clique duplo no botão não abre duas janelas
-async function janelaNovaMov(tipoInicial = "saida") {
+/* pre (opcional, repasse): { de } ou { para } já escolhido e o motivo. Usado no "Fazer repasse" de quem vai desativar um caixa com saldo */
+async function janelaNovaMov(tipoInicial = "saida", pre = {}) {
   if (novaMovAberta) return;
   novaMovAberta = true;
   let camada = null;
-  try { await abrirNovaMov(tipoInicial, (c) => { camada = c; }); } finally {
+  try { await abrirNovaMov(tipoInicial, (c) => { camada = c; }, pre); } finally {
     /* Destrava quando a janela fecha (ou se nem chegou a abrir) */
     if (!camada?.isConnected) novaMovAberta = false;
     else new MutationObserver((_, obs) => { if (!camada.isConnected) { novaMovAberta = false; obs.disconnect(); } }).observe(document.body, { childList: true });
   }
 }
-async function abrirNovaMov(tipoInicial, aberta) {
+async function abrirNovaMov(tipoInicial, aberta, pre = {}) {
   await carregarBaseFin(true);
   if (!fin.contas) return toast(fin.erro || "Não foi possível carregar os caixas. Tente novamente.", "info");
   const contas = finContas().filter((k) => k.ativo && !contaFechada(k));
@@ -515,7 +516,18 @@ async function abrirNovaMov(tipoInicial, aberta) {
   const fechadas = finContas().filter((k) => k.ativo && contaFechada(k));
   const padrao = caixaPreferido(contas);
   const outro = (id) => (contas.find((k) => k.id !== id && k.papel === "cofre") || contas.find((k) => k.id !== id))?.id;
-  const r = { tipo: tipoInicial, caixa: padrao.id, de: padrao.id, para: outro(padrao.id), valor: "", obs: "", motivo: "", categoria: "", forma: "", formaRep: "dinheiro", data: diaHoje() };
+  const r = { tipo: tipoInicial, caixa: padrao.id, de: padrao.id, para: outro(padrao.id), valor: "", obs: "", motivo: pre.motivo || "", categoria: "", forma: "", formaRep: "dinheiro", data: diaHoje() };
+  /* Repasse com um caixa já escolhido (origem ou destino). Se o saldo dele está numa forma só (dinheiro ou Pix),
+     o valor e a forma já vêm preenchidos; a pessoa confere e registra. */
+  const preDe = contas.find((k) => k.id === Number(pre.de)), prePara = contas.find((k) => k.id === Number(pre.para));
+  if (preDe) Object.assign(r, { de: preDe.id, para: outro(preDe.id) });
+  else if (prePara) Object.assign(r, { para: prePara.id, de: outro(prePara.id) });
+  const preAlvo = preDe || prePara;
+  const formasComSaldo = preAlvo ? ["dinheiro", "cartao", "pix", "outros"].filter((f) => preAlvo.saldos?.[f]) : [];
+  if (preAlvo && formasComSaldo.length === 1 && (formasComSaldo[0] === "dinheiro" || (ehAdmin && formasComSaldo[0] === "pix"))) {
+    r.formaRep = formasComSaldo[0];
+    r.valor = campoCentavos(preAlvo.saldos[formasComSaldo[0]]);
+  }
   const marcada = (v, atual) => (v === atual ? "selected" : "");
   const chave = crypto.randomUUID ? crypto.randomUUID() : `n${Date.now()}${Math.random()}`; // clique duplo não registra duas vezes
   const comDinheiro = (k) => k.tipo === "dinheiro_fisico" || k.tipo === "entregador";
@@ -823,7 +835,7 @@ function janelaConta(id) {
   const marcado = (n) => usuarios.some((u) => u.toLowerCase() === n.toLowerCase());
   /* Para onde vão o cartão e o Pix no fechamento: um caixa que fica sempre aberto (ex.: a conta do banco) */
   const destinos = finContas().filter((x) => x.ativo && !x.controlaSessao && x.id !== k?.id && x.papel !== "historico");
-  janelaFin(k ? `Editar ${finEsc(k.nome)}` : "Novo caixa", `
+  const camada = janelaFin(k ? `Editar ${finEsc(k.nome)}` : "Novo caixa", `
     <div class="form-grade">
       <div class="campo"><label for="ctNome">Nome <span class="obrigatorio">*</span></label><input id="ctNome" class="input" maxlength="60" value="${finEsc(k?.nome || "")}" placeholder="Ex.: Caixa do Leo, Maquininha 2"></div>
       <div class="campo"><label for="ctTipo">Tipo</label><select id="ctTipo" class="input">${Object.entries(tipos).map(([v, t]) => `<option value="${v}" ${v === tipo ? "selected" : ""}>${t}</option>`).join("")}</select></div>
@@ -847,7 +859,7 @@ function janelaConta(id) {
       <label class="config-pag check-linha"><span>Permitir saldo negativo</span><input type="checkbox" id="ctNegativo" ${k?.permiteNegativo ? "checked" : ""}></label>
       <label class="config-pag check-linha"><span>Permitir que o atendente veja e use este caixa</span><input type="checkbox" id="ctAtendente" ${(k ? k.atendente : true) ? "checked" : ""}></label>
       <label class="config-pag check-linha"><span>Exigir foto do comprovante nas saídas (despesas e repasses que saem deste caixa)</span><input type="checkbox" id="ctComprovante" ${k?.exigeComprovante ? "checked" : ""}></label>
-      ${k && !k.ativo ? `<label class="config-pag check-linha"><span>Ativo (reativar este caixa)</span><input type="checkbox" id="ctAtivo"></label>` : ""}
+      ${k && k.papel !== "historico" ? `<div class="config-pag"><span class="pilha" style="gap:1px"><span>Caixa ativo</span><span class="pequeno fraco">Caixa desativado não aparece para abrir, receber nem lançar; o histórico continua.</span></span><label class="interruptor" title="Caixa ativo"><input type="checkbox" id="ctAtivo" aria-label="Caixa ativo" ${k.ativo ? "checked" : ""}><span></span></label></div>` : ""}
     </div>
     <div class="form-grade">
       <div class="campo"><label for="ctResp">Responsável</label><input id="ctResp" class="input" maxlength="60" value="${finEsc(k?.responsavel || "")}"></div>
@@ -872,7 +884,11 @@ function janelaConta(id) {
       usuarios: $$("[data-usuario-caixa]", c).filter((x) => x.checked).map((x) => x.dataset.usuarioCaixa),
       destinoOutros: $("#ctSessao", c).checked ? Number($("#ctDestino", c).value) || null : null,
     };
-    if ($("#ctAtivo", c)?.checked) corpo.ativo = true;
+    /* Interruptor "Caixa ativo": vai só quando muda. Desligar pede confirmação; as regras (saldo zero, fechado e
+       pelo menos um caixa que abre e fecha) são do servidor, e a recusa aparece aqui na janela. */
+    const ativo = $("#ctAtivo", c) ? $("#ctAtivo", c).checked : k?.ativo;
+    if (k && ativo !== k.ativo) corpo.ativo = ativo;
+    if (corpo.ativo === false && !(await Fomito.confirmar(`Desativar ${finEsc(k.nome)}?`, "O caixa deixa de aparecer para abrir, receber pagamentos e lançar movimentações. O extrato, os fechamentos e os relatórios continuam disponíveis. É possível ativá-lo novamente a qualquer momento.", "Desativar"))) return false;
     if ($("#ctSaldo", c)) {
       const t = $("#ctSaldo", c).value.trim();
       const v = t ? lerCentavos(t) : 0;
@@ -880,8 +896,20 @@ function janelaConta(id) {
       corpo.saldoInicial = v;
       corpo.dataSaldoInicial = $("#ctData", c).value || diaHoje();
     }
-    await Fomito.api(k ? "PUT" : "POST", k ? `/financeiro/contas/${k.id}` : "/financeiro/contas", corpo);
-    toast(k ? "Caixa salvo" : `Caixa ${nome} criado`, "check");
+    try {
+      await Fomito.api(k ? "PUT" : "POST", k ? `/financeiro/contas/${k.id}` : "/financeiro/contas", corpo);
+    } catch (err) {
+      if (corpo.ativo !== false || err.status !== 409 || !/ainda tem saldo/.test(err.message)) throw err;
+      /* Desativar com saldo: diz como zerar. Caixa que fica sempre aberto: o botão abre a Nova movimentação no Repasse,
+         com este caixa já escolhido. Caixa que abre e fecha: o dinheiro sai no fechamento ("Repasse agora"). */
+      const p = $("[data-erro-fin]", c);
+      p.innerHTML = `${finEsc(err.message)}${k.controlaSessao
+        ? ` ${k.sessaoAberta ? "Para zerar o saldo, feche o caixa usando “Repasse agora” para levar o dinheiro a outro caixa." : "Para zerar o saldo, abra o caixa e, no fechamento, use “Repasse agora” para levar o dinheiro a outro caixa."}`
+        : `<span style="display:block;margin-top:8px"><button type="button" class="btn btn--contorno btn--sm" data-repasse-saldo>${icone("seta", "ic--sm")} Fazer repasse</button></span>`}`;
+      p.hidden = false;
+      return false;
+    }
+    toast(!k ? `Caixa ${nome} criado` : corpo.ativo === false ? `${finEsc(nome)} desativado` : corpo.ativo === true ? `${finEsc(nome)} ativado` : "Caixa salvo", "check");
   }, {
     largura: 600,
     /* Caixa novo: trocar o tipo muda o padrão do "abre e fecha" e do que recebe */
@@ -891,6 +919,13 @@ function janelaConta(id) {
       const r = recebePadrao(e.target.value);
       $$("[data-recebe]", c).forEach((x) => { x.checked = r.includes(x.dataset.recebe); });
     },
+  });
+  /* "Fazer repasse" (desativar com saldo): fecha esta janela e abre o Repasse com este caixa já escolhido
+     (saldo positivo: sai dele; negativo: entra nele). Depois do repasse, é só voltar e desativar. */
+  camada.addEventListener("click", (e) => {
+    if (!e.target.closest("[data-repasse-saldo]")) return;
+    camada.remove();
+    janelaNovaMov("repasse", { ...(k.saldo < 0 ? { para: k.id } : { de: k.id }), motivo: `Zerar o saldo antes de desativar ${k.nome}` });
   });
 }
 

@@ -1600,6 +1600,13 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 .caixas-acoes { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
 .caixas-total td { font-weight: 700; border-top: 2px solid var(--borda-forte); padding-top: 12px; }
 .caixas-total .caixas-saldo__valor { font-size: 19px; color: var(--roxo); }
+/* Desativados (só o administrador): acinzentados, com as ações normais (Movimentações, Editar, Ativar), e o
+   "Mostrar desativados (N)" discreto embaixo da tabela */
+.caixas-linha--desativado td:not(:last-child) { opacity: .55; }
+.caixas-linha--desativado .caixa-cx__icone { filter: grayscale(1); }
+.caixas-desativados { display: flex; justify-content: flex-end; padding: 6px 12px 4px; }
+.caixas-desativados .link { background: none; border: 0; padding: 0; cursor: pointer; font-weight: 500; color: var(--texto-suave); }
+.caixas-desativados .link:hover { color: var(--roxo); }
 /* No celular, cada linha vira um cartão, com o nome da coluna em cima de cada valor */
 @media (max-width: 760px) {
   .caixas-card { padding: 8px; }
