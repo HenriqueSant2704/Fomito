@@ -21,7 +21,7 @@ const resposta = (corpo, status = 200) => ({ ok: status < 400, status, json: asy
 /** fetch que nunca responde (só desiste quando o prazo aborta) */
 const pendurado = (op) => new Promise((_, erro) => op?.signal?.addEventListener('abort', () => erro(new Error('abortado'))));
 
-function navegador({ caminho = '/garcom/', rotas = {} } = {}) {
+function navegador({ caminho = '/garcom/', rotas = {}, semAbort = false, toque = null } = {}) {
   const ouvintes = { window: {}, document: {} };
   const alvo = (nome) => ({
     addEventListener(tipo, f) { (ouvintes[nome][tipo] ||= []).push(f); },
@@ -33,8 +33,8 @@ function navegador({ caminho = '/garcom/', rotas = {} } = {}) {
     const filhos = {};
     const el = {
       atributos: {}, style: { setProperty() {} }, dataset: {}, hidden: false, innerHTML: '', textContent: '', offsetHeight: 32, className: '',
-      adicionadas: [],
-      classList: { add: (c) => el.adicionadas.push(c), remove() {}, toggle() {}, contains: () => false },
+      adicionadas: [], removidas: [],
+      classList: { add: (c) => el.adicionadas.push(c), remove: (c) => el.removidas.push(c), toggle() {}, contains: () => false },
       setAttribute(k, v) { el.atributos[k] = String(v); }, removeAttribute(k) { delete el.atributos[k]; },
       appendChild: (c) => c, querySelector: (sel) => (filhos[sel] ||= elemento()), addEventListener() {}, remove() {}, insertAdjacentHTML() {},
     };
@@ -52,7 +52,12 @@ function navegador({ caminho = '/garcom/', rotas = {} } = {}) {
     return rotas[chave](url, op);
   };
   const fontes = [];
-  class EventSource { constructor(url) { this.url = url; this.readyState = 0; fontes.push(this); } addEventListener() {} close() { this.readyState = 2; } }
+  class EventSource {
+    constructor(url) { this.url = url; this.readyState = 0; this.ouv = {}; fontes.push(this); }
+    addEventListener(t, f) { (this.ouv[t] ||= []).push(f); }
+    emitir(t) { (this.ouv[t] || []).forEach((f) => f({ type: t })); }
+    close() { this.readyState = 2; }
+  }
   const ctx = {
     console, document, fetch, EventSource,
     navigator: { onLine: true },
@@ -60,7 +65,8 @@ function navegador({ caminho = '/garcom/', rotas = {} } = {}) {
     history: { replaceState() {} },
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     crypto: { randomUUID: () => 'aparelho-teste' },
-    URLSearchParams, URL, AbortController,
+    URLSearchParams, URL, AbortController: semAbort ? undefined : AbortController,
+    ...(toque === null ? {} : { matchMedia: (q) => ({ matches: q === '(pointer: coarse)' ? toque : false }) }),
     CustomEvent: class { constructor(type, op) { this.type = type; this.detail = op?.detail; } },
     setTimeout: (f, ms) => { const t = setTimeout(f, ms); t.unref?.(); return t; },
     clearTimeout,
@@ -108,17 +114,22 @@ test('sessão que caiu de verdade: volta para o Portal e a busca termina', { tim
 });
 
 test('sem internet: nenhum envio sai, a faixa mostra "Sem conexão" e a volta da rede busca na hora', async () => {
-  const n = navegador({ rotas: { '/api/estado': async () => resposta({ sessao: SESSAO, versao: 1 }) } });
+  const n = navegador({ rotas: { '/api/estado': async () => resposta({ sessao: SESSAO, versao: 1 }), '/saude': async () => { throw new TypeError('Failed to fetch'); } } });
   await n.F.iniciar([]);
+  const faixa = n.criados.find((el) => el.className === 'faixa-conexao');
+  assert.ok(faixa, 'a faixa já existe, vazia, desde a abertura (região aria-live)');
+  assert.equal(faixa.atributos.role, 'status');
+  assert.equal(faixa.dataset.situacao, 'nenhuma');
+  assert.equal(n.document.documentElement.atributos['data-faixa'], undefined);
   n.ctx.navigator.onLine = false;
   await assert.rejects(n.F.api('POST', '/pedidos/1001/pagar', { forma: 'pix' }), (e) => e.naoEnviado === true && e.message === MSG.semInternet && !e.semResposta);
+  assert.ok(n.chamadas.some((c) => c.url === '/saude'), 'conferiu o servidor antes de recusar');
   await assert.rejects(n.F.acao('POST', '/comandas/lancar', { mesa: 3 }), (e) => e.naoEnviado === true);
   assert.equal(n.chamadas.filter((c) => c.metodo !== 'GET').length, 0, 'nada foi enviado');
   assert.equal(n.F.conexao.estado, 'sem');
   assert.equal(n.document.documentElement.atributos['data-conexao'], 'sem');
   assert.equal(n.document.documentElement.atributos['data-faixa'], 'sem');
-  const faixa = n.criados.find((el) => el.className === 'faixa-conexao');
-  assert.ok(faixa && !faixa.hidden, 'faixa à vista');
+  assert.equal(faixa.dataset.situacao, 'sem', 'faixa à vista');
   assert.match(faixa.querySelector('.faixa-conexao__texto').textContent, /^Sem conexão\. As informações podem estar desatualizadas desde \d\d:\d\d\.$/);
   assert.equal(faixa.querySelector('.faixa-conexao__botao').textContent, 'Tentar agora');
   assert.equal(faixa.atributos.role, 'status');
@@ -220,11 +231,134 @@ test('versão nova do sistema publicada: a faixa oferece "Atualizar"', async () 
   let sistema = 'aaaa';
   const n = navegador({ rotas: { '/api/estado': async () => resposta({ sessao: SESSAO, versao: 1, sistema }) } });
   await n.F.iniciar([]);
-  assert.equal(n.criados.find((el) => el.className === 'faixa-conexao'), undefined, 'mesma versão: nada');
+  assert.equal(n.criados.find((el) => el.className === 'faixa-conexao').dataset.situacao, 'nenhuma', 'mesma versão: nada');
   sistema = 'bbbb';
   await n.F.sincronizar();
   const faixa = n.criados.find((el) => el.className === 'faixa-conexao');
   assert.equal(faixa.dataset.situacao, 'versao');
   assert.equal(faixa.querySelector('.faixa-conexao__texto').textContent, 'Nova versão do sistema. Toque para atualizar.');
   assert.equal(faixa.querySelector('.faixa-conexao__botao').textContent, 'Atualizar');
+});
+
+/* ---------- Revisão independente (provas do revisor, agora como garantia) ---------- */
+
+test('revisão: "mudou" que chega enquanto outra busca termina ainda busca na hora (não espera a reserva de 20 s)', { timeout: 10000 }, async () => {
+  let segurar = null;
+  const n = navegador({ rotas: { '/api/estado': () => (segurar ? new Promise((ok) => { const s = segurar; segurar = null; s.push(ok); }) : Promise.resolve(resposta({ sessao: SESSAO, versao: 1 }))) } });
+  await n.F.iniciar([]);
+  const f = n.fontes[0];
+  f.readyState = 1;
+  f.onopen(); // aviso em tempo real ligado: reserva a cada 20 s
+  await esperar(120);
+  const antes = n.buscasEstado();
+  const pendentes = [];
+  segurar = pendentes;
+  const p = n.F.sincronizar(); // busca lenta no ar, com o estado de antes da mudança do outro aparelho
+  await esperar(5);
+  f.emitir('mudou'); // outro aparelho mudou algo
+  await esperar(10);
+  pendentes[0](resposta({ sessao: SESSAO, versao: 1 })); // a busca lenta termina dentro dos 40 ms
+  await p;
+  await esperar(300);
+  assert.equal(n.buscasEstado(), antes + 2, 'a busca pedida pelo "mudou" saiu');
+});
+
+test('revisão: aparelho dizendo "sem internet" com o servidor no ar: confere e envia; a saúde não pisca', async () => {
+  const n = navegador({ rotas: { '/api/estado': async () => resposta({ sessao: SESSAO, versao: 1 }), '/saude': async () => resposta({ ok: true }) } });
+  await n.F.iniciar([]);
+  n.ctx.navigator.onLine = false; // Chrome marcando offline por engano
+  await n.F.acao('POST', '/comandas/lancar', { mesa: 3 });
+  assert.equal(n.chamadas.filter((c) => c.url === '/api/comandas/lancar').length, 1, 'o envio saiu');
+  assert.equal(n.F.conexao.estado, 'ok');
+});
+
+test('revisão: erro da tela ao aplicar o estado não vira "Sem conexão"', async () => {
+  let comConfig = false;
+  const n = navegador({ rotas: { '/api/estado': async () => resposta({ sessao: SESSAO, versao: 2, ...(comConfig ? { config: { marca: { nome: 'Loja' } } } : {}) }) } });
+  await n.F.iniciar([]);
+  comConfig = true;
+  n.F.config = { aplicarMarca() { throw new Error('bug na tela'); } };
+  for (let i = 0; i < 3; i++) await assert.rejects(n.F.sincronizar(), /bug na tela/);
+  assert.equal(n.F.conexao.estado, 'ok');
+});
+
+test('revisão: navegador sem AbortController também desiste no prazo (reserva com Promise.race)', async () => {
+  const n = navegador({ semAbort: true, rotas: { '/api/estado': async () => resposta({ sessao: SESSAO, versao: 1 }), '/api/comandas/lancar': () => new Promise(() => {}) } });
+  await n.F.iniciar([]);
+  const t0 = Date.now();
+  await assert.rejects(n.F.api('POST', '/comandas/lancar', { mesa: 3 }, { prazo: 60 }), (e) => e.semResposta === true && e.message === MSG.semResposta);
+  assert.ok(Date.now() - t0 < 1000);
+  assert.equal(n.chamadas.find((c) => c.url === '/api/comandas/lancar').op.signal, undefined);
+});
+
+test('revisão: acao() destrava os botões assim que o servidor responde, antes da busca do estado', { timeout: 5000 }, async () => {
+  let soltar = null;
+  const n = navegador({ rotas: {
+    '/api/estado': () => (soltar === false ? new Promise((ok) => { soltar = () => ok(resposta({ sessao: SESSAO, versao: 1 })); }) : Promise.resolve(resposta({ sessao: SESSAO, versao: 1 }))),
+    '/api/pedidos/1001/avancar': async () => resposta({ ok: true }),
+  } });
+  await n.F.iniciar([]);
+  soltar = false; // a próxima busca do estado fica no ar
+  const p = n.F.acao('POST', '/pedidos/1001/avancar', {});
+  await esperar(30);
+  assert.ok(n.document.body.removidas.includes('ocupado'), 'botões livres com a busca ainda no ar');
+  soltar();
+  await p;
+});
+
+test('revisão: a faixa desloca as folhas e janelas (.sobreposicao)', async () => {
+  const n = navegador({ rotas: { '/api/estado': async () => resposta({ sessao: SESSAO, versao: 1 }) } });
+  await n.F.iniciar([]);
+  const estilo = n.criados.find((el) => String(el.textContent).includes('.faixa-conexao {'));
+  assert.match(estilo.textContent, /html\[data-faixa\] \.sobreposicao \{ top:var\(--faixa-altura, 0px\); \}/);
+});
+
+test('revisão: painel no computador diz "Atualize a página"; com tela de toque, "Toque para atualizar"', async () => {
+  for (const [toque, texto] of [[false, 'Nova versão do sistema. Atualize a página.'], [true, 'Nova versão do sistema. Toque para atualizar.']]) {
+    let sistema = 'a1';
+    const n = navegador({ caminho: '/painel/', toque, rotas: { '/api/estado': async () => resposta({ sessao: { ...SESSAO, perfil: 'admin' }, versao: 1, sistema }) } });
+    await n.F.iniciar([]);
+    sistema = 'b2';
+    await n.F.sincronizar();
+    assert.equal(n.criados.find((el) => el.className === 'faixa-conexao').querySelector('.faixa-conexao__texto').textContent, texto);
+  }
+});
+
+/* Junção com a Etapa 3: a regra da Frente de caixa (frServidorRecusou) com o api.js do Lote 3 */
+const frServidorRecusou = (err) => err.status >= 400 && err.status < 500 && err.respondeu;
+test('revisão: tempo, semResposta, respondeu e naoEnviado do jeito que a Frente de caixa usa', { timeout: 10000 }, async () => {
+  let modo = 'pendurado';
+  const n = navegador({ caminho: '/painel/', rotas: {
+    '/api/estado': async () => resposta({ sessao: { nome: 'Caixa', usuario: 'cx', perfil: 'admin' }, versao: 1 }),
+    '/saude': async () => { throw new TypeError('Failed to fetch'); },
+    '/api/frente/vender': (url, op) => {
+      if (modo === 'pendurado') return pendurado(op);
+      if (modo === '409') return Promise.resolve(resposta({ error: 'O caixa foi fechado.' }, 409));
+      if (modo === '404proxy') return Promise.resolve(resposta(undefined, 404));
+      if (modo === '502proxy') return Promise.resolve(resposta(undefined, 502));
+      if (modo === '503nosso') return Promise.resolve(resposta({ error: 'Banco fora do ar por um instante.' }, 503));
+      return Promise.resolve(resposta({ num: 1001 }));
+    },
+  } });
+  await n.F.iniciar([]);
+  const t0 = Date.now();
+  const e1 = await n.F.acao('POST', '/frente/vender', { chave: 'a' }, { tempo: 150 }).catch((e) => e);
+  assert.ok(Date.now() - t0 < 1000, 'o tempo da Frente vale como prazo');
+  assert.equal(e1.semResposta, true);
+  assert.equal(e1.status, undefined);
+  assert.equal(frServidorRecusou(e1), false);
+  modo = '409';
+  assert.equal(frServidorRecusou(await n.F.acao('POST', '/frente/vender', { chave: 'b' }, { tempo: 150 }).catch((e) => e)), true, '4xx com a mensagem do servidor: descarta a chave');
+  modo = '404proxy';
+  assert.equal(frServidorRecusou(await n.F.acao('POST', '/frente/vender', { chave: 'c' }, { tempo: 150 }).catch((e) => e)), false, '4xx sem JSON: mantém a chave');
+  modo = '502proxy';
+  const e4 = await n.F.acao('POST', '/frente/vender', { chave: 'd' }, { tempo: 150 }).catch((e) => e);
+  assert.deepEqual([e4.status, e4.respondeu, e4.semResposta, frServidorRecusou(e4)], [502, false, true, false]);
+  modo = '503nosso';
+  const e5 = await n.F.acao('POST', '/frente/vender', { chave: 'e' }, { tempo: 150 }).catch((e) => e);
+  assert.deepEqual([e5.status, e5.respondeu, frServidorRecusou(e5)], [503, true, false]);
+  n.ctx.navigator.onLine = false;
+  const e6 = await n.F.acao('POST', '/frente/vender', { chave: 'f' }, { tempo: 150 }).catch((e) => e);
+  assert.equal(e6.naoEnviado, true, 'nada saiu: a Frente mantém a chave e não marca a venda como pendente');
+  assert.equal(frServidorRecusou(e6), false);
 });

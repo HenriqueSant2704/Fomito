@@ -95,9 +95,10 @@ window.Fomito = window.Fomito || {};
     return envio;
   }
 
-  /* Envio (POST/PUT/DELETE): sem internet nada sai; rota crítica com a conexão caída confere antes */
+  /* Envio (POST/PUT/DELETE): sem internet nada sai; rota crítica com a conexão caída confere antes.
+     O aparelho dizer "sem internet" não basta (o Chrome às vezes erra): confere o servidor antes de recusar. */
   async function enviar(metodo, url, corpo, opcoes) {
-    if (semInternet()) {
+    if (semInternet() && !(await servidorResponde())) {
       perdeuRede();
       throw erroRede(R.MENSAGENS.semInternet, { naoEnviado: true });
     }
@@ -112,12 +113,22 @@ window.Fomito = window.Fomito || {};
     }
   }
 
+  /* Prazo de reserva para navegador sem AbortController: a espera desiste sozinha (a resposta, se vier, é ignorada) */
+  function reservaDePrazo(ms, aoEsgotar) {
+    let relogio = null;
+    const promessa = new Promise((_, erro) => { relogio = setTimeout(() => { aoEsgotar?.(); erro(new Error("prazo")); }, ms); });
+    promessa.catch(() => {});
+    return { correr: (p) => Promise.race([p, promessa]), cancelar: () => clearTimeout(relogio) };
+  }
+
   /* Busca rápida (5 s) antes de um envio crítico quando a conexão está caída */
   async function servidorResponde() {
     const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const reserva = ctl ? null : reservaDePrazo(R.PRAZOS.rapida);
     const relogio = ctl ? setTimeout(() => ctl.abort(), R.PRAZOS.rapida) : null;
     try {
-      const r = await fetch("/saude", { cache: "no-store", credentials: "same-origin", ...(ctl ? { signal: ctl.signal } : {}) });
+      const pedido = fetch("/saude", { cache: "no-store", credentials: "same-origin", ...(ctl ? { signal: ctl.signal } : {}) });
+      const r = await (reserva ? reserva.correr(pedido) : pedido);
       if (!r.ok) return false;
       buscarJa(0); // respondeu: o estado da tela é atualizado em seguida
       return true;
@@ -125,6 +136,7 @@ window.Fomito = window.Fomito || {};
       return false;
     } finally {
       clearTimeout(relogio);
+      reserva?.cancelar();
     }
   }
 
@@ -135,22 +147,25 @@ window.Fomito = window.Fomito || {};
     const ctl = !manter && typeof AbortController !== "undefined" ? new AbortController() : null;
     let esgotou = false;
     const relogio = ctl ? setTimeout(() => { esgotou = true; ctl.abort(); }, prazo) : null;
+    const reserva = !manter && !ctl ? reservaDePrazo(prazo, () => { esgotou = true; }) : null;
+    const correr = (p) => (reserva ? reserva.correr(p) : p);
     let r;
     let dados = null;
     try {
-      r = await fetch(`/api${url}`, {
+      r = await correr(fetch(`/api${url}`, {
         method: metodo,
         credentials: "same-origin",
         headers: { "Content-Type": "application/json", "X-Dispositivo": dispositivo, ...(telaDoCliente ? { "X-Tela": "cliente" } : {}) },
         body: texto,
         ...(manter ? { keepalive: true } : {}),
         ...(ctl ? { signal: ctl.signal } : {}),
-      });
-      dados = await r.json().catch(() => null);
+      }));
+      dados = await correr(r.json().catch(() => null));
     } catch {
       throw erroSemResposta(metodo);
     } finally {
       clearTimeout(relogio);
+      reserva?.cancelar();
     }
     if (esgotou) throw erroSemResposta(metodo); // o prazo acabou enquanto lia a resposta
     if (!r.ok) {
@@ -246,8 +261,10 @@ window.Fomito = window.Fomito || {};
         await buscarEstado(opcoes);
         conexaoOk();
       } catch (err) {
-        if (err.respondeu) conexaoOk(); // o servidor respondeu (com erro): a conexão está boa
-        else conexaoFalhou();
+        /* Só "sem resposta" é falha de rede. Erro do servidor (respondeu) ou da tela ao aplicar o estado
+           (revisão: um erro de JavaScript não pode virar "Sem conexão") deixa a conexão como boa. */
+        if (err.semResposta) conexaoFalhou();
+        else conexaoOk();
         throw err;
       }
     });
@@ -293,7 +310,8 @@ window.Fomito = window.Fomito || {};
         flex-wrap:wrap; gap:6px 12px; padding:8px 16px; padding-top:max(8px, env(safe-area-inset-top, 0px));
         font:600 13px/1.35 Inter, system-ui, sans-serif; text-align:center;
         background:#FFF4D6; color:#6B4A1F; border-bottom:1px solid #F3D99B; box-shadow:0 4px 12px -8px rgba(27,21,48,.35); }
-      .faixa-conexao[hidden] { display:none; }
+      .faixa-conexao[data-situacao="nenhuma"] { position:fixed; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden;
+        clip:rect(0 0 0 0); border:0; box-shadow:none; }
       .faixa-conexao[data-situacao="sem"] { background:#FDECEC; color:#8A1C1C; border-color:#F5C2C2; }
       .faixa-conexao[data-situacao="restabelecida"] { background:#E7F6EC; color:#1E6B3A; border-color:#BFE5CB; }
       .faixa-conexao[data-situacao="versao"] { background:#EFE9FA; color:#3B2275; border-color:#D6CAF0; }
@@ -305,13 +323,16 @@ window.Fomito = window.Fomito || {};
       html[data-faixa] .barra, html[data-faixa] .topo-moto, html[data-faixa] .barra-menu,
       html[data-faixa] .categorias, html[data-faixa] .cabecalho, html[data-faixa] .pagina-avaliar__topo { top:var(--faixa-altura, 0px); }
       html[data-faixa] .toast { top:calc(14px + var(--faixa-altura, 0px)); }
+      html[data-faixa] .sobreposicao { top:var(--faixa-altura, 0px); }
       html[data-faixa][data-fomito-tela="painel"] .menu { top:var(--faixa-altura, 0px); height:calc(100vh - var(--faixa-altura, 0px)); }
       html[data-faixa][data-fomito-tela="garcom"] .comanda { top:calc(64px + var(--faixa-altura, 0px)); height:calc(100vh - 64px - var(--faixa-altura, 0px)); }
       @media (max-width: 860px) { html[data-faixa][data-fomito-tela="garcom"] .comanda { top:var(--faixa-altura, 0px); height:auto; } }`;
     document.head.appendChild(estilo);
+    /* Sempre na página (vazia e fora da vista quando está tudo bem): o leitor de tela só anuncia
+       mudanças de uma região "aria-live" que já existia antes (revisão) */
     const el = document.createElement("div");
     el.className = "faixa-conexao";
-    el.hidden = true;
+    el.dataset.situacao = "nenhuma";
     el.setAttribute("role", "status");
     el.setAttribute("aria-live", "polite");
     el.innerHTML = `<span class="faixa-conexao__texto"></span><button type="button" class="faixa-conexao__botao" hidden></button>`;
@@ -320,7 +341,7 @@ window.Fomito = window.Fomito || {};
       else tentarAgora();
     });
     document.body.appendChild(el);
-    const medir = () => document.documentElement.style.setProperty("--faixa-altura", `${el.offsetHeight || 0}px`);
+    const medir = () => document.documentElement.style.setProperty("--faixa-altura", `${el.dataset.situacao === "nenhuma" ? 0 : el.offsetHeight || 0}px`);
     if (typeof ResizeObserver !== "undefined") new ResizeObserver(medir).observe(el);
     else window.addEventListener("resize", medir);
     faixa = { el, medir };
@@ -335,19 +356,23 @@ window.Fomito = window.Fomito || {};
   function desenharFaixa() {
     if (!iniciado) return;
     const situacao = situacaoDaFaixa();
+    const { el, medir } = faixa || criarFaixa();
     if (!situacao) {
-      if (faixa) faixa.el.hidden = true;
+      el.dataset.situacao = "nenhuma";
+      el.querySelector(".faixa-conexao__texto").textContent = "";
+      el.querySelector(".faixa-conexao__botao").hidden = true;
       document.documentElement.removeAttribute("data-faixa");
+      medir();
       return;
     }
-    const { el, medir } = faixa || criarFaixa();
-    const { texto, botao } = R.textoFaixa(situacao, saude.ultimoSucesso);
+    /* Painel no computador (sem tela de toque): "Atualize a página" em vez de "Toque para atualizar" */
+    const toque = tela !== "painel" || (() => { try { return matchMedia("(pointer: coarse)").matches; } catch { return true; } })();
+    const { texto, botao } = R.textoFaixa(situacao, saude.ultimoSucesso, { toque });
     el.dataset.situacao = situacao;
     el.querySelector(".faixa-conexao__texto").textContent = texto;
     const b = el.querySelector(".faixa-conexao__botao");
     b.hidden = !botao;
     b.textContent = botao || "";
-    el.hidden = false;
     document.documentElement.setAttribute("data-faixa", situacao);
     medir();
   }
@@ -421,16 +446,17 @@ window.Fomito = window.Fomito || {};
   async function acao(metodo, url, corpo, opcoes = {}) {
     const trava = !opcoes.semTravar;
     if (trava) travar();
+    let resposta;
     try {
-      const resposta = await api(metodo, url, corpo, opcoes);
-      await sincronizar().catch(() => {});
-      return resposta;
+      resposta = await api(metodo, url, corpo, opcoes);
     } catch (err) {
       if (!err.naoEnviado && !err.semResposta) sincronizar().catch(() => {}); // sem resposta: o envio já pediu a busca
       throw err;
     } finally {
-      if (trava) destravar();
+      if (trava) destravar(); // revisão: os botões voltam assim que o servidor responde, sem esperar a busca do estado
     }
+    await sincronizar().catch(() => {}); // a busca segue sem travar a tela; quem chamou recebe o estado já atualizado
+    return resposta;
   }
 
   /* Qualquer ação que falhar mostra a mensagem do servidor */
@@ -563,7 +589,7 @@ window.Fomito = window.Fomito || {};
       try {
         return await sincronizar();
       } catch (err) {
-        if (err.respondeu || tentativa >= 5) throw err; // o servidor respondeu com erro: insistir não adianta
+        if (!err.semResposta || tentativa >= 5) throw err; // o servidor respondeu com erro: insistir não adianta
         textoCarregando(R.MENSAGENS.abrindo);
         await new Promise((ok) => setTimeout(ok, R.recuo(tentativa, { cardapio: telaDoCliente })));
       }
@@ -586,6 +612,7 @@ window.Fomito = window.Fomito || {};
     Fomito.aplicarIcones?.();
     esconderCarregando();
     iniciado = true;
+    if (!faixa) criarFaixa(); // vazia: a região "aria-live" existe antes do primeiro aviso
     ouvirServidor();
     agenda.iniciar(); // próxima busca: 3 s (20 s com o aviso ligado); nas falhas, recuo de 2, 4, 8 e 15 s
     setInterval(vigiarAviso, 5000);

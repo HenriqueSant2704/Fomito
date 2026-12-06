@@ -151,26 +151,33 @@
     const definir = relogio?.definir || ((f, ms) => setTimeout(f, ms));
     const cancelar = relogio?.cancelar || ((t) => clearTimeout(t));
     let marcado = null;
+    let urgente = false; // a busca marcada foi pedida por agora() ("mudou", volta para a tela, "Tentar agora")
     let falhas = 0;
     let avisoLigado = false;
     let parada = true; // só agenda depois de iniciar() (a abertura da tela busca por conta própria)
-    function marcar(ms) {
+    function marcar(ms, comUrgencia = false) {
       if (parada) return;
       cancelar(marcado);
+      urgente = comUrgencia;
       marcado = definir(rodar, ms);
     }
+    /* Resultado de uma busca: marca a próxima, mas NÃO troca uma busca urgente ainda pendente (revisão:
+       o "mudou" chegava enquanto outra busca terminava e a busca pedida virava a reserva de 20 s) */
+    const seguirAgenda = () => { if (!(urgente && marcado)) marcar(esperaAteProxima({ falhas, avisoLigado, cardapio, sorteio })); };
     function rodar() {
       marcado = null;
+      urgente = false;
       Promise.resolve().then(executar).catch(() => {}).then(() => {
         if (!marcado) marcar(esperaAteProxima({ falhas, avisoLigado, cardapio, sorteio })); // ninguém informou: segue a agenda
       });
     }
     return {
-      sucesso() { falhas = 0; marcar(esperaAteProxima({ falhas, avisoLigado, cardapio, sorteio })); },
-      falha() { falhas++; marcar(esperaAteProxima({ falhas, avisoLigado, cardapio, sorteio })); },
-      agora(ms = 40) { marcar(ms); },
+      sucesso() { falhas = 0; seguirAgenda(); },
+      falha() { falhas++; seguirAgenda(); },
+      agora(ms = 40) { marcar(ms, true); },
       iniciar() { parada = false; marcar(esperaAteProxima({ falhas, avisoLigado, cardapio, sorteio })); },
-      parar() { parada = true; cancelar(marcado); marcado = null; },
+      parar() { parada = true; cancelar(marcado); marcado = null; urgente = false; },
+      get urgente() { return urgente && !!marcado; },
       set avisoLigado(v) { avisoLigado = !!v; },
       get avisoLigado() { return avisoLigado; },
       get falhas() { return falhas; },
@@ -191,18 +198,20 @@
      nada é enviado. São os que mexem em dinheiro, no caixa ou no andamento do pedido. */
   const ROTAS_CRITICAS = [
     /^\/pedidos$/,                                              // pedido novo (cardápio e painel)
-    /^\/pedidos\/[^/]+\/(pagar|entregar|avancar|cancelar)$/,   // pagar, entregar, avançar e cancelar
+    /^\/pedidos\/[^/]+\/(pagar|entregar|avancar|cancelar|ajuste|editar)$/, // pagar, entregar, avançar, cancelar, ajuste e edição
     /^\/pedidos\/sair$/,                                        // saída para entrega
     /^\/comandas\/lancar$/,                                     // rodada da mesa
     /^\/comandas\/[^/]+\/fechar$/,                              // fechar conta
     /^\/comandas\/[^/]+\/cancelar$/,
     /^\/comandas\/[^/]+\/rodadas\/[^/]+\/cancelar$/,
-    /^\/caixa\/(abrir|fechar|venda-rapida|venda-rapida\/desfazer|corrigir)$/,
+    /^\/comandas\/[^/]+\/rodadas\/[^/]+\/itens\/[^/]+\/tirar$/, // tirar item da rodada
+    /^\/caixa\/(abrir|fechar|juntar|redividir|venda-rapida|venda-rapida\/desfazer|corrigir)$/,
     /^\/convenios\/[^/]+\/(receber|estornar)$/,                 // convênio
     /^\/financeiro\/movimentos$/,                               // movimentos do caixa
-    /^\/financeiro\/movimentos\/[^/]+\/cancelar$/,
+    /^\/financeiro\/movimentos\/[^/]+(\/cancelar)?$/,           // editar (PUT) e cancelar movimento
+    /^\/financeiro\/sessoes\/[^/]+\/ajustar$/,                  // ajuste do caixa
     /^\/financeiro\/repasses$/,
-    /^\/frente\/(vender|desfazer)$/,                            // venda da Frente de caixa
+    /^\/frente\/(vender|desfazer|acrescentar)$/,                // Frente de caixa
   ];
 
   /** true: envio crítico (ver acima). */
@@ -220,6 +229,7 @@
     leituraFalhou: "Sem conexão com o servidor. Verifique a internet e tente novamente.",
     abrindo: "Sem conexão com o servidor. Tentando novamente…",
     novaVersao: "Nova versão do sistema. Toque para atualizar.",
+    novaVersaoComputador: "Nova versão do sistema. Atualize a página.", // painel no computador (sem toque)
   };
 
   /** Hora "19:40" de um instante (ms). */
@@ -227,14 +237,14 @@
 
   /**
    * O que a faixa do topo mostra. situacao: "instavel", "sem" ou "restabelecida".
-   * Devolve { texto, botao } (botao: rótulo do botão, ou null).
+   * Devolve { texto, botao } (botao: rótulo do botão, ou null). toque: false no computador sem tela de toque.
    */
-  function textoFaixa(situacao, ultimaAtualizacao) {
+  function textoFaixa(situacao, ultimaAtualizacao, { toque = true } = {}) {
     const h = hora(ultimaAtualizacao);
     if (situacao === "instavel") return { texto: `Conexão instável. Tentando novamente… Última atualização às ${h}.`, botao: null };
     if (situacao === "sem") return { texto: `Sem conexão. As informações podem estar desatualizadas desde ${h}.`, botao: "Tentar agora" };
     if (situacao === "restabelecida") return { texto: `Conexão restabelecida. Informações atualizadas às ${h}.`, botao: null };
-    if (situacao === "versao") return { texto: MENSAGENS.novaVersao, botao: "Atualizar" };
+    if (situacao === "versao") return { texto: toque ? MENSAGENS.novaVersao : MENSAGENS.novaVersaoComputador, botao: "Atualizar" };
     return { texto: "", botao: null };
   }
 

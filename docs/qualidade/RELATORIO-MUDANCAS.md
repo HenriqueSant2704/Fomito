@@ -1681,7 +1681,7 @@ Os guias descrevem o sistema como ele vai estar na publicação. O que ainda dep
 
 **Riscos.**
 - O prazo de 20 s pode marcar como "sem resposta" um envio lento que foi gravado. A mensagem pede para conferir a tela, e a 3C (chave de envio) entra antes da publicação.
-- A faixa desloca o topo pelos seletores conhecidos de cada tela. Uma janela de tela cheia (diálogo) pode ficar com os primeiros 30 px por baixo da faixa enquanto ela estiver à vista.
+- A faixa desloca o topo pelos seletores conhecidos de cada tela. Depois da revisão, as folhas e janelas (`.sobreposicao`) também descem o tamanho da faixa.
 
 ### 3B · Avisos no Android, sem push
 
@@ -1709,7 +1709,7 @@ Os guias descrevem o sistema como ele vai estar na publicação. O que ainda dep
     - Notificação: permitida, bloqueada, ainda não permitida (com o botão **Permitir notificação**) ou indisponível;
     - Tela acesa: caixa **Manter a tela acesa**;
     - os botões **Enviar aviso de teste** e **Testar em 10 segundos** (para conferir com outro aplicativo aberto);
-    - as explicações: como liberar a notificação no Chrome; no iPhone, a notificação só funciona com o app instalado na tela de início e, por enquanto, sem aviso com a tela bloqueada; com a tela bloqueada, o aviso chega ao desbloquear.
+    - as explicações: como liberar a notificação no Android (no Chrome ou no app instalado); no iPhone, "os avisos chegam só com esta tela aberta"; com a tela bloqueada, o aviso chega ao desbloquear (textos ajustados na revisão, abaixo).
 - **`public/garcom/garcom.js` (seção 7) e `public/motoboy/motoboy.js` (seção 9):** usam o quadro novo. No motoboy, a `tag` agora é por pedido (`pronto-1001`).
 - **Apps instaláveis:**
   - `public/garcom/manifest.webmanifest` ("Garçom") e `public/motoboy/manifest.webmanifest` ("Entregas"), cada um com o próprio `id`;
@@ -1735,6 +1735,33 @@ Os guias descrevem o sistema como ele vai estar na publicação. O que ainda dep
 - Com a tela bloqueada, o Android congela a página e nada toca até desbloquear. "Manter a tela acesa" (de preferência no carregador) é a saída na v1.
 - Economia de bateria agressiva (Samsung, Xiaomi) pode fechar o Chrome em segundo plano.
 - No iPhone, a notificação só funciona com o app instalado na tela de início (iOS 16.4 ou mais novo).
+
+### Revisão independente (07/12)
+
+A revisão não achou nada que trave a tela. Achou 3 defeitos de função, com prova, e alguns ajustes. As provas do revisor viraram testes do repositório (nos três arquivos `lote3-*` que já existiam).
+
+**Defeitos corrigidos.**
+1. **A busca pedida pelo aviso em tempo real era cancelada.** Quando o "mudou" chegava enquanto outra busca terminava, o `sucesso()` dessa busca trocava a busca de 40 ms pela reserva de 20 s, e a tela atrasava até 20 s.
+   - Correção: a agenda (`rede.js`, `criarAgenda`) ganhou a marca `urgente`. `agora()` liga a marca; `sucesso()` e `falha()` não trocam uma busca urgente pendente; a marca sai quando a busca roda.
+2. **O quadro dizia "Toque em qualquer lugar da tela para liberar" depois do toque.** O estado do áudio só muda depois do `resume()`, que é assíncrono.
+   - Correção: o quadro é refeito quando o áudio muda (`onstatechange` e o fim do `resume()`).
+3. **"Manter a tela acesa" podia ficar presa.** Ligar e desligar rápido deixava a tela acesa com a caixa desmarcada.
+   - Correção: um pedido de trava por vez; a trava que chega depois da caixa desmarcada é solta na hora; o `release` de uma trava velha não apaga a atual.
+
+**Ajustes.**
+- **O primeiro clique no quadro podia se perder.** O quadro era refeito entre o toque e o clique. Agora ele só é refeito depois do clique (ou em 1,5 s, sem clique).
+- **A faixa cobria o topo das folhas e janelas.** Agora `.sobreposicao` também desce o tamanho medido da faixa.
+- **iPhone.** O texto passou a ser: "No iPhone, os avisos chegam só com esta tela aberta. Com outro app aberto ou a tela bloqueada, não há aviso." O botão "Testar em 10 segundos" não aparece no iPhone.
+- **Android.** A nota de como liberar a notificação só aparece no Android. No app instalado, o caminho é "Configurações › Apps › Garçom (ou Entregas) › Notificações".
+- **Aparelho dizendo "sem internet".** O Chrome às vezes erra. Agora o envio confere o servidor (`/saude`, 5 s) antes de recusar, e a faixa não pisca.
+- **Só "sem resposta" conta como falha de rede.** Um erro de JavaScript da tela ao aplicar o estado não vira mais "Sem conexão".
+- **Rotas críticas** também incluem: juntar e redividir no caixa, ajuste e edição do pedido, tirar item da rodada, acrescentar na Frente, ajuste da sessão do caixa e edição de movimento (`PUT`).
+- **Navegador sem AbortController.** A espera desiste no prazo com uma reserva (`Promise.race`).
+- **`acao()`.** Os botões voltam assim que o servidor responde. A busca do estado continua, e quem chamou recebe a tela já atualizada.
+- **Leitor de tela.** A faixa (`role="status"`) é criada vazia na abertura, porque a região `aria-live` precisa existir antes do primeiro aviso.
+- **Painel no computador** (sem tela de toque): "Nova versão do sistema. Atualize a página."
+
+**Mantido.** O prazo de 20 s continua sem chave de envio; a 3C resolve isso antes da publicação.
 
 ### Roteiro de conferência manual
 

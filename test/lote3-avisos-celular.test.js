@@ -11,14 +11,16 @@ const PUBLIC = path.join(__dirname, '..', 'public');
 const ALERTAS = fs.readFileSync(path.join(PUBLIC, 'compartilhado', 'js', 'alertas.js'), 'utf8');
 const SW = fs.readFileSync(path.join(PUBLIC, 'sw.js'), 'utf8');
 const pausa = () => new Promise((ok) => setImmediate(ok));
+const esperar = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
-function celular({ caminho = '/motoboy/', permissao = 'granted', comSW = true, tela = 'hidden', iphone = false, comNotificacao = true, comWakeLock = true, guardado = {} } = {}) {
+function celular({ caminho = '/motoboy/', permissao = 'granted', comSW = true, tela = 'hidden', iphone = false, computador = false, comNotificacao = true, comWakeLock = true, guardado = {}, instalado = false, audioSuspenso = false, atrasoTrava = 0 } = {}) {
   const r = { notificacoes: [], reservas: [], vibrou: [], registrado: [], toasts: [], pedidosTela: [], travas: [], retomou: 0, guardado: { ...guardado } };
   const ouvintes = {};
   const registro = { showNotification: async (titulo, op) => { r.notificacoes.push({ titulo, ...op }); } };
   const navigator = {
-    userAgent: iphone ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1' : 'Mozilla/5.0 (Linux; Android 14; SM-A546E) Chrome/131.0 Mobile Safari/537.36',
-    platform: iphone ? 'iPhone' : 'Linux armv81', maxTouchPoints: 5,
+    userAgent: iphone ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'
+      : computador ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0 Safari/537.36' : 'Mozilla/5.0 (Linux; Android 14; SM-A546E) Chrome/131.0 Mobile Safari/537.36',
+    platform: iphone ? 'iPhone' : computador ? 'Win32' : 'Linux armv81', maxTouchPoints: computador ? 0 : 5,
     vibrate: (p) => { r.vibrou.push(p); return true; },
   };
   if (comSW) navigator.serviceWorker = { register: async (url, op) => { r.registrado.push({ url, ...op }); return registro; }, ready: Promise.resolve(registro) };
@@ -26,15 +28,20 @@ function celular({ caminho = '/motoboy/', permissao = 'granted', comSW = true, t
     navigator.wakeLock = {
       request: async (tipo) => {
         r.pedidosTela.push(tipo);
-        const trava = { solta: null, addEventListener(t, f) { if (t === 'release') trava.solta = f; }, release: async () => { trava.solta?.(); } };
+        if (atrasoTrava) await new Promise((ok) => setTimeout(ok, atrasoTrava));
+        const trava = { solta: null, liberada: false, addEventListener(t, f) { if (t === 'release') trava.solta = f; }, release: async () => { trava.liberada = true; trava.solta?.(); } };
         r.travas.push(trava);
         return trava;
       },
     };
   }
   class AudioContext {
-    constructor() { this.state = 'running'; this.currentTime = 0; this.destination = {}; r.audio = this; }
-    resume() { r.retomou++; this.state = 'running'; return Promise.resolve(); }
+    constructor() { this.state = audioSuspenso ? 'suspended' : 'running'; this.currentTime = 0; this.destination = {}; r.audio = this; }
+    /* Como no navegador: o estado muda depois, de forma assíncrona, e avisa pelo onstatechange */
+    resume() {
+      r.retomou++;
+      return new Promise((ok) => setTimeout(() => { const mudou = this.state !== 'running'; this.state = 'running'; if (mudou) this.onstatechange?.(); ok(); }, 3));
+    }
     createOscillator() { return { type: '', frequency: {}, connect: (x) => x, start() {}, stop() {} }; }
     createGain() { const g = { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect: (x) => x }; return g; }
   }
@@ -51,7 +58,7 @@ function celular({ caminho = '/motoboy/', permissao = 'granted', comSW = true, t
     isSecureContext: true,
     location: { pathname: caminho, origin: 'https://loja.teste', href: `https://loja.teste${caminho}?mesa=3#x` },
     localStorage: { getItem: (k) => (k in r.guardado ? r.guardado[k] : null), setItem: (k, v) => { r.guardado[k] = String(v); }, removeItem: (k) => { delete r.guardado[k]; } },
-    matchMedia: () => ({ matches: false }),
+    matchMedia: (q) => ({ matches: instalado && q === '(display-mode: standalone)' }),
     setTimeout: (f, ms) => { const t = setTimeout(f, ms); t.unref?.(); return t; }, clearTimeout,
     Fomito: {
       moeda: (v) => `R$ ${v}`, icone: () => '<svg></svg>', toast: (m) => r.toasts.push(m),
@@ -134,6 +141,7 @@ test('quadro de avisos: antes de ativar, pede para ativar; depois mostra som, no
   assert.match(el.innerHTML, /Ative os avisos para ser notificado quando um pedido ficar pronto para entrega\./);
   assert.match(el.innerHTML, /data-quadro="ativar"/);
   await clicar(el, 'ativar');
+  await esperar(10); // o quadro é refeito depois do clique
   assert.equal(c.r.guardado['fomito.avisos'], '1');
   assert.match(el.innerHTML, /Avisos ativados com limitações neste aparelho/);
   assert.match(el.innerHTML, /Ainda não permitida/);
@@ -155,13 +163,16 @@ test('quadro de avisos: antes de ativar, pede para ativar; depois mostra som, no
   assert.ok(!el.innerHTML.includes('!'), 'sem exclamação');
 });
 
-test('quadro no iPhone: notificação só com o app instalado e sem aviso com a tela bloqueada', () => {
+test('quadro no iPhone: avisos só com esta tela aberta; sem "Testar em 10 segundos" nem nota do Android', () => {
   const c = celular({ iphone: true, comNotificacao: false, comWakeLock: false });
   c.r.guardado['fomito.avisos'] = '1';
   const el = caixa();
   c.A.quadroAvisos(el, { quando: 'um pedido ficar pronto ou uma mesa pedir a conta' });
   assert.match(el.innerHTML, /<b>Notificação<\/b><span class="quadro-avisos__alerta">Indisponível neste navegador/);
-  assert.match(el.innerHTML, /No iPhone, a notificação só funciona com o app instalado na tela de início \(Compartilhar › Adicionar à Tela de Início\)\. Este aparelho está usando o navegador\. Por enquanto, não há aviso com a tela bloqueada\./);
+  assert.match(el.innerHTML, /No iPhone, os avisos chegam só com esta tela aberta\. Com outro app aberto ou a tela bloqueada, não há aviso\./);
+  assert.doesNotMatch(el.innerHTML, /Testar em 10 segundos/, 'no iPhone o teste com outro app aberto não funciona');
+  assert.match(el.innerHTML, /Enviar aviso de teste/);
+  assert.doesNotMatch(el.innerHTML, /Com a tela bloqueada, o celular pausa esta página/);
   assert.match(el.innerHTML, /Este navegador não mantém a tela acesa/);
   assert.doesNotMatch(el.innerHTML, /Use o Chrome atualizado/, 'no iPhone a explicação é a do iPhone');
 });
@@ -295,4 +306,85 @@ test('apps instaláveis "Garçom" e "Entregas": manifest, ícones PNG 192/512, m
   }
   assert.deepEqual(tamanho('icone-selo-96.png'), [96, 96]);
   assert.deepEqual(tamanho('icone-apple-180.png'), [180, 180]);
+});
+
+/* ---------- Revisão independente (provas do revisor, agora como garantia) ---------- */
+function caixaContada() {
+  const ouv = {};
+  const el = { _html: '', trocas: 0, dataset: {}, isConnected: true, addEventListener(t, f) { (ouv[t] ||= []).push(f); }, ouv };
+  Object.defineProperty(el, 'innerHTML', { get: () => el._html, set: (v) => { el._html = v; el.trocas++; } });
+  return el;
+}
+
+test('revisão: depois do toque que libera o som, o quadro passa a dizer "Liberado" (sem trocar o botão no meio do clique)', async () => {
+  const { A, document, r } = celular({ tela: 'visible', audioSuspenso: true, guardado: { 'fomito.avisos': '1' } });
+  A.avisar('Mesa 03: pronto para servir', '1º pedido', 'mesa-3-0'); // aviso antes de qualquer toque: cria o áudio suspenso
+  const el = caixaContada();
+  A.quadroAvisos(el, { quando: 'um pedido ficar pronto' });
+  assert.match(el.innerHTML, /Toque em qualquer lugar/);
+  const antes = el.trocas;
+  document.disparar('pointerdown'); // o primeiro toque libera o som
+  await esperar(20);
+  assert.equal(r.audio.state, 'running');
+  assert.equal(el.trocas, antes, 'nada é redesenhado entre o toque e o clique');
+  document.disparar('click'); // o clique termina
+  await esperar(10);
+  assert.match(el.innerHTML, /<b>Som<\/b><span class="quadro-avisos__ok">Liberado/);
+  assert.doesNotMatch(el.innerHTML, /quadro-avisos--atencao/);
+});
+
+test('revisão: sem clique depois da mudança do som (teclado, volta para a tela), o quadro se atualiza sozinho', async () => {
+  const { A, document } = celular({ tela: 'visible', audioSuspenso: true, guardado: { 'fomito.avisos': '1' } });
+  A.avisar('t', 't', 'x');
+  const el = caixaContada();
+  A.quadroAvisos(el, { quando: 'um pedido ficar pronto' });
+  document.disparar('keydown');
+  await esperar(1700);
+  assert.match(el.innerHTML, /quadro-avisos__ok">Liberado/);
+});
+
+test('revisão: ligar e desligar "Manter a tela acesa" rápido não deixa a trava presa, e não pede duas travas', async () => {
+  const { A, r } = celular({ tela: 'visible', atrasoTrava: 5 });
+  const p1 = A.manterTelaAcesa(true);
+  const p2 = A.manterTelaAcesa(true); // segundo toque com o primeiro pedido ainda no ar
+  await A.manterTelaAcesa(false); // desmarcou antes de a trava chegar
+  await Promise.all([p1, p2]);
+  await esperar(20);
+  assert.equal(r.travas.length, 1, 'um pedido só');
+  assert.equal(r.travas[0].liberada, true, 'a trava que chegou depois foi solta');
+  assert.equal(r.guardado['fomito.telaAcesa'], '0');
+});
+
+test('revisão: o "release" de uma trava velha não apaga a trava atual', async () => {
+  const { A, r, document } = celular({ tela: 'visible' });
+  await A.manterTelaAcesa(true);
+  const velha = r.travas[0];
+  velha.solta(); // o sistema soltou (outro app)
+  document.disparar('visibilitychange'); // voltou: pede de novo
+  await esperar(10);
+  assert.equal(r.travas.length, 2);
+  velha.solta(); // evento atrasado da trava velha
+  const el = caixa();
+  r.guardado['fomito.avisos'] = '1';
+  A.quadroAvisos(el, { quando: 'um pedido ficar pronto' });
+  assert.match(el.innerHTML, /quadro-avisos__ok">Ligada/, 'a trava nova continua valendo');
+});
+
+test('revisão: nota do Android só no Android; no app instalado, o caminho é Configurações › Apps › nome do app', () => {
+  const instalado = celular({ permissao: 'denied', instalado: true, guardado: { 'fomito.avisos': '1' } });
+  const el = caixa();
+  instalado.A.quadroAvisos(el, { quando: 'um pedido ficar pronto para entrega' });
+  assert.match(el.innerHTML, /Para liberar a notificação: Configurações › Apps › Entregas › Notificações\./);
+  assert.doesNotMatch(el.innerHTML, /Chrome › Notificações/);
+
+  const garcom = celular({ caminho: '/garcom/', permissao: 'denied', instalado: true, guardado: { 'fomito.avisos': '1' } });
+  const el2 = caixa();
+  garcom.A.quadroAvisos(el2, { quando: 'um pedido ficar pronto' });
+  assert.match(el2.innerHTML, /Configurações › Apps › Garçom › Notificações/);
+
+  const pc = celular({ caminho: '/garcom/', computador: true, permissao: 'denied', guardado: { 'fomito.avisos': '1' } });
+  const el3 = caixa();
+  pc.A.quadroAvisos(el3, { quando: 'um pedido ficar pronto' });
+  assert.match(el3.innerHTML, /Bloqueada/);
+  assert.doesNotMatch(el3.innerHTML, /Para liberar a notificação/, 'no computador não aparece a nota do Android');
 });

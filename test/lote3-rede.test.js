@@ -183,6 +183,36 @@ test('agenda: 3 s; recuo de 2, 4, 8 e 15 s nas falhas; volta ao normal no primei
   assert.equal(vezes.length, 13, 'parada não busca mais');
 });
 
+/* Revisão, achado 1: o resultado de uma busca que termina no meio não pode trocar a busca urgente
+   pedida pelo "mudou" (40 ms) pela reserva de 20 s */
+test('agenda: busca urgente pendente não é trocada por sucesso() nem falha(); depois dela, a agenda segue normal', () => {
+  const marcados = [];
+  let vivo = null;
+  const rodar = () => { const t = vivo; vivo = null; t.f(); };
+  const relogio = { definir: (f, ms) => { const t = { f, ms }; marcados.push(t); vivo = t; return t; }, cancelar: (t) => { if (vivo === t) vivo = null; } };
+  const ag = R.criarAgenda({ executar: () => {}, relogio, sorteio: () => 0.5 });
+  ag.avisoLigado = true;
+  ag.agora(40); // antes de iniciar: nada
+  assert.equal(vivo, null);
+  ag.iniciar();
+  assert.equal(vivo.ms, 20000);
+  ag.agora(40); // "mudou" chegou
+  assert.equal(vivo.ms, 40);
+  assert.equal(ag.urgente, true);
+  ag.sucesso(); // a busca que já estava no ar terminou antes dos 40 ms
+  assert.equal(vivo.ms, 40, 'a busca pedida pelo aviso continua marcada');
+  ag.falha();
+  assert.equal(vivo.ms, 40, 'nem a falha troca');
+  ag.agora(0); // outro pedido urgente: vale o mais recente
+  assert.equal(vivo.ms, 0);
+  rodar(); // a busca urgente saiu: a marca é limpa
+  assert.equal(ag.urgente, false);
+  ag.sucesso();
+  assert.equal(vivo.ms, 20000, 'sem urgência pendente, a agenda volta ao normal');
+  ag.parar();
+  assert.equal(ag.urgente, false);
+});
+
 test('vigia do aviso: recria quando fecha de vez ou fica mudo por mais de 45 s', () => {
   assert.equal(R.avisoPrecisaRecriar({ estado: 2, ultimoSinal: 1000, agora: 1000 }), true, 'fechada (2 = CLOSED)');
   assert.equal(R.avisoPrecisaRecriar({ estado: 1, ultimoSinal: 0, agora: 45000 }), false);
@@ -197,12 +227,17 @@ test('rotas críticas: busca rápida antes de enviar quando a conexão está ca�
     ['POST', '/comandas/4/cancelar'], ['POST', '/comandas/4/rodadas/0/cancelar'], ['POST', '/caixa/abrir'], ['POST', '/caixa/fechar'],
     ['POST', '/convenios/62999990000/receber'], ['POST', '/convenios/62999990000/estornar'], ['POST', '/financeiro/movimentos'],
     ['POST', '/financeiro/movimentos/9/cancelar'], ['POST', '/financeiro/repasses'], ['POST', '/frente/vender'], ['POST', '/frente/desfazer'],
+    /* Revisão: também */
+    ['POST', '/caixa/juntar'], ['POST', '/caixa/redividir'], ['POST', '/pedidos/1001/ajuste'], ['POST', '/pedidos/1001/editar'],
+    ['POST', '/comandas/4/rodadas/0/itens/1/tirar'], ['POST', '/frente/acrescentar'], ['POST', '/financeiro/sessoes/12/ajustar'],
+    ['PUT', '/financeiro/movimentos/9'],
     ['POST', '/pedidos/1001/pagar?x=1'],
   ];
   for (const [m, u] of criticas) assert.equal(R.rotaCritica(m, u), true, `${m} ${u}`);
   const comuns = [
     ['GET', '/pedidos/1001/pagar'], ['POST', '/comandas/conta'], ['POST', '/cliente/entrar'], ['PUT', '/cardapio'],
-    ['POST', '/loja/aberta'], ['POST', '/frente/reservar'], ['POST', '/pedidos/1001/editar'], [undefined, '/pedidos'],
+    ['POST', '/loja/aberta'], ['POST', '/frente/reservar'], ['POST', '/frente/liberar'], [undefined, '/pedidos'],
+    ['POST', '/financeiro/movimentos/9/anexos'], ['GET', '/financeiro/movimentos/9'],
   ];
   for (const [m, u] of comuns) assert.equal(R.rotaCritica(m, u), false, `${m} ${u}`);
 });
@@ -213,6 +248,7 @@ test('textos da faixa e das mensagens: tom do guia de linguagem, sem exclamaçã
   assert.deepEqual(R.textoFaixa('sem', h), { texto: 'Sem conexão. As informações podem estar desatualizadas desde 19:40.', botao: 'Tentar agora' });
   assert.deepEqual(R.textoFaixa('restabelecida', h), { texto: 'Conexão restabelecida. Informações atualizadas às 19:40.', botao: null });
   assert.deepEqual(R.textoFaixa('versao', h), { texto: 'Nova versão do sistema. Toque para atualizar.', botao: 'Atualizar' });
+  assert.deepEqual(R.textoFaixa('versao', h, { toque: false }), { texto: 'Nova versão do sistema. Atualize a página.', botao: 'Atualizar' }, 'painel no computador');
   assert.equal(R.MENSAGENS.semInternet, 'Sem conexão com a internet. Nada foi enviado. Confira a rede e tente novamente.');
   assert.equal(R.MENSAGENS.semResposta, 'Sem resposta do servidor. A operação pode ter sido registrada. Confira a tela antes de repetir.');
   for (const texto of [...Object.values(R.MENSAGENS), ...['instavel', 'sem', 'restabelecida', 'versao'].map((s) => R.textoFaixa(s, h).texto)]) {
