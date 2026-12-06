@@ -21,7 +21,7 @@ function funcoesDoPainel() {
     return m[0];
   };
   const tela = {};
-  vm.runInNewContext(`${trecho('moverNaCategoria')}\n${trecho('paraOFimDaCategoria')}`, tela);
+  vm.runInNewContext(`${trecho('moverNaCategoria')}\n${trecho('paraOFimDaCategoria')}\n${trecho('novaCategoriaSemAdicionaisAntigos')}`, tela);
   return tela;
 }
 const ids = (lista) => lista.map((p) => p.id);
@@ -101,6 +101,22 @@ test('painel: as exclusões do roteiro de produção dão a ordem aprovada (Por�
   assert.equal(ps.length, 18, 'nenhum produto some');
   assert.deepEqual(daCategoria(ps, 'espetos'), [11]);
   assert.deepEqual(daCategoria(ps, 'doces'), [18]);
+});
+
+test('painel: categoria nova não herda adicionais de uma categoria antiga com o mesmo id', () => {
+  const { novaCategoriaSemAdicionaisAntigos } = funcoesDoPainel();
+  /* Como no cardápio de produção: listas de categorias que já não existem ("lanches" com itens, "bebidas" vazia) */
+  const dados = {
+    categorias: [{ id: 'chapa', nome: 'Lanches' }],
+    adicionais: { chapa: [{ id: 'ovo', nome: 'Ovo', preco: 4.5 }], lanches: [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }], bebidas: [] },
+  };
+  novaCategoriaSemAdicionaisAntigos(dados, { id: 'lanches', nome: 'Lanches 2', icone: 'lanches' });
+  assert.equal('lanches' in dados.adicionais, false, 'a lista antiga não passa para a categoria nova');
+  assert.deepEqual(dados.categorias.map((c) => c.id), ['chapa', 'lanches']);
+  assert.equal(dados.adicionais.chapa.length, 1, 'os adicionais das categorias que existem não mudam');
+  assert.deepEqual(dados.adicionais.bebidas, [], 'as outras listas antigas ficam como estão');
+  novaCategoriaSemAdicionaisAntigos(dados, { id: 'doces', nome: 'Doces' });
+  assert.equal('doces' in dados.adicionais, false, 'sem lista antiga: nada muda');
 });
 
 /* ---------- Servidor: PUT /cardapio e o estado de cada tela ---------- */
@@ -227,5 +243,50 @@ test('servidor: PUT /cardapio grava a ordem como veio e ela sai igual para o cli
       assert.deepEqual(daCategoria(doGarcom.produtos, c.id), daCategoria(doDono.produtos, c.id), `${c.nome}: garçom`);
       assert.deepEqual(daCategoria(doCliente.produtos, c.id), daCategoria(doDono.produtos, c.id).filter((id) => id !== soLoja.id), `${c.nome}: cliente`);
     });
+  });
+
+  /* Revisão independente: a ordem do painel manda a versão que a tela conhece */
+  await t.test('com a versão: grava se bater; 409 se o cardápio mudou em outro aparelho; sem a versão, grava como hoje', async () => {
+    const MSG = 'O cardápio foi alterado em outro aparelho. A tela foi atualizada; repita a mudança.';
+    const estadoDono = async () => (await chamar('GET', '/estado?v=', { cookie: dono })).dados;
+    const ordemNoBanco = async () => ids((await db.query('SELECT cardapio FROM loja WHERE id = 1')).rows[0].cardapio.produtos);
+    const { versao, cardapio } = await estadoDono();
+    const original = ids(cardapio.produtos);
+    const trocada = [cardapio.produtos.at(-1), ...cardapio.produtos.slice(0, -1)];
+
+    /* Versão certa: grava, a versão sobe e não fica guardada dentro do cardápio */
+    assert.equal((await chamar('PUT', '/cardapio', { cookie: dono, corpo: { ...cardapio, produtos: trocada, versao } })).status, 200);
+    const depois = await estadoDono();
+    assert.equal(depois.versao, versao + 1);
+    assert.deepEqual(ids(depois.cardapio.produtos), ids(trocada));
+    assert.equal('versao' in depois.cardapio, false, 'a versão não fica guardada no cardápio');
+    assert.equal('versao' in (await db.query('SELECT cardapio FROM loja WHERE id = 1')).rows[0].cardapio, false);
+
+    /* Versão velha (outra tela gravou antes): 409 com a mensagem, e nada muda */
+    const velha = await chamar('PUT', '/cardapio', { cookie: dono, corpo: { ...cardapio, versao } });
+    assert.equal(velha.status, 409);
+    assert.equal(velha.dados.error, MSG);
+    const igual = await estadoDono();
+    assert.equal(igual.versao, versao + 1, 'a versão não sobe');
+    assert.deepEqual(ids(igual.cardapio.produtos), ids(trocada));
+    assert.deepEqual(await ordemNoBanco(), ids(trocada));
+
+    /* Versão que não é número: 400 */
+    assert.equal((await chamar('PUT', '/cardapio', { cookie: dono, corpo: { ...cardapio, versao: 'abc' } })).status, 400);
+
+    /* Dois envios ao mesmo tempo com a mesma versão: um grava e o outro recebe 409 (conferido no banco, ao gravar) */
+    const atual = await estadoDono();
+    const [a, b] = await Promise.all([
+      chamar('PUT', '/cardapio', { cookie: dono, corpo: { ...atual.cardapio, produtos: [...atual.cardapio.produtos].reverse(), versao: atual.versao } }),
+      chamar('PUT', '/cardapio', { cookie: dono, corpo: { ...atual.cardapio, versao: atual.versao } }),
+    ]);
+    assert.deepEqual([a.status, b.status].sort(), [200, 409]);
+    assert.equal((await estadoDono()).versao, atual.versao + 1, 'só um gravou');
+
+    /* Sem a versão (os outros salvamentos do cardápio): grava como hoje, mesmo com a versão da tela velha */
+    assert.equal((await chamar('PUT', '/cardapio', { cookie: dono, corpo: { ...cardapio } })).status, 200);
+    assert.deepEqual(await ordemNoBanco(), original);
+    assert.equal((await chamar('PUT', '/cardapio', { cookie: dono, corpo: { ...cardapio, versao: null } })).status, 200, 'versao null = sem versão');
+    assert.deepEqual(ids((await estadoDono()).cardapio.produtos), original);
   });
 });

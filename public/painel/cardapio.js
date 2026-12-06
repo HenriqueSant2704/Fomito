@@ -125,7 +125,7 @@ function paraOFimDaCategoria(produtos, ids) {
 const podeOrdenarProdutos = () => cardapio.filtro !== "todas" && !cardapio.filtroFicha && !cardapio.busca.trim();
 
 function avisoOrdemProdutos(ordenar) {
-  if (ordenar) return `<p class="pequeno suave" style="margin:0">A ordem desta lista é a ordem dos produtos de ${nomeCategoria(cardapio.filtro)} no cardápio. Use as setas ou selecione a posição (1º leva ao topo).</p>`;
+  if (ordenar) return `<p class="pequeno suave" style="margin:0">A ordem desta lista é a ordem dos produtos de ${escTexto(nomeCategoria(cardapio.filtro))} no cardápio. Use as setas ou selecione a posição (1º leva ao topo).</p>`;
   if (cardapio.filtro !== "todas" && !cardapio.filtroFicha) return `<p class="pequeno fraco" style="margin:0">Para alterar a ordem dos produtos, limpe a busca.</p>`;
   return `<p class="pequeno fraco" style="margin:0">Para alterar a ordem dos produtos no cardápio, selecione uma categoria.</p>`;
 }
@@ -135,27 +135,60 @@ function celulaOrdemProduto(p, i, total) {
   return `
     <td data-sem-abrir><span class="ordem-produto">
       <button type="button" class="btn-icone btn-icone--sm" data-mover-produto="${p.id},-1" ${i === 0 ? "disabled" : ""} aria-label="Subir ${nome}" title="Subir uma posição">${icone("cima", "ic--sm")}</button>
-      <select class="input input--sm ordem-produto__posicao" data-posicao-produto="${p.id}" ${total === 1 ? "disabled" : ""} aria-label="Posição de ${nome} em ${escTexto(nomeCategoria(p.cat))}, de 1 a ${total}" title="Posição na categoria">
+      <select class="input input--sm ordem-produto__posicao" data-posicao-produto="${p.id}" data-atual="${i}" ${total === 1 ? "disabled" : ""} aria-label="Posição de ${nome} em ${escTexto(nomeCategoria(p.cat))}, de 1 a ${total}" title="Posição na categoria">
         ${Array.from({ length: total }, (_, n) => `<option value="${n}" ${n === i ? "selected" : ""}>${n + 1}º</option>`).join("")}
       </select>
       <button type="button" class="btn-icone btn-icone--sm" data-mover-produto="${p.id},1" ${i === total - 1 ? "disabled" : ""} aria-label="Descer ${nome}" title="Descer uma posição">${icone("baixo", "ic--sm")}</button>
     </span></td>`;
 }
 
-/** Move, grava (como a ordem das categorias) e devolve o foco ao mesmo controle, para quem usa o teclado continuar */
+/* Uma gravação da ordem por vez (revisão independente): Enter ou Espaço repetidos nas setas, ou o seletor, mudavam a
+   lista local enquanto o envio anterior ainda estava em andamento, e um movimento se perdia. Agora, enquanto uma
+   gravação não termina (inclusive o redesenho), os novos movimentos são ignorados; a tela redesenhada mostra a ordem salva. */
+let salvandoOrdem = false;
+
+/** Move, grava (como a ordem das categorias) e devolve o foco ao controle indicado (seletor CSS), para quem usa o teclado continuar */
 async function moverProduto(id, para, controle) {
+  if (salvandoOrdem) return;
   const pos = moverNaCategoria(dados.produtos, id, para);
   if (pos < 0) return;
-  await Fomito.salvarCardapio();
-  renderCardapio();
-  const p = Fomito.produto(id);
-  const total = dados.produtos.filter((x) => x.cat === p.cat).length;
-  const alvoFoco = $(controle);
-  (alvoFoco && !alvoFoco.disabled ? alvoFoco : $(`[data-posicao-produto="${id}"]`))?.focus();
-  const texto = `${p.nome} agora ocupa a ${pos + 1}ª posição de ${total} em ${nomeCategoria(p.cat)}`;
-  anunciarCardapio(texto);
-  toast(texto, "check");
+  salvandoOrdem = true;
+  try {
+    /* Com a versão que a tela conhece: se o cardápio mudou em outro aparelho, o servidor recusa (409) em vez de gravar por cima */
+    try {
+      await Fomito.salvarCardapio({ versao: Fomito.estado.versao });
+    } catch (err) {
+      await Fomito.sincronizar().catch(() => {}); // volta ao que está salvo
+      renderCardapio();
+      return toast(escTexto(err.message), "info");
+    }
+    renderCardapio();
+    const p = Fomito.produto(id);
+    const total = dados.produtos.filter((x) => x.cat === p.cat).length;
+    const alvoFoco = controle ? $(controle) : null;
+    if (alvoFoco) (alvoFoco.disabled ? $(`[data-posicao-produto="${id}"]`) : alvoFoco)?.focus();
+    const texto = `${p.nome} agora ocupa a ${pos + 1}ª posição de ${total} em ${nomeCategoria(p.cat)}`;
+    anunciarCardapio(texto);
+    toast(escTexto(texto), "check");
+  } finally {
+    salvandoOrdem = false;
+  }
 }
+
+/* Seletor de posição (revisão independente): no Windows, Chrome e Firefox disparam "change" a cada seta do teclado
+   com a lista fechada, o que movia o produto a cada tecla. Pelo teclado, a mudança só vale ao confirmar: Enter, ou
+   sair do campo com o valor mudado (Esc desfaz). Pelo mouse ou toque, escolher na lista aberta já é a confirmação. */
+function aplicarPosicao(sel, controle) {
+  delete sel.dataset.teclado;
+  if (sel.value === sel.dataset.atual) return;
+  const para = Number(sel.value);
+  sel.dataset.atual = sel.value; // já aplicado: sair do campo depois (ou o redesenho) não move de novo
+  return moverProduto(Number(sel.dataset.posicaoProduto), para, controle);
+}
+const seletorDoFoco = (el) => {
+  for (const a of ["data-mover-produto", "data-posicao-produto", "data-disponivel"]) if (el?.hasAttribute?.(a)) return `[${a}="${el.getAttribute(a)}"]`;
+  return null;
+};
 
 /* O aviso rápido (toast) não é lido pelo leitor de tela; esta região, fora da seção que é redesenhada, é */
 function anunciarCardapio(texto) {
@@ -710,7 +743,7 @@ async function salvarProduto() {
   cardapio.produto = null;
   cardapio.filtro = produto.cat;
   renderCardapio();
-  toast(trocouCategoria ? `${produto.nome} salvo no fim da categoria ${nomeCategoria(produto.cat)}` : `${produto.nome} salvo no cardápio`, "check");
+  toast(trocouCategoria ? `${escTexto(produto.nome)} salvo no fim da categoria ${escTexto(nomeCategoria(produto.cat))}` : `${escTexto(produto.nome)} salvo no cardápio`, "check");
 }
 
 /* ---------- 4. CLIQUES E DIGITAÇÃO ---------- */
@@ -778,7 +811,7 @@ document.addEventListener("click", async (e) => {
     if (!nome) return toast("Informe o nome da categoria", "info");
     let id = nome.toLowerCase().normalize("NFD").replace(/[^\w]/g, "") || "categoria";
     while (dados.categorias.some((c) => c.id === id)) id += "2";
-    dados.categorias.push({ id, nome, icone: cardapio.iconeNova || Fomito.sugerirIconeCategoria(nome) });
+    novaCategoriaSemAdicionaisAntigos(dados, { id, nome, icone: cardapio.iconeNova || Fomito.sugerirIconeCategoria(nome) });
     cardapio.nomeNova = ""; cardapio.iconeNova = null; cardapio.iconeNovaEscolhido = false;
     await Fomito.salvarCardapio();
     renderCardapio();
@@ -899,7 +932,7 @@ document.addEventListener("change", async (e) => {
   if (!secaoCardapio().contains(e.target)) return;
   const t = e.target;
   if (t.dataset.posicaoSlide) return moverSlide(Number(t.dataset.posicaoSlide), Number(t.value));
-  if (t.dataset.posicaoProduto) return moverProduto(Number(t.dataset.posicaoProduto), Number(t.value), `[data-posicao-produto="${t.dataset.posicaoProduto}"]`);
+  if (t.dataset.posicaoProduto) return t.dataset.teclado ? undefined : aplicarPosicao(t, `[data-posicao-produto="${t.dataset.posicaoProduto}"]`); // teclado: espera Enter ou sair do campo
   if (t.dataset.mostrarSlide) {
     dados.lanchonete.vitrine[Number(t.dataset.mostrarSlide)].oculto = !t.checked;
     await Fomito.salvarCardapio();
@@ -983,7 +1016,36 @@ document.addEventListener("change", async (e) => {
   }
 });
 
+/* Seletor de posição do produto pelo teclado: Enter confirma, Esc desfaz, outras teclas só mudam o valor (sem mover) */
+document.addEventListener("keydown", (e) => {
+  const sel = e.target.closest?.("[data-posicao-produto]");
+  if (!sel || !secaoCardapio().contains(sel)) return;
+  if (e.key === "Enter") { e.preventDefault(); return aplicarPosicao(sel, `[data-posicao-produto="${sel.dataset.posicaoProduto}"]`); }
+  if (e.key === "Escape") { delete sel.dataset.teclado; sel.value = sel.dataset.atual; return; }
+  /* Espaço, Alt+seta e F4 abrem a lista: escolher nela e confirmar já vale, como no mouse */
+  if (e.key === " " || e.key === "F4" || e.altKey) { delete sel.dataset.teclado; return; }
+  if (e.key !== "Tab" && e.key !== "Shift") sel.dataset.teclado = "1";
+});
+/* Mouse ou toque: escolher na lista aberta já confirma */
+document.addEventListener("pointerdown", (e) => { const sel = e.target.closest?.("[data-posicao-produto]"); if (sel) delete sel.dataset.teclado; });
+/* Saiu do seletor com o valor mudado: aplica e devolve o foco para onde a pessoa foi (se for um controle da lista) */
+document.addEventListener("focusout", (e) => {
+  const sel = e.target.closest?.("[data-posicao-produto]");
+  if (!sel || !secaoCardapio().contains(sel) || sel.value === sel.dataset.atual) return;
+  aplicarPosicao(sel, seletorDoFoco(e.relatedTarget));
+});
 
+
+
+/* Categoria nova começa sem adicionais (revisão independente). O cardápio pode guardar listas de adicionais de
+   categorias que já não existem (ex.: "lanches", "bebidas", "sucos-1l", de cargas antigas); elas não aparecem em
+   nenhuma tela. Se o id da categoria nova coincidir com uma delas (o id vem do nome), a lista antiga seria herdada
+   em silêncio: ela é apagada, como já acontece com os adicionais de uma categoria excluída. */
+function novaCategoriaSemAdicionaisAntigos(cardapioDados, categoria) {
+  if (cardapioDados.adicionais && Object.prototype.hasOwnProperty.call(cardapioDados.adicionais, categoria.id)) delete cardapioDados.adicionais[categoria.id];
+  cardapioDados.categorias.push(categoria);
+  return categoria;
+}
 
 /* ---------- Categorias: galeria de ícones, editar e excluir ---------- */
 function janelaCategoria(conteudo) {
@@ -1078,5 +1140,5 @@ async function excluirCategoria(id) {
   if (cardapio.filtro === id) cardapio.filtro = "todas";
   await Fomito.salvarCardapio();
   renderCardapio();
-  toast(`Categoria ${c.nome} excluída${produtos.length ? `; ${produtos.length} produto${produtos.length > 1 ? "s" : ""} movido${produtos.length > 1 ? "s" : ""} para o fim de ${nomeCategoria(produtos[0].cat)}` : ""}`, "lixo");
+  toast(`Categoria ${c.nome} excluída${produtos.length ? `; ${produtos.length} produto${produtos.length > 1 ? "s" : ""} movido${produtos.length > 1 ? "s" : ""} para o fim de ${escTexto(nomeCategoria(produtos[0].cat))}` : ""}`, "lixo");
 }
