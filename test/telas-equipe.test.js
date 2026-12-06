@@ -4,9 +4,9 @@
 //   • Pessoas em tabela: chips por tipo de acesso (lembrado por usuário), busca, "Novo acesso"; tipo de acesso
 //     (Administrador, cada perfil, Garçom, Motoboy).
 //   • Janela da pessoa: a lista de marcar preenchida pelo perfil; marcar o que o perfil não dá libera, desmarcar o que ele dá
-//     bloqueia, "Voltar ao perfil" desfaz; trocar o perfil mantém só o que continua diferente. O que é gravado
-//     (permissoes_mais, permissoes_menos, teto_ajuste) é IGUAL ao da janela antiga (5d715cc, guardada em
-//     test/referencias/equipe-5d715cc.js e aberta aqui com um DOM falso) para as mesmas escolhas.
+//     bloqueia, "Voltar ao perfil" desfaz; trocar o perfil NÃO mexe nos ajustes (revisão de 07/12, como a janela antiga).
+//     O PUT é IGUAL ao da janela antiga (5d715cc, guardada em test/referencias/equipe-5d715cc.js) com as mesmas ações:
+//     as duas janelas de verdade (janelaPessoa) são abertas aqui com um DOM falso e dirigidas pelos eventos delas.
 //   • Perfis: número de pessoas, editar, duplicar e excluir em ícones (excluir só sem ninguém, o do sistema sem excluir),
 //     a lista por grupo com "Marcar todos" e o limite de desconto na linha do desconto.
 //   • A conta das permissões efetivas da tela é a mesma do servidor.
@@ -29,8 +29,13 @@ const PERFIS = [
   { id: 2, nome: 'Gerente', sistema: null, pessoas: 0, permissoes: gerente, teto: 10 },
   { id: 3, nome: 'Caixa', sistema: null, pessoas: 0, permissoes: caixa, teto: null },
 ];
-const MARIA = { usuario: 'maria', nome: 'Maria', perfil: 'atendente', perfilId: 1, perfilNome: 'Atendente', mais: ['pedidos.desconto'], menos: ['tela.equipe'], tetoProprio: 8 };
-const BIA = { usuario: 'bia', nome: 'Bia', perfil: 'atendente', perfilId: 1, perfilNome: 'Atendente', mais: [], menos: [], tetoProprio: null };
+const pessoa = (usuario, perfilId, mais = [], menos = [], tetoProprio = null) => ({ usuario, nome: usuario, perfil: 'atendente', perfilId, perfilNome: PERFIS[perfilId - 1].nome, mais, menos, tetoProprio });
+const MARIA = { ...pessoa('maria', 1, ['pedidos.desconto'], ['tela.equipe'], 8), nome: 'Maria' };
+const BIA = { ...pessoa('bia', 1), nome: 'Bia' };
+const CARLA = pessoa('carla', 1, [], ['tela.clientes']); // Atendente com Clientes bloqueado
+const GUI = pessoa('gui', 2, [], ['pedidos.desconto', 'tela.relatorios']); // Gerente sem desconto e sem Relatórios
+const RUI = pessoa('rui', 1, ['tela.pedidos']); // liberação redundante: o Atendente já dá Pedidos
+const VELHO = pessoa('velho', 1, ['tela.relatorios', 'chave.antiga'], ['outra.antiga']); // chaves que saíram do catálogo
 const PESSOAS = [
   { usuario: 'dono', nome: 'Dono', perfil: 'admin' }, MARIA, BIA,
   { usuario: 'gil', nome: 'Gil', perfil: 'garcom' }, { usuario: 'ze', nome: 'Zé', perfil: 'motoboy' },
@@ -41,9 +46,15 @@ function contexto(codigo) {
   const enviados = [];
   const el = () => ({ value: '', textContent: '', hidden: false, innerHTML: '', title: '', addEventListener() {}, focus() {} });
   let teto = null; // o campo #eqTeto, que existe enquanto a lista de ajustes o tiver
+  let lista = ''; // o HTML da lista de ajustes (o que a pessoa vê)
   const ajustes = {
-    set innerHTML(html) { const m = /id="eqTeto"[^>]*?value="([^"]*)"/.exec(html) || /value="([^"]*)"[^>]*?id="eqTeto"/.exec(html); teto = m ? { ...el(), value: m[1].replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&amp;/g, '&') } : null; },
-    get innerHTML() { return ''; },
+    set innerHTML(html) {
+      lista = html;
+      const m = /id="eqTeto"[^>]*?value="([^"]*)"/.exec(html) || /value="([^"]*)"[^>]*?id="eqTeto"/.exec(html);
+      teto = m ? { ...el(), id: 'eqTeto', value: m[1].replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&amp;/g, '&') } : null;
+    },
+    get innerHTML() { return lista; },
+    contains: () => false,
   };
   const campos = { '#eqNome': { ...el(), value: 'Nome' }, '#eqUsuario': { ...el(), value: 'pessoa' }, '#eqSenha': el(), '#eqTipo': el() };
   const fixos = { '[data-eq-resumo]': el(), '[data-eq-teto-dica]': el(), '[data-eq-erro]': el(), '#avatar': el(), '[data-secao="equipe"].secao': el() };
@@ -65,23 +76,39 @@ function contexto(codigo) {
     Fomito: {
       valor: (t) => Number(String(t).replace(',', '.')),
       paraBusca: (t) => String(t || '').toLowerCase(),
-      acao: async (metodo, rota, corpo) => { enviados.push(structuredClone(corpo)); throw new Error('parar aqui'); },
+      acao: async (metodo, rota, corpo) => { enviados.push(JSON.stringify({ metodo, rota, corpo })); throw new Error('parar aqui'); },
       api: async () => ({}), sincronizar: async () => {},
     },
   };
   vm.runInNewContext(`${codigo}\n;this.eq = eq;`, ctx);
   Object.assign(ctx.eq, { perfis: PERFIS, pessoas: PESSOAS, catalogo: catalogo.CATALOGO, grupos: catalogo.GRUPOS });
+  const clique = (seletor, dataset) => handlers.click({ target: { closest: (s) => (s === seletor ? { dataset, parentElement: { querySelectorAll: () => [] } } : null) } });
   return {
     ctx,
-    /** A janela de verdade (a antiga): cada passo é o que a pessoa faz nela */
+    /** Abre a janela de verdade (janelaPessoa) e devolve as ações da pessoa nela, pelos eventos que a janela escuta */
     abrir(u) {
-      teto = null; // janela nova: o campo ainda não existe (como num DOM de verdade)
+      teto = null; lista = ''; // janela nova: o campo ainda não existe (como num DOM de verdade)
       ctx.janelaPessoa(u);
-      const alvo = (k, valor) => ({ closest: (s) => (s === '[data-eq-ajuste]' ? { dataset: { eqAjuste: k, valor }, parentElement: { querySelectorAll: () => [] } } : null) });
       return {
-        botao: (k, valor) => handlers.click({ target: alvo(k, valor) }),
-        tipo: (v) => handlers.change({ target: { id: 'eqTipo', value: v } }),
-        teto: (v) => { teto.value = v; handlers.input({ target: { id: 'eqTeto' } }); },
+        /* Janela antiga: os botões Como no perfil / Liberar / Bloquear */
+        botao: (k, valor) => clique('[data-eq-ajuste]', { eqAjuste: k, valor }),
+        /* Janela nova: a caixa da linha (change com o checked novo), "Marcar todos" (data-marcar) e "Voltar ao perfil" */
+        caixa: (k) => {
+          assert.ok(lista.includes(`data-eq-chave="${k}"`), `a caixa ${k} está na lista`);
+          const marcada = lista.includes(`data-eq-chave="${k}" checked`);
+          handlers.change({ target: { id: '', checked: !marcada, dataset: { eqChave: k }, matches: (s) => s === '[data-eq-chave]' } });
+        },
+        todos: (g) => {
+          const m = new RegExp(`data-eq-todos="${g}" data-marcar="(true|false)"`).exec(lista);
+          assert.ok(m, `"Marcar todos" de ${g} à vista`);
+          clique('[data-eq-todos]', { eqTodos: g, marcar: m[1] });
+        },
+        voltar: (g) => { assert.ok(lista.includes(`data-eq-voltar="${g}"`), `"Voltar ao perfil" de ${g} à vista`); clique('[data-eq-voltar]', { eqVoltar: g }); },
+        /* As duas: o select do tipo de acesso e o campo do limite */
+        tipo: (v) => handlers.change({ target: { id: 'eqTipo', value: v, matches: () => false } }),
+        teto: (v) => { teto.value = v; handlers.input({ target: teto }); },
+        lista: () => lista,
+        marcadas: () => [...lista.matchAll(/data-eq-chave="([^"]+)" checked/g)].map((m) => m[1]),
         salvar: async () => { const n = enviados.length; await aoSalvar({ preventDefault() {} }); return enviados.length > n ? enviados.at(-1) : null; },
       };
     },
@@ -89,26 +116,10 @@ function contexto(codigo) {
 }
 
 const ANTIGA = contexto(fs.readFileSync(path.join(__dirname, 'referencias', 'equipe-5d715cc.js'), 'utf8'));
-const NOVA = contexto(`${ler('painel/equipe.js')}
-;Object.assign(this, { eqEstadoDaPessoa, eqMarcar, eqMarcadaNaPessoa, eqVoltarAoPerfil, eqTrocarPerfil, eqCorpoDoPerfil, eqEfetivas, eqResumoCurto,
-  eqResumoTexto, tabelaPessoas, abaPerfis, eqListaDeMarcar, EQ_CURTO, mudarFiltroEq });`).ctx;
-
-/** A janela nova, pelas mesmas funções que os cliques chamam (marcar, "Marcar todos", "Voltar ao perfil", trocar o perfil) */
-function janelaNova(u) {
-  const st = NOVA.eqEstadoDaPessoa(u);
-  let teto = u?.tetoProprio != null ? String(u.tetoProprio).replace('.', ',') : '';
-  const perfil = () => (st.tipo.startsWith('p:') ? PERFIS.find((p) => p.id === Number(st.tipo.slice(2))) : null);
-  const doGrupo = (g) => catalogo.CATALOGO.filter((c) => c.grupo === g).map((c) => c.chave);
-  return {
-    marcar: (k) => NOVA.eqMarcar(st.ajuste, perfil(), k, !NOVA.eqMarcadaNaPessoa(perfil(), st.ajuste, k)), // clique na caixa
-    todos: (g, marcar) => doGrupo(g).forEach((k) => NOVA.eqMarcar(st.ajuste, perfil(), k, marcar)),
-    voltar: (g) => { NOVA.eqVoltarAoPerfil(st.ajuste, doGrupo(g)); if (g === 'pedidos') teto = ''; },
-    tipo: (v) => { st.tipo = v; if (perfil()) NOVA.eqTrocarPerfil(st.ajuste, perfil()); },
-    teto: (v) => { teto = v; },
-    marcadas: () => catalogo.CHAVES.filter((k) => NOVA.eqMarcadaNaPessoa(perfil(), st.ajuste, k)),
-    salvar: () => (st.tipo.startsWith('p:') ? NOVA.eqCorpoDoPerfil(st, teto) : { perfil: st.tipo }),
-  };
-}
+const JANELA_NOVA = contexto(`${ler('painel/equipe.js')}
+;Object.assign(this, { eqEstadoDaPessoa, eqMarcadaNaPessoa, eqCorpoDoPerfil, eqEfetivas, eqResumoCurto,
+  eqResumoTexto, tabelaPessoas, abaPerfis, eqListaDeMarcar, EQ_CURTO, mudarFiltroEq, tagDaPessoa });`);
+const NOVA = JANELA_NOVA.ctx;
 /** O que o servidor grava com o corpo (src/permissoes.js › lerAcesso: liberadas e bloqueadas na ordem do catálogo, o teto em número) */
 const gravado = (corpo) => ({ perfil: corpo.perfil, ...(corpo.perfil === 'atendente' ? servidor.lerAcesso(corpo) : {}) });
 
@@ -188,57 +199,106 @@ test('janela da pessoa: lista de marcar com "Só desta pessoa", "Voltar ao perfi
   assert.match(eqjs, /return \{ perfil: "atendente", perfilId: Number\(st\.tipo\.slice\(2\)\), mais, menos, teto: t === "" \? null : t \};/, 'o corpo do lote 4');
 });
 
-test('janela da pessoa: o que é gravado é igual ao da janela antiga para as mesmas escolhas', async (t) => {
-  /* Cada caso: os passos na janela nova e as mesmas escolhas na antiga (Como no perfil / Liberar / Bloquear) */
+test('janela da pessoa: o PUT é igual ao da janela antiga com as mesmas ações', async (t) => {
+  /* Cada caso: as ações na janela nova (caixas, "Marcar todos", "Voltar ao perfil", tipo, limite) e as mesmas na antiga
+     (Como no perfil / Liberar / Bloquear, tipo, limite). Nenhum clique a mais na antiga para "ficar igual". */
+  const GESTAO = ['convenios.gerenciar', 'estoque.gerenciar', 'clientes.reativacao', 'avaliacoes.ocultar'];
   const CASOS = [
-    ['liberar uma tela', BIA, (n) => n.marcar('tela.relatorios'), (a) => a.botao('tela.relatorios', 'mais')],
-    ['bloquear uma tela e uma ação', BIA, (n) => { n.marcar('tela.pedidos'); n.marcar('exportar'); }, (a) => { a.botao('tela.pedidos', 'menos'); a.botao('exportar', 'menos'); }],
-    ['marcar e desmarcar de novo = como no perfil', BIA, (n) => { n.marcar('tela.relatorios'); n.marcar('tela.relatorios'); n.marcar('tela.clientes'); n.marcar('tela.clientes'); },
+    ['liberar uma tela', BIA, (n) => n.caixa('tela.relatorios'), (a) => a.botao('tela.relatorios', 'mais')],
+    ['bloquear uma tela e uma ação', BIA, (n) => { n.caixa('tela.pedidos'); n.caixa('exportar'); }, (a) => { a.botao('tela.pedidos', 'menos'); a.botao('exportar', 'menos'); }],
+    ['marcar e desmarcar de novo = como no perfil', BIA, (n) => { n.caixa('tela.relatorios'); n.caixa('tela.relatorios'); n.caixa('tela.clientes'); n.caixa('tela.clientes'); },
       (a) => { a.botao('tela.relatorios', 'mais'); a.botao('tela.relatorios', 'perfil'); a.botao('tela.clientes', 'menos'); a.botao('tela.clientes', 'perfil'); }],
-    ['voltar ao perfil num grupo', BIA, (n) => { n.marcar('tela.relatorios'); n.marcar('caixa.todos'); n.marcar('exportar'); n.voltar('caixa'); },
+    ['voltar ao perfil num grupo', BIA, (n) => { n.caixa('tela.relatorios'); n.caixa('caixa.todos'); n.caixa('exportar'); n.voltar('caixa'); },
       (a) => { a.botao('tela.relatorios', 'mais'); a.botao('caixa.todos', 'mais'); a.botao('exportar', 'menos'); a.botao('caixa.todos', 'perfil'); a.botao('exportar', 'perfil'); }],
     ['abrir e salvar sem mexer (ajustes e limite que já tinha)', MARIA, () => {}, () => {}],
     ['voltar ao perfil em Pedidos (o limite só dela também)', MARIA, (n) => n.voltar('pedidos'), (a) => { a.botao('pedidos.desconto', 'perfil'); a.teto(''); }],
-    ['desmarcar o desconto liberado mantém o limite digitado (o servidor recusa, como antes)', MARIA, (n) => n.marcar('pedidos.desconto'), (a) => a.botao('pedidos.desconto', 'perfil')],
-    ['liberar o desconto com o limite só dela', BIA, (n) => { n.marcar('pedidos.desconto'); n.teto('15'); }, (a) => { a.botao('pedidos.desconto', 'mais'); a.teto('15'); }],
-    ['marcar todos em Gestão', BIA, (n) => n.todos('gestao', true), (a) => ['convenios.gerenciar', 'estoque.gerenciar', 'clientes.reativacao', 'avaliacoes.ocultar'].forEach((k) => a.botao(k, 'mais'))],
-    ['desmarcar todos em Caixa e financeiro', BIA, (n) => n.todos('caixa', false), (a) => ['caixa.abrir_fechar', 'caixa.movimentar', 'caixa.saldos', 'exportar'].forEach((k) => a.botao(k, 'menos'))],
-    /* Trocar o perfil: fica o que continua diferente do novo perfil (o Gerente já dá Relatórios e Clientes; não dá Ver a equipe) */
-    ['trocar de perfil (Atendente → Gerente)', BIA, (n) => { n.marcar('tela.relatorios'); n.marcar('tela.clientes'); n.marcar('tela.equipe'); n.tipo('p:2'); },
-      (a) => { a.botao('tela.relatorios', 'mais'); a.botao('tela.clientes', 'menos'); a.botao('tela.equipe', 'menos'); a.tipo('p:2'); a.botao('tela.relatorios', 'perfil'); a.botao('tela.equipe', 'perfil'); }],
-    ['trocar de perfil com ajustes que já tinha (Atendente → Caixa) e o limite', MARIA, (n) => n.tipo('p:3'), (a) => { a.tipo('p:3'); a.botao('tela.equipe', 'perfil'); }],
-    ['trocar de perfil e mexer depois', BIA, (n) => { n.marcar('caixa.todos'); n.tipo('p:3'); n.marcar('tela.frente'); n.marcar('tela.estoque'); },
+    ['desmarcar o desconto liberado mantém o limite digitado (o servidor recusa, como antes)', MARIA, (n) => n.caixa('pedidos.desconto'), (a) => a.botao('pedidos.desconto', 'perfil')],
+    ['liberar o desconto com o limite só dela', BIA, (n) => { n.caixa('pedidos.desconto'); n.teto('15'); }, (a) => { a.botao('pedidos.desconto', 'mais'); a.teto('15'); }],
+    ['digitar o limite num perfil que dá desconto', GUI, (n) => { n.caixa('pedidos.desconto'); n.teto('7'); }, (a) => { a.botao('pedidos.desconto', 'perfil'); a.teto('7'); }],
+    ['marcar todos em Gestão', BIA, (n) => n.todos('gestao'), (a) => GESTAO.forEach((k) => a.botao(k, 'mais'))],
+    ['marcar todos e depois desmarcar todos em Caixa e financeiro', BIA, (n) => { n.todos('caixa'); n.todos('caixa'); },
+      (a) => {
+        ['caixa.ajustar_diferenca', 'caixa.todos', 'financeiro.gerenciar'].forEach((k) => a.botao(k, 'mais'));
+        [['caixa.abrir_fechar', 'menos'], ['caixa.movimentar', 'menos'], ['caixa.ajustar_diferenca', 'perfil'], ['caixa.saldos', 'menos'], ['caixa.todos', 'perfil'], ['exportar', 'menos'], ['financeiro.gerenciar', 'perfil']].forEach(([k, v]) => a.botao(k, v));
+      }],
+    /* Trocar o perfil não mexe nos ajustes (como na antiga) */
+    ['trocar de perfil (Atendente → Gerente)', BIA, (n) => { n.caixa('tela.relatorios'); n.caixa('tela.clientes'); n.caixa('tela.equipe'); n.tipo('p:2'); },
+      (a) => { a.botao('tela.relatorios', 'mais'); a.botao('tela.clientes', 'menos'); a.botao('tela.equipe', 'menos'); a.tipo('p:2'); }],
+    ['trocar e voltar com bloqueio (Atendente → Caixa → Atendente)', CARLA, (n) => { n.tipo('p:3'); n.tipo('p:1'); }, (a) => { a.tipo('p:3'); a.tipo('p:1'); }],
+    ['trocar e voltar com liberação (Atendente → Gerente → Atendente)', BIA, (n) => { n.caixa('tela.relatorios'); n.tipo('p:2'); n.tipo('p:1'); }, (a) => { a.botao('tela.relatorios', 'mais'); a.tipo('p:2'); a.tipo('p:1'); }],
+    ['Gerente sem desconto → Caixa → Gerente', GUI, (n) => { n.tipo('p:3'); n.tipo('p:2'); }, (a) => { a.tipo('p:3'); a.tipo('p:2'); }],
+    ['terceiro perfil e volta (Atendente → Gerente → Caixa → Atendente)', MARIA, (n) => { n.tipo('p:2'); n.tipo('p:3'); n.tipo('p:1'); }, (a) => { a.tipo('p:2'); a.tipo('p:3'); a.tipo('p:1'); }],
+    ['trocar de perfil e mexer depois', BIA, (n) => { n.caixa('caixa.todos'); n.tipo('p:3'); n.caixa('tela.frente'); n.caixa('tela.estoque'); },
       (a) => { a.botao('caixa.todos', 'mais'); a.tipo('p:3'); a.botao('tela.frente', 'menos'); a.botao('tela.estoque', 'mais'); }],
+    ['ajuste redundante fica gravado', RUI, () => {}, () => {}],
+    ['ajuste redundante e "Marcar todos" nas Telas', RUI, (n) => n.todos('telas'), (a) => ['tela.visao_geral', 'tela.relatorios', 'tela.cardapio', 'tela.configuracoes'].forEach((k) => a.botao(k, 'mais'))],
+    ['ajuste redundante desmarcado vira bloqueio', RUI, (n) => n.caixa('tela.pedidos'), (a) => a.botao('tela.pedidos', 'menos')],
     ['passar para Administrador', MARIA, (n) => n.tipo('admin'), (a) => a.tipo('admin')],
-    ['passar para Garçom e voltar a um perfil', BIA, (n) => { n.marcar('tela.relatorios'); n.tipo('garcom'); n.tipo('p:1'); }, (a) => { a.botao('tela.relatorios', 'mais'); a.tipo('garcom'); a.tipo('p:1'); }],
+    ['passar para Garçom e voltar a um perfil', BIA, (n) => { n.caixa('tela.relatorios'); n.tipo('garcom'); n.tipo('p:1'); }, (a) => { a.botao('tela.relatorios', 'mais'); a.tipo('garcom'); a.tipo('p:1'); }],
   ];
-  for (const [nome, pessoa, nova, antiga] of CASOS) {
+  for (const [nome, quem, nova, antiga] of CASOS) {
     await t.test(nome, async () => {
-      const n = janelaNova(pessoa);
+      const n = JANELA_NOVA.abrir(quem);
       nova(n);
-      const a = ANTIGA.abrir(pessoa);
+      const a = ANTIGA.abrir(quem);
       antiga(a);
-      const corpoNovo = n.salvar();
-      const corpoAntigo = await a.salvar();
-      assert.ok(corpoAntigo, 'a janela antiga salvou');
-      assert.deepEqual(gravado(corpoNovo), gravado(corpoAntigo));
-      /* E a lista mostra o que a pessoa passa a poder (a mesma conta do servidor) */
-      if (corpoNovo.perfil === 'atendente') {
-        const p = PERFIS.find((x) => x.id === corpoNovo.perfilId);
-        assert.deepEqual(n.marcadas(), servidor.efetivas(p.permissoes, corpoNovo.mais, corpoNovo.menos));
-      }
+      const putNovo = await n.salvar();
+      const putAntigo = await a.salvar();
+      assert.ok(putAntigo, 'a janela antiga enviou');
+      assert.equal(putNovo, putAntigo, 'o PUT é o mesmo, caractere por caractere');
+      /* A lista mostra o que a pessoa passa a poder (a mesma conta do servidor) */
+      const { corpo } = JSON.parse(putNovo);
+      if (corpo.perfil === 'atendente') assert.deepEqual(n.marcadas(), servidor.efetivas(PERFIS[corpo.perfilId - 1].permissoes, corpo.mais, corpo.menos));
     });
   }
-  await t.test('trocar de perfil não muda o que a pessoa pode nas chaves que tinham ajuste', async () => {
-    /* Na antiga, sem os cliques de "Como no perfil", o que ficou igual ao Gerente continuava gravado; o resultado é o mesmo */
-    const n = janelaNova(BIA);
-    n.marcar('tela.relatorios'); n.marcar('tela.clientes'); n.marcar('tela.equipe'); n.tipo('p:2');
-    const a = ANTIGA.abrir(BIA);
-    a.botao('tela.relatorios', 'mais'); a.botao('tela.clientes', 'menos'); a.botao('tela.equipe', 'menos'); a.tipo('p:2');
-    const antigo = await a.salvar();
-    const novo = n.salvar();
-    assert.deepEqual(servidor.efetivas(gerente, novo.mais, novo.menos), servidor.efetivas(gerente, antigo.mais, antigo.menos));
-    assert.deepEqual([[...novo.mais], [...novo.menos]], [[], ['tela.clientes']], 'fica só o que continua diferente do Gerente');
+
+  await t.test('trocar e voltar não dá nada a mais (os exemplos da revisão)', async () => {
+    for (const [quem, passos, perdidos] of [[GUI, ['p:3', 'p:2'], ['pedidos.desconto', 'tela.relatorios']], [CARLA, ['p:3', 'p:1'], ['tela.clientes']]]) {
+      const n = JANELA_NOVA.abrir(quem);
+      passos.forEach((v) => n.tipo(v));
+      const { corpo } = JSON.parse(await n.salvar());
+      assert.deepEqual([...corpo.menos], quem.menos, 'os bloqueios ficam');
+      for (const k of perdidos) assert.ok(!n.marcadas().includes(k), `${k} continua desmarcado`);
+    }
+  });
+
+  await t.test('etiquetas: "Só desta pessoa" só quando muda o resultado no perfil escolhido', async () => {
+    const n = JANELA_NOVA.abrir(BIA);
+    n.caixa('tela.relatorios'); n.caixa('tela.clientes'); n.caixa('tela.equipe');
+    /* As linhas com a etiqueta "Só desta pessoa", na ordem da lista */
+    const so = () => n.lista().split('<div class="eq-check').filter((l) => l.includes('eq-tag--so')).map((l) => /data-eq-chave="([^"]+)"/.exec(l)[1]);
+    assert.deepEqual(so(), ['tela.relatorios', 'tela.clientes', 'tela.equipe'], 'no Atendente, as três mudam o resultado');
+    n.tipo('p:2'); // o Gerente já dá Relatórios e já não dá Ver a equipe: só Clientes muda o resultado
+    assert.deepEqual(so(), ['tela.clientes']);
+    assert.match(n.lista(), /title="Relatórios\nLiberado só para esta pessoa \(o perfil também dá\)"><input type="checkbox" data-eq-chave="tela\.relatorios" checked>/);
+    assert.match(n.lista(), /title="Ver a equipe\nBloqueado só para esta pessoa \(o perfil também não dá\)"><input type="checkbox" data-eq-chave="tela\.equipe" >/);
+    n.tipo('p:1'); // de volta: as três de novo, nada se perdeu
+    assert.deepEqual(so(), ['tela.relatorios', 'tela.clientes', 'tela.equipe']);
+    /* Ajuste redundante desde a abertura: marcado, sem etiqueta e sem "Voltar ao perfil" */
+    const r = JANELA_NOVA.abrir(RUI);
+    assert.match(r.lista(), /title="Pedidos\nLiberado só para esta pessoa \(o perfil também dá\)"><input type="checkbox" data-eq-chave="tela\.pedidos" checked>/);
+    assert.doesNotMatch(r.lista(), /eq-tag--so|data-eq-voltar/);
+  });
+
+  await t.test('limite digitado: "Voltar ao perfil" aparece na hora', async () => {
+    const n = JANELA_NOVA.abrir(GUI);
+    n.caixa('pedidos.desconto'); // o Gui tinha o desconto bloqueado: marcar volta ao perfil (o Gerente dá desconto)
+    assert.doesNotMatch(n.lista(), /data-eq-voltar="pedidos"/);
+    n.teto('7');
+    assert.match(n.lista(), /data-eq-voltar="pedidos"/);
+    assert.match(n.lista(), /title="limite só desta pessoa: 7%">Só desta pessoa/);
+  });
+
+  await t.test('chave fora do catálogo: a nova não reenvia (a antiga reenviava e o servidor recusava)', async () => {
+    const n = JANELA_NOVA.abrir(VELHO);
+    const a = ANTIGA.abrir({ ...VELHO, mais: ['tela.relatorios'], menos: [] }); // a antiga, com as chaves já filtradas
+    const putNovo = await n.salvar();
+    assert.equal(putNovo, await a.salvar());
+    assert.deepEqual(gravado(JSON.parse(putNovo).corpo).mais, ['tela.relatorios']);
+    const semFiltro = JSON.parse(await ANTIGA.abrir(VELHO).salvar()).corpo;
+    assert.throws(() => servidor.lerAcesso(semFiltro), (err) => err.status === 400 && /Permissão desconhecida/.test(err.message));
+    assert.doesNotMatch(NOVA.tagDaPessoa({ ...VELHO, mais: ['chave.antiga'], menos: ['outra.antiga'], permissoes: [] }), /Com ajustes/, '"Com ajustes" não conta chave fora do catálogo');
+    assert.match(NOVA.tagDaPessoa({ ...VELHO, permissoes: [] }), /title="Só desta pessoa: 1 liberada">Com ajustes/);
   });
 });
 

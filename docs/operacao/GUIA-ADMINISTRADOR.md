@@ -216,16 +216,17 @@ Bom saber:
 **Ajustes só desta pessoa** (na janela da pessoa com perfil):
 1. A lista mostra os grupos (Telas, Pedidos e pagamentos, Caixa e financeiro, Gestão) já marcados com o que o perfil dá.
 2. **Marque** o que o perfil não dá para liberar só para ela; **desmarque** o que o perfil dá para bloquear só para ela. O que ficar igual ao perfil não é guardado como ajuste.
-3. O que ficou diferente do perfil ganha a etiqueta **Só desta pessoa** (o mouse diz se foi liberado ou bloqueado). No grupo com diferença aparece **Voltar ao perfil**, que desfaz os ajustes daquele grupo (em Pedidos e pagamentos, apaga também o limite só dela).
+3. O que ficou diferente do perfil ganha a etiqueta **Só desta pessoa** (o mouse diz se foi liberado ou bloqueado). No grupo com diferença aparece **Voltar ao perfil**, que desfaz as diferenças daquele grupo (em Pedidos e pagamentos, apaga também o limite só dela).
 4. **Marcar todos** ou **Desmarcar todos** muda o grupo inteiro de uma vez.
 5. **Limite só desta pessoa:** na linha de "Dar desconto ou acréscimo" aparece **até __ %**, de 0% a 100%. Em branco, vale o limite do perfil (que aparece apagado dentro do campo). Se você **liberar** "Dar desconto ou acréscimo" para uma pessoa cujo perfil não dá desconto, o limite dela é obrigatório ("Informe o limite de desconto só desta pessoa…"); para não limitar, informe 100%. Se o perfil deixar de dar desconto depois, quem tinha a permissão liberada só para si e sem limite próprio fica com 0%: dá acréscimo, mas não desconto, até você informar o limite dela. O limite só vale com a permissão de desconto: se ela ficar desmarcada com um número no campo, apague o número antes de salvar.
 6. Toque em **Salvar**.
 
-**Trocar o perfil de alguém na janela:** a lista se refaz com o que o novo perfil dá.
-- Os ajustes que continuam diferentes do novo perfil ficam. Ex.: "Cardápio" liberado só para ela continua liberado se o novo perfil também não dá Cardápio.
-- Os que ficaram iguais ao novo perfil saem. Ex.: "Relatórios" liberado só para ela sai se o novo perfil já dá Relatórios; "Ver a equipe" bloqueado sai se o novo perfil já não dá.
-- Nas permissões que tinham ajuste, o que a pessoa pode não muda. O limite só dela digitado continua.
+**Trocar o perfil de alguém na janela:** a lista se refaz com o que o novo perfil dá, mas os ajustes só desta pessoa **continuam guardados**. Só os seus cliques mudam os ajustes.
+- O que ela tinha bloqueado continua bloqueado, e o que tinha liberado continua liberado. Ex.: com "Clientes" bloqueado, passar para Caixa e voltar para Atendente não devolve Clientes.
+- Se o novo perfil já dá o que estava liberado (ou já não dá o que estava bloqueado), a linha aparece sem a etiqueta. O mouse sobre o nome mostra "o perfil também dá" (ou "também não dá"). O ajuste continua guardado e volta a valer se o perfil mudar de novo.
+- O limite só dela digitado continua.
 - Se você passar a pessoa para Administrador, Garçom ou Motoboy, os ajustes são apagados ao salvar.
+- Na sua própria janela, o tipo de acesso aparece como "Tipo de acesso (o seu não muda)".
 
 Exemplo: no perfil Caixa, liberar "Clientes" só para a Bia (marcar) e bloquear "Exportar" só para ela (desmarcar).
 

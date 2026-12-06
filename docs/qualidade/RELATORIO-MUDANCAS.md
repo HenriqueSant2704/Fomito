@@ -5175,12 +5175,8 @@ Pedido do dono (seção 26 de `docs/qualidade/PLANO-CAIXA-E-CONFIGURACOES.md`): 
    - o limite só da pessoa fica na linha do desconto, com as regras de hoje. Ele aparece com o desconto marcado ou quando já tem número (o servidor recusa limite sem desconto: o número fica à vista para apagar);
    - o resumo "O que a pessoa pode" saiu (a lista já mostra tudo). A frase "Você não pode mudar o seu próprio tipo de acesso" e as dicas foram para o `title`;
    - o nome da pessoa vai no subtítulo, como em Convênios. Nome, usuário, senha e tipo ficam numa linha no computador.
-5. **Regra ao trocar o perfil na janela da pessoa** (`eqTrocarPerfil`): a lista se refaz com o novo perfil.
-   - **Fica** o ajuste que continua diferente do novo perfil: liberar o que ele não dá, bloquear o que ele dá.
-   - **Sai** o que ficou igual: o novo perfil já dá o que estava liberado, ou já não dá o que estava bloqueado.
-   - Nas chaves que tinham ajuste, o que a pessoa pode não muda. O limite só da pessoa digitado fica.
-   - Passar para Administrador, Garçom ou Motoboy não mexe na lista guardada na janela (o servidor apaga os ajustes ao salvar, como antes). Voltar a um perfil aplica a regra.
-6. **O que é gravado é o mesmo da janela antiga.** A janela continua guardando `{ chave: "mais" | "menos" }` e manda o mesmo corpo `{ perfil, perfilId, mais, menos, teto }` (`eqCorpoDoPerfil`). O teste novo abre a janela antiga de verdade (o `equipe.js` da `5d715cc`, guardado em `test/referencias/equipe-5d715cc.js`, com um DOM falso) e compara o que o servidor grava (`lerAcesso`) nos dois. São 15 casos: liberar; bloquear; marcar e desmarcar; voltar ao perfil num grupo e em Pedidos; abrir e salvar sem mexer; o desconto com limite; marcar e desmarcar todos; trocar de perfil (com ajustes novos, com os que a pessoa já tinha, mexendo depois); Administrador; Garçom e volta. Conferido também no Chromium sem janela, com cliques de verdade nas duas janelas: o PUT saiu igual, caractere por caractere.
+5. **Regra ao trocar o perfil na janela da pessoa** (corrigida na revisão, abaixo): trocar o perfil **não mexe** nos ajustes guardados, como na janela antiga. Só os cliques da pessoa mudam `mais` e `menos`. A lista mostra o resultado com o perfil escolhido.
+6. **O PUT é o mesmo da janela antiga.** A janela continua guardando `{ chave: "mais" | "menos" }` e manda o mesmo corpo `{ perfil, perfilId, mais, menos, teto }` (`eqCorpoDoPerfil`). O teste e a conferência no navegador estão na parte "Correções da revisão", abaixo.
 7. **CSS** (`public/painel/painel.css`): o bloco antigo da Equipe virou "EQUIPE PADRONIZADA", no mesmo lugar. Saíram `.membro`, `.membro__info`, `.membro__acoes`, `.eq-ajustes`, `.eq-ajuste`, `.eq-resumo` e `.eq-resumo__grupo` (procurados em todo `public/`: só a Equipe usava). Nenhuma regra compartilhada foi reescrita; as cores novas de etiqueta são `eq-tag--*`.
 
 ### Medidas (Chromium sem janela, painel de verdade com `/api/*` falso)
@@ -5197,12 +5193,15 @@ Pedido do dono (seção 26 de `docs/qualidade/PLANO-CAIXA-E-CONFIGURACOES.md`): 
 | Janela do perfil | tela cheia, 1264 px | 811 / 720 (antes 926) | 811 / 720 (antes 926) | 811 / 720 |
 
 - Em 1280, 1366 e 1536 px: nenhuma rolagem para o lado e nenhum cabeçalho, chip, rótulo, etiqueta ou botão quebrando linha. Antes, três rótulos da janela do perfil quebravam.
-- Em 390 px: nenhuma rolagem para o lado. Uma única linha passa para baixo: na janela da pessoa, quando o desconto é só dela, a etiqueta "Só desta pessoa" desce para debaixo de "Dar desconto ou acréscimo até __ %" (o rótulo em si não quebra). Nos cartões de Perfis, "O que pode" tem uma linha própria.
+- Em 390 px: nenhuma rolagem para o lado. Duas linhas passam para baixo, sempre a do desconto (o rótulo em si não quebra):
+  - na janela da pessoa, quando o desconto é só dela, a etiqueta "Só desta pessoa" desce para debaixo de "Dar desconto ou acréscimo até __ %";
+  - na janela do perfil com desconto (ex.: Gerente), o campo "até __ % *" desce para debaixo de "Dar desconto ou acréscimo".
+- Nos cartões de Perfis, "O que pode" tem uma linha própria.
 - A janela nova da pessoa ficou mais alta que antes (604 → 802 px) porque a lista agora vem aberta, já marcada pelo perfil do sistema.
 
 ### Testes
 
-- `test/telas-equipe.test.js` reescrito. Protege o que protegia: só o administrador gere, as rotas, os tipos, os ajustes, o limite. Novos: a tabela (com e sem ações), os chips lembrados, a lista de marcar, os rótulos curtos (o catálogo não muda), os ícones de Perfis e a **equivalência com a janela antiga** (15 casos e a prova de que trocar o perfil não muda o que a pessoa pode).
+- `test/telas-equipe.test.js` reescrito. Protege o que protegia: só o administrador gere, as rotas, os tipos, os ajustes, o limite. Novos: a tabela (com e sem ações), os chips lembrados, a lista de marcar, os rótulos curtos (o catálogo não muda), os ícones de Perfis e a **equivalência com a janela antiga** (refeita na revisão, abaixo).
 - `test/respostas-dono-0712-descontos.test.js`: o resumo saiu da janela. A regra do 0% continua conferida pela dica do limite e pelo servidor.
 - `test/telas-permissoes.test.js`: `equipe.js` passa a ter uma comparação com "admin" (o botão remover), e não duas; o resumo "Tudo" virou o `title` da etiqueta.
 - Suíte: **793 testes, todos passando** (eram 773 na `5d715cc`; 20 a mais em `telas-equipe`, com os 15 casos de equivalência e a prova da troca de perfil). Código no commit `cc1ca6e`.
@@ -5213,7 +5212,43 @@ Pedido do dono (seção 26 de `docs/qualidade/PLANO-CAIXA-E-CONFIGURACOES.md`): 
 2. **Ajuste de uma pessoa:** no lápis de alguém do Atendente, marque **Relatórios** e desmarque **Exportar**. As duas linhas ganham "Só desta pessoa", e os grupos ganham **Voltar ao perfil**. Salve: a linha da pessoa mostra **Com ajustes**.
 3. **Voltar ao perfil:** abra a mesma pessoa e toque em **Voltar ao perfil** em Telas: Relatórios volta a ficar desmarcado, sem etiqueta. Salve.
 4. **Desconto só dela:** marque **Dar desconto ou acréscimo** numa pessoa do Atendente e salve com o limite em branco: aparece a mensagem pedindo o limite. Informe 10 e salve.
-5. **Trocar o perfil:** numa pessoa do Atendente, marque **Relatórios** e desmarque **Clientes**. Troque o Tipo de acesso para **Gerente**: "Relatórios" perde a etiqueta (o Gerente já dá), "Clientes" continua desmarcado com a etiqueta.
+5. **Trocar o perfil:** numa pessoa do Atendente, marque **Relatórios** e desmarque **Clientes**. Troque o Tipo de acesso para **Gerente**: "Relatórios" fica marcado sem a etiqueta (o Gerente já dá; o mouse sobre o nome mostra "o perfil também dá"), "Clientes" continua desmarcado com a etiqueta. Volte para **Atendente**: as duas etiquetas voltam. Salve e abra de novo: Relatórios liberado e Clientes bloqueado.
 6. **Perfis:** em Equipe › Perfis, os três ícones ficam numa linha. Pare o mouse sobre a lixeira desligada: aparece o motivo. Toque em **Editar** num perfil: os grupos com título, **Marcar todos** e o limite ao lado de "Dar desconto ou acréscimo".
 7. **Celular:** repita 1 e 6 no celular: cartões, sem arrastar a tela para o lado.
 8. **Quem só vê:** entre como Atendente e abra Equipe: a mesma tabela, sem lápis, sem lixeira e sem "Novo acesso".
+
+### Correções da revisão independente (07/12)
+
+A revisão deu "não pronto". O dono confirmou que as 3 colunas dentro do grupo ficam. O que mudou (`public/painel/equipe.js`):
+
+1. **Trocar o perfil apagava ajustes (média-alta).** A regra da primeira versão tirava o ajuste que ficava igual ao perfil escolhido. Ao passar por um perfil e voltar, ele se perdia. Exemplos:
+   - Gerente com desconto e Relatórios bloqueados → Caixa → Gerente gravava `mais: [], menos: []`: a pessoa ganhava desconto de 10% e Relatórios;
+   - Atendente com Clientes bloqueado → Caixa → Atendente: a pessoa ganhava Clientes.
+
+   **Regra nova, a da janela antiga:** trocar o perfil não mexe nos ajustes guardados. Só os cliques da pessoa mudam `mais` e `menos` (`eqTrocarPerfil` saiu).
+   - A lista mostra o resultado com o perfil escolhido.
+   - "Só desta pessoa" e "Voltar ao perfil" aparecem só quando o ajuste muda o resultado nesse perfil (`eqDiferenca`).
+   - O ajuste que não muda nada no perfil escolhido continua gravado, como na antiga. Ex.: Pedidos liberado e o perfil já dá. A linha aparece como está, sem a etiqueta. O `title` do rótulo avisa: "Liberado só para esta pessoa (o perfil também dá)" ou "Bloqueado só para esta pessoa (o perfil também não dá)".
+   - "Voltar ao perfil" desfaz só os ajustes que mudam o resultado no grupo.
+   - "Marcar todos" mexe só nas caixas que mudam, como clicar em cada uma.
+2. **Teste de equivalência de verdade.** As duas janelas de verdade (`janelaPessoa` da `5d715cc` e a nova) são abertas com um DOM falso. Cada uma é dirigida pelos eventos que escuta:
+   - na nova: o `change` do select do perfil, o `checked` das caixas, o `data-marcar` de "Marcar todos", "Voltar ao perfil" e o limite;
+   - na antiga: os botões Como no perfil, Liberar e Bloquear.
+
+   Em cada caso o PUT é comparado como texto, caractere por caractere. Nenhum caso tem clique a mais na antiga. São 22 casos, mais o da chave fora do catálogo. Entre eles: Atendente → Gerente; trocar e voltar com bloqueio e com liberação; Gerente sem desconto → Caixa → Gerente; um terceiro perfil e volta; ajuste redundante (sem mexer, com "Marcar todos" e desmarcado); limite digitado num perfil que dá desconto. Testes à parte conferem:
+   - as etiquetas ao trocar de perfil;
+   - que "Voltar ao perfil" aparece ao digitar o limite;
+   - os dois exemplos da revisão.
+
+   No Chromium sem janela, com cliques de verdade, o PUT saiu igual nas duas janelas. O roteiro da revisão (Carla e Gui pelo teclado no Tipo de acesso) grava o que a pessoa já tinha.
+3. **Chave fora do catálogo.** Uma permissão que saiu do catálogo e ficou guardada na pessoa voltava no PUT. O servidor recusa com 400 ("Permissão desconhecida"), e a pessoa não conseguia mais ser salva.
+   - A janela nova abre só com as chaves do catálogo (`eqDoCatalogo` em `eqEstadoDaPessoa`); ao salvar, a chave antiga sai da pessoa.
+   - A etiqueta "Com ajustes" também não conta essas chaves.
+   - É uma melhoria sobre a antiga: no teste, esse caso compara com a antiga aberta com as chaves já filtradas.
+4. **Detalhes:**
+   - na própria pessoa, o rótulo diz "Tipo de acesso (o seu não muda)" (no celular não há `title`);
+   - ao digitar o limite só da pessoa, a etiqueta e o "Voltar ao perfil" aparecem na hora (o cursor fica onde estava);
+   - depois de "Voltar ao perfil", o foco vai para a caixa da primeira linha que voltou;
+   - a quebra da linha do desconto na janela do perfil em 390 px foi acrescentada às medidas acima.
+
+Medidas de novo (390, 1280, 1366 e 1536 px): iguais às de cima. A janela da própria pessoa (Administrador) tem 257 px e não quebra nada. Testes: `test/telas-equipe.test.js` (35 no arquivo). Suíte: **803 testes, todos passando** (eram 793).

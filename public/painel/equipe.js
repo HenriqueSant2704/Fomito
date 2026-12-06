@@ -9,7 +9,7 @@
    Janela da pessoa: dados, tipo de acesso e, num perfil, a lista de marcar já preenchida com o que o perfil dá.
    Marcar o que o perfil não dá = liberar ("mais"); desmarcar o que o perfil dá = bloquear ("menos"); o que fica
    igual ao perfil não grava nada. O que é diferente do perfil leva a etiqueta "Só desta pessoa", e o grupo ganha
-   "Voltar ao perfil". O corpo enviado é o mesmo da janela antiga (Como no perfil / Liberar / Bloquear):
+   "Voltar ao perfil". Trocar o perfil não mexe nos ajustes guardados. O corpo enviado é o mesmo da janela antiga (Como no perfil / Liberar / Bloquear):
    { perfil, perfilId, mais, menos, teto }. API: GET/POST/PUT/DELETE /usuarios.
 
    Aba Perfis: tabela com quantas pessoas têm cada perfil; editar, duplicar e excluir em ícones (excluir só sem
@@ -78,6 +78,8 @@ function equipeSoLeitura(secao) {
 
 /* ---------- O que cada um pode (resumo) ---------- */
 const eqCurto = (c) => EQ_CURTO[c.chave] || c.nome;
+/** Só as chaves que o catálogo conhece (uma chave antiga guardada na pessoa não volta ao servidor, que a recusaria) */
+const eqDoCatalogo = (lista) => (lista || []).filter((k) => eq.catalogo.some((c) => c.chave === k));
 const eqPerfil = (id) => (eq.perfis || []).find((p) => p.id === Number(id)) || null;
 /** Permissões efetivas: (perfil ∪ liberadas) − bloqueadas, na ordem do catálogo (igual ao servidor) */
 const eqEfetivas = (perfil, mais = [], menos = []) => eq.catalogo.map((p) => p.chave)
@@ -147,7 +149,7 @@ function tagDaPessoa(u, gerir = true) {
   if (u.perfil !== "atendente") return `<span class="tag tag--${EQ_COR[u.perfil] || "cinza"}" title="${eqEsc(EQ_DICA[u.perfil] || "")}">${eqEsc(EQ_TIPOS[u.perfil] || u.perfil)}</span>`;
   if (!gerir) return `<span class="tag tag--cinza" title="Painel, pelo perfil">Painel</span>`; // quem só vê a equipe não recebe o perfil
   if (!u.perfilNome) return `<span class="tag tag--vermelho" title="Escolha o perfil desta pessoa">Sem perfil</span>`;
-  const mais = (u.mais || []).length, menos = (u.menos || []).length, proprio = u.tetoProprio != null;
+  const mais = eqDoCatalogo(u.mais).length, menos = eqDoCatalogo(u.menos).length, proprio = u.tetoProprio != null; // chave fora do catálogo não conta
   const ajustes = [mais ? `${mais} ${mais === 1 ? "liberada" : "liberadas"}` : "", menos ? `${menos} ${menos === 1 ? "bloqueada" : "bloqueadas"}` : "", proprio ? `limite de ${eqPct(u.tetoProprio)}` : ""].filter(Boolean);
   const titulo = `${eqResumoCurto(u.permissoes || [], u.teto)}\n${eqResumoTexto(u.permissoes || [], u.teto)}`;
   return `<span class="eq-acesso"><span class="tag ${eqCorPerfil(u.perfilId)}" title="${eqEsc(titulo)}">${eqEsc(u.perfilNome)}</span>${ajustes.length ? `<span class="tag tag--cinza eq-tag--ajustes" title="Só desta pessoa: ${eqEsc(ajustes.join(", "))}">Com ajustes</span>` : ""}</span>`;
@@ -195,9 +197,9 @@ const abaPessoas = () => tabelaPessoas(eq.pessoas || [], true);
 /**
  * Os grupos do catálogo, um embaixo do outro, cada um com o título e "Marcar todos" ou "Desmarcar todos".
  * marcada(k): a caixa vem marcada; so(k): o title da etiqueta "Só desta pessoa" (vazio = igual ao perfil);
- * teto: o campo do limite, na linha de "Dar desconto ou acréscimo".
+ * nota(k): mais uma linha no title do rótulo; teto: o campo do limite, na linha de "Dar desconto ou acréscimo".
  */
-function eqListaDeMarcar({ marcada, so = () => "", teto = "" }) {
+function eqListaDeMarcar({ marcada, so = () => "", nota = () => "", teto = "" }) {
   return Object.entries(eq.grupos).map(([g, nomeGrupo]) => {
     const itens = eq.catalogo.filter((c) => c.grupo === g);
     const todas = itens.every((c) => marcada(c.chave));
@@ -211,7 +213,7 @@ function eqListaDeMarcar({ marcada, so = () => "", teto = "" }) {
         </div>
         <div class="eq-checks eq-checks--${g}">${itens.map((c) => `
           <div class="eq-check ${c.chave === "pedidos.desconto" ? "eq-check--desconto" : ""}">
-            <label class="check-linha" title="${eqEsc(c.nome)}"><input type="checkbox" data-eq-chave="${c.chave}" ${marcada(c.chave) ? "checked" : ""}><span>${eqEsc(eqCurto(c))}</span></label>
+            <label class="check-linha" title="${eqEsc(nota(c.chave) ? `${c.nome}\n${nota(c.chave)}` : c.nome)}"><input type="checkbox" data-eq-chave="${c.chave}" ${marcada(c.chave) ? "checked" : ""}><span>${eqEsc(eqCurto(c))}</span></label>
             ${c.chave === "pedidos.desconto" ? teto : ""}
             ${so(c.chave) ? `<span class="tag eq-tag--so" title="${eqEsc(so(c.chave))}">Só desta pessoa</span>` : ""}
           </div>`).join("")}</div>
@@ -222,8 +224,12 @@ function eqListaDeMarcar({ marcada, so = () => "", teto = "" }) {
 function eqRedesenharLista(lugar, html) {
   const foco = document.activeElement && lugar.contains(document.activeElement) ? document.activeElement : null;
   const qual = foco?.dataset?.eqChave ? `[data-eq-chave="${foco.dataset.eqChave}"]` : foco?.dataset?.eqTodos ? `[data-eq-todos="${foco.dataset.eqTodos}"]` : foco?.id ? `#${foco.id}` : "";
+  const cursor = foco && typeof foco.selectionStart === "number" ? [foco.selectionStart, foco.selectionEnd] : null;
   lugar.innerHTML = html;
-  if (qual) $(qual, lugar)?.focus();
+  const novo = qual ? $(qual, lugar) : null;
+  if (!novo) return;
+  novo.focus();
+  if (cursor) try { novo.setSelectionRange(...cursor); } catch { /* campo sem seleção */ }
 }
 
 /* ---------- Ajustes só da pessoa (o que a janela grava em permissoes_mais e permissoes_menos) ----------
@@ -238,16 +244,19 @@ function eqMarcar(ajuste, perfil, chave, marcar) {
   if (marcar === eqNoPerfil(perfil, chave)) delete ajuste[chave];
   else ajuste[chave] = marcar ? "mais" : "menos";
 }
-/** "Voltar ao perfil" de um grupo: as chaves dele ficam como no perfil */
+/** "Voltar ao perfil" de um grupo: as chaves dele que mudam o resultado ficam como no perfil */
 function eqVoltarAoPerfil(ajuste, chaves) { for (const k of chaves) delete ajuste[k]; }
 /**
- * Trocar o perfil na janela: fica o ajuste que continua diferente do novo perfil (liberar o que ele não dá, bloquear o
- * que ele dá); sai o que ficou igual (o novo perfil já dá o que estava liberado, ou já não dá o que estava bloqueado).
- * O que a pessoa pode, nessas chaves, não muda; o limite só da pessoa digitado fica.
+ * O ajuste muda o resultado em relação ao perfil escolhido? "liberado" (o perfil não dá), "bloqueado" (o perfil dá) ou "".
+ * Trocar o perfil na janela NÃO mexe nos ajustes (como na janela antiga; revisão de 07/12): só a lista e as etiquetas
+ * acompanham o perfil escolhido. Um ajuste igual ao perfil atual (ex.: Pedidos liberado e o perfil já dá) continua
+ * guardado e volta a valer se o perfil mudar; na tela, fica sem etiqueta, com a nota no title do rótulo.
  */
-function eqTrocarPerfil(ajuste, perfilNovo) {
-  for (const [k, v] of Object.entries(ajuste)) if ((v === "mais") === eqNoPerfil(perfilNovo, k)) delete ajuste[k];
+function eqDiferenca(perfil, ajuste, chave) {
+  const noPerfil = eqNoPerfil(perfil, chave);
+  return ajuste[chave] === "mais" && !noPerfil ? "liberado" : ajuste[chave] === "menos" && noPerfil ? "bloqueado" : "";
 }
+const eqRedundante = (perfil, ajuste, chave) => !!ajuste[chave] && !eqDiferenca(perfil, ajuste, chave);
 const eqListas = (ajuste) => ({ mais: Object.keys(ajuste).filter((k) => ajuste[k] === "mais"), menos: Object.keys(ajuste).filter((k) => ajuste[k] === "menos") });
 /** O acesso de quem fica num perfil (o corpo do lote 4, igual ao da janela antiga): t = o limite digitado, "" = o do perfil */
 function eqCorpoDoPerfil(st, t) {
@@ -255,12 +264,12 @@ function eqCorpoDoPerfil(st, t) {
   return { perfil: "atendente", perfilId: Number(st.tipo.slice(2)), mais, menos, teto: t === "" ? null : t };
 }
 
-/** Como a janela abre (igual à antiga): o tipo escolhido ("p:<id>" num perfil) e os ajustes que a pessoa já tem */
+/** Como a janela abre (igual à antiga): o tipo escolhido ("p:<id>" num perfil) e os ajustes que a pessoa já tem (só os do catálogo) */
 function eqEstadoDaPessoa(u) {
   const sistema = (eq.perfis || []).find((p) => p.sistema === "atendente");
   return {
     tipo: !u ? (sistema ? `p:${sistema.id}` : "garcom") : u.perfil === "atendente" ? (u.perfilId ? `p:${u.perfilId}` : "") : u.perfil,
-    ajuste: Object.fromEntries([...(u?.mais || []).map((k) => [k, "mais"]), ...(u?.menos || []).map((k) => [k, "menos"])]),
+    ajuste: Object.fromEntries([...eqDoCatalogo(u?.mais).map((k) => [k, "mais"]), ...eqDoCatalogo(u?.menos).map((k) => [k, "menos"])]),
   };
 }
 
@@ -279,7 +288,7 @@ function janelaPessoa(u = null) {
         <div class="campo"><label for="eqNome">Nome</label><input class="input" id="eqNome" maxlength="60" value="${eqEsc(u?.nome || "")}" placeholder="Ex.: Paula Souza"></div>
         <div class="campo"><label for="eqUsuario">Usuário</label><input class="input" id="eqUsuario" maxlength="30" autocomplete="off" value="${eqEsc(u?.usuario || "")}" placeholder="Ex.: paula" title="Usado para entrar no sistema"></div>
         <div class="campo"><label for="eqSenha">${u ? "Senha nova" : "Senha"}</label><input class="input" id="eqSenha" type="password" autocomplete="new-password" placeholder="${u ? "Em branco: mantém a atual" : "Mínimo 4 caracteres"}" title="Mínimo 4 caracteres${u ? ". Em branco, a senha atual continua." : ""}"></div>
-        <div class="campo"><label for="eqTipo">Tipo de acesso</label>
+        <div class="campo"><label for="eqTipo">Tipo de acesso${euMesmo ? ` <span class="fraco">(o seu não muda)</span>` : ""}</label>
           <select class="input" id="eqTipo" ${euMesmo ? "disabled" : ""} title="${eqEsc(dicaTipo())}">
             ${opcaoTipo("admin", "Administrador")}
             <optgroup label="Painel, pelo perfil">${(eq.perfis || []).map((p) => opcaoTipo(`p:${p.id}`, p.nome)).join("")}</optgroup>
@@ -298,11 +307,13 @@ function janelaPessoa(u = null) {
   const dicaTeto = () => { const p = perfilEscolhido(); return tetoObrigatorio() ? "Obrigatório, de 0% a 100%: o perfil não dá desconto. Em branco, a pessoa fica com 0% (dá acréscimo, mas não desconto). Para não limitar, informe 100%." : `Limite só desta pessoa. Em branco: o limite do perfil${p?.teto != null ? ` (${eqPct(p.teto)})` : ""}. De 0% a 100%.`; };
   /** Etiqueta "Só desta pessoa": o title diz o que é (liberada, bloqueada, limite próprio) */
   const so = (k) => {
-    const v = st.ajuste[k];
-    const partes = [v === "mais" ? "Liberado só para esta pessoa" : v === "menos" ? "Bloqueado só para esta pessoa" : ""];
+    const d = eqDiferenca(perfilEscolhido(), st.ajuste, k);
+    const partes = [d === "liberado" ? "Liberado só para esta pessoa" : d === "bloqueado" ? "Bloqueado só para esta pessoa" : ""];
     if (k === "pedidos.desconto" && tetoCampo() !== "") partes.push(`limite só desta pessoa: ${tetoCampo()}%`);
     return partes.filter(Boolean).join("; ");
   };
+  /* Ajuste que não muda nada no perfil atual: continua guardado (como na janela antiga); o title do rótulo avisa */
+  const nota = (k) => (!eqRedundante(perfilEscolhido(), st.ajuste, k) ? "" : st.ajuste[k] === "mais" ? "Liberado só para esta pessoa (o perfil também dá)" : "Bloqueado só para esta pessoa (o perfil também não dá)");
   function desenharLista() {
     const p = perfilEscolhido();
     const lugar = $("[data-eq-ajustes]", camada);
@@ -312,7 +323,7 @@ function janelaPessoa(u = null) {
     const comDesconto = eqMarcadaNaPessoa(p, st.ajuste, "pedidos.desconto");
     /* O limite aparece com o desconto marcado, ou se já tem um número (o servidor recusa limite sem desconto: fica à vista para apagar) */
     const teto = `<span class="eq-teto" data-eq-teto-campo ${comDesconto || t !== "" ? "" : "hidden"}>até <input class="input num" id="eqTeto" inputmode="decimal" aria-label="Limite de desconto e acréscimo só desta pessoa, em %" title="${eqEsc(dicaTeto())}" value="${eqEsc(t)}" placeholder="${p.teto != null ? String(p.teto).replace(".", ",") : "—"}">%</span>`;
-    eqRedesenharLista(lugar, eqListaDeMarcar({ marcada: (k) => eqMarcadaNaPessoa(p, st.ajuste, k), so, teto }));
+    eqRedesenharLista(lugar, eqListaDeMarcar({ marcada: (k) => eqMarcadaNaPessoa(p, st.ajuste, k), so, nota, teto }));
   }
   desenharLista();
   const erro = (t) => { $("[data-eq-erro]", camada).textContent = t; $("[data-eq-erro]", camada).hidden = false; };
@@ -321,20 +332,26 @@ function janelaPessoa(u = null) {
     if (e.target === camada || e.target.closest("[data-fechar]")) return camada.remove();
     const p = perfilEscolhido();
     const todos = e.target.closest("[data-eq-todos]");
-    if (todos && p) { for (const k of chavesDoGrupo(todos.dataset.eqTodos)) eqMarcar(st.ajuste, p, k, todos.dataset.marcar === "true"); return desenharLista(); }
+    if (todos && p) {
+      /* Como clicar em cada caixa que muda: o ajuste das que já estão certas fica como está */
+      const marcar = todos.dataset.marcar === "true";
+      for (const k of chavesDoGrupo(todos.dataset.eqTodos)) if (eqMarcadaNaPessoa(p, st.ajuste, k) !== marcar) eqMarcar(st.ajuste, p, k, marcar);
+      return desenharLista();
+    }
     const voltar = e.target.closest("[data-eq-voltar]");
     if (voltar && p) {
-      eqVoltarAoPerfil(st.ajuste, chavesDoGrupo(voltar.dataset.eqVoltar));
+      const chaves = chavesDoGrupo(voltar.dataset.eqVoltar).filter((k) => eqDiferenca(p, st.ajuste, k));
+      eqVoltarAoPerfil(st.ajuste, chaves);
       if (voltar.dataset.eqVoltar === "pedidos" && $("#eqTeto", camada)) $("#eqTeto", camada).value = ""; // o limite só da pessoa também volta ao do perfil
       desenharLista();
+      /* O botão some: o foco vai para a caixa da (primeira) linha que voltou */
+      $(`[data-eq-chave="${chaves[0] || chavesDoGrupo(voltar.dataset.eqVoltar)[0]}"]`, camada)?.focus();
     }
   });
   camada.addEventListener("change", (e) => {
     $("[data-eq-erro]", camada).hidden = true;
     if (e.target.id === "eqTipo") {
-      st.tipo = e.target.value;
-      const p = perfilEscolhido();
-      if (p) eqTrocarPerfil(st.ajuste, p);
+      st.tipo = e.target.value; // os ajustes ficam como estão (revisão de 07/12): a lista mostra o resultado com o novo perfil
       return desenharLista();
     }
     if (e.target.matches("[data-eq-chave]") && perfilEscolhido()) { eqMarcar(st.ajuste, perfilEscolhido(), e.target.dataset.eqChave, e.target.checked); desenharLista(); }
@@ -342,13 +359,7 @@ function janelaPessoa(u = null) {
   camada.addEventListener("input", (e) => {
     $("[data-eq-erro]", camada).hidden = true;
     if (e.target.id !== "eqTeto") return;
-    e.target.title = dicaTeto();
-    /* A etiqueta "Só desta pessoa" do desconto acompanha o limite digitado (sem redesenhar o campo em que se digita) */
-    const linha = e.target.closest(".eq-check");
-    const etiqueta = linha.querySelector(".eq-tag--so");
-    if (so("pedidos.desconto") && !etiqueta) linha.insertAdjacentHTML("beforeend", `<span class="tag eq-tag--so" title="${eqEsc(so("pedidos.desconto"))}">Só desta pessoa</span>`);
-    else if (etiqueta && !so("pedidos.desconto")) etiqueta.remove();
-    else if (etiqueta) etiqueta.title = so("pedidos.desconto");
+    desenharLista(); // a etiqueta "Só desta pessoa" e o "Voltar ao perfil" acompanham o limite digitado (o cursor fica onde estava)
   });
   camada.querySelector("form").addEventListener("submit", async (e) => {
     e.preventDefault();
