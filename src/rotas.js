@@ -464,7 +464,7 @@ r.post('/pedidos/:num/avancar', exigirPode('tela.pedidos'), gravaClientes((req) 
 r.post('/pedidos/:num/ajuste', exigirPode('pedidos.desconto'), gravaClientes((req) => s.ajustarPedido(req.params.num, req.body || {}, nome(req), req.usuario.perfil, req.usuario)));
 r.post('/pedidos/:num/pagar', exigirPode('tela.pedidos'), gravaClientes((req) => s.pagarPedido(req.params.num, req.body || {}, nome(req), req.usuario.perfil, req.usuario)));
 /* Editar pedido em Novos (Miguel, 02/12) */
-r.post('/pedidos/:num/editar', exigirPode('tela.pedidos'), gravaClientes((req) => s.editarPedido(req.params.num, req.body || {}, nome(req))));
+r.post('/pedidos/:num/editar', exigirPode('tela.pedidos'), gravaClientes((req) => s.editarPedido(req.params.num, req.body || {}, nome(req), req.usuario)));
 /* Pedido pago num caixa que já fechou ("Cancelar e devolver hoje"): a janela pergunta de qual caixa sai a devolução
    (os que a pessoa pode usar, com o saldo na forma do pagamento); o cancelamento leva o caixa escolhido */
 r.get('/pedidos/:num/devolucao', exigirPode('pedidos.cancelar'), tirarSaldos('caixa'), ok((req) => s.opcoesDevolucao(req.params.num, req.usuario)));
@@ -535,7 +535,8 @@ r.post('/comandas/conta', exigirSeEquipe('salao', 'tela.comandas', 'tela.frente'
   if (!rows[0]) falhar(403, 'Para pedir a conta por aqui, faça antes um pedido nesta comanda (com a palavra-chave da mesa).');
   return s.pedirConta(mesa, req.body.sim !== false, { tipo: 'cliente' });
 }));
-r.post('/comandas/:mesa/rodadas/:i/itens/:j/tirar', exigirPode('tela.comandas'), grava((req) => s.tirarItemComanda(req.params.mesa, req.params.i, req.params.j, req.body || {}, nome(req))));
+/* Tirar item: com Comandas; item já servido pede também "Cancelar pedidos e mesas" (decisão do dono de 07/12, conferido no serviço) */
+r.post('/comandas/:mesa/rodadas/:i/itens/:j/tirar', exigirPode('tela.comandas'), grava((req) => s.tirarItemComanda(req.params.mesa, req.params.i, req.params.j, req.body || {}, nome(req), req.usuario)));
 /* Cancelar um pedido inteiro da mesa ou a comanda toda (aberta por engano): atendente e administrador, com motivo */
 r.post('/comandas/:mesa/rodadas/:i/cancelar', exigirPode('pedidos.cancelar'), grava((req) => s.cancelarRodada(req.params.mesa, req.params.i, req.body || {}, nome(req))));
 r.post('/comandas/:mesa/cancelar', exigirPode('pedidos.cancelar'), grava((req) => s.cancelarComanda(req.params.mesa, req.body || {}, nome(req))));

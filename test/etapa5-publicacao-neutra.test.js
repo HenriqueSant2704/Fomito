@@ -24,10 +24,13 @@ function normalizar(valor, base) {
   const datas = new Map([-2, -1, 0, 1].map((n) => [somarDias(base, n), `D${n >= 0 ? '+' : ''}${n}`]));
   const pagamentos = new Map();
   const pagamento = (id) => { if (!pagamentos.has(id)) pagamentos.set(id, `P${pagamentos.size + 1}`); return pagamentos.get(id); };
+  /* Respostas do dono de 07/12: as marcas novas do desconto autorizado (semTeto no ajuste e na correção, e a venda
+     { base, soma } da correção de valor) não mudam lançamento nem total; ficam fora da comparação com a referência */
+  const marca0712 = (k, v) => k === 'semTeto' || (k === 'venda' && v && typeof v === 'object' && 'base' in v && 'soma' in v);
   const ir = (v) => {
     if (Array.isArray(v)) return v.map(ir);
     if (v instanceof Date) return 'HORA';
-    if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).sort().map((k) => [k, ir(v[k])]));
+    if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).filter((k) => !marca0712(k, v[k])).sort().map((k) => [k, ir(v[k])]));
     if (typeof v === 'number' && v > 1e12) return 'HORA';
     if (typeof v === 'string' && datas.has(v)) return datas.get(v);
     if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v)) return 'HORA';

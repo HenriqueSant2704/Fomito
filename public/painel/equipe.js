@@ -263,9 +263,9 @@ function janelaPerfil(p = null, { duplicar = false } = {}) {
         <fieldset class="eq-grupo eq-grupo--caixas">
           <legend class="rotulo-campo">${eqEsc(nome)}</legend>
           <div class="eq-checks">${eq.catalogo.filter((c) => c.grupo === g).map((c) => `<label class="check-linha eq-check"><input type="checkbox" data-eq-chave="${c.chave}" ${marcadas.has(c.chave) ? "checked" : ""}> ${eqEsc(c.nome)}</label>`).join("")}</div>
-          ${g === "pedidos" ? `<div class="campo eq-teto" data-eq-teto-campo><label for="eqPerfilTeto">Desconto e acréscimo: até</label>
+          ${g === "pedidos" ? `<div class="campo eq-teto" data-eq-teto-campo><label for="eqPerfilTeto">Desconto e acréscimo: até <span class="obrigatorio">*</span></label>
             <div class="linha" style="gap:8px"><input class="input num" id="eqPerfilTeto" inputmode="decimal" style="max-width:110px" value="${p?.teto != null ? String(p.teto).replace(".", ",") : ""}"><span>%</span></div>
-            <span class="pequeno fraco">Em branco: sem limite em %. O acréscimo vai até R$ 200,00.</span></div>` : ""}
+            <span class="pequeno fraco">Obrigatório, de 0% a 100%. Para não limitar o desconto, informe 100%. O acréscimo vai até R$ 200,00.</span></div>` : ""}
         </fieldset>`).join("")}
       <p class="form-erro" data-eq-erro hidden></p>
       <button class="btn btn--primario btn--bloco" type="submit">${icone("check", "ic--sm")} ${editar ? "Salvar perfil" : "Criar perfil"}</button>
@@ -284,6 +284,8 @@ function janelaPerfil(p = null, { duplicar = false } = {}) {
     if (nome.length < 2) return erro("O nome do perfil precisa ter de 2 a 40 letras.");
     if (!permissoes.some((k) => k.startsWith("tela."))) return erro("Escolha pelo menos uma tela para o perfil.");
     const t = $("#eqPerfilTeto", camada).value.trim();
+    /* Decisão do dono de 07/12: com desconto, o limite é obrigatório (o servidor confere de novo) */
+    if (comDesconto() && t === "") return erro("Informe o limite de desconto do perfil, de 0% a 100%. Para não limitar, informe 100%.");
     const corpo = { nome, permissoes, teto: comDesconto() && t !== "" ? t : null };
     try {
       if (editar) await Fomito.api("PUT", `/perfis/${p.id}`, corpo);

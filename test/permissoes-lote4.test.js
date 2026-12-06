@@ -99,8 +99,10 @@ test('permissões · lote 4 (Equipe e Perfis)', { skip: pular }, async (t) => {
     };
     await caso({ nome: `Ruim ${SUF}`, permissoes: ['tela.pedidos', 'admin.tudo'] }, 400, /Permissão desconhecida: admin\.tudo/);
     await caso({ nome: `Ruim ${SUF}`, permissoes: 'tela.pedidos' }, 400, /lista/);
-    await caso({ nome: `Ruim ${SUF}`, permissoes: ['tela.pedidos', 'pedidos.desconto'], teto: 150 }, 400, /maior que 0% e no máximo 100%/);
-    await caso({ nome: `Ruim ${SUF}`, permissoes: ['tela.pedidos', 'pedidos.desconto'], teto: 0 }, 400, /maior que 0%/);
+    await caso({ nome: `Ruim ${SUF}`, permissoes: ['tela.pedidos', 'pedidos.desconto'], teto: 150 }, 400, /de 0% a 100%/);
+    /* Decisão do dono de 07/12: com desconto, o limite é obrigatório (0 a 100; 0 é aceito, conferido em respostas-dono-0712) */
+    await caso({ nome: `Ruim ${SUF}`, permissoes: ['tela.pedidos', 'pedidos.desconto'], teto: -1 }, 400, /de 0% a 100%/);
+    await caso({ nome: `Ruim ${SUF}`, permissoes: ['tela.pedidos', 'pedidos.desconto'] }, 400, /Informe o limite de desconto do perfil/);
     await caso({ nome: `Ruim ${SUF}`, permissoes: ['tela.pedidos'], teto: 10 }, 400, /só vale com a permissão "Dar desconto/);
     await caso({ nome: `Ruim ${SUF}`, permissoes: ['pedidos.cancelar', 'exportar'] }, 400, /pelo menos uma tela/);
     await caso({ nome: `Ruim ${SUF}`, permissoes: [] }, 400, /pelo menos uma tela/);

@@ -147,8 +147,10 @@ $("#grade").addEventListener("click", (e) => {
 /* ---------- 3. COMANDA ----------
    Os itens aparecem por rodada (cada vez que a mesa pediu), dizendo se
    veio do QR Code da mesa ou do garçom e em que pé está na cozinha. */
-/* Tirar item da conta: só atendente e administrador (o garçom pede para eles) */
+/* Tirar item da conta: só atendente e administrador (o garçom pede para eles). Item já servido pede também
+   "Cancelar pedidos e mesas" (decisão do dono de 07/12; o servidor recusa os outros, então a lixeira nem aparece) */
 const podeTirar = ["admin", "atendente"].includes(usuarioLogado.perfil);
+const podeTirarDa = (rodada) => podeTirar && (rodada.status !== "servido" || Fomito.pode("pedidos.cancelar"));
 /* Cancelar um pedido da mesa ou a comanda toda: só quem tem "Cancelar pedidos" (o servidor recusa os outros, então o botão nem aparece).
    Lida a cada desenho: a permissão vem no /estado e pode mudar com a tela aberta. */
 const podeCancelar = () => Fomito.pode("pedidos.cancelar");
@@ -228,7 +230,7 @@ function renderComanda() {
                   ${Fomito.foto(p, 40)}
                   <div class="linha-item__info"><div class="forte">${item.qtd}× ${esc(item.nome || p.nome)}</div>${Fomito.ajustesItemHtml(item)}</div>
                   <span class="preco">${moeda(comandas.precoItem(item))}</span>
-                  ${podeTirar ? `<button class="btn-icone btn-icone--sm tirar-item" data-tirar-item="${i}:${j}" aria-label="Tirar ${esc(item.nome || p.nome)} da conta" title="Tirar da conta">${icone("lixo", "ic--sm")}</button>` : ""}
+                  ${podeTirarDa(r) ? `<button class="btn-icone btn-icone--sm tirar-item" data-tirar-item="${i}:${j}" aria-label="Tirar ${esc(item.nome || p.nome)} da conta" title="Tirar da conta">${icone("lixo", "ic--sm")}</button>` : ""}
                 </div>`;
             }).join("")}
             ${r.status === "pronto" ? `<button class="btn btn--sucesso btn--sm" data-servir="${i}">${icone("check", "ic--sm")} Marcar como servido</button>` : ""}

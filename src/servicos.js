@@ -7,7 +7,7 @@ const loja = require('./loja');
 const whatsapp = require('./whatsapp');
 const { erro, falhar, arred, numero, texto, soDigitos, formatarTelefone, separarNumero, contador, mascararCelulares } = require('./util');
 const { montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, SO_ADMIN_AJUSTA, MAX_A_MAIS,
-  opcoesEscolha, vaiParaCozinha, formasDaFrente, servicoDaMesa, valorDoServico, podeAjustar, conferirTeto, limiteDe } = require('./regras');
+  opcoesEscolha, vaiParaCozinha, formasDaFrente, servicoDaMesa, valorDoServico, podeAjustar, conferirTeto, semTetoDe, limiteDe } = require('./regras');
 const turno = require('./turno');
 const { montarComprovante } = require('./comprovante-convenio');
 const estoque = require('./estoque');
@@ -409,15 +409,33 @@ async function vendaDaCorrecao(c, caixa, m) {
     if (!cmd) return null;
     const partes = (await pagamentosDaComanda(c, caixa, m.comanda)).filter((x) => !x.desfeita);
     const base = cmd.dados?.fechadaEm ? Number(cmd.total) : Number(cmd.total) + valorDoServico(servicoDaMesa(cmd));
-    return { base: arred(base), somaPartes: arred(partes.reduce((t, x) => t + Number(x.valor), 0)), onde: 'nesta conta' };
+    const autorizado = descontoAutorizado(await partesDaComanda(c, caixa, Number(m.comanda)));
+    return { base: arred(base), somaPartes: arred(partes.reduce((t, x) => t + Number(x.valor), 0)), onde: 'nesta conta', autorizado };
   }
   if (['entrega', 'balcao'].includes(m.tipo) && m.pedido) {
     const { rows: [pl] } = await c.query('SELECT total FROM pedidos WHERE num = $1', [Number(m.pedido)]);
     if (!pl) return null;
     const partes = (await pagamentosDoTurno(c, caixa)).filter((x) => Number(x.pedido) === Number(m.pedido) && ['entrega', 'balcao'].includes(x.tipo) && !x.desfeita);
-    return { base: arred(Number(pl.total)), somaPartes: arred(partes.reduce((t, x) => t + Number(x.valor), 0)), onde: 'neste pedido' };
+    return { base: arred(Number(pl.total)), somaPartes: arred(partes.reduce((t, x) => t + Number(x.valor), 0)), onde: 'neste pedido', autorizado: descontoAutorizado(partes) };
   }
   return null;
+}
+/**
+ * Decisão do dono de 07/12 (correção de pagamento): o desconto em R$ que quem NÃO tem teto (administrador ou perfil sem
+ * limite) já autorizou na venda. Vale o último ato dessa pessoa: o desconto dado na venda (ajuste.semTeto) ou a última
+ * correção de valor dela (correcao.semTeto, com a base e a soma da venda logo depois). Correção de quem tem teto não muda
+ * o autorizado: correções seguidas não somam (cada uma conta sobre o que foi autorizado, não sobre a correção anterior).
+ * Venda de antes desta versão (sem as marcas): 0, como era.
+ */
+function descontoAutorizado(partes) {
+  let ultimo = null;
+  for (const x of partes) {
+    if (x.ajuste?.semTeto && !ultimo) ultimo = { em: 0, valor: -Number(x.ajuste.diferenca) };
+    for (const k of x.correcoes || []) {
+      if (k.semTeto && k.venda && (!ultimo || Number(k.em) >= ultimo.em)) ultimo = { em: Number(k.em) || 0, valor: Number(k.venda.base) - Number(k.venda.soma) };
+    }
+  }
+  return ultimo && ultimo.valor > 0.005 ? arred(ultimo.valor) : 0;
 }
 /** As partes ATIVAS de uma comanda no turno aberto, com o serviço de cada uma (como a redivisão: com a parte do convênio).
     São os objetos do turno: dá para relançá-los com ponte.corrigir. */
@@ -471,6 +489,7 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '', usuario
        Revisão final (lote 6b): o teto e o limite de R$ 200 a mais valem sobre a VENDA INTEIRA (o total do pedido ou da
        mesa contra a soma das partes ativas depois da correção). Conferido só sobre a parte, correções seguidas
        somavam mais que o teto (R$ 100 → 90 → 81 → …) e o acréscimo não tinha limite (R$ 100 → R$ 5.000). */
+    let marcaDaVenda = {};
     if (['comanda', 'entrega', 'balcao'].includes(m.tipo) && Math.abs(depois.valor - Number(antes.valor)) >= 0.005) {
       const quem = usuario || perfil;
       if (!podeAjustar(quem)) falhar(403, SO_ADMIN_AJUSTA);
@@ -479,8 +498,11 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '', usuario
       if (venda && Number.isFinite(venda.base) && Number.isFinite(venda.somaPartes)) {
         const somaDepois = arred(venda.somaPartes - Number(antes.valor) + depois.valor);
         if (somaDepois - venda.base > MAX_A_MAIS + 0.005) falhar(400, `O valor a mais passa de R$ ${MAX_A_MAIS},00 ${venda.onde}. Confira o valor digitado.`);
-        /* O teto só pesa quando a correção diminui o que foi pago (um desconto dado antes por quem podia não trava a correção para cima) */
-        if (depois.valor < Number(antes.valor)) conferirTeto(quem, venda.base, somaDepois, venda.onde);
+        /* O teto só pesa quando a correção diminui o que foi pago (um desconto dado antes por quem podia não trava a correção para cima).
+           Decisão do dono de 07/12: o teto conta a mais sobre o desconto já autorizado por quem não tem teto (descontoAutorizado) */
+        if (depois.valor < Number(antes.valor)) conferirTeto(quem, venda.base, somaDepois, venda.onde, venda.autorizado);
+        /* A correção guarda a venda depois dela; a de quem não tem teto passa a ser o autorizado das próximas */
+        marcaDaVenda = { venda: { base: venda.base, soma: somaDepois }, ...semTetoDe(quem) };
       } else {
         /* Venda não encontrada (pagamento antigo sem ligação), lote 6c: o limite de R$ 200 a mais vale; quem tem teto
            não diminui o valor (sem a venda, não há como somar as correções anteriores) */
@@ -522,7 +544,7 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '', usuario
     if (servicoDaConta) comServico(m, servicoDaConta.parte);
     if (novoCaixa) m.caixa = novoCaixa; else delete m.caixa;
     if (novoCaixa !== antesCaixa) Object.assign(antes, { caixa: antesCaixa, caixaNome: m.caixaNome || null });
-    const correcao = { em: Date.now(), por, motivo: texto(motivo, 200), antes, depois };
+    const correcao = { em: Date.now(), por, motivo: texto(motivo, 200), antes, depois, ...marcaDaVenda };
     (m.correcoes ||= []).push(correcao);
     /* Caixa novo: cancela o lançamento errado e lança o certo, ligados (nada some). Ele anota em m o caixa onde entrou. */
     await ponte.corrigir(c, caixa, m, { motivo: texto(motivo, 200), por });
@@ -1054,7 +1076,8 @@ async function alterarPedido(c, num, fn) {
 const difAjuste = (a) => (a ? (a.tipo === 'acrescimo' ? a.valor : -a.valor) : 0);
 const aCobrar = (p) => arred(Number(p.total) + difAjuste(p.ajustePedido));
 const ajusteDoPedido = (p) => (p.ajustePedido
-  ? { total: arred(Number(p.total)), cobrado: aCobrar(p), diferenca: arred(difAjuste(p.ajustePedido)), motivo: p.ajustePedido.motivo, por: p.ajustePedido.por, em: p.ajustePedido.em, doPedido: true }
+  ? { total: arred(Number(p.total)), cobrado: aCobrar(p), diferenca: arred(difAjuste(p.ajustePedido)), motivo: p.ajustePedido.motivo, por: p.ajustePedido.por, em: p.ajustePedido.em, doPedido: true,
+    ...(p.ajustePedido.semTeto ? { semTeto: true } : {}) } // 07/12: dado por quem não tem teto (a correção conta o teto a mais)
   : null);
 const NOME_AJUSTE = { desconto: 'desconto', acrescimo: 'acréscimo' };
 
@@ -1094,7 +1117,9 @@ async function ajustarPedido(num, { tipo, modo, valor, motivo, remover } = {}, p
     if (porque.length < 3) falhar(400, `Informe o motivo do ${nome}.`);
     /* Lote 6b: desconto em R$ dado por quem tem teto guarda o teto (editar o pedido depois não pode fazê-lo passar dele) */
     const tetoDeQuem = tipo === 'desconto' && percentual === null ? limiteDe(quem, total)?.teto ?? null : null;
-    const ajustePedido = { tipo, valor: v, ...(percentual !== null ? { percentual } : {}), ...(tetoDeQuem !== null ? { teto: tetoDeQuem } : {}), motivo: porque, por, em: Date.now() };
+    /* 07/12: desconto de quem não tem teto fica marcado (semTeto): é o desconto já autorizado na correção de pagamento */
+    const ajustePedido = { tipo, valor: v, ...(percentual !== null ? { percentual } : {}), ...(tetoDeQuem !== null ? { teto: tetoDeQuem } : {}),
+      ...(tipo === 'desconto' ? semTetoDe(quem) : {}), motivo: porque, por, em: Date.now() };
     historico.push({ em: ajustePedido.em, por, antes, depois: ajustePedido });
     return { ajustePedido, ajustePedidoHistorico: historico };
   }));
@@ -1215,7 +1240,8 @@ async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, de,
  * O cliente, o endereço e a taxa de entrega ficam como estavam. Guarda quem editou e como estava antes.
  */
 const moedaTexto = (v) => `R$ ${Number(v).toFixed(2).replace('.', ',')}`;
-async function editarPedido(num, corpo = {}, por = '') {
+/* usuario (07/12): quem edita; o teto dele vale para o desconto em R$ sem teto guardado. Sem usuario (uso interno), não confere. */
+async function editarPedido(num, corpo = {}, por = '', usuario = null) {
   const { cardapio } = loja.obter();
   return db.tx(async (c) => {
     let mudou = null;
@@ -1242,9 +1268,12 @@ async function editarPedido(num, corpo = {}, por = '') {
           mudancas.ajustePedidoHistorico = [...(atual.ajustePedidoHistorico || []), { em: Date.now(), por, antes: antesAjuste, depois: ajustePedido, motivo: 'Pedido editado' }];
         }
       }
-      /* Lote 6b: o desconto em R$ de quem tem teto não pode passar do teto no novo total (em %, ele acompanha o total) */
-      if (ajustePedido?.tipo === 'desconto' && !ajustePedido.percentual && ajustePedido.teto != null && ajustePedido.valor > arred((total * ajustePedido.teto) / 100) + 0.005) {
-        falhar(409, `Remova ou altere o desconto antes de editar o pedido: ele passaria do limite de ${Number(ajustePedido.teto).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%.`);
+      /* Lote 6b: o desconto em R$ de quem tem teto não pode passar do teto no novo total (em %, ele acompanha o total).
+         Decisão do dono de 07/12: o desconto em R$ sem teto guardado (do administrador ou de perfil sem limite) passa a seguir
+         o teto de QUEM EDITA. Quem edita sem teto (administrador ou perfil sem limite) continua livre. */
+      const tetoDaEdicao = ajustePedido?.teto ?? limiteDe(usuario, total)?.teto ?? null;
+      if (ajustePedido?.tipo === 'desconto' && !ajustePedido.percentual && tetoDaEdicao != null && ajustePedido.valor > arred((total * tetoDaEdicao) / 100) + 0.005) {
+        falhar(409, `Remova ou altere o desconto antes de editar o pedido: ele passaria do limite de ${Number(tetoDaEdicao).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%.`);
       }
       if (ajustePedido?.tipo === 'desconto' && ajustePedido.valor > total - 0.01) falhar(409, `O desconto do pedido #${atual.num} (${moedaTexto(ajustePedido.valor)}) ficaria maior que o novo total. Remova ou altere o desconto antes de editar.`);
       const cobrar = arred(total + difAjuste(ajustePedido));
@@ -1790,12 +1819,17 @@ async function statusRodada(mesa, indice, status, perfil, por = '') {
  * Tira um item da conta da mesa (lançado errado, cliente desistiu, acabou na cozinha).
  * Só atendente e administrador, com motivo. Nada some: fica em "cancelamentos" com quem, quando e por quê.
  * Pode tirar só parte da quantidade (ex.: 1 de 3 refris). Se a mesa ficar sem nada, a comanda é encerrada sem conta.
+ * usuario (decisão do dono de 07/12): item já servido só sai com "Cancelar pedidos e mesas" (na prática, é um desconto);
+ * item que ainda não foi servido continua só com a tela Comandas. Sem usuario (uso interno), não confere.
  */
-async function tirarItemComanda(mesa, rodadaI, itemI, { qtd, motivo }, por) {
+async function tirarItemComanda(mesa, rodadaI, itemI, { qtd, motivo }, por, usuario = null) {
   return mexerNaComanda(mesa, motivo, por, (d) => {
     const r = d.rodadas[Number(rodadaI)];
     const item = r?.itens[Number(itemI)];
     if (!item) falhar(409, 'Esse item já mudou em outro aparelho. A tela vai atualizar.');
+    if (usuario && r.status === 'servido' && !require('./permissoes').pode(usuario, 'pedidos.cancelar')) {
+      falhar(403, 'Este item já foi servido. Para tirá-lo da conta, é preciso a permissão "Cancelar pedidos e mesas".');
+    }
     const q = qtd == null ? item.qtd : parseInt(qtd, 10);
     if (!(q >= 1 && q <= item.qtd)) falhar(400, `Escolha de 1 a ${item.qtd}.`);
     const tirados = [{ rodada: Number(rodadaI) + 1, statusRodada: r.status, item: { ...item, qtd: q } }];
