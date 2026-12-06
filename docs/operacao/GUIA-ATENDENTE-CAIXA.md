@@ -42,7 +42,7 @@ O administrador escolhe o seu **perfil** e pode liberar ou bloquear alguma coisa
 Atenção: se errar a senha atual 5 vezes seguidas, o sistema pede para entrar de novo em todos os aparelhos. A senha antiga continua valendo.
 
 ### Sair
-- No fim do turno: menu lateral › **Sair** (no rodapé do menu), ou iniciais › **Sair**.
+- No fim do turno: toque nas suas iniciais, no topo, › **Sair**.
 - Perdeu o celular ou esqueceu o sistema aberto em outro computador: iniciais › **Sair de todos os aparelhos**.
 - Esqueceu a senha: peça ao administrador uma senha nova.
 

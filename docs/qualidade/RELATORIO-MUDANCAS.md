@@ -5134,3 +5134,12 @@ A revisão deu "não pronto". O que mudou:
    - o total de descontos é R$ 37,00, e a venda conta uma vez;
    - exporte em CSV e confira o motivo.
 8. **Histórico de fechamentos:** num notebook de 1280 px (ou com a janela nessa largura), os sete chips de Resultado ficam numa linha só.
+
+## Menu lateral mais curto (07/12)
+
+Pedido do dono: Equipe, Configurações e Sair já estão no menu das iniciais (topo), então saíram do menu lateral (`public/painel/index.html`). O rodapé do menu ficou só com "Ver cardápio do cliente".
+- O atalho **Equipe** no menu das iniciais passou a seguir a permissão da página ("Ver a equipe"), e não só o administrador: quem via a Equipe pelo menu lateral (só leitura) continua chegando a ela (`public/painel/painel.js`, `podeVer("equipe")`). O atalho Configurações segue a permissão dela, como antes.
+- O botão Sair do menu lateral saiu; o Sair do menu das iniciais continua (e o do garçom e do motoboy não mudou).
+- Guias atualizados (administrador e atendente/caixa).
+
+Roteiro: entre como administrador e como atendente; confira o menu lateral sem Equipe, Configurações e Sair, e o menu das iniciais com Equipe (atendente: só a lista), Configurações (quem tem a permissão) e Sair. Repita no celular.

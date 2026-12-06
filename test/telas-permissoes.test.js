@@ -159,6 +159,9 @@ test('às cegas e partes vazias: as telas tratam o que o servidor não manda', (
   /* O interruptor "Recebendo pedidos" e os atalhos do menu da conta */
   const painel = ler('painel/painel.js');
   assert.match(painel, /\$\("#lojaAberta"\)\.closest\("\.status-loja"\)\.hidden = !pode\("tela\.pedidos"\)/);
-  assert.match(painel, /id: "equipe".*visivel: souAdmin/);
-  assert.match(painel, /id: "configuracoes".*visivel: \(\) => pode\("tela\.configuracoes"\)/);
+  /* Equipe, Configurações e Sair ficam só no menu das iniciais (pedido do dono, 07/12), cada atalho pela permissão da página */
+  assert.match(painel, /id: "equipe".*visivel: \(\) => podeVer\("equipe"\)/);
+  assert.match(painel, /id: "configuracoes".*visivel: \(\) => podeVer\("configuracoes"\)/);
+  const menuLateral = ler('painel/index.html').match(/<aside[\s\S]*?<\/aside>/)[0];
+  for (const fora of ['data-secao="equipe"', 'data-secao="configuracoes"', 'id="btnSair"']) assert.ok(!menuLateral.includes(fora), fora);
 });

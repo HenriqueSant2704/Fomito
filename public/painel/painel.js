@@ -2214,15 +2214,15 @@ if (usuarioLogado) {
   $("#avatar").setAttribute("aria-label", `Minha conta: ${usuarioLogado.nome}`);
 }
 /* Menu do usuário no avatar (computador e celular): senha, sair de todos os aparelhos, ajuda e sair.
-   Atalhos: Equipe só para o administrador (gerir a Equipe não se delega); Configurações com a permissão dela.
-   Conferidos a cada vez que o menu abre. O "Sair" do menu lateral continua. */
+   Atalhos: Equipe e Configurações, cada um com a permissão da página (a Equipe abre só para leitura para quem não é
+   administrador). Conferidos a cada vez que o menu abre. Desde 07/12 (pedido do dono) Equipe, Configurações e Sair
+   ficam só aqui: saíram do menu lateral. */
 Fomito.conta.ligarMenu($("#avatar"), {
   atalhos: [
-    { id: "equipe", rotulo: "Equipe", icone: "equipe", acao: () => abrirSecao("equipe"), visivel: souAdmin },
-    { id: "configuracoes", rotulo: "Configurações", icone: "ajustes", acao: () => abrirSecao("configuracoes"), visivel: () => pode("tela.configuracoes") },
+    { id: "equipe", rotulo: "Equipe", icone: "equipe", acao: () => abrirSecao("equipe"), visivel: () => podeVer("equipe") },
+    { id: "configuracoes", rotulo: "Configurações", icone: "ajustes", acao: () => abrirSecao("configuracoes"), visivel: () => podeVer("configuracoes") },
   ],
 });
-$("#btnSair").addEventListener("click", () => sessao.sair());
 atualizarMenuLoja();
 atualizarBotaoSom();
 atualizarStatusLoja();

@@ -34,12 +34,12 @@ Este guia traz o que é **só do administrador** ou muda para ele. Uma pessoa co
 3. Informe a senha atual, a nova (pelo menos 4 caracteres) e repita a nova.
 4. Confirme. Os outros aparelhos com o seu usuário saem; este continua.
 
-O menu das iniciais também tem atalhos para **Equipe** e **Configurações**. O atalho Equipe é só do administrador. Configurações aparece também para quem tem a permissão "Configurações" no perfil. O topo do menu mostra o nome do perfil da pessoa.
+O menu das iniciais tem **Equipe**, **Configurações** e **Sair** (eles saíram do menu lateral). Equipe aparece para quem tem "Ver a equipe" no perfil (só o administrador muda alguma coisa nela), e Configurações para quem tem a permissão "Configurações". O topo do menu mostra o nome do perfil da pessoa.
 
 Guarde bem a senha de administrador. Se esquecer e não houver outro administrador, procure o suporte.
 
 ### Sair
-- Menu lateral › **Sair** (no rodapé do menu), ou iniciais › **Sair**.
+- Iniciais (no topo) › **Sair**.
 - Computador ou celular perdido: iniciais › **Sair de todos os aparelhos**.
 
 ### Se a internet cair
@@ -166,7 +166,7 @@ Menu › **Relatórios**. No perfil, os relatórios pedem "Relatórios" e "Ver s
 Escolha o período e os caixas. **Ignorar repasses** tira do cálculo o dinheiro que só passou de um caixa para outro. Exporte em **CSV** ou **PDF**.
 
 ### 2.9 Equipe e perfis
-Menu › **Equipe**. Só o administrador cria, edita e exclui acessos e perfis. Quem tem "Ver a equipe" no perfil vê só a lista (nome, usuário e tipo).
+Iniciais (no topo) › **Equipe**. Só o administrador cria, edita e exclui acessos e perfis. Quem tem "Ver a equipe" no perfil vê só a lista (nome, usuário e tipo).
 
 A página tem duas abas: **Pessoas** e **Perfis**.
 
@@ -234,7 +234,7 @@ Exemplo: no perfil Caixa, liberar "Clientes" só para a Bia e bloquear "Exportar
 **Funcionário saiu da loja:** toque na lixeira (**Remover acesso**). Se ele tinha bolsa, feche a bolsa e tire o nome dele dos usuários do caixa (Configurações › Caixa › Caixas).
 
 ### 2.10 Configurações
-Menu lateral › **Configurações** (no rodapé) ou iniciais › Configurações. Depois de mudar, toque em **Salvar alterações**. Aparece para o administrador e para quem tem "Configurações" no perfil.
+Iniciais (no topo) › **Configurações**. Depois de mudar, toque em **Salvar alterações**. Aparece para o administrador e para quem tem "Configurações" no perfil.
 
 | Aba | O que se configura |
 |---|---|
