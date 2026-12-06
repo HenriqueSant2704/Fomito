@@ -76,8 +76,9 @@ Guarde bem a senha de administrador. Se esquecer e não houver outro administrad
 
 ### 2.3 Toda semana e todo fim de mês
 1. **Histórico de fechamentos**: confira faltas e sobras; faça ajustes ou revisões quando for o caso.
-2. **Relatórios**: vendas, formas de pagamento (com a taxa e o líquido), descontos, sobras e faltas por pessoa, **A receber** e **Serviço por garçom**.
-3. **No fim do mês**, depois de conferir tudo: **Travar mês** (seção 2.7).
+2. **Relatórios**: vendas, formas de pagamento (com a taxa e o líquido), descontos, sobras e faltas por pessoa, **A receber**, **Serviço** (por garçom) e o ranking de **Clientes**.
+3. **Convênios**: toque em **Fechamento chegou** para ver quem ainda deve compras de antes do último fechamento e cobre (seção 2.13).
+4. **No fim do mês**, depois de conferir tudo: **Travar mês** (seção 2.7).
 
 ### 2.4 Visão geral
 Página inicial do administrador (e de quem tem "Visão geral (faturamento)" no perfil, como o Gerente). Mostra:
@@ -143,12 +144,12 @@ Caixas › **Histórico de fechamentos**.
 5. Precisa mexer num mês travado: **Destravar** (o motivo é obrigatório), faça a correção e trave de novo.
 
 ### 2.8 Relatórios
-Menu › **Relatórios**. No perfil, os relatórios pedem "Relatórios" e "Ver saldos dos caixas". Abas:
-- **Fluxo por categoria** (por dia ou por mês);
+Menu › **Relatórios**. No perfil, os relatórios pedem "Relatórios" e "Ver saldos dos caixas". As nove abas ficam numa linha (os nomes são curtos desde 07/12):
+- **Categorias**: o fluxo por categoria, por dia ou por mês;
 - **Fluxo diário**;
-- **Saldo em uma data**;
-- **Sessões e fechamentos** (inclui **Sobras e faltas por pessoa**: a falta da bolsa é do responsável por ela; a da gaveta, de quem fechou);
-- **Formas de pagamento** (entradas por forma):
+- **Saldo**: o saldo dos caixas no fim de uma data;
+- **Sessões**: sessões e fechamentos (inclui **Sobras e faltas por pessoa**: a falta da bolsa é do responsável por ela; a da gaveta, de quem fechou);
+- **Formas**: as entradas por forma de pagamento:
   - cada forma com taxa mostra a linha "Taxa · líquido";
   - no fim, **Taxas das formas** e **Líquido das formas**;
   - a exportação tem as colunas Bruto, Taxa e Líquido e a soma "Total das formas − Taxas = Líquido";
@@ -158,7 +159,8 @@ Menu › **Relatórios**. No perfil, os relatórios pedem "Relatórios" e "Ver s
   - A tabela: Previsto, Forma, Caixa, Vendas, Bruto, Taxa e Líquido.
   - O período não vale nesta aba ("De hoje em diante (o período não se aplica)."); o filtro de caixas vale.
   - Venda desfeita, cancelada ou corrigida sai sozinha;
-- **Serviço por garçom**: Garçom, Mesas e Serviço no período, com a parte "no caixa" e a parte "no convênio" de cada garçom. A parte paga no convênio só entra com todos os caixas escolhidos (o convênio não está em caixa nenhum). Com parte dos caixas, aparece "A parte paga no convênio aparece só com todos os caixas.".
+- **Serviço**: o serviço por garçom. Garçom, Mesas e Serviço no período, com a parte "no caixa" e a parte "no convênio" de cada garçom. A parte paga no convênio só entra com todos os caixas escolhidos (o convênio não está em caixa nenhum). Com parte dos caixas, aparece "A parte paga no convênio aparece só com todos os caixas.".
+- **Clientes**: o **Ranking dos clientes**, os 5 que mais gastam (**Gasta mais**), mais pedem (**Pede mais**) ou mais pediram nos últimos 60 dias (**Mais frequente**). Toque no nome para abrir a ficha. Esta aba não usa caixa nem período e aparece só para quem também tem a tela **Clientes** no perfil (a lista de clientes só chega a quem vê Clientes, Frente de caixa ou Pedidos).
 
 Escolha o período e os caixas. **Ignorar repasses** tira do cálculo o dinheiro que só passou de um caixa para outro. Exporte em **CSV** ou **PDF**.
 
@@ -354,9 +356,18 @@ Configurações › **WhatsApp**.
 Use um número exclusivo da loja, não um WhatsApp pessoal. Em **Mensagens automáticas**, ligue ou desligue cada mensagem e ajuste o texto (as variáveis entre chaves, como {nome} e {pedido}, são preenchidas sozinhas).
 
 ### 2.13 Clientes, Convênios, Avaliações e Estoque
-- **Clientes:** ficha com pedidos, endereços e contato. As compras na Frente de caixa aparecem como "Frente de caixa", com a forma de pagamento.
+- **Clientes:** duas abas no topo, **Clientes** e **Reativar** (a escolhida fica lembrada neste computador).
+  - Na aba Clientes: os números **Clientes**, **Ativos em 30 dias**, **Ticket médio** e **Para reativar** (toque para ir à aba Reativar); os filtros Todos, Fiéis (3 ou mais pedidos nos últimos 60 dias), Novos (primeiro pedido há menos de 30 dias), Ativos (pedem de vez em quando), Em risco (há mais tempo que o normal sem pedir), Sumidos (sem pedir há muito tempo, pelo número de dias da mensagem de reativação; o padrão é 30), Sem pedido (cadastrados que ainda não pediram) e Convênio (com convênio ativo); a busca por nome ou telefone; e **Novo cliente**.
+  - A tabela tem Cliente, Pedidos, Ticket médio, Último pedido e Gasto total. Toque no título de uma coluna para ordenar; toque de novo para inverter (a seta mostra o sentido). **Último pedido** com a seta para cima mostra quem está há mais tempo sem pedir. A lista mostra 50 de cada vez: **Mostrar mais** traz os próximos.
+  - Toque na linha para abrir a ficha, com pedidos, endereços e contato. As compras na Frente de caixa aparecem como "Frente de caixa", com a forma de pagamento.
   - **Conta do cliente no cardápio:** para criar a conta, o cliente informa o código de 6 números que chega no WhatsApp dele (sem o WhatsApp da loja conectado, o código não chega). Em **Meus pedidos**, a conta mostra só o que foi feito depois de criada. O cliente que a loja cadastrou sem senha e que cria a senha com o código do primeiro acesso vê todos os pedidos, e o cliente que a loja cadastra em **Novo cliente** (ou em "Cadastrar este cliente?" da Frente de caixa) também. A ficha do painel mostra sempre todos os pedidos do celular.
-- **Convênios:** **Novo convênio** (cliente que compra agora e paga no fechamento: empresa, limite, dia do fechamento). Na ficha, o extrato, **Enviar no WhatsApp** e **Receber pagamento**. Compras no balcão aparecem no extrato como "Frente de caixa #N".
+  - Na aba Reativar: escolha **Sumidos** ou **Em risco**, marque quem recebe e toque em **Enviar mensagem** (permissão "Mensagem a clientes sumidos"). A mensagem automática ficou para a próxima etapa.
+  - O ranking dos clientes (o antigo pódio) fica em **Relatórios › Clientes** (seção 2.8).
+- **Convênios:** no topo, **Conveniados**, **Em aberto nos convênios** (a soma do que os conveniados devem; não confundir com o "A receber" das maquininhas), **Perto do limite** e **Fechamento chegou**. Os dois últimos filtram a lista com um toque.
+  - Filtros: **Todos**, **Com saldo** (deve algo), **Perto do limite** (usou 90% ou mais), **Fechamento chegou** e **Desativados**, com a quantidade de cada um. Ao lado, a busca e **Novo convênio** (cliente que compra agora e paga no fechamento: empresa, limite, dia do fechamento).
+  - **Fechamento chegou:** o cliente ainda deve compras feitas até o último dia de fechamento. Ex.: fechamento dia 5 e hoje 07/12: as compras até 05/12 que ainda não foram pagas. Os pagamentos abatem primeiro as compras mais antigas. Na coluna Fechamento, embaixo do dia, aparece em vermelho quanto falta pagar dessas compras.
+  - A tabela tem Cliente (com a empresa e o telefone), Em aberto, Limite (barra e %, vermelha a partir de 90%, ou "Sem limite"), Fechamento, Última compra e Situação. Os ativos vêm primeiro, depois quem deve mais.
+  - Em cada linha: **Extrato** (com **Enviar no WhatsApp** e **Receber pagamento**), **Receber pagamento** (só quando deve; no notebook o botão mostra só "Receber") e o lápis para editar (permissão "Criar e editar convênios"). Compras no balcão aparecem no extrato como "Frente de caixa #N".
 - **Avaliações:** notas e comentários dos clientes. As vendas da Frente de caixa não recebem convite para avaliar.
 - **Estoque:** desligado até a segunda versão. O menu Estoque não aparece, não há baixa automática nem contagem no fechamento.
 

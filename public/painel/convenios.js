@@ -4,7 +4,7 @@
    Cliente conveniado compra agora (entrega, retirada, balcão ou mesa) e a
    loja cobra no fechamento. O que ele deve sai dos pedidos e das comandas
    pagos com "Convênio"; os pagamentos recebidos entram no caixa aberto.
-     1. Lista dos conveniados (quanto cada um deve)
+     1. Lista dos conveniados: números do topo, filtros rápidos (com "Fechamento chegou"), busca e a tabela
      2. Ligar / editar convênio de um cliente (só o administrador)
      3. Extrato do mês: imprimir, mandar no WhatsApp e receber o pagamento
    ========================================================================== */
@@ -28,52 +28,91 @@ function renderConvenios() {
   carregarConvenios();
 }
 
+/* Filtros rápidos (07/12/2026, pedido do dono). "Fechamento chegou": deve algo comprado até o último dia de fechamento
+   (a regra e a conta ficam no servidor: src/convenio-fechamento.js, campos vencido e ultimoFechamento do GET /convenios). */
+const PERTO_DO_LIMITE = 0.9;
+const pertoDoLimite = (c) => c.ativo && c.limite > 0 && c.devido >= c.limite * PERTO_DO_LIMITE;
+const FILTROS_CONV = [
+  ["todos", "Todos", () => true],
+  ["saldo", "Com saldo", (c) => c.devido > 0.005],
+  ["limite", "Perto do limite", pertoDoLimite],
+  ["fechamento", "Fechamento chegou", (c) => c.vencido > 0.005],
+  ["desativados", "Desativados", (c) => !c.ativo],
+];
+let filtroConvenios = "todos";
+const diaConv = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : ""); // "2026-12-05" → "05/12"
+
+/** Ordem da tabela: ativos primeiro, depois o maior em aberto (empate pelo nome) */
+const ordemConvenios = (a, b) => (b.ativo - a.ativo) || (b.devido - a.devido) || String(a.nome).localeCompare(String(b.nome), "pt-BR");
+
+/* Limite: barra pequena e o %, vermelha a partir de 90%; "Sem limite" quando é 0 */
+function limiteConvenio(c) {
+  if (!(c.limite > 0)) return `<span class="pequeno fraco">Sem limite</span>`;
+  const uso = Math.round((c.devido / c.limite) * 100);
+  return `<span class="conv-limite ${uso >= 90 ? "conv-limite--alto" : ""}" title="Limite de ${moeda(c.limite)}">
+    <span class="conv-limite__trilho"><span style="width:${Math.min(100, uso)}%"></span></span><span class="num">${uso}%</span></span>`;
+}
+
+function linhaConvenio(c) {
+  const chegou = c.vencido > 0.005;
+  return `
+    <tr class="${c.ativo ? "" : "conv-linha--off"}">
+      <td data-rotulo="Cliente"><span class="conv-cliente"><b class="conv-cliente__nome" title="${escConv(c.nome)}">${escConv(c.nome)}</b><span class="conv-cliente__sub pequeno fraco">${c.empresa ? `<span class="conv-cliente__empresa" title="${escConv(c.empresa)}">${escConv(c.empresa)}</span><span>·</span>` : ""}<span class="num">${Fomito.clientes.formatarTelefone(c.telefone)}</span></span></span></td>
+      <td class="dir num" data-rotulo="Em aberto"><b class="${c.devido > 0.005 ? "" : "fraco"}">${moeda(c.devido)}</b></td>
+      <td data-rotulo="Limite">${limiteConvenio(c)}</td>
+      <td class="num" data-rotulo="Fechamento">Dia ${c.diaFechamento || 1}${chegou ? `<span class="conv-vencido" title="Compras até o fechamento de ${diaConv(c.ultimoFechamento)} ainda em aberto">${moeda(c.vencido)}</span>` : ""}</td>
+      <td class="num" data-rotulo="Última compra">${c.ultimaCompra ? dataCurta(c.ultimaCompra) : "—"}</td>
+      <td data-rotulo="Situação">${c.ativo ? `<span class="tag tag--verde">Ativo</span>` : `<span class="tag tag--cinza">Desativado</span>`}</td>
+      <td class="dir" data-rotulo="Ações"><div class="conv-acoes">
+        <button class="btn btn--contorno btn--sm" data-extrato="${c.telefone}" title="Extrato de ${escConv(c.nome)}">${icone("conta", "ic--sm")} Extrato</button>
+        ${c.devido > 0.005 ? `<button class="btn btn--primario btn--sm" data-receber-convenio="${c.telefone}" title="Receber pagamento de ${escConv(c.nome)}"><span>Receber<span class="conv-acoes__mais"> pagamento</span></span></button>` : ""}
+        ${pode("convenios.gerenciar") ? `<button class="btn-icone btn-icone--sm" data-editar-convenio="${c.telefone}" aria-label="Editar convênio" title="Editar convênio">${icone("editar", "ic--sm")}</button>` : ""}
+      </div></td>
+    </tr>`;
+}
+
 function desenharConvenios() {
+  const secao = $('[data-secao="convenios"].secao');
   const lista = listaConvenios || [];
   const termo = Fomito.paraBusca(buscaConvenios);
   const ativos = lista.filter((c) => c.ativo);
-  const mostrar = lista.filter((c) => !termo || Fomito.paraBusca(`${c.nome} ${c.empresa || ""} ${c.telefone}`).includes(termo))
-    .sort((a, b) => (b.ativo - a.ativo) || (b.devido - a.devido));
+  const filtro = FILTROS_CONV.find(([id]) => id === filtroConvenios) || FILTROS_CONV[0];
+  const mostrar = lista.filter(filtro[2])
+    .filter((c) => !termo || Fomito.paraBusca(`${c.nome} ${c.empresa || ""} ${c.telefone}`).includes(termo))
+    .sort(ordemConvenios);
   const emAberto = lista.reduce((s, c) => s + c.devido, 0);
-  const passaram = ativos.filter((c) => c.limite > 0 && c.devido >= c.limite * 0.9).length;
+  const conta = Object.fromEntries(FILTROS_CONV.map(([id, , f]) => [id, lista.filter(f).length]));
+  const vencido = lista.reduce((s, c) => s + (c.vencido || 0), 0);
+  const desativados = lista.length - ativos.length;
+  /* Redesenhar não tira o foco da busca nem perde o cursor */
+  const busca = document.activeElement?.id === "buscaConvenios" ? document.activeElement : null;
+  const foco = busca && { ini: busca.selectionStart, fim: busca.selectionEnd };
 
-  $('[data-secao="convenios"].secao').innerHTML = `
-    <div class="kpis">
-      <div class="card kpi"><span class="kpi__rotulo">Conveniados ${icone("pessoas", "ic--sm")}</span><span class="kpi__valor">${ativos.length}</span><span class="variacao">${lista.length - ativos.length ? `${lista.length - ativos.length} desativado(s)` : "com convênio ativo"}</span></div>
-      <div class="card kpi kpi--destaque"><span class="kpi__rotulo">A receber ${icone("conta", "ic--sm")}</span><span class="kpi__valor">${moeda(emAberto)}</span><span class="variacao">somando todos os convênios</span></div>
-      <div class="card kpi"><span class="kpi__rotulo">Perto do limite ${icone("alvo", "ic--sm")}</span><span class="kpi__valor">${passaram}</span><span class="variacao">utilizaram 90% ou mais do limite</span></div>
+  secao.innerHTML = `
+    <div class="kpis conv-kpis">
+      <div class="card kpi" ${desativados ? `title="${desativados} ${desativados === 1 ? "convênio desativado" : "convênios desativados"}"` : ""}><span class="kpi__rotulo">Conveniados ${icone("pessoas", "ic--sm")}</span><span class="kpi__valor num">${ativos.length}</span></div>
+      <div class="card kpi kpi--destaque" title="Soma do que todos os conveniados devem"><span class="kpi__rotulo">Em aberto nos convênios ${icone("conta", "ic--sm")}</span><span class="kpi__valor num">${moeda(emAberto)}</span></div>
+      <button type="button" class="card kpi fech-kpi ${filtroConvenios === "limite" ? "fech-kpi--ativo" : ""}" data-filtro-conv="${filtroConvenios === "limite" ? "todos" : "limite"}" title="Usaram 90% ou mais do limite"><span class="kpi__rotulo">Perto do limite ${icone("seta", "ic--sm")}</span><span class="kpi__valor num">${conta.limite}</span></button>
+      <button type="button" class="card kpi fech-kpi ${filtroConvenios === "fechamento" ? "fech-kpi--ativo" : ""}" data-filtro-conv="${filtroConvenios === "fechamento" ? "todos" : "fechamento"}" title="Devem compras feitas até o último dia de fechamento${vencido ? ` (${moeda(vencido)})` : ""}"><span class="kpi__rotulo">Fechamento chegou ${icone("seta", "ic--sm")}</span><span class="kpi__valor num">${conta.fechamento}</span></button>
     </div>
 
-    <div class="card painel-card">
-      <div class="painel-card__topo" style="flex-wrap:wrap">
-        <h3>Clientes com convênio</h3>
-        <span class="linha" style="gap:8px;flex-wrap:wrap">
-          <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaConvenios" placeholder="Nome, empresa ou telefone" value="${escConv(buscaConvenios)}"></label>
-          ${pode("convenios.gerenciar") ? `<button class="btn btn--primario btn--sm" data-novo-convenio>${icone("mais", "ic--sm")} Novo convênio</button>` : ""}
-        </span>
+    <div class="card painel-card conv-card">
+      <div class="conv-barra">
+        <div class="filtros-forma conv-filtros" role="group" aria-label="Filtrar convênios">${FILTROS_CONV.map(([id, nome]) => `<button type="button" class="chip-forma ${filtroConvenios === id ? "ativo" : ""}" data-filtro-conv="${id}" aria-pressed="${filtroConvenios === id}">${nome}<span class="chip-forma__n">${conta[id]}</span></button>`).join("")}</div>
+        <label class="busca-painel conv-barra__busca">${icone("busca", "ic--sm")}<input id="buscaConvenios" placeholder="Buscar" title="Nome, empresa ou telefone" aria-label="Buscar por nome, empresa ou telefone" value="${escConv(buscaConvenios)}"></label>
+        ${pode("convenios.gerenciar") ? `<button class="btn btn--primario btn--sm" data-novo-convenio>${icone("mais", "ic--sm")} Novo convênio</button>` : ""}
       </div>
-      <div class="convenios">
-        ${mostrar.map((c) => {
-          const uso = c.limite > 0 ? Math.min(100, Math.round((c.devido / c.limite) * 100)) : null;
-          return `
-          <div class="convenio-card ${c.ativo ? "" : "convenio-card--off"}">
-            <div class="convenio-card__topo">
-              <span class="avatar" style="width:38px;height:38px;font-size:12px">${iniciais(c.nome)}</span>
-              <div class="pilha" style="gap:0;flex:1;min-width:0"><span class="forte">${escConv(c.nome)}</span><span class="pequeno suave">${c.empresa ? `${escConv(c.empresa)} · ` : ""}${Fomito.clientes.formatarTelefone(c.telefone)}</span></div>
-              ${c.ativo ? `<span class="tag tag--verde">Ativo</span>` : `<span class="tag tag--cinza">Desativado</span>`}
-            </div>
-            <div class="entre"><span class="pequeno suave">Em aberto</span><strong class="preco">${moeda(c.devido)}</strong></div>
-            ${uso !== null ? `<div class="barra-cat"><div class="entre pequeno"><span class="suave">Limite ${moeda(c.limite)}</span><span class="num">${uso}%</span></div><div class="barra-cat__trilho"><span style="width:${uso}%;${uso >= 90 ? "background:var(--vermelho-escuro)" : ""}"></span></div></div>` : `<span class="pequeno fraco">Sem limite definido</span>`}
-            <span class="pequeno fraco">Fechamento todo dia ${c.diaFechamento || 1} · ${c.compras} compra${c.compras === 1 ? "" : "s"}${c.ultimaCompra ? ` · última em ${dataCurta(c.ultimaCompra)}` : ""}</span>
-            <div class="linha" style="gap:8px;flex-wrap:wrap">
-              <button class="btn btn--contorno btn--sm" data-extrato="${c.telefone}">${icone("conta", "ic--sm")} Extrato</button>
-              ${c.devido > 0 ? `<button class="btn btn--primario btn--sm" data-receber-convenio="${c.telefone}">${icone("dinheiro", "ic--sm")} Receber pagamento</button>` : ""}
-              ${pode("convenios.gerenciar") ? `<button class="btn-icone btn-icone--sm" data-editar-convenio="${c.telefone}" aria-label="Editar convênio" title="Editar convênio">${icone("editar", "ic--sm")}</button>` : ""}
-            </div>
-          </div>`;
-        }).join("") || `<p class="suave" style="padding:12px 0">${lista.length ? "Nenhum convênio nesta busca." : "Nenhum cliente com convênio. Use “Novo convênio” ou ative o convênio na ficha do cliente."}</p>`}
+      <div class="tabela-rolagem">
+        <table class="tabela tabela--convenios">
+          <thead><tr><th>Cliente</th><th class="dir">Em aberto</th><th>Limite</th><th>Fechamento</th><th>Última compra</th><th>Situação</th><th class="dir" aria-label="Ações"></th></tr></thead>
+          <tbody>${mostrar.map(linhaConvenio).join("") || `<tr><td colspan="7" class="suave" style="text-align:center;padding:24px">${lista.length ? "Nenhum convênio neste filtro." : "Nenhum cliente com convênio. Use “Novo convênio” ou ative o convênio na ficha do cliente."}</td></tr>`}</tbody>
+        </table>
       </div>
     </div>`;
+  if (foco) {
+    const campo = $("#buscaConvenios", secao);
+    if (campo) { campo.focus(); try { campo.setSelectionRange(foco.ini, foco.fim); } catch { /* campo sem seleção */ } }
+  }
 }
 
 /* ---------- 2. LIGAR / EDITAR ---------- */
@@ -303,6 +342,8 @@ document.addEventListener("click", (e) => {
   if (e.target.closest("[data-ativar-convenio]")) return janelaConvenio(e.target.closest("[data-ativar-convenio]").dataset.ativarConvenio);
   if (!dentro) return;
   if (e.target.closest("[data-novo-convenio]")) return janelaConvenio(null);
+  const fc = e.target.closest("[data-filtro-conv]");
+  if (fc && sec?.contains(fc)) { filtroConvenios = fc.dataset.filtroConv; return desenharConvenios(); }
   const ed = e.target.closest("[data-editar-convenio]");
   if (ed) return janelaConvenio(ed.dataset.editarConvenio);
   const ex = e.target.closest("[data-extrato]");
@@ -313,8 +354,5 @@ document.addEventListener("click", (e) => {
 document.addEventListener("input", (e) => {
   if (e.target.id !== "buscaConvenios") return;
   buscaConvenios = e.target.value;
-  desenharConvenios();
-  const campo = $("#buscaConvenios");
-  campo.focus();
-  campo.setSelectionRange(campo.value.length, campo.value.length);
+  desenharConvenios(); // devolve o foco e o cursor ao campo
 });

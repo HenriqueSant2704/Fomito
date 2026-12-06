@@ -271,6 +271,7 @@ Sucos saem prontos do balcão (não vão para a cozinha): Bebidas inteira fica m
 - QR e palavra-chave da mesa: código novo a cada conta fechada, palavra-chave mais difícil e resumo da mesa só para quem entrou (seção 25).
 - Senha mínima de 8 caracteres para a equipe (seção 25).
 - Mensagem automática a clientes sumidos, junto com a política de privacidade (seção 25).
+- Religar o cartão Mensagem automática na aba Reativar (junto com a política de privacidade): em `public/painel/clientes.js`, `MOSTRAR_MENSAGEM_AUTOMATICA = true`, **e também a trava do servidor**, `REATIVACAO_AUTOMATICA = true` em `src/reativacao.js` (sem ela a rodada de hora em hora não envia nada). Antes de religar, conferir o `config.clientes.reativacao` (ativo, dias, intervalo e texto) com o dono.
 - Nota fiscal (NFC-e) no Fomito (seção 25).
 - Item servido pelo caixa e tirado depois devolver o estoque (junto com o estoque).
 - Coluna Concluídos de Pedidos recomeçar na virada do dia da loja (como o caixa), e não à meia-noite: hoje, se o dia é fechado depois da meia-noite, os pedidos da noite saem da tela (sugestão de 07/12; o dono vai testar como está).
