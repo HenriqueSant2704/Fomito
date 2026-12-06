@@ -2280,11 +2280,12 @@ async function acrescentarNaRetirada(num, { itens: itensRecebidos, chave } = {},
       baixa = await estoque.baixarPedido(c, cardapio, { num: p.num, itens: novos }, por);
       if (baixa) mud.estoque = p.estoque ? { ...p.estoque, baixado: [...(p.estoque.baixado || []), ...baixa.baixado] } : { ...baixa, soAcrescimos: true };
     }
-    /* Revisão (07/12): o total e o desconto em R$ de antes, para tirar o acréscimo voltar a um estado já autorizado */
+    /* Revisão (07/12): o total e o desconto em R$ de antes (com o em do desconto, que o identifica), para tirar o acréscimo
+       voltar a um estado já autorizado */
     const descontoAntes = p.ajustePedido?.tipo === 'desconto' && !p.ajustePedido.percentual ? Number(p.ajustePedido.valor) : null;
     const acrescimo = {
       id: crypto.randomBytes(6).toString('base64url'), em: Date.now(), por, quem: quemE(usuario), itens: novos,
-      antes: { total: Number(p.total), ...(descontoAntes != null ? { desconto: descontoAntes } : {}) },
+      antes: { total: Number(p.total), ...(descontoAntes != null ? { desconto: descontoAntes, descontoEm: p.ajustePedido.em ?? null } : {}) },
       ...(baixa ? { estoque: baixa.baixado } : {}), ...(trocoAntes != null ? { trocoAntes } : {}), ...(k ? { chave: k, hash } : {}),
     };
     mud.acrescimos = [...(p.acrescimos || []), acrescimo];
@@ -2328,10 +2329,15 @@ async function tirarAcrescimoRetirada(num, { acrescimo, motivo } = {}, por, usua
     const mud = { itens, ...ajusteNoTotalNovo(p, total, por, 'Item acrescentado tirado na Frente de caixa') };
     const aj = mud.ajustePedido || p.ajustePedido;
     const teto = tetoDaEdicao(usuario);
-    /* Revisão (07/12): tirar só volta a um estado já autorizado quando, depois de tirar, o desconto em R$ pesa no máximo o
-       que pesava antes do acréscimo (em %). Aí ninguém fica travado pelo próprio limite; fora disso, vale o limite de quem tira. */
-    const voltaAoAutorizado = aj?.tipo === 'desconto' && !aj.percentual && a.antes?.desconto != null && Number(a.antes.total) > 0
-      && Number(aj.valor) / total <= Number(a.antes.desconto) / Number(a.antes.total) + 1e-9;
+    /* Revisão e conferência (07/12): tirar volta a um estado já autorizado quando o desconto em R$ em vigor é O MESMO (o mesmo
+       "em") de antes de um acréscimo, e, depois de tirar, pesa no máximo o que pesava antes dele (em %). Vale o primeiro
+       acréscimo feito com esse desconto em vigor (ativo ou já tirado): assim a ordem de tirar não importa. Desconto trocado,
+       removido ou aumentado depois do acréscimo não conta (vale o limite de quem tira), nem acréscimo de antes desta regra. */
+    const referencia = aj?.tipo === 'desconto' && !aj.percentual && aj.em != null
+      ? lista.find((x) => x.antes?.desconto != null && x.antes.descontoEm != null && x.antes.descontoEm === aj.em && Number(x.antes.total) > 0)
+      : null;
+    const voltaAoAutorizado = !!referencia && Number(aj.valor) === Number(referencia.antes.desconto)
+      && Number(aj.valor) / total <= Number(referencia.antes.desconto) / Number(referencia.antes.total) + 1e-9;
     if (aj?.tipo === 'desconto' && !aj.percentual && teto != null && !voltaAoAutorizado && aj.valor > arred((total * teto) / 100) + 0.005) {
       falhar(409, teto === 0 && !podeAjustar(usuario)
         ? 'Remova ou altere o desconto antes de tirar o item: com o pedido menor, ele passaria a pesar mais, e seu acesso não permite dar desconto.'
@@ -2515,7 +2521,8 @@ async function receberJuntas({ contas, pagamentos: partes, chave } = {}, por, pe
       if (!fc || fc.tipo === 'dinheiro' || fc.tipo === 'convenio' || !(fc.taxaBp > 0 || fc.taxaFixa > 0)) continue;
       const posicoes = [];
       divisao.forEach((l, i) => l.forEach((fa, j) => { if (fa.parte === k) posicoes.push([i, j, fa.valor]); }));
-      const rep = taxas.repartir(posicoes.map((p) => p[2]), fc.taxaBp, fc.taxaFixa);
+      /* A fixa numa conta já fechada (mesa ou retirada pronta): a retirada não pronta pode ser cancelada depois */
+      const rep = taxas.repartir(posicoes.map((p) => p[2]), fc.taxaBp, fc.taxaFixa, posicoes.map((p) => ordem[p[0]].tipo === 'mesa' || ordem[p[0]].status === 'pronto'));
       posicoes.forEach(([i, j, valor], n) => taxaDe.set(`${i}:${j}`, { forma: x.forma, valor, ...rep[n] }));
     }
     const filaDa = (i) => divisao[i].map((_, j) => taxaDe.get(`${i}:${j}`)).filter(Boolean);

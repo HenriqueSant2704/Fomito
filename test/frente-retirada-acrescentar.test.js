@@ -250,6 +250,51 @@ test('frente de caixa: acrescentar item na retirada não paga', { skip: pular },
     await vaiFalhar(() => s.tirarAcrescimoRetirada(e.num, { acrescimo: re.acrescimos[0].id, motivo: 'Engano' }, 'Ana', TETO), 409, /limite de 10%/);
   });
 
+  await t.test('conferência: "volta ao autorizado" só com o MESMO desconto de antes; a ordem de tirar não importa', async () => {
+    const TETO = { ...ANA, perfilId: 1, permissoes: ['tela.frente', 'tela.pedidos', 'pedidos.cancelar', 'pedidos.desconto'], teto: 10 };
+    const desconto = (num, valor, usuario = DONO) => s.ajustarPedido(num, { tipo: 'desconto', modo: 'valor', valor, motivo: 'Cliente' }, usuario.nome, usuario.perfil, usuario);
+    const tirar = (num, id) => s.tirarAcrescimoRetirada(num, { acrescimo: id, motivo: 'Engano' }, 'Ana', TETO);
+    /* A2a: o administrador dá 30%, a atendente acrescenta, o administrador remove o desconto, a atendente dá 10% do total
+       novo e tira o acréscimo: o desconto em vigor não é o de antes, vale o limite dela (passaria de 10%) */
+    const a = await retirada('pronto');
+    await desconto(a.num, reais(Math.round(cent(a.total) * 0.3)));
+    await s.reservarRecebimento({ pedido: a.num }, ANA);
+    const ra = await acrescentar(a.num, [{ id: bebida.id, qtd: 3 }], { usuario: TETO });
+    assert.ok(ra.acrescimos[0].antes.descontoEm, 'guarda qual desconto estava em vigor');
+    await s.ajustarPedido(a.num, { remover: true }, 'Dono', 'admin', DONO);
+    await desconto(a.num, reais(Math.floor(cent(ra.total) * 0.1)), TETO);
+    await s.reservarRecebimento({ pedido: a.num }, ANA);
+    await vaiFalhar(() => tirar(a.num, ra.acrescimos[0].id), 409, /limite de 10%/);
+    /* A2b: dois acréscimos com o desconto do administrador em vigor; tirar o 1º e depois o 2º (e na ordem contrária) */
+    for (const ordem of [[0, 1], [1, 0]]) {
+      const b = await retirada('pronto');
+      await desconto(b.num, reais(Math.round(cent(b.total) * 0.3)));
+      await s.reservarRecebimento({ pedido: b.num }, ANA);
+      await acrescentar(b.num, [{ id: bebida.id, qtd: 1 }], { usuario: TETO });
+      const rb = await acrescentar(b.num, [{ id: bebida.id, qtd: 2 }], { usuario: TETO });
+      const ids = rb.acrescimos.map((x) => x.id);
+      await tirar(b.num, ids[ordem[0]]);
+      const tb = await tirar(b.num, ids[ordem[1]]);
+      assert.equal(tb.total, b.total, `tirou os dois (ordem ${ordem.join(', ')})`);
+    }
+    /* A2c: o administrador aumenta o desconto depois do acréscimo: tirar passa a pesar o limite de quem tira */
+    const c = await retirada('pronto');
+    await desconto(c.num, reais(Math.round(cent(c.total) * 0.05)));
+    await s.reservarRecebimento({ pedido: c.num }, ANA);
+    const rc = await acrescentar(c.num, [{ id: bebida.id, qtd: 3 }], { usuario: TETO });
+    await desconto(c.num, reais(Math.round(cent(rc.total) * 0.12)));
+    await s.reservarRecebimento({ pedido: c.num }, ANA);
+    await vaiFalhar(() => tirar(c.num, rc.acrescimos[0].id), 409, /limite de 10%/);
+    /* A2d: a própria atendente dá 10%, acrescenta, aumenta o desconto até 10% do total novo e tira: recusa */
+    const d = await retirada('pronto');
+    await desconto(d.num, reais(Math.floor(cent(d.total) * 0.1)), TETO);
+    await s.reservarRecebimento({ pedido: d.num }, ANA);
+    const rd = await acrescentar(d.num, [{ id: bebida.id, qtd: 5 }], { usuario: TETO });
+    await desconto(d.num, reais(Math.floor(cent(rd.total) * 0.1)), TETO);
+    await s.reservarRecebimento({ pedido: d.num }, ANA);
+    await vaiFalhar(() => tirar(d.num, rd.acrescimos[0].id), 409, /limite de 10%/);
+  });
+
   await t.test('tirar um item acrescentado: com "Cancelar pedidos e mesas", motivo e a reserva; o total volta', async () => {
     const p = await retirada('pronto');
     await s.ajustarPedido(p.num, { tipo: 'desconto', modo: 'percentual', valor: 10, motivo: 'Cliente fiel' }, 'Dono', 'admin', DONO);

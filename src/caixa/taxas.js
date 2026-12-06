@@ -36,17 +36,23 @@ function calcular(valor, bp, fixa) {
 /* ---------- Uma passada dividida entre várias contas (receber várias contas juntas, 07/12) ----------
    A maquininha cobra a taxa UMA vez pela passada: min(valor, round(valor × bp / 10000) + fixa) sobre o valor inteiro da forma.
    Quando a passada é dividida entre contas (cada conta é um pagamento do turno), a taxa é calculada uma vez e repartida:
-     • a fixa vai inteira na primeira fatia (se a primeira for pequena demais para ela, na maior);
+     • a fixa vai inteira numa fatia só: a primeira de uma conta já FECHADA (mesa ou retirada pronta, que não se cancela;
+       07/12, conferência), para o cancelamento de uma retirada ainda não pronta não devolver a fixa. Sem conta fechada
+       (ou sem a lista), a primeira. A fatia precisa caber a taxa; se nenhuma couber, a maior;
      • o percentual, proporcional ao valor de cada fatia, pelo maior resto (a soma bate exatamente com o cálculo único).
    Quem recebe as contas juntas roda cada conta dentro de comPartes(fila, fn): a fotografia do primeiro lançamento de cada
    fatia usa o valor repartido (e guarda parte.fixa: a fixa que ficou nela), em vez de calcular de novo com a fixa.
-   Cancelar ou estornar uma conta cancela a venda dela e a taxa da fatia dela, como sempre. Se for a conta que levou a fixa,
-   a fixa volta junto com ela (a maquininha cobrou a fixa uma vez pela passada; a diferença aparece na conferência). */
+   Cancelar ou estornar uma conta cancela a venda dela e a taxa da fatia dela, como sempre. A fixa fica numa conta fechada
+   sempre que o conjunto tem uma; só se todas puderem ser canceladas (o que não acontece: retirada não pronta entra com uma
+   forma só e junto de outra conta) a fixa voltaria com a conta cancelada (a diferença apareceria na conferência). */
 const { AsyncLocalStorage } = require('node:async_hooks');
 const contexto = new AsyncLocalStorage();
 
-/** Reparte a taxa de uma passada (centavos) entre as fatias (centavos): a soma é calcular(soma das fatias, bp, fixa) */
-function repartir(valores, bp, fixa) {
+/**
+ * Reparte a taxa de uma passada (centavos) entre as fatias (centavos): a soma é calcular(soma das fatias, bp, fixa).
+ * fechadas (opcional): por fatia, true quando a conta dela já fica fechada (a fixa vai na primeira dessas).
+ */
+function repartir(valores, bp, fixa, fechadas = null) {
   const v = valores.map((x) => Math.max(0, Math.round(Number(x) || 0)));
   const total = v.reduce((a, b) => a + b, 0);
   const p = calcular(total, bp, fixa);
@@ -58,7 +64,10 @@ function repartir(valores, bp, fixa) {
   let sobra = q - partes.reduce((a, b) => a + b, 0);
   const ordem = exatos.map((x, i) => [x - Math.floor(x), i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
   for (let k = 0; sobra > 0; k = (k + 1) % ordem.length, sobra--) partes[ordem[k][1]]++;
-  const daFixa = v[0] >= partes[0] + fixaUsada ? 0 : v.indexOf(Math.max(...v));
+  const indices = v.map((_, i) => i);
+  const ordemDaFixa = fechadas ? [...indices.filter((i) => fechadas[i]), ...indices.filter((i) => !fechadas[i])] : indices;
+  const cabe = ordemDaFixa.find((i) => v[i] >= partes[i] + fixaUsada);
+  const daFixa = cabe ?? v.indexOf(Math.max(...v));
   partes[daFixa] += fixaUsada;
   return partes.map((t, i) => ({ taxa: t, fixa: i === daFixa ? fixaUsada : 0 }));
 }

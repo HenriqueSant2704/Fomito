@@ -33,6 +33,8 @@ test('taxa de uma passada repartida: a soma é o cálculo único (fixa na primei
   const r2 = taxas.repartir([1010, 1010, 1010, 1010, 1010, 1010], 250, 0);
   assert.equal(soma(r2), taxas.calcular(6060, 250, 0));
   assert.equal(soma(r2), 152);
+  /* A fixa numa conta já fechada (a 1ª é uma retirada ainda não pronta) */
+  assert.deepEqual(taxas.repartir([3000, 7000], 199, 50, [false, true]).map((x) => [x.taxa, x.fixa]), [[60, 0], [189, 50]]);
   /* Primeira fatia pequena demais para a fixa: a fixa vai para a maior */
   const r3 = taxas.repartir([20, 9980], 199, 50);
   assert.equal(soma(r3), taxas.calcular(10000, 199, 50));
@@ -246,6 +248,25 @@ test('frente de caixa: receber várias contas juntas', { skip: pular }, async (t
       assert.deepEqual((await ativas()).map((x) => [x.pedido, x.valor]), [[pa, 90], [pb, 60]], 'R$ 1,50 = 1,00 de percentual (0,40 + 0,60) + 0,50 de fixa na primeira');
       await s.cancelarPedido(pb, 'Ana', 'Cliente desistiu', { usuario: ANA });
       assert.deepEqual((await ativas()).map((x) => [x.pedido, x.valor]), [[pa, 90]]);
+    } finally {
+      await db.query("UPDATE formas_pagamento SET taxa_bp = 0, taxa_fixa = 0 WHERE codigo = 'credito'");
+      formas.invalidar();
+    }
+  });
+
+  await t.test('conferência N3: a fixa da taxa vai numa conta já fechada, não na retirada ainda não pronta', async () => {
+    await db.query("UPDATE formas_pagamento SET taxa_bp = 199, taxa_fixa = 50 WHERE codigo = 'credito'");
+    formas.invalidar();
+    try {
+      const a = await retirada(30, 'preparo'); // a mais antiga, ainda não pronta
+      const b = await retirada(70);
+      const n = await marco();
+      await receber([ped(a, 30), ped(b, 70)], [{ forma: 'credito', valor: 100 }]);
+      const ativas = async () => (await db.query("SELECT pedido, valor::int AS valor, detalhes->'taxa'->'parte' AS parte FROM caixa_movimentos WHERE id > $1 AND origem = 'taxa' AND status = 'ativo' ORDER BY id", [n])).rows;
+      assert.deepEqual((await ativas()).map((x) => [x.pedido, x.valor, x.parte.fixa]), [[a, 60, 0], [b, 189, 50]]);
+      /* Cancelar a retirada não pronta devolve só o percentual dela; a fixa fica com a conta fechada */
+      await s.cancelarPedido(a, 'Ana', 'Cliente desistiu', { usuario: ANA });
+      assert.deepEqual((await ativas()).map((x) => [x.pedido, x.valor]), [[b, 189]]);
     } finally {
       await db.query("UPDATE formas_pagamento SET taxa_bp = 0, taxa_fixa = 0 WHERE codigo = 'credito'");
       formas.invalidar();

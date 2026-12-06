@@ -5337,10 +5337,10 @@ A revisão deu "não pronto" por um achado de dinheiro (D1). O resto foi comprov
 
 1. **D1 · taxa fixa multiplicada (bloqueava).** Uma passada de crédito de R$ 100,00 dividida em 3 contas lançava a fixa 3 vezes (1,99% + R$ 0,50 dava R$ 3,48; o certo é R$ 2,49).
    - Agora a taxa é calculada **uma vez por forma**, sobre o valor inteiro dela (`taxas.calcular`), e repartida pelas fatias (`src/caixa/taxas.js`, `repartir`):
-     - a fixa vai inteira na primeira fatia (se a primeira for menor que a taxa dela, na maior);
+     - a fixa vai inteira numa fatia só: a primeira de uma conta já fechada (mesa ou retirada pronta), que não se cancela; sem conta fechada, a primeira; se a fatia for menor que a taxa dela, a próxima que couber (ou a maior);
      - o percentual vai proporcional ao valor de cada fatia, pelo maior resto, e a soma bate exatamente com o cálculo único.
    - `receberJuntas` roda cada conta dentro de `taxas.comPartes`. A fotografia (`detalhes.taxa`) do primeiro lançamento de cada fatia usa o valor repartido e guarda `parte.fixa` (a fixa que ficou nela). A saída `:maq` usa esse valor. Uma correção do pagamento na mesma forma refaz o percentual da fatia e leva só a fixa que estava nela.
-   - **Cancelamento ou estorno de uma conta:** cancela a venda e a taxa da fatia dela, como sempre. Se for a conta da primeira fatia, a fixa volta junto com ela. A maquininha cobrou a fixa uma vez pela passada, então o caixa fica com essa fixa a mais até a conferência com o extrato. Fica documentado assim, por ser o mais simples.
+   - **Cancelamento ou estorno de uma conta:** cancela a venda e a taxa da fatia dela, como sempre. A única conta do conjunto que se cancela depois é a retirada ainda não pronta (paga antes), e a fixa nunca fica nela quando há uma conta fechada no conjunto (conferência, abaixo). Assim o cancelamento devolve só o percentual dela, e a fixa continua lançada uma vez.
 2. **D2 · mesa fechada e reaberta durante o conjunto.** A tela manda o `abertaEm` de cada mesa, e o servidor confere como em `fecharComanda` (Lote 3C): comanda fechada e outra aberta na mesma mesa, mesmo com o mesmo total, dá 409 "A Mesa 07 foi fechada e reaberta. Confira a conta.", sem gravar nada. O `abertaEm` entra no conteúdo da chave.
 3. **P1 · acrescentar e tirar na retirada pedem também "Pedidos"**, como receber a retirada (no serviço; a rota continua com "Frente de caixa"). Sem "Pedidos", a Frente não mostra o campo nem o **Tirar** na retirada.
 4. **A1 · troco de volta.** Tirar o acréscimo devolve o troco "para" que ele tinha tirado, se cobrir o valor a cobrar de novo.
@@ -5355,3 +5355,21 @@ Testes novos ou mudados:
 - `test/frente-retirada-acrescentar.test.js`: P1, A1, A2 (cenário G3 e o desconto aumentado depois). O caso "desconto de 50% do administrador, a atendente tira" passou a ser aceito (volta ao estado autorizado).
 - Cenários do revisor: B, C, D, E, F e G passam. O A falha só porque esperava a recusa de duas mesas numa forma só da mesa, que T2 passou a aceitar. O G3 do revisor usa uma pessoa sem "Pedidos" e agora recebe o 403 do P1.
 - Suíte: **830 testes, todos passando** (eram 825).
+
+### Ajustes da conferência (07/12)
+
+A conferência deu "pronto", com três ajustes pequenos:
+
+1. **"Volta ao autorizado" só com o mesmo desconto.** O acréscimo guarda também qual desconto em R$ estava em vigor (`antes.descontoEm`, o "em" do desconto). Tirar só passa pela regra do estado autorizado quando o desconto em vigor é o mesmo de antes do acréscimo. Antes, havia uma brecha:
+   - o administrador dava 30% e a atendente (limite de 10%) acrescentava;
+   - o administrador removia o desconto e a atendente dava 10% do total novo;
+   - ao tirar o acréscimo, o pedido ficava com 16,5%. Agora recusa.
+
+   Desconto removido, trocado ou aumentado depois do acréscimo segue o limite de quem tira.
+2. **A ordem de tirar não importa.** A referência é o primeiro acréscimo feito com o desconto em vigor (ativo ou já tirado). Com dois acréscimos, tirar o 1º e depois o 2º (ou o contrário) volta ao total de antes, sem abrir a brecha do item 1.
+3. **A fixa da taxa numa conta fechada.** `taxas.repartir` recebe quais fatias são de contas já fechadas (mesa ou retirada pronta) e põe a fixa na primeira delas, e não numa retirada ainda não pronta, que pode ser cancelada. Ex.: retirada em preparo de R$ 30,00 (a mais antiga) e retirada pronta de R$ 70,00 no crédito (1,99% + R$ 0,50): R$ 0,60 na primeira e R$ 1,89 (com a fixa) na segunda. Cancelar a primeira devolve só os R$ 0,60.
+
+Testes:
+- `test/frente-retirada-acrescentar.test.js`: os cenários A2a, A2b (nas duas ordens), A2c e A2d do revisor;
+- `test/frente-receber-juntas.test.js`: a fixa numa conta fechada (`repartir` e no caixa, com o cancelamento).
+- Suíte: **832 testes, todos passando** (eram 830).
