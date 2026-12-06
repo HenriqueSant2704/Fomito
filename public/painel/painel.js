@@ -1204,7 +1204,7 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
 /* Janela com a prévia do cupom de 80mm. Ao aceitar, já manda imprimir. */
 function mostrarCupom(p, aoAceitar) {
   janelaCupom({
-    titulo: aoAceitar ? "Pedido iniciado" : "Cupom do pedido",
+    titulo: aoAceitar ? (p.semCozinha ? "Pedido aceito" : "Pedido iniciado") : "Cupom do pedido",
     texto: alertas.textoCupom(comTotal(p)),
     imprimir: () => alertas.imprimirCupom(comTotal(p)),
     aoAceitar,
@@ -2175,7 +2175,7 @@ function listaAvisos() {
   const avisos = [];
   lerPedidos().filter((p) => p.status === "novo").forEach((p) => avisos.push({ tipo: "pedido", icone: p.modo === "entrega" ? "entrega" : "sacola", titulo: `Pedido #${p.num} aguardando início`, texto: `${nomeDoCliente(p)} · ${minutosDesde(p.criadoEm)}`, secao: "pedidos" }));
   rodadasDaColuna("novo").forEach(({ c, r }) => avisos.push({ tipo: "pedido", icone: "mesa", titulo: `Mesa ${String(c.mesa).padStart(2, "0")}: novo pedido`, texto: `${r.nome || c.nome || "Cliente"} · ${minutosDesde(r.hora)}`, secao: "pedidos" }));
-  Fomito.comandas.abertas().filter((c) => c.pediuConta).forEach((c) => avisos.push({ tipo: "conta", icone: "conta", titulo: `Mesa ${String(c.mesa).padStart(2, "0")} solicitou a conta`, texto: c.contaPedidaEm ? minutosDesde(c.contaPedidaEm) : "", secao: "comandas" }));
+  Fomito.comandas.abertas().filter((c) => c.pediuConta).forEach((c) => avisos.push({ tipo: "conta", icone: "conta", titulo: contaEnviadaPor(c) ? `Mesa ${String(c.mesa).padStart(2, "0")} enviada ao caixa por ${contaEnviadaPor(c)}` : `Mesa ${String(c.mesa).padStart(2, "0")} solicitou a conta`, texto: c.contaPedidaEm ? minutosDesde(c.contaPedidaEm) : "", secao: "comandas" }));
   const repor = precisaRepor().sort((a, b) => (a.situacao === "acabou" ? -1 : 0) - (b.situacao === "acabou" ? -1 : 0));
   const um = (i) => ({ tipo: i.situacao === "acabou" ? "acabou" : "estoque", icone: "estoque", titulo: i.situacao === "acabou" ? `${i.nome} esgotado` : `${i.nome} está no mínimo`, texto: `Saldo: ${qtdTexto(i.atual, i.unidade)}${i.minimo ? ` · mínimo ${qtdTexto(i.minimo, i.unidade)}` : ""}. Reposição necessária.`, secao: "estoque", repor: true });
   if (repor.length <= 3) repor.forEach((i) => avisos.push(um(i)));

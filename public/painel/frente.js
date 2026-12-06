@@ -1087,13 +1087,16 @@ async function frReceberConta() {
 /* Mesa pediu a conta: aviso na tela e o som do painel (se o som estiver ligado), em qualquer página do painel */
 let frMesasConta = null;
 function frAvisarContaPedida() {
-  const agora = new Set(Fomito.comandas.abertas().filter((c) => c.pediuConta).map((c) => c.mesa));
+  const comConta = Fomito.comandas.abertas().filter((c) => c.pediuConta);
+  const agora = new Set(comConta.map((c) => c.mesa));
   if (frMesasConta) {
-    const novas = [...agora].filter((m) => !frMesasConta.has(m));
+    /* Quem mandou a conta pelo painel (ou pelo garçom embutido) não recebe o próprio aviso (revisão do lote 10) */
+    const novas = comConta.filter((c) => !frMesasConta.has(c.mesa) && !(c.contaPedidaPor?.tipo !== "cliente" && c.contaPedidaPor?.quem && c.contaPedidaPor.quem === usuarioLogado.nome));
     if (novas.length) {
       const tocou = alertas.tocarAlerta();
       const som = Fomito.config.ler().som.ativo;
-      toast(`${novas.map((m) => Fomito.comandas.mesaTexto(m)).join(", ")} ${novas.length > 1 ? "pediram" : "pediu"} a conta${som && !tocou ? " (clique na tela para liberar o som)" : ""}`, "conta");
+      const texto = (c) => (contaEnviadaPor(c) ? `${Fomito.comandas.mesaTexto(c.mesa)} enviada ao caixa por ${contaEnviadaPor(c)}` : `${Fomito.comandas.mesaTexto(c.mesa)} pediu a conta`);
+      toast(`${novas.map(texto).join(" · ")}${som && !tocou ? " (clique na tela para liberar o som)" : ""}`, "conta");
     }
   }
   frMesasConta = agora;

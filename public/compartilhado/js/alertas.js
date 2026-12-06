@@ -232,7 +232,7 @@ window.Fomito = window.Fomito || {};
     const totalRodada = r.itens.reduce((s, it) => s + (it.preco ?? Fomito.produto(it.id).preco) * it.qtd, 0);
     const meio = [
       centro("*** COMANDA DA MESA ***"),
-      colunas(mesa, `${indice + 1}o PEDIDO`),
+      colunas(mesa, `${Fomito.comandas?.numeroPedido ? Fomito.comandas.numeroPedido(comanda, indice) : indice + 1}o PEDIDO`),
       data,
       ...(comanda.nome ? [`${m.rotulos.cliente}: ${comanda.nome}`] : []),
       ...(comanda.telefone && Fomito.mascaraTelefone ? [`Celular: ${Fomito.mascaraTelefone(comanda.telefone)}`] : []),
@@ -285,8 +285,12 @@ window.Fomito = window.Fomito || {};
       linha,
       itens,
       linha,
-      colunas("Subtotal", "R$ " + valor(subtotal)),
-      ...(Math.abs(dif) >= 0.005 ? [colunas(dif < 0 ? "Desconto" : "Acrescimo", (dif < 0 ? "- " : "+ ") + valor(Math.abs(dif)))] : []),
+      /* Subtotal só com desconto ou acréscimo (sem ajuste é igual ao total); se o dono chamou o TOTAL de "Subtotal", a linha
+         de cima vira "Consumo" (revisão do lote 10: nada de duas linhas com o mesmo nome) */
+      ...(Math.abs(dif) >= 0.005 ? [
+        colunas(/^\s*subtotal\s*$/i.test(m.rotulos.total) ? "Consumo" : "Subtotal", "R$ " + valor(subtotal)),
+        colunas(dif < 0 ? "Desconto" : "Acrescimo", (dif < 0 ? "- " : "+ ") + valor(Math.abs(dif))),
+      ] : []),
       colunas(m.rotulos.total, "R$ " + valor(pago)),
       linha,
       `${m.rotulos.pagamento}:`,

@@ -21,8 +21,10 @@ function abrirPedido(num, pedido) {
   const frenteCaixa = p.origem === "frente"; // venda direta da Frente de caixa (Etapa 3): já nasce concluída
   const etapas = frenteCaixa ? [["loja", `Venda na Frente de caixa${p.vendidoPor ? ` por ${escPed(p.vendidoPor)}` : ""}`, p.criadoEm, passo >= 4]] : [
     ["recebido", "Pedido recebido", p.criadoEm, true],
-    ["chama", "Aceito e em preparo", null, passo >= 1],
-    ["sino", entrega ? "Pronto · motoboys avisados" : "Pronto para retirada", p.prontoEm, passo >= 2],
+    /* Lote 10: pedido só com itens sem cozinha, aceito já pronto: "Aceito · pronto", sem "em preparo" */
+    ...(p.semCozinha
+      ? [["sino", entrega ? "Aceito · pronto · motoboys avisados" : "Aceito · pronto para retirada", p.prontoEm, passo >= 2]]
+      : [["chama", "Aceito e em preparo", null, passo >= 1], ["sino", entrega ? "Pronto · motoboys avisados" : "Pronto para retirada", p.prontoEm, passo >= 2]]),
     ...(entrega ? [["entrega", `Saiu para entrega${p.motoboy ? ` com ${p.motoboy}` : ""}`, p.saiuEm, passo >= 3]] : []),
     ["concluido", entrega ? "Entregue e pago" : "Retirado pelo cliente", p.entregueEm, passo >= 4],
   ];

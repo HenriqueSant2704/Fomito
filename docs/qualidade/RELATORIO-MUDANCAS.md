@@ -1320,7 +1320,7 @@ A revisão aprovou a parte principal e apontou os pontos abaixo, todos corrigido
 
 ---
 
-## Etapa 3 · Frente de caixa · servidor (lotes 1 a 5) ✅ (local, branch `etapa3`; 282/282 em 05/12; tela nos lotes 6 e 7, 298/298 em 06/12; revisão independente do servidor corrigida no lote 8, 317/317 em 06/12; revisão final corrigida no lote 9, 322/322 em 06/12; lote 10 (bebidas sem cozinha, Mandar para o caixa e comprovante da mesa), 329/329 em 06/12)
+## Etapa 3 · Frente de caixa · servidor (lotes 1 a 5) ✅ (local, branch `etapa3`; 282/282 em 05/12; tela nos lotes 6 e 7, 298/298 em 06/12; revisão independente do servidor corrigida no lote 8, 317/317 em 06/12; revisão final corrigida no lote 9, 322/322 em 06/12; lote 10 (bebidas sem cozinha, Mandar para o caixa e comprovante da mesa), 329/329 em 06/12; revisão dos lotes 9 e 10 corrigida no lote 11, 335/335 em 06/12)
 
 Base: plano técnico `docs/qualidade/ETAPA3-PLANO-TECNICO.md` e decisões do dono das seções 9 a 13 de `PLANO-CAIXA-E-CONFIGURACOES.md`. Branch `etapa3`, criada da `qualidade` em `340c860`. Um commit por lote. Esta rodada fez **só o servidor** (e as telas pequenas que o dono precisa para testar: cardápio, Movimentações e garçom). A tela da Frente de caixa (Nova venda, janela de receber, Contas para receber) fica para os lotes 6 e 7.
 
@@ -1664,6 +1664,58 @@ A revisão final da Etapa 3 rodou a suíte (317/317) e um teste próprio (`rev3b
    - **Desfazer** no garçom tira a mesa do topo.
 7. **Comprovante da mesa:** receba uma mesa com desconto (administrador) em dinheiro com troco + Pix, com "Imprimir comprovante" marcado. O comprovante sai com a mesa, os itens somados, o subtotal, o desconto, o total, as duas formas, o recebido e o troco.
 8. **Estoque ligado** (Teste, baixa automática): o refrigerante da mesa baixa ao lançar; o lanche, no Iniciar.
+
+### Lote 11 · Correções da revisão dos lotes 9 e 10 ✅ (06/12; 335/335)
+
+A revisão independente dos lotes 9 e 10 não achou defeito de dinheiro nem de estoque. Os pontos de função e de texto foram corrigidos aqui. O "Aceitar e marcar pronto" em entrega e retirada só com bebidas (item 6) ficou como está, à espera da confirmação do dono.
+
+**Função**
+1. **Tempo médio de preparo** (`src/estado.js:173`, `:178`, `:184`): a rodada e o pedido `semCozinha` não entram no cálculo. Eles ficam prontos na hora e puxariam a média para zero.
+2. **Pedir a conta de novo** (`src/servicos.js:1513-1516`): se a mesa já pediu, ficam a hora e quem pediu primeiro, e a mesa não perde o lugar na fila. Só o Desfazer limpa quem pediu.
+3. **Quem mandou não recebe o próprio aviso pelo painel** (`frente.js:1094`). O bloco "Mandar para o caixa" não aparece no garçom embutido no painel (`garcom.js:505`): no painel, a pessoa já está no caixa.
+4. **Bebidas pelo QR** (`painel/comandas.js:467-473`): a parte sem cozinha pedida pelo QR toca o som do painel e mostra "Mesa 05 pediu bebidas: pronto para servir".
+5. **Aviso repetido ao garçom** (`garcom.js:498-501`, `:837`): as rodadas prontas já avisadas são guardadas pela chave mesa | hora | origem | parte, e não pela posição, que muda quando uma rodada é cancelada. Ao abrir a tela, o que já estava pronto não avisa.
+11. **"Já foi pago"** (`servicos.js:672`): a permissão do desconto (`conferirAjuste`) vem antes do total mostrado, e o atendente recebe o 403 certo.
+
+**Texto**
+7. **Garçom lançando só bebidas** (`garcom.js:406`, `:476`): o botão vira "Enviar pedido" e a mensagem "Pedido da mesa X registrado: pronto para servir". Com algum item de cozinha, continua "Enviar para a cozinha".
+8. **Conta mandada pelo garçom:**
+   - a notificação e o toast do garçom dizem "Mesa 07 enviada ao caixa por Leo" (`garcom.js:846`);
+   - no painel, o aviso da Frente de caixa (`frente.js:1098`) e o sininho (`painel.js:2178`) dizem o mesmo;
+   - o cartão "Aguardando pagamento" mostra "Enviada ao caixa por Leo às HH:MM" (`contaEnviadaPor`, `painel/comandas.js:54`).
+9. **Sem cozinha:**
+   - a linha do tempo mostra "Aceito · pronto…", sem "em preparo", no detalhe do pedido (`pedido.js:25`) e no da rodada da mesa (`painel/comandas.js:178`);
+   - o título do cupom no aceite passa a ser "Pedido aceito" (`painel.js:1207`).
+10. **Numeração das rodadas.** Escolhi tratar a parte sem cozinha como **complemento do mesmo pedido**.
+    - Se a rodada foi dividida (mesma hora e mesma origem, logo depois da parte da cozinha), as duas partes têm o mesmo número: "1º pedido" e "1º pedido · itens prontos". O seguinte é o "2º". Um pedido só de bebidas conta como um pedido próprio.
+    - Assim a cozinha vê 1º, 2º, 3º sem pular número, e o garçom vê o mesmo número das duas partes.
+    - Numerar só as rodadas da cozinha deixaria as bebidas sem número para o garçom, ou com números diferentes em cada tela.
+    - `Fomito.comandas.ehComplemento`, `numeroPedido` e `rotuloPedido` (`compartilhado/js/comandas.js:153-160`) são usados em:
+      - o cartão do quadro, o toast, o detalhe da rodada e o detalhe da comanda fechada (`painel/comandas.js:29`, `:147`, `:189`, `:393`);
+      - a notinha da cozinha (`alertas.js:235`);
+      - o garçom: Prontos para servir, Tirar da conta, a lista da comanda, Cancelar e a notificação de pronto;
+      - a pergunta de cancelar.
+12. **Comprovante da conta** (`alertas.js:289-291`): a linha "Subtotal" só aparece com desconto ou acréscimo; sem ajuste, ela repetiria o total. Se o dono renomeou o rótulo TOTAL para "Subtotal", a linha de cima vira "Consumo".
+
+**Testes**
+- `test/etapa3-lote11.test.js` (novo).
+  - Com banco: tempo médio sem as partes sem cozinha; pedir a conta de novo; 403 do atendente no "Já foi pago".
+  - Sem banco: a numeração e o comprovante com o rótulo renomeado.
+- Os testes temporários do revisor (`rev3c`) passam: 8 de 8.
+- O caso do revisor que regravava a hora no segundo envio era só um registro (`console.log`); agora a hora e quem pediu ficam.
+- `node --check` sem erro. Suíte completa: **335 de 335** (eram 329; +6 linhas no resumo).
+
+**Roteiro (acréscimos)**
+1. Visão geral com só bebidas vendidas na mesa e na retirada: o tempo médio de preparo não muda (fica sem valor se não houve cozinha).
+2. O cliente pede a conta pelo QR e depois o garçom toca em Mandar para o caixa: em Contas para receber, a mesa continua com "Pediu a conta há X min". No garçom, aparece "Conta pedida pelo cliente".
+3. A atendente abre a mesa pelo painel (garçom embutido): não aparece "Mandar para o caixa".
+4. O cliente pede só bebidas pelo QR: o painel toca o som e mostra "Mesa 05 pediu bebidas: pronto para servir".
+5. Uma mesa com 3 pedidos: cancele o 1º. O garçom não recebe de novo o aviso de pronto dos outros.
+6. O garçom lança só bebidas: o botão diz "Enviar pedido" e a mensagem "…registrado: pronto para servir".
+7. O garçom manda a conta para o caixa: os outros garçons e o painel veem "Mesa 07 enviada ao caixa por Leo". No quadro, o cartão Aguardando pagamento diz "Enviada ao caixa por Leo às HH:MM".
+8. Uma retirada só de bebidas aceita: a linha do tempo diz "Aceito · pronto para retirada", e o cupom do aceite tem o título "Pedido aceito".
+9. Uma mesa com lanche + refrigerante e depois outro lanche: a cozinha vê "1º pedido" e "2º pedido". O garçom vê "1º pedido · itens prontos" no refrigerante.
+10. Em Configurações › Impressora, renomeie TOTAL para "Subtotal" e receba uma mesa com desconto: o comprovante mostra "Consumo", "Desconto" e "Subtotal" (o valor pago), sem duas linhas iguais.
 
 ## Menu do usuário ✅ (local, branch `qualidade`; revisão independente feita e corrigida; 253/253 em 05/12; aguardando a conferência no navegador)
 

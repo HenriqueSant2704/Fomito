@@ -666,10 +666,11 @@ async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente 
   let pagamentoAntes = null;
   let ajusteAntes = null;
   if (antes) {
-    /* Revisão final: o total que a janela "Já foi pago" mostrava (esperado). Com desconto, obrigatório (400 sem ele);
-       no Pix e no cartão também; no dinheiro o valor entregue já protege. Mudou: 409 "A conta mudou". */
-    conferirTotal(antes.esperado, total, { ajuste: antes.ajuste, exigir: antes.forma !== 'dinheiro' });
+    /* Primeiro a permissão do desconto (o atendente recebe o 403 certo), depois o total que a janela "Já foi pago" mostrava
+       (esperado; revisão final). Com desconto, obrigatório (400 sem ele); no Pix e no cartão também; no dinheiro o valor
+       entregue já protege. Mudou: 409 "A conta mudou". */
     ajusteAntes = conferirAjuste(total, antes.ajuste, por, perfil); // outro valor: só o administrador (lote 2)
+    conferirTotal(antes.esperado, total, { ajuste: antes.ajuste, exigir: antes.forma !== 'dinheiro' });
     pagamentoAntes = conferirPagamento({ forma: antes.forma, valor: ajusteAntes ? ajusteAntes.cobrado : total, recebido: antes.recebido, caixa: antes.caixa });
     Object.assign(dados, camposPago(pagamentoAntes, ajusteAntes, por));
   }
@@ -1507,9 +1508,12 @@ async function pedirConta(mesa, sim = true, quem = null) {
   return db.tx(async (c) => {
     const linha = await comandaAberta(c, Number(mesa));
     if (!linha) falhar(404, 'Essa comanda já foi fechada.');
+    /* Pedir de novo uma conta já pedida (o cliente e depois o garçom, ou o mesmo toque repetido): fica o primeiro pedido,
+       com a hora e quem pediu (a mesa não perde o lugar na fila de Contas para receber) */
+    const jaPedida = !!linha.dados.pediuConta;
     linha.dados.pediuConta = !!sim;
-    if (sim) Object.assign(linha.dados, { contaPedidaEm: Date.now(), contaPedidaPor: { tipo: quem?.tipo || 'cliente', ...(quem?.quem ? { quem: texto(quem.quem, 60) } : {}) } });
-    else delete linha.dados.contaPedidaPor;
+    if (sim && !jaPedida) Object.assign(linha.dados, { contaPedidaEm: Date.now(), contaPedidaPor: { tipo: quem?.tipo || 'cliente', ...(quem?.quem ? { quem: texto(quem.quem, 60) } : {}) } });
+    if (!sim) delete linha.dados.contaPedidaPor; // desfazer
     const { rows } = await c.query('UPDATE comandas SET dados = $2 WHERE id = $1 RETURNING *', [linha.id, linha.dados]);
     return comandaDaLinha(rows[0]);
   });

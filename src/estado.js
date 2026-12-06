@@ -165,22 +165,23 @@ async function relatorio(cardapio) {
 
   /* Faturamento = o que já foi vendido e pago (pedido concluído, mesa fechada), igual ao caixa.
      Antes entravam também pedidos ainda na cozinha ou na rua e mesas abertas, e a Visão geral
-     não batia com o Caixa. O tempo de preparo continua contando todos. */
+     não batia com o Caixa. O tempo de preparo continua contando todos, menos o que não passa pela cozinha
+     (Lote 10: rodada e pedido semCozinha já nascem ou ficam prontos na hora e puxariam a média para zero). */
   const vendas = []; // { dia, valor, canal, itens: [{id, qtd, valor}] }
   for (const p of pedidos) {
     if (p.status !== 'concluido') {
-      if (p.dados.prontoEm) vendas.push({ dia: dia(p.criado_em), valor: 0, canal: null, concluido: false, preparo: (p.dados.prontoEm - p.dados.criadoEm) / 60000, itens: [], soPreparo: true });
+      if (p.dados.prontoEm && !p.dados.semCozinha) vendas.push({ dia: dia(p.criado_em), valor: 0, canal: null, concluido: false, preparo: (p.dados.prontoEm - p.dados.criadoEm) / 60000, itens: [], soPreparo: true });
       continue;
     }
     /* Com desconto ou valor a mais no recebimento (item 20), vale o que foi cobrado, igual ao caixa */
     vendas.push({ dia: dia(p.dados.entregueEm || p.criado_em), hora: new Date(p.dados.entregueEm || p.criado_em).getHours(), valor: p.dados.ajusteValor?.cobrado ?? Number(p.total), canal: p.modo === 'entrega' ? 'entrega' : p.dados.origem === 'frente' ? 'frente' : 'retirada', concluido: true,
-      preparo: p.dados.prontoEm ? (p.dados.prontoEm - p.dados.criadoEm) / 60000 : null,
+      preparo: p.dados.prontoEm && !p.dados.semCozinha ? (p.dados.prontoEm - p.dados.criadoEm) / 60000 : null,
       itens: p.dados.itens.map(([id, qtd, , , preco]) => ({ id, qtd, valor: (preco || 0) * qtd })) });
   }
   for (const c of comandas) {
     if (!c.aberta) vendas.push({ dia: dia(c.fechada_em), hora: new Date(c.fechada_em).getHours(), valor: c.dados.ajusteValor?.cobrado ?? Number(c.total), canal: 'local', concluido: true,
       preparo: null, itens: c.dados.rodadas.flatMap((r) => r.itens.map((i) => ({ id: i.id, qtd: i.qtd, valor: i.preco * i.qtd }))) });
-    c.dados.rodadas.forEach((r) => { if (r.prontoEm) vendas.push({ dia: dia(r.hora), valor: 0, canal: null, concluido: false, preparo: (r.prontoEm - r.hora) / 60000, itens: [], soPreparo: true }); });
+    c.dados.rodadas.forEach((r) => { if (r.prontoEm && !r.semCozinha) vendas.push({ dia: dia(r.hora), valor: 0, canal: null, concluido: false, preparo: (r.prontoEm - r.hora) / 60000, itens: [], soPreparo: true }); });
   }
 
   const doDia = (d) => vendas.filter((v) => v.dia === d && !v.soPreparo);
