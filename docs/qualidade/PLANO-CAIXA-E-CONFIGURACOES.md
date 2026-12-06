@@ -315,3 +315,11 @@ Roteiro: `ROTEIRO-CAIXA-ZERADO.md`. Respostas do dono:
 | Perfil pronto "Caixa" | Frente de caixa, Pedidos, Comandas e Caixas **+ abrir e fechar caixa, registrar entrada/saída/repasse, ver Movimentações e cancelar pedido**; sem ver saldos (fecha às cegas); sem desconto |
 | Movimentações para quem não vê saldos | **Sem totais**: só os lançamentos do dia, sem rodapé de totais e sem o resumo em R$ do turno |
 | Fechamento às cegas | **Pode recontar até 3 vezes**; todas as tentativas ficam registradas |
+
+## 24. Respostas do dono (07/12/2026, serviço e prazo)
+
+| Tema | Decisão |
+|---|---|
+| Serviço da mesa como venda | **Conta como venda** (Total de vendas, Visão geral e ticket médio incluem o serviço) |
+| Acréscimo numa conta com serviço | **O acréscimo é da loja**: o serviço fica no valor cheio; o desconto continua reduzindo o serviço proporcionalmente (seção 14) |
+| 31/12 no prazo em dias úteis | **Não conta** como dia útil (tratado como feriado bancário) |
