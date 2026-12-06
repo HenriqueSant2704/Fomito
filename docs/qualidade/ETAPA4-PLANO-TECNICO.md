@@ -1,0 +1,138 @@
+# Etapa 4 · Permissões configuráveis · plano técnico
+
+Base: decisões do dono em PLANO-CAIXA-E-CONFIGURACOES.md, seções 6 a 13. A seção 13 define perfis livres, ajuste por pessoa e as ações que têm permissão própria. Ponto de partida: `qualidade` em `340c860`, com o menu do usuário ainda sem commit e a Etapa 3 em andamento na branch `etapa3`.
+
+**Regra da publicação: ninguém pode perder nem ganhar acesso.**
+
+## Como funciona hoje (mapeamento de 05/12/2026)
+
+- **Tabela `usuarios`** (`schema.sql` 6-19): o perfil é `admin`, `atendente`, `garcom` ou `motoboy`.
+- **Token** (`auth.js` 24): leva só `{id, v}`, que é a marca da sessão.
+- **`lerSessao`** (`auth.js` 43-72): consulta o banco a cada requisição e preenche `req.usuario = {id, nome, usuario, perfil}`.
+- **`exigir(...perfis)`** (`auth.js` 75), com os atalhos `admin`, `balcao`, `garcom` e `motoboy` (`rotas.js` 26-29; `caixa/rotas.js` 12-13).
+- **Pontos que conferem o administrador no servidor:**
+  - Equipe;
+  - `/config` e `/cardapio`;
+  - WhatsApp;
+  - clientes sumidos;
+  - desconto no pedido;
+  - ocultar avaliação;
+  - convênio (editar e estornar);
+  - estoque (excluir, modo, fornecedor, cancelar compra);
+  - cadastro de caixas e categorias;
+  - remover comprovante;
+  - quem ajusta a diferença;
+  - revisar fechamento;
+  - trava do mês;
+  - relatórios e exportação;
+  - conferir saldos.
+
+  Os demais ficam em `balcao`.
+- **Conferências nos serviços:**
+  - `regras.conferirAjuste` (`regras.js` 120-132), chamada em `criarPedido` (pago antes), `pagarPedido`, `avancarPedido`, `concluirEntrega` e `fecharComanda`;
+  - `ajustarPedido` (742), `corrigirMovimento` (346) e `receberConvenio` (1889);
+  - `mov.podeVer` / `caixasVisiveis` (caixas com `atendente=true`);
+  - `financeiro.gerenciar` implícito em `movimentos.js` (176, 204), `revisao.js`, `travas.js` e `anexos.js`;
+  - `ajustes.podeAjustar` (`config.caixa.atendenteAjusta`).
+- **Front:**
+  - `SECOES_ATENDENTE` e `podeVer` (`painel.js` 25-26);
+  - 32 pontos de `ehAdmin` (caixa, financeiro, fechamentos, clientes, convênios, estoque, avaliações);
+  - `Fomito.ajusteValor.permitido()`;
+  - garçom (`podeTirar`) e `turno.js`.
+
+## Desenho
+
+- **Tipo de acesso:** continua em `usuarios.perfil`, sem mudar os valores.
+  - `atendente` passa a significar "pessoa do painel, com perfil".
+  - O Administrador é fixo e pode tudo.
+  - Garçom e motoboy ficam fora do modelo, nos apps deles: sem desconto, com a regra fixa.
+- **Esquema** (não destrutivo):
+  - tabela `perfis (id, nome único, permissoes text[], teto_ajuste numeric(5,2), sistema text unique)`;
+  - em `usuarios`, as colunas `perfil_id`, `permissoes_mais`, `permissoes_menos` e `teto_ajuste`;
+  - permissões efetivas = `(perfil ∪ mais) − menos`; o teto é o da pessoa ou, se ela não tiver, o do perfil.
+- **Catálogo** em `public/compartilhado/js/permissoes.js`, usado pelo servidor e pelo navegador. A coluna "Atendente migrado" mostra exatamente o que o atendente pode hoje:
+
+| Chave | Nome visível | Atendente migrado |
+|---|---|---|
+| `tela.visao_geral` | Visão geral (faturamento) | não |
+| `tela.pedidos` | Pedidos | sim |
+| `tela.comandas` | Comandas | sim |
+| `tela.frente` | Frente de caixa | sim |
+| `tela.caixas` | Caixas | sim |
+| `tela.movimentacoes` | Movimentações | sim |
+| `tela.fechamentos` | Histórico de fechamentos | sim |
+| `tela.relatorios` | Relatórios | não |
+| `tela.cardapio` | Cardápio | não |
+| `tela.estoque` | Estoque | sim |
+| `tela.clientes` | Clientes | sim |
+| `tela.avaliacoes` | Avaliações | sim |
+| `tela.convenios` | Convênios | sim |
+| `tela.equipe` | Ver a equipe | sim |
+| `tela.configuracoes` | Configurações | não |
+| `pedidos.desconto` | Dar desconto ou acréscimo (até o teto em %) | não |
+| `pedidos.cancelar` | Cancelar pedidos e mesas (inclui pedido pago, com devolução) | sim |
+| `pagamentos.corrigir` | Corrigir ou estornar pagamento | sim |
+| `caixa.abrir_fechar` | Abrir e fechar caixa | sim |
+| `caixa.movimentar` | Registrar entrada, saída e repasse | sim |
+| `caixa.ajustar_diferenca` | Ajustar a diferença do fechamento | igual ao `atendenteAjusta` de hoje |
+| `caixa.saldos` | Ver saldos dos caixas | sim |
+| `caixa.todos` | Usar todos os caixas | não |
+| `exportar` | Exportar (CSV e PDF) | sim |
+| `financeiro.gerenciar` | Revisar fechamento, travar mês, alterar dias anteriores, remover comprovante | não |
+| `convenios.gerenciar` | Criar e editar convênios, retirar pedido do convênio | não |
+| `estoque.gerenciar` | Excluir item e fornecedor, cancelar compra, modo do estoque | não |
+| `clientes.reativacao` | Mensagem a clientes sumidos | não |
+| `avaliacoes.ocultar` | Ocultar comentário de avaliação | não |
+
+  Gerir a Equipe e os Perfis não é uma chave: só o Administrador faz.
+- **Migração** (`src/permissoes.js` `preparar()`, chamada em `server.js` e `setup-db.js`; roda uma vez, com o marco `permissoes_v1` e `LOCK`):
+  - cria o perfil "Atendente" (`sistema='atendente'`) com o padrão e com `caixa.ajustar_diferenca` se `atendenteAjusta` estiver ligado;
+  - liga a esse perfil os atendentes sem perfil. Esse passo se repete em toda inicialização.
+- **Servidor:**
+  - `pode(usuario, chave)` central: admin = sim; tipo que não é atendente = não; com a lista, consulta a lista; sem a lista, usa o padrão do atendente (compatível com os testes atuais).
+  - Sem cache: `lerSessao` faz um JOIN com `perfis` a cada requisição, então uma mudança de permissão vale na próxima requisição sem derrubar a sessão.
+  - Guardas marcadas (`exigirPode`, `painel`, `admin`, `publica`) e a tabela "rota → chave" do plano completo.
+  - Serviços repetem a conferência (`mov.podeVer` com `caixa.todos`; `financeiro.gerenciar`; `caixa.ajustar_diferenca`).
+  - Sem `caixa.saldos`, os saldos não saem no estado nem nas listas.
+- **Teto** (`regras.js`):
+  - `podeAjustar(quem)`: motoboy e garçom nunca; admin sempre; os demais pela chave.
+  - `conferirTeto(quem, total, cobrado)`: 403 com a mensagem "O desconto passa do seu limite de 10% (até R$ 4,50 neste pedido)."
+  - Vale em `venderNaFrente`, `pagarPedido`, `avancarPedido`, `concluirEntrega`, `criarPedido` (pago antes), `fecharComanda`, `ajustarPedido`, `corrigirMovimento` (sobre a parte) e `receberConvenio`.
+  - O limite de R$ 200 no acréscimo continua para todos.
+- **Telas:**
+  - `Fomito.pode` e `Fomito.teto`; `podeVer` dinâmico por `TELA_DA_SECAO`.
+  - O menu é refeito quando as permissões mudam, com o aviso "Seu acesso foi alterado pelo administrador.".
+  - Os 32 `ehAdmin` passam a usar a chave certa; `ajusteValor` mostra o limite.
+  - Equipe ganha duas abas:
+    - **Pessoas:** tipo de acesso e o bloco "Ajustes só desta pessoa", com Como no perfil · Liberar · Bloquear e o teto próprio;
+    - **Perfis:** criar, editar, duplicar e excluir (só perfil sem ninguém).
+  - Configurações › Caixa: o bloco de permissão passa a levar para Equipe › Perfis.
+
+## Lotes (um commit cada)
+
+0. Juntar a produção, o menu do usuário e a Etapa 3 (pelo menos a venda direta no servidor).
+1. Catálogo, `pode()`, esquema e migração, sem mudar o comportamento. Testes de migração e de equivalência com o atendente de hoje.
+2. Proteção das rotas e dos serviços, `lerSessao` com permissões e estado filtrado.
+   - Teste do **mapa de rotas**: toda rota precisa ter guarda declarada e bater com a tabela fixa.
+   - Matriz de equivalência.
+   - Mudança de permissão valendo sem novo login.
+   - Sem saldos.
+3. Teto de desconto em todos os caminhos.
+4. API da Equipe e dos Perfis, com testes de escalada de privilégio.
+5. Front: `Fomito.pode`, `podeVer` dinâmico e troca dos `ehAdmin`. Teste estático contra `ehAdmin` novo.
+6. Tela Equipe (Pessoas e Perfis).
+7. Registro, revisão independente de segurança e roteiro, incluindo um ensaio numa cópia do Neon.
+
+## Riscos
+
+- **Perda de acesso na publicação.** Coberta pela migração antes de aceitar requisições, pelo comportamento antigo quando `perfil_id` está vazio, pelos testes de equivalência e pelo ensaio.
+- **Escalada de privilégio.** Equipe e Perfis ficam só com o admin; as chaves são conferidas contra o catálogo; o teste do mapa de rotas pega guarda esquecida.
+- **Conflitos.** O menu do usuário mexe no mesmo `SELECT` de `auth.js`, e a Etapa 3 traz rotas novas.
+- **"Ver saldos" pela metade.** As janelas de abrir e fechar mostram o esperado (ver decisões do dono).
+
+## Decisões do dono
+
+Respondidas em 05/12 (PLANO, seção 14): às cegas já nesta etapa; gerir Equipe e Perfis só o Administrador.
+
+1. Quem não tem "Ver saldos" abre e fecha o caixa às cegas? A recomendação é sim, nesta etapa.
+2. Gerir a Equipe e os Perfis pode ser dado a outro perfil? A recomendação é não: só o Administrador.

@@ -207,3 +207,14 @@ Cada etapa é um lote próprio: testes automáticos, revisão independente quand
 | Ações com permissão própria (Etapa 4) | Além das telas e do desconto/acréscimo com teto em %: **cancelar pedido**; **corrigir ou estornar pagamento**; **abrir e fechar caixa, ajustar diferença e repasses**; **ver saldos, relatórios e exportar** |
 | Taxa da maquininha (Etapa 5) | **Configurável pelo comerciante**: escolher entre lançar a saída "Taxa da maquininha" a cada venda (caixa líquido, bate com o extrato) ou só mostrar no relatório (caixa bruto) |
 | Comprovante na Frente de caixa | **Perguntar a cada venda** ("Imprimir comprovante?", com Sim marcado); reimprimir depois pelo pedido |
+
+## 14. Respostas do dono (05/12/2026, sétima rodada)
+
+| Tema | Decisão |
+|---|---|
+| Quem não tem "Ver saldos" (Etapa 4) | Abre e fecha o caixa **às cegas** já na Etapa 4: conta e confirma sem ver o esperado; a diferença aparece depois de confirmar |
+| Gerir Equipe e Perfis (Etapa 4) | **Só o Administrador** (não é uma permissão delegável) |
+| Serviço da mesa por garçom (Etapa 5) | **Proporcional ao que cada garçom lançou**; o pedido pelo QR vai para quem fechou a conta (se foi o caixa, divide entre os garçons da mesa); atendente e administrador não recebem |
+| Desconto numa conta com serviço (Etapa 5) | O desconto é **rateado entre consumo e serviço na mesma proporção** (o serviço do garçom diminui junto) |
+
+Planos técnicos: `ETAPA4-PLANO-TECNICO.md` e `ETAPA5-PLANO-TECNICO.md` (este substitui o `FASE-B1-PLANO-TECNICO.md`).
