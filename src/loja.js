@@ -185,17 +185,21 @@ async function extrairImagens(valor) {
   return valor;
 }
 
-async function gravar(campos) {
+async function gravar(campos, c = db) {
   const novo = { ...atual, ...campos };
-  const { rows } = await db.query(
+  const { rows } = await c.query(
     'UPDATE loja SET config = $1, cardapio = $2, versao = versao + 1, atualizado_em = now() WHERE id = 1 RETURNING versao',
     [novo.config, novo.cardapio]);
   atual = { ...novo, versao: rows[0].versao };
   return atual;
 }
 
-/* ---------- Configurações ---------- */
-async function salvarConfig(recebida) {
+/* ---------- Configurações ----------
+   opcoes.c: transação de quem chama (grava junto com o resto dela).
+   opcoes.atendenteAjusta: só ajustes.definirQuem muda essa opção (junto com o perfil "Atendente", Etapa 4).
+   Sem ela, fica a que já estava: a tela de Configurações (PUT /config) manda a config inteira, às vezes de antes
+   de alguém mexer no interruptor, e não pode desfazer o interruptor nem deixar o perfil diferente dele. */
+async function salvarConfig(recebida, { c = db, atendenteAjusta } = {}) {
   if (!recebida || typeof recebida !== 'object') falhar(400, 'Configurações inválidas.');
   const config = mesclar(CONFIG_PADRAO, await extrairImagens(recebida));
   const m = config.marca;
@@ -217,14 +221,14 @@ async function salvarConfig(recebida) {
   /* Estoque (ajuste 84): false = saída manual (retirada do dia); true = baixa automática pela ficha técnica */
   config.estoque = { automatico: config.estoque?.automatico === true };
   /* Ajuste da diferença no fechamento: o administrador sempre faz; o atendente só se a loja ligar */
-  config.caixa = { ...(config.caixa || {}), atendenteAjusta: config.caixa?.atendenteAjusta === true };
+  config.caixa = { ...(config.caixa || {}), atendenteAjusta: typeof atendenteAjusta === 'boolean' ? atendenteAjusta : atual.config.caixa?.atendenteAjusta === true };
   /* Contato do suporte (menu do usuário → Ajuda e suporte). Em branco volta ao padrão de src/padrao/config.json */
   config.suporte = {
     nome: texto(config.suporte?.nome, 60) || CONFIG_PADRAO.suporte.nome,
     whatsapp: texto(config.suporte?.whatsapp, 30) || CONFIG_PADRAO.suporte.whatsapp,
   };
   const cardapio = { ...atual.cardapio, lanchonete: { ...atual.cardapio.lanchonete, nome: m.nome, slogan: m.slogan } };
-  return gravar({ config, cardapio });
+  return gravar({ config, cardapio }, c);
 }
 
 /** Pedido de exemplo da prévia da notinha (Configurações > Impressora e som).

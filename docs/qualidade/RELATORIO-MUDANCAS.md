@@ -1612,6 +1612,56 @@ Branch `etapa4` (worktree a partir de `qualidade` em `6ce51d4`). Plano: `ETAPA4-
 **Verificação:** a suíte completa passou com **273 de 273** (260 + 13 novos).
 
 **Para o lote 2 (proteção das rotas, `lerSessao` e estado)**
-- Enquanto o lote 2 não entra, `config.caixa.atendenteAjusta` continua valendo em `ajustes.podeAjustar`, e o interruptor de Configurações › Caixa ainda muda só a configuração, sem mexer no perfil. A migração copia a opção **uma vez**, na primeira inicialização com este lote. Quando as guardas passarem a usar `pode()`, o interruptor precisa levar a Equipe › Perfis (como está no plano), senão ligar ou desligar deixa de ter efeito.
-- As rotas de Equipe (`POST`/`PUT /usuarios`) ainda não preenchem `perfil_id`. Um atendente novo, ou alguém que passou a ser atendente, fica sem perfil até a próxima inicialização. Nesse intervalo, `pode()` sem lista e `daPessoa()` dão o padrão de hoje, sem perda nem ganho de acesso. O lote 4 deve ligar o perfil na criação e na troca de tipo.
+- ~~O interruptor de Configurações › Caixa muda só a configuração~~ e ~~a Equipe não preenche `perfil_id`~~: os dois pontos foram corrigidos no lote 1b (ver "Revisão independente" abaixo). Quando as guardas passarem a usar `pode()`, o interruptor ainda precisa levar a Equipe › Perfis, como está no plano.
 - Se o perfil do sistema for excluído, a ligação da inicialização não faz nada, e os atendentes sem perfil ficam no padrão. O lote 4 decide se o perfil do sistema pode ser excluído.
+
+### Revisão independente (lote 1b)
+
+A revisão do commit `3a27eb6` **aprovou** a equivalência, a idempotência e o `pode()`. Ela também testou entradas estranhas: chave `null`, vazia, em maiúsculas ou `__proto__` geram erro, e um usuário mal formado é negado. Os pontos a corrigir foram estes:
+
+1. **[Segurança latente] O interruptor e o perfil podiam ficar diferentes.** O perfil "Atendente" copiava `atendenteAjusta` só na migração, e o interruptor continuava mudando só a configuração.
+   - `ajustes.definirQuem` (`src/caixa/ajustes.js:136-150`) agora faz, numa só transação, duas coisas: `permissoes.acertarAjusteDoAtendente` (`src/permissoes.js:108-114`) põe ou tira `caixa.ajustar_diferenca` do perfil `sistema='atendente'`, e `loja.salvarConfig` grava a configuração. Se a transação falhar, a config da memória é relida do banco.
+   - `loja.salvarConfig` (`src/loja.js:197-231`) aceita a transação de quem chama, pela opção `c` (`gravar`, `:188`).
+   - Também foi fechado um segundo caminho para a divergência. A tela de Configurações manda a config inteira no `PUT /config`, às vezes com um valor de antes do interruptor. Agora **só o `definirQuem` muda `atendenteAjusta`** (`:224`); nos demais casos fica o valor que já estava.
+2. **[Função] Ações do atendente de hoje sem chave no catálogo.** Elas usam a chave da tela onde ficam, em `ROTA_CHAVE` (`src/permissoes.js:116-128`), o começo do mapa "rota → chave" do lote 2. A tabela e as observações estão no `ETAPA4-PLANO-TECNICO.md` (`:89-98`).
+
+   | Rota | Chave |
+   |---|---|
+   | pausar a loja (`/loja/aberta`) | `tela.pedidos` |
+   | mesas e QR | `tela.comandas` |
+   | anexar comprovante e ver comprovante | `tela.movimentacoes` |
+   | `/clientes/novo` | `tela.clientes` |
+
+   O "ver comprovante" (`GET /financeiro/anexos/:id`) entrou junto com o anexar. Três pontos pedem atenção:
+   - **mesas:** mudar a quantidade de mesas talvez mereça uma chave própria; isso é decisão do dono;
+   - **cadastrar cliente:** na Frente de caixa, o lote 2 deve aceitar `tela.clientes` **ou** `tela.frente`;
+   - **pausar a loja:** o interruptor do topo deve sumir para quem não tem `tela.pedidos` (lote 5).
+3. **[Segurança] A Equipe liga o perfil na hora.** `POST /usuarios` (`src/rotas.js:145-155`, agora numa transação) e `PUT /usuarios` (`:185`) chamam `permissoes.acertarTipo` (`src/permissoes.js:94-101`):
+   - atendente novo, ou que passou a ser atendente, entra no perfil do sistema;
+   - quem continua atendente fica no perfil dele;
+   - quem deixa de ser atendente fica com `perfil_id`, `permissoes_mais`, `permissoes_menos` e `teto_ajuste` zerados.
+   - Sem o perfil do sistema, a pessoa entra sem perfil (com o padrão de hoje) e é ligada na próxima inicialização.
+4. **Fallback de `pode()`.** Sem a lista, só quem **não tem perfil** (`perfilId` nulo ou ausente) usa o padrão de hoje. Quem tem perfil e chega sem a lista é **negado** (`src/permissoes.js:34-42`).
+   - Hoje nada manda `perfilId`, então o comportamento não muda.
+   - Para o lote 2 ficaram prontos `daLinha()` (`:75-81`) e as colunas `CAMPOS_PESSOA` com a junção `JUNTAR_PERFIL` (`:65-67`). `daLinha()` sempre devolve `perfilId` e a lista; `daPessoa()` passou a usá-la.
+   - O plano foi atualizado (`ETAPA4-PLANO-TECNICO.md:109-114`).
+5. **Subida.** Em `src/server.js:83-93`, a nova `prepararPermissoes()` envolve `preparar()` num try/catch, como a Etapa 5. Uma falha avisa no terminal, o servidor sobe como antes e tenta de novo no próximo início. O `setup-db.js`, que roda à mão, continua parando no erro.
+
+**Testes** (`test/permissoes-lote1b.test.js`, novo, 9 testes):
+- `ROTA_CHAVE`: cada chave está no padrão do atendente, e cada rota existe hoje com a guarda `balcao`;
+- `pode()` com perfil e sem lista nega todas as chaves; sem perfil, dá o padrão. `daLinha()` sempre traz a lista;
+- `server.js` chama a preparação só dentro do try/catch;
+- **interruptor:** em cada passo (migrado, ligado, ligado de novo, desligado, religado), confere a config na memória e no banco, o perfil e `pode` com a lista igual a `pode` sem a lista nas 29 chaves. Também confere que o resultado é igual a `ajustes.podeAjustar`, que o `PUT /config` com a config velha não desfaz o interruptor e que o atendente não consegue mudá-lo (403). Se o interruptor mudar antes da migração, ela copia o valor do banco;
+- **`POST /usuarios`:** atendente entra com o perfil do sistema; garçom, motoboy e admin entram sem perfil; usuário repetido continua 409;
+- **`PUT /usuarios`:**
+  - garçom que passa a atendente ganha o perfil na hora;
+  - quem continua atendente fica no perfil próprio, com os ajustes;
+  - quem vira motoboy, garçom ou admin fica com tudo zerado;
+  - quem volta a ser atendente entra no perfil do sistema, sem nada de antes;
+  - o perfil que ficou sem ninguém pode ser excluído;
+- **sem o perfil do sistema:** o atendente é criado com o padrão e ligado na próxima inicialização.
+
+**Verificação:**
+- testes do lote e vizinhos: `permissoes-lote1`, `permissoes-lote1b`, `caixa-ajuste-diferenca`, `conta`, `fase-c-p6`, `seguranca` e o teste temporário do revisor passaram;
+- no teste do revisor, o caso do interruptor agora dá "hoje true, sem lista true, perfil migrado true";
+- suíte completa: **282 de 282** (273 + 9 novos).

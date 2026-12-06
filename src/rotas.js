@@ -7,6 +7,7 @@ const loja = require('./loja');
 const whatsapp = require('./whatsapp');
 const avaliacoes = require('./avaliacoes');
 const estoque = require('./estoque');
+const permissoes = require('./permissoes');
 const s = require('./servicos');
 const { estado } = require('./estado');
 const { turnoNovo, renomear: renomearVendasDoTurno } = require('./caixa/pagamentos');
@@ -141,8 +142,12 @@ r.post('/usuarios', admin, ok(async (req) => {
   if (!/^[a-z0-9._-]{3,30}$/.test(usuario)) falhar(400, 'O usuário precisa ter de 3 a 30 letras ou números, sem espaços nem acentos.');
   if (senha.length < 4) falhar(400, 'A senha precisa ter pelo menos 4 caracteres.');
   if (!['atendente', 'garcom', 'motoboy', 'admin'].includes(perfil)) falhar(400, 'Tipo de funcionário inválido.');
+  const hash = await bcrypt.hash(senha, 10);
   try {
-    await db.query('INSERT INTO usuarios (nome, usuario, senha_hash, perfil) VALUES ($1, $2, $3, $4)', [n, usuario, await bcrypt.hash(senha, 10), perfil]);
+    await db.tx(async (c) => {
+      const { rows: [novo] } = await c.query('INSERT INTO usuarios (nome, usuario, senha_hash, perfil) VALUES ($1, $2, $3, $4) RETURNING id', [n, usuario, hash, perfil]);
+      await permissoes.acertarTipo(c, novo.id, perfil); // Etapa 4: atendente já entra no perfil "Atendente"
+    });
   } catch (err) {
     if (err.code === '23505') falhar(409, 'Já existe alguém com esse usuário.');
     throw err;
@@ -175,6 +180,9 @@ r.put('/usuarios/:usuario', admin, ok(async (req, res) => {
       if (err.code === '23505') falhar(409, 'Já existe alguém com esse usuário.');
       throw err;
     }
+    /* Etapa 4: passou a ser atendente → perfil "Atendente" na hora (quem já era fica no perfil dele);
+       deixou de ser atendente → perfil, liberadas, bloqueadas e teto voltam a vazio */
+    await permissoes.acertarTipo(c, u.id, perfil);
     /* Garçom com bolsa mudou de nome: a bolsa e as mesas dele no caixa aberto acompanham o nome novo.
        Turno marcado (fase C): não há JSON para trocar; a bolsa dele no caixa novo é renomeada logo abaixo. */
     if (u.perfil === 'garcom' && u.nome !== n) {

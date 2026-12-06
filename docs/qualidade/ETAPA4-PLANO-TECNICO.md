@@ -85,11 +85,33 @@ Base: decisões do dono em PLANO-CAIXA-E-CONFIGURACOES.md, seções 6 a 13. A se
 | `avaliacoes.ocultar` | Ocultar comentário de avaliação | não |
 
   Gerir a Equipe e os Perfis não é uma chave: só o Administrador faz.
+
+  **Ações do atendente de hoje sem chave própria** (revisão do lote 1). Usam a chave da tela onde ficam, e o atendente migrado continua com todas. Estão em `ROTA_CHAVE` (`src/permissoes.js`), o começo do mapa "rota → chave" do lote 2:
+
+  | Rota | Chave | Observação |
+  |---|---|---|
+  | `POST /loja/aberta` (pausar ou retomar pedidos) | `tela.pedidos` | O interruptor fica no topo do painel, visível em qualquer página. No lote 5, ele some para quem não tem `tela.pedidos`. |
+  | `POST /loja/mesas` (quantidade de mesas) | `tela.comandas` | Mudar a quantidade de mesas mexe no salão e parece mais Configuração. Ficou em Comandas para manter o acesso de hoje. Se o dono quiser separar, vira uma chave nova (decisão dele, não do lote 2). |
+  | `GET /mesas/:numero/qr.svg` e `GET /mesas/imprimir` | `tela.comandas` | |
+  | `POST /financeiro/movimentos/:id/anexos` (anexar comprovante) | `tela.movimentacoes` | O serviço continua conferindo o caixa (`mov.podeMexer`). |
+  | `GET /financeiro/anexos/:id` (ver comprovante) | `tela.movimentacoes` | Entrou junto com o anexar. O serviço confere se a pessoa vê o caixa. |
+  | `POST /clientes/novo` | `tela.clientes` | Quando a Frente de caixa (Etapa 3) perguntar "Cadastrar este cliente?", o lote 2 deve aceitar `tela.clientes` **ou** `tela.frente` (`podeAlguma`). Senão, quem só tem a Frente não consegue cadastrar. |
 - **Migração** (`src/permissoes.js` `preparar()`, chamada em `server.js` e `setup-db.js`; roda uma vez, com o marco `permissoes_v1` e `LOCK`):
   - cria o perfil "Atendente" (`sistema='atendente'`) com o padrão e com `caixa.ajustar_diferenca` se `atendenteAjusta` estiver ligado;
-  - liga a esse perfil os atendentes sem perfil. Esse passo se repete em toda inicialização.
+  - liga a esse perfil os atendentes sem perfil. Esse passo se repete em toda inicialização;
+  - em `server.js`, uma falha avisa no log e não derruba a subida. Nada depende ainda dos perfis, e sem perfil o atendente fica com o acesso de hoje.
+- **Enquanto existir o interruptor "o atendente também faz ajuste"** (Configurações › Caixa): `ajustes.definirQuem` põe ou tira `caixa.ajustar_diferenca` do perfil do sistema na mesma transação da configuração. O `PUT /config` não muda mais essa opção (fica a que estava).
+- **Equipe:** `POST /usuarios` e `PUT /usuarios` chamam `permissoes.acertarTipo` na mesma transação:
+  - atendente novo, ou que passou a ser atendente, entra no perfil do sistema na hora;
+  - quem já era atendente fica no perfil dele;
+  - quem deixa de ser atendente fica sem perfil, sem liberadas, sem bloqueadas e sem teto.
 - **Servidor:**
-  - `pode(usuario, chave)` central: admin = sim; tipo que não é atendente = não; com a lista, consulta a lista; sem a lista, usa o padrão do atendente (compatível com os testes atuais).
+  - `pode(usuario, chave)` central:
+    - admin = sim;
+    - tipo que não é atendente = não;
+    - com a lista, consulta a lista;
+    - sem a lista: **só quem não tem perfil (`perfilId` nulo) usa o padrão do atendente**. Quem tem perfil e chega sem a lista é negado (erro de quem montou o usuário; o erro fecha, não abre).
+    - No lote 2, o `lerSessao` monta `req.usuario` com `daLinha()` (colunas `CAMPOS_PESSOA` e junção `JUNTAR_PERFIL`), que sempre traz `perfilId` e a lista.
   - Sem cache: `lerSessao` faz um JOIN com `perfis` a cada requisição, então uma mudança de permissão vale na próxima requisição sem derrubar a sessão.
   - Guardas marcadas (`exigirPode`, `painel`, `admin`, `publica`) e a tabela "rota → chave" do plano completo.
   - Serviços repetem a conferência (`mov.podeVer` com `caixa.todos`; `financeiro.gerenciar`; `caixa.ajustar_diferenca`).
