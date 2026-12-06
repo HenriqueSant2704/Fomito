@@ -6,11 +6,11 @@
      • tirar ingrediente (toque risca: "sem cebola");
      • tamanho, quando o produto tem (ex.: suco 300 ml / 1 litro: obrigatório, cada um com o seu preço);
      • escolha incluída no preço, quando o produto tem (ex.: o espeto da jantinha: obrigatória);
-     • adicionais da categoria, com o preço;
+     • adicionais da categoria, com o preço e a QUANTIDADE de cada (− / +: 2 ovos, 3 hambúrgueres);
      • observação (escrever "sem cebola" também risca, igual ao cliente).
 
    O pedido sendo lançado vira uma lista de LINHAS, como a sacola do cliente:
-     { id, qtd, extras: [ids dos adicionais], sem: [ingredientes tirados], obs, escolha?: id do incluso, tam?: id do tamanho }
+     { id, qtd, extras: [ids dos adicionais, 1 vez por unidade: ["ovo","ovo"] = 2 ovos], sem: [ingredientes tirados], obs, escolha?: id do incluso, tam?: id do tamanho }
    O mesmo lanche pode aparecer em duas linhas (ex.: 1 normal e 1 sem cebola).
    Preço e "SEM ..." da cozinha quem confirma é o servidor (regras.js).
    ========================================================================== */
@@ -31,7 +31,7 @@ window.Fomito = window.Fomito || {};
   /** Preço de UMA unidade: produto + adicionais escolhidos */
   const unitario = (l) => {
     const p = Fomito.produto(l.id);
-    return Fomito.precoBase(p, l.tam) + Fomito.todosAdicionaisDo(p).filter((a) => (l.extras || []).includes(a.id)).reduce((s, a) => s + a.preco, 0);
+    return Fomito.precoBase(p, l.tam) + Fomito.somaAdicionais(p, l.extras); // cada adicional vezes a quantidade dele
   };
   const preco = (l) => unitario(l) * l.qtd;
 
@@ -129,8 +129,7 @@ window.Fomito = window.Fomito || {};
           <div class="pilha" style="gap:2px">
             <span class="rotulo">Adicionais</span>
             <div class="personalizar__adicionais">
-              ${[...opcoes, ...extrasAntigos].map((a) => `
-                <label class="adicional-p"><input type="checkbox" value="${esc(a.id)}" ${escolha.extras.includes(a.id) ? "checked" : ""}><span>${esc(a.nome)}</span><span class="suave num">+ ${Fomito.moeda(a.preco)}</span></label>`).join("")}
+              ${[...opcoes, ...extrasAntigos].map((a) => Fomito.adicionalQtdHtml(a, Fomito.qtdAdicionais(escolha.extras)[a.id] || 0, "adicional-p")).join("")}
             </div>
           </div>` : ""}
       </div>`;
@@ -151,6 +150,12 @@ window.Fomito = window.Fomito || {};
       /* "Entendemos: sem cebola" logo abaixo da observação, como no cardápio do cliente */
       camada.querySelector(".campo").insertAdjacentHTML("beforeend", `<p class="pequeno personalizar__entendi" data-p-entendi hidden></p>`);
       camada.addEventListener("click", (e) => {
+        /* Quantidade de cada adicional (ex.: 2 ovos) */
+        if (e.target.closest(".personalizar__adicionais")) {
+          const nova = Fomito.cliqueAdicionalQtd(e, escolha.extras);
+          if (nova) { escolha.extras = nova; pintar(camada); }
+          return;
+        }
         const q = e.target.closest("[data-p-qtd]");
         if (q) { escolha.qtd = Math.max(1, Math.min(99, escolha.qtd + Number(q.dataset.pQtd))); return pintar(camada); }
         const ing = e.target.closest("[data-p-ing]");
@@ -172,15 +177,14 @@ window.Fomito = window.Fomito || {};
           camada.querySelector(".form-erro").hidden = true;
           return;
         }
-        if (!e.target.closest(".personalizar__adicionais")) return;
-        escolha.extras = [...camada.querySelectorAll(".personalizar__adicionais input:checked")].map((c) => c.value);
-        pintar(camada);
       });
       pintar(camada);
     }).then((r) => (r ? { id: p.id, qtd: escolha.qtd, extras: escolha.extras, sem: [...new Set([...escolha.sem, ...escolha.semObs])], obs: r.obs, ...(escolha.escolha ? { escolha: escolha.escolha } : {}), ...(escolha.tam ? { tam: escolha.tam } : {}) } : null));
 
     function pintar(camada) {
       camada.querySelector("[data-p-qtd-valor]").textContent = escolha.qtd;
+      const blocoAdicionais = camada.querySelector(".personalizar__adicionais");
+      if (blocoAdicionais) Fomito.pintarAdicionaisQtd(blocoAdicionais, escolha.extras);
       camada.querySelectorAll("[data-p-ing]").forEach((b) => {
         const tirou = escolha.sem.includes(b.dataset.pIng) || escolha.semObs.includes(b.dataset.pIng);
         b.classList.toggle("removido", tirou);

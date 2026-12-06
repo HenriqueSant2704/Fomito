@@ -309,7 +309,7 @@ Fomito.linkMapa = (loja) => {
 Fomito.ajustesDoItem = (item) => {
   const [id, , extras = [], obsBruta = "", , , semGuardado] = Array.isArray(item)
     ? item : [item.id, item.qtd, item.extras, item.obs, null, null, item.sem];
-  const adicionais = Fomito.todosAdicionaisDo(Fomito.produto(id)).filter((a) => (extras || []).includes(a.id));
+  const adicionais = Fomito.adicionaisEscolhidos(Fomito.produto(id), extras); // com a quantidade de cada ("2x Ovo")
   let partes = String(obsBruta || "").split(" · ");
   let sem = [];
   const primeira = partes[0].split(", ");
@@ -342,8 +342,52 @@ Fomito.ajustesItemHtml = (item, { completo = false } = {}) => {
     ? `<span class="ajuste__etiqueta">${titulo}</span>` : `<b>${titulo}:</b>`}${linhas.map((l) => `<div class="ajuste__linha">${l}</div>`).join("")}</div>`;
   return `<div class="ajustes${completo ? " ajustes--completo" : ""}">${[
     incluso ? bloco("Incluso", [`<span class="ajuste__sinal">✓</span> ${esc(incluso)}`], "incluso") : "",
-    adicionais.length ? bloco("Adicionais", adicionais.map((a) => `<span class="ajuste__sinal">+</span> ${esc(a.nome)}${completo && a.preco ? ` <span class="ajuste__preco">${Fomito.moeda(a.preco)}</span>` : ""}`), "mais") : "",
+    adicionais.length ? bloco("Adicionais", adicionais.map((a) => `<span class="ajuste__sinal">+</span> ${a.qtd > 1 ? `<b class="ajuste__qtd">${a.qtd}x</b> ` : ""}${esc(a.nome)}${completo && a.preco ? ` <span class="ajuste__preco">${Fomito.moeda(a.preco * a.qtd)}</span>` : ""}`), "mais") : "",
     sem.length ? bloco("Remover", sem.map((x) => `<span class="ajuste__sinal">−</span> ${esc(maiuscula(x))}`), "menos") : "",
     obs ? bloco("Observação", [esc(obs)]) : "",
   ].join("")}</div>`;
+};
+
+/* ---------- Adicional com quantidade (02/12): "Ovo  + R$ 2,00  [− 2 +]" ----------
+   Usado no cardápio do cliente e no Personalizar do painel/garçom. Com 0 aparece só o "+";
+   tocar no nome também coloca 1. Quem chama cuida do clique em [data-adicional-passo]. */
+Fomito.adicionalQtdHtml = (a, qtd = 0, classe = "adicional") => {
+  const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  const max = qtd >= Fomito.MAX_POR_ADICIONAL;
+  return `
+    <div class="${classe} adicional-qtd${qtd ? " adicional-qtd--tem" : ""}" data-adicional="${esc(a.id)}">
+      <span class="adicional-qtd__texto">
+        <span class="adicional-qtd__nome">${esc(a.nome)}</span>
+        <span class="suave num adicional-qtd__preco" data-preco="${a.preco}">${Fomito.precoAdicionalTexto(a.preco, qtd)}</span>
+      </span>
+      <div class="qtd qtd--sm adicional-qtd__botoes" role="group" aria-label="Quantidade de ${esc(a.nome)}">
+        <button type="button" data-adicional-passo="-1" aria-label="Tirar um ${esc(a.nome)}">${Fomito.icone("menos", "ic--sm")}</button>
+        <span class="adicional-qtd__n" aria-live="polite">${qtd}</span>
+        <button type="button" data-adicional-passo="1" aria-label="Mais um ${esc(a.nome)}" ${max ? "disabled" : ""}>${Fomito.icone("mais", "ic--sm")}</button>
+      </div>
+    </div>`;
+};
+/** "+ R$ 4,50" ou, com 2 ou mais, "+ R$ 4,50 cada · R$ 9,00" */
+Fomito.precoAdicionalTexto = (preco, qtd) => (qtd > 1 ? `+ ${Fomito.moeda(preco)} cada · ${Fomito.moeda(preco * qtd)}` : `+ ${Fomito.moeda(preco)}`);
+/** Atualiza as linhas de adicional já desenhadas (sem redesenhar a tela) */
+Fomito.pintarAdicionaisQtd = (raiz, extras) => {
+  const q = Fomito.qtdAdicionais(extras);
+  raiz.querySelectorAll("[data-adicional]").forEach((linha) => {
+    const n = q[linha.dataset.adicional] || 0;
+    linha.classList.toggle("adicional-qtd--tem", n > 0);
+    linha.querySelector(".adicional-qtd__n").textContent = n;
+    const preco = linha.querySelector(".adicional-qtd__preco");
+    preco.textContent = Fomito.precoAdicionalTexto(Number(preco.dataset.preco), n);
+    linha.querySelector('[data-adicional-passo="1"]').disabled = n >= Fomito.MAX_POR_ADICIONAL;
+  });
+};
+/** Clique numa linha de adicional: devolve a nova lista de extras, ou null se o clique não foi ali */
+Fomito.cliqueAdicionalQtd = (e, extras) => {
+  const linha = e.target.closest("[data-adicional]");
+  if (!linha) return null;
+  const id = linha.dataset.adicional;
+  const botao = e.target.closest("[data-adicional-passo]");
+  if (botao) return Fomito.mudarAdicional(extras, id, Number(botao.dataset.adicionalPasso));
+  /* Tocou no nome ou no preço: com 0, coloca 1 (como marcar a caixinha antes) */
+  return Fomito.qtdAdicionais(extras)[id] ? null : Fomito.mudarAdicional(extras, id, 1);
 };

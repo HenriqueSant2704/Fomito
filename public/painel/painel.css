@@ -141,7 +141,7 @@ body { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
 .ranking__pos { width: 18px; color: var(--texto-fraco); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* ---------- Quadro de pedidos ---------- */
-.kanban { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.kanban { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; align-items: start; }
 .coluna { background: var(--superficie-2); border: 1px solid var(--borda); border-radius: var(--raio-lg); padding: 12px; display: flex; flex-direction: column; gap: 10px; min-height: 320px; }
 .coluna__topo { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 4px; }
 .coluna__topo h3 { font-size: 13.5px; display: flex; gap: 8px; align-items: center; }
@@ -159,6 +159,11 @@ body { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
 .pedido--cancelado .ajustes { opacity: .7; }
 .pedido__pag { font-size: 12.5px; color: var(--texto-suave); display: flex; gap: 8px; align-items: flex-start; padding-top: 10px; border-top: 1px solid var(--borda); }
 .pedido__pag .ic { color: var(--texto-fraco); margin-top: 1px; }
+/* Pago antes (02/12): verde, para ninguém cobrar de novo */
+.pedido__pag--pago { color: var(--verde-escuro); background: var(--verde-claro); border-top: 0; padding: 8px 10px; border-radius: var(--raio-sm); line-height: 1.4; }
+.pedido__pag--pago .ic { color: var(--verde-escuro); }
+.pagar-antes { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 4px; padding: 10px 12px; border: 1px dashed var(--borda); border-radius: var(--raio-sm); }
+.pagar-antes .btn { flex: none; }
 .vazio-coluna { text-align: center; font-size: 12.5px; color: var(--texto-fraco); padding: 24px 0; }
 
 /* ---------- Comandas ---------- */
@@ -240,6 +245,10 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
 .pedido__situacao .ic { width: 15px; height: 15px; flex: none; margin-top: 1px; }
 .pedido__situacao--pronto { background: var(--amarelo-claro); color: var(--amarelo-escuro); }
 .pedido__situacao--concluido { background: var(--verde-claro); color: var(--verde-escuro); }
+/* Aguardando pagamento (mesa servida, conta aberta) e "Pediu a conta" */
+.pedido__situacao--pagamento { background: var(--azul-claro); color: var(--azul); }
+.pedido__situacao--conta { background: var(--laranja-claro); color: var(--laranja-escuro); }
+.pedido--aguardando { border-left: 3px solid var(--azul); }
 .pedido__situacao--cancelado { background: var(--vermelho-claro, #FEE2E2); color: var(--vermelho-escuro, #B91C1C); }
 .pedido--cancelado .pedido__itens { opacity: .6; text-decoration: line-through; text-decoration-color: rgba(0,0,0,.25); }
 .pedido--cancelado .preco { color: var(--texto-fraco, #9CA3AF); text-decoration: line-through; }
@@ -336,7 +345,9 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
 .mini-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .mini-kpis div { background: var(--superficie-2); border-radius: var(--raio-md); padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
 .mini-kpis strong { font-family: var(--fonte-marca); font-size: 17px; font-variant-numeric: tabular-nums; }
-.endereco-ficha { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border: 1px solid var(--borda); border-radius: var(--raio-md); }
+.endereco-ficha { display: flex; gap: 10px; align-items: center; padding: 10px; border: 1px solid var(--borda); border-radius: var(--raio-md); }
+.endereco-ficha__acoes { display: flex; gap: 6px; align-items: center; flex: none; }
+#fichaEnderecos .novo-endereco { scroll-margin: 16px; }
 .item-pedido { display: flex; gap: 12px; align-items: flex-start; padding: 6px 0; }
 .item-pedido .foto { flex: none; border-radius: var(--raio-sm); }
 .obs { color: var(--laranja-escuro); font-weight: 500; }
@@ -362,8 +373,16 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
 /* Total e "Lançar pedido" sempre à vista, mesmo com muitos itens (a janela rola por baixo) */
 #lancarPedido .lancar__rodape { position: sticky; bottom: calc(0px - var(--folha-p, 22px)); z-index: 2; background: var(--superficie); padding: 16px var(--folha-p, 22px) var(--folha-p, 22px); margin: 0 calc(0px - var(--folha-p, 22px)) calc(0px - var(--folha-p, 22px)); box-shadow: 0 -6px 12px -8px rgba(17, 12, 34, .18); }
 /* O rodapé vai de ponta a ponta da janela: o que rola por baixo (bordas, quadros) não aparece pelos lados */
+.lancar__botoes { display: flex; gap: 8px; flex: none; }
 .duas-campos { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
 .busca-tel-painel { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+/* Editar pedido (só em Novos): o cliente fica só para conferir; aviso de "pedido editado" no detalhe */
+.pedido-editando { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border: 1px solid var(--borda); border-radius: var(--raio-md); background: var(--fundo, #FAFAFB); }
+.pedido-editando .rotulo { margin-bottom: 2px; }
+.pedido-editado { display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; padding: 10px 12px; border-radius: var(--raio-md); background: #FFF7E8; border: 1px solid #F6E3CA; font-size: 13px; color: var(--texto); }
+.pedido-editado .ic { flex: none; margin-top: 2px; color: #B45309; }
+.acoes-pedido .btn { white-space: nowrap; }
+.pedido__editado { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #B45309; }
 .cliente-achado { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--raio-md); background: #ECFDF3; color: #15803D; font-size: 13px; }
 .cliente-achado b { color: var(--texto); }
 /* Lançar pedido › Entrega: novo endereço de um cliente que já tem cadastro */
@@ -394,6 +413,10 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
   /* Total: "com taxa de R$ 6,00" desce inteiro para a linha de baixo em vez de quebrar palavra por palavra */
   .lancar__rodape .linha { flex-wrap: wrap; row-gap: 0; }
   .lancar__rodape .linha > .pequeno { white-space: nowrap; }
+  /* "Já foi pago" e "Lançar pedido" dividem a linha de baixo */
+  #lancarPedido .lancar__rodape { flex-wrap: wrap; row-gap: 10px; }
+  .lancar__botoes { width: 100%; }
+  .lancar__botoes .btn { flex: 1; justify-content: center; }
 }
 /* Itens do pedido (item 16 de 01/12): cada linha com o que foi mudado, preço e − / + */
 .itens-novo { display: flex; flex-direction: column; border: 1px solid var(--borda); border-radius: var(--raio-md); padding: 2px 12px; max-height: clamp(170px, 32vh, 320px); overflow-y: auto; }
@@ -1719,3 +1742,26 @@ a.fin-anexo:hover { border-color: var(--roxo); }
   .caixas-saldo__menor { text-align: left; }
   .caixas-situacao { flex-direction: row; align-items: center; gap: 8px; }
 }
+/* Pedidos com 5 colunas (Aguardando pagamento entrou antes de Concluídos):
+   os cartões ficam do tamanho de antes e o quadro rola para o lado quando não cabe
+   (setas em cima, arrastar com o mouse ou Shift + roda). Em monitor grande cabe tudo. */
+.principal:has(> .secao[data-secao="pedidos"]:not([hidden])) { max-width: 1800px; }
+.secao[data-secao="pedidos"] { container-type: inline-size; }
+/* Coluna de até 300 px; se não cabem as 5, encolhe um pouco (até 240 px) para sempre
+   aparecer um pedaço de Concluídos na direita, e o resto vem rolando para o lado */
+.kanban { grid-template-columns: repeat(5, minmax(max(240px, min(300px, calc((100cqw - 56px) / 4.35))), 1fr)); overflow-x: auto; padding-bottom: 8px; scroll-behavior: smooth; }
+.kanban.arrastando { scroll-behavior: auto; cursor: grabbing; user-select: none; }
+.kanban.arrastando * { cursor: grabbing; }
+@media (hover: hover) and (pointer: fine) {
+  .kanban { scrollbar-width: thin; scrollbar-color: var(--roxo-medio) transparent; }
+  .kanban::-webkit-scrollbar { height: 8px; }
+  .kanban::-webkit-scrollbar-thumb { background: var(--roxo-medio); border-radius: 99px; }
+  .kanban::-webkit-scrollbar-track { background: transparent; }
+}
+.kanban-topo { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-bottom: -10px; }
+.kanban-topo[hidden] { display: none; }
+.kanban .pedido > .entre:first-child { flex-wrap: wrap; row-gap: 2px; }
+.kanban .pedido > .entre:first-child > .forte { white-space: nowrap; }
+@media (max-width: 760px) { .kanban { grid-template-columns: minmax(0, 1fr); overflow-x: visible; } }
+/* Cartão estreito (notebook): os botões do rodapé descem em vez de sair do cartão */
+.kanban .pedido > .entre:last-child > .linha { flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; }

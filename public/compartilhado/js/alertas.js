@@ -106,7 +106,7 @@ window.Fomito = window.Fomito || {};
       colunas(nomeLinhas[0], preco),
       ...nomeLinhas.slice(1),
       ...(incluso ? quebrar(`   * INCLUSO: ${incluso.toUpperCase()}`, 42, "     ") : []),
-      ...adicionais.flatMap((a) => quebrar(`   + ${a.nome}`, 42, "     ")),
+      ...adicionais.flatMap((a) => quebrar(`   + ${Fomito.nomeAdicional(a)}`, 42, "     ")), // "+ 2x Ovo"
       ...sem.flatMap((x) => quebrar(`   - SEM ${x.toUpperCase()}`, 42, "     ")),
       ...(obs && m.mostrar.observacoes ? quebrar(`   OBS: ${obs}`, 42, "        ") : []),
     ].join("\n");
@@ -119,6 +119,7 @@ window.Fomito = window.Fomito || {};
     taxa: "Taxa de entrega", total: "TOTAL", pagamento: "Pagamento", naEntrega: "(na entrega)", naRetirada: "(na retirada)",
     pagBalcao: "Pagamento na retirada", trocoPara: "Troco para", levarTroco: "LEVAR DE TROCO",
     naoCobrar: "NAO COBRAR - fica no convenio", ref: "Ref", semTroco: "Sem troco (valor certo)",
+    jaPago: "*** JA PAGO - NAO COBRAR ***",
   };
   const rotulosDe = (m) => {
     const r = { ...ROTULOS };
@@ -151,12 +152,13 @@ window.Fomito = window.Fomito || {};
     const itens = pedido.itens.map((item) => {
       const [id, qtd, , , preco, nome] = item;
       const p = Fomito.produto(id);
-      const unit = preco ?? p.preco + Fomito.ajustesDoItem(item).adicionais.reduce((s, a) => s + a.preco, 0);
+      const unit = preco ?? p.preco + Fomito.ajustesDoItem(item).adicionais.reduce((s, a) => s + a.preco * a.qtd, 0);
       return linhasItem(qtd, nome || p.nome, unit * qtd, item, m);
     }).join("\n");
     const total = pedido.total;
     const a = pedido.ajustePedido; // desconto ou acréscimo dado pelo administrador no pedido
     const cobrar = a ? Math.round((total + (a.tipo === "acrescimo" ? a.valor : -a.valor)) * 100) / 100 : total;
+    const pago = !!(pedido.pagoAntecipado || pedido.pagoAntes); // pago antes da entrega ou da retirada
     const meio = [
       { col: [[{ r: "pedido" }, ` #${pedido.num}`], [{ r: pedido.modo === "entrega" ? "entrega" : "retirada" }]] },
       { t: data },
@@ -172,16 +174,18 @@ window.Fomito = window.Fomito || {};
       { col: [[{ r: "total" }], ["R$ " + valor(total)]] },
       /* Desconto ou acréscimo do pedido: a notinha mostra quanto cobrar de verdade */
       ...(a ? [{ col: [[a.tipo === "acrescimo" ? "Acrescimo" : "Desconto"], [(a.tipo === "acrescimo" ? "+ " : "- ") + valor(a.valor)]] }, { col: [["A COBRAR"], ["R$ " + valor(cobrar)]] }] : []),
-      /* Pago antes na loja: a notinha avisa para não cobrar na entrega/retirada */
-      ...(pedido.pagoAntecipado ? [{ p: ["PAGO - NAO COBRAR"] }] : []),
       { t: linha },
+      /* Pago antes (botão "Pagamento" ou "Já foi pago", ex.: Pix por telefone): a notinha avisa para não cobrar na entrega/retirada.
+         Junção com a main: uma marca só ("*** JA PAGO - NAO COBRAR ***", rótulo editável), com a forma de pagamento. */
+      ...(pago
+        ? [{ p: [{ r: "pagamento" }, `: ${Fomito.formaPag(pedido.pagoCom)?.nome || pedido.pagoCom}${pedido.ajusteValor ? ` R$ ${valor(pedido.ajusteValor.cobrado)}` : ""}`] }, { p: [{ r: "jaPago" }] }]
       /* Convênio: o cliente paga no fechamento, então a notinha avisa para não cobrar na entrega/retirada */
-      ...(pedido.pag === "convenio"
+      : pedido.pag === "convenio"
         ? [{ p: [{ r: "pagamento" }, `: ${forma.nome}${pedido.convenio?.empresa ? ` ${pedido.convenio.empresa}` : ""}`] }, { p: [{ r: "naoCobrar" }] }]
         : [{ p: pedido.modo === "entrega" ? [{ r: "pagamento" }, `: ${forma?.nome || "-"} `, { r: "naEntrega" }] : forma ? [{ r: "pagamento" }, `: ${forma.nome} `, { r: "naRetirada" }] : [{ r: "pagBalcao" }] }]),
-      ...(pedido.pag === "dinheiro" && pedido.troco && !pedido.pagoAntecipado ? [{ col: [[{ r: "trocoPara" }], [valor(pedido.troco)]] }, { col: [[{ r: "levarTroco" }], [valor(pedido.troco - cobrar)]] }] : []),
+      ...(!pago && pedido.pag === "dinheiro" && pedido.troco ? [{ col: [[{ r: "trocoPara" }], [valor(pedido.troco)]] }, { col: [[{ r: "levarTroco" }], [valor(pedido.troco - cobrar)]] }] : []),
       /* Dinheiro sem "troco para": o cliente disse que tem o valor certo (o motoboy não precisa levar troco) */
-      ...(pedido.pag === "dinheiro" && !pedido.troco && !pedido.pagoAntecipado && pedido.modo === "entrega" ? [{ p: [{ r: "semTroco" }] }] : []),
+      ...(!pago && pedido.pag === "dinheiro" && !pedido.troco && pedido.modo === "entrega" ? [{ p: [{ r: "semTroco" }] }] : []),
     ].filter((x) => !x.ocultar || m.mostrar[x.ocultar]).map((x) => ({ ...x, texto: textoLinha(x, m.rotulos) }));
     return { topo: m.topo, meio, fim: m.fim, rotulos: m.rotulos, mostrar: m.mostrar, ocultaveis: { telefoneCliente: !!pedido.telefone, enderecoCliente: !!pedido.endereco } };
   }

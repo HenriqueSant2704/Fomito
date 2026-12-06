@@ -11,7 +11,8 @@
 /* ---------- 1. RODADAS NO QUADRO DE PEDIDOS ----------
    Cada vez que a mesa pede, a rodada entra na coluna da cozinha:
    recebido → Novos · preparo → Em preparo · pronto → Pronto
-   Quando fica pronta, o garçom é avisado e ele marca "servido" na tela dele. */
+   Quando fica pronta, o garçom é avisado e ele marca "servido" na tela dele.
+   Servida, a mesa vai para "Aguardando pagamento" até a conta ser fechada. */
 const colunaDaRodada = { recebido: "novo", preparo: "preparo", pronto: "pronto" };
 const acaoDaRodada = { recebido: "Iniciar", preparo: "Marcar pronto" };
 
@@ -36,6 +37,45 @@ function cardRodada({ c, r, i }) {
           <button class="btn-icone" data-cupom-rodada="${c.mesa},${i}" aria-label="Imprimir a comanda da ${cmd.mesaTexto(c.mesa)}" title="Imprimir para a cozinha">${icone("impressora", "ic--sm")}</button>
           ${acaoDaRodada[r.status] ? `<button class="btn ${r.status === "recebido" ? "btn--primario" : "btn--contorno"} btn--sm" data-rodada="${c.mesa},${i}">${acaoDaRodada[r.status]}</button>` : ""}
         </span></div>
+    </div>`;
+}
+
+/* Aguardando pagamento: mesa com pedido já servido pelo garçom e a conta ainda aberta.
+   O pedido não some do quadro: fica aqui até alguém fechar a conta (aí vai para Concluídos).
+   Uma ficha por mesa; quem pediu a conta vem primeiro, depois quem foi servido há mais tempo. */
+function mesasAguardandoPagamento() {
+  const servidoEm = (c) => Math.max(...c.rodadas.filter((r) => r.status === "servido").map((r) => r.servidoEm || r.hora || 0));
+  return Fomito.comandas.abertas()
+    .filter((c) => c.rodadas.some((r) => r.status === "servido"))
+    .sort((a, b) => (b.pediuConta ? 1 : 0) - (a.pediuConta ? 1 : 0) || servidoEm(a) - servidoEm(b));
+}
+
+function cardMesaAguardando(c) {
+  const cmd = Fomito.comandas;
+  const servidas = c.rodadas.filter((r) => r.status === "servido");
+  const naCozinha = c.rodadas.length - servidas.length;
+  const ultimo = Math.max(...servidas.map((r) => r.servidoEm || r.hora || 0));
+  /* Junta os itens já servidos: "2× X-Bacon" */
+  const itens = {};
+  servidas.forEach((r) => r.itens.forEach((it) => {
+    const nome = it.nome || Fomito.produto(it.id)?.nome || "Item";
+    itens[nome] = (itens[nome] || 0) + it.qtd;
+  }));
+  const linhas = Object.entries(itens);
+  const situacao = c.pediuConta
+    ? `<div class="pedido__situacao pedido__situacao--conta">${icone("conta", "ic--sm")}<span><b>Pediu a conta</b>${c.contaPedidaEm ? ` às ${cmd.hora(c.contaPedidaEm)}` : ""}</span></div>`
+    : `<div class="pedido__situacao pedido__situacao--pagamento">${icone("check", "ic--sm")}<span>Servido${ultimo ? ` às ${cmd.hora(ultimo)}` : ""} · aguardando o cliente pedir a conta</span></div>`;
+  return `
+    <div class="card pedido pedido--comanda pedido--aguardando" data-ver-mesa="${c.mesa}" role="button" tabindex="0" title="Abrir a mesa">
+      <div class="entre"><span class="forte">${cmd.mesaTexto(c.mesa)}</span><span class="pequeno fraco">aberta às ${cmd.hora(c.abertaEm)}</span></div>
+      <div class="entre pedido__cliente"><span class="forte">${cmd.esc(c.nome || "Comanda")}</span>${seloTipo("local")}</div>
+      <div class="pedido__itens">${linhas.slice(0, 4).map(([nome, qtd]) => `<div class="pedido__item"><span class="pedido__item-nome"><b class="num">${qtd}×</b> ${cmd.esc(nome)}</span></div>`).join("")}${linhas.length > 4 ? `<span class="pequeno fraco">+ ${linhas.length - 4} ${linhas.length - 4 > 1 ? "itens" : "item"}</span>` : ""}</div>
+      ${situacao}
+      ${naCozinha ? `<span class="pequeno suave">${naCozinha > 1 ? `Mais ${naCozinha} pedidos ainda na cozinha` : "Mais 1 pedido ainda na cozinha"}</span>` : ""}
+      <div class="entre">
+        <span class="pilha" style="gap:0"><span class="pequeno fraco">Total da mesa</span><span class="preco">${moeda(cmd.total(c))}</span></span>
+        <button class="btn ${c.pediuConta ? "btn--primario" : "btn--contorno"} btn--sm" data-fechar-conta-mesa="${c.mesa}">Fechar conta</button>
+      </div>
     </div>`;
 }
 
@@ -111,6 +151,9 @@ document.addEventListener("click", async (e) => {
     const [m, i] = cancelarRodada.dataset.cancelarRodada.split(",").map(Number);
     return cancelarNaMesa({ mesa: m, rodada: i });
   }
+  /* Aguardando pagamento: "Fechar conta" abre a mesa já na janela de fechar a conta */
+  const fecharConta = e.target.closest("[data-fechar-conta-mesa]");
+  if (fecharConta) return abrirComandaPainel(Number(fecharConta.dataset.fecharContaMesa), { fecharConta: true });
   const verMesa = e.target.closest("[data-ver-mesa]");
   if (verMesa) return abrirComandaPainel(Number(verMesa.dataset.verMesa));
   if (e.target.closest("button, a, input, label")) return;
@@ -383,14 +426,14 @@ function abrirComandaFechada(numero, comanda, movimentosDoDia) {
 }
 
 /* ---------- 3. FICHA DA COMANDA ---------- */
-function abrirComandaPainel(mesa) {
+function abrirComandaPainel(mesa, { fecharConta = false } = {}) {
   /* A mesa abre aqui mesmo, igual à tela do garçom: pedidos, Lançar itens e Fechar conta */
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--centro";
   camada.innerHTML = `
     <div class="folha folha--mesa">
       <div class="folha__topo"><h2>${Fomito.comandas.mesaTexto(mesa)}</h2><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
-      <iframe class="mesa-embutida" src="../garcom/?embutido=1&mesa=${mesa}" title="Comanda da ${Fomito.comandas.mesaTexto(mesa)}"></iframe>
+      <iframe class="mesa-embutida" src="../garcom/?embutido=1&mesa=${mesa}${fecharConta ? "&conta=1" : ""}" title="Comanda da ${Fomito.comandas.mesaTexto(mesa)}"></iframe>
     </div>`;
   document.body.appendChild(camada);
   const fechar = () => { camada.remove(); document.removeEventListener("keydown", tecla); };
@@ -402,7 +445,7 @@ function abrirComandaPainel(mesa) {
 /* O cliente pede pelo celular, o garçom serve e o motoboy entrega em outros
    aparelhos: o painel confere as comandas e os pedidos a cada 3 segundos */
 let versaoComandasPainel = JSON.stringify(Fomito.comandas.abertas());
-const resumoPedidos = (lista) => JSON.stringify(lista.map(({ num, status, motoboy }) => [num, status, motoboy]));
+const resumoPedidos = (lista) => JSON.stringify(lista.map(({ num, status, motoboy, editadoEm, pagoEm, ajustePedido }) => [num, status, motoboy, editadoEm || 0, pagoEm || 0, ajustePedido?.em || 0])); // editado, pago ou com desconto em outro aparelho também redesenha
 let versaoPedidosPainel = resumoPedidos(Fomito.pedidos.lista());
 /** Chamado depois que o próprio painel muda um pedido, para não avisar de novo */
 const pedidosSincronizados = () => { versaoPedidosPainel = resumoPedidos(Fomito.pedidos.lista()); };

@@ -26,14 +26,21 @@ function opcoesEscolha(cardapio, p) {
  * Monta um item com o preço do cardápio de agora (o que o cliente mandou só diz o quê e quanto).
  * Guarda o nome e o preço no item: se o produto mudar depois, o pedido antigo continua certo.
  */
-function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [], escolha = null, tam = null }) {
+/** Máximo de cada adicional num item (ex.: até 10 ovos). Igual ao Fomito.MAX_POR_ADICIONAL do navegador. */
+const MAX_POR_ADICIONAL = 10;
+
+/* aceitarEsgotados: produtos que podem passar mesmo esgotados (ao editar um pedido, o que o cliente já tinha pedido) */
+function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [], escolha = null, tam = null }, { aceitarEsgotados = [] } = {}) {
   const p = cardapio.produtos.find((x) => x.id === Number(id));
   if (!p) falhar(400, 'Um dos produtos não está mais no cardápio. Atualize a página.');
-  if (p.esgotado) falhar(409, `${p.nome} acabou de esgotar. Remova o item da sacola para continuar.`);
+  if (p.esgotado && !aceitarEsgotados.includes(p.id)) falhar(409, `${p.nome} acabou de esgotar. Remova o item da sacola para continuar.`);
   const q = Number(qtd);
   if (!Number.isInteger(q) || q < 1 || q > 99) falhar(400, 'Quantidade inválida.');
   const opcoes = adicionaisDo(cardapio, p);
-  const escolhidos = (Array.isArray(extras) ? extras : []).filter((e) => opcoes.some((a) => a.id === e));
+  /* Quantidade de cada adicional (02/12): o código vem repetido, uma vez por unidade (["ovo", "ovo"] = 2 ovos).
+     Fica na ordem do cardápio e no máximo MAX_POR_ADICIONAL de cada. */
+  const pedidos = (Array.isArray(extras) ? extras : []).reduce((m, e) => ((m[e] = (m[e] || 0) + 1), m), Object.create(null));
+  const escolhidos = opcoes.flatMap((a) => Array(Math.min(MAX_POR_ADICIONAL, pedidos[a.id] || 0)).fill(a.id));
   /* Tamanho com preço próprio (ex.: suco 300 ml / 900 ml / 1 litro): obrigatório quando o produto tem;
      o preço do item é o do tamanho e o nome leva o tamanho ("Suco de laranja 300 ml"), para a cozinha e a conta */
   const tamanhos = Array.isArray(p.tamanhos) ? p.tamanhos : [];
@@ -43,7 +50,7 @@ function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [], escolh
     if (!tamanho) falhar(400, `${p.nome}: escolha o tamanho.`);
   }
   const base = tamanho ? tamanho.preco : p.preco;
-  const preco = arred(base + opcoes.filter((a) => escolhidos.includes(a.id)).reduce((s, a) => s + a.preco, 0));
+  const preco = arred(base + escolhidos.reduce((s, e) => s + opcoes.find((a) => a.id === e).preco, 0));
   /* Ingredientes que o cliente tirou: viram "SEM alface" na observação, que já aparece
      no painel, no garçom, na notinha da cozinha e no acompanhamento */
   const podeTirar = (p.ingredientes || []).filter((x) => !(p.fixos || []).includes(x));
@@ -63,10 +70,10 @@ function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [], escolh
   return { id: p.id, qtd: q, extras: escolhidos, obs: obsFinal, ...(tirados.length ? { sem: tirados } : {}), ...(incluso ? { escolha: incluso.id } : {}), ...(tamanho ? { tam: tamanho.id } : {}), preco, nome: tamanho ? `${p.nome} ${tamanho.nome}` : p.nome };
 }
 
-function montarItens(cardapio, itens) {
+function montarItens(cardapio, itens, opcoes = {}) {
   if (!Array.isArray(itens) || !itens.length) falhar(400, 'Escolha pelo menos um item.');
   if (itens.length > 60) falhar(400, 'O pedido excede o limite permitido. Entre em contato com a loja.');
-  return itens.map((i) => montarItem(cardapio, i));
+  return itens.map((i) => montarItem(cardapio, i, opcoes));
 }
 
 const somaItens = (itens) => arred(itens.reduce((s, i) => s + i.preco * i.qtd, 0));
