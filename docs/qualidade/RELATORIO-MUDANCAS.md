@@ -2413,3 +2413,85 @@ Também mudaram os testes anteriores:
 
   São vendas, não saldo, e a Frente e os Pedidos precisam deles; ficam para a revisão de segurança.
 - **Mensagens:** as recusas dos serviços ainda dizem "Só o administrador…" (as mesmas de antes). Trocar o texto fica para o lote das telas.
+
+## Etapa 4 · Permissões · lote 3 (teto de desconto)
+
+Branch `etapa4`, por cima do lote 2 (`536bba1`, em revisão independente; não foi reescrito).
+
+**Regra:**
+- garçom e motoboy nunca dão desconto nem acréscimo;
+- o administrador sempre, sem teto;
+- os demais precisam da permissão **"Dar desconto ou acréscimo"** (`pedidos.desconto`), e o desconto vai até o teto em %: o da pessoa ou, se ela não tiver, o do perfil;
+- o acréscimo não tem teto em %, mas continua com o limite de **R$ 200 para todos**, inclusive o administrador;
+- o atendente de hoje não tem a chave, então continua recebendo "Só o administrador pode dar desconto…". **Ninguém ganha acesso.**
+
+**O que mudou**
+- **`src/regras.js`:**
+  - `podeAjustar(quem)` (`:138`): garçom e motoboy nunca; os demais por `permissoes.pode(quem, 'pedidos.desconto')`.
+  - `conferirTeto(quem, total, cobrado, onde)` (`:155`): quando o desconto (total − cobrado) passa de `arred(total × teto ÷ 100)`, devolve 403 com "O desconto passa do seu limite de 10% (até R$ 4,50 neste pedido). Chame quem tem permissão.". O arredondamento é o mesmo do desconto em %, para 10% exatos nunca serem recusados.
+  - `limiteDe(quem, total)` (`:166`): o limite em % e em reais, ou `null` quando não há teto.
+  - `conferirAjuste(total, ajuste, por, quem, onde)` (`:170-177`): passa a receber o **usuário**. A ordem das conferências é permissão (403), R$ 200 a mais (400), motivo (400) e teto (403). `quem` ainda pode vir como o texto do tipo (`'admin'`, `'atendente'`), para quem não mudou.
+- **`src/servicos.js`:** o teto vale nos nove caminhos.
+
+  | Caminho | Linha | Teto sobre | Texto |
+  |---|---|---|---|
+  | `corrigirMovimento` | `:352-354` | a parte | "neste pagamento" |
+  | `criarPedido` (pago antes) | `:677` | o total do pedido | "neste pedido" |
+  | `ajustarPedido` (desconto em valor e em %) | `:764-786` | o total do pedido | "neste pedido" |
+  | `pagarPedido` | `:810` | o total do pedido | "neste pedido" |
+  | `avancarPedido` | `:864` | o total do pedido | "neste pedido" |
+  | `concluirEntrega` | `:1205` | o total do pedido | "neste pedido" |
+  | `fecharComanda` | `:1557` | o total da conta | "nesta conta" |
+  | `venderNaFrente` | `:1826` | o total da venda | "neste pedido" |
+  | `receberConvenio` | `:2430-2431` | o que o cliente devia | "nesta conta" |
+
+  - Na entrega, na prática, só o motoboy (nunca) e o administrador (sem teto) chegam ao `concluirEntrega`.
+  - O desconto já dado no botão "Pagamento" (por quem tinha permissão) não é conferido de novo na hora de receber. Um "outro valor" na hora é comparado com o total original, então dois descontos não somam acima do teto.
+- **`src/rotas.js`:** as rotas passam `req.usuario`, com o `teto` vindo do `lerSessao`:
+  - `POST /pedidos` (`:397`) e `/pedidos/:num/ajuste` (`:403`);
+  - `/pedidos/:num/entregar` (`:412`);
+  - `/convenios/:telefone/receber` (`:489`);
+  - `/caixa/corrigir` (`:503`);
+  - `/frente/vender` (`:506`).
+  - `pagar`, `avancar` e `fechar` já passavam o usuário.
+- **`src/permissoes.js:54`:** sem a lista, `pode()` só consulta a loja para "Ajustar a diferença". Assim, `podeAjustar('atendente')` não carrega a loja nem o banco (o teste sem banco de `pedido-dinheiro` continua igual).
+- **Tela** (`public/compartilhado/js/ajuste-valor.js`), só o simples:
+  - `permitido()` (`:44`) segue a permissão: administrador; ou `pedidos.desconto` em `Fomito.estado.sessao.permissoes`; garçom e motoboy nunca;
+  - `limite(total)` e `textoLimite(total)` (`:51-58`);
+  - o bloco "Cobrar outro valor" mostra "Seu limite: até 10% (R$ 4,50)" (`:93`);
+  - `problema()` (`:66`) recusa antes de enviar, com o mesmo texto do servidor.
+  - Valem nas janelas que já usam o bloco (Pedidos, pagamento, retirada, mesa) e no "Corrigir pagamento" e no desconto do convênio, que já usavam `permitido()`.
+  - A janela de desconto em % do botão "Pagamento" e a da Frente de caixa só ganham a permissão (o servidor recusa acima do teto); o limite visível nelas fica para o lote 5.
+  - `Fomito.pode` também fica para o lote 5.
+
+**Decisão a confirmar:** quem tem a permissão de desconto num perfil **sem teto definido** não tem limite em % (só os R$ 200 no acréscimo). Os perfis prontos já vêm com teto: o Gerente tem 10%, e o Caixa não tem a permissão. Se o dono preferir que "sem teto" seja "sem desconto", basta mudar `tetoDe` em `src/regras.js:146`.
+
+**Testes** (`test/permissoes-lote3.test.js`, novo, 13 testes):
+- **regras:**
+  - quem pode: administrador, atendente de hoje, sem perfil, garçom e motoboy, mesmo com todas as chaves;
+  - limite exato (R$ 4,50 passa; R$ 4,51 não);
+  - "nesta conta", teto de 12,5%, acréscimo sem teto, administrador e perfil sem teto;
+  - arredondamento do %;
+  - `conferirAjuste` com o usuário (outro valor);
+  - R$ 200 a mais para todos;
+- **tela** (o `ajuste-valor.js` rodando de verdade):
+  - permissão por tipo e pela chave;
+  - "Seu limite: até 10% (R$ 4,50)";
+  - `problema()` no limite e um centavo acima;
+  - bloco escondido sem a permissão;
+- **os nove caminhos do servidor, nos três modos:**
+  - `ajustarPedido` em **valor** e em **%**, com acréscimo de até R$ 200;
+  - **outro valor** em `pagarPedido`, `avancarPedido` (retirada), `criarPedido` (pago antes), `fecharComanda` ("nesta conta"; o garçom nunca), `venderNaFrente`, `corrigirMovimento` ("neste pagamento", sobre a parte; o atendente continua trocando a forma) e `receberConvenio` (sobre o que devia);
+  - `concluirEntrega`: o motoboy nunca, o administrador sem teto;
+- **pela rota de verdade:** uma pessoa do perfil pronto Gerente recebe 403 com a mensagem a R$ 4,51 e 200 a R$ 4,50. Com o teto só dela (5%), vale o dela na próxima requisição: 403 a R$ 4,50 com "até R$ 2,25" e 200 a R$ 2,25.
+
+**Verificação:**
+- testes do lote e vizinhos: `pedido-dinheiro`, `pago-antes`, `etapa3-frente-venda`, `fase-c-equivalencia`, as revisões da Etapa 3 e `permissoes-lote2` deram 133 de 133;
+- suíte completa: **398 de 398** (385 + 13 novos).
+
+**Para os próximos lotes**
+- **Lote 5:**
+  - `Fomito.pode`;
+  - o limite visível na janela de desconto em %/R$ do botão "Pagamento" e na Frente de caixa (`frente.js` tem o bloco próprio);
+  - trocar "Só o administrador pode dar desconto…" por um texto que sirva também para os perfis.
+- **Lote 6:** o campo de teto da pessoa e do perfil na tela Equipe. O banco já aceita de 0 a 100.

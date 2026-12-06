@@ -50,7 +50,8 @@ function pode(usuario, chave) {
   if (usuario.perfil !== 'atendente') return false;
   if (Array.isArray(usuario.permissoes)) return usuario.permissoes.includes(chave);
   if (usuario.perfilId !== null && usuario.perfilId !== undefined) return false; // tem perfil e a lista não veio: nega
-  return padraoDaLoja().includes(chave);
+  /* O padrão de hoje: só "Ajustar a diferença" depende da loja (o resto não precisa carregar a loja nem o banco) */
+  return chave === 'caixa.ajustar_diferenca' ? atendenteAjusta() : catalogo.ATENDENTE_PADRAO.includes(chave);
 }
 
 /** Pode pelo menos uma destas? (aceita podeAlguma(u, 'a', 'b') ou podeAlguma(u, ['a', 'b'])) */

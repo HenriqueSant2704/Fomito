@@ -129,6 +129,10 @@ Base: decisões do dono em PLANO-CAIXA-E-CONFIGURACOES.md, seções 6 a 13. A se
   - `conferirTeto(quem, total, cobrado)`: 403 com a mensagem "O desconto passa do seu limite de 10% (até R$ 4,50 neste pedido)."
   - Vale em `venderNaFrente`, `pagarPedido`, `avancarPedido`, `concluirEntrega`, `criarPedido` (pago antes), `fecharComanda`, `ajustarPedido`, `corrigirMovimento` (sobre a parte) e `receberConvenio`.
   - O limite de R$ 200 no acréscimo continua para todos.
+  - **Como ficou no lote 3:**
+    - a mensagem termina com "Chame quem tem permissão." e diz "nesta conta" na mesa e no convênio, e "neste pagamento" na correção;
+    - o máximo em reais usa o mesmo arredondamento do desconto em %;
+    - quem tem a permissão num perfil sem teto definido não tem limite em % (a confirmar com o dono).
 - **Telas:**
   - `Fomito.pode` e `Fomito.teto`; `podeVer` dinâmico por `TELA_DA_SECAO`.
   - O menu é refeito quando as permissões mudam, com o aviso "Seu acesso foi alterado pelo administrador.".

@@ -394,13 +394,13 @@ r.post('/pedidos', publica, ok(async (req) => {
   if (equipe && !permissoes.pode(req.usuario, 'tela.pedidos')) falhar(403, 'Seu acesso não permite lançar pedidos.');
   if (!equipe) limitePedidos(req);
   /* "Já foi pago" no Lançar pedido (corpo.pagoAntes): quem recebeu e o perfil ("cobrar outro valor" só o administrador) */
-  return s.criarPedido(req.body, { equipe, dispositivo: equipe ? null : dispositivoDe(req), cliente: equipe ? null : req.cliente, por: equipe ? nome(req) : '', perfil: equipe ? req.usuario?.perfil : '' });
+  return s.criarPedido(req.body, { equipe, dispositivo: equipe ? null : dispositivoDe(req), cliente: equipe ? null : req.cliente, por: equipe ? nome(req) : '', perfil: equipe ? req.usuario?.perfil : '', usuario: equipe ? req.usuario : null });
 }));
 r.post('/pedidos/:num/avancar', exigirPode('tela.pedidos'), ok((req) => s.avancarPedido(req.params.num, req.body || {}, nome(req), req.usuario.perfil, req.usuario)));
 /* Botão "Pagamento" do cartão (entrega e retirada), enquanto o pedido não foi pago:
    desconto ou acréscimo (R$ ou %, com motivo) só o administrador; registrar o pagamento, administrador ou atendente.
    O cliente pagou antes de receber ou retirar (ex.: Pix por telefone): entra no caixa e ninguém cobra de novo. */
-r.post('/pedidos/:num/ajuste', exigirPode('pedidos.desconto'), ok((req) => s.ajustarPedido(req.params.num, req.body || {}, nome(req), req.usuario.perfil)));
+r.post('/pedidos/:num/ajuste', exigirPode('pedidos.desconto'), ok((req) => s.ajustarPedido(req.params.num, req.body || {}, nome(req), req.usuario.perfil, req.usuario)));
 r.post('/pedidos/:num/pagar', exigirPode('tela.pedidos'), ok((req) => s.pagarPedido(req.params.num, req.body || {}, nome(req), req.usuario.perfil, req.usuario)));
 /* Editar pedido em Novos (Miguel, 02/12) */
 r.post('/pedidos/:num/editar', exigirPode('tela.pedidos'), ok((req) => s.editarPedido(req.params.num, req.body || {}, nome(req))));
@@ -409,7 +409,7 @@ r.post('/pedidos/:num/editar', exigirPode('tela.pedidos'), ok((req) => s.editarP
 r.get('/pedidos/:num/devolucao', exigirPode('pedidos.cancelar'), ok((req) => s.opcoesDevolucao(req.params.num, req.usuario)));
 r.post('/pedidos/:num/cancelar', exigirPode('pedidos.cancelar'), ok((req) => s.cancelarPedido(req.params.num, nome(req), req.body?.motivo, { caixa: req.body?.caixa || null, usuario: req.usuario })));
 r.post('/pedidos/sair', motoboy, ok((req) => s.sairParaEntrega(req.body.nums, nome(req))));
-r.post('/pedidos/:num/entregar', motoboy, ok((req) => s.concluirEntrega(req.params.num, req.body, nome(req), req.usuario.perfil)));
+r.post('/pedidos/:num/entregar', motoboy, ok((req) => s.concluirEntrega(req.params.num, req.body, nome(req), req.usuario.perfil, req.usuario)));
 
 /* ---------- Avaliações dos pedidos (ajuste 74) ----------
    O cliente avalia depois de entregue/retirado/mesa paga, em Meus pedidos, com a conta aberta.
@@ -486,7 +486,7 @@ r.get('/convenios', exigirPode('tela.convenios'), ok(() => s.listarConvenios()))
 r.get('/convenios/nomes', exigirSalao('tela.convenios', 'tela.pedidos', 'tela.comandas', 'tela.frente'), ok(async () => (await db.query("SELECT telefone, nome, convenio->>'empresa' AS empresa FROM clientes WHERE (convenio->>'ativo')::boolean ORDER BY nome")).rows));
 r.get('/convenios/:telefone', exigirPode('tela.convenios'), ok((req) => s.extratoConvenio(req.params.telefone)));
 r.put('/convenios/:telefone', exigirPode('convenios.gerenciar'), ok((req) => s.definirConvenio(req.params.telefone, req.body, nome(req))));
-r.post('/convenios/:telefone/receber', exigirPode('tela.convenios'), ok((req) => s.receberConvenio(req.params.telefone, req.body, nome(req), req.usuario.perfil)));
+r.post('/convenios/:telefone/receber', exigirPode('tela.convenios'), ok((req) => s.receberConvenio(req.params.telefone, req.body, nome(req), req.usuario.perfil, req.usuario)));
 r.post('/convenios/:telefone/estornar', exigirPode('convenios.gerenciar'), ok((req) => s.estornarConvenio(req.params.telefone, req.body, nome(req))));
 r.post('/convenios/:telefone/enviar', exigirPode('tela.convenios'), ok((req) => s.enviarExtratoConvenio(req.params.telefone, req.body.texto)));
 r.post('/convenios/:telefone/comprovante/:id', exigirPode('tela.convenios'), ok((req) => s.enviarComprovanteConvenio(req.params.telefone, req.params.id, { forcar: true })));
@@ -500,10 +500,10 @@ r.post('/caixa/juntar', exigirPode('caixa.abrir_fechar'), ok((req) => s.juntarCa
 /* Venda rápida: bala, chiclete, refri... (fora dos lanches, ajuste 75) */
 r.post('/caixa/venda-rapida', exigirPode('tela.frente', 'caixa.movimentar'), ok((req) => s.vendaRapida(req.body, nome(req))));
 r.post('/caixa/venda-rapida/desfazer', exigirPode('pagamentos.corrigir'), ok((req) => s.desfazerVendaRapida(String(req.body.id), req.body, nome(req))));
-r.post('/caixa/corrigir', exigirPode('pagamentos.corrigir'), ok((req) => s.corrigirMovimento(String(req.body.id), req.body.novo || {}, req.body, nome(req), req.usuario.perfil)));
+r.post('/caixa/corrigir', exigirPode('pagamentos.corrigir'), ok((req) => s.corrigirMovimento(String(req.body.id), req.body.novo || {}, req.body, nome(req), req.usuario.perfil, req.usuario)));
 r.post('/caixa/redividir', exigirPode('pagamentos.corrigir'), ok((req) => s.redividirComanda(req.body.comanda, req.body, nome(req))));
 /* Frente de caixa (Etapa 3): venda direta de itens que não vão para a cozinha, em uma ou mais formas */
-r.post('/frente/vender', exigirPode('tela.frente'), ok((req) => s.venderNaFrente(req.body || {}, nome(req), req.usuario.perfil)));
+r.post('/frente/vender', exigirPode('tela.frente'), ok((req) => s.venderNaFrente(req.body || {}, nome(req), req.usuario.perfil, req.usuario)));
 /* Desfazer uma venda da frente lançada errado (Movimentações › lançamento e detalhe do pedido), com motivo.
    Dia da venda aberto: desfaz os lançamentos. Dia já fechado (decisão do dono, 06/12): devolve hoje, de "Devolver de"
    (caixas: { forma: id }); o atendente só usa os caixas liberados para ele. GET: a janela (formas e caixas possíveis). */
