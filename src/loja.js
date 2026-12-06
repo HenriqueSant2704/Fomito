@@ -164,6 +164,11 @@ function cardapioPublico() {
 
 const obter = () => atual;
 
+/** Etapa 5: src/formas.js regravou o espelho cardapio.formasPagamento no banco; a cópia em memória acompanha */
+function trocarFormas(formasPagamento, versao) {
+  if (atual) atual = { ...atual, cardapio: { ...atual.cardapio, formasPagamento }, versao };
+}
+
 /* ---------- Imagens: o painel manda "data:image/...", aqui viram /img/123 ---------- */
 const TIPOS = { 'image/jpeg': 1, 'image/png': 1, 'image/webp': 1, 'image/gif': 1 };
 async function extrairImagens(valor) {
@@ -326,7 +331,8 @@ async function salvarCardapio(recebido) {
       : null,
   }));
   if (new Set(produtos.map((p) => p.id)).size !== produtos.length || produtos.some((p) => !Number.isInteger(p.id))) falhar(400, 'Produtos com código repetido.');
-  const formasPagamento = (c.formasPagamento || atual.cardapio.formasPagamento).map((f) => ({ ...f, ativa: f.ativa !== false }));
+  /* Etapa 5: as formas de pagamento moram no cadastro (src/formas.js); aqui fica só o espelho que ele grava */
+  const formasPagamento = atual.cardapio.formasPagamento;
   const { avulsos: _semAvulsos, ...resto } = { ...atual.cardapio, ...c };
   const adicionais = Object.fromEntries(Object.entries(resto.adicionais || {}).map(([cat, lista]) => [cat, (Array.isArray(lista) ? lista : []).map(adicionalLimpo)]));
   const cardapio = { ...resto, adicionais, lanchonete, produtos, formasPagamento };
@@ -405,4 +411,4 @@ function funcionamento(l = atual?.cardapio?.lanchonete || {}, agora = new Date()
   return { aberta: !pausada && noHorario, pausada, foraDoHorario: !noHorario, abreEm };
 }
 
-module.exports = { estoqueLigado, baixaAutomatica, cardapioPublico, funcionamento, carregar, obter, salvarConfig, salvarCardapio, definirAberta, definirMesas, marcarWhatsApp, configPublica, mesas, mesaDoCodigo, mesclar };
+module.exports = { estoqueLigado, baixaAutomatica, cardapioPublico, funcionamento, carregar, obter, trocarFormas, salvarConfig, salvarCardapio, definirAberta, definirMesas, marcarWhatsApp, configPublica, mesas, mesaDoCodigo, mesclar };

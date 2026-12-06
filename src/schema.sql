@@ -421,3 +421,38 @@ DO $$ BEGIN
       CHECK (origem IN ('manual','venda','repasse','ajuste_abertura','ajuste_fechamento','saldo_inicial','estorno','ajuste_diferenca'));
   END IF;
 END $$;
+
+-- ETAPA 5 · B1 · FORMAS DE PAGAMENTO (06/12): o cadastro das formas, que antes eram 4 fixas no JSON do cardápio.
+--   codigo   = o que fica gravado nos pagamentos (dinheiro, pix, credito, debito, vale, app, convenio; as novas: f<id>).
+--              O histórico guarda o código como texto: o nome mostrado é sempre o atual.
+--   tipo     = o que a forma é; grupo sai do tipo (dinheiro, cartao, pix, outros, convenio) e é o que o caixa "recebe".
+--   canais   = onde ela aparece: online (cardápio), balcao (retirada, balcão, Frente de caixa), entrega, mesa.
+--   caixas   = em quais caixas ela pode entrar; caixa_padrao nulo = "Caixa de quem recebe".
+--   taxa_bp  = taxa em pontos-base (319 = 3,19%); taxa_fixa em centavos; prazo em dias corridos ou úteis.
+-- Um dinheiro só (código "dinheiro") e um convênio só (do sistema). Forma não se apaga: só se desativa.
+-- Carga única com o marco "formas_b1" (src/formas.js). Espelhos para as telas antigas e a versão anterior:
+-- loja.cardapio.formasPagamento e caixa_contas.recebe.
+CREATE TABLE IF NOT EXISTS formas_pagamento (
+  id            serial PRIMARY KEY,
+  codigo        text NOT NULL UNIQUE CHECK (codigo ~ '^[a-z][a-z0-9_]{0,29}$'),
+  nome          text NOT NULL,
+  descricao     text NOT NULL DEFAULT '',
+  icone         text NOT NULL DEFAULT '',
+  ordem         int NOT NULL DEFAULT 100,
+  tipo          text NOT NULL CHECK (tipo IN ('dinheiro','credito','debito','pix','vale_refeicao','vale_alimentacao','app','convenio','outro')),
+  grupo         text GENERATED ALWAYS AS (CASE tipo WHEN 'dinheiro' THEN 'dinheiro' WHEN 'pix' THEN 'pix' WHEN 'credito' THEN 'cartao'
+                  WHEN 'debito' THEN 'cartao' WHEN 'convenio' THEN 'convenio' ELSE 'outros' END) STORED,
+  ativa         boolean NOT NULL DEFAULT true,
+  canais        text[] NOT NULL DEFAULT '{online,balcao,entrega,mesa}' CHECK (canais <@ ARRAY['online','balcao','entrega','mesa']::text[]),
+  caixas        int[] NOT NULL DEFAULT '{}',
+  caixa_padrao  int REFERENCES caixa_contas(id) ON DELETE SET NULL,
+  taxa_bp       int NOT NULL DEFAULT 0 CHECK (taxa_bp BETWEEN 0 AND 10000),
+  taxa_fixa     bigint NOT NULL DEFAULT 0 CHECK (taxa_fixa >= 0),
+  prazo_dias    int NOT NULL DEFAULT 0 CHECK (prazo_dias BETWEEN 0 AND 365),
+  prazo_tipo    text NOT NULL DEFAULT 'corridos' CHECK (prazo_tipo IN ('corridos','uteis')),
+  criado_em     timestamptz NOT NULL DEFAULT now(),
+  atualizado_em timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT formas_pagamento_um_dinheiro CHECK ((tipo = 'dinheiro') = (codigo = 'dinheiro')),
+  CONSTRAINT formas_pagamento_um_convenio CHECK ((tipo = 'convenio') = (codigo = 'convenio')),
+  CONSTRAINT formas_pagamento_padrao_na_lista CHECK (caixa_padrao IS NULL OR caixa_padrao = ANY(caixas))
+);

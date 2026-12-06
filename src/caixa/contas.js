@@ -16,6 +16,7 @@ const { centavos, dia, diaValido } = require('./dinheiro');
 const { auditar } = require('./auditoria');
 const mov = require('./movimentos');
 const categorias = require('./categorias');
+const formas = require('../formas'); // Etapa 5: o "recebe" do caixa e as formas que entram nele andam juntos
 
 const TIPOS = {
   dinheiro_fisico: 'Dinheiro físico',
@@ -158,6 +159,7 @@ async function salvar(id, corpo, por) {
           [nome, tipo, bool(corpo.controlaSessao, comSessaoPadrao(tipo)), bool(corpo.permiteNegativo, false), bool(corpo.atendente, false),
             texto(corpo.responsavel, 60), texto(corpo.obs, 300), bool(corpo.exigeComprovante, false),
             lerRecebe(corpo.recebe, recebePadrao(tipo)), lerUsuarios(corpo.usuarios, []), destino ?? null]);
+        await formas.sincronizarCaixa(c, k.id, null, k);
         await auditar(c, { por, acao: 'criar', alvo: 'conta', alvoId: k.id, depois: daLinha(k) });
         if (saldoInicial) await lancarSaldoInicial(c, k, saldoInicial, dataSaldo, por);
         return daLinha({ ...k, saldo: k.saldo });
@@ -191,6 +193,7 @@ async function salvar(id, corpo, por) {
           novo.recebe, novo.usuarios, novo.destino_outros]);
       /* Desativado: os outros caixas que mandavam o cartão e o Pix para ele deixam de mandar */
       if (!k.ativo) await c.query('UPDATE caixa_contas SET destino_outros = NULL WHERE destino_outros = $1', [k.id]);
+      await formas.sincronizarCaixa(c, k.id, conta, k);
       await auditar(c, { por, acao: 'editar', alvo: 'conta', alvoId: k.id, antes: daLinha(conta), depois: daLinha(k) });
       /* Saldo inicial: só se troca enquanto o caixa não tem outro movimento. Depois, a correção é por ajuste. */
       if (temSaldo) {
@@ -206,6 +209,8 @@ async function salvar(id, corpo, por) {
   } catch (err) {
     if (err.code === '23505') falhar(409, 'Já existe um caixa com esse nome.');
     throw err;
+  } finally {
+    formas.invalidar();
   }
 }
 
@@ -215,6 +220,13 @@ async function salvar(id, corpo, por) {
  * Nos dois casos precisa estar fechado e com saldo zero.
  */
 async function excluir(id, por) {
+  try {
+    return await excluirNaTx(id, por);
+  } finally {
+    formas.invalidar();
+  }
+}
+async function excluirNaTx(id, por) {
   return db.tx(async (c) => {
     const conta = await mov.travarCaixa(c, id);
     if (conta.papel === 'historico') falhar(409, 'O caixa do histórico antigo não se exclui.');
@@ -225,6 +237,7 @@ async function excluir(id, por) {
       (SELECT count(*) FROM caixa_movimentos WHERE caixa = $1) + (SELECT count(*) FROM caixa_sessoes WHERE caixa = $1)
       + (SELECT count(*) FROM caixa_repasses WHERE origem = $1 OR destino = $1) AS n`, [conta.id]);
     await c.query('UPDATE caixa_contas SET destino_outros = NULL WHERE destino_outros = $1', [conta.id]);
+    await formas.tirarCaixa(c, conta.id); // sai das formas de pagamento (e deixa de ser o padrão de alguma)
     if (Number(u.n) === 0) {
       await c.query('DELETE FROM caixa_contas WHERE id = $1', [conta.id]);
       await auditar(c, { por, acao: 'excluir', alvo: 'conta', alvoId: conta.id, antes: daLinha(conta) });

@@ -80,11 +80,23 @@ const PORT = Number(process.env.PORT) || 3000;
    fica registrada no terminal, mas não derruba a loja inteira no meio do serviço */
 process.on('unhandledRejection', (err) => console.error('Erro não tratado (o servidor segue no ar):', err));
 
+/* Etapa 5: formas de pagamento (carga única e espelhos). Depois da loja e dos caixas, porque a carga lê os dois.
+   Se falhar, avisa no terminal e o sistema sobe como antes (nada ainda depende do cadastro); tenta de novo no próximo início. */
+async function prepararFormas() {
+  try {
+    const r = await require('./formas').preparar();
+    if (r) console.log(`✓ Formas de pagamento cadastradas (${r.formas}); o cardápio e os caixas continuam iguais`);
+  } catch (err) {
+    console.error('Formas de pagamento: a carga falhou:', err.message);
+  }
+}
+
 // Ao ligar, garante as tabelas (é seguro rodar sempre): uma atualização no Render já ajusta o Neon sozinha.
 async function iniciar() {
   await db.query(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
   await loja.carregar();
   await require('./caixa').preparar(); // caixas e categorias do sistema (caixa novo)
+  await prepararFormas();
   await criarAdminInicial();
   app.listen(PORT, () => {
     console.log('\n  Fomito rodando:');

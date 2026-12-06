@@ -32,6 +32,8 @@ async function main() {
   console.log('✓ Configurações e cardápio inicial');
   await require('./caixa').preparar();
   console.log('✓ Caixas e categorias do caixa');
+  await require('./formas').preparar();
+  console.log('✓ Formas de pagamento');
   if (!(await criarAdminInicial())) console.log('• Administrador já existia (não mexi)');
   console.log('\nPronto! Agora rode: npm run dev\n');
   await db.pool.end();

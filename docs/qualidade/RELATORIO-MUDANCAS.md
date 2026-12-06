@@ -1567,3 +1567,106 @@ A revisão de segurança não achou nada grave. Ela comprovou um defeito (S1) e 
 5. Tente desativar um **caixa aberto**: "… está aberto. Feche o caixa antes de mudar isso." Tente desativar o **único caixa que abre e fecha**: "É necessário manter pelo menos um caixa ativo que abre e fecha…".
 6. Com um caixa desativado: ele não aparece em **Abrir caixas**, na escolha do caixa ao **receber um pagamento**, na **Nova movimentação** nem em **Devolver de**. Em **Movimentações**, o filtro de caixas ainda o mostra "(desativado)" e o extrato dele continua lá.
 7. **Como atendente:** a página Caixas não tem "Mostrar desativados" nem o grupo Desativados; o resto está igual.
+
+## Etapa 5 · Formas de pagamento · lotes 0 e 1 (base, sem mudança visível) (local, branch `etapa5`; 289/289 em 06/12)
+
+Base: `ETAPA5-PLANO-TECNICO.md` (lotes 0 e 1) e `PLANO-CAIXA-E-CONFIGURACOES.md`, seções 8 e 11 a 16. Os pagamentos, os totais, os relatórios e as telas **ainda não leem o cadastro novo**: isso é o lote 2, depois do lote 2 da Etapa 3.
+
+### Lote 0 · teste de referência "publicação neutra"
+- `test/etapa5-publicacao-neutra.test.js` (novo): um roteiro de vendas com os serviços de verdade, em dois dias:
+  - dia 1: entrega em dinheiro com taxa de entrega e troco; entrega no crédito com taxa; retirada no Pix; retirada no débito corrigida para crédito (mesmo caixa); retirada no débito corrigida para Pix (troca de caixa); retirada em dinheiro com o valor corrigido pelo dono; mesa paga em dinheiro, débito e Pix; pagamento antecipado no crédito cancelado no mesmo dia (estorno); dois pagamentos antecipados (dinheiro e Pix); fechamento;
+  - dia 2: a gaveta abre de novo; os dois pedidos pagos no dia 1 são cancelados (devolução de outro dia, do caixa que guarda cada forma); uma venda no débito; fechamento.
+- Roda em dois cenários: **caixas separados** (gaveta só dinheiro, banco no Pix, maquininha no cartão) e **loja nova** ("Caixa 1" recebe tudo, então o fechamento dele confere cartão e Pix).
+- Fica gravado em `test/referencias/etapa5-publicacao-neutra.json`:
+  - os lançamentos de `caixa_movimentos` (caixa, valor, forma, categoria, descrição, chave, estado, correção);
+  - os fechamentos de cada caixa (`caixa_sessoes`) e os totais de cada um (`sessoes.totais`);
+  - o fechamento do dia (`caixas.dados`: vendas, por forma, correções);
+  - o saldo de cada caixa por forma.
+- A referência foi gravada **com o código de antes da Etapa 5** (commit do lote 0). Horários, datas e o id do pagamento no turno (que leva a hora) viram marcadores. Os números de pedido e de comanda começam sempre em 1001 e 2001.
+- Para gravar de novo (só com o código de antes, nunca para "fazer passar"): `GRAVAR_REFERENCIA=1`.
+
+### Lote 1 · cadastro, carga única, cópia em memória e espelhos
+
+**Tabela `formas_pagamento`** (`src/schema.sql:425-458`, nova, não destrutiva):
+- `codigo` único (o que fica gravado nos pagamentos), nome, descrição, ícone e ordem;
+- `tipo` (dinheiro, crédito, débito, Pix, vale-refeição, vale-alimentação, app, convênio, outro) e `grupo` **gerado** a partir do tipo (dinheiro, cartao, pix, outros, convenio);
+- `ativa`, `canais[]` (online, balcao, entrega, mesa), `caixas[]` e `caixa_padrao` (nulo = "Caixa de quem recebe");
+- `taxa_bp` (319 = 3,19%), `taxa_fixa` (centavos), `prazo_dias` e `prazo_tipo` (corridos ou úteis);
+- regras no banco: um dinheiro só, com o código `dinheiro`; um convênio só, com o código `convenio`; o caixa padrão precisa estar na lista de caixas da forma.
+
+**`src/formas.js`** (novo):
+- **Cópia em memória** (`:48-75`), com `invalidar()`. Uma leitura que começou antes de invalidar não guarda dado velho. Dentro de uma transação, as consultas aceitam `{ c }` e leem dela, sem guardar.
+- **Consultas** (`:79-139`): `lista({ ativas })`, `porCodigo`, `tipo`, `grupo`, `doCanal(canal, { antecipado })`, `aceitaCaixa`, `opcoesDe` e `padraoDe`.
+  - `doCanal` aceita online/cardapio, entrega/motoboy, balcao/retirada/frente e mesa/garcom/conta. "Pago no app" só aparece com `antecipado`.
+  - `padraoDe` segue a regra do plano: o padrão da forma, se estiver aberto; o caixa da pessoa; um caixa sem dono; o primeiro da lista.
+- **Espelho do cardápio** (`:148-178`): `cardapio.formasPagamento` no formato de antes (`{ id, nome, icone, sub, ativa }`).
+  - Ficam de fora o convênio (as telas antigas o acrescentam à parte) e as formas desligadas que as telas antigas não conheciam (vale e app): o garçom e o motoboy mostram até as desligadas, e a versão anterior não as aceita.
+  - Regravar aumenta a `versao` (as telas buscam o cardápio de novo) e a memória da loja acompanha (`loja.trocarFormas`).
+- **Espelho do `recebe`** (`:183-197`, `recalcularRecebe`): cada caixa **ativo** recebe os grupos das formas que entram nele, mantendo a ordem gravada. O caixa desativado fica como estava: é o que volta a valer se ele for reativado.
+- **Caixa ↔ forma** (`:201-226`):
+  - `tirarCaixa`: o caixa sai das formas e deixa de ser o padrão delas;
+  - `sincronizarCaixa`: só mexe no que **mudou** (grupo que entrou, grupo que saiu, desativado, reativado). Assim, salvar só o nome de um caixa não desfaz a lista de cada forma, que o lote 7 vai permitir editar.
+- **Carga única** `cargaB1` (`:237-280`), com o marco `formas_b1` e LOCK (`caixa_marcos` e `caixa_contas`):
+  - as 4 do JSON do cardápio, na ordem de lá, com o nome, o ícone, o texto e o `ativa` de lá. Uma antiga que faltar no JSON entra desligada, com o texto padrão;
+  - `vale` ("Vale-refeição") e `app` ("Pago no app", canais balcão e entrega) desligadas, e o `convenio` ligado;
+  - taxa 0, prazo 0 (corridos), caixa padrão nulo;
+  - `caixas` = os caixas ativos cujo `recebe` contém o grupo da forma (vale, app e convênio ficam sem caixa);
+  - na mesma transação: o `recebe` recalculado (fica igual) e o espelho do cardápio regravado (fica igual ao JSON, com `versao` + 1).
+- **`preparar()`** (`:283-288`): a carga e, nos inícios seguintes, o espelho do cardápio regravado **só se estiver diferente** (ex.: alguém voltou à versão anterior e mexeu nas formas por lá).
+
+**Onde a carga roda:**
+- `src/server.js:83-92` e `:99`: ao ligar, depois da loja e dos caixas (a carga lê os dois). Se falhar, avisa no terminal e o sistema sobe como antes (nada ainda depende do cadastro); tenta de novo no próximo início;
+- `src/setup-db.js:35`: no `npm run db:setup`.
+
+**`src/caixa/contas.js`:**
+- `:162` (caixa novo) e `:196` (caixa editado, inclusive desativar e reativar pelo interruptor): `formas.sincronizarCaixa`, na mesma transação;
+- `:240` excluir (apagar ou desativar): `formas.tirarCaixa`, na mesma transação;
+- `:212-214` e `:222-228`: a cópia em memória é esquecida depois da transação, gravando ou não.
+
+**`src/loja.js`:**
+- `:334-335`: `salvarCardapio` **não grava mais as formas**. O `PUT /cardapio` mantém o espelho que está no banco; o que vier da tela é ignorado. A taxa de entrega continua como estava (lote 5);
+- `:167-170`: `trocarFormas`, para a cópia em memória da loja acompanhar o espelho regravado.
+
+**`test/ajuda-banco.js:23` e `:43-44`:** `formas_pagamento` é apagada junto com as tabelas do caixa, e a carga roda **depois** dos `recebe` dos caixas do teste, como na publicação.
+
+**Testes** (`test/etapa5-formas.test.js`, novo, 4 testes com 23 partes):
+- carga igual ao JSON (ordem, nome, ícone, texto e `ativa`, com o crédito desligado e o Pix renomeado) e ao `recebe` (inclusive a ordem gravada e um caixa desativado, que não entra);
+- vale e app desligadas, convênio, taxa e prazo zerados, padrão nulo;
+- espelho igual ao JSON no banco e na memória, com `versao` + 1;
+- idempotente: rodar de novo não muda nada, nem a `versao`; duas cargas ao mesmo tempo, só uma grava; o `schema.sql` roda a cada início sem mexer no cadastro;
+- espelho mexido por fora: o próximo início regrava;
+- um dinheiro só, um convênio só e o padrão na lista (o banco recusa);
+- consultas: `tipo`, `grupo`, `doCanal` (app só antecipado), `aceitaCaixa`, a ordem do caixa marcado e a cópia em memória que não muda por fora;
+- `PUT /cardapio` com as formas mexidas (desligadas, renomeadas e uma inventada): o resto do cardápio é salvo e as formas não mudam;
+- caixa ↔ forma: caixa novo; editar o recebe; editar sem mexer no recebe não mexe nas formas; tirar o grupo do caixa padrão; desativar tira das listas e reativar põe de volta; excluir com histórico (desativa) e sem histórico (apaga); erro no meio de salvar não muda nada;
+- **publicação neutra**: os dois cenários do lote 0 passam com a carga feita (ela roda dentro do `zerar()`).
+
+**Verificação**
+- `node --check` em `src/formas.js`, `src/server.js` e `src/setup-db.js`, sem erro;
+- suíte completa: **289 de 289** (260 + 2 do lote 0 + 27 do lote 1, contando as partes).
+
+### Atenção
+- **O interruptor das formas em Configurações › "Loja e entrega" deixa de ter efeito até o lote 7.** Ele ainda aparece e o "Salvar" não dá erro, mas o servidor ignora as formas que vêm no `PUT /cardapio` (plano: "`salvarCardapio` deixa de gravar formas"). Nada disso vai para a produção antes da Etapa 5 completa. Se a branch for usada antes, dá para antecipar essa parte do lote 7 ou fazer uma ponte provisória (o `ativa` que vem da tela indo para o cadastro).
+- **"Vale-refeição":** o código `vale` já existia no caixa novo (lançamentos manuais). Conferir os lançamentos com `vale` antes de publicar (risco do plano).
+- Nada muda para quem usa o sistema: os pagamentos, os totais e as telas continuam lendo o JSON e as listas fixas; o espelho é igual ao JSON e o `recebe` dos caixas não muda.
+
+### Para os lotes seguintes
+- **Lote 2** (depois do lote 2 da Etapa 3): trocar pelo cadastro (`formas.grupo`, `formas.doCanal`, `formas.aceitaCaixa`, `formas.padraoDe`):
+  - `regras.FORMAS` e `conferirPagamento`;
+  - `movimentos.FORMAS`, `GRUPOS` e `SQL_GRUPO`;
+  - `ponte.PAPEL_DA_FORMA`, `destinoDoPagamento` e `outrosDoCaixa`;
+  - `contas.RECEBE`, `sessoes.totais` e `revisao.RESUMO`;
+  - `servicos.js`: as formas do cardápio em `criarPedido` (~618 e ~633) e ~881.
+
+  As consultas são assíncronas (`await`); dentro de uma transação, passar `{ c }`.
+- **Conflitos esperados com a Etapa 3:**
+  - `src/loja.js`: `salvarCardapio` (a Etapa 3 normaliza `online`/`cozinha` nos produtos; aqui mudou só a linha das formas, `:334-335`) e o `module.exports` (entrou `trocarFormas`);
+  - `src/caixa/ponte.js`, `src/regras.js` e `src/servicos.js` **não foram tocados**; o lote 2 mexe neles depois da junção;
+  - `test/ajuda-banco.js`: se a Etapa 3 mudar o `zerar()`, manter a carga das formas **depois** dos `recebe`.
+- **Lote 7** (telas):
+  - ao editar as formas, regravar o espelho (`formas.espelharCardapio()`) e o `recebe` (`formas.recalcularRecebe(c, ids)`) e chamar `formas.invalidar()` depois da transação;
+  - ordem das travas: `caixa_contas` antes de `formas_pagamento` (como em `contas.salvar`);
+  - `loja.gravar` regrava o cardápio inteiro a partir da memória: com as formas editadas com o sistema em uso, passar a regravação do espelho pelo mesmo caminho do `gravar` (ou ler o espelho do banco antes), para um não apagar o outro;
+  - a tela Caixas › "Formas que entram aqui" passa a editar a lista de cada forma; `sincronizarCaixa` continua valendo para o `recebe` por grupo.
+- **Lote 5** (entrega): `salvarCardapio` ainda grava `taxaEntrega` e `tempoEntrega` (`loja.js:305-306`).
+- **Lote 3**: `taxa_bp`, `taxa_fixa`, `prazo_dias` e `prazo_tipo` já existem, todos zerados.

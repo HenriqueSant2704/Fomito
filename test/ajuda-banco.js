@@ -20,7 +20,7 @@ if (URL_TESTE) {
 process.env.TZ ||= 'America/Sao_Paulo';
 process.env.JWT_SECRET ||= 'segredo-so-dos-testes-123';
 
-const TABELAS = ['caixa_anexos', 'caixa_meses', 'caixa_marcos', 'caixa_auditoria', 'caixa_movimentos', 'caixa_repasses', 'caixa_sessoes', 'caixa_categorias', 'caixa_contas'];
+const TABELAS = ['formas_pagamento', 'caixa_anexos', 'caixa_meses', 'caixa_marcos', 'caixa_auditoria', 'caixa_movimentos', 'caixa_repasses', 'caixa_sessoes', 'caixa_categorias', 'caixa_contas'];
 
 /**
  * Zera as tabelas do caixa novo e recria categorias e caixas.
@@ -40,6 +40,8 @@ async function zerar({ lojaNova = false } = {}) {
     await db.query(`INSERT INTO caixa_contas (papel, nome, tipo, controla_sessao, atendente, recebe, ordem) VALUES
       ('banco', 'Conta Pix / Banco', 'conta_bancaria', false, false, '{pix}', 3), ('maquininha', 'Maquininha (a receber)', 'carteira_digital', false, false, '{cartao}', 4)`);
   }
+  /* Etapa 5: as formas de pagamento saem dos caixas acima (a carga "formas_b1" lê o recebe de cada um), como na publicação */
+  await require('../src/formas').preparar();
   return db;
 }
 
