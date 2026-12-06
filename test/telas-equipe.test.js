@@ -334,7 +334,7 @@ test('janela do perfil: grupos com título, "Marcar todos", rótulos curtos e o 
   assert.match(eq, /id="eqPerfilTeto" inputmode="decimal" aria-label="Limite de desconto e acréscimo do perfil, em %" title="Obrigatório, de 0% a 100%\. Para não limitar o desconto, informe 100%\. O acréscimo vai até R\$ 200,00\."/);
   assert.match(eq, /data-eq-teto-campo \$\{comDesconto\(\) \? "" : "hidden"\}/, 'o limite só com "Dar desconto ou acréscimo"');
   assert.match(eq, /teto: comDesconto\(\) && t !== "" \? t : null/);
-  assert.match(eq, /title="Perfil de quem entra como atendente\. &quot;Ajustar a diferença do fechamento&quot; aqui também muda a opção de Configurações › Caixa\.">Do sistema/, 'a nota do perfil do sistema no title');
+  assert.match(eq, /title="Perfil de quem entra como atendente\. &quot;Ajustar a diferença do fechamento&quot; aqui também acerta a opção antiga da loja com o mesmo nome.">Do sistema/, 'a nota do perfil do sistema no title');
 });
 
 test('a conta das permissões efetivas da tela é a mesma do servidor', () => {
