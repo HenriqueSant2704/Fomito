@@ -294,6 +294,30 @@ async function formas(q, usuario) {
   };
 }
 
+/* ---------- Serviço por garçom (Etapa 5 · lote 6) ----------
+   As linhas do serviço da mesa (:serv) ativas no período, divididas por garçom (detalhes.servico.partes). A parte do
+   serviço paga no convênio não entra no caixa e fica de fora (aparece quando o convênio é pago, na fase E). */
+async function servico(q, usuario) {
+  const f = await filtro(q, usuario);
+  const { rows } = await db.query(`
+    SELECT m.valor, m.comanda, m.detalhes->'servico' AS servico FROM caixa_movimentos m JOIN caixa_categorias cat ON cat.id = m.categoria
+    WHERE m.caixa = ANY($1::int[]) AND m.status = 'ativo' AND m.origem = 'venda' AND cat.codigo = 'taxa_servico' AND m.data BETWEEN $2 AND $3`,
+  [f.caixas, f.periodo.de, f.periodo.ate]);
+  const por = new Map();
+  for (const x of rows) {
+    const partes = x.servico?.partes?.length ? x.servico.partes : [{ nome: '', valor: Number(x.valor) }];
+    for (const p of partes) {
+      const k = p.nome || '';
+      if (!por.has(k)) por.set(k, { nome: k || 'Sem garçom', valor: 0, mesas: new Set() });
+      const g = por.get(k);
+      g.valor += Number(p.valor) || 0;
+      if (x.comanda != null) g.mesas.add(x.comanda);
+    }
+  }
+  const lista = [...por.values()].map((g) => ({ nome: g.nome, valor: g.valor, mesas: g.mesas.size })).sort((a, b) => b.valor - a.valor || a.nome.localeCompare(b.nome));
+  return { tipo: 'servico', periodo: f.periodo, caixas: f.caixas, todos: f.todos, lista, total: lista.reduce((s, x) => s + x.valor, 0) };
+}
+
 /* ---------- A receber (Etapa 5 · lote 4) ----------
    As vendas com prazo que ainda vão entrar, de hoje em diante (o período não se aplica), por data prevista, forma e caixa */
 async function receber(q, usuario) {
@@ -329,7 +353,7 @@ async function descontos(q, usuario) {
   };
 }
 
-const RELATORIOS = { categorias, diario, saldos, sessoes, formas, descontos, receber };
+const RELATORIOS = { categorias, diario, saldos, sessoes, formas, descontos, receber, servico };
 function gerar(tipo, q, usuario) {
   if (!RELATORIOS[tipo]) falhar(404, 'Relatório não encontrado.');
   return RELATORIOS[tipo](q, usuario);

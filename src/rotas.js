@@ -235,6 +235,12 @@ r.delete('/usuarios/:usuario', admin, ok(async (req) => {
 
 /* ---------- Configurações, cardápio e mesas (administrador) ---------- */
 r.put('/config', admin, ok(async (req) => { await loja.salvarConfig(req.body); }));
+/* Etapa 5 · lote 6: serviço da mesa { ativo, bp, modo }, só o administrador */
+r.put('/config/servico', admin, ok(async (req) => {
+  const { config } = loja.obter();
+  await loja.salvarConfig({ ...config, mesa: { ...(config.mesa || {}), servico: { ...(config.mesa?.servico || {}), ...(req.body || {}) } } });
+  return loja.obter().config.mesa.servico;
+}));
 r.put('/cardapio', admin, ok(async (req) => { await loja.salvarCardapio(req.body); }));
 /* Etapa 5 · lote 5: aba Entrega de Configurações (taxa única e tempo estimado). Só o administrador, até a Etapa 4 */
 r.put('/loja/entrega', admin, ok((req) => loja.salvarEntrega(req.body || {})));
@@ -459,6 +465,8 @@ r.post('/comandas/:mesa/rodadas/:i/itens/:j/tirar', balcao, ok((req) => s.tirarI
 /* Cancelar um pedido inteiro da mesa ou a comanda toda (aberta por engano): atendente e administrador, com motivo */
 r.post('/comandas/:mesa/rodadas/:i/cancelar', balcao, ok((req) => s.cancelarRodada(req.params.mesa, req.params.i, req.body || {}, nome(req))));
 r.post('/comandas/:mesa/cancelar', balcao, ok((req) => s.cancelarComanda(req.params.mesa, req.body || {}, nome(req))));
+/* Etapa 5 · lote 6: incluir ou retirar o serviço da mesa ({ aplicar: true | false }), sem motivo; registra quem fez */
+r.post('/comandas/:mesa/servico', garcom, ok((req) => s.servicoNaComanda(req.params.mesa, req.body || {}, nome(req), req.usuario)));
 r.post('/comandas/:mesa/fechar', garcom, ok((req) => s.fecharComanda(req.params.mesa, req.body || {}, nome(req), req.usuario.perfil, req.usuario)));
 
 /* ---------- Caixa (administrador e atendente) ---------- */

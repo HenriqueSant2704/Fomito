@@ -2707,3 +2707,92 @@ Base: `ETAPA5-PLANO-TECNICO.md`, item 6. **Sem prazo no cadastro (a carga vem co
 1. Faça uma venda no crédito. A página Caixas mostra, na maquininha, "A receber R$ X · próximo R$ X em dd/mm".
 2. Abra Relatórios › A receber: a linha da venda, com Bruto, Taxa e Líquido. Exporte em CSV e PDF.
 3. Desfaça a venda: ela sai do relatório e da linha da página Caixas.
+
+## Etapa 5 · lote 6: serviço da mesa (local, branch `etapa5`; 462/462 em 06/12; servidor pronto, telas do garçom e do painel no lote 9)
+
+Base:
+- `ETAPA5-PLANO-TECNICO.md`, item 7;
+- decisões do dono nas seções 8, 11 e 14 de `PLANO-CAIXA-E-CONFIGURACOES.md`: retirar sem motivo, desconto sobre o total com serviço e **rateado na mesma proporção** entre consumo e serviço, divisão por garçom **na proporção do que cada um lançou**.
+
+**Desligado por padrão: a publicação continua neutra.**
+
+### O que mudou, por arquivo
+**`src/servico.js`** (novo)
+- `limpar` (`:25`): a configuração `{ ativo, bp (0 a 3000), modo: 'incluso' | 'opcional' }`.
+- `aplicado` (`:37`): a escolha da comanda; sem escolha, vale o modo.
+- `daComanda` (`:44`): `{ bp, valor, aplicado }` sobre o consumo.
+- `ratear` (`:51`): divide em centavos exatos (maior resto).
+- `pesos` (`:66`): quanto cada garçom lançou.
+  - O que veio pelo QR, ou foi lançado pelo caixa, atendente ou administrador, vai para quem fechou a conta, se for garçom.
+  - Se quem fechou foi o caixa, essa parte fica dividida entre os garçons da mesa na mesma proporção. Sem garçom, fica "Sem garçom".
+  - Rodada antiga, sem perfil: o perfil é buscado pela equipe.
+- `partes` (`:85`): o valor do serviço dividido pelos pesos.
+
+**Configuração**
+- `src/padrao/config.json`: `mesa.servico = { ativo: false, bp: 1000, modo: 'incluso' }`.
+- `src/loja.js:247`: `salvarConfig` limpa a configuração do serviço.
+- `src/loja.js:308`: `configPublica` leva a configuração para as telas.
+- Rota `PUT /api/config/servico` (só o administrador; `src/rotas.js:239`).
+
+**Na comanda**
+- `servicoNaComanda` (`src/servicos.js:1645`) e `POST /api/comandas/:mesa/servico { aplicar }` (garçom, atendente e administrador; `src/rotas.js:469`):
+  - incluir ou retirar **sem motivo**;
+  - registra quem fez e quando em `dados.servicoMesa.historico`;
+  - outra pessoa recebendo a conta ("em recebimento"): 409.
+- A comanda aberta mostra `servicoConta: { bp, valor, aplicado }` às telas, quando o serviço está ligado (`servicos.js:47`).
+- **Desvio do plano:** o estado da comanda fica em `dados.servicoMesa` (o plano dizia `dados.servico`), porque `dados.servico` já guarda o **valor** na comanda fechada e a tela do cliente lê esse campo ("Serviço (10%)").
+
+**`servicoDaMesa`** (`src/regras.js:167`): o gancho da Etapa 3 passa a devolver `{ bp, valor, aplicado }`. A Frente de caixa ("Contas para receber") reserva a conta com o total já com o serviço (`servicos.js:1746`).
+
+**Lançar na mesa** (`servicos.js:1311`): a rodada grava o `perfil` de quem lançou. Na rodada mista da Etapa 3, a parte sem cozinha também grava. A chave de envio da 3C entra no mesmo objeto `base`: conflito pequeno.
+
+**`fecharComanda`** (`servicos.js:1589-1628`)
+- Total = consumo + serviço. O **esperado inclui o serviço** (sem ele, 409 "A conta mudou").
+- O desconto (ou acréscimo) é sobre o total com serviço, e o serviço cobrado é rateado na mesma proporção (110 → 88: serviço 10 → 8).
+- O serviço cobrado é dividido entre os pagamentos, em centavos exatos e na proporção de cada um. Cada pagamento leva `servico`, `servicoBp` e `servicoPor` (os pesos).
+- A comanda fechada guarda `servico` (o valor, como antes), `servicoCobrado`, `servicoBp` e `servicoPor`, só quando houve serviço.
+
+**`src/caixa/ponte.js:183-190`** (`espelhar`)
+- A parte do serviço entra numa linha à parte: chave `:serv`, categoria nova `taxa_servico` ("Taxa de serviço (garçons)", `categorias.js:16`).
+- Essa linha leva `detalhes.servico = { bp, pesos, partes }`, com as partes por garçom.
+- O consumo fica na linha principal. A taxa da forma (lote 3) é sobre o total do pagamento.
+- `jaLancado` também procura `:serv`.
+
+**Adaptador** (`src/caixa/pagamentos.js:34` e `:73`): a linha `:serv` faz parte do pagamento (o valor soma tudo), e o pagamento remontado volta com `servico`, `servicoPor` e `servicoBp`.
+
+**Correção e redivisão**
+- Correção do valor (`servicos.js:391`): a parte do serviço acompanha, na mesma proporção.
+- Redivisão (`servicos.js:304`): o serviço cobrado é redividido entre as partes (centavos exatos), inclusive nas partes novas.
+
+**Relatório "Serviço por garçom"**
+- Servidor: `relatorios.js:300`. Exportação: `relatorios-exportar.js:101`. Aba na tela: `public/painel/relatorios.js:368`.
+- Soma as linhas `:serv` ativas do período por garçom, com o valor e a quantidade de mesas.
+
+### Limites (para depois)
+- **Telas** (lote 9):
+  - garçom: o botão "Retirar serviço" e o total com serviço;
+  - painel e Frente: a conta com serviço;
+  - Configurações › Caixa › Serviço da mesa (lote 7).
+- **Garçom com o app antigo:** com o serviço ligado, o total que ele manda não inclui o serviço e a conta é recusada (409 "A conta mudou"). **Só ligar o serviço depois de atualizar os aparelhos** (risco do plano).
+- A parte do serviço paga no **convênio** não entra no caixa, e por isso fica fora do relatório por garçom.
+- O repasse aos garçons fica para depois (decisão do dono).
+
+### Testes (`test/etapa5-servico.test.js`, novo: 2 testes, 8 partes)
+- Regras:
+  - rateio em centavos exatos e configuração limpa;
+  - pesos: o QR vai para o garçom que fechou; o caixa fechando divide entre os garçons; sem garçom; rodada antiga pelo perfil da equipe; partes.
+- Desligado (padrão): nada muda.
+- Ligado (10%, incluso):
+  - o esperado sem o serviço dá 409;
+  - dois pagamentos com o serviço dividido (545 / 455), as linhas `:serv` e o adaptador.
+- Desconto rateado (110 → 88: serviço 8,00), fechado pelo caixa, dividido 600 / 200 entre Gil e Léo.
+- Opcional:
+  - incluir e retirar com o histórico de quem fez;
+  - "em recebimento" de outra pessoa dá 409;
+  - a Frente reserva com o total com serviço.
+- Correção do valor (serviço 10 → 9), com uma taxa da maquininha sobre o total.
+- Redivisão (500 / 500).
+- A rodada do garçom guarda o perfil.
+- Relatório "Serviço por garçom" e exportação.
+
+Publicação neutra: idêntica. **Suíte completa: 462 de 462.**

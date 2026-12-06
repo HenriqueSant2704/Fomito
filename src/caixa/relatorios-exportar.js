@@ -16,6 +16,7 @@ const NOMES = {
   formas: 'Entradas por forma de pagamento',
   descontos: 'Descontos e valores a mais',
   receber: 'A receber',
+  servico: 'Serviço por garçom',
 };
 const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 const rotuloColuna = (id) => (id.length === 7 ? `${MESES[Number(id.slice(5, 7)) - 1]}/${id.slice(2, 4)}` : `${id.slice(8, 10)}/${id.slice(5, 7)}`);
@@ -95,6 +96,12 @@ const QUADROS = {
     }
     linhas.push({ k: 'total', c: ['Total de entradas', String(total([...r.formas, ...r.semForma].map((x) => x.qtd))), R(r.total), R(r.taxa || 0), R(r.total - (r.taxa || 0)), r.total ? '100%' : ''] });
     return { tabelas: [{ colunas: ['Forma', 'Lançamentos', 'Bruto', 'Taxa', 'Líquido', 'Parte'], linhas }], soma: [['Total das formas', r.totalFormas, '−'], ['Taxas', r.taxa || 0, '='], ['Líquido', r.liquido ?? r.totalFormas - (r.taxa || 0), 'total']] };
+  },
+  /* Etapa 5 · lote 6: o serviço da mesa por garçom, no período */
+  servico(r) {
+    const linhas = r.lista.map((x) => ({ k: '', c: [x.nome, String(x.mesas), R(x.valor)] }));
+    linhas.push({ k: 'total', c: ['Total', String(r.lista.reduce((s, x) => s + x.mesas, 0)), R(r.total)] });
+    return { tabelas: [{ colunas: ['Garçom', 'Mesas', 'Serviço'], linhas }], soma: [['Total do serviço', r.total, 'total']] };
   },
   /* Etapa 5 · lote 4: o que ainda vai entrar (de hoje em diante), por data prevista, forma e caixa */
   receber(r) {

@@ -121,6 +121,9 @@
     "atendenteAjusta": false,
     "taxaModo": "lancar"
   },
+  "mesa": {
+    "servico": { "ativo": false, "bp": 1000, "modo": "incluso" }
+  },
   "suporte": {
     "nome": "Miguel",
     "whatsapp": "(17) 99202-0369"

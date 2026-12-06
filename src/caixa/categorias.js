@@ -13,6 +13,7 @@ const PADRAO = [
   ['Vendas', 'Vendas no salão (mesas)', 'entrada', 'venda_salao'],
   ['Vendas', 'Revenda (bebidas e doces)', 'entrada', 'revenda'],
   ['Vendas', 'Taxa de entrega recebida', 'entrada', 'taxa_entrega'],
+  ['Vendas', 'Taxa de serviço (garçons)', 'entrada', 'taxa_servico'], // Etapa 5 · lote 6: o serviço da mesa
   ['Vendas', 'Recebimento de convênio', 'entrada', 'convenio'],
   ['Outras entradas', 'Repasse de app de delivery', 'entrada'],
   ['Outras entradas', 'Outras receitas', 'entrada'],

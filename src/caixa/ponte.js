@@ -74,7 +74,7 @@ const diaDoTurno = (turno) => turno?.dados?.dia || turno?.dados?.dias?.[turno.da
 /* ---------- Pagamentos → movimentos ---------- */
 
 async function jaLancado(c, chave) {
-  const { rows } = await c.query('SELECT id FROM caixa_movimentos WHERE chave = ANY($1::text[]) LIMIT 1', [[chave, `${chave}:taxa`, `${chave}:s`, `${chave}:maq`]]);
+  const { rows } = await c.query('SELECT id FROM caixa_movimentos WHERE chave = ANY($1::text[]) LIMIT 1', [[chave, `${chave}:taxa`, `${chave}:s`, `${chave}:maq`, `${chave}:serv`]]);
   return rows.length > 0;
 }
 
@@ -178,8 +178,16 @@ async function espelhar(c, turno, m, { migrar = null, substitui = null, corrigin
   const comReceb = (d) => (receb ? { ...d, recebimento: receb } : d);
   const comFoto = (d) => comReceb(foto ? { ...d, taxa: foto } : d);
   const feitos = [];
-  if (total - taxa > 0) feitos.push(await mov.gravar(c, conta, { ...base, detalhes: comFoto(detalhes), valor: total - taxa, categoria: await categorias.porCodigo(c, codigo), chave }, m.por, { livre }));
+  /* Etapa 5 · lote 6: o serviço da mesa (m.servico, reais) entra numa linha à parte (:serv, categoria taxa_servico),
+     com a divisão por garçom (m.servicoPor = os pesos de quem lançou). O consumo fica na linha principal. */
+  const serv = migrar ? 0 : Math.min(total - taxa, Math.max(0, cent(m.servico)));
+  if (total - taxa - serv > 0) feitos.push(await mov.gravar(c, conta, { ...base, detalhes: comFoto(detalhes), valor: total - taxa - serv, categoria: await categorias.porCodigo(c, codigo), chave }, m.por, { livre }));
   if (taxa > 0) feitos.push(await mov.gravar(c, conta, { ...base, detalhes: feitos.length ? comReceb(detalhes) : comFoto(detalhes), valor: taxa, categoria: await categorias.porCodigo(c, 'taxa_entrega'), descricao: `Taxa de entrega · ${m.ref || ''}`, chave: `${chave}:taxa`, substitui: feitos.length ? null : substitui }, m.por, { livre }));
+  if (serv > 0) {
+    const servico = { ...(m.servicoBp != null ? { bp: m.servicoBp } : {}), pesos: m.servicoPor || [], partes: require('../servico').partes(serv, m.servicoPor) };
+    feitos.push(await mov.gravar(c, conta, { ...base, detalhes: { ...(feitos.length ? comReceb(detalhes) : comFoto(detalhes)), servico }, valor: serv,
+      categoria: await categorias.porCodigo(c, 'taxa_servico'), descricao: `Serviço · ${m.ref || ''}`, chave: `${chave}:serv`, substitui: feitos.length ? null : substitui }, m.por, { livre }));
+  }
   /* Modo "lançar": a saída "Taxa da maquininha" no mesmo caixa, forma, sessão e data (chave :maq) */
   if (feitos.length) await taxas.lancarSaida(c, conta, { foto, venda: feitos[0], m, turno, chave, data, por: m.por });
   /* Venda rápida desfeita (na migração): entra e já sai cancelada, como foi */

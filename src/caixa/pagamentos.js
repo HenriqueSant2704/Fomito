@@ -30,7 +30,8 @@ const SQL_LINHAS = `
   WHERE m.origem = 'venda' AND m.detalhes ? 'ref'`;
 
 /** Versão e se é a linha da taxa, pela chave (cx<turno>:<ref>:<versão>[:taxa]) */
-const partes = (chave) => { const p = String(chave || '').split(':'); return { versao: Number(p[2]) || 0, taxa: p[3] === 'taxa' }; };
+/* Etapa 5 · lote 6: a linha do serviço da mesa (:serv) também faz parte do pagamento; extra = qualquer linha à parte */
+const partes = (chave) => { const p = String(chave || '').split(':'); return { versao: Number(p[2]) || 0, taxa: p[3] === 'taxa', serv: p[3] === 'serv', extra: p[3] != null }; };
 
 /** O "desfeita" do caixa antigo, a partir do cancelamento (o motivo volta a ser o que a tela mostrava) */
 function desfeitaDe(cancelado) {
@@ -54,7 +55,7 @@ function remontarUm(linhas) {
   }
   /* A ordem das versões é a da cadeia "substitui": cada correção lança a versão seguinte (maior + 1) no lugar da anterior */
   const ordem = [...versoes.keys()].sort((a, b) => a - b).map((v) => versoes.get(v));
-  const principal = (grupo) => grupo.find((x) => !partes(x.chave).taxa) || grupo[0];
+  const principal = (grupo) => grupo.find((x) => !partes(x.chave).extra) || grupo.find((x) => !partes(x.chave).taxa) || grupo[0];
   const atual = ordem[ordem.length - 1];
   const p0 = principal(atual);
   const d = p0.detalhes || {};
@@ -68,6 +69,13 @@ function remontarUm(linhas) {
   p.ref = partes(p0.chave).taxa ? String(p0.descricao || '').replace(/^Taxa de entrega · /, '') : p0.descricao;
   p.forma = p0.forma;
   p.valor = atual.reduce((s, x) => s + Number(x.valor), 0) / 100;
+  /* Serviço da mesa (lote 6): a parte do serviço e os pesos por garçom voltam para a correção e a redivisão */
+  const servs = atual.filter((x) => partes(x.chave).serv);
+  if (servs.length) {
+    p.servico = servs.reduce((s, x) => s + Number(x.valor), 0) / 100;
+    if (servs[0].detalhes?.servico?.pesos) p.servicoPor = servs[0].detalhes.servico.pesos;
+    if (servs[0].detalhes?.servico?.bp != null) p.servicoBp = servs[0].detalhes.servico.bp;
+  }
   if (d.recebido != null) p.recebido = d.recebido;
   if (d.troco != null) p.troco = d.troco;
   if (d.ajuste) p.ajuste = d.ajuste;

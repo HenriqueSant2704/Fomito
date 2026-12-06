@@ -17,6 +17,7 @@ const mov = require('./caixa/movimentos');
 const sessoes = require('./caixa/sessoes');
 const categorias = require('./caixa/categorias'); // categoria do sistema "estorno" (devolução de pedido pago num caixa já fechado)
 const formasPag = require('./formas'); // Etapa 5 · lote 2: o cadastro das formas de pagamento
+const servicoMesa = require('./servico'); // Etapa 5 · lote 6: o serviço da mesa
 const receber = require('../public/compartilhado/js/caixas-receber.js'); // caixa padrão da devolução (a mesma regra de quem recebe)
 /* Fase C: os pagamentos do turno marcado vêm do caixa novo (adaptador); os do turno antigo, do JSON */
 const pagamentos = require('./caixa/pagamentos');
@@ -42,7 +43,9 @@ function comandaDaLinha(r, { equipe = false, usuario = null } = {}) {
   const rodadas = (dados.rodadas || []).map(({ telefone: _t, ...rd }) => rd);
   /* O celular que o garçom anotou ao abrir a comanda só aparece para a equipe (painel e garçom), nunca no celular do cliente */
   /* As correções do caixa na comanda (quem corrigiu e o motivo) também são só da equipe */
-  return { ...dados, ...(equipe && telefone ? { telefone } : {}), ...(equipe && correcoes ? { correcoes } : {}), rodadas, mesa: r.mesa, numero: r.numero || undefined, total: Number(r.total) };
+  /* Etapa 5 · lote 6: na conta aberta, o serviço de agora (só com o serviço ligado na loja), para as telas */
+  const servicoConta = r.aberta && servicoMesa.config().ativo ? servicoDaMesa(r) : null;
+  return { ...dados, ...(equipe && telefone ? { telefone } : {}), ...(equipe && correcoes ? { correcoes } : {}), ...(servicoConta ? { servicoConta } : {}), rodadas, mesa: r.mesa, numero: r.numero || undefined, total: Number(r.total) };
 }
 const comandaDaEquipe = (r, usuario = null) => comandaDaLinha(r, { equipe: true, usuario });
 
@@ -297,9 +300,13 @@ async function redividirComanda(numero, { pessoas, forma = 'pix', motivo }, por)
     const valores = Array.from({ length: novas }, (_, i) => (i === novas - 1 ? arred(total - parte * (novas - 1)) : parte));
     const agora = Date.now();
     const registro = (antes, depois) => ({ em: agora, por, motivo: texto(motivo, 200), antes, depois });
+    /* Serviço da mesa (lote 6): o serviço cobrado é redividido entre as partes, na proporção do valor de cada uma */
+    const servRedividido = servicoMesa.ratear(Math.round(Number(linha.dados.servicoCobrado || 0) * 100), valores.map((v) => Math.round(v * 100)));
+    const servDe = (i) => (servRedividido[i] > 0 ? { servico: servRedividido[i] / 100, servicoBp: linha.dados.servicoBp, servicoPor: linha.dados.servicoPor || [] } : null);
     movs.forEach((m, i) => {
       const antes = Object.fromEntries(CAMPOS.map((k) => [k, m[k] ?? null]));
       m.valor = valores[i];
+      if (servDe(i)) Object.assign(m, servDe(i)); else delete m.servico;
       if (m.forma === 'dinheiro') { m.recebido = Math.max(m.recebido ?? 0, m.valor); m.troco = arred(m.recebido - m.valor); }
       m.divisao = novas;
       (m.correcoes ||= []).push(registro(antes, Object.fromEntries(CAMPOS.map((k) => [k, m[k] ?? null]))));
@@ -314,7 +321,7 @@ async function redividirComanda(numero, { pessoas, forma = 'pix', motivo }, por)
     const novos = [];
     for (let i = movs.length; i < novas; i++) {
       const novo = { id: idNovo(caixa, agora), hora: agora, tipo: 'comanda', comanda: Number(numero), divisao: novas,
-        ref: `${mesaTexto(linha.mesa)} · comanda #${numero}`, forma: f, valor: valores[i], ...(f === 'dinheiro' ? { recebido: valores[i], troco: 0 } : {}), por };
+        ref: `${mesaTexto(linha.mesa)} · comanda #${numero}`, forma: f, valor: valores[i], ...(f === 'dinheiro' ? { recebido: valores[i], troco: 0 } : {}), ...(servDe(i) || {}), por };
       novo.correcoes = [registro({ forma: null, valor: null, recebido: null, troco: null, ref: null }, Object.fromEntries(CAMPOS.map((k) => [k, novo[k] ?? null])))];
       await ponte.espelhar(c, caixa, novo);
       anotar(caixa, novo);
@@ -380,6 +387,8 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '') {
     }
     if (CAMPOS.every((k) => antes[k] === depois[k]) && novoCaixa === antesCaixa) falhar(400, 'Nada foi alterado.');
     CAMPOS.forEach((k) => { if (depois[k] == null) delete m[k]; else m[k] = depois[k]; });
+    /* Serviço da mesa (lote 6): valor corrigido → a parte do serviço acompanha, na mesma proporção */
+    if (m.servico && Number(antes.valor) > 0 && depois.valor !== Number(antes.valor)) m.servico = Math.round(cent(m.servico) * depois.valor / Number(antes.valor)) / 100;
     if (novoCaixa) m.caixa = novoCaixa; else delete m.caixa;
     if (novoCaixa !== antesCaixa) Object.assign(antes, { caixa: antesCaixa, caixaNome: m.caixaNome || null });
     const correcao = { em: Date.now(), por, motivo: texto(motivo, 200), antes, depois };
@@ -1299,7 +1308,7 @@ async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', qu
   const agora = Date.now();
   const comCozinha = itens.filter((i) => vaiParaCozinha(cardapio.produtos.find((p) => p.id === i.id)));
   const semCozinha = itens.filter((i) => !comCozinha.includes(i));
-  const base = { hora: agora, por, ...(quem ? { quem } : {}) }; // quem: nome do garçom/atendente que lançou
+  const base = { hora: agora, por, ...(quem ? { quem } : {}), ...(por !== 'qr' && usuario?.perfil ? { perfil: usuario.perfil } : {}) }; // quem: nome do garçom/atendente que lançou; perfil (lote 6): para o serviço por garçom
   const rodadas = [
     ...(comCozinha.length ? [{ ...base, status: 'recebido', itens: comCozinha }] : []),
     ...(semCozinha.length ? [{ ...base, status: 'pronto', prontoEm: agora, semCozinha: true, itens: semCozinha }] : []),
@@ -1576,8 +1585,9 @@ async function fecharComanda(mesa, { pagamentos, pessoas = 1, ajuste, esperado }
     const linha = await comandaAberta(c, Number(mesa));
     if (!linha) falhar(404, 'Essa comanda já foi fechada.');
     conferirRecebendo(linha.dados, usuario || { nome: por }, `A ${mesaTexto(linha.mesa)} está sendo recebida`);
-    /* Taxa de serviço da mesa: gancho da Etapa 5 (servicoDaMesa); hoje a conta é só o consumo */
-    const taxa = arred(servicoDaMesa(linha) || 0);
+    /* Serviço da mesa (Etapa 5 · lote 6): total = consumo + serviço; o esperado da tela inclui o serviço */
+    const sv = servicoDaMesa(linha);
+    const taxa = sv.valor;
     const totalFinal = arred(Number(linha.total) + taxa);
     conferirEsperado(esperado, totalFinal);
     const conferidos = [];
@@ -1596,15 +1606,26 @@ async function fecharComanda(mesa, { pagamentos, pessoas = 1, ajuste, esperado }
     const pago = arred(conferidos.reduce((s, p) => s + p.valor, 0));
     if (Math.abs(pago - cobrar) > 0.02) falhar(400, `Os pagamentos somam ${pago.toFixed(2).replace('.', ',')}, mas a conta é ${cobrar.toFixed(2).replace('.', ',')}.`);
 
+    /* Serviço (lote 6): o desconto (ou acréscimo) é rateado na mesma proporção entre consumo e serviço; o serviço cobrado
+       é dividido entre os pagamentos (centavos exatos) e, em cada um, por garçom (servicoPor) */
+    const servCobrado = taxa > 0 ? Math.round((cent(taxa) * cent(cobrar)) / cent(totalFinal)) : 0;
+    const servPartes = servicoMesa.ratear(servCobrado, conferidos.map((p) => cent(p.valor)));
+    const servicoPor = servCobrado > 0 ? await servicoMesa.pesos(linha.dados, { nome: por, perfil: usuario?.perfil || perfil },
+      async (quem) => (await c.query('SELECT perfil FROM usuarios WHERE lower(nome) = lower($1) LIMIT 1', [quem])).rows[0]?.perfil || null) : [];
+
     const { rows: [{ n }] } = await c.query("SELECT nextval('comandas_num')::int AS n");
     const forma = conferidos.length > 1 ? 'misto' : conferidos[0].forma;
     const divisao = Math.min(50, Math.max(1, parseInt(pessoas, 10) || 1)); // em quantas pessoas a conta foi dividida
-    const dados = { ...linha.dados, numero: n, fechadaEm: Date.now(), forma, pagamentos: conferidos, servico: taxa, divisao, por, pediuConta: false, ...(ajusteValor ? { ajusteValor } : {}), recebendo: undefined };
+    const dados = { ...linha.dados, numero: n, fechadaEm: Date.now(), forma, pagamentos: conferidos, servico: taxa, divisao, por, pediuConta: false, ...(ajusteValor ? { ajusteValor } : {}), recebendo: undefined,
+      ...(taxa > 0 ? { servicoBp: sv.bp, servicoCobrado: servCobrado / 100, servicoPor } : {}) };
     const { rows } = await c.query(
       'UPDATE comandas SET aberta = false, numero = $2, fechada_em = now(), dados = $3, total = $4 WHERE id = $1 RETURNING *',
       [linha.id, n, dados, totalFinal]);
     /* O ajuste fica só no 1º pagamento da mesa, para não contar o desconto uma vez por pessoa */
-    for (const [i, p] of conferidos.entries()) await registrar(c, caixa, { tipo: 'comanda', comanda: n, divisao, ref: `${mesaTexto(linha.mesa)} · comanda #${n}`, ...p, ...(i === 0 ? ajusteDoMovimento(ajusteValor) : {}), por });
+    for (const [i, p] of conferidos.entries()) {
+      const servico = servPartes[i] > 0 ? { servico: servPartes[i] / 100, servicoBp: sv.bp, servicoPor } : {};
+      await registrar(c, caixa, { tipo: 'comanda', comanda: n, divisao, ref: `${mesaTexto(linha.mesa)} · comanda #${n}`, ...p, ...servico, ...(i === 0 ? ajusteDoMovimento(ajusteValor) : {}), por });
+    }
     const fechada = comandaDaLinha(rows[0]);
     /* Agradece no WhatsApp cada pessoa da mesa que pediu pelo QR e deixou o celular (uma vez cada) */
     const vistos = new Set();
@@ -1614,6 +1635,27 @@ async function fecharComanda(mesa, { pagamentos, pessoas = 1, ajuste, esperado }
       avisarMesa(fechada, r, 'mesa_fechada', cobrar);
     }
     return fechada;
+  });
+}
+
+/**
+ * Serviço da mesa (Etapa 5 · lote 6): incluir ou retirar o serviço da conta aberta. Sem motivo (decisão do dono):
+ * registra quem fez e quando em dados.servicoMesa.historico. Respeita o "em recebimento" (outra pessoa recebendo: 409).
+ */
+async function servicoNaComanda(mesa, { aplicar } = {}, por, usuario = null) {
+  const cfg = servicoMesa.config();
+  if (!cfg.ativo) falhar(409, 'O serviço da mesa está desligado nas configurações.');
+  if (typeof aplicar !== 'boolean') falhar(400, 'Informe se o serviço entra na conta.');
+  return db.tx(async (c) => {
+    const linha = await comandaAberta(c, Number(mesa));
+    if (!linha) falhar(404, 'Essa comanda já foi fechada.');
+    conferirRecebendo(linha.dados, usuario || { nome: por }, `A ${mesaTexto(linha.mesa)} está sendo recebida`);
+    const d = linha.dados;
+    const antes = servicoMesa.aplicado(d, cfg);
+    d.servicoMesa = { aplicado: aplicar, historico: [...(d.servicoMesa?.historico || []), { em: Date.now(), por, aplicado: aplicar }].slice(-50) };
+    if (antes === aplicar) return comandaDaEquipe(linha); // nada mudou (não registra de novo)
+    const { rows: [nova] } = await c.query('UPDATE comandas SET dados = $2 WHERE id = $1 RETURNING *', [linha.id, d]);
+    return comandaDaEquipe(nova);
   });
 }
 
@@ -1701,7 +1743,7 @@ async function reservarRecebimento({ mesa, pedido, assumir = false } = {}, usuar
       if (!linha) falhar(404, `A ${mesaTexto(mesa)} não tem conta aberta.`);
       linha.dados.recebendo = tomar(linha.dados, `A ${mesaTexto(linha.mesa)} está sendo recebida`);
       const { rows: [nova] } = await c.query('UPDATE comandas SET dados = $2 WHERE id = $1 RETURNING *', [linha.id, linha.dados]);
-      return { mesa: nova.mesa, recebendo: marca, total: arred(Number(nova.total) + (servicoDaMesa(nova) || 0)) };
+      return { mesa: nova.mesa, recebendo: marca, total: arred(Number(nova.total) + servicoDaMesa(nova).valor) };
     }
     let total = 0;
     const p = await alterarPedido(c, pedido, async (atual) => {
@@ -2578,6 +2620,6 @@ module.exports = {
   abrirCaixas, fecharUmCaixa, juntarCaixa, vendaRapida, desfazerVendaRapida, corrigirMovimento, redividirComanda,
   venderNaFrente, desfazerVendaFrente, opcoesDesfazerFrente, reservarRecebimento, liberarRecebimento, acrescentarNaConta,
   criarPedido, editarPedido, avancarPedido, ajustarPedido, pagarPedido, aCobrar, cancelarPedido, opcoesDevolucao, sairParaEntrega, concluirEntrega,
-  lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
+  lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, servicoNaComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
   buscarCliente, salvarCliente, removerEnderecoCliente, criarClientePelaLoja, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, definirSenhaComCodigo,
 };

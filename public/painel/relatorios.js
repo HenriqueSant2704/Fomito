@@ -23,6 +23,7 @@ const REL_ABAS = [
   ["formas", "cartao", "Formas de pagamento"],
   ["descontos", "moeda", "Descontos"],
   ["receber", "relogio", "A receber"], // Etapa 5 · lote 4
+  ["servico", "mesa", "Serviço por garçom"], // Etapa 5 · lote 6
 ];
 /* Em quais abas o "Ignorar repasses" muda alguma coisa (no saldo numa data e nas sessões não muda) */
 const REL_COM_REPASSE = ["categorias", "diario", "formas"];
@@ -159,7 +160,7 @@ function desenharRelatorios() {
   const corpo = faltaData() ? `<div class="card painel-card"><p class="suave rel-vazio">Selecione as datas inicial e final.</p></div>`
     : rel.erro ? `<div class="card painel-card"><p class="form-erro">${finEsc(rel.erro)}</p></div>`
       : !r || r.tipo !== f.aba ? `<div class="card painel-card"><p class="suave rel-vazio">Carregando…</p></div>`
-        : ({ categorias: relCategorias, diario: relDiario, saldos: relSaldos, sessoes: relSessoes, formas: relFormas, descontos: relDescontos, receber: relReceber })[f.aba](r);
+        : ({ categorias: relCategorias, diario: relDiario, saldos: relSaldos, sessoes: relSessoes, formas: relFormas, descontos: relDescontos, receber: relReceber, servico: relServico })[f.aba](r);
   secao.innerHTML = `
     <nav class="abas">${REL_ABAS.map(([id, ic, nome]) => `<button class="aba ${f.aba === id ? "ativo" : ""}" data-aba-rel="${id}">${icone(ic, "ic--sm")}${nome}</button>`).join("")}</nav>
     ${filtrosRel()}
@@ -360,6 +361,22 @@ function relFormas(r) {
         </div>
         <p class="pequeno fraco">Vendas em convênio são consideradas quando o cliente efetua o pagamento. A taxa de entrega é somada à forma em que foi paga.</p>
       </div>
+    </div>`;
+}
+
+/* ---------- Serviço por garçom (Etapa 5 · lote 6) ---------- */
+function relServico(r) {
+  return `
+    <div class="card painel-card">
+      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Serviço por garçom <span class="suave" style="font-weight:500">· ${periodoTextoRel(r.periodo)}</span></h3><span class="pequeno suave">${finEsc(nomeCaixasRel(r))}</span></div></div>
+      <div class="tabela-rolagem">
+        <table class="tabela rel-tabela">
+          <thead><tr><th>Garçom</th><th class="dir">Mesas</th><th class="dir">Serviço</th></tr></thead>
+          <tbody>${r.lista.map((x) => `<tr><td>${finEsc(x.nome)}</td><td class="dir num">${x.mesas}</td><td class="dir num forte">${moedaC(x.valor)}</td></tr>`).join("") || `<tr><td colspan="3" class="suave rel-vazio">Nenhum serviço neste período.</td></tr>`}</tbody>
+          ${r.lista.length ? `<tfoot><tr><td class="forte">Total</td><td></td><td class="dir num forte">${moedaC(r.total)}</td></tr></tfoot>` : ""}
+        </table>
+      </div>
+      <p class="pequeno fraco">Na proporção do que cada garçom lançou. O que veio pelo QR vai para quem fechou a conta.</p>
     </div>`;
 }
 

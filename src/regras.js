@@ -161,8 +161,9 @@ const ajusteDoMovimento = (a) => (a ? { ajuste: { total: a.total, diferenca: a.d
 /* ---------- Frente de caixa (Etapa 3): ganchos da Etapa 5 ----------
    formasDaFrente: as formas que a Frente de caixa aceita. Etapa 5 · lote 2: as do cadastro no canal balcão
    (formas.recebiveisDoCanal) e o convênio (só como forma única, conferido à parte).
-   servicoDaMesa: a taxa de serviço da mesa (Etapa 5, configurável); hoje não existe (0). */
+   servicoDaMesa: a taxa de serviço da mesa (Etapa 5 · lote 6): { bp, valor (reais), aplicado } da comanda aberta,
+   pela configuração da loja (src/servico.js). Desligado (padrão): valor 0. */
 const formasDaFrente = async ({ c = null } = {}) => [...(await formas.recebiveisDoCanal('frente', { c })), 'convenio'];
-const servicoDaMesa = (_comanda) => 0;
+const servicoDaMesa = (comanda) => require('./servico').daComanda(comanda);
 
 module.exports = { adicionaisDo, opcoesEscolha, soNaLoja, vaiParaCozinha, bolsasMotoboys, bolsasDe, montarItem, montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, podeAjustar, formasDaFrente, servicoDaMesa, SO_ADMIN_AJUSTA, MAX_A_MAIS, FORMAS, VENDAS };
