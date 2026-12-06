@@ -75,7 +75,7 @@
   const padraoDoAtendente = (atendenteAjusta) =>
     CHAVES.filter((k) => ATENDENTE_PADRAO.includes(k) || (k === "caixa.ajustar_diferenca" && atendenteAjusta === true));
 
-  /* Página do painel (data-secao) → chave que a mostra. "contas" é Configurações › Caixa. */
+  /* Página do painel (data-secao) → chave que a mostra. "contas" era Configurações › Caixa: hoje abre a aba Caixas de Configurações (painel.js). */
   const TELA_DA_SECAO = {
     dashboard: "tela.visao_geral",
     pedidos: "tela.pedidos",

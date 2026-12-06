@@ -55,7 +55,9 @@ test('souAdmin() só nos lugares da lista fixa (o que não é permissão: Equipe
      em cada caixa (Etapa 5, lotes 10b e 10c, a confirmar com o dono). Lugar novo: decida se é mesmo só do administrador. */
   const PERMITIDAS = {
     'painel/equipe.js': 2, // a página Equipe (só leitura para os outros) e o clique nela
-    'painel/financeiro.js': 6, // carregar as formas, a aba Formas, o conteúdo dela, Equipe e Perfis, "Formas que entram aqui" e o recebe
+    /* 07/12 (Configurações reorganizadas): a aba Pagamentos (formas e modo da taxa) é decidida em configuracoes.js */
+    'painel/configuracoes.js': 1, // a aba Pagamentos
+    'painel/financeiro.js': 4, // carregar as formas, o atalho Permissões (Equipe › Perfis), "Formas que entram aqui" e o recebe
   };
   const achadas = {};
   for (const arq of arquivos) {

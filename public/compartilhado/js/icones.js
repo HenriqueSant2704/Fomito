@@ -19,6 +19,7 @@ Fomito.icones = {
   voltar:     '<path d="M19 12H5M11 18l-6-6 6-6"/>',
   seta:       '<path d="m9 6 6 6-6 6"/>',
   esquerda:   '<path d="m15 6-6 6 6 6"/>',
+  trocar:     '<path d="M4 8h15m-4-4 4 4-4 4"/><path d="M20 16H5m4-4-4 4 4 4"/>', // duas setas em sentidos opostos (inverter)
   cima:       '<path d="m6 15 6-6 6 6"/>',
   baixo:      '<path d="m6 9 6 6 6-6"/>',
   telefone:   '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',

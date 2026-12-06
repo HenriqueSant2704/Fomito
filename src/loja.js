@@ -336,7 +336,7 @@ async function salvarCardapio(recebido) {
      dizer "salvo" e ignorar. A mesma taxa (o painel atual manda o cardápio inteiro) ou sem o campo: segue normalmente. */
   const taxaRecebida = recebido.lanchonete?.taxaEntrega;
   if (taxaRecebida !== undefined && Math.round(numero(taxaRecebida) * 100) !== Math.round(Number(atual.cardapio.lanchonete.taxaEntrega || 0) * 100)) {
-    falhar(409, 'A taxa de entrega agora fica em Configurações › Entrega. Atualize a página.');
+    falhar(409, 'A taxa de entrega agora fica em Configurações › Loja. Atualize a página.');
   }
   /* Ordem dos produtos (revisão independente, 06/12): o painel manda a "versao" que conhece e o servidor só grava se
      ninguém mudou a loja desde então (conferido de novo, no banco, ao gravar). Sem o campo (os outros salvamentos

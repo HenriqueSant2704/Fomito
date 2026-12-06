@@ -4,7 +4,7 @@
    Carregado antes do painel.js (usa dados, moeda, icone, $, toast dele).
    Páginas que vêm deste arquivo:
      1. Movimentações       → a lista única: filtros, busca, totais (Entradas − Saídas = Consolidado)
-     2. Configurações › Caixa (seção contas) → cada caixa com o saldo agora, cadastro e categorias
+     2. Configurações › Caixas (aba de Configurações) → o cadastro dos caixas numa tabela e as categorias
      3. Janelas         → nova movimentação (entrada, saída ou repasse), detalhe
                           (editar, cancelar), caixa, categoria
      4. Comprovantes    → foto ou PDF no lançamento, no repasse e no detalhe
@@ -23,7 +23,6 @@ const fin = {
   usuarios: [],      // quem já lançou (filtro Usuário)
   extrato: null,     // GET /financeiro/movimentos
   erro: "",
-  abaContas: "caixas",
   filtro: null,      // lido do navegador na primeira vez (filtroMov)
   multiAberto: false, // a lista de caixas do filtro está aberta (continua aberta ao marcar)
   maisAberto: null,   // "Mais filtros" aberto (null: abre sozinho quando há um desses filtros ligado)
@@ -63,8 +62,6 @@ const PERIODOS_MOV = [["hoje", "Hoje"], ["ontem", "Ontem"], ["mes", "Este mês"]
 const ICONE_CAIXA = { dinheiro_fisico: "dinheiro", conta_bancaria: "conta", carteira_digital: "cartao", app_delivery: "externo", entregador: "entrega", outro: "moeda" };
 /* O que um caixa recebe nos pagamentos (o restaurante escolhe no cadastro) */
 const RECEBE_FIN = { dinheiro: "Dinheiro", cartao: "Cartão", pix: "Pix" };
-const textoRecebe = (k) => ((k.recebe || []).length ? `Recebe ${(k.recebe || []).map((f) => RECEBE_FIN[f] || f).join(", ").replace(/, ([^,]*)$/, " e $1")}` : "Não recebe pagamentos: apenas guarda valores");
-const textoUsuarios = (k) => ((k.usuarios || []).length ? `Usuários: ${(k.usuarios || []).map(finEsc).join(", ")}` : "Disponível para toda a equipe");
 
 const finContas = () => fin.contas?.contas || [];
 const finConta = (id) => finContas().find((k) => k.id === Number(id));
@@ -76,10 +73,13 @@ const contaFechada = (k) => k.controlaSessao && !k.sessaoAberta;
 async function carregarBaseFin(forcar = false) {
   if (fin.contas && fin.categorias && !forcar) return;
   try {
+    /* Quem já lançou (filtro de Movimentações): só com a permissão dela. Sem isso, o pedido era recusado e os caixas não
+       carregavam em Configurações › Caixas para quem tem Configurações e não tem Movimentações */
     const [contas, categorias, usuarios] = await Promise.all([
-      Fomito.api("GET", "/financeiro/contas"), Fomito.api("GET", "/financeiro/categorias"), Fomito.api("GET", "/financeiro/movimentos/usuarios")]);
+      Fomito.api("GET", "/financeiro/contas"), Fomito.api("GET", "/financeiro/categorias"),
+      pode("tela.movimentacoes") ? Fomito.api("GET", "/financeiro/movimentos/usuarios") : []]);
     Object.assign(fin, { contas, categorias, usuarios, erro: "" });
-    /* Etapa 5 · lote 7: o cadastro das formas (Configurações › Caixa; só o administrador) */
+    /* Etapa 5 · lote 7: o cadastro das formas (Configurações › Pagamentos; só o administrador) */
     if (souAdmin()) fin.formasCfg = await Fomito.api("GET", "/financeiro/formas").catch(() => fin.formasCfg || null);
   } catch (err) { fin.erro = err.message; }
 }
@@ -109,7 +109,7 @@ async function carregarExtrato() {
 async function atualizarFin() {
   await carregarBaseFin(true);
   if (!$('[data-secao="movimentacoes"].secao').hidden) { await carregarExtrato(); desenharMovimentacoes(); }
-  if (!$('[data-secao="contas"].secao').hidden) desenharContas();
+  if (secaoAtual === "configuracoes" && ABAS_COM_CADASTRO.includes(abaConfig)) renderConfiguracoes(); // Configurações › Caixas e Pagamentos
   if (!$('[data-secao="caixa"].secao').hidden) Fomito.sincronizar().catch(() => {}); // a página Caixas mostra o saldo novo
 }
 
@@ -326,114 +326,84 @@ function desenharMovimentacoes() {
 }
 
 /* ==========================================================================
-   2. CONFIGURAÇÕES › CAIXA (seção contas; só administrador)
+   2. CONFIGURAÇÕES › CAIXAS (07/12: era a página Configurações › Caixa, seção contas)
+   O cadastro dos caixas numa tabela simples e as categorias, com quem tem Configurações (as mesmas rotas de antes).
+   Saldo e "Ver extrato" ficam só na página Caixas. "Novo caixa" fica só aqui (o cadastro); ativar e desativar,
+   na janela do caixa (interruptor "Caixa ativo") e no "Ativar" da página Caixas, como antes.
    ========================================================================== */
-async function renderContas() {
-  const secao = $('[data-secao="contas"].secao');
-  if (!fin.contas) secao.innerHTML = `<div class="card painel-card"><p class="suave">Carregando…</p></div>`;
-  else desenharContas();
-  await carregarBaseFin(true);
-  desenharContas();
+/* Até dois nomes e "+N" (a lista inteira vai no title): a célula não quebra linha */
+const listaCurta = (nomes, vazio) => (!nomes.length ? vazio : nomes.length <= 2 ? nomes.join(", ") : `${nomes.slice(0, 2).join(", ")} +${nomes.length - 2}`);
+/* Formas que entram no caixa: pelo cadastro das formas (o administrador o recebe); sem ele, o que o caixa recebe */
+function formasDoCaixa(k) {
+  const cad = fin.formasCfg?.formas;
+  if (cad) return cad.filter((f) => f.tipo !== "convenio" && (f.caixas || []).includes(k.id)).map((f) => f.nome);
+  return (k.recebe || []).map((f) => RECEBE_FIN[f] || f);
 }
-
-function cartaoConta(k) {
-  const negativo = k.saldo < 0;
-  const destino = k.destinoOutros ? finConta(k.destinoOutros) : null;
+function linhaCaixaCfg(k) {
   const historico = k.papel === "historico";
-  const tags = [
-    k.controlaSessao ? `<span class="tag tag--roxo">Abre e fecha</span>` : `<span class="tag tag--cinza">Sempre aberto</span>`,
-    k.permiteNegativo ? `<span class="tag tag--amarelo">Permite saldo negativo</span>` : "",
-    k.atendente ? `<span class="tag tag--cinza">Usado pelo atendente</span>` : "",
-    k.exigeComprovante ? `<span class="tag tag--cinza">Exige comprovante</span>` : "",
-    !k.ativo ? `<span class="tag tag--vermelho">Desativado</span>` : "",
-  ].join("");
-  /* Caixa que recebe mais de uma forma: mostra quanto é dinheiro, cartão e Pix */
-  const s = k.saldos || {};
-  const partes = [["dinheiro", "Dinheiro"], ["cartao", "Cartão"], ["pix", "Pix"], ["outros", "Outros"]].filter(([f]) => s[f]);
-  const abertura = k.controlaSessao && k.ativo ? (k.sessaoAberta ? `<p class="pequeno fin-ok">${icone("check", "ic--sm")}<span>Aberto agora</span></p>` : `<p class="pequeno fin-aviso">${icone("info", "ic--sm")}<span>Fechado no momento. A abertura é feita na página Caixas.</span></p>`) : "";
+  const quem = k.usuarios || [];
+  const formas = formasDoCaixa(k);
+  const situacao = historico ? `<span class="tag tag--cinza" title="Pix, cartão e dinheiro registrados antes da migração para o novo caixa">Histórico</span>`
+    : k.ativo ? `<span class="tag tag--verde">Ativo</span>` : `<span class="tag tag--cinza">Inativo</span>`;
   return `
-    <div class="card fin-conta ${k.ativo ? "" : "fin-conta--inativa"}">
-      <div class="fin-conta__topo">
-        <span class="fin-conta__icone">${icone(iconeConta(k))}</span>
-        <div class="pilha" style="gap:1px;min-width:0"><b class="fin-conta__nome">${finEsc(k.nome)}</b><span class="pequeno suave">${k.tipoNome}${k.responsavel ? ` · ${finEsc(k.responsavel)}` : ""}</span></div>
-      </div>
-      <div class="pilha" style="gap:2px"><span class="pequeno fraco">Saldo atual</span><span class="fin-conta__saldo num ${negativo ? "valor-saida" : ""}">${moedaC(k.saldo)}</span>
-        ${partes.length > 1 ? `<span class="pequeno suave num">${partes.map(([f, t]) => `${t} ${moedaC(s[f])}`).join(" · ")}</span>` : ""}</div>
-      ${historico ? `<p class="pequeno suave">Pix, cartão e dinheiro registrados antes da migração para o novo caixa.</p>` : `
-      <div class="pilha fin-conta__regras" style="gap:2px">
-        <span class="pequeno">${icone("moeda", "ic--sm")} ${textoRecebe(k)}</span>
-        <span class="pequeno">${icone("equipe", "ic--sm")} ${textoUsuarios(k)}</span>
-        ${destino ? `<span class="pequeno">${icone("seta", "ic--sm")} No fechamento, cartão e Pix vão em repasse para ${finEsc(destino.nome)}</span>` : ""}
-      </div>`}
-      ${k.obs ? `<p class="pequeno suave">${finEsc(k.obs)}</p>` : ""}
-      ${abertura}
-      ${tags ? `<div class="linha" style="gap:6px;flex-wrap:wrap">${tags}</div>` : ""}
-      <div class="linha fin-conta__acoes">
-        <button class="btn btn--contorno btn--sm" data-extrato-conta="${k.id}">${icone("relogio", "ic--sm")} Ver extrato</button>
-        ${historico ? "" : `<button class="btn btn--contorno btn--sm" data-editar-conta="${k.id}">${icone("editar", "ic--sm")} Editar</button>`}
-      </div>
-    </div>`;
+    <tr class="${k.ativo ? "" : "cfg-linha--off"}">
+      <td data-rotulo="Caixa"><span class="cfg-nome"><span class="caixa-cx__icone">${icone(iconeConta(k), "ic--sm")}</span><b class="cfg-nome__texto" title="${finEsc(k.nome)}">${finEsc(k.nome)}</b></span></td>
+      <td data-rotulo="Tipo" class="suave">${finEsc(k.papel === "cofre" ? "Cofre" : k.tipoNome || fin.contas.tipos?.[k.tipo] || "Outro")}</td>
+      <td data-rotulo="Quem usa" title="${finEsc(quem.join(", ") || "Toda a equipe")}">${finEsc(listaCurta(quem, "Toda a equipe"))}</td>
+      <td data-rotulo="Formas que entram" title="${finEsc(formas.join(", ") || "Nenhuma: só guarda valores")}">${historico ? "-" : formas.length ? finEsc(listaCurta(formas)) : `<span class="fraco">Só guarda valores</span>`}</td>
+      <td data-rotulo="Situação">${situacao}</td>
+      <td class="dir" data-rotulo="Ações">${historico ? "" : `<button class="btn-icone btn-icone--sm" data-editar-conta="${k.id}" aria-label="Editar ${finEsc(k.nome)}" title="Editar ${finEsc(k.nome)}">${icone("editar", "ic--sm")}</button>`}</td>
+    </tr>`;
 }
 
-function abaCategoriasFin() {
+/** Categorias (Entradas e Saídas). As do sistema não aparecem na lista: a etiqueta do topo diz quais são */
+function cartaoCategorias() {
   const cats = fin.categorias || [];
+  const sistema = cats.filter((k) => k.travada);
   const coluna = (direcao, titulo) => {
-    const lista = cats.filter((k) => k.direcao === direcao);
+    const lista = cats.filter((k) => k.direcao === direcao && !k.travada);
     const grupos = [...new Set(lista.map((k) => k.grupo))];
     return `
-      <div class="card painel-card">
-        <div class="painel-card__topo"><h3>${titulo}</h3><button class="btn btn--contorno btn--sm" data-nova-categoria="${direcao}">${icone("mais", "ic--sm")} Nova categoria</button></div>
+      <div class="cfg-cats__coluna">
+        <div class="entre cfg-cats__topo"><span class="cfg-cats__titulo">${titulo}</span><button class="btn btn--contorno btn--sm" data-nova-categoria="${direcao}" title="Nova categoria de ${direcao === "entrada" ? "entrada" : "saída"}">${icone("mais", "ic--sm")} Nova</button></div>
         ${grupos.map((g) => `
           <div class="fin-grupo">
             <span class="fin-grupo__nome">${finEsc(g)}</span>
             ${lista.filter((k) => k.grupo === g).map((k) => `
               <div class="fin-cat ${k.ativo ? "" : "fin-cat--inativa"}">
-                <span>${finEsc(k.nome)}${k.codigo ? ` <span class="tag tag--cinza" title="O sistema registra lançamentos nesta categoria automaticamente (vendas, taxa de entrega, convênio)">Automática</span>` : ""}${k.ativo ? "" : ` <span class="tag tag--vermelho">Desativada</span>`}</span>
-                <span class="linha" style="gap:10px"><span class="pequeno fraco">${k.usos} ${k.usos === 1 ? "uso" : "usos"}</span><button class="btn-icone" data-editar-categoria="${k.id}" aria-label="Editar categoria">${icone("editar", "ic--sm")}</button></span>
+                <span>${finEsc(k.nome)}${k.codigo ? ` <span class="tag tag--cinza" title="O sistema registra lançamentos nesta categoria automaticamente (vendas, taxa de entrega, convênio)">Automática</span>` : ""}${k.ativo ? "" : ` <span class="tag tag--cinza">Inativa</span>`}</span>
+                <span class="linha" style="gap:10px"><span class="pequeno fraco" style="white-space:nowrap">${k.usos} ${k.usos === 1 ? "uso" : "usos"}</span><button class="btn-icone btn-icone--sm" data-editar-categoria="${k.id}" aria-label="Editar ${finEsc(k.nome)}" title="Editar ${finEsc(k.nome)}">${icone("editar", "ic--sm")}</button></span>
               </div>`).join("")}
           </div>`).join("")}
       </div>`;
   };
-  const sistema = cats.filter((k) => k.travada);
   return `
-    <div class="duas-colunas fin-cats">${coluna("entrada", "Entradas")}${coluna("saida", "Saídas")}</div>
-    <p class="pequeno fraco">Categorias do sistema (não podem ser editadas nem selecionadas no lançamento): ${sistema.map((k) => finEsc(k.nome)).join(", ")}.</p>`;
-}
-
-function desenharContas() {
-  const secao = $('[data-secao="contas"].secao');
-  if (!secao || secao.hidden) return;
-  if (!fin.contas) { secao.innerHTML = `<div class="card painel-card"><p class="form-erro">${finEsc(fin.erro || "Não foi possível carregar os caixas. Tente novamente.")}</p></div>`; return; }
-  const ativos = finContas().filter((k) => k.ativo);
-  /* Etapa 5 · lote 7: Formas de pagamento e Serviço da mesa (formas.js), como no mockup ConfigCaixa */
-  const abas = [["caixas", "Caixas"], ...(souAdmin() ? [["formas", "Formas de pagamento"]] : []), ...(pode("tela.configuracoes") ? [["servico", "Serviço da mesa"]] : []), ["categorias", "Categorias"]];
-  /* A barra de abas de Configurações em cima (painel.js); embaixo, Caixas ou Categorias */
-  secao.innerHTML = `
-    ${barraAbasConfig("caixa")}
-    <div class="segmentado" role="tablist" aria-label="Cadastro do caixa">${abas.map(([id, nome]) => `<button type="button" role="tab" class="${fin.abaContas === id ? "ativo" : ""}" aria-selected="${fin.abaContas === id}" data-aba-contas="${id}">${nome}</button>`).join("")}</div>
-    ${fin.abaContas === "formas" && souAdmin() ? abaFormasFin() : fin.abaContas === "servico" && pode("tela.configuracoes") ? abaServicoFin() : fin.abaContas === "categorias" ? abaCategoriasFin() : `
-      <div class="card painel-card fin-total">
-        <div class="pilha" style="gap:2px"><span class="pequeno suave">Saldo atual de todos os caixas</span><span class="fin-total__valor num ${fin.contas.total < 0 ? "valor-saida" : ""}">${moedaC(fin.contas.total)}</span><span class="pequeno fraco">${ativos.length} ${ativos.length === 1 ? "caixa ativo" : "caixas ativos"}</span></div>
-        <button class="btn btn--primario" data-nova-conta>${icone("mais", "ic--sm")} Novo caixa</button>
-      </div>
-      <div class="fin-contas">${finContas().map(cartaoConta).join("")}</div>
-      ${blocoFechamentoPermissoes()}`}`;
-}
-
-/* ---------- Fechamento e permissões ----------
-   Etapa 4 (lote 6): quem ajusta a diferença do fechamento, quem vê os saldos e quem dá desconto se escolhe nos
-   perfis da equipe. O cartão leva para Equipe › Perfis (equipe.js); o interruptor antigo saiu daqui. A rota
-   PUT /financeiro/ajustes/quem continua no servidor por compatibilidade e acerta o perfil "Atendente". */
-function blocoFechamentoPermissoes() {
-  if (!souAdmin()) return ""; // Equipe e Perfis: só o administrador
-  return `
-    <div class="card painel-card fin-permissoes">
-      <h3>Fechamento e permissões</h3>
-      <div class="entre" style="gap:12px;flex-wrap:wrap">
-        <span class="pequeno suave">Ajustar a diferença, ver saldos e dar desconto ficam nos perfis da equipe.</span>
-        <button type="button" class="btn btn--contorno btn--sm" data-ir-equipe-perfis>${icone("equipe", "ic--sm")} Abrir Equipe › Perfis</button>
-      </div>
+    <div class="card painel-card">
+      <div class="painel-card__topo"><h3>Categorias</h3>${sistema.length ? `<span class="tag tag--cinza" title="Do sistema (não podem ser editadas nem escolhidas no lançamento): ${finEsc(sistema.map((k) => k.nome).join(", "))}">${icone("cadeado", "ic--sm")} ${sistema.length} do sistema</span>` : ""}</div>
+      <div class="cfg-cats">${coluna("entrada", "Entradas")}${coluna("saida", "Saídas")}</div>
     </div>`;
+}
+
+/** A aba Caixas de Configurações: a tabela dos caixas e as categorias */
+function abaCaixasCfg() {
+  if (!fin.contas) return `<div class="card painel-card">${fin.erro ? `<p class="form-erro">${finEsc(fin.erro)}</p>` : `<p class="suave">Carregando…</p>`}</div>`;
+  return `
+    <div class="card painel-card">
+      <div class="painel-card__topo">
+        <h3>Caixas</h3>
+        <span class="linha" style="gap:8px">
+          ${souAdmin() ? `<button type="button" class="btn btn--contorno btn--sm" data-ir-equipe-perfis title="Ajustar a diferença do fechamento, ver saldos e dar desconto ficam nos perfis da equipe">${icone("equipe", "ic--sm")} Permissões</button>` : ""}
+          <button class="btn btn--primario btn--sm" data-nova-conta>${icone("mais", "ic--sm")} Novo caixa</button>
+        </span>
+      </div>
+      <div class="tabela-rolagem">
+        <table class="tabela cfg-tabela cfg-tabela--caixas">
+          <thead><tr><th>Caixa</th><th>Tipo</th><th>Quem usa</th><th>Formas que entram</th><th>Situação</th><th></th></tr></thead>
+          <tbody>${finContas().map(linhaCaixaCfg).join("") || `<tr><td colspan="6" class="suave" style="text-align:center;padding:24px">Nenhum caixa cadastrado.</td></tr>`}</tbody>
+        </table>
+      </div>
+    </div>
+    ${cartaoCategorias()}`;
 }
 
 /* ==========================================================================
@@ -645,7 +615,7 @@ function verMovimentacoesDoCaixa(id) {
   fin.extrato = null;
   abrirSecao("movimentacoes");
 }
-/** Página Caixas → "+ Novo caixa" (id null) e "Editar" de uma linha: a mesma janela de Configurações › Caixa */
+/** Página Caixas → "Editar" de uma linha: a mesma janela de Configurações › Caixas */
 async function editarCaixaPelaPagina(id) {
   await carregarBaseFin(true);
   if (!fin.contas) return toast(fin.erro || "Não foi possível carregar os caixas. Tente novamente.", "info");
@@ -1004,7 +974,7 @@ document.addEventListener("click", (e) => {
   $$(".fin-exportar[open]").forEach((d) => { if (!d.contains(e.target) || e.target.closest(".fin-exportar__menu a")) d.removeAttribute("open"); });
   const motivo = alvo("[data-motivo-fin]");
   if (motivo) { const campo = motivo.closest(".fin-janela")?.querySelector("#finMotivo"); if (campo) campo.value = motivo.dataset.motivoFin; return; }
-  if (!alvo('[data-secao="movimentacoes"].secao, [data-secao="contas"].secao')) return;
+  if (!alvo('[data-secao="movimentacoes"].secao, [data-secao="configuracoes"].secao')) return;
   const periodo = alvo("[data-periodo-mov]");
   if (periodo) {
     const p = periodo.dataset.periodoMov;
@@ -1014,23 +984,12 @@ document.addEventListener("click", (e) => {
   if (direcao) return mudarFiltroMov({ direcao: direcao.dataset.direcaoMov });
   if (alvo("[data-limpar-mov]")) return mudarFiltroMov({ ...FILTRO_MOV_PADRAO });
   if (alvo("[data-nova-mov]")) return janelaNovaMov();
-  /* Configurações › Caixa: a barra de abas de Configurações */
-  const abaCfg = alvo("[data-aba]");
-  if (abaCfg) return irAbaConfig(abaCfg.dataset.aba);
   const ver = alvo("[data-ver-mov]");
   if (ver) return janelaDetalheMov(ver.dataset.verMov);
-  const aba = alvo("[data-aba-contas]");
-  if (aba) { fin.abaContas = aba.dataset.abaContas; return desenharContas(); }
+  /* Configurações › Caixas: o cadastro dos caixas e das categorias (as janelas de sempre) */
   if (alvo("[data-nova-conta]")) return janelaConta(null);
   const editar = alvo("[data-editar-conta]");
   if (editar) return janelaConta(Number(editar.dataset.editarConta));
-  const extrato = alvo("[data-extrato-conta]");
-  if (extrato) {
-    Object.assign(filtroMov(), { ...FILTRO_MOV_PADRAO, caixas: extrato.dataset.extratoConta, periodo: "mes" });
-    lembrarFiltroMov();
-    fin.extrato = null;
-    return abrirSecao("movimentacoes");
-  }
   const novaCat = alvo("[data-nova-categoria]");
   if (novaCat) return janelaCategoriaFin(null, novaCat.dataset.novaCategoria);
   const editarCat = alvo("[data-editar-categoria]");

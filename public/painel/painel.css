@@ -227,6 +227,97 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
   padding: 8px 10px; border-radius: 10px 10px 10px 2px; box-shadow: 0 1px 1px rgba(0,0,0,.08);
 }
 
+
+/* ---------- Configurações reorganizadas (07/12/2026, pedido do dono) ----------
+   Uma linha de abas (Loja, Pagamentos, Caixas, Mesa, Impressora e som, WhatsApp, Sua marca), cartões no padrão das
+   páginas Caixas e Convênios, sem frases de ajuda (a explicação fica no title). Classes próprias (cfg-*): as regras
+   compartilhadas acima não mudam. Medido em 1280, 1366 e 1536 px (sem rolar para o lado nem quebrar rótulo, botão
+   ou célula) e em 390 px (a página não rola para o lado). */
+.cfg-conteudo { display: flex; flex-direction: column; gap: 16px; }
+.cfg-faixa { justify-content: flex-end; }
+.cfg-faixa__botoes { gap: 8px; }
+.cfg-faixa .btn { white-space: nowrap; }
+#cfgRestaurar { gap: .3em; }
+/* Loja: Contato e endereço | Horário e Entrega */
+.cfg-loja { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.cfg-loja .dias-semana { flex-wrap: nowrap; }
+.cfg-loja .dia { flex: 1 1 0; min-width: 0; padding: 0 4px; }
+.cfg-horario { white-space: nowrap; max-width: 62%; overflow: hidden; text-overflow: ellipsis; display: inline-block; }
+.cfg-horario::before { display: none; }
+/* Tabelas de cadastro (Caixas e Formas): uma linha por item, sem quebrar; no celular, cartões */
+.cfg-tabela th, .cfg-tabela td { white-space: nowrap; }
+.cfg-tabela td { padding-top: 10px; padding-bottom: 10px; }
+.cfg-nome { display: inline-flex; align-items: center; gap: 10px; min-width: 0; max-width: 100%; }
+.cfg-nome .caixa-cx__icone, .cfg-nome .opcao__icone { width: 30px; height: 30px; flex: none; }
+.cfg-nome__texto { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.cfg-linha--off td:not(:last-child) { opacity: .55; }
+.cfg-tabela td:last-child { width: 1%; }
+@media (min-width: 761px) and (max-width: 1536px) {
+  /* Notebook: colunas mais justas (a tabela das formas cabe inteira em 1280 px) */
+  .cfg-tabela th, .cfg-tabela td { padding-left: 9px; padding-right: 9px; }
+}
+/* Categorias: Entradas | Saídas */
+.cfg-cats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 32px; align-items: start; }
+.cfg-cats__topo { padding-bottom: 4px; }
+.cfg-cats__titulo { font-weight: 700; font-size: 14px; }
+.cfg-cats .fin-cat > span:first-child { min-width: 0; }
+/* Pagamentos › Como mostrar a taxa */
+.cfg-radios { display: flex; flex-wrap: wrap; gap: 10px 28px; }
+.cfg-radio { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+/* Mesa */
+.cfg-mesa { max-width: 640px; }
+/* Impressora e som: duas colunas iguais (a prévia do cupom precisa de espaço) */
+.cfg-impressao { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.cfg-volume { width: 100%; accent-color: var(--roxo); }
+.cfg-pares { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cfg-pares .btn { white-space: nowrap; justify-content: center; }
+.cfg-pares--links { gap: 8px 16px; }
+.cfg-pares--links .link { white-space: nowrap; text-align: left; }
+/* WhatsApp: conexão de um lado e a lista das mensagens do outro */
+.cfg-whats { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr); gap: 16px; align-items: start; }
+.cfg-whats .qr { flex-wrap: wrap; }
+.cfg-aviso { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; color: var(--texto-suave); cursor: help; }
+.cfg-aviso .ic { flex: none; color: var(--roxo); }
+.cfg-msgs { display: flex; flex-direction: column; }
+.cfg-msg { border-bottom: 1px solid var(--borda); }
+.cfg-msg:last-child { border-bottom: 0; }
+.cfg-msg__linha { display: flex; align-items: center; gap: 12px; }
+.cfg-msg__nome { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 12px 0; border: 0; background: none; font: inherit; font-weight: 600; font-size: 14px; color: var(--texto); text-align: left; cursor: pointer; }
+.cfg-msg__nome > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfg-msg__nome .ic { flex: none; color: var(--texto-fraco); }
+.cfg-msg__nome:hover > span { color: var(--roxo); }
+.cfg-msg--aberta .cfg-msg__nome { color: var(--roxo); }
+.cfg-msg__corpo { display: flex; flex-direction: column; gap: 10px; padding: 0 0 16px 24px; }
+.cfg-vars { display: flex; flex-wrap: wrap; gap: 6px; }
+.cfg-var { padding: 4px 10px; font-size: 12.5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.cfg-var:hover { border-color: var(--roxo-medio); color: var(--roxo); }
+.cfg-msg__texto { resize: vertical; min-height: 64px; overflow: hidden; font-size: 13px; line-height: 1.45; }
+@media (max-width: 1024px) {
+  .cfg-loja, .cfg-whats, .cfg-impressao { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .cfg-cats { grid-template-columns: minmax(0, 1fr); }
+  /* Caixas e Formas: cada linha vira um cartão, com o nome da coluna em cima de cada valor */
+  .cfg-tabela thead { display: none; }
+  .cfg-tabela, .cfg-tabela tbody, .cfg-tabela tr { display: block; width: 100%; }
+  .cfg-tabela tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; border: 1px solid var(--borda); border-radius: var(--raio-md); padding: 10px 12px; margin-bottom: 10px; position: relative; }
+  .cfg-tabela td, .cfg-tabela td.dir { display: block; border: 0; padding: 0; text-align: left; white-space: normal; min-width: 0; overflow-wrap: anywhere; }
+  .cfg-tabela td[colspan] { grid-column: 1 / -1; }
+  .cfg-tabela td[data-rotulo="Caixa"], .cfg-tabela td[data-rotulo="Forma"] { grid-column: 1 / -1; padding-right: 40px; }
+  .cfg-tabela td[data-rotulo="Formas que entram"], .cfg-tabela td[data-rotulo="Entra em"] { grid-column: 1 / -1; order: 1; }
+  .cfg-tabela td[data-rotulo="Situação"] { order: 2; }
+  .cfg-tabela td[data-rotulo="Ações"] { position: absolute; top: 10px; right: 10px; width: auto; }
+  .cfg-tabela td[data-rotulo]:not([data-rotulo="Caixa"]):not([data-rotulo="Forma"]):not([data-rotulo="Ações"])::before { content: attr(data-rotulo); display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; color: var(--texto-fraco); margin-bottom: 3px; }
+  .cfg-tabela tbody tr:hover td { background: none; }
+  .cfg-nome__texto { max-width: none; white-space: normal; }
+  .cfg-radio { white-space: normal; }
+}
+@media (max-width: 560px) {
+  .cfg-faixa__mais { display: none; } /* "Restaurar" curto no celular; o nome inteiro fica no title */
+  .cfg-msg__corpo { padding-left: 0; }
+  .cfg-pares--links { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* Linha do WhatsApp no card do pedido */
 .pedido__situacao { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; padding: 8px 10px; border-radius: var(--raio-sm); background: var(--roxo-claro); color: var(--roxo); line-height: 1.4; }
 .pedido__situacao .ic { width: 15px; height: 15px; flex: none; margin-top: 1px; }
