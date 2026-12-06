@@ -148,6 +148,13 @@ test('às cegas e partes vazias: as telas tratam o que o servidor não manda', (
   assert.match(fin, /if \(!t\) return "";/, 'Movimentações sem totais');
   /* O garçom embutido no painel pede Comandas */
   assert.match(ler('garcom/garcom.js'), /usuarioLogado\.perfil === "atendente" && !Fomito\.pode\("tela\.comandas"\)/);
+  /* Segurança antes da publicação: no garçom, "Cancelar este pedido" e "Cancelar a comanda" só com "Cancelar pedidos" (o servidor
+     recusava ao tocar). "Tirar da conta" continua pelo tipo (podeTirar): é uma decisão pendente com o dono. */
+  const garcom = ler('garcom/garcom.js');
+  assert.match(garcom, /const podeCancelar = \(\) => Fomito\.pode\("pedidos\.cancelar"\);/);
+  assert.match(garcom, /\$\{podeCancelar\(\) \? `<button class="link pequeno cancelar-rodada"/);
+  assert.match(garcom, /\$\{podeCancelar\(\) && c \? `<button class="link pequeno cancelar-comanda"/);
+  assert.match(garcom, /\$\{podeTirar \? `<button class="btn-icone btn-icone--sm tirar-item"/);
   /* O interruptor "Recebendo pedidos" e os atalhos do menu da conta */
   const painel = ler('painel/painel.js');
   assert.match(painel, /\$\("#lojaAberta"\)\.closest\("\.status-loja"\)\.hidden = !pode\("tela\.pedidos"\)/);

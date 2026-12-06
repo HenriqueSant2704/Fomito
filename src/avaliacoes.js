@@ -21,7 +21,7 @@ function lembrarOrigem(req) {
   if (host && !/^(localhost|127\.|0\.0\.0\.0)/.test(host)) origemVista = `${req.protocol}://${host}`;
   else if (!origemVista) origemVista = `${req.protocol}://${host}`;
 }
-const origem = () => (process.env.URL_PUBLICA || origemVista || '').replace(/\/+$/, '');
+const origem = () => require('./seguranca').urlPublica() || origemVista.replace(/\/+$/, ''); // B1: a mesma leitura do resto do sistema
 /** Link do convite: leva a "Meus pedidos" (pede para entrar na conta) e destaca o pedido */
 const link = (num) => `${origem()}/?avaliar=${num}`;
 const linkComanda = (numero) => `${origem()}/?avaliar=m${numero}`;

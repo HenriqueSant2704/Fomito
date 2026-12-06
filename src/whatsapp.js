@@ -4,6 +4,7 @@
 // reinicia o WhatsApp volta sozinho, sem ler o QR Code de novo. Não precisa de nenhuma API paga.
 // Não é a API oficial da Meta: o ideal é usar um chip só para isso, não o WhatsApp pessoal.
 const QRCode = require('qrcode');
+const { mascararCelulares } = require('./util');
 const db = require('./db');
 const loja = require('./loja');
 
@@ -119,7 +120,7 @@ async function ligar() {
       if (code === DisconnectReason.restartRequired) return ligar().catch(falhou); // acontece logo depois de ler o QR Code
       if (!auth.creds.me) {
         querLigado = false;
-        if (!viuQr) console.error('WhatsApp da loja:', u.lastDisconnect?.error?.message);
+        if (!viuQr) console.error('WhatsApp da loja:', mascararCelulares(u.lastDisconnect?.error?.message));
         return marcar('off', viuQr ? 'O QR Code expirou. Toque em Conectar para gerar outro.' : 'Não foi possível se comunicar com o WhatsApp agora. Tente novamente em alguns minutos.');
       }
       tentativas += 1;
@@ -127,12 +128,12 @@ async function ligar() {
       timerReconectar = setTimeout(() => ligar().catch(falhou), Math.min(120000, 3000 * 2 ** Math.min(tentativas, 6)));
     }
   }
-  s.ev.on('connection.update', (u) => aoMudarConexao(u).catch((err) => console.error('WhatsApp da loja:', err.message)));
+  s.ev.on('connection.update', (u) => aoMudarConexao(u).catch((err) => console.error('WhatsApp da loja:', mascararCelulares(err.message))));
 }
 
 function falhou(err) {
   sock = null;
-  console.error('WhatsApp da loja:', err.message);
+  console.error('WhatsApp da loja:', mascararCelulares(err.message));
   marcar('off', 'Não foi possível conectar ao WhatsApp agora. Tente novamente em alguns minutos.');
 }
 
@@ -162,8 +163,15 @@ const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 /* Só para testar no computador, sem celular conectado: WHATSAPP_SIMULAR=1 mostra as mensagens no terminal */
 const SIMULAR = process.env.WHATSAPP_SIMULAR === '1';
 
-async function enviar(telefone, texto) {
-  if (SIMULAR) { console.log(`[WhatsApp simulado] para ${telefone}: ${texto}`); return; }
+/* B5 (segurança antes da publicação): no modo simulado o log não grava a senha em texto claro (segredos: a senha da conta
+   nova vira "••••") e mostra o celular só com os 4 últimos números. O código de 6 números continua aparecendo: é o que
+   permite testar o primeiro acesso sem celular. */
+/* Só a senha, onde ela aparece na mensagem (em negrito: *senha*). Antes, a mesma sequência em outro lugar do texto também
+   sumia (uma senha "1234" apagava parte do celular ou do total) */
+const textoDoLog = (texto, segredos = []) => segredos.filter((x) => String(x || '').length).reduce((t, x) => t.split(`*${x}*`).join('*••••*'), String(texto));
+
+async function enviar(telefone, texto, { segredos = [] } = {}) {
+  if (SIMULAR) { console.log(`[WhatsApp simulado] para ${mascararCelulares(telefone)}: ${textoDoLog(texto, segredos)}`); return; }
   if (st.estado !== 'on' || !sock) throw Object.assign(new Error('O WhatsApp da loja está desconectado.'), { status: 409 });
   let d = String(telefone || '').replace(/\D/g, '');
   if (d.length >= 12 && d.startsWith('55')) d = d.slice(2);
@@ -228,7 +236,7 @@ async function avisar(pedido, tipo) {
     /* No pedido (entrega e balcão) fica marcada a última mensagem; a mesa não guarda */
     if (pedido.mesa == null && pedido.num) await db.query(`UPDATE pedidos SET dados = jsonb_set(dados, '{whats}', to_jsonb($2::text)) WHERE num = $1`, [pedido.num, modelo.titulo]);
   } catch (err) {
-    console.error(`WhatsApp (pedido #${pedido.num}, ${tipo}):`, err.message);
+    console.error(`WhatsApp (pedido #${pedido.num}, ${tipo}):`, mascararCelulares(err.message)); // B5: celular só com os 4 últimos números
   }
 }
 
@@ -262,4 +270,4 @@ async function iniciar() {
   } catch (err) { falhou(err); }
 }
 
-module.exports = { enviarTexto: (telefone, texto) => enviar(telefone, texto), avisar, enviarModelo, conectar, desconectar, testar, iniciar, status: async () => info() };
+module.exports = { enviarTexto: (telefone, texto, opcoes) => enviar(telefone, texto, opcoes), textoDoLog, avisar, enviarModelo, conectar, desconectar, testar, iniciar, status: async () => info() };

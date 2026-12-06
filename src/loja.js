@@ -172,7 +172,10 @@ function cardapioDoCliente() {
     ...base.lanchonete,
     vitrine: (base.lanchonete?.vitrine || []).map((v) => (v && fora.has(Number(v.produto)) ? { ...v, produto: null } : v)),
   };
-  doCliente = { versao: atual.versao, cardapio: !fora.size ? base : { ...base, lanchonete, produtos: base.produtos.filter((p) => !fora.has(p.id)) } };
+  /* B4 (segurança antes da publicação): sem os produtos arquivados e as marcas das cargas (cardapio.arquivados e cardapio.cargas):
+     o cardápio do cliente (cliente.js) não usa nenhum dos dois, e os arquivados mostravam o cardápio antigo inteiro */
+  const { arquivados: _arq, cargas: _cargas, ...semInternos } = base;
+  doCliente = { versao: atual.versao, cardapio: !fora.size ? semInternos : { ...semInternos, lanchonete, produtos: base.produtos.filter((p) => !fora.has(p.id)) } };
   return doCliente.cardapio;
 }
 
@@ -317,11 +320,13 @@ function avisosWhatsApp(config) {
 }
 
 /** O que as telas sem login (e garçom/motoboy) podem ver: sem a chave do WhatsApp. */
-function configPublica(config) {
+/* B4: cliente (cardápio sem login) não recebe o modo da taxa da maquininha (config.caixa.taxaModo): é do caixa da loja.
+   Garçom, motoboy e atendente sem Configurações continuam recebendo como antes. */
+function configPublica(config, { cliente = false } = {}) {
   const { marca, impressao, som } = config;
   /* O exemplo da prévia da notinha pode ter dados de um cliente de verdade ("Usar o último pedido real"): fica só com o administrador */
   const { pedidoTeste: _exemplo, ...imp } = impressao || {};
-  return { marca, impressao: imp, som, estoque: { automatico: config.estoque?.automatico === true, ligado: estoqueLigado() }, caixa: { atendenteAjusta: config.caixa?.atendenteAjusta === true, taxaModo: config.caixa?.taxaModo === 'relatorio' ? 'relatorio' : 'lancar' }, mesa: { servico: require('./servico').limpar(config.mesa?.servico) }, avisosWhatsApp: avisosWhatsApp(config) };
+  return { marca, impressao: imp, som, estoque: { automatico: config.estoque?.automatico === true, ligado: estoqueLigado() }, caixa: { atendenteAjusta: config.caixa?.atendenteAjusta === true, ...(cliente ? {} : { taxaModo: config.caixa?.taxaModo === 'relatorio' ? 'relatorio' : 'lancar' }) }, mesa: { servico: require('./servico').limpar(config.mesa?.servico) }, avisosWhatsApp: avisosWhatsApp(config) };
 }
 
 /* ---------- Cardápio ---------- */

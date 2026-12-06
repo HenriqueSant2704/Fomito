@@ -4510,3 +4510,272 @@ A conferência do lote 10b (`280252a`) aprovou D2, D3, S2 no geral, a regressão
   - Agora ela fecha em 33,75 + 33,75 + 22,50 (convênio), e a redivisão em 4 dá 4 × 22,50 como antes. O resto do dia (vendas 180, convênio 37,50) fica igual.
   - Muda a contagem de correções: a parte do convênio não ganha registro.
   - Na segunda redivisão do turno marcado, em 5 pessoas, o convênio fica em 22,50 e o resto vai em 16,87 + 16,87 + 16,87 + 16,89.
+
+## Segurança antes da publicação (branch `seguranca`, a partir da `qualidade` em `e211364`, 06/12)
+
+A revisão de segurança transversal de 06/12 testou o sistema com um servidor de teste (`revseg/harness.js` e `revseg/sse.js`, fora do repositório). Este lote corrige só os **itens técnicos**. Os cenários que dava para repetir viraram testes do repositório. Os itens de regra de negócio ficaram para o dono, com a recomendação no fim da seção.
+
+Depois do lote, uma revisão independente apontou três pontos que impediam a junção e alguns ajustes (`revseg2/`: `trava.cjs`, `hash.cjs`, `sse-real.cjs` e `m6.cjs`). Todos foram corrigidos, e o texto abaixo já descreve o estado corrigido. O resumo do que mudou está em "Correções da revisão independente", no fim dos itens.
+
+Os passos novos do servidor ficam em `src/seguranca.js` (novo). O `src/server.js` usa os passos nesta ordem: cabeçalhos, M5, M6, cookies, aviso às telas e rotas. O teste do mapa confere essa ordem (`test/permissoes-lote2.test.js:325`).
+
+### A2 · Recarga em massa das telas
+
+**O problema.** Qualquer resposta 200 a um POST avisava todas as telas abertas ("mudou") e refazia a lista de clientes do painel. Um anônimo chamando `POST /api/cliente/sair` sem parar fazia cada tela buscar o estado de novo, várias vezes por segundo.
+
+**Agora:**
+- **Marcador por rota.** O passo final de cada rota diz se ela grava (`src/rotas.js:22-25` e `src/caixa/rotas.js:14-17`):
+  - `ok`: leitura, não avisa;
+  - `grava`: avisa as telas;
+  - `gravaClientes`: avisa e refaz a lista de clientes, porque o cadastro de cliente ou os pedidos mudaram.
+  
+  A marca fica na função (`src/avisos.js:91`, `responder`). O aviso sai só quando a resposta termina bem (`src/avisos.js:100`, `aoTerminar`, ligado em `src/server.js:42`).
+- **Revisão rota por rota.** Todas as escritas avisam, menos estas, cada uma com o motivo no teste: `/login`, `/logout`, `/cliente/sair`, `/cliente/conferir`, `/clientes/buscar`, os dois pedidos de código, `/cliente/senha`, `/whatsapp/teste` e `/estoque/compras/nota` (só lê o XML).
+  - O `/cliente/entrar` avisa por dentro, só no cadastro novo (`src/rotas.js:350`).
+  - "Alterar minha senha" e "Sair de todos os aparelhos" avisam: os outros aparelhos da pessoa voltam ao Portal na hora.
+- **Lista de clientes.** É refeita só nas 20 rotas que mudam o cadastro de cliente ou os pedidos: pedidos, Frente de caixa, convênio, correção de pagamento, perfil do cliente e cadastro. A lista dessas rotas está no teste.
+  - O `PUT /cliente/nome` sempre avisa as telas, mas só refaz a lista se a última recarga tiver mais de 1 segundo (`src/rotas.js:382-388`, `src/estado.js:431`). Ele também passou a ter o limite das outras rotas do cliente (`limiteClientes`).
+- **Conexões do `/api/eventos` por IP** (`src/avisos.js:31`):
+  - 60 conexões sem sessão da equipe, o que cabe um salão cheio no Wi-Fi da loja (`src/avisos.js:20`);
+  - 40 conexões com a sessão da equipe, contadas à parte. A assinatura do cookie é conferida sem ir ao banco (`src/auth.js:57`, `temSessaoDaEquipe`).
+  
+  Passou do limite: 429. O celular seguinte fica sem o aviso na hora, e a tela dele busca o estado de 3 em 3 segundos. O `api.js` já faz isso quando o aviso não abre: funciona, só pesa um pouco mais no servidor. **Por que a equipe conta à parte:** no Wi-Fi da loja, todos saem pelo mesmo IP. Os clientes com o cardápio aberto não tiram o tempo real do garçom e do balcão.
+- **Junção dos avisos** (`src/avisos.js:61-75`). Antes havia uma junção de 60 ms. Com gravações sem parar, ela deixava passar cerca de 16 avisos por segundo. Agora:
+  - o primeiro aviso sai em 60 ms, como antes;
+  - depois de um envio, uma pausa segura os próximos até completar 250 ms;
+  - o que chegou durante a pausa sai uma vez só.
+  
+  Cada tela recebe no máximo 1 aviso a cada 250 ms.
+
+### M6 · Tamanho do corpo
+
+- O limite padrão do `express.json` passou a ser 100 kb (`src/seguranca.js:67-74`, ligado em `src/server.js:29`).
+- 12 MB valem só nas rotas que mandam arquivo em base64 (`src/seguranca.js:57-64`):
+  - `PUT /cardapio` (fotos);
+  - `PUT /config` (logo);
+  - `POST /financeiro/movimentos`, `POST /financeiro/repasses` e `POST /financeiro/movimentos/:id/anexos` (comprovantes);
+  - `POST /estoque/compras/nota` (o XML, até 3 MB).
+- 1 MB vale no `POST /estoque/compras`, que leva todos os itens da nota (`src/seguranca.js:66`).
+- Conferido nas telas: `Fomito.lerImagem` é usado no cardápio, na logo e nos comprovantes, e o PDF do comprovante vai pelo `FileReader`. Não há outro envio de arquivo.
+- Os limites de cada arquivo continuam nos serviços: 3 MB a foto, 5 MB o comprovante.
+- Acima do limite, a resposta é 413 "O envio passou do tamanho permitido. Tente com menos itens ou uma imagem menor." (`src/seguranca.js:30`). O tratador de erros confere o 413 **antes** do ramo dos erros abaixo de 500 (`src/server.js:77`). Antes, o 413 do `express.json` caía nesse ramo e mostrava o texto técnico em inglês.
+
+### M5 · CSRF
+
+O cookie da sessão já é `SameSite=Lax`. Esta é a segunda camada (`src/seguranca.js:28-51`, ligada em `/api` em `src/server.js:27`, antes de ler o corpo). POST, PUT e DELETE recebem 403 "Requisição recusada." quando:
+- o `Content-Type` não é `application/json`. Isso cobre o formulário de outro site (urlencoded, multipart e `text/plain`) e o POST sem corpo e sem tipo;
+- o `Sec-Fetch-Site` é `cross-site`;
+- o `Origin` existe e não é o deste servidor (`Host`) nem o da `URL_PUBLICA`. O `Origin: null` também é recusado. A porta padrão (`:443` no https, `:80` no http) é ignorada dos dois lados (`src/seguranca.js:35`).
+
+Sem `Origin`, a chamada passa. Isso vale para chamadas de fora do navegador e para navegadores antigos, e o `SameSite` segura.
+
+**Conferido nas telas:**
+- toda escrita passa pelo `api.js`, com `Content-Type: application/json`: cardápio, QR, garçom, motoboy, painel e o login do Portal (`sessao.js`);
+- o `keepalive` da liberação da Frente de caixa usa o mesmo `fetch`, com o mesmo cabeçalho;
+- não há `sendBeacon`, `XMLHttpRequest` nem formulário enviado ao servidor;
+- não existe rota de envio de arquivo com outro tipo. Por isso não há exceção.
+
+### M4 · WhatsApp em massa
+
+- Cada código conta, por hora, junto com o código de senha e o de troca de celular (`src/servicos.js:2507-2537`):
+  - **5 por aparelho** (`X-Dispositivo`; sem ele, 5 pelo IP);
+  - **30 por IP**, para caber o Wi-Fi da loja. Com 5 por IP, o 6º cliente da loja ficava sem código;
+  - **60 na loja toda.**
+- **Risco aceito, decisão do dono.** Quem tiver duas redes e celulares cadastrados pode gastar os 60 códigos da hora. Durante esse tempo, ninguém recebe código: o cliente vê a mensagem e tenta depois.
+- **Só conta o código que o WhatsApp enviou.** Celular sem cadastro, pedido repetido em 45 s ou envio que falhou não gastam nada.
+  - A vaga é reservada antes do envio e devolvida se ele falhar (`reservarCodigo` e `enviarCodigo`, `src/servicos.js:2522` e `:2529`). Assim, chamadas ao mesmo tempo não passam do limite.
+  - `util.contador` faz essa conta (`src/util.js:59`).
+- Mensagem: "Muitos pedidos de código agora. Tente novamente em alguns minutos."
+- As rotas passam o IP e o aparelho (`src/rotas.js:369` e `:392`).
+- **Troca de celular:** conferido que já pedia a sessão do cliente (`exigirCliente`) e um número diferente do atual ("Esse já é o seu celular."). O número novo também não pode ter cadastro. Isso já era assim; agora há teste.
+
+### M2 · Login da equipe (só a parte técnica)
+
+- **Limites do `/login`** (`src/rotas.js:50-57` e `:88-101`):
+  - **60 por IP em 10 minutos**, certos e errados, de qualquer usuário. Sem esse limite, quem trocava o usuário a cada tentativa passava ileso e gastava CPU com o bcrypt do hash falso;
+  - 10 por IP + usuário em 10 minutos, como antes;
+  - a trava por usuário, com a regra abaixo.
+- **A regra da trava por usuário** (`src/seguranca.js:76-135`, `criarTravaPorUsuario`). A versão anterior deixava o administrador de fora para sempre se alguém errasse a senha dele 1 vez a cada 15 minutos. Agora:
+  1. **Espera crescente, com teto.** 5 erros na série dão 1 minuto; 10 erros, 5 minutos; 20 erros, 15 minutos. Cada erro a partir daí espera de novo. A espera conta do último erro e nunca passa de 15 minutos.
+  2. **A série tem prazo.** Ela zera 1 hora depois do primeiro erro, quando a espera em curso termina, mesmo que os erros continuem espaçados. Quem erra 1 vez a cada 15 minutos não acumula para sempre. Acertar a senha também zera.
+  3. **Só trava quem errou.** Com a conta travada, um IP que ainda não errou aquele usuário na série pode tentar, contido pelos 10 por IP + usuário. Ao errar, esse IP também fica travado. Quem ataca trocando de IP ganha 1 tentativa por IP novo enquanto a conta está travada.
+  4. **O aparelho conhecido passa.** O aparelho que já entrou com sucesso naquele usuário ignora a trava por usuário (`src/auth.js:33-53`). Os outros limites continuam valendo para ele.
+     - Ao entrar, ele ganha o cookie `fomito_aparelho`, assinado com o `JWT_SECRET`, com 180 dias e enviado só ao `/api/login`.
+     - O cookie guarda só um HMAC do login, sem nome nem dado pessoal, e até 10 usuários por aparelho (o computador do balcão).
+     - Sair não apaga o cookie.
+     - Assim, o administrador entra do computador de sempre mesmo no Wi-Fi de quem está atacando.
+  5. Conta o usuário digitado, exista ou não. A resposta não revela quem existe.
+  6. Fica na memória: reiniciar o servidor zera.
+- **Usuário que não existe** passa pelo bcrypt contra um hash falso fixo de custo 10 (`src/rotas.js:57` e `:95`), o mesmo custo das senhas de verdade. O tempo de resposta não revela quem existe.
+- **A senha mínima não mudou.**
+
+### M1 · `trust proxy`
+
+- `app.set('trust proxy', …)` lê `TRUST_PROXY` (`src/server.js:21`, `src/seguranca.js:12`).
+  - Vazio: 1, o valor de hoje.
+  - Aceita `true`/`false`, um número de proxies ou uma lista de endereços.
+- **Nada muda por padrão.** O valor certo depende de quantos proxies o Render põe na frente, e isso só se mede no Teste do Render. O roteiro da medição está no `PLANO-DE-PUBLICACAO.md` (1.7).
+- **Cloudflare:** com a Cloudflare na frente do Render, o `X-Forwarded-For` chega com dois endereços (o do cliente e o da Cloudflare).
+  - O caminho é aumentar `TRUST_PROXY` para 2, depois de medir.
+  - O cabeçalho `CF-Connecting-IP` **não** foi usado. Ele só é confiável se toda chamada passar pela Cloudflare. O endereço `onrender.com` continua aberto, e qualquer pessoa pode mandar esse cabeçalho direto para ele.
+
+### B4 · Cardápio público
+
+- O cardápio do cliente sai sem `cardapio.arquivados` (os produtos antigos das cargas) e sem `cardapio.cargas` (`src/loja.js:174-178`).
+- A config do cliente sai sem `caixa.taxaModo` (`src/loja.js:322-329`, `configPublica(config, { cliente })`; `src/estado.js:288`).
+- Conferido que o `public/cliente/cliente.js` não usa nenhum dos três.
+- A equipe recebe como antes: o administrador, o cardápio inteiro; o garçom, o motoboy e o atendente sem Configurações, o `taxaModo`.
+
+### B5 · Logs
+
+- **Celulares nos logs de erro só com os 4 últimos números** (`src/util.js:69-82`, `mascararCelulares`).
+  - Só celular brasileiro: DDD válido (a lista da Anatel), depois o 9 e mais 8 números, com ou sem o 55 do Brasil, espaço, ponto, traço e parênteses.
+  - Número de pedido, valor, hora, data em segundos ou milissegundos, CNPJ e chave de nota ficam como estão.
+  - O telefone fixo (10 dígitos) não é mascarado. Não dá para separá-lo de um número qualquer de 10 dígitos, como uma data em segundos.
+- A máscara vale em:
+  - o erro 500 e a promessa sem tratamento (`src/server.js:14`, `:81` e `:89`). O "detail" do banco traz o celular, por exemplo `Key (telefone)=(…)`;
+  - os erros do WhatsApp (`src/whatsapp.js:123`, `:131`, `:136` e `:239`);
+  - o cadastro da mesa e o comprovante do convênio (`src/servicos.js:1744` e `:2886`);
+  - o banco fora do ar na sessão (`src/auth.js:65`).
+- **Com `WHATSAPP_SIMULAR=1`, a senha não vai para o log** (`src/whatsapp.js:166-174`).
+  - A senha da conta nova é passada como segredo (`src/servicos.js:2729`). Só ela some, onde aparece na mensagem (`*senha*` vira `*••••*`); a mesma sequência em outro lugar do texto fica.
+  - O celular aparece só com os 4 últimos números.
+  - O código de 6 números continua aparecendo: é o que permite testar o primeiro acesso sem celular.
+- **Aviso no log ao subir em produção** (`NODE_ENV=production`): com `WHATSAPP_SIMULAR=1` ligado, ou com `URL_PUBLICA` ausente ou inválida (`src/seguranca.js:149-158`, chamado em `src/server.js:124`). O sistema sobe mesmo assim.
+
+### B1 · `URL_PUBLICA`
+
+- Quando definida, `URL_PUBLICA` monta os links do WhatsApp (`src/seguranca.js:142-146`):
+  - o link da conta nova criada pela loja (`src/rotas.js:423`);
+  - os links de avaliação (`src/avaliacoes.js:24`, que já liam a variável e agora usam a mesma leitura).
+- Só vale um endereço `http(s)` completo, conferido com `new URL`. Um texto como "fomito.com", sem `https://`, é ignorado e o log avisa.
+- Sem ela, fica o comportamento de antes (o `Host` da requisição) e aparece o aviso do B5.
+- Os QR Codes das mesas continuam pelo `Host`. Quem gera o QR é a equipe logada, que acessa pelo endereço certo.
+
+### B6 · Trava das senhas erradas do cliente
+
+**O problema.** A trava de 5 senhas erradas valia para a conta inteira. Quem soubesse o celular de alguém digitava 5 senhas erradas e deixava o dono sem entrar por 15 minutos.
+
+**A solução** (`src/servicos.js:2456-2500`). A contagem passou a ser **por IP**, dentro do cadastro: `erros_senha = { ips: { marca do IP: { n, ate } } }`.
+- Quem erra trava só as próprias tentativas. O dono, em outra rede, entra normalmente.
+- Acertar zera só a contagem daquela rede.
+- O IP não fica gravado. Vai só uma marca (HMAC com o `JWT_SECRET`, 16 caracteres), e ficam no máximo 50 redes travadas por conta.
+- Quem tenta de muitas redes continua limitado pelos limites do `/cliente/entrar`: 20 por aparelho em 15 minutos e 600 por rede em 1 hora. Em cada rede, vale também esta trava.
+- A trava antiga (`{ n, ate }`, sem `ips`) deixa de valer e é limpa no próximo acerto.
+- **Limite:** no Wi-Fi da loja, todos saem pelo mesmo IP. Ali, quem errou 5 vezes trava quem está na loja tentando aquela conta.
+
+### Garçom · botões de cancelar
+
+- No app do garçom, "Cancelar este pedido" e "Cancelar a comanda" aparecem só para quem tem "Cancelar pedidos" (`public/garcom/garcom.js:154`, `:235` e `:258`, com `Fomito.pode("pedidos.cancelar")`). Antes os botões apareciam, e o servidor recusava ao tocar.
+- "Tirar da conta" continua como estava, porque é uma decisão pendente com o dono.
+
+### Correções da revisão independente
+
+**Os três pontos que impediam a junção:**
+1. **M2 · trava que podia durar para sempre.** A regra nova está na seção M2: teto de 15 minutos desde o último erro, série de 1 hora, trava só para quem errou e aparelho conhecido. O cenário do `trava.cjs` virou teste: 20 erros rápidos e depois 1 erro a cada 15 minutos por 6 horas.
+   - O administrador entra 24 vezes em 24 de outro IP.
+   - Entra também 24 em 24 do aparelho conhecido, no mesmo IP do atacante.
+   - Rodado contra o código novo, o próprio `trava.cjs` dá `{ entrou: 24, recusado: 0 }`.
+2. **Limite só por IP no `/login`:** 60 em 10 minutos.
+3. **Ordem do 413:** a mensagem nova, antes do ramo dos erros abaixo de 500.
+
+**Ajustes prováveis:**
+- M4: 30 por IP com 5 por aparelho, contando só o envio que deu certo; os 60 na loja ficam registrados como risco aceito.
+- `PUT /cliente/nome`: o limite das rotas do cliente e a recarga da lista no máximo 1 vez por segundo.
+
+**Sugestões:**
+- porta padrão no `Origin` e no `Host`;
+- `URL_PUBLICA` validada;
+- o passo "uma escrita pelo navegador funciona no Teste (sem 403)" no plano (1.7, passo 6);
+- 60 conexões sem sessão no `/api/eventos`;
+- 1 MB no `POST /estoque/compras`;
+- a máscara só para celular com DDD;
+- o log simulado mascarando só a senha.
+
+### Testes
+
+**Novos:**
+- **`test/seguranca-publicacao.test.js`:**
+  - A2:
+    - as 60 conexões por IP e as vagas da equipe;
+    - a junção de 250 ms;
+    - as chamadas de verdade (`/cliente/sair` 10 vezes sem aviso; `/logout`, `/cliente/conferir` e `/estado` sem aviso; o 401 sem aviso; `/loja/aberta` com aviso e sem refazer a lista de clientes; o cadastro novo com aviso e a lista; entrar de novo sem aviso; trocar o nome com aviso, e sem refazer a lista se ela acabou de ser refeita).
+  - M5:
+    - o formulário urlencoded e o multipart com o cookie da equipe;
+    - o `text/plain` com JSON;
+    - o `Origin` de outro site, o `Origin: null` e o `Sec-Fetch-Site: cross-site`;
+    - o DELETE;
+    - o POST sem tipo;
+    - o próprio site, a `URL_PUBLICA` e o GET com `Origin` de fora;
+    - a porta padrão;
+    - as telas só com JSON pelo `api.js`.
+  - M6:
+    - 200 kb recebe 413 nas rotas comuns;
+    - 2 MB passa nas rotas de arquivo e 13 MB recebe 413;
+    - a compra do estoque com 500 kb e 1,1 MB;
+    - a mensagem do 413 e a ordem no `server.js`.
+  - M1: a leitura do `TRUST_PROXY`.
+  - M2:
+    - as esperas com relógio falso;
+    - o cenário do `trava.cjs`;
+    - a série de 1 hora com erros espaçados e o IP que roda;
+    - pelas rotas: o cookie do aparelho (`HttpOnly`, só no `/api/login`, sem o login); o IP que errou travado; o administrador entrando de outro IP e do aparelho conhecido no mesmo IP; 1 tentativa por IP novo com a conta travada; o 61º login do mesmo IP barrado;
+    - o usuário inexistente passa pelo bcrypt de custo 10 e trava igual.
+  - B6:
+    - 5 erros de um IP travam aquele IP, e a dona entra de outra rede;
+    - o IP não fica gravado;
+    - a trava antiga deixa de valer.
+  - B4: o cliente sem as três chaves; o administrador e o garçom como antes.
+  - B5:
+    - a máscara, com os casos do `hash.cjs`;
+    - o log do modo simulado, num processo à parte com `WHATSAPP_SIMULAR=1`;
+    - a senha que some só onde aparece;
+    - os avisos de produção, com a `URL_PUBLICA` inválida.
+  - B1: o link com o `Host` trocado.
+- **`test/seguranca-codigos.test.js`** (M4):
+  - 5 por aparelho, e outro aparelho na mesma rede continua;
+  - sem `X-Dispositivo`, 5 pelo IP;
+  - celular sem cadastro, repetição em 45 s e envio que falhou (WhatsApp fora do ar) não gastam o limite;
+  - 30 por IP trocando de aparelho;
+  - a troca de celular pede a sessão e outro número, e conta no mesmo limite;
+  - o 61º código da hora é recusado mesmo de uma rede nova.
+  
+  Fica num arquivo próprio porque o limite da loja é um só no processo.
+- **`test/ajuda-servidor.js`** (novo): o servidor de teste montado na ordem do `server.js`, com o mesmo tratador de erros (413 antes do "< 500", 503 repassado).
+
+**Alterados:**
+- **`test/permissoes-lote2.test.js`:**
+  - o mapa lê também o último passo de cada rota;
+  - teste novo: toda escrita da tabela avisa com o tipo certo, e `/logout`, `/cliente/sair` e as leituras não avisam (lista fixa com o motivo de cada exceção). O `PUT /cliente/nome` avisa sempre e refaz a lista por dentro;
+  - a lista de passos do `server.js` ganhou o M5 e o M6.
+- **`test/telas-permissoes.test.js`:** os botões de cancelar do garçom.
+
+**Suíte:** 729 testes, todos passando (eram 688 na `e211364`).
+
+### O que ficou para o dono (regras de negócio, não mexidas)
+
+1. **A1 · Confirmar o celular no cadastro.**
+   - Hoje, quem digita um celular sem cadastro cria a conta com nome e senha, sem provar que o número é dele. Com isso, passa a ver os pedidos já feitos com aquele número, inclusive endereço, complemento e referência, e pode avaliá-los (cenário 5 da revisão).
+   - **Recomendação:** pedir o código de 6 números no WhatsApp do próprio número para criar a conta, o mesmo do "Esqueci a senha". Enquanto isso não for decidido, ligar os pedidos antigos à conta só depois do código.
+   - Prioridade alta: é o único item que expõe dados de outra pessoa.
+2. **M3 · Palavra-chave e QR da mesa.**
+   - Com o código do QR, um visitante vê o resumo da comanda aberta. A palavra-chave pode ser tentada com um identificador de aparelho novo a cada palpite, porque a contagem é por aparelho (cenário 6).
+   - **Recomendação:**
+     - contar as tentativas da palavra por mesa e por IP, não por aparelho;
+     - usar palavras mais longas, sorteadas de uma lista maior;
+     - mostrar o resumo da comanda só a quem já entrou com a palavra;
+     - trocar o código do QR quando a mesa for limpa e reimpressa.
+3. **Senha mínima de 8.**
+   - Hoje a senha mínima é de 4 caracteres para a equipe e para o cliente.
+   - **Recomendação:** 8 para a equipe, sobretudo o administrador. A troca passa a valer na próxima senha, sem obrigar ninguém a trocar no dia. No cliente, pelo menos 6, para não dificultar o pedido.
+4. **O resto do M2** (a parte que não é técnica).
+   - **O risco real:** quem souber o login de um funcionário pode errar a senha dele de propósito e travá-lo por até 15 minutos de cada vez. O alcance é limitado:
+     - a trava vale só para os IPs que erraram;
+     - a série zera em 1 hora;
+     - o funcionário entra normalmente de outra rede ou do aparelho em que já entrou antes (o cookie do aparelho);
+     - quem ataca ganha só 1 tentativa por IP novo enquanto a conta está travada, e 60 por IP em 10 minutos no total.
+   - O caso que sobra é o funcionário num aparelho novo, na mesma rede de quem ataca (por exemplo, o Wi-Fi da loja) e sem nunca ter entrado nesse aparelho. Ele espera a trava acabar, no máximo 15 minutos depois do último erro.
+   - **Recomendação:**
+     - aceitar a regra como está;
+     - usar logins que não sejam o primeiro nome;
+     - pedir que cada funcionário entre uma vez no aparelho que vai usar no dia a dia, para ele passar a ser conhecido.
