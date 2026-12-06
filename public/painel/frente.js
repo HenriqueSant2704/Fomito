@@ -51,22 +51,13 @@ function frChave() {
   return [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 
-/* Reserva e liberação sem travar os botões da tela (Fomito.api deixa a página "ocupada" enquanto espera) */
-async function frPost(url, corpo, { manter = false } = {}) {
-  let r;
-  const ctl = manter || typeof AbortController === "undefined" ? null : new AbortController();
-  const relogio = ctl ? setTimeout(() => ctl.abort(), FR_TEMPO_MS) : null;
-  try {
-    r = await fetch(`/api${url}`, { method: "POST", credentials: "same-origin", keepalive: manter, headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo || {}), ...(ctl ? { signal: ctl.signal } : {}) });
-  } catch {
-    throw new Error("Sem conexão com o servidor. Verifique a internet e tente novamente.");
-  } finally {
-    clearTimeout(relogio);
-  }
-  const dados = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(dados.error || "Não foi possível concluir a operação. Tente novamente."), { status: r.status });
-  return dados;
-}
+/* Reserva, renovação e liberação da conta pelo Fomito.api (Lote 3): mesmo prazo, mesma conferência de "sem internet" e as
+   mesmas marcas de erro (naoEnviado, semResposta, status, respondeu) do resto do sistema. semTravar: a renovação de 40 s
+   não deixa a página "ocupada". manter (saída da página, pagehide): keepalive e sem prazo; o api.js chama o fetch na hora,
+   ainda dentro do pagehide (/frente/liberar não é rota crítica: não há conferência antes). Só sem internet no aparelho
+   o envio espera a conferência do servidor e pode não sair: aí a reserva vence sozinha no servidor (2 minutos). */
+const frPost = (url, corpo, { manter = false } = {}) =>
+  Fomito.api("POST", url, corpo || {}, { semTravar: true, ...(manter ? { manter: true } : { prazo: FR_TEMPO_MS }) });
 
 /* ---------- 1. PÁGINA ---------- */
 const frSecao = () => $('[data-secao="frente"].secao');
@@ -364,11 +355,12 @@ function frEscolherCliente(c) {
    leva EXATAMENTE o mesmo corpo, com a mesma chave (o servidor devolve a venda, se ela já existir). */
 function frVendaTravada() {
   if (!frente.venda.pendente) return false;
-  toast("A última tentativa de receber ficou sem resposta do servidor. Toque em Receber para confirmar a mesma venda antes de alterá-la.", "info");
+  toast("A última tentativa de receber ficou sem resposta do servidor. Toque em Confirmar a venda antes de alterá-la.", "info");
   return true;
 }
 
-/* ---------- Desconto ou acréscimo (só com Fomito.ajusteValor.permitido(); hoje, o administrador) ----------
+/* ---------- Desconto ou acréscimo (só com Fomito.ajusteValor.permitido(): o administrador ou quem tem "Dar desconto ou
+   acréscimo", com o desconto até o limite em % da pessoa, que aparece embaixo do total) ----------
    R$ ou %, com motivo. Vai para o servidor como { cobrado, motivo } (o servidor confere de novo: regras.conferirAjuste). */
 const frAjusteDe = (ctx) => (ctx === "venda" ? frente.venda.ajuste : frente.contaAjuste);
 function frCalcAjuste(a, total) {
@@ -382,6 +374,7 @@ function frCalcAjuste(a, total) {
   else if (a.tipo === "desconto" && v >= total) erro = `O desconto deve ser menor que o valor da conta (${moeda(total)}).`;
   else if (a.tipo === "acrescimo" && v > FR_MAX_A_MAIS) erro = `O acréscimo não pode passar de ${moeda(FR_MAX_A_MAIS)}.`;
   else if (a.motivo.trim().length < 3) erro = `Informe o motivo do ${nome}.`;
+  else if (a.tipo === "desconto") erro = Fomito.ajusteValor.passaDoLimite(total, v); // o limite da pessoa (Etapa 4)
   const dif = a.tipo === "desconto" ? -v : v;
   return { ativo: true, dif, cobrado: frArred(total + dif), erro };
 }
@@ -436,6 +429,7 @@ function frTotais(ctx) {
   return `
     <div class="frente-totais">${linhas.join("")}</div>
     ${aj.erro ? `<p class="form-erro" role="alert">${aj.erro}</p>` : ""}
+    ${permitido && Fomito.ajusteValor.textoLimite(base) ? `<p class="pequeno suave">${Fomito.ajusteValor.textoLimite(base)}</p>` : ""}
     <div class="entre frente-total"><span class="forte">Total</span><span class="frente-total__valor num">${moeda(cobrar)}</span></div>
     <button type="button" class="btn btn--primario btn--bloco frente-receber-btn" data-fr-receber="${ctx}" ${vazio || aj.erro || bloqueado ? "disabled" : ""}>Receber ${moeda(cobrar)}</button>`;
 }
@@ -459,7 +453,9 @@ async function frLimparVenda() {
      • o servidor RESPONDEU que não gravou (4xx com a mensagem dele): a chave é descartada e a próxima tentativa gera outra;
      • qualquer outra falha é "sem resposta": rede, tempo esgotado (25 s), 5xx (ex.: o proxy do Render reiniciando depois
        de a venda ter sido gravada) ou resposta sem JSON. A venda fica "pendente" e o reenvio leva EXATAMENTE o mesmo
-       corpo, com a mesma chave (o servidor devolve a venda, se ela já existir). */
+       corpo, com a mesma chave (o servidor devolve a venda, se ela já existir).
+     • Lote 3: nada saiu do aparelho (err.naoEnviado: sem internet, ou servidor fora numa rota crítica): a chave fica,
+       a venda NÃO vira pendente e a mensagem é a do api.js ("Nada foi enviado..."). */
 const frServidorRecusou = (err) => err.status >= 400 && err.status < 500 && err.respondeu;
 async function frEnviarVenda(corpo) {
   const v = frente.venda;
@@ -468,11 +464,12 @@ async function frEnviarVenda(corpo) {
     feito = await Fomito.acao("POST", "/frente/vender", corpo, { tempo: FR_TEMPO_MS });
   } catch (err) {
     if (frServidorRecusou(err)) { v.pendente = null; v.chave = null; throw err; }
+    if (err.naoEnviado) throw err; // nada foi enviado: mesma chave na próxima tentativa, sem marcar como pendente
     feito = null;
   }
   if (feito?.num) { v.pendente = null; return feito; }
   v.pendente = { corpo };
-  throw Object.assign(new Error("Sem resposta do servidor. A venda pode ter sido registrada: toque em Receber para confirmar a mesma venda (ela não será cobrada duas vezes)."), { rede: true });
+  throw Object.assign(new Error("Sem resposta do servidor. A venda pode ter sido registrada: toque em Confirmar a venda. Ela não será cobrada duas vezes."), { rede: true });
 }
 
 /* Venda concluída: comprovante (se marcado), aviso, venda limpa e, para celular sem cadastro, a pergunta "Cadastrar este cliente?"
@@ -910,7 +907,7 @@ function frSituacaoConta() {
   if (!k) return "";
   if (k.estado === "reservando") return `<span class="pequeno fraco">Reservando a conta para receber…</span>`;
   if (k.estado === "outro") {
-    return `<div class="aviso frente-aviso">${icone("cadeado", "ic--sm")}<span>Em recebimento no caixa por <b>${frEsc(k.por || "outra pessoa")}</b>.${ehAdmin ? "" : " Aguarde ou peça ao administrador para assumir."}</span>${ehAdmin ? `<button type="button" class="btn btn--contorno btn--sm" data-fr-assumir>Assumir</button>` : ""}</div>`;
+    return `<div class="aviso frente-aviso">${icone("cadeado", "ic--sm")}<span>Em recebimento no caixa por <b>${frEsc(k.por || "outra pessoa")}</b>.${pode("financeiro.gerenciar") ? "" : " Aguarde ou peça ao administrador para assumir."}</span>${pode("financeiro.gerenciar") ? `<button type="button" class="btn btn--contorno btn--sm" data-fr-assumir>Assumir</button>` : ""}</div>`;
   }
   if (k.estado === "erro") return `<div class="aviso aviso--erro">${icone("info", "ic--sm")}<span>${frEsc(k.msg)} <button type="button" class="link frente-link" data-fr-reservar>Tentar novamente</button></span></div>`;
   return "";
@@ -942,7 +939,7 @@ function frPintarContas({ forcar = false } = {}) {
   caixa.innerHTML = frDetalheConta();
 }
 
-/* Abrir uma conta: reserva ("em recebimento no caixa", 2 minutos no servidor), renovada a cada 60 s enquanto está aberta */
+/* Abrir uma conta: reserva ("em recebimento no caixa", 2 minutos no servidor), renovada a cada 40 s enquanto está aberta */
 async function frAbrirConta(tipo, id) {
   if (frente.conta?.tipo === tipo && frente.conta.id === id) return;
   frSoltarConta();
@@ -965,12 +962,15 @@ async function frReservar(assumir) {
     if (era !== "minha") frPintarContas({ forcar: true });
   } catch (err) {
     if (frente.conta !== k) return;
-    if (err.status === 404) {
+    if (err.status === 404 && err.respondeu) { // 404 do proxy (sem a mensagem do servidor) não é "a conta não existe"
       frente.conta = null;
       toast(err.message, "info");
     } else if (err.status === 409 && FR_SENDO_RECEBIDA.test(err.message)) {
       Object.assign(k, { estado: "outro", por: frQuemRecebe(err.message), msg: err.message });
-    } else Object.assign(k, { estado: "erro", msg: err.message }); // ex.: pedido já pago, caixa fechado
+    } else if (err.semResposta) {
+      /* Sem resposta: a reserva é segura de repetir (o texto do api.js, "pode ter sido registrada", é para vendas e pagamentos) */
+      Object.assign(k, { estado: "erro", msg: "Sem conexão com o servidor. Verifique a internet e tente novamente." });
+    } else Object.assign(k, { estado: "erro", msg: err.message }); // ex.: pedido já pago, caixa fechado, sem internet (nada enviado)
     frPintarContas({ forcar: true });
   }
 }
@@ -988,7 +988,7 @@ async function frRenovar() {
       clearInterval(frente.renovar);
       toast(err.message, "info");
       frPintarContas({ forcar: true });
-    } else if (err.status === 404) {
+    } else if (err.status === 404 && err.respondeu) {
       clearInterval(frente.renovar);
     }
   }
@@ -1052,7 +1052,7 @@ async function frReceberConta() {
       frente.recebida = `${k.tipo}:${k.id}`; // a lista atualiza antes da resposta: sem o aviso "fechada em outro aparelho"
       const op = { tempo: FR_TEMPO_MS };
       try {
-        if (alvo.tipo === "mesa") return await Fomito.acao("POST", `/comandas/${alvo.c.mesa}/fechar`, { pagamentos: partes.map(limpa), pessoas: 1, ajuste, esperado }, op);
+        if (alvo.tipo === "mesa") return await Fomito.acao("POST", `/comandas/${alvo.c.mesa}/fechar`, { pagamentos: partes.map(limpa), pessoas: 1, ajuste, esperado, abertaEm: alvo.c.abertaEm }, op); // Lote 3C: qual comanda
         if (umaForma) {
           const x = partes[0];
           return await Fomito.acao("POST", `/pedidos/${alvo.p.num}/pagar`, { forma: x.forma, recebido: x.recebido, caixa: x.caixa, ajuste, esperado }, op);
@@ -1066,7 +1066,7 @@ async function frReceberConta() {
     /* A janela fecha só quando a conta mudou, outra pessoa está recebendo ou a conta não existe mais (404).
        Os outros erros (ex.: limite do convênio, caixa sem a forma) aparecem na janela, com as partes mantidas. */
     aoErro: (err) => {
-      const fecha = err.status === 404 || (err.status === 409 && (/A conta mudou/.test(err.message) || FR_SENDO_RECEBIDA.test(err.message)));
+      const fecha = err.status === 404 || (err.status === 409 && (/A conta mudou|fechada e reaberta/.test(err.message) || FR_SENDO_RECEBIDA.test(err.message)));
       if (!fecha) return false;
       toast(err.message, "info");
       frente.assinaturaDetalhe = "";

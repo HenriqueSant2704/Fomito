@@ -135,21 +135,59 @@ async function conferirPagamento({ forma, valor, recebido, caixa }, { canal = nu
  * Quem recebe cobra o valor combinado (qualquer forma: dinheiro, Pix ou cartão) e escreve o motivo,
  * que fica no pedido, no caixa e na bolsa de quem recebeu. O pedido continua com o valor original.
  * Sem ajuste, ou com o mesmo valor do pedido: null.
- * Regra do dono (02/12/2026): SÓ O ADMINISTRADOR dá desconto ou cobra a mais. Motoboy, garçom e
- * atendente cobram exatamente o valor do pedido.
+ * Regra do dono (02/12/2026): só o administrador dava desconto ou cobrava a mais.
+ * Etapa 4 (lote 3): o administrador sempre, sem teto; o atendente com a permissão "Dar desconto ou acréscimo"
+ * (pedidos.desconto), até o teto em % da pessoa ou do perfil; garçom e motoboy nunca (cobram o valor do pedido).
+ * O limite de R$ 200 no acréscimo continua para todos.
  */
 const MAX_A_MAIS = 200;
-const SO_ADMIN_AJUSTA = 'Só o administrador pode dar desconto ou cobrar outro valor. Cobre o valor do pedido ou chame o administrador.';
-/* Gancho da Etapa 4 (permissões configuráveis, com teto em %): hoje só o administrador dá desconto ou acréscimo.
-   quem: { perfil } (e, na Etapa 4, o usuário e o perfil livre dele) */
-const podeAjustar = (quem) => quem?.perfil === 'admin';
-function conferirAjuste(total, ajuste, por, perfil) {
+/* Etapa 4 (lote 5): o texto fala da permissão (antes: "Só o administrador pode dar desconto…") */
+const SO_ADMIN_AJUSTA = 'Seu acesso não permite dar desconto ou cobrar outro valor. Cobre o valor do pedido ou chame quem tem permissão.';
+/* quem: o usuário (req.usuario: { perfil, permissoes, teto }) ou, de quem ainda chama com o texto, só o tipo ('admin', 'atendente') */
+const quemE = (quem) => (typeof quem === 'string' ? { perfil: quem } : quem || null);
+/** Pode dar desconto ou acréscimo? Garçom e motoboy nunca; administrador sempre; os demais pela permissão pedidos.desconto. */
+function podeAjustar(quem) {
+  const u = quemE(quem);
+  if (!u || u.perfil === 'garcom' || u.perfil === 'motoboy') return false;
+  return require('./permissoes').pode(u, 'pedidos.desconto');
+}
+const emReais = (v) => `R$ ${Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const emPercentual = (p) => `${Number(p).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`;
+/** Teto do desconto da pessoa em % (null = sem teto: o administrador, ou quem tem a permissão sem teto definido) */
+const tetoDe = (quem) => {
+  const u = quemE(quem);
+  if (!u || u.perfil === 'admin') return null;
+  return u.teto ?? null;
+};
+/**
+ * O desconto (total − cobrado) cabe no teto da pessoa? onde: "neste pedido", "nesta conta", "neste pagamento".
+ * Acréscimo não tem teto em % (só o limite de R$ 200, conferido à parte). Passou: 403 com o limite em % e em reais.
+ */
+function conferirTeto(quem, total, cobrado, onde = 'neste pedido') {
+  const teto = tetoDe(quem);
+  if (teto === null) return;
+  /* Lote 6c: base que não é número (ex.: um formato novo do serviço da mesa) não pode virar "sem desconto" e passar */
+  if (!Number.isFinite(Number(total)) || !Number.isFinite(Number(cobrado))) falhar(400, 'Não foi possível conferir o valor desta venda. Chame o administrador.');
+  const desconto = arred(Number(total) - Number(cobrado));
+  if (!(desconto > 0.005)) return;
+  const maximo = arred((Number(total) * teto) / 100); // o mesmo arredondamento do desconto em % (ajustarPedido)
+  if (desconto > maximo + 0.005) {
+    falhar(403, `O desconto passa do seu limite de ${emPercentual(teto)} (até ${emReais(maximo)} ${onde}). Chame quem tem permissão.`);
+  }
+}
+/** Limite visível ("Seu limite: até 10% (R$ 4,50)"): null quando não há teto */
+const limiteDe = (quem, total) => {
+  const teto = tetoDe(quem);
+  return teto === null ? null : { teto, maximo: arred((Number(total) * teto) / 100) };
+};
+function conferirAjuste(total, ajuste, por, quem, onde = 'neste pedido') {
   if (!ajuste || ajuste.cobrado == null || ajuste.cobrado === '') return null;
   const cobrado = numero(ajuste.cobrado);
   if (!(cobrado > 0)) falhar(400, 'Informe o valor cobrado do cliente.');
   if (Math.abs(cobrado - total) < 0.005) return null;
-  if (!podeAjustar({ perfil })) falhar(403, SO_ADMIN_AJUSTA);
+  if (!podeAjustar(quem)) falhar(403, SO_ADMIN_AJUSTA);
   if (cobrado - total > MAX_A_MAIS) falhar(400, `O valor a mais passa de R$ ${MAX_A_MAIS},00. Confira o valor digitado.`);
+  conferirTeto(quem, total, cobrado, onde);
   const motivo = texto(ajuste.motivo, 200);
   if (motivo.length < 3) falhar(400, cobrado < total ? 'Informe o motivo do desconto.' : 'Informe o motivo do valor a mais.');
   return { total: arred(total), cobrado, diferenca: arred(cobrado - total), motivo, por, em: Date.now() };
@@ -165,5 +203,7 @@ const ajusteDoMovimento = (a) => (a ? { ajuste: { total: a.total, diferenca: a.d
    pela configuração da loja (src/servico.js). Desligado (padrão): valor 0. */
 const formasDaFrente = async ({ c = null } = {}) => [...(await formas.recebiveisDoCanal('frente', { c })), 'convenio'];
 const servicoDaMesa = (comanda) => require('./servico').daComanda(comanda);
+/** O valor do serviço nos dois formatos de servicoDaMesa: número (Etapa 4, antes da Etapa 5) ou { bp, valor, aplicado } (Etapa 5). Lote 6c. */
+const valorDoServico = (sv) => Number(sv?.valor ?? sv) || 0;
 
-module.exports = { adicionaisDo, opcoesEscolha, soNaLoja, vaiParaCozinha, bolsasMotoboys, bolsasDe, montarItem, montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, podeAjustar, formasDaFrente, servicoDaMesa, SO_ADMIN_AJUSTA, MAX_A_MAIS, FORMAS, VENDAS };
+module.exports = { adicionaisDo, opcoesEscolha, soNaLoja, vaiParaCozinha, bolsasMotoboys, bolsasDe, montarItem, montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, podeAjustar, conferirTeto, limiteDe, formasDaFrente, servicoDaMesa, valorDoServico, SO_ADMIN_AJUSTA, MAX_A_MAIS, FORMAS, VENDAS };

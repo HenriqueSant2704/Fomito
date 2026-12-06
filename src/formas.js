@@ -434,7 +434,8 @@ function lerForma(corpo, antes) {
  * Auditoria: quem, quando, antes e depois. A mudança vale para os próximos pagamentos (a venda guarda a fotografia).
  */
 async function salvarForma(codigo, corpo = {}, usuario = null) {
-  if (usuario?.perfil !== 'admin') falhar(403, 'Só o administrador muda as formas de pagamento.');
+  /* Junção com a Etapa 4: quem tem Configurações (a rota confere antes; aqui de novo, para quem chamar o serviço direto) */
+  if (!require('./permissoes').pode(usuario, 'tela.configuracoes')) falhar(403, 'Seu acesso não permite mudar as formas de pagamento.');
   const { auditar } = require('./caixa/auditoria');
   const feito = await txComCaixas(async (c) => {
     await travarCaixas(c); // caixa_contas antes das formas

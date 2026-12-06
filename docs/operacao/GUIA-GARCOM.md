@@ -5,10 +5,10 @@ Para quem atende as mesas pelo celular: abre a comanda, lança os itens, serve e
 | | |
 |---|---|
 | Sistema | Fomito, versão da publicação para o Grupo 3 Irmãos |
-| Atualizado em | 06/12/2026 |
+| Atualizado em | 07/12/2026 |
 | Aparelho | celular, com o app "Garçom" instalado (ou a tela "Mesas" aberta no navegador) |
 
-> **(em construção)** marca o que ainda vai mudar antes da publicação (serviço da mesa e formas de pagamento). Este guia será atualizado quando essas partes ficarem prontas.
+> Este guia já traz o serviço da mesa e as formas de pagamento da loja (Etapa 5) e as permissões (Etapa 4). As duas etapas ainda estão em revisão e serão juntadas: **(conferir após a junção)** marca o que ainda pode mudar.
 
 ---
 
@@ -94,7 +94,7 @@ Sem internet por mais tempo:
 
 ### A tela Mesas
 - Filtros: **Todas**, **Livres**, **Ocupadas**, **Pediram a conta**. Em **Pediram a conta** entram as mesas em que o cliente pediu a conta pelo celular e as que um garçom mandou para o caixa.
-- Cada mesa mostra: situação (Livre, Ocupada, Conta), pessoas, minutos desde que abriu, itens na cozinha, "Servir" e o total.
+- Cada mesa mostra: situação (Livre, Ocupada, Conta), pessoas, minutos desde que abriu, itens na cozinha, "Servir" e o total. Quando a loja cobra o serviço da mesa, o total já vem com o serviço.
 - **Prontos para servir**: os pedidos que a cozinha marcou como prontos e os itens que não vão para a cozinha (ex.: bebidas), que já entram prontos.
 
 ### 2.1 Abrir a mesa e lançar itens
@@ -146,10 +146,10 @@ A mesa fica aguardando o pagamento até a conta ser fechada.
 
 ### 2.6 Fechar a conta
 1. Toque na mesa › **Fechar conta**.
-2. Confira o **Total a pagar**.
+2. Confira o **Total a pagar**. Quando a loja cobra o serviço, o total já vem com ele (veja "Serviço da mesa", abaixo).
 3. **Dividir a conta** (opcional): use − e + para o número de pessoas. O sistema mostra o valor por pessoa.
-4. Escolha a **Forma de pagamento**: Dinheiro, Pix, Crédito, Débito (e Convênio, quando a loja tiver clientes conveniados).
-5. Confira **Entra no caixa**: a sua bolsa já vem marcada. Se o cliente passou na maquininha de outra pessoa, escolha o caixa dela.
+4. Escolha a **Forma de pagamento**. Aparecem só as formas que a loja ligou para a mesa (ex.: Dinheiro, Pix, Crédito, Débito, "Crédito Stone", Vale-refeição) e o Convênio, quando a loja tiver clientes conveniados.
+5. Confira **Entra no caixa**: vem marcado o caixa padrão da forma ou a sua bolsa. Se a forma entra em mais de um caixa (ex.: duas maquininhas) ou o cliente passou na maquininha de outra pessoa, escolha o caixa certo.
 6. **Valor nesta forma**: já vem o que falta (ou a parte de uma pessoa). Para pagar parte numa forma e parte em outra, diminua o valor.
 7. **Dinheiro:** informe o **Valor recebido em dinheiro** (obrigatório). Use **Valor exato** ou toque numa nota. O **Troco a devolver** aparece embaixo.
 8. Toque no botão:
@@ -163,9 +163,15 @@ Nada é enviado ao caixa até o último toque. A mesa só é liberada quando o t
 
 **Convênio:** escolha o cliente do convênio. Não há cobrança agora: o valor vai para a conta do cliente, cobrada pela loja no fechamento.
 
-**Desconto ou "outro valor":** só o administrador. Se o cliente não tiver o valor total, chame o administrador.
+**Desconto ou "outro valor":** o garçom não dá desconto. Só quem tem a permissão de desconto no painel (o administrador ou, por exemplo, o gerente). Se o cliente não tiver o valor total, toque em **Mandar para o caixa** e chame quem tem a permissão.
 
-**Serviço da mesa** (taxa do garçom): a conta poderá vir com o serviço incluído ou sem ele, e você poderá retirar ou incluir; fica registrado quem fez. **(em construção)**
+**Serviço da mesa** (quando a loja cobra o serviço):
+- A conta já vem com o serviço incluído, ou sem ele, conforme a loja configurou.
+- Na janela **Fechar conta**, a linha mostra o serviço e o consumo, por exemplo "Serviço (10%): R$ 8,00 · consumo R$ 80,00". O **Total a pagar** é o consumo mais o serviço.
+- O cliente não quer pagar o serviço: toque em **Retirar serviço**. A linha passa a mostrar "retirado" e o total diminui. Para colocar de volta (ou incluir quando a conta vem sem ele), toque em **Incluir serviço**.
+- Não precisa de motivo. Fica registrado quem retirou ou incluiu, e quando.
+- Só dá para retirar ou incluir **antes do primeiro pagamento**. Depois, o botão fica desligado ("Já há pagamento registrado"): peça ao caixa para corrigir.
+- O serviço é dividido entre os garçons da mesa, na proporção do que cada um lançou. O que o cliente pediu pelo QR conta para quem fechou a conta.
 
 ### 2.7 Quando a conta está sendo recebida no caixa
 Se o caixa abriu a conta da mesa na Frente de caixa, o seu botão vira **Em recebimento no caixa (Nome)** e fica desativado. Isso evita cobrar duas vezes. Quando o caixa fechar a conta, a mesa fica livre. Se o caixa desistir, o botão volta a ser **Fechar conta**.
@@ -188,13 +194,17 @@ Itens que o caixa acrescentou aparecem na comanda como **Lançado pelo caixa (No
 | **Mandei a mesa para o caixa por engano** | Abra a mesa e toque em **Desfazer**, ao lado de "Enviado ao caixa às…". |
 | **O cliente pediu a conta a você** | Toque em **Mandar para o caixa** ou feche a conta na mesa (seção 2.6). |
 | **A bebida não aparece na cozinha** | É o esperado: itens que não vão para a cozinha já entram prontos, em **Prontos para servir**. Sirva e toque em **Marcar como servido**. |
-| **"A conta mudou…"** ao confirmar | Alguém acrescentou ou tirou item enquanto a janela estava aberta. O último pagamento volta a ficar pendente. Feche a janela, confira os itens com o cliente e abra **Fechar conta** de novo. |
+| **"A conta mudou…"** ao confirmar | Alguém acrescentou ou tirou item (ou o serviço) enquanto a janela estava aberta. O último pagamento volta a ficar pendente. Feche a janela, confira os itens com o cliente e abra **Fechar conta** de novo. |
+| **"A conta mudou…" em toda mesa, logo depois de a loja ligar o serviço** | O seu celular está com a versão antiga do sistema. Toque em **Atualizar** (ou feche e abra o app de novo) e repita. |
+| **O cliente não quer pagar o serviço** | Em **Fechar conta**, toque em **Retirar serviço** antes do primeiro pagamento. Depois do primeiro pagamento, peça ao caixa. |
+| **"Crédito está desligada. Atualize a página e escolha outra forma de pagamento."** (ou outra forma) | A loja desligou essa forma com a sua tela aberta. Nada foi gravado. Toque em **Atualizar** (ou recarregue a página) e receba em outra forma. |
+| **Uma forma de pagamento não aparece** | A loja não ligou essa forma para a mesa. Use outra ou mande a mesa para o caixa. |
 | **Cliente desistiu de um item** | Você não tira itens. Peça ao caixa ou ao administrador: eles tiram da conta com o motivo. |
 | **Mesa aberta por engano** | Peça ao caixa para usar **Cancelar a comanda (aberta por engano)**. |
 | **Cobrei na forma ou no caixa errado** | Antes de liberar a mesa: toque no **X** da parte e registre de novo. Depois de liberar: peça ao caixa para corrigir o pagamento. |
-| **Cliente sem o valor total** | Chame o administrador. Só ele autoriza desconto. |
+| **Cliente sem o valor total** | Você não dá desconto. Toque em **Mandar para o caixa** e chame quem tem a permissão de desconto (o administrador ou o gerente). |
 | **Cliente esqueceu a palavra-chave** | Na comanda, toque em **Trocar** e passe a nova palavra. |
-| **"Nenhum caixa aberto recebe Pix"** (ou cartão, ou dinheiro) | Peça ao caixa para abrir um caixa que receba essa forma. |
+| **"Nenhum caixa aberto recebe Pix"** (ou o nome da forma, ex.: "Crédito Stone") | Peça ao caixa para abrir um caixa que receba essa forma. |
 | **Seu caixa aparece "Fechado"** | Peça ao caixa para abrir a sua bolsa. Enquanto isso, escolha outro caixa ao receber. |
 | **Faixa "O caixa ainda não foi aberto"** | Peça ao responsável que abra o caixa no painel. As mesas continuam pedindo pelo QR. |
 | **Faixa "O caixa de … não foi fechado"** | Você ainda pode servir e fechar as contas que estavam abertas, mas não lança pedidos novos. Avise o responsável. |
@@ -214,4 +224,4 @@ Itens que o caixa acrescentou aparecem na comanda como **Lançado pelo caixa (No
 
 ---
 
-Atualizado em 06/12/2026 com a Frente de caixa (lotes 1 a 11) e o Lote 3 (3A e 3B)
+Atualizado em 07/12/2026 com as Etapas 4 e 5 (antes da revisão final)

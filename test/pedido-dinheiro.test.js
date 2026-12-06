@@ -32,7 +32,7 @@ test('desconto e valor a mais: só o administrador', () => {
   const { conferirAjuste } = require('../src/regras');
   const desconto = { cobrado: 25, motivo: 'Cliente só tinha esse valor' };
   for (const perfil of ['motoboy', 'garcom', 'atendente', '', undefined]) {
-    assert.throws(() => conferirAjuste(30, desconto, 'Leo', perfil), (err) => err.status === 403 && /Só o administrador/.test(err.message), String(perfil));
+    assert.throws(() => conferirAjuste(30, desconto, 'Leo', perfil), (err) => err.status === 403 && /não permite dar desconto/.test(err.message), String(perfil));
     assert.throws(() => conferirAjuste(30, { cobrado: 35, motivo: 'Gorjeta' }, 'Leo', perfil), (err) => err.status === 403, `a mais · ${perfil}`);
     assert.equal(conferirAjuste(30, { cobrado: 30, motivo: '' }, 'Leo', perfil), null, 'cobrar o valor do pedido continua livre');
     assert.equal(conferirAjuste(30, null, 'Leo', perfil), null);
@@ -86,7 +86,7 @@ test('pedido e caixa', { skip: pular }, async (t) => {
 
   await t.test('na porta do cliente: o motoboy cobra o valor do pedido; desconto, só o administrador', async () => {
     const num = await novoPedido('rota', { motoboy: 'Leo' });
-    await vaiFalhar(() => s.concluirEntrega(num, { forma: 'dinheiro', recebido: 25, ajuste: { cobrado: 25, motivo: 'Autorizado pelo dono' } }, 'Leo', 'motoboy'), 403, /Só o administrador/);
+    await vaiFalhar(() => s.concluirEntrega(num, { forma: 'dinheiro', recebido: 25, ajuste: { cobrado: 25, motivo: 'Autorizado pelo dono' } }, 'Leo', 'motoboy'), 403, /não permite dar desconto/);
     assert.equal(await statusDe(num), 'rota', 'nada mudou');
     const feito = await s.concluirEntrega(num, { forma: 'dinheiro', recebido: 25, ajuste: { cobrado: 25, motivo: 'Cortesia da casa' } }, 'Dono', 'admin');
     assert.equal(feito.ajusteValor.cobrado, 25);
@@ -96,14 +96,14 @@ test('pedido e caixa', { skip: pular }, async (t) => {
 
     /* "Corrigir pagamento" no caixa: o atendente corrige forma e troco, mas mudar o valor é desconto */
     const pag = (await pagamentosAbertos(db)).find((m) => m.pedido === outro);
-    await vaiFalhar(() => s.corrigirMovimento(pag.id, { valor: 25 }, { motivo: 'Cliente reclamou' }, 'Ana', 'atendente'), 403, /Só o administrador/);
+    await vaiFalhar(() => s.corrigirMovimento(pag.id, { valor: 25 }, { motivo: 'Cliente reclamou' }, 'Ana', 'atendente'), 403, /não permite dar desconto/);
     await s.corrigirMovimento(pag.id, { forma: 'pix', valor: 30 }, { motivo: 'Foi no Pix' }, 'Ana', 'atendente');
     await s.corrigirMovimento(pag.id, { valor: 25 }, { motivo: 'Cortesia' }, 'Dono', 'admin');
   });
 
   await t.test('botão "Pagamento": desconto do administrador; quem recebe já cobra o valor com desconto', async () => {
     const num = await novoPedido('novo', { troco: 50 });
-    await vaiFalhar(() => s.ajustarPedido(num, { tipo: 'desconto', modo: 'valor', valor: 5, motivo: 'Cliente fiel' }, 'Ana', 'atendente'), 403, /Só o administrador/);
+    await vaiFalhar(() => s.ajustarPedido(num, { tipo: 'desconto', modo: 'valor', valor: 5, motivo: 'Cliente fiel' }, 'Ana', 'atendente'), 403, /não permite dar desconto/);
     await vaiFalhar(() => s.ajustarPedido(num, { tipo: 'desconto', modo: 'valor', valor: 30, motivo: 'Cliente fiel' }, 'Dono', 'admin'), 400, /menor que o valor/);
     await vaiFalhar(() => s.ajustarPedido(num, { tipo: 'desconto', modo: 'percentual', valor: 100, motivo: 'Cliente fiel' }, 'Dono', 'admin'), 400, /porcentagem/);
     await vaiFalhar(() => s.ajustarPedido(num, { tipo: 'desconto', modo: 'valor', valor: 5, motivo: 'x' }, 'Dono', 'admin'), 400, /motivo/);
@@ -192,7 +192,7 @@ test('pedido e caixa', { skip: pular }, async (t) => {
 
   await t.test('retirada no balcão: o atendente cobra o valor do pedido; desconto, só o administrador', async () => {
     const num = await novoPedido('pronto', { modo: 'local', cliente: 'Balcão · Ana' });
-    await vaiFalhar(() => s.avancarPedido(num, { de: 'pronto', forma: 'dinheiro', recebido: 25, ajuste: { cobrado: 25, motivo: 'Cliente fiel' } }, 'Ana', 'atendente'), 403, /Só o administrador/);
+    await vaiFalhar(() => s.avancarPedido(num, { de: 'pronto', forma: 'dinheiro', recebido: 25, ajuste: { cobrado: 25, motivo: 'Cliente fiel' } }, 'Ana', 'atendente'), 403, /não permite dar desconto/);
     assert.equal(await statusDe(num), 'pronto');
     await s.avancarPedido(num, { de: 'pronto', forma: 'dinheiro', recebido: 30 }, 'Ana', 'atendente');
     assert.equal(await statusDe(num), 'concluido');

@@ -61,7 +61,7 @@ async function repassarTela(corpo, usuario) {
       const contas = {};
       for (const id of [Number(corpo.origem), Number(corpo.destino)].sort((a, b) => a - b)) contas[id] = await mov.travarCaixa(c, id);
       const de = contas[Number(corpo.origem)], para = contas[Number(corpo.destino)];
-      if (!mov.ehAdmin(usuario) && !(usuario?.perfil === 'atendente' && de.atendente && para.atendente)) {
+      if (!mov.todosOsCaixas(usuario) && !(usuario?.perfil === 'atendente' && de.atendente && para.atendente)) {
         falhar(403, `Seu acesso não permite movimentar ${!de.atendente ? de.nome : para.nome}. Peça ao administrador para liberar esse caixa para o atendente.`);
       }
       /* Lote 3b (revisão do lote 2): qualquer forma do cadastro (menos o convênio), além das de antes; senão, dinheiro */

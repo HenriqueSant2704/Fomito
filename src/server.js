@@ -91,10 +91,24 @@ async function prepararFormas() {
   }
 }
 
+/* Etapa 4: perfis do sistema e prontos (uma vez) e atendentes sem perfil ligados ao "Atendente". O marco, o perfil do
+   sistema e a ligação vão numa transação só: não ficam pela metade. Se falhar, avisa no terminal e o sistema sobe mesmo
+   assim (as rotas já conferem as permissões): sem a migração, o atendente fica com o acesso de hoje (o padrão);
+   depois dela, quem ainda não estiver ligado usa o perfil do sistema. Tenta de novo no próximo início. */
+async function prepararPermissoes() {
+  try {
+    const r = await require('./permissoes').preparar();
+    if (r.migrou) console.log(`✓ Perfil "Atendente" criado com ${r.migrou.permissoes.length} permissões (o acesso de hoje)`);
+  } catch (err) {
+    console.error('Permissões da equipe: a preparação falhou (o sistema segue como antes):', err.message);
+  }
+}
+
 // Ao ligar, garante as tabelas (é seguro rodar sempre): uma atualização no Render já ajusta o Neon sozinha.
 async function iniciar() {
   await db.query(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
   await loja.carregar();
+  await prepararPermissoes();
   await require('./caixa').preparar(); // caixas e categorias do sistema (caixa novo)
   await prepararFormas();
   await criarAdminInicial();

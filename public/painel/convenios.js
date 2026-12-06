@@ -49,7 +49,7 @@ function desenharConvenios() {
         <h3>Clientes com convênio</h3>
         <span class="linha" style="gap:8px;flex-wrap:wrap">
           <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaConvenios" placeholder="Nome, empresa ou telefone" value="${escConv(buscaConvenios)}"></label>
-          ${ehAdmin ? `<button class="btn btn--primario btn--sm" data-novo-convenio>${icone("mais", "ic--sm")} Novo convênio</button>` : ""}
+          ${pode("convenios.gerenciar") ? `<button class="btn btn--primario btn--sm" data-novo-convenio>${icone("mais", "ic--sm")} Novo convênio</button>` : ""}
         </span>
       </div>
       <div class="convenios">
@@ -68,7 +68,7 @@ function desenharConvenios() {
             <div class="linha" style="gap:8px;flex-wrap:wrap">
               <button class="btn btn--contorno btn--sm" data-extrato="${c.telefone}">${icone("conta", "ic--sm")} Extrato</button>
               ${c.devido > 0 ? `<button class="btn btn--primario btn--sm" data-receber-convenio="${c.telefone}">${icone("dinheiro", "ic--sm")} Receber pagamento</button>` : ""}
-              ${ehAdmin ? `<button class="btn-icone btn-icone--sm" data-editar-convenio="${c.telefone}" aria-label="Editar convênio" title="Editar convênio">${icone("editar", "ic--sm")}</button>` : ""}
+              ${pode("convenios.gerenciar") ? `<button class="btn-icone btn-icone--sm" data-editar-convenio="${c.telefone}" aria-label="Editar convênio" title="Editar convênio">${icone("editar", "ic--sm")}</button>` : ""}
             </div>
           </div>`;
         }).join("") || `<p class="suave" style="padding:12px 0">${lista.length ? "Nenhum convênio nesta busca." : "Nenhum cliente com convênio. Use “Novo convênio” ou ative o convênio na ficha do cliente."}</p>`}
@@ -183,7 +183,7 @@ async function abrirExtrato(telefone) {
             ${compras.map((c) => `
               <div class="extrato-linha">
                 <div class="pilha" style="gap:1px;min-width:0"><span class="forte">${escConv(c.descricao)}</span><span class="pequeno fraco">${dataCurta(c.em)} · ${escConv(c.itens.slice(0, 3).join(", "))}${c.itens.length > 3 ? "..." : ""}</span></div>
-                <span class="linha" style="gap:6px"><span class="num forte">${moeda(c.valor)}</span>${ehAdmin && c.tipo === "pedido" ? `<button class="btn-icone btn-icone--sm btn-icone--perigo" data-estornar="${c.num}" title="Remover do convênio" aria-label="Remover o pedido #${c.num} do convênio">${icone("lixo", "ic--sm")}</button>` : ""}</span>
+                <span class="linha" style="gap:6px"><span class="num forte">${moeda(c.valor)}</span>${pode("convenios.gerenciar") && c.tipo === "pedido" ? `<button class="btn-icone btn-icone--sm btn-icone--perigo" data-estornar="${c.num}" title="Remover do convênio" aria-label="Remover o pedido #${c.num} do convênio">${icone("lixo", "ic--sm")}</button>` : ""}</span>
               </div>`).join("") || `<p class="pequeno fraco">Nenhuma compra neste mês.</p>`}
           </div>
         </div>
@@ -261,6 +261,7 @@ async function janelaReceberConvenio(telefone, extrato) {
   const x = extrato || await Fomito.api("GET", `/convenios/${telefone}`).catch((err) => { toast(err.message, "info"); return null; });
   if (!x) return;
   if (!Fomito.caixa.aberto()) return toast("Abra o caixa para receber o pagamento do convênio.", "info");
+  const nomeChave = `convenio-${telefone}`;
   /* Mesma janela de pagamento do balcão: no dinheiro, valor recebido obrigatório e troco calculado */
   const r = await janelaPagamento({
     titulo: `Receber de ${x.nome}`,
@@ -268,10 +269,25 @@ async function janelaReceberConvenio(telefone, extrato) {
     total: x.devido, rotuloTotal: "Em aberto no convênio",
     forma: "pix", avisarForma: false, valorEditavel: true, observacao: true, botao: "Receber pagamento", // Pix desligado: começa sem forma, sem aviso
     descontoConvenio: Fomito.ajusteValor.permitido(), // pagou menos: em aberto ou, só o administrador, dar de desconto (item 20)
+    /* Lote 3C: com chave de envio (a mesma chave no reenvio depois de "sem resposta": sem recebimento em dobro).
+       Revisão: o envio sai com a janela aberta; sem resposta, ela continua aberta com os campos para tocar de novo. */
+    /* Segunda revisão: o MESMO recebimento é o mesmo valor, forma e desconto. Mudar o caixa, o valor entregue ou a
+       observação depois de "sem resposta" reenvia a mesma chave (o servidor devolve o que gravou), sem receber em dobro. */
+    enviar: (p) => {
+      const desconto = p.desconto ? { motivo: p.desconto.motivo } : undefined;
+      return Fomito.comChave(nomeChave, { valor: p.valor, forma: p.forma, recebido: p.recebido ?? undefined, caixa: p.caixa, obs: p.obs, desconto },
+        (corpo, op) => Fomito.api("POST", `/convenios/${telefone}/receber`, corpo, op), { comparar: { valor: p.valor, forma: p.forma, desconto: !!desconto } });
+    },
   });
-  if (!r) return;
+  if (!r) return Fomito.esquecerChave(nomeChave); // fechou a janela: a chave vai junto
   try {
-    const feito = await Fomito.api("POST", `/convenios/${telefone}/receber`, { valor: r.valor, forma: r.forma, recebido: r.recebido ?? undefined, caixa: r.caixa, obs: r.obs, desconto: r.desconto ? { motivo: r.desconto.motivo } : undefined });
+    if (r.erro) throw r.erro;
+    const feito = r.feito;
+    if (feito.repetido) {
+      toast(Fomito.textoRepetido(feito), "info");
+      await Fomito.sincronizar().catch(() => {});
+      return carregarConvenios();
+    }
     toast(`${moeda(r.valor)} recebido${feito.desconto ? ` · desconto ${moeda(feito.desconto)}` : ""}${feito.troco ? ` · troco ${moeda(feito.troco)}` : ""}. ${feito.devido > 0 ? `Ainda em aberto: ${moeda(feito.devido)}` : "Convênio quitado."}`, "check");
     /* O comprovante vai sozinho no WhatsApp do cliente; desligado ou sem conexão, avisa que dá para mandar pelo extrato */
     setTimeout(() => toast(feito.comprovante === "enviando" ? `Comprovante em envio pelo WhatsApp para ${x.nome}` : "Comprovante não enviado (WhatsApp desativado). É possível enviá-lo pelo extrato.", feito.comprovante === "enviando" ? "whatsapp" : "info"), 600);

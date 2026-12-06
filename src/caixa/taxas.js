@@ -97,7 +97,8 @@ async function lancarSaida(c, conta, { foto, venda, m, turno, chave, data, por }
 
 /** Muda o modo (só o administrador). Vale para as vendas daqui em diante. */
 async function definirModo(corpo, usuario) {
-  if (usuario?.perfil !== 'admin') falhar(403, 'Só o administrador decide como a taxa da maquininha entra no caixa.');
+  /* Junção com a Etapa 4: quem tem Configurações (a rota confere antes; aqui de novo, para quem chamar o serviço direto) */
+  if (!require('../permissoes').pode(usuario, 'tela.configuracoes')) falhar(403, 'Seu acesso não permite mudar como a taxa da maquininha entra no caixa.');
   const novo = corpo?.modo;
   if (!MODOS.includes(novo)) falhar(400, 'Escolha como a taxa entra: lançar no caixa ou só no relatório.');
   const l = loja();

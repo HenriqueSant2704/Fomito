@@ -1,14 +1,14 @@
 # Fomito · Plano de publicação da versão `qualidade`
 
-Roteiro para levar a branch `qualidade` à produção (`main` → Render → Neon) com segurança, do ensaio à primeira semana de uso.
+Roteiro para levar a branch `qualidade` à produção (`main` → Render → Neon) com segurança, do ensaio à primeira semana de uso, incluindo o **caixa zerado** na noite da publicação.
 
 | | |
 |---|---|
-| Situação | **Rascunho para aprovação do dono** (06/12/2026). Nada aqui foi executado. |
-| Base lida | `qualidade` em `6ce51d4`; `main` conhecida localmente em `d29f3b4` (último `fetch` em 05/12 22:48); branch `etapa3` em `328278a` |
+| Situação | **Rascunho para aprovação do dono**, atualizado em 06/12/2026 com a Etapa 3 completa, o Lote 3 (3A e 3B), o ensaio local do caixa zerado e as decisões das seções 15 a 22 do `PLANO-CAIXA-E-CONFIGURACOES.md`. **Nada aqui foi executado.** |
+| Base lida | `qualidade` em `85e1abd`; `main` conhecida localmente em `d29f3b4` (último `fetch` em 05/12 22:48; não atualizado nesta revisão); `etapa4` em `f3b5029` e `etapa5` em `d89f7db`, as duas com alterações **não commitadas** (lote 2 de cada) |
 | Destino | `main` (o Render publica sozinho a cada mudança: `render.yaml`, `branch: main`, `autoDeploy: true`) |
-| Quem autoriza | **Lucas (dono)**: merge, deploy, troca de credenciais, restauração de banco e aceite de risco |
-| Regra do dono | O Grupo 3 Irmãos **só usa o sistema depois da publicação da versão completa** (Etapas 3, 4 e 5 + preparação). `PLANO-CAIXA-E-CONFIGURACOES.md`, seção 12 |
+| Quem autoriza | **Lucas (dono)**: merge, deploy, troca de credenciais, caixa zerado (GO no momento), restauração de banco e aceite de risco |
+| Regra do dono | O Grupo 3 Irmãos **só usa o sistema depois da publicação da versão completa** (Etapas 3, 4 e 5 + Lote 3 + preparação) e **começa com o caixa zerado**. `PLANO-CAIXA-E-CONFIGURACOES.md`, seções 12, 17 e 19 |
 
 **Legenda.** "**A confirmar**" marca o que não foi possível verificar daqui (sem acesso ao Render, ao Neon nem ao GitHub pela rede) ou que depende de uma etapa ainda não implementada. Nenhum valor de credencial aparece neste documento: os comandos usam marcadores como `<URL_NEON>`.
 
@@ -21,18 +21,27 @@ Fatos que orientam todo o plano:
 1. **Merge na `main` = deploy automático.** `render.yaml`: `plan: free`, `branch: main`, `autoDeploy: true`, `buildCommand: npm ci --omit=dev`, `startCommand: npm start`, `healthCheckPath: /saude`.
 2. **O banco muda sozinho quando o servidor liga** (`src/server.js:84-97`, função `iniciar`), nesta ordem:
    1. `schema.sql` inteiro, numa chamada só (`server.js:85`). Vários comandos numa única chamada rodam no PostgreSQL como **uma transação implícita**: ou tudo entra, ou nada entra, e as travas de cada tabela ficam presas até o fim do arquivo;
-   2. `loja.carregar()` (`src/loja.js`): configuração, cardápio, cargas do Grupo 3 Irmãos (com marcas próprias) e a troca dos textos antigos do WhatsApp (`loja.js:24-35` e `:57`);
-   3. `caixa.preparar()` (`src/caixa/index.js:19-35`): categorias e caixas padrão e as migrações com marco em `caixa_marcos`. **Atenção:** uma falha nessas migrações **não impede a subida**, só aparece no log (`index.js:21-34`). O log precisa ser lido;
-   4. `criarAdminInicial()` (`src/setup-db.js:11-25`);
-   5. `app.listen` (só aí `/saude` responde);
-   6. `whatsapp.iniciar()` (reconecta pela sessão gravada na tabela `wa_auth`, `whatsapp.js:255-261`) e `reativacao.iniciar()` (mensagens a clientes sumidos, 2 min depois e a cada hora, `reativacao.js:61-64`).
-3. Se o passo 1 a 4 falhar, o processo sai (`server.js:99-102`) e `/saude` nunca responde. **A confirmar:** que o Render, nesse caso, mantém a versão anterior no ar (é o comportamento esperado de um deploy com health check, mas não foi verificado neste serviço).
+   2. `loja.carregar()` (`src/loja.js`): configuração, cardápio, cargas do Grupo 3 Irmãos (com marcas próprias) e a troca dos textos antigos do WhatsApp (`loja.js:24-35` e `:55-57`);
+   3. *(Etapa 4, branch `etapa4`)* `prepararPermissoes()`: perfil "Atendente" com o marco `permissoes_v1`, perfis prontos Gerente e Caixa e ligação dos atendentes sem perfil;
+   4. `caixa.preparar()` (`src/caixa/index.js:19-35`): categorias e caixas padrão e as migrações com marco em `caixa_marcos`;
+   5. *(Etapa 5, branch `etapa5`)* `prepararFormas()`: carga das formas de pagamento com o marco `formas_b1` e os espelhos;
+   6. `criarAdminInicial()` (`src/setup-db.js:11-25`);
+   7. `app.listen` (só aí `/saude` responde);
+   8. `whatsapp.iniciar()` (reconecta pela sessão gravada na tabela `wa_auth`) e `reativacao.iniciar()` (mensagens a clientes sumidos, 2 min depois e a cada hora).
+
+   **Atenção:** uma falha nos passos 3, 4 e 5 **não impede a subida**, só aparece no log ("a migração ... falhou", "Permissões da equipe: a preparação falhou", "Formas de pagamento: a carga falhou"). O log precisa ser lido.
+3. Se o passo 1, 2 ou 6 falhar, o processo sai (`server.js:99-102`) e `/saude` nunca responde. **A confirmar:** que o Render, nesse caso, mantém a versão anterior no ar (é o comportamento esperado de um deploy com health check, mas não foi verificado neste serviço).
 4. **`ADMIN_PASSWORD` só cria o primeiro administrador** (`setup-db.js:12`: se já existe um admin, não faz nada). Trocar a variável no Render **não troca** a senha do admin que já existe: a troca é pelo sistema (menu do usuário › Alterar minha senha, ou Equipe).
 5. **Trocar o `JWT_SECRET` desconecta todo mundo** (`auth.js:5`): equipe e clientes logados no cardápio entram de novo. É esperado; só precisa ser avisado.
-6. **A sessão do WhatsApp mora no banco** (`wa_auth`). Qualquer servidor que suba com uma cópia do banco de produção **reconecta o WhatsApp da loja** e pode derrubar a conexão de produção ou mandar mensagem a cliente real. Isso vale para o ensaio (seção 3) e para a sobreposição de servidores no deploy.
-7. **Um servidor só.** O id dos pagamentos parte do princípio de uma instância (`RELATORIO-MUDANCAS.md`, Fase C P3-P5). A sobreposição curta do deploy está coberta (id com 3 dígitos sorteados e recusa em caso de repetição), mas o serviço **não pode** ser escalado para duas instâncias.
-8. **Há outro serviço no Render, o "Teste"** (`prontito.onrender.com`, citado em `loja.js:121-126`). **A confirmar:** de qual branch ele publica e qual banco usa.
-9. **Permissão no GitHub.** O push está desligado de propósito neste repositório local (`origin` com push `PUSH-DESATIVADO-trabalho-local`). Pelo registro de 02/12, o Lucas tem só leitura em `HenriqueSant2704/Fomito`. **A confirmar:** quem faz o merge (Miguel ou o dono do repositório) e por qual caminho (PR a partir de um fork ou de uma branch entregue a ele).
+6. **A sessão do WhatsApp mora no banco** (`wa_auth`). Qualquer servidor que suba com uma cópia do banco de produção **reconecta o WhatsApp da loja** e pode derrubar a conexão de produção ou mandar mensagem a cliente real. Isso vale para o ensaio (seção 3) e para a sobreposição de servidores no deploy. O caixa zerado **nunca** toca `wa_auth`.
+7. **Um servidor só.** O id dos pagamentos parte do princípio de uma instância (`RELATORIO-MUDANCAS.md`, Fase C P3-P5), e o aviso "em recebimento" da Frente de caixa (2 min) depende do relógio do servidor. A sobreposição curta do deploy está coberta, mas o serviço **não pode** ser escalado para duas instâncias.
+8. **Há outro serviço no Render, o "Teste"** (`prontito.onrender.com`). **A confirmar:** de qual branch ele publica e qual banco usa. Com esta versão, o estoque só liga com `ESTOQUE=1` (`loja.js:122-124`): no Teste ele desliga, a menos que o Miguel ponha `ESTOQUE=1` no Environment desse serviço.
+9. **Permissão no GitHub.** O push está desligado de propósito neste repositório local (`origin` com push `PUSH-DESATIVADO-trabalho-local`). O Lucas tem só leitura em `HenriqueSant2704/Fomito`. **Decidido (D5):** pedir acesso de escrita para a conta do dono ao Henrique/Miguel; o merge é feito pelo dono, com o Claude, no dia.
+10. **Novo nesta versão: o que fica nos aparelhos** (Lote 3B):
+    - `public/sw.js`, um Service Worker mínimo (sem `fetch`: nada fica guardado no aparelho), registrado **só** no garçom e no motoboy, com escopo `/garcom/` e `/motoboy/`, e só em HTTPS (`alertas.js:376-377`);
+    - apps instaláveis "Garçom" e "Entregas" (`public/garcom/manifest.webmanifest`, `public/motoboy/manifest.webmanifest`) e ícones PNG em `public/compartilhado/img/`;
+    - **depois de registrado, o Service Worker só sai com um `sw.js` que se remova** (`self.registration.unregister()`). Voltar o código não o tira dos celulares (ver 4.4).
+11. **Aviso "Nova versão do sistema"** (Lote 3A): o `/estado` passa a levar `sistema`, um resumo do commit do Render (`estado.js:271-272`). As telas **desta** versão avisam "Nova versão do sistema. Toque para atualizar." (no computador: "Atualize a página.") quando o commit muda. As telas **antigas**, abertas na hora do deploy, não têm esse aviso: precisam ser recarregadas à mão (4.2, H+30).
 
 ---
 
@@ -42,64 +51,92 @@ Fatos que orientam todo o plano:
 
 | # | Decisão | Situação |
 |---|---|---|
-| D1 | Publicação **completa**: Etapas 3, 4 e 5 + preparação | ✅ Decidida (05/12, seção 12 do plano do caixa) |
+| D1 | Publicação **completa**: Etapas 3, 4 e 5 + Lote 3 + preparação | ✅ Decidida (05/12, seção 12; Lote 3 na seção 17) |
 | D2 | Merge e deploy **só com autorização do dono**; push local continua desligado até lá | ✅ Decidida |
-| D3 | **Dados que já estão no Neon** (pedidos, caixas e fechamentos feitos desde a entrada em produção, inclusive os de teste): ficam como estão ou o Grupo 3 Irmãos começa com o caixa zerado? | ✅ **Decidido (06/12): começar com o caixa zerado.** Roteiro próprio, com backup e autorização explícita no momento |
-| D4 | Data, horário (fora do pico, com o caixa do dia fechado) e duração da janela | ❓ A decidir (horário de funcionamento da loja **a confirmar**) |
-| D5 | Quem faz o merge na `main` e por qual caminho (ver 0.9) | ❓ A confirmar com o Miguel |
-| D6 | Plano pago do Render (o atual `plan: free` dorme sem acesso e reinicia com frequência; `RELATORIO-MUDANCAS.md`, "Pontos para discutir") | ✅ Combinado. **Plano exato e se o serviço é gerido pelo Blueprint (`render.yaml`) ou pelo painel: a confirmar** |
-| D7 | Plano do Neon: janela de restauração (PITR) e limite de horas de computação. Com a loja aberta, o painel consulta o servidor a cada 3 s e o WhatsApp grava a sessão, então o banco quase não "dorme" | ❓ **A confirmar** no painel do Neon |
+| D3 | **Dados que já estão no Neon** | ✅ **Decidido (06/12, seções 17, 19 e 22): caixa zerado, opção B.** Apaga todo o movimento de teste (pedidos, comandas, turnos, sessões, lançamentos, repasses, comprovantes, meses travados, avaliações, pagamentos de convênio, auditoria de movimento) e o caixa "Histórico do caixa antigo"; mantém cardápio, configurações, equipe, mesas, caixas cadastrados (saldo zero), categorias, clientes, perfis, formas e marcos. Numeração recomeça (pedido #1001, comanda #2001). Não há dado real no Neon (inclusive os R$ 23,00 de convênio em aberto). **Quem executa: o Claude**, na noite da publicação, depois do teste com a equipe e do aceite do dono, com backup duplo, rodada a seco e GO explícito do dono no momento. Backup do período de teste: **guardar 30 dias e depois apagar**. Roteiro: `ROTEIRO-CAIXA-ZERADO.md` (corrigido); ensaio local aprovado: `ensaio/ENSAIO-CAIXA-ZERADO-LOCAL.md` |
+| D4 | Data, horário (fora do pico, com o caixa do dia fechado) e duração da janela (deploy + teste com a equipe + caixa zerado: cerca de 4 h) | ❓ A decidir (horário de funcionamento da loja **a confirmar**) |
+| D5 | Quem faz o merge na `main` e por qual caminho | ✅ **Decidido (06/12, seção 17):** o dono, com o Claude, no dia, depois de **pedir acesso de escrita** para a conta dele ao Henrique/Miguel. **A confirmar:** acesso concedido e caminho (PR da `qualidade` entregue no repositório) |
+| D6 | Plano pago do Render (o atual `plan: free` dorme sem acesso e reinicia com frequência) | ✅ Combinado. **Plano exato e se o serviço é gerido pelo Blueprint (`render.yaml`) ou pelo painel: a confirmar** |
+| D7 | Plano do Neon: janela de restauração (PITR), branch de segurança e limite de horas de computação. Com a loja aberta, o painel consulta o servidor e o WhatsApp grava a sessão, então o banco quase não "dorme" | ❓ **A confirmar** no painel do Neon. É pré-requisito dos dois backups (H-60 e Z4) |
 | D8 | Repositório `HenriqueSant2704/Fomito` é **público**: tornar privado antes de um cliente pagante | ❓ A decidir com o gestor |
-| D9 | Senha mínima de 4 caracteres e conta da equipe sem trava após tentativas erradas (`RELATORIO-MUDANCAS.md`, "Pontos para discutir") | ❓ Publicar assim (aceite de risco do dono) ou corrigir antes |
-| D10 | **Lote 3 · Telas e rede** (tela travada ou desatualizada sem aviso com rede ruim; avisos do motoboy e do garçom no Android). Era um dos 4 lotes de **bloqueadores** da auditoria e está "A fazer" em `RELATORIO-MUDANCAS.md`, "Próximos lotes" | ✅ **Decidido (06/12): entra antes da publicação** |
+| D9 | Senha mínima de 4 caracteres e conta da equipe sem trava após tentativas erradas (`RELATORIO-MUDANCAS.md`, "Pontos para discutir com o gestor") | ❓ Publicar assim (aceite de risco do dono) ou corrigir antes |
+| D10 | **Lote 3 · Telas e rede** | ✅ **Decidido (06/12, seções 17 e 18): entra antes da publicação, com 3A, 3B e 3C.** 3A (conexão e indicador) e 3B (avisos no Android sem push) estão na `qualidade`. **3C (chave de envio contra pedido, rodada e recebimento em dobro) vem depois da parte 2 da Etapa 4.** 3D (Web Push) fica no backlog |
 | D11 | NFC-e: o Fomito **não emite** nota. Confirmar com o contador como a loja emite (outro sistema, maquininha) e se pode começar assim | ❓ Combinado; resposta do contador **a confirmar** |
-| D12 | LGPD: o sistema guarda nome, telefone, endereços, histórico de pedidos e avaliações de clientes e manda mensagens automáticas (inclusive a clientes sumidos). **Não há política de privacidade no sistema** (busca por "privacidade" e "LGPD" em `public/` e `src/` sem resultado) | ❓ Redigir a política, decidir onde aparece (cardápio do cliente e cadastro: exige mudança de código, lote pequeno) e se a mensagem a clientes sumidos fica ligada |
+| D12 | LGPD: o sistema guarda nome, telefone, endereços, histórico e avaliações de clientes e manda mensagens automáticas | ✅ **Política de privacidade: depois da publicação** (seção 17; Backlog). ❓ Mensagem automática a clientes sumidos: estava desligada na cópia de 02/12 (`ROTEIRO-CAIXA-ZERADO.md` 2.3); confirmar no Neon e decidir se fica desligada até haver a política |
 | D13 | Congelamento combinado com o Miguel (ver 1.6) | ❓ A combinar |
 | D14 | Serviço da mesa (Etapa 5) só é ligado **depois** que os celulares dos garçons estiverem com a versão nova (app antigo é recusado ao fechar conta com serviço) | Recomendação do plano da Etapa 5 |
-| D15 | Organização do cardápio em 6 categorias (aprovada em 06/12): aplicar pelo painel em produção **antes** da última cópia para o ensaio, para o ensaio já cobrir o cardápio final; marcar Bebidas como "não vai para a cozinha" logo depois da publicação (sem isso a Frente de caixa não vende bebida: risco da Etapa 3) | ❓ A confirmar com o dono |
-| D16 | Pendências de "Pontos para o dono decidir" ainda abertas no `RELATORIO-MUDANCAS.md` (ex.: rótulo "Confirmar entrega" do motoboy; aviso à equipe sobre a troca do botão de dinheiro pelo "Pagamento") | ❓ Fechar todas antes |
+| D15 | Cardápio em 6 categorias (seção 15) | ✅ **Decidido e preparado.** Aplicar **pelo painel, depois do deploy** (a ordenação dos itens dentro da categoria só existe na versão nova), seguindo o passo a passo A a E do `RELATORIO-MUDANCAS.md`, seção "Cardápio: ordenar itens dentro da categoria" › "Passo a passo para o dono aplicar em produção as 6 categorias", **incluindo desmarcar "Vai para a cozinha" em Bebidas** (sem isso a Frente de caixa não vende bebida e as bebidas da mesa vão para a cozinha). Ensaiar o passo a passo na cópia do ensaio (3.8). Substitui a ideia anterior de aplicar antes da cópia final |
+| D16 | Pendências de "Pontos para o dono decidir" ainda abertas no `RELATORIO-MUDANCAS.md` | ❓ Fechar antes. Já respondidas: palavra-chave no "Acrescentar" (fica), cliente sem cadastro ("Cadastrar este cliente?"), estoque do convênio da Frente (volta), venda de dia fechado (devolve hoje), "Aceitar e marcar pronto" só com bebidas (fica, seção 21). Ainda abertas: Etapa 1 e 2 (comprovante no repasse do atendente, motivo obrigatório no repasse, caixa escolhido não lembrado; "Editar" só com o lápis, Situação em duas linhas, chips em 1280 px, tablet); Etapa 3 (correção de valor fora do relatório de descontos; item servido pelo caixa e tirado depois); rótulo "Confirmar entrega" do motoboy; aviso à equipe sobre a troca do botão de dinheiro pelo "Pagamento" |
+| D17 | **Estoque** | ✅ **Desligado até a segunda versão** (seção 17): só liga com `ESTOQUE=1`. Produção já estava desligada. ❓ Combinar com o Miguel se ele quer `ESTOQUE=1` no serviço Teste |
+| D18 | **Celulares e avisos** | ✅ Decidido (seções 18 e 22): aparelhos Samsung, Motorola e iPhone; sem Web Push na v1 (com a tela bloqueada o aviso chega ao desbloquear; "Manter a tela acesa", de preferência no carregador); no iPhone, aviso só com o app aberto; motoboy com iPhone confere a aba "Para sair" ao voltar para a loja |
+| D19 | **Sem internet (contingência)** | ✅ Decidido (seções 20 e 22): comandas de papel, cobrar normalmente na maquininha e no dinheiro; **o caixa registra depois pela Frente de caixa**, com a forma usada e a observação "Registrado depois · sem internet às HH:MM"; mesas já pagas não voltam para a cozinha |
+| D20 | **Perfis prontos da Etapa 4** | ✅ Decidido (seção 22): **Gerente** (quase tudo, menos Equipe e Configurações; desconto até 10%) e **Caixa** (Frente de caixa, Pedidos, Comandas e Caixas; sem ver saldos, fecha às cegas; sem desconto), além do Atendente. Quantidade de mesas e QR junto da permissão de Comandas (seção 21) |
+| D21 | **Banco `fomito_ensaio`** | ✅ Decidido (seção 22): fica até a publicação, para repetir o ensaio com a versão final; apagar depois (dados pessoais da cópia) |
+
+### 1.1.1 O que o dono decidiu nas seções 15 a 22 e o efeito na publicação
+
+| Seção | Decisão | Efeito neste plano |
+|---|---|---|
+| 15 | Cardápio em 6 categorias (Lanches, Jantinha, Espetos, Porções, Bebidas, Doces; 80 itens, nenhum removido); Bebidas inteira "não vai para a cozinha" | D15; passo H+25 (4.2); ensaio 3.8 |
+| 16 | Frente de caixa: acrescentar sem palavra-chave; "Cadastrar este cliente?"; venda de dia fechado devolve hoje; ativar e desativar caixa | Já no código da `qualidade`; roteiro do teste com a equipe (4.3) |
+| 17 | Estoque desligado; Lote 3 antes da publicação; caixa zerado; política de privacidade depois; merge pelo dono com acesso de escrita | D3, D5, D10, D12, D17 |
+| 18 | Web Push no backlog; celulares Samsung, Motorola e iPhone; escopo 3A, 3B e 3C | D10, D18; conferência nos celulares (1.5) |
+| 19 | Caixa zerado: opção B, numeração recomeça, não há dado real, o Claude executa depois do teste e do aceite, com backup duplo, rodada a seco e GO | D3; passos Z0 a Z10 (4.2) |
+| 20 | Bebidas da mesa já saem prontas; "Mandar para o caixa"; comprovante da mesa; contingência de papel; taxa de entrega (Etapa 5, lote 5) | Roteiro do teste (4.3); D19 |
+| 21 | Entrega ou retirada só com bebidas: "Aceitar e marcar pronto"; mesas e QR com a permissão de Comandas | D16, D20 |
+| 22 | Contingência: o caixa registra depois; motoboy iPhone confere "Para sair"; backup do teste por 30 dias; perfis Gerente e Caixa; `fomito_ensaio` até a publicação | D3, D18, D19, D20, D21; Z10 e 5.3 |
 
 ### 1.2 Etapas concluídas
 
 | Bloco | Situação em 06/12/2026 | Falta |
 |---|---|---|
 | Lotes 1, 2, 2b, 4 e 5 | ✅ Commitados na `qualidade` | Conferência no navegador onde indicado |
-| Lote 3 · Telas e rede | ⛔ **A fazer** | Ver D10 |
+| Lote 3 · 3A e 3B (conexão, indicador, avisos no Android, Service Worker, apps instaláveis) | ✅ Na `qualidade` (`4543f83`, `9a25573`), revisão independente corrigida (`ddf52e8`) e junção com a Etapa 3 (`448800b`). Suíte **400/400** depois da junção | Conferência manual no computador e nos celulares Samsung, Motorola e iPhone (precisa de HTTPS) |
+| Lote 3 · 3C (chave de envio) | ⛔ **A fazer, depois da parte 2 da Etapa 4** | Implementação, testes no banco, revisão |
+| Lote 3 · 3D (Web Push) | Backlog (decisão do dono) | — |
 | Lote 6 · Fase A e Fase C (P0 a P6) | ✅ Commitados; Fase C conferida pelo dono (02/12) | — |
 | Etapa 1, ajustes e Etapa 2 (Caixas, Movimentações, Nova movimentação) | ✅ Commitados | Conferência do dono no navegador |
 | Junção com a produção (`main d29f3b4`) | ✅ 3 revisões independentes | Conferência no navegador; nova junção se a `main` mudou (1.6) |
-| Telas mais limpas, filtro de Pedidos, Menu do usuário, Menu lateral, Ativar e desativar caixa | ✅ Commitados (260/260 em 06/12) | Conferência no navegador |
-| **Etapa 3 · Frente de caixa** | 🟡 Lotes 1 a 5 (servidor) commitados na branch `etapa3`; lotes 6 a 8 (telas, registro, revisão) **em andamento**, com alterações não commitadas na pasta `Fomito-etapa3` | Lotes 6 a 8, revisão independente (mexe em dinheiro), junção na `qualidade` |
-| **Etapa 4 · Permissões** | ⛔ Não iniciada (`etapa4` = `qualidade`) | Lotes 0 a 7, revisão de segurança, ensaio da migração de permissões |
-| **Etapa 5 · Formas de pagamento e taxas** | ⛔ Não iniciada (`etapa5` = `qualidade`) | Lotes 0 a 10, teste "publicação neutra", revisão independente |
+| Telas mais limpas, filtro de Pedidos, Menu do usuário, Menu lateral, Ativar e desativar caixa | ✅ Commitados | Conferência no navegador |
+| Cardápio: ordenar itens dentro da categoria | ✅ Na `qualidade`, revisão independente corrigida (326/326) | Conferência no navegador; aplicar em produção no dia (D15) |
+| Estoque desligado até a segunda versão | ✅ Na `qualidade` (`c2fd26d`) | Avisar o Miguel (D17) |
+| **Etapa 3 · Frente de caixa** | ✅ **Lotes 1 a 11 na `qualidade`**: servidor, tela (Nova venda, janela de receber, Contas para receber), bebidas sem cozinha na mesa, "Mandar para o caixa", comprovante da mesa. Revisões independentes do servidor (lote 8), final (lote 9) e dos lotes 9 e 10 (lote 11) feitas e corrigidas | Conferência do dono no navegador (roteiros da Etapa 3) |
+| Caixa zerado (roteiro e ensaio local) | ✅ Roteiro corrigido (1 erro de SQL) e ensaio local **aprovado** em 06/12 no `fomito_ensaio`, com o código da `qualidade` **sem** as Etapas 4 e 5 | Repetir o ensaio com a versão final (3.7) |
+| Guias de operação por função (`docs/operacao/`) | 🟡 Rascunho atualizado com a Frente de caixa e o Lote 3 | Revisar depois das Etapas 4 e 5 e da conferência do dono |
+| **Etapa 4 · Permissões** | 🟡 **Em andamento** na `etapa4` (`f3b5029`): lote 1 e 1b commitados (catálogo, `pode()`, tabela `perfis`, colunas em `usuarios`, marco `permissoes_v1`; 282/282) e junção com a `qualidade` em `88da09e` (ainda **sem** o Lote 3). Lote 2 (rotas, `lerSessao`, perfis prontos Gerente e Caixa) com alterações não commitadas | Lotes 2 a 7, revisão de segurança, junção com a `qualidade` atual, ensaio da migração |
+| **Etapa 5 · Formas de pagamento e taxas** | 🟡 **Em andamento** na `etapa5` (`d89f7db`): lotes 0, 1, 5 e 5b commitados (teste "publicação neutra", tabela `formas_pagamento`, marco `formas_b1`, taxa de entrega única e aba Entrega) e junção com a `qualidade` em `88da09e` (399/399, ainda **sem** o Lote 3). Lote 2 com alterações não commitadas. **Só entra na `qualidade` com o lote 7** | Lotes 2, 3, 4 e 6 a 10, revisão independente, junção com a `qualidade` atual |
 
 ### 1.3 Revisões
 
-- [ ] Revisão independente da Etapa 3 (dinheiro), da Etapa 4 (segurança e escalada de privilégio) e da Etapa 5 (dinheiro).
-- [ ] Revisão independente **da versão final inteira** contra a `main` atualizada (`git diff origin/main..<commit final>`), com foco em: compatibilidade do banco com a versão anterior, migrações, `server.js` e rotas sem guarda.
-- [ ] Este plano revisado depois que as Etapas 3, 4 e 5 estiverem prontas (a seção 2.3 é baseada nos planos técnicos, não no código final).
+- [x] Revisão independente da Etapa 3 (dinheiro): servidor (lote 8), final (lote 9) e lotes 9 e 10 (lote 11), corrigidas.
+- [x] Revisão independente do Lote 3 (3A e 3B), corrigida.
+- [ ] Revisão independente da Etapa 4 (segurança e escalada de privilégio), da Etapa 5 (dinheiro) e do Lote 3 · 3C.
+- [ ] Revisão independente **da versão final inteira** contra a `main` atualizada (`git diff origin/main..<commit final>`), com foco em: compatibilidade do banco com a versão anterior, migrações, `server.js`, rotas sem guarda e o `sw.js`.
+- [ ] Este plano revisado depois que as Etapas 4 e 5 e a 3C estiverem prontas (a seção 2.3 ainda se baseia em parte nos planos técnicos).
 
 ### 1.4 Testes
 
-- [ ] Suíte completa com banco verde no commit final (`node --env-file=.env --test --test-concurrency=1 test/*.test.js`, banco `fomito_teste`). Referência: 260/260 na `qualidade` em 06/12.
-- [ ] Testes de equivalência da Fase C (`test/fase-c-equivalencia.test.js`), do turno antigo (`test/juncao-turno-antigo.test.js`) e os novos das etapas: migração e equivalência de permissões e mapa de rotas (Etapa 4), "publicação neutra" (Etapa 5, lote 0).
+- [ ] Suíte completa com banco verde no commit final (`node --env-file=.env --test --test-concurrency=1 test/*.test.js`, banco de teste próprio; nunca o `fomito`). Referência: **400/400** na `qualidade` depois da junção do Lote 3 (06/12).
+- [ ] Testes de equivalência da Fase C (`test/fase-c-equivalencia.test.js`, com `ESTOQUE=1` só nele), do turno antigo (`test/juncao-turno-antigo.test.js`), da Etapa 3 (`test/etapa3-*.test.js`), do Lote 3 (`test/lote3-*.test.js`), do cardápio (`test/cardapio-ordem.test.js`), e os das etapas: migração, equivalência e mapa de rotas (Etapa 4, `test/permissoes-*.test.js`), "publicação neutra" (Etapa 5, `test/etapa5-publicacao-neutra.test.js`, referência **não regravada**) e os da 3C.
 - [ ] `node --check` em todos os JS alterados e `git diff --check` limpo.
-- [ ] **Ensaio aprovado** (seção 3) com uma cópia do Neon de no máximo 48 h antes da publicação.
+- [ ] **Ensaio aprovado** (seção 3) com uma cópia do Neon de no máximo 48 h antes da publicação, **incluindo o caixa zerado com a versão final** (3.7) e o cardápio em 6 categorias (3.8).
 
 ### 1.5 Conferência do dono no navegador
 
-Roteiros já escritos e ainda pendentes no `RELATORIO-MUDANCAS.md`: Etapa 1 (seção "Roteiro de conferência", ~linha 614), Etapa 1 ajustes e Etapa 2 (~714), enquadramento em notebook 14" (~844), junção com a produção (~1070), telas mais limpas (~1240), menu do usuário (~1402), menu lateral e ativar/desativar caixa (fim do arquivo). Mais os roteiros que as Etapas 3, 4 e 5 vão gerar.
+Roteiros já escritos e ainda pendentes no `RELATORIO-MUDANCAS.md`: Etapa 1, Etapa 1 ajustes e Etapa 2, enquadramento em notebook 14", junção com a produção, telas mais limpas, menu do usuário, menu lateral, ativar e desativar caixa, estoque desligado, **Frente de caixa** (roteiro dos lotes 6 e 7 e os acréscimos dos lotes 8, 9, 10 e 11), **cardápio: ordenar itens** (roteiro e acréscimos da revisão), **cardápio em 6 categorias** no banco local e **Lote 3 · roteiro de conferência manual** (computador com a aba Rede em Offline e Slow 3G; Samsung e Motorola no Chrome; iPhone no Safari e instalado na tela de início; precisa de HTTPS: Render de teste com a branch ou túnel). Mais os roteiros que as Etapas 4 e 5 e a 3C vão gerar.
 
 - [ ] Todos conferidos e com "OK do dono" registrado no relatório.
 
 ### 1.6 Preparação operacional
 
-- [ ] **Miguel:** combinar o congelamento da `main` (nenhuma subida a partir de D-2 até o fim do teste com a equipe), pedir a lista do que ele subiu desde 02/12 e fazer a junção na `qualidade` (com testes) antes do ensaio final. Avisar o que muda no trabalho dele: os testes dele foram reescritos para o caminho novo (`pago-antes.test.js`, `editar-pedido.test.js`), o botão de dinheiro do cartão saiu (fica o "Pagamento"), "Fechar conta" do Aguardando pagamento mudou (não reabre sozinha), o caixa passa a ter uma contabilidade só e a venda rápida dá lugar à Frente de caixa. Depois da publicação, ele trabalha a partir da `main` nova.
+- [ ] **Henrique/Miguel:** acesso de escrita em `HenriqueSant2704/Fomito` para a conta do dono (D5).
+- [ ] **Miguel:** combinar o congelamento da `main` (nenhuma subida a partir de D-2 até o aceite do dono e o caixa zerado), pedir a lista do que ele subiu desde 02/12 e fazer a junção na `qualidade` (com testes) antes do ensaio final. Avisar o que muda no trabalho dele: os testes dele foram reescritos para o caminho novo (`pago-antes.test.js`, `editar-pedido.test.js`) e passam a mandar o total mostrado (`esperado`) no Pix e no cartão; o botão de dinheiro do cartão saiu (fica o "Pagamento"); "Fechar conta" do Aguardando pagamento não reabre sozinha; o caixa tem uma contabilidade só; a venda rápida dá lugar à Frente de caixa; o estoque só liga com `ESTOQUE=1` (no Teste, pôr a variável se ele quiser o estoque lá); o cardápio passa a 6 categorias; há um Service Worker no garçom e no motoboy. Depois da publicação, ele trabalha a partir da `main` nova.
 - [ ] **Credenciais** trocadas (seção 4, D-1): senha do Neon, `JWT_SECRET`, senha do admin. Nenhum valor em conversa, documento ou commit.
 - [ ] **Render:** plano pago ativo e confirmado (o serviço não dorme mais); **uma instância só**.
-- [ ] **Neon:** backup e caminho de volta testados (seção 4.4): restauração de um ponto no tempo ou branch de segurança, **a confirmar** conforme o plano.
-- [ ] **Aparelhos:** computador do balcão com a impressora configurada; celulares de garçons e motoboys com acesso; **celular do WhatsApp da loja à mão** no dia (pode ser preciso ler o QR Code de novo).
-- [ ] **Equipe:** avisada do horário, com logins e senhas em mãos; quem testa o quê definido (seção 4.3).
+- [ ] **Neon:** os dois backups e o caminho de volta testados (seção 4.4): restauração de um ponto no tempo ou branch de segurança, **a confirmar** conforme o plano. Conexão **direta** (sem `-pooler`) separada para o bloco do caixa zerado (`ENSAIO-CAIXA-ZERADO-LOCAL.md`, 7.4).
+- [ ] **Ferramentas do caixa zerado:** `psql` e `pg_dump` na versão do Neon ou mais nova; pasta **fora do repositório** para o `.dump` e para o `caixa-zerado.sql` com os marcadores preenchidos.
+- [ ] **Aparelhos:** computador do balcão com a impressora configurada; celulares de garçons e motoboys (Samsung, Motorola, iPhone) com acesso, notificação permitida e, de preferência, o app instalado ("Garçom" ou "Entregas"); carregador para usar "Manter a tela acesa"; **celular do WhatsApp da loja à mão** no dia (pode ser preciso ler o QR Code de novo, inclusive depois do reinício do caixa zerado).
+- [ ] **Equipe:** avisada do horário, com logins e senhas em mãos; guias de operação (`docs/operacao/`) entregues; contingência sem internet explicada (D19); quem testa o quê definido (seção 4.3).
 - [ ] **Contato de suporte** configurado (Configurações › suporte; o padrão em `src/padrao/config.json` é o WhatsApp do Miguel). **A confirmar** quem atende no primeiro dia.
 
 ---
@@ -113,65 +150,73 @@ Roteiros já escritos e ainda pendentes no `RELATORIO-MUDANCAS.md`: Etapa 1 (se�
 - Os índices são criados **sem** `CONCURRENTLY` (não é possível dentro da transação implícita): enquanto um índice é criado, **as escritas na tabela esperam**. As leituras continuam.
 - `ALTER TABLE` pega trava exclusiva: **leituras e escritas** na tabela esperam até o fim do `schema.sql` inteiro.
 - Durante o deploy, a versão anterior continua atendendo enquanto a nova sobe. As travas da nova podem atrasar por alguns segundos as requisições da anterior. Por isso: fora do pico e com a loja parada.
+- O caixa zerado **não** é migração: é um bloco SQL manual, rodado depois do aceite (passos Z, seção 4.2).
 
 ### 2.2 Já na branch `qualidade` (diferença para a `main d29f3b4`)
 
 | # | Mudança | Onde | Trava | Tempo esperado | Volta atrás? | Risco |
 |---|---|---|---|---|---|---|
 | A1 | Coluna `usuarios.sessao_versao int NOT NULL DEFAULT 0` | `schema.sql:19` | Exclusiva em `usuarios` (todo pedido logado lê `usuarios` em `lerSessao`) | Instantâneo (default constante: só metadado, PostgreSQL 11+; versão do Neon **a confirmar**) | Sim: a versão anterior ignora a coluna | Baixo. Com 0, a marca da sessão é a mesma de antes (`auth.js:15-21`): **ninguém é deslogado**. Quem usar "Sair de todos" ou trocar a senha (versão > 0) sai se voltar a versão anterior; basta entrar de novo |
-| A2 | Índice `caixa_mov_comanda` | `schema.sql:363` | Escrita em `caixa_movimentos` | Proporcional ao tamanho: **medir no ensaio** | Sim (`DROP INDEX`; a versão anterior ignora) | Baixo |
-| A3 | Índice parcial `pedidos_convenio_turno` | `schema.sql:366` | Escrita em `pedidos` | Medir no ensaio (só linhas com `pagamentoConvenio` entram, mas a tabela inteira é lida) | Sim | Baixo; trava pedidos novos por instantes |
-| A4 | Índice parcial `comandas_convenio_turno` | `schema.sql:367` | Escrita em `comandas` | Medir no ensaio | Sim | Baixo |
-| A5 | *(já existe, roda em todo boot)* `DROP/ADD CONSTRAINT usuarios_perfil_check` | `schema.sql:15-16` | Exclusiva em `usuarios` + leitura da tabela | Instantâneo (tabela pequena) | — | Já acontece hoje em todo deploy. Fica registrado porque a Etapa 4 **não pode** mudar os valores de `perfil` |
-| B1 | Textos padrão antigos das mensagens do WhatsApp trocados pelos novos (só os **iguais** ao padrão antigo; os escritos pelo dono ficam) | `loja.js:24-35` e `:57`; lista em `src/padrao/whatsapp-textos-antigos.json` | `UPDATE` em `loja` (1 linha) | Instantâneo | **Não volta sozinho** (só pelo backup ou editando à mão). Inofensivo: a versão anterior usa o texto gravado | Baixo |
-| B2 | **Marca do turno** `caixas.dados.contabilidade = 'nova'` | `servicos.js:177` | — | — | **Não** é migração: acontece no **primeiro dia aberto depois da publicação**. A partir daí, voltar a versão anterior **com esse dia aberto quebra os recebimentos**; com ele fechado, a página desse dia perde a lista de pagamentos na versão anterior (`RELATORIO-MUDANCAS.md`, Fase C, "Riscos para a publicação") | **Alto se voltar** com o dia aberto. É o ponto que define o caminho de volta (4.4) |
-| B3 | Migrações com marco que **já existem na `main`**: `migracao_fase2` (`caixa/migracao.js:100-111`) e `caixas_restaurante` (`caixa/contas.js:57-71`), ambas com `LOCK TABLE caixa_marcos` | — | — | Nada, se os marcos já estão no Neon | — | **A confirmar no ensaio:** `SELECT nome, em FROM caixa_marcos` deve listar as duas antes da subida |
-| B4 | Categorias do sistema e caixas padrão (`caixa/contas.js:41-50`) | — | `INSERT ... ON CONFLICT DO NOTHING` | Instantâneo | — | Nada muda numa loja que já tem caixas |
+| A2 | Índice `caixa_mov_comanda` | `schema.sql:366` | Escrita em `caixa_movimentos` | Proporcional ao tamanho: **medir no ensaio** | Sim (`DROP INDEX`; a versão anterior ignora) | Baixo |
+| A3 | Índice parcial `pedidos_convenio_turno` | `schema.sql:369` | Escrita em `pedidos` | Medir no ensaio (só linhas com `pagamentoConvenio` entram, mas a tabela inteira é lida) | Sim | Baixo; trava pedidos novos por instantes |
+| A4 | Índice parcial `comandas_convenio_turno` | `schema.sql:370` | Escrita em `comandas` | Medir no ensaio | Sim | Baixo |
+| A5 | *(já existe, roda em todo boot)* `DROP/ADD CONSTRAINT usuarios_perfil_check` | `schema.sql:15-16` | Exclusiva em `usuarios` + leitura da tabela | Instantâneo (tabela pequena) | — | Já acontece hoje em todo deploy. Fica registrado porque a Etapa 4 **não pode** mudar os valores de `perfil` (e não muda) |
+| A6 | Índice **único** parcial `pedidos_frente_chave` em `pedidos ((dados->>'frenteChave')) WHERE dados ? 'frenteChave'` (Etapa 3) | `schema.sql:73` | Escrita em `pedidos` | Lê a tabela inteira; entra só quem tem `frenteChave` (nenhum hoje). Medir no ensaio | Sim (a versão anterior ignora) | Baixo. Não falha por repetição. A consulta da chave repete o predicado do índice (`servicos.js`, `vendaPelaChave`) |
+| B1 | Textos padrão antigos das mensagens do WhatsApp trocados pelos novos (só os **iguais** ao padrão antigo; os escritos pelo dono ficam) | `loja.js:24-35` e `:55-57`; lista em `src/padrao/whatsapp-textos-antigos.json` | `UPDATE` em `loja` (1 linha) | Instantâneo | **Não volta sozinho** (só pelo backup ou editando à mão). Inofensivo: a versão anterior usa o texto gravado | Baixo |
+| B2 | **Marca do turno** `caixas.dados.contabilidade = 'nova'` | `servicos.js:181` | — | — | **Não** é migração: acontece no **primeiro "Abrir caixa" depois da publicação** (no teste com a equipe e, depois do caixa zerado, no primeiro dia real). A partir daí, voltar a versão anterior **com esse dia aberto quebra os recebimentos**; com ele fechado, a página desse dia perde a lista de pagamentos na versão anterior | **Alto se voltar** com o dia aberto. É o ponto que define o caminho de volta (4.4). Depois do caixa zerado não sobra turno antigo: o risco da Fase C de um turno antigo aberto some |
+| B3 | Migrações com marco que **já existem na `main`**: `migracao_fase2` e `caixas_restaurante`, ambas com `LOCK TABLE caixa_marcos` | — | — | Nada, se os marcos já estão no Neon | — | **A confirmar no ensaio:** `SELECT nome, em FROM caixa_marcos` deve listar as duas antes da subida. O bloco do caixa zerado **para** se faltar uma delas |
+| B4 | Categorias do sistema e caixas padrão (`caixa/contas.js:41-50`) | — | `INSERT ... ON CONFLICT DO NOTHING` | Instantâneo | — | Nada muda numa loja que já tem caixas. Depois do zerar, "Caixa 1" e "Cofre" **não reaparecem** (os caixas ficam; ensaio 4.5) |
+| B5 | Produto com `online` ("Onde aparece") e `cozinha` ("Vai para a cozinha") no JSON do cardápio (Etapa 3; sem `ALTER`; campo ausente = comportamento de hoje); `PUT /cardapio` aceita `versao` opcional (409 se o cardápio mudou em outro aparelho) | `loja.js` (`salvarCardapio`, `cardapioDoCliente`) | — | — | Sim (a versão anterior ignora os campos). Mas, na versão anterior, item "Somente na loja" **volta a aparecer** no cardápio do cliente e as bebidas voltam a ir para a cozinha | Médio na operação: com "Vai para a cozinha" ligado em tudo, a Frente de caixa só vende bebida depois do passo E de D15 |
+| B6 | Campos novos no JSON de pedidos e comandas (Etapa 3): `origem: 'frente'`, `pagamentos[]`, `pagoCom: 'misto'`, `frenteChave`, `frenteHash`, `desfeita`, `recebendo` (aviso de 2 min), `contaPedidaPor`, rodadas `semCozinha` | — | — | — | São dados: ficam se voltar (exibição na versão anterior: V2) | Saem no caixa zerado junto com pedidos e comandas |
 
-### 2.3 Previstas nas Etapas 3, 4 e 5 (pelos planos técnicos; **revisar quando o código existir**)
+### 2.3 Previstas nas Etapas 4 e 5 e na 3C (código em andamento; **revisar quando o código final existir**)
 
 | # | Mudança | Origem | Trava | Volta atrás? | Risco |
 |---|---|---|---|---|---|
-| C1 | Índice **único** parcial `pedidos_frente_chave` em `pedidos ((dados->>'frenteChave')) WHERE dados ? 'frenteChave'` | Etapa 3 (já no `schema.sql` da branch `etapa3`) | Escrita em `pedidos` | Sim (a versão anterior ignora) | Baixo. Nenhum pedido de hoje tem `frenteChave`, então não falha por repetição |
-| C2 | Produto com `online` e `cozinha` no JSON do cardápio (sem `ALTER`; campo ausente = comportamento de hoje) | Etapa 3 | — | Sim (a versão anterior ignora os campos) | Médio na operação: com "Vai para a cozinha" ligado em tudo, a Frente de caixa só vende depois que o dono desmarcar as bebidas (D15) |
-| C3 | Tabela nova `perfis`; colunas `perfil_id`, `permissoes_mais`, `permissoes_menos`, `teto_ajuste` em `usuarios` | Etapa 4 | Exclusiva em `usuarios` (instantâneo: colunas sem default) | Sim: `usuarios.perfil` não muda e a versão anterior usa só ele | Baixo no banco |
-| C4 | Migração **com marco `permissoes_v1`** e `LOCK`: cria o perfil "Atendente" com exatamente o que o atendente pode hoje e liga a ele os atendentes sem perfil (este passo se repete a cada subida). Precisa rodar **antes** do `listen` | Etapa 4 (`src/permissoes.js preparar()`) | `LOCK` próprio | Sim (versão anterior ignora `perfis`) | **Alto se errar:** "ninguém pode perder nem ganhar acesso". Coberto por testes de equivalência e pelo ensaio (3.4, item 6) |
-| C5 | Tabela nova `formas_pagamento` e carga **com marco `formas_b1`**: as 4 formas atuais, "Vale-refeição" e "Pago no app" desligadas e o convênio; os caixas de cada forma vêm de `caixa_contas.recebe` | Etapa 5 | Nenhuma em tabela existente | Sim | Médio: a carga precisa ser **neutra** (taxa 0, prazo 0, mesmo caixa padrão, serviço desligado). Coberto pelo teste "publicação neutra" e pelo ensaio |
-| C6 | **Troca do CHECK de `caixa_movimentos.origem`** (o plano cria a origem `taxa`; **a confirmar** o desenho final) | Etapa 5 (e `FASE-B1-PLANO-TECNICO.md`, "Riscos") | **Exclusiva em `caixa_movimentos`** + leitura da tabela inteira para validar | Sim, se a nova lista **contiver** todas as origens antigas: o bloco `DO $$` da versão anterior (fim do `schema.sql`) só recria o CHECK se ele **não** tiver `ajuste_diferenca`; com a lista nova contendo `ajuste_diferenca`, a versão anterior o mantém | **Médio:** é a trava mais longa da publicação. Medir no ensaio. Sugestão para quem implementar: mesmo padrão do bloco atual (`IF NOT EXISTS ... LIKE '%taxa%'`) e, se o tempo medido for alto, `ADD CONSTRAINT ... NOT VALID` seguido de `VALIDATE CONSTRAINT` |
-| C7 | **Espelhos de compatibilidade**: as formas continuam gravadas também em `cardapio.formasPagamento` e o que cada caixa recebe em `caixa_contas.recebe` | Etapa 5 | — | — | É o que deixa a versão anterior e as telas antigas em cache funcionando (ver 4.4) |
-| C8 | Configurações novas no JSON da loja: `config.caixa.taxaModo`, `config.mesa.servico`; taxa de entrega passa a ser salva por `PUT /loja/entrega` | Etapa 5 | `UPDATE` em `loja` | Sim (a versão anterior ignora) | Baixo |
-| C9 | Categorias de sistema novas (ex.: `taxa_servico`; `comissao_app` já existe sem código) | Etapa 5 | `INSERT` | Sim | Baixo |
+| C3 | Tabela nova `perfis` (`nome` único, `permissoes text[]`, `teto_ajuste numeric(5,2)` com CHECK 0 a 100, `sistema` único). Em `usuarios`: `perfil_id int REFERENCES perfis(id)` **sem** `ON DELETE` (perfil com gente ligada não se exclui), `permissoes_mais` e `permissoes_menos` (`text[] NOT NULL DEFAULT '{}'`) e `teto_ajuste` (CHECK 0 a 100). `usuarios.perfil` não muda | Etapa 4, `schema.sql` da `etapa4` (fim do arquivo, depois do bloco `DO $$`), commitado no lote 1 | Exclusiva em `usuarios` (instantâneo: defaults constantes; o CHECK e a chave estrangeira leem a tabela, que é pequena) | Sim: a versão anterior usa só `usuarios.perfil` | Baixo no banco |
+| C4 | Migração **com marco `permissoes_v1`** e `LOCK TABLE caixa_marcos`: cria o perfil "Atendente" (`sistema = 'atendente'`) com o acesso de hoje (mais "Ajustar a diferença" se `config.caixa.atendenteAjusta` estiver ligado) e liga a ele os atendentes sem perfil (este passo se repete a cada subida). **Perfis prontos Gerente e Caixa** (D20), criados uma vez com o marco `permissoes_v2_perfis_prontos`, sem ninguém ligado (**no lote 2, ainda não commitado**; nome do marco a confirmar no código final) | Etapa 4 (`src/permissoes.js` `preparar()`, chamada por `prepararPermissoes()` em `server.js`, depois de `loja.carregar()` e antes de `caixa.preparar()` e do `listen`) | `LOCK` próprio | Sim (a versão anterior ignora `perfis`) | **Alto se errar:** "ninguém pode perder nem ganhar acesso". Coberto pelos testes de equivalência e pelo ensaio (3.4, item 6). **Falha não impede a subida** (try/catch): ler o log |
+| C5 | Tabela nova `formas_pagamento` (`codigo` único com CHECK de formato; `tipo` com CHECK; `grupo` **gerado** do tipo; `canais[]` com CHECK; `caixas int[]`; `caixa_padrao` → `caixa_contas` com `ON DELETE SET NULL`; taxa e prazo com CHECK; CHECKs "um dinheiro só", "um convênio só" e "padrão na lista") e carga **com marco `formas_b1`** e `LOCK` em `caixa_marcos` e `caixa_contas`: as 4 formas do JSON do cardápio, "Vale-refeição" e "Pago no app" desligadas e o convênio; os caixas de cada forma vêm de `caixa_contas.recebe`. A carga regrava o espelho do cardápio (`loja.versao` + 1). Nos inícios seguintes, o espelho é regravado se estiver diferente e `acertarPeloRecebe` alinha as formas ao `recebe` (aviso "⚠ Formas de pagamento acertadas pelo "recebe" dos caixas", **só até o lote 7**) | Etapa 5 (`src/formas.js`, chamada por `prepararFormas()` em `server.js`, **depois** de `caixa.preparar()`), commitado nos lotes 1 e 5b | Nenhuma em tabela existente (fora o `LOCK` da carga) | Sim | Médio: a carga precisa ser **neutra** (taxa 0, prazo 0, mesmo caixa padrão, serviço desligado). Coberto pelo teste "publicação neutra" e pelo ensaio. **Falha não impede a subida** (try/catch): ler o log |
+| C6 | **Troca do CHECK de `caixa_movimentos.origem`** para criar a origem `taxa` (taxa da maquininha) | Etapa 5, **lote 3, ainda não iniciado** (o `schema.sql` da `etapa5` não mexe no CHECK) | **Exclusiva em `caixa_movimentos`** + leitura da tabela inteira para validar | Sim, se a nova lista **contiver** todas as origens antigas: o bloco `DO $$` da versão anterior só recria o CHECK se ele **não** tiver `ajuste_diferenca` | **Médio:** é a trava mais longa da publicação. Medir no ensaio. Sugestão para quem implementar: mesmo padrão do bloco atual (`IF NOT EXISTS ... LIKE '%taxa%'`) e, se o tempo medido for alto, `ADD CONSTRAINT ... NOT VALID` seguido de `VALIDATE CONSTRAINT` |
+| C7 | **Espelhos de compatibilidade**: as formas continuam gravadas também em `cardapio.formasPagamento` e o que cada caixa recebe em `caixa_contas.recebe` | Etapa 5 (lote 1) | — | — | É o que deixa a versão anterior e as telas antigas em cache funcionando (ver 4.4) |
+| C8 | Taxa de entrega única salva por **`PUT /loja/entrega`** (aba Entrega; limite de R$ 100; só o administrador), gravada em `cardapio.lanchonete.taxaEntrega`/`tempoEntrega`; `salvarCardapio` deixa de gravar a taxa (tela antiga com outra taxa recebe 409 "A taxa de entrega agora fica em Configurações › Entrega. Atualize a página."). Ainda por fazer: `config.caixa.taxaModo` e `config.mesa.servico` | Etapa 5 (lote 5 e 5b commitados; os demais nos lotes 3, 6 e 7) | `UPDATE` em `loja` | Sim (a versão anterior ignora os campos novos e usa a taxa gravada) | Baixo |
+| C9 | Categorias de sistema novas (ex.: `taxa_servico`; `comissao_app` já existe sem código) | Etapa 5 (lotes 3 e 6) | `INSERT` | Sim | Baixo |
+| C10 | **Chave de envio (3C):** `POST /pedidos` com `dados.envio` e **índice único parcial** em `pedidos` no fim do `schema.sql`; rodada com `chave` dentro da trava da comanda; recebimento do convênio com `chave`; "fechar conta" levando o número da comanda | Lote 3 · 3C (`LOTE3-TELAS-E-REDE-PLANO-TECNICO.md`), **a fazer depois da parte 2 da Etapa 4** | Escrita em `pedidos` (índice) | Sim (a versão anterior ignora) | Baixo no banco; desenho final **a confirmar** (onde fica a chave da rodada e do convênio) |
+
+Se a 3C, a Etapa 4 ou a Etapa 5 criarem **outra tabela** além de `perfis` e `formas_pagamento`, o bloco do caixa zerado **para** ("Tabela fora do roteiro"): classificar a tabela no roteiro antes do dia.
 
 ### 2.4 Ordem de execução na subida da versão final
 
-1. `schema.sql` (uma transação): A5 → A1 → (C3) → índices A2, A3, A4, (C1) → (tabelas `perfis`, `formas_pagamento`) → (C6) no bloco `DO $$` do fim. **Se qualquer comando falhar, nada entra e o servidor não sobe.**
+1. `schema.sql` (uma transação): A5 → A1 → A6 → índices A2, A3, A4 → bloco `DO $$` do CHECK de origem (com C6, quando existir) → (C3: `perfis` e colunas de `usuarios`) → (C5: `formas_pagamento`) → (C10). **Se qualquer comando falhar, nada entra e o servidor não sobe.** A ordem exata do fim do arquivo depende da junção das Etapas 4 e 5 (**a confirmar**).
 2. `loja.carregar()`: cargas do Grupo 3 Irmãos (já aplicadas: nada muda) → B1.
-3. `caixa.preparar()`: B4 → B3 (nada, se os marcos existem) → (C5, carga das formas, se for chamada aqui; **a confirmar** onde a Etapa 5 a coloca).
-4. (C4, migração das permissões) — antes do `listen`.
-5. `criarAdminInicial()`: nada (já há admin).
-6. `listen` → `/saude` responde → o Render passa o tráfego.
-7. WhatsApp reconecta; reativação agenda a primeira rodada para 2 min depois.
-8. **No primeiro "Abrir caixa" do dia seguinte:** B2 (turno marcado).
+3. `prepararPermissoes()` (C4): perfil "Atendente", perfis prontos e ligação dos atendentes. Falha só no log.
+4. `caixa.preparar()`: B4 → B3 (nada, se os marcos existem).
+5. `prepararFormas()` (C5): carga das formas e espelhos. Falha só no log.
+6. `criarAdminInicial()`: nada (já há admin).
+7. `listen` → `/saude` responde → o Render passa o tráfego.
+8. WhatsApp reconecta; reativação agenda a primeira rodada para 2 min depois.
+9. **No primeiro "Abrir caixa"** (teste com a equipe): B2 (turno marcado). Depois do caixa zerado, o primeiro dia real também nasce marcado.
 
 ### 2.5 Resumo: o que volta pelo Render e o que só volta pelo backup
 
-| Volta com o deploy anterior (o banco aceita a versão anterior) | Só volta restaurando o banco |
-|---|---|
-| A1 a A4, C1, C3, C5, C8, C9 (aditivas: a versão anterior ignora) | B1 (textos do WhatsApp; inofensivo) |
-| C6, **se** a lista nova contiver as origens antigas | Qualquer lançamento feito depois da publicação: pagamentos com taxa (`origem = taxa`), serviço da mesa, vendas da Frente de caixa com várias formas, perfis e permissões criados |
-| | B2: dias marcados já fechados ficam sem a lista de pagamentos na página do dia da versão anterior |
+| Volta com o deploy anterior (o banco aceita a versão anterior) | Só volta restaurando o banco | Fica nos aparelhos |
+|---|---|---|
+| A1 a A4, A6, B5, C3, C5, C8, C9, C10 (aditivas: a versão anterior ignora) | B1 (textos do WhatsApp; inofensivo) | Service Worker do garçom e do motoboy: só sai com um `sw.js` que se remova (0.10 e 4.4) |
+| C6, **se** a lista nova contiver as origens antigas | Qualquer lançamento feito depois da publicação: vendas da Frente de caixa com várias formas, pagamentos com taxa (`origem = taxa`), serviço da mesa, perfis e permissões criados | Apps instalados "Garçom" e "Entregas" na tela de início (continuam abrindo `/garcom/` e `/motoboy/`) |
+| O cardápio em 6 categorias (é dado: a versão anterior o mostra como está) | B2: dias marcados já fechados ficam sem a lista de pagamentos na página do dia da versão anterior | "Manter a tela acesa" (preferência guardada no aparelho) |
+| | **O caixa zerado** (só pelo backup de Z4; ver `ROTEIRO-CAIXA-ZERADO.md` 3.7) | |
 
 ---
 
 ## 3. Ensaio na cópia local
 
-Objetivo: subir a versão final sobre uma cópia **fresca** do Neon, medir o tempo da subida, provar que os números não mudam e simular a troca de versão com o dia aberto.
+Objetivo: subir a versão final sobre uma cópia **fresca** do Neon, medir o tempo da subida, provar que os números não mudam, simular a troca de versão com o dia aberto, ensaiar o cardápio em 6 categorias e **repetir o caixa zerado com a versão final**.
 
 ### 3.1 Regras do ensaio
 
-- **Não usar o banco `fomito`** do container `fomito-db18`: ele é a cópia de referência, só leitura. Criar um banco **separado**, por exemplo `fomito_ensaio`, no mesmo container (porta 5443). Nunca usar `fomito_teste` (os testes apagam tabelas).
-- **Neutralizar o WhatsApp antes de ligar qualquer servidor** na cópia (0.6): apagar a sessão **só no banco do ensaio** e ligar o modo simulado (`WHATSAPP_SIMULAR=1` mostra as mensagens no terminal, `whatsapp.js:163-166`).
-- Estoque igual ao da produção: `ESTOQUE=0` (sem a variável, o computador local liga o estoque sozinho, `loja.js:124-126`).
+- **Não usar o banco `fomito`** do container `fomito-db18`: ele é a cópia de referência, só leitura. O ensaio roda no **`fomito_ensaio`** (mesmo container, porta 5443). Nunca usar `fomito_teste` (os testes apagam tabelas).
+- **O `fomito_ensaio` já existe** (criado no ensaio local de 06/12 a partir do `fomito`, hoje **zerado**) e fica até a publicação (D21). Para o ensaio final: apagá-lo e recriá-lo a partir da **cópia fresca do Neon** (3.2), com autorização do Lucas no momento (criar e apagar bancos no Docker). O `criar-banco-ensaio.cjs` copia do `fomito` local e para se o `fomito_ensaio` existir: para a cópia do Neon valem os comandos da 3.2. Os demais scripts de `docs/qualidade/ensaio/` (`fotografia.cjs`, `rodar-bloco.cjs`, `conferir-depois.cjs`, `comparar.cjs`, `servidor-ensaio.cjs`) só aceitam o `fomito_ensaio` em `127.0.0.1:5443` e servem para qualquer conteúdo dele.
+- **Neutralizar o WhatsApp antes de ligar qualquer servidor** na cópia (0.6): apagar a sessão **só no banco do ensaio** e ligar o modo simulado (`WHATSAPP_SIMULAR=1`). O `servidor-ensaio.cjs` se recusa a subir com `wa_auth` cheia.
+- Estoque igual ao da produção: desligado. Com esta versão ele só liga com `ESTOQUE=1`; deixar `ESTOQUE=0` explícito no `.env` do ensaio.
 - `JWT_SECRET` do ensaio **diferente** do de produção (qualquer texto local com 16+ caracteres).
 - O arquivo da cópia tem dados pessoais de clientes: guardar **fora do repositório** (o `.gitignore` não cobre `*.dump`) e apagar ao fim do trabalho, com autorização do Lucas.
 - Quem roda os comandos que tocam no Neon e no Docker é o **Lucas** (ou o Claude, com autorização explícita no momento). A URL do Neon fica numa variável de ambiente da sessão, nunca colada em conversa ou arquivo.
@@ -179,7 +224,7 @@ Objetivo: subir a versão final sobre uma cópia **fresca** do Neon, medir o tem
 ### 3.2 Restaurar uma cópia fresca do Neon (comandos genéricos)
 
 ```sh
-# 0. Versões: o pg_dump precisa ser da mesma versão do Neon ou mais nova (versão do Neon: a confirmar)
+# 0. Versões: o pg_dump precisa ser da mesma versão do Neon ou mais nova (versão do Neon: a confirmar; a local é 18.7)
 psql "$NEON_URL" -c "select version();"
 pg_dump --version
 
@@ -187,7 +232,8 @@ pg_dump --version
 pg_dump "$NEON_URL" --format=custom --no-owner --no-privileges \
   --file="<PASTA_FORA_DO_REPO>/neon-<AAAAMMDD-HHMM>.dump"
 
-# 2. Banco novo do ensaio no container local (porta 5443)
+# 2. Banco do ensaio no container local (porta 5443). Antes: apagar o fomito_ensaio atual (autorização do Lucas)
+dropdb    -h 127.0.0.1 -p 5443 -U <USUARIO_LOCAL> fomito_ensaio
 createdb  -h 127.0.0.1 -p 5443 -U <USUARIO_LOCAL> fomito_ensaio
 pg_restore -h 127.0.0.1 -p 5443 -U <USUARIO_LOCAL> -d fomito_ensaio \
   --no-owner --no-privileges "<PASTA_FORA_DO_REPO>/neon-<AAAAMMDD-HHMM>.dump"
@@ -196,7 +242,7 @@ pg_restore -h 127.0.0.1 -p 5443 -U <USUARIO_LOCAL> -d fomito_ensaio \
 psql -h 127.0.0.1 -p 5443 -U <USUARIO_LOCAL> -d fomito_ensaio -c "DELETE FROM wa_auth;"
 ```
 
-Variáveis do servidor no ensaio (num `.env` próprio da pasta do ensaio, **sem** copiar o `.env` de produção):
+Variáveis do servidor no ensaio (num `.env` próprio da pasta do ensaio, **sem** copiar o `.env` de produção; o `servidor-ensaio.cjs` monta o mesmo na porta 3100):
 
 ```
 DATABASE_URL=postgres://<USUARIO_LOCAL>:<SENHA_LOCAL>@127.0.0.1:5443/fomito_ensaio
@@ -211,7 +257,7 @@ Duas pastas de código (sem mexer na `qualidade`): uma na versão de produção 
 
 ### 3.3 Fotografia "antes" (só leitura, antes de ligar qualquer servidor)
 
-Rodar no `fomito_ensaio` e anotar na tabela 3.4. As mesmas consultas, só leitura, servem no Neon no dia (seção 4.2).
+Rodar no `fomito_ensaio` e anotar na tabela 3.4. No ensaio local, `fotografia.cjs fomito_ensaio --json <arquivo>` faz uma fotografia mais completa (linhas e md5 de todas as tabelas) e `comparar.cjs` lista as diferenças. As mesmas consultas abaixo, só leitura, servem no Neon no dia (seção 4.2); o script não acessa o Neon (**a confirmar** a forma da fotografia no Neon, item 12 da seção 7).
 
 ```sql
 -- Tamanho das tabelas (para prever a trava dos índices)
@@ -237,25 +283,28 @@ SELECT versao, jsonb_array_length(cardapio->'produtos') AS produtos, jsonb_array
 SELECT nome, em FROM caixa_marcos ORDER BY em;
 -- Clientes e convênio
 SELECT (SELECT count(*) FROM clientes) AS clientes, (SELECT count(*) FROM convenio_pagamentos) AS pagamentos_convenio;
+-- Estoque (o caixa zerado para se houver movimento de estoque ou compra)
+SELECT (SELECT count(*) FROM estoque_itens) AS itens, (SELECT count(*) FROM estoque_movimentos) AS movimentos, (SELECT count(*) FROM compras) AS compras;
 ```
 
 ### 3.4 Lista de verificação (antes × depois)
 
 | # | Verificação | Antes | Depois | Esperado |
 |---|---|---|---|---|
-| 1 | Subida: tempo até "Fomito rodando" e log sem "Não consegui iniciar", "a migração ... falhou", "Erro não tratado" | — | __ s | Sem erro; tempo anotado (é a janela de travas do dia) |
+| 1 | Subida: tempo até "Fomito rodando" e log sem "Não consegui iniciar", "a migração ... falhou", "Permissões da equipe: a preparação falhou", "Formas de pagamento: a carga falhou", "Erro não tratado" | — | __ s | Sem erro; tempo anotado (é a janela de travas do dia). Esperado no log: "✓ Perfil "Atendente" criado…" e "✓ Formas de pagamento cadastradas…" |
 | 2 | Caixas: lista, tipo, ativo, `recebe`, `usuarios` | | | Iguais (com a Etapa 5: `recebe` igual, espelho C7) |
 | 3 | Saldos: tabela de caixas e a consulta de diferença | | | Mesmos saldos; consulta de diferença **vazia**; `GET /api/financeiro/conferir` (admin) com `diferencas: []` |
 | 4 | Movimentos por origem (quantidade e soma) | | | **Idênticos**: a subida não lança nada |
 | 5 | Sessões abertas e turno aberto | | | Iguais; o turno aberto continua **sem** a marca `nova` |
-| 6 | Usuários e acessos: quantidade por perfil; com a Etapa 4, entrar com **cada** pessoa e comparar o menu e as ações com a versão de produção | | | Mesmas pessoas e **mesmo acesso** de cada uma (ninguém perde nem ganha); `sessao_versao = 0` para todos |
-| 7 | Formas de pagamento: lista, ativas, nomes; com a Etapa 5, `formas_pagamento` | | | Mesmas formas ativas e na mesma ordem; taxa 0, prazo 0, serviço desligado ("publicação neutra") |
-| 8 | Cardápio: versão, produtos, categorias, esgotados; cardápio do cliente e app do garçom | | | Iguais (a versão do cardápio pode subir 1 se B1 ou C2 gravarem; **conferir o motivo**) |
+| 6 | Usuários e acessos: quantidade por perfil; com a Etapa 4, entrar com **cada** pessoa e comparar o menu e as ações com a versão de produção | | | Mesmas pessoas e **mesmo acesso** de cada uma (ninguém perde nem ganha); `sessao_versao = 0` para todos; perfis "Atendente" (com os atendentes ligados), "Gerente" e "Caixa" (sem ninguém) |
+| 7 | Formas de pagamento: lista, ativas, nomes; com a Etapa 5, `formas_pagamento` | | | Mesmas formas ativas e na mesma ordem; vale e app desligadas; taxa 0, prazo 0, serviço desligado ("publicação neutra") |
+| 8 | Cardápio: versão, produtos, categorias, esgotados; cardápio do cliente e app do garçom | | | Mesmos produtos e categorias. A `versao` sobe **1** com a carga `formas_b1` (espelho regravado); outra mudança de versão: **conferir o motivo** |
 | 9 | Pedidos por situação e comandas abertas | | | Iguais |
-| 10 | Marcos | | | Os de antes + `permissoes_v1` e `formas_b1` (quando existirem) |
+| 10 | Marcos | | | Os de antes + `permissoes_v1`, `permissoes_v2_perfis_prontos` (nome a confirmar) e `formas_b1` |
 | 11 | Mensagens do WhatsApp (Configurações › WhatsApp) | | | Textos padrão novos onde eram os antigos; os personalizados iguais |
 | 12 | Login: um navegador logado na versão de produção continua logado depois de subir a nova | | | Continua logado (A1) |
-| 13 | Índices e colunas novos existem | | | `SELECT indexname FROM pg_indexes WHERE indexname IN ('caixa_mov_comanda','pedidos_convenio_turno','comandas_convenio_turno','pedidos_frente_chave');` |
+| 13 | Índices, colunas e tabelas novos existem | | | `SELECT indexname FROM pg_indexes WHERE indexname IN ('caixa_mov_comanda','pedidos_convenio_turno','comandas_convenio_turno','pedidos_frente_chave');` (+ o índice da 3C); `to_regclass('public.perfis')` e `to_regclass('public.formas_pagamento')` não nulos |
+| 14 | Tela aberta na versão de produção durante a troca (painel e garçom) | | | Painel antigo no Pix ou cartão: "A tela está desatualizada… Atualize a página"; garçom antigo com desconto: "A tela está desatualizada. Atualize a página." Nada cobrado em dobro. Depois de recarregar, tudo funciona |
 
 ### 3.5 Simulação da troca com o dia aberto (a "virada")
 
@@ -265,23 +314,42 @@ SELECT (SELECT count(*) FROM clientes) AS clientes, (SELECT count(*) FROM conven
 2. Lançar um de cada: entrega paga antes ("Já foi pago"), entrega a pagar com motoboy, retirada, mesa com comanda aberta (garçom), venda rápida, venda no convênio. Deixar um pedido em preparo e a comanda aberta.
 3. Desligar a versão de produção e ligar a **versão final**.
 4. Conferir: o turno segue sem a marca (consulta da 3.3); receber a comanda aberta; concluir a entrega; cancelar o pedido pago antes (estorno no turno antigo, `test/juncao-turno-antigo.test.js`); corrigir um pagamento; fechar todos os caixas; Histórico de fechamentos bate com o esperado.
-5. Abrir o caixa de novo: o novo turno nasce com `contabilidade = 'nova'`. Repetir o passo 2 pelos canais novos (Frente de caixa: venda direta com duas formas e "Contas para receber"), fechar e conferir os saldos (item 3 da 3.4).
+5. Abrir o caixa de novo: o novo turno nasce com `contabilidade = 'nova'`. Repetir o passo 2 pelos canais novos (Frente de caixa: venda direta com duas formas e "Contas para receber"; mesa com bebida sem cozinha e "Mandar para o caixa"), fechar e conferir os saldos (item 3 da 3.4).
 
 **Cenário V2 · voltar a versão anterior** (prova o caminho de volta da seção 4.4):
 
-1. Com o turno marcado **fechado**, desligar a versão final e ligar a de produção: o sistema sobe? `schema.sql` antigo roda sem erro sobre o banco novo? Login, pedidos e caixa funcionam? Anotar o que aparece errado (página do dia marcado sem lista; vendas da Frente de caixa; formas novas criadas com código `f<id>`; lançamentos de taxa).
+1. Com o turno marcado **fechado**, desligar a versão final e ligar a de produção: o sistema sobe? `schema.sql` antigo roda sem erro sobre o banco novo (com `perfis`, `formas_pagamento` e a coluna `perfil_id`)? Login, pedidos e caixa funcionam? Anotar o que aparece errado (página do dia marcado sem lista; vendas da Frente de caixa com `pagoCom = 'misto'`; formas novas criadas com código `f<id>`; lançamentos de taxa; item "Somente na loja" de volta no cardápio do cliente).
 2. Com o turno marcado **aberto**, repetir: **esperado que o recebimento falhe** (`RELATORIO-MUDANCAS.md`, Fase C). Registrar a mensagem: é o que a equipe veria se alguém voltasse a versão no momento errado.
 
-**Cenário V3 · dia aberto depois da meia-noite.** O dia da loja vira de madrugada (commit `a434519`): repetir o V1 com o relógio do computador ou o turno aberto antes da meia-noite e a troca depois. **A confirmar** a forma mais simples de simular sem mexer no relógio da máquina.
+**Cenário V3 · dia aberto depois da meia-noite.** O dia da loja vira de madrugada (commit `a434519`): repetir o V1 com o turno aberto antes da meia-noite e a troca depois. **A confirmar** a forma mais simples de simular sem mexer no relógio da máquina.
 
-**Cenário V4 · ensaio do caminho de volta pelo backup.** Restaurar o `.dump` do passo 3.2 num segundo banco (`fomito_ensaio_volta`) e cronometrar: é a estimativa do tempo de uma restauração completa (o tempo real no Neon depende do método: **a confirmar**).
+**Cenário V4 · ensaio do caminho de volta pelo backup.** Restaurar o `.dump` do passo 3.2 num segundo banco (`fomito_ensaio_volta`) e cronometrar: é a estimativa do tempo de uma restauração completa (o tempo real no Neon depende do método: **a confirmar**). Vale também como o passo 9 do ensaio do caixa zerado (3.7).
 
 ### 3.6 Critério de aprovação do ensaio
 
-- [ ] Itens 1 a 13 da 3.4 conforme o esperado, com os números anotados.
+- [ ] Itens 1 a 14 da 3.4 conforme o esperado, com os números anotados.
 - [ ] V1 e V2 conforme o esperado; o que a versão anterior mostra errado está listado na seção 4.4.
-- [ ] Tempo de subida e de restauração anotados.
+- [ ] Cardápio em 6 categorias aplicado pelo passo a passo (3.8), com a conferência do relatório.
+- [ ] Caixa zerado com a versão final (3.7) conforme o esperado.
+- [ ] Tempo de subida, do bloco do caixa zerado e de restauração anotados.
 - [ ] Registro do ensaio no `RELATORIO-MUDANCAS.md` (data, commit, cópia de que horário, números).
+
+### 3.7 Ensaio do caixa zerado com a versão final
+
+Já feito (06/12, `ensaio/ENSAIO-CAIXA-ZERADO-LOCAL.md`): bloco a seco e valendo no `fomito_ensaio` com a `qualidade` **sem** as Etapas 4 e 5. Resultado: **passou**, 36 de 36 na conferência, bloco em 0,16 s, `ROLLBACK` desfaz o `ALTER SEQUENCE … RESTART` (PostgreSQL 18.7), repetição impedida pelo marco `caixa_zerado_v1`, servidor sobe sem gravar nada. Uma correção de SQL no passo 5 do roteiro (IF aninhado para `formas_pagamento`).
+
+Falta repetir, no `fomito_ensaio` recriado do Neon (3.1), **depois** dos cenários V1 a V3 (o zerar exige tudo fechado e apaga o movimento), seguindo o `ROTEIRO-CAIXA-ZERADO.md`, seção 4:
+
+1. Passo 2 com a **versão final**: marcos `permissoes_v1` e `formas_b1` gravados; os ramos do bloco para `perfis` e `formas_pagamento` exercitados com as tabelas reais.
+2. Passo 4 **pelo sistema** (no ensaio anterior foi por SQL): lançar um pouco de tudo, concluir ou cancelar os pedidos, fechar as comandas, **todas** as sessões (gaveta e bolsas) e o dia.
+3. Passos 5 a 7 com `rodar-bloco.cjs` (`--a-seco`, depois `--valendo`) e `conferir-depois.cjs`.
+4. Passo 8 · primeiro dia simulado: abrir com troco ("Início da operação"), dia com `contabilidade = 'nova'`, pedido #1001, comanda #2001 ao fechar, Frente de caixa com duas formas, convênio, "Conferir saldos" sem diferença.
+5. Passo 9 · caminho de volta (V4).
+6. Decidir as sugestões não aplicadas do ensaio (`ENSAIO-CAIXA-ZERADO-LOCAL.md` 5.1: marcadores de texto sem preencher, `caixa_contas.destino_outros` apontando para o histórico, texto do Z5 sobre a sequência da auditoria).
+
+### 3.8 Ensaio do cardápio em 6 categorias
+
+Na cópia fresca (que ainda terá as 15 categorias do Neon), com a versão final ligada, seguir o passo a passo A a E do `RELATORIO-MUDANCAS.md` ("Passo a passo para o dono aplicar em produção as 6 categorias") e a "Conferência depois de aplicar": 80 produtos (Lanches 14, Jantinha 2, Espetos 13, Porções 20, Bebidas 30, Doces 1), ordem das categorias Lanches, Jantinha, Espetos, Porções, Bebidas, Doces, adicionais preservados, "Escolha seu espeto" com 13 espetos, Frente de caixa vendendo "coca" e "skol" direto. Cronometrar (é o tempo do passo H+25 no dia). Se o dono mexeu no cardápio depois de 02/12, a contagem muda na mesma medida.
 
 ---
 
@@ -291,9 +359,10 @@ SELECT (SELECT count(*) FROM clientes) AS clientes, (SELECT count(*) FROM conven
 
 | Quem | Faz |
 |---|---|
-| **Dono (Lucas)** | Autoriza cada passo marcado "GO"; troca as credenciais; opera os painéis do Render e do Neon; roda as consultas só leitura no Neon; decide parar ou voltar; avisa a equipe |
-| **Miguel** | Mantém a `main` congelada; faz o merge, se for ele quem tem permissão (D5); acompanha os logs junto; é o suporte da equipe no primeiro dia (**a confirmar**) |
-| **Claude** | Prepara a descrição do PR e o checklist; roda os testes finais no commit candidato; confere as consultas antes/depois que o dono colar; analisa os logs que o dono compartilhar. **Não faz merge nem deploy e não acessa Render ou Neon** |
+| **Dono (Lucas)** | Autoriza cada passo marcado "GO"; **faz o merge** (D5), com o Claude; troca as credenciais; opera os painéis do Render e do Neon; faz os backups; aplica o cardápio em 6 categorias; decide parar ou voltar; dá o **GO do caixa zerado** no momento; avisa a equipe |
+| **Miguel** | Mantém a `main` congelada; acompanha os logs junto; é o suporte da equipe no primeiro dia (**a confirmar**) |
+| **Henrique/Miguel** | Concedem antes do dia o acesso de escrita à conta do dono (D5) |
+| **Claude** | Prepara a descrição do PR e o checklist; roda os testes finais no commit candidato; acompanha o merge com o dono; confere as consultas antes/depois e analisa os logs que o dono compartilhar; **executa o caixa zerado** (Z3 a Z8: fotografia, montagem do `caixa-zerado.sql`, rodada a seco e bloco valendo pelo `psql`, conferência), sempre com o GO explícito do dono no momento e com a URL do Neon numa variável da sessão. **Não faz deploy nem restauração** |
 | **Equipe** | Teste de 1 a 2 horas (4.3) |
 
 ### 4.2 Linha do tempo (H = hora do merge)
@@ -302,47 +371,66 @@ SELECT (SELECT count(*) FROM clientes) AS clientes, (SELECT count(*) FROM conven
 
 | Quando | Passo | Quem | Parar se |
 |---|---|---|---|
+| D-7 ou antes | Pedir ao Henrique/Miguel **acesso de escrita** para a conta do dono (D5) e confirmar que funciona | Dono | Sem acesso: remarcar |
 | D-7 ou antes | Plano pago do Render ativo; uma instância; health check em `/saude`. Se o serviço for gerido pelo Blueprint, ajustar o `plan` no `render.yaml` dentro do PR final (**a confirmar** o modo de gestão) | Dono | — |
-| D-7 | Confirmar o plano do Neon: janela de restauração e como restaurar (D7) | Dono | Sem forma de restauração confirmada |
+| D-7 | Confirmar o plano do Neon: janela de restauração, branch de segurança e como restaurar (D7); versão do PostgreSQL e conexão direta | Dono | Sem forma de restauração confirmada |
+| D-7 | Combinar com o Miguel: congelamento, `ESTOQUE=1` no Teste se ele quiser (D17), o que muda para ele (1.6) | Dono + Miguel | — |
 | D-3 | `git fetch`; se a `main` mudou: junção na `qualidade`, testes, revisão | Claude + Miguel | Junção com conflito em dinheiro sem revisão |
-| D-2 | **Congelamento da `main`** começa (Miguel confirma por escrito) | Miguel | Sem confirmação |
-| D-2 a D-1 | Ensaio final completo (seção 3) com cópia fresca | Dono + Claude | Ensaio reprovado |
+| D-2 | **Congelamento da `main`** começa (Miguel confirma por escrito), até o fim do caixa zerado | Miguel | Sem confirmação |
+| D-2 a D-1 | Ensaio final completo (seção 3) com cópia fresca no `fomito_ensaio` recriado: subida, V1 a V4, cardápio em 6 categorias (3.8) e caixa zerado com a versão final (3.7) | Dono + Claude | Ensaio reprovado |
 | D-1, fora do horário | **Credenciais**, com a versão **atual** ainda no ar (assim uma falha de credencial não se mistura com a falha de código): 1) senha nova do Neon → atualizar `DATABASE_URL` no Render (reinicia o serviço) → `/saude` e login OK; 2) `JWT_SECRET` novo no Render (reinicia; todos entram de novo); 3) senha do admin pelo sistema (menu do usuário › Alterar minha senha, que desconecta os outros aparelhos). Anotar só **que** foi trocado e quando | Dono | `/saude` falha ou login falha → voltar a credencial anterior e investigar |
-| D-1 | Revisar a lista "Parar e voltar" (4.4) com o Miguel | Dono + Miguel | — |
+| D-1 | Revisar a lista "Parar e voltar" (4.4) com o Miguel; perguntas do caixa zerado respondidas (`ROTEIRO-CAIXA-ZERADO.md` seção 5: todas já respondidas nas seções 19 e 22) | Dono + Miguel | — |
 
-**No dia**
+**No dia: publicação**
 
 | Hora | Passo | Quem | Parar se |
 |---|---|---|---|
-| H-90 min | Loja fechada ao público; **todos os caixas fechados e o dia fechado** (decisão do dono): `caixa_sessoes WHERE aberta` = 0 linhas e `caixas WHERE aberto` = 0 linhas; sem pedido em andamento e sem comanda aberta | Dono | Algum caixa, dia, pedido ou comanda aberto |
-| H-75 | Fotografia "antes" no Neon (consultas da 3.3, só leitura, pelo editor SQL do Neon) | Dono → Claude confere | Diferença de saldo já existente (investigar antes) |
-| H-60 | **Backup duplo**: 1) ponto de restauração do Neon (branch de segurança "antes-publicacao-AAAAMMDD" ou hora exata anotada para restauração no tempo, **a confirmar** conforme o plano); 2) `pg_dump` como na 3.2, guardado fora do repositório | Dono | Backup não confirmado |
+| H-90 min | Loja fechada ao público; **todos os caixas fechados e o dia fechado**: `caixa_sessoes WHERE aberta` = 0 linhas e `caixas WHERE aberto` = 0 linhas; sem pedido em andamento e sem comanda aberta | Dono | Algum caixa, dia, pedido ou comanda aberto |
+| H-75 | Fotografia "antes" no Neon (consultas da 3.3, só leitura) | Dono → Claude confere | Diferença de saldo já existente (investigar antes) |
+| H-60 | **Backup duplo da publicação**: 1) ponto de restauração do Neon (branch de segurança "antes-publicacao-AAAAMMDD" ou hora exata anotada para restauração no tempo, **a confirmar** conforme o plano); 2) `pg_dump` como na 3.2, guardado fora do repositório; conferir com `pg_restore --list` | Dono | Backup não confirmado |
 | H-45 | Conferir: `git log origin/main` igual ao do congelamento; commit candidato = o do ensaio aprovado; testes verdes nesse commit | Claude + Miguel | Qualquer diferença |
-| H-30 | Avisar a equipe: sistema indisponível por ~15 min; fechar as telas abertas | Dono | — |
+| H-30 | Avisar a equipe: sistema indisponível por ~15 min; **fechar as telas abertas** (painel, garçom, motoboy) | Dono | — |
 | H-15 | **GO do dono** para o merge | Dono | Sem GO |
-| **H** | Merge do PR `qualidade` → `main` (anotar o commit) | Quem tem permissão (D5) | — |
-| H+0 a H+10 | Render: build OK → log com "Fomito rodando" → deploy "Live". Procurar no log: "Não consegui iniciar", "migração ... falhou", "Erro não tratado", "Banco indisponível" | Dono + Claude (com o log) | Ver 4.4, casos 1 e 2 |
-| H+10 | `/saude` OK; **Ajuda e suporte** (admin) mostra a versão com o commit novo (`rotas.js:123-131`) | Dono | Commit errado |
+| **H** | Merge do PR `qualidade` → `main` pelo dono, com o Claude (anotar o commit) | Dono + Claude | — |
+| H+0 a H+10 | Render: build OK → log com "Fomito rodando" → deploy "Live". Procurar no log: "Não consegui iniciar", "migração ... falhou", "Permissões da equipe: a preparação falhou", "Formas de pagamento: a carga falhou", "Erro não tratado", "Banco indisponível" | Dono + Claude (com o log) | Ver 4.4, casos 1 e 2 |
+| H+10 | `/saude` OK; **Ajuda e suporte** (admin) mostra a versão com o commit novo (`rotas.js:122-131`) | Dono | Commit errado |
 | H+15 | Fotografia "depois" (mesmas consultas) e comparação com a 3.4 | Dono → Claude | Saldo, movimento ou acesso diferente → caso 3 |
 | H+20 | WhatsApp: Configurações › WhatsApp conectado? Se não, ler o QR Code com o celular da loja | Dono | Não é motivo para voltar |
-| H+25 | Ajustes de configuração previstos: marcar Bebidas "não vai para a cozinha" (D15); conferir formas e caixas; **não** ligar o serviço da mesa ainda (D14) | Dono | — |
-| H+30 | Todos recarregam as telas (painel, garçom, motoboy, cardápio do cliente) e entram de novo | Equipe | — |
+| H+25 | **Cardápio em 6 categorias pelo painel** (D15), uma só pessoa mexendo: passos A a D do relatório (categorias e ordem dos itens) e **passo E: Bebidas › Vai para a cozinha › Desmarcar todos**; depois a "Conferência depois de aplicar" (80 itens, contagem por categoria, ordem, adicionais, Jantinha com 13 espetos, Frente de caixa vendendo bebida). O backup de H-60 guarda o cardápio de antes. Conferir formas e caixas; **não** ligar o serviço da mesa (D14) | Dono (Claude acompanha) | Contagem diferente do esperado: parar e conferir antes do teste |
+| H+30 | **Avisar a equipe e recarregar tudo**: todos recarregam as telas (computador: Ctrl+F5; celulares: fechar e abrir de novo) e entram de novo. Avisar que, sem recarregar, o **painel antigo** recebe "A tela está desatualizada… Atualize a página" ao cobrar no Pix ou no cartão e o **app antigo do garçom** recebe o aviso de tela desatualizada (com desconto). Nos celulares do garçom e do motoboy: "Ativar avisos", permitir a notificação, "Enviar aviso de teste", instalar o app (opcional) e "Manter a tela acesa" no carregador. Lembrar: com o iPhone, aviso só com o app aberto; motoboy com iPhone confere "Para sair" ao voltar | Equipe + Dono | — |
 | H+30 a H+2h30 | **Teste com a equipe** (4.3) | Equipe + Dono | Ver 4.4 |
 | H+2h30 | Fechar todos os caixas; Histórico de fechamentos e "Conferir saldos" sem diferença | Dono | Diferença sem explicação |
-| H+2h45 | **Decisão do dono:** publicação aceita, ou voltar (4.4) | Dono | — |
+| H+2h45 | **Decisão do dono:** publicação aceita, ou voltar (4.4). **Se não for aceita, não zerar** (voltar com os dados intactos é mais simples) | Dono | — |
+
+**Na mesma noite: caixa zerado** (`ROTEIRO-CAIXA-ZERADO.md`, seção 3; só depois do deploy, do teste com a equipe e do aceite do dono)
+
+| Hora | Passo | Quem | Parar se |
+|---|---|---|---|
+| Z0 · H+2h50 | **GO do dono para iniciar o zerar** (separado do GO do merge) | Dono | Sem GO |
+| Z1 | Loja fechada; equipe avisada para **fechar todas as telas** (painel, garçom, motoboy). Cardápio online sem pedidos chegando (se houver como marcar a loja fechada no cardápio, marcar; **a confirmar**) | Dono | — |
+| Z2 | **Pelo sistema** (nunca por SQL): concluir ou cancelar todos os pedidos abertos do teste, fechar todas as comandas, fechar **todas** as sessões de caixa (gaveta e bolsas) e **o dia**. Conferir as quatro condições juntas com a consulta "Nada aberto" (`ROTEIRO-CAIXA-ZERADO.md` 3.3): o bloco confere na ordem dia → sessões → comandas → pedidos e mostra só a primeira que falhar | Dono | Algo que não fecha |
+| Z3 | **Fotografia antes** no Neon (3.3 do roteiro, só leitura, pelo `psql` na conexão direta); montar o `caixa-zerado.sql` **fora do repositório** com os marcadores preenchidos com esses números | Claude, com o dono | Diferença de saldo já existente; tabela fora da lista; `wa_auth` vazia (no Neon ela precisa ter linhas) |
+| Z4 | **Backup duplo do caixa zerado**: 1) ponto de restauração do Neon (branch de segurança "antes-caixa-zerado-AAAAMMDD-HHMM" ou hora anotada); 2) `pg_dump` fora do repositório; conferir com `pg_restore --list` | Dono | Backup não confirmado |
+| Z5 | **Rodada a seco no Neon:** o bloco com `ROLLBACK` no lugar do `COMMIT`. Conferir a saída (sem "Sobrou movimento"; resumo como o esperado). Depois, `pedidos_num` e `comandas_num` continuam no último número (prova do `ROLLBACK` do `RESTART` na versão do Neon). Nada muda nos dados; só a sequência interna `caixa_auditoria_id_seq` avança 1 | Claude, com o dono | Qualquer erro: investigar, não insistir |
+| Z6 | **GO final do dono, explícito e no momento** → o Claude roda o bloco com `COMMIT` | Dono (GO) → Claude | Sem GO |
+| Z7 | Render › serviço › **Restart** (reinício, sem deploy: limpa os caches e reconecta o WhatsApp pela sessão gravada). Log sem "migração … falhou" | Dono | Erro no log |
+| Z8 | **Fotografia depois** (3.6 do roteiro) e telas: Caixas tudo R$ 0,00; Movimentações, Fechamentos, Pedidos e Relatórios vazios; Visão geral zerada; Convênios devendo R$ 0,00; cardápio sem avaliações e com as 6 categorias; WhatsApp conectado; `GET /api/financeiro/conferir` com `diferencas: []` | Claude confere, com o dono | Diferença: caso 2 do roteiro 3.7 |
+| Z9 | Primeiro dia real: abrir o caixa contando o troco de verdade (motivo "Início da operação"); saldo inicial do Cofre e do banco no cadastro, se o dono quiser acompanhar. Conferir que o dia nasceu com `contabilidade = 'nova'` e que o primeiro pedido é o #1001 | Dono / equipe | — |
+| Z10 | Registro no `RELATORIO-MUDANCAS.md` (data, hora do GO, números antes e depois). **Os dois backups do período de teste** (H-60 e Z4: `.dump` e ponto ou branch do Neon) guardados **por 30 dias** fora do repositório e depois apagados, com autorização (dados pessoais). Anotar a data de apagar | Claude / Dono | — |
 | Depois | Fim do congelamento: o Miguel passa a trabalhar a partir da `main` nova | Miguel | — |
 
 ### 4.3 Roteiro do teste com a equipe (1 a 2 horas)
 
-Valores pequenos, motivo "Teste da publicação" em todo cancelamento ou estorno. Nada é apagado: tudo fica no histórico, com quem fez.
+Valores pequenos, motivo "Teste da publicação" em todo cancelamento ou estorno. Tudo o que for lançado aqui **sai no caixa zerado** (pedidos, comandas, caixas, avaliações). **Clientes ficam** (opção B): usar os cadastros que já existem ou celulares da própria equipe e, na Frente de caixa, responder "Agora não" em "Cadastrar este cliente?".
 
 1. **Abrir o caixa** (cada caixa que abre e fecha). Conferir no Neon que o turno nasceu com `contabilidade = 'nova'`.
-2. **Todos os canais:** cardápio online (entrega e retirada, com cliente cadastrado e novo); QR da mesa; app do garçom (comanda, pedir mais, pedir a conta); Lançar pedido no painel; **Frente de caixa** (venda direta com duas formas e troco; Contas para receber: mesa e retirada; "em recebimento" com o garçom tentando fechar ao mesmo tempo); motoboy (sair, entregar, receber, pago antes).
+2. **Todos os canais:** cardápio online (entrega e retirada, com cliente cadastrado); QR da mesa; app do garçom (comanda, pedir mais, bebida que já sai pronta, "Mandar para o caixa" e Desfazer, pedir a conta); Lançar pedido no painel (retirada só de bebidas com "Aceitar e marcar pronto"); **Frente de caixa** (venda direta com duas formas e troco; Contas para receber: mesa e retirada; "em recebimento" com o garçom tentando fechar ao mesmo tempo; acrescentar item; comprovante da mesa; desfazer uma venda em Movimentações); motoboy (sair, entregar, receber, pago antes).
 3. **Pagamentos:** cada forma ativa; pago antes; desconto e acréscimo por quem tem a permissão e recusa de quem não tem (teto); corrigir um pagamento; cancelar pedido pago (estorno).
-4. **Permissões:** cada pessoa entra com o próprio login e confere o menu e as ações (ninguém perdeu nem ganhou acesso).
-5. **Impressora:** cupom do pedido, da cozinha e da Frente de caixa ("Imprimir comprovante?"), pelo computador do balcão.
+4. **Permissões:** cada pessoa entra com o próprio login e confere o menu e as ações (ninguém perdeu nem ganhou acesso). Perfis Gerente e Caixa existem sem ninguém ligado.
+5. **Impressora:** cupom do pedido, da cozinha, da Frente de caixa e da conta da mesa ("Imprimir comprovante"), pelo computador do balcão.
 6. **WhatsApp:** mensagens de recebido, em preparo, saiu, pronto e entregue chegam a um celular da equipe com os textos novos.
-7. **Fechamento:** fechar cada caixa, repasse ao cofre, Histórico de fechamentos, Movimentações (rodapé de entradas, saídas e consolidado), Relatórios.
+7. **Celulares e rede (Lote 3):** quadro de avisos do garçom e do motoboy (Samsung, Motorola, iPhone), "Enviar aviso de teste", "Testar em 10 segundos" com outro app aberto; desligar o Wi-Fi de um celular: faixa "Sem conexão…" e "Nada foi enviado" numa ação; religar: "Conexão restabelecida".
+8. **Fechamento:** fechar cada caixa, repasse ao cofre, Histórico de fechamentos, Movimentações (rodapé de entradas, saídas e consolidado), Relatórios.
 
 ### 4.4 Parar e voltar
 
@@ -352,21 +440,25 @@ Valores pequenos, motivo "Teste da publicação" em todo cancelamento ou estorno
 |---|---|---|---|
 | 0 | Qualquer "Parar se" das tabelas 4.2 antes do merge | **Não publicar.** Remarcar | Dono |
 | 1 | Build falhou ou o servidor não subiu (`/saude` não responde) | A versão anterior segue no ar (**a confirmar**, 0.3). O banco pode ter recebido o `schema.sql` (aditivo, compatível) ou nada (transação desfeita). Reverter o merge na `main` (`git revert -m 1 <merge>`) para o Render não tentar de novo a cada mudança; investigar no ensaio | Dono |
-| 2 | Subiu, mas o log mostra "migração ... falhou" | O sistema está no ar com o caixa possivelmente incompleto. **Não abrir o caixa.** Analisar o log; se não houver correção rápida: caso 4 | Dono + Claude |
+| 2 | Subiu, mas o log mostra "migração ... falhou", "Permissões da equipe: a preparação falhou" ou "Formas de pagamento: a carga falhou" | O sistema está no ar com o caixa, os perfis ou as formas possivelmente incompletos (a preparação tenta de novo no próximo início). **Não abrir o caixa.** Analisar o log; se não houver correção rápida: caso 4 | Dono + Claude |
 | 3 | Subiu, mas a fotografia "depois" difere (saldo, movimento, acesso) **antes** de abrir o caixa | Nenhum dia marcado existe ainda: voltar pelo Render é seguro (caso 4) | Dono |
-| 4 | **Voltar o código** | Render › serviço › Deploys › deploy anterior › Rollback (**a confirmar** se o Render desliga o autoDeploy ao fazer rollback) **e** `git revert` do merge na `main`, para o próximo deploy não republicar. Depois: `/saude`, login, Ajuda e suporte com o commit antigo | Dono |
+| 4 | **Voltar o código** | Render › serviço › Deploys › deploy anterior › Rollback (**a confirmar** se o Render desliga o autoDeploy ao fazer rollback) **e** `git revert` do merge na `main`, para o próximo deploy não republicar. Depois: `/saude`, login, Ajuda e suporte com o commit antigo. O **Service Worker** continua nos celulares do garçom e do motoboy (ver abaixo) | Dono |
 | 5 | Problema grave **com o dia marcado aberto** | Primeiro tentar **fechar todos os caixas** na versão nova e só então o caso 4. Se não for possível fechar: corrigir na versão nova (correção rápida, testada) ou caso 6 | Dono |
-| 6 | Dado corrompido ou perda de dinheiro sem correção possível | **Restaurar o banco** do backup de H-60 (decisão do dono, irreversível para o que foi lançado depois): 1) voltar o código (caso 4); 2) restaurar o Neon ao ponto anotado; 3) ligar de novo e conferir com a fotografia "antes"; 4) relançar à mão o que foi feito entre H e a volta (lista pelos pedidos e pelo extrato antes de restaurar) | Dono |
-| — | WhatsApp desconectado, impressora, um texto errado, uma tela fora do lugar | **Não** são motivo para voltar: corrigir ou contornar | — |
+| 6 | Dado corrompido ou perda de dinheiro sem correção possível, **antes do caixa zerado** | **Restaurar o banco** do backup de H-60 (decisão do dono, irreversível para o que foi lançado depois): 1) voltar o código (caso 4); 2) restaurar o Neon ao ponto anotado; 3) ligar de novo e conferir com a fotografia "antes"; 4) relançar à mão o que foi feito entre H e a volta (lista pelos pedidos e pelo extrato antes de restaurar) | Dono |
+| 7 | Problema **no caixa zerado** | Erro antes do `COMMIT`: nada mudou, ler a mensagem e repetir do Z3. Depois do `COMMIT` e **antes da primeira venda real**: restaurar pelo ponto do Z4 (decisão do dono; o WhatsApp pode pedir o QR Code de novo). **Depois de começar a operação real: não restaurar** (apagaria vendas reais). Detalhes: `ROTEIRO-CAIXA-ZERADO.md` 3.7. Voltar o **código** depois do zerar segue a regra de ouro | Dono |
+| — | WhatsApp desconectado, impressora, um texto errado, uma tela fora do lugar, aviso no celular que não toca com a tela bloqueada | **Não** são motivo para voltar: corrigir ou contornar (contingência de papel, D19, se faltar internet) | — |
 
-**O que fica no banco depois de voltar o código e é inofensivo:** colunas, índices e tabelas novas (A1 a A4, C1, C3, C5), marcos, textos novos do WhatsApp (B1), configurações novas no JSON (C8).
+**Service Worker no caminho de volta.** Voltando à versão anterior, o `/sw.js` deixa de existir no servidor, mas o Service Worker **continua registrado** nos celulares do garçom e do motoboy que abriram a versão nova (o navegador mantém o registro quando a atualização falha). É inofensivo: não tem `fetch`, então não guarda telas nem intercepta nada; só o toque na notificação continua com ele. Para tirá-lo dos aparelhos é preciso publicar no mesmo endereço (`/sw.js`) um arquivo que se remova (`self.registration.unregister()` no `activate`), por exemplo num commit só com esse arquivo sobre a versão anterior. Os apps instalados "Garçom" e "Entregas" continuam na tela de início e abrem `/garcom/` e `/motoboy/` normalmente.
+
+**O que fica no banco depois de voltar o código e é inofensivo:** colunas, índices e tabelas novas (A1 a A4, A6, C3, C5, C10), marcos, textos novos do WhatsApp (B1), campos novos no JSON (B5, B6, C8) e o cardápio em 6 categorias.
 
 **O que a versão anterior mostra errado** (completar com o resultado do V2):
 
 - página dos dias marcados já fechados sem a lista de pagamentos (os saldos e os movimentos no caixa novo continuam certos);
 - vendas da Frente de caixa com várias formas (`pagamentos[]`, `pagoCom = 'misto'`): exibição **a confirmar**;
 - formas criadas depois da publicação (código `f<id>`) e lançamentos de taxa e de serviço: a versão anterior não as conhece (**a confirmar** no V2);
-- pessoas com perfil personalizado voltam ao acesso fixo do perfil `atendente`;
+- itens "Somente na loja" voltam ao cardápio do cliente, e as bebidas sem "Vai para a cozinha" voltam a ir para a cozinha;
+- pessoas com perfil personalizado voltam ao acesso fixo do perfil `atendente` (inclusive quem estiver nos perfis Gerente ou Caixa);
 - quem usou "Sair de todos os aparelhos" ou trocou a senha entra de novo.
 
 **O que os espelhos de compatibilidade cobrem:**
@@ -374,7 +466,8 @@ Valores pequenos, motivo "Teste da publicação" em todo cancelamento ou estorno
 | Espelho | Cobre | Não cobre |
 |---|---|---|
 | Fase C: adaptador `src/caixa/pagamentos.js` devolve os pagamentos do caixa novo no formato antigo | Telas antigas em cache continuam lendo os pagamentos enquanto o servidor novo está no ar | A **versão anterior do servidor**: ela lê o JSON do turno, que nos dias marcados não tem pagamentos |
-| "Pago antes" grava os dois nomes (`pagoAntecipado` e `pagoAntes`, `servicos.js:687`) | Telas e servidor das duas origens (Qualidade e Miguel) entendem o pedido pago | — |
+| "Pago antes" grava os dois nomes (`pagoAntecipado` e `pagoAntes`) | Telas e servidor das duas origens (Qualidade e Miguel) entendem o pedido pago | — |
+| `esperado` (total mostrado) opcional para dinheiro sem desconto e mesa sem desconto | Tela antiga em cache continua recebendo em dinheiro | Pix, cartão e qualquer desconto pela tela antiga: recusados com "A tela está desatualizada… Atualize a página" (nada cobrado em dobro) |
 | Etapa 4: `usuarios.perfil` não muda | A versão anterior continua sabendo quem é admin, atendente, garçom e motoboy | Permissões por perfil e por pessoa, teto de desconto |
 | Etapa 5: `cardapio.formasPagamento` e `caixa_contas.recebe` | A versão anterior e as telas antigas enxergam as formas e o que cada caixa recebe | Taxa, prazo, "A receber", serviço da mesa, canais; formas novas além das 4 de hoje (**a confirmar**) |
 
@@ -386,55 +479,72 @@ Valores pequenos, motivo "Teste da publicação" em todo cancelamento ou estorno
 
 | O que olhar | Onde | Sinal de alerta |
 |---|---|---|
-| Erros do servidor | Logs do Render | "Erro não tratado (o servidor segue no ar)", "Banco indisponível ao conferir a sessão", "Erro na conexão com o banco", "WhatsApp da loja:", respostas 500 |
+| Erros do servidor | Logs do Render | "Erro não tratado (o servidor segue no ar)", "Banco indisponível ao conferir a sessão", "Erro na conexão com o banco", "WhatsApp da loja:", "⚠ Formas de pagamento acertadas pelo "recebe"", respostas 500 |
 | Reinícios e memória | Métricas do Render | Reinício sem deploy; memória subindo sem parar (o Baileys mantém a conexão em memória) |
 | Banco | Painel do Neon | Conexões no limite (o servidor usa até 5, `db.js:14`); uso de computação perto do limite do plano (D7) |
 | WhatsApp | Configurações › WhatsApp | Desconectado; mensagens não chegando |
-| Dinheiro | Caixas, Movimentações e `GET /api/financeiro/conferir` (admin) | Diferença entre saldo guardado e soma dos movimentos; pagamento "sumido"; erro "Não foi possível registrar o pagamento agora" |
+| Dinheiro | Caixas, Movimentações e `GET /api/financeiro/conferir` (admin) | Diferença entre saldo guardado e soma dos movimentos; pagamento "sumido"; venda da Frente de caixa em dobro; erro "Não foi possível registrar o pagamento agora" |
 | Acessos | Reclamação da equipe | Alguém sem uma tela que tinha, ou com uma que não deveria ter |
+| Rede e avisos | Equipe (garçom e motoboy) | Faixa "Sem conexão" frequente; avisos que não chegam com a tela acesa; "Sem resposta do servidor" repetido (até a 3C, conferir a tela antes de repetir) |
 | Primeiro fechamento real | Ao vivo, com o dono | Diferença no fechamento sem explicação |
 
 Rotina dos 7 primeiros dias: ao abrir, o log da noite; ao fechar, "Conferir saldos" e o Histórico de fechamentos; uma conversa rápida com a equipe sobre o que travou.
 
 ### 5.2 Suporte
 
-- **Ajuda e suporte** no menu do usuário mostra o contato configurado e a versão (`rotas.js:123-131`). O padrão é o WhatsApp do Miguel (`src/padrao/config.json`, chave `suporte`), editável em Configurações. **A confirmar:** quem atende e em que horário.
+- **Ajuda e suporte** no menu do usuário mostra o contato configurado e a versão (`rotas.js:122-131`). O padrão é o WhatsApp do Miguel (`src/padrao/config.json`, chave `suporte`), editável em Configurações. **A confirmar:** quem atende e em que horário.
 - Caminho de um problema: equipe → suporte (Miguel) → dono (decisões de dinheiro, acesso, voltar ou não) → Claude (análise com o log e os dados que o dono compartilhar).
+- Sem internet: contingência de papel (D19) e registro depois pela Frente de caixa.
 
 ### 5.3 Fechamento do trabalho
 
-- [ ] Registro da publicação no `RELATORIO-MUDANCAS.md` (data, commit, números antes/depois, ocorrências).
-- [ ] Apagar os `.dump` e os bancos `fomito_ensaio` e `fomito_ensaio_volta` (dados pessoais), com autorização do Lucas.
+- [ ] Registro da publicação e do caixa zerado no `RELATORIO-MUDANCAS.md` (data, commit, números antes/depois, ocorrências).
+- [ ] Apagar o `fomito_ensaio` e o `fomito_ensaio_volta` (dados pessoais da cópia) **depois da publicação**, com autorização do Lucas (D21).
+- [ ] Apagar os `.dump` do ensaio, com autorização do Lucas.
+- [ ] **Depois de 30 dias:** apagar os backups do período de teste (H-60 e Z4: `.dump` e ponto ou branch do Neon), com autorização do Lucas.
 - [ ] Ligar o serviço da mesa só depois de todos os aparelhos atualizados (D14).
+- [ ] Revisar os guias de operação com a versão publicada.
 - [ ] Decidir quando religar o push e como o trabalho segue (`qualidade` passa a partir da `main` nova).
+- [ ] Backlog combinado: Web Push (3D), estoque e código de barras (segunda versão), política de privacidade (D12), Fases B2, D, E e F.
 
 ---
 
 ## 6. Checklist final
 
 ### Decisões e combinados
-- [ ] D3 · destino dos dados que já estão no Neon decidido
-- [ ] D4 · data e horário marcados, fora do pico, com o caixa do dia fechado
-- [ ] D5 · quem faz o merge e por qual caminho confirmado
-- [ ] D7 · plano do Neon e forma de restauração confirmados
+- [x] D3 · destino dos dados que já estão no Neon decidido (caixa zerado, opção B, numeração recomeça, backup por 30 dias)
+- [ ] D4 · data e horário marcados, fora do pico, com o caixa do dia fechado e tempo para o caixa zerado
+- [x] D5 · quem faz o merge decidido (o dono, com o Claude)
+- [ ] D5 · acesso de escrita concedido à conta do dono pelo Henrique/Miguel
+- [ ] D7 · plano do Neon, forma de restauração, versão do PostgreSQL e conexão direta confirmados
 - [ ] D8 · repositório privado (ou decisão registrada)
 - [ ] D9 · senha mínima e trava de tentativas: corrigido ou risco aceito pelo dono
-- [ ] D10 · Lote 3 (telas e rede): feito ou risco aceito pelo dono
+- [x] D10 · Lote 3 (telas e rede): decidido que entra antes da publicação
 - [ ] D11 · contador respondeu sobre a NFC-e
-- [ ] D12 · política de privacidade redigida e publicada; mensagem a clientes sumidos decidida
+- [x] D12 · política de privacidade: decidido que fica para depois da publicação
+- [ ] D12 · mensagem a clientes sumidos: conferida no Neon e decidida
 - [ ] D13 · Miguel confirmou o congelamento e recebeu a lista do que mudou para ele
-- [ ] D15 · cardápio em 6 categorias aplicado antes da cópia final
+- [x] D15 · cardápio em 6 categorias decidido, com a ordenação dos itens pronta e o passo a passo escrito
 - [ ] D16 · pendências "para o dono decidir" do relatório fechadas
+- [x] D17 · estoque desligado até a segunda versão
+- [ ] D17 · Miguel decidiu sobre `ESTOQUE=1` no Teste
+- [x] D18, D19, D20, D21 · celulares e avisos, contingência sem internet, perfis prontos e `fomito_ensaio` decididos
 
 ### Código
-- [ ] Etapa 3 completa (lotes 6 a 8), revisada e juntada na `qualidade`
-- [ ] Etapa 4 completa, com revisão de segurança
-- [ ] Etapa 5 completa, com teste "publicação neutra" e revisão
+- [x] Etapa 3 completa (lotes 1 a 11), revisada e juntada na `qualidade`
+- [x] Lote 3 · 3A e 3B, revisados e juntados na `qualidade` (400/400)
+- [x] Cardápio: ordenar itens dentro da categoria, revisado e na `qualidade`
+- [x] Estoque desligado (só com `ESTOQUE=1`), ativar e desativar caixa, menu do usuário e menu lateral na `qualidade`
+- [x] Roteiro do caixa zerado corrigido e ensaio local aprovado (`ensaio/ENSAIO-CAIXA-ZERADO-LOCAL.md`)
+- [ ] Lote 3 · 3C (chave de envio), depois da parte 2 da Etapa 4, revisada
+- [ ] Etapa 4 completa (lotes 2 a 7, com os perfis prontos Gerente e Caixa), com revisão de segurança, juntada na `qualidade`
+- [ ] Etapa 5 completa (lotes 2, 3, 4 e 6 a 10), com teste "publicação neutra" e revisão, juntada na `qualidade`
 - [ ] Junção com a `main` mais recente feita e testada
-- [ ] Seção 2.3 deste plano revisada com o código final
+- [ ] Seção 2.3 deste plano revisada com o código final (CHECK de `origem`, marcos, índice da 3C, ordem do `schema.sql`)
 - [ ] Suíte completa verde no commit candidato; `node --check` e `git diff --check` limpos
 - [ ] Revisão independente da versão final
-- [ ] Todas as conferências do dono no navegador com OK
+- [ ] Todas as conferências do dono no navegador e nos celulares com OK
+- [ ] Guias de operação revisados com a versão final
 
 ### Infraestrutura e segurança
 - [ ] Render em plano pago, uma instância, health check em `/saude`
@@ -442,34 +552,53 @@ Rotina dos 7 primeiros dias: ao abrir, o log da noite; ao fechar, "Conferir sald
 - [ ] `JWT_SECRET` trocado no Render
 - [ ] Senha do admin trocada pelo sistema
 - [ ] Backup do Neon e restauração testados
+- [ ] `psql` e `pg_dump` na versão do Neon (ou mais nova) e pasta fora do repositório para os backups e o `caixa-zerado.sql`
 
 ### Ensaio
-- [ ] Cópia fresca (≤ 48 h) restaurada em `fomito_ensaio`, com o WhatsApp neutralizado
-- [ ] Verificações 1 a 13 conforme o esperado, com números anotados
+- [x] `fomito_ensaio` criado e caixa zerado ensaiado com o código da `qualidade` (06/12, sem as Etapas 4 e 5)
+- [ ] `fomito_ensaio` recriado com cópia fresca do Neon (≤ 48 h), com o WhatsApp neutralizado
+- [ ] Verificações 1 a 14 conforme o esperado, com números anotados
 - [ ] Cenários V1, V2, V3 e V4 feitos e registrados
-- [ ] Tempo de subida e de restauração anotados
+- [ ] Cardápio em 6 categorias aplicado pelo passo a passo na cópia, com a conferência
+- [ ] Caixa zerado repetido com a versão final (fechamento pelo sistema, a seco, valendo, primeiro dia simulado, volta)
+- [ ] Tempo de subida, do bloco e de restauração anotados
 
 ### Dia da publicação
 - [ ] Loja fechada, caixas e dia fechados, sem pedido nem comanda em aberto
 - [ ] Fotografia "antes" no Neon
-- [ ] Backup duplo (ponto do Neon + `pg_dump`) confirmado
+- [ ] Backup duplo da publicação (ponto do Neon + `pg_dump`) confirmado
 - [ ] `main` igual à do congelamento; commit candidato = o do ensaio
 - [ ] GO do dono
-- [ ] Merge feito; commit anotado
-- [ ] Deploy "Live" e log sem erro
+- [ ] Merge feito pelo dono, com o Claude; commit anotado
+- [ ] Deploy "Live" e log sem erro (inclusive permissões e formas)
 - [ ] Ajuda e suporte mostra o commit novo
 - [ ] Fotografia "depois" igual à "antes"
 - [ ] WhatsApp conectado
-- [ ] Bebidas marcadas "não vai para a cozinha"; serviço da mesa desligado
-- [ ] Teste com a equipe: canais, pagamentos, permissões, impressora, WhatsApp, fechamento
+- [ ] Cardápio em 6 categorias aplicado pelo painel, com a ordem dos itens e a conferência
+- [ ] Bebidas com "Vai para a cozinha" desmarcado; serviço da mesa desligado
+- [ ] Equipe avisada e todas as telas recarregadas; celulares com avisos ativados
+- [ ] Teste com a equipe: canais, Frente de caixa, pagamentos, permissões, impressora, WhatsApp, celulares e rede, fechamento
 - [ ] Caixas fechados sem diferença
 - [ ] Decisão do dono: aceita ou voltar
+
+### Caixa zerado (mesma noite)
+- [ ] Z0 · GO do dono para iniciar
+- [ ] Z1 e Z2 · telas fechadas; pelo sistema: pedidos concluídos ou cancelados, comandas fechadas, todas as sessões e o dia fechados ("Nada aberto" = 0 nas quatro)
+- [ ] Z3 · fotografia antes no Neon e `caixa-zerado.sql` preenchido fora do repositório
+- [ ] Z4 · backup duplo (ponto do Neon + `pg_dump` conferido)
+- [ ] Z5 · rodada a seco sem erro; sequências no último número depois do `ROLLBACK`
+- [ ] Z6 · GO final explícito do dono e bloco com `COMMIT` rodado pelo Claude
+- [ ] Z7 · Restart do serviço e log sem erro
+- [ ] Z8 · fotografia depois e telas conforme o esperado; WhatsApp conectado
+- [ ] Z9 · primeiro dia real: troco contado, dia com `contabilidade = 'nova'`, pedido #1001
+- [ ] Z10 · registro no relatório; data marcada para apagar os backups (30 dias)
 
 ### Depois
 - [ ] Monitoramento das primeiras horas e do primeiro fechamento real
 - [ ] Rotina dos 7 primeiros dias
 - [ ] Registro no `RELATORIO-MUDANCAS.md`
-- [ ] Cópias com dados pessoais apagadas (com autorização)
+- [ ] `fomito_ensaio`, `fomito_ensaio_volta` e `.dump` do ensaio apagados (com autorização)
+- [ ] Backups do período de teste apagados depois de 30 dias (com autorização)
 - [ ] Fim do congelamento combinado com o Miguel
 
 ---
@@ -478,12 +607,20 @@ Rotina dos 7 primeiros dias: ao abrir, o log da noite; ao fechar, "Conferir sald
 
 1. Comportamento do Render quando a nova versão não passa no health check (mantém a anterior?) e se o rollback desliga o autoDeploy.
 2. Plano atual do Render e se o serviço é gerido pelo Blueprint (`render.yaml`) ou pelo painel.
-3. Plano do Neon: janela de restauração, branch de segurança, limite de computação; versão do PostgreSQL do Neon.
-4. Se os marcos `migracao_fase2` e `caixas_restaurante` já existem no Neon (consulta no ensaio).
-5. Serviço "Teste" do Render (`prontito.onrender.com`): branch e banco.
-6. Quem tem permissão de escrita no repositório e faz o merge.
-7. Desenho final das Etapas 3, 4 e 5 no banco (seção 2.3), principalmente a troca do CHECK de `caixa_movimentos` e onde roda a carga das formas.
+3. Plano do Neon: janela de restauração, branch de segurança, limite de computação; versão do PostgreSQL do Neon (o `ROLLBACK` desfazendo o `ALTER SEQUENCE … RESTART` foi provado no 18.7 local; conferir no Z5); URL direta × pooler para o bloco do caixa zerado (recomendado: direta).
+4. Se os marcos `migracao_fase2` e `caixas_restaurante` já existem no Neon (consulta no ensaio; o bloco do caixa zerado para sem eles).
+5. Serviço "Teste" do Render (`prontito.onrender.com`): branch, banco e se o Miguel quer `ESTOQUE=1` lá.
+6. Acesso de escrita da conta do dono em `HenriqueSant2704/Fomito`, concedido pelo Henrique/Miguel, e o caminho do PR.
+7. Desenho final no banco: CHECK de `caixa_movimentos.origem` com `taxa` (Etapa 5, lote 3, não iniciado); nome do marco dos perfis prontos (`permissoes_v2_perfis_prontos`, ainda não commitado); índice e chaves da 3C; ordem final do fim do `schema.sql` depois da junção das Etapas 4 e 5.
 8. Como a versão anterior mostra vendas da Frente de caixa, formas novas e lançamentos de taxa (cenário V2).
-9. Horário de funcionamento da loja e janela fora do pico.
+9. Horário de funcionamento da loja e janela fora do pico (deploy + teste + caixa zerado: cerca de 4 h).
 10. Quem atende o suporte no primeiro dia.
 11. Forma de simular a virada da meia-noite no ensaio sem mexer no relógio da máquina.
+12. **Fotografia no Neon:** o `fotografia.cjs` só aceita Postgres local; no dia, usar as consultas da 3.3 do roteiro pelo `psql "$NEON_URL"` ou uma variante autorizada do script (URL só numa variável da sessão, transação `READ ONLY`). O `caixa-zerado.sql` do Neon é montado e conferido à parte, fora do repositório.
+13. Comportamento do editor SQL web do Neon com `BEGIN … COMMIT` em várias instruções (por isso o bloco roda pelo `psql`).
+14. Como marcar a loja fechada no cardápio do cliente durante o Z1.
+15. Sugestões do ensaio local não aplicadas ao roteiro (marcadores de texto sem preencher, `destino_outros` apontando para o histórico, texto do Z5): decisão do Lucas antes do ensaio final.
+16. Se os 35 `estoque_itens` existem no Neon ou só na cópia local (o bloco os mantém; com movimento de estoque ou compra, ele para).
+17. Lançamentos manuais com o código `vale` no Neon, que passa a se chamar "Vale-refeição" (risco da Etapa 5).
+18. `wa_auth` com linhas no Neon antes e depois do caixa zerado (no ensaio local estava vazia).
+19. Mensagem automática a clientes sumidos: ligada ou desligada no Neon (D12).

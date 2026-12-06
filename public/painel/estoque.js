@@ -145,7 +145,7 @@ function abaItens() {
       <div class="card kpi" ${estoqueAuto() ? "" : "hidden"}><span class="kpi__rotulo">Fichas técnicas ${icone("cardapio", "ic--sm")}</span><span class="kpi__valor">${completas} <small class="kpi__de">de ${produtos.length}</small></span><span class="variacao">${completas === produtos.length ? "todos os produtos com baixa automática" : `${produtos.length - completas} produto(s) sem ficha completa`}</span></div>
     </div>
     ${cartaoModoEstoque()}
-    ${ehAdmin && estoqueAuto() && completas < produtos.length ? `
+    ${pode("tela.cardapio") && estoqueAuto() && completas < produtos.length ? `
       <div class="aviso aviso--estoque">${icone("info", "ic--sm")}<span><b>${produtos.length - completas} produto(s) do cardápio ainda sem baixa completa</b>: vincule os ingredientes a itens do estoque e informe as quantidades.</span><button class="btn btn--contorno btn--sm" data-ver-fichas>Ver no cardápio</button></div>` : ""}
 
     <div class="card painel-card">
@@ -250,7 +250,7 @@ function verCompra(id) {
     </table></div>
     ${c.obs ? `<p class="pequeno suave">${estEsc(c.obs)}</p>` : ""}
     ${c.cancelada ? `<div class="aviso">${icone("info", "ic--sm")}<span>Cancelada por ${estEsc(c.cancelada.por)} em ${horaMov(c.cancelada.em)}: ${estEsc(c.cancelada.motivo)}. Os itens foram retirados novamente do estoque.</span></div>`
-      : ehAdmin ? `<button class="btn btn--perigo btn--sm" data-cancelar-compra="${c.id}" style="align-self:flex-start">${icone("fechar", "ic--sm")} Cancelar esta compra</button>` : ""}`, { largura: 640 });
+      : pode("estoque.gerenciar") ? `<button class="btn btn--perigo btn--sm" data-cancelar-compra="${c.id}" style="align-self:flex-start">${icone("fechar", "ic--sm")} Cancelar esta compra</button>` : ""}`, { largura: 640 });
   camada.addEventListener("click", async (e) => {
     if (!e.target.closest("[data-cancelar-compra]")) return;
     const r = await Fomito.dialogo({ titulo: "Cancelar a compra?", texto: "Use quando a compra tiver sido lançada incorretamente. As quantidades que ela adicionou serão retiradas do estoque, e a compra ficará riscada na lista.", campos: [{ id: "motivo", rotulo: "Motivo", obrigatorio: true, placeholder: "Ex.: lançada em duplicidade" }], confirmar: "Cancelar compra", perigo: true });
@@ -316,7 +316,7 @@ async function janelaFornecedor(id) {
     ],
     confirmar: f ? "Salvar fornecedor" : "Cadastrar fornecedor",
   }, (camada) => {
-    if (f && ehAdmin) {
+    if (f && pode("estoque.gerenciar")) {
       const b = document.createElement("button");
       b.type = "button"; b.className = "btn btn--sm"; b.style.cssText = "color:var(--vermelho-escuro);margin-right:auto";
       b.innerHTML = `${icone("lixo", "ic--sm")} Excluir`;
@@ -480,7 +480,7 @@ async function janelaItemEstoque(id = null, { nome = "", tipo = "ingrediente", u
       p.innerHTML = `Usado em: ${[...usos.produtos.map((x) => estEsc(x.nome)), ...usos.adicionais.map((a) => `adicional ${estEsc(a)}`)].join(", ")}.`;
       camada.querySelector(".form-erro").before(p);
     }
-    if (it && ehAdmin) {
+    if (it && pode("estoque.gerenciar")) {
       const b = document.createElement("button");
       b.type = "button"; b.className = "btn btn--sm"; b.style.cssText = "color:var(--vermelho-escuro);margin-right:auto";
       b.innerHTML = `${icone("lixo", "ic--sm")} Excluir`;
@@ -806,7 +806,7 @@ function cartaoModoEstoque() {
           ? "Quando o pedido vai para o preparo, os ingredientes da ficha técnica têm baixa automática."
           : "A cozinha registra a retirada do dia e, se necessário, a sobra. Os pedidos não alteram o estoque."}</span>
       </div>
-      ${ehAdmin ? `<nav class="filtros" aria-label="Modo de saída do estoque">
+      ${pode("estoque.gerenciar") ? `<nav class="filtros" aria-label="Modo de saída do estoque">
         <button class="filtro ${auto ? "" : "ativo"}" data-modo-estoque="manual">Manual</button>
         <button class="filtro ${auto ? "ativo" : ""}" data-modo-estoque="auto">Automático</button>
       </nav>` : ""}

@@ -5,6 +5,7 @@
 // e não entra no saldo nem nos totais.
 const db = require('../db');
 const { falhar, texto } = require('../util');
+const { pode } = require('../permissoes');
 const { centavos, reais, dia, diaValido, periodo } = require('./dinheiro');
 const { auditar, historico } = require('./auditoria');
 const travas = require('./travas');
@@ -67,10 +68,14 @@ async function saldoDinheiro(c, caixa) {
 
 /* ---------- Quem pode o quê ----------
    Administrador: tudo. Atendente (o "operador" do Lucas): só nos caixas marcados para ele, e só
-   mexe no que é do dia (ou da sessão aberta, nos caixas que abrem e fecham). */
+   mexe no que é do dia (ou da sessão aberta, nos caixas que abrem e fecham).
+   Etapa 4: "Usar todos os caixas" (caixa.todos) libera os caixas não marcados; "Revisar fechamento, travar mês,
+   alterar dias anteriores" (financeiro.gerenciar) libera mexer no que não é do dia. O administrador tem as duas. */
 const ehAdmin = (u) => u?.perfil === 'admin';
+const todosOsCaixas = (u) => pode(u, 'caixa.todos');
+const gerencia = (u) => pode(u, 'financeiro.gerenciar');
 function podeVer(u, conta) {
-  if (ehAdmin(u)) return;
+  if (todosOsCaixas(u)) return;
   if (!(u?.perfil === 'atendente' && conta.atendente)) falhar(403, `Seu acesso não permite movimentar o caixa ${conta.nome}.`);
 }
 
@@ -187,7 +192,7 @@ async function lancarManual(corpo, usuario) {
         const { rows: [s] } = await c.query("SELECT dados->>'dia' AS dia FROM caixa_sessoes WHERE caixa = $1 AND aberta", [conta.id]);
         if (!s) falhar(409, `${conta.nome} está fechado. Abra o caixa para lançar nele.`);
         data = s.dia || hoje;
-      } else if (!ehAdmin(usuario) && data !== hoje) falhar(403, 'Só o administrador lança com data de outro dia.');
+      } else if (!gerencia(usuario) && data !== hoje) falhar(403, 'Só o administrador lança com data de outro dia.');
       const categoria = await categoriaManual(c, corpo.categoria, direcao);
       if (direcao === 'saida' && conta.exige_comprovante && !comprovantes.length) falhar(400, `${conta.nome} pede a foto do comprovante nas saídas. Anexe a nota ou o recibo.`);
       const m = await gravar(c, conta, { direcao, origem: 'manual', valor, data, categoria, forma, descricao: texto(corpo.descricao, 200), chave }, por);
@@ -215,7 +220,7 @@ async function travarMovimento(c, id) {
 /** O atendente só mexe no que é dele: caixa marcado para ele e lançamento do dia (ou da sessão aberta). */
 async function podeMexer(c, usuario, conta, m) {
   podeVer(usuario, conta);
-  if (ehAdmin(usuario)) return;
+  if (gerencia(usuario)) return;
   if (conta.controla_sessao) {
     const aberta = await sessaoAberta(c, conta.id);
     if (!aberta || m.sessao !== aberta) falhar(403, 'Este caixa já foi fechado: só o administrador pode alterar este lançamento.');
@@ -287,9 +292,9 @@ async function cancelar(id, corpo, usuario) {
 
 /* ---------- Extrato (tela Movimentações) ---------- */
 
-/** Caixas que a pessoa pode ver (todos para o administrador; os marcados para o atendente) */
+/** Caixas que a pessoa pode ver (todos com "Usar todos os caixas"; senão os marcados para o atendente) */
 async function caixasVisiveis(usuario) {
-  const { rows } = await db.query(`SELECT id FROM caixa_contas ${ehAdmin(usuario) ? '' : 'WHERE atendente'} ORDER BY id`);
+  const { rows } = await db.query(`SELECT id FROM caixa_contas ${todosOsCaixas(usuario) ? '' : 'WHERE atendente'} ORDER BY id`);
   return rows.map((x) => x.id);
 }
 
@@ -313,7 +318,19 @@ const MARCAS = {
  *   ignorarRepasses=1 só esconde os repasses da lista e dos totais: o saldo do caixa não muda.
  *   cancelados=1 mostra os cancelados (riscados).
  */
+/* Sem "Ver saldos" (decisão do dono de 07/12, PLANO seção 23): só os lançamentos do dia da loja, sem os totais
+   (entradas, saídas e consolidado, que com o filtro certo dão o saldo) e sem saldo inicial, final ou acumulado.
+   usuario nulo (servidor, testes): como sempre. */
+const veSaldos = (usuario) => !usuario || pode(usuario, 'caixa.saldos');
+/** "O dia" de quem não vê saldos: do dia da loja (que vira de madrugada) até hoje no calendário */
+const doDia = () => {
+  const hoje = dia();
+  const daLoja = require('../turno').diaDaLoja();
+  return { periodo: 'personalizado', de: daLoja < hoje ? daLoja : hoje, ate: hoje };
+};
+
 async function listar(q, usuario, { limite = 1000 } = {}) {
+  if (!veSaldos(usuario)) q = { ...q, ...doDia() };
   const visiveis = await caixasVisiveis(usuario);
   const pedidos = lista(q.caixas).map(Number).filter(Number.isInteger);
   if (pedidos.some((id) => !visiveis.includes(id))) falhar(403, 'Seu acesso não permite ver um dos caixas escolhidos.');
@@ -390,6 +407,10 @@ async function listar(q, usuario, { limite = 1000 } = {}) {
      WHERE s.caixa = ANY($1::int[]) AND (s.id = $4 OR s.id IN (SELECT DISTINCT sessao FROM caixa_movimentos WHERE caixa = ANY($1::int[]) AND data BETWEEN $2 AND $3 AND sessao IS NOT NULL))
      ORDER BY s.aberta_em DESC LIMIT 200`, [caixas, p.de, p.ate, filtros.sessao || 0]);
   const sessoes = ses.map((s) => ({ id: s.id, caixa: s.caixa, aberta: s.aberta, abertaEm: new Date(s.aberta_em).getTime(), fechadaEm: s.fechada_em ? new Date(s.fechada_em).getTime() : null, abertaPor: s.aberta_por, dia: s.dia }));
+  if (!veSaldos(usuario)) {
+    for (const m of itens) delete m.saldoDepois;
+    return { periodo: p, caixas, todos, itens, mais: rows.length > limite, totais: null, saldoInicial: null, saldoFinal: null, acumulado: false, filtros, ignorarRepasses, comCancelados, sessoes, soDoDia: true };
+  }
   return { periodo: p, caixas, todos, itens, mais: rows.length > limite, totais, saldoInicial, saldoFinal, acumulado: comSaldo && umCaixa && !ignorarRepasses, filtros, ignorarRepasses, comCancelados, sessoes };
 }
 
@@ -405,6 +426,7 @@ async function detalhe(id, usuario) {
   if (!linha) falhar(404, 'Movimento não encontrado.');
   const { rows: [conta] } = await db.query('SELECT * FROM caixa_contas WHERE id = $1', [linha.caixa]);
   podeVer(usuario, conta);
+  if (!veSaldos(usuario) && String(linha.data).slice(0, 10) < doDia().de) falhar(403, 'Seu acesso mostra só os lançamentos de hoje.');
   const m = doMov(linha);
   const { rows: subst } = await db.query('SELECT id FROM caixa_movimentos WHERE substitui = $1', [m.id]);
   const hist = await historico(db, 'movimento', m.id);
@@ -428,4 +450,4 @@ async function usuarios() {
   return rows.map((x) => x.usuario);
 }
 
-module.exports = { GRUPOS, grupoForma, grupoDe, SQL_GRUPO, SQL_TIPO, SQL_DINHEIRO, saldosPorForma, saldoDinheiro, FORMAS, ORIGENS, ehAdmin, podeVer, podeMexer, travarCaixa, sessaoAberta, gravar, estornar, lancarManual, editar, cancelar, listar, detalhe, conferir, usuarios, doMov, efeito };
+module.exports = { GRUPOS, grupoForma, grupoDe, SQL_GRUPO, SQL_TIPO, SQL_DINHEIRO, saldosPorForma, saldoDinheiro, FORMAS, ORIGENS, ehAdmin, todosOsCaixas, gerencia, podeVer, podeMexer, travarCaixa, sessaoAberta, gravar, estornar, lancarManual, editar, cancelar, listar, detalhe, conferir, usuarios, doMov, efeito };

@@ -5,10 +5,10 @@ Para quem atende o telefone e o WhatsApp, cuida do quadro de pedidos, recebe no 
 | | |
 |---|---|
 | Sistema | Fomito, versão da publicação para o Grupo 3 Irmãos |
-| Atualizado em | 06/12/2026 |
+| Atualizado em | 07/12/2026 |
 | Aparelho | computador do balcão (com a impressora) |
 
-> **(em construção)** marca o que ainda vai mudar antes da publicação (permissões por perfil, formas de pagamento e taxas). Este guia será atualizado quando essas partes ficarem prontas.
+> Este guia já traz as permissões por perfil (Etapa 4) e as formas de pagamento, taxas e serviço da mesa (Etapa 5). As duas etapas ainda estão em revisão e serão juntadas: **(conferir após a junção)** marca o que ainda pode mudar.
 
 ---
 
@@ -18,7 +18,20 @@ Para quem atende o telefone e o WhatsApp, cuida do quadro de pedidos, recebe no 
 1. Abra o endereço do sistema no navegador.
 2. No rodapé do cardápio, toque em **Portal** (ícone de cadeado).
 3. Informe o **Usuário** e a **Senha** que o administrador entregou.
-4. Toque em **Entrar**. O painel abre na página **Pedidos**.
+4. Toque em **Entrar**. O painel abre na primeira página liberada para o seu perfil (para o Atendente e o Caixa, **Pedidos**; para o Gerente, a **Visão geral**).
+
+### O que você vê depende do seu perfil
+O administrador escolhe o seu **perfil** e pode liberar ou bloquear alguma coisa só para você. O nome do perfil aparece no topo do menu das suas iniciais. Os perfis prontos são:
+
+| Perfil | O que vê e faz |
+|---|---|
+| **Atendente** | Pedidos, Comandas, Frente de caixa, Caixas, Movimentações, Histórico de fechamentos, Clientes, Convênios, Avaliações e Equipe (só ver). Cancela pedidos, corrige pagamentos, abre e fecha caixa vendo os saldos, registra entradas, saídas e repasses e exporta. Não dá desconto. |
+| **Caixa** | Pedidos, Comandas, Frente de caixa, Caixas e Movimentações. Abre e fecha caixa **às cegas** (sem ver o saldo esperado), registra entradas, saídas e repasses e cancela pedidos. Não dá desconto, não corrige pagamento e não exporta. |
+| **Gerente** | Quase tudo, menos Equipe e Configurações. Vê os saldos e dá desconto até 10%. |
+
+- Os botões que o seu perfil não permite não aparecem (ex.: **Cancelar**, **Desfazer venda**, **Exportar**, **Nova movimentação**).
+- Se o administrador mudar o seu acesso com o sistema aberto, aparece "Seu acesso foi alterado pelo administrador." e o menu muda na hora, sem sair. Se a página aberta deixou de ser liberada, o painel vai para a primeira liberada.
+- O administrador pode ajustar os perfis: o que vale é o que aparece no seu menu.
 
 ### Trocar a própria senha
 1. Toque nas suas iniciais, no canto de cima, à direita.
@@ -80,6 +93,14 @@ Sem caixa aberto, a equipe não consegue aceitar, preparar, servir nem mandar pe
 
 Na lista de Caixas, o caixa passa a mostrar "Aberto" e "desde 07:30".
 
+**Abrir às cegas** (perfil sem "Ver saldos dos caixas", como o Caixa):
+- A janela não mostra o **Saldo esperado** nem a diferença. A origem do troco aparece sem o saldo.
+- Conte e toque em **Abrir caixas**. Se bateu, o caixa abre.
+- Se não bateu, aparece "A contagem de … não bateu. Conte de novo (tentativa 1 de 3) ou confirme com o motivo da diferença." e o campo **Motivo** aparece. Conte de novo, ou escreva o motivo para abrir assim.
+- Depois da 3ª contagem errada, o caixa só abre com o motivo.
+
+Sem "Ver saldos dos caixas", a página **Caixas** também aparece sem a coluna Saldo e sem o total. O caixa aberto mostra "N lançamentos desde a abertura", e as vendas do dia aparecem só com as quantidades.
+
 ### 2.2 Quadro de Pedidos (cozinha e expedição)
 
 Menu › **Pedidos**. O quadro tem 5 colunas:
@@ -108,8 +129,8 @@ Menu › **Pedidos**. O quadro tem 5 colunas:
    1. Digite o **Telefone do cliente** com DDD e toque em **Buscar**.
    2. Cliente com cadastro: escolha o endereço (ou **Novo endereço**, que fica salvo no cadastro).
    3. Cliente sem cadastro: preencha nome, rua, número e bairro (CPF é opcional). O cadastro é criado.
-   4. Em **Pagamento na entrega**, escolha a forma e, no dinheiro, o **troco para** quanto.
-4. **Retirada:** informe o nome de quem vai buscar. O celular é opcional (com o WhatsApp da loja conectado, o cliente recebe os avisos).
+   4. Em **Pagamento na entrega**, escolha a forma e, no dinheiro, o **troco para** quanto. Aparecem só as formas que a loja ligou para a entrega.
+4. **Retirada:** informe o nome de quem vai buscar. O celular é opcional (com o WhatsApp da loja conectado, o cliente recebe os avisos). Aparecem as formas ligadas para o balcão.
 5. **Mesa:** escolha a mesa. Mesa sem comanda pede o nome do cliente (celular opcional). Os itens entram na comanda da mesa; os que não vão para a cozinha já entram prontos para o garçom.
 6. Escolha os itens: toque em **Adicionar** (cada toque inclui um item). Use a busca ou as categorias.
 7. Para tirar ingrediente, incluir adicional ou escrever uma observação, toque em **Personalizar** no item, em "Itens do pedido".
@@ -119,9 +140,11 @@ Menu › **Pedidos**. O quadro tem 5 colunas:
    - **Já foi pago**: o cliente já pagou (ex.: Pix por telefone). Abre a janela de pagamento: escolha a forma, o caixa em que entrou e, no dinheiro, o valor recebido. Toque em **Lançar pedido pago**. O cupom sai com "JA PAGO - NAO COBRAR" e o motoboy vê "Não cobrar".
 10. O pedido aparece em **Novos**.
 
-Pagamento antes do fim, num pedido já lançado: toque no ícone de moeda (**Pagamento**) do cartão e registre. Depois disso, ninguém cobra de novo na entrega ou na retirada.
+**Taxa de entrega mudou com a janela aberta:** o total muda e aparece, em vermelho, "A taxa de entrega mudou de R$ X para R$ Y. Confira o total." Avise o cliente. Se o pedido for enviado com a taxa velha, aparece **Taxa de entrega atualizada**, com o total novo: confirme de novo. No "Já foi pago", a janela de pagamento abre outra vez com o valor atualizado.
 
-Pedido de outro aplicativo já pago lá ("Pago no app"): **(em construção)**.
+**Pedido de outro aplicativo, já pago lá ("Pago no app"):** lance o pedido normalmente e toque em **Já foi pago**. Escolha a forma **Pago no app** (ela aparece só aqui, quando a loja a liga). O motoboy vê "Não cobrar".
+
+Pagamento antes do fim, num pedido já lançado: toque no ícone de moeda (**Pagamento**) do cartão e registre. Depois disso, ninguém cobra de novo na entrega ou na retirada. Com a permissão de desconto, a mesma janela tem **Aplicar desconto** e **Aplicar acréscimo** (motivo obrigatório), com o seu limite: "Seu limite: até 10% (R$ 4,50)".
 
 ### 2.4 Frente de caixa
 
@@ -138,11 +161,15 @@ A Frente de caixa **não manda nada para a cozinha**. Lanche, porção e tudo qu
 6. Ao concluir aparece "Venda #N registrada · troco R$ X". A venda entra em Pedidos › Concluídos com a etiqueta **Frente de caixa**.
 7. Se o cliente informou um celular sem cadastro, o sistema pergunta **Cadastrar este cliente?**. Toque em **Cadastrar** ou **Agora não**.
 
-Desconto ou acréscimo na venda: hoje, só o administrador. Desconto para outros perfis, com limite em %: **(em construção)**.
+**Desconto ou acréscimo na venda ou na conta:** só com a permissão de desconto no seu perfil (ex.: Gerente).
+- Use o bloco **Desconto ou acréscimo** e informe o motivo.
+- O seu limite aparece embaixo do total ("Seu limite: até 10% (R$ 4,50)"). O acréscimo vai até R$ 200,00.
+- Acima do limite, aparece "O desconto passa do seu limite de 10% (até R$ 4,50 neste pedido). Chame quem tem permissão." e não dá para receber.
+- Sem a permissão, o bloco não aparece. Chame quem tem permissão.
 
 #### Janela de receber (várias formas, troco e comprovante)
-1. Escolha a forma: Dinheiro, Pix, Crédito, Débito (e Convênio, quando houver cliente conveniado).
-2. Confira **Entra no caixa**: o seu caixa já vem marcado. Se o cliente passou na maquininha de outra pessoa, escolha o caixa dela.
+1. Escolha a forma. Aparecem só as formas que a loja ligou para o balcão (ex.: Dinheiro, Pix, Crédito, Débito, "Crédito Stone", Vale-refeição) e o Convênio, quando há cliente conveniado. Numa conta de mesa, aparecem as formas ligadas para a mesa.
+2. Confira **Entra no caixa**: vem marcado o caixa padrão da forma ou o seu caixa. Se a forma entra em mais de um caixa (ex.: duas maquininhas, duas contas Pix) ou o cliente passou na maquininha de outra pessoa, escolha o caixa certo.
 3. **Dinheiro:** informe o **Valor recebido** (ou toque em **Valor exato** ou numa nota). O **Troco** aparece ao lado.
 4. **Pix ou cartão:** o valor já vem com o total. Para pagar parte numa forma e parte em outra, troque o valor para a parte desta forma.
 5. Se ainda faltar, o botão diz **Adicionar R$ … e continuar**. A janela mostra **Falta receber**. Escolha a próxima forma e repita.
@@ -151,8 +178,6 @@ Desconto ou acréscimo na venda: hoje, só o administrador. Desconto para outros
 8. Toque em **Concluir venda** (ou **Receber e fechar a conta**, **Receber e entregar**, **Registrar pagamento**, conforme o caso).
 
 Nada é registrado até o último toque. Se o sistema recusar, a janela continua aberta com as partes.
-
-Escolher entre várias maquininhas e contas Pix por forma de pagamento: **(em construção)**.
 
 #### Contas para receber (mesas e retiradas)
 A aba mostra o número de contas abertas. Entram:
@@ -172,14 +197,18 @@ Entrega não aparece aqui: quem recebe é o motoboy.
    - Retirada ainda em preparo: **Registrar pagamento** (uma forma só). O pedido fica pago e continua no quadro até ficar pronto.
 5. Saiu da conta sem receber? Toque em **Fechar** no detalhe. A reserva é liberada.
 
-**Comprovante da conta da mesa:** **Imprimir comprovante** vem marcado também na mesa. Sai com a mesa e o número da comanda, a data, o cliente, os itens de todos os pedidos da mesa (itens iguais somados), o desconto ou acréscimo (se houver), o total pago, as formas e, no dinheiro, o recebido e o troco. Na retirada, sai o cupom do pedido.
+**Serviço da mesa na conta** (quando a loja cobra o serviço):
+- O total da mesa já vem com o serviço (ex.: 10%), em Contas para receber e na comanda.
+- O cliente não quer pagar o serviço (ou quer incluir): antes de receber, abra **Comandas** › a mesa e toque em **Retirar serviço** ou **Incluir serviço**. Não precisa de motivo; fica registrado quem fez. Faça isso antes de abrir a conta em Contas para receber, ou toque em **Fechar** no detalhe antes **(conferir após a junção)**.
+- Depois do primeiro pagamento, o serviço não muda mais por esse botão. Para corrigir, use Movimentações (Corrigir pagamento) ou chame o administrador.
+- Desconto numa conta com serviço: o desconto é sobre o total com serviço e reduz o serviço na mesma proporção. O acréscimo não muda o serviço **(conferir após a junção)**.
+
+**Comprovante da conta da mesa:** **Imprimir comprovante** vem marcado também na mesa. Sai com a mesa e o número da comanda, a data, o cliente, os itens de todos os pedidos da mesa (itens iguais somados), o "Consumo" e o "Servico (10%)" em linhas à parte (quando houver serviço), o desconto ou acréscimo (se houver), o total pago, as formas e, no dinheiro, o recebido e o troco. Na retirada, sai o cupom do pedido.
 
 #### Mesa que pediu a conta
 Quando o cliente toca em "Pedir a conta" pelo QR da mesa, ou o garçom toca em **Mandar para o caixa**, aparece em qualquer página do painel o aviso "Mesa 07 pediu a conta" (ou "Mesa 07 enviada ao caixa por Leo"), com som (se o som estiver ligado). O sininho do topo mostra o mesmo. Abra **Frente de caixa › Contas para receber** e receba, ou avise o garçom.
 
 No painel, a comanda da mesa (Comandas › toque na mesa) não tem o botão **Mandar para o caixa**: no balcão, receba direto pela Frente de caixa.
-
-Serviço da mesa (taxa do garçom) na conta: **(em construção)**.
 
 ### 2.5 Confirmar retirada pelo quadro
 Também dá para receber a retirada direto no quadro:
@@ -188,6 +217,8 @@ Também dá para receber a retirada direto no quadro:
 3. Se não, abre a janela: forma, caixa e, no dinheiro, valor recebido. Toque em **Confirmar recebimento e retirada**.
 
 ### 2.6 Cancelar e devolver
+
+Cancelar pedidos e mesas é da permissão "Cancelar pedidos e mesas"; desfazer a venda da Frente de caixa, da permissão "Corrigir ou estornar pagamento". Sem elas, os botões não aparecem: chame quem tem a permissão.
 
 #### Pedido ainda não pago
 1. Abra o pedido (toque no cartão) › **Cancelar**.
@@ -203,7 +234,7 @@ Também dá para receber a retirada direto no quadro:
 #### Venda da Frente de caixa
 1. Abra a venda: em **Movimentações** (toque no lançamento) ou no detalhe do pedido (Pedidos › Concluídos).
 2. Toque em **Desfazer venda** e informe o motivo.
-3. **Venda de hoje:** os valores saem do caixa e o pedido fica cancelado.
+3. **Venda de hoje:** os valores saem do caixa e o pedido fica cancelado. A taxa da maquininha da venda sai junto.
 4. **Venda de um dia já fechado** (igual ao pedido pago):
    1. Em Movimentações, o botão diz **Desfazer venda (devolver hoje)**. No detalhe do pedido, continua **Desfazer venda**.
    2. A janela pede o motivo e um **Devolver de** para cada forma, com o valor e o saldo de cada caixa (ex.: o dinheiro de uma gaveta e o Pix da conta do banco).
@@ -220,7 +251,7 @@ O garçom não tira itens: ele pede para você.
 
 ### 2.7 Nova movimentação (entrada, saída e repasse)
 
-Para dinheiro que entra ou sai fora das vendas: compra de gás, pagamento de entregador, troco que vai do cofre para a gaveta.
+Para dinheiro que entra ou sai fora das vendas: compra de gás, pagamento de entregador, troco que vai do cofre para a gaveta. O botão aparece para quem tem a permissão "Registrar entrada, saída e repasse".
 
 1. **Movimentações › Nova movimentação** (também na Frente de caixa).
 2. Escolha no topo: **Entrada**, **Saída** ou **Repasse**.
@@ -228,7 +259,7 @@ Para dinheiro que entra ou sai fora das vendas: compra de gás, pagamento de ent
    1. **Caixa** (já vem o seu).
    2. **Valor**.
    3. **Categoria (motivo)**, obrigatória (ex.: Gás, Fornecedor).
-   4. **Forma** (opcional) e **Observação** (ex.: "gás da cozinha, nota 1234").
+   4. **Forma** (opcional; as formas cadastradas pela loja) e **Observação** (ex.: "gás da cozinha, nota 1234").
    5. Comprovante: alguns caixas exigem a foto do comprovante nas saídas.
    6. Toque em **Registrar entrada** ou **Registrar saída**.
 4. **Repasse** (passar dinheiro de um caixa para outro):
@@ -242,10 +273,13 @@ Fica registrado quem fez, quando e o motivo. Você repassa só dinheiro e só en
 ### 2.8 Conferir as movimentações
 Menu › **Movimentações**.
 - Período: Hoje, Ontem, Este mês ou Período.
-- Filtros: Caixa, Tipo (inclusive "Corrigidos" e "Com ajuste de valor"), Buscar e **Mais filtros**.
+- Filtros: Caixa, Tipo (inclusive "Corrigidos", "Com ajuste de valor" e "Taxa da maquininha"), Forma (as formas cadastradas, também as desligadas), Buscar e **Mais filtros**.
 - Rodapé: Entradas − Saídas = Consolidado.
-- **Exportar**: Planilha CSV ou PDF.
+- **Exportar**: Planilha CSV ou PDF (só com a permissão "Exportar").
 - Toque num lançamento de venda de hoje para **Corrigir pagamento**, **Refazer a divisão** (mesa), **Ver a comanda** ou **Desfazer venda**.
+- **Taxa da maquininha:** quando a loja lança a taxa a cada venda, cada venda no cartão (ou no Pix, se tiver taxa) tem uma saída "Taxa da maquininha · …" logo depois. Ela acompanha a venda: "Acompanha a venda: corrija ou desfaça o pagamento." Não dá para cancelar só a taxa.
+
+**Sem "Ver saldos dos caixas"** (como o perfil Caixa): no lugar do período aparece "Lançamentos de hoje". Você vê só os lançamentos do dia, sem o rodapé de totais.
 
 ### 2.9 Fechar o caixa
 
@@ -255,15 +289,26 @@ Antes de fechar o último caixa do dia, todos os pedidos precisam estar concluí
 2. Menu › **Caixas** › **Fechar caixa** na linha do caixa.
 3. Confira o quadro: Abertura, + Entradas, − Saídas, **Saldo esperado**.
 4. Conte o dinheiro e informe em **Dinheiro contado**. Se preferir, use **Contar por cédula e moeda**: o total vai sozinho para o campo.
-5. Tire o extrato da maquininha e informe **Crédito no extrato** e **Débito no extrato** (pode ser 0,00).
+5. Tire o extrato da maquininha e informe **Crédito no extrato** e **Débito no extrato** (pode ser 0,00). Informe o valor bruto do extrato, antes da taxa.
 6. O Pix é só registro: o valor já está na conta da loja.
-7. Confira o **Destino do cartão e do Pix** (normalmente a conta do banco).
+7. Confira o **Destino do cartão e do Pix** (normalmente a conta do banco). Se a loja lança a taxa a cada venda, aparece "Taxa da maquininha descontada: R$ Y. O destino recebe o valor já sem a taxa."
 8. Se houver diferença (falta ou sobra), escreva o **Motivo** (ex.: "troco incorreto na mesa 5").
 9. **Repasse agora** (opcional): tire o dinheiro que vai para o cofre. O que fica no caixa é o troco da próxima abertura.
 10. Toque em **Fechar …**. O aviso diz "sem diferença" ou "falta de R$ X" / "sobra de R$ X".
 11. O último caixa fechado fecha o dia da loja.
 
-Fechamento sem ver o valor esperado ("às cegas"), para quem não tem a permissão de ver saldos: você conta e confirma; a diferença aparece depois. **(em construção)**
+**Fechar às cegas** (perfil sem "Ver saldos dos caixas", como o Caixa):
+1. A janela não mostra Abertura, Entradas, Saídas nem Saldo esperado, nem a diferença na hora.
+2. Conte o dinheiro e informe em **Dinheiro contado** (ou use **Contar por cédula e moeda**).
+3. Informe **Crédito no extrato** e **Débito no extrato**. Em branco vale 0,00.
+4. Toque em **Fechar …**.
+5. Se não bateu, aparece "A contagem de … não bateu. Conte de novo (tentativa 1 de 3) ou confirme com o motivo da diferença." O campo **Motivo da diferença** fica em destaque, com "(para confirmar sem contar de novo)":
+   - conte de novo, corrija o valor e toque em **Fechar …**; ou
+   - escreva o motivo e toque em **Fechar …** para confirmar assim.
+6. Depois da 3ª contagem errada, aparece "A contagem de … não bateu de novo (3ª de 3). Informe o motivo da diferença para fechar o caixa." e só fecha com o motivo.
+7. Depois de fechar, o aviso mostra "sem diferença" ou a falta ou a sobra.
+
+Todas as contagens (valor, horário e quem contou) ficam registradas. Vale o último valor contado.
 
 ---
 
@@ -273,12 +318,18 @@ Fechamento sem ver o valor esperado ("às cegas"), para quem não tem a permiss�
 |---|---|
 | **Cliente desistiu** | Pedido não pago: **Cancelar** com o motivo "Cancelamento solicitado pelo cliente". Pedido pago: cancele e devolva (seção 2.6). Venda da Frente ainda não concluída: **Limpar**. Venda concluída: **Desfazer venda**. Mesa: **Tirar da conta** ou cancelar a rodada. |
 | **Cobrei errado (forma ou caixa)** | Movimentações › toque no lançamento de hoje › **Corrigir pagamento**. Troque a forma ou o caixa e escreva o motivo. O valor original não é apagado. |
-| **Cobrei o valor errado** | Mudar o valor de um pedido ou mesa é desconto: só o administrador. Chame-o. |
+| **Cobrei o valor errado** | Mudar o valor de um pedido ou mesa é desconto: só quem tem a permissão de desconto, até o limite dele. Chame o administrador ou o gerente. |
+| **"Seu acesso não permite dar desconto ou cobrar outro valor…"** | O seu perfil não dá desconto. Cobre o valor do pedido ou chame quem tem permissão. |
+| **"O desconto passa do seu limite de 10%…"** | O desconto passou do seu limite. Diminua o desconto ou chame quem tem permissão. |
+| **"Seu acesso foi alterado pelo administrador."** | O administrador mudou o que você pode ver e fazer. O menu já mudou. Se faltar algo que você usa, fale com ele. |
+| **Não vejo o botão Cancelar, Desfazer venda, Exportar ou Nova movimentação** | O seu perfil não tem essa permissão. Peça a quem tem, ou fale com o administrador. |
+| **"Seu perfil não tem telas liberadas. Fale com o administrador."** | O seu perfil está sem nenhuma tela. Fale com o administrador. |
+| **"Conte de novo (tentativa N de 3) ou confirme com o motivo da diferença."** | A contagem não bateu (às cegas). Reconte o dinheiro e confira o extrato. Se o valor estiver certo, escreva o motivo e confirme. Depois da 3ª, só com o motivo. |
 | **Erro num dia que já fechou** | Não dá para corrigir pela Movimentações. Avise o administrador. |
 | **O caixa não bate** | Reconte o dinheiro. Confira se algum pagamento entrou no caixa errado ou na forma errada (Movimentações, filtro do seu caixa) e corrija antes de fechar. Se continuar, feche informando o motivo e avise o administrador. |
 | **O pedido sumiu do quadro** | Provavelmente é o filtro. Com filtro ligado, a barra fica com borda roxa e a coluna mostra "2 de 5". Toque em **Limpar filtros** ou em **Mostrar tudo** (aparece quando um pedido novo está escondido). |
 | **Pedido só de bebidas: não aparece "Iniciar"** | É o esperado. Toque em **Aceitar e marcar pronto**: o pedido vai direto para Pronto. |
-| **"A conta mudou: o valor agora é R$ X"** | Alguém acrescentou ou tirou item enquanto você recebia. Nada foi cobrado. Confira os itens com o cliente e receba de novo. |
+| **"A conta mudou: o valor agora é R$ X"** | Alguém acrescentou ou tirou item (ou o serviço) enquanto você recebia. Nada foi cobrado. Confira os itens com o cliente e receba de novo. |
 | **"Em recebimento no caixa por Ana"** | Outra pessoa está recebendo essa conta. Aguarde. Se ela saiu sem liberar, a reserva vence em cerca de 2 minutos. Com urgência, peça ao administrador para **Assumir**. |
 | **"Sem resposta do servidor" na Frente de caixa** | A venda pode ter sido registrada. Não limpe nem mude a venda. Quando a internet voltar, toque em **Confirmar a venda** › **Reenviar a venda**. Se ela já tinha entrado, aparece "Esta venda já estava registrada como #N" e nada é cobrado de novo. |
 | **"Esta venda já foi registrada (#N) com outros itens ou valores."** | A venda travada foi alterada. Confira o pedido #N em Pedidos › Concluídos e comece uma venda nova, se precisar. |
@@ -286,13 +337,17 @@ Fechamento sem ver o valor esperado ("às cegas"), para quem não tem a permiss�
 | **Faixa "Sem conexão…"** | Nada do que você tocar é enviado. Veja "Se a internet cair", na seção 1. |
 | **"Nova versão do sistema. Toque para atualizar."** | Termine a venda ou o recebimento e toque em **Atualizar**. |
 | **"A tela está desatualizada… Atualize a página"** | Aperte **F5** e repita. Nada foi cobrado. |
+| **"Crédito está desligada. Atualize a página e escolha outra forma de pagamento."** (ou outra forma) | A loja desligou essa forma com a sua tela aberta. Nada foi gravado. Aperte **F5** e receba em outra forma. |
+| **"… não é aceito no balcão. Escolha outra forma de pagamento."** | Essa forma não vale neste tipo de venda (ex.: uma forma só da mesa). Escolha outra. |
 | **"Este pedido já foi pago. Não cobre o cliente de novo."** | Outra pessoa registrou o pagamento. Não cobre. A tela se atualiza sozinha. |
 | **"O dia da venda já foi fechado. Abra de novo para escolher de onde devolver."** | O caixa fechou com a janela de desfazer aberta. Nada foi gravado. Abra **Desfazer venda** de novo e escolha o **Devolver de**. |
-| **"Nenhum caixa aberto recebe Pix" (ou cartão, ou dinheiro)** | Abra, em Caixas, um caixa que receba essa forma, ou peça ao administrador. |
+| **"Nenhum caixa aberto recebe Pix"** (ou o nome da forma, ex.: "Crédito Stone") | Abra, em Caixas, um caixa que receba essa forma, ou peça ao administrador. |
+| **"A taxa da maquininha acompanha a venda…"** | A saída da taxa não se cancela sozinha. Corrija ou desfaça o pagamento da venda. |
+| **"Taxa de entrega atualizada"** no Lançar pedido | A taxa mudou enquanto você lançava. Confira o total novo com o cliente e confirme de novo. |
 | **Faixa "O caixa de ontem não foi fechado"** | Toque em **Fechar o caixa de ontem** e depois abra o de hoje. Ou **Juntar com o de hoje**: os dois são fechados juntos no fim do dia. |
 | **Faixa "Fechamento do caixa pendente"** | O horário da loja acabou e o caixa continua aberto. Feche as bolsas e o caixa (seção 2.9). |
 | **Item não entra na Frente de caixa** | "Lance pelo pedido para ir à cozinha": use **Lançar pedido** (Retirada) e receba depois em Contas para receber. "Esgotado": o item está pausado no cardápio. |
-| **Não há saldo para devolver** | "Não há R$ … em … para devolver": escolha outro caixa em **Devolver de** ou faça um repasse antes. |
+| **Não há saldo para devolver** | "Não há R$ … em … para devolver": escolha outro caixa em **Devolver de** ou faça um repasse antes. Se a mensagem fala que a taxa da maquininha já foi descontada, o caixa ficou com o valor sem a taxa: escolha outro caixa ou faça um repasse. |
 | **O cupom não saiu** | Toque no ícone de impressora do cartão do pedido (ou **Imprimir** no detalhe). |
 | **O comprovante da mesa não saiu** | Confira se **Imprimir comprovante** estava marcado na janela de receber. |
 | **Sem internet** | Veja a seção 1. Não cobre de novo sem conferir. |
@@ -306,4 +361,4 @@ Fechamento sem ver o valor esperado ("às cegas"), para quem não tem a permiss�
 
 ---
 
-Atualizado em 06/12/2026 com a Frente de caixa (lotes 1 a 11) e o Lote 3 (3A e 3B)
+Atualizado em 07/12/2026 com as Etapas 4 e 5 (antes da revisão final)

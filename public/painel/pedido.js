@@ -35,7 +35,7 @@ function abrirPedido(num, pedido) {
   const pagoCom = Fomito.formaPag(p.pagoCom);
   /* Venda da Frente de caixa (revisão da Etapa 3): "Desfazer venda" também no detalhe. Com o dia da venda já fechado,
      a janela pede "Devolver de" e a devolução entra no caixa de hoje (decisão do dono, 06/12). Convênio: página Convênios. */
-  const desfazerFrente = frenteCaixa && p.status === "concluido" && p.pag !== "convenio" && Fomito.caixa.aberto()
+  const desfazerFrente = pode("pagamentos.corrigir") && frenteCaixa && p.status === "concluido" && p.pag !== "convenio" && Fomito.caixa.aberto()
     ? `<button class="btn btn--contorno" data-fechar data-desfazer-frente="${p.num}" style="color:var(--vermelho-escuro)">Desfazer venda</button>` : "";
 
   const camada = document.createElement("div");
@@ -126,7 +126,7 @@ function abrirPedido(num, pedido) {
         <button class="btn btn--contorno" data-fechar data-cupom="${p.num}">${icone("impressora", "ic--sm")} Imprimir</button>
         ${desfazerFrente}
         ${p.status === "novo" && !Fomito.pedidos.pagoAntes(p) ? `<button class="btn btn--contorno" data-fechar data-editar-pedido="${p.num}" title="Remover, trocar ou adicionar itens antes de iniciar o preparo">${icone("editar", "ic--sm")} Editar pedido</button>` : ""}
-        ${!["concluido", "cancelado"].includes(p.status) ? `<button class="btn btn--contorno" data-fechar data-cancelar-pedido="${p.num}" style="color:var(--vermelho-escuro)">Cancelar</button>` : ""}
+        ${pode("pedidos.cancelar") && !["concluido", "cancelado"].includes(p.status) ? `<button class="btn btn--contorno" data-fechar data-cancelar-pedido="${p.num}" style="color:var(--vermelho-escuro)">Cancelar</button>` : ""}
         ${acao ? `<button class="btn btn--primario" data-fechar data-avancar="${p.num}" style="flex:1">${acao.texto}</button>` : ""}
       </div>`}
     </div>`;
@@ -217,7 +217,7 @@ async function cancelarComMotivo(num) {
     if (dev.precisa && dev.semCaixa) return toast(dev.mensagem, "info");
     if (dev.precisa && !dev.caixas.length) {
       const nomeForma = GRUPO_DEVOLVER[dev.grupo] || "essa forma";
-      return toast(Fomito.estado.sessao?.perfil === "admin"
+      return toast(pode("caixa.todos")
         ? `Nenhum caixa aberto guarda ${nomeForma} para devolver o pedido #${num}. Abra o caixa ou faça um repasse antes de cancelar.`
         : `Nenhum caixa que você pode usar guarda ${nomeForma} para devolver o pedido #${num}. Peça ao administrador para cancelar o pedido.`, "info");
     }
@@ -302,6 +302,14 @@ document.addEventListener("click", async (e) => {
        tirar ingrediente, adicionais e observação daquele item;
      • em "Itens do pedido", o − / + de cada item repete a MESMA personalização dele. */
 let novo = null; // rascunho do pedido sendo lançado
+/* Lote 3C (segunda revisão): as chaves do Lançar pedido morrem com a janela (fechar, Esc ou abrir de novo). A que tem
+   envio no ar não é apagada (Fomito.esquecerChave respeita), e a janela não fecha enquanto o envio está no ar. */
+const enviandoNovo = () => Fomito.enviandoChave("pedido") || (!!novo?.mesa && Fomito.enviandoChave(`rodada-${Number(novo.mesa)}`));
+const esquecerChavesNovo = () => {
+  Fomito.esquecerChave("pedido");
+  if (novo?.mesa) Fomito.comandas.esquecerRodada(novo.mesa);
+};
+const AGUARDE_ENVIO = "Aguarde: o pedido ainda está sendo enviado.";
 const P = () => Fomito.personalizar;
 
 /* { mesa }: aberto pelo "Lançar itens" de uma mesa (Comandas → mesa): a mesma janela,
@@ -310,6 +318,8 @@ const P = () => Fomito.personalizar;
 function abrirLancarPedido({ mesa = null, modo = null } = {}) {
   /* A loja só lança pedido com o caixa de hoje aberto */
   if (!Fomito.turno.conferir({ novo: true })) return;
+  if (enviandoNovo()) return toast(AGUARDE_ENVIO, "info");
+  esquecerChavesNovo(); // janela nova: envio novo
   if ($("#lancarPedido")) $("#lancarPedido").remove();
   novo = { mesaFixa: !!mesa, modo: mesa ? "mesa" : modo || "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, novoEnd: null, mesa: "1", nome: "", telMesa: "", telBalcao: "", cpf: "", end: { rua: "", numero: "", bairro: "" }, linhas: [], pag: Fomito.formasDoCanal(modo === "local" || modo === "balcao" ? "balcao" : "entrega")[0]?.id || "dinheiro", troco: "", cat: dados.categorias[0]?.id || "", busca: "" };
   if (mesa) novo.mesa = String(mesa);
@@ -337,6 +347,7 @@ function abrirEditarPedido(num) {
   if (!p) return toast(`Pedido #${num} não encontrado. A tela será atualizada.`, "info");
   if (p.status !== "novo") return toast(`O pedido #${num} já foi iniciado e não pode mais ser editado.`, "info");
   if (Fomito.pedidos.pagoAntes(p)) return toast(`O pedido #${num} já foi pago. Para mudar os itens, cancele o pedido e lance novamente.`, "info");
+  if (enviandoNovo()) return toast(AGUARDE_ENVIO, "info"); // Lote 3C: a janela de lançar está com um envio no ar
   if ($("#lancarPedido")) $("#lancarPedido").remove();
   const linhas = p.itens.map(linhaDoItem);
   const fora = p.itens.filter((_, i) => !linhas[i]).map((i) => i[5] || "Item");
@@ -737,9 +748,10 @@ async function confirmarNovo(jaPago = false) {
     if (tel && ![10, 11].includes(tel.length)) return toast("Celular inválido. Informe o DDD e o número ou deixe o campo em branco", "info");
     /* Comanda aberta pelo cliente: o atendente pergunta a palavra-chave a ele antes de lançar */
     if (aberta?.palavraTrancada && !(await Fomito.comandas.liberarEquipe(novo.mesa))) return;
-    await Fomito.comandas.lancar(novo.mesa, itensNovo(), aberta?.nome ? {} : { nome: novo.nome.trim(), telefone: tel });
-    $("#lancarPedido").remove();
+    const c = await Fomito.comandas.lancar(novo.mesa, itensNovo(), aberta?.nome ? {} : { nome: novo.nome.trim(), telefone: tel });
+    $("#lancarPedido")?.remove();
     renderPedidos();
+    if (c?.repetida) return toast(Fomito.textoRepetido(c), "info"); // Lote 3C: a rodada JÁ estava lançada (reenvio)
     return toast(`Itens lançados na comanda da ${Fomito.comandas.mesaTexto(novo.mesa)}`, "mesa");
   } else {
     const tel = String(novo.telBalcao || "").replace(/\D/g, "");
@@ -756,9 +768,9 @@ async function confirmarNovo(jaPago = false) {
   }
   /* taxaVista (Etapa 5 · lote 5): a taxa que o rodapé mostrou; se a loja mudou, o servidor recusa com 409 */
   if (base.modo === "entrega") base.taxaVista = novo.taxaMostrada ?? taxaNovo();
-  let num;
+  let criado;
   try {
-    ({ num } = await Fomito.pedidos.criar({ ...base, painel: true }));
+    criado = await Fomito.pedidos.criar({ ...base, painel: true }); // com a chave do envio (Etapa 4, Lote 3C)
   } catch (err) {
     if (err.codigo !== "taxa_mudou") throw err;
     /* A taxa mudou com a janela aberta: busca o cardápio de novo, atualiza o total e pede a confirmação */
@@ -771,9 +783,11 @@ async function confirmarNovo(jaPago = false) {
     novo.taxaMostrada = taxa; // a pessoa confirmou o total com a taxa nova
     return confirmarNovo(jaPago);
   }
+  const { num } = criado;
   pedidosSincronizados();
-  $("#lancarPedido").remove();
+  $("#lancarPedido")?.remove();
   renderPedidos();
+  if (criado.repetido) return toast(Fomito.textoRepetido(criado), "info"); // Lote 3C: o pedido JÁ estava lançado (reenvio)
   toast(pago ? `Pedido #${num} lançado em Novos · já pago no ${(Fomito.formaPag(pago.forma)?.nome || pago.forma).toLowerCase().replace(/^pix$/, "Pix")}` : `Pedido #${num} lançado em Novos`, "check");
 }
 
@@ -784,7 +798,11 @@ document.addEventListener("fomito:loja", () => {
 
 function cliqueLancar(e) {
   const alvo = (sel) => e.target.closest(sel);
-  if (e.target.id === "lancarPedido" || alvo("[data-fechar-lancar]")) return $("#lancarPedido").remove();
+  if (e.target.id === "lancarPedido" || alvo("[data-fechar-lancar]")) {
+    if (enviandoNovo()) return toast(AGUARDE_ENVIO, "info"); // não fecha com o envio no ar
+    esquecerChavesNovo(); // fechou a janela: as chaves guardadas do pedido e da rodada (Lote 3C) vão junto
+    return $("#lancarPedido").remove();
+  }
   if (alvo("[data-modo-novo]")) { novo.modo = alvo("[data-modo-novo]").dataset.modoNovo; acertarPagNovo(); return renderLancarPedido(); }
   if (alvo("[data-buscar-novo]")) return buscarClienteNovo();
   if (alvo("[data-end-novo]")) {
@@ -865,6 +883,10 @@ document.addEventListener("keydown", (e) => {
   if (document.querySelector(".folha.receber")) return; // a janela de pagamento por cima fecha sozinha
   const aberta = [...document.querySelectorAll(".sobreposicao--lado, #lancarPedido")].pop();
   if (!aberta) return;
+  if (aberta.id === "lancarPedido") {
+    if (enviandoNovo()) { e.preventDefault(); return toast(AGUARDE_ENVIO, "info"); } // não fecha com o envio no ar
+    esquecerChavesNovo();
+  }
   aberta.remove();
   e.preventDefault(); // a janela da mesa (atrás) continua aberta
 });

@@ -130,7 +130,8 @@ window.Fomito = window.Fomito || {};
   }
 
   /* ---------- Menu suspenso ----------
-     atalhos: [{ id, rotulo, icone, acao }] (opcional), aparecem entre a conta e "Ajuda e suporte" */
+     atalhos: [{ id, rotulo, icone, acao, visivel }] (opcional), aparecem entre a conta e "Ajuda e suporte".
+       visivel (opcional): função conferida a cada vez que o menu abre (Etapa 4: as permissões mudam sem novo login) */
   function ligarMenu(botao, { atalhos = [] } = {}) {
     if (!botao) return;
     const idMenu = "contaMenu";
@@ -170,7 +171,9 @@ window.Fomito = window.Fomito || {};
 
     function abrir(focarUltimo = false) {
       const s = Fomito.sessao.atual() || {};
-      const perfil = Fomito.sessao.PERFIS[s.perfil]?.nome || "";
+      /* Etapa 4: o perfil do atendente (ex.: Caixa, Gerente) no lugar de "Atendente" */
+      const perfil = (s.perfil === "atendente" && s.perfilNome) || Fomito.sessao.PERFIS[s.perfil]?.nome || "";
+      const visiveis = atalhos.filter((a) => !a.visivel || a.visivel());
       menu = document.createElement("div");
       menu.id = idMenu;
       menu.className = "conta-menu";
@@ -185,7 +188,7 @@ window.Fomito = window.Fomito || {};
           ${item("senha", "Alterar minha senha", "cadeado")}
           ${item("todos", "Sair de todos os aparelhos", "sair")}
         </div>
-        ${atalhos.length ? `<div class="conta-menu__grupo" role="none">${atalhos.map((a) => item(a.id, esc(a.rotulo), a.icone)).join("")}</div>` : ""}
+        ${visiveis.length ? `<div class="conta-menu__grupo" role="none">${visiveis.map((a) => item(a.id, esc(a.rotulo), a.icone)).join("")}</div>` : ""}
         <div class="conta-menu__grupo" role="none">${item("ajuda", "Ajuda e suporte", "info")}</div>
         <div class="conta-menu__grupo" role="none">${item("sair", "Sair", "sair", "conta-menu__item--sair")}</div>`;
       const r = botao.getBoundingClientRect();

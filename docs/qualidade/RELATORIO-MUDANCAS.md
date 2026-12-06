@@ -3158,3 +3158,1242 @@ A revisão leu os lotes 3b, 3c, 7, 8 e 9. Os cenários do revisor (`rev789-achad
    - Retirar e Incluir mudam o total;
    - confira o total "com serviço" em Pedidos, em Comandas, no aviso do caixa, no "Já na comanda" do cliente e na notinha da rodada.
 7. Imprima a conta de uma mesa com serviço e desconto, com o rótulo do total renomeado para "Subtotal". Deve haver uma linha "Consumo" só.
+## Lote 3 · Telas e rede · 3A, 3B e 3C (local, branch `lote3`; aguardando a conferência no computador e nos celulares)
+
+**Plano:** `LOTE3-TELAS-E-REDE-PLANO-TECNICO.md`. **Decisões do dono:** `PLANO-CAIXA-E-CONFIGURACOES.md`, seções 18 e 20 (Web Push fica no backlog; celulares da equipe: Samsung, Motorola e iPhone; sem internet, a contingência é o papel).
+
+### 3A · Conexão e indicador
+
+**Problema.** Nenhuma tela avisava quando a rede caía: as buscas falhavam em silêncio e a tela parecia viva. O envio não tinha prazo, então um POST pendurado travava todos os botões sem mensagem. O aviso em tempo real (SSE) não voltava depois de um 502 e não percebia uma conexão morta. Uma resposta antiga podia sobrescrever uma nova.
+
+**O que mudou.**
+- **`public/compartilhado/js/rede.js` (novo):** as regras puras da conexão, testadas no Node.
+  - Prazos: GET 10 s, envio 20 s, envio grande 90 s (cardápio, configurações, anexos, corpo acima de 200 KB).
+  - Recuo nas falhas: 2, 4, 8 e 15 s (30 s no cardápio do cliente), com variação de ±20 %. Volta ao normal no primeiro sucesso.
+  - Saúde da conexão: `ok`; `instavel` com 2 falhas seguidas; `sem` com 3 falhas ou quando o aparelho avisa que está sem rede. Uma falha só (troca de Wi-Fi para 4G) não mostra nada.
+  - Fila de uma busca por vez e número de sequência (resposta antiga é descartada).
+  - Rotas críticas: pedido novo, pagar, entregar, avançar, cancelar, saída para entrega, rodada da mesa, fechar e cancelar conta, abrir e fechar caixa, venda rápida, convênio (receber e estornar), movimentos e repasses do caixa, venda e desfazer da Frente de caixa.
+  - Textos da faixa e das mensagens.
+- **`public/compartilhado/js/api.js`:**
+  - Toda chamada tem prazo (AbortController). Os erros vêm marcados: `naoEnviado` (nada saiu do aparelho), `semResposta` (saiu e a resposta não veio), `status` e `respondeu` (a mensagem é do nosso servidor e não do proxy).
+  - **Sem internet, nenhum envio sai:** "Sem conexão com a internet. Nada foi enviado. Confira a rede e tente novamente."
+  - Com a conexão caída, as rotas críticas fazem antes uma busca rápida de 5 s em `/saude`. Sem resposta: "Sem conexão com o servidor. Nada foi enviado. Confira a rede e tente novamente."
+  - Envio sem resposta no prazo, ou 502/503 do proxy: "Sem resposta do servidor. A operação pode ter sido registrada. Confira a tela antes de repetir." A tela busca o estado na hora.
+  - `sincronizar()` faz uma busca por vez. Quando a sessão parece ter caído e não caiu (`sessaoCaiu`), a busca repete **dentro da mesma vez** (antes chamava `sincronizar()` de novo, o que com a fila travaria a tela para sempre; há teste específico).
+  - Busca periódica com agenda: 3 s; 20 s com o aviso em tempo real ligado; recuo nas falhas. Voltar para a tela, a rede voltar, a página voltar do histórico e "Tentar agora" buscam na hora.
+  - Vigia do aviso em tempo real: recria a conexão quando ela fecha de vez (ex.: 502 na publicação) ou fica muda por mais de 45 s, com recuo entre as tentativas.
+  - Faixa fixa no topo (`role="status"`), com CSS próprio. Atributo `data-conexao` no `<html>` e evento `fomito:conexao`. O topo do garçom, do motoboy, do painel no celular, o menu do painel, a comanda do garçom, as abas do cardápio e o aviso rápido (toast) descem o tamanho da faixa.
+    - "Conexão instável. Tentando novamente… Última atualização às 19:40."
+    - "Sem conexão. As informações podem estar desatualizadas desde 19:40." e o botão **Tentar agora**.
+    - "Conexão restabelecida. Informações atualizadas às 19:42." (some em 5 s).
+    - "Nova versão do sistema. Toque para atualizar." e o botão **Atualizar** (quando a versão publicada muda com a tela aberta).
+  - Abertura: sem resposta, tenta de novo sozinha (2, 4, 8 e 15 s) e mostra "Sem conexão com o servidor. Tentando novamente…" na tela de carregamento. Depois de 5 tentativas, a tela de erro abre sozinha quando a rede volta.
+  - `acao()` atualiza a tela também no erro (ex.: outro aparelho já fez a operação).
+  - `Fomito.api(metodo, url, corpo, { semTravar, manter, prazo })` para a Frente de caixa usar quando a Etapa 3 e a 3A estiverem juntas. `tempo` vale como `prazo` (nome usado pela Frente na Etapa 3). `manter` usa `keepalive`, sem prazo.
+  - `Fomito.conexao`: `estado`, `ultimaAtualizacao` e `tentarAgora()`.
+- **`src/avisos.js`:** o servidor troca o comentário `: ping` de 25 s, que o JavaScript não via, pelo evento `oi` ao conectar e a cada 20 s. O intervalo é configurável no teste (`configurar`).
+- **`src/estado.js`:** `/estado` traz `sistema`, um resumo de 10 caracteres da versão publicada (commit do Render ou versão do `package.json`). O commit em si não aparece.
+- **Os 5 `index.html`:** uma linha `<script src="../compartilhado/js/rede.js">` antes do `api.js`.
+
+**Testes (sem banco).**
+- `test/lote3-rede.test.js`: prazos, recuo e limites, saúde, fila, sequência, agenda com `mock.timers`, vigia, rotas críticas e textos sem exclamação.
+- `test/lote3-avisos.test.js`: `retry`, `oi` com intervalo configurável, `mudou` e limpeza ao fechar.
+- `test/lote3-api-navegador.test.js`: o `api.js` roda num navegador simulado (`node:vm`). Cobre:
+  - a busca repetida depois de `sessaoCaiu` termina (com a recursão antiga, o teste acusa "travou");
+  - sem internet nada é enviado;
+  - rota crítica confere antes;
+  - "sem resposta" e 502 do proxy;
+  - `acao()` busca no erro;
+  - `semTravar` e `manter`;
+  - abertura que tenta de novo;
+  - aviso de versão nova.
+
+**Riscos.**
+- O prazo de 20 s pode marcar como "sem resposta" um envio lento que foi gravado. A mensagem pede para conferir a tela, e a 3C (chave de envio) entra antes da publicação.
+- A faixa desloca o topo pelos seletores conhecidos de cada tela. Depois da revisão, as folhas e janelas (`.sobreposicao`) também descem o tamanho da faixa.
+
+### 3B · Avisos no Android, sem push
+
+**Problema.**
+- No Chrome do Android, `new Notification()` lança erro, então a notificação do garçom e do motoboy **nunca aparecia**.
+- O Chrome ignora `vibrate` com a página escondida.
+- O ícone era SVG, e o Android pede PNG.
+- A `tag` fixa "pronto" do motoboy trocava a notificação anterior sem tocar.
+- Não havia Service Worker, manifest nem Wake Lock.
+
+**O que mudou.**
+- **`public/sw.js` (novo, mínimo):**
+  - só `install` e `activate` (`skipWaiting` e `clients.claim`) e `notificationclick` (volta para a tela que avisou ou abre a tela);
+  - **sem handler de `fetch`**: nada fica guardado no aparelho;
+  - registrado só no garçom e no motoboy, com o escopo da própria tela (`/garcom/` e `/motoboy/`), então não controla o cardápio nem o painel;
+  - para remover no futuro, basta publicar um `sw.js` que chama `self.registration.unregister()`.
+- **`public/compartilhado/js/alertas.js`, seção 4 (avisos):**
+  - `avisar()` usa `registration.showNotification` com `renotify: true`, `tag` por pedido ou mesa, ícone PNG, selo PNG para a barra do Android e `data.url` da tela;
+  - `new Notification` fica só como reserva no computador;
+  - a vibração direta só acontece com a tela à vista (escondida, quem vibra é a notificação);
+  - o som é retomado (`resume`) ao voltar para a tela;
+  - **"Manter a tela acesa"** (Wake Lock): desligado por padrão, guardado no aparelho e pedido de novo a cada volta para a tela;
+  - **quadro de avisos honesto** (`Fomito.alertas.quadroAvisos`). Mostra:
+    - Som: liberado, ou "Toque em qualquer lugar da tela para liberar";
+    - Notificação: permitida, bloqueada, ainda não permitida (com o botão **Permitir notificação**) ou indisponível;
+    - Tela acesa: caixa **Manter a tela acesa**;
+    - os botões **Enviar aviso de teste** e **Testar em 10 segundos** (para conferir com outro aplicativo aberto);
+    - as explicações: como liberar a notificação no Android (no Chrome ou no app instalado); no iPhone, "os avisos chegam só com esta tela aberta"; com a tela bloqueada, o aviso chega ao desbloquear (textos ajustados na revisão, abaixo).
+- **`public/garcom/garcom.js` (seção 7) e `public/motoboy/motoboy.js` (seção 9):** usam o quadro novo. No motoboy, a `tag` agora é por pedido (`pronto-1001`).
+- **Apps instaláveis:**
+  - `public/garcom/manifest.webmanifest` ("Garçom") e `public/motoboy/manifest.webmanifest` ("Entregas"), cada um com o próprio `id`;
+  - linhas de manifest, ícone e `apple-touch-icon` nos dois `index.html`.
+- **Ícones PNG** em `public/compartilhado/img/`, gerados a partir do `simbolo.svg` com o `sharp` que já estava no `node_modules` (dependência do Baileys), sem baixar nada:
+  - `icone-192.png` e `icone-512.png`;
+  - `icone-mascaravel-512.png` (Android recorta em círculo);
+  - `icone-apple-180.png`;
+  - `icone-selo-96.png` (barra de notificações).
+
+**Testes (sem banco):** `test/lote3-avisos-celular.test.js`. O `alertas.js` e o `sw.js` rodam num celular simulado (`node:vm`). Cobre:
+- notificação pelo Service Worker com tag, renotify, PNG e endereço;
+- reserva no computador;
+- vibração só com a tela à vista;
+- Service Worker só no garçom e no motoboy;
+- quadro em cada estado, inclusive iPhone;
+- "Manter a tela acesa" e som retomado;
+- aviso de teste;
+- `sw.js` sem `fetch`;
+- manifests e ícones (PNG e tamanhos).
+
+**Limites que continuam (decisão do dono: Web Push no backlog).**
+- Com a tela bloqueada, o Android congela a página e nada toca até desbloquear. "Manter a tela acesa" (de preferência no carregador) é a saída na v1.
+- Economia de bateria agressiva (Samsung, Xiaomi) pode fechar o Chrome em segundo plano.
+- No iPhone, a notificação só funciona com o app instalado na tela de início (iOS 16.4 ou mais novo).
+
+### Revisão independente (07/12)
+
+A revisão não achou nada que trave a tela. Achou 3 defeitos de função, com prova, e alguns ajustes. As provas do revisor viraram testes do repositório (nos três arquivos `lote3-*` que já existiam).
+
+**Defeitos corrigidos.**
+1. **A busca pedida pelo aviso em tempo real era cancelada.** Quando o "mudou" chegava enquanto outra busca terminava, o `sucesso()` dessa busca trocava a busca de 40 ms pela reserva de 20 s, e a tela atrasava até 20 s.
+   - Correção: a agenda (`rede.js`, `criarAgenda`) ganhou a marca `urgente`. `agora()` liga a marca; `sucesso()` e `falha()` não trocam uma busca urgente pendente; a marca sai quando a busca roda.
+2. **O quadro dizia "Toque em qualquer lugar da tela para liberar" depois do toque.** O estado do áudio só muda depois do `resume()`, que é assíncrono.
+   - Correção: o quadro é refeito quando o áudio muda (`onstatechange` e o fim do `resume()`).
+3. **"Manter a tela acesa" podia ficar presa.** Ligar e desligar rápido deixava a tela acesa com a caixa desmarcada.
+   - Correção: um pedido de trava por vez; a trava que chega depois da caixa desmarcada é solta na hora; o `release` de uma trava velha não apaga a atual.
+
+**Ajustes.**
+- **O primeiro clique no quadro podia se perder.** O quadro era refeito entre o toque e o clique. Agora ele só é refeito depois do clique (ou em 1,5 s, sem clique).
+- **A faixa cobria o topo das folhas e janelas.** Agora `.sobreposicao` também desce o tamanho medido da faixa.
+- **iPhone.** O texto passou a ser: "No iPhone, os avisos chegam só com esta tela aberta. Com outro app aberto ou a tela bloqueada, não há aviso." O botão "Testar em 10 segundos" não aparece no iPhone.
+- **Android.** A nota de como liberar a notificação só aparece no Android. No app instalado, o caminho é "Configurações › Apps › Garçom (ou Entregas) › Notificações".
+- **Aparelho dizendo "sem internet".** O Chrome às vezes erra. Agora o envio confere o servidor (`/saude`, 5 s) antes de recusar, e a faixa não pisca.
+- **Só "sem resposta" conta como falha de rede.** Um erro de JavaScript da tela ao aplicar o estado não vira mais "Sem conexão".
+- **Rotas críticas** também incluem: juntar e redividir no caixa, ajuste e edição do pedido, tirar item da rodada, acrescentar na Frente, ajuste da sessão do caixa e edição de movimento (`PUT`).
+- **Navegador sem AbortController.** A espera desiste no prazo com uma reserva (`Promise.race`).
+- **`acao()`.** Os botões voltam assim que o servidor responde. A busca do estado continua, e quem chamou recebe a tela já atualizada.
+- **Leitor de tela.** A faixa (`role="status"`) é criada vazia na abertura, porque a região `aria-live` precisa existir antes do primeiro aviso.
+- **Painel no computador** (sem tela de toque): "Nova versão do sistema. Atualize a página."
+
+**Mantido.** O prazo de 20 s continua sem chave de envio; a 3C resolve isso antes da publicação.
+
+### Junção com a `qualidade` (07/12)
+
+`git merge qualidade` dentro da `lote3`. A `qualidade` estava em `88da09e`: a Etapa 3 inteira (`9c47e17`) e mais três commits de documentação.
+
+- **`api.js`:** ficou o lado `lote3`. A Etapa 3 tinha acrescentado `tempo`, `semResposta` e `respondeu`, e o `api.js` do Lote 3 já tem os três com o mesmo sentido. Há teste com a regra da Frente (`frServidorRecusou`) em `test/lote3-api-navegador.test.js`:
+  - prazo pelo `tempo`;
+  - 409 com a mensagem do servidor descarta a chave;
+  - 404 e 502 do proxy mantêm a chave;
+  - 503 do nosso servidor;
+  - `naoEnviado`.
+- **`alertas.js`:**
+  - ficou a seção 4 da `lote3`;
+  - a exportação leva as duas listas: `textoCupomConta` e `imprimirConta` (Etapa 3), e `quadroAvisos` e `manterTelaAcesa` (Lote 3);
+  - conferido que `alertas.imprimirConta` (`frente.js`) e `alertas.quadroAvisos` (`garcom.js`, `motoboy.js`) existem;
+  - o topo da seção de avisos passou a aceitar um contexto sem `location` e `navigator`, porque o teste `etapa3-lote11` carrega o `alertas.js` assim para conferir o cupom.
+- **Frente de caixa (`frente.js`, `frEnviarVenda`):** com `err.naoEnviado` (sem internet, ou servidor fora numa rota crítica):
+  - a chave da venda fica;
+  - a venda **não** vira pendente;
+  - aparece a mensagem do `api.js`: "Sem conexão com a internet. Nada foi enviado…".
+
+  Os outros casos continuam como estavam.
+- **Texto da Frente corrigido:** "toque em Receber" virou "toque em Confirmar a venda" (o botão que aparece nessa hora tem esse nome). Mudou na mensagem de "sem resposta" e no aviso de venda travada.
+- **Estoque:** os testes que cobrem a baixa já ligam `ESTOQUE=1` na `qualidade`.
+- Os demais arquivos (`garcom.js`, `estado.js`, `painel/index.html` e este relatório) juntaram sozinhos.
+
+**Suíte depois da junção:** 400/400 (351 da `qualidade` e 49 do Lote 3). Antes da junção, depois das correções da revisão: 309/309.
+
+**Pendente (resolvido, veja o fim desta seção).** A reserva e a liberação da Frente (`frPost`) ainda usavam `fetch` próprio. Passaram a usar `Fomito.api(..., { semTravar, manter })`.
+
+### Roteiro de conferência manual
+
+**Antes.** O celular precisa de **HTTPS** (Service Worker, notificação e Wake Lock não funcionam em `http://` com IP). Use o Render de teste com esta branch ou um túnel HTTPS para o computador. No computador, `http://localhost:3000` serve. Faça Ctrl+F5 em cada tela.
+
+**Chave de envio (3C):** roteiro próprio no fim da subseção 3C, abaixo.
+
+**Computador (Chrome, F12 › aba Rede/Network).**
+1. Abra o painel, o garçom e o cardápio. Em Rede, escolha **Offline**.
+   - Em até uns 15 s, a faixa vermelha "Sem conexão. As informações podem estar desatualizadas desde HH:MM." aparece com **Tentar agora**.
+   - A faixa não cobre o topo do garçom, do motoboy nem do painel no celular (F12 › modo celular).
+2. Ainda offline, tente uma ação (ex.: avançar um pedido). Aparece "Sem conexão com a internet. Nada foi enviado. Confira a rede e tente novamente." e nada muda no servidor.
+3. Volte para **Sem limitação**. A faixa verde "Conexão restabelecida. Informações atualizadas às HH:MM." some em 5 s.
+4. Em Rede, escolha **Slow 3G** (ou um perfil personalizado bem lento). A faixa amarela "Conexão instável…" pode aparecer. Um envio que passar de 20 s mostra "Sem resposta do servidor. A operação pode ter sido registrada. Confira a tela antes de repetir." Confira na tela se a operação entrou antes de repetir.
+5. Com o servidor parado por alguns segundos (ou numa publicação no Render), a faixa aparece. Quando o servidor volta, a tela se atualiza sozinha, e o aviso em tempo real volta sem recarregar.
+6. Abertura sem rede: com Offline marcado, recarregue a tela. Aparece "Sem conexão com o servidor. Tentando novamente…". Desmarque Offline e a tela abre sozinha.
+
+**Celulares Samsung e Motorola (Chrome).**
+1. Entre como garçom (ou motoboy) e toque em **Ativar avisos**. Permita a notificação.
+2. Abra **Detalhes** no quadro. Confira Som "Liberado", Notificação "Permitida" e a caixa "Manter a tela acesa".
+3. Toque em **Enviar aviso de teste**: a notificação aparece na barra, com o ícone laranja, e o celular toca e vibra.
+4. Toque em **Testar em 10 segundos** e vá para outro aplicativo (tela acesa). Em 10 s, a notificação chega. Ao tocar nela, a tela do Fomito volta.
+5. Marque **Manter a tela acesa** e deixe o celular parado. A tela não apaga. Troque de app e volte: continua acesa.
+6. Instale o app: menu do Chrome › **Instalar app** (ou Adicionar à tela inicial). O ícone "Garçom" ou "Entregas" aparece. Abra pelo ícone e repita o passo 3.
+7. Bloqueie a tela, peça para alguém marcar um pedido como pronto e desbloqueie. O aviso chega ao desbloquear. Esse é o limite da v1, sem Web Push.
+8. Bloqueie a notificação nas configurações do site e volte. O quadro mostra "Bloqueada" e a explicação de como liberar.
+
+**iPhone (Safari).**
+1. No navegador, o quadro mostra a Notificação "Indisponível neste navegador" e a explicação do iPhone. O som toca com a tela aberta.
+2. Compartilhar › **Adicionar à Tela de Início**. Abra pelo ícone, toque em **Ativar avisos** e permita. **Enviar aviso de teste** mostra a notificação com o app aberto (iOS 16.4 ou mais novo).
+3. Com a tela bloqueada, não há aviso. Isso está escrito no quadro.
+
+### Frente de caixa usa Fomito.api na reserva e liberação (07/12)
+
+- **`frente.js`, `frPost`:** o `fetch` próprio saiu. A reserva, a renovação de 40 s e a liberação passam por `Fomito.api("POST", url, corpo, { semTravar: true, prazo: FR_TEMPO_MS })`. Ganham a conferência de "sem internet", as marcas `naoEnviado`, `semResposta`, `status` e `respondeu`, o cabeçalho do aparelho e a volta ao Portal no 401. A tela não fica "ocupada" a cada renovação.
+- **Saída da página (`pagehide`):** a liberação vai com `manter: true`, que no `api.js` é `keepalive` e sem prazo. O `fetch` sai na hora, ainda dentro do `pagehide`, porque `/frente/liberar` não é rota crítica (não há conferência antes). Só com o aparelho sem internet o envio espera a conferência e pode não sair; aí a reserva vence sozinha no servidor em 2 minutos. Não foi preciso `fetch` próprio nem `sendBeacon`.
+- **409 da reserva:** igual. "sendo recebida por X" mostra quem está recebendo e o botão **Assumir** do administrador, pela mensagem do servidor.
+- **404:** só fecha a conta (ou para a renovação) quando a mensagem é do nosso servidor (`respondeu`). Um 404 do proxy virava "a conta não existe".
+- **Sem resposta na reserva:** a tela mostra "Sem conexão com o servidor. Verifique a internet e tente novamente." com **Tentar novamente**, como antes. O texto do `api.js` ("pode ter sido registrada") é para vendas e pagamentos, e a reserva pode ser repetida sem risco.
+- **Venda e cobranças:** já usavam `Fomito.acao` com `tempo: FR_TEMPO_MS`. A regra da chave não mudou: a chave só é descartada num 4xx com a mensagem do servidor; com `naoEnviado`, a chave fica e a venda não vira pendente.
+- **Teste novo** em `test/lote3-api-navegador.test.js`: `frente.js` não tem `fetch(` próprio, e a liberação com `{ semTravar, manter }` sai no mesmo passo (`keepalive`, sem prazo, sem travar), mesmo com a conexão "sem".
+
+### 3C · Chave de envio contra pedido, rodada e recebimento em dobro (07/12)
+
+**Problema.** Quando a resposta de um envio se perdia ("sem resposta") e a pessoa tocava de novo, o servidor gravava duas vezes:
+- `POST /pedidos` (cardápio e Lançar pedido): **pedido em dobro**;
+- `POST /comandas/lancar` (QR, garçom e painel): **rodada em dobro na cozinha**;
+- `POST /convenios/:tel/receber`: **recebimento em dobro**.
+
+Além disso, "Fechar conta" ia só pelo número da mesa, e uma nova tentativa podia fechar a comanda seguinte da mesma mesa.
+
+**Modelo.** A venda da Frente de caixa (`frenteChave`). A tela manda uma chave por envio e repete a MESMA chave depois de "sem resposta". O servidor devolve o que já gravou. Sem chave (tela antiga), nada muda.
+
+**Servidor (`src/servicos.js`).**
+- **Pedido (`criarPedido`, ~638):**
+  - a chave vai em `dados.envio = { chave, hash, equipe }`, com índice único parcial `pedidos_envio` no fim do `schema.sql`;
+  - antes de conferir de novo horário, itens e caixa, a função procura a chave (`pedidoPeloEnvio`, ~611) e devolve o pedido achado só para o mesmo dono: a equipe, no Lançar pedido, ou o mesmo cliente, pelo celular da conta. Outro dono: 409 "Este envio não pertence a esta conta…" (texto corrigido na revisão);
+  - mesma chave com outro conteúdo (hash dos itens, modo, pagamento, endereço e "Já foi pago", como no `frenteHash`): 409 "Este pedido já foi registrado (#N) com outros itens.";
+  - duas tentativas ao mesmo tempo: a segunda esbarra no índice (23505) e devolve a primeira;
+  - limite de pedidos por hora: o limitador conta primeiro e, só quando ele recusa, um reenvio já gravado passa (`limiteOuReenvio`, `src/rotas.js`; corrigido na revisão);
+  - a chave não vai para as telas: `pedidoParaTela` (`src/estado.js` ~13), a resposta do `criarPedido` e, depois da revisão, também as respostas da equipe (`alterarPedido` e o fechamento).
+- **Rodada (`lancarNaComanda`, ~1308):**
+  - a rodada leva a chave, e as DUAS partes da rodada mista (com e sem cozinha, lote 10 da Etapa 3) levam a mesma;
+  - com a comanda travada, se já existe uma rodada com essa chave, a comanda volta como está, sem rodada nova, sem baixa de estoque e sem aviso (~1372);
+  - mesa sem comanda com duas tentativas ao mesmo tempo: o 23505 de `comandas_uma_aberta_por_mesa` refaz uma vez, e a segunda vira reenvio;
+  - pelo QR, o mesmo limite (o limitador primeiro; `rodadaJaGravada` só quando ele recusa);
+  - a chave das rodadas não vai para as telas (`comandaDaLinha`, ~41).
+- **Convênio (`receberConvenio`, ~2486):**
+  - coluna `chave` em `convenio_pagamentos`, com índice único parcial `convenio_pagamentos_chave` no fim do schema;
+  - o reenvio devolve o recebimento gravado (com o devido atual);
+  - outro cliente: 409; outro valor ou forma: 409;
+  - ao mesmo tempo: o 23505 devolve o primeiro;
+  - a gravação ficou em `receberConvenioNovo` (~2516), sem mudar as regras.
+- **Fechar conta (`fecharComanda`, ~1611):** a tela manda qual comanda estava vendo. Se não for a aberta, 409 "Esta mesa foi fechada e reaberta. Confira a conta.".
+  - **Diferença do plano:** o plano falava no número da comanda, mas a comanda aberta ainda não tem número (ele sai no fechamento). Por isso a identificação é o `abertaEm` da comanda, que as telas já têm.
+
+**Telas.**
+- `Fomito.novaChave()` usa o mesmo código do `frChave`, e `Fomito.comChave(nome, corpo, enviar)` está no `api.js` (~643 e ~662).
+- A chave fica guardada enquanto o conteúdo não muda. Ela é descartada depois do sucesso e quando o servidor responde 4xx com a mensagem dele. "Sem resposta" e "nada foi enviado" mantêm a chave.
+- Nas rotas com chave, a mensagem de "sem resposta" é: "Sem resposta do servidor. A operação pode ter sido registrada. Toque novamente para confirmar: ela não será registrada duas vezes." (`rede.js` ~230).
+- **Onde entrou:** nos envoltórios compartilhados, que cobrem todas as telas sem mexer nelas:
+  - `pedidos.js` (`criar`): cardápio (`confirmarPedido`) e painel (Lançar pedido);
+  - `comandas.js` (`lancar`): QR do cliente (`enviarParaComanda`), garçom (Enviar para a cozinha) e painel (lançar na mesa). A palavra-chave fica fora do conteúdo comparado;
+  - `convenios.js`: convênio recebido no painel;
+  - `comandas.js` (`fechar`) e `frente.js` mandam o `abertaEm`. Na Frente, o 409 "fechada e reaberta" fecha a janela, como "A conta mudou".
+
+**Testes.**
+- `test/lote3c-chave.test.js` (banco, 8):
+  - mesma chave em sequência e em `Promise.all` gera 1 pedido (cliente e Lançar pedido);
+  - chave de outro cliente ou da equipe dá 409;
+  - outros itens dão 409;
+  - chave inválida dá 400;
+  - sem chave, continua como antes;
+  - a chave não aparece no estado (equipe e cliente);
+  - rodada com a mesma chave: 1 rodada, inclusive na mesa sem comanda ao mesmo tempo e na rodada mista (nenhuma das duas partes em dobro);
+  - fechar com `abertaEm` de outra comanda dá 409;
+  - convênio com a mesma chave: 1 recebimento e 1 lançamento no caixa, em sequência e ao mesmo tempo.
+- `test/lote3-api-navegador.test.js`: a chave na tela. Mesma chave com o mesmo conteúdo; "sem resposta" e 502 mantêm; sucesso e 4xx do servidor descartam; conteúdo diferente gera chave nova; mensagem nova.
+
+**Suíte:** 410/410 (401 da `qualidade` em `591f392`, mais 9).
+
+**Limite (resolvido na revisão).** Antes, se o caixa fechasse ou um item esgotasse entre a 1ª tentativa e o reenvio da rodada, o reenvio era recusado. Agora a rodada repetida é conferida antes dessas conferências, como no pedido e no convênio.
+
+**Roteiro da 3C (computador, F12 › Rede).**
+1. **Cardápio do cliente.**
+   - Monte uma retirada e, em Rede, crie um perfil lento (ex.: 30 s de latência) ou marque **Offline** logo depois de tocar em Confirmar.
+   - Aparece "Sem resposta do servidor… Toque novamente para confirmar: ela não será registrada duas vezes.".
+   - Volte a rede e toque de novo: um pedido só no painel.
+2. **Garçom.** Faça o mesmo com "Enviar para a cozinha" numa mesa nova e numa rodada com bebida e lanche. Na cozinha, a rodada aparece uma vez só, e a bebida também.
+3. **Painel.** Faça o mesmo com o Lançar pedido, o lançar na mesa e o "Receber" do convênio. O extrato mostra um recebimento só.
+4. **Fechar conta.** Abra a conta de uma mesa em dois aparelhos. Feche num deles e abra a mesma mesa de novo. No outro aparelho, tente fechar: aparece "Esta mesa foi fechada e reaberta. Confira a conta.".
+
+### Revisão independente da 3C e correções (07/12)
+
+A revisão confirmou que o servidor deduplica certo. Ela achou **3 defeitos de dinheiro nas telas**, além de ajustes de função, segurança e texto. Os cenários do revisor viraram testes do repositório: `test/lote3c-chave.test.js` (banco) e `test/lote3-api-navegador.test.js` (tela).
+
+**Dinheiro.**
+1. **D1 · O "Fechar conta" do garçom reenviado fechava a comanda seguinte da mesa.**
+   - Causa: o `comandas.fechar` lia o `abertaEm` do estado ao vivo, na hora do envio. Se a mesa fosse fechada e reaberta com o mesmo total enquanto a resposta se perdia, o reenvio fechava a comanda nova e lançava o pagamento de novo.
+   - Correção: o garçom captura o `abertaEm` quando a janela de fechar abre (`garcom.js`, `abrirFechamento`) e o passa por parâmetro. A Frente de caixa já fazia assim.
+   - O reenvio agora dá 409 e não lança nada.
+2. **D2 · Uma chave antiga reaproveitada engolia um envio legítimo e igual.** Exemplos: as mesmas 2 cervejas 40 minutos depois; dois clientes sem nome no balcão com "Já foi pago".
+   - **Na tela,** a chave vencia em 3 minutos depois da última tentativa sem resposta (trocado na segunda revisão, abaixo: com o formulário aberto, ela não vence). Ela é descartada ao fechar a janela de lançar (garçom, Lançar pedido e convênio). Fica também no `sessionStorage`, para resistir a um recarregar da página.
+   - **No servidor,** só é reenvio o pedido, a rodada ou o recebimento com menos de 10 minutos. Depois disso, a mesma chave dá 409 "Este envio é antigo. Confira e lance de novo.", a tela descarta a chave e o próximo toque lança normalmente.
+   - **Em todas as telas** (garçom, QR, Lançar pedido, convênio e cardápio do cliente), quando o servidor devolve o que já estava gravado, aparece "Já estava registrado (#N às HH:MM). Confira antes de lançar de novo." no lugar de "enviado" ou "lançado". Na rodada, o "#N" vira o número do pedido da mesa ("2º pedido da mesa 04 às 19:40"), porque a comanda aberta ainda não tem número. No convênio, vira "recebimento #N".
+3. **D3 · No Lançar pedido › Mesa, a rodada que abre a comanda gerava chave nova no reenvio.**
+   - Causa: a 1ª tentativa ia com o nome e o celular, e o reenvio ia sem, porque a mesa já tinha nome.
+   - Correção: o nome e o celular saíram do conteúdo comparado da chave, como a palavra-chave.
+
+**Função.**
+- **F1:** no convênio, a chave é procurada de novo depois de travar o cliente. A 2ª tentativa ao mesmo tempo devolve o recebimento gravado, em vez de um 400 falso ("não é possível receber um valor maior").
+- **F2:** na rodada, o reenvio é conferido antes do caixa, dos itens (esgotado) e do horário da loja.
+  - A leitura é sem trava (só devolve o que já está gravado), com o mesmo acesso da trava: o celular já faz parte da comanda, ou a equipe não precisa da palavra.
+  - A trava da comanda não foi colocada antes da do caixa, para não inverter a ordem das travas, o que poderia travar duas operações uma esperando a outra.
+- **F3:** coberto pelo aviso "Já estava registrado".
+
+**Segurança e texto.**
+- A chave precisa ser texto (`typeof chave === 'string'`). Lista, objeto ou número dão 400.
+- O `envio` saiu das respostas da equipe (`alterarPedido` e o fechamento).
+- No limite de pedidos, o limitador conta primeiro, e a chave só é consultada quando ele recusa.
+- **T1:** no convênio, a janela de pagamento envia com ela aberta. Com "sem resposta", ela continua aberta, com os campos, para tocar de novo (`janelaPagamento` com `enviar`, `painel.js`).
+- **T2:** "não pertence a este aparelho" virou "não pertence a esta conta".
+
+**"Já foi pago" no Lançar pedido.**
+- A sugestão era travar os campos depois de "sem resposta". A solução adotada deixa o caixa e o valor recebido fora do conteúdo comparado da chave.
+- Assim, trocar um deles no reenvio manda a MESMA chave, e o servidor devolve o pedido gravado, com o aviso "Já estava registrado". Não há pedido em dobro, e a tela não precisou de um estado novo.
+- Trocar a forma de pagamento ou os itens continua sendo outro envio.
+
+**Testes novos.**
+- **Banco (7):**
+  - **A:** fechar reenviado depois de reabrir com o mesmo total dá 409, sem lançamento;
+  - **B:** a mesma rodada 40 minutos depois dá 409 "antigo" e, com chave nova, entra; dentro dos 10 minutos, volta com o número do pedido e a hora;
+  - **C:** "Já foi pago" no balcão: a chave antiga dá 409, o 2º pedido entra (e no caixa); ao mesmo tempo, 1 pedido e 1 lançamento; outro caixa ou valor recebido no reenvio devolve o mesmo pedido;
+  - **D (F1):** convênio quitado ao mesmo tempo com a mesma chave;
+  - **E:** chave só como texto de 8 a 80; reenvio de pedido cancelado devolve o cancelado; texto "esta conta";
+  - **F2:** reenvio da rodada com o item esgotado depois;
+  - a chave fica fora das respostas da equipe.
+- **Tela (4):**
+  - validade de 3 minutos, `esquecerChave` e `sessionStorage`;
+  - D1 (o `abertaEm` capturado) e D3 (a mesma chave sem o nome e com a palavra);
+  - "Já foi pago" com outro caixa;
+  - textos de "Já estava registrado".
+
+**Suíte:** 421/421.
+
+**Roteiro (acrescenta ao da 3C).**
+1. **Garçom.**
+   - Abra "Fechar conta", deixe a rede Offline logo depois de tocar em Confirmar e volte a rede.
+   - Em outro aparelho, feche e reabra a mesa com o mesmo consumo.
+   - No primeiro aparelho, toque de novo: aparece "Esta mesa foi fechada e reaberta. Confira a conta." e nada entra no caixa.
+2. **Cardápio, garçom, Lançar pedido e convênio.**
+   - Depois de um "sem resposta", toque de novo: aparece "Já estava registrado (…). Confira antes de lançar de novo.".
+   - Feche a janela e lance de novo: entra como envio novo.
+3. **Convênio.** Com Offline depois de "Receber pagamento", a janela continua aberta com os valores. Volte a rede e toque de novo.
+
+### Segunda revisão da 3C e correções (07/12)
+
+A segunda revisão confirmou as correções D1 e D3. Ela achou mais dois casos de duplicação, um aviso fraco e três problemas prováveis nas telas. Os cenários do revisor viraram testes do repositório.
+
+**Duplicação.**
+1. **A chave vencia em 3 minutos na tela, e um reenvio depois disso duplicava.**
+   - Com o formulário aberto, a chave não vence mais (`api.js`).
+   - Ela só é descartada no sucesso, num 4xx do servidor ou quando a janela fecha. Passados 10 minutos, quem recusa é o servidor.
+   - Ao abrir a página, as chaves guardadas no `sessionStorage` há mais de 10 minutos não voltam.
+2. **A rodada reenviada depois de a comanda fechar abria uma comanda nova em dobro.**
+   - Se a chave não está na comanda aberta, o servidor procura também nas comandas fechadas há menos de 10 minutos, antes do caixa e dos itens e de novo com a comanda travada (`recusarRodadaDeComandaFechada`).
+   - Achando, responde 409 "Esse pedido já entrou na comanda #N, fechada às HH:MM.". Isso vale também se outra pessoa já reabriu a mesa.
+   - O `rodadaJaGravada` do limite do QR enxerga essas comandas.
+
+**Aviso.**
+3. **O 409 de envio antigo agora diz o que já foi registrado:** "Já foi registrado há mais de 10 minutos (#N às HH:MM). Confira antes de lançar de novo." Na rodada, o rótulo é "2º pedido da mesa 04 às 19:40"; no convênio, "recebimento #77 às 19:40". A tela mostra a mensagem do servidor.
+- **Sugestão feita:** no "Já foi pago", o aviso de "Já estava registrado" diz em qual caixa o pagamento ficou, por exemplo "(#1042 às 19:40; pagamento registrado no caixa Gaveta do balcão)". O nome vem do lançamento do pedido no caixa novo.
+
+**Telas.**
+4. **Convênio:** a chave compara só o valor, a forma e o desconto, como no "Já foi pago". Mudar o caixa, o valor entregue ou a observação depois de "sem resposta" reenvia o MESMO recebimento.
+5. **Fechar a janela durante o envio.**
+   - O `Fomito.esquecerChave` não apaga uma chave com envio no ar; ela sai sozinha no sucesso ou no 4xx.
+   - Com o envio no ar, a janela não fecha (Esc, fundo e botão fechar mostram "Aguarde: … ainda está sendo enviado."). Vale na janela de pagamento do painel (`janelaPagamento`), na janela de lançar do garçom e no Lançar pedido (fechar, Esc, abrir de novo e editar).
+   - Como a janela não fecha, a resposta sempre chega com ela aberta. Por segurança, o Lançar pedido também não quebra se a janela já tiver saído: mostra o toast e atualiza a lista.
+6. **Lançar pedido:** Esc e abrir a janela de novo descartam as chaves do pedido e da rodada, menos a que está com envio no ar.
+
+**Testes.**
+- **Banco (`test/lote3c-chave.test.js`, 2 novos e 3 atualizados):**
+  - **X1:** o reenvio depois de fechar dá 409 com o número e a hora, sem comanda nova. Com a mesa já reaberta por outra pessoa, também dá 409 e a comanda nova não ganha a rodada. Depois de 10 minutos, entra como envio novo.
+  - convênio antigo com "recebimento #id";
+  - as mensagens novas de "antigo" na rodada e no pedido;
+  - o caixa no "Já foi pago" repetido.
+- **Tela (`test/lote3-api-navegador.test.js`):**
+  - a chave não vence com o formulário aberto (30 minutos), resiste a recarregar a página, não volta guardada há mais de 10 minutos e morre ao fechar;
+  - fechar com o envio no ar não apaga a chave;
+  - o convênio compara valor, forma e desconto;
+  - texto do caixa no aviso.
+
+**Suíte:** 425/425.
+
+## Etapa 4 · Permissões · lote 1 (base, sem mudar comportamento)
+
+Branch `etapa4` (worktree a partir de `qualidade` em `6ce51d4`). Plano: `ETAPA4-PLANO-TECNICO.md`, lote 1. **Nenhuma rota, serviço, `lerSessao` ou tela mudou**: quem entra continua vendo e fazendo exatamente o mesmo. O lote só prepara o banco, o catálogo e as funções que os lotes 2 a 6 vão usar.
+
+**O que mudou**
+- **Catálogo** (`public/compartilhado/js/permissoes.js`, novo; o mesmo arquivo no servidor e nas telas, como `caixas-receber.js`):
+  - `CATALOGO` (`:30-60`): as 29 chaves da tabela do plano, na mesma ordem, com nome visível e grupo (Telas; Pedidos e pagamentos; Caixa e financeiro; Gestão). A Frente de caixa usa a chave `tela.frente`;
+  - `ATENDENTE_PADRAO` (`:66-72`): as 17 chaves marcadas "sim" na coluna "Atendente migrado". "Ajustar a diferença" fica fora; `padraoDoAtendente(atendenteAjusta)` (`:75-76`) devolve o padrão com ela quando a loja tinha ligado `config.caixa.atendenteAjusta`;
+  - `TELA_DA_SECAO` (`:79-96`): cada página do painel (`data-secao` de `painel/index.html`) e a chave que a mostra. `dashboard` → `tela.visao_geral`; `caixa` → `tela.caixas`; `contas` (Configurações › Caixa) e `configuracoes` → `tela.configuracoes`;
+  - `limpar(lista)` (`:99-102`): deixa só chaves do catálogo, sem repetir, na ordem do catálogo.
+- **Banco** (`src/schema.sql:425-442`, não destrutivo, tudo com `IF NOT EXISTS`):
+  - tabela `perfis` (`id`, `nome` único, `permissoes text[]`, `teto_ajuste numeric(5,2)` entre 0 e 100, `sistema` único, `criado_em`);
+  - em `usuarios`: `perfil_id` (referência a `perfis`, **sem** `ON DELETE`: perfil com gente ligada não pode ser excluído), `permissoes_mais` e `permissoes_menos` (`text[]`, padrão vazio) e `teto_ajuste` (0 a 100). `usuarios.perfil` não mudou.
+- **Servidor** (`src/permissoes.js`, novo):
+  - `preparar()` (`:80-99`): **uma vez só**, com o marco `permissoes_v1` em `caixa_marcos` e `LOCK TABLE caixa_marcos IN EXCLUSIVE MODE` (o mesmo padrão de `contas.migrarRestaurante`), cria o perfil "Atendente" (`sistema = 'atendente'`) com o padrão e, se a loja tinha `config.caixa.atendenteAjusta` ligado, com `caixa.ajustar_diferenca`. A opção é lida direto do banco, não da memória. **Em toda inicialização**, liga ao perfil do sistema os atendentes ainda sem perfil. Perfil renomeado ou editado não volta ao original;
+  - `pode(usuario, chave)` (`:32-39`): admin = sim; tipo que não é atendente = não; com `usuario.permissoes` (lista), consulta a lista; sem a lista, usa o padrão de hoje (`padraoDaLoja`, `:24`, que segue a opção `atendenteAjusta` como `ajustes.podeAjustar`). **Uma chave fora do catálogo gera um erro**, para que uma guarda com nome errado não vire um buraco silencioso;
+  - `podeAlguma(usuario, ...chaves)` (`:42-46`), que também aceita uma lista;
+  - `efetivas(doPerfil, mais, menos)` (`:49-52`) = `(perfil ∪ mais) − menos`, só com chaves do catálogo; `menos` vence `mais`;
+  - `tetoDe(tetoPessoa, tetoPerfil)` (`:57-59`): o da pessoa; se ela não tiver, o do perfil; sem nenhum dos dois, `null`. Zero é um teto (não cai para o do perfil);
+  - `daPessoa(id)` (`:65-77`): lê do banco o perfil, as efetivas e o teto da pessoa. O admin recebe todas as chaves; garçom e motoboy, nenhuma; o atendente sem perfil recebe o padrão de hoje com os ajustes dele. A consulta é a mesma que o `lerSessao` vai precisar no lote 2.
+- **Inicialização**: `preparar()` é chamada logo depois de `loja.carregar()` em `src/server.js:87` (antes de aceitar requisições) e em `src/setup-db.js:33`.
+
+**Testes** (`test/permissoes-lote1.test.js`, novo, 13 testes):
+- **catálogo:** 29 chaves sem repetição, todas com nome e grupo; padrão com 17 chaves, sem "Ajustar a diferença"; toda página do `painel/index.html` tem chave em `TELA_DA_SECAO`; as telas do padrão são exatamente as `SECOES_ATENDENTE` de `painel.js`;
+- **esquema:** roda de novo sem erro;
+- **migração:**
+  - sem `atendenteAjusta`, cria "Atendente" com exatamente `ATENDENTE_PADRAO`; com a opção ligada, cria o padrão mais `caixa.ajustar_diferenca`;
+  - rodar duas vezes, ou com dois `preparar()` ao mesmo tempo, não duplica nem o perfil nem o marco;
+  - um perfil renomeado e editado não volta ao original;
+  - um atendente criado depois da migração é ligado na inicialização seguinte. Quem já tem outro perfil fica nele. Admin, garçom e motoboy não são tocados;
+- **equivalência:** com e sem `atendenteAjusta`, para as 29 chaves, `pode({perfil:'atendente'})` sem lista dá o mesmo resultado que o atendente migrado. Também bate com `ajustes.podeAjustar` de hoje. O atendente sem perfil recebe as mesmas efetivas;
+- **`pode`:**
+  - admin pode tudo (até com uma lista vazia);
+  - garçom, motoboy, `null` e um tipo desconhecido não podem nada, mesmo com a lista completa;
+  - `podeAlguma` funciona;
+  - uma chave errada gera um erro;
+- **`efetivas` e `tetoDe`:**
+  - `efetivas` respeita `mais` e `menos` (`menos` vence) e ignora chave inventada, nas funções e pelo banco;
+  - `tetoDe` usa o teto da pessoa ou, se ela não tiver, o do perfil (zero conta como teto). Um teto acima de 100% o banco recusa;
+- **exclusão:** perfil com gente ligada não pode ser excluído (o banco recusa).
+
+**Verificação:** a suíte completa passou com **273 de 273** (260 + 13 novos).
+
+**Para o lote 2 (proteção das rotas, `lerSessao` e estado)**
+- ~~O interruptor de Configurações › Caixa muda só a configuração~~ e ~~a Equipe não preenche `perfil_id`~~: os dois pontos foram corrigidos no lote 1b (ver "Revisão independente" abaixo). Quando as guardas passarem a usar `pode()`, o interruptor ainda precisa levar a Equipe › Perfis, como está no plano.
+- Se o perfil do sistema for excluído, a ligação da inicialização não faz nada, e os atendentes sem perfil ficam no padrão. O lote 4 decide se o perfil do sistema pode ser excluído.
+
+### Revisão independente (lote 1b)
+
+A revisão do commit `3a27eb6` **aprovou** a equivalência, a idempotência e o `pode()`. Ela também testou entradas estranhas: chave `null`, vazia, em maiúsculas ou `__proto__` geram erro, e um usuário mal formado é negado. Os pontos a corrigir foram estes:
+
+1. **[Segurança latente] O interruptor e o perfil podiam ficar diferentes.** O perfil "Atendente" copiava `atendenteAjusta` só na migração, e o interruptor continuava mudando só a configuração.
+   - `ajustes.definirQuem` (`src/caixa/ajustes.js:136-150`) agora faz, numa só transação, duas coisas: `permissoes.acertarAjusteDoAtendente` (`src/permissoes.js:108-114`) põe ou tira `caixa.ajustar_diferenca` do perfil `sistema='atendente'`, e `loja.salvarConfig` grava a configuração. Se a transação falhar, a config da memória é relida do banco.
+   - `loja.salvarConfig` (`src/loja.js:197-231`) aceita a transação de quem chama, pela opção `c` (`gravar`, `:188`).
+   - Também foi fechado um segundo caminho para a divergência. A tela de Configurações manda a config inteira no `PUT /config`, às vezes com um valor de antes do interruptor. Agora **só o `definirQuem` muda `atendenteAjusta`** (`:224`); nos demais casos fica o valor que já estava.
+2. **[Função] Ações do atendente de hoje sem chave no catálogo.** Elas usam a chave da tela onde ficam, em `ROTA_CHAVE` (`src/permissoes.js:116-128`), o começo do mapa "rota → chave" do lote 2. A tabela e as observações estão no `ETAPA4-PLANO-TECNICO.md` (`:89-98`).
+
+   | Rota | Chave |
+   |---|---|
+   | pausar a loja (`/loja/aberta`) | `tela.pedidos` |
+   | mesas e QR | `tela.comandas` |
+   | anexar comprovante e ver comprovante | `tela.movimentacoes` |
+   | `/clientes/novo` | `tela.clientes` |
+
+   O "ver comprovante" (`GET /financeiro/anexos/:id`) entrou junto com o anexar. Três pontos pedem atenção:
+   - **mesas:** mudar a quantidade de mesas talvez mereça uma chave própria; isso é decisão do dono;
+   - **cadastrar cliente:** na Frente de caixa, o lote 2 deve aceitar `tela.clientes` **ou** `tela.frente`;
+   - **pausar a loja:** o interruptor do topo deve sumir para quem não tem `tela.pedidos` (lote 5).
+3. **[Segurança] A Equipe liga o perfil na hora.** `POST /usuarios` (`src/rotas.js:145-155`, agora numa transação) e `PUT /usuarios` (`:185`) chamam `permissoes.acertarTipo` (`src/permissoes.js:94-101`):
+   - atendente novo, ou que passou a ser atendente, entra no perfil do sistema;
+   - quem continua atendente fica no perfil dele;
+   - quem deixa de ser atendente fica com `perfil_id`, `permissoes_mais`, `permissoes_menos` e `teto_ajuste` zerados.
+   - Sem o perfil do sistema, a pessoa entra sem perfil (com o padrão de hoje) e é ligada na próxima inicialização.
+4. **Fallback de `pode()`.** Sem a lista, só quem **não tem perfil** (`perfilId` nulo ou ausente) usa o padrão de hoje. Quem tem perfil e chega sem a lista é **negado** (`src/permissoes.js:34-42`).
+   - Hoje nada manda `perfilId`, então o comportamento não muda.
+   - Para o lote 2 ficaram prontos `daLinha()` (`:75-81`) e as colunas `CAMPOS_PESSOA` com a junção `JUNTAR_PERFIL` (`:65-67`). `daLinha()` sempre devolve `perfilId` e a lista; `daPessoa()` passou a usá-la.
+   - O plano foi atualizado (`ETAPA4-PLANO-TECNICO.md:109-114`).
+5. **Subida.** Em `src/server.js:83-93`, a nova `prepararPermissoes()` envolve `preparar()` num try/catch, como a Etapa 5. Uma falha avisa no terminal, o servidor sobe como antes e tenta de novo no próximo início. O `setup-db.js`, que roda à mão, continua parando no erro.
+
+**Testes** (`test/permissoes-lote1b.test.js`, novo, 9 testes):
+- `ROTA_CHAVE`: cada chave está no padrão do atendente, e cada rota existe hoje com a guarda `balcao`;
+- `pode()` com perfil e sem lista nega todas as chaves; sem perfil, dá o padrão. `daLinha()` sempre traz a lista;
+- `server.js` chama a preparação só dentro do try/catch;
+- **interruptor:** em cada passo (migrado, ligado, ligado de novo, desligado, religado), confere a config na memória e no banco, o perfil e `pode` com a lista igual a `pode` sem a lista nas 29 chaves. Também confere que o resultado é igual a `ajustes.podeAjustar`, que o `PUT /config` com a config velha não desfaz o interruptor e que o atendente não consegue mudá-lo (403). Se o interruptor mudar antes da migração, ela copia o valor do banco;
+- **`POST /usuarios`:** atendente entra com o perfil do sistema; garçom, motoboy e admin entram sem perfil; usuário repetido continua 409;
+- **`PUT /usuarios`:**
+  - garçom que passa a atendente ganha o perfil na hora;
+  - quem continua atendente fica no perfil próprio, com os ajustes;
+  - quem vira motoboy, garçom ou admin fica com tudo zerado;
+  - quem volta a ser atendente entra no perfil do sistema, sem nada de antes;
+  - o perfil que ficou sem ninguém pode ser excluído;
+- **sem o perfil do sistema:** o atendente é criado com o padrão e ligado na próxima inicialização.
+
+**Verificação:**
+- testes do lote e vizinhos: `permissoes-lote1`, `permissoes-lote1b`, `caixa-ajuste-diferenca`, `conta`, `fase-c-p6`, `seguranca` e o teste temporário do revisor passaram;
+- no teste do revisor, o caso do interruptor agora dá "hoje true, sem lista true, perfil migrado true";
+- suíte completa: **282 de 282** (273 + 9 novos).
+
+## Etapa 4 · Permissões · lote 2 (proteção das rotas e serviços, `lerSessao` com permissões e estado filtrado)
+
+Branch `etapa4`.
+- Antes do lote, a `qualidade` (`88da09e`, com a Etapa 3) foi juntada no commit `f3b5029`. Os conflitos ficaram assim:
+  - `src/loja.js`: `gravar(campos, versaoEsperada, c)` junta o 409 de versão da `qualidade` com a transação da Etapa 4;
+  - neste relatório: as seções da `qualidade` vêm primeiro, e a Etapa 4 depois.
+- A suíte da junção passou com 373 de 373.
+
+**Regra da publicação mantida:** o atendente migrado responde igual a antes em todas as rotas (matriz de equivalência abaixo). Ninguém perde nem ganha acesso.
+
+**O que mudou**
+- **Sessão** (`src/auth.js:61-75`): o `lerSessao` junta o perfil na mesma consulta (`CAMPOS_PESSOA` e `JUNTAR_PERFIL`), sem cache.
+  - `req.usuario` passa a levar `perfilId`, `perfilNome`, `permissoes` (sempre a lista, por `daLinha`) e `teto`.
+  - Uma mudança de permissão vale na próxima requisição, sem novo login.
+- **Guardas marcadas** (`src/auth.js:92-132`): toda guarda leva a marca `.guarda`, que o teste do mapa de rotas lê.
+  - `publica`: sem login.
+  - `exigir(...tipos)`.
+  - `exigirPode(...)`: o administrador, ou o atendente com pelo menos uma das chaves.
+  - `exigirTodas(...)`: o administrador, ou o atendente com todas as chaves.
+  - `exigirSalao(...)`: o garçom, pela regra fixa; o administrador; ou o atendente com uma das chaves.
+  - Uma chave errada numa guarda derruba a subida do servidor.
+- **Rotas** (`src/rotas.js` e `src/caixa/rotas.js`): as 132 rotas declaram a guarda. A tabela completa (rota → guarda de antes → guarda nova) está em `test/permissoes-lote2.test.js`.
+  - `balcao` e `garcom` viraram a chave da tela ou da ação. Todas essas chaves estão no padrão do atendente.
+  - `admin` virou a chave de gestão, que o padrão do atendente não tem:
+    - `tela.configuracoes`, `tela.cardapio`, `clientes.reativacao`, `pedidos.desconto`, `avaliacoes.ocultar`, `convenios.gerenciar`, `estoque.gerenciar` e `financeiro.gerenciar`;
+    - relatórios: `tela.relatorios` + `caixa.saldos`;
+    - conferir: `financeiro.gerenciar` + `caixa.saldos`.
+  - Continuam só com o administrador: a Equipe (`/usuarios`) e `PUT /financeiro/ajustes/quem`, porque o interruptor muda o perfil "Atendente".
+  - Etapa 3, conforme o pedido:
+    - `/frente/vender`, `acrescentar`, `reservar` e `liberar` → `tela.frente`;
+    - `/frente/desfazer` e `GET /frente/:num/desfazer` → `pagamentos.corrigir`;
+    - `/clientes/novo` → `tela.clientes` ou `tela.frente`;
+    - mandar a mesa para o caixa (`/comandas/conta`) segue com a regra de hoje (salão);
+    - fechar a conta da mesa → `exigirSalao('tela.comandas', 'tela.frente')`.
+  - Mesas e QR → `tela.comandas` (PLANO, seção 21).
+  - Escolhas que valem conferir:
+    - venda rápida → `tela.frente` ou `caixa.movimentar`; desfazê-la → `pagamentos.corrigir`;
+    - tirar item da comanda → `tela.comandas`; cancelar rodada ou comanda → `pedidos.cancelar`;
+    - ajuste da diferença: a rota pede `tela.fechamentos`, e o serviço confere `caixa.ajustar_diferenca`, com a mesma mensagem de antes;
+    - listas usadas por várias telas do caixa (`/financeiro/contas`, `categorias` e `travas`) → qualquer tela do caixa (`telasDoCaixa`, `src/caixa/rotas.js:16`).
+  - Duas conferências por dentro (`src/rotas.js:393` e `:449`):
+    - o "Lançar pedido" do painel (`POST /pedidos` com `painel`) pede `tela.pedidos`;
+    - lançar na mesa pelo painel (`POST /comandas/lancar`) pede `tela.comandas`.
+    - O cliente e o garçom seguem iguais.
+- **Serviços** (repetem a conferência; as mensagens ficaram as de antes):
+  - `caixa.todos`:
+    - `mov.podeVer` e `caixasVisiveis` (`src/caixa/movimentos.js:63-66` e `:281`);
+    - `contas.listar` (`contas.js:97`), `repasses` (`:64`) e `revisao.listar` (`:96`);
+    - `servicos.podeUsarCaixa` (`:1010`), em "Devolver de";
+    - estado (`estado.js:367`).
+  - `financeiro.gerenciar`:
+    - lançar com data de outro dia e mexer no que não é do dia (`movimentos.js:181` e `:209`);
+    - revisar fechamento (`revisao.js:131`);
+    - travar e destravar o mês (`travas.js:69` e `:91`);
+    - remover comprovante (`anexos.js:95`);
+    - assumir o recebimento de outra pessoa (`servicos.js:1650` e `:1677`).
+  - `caixa.ajustar_diferenca` (`ajustes.js:30`).
+  - Relatórios: `tela.relatorios` + `caixa.saldos` (`relatorios.js:36-38`).
+- **Estado filtrado** (`src/estado.js`):
+  - `sessao` leva `perfilNome`, `permissoes` e `teto` (`:278`);
+  - a configuração completa sai com `tela.configuracoes` (`:283`), e o cardápio completo, com a ficha, com `tela.cardapio` (`:286`);
+  - os caixas e os estornos dependem de `caixa.todos` (`:367`);
+  - a Visão geral sai com `tela.visao_geral` (`:395`).
+- **Sem "Ver saldos"** (`caixa.saldos`):
+  - ~~Em `src/rotas.js:30-37`, todas as respostas JSON de quem não tem a chave passam por `permissoes.esconderSaldos`.~~ **Corrigido no lote 2b (F1):** o filtro passou a ser por rota, e o estoque e o saldo inicial do cadastro ficam. Ver "Revisão de segurança do lote 2 e correções", abaixo.
+  - No estado, `semSaldosNoResumo` (`:191-198`; `estado.js:387`) também tira os totais do caixa aberto, que somados dariam o esperado: entrou, saiu, abriu com, cartão, Pix, troco, as entradas e saídas do dia e o contado do último fechamento. A diferença depois de confirmar continua (decisão 14).
+  - `/financeiro/contas` sai sem o `total` (`src/caixa/rotas.js:21`).
+  - As mensagens de erro não dizem o valor: `src/rotas.js:551` usa `mensagemSemSaldo`, que tira, por exemplo, "deveria ter R$ …", "tem R$ …" e "(R$ …)".
+- **Perfis prontos** (`src/permissoes.js:21-33` e `:159-169`, marco `permissoes_v2_perfis_prontos`):
+  - criados uma vez, sem ninguém ligado:
+    - **Gerente:** todas as chaves menos `tela.equipe` e `tela.configuracoes`, com teto de 10%;
+    - **Caixa:** `tela.frente`, `tela.pedidos`, `tela.comandas`, `tela.caixas` e `caixa.abrir_fechar`, sem saldos e sem desconto;
+  - um perfil apagado ou renomeado não volta;
+  - se a loja já tem um perfil com o mesmo nome, fica o dela.
+  - ~~Pus o `caixa.abrir_fechar` no Caixa porque "fecha às cegas" pressupõe fechar o caixa. **Confirmar com o dono.**~~ O dono decidiu em 07/12 (PLANO, seção 23): o Caixa também ganha `caixa.movimentar`, `tela.movimentacoes` e `pedidos.cancelar` (lote 2b).
+- `src/permissoes.js:17` carrega o banco na hora do uso (o `auth.js` usa o arquivo, e o teste de sessão roda sem banco).
+- O plano técnico foi atualizado (`ETAPA4-PLANO-TECNICO.md`, bloco "Servidor" e "Perfis prontos").
+
+**Testes** (`test/permissoes-lote2.test.js`, novo, 12 testes):
+- **mapa de rotas:** toda rota tem a guarda declarada como primeiro passo, e ela bate com a tabela fixa. Uma rota nova fora da tabela, ou uma rota da tabela que sumiu, faz o teste falhar. As chaves usadas existem no catálogo;
+- **matriz de equivalência:** nas 132 rotas, com e sem "o atendente também faz ajuste", passa quem passava antes, para estes tipos:
+  - administrador;
+  - atendente migrado;
+  - atendente sem perfil;
+  - garçom;
+  - motoboy;
+  - quem não entrou.
+
+  Atendente com perfil e sem lista só passa no que é público ou de qualquer pessoa da equipe;
+- **sessão:** traz o perfil e as permissões, no `lerSessao` e no estado;
+- **atendente migrado pelas rotas de verdade:**
+  - o estado vem sem Visão geral, só com os caixas dele e com saldo;
+  - contas, movimentos, sessões, avaliações e travas: 200;
+  - relatórios, travar o mês, clientes sumidos, conferir e o interruptor: 403;
+- **mudança sem novo login:**
+  - tirar a chave do perfil nega na hora (o estado também);
+  - liberar só para a pessoa volta a permitir;
+  - bloquear vence liberar;
+  - ganhar Relatórios vale na hora;
+- **sem "Ver saldos":**
+  - o estado, `/financeiro/contas`, o extrato, a lista de sessões e a sessão não trazem nenhuma chave de saldo, nem os totais do caixa aberto ou o `total`. **Mas não bastava:** as sessões ainda traziam abriu com, entrou e saiu, que somados davam o esperado. Corrigido no lote 2b (S2), com o teste da dedução;
+  - a mensagem de saldo insuficiente sai sem "R$"; quem vê saldos continua vendo o valor;
+  - os relatórios dão 403;
+- **`caixa.todos` e `financeiro.gerenciar`:**
+  - com as chaves, vê o Cofre (nas contas, no estado e no extrato), e travar e destravar o mês funciona pela rota;
+  - sem elas, o serviço de travar recusa;
+- **assumir recebimento:** o atendente comum recebe 409; com `financeiro.gerenciar`, assume e libera;
+- **estado filtrado:** com Visão geral, Configurações e Cardápio, vem igual ao do administrador; o atendente migrado continua com a configuração pública;
+- **conferências por dentro:** com só a Frente de caixa, "Lançar pedido" e lançar na mesa dão 403, e a Frente passa;
+- **perfis prontos:** as chaves e o teto de cada um, ninguém ligado, roda uma vez, não volta e respeita o perfil da loja.
+
+Também mudaram os testes anteriores:
+- em `test/permissoes-lote1.test.js`, a contagem passa a ser só a do perfil do sistema, e o perfil de teste foi renomeado para "Gerente do teste";
+- em `test/permissoes-lote1b.test.js`, o perfil foi renomeado, e o teste de `ROTA_CHAVE` passa a conferir a guarda `exigirPode` com a chave, em vez do antigo `balcao`.
+
+**Verificação:**
+- suíte completa: **385 de 385** (373 + 12 novos);
+- `node --check` em todos os arquivos de `src/`.
+
+**Para os próximos lotes**
+- **Lote 3 (teto):** os descontos continuam só com o administrador nos serviços (`SO_ADMIN_AJUSTA`, `regras.podeAjustar`). A rota `/pedidos/:num/ajuste` já pede `pedidos.desconto`, então o Gerente passa na rota e ainda é recusado no serviço até o lote 3.
+- **Lote 5 (telas):**
+  - o painel ainda usa `SECOES_ATENDENTE` e `ehAdmin`. Uma pessoa do perfil Caixa ou Gerente veria telas com respostas 403 ou sem saldo; por isso os dois perfis ficam sem ninguém até o lote 6;
+  - o interruptor "Recebendo pedidos" deve sumir sem `tela.pedidos`;
+  - as telas de abrir e fechar precisam tratar a ausência de `saldo`, `esperado` e dos totais;
+  - `estado.sessao.permissoes` já está pronto.
+- ~~**Ainda passa para quem não vê saldos:** o resumo de vendas do turno e os valores dos pagamentos do dia.~~ **Corrigido no lote 2b (S5, decisão do dono de 07/12):** o resumo sai só com as quantidades, e `/caixa/pagamentos` pede `pagamentos.corrigir`.
+- **Mensagens:** as recusas dos serviços ainda dizem "Só o administrador…" (as mesmas de antes). Trocar o texto fica para o lote das telas.
+
+### Revisão de segurança do lote 2 e correções (lote 2b)
+
+Uma revisão independente leu os commits `536bba1` e `f3b5029` e comprovou furos com testes próprios. Os cenários dela viraram testes do repositório (`test/permissoes-lote2b.test.js`). As correções vão por cima do lote 3, sem reescrever os commits revisados.
+
+**Segurança**
+- **S1. O `/estado` e as rotas públicas ignoravam o perfil.** Um perfil de lista vazia recebia clientes (com CPF e endereços), pedidos, equipe, mesas, estoque e o resumo do turno.
+  - Agora cada parte do estado vai só para quem tem a tela que a usa (`src/estado.js:364-412`). Sem a permissão, a parte vem vazia e a consulta nem é feita.
+
+    | Parte | Vai para quem tem |
+    |---|---|
+    | pedidos | `tela.pedidos`, `tela.frente` ou `tela.comandas` |
+    | comandas e mesas | `tela.comandas` ou `tela.frente` |
+    | clientes | `tela.clientes`, `tela.frente` ou `tela.pedidos` |
+    | equipe | `tela.equipe` (é o efeito real de "Ver a equipe") |
+    | estoque | `tela.estoque` |
+    | caixas do dia e onde o pagamento entra | uma tela que recebe ou mexe no caixa |
+
+  - As rotas públicas que também atendem a equipe ganharam a guarda nova `exigirSeEquipe` (`src/auth.js:140-158`), que entra na tabela fixa e na matriz:
+    - `/clientes/buscar` e `POST /clientes` → `tela.clientes`, `tela.frente` ou `tela.pedidos` (`src/rotas.js:343` e `:348`);
+    - `POST /pedidos` com `painel` → `tela.pedidos` (`:390`);
+    - `/comandas/lancar` → `tela.comandas` (`:447`);
+    - `/comandas/conta` → `tela.comandas` ou `tela.frente` (`:465`).
+  - Sem a permissão, a resposta é 403. O cliente do cardápio (`X-Tela: cliente`) e o garçom seguem como antes. As duas conferências que ficavam por dentro das rotas viraram essa guarda.
+  - O atendente migrado não perde nada.
+- **S2. O esperado vazava por `/financeiro/sessoes`.**
+  - Para quem não vê saldos, as sessões (abertas e fechadas, na lista e no detalhe) saem sem os valores que, somados, dão o esperado. `semSaldosNaSessao` (`src/permissoes.js:188-201`) tira, além do esperado, `abriuCom`, `entrou`, `saiu`, `ficou`, `contado`, `vendido`, `credito`, `debito`, `pix`, `levouCofre`, `cartao`, `troco` e `cedulas`. Ficam a diferença, os motivos e as quantidades.
+  - O teste confere que `abriuCom + entrou − saiu` não dá mais conta nenhuma, e que nenhum número da sessão é o saldo; não confere só os nomes das chaves.
+- **S3. O detalhe do fechamento não conferia o caixa.** Agora `revisao.detalhe` aplica `mov.podeVer` (`src/caixa/revisao.js:121`); um caixa que a pessoa não vê dá 403.
+- **S4. Configurações liberava qualquer caixa para o atendente.**
+  - Criar um caixa já liberado ou mudar o campo `atendente` agora pede `caixa.todos`, ou ser o administrador (`src/caixa/contas.js:141-198`).
+  - Editar ou excluir um caixa que a pessoa não vê, ou mandar o cartão e o Pix para ele, é recusado (`:142-145`, `:181`, `:238`).
+- **S5. Decisão do dono de 07/12 (PLANO, seção 23, na `qualidade`).** Para quem não tem `caixa.saldos`:
+  - **Movimentações:** só os lançamentos do dia, do dia da loja (que vira de madrugada) até hoje, e sem os totais (`totais: null`, sem saldo inicial, final ou acumulado). O período pedido é ignorado. O detalhe de um lançamento de outro dia dá 403. A exportação sai sem as linhas de totais. Ver `src/caixa/movimentos.js:308-317`, `:393` e `:412`, e `src/caixa/exportar.js:105` e `:125`.
+  - **Resumo do turno no estado:** só as quantidades, sem valores em R$, e o turno sai sem o fundo e as bolsas (`resumoSemValores`, `src/permissoes.js:214`; `src/estado.js:388`).
+  - **`/caixa/pagamentos`:** pede `pagamentos.corrigir` (`src/rotas.js:519`).
+- **S6.** Fica coberto pelo S1.
+
+**Função**
+- **F1. O filtro de saldos é por rota.** O filtro aplicado a todas as respostas apagava o `saldo` do estoque (a quantidade) e o saldo inicial do cadastro.
+  - Agora `src/rotas.js:34` só marca `req.semSaldos`. Cada rota do caixa escolhe o filtro dela, com `tirarSaldos('contas' | 'extrato' | 'sessoes' | 'sessao' | 'caixa')` (`src/permissoes.js:224-251`).
+  - As rotas com filtro:
+    - contas (`src/caixa/rotas.js:21-24`);
+    - extrato e detalhe (`:32` e `:60`);
+    - sessões (`:71-72`);
+    - abrir, fechar e juntar (`src/rotas.js:495-498`);
+    - "Devolver de" (`:408` e `:509`);
+    - fechamentos antigos (`:523-524`).
+  - O `/estado` tira os saldos à parte (`semSaldosNoResumo`). Isso também resolve o custo de varrer o estado inteiro, com até 5.000 clientes.
+  - O estoque e o saldo inicial do cadastro ficam.
+- **F2. O mapa de rotas desce em todo sub-roteador.**
+  - O teste (`test/permissoes-lote2.test.js`, `lerMapa`) agora percorre de forma recursiva toda camada com `handle.stack`, e falha com um sub-roteador não listado.
+  - Um teste prova que uma rota fictícia em `r.use('/x', Router())` e uma rota com `r.all` são pegas.
+  - Outro teste confere as rotas do `server.js` (`/saude`, `/api/eventos`, `/img/:id` e os redirecionamentos) contra uma lista fixa.
+- **F3. Abrir e fechar às cegas** (decisão do dono de 07/12), no módulo novo `src/caixa/contagem-cega.js`:
+  - quem não vê saldos e conta errado recebe "Conte de novo (tentativa 1 de 3)", sem o valor e com `codigo: 'recontar'`;
+  - antes da 3ª contagem errada, nem com o motivo a contagem é aceita;
+  - depois da 3ª, só com o motivo (`codigo: 'motivo'`), e a contagem registrada é a última;
+  - toda tentativa (valor, horário e quem contou) fica na auditoria (`contagem_abertura` / `contagem_fechamento`) e na sessão (`dados.contagensAbertura` / `dados.contagensFechamento`);
+  - a tentativa recusada é gravada e o erro sai depois do commit (`src/servicos.js:177-220` e `:556-616`);
+  - quem vê saldos continua como antes: não bateu, pede o motivo na hora.
+
+**Prováveis e sugestões**
+- **P2:** um teste estático confere toda chave literal de `pode`, `podeAlguma`, `exigirPode`, `exigirTodas`, `exigirSalao`, `exigirSeEquipe` e `ve` em `src/`, sem os comentários, contra o catálogo.
+- **P3:** dentro da transação de quem chama, `loja.gravar` não mexe mais na memória (`src/loja.js:214`), e o `definirQuem` recarrega depois do commit (`src/caixa/ajustes.js:145`).
+- **Mensagens:** `mensagemSemSaldo` mexe só nas mensagens de saldo (`src/permissoes.js:255`). Antes apagava o "(R$ X)" de mensagens que não são de saldo, como "O desconto deve ser menor que o valor do pedido (R$ 45,00)".
+- **Texto:** o comentário de `src/server.js:83` foi corrigido.
+- **Anotado para o lote 4 (não feito aqui):**
+  - proibir apagar o perfil "Atendente" do sistema;
+  - não aceitar "atendente sem perfil" como forma de tirar acesso. Hoje um atendente com `perfil_id` nulo cai no padrão completo do atendente (17 permissões; o revisor confirmou).
+
+**Perfil pronto "Caixa"** (decisão do dono de 07/12)
+- Passa a ter `tela.frente`, `tela.pedidos`, `tela.comandas`, `tela.caixas`, `caixa.abrir_fechar`, `caixa.movimentar`, `tela.movimentacoes` e `pedidos.cancelar` (`src/permissoes.js:32`). Fica sem `caixa.saldos` e sem desconto.
+- O marco `permissoes_v2_perfis_prontos` ainda não foi publicado, então só a definição mudou. Os testes recriam os perfis.
+
+**Testes**
+- `test/permissoes-lote2b.test.js` é novo, com 11 testes:
+  - P2, sem banco;
+  - S1, com o estado do perfil vazio, as rotas públicas da equipe e "Ver a equipe";
+  - S2, com a dedução do esperado;
+  - S3, S4 e S5;
+  - F1, com o estoque e o cadastro;
+  - F3, com o fechamento em 4 contagens, a abertura em 4 e a que bate de primeira, além de quem vê saldos;
+  - P3.
+- `test/permissoes-lote2.test.js` ganhou:
+  - o mapa recursivo e os 2 testes novos (sub-roteador fictício e `server.js`);
+  - a tabela com as 5 guardas `equipe(...)`;
+  - na matriz, o atendente com lista vazia;
+  - o perfil Caixa novo.
+- Os testes temporários do revisor também rodaram: os cenários que provavam o furo agora falham (A, C e H), e os outros passam.
+
+**Verificação:**
+- os testes de permissões e os vizinhos passaram;
+- suíte completa: **411 de 411** (398 + 11 novos + 2 novos no mapa).
+
+### Lote 2c · ajuste do F3 (abrir e fechar às cegas)
+
+O dono decidiu que a pessoa **pode** recontar até 3 vezes, não que **tem de** recontar 3 vezes. O lote 2b recusava o motivo antes da 3ª contagem; agora:
+- **Contagem errada, até a 3ª:** a resposta (400, `codigo: 'recontar_ou_motivo'`) oferece as duas saídas: "Conte de novo (tentativa N de 3) ou confirme com o motivo da diferença". Com o motivo, aceita já na 1ª ou na 2ª contagem (`src/caixa/contagem-cega.js`, `conferir`).
+- **Depois da 3ª contagem errada:** só aceita com o motivo (`codigo: 'motivo'`).
+- **Como antes:**
+  - a contagem registrada é a última;
+  - todas as tentativas ficam na auditoria e na sessão;
+  - o esperado nunca aparece, nem na mensagem nem na resposta.
+
+**Teste** (`test/permissoes-lote2b.test.js`, F3):
+- **Fechamento:**
+  - 1ª e 2ª erradas dão `recontar_ou_motivo`; a 3ª dá `motivo`; a 4ª, com motivo, fecha com a última contagem;
+  - as 4 tentativas ficam na sessão e na auditoria.
+- **Abertura:**
+  - uma errada e, na 2ª, o motivo: abre com a 2ª contagem;
+  - errada já com o motivo na 1ª: abre de primeira.
+- **Bate de primeira:** fecha sem recontar.
+- **Quem vê saldos:** segue como antes.
+
+O plano técnico foi atualizado.
+
+## Etapa 4 · Permissões · lote 3 (teto de desconto)
+
+Branch `etapa4`, por cima do lote 2 (`536bba1`, em revisão independente; não foi reescrito).
+
+**Regra:**
+- garçom e motoboy nunca dão desconto nem acréscimo;
+- o administrador sempre, sem teto;
+- os demais precisam da permissão **"Dar desconto ou acréscimo"** (`pedidos.desconto`), e o desconto vai até o teto em %: o da pessoa ou, se ela não tiver, o do perfil;
+- o acréscimo não tem teto em %, mas continua com o limite de **R$ 200 para todos**, inclusive o administrador;
+- o atendente de hoje não tem a chave, então continua recebendo "Só o administrador pode dar desconto…". **Ninguém ganha acesso.**
+
+**O que mudou**
+- **`src/regras.js`:**
+  - `podeAjustar(quem)` (`:138`): garçom e motoboy nunca; os demais por `permissoes.pode(quem, 'pedidos.desconto')`.
+  - `conferirTeto(quem, total, cobrado, onde)` (`:155`): quando o desconto (total − cobrado) passa de `arred(total × teto ÷ 100)`, devolve 403 com "O desconto passa do seu limite de 10% (até R$ 4,50 neste pedido). Chame quem tem permissão.". O arredondamento é o mesmo do desconto em %, para 10% exatos nunca serem recusados.
+  - `limiteDe(quem, total)` (`:166`): o limite em % e em reais, ou `null` quando não há teto.
+  - `conferirAjuste(total, ajuste, por, quem, onde)` (`:170-177`): passa a receber o **usuário**. A ordem das conferências é permissão (403), R$ 200 a mais (400), motivo (400) e teto (403). `quem` ainda pode vir como o texto do tipo (`'admin'`, `'atendente'`), para quem não mudou.
+- **`src/servicos.js`:** o teto vale nos nove caminhos.
+
+  | Caminho | Linha | Teto sobre | Texto |
+  |---|---|---|---|
+  | `corrigirMovimento` | `:352-354` | a parte | "neste pagamento" |
+  | `criarPedido` (pago antes) | `:677` | o total do pedido | "neste pedido" |
+  | `ajustarPedido` (desconto em valor e em %) | `:764-786` | o total do pedido | "neste pedido" |
+  | `pagarPedido` | `:810` | o total do pedido | "neste pedido" |
+  | `avancarPedido` | `:864` | o total do pedido | "neste pedido" |
+  | `concluirEntrega` | `:1205` | o total do pedido | "neste pedido" |
+  | `fecharComanda` | `:1557` | o total da conta | "nesta conta" |
+  | `venderNaFrente` | `:1826` | o total da venda | "neste pedido" |
+  | `receberConvenio` | `:2430-2431` | o que o cliente devia | "nesta conta" |
+
+  - Na entrega, na prática, só o motoboy (nunca) e o administrador (sem teto) chegam ao `concluirEntrega`.
+  - O desconto já dado no botão "Pagamento" (por quem tinha permissão) não é conferido de novo na hora de receber. Um "outro valor" na hora é comparado com o total original, então dois descontos não somam acima do teto.
+- **`src/rotas.js`:** as rotas passam `req.usuario`, com o `teto` vindo do `lerSessao`:
+  - `POST /pedidos` (`:397`) e `/pedidos/:num/ajuste` (`:403`);
+  - `/pedidos/:num/entregar` (`:412`);
+  - `/convenios/:telefone/receber` (`:489`);
+  - `/caixa/corrigir` (`:503`);
+  - `/frente/vender` (`:506`).
+  - `pagar`, `avancar` e `fechar` já passavam o usuário.
+- **`src/permissoes.js:54`:** sem a lista, `pode()` só consulta a loja para "Ajustar a diferença". Assim, `podeAjustar('atendente')` não carrega a loja nem o banco (o teste sem banco de `pedido-dinheiro` continua igual).
+- **Tela** (`public/compartilhado/js/ajuste-valor.js`), só o simples:
+  - `permitido()` (`:44`) segue a permissão: administrador; ou `pedidos.desconto` em `Fomito.estado.sessao.permissoes`; garçom e motoboy nunca;
+  - `limite(total)` e `textoLimite(total)` (`:51-58`);
+  - o bloco "Cobrar outro valor" mostra "Seu limite: até 10% (R$ 4,50)" (`:93`);
+  - `problema()` (`:66`) recusa antes de enviar, com o mesmo texto do servidor.
+  - Valem nas janelas que já usam o bloco (Pedidos, pagamento, retirada, mesa) e no "Corrigir pagamento" e no desconto do convênio, que já usavam `permitido()`.
+  - A janela de desconto em % do botão "Pagamento" e a da Frente de caixa só ganham a permissão (o servidor recusa acima do teto); o limite visível nelas fica para o lote 5.
+  - `Fomito.pode` também fica para o lote 5.
+
+**Decisão a confirmar:** quem tem a permissão de desconto num perfil **sem teto definido** não tem limite em % (só os R$ 200 no acréscimo). Os perfis prontos já vêm com teto: o Gerente tem 10%, e o Caixa não tem a permissão. Se o dono preferir que "sem teto" seja "sem desconto", basta mudar `tetoDe` em `src/regras.js:146`.
+
+**Testes** (`test/permissoes-lote3.test.js`, novo, 13 testes):
+- **regras:**
+  - quem pode: administrador, atendente de hoje, sem perfil, garçom e motoboy, mesmo com todas as chaves;
+  - limite exato (R$ 4,50 passa; R$ 4,51 não);
+  - "nesta conta", teto de 12,5%, acréscimo sem teto, administrador e perfil sem teto;
+  - arredondamento do %;
+  - `conferirAjuste` com o usuário (outro valor);
+  - R$ 200 a mais para todos;
+- **tela** (o `ajuste-valor.js` rodando de verdade):
+  - permissão por tipo e pela chave;
+  - "Seu limite: até 10% (R$ 4,50)";
+  - `problema()` no limite e um centavo acima;
+  - bloco escondido sem a permissão;
+- **os nove caminhos do servidor, nos três modos:**
+  - `ajustarPedido` em **valor** e em **%**, com acréscimo de até R$ 200;
+  - **outro valor** em `pagarPedido`, `avancarPedido` (retirada), `criarPedido` (pago antes), `fecharComanda` ("nesta conta"; o garçom nunca), `venderNaFrente`, `corrigirMovimento` ("neste pagamento", sobre a parte; o atendente continua trocando a forma) e `receberConvenio` (sobre o que devia);
+  - `concluirEntrega`: o motoboy nunca, o administrador sem teto;
+- **pela rota de verdade:** uma pessoa do perfil pronto Gerente recebe 403 com a mensagem a R$ 4,51 e 200 a R$ 4,50. Com o teto só dela (5%), vale o dela na próxima requisição: 403 a R$ 4,50 com "até R$ 2,25" e 200 a R$ 2,25.
+
+**Verificação:**
+- testes do lote e vizinhos: `pedido-dinheiro`, `pago-antes`, `etapa3-frente-venda`, `fase-c-equivalencia`, as revisões da Etapa 3 e `permissoes-lote2` deram 133 de 133;
+- suíte completa: **398 de 398** (385 + 13 novos).
+
+**Para os próximos lotes**
+- **Lote 5:**
+  - `Fomito.pode`;
+  - o limite visível na janela de desconto em %/R$ do botão "Pagamento" e na Frente de caixa (`frente.js` tem o bloco próprio);
+  - trocar "Só o administrador pode dar desconto…" por um texto que sirva também para os perfis.
+- **Lote 6:** o campo de teto da pessoa e do perfil na tela Equipe. O banco já aceita de 0 a 100.
+
+## Etapa 4 · Permissões · lote 4 (API da Equipe e dos Perfis)
+
+Branch `etapa4`, por cima do lote 2c (`e55ebd9`).
+
+**Regra:** gerir a Equipe e os Perfis é **só do administrador** e não é uma permissão delegável. Uma pessoa do painel com todas as chaves do catálogo continua recebendo 403.
+
+**O que mudou**
+- **Rotas** (`src/rotas.js:146-150`, guarda `admin`). As cinco rotas novas entraram na tabela fixa do mapa de rotas, com o "antes" `nova-admin` (só o administrador passa).
+
+  | Rota | O que faz |
+  |---|---|
+  | `GET /usuarios` | a Equipe com o acesso de cada um: perfil, efetivas, liberadas, bloqueadas e o teto próprio, sem senha |
+  | `GET /perfis` | os perfis, com quantas pessoas cada um tem, mais o catálogo e os grupos para a tela |
+  | `POST /perfis` | cria um perfil |
+  | `PUT /perfis/:id` | edita um perfil |
+  | `DELETE /perfis/:id` | exclui um perfil |
+
+- **Validações dos perfis** (`src/permissoes.js:153-250`):
+  - nome de 2 a 40 letras e único (repetido: 409);
+  - só chaves do catálogo (chave desconhecida: 400) e pelo menos uma `tela.*` (400);
+  - teto maior que 0 e até 100 (aceita "12,5"), e só com `pedidos.desconto` (400).
+- **Excluir** (`:237-249`):
+  - perfil com gente ligada: 409 ("tem N pessoas. Troque o perfil delas antes de excluir.");
+  - **o "Atendente" do sistema nunca se exclui** (409), mesmo sem ninguém ligado;
+  - ele pode ser editado, sem perder a marca de sistema, e não pode ficar sem nenhuma tela. Editar "Ajustar a diferença" nele acerta junto, na mesma transação, o interruptor de Configurações › Caixa (`:216`), e os dois nunca ficam diferentes.
+- **Equipe** (`POST` e `PUT /usuarios`, `src/rotas.js:160-202`): aceitam `perfilId`, `mais`, `menos` e `teto`, validados por `lerAcesso` (`src/permissoes.js:172`); `acertarTipo` grava (`:114-138`).
+  - O corpo antigo, só com `{ perfil: 'atendente' }`, fica no perfil que a pessoa já tinha ou cai no "Atendente" do sistema.
+  - `perfilId: null` ou um perfil que não existe: 400.
+  - O teto só da pessoa exige "Dar desconto ou acréscimo" nas permissões efetivas dela. É conferido quando o corpo mexe no acesso; o corpo antigo salva o resto como antes.
+  - Quem deixa de ser atendente fica sem perfil, sem liberadas, sem bloqueadas e sem teto.
+- **Decisão: "atendente sem perfil" não é uma forma de dar acesso** (`src/permissoes.js:82` e `:98`).
+  - **Antes da migração** (marco `permissoes_v1` ausente, ou se a migração falhou na subida), `perfil_id` nulo continua dando o padrão de hoje, para ninguém perder acesso.
+  - **Depois da migração**, todo atendente tem perfil: a migração liga, e a Equipe exige um perfil (`perfilId` nulo dá 400; o corpo antigo cai no do sistema). Se ainda assim aparecer um atendente com `perfil_id` nulo, ele **não pode nada**, e a próxima subida o liga ao "Atendente".
+  - Escolhi a segunda saída das duas oferecidas: negar com `perfil_id` nulo depois da migração, em vez de uma restrição `NOT NULL` no banco. Uma restrição exigiria validar as linhas antigas antes do backfill, que roda depois do `schema.sql`.
+  - O estado usa a mesma regra a cada requisição (a consulta do `lerSessao` lê o marco), sem depender da memória do processo.
+- **`PUT /financeiro/ajustes/quem`** continua só para o administrador, por compatibilidade (`src/caixa/rotas.js:77`).
+- **Anotado para a junção com a Etapa 5:** a rota do modo da taxa (`PUT /financeiro/taxa-modo`) e o `definirModo` devem usar `tela.configuracoes` (guarda `exigirPode('tela.configuracoes')`, e uma linha nova na tabela do mapa de rotas). Essa rota ainda não existe nesta branch.
+
+**Testes** (`test/permissoes-lote4.test.js`, novo, 8 testes):
+- **escalada:** uma pessoa com todas as chaves (perfil com tudo + liberadas com tudo) recebe 403 em `GET/POST/PUT/DELETE /usuarios`, `GET/POST/PUT/DELETE /perfis` e `PUT /financeiro/ajustes/quem`. Ela não vira administradora, não muda o perfil de ninguém e não cria ninguém;
+- **perfis:**
+  - 400 para chave desconhecida, lista que não é lista, teto 150, teto 0, teto sem desconto, sem tela, lista vazia e nome curto ou longo;
+  - 409 para nome repetido;
+  - criar (sem repetir, na ordem do catálogo, teto "12,5"), editar, 404 e listar (o do sistema primeiro, com os prontos, o catálogo e as pessoas);
+- **excluir:** em uso 409; o "Atendente" do sistema 409, com ou sem gente; sem ninguém sai; de novo, 404;
+- **o "Atendente" do sistema:** editar mantém a marca e acerta o interruptor na memória e no banco; sem nenhuma tela, 400;
+- **`POST` e `PUT /usuarios`:**
+  - o corpo antigo cai no sistema;
+  - com o acesso, grava os quatro campos;
+  - 400 sem criar ninguém para chave desconhecida, lista inválida, teto 150, perfil que não existe, `perfilId` nulo e teto sem desconto;
+  - no `PUT`, o corpo antigo mantém tudo, a troca de perfil limpa, e `perfilId` nulo dá 400;
+  - `GET /usuarios` traz o acesso, sem senha;
+- **decisão:** atendente sem perfil depois da migração recebe a sessão sem permissões, e as rotas dão 403; a próxima subida o liga;
+- **último administrador:** rebaixar a si mesmo ou se excluir dá 400. Rebaixar outro administrador coloca a pessoa no perfil do sistema.
+
+Também mudaram:
+- `test/permissoes-lote1.test.js`: o atendente sem perfil depois da migração passa a ter `[]`, e antes dela, o padrão;
+- `test/permissoes-lote2.test.js`: as cinco rotas novas na tabela.
+- `test/permissoes-lote2b.test.js` (F1): compara o movimento do item criado no teste, e não o primeiro da lista. Na suíte inteira, os outros arquivos deixam movimentos de estoque no mesmo banco, e a ordem mudava (falhou uma vez na suíte, passava sozinho).
+
+**Verificação:**
+- testes de permissões, `conta` e `fase-c-p6`;
+- suíte completa: **419 de 419** (411 + 8 novos).
+
+**Para os próximos lotes**
+- **Lote 5 (telas):** `Fomito.pode`, `podeVer` dinâmico, a troca dos `ehAdmin` e as telas tratando `recontar_ou_motivo`/`motivo`, Movimentações sem totais e as partes vazias do estado.
+- **Lote 6 (tela Equipe):** usar `GET /usuarios`, `GET /perfis` e o catálogo que ele traz. Quem já estiver ligado aos perfis prontos verá as telas antigas até o lote 5.
+
+## Etapa 4 · Permissões · lote 5 (telas obedecem às permissões)
+
+Branch `etapa4`, por cima do lote 4 (`92c3182`). O servidor continua conferindo tudo (lotes 2 a 4). Este lote faz as telas mostrarem só o que a pessoa pode usar.
+
+**O que mudou**
+- **`Fomito.pode(chave)` e `Fomito.teto()`** (`public/compartilhado/js/permissoes.js:125-126`):
+  - leem `Fomito.estado.sessao`, que chega a cada `/estado`;
+  - o administrador pode tudo, garçom e motoboy não podem nada do catálogo, e o atendente pode o que está na lista dele;
+  - `ORDEM_DAS_SECOES` (`:105`) define a página inicial: a primeira permitida.
+  - O catálogo passou a carregar no painel e no garçom, antes da sessão (`index.html`).
+- **Painel** (`public/painel/painel.js`):
+  - `pode` (`:24`), `souAdmin` (`:25`, só para gerir a Equipe e o interruptor) e `podeVer` pela tabela `TELA_DA_SECAO` (`:26`). A lista fixa `SECOES_ATENDENTE` saiu;
+  - a página inicial é a primeira permitida (`:28` e `:2331`). Sem nenhuma tela, aparece o aviso "Seu perfil não tem telas liberadas. Fale com o administrador." (`semTelas`, `:125`);
+  - `aplicarMenu` (`:137`) mostra só as páginas permitidas e esconde o interruptor "Recebendo pedidos" de quem não tem `tela.pedidos`;
+  - quando as permissões mudam (a cada `/estado`), o menu é refeito e aparece "Seu acesso foi alterado pelo administrador." (`:155`). A página aberta que deixou de ser permitida dá lugar à primeira permitida;
+  - os botões do aviso do turno (abrir, fechar, juntar) exigem `caixa.abrir_fechar` (`:209`);
+  - registrar o pagamento exige `tela.pedidos` (`:611`);
+  - no menu do usuário, o atalho Equipe é só do administrador, e Configurações exige `tela.configuracoes` (`:2316`). Os atalhos são conferidos a cada vez que o menu abre (`compartilhado/js/conta.js:176`), e o topo do menu mostra o nome do perfil da pessoa (`:175`).
+- **Os `ehAdmin` viraram chaves:**
+
+  | Tela | Ação | Chave |
+  |---|---|---|
+  | `avaliacoes.js` | ocultar | `avaliacoes.ocultar` |
+  | `caixa.js` | editar e criar caixa, desativados | `tela.configuracoes` |
+  | `caixa.js` e `pedido.js` | "Devolver de" | `caixa.todos` |
+  | `clientes.js` | reativação | `clientes.reativacao` |
+  | `clientes.js` | ligar convênio | `convenios.gerenciar` |
+  | `convenios.js` | criar, editar e retirar pedido | `convenios.gerenciar` |
+  | `estoque.js` | excluir, cancelar compra e modo | `estoque.gerenciar` |
+  | `estoque.js` | aviso das fichas | `tela.cardapio` |
+  | `fechamentos.js` | revisar e travar o mês | `financeiro.gerenciar` |
+  | `fechamentos.js` | ajuste da diferença | `caixa.ajustar_diferenca` (`:723`) |
+  | `financeiro.js` | data de outro dia, forma do repasse e remover comprovante | `financeiro.gerenciar` |
+  | `frente.js` | assumir o recebimento | `financeiro.gerenciar` |
+
+  - O bloco do interruptor em Configurações › Caixa continua com `souAdmin()`.
+- **Botões que o servidor recusaria agora ficam escondidos:**
+
+  | Botão | Chave |
+  |---|---|
+  | "Cancelar" do pedido (`pedido.js`) e da rodada da mesa (`comandas.js`) | `pedidos.cancelar` |
+  | "Desfazer venda" da Frente e o bloco "Pagamento" das Movimentações (`caixa.js:1007`) | `pagamentos.corrigir` |
+  | "Movimentações" da linha do caixa (`caixa.js:848`) | `tela.movimentacoes` |
+  | "Histórico de fechamentos" (`:955`) | `tela.fechamentos` |
+  | Abrir, fechar e "Unir ao dia de hoje" | `caixa.abrir_fechar` |
+  | "Nova movimentação" (`financeiro.js:292`) | `caixa.movimentar` |
+  | "Exportar" (`:232`) | `exportar` |
+
+- **Garçom embutido no painel** (`public/garcom/garcom.js:19`): a pessoa do painel precisa de `tela.comandas`. Sem ela, a janela embutida mostra o aviso, e a página volta ao painel.
+- **Às cegas** (sem `caixa.saldos`; `caixa.js:767`, `cego()`):
+  - **Página Caixas:** sem a coluna Saldo e sem o total; o resumo de hoje mostra quantos lançamentos e, no fechado, a diferença; as "Vendas do dia" só com as quantidades.
+  - **Abrir:** sem o "Saldo esperado" e sem a diferença na hora; a origem do troco aparece sem saldo. Quando o servidor responde `recontar_ou_motivo` ou `motivo` (`:1135`), aparece o campo Motivo e a mensagem do servidor ("Conte de novo (tentativa N de 3) ou confirme com o motivo da diferença.").
+  - **Fechar:**
+    - sem a conferência (abertura, entradas, saídas e esperado) e sem a diferença na hora;
+    - a maquininha aparece sempre, sem o esperado (`blocoMaquininha(..., semEsperado)`, `:120`), e o crédito e o débito em branco valem 0;
+    - a resposta `recontar_ou_motivo` / `motivo` (`:1233`) destaca o campo Motivo ("para confirmar sem contar de novo" ou obrigatório);
+    - a diferença aparece no aviso depois de confirmar, com o valor do servidor.
+  - **Movimentações** (`financeiro.js:143`): no lugar do filtro de período, a frase "Lançamentos de hoje"; sem o rodapé de totais (`:248`, `totais: null`); o extrato é buscado mesmo com um período personalizado guardado.
+  - **Histórico de fechamentos:** um valor que não veio aparece como "—", não como R$ 0,00 (`fechamentos.js:55`).
+  - **Partes vazias do estado** (pedidos, comandas, clientes, equipe, mesas, estoque, caixas): as telas recebem listas vazias e não quebram.
+- **Limite de desconto visível:**
+  - `Fomito.ajusteValor.passaDoLimite` (`compartilhado/js/ajuste-valor.js:60`) dá a mesma mensagem do servidor;
+  - na janela de desconto do botão "Pagamento", aparecem "Seu limite: até 10% (R$ 4,50)" e a recusa antes de enviar (`painel.js:926`);
+  - na Frente de caixa, o limite aparece embaixo do total, e a recusa sai na hora (`frente.js:385` e `:434`).
+- **Texto do desconto:** "Só o administrador pode dar desconto…" virou "Seu acesso não permite dar desconto ou cobrar outro valor. Cobre o valor do pedido ou chame quem tem permissão." (`src/regras.js:135`). Quem tem a permissão e passa do teto recebe o texto do limite (lote 3).
+
+**Testes** (`test/telas-permissoes.test.js`, novo, 8 testes, sem banco e sem navegador):
+- **estáticos:**
+  - nenhum `ehAdmin` nas telas;
+  - comparações com o tipo `"admin"` só nos lugares de uma lista fixa, cada um com motivo;
+  - toda chave literal de `pode("…")` nas telas existe no catálogo;
+  - sem `SECOES_ATENDENTE`, com `podeVer` por `TELA_DA_SECAO`;
+  - o catálogo carrega antes da sessão;
+  - todos os arquivos das telas passam no `node --check`;
+- **funções rodando de verdade (`vm`):**
+  - `Fomito.pode` e `Fomito.teto` pela sessão, que vale na hora em que muda;
+  - a página inicial: o administrador começa na Visão geral, o atendente de hoje em Pedidos, Frente e Caixas começa na Frente, e sem telas não há página;
+  - o limite do desconto e o uso dele nas duas janelas;
+- **às cegas e atalhos:** os códigos tratados no `caixa.js`, Movimentações sem totais, o garçom com `tela.comandas`, o interruptor "Recebendo pedidos" e os atalhos do menu.
+
+Também mudaram:
+- `test/permissoes-lote1.test.js`: a lista antiga `SECOES_ATENDENTE` fica fixa no teste, porque saiu do painel;
+- o regex do texto do desconto em `pedido-dinheiro`, `pago-antes`, `etapa3-frente-venda` e `permissoes-lote3`.
+
+**Verificação:**
+- suíte completa: **427 de 427** (419 + 8 novos);
+- `node --check` em todos os arquivos de `public/` (dentro do teste).
+
+## Etapa 4 · Permissões · lote 6 (tela Equipe com Pessoas e Perfis)
+
+Branch `etapa4`, por cima do lote 5 (`530588b`). A tela Equipe saiu do `painel.js` e foi para um arquivo próprio, `public/painel/equipe.js`, carregado antes do `painel.js`. Ela usa a API do lote 4.
+
+**O que mudou**
+- **Quem vê o quê:**
+  - só o administrador gere a Equipe e os Perfis (`renderEquipe`, `:34`; os cliques de gestão, `:300`);
+  - quem tem "Ver a equipe" e não é administrador vê só a lista: nome, usuário e tipo (`equipeSoLeitura`, `:43`).
+- **Aba Pessoas** (`:90` e `:113`):
+  - a lista com o tipo de cada pessoa (Administrador, o nome do perfil, Garçom ou Motoboy) e um resumo curto (ex.: "6 telas · 3 ações · desconto até 10% · com ajustes só desta pessoa");
+  - **Novo acesso** e o lápis abrem a mesma janela, com nome, usuário, senha (em branco no editar: mantém) e **Tipo de acesso**: Administrador, cada perfil ("Painel, pelo perfil"), Garçom e Motoboy. O próprio tipo não muda;
+  - **Ajustes só desta pessoa** (recolhido; abre sozinho se a pessoa já tem ajustes):
+    - cada permissão do catálogo, por grupo, com **Como no perfil / Liberar / Bloquear**, e a marca "no perfil" nas que o perfil já tem;
+    - **Desconto e acréscimo: até __ %**, só desta pessoa (em branco: o limite do perfil);
+  - **O que a pessoa pode:** o resumo calculado na hora, por grupo, com o limite de desconto;
+  - salva com `perfilId`, `mais`, `menos` e `teto` (lote 4). A lixeira remove o acesso (não aparece no administrador).
+- **Aba Perfis** (`:223` e `:251`):
+  - tabela com o perfil (o do sistema com a etiqueta "Do sistema"), o número de pessoas e o resumo do que o perfil pode;
+  - ações Editar, **Duplicar** ("Cópia de …") e Excluir. Excluir fica desligado, com o motivo no título, quando há pessoas no perfil ou quando é o perfil do sistema;
+  - a janela tem o nome, as caixas de seleção por grupo do catálogo e **Desconto e acréscimo: até __ %**, que só aparece com "Dar desconto ou acréscimo" marcado (em branco: sem limite em %);
+  - no "Atendente" do sistema, uma linha avisa que "Ajustar a diferença do fechamento" também muda a opção de Configurações › Caixa (o servidor acerta os dois juntos, lote 4).
+- **Configurações › Caixa › "Fechamento e permissões"** (`public/painel/financeiro.js:424`):
+  - o cartão traz uma linha curta ("Ajustar a diferença, ver saldos e dar desconto ficam nos perfis da equipe.") e o botão **Abrir Equipe › Perfis**, que abre a Equipe já na aba Perfis;
+  - **o interruptor saiu da tela.** Ficou redundante com o perfil "Atendente", que é onde a permissão mora agora, e dois lugares para a mesma coisa confundem;
+  - a rota `PUT /financeiro/ajustes/quem` continua no servidor, por compatibilidade, só para o administrador.
+- **Estilos** (`public/painel/painel.css:1901` em diante): a janela tem rolagem própria; os ajustes ficam numa grade de nome e botões; as caixas de seleção ficam em duas colunas, numa só abaixo de 620 px. As janelas têm 620 e 680 px, e a tabela de perfis tem quatro colunas: cabe em 1280 px.
+- **Sem descrições de página:** as ajudas curtas ficam só onde explicam uma consequência (limite em branco, perfil do sistema e Configurações › Caixa).
+
+**Testes** (`test/telas-equipe.test.js`, novo, 5 testes, sem banco e sem navegador):
+- `equipe.js` carrega antes do `painel.js`, é o único `renderEquipe` e só o administrador gere; as rotas do lote 4 são usadas;
+- Pessoas: os tipos de acesso, o bloco recolhido, Como no perfil / Liberar / Bloquear, o resumo, o corpo enviado e o próprio tipo travado;
+- Perfis: pessoas, duplicar, excluir desligado com o motivo, caixas por grupo e o limite só com desconto;
+- **a conta das permissões efetivas da tela é a mesma do servidor** (a função da tela rodando em `vm`, contra `src/permissoes.efetivas`);
+- Configurações › Caixa leva para Equipe › Perfis, e a rota antiga continua no servidor.
+
+Em `test/telas-permissoes.test.js`, a lista fixa das comparações com `"admin"` passa a incluir `equipe.js`.
+
+Em `test/permissoes-lote2b.test.js` (F1), o teste pede os movimentos do estoque pelo item criado e até amanhã. Ele voltou a falhar na suíte inteira por dois motivos: a listagem tem limite de 400, e o fim padrão do período é o relógio do servidor, enquanto o movimento leva a hora do banco, que pode estar adiantada. Depois da correção, rodei o arquivo 3 vezes seguidas sem falha.
+
+**Verificação:** suíte completa: **432 de 432** (427 + 5 novos).
+
+### Roteiro de conferência no navegador (lotes 5 e 6)
+
+Antes: na Equipe, crie três acessos.
+- **Dono** (administrador): o que já existe.
+- **Gerente**: tipo "Gerente", o perfil pronto, com desconto até 10%.
+- **Caixa**: tipo "Caixa", o perfil pronto, sem ver saldos.
+
+**1. Administrador**
+1. O menu tem todas as páginas. As iniciais › atalhos **Equipe** e **Configurações**.
+2. **Equipe › Pessoas:**
+   - crie "Bia" como Caixa;
+   - abra o lápis da Bia › **Ajustes só desta pessoa** › "Clientes" em **Liberar** e "Exportar" em **Bloquear**. O resumo muda na hora;
+   - salve. A linha da Bia mostra "com ajustes só desta pessoa".
+3. **Equipe › Perfis:**
+   - **Duplicar** "Caixa" vira "Cópia de Caixa"; marque "Dar desconto ou acréscimo", e o campo "até __ %" aparece; ponha 5 e salve;
+   - **Excluir** está desligado no "Atendente" e nos perfis com gente; num perfil vazio, exclui.
+4. **Equipe › Perfis › Atendente:** marque "Ajustar a diferença do fechamento" e salve. Em Configurações › Caixa, o cartão "Fechamento e permissões" leva para cá.
+5. Pedidos › um pedido › **Pagamento** › desconto: sem limite. A janela do Gerente, no roteiro 3, mostra o limite.
+
+**2. Caixa (às cegas), entrando como a Bia**
+1. **Menu:** Pedidos, Comandas, Frente de caixa, Caixas, Movimentações e Clientes (a liberada). Não aparecem Visão geral, Relatórios, Histórico de fechamentos, Cardápio, Estoque nem Equipe. A página inicial é Pedidos, e o interruptor "Recebendo pedidos" aparece. Nas iniciais, não há os atalhos Equipe e Configurações.
+2. **Caixas:** sem a coluna Saldo e sem o total. O caixa aberto mostra "N lançamentos desde a abertura", e as "Vendas do dia" mostram só as quantidades. Sem "Histórico de fechamentos" e sem "Novo caixa".
+3. **Fechar o caixa:**
+   - não aparecem Abertura, Entradas, Saídas nem Saldo esperado, e a maquininha aparece sem o esperado;
+   - informe um valor errado e toque em Fechar: "A contagem de … não bateu. Conte de novo (tentativa 1 de 3) ou confirme com o motivo da diferença.", com o campo Motivo em destaque;
+   - informe o motivo e feche: o aviso diz a falta ou a sobra.
+   - Em outro dia, erre 3 vezes: na 3ª, só fecha com o motivo.
+4. **Abrir o caixa:** sem o "Saldo esperado". Com um valor errado, o campo Motivo aparece com a mesma mensagem.
+5. **Movimentações:** no lugar do período, "Lançamentos de hoje"; sem o rodapé de totais e sem "Exportar" (bloqueado só para a Bia).
+6. **Pedidos:**
+   - o botão **Cancelar** aparece (a Caixa cancela pedidos);
+   - "Pagamento" › sem desconto: "Cobrar outro valor" não aparece;
+   - no detalhe de uma venda da Frente, sem "Desfazer venda" (falta "Corrigir pagamento").
+7. **Mudança sem novo login:** com a Bia aberta, como administrador, bloqueie "Comandas" para ela. No próximo segundo, a tela da Bia mostra "Seu acesso foi alterado pelo administrador." e o menu perde Comandas. Se ela estava em Comandas, vai para a primeira página permitida.
+
+**3. Gerente**
+1. **Menu:** tudo, menos Equipe e Configurações. A página inicial é a Visão geral. Nas iniciais, não há os atalhos.
+2. **Pedidos › Pagamento › desconto em %:** a janela mostra "Seu limite: até 10% (R$ X)"; com 11%, aparece a recusa antes de enviar; com 10%, aplica.
+3. **Frente de caixa:** com um desconto, aparece "Seu limite: até 10% (R$ X)" embaixo do total; acima do limite, a mensagem aparece e "Receber" não vai.
+4. **Caixas:** vê os saldos e todos os caixas; "Novo caixa" não aparece (falta Configurações).
+5. **Histórico de fechamentos:** "Revisar" e "Travar mês" aparecem.
+6. **Frente › Contas para receber:** consegue assumir uma conta que está "em recebimento" com outra pessoa.
+
+**4. Perfil sem telas**
+- Crie um perfil só com "Exportar" e ligue alguém a ele. Ao entrar, a pessoa vê "Seu perfil não tem telas liberadas. Fale com o administrador.", com o menu vazio.
+
+### Guias de operação (`docs/operacao/` na `qualidade`): o que precisa mudar
+
+Os guias não estão nesta branch e não foram editados. Ao juntar, é preciso atualizar:
+
+- **GUIA-ADMINISTRADOR.md**
+  - **§1 "Trocar a própria senha":** o atalho Equipe continua só para o administrador; Configurações aparece para quem tem a permissão.
+  - **§2.9 "Equipe e perfis":** reescrever.
+    - **Pessoas:** "Novo acesso" com o **Tipo de acesso** (Administrador, um perfil, Garçom, Motoboy); "Ajustes só desta pessoa" (Como no perfil / Liberar / Bloquear e o limite só dela) e o resumo "O que a pessoa pode".
+    - **Perfis:**
+      - os prontos (Atendente, Gerente e Caixa) e o que cada um pode;
+      - criar, editar e duplicar;
+      - excluir só sem ninguém;
+      - o "Atendente" não se exclui;
+      - "Desconto e acréscimo: até __ %".
+    - Tirar a lista "O que cada tipo vê hoje", que agora depende do perfil, e o "(em construção)".
+    - Avisar que a mudança vale na hora, sem a pessoa sair.
+  - **§2.10 "Configurações" › Caixa:** o interruptor "Permitir que o atendente faça o ajuste…" saiu; o cartão "Fechamento e permissões" leva para Equipe › Perfis.
+  - **§2.2 "Todo dia":** "Autorize descontos…" passa a valer também para quem tem a permissão, até o limite do perfil.
+  - **§3 "Se acontecer…":** "Funcionário diz que não vê uma tela" (conferir o perfil e os ajustes da pessoa) e "Seu perfil não tem telas liberadas".
+- **GUIA-ATENDENTE-CAIXA.md**
+  - **Início:** as telas dependem do perfil (Atendente, Caixa, Gerente).
+  - **§2.1 "Abrir o caixa":** para quem não vê saldos, sem o "Saldo esperado". Se a contagem não bater, a tela pede para contar de novo (até 3 vezes) ou confirmar com o motivo; depois da 3ª, só com o motivo.
+  - **§2.4 "Frente de caixa":** trocar "Desconto… hoje, só o administrador… (em construção)" por "com a permissão, até o limite do perfil (aparece embaixo do total)".
+  - **§2.8 "Conferir as movimentações":** quem não vê saldos vê só os lançamentos de hoje, sem os totais.
+  - **§2.9 "Fechar o caixa":** trocar o "(em construção)" do fechamento às cegas pelos passos. Sem o quadro de Abertura, Entradas, Saídas e Saldo esperado, a maquininha sem o esperado (em branco vale 0,00) e a recontagem (até 3) ou o motivo. A falta ou a sobra aparece no aviso depois de fechar.
+  - **§3 "Se acontecer…":** "Seu acesso foi alterado pelo administrador" (o menu muda na hora) e "Não vejo o botão Cancelar / Desfazer / Exportar" (é do perfil).
+- **GUIA-GARCOM.md**
+  - **§2.6 "Fechar a conta":** "Desconto ou outro valor: só o administrador" passa a "só quem tem a permissão de desconto no painel; o garçom não dá desconto".
+  - **§3:** "Cliente desistiu de um item" continua com o caixa ou o administrador.
+- **GUIA-MOTOBOY.md**
+  - **§2.2:** a tabela "com desconto / com acréscimo" passa a "A loja mudou o valor"; quem muda não é só o administrador.
+  - **§3:** "Cliente não tem o valor todo" passa a "Se a loja autorizar…", porque qualquer pessoa com a permissão pode.
+
+## Etapa 4 · Junção da qualidade (2f022f8, Lote 3 completo)
+
+A `qualidade` atual entrou na `etapa4`. Ela traz:
+- o Lote 3A e 3B (rede, alertas, `sw.js` e apps instaláveis);
+- o Lote 3C (chave de envio em `criarPedido`, `lancarNaComanda`, `receberConvenio` e `fecharComanda`, e o `limiteOuReenvio` nas rotas);
+- a Frente de caixa com `Fomito.api` na reserva;
+- documentos.
+
+**Conflitos e como ficaram**
+- **`src/estado.js`:** a sessão da Etapa 4 (perfil, permissões e teto) ganhou o campo `sistema` da `qualidade`.
+- **`src/schema.sql`:** os dois blocos ficaram, um depois do outro: a Etapa 4 (`perfis` e as colunas novas de `usuarios`) e o Lote 3C (os índices de chave de envio e `convenio_pagamentos.chave`).
+- **`src/servicos.js` (`receberConvenio`):** juntou a `chave` da 3C com o `usuario` da Etapa 4. A 3C passou o corpo para `receberConvenioNovo`, e o `usuario` (o teto do desconto) agora também é passado para ela. Sem isso, o desconto no acerto do convênio dava `usuario is not defined` (a suíte pegou).
+- **Este relatório:** a seção do Lote 3 vem antes das seções da Etapa 4.
+
+**O que se juntou sozinho e foi conferido**
+- `POST /pedidos` e `/comandas/lancar`: a guarda `exigirSeEquipe` continua como primeiro passo da rota, antes do `limiteOuReenvio` da 3C.
+- O `conferirAjuste(…, usuario || perfil)` continua nos nove caminhos.
+- `garcom.js`, `pedido.js`, `convenios.js`, `painel.js` e `frente.js` ficaram com as duas mudanças: as permissões da Etapa 4 e a trava da janela durante o envio e o `esquecerChave` do Lote 3.
+- `api.js` e `alertas.js` não tinham mudança da Etapa 4.
+- O `sw.js` não guarda arquivos, e os arquivos novos (`permissoes.js` e `equipe.js`) não precisam entrar nele.
+
+**Verificação**
+- O mapa de rotas e a lista do `server.js` não mudaram: a 3C não criou rotas novas, e o `/sw.js` é estático.
+- O teste estático de chaves e o `node --check` de todo `public/` e `src/` passaram.
+- Suíte completa: **506 de 506** (425 da `qualidade` e os testes da Etapa 4).
+
+### Revisão final e correções (lote 6b)
+
+A revisão final da `etapa4` (em `cfadbb6`) deu "não pronta". Ela achou dois furos no teto de desconto, um furo na contagem às cegas e uma falha na subida. Os cenários do revisor viraram o teste `test/permissoes-lote6b.test.js`. Antes, os cenários passavam porque provavam o furo; agora eles provam que o furo fechou.
+
+**Bloqueantes**
+- **Correções seguidas passavam do teto** (`src/servicos.js`, `corrigirMovimento` e a nova `vendaDaCorrecao`):
+  - antes, o teto era conferido só sobre a parte corrigida. Com teto de 10%, um pedido de R$ 100 recebido por R$ 90 podia ser corrigido para 81, depois 72,90, e assim por diante;
+  - agora a conta é sobre a venda inteira. A base é `pedidos.total` no pedido, ou `comandas.total` mais o serviço na mesa. Ela é comparada com a soma das partes ativas depois da correção;
+  - a mensagem diz "neste pedido" ou "nesta conta";
+  - o teto só pesa quando a correção diminui o valor. Corrigir para cima, voltando para perto do total, continua livre.
+- **Acréscimo sem limite na correção:** antes, um Gerente corrigia R$ 100 para R$ 5.000. Agora, passar de R$ 200 a mais sobre a venda dá 400 para todos, inclusive o administrador. É o mesmo limite do acréscimo no pedido.
+- **Desconto em R$ e depois editar o pedido** (`ajustarPedido` e `editarPedido`):
+  - o desconto em R$ dado por quem tem teto guarda esse teto em `ajustePedido.teto`;
+  - ao editar, se o novo total fizer o desconto passar do teto, dá 409: "Remova ou altere o desconto antes de editar o pedido: ele passaria do limite de 10%.";
+  - aumentar o pedido continua livre;
+  - o desconto em % acompanha o novo total, como antes;
+  - o administrador, sem teto, segue a regra de antes: só trava se o desconto ficar maior que o novo total.
+  - Pedidos com desconto dado antes do lote 6b não têm `teto` guardado e seguem a regra antiga.
+
+**Rápidas**
+- **Contagem às cegas** (`src/caixa/contagem-cega.js`):
+  - antes, depois da 3ª contagem errada, quem continuasse chutando valores acabava acertando e fechava sem motivo. A contagem funcionava como um oráculo sem limite;
+  - agora vale `aceita = (bate && erradas < MAX_TENTATIVAS) || motivo`: depois da 3ª errada, só fecha com o motivo, mesmo que a contagem bata;
+  - a mensagem depois da 3ª passou a ser neutra: "chegou ao limite de tentativas… Informe o motivo da diferença". Ela é igual com a contagem certa ou errada. Dizer "não bateu de novo" para uma contagem certa seria mentira, e mensagens diferentes revelariam o esperado.
+- **Subida pela metade** (`src/permissoes.js`, `preparar` e `daLinha`):
+  - a ligação dos atendentes ao perfil do sistema agora vai na mesma transação do marco `permissoes_v1`. Se o marco já existe, a ligação roda na transação que confere o marco;
+  - o `JUNTAR_PERFIL` traz o perfil do sistema para o atendente ainda sem `perfil_id`;
+  - na `daLinha`, um atendente migrado e sem perfil usa o perfil do sistema. Antes, ele não podia nada;
+  - isso muda a decisão do lote 4 ("atendente sem perfil não pode nada"). O `ETAPA4-PLANO-TECNICO.md` foi atualizado, e os testes do lote 1 e do lote 4 que provavam a regra antiga também.
+  - O comentário do `src/server.js` (`prepararPermissoes`) foi corrigido.
+
+**Sugestões feitas**
+- **Último administrador** (`src/rotas.js`, `PUT` e `DELETE /usuarios`):
+  - o `PUT` trava os outros administradores com `FOR UPDATE` antes de contar;
+  - o `DELETE` agora roda numa transação e também trava os administradores antes de contar;
+  - assim, dois rebaixamentos ou duas remoções ao mesmo tempo não deixam a loja sem nenhum administrador.
+- **Excluir perfil enquanto alguém é ligado a ele** (`src/permissoes.js`):
+  - o `acertarTipo` lê o perfil com `FOR KEY SHARE`, e a exclusão (`FOR UPDATE`) espera a ligação terminar e depois conta a pessoa;
+  - se ainda assim o banco recusar pela chave estrangeira (23503), a resposta é 409, não 500.
+- **"Quem usa" o caixa em Configurações** (`src/estado.js`): com `tela.configuracoes` e sem `tela.equipe`, o `/estado` agora manda `usuarios` só com o nome e o tipo, sem o login. Antes, a lista vinha vazia e não dava para escolher quem usa cada caixa.
+- **Nomes escapados na Equipe** (`public/painel/equipe.js`): as iniciais, os avisos (`toast`, que monta HTML) com nomes e as mensagens de erro do servidor agora são escapados em quem chama. O `toast` de `utils.js` não mudou.
+
+**Deixado para o dono (sem mudança)**
+- Tirar item já servido da mesa pede `pedidos.cancelar`.
+- O perfil pronto Gerente tem `tela.cardapio`.
+
+**Testes**
+- Novo: `test/permissoes-lote6b.test.js`. Ele cobre os cenários A, B, C e D do revisor, a mesa dividida, a migração com a ligação, o atendente migrado sem perfil, o 409 ao excluir perfil em uso, os nomes para Configurações e o escape na Equipe.
+- Ajustados:
+  - `permissoes-lote3`: a correção agora é "sobre o pedido";
+  - `permissoes-lote1` e `permissoes-lote4`: o atendente migrado sem perfil usa o do sistema.
+
+### Conferência do lote 6b e ajustes (lote 6c)
+
+A conferência do 6b (`46d6f13`) confirmou que os furos A, B, C e D fecharam. Ela deixou uma ressalva obrigatória e alguns ajustes pequenos. O teste novo é `test/permissoes-lote6c.test.js`.
+
+**Obrigatório: base da mesa com o formato da Etapa 5**
+- Na Etapa 5, `servicoDaMesa` passa a devolver `{ bp, valor, aplicado }`. A conta `Number(cmd.total) + servicoDaMesa(cmd)` virava NaN, e as duas conferências (teto e R$ 200) deixavam passar tudo.
+- Nova função `valorDoServico` (`src/regras.js`): aceita os dois formatos (número ou objeto).
+- `vendaDaCorrecao`: comanda fechada com `dados.servico` gravado usa esse valor (o que foi cobrado), sem recalcular.
+- Base que não é número:
+  - `corrigirMovimento` cai na conferência por parte;
+  - `conferirTeto` dá 400 para quem tem teto ("Não foi possível conferir o valor desta venda…"). Antes, NaN contava como "sem desconto" e passava.
+- O teste simula o formato de objeto trocando `regras.servicoDaMesa` antes de carregar `servicos`.
+- Não mudou: `fecharComanda` e o "recebendo" da mesa ainda usam `servicoDaMesa(...) || 0`. Eles são da Etapa 5 e mudam na junção dela.
+
+**Ajustes**
+- **Venda não encontrada** (pagamento antigo sem ligação, `corrigirMovimento`):
+  - vale o limite de R$ 200 a mais sobre o pagamento, para todos;
+  - quem tem teto não pode diminuir o valor: "Esta venda é antiga demais para corrigir o valor; peça ao administrador.";
+  - o administrador, sem teto, continua podendo.
+- **Impasse ao rebaixar ou remover administradores** (`src/rotas.js`, `PUT` e `DELETE /usuarios`):
+  - a pessoa alterada e os administradores são travados numa consulta só, em ordem de id (`WHERE perfil = 'admin' OR usuario = $1 ORDER BY id FOR UPDATE`), antes de ler a pessoa;
+  - se ainda assim vier um impasse (`40P01`), a resposta é 409 "Tente de novo.", e não 500.
+- **Contagem às cegas** (`contagem-cega.js`): o motivo agora também é gravado na auditoria quando a contagem bate depois da 3ª errada. Antes, só era gravado quando a contagem não batia.
+
+**Deixado para o dono (sem mudança)**
+- Pedido com desconto maior dado pelo administrador: quem tem teto não consegue corrigir o pagamento para baixo.
+- Desconto em R$ do administrador: cresce em % quando o pedido diminui.
+
+## Etapa 5 · Junção da `qualidade` (Etapa 4: permissões) (local, branch `etapa5`, 06/12)
+
+A `etapa5` recebeu a `qualidade` em `0d05042`, com a Etapa 4 (permissões configuráveis). As duas intenções foram mantidas. Os conflitos e a solução de cada um estão abaixo.
+
+**Servidor**
+- **`src/regras.js`:** `formasDaFrente` e `servicoDaMesa` ficaram os da Etapa 5: o cadastro e `{ bp, valor, aplicado }`. `valorDoServico` (Etapa 4, lote 6c) também fica e lê os dois formatos. `conferirTeto` com base que não é número não mudou.
+- **`src/servicos.js`:**
+  - `corrigirMovimento`: entram o teto sobre a venda inteira (`vendaDaCorrecao`, Etapa 4) e, da Etapa 5, a forma desligada, o relançamento, o canal e "Pago no app" só no pedido do painel.
+  - **Base da mesa (`vendaDaCorrecao`):** a comanda fechada grava `total = consumo + serviço` e o serviço cobrado em `dados.servico`, nas duas etapas. A base é esse total. A Etapa 4 somava o serviço gravado de novo, o que contava o serviço duas vezes; com o serviço sempre 0, isso não aparecia.
+    - Numa conta já fechada, o serviço de agora (`servicoDaMesa`) não entra.
+    - Comanda aberta: consumo + `valorDoServico(servicoDaMesa(...))`.
+    - Os dois cenários de `test/permissoes-lote6c.test.js` foram ajustados a isso. O primeiro também confere que o serviço ligado hoje não muda a base de uma conta fechada. O segundo usa uma conta de 110 (100 + 10), que é o que `fecharComanda` grava.
+  - `fecharComanda` e o "recebendo" da mesa (`reservarRecebimento`) usam `valorDoServico(servicoDaMesa(...))`.
+  - `pagarPedido`: a regra da Etapa 4 (`conferirAjuste(…, usuario || perfil)`) junto com a da Etapa 5 (forma pelo canal, antecipado, "Pago no app" só no pedido do painel). Os seis `conferirAjuste` e os três `conferirTeto` recebem o usuário.
+  - A rodada grava a `chave` do envio (Etapa 4) e o `perfil` e o `login` de quem lançou (Etapa 5).
+  - `module.exports`: `envioJaGravado`, `rodadaJaGravada` e `servicoNaComanda`.
+- **`src/estado.js`:** o cardápio segue a regra da Etapa 4 (`tela.cardapio`). Para `estado.formas`, a escolha foi:
+  - **a equipe recebe todas as formas.** O lote 8 lista as formas de cobrança por elas, e todas as telas leem o nome das desligadas no histórico;
+  - **o cliente recebe só as ligadas do cardápio online**, que é onde ele escolhe a forma;
+  - `paraTelas` não leva taxa, prazo nem caixas.
+- **`src/loja.js`:** `atendenteAjusta` só muda por `ajustes.definirQuem` (Etapa 4). `taxaModo` e o serviço da mesa, com `ligadoEm`, vêm da Etapa 5.
+- **`src/server.js`:** `prepararFormas` e `prepararPermissoes`. A ordem é: loja, permissões, caixas, formas.
+- **`src/schema.sql`:** os blocos das duas etapas, um depois do outro. São independentes.
+- **`src/caixa/contas.js`:** `excluir(id, por, usuario)` (Etapa 4) continua com o `formas.invalidar()` no fim (Etapa 5).
+- **`src/caixa/movimentos.js`:** as duas listas de exportação somadas: `grupoDe`, `SQL_TIPO`, `todosOsCaixas` e `gerencia`.
+
+**Rotas da Etapa 5 com guarda marcada** (também em `test/permissoes-lote2.test.js`)
+- `GET`, `POST` e `PUT /financeiro/formas`, `PUT /financeiro/taxa-modo`, `PUT /config/servico` e `PUT /loja/entrega`: `pode tela.configuracoes`.
+- `GET /financeiro/receber`: `pode tela.caixas|tela.relatorios`.
+  - Mostra só os caixas que a pessoa usa: sem "Usar todos os caixas", os caixas do atendente.
+  - Para quem não tem "Ver saldos", `tirarSaldos('receber')` tira todos os valores e deixa só a quantidade de lançamentos e o próximo dia.
+- `POST /comandas/:mesa/servico`: `salao tela.comandas|tela.frente`, como fechar a conta.
+- Os relatórios "A receber" e "Serviço por garçom" passam por `/financeiro/relatorios/:tipo`, como os outros: `tela.relatorios` + `caixa.saldos`.
+- **Conferência de novo no serviço:** `formas.salvarForma` e `taxas.definirModo` trocaram "só o administrador" por `pode(usuario, 'tela.configuracoes')`.
+
+**Às cegas** (`src/permissoes.js`)
+- `semSaldosNoResumo` tira também o `aReceber` de cada caixa. O "A receber R$ X" da página Caixas some para quem não vê saldos.
+- `CHAVES_DA_SESSAO` ganhou `taxas`. Somadas ao entrou e ao saiu, elas revelariam o esperado.
+
+**Telas**
+- `public/painel/financeiro.js`: as abas Formas de pagamento e Serviço da mesa usam `pode("tela.configuracoes")`, não `ehAdmin`. O lançamento manual usa `formasDoHistorico()` com `pode("financeiro.gerenciar")` na data.
+- `public/painel/caixa.js`, fechamento:
+  - o extrato da maquininha às cegas (Etapa 4);
+  - o vale no destino (Etapa 5, lote 9c);
+  - "Taxas descontadas" escondida às cegas.
+- `public/painel/painel.js`:
+  - a primeira tela permitida (Etapa 4) e o rascunho da aba Entrega (Etapa 5);
+  - `janelaPagamento` ficou com `enviar` (Etapa 4, lote 3C) e com `canal`, `antecipado` e `avisarForma` (Etapa 5).
+- `public/painel/pedido.js`:
+  - o "Lançar pedido" envia com a chave (Etapa 4) e trata a taxa de entrega que mudou (Etapa 5, `taxaVista`);
+  - fechar a janela esquece as chaves (Etapa 4);
+  - trocar o modo acerta a forma (Etapa 5, lote 9c).
+- `public/compartilhado/js/comandas.js`: `esquecerRodada` (Etapa 4) junto com as funções do serviço (Etapa 5).
+
+**Relatório:** as seções das duas etapas foram mantidas, a da Etapa 5 antes da Etapa 4.

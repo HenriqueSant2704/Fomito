@@ -5,10 +5,10 @@ Para quem faz as entregas: pega o pedido pronto, entrega, recebe e confirma pelo
 | | |
 |---|---|
 | Sistema | Fomito, versão da publicação para o Grupo 3 Irmãos |
-| Atualizado em | 06/12/2026 |
+| Atualizado em | 07/12/2026 |
 | Aparelho | celular, com o app "Entregas" instalado (ou a tela de entregas aberta no navegador) |
 
-> **(em construção)** marca o que ainda vai mudar antes da publicação (formas de pagamento e maquininhas). Este guia será atualizado quando essas partes ficarem prontas.
+> Este guia já traz as formas de pagamento e as maquininhas da loja (Etapa 5) e as permissões (Etapa 4). As duas etapas ainda estão em revisão e serão juntadas: **(conferir após a junção)** marca o que ainda pode mudar.
 
 ---
 
@@ -119,8 +119,9 @@ Cada cartão mostra a cobrança:
 | **Cobrar em dinheiro** · "Cliente informou que não precisa de troco" | Não precisa levar troco |
 | **Receber no Pix** | Mostre o QR Code do Pix da loja |
 | **Cobrar no crédito / débito** | Leve a maquininha |
-| **Pagamento já recebido pela loja · Não cobrar** | O cliente já pagou. Só entregue |
-| "com desconto" ou "com acréscimo" | O administrador mudou o valor. Cobre o valor mostrado |
+| Outra forma da loja (ex.: "Crédito Stone", Vale-refeição) | Cobre nessa forma, com a maquininha certa |
+| **Pagamento já recebido pela loja · Não cobrar** | O cliente já pagou (inclusive o pedido de outro aplicativo, já pago lá). Só entregue |
+| "com desconto" ou "com acréscimo" | A loja mudou o valor (o administrador ou quem tem a permissão). Cobre o valor mostrado |
 
 ### 2.3 Na casa do cliente (aba Em rota)
 - **Mapa**: abre o endereço no mapa do celular.
@@ -130,8 +131,8 @@ Cada cartão mostra a cobrança:
 1. Entregue o pedido e receba.
 2. Toque em **Finalizar entrega** no cartão.
 3. Confira o **Valor do pedido** e a forma combinada.
-4. Em **Forma de pagamento utilizada**, deixe a combinada ou troque, se o cliente pagou de outro jeito.
-5. Confira **Entra no caixa**: a sua bolsa já vem marcada. Se você passou o cartão na maquininha de outra pessoa (ex.: a sua descarregou), escolha o caixa dela.
+4. Em **Forma de pagamento utilizada**, deixe a combinada ou troque, se o cliente pagou de outro jeito. Aparecem só as formas que a loja ligou para a entrega.
+5. Confira **Entra no caixa**: vem marcado o caixa padrão da forma ou a sua bolsa. Se a forma entra em mais de um caixa (ex.: duas maquininhas) ou você passou o cartão na maquininha de outra pessoa (ex.: a sua descarregou), escolha o caixa certo.
 6. **Dinheiro:** informe o **Valor recebido em dinheiro** (obrigatório). Use **Valor exato**, a nota combinada ou outra nota. O **Troco a devolver** aparece embaixo.
 7. Toque em **Confirmar entrega e recebimento**.
 8. Aparece "Pedido #N entregue". O pedido vai para a aba **Entregues** e o cliente recebe o aviso.
@@ -160,16 +161,16 @@ A janela mostra "Convênio: não cobre nada. O valor vai para a conta do cliente
 5. Se faltar ou sobrar dinheiro, a diferença fica registrada no fechamento da sua bolsa, com o motivo.
 6. Toque em **Sair**.
 
-Escolha entre várias maquininhas e formas de pagamento novas na hora de receber: **(em construção)**.
-
 ---
 
 ## 3. Se acontecer…
 
 | Situação | O que fazer |
 |---|---|
-| **Cliente não tem o valor todo** | Não dê desconto por conta própria. Ligue para a loja. Se o administrador autorizar, ele muda o valor do pedido no painel e o valor novo aparece na sua tela. |
+| **Cliente não tem o valor todo** | Você não dá desconto. Ligue para a loja. Se a loja autorizar, quem tem a permissão (o administrador ou o gerente) muda o valor do pedido no painel e o valor novo aparece na sua tela. |
 | **Cliente quer pagar de outro jeito** | Em **Finalizar entrega**, escolha a forma que ele usou de fato. |
+| **A forma que o cliente quer não aparece** | A loja não ligou essa forma para a entrega. Combine outra forma com o cliente ou ligue para a loja. |
+| **"Crédito está desligada. Atualize a página e escolha outra forma de pagamento."** (ou outra forma) | A loja desligou essa forma com a sua tela aberta. Nada foi gravado. Toque em **Atualizar** (ou recarregue a página) e finalize com a forma certa. |
 | **"Este pedido já foi pago. Não cobre o cliente de novo."** | A loja registrou o pagamento enquanto sua tela estava aberta. Não cobre. A tela se atualiza sozinha. |
 | **A maquininha descarregou** | Passe na maquininha de outro motoboy ou garçom e, em **Entra no caixa**, escolha o caixa dele. Assim não fica diferença em nenhuma bolsa. |
 | **Cliente não atende ou endereço errado** | Use **Ligar**. Se não resolver, ligue para a loja e siga a orientação. Não finalize a entrega sem entregar. |
@@ -177,7 +178,7 @@ Escolha entre várias maquininhas e formas de pagamento novas na hora de receber
 | **Faixa "O caixa ainda não foi aberto"** | Você não pode sair para entrega. Peça ao responsável que abra o caixa no painel. |
 | **Faixa "O caixa de … não foi fechado"** | Você não sai com pedidos novos, mas pode finalizar as entregas que já estão com você. Avise o responsável. |
 | **Seu caixa aparece "Fechado"** | Peça ao caixa para abrir a sua bolsa. Enquanto isso, escolha outro caixa ao receber. |
-| **"Nenhum caixa aberto recebe dinheiro"** (ou cartão, ou Pix) | Peça ao caixa para abrir a sua bolsa ou um caixa que receba essa forma. |
+| **"Nenhum caixa aberto recebe dinheiro"** (ou o nome da forma, ex.: "Pix", "Crédito Stone") | Peça ao caixa para abrir a sua bolsa ou um caixa que receba essa forma. |
 | **Errei a forma ou o valor ao finalizar** | Avise o caixa. Ele corrige o pagamento no painel. |
 | **O celular não toca nos avisos** | Toque em **Detalhes** no quadro de avisos e confira Som, Notificação e Tela acesa. Toque em **Enviar aviso de teste**. Aumente o volume e marque **Manter a tela acesa**. |
 | **O aviso só chegou quando desbloqueei o celular** | É o limite desta versão. Na loja, deixe o sistema aberto com **Manter a tela acesa**. |
@@ -196,4 +197,4 @@ Escolha entre várias maquininhas e formas de pagamento novas na hora de receber
 
 ---
 
-Atualizado em 06/12/2026 com a Frente de caixa (lotes 1 a 11) e o Lote 3 (3A e 3B)
+Atualizado em 07/12/2026 com as Etapas 4 e 5 (antes da revisão final)

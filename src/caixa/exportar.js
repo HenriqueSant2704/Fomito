@@ -104,9 +104,11 @@ async function csv(q, usuario) {
       l.situacao, l.motivo, l.m.anexos || '', l.m.id,
     ])),
     '',
-    linha(['Entradas', numero(e.totais.entradas, false)]),
-    linha(['Saídas', numero(e.totais.saidas, false)]),
-    linha(['Consolidado', numero(e.totais.resultado, false)]),
+    ...(e.totais ? [
+      linha(['Entradas', numero(e.totais.entradas, false)]),
+      linha(['Saídas', numero(e.totais.saidas, false)]),
+      linha(['Consolidado', numero(e.totais.resultado, false)]),
+    ] : []),
     ...(e.mais ? [linha([`Atenção: mostrando só os ${LIMITE} movimentos mais novos. Diminua o período.`])] : []),
   ];
   return { nome: nomeArquivo(e, 'csv'), conteudo: `﻿${out.join('\r\n')}\r\n` };
@@ -122,7 +124,7 @@ async function pdf(q, usuario) {
   const { e } = x;
   const umCaixa = e.caixas.length === 1;
   const t = e.totais;
-  const soma = [
+  const soma = !t ? '' : [
     `<div><span>Entradas</span><b class="ent">${reais(t.entradas)}</b></div><i>−</i>`,
     `<div><span>Saídas</span><b class="sai">${reais(t.saidas)}</b></div><i>=</i>`,
     `<div class="total"><span>Consolidado</span><b>${reais(t.resultado)}</b></div>`,

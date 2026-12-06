@@ -1901,3 +1901,19 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 .fech-travas-botao { position: relative; }
 .fech-travas-ponto { width: 8px; height: 8px; border-radius: 50%; background: var(--laranja); box-shadow: 0 0 0 2px var(--superficie); }
 .fech-meses--janela { grid-template-columns: minmax(0, 1fr); }
+
+/* ---------- Equipe: Pessoas e Perfis (Etapa 4, lote 6; equipe.js) ---------- */
+.eq-folha { display: flex; flex-direction: column; gap: 14px; max-height: calc(100vh - 48px); overflow-y: auto; }
+.eq-ajustes { border: 1px solid var(--borda); border-radius: 10px; padding: 10px 12px; }
+.eq-ajustes summary { cursor: pointer; }
+.eq-ajustes[open] summary { margin-bottom: 8px; }
+.eq-grupo { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 0; border: 0; padding: 0; }
+.eq-ajuste { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 4px 0; border-bottom: 1px dashed var(--borda); }
+.eq-ajuste .filtro { padding: 0 9px; font-size: 12.5px; }
+.eq-checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; }
+.eq-check { display: flex; align-items: flex-start; gap: 8px; font-size: 13.5px; }
+.eq-check input { margin-top: 2px; flex: none; }
+.eq-teto { margin-top: 6px; }
+.eq-resumo { display: flex; flex-direction: column; gap: 4px; background: var(--superficie-2); border-radius: 10px; padding: 10px 12px; }
+.eq-resumo__grupo { display: flex; flex-direction: column; gap: 1px; }
+@media (max-width: 620px) { .eq-checks { grid-template-columns: minmax(0, 1fr); } .eq-ajuste { grid-template-columns: minmax(0, 1fr); } }

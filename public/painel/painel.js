@@ -16,14 +16,16 @@
 
 const { dados, moeda, icone, $, $$, toast, sessao, alertas } = Fomito;
 
-/* No painel entram o administrador (tudo) e o atendente (a operação do dia).
-   Garçom, motoboy ou visitante voltam ao Portal. */
+/* No painel entram o administrador (tudo) e o atendente (pelo perfil dele). Garçom, motoboy ou visitante voltam ao Portal. */
 const usuarioLogado = sessao.exigir("admin", "atendente");
-const ehAdmin = usuarioLogado.perfil === "admin";
-/* O atendente cuida dos pedidos, das comandas, do caixa e dos clientes.
-   Não vê a Visão geral (faturamento), o Cardápio e as Configurações, e só olha a Equipe. */
-const SECOES_ATENDENTE = ["pedidos", "comandas", "frente", "caixa", "movimentacoes", "fechamentos", "estoque", "clientes", "avaliacoes", "convenios", "equipe"];
-const podeVer = (secao) => (secao !== "estoque" || estoqueLigado()) && (ehAdmin || SECOES_ATENDENTE.includes(secao));
+/* Etapa 4 (lote 5): cada tela e cada botão perguntam pela permissão (Fomito.pode, de compartilhado/js/permissoes.js),
+   que vem do servidor a cada /estado. O servidor confere tudo de novo. Só gerir a Equipe e os Perfis é do administrador
+   (não é uma permissão): souAdmin() serve só para isso. Teste: test/telas-permissoes.test.js (nenhum atalho novo de administrador). */
+const pode = (chave) => Fomito.pode(chave);
+const souAdmin = () => Fomito.estado.sessao?.perfil === "admin";
+const podeVer = (secao) => (secao !== "estoque" || estoqueLigado()) && !!Fomito.permissoes.TELA_DA_SECAO[secao] && pode(Fomito.permissoes.TELA_DA_SECAO[secao]);
+/** A página inicial: a primeira que a pessoa pode ver (null: o perfil não tem nenhuma tela) */
+const primeiraSecao = () => Fomito.permissoes.ORDEM_DAS_SECOES.find(podeVer) || null;
 const iniciais = (nome) => nome.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
 
 /* ---------- 1. DADOS ----------
@@ -100,7 +102,8 @@ function tocarGrupo(botao) {
 }
 
 function abrirSecao(nome) {
-  if (!titulos[nome] || !podeVer(nome)) nome = ehAdmin ? "dashboard" : "pedidos";
+  if (!titulos[nome] || !podeVer(nome)) nome = primeiraSecao();
+  if (!nome) return semTelas();
   if (nome !== "configuracoes") rascunhoEntrega = null; // saiu de Configurações: o rascunho da aba Entrega é esquecido (lote 5b)
   /* Saiu da Frente de caixa: a conta aberta em "Contas para receber" deixa de estar "em recebimento" (frente.js) */
   if (secaoAtual === "frente" && nome !== "frente") sairDaFrente();
@@ -118,6 +121,42 @@ function abrirSecao(nome) {
   menuMovel(false);
   renderizadores[nome]();
 }
+
+/* Perfil sem nenhuma tela liberada: um aviso no lugar das páginas (o menu fica vazio) */
+function semTelas() {
+  if (secaoAtual === "frente") sairDaFrente();
+  secaoAtual = null;
+  $$(".menu__item, .menu__subitem").forEach((b) => b.classList.remove("ativo"));
+  $$(".secao").forEach((s) => (s.hidden = s.dataset.secao !== "dashboard"));
+  $('[data-secao="dashboard"].secao').innerHTML = `<div class="card painel-card"><p>${icone("cadeado", "ic--sm")} Seu perfil não tem telas liberadas. Fale com o administrador.</p></div>`;
+  $("#tituloSecao").textContent = "";
+  $("#barraSecao").textContent = "";
+}
+
+/* O menu mostra só as páginas que a pessoa pode ver; o título de grupo sem nenhum item visível também some.
+   O interruptor "Recebendo pedidos" (pausar os pedidos) fica só com a permissão de Pedidos. */
+function aplicarMenu() {
+  $$(".menu__item[data-secao], .menu__subitem[data-secao]").forEach((b) => { b.hidden = !podeVer(b.dataset.secao); });
+  $$(".menu__grupo").forEach((titulo) => {
+    let algum = false;
+    for (let el = titulo.nextElementSibling; el && !el.classList.contains("menu__grupo"); el = el.nextElementSibling) if (!el.hidden) algum = true;
+    titulo.hidden = !algum;
+  });
+  $("#lojaAberta").closest(".status-loja").hidden = !pode("tela.pedidos");
+}
+
+/* As permissões mudaram (o administrador mexeu no perfil): o menu é refeito na hora, sem novo login.
+   A página aberta que deixou de ser permitida dá lugar à primeira permitida; a que continua é redesenhada. */
+let permissoesVistas = JSON.stringify(Fomito.estado.sessao?.permissoes || []);
+document.addEventListener("fomito:estado", () => {
+  const agora = JSON.stringify(Fomito.estado.sessao?.permissoes || []);
+  if (agora === permissoesVistas) return;
+  permissoesVistas = agora;
+  aplicarMenu();
+  toast("Seu acesso foi alterado pelo administrador.", "info");
+  if (!secaoAtual || !podeVer(secaoAtual)) abrirSecao(primeiraSecao());
+  else renderizadores[secaoAtual]();
+});
 
 /* Menu ☰ (celular e telas estreitas): abre a gaveta com todas as páginas */
 function menuMovel(abrir) {
@@ -167,7 +206,8 @@ function renderAvisoTurno() {
   const t = Fomito.turno;
   const s = t.situacao();
   const f = Fomito.estado.loja || {};
-  const botao = (acao, texto, primario = true) => `<button class="btn ${primario ? "btn--primario" : "btn--contorno"} btn--sm" data-turno="${acao}">${texto}</button>`;
+  /* Abrir, fechar e juntar pedem "Abrir e fechar caixa" (Etapa 4); sem ela, fica só o aviso */
+  const botao = (acao, texto, primario = true) => !pode("caixa.abrir_fechar") ? "" : `<button class="btn ${primario ? "btn--primario" : "btn--contorno"} btn--sm" data-turno="${acao}">${texto}</button>`;
   let html = "";
   if (s.caixa === "fechado" && (!f.foraDoHorario || temPedidoEsperando())) {
     html = t.faixa({
@@ -569,7 +609,7 @@ function motivoCancelado(p) {
    dois botões com a mesma função). O "Já foi pago" do Lançar pedido continua (pedido.js). */
 const emAberto = (p) => !["concluido", "cancelado"].includes(p.status);
 const pagoAntes = (p) => Fomito.pedidos.pagoAntes(p);
-const podePagamento = (p) => emAberto(p) && !pagoAntes(p) && p.pag !== "convenio" && ["admin", "atendente"].includes(Fomito.estado.sessao?.perfil);
+const podePagamento = (p) => emAberto(p) && !pagoAntes(p) && p.pag !== "convenio" && pode("tela.pedidos"); // Etapa 4: registrar o pagamento é de Pedidos
 const NOME_AJUSTE = { desconto: "Desconto", acrescimo: "Acréscimo" };
 const textoAjuste = (a) => `${NOME_AJUSTE[a.tipo]} de ${moeda(a.valor)}${a.percentual ? ` (${String(a.percentual).replace(".", ",")}%)` : ""}`;
 function seloPagamento(p) {
@@ -883,8 +923,11 @@ async function janelaAjustePedido(p, tipo) {
     return Math.round((modo === "percentual" ? (total * n) / 100 : n) * 100) / 100;
   };
   const valido = (v) => v > 0 && (tipo === "desconto" ? v < total : v <= 200);
+  /* Etapa 4: o desconto vai até o limite da pessoa (o servidor confere de novo) */
+  const passou = (v) => (tipo === "desconto" ? Fomito.ajusteValor.passaDoLimite(total, v) : null);
   const previa = (r) => {
     const v = calcular(r);
+    if (valido(v) && passou(v)) return `<p class="form-erro" role="alert">${passou(v)}</p>`;
     return valido(v)
       ? `<div class="ajuste-dif ${tipo === "desconto" ? "ajuste-dif--desconto" : "ajuste-dif--amais"}"><span>${nome}</span><strong class="num">${tipo === "desconto" ? "−" : "+"} ${moeda(v)}</strong></div>
          <div class="entre"><span class="forte">Novo valor a cobrar</span><span class="preco">${moeda(total + (tipo === "desconto" ? -v : v))}</span></div>`
@@ -893,6 +936,7 @@ async function janelaAjustePedido(p, tipo) {
   const r = await Fomito.dialogo({
     titulo: `${atual ? "Alterar" : "Aplicar"} ${nome.toLowerCase()} · pedido #${p.num}`,
     topo: `<div class="entre"><span class="suave">Valor do pedido</span><span class="preco">${moeda(total)}</span></div>
+      ${tipo === "desconto" && Fomito.ajusteValor.textoLimite(total) ? `<p class="pequeno suave">${Fomito.ajusteValor.textoLimite(total)}</p>` : ""}
       ${outro ? `<p class="pequeno fraco">O ${NOME_AJUSTE[outro.tipo].toLowerCase()} atual (${moeda(outro.valor)}) será substituído.</p>` : ""}`,
     campos: [
       { id: "modo", rotulo: `${nome} em`, tipo: "select", opcoes: [["valor", "R$ (valor)"], ["percentual", "% (porcentagem)"]], valor: atual?.percentual ? "percentual" : "valor" },
@@ -917,6 +961,7 @@ async function janelaAjustePedido(p, tipo) {
   });
   if (!r) return;
   if (!valido(calcular(r))) return toast(tipo === "desconto" ? "O desconto deve ser menor que o valor do pedido." : "O acréscimo não pode ultrapassar R$ 200,00.", "info");
+  if (passou(calcular(r))) return toast(passou(calcular(r)), "info");
   const novo = await Fomito.pedidos.ajustar(p.num, { tipo, modo: r.modo, valor: r.valor, motivo: r.motivo });
   renderPedidos();
   toast(`${textoAjuste(novo.ajustePedido)} aplicado ao pedido #${p.num}. Valor a cobrar: ${moeda(novo.aCobrar)}.`, "check");
@@ -1056,7 +1101,11 @@ function janelaRetirada(p) {
  *   ou dar de desconto e quitar (com motivo).
  * Devolve { forma, valor, recebido, obs, ajuste, desconto } ou null se fechar a janela.
  */
-function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor do pedido", combinado = "", forma = "", trocoCombinado = null, botao = "Confirmar", valorEditavel = false, observacao = false, ajuste = false, descontoConvenio = false, canal = "balcao", antecipado = false, avisarForma = true }) {
+/* enviar (Lote 3C, convênio): a janela envia com ela aberta. Deu certo: fecha com { ...resultado, feito }. Sem resposta
+   ou nada enviado: fica aberta, com os campos, para tocar de novo (a mesma chave). Outro erro: fecha com { erro }.
+   canal e antecipado (Etapa 5 · lote 8): as formas do canal no cadastro; avisarForma (lote 9c): avisa quando a forma
+   informada foi desligada. */
+function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor do pedido", combinado = "", forma = "", trocoCombinado = null, botao = "Confirmar", valorEditavel = false, observacao = false, ajuste = false, descontoConvenio = false, enviar = null, canal = "balcao", antecipado = false, avisarForma = true }) {
   const arred = (n) => Math.round(n * 100) / 100;
   const numero = (t) => Fomito.valor(t); // aceita "50,00" e "50.00"
   const convenio = forma === "convenio";
@@ -1125,8 +1174,9 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
     camada.className = "sobreposicao sobreposicao--centro";
     document.body.appendChild(camada);
     let enviado = false;
+    let enviando = false; // Lote 3C (segunda revisão): com o envio no ar, Esc e o fundo não fecham a janela
     const fechar = (resultado) => { camada.remove(); document.removeEventListener("keydown", tecla); resolver(resultado); };
-    const tecla = (e) => { if (e.key === "Escape") fechar(null); };
+    const tecla = (e) => { if (e.key === "Escape" && !enviando) fechar(null); };
     document.addEventListener("keydown", tecla);
     const desenhar = () => {
       camada.innerHTML = `
@@ -1170,18 +1220,29 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
     };
     /* Muda a escolha "em aberto / desconto" sem tirar o cursor do campo de valor */
     const desenharFalta = () => { const el = $("#blocoFalta", camada); if (el && !el.contains(document.activeElement)) el.innerHTML = blocoFalta(); };
-    const confirmar = () => {
+    const confirmar = async () => {
       if (problema() || enviado) return;
       enviado = true; // um clique só
-      fechar({
+      const resultado = {
         forma: r.forma, valor: valor(), recebido: r.forma === "dinheiro" ? arred(numero(r.recebido)) : null, obs: r.obs.trim(), caixa: convenio ? null : r.caixa,
         ajuste: comAjuste ? AV.paraEnviar(aj, total) : null,
         desconto: falta() && r.quitar ? { motivo: r.motivo.trim(), valor: falta() } : null,
-      });
+      };
+      if (!enviar) return fechar(resultado);
+      enviando = true;
+      try {
+        fechar({ ...resultado, feito: await enviar(resultado) });
+      } catch (err) {
+        if (!(err.semResposta || err.naoEnviado)) return fechar({ ...resultado, erro: err });
+        enviado = false; // a janela continua aberta, com os campos: tocar de novo reenvia o mesmo recebimento
+        toast(err.message, "info");
+      } finally {
+        enviando = false;
+      }
     };
     desenhar();
     camada.addEventListener("click", (e) => {
-      if (e.target === camada || e.target.closest("[data-fechar]")) return fechar(null);
+      if (e.target === camada || e.target.closest("[data-fechar]")) return enviando ? toast("Aguarde: o pagamento ainda está sendo enviado.", "info") : fechar(null);
       const acao = comAjuste ? AV.clique(e, aj) : null;
       if (acao === "redesenhar") { desenhar(); return $("#ajusteCobrado", camada)?.focus(); }
       if (acao === "parcial") return parcial();
@@ -1281,159 +1342,7 @@ function avisarPedidoNovo(texto) {
    Ficam em arquivos próprios: cardapio.js, clientes.js e pedido.js */
 
 /* ---------- 7. EQUIPE ----------
-   O administrador cria o acesso de cada funcionário e escolhe o tipo:
-   garçom (comandas das mesas) ou motoboy (entregas). */
-const TIPOS_FUNCIONARIO = {
-  atendente: {
-    icone: "pedidos", sub: "Responsável pelos pedidos, pela expedição e pelo caixa",
-    regras: [["check", "Acessa pelo Portal e é direcionado aos Pedidos do painel"], ["check", "Inicia o preparo e marca o pedido como pronto, repassando-o ao motoboy ou ao garçom"], ["check", "Lança pedidos e gerencia comandas, caixa e clientes"], ["sino", "Recebe o alerta sonoro de novo pedido"]],
-    nao: "Não visualiza o faturamento, não altera o cardápio nem as configurações e não cria acessos",
-  },
-  garcom: {
-    icone: "mesa", sub: "Atende as mesas pelas comandas",
-    regras: [["check", "Acessa pelo Portal e é direcionado às comandas"], ["check", "Lança itens, serve os pedidos prontos e fecha a conta"], ["sino", "Recebe aviso quando um pedido da mesa fica pronto"]],
-    nao: "Não acessa o painel, o financeiro nem as configurações",
-  },
-  motoboy: {
-    icone: "entrega", sub: "Realiza as entregas e recebe o pagamento",
-    regras: [["check", "Acessa pelo Portal e é direcionado às entregas"], ["check", "Visualiza os pedidos prontos separados por bairro, com o endereço em destaque"],["check", "Recebe o pagamento, informa o troco e finaliza a entrega"], ["sino", "Recebe aviso quando um pedido fica pronto para sair"]],
-    nao: "Não acessa o painel, o financeiro nem as configurações",
-  },
-};
-let tipoNovoFuncionario = "atendente";
-
-function renderEquipe() {
-  const usuarios = sessao.usuarios();
-  const perfis = sessao.PERFIS;
-  const tipo = TIPOS_FUNCIONARIO[tipoNovoFuncionario];
-  const qtd = (perfil) => usuarios.filter((u) => u.perfil === perfil).length;
-  $('[data-secao="equipe"].secao').innerHTML = `
-    <div class="duas-colunas">
-      <div class="card painel-card">
-        <div class="painel-card__topo"><h3>Pessoas com acesso</h3><span class="pequeno fraco">${[["atendente", "atendente", "atendentes"], ["garcom", "garçom", "garçons"], ["motoboy", "motoboy", "motoboys"]].filter(([p]) => qtd(p)).map(([p, um, varios]) => `${qtd(p)} ${qtd(p) === 1 ? um : varios}`).join(" · ") || "Apenas o administrador"}</span></div>
-        <div>
-          ${usuarios.map((u) => `
-            <div class="membro">
-              <span class="avatar">${iniciais(u.nome)}</span>
-              <div class="membro__info"><span class="forte">${u.nome}</span><span class="pequeno suave">Usuário: ${u.usuario}</span></div>
-              <span class="tag tag--${perfis[u.perfil].cor}">${perfis[u.perfil].nome}</span>
-              <span class="membro__acoes">
-                <button class="btn-icone" data-editar-membro="${u.usuario}" aria-label="Editar ${u.nome}" title="Editar nome, usuário, tipo e senha">${icone("editar", "ic--sm")}</button>
-                ${u.perfil !== "admin" ? `<button class="btn-icone" data-remover="${u.usuario}" aria-label="Remover ${u.nome}" title="Remover acesso">${icone("lixo", "ic--sm")}</button>` : ""}
-              </span>
-            </div>`).join("")}
-        </div>
-      </div>
-
-      <form class="card painel-card" id="formFuncionario" novalidate>
-        <h3>Novo funcionário</h3>
-        <div class="campo">
-          <span class="rotulo-campo">Tipo de funcionário</span>
-          <div class="tipos-funcionario">
-            ${Object.entries(TIPOS_FUNCIONARIO).map(([id, t]) => `
-              <button type="button" class="opcao ${id === tipoNovoFuncionario ? "ativa" : ""}" data-tipo-funcionario="${id}">
-                <span class="opcao__icone">${icone(t.icone)}</span>
-                <span class="opcao__texto"><span class="opcao__titulo">${perfis[id].nome}</span><span class="opcao__sub">${t.sub}</span></span>
-                <span class="opcao__radio"></span>
-              </button>`).join("")}
-          </div>
-        </div>
-        <div class="campo"><label for="gNome">Nome</label><input class="input" id="gNome" placeholder="${tipoNovoFuncionario === "motoboy" ? "Ex.: Pedro Alves" : "Ex.: Paula Souza"}"></div>
-        <div class="form-grade">
-          <div class="campo"><label for="gUsuario">Usuário</label><input class="input" id="gUsuario" placeholder="${tipoNovoFuncionario === "motoboy" ? "Ex.: pedro" : "Ex.: paula"}" autocomplete="off"></div>
-          <div class="campo"><label for="gSenha">Senha</label><input class="input" id="gSenha" placeholder="Mínimo 4 caracteres" autocomplete="new-password"></div>
-        </div>
-        <p class="form-erro" id="gErro" hidden></p>
-        <button class="btn btn--primario" type="submit">${icone("mais", "ic--sm")} Criar acesso de ${perfis[tipoNovoFuncionario].nome.toLowerCase()}</button>
-        <div class="regras">
-          <span class="rotulo">O que o ${perfis[tipoNovoFuncionario].nome.toLowerCase()} pode fazer</span>
-          ${tipo.regras.map(([ic, texto]) => `<span class="regra">${icone(ic, "ic--sm")}${texto}</span>`).join("")}
-          <span class="regra">${icone("fechar", "ic--sm")}${tipo.nao}</span>
-        </div>
-      </form>
-    </div>`;
-
-  /* O atendente só vê quem tem acesso: não cria nem remove */
-  if (!ehAdmin) {
-    $("#formFuncionario").remove();
-    $$('[data-secao="equipe"].secao [data-remover], [data-secao="equipe"].secao [data-editar-membro]').forEach((b) => b.remove());
-    return;
-  }
-  $("#formFuncionario").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const nome = $("#gNome").value.trim();
-    const usuario = $("#gUsuario").value.trim().toLowerCase();
-    const senha = $("#gSenha").value;
-    const erro = !nome || !usuario ? "Preencha o nome e o usuário."
-      : senha.length < 4 ? "A senha deve ter pelo menos 4 caracteres."
-      : await sessao.criarUsuario({ nome, usuario, senha, perfil: tipoNovoFuncionario });
-    if (erro) { $("#gErro").textContent = erro; $("#gErro").hidden = false; return; }
-    renderEquipe();
-    toast(`Acesso de ${perfis[tipoNovoFuncionario].nome.toLowerCase()} criado para ${nome}. Usuário: ${usuario}`, "equipe");
-  });
-  $('[data-secao="equipe"].secao').onclick = async (e) => {
-    const tipoBotao = e.target.closest("[data-tipo-funcionario]");
-    if (tipoBotao) { tipoNovoFuncionario = tipoBotao.dataset.tipoFuncionario; return renderEquipe(); }
-    const editar = e.target.closest("[data-editar-membro]");
-    if (editar) return editarMembro(editar.dataset.editarMembro);
-    const b = e.target.closest("[data-remover]");
-    if (!b) return;
-    if (!(await Fomito.confirmar("Remover acesso?", `O usuário <b>${b.dataset.remover}</b> será desconectado imediatamente e não poderá mais acessar o sistema.`, "Remover acesso"))) return;
-    await sessao.removerUsuario(b.dataset.remover);
-    renderEquipe();
-    toast("Acesso removido", "lixo");
-  };
-}
-
-/* Editar um funcionário: nome, usuário de login, tipo e senha nova (opcional) */
-function editarMembro(login) {
-  const u = sessao.usuarios().find((x) => x.usuario === login);
-  if (!u) return;
-  const perfis = sessao.PERFIS;
-  const euMesmo = u.usuario === usuarioLogado.usuario;
-  const camada = document.createElement("div");
-  camada.className = "sobreposicao sobreposicao--centro";
-  camada.innerHTML = `
-    <form class="folha" style="--largura:440px;display:flex;flex-direction:column;gap:14px" novalidate>
-      <div class="folha__topo"><div class="linha" style="gap:12px"><span class="avatar">${iniciais(u.nome)}</span><div class="pilha" style="gap:0"><h2>Editar acesso</h2><span class="pequeno suave">${u.nome}${euMesmo ? " (você)" : ""}</span></div></div><button type="button" class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
-      <div class="campo"><label for="eNome">Nome</label><input class="input" id="eNome" maxlength="60" value="${u.nome.replace(/"/g, "&quot;")}"></div>
-      <div class="form-grade">
-        <div class="campo"><label for="eUsuario">Usuário (para acesso)</label><input class="input" id="eUsuario" maxlength="30" autocomplete="off" value="${u.usuario}"></div>
-        <div class="campo"><label for="ePerfil">Tipo</label><select class="input" id="ePerfil" ${euMesmo ? "disabled" : ""}>${Object.entries(perfis).map(([id, p]) => `<option value="${id}" ${id === u.perfil ? "selected" : ""}>${p.nome}</option>`).join("")}</select></div>
-      </div>
-      <div class="campo">
-        <label for="eSenha">Senha nova <span class="fraco">(deixe em branco para manter)</span></label>
-        <div class="campo-senha"><input class="input" id="eSenha" type="password" autocomplete="new-password" placeholder="Mínimo 4 caracteres"><button type="button" class="link pequeno" data-ver-senha>Mostrar</button></div>
-      </div>
-      ${u.perfil === "motoboy" ? `<p class="pequeno fraco">Ao alterar o nome, as entregas em rota e a bolsa de hoje passam para o novo nome.</p>` : ""}
-      ${euMesmo ? `<p class="pequeno fraco">Não é possível alterar o seu próprio tipo de acesso.</p>` : ""}
-      <p class="form-erro" id="eErro" hidden></p>
-      <button class="btn btn--primario btn--bloco" type="submit" data-ok>${icone("check", "ic--sm")} Salvar alterações</button>
-    </form>`;
-  document.body.appendChild(camada);
-  const form = camada.querySelector("form");
-  camada.addEventListener("click", (e) => {
-    if (e.target === camada || e.target.closest("[data-fechar]")) return camada.remove();
-    const ver = e.target.closest("[data-ver-senha]");
-    if (ver) { const i = $("#eSenha", camada); i.type = i.type === "password" ? "text" : "password"; ver.textContent = i.type === "password" ? "Mostrar" : "Ocultar"; }
-  });
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const nome = $("#eNome", camada).value.trim();
-    const usuario = $("#eUsuario", camada).value.trim().toLowerCase();
-    const senha = $("#eSenha", camada).value;
-    const perfil = $("#ePerfil", camada).value;
-    const mostrar = (t) => { $("#eErro", camada).textContent = t; $("#eErro", camada).hidden = false; };
-    if (!nome || !usuario) return mostrar("Preencha o nome e o usuário.");
-    if (senha && senha.length < 4) return mostrar("A nova senha deve ter pelo menos 4 caracteres.");
-    const erro = await sessao.editarUsuario(u.usuario, { nome, usuario, perfil, senha });
-    if (erro) return mostrar(erro);
-    camada.remove();
-    if (euMesmo) { usuarioLogado.nome = nome; usuarioLogado.usuario = usuario; $("#avatar").textContent = iniciais(nome); }
-    renderEquipe();
-    toast(senha ? `${nome}: dados e senha atualizados` : `${nome} atualizado`, "check");
-  });
-}
+   Pessoas e Perfis (Etapa 4, lote 6): em equipe.js (renderEquipe). */
 
 /* ---------- 8. CONFIGURAÇÕES ---------- */
 let abaConfig = "marca";
@@ -2303,12 +2212,13 @@ if (usuarioLogado) {
   $("#avatar").setAttribute("aria-label", `Minha conta: ${usuarioLogado.nome}`);
 }
 /* Menu do usuário no avatar (computador e celular): senha, sair de todos os aparelhos, ajuda e sair.
-   O administrador tem também os atalhos para Equipe e Configurações. O "Sair" do menu lateral continua. */
+   Atalhos: Equipe só para o administrador (gerir a Equipe não se delega); Configurações com a permissão dela.
+   Conferidos a cada vez que o menu abre. O "Sair" do menu lateral continua. */
 Fomito.conta.ligarMenu($("#avatar"), {
-  atalhos: ehAdmin ? [
-    { id: "equipe", rotulo: "Equipe", icone: "equipe", acao: () => abrirSecao("equipe") },
-    { id: "configuracoes", rotulo: "Configurações", icone: "ajustes", acao: () => abrirSecao("configuracoes") },
-  ] : [],
+  atalhos: [
+    { id: "equipe", rotulo: "Equipe", icone: "equipe", acao: () => abrirSecao("equipe"), visivel: souAdmin },
+    { id: "configuracoes", rotulo: "Configurações", icone: "ajustes", acao: () => abrirSecao("configuracoes"), visivel: () => pode("tela.configuracoes") },
+  ],
 });
 $("#btnSair").addEventListener("click", () => sessao.sair());
 atualizarMenuLoja();
@@ -2318,16 +2228,10 @@ atualizarBadge();
 atualizarAvisos();
 renderAvisoTurno();
 document.addEventListener("fomito:loja", () => { atualizarStatusLoja(); atualizarMenuLoja(); $("#logo").innerHTML = Fomito.logo(true); });
-/* Menu: o atendente só vê as seções dele */
-$$(".menu__item[data-secao], .menu__subitem[data-secao]").forEach((b) => { b.hidden = !podeVer(b.dataset.secao); });
-/* Título de grupo sem nenhum item visível embaixo (até o próximo título) também some */
-$$(".menu__grupo").forEach((titulo) => {
-  let algum = false;
-  for (let el = titulo.nextElementSibling; el && !el.classList.contains("menu__grupo"); el = el.nextElementSibling) if (!el.hidden) algum = true;
-  titulo.hidden = !algum;
-});
+/* Menu: só as páginas que a pessoa pode ver (refeito quando as permissões mudam) */
+aplicarMenu();
 if (!estoqueLigado()) $("#btnAvisos").title = "Avisos: novos pedidos e solicitações de conta";
-abrirSecao(new URLSearchParams(location.search).get("secao") || (ehAdmin ? "dashboard" : "pedidos"));
+abrirSecao(new URLSearchParams(location.search).get("secao") || primeiraSecao());
 
 /* Palavra da notinha: Enter só termina a edição (a palavra fica numa linha) */
 document.addEventListener("keydown", (e) => {

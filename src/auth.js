@@ -1,6 +1,7 @@
 // Login da equipe (administrador, garçom e motoboy) com sessão num cookie protegido.
 const jwt = require('jsonwebtoken');
 const { erro } = require('./util');
+const permissoes = require('./permissoes');
 
 const SECRET = process.env.JWT_SECRET;
 if (!SECRET || SECRET.length < 16) {
@@ -36,9 +37,11 @@ function bancoFora(err) {
 }
 
 /**
- * Lê o cookie e coloca em req.usuario { id, nome, usuario, perfil } (ou null).
+ * Lê o cookie e coloca em req.usuario { id, nome, usuario, perfil, perfilId, perfilNome, permissoes, teto } (ou null).
  * Confere no banco a cada vez: se o administrador removeu a pessoa ou trocou a senha dela,
  * ela sai na hora em todos os aparelhos.
+ * Etapa 4: junta o perfil (perfis) na mesma consulta, sem cache. Mudou a permissão da pessoa ou do perfil dela:
+ * vale na próxima requisição, sem novo login. permissoes vem sempre (permissoes.daLinha).
  */
 function lerSessao(db) {
   return async (req, res, next) => {
@@ -54,7 +57,9 @@ function lerSessao(db) {
     }
     try {
       const { id, v } = sessao;
-      const { rows } = await db.query('SELECT id, nome, usuario, perfil, senha_hash, sessao_versao FROM usuarios WHERE id = $1', [id]);
+      const { rows } = await db.query(
+        `SELECT u.id, u.nome, u.usuario, u.senha_hash, u.sessao_versao, ${permissoes.CAMPOS_PESSOA}
+           FROM usuarios u ${permissoes.JUNTAR_PERFIL} WHERE u.id = $1`, [id]);
       const u = rows[0];
       if (!u) {
         fecharSessao(res); // a pessoa foi removida da equipe
@@ -67,8 +72,7 @@ function lerSessao(db) {
       } else {
         /* Sessão antiga (de antes desta marca, versão 0): ganha a marca da senha atual, sem pedir login de novo */
         if (!v) abrirSessao(res, u);
-        const { senha_hash: _, sessao_versao: _v, ...semSenha } = u;
-        req.usuario = semSenha;
+        req.usuario = { id: u.id, nome: u.nome, usuario: u.usuario, perfil: u.perfil, ...permissoes.daLinha(u) };
       }
     } catch (err) {
       return next(bancoFora(err)); // o banco falhou: a pessoa continua logada, só esta chamada falha
@@ -77,11 +81,75 @@ function lerSessao(db) {
   };
 }
 
-/** Só deixa passar quem tem um destes perfis. */
-const exigir = (...perfis) => (req, res, next) => {
-  if (!req.usuario) return next(erro(401, 'Faça login para continuar.'));
-  if (!perfis.includes(req.usuario.perfil)) return next(erro(403, 'Seu acesso não permite fazer isso.'));
+/* ---------- Guardas das rotas (Etapa 4) ----------
+   Toda rota declara a sua guarda como primeiro passo, e a guarda leva a marca .guarda ({ tipo, ... }).
+   O teste do mapa de rotas (test/permissoes-lote2.test.js) lê essas marcas e confere com a tabela fixa.
+     publica          → sem login (a rota decide por dentro: cardápio, cliente, login)
+     exigir(...tipos) → só estes tipos de acesso (ex.: exigir('admin') para a Equipe)
+     exigirPode(...)  → administrador, ou atendente com PELO MENOS UMA destas permissões
+     exigirTodas(...) → administrador, ou atendente com TODAS estas permissões
+     exigirSalao(...) → garçom (o app dele, com a regra fixa), administrador, ou atendente com uma destas */
+const marcar = (fn, guarda) => Object.assign(fn, { guarda });
+const SEM_ACESSO = 'Seu acesso não permite fazer isso.';
+const semLogin = (req, next) => (req.usuario ? false : (next(erro(401, 'Faça login para continuar.')), true));
+
+/** Só deixa passar quem tem um destes tipos de acesso. */
+const exigir = (...perfis) => marcar((req, res, next) => {
+  if (semLogin(req, next)) return;
+  if (!perfis.includes(req.usuario.perfil)) return next(erro(403, SEM_ACESSO));
   next();
+}, { tipo: 'perfis', perfis });
+
+const conferirChaves = (chaves) => { if (!chaves.length) throw new Error('Guarda sem permissão'); permissoes.podeAlguma(null, chaves); };
+
+const exigirPode = (...chaves) => {
+  conferirChaves(chaves); // chave errada derruba na subida, não vira buraco
+  return marcar((req, res, next) => {
+    if (semLogin(req, next)) return;
+    if (!permissoes.podeAlguma(req.usuario, chaves)) return next(erro(403, SEM_ACESSO));
+    next();
+  }, { tipo: 'pode', chaves });
+};
+
+const exigirTodas = (...chaves) => {
+  conferirChaves(chaves);
+  return marcar((req, res, next) => {
+    if (semLogin(req, next)) return;
+    if (!chaves.every((k) => permissoes.pode(req.usuario, k))) return next(erro(403, SEM_ACESSO));
+    next();
+  }, { tipo: 'todas', chaves });
+};
+
+const exigirSalao = (...chaves) => {
+  conferirChaves(chaves);
+  return marcar((req, res, next) => {
+    if (semLogin(req, next)) return;
+    if (req.usuario.perfil !== 'garcom' && !permissoes.podeAlguma(req.usuario, chaves)) return next(erro(403, SEM_ACESSO));
+    next();
+  }, { tipo: 'salao', chaves });
+};
+
+const publica = marcar((req, res, next) => next(), { tipo: 'publica' });
+
+/* Rota pública (cardápio, cliente) que também atende a equipe (revisão de segurança do lote 2): quando o pedido vem da
+   equipe, pede a permissão. O cliente segue sem login, e o garçom pela regra fixa dele.
+     'loja'   → administrador e atendente, fora do cardápio (cabeçalho X-Tela: cliente é sempre o cliente)
+     'painel' → como 'loja', e só quando a tela do painel manda corpo.painel = true (Lançar pedido)
+     'salao'  → garçom, atendente e administrador, fora do cardápio */
+const doCardapio = (req) => (typeof req.get === 'function' ? req.get('X-Tela') : req.headers?.['x-tela']) === 'cliente';
+const DA_EQUIPE = {
+  loja: (req) => !doCardapio(req) && ['admin', 'atendente'].includes(req.usuario?.perfil),
+  painel: (req) => DA_EQUIPE.loja(req) && req.body?.painel === true,
+  salao: (req) => !doCardapio(req) && ['garcom', 'atendente', 'admin'].includes(req.usuario?.perfil),
+};
+const exigirSeEquipe = (quem, ...chaves) => {
+  if (!DA_EQUIPE[quem]) throw new Error(`Guarda de equipe desconhecida: ${quem}`);
+  conferirChaves(chaves);
+  return marcar((req, res, next) => {
+    if (!DA_EQUIPE[quem](req) || req.usuario.perfil === 'garcom') return next();
+    if (!permissoes.podeAlguma(req.usuario, chaves)) return next(erro(403, SEM_ACESSO));
+    next();
+  }, { tipo: 'equipe', quem, chaves });
 };
 
 /* ---------- Sessão do CLIENTE do cardápio (ajuste 66) ----------
@@ -126,4 +194,7 @@ function lerSessaoCliente(db) {
   };
 }
 
-module.exports = { marcaDaSessao, abrirSessao, fecharSessao, lerSessao, exigir, abrirSessaoCliente, fecharSessaoCliente, lerSessaoCliente };
+module.exports = {
+  marcaDaSessao, abrirSessao, fecharSessao, lerSessao, exigir, exigirPode, exigirTodas, exigirSalao, exigirSeEquipe, publica,
+  abrirSessaoCliente, fecharSessaoCliente, lerSessaoCliente,
+};

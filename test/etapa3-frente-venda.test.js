@@ -108,7 +108,7 @@ test('frente de caixa: venda direta (turno da contabilidade nova)', { skip: pula
     const total = reais(2 * cent(bebida.preco));
     const cobrado = reais(cent(total) - 100);
     const ajuste = { cobrado, motivo: 'Cliente da casa' };
-    await vaiFalhar(() => s.venderNaFrente({ chave: chave(), ajuste, itens: [{ id: bebida.id, qtd: 2 }], pagamentos: [{ forma: 'pix', valor: cobrado }] }, 'Ana', 'atendente'), 403, /Só o administrador/);
+    await vaiFalhar(() => s.venderNaFrente({ chave: chave(), ajuste, itens: [{ id: bebida.id, qtd: 2 }], pagamentos: [{ forma: 'pix', valor: cobrado }] }, 'Ana', 'atendente'), 403, /não permite dar desconto/);
     await vaiFalhar(() => s.venderNaFrente({ chave: chave(), ajuste: { cobrado }, itens: [{ id: bebida.id, qtd: 2 }], pagamentos: [{ forma: 'pix', valor: cobrado }] }, 'Dono', 'admin'), 400, /motivo/);
     /* Revisão: desconto só com o total que a tela mostrava (esperado); sem ele, 400; com outro total, 409 */
     await vaiFalhar(() => s.venderNaFrente({ chave: chave(), ajuste, itens: [{ id: bebida.id, qtd: 2 }], pagamentos: [{ forma: 'pix', valor: cobrado }] }, 'Dono', 'admin'), 400, /Confira o total antes de dar desconto/);
