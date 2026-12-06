@@ -4791,3 +4791,44 @@ Pedido do dono: a janela Lançar pedido estava poluída. Saíram os textos expli
 Ficaram os avisos que mudam a ação (por exemplo, "A mesa já possui comanda aberta").
 
 Roteiro: Pedidos › Lançar pedido, nas abas Entrega, Retirada e Mesa, e Editar em um pedido Novo.
+
+## Telas Clientes e Convênios (07/12)
+
+Pedido do dono: as duas telas no padrão de Caixas e Movimentações (números no topo, chips de filtro e tabela), limpas e inteiras num notebook de 14" (1280 e 1366 px com o menu aberto, sem rolar para o lado e sem quebrar linha em cabeçalho, filtro ou valor). No celular, a tabela de Clientes rola dentro do cartão e a de Convênios vira um cartão por cliente.
+
+**Clientes** (`public/painel/clientes.js`, `painel.css`):
+- Duas abas no topo, **Clientes** e **Reativar** (com a quantidade). Abre em Clientes; a aba, o filtro e a ordem ficam lembrados para cada pessoa neste computador (`fomito.filtroClientes.<usuário>`), como em Movimentações e Pedidos.
+- O pódio saiu. No lugar, os números **Clientes**, **Ativos em 30 dias**, **Ticket médio** e **Para reativar** (este leva à aba Reativar). Os números são os mesmos de antes.
+- Lista em tabela: Cliente (avatar com iniciais, nome, etiqueta do segmento e etiqueta Convênio, e o telefone embaixo), Pedidos, Ticket médio, Último pedido e Gasto total.
+  - O título da coluna ordena; o segundo toque inverte; a seta mostra o sentido. O `<select>` de ordenar saiu. **Último pedido para cima** é a antiga ordem "Há mais tempo sem pedir" (o `title` do título diz isso). Quem nunca pediu fica sempre no fim. A ordem antiga guardada ("Há mais tempo sem pedir", "Pedido mais recente") é convertida.
+  - **Mostrar mais** de 50 em 50. Busca por nome ou telefone e **Novo cliente** continuam; o clique na linha abre a ficha (a ficha não mudou).
+- Pílulas Todos, Fiéis, Novos, Ativos, Em risco, Sumidos, Sem pedido e Convênio, com a contagem. A frase da dica embaixo saiu; a dica continua no `title`.
+- Aba **Reativar**: o envio manual (Sumidos e Em risco), com a permissão `clientes.reativacao`. O cartão **Mensagem automática** saiu da tela (adiado pelo dono): o código, a rota e a configuração continuam; para religar, `MOSTRAR_MENSAGEM_AUTOMATICA = true` no topo do `clientes.js` (item no backlog).
+
+**Relatórios › Clientes** (`public/painel/relatorios.js`): o ranking que era o pódio, numa tabela curta (Posição, Cliente, Pedidos, Em 60 dias, Gasto total) com o seletor **Gasta mais / Pede mais / Mais frequente** (lembrado com os filtros). Não usa caixa nem período e não vai ao servidor.
+- **Permissão:** os números vêm de `Fomito.clientes.lista()`, e o servidor só manda a lista a quem tem Clientes, Frente de caixa ou Pedidos (`src/estado.js`). Com só a permissão de Relatórios a lista chegaria vazia. Por isso a aba aparece só para quem também tem `tela.clientes`; a aba lembrada sem essa permissão volta para Fluxo por categoria.
+
+**Convênios** (`public/painel/convenios.js`, `painel.css`):
+- Números do topo: **Conveniados**, **Em aberto nos convênios** (era "A receber", que confundia com o "A receber" das maquininhas), **Perto do limite** e **Fechamento chegou** (novo). Sem as frases embaixo; o detalhe fica no `title`. Os dois últimos filtram a lista com um toque.
+- Chips com a contagem **Todos**, **Com saldo**, **Perto do limite** (90% ou mais), **Fechamento chegou** e **Desativados**, na mesma linha da busca e de **Novo convênio**.
+- Tabela: Cliente (empresa e telefone embaixo), Em aberto, Limite (barra pequena e %, vermelha a partir de 90%; "Sem limite" quando 0), Fechamento (dia; com o valor vencido em vermelho embaixo), Última compra, Situação e as ações **Extrato**, **Receber pagamento** (só quando deve; no notebook o botão mostra "Receber" e o resto fica no `title`) e o lápis (com `convenios.gerenciar`). Ordem: ativos primeiro, depois o maior em aberto.
+- Extrato, janela do convênio e recebimento não mudaram.
+
+**Regra "Fechamento chegou"** (`src/convenio-fechamento.js`; o `GET /convenios` ganhou `ultimoFechamento`, `vencido` e `abertoDesde`):
+- **Último dia de fechamento:** o dia mais recente, até hoje (inclusive), com o número do dia do fechamento. Dia 5: hoje 07/12 → 05/12; hoje 05/12 → 05/12; hoje 04/12 → 05/11.
+- **Vencido** = compras feitas até o fim do último dia de fechamento − tudo o que já foi pago (pagamentos e descontos do acerto), nunca abaixo de zero. Os pagamentos abatem primeiro as compras mais antigas.
+- **Fechamento chegou** = vencido maior que zero. O dia da compra é o do calendário no fuso da loja: compra às 23:30 do dia 5 entra; à 00:10 do dia 6 fica para o próximo fechamento.
+- `abertoDesde`: a data da compra mais antiga que ainda não foi paga por inteiro.
+
+**Testes:** `test/telas-clientes-convenios.test.js` (novo): a regra do fechamento (exemplos do dono, desconto, virada do dia, mês e ano anteriores), os campos novos do `GET /convenios` no banco, o ranking em Relatórios só com `tela.clientes`, a ordem das colunas de Clientes (inclusive "Há mais tempo sem pedir"), o cartão da mensagem automática fora da tela (e a constante que religa), o envio com `clientes.reativacao`, os filtros e números de Convênios e os botões por permissão. Conferido também num navegador sem tela (Chromium do Playwright, com a fonte Inter) em 1280, 1366, 1440, 1536 e 1920 px (sem rolagem lateral da página e sem quebra de linha em cabeçalho, filtro ou valor, com 1.400 clientes e valores de cinco dígitos) e em 390 px (celular: a página não rola para o lado).
+
+**Roteiro para o dono conferir no navegador:**
+1. Menu › **Clientes**: a página abre na aba Clientes, sem o pódio, com os quatro números e a tabela.
+2. Toque em **Gasto total**, depois em **Último pedido** duas vezes: a seta inverte e, para cima, aparecem primeiro os que estão há mais tempo sem pedir.
+3. Toque em **Sumidos** e busque um nome; toque na linha e confira a ficha.
+4. Toque em **Para reativar**: abre a aba Reativar, sem o cartão "Mensagem automática". Saia e volte para Clientes: a aba escolhida continua.
+5. Menu › **Relatórios** › **Clientes**: o ranking com Gasta mais, Pede mais e Mais frequente.
+6. Menu › **Convênios**: os números do topo (com **Em aberto nos convênios**), os chips com a quantidade, a busca e **Novo convênio** numa linha.
+7. Toque em **Fechamento chegou**: aparecem só os que devem compras de antes do último dia de fechamento, com o valor em vermelho embaixo do dia.
+8. Em um conveniado que deve, toque em **Receber** e em **Extrato**: as janelas são as de sempre.
+9. No notebook (1280 ou 1366 px), confira que nenhuma das duas telas rola para o lado.

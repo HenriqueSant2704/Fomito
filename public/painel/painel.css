@@ -784,17 +784,12 @@ button.tag { cursor: pointer; }
 }
 
 /* ---------- Convênios ---------- */
-.convenios { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
-.convenio-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--borda); border-radius: 14px; background: var(--superficie); }
-.convenio-card--off { opacity: .6; border-style: dashed; }
-.convenio-card__topo { display: flex; align-items: center; gap: 10px; }
 .extrato-linha { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px dashed var(--borda); }
 .extrato-linha:last-child { border-bottom: 0; }
 .extrato-linha--pago .num { color: var(--verde-escuro); }
 .extrato-linha .ok-texto { color: var(--verde-escuro); display: inline-flex; align-items: center; gap: 4px; }
 
 /* ---------- Gestão de clientes ---------- */
-@media (min-width: 1181px) { .kpis--clientes { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 .ranking { display: flex; flex-direction: column; gap: 4px; }
 .ranking__linha { display: flex; align-items: center; gap: 12px; padding: 8px 6px; border-radius: 10px; }
 .ranking__linha:hover { background: var(--superficie-2); }
@@ -802,10 +797,6 @@ button.tag { cursor: pointer; }
 .ranking__pos--1 { background: #FDE68A; color: #92400E; }
 .ranking__pos--2 { background: #E5E7EB; color: #374151; }
 .ranking__pos--3 { background: #FED7AA; color: #9A3412; }
-.lista-clientes { display: flex; flex-direction: column; }
-.cliente-linha { display: flex; align-items: center; gap: 12px; padding: 12px 6px; border-bottom: 1px solid var(--borda); border-radius: 10px; }
-.cliente-linha:last-child { border-bottom: 0; }
-.cliente-linha:hover { background: var(--superficie-2); }
 .chip-fav { display: inline-flex; gap: 6px; align-items: center; padding: 6px 10px; border-radius: 999px; background: var(--laranja-claro); color: var(--laranja-escuro); font-size: 13px; }
 .balao-whats { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 4px 14px 14px 14px; background: #E7FFDB; border: 1px solid #CDEFC0; }
 .balao-whats p { margin: 0; font-size: 13.5px; color: #1F2937; white-space: pre-wrap; }
@@ -815,58 +806,12 @@ button.tag { cursor: pointer; }
 .form-grade--endereco { grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); }
 .input--sm { height: 38px; min-height: 38px; padding: 0 10px; font-size: 13.5px; width: auto; }
 
-/* ---------- Clientes: ranking em pódio ---------- */
-.hero-ranking {
-  position: relative; overflow: hidden; padding: 22px 24px 0;
-  background: radial-gradient(120% 140% at 0% 0%, var(--roxo-claro) 0%, var(--superficie) 55%), var(--superficie);
-}
-.hero-ranking::after { content: ""; position: absolute; right: -60px; top: -60px; width: 220px; height: 220px; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--laranja) 18%, transparent), transparent 70%); pointer-events: none; }
-.hero-ranking__topo { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; position: relative; z-index: 1; }
-.hero-ranking__titulo { font-family: var(--fonte-marca); font-size: 24px; letter-spacing: -.4px; margin: 0; }
-.hero-ranking__titulo span { color: var(--roxo); background: linear-gradient(transparent 62%, color-mix(in srgb, var(--laranja) 28%, transparent) 62%); padding: 0 2px; }
-.hero-ranking__corpo { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 28px; align-items: end; margin-top: 18px; position: relative; z-index: 1; }
+/* Seletor em pílula (Relatórios › Clientes, aba Reativar e outros) */
 .segmentado { display: inline-flex; padding: 4px; gap: 2px; background: var(--superficie-2); border: 1px solid var(--borda); border-radius: 999px; }
 .segmentado button { border: 0; background: transparent; padding: 8px 14px; border-radius: 999px; font-weight: 600; font-size: 13px; color: var(--texto-suave); cursor: pointer; transition: all .2s; white-space: nowrap; }
 .segmentado button.ativo { background: var(--superficie); color: var(--roxo); box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 0 0 1px var(--borda); }
 .segmentado button b { margin-left: 4px; font-size: 11px; color: var(--texto-fraco); }
 .segmentado--sm button { padding: 6px 12px; }
-
-.podio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: end; }
-.podio__lugar { display: flex; flex-direction: column; align-items: center; gap: 10px; cursor: pointer; }
-.podio__pessoa { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; position: relative; transition: transform .2s; max-width: 100%; }
-.podio__lugar:hover .podio__pessoa { transform: translateY(-3px); }
-.podio__avatar { width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 16px; color: #fff; margin-bottom: 6px;
-  background: var(--medalha); box-shadow: 0 0 0 3px var(--superficie), 0 0 0 5px var(--medalha-borda), 0 8px 18px -8px var(--medalha-borda); }
-.podio__lugar--1 .podio__avatar { width: 68px; height: 68px; font-size: 20px; }
-.podio__lugar--1 { --medalha: linear-gradient(135deg, #FBBF24, #D97706); --medalha-borda: #F59E0B; }
-.podio__lugar--2 { --medalha: linear-gradient(135deg, #CBD5E1, #64748B); --medalha-borda: #94A3B8; }
-.podio__lugar--3 { --medalha: linear-gradient(135deg, #FDBA74, #C2410C); --medalha-borda: #EA580C; }
-.podio__lugar--vazio { opacity: .45; cursor: default; }
-.podio__lugar--vazio .podio__avatar { background: var(--superficie-2); color: var(--texto-fraco); box-shadow: none; }
-.podio__coroa { position: absolute; top: -20px; width: 26px; height: 26px; color: #F59E0B; filter: drop-shadow(0 2px 3px rgba(217,119,6,.35)); animation: coroa 2.8s ease-in-out infinite; }
-@keyframes coroa { 0%, 100% { transform: translateY(0) rotate(-6deg); } 50% { transform: translateY(-3px) rotate(6deg); } }
-.podio__nome { font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.podio__valor { font-family: var(--fonte-marca); font-weight: 800; font-size: 17px; color: var(--texto); font-variant-numeric: tabular-nums; }
-.podio__lugar--1 .podio__valor { font-size: 20px; color: var(--roxo); }
-.podio__sub { font-size: 12px; color: var(--texto-fraco); }
-.podio__bloco { width: 100%; border-radius: 14px 14px 0 0; display: grid; place-items: center; color: #fff; font-family: var(--fonte-marca); font-weight: 900; font-size: 22px;
-  background: linear-gradient(180deg, var(--medalha-borda), color-mix(in srgb, var(--medalha-borda) 55%, var(--roxo)));
-  transform-origin: bottom; animation: crescerPodio .7s cubic-bezier(.2,.8,.2,1) both; animation-delay: var(--atraso); }
-.podio__lugar--1 .podio__bloco { height: 118px; }
-.podio__lugar--2 .podio__bloco { height: 86px; }
-.podio__lugar--3 .podio__bloco { height: 64px; }
-.podio__lugar--vazio .podio__bloco { background: var(--superficie-2); color: var(--texto-fraco); }
-@keyframes crescerPodio { from { transform: scaleY(0); opacity: 0; } to { transform: scaleY(1); opacity: 1; } }
-.hero-ranking__lado { display: flex; flex-direction: column; gap: 10px; padding-bottom: 22px; }
-.ranking-mini { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--superficie); border: 1px solid var(--borda); }
-.ranking-mini:hover { border-color: var(--roxo-medio); }
-.ranking-mini__pos { width: 30px; font-family: var(--fonte-marca); font-weight: 800; color: var(--texto-fraco); }
-.hero-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.hero-stats > div { display: flex; flex-direction: column; gap: 0; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--superficie) 70%, transparent); border: 1px solid var(--borda); }
-.hero-stats strong { font-family: var(--fonte-marca); font-size: 18px; }
-.hero-stats span { font-size: 12px; color: var(--texto-suave); }
-.hero-stats__alerta { border-color: #F5C2C2 !important; background: #FFF5F5 !important; }
-.hero-stats__alerta strong { color: var(--vermelho-escuro); }
 
 /* ---------- Clientes: filtros em pílulas ---------- */
 .seg-filtros { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -876,9 +821,6 @@ button.tag { cursor: pointer; }
 .seg-pilula__n { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; display: grid; place-items: center; font-size: 11.5px; background: var(--superficie-2); color: var(--texto-suave); }
 .seg-pilula.ativa { background: color-mix(in srgb, var(--cor) 10%, var(--superficie)); border-color: var(--cor); color: var(--texto); }
 .seg-pilula.ativa .seg-pilula__n { background: var(--cor); color: #fff; }
-.ordenar { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; height: 40px; border: 1px solid var(--borda); border-radius: var(--raio-md); background: var(--superficie); color: var(--texto-suave); }
-.ordenar select { border: 0; background: transparent; font: inherit; font-size: 13.5px; font-weight: 600; color: var(--texto); outline: none; cursor: pointer; }
-.cliente-linha { position: relative; }
 .cliente-linha__avatar { width: 40px; height: 40px; font-size: 13px; box-shadow: 0 0 0 2px var(--superficie), 0 0 0 4px color-mix(in srgb, var(--cor) 55%, transparent); }
 
 /* ---------- Clientes: chamar de volta ---------- */
@@ -893,20 +835,7 @@ button.tag { cursor: pointer; }
 .vazio-sumidos { display: flex; align-items: center; gap: 10px; padding: 18px; border-radius: 12px; background: var(--verde-claro); color: var(--verde-escuro); font-weight: 600; }
 .automacao { border-top: 3px solid var(--borda); }
 .automacao--ligada { border-top-color: var(--verde-escuro); }
-@media (max-width: 1180px) {
-  .hero-ranking__corpo, .grade-sumidos { grid-template-columns: minmax(0, 1fr); }
-  .hero-ranking__lado { padding-bottom: 18px; }
-}
-@media (max-width: 600px) {
-  .hero-ranking { padding: 18px 14px 0; }
-  .podio__avatar { width: 44px; height: 44px; font-size: 14px; }
-  .podio__lugar--1 .podio__avatar { width: 54px; height: 54px; }
-  .podio__valor { font-size: 14px; }
-  .podio__lugar--1 .podio__valor { font-size: 16px; }
-}
-
-/* Lista de clientes com rolagem própria: a seção "Chamar de volta" fica logo abaixo */
-.lista-clientes { max-height: 620px; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+@media (max-width: 1180px) { .grade-sumidos { grid-template-columns: minmax(0, 1fr); } }
 
 /* "Cliente retirou": como pagou no balcão (igual ao finalizar entrega do motoboy) */
 .receber { display: flex; flex-direction: column; gap: 16px; }
@@ -1160,12 +1089,6 @@ button.tag { cursor: pointer; }
 
 /* Os blocos da folha lateral não encolhem: com a tela baixa (notebook) a folha rola, em vez de um bloco passar por cima do outro */
 .folha--lado > * { flex-shrink: 0; }
-
-/* Clientes no celular: busca e "ordenar" ocupam a largura do cartão, sem passar da borda */
-@media (max-width: 600px) {
-  .clientes-busca { width: 100%; }
-  .clientes-busca > * { flex: 1 1 140px; min-width: 0; }
-}
 
 /* Aviso rápido (toast) no computador: no canto de baixo, à esquerda da área do painel.
    No topo ele cobria os botões e o X das janelas; aqui não fica por cima de nada que se toca. */
@@ -1917,3 +1840,100 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 .eq-resumo { display: flex; flex-direction: column; gap: 4px; background: var(--superficie-2); border-radius: 10px; padding: 10px 12px; }
 .eq-resumo__grupo { display: flex; flex-direction: column; gap: 1px; }
 @media (max-width: 620px) { .eq-checks { grid-template-columns: minmax(0, 1fr); } .eq-ajuste { grid-template-columns: minmax(0, 1fr); } }
+
+/* ==========================================================================
+   CLIENTES E CONVÊNIOS EM TABELA (07/12/2026, pedido do dono)
+   Mesmo padrão de Caixas e Movimentações: números no topo, chips de filtro e tabela.
+   Notebook (1280 e 1366 px com o menu aberto): nada rola para o lado e cabeçalho, filtro e
+   valores não quebram linha. Celular (≤ 760 px): Clientes rola dentro do cartão (mantém a
+   ordenação pelo título); Convênios vira um cartão por cliente, como Caixas.
+   ========================================================================== */
+/* Clientes: o número "Para reativar" leva à aba Reativar */
+.cli-kpi--reativar .kpi__valor { color: var(--vermelho-escuro); }
+.cli-card { gap: 14px; }
+.cli-barra { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.cli-barra__busca { flex: 0 1 360px; }
+.cli-barra .btn { flex: none; white-space: nowrap; }
+/* Pílulas numa linha só; se um dia não couberem, rolam dentro do cartão */
+.cli-filtros { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.cli-filtros::-webkit-scrollbar { display: none; }
+.cli-filtros .seg-pilula { flex: none; white-space: nowrap; }
+/* Título da coluna que ordena: a seta mostra o sentido */
+.cli-ordem { all: unset; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap; font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; }
+.cli-ordem:hover, .cli-ordem.ativo { color: var(--roxo); }
+.cli-ordem:focus-visible { outline: 2px solid var(--roxo); outline-offset: 2px; border-radius: 4px; }
+.tabela--clientes th.dir .cli-ordem { justify-content: flex-end; }
+.tabela--clientes td { white-space: nowrap; }
+/* A coluna Cliente fica com o espaço que sobra (width 100% + max-width 0): o nome encolhe com reticências e as etiquetas ficam inteiras */
+.tabela--clientes td:first-child, .tabela--convenios td:first-child { width: 100%; max-width: 0; }
+.cli-nome { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.cli-nome__texto { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.cli-nome__linha { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cli-nome__linha .tag { flex: none; }
+.cli-nome__nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.cli-mais { display: flex; justify-content: center; }
+/* Relatórios › Clientes: a coluna do critério escolhido em destaque */
+.rel-ranking td { white-space: nowrap; }
+.rel-ranking__criterio { color: var(--roxo); }
+
+/* Convênios: chips com a contagem, busca e "Novo convênio" na mesma linha */
+.conv-barra { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } /* cabe numa linha a partir de 1280 px; abaixo disso a busca desce */
+.conv-filtros { flex: none; flex-wrap: nowrap; }
+.conv-filtros .chip-forma { white-space: nowrap; }
+.conv-barra__busca { flex: 1 1 120px; min-width: 120px; }
+.conv-barra .btn { flex: none; white-space: nowrap; }
+.chip-forma__n { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--superficie-2); color: var(--texto-suave); font-size: 11.5px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.chip-forma.ativo .chip-forma__n { background: rgba(255, 255, 255, .22); color: #fff; }
+.tabela--convenios td { white-space: nowrap; }
+.conv-cliente { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.conv-cliente__nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Embaixo do nome: a empresa encolhe (reticências) e o telefone fica sempre inteiro */
+.conv-cliente__sub { display: flex; gap: 4px; min-width: 0; white-space: nowrap; }
+.conv-cliente__sub > * { flex: none; }
+.conv-cliente__sub > .conv-cliente__empresa { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.conv-vencido { display: block; margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--vermelho-escuro); }
+.conv-limite { display: inline-flex; align-items: center; gap: 8px; }
+.conv-limite__trilho { width: 56px; height: 6px; border-radius: 999px; background: var(--superficie-2); overflow: hidden; }
+.conv-limite__trilho > span { display: block; height: 100%; border-radius: inherit; background: var(--roxo); }
+.conv-limite--alto .conv-limite__trilho > span { background: var(--vermelho-escuro); }
+.conv-limite--alto .num { color: var(--vermelho-escuro); font-weight: 600; }
+.conv-linha--off td:not(:last-child) { opacity: .55; }
+.conv-acoes { display: flex; gap: 6px; justify-content: flex-end; align-items: center; flex-wrap: nowrap; }
+
+@media (min-width: 761px) and (max-width: 1536px) {
+  /* Notebook: pílulas e chips um pouco mais justos, colunas mais justas e "Receber" sem o "pagamento" (fica no title) */
+  .cli-filtros { gap: 4px; }
+  .cli-filtros .seg-pilula { padding: 5px 5px 5px 8px; gap: 4px; font-size: 12.5px; }
+  .cli-filtros .seg-pilula__n { min-width: 20px; height: 20px; padding: 0 5px; font-size: 11px; }
+  .conv-filtros .chip-forma { padding: 6px 10px; }
+  .tabela--clientes th, .tabela--clientes td { padding-left: 9px; padding-right: 9px; }
+  .tabela--convenios th, .tabela--convenios td { padding-left: 8px; padding-right: 8px; }
+  .conv-acoes__mais { display: none; }
+  .conv-acoes .btn--contorno .ic { display: none; }
+  .tabela--convenios th { font-size: 11px; letter-spacing: .3px; }
+  .conv-limite__trilho { width: 44px; }
+}
+@media (max-width: 760px) {
+  .cli-kpis, .conv-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cli-kpis .kpi, .conv-kpis .kpi { padding: 14px; min-width: 0; }
+  .cli-kpis .kpi__valor, .conv-kpis .kpi__valor { font-size: 20px; }
+  .cli-barra { flex-wrap: nowrap; }
+  .cli-barra__busca { flex: 1 1 140px; width: auto; }
+  .tabela--clientes { min-width: 680px; } /* rola dentro do cartão; a coluna Cliente com espaço para o nome */
+  /* Convênios: os chips rolam numa linha; embaixo, a busca e o botão */
+  .conv-barra { flex-wrap: wrap; }
+  .conv-filtros { flex: 1 1 100%; overflow-x: auto; scrollbar-width: none; }
+  .conv-filtros::-webkit-scrollbar { display: none; }
+  .conv-barra__busca { flex: 1 1 auto; }
+  /* Convênios: cada linha vira um cartão, com o nome da coluna em cima de cada valor */
+  .tabela--convenios thead { display: none; }
+  .tabela--convenios, .tabela--convenios tbody, .tabela--convenios tr { display: block; width: 100%; }
+  .tabela--convenios tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; border: 1px solid var(--borda); border-radius: var(--raio-md); padding: 10px 12px; margin-bottom: 10px; }
+  .tabela--convenios td, .tabela--convenios td.dir { display: block; border: 0; padding: 0; text-align: left; white-space: normal; }
+  .tabela--convenios td[colspan] { grid-column: 1 / -1; }
+  .tabela--convenios td[data-rotulo="Cliente"], .tabela--convenios td[data-rotulo="Ações"] { grid-column: 1 / -1; }
+  .tabela--convenios tbody tr:hover td { background: none; }
+  .tabela--convenios td[data-rotulo]:not([data-rotulo="Cliente"]):not([data-rotulo="Ações"])::before { content: attr(data-rotulo); display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; color: var(--texto-fraco); margin-bottom: 3px; }
+  .tabela--convenios td:first-child { max-width: none; }
+  .conv-acoes { justify-content: flex-start; flex-wrap: wrap; }
+}

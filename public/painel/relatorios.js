@@ -5,7 +5,7 @@
    e antes do painel.js. Só o administrador.
      1. Estado e filtros   → caixas, período, visão, "Ignorar repasses" (vem marcado)
      2. Abas               → Fluxo por categoria, Fluxo diário, Saldo numa data,
-                             Sessões, Formas de pagamento, Descontos
+                             Sessões, Formas de pagamento, Descontos, Clientes (ranking)
      3. Gráficos           → saldo do dia a dia (linha) e barras das formas
      4. Cliques
 
@@ -14,7 +14,7 @@
    ========================================================================== */
 
 /* ---------- 1. Estado e filtros ---------- */
-const REL_PADRAO = { aba: "categorias", caixas: "", periodo: "mes", de: "", ate: "", ignorarRepasses: true, visao: "dia", data: "" };
+const REL_PADRAO = { aba: "categorias", caixas: "", periodo: "mes", de: "", ate: "", ignorarRepasses: true, visao: "dia", data: "", rankingCli: "gasto" };
 const REL_ABAS = [
   ["categorias", "grade", "Fluxo por categoria"],
   ["diario", "sobe", "Fluxo diário"],
@@ -24,7 +24,19 @@ const REL_ABAS = [
   ["descontos", "moeda", "Descontos"],
   ["receber", "relogio", "A receber"], // Etapa 5 · lote 4
   ["servico", "mesa", "Serviço por garçom"], // Etapa 5 · lote 6
+  ["clientes", "pessoas", "Clientes"], // 07/12/2026: o ranking que era o pódio da página Clientes
 ];
+/* Aba Clientes: os números vêm de Fomito.clientes.lista(), que o servidor só manda a quem tem uma tela que usa o cadastro
+   (src/estado.js: Clientes, Frente de caixa ou Pedidos). Com só a permissão de Relatórios a lista chega vazia, então a aba
+   aparece só para quem também vê a página Clientes (tela.clientes). Ela não usa caixa nem período e não vai ao servidor. */
+const relVeClientes = () => pode("tela.clientes");
+const relAbas = () => REL_ABAS.filter(([id]) => id !== "clientes" || relVeClientes());
+/* A aba lembrada que deixou de ser permitida (perdeu Clientes) volta para a primeira */
+function abaRelValida() {
+  const f = filtroRel();
+  if (!relAbas().some(([id]) => id === f.aba)) f.aba = REL_PADRAO.aba;
+  return f.aba;
+}
 /* Em quais abas o "Ignorar repasses" muda alguma coisa (no saldo numa data e nas sessões não muda) */
 const REL_COM_REPASSE = ["categorias", "diario", "formas"];
 const rel = { filtro: null, dados: null, erro: "", carregando: false };
@@ -50,11 +62,11 @@ function consultaRel() {
   if (f.aba === "categorias") q.set("visao", f.visao);
   return q.toString();
 }
-const faltaData = () => { const f = filtroRel(); return !["saldos", "receber"].includes(f.aba) && f.periodo === "personalizado" && (!f.de || !f.ate); };
+const faltaData = () => { const f = filtroRel(); return !["saldos", "receber", "clientes"].includes(f.aba) && f.periodo === "personalizado" && (!f.de || !f.ate); };
 
 let pedidoRel = 0;
 async function carregarRel() {
-  if (faltaData()) { rel.dados = null; return; }
+  if (faltaData() || abaRelValida() === "clientes") { rel.dados = null; return; }
   const meu = ++pedidoRel;
   rel.carregando = true;
   try {
@@ -156,16 +168,62 @@ function desenharRelatorios() {
   const secao = $('[data-secao="relatorios"].secao');
   if (!secao || secao.hidden) return;
   const f = filtroRel();
+  abaRelValida();
   const r = rel.dados;
-  const corpo = faltaData() ? `<div class="card painel-card"><p class="suave rel-vazio">Selecione as datas inicial e final.</p></div>`
+  const corpo = f.aba === "clientes" ? relClientes() : faltaData() ? `<div class="card painel-card"><p class="suave rel-vazio">Selecione as datas inicial e final.</p></div>`
     : rel.erro ? `<div class="card painel-card"><p class="form-erro">${finEsc(rel.erro)}</p></div>`
       : !r || r.tipo !== f.aba ? `<div class="card painel-card"><p class="suave rel-vazio">Carregando…</p></div>`
         : ({ categorias: relCategorias, diario: relDiario, saldos: relSaldos, sessoes: relSessoes, formas: relFormas, descontos: relDescontos, receber: relReceber, servico: relServico })[f.aba](r);
   secao.innerHTML = `
-    <nav class="abas">${REL_ABAS.map(([id, ic, nome]) => `<button class="aba ${f.aba === id ? "ativo" : ""}" data-aba-rel="${id}">${icone(ic, "ic--sm")}${nome}</button>`).join("")}</nav>
-    ${filtrosRel()}
+    <nav class="abas">${relAbas().map(([id, ic, nome]) => `<button class="aba ${f.aba === id ? "ativo" : ""}" data-aba-rel="${id}">${icone(ic, "ic--sm")}${nome}</button>`).join("")}</nav>
+    ${f.aba === "clientes" ? "" : filtrosRel()}
     ${corpo}`;
   if (r && r.tipo === "diario" && f.aba === "diario") ligarGraficoRel(secao.querySelector(".rel-grafico"), r.dias);
+}
+
+/* ---------- Clientes: os 5 que mais gastam, mais pedem ou são mais frequentes ----------
+   Uma tabela curta com o seletor do critério (o critério fica lembrado com os filtros). Clique na linha abre a ficha. */
+const RANKINGS_CLI = {
+  gasto: { nome: "Gasta mais", coluna: "gasto", valor: (c) => c.gasto },
+  pedidos: { nome: "Pede mais", coluna: "pedidos", valor: (c) => c.pedidos },
+  frequencia: { nome: "Mais frequente", coluna: "em60", valor: (c) => c.ultimos60 || 0 },
+};
+/** Os 5 primeiros do critério (só quem tem valor; empate pelo nome) */
+function topClientesRel(lista, criterio) {
+  const r = RANKINGS_CLI[criterio] || RANKINGS_CLI.gasto;
+  return lista.filter((c) => r.valor(c) > 0)
+    .sort((a, b) => r.valor(b) - r.valor(a) || String(a.nome).localeCompare(String(b.nome), "pt-BR"))
+    .slice(0, 5);
+}
+function relClientes() {
+  const f = filtroRel();
+  const criterio = RANKINGS_CLI[f.rankingCli] ? f.rankingCli : "gasto";
+  const top = topClientesRel(Fomito.clientes.lista(), criterio);
+  const col = RANKINGS_CLI[criterio].coluna;
+  const destaque = (id) => (id === col ? "forte rel-ranking__criterio" : "");
+  return `
+    <div class="card painel-card">
+      <div class="painel-card__topo">
+        <h3>Ranking dos clientes</h3>
+        <div class="segmentado segmentado--sm" role="tablist" aria-label="Critério do ranking">
+          ${Object.entries(RANKINGS_CLI).map(([id, r]) => `<button type="button" class="${criterio === id ? "ativo" : ""}" role="tab" aria-selected="${criterio === id}" data-ranking-rel="${id}">${r.nome}</button>`).join("")}
+        </div>
+      </div>
+      ${top.length ? `
+      <div class="tabela-rolagem">
+        <table class="tabela rel-ranking">
+          <thead><tr><th>Posição</th><th>Cliente</th><th class="dir">Pedidos</th><th class="dir">Em 60 dias</th><th class="dir">Gasto total</th></tr></thead>
+          <tbody>${top.map((c, i) => `
+            <tr class="linha-clicavel" data-cliente-rel="${c.telefone}">
+              <td><span class="ranking__pos ranking__pos--${i + 1}">${i + 1}º</span></td>
+              <td><span class="forte">${finEsc(c.nome)}</span></td>
+              <td class="dir num ${destaque("pedidos")}">${c.pedidos}</td>
+              <td class="dir num ${destaque("em60")}">${c.ultimos60 || 0}</td>
+              <td class="dir num ${destaque("gasto")}">${moeda(c.gasto)}</td>
+            </tr>`).join("")}</tbody>
+        </table>
+      </div>` : `<p class="suave rel-vazio">Nenhum cliente com pedidos.</p>`}
+    </div>`;
 }
 
 /* Os quatro números do topo: saldo no início + entradas − saídas = saldo no fim */
@@ -539,6 +597,10 @@ document.addEventListener("click", (e) => {
   }
   const visao = alvo("[data-visao-rel]");
   if (visao) return mudarFiltroRel({ visao: visao.dataset.visaoRel });
+  const ranking = alvo("[data-ranking-rel]");
+  if (ranking) return mudarFiltroRel({ rankingCli: ranking.dataset.rankingRel });
+  const cliente = alvo("[data-cliente-rel]");
+  if (cliente && relVeClientes()) return abrirCliente(cliente.dataset.clienteRel); // a ficha (clientes.js)
 });
 
 document.addEventListener("change", (e) => {

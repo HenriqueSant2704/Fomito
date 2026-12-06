@@ -315,6 +315,18 @@ Antes de fechar o último caixa do dia, todos os pedidos precisam estar concluí
 
 Todas as contagens (valor, horário e quem contou) ficam registradas. Vale o último valor contado.
 
+### 2.10 Clientes e Convênios
+
+**Clientes** (se o seu perfil tiver a tela):
+1. A página abre na aba **Clientes**: busque por nome ou telefone, ou use os filtros (Fiéis, Novos, Em risco, Sumidos, Convênio…).
+2. Toque no título de uma coluna para ordenar (toque de novo para inverter). Toque na linha para abrir a ficha do cliente.
+3. **Novo cliente** cria a conta do cliente; a senha vai no WhatsApp dele.
+4. A aba **Reativar** mostra quem está sumido ou em risco. O envio da mensagem pede a permissão "Mensagem a clientes sumidos".
+
+**Convênios** (receber de um conveniado):
+1. Menu › **Convênios**. Busque pelo nome, empresa ou telefone. **Fechamento chegou** mostra quem deve compras de antes do último dia de fechamento.
+2. Na linha do cliente, toque em **Receber** (o caixa precisa estar aberto) ou em **Extrato** para ver as compras do mês, imprimir ou enviar no WhatsApp.
+
 ---
 
 ## 3. Se acontecer…
