@@ -48,6 +48,10 @@ const ehEquipeLoja = (req) => !doCardapio(req) && ['admin', 'atendente'].include
 const ehSalao = (req) => !doCardapio(req) && ['garcom', 'atendente', 'admin'].includes(req.usuario?.perfil);
 
 const limiteLogin = limitador(10, 10 * 60 * 1000);
+/* M2 (segurança antes da publicação): trava por usuário de qualquer IP, com espera crescente, e o hash falso do usuário
+   que não existe (bcrypt de custo 10, como as senhas de verdade: o tempo é o mesmo) */
+const travaDoLogin = require('./seguranca').criarTravaPorUsuario();
+const HASH_FALSO = '$2a$10$2hMc8yrvE9lr/7OpqTYWkuD8aNox/IzuQosSXY.psRPsLfmRd.fH.';
 /* Limites contra trote: contam por APARELHO (cada celular tem o seu) e, com folga, pela rede.
    Todo mundo no Wi-Fi da loja sai pelo mesmo IP: contar só pelo IP travava as mesas do salão
    depois de 15 pedidos na hora (somando todas as mesas). */
@@ -79,9 +83,16 @@ r.post('/login', publica, ok(async (req, res) => {
   /* Conta por rede + usuário: a equipe toda entra pelo mesmo Wi-Fi e, contando só pela rede,
      10 logins em 10 minutos (até os certos) travavam o Portal no começo do turno */
   limiteLogin(`${req.ip}|${usuario}`);
+  travaDoLogin.conferir(usuario); // M2: o mesmo usuário, de qualquer rede (src/seguranca.js)
   const { rows } = await db.query('SELECT * FROM usuarios WHERE usuario = $1', [usuario]);
   const u = rows[0];
-  if (!u || !(await bcrypt.compare(String(req.body.senha || ''), u.senha_hash))) falhar(401, 'Usuário ou senha incorretos. Confira e tente novamente.');
+  /* M2: usuário que não existe também passa pelo bcrypt (contra um hash falso fixo): o tempo da resposta não revela quem existe */
+  const senhaConfere = await bcrypt.compare(String(req.body.senha || ''), u ? u.senha_hash : HASH_FALSO);
+  if (!u || !senhaConfere) {
+    travaDoLogin.errou(usuario);
+    falhar(401, 'Usuário ou senha incorretos. Confira e tente novamente.');
+  }
+  travaDoLogin.acertou(usuario);
   abrirSessao(res, u);
   return { nome: u.nome, usuario: u.usuario, perfil: u.perfil };
 }));
@@ -328,7 +339,7 @@ r.post('/cliente/entrar', publica, ok(async (req, res) => { // avisa por dentro,
   limiteClientes(req);
   limiteEntrar(dispositivoDe(req) || req.ip);
   if (!(await s.conferirCelular(req.body?.telefone)).cadastrado) novasContasPorRede(req.ip);
-  const { cliente, novo } = await s.entrarCliente(req.body || {});
+  const { cliente, novo } = await s.entrarCliente(req.body || {}, { ip: req.ip }); // B6: a trava das senhas erradas conta por IP
   /* A2: só o cadastro novo muda o que o painel mostra (Clientes); entrar numa conta que já existe não avisa ninguém */
   if (novo) avisos.marcar(res, 'clientes');
   const expiraEm = abrirSessaoCliente(res, cliente.telefone);
@@ -349,7 +360,7 @@ r.post('/cliente/senha/codigo', publica, ok(async (req) => {
   const conta = soDigitos(tel) || req.ip;
   limiteCodigoSenha(conta);
   limiteCodigoSenhaDia(conta);
-  return s.pedirCodigoSenha(tel);
+  return s.pedirCodigoSenha(tel, { ip: req.ip }); // M4: limite por IP e da loja toda, contado no envio
 }));
 r.post('/cliente/senha', publica, ok(async (req, res) => {
   limiteClientes(req);
@@ -365,7 +376,7 @@ const limiteCodigo = limitador(6, 60 * 60 * 1000);
 r.post('/cliente/telefone/codigo', publica, ok(async (req) => {
   const cli = exigirCliente(req);
   limiteCodigo(cli.telefone);
-  return s.pedirCodigoTroca(cli.telefone, req.body?.telefone);
+  return s.pedirCodigoTroca(cli.telefone, req.body?.telefone, { ip: req.ip });
 }));
 r.post('/cliente/telefone/confirmar', publica, gravaClientes(async (req, res) => {
   const cli = await s.confirmarTrocaTelefone(exigirCliente(req).telefone, req.body?.codigo);

@@ -5,7 +5,7 @@ const bcrypt = require('bcryptjs');
 const db = require('./db');
 const loja = require('./loja');
 const whatsapp = require('./whatsapp');
-const { erro, falhar, arred, numero, texto, soDigitos, formatarTelefone, separarNumero } = require('./util');
+const { erro, falhar, arred, numero, texto, soDigitos, formatarTelefone, separarNumero, limitador, mascararCelulares } = require('./util');
 const { montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, SO_ADMIN_AJUSTA, MAX_A_MAIS,
   opcoesEscolha, vaiParaCozinha, formasDaFrente, servicoDaMesa, valorDoServico, podeAjustar, conferirTeto, limiteDe } = require('./regras');
 const turno = require('./turno');
@@ -2431,7 +2431,7 @@ async function buscarCliente(telefone) {
    A senha fica criptografada (bcrypt), como a da equipe. */
 const SENHA_MIN = 4;
 const ERROS_SENHA = 5;
-/* Senhas erradas seguidas ficam no cadastro (clientes.erros_senha = { n, ate }): reiniciar o servidor não zera a trava */
+/* Senhas erradas seguidas ficam no cadastro (clientes.erros_senha = { ips: { marca do IP: { n, ate } } }, B6): reiniciar o servidor não zera a trava */
 const lerSenha = (v) => {
   const senha = String(v ?? '');
   if (senha.length < SENHA_MIN) falhar(400, `A senha precisa ter pelo menos ${SENHA_MIN} caracteres.`);
@@ -2453,19 +2453,42 @@ async function conferirCelular(telefone) {
   return { cadastrado: true, nome: String(rows[0].nome || '').trim().split(/\s+/)[0], temSenha: !!rows[0].senha_hash };
 }
 
-async function entrarCliente({ telefone, nome, senha }) {
+/* B6 (segurança antes da publicação): a trava das 5 senhas erradas conta POR IP. Antes ela valia para a conta inteira:
+   qualquer pessoa que soubesse o celular de alguém digitava 5 senhas erradas e deixava o dono sem entrar por 15 minutos.
+   Agora cada rede tem a sua contagem dentro do cadastro (erros_senha = { ips: { marca do IP: { n, ate } } }): quem erra
+   trava só as próprias tentativas, e o dono, em outra rede, entra normalmente. O IP não fica gravado: vai só uma marca
+   (HMAC com o JWT_SECRET, 16 caracteres). Quem tenta de muitas redes continua limitado pelos outros limites do /cliente/entrar
+   (20 por aparelho em 15 minutos e 600 por rede em 1 hora) e, com cada rede, por esta trava. A trava antiga ({ n, ate },
+   sem "ips") deixa de valer. No Wi-Fi da loja todos saem pelo mesmo IP: ali a trava vale para quem está na loja. */
+const MAX_REDES_TRAVADAS = 50;
+const marcaDoIp = (ip) => crypto.createHmac('sha256', String(process.env.JWT_SECRET || '')).update(String(ip || '-')).digest('base64url').slice(0, 16);
+function travasVigentes(erros) {
+  const agora = Date.now();
+  return Object.fromEntries(Object.entries(erros?.ips || {}).filter(([, t]) => t && t.ate > agora)); // trava vencida não conta mais
+}
+
+async function entrarCliente({ telefone, nome, senha }, { ip } = {}) {
   const tel = telDoCliente(telefone);
   const { rows } = await db.query('SELECT * FROM clientes WHERE telefone = $1', [tel]);
   const cli = rows[0];
   if (cli) {
     if (!cli.senha_hash) falhar(409, 'Primeiro acesso: crie sua senha com o código enviado para o seu WhatsApp.');
-    const t = cli.erros_senha?.ate > Date.now() ? cli.erros_senha : null; // trava vencida não conta mais
+    const rede = marcaDoIp(ip);
+    const travas = travasVigentes(cli.erros_senha);
+    const t = travas[rede];
     if ((t?.n || 0) >= ERROS_SENHA) falhar(429, 'Senha incorreta várias vezes. Aguarde 15 minutos ou toque em "Esqueci minha senha".');
     if (!(await bcrypt.compare(String(senha ?? ''), cli.senha_hash))) {
-      await db.query('UPDATE clientes SET erros_senha = $2 WHERE telefone = $1', [tel, { n: (t?.n || 0) + 1, ate: Date.now() + 15 * 60 * 1000 }]);
+      travas[rede] = { n: (t?.n || 0) + 1, ate: Date.now() + 15 * 60 * 1000 };
+      /* Muitas redes ao mesmo tempo: ficam as travas que vencem por último */
+      const ips = Object.fromEntries(Object.entries(travas).sort(([, a], [, b]) => b.ate - a.ate).slice(0, MAX_REDES_TRAVADAS));
+      await db.query('UPDATE clientes SET erros_senha = $2 WHERE telefone = $1', [tel, { ips }]);
       falhar(401, 'Senha incorreta. Confira e tente novamente.');
     }
-    if (cli.erros_senha) await db.query('UPDATE clientes SET erros_senha = NULL WHERE telefone = $1', [tel]);
+    /* Acertou: zera só a contagem desta rede (as outras continuam até vencer) */
+    if (t || (cli.erros_senha && !cli.erros_senha.ips)) {
+      delete travas[rede];
+      await db.query('UPDATE clientes SET erros_senha = $2 WHERE telefone = $1', [tel, Object.keys(travas).length ? { ips: travas } : null]);
+    }
     return { cliente: cli, novo: false };
   }
   /* Celular novo: cadastro com nome + senha (vai para Clientes do painel) */
@@ -2481,12 +2504,24 @@ async function entrarCliente({ telefone, nome, senha }) {
 
 /* Código de 6 números no WhatsApp do próprio cliente: criar a senha (1º acesso), esqueci a senha e trocar a senha */
 const codigosSenha = new Map(); // celular → { codigo, ate, erros, enviadoEm }
-async function pedirCodigoSenha(telefone) {
+/* M4 (segurança antes da publicação): WhatsApp em massa. Além do limite por celular (rotas.js), cada código ENVIADO conta
+   por IP (5 por hora) e na loja toda (60 por hora), somando os dois tipos de código (senha e troca de celular). Conta só
+   quando vai mesmo enviar: pedido para celular sem cadastro ou repetido em 45 s não gasta o limite da loja.
+   O limite por IP vem antes: um IP sozinho gasta no máximo 5 dos 60. */
+const MUITOS_CODIGOS = 'Muitos pedidos de código agora. Tente novamente em alguns minutos.';
+const codigosPorIp = limitador(5, 60 * 60 * 1000, MUITOS_CODIGOS);
+const codigosNaLoja = limitador(60, 60 * 60 * 1000, MUITOS_CODIGOS);
+function contarCodigo(ip) {
+  codigosPorIp(String(ip || '-'));
+  codigosNaLoja('loja');
+}
+async function pedirCodigoSenha(telefone, { ip } = {}) {
   const tel = telDoCliente(telefone);
   const { rows } = await db.query('SELECT 1 FROM clientes WHERE telefone = $1', [tel]);
   if (!rows[0]) falhar(404, 'Este celular não tem cadastro. Faça o cadastro com nome e senha.');
   const atual = codigosSenha.get(tel);
   if (atual && atual.enviadoEm > Date.now() - 45000) falhar(429, 'Aguarde alguns segundos para solicitar outro código.');
+  contarCodigo(ip);
   const codigo = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
   const { config } = loja.obter();
   await whatsapp.enviarTexto(tel, `${config.marca.nome}: seu código para criar a senha é *${codigo}*. Não compartilhe com ninguém. Se não foi você, ignore esta mensagem.`)
@@ -2521,7 +2556,7 @@ async function trocarNomeCliente(tel, nome) {
 /* Trocar o celular (WhatsApp) da conta: manda um código de 6 números para o NÚMERO NOVO e só troca
    depois que a pessoa digita o código. Os códigos ficam na memória por 10 minutos. */
 const codigosTroca = new Map(); // celular atual → { novo, codigo, ate, erros }
-async function pedirCodigoTroca(tel, novoTelefone) {
+async function pedirCodigoTroca(tel, novoTelefone, { ip } = {}) {
   const novo = soDigitos(novoTelefone);
   if (novo.length < 10 || novo.length > 11) falhar(400, 'Digite o celular novo com DDD.');
   if (novo === tel) falhar(400, 'Esse já é o seu celular.');
@@ -2529,6 +2564,7 @@ async function pedirCodigoTroca(tel, novoTelefone) {
   if (rows[0]) falhar(409, 'Esse celular já tem outro cadastro na loja. Use outro número ou entre em contato com a loja.');
   const atual = codigosTroca.get(tel);
   if (atual && atual.novo === novo && atual.enviadoEm > Date.now() - 45000) falhar(429, 'Aguarde alguns segundos para solicitar outro código.');
+  contarCodigo(ip); // M4: o mesmo limite do código de senha (por IP e na loja toda)
   const codigo = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
   const { config } = loja.obter();
   await whatsapp.enviarTexto(novo, `${config.marca.nome}: seu código para confirmar este WhatsApp é *${codigo}*. Se não foi você, ignore esta mensagem.`)

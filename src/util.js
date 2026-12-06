@@ -41,16 +41,25 @@ const dispositivoDe = (req) => {
   return /^[A-Za-z0-9-]{8,64}$/.test(d) ? d : null;
 };
 
-/** Limite simples de tentativas por IP (protege contra pedidos de trote em massa). */
-function limitador(max, janelaMs) {
+/** Limite simples de tentativas por IP (protege contra pedidos de trote em massa). mensagem: a do 429, se for outra. */
+function limitador(max, janelaMs, mensagem = 'Limite de tentativas atingido. Aguarde alguns minutos e tente novamente.') {
   const contagem = new Map();
   setInterval(() => contagem.clear(), janelaMs).unref();
   return (chave) => {
     const n = (contagem.get(chave) || 0) + 1;
     contagem.set(chave, n);
-    if (n > max) falhar(429, 'Limite de tentativas atingido. Aguarde alguns minutos e tente novamente.');
+    if (n > max) falhar(429, mensagem);
   };
 }
+
+/* B5 · celulares nos logs: só os 4 últimos números. Pega 10 ou 11 números seguidos (com ou sem espaço, traço, parênteses)
+   e 12 ou 13 começando com 55. Outros números (pedido #1234, valores, horas) ficam como estão. */
+const CELULAR = /(?<![\d])(?:\+?55[\s.-]?)?\(?\d{2}\)?[\s.-]?\d{4,5}[\s.-]?\d{4}(?![\d])/g;
+const mascararCelulares = (texto) => String(texto ?? '').replace(CELULAR, (m) => {
+  const d = m.replace(/\D/g, '');
+  const ok = d.length === 10 || d.length === 11 || ((d.length === 12 || d.length === 13) && d.startsWith('55'));
+  return ok ? `***${d.slice(-4)}` : m;
+});
 
 /**
  * Separa o número do fim do nome da rua (endereços antigos vinham juntos):
@@ -61,4 +70,4 @@ function separarNumero(rua) {
   return m && m[1].trim() ? { rua: m[1].trim().replace(/,$/, ''), numero: m[2] } : { rua: String(rua || '').trim(), numero: '' };
 }
 
-module.exports = { erro, falhar, arred, numero, soDigitos, formatarTelefone, texto, inicioDoDia, dispositivoDe, limitador, separarNumero };
+module.exports = { erro, falhar, arred, numero, soDigitos, formatarTelefone, texto, inicioDoDia, dispositivoDe, limitador, mascararCelulares, separarNumero };

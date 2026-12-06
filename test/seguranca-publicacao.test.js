@@ -1,5 +1,8 @@
 // Segurança antes da publicação: os cenários da revisão de segurança transversal (06/12) viraram testes.
 //   A2 · aviso às telas só das rotas que gravam, limite de conexões do /api/eventos por IP e junção dos avisos (250 ms)
+//   M5 · escrita só com JSON e do próprio site (CSRF)   M6 · corpo de 100 kb (12 MB nas rotas de arquivo)   M1 · TRUST_PROXY
+//   M2 · trava do login por usuário e hash falso   B6 · trava das senhas do cliente por IP
+//   (M4, os códigos no WhatsApp, fica em test/seguranca-codigos.test.js: o limite da loja é um só no processo)
 // O mapa de rotas (test/permissoes-lote2.test.js) confere a marca do aviso rota por rota; aqui vão as chamadas de verdade.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -68,45 +71,7 @@ test('A2 · marcar e responder: "clientes" vale mais que "telas"; aviso desconhe
   assert.equal(avisos.responder(() => {}, 'telas').aviso, 'telas');
 });
 
-/* ---------- Servidor de teste, montado como o src/server.js ---------- */
-async function subir(db) {
-  const express = require('express');
-  const cookieParser = require('cookie-parser');
-  const { lerSessao, lerSessaoCliente } = require('../src/auth');
-  const avisos = require('../src/avisos');
-  const seguranca = require('../src/seguranca');
-  const contagem = { limpezas: 0 };
-  const app = express();
-  app.set('trust proxy', true); // os testes escolhem o IP pelo X-Forwarded-For
-  /* A mesma ordem do src/server.js: M5 antes de ler o corpo, M6, cookies, aviso às telas, sessão e rotas */
-  app.use('/api', seguranca.recusarDeFora);
-  app.use(seguranca.lerCorpo);
-  app.use(cookieParser());
-  app.use('/api', avisos.aoTerminar(() => { contagem.limpezas++; }));
-  app.use('/api', lerSessao(db), lerSessaoCliente(db), require('../src/rotas'));
-  app.use((err, req, res, next) => {
-    if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message });
-    if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Arquivo muito grande.' });
-    res.status(500).json({ error: err.message });
-  });
-  const sv = await new Promise((ok) => { const s = app.listen(0, () => ok(s)); });
-  sv.keepAliveTimeout = 1;
-  const base = `http://127.0.0.1:${sv.address().port}`;
-  const chamar = async (metodo, url, { corpo, headers = {}, cookie } = {}) => {
-    const h = { ...headers };
-    /* Como o api.js: toda escrita vai com Content-Type JSON, mesmo sem corpo. null tira o cabeçalho */
-    if (metodo !== 'GET' && h['Content-Type'] === undefined) h['Content-Type'] = 'application/json';
-    if (h['Content-Type'] === null) delete h['Content-Type'];
-    if (cookie) h.Cookie = cookie;
-    const r = await fetch(base + url, { method: metodo, headers: h, body: corpo === undefined ? undefined : (typeof corpo === 'string' ? corpo : JSON.stringify(corpo)) });
-    const txt = await r.text();
-    let json; try { json = JSON.parse(txt); } catch { json = txt; }
-    return { status: r.status, json, setCookie: r.headers.get('set-cookie') };
-  };
-  const fechar = () => new Promise((ok) => sv.close(ok));
-  return { chamar, contagem, fechar, base, host: base.replace("http://", "") };
-}
-const cookieDe = (sc) => (sc || '').split(/,(?=\s*fomito_)/).map((c) => c.split(';')[0].trim()).filter((c) => /=./.test(c)).join('; ');
+const { subir, cookieDe } = require('./ajuda-servidor');
 const esperar = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 test('A2 · chamadas de verdade: quem avisa e quem não avisa', { skip: pular }, async (t) => {
@@ -298,4 +263,100 @@ test('M1 · TRUST_PROXY: vazio mantém o 1 de hoje; aceita true/false, número e
   assert.equal(lerTrustProxy('loopback, 10.0.0.0/8'), 'loopback, 10.0.0.0/8');
   const server = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'server.js'), 'utf8');
   assert.match(server, /app\.set\('trust proxy', seguranca\.lerTrustProxy\(process\.env\.TRUST_PROXY\)\)/);
+});
+
+/* ---------- M2 · login da equipe (só a parte técnica) ---------- */
+test('M2 · trava por usuário: 5 erros → 1 min, 10 → 5 min, 20 → 15 min; acertar ou 1 hora sem erro zera', () => {
+  const { criarTravaPorUsuario } = require('../src/seguranca');
+  let agora = 1_000_000;
+  const trava = criarTravaPorUsuario({ agora: () => agora });
+  const travado = () => { try { trava.conferir('ana'); return null; } catch (err) { assert.equal(err.status, 429); return err.message; } };
+  for (let i = 1; i <= 4; i++) { trava.errou('ana'); assert.equal(travado(), null, `${i} erros: sem espera`); }
+  trava.errou('ana');
+  assert.equal(travado(), 'Limite de tentativas atingido para este usuário. Aguarde 1 minuto e tente novamente.');
+  assert.equal(trava.erros('bia'), 0, 'outro usuário não sente');
+  agora += 60_001;
+  assert.equal(travado(), null, 'passou 1 minuto');
+  for (let i = 6; i <= 9; i++) { trava.errou('ana'); assert.match(travado(), /Aguarde 1 minuto/, `${i} erros`); agora += 60_001; }
+  trava.errou('ana');
+  assert.match(travado(), /Aguarde 5 minutos/, '10 erros');
+  agora += 5 * 60_000 + 1;
+  for (let i = 11; i <= 19; i++) { trava.errou('ana'); agora += 5 * 60_000 + 1; }
+  trava.errou('ana');
+  assert.match(travado(), /Aguarde 15 minutos/, '20 erros');
+  agora += 14 * 60_000;
+  assert.match(travado(), /Aguarde 1 minuto/, 'falta 1 minuto');
+  agora += 60_001;
+  trava.acertou('ana');
+  assert.equal(trava.erros('ana'), 0, 'acertou: zera');
+  for (let i = 0; i < 4; i++) trava.errou('ana');
+  agora += 60 * 60_000 + 1;
+  trava.errou('ana');
+  assert.equal(trava.erros('ana'), 1, '1 hora sem erro: a contagem recomeça');
+});
+
+test('M2 e B6 · chamadas de verdade', { skip: pular }, async (t) => {
+  const db = await zerar();
+  await require('../src/loja').carregar();
+  const bcrypt = require('bcryptjs');
+  const USUARIO = 'seg_m2_admin';
+  const TEL = '11966660001';
+  await db.query('DELETE FROM usuarios WHERE usuario = $1', [USUARIO]);
+  await db.query('DELETE FROM clientes WHERE telefone = $1', [TEL]);
+  await db.query("INSERT INTO usuarios (nome, usuario, senha_hash, perfil) VALUES ('Seg M2', $1, $2, 'admin')", [USUARIO, await bcrypt.hash('senha-m2-123', 4)]);
+  await db.query("INSERT INTO clientes (telefone, nome, senha_hash) VALUES ($1, 'Dona do Celular', $2)", [TEL, await bcrypt.hash('senha-da-dona', 4)]);
+  const sv = await subir(db);
+  t.after(async () => {
+    await sv.fechar();
+    await db.query('DELETE FROM usuarios WHERE usuario = $1', [USUARIO]);
+    await db.query('DELETE FROM clientes WHERE telefone = $1', [TEL]);
+  });
+  const entrar = (usuario, senha, ip) => sv.chamar('POST', '/api/login', { corpo: { usuario, senha }, headers: { 'X-Forwarded-For': ip } });
+
+  await t.test('5 senhas erradas, cada uma de um IP: o 6º login trava, mesmo com a senha certa e de outro IP', async () => {
+    for (let i = 1; i <= 5; i++) assert.equal((await entrar(USUARIO, `errada${i}`, `198.51.100.${i}`)).status, 401);
+    const certo = await entrar(USUARIO, 'senha-m2-123', '198.51.100.99');
+    assert.equal(certo.status, 429);
+    assert.match(certo.json.error, /^Limite de tentativas atingido para este usuário\. Aguarde 1 minuto/);
+  });
+
+  await t.test('usuário que não existe: a mesma resposta, passa pelo bcrypt (hash falso de custo 10) e trava igual', async () => {
+    const bc = require('bcryptjs');
+    const original = bc.compare;
+    const hashes = [];
+    bc.compare = (senha, hash, ...resto) => { hashes.push(hash); return original.call(bc, senha, hash, ...resto); };
+    try {
+      const r = await entrar('seg_m2_ninguem', 'qualquer', '198.51.100.50');
+      assert.equal(r.status, 401);
+      assert.equal(r.json.error, 'Usuário ou senha incorretos. Confira e tente novamente.');
+      assert.equal(hashes.length, 1, 'o bcrypt roda mesmo sem o usuário');
+      assert.equal(bc.getRounds(hashes[0]), 10, 'o mesmo custo das senhas de verdade');
+    } finally { bc.compare = original; }
+    for (let i = 2; i <= 5; i++) await entrar('seg_m2_ninguem', 'qualquer', `198.51.100.${50 + i}`);
+    assert.equal((await entrar('seg_m2_ninguem', 'qualquer', '198.51.100.60')).status, 429, 'não revela que não existe');
+  });
+
+  const corpo = (senha) => ({ telefone: TEL, senha });
+  const cliente = (senha, ip, n) => sv.chamar('POST', '/api/cliente/entrar', { corpo: corpo(senha), headers: { 'X-Forwarded-For': ip, 'X-Dispositivo': `seg-b6-aparelho-${n}` } });
+
+  await t.test('B6: 5 senhas erradas de um IP travam só aquele IP; a dona entra de outra rede', async () => {
+    for (let i = 1; i <= 5; i++) assert.equal((await cliente('errada', '203.0.113.7', i)).status, 401, `erro ${i}`);
+    const travado = await cliente('senha-da-dona', '203.0.113.7', 6);
+    assert.equal(travado.status, 429, 'o IP que errou fica travado, mesmo com a senha certa');
+    assert.match(travado.json.error, /Aguarde 15 minutos/);
+    const dona = await cliente('senha-da-dona', '192.0.2.10', 7);
+    assert.equal(dona.status, 200, 'a dona, em outra rede, entra');
+    const { rows: [c] } = await db.query('SELECT erros_senha FROM clientes WHERE telefone = $1', [TEL]);
+    const guardado = JSON.stringify(c.erros_senha);
+    assert.ok(!guardado.includes('203.0.113') && !guardado.includes('192.0.2'), 'o IP não fica gravado, só a marca');
+    assert.equal(Object.keys(c.erros_senha.ips).length, 1, 'a trava do outro IP continua; a da dona não existe');
+    assert.equal(Object.values(c.erros_senha.ips)[0].n, 5);
+  });
+
+  await t.test('B6: a trava antiga (da conta inteira, sem "ips") deixa de valer e é limpa ao acertar', async () => {
+    await db.query('UPDATE clientes SET erros_senha = $2 WHERE telefone = $1', [TEL, { n: 5, ate: Date.now() + 10 * 60 * 1000 }]);
+    assert.equal((await cliente('senha-da-dona', '192.0.2.11', 8)).status, 200);
+    const { rows: [c] } = await db.query('SELECT erros_senha FROM clientes WHERE telefone = $1', [TEL]);
+    assert.equal(c.erros_senha, null);
+  });
 });

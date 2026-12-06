@@ -65,6 +65,49 @@ function lerCorpo(req, res, next) {
   return (corpoGrande(req) ? jsonGrande : jsonPadrao)(req, res, next);
 }
 
+/* ---------- M2 · login da equipe: trava por usuário, de qualquer IP, com espera crescente ----------
+   Soma com a trava de hoje por IP + usuário (10 em 10 minutos, src/rotas.js). Esta conta os erros do usuário digitado
+   vindos de QUALQUER rede: quem troca de IP para testar senhas também para. Conta o que foi digitado, exista ou não o
+   usuário (a resposta não revela quem existe). Acertou a senha: zera. 1 hora sem erro: zera.
+     5 erros seguidos → 1 minuto | 10 → 5 minutos | 20 → 15 minutos (cada erro a partir daí espera de novo)
+   Fica na memória: reiniciar o servidor zera (um servidor só, ver PLANO-DE-PUBLICACAO.md). */
+const { falhar } = require('./util');
+const ESPERAS_LOGIN = [[20, 15], [10, 5], [5, 1]]; // [erros, minutos], do maior para o menor
+function criarTravaPorUsuario({ agora = () => Date.now(), esquecerEm = 60 * 60 * 1000, maximo = 10000 } = {}) {
+  const erros = new Map(); // usuário → { n, ate, ultimo }
+  const relogio = setInterval(() => {
+    const t = agora();
+    for (const [k, e] of erros) if (e.ate <= t && t - e.ultimo > esquecerEm) erros.delete(k);
+  }, 10 * 60 * 1000);
+  relogio.unref?.();
+  return {
+    /** Antes de conferir a senha: travado, 429 com o tempo que falta */
+    conferir(usuario) {
+      const e = erros.get(usuario);
+      const falta = e ? e.ate - agora() : 0;
+      if (falta > 0) {
+        const min = Math.ceil(falta / 60000);
+        falhar(429, `Limite de tentativas atingido para este usuário. Aguarde ${min} ${min === 1 ? 'minuto' : 'minutos'} e tente novamente.`);
+      }
+    },
+    errou(usuario) {
+      const t = agora();
+      const antes = erros.get(usuario);
+      const e = antes && t - antes.ultimo <= esquecerEm ? antes : { n: 0, ate: 0, ultimo: t };
+      e.n += 1;
+      e.ultimo = t;
+      const espera = ESPERAS_LOGIN.find(([n]) => e.n >= n);
+      e.ate = espera ? t + espera[1] * 60000 : 0;
+      erros.delete(usuario);
+      erros.set(usuario, e); // o mais recente vai para o fim: com a lista cheia, sai o mais antigo
+      if (erros.size > maximo) erros.delete(erros.keys().next().value);
+      return e.n;
+    },
+    acertou(usuario) { erros.delete(usuario); },
+    erros: (usuario) => erros.get(usuario)?.n || 0,
+  };
+}
+
 /* ---------- B5 e B1 · avisos ao subir em produção ---------- */
 function avisosDaPublicacao(env = process.env) {
   if (env.NODE_ENV !== 'production') return [];
@@ -74,4 +117,4 @@ function avisosDaPublicacao(env = process.env) {
   return lista;
 }
 
-module.exports = { lerTrustProxy, recusarDeFora, origemConfere, lerCorpo, corpoGrande, CORPO_GRANDE, avisosDaPublicacao, RECUSADA };
+module.exports = { lerTrustProxy, recusarDeFora, origemConfere, lerCorpo, corpoGrande, CORPO_GRANDE, criarTravaPorUsuario, avisosDaPublicacao, RECUSADA };
