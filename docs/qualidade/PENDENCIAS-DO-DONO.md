@@ -298,6 +298,8 @@ Achado junto: nesse mesmo perfil, os botões **Cancelar este pedido** e **Cancel
 
 **Se não responder.** O roteiro roda como está (é seguro, mas os dois primeiros casos passariam sem aviso).
 
+**Situação (07/12).** Respondida (aplicar as três) e aplicada no roteiro na branch `cadastro`. Ver `RELATORIO-MUDANCAS.md`, "Cadastro com código e roteiro (07/12)".
+
 ### 23. Sugestões de nome e destaque no cardápio (opcional)
 
 **Contexto.** A proposta das 6 categorias foi aprovada. Ficaram sugestões que não mudam nenhuma categoria (`PROPOSTA-CATEGORIAS-CARDAPIO.md`, 3.2 e 3.3):
@@ -332,6 +334,7 @@ Atualizado em 07/12/2026 com o sistema completo (Etapas 3, 4 e 5 e Lote 3)
 - **Opções:** (a) exigir o código de 6 números pelo WhatsApp no cadastro novo; (b) mostrar em "Meus pedidos" só o que foi feito depois de criar a conta.
 - **Recomendação:** (a), e (b) junto como proteção extra.
 - **Sem resposta:** fica como hoje (risco de dados pessoais de clientes).
+- **Situação (07/12):** respondida (a e b) e aplicada na branch `cadastro`. Ver `RELATORIO-MUDANCAS.md`, "Cadastro com código e roteiro (07/12)".
 
 ### 25. QR e palavra-chave da mesa
 - **Contexto:** o link do QR de cada mesa nunca muda e a palavra-chave tem só 48 possibilidades. Quem já sentou na mesa guarda o link e, de fora da loja, vê o primeiro nome e o total de quem está lá e consegue abrir comanda numa mesa vazia e mandar pedido para a cozinha.
@@ -349,6 +352,7 @@ Atualizado em 07/12/2026 com o sistema completo (Etapas 3, 4 e 5 e Lote 3)
 - **Sem resposta:** fica como está.
 
 ### 28. Limite de códigos pelo WhatsApp
-- **Contexto:** para o número da loja não ser usado para mandar mensagens em massa, a loja envia no máximo 60 códigos por hora (1º acesso, esqueci a senha, troca de celular), 30 por rede e 5 por aparelho. Em um ataque, o 1º acesso de clientes legítimos pode esperar até a hora virar.
+- **Contexto:** para o número da loja não ser usado para mandar mensagens em massa, a loja envia no máximo 60 códigos por hora (cadastro novo, 1º acesso, esqueci a senha, troca de celular), 30 por rede e 5 por aparelho. Em um ataque, o 1º acesso de clientes legítimos pode esperar até a hora virar.
+- **Com o cadastro por código (07/12):** sem o WhatsApp da loja conectado, ou com os 60 códigos da hora esgotados, **nenhum cliente novo cria conta pelo cardápio** até o WhatsApp voltar ou a hora virar. Nesse tempo, a equipe cadastra o cliente no painel, em Clientes › **Novo cliente** (ou em "Cadastrar este cliente?", depois de uma venda na Frente de caixa). Com o WhatsApp da loja fora, a tela oferece **Enviar pelo meu WhatsApp**, ou a equipe informa a senha cadastrada diretamente ao cliente.
 - **Recomendação:** manter; rever se a loja tiver muitos cadastros por hora.
 - **Sem resposta:** fica como está.

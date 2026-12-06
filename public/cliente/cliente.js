@@ -1741,7 +1741,8 @@ const TEXTOS_ENTRADA = {
 
 /** Abre a janelinha "Quem é você?". Resolve true se entrou, false se fechou.
     Passos: "tel" (só o celular) → "senha" (cadastrado: mostra o nome e pede a senha)
-            → "novo" (celular novo: nome + senha) → "codigo" (1º acesso ou esqueci: código no WhatsApp + senha nova) */
+            → "novo" (celular novo: código no WhatsApp + nome + senha; cadastro com código, 07/12)
+            → "codigo" (1º acesso ou esqueci: código no WhatsApp + senha nova) */
 function pedirIdentificacao(motivo = "chegada") {
   if (estado.cliente) return Promise.resolve(true);
   if (janelaAberta) return janelaAberta;
@@ -1762,7 +1763,7 @@ function pedirIdentificacao(motivo = "chegada") {
         <div class="campo" data-passo="tel"><label for="entTel">Seu celular (WhatsApp)</label><input id="entTel" class="input input--grande" inputmode="tel" autocomplete="tel" placeholder="(11) 90000-0000" maxlength="15"></div>
         <div class="entrada__tel-escolhido" data-passo="senha novo codigo"><span data-tel-escolhido></span><button type="button" class="link" data-outro-tel>Trocar</button></div>
         <div class="campo" data-passo="novo"><label for="entNome">Seu nome</label><input id="entNome" class="input input--grande" autocomplete="name" placeholder="Nome e sobrenome" maxlength="80"></div>
-        <div class="campo" data-passo="codigo"><label for="entCodigo">Código recebido no WhatsApp</label><input id="entCodigo" class="input input--grande codigo-whats" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"></div>
+        <div class="campo" data-passo="novo codigo"><label for="entCodigo">Código recebido no WhatsApp</label><input id="entCodigo" class="input input--grande codigo-whats" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"></div>
         <div class="campo" data-passo="senha novo codigo"><label for="entSenha" data-rotulo-senha>Sua senha</label>
           <div class="entrada__senha"><input id="entSenha" class="input input--grande" type="password" autocomplete="current-password" placeholder="Senha" maxlength="60">${olho("entSenha")}</div>
           <span class="pequeno fraco" data-ajuda-senha></span>
@@ -1782,7 +1783,7 @@ function pedirIdentificacao(motivo = "chegada") {
     let quem = null; // { nome, temSenha } do celular digitado
     const TEXTOS = {
       senha: () => ({ titulo: `Olá, ${comandas.esc(quem.nome.split(" ")[0])}!`, texto: "Informe sua senha para entrar.", botao: "Entrar", rotulo: "Sua senha", ajuda: "", auto: "current-password" }),
-      novo: () => ({ titulo: "Crie seu cadastro", texto: "Este é o seu primeiro acesso. Informe seu nome e crie uma senha.", botao: "Criar cadastro e entrar", rotulo: "Crie uma senha", ajuda: "Mínimo de 4 caracteres. Ela será usada nos próximos acessos.", auto: "new-password" }),
+      novo: () => ({ titulo: "Crie seu cadastro", texto: `Este é o seu primeiro acesso. Para confirmar que o celular é seu, enviamos um código de 6 dígitos para o WhatsApp ${clientes.formatarTelefone(tel.value)}. Informe seu nome, o código e crie uma senha.`, botao: "Criar cadastro e entrar", rotulo: "Crie uma senha", ajuda: "Mínimo de 4 caracteres. Ela será usada nos próximos acessos.", auto: "new-password" }),
       codigo: () => ({ titulo: quem?.temSenha ? "Criar nova senha" : `Olá, ${comandas.esc(quem.nome.split(" ")[0])}! Crie sua senha`, texto: `Enviamos um código de 6 dígitos para o WhatsApp ${clientes.formatarTelefone(tel.value)}. Informe o código e a nova senha.`, botao: "Salvar senha e entrar", rotulo: "Nova senha", ajuda: "Mínimo de 4 caracteres.", auto: "new-password" }),
     };
     const irPasso = (novo) => {
@@ -1795,16 +1796,27 @@ function pedirIdentificacao(motivo = "chegada") {
       if (x.rotulo) { $f("[data-rotulo-senha]").textContent = x.rotulo; $f("[data-ajuda-senha]").textContent = x.ajuda; senha.autocomplete = x.auto; }
       $f("[data-tel-escolhido]").textContent = clientes.formatarTelefone(tel.value);
       $f("[data-esqueci]").hidden = novo !== "senha";
-      $f("[data-reenviar]").hidden = novo !== "codigo";
+      $f("[data-reenviar]").hidden = novo !== "codigo" && novo !== "novo";
       senha.value = ""; codigo.value = "";
       erro.hidden = true;
       setTimeout(() => ({ tel, senha, novo: nome, codigo })[novo].focus(), 40);
     };
     irPasso("tel");
     const mostrar = (m) => { erro.textContent = m; erro.hidden = false; };
+    /* Celular sem cadastro: código do cadastro novo (07/12); com cadastro: o de criar a senha (1º acesso ou esqueci) */
     const mandarCodigo = async () => {
-      await Fomito.api("POST", "/cliente/senha/codigo", { telefone: clientes.soDigitos(tel.value) });
+      await Fomito.api("POST", quem?.cadastrado ? "/cliente/senha/codigo" : "/cliente/cadastro/codigo", { telefone: clientes.soDigitos(tel.value) });
       toast("Código enviado para o seu WhatsApp", "check");
+    };
+    /* R3 (correções da revisão): ao confirmar o celular, um código pedido há menos de 45 s ainda vale (o servidor responde 429
+       "Aguarde alguns segundos…"). A janela segue para o passo do código assim mesmo, em vez de parar no celular. */
+    const mandarOuSeguir = async () => {
+      try {
+        await mandarCodigo();
+      } catch (err) {
+        if (err.status !== 429 || !/Aguarde alguns segundos/.test(err.message || "")) throw err;
+        toast("O código enviado há pouco continua valendo. Confira o seu WhatsApp.", "check");
+      }
     };
     const fechar = (ok) => { document.removeEventListener("keydown", tecla, true); camada.classList.add("entrada--saindo"); setTimeout(() => camada.remove(), 180); janelaAberta = null; resolver(ok); };
     const tecla = (e) => { if (e.key === "Escape") { e.stopPropagation(); fechar(false); } };
@@ -1834,17 +1846,18 @@ function pedirIdentificacao(motivo = "chegada") {
       try {
         if (passo === "tel") {
           quem = await Fomito.api("POST", "/cliente/conferir", { telefone: fone });
-          if (!quem.cadastrado) return irPasso("novo");
+          /* Celular novo: o código vai para o WhatsApp dele antes de pedir nome e senha (cadastro com código, 07/12) */
+          if (!quem.cadastrado) { await mandarOuSeguir(); return irPasso("novo"); }
           if (quem.temSenha) return irPasso("senha");
           /* Cliente antigo sem senha: cria a senha com o código no WhatsApp dele */
-          await mandarCodigo();
+          await mandarOuSeguir();
           return irPasso("codigo");
         }
         if (passo === "novo" && nome.value.trim().length < 2) return mostrar("Informe seu nome.");
-        if (passo === "codigo" && codigo.value.length !== 6) return mostrar("Informe os 6 dígitos do código.");
+        if ((passo === "codigo" || passo === "novo") && codigo.value.length !== 6) return mostrar("Informe os 6 dígitos do código.");
         if (senha.value.length < (passo === "senha" ? 1 : 4)) return mostrar(passo === "senha" ? "Informe sua senha." : "A senha deve ter no mínimo 4 caracteres.");
         if (passo === "codigo") return entrou(await Fomito.acao("POST", "/cliente/senha", { telefone: fone, codigo: codigo.value, senha: senha.value }), false);
-        const r = await clientes.entrar(fone, passo === "novo" ? nome.value.trim() : "", senha.value);
+        const r = await clientes.entrar(fone, passo === "novo" ? nome.value.trim() : "", senha.value, passo === "novo" ? codigo.value : "");
         entrou(r, r.novo);
       } catch (err) {
         mostrar(err.message || "Não foi possível concluir a operação. Tente novamente.");

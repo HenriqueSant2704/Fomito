@@ -313,11 +313,16 @@ async function estado(req, res) {
        iguais em qualquer aparelho ou navegador. Sem entrar, aparece só o que ainda está em andamento
        e foi feito neste aparelho nas últimas 12 horas (ex.: a entrega a caminho depois que a sessão venceu). */
     const tel = req.cliente?.telefone || null;
+    /* Cadastro com código (07/12, decisão do dono; item 24): a conta vê só o que foi feito a partir de clientes.conta_desde.
+       Vazio = o histórico todo (1º acesso por código de um cadastro que a loja criou). Vale para os pedidos, as mesas pagas
+       e as avaliações (src/avaliacoes.js, daConta): pedido antigo do mesmo celular (ex.: no balcão) não aparece na conta nova. */
+    const desde = tel ? req.cliente.conta_desde || null : null;
     r.pedidos = [];
     r.comandas = { abertas: [], fechadas: [] };
     if (disp || tel) {
       const { rows } = tel
-        ? await db.query(`SELECT * FROM pedidos WHERE telefone = $1 AND criado_em > now() - interval '90 days' ORDER BY criado_em DESC LIMIT 40`, [tel])
+        ? await db.query(`SELECT * FROM pedidos WHERE telefone = $1 AND criado_em > now() - interval '90 days' AND ($2::timestamptz IS NULL OR criado_em >= $2)
+                           ORDER BY criado_em DESC LIMIT 40`, [tel, desde])
         : await db.query(`SELECT * FROM pedidos WHERE dispositivo = $1 AND status NOT IN ('concluido', 'cancelado') AND criado_em > now() - interval '12 hours' ORDER BY criado_em DESC LIMIT 10`, [disp]);
       r.pedidos = rows.map(pedidoParaCliente);
       /* A avaliação de cada pedido (ajuste 74): mostra as estrelas ou o botão "Avaliar" */
@@ -328,7 +333,10 @@ async function estado(req, res) {
     const { rows: abertas } = await db.query(`SELECT * FROM comandas WHERE aberta AND ((dados->'dispositivos') ? $1 OR mesa = $2)`, [disp || '-', mesaQR || 0]);
     /* Mesas já pagas: só com a conta, aquelas em que a pessoa pediu com o celular dela (iguais em qualquer aparelho) */
     const { rows: fechadas } = tel
-      ? await db.query(`SELECT * FROM comandas WHERE NOT aberta AND NOT (dados ? 'cancelada') AND dados->'rodadas' @> jsonb_build_array(jsonb_build_object('telefone', $1::text)) AND fechada_em > now() - interval '90 days' ORDER BY fechada_em DESC LIMIT 20`, [tel])
+      ? await db.query(`SELECT * FROM comandas WHERE NOT aberta AND NOT (dados ? 'cancelada') AND dados->'rodadas' @> jsonb_build_array(jsonb_build_object('telefone', $1::text)) AND fechada_em > now() - interval '90 days'
+                           AND ($2::timestamptz IS NULL OR EXISTS (SELECT 1 FROM jsonb_array_elements(dados->'rodadas') rd
+                                 WHERE rd->>'telefone' = $1 AND (rd->>'hora')::numeric >= extract(epoch FROM $2::timestamptz) * 1000))
+                         ORDER BY fechada_em DESC LIMIT 20`, [tel, desde])
       : { rows: [] };
     /* A comanda da mesa do QR que este celular ainda não faz parte: só o aviso de que ela existe
        (sem itens, valores nem palavra-chave). Para pedir nela, a pessoa digita a palavra-chave. */
@@ -346,7 +354,7 @@ async function estado(req, res) {
     r.comandas = { abertas: abertas.map(daMesa), fechadas: fechadas.map((linha) => {
       /* Marca as rodadas que a pessoa pediu (o celular não vai para a tela): é o que ela avalia */
       const f = comandaDaLinha(linha);
-      f.rodadas.forEach((rd, i) => { rd.minha = linha.dados.rodadas[i]?.telefone === tel; });
+      f.rodadas.forEach((rd, i) => { const d = linha.dados.rodadas[i]; rd.minha = d?.telefone === tel && avaliacoes.daConta(d.hora, desde); });
       return f;
     }) };
     /* A avaliação de cada mesa paga (a parte de quem entrou) */

@@ -183,7 +183,9 @@ END $$;
 
 Nenhuma outra linha do roteiro foi alterada. As condições das Etapas 4 e 5 no passo 3 (`to_regclass(...) IS NOT NULL AND NOT EXISTS (SELECT … FROM caixa_marcos …)`) **não** têm o problema, porque consultam só `caixa_marcos`, que sempre existe.
 
-### 5.1 Sugestões (não aplicadas; decisão do Lucas ou do responsável pelo roteiro)
+### 5.1 Sugestões
+
+> **07/12/2026:** as sugestões 1, 2 e 3 foram aplicadas no roteiro, por decisão do dono (`PLANO-CAIXA-E-CONFIGURACOES.md`, seção 25; `PENDENCIAS-DO-DONO.md`, item 22). Detalhes e testes em `RELATORIO-MUDANCAS.md`, "Cadastro com código e roteiro (07/12)". A 4 continua como observação: os números da seção 1.2 do roteiro são indicativos.
 
 1. **Marcadores de texto sem preencher não dão erro.** O cabeçalho do bloco diz que esquecer um marcador dá erro, e isso vale para os numéricos. Mas `'<DATA_E_HORA_DO_GO>'` e `'<NOME_DE_QUEM_AUTORIZOU>'` ficam entre aspas, então o bloco roda e grava o texto do marcador no marco e na auditoria (`'<BANCO_ALVO>'` sem preencher dá "Banco errado", o que é seguro). Sugestão: no passo 3, `IF '<DATA_E_HORA_DO_GO>' LIKE '<%' OR '<NOME_DE_QUEM_AUTORIZOU>' LIKE '<%' THEN RAISE EXCEPTION 'Marcador de texto sem preencher.'; END IF;`.
 2. **`caixa_contas.destino_outros`** (chave para a própria tabela, `ON DELETE SET NULL`). Se algum caixa apontar para o "histórico", o `DELETE` do passo 5 limparia esse campo sem avisar. Na cópia nenhum caixa aponta para ele. Sugestão: no mesmo `DO` do passo 5, parar se `EXISTS (SELECT 1 FROM caixa_contas WHERE destino_outros IN (SELECT id FROM caixa_contas WHERE papel = 'historico'))`.

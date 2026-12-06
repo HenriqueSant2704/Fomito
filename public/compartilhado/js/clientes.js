@@ -55,12 +55,12 @@ window.Fomito = window.Fomito || {};
   const editarEndereco = (telefone, enderecoId, endereco) => Fomito.acao("POST", "/clientes", { telefone, enderecoId, endereco });
 
   /* ---------- Conta do cliente no cardápio (ajuste 66) ----------
-     O cliente entra com o celular e a senha (celular novo: nome + senha) e fica identificado por 30 minutos (cookie do servidor).
-     Pedidos e endereços ficam na conta dele: limpar o navegador não apaga nada. */
+     O cliente entra com o celular e a senha (celular novo: nome + senha + o código do WhatsApp, 07/12) e fica identificado por
+     30 minutos (cookie do servidor). Pedidos e endereços ficam na conta dele: limpar o navegador não apaga nada. */
   /** Quem está identificado agora neste celular (ou null) */
   const atual = () => Fomito.estado.cliente || null;
-  /** Entra (ou cria o cadastro). Retorna { cliente, novo }. */
-  const entrar = (telefone, nome, senha) => Fomito.acao("POST", "/cliente/entrar", { telefone: soDigitos(telefone), nome, senha });
+  /** Entra (ou cria o cadastro, com o código que chegou no WhatsApp). Retorna { cliente, novo }. */
+  const entrar = (telefone, nome, senha, codigo = "") => Fomito.acao("POST", "/cliente/entrar", { telefone: soDigitos(telefone), nome, senha, ...(codigo ? { codigo } : {}) });
   const sair = () => Fomito.acao("POST", "/cliente/sair");
 
   /** "Rua das Flores, 120 · Centro · Ap 3" */

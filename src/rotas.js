@@ -12,7 +12,7 @@ const s = require('./servicos');
 const { estado } = require('./estado');
 const { turnoNovo, renomear: renomearVendasDoTurno } = require('./caixa/pagamentos');
 const { abrirSessao, fecharSessao, aparelhoConhecido, lembrarAparelho, exigir, exigirPode, exigirSalao, exigirSeEquipe, publica, abrirSessaoCliente, fecharSessaoCliente } = require('./auth');
-const { falhar, texto, dispositivoDe, limitador, soDigitos } = require('./util');
+const { falhar, texto, dispositivoDe, limitador, contador, soDigitos } = require('./util');
 const VERSAO = require('../package.json').version;
 
 const r = express.Router();
@@ -64,9 +64,17 @@ const porAparelhoClientes = limitador(40, 60 * 60 * 1000);
 const porRedeClientes = limitador(600, 60 * 60 * 1000);
 /* Reforço: a identificação do aparelho vem do próprio navegador e pode ser trocada. Por isso, com a conta
    aberta (entrega e retirada sempre pedem a conta), o limite também conta pela CONTA (celular), que não muda
-   sem criar outra conta; e criar conta nova tem limite por rede (10 por hora no mesmo Wi-Fi/4G). */
+   sem criar outra conta; e criar conta nova tem limite por rede (10 por hora no mesmo Wi-Fi/4G). Correções da revisão do
+   cadastro com código (R4): conta só a conta criada de fato (código certo), não cada tentativa (src/servicos.js, entrarCliente). */
 const porContaPedidos = limitador(15, 60 * 60 * 1000);
-const novasContasPorRede = limitador(10, 60 * 60 * 1000);
+const novasContasPorRede = contador(10, 60 * 60 * 1000);
+const NOVAS_CONTAS = 'Limite de cadastros novos nesta rede atingido. Aguarde alguns minutos e tente novamente.';
+/** Reserva a vaga da conta nova desta rede (429 se não houver) e devolve a função que a devolve, se a conta não for criada */
+const reservarContaNova = (ip) => () => {
+  if (novasContasPorRede.cheio(ip)) falhar(429, NOVAS_CONTAS);
+  novasContasPorRede.somar(ip);
+  return () => novasContasPorRede.somar(ip, -1);
+};
 const limitePedidos = (req) => {
   if (req.cliente?.telefone) porContaPedidos(req.cliente.telefone);
   porAparelhoPedidos(dispositivoDe(req) || req.ip);
@@ -344,8 +352,9 @@ const limiteEntrar = limitador(20, 15 * 60 * 1000);
 r.post('/cliente/entrar', publica, ok(async (req, res) => { // avisa por dentro, só no cadastro novo
   limiteClientes(req);
   limiteEntrar(dispositivoDe(req) || req.ip);
-  if (!(await s.conferirCelular(req.body?.telefone)).cadastrado) novasContasPorRede(req.ip);
-  const { cliente, novo } = await s.entrarCliente(req.body || {}, { ip: req.ip }); // B6: a trava das senhas erradas conta por IP
+  /* B6: a trava das senhas erradas conta por IP. Celular novo: o corpo traz o código do /cliente/cadastro/codigo (07/12), e a
+     vaga da rede (10 contas novas por hora) só fica gasta se a conta for criada (R4) */
+  const { cliente, novo } = await s.entrarCliente(req.body || {}, { ip: req.ip, reservarConta: reservarContaNova(req.ip) });
   /* A2: só o cadastro novo muda o que o painel mostra (Clientes); entrar numa conta que já existe não avisa ninguém */
   if (novo) avisos.marcar(res, 'clientes');
   const expiraEm = abrirSessaoCliente(res, cliente.telefone);
@@ -367,6 +376,15 @@ r.post('/cliente/senha/codigo', publica, ok(async (req) => {
   limiteCodigoSenha(conta);
   limiteCodigoSenhaDia(conta);
   return s.pedirCodigoSenha(tel, { ip: req.ip, aparelho: dispositivoDe(req) }); // M4: por aparelho, por IP e na loja toda, contado no envio
+}));
+/* Cadastro com código (07/12, decisão do dono; item 24): o celular SEM cadastro recebe o código no próprio WhatsApp e só
+   então o /cliente/entrar cria a conta. Os mesmos limites do código de senha: por celular (somando com ele) e o M4. */
+r.post('/cliente/cadastro/codigo', publica, ok(async (req) => {
+  limiteClientes(req);
+  const conta = soDigitos(req.body?.telefone) || req.ip;
+  limiteCodigoSenha(conta);
+  limiteCodigoSenhaDia(conta);
+  return s.pedirCodigoCadastro(req.body?.telefone, { ip: req.ip, aparelho: dispositivoDe(req) });
 }));
 r.post('/cliente/senha', publica, ok(async (req, res) => {
   limiteClientes(req);
@@ -479,13 +497,14 @@ const limiteAvaliar = limitador(30, 60 * 60 * 1000);
 r.get('/avaliacoes/resumo', publica, ok(() => avaliacoes.publicas().then(({ loja: l, produtos }) => ({ loja: l, produtos }))));
 r.get('/avaliacoes/comentarios', publica, ok((req) => avaliacoes.comentarios(req.query.produto)));
 /* Avaliar pede a conta (ajuste 81): o link do WhatsApp só leva a "Meus pedidos", onde a pessoa entra com o celular e a senha */
+/* Cadastro com código (07/12): só avalia o que a conta vê em "Meus pedidos" (feito a partir de clientes.conta_desde) */
 r.post('/avaliacoes/comanda/:numero', publica, grava((req) => {
   limiteAvaliar(dispositivoDe(req) || req.ip);
-  return avaliacoes.avaliarComanda(req.params.numero, req.body || {}, req.cliente?.telefone || null);
+  return avaliacoes.avaliarComanda(req.params.numero, req.body || {}, req.cliente?.telefone || null, req.cliente?.conta_desde || null);
 }));
 r.post('/avaliacoes/:num', publica, grava((req) => {
   limiteAvaliar(dispositivoDe(req) || req.ip);
-  return avaliacoes.avaliar(req.params.num, req.body || {}, req.cliente?.telefone || null);
+  return avaliacoes.avaliar(req.params.num, req.body || {}, req.cliente?.telefone || null, req.cliente?.conta_desde || null);
 }));
 r.get('/avaliacoes', exigirPode('tela.avaliacoes'), ok(() => avaliacoes.doPainel()));
 r.post('/avaliacoes/:id/ocultar', exigirPode('avaliacoes.ocultar'), grava((req) => avaliacoes.ocultar(req.params.id, req.body?.oculta !== false)));

@@ -50,6 +50,7 @@ const TABELA = [
   ['POST /cliente/entrar',                               'publica', 'publica'],
   ['POST /cliente/conferir',                             'publica', 'publica'],
   ['POST /cliente/senha/codigo',                         'publica', 'publica'],
+  ['POST /cliente/cadastro/codigo',                      'publica', 'publica'], // cadastro com código (07/12)
   ['POST /cliente/senha',                                'publica', 'publica'],
   ['POST /cliente/sair',                                 'publica', 'publica'],
   ['PUT /cliente/nome',                                  'publica', 'publica'],
@@ -258,6 +259,7 @@ const NAO_AVISAM = {
   'POST /cliente/conferir': 'só consulta se o celular tem cadastro',
   'POST /clientes/buscar': 'só consulta o cadastro',
   'POST /cliente/senha/codigo': 'manda o código no WhatsApp; nenhuma tela mostra',
+  'POST /cliente/cadastro/codigo': 'manda o código do cadastro novo no WhatsApp; a conta só nasce no /cliente/entrar',
   'POST /cliente/telefone/codigo': 'manda o código no WhatsApp; nenhuma tela mostra',
   'POST /cliente/senha': 'troca só a senha do cliente; nenhuma tela mostra',
   'POST /whatsapp/teste': 'manda a mensagem de teste; nada muda',

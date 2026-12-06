@@ -43,12 +43,15 @@ const daLinha = (r) => ({
 function exigirConta(telefone) {
   if (!telefone) falhar(403, 'Entre na sua conta para avaliar o seu pedido.');
 }
+/* Cadastro com código (07/12, decisão do dono): a conta só vê, e só avalia, o que foi feito a partir de clientes.conta_desde
+   (vazio = tudo). É o mesmo corte de "Meus pedidos" (src/estado.js). "em": milissegundos ou data. */
+const daConta = (em, desde) => !desde || new Date(em).getTime() >= new Date(desde).getTime();
 
 async function buscarPedido(num) {
   if (!Number.isInteger(Number(num))) falhar(404, 'Pedido não encontrado.');
   const { rows } = await db.query('SELECT * FROM pedidos WHERE num = $1', [Number(num)]);
   if (!rows[0]) falhar(404, 'Pedido não encontrado.');
-  return { ...rows[0].dados, num: rows[0].num, status: rows[0].status, telefone: rows[0].telefone };
+  return { ...rows[0].dados, num: rows[0].num, status: rows[0].status, telefone: rows[0].telefone, criadoEm: rows[0].criado_em };
 }
 
 function conferirPrazo(fim) {
@@ -63,10 +66,10 @@ function notasDosItens(produtos, corpo) {
 const lerComentario = (corpo) => texto(corpo.comentario, 600).replace(/\s+\n/g, '\n');
 
 /** Salva (ou muda) a avaliação do pedido de entrega/balcão */
-async function avaliar(num, corpo, telefone) {
+async function avaliar(num, corpo, telefone, desde = null) {
   exigirConta(telefone);
   const p = await buscarPedido(num);
-  if (!p.telefone || p.telefone !== telefone) falhar(403, 'Este pedido não é da sua conta.');
+  if (!p.telefone || p.telefone !== telefone || !daConta(p.criadoEm, desde)) falhar(403, 'Este pedido não é da sua conta.');
   if (p.status !== 'concluido') falhar(409, 'A avaliação fica disponível depois que o pedido for entregue.');
   /* Venda direta da Frente de caixa (Etapa 3, decisão do dono): sem convite para avaliar */
   if (p.origem === 'frente') falhar(409, 'Esta compra foi feita no caixa da loja e não recebe avaliação.');
@@ -84,11 +87,11 @@ async function avaliar(num, corpo, telefone) {
 }
 
 /** Salva (ou muda) a avaliação da comanda da mesa: a parte de quem pediu com este celular */
-async function avaliarComanda(numero, corpo, telefone) {
+async function avaliarComanda(numero, corpo, telefone, desde = null) {
   exigirConta(telefone);
   const { rows: [c] } = await db.query('SELECT * FROM comandas WHERE numero = $1 AND NOT aberta', [Number(numero) || 0]);
   if (!c || c.dados.cancelada) falhar(404, 'Comanda não encontrada.');
-  const minhas = (c.dados.rodadas || []).filter((r) => r.telefone === telefone);
+  const minhas = (c.dados.rodadas || []).filter((r) => r.telefone === telefone && daConta(r.hora, desde));
   if (!minhas.length) falhar(403, 'Esta comanda não é da sua conta.');
   conferirPrazo(c.dados.fechadaEm);
   const n = nota(corpo?.nota);
@@ -191,4 +194,4 @@ async function ocultar(id, oculta) {
   limparCache();
 }
 
-module.exports = { link, linkComanda, lembrarOrigem, avaliar, avaliarComanda, dosPedidos, dasComandas, publicas, comentarios, doPainel, ocultar, nomePublico, PRAZO };
+module.exports = { link, linkComanda, lembrarOrigem, avaliar, avaliarComanda, dosPedidos, dasComandas, publicas, comentarios, doPainel, ocultar, nomePublico, daConta, PRAZO };

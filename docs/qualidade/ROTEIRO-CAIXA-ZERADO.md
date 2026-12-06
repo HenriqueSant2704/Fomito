@@ -167,7 +167,7 @@ Motivo de ser **depois** do deploy e do teste: o teste com a equipe (1 a 2 h, `P
 | Z2 | No sistema: concluir ou cancelar os pedidos do teste, fechar as comandas, **fechar todos os caixas e o dia**. Cobrar ou anotar convênio real em aberto (pergunta 4). Se for opção C: lista final de celulares de teste | Dono | Algo que não fecha |
 | Z3 | **Fotografia antes** no Neon (3.3, só leitura). Preencher os marcadores do bloco com esses números | Dono → Claude confere | Diferença de saldo já existente; tabela fora da lista |
 | Z4 | **Backup obrigatório** (3.5): ponto de restauração do Neon **e** `pg_dump`; conferir que o arquivo abre (`pg_restore --list`) | Dono | Backup não confirmado |
-| Z5 | **Ensaio a seco no Neon:** rodar o bloco com `ROLLBACK` no lugar do `COMMIT`. Conferir a saída ("Sobrou movimento" não pode aparecer; números do resumo como o esperado). Nada muda | Dono | Qualquer erro: investigar, não insistir |
+| Z5 | **Ensaio a seco no Neon:** rodar o bloco com `ROLLBACK` no lugar do `COMMIT`. Conferir a saída ("Sobrou movimento" não pode aparecer; números do resumo como o esperado). Nada muda nos dados. Só um contador interno avança 1 a cada rodada a seco (a sequência `caixa_auditoria_id_seq`, usada pelo `INSERT` da auditoria no passo 8): o PostgreSQL não volta esse contador no `ROLLBACK`. Não tem efeito: o próximo registro da auditoria só pula um número, e isso aparece apenas numa comparação fina da fotografia | Dono | Qualquer erro: investigar, não insistir |
 | Z6 | **GO final do dono** → rodar o bloco com `COMMIT` | Dono | Sem GO |
 | Z7 | Render › serviço › **Restart** (reinício, sem deploy). Log sem "migração … falhou" | Dono | Erro no log |
 | Z8 | **Fotografia depois** (3.6) e telas: Caixas tudo R$ 0,00; Movimentações, Fechamentos, Pedidos e Relatórios vazios; Visão geral zerada; Convênios devendo R$ 0,00; cardápio sem avaliações; WhatsApp conectado; `GET /api/financeiro/conferir` com `diferencas: []` | Dono → Claude confere | Diferença: caso 2 de 3.7 |
@@ -233,15 +233,22 @@ psql "$NEON_URL" -v ON_ERROR_STOP=1 -f "<PASTA_FORA_DO_REPO>/caixa-zerado.sql"
 -- ⛔ NÃO EXECUTAR SEM AUTORIZAÇÃO EXPLÍCITA DO DONO (GO dado no momento, depois do backup)
 -- Fomito · Caixa zerado · opção B (passo 7 = opção C, opcional) · bloco único
 -- Marcadores <...> numéricos: preencher com a fotografia antes. Esquecer um = erro = nada acontece.
+-- Marcadores de texto (data e hora do GO, nome de quem autorizou): esquecer um também para o bloco (passo 0).
 -- Ensaio a seco (Z5 e seção 4): troque o COMMIT do fim por ROLLBACK.
 -- =====================================================================================
 BEGIN;
 SET LOCAL lock_timeout = '10s';        -- alguém usando? desiste em vez de esperar
 SET LOCAL statement_timeout = '5min';
 
--- 0. Banco certo (no ensaio: fomito_ensaio; nunca fomito nem fomito_teste)
+-- 0. Banco certo (no ensaio: fomito_ensaio; nunca fomito nem fomito_teste) e marcadores de texto preenchidos
+-- (decisão do dono de 07/12): entre aspas, um marcador esquecido não dá erro de sintaxe, e o bloco gravaria o próprio
+-- texto do marcador no marco e na auditoria (passo 8). Vazio também para.
 DO $$ BEGIN
   IF current_database() <> '<BANCO_ALVO>' THEN RAISE EXCEPTION 'Banco errado: %', current_database(); END IF;
+  IF '<DATA_E_HORA_DO_GO>' LIKE '<%>' OR btrim('<DATA_E_HORA_DO_GO>') = '' THEN
+    RAISE EXCEPTION 'Marcador de texto sem preencher: data e hora do GO.'; END IF;
+  IF '<NOME_DE_QUEM_AUTORIZOU>' LIKE '<%>' OR btrim('<NOME_DE_QUEM_AUTORIZOU>') = '' THEN
+    RAISE EXCEPTION 'Marcador de texto sem preencher: nome de quem autorizou.'; END IF;
 END $$;
 
 -- 1. Trava o que vai mudar (wa_auth NÃO entra: não é tocada)
@@ -294,6 +301,11 @@ BEGIN
     RAISE EXCEPTION 'Etapa 5 no banco sem o marco formas_b1.'; END IF;
   IF EXISTS (SELECT 1 FROM estoque_movimentos) OR EXISTS (SELECT 1 FROM compras) THEN
     RAISE EXCEPTION 'Há movimento de estoque ou compra: decidir antes (o estoque deveria estar desligado).'; END IF;
+  -- Caixa com destino no "Histórico do caixa antigo" (decisão do dono de 07/12): destino_outros é ON DELETE SET NULL,
+  -- e o DELETE do passo 5 esvaziaria esse destino sem avisar. Caixa novo tem papel vazio: daí o IS DISTINCT FROM.
+  IF EXISTS (SELECT 1 FROM caixa_contas k WHERE k.papel IS DISTINCT FROM 'historico'
+               AND k.destino_outros IN (SELECT h.id FROM caixa_contas h WHERE h.papel = 'historico')) THEN
+    RAISE EXCEPTION 'Um caixa tem como destino o Histórico do caixa antigo: investigar.'; END IF;
   SELECT string_agg(table_name, ', ') INTO fora FROM information_schema.tables
    WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name NOT IN (
      -- ficam
@@ -438,7 +450,9 @@ Voltar o **código** (rollback do deploy) depois do zerar continua seguindo a re
    ```
 2. **Subir a versão final** (com as Etapas 3, 4 e 5) no `fomito_ensaio`, com `.env` próprio (`DATABASE_URL` do ensaio, `WHATSAPP_SIMULAR=1`, `ESTOQUE=0`, `JWT_SECRET` local). Conferir no log que as migrações rodaram e que os marcos `permissoes_v1` e `formas_b1` foram gravados. É a mesma ordem do dia: publicar primeiro, zerar depois.
 3. **Testes de recusa** (cada um deve parar com a mensagem certa e **nada** mudar; conferir com as contagens da 3.3):
-   - marcador sem preencher → erro de sintaxe;
+   - marcador numérico sem preencher → erro de sintaxe;
+   - marcador de texto sem preencher ou vazio (`<DATA_E_HORA_DO_GO>`, `<NOME_DE_QUEM_AUTORIZOU>`) → "Marcador de texto sem preencher: …";
+   - um caixa com destino no "Histórico do caixa antigo" → "Um caixa tem como destino o Histórico do caixa antigo: investigar.";
    - `<BANCO_ALVO>` diferente → "Banco errado";
    - com o dia, o caixa, a comanda ou o pedido em andamento que a cópia já tem → "Há um dia aberto" e os outros;
    - número da fotografia errado de propósito → "Os números mudaram".

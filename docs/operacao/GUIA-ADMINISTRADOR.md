@@ -355,6 +355,7 @@ Use um número exclusivo da loja, não um WhatsApp pessoal. Em **Mensagens autom
 
 ### 2.13 Clientes, Convênios, Avaliações e Estoque
 - **Clientes:** ficha com pedidos, endereços e contato. As compras na Frente de caixa aparecem como "Frente de caixa", com a forma de pagamento.
+  - **Conta do cliente no cardápio:** para criar a conta, o cliente informa o código de 6 números que chega no WhatsApp dele (sem o WhatsApp da loja conectado, o código não chega). Em **Meus pedidos**, a conta mostra só o que foi feito depois de criada. O cliente que a loja cadastrou sem senha e que cria a senha com o código do primeiro acesso vê todos os pedidos, e o cliente que a loja cadastra em **Novo cliente** (ou em "Cadastrar este cliente?" da Frente de caixa) também. A ficha do painel mostra sempre todos os pedidos do celular.
 - **Convênios:** **Novo convênio** (cliente que compra agora e paga no fechamento: empresa, limite, dia do fechamento). Na ficha, o extrato, **Enviar no WhatsApp** e **Receber pagamento**. Compras no balcão aparecem no extrato como "Frente de caixa #N".
 - **Avaliações:** notas e comentários dos clientes. As vendas da Frente de caixa não recebem convite para avaliar.
 - **Estoque:** desligado até a segunda versão. O menu Estoque não aparece, não há baixa automática nem contagem no fechamento.
@@ -391,6 +392,8 @@ Use um número exclusivo da loja, não um WhatsApp pessoal. Em **Mensagens autom
 | **O cliente não consegue pedir pelo cardápio** | Confira o interruptor **Recebendo pedidos**, o horário e os dias em Configurações › Funcionamento, e se o item está disponível. |
 | **"Taxa de entrega atualizada"** | A taxa mudou enquanto o pedido era fechado. Confira o total novo e confirme de novo. |
 | **WhatsApp aparece "Desconectado"** | Configurações › WhatsApp › **Conectar e gerar QR Code** e leia com o celular da loja. Enquanto isso, os pedidos funcionam, mas o cliente não recebe as mensagens. |
+| **Cliente não recebe o código para criar a conta** | O código vai pelo WhatsApp da loja: confira se está **Conectado**. Há limite de códigos por hora (5 por aparelho, 30 por rede e 60 na loja); com "Muitos pedidos de código agora…", peça para tentar mais tarde. Sem o WhatsApp conectado, ou com os 60 códigos da hora esgotados, nenhum cliente novo cria conta pelo cardápio: cadastre o cliente em Clientes › **Novo cliente** e informe a senha a ele (a tela oferece **Enviar pelo meu WhatsApp**). |
+| **Cliente não vê pedidos antigos em Meus pedidos** | É o esperado: a conta mostra só o que foi feito depois de criada, para ninguém ver os pedidos de outra pessoa criando conta com o celular dela. A ficha do cliente no painel mostra todos. |
 | **Não consigo desativar um caixa** | Ele está aberto (feche antes), tem saldo (use **Fazer repasse**) ou é o único que abre e fecha (crie outro antes). |
 | **Funcionário perdeu o celular ou saiu da loja** | Equipe › troque a senha dele (ele sai de todos os aparelhos) ou remova o acesso. |
 | **Garçom ou motoboy não recebe os avisos** | Peça para abrir **Detalhes** no quadro de avisos e tocar em **Enviar aviso de teste**. Com a tela bloqueada, o aviso só chega ao desbloquear: use **Manter a tela acesa**. No iPhone, só com o app aberto. |
