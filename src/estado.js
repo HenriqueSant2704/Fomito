@@ -247,12 +247,17 @@ async function maisPedidos() {
   return cacheMaisPedidos.ids;
 }
 
+/* Lote 3A: versão publicada (commit do Render ou a do package.json), resumida e sem revelar o commit.
+   Quando muda com a tela aberta, a faixa do topo oferece "Atualizar". */
+const SISTEMA = require('crypto').createHash('sha256')
+  .update(String(process.env.RENDER_GIT_COMMIT || require('../package.json').version)).digest('hex').slice(0, 10);
+
 async function estado(req, res) {
   /* O cardápio do cliente (?tela=cliente) recebe sempre a visão de CLIENTE, mesmo com a equipe logada
      no mesmo navegador (ajuste 81): antes, quem estava no painel via em "Meus pedidos" os pedidos da loja toda. */
   const u = req.query.tela === 'cliente' ? null : req.usuario;
   const atual = loja.obter();
-  const r = { sessao: u ? { nome: u.nome, usuario: u.usuario, perfil: u.perfil } : null, versao: atual.versao, agora: Date.now() };
+  const r = { sessao: u ? { nome: u.nome, usuario: u.usuario, perfil: u.perfil } : null, versao: atual.versao, agora: Date.now(), sistema: SISTEMA };
   /* Cliente do cardápio identificado (vale também se a equipe está logada no mesmo navegador) */
   r.cliente = req.cliente ? clienteParaTela(req.cliente, req.cliente.expiraEm) : null;
 

@@ -1628,3 +1628,57 @@ Cada guia cobre:
 - onde pedir ajuda.
 
 Os guias descrevem o sistema como ele vai estar na publicação. O que ainda depende das Etapas 4 e 5 e do Lote 3 está marcado "(em construção)". Eles precisam ser revisados depois dessas etapas e da conferência do dono.
+
+## Lote 3 · Telas e rede · 3A e 3B (local, branch `lote3`; aguardando a conferência no computador e nos celulares)
+
+**Plano:** `LOTE3-TELAS-E-REDE-PLANO-TECNICO.md`. **Decisões do dono:** `PLANO-CAIXA-E-CONFIGURACOES.md`, seções 18 e 20 (Web Push fica no backlog; celulares da equipe: Samsung, Motorola e iPhone; sem internet, a contingência é o papel).
+
+### 3A · Conexão e indicador
+
+**Problema.** Nenhuma tela avisava quando a rede caía: as buscas falhavam em silêncio e a tela parecia viva. O envio não tinha prazo, então um POST pendurado travava todos os botões sem mensagem. O aviso em tempo real (SSE) não voltava depois de um 502 e não percebia uma conexão morta. Uma resposta antiga podia sobrescrever uma nova.
+
+**O que mudou.**
+- **`public/compartilhado/js/rede.js` (novo):** as regras puras da conexão, testadas no Node.
+  - Prazos: GET 10 s, envio 20 s, envio grande 90 s (cardápio, configurações, anexos, corpo acima de 200 KB).
+  - Recuo nas falhas: 2, 4, 8 e 15 s (30 s no cardápio do cliente), com variação de ±20 %. Volta ao normal no primeiro sucesso.
+  - Saúde da conexão: `ok`; `instavel` com 2 falhas seguidas; `sem` com 3 falhas ou quando o aparelho avisa que está sem rede. Uma falha só (troca de Wi-Fi para 4G) não mostra nada.
+  - Fila de uma busca por vez e número de sequência (resposta antiga é descartada).
+  - Rotas críticas: pedido novo, pagar, entregar, avançar, cancelar, saída para entrega, rodada da mesa, fechar e cancelar conta, abrir e fechar caixa, venda rápida, convênio (receber e estornar), movimentos e repasses do caixa, venda e desfazer da Frente de caixa.
+  - Textos da faixa e das mensagens.
+- **`public/compartilhado/js/api.js`:**
+  - Toda chamada tem prazo (AbortController). Os erros vêm marcados: `naoEnviado` (nada saiu do aparelho), `semResposta` (saiu e a resposta não veio), `status` e `respondeu` (a mensagem é do nosso servidor e não do proxy).
+  - **Sem internet, nenhum envio sai:** "Sem conexão com a internet. Nada foi enviado. Confira a rede e tente novamente."
+  - Com a conexão caída, as rotas críticas fazem antes uma busca rápida de 5 s em `/saude`. Sem resposta: "Sem conexão com o servidor. Nada foi enviado. Confira a rede e tente novamente."
+  - Envio sem resposta no prazo, ou 502/503 do proxy: "Sem resposta do servidor. A operação pode ter sido registrada. Confira a tela antes de repetir." A tela busca o estado na hora.
+  - `sincronizar()` faz uma busca por vez. Quando a sessão parece ter caído e não caiu (`sessaoCaiu`), a busca repete **dentro da mesma vez** (antes chamava `sincronizar()` de novo, o que com a fila travaria a tela para sempre; há teste específico).
+  - Busca periódica com agenda: 3 s; 20 s com o aviso em tempo real ligado; recuo nas falhas. Voltar para a tela, a rede voltar, a página voltar do histórico e "Tentar agora" buscam na hora.
+  - Vigia do aviso em tempo real: recria a conexão quando ela fecha de vez (ex.: 502 na publicação) ou fica muda por mais de 45 s, com recuo entre as tentativas.
+  - Faixa fixa no topo (`role="status"`), com CSS próprio. Atributo `data-conexao` no `<html>` e evento `fomito:conexao`. O topo do garçom, do motoboy, do painel no celular, o menu do painel, a comanda do garçom, as abas do cardápio e o aviso rápido (toast) descem o tamanho da faixa.
+    - "Conexão instável. Tentando novamente… Última atualização às 19:40."
+    - "Sem conexão. As informações podem estar desatualizadas desde 19:40." e o botão **Tentar agora**.
+    - "Conexão restabelecida. Informações atualizadas às 19:42." (some em 5 s).
+    - "Nova versão do sistema. Toque para atualizar." e o botão **Atualizar** (quando a versão publicada muda com a tela aberta).
+  - Abertura: sem resposta, tenta de novo sozinha (2, 4, 8 e 15 s) e mostra "Sem conexão com o servidor. Tentando novamente…" na tela de carregamento. Depois de 5 tentativas, a tela de erro abre sozinha quando a rede volta.
+  - `acao()` atualiza a tela também no erro (ex.: outro aparelho já fez a operação).
+  - `Fomito.api(metodo, url, corpo, { semTravar, manter, prazo })` para a Frente de caixa usar quando a Etapa 3 e a 3A estiverem juntas. `tempo` vale como `prazo` (nome usado pela Frente na Etapa 3). `manter` usa `keepalive`, sem prazo.
+  - `Fomito.conexao`: `estado`, `ultimaAtualizacao` e `tentarAgora()`.
+- **`src/avisos.js`:** o servidor troca o comentário `: ping` de 25 s, que o JavaScript não via, pelo evento `oi` ao conectar e a cada 20 s. O intervalo é configurável no teste (`configurar`).
+- **`src/estado.js`:** `/estado` traz `sistema`, um resumo de 10 caracteres da versão publicada (commit do Render ou versão do `package.json`). O commit em si não aparece.
+- **Os 5 `index.html`:** uma linha `<script src="../compartilhado/js/rede.js">` antes do `api.js`.
+
+**Testes (sem banco).**
+- `test/lote3-rede.test.js`: prazos, recuo e limites, saúde, fila, sequência, agenda com `mock.timers`, vigia, rotas críticas e textos sem exclamação.
+- `test/lote3-avisos.test.js`: `retry`, `oi` com intervalo configurável, `mudou` e limpeza ao fechar.
+- `test/lote3-api-navegador.test.js`: o `api.js` roda num navegador simulado (`node:vm`). Cobre:
+  - a busca repetida depois de `sessaoCaiu` termina (com a recursão antiga, o teste acusa "travou");
+  - sem internet nada é enviado;
+  - rota crítica confere antes;
+  - "sem resposta" e 502 do proxy;
+  - `acao()` busca no erro;
+  - `semTravar` e `manter`;
+  - abertura que tenta de novo;
+  - aviso de versão nova.
+
+**Riscos.**
+- O prazo de 20 s pode marcar como "sem resposta" um envio lento que foi gravado. A mensagem pede para conferir a tela, e a 3C (chave de envio) entra antes da publicação.
+- A faixa desloca o topo pelos seletores conhecidos de cada tela. Uma janela de tela cheia (diálogo) pode ficar com os primeiros 30 px por baixo da faixa enquanto ela estiver à vista.
