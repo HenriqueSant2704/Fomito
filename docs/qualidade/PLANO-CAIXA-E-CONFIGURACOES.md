@@ -159,3 +159,14 @@ Cada etapa é um lote próprio: testes automáticos, revisão independente quand
 | Verbo no caixa e no estoque | Padronizar para **"Registrar"** |
 | Máquina de cartão | "Maquininha" |
 | Emoji no WhatsApp | Manter no máximo um, no fim |
+
+## 9. Respostas do dono (05/12/2026, segunda rodada)
+
+| Tema | Decisão |
+|---|---|
+| Item com preparo na Frente de caixa | **A venda vem de um pedido.** Item que precisa de preparo (ex.: lanche) é lançado primeiro na janela de pedidos e depois cobrado na Frente de caixa, em "Contas para receber". A Frente de caixa não manda nada para a cozinha |
+| Personalizar item | **Só na janela de pedidos.** A Frente de caixa não tem Personalizar nem observação por item |
+| Limite de desconto e acréscimo | **Teto em %** por usuário ou perfil, configurado pelo comerciante na tela (Etapa 4) |
+| Mudanças da produção (Miguel) | **Puxar e juntar a produção na branch qualidade antes de cada etapa**, com os testes, para os conflitos ficarem pequenos |
+
+Ponto a fechar no plano técnico da Etapa 3: como a Frente de caixa trata um item com preparo digitado direto na busca (bloquear, avisar ou permitir). Hoje o cardápio não marca quais itens precisam de preparo.

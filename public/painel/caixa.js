@@ -851,10 +851,11 @@ const saldoMostrado = (k) => (ehCaixaDeDinheiro(k) ? dinheiroDe(k) : Number(k.sa
 /* "07:30" se abriu hoje; "04/12 às 22:10" se abriu em outro dia (dia de ontem ainda aberto ou juntado) */
 const desdeCaixa = (ms) => (new Date(ms).toDateString() === new Date().toDateString() ? horaCaixa(ms) : `${new Date(ms).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} às ${horaCaixa(ms)}`);
 
-/* Situação: só a etiqueta */
+/* Situação: a etiqueta e, no caixa aberto, "desde 07:30" embaixo, em letra pequena (como o tipo embaixo do nome).
+   A etiqueta inteira "Aberto desde 04/12 às 22:10" alargava a coluna e apertava a tabela no notebook (05/12/2026) */
 function situacaoCaixa(k) {
   if (!k.controlaSessao) return `<span class="tag tag--verde">Sempre aberto</span>`;
-  if (k.sessao) return `<span class="tag tag--verde" title="Aberto por ${escDia(k.sessao.abertaPor || "-")}">Aberto desde ${desdeCaixa(k.sessao.abertaEm)}</span>`;
+  if (k.sessao) return `<span class="caixas-situacao" title="Aberto por ${escDia(k.sessao.abertaPor || "-")}"><span class="tag tag--verde">Aberto</span><span class="caixas-nome__tipo">desde ${desdeCaixa(k.sessao.abertaEm)}</span></span>`;
   return `<span class="tag tag--cinza">Fechado</span>`;
 }
 
@@ -863,23 +864,27 @@ function situacaoCaixa(k) {
    sempre aberto → entradas e saídas do dia em todas as formas (campo "hoje"; num dia juntado, dos dias juntos) */
 function resumoHojeCaixa(k) {
   const duas = (l1, l2 = "") => `<span class="caixas-resumo__1">${l1}</span>${l2 ? `<span class="caixas-resumo__2">${l2}</span>` : ""}`;
-  const es = (ent, sai) => `Entradas <b class="num">${reaisC(ent)}</b> · Saídas <b class="num">${reaisC(sai)}</b>`;
+  /* Cada pedaço fica inteiro (rótulo junto do valor): numa coluna estreita a linha quebra só entre os pedaços */
+  const p = (t) => `<span class="caixas-resumo__peca">${t}</span>`;
+  const es = (ent, sai) => `${p(`Entradas <b class="num">${reaisC(ent)}</b> ·`)} ${p(`Saídas <b class="num">${reaisC(sai)}</b>`)}`;
   const s = k.sessao;
   if (!k.controlaSessao) {
     const h = k.hoje || { entradas: 0, saidas: 0 };
     return h.entradas || h.saidas ? duas(es(h.entradas, h.saidas)) : `<span class="caixas-resumo__2">Sem movimentação hoje</span>`;
   }
-  if (s) return duas(`Abertura <b class="num">${reaisC(s.abriuCom)}</b>`, es(s.entrou, s.saiu));
+  if (s) return duas(p(`Abertura <b class="num">${reaisC(s.abriuCom)}</b>`), es(s.entrou, s.saiu));
   const u = k.ultima;
   if (!u) return `<span class="caixas-resumo__2">Ainda não foi aberto</span>`;
-  return duas(`Fechado ${diaHoraCurta(u.em)} por ${escDia(u.por || "-")}`,
-    `${u.diferenca ? `${u.diferenca < 0 ? "Falta de" : "Sobra de"} ${reaisC(Math.abs(u.diferenca))}` : "Sem diferença"}${u.levou ? ` · repasse de ${reaisC(u.levou)} para ${escDia(u.levouPara || "outro caixa")}` : ""}`);
+  /* Nomes de pessoa e de caixa (até 60 letras) ficam fora dos pedaços: podem quebrar como texto normal */
+  return duas(`${p(`Fechado ${diaHoraCurta(u.em)}`)} por ${escDia(u.por || "-")}`,
+    `${p(`${u.diferenca ? `${u.diferenca < 0 ? "Falta de" : "Sobra de"} ${reaisC(Math.abs(u.diferenca))}` : "Sem diferença"}${u.levou ? " ·" : ""}`)}${u.levou ? ` ${p(`repasse de ${reaisC(u.levou)}`)} para ${escDia(u.levouPara || "outro caixa")}` : ""}`);
 }
 
 /* Saldo: o valor grande; embaixo, numa linha pequena, o cartão e o Pix (gavetas e bolsas), "a receber" (maquininha)
    ou a divisão por forma (conta que guarda mais de uma) */
 function saldoCaixa(k) {
-  const linhaMenor = (partes) => partes.map(([f, t]) => `${t} ${reaisC(k.saldos[f])}`).join(" · ");
+  /* Cada forma inteira ("Cartão R$ 10,00"): se a coluna ficar estreita, quebra entre uma forma e outra */
+  const linhaMenor = (partes) => partes.map(([f, t], i) => `<span class="caixas-resumo__peca">${t} ${reaisC(k.saldos[f])}${i < partes.length - 1 ? " ·" : ""}</span>`).join(" ");
   let menor = "";
   if (ehCaixaDeDinheiro(k)) menor = linhaMenor([["cartao", "Cartão"], ["pix", "Pix"]].filter(([f]) => k.saldos?.[f]));
   else if (k.tipo === "carteira_digital") menor = "a receber";
@@ -898,7 +903,7 @@ function acoesCaixa(k) {
   return `
     <div class="caixas-acoes">
       <button class="btn btn--contorno btn--sm" data-mov-caixa="${k.id}">Movimentações</button>
-      ${ehAdmin ? `<button class="btn btn--contorno btn--sm" data-editar-caixa="${k.id}" aria-label="Editar ${escDia(k.nome)}">${icone("editar", "ic--sm")} Editar</button>` : ""}
+      ${ehAdmin ? `<button class="btn btn--contorno btn--sm caixas-acoes__editar" data-editar-caixa="${k.id}" aria-label="Editar ${escDia(k.nome)}" title="Editar ${escDia(k.nome)}">${icone("editar", "ic--sm")}<span class="caixas-acoes__texto">Editar</span></button>` : ""}
       ${principal}
     </div>`;
 }

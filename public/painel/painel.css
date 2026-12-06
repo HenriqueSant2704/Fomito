@@ -1652,3 +1652,70 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 .frente-opcoes { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
 .frente-opcao { padding: 16px 18px; }
 .frente-opcao > .ic:last-child { color: var(--texto-fraco); flex: none; }
+
+/* ==========================================================================
+   ENQUADRAMENTO EM NOTEBOOK 14" (05/12/2026, pedido do dono)
+   Janela de 1280 a 1536 px de largura (1366×768 a 100%, 1920×1080 a 125% e 150%)
+   com o menu lateral aberto (240 px): a página não pode rolar para o lado nem
+   quebrar linha de forma feia. As margens e o "Editar" só com o lápis valem até
+   1536 px; a Situação em duas linhas, os pedaços do Resumo e do saldo e as Ações
+   numa linha (≥ 1280 px) valem também nas telas maiores. O celular (≤ 760 px)
+   continua com as linhas virando cartões.
+   ========================================================================== */
+
+/* Caixas: o resumo e o saldo pequeno não quebram entre o rótulo e o valor ("Entradas R$ 10,00 ·" | "Saídas R$ 5,00").
+   Nomes de pessoa e de caixa ficam fora dos pedaços e quebram como texto normal */
+.caixas-resumo__peca { white-space: nowrap; }
+.caixas-resumo__1, .caixas-resumo__2, .caixas-saldo__menor { white-space: normal; }
+.caixas-saldo__menor { text-align: right; }
+.caixas-situacao { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.caixas-situacao .caixas-nome__tipo { white-space: nowrap; } /* "desde 04/12 às 22:10" inteiro */
+/* Movimentações e Histórico de fechamentos: "Limpar filtros" fora do "Mais filtros", na mesma linha do título,
+   à direita, visível com qualquer filtro ligado (mesmo com o "Mais filtros" fechado) */
+.fin-filtros__mais { position: relative; }
+.fin-filtros__mais > .fin-mais > summary { align-self: flex-start; }
+.fin-filtros__limpar { position: absolute; top: 0; right: 0; }
+.fin-filtros__limpar[hidden] { display: none; }
+
+/* Os botões de Ações ficam sempre numa linha só (a coluna não espreme mais os botões em duas ou três linhas) */
+@media (min-width: 1280px) { .caixas-acoes { flex-wrap: nowrap; } }
+
+@media (min-width: 761px) and (max-width: 1536px) {
+  /* Menos espaço em volta do conteúdo: 36 px → 24 px de cada lado (+24 px para as tabelas) */
+  .principal { padding: 24px 24px 40px; gap: 20px; }
+  .kpi { padding: 16px; }
+  /* Valores dos números do topo um pouco menores (o sinal "− " já vem com espaço inseparável do fechamentos.js) */
+  .fech-kpis .kpi__valor { font-size: 22px; }
+
+  /* Movimentações e Histórico de fechamentos: Período, Caixa, Tipo e Buscar na mesma linha em 1280 px */
+  .fin-filtro--busca, .fech-filtro--busca { flex-basis: 200px; }
+
+  /* Caixas: colunas mais justas, "Editar" só com o lápis (o nome aparece ao passar o mouse) */
+  .caixas-card { padding: 6px; }
+  .tabela--caixas th, .tabela--caixas td { padding-left: 10px; padding-right: 10px; }
+  .caixas-nome { min-width: 160px; }
+  .caixas-acoes .btn--sm { padding: 0 10px; }
+  .caixas-acoes .caixas-acoes__editar { width: 36px; padding: 0; } /* mais forte que ".caixas-acoes .btn--sm" acima */
+  .caixas-acoes__texto { display: none; }
+
+  /* Histórico de fechamentos: 8 colunas cabem sem rolar para o lado */
+  .fech-tabela th, .fech-tabela td { padding-left: 8px; padding-right: 8px; }
+  .fech-caixa { min-width: 110px; }
+  .fech-conf .pequeno { white-space: normal; }
+  .fech-filtros .chip-forma { padding: 6px 10px; }
+
+  /* Relatórios: os cinco números (com repasses) cabem lado a lado */
+  .rel-conta { gap: 8px; }
+  .rel-conta .rel-kpi { padding: 16px 14px; }
+  .rel-kpi .kpi__valor { font-size: 21px; }
+  .rel-op { font-size: 18px; }
+}
+/* Até 1366 px: o botão Abrir/Fechar caixa fica só com o texto */
+@media (min-width: 761px) and (max-width: 1366px) {
+  .caixas-acoes .btn--primario .ic { display: none; }
+}
+/* No celular os cartões têm espaço: o "Editar" volta com o texto e a etiqueta "Aberto" fica ao lado do horário */
+@media (max-width: 760px) {
+  .caixas-saldo__menor { text-align: left; }
+  .caixas-situacao { flex-direction: row; align-items: center; gap: 8px; }
+}

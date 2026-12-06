@@ -156,6 +156,7 @@ function filtrosMov() {
         ${filtroTipo()}
         <label class="fin-filtro fin-filtro--busca"><span>Buscar</span><div class="fech-busca">${icone("busca", "ic--sm")}<input class="input" type="search" maxlength="60" placeholder="Descrição, categoria ou pessoa" data-busca-mov value="${finEsc(f.busca)}"></div></label>
       </div>
+      <div class="fin-filtros__mais">
       <details class="fin-mais" ${maisAberto ? "open" : ""}>
         <summary class="link pequeno">Mais filtros${mais ? ` (${mais})` : ""} ${icone("baixo", "ic--sm")}</summary>
         <div class="fin-filtros__linha">
@@ -170,11 +171,17 @@ function filtrosMov() {
         </div>
         <div class="fin-filtros__linha fin-filtros__checks">
           <label class="check-linha"><input type="checkbox" data-check-mov="cancelados" ${f.cancelados ? "checked" : ""}> Mostrar cancelados</label>
-          <button class="link pequeno" data-limpar-mov>Limpar todos os filtros</button>
         </div>
       </details>
+      ${filtrosMovLigados() ? `<button class="link pequeno fin-filtros__limpar" data-limpar-mov>Limpar todos os filtros</button>` : ""}
+      </div>
     </div>`;
 }
+/* Algum filtro diferente do padrão (inclusive os à vista): o "Limpar todos os filtros" aparece fora do "Mais filtros" */
+const filtrosMovLigados = () => {
+  const f = filtroMov();
+  return Object.keys(FILTRO_MOV_PADRAO).some((k) => (k !== "de" && k !== "ate") && String(f[k] ?? "") !== String(FILTRO_MOV_PADRAO[k]));
+};
 
 /* Tipo: a origem do lançamento ou, nas vendas, as marcadas (decisão do dono, 05/12/2026: o filtro que substitui os de
    "Pagamentos do dia"). Um valor só no select: "marca:corrigidos" e "marca:ajuste" vão para o parâmetro marca. */
@@ -892,8 +899,13 @@ const mudarFiltroMov = (mudanca, { manter = false } = {}) => {
 
 document.addEventListener("toggle", (e) => {
   if (e.target.matches?.(".fin-multi")) fin.multiAberto = e.target.open;
-  if (e.target.matches?.(".fin-mais")) fin.maisAberto = e.target.open;
 }, true);
+/* "Mais filtros": guarda só a escolha da pessoa (o clique no título). O evento "toggle" também dispara quando a tela é
+   desenhada já aberta, e gravar por ele deixava o painel travado aberto. O do Histórico de fechamentos fica à parte. */
+document.addEventListener("click", (e) => {
+  const titulo = e.target.closest?.(".fin-mais:not(.fech-mais) > summary");
+  if (titulo) fin.maisAberto = !titulo.parentElement.open;
+});
 
 /* Busca: procura no servidor um instante depois que a pessoa para de digitar.
    Lê o campo na hora de procurar (não o texto de quando digitou): se a tela mudou no meio, vale o que está nela. */

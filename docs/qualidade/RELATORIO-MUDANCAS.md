@@ -770,6 +770,99 @@ Atualize a página (F5). Use um dia aberto, com uma gaveta aberta, um cofre, uma
 4. Abra Movimentações de uma linha de Caixas, vá para outra página e volte pelo menu: a lista já aparece com todos os caixas, sem mostrar antes a do caixa anterior.
 5. **Caixas, rodapé:** uma linha só, "Saldo total dos caixas", sem subtotais. O valor é a soma de dinheiro, Pix e cartão de todos os caixas da lista (os valores grandes mais o cartão e o Pix pequenos das gavetas). Como atendente, soma só os caixas dele.
 
+### Ajustes de tela: enquadramento em notebook 14" e filtros do Histórico de fechamentos ✅ (local, aguardando a conferência do dono no navegador)
+
+Pedido do dono (05/12/2026): "em histórico de fechamento, esconder os filtros e deixar visível os mais importantes" e "deixar as páginas enquadradas sem ficar quebrando linha na resolução normal (página Caixa, por exemplo, está quebrando). Considerar para um notebook de 14"". **Só tela:** nenhuma regra, cálculo, filtro ou rota mudou.
+
+#### Histórico de fechamentos: filtros enxutos
+
+- **À vista ficam só os principais:** Período (com De e Até no "Período personalizado"), Buscar e Resultado.
+- **"Mais filtros"**, recolhido, com o mesmo desenho e as mesmas classes de Movimentações: Caixa, Conferência, Responsável pelo fechamento, Dia da semana, Diferença a partir de, Ordenar por e as marcas (Com ajuste, Revisado após o fechamento, Com observação, Repasse no fechamento, Cartão não conferido, Mês travado).
+- **"Limpar filtros (n)" fora do "Mais filtros"**, na mesma linha, à direita: aparece sempre que houver qualquer filtro ligado (inclusive só Resultado ou Buscar), mesmo com o "Mais filtros" fechado. Movimentações ficou igual ("Limpar todos os filtros" fora do "Mais filtros", visível quando algum filtro está diferente do padrão).
+- **Nenhum filtro fica ligado sem aparecer:** com algum filtro escondido ligado, o botão mostra a contagem ("Mais filtros (2)"), que muda na hora enquanto se digita a "Diferença a partir de". "Ordenar por" não entra na conta, porque não esconde fechamentos; "Diferença a partir de" com 0 ou 0,00 também não conta (não filtra nada). Um caixa salvo no filtro que não aparece mais na lista continua como opção (com o nome do cadastro ou "Caixa removido"), para o filtro ligado ficar à vista.
+- **Aberto ou fechado, igual a Movimentações:** na primeira vez, abre sozinho se houver filtro escondido ligado; depois vale o que a pessoa escolheu ao clicar no título, enquanto o painel estiver aberto (não fica salvo no navegador, como em Movimentações). Os filtros continuam salvos por pessoa, como antes.
+- A lógica de filtragem não mudou.
+
+#### Enquadramento em notebook 14"
+
+Larguras consideradas: janela de **1280 a 1536 px** (1366×768 a 100%; 1920×1080 a 125% = 1536 px; 1920×1080 ou 1920×1200 a 150% = 1280 px), com o menu lateral aberto (240 px) e a barra de rolagem do Windows (17 px). No celular as linhas continuam virando cartões.
+
+**O que vale em qualquer tela (inclusive maiores que 1536 px):** na página Caixas, a Situação em duas linhas, os pedaços do Resumo e do saldo pequeno e as Ações numa linha só (a partir de 1280 px); o sinal "−"/"+" grudado no valor nos números do Histórico de fechamentos; o "Limpar filtros" fora do "Mais filtros". **O resto vale só de 761 a 1536 px.**
+
+- **Todas as páginas (761 a 1536 px):** a margem da área principal mudou de 28 / 36 / 48 px (em cima / dos lados / embaixo) para 24 / 24 / 40 px (+24 px de largura para tabelas e filtros), o espaço entre os blocos de 24 para 20 px, e os números do topo (cartões de indicadores) ficaram com 16 px de margem interna.
+- **Caixas:**
+  - os botões de Ações ficam **sempre numa linha** (a partir de 1280 px); antes a coluna espremia os botões em duas ou três linhas;
+  - até 1536 px, "Editar" fica só com o lápis, num botão quadrado de 36 px (o nome aparece ao passar o mouse e para leitores de tela); até 1366 px, "Abrir caixa"/"Fechar caixa" ficam sem o ícone;
+  - **Situação:** a etiqueta "Aberto" e, embaixo, pequeno e inteiro, "desde 07:30" (ou "desde 04/12 às 22:10"), no mesmo estilo do tipo embaixo do nome. A etiqueta inteira "Aberto desde 04/12 às 22:10" ocupava cerca de 200 px; quem abriu continua aparecendo ao passar o mouse;
+  - **Resumo de hoje e saldo pequeno:** o rótulo nunca se separa do valor ("Entradas R$ 382,50 ·" | "Saídas R$ 120,00"; "Fechado hoje às 02:40"; "repasse de R$ 500,00"; "Cartão R$ 50,00 ·" | "Pix R$ 30,00"). Os nomes de pessoa e de caixa ("por Ana", "para Cofre central") quebram como texto normal: nome de caixa pode ter até 60 letras;
+  - colunas mais justas: 10 px de margem por célula, nome do caixa com no mínimo 160 px e cartão da tabela com 6 px de margem.
+- **Movimentações:** a busca começa com 200 px (era 220), para Período, Caixa, Tipo e Buscar caberem numa linha em 1280 px. A tabela (coluna Data com o dia em destaque) já cabia.
+- **Histórico de fechamentos:** as 8 colunas cabem sem rolar para o lado: 8 px de margem por célula, coluna Caixa com no mínimo 110 px, "contado de esperado" pode quebrar antes do "de", chips do Período e do Resultado um pouco mais estreitos e os valores dos números do topo em 22 px. O sinal do Resultado ("− R$ 15,00") vem com espaço inseparável, então não se separa do valor.
+- **Relatórios:** os cinco números lado a lado (quando há repasses) ficam com 21 px e com menos espaço entre eles. O valor ("R$ 1.234,56") já não quebra: o espaço depois do "R$" é inseparável.
+- **Configurações › Caixa e Frente de caixa:** conferidas nas contas abaixo; não precisaram de ajuste (grade de cartões de 270 e 280 px, que se reorganiza sozinha).
+
+**Contas da página Caixas (janela de 1280 px, a pior largura):** 1280 − 17 (barra de rolagem) − 240 (menu) = 1023 px de área principal.
+
+| | Antes | Depois |
+|---|---|---|
+| Margem da área principal | 2 × 36 = 72 | 2 × 24 = 48 |
+| Margem e borda do cartão da tabela | 2 × 10 + 2 = 22 | 2 × 6 + 2 = 14 |
+| **Largura da tabela** | **929 px** | **961 px** |
+| Caixa (mín. do nome + margens) | 190 + 24 = 214 | 160 + 20 = 180 |
+| Situação (etiqueta mais larga) | ~205 + 24 = ~229 | ~125 + 20 = ~145 |
+| Saldo (linha pequena sem quebra) | ~195 + 24 = ~219 | ~115 + 20 = ~135 (quebra entre as formas) |
+| Ações (3 botões numa linha) | 121 + 94 + 136 + 12 + 24 = 387 | 113 + 36 + 106 + 12 + 20 = 287 |
+| **Soma sem o Resumo** | **~1049 px (não cabia: os botões quebravam)** | **~747 px** |
+| Sobra para o Resumo de hoje | nenhuma | ~214 px (maior pedaço sem quebra: ~165 px, "Fechado em 04/12 às 18:30") |
+
+Em 1366 px (1366 × 768 a 100%) a tabela fica com 1047 px e sobram ~300 px para o Resumo; em 1536 px, 1217 px. Os números de largura de texto são estimativas (fonte Inter: ~7 px por letra em 13 px, ~6,3 px em 12 px); por isso a conferência no navegador abaixo é necessária.
+
+#### Por arquivo
+
+- `public/painel/fechamentos.js`: `filtrosFech` com "Mais filtros" (`details.fin-mais.fech-mais`) e "Limpar filtros" fora dele (`.fin-filtros__mais`); `FECH_MAIS`, `ligadoFech` e `filtrosMaisLigadosFech` (contagem, sem contar "Diferença a partir de" zerada); opção do caixa salvo que sumiu da lista; `fech.maisAberto` gravado só no clique do título; a contagem acompanha a digitação; sinal "−"/"+" com espaço inseparável (` `) no Resultado, na linha do mês e no "Já ajustado".
+- `public/painel/financeiro.js`: "Limpar todos os filtros" fora do "Mais filtros" (`filtrosMovLigados`); `fin.maisAberto` gravado só no clique do título (não reage ao "Mais filtros" do Histórico de fechamentos).
+- `public/painel/caixa.js`: Situação em etiqueta + "desde"; Resumo e saldo pequeno em pedaços de rótulo + valor que não quebram por dentro (nomes fora dos pedaços); "Editar" com o texto num `span` (escondido até 1536 px) e `title`.
+- `public/painel/painel.css`: bloco novo "Enquadramento em notebook 14"" no fim do arquivo (regras soltas que valem em qualquer tela, `@media (min-width: 1280px)`, `(min-width: 761px) and (max-width: 1536px)`, `(max-width: 1366px)` e ajustes do celular).
+
+#### Revisão independente
+
+| Achado | O que foi feito |
+|---|---|
+| Pedaços do Resumo com nome de pessoa ou de caixa ("por …", "para …") sem quebra: nome de até 60 letras faria a tabela rolar para o lado em 1280 px e vazar do cartão no celular | Os nomes saíram dos pedaços sem quebra; só "rótulo + valor" fica inteiro (Entradas, Saídas, Abertura, Falta/Sobra, repasse de R$, Fechado dd/mm) |
+| "Limpar filtros" escondido dentro do "Mais filtros" fechado quando só Resultado ou Buscar estavam ligados | O botão saiu do "Mais filtros" e fica na mesma linha, à direita, sempre visível com filtro ligado; igual em Movimentações |
+| Regra do lápis sem efeito (`.caixas-acoes .btn--sm` era mais forte) | `.caixas-acoes .caixas-acoes__editar { width: 36px; padding: 0; }` |
+| "desde 04/12 às 22:10" podia quebrar | `.caixas-situacao .caixas-nome__tipo { white-space: nowrap; }` |
+| O evento `toggle` disparado pelo próprio desenho (painel desenhado aberto) gravava "aberto" como se fosse escolha da pessoa e deixava o "Mais filtros" travado aberto | Nas duas telas, só o clique no título grava a escolha |
+| Caixa salvo no filtro que não existe mais ficava ligado sem aparecer na lista; "Diferença a partir de" com 0 ou 0,00 contava como filtro | A opção do caixa salvo entra na lista; 0 não conta (e já não filtrava) |
+| O sinal "−" dependia de `nowrap` no CSS | O sinal vem com espaço inseparável no JS; o `nowrap` saiu |
+| Relatório dizia que telas maiores que 1536 px ficavam como antes e não citava as margens de cima e de baixo | Corrigido acima |
+
+#### Testes
+
+- **Suíte completa: 191 de 191** (`node --env-file=.env --test --test-concurrency=1 test/*.test.js`). `node --check` sem erro em `caixa.js`, `fechamentos.js` e `financeiro.js`; chaves do `painel.css` conferidas. As larguras foram calculadas a partir do CSS, sem navegador: conferir no roteiro.
+
+#### Roteiro de conferência no navegador
+
+Atualize a página (F5). Para testar as larguras no computador: F12 › ícone de celular/tablet (Ctrl+Shift+M) › "Responsive" e digite a largura; ou deixe a janela do navegador nessas larguras.
+
+1. **Janela com ~1280 px**, menu aberto, **Caixas** com uma gaveta aberta, uma fechada, o cofre e uma maquininha: nenhuma barra de rolagem para o lado (nem na página nem na tabela); os botões Movimentações, lápis (quadrado) e Abrir/Fechar caixa numa linha só; a Situação mostra "Aberto" e "desde 07:30" embaixo; o resumo quebra só entre "Entradas …" e "Saídas …". Passe o mouse no lápis: aparece "Editar (nome do caixa)". Toque nele: abre o cadastro.
+2. **Caixa com nome longo:** em Configurações › Caixa, renomeie um caixa para um nome comprido (perto de 60 letras) e feche um caixa repassando para ele. Em ~1280 px, a página Caixas continua sem rolagem para o lado: o nome quebra em linhas no Resumo ("para …") e na coluna Caixa. Confira também no celular: o cartão não vaza. Depois volte o nome.
+3. **Mesma janela, ~1366 px:** tudo numa linha por coluna, com folga; o resumo da gaveta aberta em duas linhas.
+4. **Janela grande (1920 px a 100%):** "Editar" escrito e o ícone no Abrir/Fechar caixa; Situação em duas linhas ("Aberto" e "desde …").
+5. **Histórico de fechamentos:** à vista só Período, Buscar e Resultado, com "Mais filtros" fechado e sem "Limpar filtros". Escolha um Resultado ou digite na busca: aparece "Limpar filtros (1)" à direita do "Mais filtros", com ele fechado. Abra, escolha um caixa e marque "Com observação": o botão mostra "Mais filtros (2)". Feche o "Mais filtros": a contagem continua no botão. Vá para outra página e volte: os filtros continuam ligados e o "Mais filtros" como você deixou. "Limpar filtros" zera tudo (mantém o período). Digite um valor em "Diferença a partir de": a contagem muda na hora; com 0,00 não conta.
+6. **Histórico de fechamentos em ~1280 px:** as oito colunas cabem sem rolar para o lado; o Resultado negativo ("− R$ …") numa linha só.
+7. **Movimentações:** sem filtro mudado, não aparece "Limpar todos os filtros"; mude o período ou digite na busca: ele aparece à direita do "Mais filtros", com o "Mais filtros" fechado. Em ~1280 px, Período, Caixa, Tipo e Buscar na mesma linha. Abrir e fechar o "Mais filtros" daqui não abre nem fecha o do Histórico de fechamentos.
+8. **Relatórios em ~1280 px:** escolha só um caixa (aparece "Repasses"): os cinco números lado a lado, cada valor numa linha só.
+9. **Configurações › Caixa e Frente de caixa em ~1280 px:** sem rolagem para o lado.
+10. **Celular:** a página Caixas continua com os cartões, com "Editar" escrito; a Situação mostra "Aberto" e "desde 07:30" lado a lado; "Mais filtros" e "Limpar filtros" na mesma linha nas duas telas de filtros.
+
+#### Pontos para o dono decidir
+
+1. **"Editar" só com o lápis** em notebook (até 1536 px de largura). Se preferir sempre com o texto, a coluna Ações precisa de mais ~56 px e o Resumo de hoje fica mais estreito.
+2. **Situação em duas linhas** ("Aberto" e, embaixo, "desde 07:30"), em vez da etiqueta única "Aberto desde 07:30" decidida na Etapa 1. Vale em todas as telas.
+3. **Chips do Resultado em 1280 px:** os sete chips somam ~970 px e a área do filtro tem ~930 px; na janela de 1280 px o último chip ("Com sobra") desce para uma segunda linha, alinhado (em 1366 px cabem numa linha). Para caber sempre numa linha seria preciso encurtar o texto de um chip (ex.: "Sem diferença no fechamento") ou trocar os chips por uma lista de escolha. No "Período personalizado", a busca desce para a linha de baixo, inteira.
+4. **Tablet (761 a 1279 px):** fora do pedido. A tabela de Caixas pode rolar para o lado dentro do cartão entre ~760 e ~1000 px; os botões de Ações voltam a poder quebrar abaixo de 1280 px.
+
 ---
 
 ## Próximos lotes

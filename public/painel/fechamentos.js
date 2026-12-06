@@ -21,7 +21,8 @@
    ========================================================================== */
 
 /* lista = os fechamentos do período: UM POR CAIXA fechado (GET /financeiro/sessoes) */
-const fech = { lista: null, periodo: null, sessoes: null, travas: null, filtro: null, carregando: false, erro: "" };
+/* maisAberto: o "Mais filtros" aberto ou fechado pela pessoa (null: abre sozinho quando há um desses filtros ligado, como em Movimentações) */
+const fech = { lista: null, periodo: null, sessoes: null, travas: null, filtro: null, carregando: false, erro: "", maisAberto: null };
 
 let pedidoFech = 0;
 async function carregarFechamentos() {
@@ -259,6 +260,9 @@ document.addEventListener("click", (e) => {
    veio: resultado, onde conferiu, quem fechou, bolsa de quem, dia da semana,
    diferença a partir de, marcas (correção, revisão, observação...) e busca.
    O filtro fica lembrado por pessoa, no navegador (como em Movimentações).
+   À vista ficam o período, a busca e o resultado; o resto fica em "Mais
+   filtros" (recolhido, com a contagem dos ligados), no mesmo padrão de
+   Movimentações (pedido do dono, 05/12/2026).
    ========================================================================== */
 const FECH_PADRAO = { periodo: "30dias", de: "", ate: "", resultado: "", onde: "", caixa: "", quem: "", semana: "", minimo: "", busca: "", ordem: "recentes", marcas: [] };
 const FECH_PERIODOS = [["7dias", "7 dias"], ["30dias", "30 dias"], ["mes", "Mês atual"], ["mes_anterior", "Mês anterior"], ["personalizado", "Período personalizado"]];
@@ -297,7 +301,12 @@ function consultaFech() {
   return q.toString();
 }
 /* Quantos filtros (fora o período) estão ligados: aparece no "Limpar filtros" */
-const filtrosLigadosFech = () => { const f = filtroFech(); return ["resultado", "onde", "caixa", "quem", "semana", "minimo", "busca"].filter((k) => String(f[k] || "").trim()).length + f.marcas.length; };
+/* "Diferença a partir de" só conta com valor maior que zero ("0" e "0,00" não filtram nada) */
+const ligadoFech = (f, k) => (k === "minimo" ? lerCentavos(f.minimo) > 0 : !!String(f[k] || "").trim());
+const filtrosLigadosFech = () => { const f = filtroFech(); return ["resultado", "onde", "caixa", "quem", "semana", "minimo", "busca"].filter((k) => ligadoFech(f, k)).length + f.marcas.length; };
+/* Os que ficam em "Mais filtros" (recolhido): a contagem aparece no botão, para nenhum filtro ficar ligado sem a pessoa ver */
+const FECH_MAIS = ["onde", "caixa", "quem", "semana", "minimo"];
+const filtrosMaisLigadosFech = () => { const f = filtroFech(); return FECH_MAIS.filter((k) => ligadoFech(f, k)).length + f.marcas.length; };
 
 /* ---------- O que cada fechamento tem (um fechamento = um caixa fechado; tudo em centavos) ---------- */
 const centFech = (reais) => Math.round((Number(reais) || 0) * 100);
@@ -399,8 +408,12 @@ function filtrosFech(todos) {
   /* Os caixas: os que fecharam no período e os que existem agora */
   const caixas = new Map(todos.map((a) => [String(a.caixa), a.nome]));
   for (const k of novoCaixa().caixas) if (k.controlaSessao && !caixas.has(String(k.id))) caixas.set(String(k.id), k.nome);
+  /* Caixa salvo no filtro que não fechou no período nem existe mais: continua na lista, para o filtro ligado aparecer */
+  if (f.caixa && !caixas.has(String(f.caixa))) caixas.set(String(f.caixa), finConta(f.caixa)?.nome || "Caixa removido");
   const opcoesCaixa = [...caixas].sort((x, y) => x[1].localeCompare(y[1], "pt-BR"));
   const ligados = filtrosLigadosFech();
+  const mais = filtrosMaisLigadosFech();
+  const maisAberto = fech.maisAberto ?? mais > 0; // igual a Movimentações: com algum filtro escondido ligado, já abre
   return `
     <div class="card painel-card fin-filtros fech-filtros">
       <div class="fin-filtros__linha">
@@ -410,22 +423,29 @@ function filtrosFech(todos) {
         ${f.periodo === "personalizado" ? `
           <label class="fin-filtro fin-filtro--data"><span>De</span><input type="date" class="input" data-fech-data="de" value="${escFech(f.de)}" max="${diaHoje()}"></label>
           <label class="fin-filtro fin-filtro--data"><span>Até</span><input type="date" class="input" data-fech-data="ate" value="${escFech(f.ate)}" max="${diaHoje()}"></label>` : ""}
+        <label class="fin-filtro fech-filtro--busca"><span>Buscar</span><div class="fech-busca">${icone("busca", "ic--sm")}<input class="input" type="search" placeholder="Caixa, pessoa, dia ou observação" data-fech-texto="busca" value="${escFech(f.busca)}"></div></label>
+      </div>
+      <div class="fin-filtros__linha">
         <div class="fin-filtro"><span>Resultado</span>
           <div class="filtros-forma">${FECH_RESULTADOS.map(([id, nome]) => `<button class="chip-forma ${f.resultado === id ? "ativo" : ""}" data-fech-resultado="${id}">${id ? `<i class="fech-ponto fech-ponto--${id}"></i>` : ""}${nome}</button>`).join("")}</div>
         </div>
       </div>
-      <div class="fin-filtros__linha">
-        ${selectFech("caixa", "Caixa", f.caixa, opcoesCaixa, "Todos os caixas")}
-        ${selectFech("onde", "Conferência", f.onde, FECH_ONDE, "Dinheiro e cartão")}
-        ${selectFech("quem", "Responsável pelo fechamento", f.quem, pessoas.map((p) => [p, p]), "Todos")}
-        ${selectFech("semana", "Dia da semana", f.semana, FECH_SEMANA.map((d, i) => [i, d]), "Todos")}
-        <label class="fin-filtro fech-filtro--valor"><span>Diferença a partir de</span><div class="campo-moeda"><span>R$</span><input class="input" inputmode="decimal" placeholder="0,00" data-fech-texto="minimo" value="${escFech(f.minimo)}"></div></label>
-        ${selectFech("ordem", "Ordenar por", f.ordem, FECH_ORDENS)}
-        <label class="fin-filtro fech-filtro--busca"><span>Buscar</span><div class="fech-busca">${icone("busca", "ic--sm")}<input class="input" type="search" placeholder="Caixa, pessoa, dia ou observação" data-fech-texto="busca" value="${escFech(f.busca)}"></div></label>
-      </div>
-      <div class="fin-filtros__linha fin-filtros__checks">
-        ${FECH_MARCAS.map(([id, nome, dica]) => `<label class="check-linha" title="${escFech(dica)}"><input type="checkbox" data-fech-marca="${id}" ${f.marcas.includes(id) ? "checked" : ""}> ${nome}</label>`).join("")}
-        <button class="link pequeno" data-fech-limpar ${ligados ? "" : "hidden"}>Limpar filtros (${ligados})</button>
+      <div class="fin-filtros__mais">
+      <details class="fin-mais fech-mais" ${maisAberto ? "open" : ""}>
+        <summary class="link pequeno">Mais filtros<span data-fech-mais-qtd>${mais ? ` (${mais})` : ""}</span> ${icone("baixo", "ic--sm")}</summary>
+        <div class="fin-filtros__linha">
+          ${selectFech("caixa", "Caixa", f.caixa, opcoesCaixa, "Todos os caixas")}
+          ${selectFech("onde", "Conferência", f.onde, FECH_ONDE, "Dinheiro e cartão")}
+          ${selectFech("quem", "Responsável pelo fechamento", f.quem, pessoas.map((p) => [p, p]), "Todos")}
+          ${selectFech("semana", "Dia da semana", f.semana, FECH_SEMANA.map((d, i) => [i, d]), "Todos")}
+          <label class="fin-filtro fech-filtro--valor"><span>Diferença a partir de</span><div class="campo-moeda"><span>R$</span><input class="input" inputmode="decimal" placeholder="0,00" data-fech-texto="minimo" value="${escFech(f.minimo)}"></div></label>
+          ${selectFech("ordem", "Ordenar por", f.ordem, FECH_ORDENS)}
+        </div>
+        <div class="fin-filtros__linha fin-filtros__checks">
+          ${FECH_MARCAS.map(([id, nome, dica]) => `<label class="check-linha" title="${escFech(dica)}"><input type="checkbox" data-fech-marca="${id}" ${f.marcas.includes(id) ? "checked" : ""}> ${nome}</label>`).join("")}
+        </div>
+      </details>
+      <button class="link pequeno fin-filtros__limpar" data-fech-limpar ${ligados ? "" : "hidden"}>Limpar filtros (${ligados})</button>
       </div>
     </div>`;
 }
@@ -454,7 +474,7 @@ function kpisFech(lista) {
       <div class="card kpi"><span class="kpi__rotulo">Vendido nos caixas</span><span class="kpi__valor num">${moedaFech(vendido)}</span><span class="pequeno fraco">${n ? `média de ${moedaFech(Math.round(vendido / n))} por fechamento` : "nenhum caixa"}</span></div>
       <button class="card kpi rel-kpi--saida fech-kpi ${f.resultado === "faltou" ? "fech-kpi--ativo" : ""}" data-fech-resultado="${f.resultado === "faltou" ? "" : "faltou"}" title="Ver somente fechamentos com falta"><span class="kpi__rotulo">Faltas ${icone("seta", "ic--sm")}</span><span class="kpi__valor num">${moedaFech(faltas)}</span><span class="pequeno fraco">${qtdFaltou ? `em ${vezes(qtdFaltou)}` : "nenhuma falta"}${ajEntrada ? ` · ${moedaFech(ajEntrada)} ajustado` : ""}</span></button>
       <button class="card kpi rel-kpi--entrada fech-kpi ${f.resultado === "sobrou" ? "fech-kpi--ativo" : ""}" data-fech-resultado="${f.resultado === "sobrou" ? "" : "sobrou"}" title="Ver somente fechamentos com sobra"><span class="kpi__rotulo">Sobras ${icone("seta", "ic--sm")}</span><span class="kpi__valor num">${moedaFech(sobras)}</span><span class="pequeno fraco">${qtdSobrou ? `em ${vezes(qtdSobrou)}` : "nenhuma sobra"}${ajSaida ? ` · ${moedaFech(ajSaida)} ajustado` : ""}</span></button>
-      <div class="card kpi rel-kpi--total"><span class="kpi__rotulo">Resultado</span><span class="kpi__valor num ${resultado < 0 ? "valor-saida" : ""}">${resultado < 0 ? "− " : resultado > 0 ? "+ " : ""}${moedaFech(Math.abs(resultado))}</span><span class="pequeno fraco">${ajEntrada || ajSaida ? `com os ajustes · sem ajustes: ${semAjustes < 0 ? "− " : semAjustes > 0 ? "+ " : ""}${moedaFech(Math.abs(semAjustes))}` : "sobras − faltas"}</span></div>
+      <div class="card kpi rel-kpi--total"><span class="kpi__rotulo">Resultado</span><span class="kpi__valor num ${resultado < 0 ? "valor-saida" : ""}">${resultado < 0 ? "−\u00A0" : resultado > 0 ? "+\u00A0" : ""}${moedaFech(Math.abs(resultado))}</span><span class="pequeno fraco">${ajEntrada || ajSaida ? `com os ajustes · sem ajustes: ${semAjustes < 0 ? "−\u00A0" : semAjustes > 0 ? "+\u00A0" : ""}${moedaFech(Math.abs(semAjustes))}` : "sobras − faltas"}</span></div>
     </div>`;
 }
 
@@ -514,7 +534,7 @@ function linhaMesFech(mes, itens) {
   const temAjuste = itens.some((a) => confsFech(a, onde).some((c) => c.aj));
   return `<tr class="fech-mes-linha"><td colspan="8">
     <span class="forte">${FECH_MESES[Number(m) - 1].replace(/^./, (l) => l.toUpperCase())} de ${ano}</span>
-    <span class="fraco"> · ${itens.length} ${itens.length === 1 ? "fechamento" : "fechamentos"} · vendido ${moedaFech(vendido)}${faltas ? ` · <span class="valor-saida">falta de ${moedaFech(faltas)}</span>` : ""}${sobras ? ` · <span class="valor-entrada">sobra de ${moedaFech(sobras)}</span>` : ""}${temAjuste ? ` · ajustes ${ajustes < 0 ? "− " : "+ "}${moedaFech(Math.abs(ajustes))} · ${emAberto ? `<span class="${emAberto < 0 ? "valor-saida" : "valor-entrada"}">em aberto ${moedaFech(Math.abs(emAberto))}</span>` : `<b class="valor-entrada">mês sem diferença</b>`}` : ""}</span>
+    <span class="fraco"> · ${itens.length} ${itens.length === 1 ? "fechamento" : "fechamentos"} · vendido ${moedaFech(vendido)}${faltas ? ` · <span class="valor-saida">falta de ${moedaFech(faltas)}</span>` : ""}${sobras ? ` · <span class="valor-entrada">sobra de ${moedaFech(sobras)}</span>` : ""}${temAjuste ? ` · ajustes ${ajustes < 0 ? "−\u00A0" : "+\u00A0"}${moedaFech(Math.abs(ajustes))} · ${emAberto ? `<span class="${emAberto < 0 ? "valor-saida" : "valor-entrada"}">em aberto ${moedaFech(Math.abs(emAberto))}</span>` : `<b class="valor-entrada">mês sem diferença</b>`}` : ""}</span>
   </td></tr>`;
 }
 
@@ -643,10 +663,20 @@ document.addEventListener("input", (e) => {
   const campo = e.target.closest("[data-fech-texto]");
   if (!campo) return;
   mudarFiltroFech({ [campo.dataset.fechTexto]: campo.value }, { tudo: false });
-  /* O "Limpar filtros" aparece ou some conforme o que foi digitado */
+  /* O "Limpar filtros" e a contagem do "Mais filtros" acompanham o que foi digitado */
   const limpar = $("[data-fech-limpar]", $(".fech-filtros"));
   const ligados = filtrosLigadosFech();
   if (limpar) { limpar.hidden = !ligados; limpar.textContent = `Limpar filtros (${ligados})`; }
+  const qtdMais = $("[data-fech-mais-qtd]", $(".fech-filtros"));
+  const mais = filtrosMaisLigadosFech();
+  if (qtdMais) qtdMais.textContent = mais ? ` (${mais})` : "";
+});
+
+/* Lembra se a pessoa abriu ou fechou o "Mais filtros" (enquanto o painel estiver aberto, como em Movimentações).
+   Só o clique no título conta: o evento "toggle" também dispara quando a tela é desenhada já aberta */
+document.addEventListener("click", (e) => {
+  const titulo = e.target.closest?.(".fech-mais > summary");
+  if (titulo) fech.maisAberto = !titulo.parentElement.open;
 });
 
 /* Fechou um caixa enquanto a página estava aberta: busca a lista de novo (sem redesenhar a cada 3 s, o que tiraria o foco dos filtros) */
@@ -735,7 +765,7 @@ async function janelaAjusteFech(id) {
       ${linha("Contado", `<b class="num">${moedaFech(s.contado)}</b>`)}
       ${linha("No fechamento", tagDifFech(s.diferenca))}
       ${s.motivo ? linha("Motivo no fechamento", `“${escFech(s.motivo)}”`) : ""}
-      ${s.ajustado ? linha("Já ajustado", `<b class="num">${s.ajustado > 0 ? "+ " : "− "}${moedaFech(Math.abs(s.ajustado))}</b>`) : ""}
+      ${s.ajustado ? linha("Já ajustado", `<b class="num">${s.ajustado > 0 ? "+\u00A0" : "−\u00A0"}${moedaFech(Math.abs(s.ajustado))}</b>`) : ""}
       ${linha("Situação atual", tagDifFech(s.diferenca, s.ajustado))}
     </div>
     ${form}
