@@ -4993,3 +4993,137 @@ A revisão aprovou a regra do fechamento e as permissões e apontou problemas de
 7. O `require` do `convenio-fechamento` foi para o topo de `src/servicos.js`. No guia, "passe o mouse" deu lugar à explicação de cada filtro, que vale também no tablet.
 
 Roteiro para o dono (além do anterior): em **Relatórios**, conferir que as nove abas aparecem numa linha; em **Clientes**, no celular, conferir que o nome aparece mesmo com as etiquetas Convênio e do segmento.
+
+## Respostas do dono (07/12)
+
+Branch local `respostas`, criada da `qualidade` em `4b8e0cd`. Decisões da seção 25 do `PLANO-CAIXA-E-CONFIGURACOES.md` (itens 1, 3, 4, 7, 10, 11, 12 e 13 do `PENDENCIAS-DO-DONO.md`). O cadastro de cliente e o roteiro do caixa zerado ficaram de fora (outra branch).
+
+### 1 · Tirar item já servido da conta da mesa
+
+- **Servidor:** `tirarItemComanda` (`src/servicos.js`) recebe quem tira. Item de rodada **servida** pede "Cancelar pedidos e mesas"; sem ela, 403 com "Este item já foi servido. Para tirá-lo da conta, é preciso a permissão "Cancelar pedidos e mesas".". Item ainda não servido continua só com Comandas. O administrador pode tudo.
+- A guarda da rota não mudou (`pode tela.comandas`): a conferência do item servido fica no serviço, porque depende da rodada. O mapa de rotas continua igual.
+- **Tela:** no app do garçom (também dentro do painel, em Comandas e na Frente de caixa), a lixeira do item servido só aparece para quem tem a permissão (`podeTirarDa`, `public/garcom/garcom.js`).
+
+### 2 · Correção de pagamento com desconto maior do administrador
+
+- **Regra (decisão do dono, confirmada na revisão):** o limite de quem corrige vale sobre o **valor já autorizado**, não sobre o pedido inteiro.
+  - Desconto máximo = desconto autorizado + limite % × (valor do pedido − desconto autorizado). O mínimo a cobrar é o valor autorizado menos o limite % dele.
+  - Exemplo: pedido de R$ 100 com 30% do administrador, pago R$ 70. O Gerente (10%) corrige até **R$ 63**. Com 50% do administrador (R$ 50), até **R$ 45**.
+  - Sem desconto autorizado, a regra é a de antes: o limite sobre o pedido inteiro (R$ 100 → até R$ 90).
+  - Acréscimo do administrador não abre espaço para desconto: o limite vale sobre o pedido.
+- **Como o sistema sabe o que foi autorizado:**
+  - o desconto dado por quem não tem teto ganha a marca `semTeto` (no "Pagamento" do pedido e no "outro valor" da Frente, da mesa e da entrega);
+  - a correção de valor guarda a venda logo depois dela (`venda: { base, soma }`) e, se foi feita por quem não tem teto, também `semTeto`;
+  - vale o **último** ato de quem não tem teto (`descontoAutorizado`, `src/servicos.js`). Se o administrador desfaz o desconto (corrige para o valor cheio), o autorizado volta a zero.
+- **Furos fechados nas revisões anteriores continuam fechados:**
+  - correção de quem tem teto não muda o autorizado: correções seguidas não somam (cada uma conta sobre o autorizado, não sobre a anterior);
+  - desconto dado por quem tem teto não abre espaço;
+  - venda sem as marcas (de antes desta versão) segue a regra de antes.
+- **Mensagem** (só quando há desconto autorizado): "O desconto passa do seu limite de 10% sobre o valor já autorizado (R$ 70,00): o mínimo a cobrar neste pedido é R$ 63,00. Chame quem tem permissão.". Sem desconto autorizado, a mensagem é a de antes.
+
+### 3 · Edição de pedido com desconto em R$
+
+- **Regra final:** o limite é sempre o de **quem edita** (`tetoDaEdicao`, `src/servicos.js`). O teto guardado no desconto continua gravado, mas não vale na edição.
+  - administrador: sem limite, edita livre;
+  - quem tem "Dar desconto ou acréscimo": o limite dele (um perfil antigo sem limite edita livre);
+  - quem **não** tem a permissão de desconto (ex.: o Atendente padrão e o perfil Caixa): limite 0. Ele não pode fazer o desconto crescer em %.
+- A edição só é recusada quando o desconto **cresce em %** (o pedido diminui, e o mesmo valor em R$ pesa mais) **e**, depois de editar, passa desse limite. Acrescentar item (o % cai) ou editar sem mudar o total é sempre permitido. Reduzir o pedido e passar do limite é recusado, mesmo que o % de antes já estivesse acima dele.
+- Mensagens:
+  - com limite: "Remova ou altere o desconto antes de editar o pedido: ele passaria do limite de 10%.";
+  - sem a permissão de desconto: "Remova ou altere o desconto antes de editar o pedido: com o pedido menor, ele passaria a pesar mais, e seu acesso não permite dar desconto.".
+- O desconto em % acompanha o total, como antes. O desconto continua sem poder ficar maior que o novo total.
+- `editarPedido` e `tirarItemComanda` passaram a recusar (403) quando não recebem quem faz. As duas rotas passam a pessoa.
+
+### 4 · Perfil com desconto e limite em branco
+
+- **Servidor:** com "Dar desconto ou acréscimo", o limite é obrigatório, de 0 a 100 (`lerTetoDoPerfil`, `src/permissoes.js`). Em branco ou fora disso: 400 com "Informe o limite de desconto do perfil, de 0% a 100%. Para não limitar, informe 100%.".
+- 0% passa a valer no perfil (a pessoa só dá acréscimo).
+- Os perfis já gravados sem número ficam como estão: nada é reescrito. Só ao salvar esse perfil de novo o número é pedido.
+- **Tela:** saiu "Em branco: sem limite em %."; entrou "Obrigatório, de 0% a 100%. Para não limitar o desconto, informe 100%. O acréscimo vai até R$ 200,00.". A tela confere antes de enviar.
+- **Limite só da pessoa (Equipe › Pessoas › Ajustes só desta pessoa):**
+  - aceita de 0% a 100% (antes, só acima de 0);
+  - ao **Liberar** "Dar desconto ou acréscimo" para uma pessoa cujo perfil não dá desconto, o limite dela passa a ser obrigatório. Em branco, o servidor responde 400 com "Informe o limite de desconto só desta pessoa, de 0% a 100%: o perfil dela não dá desconto. Para não limitar, informe 100%.", e a tela avisa antes de enviar;
+  - no perfil que já dá desconto, em branco continua valendo o limite do perfil.
+
+### 5 · Repasse com motivo opcional
+
+- **Tela:** o Motivo do repasse virou "(opcional)". Sem motivo nem observação, o servidor descreve o repasse como "Origem → Destino".
+- **Servidor:** nunca exigiu o motivo do repasse (a obrigação era só da tela). Entrada e saída continuam com a categoria; o comprovante continua valendo para todos.
+
+### 6 · Movimentações lembra o caixa escolhido
+
+- O filtro de caixa fica lembrado neste computador, como o período, o tipo e a busca. Antes, ao entrar pelo menu, ele voltava a "Todos os caixas".
+- O caixa lembrado que não existe mais, ou que a pessoa não vê, sai do filtro (sem nenhum, volta a "Todos os caixas").
+- A marca `fin.atalho`, que só servia para zerar o filtro, saiu.
+
+### 7 · Correção de valor no relatório de descontos
+
+- Uma conta só para o servidor e a tela: `correcoesDeValor` (`public/compartilhado/js/contas-caixa.js`).
+  - Uma linha por venda (mesa ou pedido), somando as correções de valor de todas as partes.
+  - Não entram: a redivisão da mesa (só reparte; a soma não muda), a troca só de forma ou de caixa, o pagamento desfeito ou estornado e a venda rápida.
+  - A mesma correção regravada numa versão seguinte (serviço da conta refeito, lote 10c) conta uma vez.
+- **O que a correção soma nos totais** (revisão R1): a venda é comparada com o valor dela.
+  - A correção para cima abate primeiro o desconto daquela venda; só o que passar do valor da venda vira acréscimo.
+  - Do mesmo jeito, a correção para baixo abate primeiro o acréscimo.
+  - Exemplo: 50% do administrador (pago R$ 50), corrigido para R$ 100 e depois para R$ 90. Ficam R$ 10 de desconto e R$ 0 de acréscimo.
+- **Relatórios › Descontos** (`src/caixa/relatorios.js`):
+  - a linha da correção tem a etiqueta "Correção de pagamento" e mostra o valor do pedido (coluna "Pedido"), o pago antes, o cobrado agora e a diferença que a correção fez;
+  - os totais e as quantidades são contados por venda: cada venda conta uma vez em "Descontos concedidos" ou em "Acréscimos cobrados" (revisão R2);
+  - a linha entra quando a parte com a última correção está ativa num dos caixas e no período escolhidos.
+- **Exportação (CSV e PDF):** "Valor do pedido" é o valor da venda, e o motivo da linha começa com "Correção de pagamento (pago antes R$ …):".
+- **Página de um dia (Histórico):**
+  - o bloco **Descontos e acréscimos** mostra as mesmas linhas ("Pedido R$ … · pago R$ … · corrigido para R$ …") e soma pelo mesmo critério;
+  - o "já com R$ … de desconto" do card Total de vendas usa a mesma conta do bloco (revisão R3). Nessa página, os números são calculados na hora, a partir dos lançamentos do dia, também nos dias já fechados. Por isso, nenhum texto precisou mudar.
+  - Na página Caixas, a linha "Vendas do dia" continua com o desconto do resumo do dia (sem as correções): ela não tem o bloco ao lado para divergir.
+- **Nada conta em dobro:** o desconto dado na venda continua na linha dele (o `ajuste` do lançamento), e a correção entra só com o que ela muda.
+
+### 8 · Histórico de fechamentos: chips do Resultado numa linha
+
+- Textos: "Sem diferença no fechamento" → **"Sem diferença ao fechar"** e "Conferido com ajuste" → **"Com ajuste"**. Na tabela, a etiqueta continua "Conferido com ajuste".
+- No notebook (761 a 1536 px), o chip tem 8 px de cada lado (eram 10 px) e não quebra o texto.
+- Nenhum chip foi escondido. Estimativa: cerca de 850 px dos 931 px livres a 1280 px.
+
+### Correções da revisão independente (07/12)
+
+A revisão deu "não pronto". O que mudou:
+- **A1 e A3:** na edição de pedido, o limite passou a ser sempre o de quem edita. Quem não dá desconto tem limite 0. Antes, o Atendente padrão e o perfil Caixa editavam sem limite, e o teto guardado no desconto valia no lugar do de quem edita.
+- **A2:** a correção de pagamento passou a valer sobre o valor já autorizado (R$ 70 → até R$ 63). A primeira versão somava o limite ao desconto (R$ 50 → até R$ 40).
+- **P1 e P2:** o limite só da pessoa passou a ser obrigatório quando só ela tem desconto e a aceitar 0%.
+- **Guardas:** editar pedido e tirar item recusam sem saber quem faz.
+- **R1, R2 e R3:** no relatório e na página do dia, a correção para cima abate primeiro o desconto da venda; os totais contam cada venda uma vez; a linha mostra o valor do pedido; e o card do dia bate com o bloco.
+
+### Testes
+
+- **Novos:**
+  - `test/respostas-dono-0712-descontos.test.js`: itens 1 a 4 e as correções A1, A2, A3, P1, P2 e das guardas, no servidor e nas telas. Inclui os cenários da revisão: E1 a E3 e C1, C2 e C5 a C7;
+  - `test/respostas-dono-0712-caixa.test.js`: itens 5 a 8, com a conta `correcoesDeValor`, o relatório (inclusive o C1 da revisão), os totais por venda, a exportação, o card do dia, o repasse e as telas.
+- **Alterados:**
+  - `test/permissoes-lote4.test.js`: teto 0 passa a valer no perfil; em branco e −1 recusam; a mensagem do limite fora de 0 a 100;
+  - `test/telas-permissoes.test.js`: a lixeira do item servido;
+  - `test/etapa5-publicacao-neutra.test.js`: as marcas novas (`semTeto` e `venda`) ficam fora da comparação com a referência. Os lançamentos e os totais continuam iguais. A referência não foi gravada de novo;
+  - `test/editar-pedido.test.js`, `test/etapa5-entrega.test.js`, `test/juncao-turno-antigo.test.js` e `test/permissoes-lote6b.test.js`: passam quem edita o pedido.
+- **Suíte:** 747 testes, todos passando (eram 729 na `4b8e0cd`; 18 novos nos dois arquivos).
+
+### Roteiro curto para o dono conferir no navegador
+
+1. **Tirar item servido:** num perfil com Comandas e sem "Cancelar pedidos e mesas", abra uma mesa com um item servido e outro ainda na cozinha. A lixeira aparece só no da cozinha. Com o administrador, aparece nos dois.
+2. **Correção com desconto do administrador:**
+   - como administrador, registre o pagamento de um pedido de R$ 100 cobrando R$ 70;
+   - entre como Gerente (10%) e, em Movimentações, corrija o pagamento para R$ 63: passa;
+   - tente R$ 62,99: aparece "o mínimo a cobrar neste pedido é R$ 63,00".
+3. **Editar pedido:**
+   - como administrador, dê R$ 30 de desconto num pedido novo de R$ 100;
+   - como Atendente (sem desconto) ou como Gerente, tire itens do pedido: aparece "Remova ou altere o desconto…";
+   - acrescente um item: a edição passa;
+   - como administrador, tirar itens passa.
+4. **Perfil e pessoa:**
+   - em Equipe › Perfis › Novo perfil, marque "Dar desconto ou acréscimo" e deixe o limite em branco. Ao salvar, aparece a mensagem pedindo o número. Com 100, salva;
+   - numa pessoa do perfil Atendente, em "Ajustes só desta pessoa", libere "Dar desconto ou acréscimo" e deixe o limite em branco. Ao salvar, aparece a mensagem pedindo o limite dela.
+5. **Repasse:** em Nova movimentação › Repasse, registre sem motivo. Na lista, aparece "Origem → Destino".
+6. **Movimentações:** escolha um caixa no filtro, vá para outra página e volte pelo menu: o caixa continua escolhido.
+7. **Relatório de descontos:**
+   - depois do passo 2, abra Relatórios › Descontos;
+   - aparecem a linha do desconto de R$ 30 e a da correção, com "Correção de pagamento", "Pedido R$ 100,00" e "pago antes R$ 70,00";
+   - o total de descontos é R$ 37,00, e a venda conta uma vez;
+   - exporte em CSV e confira o motivo.
+8. **Histórico de fechamentos:** num notebook de 1280 px (ou com a janela nessa largura), os sete chips de Resultado ficam numa linha só.

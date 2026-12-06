@@ -138,7 +138,7 @@ Menu › **Pedidos**. O quadro tem 5 colunas:
 9. Finalize:
    - **Lançar pedido**: o cliente paga na entrega ou na retirada.
    - **Já foi pago**: o cliente já pagou (ex.: Pix por telefone). Abre a janela de pagamento: escolha a forma, o caixa em que entrou e, no dinheiro, o valor recebido. Toque em **Lançar pedido pago**. O cupom sai com "JA PAGO - NAO COBRAR" e o motoboy vê "Não cobrar".
-   - Se o envio ficar sem resposta, a janela não fecha enquanto o envio está no ar ("Aguarde: o pagamento ainda está sendo enviado."). Toque de novo quando a rede voltar: se o pedido já tinha entrado, aparece "Já estava registrado (#N às HH:MM; pagamento registrado no caixa …). Confira antes de lançar de novo." e nada entra em dobro. Atenção: trocar o caixa ou o valor recebido antes de tocar de novo **não** muda o pedido já registrado; ele volta como estava. Para corrigir, use **Corrigir pagamento** em Movimentações **(pode mudar: decisão do dono pendente)**.
+   - Se o envio ficar sem resposta, a janela não fecha enquanto o envio está no ar ("Aguarde: o pagamento ainda está sendo enviado."). Toque de novo quando a rede voltar: se o pedido já tinha entrado, aparece "Já estava registrado (#N às HH:MM; pagamento registrado no caixa …). Confira antes de lançar de novo." e nada entra em dobro. Atenção: trocar o caixa ou o valor recebido antes de tocar de novo **não** muda o pedido já registrado; ele volta como estava. Para corrigir, use **Corrigir pagamento** em Movimentações (o dono decidiu manter assim em 07/12).
 10. O pedido aparece em **Novos**.
 
 **Taxa de entrega mudou com a janela aberta:** o total muda e aparece, em vermelho, "A taxa de entrega mudou de R$ X para R$ Y. Confira o total." Avise o cliente. Se o pedido for enviado com a taxa velha, aparece **Taxa de entrega atualizada**, com o total novo: confirme de novo. No "Já foi pago", a janela de pagamento abre outra vez com o valor atualizado.
@@ -248,8 +248,8 @@ Cancelar pedidos e mesas é da permissão "Cancelar pedidos e mesas"; desfazer a
 
 #### Mesa
 Na comanda (Comandas › toque na mesa):
-- **Tirar da conta** (ícone de lixeira no item): escolha a quantidade e o motivo. Basta ter a tela Comandas, mesmo com o item já servido **(pode mudar: decisão do dono pendente)**.
-- **Cancelar este pedido** (uma rodada) ou **Cancelar a comanda (aberta por engano)**: pedem "Cancelar pedidos e mesas". Sem ela, o sistema recusa.
+- **Tirar da conta** (ícone de lixeira no item): escolha a quantidade e o motivo. Item que ainda não foi servido: basta a tela Comandas. Item **já servido**: pede também "Cancelar pedidos e mesas"; sem ela, a lixeira não aparece nesse item.
+- **Cancelar este pedido** (uma rodada) ou **Cancelar a comanda (aberta por engano)**: pedem "Cancelar pedidos e mesas". Sem ela, os botões não aparecem.
 O garçom não tira itens: ele pede para você.
 
 ### 2.7 Nova movimentação (entrada, saída e repasse)
@@ -268,20 +268,22 @@ Para dinheiro que entra ou sai fora das vendas: compra de gás, pagamento de ent
 4. **Repasse** (passar dinheiro de um caixa para outro):
    1. **De** e **Para**. A lista mostra quanto cada caixa tem em dinheiro.
    2. **Valor**.
-   3. **Motivo**, obrigatório. Toque numa sugestão: Troco, Envio ao cofre, Depósito no banco, Acerto da bolsa.
-   4. Toque em **Registrar repasse**. As duas pontas são registradas sozinhas.
+   3. **Motivo** (opcional). Toque numa sugestão: Troco, Envio ao cofre, Depósito no banco, Acerto da bolsa. Sem motivo, o repasse fica descrito como "Origem → Destino".
+   4. Comprovante: o caixa de onde o dinheiro sai pode exigir a foto do comprovante.
+   5. Toque em **Registrar repasse**. As duas pontas são registradas sozinhas.
 
-Fica registrado quem fez, quando e o motivo. Você repassa só dinheiro e só entre os caixas liberados para você.
+Fica registrado quem fez, quando e o motivo (no repasse, quando informado). Você repassa só dinheiro e só entre os caixas liberados para você.
 
 ### 2.8 Conferir as movimentações
 Menu › **Movimentações**.
 - Período: Hoje, Ontem, Este mês ou Período.
-- Filtros: Caixa, Tipo (inclusive "Corrigidos", "Com ajuste de valor" e "Taxa da maquininha"), Forma (as formas cadastradas, também as desligadas), Buscar e **Mais filtros**.
+- Filtros: Caixa, Tipo (inclusive "Corrigidos", "Com ajuste de valor" e "Taxa da maquininha"), Forma (as formas cadastradas, também as desligadas), Buscar e **Mais filtros**. O caixa escolhido fica lembrado neste computador, como o período, o tipo e a busca; se ele deixar de existir ou de estar liberado para você, a página volta a "Todos os caixas".
 - Rodapé: Entradas − Saídas = Consolidado.
 - **Exportar**: Planilha CSV ou PDF (só com a permissão "Exportar").
 - Toque num lançamento de venda de hoje para **Corrigir pagamento**, **Refazer a divisão** (mesa), **Ver a comanda** ou **Desfazer venda**.
 - **Refazer a divisão** de uma mesa com parte no convênio: a parte do convênio fica como está e só o resto é dividido ("A parte do convênio fica como está: o resto é dividido entre as outras pessoas."). Conta paga só no convênio não se redivide.
-- **Corrigir pagamento** com valor menor é desconto: só com a permissão de desconto e até o seu limite, contado sobre o pedido ou a conta inteira (somando as correções anteriores).
+- **Corrigir pagamento** com valor menor é desconto: só com a permissão de desconto e até o seu limite, contado sobre o pedido ou a conta inteira (somando as correções anteriores). Se o administrador já deu um desconto, o seu limite vale sobre o valor que ele autorizou (ex.: pedido de R$ 100 com 30% do administrador, pago R$ 70, e limite de 10%: até R$ 63).
+- A diferença de uma correção de valor entra em **Descontos e acréscimos**, com a etiqueta "Correção de pagamento". A correção para cima abate primeiro o desconto da venda; só o que passar do valor do pedido vira acréscimo.
 - **Taxa da maquininha:** quando a loja lança a taxa a cada venda, cada venda no cartão (ou no Pix, se tiver taxa) tem uma saída "Taxa da maquininha · …" logo depois. Ela acompanha a venda: "Acompanha a venda: corrija ou desfaça o pagamento." Não dá para cancelar só a taxa.
 
 **Sem "Ver saldos dos caixas"** (como o perfil Caixa): no lugar do período aparece "Lançamentos de hoje". Você vê só os lançamentos do dia, sem o rodapé de totais.
@@ -337,7 +339,7 @@ Todas as contagens (valor, horário e quem contou) ficam registradas. Vale o úl
 | **Cobrei errado (forma ou caixa)** | Movimentações › toque no lançamento de hoje › **Corrigir pagamento**. Troque a forma ou o caixa e escreva o motivo. O valor original não é apagado. |
 | **Cobrei o valor errado** | Mudar o valor de um pedido ou mesa é desconto: só quem tem a permissão de desconto, até o limite dele, contado sobre a venda inteira. Para mais, vai até R$ 200,00 acima da venda. Chame o administrador ou o gerente. |
 | **"Esta venda é antiga demais para corrigir o valor; peça ao administrador."** | O pagamento é antigo demais para o sistema achar a venda. Só o administrador diminui o valor. |
-| **"Remova ou altere o desconto antes de editar o pedido…"** | O pedido tem um desconto em R$ que passaria do limite de quem deu, com o pedido menor. Peça a quem tem permissão para tirar ou mudar o desconto e edite de novo. |
+| **"Remova ou altere o desconto antes de editar o pedido…"** | O pedido tem um desconto em R$ que, com o pedido menor, passaria do seu limite (sem a permissão de desconto, o limite é 0). Acrescentar item sempre pode. Para diminuir o pedido, peça a quem tem permissão para tirar ou mudar o desconto, ou para editar. |
 | **"Seu acesso não permite dar desconto ou cobrar outro valor…"** | O seu perfil não dá desconto. Cobre o valor do pedido ou chame quem tem permissão. |
 | **"O desconto passa do seu limite de 10%…"** | O desconto passou do seu limite. Diminua o desconto ou chame quem tem permissão. |
 | **"Seu acesso foi alterado pelo administrador."** | O administrador mudou o que você pode ver e fazer. O menu já mudou. Se faltar algo que você usa, fale com ele. |

@@ -108,17 +108,18 @@ No topo do painel há o interruptor **Recebendo pedidos**.
   - Sem a permissão, aparece "Seu acesso não permite dar desconto ou cobrar outro valor. Cobre o valor do pedido ou chame quem tem permissão."
   - Garçom e motoboy nunca dão desconto. O administrador não tem limite em %.
 - **Desconto em R$ e editar o pedido:**
-  - o desconto em R$ dado por quem tem limite fica preso a esse limite. Se a edição diminuir o pedido e o desconto passar do limite, aparece "Remova ou altere o desconto antes de editar o pedido: ele passaria do limite de 10%.". Aumentar o pedido continua livre;
-  - o desconto em % acompanha o novo total;
-  - o desconto em R$ dado por você não tem limite em %: se o pedido diminuir, ele passa a pesar mais em %. Só trava se ficar maior que o novo total **(pode mudar: decisão do dono pendente)**.
+  - o limite é sempre o de **quem edita** (decisão do dono de 07/12), seja quem for que deu o desconto. Você edita livre; quem tem "Dar desconto ou acréscimo" usa o limite dele; quem não dá desconto (ex.: Atendente e Caixa) tem limite 0;
+  - a edição só para quando diminui o pedido (o desconto cresce em %) e o desconto passa desse limite: "Remova ou altere o desconto antes de editar o pedido: ele passaria do limite de 10%.". Para quem não dá desconto, a mensagem é "…com o pedido menor, ele passaria a pesar mais, e seu acesso não permite dar desconto.";
+  - acrescentar item ou editar sem mudar o total é sempre permitido, mesmo que o desconto já passe do limite de quem edita;
+  - o desconto em % acompanha o novo total. Em qualquer caso, o desconto não pode ficar maior que o novo total.
 - **Conta da mesa com serviço:** o desconto é sobre o total com serviço e reduz o serviço na mesma proporção. O acréscimo é da loja: o serviço fica no valor cheio.
 - **Assumir uma conta**: na Frente de caixa, se outra pessoa estiver recebendo a conta ("Em recebimento no caixa por Ana"), aparece **Assumir**. Use só quando a pessoa saiu e deixou a conta presa. No perfil, é da permissão "Revisar fechamento, travar mês, alterar dias anteriores, remover comprovante".
 - **Desfazer venda da Frente de caixa de outro caixa:** quando a venda é de um dia já fechado e a forma está num caixa que o atendente não usa, ele vê "Peça ao administrador para desfazer a venda". Você desfaz pela Movimentações ou pelo detalhe do pedido, escolhendo o **Devolver de** de cada forma. No perfil, quem tem "Usar todos os caixas" também escolhe qualquer caixa.
 - **Corrigir o valor** de um pagamento de pedido ou mesa (Movimentações › lançamento › Corrigir pagamento): o administrador, ou quem tem "Corrigir ou estornar pagamento" e "Dar desconto ou acréscimo" (até o limite dela).
   - O limite vale sobre a venda inteira (o pedido, ou a conta da mesa com o serviço), somando as correções anteriores. Correções seguidas não passam do limite.
+  - Desconto dado por você (ou por um perfil sem limite) é **desconto já autorizado** (decisão do dono de 07/12): o limite de quem corrige vale sobre o **valor já autorizado**. Exemplo: você deu 30% num pedido de R$ 100 (pago R$ 70) e a pessoa tem 10%: ela corrige até R$ 63 (10% de R$ 70 a menos). Com 50% seu (R$ 50), até R$ 45. Abaixo disso, aparece "O desconto passa do seu limite de 10% sobre o valor já autorizado (R$ 70,00): o mínimo a cobrar neste pedido é R$ 63,00. Chame quem tem permissão.". As correções dela não mudam o autorizado: só uma correção sua muda esse valor.
   - Para cima: até R$ 200,00 acima do valor da venda, para todos, inclusive você ("O valor a mais passa de R$ 200,00…").
   - Pagamento antigo, sem ligação com a venda: quem tem limite não diminui o valor ("Esta venda é antiga demais para corrigir o valor; peça ao administrador.").
-  - Pedido em que você deu um desconto maior que o limite da pessoa: ela não consegue corrigir o pagamento para baixo, nem dentro do limite dela. Faça você a correção **(pode mudar: decisão do dono pendente)**.
   - Numa conta de mesa com serviço, corrigir uma parte refaz o serviço da conta na mesma proporção, sem passar do valor cheio.
 - **Nova movimentação**: você escolhe a **Data** do lançamento e a **Forma do repasse** (qualquer forma cadastrada, menos o convênio). No perfil, a data e a forma do repasse são da permissão "Revisar fechamento, travar mês, alterar dias anteriores, remover comprovante".
 - **Caixas**: você vê todos os caixas, usa **Editar**, **+ Novo caixa** e **Mostrar desativados**. No perfil, ver todos os caixas é "Usar todos os caixas", e editar ou criar caixa é "Configurações".
@@ -126,13 +127,13 @@ No topo do painel há o interruptor **Recebendo pedidos**.
 ### 2.7 Histórico de fechamentos e Travar mês
 Caixas › **Histórico de fechamentos**.
 
-- Filtros à vista: **Período**, **Buscar** e **Resultado** (sem diferença, com falta, com sobra...). Os demais ficam em **Mais filtros**. **Limpar filtros** zera tudo.
+- Filtros à vista: **Período**, **Buscar** e **Resultado**: Todos, Sem diferença, Sem diferença ao fechar, Com ajuste, Diferença em aberto, Com falta e Com sobra (numa linha só no notebook). Os demais ficam em **Mais filtros**. **Limpar filtros** zera tudo.
 - No topo: Fechamentos, Faltas, Sobras e Resultado do período.
 - Toque numa linha para **ver o dia** daquele fechamento (pedidos, mesas, movimentações, bolsas). As vendas do balcão aparecem como "Frente de caixa", com quem vendeu.
 - Quem não tem "Ver saldos dos caixas" abre e fecha **às cegas**: conta sem ver o esperado e pode recontar até 3 vezes. Todas as tentativas (valor, horário e quem contou) ficam registradas. A diferença aparece depois de confirmar.
 
 **Faltou ou sobrou dinheiro num fechamento:**
-- **Fazer ajuste**: registra uma entrada (para cobrir a falta) ou uma saída (para tirar a sobra). O fechamento continua mostrando a diferença original e passa a aparecer como "Conferido com ajuste". Dá para **Desfazer ajuste**.
+- **Fazer ajuste**: registra uma entrada (para cobrir a falta) ou uma saída (para tirar a sobra). O fechamento continua mostrando a diferença original e passa a aparecer como "Conferido com ajuste" (no filtro Resultado, **Com ajuste**). Dá para **Desfazer ajuste**.
 - **Revisar contagem** (na página do dia): corrige o valor contado quando houve erro de contagem ou o dinheiro foi achado depois. Pede o novo valor e o motivo.
 - Quem faz ajuste é definido no perfil: "Ajustar a diferença do fechamento" (Equipe › Perfis). **Revisar contagem** e **Travar mês** são da permissão "Revisar fechamento, travar mês, alterar dias anteriores, remover comprovante" (o Gerente tem).
 
@@ -153,7 +154,7 @@ Menu › **Relatórios**. No perfil, os relatórios pedem "Relatórios" e "Ver s
   - cada forma com taxa mostra a linha "Taxa · líquido";
   - no fim, **Taxas das formas** e **Líquido das formas**;
   - a exportação tem as colunas Bruto, Taxa e Líquido e a soma "Total das formas − Taxas = Líquido";
-- **Descontos** (vendas cobradas com outro valor);
+- **Descontos** (vendas cobradas com outro valor). A correção de valor de um pagamento também entra, com a etiqueta "Correção de pagamento", o valor do pedido e o pago antes. Na exportação, o motivo começa por "Correção de pagamento (pago antes R$ …):". Nos totais, a correção para cima abate primeiro o desconto da venda e só o que passar do valor do pedido vira acréscimo; cada venda conta uma vez. A mesa redividida e a troca só de forma não entram. Na página de um dia do Histórico, o bloco **Descontos e acréscimos** e o "já com R$ … de desconto" somam do mesmo jeito;
 - **A receber**: o que as vendas com prazo ainda vão depositar, de hoje em diante.
   - No topo: **A receber** (o líquido, com o bruto e as taxas embaixo) e **Próximo recebimento** (valor e data).
   - A tabela: Previsto, Forma, Caixa, Vendas, Bruto, Taxa e Líquido.
@@ -182,7 +183,7 @@ A página tem duas abas: **Pessoas** e **Perfis**.
 | **Gerente** | todas, menos Ver a equipe e Configurações | todas | até 10% |
 | **Caixa** | Frente de caixa, Pedidos, Comandas, Caixas e Movimentações | abrir e fechar caixa, registrar entrada, saída e repasse e cancelar pedidos. Sem ver saldos: abre e fecha **às cegas** | não |
 
-O Gerente tem a tela **Cardápio**: ele pode mudar preços, o que, na prática, permite contornar o limite de desconto. Se não quiser, tire "Cardápio" do perfil Gerente **(pode mudar: decisão do dono pendente)**.
+O Gerente tem a tela **Cardápio**: ele pode mudar preços, o que, na prática, permite contornar o limite de desconto. O dono decidiu manter assim (07/12). Se um dia não quiser, tire "Cardápio" do perfil Gerente.
 
 **As permissões** (os nomes que aparecem nas janelas):
 - **Telas:** Visão geral (faturamento), Pedidos, Comandas (inclui a quantidade de mesas e os QR das mesas), Frente de caixa, Caixas, Movimentações, Histórico de fechamentos, Relatórios, Cardápio, Estoque, Clientes, Avaliações, Convênios, Ver a equipe e Configurações.
@@ -194,7 +195,7 @@ Bom saber:
 - **Sem "Ver saldos dos caixas":** a pessoa abre e fecha às cegas; a página Caixas aparece sem a coluna Saldo e sem o total; a Movimentações mostra só os lançamentos de hoje, sem os totais; e os Relatórios não abrem.
 - **Sem "Usar todos os caixas":** a pessoa vê só os caixas com "Permitir que o atendente veja e use este caixa" ligado.
 - Os botões que a pessoa não pode usar somem da tela (ex.: **Cancelar**, **Desfazer venda**, **Exportar**, **Nova movimentação**).
-- **Tirar da conta** (lixeira no item da mesa) pede só a tela Comandas, mesmo com o item já servido. Não pede "Cancelar pedidos e mesas" **(pode mudar: decisão do dono pendente)**. Já **Cancelar este pedido** e **Cancelar a comanda** pedem "Cancelar pedidos e mesas": num perfil sem ela, os dois aparecem na mesa, mas o sistema recusa.
+- **Tirar da conta** (lixeira no item da mesa): item que ainda não foi servido pede só a tela Comandas; item **já servido** pede também "Cancelar pedidos e mesas" (decisão do dono de 07/12). Sem ela, a lixeira nem aparece no item servido. **Cancelar este pedido** e **Cancelar a comanda** pedem "Cancelar pedidos e mesas" e também não aparecem para quem não tem.
 
 **Criar um acesso (aba Pessoas):**
 1. Toque em **Novo acesso**.
@@ -210,7 +211,7 @@ Na lista, cada pessoa mostra o tipo (Administrador, o nome do perfil, Garçom ou
 
 **Ajustes só desta pessoa** (na janela da pessoa com perfil; abre sozinho se ela já tem ajustes):
 1. Cada permissão tem três botões: **Como no perfil**, **Liberar** ou **Bloquear**. A marca "· no perfil" mostra o que o perfil já dá.
-2. **Desconto e acréscimo: até __ %** (limite só desta pessoa). Em branco, vale o limite do perfil. Só vale com a permissão de desconto.
+2. **Desconto e acréscimo: até __ %** (limite só desta pessoa), de 0% a 100%. Em branco, vale o limite do perfil. Só vale com a permissão de desconto. Se você **liberar** "Dar desconto ou acréscimo" para uma pessoa cujo perfil não dá desconto, o limite dela é obrigatório ("Informe o limite de desconto só desta pessoa…"); para não limitar, informe 100%.
 3. O quadro **O que a pessoa pode** muda na hora. Toque em **Salvar**.
 
 Exemplo: no perfil Caixa, liberar "Clientes" só para a Bia e bloquear "Exportar" só para ela.
@@ -220,7 +221,7 @@ Exemplo: no perfil Caixa, liberar "Clientes" só para a Bia e bloquear "Exportar
 - **Novo perfil**, **Editar** e **Duplicar** (cria "Cópia de …") abrem a mesma janela:
   1. **Nome** (de 2 a 40 letras, sem repetir);
   2. marque as permissões, por grupo (pelo menos uma tela);
-  3. com "Dar desconto ou acréscimo" marcado, aparece **Desconto e acréscimo: até __ %**. Em branco: sem limite em % (a tela diz "Em branco: sem limite em %. O acréscimo vai até R$ 200,00.") **(pode mudar: decisão do dono pendente)**;
+  3. com "Dar desconto ou acréscimo" marcado, aparece **Desconto e acréscimo: até __ %**, obrigatório, de 0% a 100% (decisão do dono de 07/12). Para não limitar, informe 100%; com 0%, a pessoa só dá acréscimo. Em branco, aparece "Informe o limite de desconto do perfil, de 0% a 100%. Para não limitar, informe 100%.". Perfis salvos antes sem o número continuam sem limite até você editá-los;
   4. toque em **Criar perfil** ou **Salvar perfil**.
 - **Excluir** só funciona num perfil sem ninguém. Com pessoas, o botão fica desligado: "Troque o perfil das pessoas antes de excluir". O Atendente não se exclui (pode ser editado).
 - No Atendente, "Ajustar a diferença do fechamento" muda junto a opção de Configurações › Caixa.
@@ -245,8 +246,8 @@ Menu lateral › **Configurações** (no rodapé) ou iniciais › Configuraçõe
 | **Caixa** | Abas **Caixas**, **Formas de pagamento**, **Serviço da mesa** e **Categorias**; cartão **Fechamento e permissões** |
 
 Quem tem "Configurações" no perfil muda quase tudo daqui, inclusive a **Entrega** e o **Serviço da mesa**. Ficam só com o administrador:
-- a aba **Formas de pagamento**, com **Como mostrar a taxa**. Ela nem aparece para os outros **(pode mudar: decisão do dono pendente)**;
-- as **Formas que entram aqui**, no cadastro de cada caixa (veja abaixo) **(pode mudar: decisão do dono pendente)**;
+- a aba **Formas de pagamento**, com **Como mostrar a taxa**. Ela nem aparece para os outros (confirmado pelo dono em 07/12);
+- as **Formas que entram aqui**, no cadastro de cada caixa (veja abaixo);
 - o cartão **Fechamento e permissões** (Equipe e Perfis são só do administrador).
 
 **Configurações › Entrega:**
@@ -259,7 +260,7 @@ Quem tem "Configurações" no perfil muda quase tudo daqui, inclusive a **Entreg
 - **+ Novo caixa** ou **Editar**:
   - **Nome** e **Tipo** (Dinheiro físico, Caixa do entregador, Conta bancária, Maquininha / carteira digital, App de delivery, Outro);
   - **Formas que entram aqui**: uma opção por forma do cadastro (as desligadas aparecem com "(desligada)"). Sem nenhuma marcada, o caixa só guarda valores, como o cofre. Se o caixa sair de uma forma em que era o caixa que já vem marcado, a forma volta a "Caixa de quem recebe".
-    - Só o administrador escolhe. Quem tem só "Configurações" vê "As formas de pagamento que entram neste caixa são escolhidas pelo administrador.", e o caixa que essa pessoa cria começa sem receber nenhuma forma, até você marcar **(pode mudar: decisão do dono pendente)**;
+    - Só o administrador escolhe. Quem tem só "Configurações" vê "As formas de pagamento que entram neste caixa são escolhidas pelo administrador.", e o caixa que essa pessoa cria começa sem receber nenhuma forma, até você marcar;
   - **Usuários do caixa**: quando essa pessoa recebe, este caixa já vem marcado (ex.: a bolsa do motoboy);
   - **Destino do cartão e do Pix no fechamento** (normalmente a conta do banco);
   - **Saldo inicial** e data (só antes do primeiro movimento);
@@ -271,7 +272,7 @@ Quem tem "Configurações" no perfil muda quase tudo daqui, inclusive a **Entreg
 - **Reativar:** na página Caixas, toque em **Mostrar desativados** › **Ativar**.
 - **Fechamento e permissões:** o interruptor "Permitir que o atendente faça o ajuste…" saiu daqui. O cartão diz "Ajustar a diferença, ver saldos e dar desconto ficam nos perfis da equipe." e tem o botão **Abrir Equipe › Perfis**.
 
-**Configurações › Caixa › Formas de pagamento** (só o administrador; **pode mudar: decisão do dono pendente**):
+**Configurações › Caixa › Formas de pagamento** (só o administrador, decisão do dono de 07/12):
 - A tabela mostra cada forma com: **Quando o dinheiro chega** ("Pede troco", "Na hora", "Cai em 30 dias", "Cobrado no fechamento do convênio"), **Taxa** (ex.: "3,19% + R$ 0,10"), **Entra em** (o caixa que já vem marcado ou "Caixa de quem recebe") e **Ativa**.
 - **Nova forma** ou **Editar**:
   1. **Nome** (ex.: "Crédito Stone") e **Tipo** (Crédito, Débito, Pix, Vale-refeição, Vale-alimentação, App de delivery, Outro). "O tipo não muda depois que a forma foi usada." Dinheiro e Convênio são do sistema: há um de cada;
@@ -389,9 +390,9 @@ Use um número exclusivo da loja, não um WhatsApp pessoal. Em **Mensagens autom
 | **Garçom recebe "A conta mudou" em toda mesa depois de ligar o serviço** | O celular dele está com a versão antiga. Peça para tocar em **Atualizar** (ou recarregar a página). Enquanto isso, desligue o serviço ou receba a mesa pela Frente de caixa. |
 | **"Em recebimento no caixa por Ana"** e a Ana saiu | Na Frente de caixa, toque em **Assumir**. |
 | **"A forma … está desligada. Atualize a página e escolha outra forma de pagamento."** | A forma foi desligada com a tela aberta. Peça para atualizar a página (**F5**). Se a forma deveria estar ligada, confira em Configurações › Caixa › Formas de pagamento. |
-| **Quem tem "Configurações" não acha as Formas de pagamento** | A aba e as "Formas que entram aqui" dos caixas são só do administrador (seção 2.10) **(pode mudar: decisão do dono pendente)**. |
+| **Quem tem "Configurações" não acha as Formas de pagamento** | A aba e as "Formas que entram aqui" dos caixas são só do administrador (seção 2.10), por decisão do dono. |
 | **Caixa novo criado por outra pessoa não recebe nada** | Quem não é administrador cria o caixa sem formas. Abra o caixa em Configurações › Caixa › Caixas › **Editar** e marque as **Formas que entram aqui**. |
-| **"Remova ou altere o desconto antes de editar o pedido…"** | O pedido tem um desconto em R$ que, com o pedido menor, passaria do limite de quem deu. Tire ou mude o desconto e edite de novo, ou dê você o desconto. |
+| **"Remova ou altere o desconto antes de editar o pedido…"** | O pedido tem um desconto em R$ que, com o pedido menor, cresceria em % e passaria do limite de quem está editando (quem não dá desconto tem limite 0). Tire ou mude o desconto e edite de novo, ou peça a edição a quem tem limite maior. |
 | **"Esta venda é antiga demais para corrigir o valor; peça ao administrador."** | Corrija você o valor, pela Movimentações. |
 | **"Esta conta foi paga só no convênio: não há o que redividir."** | Na redivisão, a parte do convênio não muda; só o resto é dividido entre as outras pessoas. Uma conta paga toda no convênio não tem o que redividir. |
 | **"Nenhum caixa aberto recebe Crédito Stone"** (ou outra forma) | Nenhum caixa aberto está entre os caixas da forma. Abra um deles ou marque a forma em **Formas que entram aqui** de um caixa aberto. |

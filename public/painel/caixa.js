@@ -237,18 +237,37 @@ function linhaAjuste(m) {
       <strong class="num ${a.diferenca < 0 ? "texto-desconto" : "texto-amais"}">${a.diferenca < 0 ? "−" : "+"} ${moeda(Math.abs(a.diferenca))}</strong>
     </div>`;
 }
-const totaisAjuste = (lista) => ({
-  descontos: lista.filter((m) => m.ajuste.diferenca < 0).reduce((s, m) => s - m.ajuste.diferenca, 0),
-  acrescimos: lista.filter((m) => m.ajuste.diferenca > 0).reduce((s, m) => s + m.ajuste.diferenca, 0),
+/* Decisão do dono de 07/12: a correção de valor de pagamento entra aqui, uma linha por venda, com a origem escrita
+   (Fomito.contasCaixa.correcoesDeValor; a mesma conta do relatório de descontos). A linha mostra o que a correção mudou;
+   os totais usam o efeito (revisão R1: a correção para cima abate primeiro o desconto da venda) */
+function linhaCorrecaoValor(v) {
+  const m = v.m, c = v.correcao;
+  const [titulo, detalhe] = String(m.ref || "").split(" · ");
+  return `
+    <div class="ajuste-linha">
+      <span class="pilha" style="gap:1px;min-width:0">
+        <span><b>${escDia(titulo)}</b>${detalhe ? ` <span class="fraco">${escDia(detalhe)}</span>` : ""} <span class="tag tag--amarelo">Correção de pagamento</span></span>
+        <span class="pequeno">${m.tipo === "comanda" ? "Conta" : "Pedido"} ${moeda(v.base)} · pago ${moeda(v.antes)} · corrigido para ${moeda(v.depois)} · ${escDia(c.por)} às ${horaCaixa(c.em)}</span>
+        <span class="pequeno fraco">“${escDia(c.motivo)}”</span>
+      </span>
+      <strong class="num ${v.diferenca < 0 ? "texto-desconto" : "texto-amais"}">${v.diferenca < 0 ? "−" : "+"} ${moeda(Math.abs(v.diferenca))}</strong>
+    </div>`;
+}
+const totaisAjuste = (lista, correcoes = []) => ({
+  descontos: Math.max(0, lista.filter((m) => m.ajuste.diferenca < 0).reduce((s, m) => s - m.ajuste.diferenca, 0) + correcoes.reduce((s, v) => s + v.efeito.descontos, 0)),
+  acrescimos: Math.max(0, lista.filter((m) => m.ajuste.diferenca > 0).reduce((s, m) => s + m.ajuste.diferenca, 0) + correcoes.reduce((s, v) => s + v.efeito.acrescimos, 0)),
 });
+/* Revisão R3: o "já com R$ … de desconto" do card Total de vendas usa a mesma conta do bloco Descontos e acréscimos */
+const descontosDoDia = (cx) => totaisAjuste(movsComAjuste(cx), Fomito.contasCaixa.correcoesDeValor(cx?.movimentos || [])).descontos;
 const tagsAjuste = ({ descontos, acrescimos }) => `${descontos ? `<span class="tag tag--vermelho">Descontos ${moeda(descontos)}</span>` : ""}${acrescimos ? `<span class="tag tag--verde">Acréscimos ${moeda(acrescimos)}</span>` : ""}`;
 function blocoAjustes(cx) {
   const lista = movsComAjuste(cx);
-  if (!lista.length) return "";
+  const correcoes = Fomito.contasCaixa.correcoesDeValor(cx?.movimentos || []);
+  if (!lista.length && !correcoes.length) return "";
   return `
     <div class="card painel-card">
-      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Descontos e acréscimos</h3><span class="pequeno fraco">O caixa e as bolsas já consideram o valor cobrado.</span></div><span class="linha" style="gap:6px;flex-wrap:wrap">${tagsAjuste(totaisAjuste(lista))}</span></div>
-      <div class="ajustes-lista">${lista.map(linhaAjuste).join("")}</div>
+      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Descontos e acréscimos</h3><span class="pequeno fraco">O caixa e as bolsas já consideram o valor cobrado.</span></div><span class="linha" style="gap:6px;flex-wrap:wrap">${tagsAjuste(totaisAjuste(lista, correcoes))}</span></div>
+      <div class="ajustes-lista">${lista.map(linhaAjuste).join("")}${correcoes.map(linhaCorrecaoValor).join("")}</div>
     </div>`;
 }
 
@@ -476,6 +495,7 @@ function paginaDia() {
     <div class="card painel-card dia-carregando">${voltar}<p class="suave">${diaCaixa.erro ? escDia(diaCaixa.erro) : "Carregando o fechamento…"}</p></div>`;
   const { caixa: f0, pedidos, comandas } = diaCaixa.dados;
   const r = Fomito.contasCaixa.resumo(f0);
+  const descontoDia = descontosDoDia(f0); // R3: com as correções de valor, igual ao bloco Descontos e acréscimos
   /* Caixas do restaurante (01/12): cada caixa fechou sozinho; o resultado do dia junta todos.
      Dia de antes da troca: a gaveta (papel gaveta) com as bolsas, como era. */
   const sessoesDia = diaCaixa.sessoes || [];
@@ -539,13 +559,13 @@ function paginaDia() {
 
     ${novos ? `
     <div class="kpis kpis--caixa">
-      <div class="card kpi"><div class="kpi__rotulo">Total de vendas${icone("moeda")}</div><div class="kpi__valor">${moeda(r.vendas)}</div><span class="variacao">todas as formas · ${r.qtdVendas} pagamentos · ticket ${moeda(ticket)}</span>${r.ajustes.descontos ? `<span class="variacao kpi__desconto">já com ${moeda(r.ajustes.descontos)} de desconto</span>` : ""}${r.rapidas.qtd ? `<span class="variacao kpi__rapidas">+ vendas rápidas ${moeda(r.rapidas.total)} à parte</span>` : ""}</div>
+      <div class="card kpi"><div class="kpi__rotulo">Total de vendas${icone("moeda")}</div><div class="kpi__valor">${moeda(r.vendas)}</div><span class="variacao">todas as formas · ${r.qtdVendas} pagamentos · ticket ${moeda(ticket)}</span>${descontoDia ? `<span class="variacao kpi__desconto">já com ${moeda(descontoDia)} de desconto</span>` : ""}${r.rapidas.qtd ? `<span class="variacao kpi__rapidas">+ vendas rápidas ${moeda(r.rapidas.total)} à parte</span>` : ""}</div>
       <div class="card kpi kpi--destaque"><div class="kpi__rotulo">Dinheiro nos caixas${icone("dinheiro")}</div><div class="kpi__valor">${moeda(f.contado)}</div><span class="variacao">contado em ${sessoesDia.length} ${sessoesDia.length === 1 ? "caixa" : "caixas"} · esperado ${moeda(esperado)}</span></div>
       <div class="card kpi kpi--destaque"><div class="kpi__rotulo">Cartão${icone("cartao")}</div><div class="kpi__valor">${moeda(cartaoNovo)}</div><span class="variacao">${cartaoNovo || devCartaoDia ? `extrato conferido ${moeda(extratoNovo)}` : "nenhum cartão"}</span>${devCartaoDia ? `<span class="variacao">já descontadas ${moeda(devCartaoDia)} de devoluções</span>` : ""}</div>
       <div class="card kpi"><div class="kpi__rotulo">Pix${icone("pix")}</div><div class="kpi__valor">${moeda(pix)}</div><span class="variacao">creditado na conta · apenas registro</span></div>
     </div>` : `
     <div class="kpis kpis--caixa">
-      <div class="card kpi"><div class="kpi__rotulo">Total de vendas${icone("moeda")}</div><div class="kpi__valor">${moeda(r.vendas)}</div><span class="variacao">todas as formas · ${r.qtdVendas} pagamentos · ticket ${moeda(ticket)}</span>${r.ajustes.descontos ? `<span class="variacao kpi__desconto">já com ${moeda(r.ajustes.descontos)} de desconto</span>` : ""}${r.rapidas.qtd ? `<span class="variacao kpi__rapidas">+ vendas rápidas ${moeda(r.rapidas.total)} à parte</span>` : ""}</div>
+      <div class="card kpi"><div class="kpi__rotulo">Total de vendas${icone("moeda")}</div><div class="kpi__valor">${moeda(r.vendas)}</div><span class="variacao">todas as formas · ${r.qtdVendas} pagamentos · ticket ${moeda(ticket)}</span>${descontoDia ? `<span class="variacao kpi__desconto">já com ${moeda(descontoDia)} de desconto</span>` : ""}${r.rapidas.qtd ? `<span class="variacao kpi__rapidas">+ vendas rápidas ${moeda(r.rapidas.total)} à parte</span>` : ""}</div>
       <div class="card kpi kpi--destaque"><div class="kpi__rotulo">Dinheiro na gaveta${icone("dinheiro")}</div><div class="kpi__valor">${moeda(f.contado)}</div><span class="variacao">contado · esperado ${moeda(esperado)}</span></div>
       <div class="card kpi kpi--destaque"><div class="kpi__rotulo">Maquininha do caixa${icone("cartao")}</div><div class="kpi__valor">${cartao ? moeda(maqContado) : "—"}</div><span class="variacao">${cartao ? `extrato · esperado ${moeda(maqEsperado)}` : `não conferida · esperado ${moeda(maqEsperado)}`}</span></div>
       <div class="card kpi"><div class="kpi__rotulo">Nas bolsas${icone("entrega")}</div><div class="kpi__valor">${moeda(dinheiroBolsas + cartoesBolsas)}</div><span class="variacao">dinheiro ${moeda(dinheiroBolsas)} · maquininhas ${moeda(cartoesBolsas)}</span></div>

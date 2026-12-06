@@ -4,6 +4,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { zerar, abrirGaveta, pular } = require('./ajuda-banco');
+/* Revisão de 07/12: editarPedido pede quem edita (o Atendente padrão: sem desconto, limite 0 ao reduzir o pedido) */
+const ANA_EDITA = { nome: 'Ana', usuario: 'ana', perfil: 'atendente', permissoes: require('../public/compartilhado/js/permissoes.js').padraoDoAtendente(false), teto: null };
 
 test.after(() => { if (!pular) return require('../src/db').pool.end(); });
 
@@ -85,6 +87,6 @@ test('junção: pago antes no turno antigo e travas do caminho único', { skip: 
   await t.test('pedido pago: desconto e edição recusados', async () => {
     const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix', esperado: total } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
     await assert.rejects(() => s.ajustarPedido(p.num, { tipo: 'desconto', modo: 'valor', valor: 1, motivo: 'xxx' }, 'Dono', 'admin'), (e) => e.status === 409);
-    await assert.rejects(() => s.editarPedido(p.num, { itens: [{ id: produto.id, qtd: 3 }] }, 'Ana'), (e) => e.status === 409);
+    await assert.rejects(() => s.editarPedido(p.num, { itens: [{ id: produto.id, qtd: 3 }] }, 'Ana', ANA_EDITA), (e) => e.status === 409);
   });
 });

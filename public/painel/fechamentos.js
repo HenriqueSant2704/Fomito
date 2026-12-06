@@ -295,7 +295,9 @@ const FECH_PADRAO = { periodo: "30dias", de: "", ate: "", resultado: "", onde: "
 const FECH_PERIODOS = [["7dias", "7 dias"], ["30dias", "30 dias"], ["mes", "Mês atual"], ["mes_anterior", "Mês anterior"], ["personalizado", "Período personalizado"]];
 /* "Bateu" junta os dois: o que bateu de verdade e o que bateu com ajuste. "Diferença em aberto" = ainda sem ajuste.
    Faltou e Sobrou olham o que foi registrado no fechamento (mesmo que depois tenha sido ajustado). */
-const FECH_RESULTADOS = [["", "Todos"], ["bateu", "Sem diferença"], ["verdade", "Sem diferença no fechamento"], ["ajustado", "Conferido com ajuste"], ["diferenca", "Diferença em aberto"], ["faltou", "Com falta"], ["sobrou", "Com sobra"]];
+/* Decisão do dono de 07/12: os sete chips cabem numa linha só no notebook de 1280 px (textos mais curtos; na tabela, a
+   etiqueta continua "Conferido com ajuste") */
+const FECH_RESULTADOS = [["", "Todos"], ["bateu", "Sem diferença"], ["verdade", "Sem diferença ao fechar"], ["ajustado", "Com ajuste"], ["diferenca", "Diferença em aberto"], ["faltou", "Com falta"], ["sobrou", "Com sobra"]];
 const FECH_ONDE = [["dinheiro", "Somente dinheiro"], ["cartao", "Somente cartão"]];
 const FECH_ORDENS = [["recentes", "Mais recentes"], ["antigos", "Mais antigos"], ["falta", "Maior falta"], ["sobra", "Maior sobra"], ["vendas", "Maior venda"]];
 const FECH_SEMANA = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
@@ -776,7 +778,7 @@ async function janelaAjusteFech(id) {
       : `A saída retira a sobra do saldo de ${nome}, com a data do caixa (${dataCx}).`} O registro aparece em Movimentações como “Ajuste da diferença”.</p>
     <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} Registrar ajuste</button>` : "";
   const camada = janelaFin(`Ajuste do fechamento · ${nome}`, `
-    <p class="suave pequeno">O fechamento continua registrando que ${textoDif(s.diferenca)}. O ajuste torna o caixa conferido: nos filtros, ele aparece como <b>Conferido com ajuste</b>, separado dos fechamentos sem diferença.</p>
+    <p class="suave pequeno">O fechamento continua registrando que ${textoDif(s.diferenca)}. O ajuste torna o caixa conferido: nos filtros, ele aparece em <b>Com ajuste</b>, separado dos fechamentos sem diferença ao fechar.</p>
     ${s.mesTravado ? `<div class="fin-aviso">${icone("cadeado", "ic--sm")}<span><b>Mês travado.</b> Nenhum registro com data no período pode ser lançado ou desfeito. Para ajustar, destrave o mês em Histórico de fechamentos → Travar mês.</span></div>` : ""}
     <div class="fin-detalhe">
       ${linha("Dia do caixa", dataCx)}

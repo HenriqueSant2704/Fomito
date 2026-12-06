@@ -162,19 +162,26 @@ const tetoDe = (quem) => {
 /**
  * O desconto (total − cobrado) cabe no teto da pessoa? onde: "neste pedido", "nesta conta", "neste pagamento".
  * Acréscimo não tem teto em % (só o limite de R$ 200, conferido à parte). Passou: 403 com o limite em % e em reais.
+ * autorizado (decisão do dono de 07/12, correção de pagamento): o desconto em R$ que quem não tem teto já autorizou nesta
+ * venda. O teto da pessoa vale sobre o VALOR JÁ AUTORIZADO (o que sobra depois dele): desconto máximo = autorizado +
+ * teto% × (total − autorizado). Ex.: R$ 100 com 30% do administrador (R$ 70) e teto de 10% → até R$ 63.
  */
-function conferirTeto(quem, total, cobrado, onde = 'neste pedido') {
+function conferirTeto(quem, total, cobrado, onde = 'neste pedido', autorizado = 0) {
   const teto = tetoDe(quem);
   if (teto === null) return;
   /* Lote 6c: base que não é número (ex.: um formato novo do serviço da mesa) não pode virar "sem desconto" e passar */
   if (!Number.isFinite(Number(total)) || !Number.isFinite(Number(cobrado))) falhar(400, 'Não foi possível conferir o valor desta venda. Chame o administrador.');
   const desconto = arred(Number(total) - Number(cobrado));
   if (!(desconto > 0.005)) return;
-  const maximo = arred((Number(total) * teto) / 100); // o mesmo arredondamento do desconto em % (ajustarPedido)
+  const jaAutorizado = Number(autorizado) > 0.005 ? arred(Number(autorizado)) : 0;
+  const maximo = arred(jaAutorizado + arred(((Number(total) - jaAutorizado) * teto) / 100)); // o mesmo arredondamento do desconto em % (ajustarPedido)
   if (desconto > maximo + 0.005) {
+    if (jaAutorizado) falhar(403, `O desconto passa do seu limite de ${emPercentual(teto)} sobre o valor já autorizado (${emReais(arred(Number(total) - jaAutorizado))}): o mínimo a cobrar ${onde} é ${emReais(arred(Number(total) - maximo))}. Chame quem tem permissão.`);
     falhar(403, `O desconto passa do seu limite de ${emPercentual(teto)} (até ${emReais(maximo)} ${onde}). Chame quem tem permissão.`);
   }
 }
+/** Quem dá o desconto não tem teto (administrador ou perfil sem limite)? Marca o ajuste: é desconto autorizado (07/12). */
+const semTetoDe = (quem) => (tetoDe(quem) === null ? { semTeto: true } : {});
 /** Limite visível ("Seu limite: até 10% (R$ 4,50)"): null quando não há teto */
 const limiteDe = (quem, total) => {
   const teto = tetoDe(quem);
@@ -190,11 +197,12 @@ function conferirAjuste(total, ajuste, por, quem, onde = 'neste pedido') {
   conferirTeto(quem, total, cobrado, onde);
   const motivo = texto(ajuste.motivo, 200);
   if (motivo.length < 3) falhar(400, cobrado < total ? 'Informe o motivo do desconto.' : 'Informe o motivo do valor a mais.');
-  return { total: arred(total), cobrado, diferenca: arred(cobrado - total), motivo, por, em: Date.now() };
+  return { total: arred(total), cobrado, diferenca: arred(cobrado - total), motivo, por, em: Date.now(), ...semTetoDe(quem) };
 }
 
-/** O que o movimento do caixa guarda do ajuste (sem repetir quem e quando, que o movimento já tem) */
-const ajusteDoMovimento = (a) => (a ? { ajuste: { total: a.total, diferenca: a.diferenca, motivo: a.motivo, ...(a.doPedido ? { autorizadoPor: a.por } : {}) } } : {});
+/** O que o movimento do caixa guarda do ajuste (sem repetir quem e quando, que o movimento já tem).
+    semTeto (07/12): dado por quem não tem teto; a correção de pagamento conta o teto a mais sobre ele. */
+const ajusteDoMovimento = (a) => (a ? { ajuste: { total: a.total, diferenca: a.diferenca, motivo: a.motivo, ...(a.doPedido ? { autorizadoPor: a.por } : {}), ...(a.semTeto ? { semTeto: true } : {}) } } : {});
 
 /* ---------- Frente de caixa (Etapa 3): ganchos da Etapa 5 ----------
    formasDaFrente: as formas que a Frente de caixa aceita. Etapa 5 · lote 2: as do cadastro no canal balcão
@@ -206,4 +214,4 @@ const servicoDaMesa = (comanda) => require('./servico').daComanda(comanda);
 /** O valor do serviço nos dois formatos de servicoDaMesa: número (Etapa 4, antes da Etapa 5) ou { bp, valor, aplicado } (Etapa 5). Lote 6c. */
 const valorDoServico = (sv) => Number(sv?.valor ?? sv) || 0;
 
-module.exports = { adicionaisDo, opcoesEscolha, soNaLoja, vaiParaCozinha, bolsasMotoboys, bolsasDe, montarItem, montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, podeAjustar, conferirTeto, limiteDe, formasDaFrente, servicoDaMesa, valorDoServico, SO_ADMIN_AJUSTA, MAX_A_MAIS, FORMAS, VENDAS };
+module.exports = { adicionaisDo, opcoesEscolha, soNaLoja, vaiParaCozinha, bolsasMotoboys, bolsasDe, montarItem, montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, podeAjustar, conferirTeto, semTetoDe, limiteDe, formasDaFrente, servicoDaMesa, valorDoServico, SO_ADMIN_AJUSTA, MAX_A_MAIS, FORMAS, VENDAS };

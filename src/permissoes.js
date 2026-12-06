@@ -142,6 +142,11 @@ async function acertarTipo(c, id, perfil, acesso = {}) {
   const p = await daPessoa(id, c);
   const { rows: [u] } = await c.query('SELECT teto_ajuste FROM usuarios WHERE id = $1', [id]);
   if (u.teto_ajuste != null && !p.permissoes.includes('pedidos.desconto')) falhar(400, SO_TETO_COM_DESCONTO);
+  /* Revisão de 07/12 (P1): desconto liberado só para a pessoa (o perfil não tem) pede o limite só dela, como no perfil */
+  if (u.teto_ajuste == null && p.permissoes.includes('pedidos.desconto')) {
+    const { rows: [pf] } = await c.query('SELECT pf.permissoes FROM usuarios u JOIN perfis pf ON pf.id = u.perfil_id WHERE u.id = $1', [id]);
+    if (!(pf?.permissoes || []).includes('pedidos.desconto')) falhar(400, TETO_DA_PESSOA);
+  }
 }
 
 /**
@@ -158,15 +163,30 @@ async function acertarAjusteDoAtendente(c, ligado) {
 }
 
 /* ---------- Lote 4: API da Equipe e dos Perfis (só o administrador; as rotas ficam em src/rotas.js) ---------- */
-const TETO_INVALIDO = 'O limite de desconto precisa ser maior que 0% e no máximo 100%.';
+const TETO_INVALIDO = 'O limite de desconto precisa ser de 0% a 100%.';
+const TETO_DA_PESSOA = 'Informe o limite de desconto só desta pessoa, de 0% a 100%: o perfil dela não dá desconto. Para não limitar, informe 100%.';
 const SO_TETO_COM_DESCONTO = 'O limite de desconto só vale com a permissão "Dar desconto ou acréscimo".';
 
-/** Teto em %: undefined = não veio (não muda); null ou '' = sem teto; senão, maior que 0 e até 100 */
+/** Teto em %: undefined = não veio (não muda); null ou '' = sem teto (o do perfil); senão, de 0 a 100 (0 desde 07/12) */
 function lerTeto(v) {
   if (v === undefined) return undefined;
-  if (v === null || v === '') return null;
+  if (v === null || String(v).trim() === '') return null; // espaços também (Number('  ') daria 0)
   const n = typeof v === 'number' ? v : Number(String(v).replace(',', '.'));
-  if (!Number.isFinite(n) || n <= 0 || n > 100) falhar(400, TETO_INVALIDO);
+  if (!Number.isFinite(n) || n < 0 || n > 100) falhar(400, TETO_INVALIDO);
+  return Math.round(n * 100) / 100;
+}
+/* Decisão do dono de 07/12: no perfil, com "Dar desconto ou acréscimo", o limite é obrigatório, de 0 a 100 (sem limite = 100).
+   Os perfis já gravados sem número ficam como estão até alguém salvar o perfil de novo. */
+const TETO_DO_PERFIL = 'Informe o limite de desconto do perfil, de 0% a 100%. Para não limitar, informe 100%.';
+function lerTetoDoPerfil(v, comDesconto) {
+  const vazio = v === undefined || v === null || String(v).trim() === '';
+  if (!comDesconto) {
+    if (!vazio) falhar(400, SO_TETO_COM_DESCONTO);
+    return null;
+  }
+  if (vazio) falhar(400, TETO_DO_PERFIL);
+  const n = typeof v === 'number' ? v : Number(String(v).replace(',', '.'));
+  if (!Number.isFinite(n) || n < 0 || n > 100) falhar(400, TETO_DO_PERFIL);
   return Math.round(n * 100) / 100;
 }
 /** Lista de chaves: só do catálogo (chave desconhecida: 400); undefined = não veio */
@@ -197,7 +217,7 @@ async function listarPerfis(c = banco()) {
 
 /**
  * Cria (id nulo) ou edita um perfil. nome de 2 a 40 letras, único; permissoes: chaves do catálogo, com pelo menos uma
- * tela; teto: maior que 0 e até 100, só com "Dar desconto ou acréscimo". O perfil "Atendente" do sistema pode ser
+ * tela; teto: de 0 a 100, obrigatório com "Dar desconto ou acréscimo" e só com ela (07/12). O perfil "Atendente" do sistema pode ser
  * editado (é o perfil dos atendentes de hoje), mas não perde a marca de sistema; mudar "Ajustar a diferença" nele
  * acerta junto o interruptor de Configurações › Caixa (os dois nunca ficam diferentes).
  */
@@ -206,8 +226,7 @@ async function salvarPerfil(id, corpo = {}) {
   if (nome.length < 2 || nome.length > 40) falhar(400, 'O nome do perfil precisa ter de 2 a 40 letras.');
   const lista = lerChaves(corpo.permissoes ?? []);
   if (!lista.some((k) => k.startsWith('tela.'))) falhar(400, 'Escolha pelo menos uma tela para o perfil.');
-  const teto = lerTeto(corpo.teto) ?? null;
-  if (teto !== null && !lista.includes('pedidos.desconto')) falhar(400, SO_TETO_COM_DESCONTO);
+  const teto = lerTetoDoPerfil(corpo.teto, lista.includes('pedidos.desconto'));
   const loja = require('./loja');
   let mudouInterruptor = false;
   try {
