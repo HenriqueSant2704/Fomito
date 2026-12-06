@@ -185,16 +185,16 @@ r.put('/usuarios/:usuario', admin, ok(async (req, res) => {
   if (senha && senha.length < 4) falhar(400, 'A senha nova precisa ter pelo menos 4 caracteres.');
   if (!['atendente', 'garcom', 'motoboy', 'admin'].includes(perfil)) falhar(400, 'Tipo de funcionário inválido.');
   const acesso = permissoes.lerAcesso(req.body || {});
-  await db.tx(async (c) => {
-    const { rows } = await c.query('SELECT * FROM usuarios WHERE usuario = $1 FOR UPDATE', [atualUsuario]);
+  await semImpasse(db.tx(async (c) => {
+    /* Lotes 6b e 6c: a pessoa e os administradores travados numa consulta só, em ordem de id, antes de ler a pessoa.
+       Dois rebaixamentos ao mesmo tempo não deixam a loja sem nenhum e não travam um ao outro */
+    const { rows: travados } = await c.query("SELECT id, perfil FROM usuarios WHERE perfil = 'admin' OR usuario = $1 ORDER BY id FOR UPDATE", [atualUsuario]);
+    const { rows } = await c.query('SELECT * FROM usuarios WHERE usuario = $1', [atualUsuario]);
     const u = rows[0];
     if (!u) falhar(404, 'Funcionário não encontrado.');
     if (u.id === req.usuario.id && perfil !== 'admin') falhar(400, 'Você não pode tirar o seu próprio acesso de administrador.');
-    if (u.perfil === 'admin' && perfil !== 'admin') {
-      /* Revisão final (lote 6b): trava os outros administradores antes de contar. Dois rebaixamentos ao mesmo tempo não
-         deixam a loja sem nenhum (o segundo espera o primeiro e conta de novo) */
-      const { rows: adms } = await c.query("SELECT id FROM usuarios WHERE perfil = 'admin' AND id <> $1 FOR UPDATE", [u.id]);
-      if (!adms.length) falhar(400, 'O sistema precisa de pelo menos um administrador.');
+    if (u.perfil === 'admin' && perfil !== 'admin' && !travados.some((x) => x.perfil === 'admin' && x.id !== u.id)) {
+      falhar(400, 'O sistema precisa de pelo menos um administrador.');
     }
     try {
       await c.query('UPDATE usuarios SET nome = $2, usuario = $3, perfil = $4' + (senha ? ', senha_hash = $5, sessao_versao = sessao_versao + 1' : '') + ' WHERE id = $1',
@@ -254,17 +254,19 @@ r.put('/usuarios/:usuario', admin, ok(async (req, res) => {
       const { rows: [novo] } = await c.query('SELECT id, senha_hash, sessao_versao FROM usuarios WHERE id = $1', [u.id]);
       abrirSessao(res, novo);
     }
-  });
+  }));
 }));
+/* Lote 6c: impasse entre duas transações (40P01) que ainda escape da trava ordenada vira 409, não 500 */
+const semImpasse = (p) => p.catch((err) => { if (err.code === '40P01') falhar(409, 'Tente de novo.'); throw err; });
 r.delete('/usuarios/:usuario', admin, ok(async (req) => {
   if (req.params.usuario === req.usuario.usuario) falhar(400, 'Você não pode remover o seu próprio acesso.');
   /* Revisão final (lote 6b): numa transação, com os administradores travados antes de contar (sem corrida) */
-  await db.tx(async (c) => {
-    const { rows: adms } = await c.query("SELECT usuario FROM usuarios WHERE perfil = 'admin' ORDER BY id FOR UPDATE");
-    const alvoEAdmin = adms.some((x) => x.usuario === req.params.usuario);
-    if (alvoEAdmin && adms.length < 2) falhar(400, 'O sistema precisa de pelo menos um administrador.');
+  await semImpasse(db.tx(async (c) => {
+    const { rows: travados } = await c.query("SELECT usuario, perfil FROM usuarios WHERE perfil = 'admin' OR usuario = $1 ORDER BY id FOR UPDATE", [req.params.usuario]);
+    const adms = travados.filter((x) => x.perfil === 'admin');
+    if (adms.some((x) => x.usuario === req.params.usuario) && adms.length < 2) falhar(400, 'O sistema precisa de pelo menos um administrador.');
     await c.query('DELETE FROM usuarios WHERE usuario = $1', [req.params.usuario]);
-  });
+  }));
 }));
 
 /* ---------- Configurações, cardápio e mesas (administrador) ---------- */

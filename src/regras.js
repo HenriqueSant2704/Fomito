@@ -154,10 +154,12 @@ const tetoDe = (quem) => {
  * Acréscimo não tem teto em % (só o limite de R$ 200, conferido à parte). Passou: 403 com o limite em % e em reais.
  */
 function conferirTeto(quem, total, cobrado, onde = 'neste pedido') {
-  const desconto = arred(Number(total) - Number(cobrado));
-  if (!(desconto > 0.005)) return;
   const teto = tetoDe(quem);
   if (teto === null) return;
+  /* Lote 6c: base que não é número (ex.: um formato novo do serviço da mesa) não pode virar "sem desconto" e passar */
+  if (!Number.isFinite(Number(total)) || !Number.isFinite(Number(cobrado))) falhar(400, 'Não foi possível conferir o valor desta venda. Chame o administrador.');
+  const desconto = arred(Number(total) - Number(cobrado));
+  if (!(desconto > 0.005)) return;
   const maximo = arred((Number(total) * teto) / 100); // o mesmo arredondamento do desconto em % (ajustarPedido)
   if (desconto > maximo + 0.005) {
     falhar(403, `O desconto passa do seu limite de ${emPercentual(teto)} (até ${emReais(maximo)} ${onde}). Chame quem tem permissão.`);
@@ -189,5 +191,7 @@ const ajusteDoMovimento = (a) => (a ? { ajuste: { total: a.total, diferenca: a.d
    servicoDaMesa: a taxa de serviço da mesa (Etapa 5, configurável); hoje não existe (0). */
 const formasDaFrente = () => [...FORMAS, 'convenio'];
 const servicoDaMesa = (_comanda) => 0;
+/** O valor do serviço nos dois formatos de servicoDaMesa: número (hoje) ou { bp, valor, aplicado } (Etapa 5). Lote 6c. */
+const valorDoServico = (sv) => Number(sv?.valor ?? sv) || 0;
 
-module.exports = { adicionaisDo, opcoesEscolha, soNaLoja, vaiParaCozinha, bolsasMotoboys, bolsasDe, montarItem, montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, podeAjustar, conferirTeto, limiteDe, formasDaFrente, servicoDaMesa, SO_ADMIN_AJUSTA, MAX_A_MAIS, FORMAS, VENDAS };
+module.exports = { adicionaisDo, opcoesEscolha, soNaLoja, vaiParaCozinha, bolsasMotoboys, bolsasDe, montarItem, montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, podeAjustar, conferirTeto, limiteDe, formasDaFrente, servicoDaMesa, valorDoServico, SO_ADMIN_AJUSTA, MAX_A_MAIS, FORMAS, VENDAS };

@@ -40,7 +40,7 @@ async function conferir(c, tipo, { caixa, sessao, nome, contado, bate, motivo, p
   const tentativa = { contado, em: Date.now(), por, bateu: bate };
   await auditar(c, {
     por, acao: ACAO[tipo], alvo: tipo === 'fechamento' ? 'sessao' : 'caixa', alvoId: tipo === 'fechamento' ? sessao : caixa,
-    depois: { contado, bateu: bate, tentativa: antes.length + 1, aceita }, motivo: aceita && !bate ? String(motivo).trim() : null,
+    depois: { contado, bateu: bate, tentativa: antes.length + 1, aceita }, motivo: aceita && (!bate || erradas >= MAX_TENTATIVAS) ? String(motivo).trim() : null, // lote 6c: depois da 3ª, o motivo também
   });
   if (aceita) return { aceita: true, contagens: [...antes, tentativa] };
   const n = erradas + 1;

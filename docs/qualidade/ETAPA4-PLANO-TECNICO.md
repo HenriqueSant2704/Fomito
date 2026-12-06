@@ -162,7 +162,7 @@ Base: decisões do dono em PLANO-CAIXA-E-CONFIGURACOES.md, seções 6 a 13. A se
   - `podeAjustar(quem)`: motoboy e garçom nunca; admin sempre; os demais pela chave.
   - `conferirTeto(quem, total, cobrado)`: 403 com a mensagem "O desconto passa do seu limite de 10% (até R$ 4,50 neste pedido)."
   - Vale em `venderNaFrente`, `pagarPedido`, `avancarPedido`, `concluirEntrega`, `criarPedido` (pago antes), `fecharComanda`, `ajustarPedido`, `corrigirMovimento` e `receberConvenio`.
-  - `corrigirMovimento` (lote 6b): o teto e os R$ 200 a mais valem sobre a venda inteira. A base é `pedidos.total` ou `comandas.total` com o serviço, comparada com a soma das partes ativas depois da correção.
+  - `corrigirMovimento` (lote 6b): o teto e os R$ 200 a mais valem sobre a venda inteira. A base é `pedidos.total` ou `comandas.total` com o serviço, comparada com a soma das partes ativas depois da correção. Lote 6c: o serviço vem de `valorDoServico` (número ou `{ bp, valor, aplicado }`) ou do `dados.servico` gravado na comanda fechada. Base que não é número cai na conferência por parte. Venda não encontrada: R$ 200 a mais e, para quem tem teto, nada de diminuir.
   - Desconto em R$ dado por quem tem teto (lote 6b): o `ajustePedido` guarda o `teto`. `editarPedido` dá 409 quando o novo total faria o desconto passar dele.
   - O limite de R$ 200 no acréscimo continua para todos.
   - **Como ficou no lote 3:**

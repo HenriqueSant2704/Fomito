@@ -3338,3 +3338,31 @@ A revisão final da `etapa4` (em `cfadbb6`) deu "não pronta". Ela achou dois fu
 - Ajustados:
   - `permissoes-lote3`: a correção agora é "sobre o pedido";
   - `permissoes-lote1` e `permissoes-lote4`: o atendente migrado sem perfil usa o do sistema.
+
+### Conferência do lote 6b e ajustes (lote 6c)
+
+A conferência do 6b (`46d6f13`) confirmou que os furos A, B, C e D fecharam. Ela deixou uma ressalva obrigatória e alguns ajustes pequenos. O teste novo é `test/permissoes-lote6c.test.js`.
+
+**Obrigatório: base da mesa com o formato da Etapa 5**
+- Na Etapa 5, `servicoDaMesa` passa a devolver `{ bp, valor, aplicado }`. A conta `Number(cmd.total) + servicoDaMesa(cmd)` virava NaN, e as duas conferências (teto e R$ 200) deixavam passar tudo.
+- Nova função `valorDoServico` (`src/regras.js`): aceita os dois formatos (número ou objeto).
+- `vendaDaCorrecao`: comanda fechada com `dados.servico` gravado usa esse valor (o que foi cobrado), sem recalcular.
+- Base que não é número:
+  - `corrigirMovimento` cai na conferência por parte;
+  - `conferirTeto` dá 400 para quem tem teto ("Não foi possível conferir o valor desta venda…"). Antes, NaN contava como "sem desconto" e passava.
+- O teste simula o formato de objeto trocando `regras.servicoDaMesa` antes de carregar `servicos`.
+- Não mudou: `fecharComanda` e o "recebendo" da mesa ainda usam `servicoDaMesa(...) || 0`. Eles são da Etapa 5 e mudam na junção dela.
+
+**Ajustes**
+- **Venda não encontrada** (pagamento antigo sem ligação, `corrigirMovimento`):
+  - vale o limite de R$ 200 a mais sobre o pagamento, para todos;
+  - quem tem teto não pode diminuir o valor: "Esta venda é antiga demais para corrigir o valor; peça ao administrador.";
+  - o administrador, sem teto, continua podendo.
+- **Impasse ao rebaixar ou remover administradores** (`src/rotas.js`, `PUT` e `DELETE /usuarios`):
+  - a pessoa alterada e os administradores são travados numa consulta só, em ordem de id (`WHERE perfil = 'admin' OR usuario = $1 ORDER BY id FOR UPDATE`), antes de ler a pessoa;
+  - se ainda assim vier um impasse (`40P01`), a resposta é 409 "Tente de novo.", e não 500.
+- **Contagem às cegas** (`contagem-cega.js`): o motivo agora também é gravado na auditoria quando a contagem bate depois da 3ª errada. Antes, só era gravado quando a contagem não batia.
+
+**Deixado para o dono (sem mudança)**
+- Pedido com desconto maior dado pelo administrador: quem tem teto não consegue corrigir o pagamento para baixo.
+- Desconto em R$ do administrador: cresce em % quando o pedido diminui.

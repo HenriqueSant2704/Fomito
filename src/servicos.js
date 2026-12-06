@@ -7,7 +7,7 @@ const loja = require('./loja');
 const whatsapp = require('./whatsapp');
 const { erro, falhar, arred, numero, texto, soDigitos, formatarTelefone, separarNumero } = require('./util');
 const { montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, SO_ADMIN_AJUSTA, MAX_A_MAIS,
-  opcoesEscolha, vaiParaCozinha, formasDaFrente, servicoDaMesa, podeAjustar, conferirTeto, limiteDe } = require('./regras');
+  opcoesEscolha, vaiParaCozinha, formasDaFrente, servicoDaMesa, valorDoServico, podeAjustar, conferirTeto, limiteDe } = require('./regras');
 const turno = require('./turno');
 const { montarComprovante } = require('./comprovante-convenio');
 const estoque = require('./estoque');
@@ -365,7 +365,11 @@ async function vendaDaCorrecao(c, caixa, m) {
     const { rows: [cmd] } = await c.query('SELECT * FROM comandas WHERE numero = $1', [m.comanda]);
     if (!cmd) return null;
     const partes = (await pagamentosDaComanda(c, caixa, m.comanda)).filter((x) => !x.desfeita);
-    return { base: arred(Number(cmd.total) + (servicoDaMesa(cmd) || 0)), somaPartes: arred(partes.reduce((t, x) => t + Number(x.valor), 0)), onde: 'nesta conta' };
+    /* Lote 6c: mesa fechada com o serviço gravado (o valor cobrado): vale ele, sem recalcular. Senão, servicoDaMesa
+       nos dois formatos (número hoje; { bp, valor, aplicado } na Etapa 5) */
+    const gravado = cmd.dados?.fechadaEm && cmd.dados.servico != null ? Number(cmd.dados.servico) : NaN;
+    const servico = Number.isFinite(gravado) ? gravado : valorDoServico(servicoDaMesa(cmd));
+    return { base: arred(Number(cmd.total) + servico), somaPartes: arred(partes.reduce((t, x) => t + Number(x.valor), 0)), onde: 'nesta conta' };
   }
   if (['entrega', 'balcao'].includes(m.tipo) && m.pedido) {
     const { rows: [pl] } = await c.query('SELECT total FROM pedidos WHERE num = $1', [Number(m.pedido)]);
@@ -398,12 +402,18 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '', usuario
       const quem = usuario || perfil;
       if (!podeAjustar(quem)) falhar(403, SO_ADMIN_AJUSTA);
       const venda = await vendaDaCorrecao(c, caixa, m);
-      if (venda) {
+      /* Lote 6c: base que não é número cai na conferência por parte (abaixo), com o limite de R$ 200 */
+      if (venda && Number.isFinite(venda.base) && Number.isFinite(venda.somaPartes)) {
         const somaDepois = arred(venda.somaPartes - Number(antes.valor) + depois.valor);
         if (somaDepois - venda.base > MAX_A_MAIS + 0.005) falhar(400, `O valor a mais passa de R$ ${MAX_A_MAIS},00 ${venda.onde}. Confira o valor digitado.`);
         /* O teto só pesa quando a correção diminui o que foi pago (um desconto dado antes por quem podia não trava a correção para cima) */
         if (depois.valor < Number(antes.valor)) conferirTeto(quem, venda.base, somaDepois, venda.onde);
-      } else conferirTeto(quem, Number(antes.valor), depois.valor, 'neste pagamento');
+      } else {
+        /* Venda não encontrada (pagamento antigo sem ligação), lote 6c: o limite de R$ 200 a mais vale; quem tem teto
+           não diminui o valor (sem a venda, não há como somar as correções anteriores) */
+        if (depois.valor - Number(antes.valor) > MAX_A_MAIS + 0.005) falhar(400, `O valor a mais passa de R$ ${MAX_A_MAIS},00 neste pagamento. Confira o valor digitado.`);
+        if (depois.valor < Number(antes.valor) && limiteDe(quem, 1) !== null) falhar(403, 'Esta venda é antiga demais para corrigir o valor; peça ao administrador.');
+      }
     }
     if (['comanda', 'entrega', 'balcao', 'rapida'].includes(m.tipo) && novo.forma) {
       Object.assign(depois, conferirPagamento({ forma: novo.forma, valor: depois.valor, recebido: novo.recebido }));
