@@ -139,6 +139,45 @@ Roteiros já escritos e ainda pendentes no `RELATORIO-MUDANCAS.md`: Etapa 1, Eta
 - [ ] **Equipe:** avisada do horário, com logins e senhas em mãos; guias de operação (`docs/operacao/`) entregues; contingência sem internet explicada (D19); quem testa o quê definido (seção 4.3).
 - [ ] **Contato de suporte** configurado (Configurações › suporte; o padrão em `src/padrao/config.json` é o WhatsApp do Miguel). **A confirmar** quem atende no primeiro dia.
 
+### 1.7 Variáveis do Render e medição do IP (segurança antes da publicação)
+
+A branch `seguranca` (`RELATORIO-MUDANCAS.md`, "Segurança antes da publicação") passa a ler duas variáveis novas, `URL_PUBLICA` e `TRUST_PROXY`, e a avisar no log quando a configuração de produção está incompleta. Nenhum valor de credencial vai para conversa, documento ou commit.
+
+| Variável | Valor em produção | Por quê |
+|---|---|---|
+| `NODE_ENV` | `production` (já está no `render.yaml`) | Cookie de sessão só em HTTPS e os avisos de produção no log |
+| `URL_PUBLICA` | O endereço público, ex.: `https://fomito.onrender.com` (com ou sem a barra do fim) | Os links do WhatsApp (conta nova e avaliação) deixam de usar o `Host` da requisição, que pode ser trocado por quem chama. Também vale como "próprio site" na trava de CSRF. Sem ela, o log mostra "⚠ URL_PUBLICA não definida" |
+| `JWT_SECRET` | Novo, com 16 ou mais caracteres, trocado no D-1 (seção 4.2) | Assina as sessões. Trocar desconecta todo mundo (seção 0, item 5) |
+| `ADMIN_PASSWORD` | Só para criar o primeiro administrador, com 6 ou mais caracteres | Se o admin já existe, a variável não muda nada (seção 0, item 4) |
+| `WHATSAPP_SIMULAR` | **Ausente** (apagar a variável; não basta `0`) | Com `1`, nenhuma mensagem vai para o cliente e o log mostra "⚠ WHATSAPP_SIMULAR=1 em produção" |
+| `TRUST_PROXY` | **Vazio até medir** (vale 1, o de hoje). Depois da medição, o valor medido | Diz quantos proxies há na frente do Fomito. Desse valor sai o IP que os limites usam: login, códigos no WhatsApp, trava do cliente e conexões do tempo real |
+
+Continuam como estão: `DATABASE_URL`, `TZ`, `ADMIN_USER`, `ADMIN_NAME` e, se o Miguel quiser no Teste, `ESTOQUE=1`. Se o serviço for gerido pelo Blueprint (item 2 da seção 7), acrescentar `URL_PUBLICA` e `TRUST_PROXY` no `render.yaml` com `sync: false`.
+
+**Medição do IP no Teste do Render (antes de publicar).** Não dá para medir daqui quantos proxies o Render põe na frente.
+- Com o valor errado, todos os clientes podem parecer um IP só: os limites travariam a loja inteira, e a trava do cliente voltaria a valer para a conta toda.
+- Com o valor errado no outro sentido, quem chama pode inventar o próprio IP pelo cabeçalho `X-Forwarded-For` e escapar dos limites.
+
+Roteiro, no serviço Teste com a branch publicada, `TRUST_PROXY` vazio e `URL_PUBLICA` com o endereço do Teste:
+1. Cadastre um cliente de teste no cardápio do Teste, com uma senha conhecida.
+2. **Aparelho A** (celular no 4G): digite a senha errada 5 vezes. A 6ª tentativa, mesmo com a senha certa, mostra "Senha incorreta várias vezes. Aguarde 15 minutos…".
+3. **Aparelho B** (computador em outra rede, Wi-Fi de casa): entre com a senha certa.
+   - **Entrou:** o Fomito enxerga IPs diferentes. Siga para o passo 4.
+   - **Recebeu "Senha incorreta várias vezes":** o Fomito está vendo o IP do proxy, igual para todos. Ponha `TRUST_PROXY=2`, publique de novo e repita do passo 2 com outro cliente de teste.
+4. **Endereço inventado:** no computador do passo 3, erre a senha 5 vezes pelo cardápio, até travar. Depois, no terminal do mesmo computador, mande a senha certa com um IP inventado:
+   `curl -s -X POST https://<endereço do Teste>/api/cliente/entrar -H "Content-Type: application/json" -H "X-Forwarded-For: 203.0.113.9" -d "{\"telefone\":\"<celular de teste>\",\"senha\":\"<senha certa>\"}"`
+   - **Respondeu "Senha incorreta várias vezes":** certo, o IP inventado foi ignorado.
+   - **Entrou:** o valor está alto demais. Diminua `TRUST_PROXY` (de 2 para 1) e repita.
+5. Anote o valor que passou nos passos 3 e 4. Ele vai para o `TRUST_PROXY` de produção, no mesmo plano e com o mesmo caminho até o Fomito. Apague o cliente de teste.
+
+**Com a Cloudflare na frente** (domínio próprio com o proxy da Cloudflare ligado), o `X-Forwarded-For` chega com dois endereços: o do cliente, posto pela Cloudflare, e o da Cloudflare, posto pelo Render.
+- O caminho é `TRUST_PROXY=2`, confirmado pelo mesmo roteiro, feito pelo domínio da Cloudflare.
+- A Cloudflare também manda `CF-Connecting-IP`, com o IP do cliente. O Fomito **não** usa esse cabeçalho. Ele só seria confiável se toda chamada passasse pela Cloudflare, e o endereço `onrender.com` continua aberto: qualquer pessoa pode chamá-lo direto, com um `CF-Connecting-IP` inventado.
+
+- [ ] Variáveis conferidas no Environment do Render de produção (tabela acima), sem copiar valores para fora do painel.
+- [ ] IP medido no Teste do Render (passos 1 a 5) e `TRUST_PROXY` definido com o valor medido.
+- [ ] Log da subida em produção sem as linhas "⚠ WHATSAPP_SIMULAR" e "⚠ URL_PUBLICA".
+
 ---
 
 ## 2. Inventário do que muda no banco
@@ -550,6 +589,8 @@ Rotina dos 7 primeiros dias: ao abrir, o log da noite; ao fechar, "Conferir sald
 - [ ] Render em plano pago, uma instância, health check em `/saude`
 - [ ] Senha do Neon trocada e `DATABASE_URL` atualizada no Render
 - [ ] `JWT_SECRET` trocado no Render
+- [ ] Variáveis da seção 1.7 no Render: `NODE_ENV`, `URL_PUBLICA`, `JWT_SECRET`, `ADMIN_PASSWORD`, `WHATSAPP_SIMULAR` ausente e `TRUST_PROXY` com o valor medido
+- [ ] IP medido no Teste do Render (seção 1.7) antes de publicar
 - [ ] Senha do admin trocada pelo sistema
 - [ ] Backup do Neon e restauração testados
 - [ ] `psql` e `pg_dump` na versão do Neon (ou mais nova) e pasta fora do repositório para os backups e o `caixa-zerado.sql`
@@ -624,3 +665,4 @@ Rotina dos 7 primeiros dias: ao abrir, o log da noite; ao fechar, "Conferir sald
 17. Lançamentos manuais com o código `vale` no Neon, que passa a se chamar "Vale-refeição" (risco da Etapa 5).
 18. `wa_auth` com linhas no Neon antes e depois do caixa zerado (no ensaio local estava vazia).
 19. Mensagem automática a clientes sumidos: ligada ou desligada no Neon (D12).
+20. Quantos proxies o Render põe na frente do Fomito (e se haverá Cloudflare com domínio próprio): o valor de `TRUST_PROXY` sai da medição da seção 1.7, no Teste do Render.
