@@ -55,17 +55,17 @@ Guarde bem a senha de administrador. Se esquecer e não houver outro administrad
 ## 2. Rotina
 
 ### 2.1 Antes do primeiro dia (uma vez só)
-1. **Caixas** (Configurações › Caixa › Caixas): confira a gaveta do balcão, o cofre, a conta do banco ou Pix, as maquininhas e uma bolsa para cada motoboy e garçom com pochete. Veja a seção 2.10.
-2. **Formas de pagamento** (Configurações › Caixa › Formas de pagamento): confira onde cada forma aparece, em quais caixas entra, a taxa e o prazo de cada maquininha, e escolha **Como mostrar a taxa** (seção 2.10).
+1. **Caixas** (Configurações › Caixas): confira a gaveta do balcão, o cofre, a conta do banco ou Pix, as maquininhas e uma bolsa para cada motoboy e garçom com pochete. Veja a seção 2.10.
+2. **Formas de pagamento** (Configurações › Pagamentos): confira onde cada forma aparece, em quais caixas entra, a taxa e o prazo de cada maquininha, e escolha **Como mostrar a taxa** (seção 2.10).
 3. **Equipe** (seção 2.9):
    1. confira os perfis prontos (Atendente, Gerente e Caixa) e ajuste o que cada um pode;
    2. crie o acesso de cada pessoa com o **Tipo de acesso** certo e entregue usuário e senha.
 4. **Cardápio** (seção 2.11):
    1. Confira as 6 categorias, nesta ordem: **Lanches**, **Jantinha**, **Espetos**, **Porções**, **Bebidas** e **Doces**, e a ordem dos itens dentro de cada uma.
    2. Na lista de Produtos, filtre a categoria **Bebidas** e toque em **Desmarcar todos** em "Vai para a cozinha". Sem isso, a Frente de caixa não vende bebidas e as bebidas das mesas não saem prontas na hora.
-5. **Configurações**: **Funcionamento** (horário e dias), **Entrega** (taxa e tempo estimado), impressora e som, WhatsApp conectado.
+5. **Configurações**: **Loja** (horário, dias, taxa e tempo de entrega), **Impressora e som** e **WhatsApp** conectado.
 6. **Celulares da equipe**: cada garçom instala o app "Garçom" e cada motoboy, o app "Entregas", ativa os avisos e toca em **Enviar aviso de teste** (veja os guias deles).
-7. **Serviço da mesa** (se a loja cobrar): ligue só **depois** que os celulares dos garçons estiverem atualizados (seção 2.10).
+7. **Serviço da mesa** (Configurações › Mesa, se a loja cobrar): ligue só **depois** que os celulares dos garçons estiverem atualizados (seção 2.10).
 8. Faça um pedido de teste de ponta a ponta e cancele em seguida.
 
 ### 2.2 Todo dia
@@ -92,7 +92,7 @@ Página inicial do administrador (e de quem tem "Visão geral (faturamento)" no 
 No topo do painel há o interruptor **Recebendo pedidos**.
 - Desligue para pausar: aparece **Pedidos pausados**. O cardápio continua aberto, mas o cliente não consegue pedir.
 - Ligue de novo para voltar a receber.
-- Fora dos dias e do horário de Configurações › Funcionamento, a loja fecha sozinha ("Fora do horário"). Pelo painel, ainda é possível lançar pedidos.
+- Fora dos dias e do horário de Configurações › Loja, a loja fecha sozinha ("Fora do horário"). Pelo painel, ainda é possível lançar pedidos.
 - O interruptor aparece só para quem tem "Pedidos" no perfil.
 
 ### 2.6 O que muda para o administrador no atendimento
@@ -122,7 +122,7 @@ No topo do painel há o interruptor **Recebendo pedidos**.
   - Pagamento antigo, sem ligação com a venda: quem tem limite não diminui o valor ("Esta venda é antiga demais para corrigir o valor; peça ao administrador.").
   - Numa conta de mesa com serviço, corrigir uma parte refaz o serviço da conta na mesma proporção, sem passar do valor cheio.
 - **Nova movimentação**: você escolhe a **Data** do lançamento e a **Forma do repasse** (qualquer forma cadastrada, menos o convênio). No perfil, a data e a forma do repasse são da permissão "Revisar fechamento, travar mês, alterar dias anteriores, remover comprovante".
-- **Caixas**: você vê todos os caixas, usa **Editar**, **+ Novo caixa** e **Mostrar desativados**. No perfil, ver todos os caixas é "Usar todos os caixas", e editar ou criar caixa é "Configurações".
+- **Caixas**: você vê todos os caixas, usa **Editar** e **Mostrar desativados**. O **Novo caixa** fica em Configurações › Caixas (desde 07/12, um lugar só). No perfil, ver todos os caixas é "Usar todos os caixas", e editar ou criar caixa é "Configurações".
 
 ### 2.7 Histórico de fechamentos e Travar mês
 Caixas › **Histórico de fechamentos**.
@@ -237,40 +237,54 @@ Exemplo: no perfil Caixa, liberar "Clientes" só para a Bia (marcar) e bloquear 
   3. com "Dar desconto ou acréscimo" marcado, aparece na mesma linha **até __ %**, obrigatório, de 0% a 100% (decisão do dono de 07/12). Para não limitar, informe 100%; com 0%, a pessoa só dá acréscimo. Em branco, aparece "Informe o limite de desconto do perfil, de 0% a 100%. Para não limitar, informe 100%.". Perfis salvos antes sem o número continuam sem limite até você editá-los;
   4. toque em **Criar perfil** ou **Salvar perfil**.
 - **Excluir** só funciona num perfil sem ninguém. Com pessoas, a lixeira fica desligada; o mouse sobre ela mostra "Troque o perfil das pessoas antes de excluir". O Atendente não se exclui (pode ser editado).
-- No Atendente, "Ajustar a diferença do fechamento" muda junto a opção de Configurações › Caixa (o mouse sobre "Do sistema", no topo da janela, lembra isso).
+- No Atendente, "Ajustar a diferença do fechamento" também acerta a opção antiga da loja com o mesmo nome (ela não aparece mais em Configurações).
 
 **Quando você muda uma permissão:** vale na hora, sem a pessoa sair do sistema.
 - A tela dela mostra "Seu acesso foi alterado pelo administrador." e o menu muda.
 - Se a página aberta deixou de ser permitida, ela vai para a primeira página permitida.
 - Perfil sem nenhuma tela: a pessoa vê "Seu perfil não tem telas liberadas. Fale com o administrador.", com o menu vazio.
 
-**Funcionário saiu da loja:** toque na lixeira (**Remover acesso**). Se ele tinha bolsa, feche a bolsa e tire o nome dele dos usuários do caixa (Configurações › Caixa › Caixas).
+**Funcionário saiu da loja:** toque na lixeira (**Remover acesso**). Se ele tinha bolsa, feche a bolsa e tire o nome dele dos usuários do caixa (Configurações › Caixas).
 
 ### 2.10 Configurações
-Iniciais (no topo) › **Configurações**. Depois de mudar, toque em **Salvar alterações**. Aparece para o administrador e para quem tem "Configurações" no perfil.
+Iniciais (no topo) › **Configurações**. Aparece para o administrador e para quem tem "Configurações" no perfil. Desde 07/12 é uma linha só de abas, na ordem de montar a loja:
 
 | Aba | O que se configura |
 |---|---|
-| **Sua marca** | Nome, logo, cores e fontes da loja |
+| **Loja** | Cartão **Contato e endereço** (rua, número, bairro, cidade, telefone e link do mapa), cartão **Horário** (abre e fecha, dias de funcionamento; a etiqueta ao lado do título mostra como aparece no cardápio) e cartão **Entrega** (taxa e tempo estimado) |
+| **Pagamentos** | Tabela das **Formas de pagamento** e **Como mostrar a taxa** (só o administrador) |
+| **Caixas** | Tabela dos caixas (nome, tipo, quem usa, formas que entram e situação), **Novo caixa**, **Permissões** (atalho para Equipe › Perfis, só o administrador) e as **Categorias** de entrada e de saída |
+| **Mesa** | **Serviço da mesa** |
+| **Impressora e som** | Imprimir o cupom ao iniciar o pedido, largura do papel, vias, cupom de teste, textos do cupom (também usados no comprovante da conta da mesa); volume do som de novo pedido e **Testar som** |
 | **WhatsApp** | Conexão do WhatsApp da loja e mensagens automáticas (seção 2.12) |
-| **Impressora e som** | Imprimir o cupom ao iniciar o pedido, largura do papel, vias, cupom de teste, textos do cupom (também usados no comprovante da conta da mesa); som de novo pedido e volume |
-| **Funcionamento** | Telefone, endereço, horário, dias de funcionamento e link do mapa |
-| **Entrega** | **Taxa de entrega** (valor único para toda a cidade) e **tempo estimado** |
-| **Caixa** | Abas **Caixas**, **Formas de pagamento**, **Serviço da mesa** e **Categorias**; cartão **Fechamento e permissões** |
+| **Sua marca** | Nome, logo, cores e fontes da loja |
 
-Quem tem "Configurações" no perfil muda quase tudo daqui, inclusive a **Entrega** e o **Serviço da mesa**. Ficam só com o administrador:
-- a aba **Formas de pagamento**, com **Como mostrar a taxa**. Ela nem aparece para os outros (confirmado pelo dono em 07/12);
+**Como salvar:**
+- Nas abas Loja, Pagamentos ("Como mostrar a taxa"), Mesa, Impressora e som, WhatsApp e Sua marca, mude o que quiser (pode passar de uma aba para outra: nada se perde) e toque em **Salvar alterações**, na faixa de baixo. Vai só o que mudou; sem mudança, aparece "Nenhuma alteração para salvar.".
+- Os cadastros (formas de pagamento, caixas e categorias) salvam na própria janela, em **Criar** ou **Salvar**.
+- Saiu de Configurações sem salvar: o contato, o endereço, o horário, a taxa e o tempo de entrega, o serviço da mesa e o modo da taxa voltam ao que está gravado. As mudanças de marca, WhatsApp e impressora ficam como você deixou até salvar.
+- Se outra pessoa mudar alguma coisa (a taxa de entrega, um texto do WhatsApp) enquanto você mexe em outra, o seu Salvar não desfaz a mudança dela: vai só o que você mexeu.
+- Se uma parte não puder ser salva, a mensagem diz o que foi salvo e o que não foi, com o motivo (ex.: "Salvo: Entrega e configurações. Não salvo: contato, endereço e horário (…)."). O que não foi salvo continua na tela para tentar de novo. Se você não tiver permissão para alguma parte, nada é enviado.
+- A explicação de cada campo aparece ao parar o mouse sobre ele.
+
+**O som de novo pedido** liga e desliga só no **botão do som** do topo (ao lado do sino dos avisos). A escolha vale para aquele computador: cada balcão escolhe o seu. Em Impressora e som ficam o **Volume** e **Testar som**.
+
+Quem tem "Configurações" no perfil vê todas as abas menos **Pagamentos**, e muda inclusive o **contato, o endereço e o horário** da Loja (mesmo sem a permissão "Cardápio", decisão do dono de 07/12; produtos e preços continuam só com "Cardápio"), a **Entrega** e o **Serviço da mesa**. Ficam só com o administrador:
+- a aba **Pagamentos** (formas de pagamento e **Como mostrar a taxa**). Ela nem aparece para os outros (confirmado pelo dono em 07/12);
 - as **Formas que entram aqui**, no cadastro de cada caixa (veja abaixo);
-- o cartão **Fechamento e permissões** (Equipe e Perfis são só do administrador).
+- o botão **Permissões** da aba Caixas (Equipe e Perfis são só do administrador).
 
-**Configurações › Entrega:**
-- **Taxa de entrega (R$)**: valor único para toda a cidade, até R$ 100,00. Com 0, o cardápio mostra "Frete grátis". Pedidos já feitos mantêm a taxa da época.
+Quem não tem "Configurações" não vê a página. Links antigos para "Configurações › Caixa" abrem a aba **Caixas**.
+
+**Configurações › Loja › Entrega:**
+- **Taxa de entrega** (campo com R$): valor único para toda a cidade, até R$ 100,00. Com 0, o cardápio mostra "Frete grátis". Pedidos já feitos mantêm a taxa da época.
 - **Tempo estimado** (obrigatório, ex.: "35–50 min").
 - Valor fora do formato: "Informe a taxa em reais, por exemplo 7,50."
 - Se a taxa mudar enquanto um cliente (ou o atendente, no Lançar pedido) está fechando um pedido de entrega, o total muda e aparece "A taxa de entrega mudou de R$ X para R$ Y. Confira o total." Se o pedido já foi enviado com a taxa velha, aparece **Taxa de entrega atualizada**, com o total novo, para confirmar de novo.
 
-**Configurações › Caixa › Caixas:**
-- **+ Novo caixa** ou **Editar**:
+**Configurações › Caixas:**
+- A tabela mostra cada caixa com **Tipo**, **Quem usa** ("Toda a equipe" ou os nomes), **Formas que entram** ("Só guarda valores" quando nenhuma) e a **Situação** (Ativo, Inativo ou Histórico). O saldo e o extrato ficam só na página Caixas.
+- **Novo caixa** (só aqui) ou o lápis da linha (**Editar**):
   - **Nome** e **Tipo** (Dinheiro físico, Caixa do entregador, Conta bancária, Maquininha / carteira digital, App de delivery, Outro);
   - **Formas que entram aqui**: uma opção por forma do cadastro (as desligadas aparecem com "(desligada)"). Sem nenhuma marcada, o caixa só guarda valores, como o cofre. Se o caixa sair de uma forma em que era o caixa que já vem marcado, a forma volta a "Caixa de quem recebe".
     - Só o administrador escolhe. Quem tem só "Configurações" vê "As formas de pagamento que entram neste caixa são escolhidas pelo administrador.", e o caixa que essa pessoa cria começa sem receber nenhuma forma, até você marcar;
@@ -282,12 +296,13 @@ Quem tem "Configurações" no perfil muda quase tudo daqui, inclusive a **Entreg
   - **Exigir foto do comprovante nas saídas**;
   - **Caixa ativo**.
 - **Desativar um caixa:** em Editar, desligue **Caixa ativo**. Não dá para desativar caixa aberto, com saldo ou o único que abre e fecha. Com saldo, use **Fazer repasse** e depois desative. O histórico continua.
-- **Reativar:** na página Caixas, toque em **Mostrar desativados** › **Ativar**.
-- **Fechamento e permissões:** o interruptor "Permitir que o atendente faça o ajuste…" saiu daqui. O cartão diz "Ajustar a diferença, ver saldos e dar desconto ficam nos perfis da equipe." e tem o botão **Abrir Equipe › Perfis**.
+- **Reativar:** na página Caixas, toque em **Mostrar desativados** › **Ativar** (ou, aqui, no lápis do caixa, ligue **Caixa ativo**).
+- **Permissões:** ajustar a diferença do fechamento, ver saldos e dar desconto ficam nos perfis da equipe. O botão abre Equipe › Perfis.
+- **Categorias** (no mesmo lugar, abaixo dos caixas): **Entradas** e **Saídas**, por grupo, com o número de usos. **Nova** cria uma categoria; o lápis edita (nome, grupo e ativa). A etiqueta "do sistema" mostra, ao parar o mouse, as categorias do sistema, que não se editam nem se escolhem no lançamento.
 
-**Configurações › Caixa › Formas de pagamento** (só o administrador, decisão do dono de 07/12):
-- A tabela mostra cada forma com: **Quando o dinheiro chega** ("Pede troco", "Na hora", "Cai em 30 dias", "Cobrado no fechamento do convênio"), **Taxa** (ex.: "3,19% + R$ 0,10"), **Entra em** (o caixa que já vem marcado ou "Caixa de quem recebe") e **Ativa**.
-- **Nova forma** ou **Editar**:
+**Configurações › Pagamentos** (só o administrador, decisão do dono de 07/12):
+- A tabela mostra cada forma numa linha: **Quando chega** ("Pede troco", "Na hora", "Cai em 30 dias", "No fechamento do convênio"), **Taxa** (ex.: "3,19% + R$ 0,10"), **Entra em** (o caixa que já vem marcado ou "Caixa de quem recebe"; ao parar o mouse, todos os caixas da forma) e **Situação** (Ativa ou Inativa). No celular, cada forma vira um cartão.
+- **Nova forma** ou o lápis da linha (**Editar**):
   1. **Nome** (ex.: "Crédito Stone") e **Tipo** (Crédito, Débito, Pix, Vale-refeição, Vale-alimentação, App de delivery, Outro). "O tipo não muda depois que a forma foi usada." Dinheiro e Convênio são do sistema: há um de cada;
   2. **Onde aparece**: Cardápio online, Balcão e Frente de caixa, Entrega, Mesa (pelo menos um). Com "Cardápio online", a forma precisa valer também na Entrega e no Balcão, porque o pedido do cardápio pode ser entrega ou retirada;
   3. **Entra nos caixas** e **Caixa que já vem marcado** (ou "Caixa de quem recebe"). O caixa marcado precisa estar entre os caixas da forma;
@@ -302,20 +317,20 @@ Quem tem "Configurações" no perfil muda quase tudo daqui, inclusive a **Entreg
 - **Dias úteis:** não contam sábado, domingo, feriados bancários nacionais nem 31/12. Feriados estaduais e municipais não entram. Em dias corridos, o prazo não pula para o próximo dia útil.
 - **Correção de uma venda:** na mesma forma, valem a taxa e o prazo da época da venda; numa forma diferente, os atuais da forma nova.
 
-**Como mostrar a taxa** (na mesma aba, para todas as formas):
-- **Lançar a saída "Taxa da maquininha" a cada venda** (o saldo do caixa fica igual ao extrato). É o padrão.
+**Como mostrar a taxa** (na mesma aba, para todas as formas; vale depois de **Salvar alterações**):
+- **Lançar no caixa a cada venda**: lança a saída "Taxa da maquininha" (o saldo do caixa fica igual ao extrato). É o padrão.
   - Cada venda com taxa gera uma saída "Taxa da maquininha · …" no mesmo caixa (no Pix, "Taxa do Pix"; no vale, "Taxa do vale"; no "Pago no app", "Comissão do app").
   - A saída acompanha a venda: corrigir ou desfazer a venda corrige ou desfaz a taxa junto. Ela não se cancela sozinha ("Acompanha a venda: corrija ou desfaça o pagamento.").
   - No fechamento, a conferência da maquininha continua pelo valor bruto (o extrato). A janela mostra "Taxas descontadas: R$ Y. O destino recebe o valor já sem as taxas.", e o destino se chama **Destino do cartão, do Pix e dos vales**. Quem fecha às cegas não vê as taxas: vê "O cartão e o Pix seguem para o destino definido pelo administrador.".
   - Trocar o modo vale para as próximas vendas. Uma correção na mesma forma segue o modo e a taxa da época da venda.
-- **Mostrar a taxa só nos relatórios** (o caixa fica com o valor bruto). A taxa aparece só em Relatórios › Formas de pagamento e A receber.
+- **Mostrar só nos relatórios** (o caixa fica com o valor bruto). A taxa aparece só em Relatórios › Formas de pagamento e A receber.
 
 **A receber na página Caixas:** em cada caixa com vendas a prazo, embaixo do saldo, aparece "A receber R$ X · próximo R$ Y em dd/mm". O detalhe está em Relatórios › A receber (seção 2.8). Só mostra; o saldo e o fechamento não mudam. Quem não tem "Ver saldos dos caixas" não vê esses valores.
 
-**Configurações › Caixa › Serviço da mesa:**
+**Configurações › Mesa (Serviço da mesa):**
 - Quem muda: você e quem tem "Configurações" no perfil.
-- **Cobrar serviço na conta da mesa** (ligado ou desligado), **Percentual** (de 0 a 30, ex.: 10) e **Na conta**: "Já vem incluído (o garçom pode retirar)" ou "Só entra se o garçom incluir". Toque em **Salvar serviço**.
-- **"Ligue só depois de atualizar os celulares dos garçons."** Um celular com a versão antiga manda o total sem o serviço, e a conta é recusada com "A conta mudou".
+- **Cobrar serviço na conta da mesa** (ligado ou desligado), **Percentual (%)** (de 0 a 30, ex.: 10) e **Na conta**: "Já vem incluído" (o garçom pode retirar) ou "Só se o garçom incluir". Toque em **Salvar alterações**.
+- **Ligue só depois de atualizar os celulares dos garçons.** Um celular com a versão antiga manda o total sem o serviço, e a conta é recusada com "A conta mudou".
 - Cada mesa guarda o serviço de quando abriu: mudar o percentual ou o "Na conta" com a mesa aberta não muda a conta dela. Mesa aberta antes de ligar o serviço não ganha o serviço sozinha (dá para tocar em **Incluir serviço**).
 - O garçom (no app), o caixa (na Frente de caixa, com a conta aberta em Contas para receber) e você (em Comandas) tocam em **Retirar serviço** ou **Incluir serviço** antes do primeiro pagamento, sem motivo. Fica registrado quem fez e quando.
 - O serviço é dividido entre os garçons na proporção do que cada um lançou. O que o cliente pediu pelo QR vai para o garçom que fechou a conta; se quem fechou foi o caixa, fica dividido entre os garçons da mesa. Atendente e administrador não recebem.
@@ -367,7 +382,7 @@ Configurações › **WhatsApp**.
 2. No celular da loja, abra o WhatsApp › Aparelhos conectados › Conectar aparelho e leia o código.
 3. A etiqueta muda para **Conectado**. Teste em **Enviar mensagem de teste**.
 
-Use um número exclusivo da loja, não um WhatsApp pessoal. Em **Mensagens automáticas**, ligue ou desligue cada mensagem e ajuste o texto (as variáveis entre chaves, como {nome} e {pedido}, são preenchidas sozinhas).
+Use um número exclusivo da loja, não um WhatsApp pessoal. Em **Mensagens automáticas**, cada mensagem é uma linha com o liga/desliga. Para mudar o texto, toque no nome da mensagem: abrem o texto, os botões das variáveis (como {nome} e {pedido}, que são preenchidas sozinhas; o botão coloca a variável onde está o cursor) e a prévia com dados de exemplo. Toque em **Salvar alterações** para gravar.
 
 ### 2.13 Clientes, Convênios, Avaliações e Estoque
 - **Clientes:** duas abas no topo, **Clientes** e **Reativar** (a escolhida fica lembrada neste computador).
@@ -402,9 +417,9 @@ Use um número exclusivo da loja, não um WhatsApp pessoal. Em **Mensagens autom
 | **"A conta mudou…"** | Alguém mudou a conta enquanto ela era recebida. Nada foi cobrado. Confira os itens e receba de novo. |
 | **Garçom recebe "A conta mudou" em toda mesa depois de ligar o serviço** | O celular dele está com a versão antiga. Peça para tocar em **Atualizar** (ou recarregar a página). Enquanto isso, desligue o serviço ou receba a mesa pela Frente de caixa. |
 | **"Em recebimento no caixa por Ana"** e a Ana saiu | Na Frente de caixa, toque em **Assumir**. |
-| **"A forma … está desligada. Atualize a página e escolha outra forma de pagamento."** | A forma foi desligada com a tela aberta. Peça para atualizar a página (**F5**). Se a forma deveria estar ligada, confira em Configurações › Caixa › Formas de pagamento. |
-| **Quem tem "Configurações" não acha as Formas de pagamento** | A aba e as "Formas que entram aqui" dos caixas são só do administrador (seção 2.10), por decisão do dono. |
-| **Caixa novo criado por outra pessoa não recebe nada** | Quem não é administrador cria o caixa sem formas. Abra o caixa em Configurações › Caixa › Caixas › **Editar** e marque as **Formas que entram aqui**. |
+| **"A forma … está desligada. Atualize a página e escolha outra forma de pagamento."** | A forma foi desligada com a tela aberta. Peça para atualizar a página (**F5**). Se a forma deveria estar ligada, confira em Configurações › Pagamentos. |
+| **Quem tem "Configurações" não acha as Formas de pagamento** | A aba Pagamentos e as "Formas que entram aqui" dos caixas são só do administrador (seção 2.10), por decisão do dono. |
+| **Caixa novo criado por outra pessoa não recebe nada** | Quem não é administrador cria o caixa sem formas. Abra o caixa em Configurações › Caixas › lápis (**Editar**) e marque as **Formas que entram aqui**. |
 | **"Remova ou altere o desconto antes de editar o pedido…"** | O pedido tem um desconto em R$ que, com o pedido menor, cresceria em % e passaria do limite de quem está editando (quem não dá desconto tem limite 0). Tire ou mude o desconto e edite de novo, ou peça a edição a quem tem limite maior. |
 | **"Esta venda é antiga demais para corrigir o valor; peça ao administrador."** | Corrija você o valor, pela Movimentações. |
 | **"Esta conta foi paga só no convênio: não há o que redividir."** | Na redivisão, a parte do convênio não muda; só o resto é dividido entre as outras pessoas. Uma conta paga toda no convênio não tem o que redividir. |
@@ -414,7 +429,7 @@ Use um número exclusivo da loja, não um WhatsApp pessoal. Em **Mensagens autom
 | **A Frente de caixa não vende bebida, ou a bebida da mesa vai para a cozinha** | O item está com "Vai para a cozinha" ligado. Cardápio › filtre Bebidas › **Desmarcar todos**. |
 | **Os itens aparecem fora da ordem no cardápio** | Cardápio › Produtos › filtre a categoria e ajuste pela coluna **Ordem**. |
 | **"O cardápio foi alterado em outro aparelho…"** | A tela já foi atualizada. Repita a mudança. |
-| **O cliente não consegue pedir pelo cardápio** | Confira o interruptor **Recebendo pedidos**, o horário e os dias em Configurações › Funcionamento, e se o item está disponível. |
+| **O cliente não consegue pedir pelo cardápio** | Confira o interruptor **Recebendo pedidos**, o horário e os dias em Configurações › Loja, e se o item está disponível. |
 | **"Taxa de entrega atualizada"** | A taxa mudou enquanto o pedido era fechado. Confira o total novo e confirme de novo. |
 | **WhatsApp aparece "Desconectado"** | Configurações › WhatsApp › **Conectar e gerar QR Code** e leia com o celular da loja. Enquanto isso, os pedidos funcionam, mas o cliente não recebe as mensagens. |
 | **Cliente não recebe o código para criar a conta** | O código vai pelo WhatsApp da loja: confira se está **Conectado**. Há limite de códigos por hora (5 por aparelho, 30 por rede e 60 na loja); com "Muitos pedidos de código agora…", peça para tentar mais tarde. Sem o WhatsApp conectado, ou com os 60 códigos da hora esgotados, nenhum cliente novo cria conta pelo cardápio: cadastre o cliente em Clientes › **Novo cliente** e informe a senha a ele (a tela oferece **Enviar pelo meu WhatsApp**). |

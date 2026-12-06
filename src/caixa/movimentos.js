@@ -263,7 +263,7 @@ async function cancelar(id, corpo, usuario) {
   return db.tx(async (c) => {
     const { conta, m } = await travarMovimento(c, id);
     if (m.status === 'cancelado') falhar(409, 'Esse lançamento já foi cancelado.');
-    if (m.origem === 'saldo_inicial') falhar(409, 'O saldo inicial se altera no cadastro do caixa (Configurações › Caixa).');
+    if (m.origem === 'saldo_inicial') falhar(409, 'O saldo inicial se altera no cadastro do caixa (Configurações › Caixas).');
     if (m.origem === 'ajuste_abertura' || m.origem === 'ajuste_fechamento') falhar(409, 'Diferença de caixa se corrige em Histórico de fechamentos → Revisar fechamento.');
     if (m.origem === 'ajuste_diferenca') falhar(409, 'Ajuste da diferença se desfaz em Histórico de fechamentos, no fechamento daquele dia.');
     if (m.origem === 'venda') falhar(409, 'Venda se corrige pelo pagamento do pedido ou da mesa.');

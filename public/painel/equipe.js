@@ -425,7 +425,7 @@ function janelaPerfil(p = null, { duplicar = false } = {}) {
   camada.innerHTML = `
     <form class="folha eq-folha" style="--largura:740px" novalidate>
       <div class="folha__topo"><div class="pilha" style="gap:0"><h2>${editar ? "Editar perfil" : duplicar ? "Duplicar perfil" : "Novo perfil"}</h2>${editar ? `<span class="pequeno suave">${eqEsc(p.nome)}</span>` : ""}</div>
-        <span class="linha" style="gap:8px">${editar && p.sistema ? `<span class="tag tag--cinza" title="Perfil de quem entra como atendente. &quot;Ajustar a diferença do fechamento&quot; aqui também muda a opção de Configurações › Caixa.">Do sistema</span>` : ""}<button type="button" class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></span></div>
+        <span class="linha" style="gap:8px">${editar && p.sistema ? `<span class="tag tag--cinza" title="Perfil de quem entra como atendente. &quot;Ajustar a diferença do fechamento&quot; aqui também acerta a opção antiga da loja com o mesmo nome.">Do sistema</span>` : ""}<button type="button" class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></span></div>
       <div class="campo"><label for="eqPerfilNome">Nome</label><input class="input" id="eqPerfilNome" maxlength="40" value="${eqEsc(duplicar ? `Cópia de ${p.nome}`.slice(0, 40) : p?.nome || "")}" placeholder="Ex.: Caixa da noite"></div>
       <div class="eq-lista" data-eq-lista></div>
       <p class="form-erro" data-eq-erro hidden></p>

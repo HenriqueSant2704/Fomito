@@ -771,7 +771,7 @@ async function janelaDesfazerFrente(num) {
 }
 
 /* ---------- Página Caixas: os caixas do restaurante em lista (Etapa 1, 05/12/2026) ----------
-   Quem monta os caixas é o restaurante (Configurações › Caixa): um caixa só, um por atendente, por
+   Quem monta os caixas é o restaurante (Configurações › Caixas): um caixa só, um por atendente, por
    motoboy, por maquininha, o cofre... Aqui cada caixa é uma linha, com o que tem, e ABRE e FECHA sozinho.
    O dia da loja abre com o primeiro caixa aberto e fecha quando o último caixa fecha.
    Os números vêm do caixa novo (Fomito.estado.caixa.novo), em centavos. "Saldo" das gavetas e bolsas é só
@@ -920,7 +920,7 @@ const linhaDesativado = (k) => `
 
 function tabelaCaixas() {
   const { caixas } = novoCaixa();
-  if (!caixas.length) return `<div class="card painel-card"><p class="suave">Nenhum caixa disponível para você. ${pode("tela.configuracoes") ? "Crie um caixa em Configurações › Caixa." : "Solicite ao administrador a liberação de um caixa para o seu usuário."}</p></div>`;
+  if (!caixas.length) return `<div class="card painel-card"><p class="suave">Nenhum caixa disponível para você. ${pode("tela.configuracoes") ? "Crie um caixa em Configurações › Caixas." : "Solicite ao administrador a liberação de um caixa para o seu usuário."}</p></div>`;
   const grupos = GRUPOS_CAIXAS.map(([id, titulo, doGrupo]) => ({ id, titulo, lista: caixas.filter(doGrupo) })).filter((g) => g.lista.length);
   const desativados = caixasDesativados(caixas);
   if (!desativados.length) mostrarDesativadosCaixas = false;
@@ -968,7 +968,8 @@ document.addEventListener("click", async (e) => {
 });
 
 /* Topo: só as ações (unir ao dia de hoje e abrir caixas, quando cabem) e os atalhos da página.
-   A explicação do dia fechado ou atrasado fica na faixa do topo do painel (painel.js). */
+   A explicação do dia fechado ou atrasado fica na faixa do topo do painel (painel.js).
+   "Novo caixa" fica só em Configurações › Caixas, o cadastro (07/12, pedido do dono: um lugar só). Editar e Ativar continuam aqui. */
 function topoCaixas() {
   const cx = Fomito.caixa.aberto();
   const comSessao = novoCaixa().caixas.filter((k) => k.controlaSessao);
@@ -978,7 +979,6 @@ function topoCaixas() {
       ${cx && pode("caixa.abrir_fechar") && Fomito.turno.situacao().caixa === "atrasado" ? `<button class="btn btn--contorno btn--sm" data-turno="juntar">${icone("mais", "ic--sm")} Unir ao dia de hoje</button>` : ""}
       ${fechados ? `<button class="btn ${cx ? "btn--contorno" : "btn--primario"} btn--sm" data-abrir-caixa>${icone("dinheiro", "ic--sm")} Abrir caixas</button>` : ""}
       ${podeVer("fechamentos") ? `<button class="btn btn--contorno btn--sm" data-ir-secao="fechamentos">${icone("relogio", "ic--sm")} Histórico de fechamentos</button>` : ""}
-      ${pode("tela.configuracoes") ? `<button class="btn btn--primario btn--sm" data-novo-caixa>${icone("mais", "ic--sm")} Novo caixa</button>` : ""}
     </div>`;
 }
 
@@ -1115,7 +1115,7 @@ const opcoesCaixas = (lista, sel, comSaldo = true) => lista.map((k) => `<option 
 function janelaAbrir(preId = null) {
   const { caixas } = novoCaixa();
   const fechados = caixas.filter((k) => k.controlaSessao && !k.aberto);
-  if (!fechados.length) return toast(caixas.some((k) => k.controlaSessao) ? "Todos os caixas já estão abertos." : "Não há caixas com abertura e fechamento. Crie um em Configurações › Caixa.", "info");
+  if (!fechados.length) return toast(caixas.some((k) => k.controlaSessao) ? "Todos os caixas já estão abertos." : "Não há caixas com abertura e fechamento. Crie um em Configurações › Caixas.", "info");
   const origens = caixas.filter((k) => caixaDisponivel(k));
   const origemPadrao = (origens.find((k) => k.papel === "cofre") || origens[0])?.id;
   const marcado = (k) => (preId ? k.id === Number(preId) : fechados.length === 1 || !(k.usuarios || []).length);
@@ -1478,7 +1478,6 @@ document.addEventListener("click", (e) => {
   if (movCaixa) return verMovimentacoesDoCaixa(Number(movCaixa.dataset.movCaixa));
   const editarCaixa = e.target.closest("[data-editar-caixa]");
   if (editarCaixa) return editarCaixaPelaPagina(Number(editarCaixa.dataset.editarCaixa));
-  if (e.target.closest("[data-novo-caixa]")) return editarCaixaPelaPagina(null);
   /* Página de um dia anterior */
   const dia = e.target.closest("[data-ver-dia]");
   if (dia) return abrirDia(Number(dia.dataset.verDia));
