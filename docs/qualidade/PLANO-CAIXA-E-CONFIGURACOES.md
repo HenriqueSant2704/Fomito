@@ -374,4 +374,6 @@ Base: auditoria das telas Configurações e Equipe (capturas em 1280, 1366 e 390
 | Visual de Configurações | Tirar as frases de ajuda; WhatsApp em lista (nome + liga/desliga, editar com prévia e botões das variáveis); Formas sem quebra (cartões no celular); Funcionamento em dois cartões; detalhes de padrão (campo R$, volume, ícone, botões lado a lado) |
 | Defeitos | Etiqueta "80mm" da prévia do cupom seguir o papel; o liga/desliga do som em um lugar só |
 | Equipe | Pessoas em tabela (filtros, busca e "Novo acesso" na barra); Perfis com ações em ícones; janela do perfil legível (uma coluna por grupo, títulos visíveis, "marcar todos", nomes curtos, limite na linha do desconto); janela da pessoa enxuta (lista de marcar pré-preenchida pelo perfil, etiqueta "Só desta pessoa") |
+| Contato, endereço e horário em Configurações › Loja | **Liberar para quem tem "Configurações"** (caminho próprio, como a Entrega); quem não tem Cardápio continua sem mexer em produtos e preços |
+| Permissões em 3 colunas dentro de cada grupo (janelas do perfil e da pessoa) | **Está bom assim** |
 | Horário por dia, feriado, área de entrega | **Backlog** |
