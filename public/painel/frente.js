@@ -19,7 +19,8 @@
 
 const FR_FORMAS = { dinheiro: "Dinheiro", pix: "Pix", credito: "Crédito", debito: "Débito", convenio: "Convênio" };
 const FR_ICONES = { dinheiro: "dinheiro", pix: "pix", credito: "cartao", debito: "cartao", convenio: "conta" };
-const FR_RENOVAR_MS = 60 * 1000;
+const FR_RENOVAR_MS = 40 * 1000; // a reserva vale 2 minutos no servidor
+const FR_TEMPO_MS = 25 * 1000; // envio sem resposta nesse tempo: tratado como "sem resposta" (AbortController no api.js)
 const FR_MAX_A_MAIS = 200; // igual ao servidor (regras.MAX_A_MAIS)
 const frArred = (n) => Math.round(n * 100) / 100;
 const frEsc = (t) => Fomito.esc(t);
@@ -52,10 +53,14 @@ function frChave() {
 /* Reserva e liberação sem travar os botões da tela (Fomito.api deixa a página "ocupada" enquanto espera) */
 async function frPost(url, corpo, { manter = false } = {}) {
   let r;
+  const ctl = manter || typeof AbortController === "undefined" ? null : new AbortController();
+  const relogio = ctl ? setTimeout(() => ctl.abort(), FR_TEMPO_MS) : null;
   try {
-    r = await fetch(`/api${url}`, { method: "POST", credentials: "same-origin", keepalive: manter, headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo || {}) });
+    r = await fetch(`/api${url}`, { method: "POST", credentials: "same-origin", keepalive: manter, headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo || {}), ...(ctl ? { signal: ctl.signal } : {}) });
   } catch {
     throw new Error("Sem conexão com o servidor. Verifique a internet e tente novamente.");
+  } finally {
+    clearTimeout(relogio);
   }
   const dados = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(dados.error || "Não foi possível concluir a operação. Tente novamente."), { status: r.status });
@@ -123,7 +128,7 @@ function frOpcoesCardapio() {
   return (dados.produtos || []).flatMap((p) => {
     const motivo = p.esgotado ? "Esgotado"
       : p.cozinha !== false ? "Lance pelo pedido para ir à cozinha"
-      : Fomito.temEscolha(p) ? "Tem item incluso para escolher. Lance pelo pedido" : "";
+      : p.escolha?.cat ? "Tem item incluso para escolher. Lance pelo pedido" : ""; // como o servidor: a escolha existe mesmo com as opções esgotadas
     const tams = Fomito.tamanhosDo(p);
     const lista = tams.length ? tams.map((t) => ({ tam: t.id, nome: Fomito.nomeComTamanho(p, t.id), preco: t.preco })) : [{ tam: null, nome: p.nome, preco: p.preco }];
     return lista.map((o) => ({ ...o, id: p.id, cat: cats[p.cat] || "", motivo, chave: Fomito.paraBusca(`${o.nome} ${cats[p.cat] || ""}`) }));
@@ -135,7 +140,7 @@ function frMotivoItem(id) {
   if (!p) return "Item fora do cardápio";
   if (p.esgotado) return "Esgotado";
   if (p.cozinha !== false) return "Lance pelo pedido para ir à cozinha";
-  if (Fomito.temEscolha(p)) return "Tem item incluso para escolher. Lance pelo pedido";
+  if (p.escolha?.cat) return "Tem item incluso para escolher. Lance pelo pedido";
   return "";
 }
 function frBuscarCardapio(texto) {
@@ -442,21 +447,25 @@ async function frLimparVenda() {
   $("#frBuscaVenda")?.focus();
 }
 
-/* Envia a venda. Regras da chave (revisão do servidor):
+/* Envia a venda. Regras da chave (revisões do servidor e final):
      • uma chave que deu certo nunca é usada de novo (a venda seguinte começa sem chave);
-     • sem resposta (rede): a venda fica "pendente" e o reenvio leva EXATAMENTE o mesmo corpo, com a mesma chave;
-     • o servidor respondeu que não gravou (erro com status): a chave é descartada e a próxima tentativa gera outra. */
+     • o servidor RESPONDEU que não gravou (4xx com a mensagem dele): a chave é descartada e a próxima tentativa gera outra;
+     • qualquer outra falha é "sem resposta": rede, tempo esgotado (25 s), 5xx (ex.: o proxy do Render reiniciando depois
+       de a venda ter sido gravada) ou resposta sem JSON. A venda fica "pendente" e o reenvio leva EXATAMENTE o mesmo
+       corpo, com a mesma chave (o servidor devolve a venda, se ela já existir). */
+const frServidorRecusou = (err) => err.status >= 400 && err.status < 500 && err.respondeu;
 async function frEnviarVenda(corpo) {
   const v = frente.venda;
+  let feito;
   try {
-    const feito = await Fomito.acao("POST", "/frente/vender", corpo);
-    v.pendente = null;
-    return feito;
+    feito = await Fomito.acao("POST", "/frente/vender", corpo, { tempo: FR_TEMPO_MS });
   } catch (err) {
-    if (err.status) { v.pendente = null; v.chave = null; throw err; }
-    v.pendente = { corpo };
-    throw Object.assign(new Error("Sem resposta do servidor. A venda pode ter sido registrada: toque em Receber para confirmar a mesma venda (ela não será cobrada duas vezes)."), { rede: true });
+    if (frServidorRecusou(err)) { v.pendente = null; v.chave = null; throw err; }
+    feito = null;
   }
+  if (feito?.num) { v.pendente = null; return feito; }
+  v.pendente = { corpo };
+  throw Object.assign(new Error("Sem resposta do servidor. A venda pode ter sido registrada: toque em Receber para confirmar a mesma venda (ela não será cobrada duas vezes)."), { rede: true });
 }
 
 /* Venda concluída: comprovante (se marcado), aviso, venda limpa e, para celular sem cadastro, a pergunta "Cadastrar este cliente?"
@@ -482,8 +491,8 @@ function frVendaConcluida(resultado, imprimir, cliente) {
 /* "Receber" da Nova venda: abre a janela de receber; a venda vai em um POST só, com a chave da venda e o total mostrado (esperado) */
 async function frReceberVenda() {
   const v = frente.venda;
-  if (!Fomito.turno.conferir({ novo: true })) return;
-  /* Venda sem resposta: reenvia o mesmo corpo (o servidor devolve a venda se ela já foi gravada) */
+  /* Venda sem resposta: reenvia o mesmo corpo (o servidor devolve a venda se ela já foi gravada). Sem a conferência de turno
+     da tela: quem decide é o servidor (a venda pode já estar gravada mesmo que o caixa tenha mudado depois). */
   if (v.pendente) {
     const c = v.pendente.corpo;
     const total = c.ajuste ? c.ajuste.cobrado : c.esperado;
@@ -494,6 +503,7 @@ async function frReceberVenda() {
     return frVendaConcluida(feito, v.pendenteImprimir !== false, cliente);
   }
   if (!v.linhas.length) return;
+  if (!Fomito.turno.conferir({ novo: true })) return;
   const base = frSubtotalVenda();
   const permitido = Fomito.ajusteValor.permitido();
   const aj = permitido ? frCalcAjuste(v.ajuste, base) : { ativo: false, dif: 0, cobrado: base };
@@ -559,6 +569,7 @@ function janelaReceber({ titulo, resumo = [], total, umaForma = false, convenio 
     const podeConvenio = () => !!convenio && (convenio.tipo === "mesa" ? conveniados.length > 0 : !st.partes.length);
     /* Valor desta forma: dinheiro = o que o cliente entregou, até o que falta (o resto é troco); as outras, o digitado ou o que falta */
     const valorDaForma = () => {
+      if (!st.forma) return 0;
       if (st.forma === "dinheiro") return st.recebido.trim() ? frArred(Math.min(Fomito.valor(st.recebido), falta())) : 0;
       if (umaForma || (st.forma === "convenio" && convUnico)) return falta();
       return st.valor.trim() === "" ? falta() : frArred(Fomito.valor(st.valor));
@@ -568,6 +579,7 @@ function janelaReceber({ titulo, resumo = [], total, umaForma = false, convenio 
 
     function problema() {
       if (falta() < 0.005) return null;
+      if (!st.forma) return "Escolha a forma de pagamento do que falta receber.";
       const v = valorDaForma();
       if (st.forma === "dinheiro") {
         if (!st.recebido.trim()) return "Informe o valor recebido em dinheiro.";
@@ -627,15 +639,16 @@ function janelaReceber({ titulo, resumo = [], total, umaForma = false, convenio 
       }
       return `
         <div class="campo">
-          <span class="rotulo-campo">${st.partes.length ? `Falta receber <b class="frente-receber__falta num">${moeda(falta())}</b> · forma de pagamento` : "Forma de pagamento"}</span>
+          <span class="rotulo-campo">${st.partes.length ? `Falta receber <b class="frente-receber__falta num">${moeda(falta())}</b> · ${st.forma ? "forma de pagamento" : "escolha a forma de pagamento"}` : "Forma de pagamento"}</span>
           <div class="frente-formas">${botoesFormas}</div>
           ${convDica}
         </div>
-        ${st.forma !== "convenio" ? CR.html(st.forma, pessoa, st.caixa) : ""}
+        ${st.forma && st.forma !== "convenio" ? CR.html(st.forma, pessoa, st.caixa) : ""}
         ${campos}`;
     }
-    const rotuloBotao = () => (falta() < 0.005 || fecha() ? botao : `Adicionar ${moeda(valorDaForma())} e continuar`);
+    const rotuloBotao = () => (!st.forma && falta() >= 0.005 ? "Escolha a forma de pagamento" : falta() < 0.005 || fecha() ? botao : `Adicionar ${moeda(valorDaForma())} e continuar`);
     function render() {
+      st.travaEnter = Date.now() + 400; // o Enter que fez a janela redesenhar não confirma a próxima forma
       folha.innerHTML = `
         <div class="folha__topo"><h2 id="frRecTitulo">${frEsc(titulo)}</h2><button type="button" class="btn-icone" data-fr-rec-fechar aria-label="Fechar">${icone("fechar")}</button></div>
         <div class="frente-receber__resumo">
@@ -650,17 +663,19 @@ function janelaReceber({ titulo, resumo = [], total, umaForma = false, convenio 
         <div id="frRecForma" class="frente-receber__forma">${blocoForma()}</div>
         ${comprovante ? `<label class="check-linha frente-receber__imprimir"><input type="checkbox" data-fr-rec-imprimir ${st.imprimir ? "checked" : ""}> Imprimir comprovante</label>` : ""}
         <p class="form-erro" id="frRecErro" role="alert" hidden></p>
-        <button type="button" class="btn btn--destaque btn--bloco frente-receber__ok" data-fr-rec-ok>${rotuloBotao()}</button>`;
+        <button type="button" class="btn btn--destaque btn--bloco frente-receber__ok" data-fr-rec-ok ${!st.forma && falta() >= 0.005 ? "disabled" : ""}>${rotuloBotao()}</button>`;
     }
     /* Digitou: só o troco, o "falta" e o nome do botão mudam (o cursor fica no campo) */
     function atualizar() {
       const t = $("#frRecTroco", folha);
       if (t) t.textContent = moeda(troco());
-      $("[data-fr-rec-ok]", folha).textContent = rotuloBotao();
+      const ok = $("[data-fr-rec-ok]", folha);
+      ok.textContent = rotuloBotao();
+      ok.disabled = !st.forma && falta() >= 0.005;
       $("#frRecErro", folha).hidden = true;
     }
     const erro = (msg) => { const el = $("#frRecErro", folha); el.textContent = msg; el.hidden = false; };
-    const focarCampo = () => ($("[data-fr-rec-recebido], [data-fr-rec-valor]", folha) || $("[data-fr-rec-ok]", folha))?.focus();
+    const focarCampo = () => ($("[data-fr-rec-recebido], [data-fr-rec-valor]", folha) || (!st.forma && $("[data-fr-forma]:not([disabled])", folha)) || $("[data-fr-rec-ok]", folha))?.focus();
     const fechar = (resultado = null) => {
       document.removeEventListener("keydown", tecla, true);
       camada.remove();
@@ -693,10 +708,9 @@ function janelaReceber({ titulo, resumo = [], total, umaForma = false, convenio 
       const parte = falta() >= 0.005 ? parteAtual() : null;
       if (parte && !fecha()) {
         /* Parte de várias formas: fica registrada na janela; a próxima forma recebe o que falta */
+        /* Nenhuma forma fica marcada: a pessoa escolhe a próxima (um segundo Enter não fecha a venda numa forma não recebida) */
         st.partes.push(parte);
-        Object.assign(st, { valor: "", recebido: "", convTel: "" });
-        if (st.forma === "convenio" && !podeConvenio()) st.forma = formas[0];
-        st.caixa = CR.acertar(st.caixa, st.forma, pessoa);
+        Object.assign(st, { forma: null, valor: "", recebido: "", convTel: "" });
         render();
         toast(`${moeda(parte.valor)} em ${FR_FORMAS[parte.forma].toLowerCase()} registrado. Falta receber ${moeda(falta())}.`, "check");
         return focarCampo();
@@ -749,8 +763,11 @@ function janelaReceber({ titulo, resumo = [], total, umaForma = false, convenio 
       if (e.target.matches("[data-fr-rec-conv]")) { st.convTel = e.target.value; atualizar(); }
     });
     camada.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && e.target.matches("input:not([type=checkbox])")) { e.preventDefault(); confirmar(); }
-    });
+      if (e.key !== "Enter") return;
+      /* Logo depois de redesenhar (ex.: "Adicionar e continuar"), o Enter não vale: nem no campo nem num botão focado */
+      if (Date.now() < st.travaEnter) { e.preventDefault(); e.stopPropagation(); return; }
+      if (e.target.matches("input:not([type=checkbox])")) { e.preventDefault(); confirmar(); }
+    }, true);
     render();
     focarCampo();
   });
@@ -942,20 +959,23 @@ async function frReservar(assumir) {
     if (err.status === 404) {
       frente.conta = null;
       toast(err.message, "info");
-    } else if (err.status === 409) {
-      Object.assign(k, { estado: "outro", por: (err.message.match(/ por (.+?)\.?$/) || [])[1] || "", msg: err.message });
-    } else Object.assign(k, { estado: "erro", msg: err.message });
+    } else if (err.status === 409 && FR_SENDO_RECEBIDA.test(err.message)) {
+      Object.assign(k, { estado: "outro", por: frQuemRecebe(err.message), msg: err.message });
+    } else Object.assign(k, { estado: "erro", msg: err.message }); // ex.: pedido já pago, caixa fechado
     frPintarContas({ forcar: true });
   }
 }
+/* 409 "A Mesa 07 está sendo recebida no caixa por Ana." (os outros 409 não são "outra pessoa") */
+const FR_SENDO_RECEBIDA = /sendo recebid/;
+const frQuemRecebe = (msg) => (String(msg).match(/ por (.+?)\.?$/) || [])[1] || "";
 /* Renovação: se o administrador assumiu a conta, a tela mostra quem está recebendo */
 async function frRenovar() {
   const k = frente.conta;
   if (!k || k.estado !== "minha") return;
   try { await frPost("/frente/reservar", { [k.tipo]: k.id }); } catch (err) {
     if (frente.conta !== k) return;
-    if (err.status === 409) {
-      Object.assign(k, { estado: "outro", por: (err.message.match(/ por (.+?)\.?$/) || [])[1] || "", msg: err.message });
+    if (err.status === 409 && FR_SENDO_RECEBIDA.test(err.message)) {
+      Object.assign(k, { estado: "outro", por: frQuemRecebe(err.message), msg: err.message });
       clearInterval(frente.renovar);
       toast(err.message, "info");
       frPintarContas({ forcar: true });
@@ -986,7 +1006,7 @@ async function frAcrescentar(o) {
   if (!k || k.tipo !== "mesa" || k.estado !== "minha") return;
   if (!Fomito.turno.conferir({ novo: true })) return;
   try {
-    await Fomito.acao("POST", "/frente/acrescentar", { mesa: k.id, itens: [{ id: o.id, qtd: 1, ...(o.tam ? { tam: o.tam } : {}) }] });
+    await Fomito.acao("POST", "/frente/acrescentar", { mesa: k.id, itens: [{ id: o.id, qtd: 1, ...(o.tam ? { tam: o.tam } : {}) }] }, { tempo: FR_TEMPO_MS });
   } catch (err) { return toast(err.message, "info"); }
   toast(`${o.nome} acrescentado na ${Fomito.comandas.mesaTexto(k.id)}`, "check");
   frPintarContas();
@@ -1019,20 +1039,29 @@ async function frReceberConta() {
     botao: alvo.tipo === "mesa" ? "Receber e fechar a conta" : alvo.p.status === "pronto" ? "Receber e entregar" : "Registrar pagamento",
     enviar: async (partes) => {
       frente.recebida = `${k.tipo}:${k.id}`; // a lista atualiza antes da resposta: sem o aviso "fechada em outro aparelho"
-      if (alvo.tipo === "mesa") return Fomito.acao("POST", `/comandas/${alvo.c.mesa}/fechar`, { pagamentos: partes.map(limpa), pessoas: 1, ajuste, esperado });
-      if (umaForma) {
-        const x = partes[0];
-        return Fomito.acao("POST", `/pedidos/${alvo.p.num}/pagar`, { forma: x.forma, recebido: x.recebido, caixa: x.caixa, ajuste, esperado });
+      const op = { tempo: FR_TEMPO_MS };
+      try {
+        if (alvo.tipo === "mesa") return await Fomito.acao("POST", `/comandas/${alvo.c.mesa}/fechar`, { pagamentos: partes.map(limpa), pessoas: 1, ajuste, esperado }, op);
+        if (umaForma) {
+          const x = partes[0];
+          return await Fomito.acao("POST", `/pedidos/${alvo.p.num}/pagar`, { forma: x.forma, recebido: x.recebido, caixa: x.caixa, ajuste, esperado }, op);
+        }
+        return await Fomito.acao("POST", `/pedidos/${alvo.p.num}/avancar`, { de: "pronto", pagamentos: partes.map(limpa), ajuste, esperado }, op);
+      } catch (err) {
+        frente.recebida = null; // não recebeu: se a conta sumir depois, o aviso "fechada em outro aparelho" volta a valer
+        throw err;
       }
-      return Fomito.acao("POST", `/pedidos/${alvo.p.num}/avancar`, { de: "pronto", pagamentos: partes.map(limpa), ajuste, esperado });
     },
+    /* A janela fecha só quando a conta mudou, outra pessoa está recebendo ou a conta não existe mais (404).
+       Os outros erros (ex.: limite do convênio, caixa sem a forma) aparecem na janela, com as partes mantidas. */
     aoErro: (err) => {
-      if (err.status !== 409 && err.status !== 404) return false;
+      const fecha = err.status === 404 || (err.status === 409 && (/A conta mudou/.test(err.message) || FR_SENDO_RECEBIDA.test(err.message)));
+      if (!fecha) return false;
       toast(err.message, "info");
       frente.assinaturaDetalhe = "";
       Fomito.sincronizar().catch(() => {}).then(() => {
         if (err.status === 404) frente.conta = null;
-        else if (/sendo recebid/.test(err.message)) Object.assign(k, { estado: "outro", por: (err.message.match(/ por (.+?)\.?$/) || [])[1] || "" });
+        else if (FR_SENDO_RECEBIDA.test(err.message)) Object.assign(k, { estado: "outro", por: frQuemRecebe(err.message) });
         frPintarContas({ forcar: true });
       });
       return true;
@@ -1041,6 +1070,7 @@ async function frReceberConta() {
   if (!r) return;
   clearInterval(frente.renovar);
   frente.conta = null;
+  frente.recebida = null; // já usada (a atualização da lista chegou durante o envio)
   frente.contaAjuste = frAjusteNovo();
   const troco = r.partes.reduce((s, x) => s + (x.troco || 0), 0);
   if (alvo.tipo === "pedido") {
@@ -1086,6 +1116,7 @@ document.addEventListener("fomito:estado", () => {
     clearInterval(frente.renovar);
     frente.conta = null;
     if (frente.recebida !== chave) toast(`A conta da ${titulo} foi recebida ou fechada em outro aparelho.`, "info");
+    frente.recebida = null;
   }
   frPintarContas();
 });
@@ -1094,6 +1125,13 @@ setInterval(() => { if (frente.aba === "contas" && frVisivel()) frPintarContas()
 
 /* Fechou a aba ou o navegador: libera a conta (o servidor também solta sozinho em 2 minutos) */
 window.addEventListener("pagehide", () => frSoltarConta({ pagina: true }));
+/* Voltou para a página guardada pelo navegador (pageshow com persisted): a conta que estava aberta é reservada de novo */
+window.addEventListener("pageshow", (e) => {
+  if (!e.persisted || !frente.conta || !frVisivel()) return;
+  frente.conta.estado = "reservando";
+  frPintarContas({ forcar: true });
+  frReservar(false);
+});
 
 document.addEventListener("input", (e) => {
   if (!e.target.closest?.('[data-secao="frente"].secao')) return;

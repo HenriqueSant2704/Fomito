@@ -173,7 +173,7 @@ async function relatorio(cardapio) {
       continue;
     }
     /* Com desconto ou valor a mais no recebimento (item 20), vale o que foi cobrado, igual ao caixa */
-    vendas.push({ dia: dia(p.dados.entregueEm || p.criado_em), hora: new Date(p.dados.entregueEm || p.criado_em).getHours(), valor: p.dados.ajusteValor?.cobrado ?? Number(p.total), canal: p.modo === 'entrega' ? 'entrega' : 'retirada', concluido: true,
+    vendas.push({ dia: dia(p.dados.entregueEm || p.criado_em), hora: new Date(p.dados.entregueEm || p.criado_em).getHours(), valor: p.dados.ajusteValor?.cobrado ?? Number(p.total), canal: p.modo === 'entrega' ? 'entrega' : p.dados.origem === 'frente' ? 'frente' : 'retirada', concluido: true,
       preparo: p.dados.prontoEm ? (p.dados.prontoEm - p.dados.criadoEm) / 60000 : null,
       itens: p.dados.itens.map(([id, qtd, , , preco]) => ({ id, qtd, valor: (preco || 0) * qtd })) });
   }
@@ -229,15 +229,17 @@ async function relatorio(cardapio) {
   }
   const totalCat = Object.values(porCategoria).reduce((s, v) => s + v, 0);
   const categorias = cardapio.categorias.map((c) => [c.nome, totalCat ? Math.round((porCategoria[c.id] || 0) * 100 / totalCat) : 0]);
-  /* Entrega, retirada/balcão (pedido) e mesa (comanda): antes a retirada contava como "No local" */
-  const canais = doDia(hoje).reduce((s, v) => { if (v.canal) s[v.canal] += v.valor; return s; }, { entrega: 0, retirada: 0, local: 0 });
-  const somaCanais = canais.entrega + canais.retirada + canais.local;
+  /* Entrega, retirada/balcão (pedido) e mesa (comanda): antes a retirada contava como "No local".
+     Etapa 3 (decisão do dono): a venda da Frente de caixa é um canal próprio, fora da Retirada */
+  const canais = doDia(hoje).reduce((s, v) => { if (v.canal) s[v.canal] += v.valor; return s; }, { entrega: 0, retirada: 0, local: 0, frente: 0 });
+  const somaCanais = canais.entrega + canais.retirada + canais.local + canais.frente;
 
   return {
     hoje: numeros(hoje), ontem: numeros(ontem), semana, grafico: { hoje: porHora, semana, mes }, categorias,
     entrega: somaCanais ? Math.round(canais.entrega * 100 / somaCanais) : 0,
     local: somaCanais ? Math.round(canais.local * 100 / somaCanais) : 0,
     retirada: somaCanais ? Math.round(canais.retirada * 100 / somaCanais) : 0,
+    frente: somaCanais ? Math.round(canais.frente * 100 / somaCanais) : 0,
     maisVendidos: Object.entries(porProduto).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, qtd]) => [Number(id), qtd]),
   };
 }

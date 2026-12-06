@@ -51,9 +51,9 @@ test('R1: duas abas cancelando ao mesmo tempo, cada uma com um caixa: uma devolu
 });
 
 test('R2: o lançamento do pagamento já foi estornado → recusa (não adivinha pelo valor do pedido)', { skip: pular }, async () => {
-  const { db, s, entregaTel, fecharDia, devolucoes, dados, vaiFalhar } = await base(false);
+  const { db, s, total, entregaTel, fecharDia, devolucoes, dados, vaiFalhar } = await base(false);
   await abrirGaveta(s, 0);
-  const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix' } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
+  const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix', esperado: total } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
   await fecharDia([p.num], { contado: 0 });
   const { rows } = await db.query("SELECT id, caixa, valor FROM caixa_movimentos WHERE detalhes->>'ref' = $1 AND status = 'ativo'", [p.pagamentoMov]);
   for (const x of rows) {
@@ -61,7 +61,7 @@ test('R2: o lançamento do pagamento já foi estornado → recusa (não adivinha
     await db.query('UPDATE caixa_contas SET saldo = saldo - $2 WHERE id = $1', [x.caixa, x.valor]);
   }
   await abrirGaveta(s, 0);
-  await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix' } }, { equipe: true, por: 'Ana', perfil: 'atendente' }); // Pix no banco por outra venda
+  await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix', esperado: total } }, { equipe: true, por: 'Ana', perfil: 'atendente' }); // Pix no banco por outra venda
   await vaiFalhar(() => s.opcoesDevolucao(p.num, ADMIN), 409, /^O pagamento deste pedido já foi estornado\.$/);
   await vaiFalhar(() => s.cancelarPedido(p.num, 'Dono', 'teste', { usuario: ADMIN }), 409, /já foi estornado/);
   assert.equal((await devolucoes(p.num)).length, 0);
@@ -69,9 +69,9 @@ test('R2: o lançamento do pagamento já foi estornado → recusa (não adivinha
 });
 
 test('pagamento que não se acha com segurança → recusa com orientação', { skip: pular }, async () => {
-  const { db, s, entregaTel, fecharDia, devolucoes, vaiFalhar } = await base(false);
+  const { db, s, total, entregaTel, fecharDia, devolucoes, vaiFalhar } = await base(false);
   await abrirGaveta(s, 0);
-  const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix' } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
+  const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix', esperado: total } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
   await db.query("UPDATE pedidos SET dados = dados || '{\"pagamentoMov\":\"m0-0\"}' WHERE num = $1", [p.num]); // aponta para um pagamento que não existe
   await fecharDia([p.num], { contado: 0 });
   await abrirGaveta(s, 0);
@@ -83,7 +83,7 @@ test('pagamento que não se acha com segurança → recusa com orientação', { 
 test('R3: correções que trocam forma, valor e caixa: a devolução lê a última versão', { skip: pular }, async () => {
   const { s, total, entregaTel, fecharDia } = await base(true);
   await abrirGaveta(s, 0);
-  const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix' } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
+  const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix', esperado: total } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
   const v = Math.round((total - 3) * 100) / 100;
   await s.corrigirMovimento(p.pagamentoMov, { forma: 'dinheiro', valor: v, recebido: 100 }, { motivo: 'era dinheiro' }, 'Dono', 'admin');
   await s.corrigirMovimento(p.pagamentoMov, { forma: 'debito', valor: v }, { motivo: 'era débito afinal' }, 'Dono', 'admin');
@@ -94,13 +94,13 @@ test('R3: correções que trocam forma, valor e caixa: a devolução lê a últi
 });
 
 test('R4: Histórico de fechamentos com cartão líquido igual ao extrato conferido e as devoluções à parte', { skip: pular }, async () => {
-  const { db, s, produto, total, entregaTel, id, fecharDia } = await base(true);
+  const { db, s, produto, taxa, total, entregaTel, id, fecharDia } = await base(true);
   const caixa1 = await id('gaveta');
   await abrirGaveta(s, 0);
-  const ontem = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'credito' } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
+  const ontem = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'credito', esperado: total } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
   await fecharDia([ontem.num], { contado: 0, credito: total, outrosPara: await id('cofre') });
   const segundo = await abrirGaveta(s, 0);
-  const hoje = await s.criarPedido({ ...entregaTel, itens: [{ id: produto.id, qtd: 2 }], pagoAntes: { forma: 'credito' } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
+  const hoje = await s.criarPedido({ ...entregaTel, itens: [{ id: produto.id, qtd: 2 }], pagoAntes: { forma: 'credito', esperado: Math.round((produto.preco * 2 + taxa) * 100) / 100 } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
   await s.cancelarPedido(ontem.num, 'Dono', 'Cliente desistiu', { caixa: caixa1, usuario: ADMIN });
   const { rows: [sessao] } = await db.query('SELECT id FROM caixa_sessoes WHERE caixa = $1 AND aberta', [caixa1]);
   const t = await require('../src/caixa/sessoes').totais(db, sessao.id);
@@ -163,7 +163,7 @@ test('R6: validações do caixa escolhido', { skip: pular }, async () => {
 test('R7: pedido de produção (só pagoAntes) pago num turno que fechou: devolve hoje o valor do caixa', { skip: pular }, async () => {
   const { db, s, total, entregaTel, fecharDia, devolucoes } = await base(false);
   await abrirGaveta(s, 0);
-  const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix' } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
+  const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix', esperado: total } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
   await comoProducao(db, p.num);
   await fecharDia([p.num], { contado: 0 });
   await abrirGaveta(s, 0);
@@ -174,9 +174,9 @@ test('R7: pedido de produção (só pagoAntes) pago num turno que fechou: devolv
 });
 
 test('R8: pedido de produção (só pagoAntes) pago no MESMO turno marcado: estorna o próprio lançamento', { skip: pular }, async () => {
-  const { db, s, entregaTel, devolucoes } = await base(false);
+  const { db, s, total, entregaTel, devolucoes } = await base(false);
   await abrirGaveta(s, 0);
-  const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix' } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
+  const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix', esperado: total } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
   await comoProducao(db, p.num);
   assert.equal((await s.opcoesDevolucao(p.num, ADMIN)).precisa, false, 'não pede caixa: é do turno aberto');
   const c = await s.cancelarPedido(p.num, 'Dono', 'teste', { usuario: ADMIN });

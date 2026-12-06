@@ -54,7 +54,7 @@ test('revisão do servidor da Etapa 3: achados corrigidos', { skip: pular }, asy
     const c2 = await s.acrescentarNaConta(3, [{ id: agua.id, qtd: 2 }], 'Ana'); // enquanto isso, o caixa acrescenta
     const antes = await contagem(db);
     const fechar = (extra) => s.fecharComanda(3, { pagamentos: [{ forma: 'pix', valor: cobrado }], ajuste: { cobrado, motivo: 'cliente fiel' }, ...extra }, 'Dono', 'admin', DONO);
-    await vaiFalhar(() => fechar({}), 400, /Confira o total antes de dar desconto/);
+    await vaiFalhar(() => fechar({}), 400, /A tela está desatualizada\. Atualize a página\./); // garçom antigo (revisão final)
     await vaiFalhar(() => fechar({ esperado: c.total }), 409, /A conta mudou/);
     assert.deepEqual(await contagem(db), antes, 'o desconto de R$ 41 não entrou em silêncio');
     const novoCobrado = reais(cent(c2.total) - 100);

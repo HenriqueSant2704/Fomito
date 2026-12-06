@@ -743,7 +743,7 @@ async function janelaDesfazerFrente(num) {
     const motivo = $("#motivoFrente", c).value.trim();
     if (!motivo) return erro("Informe o motivo.");
     const caixas = Object.fromEntries([...c.querySelectorAll("[data-devolver-forma]")].map((s) => [s.dataset.devolverForma, Number(s.value)]));
-    try { await Fomito.caixa.desfazerFrente(num, motivo, op.hoje ? null : caixas); } catch (err) { return erro(err.message); }
+    try { await Fomito.caixa.desfazerFrente(num, motivo, op.hoje ? null : caixas, !!op.hoje); } catch (err) { return erro(err.message); }
     toast(op.hoje ? `Venda #${num} desfeita` : `Venda #${num} desfeita: devolução registrada no caixa de hoje`, "fechar");
   });
 }

@@ -292,7 +292,7 @@ function janelaNovoCliente({ nome = "", telefone = "" } = {}) {
   if (telefone) campo("ncTel").value = Fomito.clientes.formatarTelefone(telefone);
   /* Prévia: o mesmo texto que o servidor manda (src/servicos.js › mensagemNovaConta) */
   const previa = () => {
-    const nome =primeiroNomeCli(campo("ncNome").value.trim()) || "Ana";
+    const nome = primeiroNomeCli(campo("ncNome").value.trim()) || "Ana";
     const tel = Fomito.clientes.formatarTelefone(campo("ncTel").value) || "(17) 90000-0000";
     campo("ncPrevia").textContent = `Olá, ${nome}! Seu cadastro no ${Fomito.config.ler().marca.nome} está pronto.\n\n`
       + `Para fazer pedidos pelo nosso app:\n1. Abra este link: ${location.origin}/\n2. Quando o app pedir, digite o seu celular: ${tel}\n`

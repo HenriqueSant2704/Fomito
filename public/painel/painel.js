@@ -420,6 +420,7 @@ function renderDashboard() {
           <div><span class="pequeno suave">Entrega</span><strong>${r.entrega}%</strong></div>
           <div><span class="pequeno suave">Retirada</span><strong>${r.retirada ?? 0}%</strong></div>
           <div><span class="pequeno suave">Mesas</span><strong>${r.local}%</strong></div>
+          <div><span class="pequeno suave">Frente de caixa</span><strong>${r.frente ?? 0}%</strong></div>
         </div>
       </div>
     </div>
@@ -615,7 +616,7 @@ function cardPedido(p) {
    em Novos escondido pelo filtro, a barra avisa com o botão "Mostrar tudo". */
 const FILTRO_PED_PADRAO = { tipo: "", pagamento: "", ordem: "antigos", busca: "" };
 const FILTRO_PED_OPCOES = {
-  tipo: [["", "Todos"], ["entrega", "Entrega"], ["retirada", "Retirada"], ["mesa", "Comer no local"]],
+  tipo: [["", "Todos"], ["entrega", "Entrega"], ["retirada", "Retirada"], ["mesa", "Comer no local"], ["frente", "Frente de caixa"]],
   pagamento: [["", "Todos"], ["cobrar", "A cobrar"], ["pago", "Já pago"]],
   ordem: [["antigos", "Mais antigos primeiro"], ["recentes", "Mais recentes primeiro"]],
 };
@@ -677,7 +678,7 @@ function pagDoPedido(p) {
   return "cobrar";
 }
 const itemPedido = (p, tempo = p.criadoEm) => ({
-  html: cardPedido(p), tempo, tipo: p.modo === "entrega" ? "entrega" : "retirada", pag: pagDoPedido(p),
+  html: cardPedido(p), tempo, tipo: p.modo === "entrega" ? "entrega" : p.origem === "frente" ? "frente" : "retirada", pag: pagDoPedido(p),
   busca: { nums: [p.num], nomes: [nomeDoCliente(p)], fone: p.telefone },
 });
 const buscaComanda = (c, extra = []) => ({ nums: [c.mesa, ...extra], mesa: c.mesa, nomes: [c.nome], fone: c.telefone });

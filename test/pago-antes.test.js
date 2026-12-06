@@ -34,7 +34,7 @@ test('pedido pago antes da entrega ou da retirada', { skip: pular }, async (t) =
 
   await t.test('Lançar pedido "Já foi pago" (Pix): entra no caixa agora, com a taxa à parte, fora da bolsa do motoboy', async () => {
     const banco = await saldo('banco');
-    const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix' } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
+    const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix', esperado: total } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
     assert.equal(p.pagoCom, 'pix');
     assert.equal(p.pagoAntes.por, 'Ana');
     assert.equal(p.pagoAntecipado, true, 'os dois nomes do "pago antes" ficam no pedido');
@@ -118,7 +118,7 @@ test('pedido pago antes da entrega ou da retirada', { skip: pular }, async (t) =
 
   await t.test('cancelar um pedido já pago: o pagamento é estornado no caixa novo e o pedido avisa para devolver', async () => {
     const banco = await saldo('banco');
-    const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix' } }, { equipe: true, por: 'Ana' });
+    const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix', esperado: total } }, { equipe: true, por: 'Ana' });
     assert.equal(await saldo('banco'), banco + Math.round(total * 100));
     const vendasAntes = resumoCaixa(await caixaDoDia()).vendas;
     const c = await s.cancelarPedido(p.num, 'Ana', 'Cliente desistiu');

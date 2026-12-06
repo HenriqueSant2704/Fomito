@@ -189,7 +189,7 @@ function abrirRodada(mesa, i) {
         <span class="rotulo">Comanda</span>
         <span class="forte">${esc(c.nome || "Sem nome")}</span>
         ${c.telefone ? `<span class="linha pequeno suave" style="gap:8px">${icone("telefone", "ic--sm")}${Fomito.mascaraTelefone(c.telefone)}</span>` : ""}
-        <span class="pequeno suave">${r.por === "qr" ? `Pedido de <b>${esc(r.nome || "cliente")}</b> pelo QR Code da mesa` : r.por === "caixa" ? `Lançado pelo caixa${r.quem ? ` (${esc(r.quem)})` : ""}` : `Lançado por ${esc(r.quem || "garçom")}`} ·${c.rodadas.length} ${c.rodadas.length > 1 ? "pedidos" : "pedido"} na mesa · conta até o momento ${moeda(cmd.total(c))}</span>
+        <span class="pequeno suave">${r.por === "qr" ? `Pedido de <b>${esc(r.nome || "cliente")}</b> pelo QR Code da mesa` : r.por === "caixa" ? `Lançado pelo caixa${r.quem ? ` (${esc(r.quem)})` : ""}` : `Lançado por ${esc(r.quem || "garçom")}`} · ${c.rodadas.length} ${c.rodadas.length > 1 ? "pedidos" : "pedido"} na mesa · conta até o momento ${moeda(cmd.total(c))}</span>
       </div>
       <div class="ficha-bloco">
         <span class="rotulo">Itens</span>
@@ -464,7 +464,10 @@ const verificarMudancasPainel = () => {
   pedidosAgora.forEach((p) => {
     if (!antes[p.num] && p.status === "novo") avisarPedidoNovo(`Novo pedido #${p.num} de ${p.cliente}`);
     else if (antes[p.num] && antes[p.num] !== p.status && p.status === "rota") toast(`${p.motoboy} saiu com o pedido #${p.num} (${p.bairro})`, "entrega");
-    else if (antes[p.num] && antes[p.num] !== p.status && p.status === "concluido") toast(`Pedido #${p.num} entregue por ${p.motoboy}`, "check");
+    else if (antes[p.num] && antes[p.num] !== p.status && p.status === "concluido") {
+      /* Retirada (balcão ou Frente de caixa) não tem motoboy: "retirado", com quem entregou se houver */
+      toast(p.motoboy ? `Pedido #${p.num} entregue por ${p.motoboy}` : `Pedido #${p.num} retirado${p.retiradoPor ? `, entregue por ${p.retiradoPor}` : ""}`, "check");
+    }
   });
   versaoComandasPainel = agora;
   versaoPedidosPainel = versaoPedidos;

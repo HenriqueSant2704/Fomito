@@ -114,7 +114,7 @@ body { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
 .barra-cat { display: flex; flex-direction: column; gap: 6px; }
 .barra-cat__trilho { height: 6px; border-radius: 3px; background: var(--superficie-2); overflow: hidden; }
 .barra-cat__trilho span { display: block; height: 100%; border-radius: 3px; background: var(--roxo); }
-.divisao-canal { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding-top: 14px; border-top: 1px solid var(--borda); }
+.divisao-canal { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding-top: 14px; border-top: 1px solid var(--borda); }
 .divisao-canal div { display: flex; flex-direction: column; gap: 2px; }
 .divisao-canal strong { font-family: var(--fonte-marca); font-size: 22px; font-weight: 800; }
 
@@ -1683,10 +1683,10 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 .frente-cliente__conv { align-self: flex-start; margin-top: 4px; }
 .frente-ajuste { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px dashed var(--borda-forte); border-radius: var(--raio-md); }
 .frente-ajuste .link[hidden] { display: none; }
-.frente-ajuste__linha { display: flex; gap: 6px; align-items: center; }
+.frente-ajuste__linha { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .frente-ajuste__linha .filtros { flex: none; }
 .frente-ajuste__linha .filtro { padding: 0 9px; }
-.frente-ajuste__valor { flex: 1; min-width: 0; }
+.frente-ajuste__valor { flex: 1 1 120px; min-width: 120px; } /* sem espaço ao lado dos botões, vai para a linha de baixo */
 .frente-totais { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
 .frente-total { padding-top: 12px; border-top: 1px solid var(--borda); }
 .frente-total__valor { font-family: var(--fonte-marca); font-weight: 900; font-size: 28px; line-height: 1; }
@@ -1733,7 +1733,6 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 @media (max-width: 600px) {
   .frente-formas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .frente-receber__grade { grid-template-columns: minmax(0, 1fr); }
-  .frente-ajuste__linha { flex-wrap: wrap; }
 }
 
 /* ==========================================================================

@@ -1320,7 +1320,7 @@ A revisão aprovou a parte principal e apontou os pontos abaixo, todos corrigido
 
 ---
 
-## Etapa 3 · Frente de caixa · servidor (lotes 1 a 5) ✅ (local, branch `etapa3`; 282/282 em 05/12; tela nos lotes 6 e 7, 298/298 em 06/12; revisão independente do servidor corrigida no lote 8, 317/317 em 06/12)
+## Etapa 3 · Frente de caixa · servidor (lotes 1 a 5) ✅ (local, branch `etapa3`; 282/282 em 05/12; tela nos lotes 6 e 7, 298/298 em 06/12; revisão independente do servidor corrigida no lote 8, 317/317 em 06/12; revisão final corrigida no lote 9, 322/322 em 06/12)
 
 Base: plano técnico `docs/qualidade/ETAPA3-PLANO-TECNICO.md` e decisões do dono das seções 9 a 13 de `PLANO-CAIXA-E-CONFIGURACOES.md`. Branch `etapa3`, criada da `qualidade` em `340c860`. Um commit por lote. Esta rodada fez **só o servidor** (e as telas pequenas que o dono precisa para testar: cardápio, Movimentações e garçom). A tela da Frente de caixa (Nova venda, janela de receber, Contas para receber) fica para os lotes 6 e 7.
 
@@ -1526,6 +1526,69 @@ O revisor conferiu o servidor dos lotes 1 a 5 com testes próprios (`rev3-achado
 4. **Venda de ontem:** com uma venda da frente de um dia já fechado (Pix + dinheiro), abra o lançamento em Movimentações → "Desfazer venda (devolver hoje)": a janela mostra um "Devolver de" para o dinheiro e outro para o Pix, com o saldo; escolha um caixa sem saldo e veja a recusa; escolha os certos e confirme. Aparecem duas saídas "Estorno da venda #N (Frente de caixa)" hoje; o Histórico de fechamentos do dia da venda não muda; o pedido mostra as devoluções. O mesmo pelo detalhe do pedido.
 5. **Atendente na venda de ontem:** no Pix (banco, que não é dele), a janela avisa "Peça ao administrador para desfazer a venda".
 6. **Convênio da frente:** retire uma venda da frente do convênio na página Convênios: o estoque volta; no extrato, a compra aparece como "Frente de caixa #N".
+
+### Revisão final independente ✅ (06/12; lote 9: correções; 322/322)
+
+A revisão final da Etapa 3 rodou a suíte (317/317) e um teste próprio (`rev3b-achados`) e **não comprovou defeito de dinheiro**. Os pontos que ela deixou foram corrigidos no lote 9.
+
+**Risco de cobrar duas vezes**
+- **6. Chave descartada em erro do servidor.** Antes, qualquer erro com status zerava a chave da venda. Um 502/503/504 do proxy do Render (deploy ou reinício) depois de a venda já estar gravada levaria a uma chave nova e a uma venda em dobro.
+  - `public/compartilhado/js/api.js:80-103`: o erro passa a dizer se **o nosso servidor respondeu** (`respondeu`: JSON com `error`). Também há o tempo opcional (`opcoes.tempo`, com AbortController); estourado, vira "sem resposta" (erro sem status). `Fomito.acao` e `Fomito.api` aceitam as opções (linhas 67 e 189).
+  - `public/painel/frente.js:456-470` (`frServidorRecusou`, `frEnviarVenda`): a chave só é descartada num **4xx com a mensagem do servidor**. Ficam como "sem resposta" (venda pendente, reenvio idêntico com a mesma chave): 5xx, resposta sem JSON, rede, tempo esgotado e resposta de sucesso sem o número da venda. Só a venda tem chave na tela.
+- **7. Enter duas vezes.** Depois de "Adicionar e continuar", nenhuma forma fica marcada (`frente.js:713`): o botão diz "Escolha a forma de pagamento" e fica desativado, e o foco vai para a primeira forma. O Enter é ignorado por 400 ms depois de redesenhar a janela, tanto no campo quanto num botão focado (`frente.js:651` e `:768`).
+- **8. "Já foi pago" no Lançar pedido.**
+  - `public/painel/pedido.js:727`: manda o total que a janela mostrava (`pagoAntes.esperado`).
+  - `src/servicos.js:671` (`criarPedido`): `conferirTotal(esperado, total, { ajuste, exigir: forma !== 'dinheiro' })`.
+    - Pix e cartão sem o total: 400 "A tela está desatualizada…".
+    - Desconto sem o total: 400 "Confira o total antes de dar desconto.".
+    - Total diferente: 409 "A conta mudou…".
+    - Dinheiro sem o total continua aceito (o valor entregue protege).
+  - Os testes antigos de Pix e cartão no "Já foi pago" passaram a mandar o esperado, como a tela: `pago-antes`, `devolucao-bordas`, `devolucao-outro-dia`, `cancelar-pago-outro-dia`, `juncao-turno-antigo` e `editar-pedido`.
+  - O caso "desconto e Pix sem o total continuam aceitos" do teste temporário do revisor **agora falha de propósito**: ele registrava a falha que este item corrige.
+- **11. Desfazer com o dia fechado e a janela aberta.**
+  - A janela manda `hoje: true` quando abriu no caso "mesmo dia" (`public/painel/caixa.js:746`, `public/compartilhado/js/caixa.js:45`).
+  - `src/servicos.js:1960`: se o dia fechou nesse meio tempo, responde 409 "O dia da venda já foi fechado. Abra de novo para escolher de onde devolver." e nada é gravado. Reaberta, a janela mostra "Devolver de".
+
+**Função**
+- **1. Escolha esgotada:** `frente.js:131` e `:143` usam `p.escolha?.cat`, como o servidor. O item com escolha fica desativado mesmo com as opções esgotadas.
+- **9. Janela de receber da conta** (`frente.js:1058`): fecha só em "A conta mudou", "está sendo recebida" e 404. Os outros erros, como o limite do convênio, aparecem dentro da janela, com as partes mantidas.
+- **10. Campo do desconto entre 1101 e 1536 px** (`public/painel/painel.css:1686-1689`): a linha quebra (`flex-wrap`), e o valor, com no mínimo 120 px, desce para uma linha própria quando não cabe ao lado dos botões.
+
+**Texto**
+- **2.** Convênio: sem "Valor já registrado no caixa." (`pedido.js:161`).
+- **3.** Devolução de outro dia: "no caixa de 07/12 às 19:40", com a data de `d.dia` e a hora em que a venda foi desfeita (`diaDaDevolucao`, `pedido.js:149`).
+- **4.** Espaço faltando em `comandas.js:192`.
+- **5.** Espaço faltando em `clientes.js:295`. Os dois espaços tinham sido perdidos numa edição do lote 6, junto com `pedido.js:102` (`? \``), também corrigido.
+
+**Sugestões feitas**
+- A reserva é renovada a cada **40 s** (`frente.js:22`).
+- `frente.recebida` é limpa no erro do envio e depois de usada (`frente.js:1051`, `:1073`, `:1119`).
+- O 409 do reservar só vira "outra pessoa está recebendo" pela mensagem (`FR_SENDO_RECEBIDA`, `frente.js:969`). Os outros 409, como "pedido já pago", aparecem como erro, com "Tentar novamente".
+- O reenvio da venda pendente não passa pela conferência de turno da tela (`frente.js:494`).
+- **Tempo de 25 s** nos envios da Frente de caixa: venda, acrescentar, fechar mesa, pagar e avançar retirada (`FR_TEMPO_MS`, `frente.js:23`). A reserva e a liberação têm o mesmo tempo (`frPost`, `frente.js:59`).
+- `pageshow` com `persisted`: a conta aberta é reservada de novo (`frente.js:1129`).
+- **Garçom antigo com desconto e sem `esperado`:** 400 "A tela está desatualizada. Atualize a página." (`src/servicos.js:1592-1597`, `telaAntiga` em `fecharComanda`, linha 1519). O teste A3 do lote 8 passou a esperar essa mensagem.
+- "entregue por undefined": a retirada concluída mostra "Pedido #N retirado, entregue por Ana" (`comandas.js:469`).
+- **Decisão do dono: a Frente de caixa é um tipo próprio.**
+  - Filtro Tipo de Pedidos: opção "Frente de caixa" (`painel.js:619`, `:681`).
+  - Visão geral: canal "Frente de caixa", fora da Retirada (`src/estado.js:176` e `:233-242`; `painel.js:423`; `.divisao-canal` com 4 colunas, `painel.css:117`).
+
+**Testes**
+- `test/etapa3-revisao-final.test.js` (novo, 4 cenários):
+  - item 11: 409 e nada gravado; reaberta, devolve hoje;
+  - item 8: Pix e cartão sem o total, desconto sem o total, total errado (Pix e dinheiro), sem gravar nada; depois Pix, desconto e dinheiro aceitos;
+  - garçom antigo;
+  - canal "Frente de caixa" na Visão geral.
+- `node --check` sem erro nos arquivos alterados.
+- Suíte completa (`fomito_e3_teste`): **322 de 322**. Eram 317; +5 linhas no resumo do `node --test`: 4 cenários e o teste que os agrupa.
+
+**Roteiro (acréscimos)**
+1. Na janela de receber, registre uma parte com "Adicionar e continuar" e aperte Enter de novo: nada é concluído. O botão pede a forma; escolha Pix e conclua.
+2. Lançar pedido › "Já foi pago" em Pix: o pedido entra pago. Com a janela aberta, mude o preço do item no Cardápio (outra aba) e confirme: aparece "A conta mudou".
+3. Movimentações › "Desfazer venda" de uma venda de hoje: deixe a janela aberta, feche o caixa em outra aba e confirme. Aparece "O dia da venda já foi fechado. Abra de novo…"; reaberta, a janela mostra "Devolver de".
+4. Pedidos › filtro Tipo › "Frente de caixa": só as vendas da frente. A Visão geral mostra a coluna "Frente de caixa".
+5. Notebook de 1366 px: no resumo da venda, o campo do valor do desconto fica numa linha própria, com largura confortável.
+6. Venda com a rede caindo no meio (ou o servidor reiniciando): aparece "Sem resposta do servidor…" e "Confirmar a venda" reenvia a mesma. Nunca aparece uma venda em dobro.
 
 ## Menu do usuário ✅ (local, branch `qualidade`; revisão independente feita e corrigida; 253/253 em 05/12; aguardando a conferência no navegador)
 

@@ -666,6 +666,9 @@ async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente 
   let pagamentoAntes = null;
   let ajusteAntes = null;
   if (antes) {
+    /* Revisão final: o total que a janela "Já foi pago" mostrava (esperado). Com desconto, obrigatório (400 sem ele);
+       no Pix e no cartão também; no dinheiro o valor entregue já protege. Mudou: 409 "A conta mudou". */
+    conferirTotal(antes.esperado, total, { ajuste: antes.ajuste, exigir: antes.forma !== 'dinheiro' });
     ajusteAntes = conferirAjuste(total, antes.ajuste, por, perfil); // outro valor: só o administrador (lote 2)
     pagamentoAntes = conferirPagamento({ forma: antes.forma, valor: ajusteAntes ? ajusteAntes.cobrado : total, recebido: antes.recebido, caixa: antes.caixa });
     Object.assign(dados, camposPago(pagamentoAntes, ajusteAntes, por));
@@ -1513,7 +1516,7 @@ async function fecharComanda(mesa, { pagamentos, pessoas = 1, ajuste, esperado }
     /* Desconto ou valor a mais na conta da mesa (item 20): os pagamentos somam o valor cobrado */
     const ajusteValor = conferirAjuste(totalFinal, ajuste, por, perfil);
     /* Revisão: desconto ou acréscimo só com o total que a tela mostrava (senão um item acrescentado vira desconto) */
-    conferirTotal(esperado, totalFinal, { ajuste });
+    conferirTotal(esperado, totalFinal, { ajuste, telaAntiga: true });
     const cobrar = ajusteValor ? ajusteValor.cobrado : totalFinal;
     const pago = arred(conferidos.reduce((s, p) => s + p.valor, 0));
     if (Math.abs(pago - cobrar) > 0.02) falhar(400, `Os pagamentos somam ${pago.toFixed(2).replace('.', ',')}, mas a conta é ${cobrar.toFixed(2).replace('.', ',')}.`);
@@ -1586,10 +1589,12 @@ function conferirEsperado(esperado, valor) {
  *     várias formas. Tela antiga, que não manda: 400 para atualizar a página; nada é gravado.
  * Com o esperado, mudou: 409 "A conta mudou…" (conferirEsperado). Chamar DEPOIS de conferirAjuste (403 e motivo primeiro).
  */
-function conferirTotal(esperado, valor, { ajuste = null, exigir = false } = {}) {
+/* telaAntiga (revisão final): fechar a conta da mesa com desconto e sem o total mostrado só acontece com o garçom antigo
+   (em cache; as telas novas sempre mandam o esperado): a mensagem pede para atualizar a página. */
+function conferirTotal(esperado, valor, { ajuste = null, exigir = false, telaAntiga = false } = {}) {
   if (esperado == null || esperado === '') {
     const cobrado = ajuste && ajuste.cobrado != null && ajuste.cobrado !== '' ? numero(ajuste.cobrado) : null;
-    if (cobrado != null && cent(cobrado) !== cent(valor)) falhar(400, 'Confira o total antes de dar desconto.');
+    if (cobrado != null && cent(cobrado) !== cent(valor)) falhar(400, telaAntiga ? 'A tela está desatualizada. Atualize a página.' : 'Confira o total antes de dar desconto.');
     if (exigir) falhar(400, 'A tela está desatualizada: o total da conta não foi enviado. Atualize a página e tente novamente.');
     return;
   }
@@ -1938,7 +1943,9 @@ async function opcoesDesfazerFrente(num, usuario) {
 /** O valor pago da venda (o "outro valor", senão o total) */
 const valorPagoVenda = (p) => Number(p.ajusteValor?.cobrado ?? p.total);
 
-async function desfazerVendaFrente(num, { motivo, caixas = null, caixa: umCaixa = null } = {}, por, usuario = null) {
+/* hoje (revisão final): a janela abriu no caso "dia da venda aberto" (desfaz os lançamentos, sem "Devolver de"). Se o dia
+   fechou com a janela aberta, recusa em vez de devolver de um caixa que a pessoa não escolheu. */
+async function desfazerVendaFrente(num, { motivo, caixas = null, caixa: umCaixa = null, hoje = false } = {}, por, usuario = null) {
   const porque = texto(motivo, 200);
   if (!porque) falhar(400, 'Informe o motivo.');
   return db.tx(async (c) => {
@@ -1950,6 +1957,7 @@ async function desfazerVendaFrente(num, { motivo, caixas = null, caixa: umCaixa 
       exigirVendaFrenteAberta(atual);
       /* O dia da venda aberto: desfaz os próprios lançamentos. Dia já fechado (decisão do dono, 06/12): devolve hoje. */
       const doTurno = await partesNoTurnoAberto(c, caixa, atual);
+      if (hoje === true && !doTurno) falhar(409, 'O dia da venda já foi fechado. Abra de novo para escolher de onde devolver.');
       const devolucoes = doTurno ? null : await devolverVendaHoje(c, caixa, atual, porque, por, { escolhas: { caixas, caixa: umCaixa }, usuario });
       partes = (doTurno || []).filter((m) => !m.desfeita);
       /* Estoque: o que saiu na venda volta (uma vez só: devolverPedido marca devolvidoEm) */
