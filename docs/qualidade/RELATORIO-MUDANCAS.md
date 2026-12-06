@@ -5290,3 +5290,43 @@ Pedido do dono: "Quando o pedido é para retirar no local, pode acontecer de o c
 4. Toque em **Tirar** ao lado do refrigerante, escreva o motivo e confirme: o total volta.
 5. Acrescente de novo, aceite o pedido em Pedidos (o refrigerante não vai para a cozinha) e acrescente outro com o pedido em preparo.
 6. Receba: o valor da janela já é o novo. Marque **Imprimir comprovante**: o cupom sai com os refrigerantes.
+
+## Frente de caixa: receber várias contas juntas (07/12)
+
+Pedido do dono: "Na Frente de caixa deve ter a opção de puxar dois ou mais pedidos." Ele confirmou que é para **receber juntos num pagamento só** (seção 26 de `docs/qualidade/PLANO-CAIXA-E-CONFIGURACOES.md`).
+
+### O que mudou
+
+1. **Tela** (`public/painel/frente.js`, seção 5b): em Contas para receber, com duas contas ou mais, aparece **Receber várias juntas**.
+   - Toque nas contas (retiradas não pagas e mesas): cada uma ganha a marca. O detalhe mostra a lista, o total e **Receber juntas (N) · R$ total**.
+   - Ao tocar, todas as marcadas são reservadas por quem recebe, com a renovação de sempre. A que está em recebimento em outro computador fica de fora, e a tela diz qual ("Fora do recebimento conjunto: Mesa 03 (em recebimento com Bia)"). Se sobrarem menos de duas, nada é recebido.
+   - Abre a janela de receber de sempre (várias formas, falta receber, troco, caixa por forma), com o total somado e uma linha por conta. Ela mostra só as formas que valem em todas as contas (Frente de caixa; com mesa, também as da mesa; com retirada não pronta, também as do balcão).
+   - Fechar a janela, **Cancelar**, trocar de aba ou sair da página libera todas as contas.
+   - Com **Imprimir comprovante**, sai o comprovante de cada conta (o cupom do pedido ou o comprovante da mesa, cada um com a sua parte) e um resumo "RECEBIMENTO CONJUNTO" com as contas, o total, as formas, o recebido e o troco (`public/compartilhado/js/alertas.js`, `textoCupomJuntas`).
+2. **Servidor** (`src/servicos.js`, `receberJuntas`): `POST /frente/receber-juntas` com `{ contas: [{ tipo, id, esperado }], pagamentos, chave }`. Mesma permissão de receber uma conta na Frente ("Frente de caixa"); com retirada, também "Pedidos", como o receber da retirada sozinha.
+   - **Uma transação só.** Cada conta é recebida pelo caminho de sempre, dentro dela: a mesa por `fecharComanda` (serviço da mesa, número da comanda), a retirada pronta por `avancarPedido` (concluída, `pagamentos` por forma) e a retirada ainda não pronta por `pagarPedido` (pagamento antecipado). Os três ganharam o parâmetro da transação de quem chama (`emTx`); sozinhos, nada muda. Caixa novo (`ponte.espelhar`), taxa da maquininha (`:maq`), prazo e "A receber" seguem cada conta como se ela fosse recebida sozinha.
+   - O valor de cada conta confere com o que a tela mostrava (`esperado`). Mudou: 409 "A conta mudou: o pedido #12 agora é R$ …" e **nada é gravado**. Qualquer outra recusa (reservada por outra pessoa, caixa sem a forma, soma errada) também desfaz tudo.
+   - A soma das formas tem de bater **exatamente**, em centavos (`conferirPartes`).
+   - **Regra de divisão** (`dividirPartes`): as contas na ordem em que foram abertas (a mais antiga primeiro); as formas na ordem em que vieram, com o **dinheiro por último**. Cada conta é preenchida forma por forma até fechar o valor dela; o que sobra da forma passa para a conta seguinte. Assim o troco inteiro fica numa conta só: a última que recebe dinheiro (nas partes de dinheiro anteriores, recebido = valor e troco zero). Exemplo: R$ 10,01 + R$ 20,02 + R$ 30,03 pagos com Pix R$ 30,00 e dinheiro R$ 30,06 (recebido R$ 50,00): a 1ª conta fica com Pix R$ 10,01; a 2ª com Pix R$ 19,99 e dinheiro R$ 0,03; a 3ª com dinheiro R$ 30,03, recebido R$ 49,97 e troco R$ 19,94.
+   - **Chave de envio:** obrigatória. Uma nova tentativa com a mesma chave devolve o que foi gravado (`repetido`) e nunca cobra duas vezes; com outras contas ou valores, 409; depois de 10 minutos, 409. Duas tentativas ao mesmo tempo: a segunda espera a trava do caixa e devolve a primeira.
+   - **Convênio fica de fora** (a regra mais simples e segura): a forma convênio e o pedido de convênio são recusados no conjunto. O convênio é a conta de um cliente conveniado e não pode se misturar com as contas de outros clientes; recebe-se sozinho, como hoje.
+   - **Desconto ou acréscimo na hora: não.** Cada conta tem o seu antes (o desconto do pedido, pelo botão "Pagamento", vale e entra no valor da conta). A tela avisa: "No recebimento conjunto não há desconto, acréscimo nem convênio. Para isso, receba a conta sozinha."
+   - **Retirada ainda não pronta** (Novos ou Em preparo) entra só com **uma forma** de pagamento, como quando é recebida sozinha ("Registrar pagamento"): o pagamento antecipado do pedido é um lançamento só, que o cancelamento estorna. Com ela, a janela abre em uma forma só.
+   - **Marca no detalhe:** cada conta guarda `recebidoJunto` (quando, quem, o total, as contas com a parte de cada uma e as formas). A chave e o conteúdo ficam só no servidor; o app do cliente não recebe a marca.
+   - WhatsApp ("pedido retirado", agradecimento da mesa) só depois de gravar tudo.
+3. **Relatórios e caixa:** cada conta aparece como sempre, com a sua parte (um pagamento por forma em cada conta).
+
+### Testes
+
+- `test/frente-receber-juntas.test.js` (novo, 11 testes): a regra de divisão; duas retiradas; retirada + mesa com serviço em crédito e dinheiro com troco; três contas de valores quebrados em duas formas (a soma bate em centavos); taxa da maquininha e "A receber" por conta; 409 quando uma conta mudou (nada gravado), conta reservada por outra pessoa, soma errada, convênio (forma e pedido), menos de duas contas, conta repetida, sem chave, sem a permissão "Pedidos" e sem login; a mesma chave duas vezes e ao mesmo tempo; retirada em preparo (uma forma só); o app do cliente sem a marca; a tela num navegador de mentira (marcar, ordem, reserva com a conta de outra pessoa de fora, envio com a chave, impressão e liberar ao fechar).
+- `test/permissoes-lote2.test.js`: a rota no mapa (`pode tela.frente`, avisa com a lista de clientes).
+- Suíte: **825 testes, todos passando** (eram 814). Feito sobre a branch `frente-retirada` sem a `qualidade` nova (`ea5c730`): o merge não foi feito neste lote.
+
+### Roteiro curto para o dono
+
+1. Lance duas retiradas pelo **Lançar pedido** e deixe as duas prontas. Abra uma mesa com um item.
+2. Em **Frente de caixa › Contas para receber**, toque em **Receber várias juntas** e marque as três contas. O detalhe mostra a lista e o total.
+3. Toque em **Receber juntas (3)**. Receba parte no Pix e o resto em dinheiro, com troco. Marque **Imprimir comprovante**.
+4. As três somem da lista. O comprovante sai com cada conta e o resumo do conjunto.
+5. Em **Movimentações**, cada conta aparece com a sua parte; o troco ficou numa conta só.
+6. Num outro computador, abra uma das contas e, neste, tente receber as duas juntas: a que está com a outra pessoa fica de fora, e a tela diz qual.

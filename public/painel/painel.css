@@ -1632,6 +1632,10 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 .frente-conta:hover { border-color: var(--roxo-medio); }
 .frente-conta.ativa { border-color: var(--roxo); box-shadow: 0 0 0 1px var(--roxo); }
 .frente-conta--pediu { border-left: 4px solid var(--laranja); }
+/* Receber várias contas juntas (07/12): a barra do modo e a marca de cada conta */
+.frente-juntas-barra { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.frente-conta__marca { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; flex-shrink: 0; border: 2px solid var(--borda); border-radius: 6px; background: var(--superficie); color: #fff; }
+.frente-conta__marca.marcada { border-color: var(--roxo); background: var(--roxo); }
 .frente-conta__nome { font-size: 15.5px; }
 .frente-conta__valor { font-size: 16px; white-space: nowrap; }
 .frente-itens { display: flex; flex-direction: column; }
