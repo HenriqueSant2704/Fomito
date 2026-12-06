@@ -177,3 +177,16 @@ Cada etapa é um lote próprio: testes automáticos, revisão independente quand
 | Contas para receber | **Mesa, comanda e retirada** ainda não pagas. Entrega fica com o motoboy |
 | "Outro valor" no pagamento antecipado | **Só o administrador** até a Etapa 4 (permissão configurável, com teto em %) |
 | Botão da folha do motoboy | **"Confirmar entrega"** (guia de linguagem) |
+
+## 11. Respostas do dono (05/12/2026, quarta rodada)
+
+| Tema | Decisão |
+|---|---|
+| Ordem das telas de Configurações | **Mantida** (seção 7): Permissões na Etapa 4; Formas de pagamento, taxas, entrega e serviço na Etapa 5 |
+| Trava do mês | Fica no **Histórico de fechamentos**, como botão "Travar mês" no topo (é usada todo fim de mês). A permissão do atendente vai para Configurações › Caixa |
+| Venda da Frente de caixa | **Venda normal**: Total de vendas, Visão geral, mais vendidos, Pedidos › Concluídos com a etiqueta "Frente de caixa" e histórico do cliente informado. Sem convite para avaliar |
+| "Vai para a cozinha" nos produtos existentes | **Ligada em todos**, com atalho por categoria para desmarcar |
+| Taxa de serviço da mesa | **Fora da Etapa 3**; entra configurável na Etapa 5 (a Frente de caixa fica preparada) |
+| Acrescentar itens na conta pela Frente de caixa | **Sim, na Etapa 3**, só itens sem cozinha, lançados como servidos |
+| Retirada paga antes de ficar pronta | Uma forma só na v1; várias formas quando o pedido é entregue na hora (recomendação do plano técnico, sem objeção do dono) |
+| Menu do usuário (iniciais no topo) | Alterar minha senha, Sair de todos os aparelhos, atalhos do administrador (Equipe e Configurações) e Ajuda e suporte (contato e versão) |
