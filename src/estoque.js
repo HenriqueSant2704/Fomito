@@ -146,7 +146,7 @@ async function devolverDaMesa(c, mesa, tirados, por) {
    ========================================================================== */
 function lerItem(d = {}, atual = null) {
   const nome = texto(d.nome ?? atual?.nome, 60);
-  if (nome.length < 2) falhar(400, 'Dê um nome ao item.');
+  if (nome.length < 2) falhar(400, 'Informe o nome do item.');
   const unidade = d.unidade ?? atual?.unidade;
   if (!UNIDADES.includes(unidade)) falhar(400, 'Escolha a unidade: gramas, mililitros ou unidades.');
   const tipo = ['revenda', 'uso'].includes(d.tipo ?? atual?.tipo) ? (d.tipo ?? atual?.tipo) : 'ingrediente';
@@ -182,7 +182,7 @@ async function editarItem(id, d) {
   /* Trocar a unidade depois de ter movimento mudaria o sentido de tudo que já entrou e saiu */
   if (it.unidade !== atual.unidade) {
     const { rows } = await db.query('SELECT 1 FROM estoque_movimentos WHERE item = $1 LIMIT 1', [atual.id]);
-    if (rows[0]) falhar(409, 'Esse item já tem entradas e saídas: a unidade não pode mudar. Crie um item novo se precisar.');
+    if (rows[0]) falhar(409, 'Este item já tem entradas e saídas, por isso a unidade não pode ser alterada. Se necessário, crie um item novo.');
   }
   try {
     const { rows } = await db.query('UPDATE estoque_itens SET nome = $2, unidade = $3, tipo = $4, minimo = $5, preco_venda = $6 WHERE id = $1 RETURNING *',
@@ -201,7 +201,7 @@ async function excluirItem(id, cardapio) {
     ...cardapio.produtos.filter((p) => (p.ficha || []).some((l) => l.item === n)).map((p) => p.nome),
     ...Object.values(cardapio.adicionais || {}).flat().filter((a) => a.item === n).map((a) => `adicional ${a.nome}`),
   ];
-  if (usos.length) falhar(409, `Esse item está em ${[...new Set(usos)].slice(0, 3).join(', ')}${usos.length > 3 ? '...' : ''}. Tire de lá antes de excluir.`);
+  if (usos.length) falhar(409, `Esse item está em ${[...new Set(usos)].slice(0, 3).join(', ')}${usos.length > 3 ? '...' : ''}. Remova-o de lá antes de excluir.`);
   const { rowCount } = await db.query('UPDATE estoque_itens SET ativo = false WHERE id = $1 AND ativo', [n]);
   if (!rowCount) falhar(404, 'Item não encontrado no estoque.');
 }
@@ -214,7 +214,7 @@ async function ajustar(id, { tipo, qtd, motivo }, por) {
   if (!(v > 0)) falhar(400, 'Informe a quantidade.');
   /* Saída = pegou para usar (embalagem, óleo, ketchup): o motivo é opcional */
   const porque = texto(motivo, 120) || (tipo === 'saida' ? 'Uso na cozinha' : '');
-  if (!porque) falhar(400, 'Escreva o motivo.');
+  if (!porque) falhar(400, 'Informe o motivo.');
   return db.tx(async (c) => {
     const feitos = await aplicar(c, [[Number(id), q3(v * AJUSTES[tipo])]], { tipo, ref: porque, por });
     if (!feitos.length) falhar(404, 'Item não encontrado no estoque.');
@@ -228,7 +228,7 @@ async function ajustar(id, { tipo, qtd, motivo }, por) {
  * A diferença para o que o sistema achava vira um movimento "contagem" (falta = perda, sobra = entrada).
  */
 async function contar({ itens, obs }, por) {
-  if (!Array.isArray(itens) || !itens.length) falhar(400, 'Conte pelo menos um item.');
+  if (!Array.isArray(itens) || !itens.length) falhar(400, 'Informe a contagem de pelo menos um item.');
   return db.tx(async (c) => {
     const resultado = [];
     const lista = itens.map((x) => ({ id: Number(x.item), contado: numero(x.contado) })).filter((x) => x.contado >= 0).sort((a, b) => a.id - b.id);
@@ -250,7 +250,7 @@ const fornecedorDaLinha = (r) => ({ id: r.id, nome: r.nome, fantasia: r.fantasia
 
 function lerFornecedor(d = {}) {
   const nome = texto(d.nome, 100);
-  if (nome.length < 2) falhar(400, 'Escreva o nome do fornecedor.');
+  if (nome.length < 2) falhar(400, 'Informe o nome do fornecedor.');
   const cnpj = soDigitos(d.cnpj);
   if (cnpj && cnpj.length !== 14 && cnpj.length !== 11) falhar(400, 'CNPJ (ou CPF) inválido.');
   return { nome, fantasia: texto(d.fantasia, 100), cnpj: cnpj || null, telefone: texto(d.telefone, 30), email: texto(d.email, 100), endereco: texto(d.endereco, 200), obs: texto(d.obs, 300) };
@@ -338,7 +338,7 @@ async function lerNota(xml) {
   const conteudo = String(xml || '');
   if (conteudo.length > 3 * 1024 * 1024) falhar(413, 'Arquivo muito grande para uma nota fiscal.');
   const inf = tag(conteudo, 'infNFe');
-  if (!inf) falhar(400, 'Esse arquivo não parece o XML de uma nota fiscal (NF-e). Baixe o XML no site da nota ou peça ao fornecedor.');
+  if (!inf) falhar(400, 'Este arquivo não parece ser o XML de uma nota fiscal (NF-e). Baixe o XML no site da nota ou solicite ao fornecedor.');
   const chave = (/Id="NFe(\d{44})"/.exec(conteudo) || [])[1] || soDigitos(valorTag(conteudo, 'chNFe')).slice(0, 44) || null;
   const ide = tag(inf, 'ide');
   const emit = tag(inf, 'emit');
@@ -402,8 +402,8 @@ async function lerNota(xml) {
  */
 async function registrarCompra(corpo, por) {
   const itens = Array.isArray(corpo.itens) ? corpo.itens : [];
-  if (!itens.length) falhar(400, 'Coloque pelo menos um item na compra.');
-  if (itens.length > 200) falhar(400, 'Compra grande demais.');
+  if (!itens.length) falhar(400, 'Adicione pelo menos um item à compra.');
+  if (itens.length > 200) falhar(400, 'A compra tem itens demais (máximo de 200).');
   const data = /^\d{4}-\d{2}-\d{2}$/.test(String(corpo.data || '')) ? corpo.data : diaLocal(new Date());
   const chave = /^\d{44}$/.test(String(corpo.chave || '')) ? corpo.chave : null;
   const origem = corpo.origem === 'xml' ? 'xml' : 'manual';
@@ -411,7 +411,7 @@ async function registrarCompra(corpo, por) {
   return db.tx(async (c) => {
     if (chave) {
       const { rows } = await c.query('SELECT id FROM compras WHERE chave = $1 AND cancelada IS NULL', [chave]);
-      if (rows[0]) falhar(409, 'Essa nota já foi lançada. Confira em Estoque → Compras.');
+      if (rows[0]) falhar(409, 'Esta nota já foi registrada. Confira em Estoque → Compras.');
     }
     /* Fornecedor: o escolhido, ou cadastra o novo (pela nota já vem com CNPJ, nome e endereço) */
     let fornecedor = corpo.fornecedor ? Number(corpo.fornecedor) : null;
@@ -484,7 +484,7 @@ async function listarCompras({ fornecedor } = {}) {
 /** Compra lançada errado: tira do estoque o que ela tinha colocado (fica riscada, com o motivo) */
 async function cancelarCompra(id, { motivo }, por) {
   const porque = texto(motivo, 200);
-  if (!porque) falhar(400, 'Escreva o motivo.');
+  if (!porque) falhar(400, 'Informe o motivo.');
   return db.tx(async (c) => {
     const { rows: [compra] } = await c.query('SELECT * FROM compras WHERE id = $1 FOR UPDATE', [Number(id)]);
     if (!compra) falhar(404, 'Compra não encontrada.');
@@ -527,7 +527,7 @@ async function movimentos(filtro = {}) {
 async function lote(modo, itens, obs, por) {
   if (!['retirada', 'sobra'].includes(modo)) falhar(400, 'Escolha retirada ou sobra.');
   const lista = (Array.isArray(itens) ? itens : []).map((x) => [Number(x.item), numero(x.qtd)]).filter(([id, q]) => Number.isInteger(id) && q > 0);
-  if (!lista.length) falhar(400, 'Diga a quantidade de pelo menos um item.');
+  if (!lista.length) falhar(400, 'Informe a quantidade de pelo menos um item.');
   if (lista.length > 200) falhar(400, 'Itens demais de uma vez.');
   const sinal = modo === 'retirada' ? -1 : 1;
   const ref = texto(obs, 80) || (modo === 'retirada' ? 'Retirada do dia' : 'Sobra voltou ao estoque');

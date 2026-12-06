@@ -100,8 +100,8 @@ window.Fomito = window.Fomito || {};
 
         ${(p.ingredientes || []).length ? `
           <div class="pilha" style="gap:6px">
-            <span class="rotulo">O que vem</span>
-            ${podeTirar.length ? `<span class="pequeno fraco">Toque no que o cliente não quer</span>` : ""}
+            <span class="rotulo">Ingredientes</span>
+            ${podeTirar.length ? `<span class="pequeno fraco">Toque nos ingredientes que o cliente não deseja</span>` : ""}
             <div class="personalizar__ingredientes">${p.ingredientes.map((i) => fixos.includes(i)
               ? `<span class="ingrediente-p ingrediente-p--fixo">${esc(i)}</span>`
               : `<button type="button" class="ingrediente-p" data-p-ing="${esc(i)}" aria-pressed="false">${esc(i)}</button>`).join("")}</div>
@@ -192,7 +192,7 @@ window.Fomito = window.Fomito || {};
       });
       const entendi = camada.querySelector("[data-p-entendi]");
       entendi.hidden = !escolha.semObs.length;
-      entendi.innerHTML = escolha.semObs.length ? `Entendemos: <b>sem ${esc(escolha.semObs.join(", ").toLowerCase())}</b>` : "";
+      entendi.innerHTML = escolha.semObs.length ? `Identificado na observação: <b>sem ${esc(escolha.semObs.join(", ").toLowerCase())}</b>` : "";
       camada.querySelector("[type=submit]").textContent = textoBotao();
     }
   }

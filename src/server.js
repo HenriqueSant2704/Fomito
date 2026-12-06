@@ -7,33 +7,39 @@ const express = require('express');
 const cookieParser = require('cookie-parser');
 const db = require('./db');
 const loja = require('./loja');
-const { lerSessao, lerSessaoCliente } = require('./auth');
+const { lerSessao, lerSessaoCliente, temSessaoDaEquipe } = require('./auth');
 const { criarAdminInicial } = require('./setup-db');
+const seguranca = require('./seguranca');
+/* B5: erro no log com o celular só com os 4 últimos números (a pilha e o "detail" do banco vão juntos, como antes) */
+const semCelulares = (err) => require('./util').mascararCelulares(require('util').inspect(err));
 
 const app = express();
 const PUBLIC = path.join(__dirname, '..', 'public');
 
 app.disable('x-powered-by');
-app.set('trust proxy', 1);
-app.use(express.json({ limit: '12mb' })); // fotos do cardápio chegam junto
-app.use(cookieParser());
+/* M1: quantos proxies na frente (o IP do cliente sai do X-Forwarded-For). Padrão 1, como antes; medir no Render antes de mudar */
+app.set('trust proxy', seguranca.lerTrustProxy(process.env.TRUST_PROXY));
 app.use((req, res, next) => {
   res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'SAMEORIGIN' });
   next();
 });
+/* M5: POST, PUT e DELETE na API só com JSON e do próprio site (403 "Requisição recusada."), antes de ler o corpo */
+app.use('/api', seguranca.recusarDeFora);
+/* M6: corpo de até 100 kb; 12 MB só nas rotas de fotos e comprovantes (lista em src/seguranca.js) */
+app.use(seguranca.lerCorpo);
+app.use(cookieParser());
 
 app.get('/saude', (req, res) => res.json({ ok: true }));
 
 /* Tempo real: as telas ficam ouvindo /api/eventos e cada ação que muda algo avisa todas na hora */
+/* A2: limite de conexões por IP; a equipe (cookie assinado, sem banco) tem vagas próprias */
 const avisos = require('./avisos');
-app.get('/api/eventos', (req, res) => avisos.assinar(req, res));
+app.get('/api/eventos', (req, res) => avisos.assinar(req, res, { equipe: temSessaoDaEquipe(req) }));
 /* Endereço público (para o link de avaliação que vai no WhatsApp) */
 app.use('/api', (req, res, next) => { require('./avaliacoes').lembrarOrigem(req); next(); });
-app.use('/api', (req, res, next) => {
-  /* Algo mudou: a lista de clientes do painel é refeita na próxima busca (antes demorava até 1 minuto para aparecer) */
-  if (req.method !== 'GET') res.on('finish', () => { if (res.statusCode < 400) { require('./estado').limparCacheClientes(); avisos.avisarMudanca(); } });
-  next();
-});
+/* A2: só a rota que grava de fato (marcada em src/rotas.js) avisa as telas; a lista de clientes do painel é refeita
+   só quando o cadastro de cliente ou os pedidos mudaram. Antes, qualquer POST com resposta 200 fazia as duas coisas. */
+app.use('/api', avisos.aoTerminar(() => require('./estado').limparCacheClientes()));
 
 app.use('/api', lerSessao(db), lerSessaoCliente(db), (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, require('./rotas'));
 
@@ -66,21 +72,56 @@ app.use(express.static(PUBLIC, {
 
 // Erros: mensagens claras para quem usa, detalhes técnicos só no terminal
 app.use((err, req, res, next) => {
+  /* Corpo acima do limite (M6): vem do express.json com status 413, então precisa vir antes do ramo "< 500", que mostrava
+     o texto técnico em inglês (correções da revisão) */
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: seguranca.GRANDE_DEMAIS });
   if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message, ...(err.codigo ? { codigo: err.codigo } : {}) });
   if (err.status === 502) return res.status(502).json({ error: `WhatsApp: ${err.message}` });
-  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Arquivo muito grande.' });
-  console.error(err);
-  res.status(500).json({ error: 'Algo deu errado no servidor. Tente de novo.' });
+  if (err.status === 503) return res.status(503).json({ error: err.message }); // fora do ar por um instante (banco, WhatsApp): a mensagem já explica
+  console.error(semCelulares(err)); // B5: o erro do banco pode trazer o celular (ex.: "Key (telefone)=(...)")
+  res.status(500).json({ error: 'Não foi possível concluir a operação. Tente novamente.' });
 });
 
 const PORT = Number(process.env.PORT) || 3000;
+
+/* Uma promessa que falhou sem ninguém tratar (ex.: o banco caiu enquanto o WhatsApp salvava a sessão)
+   fica registrada no terminal, mas não derruba a loja inteira no meio do serviço */
+process.on('unhandledRejection', (err) => console.error('Erro não tratado (o servidor segue no ar):', semCelulares(err)));
+
+/* Etapa 5: formas de pagamento (carga única e espelhos). Depois da loja e dos caixas, porque a carga lê os dois.
+   Se falhar, avisa no terminal e o sistema sobe como antes (nada ainda depende do cadastro); tenta de novo no próximo início. */
+async function prepararFormas() {
+  try {
+    const r = await require('./formas').preparar();
+    if (r) console.log(`✓ Formas de pagamento cadastradas (${r.formas}); o cardápio e os caixas continuam iguais`);
+  } catch (err) {
+    console.error('Formas de pagamento: a carga falhou:', err.message);
+  }
+}
+
+/* Etapa 4: perfis do sistema e prontos (uma vez) e atendentes sem perfil ligados ao "Atendente". O marco, o perfil do
+   sistema e a ligação vão numa transação só: não ficam pela metade. Se falhar, avisa no terminal e o sistema sobe mesmo
+   assim (as rotas já conferem as permissões): sem a migração, o atendente fica com o acesso de hoje (o padrão);
+   depois dela, quem ainda não estiver ligado usa o perfil do sistema. Tenta de novo no próximo início. */
+async function prepararPermissoes() {
+  try {
+    const r = await require('./permissoes').preparar();
+    if (r.migrou) console.log(`✓ Perfil "Atendente" criado com ${r.migrou.permissoes.length} permissões (o acesso de hoje)`);
+  } catch (err) {
+    console.error('Permissões da equipe: a preparação falhou (o sistema segue como antes):', err.message);
+  }
+}
 
 // Ao ligar, garante as tabelas (é seguro rodar sempre): uma atualização no Render já ajusta o Neon sozinha.
 async function iniciar() {
   await db.query(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
   await loja.carregar();
+  await prepararPermissoes();
   await require('./caixa').preparar(); // caixas e categorias do sistema (caixa novo)
+  await prepararFormas();
   await criarAdminInicial();
+  /* B5 e B1: em produção, avisa no log se o WhatsApp está simulado ou se falta a URL_PUBLICA (o sistema sobe mesmo assim) */
+  for (const aviso of seguranca.avisosDaPublicacao()) console.warn(aviso);
   app.listen(PORT, () => {
     console.log('\n  Fomito rodando:');
     console.log(`  Cardápio do cliente: http://localhost:${PORT}`);

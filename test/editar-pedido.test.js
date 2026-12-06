@@ -3,6 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { zerar, abrirGaveta, pular } = require('./ajuda-banco');
+/* Revisão de 07/12: editarPedido pede quem edita (o Atendente padrão: sem desconto, limite 0 ao reduzir o pedido) */
+const ANA_EDITA = { nome: 'Ana', usuario: 'ana', perfil: 'atendente', permissoes: require('../public/compartilhado/js/permissoes.js').padraoDoAtendente(false), teto: null };
 
 test('editar pedido em Novos', { skip: pular }, async (t) => {
   const db = await zerar({ lojaNova: true });
@@ -17,7 +19,7 @@ test('editar pedido em Novos', { skip: pular }, async (t) => {
   const p = await s.criarPedido({ ...entrega, itens: [{ id: a.id, qtd: 1 }] }, { equipe: true });
 
   await t.test('troca os itens, refaz o total e guarda como estava', async () => {
-    const e = await s.editarPedido(p.num, { itens: [{ id: a.id, qtd: 2 }, { id: b.id, qtd: 1 }] }, 'Ana');
+    const e = await s.editarPedido(p.num, { itens: [{ id: a.id, qtd: 2 }, { id: b.id, qtd: 1 }] }, 'Ana', ANA_EDITA);
     const esperado = Math.round((a.preco * 2 + b.preco + taxa) * 100) / 100;
     assert.equal(e.total, esperado);
     assert.equal(e.status, 'novo');
@@ -30,24 +32,43 @@ test('editar pedido em Novos', { skip: pular }, async (t) => {
   });
 
   await t.test('troco menor que o novo total pede para corrigir; trocar para Pix limpa o troco', async () => {
-    await assert.rejects(s.editarPedido(p.num, { itens: [{ id: a.id, qtd: 99 }], pag: 'dinheiro', troco: 10 }, 'Ana'), /troco/);
-    const e = await s.editarPedido(p.num, { itens: [{ id: a.id, qtd: 1 }], pag: 'pix', troco: 50 }, 'Ana');
+    await assert.rejects(s.editarPedido(p.num, { itens: [{ id: a.id, qtd: 99 }], pag: 'dinheiro', troco: 10 }, 'Ana', ANA_EDITA), /troco/);
+    const e = await s.editarPedido(p.num, { itens: [{ id: a.id, qtd: 1 }], pag: 'pix', troco: 50 }, 'Ana', ANA_EDITA);
     assert.equal(e.pag, 'pix');
     assert.equal(e.troco, null);
   });
 
   await t.test('sem itens não salva', async () => {
-    await assert.rejects(s.editarPedido(p.num, { itens: [] }, 'Ana'), /pelo menos um item/);
+    await assert.rejects(s.editarPedido(p.num, { itens: [] }, 'Ana', ANA_EDITA), /pelo menos um item/);
   });
 
   await t.test('pedido já pago antes não edita (o valor já está no caixa)', async () => {
-    const pago = await s.criarPedido({ ...entrega, pag: 'pix', troco: null, itens: [{ id: a.id, qtd: 1 }], pagoAntes: { forma: 'pix' } }, { equipe: true, por: 'Ana' });
+    const pago = await s.criarPedido({ ...entrega, pag: 'pix', troco: null, itens: [{ id: a.id, qtd: 1 }], pagoAntes: { forma: 'pix', esperado: Math.round((a.preco + taxa) * 100) / 100 } }, { equipe: true, por: 'Ana' });
     assert.ok(pago.pagoAntes);
-    await assert.rejects(s.editarPedido(pago.num, { itens: [{ id: a.id, qtd: 2 }] }, 'Ana'), /já foi pago/);
+    await assert.rejects(s.editarPedido(pago.num, { itens: [{ id: a.id, qtd: 2 }] }, 'Ana', ANA_EDITA), /já foi pago/);
+    /* Pago pelo botão "Pagamento" do cartão (Qualidade): também não edita */
+    const outro = await s.criarPedido({ ...entrega, pag: 'pix', troco: null, itens: [{ id: a.id, qtd: 1 }] }, { equipe: true });
+    await s.pagarPedido(outro.num, { forma: 'pix', esperado: outro.total }, 'Ana', 'atendente');
+    await assert.rejects(s.editarPedido(outro.num, { itens: [{ id: a.id, qtd: 2 }] }, 'Ana', ANA_EDITA), /já foi pago/);
   });
 
-  await t.test('depois de aceito não edita mais', async () => {
-    await s.avancarPedido(p.num, {}, 'Ana');
-    await assert.rejects(s.editarPedido(p.num, { itens: [{ id: a.id, qtd: 1 }] }, 'Ana'), /já foi aceito/);
+  await t.test('desconto do pedido (botão "Pagamento"): em % acompanha o novo total; em R$ não pode passar do novo total', async () => {
+    const pct = await s.criarPedido({ ...entrega, pag: 'pix', troco: null, itens: [{ id: a.id, qtd: 2 }] }, { equipe: true });
+    await s.ajustarPedido(pct.num, { tipo: 'desconto', modo: 'percentual', valor: 10, motivo: 'Cliente fiel' }, 'Dono', 'admin');
+    const e = await s.editarPedido(pct.num, { itens: [{ id: a.id, qtd: 1 }] }, 'Ana', ANA_EDITA);
+    assert.equal(e.ajustePedido.valor, Math.round(((e.total * 10) / 100) * 100) / 100);
+    /* O recálculo entra no histórico do desconto (quem, quando, antes e depois, "Pedido editado") */
+    const h = e.ajustePedidoHistorico.at(-1);
+    assert.deepEqual([h.por, h.motivo, h.depois.valor, h.antes.valor > h.depois.valor], ['Ana', 'Pedido editado', e.ajustePedido.valor, true]);
+    assert.equal(e.ajustePedidoHistorico.length, 2, 'o desconto e a edição');
+    const reais = await s.criarPedido({ ...entrega, pag: 'pix', troco: null, itens: [{ id: a.id, qtd: 3 }] }, { equipe: true });
+    const grande = Math.round((a.preco * 2 + taxa) * 100) / 100;
+    await s.ajustarPedido(reais.num, { tipo: 'desconto', modo: 'valor', valor: grande, motivo: 'Cortesia da casa' }, 'Dono', 'admin');
+    await assert.rejects(s.editarPedido(reais.num, { itens: [{ id: a.id, qtd: 1 }] }, 'Ana', ANA_EDITA), /desconto/);
+  });
+
+  await t.test('depois de iniciado não edita mais', async () => {
+    await s.avancarPedido(p.num, { de: 'novo' }, 'Ana', 'atendente');
+    await assert.rejects(s.editarPedido(p.num, { itens: [{ id: a.id, qtd: 1 }] }, 'Ana', ANA_EDITA), /já foi iniciado/);
   });
 });

@@ -18,10 +18,13 @@ function abrirPedido(num, pedido) {
   const subtotalPedido = p.itens.reduce((s, item) => s + precoItem(item), 0);
   const passo = ["novo", "preparo", "pronto", "rota", "concluido"].indexOf(p.status);
   /* [ícone, etapa, quando, já aconteceu?] */
-  const etapas = [
+  const frenteCaixa = p.origem === "frente"; // venda direta da Frente de caixa (Etapa 3): já nasce concluída
+  const etapas = frenteCaixa ? [["loja", `Venda na Frente de caixa${p.vendidoPor ? ` por ${escPed(p.vendidoPor)}` : ""}`, p.criadoEm, passo >= 4]] : [
     ["recebido", "Pedido recebido", p.criadoEm, true],
-    ["chama", "Aceito e em preparo", null, passo >= 1],
-    ["sino", entrega ? "Pronto · motoboys avisados" : "Pronto para retirar", p.prontoEm, passo >= 2],
+    /* Lote 10: pedido só com itens sem cozinha, aceito já pronto: "Aceito · pronto", sem "em preparo" */
+    ...(p.semCozinha
+      ? [["sino", entrega ? "Aceito · pronto · motoboys avisados" : "Aceito · pronto para retirada", p.prontoEm, passo >= 2]]
+      : [["chama", "Aceito e em preparo", null, passo >= 1], ["sino", entrega ? "Pronto · motoboys avisados" : "Pronto para retirada", p.prontoEm, passo >= 2]]),
     ...(entrega ? [["entrega", `Saiu para entrega${p.motoboy ? ` com ${p.motoboy}` : ""}`, p.saiuEm, passo >= 3]] : []),
     ["concluido", entrega ? "Entregue e pago" : "Retirado pelo cliente", p.entregueEm, passo >= 4],
   ];
@@ -30,6 +33,10 @@ function abrirPedido(num, pedido) {
   /* O servidor guarda em p.whats a última mensagem que o WhatsApp confirmou */
   const mensagens = entrega && p.whats && p.status !== "cancelado" ? [`Última mensagem enviada: ${p.whats}`] : [];
   const pagoCom = Fomito.formaPag(p.pagoCom);
+  /* Venda da Frente de caixa (revisão da Etapa 3): "Desfazer venda" também no detalhe. Com o dia da venda já fechado,
+     a janela pede "Devolver de" e a devolução entra no caixa de hoje (decisão do dono, 06/12). Convênio: página Convênios. */
+  const desfazerFrente = pode("pagamentos.corrigir") && frenteCaixa && p.status === "concluido" && p.pag !== "convenio" && Fomito.caixa.aberto()
+    ? `<button class="btn btn--contorno" data-fechar data-desfazer-frente="${p.num}" style="color:var(--vermelho-escuro)">Desfazer venda</button>` : "";
 
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--lado";
@@ -56,7 +63,7 @@ function abrirPedido(num, pedido) {
         ${p.telefone ? `<span class="linha pequeno suave" style="gap:8px">${icone("telefone", "ic--sm")}${p.telefone}</span>` : ""}
         ${p.endereco ? `<span class="linha pequeno suave" style="gap:8px;align-items:flex-start">${icone("pin", "ic--sm")}${p.endereco}</span>` : ""}
         ${p.ref ? `<span class="pequeno suave" style="padding-left:24px">Referência: ${p.ref}</span>` : ""}
-        ${!entrega ? `<span class="linha pequeno suave" style="gap:8px">${icone("loja", "ic--sm")}Retirada</span>` : ""}
+        ${!entrega ? `<span class="linha pequeno suave" style="gap:8px">${icone("loja", "ic--sm")}${frenteCaixa ? "Frente de caixa" : "Retirada"}</span>` : ""}
       </div>
 
       <div class="ficha-bloco">
@@ -78,6 +85,9 @@ function abrirPedido(num, pedido) {
           <div class="entre pequeno"><span class="suave">Subtotal</span><span class="num">${moeda(subtotalPedido)}</span></div>
           ${entrega ? `<div class="entre pequeno"><span class="suave">Taxa de entrega</span><span class="num">${Fomito.taxaTexto(p.taxa ?? dados.lanchonete.taxaEntrega)}</span></div>` : ""}
           <div class="entre"><span class="forte">Total</span><span class="preco">${moeda(totalPedido(p))}</span></div>
+          ${p.ajustePedido && emAberto(p) ? `<div class="entre pequeno ${p.ajustePedido.tipo === "desconto" ? "texto-desconto" : "texto-amais"}"><span>${textoAjuste(p.ajustePedido)} · ${Fomito.esc(p.ajustePedido.motivo)} (${Fomito.esc(p.ajustePedido.por)})</span><span class="num">${p.ajustePedido.tipo === "desconto" ? "−" : "+"} ${moeda(p.ajustePedido.valor)}</span></div>
+            <div class="entre"><span class="forte">Valor a cobrar</span><span class="preco">${moeda(Fomito.pedidos.aCobrar(p))}</span></div>` : ""}
+          ${podePagamento(p) ? `<button class="btn btn--contorno btn--sm" data-pagamento="${p.num}">${icone("moeda", "ic--sm")} Pagamento</button>` : ""}
         </div>
         ${p.editadoEm ? avisoEditado(p) : ""}
       </div>
@@ -86,17 +96,13 @@ function abrirPedido(num, pedido) {
         <span class="rotulo">Pagamento</span>
         ${p.pagoAntes ? blocoPagoAntes(p) : `${entrega
           ? `<span class="linha" style="gap:8px">${icone(forma.icone, "ic--sm")}${forma.nome} na entrega</span>
-             ${p.pag === "dinheiro" && p.troco ? `<div class="troco-painel">Troco para <b>${moeda(p.troco)}</b> · levar <b>${moeda(p.troco - totalPedido(p))}</b></div>` : ""}
-             ${pagoCom ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>${p.motoboy} recebeu ${p.ajusteValor ? `<b>${moeda(p.ajusteValor.cobrado)}</b> ` : ""}no ${pagoCom.nome.toLowerCase()}${p.recebido ? `: ${moeda(p.recebido)}, troco de ${moeda(p.trocoDado || 0)}` : ""}. Já está no caixa.</span></div>` : ""}
+             ${p.pag === "dinheiro" && p.troco && !p.pagoAntecipado ? `<div class="troco-painel">Troco para <b>${moeda(p.troco)}</b> · levar <b>${moeda(p.troco - Fomito.pedidos.aCobrar(p))}</b></div>` : ""}
+             ${pagoCom ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>${p.pagoAntecipado ? `Pagamento antecipado: ${escPed(p.pagoPor)}` : p.motoboy} recebeu ${p.ajusteValor ? `<b>${moeda(p.ajusteValor.cobrado)}</b> ` : ""}no ${pagoCom.nome.toLowerCase()}${p.recebido ? `: ${moeda(p.recebido)}, troco de ${moeda(p.trocoDado || 0)}` : ""}. Valor já registrado no caixa.</span></div>` : ""}
              ${Fomito.ajusteValor.detalhe(p.ajusteValor)}`
-          : `<span class="linha" style="gap:8px">${icone(p.pag ? forma.icone : "usuario", "ic--sm")}${p.pag ? `${forma.nome} na retirada` : "Pagamento na retirada"}</span>
-             ${pagoCom ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Pago ${p.ajusteValor ? `<b>${moeda(p.ajusteValor.cobrado)}</b> ` : ""}no ${pagoCom.nome.toLowerCase()}${p.recebido ? `: recebeu ${moeda(p.recebido)}, troco de ${moeda(p.trocoDado || 0)}` : ""}. Já está no caixa.</span></div>` : ""}
-             ${Fomito.ajusteValor.detalhe(p.ajusteValor)}`}
-        ${!antigo && podePagarAntes(p) ? `
-          <div class="pagar-antes">
-            <span class="pequeno suave">O cliente já pagou (por exemplo, Pix por telefone)? Marque aqui: ${entrega ? "o motoboy só entrega, sem cobrar" : "na retirada ninguém cobra de novo"}.</span>
-            <button class="btn btn--contorno btn--sm" data-fechar data-pagar-antes="${p.num}">${icone("dinheiro", "ic--sm")} Marcar como pago</button>
-          </div>` : ""}`}
+          : p.pagamentos?.length ? blocoFormasPagas(p)
+          :`<span class="linha" style="gap:8px">${icone(p.pag ? forma.icone : "usuario", "ic--sm")}${p.pag ? `${forma.nome} na retirada` : "Pagamento na retirada"}</span>
+             ${pagoCom ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Pago ${p.ajusteValor ? `<b>${moeda(p.ajusteValor.cobrado)}</b> ` : ""}no ${pagoCom.nome.toLowerCase()}${p.recebido ? `: recebido ${moeda(p.recebido)}, troco de ${moeda(p.trocoDado || 0)}` : ""}. Valor já registrado no caixa.</span></div>` : ""}
+             ${Fomito.ajusteValor.detalhe(p.ajusteValor)}`}`}
       </div>
 
       <div class="ficha-bloco">
@@ -116,10 +122,11 @@ function abrirPedido(num, pedido) {
           ${mensagens.map((m) => `<div class="linha pequeno" style="gap:8px;color:#15803D">${icone("whatsapp", "ic--sm")}${m}</div>`).join("")}
         </div>` : ""}
 
-      ${antigo ? `<button class="btn btn--contorno btn--bloco" data-fechar>Fechar</button>` : `<div class="acoes-pedido">
+      ${antigo ? (desfazerFrente ? `<div class="acoes-pedido">${desfazerFrente}<button class="btn btn--contorno" data-fechar style="flex:1">Fechar</button></div>` : `<button class="btn btn--contorno btn--bloco" data-fechar>Fechar</button>`) : `<div class="acoes-pedido">
         <button class="btn btn--contorno" data-fechar data-cupom="${p.num}">${icone("impressora", "ic--sm")} Imprimir</button>
-        ${p.status === "novo" && !p.pagoAntes ? `<button class="btn btn--contorno" data-fechar data-editar-pedido="${p.num}" title="Tirar, trocar ou adicionar itens antes de aceitar">${icone("editar", "ic--sm")} Editar pedido</button>` : ""}
-        ${!["concluido", "cancelado"].includes(p.status) ? `<button class="btn btn--contorno" data-fechar data-cancelar-pedido="${p.num}" style="color:var(--vermelho-escuro)">Cancelar</button>` : ""}
+        ${desfazerFrente}
+        ${p.status === "novo" && !Fomito.pedidos.pagoAntes(p) ? `<button class="btn btn--contorno" data-fechar data-editar-pedido="${p.num}" title="Remover, trocar ou adicionar itens antes de iniciar o preparo">${icone("editar", "ic--sm")} Editar pedido</button>` : ""}
+        ${pode("pedidos.cancelar") && !["concluido", "cancelado"].includes(p.status) ? `<button class="btn btn--contorno" data-fechar data-cancelar-pedido="${p.num}" style="color:var(--vermelho-escuro)">Cancelar</button>` : ""}
         ${acao ? `<button class="btn btn--primario" data-fechar data-avancar="${p.num}" style="flex:1">${acao.texto}</button>` : ""}
       </div>`}
     </div>`;
@@ -128,6 +135,8 @@ function abrirPedido(num, pedido) {
     if (e.target === camada || e.target.closest("[data-fechar]")) camada.remove();
     const verCliente = e.target.closest("[data-ver-cliente]");
     if (verCliente) { camada.remove(); abrirCliente(verCliente.dataset.verCliente); }
+    const desfazer = e.target.closest("[data-desfazer-frente]");
+    if (desfazer) janelaDesfazerFrente(Number(desfazer.dataset.desfazerFrente)); // caixa.js
   });
 }
 
@@ -138,25 +147,47 @@ function avisoEditado(p) {
   return `<div class="pedido-editado">${icone("editar", "ic--sm")}<span>Pedido editado${p.editadoPor ? ` por <b>${escPed(p.editadoPor)}</b>` : ""} às ${hora(p.editadoEm)}.${antes ? ` Antes era <b>${moeda(antes.total)}</b>: ${lista}.` : ""}</span></div>`;
 }
 
+/* "de 07/12 às 19:40": o dia em que a devolução entrou no caixa (d.dia, AAAA-MM-DD) e a hora em que a venda foi desfeita */
+const diaDaDevolucao = (desfeita) => {
+  const dia = desfeita.devolucoes?.[0]?.dia;
+  const data = dia ? `${dia.slice(8, 10)}/${dia.slice(5, 7)}` : new Date(desfeita.em).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+  return `de ${data} às ${hora(desfeita.em)}`;
+};
+
+/* Detalhe (Etapa 3): pago na hora em uma ou mais formas (venda da Frente de caixa, retirada em várias formas):
+   cada forma com o valor e, no dinheiro, o recebido e o troco; "misto" quando há mais de uma */
+function blocoFormasPagas(p) {
+  const formas = Fomito.pedidos.formasPagas(p);
+  const titulo = p.pag === "convenio" ? "No convênio: o cliente paga no fechamento" : formas.length > 1 ? `Pago em ${formas.length} formas (misto)` : `Pago no ${String(formas[0]?.nome || "").toLowerCase().replace(/^pix$/, "Pix")}`;
+  return `
+    <div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span><b>${titulo}</b>${p.status === "cancelado" ? "" : p.pag === "convenio" ? "." : ". Valor já registrado no caixa."}</span></div>
+    ${formas.map((x) => `
+      <div class="entre pequeno"><span>${escPed(x.nome)}${x.forma === "dinheiro" && x.recebido != null ? ` <span class="fraco">· recebido ${moeda(Number(x.recebido))}, troco ${moeda(Number(x.troco) || 0)}</span>` : ""}</span><span class="num">${moeda(Number(x.valor) || 0)}</span></div>`).join("")}
+    ${p.desfeita ? `<div class="pedido__situacao pedido__situacao--cancelado">${icone("info", "ic--sm")}<span>Venda desfeita${p.desfeita.por ? ` por <b>${escPed(p.desfeita.por)}</b>` : ""} às ${hora(p.desfeita.em)}${p.desfeita.motivo ? `: “${escPed(p.desfeita.motivo)}”` : ""}.${p.desfeita.devolucoes?.length ? ` Devolução registrada como saída no caixa ${diaDaDevolucao(p.desfeita)}: ${p.desfeita.devolucoes.map((d) => `${escPed(Fomito.formaPag(d.forma)?.nome || d.forma)} ${moeda(d.valor)}${d.caixaNome ? ` em ${escPed(d.caixaNome)}` : ""}`).join(" · ")}. Devolva o valor ao cliente.` : ""}</span></div>` : ""}
+    ${Fomito.ajusteValor.detalhe(p.ajusteValor)}`;
+}
+
 /* Detalhe: pedido pago antes (quem recebeu, quando, a forma e o valor) */
 function blocoPagoAntes(p) {
   const entrega = p.modo === "entrega";
   const forma = Fomito.formaPag(p.pagoCom);
-  const valor = p.ajusteValor ? p.ajusteValor.cobrado : totalPedido(p);
+  const valor = Fomito.pedidos.valorPago(p); // o que entrou no caixa ("outro valor" ou o valor a cobrar)
   const aberto = !["concluido", "cancelado"].includes(p.status);
   return `
     <div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span><b>Já pago: ${moeda(valor)} no ${(forma?.nome || p.pagoCom).toLowerCase().replace(/^pix$/, "Pix")}</b>${p.recebido ? ` (recebeu ${moeda(p.recebido)}, troco de ${moeda(p.trocoDado || 0)})` : ""}.<br>
-      Recebido${p.pagoAntes.por ? ` por <b>${escPed(p.pagoAntes.por)}</b>` : ""} às ${hora(p.pagoAntes.em)}, antes ${entrega ? "da entrega" : "da retirada"}. Já está no caixa.
-      ${aberto ? `<br><b>${entrega ? "O motoboy só entrega: não cobra nada." : "O cliente só retira: não paga de novo."}</b>` : ""}</span></div>
+      Recebido${p.pagoAntes.por ? ` por <b>${escPed(p.pagoAntes.por)}</b>` : ""} às ${hora(p.pagoAntes.em)}, antes ${entrega ? "da entrega" : "da retirada"}. Valor já registrado no caixa.
+      ${aberto ? `<br><b>${entrega ? "O motoboy só entrega: não cobra nada." : "O cliente só retira: não cobrar novamente."}</b>` : ""}</span></div>
     ${Fomito.ajusteValor.detalhe(p.ajusteValor)}
-    ${p.status === "cancelado" && p.pagoAntes.devolver ? `<div class="pedido__situacao pedido__situacao--cancelado">${icone("info", "ic--sm")}<span>O pedido foi cancelado depois de pago: devolva <b>${moeda(valor)}</b> ao cliente.${p.pagoAntes.saiuDoCaixa ? " O pagamento já saiu do caixa." : ""}</span></div>` : ""}`;
+    ${p.status === "cancelado" && p.pagoAntes.devolver ? `<div class="pedido__situacao pedido__situacao--cancelado">${icone("info", "ic--sm")}<span>O pedido foi cancelado depois de pago: devolva <b>${moeda(p.estorno?.valor ?? valor)}</b> ao cliente.${p.estorno?.devolucao ? ` A devolução foi registrada como saída${p.estorno.caixaNome ? ` em ${escPed(p.estorno.caixaNome)}` : " no caixa"} às ${hora(p.estorno.em)}.` : p.pagoAntes.saiuDoCaixa ? " O pagamento foi estornado no caixa." : ""}</span></div>` : ""}`;
 }
 
 /* ---------- Cancelar com motivo ----------
    O motivo vai para o cliente no WhatsApp ("Oi, Ana, tudo bem? Seu pedido #1042 foi cancelado. Motivo: ...")
    e fica no pedido: no painel (Concluídos e detalhe) e em Meus pedidos do cliente. */
-const MOTIVOS_RAPIDOS = ["Produto esgotado", "Fora da área de entrega", "Loja muito cheia agora", "Vamos fechar mais cedo hoje", "Pedido repetido", "O cliente pediu para cancelar"];
+const MOTIVOS_RAPIDOS = ["Produto esgotado", "Fora da área de entrega", "Alta demanda no momento", "Encerramento antecipado do atendimento hoje", "Pedido repetido", "Cancelamento solicitado pelo cliente"];
 const ESGOTADO = "Produto esgotado";
+/** Nome da forma no campo "Devolver de" (o grupo do caixa: crédito e débito são cartão) */
+const GRUPO_DEVOLVER = { dinheiro: "dinheiro", cartao: "cartão", pix: "Pix" };
 const escPed = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 
 async function cancelarComMotivo(num) {
@@ -171,30 +202,52 @@ async function cancelarComMotivo(num) {
     motivo: escPed(String(motivo || "…").replace(/[.!\s]+$/, "")),
   });
   const aviso = !vaiNoWhats
-    ? `<div class="aviso">${icone("info", "ic--sm")}<span>${p.telefone ? "A mensagem de cancelamento está desligada em Configurações → WhatsApp." : "Este pedido não tem celular: o cliente não recebe mensagem."}</span></div>`
+    ? `<div class="aviso">${icone("info", "ic--sm")}<span>${p.telefone ? "A mensagem de cancelamento está desativada em Configurações → WhatsApp." : "Pedido sem celular informado: o cliente não receberá mensagem."}</span></div>`
     : !cfg.whatsapp.conectado
-      ? `<div class="aviso">${icone("info", "ic--sm")}<span>O WhatsApp da loja está desconectado: o motivo fica no pedido, mas a mensagem não sai.</span></div>`
+      ? `<div class="aviso">${icone("info", "ic--sm")}<span>O WhatsApp da loja está desconectado: o motivo será registrado no pedido, mas a mensagem não será enviada.</span></div>`
       : "";
-  /* Já pago antes: avisa que o pagamento sai do caixa e que precisa devolver ao cliente */
-  const avisoPago = p.pagoAntes
-    ? `<div class="aviso aviso--perigo">${icone("dinheiro", "ic--sm")}<span><b>Este pedido já foi pago</b> (${moeda(p.ajusteValor?.cobrado ?? totalPedido(p))} no ${(Fomito.formaPag(p.pagoCom)?.nome || p.pagoCom).toLowerCase().replace(/^pix$/, "Pix")}). Ao cancelar, o pagamento sai do caixa: devolva o valor ao cliente.</span></div>`
-    : "";
+  /* Já pago antes (botão "Pagamento" ou "Já foi pago"): avisa que o pagamento é estornado no caixa e que a loja devolve ao cliente.
+     Junção com a main: um aviso só (o do Miguel dizia o mesmo, com a forma de pagamento, que passou para este). */
+  /* Pedido pago num caixa que JÁ FECHOU ("Cancelar e devolver hoje", decisão do dono, 05/12): a devolução sai hoje do caixa
+     escolhido em "Devolver de" (os que a pessoa pode usar e que guardam a forma do pagamento, com o saldo nela).
+     Pago no turno aberto: o pagamento é estornado no próprio lançamento, sem escolher caixa. */
+  let dev = { precisa: false };
+  if (Fomito.pedidos.pagoAntes(p)) {
+    try { dev = await Fomito.api("GET", `/pedidos/${num}/devolucao`); } catch (err) { return toast(err.message, "info"); }
+    if (dev.precisa && dev.semCaixa) return toast(dev.mensagem, "info");
+    if (dev.precisa && !dev.caixas.length) {
+      const nomeForma = GRUPO_DEVOLVER[dev.grupo] || "essa forma";
+      return toast(pode("caixa.todos")
+        ? `Nenhum caixa aberto guarda ${nomeForma} para devolver o pedido #${num}. Abra o caixa ou faça um repasse antes de cancelar.`
+        : `Nenhum caixa que você pode usar guarda ${nomeForma} para devolver o pedido #${num}. Peça ao administrador para cancelar o pedido.`, "info");
+    }
+  }
+  const pagoFormaTexto = (Fomito.formaPag(dev.forma || p.pagoCom)?.nome || dev.forma || p.pagoCom || "").toLowerCase().replace(/^pix$/, "Pix");
+  const valorPagoTexto = moeda(dev.precisa ? dev.valor : Fomito.pedidos.valorPago(p));
+  const campoDevolver = dev.precisa ? [{
+    id: "devolverDe", rotulo: "Devolver de", tipo: "select", obrigatorio: true, valor: String(dev.padrao ?? dev.caixas[0].id),
+    opcoes: dev.caixas.map((k) => [String(k.id), `${k.nome} · ${moeda(k.saldo / 100)} em ${GRUPO_DEVOLVER[dev.grupo]}`]),
+    ajuda: `${dev.trocado ? `${dev.grupo === "dinheiro" ? "A sua gaveta" : `O caixa ${escPed(dev.trocado.de)}`} não tem ${moeda(dev.valor)} em ${GRUPO_DEVOLVER[dev.grupo]}; foi sugerido o caixa ${escPed(dev.trocado.para)}. ` : ""}Saldo de cada caixa em ${GRUPO_DEVOLVER[dev.grupo]}. Sem saldo suficiente, escolha outro caixa ou faça um repasse antes.`,
+  }] : [];
   const r = await Fomito.dialogo({
     titulo: `Cancelar o pedido #${num}?`,
     topo: `
-      <p class="suave dialogo__texto">Escolha um motivo ou escreva o seu.${vaiNoWhats ? ` ${escPed(String(p.cliente).split(" ")[0])} recebe no WhatsApp.` : ""}</p>
+      ${!Fomito.pedidos.pagoAntes(p) ? "" : dev.precisa
+        ? `<div class="aviso aviso--perigo">${icone("dinheiro", "ic--sm")}<span><b>Este pedido já foi pago</b> (${valorPagoTexto}${pagoFormaTexto ? ` no ${pagoFormaTexto}` : ""}) num caixa que <b>já foi fechado</b>. Ao cancelar, a devolução entra hoje como saída “Estorno do pedido #${num}” no caixa escolhido abaixo; o fechamento do dia do pagamento não muda. A devolução do valor ao cliente deve ser feita pela loja.</span></div>`
+        : `<div class="aviso aviso--perigo">${icone("dinheiro", "ic--sm")}<span><b>Este pedido já foi pago</b> (${valorPagoTexto}${pagoFormaTexto ? ` no ${pagoFormaTexto}` : ""}). Ao cancelar, o pagamento será <b>estornado no caixa</b>. A devolução do valor ao cliente deve ser feita pela loja.</span></div>`}
+      <p class="suave dialogo__texto">Selecione um motivo ou informe outro.${vaiNoWhats ? ` ${escPed(String(p.cliente).split(" ")[0])} receberá a mensagem no WhatsApp.` : ""}</p>
       <div class="pilha" style="gap:6px">
         <span class="rotulo">Motivos rápidos</span>
         <div class="motivos-rapidos">
           ${MOTIVOS_RAPIDOS.map((m) => `<button type="button" class="motivo-rapido" data-motivo-rapido="${escPed(m)}">${escPed(m)}</button>`).join("")}
         </div>
         ${produtos.length ? `
-          <span class="rotulo">Acabou algum item?</span>
+          <span class="rotulo">Algum item esgotado?</span>
           <div class="motivos-rapidos">
-            ${produtos.map((n) => `<button type="button" class="motivo-rapido" data-motivo-esgotado="${escPed(n)}">Acabou: ${escPed(n)}</button>`).join("")}
+            ${produtos.map((n) => `<button type="button" class="motivo-rapido" data-motivo-esgotado="${escPed(n)}">Esgotado: ${escPed(n)}</button>`).join("")}
           </div>` : ""}
       </div>`,
-    campos: [{ id: "motivo", rotulo: "Motivo do cancelamento", tipo: "textarea", obrigatorio: true, max: 200, placeholder: "Ex.: acabou o hambúrguer hoje" }],
+    campos: [{ id: "motivo", rotulo: "Motivo do cancelamento", tipo: "textarea", obrigatorio: true, max: 200, placeholder: "Ex.: hambúrguer esgotado hoje" }, ...campoDevolver],
     confirmar: "Cancelar pedido", cancelar: "Voltar", perigo: true,
     aoDigitar: (v, camada) => {
       const bolha = camada.querySelector("[data-previa-cancelado]");
@@ -205,14 +258,14 @@ async function cancelarComMotivo(num) {
   }, (camada) => {
     /* Prévia da mensagem logo abaixo do campo, como no WhatsApp */
     const campo = camada.querySelector(".campo");
-    campo.insertAdjacentHTML("afterend", `${avisoPago}${vaiNoWhats ? `<div class="pilha previa-whats" style="gap:6px"><span class="rotulo">Mensagem para o cliente</span><div class="bolha" data-previa-cancelado>${previa("")}</div></div>` : ""}${aviso}`);
+    campo.insertAdjacentHTML("afterend", `${vaiNoWhats ? `<div class="pilha previa-whats" style="gap:6px"><span class="rotulo">Mensagem para o cliente</span><div class="bolha" data-previa-cancelado>${previa("")}</div></div>` : ""}${aviso}`);
   });
   if (!r) return;
   try {
-    await Fomito.pedidos.cancelar(num, r.motivo);
+    await Fomito.pedidos.cancelar(num, r.motivo, dev.precisa ? Number(r.devolverDe) : null);
     pedidosSincronizados();
     renderPedidos();
-    toast(`Pedido #${num} cancelado${vaiNoWhats && cfg.whatsapp.conectado ? ". Motivo enviado no WhatsApp" : ""}`, vaiNoWhats ? "whatsapp" : "info");
+    toast(`Pedido #${num} cancelado${vaiNoWhats && cfg.whatsapp.conectado ? ". Motivo enviado pelo WhatsApp" : ""}`, vaiNoWhats ? "whatsapp" : "info");
   } catch (err) { toast(err.message, "info"); }
 }
 
@@ -249,15 +302,26 @@ document.addEventListener("click", async (e) => {
        tirar ingrediente, adicionais e observação daquele item;
      • em "Itens do pedido", o − / + de cada item repete a MESMA personalização dele. */
 let novo = null; // rascunho do pedido sendo lançado
+/* Lote 3C (segunda revisão): as chaves do Lançar pedido morrem com a janela (fechar, Esc ou abrir de novo). A que tem
+   envio no ar não é apagada (Fomito.esquecerChave respeita), e a janela não fecha enquanto o envio está no ar. */
+const enviandoNovo = () => Fomito.enviandoChave("pedido") || (!!novo?.mesa && Fomito.enviandoChave(`rodada-${Number(novo.mesa)}`));
+const esquecerChavesNovo = () => {
+  Fomito.esquecerChave("pedido");
+  if (novo?.mesa) Fomito.comandas.esquecerRodada(novo.mesa);
+};
+const AGUARDE_ENVIO = "Aguarde: o pedido ainda está sendo enviado.";
 const P = () => Fomito.personalizar;
 
 /* { mesa }: aberto pelo "Lançar itens" de uma mesa (Comandas → mesa): a mesma janela,
-   já na mesa, sem trocar para entrega/retirada nem de mesa */
-function abrirLancarPedido({ mesa = null } = {}) {
+   já na mesa, sem trocar para entrega/retirada nem de mesa.
+   { modo: "balcao" }: aberto pela Frente de caixa, já começa em Retirada (sem nada, começa em Entrega, como antes) */
+function abrirLancarPedido({ mesa = null, modo = null } = {}) {
   /* A loja só lança pedido com o caixa de hoje aberto */
   if (!Fomito.turno.conferir({ novo: true })) return;
+  if (enviandoNovo()) return toast(AGUARDE_ENVIO, "info");
+  esquecerChavesNovo(); // janela nova: envio novo
   if ($("#lancarPedido")) $("#lancarPedido").remove();
-  novo = { mesaFixa: !!mesa, modo: mesa ? "mesa" : "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, novoEnd: null, mesa: "1", nome: "", telMesa: "", telBalcao: "", cpf: "", end: { rua: "", numero: "", bairro: "" }, linhas: [], pag: Fomito.formasAtivas()[0]?.id || "dinheiro", troco: "", cat: dados.categorias[0]?.id || "", busca: "" };
+  novo = { mesaFixa: !!mesa, modo: mesa ? "mesa" : modo || "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, novoEnd: null, mesa: "1", nome: "", telMesa: "", telBalcao: "", cpf: "", end: { rua: "", numero: "", bairro: "" }, linhas: [], pag: Fomito.formasDoCanal(modo === "local" || modo === "balcao" ? "balcao" : "entrega")[0]?.id || "dinheiro", troco: "", cat: dados.categorias[0]?.id || "", busca: "" };
   if (mesa) novo.mesa = String(mesa);
   montarJanelaLancar();
 }
@@ -280,9 +344,10 @@ function montarJanelaLancar() {
    na entrega dá para trocar a forma de pagamento e o troco. */
 function abrirEditarPedido(num) {
   const p = Fomito.pedidos.doNumero(num);
-  if (!p) return toast(`Pedido #${num} não encontrado. A tela vai atualizar.`, "info");
-  if (p.status !== "novo") return toast(`O pedido #${num} já foi aceito: não dá mais para editar.`, "info");
-  if (p.pagoAntes) return toast(`O pedido #${num} já foi pago: para mudar os itens, cancele e lance de novo.`, "info");
+  if (!p) return toast(`Pedido #${num} não encontrado. A tela será atualizada.`, "info");
+  if (p.status !== "novo") return toast(`O pedido #${num} já foi iniciado e não pode mais ser editado.`, "info");
+  if (Fomito.pedidos.pagoAntes(p)) return toast(`O pedido #${num} já foi pago. Para mudar os itens, cancele o pedido e lance novamente.`, "info");
+  if (enviandoNovo()) return toast(AGUARDE_ENVIO, "info"); // Lote 3C: a janela de lançar está com um envio no ar
   if ($("#lancarPedido")) $("#lancarPedido").remove();
   const linhas = p.itens.map(linhaDoItem);
   const fora = p.itens.filter((_, i) => !linhas[i]).map((i) => i[5] || "Item");
@@ -337,13 +402,23 @@ function blocoEditando() {
       : `<span class="pequeno fraco">O cliente paga na retirada, no balcão.</span>`}`;
 }
 
+/* Lote 9c (revisão): trocou entre entrega e retirada e a forma escolhida não vale no canal novo → a primeira do canal
+   (senão a lista mostrava a primeira, mas o pedido ia com a forma antiga e o servidor recusava) */
+function acertarPagNovo() {
+  if (novo.editando) return;
+  const formas = Fomito.formasDoCanal(novo.modo === "entrega" ? "entrega" : "balcao");
+  if (formas.some((f) => f.id === novo.pag)) return;
+  novo.pag = formas[0]?.id || "dinheiro";
+  novo.troco = "";
+}
+
 /* Forma de pagamento (e troco no dinheiro). Ao editar, a forma que o cliente escolheu aparece mesmo se a loja desligou depois. */
 function blocoPagamentoNovo(rotulo) {
-  const formas = Fomito.formasAtivas();
+  const formas = Fomito.formasDoCanal(novo.modo === "entrega" ? "entrega" : "balcao"); // lote 8: o canal do pedido
   const original = novo.editando && novo.pedido.pag && !formas.some((f) => f.id === novo.pedido.pag) ? [Fomito.formaPag(novo.pedido.pag) || { id: novo.pedido.pag, nome: novo.pedido.pag }] : [];
   return `
     <div class="campo"><label for="nPag">${rotulo}</label>
-      <select id="nPag" class="input">${[...formas, ...original].map((f) => `<option value="${f.id}" ${f.id === novo.pag ? "selected" : ""}>${f.nome}</option>`).join("")}</select></div>
+      <select id="nPag" class="input">${[...formas, ...original].map((f) => `<option value="${f.id}" ${f.id === novo.pag ? "selected" : ""}>${escNovo(f.nome)}</option>`).join("")}</select></div>
     ${novo.pag === "dinheiro" ? `<div class="campo"><label for="nTroco">Troco para quanto?</label><div class="campo-moeda"><span>R$</span><input id="nTroco" class="input" inputmode="decimal" placeholder="Sem troco" value="${escNovo(novo.troco)}"></div></div>` : ""}`;
 }
 
@@ -352,7 +427,7 @@ async function salvarEdicao() {
   const p = novo.pedido;
   const corpo = { itens: itensNovo() };
   if (p.pag && p.pag !== "convenio") {
-    const troco = novo.pag === "dinheiro" ? parseFloat(String(novo.troco).replace(",", ".")) || null : null;
+    const troco = novo.pag === "dinheiro" ? Fomito.valor(novo.troco) || null : null; // aceita "50,00", "50.00" e "1.500,00" (lote 2)
     Object.assign(corpo, { pag: novo.pag, troco });
   }
   let editado;
@@ -384,10 +459,10 @@ function renderLancarPedido() {
   $("#lancarPedido .folha").innerHTML = `
     <div class="folha__topo">
       ${novo.editando
-        ? `<div class="pilha" style="gap:2px"><h2>Editar pedido #${novo.editando}</h2><span class="pequeno suave">Tire, troque ou adicione itens. Ao salvar, o pedido continua em Novos, esperando você aceitar.</span></div>`
+        ? `<h2>Editar pedido #${novo.editando}</h2>`
         : novo.mesaFixa
-        ? `<div class="pilha" style="gap:2px"><h2>Lançar itens · ${Fomito.comandas.mesaTexto(novo.mesa)}</h2><span class="pequeno suave">Escolha os itens; eles vão juntos para a cozinha, na comanda da mesa.</span></div>`
-        : `<div class="pilha" style="gap:2px"><h2>Lançar pedido</h2><span class="pequeno suave">Para pedidos de entrega (por telefone), retirada na loja ou mesa.</span></div>`}
+        ? `<h2>Lançar itens · ${Fomito.comandas.mesaTexto(novo.mesa)}</h2>`
+        : `<h2>Lançar pedido</h2>`}
       <button class="btn-icone" data-fechar-lancar aria-label="Fechar">${icone("fechar")}</button>
     </div>
     <div class="lancar">
@@ -424,16 +499,15 @@ function blocoClienteNovo() {
       ${aberta?.nome ? `<div class="campo"><label>Comanda</label><div class="input" style="display:flex;align-items:center">${esc(aberta.nome)}</div></div>`
         : `<div class="campo"><label for="nNome">Nome do cliente</label><input id="nNome" class="input" maxlength="60" placeholder="Ex.: Lucas" value="${esc(novo.nome)}"></div>`}
     </div>
-    ${aberta?.nome ? `<span class="pequeno fraco">A mesa já tem comanda aberta: os itens entram nela.</span>`
-      : `<div class="campo"><label for="nTelMesa">Celular <span class="fraco">(opcional)</span></label><input id="nTelMesa" class="input" inputmode="tel" placeholder="(17) 90000-0000" value="${esc(novo.telMesa)}"><span class="pequeno fraco">Caso precise ligar para o cliente. Não faz cadastro.</span></div>`}
+    ${aberta?.nome ? `<span class="pequeno fraco">A mesa já possui comanda aberta. Os itens serão incluídos nela.</span>`
+      : `<div class="campo"><label for="nTelMesa">Celular <span class="fraco">(opcional)</span></label><input id="nTelMesa" class="input" inputmode="tel" placeholder="(17) 90000-0000" value="${esc(novo.telMesa)}"></div>`}
     </div>`;
   }
   if (novo.modo === "balcao") return `
     <div class="duas-campos">
-      <div class="campo"><label for="nNome">Nome de quem vai retirar</label><input id="nNome" class="input" value="${escNovo(novo.nome)}" placeholder="Ex.: Marcos"></div>
+      <div class="campo"><label for="nNome">Nome de quem fará a retirada</label><input id="nNome" class="input" value="${escNovo(novo.nome)}" placeholder="Ex.: Marcos"></div>
       <div class="campo"><label for="nTelBalcao">Celular <span class="fraco">(opcional)</span></label><input id="nTelBalcao" class="input" inputmode="tel" placeholder="(17) 90000-0000" value="${escNovo(novo.telBalcao)}"></div>
-    </div>
-    <span class="pequeno fraco">O celular é para ligar se precisar. Com o WhatsApp da loja conectado, o cliente também recebe os avisos do pedido (por exemplo, quando ficar pronto). Não faz cadastro.</span>`;
+    </div>`;
 
   const c = novo.cliente;
   return `
@@ -450,7 +524,7 @@ function blocoClienteNovo() {
         ${novo.novoEnd ? formNovoEndereco(c) : `<button class="btn btn--contorno novo-endereco-btn" data-abrir-novo-end>${icone("mais", "ic--sm")} Novo endereço</button>`}
       </div>` : ""}
     ${novo.buscou && !c ? `
-      <div class="aviso">${icone("info", "ic--sm")}<span>Telefone sem cadastro. Preencha para salvar o cliente.</span></div>
+      <div class="aviso">${icone("info", "ic--sm")}<span>Telefone sem cadastro. Preencha os dados para cadastrar o cliente.</span></div>
       <div class="campo"><label for="nNome">Nome</label><input id="nNome" class="input" value="${escNovo(novo.nome)}"></div>
       <div class="duas-campos"><div class="campo"><label for="nRua">Rua</label><input id="nRua" class="input" placeholder="Ex.: Rua das Flores" value="${escNovo(novo.end.rua)}"></div><div class="campo"><label for="nNumero">Número</label><input id="nNumero" class="input" inputmode="numeric" placeholder="120" value="${escNovo(novo.end.numero)}"></div></div>
       <div class="duas-campos"><div class="campo"><label for="nBairro">Bairro</label><input id="nBairro" class="input" value="${escNovo(novo.end.bairro)}"></div><div class="campo"><label for="nCpf">CPF <span class="fraco">(opcional)</span></label><input id="nCpf" class="input" inputmode="numeric" data-mascara="cpf" maxlength="14" placeholder="000.000.000-00" value="${escNovo(novo.cpf)}"></div></div>` : ""}`;
@@ -466,7 +540,7 @@ function formNovoEndereco(c) {
     <div class="novo-endereco" id="formNovoEnd">
       <div class="novo-endereco__topo">
         <span class="forte">${semNenhum ? "Endereço de entrega" : "Novo endereço"}</span>
-        <span class="pequeno suave">${semNenhum ? "Este cliente ainda não tem endereço salvo." : "Para entregar em outro lugar."} Fica salvo no cadastro do cliente e já vai neste pedido.</span>
+        <span class="pequeno suave">${semNenhum ? "Este cliente ainda não possui endereço salvo." : "O endereço fica salvo no cadastro do cliente."}</span>
       </div>
       <div class="campo"><label for="neApelido">Nome do endereço</label>
         <input id="neApelido" class="input" maxlength="30" placeholder="Ex.: Trabalho" value="${escNovo(n.apelido)}">
@@ -517,9 +591,9 @@ function seletorProdutos() {
           ${Fomito.foto(p, 40)}
           <div class="pilha" style="gap:0;flex:1;min-width:0"><span class="forte">${p.nome}</span>
             <span class="pequeno suave">${Fomito.temTamanhos(p) && !tamanhos.length ? `${Fomito.textoTamanhos(p)} · ` : ""}${Fomito.precoVitrine(p)}${noPedido ? ` · <span class="personalizados">${noPedido} no pedido</span>` : ""}</span></div>
-          ${tamanhos.length ? "" : `<div class="produto-seletor__acoes"><button class="btn btn--contorno btn--sm" data-adicionar-novo="${p.id}" title="Cada clique põe mais um item no pedido">${icone("mais", "ic--sm")} Adicionar</button></div>`}
+          ${tamanhos.length ? "" : `<div class="produto-seletor__acoes"><button class="btn btn--contorno btn--sm" data-adicionar-novo="${p.id}" title="Cada clique adiciona mais um item ao pedido">${icone("mais", "ic--sm")} Adicionar</button></div>`}
           ${tamanhos.length ? `<div class="produto-seletor__tamanhos">${tamanhos.map((t) => `
-            <button class="btn btn--contorno btn--sm" data-adicionar-novo="${p.id}" data-tam="${t.id}" title="Cada clique põe mais um ${Fomito.nomeComTamanho(p, t.id)} no pedido">${icone("mais", "ic--sm")} ${Fomito.nomeTamanho(t)} <span class="num suave">${moeda(t.preco)}</span></button>`).join("")}</div>` : ""}
+            <button class="btn btn--contorno btn--sm" data-adicionar-novo="${p.id}" data-tam="${t.id}" title="Cada clique adiciona mais um ${Fomito.nomeComTamanho(p, t.id)} ao pedido">${icone("mais", "ic--sm")} ${Fomito.nomeTamanho(t)} <span class="num suave">${moeda(t.preco)}</span></button>`).join("")}</div>` : ""}
         </div>`;
     }).join("") || `<p class="pequeno fraco" style="padding:16px 0;text-align:center">Nenhum produto encontrado.</p>`;
 }
@@ -527,8 +601,8 @@ function seletorProdutos() {
 /* Itens do pedido: cada item com a foto, o que foi mudado, o preço e − / +.
    O mesmo lanche pode estar em vários itens; o + repete a personalização daquele item. */
 function itensDoNovo() {
-  if (!novo.linhas.length && novo.editando) return `<span class="rotulo">Itens do pedido</span><p class="pequeno fraco itens-novo__vazio">Você tirou todos os itens. Clique em <b>Adicionar</b> num produto para pôr outro. Se o cliente desistiu do pedido, feche esta janela e use <b>Cancelar</b> no pedido.</p>`;
-  if (!novo.linhas.length) return `<span class="rotulo">Itens do pedido</span><p class="pequeno fraco itens-novo__vazio">Clique em <b>Adicionar</b> nos produtos: cada clique põe um item aqui. Para tirar ingrediente, pôr adicional ou escrever uma observação, clique em <b>Personalizar</b> no item.</p>`;
+  if (!novo.linhas.length && novo.editando) return `<span class="rotulo">Itens do pedido</span><p class="pequeno fraco itens-novo__vazio">Todos os itens foram removidos.</p>`;
+  if (!novo.linhas.length) return `<span class="rotulo">Itens do pedido</span><p class="pequeno fraco itens-novo__vazio">Nenhum item ainda.</p>`;
   return `
     <span class="rotulo">Itens do pedido</span>
     <div class="itens-novo">
@@ -542,7 +616,7 @@ function itensDoNovo() {
           </div>
           <div class="pilha" style="gap:6px;align-items:flex-end">
             <span class="num forte">${moeda(P().preco(l))}</span>
-            <div class="qtd qtd--sm"><button data-linha-qtd="${i},-1" aria-label="Menos">${icone(l.qtd === 1 ? "lixo" : "menos", "ic--sm")}</button><span>${l.qtd}</span><button data-linha-qtd="${i},1" aria-label="Mais">${icone("mais", "ic--sm")}</button></div>
+            <div class="qtd qtd--sm"><button data-linha-qtd="${i},-1" aria-label="${l.qtd === 1 ? "Remover item" : "Diminuir quantidade"}">${icone(l.qtd === 1 ? "lixo" : "menos", "ic--sm")}</button><span>${l.qtd}</span><button data-linha-qtd="${i},1" aria-label="Aumentar quantidade">${icone("mais", "ic--sm")}</button></div>
           </div>
         </div>`).join("")}
     </div>`;
@@ -579,12 +653,26 @@ async function personalizarNovo({ id, indice = null, tam = null }) {
   atualizarItensNovo(indice != null ? null : novo.linhas.length - 1);
 }
 
+/* Etapa 5 · lote 5b: a taxa de entrega que o rodapé MOSTROU (novo.taxaMostrada) é a que vai no taxaVista.
+   Se a loja mudar a taxa com a janela aberta, o total passa a mostrar a nova com um aviso (fica até lançar). */
+function avisoTaxaDoRodape() {
+  if (novo.editando || novo.modo !== "entrega") return "";
+  const taxa = taxaNovo();
+  if (novo.taxaMostrada != null && Math.round(novo.taxaMostrada * 100) !== Math.round(taxa * 100)) novo.avisoTaxa = { de: novo.taxaMostrada, para: taxa };
+  novo.taxaMostrada = taxa;
+  const a = novo.avisoTaxa;
+  return a && Math.round(a.para * 100) === Math.round(taxa * 100)
+    ? `<span class="form-erro" style="flex-basis:100%">A taxa de entrega mudou de ${a.de > 0 ? moeda(a.de) : "frete grátis"} para ${taxa > 0 ? moeda(taxa) : "frete grátis"}. Confira o total.</span>`
+    : "";
+}
+
 function rodapeLancar() {
   const itens = itensNovo();
+  const avisoTaxa = avisoTaxaDoRodape();
   return `
     <div class="pilha" style="gap:2px;flex:1;min-width:0">
-      <span class="pequeno suave corta">${itens.length ? resumoNovo() : "Nenhum item ainda"}</span>
-      <span class="linha" style="gap:8px;flex-wrap:wrap"><span class="forte">Total</span><span class="preco">${moeda(totalNovo())}</span>${novo.modo === "entrega" ? `<span class="pequeno fraco">${taxaNovo() > 0 ? `com taxa de ${moeda(taxaNovo())}` : "frete grátis"}</span>` : ""}${novo.editando && Math.abs(totalNovo() - novo.pedido.total) > 0.005 ? `<span class="pequeno suave">· antes era ${moeda(novo.pedido.total)}</span>` : ""}</span>
+      <span class="pequeno suave corta">${itens.length ? resumoNovo() : "Nenhum item adicionado"}</span>
+      <span class="linha" style="gap:8px;flex-wrap:wrap"><span class="forte">Total</span><span class="preco">${moeda(totalNovo())}</span>${novo.modo === "entrega" ? `<span class="pequeno fraco">${taxaNovo() > 0 ? `com taxa de ${moeda(taxaNovo())}` : "sem taxa de entrega"}</span>` : ""}${novo.editando && Math.abs(totalNovo() - novo.pedido.total) > 0.005 ? `<span class="pequeno suave">· antes era ${moeda(novo.pedido.total)}</span>` : ""}${avisoTaxa}</span>
     </div>
     <span class="lancar__botoes">
       ${novo.editando ? `<button class="btn btn--contorno" data-fechar-lancar>Desistir</button>` : novo.modo === "mesa" ? "" : `<button class="btn btn--contorno" data-confirmar-novo data-ja-pago ${itens.length ? "" : "disabled"} title="O cliente já pagou (ex.: Pix por telefone): o motoboy ou a retirada não cobra">${icone("dinheiro", "ic--sm")} Já foi pago</button>`}
@@ -618,7 +706,8 @@ function janelaJaPagoNovo(total) {
     titulo: "Lançar pedido já pago",
     subtitulo: novo.modo === "entrega" ? "Entrega" : "Retirada",
     total,
-    combinado: novo.modo === "entrega" ? "O motoboy só entrega: não cobra nada." : "Na retirada, o cliente não paga de novo.",
+    combinado: novo.modo === "entrega" ? "O motoboy só entrega: não cobra nada." : "Na retirada, o cliente não paga novamente.",
+    canal: novo.modo === "entrega" ? "entrega" : "balcao", antecipado: true, // lote 8: "Pago no app" só aqui (pedido de outro app lançado pela loja)
     forma: novo.modo === "entrega" ? novo.pag : "",
     botao: "Lançar pedido pago",
     ajuste: true,
@@ -629,13 +718,13 @@ async function confirmarNovo(jaPago = false) {
   if (novo.editando) return salvarEdicao();
   const base = { itens: itensNovo() };
   if (novo.modo === "entrega") {
-    if (!novo.buscou) return toast("Busque o telefone do cliente", "info");
+    if (!novo.buscou) return toast("Busque o cliente pelo telefone", "info");
     let c = novo.cliente;
     if (!c) {
       const nome = $("#nNome").value.trim(), rua = $("#nRua").value.trim(), numero = $("#nNumero").value.trim(), bairro = $("#nBairro").value.trim();
       const cpf = $("#nCpf").value.replace(/\D/g, "");
-      if (!nome || !rua || !numero || !bairro) return toast("Preencha nome, rua, número e bairro do cliente", "info");
-      if (cpf && cpf.length !== 11) return toast("O CPF tem 11 números. Confira ou deixe vazio (não é obrigatório).", "info");
+      if (!nome || !rua || !numero || !bairro) return toast("Preencha o nome, a rua, o número e o bairro do cliente", "info");
+      if (cpf && cpf.length !== 11) return toast("O CPF deve ter 11 dígitos. Confira o número ou deixe o campo em branco (é opcional).", "info");
       c = await Fomito.clientes.cadastrar({ telefone: novo.telefone, nome, cpf, endereco: { apelido: "Casa", rua, numero, bairro, compl: "", ref: "" } });
       novo.cliente = c;
       novo.enderecoId = c.enderecoId;
@@ -648,43 +737,72 @@ async function confirmarNovo(jaPago = false) {
     }
     const e = c.enderecos.find((x) => x.id === novo.enderecoId);
     if (!e) return toast("Escolha o endereço de entrega", "info");
-    const troco = parseFloat(String(novo.troco).replace(",", ".")) || null;
+    const troco = Fomito.valor(novo.troco) || null;
     Object.assign(base, { cliente: c.nome, modo: "entrega", telefone: Fomito.clientes.formatarTelefone(c.telefone), rua: e.rua, numero: e.numero, compl: e.compl, bairro: e.bairro, ref: e.ref, pag: novo.pag, troco });
   } else if (novo.modo === "mesa") {
     /* Mesa não vira pedido solto: entra na comanda da mesa */
     const aberta = Fomito.comandas.daMesa(novo.mesa);
     const tel = String(novo.telMesa || "").replace(/\D/g, "");
-    if (!aberta?.nome && novo.nome.trim().length < 2) return toast("Escreva o nome do cliente para abrir a comanda", "info");
-    if (tel && ![10, 11].includes(tel.length)) return toast("Celular inválido: use DDD + número, ou deixe em branco", "info");
+    if (!aberta?.nome && novo.nome.trim().length < 2) return toast("Informe o nome do cliente para abrir a comanda", "info");
+    if (tel && ![10, 11].includes(tel.length)) return toast("Celular inválido. Informe o DDD e o número ou deixe o campo em branco", "info");
     /* Comanda aberta pelo cliente: o atendente pergunta a palavra-chave a ele antes de lançar */
     if (aberta?.palavraTrancada && !(await Fomito.comandas.liberarEquipe(novo.mesa))) return;
-    await Fomito.comandas.lancar(novo.mesa, itensNovo(), aberta?.nome ? {} : { nome: novo.nome.trim(), telefone: tel });
-    $("#lancarPedido").remove();
+    const c = await Fomito.comandas.lancar(novo.mesa, itensNovo(), aberta?.nome ? {} : { nome: novo.nome.trim(), telefone: tel });
+    $("#lancarPedido")?.remove();
     renderPedidos();
+    if (c?.repetida) return toast(Fomito.textoRepetido(c), "info"); // Lote 3C: a rodada JÁ estava lançada (reenvio)
     return toast(`Itens lançados na comanda da ${Fomito.comandas.mesaTexto(novo.mesa)}`, "mesa");
   } else {
     const tel = String(novo.telBalcao || "").replace(/\D/g, "");
-    if (tel && ![10, 11].includes(tel.length)) return toast("Celular inválido: use DDD + número, ou deixe em branco", "info");
+    if (tel && ![10, 11].includes(tel.length)) return toast("Celular inválido. Informe o DDD e o número ou deixe o campo em branco", "info");
     Object.assign(base, { cliente: novo.nome.trim() || "Retirada", modo: "local", pag: null, ...(tel ? { telefone: tel } : {}) });
   }
   let pago = null;
   if (jaPago) {
-    pago = await janelaJaPagoNovo(totalNovo());
+    const totalMostrado = Math.round(totalNovo() * 100) / 100; // o total da janela "Já foi pago" (esperado: o servidor confere)
+    pago = await janelaJaPagoNovo(totalMostrado);
     if (!pago || !$("#lancarPedido")) return;
-    base.pagoAntes = { forma: pago.forma, recebido: pago.recebido, ajuste: pago.ajuste, caixa: pago.caixa };
+    base.pagoAntes = { forma: pago.forma, recebido: pago.recebido, ajuste: pago.ajuste, caixa: pago.caixa, esperado: totalMostrado };
     if (base.modo === "entrega") Object.assign(base, { pag: pago.forma, troco: null }); // o combinado passa a ser a forma que pagou
   }
-  const { num } = await Fomito.pedidos.criar({ ...base, painel: true });
+  /* taxaVista (Etapa 5 · lote 5): a taxa que o rodapé mostrou; se a loja mudou, o servidor recusa com 409 */
+  if (base.modo === "entrega") base.taxaVista = novo.taxaMostrada ?? taxaNovo();
+  let criado;
+  try {
+    criado = await Fomito.pedidos.criar({ ...base, painel: true }); // com a chave do envio (Etapa 4, Lote 3C)
+  } catch (err) {
+    if (err.codigo !== "taxa_mudou") throw err;
+    /* A taxa mudou com a janela aberta: busca o cardápio de novo, atualiza o total e pede a confirmação */
+    await Fomito.sincronizar().catch(() => {});
+    if (!$("#lancarPedido")) return;
+    renderLancarPedido();
+    const taxa = taxaNovo();
+    const texto = `${taxa > 0 ? `A taxa de entrega agora é ${moeda(taxa)}` : "A entrega agora é grátis"}. O novo total do pedido é ${moeda(totalNovo())}.${jaPago ? " Registre o pagamento novamente com o valor atualizado." : ""}`;
+    if (!(await Fomito.confirmar("Taxa de entrega atualizada", texto, "Lançar pedido", false)) || !$("#lancarPedido")) return;
+    novo.taxaMostrada = taxa; // a pessoa confirmou o total com a taxa nova
+    return confirmarNovo(jaPago);
+  }
+  const { num } = criado;
   pedidosSincronizados();
-  $("#lancarPedido").remove();
+  $("#lancarPedido")?.remove();
   renderPedidos();
+  if (criado.repetido) return toast(Fomito.textoRepetido(criado), "info"); // Lote 3C: o pedido JÁ estava lançado (reenvio)
   toast(pago ? `Pedido #${num} lançado em Novos · já pago no ${(Fomito.formaPag(pago.forma)?.nome || pago.forma).toLowerCase().replace(/^pix$/, "Pix")}` : `Pedido #${num} lançado em Novos`, "check");
 }
 
+/* A loja mudou o cardápio (ex.: a taxa de entrega) com a janela aberta: o rodapé redesenha o total na hora */
+document.addEventListener("fomito:loja", () => {
+  if (novo && !novo.editando && $("#rodapeLancar")) $("#rodapeLancar").innerHTML = rodapeLancar();
+});
+
 function cliqueLancar(e) {
   const alvo = (sel) => e.target.closest(sel);
-  if (e.target.id === "lancarPedido" || alvo("[data-fechar-lancar]")) return $("#lancarPedido").remove();
-  if (alvo("[data-modo-novo]")) { novo.modo = alvo("[data-modo-novo]").dataset.modoNovo; return renderLancarPedido(); }
+  if (e.target.id === "lancarPedido" || alvo("[data-fechar-lancar]")) {
+    if (enviandoNovo()) return toast(AGUARDE_ENVIO, "info"); // não fecha com o envio no ar
+    esquecerChavesNovo(); // fechou a janela: as chaves guardadas do pedido e da rodada (Lote 3C) vão junto
+    return $("#lancarPedido").remove();
+  }
+  if (alvo("[data-modo-novo]")) { novo.modo = alvo("[data-modo-novo]").dataset.modoNovo; acertarPagNovo(); return renderLancarPedido(); }
   if (alvo("[data-buscar-novo]")) return buscarClienteNovo();
   if (alvo("[data-end-novo]")) {
     novo.enderecoId = Number(alvo("[data-end-novo]").dataset.endNovo);
@@ -764,6 +882,10 @@ document.addEventListener("keydown", (e) => {
   if (document.querySelector(".folha.receber")) return; // a janela de pagamento por cima fecha sozinha
   const aberta = [...document.querySelectorAll(".sobreposicao--lado, #lancarPedido")].pop();
   if (!aberta) return;
+  if (aberta.id === "lancarPedido") {
+    if (enviandoNovo()) { e.preventDefault(); return toast(AGUARDE_ENVIO, "info"); } // não fecha com o envio no ar
+    esquecerChavesNovo();
+  }
   aberta.remove();
   e.preventDefault(); // a janela da mesa (atrás) continua aberta
 });

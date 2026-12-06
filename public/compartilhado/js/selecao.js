@@ -123,7 +123,7 @@
           </li>`;
         }).join("")}
       </ul>
-      <p class="sel-vazio" hidden>Nada encontrado com esse nome.</p>`;
+      <p class="sel-vazio" hidden>Nenhum resultado encontrado.</p>`;
 
     let fundo = null;
     if (noCelular) {

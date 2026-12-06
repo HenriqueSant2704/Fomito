@@ -21,7 +21,7 @@ function lembrarOrigem(req) {
   if (host && !/^(localhost|127\.|0\.0\.0\.0)/.test(host)) origemVista = `${req.protocol}://${host}`;
   else if (!origemVista) origemVista = `${req.protocol}://${host}`;
 }
-const origem = () => (process.env.URL_PUBLICA || origemVista || '').replace(/\/+$/, '');
+const origem = () => require('./seguranca').urlPublica() || origemVista.replace(/\/+$/, ''); // B1: a mesma leitura do resto do sistema
 /** Link do convite: leva a "Meus pedidos" (pede para entrar na conta) e destaca o pedido */
 const link = (num) => `${origem()}/?avaliar=${num}`;
 const linkComanda = (numero) => `${origem()}/?avaliar=m${numero}`;
@@ -43,12 +43,15 @@ const daLinha = (r) => ({
 function exigirConta(telefone) {
   if (!telefone) falhar(403, 'Entre na sua conta para avaliar o seu pedido.');
 }
+/* Cadastro com código (07/12, decisão do dono): a conta só vê, e só avalia, o que foi feito a partir de clientes.conta_desde
+   (vazio = tudo). É o mesmo corte de "Meus pedidos" (src/estado.js). "em": milissegundos ou data. */
+const daConta = (em, desde) => !desde || new Date(em).getTime() >= new Date(desde).getTime();
 
 async function buscarPedido(num) {
   if (!Number.isInteger(Number(num))) falhar(404, 'Pedido não encontrado.');
   const { rows } = await db.query('SELECT * FROM pedidos WHERE num = $1', [Number(num)]);
   if (!rows[0]) falhar(404, 'Pedido não encontrado.');
-  return { ...rows[0].dados, num: rows[0].num, status: rows[0].status, telefone: rows[0].telefone };
+  return { ...rows[0].dados, num: rows[0].num, status: rows[0].status, telefone: rows[0].telefone, criadoEm: rows[0].criado_em };
 }
 
 function conferirPrazo(fim) {
@@ -63,14 +66,16 @@ function notasDosItens(produtos, corpo) {
 const lerComentario = (corpo) => texto(corpo.comentario, 600).replace(/\s+\n/g, '\n');
 
 /** Salva (ou muda) a avaliação do pedido de entrega/balcão */
-async function avaliar(num, corpo, telefone) {
+async function avaliar(num, corpo, telefone, desde = null) {
   exigirConta(telefone);
   const p = await buscarPedido(num);
-  if (!p.telefone || p.telefone !== telefone) falhar(403, 'Este pedido não é da sua conta.');
-  if (p.status !== 'concluido') falhar(409, 'Dá para avaliar depois que o pedido for entregue.');
+  if (!p.telefone || p.telefone !== telefone || !daConta(p.criadoEm, desde)) falhar(403, 'Este pedido não é da sua conta.');
+  if (p.status !== 'concluido') falhar(409, 'A avaliação fica disponível depois que o pedido for entregue.');
+  /* Venda direta da Frente de caixa (Etapa 3, decisão do dono): sem convite para avaliar */
+  if (p.origem === 'frente') falhar(409, 'Esta compra foi feita no caixa da loja e não recebe avaliação.');
   conferirPrazo(p.entregueEm);
   const n = nota(corpo?.nota);
-  if (!n) falhar(400, 'Toque nas estrelas para dar a sua nota.');
+  if (!n) falhar(400, 'Toque nas estrelas para registrar a sua nota.');
   const itens = notasDosItens(new Map((p.itens || []).map((i) => [Number(i[0]), i[5]])), corpo);
   const { rows } = await db.query(`
     INSERT INTO avaliacoes (pedido, telefone, nome, nota, comentario, itens)
@@ -82,15 +87,15 @@ async function avaliar(num, corpo, telefone) {
 }
 
 /** Salva (ou muda) a avaliação da comanda da mesa: a parte de quem pediu com este celular */
-async function avaliarComanda(numero, corpo, telefone) {
+async function avaliarComanda(numero, corpo, telefone, desde = null) {
   exigirConta(telefone);
   const { rows: [c] } = await db.query('SELECT * FROM comandas WHERE numero = $1 AND NOT aberta', [Number(numero) || 0]);
   if (!c || c.dados.cancelada) falhar(404, 'Comanda não encontrada.');
-  const minhas = (c.dados.rodadas || []).filter((r) => r.telefone === telefone);
+  const minhas = (c.dados.rodadas || []).filter((r) => r.telefone === telefone && daConta(r.hora, desde));
   if (!minhas.length) falhar(403, 'Esta comanda não é da sua conta.');
   conferirPrazo(c.dados.fechadaEm);
   const n = nota(corpo?.nota);
-  if (!n) falhar(400, 'Toque nas estrelas para dar a sua nota.');
+  if (!n) falhar(400, 'Toque nas estrelas para registrar a sua nota.');
   const itens = notasDosItens(new Map(minhas.flatMap((r) => r.itens).map((i) => [Number(i.id), i.nome])), corpo);
   const { rows } = await db.query(`
     INSERT INTO avaliacoes (comanda, telefone, nome, nota, comentario, itens)
@@ -171,7 +176,9 @@ async function doPainel() {
       FROM avaliacoes a LEFT JOIN pedidos p ON p.num = a.pedido LEFT JOIN comandas c ON c.numero = a.comanda AND a.comanda IS NOT NULL
      ORDER BY a.criado_em DESC LIMIT 1000`);
   /* Quantos pedidos terminaram nos últimos 30 dias (para a "taxa de resposta") */
-  const { rows: fim } = await db.query(`SELECT count(*)::int AS n FROM pedidos WHERE status = 'concluido' AND telefone IS NOT NULL AND (dados->>'entregueEm')::bigint > $1`, [Date.now() - PRAZO]);
+  /* Revisão da Etapa 3: a venda da Frente de caixa não recebe convite para avaliar, então não entra na conta */
+  const { rows: fim } = await db.query(`SELECT count(*)::int AS n FROM pedidos WHERE status = 'concluido' AND telefone IS NOT NULL AND (dados->>'entregueEm')::bigint > $1
+    AND dados->>'origem' IS DISTINCT FROM 'frente'`, [Date.now() - PRAZO]);
   return {
     concluidos30: fim[0].n,
     lista: rows.map((r) => ({
@@ -187,4 +194,4 @@ async function ocultar(id, oculta) {
   limparCache();
 }
 
-module.exports = { link, linkComanda, lembrarOrigem, avaliar, avaliarComanda, dosPedidos, dasComandas, publicas, comentarios, doPainel, ocultar, nomePublico, PRAZO };
+module.exports = { link, linkComanda, lembrarOrigem, avaliar, avaliarComanda, dosPedidos, dasComandas, publicas, comentarios, doPainel, ocultar, nomePublico, daConta, PRAZO };

@@ -14,6 +14,9 @@ CREATE TABLE IF NOT EXISTS usuarios (
 -- Perfis: admin (dono), atendente (balcão/expedição), garcom e motoboy
 ALTER TABLE usuarios DROP CONSTRAINT IF EXISTS usuarios_perfil_check;
 ALTER TABLE usuarios ADD CONSTRAINT usuarios_perfil_check CHECK (perfil IN ('admin', 'atendente', 'garcom', 'motoboy'));
+-- Versão das sessões da pessoa: sobe quando ela usa "Sair de todos os aparelhos" (todo aparelho logado sai).
+-- Começa em 0 e, com 0, a marca da sessão é a mesma de antes desta coluna: ninguém sai na publicação (src/auth.js).
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS sessao_versao int NOT NULL DEFAULT 0;
 
 -- Uma linha só: configurações (marca, WhatsApp, impressão, som) e o cardápio.
 -- "versao" sobe a cada mudança, para as telas baixarem de novo só quando muda.
@@ -65,6 +68,9 @@ CREATE TABLE IF NOT EXISTS pedidos (
 CREATE INDEX IF NOT EXISTS pedidos_criado ON pedidos (criado_em DESC);
 CREATE INDEX IF NOT EXISTS pedidos_status ON pedidos (status);
 CREATE INDEX IF NOT EXISTS pedidos_dispositivo ON pedidos (dispositivo);
+-- Frente de caixa (Etapa 3): a chave de cada venda direta (gerada pela tela) não se repete. Reenviar a mesma venda
+-- (rede lenta, duplo clique) devolve o pedido que já existe, em vez de cobrar duas vezes. Só as vendas da frente entram.
+CREATE UNIQUE INDEX IF NOT EXISTS pedidos_frente_chave ON pedidos ((dados->>'frenteChave')) WHERE dados ? 'frenteChave';
 
 -- Comandas das mesas. Só pode haver UMA comanda aberta por mesa.
 CREATE SEQUENCE IF NOT EXISTS comandas_num START 2001;
@@ -356,6 +362,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS caixa_contas_bolsa ON caixa_contas (pessoa_tip
 CREATE UNIQUE INDEX IF NOT EXISTS caixa_contas_historico ON caixa_contas (papel) WHERE papel = 'historico';
 CREATE INDEX IF NOT EXISTS caixa_mov_sessao ON caixa_movimentos (sessao) WHERE sessao IS NOT NULL;
 CREATE INDEX IF NOT EXISTS caixa_mov_ref ON caixa_movimentos ((detalhes->>'turno'), (detalhes->>'ref')) WHERE detalhes ? 'ref';
+-- Fase C: os pagamentos de uma comanda saem do caixa novo (pagamentos.daComanda), sem ler o JSON do turno
+CREATE INDEX IF NOT EXISTS caixa_mov_comanda ON caixa_movimentos (comanda) WHERE comanda IS NOT NULL;
+-- Fase C (P4): a venda paga com convênio não entra em caixa nenhum; no turno marcado ela fica no pedido
+-- (dados.pagamentoConvenio) ou na comanda (dados.pagamentosConvenio), ligada ao turno. Só as que têm a ligação entram no índice.
+CREATE INDEX IF NOT EXISTS pedidos_convenio_turno ON pedidos ((dados->'pagamentoConvenio'->>'turno')) WHERE dados ? 'pagamentoConvenio';
+CREATE INDEX IF NOT EXISTS comandas_convenio_turno ON comandas ((dados->>'turnoConvenio')) WHERE dados ? 'turnoConvenio';
 -- Marcos que rodam uma vez só (ex.: a migração dos fechamentos antigos)
 CREATE TABLE IF NOT EXISTS caixa_marcos (
   nome   text PRIMARY KEY,
@@ -410,5 +422,94 @@ DO $$ BEGIN
     ALTER TABLE caixa_movimentos DROP CONSTRAINT IF EXISTS caixa_movimentos_origem_check;
     ALTER TABLE caixa_movimentos ADD CONSTRAINT caixa_movimentos_origem_check
       CHECK (origem IN ('manual','venda','repasse','ajuste_abertura','ajuste_fechamento','saldo_inicial','estorno','ajuste_diferenca'));
+  END IF;
+END $$;
+
+-- ETAPA 5 · B1 · FORMAS DE PAGAMENTO (06/12): o cadastro das formas, que antes eram 4 fixas no JSON do cardápio.
+--   codigo   = o que fica gravado nos pagamentos (dinheiro, pix, credito, debito, vale, app, convenio; as novas: f<id>).
+--              O histórico guarda o código como texto: o nome mostrado é sempre o atual.
+--   tipo     = o que a forma é; grupo sai do tipo (dinheiro, cartao, pix, outros, convenio) e é o que o caixa "recebe".
+--   canais   = onde ela aparece: online (cardápio), balcao (retirada, balcão, Frente de caixa), entrega, mesa.
+--   caixas   = em quais caixas ela pode entrar; caixa_padrao nulo = "Caixa de quem recebe".
+--   taxa_bp  = taxa em pontos-base (319 = 3,19%); taxa_fixa em centavos; prazo em dias corridos ou úteis.
+-- Um dinheiro só (código "dinheiro") e um convênio só (do sistema). Forma não se apaga: só se desativa.
+-- Carga única com o marco "formas_b1" (src/formas.js). Espelhos para as telas antigas e a versão anterior:
+-- loja.cardapio.formasPagamento e caixa_contas.recebe.
+CREATE TABLE IF NOT EXISTS formas_pagamento (
+  id            serial PRIMARY KEY,
+  codigo        text NOT NULL UNIQUE CHECK (codigo ~ '^[a-z][a-z0-9_]{0,29}$'),
+  nome          text NOT NULL,
+  descricao     text NOT NULL DEFAULT '',
+  icone         text NOT NULL DEFAULT '',
+  ordem         int NOT NULL DEFAULT 100,
+  tipo          text NOT NULL CHECK (tipo IN ('dinheiro','credito','debito','pix','vale_refeicao','vale_alimentacao','app','convenio','outro')),
+  grupo         text GENERATED ALWAYS AS (CASE tipo WHEN 'dinheiro' THEN 'dinheiro' WHEN 'pix' THEN 'pix' WHEN 'credito' THEN 'cartao'
+                  WHEN 'debito' THEN 'cartao' WHEN 'convenio' THEN 'convenio' ELSE 'outros' END) STORED,
+  ativa         boolean NOT NULL DEFAULT true,
+  canais        text[] NOT NULL DEFAULT '{online,balcao,entrega,mesa}' CHECK (canais <@ ARRAY['online','balcao','entrega','mesa']::text[]),
+  caixas        int[] NOT NULL DEFAULT '{}',
+  caixa_padrao  int REFERENCES caixa_contas(id) ON DELETE SET NULL,
+  taxa_bp       int NOT NULL DEFAULT 0 CHECK (taxa_bp BETWEEN 0 AND 10000),
+  taxa_fixa     bigint NOT NULL DEFAULT 0 CHECK (taxa_fixa >= 0),
+  prazo_dias    int NOT NULL DEFAULT 0 CHECK (prazo_dias BETWEEN 0 AND 365),
+  prazo_tipo    text NOT NULL DEFAULT 'corridos' CHECK (prazo_tipo IN ('corridos','uteis')),
+  criado_em     timestamptz NOT NULL DEFAULT now(),
+  atualizado_em timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT formas_pagamento_um_dinheiro CHECK ((tipo = 'dinheiro') = (codigo = 'dinheiro')),
+  CONSTRAINT formas_pagamento_um_convenio CHECK ((tipo = 'convenio') = (codigo = 'convenio')),
+  CONSTRAINT formas_pagamento_padrao_na_lista CHECK (caixa_padrao IS NULL OR caixa_padrao = ANY(caixas))
+);
+
+-- ETAPA 5 · LOTE 3 (06/12): origem nova 'taxa' = a saída "Taxa da maquininha" (ou a comissão do app) que acompanha
+-- uma venda no modo "lançar" (config.caixa.taxaModo). Mesma chave da venda com o sufixo :maq; cancelada junto com ela.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'caixa_movimentos_origem_check' AND pg_get_constraintdef(oid) LIKE '%''taxa''%') THEN
+    ALTER TABLE caixa_movimentos DROP CONSTRAINT IF EXISTS caixa_movimentos_origem_check;
+    ALTER TABLE caixa_movimentos ADD CONSTRAINT caixa_movimentos_origem_check
+      CHECK (origem IN ('manual','venda','repasse','ajuste_abertura','ajuste_fechamento','saldo_inicial','estorno','ajuste_diferenca','taxa'));
+  END IF;
+END $$;
+
+-- ETAPA 5 · LOTE 9b (06/12): "A receber" (src/caixa/receber.js), pedido a cada 3 s pela página Caixas: índice parcial só das vendas com previsão
+CREATE INDEX IF NOT EXISTS caixa_movimentos_a_receber ON caixa_movimentos (((detalhes->'recebimento'->>'previsto')))
+  WHERE status = 'ativo' AND origem = 'venda' AND direcao = 'entrada' AND detalhes ? 'recebimento';
+-- ETAPA 4 · PERMISSÕES CONFIGURÁVEIS (docs/qualidade/ETAPA4-PLANO-TECNICO.md). Não destrutivo: usuarios.perfil continua
+-- igual (admin, atendente, garcom, motoboy). Quem é "atendente" passa a ter um PERFIL com a lista de chaves do catálogo
+-- (public/compartilhado/js/permissoes.js), mais os ajustes só dela: efetivas = (perfil ∪ mais) − menos.
+--   sistema = 'atendente' marca o perfil "Atendente" que a migração cria (src/permissoes.js, marco permissoes_v1).
+--   teto_ajuste = limite do desconto em % (o da pessoa vale; vazio = o do perfil).
+CREATE TABLE IF NOT EXISTS perfis (
+  id           serial PRIMARY KEY,
+  nome         text NOT NULL UNIQUE,
+  permissoes   text[] NOT NULL DEFAULT '{}',
+  teto_ajuste  numeric(5,2) CHECK (teto_ajuste >= 0 AND teto_ajuste <= 100),
+  sistema      text UNIQUE,
+  criado_em    timestamptz NOT NULL DEFAULT now()
+);
+-- Sem ON DELETE: perfil com gente ligada não pode ser excluído (o banco recusa)
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS perfil_id int REFERENCES perfis(id);
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS permissoes_mais text[] NOT NULL DEFAULT '{}';
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS permissoes_menos text[] NOT NULL DEFAULT '{}';
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS teto_ajuste numeric(5,2) CHECK (teto_ajuste >= 0 AND teto_ajuste <= 100);
+
+-- LOTE 3C (07/12): chave de envio contra pedido, rodada e recebimento em dobro. A tela manda uma chave por envio e
+-- repete a mesma quando a resposta se perde; o servidor devolve o que já foi gravado (modelo: pedidos_frente_chave).
+-- Pedido (cardápio e Lançar pedido): dados.envio = { chave, hash, equipe }.
+CREATE UNIQUE INDEX IF NOT EXISTS pedidos_envio ON pedidos ((dados->'envio'->>'chave')) WHERE dados ? 'envio';
+-- Recebimento do convênio.
+ALTER TABLE convenio_pagamentos ADD COLUMN IF NOT EXISTS chave text;
+CREATE UNIQUE INDEX IF NOT EXISTS convenio_pagamentos_chave ON convenio_pagamentos (chave) WHERE chave IS NOT NULL;
+-- A rodada da mesa guarda a chave dentro da comanda (dados.rodadas[].chave), conferida com a comanda travada.
+
+-- CADASTRO COM CÓDIGO (07/12, decisão do dono; PENDENCIAS-DO-DONO item 24). A sessão do cliente do cardápio vê
+-- ("Meus pedidos", mesas pagas e avaliar) só o que foi feito a partir de clientes.conta_desde. Vazio = o histórico todo:
+-- é o 1º acesso por código de um cadastro que a loja (ou a mesa) criou sem senha (src/servicos.js, definirSenhaComCodigo).
+-- Conta nova: a hora em que foi criada (DEFAULT). Os cadastros que já existiam valem desde a data em que foram criados.
+-- Roda uma vez só: a coluna é criada e preenchida juntas; nas outras subidas o bloco não faz nada.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = current_schema() AND table_name = 'clientes' AND column_name = 'conta_desde') THEN
+    ALTER TABLE clientes ADD COLUMN conta_desde timestamptz DEFAULT now();
+    UPDATE clientes SET conta_desde = criado_em;
   END IF;
 END $$;

@@ -31,8 +31,40 @@ window.Fomito = window.Fomito || {};
   /** Endereço numa linha: "Rua Pará, 77, Casa 2, Centro" */
   const textoEndereco = (p) => [p.rua, p.compl, p.bairro].filter(Boolean).join(", ");
 
+  /* Desconto ou acréscimo dado pelo administrador (botão "Pagamento" do cartão): diferença e valor que o cliente paga */
+  const difAjuste = (p) => (p.ajustePedido ? (p.ajustePedido.tipo === "acrescimo" ? 1 : -1) * p.ajustePedido.valor : 0);
+  const aCobrar = (p) => Math.round((total(p) + difAjuste(p)) * 100) / 100;
+  /** Pago antes do fim (botão "Pagamento" ou "Já foi pago" do Lançar pedido): na entrega ou na retirada não se cobra de novo */
+  const pagoAntes = (p) => !!(p.pagoAntecipado || p.pagoAntes) && p.status !== "cancelado";
+  /** Quanto o cliente pagou de verdade (ou vai pagar): o "outro valor" do pagamento (ajusteValor), senão o valor a cobrar.
+      Use em toda tela que mostra o valor pago (cartão, detalhe, motoboy, cupom, app do cliente). */
+  const valorPago = (p) => p.ajusteValor?.cobrado ?? aCobrar(p);
+
+  /* Etapa 3: as formas do pagamento já recebido. A venda da Frente de caixa e a retirada paga em várias formas guardam
+     pagamentos[] (pagoCom = "misto" com mais de uma); as outras, só a forma em pagoCom. [{ forma, nome, valor, recebido, troco }] */
+  const nomeForma = (id) => (id === "convenio" ? "Convênio" : Fomito.formaPag(id)?.nome || Fomito.caixa?.FORMAS_TODAS?.[id] || id);
+  const formasPagas = (p) => (Array.isArray(p.pagamentos) && p.pagamentos.length
+    ? p.pagamentos
+    : p.pagoCom && p.pagoCom !== "misto" ? [{ forma: p.pagoCom, valor: valorPago(p), recebido: p.recebido, troco: p.trocoDado }] : [])
+    .map((x) => ({ ...x, nome: nomeForma(x.forma) }));
+  /** Texto curto: "pix", "cartão de crédito" ou "misto (dinheiro R$ 20,00 · Pix R$ 15,00)" */
+  const textoFormas = (p) => {
+    const lista = formasPagas(p);
+    const min = (n) => n.toLowerCase().replace(/^pix$/, "Pix");
+    if (lista.length > 1) return `misto (${lista.map((x) => `${min(x.nome)} ${Fomito.moeda(Number(x.valor) || 0)}`).join(" · ")})`;
+    return lista[0] ? min(lista[0].nome) : "";
+  };
+
   /* Cada pedido sai com os campos calculados que as telas usam */
-  const completar = (p) => ({ modo: "entrega", ...p, min: Math.max(0, Math.round((Date.now() - p.criadoEm) / 60000)), endereco: p.rua ? textoEndereco(p) : p.endereco || "", total: total({ modo: "entrega", ...p }) });
+  const completar = (p) => {
+    const c = { modo: "entrega", ...p, min: Math.max(0, Math.round((Date.now() - p.criadoEm) / 60000)), endereco: p.rua ? textoEndereco(p) : p.endereco || "", total: total({ modo: "entrega", ...p }) };
+    /* Pedido pago antes pelo caminho de produção de 02/12 (só "pagoAntes"): as telas leem também quem recebeu e quando */
+    if (c.pagoAntes && !c.pagoAntecipado) Object.assign(c, { pagoAntecipado: true, pagoPor: c.pagoAntes.por, pagoEm: c.pagoAntes.em });
+    /* ...e o contrário (pagos pelo botão "Pagamento" antes da junção): as telas do Miguel leem "pagoAntes" */
+    if (c.pagoAntecipado && !c.pagoAntes) c.pagoAntes = { em: c.pagoEm, por: c.pagoPor, ...(c.estorno ? { devolver: true, saiuDoCaixa: true } : {}) };
+    c.aCobrar = aCobrar(c);
+    return c;
+  };
 
   /* ---------- Consultas ---------- */
   const lista = () => (Fomito.estado.pedidos || []).map(completar).sort((a, b) => b.criadoEm - a.criadoEm);
@@ -51,19 +83,31 @@ window.Fomito = window.Fomito || {};
 
   /* ---------- Ações (todas passam pelo servidor) ---------- */
   /** Cria um pedido novo (entrega ou balcão). Retorna o pedido completo. */
-  const criar = async (dados) => completar(await Fomito.acao("POST", "/pedidos", dados));
+  /* Lote 3C: com chave de envio (a mesma chave no reenvio depois de "sem resposta": sem pedido em dobro) */
+  /* Revisão: no "Já foi pago", o caixa e o valor recebido ficam fora da comparação. Trocar um deles depois de "sem
+     resposta" reenvia o MESMO pedido (o servidor devolve o que gravou) em vez de lançar outro com outra chave. */
+  const criar = async (dados) => {
+    const comparar = dados.pagoAntes ? { ...dados, pagoAntes: { forma: dados.pagoAntes.forma, ajuste: dados.pagoAntes.ajuste ?? null, esperado: dados.pagoAntes.esperado } } : dados;
+    const r = await Fomito.comChave("pedido", dados, (corpo, op) => Fomito.acao("POST", "/pedidos", corpo, op), { comparar });
+    return { ...completar(r), ...(r.repetido ? { repetido: true, ...(r.pagoNoCaixa ? { pagoNoCaixa: r.pagoNoCaixa } : {}) } : {}) };
+  };
 
   /** Painel: aceitar → em preparo → pronto (e, no balcão, cliente retirou) */
-  /** Avança o pedido. No "Cliente retirou" do balcão vai junto o pagamento: { forma, recebido } */
-  const avancar = async (num, pagamento) => completar(await Fomito.acao("POST", `/pedidos/${num}/avancar`, pagamento));
+  /** Avança o pedido. No "Cliente retirou" do balcão vai junto o pagamento: { forma, recebido }
+      "de" é o status que a tela mostrava: se outro aparelho já avançou, o servidor recusa em vez de pular uma etapa */
+  const avancar = async (num, pagamento, de) => completar(await Fomito.acao("POST", `/pedidos/${num}/avancar`, { ...(pagamento || {}), de }));
+
+  /** Administrador: { tipo: "desconto" | "acrescimo", modo: "valor" | "percentual", valor, motivo } ou { remover: true } */
+  const ajustar = async (num, corpo) => completar(await Fomito.acao("POST", `/pedidos/${num}/ajuste`, corpo));
+  /** Administrador ou atendente: registra o pagamento antes do fim (o cliente já pagou), { forma, recebido, ajuste, caixa } */
+  const pagar = async (num, corpo) => completar(await Fomito.acao("POST", `/pedidos/${num}/pagar`, corpo));
 
   /** Painel: troca os itens (e o pagamento) de um pedido que ainda está em Novos */
   const editar = async (num, dados) => completar(await Fomito.acao("POST", `/pedidos/${num}/editar`, dados));
 
   /** Painel: cancela o pedido com o motivo (vai para o cliente no WhatsApp; fica registrado quem cancelou) */
-  /* O cliente pagou antes (ex.: Pix por telefone): { forma, recebido, ajuste, caixa } */
-  const pagarAntes = async (num, pagamento) => completar(await Fomito.acao("POST", `/pedidos/${num}/pagar`, pagamento));
-  const cancelar = (num, motivo) => Fomito.acao("POST", `/pedidos/${num}/cancelar`, { motivo });
+  /* caixa: de onde sai a devolução de hoje, quando o pedido foi pago num caixa que já fechou ("Devolver de") */
+  const cancelar = (num, motivo, caixa = null) => Fomito.acao("POST", `/pedidos/${num}/cancelar`, { motivo, ...(caixa ? { caixa } : {}) });
 
   /** O motoboy sai com um ou mais pedidos prontos */
   const sairParaEntrega = async (nums) => (await Fomito.acao("POST", "/pedidos/sair", { nums })).map(completar);
@@ -84,5 +128,5 @@ window.Fomito = window.Fomito || {};
   };
   const hora = (ts) => (ts ? new Date(ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "-");
 
-  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, editar, avancar, pagarAntes, cancelar, sairParaEntrega, concluirEntrega, total, precoItem, qtdItens, textoEndereco, STATUS, hora };
+  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, editar, avancar, ajustar, pagar, cancelar, sairParaEntrega, concluirEntrega, total, aCobrar, valorPago, formasPagas, textoFormas, difAjuste, pagoAntes, precoItem, qtdItens, textoEndereco, STATUS, hora };
 })();

@@ -3,156 +3,188 @@
    --------------------------------------------------------------------------
    Carregado antes do painel.js. O cadastro nasce quando o cliente entra com o
    celular no app, no Lançar pedido ou pelo botão "Novo cliente".
-     1. Ranking no topo (pódio): quem mais gasta, mais pede ou é mais frequente
-     2. Clientes: filtros por segmento (Fiéis, Novos, Em risco, Sumidos, Convênio)
-     3. Sumidos: escolher quem recebe a mensagem e a mensagem automática
+   Telas Clientes e Convênios (07/12/2026, pedido do dono): duas abas no topo, a aba escolhida fica lembrada.
+     1. Aba Clientes: números do topo, filtros por segmento, busca e a tabela (ordena pelo título da coluna)
+     2. Aba Reativar: escolher quem recebe a mensagem (Sumidos e Em risco)
+     3. Mensagem automática: fora da tela até a próxima onda (MOSTRAR_MENSAGEM_AUTOMATICA)
      4. Ficha do cliente: números, favoritos, contato, endereços (editar, somar, remover), convênio e histórico
      5. Novo cliente: a loja cria a conta (celular + senha) e a senha vai no WhatsApp
+   O ranking (os 5 que mais gastam, mais pedem ou são mais frequentes) saiu daqui e foi para Relatórios (relatorios.js).
    Os números vêm prontos do servidor (src/estado.js › clientesComResumo).
    ========================================================================== */
 
+/* O cartão "Mensagem automática" da aba Reativar (07/12/2026): o dono adiou para a próxima onda, junto com a política
+   de privacidade. O código, a rota e a configuração continuam; para religar, mude para true. */
+const MOSTRAR_MENSAGEM_AUTOMATICA = false;
+
 let buscaClientes = "";
-let segmentoClientes = "todos";
-let ordemClientes = "gasto";
-let rankingPor = "gasto";
 let abaSumidos = "sumido";
+let limiteClientes = 50; // "Mostrar mais" soma 50 de cada vez; volta a 50 quando muda o filtro, a busca ou a ordem
+const POR_PAGINA_CLIENTES = 50;
 const selecionadosSumidos = new Set();
 
 const SEGMENTOS = {
   fiel: { nome: "Fiel", plural: "Fiéis", cor: "verde", ponto: "#16A34A", dica: "3 ou mais pedidos nos últimos 60 dias" },
   novo: { nome: "Novo", plural: "Novos", cor: "roxo", ponto: "#7C3AED", dica: "Primeiro pedido há menos de 30 dias" },
-  ativo: { nome: "Ativo", plural: "Ativos", cor: "cinza", ponto: "#64748B", dica: "Pede de vez em quando" },
-  risco: { nome: "Em risco", plural: "Em risco", cor: "amarelo", ponto: "#D97706", dica: "Está demorando mais que o normal para voltar" },
-  sumido: { nome: "Sumido", plural: "Sumidos", cor: "vermelho", ponto: "#DC2626", dica: "Não pede há muito tempo" },
-  sem: { nome: "Sem pedido", plural: "Sem pedido", cor: "cinza", ponto: "#94A3B8", dica: "Cadastrou e ainda não pediu" },
+  ativo: { nome: "Ativo", plural: "Ativos", cor: "cinza", ponto: "#64748B", dica: "Faz pedidos ocasionalmente" },
+  risco: { nome: "Em risco", plural: "Em risco", cor: "amarelo", ponto: "#D97706", dica: "Está há mais tempo que o habitual sem pedir" },
+  sumido: { nome: "Sumido", plural: "Sumidos", cor: "vermelho", ponto: "#DC2626", dica: "Sem pedidos há muito tempo" },
+  sem: { nome: "Sem pedido", plural: "Sem pedido", cor: "cinza", ponto: "#94A3B8", dica: "Cadastrado, sem pedidos até o momento" },
 };
-const ORDENS = {
-  gasto: ["Quem mais gasta", (a, b) => b.gasto - a.gasto],
-  pedidos: ["Quem mais pede", (a, b) => b.pedidos - a.pedidos],
-  recentes: ["Pediu mais recente", (a, b) => (b.ultimoTs || 0) - (a.ultimoTs || 0)],
-  sumidos: ["Há mais tempo sem pedir", (a, b) => (b.diasSem ?? -1) - (a.diasSem ?? -1)],
-  ticket: ["Maior ticket médio", (a, b) => b.ticket - a.ticket],
-};
-/* Critérios do ranking: o valor que decide a posição e como ele aparece */
-const RANKINGS = {
-  gasto: { nome: "gasta", valor: (c) => c.gasto, texto: (c) => moeda(c.gasto), sub: (c) => `${c.pedidos} pedido${c.pedidos === 1 ? "" : "s"}` },
-  pedidos: { nome: "pede", valor: (c) => c.pedidos, texto: (c) => `${c.pedidos} pedido${c.pedidos === 1 ? "" : "s"}`, sub: (c) => moeda(c.gasto) },
-  frequencia: { nome: "volta", valor: (c) => c.ultimos60 || 0, texto: (c) => `${c.ultimos60 || 0} em 60 dias`, sub: (c) => (c.intervalo ? `a cada ~${c.intervalo} dias` : "1º pedido") },
-};
-const escCli = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
-const tagSegmento = (s) => (SEGMENTOS[s] ? `<span class="tag tag--${SEGMENTOS[s].cor}" title="${SEGMENTOS[s].dica}">${SEGMENTOS[s].nome}</span>` : "");
-const frequencia = (c) => (c.intervalo ? `pede a cada ~${c.intervalo} dia${c.intervalo === 1 ? "" : "s"}` : c.pedidos === 1 ? "1 pedido até agora" : "");
-const primeiroNomeCli = (n) => String(n || "").split(/\s+/)[0];
-const COROA = `<svg class="podio__coroa" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8.5l4.6 3.8L12 5l4.4 7.3L21 8.5 19.2 18H4.8z" fill="currentColor"/><rect x="4.8" y="19" width="14.4" height="2" rx="1" fill="currentColor"/></svg>`;
 
-/* ---------- 1. RANKING (pódio) ---------- */
-function blocoRanking(todos) {
-  const r = RANKINGS[rankingPor];
-  const top = todos.filter((c) => r.valor(c) > 0).sort((a, b) => r.valor(b) - r.valor(a)).slice(0, 5);
-  const comPedido = todos.filter((c) => c.pedidos);
-  const ticket = comPedido.reduce((s, c) => s + c.gasto, 0) / Math.max(1, comPedido.reduce((s, c) => s + c.pedidos, 0));
-  const ativos = todos.filter((c) => c.diasSem !== null && c.diasSem <= 30).length;
-  const chamar = todos.filter((c) => c.segmento === "risco" || c.segmento === "sumido").length;
-  const lugar = (c, pos) => (c ? `
-    <div class="podio__lugar podio__lugar--${pos} linha-clicavel" data-cliente="${c.telefone}" style="--atraso:${[0, 0.15, 0, 0.3][pos]}s">
-      <div class="podio__pessoa">
-        ${pos === 1 ? COROA : ""}
-        <span class="podio__avatar">${iniciais(c.nome)}</span>
-        <span class="podio__nome" title="${escCli(c.nome)}">${escCli(primeiroNomeCli(c.nome))}</span>
-        <span class="podio__valor">${r.texto(c)}</span>
-        <span class="podio__sub">${r.sub(c)}</span>
-      </div>
-      <div class="podio__bloco"><span>${pos}º</span></div>
-    </div>` : `<div class="podio__lugar podio__lugar--${pos} podio__lugar--vazio"><div class="podio__pessoa"><span class="podio__avatar">?</span><span class="podio__sub">ainda ninguém</span></div><div class="podio__bloco"><span>${pos}º</span></div></div>`);
-  return `
-    <section class="card hero-ranking">
-      <div class="hero-ranking__topo">
-        <div class="pilha" style="gap:2px">
-          <span class="rotulo">Ranking dos clientes</span>
-          <h3 class="hero-ranking__titulo">Quem mais <span>${r.nome}</span></h3>
-        </div>
-        <div class="segmentado" role="tablist" aria-label="Critério do ranking">
-          ${Object.entries({ gasto: "Gasta mais", pedidos: "Pede mais", frequencia: "Mais frequente" }).map(([id, nome]) => `<button class="${rankingPor === id ? "ativo" : ""}" data-ranking="${id}" role="tab" aria-selected="${rankingPor === id}">${nome}</button>`).join("")}
-        </div>
-      </div>
-      <div class="hero-ranking__corpo">
-        <div class="podio">${lugar(top[1], 2)}${lugar(top[0], 1)}${lugar(top[2], 3)}</div>
-        <div class="hero-ranking__lado">
-          ${[top[3], top[4]].map((c, i) => (c ? `
-            <div class="ranking-mini linha-clicavel" data-cliente="${c.telefone}">
-              <span class="ranking-mini__pos">${i + 4}º</span>
-              <span class="avatar" style="width:34px;height:34px;font-size:12px">${iniciais(c.nome)}</span>
-              <div class="pilha" style="gap:0;flex:1;min-width:0"><span class="forte">${escCli(c.nome)}</span><span class="pequeno fraco">${r.sub(c)}</span></div>
-              <span class="num forte">${r.texto(c)}</span>
-            </div>` : "")).join("")}
-          <div class="hero-stats">
-            <div><strong>${todos.length}</strong><span>clientes</span></div>
-            <div><strong>${ativos}</strong><span>ativos em 30 dias</span></div>
-            <div><strong>${moeda(ticket)}</strong><span>ticket médio</span></div>
-            <div class="hero-stats__alerta"><strong>${chamar}</strong><span>para chamar de volta</span></div>
-          </div>
-        </div>
-      </div>
-    </section>`;
+/* Colunas da tabela que ordenam: o valor, o sentido do primeiro clique e o texto do title de cada sentido.
+   "Último pedido" para cima é a antiga ordem "Há mais tempo sem pedir". Quem nunca pediu fica sempre no fim. */
+const COLUNAS_CLIENTES = {
+  nome: { titulo: "Cliente", valor: (c) => Fomito.paraBusca(c.nome), primeiro: "asc", textos: { asc: "Nome de A a Z", desc: "Nome de Z a A" } },
+  pedidos: { titulo: "Pedidos", valor: (c) => c.pedidos, primeiro: "desc", textos: { desc: "Quem mais pede", asc: "Quem menos pede" } },
+  ticket: { titulo: "Ticket médio", valor: (c) => (c.pedidos ? c.ticket : null), primeiro: "desc", textos: { desc: "Maior ticket médio", asc: "Menor ticket médio" } },
+  ultimo: { titulo: "Último pedido", valor: (c) => c.ultimoTs || null, primeiro: "desc", textos: { desc: "Pedido mais recente", asc: "Há mais tempo sem pedir" } },
+  gasto: { titulo: "Gasto total", valor: (c) => c.gasto, primeiro: "desc", textos: { desc: "Quem mais gasta", asc: "Quem menos gasta" } },
+};
+
+/* Aba, filtro e ordem ficam lembrados para cada pessoa neste computador (como Movimentações e Pedidos) */
+const FILTRO_CLI_PADRAO = { aba: "clientes", segmento: "todos", ordem: "gasto", sentido: "desc" };
+let filtroCliAtual = null;
+const chaveFiltroCli = () => `fomito.filtroClientes.${usuarioLogado.usuario || usuarioLogado.nome || ""}`;
+function filtroCli() {
+  if (filtroCliAtual) return filtroCliAtual;
+  filtroCliAtual = { ...FILTRO_CLI_PADRAO };
+  try { Object.assign(filtroCliAtual, JSON.parse(localStorage.getItem(chaveFiltroCli()) || "{}")); } catch { /* sem armazenamento */ }
+  /* Ordens do <select> antigo: "recentes" e "sumidos" viraram os dois sentidos de "Último pedido" */
+  if (filtroCliAtual.ordem === "recentes") Object.assign(filtroCliAtual, { ordem: "ultimo", sentido: "desc" });
+  if (filtroCliAtual.ordem === "sumidos") Object.assign(filtroCliAtual, { ordem: "ultimo", sentido: "asc" });
+  if (!COLUNAS_CLIENTES[filtroCliAtual.ordem]) Object.assign(filtroCliAtual, { ordem: "gasto", sentido: "desc" });
+  if (!["asc", "desc"].includes(filtroCliAtual.sentido)) filtroCliAtual.sentido = COLUNAS_CLIENTES[filtroCliAtual.ordem].primeiro;
+  if (!["clientes", "reativar"].includes(filtroCliAtual.aba)) filtroCliAtual.aba = "clientes";
+  if (filtroCliAtual.segmento !== "todos" && filtroCliAtual.segmento !== "convenio" && !SEGMENTOS[filtroCliAtual.segmento]) filtroCliAtual.segmento = "todos";
+  return filtroCliAtual;
+}
+const mudarFiltroCli = (mudanca) => {
+  Object.assign(filtroCli(), mudanca);
+  try { localStorage.setItem(chaveFiltroCli(), JSON.stringify(filtroCliAtual)); } catch { /* sem armazenamento */ }
+  renderClientes();
+};
+
+/** Ordem da tabela: a coluna escolhida no sentido escolhido; vazio (sem pedido) sempre no fim; empate pelo nome */
+function ordenarClientes(lista, ordem, sentido) {
+  const col = COLUNAS_CLIENTES[ordem] || COLUNAS_CLIENTES.gasto;
+  const sinal = sentido === "asc" ? 1 : -1;
+  const nome = (c) => Fomito.paraBusca(c.nome);
+  return [...lista].sort((a, b) => {
+    const va = col.valor(a), vb = col.valor(b);
+    if (va === null && vb === null) return nome(a) < nome(b) ? -1 : nome(a) > nome(b) ? 1 : 0;
+    if (va === null) return 1;
+    if (vb === null) return -1;
+    if (va !== vb) return (va < vb ? -1 : 1) * sinal;
+    return nome(a) < nome(b) ? -1 : nome(a) > nome(b) ? 1 : 0;
+  });
 }
 
-/* ---------- 2. CLIENTES ---------- */
+/** Os números do topo (os mesmos de antes do pódio): clientes, ativos em 30 dias, ticket médio e para reativar */
+function numerosClientes(todos) {
+  const comPedido = todos.filter((c) => c.pedidos);
+  const ticket = comPedido.reduce((s, c) => s + c.gasto, 0) / Math.max(1, comPedido.reduce((s, c) => s + c.pedidos, 0));
+  return {
+    clientes: todos.length,
+    ativos: todos.filter((c) => c.diasSem !== null && c.diasSem <= 30).length,
+    ticket,
+    reativar: todos.filter((c) => c.segmento === "risco" || c.segmento === "sumido").length,
+  };
+}
+
+const escCli = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+const tagSegmento = (s) => (SEGMENTOS[s] ? `<span class="tag tag--${SEGMENTOS[s].cor}" title="${SEGMENTOS[s].dica}">${SEGMENTOS[s].nome}</span>` : "");
+const primeiroNomeCli = (n) => String(n || "").split(/\s+/)[0];
+
+/* ---------- 1. ABA CLIENTES ---------- */
+function kpisClientes(todos) {
+  const n = numerosClientes(todos);
+  return `
+    <div class="kpis cli-kpis">
+      <div class="card kpi"><span class="kpi__rotulo">Clientes ${icone("pessoas", "ic--sm")}</span><span class="kpi__valor num">${n.clientes}</span></div>
+      <div class="card kpi" title="Fizeram pedido nos últimos 30 dias"><span class="kpi__rotulo">Ativos em 30 dias ${icone("sobe", "ic--sm")}</span><span class="kpi__valor num">${n.ativos}</span></div>
+      <div class="card kpi" title="Gasto total dividido pelo número de pedidos"><span class="kpi__rotulo">Ticket médio ${icone("moeda", "ic--sm")}</span><span class="kpi__valor num">${moeda(n.ticket)}</span></div>
+      <button type="button" class="card kpi fech-kpi cli-kpi--reativar" data-aba-cli="reativar" title="Em risco e sumidos: abrir a aba Reativar"><span class="kpi__rotulo">Para reativar ${icone("seta", "ic--sm")}</span><span class="kpi__valor num">${n.reativar}</span></button>
+    </div>`;
+}
+
+function cabecalhoClientes() {
+  const f = filtroCli();
+  const th = (id, classe = "") => {
+    const col = COLUNAS_CLIENTES[id];
+    const ativa = f.ordem === id;
+    const seta = ativa ? icone(f.sentido === "asc" ? "cima" : "baixo", "ic--sm") : "";
+    return `<th class="${classe}" ${ativa ? `aria-sort="${f.sentido === "asc" ? "ascending" : "descending"}"` : ""}><button type="button" class="cli-ordem ${ativa ? "ativo" : ""}" data-ordem-cli="${id}" title="${ativa ? col.textos[f.sentido] : `Ordenar: ${col.textos[col.primeiro].toLowerCase()}`}">${col.titulo}${seta}</button></th>`;
+  };
+  return `<thead><tr>${th("nome")}${th("pedidos", "dir")}${th("ticket", "dir")}${th("ultimo")}${th("gasto", "dir")}</tr></thead>`;
+}
+
+function linhaCliente(c) {
+  return `
+    <tr class="linha-clicavel" data-cliente="${c.telefone}">
+      <td data-rotulo="Cliente"><div class="cli-nome" style="--cor:${SEGMENTOS[c.segmento]?.ponto || "#94A3B8"}">
+        <span class="avatar cliente-linha__avatar">${iniciais(c.nome)}</span>
+        <span class="cli-nome__texto">
+          <span class="cli-nome__linha"><b class="cli-nome__nome" title="${escCli(c.nome)}">${escCli(c.nome)}</b>${tagSegmento(c.segmento)}${c.convenio?.ativo ? `<span class="tag tag--laranja">Convênio</span>` : ""}</span>
+          <span class="pequeno fraco num">${Fomito.clientes.formatarTelefone(c.telefone)}</span>
+        </span>
+      </div></td>
+      <td class="dir num" data-rotulo="Pedidos">${c.pedidos}</td>
+      <td class="dir num" data-rotulo="Ticket médio">${c.pedidos ? moeda(c.ticket) : "—"}</td>
+      <td data-rotulo="Último pedido">${c.pedidos ? escCli(c.ultimo) : "—"}</td>
+      <td class="dir num forte" data-rotulo="Gasto total">${moeda(c.gasto)}</td>
+    </tr>`;
+}
+
 function blocoListaClientes(todos) {
+  const f = filtroCli();
   const termo = Fomito.paraBusca(buscaClientes);
   const digitos = Fomito.clientes.soDigitos(buscaClientes);
   const conta = (s) => todos.filter((c) => c.segmento === s).length;
-  const lista = todos
-    .filter((c) => segmentoClientes === "todos" || (segmentoClientes === "convenio" ? c.convenio?.ativo : c.segmento === segmentoClientes))
-    .filter((c) => !termo || Fomito.paraBusca(c.nome).includes(termo) || (digitos && c.telefone.includes(digitos)))
-    .sort(ORDENS[ordemClientes][1]);
+  const filtrados = todos
+    .filter((c) => f.segmento === "todos" || (f.segmento === "convenio" ? c.convenio?.ativo : c.segmento === f.segmento))
+    .filter((c) => !termo || Fomito.paraBusca(c.nome).includes(termo) || (digitos && c.telefone.includes(digitos)));
+  const lista = ordenarClientes(filtrados, f.ordem, f.sentido);
+  const mostrar = lista.slice(0, limiteClientes);
+  const resto = lista.length - mostrar.length;
   const pilulas = [
     ["todos", "Todos", todos.length, "#4B2B8F"],
     ...["fiel", "novo", "ativo", "risco", "sumido", "sem"].map((s) => [s, SEGMENTOS[s].plural, conta(s), SEGMENTOS[s].ponto]),
     ["convenio", "Convênio", todos.filter((c) => c.convenio?.ativo).length, "#EA580C"],
-  ].filter(([id, , n]) => id === "todos" || n);
+  ].filter(([id, , n]) => id === "todos" || id === f.segmento || n);
   return `
-    <section class="card painel-card">
-      <div class="painel-card__topo" style="flex-wrap:wrap">
-        <div class="pilha" style="gap:2px"><h3>Clientes</h3><span class="pequeno suave">${lista.length} de ${todos.length} · toque para ver a ficha</span></div>
-        <span class="linha clientes-busca" style="gap:8px;flex-wrap:wrap">
-          <button class="btn btn--primario btn--sm" data-novo-cliente>${icone("mais", "ic--sm")} Novo cliente</button>
-          <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaClientes" placeholder="Nome ou telefone" value="${escCli(buscaClientes)}"></label>
-          <label class="ordenar">${icone("baixo", "ic--sm")}<select id="ordemClientes" aria-label="Ordenar">${Object.entries(ORDENS).map(([id, [nome]]) => `<option value="${id}" ${id === ordemClientes ? "selected" : ""}>${nome}</option>`).join("")}</select></label>
-        </span>
+    <section class="card painel-card cli-card">
+      <div class="cli-barra">
+        <label class="busca-painel cli-barra__busca">${icone("busca", "ic--sm")}<input id="buscaClientes" placeholder="Nome ou telefone" value="${escCli(buscaClientes)}"></label>
+        <button class="btn btn--primario btn--sm" data-novo-cliente>${icone("mais", "ic--sm")} Novo cliente</button>
       </div>
-      <div class="seg-filtros">
+      <div class="seg-filtros cli-filtros">
         ${pilulas.map(([id, nome, n, cor]) => `
-          <button class="seg-pilula ${segmentoClientes === id ? "ativa" : ""}" data-segmento="${id}" style="--cor:${cor}" title="${SEGMENTOS[id]?.dica || ""}">
+          <button class="seg-pilula ${f.segmento === id ? "ativa" : ""}" data-segmento="${id}" style="--cor:${cor}" ${SEGMENTOS[id] ? `title="${SEGMENTOS[id].dica}"` : ""}>
             <span class="seg-pilula__ponto"></span>${nome}<span class="seg-pilula__n">${n}</span>
           </button>`).join("")}
       </div>
-      ${segmentoClientes !== "todos" && SEGMENTOS[segmentoClientes] ? `<p class="pequeno suave" style="margin:0">${SEGMENTOS[segmentoClientes].dica}.</p>` : ""}
-      <div class="lista-clientes">
-        ${lista.map((c) => `
-          <div class="cliente-linha linha-clicavel" data-cliente="${c.telefone}" style="--cor:${SEGMENTOS[c.segmento]?.ponto || "#94A3B8"}">
-            <span class="avatar cliente-linha__avatar">${iniciais(c.nome)}</span>
-            <div class="pilha" style="gap:2px;flex:1;min-width:0">
-              <div class="linha" style="gap:6px;flex-wrap:wrap"><span class="forte">${escCli(c.nome)}</span>${tagSegmento(c.segmento)}${c.convenio?.ativo ? `<span class="tag tag--laranja">Convênio</span>` : ""}</div>
-              <span class="pequeno suave">${c.pedidos ? `${c.pedidos} pedido${c.pedidos === 1 ? "" : "s"} · ticket ${moeda(c.ticket)} · último: ${c.ultimo.toLowerCase()}` : "Ainda não pediu"}</span>
-              ${frequencia(c) ? `<span class="pequeno fraco">${frequencia(c)}${c.favoritos?.[0] ? ` · gosta de ${escCli(c.favoritos[0].nome)}` : ""}</span>` : ""}
-            </div>
-            <div class="pilha" style="gap:0;align-items:flex-end"><span class="num forte">${moeda(c.gasto)}</span><span class="pequeno fraco">gasto</span></div>
-          </div>`).join("") || `<p class="suave" style="text-align:center;padding:24px">Nenhum cliente neste filtro.</p>`}
+      <div class="tabela-rolagem">
+        <table class="tabela tabela--clientes">
+          ${cabecalhoClientes()}
+          <tbody>${mostrar.map(linhaCliente).join("") || `<tr><td colspan="5" class="suave" style="text-align:center;padding:24px">${todos.length ? "Nenhum cliente neste filtro." : "Nenhum cliente cadastrado."}</td></tr>`}</tbody>
+        </table>
       </div>
+      ${resto > 0 ? `<div class="cli-mais"><button type="button" class="btn btn--contorno btn--sm" data-mais-clientes title="Exibindo ${mostrar.length} de ${lista.length}">Mostrar mais ${Math.min(POR_PAGINA_CLIENTES, resto)}</button></div>` : ""}
     </section>`;
 }
 
-/* ---------- 3. SUMIDOS: escolher quem recebe e a mensagem automática ---------- */
+/* ---------- 2. ABA REATIVAR: escolher quem recebe (e, quando religada, a mensagem automática) ---------- */
 function blocoSumidos(todos) {
   const lista = todos.filter((c) => c.segmento === abaSumidos).sort((a, b) => (b.diasSem || 0) - (a.diasSem || 0));
   [...selecionadosSumidos].forEach((t) => { if (!lista.some((c) => c.telefone === t)) selecionadosSumidos.delete(t); });
   const todosMarcados = lista.length && lista.every((c) => selecionadosSumidos.has(c.telefone));
   const conta = (s) => todos.filter((c) => c.segmento === s).length;
-  return `
-    <div class="grade-sumidos">
+  const automatica = MOSTRAR_MENSAGEM_AUTOMATICA && pode("clientes.reativacao");
+  const envio = `
       <section class="card painel-card">
         <div class="painel-card__topo" style="flex-wrap:wrap">
-          <div class="pilha" style="gap:2px"><h3>Chamar de volta</h3><span class="pequeno suave">Escolha quem recebe a mensagem agora.</span></div>
+          <h3>Reativar clientes</h3>
           <div class="segmentado segmentado--sm">
             <button class="${abaSumidos === "sumido" ? "ativo" : ""}" data-aba-sumidos="sumido">Sumidos <b>${conta("sumido")}</b></button>
             <button class="${abaSumidos === "risco" ? "ativo" : ""}" data-aba-sumidos="risco">Em risco <b>${conta("risco")}</b></button>
@@ -165,42 +197,57 @@ function blocoSumidos(todos) {
             <label class="sumido-linha ${selecionadosSumidos.has(c.telefone) ? "marcado" : ""}">
               <input type="checkbox" data-sumido="${c.telefone}" ${selecionadosSumidos.has(c.telefone) ? "checked" : ""}>
               <span class="avatar" style="width:34px;height:34px;font-size:12px">${iniciais(c.nome)}</span>
-              <span class="pilha" style="gap:1px;flex:1;min-width:0"><span class="forte">${escCli(c.nome)}</span><span class="pequeno fraco">${c.diasSem} dias sem pedir · gastou ${moeda(c.gasto)}${c.favoritos?.[0] ? ` · gosta de ${escCli(c.favoritos[0].nome)}` : ""}</span></span>
+              <span class="pilha" style="gap:1px;flex:1;min-width:0"><span class="forte">${escCli(c.nome)}</span><span class="pequeno fraco">${c.diasSem} dias sem pedir · gasto total ${moeda(c.gasto)}${c.favoritos?.[0] ? ` · prefere ${escCli(c.favoritos[0].nome)}` : ""}</span></span>
               ${c.reativadoEm ? `<span class="tag tag--cinza" title="Já recebeu a mensagem">${(() => { const d = Math.max(0, Math.floor((Date.now() - c.reativadoEm) / 86400000)); return d ? `mensagem há ${d}d` : "mensagem hoje"; })()}</span>` : ""}
             </label>`).join("")}
         </div>
         <div class="sumidos-acao">
-          <span class="pequeno suave">${selecionadosSumidos.size ? `<b>${selecionadosSumidos.size}</b> selecionado${selecionadosSumidos.size === 1 ? "" : "s"}` : "Ninguém selecionado"}</span>
-          ${ehAdmin ? `<button class="btn btn--primario btn--sm" data-enviar-selecionados ${selecionadosSumidos.size ? "" : "disabled"}>${icone("whatsapp", "ic--sm")} Enviar mensagem${selecionadosSumidos.size ? ` (${selecionadosSumidos.size})` : ""}</button>` : ""}
-        </div>` : `<div class="vazio-sumidos">${icone("check")}<span>Ninguém ${abaSumidos === "sumido" ? "sumido" : "em risco"} agora. Bom sinal!</span></div>`}
-      </section>
-      ${ehAdmin ? cartaoReativacao() : ""}
-    </div>`;
+          <span class="pequeno suave">${selecionadosSumidos.size ? `<b>${selecionadosSumidos.size}</b> selecionado${selecionadosSumidos.size === 1 ? "" : "s"}` : "Nenhum cliente selecionado"}</span>
+          ${pode("clientes.reativacao") ? `<button class="btn btn--primario btn--sm" data-enviar-selecionados ${selecionadosSumidos.size ? "" : "disabled"}>${icone("whatsapp", "ic--sm")} Enviar mensagem${selecionadosSumidos.size ? ` (${selecionadosSumidos.size})` : ""}</button>` : ""}
+        </div>` : `<div class="vazio-sumidos">${icone("check")}<span>Nenhum cliente ${abaSumidos === "sumido" ? "sumido" : "em risco"} no momento.</span></div>`}
+      </section>`;
+  return automatica ? `<div class="grade-sumidos">${envio}${cartaoReativacao()}</div>` : envio;
 }
 
+/* Fora da tela desde 07/12/2026 (MOSTRAR_MENSAGEM_AUTOMATICA). Mantido para religar sem reescrever. */
 function cartaoReativacao() {
   const r = Fomito.config.ler().clientes?.reativacao || {};
   const exemplo = (r.texto || "").replace(/\{nome\}/g, "Ana").replace(/\{dias\}/g, r.dias || 30).replace(/\{loja\}/g, Fomito.config.ler().marca.nome);
   return `
     <section class="card painel-card automacao ${r.ativo ? "automacao--ligada" : ""}">
       <div class="painel-card__topo">
-        <div class="pilha" style="gap:2px"><h3 class="linha" style="gap:8px">${icone("relogio", "ic--sm")} Mensagem automática</h3><span class="pequeno suave">${r.ativo ? "Ligada: envia sozinha para quem sumir." : "Desligada: só envia quando você escolher."}</span></div>
-        <label class="interruptor" title="Ligar a mensagem automática"><input type="checkbox" id="rvAtivo" ${r.ativo ? "checked" : ""}><span></span></label>
+        <div class="pilha" style="gap:2px"><h3 class="linha" style="gap:8px">${icone("relogio", "ic--sm")} Mensagem automática</h3><span class="pequeno suave">${r.ativo ? "Ativada: enviada automaticamente aos clientes sumidos." : "Desativada: enviada apenas manualmente."}</span></div>
+        <label class="interruptor" title="Ativar a mensagem automática"><input type="checkbox" id="rvAtivo" ${r.ativo ? "checked" : ""}><span></span></label>
       </div>
       <div class="form-grade">
         <div class="campo"><label for="rvDias">Sem pedir há (dias)</label><input class="input" id="rvDias" type="number" min="7" max="365" value="${r.dias || 30}"></div>
         <div class="campo"><label for="rvIntervalo">Não repetir antes de (dias)</label><input class="input" id="rvIntervalo" type="number" min="7" max="365" value="${r.intervalo || 30}"></div>
       </div>
-      <div class="campo"><label for="rvTexto">Mensagem <span class="fraco">({nome}, {dias} e {loja} são trocados)</span></label><textarea class="input" id="rvTexto" rows="3" maxlength="600">${escCli(r.texto || "")}</textarea></div>
-      <div class="balao-whats"><span class="pequeno fraco">Como chega:</span><p id="rvPrevia">${escCli(exemplo)}</p></div>
-      <p class="pequeno fraco" style="margin:0">Envia de hora em hora, das 10h às 20h, até 15 por vez, pelo WhatsApp conectado da loja.</p>
+      <div class="campo"><label for="rvTexto">Mensagem <span class="fraco">({nome}, {dias} e {loja} são substituídos automaticamente)</span></label><textarea class="input" id="rvTexto" rows="3" maxlength="600">${escCli(r.texto || "")}</textarea></div>
+      <div class="balao-whats"><span class="pequeno fraco">Prévia:</span><p id="rvPrevia">${escCli(exemplo)}</p></div>
+      <p class="pequeno fraco" style="margin:0">O envio ocorre de hora em hora, das 10:00 às 20:00, com até 15 mensagens por vez, pelo WhatsApp conectado da loja.</p>
       <button class="btn btn--primario btn--sm" data-salvar-reativacao style="align-self:flex-start">${icone("check", "ic--sm")} Salvar mensagem</button>
     </section>`;
 }
 
 function renderClientes() {
   const todos = Fomito.clientes.lista();
-  $('[data-secao="clientes"].secao').innerHTML = `${blocoRanking(todos)}${blocoListaClientes(todos)}${blocoSumidos(todos)}`;
+  const f = filtroCli();
+  const reativar = numerosClientes(todos).reativar;
+  const secao = $('[data-secao="clientes"].secao');
+  /* Redesenhar não tira o foco da busca nem perde o cursor (a tabela muda a cada letra) */
+  const busca = document.activeElement?.id === "buscaClientes" ? document.activeElement : null;
+  const foco = busca && { ini: busca.selectionStart, fim: busca.selectionEnd };
+  secao.innerHTML = `
+    <nav class="abas" role="tablist">
+      <button type="button" class="aba ${f.aba === "clientes" ? "ativo" : ""}" role="tab" aria-selected="${f.aba === "clientes"}" data-aba-cli="clientes">${icone("pessoas", "ic--sm")}Clientes</button>
+      <button type="button" class="aba ${f.aba === "reativar" ? "ativo" : ""}" role="tab" aria-selected="${f.aba === "reativar"}" data-aba-cli="reativar">${icone("whatsapp", "ic--sm")}Reativar${reativar ? ` <b class="frente-contador">${reativar}</b>` : ""}</button>
+    </nav>
+    ${f.aba === "reativar" ? blocoSumidos(todos) : `${kpisClientes(todos)}${blocoListaClientes(todos)}`}`;
+  if (foco) {
+    const campo = $("#buscaClientes", secao);
+    if (campo) { campo.focus(); try { campo.setSelectionRange(foco.ini, foco.fim); } catch { /* campo sem seleção */ } }
+  }
 }
 
 async function salvarReativacao() {
@@ -209,7 +256,7 @@ async function salvarReativacao() {
     ativo: $("#rvAtivo").checked, dias: Number($("#rvDias").value), intervalo: Number($("#rvIntervalo").value), texto: $("#rvTexto").value,
   } };
   await Fomito.config.salvar(cfg);
-  toast(cfg.clientes.reativacao.ativo ? "Mensagem automática ligada" : "Mensagem salva (automática desligada)", "check");
+  toast(cfg.clientes.reativacao.ativo ? "Mensagem automática ativada" : "Mensagem salva (envio automático desativado)", "check");
   renderClientes();
 }
 
@@ -217,7 +264,7 @@ async function enviarSelecionados() {
   const telefones = [...selecionadosSumidos];
   if (!telefones.length) return;
   const nomes = Fomito.clientes.lista().filter((c) => selecionadosSumidos.has(c.telefone)).map((c) => primeiroNomeCli(c.nome));
-  if (!(await Fomito.confirmar(`Enviar para ${telefones.length} cliente${telefones.length === 1 ? "" : "s"}?`, `${nomes.slice(0, 6).join(", ")}${nomes.length > 6 ? "..." : ""} vão receber a mensagem no WhatsApp da loja.`, "Enviar agora"))) return;
+  if (!(await Fomito.confirmar(`Enviar para ${telefones.length} cliente${telefones.length === 1 ? "" : "s"}?`, `${nomes.slice(0, 6).join(", ")}${nomes.length > 6 ? "..." : ""} receberão a mensagem pelo WhatsApp da loja.`, "Enviar agora"))) return;
   try {
     const feito = await Fomito.api("POST", "/clientes/sumidos/enviar", { telefones });
     selecionadosSumidos.clear();
@@ -232,14 +279,23 @@ async function enviarSelecionados() {
    Com o WhatsApp da loja conectado, o cliente recebe a senha e o link do app na hora;
    sem ele, o atendente pode mandar a mesma mensagem pelo WhatsApp dele (botão no fim). */
 const senhaSorteada = () => String(Math.floor(1000 + Math.random() * 9000));
-function janelaNovoCliente() {
+/* Histórico do cliente (Etapa 3): a forma de pagamento; "Misto: Dinheiro + Pix" quando foi em várias formas */
+const formaHistorico = (p) => {
+  const nome = (f) => Fomito.formaPag(f)?.nome || Fomito.caixa.FORMAS_TODAS[f] || f;
+  if (p.formas?.length > 1) return `Misto: ${[...new Set(p.formas)].map(nome).join(" + ")}`;
+  const f = p.formas?.[0] || (p.pag !== "misto" ? p.pag : null);
+  return f ? escCli(nome(f)) : "";
+};
+
+/* { nome, telefone }: já preenchidos (Frente de caixa: "Cadastrar este cliente?" depois da venda) */
+function janelaNovoCliente({ nome = "", telefone = "" } = {}) {
   const whatsLigado = !!Fomito.config.ler().whatsapp?.conectado;
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--centro";
   camada.innerHTML = `
     <form class="folha novo-cliente" style="--largura:560px" novalidate>
       <div class="folha__topo">
-        <div class="pilha" style="gap:2px"><h2>Novo cliente</h2><span class="pequeno suave">Crie a conta para o cliente pedir pelo app com o celular e a senha.</span></div>
+        <div class="pilha" style="gap:2px"><h2>Novo cliente</h2><span class="pequeno suave">Crie a conta para que o cliente faça pedidos pelo app com o celular e a senha.</span></div>
         <button type="button" class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button>
       </div>
       <div class="campo"><label for="ncNome">Nome <span class="obrigatorio">*</span></label><input class="input" id="ncNome" maxlength="80" placeholder="Ex.: Ana Souza" autocomplete="off"></div>
@@ -249,8 +305,8 @@ function janelaNovoCliente() {
       </div>
       <div class="campo">
         <label for="ncSenha">Senha do cliente <span class="obrigatorio">*</span></label>
-        <div class="linha" style="gap:8px"><input class="input" id="ncSenha" maxlength="20" placeholder="Pelo menos 4 letras ou números" autocomplete="off" style="flex:1"><button type="button" class="btn btn--contorno btn--sm" data-sortear-senha>Criar uma para mim</button></div>
-        <span class="pequeno fraco">É com ela que o cliente entra no app. Depois, o cliente pode trocar a senha no perfil do app.</span>
+        <div class="linha" style="gap:8px"><input class="input" id="ncSenha" maxlength="20" placeholder="Mínimo de 4 letras ou números" autocomplete="off" style="flex:1"><button type="button" class="btn btn--contorno btn--sm" data-sortear-senha>Gerar senha</button></div>
+        <span class="pequeno fraco">Senha de acesso do cliente ao app. Ela pode ser alterada depois, no perfil do app.</span>
       </div>
       <div class="novo-cliente__endereco">
         <span class="rotulo">Endereço para entrega <span class="fraco" style="text-transform:none;letter-spacing:0">(opcional)</span></span>
@@ -262,11 +318,11 @@ function janelaNovoCliente() {
           <div class="campo"><label for="ncBairro">Bairro</label><input class="input" id="ncBairro" maxlength="60" placeholder="Ex.: Centro" autocomplete="off"></div>
           <div class="campo"><label for="ncCompl">Complemento</label><input class="input" id="ncCompl" maxlength="60" placeholder="Ex.: Casa 2, fundos" autocomplete="off"></div>
         </div>
-        <span class="pequeno fraco">Se não souber agora, deixe vazio: o endereço pode ser salvo no primeiro pedido de entrega.</span>
+        <span class="pequeno fraco">Se não tiver o endereço agora, deixe em branco: ele pode ser salvo no primeiro pedido de entrega.</span>
       </div>
       <div class="pilha" style="gap:6px">
-        <span class="rotulo">${whatsLigado ? "Mensagem que o cliente vai receber no WhatsApp" : "Mensagem para o cliente"}</span>
-        ${whatsLigado ? "" : `<div class="aviso">${icone("info", "ic--sm")}<span>O WhatsApp da loja está desconectado, então a mensagem não vai sozinha. Depois de cadastrar, você poderá mandar pelo seu WhatsApp.</span></div>`}
+        <span class="rotulo">${whatsLigado ? "Mensagem que o cliente receberá no WhatsApp" : "Mensagem para o cliente"}</span>
+        ${whatsLigado ? "" : `<div class="aviso">${icone("info", "ic--sm")}<span>O WhatsApp da loja está desconectado, portanto a mensagem não será enviada automaticamente. Após o cadastro, será possível enviá-la pelo seu WhatsApp.</span></div>`}
         <div class="balao-whats"><p id="ncPrevia"></p></div>
       </div>
       <p class="form-erro" hidden></p>
@@ -279,6 +335,8 @@ function janelaNovoCliente() {
   const form = camada.querySelector("form");
   const campo = (id) => camada.querySelector(`#${id}`);
   const erro = (msg) => { const el = camada.querySelector(".form-erro"); el.textContent = msg; el.hidden = !msg; if (msg) el.scrollIntoView({ block: "nearest" }); };
+  if (nome) campo("ncNome").value = nome;
+  if (telefone) campo("ncTel").value = Fomito.clientes.formatarTelefone(telefone);
   /* Prévia: o mesmo texto que o servidor manda (src/servicos.js › mensagemNovaConta) */
   const previa = () => {
     const nome = primeiroNomeCli(campo("ncNome").value.trim()) || "Ana";
@@ -308,28 +366,28 @@ function janelaNovoCliente() {
     const cpf = v("ncCpf").replace(/\D/g, "");
     const endereco = { rua: v("ncRua"), numero: v("ncNumero"), bairro: v("ncBairro"), compl: v("ncCompl") };
     const comEndereco = Object.values(endereco).some(Boolean);
-    if (v("ncNome").length < 2) return erro("Digite o nome do cliente."), campo("ncNome").focus();
-    if (tel.length < 10) return erro("Digite o celular com DDD. Ex.: (17) 99123-4567."), campo("ncTel").focus();
-    if (Fomito.clientes.buscar(tel)) return erro(`Este celular já está cadastrado, no nome de ${Fomito.clientes.buscar(tel).nome}. Procure por ele na lista de clientes.`), campo("ncTel").focus();
-    if (cpf && cpf.length !== 11) return erro("O CPF tem 11 números. Confira ou deixe o campo vazio (não é obrigatório)."), campo("ncCpf").focus();
-    if (v("ncSenha").length < 4) return erro("A senha precisa ter pelo menos 4 letras ou números. Se preferir, toque em “Criar uma para mim”."), campo("ncSenha").focus();
-    if (comEndereco && (!endereco.rua || !endereco.numero || !endereco.bairro)) return erro("Para salvar o endereço, preencha a rua, o número e o bairro. Ou deixe tudo vazio.");
+    if (v("ncNome").length < 2) return erro("Informe o nome do cliente."), campo("ncNome").focus();
+    if (tel.length < 10) return erro("Informe o celular com DDD. Ex.: (17) 99123-4567."), campo("ncTel").focus();
+    if (Fomito.clientes.buscar(tel)) return erro(`Este celular já está cadastrado em nome de ${Fomito.clientes.buscar(tel).nome}. Localize o cliente na lista.`), campo("ncTel").focus();
+    if (cpf && cpf.length !== 11) return erro("O CPF deve ter 11 dígitos. Confira o número ou deixe o campo em branco (é opcional)."), campo("ncCpf").focus();
+    if (v("ncSenha").length < 4) return erro("A senha deve ter pelo menos 4 letras ou números. Se preferir, toque em “Gerar senha”."), campo("ncSenha").focus();
+    if (comEndereco && (!endereco.rua || !endereco.numero || !endereco.bairro)) return erro("Para salvar o endereço, preencha a rua, o número e o bairro, ou deixe todos os campos em branco.");
     const botao = form.querySelector("[type=submit]");
     botao.disabled = true;
-    botao.textContent = whatsLigado ? "Cadastrando e mandando no WhatsApp..." : "Cadastrando...";
+    botao.textContent = whatsLigado ? "Cadastrando e enviando pelo WhatsApp..." : "Cadastrando...";
     try {
       const feito = await Fomito.acao("POST", "/clientes/novo", { nome: v("ncNome"), telefone: tel, senha: v("ncSenha"), cpf, endereco: comEndereco ? endereco : null });
       fechar();
       renderClientes();
-      if (feito.whatsapp === "enviado") return toast(`Cliente cadastrado: ${primeiroNomeCli(feito.nome)}. A senha foi enviada no WhatsApp do cliente.`, "whatsapp");
+      if (feito.whatsapp === "enviado") return toast(`Cliente cadastrado: ${primeiroNomeCli(feito.nome)}. A senha foi enviada pelo WhatsApp do cliente.`, "whatsapp");
       const motivo = {
-        desconectado: "O WhatsApp da loja está desconectado, então a mensagem com a senha não foi enviada.",
-        "sem-whatsapp": "Esse celular não tem WhatsApp, então a mensagem com a senha não foi enviada. Passe a senha para o cliente por ligação ou pessoalmente.",
-      }[feito.whatsapp] || "Não consegui mandar a mensagem com a senha agora.";
+        desconectado: "O WhatsApp da loja está desconectado, portanto a mensagem com a senha não foi enviada.",
+        "sem-whatsapp": "Este celular não possui WhatsApp, portanto a mensagem com a senha não foi enviada. Informe a senha ao cliente por telefone ou pessoalmente.",
+      }[feito.whatsapp] || "Não foi possível enviar a mensagem com a senha.";
       const mandar = feito.whatsapp !== "sem-whatsapp" && await Fomito.dialogo({
         titulo: `Cliente cadastrado: ${escCli(primeiroNomeCli(feito.nome))}`,
-        texto: `${motivo} Toque em <b>Mandar pelo meu WhatsApp</b> para abrir a conversa com a mensagem pronta, ou passe a senha para o cliente.`,
-        confirmar: "Mandar pelo meu WhatsApp", cancelar: "Agora não",
+        texto: `${motivo} Toque em <b>Enviar pelo meu WhatsApp</b> para abrir a conversa com a mensagem pronta, ou informe a senha diretamente ao cliente.`,
+        confirmar: "Enviar pelo meu WhatsApp", cancelar: "Agora não",
       });
       if (feito.whatsapp === "sem-whatsapp") toast(motivo, "info");
       if (mandar) window.open(`https://wa.me/55${feito.telefone}?text=${encodeURIComponent(feito.mensagem)}`, "_blank", "noopener");
@@ -339,7 +397,7 @@ function janelaNovoCliente() {
       botao.innerHTML = `${icone("check", "ic--sm")} Cadastrar cliente`;
     }
   });
-  campo("ncNome").focus();
+  campo(nome && telefone ? "ncSenha" : "ncNome").focus();
 }
 
 /* ---------- 4. FICHA DO CLIENTE ---------- */
@@ -434,8 +492,8 @@ async function abrirCliente(telefone) {
       <div class="ficha-bloco">
         <span class="rotulo">Convênio</span>
         ${conv?.ativo
-          ? `<div class="entre"><span class="linha" style="gap:8px">${icone("conta", "ic--sm")}<span>Ativo${conv.empresa ? ` · ${escCli(conv.empresa)}` : ""}${conv.limite ? ` · limite ${moeda(conv.limite)}` : ""}</span></span>${ehAdmin ? `<button class="btn btn--contorno btn--sm" data-ativar-convenio="${c.telefone}">Editar</button>` : ""}</div>`
-          : `<div class="entre"><span class="pequeno suave">Compra agora e paga no fechamento do mês.</span>${ehAdmin ? `<button class="btn btn--secundario btn--sm" data-ativar-convenio="${c.telefone}">${icone("mais", "ic--sm")} Ativar convênio</button>` : ""}</div>`}
+          ? `<div class="entre"><span class="linha" style="gap:8px">${icone("conta", "ic--sm")}<span>Ativo${conv.empresa ? ` · ${escCli(conv.empresa)}` : ""}${conv.limite ? ` · limite ${moeda(conv.limite)}` : ""}</span></span>${pode("convenios.gerenciar") ? `<button class="btn btn--contorno btn--sm" data-ativar-convenio="${c.telefone}">Editar</button>` : ""}</div>`
+          : `<div class="entre"><span class="pequeno suave">Permite comprar agora e pagar no fechamento do mês.</span>${pode("convenios.gerenciar") ? `<button class="btn btn--secundario btn--sm" data-ativar-convenio="${c.telefone}">${icone("mais", "ic--sm")} Ativar convênio</button>` : ""}</div>`}
       </div>
 
       <div class="ficha-bloco">
@@ -443,9 +501,9 @@ async function abrirCliente(telefone) {
         <div class="lista-rolagem pilha" style="gap:0">
           ${historico === null ? `<p class="pequeno fraco">Carregando...</p>` : historico.map((p) => `
             <div class="extrato-linha">
-              <div class="pilha" style="gap:1px;min-width:0"><span class="forte">#${p.num} · ${p.modo === "entrega" ? "Entrega" : "Retirada"}</span><span class="pequeno fraco">${new Date(p.em).toLocaleDateString("pt-BR")} · ${escCli(p.itens.slice(0, 3).join(", "))}${p.itens.length > 3 ? "..." : ""}</span></div>
+              <div class="pilha" style="gap:1px;min-width:0"><span class="forte">#${p.num} · ${p.modo === "entrega" ? "Entrega" : p.origem === "frente" ? "Frente de caixa" : "Retirada"}</span><span class="pequeno fraco">${new Date(p.em).toLocaleDateString("pt-BR")} · ${escCli(p.itens.slice(0, 3).join(", "))}${p.itens.length > 3 ? "..." : ""}</span>${formaHistorico(p) ? `<span class="pequeno suave">${formaHistorico(p)}</span>` : ""}</div>
               <span class="pilha" style="gap:2px;align-items:flex-end"><span class="num forte">${moeda(p.total)}</span>${p.status === "cancelado" ? `<span class="tag tag--vermelho">Cancelado</span>` : ""}</span>
-            </div>${p.status === "cancelado" && p.motivo ? `<span class="pequeno" style="color:var(--vermelho-escuro);margin:-4px 0 6px">Motivo: ${escCli(p.motivo)}</span>` : ""}`).join("") || `<p class="pequeno fraco">Nenhum pedido ainda.</p>`}
+            </div>${p.status === "cancelado" && p.motivo ? `<span class="pequeno" style="color:var(--vermelho-escuro);margin:-4px 0 6px">Motivo: ${escCli(p.motivo)}</span>` : ""}`).join("") || `<p class="pequeno fraco">Nenhum pedido registrado.</p>`}
         </div>
       </div>
     </div>`;
@@ -536,19 +594,27 @@ document.addEventListener("click", (e) => {
   if (!e.target.closest('[data-secao="clientes"].secao')) return;
   if (e.target.closest(".sumido-linha, [data-marcar-todos]")) return; // checkboxes: tratados no "change"
   if (e.target.closest("[data-novo-cliente]")) return janelaNovoCliente();
+  const aba = e.target.closest("[data-aba-cli]");
+  if (aba) return mudarFiltroCli({ aba: aba.dataset.abaCli });
   const linha = e.target.closest("[data-cliente]");
   if (linha) return abrirCliente(linha.dataset.cliente);
   const seg = e.target.closest("[data-segmento]");
-  if (seg) { segmentoClientes = seg.dataset.segmento; return renderClientes(); }
-  const rk = e.target.closest("[data-ranking]");
-  if (rk) { rankingPor = rk.dataset.ranking; return renderClientes(); }
-  const aba = e.target.closest("[data-aba-sumidos]");
-  if (aba) { abaSumidos = aba.dataset.abaSumidos; selecionadosSumidos.clear(); return renderClientes(); }
+  if (seg) { limiteClientes = POR_PAGINA_CLIENTES; return mudarFiltroCli({ segmento: seg.dataset.segmento }); }
+  /* Título da coluna: o primeiro clique ordena no sentido mais útil; o segundo inverte */
+  const ord = e.target.closest("[data-ordem-cli]");
+  if (ord) {
+    const id = ord.dataset.ordemCli;
+    const f = filtroCli();
+    limiteClientes = POR_PAGINA_CLIENTES;
+    return mudarFiltroCli(f.ordem === id ? { sentido: f.sentido === "asc" ? "desc" : "asc" } : { ordem: id, sentido: COLUNAS_CLIENTES[id].primeiro });
+  }
+  if (e.target.closest("[data-mais-clientes]")) { limiteClientes += POR_PAGINA_CLIENTES; return renderClientes(); }
+  const sub = e.target.closest("[data-aba-sumidos]");
+  if (sub) { abaSumidos = sub.dataset.abaSumidos; selecionadosSumidos.clear(); return renderClientes(); }
   if (e.target.closest("[data-salvar-reativacao]")) return salvarReativacao();
   if (e.target.closest("[data-enviar-selecionados]")) return enviarSelecionados();
 });
 document.addEventListener("change", (e) => {
-  if (e.target.id === "ordemClientes") { ordemClientes = e.target.value; return renderClientes(); }
   if (e.target.dataset?.sumido) {
     if (e.target.checked) selecionadosSumidos.add(e.target.dataset.sumido); else selecionadosSumidos.delete(e.target.dataset.sumido);
     return renderClientes();
@@ -567,8 +633,6 @@ document.addEventListener("input", (e) => {
   }
   if (e.target.id !== "buscaClientes") return;
   buscaClientes = e.target.value;
-  renderClientes();
-  const campo = $("#buscaClientes");
-  campo.focus();
-  campo.setSelectionRange(campo.value.length, campo.value.length);
+  limiteClientes = POR_PAGINA_CLIENTES;
+  renderClientes(); // devolve o foco e o cursor ao campo
 });

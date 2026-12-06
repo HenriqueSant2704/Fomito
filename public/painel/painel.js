@@ -16,20 +16,23 @@
 
 const { dados, moeda, icone, $, $$, toast, sessao, alertas } = Fomito;
 
-/* No painel entram o administrador (tudo) e o atendente (a operação do dia).
-   Garçom, motoboy ou visitante voltam ao Portal. */
+/* No painel entram o administrador (tudo) e o atendente (pelo perfil dele). Garçom, motoboy ou visitante voltam ao Portal. */
 const usuarioLogado = sessao.exigir("admin", "atendente");
-const ehAdmin = usuarioLogado.perfil === "admin";
-/* O atendente cuida dos pedidos, das comandas, do caixa e dos clientes.
-   Não vê a Visão geral (faturamento), o Cardápio e as Configurações, e só olha a Equipe. */
-const SECOES_ATENDENTE = ["pedidos", "comandas", "caixa", "movimentacoes", "fechamentos", "estoque", "clientes", "avaliacoes", "convenios", "equipe"];
-const podeVer = (secao) => (secao !== "estoque" || estoqueLigado()) && (ehAdmin || SECOES_ATENDENTE.includes(secao));
+/* Etapa 4 (lote 5): cada tela e cada botão perguntam pela permissão (Fomito.pode, de compartilhado/js/permissoes.js),
+   que vem do servidor a cada /estado. O servidor confere tudo de novo. O que é só do administrador (não é uma permissão)
+   usa souAdmin(): gerir a Equipe e os Perfis e, desde a Etapa 5 (lotes 10b e 10c, a confirmar com o dono), as formas de
+   pagamento, o modo da taxa e as formas que entram em cada caixa. Teste: test/telas-permissoes.test.js (os lugares de
+   souAdmin() numa lista fixa; nenhum atalho novo de administrador). */
+const pode = (chave) => Fomito.pode(chave);
+const souAdmin = () => Fomito.estado.sessao?.perfil === "admin";
+const podeVer = (secao) => (secao !== "estoque" || estoqueLigado()) && !!Fomito.permissoes.TELA_DA_SECAO[secao] && pode(Fomito.permissoes.TELA_DA_SECAO[secao]);
+/** A página inicial: a primeira que a pessoa pode ver (null: o perfil não tem nenhuma tela) */
+const primeiraSecao = () => Fomito.permissoes.ORDEM_DAS_SECOES.find(podeVer) || null;
 const iniciais = (nome) => nome.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
 
 /* ---------- 1. DADOS ----------
    Os números da Visão geral vêm prontos do servidor (Fomito.estado.relatorio). */
 const relatorio = () => Fomito.estado.relatorio || { hoje: {}, ontem: {}, semana: [], categorias: [], entrega: 0, local: 0, maisVendidos: [] };
-const hojeExtenso = () => new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
 
 /* Pedidos de entrega e balcão: ficam em compartilhado/js/pedidos.js, os mesmos
    que o cliente acompanha e o motoboy entrega. Os das mesas vêm das comandas.
@@ -39,7 +42,7 @@ const lerPedidos = () => Fomito.pedidos.lista();
 
 /* status: quais status do pedido entram em cada coluna */
 const colunas = [
-  { id: "novo",      titulo: "Novos",            cor: "var(--laranja)",        status: ["novo"],          acao: "Aceitar",       proximo: "preparo" },
+  { id: "novo",      titulo: "Novos",            cor: "var(--laranja)",        status: ["novo"],          acao: "Iniciar",       proximo: "preparo" },
   { id: "preparo",   titulo: "Em preparo",       cor: "var(--amarelo-escuro)", status: ["preparo"],       acao: "Marcar pronto", proximo: "pronto" },
   { id: "pronto",    titulo: "Pronto / em rota", cor: "var(--roxo)",           status: ["pronto", "rota"], acao: null },
   /* Mesas que já receberam a comida e ainda não pagaram (a conta da mesa não foi fechada) */
@@ -57,35 +60,42 @@ const nomeItem = (item) => item[5] || Fomito.produto(item[0]).nome;
 /* Último pedido real de entrega (botão "Usar o último pedido real" da prévia da notinha) */
 const ultimoPedidoEntrega = () => lerPedidos().find((x) => x.modo === "entrega");
 
+/* Título de cada página. Sem a descrição embaixo (pedido do dono, 05/12/2026: telas mais limpas, como a página Caixas) */
 const titulos = {
-  dashboard: ["Visão geral", ""],
-  pedidos: ["Pedidos", "Acompanhe e avance os pedidos em tempo real."],
-  caixa: ["Caixa do dia", "Cada caixa abre e fecha sozinho: quanto abriu, o que entrou e saiu e quanto deveria ter."],
-  movimentacoes: ["Movimentações", "Tudo o que entrou e saiu de cada caixa, com filtros, totais e o saldo."],
-  fechamentos: ["Fechamentos", "Os caixas já fechados: o que vendeu, o que foi contado e se bateu. Filtre o que não bateu e toque num dia para ver tudo dele."],
-  relatorios: ["Relatórios do caixa", "Fluxo de caixa por categoria e dia a dia, saldo de cada caixa numa data, sobras e faltas, formas de pagamento e descontos."],
-  contas: ["Caixas e contas", "Onde fica o dinheiro da loja (gaveta, cofre, banco, maquininha), o saldo de cada um e as categorias."],
-  comandas: ["Comandas", "Mesas abertas pelo QR Code ou pelo garçom, contas fechadas e os QR Codes das mesas."],
-  cardapio: ["Cardápio", "Produtos, fotos, categorias, adicionais e a vitrine do topo."],
-  estoque: ["Estoque", "Ingredientes e revenda, compras, fornecedores e tudo o que entrou e saiu do estoque."],
-  clientes: ["Clientes", "Quem pede na loja: cadastros do app, do Lançar pedido e os criados aqui em Novo cliente."],
-  avaliacoes: ["Avaliações", "O que os clientes acharam dos pedidos: estrelas, comentários e sugestões."],
-  convenios: ["Convênios", "Clientes que compram agora e pagam no fechamento: quanto cada um deve, extrato e recebimento."],
-  equipe: ["Equipe", "Crie o acesso de atendentes, garçons e motoboys. Cada um entra pelo Portal e vai direto para a sua tela."],
-  configuracoes: ["Configurações", "Sua marca, WhatsApp, impressora e o funcionamento da loja."],
+  dashboard: "Visão geral",
+  pedidos: "Pedidos",
+  frente: "Frente de caixa",
+  caixa: "Caixas",
+  movimentacoes: "Movimentações",
+  fechamentos: "Histórico de fechamentos",
+  relatorios: "Relatórios",
+  contas: "Configurações · Caixa",
+  comandas: "Comandas",
+  cardapio: "Cardápio",
+  estoque: "Estoque",
+  clientes: "Clientes",
+  avaliacoes: "Avaliações",
+  convenios: "Convênios",
+  equipe: "Equipe",
+  configuracoes: "Configurações",
 };
 
 /* ---------- 2. NAVEGAÇÃO ---------- */
-/* Grupos do menu (hoje só o Caixa): o botão do grupo abre e fecha as subpáginas logo abaixo.
+/* O menu é dividido por tarefa (Atendimento, Caixa, Gestão, Cadastros), com títulos fixos, e Configurações fica no rodapé.
+   Grupos que abrem e fecham (nenhum hoje, desde 05/12/2026; o código fica pronto para quando precisar):
+   o botão do grupo abre e fecha as subpáginas logo abaixo.
    Um grupo é o botão [data-grupo-menu="x"] + a lista [data-sub-menu="x"] com os botões das subpáginas. */
 let secaoAtual = null;
-const grupoDaSecao = (nome) => $(`[data-sub-menu] [data-secao="${nome}"]`)?.closest("[data-sub-menu]").dataset.subMenu;
+/* Páginas sem item no menu (Etapa 1): marcam o item de onde se chega a elas, e o grupo dele fica aberto */
+const MENU_PAI = { fechamentos: "caixa", contas: "configuracoes" };
+const itemDoMenu = (nome) => MENU_PAI[nome] || nome;
+const grupoDaSecao = (nome) => $(`[data-sub-menu] [data-secao="${itemDoMenu(nome)}"]`)?.closest("[data-sub-menu]").dataset.subMenu;
 function mostrarGrupo(grupo, aberto) {
   $(`[data-grupo-menu="${grupo}"]`).setAttribute("aria-expanded", String(aberto));
   $(`[data-sub-menu="${grupo}"]`).hidden = !aberto;
 }
 /* Tocar no grupo: aberto → fecha (fica na mesma página); fechado → abre, e se a página
-   da tela não é dele, vai para a primeira subpágina (no Caixa, o Caixa do dia) */
+   da tela não é dele, vai para a página do botão do grupo (no Caixa, a página Caixas) */
 function tocarGrupo(botao) {
   const grupo = botao.dataset.grupoMenu;
   if (botao.getAttribute("aria-expanded") === "true") return mostrarGrupo(grupo, false);
@@ -94,9 +104,13 @@ function tocarGrupo(botao) {
 }
 
 function abrirSecao(nome) {
-  if (!titulos[nome] || !podeVer(nome)) nome = ehAdmin ? "dashboard" : "pedidos";
+  if (!titulos[nome] || !podeVer(nome)) nome = primeiraSecao();
+  if (!nome) return semTelas();
+  if (nome !== "configuracoes") rascunhoEntrega = null; // saiu de Configurações: o rascunho da aba Entrega é esquecido (lote 5b)
+  /* Saiu da Frente de caixa: a conta aberta em "Contas para receber" deixa de estar "em recebimento" (frente.js) */
+  if (secaoAtual === "frente" && nome !== "frente") sairDaFrente();
   secaoAtual = nome;
-  $$(".menu__item, .menu__subitem").forEach((b) => b.classList.toggle("ativo", !b.dataset.grupoMenu && b.dataset.secao === nome));
+  $$(".menu__item, .menu__subitem").forEach((b) => b.classList.toggle("ativo", !b.dataset.grupoMenu && b.dataset.secao === itemDoMenu(nome)));
   /* O grupo fica marcado e aberto quando qualquer subpágina dele está na tela; os outros fecham */
   const grupoAtual = grupoDaSecao(nome);
   $$("[data-grupo-menu]").forEach((b) => {
@@ -104,12 +118,47 @@ function abrirSecao(nome) {
     mostrarGrupo(b.dataset.grupoMenu, b.dataset.grupoMenu === grupoAtual);
   });
   $$(".secao").forEach((s) => (s.hidden = s.dataset.secao !== nome));
-  $("#tituloSecao").textContent = titulos[nome][0];
-  $("#barraSecao").textContent = titulos[nome][0];
+  $("#tituloSecao").textContent = titulos[nome];
+  $("#barraSecao").textContent = titulos[nome];
   menuMovel(false);
-  $("#subtituloSecao").textContent = nome === "dashboard" ? `Resumo de hoje, ${hojeExtenso()}.` : titulos[nome][1];
   renderizadores[nome]();
 }
+
+/* Perfil sem nenhuma tela liberada: um aviso no lugar das páginas (o menu fica vazio) */
+function semTelas() {
+  if (secaoAtual === "frente") sairDaFrente();
+  secaoAtual = null;
+  $$(".menu__item, .menu__subitem").forEach((b) => b.classList.remove("ativo"));
+  $$(".secao").forEach((s) => (s.hidden = s.dataset.secao !== "dashboard"));
+  $('[data-secao="dashboard"].secao').innerHTML = `<div class="card painel-card"><p>${icone("cadeado", "ic--sm")} Seu perfil não tem telas liberadas. Fale com o administrador.</p></div>`;
+  $("#tituloSecao").textContent = "";
+  $("#barraSecao").textContent = "";
+}
+
+/* O menu mostra só as páginas que a pessoa pode ver; o título de grupo sem nenhum item visível também some.
+   O interruptor "Recebendo pedidos" (pausar os pedidos) fica só com a permissão de Pedidos. */
+function aplicarMenu() {
+  $$(".menu__item[data-secao], .menu__subitem[data-secao]").forEach((b) => { b.hidden = !podeVer(b.dataset.secao); });
+  $$(".menu__grupo").forEach((titulo) => {
+    let algum = false;
+    for (let el = titulo.nextElementSibling; el && !el.classList.contains("menu__grupo"); el = el.nextElementSibling) if (!el.hidden) algum = true;
+    titulo.hidden = !algum;
+  });
+  $("#lojaAberta").closest(".status-loja").hidden = !pode("tela.pedidos");
+}
+
+/* As permissões mudaram (o administrador mexeu no perfil): o menu é refeito na hora, sem novo login.
+   A página aberta que deixou de ser permitida dá lugar à primeira permitida; a que continua é redesenhada. */
+let permissoesVistas = JSON.stringify(Fomito.estado.sessao?.permissoes || []);
+document.addEventListener("fomito:estado", () => {
+  const agora = JSON.stringify(Fomito.estado.sessao?.permissoes || []);
+  if (agora === permissoesVistas) return;
+  permissoesVistas = agora;
+  aplicarMenu();
+  toast("Seu acesso foi alterado pelo administrador.", "info");
+  if (!secaoAtual || !podeVer(secaoAtual)) abrirSecao(primeiraSecao());
+  else renderizadores[secaoAtual]();
+});
 
 /* Menu ☰ (celular e telas estreitas): abre a gaveta com todas as páginas */
 function menuMovel(abrir) {
@@ -122,12 +171,13 @@ $("#fecharMenu").addEventListener("click", () => menuMovel(false));
 $("#menuFundo").addEventListener("click", () => menuMovel(false));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("menu-aberto")) menuMovel(false); });
 
-$("#menu").addEventListener("click", (e) => {
+/* Itens do menu e do rodapé (Configurações fica no rodapé) */
+[$("#menu"), $("#menuRodape")].forEach((lista) => lista.addEventListener("click", (e) => {
   const grupo = e.target.closest("[data-grupo-menu]");
   if (grupo) return tocarGrupo(grupo);
   const item = e.target.closest("[data-secao]");
   if (item) abrirSecao(item.dataset.secao);
-});
+}));
 
 /* Pausar pedidos: o cardápio continua aberto, mas o cliente não consegue pedir */
 function atualizarStatusLoja() {
@@ -136,7 +186,7 @@ function atualizarStatusLoja() {
   const f = Fomito.estado.loja || {};
   /* Fora dos dias/horário a loja fecha sozinha: o botão continua servindo para pausar */
   $("#textoLoja").textContent = !aberta ? "Pedidos pausados" : f.foraDoHorario ? `Fora do horário${f.abreEm ? ` · abre ${f.abreEm}` : ""}` : "Recebendo pedidos";
-  $("#textoLoja").title = f.foraDoHorario ? "O cardápio não aceita pedidos fora dos dias e do horário de Configurações → Loja. Pelo painel você ainda lança pedidos." : "";
+  $("#textoLoja").title = f.foraDoHorario ? "O cardápio não aceita pedidos fora dos dias e do horário de Configurações → Loja. Pelo painel, ainda é possível lançar pedidos." : "";
 }
 document.addEventListener("fomito:estado", () => atualizarStatusLoja());
 $("#lojaAberta").addEventListener("change", async (e) => {
@@ -158,12 +208,13 @@ function renderAvisoTurno() {
   const t = Fomito.turno;
   const s = t.situacao();
   const f = Fomito.estado.loja || {};
-  const botao = (acao, texto, primario = true) => `<button class="btn ${primario ? "btn--primario" : "btn--contorno"} btn--sm" data-turno="${acao}">${texto}</button>`;
+  /* Abrir, fechar e juntar pedem "Abrir e fechar caixa" (Etapa 4); sem ela, fica só o aviso */
+  const botao = (acao, texto, primario = true) => !pode("caixa.abrir_fechar") ? "" : `<button class="btn ${primario ? "btn--primario" : "btn--contorno"} btn--sm" data-turno="${acao}">${texto}</button>`;
   let html = "";
   if (s.caixa === "fechado" && (!f.foraDoHorario || temPedidoEsperando())) {
     html = t.faixa({
       titulo: "O caixa ainda não foi aberto",
-      texto: "Os clientes continuam pedindo pelo cardápio, mas ninguém da loja consegue aceitar, preparar, servir nem mandar para entrega até abrir o caixa.",
+      texto: "Os clientes continuam fazendo pedidos pelo cardápio, mas a equipe não consegue aceitar, preparar, servir nem enviar para entrega até que o caixa seja aberto.",
       acoes: botao("abrir", `${icone("dinheiro", "ic--sm")} Abrir caixa`),
     });
   } else if (s.caixa === "atrasado") {
@@ -171,14 +222,14 @@ function renderAvisoTurno() {
     html = t.faixa({
       tipo: "perigo",
       titulo: `O caixa de ${s.diaDoCaixa} não foi fechado`,
-      texto: `Para aceitar pedidos hoje, feche esse caixa e abra um novo. Sem tempo agora? Junte o caixa ${qual} com o de hoje e feche os dois juntos no fim do dia.`,
+      texto: `Para aceitar pedidos hoje, feche esse caixa e abra um novo. Se preferir, junte o caixa ${qual} com o de hoje e feche os dois ao fim do dia.`,
       acoes: botao("fechar", `${icone("cadeado", "ic--sm")} Fechar o caixa ${qual}`) + botao("juntar", `${icone("mais", "ic--sm")} Juntar com o de hoje`, false),
     });
   } else if (s.caixa === "aberto" && s.expedienteAcabou) {
     html = t.faixa({
       icone: "relogio",
-      titulo: "Faltou fechar o caixa",
-      texto: `O expediente acabou às ${t.horaFim(s)}. Confira as bolsas dos motoboys e garçons e feche o caixa do dia.`,
+      titulo: "Fechamento do caixa pendente",
+      texto: `O expediente terminou às ${t.horaFim(s)}. Confira as bolsas dos motoboys e garçons e feche o caixa do dia.`,
       acoes: botao("fechar", `${icone("cadeado", "ic--sm")} Fechar caixa`),
     });
     /* Uma vez por dia neste computador: som e aviso na hora em que o expediente acaba */
@@ -187,7 +238,7 @@ function renderAvisoTurno() {
     if (avisado !== s.hoje) {
       try { localStorage.setItem("fomito.avisoFimCaixa", s.hoje); } catch { /* sem armazenamento */ }
       alertas.tocarAlerta();
-      toast("O expediente acabou: faltou fechar o caixa.", "cadeado");
+      toast("O expediente terminou. Feche o caixa do dia.", "cadeado");
     }
   }
   if (html === faixaTurno) return;
@@ -202,14 +253,14 @@ async function juntarCaixas() {
   const s = Fomito.turno.situacao();
   const ok = await Fomito.dialogo({
     titulo: "Juntar com o caixa de hoje",
-    texto: `O caixa de <b>${s.diaDoCaixa}</b> continua aberto e passa a valer também para <b>hoje (${s.hojeTexto})</b>. Os pedidos de hoje entram nele e, no fim do dia, você fecha os dois juntos, numa conferência só (gaveta, maquininha e bolsas).`,
+    texto: `O caixa de <b>${s.diaDoCaixa}</b> continua aberto e passa a valer também para <b>hoje (${s.hojeTexto})</b>. Os pedidos de hoje serão registrados nele e, ao fim do dia, os dois serão fechados juntos, em uma única conferência (gaveta, maquininha e bolsas).`,
     confirmar: "Juntar os caixas",
   });
   if (!ok) return;
   await Fomito.acao("POST", "/caixa/juntar", {});
   renderAvisoTurno();
   if (!$('[data-secao="caixa"].secao').hidden) renderCaixa();
-  toast("Caixas juntados. Agora dá para aceitar os pedidos de hoje.", "check");
+  toast("Caixas reunidos. Os pedidos de hoje já podem ser aceitos.", "check");
 }
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-turno]");
@@ -232,6 +283,26 @@ const PERIODOS_GRAFICO = {
 };
 let periodoGrafico = (() => { try { return PERIODOS_GRAFICO[localStorage.getItem("fomito.periodoGrafico")] ? localStorage.getItem("fomito.periodoGrafico") : "semana"; } catch { return "semana"; } })();
 const GRAF = { L: 640, A: 210, m: { e: 48, d: 14, t: 16, b: 28 } };
+/* O SVG estica na largura (preserveAspectRatio="none"). Para as letras e a linha não ficarem esticadas em telas
+   largas, a largura do desenho (L) segue a do lugar onde ele aparece, na mesma proporção da altura.
+   Devolve true quando L mudou (quem chamou desenha de novo). */
+function larguraDoDesenho(g, el, alturaPx) {
+  const w = el ? el.clientWidth : 0;
+  if (!w) return false;
+  const novo = Math.max(320, Math.round((w * g.A) / alturaPx));
+  if (Math.abs(novo - g.L) < 4) return false;
+  g.L = novo;
+  return true;
+}
+/* Mudou o tamanho da janela (ou girou a TV/monitor): redesenha os gráficos visíveis */
+let esperaGraficos = null;
+window.addEventListener("resize", () => {
+  clearTimeout(esperaGraficos);
+  esperaGraficos = setTimeout(() => {
+    if (document.querySelector("#cardGrafico .grafico") && !document.querySelector('[data-secao="dashboard"].secao')?.hidden) renderGrafico();
+    if (typeof desenharRelatorios === "function" && document.querySelector(".rel-grafico")) desenharRelatorios();
+  }, 200);
+});
 
 /* Topo do eixo arredondado para um número "bonito" (100, 250, 500, 1 mil, 2,5 mil...) */
 function topoDoEixo(maior) {
@@ -327,6 +398,8 @@ function renderGrafico() {
       </div>
     </div>
     <div class="grafico">${graficoLinha(pontos)}</div>`;
+  /* Tela larga (TV, monitor grande): o desenho acompanha a largura do cartão, sem esticar as letras */
+  if (larguraDoDesenho(GRAF, alvo.querySelector(".grafico"), 230)) return renderGrafico();
   ligarDicaGrafico(alvo.querySelector(".grafico"), pontos);
   alvo.querySelectorAll("[data-periodo]").forEach((b) => b.addEventListener("click", () => {
     periodoGrafico = b.dataset.periodo;
@@ -342,6 +415,37 @@ function variacao(hoje, ontem, menorMelhor = false) {
   const sobe = pct >= 0;
   const bom = menorMelhor ? !sobe : sobe;
   return `<span class="variacao ${bom ? "bom" : "ruim"}">${icone(sobe ? "sobe" : "desce")}<b>${sobe ? "+" : "−"}${Math.abs(pct)}%</b> vs. ontem</span>`;
+}
+
+/* ---------- Visão geral: saldo atual de cada caixa (pedido do dono, 02/12/2026) ----------
+   Vem do estado (caixa.novo.caixas), então se atualiza sozinho a cada movimento. Valores em centavos.
+   Resumido (pedido do dono, 05/12/2026): só o saldo de cada caixa, sem dividir em dinheiro, cartão e Pix.
+   O tipo do caixa vai em letra pequena embaixo do nome (como na página Caixas), sem coluna própria. */
+const TIPOS_CAIXA = { dinheiro_fisico: "Dinheiro físico", conta_bancaria: "Conta bancária", carteira_digital: "Maquininha / carteira digital", app_delivery: "App de delivery", entregador: "Caixa do entregador", outro: "Outro" };
+function cardSaldosCaixas() {
+  const caixas = Fomito.estado.caixa?.novo?.caixas || [];
+  if (!caixas.length) return "";
+  const reais = (c) => moeda((Number(c) || 0) / 100);
+  const total = caixas.reduce((s, c) => s + (Number(c.saldo) || 0), 0);
+  const situacao = (c) => (!c.controlaSessao ? `<span class="tag tag--cinza">Sempre disponível</span>`
+    : c.aberto ? `<span class="tag tag--verde">Aberto</span>` : `<span class="tag tag--vermelho">Fechado</span>`);
+  return `
+    <div class="card painel-card">
+      <div class="painel-card__topo">
+        <h3>Saldo dos caixas</h3>
+        <button class="btn btn--contorno btn--sm" onclick="abrirSecao('movimentacoes')">Ver movimentações ${icone("seta", "ic--sm")}</button>
+      </div>
+      <div class="tabela-rolagem"><table class="tabela">
+        <thead><tr><th>Caixa</th><th>Situação</th><th class="dir">Saldo atual</th></tr></thead>
+        <tbody>
+          ${caixas.map((c) => `
+            <tr><td><span class="pilha" style="gap:0"><span class="forte">${Fomito.esc(c.nome)}</span>${TIPOS_CAIXA[c.tipo] ? `<span class="pequeno fraco">${TIPOS_CAIXA[c.tipo]}</span>` : ""}</span></td><td>${situacao(c)}</td>
+              <td class="dir num forte ${c.saldo < 0 ? "valor-saida" : ""}">${reais(c.saldo)}</td></tr>`).join("")}
+        </tbody>
+        <tfoot><tr><td class="forte" colspan="2">Saldo total dos caixas</td>
+          <td class="dir num forte ${total < 0 ? "valor-saida" : ""}">${reais(total)}</td></tr></tfoot>
+      </table></div>
+    </div>`;
 }
 
 function renderDashboard() {
@@ -366,6 +470,8 @@ function renderDashboard() {
         </div>`).join("")}
     </div>
 
+    ${cardSaldosCaixas()}
+
     <div class="duas-colunas">
       <div class="card painel-card" id="cardGrafico"></div>
       <div class="card painel-card">
@@ -379,6 +485,7 @@ function renderDashboard() {
           <div><span class="pequeno suave">Entrega</span><strong>${r.entrega}%</strong></div>
           <div><span class="pequeno suave">Retirada</span><strong>${r.retirada ?? 0}%</strong></div>
           <div><span class="pequeno suave">Mesas</span><strong>${r.local}%</strong></div>
+          <div><span class="pequeno suave">Frente de caixa</span><strong>${r.frente ?? 0}%</strong></div>
         </div>
       </div>
     </div>
@@ -392,7 +499,7 @@ function renderDashboard() {
             ${lerPedidos().slice(0, 5).map((p) => `
               <tr><td class="forte num">#${p.num}</td><td>${nomeDoCliente(p)}</td>
               <td>${seloDoPedido(p)}</td>
-              <td>${tagStatus(p.status)}</td><td class="dir preco">${moeda(totalPedido(p))}</td></tr>`).join("") || `<tr><td colspan="5" class="suave" style="text-align:center;padding:24px">Nenhum pedido hoje ainda.</td></tr>`}
+              <td>${tagStatus(p.status)}</td><td class="dir preco">${moeda(totalPedido(p))}</td></tr>`).join("") || `<tr><td colspan="5" class="suave" style="text-align:center;padding:24px">Nenhum pedido registrado hoje.</td></tr>`}
           </tbody>
         </table></div>
       </div>
@@ -415,14 +522,16 @@ const TIPOS_PEDIDO = {
   entrega: { nome: "Entrega", icone: "entrega" },
   retirada: { nome: "Retirada", icone: "loja" },
   local: { nome: "Comer no local", icone: "mesa" },
+  frente: { nome: "Frente de caixa", icone: "loja" }, // venda direta no balcão (Etapa 3)
 };
-function seloTipo(tipo, detalhe = "") {
+/* completo: o texto inteiro (endereço) no title, para quando o cartão estreito corta o detalhe com reticências */
+function seloTipo(tipo, detalhe = "", completo = "") {
   const t = TIPOS_PEDIDO[tipo];
   const det = String(detalhe || "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
-  return `<span class="selo-tipo selo-tipo--${tipo}">${icone(t.icone, "ic--sm")}${t.nome}${det ? `<span class="selo-tipo__det">· ${det}</span>` : ""}</span>`;
+  return `<span class="selo-tipo selo-tipo--${tipo}">${icone(t.icone, "ic--sm")}${t.nome}${det ? `<span class="selo-tipo__det" title="${Fomito.esc(completo || detalhe)}">· ${det}</span>` : ""}</span>`;
 }
 /* Entrega e balcão/retirada (pedido); a mesa usa seloTipo("local") */
-const seloDoPedido = (p) => (p.modo === "entrega" ? seloTipo("entrega", ruaCurta(p)) : seloTipo("retirada"));
+const seloDoPedido = (p) => (p.modo === "entrega" ? seloTipo("entrega", ruaCurta(p), p.endereco) : p.origem === "frente" ? seloTipo("frente") : seloTipo("retirada"));
 /* Cidade pequena não usa bairro: o cartão mostra o primeiro nome da rua e o número
    ("Rua Assad Calil Chabroer, 120" → "Assad, 120"). O endereço completo fica no detalhe.
    Título (Dr., Padre, São...) leva a palavra seguinte junto: "Dr. Mário", "São Paulo". */
@@ -475,14 +584,18 @@ function tagStatus(status) {
    Pronto avisa quem leva: o motoboy (entrega) ou o garçom (mesa).
    Só o pedido de balcão é concluído aqui, quando o cliente retira. */
 function acaoDoPedido(p) {
-  if (p.status === "novo") return { texto: "Aceitar", proximo: "preparo" };
+  /* Lote 10: pedido só com itens sem cozinha (ex.: bebidas): ao aceitar, já fica pronto */
+  if (p.status === "novo") return soSemCozinha(p) ? { texto: "Aceitar e marcar pronto", proximo: "pronto" } : { texto: "Iniciar", proximo: "preparo" };
   if (p.status === "preparo") return { texto: "Marcar pronto", proximo: "pronto" };
-  if (p.status === "pronto" && p.modo === "local") return { texto: "Cliente retirou", proximo: "concluido" };
+  if (p.status === "pronto" && p.modo === "local") return { texto: "Confirmar retirada", proximo: "concluido" };
   return null;
 }
 
+/* Todos os itens sem "Vai para a cozinha" (igual ao servidor: item fora do cardápio conta como cozinha) */
+const soSemCozinha = (p) => (p.itens || []).length > 0 && p.itens.every(([id]) => dados.produtos.find((x) => x.id === Number(id))?.cozinha === false);
+
 /* " · desconto de R$ 5,00" no cartão do pedido concluído (item 20) */
-const seloAjuste = (p) => (p.ajusteValor ? ` · <b class="${p.ajusteValor.diferenca < 0 ? "texto-desconto" : "texto-amais"}">${Fomito.ajusteValor.rotuloMeio(p.ajusteValor.diferenca)}</b>` : "");
+const seloAjuste = (p) => (p.ajusteValor?.diferenca ? ` · <b class="${p.ajusteValor.diferenca < 0 ? "texto-desconto" : "texto-amais"}">${Fomito.ajusteValor.rotuloMeio(p.ajusteValor.diferenca)}</b>` : "");
 
 /* Quem está com o pedido depois de pronto */
 function situacaoEntrega(p) {
@@ -492,12 +605,15 @@ function situacaoEntrega(p) {
     : p.pagoCom === "dinheiro" && p.recebido ? ` · recebeu ${moeda(p.recebido)}${p.trocoDado ? `, troco ${moeda(p.trocoDado)}` : ""}` : "";
   if (p.modo !== "entrega") {
     if (p.status !== "concluido") return "";
+    /* Etapa 3: venda da Frente de caixa e retirada paga em várias formas ("misto" e a lista das formas) */
+    if (p.origem === "frente") return `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Vendido às ${h(p.entregueEm || p.criadoEm)}${p.vendidoPor ? `, por <b>${Fomito.esc(p.vendidoPor)}</b>` : ""}${Fomito.pedidos.textoFormas(p) ? ` · ${Fomito.pedidos.textoFormas(p)}` : ""}${p.trocoDado ? `, troco ${moeda(p.trocoDado)}` : ""}${seloAjuste(p)}</span></div>`;
+    if (p.pagamentos?.length > 1 && !p.pagoAntes) return `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Retirado às ${h(p.entregueEm)}${p.retiradoPor ? `, por <b>${p.retiradoPor}</b>` : ""} · ${Fomito.pedidos.textoFormas(p)}${p.trocoDado ? `, troco ${moeda(p.trocoDado)}` : ""}${seloAjuste(p)}</span></div>`;
     if (p.pagoAntes) return `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Retirado às ${h(p.entregueEm)}${p.retiradoPor ? `, por <b>${p.retiradoPor}</b>` : ""}${pago}${seloAjuste(p)}</span></div>`;
     const forma = p.pagoCom ? ` · ${(Fomito.formaPag(p.pagoCom)?.nome || p.pagoCom).toLowerCase()}` : "";
     return `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Retirado às ${h(p.entregueEm)}${p.retiradoPor ? `, por <b>${p.retiradoPor}</b>` : ""}${p.pagoCom === "dinheiro" ? pago : forma}${seloAjuste(p)}</span></div>`;
   }
   const texto = {
-    pronto: `${icone("relogio", "ic--sm")}<span>Aguardando o motoboy sair</span>`,
+    pronto: `${icone("relogio", "ic--sm")}<span>Aguardando a saída do motoboy</span>`,
     rota: `${icone("entrega", "ic--sm")}<span>Com <b>${p.motoboy}</b> · saiu às ${h(p.saiuEm)}</span>`,
     concluido: `${icone("check", "ic--sm")}<span>Entregue por <b>${p.motoboy || "motoboy"}</b> às ${h(p.entregueEm)}${pago}${seloAjuste(p)}</span>`,
   }[p.status];
@@ -511,55 +627,46 @@ function motivoCancelado(p) {
   return `<div class="pedido__situacao pedido__situacao--cancelado">${icone("fechar", "ic--sm")}<span>Cancelado${p.canceladoPor ? ` por <b>${esc(p.canceladoPor)}</b>` : ""}${p.canceladoEm ? ` às ${Fomito.pedidos.hora(p.canceladoEm)}` : ""}${p.motivoCancelamento ? `<br>Motivo: ${esc(p.motivoCancelamento)}` : ""}</span></div>`;
 }
 
-/* ---------- Pago antes (02/12) ----------
-   O cliente pagou antes de receber ou retirar (ex.: ligou e pagou no Pix). O botão de dinheiro
-   no card (e "Marcar como pago" no detalhe) registra a forma e o valor; o pagamento entra no
-   caixa de quem recebeu e o motoboy (ou a retirada) não cobra de novo. */
-const podePagarAntes = (p) => !p.pagoAntes && p.pag !== "convenio" && ["novo", "preparo", "pronto", "rota"].includes(p.status) && ["entrega", "local"].includes(p.modo);
-function linhaPagoAntes(p) {
-  const forma = Fomito.formaPag(p.pagoCom);
-  const valor = p.ajusteValor ? ` <b>${moeda(p.ajusteValor.cobrado)}</b>` : "";
-  return `${icone("check", "ic--sm")}<span><b>Já pago</b>${valor} · ${forma?.nome || p.pagoCom}<br>${p.modo === "entrega" ? "Não cobrar na entrega" : "Não cobrar na retirada"}</span>`;
-}
-async function janelaPagoAntes(p) {
-  const r = await janelaPagamento({
-    titulo: `Cliente já pagou · #${p.num}`,
-    subtitulo: nomeDoCliente(p),
-    total: totalPedido(p),
-    combinado: p.modo === "entrega" ? "Depois de confirmar, o motoboy só entrega: não cobra nada." : "Depois de confirmar, o cliente só retira: não paga de novo.",
-    forma: p.pag && p.pag !== "convenio" ? p.pag : "",
-    botao: "Confirmar pagamento",
-    ajuste: true, // combinou outro valor (ex.: deu 30, pagou 25): com motivo
-  });
-  if (!r) return;
-  const feito = await Fomito.pedidos.pagarAntes(p.num, { forma: r.forma, recebido: r.recebido, ajuste: r.ajuste, caixa: r.caixa });
-  pedidosSincronizados();
-  renderPedidos();
-  toast(`Pedido #${feito.num} pago${r.ajuste ? ` (${moeda(r.valor)})` : ""}. ${feito.modo === "entrega" ? "O motoboy não vai cobrar." : "Na retirada não cobra de novo."}`, "check");
+/* Botão "Pagamento" do cartão (entrega e retirada), enquanto o pedido não foi pago:
+   administrador → desconto, acréscimo e registrar pagamento; atendente → registrar pagamento.
+   Junção com a main (02/12): é também o "cliente já pagou" do Miguel (o botão de dinheiro dele saiu para não ficarem
+   dois botões com a mesma função). O "Já foi pago" do Lançar pedido continua (pedido.js). */
+const emAberto = (p) => !["concluido", "cancelado"].includes(p.status);
+const pagoAntes = (p) => Fomito.pedidos.pagoAntes(p);
+const podePagamento = (p) => emAberto(p) && !pagoAntes(p) && p.pag !== "convenio" && pode("tela.pedidos"); // Etapa 4: registrar o pagamento é de Pedidos
+const NOME_AJUSTE = { desconto: "Desconto", acrescimo: "Acréscimo" };
+const textoAjuste = (a) => `${NOME_AJUSTE[a.tipo]} de ${moeda(a.valor)}${a.percentual ? ` (${String(a.percentual).replace(".", ",")}%)` : ""}`;
+function seloPagamento(p) {
+  if (!emAberto(p)) return "";
+  const a = p.ajustePedido;
+  const forma = Fomito.formaPag(p.pagoCom)?.nome || p.pagoCom;
+  return (a ? `<div class="pedido__situacao ${a.tipo === "desconto" ? "texto-desconto" : "texto-amais"}">${icone("editar", "ic--sm")}<span>${textoAjuste(a)} · ${Fomito.esc(a.motivo)}</span></div>` : "")
+    + (pagoAntes(p) ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Pagamento recebido: <b>${moeda(Fomito.pedidos.valorPago(p))}</b> em ${String(forma).toLowerCase()}${p.trocoDado ? `, troco de ${moeda(p.trocoDado)}` : ""} · ${Fomito.esc(p.pagoPor)} às ${Fomito.pedidos.hora(p.pagoEm)}. Não cobrar novamente.</span></div>` : "");
 }
 
 function cardPedido(p) {
   const forma = Fomito.formaPag(p.pag) || { icone: "dinheiro", nome: "Pagamento" };
   const acao = acaoDoPedido(p);
+  const cobrar = Fomito.pedidos.aCobrar(p); // com o desconto ou acréscimo do pedido, se houver
   const pagamento = p.modo === "local"
     ? (p.pag
-      ? `${icone(forma.icone, "ic--sm")}<span>${forma.nome} na retirada${p.pag === "dinheiro" && p.troco ? `<br>Troco para ${moeda(p.troco)}: separar <b>${moeda(p.troco - totalPedido(p))}</b>` : ""}${p.telefone ? `<br>${p.telefone}` : ""}</span>`
+      ? `${icone(forma.icone, "ic--sm")}<span>${forma.nome} na retirada${p.pag === "dinheiro" && p.troco ? `<br>Troco para ${moeda(p.troco)}: separar <b>${moeda(p.troco - cobrar)}</b>` : ""}${p.telefone ? `<br>${p.telefone}` : ""}</span>`
       : `${icone("usuario", "ic--sm")}<span>Pagamento na retirada${p.telefone ? `<br>${p.telefone}` : ""}</span>`)
-    : `${icone(forma.icone, "ic--sm")}<span>${forma.nome} na entrega${p.pag === "dinheiro" && p.troco ? `<br>Troco para ${moeda(p.troco)}: levar <b>${moeda(p.troco - totalPedido(p))}</b>` : ""}</span>`;
-  const aberto = !["concluido", "cancelado"].includes(p.status);
+    : `${icone(forma.icone, "ic--sm")}<span>${forma.nome} na entrega${p.pag === "dinheiro" && p.troco ? `<br>Troco para ${moeda(p.troco)}: levar <b>${moeda(p.troco - cobrar)}</b>` : ""}</span>`;
   return `
     <div class="card pedido ${p.status === "novo" ? "pedido--novo" : ""} ${p.status === "cancelado" ? "pedido--cancelado" : ""}" data-pedido="${p.num}" title="Ver detalhes do pedido">
       <div class="entre"><span class="forte num">#${p.num}</span><span class="pequeno fraco">${idadePedido(p)}</span></div>
-      <div class="entre pedido__cliente"><span class="forte">${nomeDoCliente(p)}</span>${seloDoPedido(p)}</div>
+      <div class="entre pedido__cliente"><span class="forte" title="${Fomito.esc(nomeDoCliente(p))}">${nomeDoCliente(p)}</span>${seloDoPedido(p)}</div>
       <div class="pedido__itens">${p.itens.map((item) => `<div class="pedido__item"><span class="pedido__item-nome"><b class="num">${item[1]}×</b> ${nomeItem(item)}</span>${Fomito.ajustesItemHtml(item)}</div>`).join("")}</div>
-      ${!aberto ? "" : p.pagoAntes ? `<div class="pedido__pag pedido__pag--pago">${linhaPagoAntes(p)}</div>` : `<div class="pedido__pag">${pagamento}</div>`}
-      ${situacaoEntrega(p)}${motivoCancelado(p)}
-      ${p.editadoEm && p.status === "novo" ? `<div class="pedido__editado">${icone("editar", "ic--sm")}<span>Editado${p.editadoPor ? ` por ${String(p.editadoPor).replace(/</g, "&lt;")}` : ""} às ${Fomito.pedidos.hora(p.editadoEm)}</span></div>` : ""}
+      ${!emAberto(p) || pagoAntes(p) ? "" : `<div class="pedido__pag">${pagamento}</div>`}
+      ${seloPagamento(p)}${situacaoEntrega(p)}${motivoCancelado(p)}
+      ${p.editadoEm && p.status === "novo" ? `<div class="pedido__editado">${icone("editar", "ic--sm")}<span>Editado${p.editadoPor ? ` por ${Fomito.esc(p.editadoPor)}` : ""} às ${Fomito.pedidos.hora(p.editadoEm)}</span></div>` : ""}
       ${p.whats && !["concluido", "cancelado"].includes(p.status) ? `<div class="pedido__whats">${icone("whatsapp", "ic--sm")}<span>WhatsApp enviado: ${p.whats}</span></div>` : ""}
-      <div class="entre"><span class="preco">${moeda(totalPedido(p))}</span>
+      <div class="entre"><span class="preco">${p.ajustePedido && emAberto(p) ? `<s class="fraco pequeno">${moeda(totalPedido(p))}</s> ${moeda(cobrar)}` : moeda(totalPedido(p))}</span>
         <span class="linha" style="gap:6px">
           ${p.status === "cancelado" ? `<span class="tag tag--vermelho">Cancelado</span>` : ""}
-          ${podePagarAntes(p) ? `<button class="btn-icone" data-pagar-antes="${p.num}" aria-label="O cliente já pagou: marcar o pedido ${p.num} como pago" title="Cliente já pagou? Marcar como pago">${icone("dinheiro", "ic--sm")}</button>` : ""}
+          ${pagoAntes(p) && emAberto(p) ? `<span class="tag tag--verde">Pago</span>` : ""}
+          ${podePagamento(p) ? `<button class="btn-icone ${p.ajustePedido ? "btn-icone--ativo" : ""}" data-pagamento="${p.num}" aria-label="Pagamento do pedido ${p.num}" title="Pagamento">${icone("moeda", "ic--sm")}</button>` : ""}
           ${!["novo", "cancelado"].includes(p.status) ? `<button class="btn-icone" data-cupom="${p.num}" aria-label="Imprimir cupom do pedido ${p.num}" title="Imprimir cupom">${icone("impressora", "ic--sm")}</button>` : ""}
           ${acao ? `<button class="btn ${p.status === "novo" ? "btn--primario" : "btn--contorno"} btn--sm" data-avancar="${p.num}">${acao.texto}</button>` : ""}
         </span>
@@ -567,53 +674,197 @@ function cardPedido(p) {
     </div>`;
 }
 
-function renderPedidos() {
-  const todos = lerPedidos();
-  $('[data-secao="pedidos"].secao').innerHTML = `
-    <div class="entre" style="flex-wrap:wrap">
-      <span class="pequeno suave">Você aceita e marca pronto. A entrega é finalizada pelo motoboy. Na mesa, o garçom serve e o pedido fica em Aguardando pagamento até a conta ser fechada.</span>
-      <button class="btn btn--primario btn--sm" data-lancar-pedido>${icone("mais", "ic--sm")} Lançar pedido</button>
-    </div>
-    <div class="kanban-topo" hidden>
-      <span class="pequeno fraco">Arraste o quadro ou use as setas para ver as outras colunas</span>
-      <button class="btn-icone" data-kanban-ir="-1" aria-label="Ver as colunas da esquerda" title="Colunas da esquerda">${icone("esquerda", "ic--sm")}</button>
-      <button class="btn-icone" data-kanban-ir="1" aria-label="Ver as colunas da direita" title="Colunas da direita">${icone("seta", "ic--sm")}</button>
-    </div>
-    <div class="kanban">
-      ${colunas.map((c) => {
-        const lista = todos.filter((p) => c.status.includes(p.status));
-        const rodadas = rodadasDaColuna(c.id); // pedidos das mesas (comandas)
-        /* Aguardando pagamento: uma ficha por mesa com pedido já servido e a conta ainda aberta */
-        if (c.id === "pagamento") {
-          const mesas = mesasAguardandoPagamento();
-          return `
-          <div class="coluna" style="--cor-coluna:${c.cor}">
-            <div class="coluna__topo"><h3>${c.titulo}</h3><span class="coluna__qtd">${mesas.length}</span></div>
-            ${mesas.map(cardMesaAguardando).join("") || `<p class="vazio-coluna">Nenhuma mesa</p>`}
-          </div>`;
-        }
-        /* Concluídos: entregas e balcão finalizados + comandas das mesas com a conta fechada, o mais recente primeiro */
-        if (c.id === "concluido") {
-          const fechadas = Fomito.comandas.fechadas();
-          const canceladas = Fomito.estado.comandas?.canceladas || [];
-          const cards = [
-            ...lista.map((p) => [p.entregueEm || p.canceladoEm || p.criadoEm, cardPedido(p)]),
-            ...fechadas.map((f) => [f.fechadaEm, cardComandaFechada(f)]),
-            ...canceladas.map((f) => [f.fechadaEm, cardComandaCancelada(f)]),
-          ].sort((a, b) => b[0] - a[0]).map(([, html]) => html);
-          return `
-          <div class="coluna" style="--cor-coluna:${c.cor}">
-            <div class="coluna__topo"><h3>${c.titulo}</h3><span class="coluna__qtd">${cards.length}</span></div>
-            ${cards.join("") || `<p class="vazio-coluna">Nenhum pedido</p>`}
-          </div>`;
-        }
-        return `
-          <div class="coluna" style="--cor-coluna:${c.cor}">
-            <div class="coluna__topo"><h3>${c.titulo}</h3><span class="coluna__qtd">${lista.length + rodadas.length}</span></div>
-            ${rodadas.map(cardRodada).join("")}${lista.map(cardPedido).join("") || (rodadas.length ? "" : `<p class="vazio-coluna">Nenhum pedido</p>`)}
-          </div>`;
-      }).join("")}
+/* ---------- Filtro do quadro (pedido do dono, 05/12/2026) ----------
+   Só na tela, sobre o que já está carregado (Fomito.estado): o servidor não muda.
+   Tipo (entrega, retirada, mesa), pagamento (a cobrar ou já pago), ordem da fila e busca
+   (número do pedido ou da mesa, nome ou celular). Tipo, pagamento e ordem ficam lembrados por pessoa
+   neste computador, como em Movimentações; a busca não (revisão independente: uma busca esquecida
+   esconderia os pedidos novos). A barra é desenhada uma vez: a atualização de 3 s e o aviso do servidor
+   redesenham só o quadro, então o texto da busca e o foco do campo não se perdem.
+   Com filtro ligado, a barra fica destacada, a contagem da coluna mostra "2 de 5" e, se houver pedido
+   em Novos escondido pelo filtro, a barra avisa com o botão "Mostrar tudo". */
+const FILTRO_PED_PADRAO = { tipo: "", pagamento: "", ordem: "antigos", busca: "" };
+const FILTRO_PED_OPCOES = {
+  tipo: [["", "Todos"], ["entrega", "Entrega"], ["retirada", "Retirada"], ["mesa", "Comer no local"], ["frente", "Frente de caixa"]],
+  pagamento: [["", "Todos"], ["cobrar", "A cobrar"], ["pago", "Já pago"]],
+  ordem: [["antigos", "Mais antigos primeiro"], ["recentes", "Mais recentes primeiro"]],
+};
+let filtroPedAtual = null;
+const chaveFiltroPed = () => `fomito.filtroPedidos.${usuarioLogado.usuario || usuarioLogado.nome || ""}`;
+function filtroPed() {
+  if (filtroPedAtual) return filtroPedAtual;
+  filtroPedAtual = { ...FILTRO_PED_PADRAO };
+  try { Object.assign(filtroPedAtual, JSON.parse(localStorage.getItem(chaveFiltroPed()) || "{}")); } catch { /* sem armazenamento */ }
+  /* Valor salvo que não existe mais volta para o padrão */
+  for (const k of ["tipo", "pagamento", "ordem"]) if (!FILTRO_PED_OPCOES[k].some(([id]) => id === filtroPedAtual[k])) filtroPedAtual[k] = FILTRO_PED_PADRAO[k];
+  filtroPedAtual.busca = ""; // a busca não volta de uma visita anterior
+  return filtroPedAtual;
+}
+const lembrarFiltroPed = () => {
+  const { tipo, pagamento, ordem } = filtroPedAtual;
+  try { localStorage.setItem(chaveFiltroPed(), JSON.stringify({ tipo, pagamento, ordem })); } catch { /* sem armazenamento */ }
+};
+/* Escondendo: algum filtro tira cartões do quadro (a ordem só muda a posição) */
+const filtroPedEscondendo = () => { const f = filtroPed(); return !!(f.tipo || f.pagamento || f.busca.trim()); };
+const filtroPedLigado = () => filtroPedEscondendo() || filtroPed().ordem !== FILTRO_PED_PADRAO.ordem;
+function mudarFiltroPed(mudanca) {
+  Object.assign(filtroPed(), mudanca);
+  lembrarFiltroPed();
+  renderPedidos();
+}
+/* "Limpar filtros" e "Mostrar tudo": o campo de busca é apagado e perde o foco antes de redesenhar
+   (no Safari o clique no botão nem sempre tira o foco do campo, e o texto antigo ficava lá) */
+function apagarBuscaPed() {
+  const campo = $('[data-secao="pedidos"].secao [data-busca-ped]');
+  if (!campo) return;
+  campo.value = "";
+  campo.blur();
+}
+
+/* Busca sem acento e sem diferença de maiúscula.
+   "Mesa 5" ou "mesa 05": a mesa com esse número. Só números ("#12", "12"): número do pedido ou da mesa
+   (começa com). O celular só entra com 4 números ou mais e sem "#" na frente, para "12" não trazer
+   todo celular que tem 12. Texto: nome do cliente ou da comanda. */
+const semAcentoPed = (t) => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+function casaBuscaPed(busca, { nums = [], mesa = null, nomes = [], fone = "" }) {
+  const q = semAcentoPed(busca).trim();
+  if (!q) return true;
+  const mesaBuscada = q.match(/^mesa\s*0*(\d+)$/);
+  if (mesaBuscada) return mesa != null && Number(mesa) === Number(mesaBuscada[1]);
+  const digitos = q.replace(/[\s#().\-+º°]/g, "");
+  if (/^\d+$/.test(digitos)) {
+    const sem0 = digitos.replace(/^0+(?=\d)/, "");
+    if (nums.some((n) => n != null && String(n).startsWith(sem0))) return true;
+    return !q.startsWith("#") && digitos.length >= 4 && String(fone || "").replace(/\D/g, "").includes(digitos);
+  }
+  return nomes.some((n) => semAcentoPed(n).includes(q));
+}
+
+/* Cada cartão do quadro vira { html, tempo, tipo, pag, busca }. pag: "cobrar", "pago" ou null (cancelado e convênio) */
+function pagDoPedido(p) {
+  if (p.status === "cancelado" || p.pag === "convenio") return null;
+  if (pagoAntes(p) || p.status === "concluido") return "pago";
+  return "cobrar";
+}
+const itemPedido = (p, tempo = p.criadoEm) => ({
+  html: cardPedido(p), tempo, tipo: p.modo === "entrega" ? "entrega" : p.origem === "frente" ? "frente" : "retirada", pag: pagDoPedido(p),
+  busca: { nums: [p.num], nomes: [nomeDoCliente(p)], fone: p.telefone },
+});
+const buscaComanda = (c, extra = []) => ({ nums: [c.mesa, ...extra], mesa: c.mesa, nomes: [c.nome], fone: c.telefone });
+const itemRodada = (x) => ({ html: cardRodada(x), tempo: x.r.hora || 0, tipo: "mesa", pag: "cobrar", busca: { ...buscaComanda(x.c), nomes: [x.c.nome, x.r.nome] } });
+
+function passaFiltroPed(item) {
+  const f = filtroPed();
+  return (!f.tipo || item.tipo === f.tipo) && (!f.pagamento || item.pag === f.pagamento) && casaBuscaPed(f.busca, item.busca);
+}
+
+/* A barra fica acima do quadro, no mesmo padrão dos filtros de Movimentações */
+function barraFiltroPedidos() {
+  const chips = (campo) => `<div class="filtros-forma">${FILTRO_PED_OPCOES[campo].map(([id, nome]) => `<button type="button" class="chip-forma" data-filtro-ped="${campo}" data-valor="${id}" aria-pressed="false">${nome}</button>`).join("")}</div>`;
+  return `
+    <div class="card painel-card fin-filtros ped-filtros">
+      <div class="fin-filtros__linha">
+        <div class="fin-filtro"><span>Tipo</span>${chips("tipo")}</div>
+        <div class="fin-filtro"><span>Pagamento</span>${chips("pagamento")}</div>
+        <label class="fin-filtro"><span>Ordem</span><select class="input" data-ordem-ped>${FILTRO_PED_OPCOES.ordem.map(([id, nome]) => `<option value="${id}">${nome}</option>`).join("")}</select></label>
+        <label class="fin-filtro fin-filtro--busca"><span>Buscar</span><div class="fech-busca">${icone("busca", "ic--sm")}<input class="input" type="search" maxlength="60" placeholder="Número, nome ou celular" data-busca-ped></div></label>
+        <button type="button" class="link pequeno ped-filtros__limpar" data-limpar-ped hidden>Limpar filtros</button>
+      </div>
+      <div class="ped-filtros__aviso" data-aviso-escondidos hidden>${icone("info", "ic--sm")}<span data-aviso-escondidos-texto></span><button type="button" class="link pequeno" data-mostrar-tudo-ped>Mostrar tudo</button></div>
     </div>`;
+}
+/* Acende os chips escolhidos sem redesenhar a barra (o campo de busca com o foco fica como está).
+   novosEscondidos: pedidos da coluna Novos que o filtro está escondendo (aviso com "Mostrar tudo") */
+function atualizarBarraPedidos(novosEscondidos = 0) {
+  const barra = $('[data-secao="pedidos"].secao .ped-filtros');
+  if (!barra) return;
+  const f = filtroPed();
+  $$("[data-filtro-ped]", barra).forEach((b) => {
+    const ativo = f[b.dataset.filtroPed] === b.dataset.valor;
+    b.classList.toggle("ativo", ativo);
+    b.setAttribute("aria-pressed", String(ativo));
+  });
+  const ordem = $("[data-ordem-ped]", barra);
+  if (ordem.value !== f.ordem) ordem.value = f.ordem; // mexer no value sem precisar fecha a lista aberta em alguns navegadores
+  const campo = $("[data-busca-ped]", barra);
+  if (document.activeElement !== campo && campo.value !== f.busca) campo.value = f.busca;
+  $("[data-limpar-ped]", barra).hidden = !filtroPedLigado();
+  barra.classList.toggle("ped-filtros--ligado", filtroPedEscondendo());
+  const aviso = $("[data-aviso-escondidos]", barra);
+  aviso.hidden = !novosEscondidos;
+  $("[data-aviso-escondidos-texto]", aviso).textContent = novosEscondidos === 1 ? "1 pedido novo escondido pelo filtro" : `${novosEscondidos} pedidos novos escondidos pelo filtro`;
+}
+document.addEventListener("click", (e) => {
+  const chip = e.target.closest?.("[data-filtro-ped]");
+  if (chip) return mudarFiltroPed({ [chip.dataset.filtroPed]: chip.dataset.valor });
+  if (e.target.closest?.("[data-limpar-ped]")) { apagarBuscaPed(); return mudarFiltroPed({ ...FILTRO_PED_PADRAO }); }
+  /* Mostrar tudo: tira o que esconde cartões e mantém a ordem escolhida */
+  if (e.target.closest?.("[data-mostrar-tudo-ped]")) { apagarBuscaPed(); mudarFiltroPed({ tipo: "", pagamento: "", busca: "" }); }
+});
+document.addEventListener("change", (e) => { if (e.target.matches?.("[data-ordem-ped]")) mudarFiltroPed({ ordem: e.target.value }); });
+document.addEventListener("input", (e) => { if (e.target.matches?.("[data-busca-ped]")) mudarFiltroPed({ busca: e.target.value.slice(0, 60) }); });
+
+/* Uma coluna: com cartões escondidos pelo filtro, a contagem mostra "2 de 5"; sem nada que passe, diz que é o filtro */
+let novosEscondidosPed = 0;
+function colunaHtml(c, itens, vazio) {
+  const visiveis = itens.filter(passaFiltroPed);
+  const escondidos = itens.length - visiveis.length;
+  if (c.id === "novo") novosEscondidosPed = escondidos;
+  return `
+    <div class="coluna" style="--cor-coluna:${c.cor}">
+      <div class="coluna__topo"><h3>${c.titulo}</h3><span class="coluna__qtd ${escondidos ? "coluna__qtd--filtro" : ""}" ${escondidos ? `title="${escondidos} escondido${escondidos === 1 ? "" : "s"} pelo filtro"` : ""}>${escondidos ? `${visiveis.length} de ${itens.length}` : visiveis.length}</span></div>
+      ${visiveis.map((x) => x.html).join("") || `<p class="vazio-coluna">${escondidos ? "Nenhum pedido com estes filtros" : vazio}</p>`}
+    </div>`;
+}
+
+function quadroPedidos() {
+  const todos = lerPedidos();
+  const recentes = filtroPed().ordem === "recentes";
+  const porTempo = (a, b) => (recentes ? b.tempo - a.tempo : a.tempo - b.tempo);
+  return colunas.map((c) => {
+    const lista = todos.filter((p) => c.status.includes(p.status));
+    /* Aguardando pagamento: uma ficha por mesa com pedido já servido e a conta ainda aberta.
+       Quem pediu a conta continua vindo primeiro; depois, pela hora em que foi servido, na ordem escolhida */
+    if (c.id === "pagamento") {
+      const servidoEm = (m) => Math.max(...m.rodadas.filter((r) => r.status === "servido").map((r) => r.servidoEm || r.hora || 0));
+      const mesas = mesasAguardandoPagamento().map((m) => ({ html: cardMesaAguardando(m), tempo: servidoEm(m), conta: m.pediuConta ? 1 : 0, tipo: "mesa", pag: "cobrar", busca: buscaComanda(m) }));
+      return colunaHtml(c, mesas.sort((a, b) => b.conta - a.conta || porTempo(a, b)), "Nenhuma mesa");
+    }
+    /* Concluídos: entregas e balcão finalizados + comandas das mesas com a conta fechada.
+       É um histórico: o mais recente fica sempre em cima, qualquer que seja a ordem da fila */
+    if (c.id === "concluido") {
+      const fechadas = Fomito.comandas.fechadas();
+      const canceladas = Fomito.estado.comandas?.canceladas || [];
+      const itens = [
+        ...lista.map((p) => itemPedido(p, p.entregueEm || p.canceladoEm || p.criadoEm)),
+        ...fechadas.map((f) => ({ html: cardComandaFechada(f), tempo: f.fechadaEm, tipo: "mesa", pag: f.forma === "convenio" ? null : "pago", busca: buscaComanda(f, [f.numero]) })),
+        ...canceladas.map((f) => ({ html: cardComandaCancelada(f), tempo: f.fechadaEm, tipo: "mesa", pag: null, busca: buscaComanda(f, [f.numero]) })),
+      ].sort((a, b) => b.tempo - a.tempo);
+      return colunaHtml(c, itens, "Nenhum pedido");
+    }
+    /* Novos, Em preparo e Pronto: pedidos das mesas (comandas) e de entrega/retirada juntos, pela hora do pedido */
+    const itens = [...rodadasDaColuna(c.id).map(itemRodada), ...lista.map((p) => itemPedido(p))].sort(porTempo);
+    return colunaHtml(c, itens, "Nenhum pedido");
+  }).join("");
+}
+
+function renderPedidos() {
+  const secao = $('[data-secao="pedidos"].secao');
+  /* A moldura (ação, filtro, setas e o quadro) é desenhada uma vez; depois só o miolo do quadro muda */
+  if (!$(".ped-filtros", secao)) {
+    secao.innerHTML = `
+      <div class="pagina-acoes"><button class="btn btn--primario btn--sm" data-lancar-pedido>${icone("mais", "ic--sm")} Lançar pedido</button></div>
+      ${barraFiltroPedidos()}
+      <div class="kanban-topo" hidden>
+        <span class="pequeno fraco">Arraste o quadro ou use as setas para ver as outras colunas</span>
+        <button class="btn-icone" data-kanban-ir="-1" aria-label="Ver as colunas da esquerda" title="Colunas da esquerda">${icone("esquerda", "ic--sm")}</button>
+        <button class="btn-icone" data-kanban-ir="1" aria-label="Ver as colunas da direita" title="Colunas da direita">${icone("seta", "ic--sm")}</button>
+      </div>
+      <div class="kanban"></div>`;
+  }
+  novosEscondidosPed = 0;
+  $(".kanban", secao).innerHTML = quadroPedidos();
+  atualizarBarraPedidos(novosEscondidosPed);
   /* Volta o quadro para onde estava (renderiza a cada 3 s) e mostra as setas se não couber */
   const quadro = $('[data-secao="pedidos"].secao .kanban');
   quadro.style.scrollBehavior = "auto";
@@ -622,6 +873,142 @@ function renderPedidos() {
   quadro.onscroll = () => { rolagemKanban = quadro.scrollLeft; setasKanban(); };
   setasKanban();
   atualizarBadge();
+}
+
+/* ---------- Botão "Pagamento" do cartão ----------
+   Administrador: escolhe entre registrar o pagamento, aplicar desconto, aplicar acréscimo ou remover o ajuste.
+   Atendente: vai direto para registrar o pagamento. Pedido pago não cobra de novo na entrega nem na retirada. */
+const MOTIVOS_AJUSTE = {
+  desconto: ["Cortesia da casa", "Cliente fiel", "Atraso na entrega", "Produto com problema"],
+  acrescimo: ["Item adicional solicitado", "Embalagem adicional", "Taxa de entrega diferenciada", "Ajuste de valor"],
+};
+
+async function janelaPagamentoPedido(p) {
+  if (!p || !podePagamento(p)) return;
+  const acao = Fomito.ajusteValor.permitido() ? await escolherAcaoPagamento(p) : "pagar";
+  if (!acao) return;
+  if (acao === "pagar") return registrarPagamentoPedido(p);
+  if (acao === "remover") {
+    const nome = NOME_AJUSTE[p.ajustePedido.tipo].toLowerCase();
+    if (!(await Fomito.confirmar(`Remover ${nome}`, `O pedido #${p.num} volta ao valor original de ${moeda(totalPedido(p))}.`, `Remover ${nome}`))) return;
+    await Fomito.pedidos.ajustar(p.num, { remover: true });
+    renderPedidos();
+    return toast(`O ${nome} do pedido #${p.num} foi removido. Valor a cobrar: ${moeda(totalPedido(p))}.`, "check");
+  }
+  return janelaAjustePedido(p, acao);
+}
+
+/** Resumo do valor do pedido, usado nas janelas de pagamento */
+function resumoValorPedido(p) {
+  const a = p.ajustePedido;
+  return `<div class="pilha" style="gap:4px">
+    <div class="entre"><span class="suave">Valor do pedido</span><span class="num">${moeda(totalPedido(p))}</span></div>
+    ${a ? `<div class="entre pequeno ${a.tipo === "desconto" ? "texto-desconto" : "texto-amais"}"><span>${textoAjuste(a)} · ${Fomito.esc(a.motivo)}</span><span class="num">${a.tipo === "desconto" ? "−" : "+"} ${moeda(a.valor)}</span></div>` : ""}
+    <div class="entre"><span class="forte">Valor a cobrar</span><span class="preco">${moeda(Fomito.pedidos.aCobrar(p))}</span></div>
+  </div>`;
+}
+
+/** Administrador: o que fazer no pagamento do pedido. Devolve "pagar" | "desconto" | "acrescimo" | "remover" | null */
+function escolherAcaoPagamento(p) {
+  let escolha = null;
+  const a = p.ajustePedido;
+  const opcoes = [
+    ["pagar", "dinheiro", "Registrar pagamento", "O cliente realizou o pagamento agora. Na entrega ou na retirada, nada será cobrado."],
+    ["desconto", "menos", a?.tipo === "desconto" ? "Alterar desconto" : "Aplicar desconto", "Reduz o valor a cobrar. O motivo é obrigatório."],
+    ["acrescimo", "mais", a?.tipo === "acrescimo" ? "Alterar acréscimo" : "Aplicar acréscimo", "Aumenta o valor a cobrar. O motivo é obrigatório."],
+    ...(a ? [["remover", "fechar", `Remover ${NOME_AJUSTE[a.tipo].toLowerCase()}`, "O pedido volta ao valor original."]] : []),
+  ];
+  return Fomito.dialogo({
+    titulo: `Pagamento do pedido #${p.num}`,
+    topo: `${resumoValorPedido(p)}
+      <div class="pilha" style="gap:8px">${opcoes.map(([id, ic, titulo, desc]) => `
+        <button type="button" class="opcao" data-acao-pagamento="${id}" style="justify-content:flex-start;text-align:left">
+          <span class="opcao__icone">${icone(ic, "ic--sm")}</span>
+          <span class="pilha" style="gap:0"><span class="opcao__titulo">${titulo}</span><span class="pequeno fraco">${desc}</span></span>
+        </button>`).join("")}</div>`,
+    cancelar: "Fechar",
+  }, (camada) => {
+    camada.querySelector("[type=submit]").hidden = true;
+    camada.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-acao-pagamento]");
+      if (b) { escolha = b.dataset.acaoPagamento; camada.querySelector("[data-cancelar]").click(); }
+    });
+  }).then(() => escolha);
+}
+
+/** Administrador: desconto ou acréscimo em R$ ou %, com motivo. Substitui o ajuste anterior, se houver. */
+async function janelaAjustePedido(p, tipo) {
+  const total = totalPedido(p);
+  const nome = NOME_AJUSTE[tipo];
+  const atual = p.ajustePedido?.tipo === tipo ? p.ajustePedido : null;
+  const outro = p.ajustePedido && !atual ? p.ajustePedido : null;
+  const calcular = ({ modo, valor }) => {
+    const n = Fomito.valor(valor);
+    return Math.round((modo === "percentual" ? (total * n) / 100 : n) * 100) / 100;
+  };
+  const valido = (v) => v > 0 && (tipo === "desconto" ? v < total : v <= 200);
+  /* Etapa 4: o desconto vai até o limite da pessoa (o servidor confere de novo) */
+  const passou = (v) => (tipo === "desconto" ? Fomito.ajusteValor.passaDoLimite(total, v) : null);
+  const previa = (r) => {
+    const v = calcular(r);
+    if (valido(v) && passou(v)) return `<p class="form-erro" role="alert">${passou(v)}</p>`;
+    return valido(v)
+      ? `<div class="ajuste-dif ${tipo === "desconto" ? "ajuste-dif--desconto" : "ajuste-dif--amais"}"><span>${nome}</span><strong class="num">${tipo === "desconto" ? "−" : "+"} ${moeda(v)}</strong></div>
+         <div class="entre"><span class="forte">Novo valor a cobrar</span><span class="preco">${moeda(total + (tipo === "desconto" ? -v : v))}</span></div>`
+      : `<span class="pequeno fraco">Informe o ${nome.toLowerCase()} para visualizar o novo valor.</span>`;
+  };
+  const r = await Fomito.dialogo({
+    titulo: `${atual ? "Alterar" : "Aplicar"} ${nome.toLowerCase()} · pedido #${p.num}`,
+    topo: `<div class="entre"><span class="suave">Valor do pedido</span><span class="preco">${moeda(total)}</span></div>
+      ${tipo === "desconto" && Fomito.ajusteValor.textoLimite(total) ? `<p class="pequeno suave">${Fomito.ajusteValor.textoLimite(total)}</p>` : ""}
+      ${outro ? `<p class="pequeno fraco">O ${NOME_AJUSTE[outro.tipo].toLowerCase()} atual (${moeda(outro.valor)}) será substituído.</p>` : ""}`,
+    campos: [
+      { id: "modo", rotulo: `${nome} em`, tipo: "select", opcoes: [["valor", "R$ (valor)"], ["percentual", "% (porcentagem)"]], valor: atual?.percentual ? "percentual" : "valor" },
+      { id: "valor", rotulo: "Valor", tipo: "moeda", obrigatorio: true, valor: atual ? String(atual.percentual ?? atual.valor).replace(".", ",") : "", placeholder: "Ex.: 5,00 ou 10",
+        validar: (v) => (Fomito.valor(v) > 0 ? null : `Informe o valor do ${nome.toLowerCase()}.`) },
+      { id: "motivo", rotulo: "Motivo", obrigatorio: true, valor: atual?.motivo || "", placeholder: tipo === "desconto" ? "Ex.: cliente fiel, atraso na entrega" : "Ex.: item adicional solicitado", max: 200,
+        validar: (v) => (v.length >= 3 ? null : `Informe o motivo do ${nome.toLowerCase()}.`),
+        ajuda: MOTIVOS_AJUSTE[tipo].map((m) => `<button type="button" class="link" data-motivo-ajuste="${Fomito.esc(m)}">${m}</button>`).join(" · ") },
+    ],
+    confirmar: `${atual ? "Salvar" : "Aplicar"} ${nome.toLowerCase()}`,
+    foco: false,
+    aoDigitar: (v, camada) => { camada.querySelector("#previaAjuste").innerHTML = previa(v); },
+  }, (camada) => {
+    camada.querySelector(".form-erro").insertAdjacentHTML("beforebegin", `<div id="previaAjuste" class="pilha" style="gap:6px"></div>`);
+    const ler = () => ({ modo: camada.querySelector("#dlg-modo").value, valor: camada.querySelector("#dlg-valor").value });
+    camada.querySelector("#previaAjuste").innerHTML = previa(ler());
+    camada.querySelector("#dlg-modo").addEventListener("change", () => { camada.querySelector("#previaAjuste").innerHTML = previa(ler()); });
+    camada.addEventListener("click", (e) => {
+      const m = e.target.closest("[data-motivo-ajuste]");
+      if (m) camada.querySelector("#dlg-motivo").value = m.dataset.motivoAjuste;
+    });
+  });
+  if (!r) return;
+  if (!valido(calcular(r))) return toast(tipo === "desconto" ? "O desconto deve ser menor que o valor do pedido." : "O acréscimo não pode ultrapassar R$ 200,00.", "info");
+  if (passou(calcular(r))) return toast(passou(calcular(r)), "info");
+  const novo = await Fomito.pedidos.ajustar(p.num, { tipo, modo: r.modo, valor: r.valor, motivo: r.motivo });
+  renderPedidos();
+  toast(`${textoAjuste(novo.ajustePedido)} aplicado ao pedido #${p.num}. Valor a cobrar: ${moeda(novo.aCobrar)}.`, "check");
+}
+
+/** Administrador ou atendente: o cliente pagou antes do fim. O valor entra no caixa agora. */
+async function registrarPagamentoPedido(p) {
+  const r = await janelaPagamento({
+    titulo: `Registrar pagamento · pedido #${p.num}`,
+    subtitulo: p.cliente,
+    total: Fomito.pedidos.aCobrar(p),
+    rotuloTotal: p.ajustePedido ? `Valor a cobrar (${textoAjuste(p.ajustePedido).toLowerCase()})` : "Valor do pedido",
+    combinado: p.pag ? `Forma informada pelo cliente: ${Fomito.esc(Fomito.formaPag(p.pag)?.nome || "-")}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}` : "",
+    forma: p.pag || "",
+    trocoCombinado: p.troco,
+    botao: "Registrar pagamento",
+    canal: p.modo === "entrega" ? "entrega" : "balcao", antecipado: !!p.painel, // lote 8: "Pago no app" só em pedido lançado pela loja
+  });
+  if (!r) return;
+  /* esperado (revisão da Etapa 3): o valor que a janela mostrava; se o pedido mudou nesse meio tempo, o servidor recusa */
+  const pago = await Fomito.pedidos.pagar(p.num, { forma: r.forma, recebido: r.recebido, caixa: r.caixa, esperado: Fomito.pedidos.aCobrar(p) });
+  renderPedidos();
+  toast(`Pagamento do pedido #${p.num} registrado: ${moeda(pago.aCobrar)}${pago.trocoDado ? `, troco de ${moeda(pago.trocoDado)}` : ""}.`, "check");
 }
 
 /* Quadro de Pedidos mais largo que a tela: rola para o lado (setas, arrastar ou Shift + roda) */
@@ -677,8 +1064,8 @@ document.addEventListener("click", (e) => {
 document.addEventListener("click", async (e) => {
   const reimprimir = e.target.closest("[data-cupom]");
   if (reimprimir) return mostrarCupom(Fomito.pedidos.doNumero(reimprimir.dataset.cupom), false);
-  const pagar = e.target.closest("[data-pagar-antes]");
-  if (pagar) return janelaPagoAntes(Fomito.pedidos.doNumero(pagar.dataset.pagarAntes)).catch(() => {});
+  const pagamentoPedido = e.target.closest("[data-pagamento]");
+  if (pagamentoPedido) return janelaPagamentoPedido(Fomito.pedidos.doNumero(pagamentoPedido.dataset.pagamento));
 
   const b = e.target.closest("[data-avancar]");
   if (!b) return;
@@ -690,11 +1077,18 @@ document.addEventListener("click", async (e) => {
   if (!Fomito.turno.conferir({ novo: aceitou })) return;
   /* Cliente retirou no balcão: antes de concluir, registra como pagou (vai para o caixa) */
   let pagamento;
-  if (acao.proximo === "concluido" && !antes.pagoAntes) { // já pago antes: só retira
+  if (acao.proximo === "concluido" && !pagoAntes(antes)) { // pago antes (botão "Pagamento"): só confirma a retirada
     pagamento = await janelaRetirada(antes);
     if (!pagamento) return;
   }
-  const p = await Fomito.pedidos.avancar(antes.num, pagamento);
+  let p;
+  try { p = await Fomito.pedidos.avancar(antes.num, pagamento, antes.status); }
+  catch (err) {
+    /* 409: o pedido mudou em outro aparelho (ex.: "Este pedido já foi pago. Não cobre o cliente de novo."): avisa e atualiza */
+    toast(err.message || "Não foi possível concluir a operação. Tente novamente.", "info");
+    if (err.status === 409) { await Fomito.sincronizar().catch(() => {}); pedidosSincronizados(); renderPedidos(); }
+    return;
+  }
   pedidosSincronizados();
   renderPedidos();
 
@@ -708,17 +1102,18 @@ document.addEventListener("click", async (e) => {
 
 /* "Cliente retirou": como ele pagou no balcão. Convênio não cobra. */
 function janelaRetirada(p) {
-  const total = totalPedido(p);
+  const total = p.pag === "convenio" ? totalPedido(p) : Fomito.pedidos.aCobrar(p); // com o desconto ou acréscimo do pedido, se houver
   return janelaPagamento({
-    titulo: `Cliente retirou · #${p.num}`,
+    titulo: `Confirmar retirada · pedido #${p.num}`,
     subtitulo: p.cliente,
     total,
-    combinado: p.pag ? `Combinado: ${Fomito.formaPag(p.pag)?.nome || "-"}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}` : "Pagamento na retirada",
+    ...(p.ajustePedido ? { rotuloTotal: `Valor a cobrar (${textoAjuste(p.ajustePedido).toLowerCase()})` } : {}),
+    combinado: p.pag ? `Forma informada pelo cliente: ${Fomito.esc(Fomito.formaPag(p.pag)?.nome || "-")}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}` : "Pagamento na retirada",
     forma: p.pag === "convenio" ? "convenio" : p.pag || "",
     trocoCombinado: p.troco,
-    botao: p.pag === "convenio" ? "Cliente retirou" : "Recebi e o cliente retirou",
+    botao: p.pag === "convenio" ? "Confirmar retirada" : "Confirmar recebimento e retirada",
     ajuste: p.pag !== "convenio", // desconto ou valor a mais, com motivo (item 20)
-  }).then((r) => r && { forma: r.forma, recebido: r.recebido, ajuste: r.ajuste, caixa: r.caixa });
+  }).then((r) => r && { forma: r.forma, recebido: r.recebido, ajuste: r.ajuste, caixa: r.caixa, esperado: total }); // esperado: o valor mostrado (revisão da Etapa 3)
 }
 
 /**
@@ -730,16 +1125,22 @@ function janelaRetirada(p) {
  *   ou dar de desconto e quitar (com motivo).
  * Devolve { forma, valor, recebido, obs, ajuste, desconto } ou null se fechar a janela.
  */
-function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor do pedido", combinado = "", forma = "", trocoCombinado = null, botao = "Confirmar", valorEditavel = false, observacao = false, ajuste = false, descontoConvenio = false }) {
+/* enviar (Lote 3C, convênio): a janela envia com ela aberta. Deu certo: fecha com { ...resultado, feito }. Sem resposta
+   ou nada enviado: fica aberta, com os campos, para tocar de novo (a mesma chave). Outro erro: fecha com { erro }.
+   canal e antecipado (Etapa 5 · lote 8): as formas do canal no cadastro; avisarForma (lote 9c): avisa quando a forma
+   informada foi desligada. */
+function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor do pedido", combinado = "", forma = "", trocoCombinado = null, botao = "Confirmar", valorEditavel = false, observacao = false, ajuste = false, descontoConvenio = false, enviar = null, canal = "balcao", antecipado = false, avisarForma = true }) {
   const arred = (n) => Math.round(n * 100) / 100;
-  const numero = (t) => parseFloat(String(t).replace(/\./g, "").replace(",", ".")) || 0;
+  const numero = (t) => Fomito.valor(t); // aceita "50,00" e "50.00"
   const convenio = forma === "convenio";
-  const r = { forma, recebido: "", valor: total.toFixed(2).replace(".", ","), obs: "", quitar: false, motivo: "", caixa: null };
+  const formas = Fomito.formasDoCanal(canal, { antecipado }); // lote 8: as formas ligadas do canal no cadastro
+  /* Lote 9c (revisão): começa na forma informada só se ela vale neste canal; desligada depois (ou de outro canal) → escolher outra */
+  const formaVale = !forma || convenio || formas.some((f) => f.id === forma);
+  const r = { forma: formaVale ? forma : "", recebido: "", valor: total.toFixed(2).replace(".", ","), obs: "", quitar: false, motivo: "", caixa: null };
   /* Em qual caixa entra (caixas do restaurante): já vem o da pessoa; dá para trocar */
   const CR = Fomito.caixasReceber;
   const pessoa = usuarioLogado.nome;
   r.caixa = CR.acertar(null, r.forma, pessoa);
-  const formas = Fomito.formasAtivas();
   const AV = Fomito.ajusteValor;
   const aj = AV.novo();
   const comAjuste = ajuste && !convenio;
@@ -752,12 +1153,12 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
     if (!caixaAberto()) return "O caixa está fechado. Abra o caixa (menu Caixa) para registrar o pagamento.";
     if (comAjuste && AV.problema(aj, total)) return AV.problema(aj, total);
     if (!(valor() > 0)) return "Informe o valor.";
-    if (valorEditavel && valor() > total + 0.005) return `O valor não pode passar de ${moeda(total)}.`;
-    if (falta() && r.quitar && r.motivo.trim().length < 3) return "Escreva o motivo do desconto.";
-    if (!r.forma) return "Escolha a forma de pagamento.";
+    if (valorEditavel && valor() > total + 0.005) return `O valor não pode ultrapassar ${moeda(total)}.`;
+    if (falta() && r.quitar && r.motivo.trim().length < 3) return "Informe o motivo do desconto.";
+    if (!r.forma) return "Selecione a forma de pagamento.";
     if (!convenio && CR.problema(r.forma, r.caixa, pessoa)) return CR.problema(r.forma, r.caixa, pessoa);
     if (r.forma !== "dinheiro") return null;
-    if (!r.recebido) return "Informe quanto o cliente entregou em dinheiro para calcular o troco.";
+    if (!r.recebido) return "Informe o valor recebido em dinheiro para calcular o troco.";
     if (numero(r.recebido) < valor()) return `Faltam ${moeda(valor() - numero(r.recebido))} para cobrir o valor.`;
     return null;
   };
@@ -781,15 +1182,15 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
     const f = falta();
     if (!f) return "";
     return `
-      <div class="campo"><span class="rotulo-campo">E os ${moeda(f)} que faltam?</span>
+      <div class="campo"><span class="rotulo-campo">Como tratar a diferença de ${moeda(f)}?</span>
         <div class="escolha-falta">
-          <button type="button" class="opcao ${!r.quitar ? "ativa" : ""}" data-quitar="0"><span class="opcao__titulo pequeno">Deixar em aberto</span><span class="pequeno fraco">Fica para o próximo acerto</span></button>
-          <button type="button" class="opcao ${r.quitar ? "ativa" : ""}" data-quitar="1"><span class="opcao__titulo pequeno">Dar de desconto</span><span class="pequeno fraco">Quita o convênio agora</span></button>
+          <button type="button" class="opcao ${!r.quitar ? "ativa" : ""}" data-quitar="0"><span class="opcao__titulo pequeno">Deixar em aberto</span><span class="pequeno fraco">Mantém o valor para o próximo acerto</span></button>
+          <button type="button" class="opcao ${r.quitar ? "ativa" : ""}" data-quitar="1"><span class="opcao__titulo pequeno">Conceder desconto</span><span class="pequeno fraco">Quita o convênio agora</span></button>
         </div></div>
       ${r.quitar ? `
         <div class="ajuste-dif ajuste-dif--desconto"><span>Desconto</span><strong class="num">− ${moeda(f)}</strong></div>
         <div class="campo"><label for="motivoDesconto">Motivo do desconto <span class="obrigatorio">*</span></label>
-          <input class="input" id="motivoDesconto" maxlength="200" placeholder="Ex.: arredondou a conta, o dono autorizou" value="${r.motivo.replace(/"/g, "&quot;")}"></div>` : ""}`;
+          <input class="input" id="motivoDesconto" maxlength="200" placeholder="Ex.: arredondamento da conta autorizado pelo proprietário" value="${r.motivo.replace(/"/g, "&quot;")}"></div>` : ""}`;
   };
 
   return new Promise((resolver) => {
@@ -797,30 +1198,32 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
     camada.className = "sobreposicao sobreposicao--centro";
     document.body.appendChild(camada);
     let enviado = false;
+    let enviando = false; // Lote 3C (segunda revisão): com o envio no ar, Esc e o fundo não fecham a janela
     const fechar = (resultado) => { camada.remove(); document.removeEventListener("keydown", tecla); resolver(resultado); };
-    const tecla = (e) => { if (e.key === "Escape") fechar(null); };
+    const tecla = (e) => { if (e.key === "Escape" && !enviando) fechar(null); };
     document.addEventListener("keydown", tecla);
     const desenhar = () => {
       camada.innerHTML = `
         <div class="folha receber" style="--largura:460px">
-          <div class="folha__topo"><div class="pilha" style="gap:2px"><h2>${titulo}</h2><span class="pequeno suave">${subtitulo}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+          <div class="folha__topo"><div class="pilha" style="gap:2px"><h2>${Fomito.esc(titulo)}</h2><span class="pequeno suave">${Fomito.esc(subtitulo)}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
           <div class="receber__total"><span class="rotulo">${rotuloTotal}</span><span class="preco">${moeda(total)}</span>${combinado ? `<span class="pequeno suave">${combinado}</span>` : ""}</div>
           ${comAjuste ? AV.html(aj, total) : ""}
           ${valorEditavel ? `
-            <div class="campo"><label for="valorPagamento">Valor que o cliente está pagando agora</label>
+            <div class="campo"><label for="valorPagamento">Valor pago pelo cliente agora</label>
               <input class="input num" id="valorPagamento" inputmode="decimal" value="${r.valor}">
-              <span class="pequeno fraco">Para pagar só uma parte, diminua o valor.</span></div>` : ""}
+              <span class="pequeno fraco">Para pagamento parcial, reduza o valor.</span></div>` : ""}
           ${descontoConvenio ? `<div id="blocoFalta" class="pilha" style="gap:10px">${blocoFalta()}</div>` : ""}
           ${convenio
-            ? `<div class="aviso aviso--convenio">${icone("conta", "ic--sm")}<span><b>Convênio:</b> não cobre nada. O valor vai para a conta do cliente na loja.</span></div>`
-            : `<div class="campo"><span class="rotulo-campo">Como o cliente pagou?</span>
+            ? `<div class="aviso aviso--convenio">${icone("conta", "ic--sm")}<span><b>Convênio:</b> não realize cobrança. O valor será lançado na conta do cliente na loja.</span></div>`
+            : `${formaVale || !avisarForma ? "" : `<div class="aviso">${icone("info", "ic--sm")}<span>A forma ${Fomito.esc(Fomito.nomeForma(forma))} foi desligada; escolha outra.</span></div>`}
+              <div class="campo"><span class="rotulo-campo">Forma de pagamento</span>
                 <div class="formas-painel">
-                  ${formas.map((f) => `<button class="opcao ${r.forma === f.id ? "ativa" : ""}" data-forma="${f.id}"><span class="opcao__icone">${icone(f.icone, "ic--sm")}</span><span class="opcao__titulo pequeno">${f.nome}</span></button>`).join("")}
+                  ${formas.map((f) => `<button class="opcao ${r.forma === f.id ? "ativa" : ""}" data-forma="${f.id}"><span class="opcao__icone">${icone(f.icone, "ic--sm")}</span><span class="opcao__titulo pequeno">${Fomito.esc(f.nome)}</span></button>`).join("")}
                 </div></div>
               ${CR.html(r.forma, pessoa, r.caixa)}`}
           ${r.forma === "dinheiro" ? `
             <div class="campo"><label for="recebidoPagamento">Valor recebido em dinheiro <span class="obrigatorio">*</span></label>
-              <input class="input num ${r.recebido ? "" : "input--pendente"}" id="recebidoPagamento" inputmode="decimal" placeholder="Quanto o cliente entregou" value="${r.recebido}">
+              <input class="input num ${r.recebido ? "" : "input--pendente"}" id="recebidoPagamento" inputmode="decimal" placeholder="Valor entregue pelo cliente" value="${r.recebido}">
               <div class="notas" id="notasPagamento">${botoesNotas()}</div>
             </div>
             <div id="caixaTroco">${blocoTroco()}</div>` : ""}
@@ -841,18 +1244,29 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
     };
     /* Muda a escolha "em aberto / desconto" sem tirar o cursor do campo de valor */
     const desenharFalta = () => { const el = $("#blocoFalta", camada); if (el && !el.contains(document.activeElement)) el.innerHTML = blocoFalta(); };
-    const confirmar = () => {
+    const confirmar = async () => {
       if (problema() || enviado) return;
       enviado = true; // um clique só
-      fechar({
+      const resultado = {
         forma: r.forma, valor: valor(), recebido: r.forma === "dinheiro" ? arred(numero(r.recebido)) : null, obs: r.obs.trim(), caixa: convenio ? null : r.caixa,
         ajuste: comAjuste ? AV.paraEnviar(aj, total) : null,
         desconto: falta() && r.quitar ? { motivo: r.motivo.trim(), valor: falta() } : null,
-      });
+      };
+      if (!enviar) return fechar(resultado);
+      enviando = true;
+      try {
+        fechar({ ...resultado, feito: await enviar(resultado) });
+      } catch (err) {
+        if (!(err.semResposta || err.naoEnviado)) return fechar({ ...resultado, erro: err });
+        enviado = false; // a janela continua aberta, com os campos: tocar de novo reenvia o mesmo recebimento
+        toast(err.message, "info");
+      } finally {
+        enviando = false;
+      }
     };
     desenhar();
     camada.addEventListener("click", (e) => {
-      if (e.target === camada || e.target.closest("[data-fechar]")) return fechar(null);
+      if (e.target === camada || e.target.closest("[data-fechar]")) return enviando ? toast("Aguarde: o pagamento ainda está sendo enviado.", "info") : fechar(null);
       const acao = comAjuste ? AV.clique(e, aj) : null;
       if (acao === "redesenhar") { desenhar(); return $("#ajusteCobrado", camada)?.focus(); }
       if (acao === "parcial") return parcial();
@@ -880,7 +1294,7 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
 /* Janela com a prévia do cupom de 80mm. Ao aceitar, já manda imprimir. */
 function mostrarCupom(p, aoAceitar) {
   janelaCupom({
-    titulo: aoAceitar ? "Pedido aceito" : "Cupom do pedido",
+    titulo: aoAceitar ? (p.semCozinha ? "Pedido aceito" : "Pedido iniciado") : "Cupom do pedido",
     texto: alertas.textoCupom(comTotal(p)),
     imprimir: () => alertas.imprimirCupom(comTotal(p)),
     aoAceitar,
@@ -892,7 +1306,7 @@ function mostrarCupomComanda(mesa, indice, aoAceitar) {
   const c = Fomito.comandas.daMesa(mesa);
   if (!c?.rodadas[indice]) return;
   janelaCupom({
-    titulo: aoAceitar ? `${Fomito.comandas.mesaTexto(mesa)} aceita` : `Comanda · ${Fomito.comandas.mesaTexto(mesa)}`,
+    titulo: aoAceitar ? `${Fomito.comandas.mesaTexto(mesa)}: pedido iniciado` : `Comanda · ${Fomito.comandas.mesaTexto(mesa)}`,
     texto: alertas.textoCupomComanda(c, indice),
     imprimir: () => alertas.imprimirComanda(c, indice),
     aoAceitar,
@@ -914,8 +1328,8 @@ function janelaCupom({ titulo, texto, imprimir, aoAceitar }) {
       <div class="cupom"><pre>${texto.replace(/</g, "&lt;")}</pre></div>
 
       <div class="linha" style="gap:10px">
-        <button class="btn btn--contorno" data-imprimir style="flex:1">${icone("impressora", "ic--sm")} ${aoAceitar ? "Imprimir de novo" : "Imprimir"}</button>
-        <button class="btn btn--primario" data-fechar style="flex:1">Pronto</button>
+        <button class="btn btn--contorno" data-imprimir style="flex:1">${icone("impressora", "ic--sm")} ${aoAceitar ? "Imprimir novamente" : "Imprimir"}</button>
+        <button class="btn btn--primario" data-fechar style="flex:1">Fechar</button>
       </div>
     </div>`;
   document.body.appendChild(camada);
@@ -952,159 +1366,7 @@ function avisarPedidoNovo(texto) {
    Ficam em arquivos próprios: cardapio.js, clientes.js e pedido.js */
 
 /* ---------- 7. EQUIPE ----------
-   O administrador cria o acesso de cada funcionário e escolhe o tipo:
-   garçom (comandas das mesas) ou motoboy (entregas). */
-const TIPOS_FUNCIONARIO = {
-  atendente: {
-    icone: "pedidos", sub: "Cuida dos pedidos, da expedição e do caixa",
-    regras: [["check", "Entra pelo Portal e vai direto para os Pedidos do painel"], ["check", "Aceita, marca em preparo e pronto: entrega o pedido ao motoboy ou ao garçom"], ["check", "Lança pedidos, cuida das comandas, do caixa e dos clientes"], ["sino", "Ouve o alerta de pedido novo"]],
-    nao: "Não vê o faturamento, não mexe no cardápio nem nas configurações e não cria acessos",
-  },
-  garcom: {
-    icone: "mesa", sub: "Atende as mesas pelas comandas",
-    regras: [["check", "Entra pelo Portal e vai direto para as comandas"], ["check", "Lança itens, serve os pedidos prontos e fecha a conta"], ["sino", "Recebe aviso quando um pedido da mesa fica pronto"]],
-    nao: "Não acessa o painel, o financeiro nem as configurações",
-  },
-  motoboy: {
-    icone: "entrega", sub: "Leva as entregas e recebe o pagamento",
-    regras: [["check", "Entra pelo Portal e vai direto para as entregas"], ["check", "Vê os pedidos prontos separados por bairro, com o endereço em destaque"], ["check", "Recebe o pagamento, informa o troco e finaliza a entrega"], ["sino", "Recebe aviso quando um pedido fica pronto para sair"]],
-    nao: "Não acessa o painel, o financeiro nem as configurações",
-  },
-};
-let tipoNovoFuncionario = "atendente";
-
-function renderEquipe() {
-  const usuarios = sessao.usuarios();
-  const perfis = sessao.PERFIS;
-  const tipo = TIPOS_FUNCIONARIO[tipoNovoFuncionario];
-  const qtd = (perfil) => usuarios.filter((u) => u.perfil === perfil).length;
-  $('[data-secao="equipe"].secao').innerHTML = `
-    <div class="duas-colunas">
-      <div class="card painel-card">
-        <div class="painel-card__topo"><h3>Pessoas com acesso</h3><span class="pequeno fraco">${[["atendente", "atendente", "atendentes"], ["garcom", "garçom", "garçons"], ["motoboy", "motoboy", "motoboys"]].filter(([p]) => qtd(p)).map(([p, um, varios]) => `${qtd(p)} ${qtd(p) === 1 ? um : varios}`).join(" · ") || "Só o administrador"}</span></div>
-        <div>
-          ${usuarios.map((u) => `
-            <div class="membro">
-              <span class="avatar">${iniciais(u.nome)}</span>
-              <div class="membro__info"><span class="forte">${u.nome}</span><span class="pequeno suave">Usuário: ${u.usuario}</span></div>
-              <span class="tag tag--${perfis[u.perfil].cor}">${perfis[u.perfil].nome}</span>
-              <span class="membro__acoes">
-                <button class="btn-icone" data-editar-membro="${u.usuario}" aria-label="Editar ${u.nome}" title="Editar nome, usuário, tipo e senha">${icone("editar", "ic--sm")}</button>
-                ${u.perfil !== "admin" ? `<button class="btn-icone" data-remover="${u.usuario}" aria-label="Remover ${u.nome}" title="Remover acesso">${icone("lixo", "ic--sm")}</button>` : ""}
-              </span>
-            </div>`).join("")}
-        </div>
-      </div>
-
-      <form class="card painel-card" id="formFuncionario" novalidate>
-        <div class="pilha" style="gap:2px"><h3>Novo funcionário</h3><p class="pequeno suave">Escolha o tipo, crie o usuário e passe a senha para a pessoa.</p></div>
-        <div class="campo">
-          <span class="rotulo-campo">Tipo de funcionário</span>
-          <div class="tipos-funcionario">
-            ${Object.entries(TIPOS_FUNCIONARIO).map(([id, t]) => `
-              <button type="button" class="opcao ${id === tipoNovoFuncionario ? "ativa" : ""}" data-tipo-funcionario="${id}">
-                <span class="opcao__icone">${icone(t.icone)}</span>
-                <span class="opcao__texto"><span class="opcao__titulo">${perfis[id].nome}</span><span class="opcao__sub">${t.sub}</span></span>
-                <span class="opcao__radio"></span>
-              </button>`).join("")}
-          </div>
-        </div>
-        <div class="campo"><label for="gNome">Nome</label><input class="input" id="gNome" placeholder="${tipoNovoFuncionario === "motoboy" ? "Ex.: Pedro Alves" : "Ex.: Paula Souza"}"></div>
-        <div class="form-grade">
-          <div class="campo"><label for="gUsuario">Usuário</label><input class="input" id="gUsuario" placeholder="${tipoNovoFuncionario === "motoboy" ? "Ex.: pedro" : "Ex.: paula"}" autocomplete="off"></div>
-          <div class="campo"><label for="gSenha">Senha</label><input class="input" id="gSenha" placeholder="Mínimo 4 caracteres" autocomplete="new-password"></div>
-        </div>
-        <p class="form-erro" id="gErro" hidden></p>
-        <button class="btn btn--primario" type="submit">${icone("mais", "ic--sm")} Criar acesso de ${perfis[tipoNovoFuncionario].nome.toLowerCase()}</button>
-        <div class="regras">
-          <span class="rotulo">O que o ${perfis[tipoNovoFuncionario].nome.toLowerCase()} pode fazer</span>
-          ${tipo.regras.map(([ic, texto]) => `<span class="regra">${icone(ic, "ic--sm")}${texto}</span>`).join("")}
-          <span class="regra">${icone("fechar", "ic--sm")}${tipo.nao}</span>
-        </div>
-      </form>
-    </div>`;
-
-  /* O atendente só vê quem tem acesso: não cria nem remove */
-  if (!ehAdmin) {
-    $("#formFuncionario").remove();
-    $$('[data-secao="equipe"].secao [data-remover], [data-secao="equipe"].secao [data-editar-membro]').forEach((b) => b.remove());
-    return;
-  }
-  $("#formFuncionario").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const nome = $("#gNome").value.trim();
-    const usuario = $("#gUsuario").value.trim().toLowerCase();
-    const senha = $("#gSenha").value;
-    const erro = !nome || !usuario ? "Preencha o nome e o usuário."
-      : senha.length < 4 ? "A senha precisa ter pelo menos 4 caracteres."
-      : await sessao.criarUsuario({ nome, usuario, senha, perfil: tipoNovoFuncionario });
-    if (erro) { $("#gErro").textContent = erro; $("#gErro").hidden = false; return; }
-    renderEquipe();
-    toast(`Acesso de ${perfis[tipoNovoFuncionario].nome.toLowerCase()} criado para ${nome}. Usuário: ${usuario}`, "equipe");
-  });
-  $('[data-secao="equipe"].secao').onclick = async (e) => {
-    const tipoBotao = e.target.closest("[data-tipo-funcionario]");
-    if (tipoBotao) { tipoNovoFuncionario = tipoBotao.dataset.tipoFuncionario; return renderEquipe(); }
-    const editar = e.target.closest("[data-editar-membro]");
-    if (editar) return editarMembro(editar.dataset.editarMembro);
-    const b = e.target.closest("[data-remover]");
-    if (!b) return;
-    if (!(await Fomito.confirmar("Remover acesso?", `O usuário <b>${b.dataset.remover}</b> sai do sistema na hora e não consegue mais entrar.`, "Remover acesso"))) return;
-    await sessao.removerUsuario(b.dataset.remover);
-    renderEquipe();
-    toast("Acesso removido", "lixo");
-  };
-}
-
-/* Editar um funcionário: nome, usuário de login, tipo e senha nova (opcional) */
-function editarMembro(login) {
-  const u = sessao.usuarios().find((x) => x.usuario === login);
-  if (!u) return;
-  const perfis = sessao.PERFIS;
-  const euMesmo = u.usuario === usuarioLogado.usuario;
-  const camada = document.createElement("div");
-  camada.className = "sobreposicao sobreposicao--centro";
-  camada.innerHTML = `
-    <form class="folha" style="--largura:440px;display:flex;flex-direction:column;gap:14px" novalidate>
-      <div class="folha__topo"><div class="linha" style="gap:12px"><span class="avatar">${iniciais(u.nome)}</span><div class="pilha" style="gap:0"><h2>Editar acesso</h2><span class="pequeno suave">${u.nome}${euMesmo ? " (você)" : ""}</span></div></div><button type="button" class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
-      <div class="campo"><label for="eNome">Nome</label><input class="input" id="eNome" maxlength="60" value="${u.nome.replace(/"/g, "&quot;")}"></div>
-      <div class="form-grade">
-        <div class="campo"><label for="eUsuario">Usuário (para entrar)</label><input class="input" id="eUsuario" maxlength="30" autocomplete="off" value="${u.usuario}"></div>
-        <div class="campo"><label for="ePerfil">Tipo</label><select class="input" id="ePerfil" ${euMesmo ? "disabled" : ""}>${Object.entries(perfis).map(([id, p]) => `<option value="${id}" ${id === u.perfil ? "selected" : ""}>${p.nome}</option>`).join("")}</select></div>
-      </div>
-      <div class="campo">
-        <label for="eSenha">Senha nova <span class="fraco">(deixe em branco para manter)</span></label>
-        <div class="campo-senha"><input class="input" id="eSenha" type="password" autocomplete="new-password" placeholder="Mínimo 4 caracteres"><button type="button" class="link pequeno" data-ver-senha>Mostrar</button></div>
-      </div>
-      ${u.perfil === "motoboy" ? `<p class="pequeno fraco">Se mudar o nome, as entregas em rota e a bolsa de hoje passam para o nome novo.</p>` : ""}
-      ${euMesmo ? `<p class="pequeno fraco">Você não pode mudar o seu próprio tipo de acesso.</p>` : ""}
-      <p class="form-erro" id="eErro" hidden></p>
-      <button class="btn btn--primario btn--bloco" type="submit" data-ok>${icone("check", "ic--sm")} Salvar alterações</button>
-    </form>`;
-  document.body.appendChild(camada);
-  const form = camada.querySelector("form");
-  camada.addEventListener("click", (e) => {
-    if (e.target === camada || e.target.closest("[data-fechar]")) return camada.remove();
-    const ver = e.target.closest("[data-ver-senha]");
-    if (ver) { const i = $("#eSenha", camada); i.type = i.type === "password" ? "text" : "password"; ver.textContent = i.type === "password" ? "Mostrar" : "Esconder"; }
-  });
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const nome = $("#eNome", camada).value.trim();
-    const usuario = $("#eUsuario", camada).value.trim().toLowerCase();
-    const senha = $("#eSenha", camada).value;
-    const perfil = $("#ePerfil", camada).value;
-    const mostrar = (t) => { $("#eErro", camada).textContent = t; $("#eErro", camada).hidden = false; };
-    if (!nome || !usuario) return mostrar("Preencha o nome e o usuário.");
-    if (senha && senha.length < 4) return mostrar("A senha nova precisa ter pelo menos 4 caracteres.");
-    const erro = await sessao.editarUsuario(u.usuario, { nome, usuario, perfil, senha });
-    if (erro) return mostrar(erro);
-    camada.remove();
-    if (euMesmo) { usuarioLogado.nome = nome; usuarioLogado.usuario = usuario; $("#avatar").textContent = iniciais(nome); }
-    renderEquipe();
-    toast(senha ? `${nome}: dados e senha atualizados` : `${nome} atualizado`, "check");
-  });
-}
+   Pessoas e Perfis (Etapa 4, lote 6): em equipe.js (renderEquipe). */
 
 /* ---------- 8. CONFIGURAÇÕES ---------- */
 let abaConfig = "marca";
@@ -1112,22 +1374,34 @@ let rascunho = null; // cópia das configurações enquanto o dono edita
 
 /* "Restaurar" volta ao padrão SÓ a parte da aba aberta (antes voltava tudo, até as cores) */
 const RESTAURAR = {
-  marca: { nome: "cores e fontes", texto: "As cores e as fontes da marca voltam ao padrão. O nome, a frase e a logo continuam.",
+  marca: { nome: "cores e fontes", texto: "As cores e as fontes da marca serão restauradas ao padrão. O nome, a frase e a logo serão mantidos.",
     aplicar: (p) => { const { corPrincipal, corDestaque, fonteTitulo, fonteTexto } = p.marca; Object.assign(rascunho.marca, { corPrincipal, corDestaque, fonteTitulo, fonteTexto }); } },
-  whatsapp: { nome: "mensagens", texto: "Os textos das mensagens automáticas voltam ao padrão. A conexão do WhatsApp continua.",
+  whatsapp: { nome: "mensagens", texto: "Os textos das mensagens automáticas serão restaurados ao padrão. A conexão do WhatsApp será mantida.",
     aplicar: (p) => { rascunho.whatsapp.modelos = p.whatsapp.modelos; } },
-  impressao: { nome: "impressora e som", texto: "A notinha, a impressora e o som voltam ao padrão.",
+  impressao: { nome: "impressora e som", texto: "O cupom, a impressora e o som serão restaurados ao padrão.",
     aplicar: (p) => { rascunho.impressao = p.impressao; rascunho.som = p.som; } },
 };
 
+/* Abas de Configurações. "Caixa" (Etapa 1) abre a página do cadastro dos caixas (seção contas, financeiro.js),
+   que mostra esta mesma barra no topo */
+/* Etapa 5 · lote 5: "Loja e entrega" virou "Funcionamento" (o id "loja" continua) e a taxa e o tempo foram para "Entrega" */
+const ABAS_CONFIG = [["marca", "paleta", "Sua marca"], ["whatsapp", "whatsapp", "WhatsApp"], ["impressao", "impressora", "Impressora e som"], ["loja", "loja", "Funcionamento"], ["entrega", "entrega", "Entrega"], ["caixa", "dinheiro", "Caixa"]];
+const barraAbasConfig = (ativa) => `<nav class="abas">${ABAS_CONFIG.map(([id, ic, nome]) => `<button class="aba ${ativa === id ? "ativo" : ""}" data-aba="${id}">${icone(ic, "ic--sm")}${nome}</button>`).join("")}</nav>`;
+/** Toque numa aba de Configurações, de qualquer uma das duas páginas */
+function irAbaConfig(id) {
+  if (id === "caixa") return abrirSecao("contas");
+  if (id !== "entrega") rascunhoEntrega = null; // saiu da aba Entrega: o rascunho dela é esquecido (lote 5b)
+  abaConfig = id;
+  if (secaoAtual === "configuracoes") renderConfiguracoes(); else abrirSecao("configuracoes");
+}
+
 function renderConfiguracoes() {
   rascunho ||= Fomito.config.ler();
-  const abas = [["marca", "paleta", "Sua marca"], ["whatsapp", "whatsapp", "WhatsApp"], ["impressao", "impressora", "Impressora e som"], ["loja", "loja", "Loja e entrega"]];
   $('[data-secao="configuracoes"].secao').innerHTML = `
-    <nav class="abas">${abas.map(([id, ic, nome]) => `<button class="aba ${abaConfig === id ? "ativo" : ""}" data-aba="${id}">${icone(ic, "ic--sm")}${nome}</button>`).join("")}</nav>
-    <div id="conteudoConfig">${{ marca: configMarca, whatsapp: configWhatsApp, impressao: configImpressao, loja: configLoja }[abaConfig]()}</div>
+    ${barraAbasConfig(abaConfig)}
+    <div id="conteudoConfig">${{ marca: configMarca, whatsapp: configWhatsApp, impressao: configImpressao, loja: configLoja, entrega: configEntrega }[abaConfig]()}</div>
     <div class="barra-salvar">
-      <span class="pequeno suave">As mudanças valem para o cardápio, o Portal, o painel e as comandas.</span>
+      <span class="pequeno suave">As alterações se aplicam ao cardápio, ao Portal, ao painel e às comandas.</span>
       <span class="linha" style="gap:8px">
         ${RESTAURAR[abaConfig] ? `<button class="btn btn--contorno" id="cfgRestaurar">Restaurar ${RESTAURAR[abaConfig].nome}</button>` : ""}
         <button class="btn btn--primario" id="cfgSalvar">Salvar alterações</button>
@@ -1143,7 +1417,7 @@ function configMarca() {
   return `
     <div class="duas-colunas">
       <div class="card painel-card">
-        <div class="pilha" style="gap:2px"><h3>Identidade do restaurante</h3><p class="pequeno suave">O Fomito é a plataforma. Aqui o restaurante coloca a própria marca.</p></div>
+        <h3>Identidade do restaurante</h3>
         <div class="form-grade">
           <div class="campo"><label for="mNome">Nome do restaurante</label><input id="mNome" class="input" data-marca="nome" value="${m.nome}"></div>
           <div class="campo"><label for="mSlogan">Frase de apresentação</label><input id="mSlogan" class="input" data-marca="slogan" value="${m.slogan}"></div>
@@ -1155,7 +1429,7 @@ function configMarca() {
             <div class="pilha" style="gap:6px">
               <label class="btn btn--contorno btn--sm" for="mLogo">${icone("fotos", "ic--sm")} Enviar imagem</label>
               <input type="file" id="mLogo" accept="image/*" hidden>
-              ${m.logo ? `<button class="btn btn--sm" id="mLogoRemover" style="color:var(--vermelho-escuro)">Remover logo</button>` : `<span class="pequeno fraco">Sem logo, usamos a inicial do nome.</span>`}
+              ${m.logo ? `<button class="btn btn--sm" id="mLogoRemover" style="color:var(--vermelho-escuro)">Remover logo</button>` : `<span class="pequeno fraco">Sem logo, é exibida a inicial do nome.</span>`}
             </div>
           </div>
         </div>
@@ -1165,7 +1439,7 @@ function configMarca() {
         </div>
         <div class="linha" style="gap:10px;flex-wrap:wrap">
           <button class="btn btn--contorno btn--sm" id="mInverter" type="button">${icone("seta", "ic--sm")} Inverter as cores</button>
-          <span class="pequeno fraco">Digite o código (ex.: #1E3A8A) ou clique no quadradinho.</span>
+          <span class="pequeno fraco">Informe o código (ex.: #1E3A8A) ou clique no seletor de cor.</span>
         </div>
         <div class="campo"><label>Combinações prontas</label>
           <div class="paletas">
@@ -1180,7 +1454,7 @@ function configMarca() {
       </div>
 
       <div class="card painel-card">
-        <div class="painel-card__topo"><h3>Como o cliente vai ver</h3><span class="tag tag--cinza">Prévia</span></div>
+        <div class="painel-card__topo"><h3>Visualização do cliente</h3><span class="tag tag--cinza">Prévia</span></div>
         <div class="previa-app" id="previaApp">${previaApp(m)}</div>
       </div>
     </div>`;
@@ -1225,21 +1499,21 @@ function configWhatsApp() {
       <div class="pilha" style="gap:16px">
         <div class="card painel-card">
           <div class="painel-card__topo">
-            <div class="pilha" style="gap:2px"><h3>WhatsApp da loja</h3><p class="pequeno suave">O número da loja envia as mensagens automáticas para o cliente.</p></div>
+            <h3>WhatsApp da loja</h3>
             <span class="tag ${w.conectado ? "tag--verde" : "tag--cinza"}">${w.conectado ? "Conectado" : "Desconectado"}</span>
           </div>
           ${w.conectado
             ? `<div class="whats-conectado">${icone("whatsapp")}<div class="pilha" style="flex:1"><b>${w.numero ? `+${w.numero}` : "Número conectado"}</b><span class="pequeno suave">Pronto para enviar as mensagens automáticas</span></div><button class="btn btn--contorno btn--sm" id="wDesconectar">Desconectar</button></div>
                <div class="campo"><label for="wTesteNum">Enviar mensagem de teste</label>
                  <div class="busca-tel-painel"><input id="wTesteNum" class="input" inputmode="tel" placeholder="(11) 90000-0000"><button class="btn btn--secundario" id="wTeste">Enviar teste</button></div></div>`
-            : `<div class="linha" style="gap:10px;flex-wrap:wrap"><button class="btn btn--primario" id="wConectar">${icone("whatsapp", "ic--sm")} Conectar e gerar QR Code</button><span class="pequeno fraco">Abra o WhatsApp da loja e escaneie.</span></div>
+            : `<div class="linha" style="gap:10px;flex-wrap:wrap"><button class="btn btn--primario" id="wConectar">${icone("whatsapp", "ic--sm")} Conectar e gerar QR Code</button><span class="pequeno fraco">Abra o WhatsApp da loja e escaneie o código.</span></div>
                <div id="wQr" hidden></div>`}
         </div>
-        <div class="aviso">${icone("info", "ic--sm")}<span>Funciona como o WhatsApp Web: você lê o QR Code uma vez e o sistema fica conectado, mesmo depois de reiniciar. Use de preferência um chip só para a loja, não o seu WhatsApp pessoal.</span></div>
+        <div class="aviso">${icone("info", "ic--sm")}<span>Funciona como o WhatsApp Web: após a leitura do QR Code, o sistema permanece conectado, mesmo depois de reiniciar. Recomenda-se usar um número exclusivo da loja, e não um WhatsApp pessoal.</span></div>
       </div>
 
       <div class="card painel-card">
-        <div class="pilha" style="gap:2px"><h3>Mensagens automáticas</h3><p class="pequeno suave">Use {nome}, {pedido}, {loja}, {total}, {previsao}, {pagamento}, {mesa}, {endereco}, {motivo} (no cancelado), {comprovante} (no convênio: o sistema monta com os valores reais) e {link} (no convite para avaliar: o link que leva a Meus pedidos).</p></div>
+        <div class="pilha" style="gap:2px"><h3>Mensagens automáticas</h3><p class="pequeno suave">Variáveis disponíveis: {nome}, {pedido}, {loja}, {total}, {previsao}, {pagamento}, {mesa}, {endereco}, {motivo} (no cancelado), {comprovante} (no convênio, montado pelo sistema com os valores reais) e {link} (no convite para avaliar, o link para Meus pedidos).</p></div>
         ${Object.entries(w.modelos).map(([id, m]) => `
           <div class="modelo">
             <div class="entre"><span class="forte">${m.titulo}</span><label class="interruptor"><input type="checkbox" data-modelo-ativo="${id}" id="ativo-${id}" ${m.ativo ? "checked" : ""}><span></span></label></div>
@@ -1258,8 +1532,8 @@ function configImpressao() {
     <div class="duas-colunas">
       <div class="pilha" style="gap:16px">
         <div class="card painel-card">
-          <div class="pilha" style="gap:2px"><h3>Impressora térmica</h3><p class="pequeno suave">Compatível com impressoras de cupom de 80mm, como a POS-80.</p></div>
-          <div class="config-pag"><span>Imprimir o cupom ao aceitar o pedido</span><label class="interruptor"><input type="checkbox" id="iAuto" ${imp.aoAceitar ? "checked" : ""}><span></span></label></div>
+          <h3>Impressora térmica</h3>
+          <div class="config-pag"><span>Imprimir o cupom ao iniciar o pedido</span><label class="interruptor"><input type="checkbox" id="iAuto" ${imp.aoAceitar ? "checked" : ""}><span></span></label></div>
           <div class="form-grade">
             <div class="campo"><label for="iLargura">Largura do papel</label><select id="iLargura" class="input"><option ${imp.largura === "80mm" ? "selected" : ""}>80mm</option><option ${imp.largura === "58mm" ? "selected" : ""}>58mm</option></select></div>
             <div class="campo"><label for="iVias">Vias por pedido</label><input id="iVias" class="input" type="number" min="1" max="3" value="${imp.vias}"></div>
@@ -1268,22 +1542,22 @@ function configImpressao() {
         </div>
 
         <div class="card painel-card">
-          <div class="pilha" style="gap:2px"><h3>Som de novo pedido</h3><p class="pequeno suave">Toca um alerta no computador do caixa sempre que chega pedido.</p></div>
-          <div class="config-pag"><span>Tocar som quando chegar pedido</span><label class="interruptor"><input type="checkbox" id="sAtivo" ${som.ativo ? "checked" : ""}><span></span></label></div>
+          <h3>Som de novo pedido</h3>
+          <div class="config-pag"><span>Tocar som a cada novo pedido</span><label class="interruptor"><input type="checkbox" id="sAtivo" ${som.ativo ? "checked" : ""}><span></span></label></div>
           <div class="campo"><label for="sVolume">Volume</label><input id="sVolume" type="range" min="0.1" max="1" step="0.1" value="${som.volume}"></div>
           <button class="btn btn--contorno" id="sTeste">${icone("sino", "ic--sm")} Testar som</button>
         </div>
       </div>
       <div class="card painel-card">
         <div class="painel-card__topo"><h3>Prévia do cupom</h3><span class="tag tag--cinza">80mm</span></div>
-        <p class="pequeno suave">Toque em qualquer parte sublinhada da notinha para editar: as palavras em roxo (como TOTAL e Pagamento) e os dados do pedido de exemplo em laranja (itens, adicionais, observação, valores, taxa, total, cliente e pagamento). Os dados de exemplo servem só para o teste: não criam pedido, não entram no caixa e não mexem no cardápio.</p>
+        <p class="pequeno suave">Toque em qualquer parte sublinhada do cupom para editar: as palavras em roxo (como TOTAL e Pagamento) e os dados do pedido de exemplo em laranja (itens, adicionais, observação, valores, taxa, total, cliente e pagamento). Os dados de exemplo servem apenas para teste: não criam pedido, não entram no caixa e não alteram o cardápio.</p>
         <div class="cupom" id="previaCupom">${editorCupom(exemplo, imp)}</div>
         <div class="linha" style="gap:8px;flex-wrap:wrap">
           <button type="button" class="btn btn--contorno btn--sm" data-pteste-add>${icone("mais", "ic--sm")} Adicionar item</button>
-          <button type="button" class="btn btn--contorno btn--sm" data-pteste-modo>${icone("entrega", "ic--sm")} <span id="ptesteModoTexto">${lerPedidoTeste().modo === "entrega" ? "Mudar para retirada" : "Mudar para entrega"}</span></button>
+          <button type="button" class="btn btn--contorno btn--sm" data-pteste-modo>${icone("entrega", "ic--sm")} <span id="ptesteModoTexto">${lerPedidoTeste().modo === "entrega" ? "Alterar para retirada" : "Alterar para entrega"}</span></button>
         </div>
         <div class="linha" style="gap:16px;flex-wrap:wrap">
-          <button type="button" class="link pequeno" data-restaurar-cupom>Voltar ao modelo padrão</button>
+          <button type="button" class="link pequeno" data-restaurar-cupom>Restaurar modelo padrão</button>
           <button type="button" class="link pequeno" data-pteste-reset>Usar o último pedido real</button>
         </div>
       </div>
@@ -1296,23 +1570,23 @@ const escHtml = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;");
 /* Pedaços de uma linha do meio: as palavras (rótulos) são editáveis, os dados do pedido não */
 const pedacosEditor = (pedacos, rot) => pedacos.map((x) => (typeof x === "string"
   ? `<span class="cupom__dado">${escHtml(x)}</span>`
-  : `<span class="cupom__rotulo" contenteditable="plaintext-only" spellcheck="false" data-rotulo-cupom="${x.r}" title="Toque para trocar esta palavra">${escHtml(rot[x.r])}</span>`)).join("");
+  : `<span class="cupom__rotulo" contenteditable="plaintext-only" spellcheck="false" data-rotulo-cupom="${x.r}" title="Toque para alterar esta palavra">${escHtml(rot[x.r])}</span>`)).join("");
 const linhaEditor = (x, rot) => (x.col ? `<span>${pedacosEditor(x.col[0], rot)}</span><span>${pedacosEditor(x.col[1], rot)}</span>` : x.p ? pedacosEditor(x.p, rot) : escHtml(x.t));
 
 function editorCupom(pedido, imp) {
   const p = partesCupomTeste(pedido, imp);
-  const area = (zona, linhas, dica) => `<textarea class="cupom__zona" data-zona-cupom="${zona}" rows="${Math.max(1, linhas.length)}" spellcheck="false" placeholder="${dica}" aria-label="${zona === "topo" ? "Topo da notinha" : "Fim da notinha"}">${escHtml(linhas.join("\n"))}</textarea>`;
+  const area = (zona, linhas, dica) => `<textarea class="cupom__zona" data-zona-cupom="${zona}" rows="${Math.max(1, linhas.length)}" spellcheck="false" placeholder="${dica}" aria-label="${zona === "topo" ? "Topo do cupom" : "Rodapé do cupom"}">${escHtml(linhas.join("\n"))}</textarea>`;
   const ocultas = Object.entries(p.ocultaveis).filter(([k, tem]) => tem && !p.mostrar[k]);
   return `
     <div class="cupom__papel">
-      ${area("topo", p.topo, "Toque para escrever o topo (nome, CNPJ, Instagram...)")}
+      ${area("topo", p.topo, "Toque para editar o topo (nome, CNPJ, Instagram...)")}
       <div class="cupom__linha">${"-".repeat(42)}</div>
       <div class="cupom__fixo">
         ${p.meio.map((x) => linhaEditorTeste(x, p, pedido)).join("")}
         ${ocultas.map(([k]) => `<button type="button" class="cupom__mostrar" data-mostrar-linha-cupom="${k}">+ mostrar ${k === "telefoneCliente" ? "telefone" : "endereço"} do cliente</button>`).join("")}
       </div>
       <div class="cupom__linha">${"-".repeat(42)}</div>
-      ${area("fim", p.fim, "Toque para escrever o fim (agradecimento, promoção...)")}
+      ${area("fim", p.fim, "Toque para editar o rodapé (agradecimento, promoção...)")}
     </div>`;
 }
 function atualizarPreviaCupom() {
@@ -1433,7 +1707,7 @@ const botaoTeste = (attr, texto) => `<button type="button" class="cupom__mostrar
 function linhaEditorTeste(x, partes, pedido) {
   const t = lerPedidoTeste();
   const rot = partes.rotulos;
-  const ocultar = x.ocultar ? `<button type="button" class="cupom__ocultar" data-ocultar-cupom="${x.ocultar}" aria-label="Esconder esta linha" title="Esconder esta linha">×</button>` : "";
+  const ocultar = x.ocultar ? `<button type="button" class="cupom__ocultar" data-ocultar-cupom="${x.ocultar}" aria-label="Ocultar esta linha" title="Ocultar esta linha">×</button>` : "";
   if (temRotulo(x, "pedido")) return linhaTeste(`<span>${rotuloTeste("pedido", rot)} #${dadoTeste("num", t.num)}</span><span>${pedacosEditor(x.col[1], rot)}</span>`, true);
   for (const [r, campo] of [["cliente", "cliente"], ["tel", "telefone"], ["end", "endereco"]]) {
     if (temRotulo(x, r)) return linhaTeste(`${rotuloTeste(r, rot)}: ${dadoTeste(campo, t[campo])}`, false, ocultar);
@@ -1445,24 +1719,24 @@ function linhaEditorTeste(x, partes, pedido) {
       const remover = t.itens.length > 1 ? `<button type="button" class="cupom__ocultar" data-pteste-remover="${n}" aria-label="Remover este item" title="Remover este item">×</button>` : "";
       return `<div class="pteste-item">`
         + linhaTeste(`<span>${dadoTeste(`item.${n}.qtd`, qtd, "Quantidade")}x ${dadoTeste(`item.${n}.nome`, i.nome || "Item", "Nome do produto")}</span><span class="pteste-valor">${dadoTeste(`item.${n}.valor`, valorBR(numBR(i.valor) * qtd), "Valor do item (quantidade x preço)")}</span>`, true, remover)
-        + adicionais.map((a, k) => linhaTeste(`   + ${dadoTeste(`item.${n}.ad.${k}`, a, "Adicional (apague o texto para tirar)")}`)).join("")
-        + (i.obs && partes.mostrar.observacoes ? linhaTeste(`   OBS: ${dadoTeste(`item.${n}.obs`, i.obs, "Observação (apague o texto para tirar)")}`) : "")
+        + adicionais.map((a, k) => linhaTeste(`   + ${dadoTeste(`item.${n}.ad.${k}`, a, "Adicional (apague o texto para remover)")}`)).join("")
+        + (i.obs && partes.mostrar.observacoes ? linhaTeste(`   OBS: ${dadoTeste(`item.${n}.obs`, i.obs, "Observação (apague o texto para remover)")}`) : "")
         + `<div class="pteste-acoes">${botaoTeste(`data-pteste-adicional="${n}"`, "+ adicional")}${i.obs ? "" : botaoTeste(`data-pteste-obs="${n}"`, "+ observação")}</div>`
         + `</div>`;
     }).join("");
   }
   if (temRotulo(x, "taxa")) return linhaTeste(`<span>${rotuloTeste("taxa", rot)}</span><span>${dadoTeste("taxa", pedido.taxa > 0 ? valorBR(pedido.taxa) : "Grátis", "Taxa de entrega (0 ou vazio = Grátis)")}</span>`, true);
   if (temRotulo(x, "total")) {
-    const auto = String(t.total || "").trim() ? botaoTeste('data-pteste-total-auto title="Voltar a somar os itens e a taxa"', "↺ somar") : "";
-    return linhaTeste(`<span>${rotuloTeste("total", rot)}</span><span>${auto} R$ ${dadoTeste("total", valorBR(pedido.total), "Total (apague para somar sozinho)")}</span>`, true);
+    const auto = String(t.total || "").trim() ? botaoTeste('data-pteste-total-auto title="Recalcular pela soma dos itens e da taxa"', "↺ somar") : "";
+    return linhaTeste(`<span>${rotuloTeste("total", rot)}</span><span>${auto} R$ ${dadoTeste("total", valorBR(pedido.total), "Total (apague para calcular automaticamente)")}</span>`, true);
   }
   if (temRotulo(x, "pagamento")) {
-    const formas = dados.formasPagamento.map((f) => `<option value="${f.id}" ${f.id === t.pag ? "selected" : ""}>${escHtml(f.nome)}</option>`).join("");
+    const formas = Fomito.formasDoCanal("entrega").map((f) => `<option value="${f.id}" ${f.id === t.pag ? "selected" : ""}>${escHtml(f.nome)}</option>`).join("");
     const resto = x.p.slice(2).map((q) => (typeof q === "string" ? escHtml(q) : rotuloTeste(q.r, rot))).join("");
     const troco = t.pag === "dinheiro" && !numBR(t.troco) ? botaoTeste("data-pteste-troco", "+ troco") : "";
     return linhaTeste(`${rotuloTeste("pagamento", rot)}: <select class="cupom__select" data-pteste-pag aria-label="Forma de pagamento">${formas}</select> ${resto}`) + (troco ? `<div class="pteste-acoes">${troco}</div>` : "");
   }
-  if (temRotulo(x, "trocoPara")) return linhaTeste(`<span>${rotuloTeste("trocoPara", rot)}</span><span>${dadoTeste("troco", valorBR(numBR(t.troco)), "Troco para (apague para tirar)")}</span>`, true);
+  if (temRotulo(x, "trocoPara")) return linhaTeste(`<span>${rotuloTeste("trocoPara", rot)}</span><span>${dadoTeste("troco", valorBR(numBR(t.troco)), "Troco para (apague para remover)")}</span>`, true);
   return linhaTeste(linhaEditor(x, rot), !!x.col, ocultar);
 }
 
@@ -1500,7 +1774,7 @@ function redesenharPreviaTeste(focar) {
   ptesteRedesenhoPendente = false;
   atualizarPreviaCupom();
   const txt = $("#ptesteModoTexto");
-  if (txt) txt.textContent = lerPedidoTeste().modo === "entrega" ? "Mudar para retirada" : "Mudar para entrega";
+  if (txt) txt.textContent = lerPedidoTeste().modo === "entrega" ? "Alterar para retirada" : "Alterar para entrega";
   if (focar) focarDadoTeste(focar);
 }
 /* Enter confirma, Esc desiste; ao sair do pedaço, grava e redesenha a notinha (o total recalcula) */
@@ -1536,7 +1810,7 @@ let rascunhoLoja = null; // cópia dos dados da loja enquanto o dono edita
 
 function configLoja() {
   if (!rascunhoLoja) {
-    rascunhoLoja = { ...structuredClone(dados.lanchonete), formas: Object.fromEntries(dados.formasPagamento.map((f) => [f.id, f.ativa !== false])) };
+    rascunhoLoja = { ...structuredClone(dados.lanchonete) }; // lote 7: as formas saíram daqui (Configurações › Caixa › Formas de pagamento)
     /* Endereço antigo num campo só ("Av. Brasil, 1500, Centro"): separa em rua, número e bairro */
     if (!rascunhoLoja.rua && rascunhoLoja.endereco) {
       const m = rascunhoLoja.endereco.match(/^(.*?),\s*(\d+\w*|s\/?n)\s*(?:,\s*(.*))?$/i);
@@ -1561,19 +1835,38 @@ function configLoja() {
           <div class="campo"><label for="cfgFecha">Fecha às</label><input id="cfgFecha" class="input" type="time" data-loja="fecha" value="${esc(l.fecha)}"></div>
           <div class="campo" style="grid-column:1/-1"><span class="rotulo-campo">Dias de funcionamento</span>
             <div class="dias-semana">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button type="button" class="dia ${(l.dias || []).includes(d) ? "ativo" : ""}" data-dia="${d}">${Fomito.DIAS[d]}</button>`).join("")}</div>
-            <span class="pequeno suave" id="previaFuncionamento">No cardápio aparece: <b>${Fomito.textoFuncionamento(l) || "-"}</b></span></div>
+            <span class="pequeno suave" id="previaFuncionamento">Exibição no cardápio: <b>${Fomito.textoFuncionamento(l) || "-"}</b></span></div>
           <div class="campo" style="grid-column:1/-1"><label for="cfgMapa">Link do Google Maps <span class="fraco">(opcional)</span></label><input id="cfgMapa" class="input" data-loja="mapa" value="${esc(l.mapa)}" placeholder="https://maps.app.goo.gl/...">
             <span class="pequeno fraco">No Google Maps, procure a loja → Compartilhar → Copiar link. Sem o link, o cardápio abre o mapa pelo endereço.</span></div>
-          <div class="campo"><label for="cfgTaxa">Taxa de entrega (R$)</label><input id="cfgTaxa" class="input" inputmode="decimal" data-loja="taxaEntrega" value="${String(l.taxaEntrega).replace(".", ",")}"></div>
-          <div class="campo"><label for="cfgTempo">Tempo estimado</label><input id="cfgTempo" class="input" data-loja="tempoEntrega" value="${esc(l.tempoEntrega)}"></div>
         </div>
       </div>
+    </div>`;
+}
+
+/* --- Aba: Entrega (Etapa 5 · lote 5): taxa única para a cidade inteira e tempo estimado ---
+   Salva pelo PUT /loja/entrega (o PUT /cardapio não mexe mais nesses dois campos) */
+/* Lote 5b (revisão): o rascunho guarda o valor de quando foi criado ("de"). O Salvar só manda o PUT se a pessoa
+   mudou algo, e o rascunho é esquecido ao sair da aba ou de Configurações: um rascunho velho não regrava a taxa antiga */
+let rascunhoEntrega = null;
+/* Taxa em reais: só números, com até 2 casas depois da vírgula (o mesmo formato que o servidor exige) */
+const TAXA_EM_REAIS = /^\d+([.,]\d{1,2})?$/;
+
+function configEntrega() {
+  const l = dados.lanchonete;
+  if (!rascunhoEntrega) {
+    const de = { taxaEntrega: Number(l.taxaEntrega || 0), tempoEntrega: String(l.tempoEntrega || "") };
+    rascunhoEntrega = { taxaEntrega: de.taxaEntrega.toFixed(2).replace(".", ","), tempoEntrega: de.tempoEntrega, de };
+  }
+  const r = rascunhoEntrega;
+  const esc = (v) => String(v ?? "").replace(/"/g, "&quot;");
+  return `
+    <div class="duas-colunas">
       <div class="card painel-card">
-        <div class="pilha" style="gap:2px"><h3>Formas de pagamento</h3><p class="pequeno suave">O pagamento é sempre na hora: com o entregador ou com o garçom.</p></div>
-        <div>
-          ${dados.formasPagamento.map((f) => `
-            <div class="config-pag"><span class="linha" style="gap:10px"><span class="opcao__icone">${icone(f.icone, "ic--sm")}</span>${f.nome}</span>
-            <label class="interruptor"><input type="checkbox" id="pag-${f.id}" data-forma-ativa="${f.id}" ${l.formas[f.id] ? "checked" : ""}><span></span></label></div>`).join("")}
+        <h3>Entrega</h3>
+        <div class="form-grade">
+          <div class="campo"><label for="cfgTaxa">Taxa de entrega (R$)</label><input id="cfgTaxa" class="input" inputmode="decimal" data-entrega="taxaEntrega" value="${esc(r.taxaEntrega)}">
+            <span class="pequeno fraco">Valor único para toda a cidade. Com 0, o cardápio mostra "Frete grátis". Pedidos já feitos mantêm a taxa da época.</span></div>
+          <div class="campo"><label for="cfgTempo">Tempo estimado</label><input id="cfgTempo" class="input" maxlength="30" data-entrega="tempoEntrega" value="${esc(r.tempoEntrega)}" placeholder="Ex.: 35–50 min"></div>
         </div>
       </div>
     </div>`;
@@ -1587,7 +1880,7 @@ function ligarConfig() {
 
   sec.onclick = async (e) => {
     const aba = e.target.closest("[data-aba]");
-    if (aba) { abaConfig = aba.dataset.aba; return renderConfiguracoes(); }
+    if (aba) return irAbaConfig(aba.dataset.aba);
     const paleta = e.target.closest("[data-paleta]");
     if (paleta) {
       [rascunho.marca.corPrincipal, rascunho.marca.corDestaque] = paleta.dataset.paleta.split(",");
@@ -1599,7 +1892,7 @@ function ligarConfig() {
       const d = Number(dia.dataset.dia);
       rascunhoLoja.dias = (rascunhoLoja.dias || []).includes(d) ? rascunhoLoja.dias.filter((x) => x !== d) : [...(rascunhoLoja.dias || []), d];
       dia.classList.toggle("ativo");
-      $("#previaFuncionamento").innerHTML = `No cardápio aparece: <b>${Fomito.textoFuncionamento(rascunhoLoja) || "-"}</b>`;
+      $("#previaFuncionamento").innerHTML = `Exibição no cardápio: <b>${Fomito.textoFuncionamento(rascunhoLoja) || "-"}</b>`;
       return;
     }
     if (e.target.closest("#wConectar")) return conectarWhatsApp();
@@ -1611,7 +1904,7 @@ function ligarConfig() {
     }
     if (e.target.closest("#wTeste")) {
       const numero = Fomito.clientes.soDigitos($("#wTesteNum").value);
-      if (numero.length < 10) return toast("Digite o celular com DDD", "info");
+      if (numero.length < 10) return toast("Informe o celular com DDD", "info");
       await Fomito.acao("POST", "/whatsapp/teste", { numero });
       return toast("Mensagem de teste enviada", "whatsapp");
     }
@@ -1662,7 +1955,7 @@ function ligarConfig() {
       if (!real) return toast("Ainda não há pedido de entrega para copiar", "info");
       rascunho.impressao.pedidoTeste = pedidoTesteDe(real);
       redesenharPreviaTeste();
-      return toast("Exemplo trocado pelo último pedido de entrega. Salve para gravar.", "info");
+      return toast("Exemplo substituído pelo último pedido de entrega. Salve para manter a alteração.", "info");
     }
     const ocultar = e.target.closest("[data-ocultar-cupom]");
     if (ocultar) { garantirModeloEditavel().mostrar[ocultar.dataset.ocultarCupom] = false; return atualizarPreviaCupom(); }
@@ -1674,22 +1967,35 @@ function ligarConfig() {
       /* O pedido de exemplo também volta ao padrão: some item, adicional, observação, retirada e valor editado */
       rascunho.impressao.pedidoTeste = pedidoTestePadrao();
       redesenharPreviaTeste();
-      return toast("Modelo padrão de volta. Salve para gravar.", "info");
+      return toast("Modelo padrão restaurado. Salve para manter a alteração.", "info");
     }
     if (e.target.closest("#sTeste")) alertas.tocarAlerta(rascunho.som.volume);
     if (e.target.closest("#cfgRestaurar")) {
       const r = RESTAURAR[abaConfig];
-      if (!r || !(await Fomito.confirmar(`Restaurar ${r.nome}?`, `${r.texto} As outras abas não mudam.`, "Restaurar"))) return;
+      if (!r || !(await Fomito.confirmar(`Restaurar ${r.nome}?`, `${r.texto} As demais abas não serão alteradas.`, "Restaurar"))) return;
       r.aplicar(Fomito.config.padrao());
       renderConfiguracoes();
-      return toast("Padrão carregado só nesta aba. Salve para aplicar.", "info");
+      return toast("Padrão carregado apenas nesta aba. Salve para aplicar.", "info");
     }
     if (e.target.closest("#cfgSalvar")) {
+      /* Entrega primeiro: com a taxa ou o tempo inválidos, nada é salvo e a mensagem do servidor aparece */
+      if (rascunhoEntrega) {
+        const taxa = String(rascunhoEntrega.taxaEntrega).trim();
+        const tempo = String(rascunhoEntrega.tempoEntrega).trim();
+        const { de } = rascunhoEntrega;
+        const mudou = !TAXA_EM_REAIS.test(taxa) || Math.round(Number(taxa.replace(",", ".")) * 100) !== Math.round(de.taxaEntrega * 100) || tempo !== de.tempoEntrega.trim();
+        if (mudou) {
+          if (!taxa) return toast("Informe a taxa de entrega. Para frete grátis, use 0.", "info");
+          if (!TAXA_EM_REAIS.test(taxa)) return toast("Informe a taxa em reais, por exemplo 7,50.", "info");
+          await Fomito.acao("PUT", "/loja/entrega", { taxaEntrega: taxa, tempoEntrega: tempo });
+        }
+        rascunhoEntrega = null;
+      }
       await Fomito.config.salvar(rascunho);
       if (rascunhoLoja) {
-        const { formas, ...loja } = rascunhoLoja;
-        Object.assign(dados.lanchonete, loja, { taxaEntrega: parseFloat(String(loja.taxaEntrega).replace(",", ".")) || 0, mesas: Number(loja.mesas) || 0, horario: Fomito.textoFuncionamento(loja) });
-        dados.formasPagamento.forEach((f) => { f.ativa = formas[f.id]; });
+        /* Taxa e tempo de entrega são da aba Entrega: a cópia da loja não volta os valores antigos */
+        const { taxaEntrega: _taxa, tempoEntrega: _tempo, ...loja } = rascunhoLoja;
+        Object.assign(dados.lanchonete, loja, { mesas: Number(loja.mesas) || 0, horario: Fomito.textoFuncionamento(loja) });
         await Fomito.salvarCardapio();
         rascunhoLoja = null;
       }
@@ -1727,10 +2033,11 @@ function ligarConfig() {
       rascunho.whatsapp.modelos[t.dataset.modelo].texto = t.value;
       $(`#previa-${t.dataset.modelo}`).innerHTML = previaWhats(t.value);
     }
+    if (t.dataset.entrega) rascunhoEntrega[t.dataset.entrega] = t.value;
     if (t.dataset.loja) {
       rascunhoLoja[t.dataset.loja] = t.value;
       const previa = $("#previaFuncionamento");
-      if (previa) previa.innerHTML = `No cardápio aparece: <b>${Fomito.textoFuncionamento(rascunhoLoja) || "-"}</b>`;
+      if (previa) previa.innerHTML = `Exibição no cardápio: <b>${Fomito.textoFuncionamento(rascunhoLoja) || "-"}</b>`;
     }
     if (t.dataset.rotuloCupom) {
       const texto = t.textContent.replace(/\s+/g, " ").slice(0, 24);
@@ -1756,7 +2063,6 @@ function ligarConfig() {
 
     if (t.id === "sAtivo") rascunho.som.ativo = t.checked;
     if (t.id === "sVolume") alertas.tocarAlerta(rascunho.som.volume); // ao soltar o controle, já toca no volume escolhido
-    if (t.dataset.formaAtiva) rascunhoLoja.formas[t.dataset.formaAtiva] = t.checked;
     if (t.id === "mLogo" && t.files[0]) {
       Fomito.lerImagem(t.files[0], 512).then((url) => { rascunho.marca.logo = url; renderConfiguracoes(); });
     }
@@ -1772,7 +2078,7 @@ async function conectarWhatsApp() {
     if (!el) return;
     el.hidden = false;
     el.innerHTML = s.qr
-      ? `<div class="qr"><img src="${s.qr}" width="180" height="180" alt="QR Code para conectar o WhatsApp"><div class="pilha" style="gap:4px"><b>Escaneie com o WhatsApp da loja</b><span class="pequeno suave">No celular: WhatsApp → Aparelhos conectados → Conectar um aparelho</span><span class="pequeno fraco">Esperando a leitura... o código muda sozinho a cada 20 segundos.</span></div></div>`
+      ? `<div class="qr"><img src="${s.qr}" width="180" height="180" alt="QR Code para conectar o WhatsApp"><div class="pilha" style="gap:4px"><b>Escaneie com o WhatsApp da loja</b><span class="pequeno suave">No celular: WhatsApp → Aparelhos conectados → Conectar um aparelho</span><span class="pequeno fraco">Aguardando a leitura. O código é atualizado automaticamente a cada 20 segundos.</span></div></div>`
       : s.erro
         ? `<div class="aviso">${icone("info", "ic--sm")}<span>${s.erro}</span></div>`
         : `<div class="pequeno suave linha" style="gap:8px">${icone("relogio", "ic--sm")}Gerando o QR Code...</div>`;
@@ -1797,7 +2103,7 @@ async function conectarWhatsApp() {
   }, 2000);
 }
 
-/* Nome e iniciais do restaurante no menu lateral */
+/* Símbolo e nome do restaurante na barra do celular (o logo do menu lateral é o #logo) */
 function atualizarMenuLoja() {
   const marca = Fomito.config.ler().marca;
   /* Barra do celular: símbolo e nome do restaurante, com a página atual embaixo */
@@ -1819,7 +2125,7 @@ Fomito.config.carregarFonte?.("Nunito");
 function atualizarBotaoSom() {
   const ativo = Fomito.config.ler().som.ativo;
   $("#btnSom").innerHTML = icone(ativo ? "som" : "mudo");
-  $("#btnSom").title = ativo ? "Som de novo pedido ligado" : "Som de novo pedido desligado";
+  $("#btnSom").title = ativo ? "Som de novo pedido ativado" : "Som de novo pedido desativado";
 }
 /* O sino liga/desliga o som só neste computador (cada balcão escolhe o seu) */
 $("#btnSom").addEventListener("click", () => {
@@ -1829,7 +2135,7 @@ $("#btnSom").addEventListener("click", () => {
   if (rascunho) rascunho.som.ativo = cfg.som.ativo;
   atualizarBotaoSom();
   if (cfg.som.ativo) alertas.tocarAlerta();
-  toast(cfg.som.ativo ? "Som de novo pedido ligado" : "Som de novo pedido desligado", cfg.som.ativo ? "som" : "mudo");
+  toast(cfg.som.ativo ? "Som de novo pedido ativado" : "Som de novo pedido desativado",cfg.som.ativo ? "som" : "mudo");
 });
 
 /* ---------- 8b. AVISOS (sininho) e bolinha do Estoque (ajuste 80) ----------
@@ -1839,11 +2145,11 @@ $("#btnSom").addEventListener("click", () => {
 const minutosDesde = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? "agora" : `há ${m} min`; };
 function listaAvisos() {
   const avisos = [];
-  lerPedidos().filter((p) => p.status === "novo").forEach((p) => avisos.push({ tipo: "pedido", icone: p.modo === "entrega" ? "entrega" : "sacola", titulo: `Pedido #${p.num} esperando aceitar`, texto: `${nomeDoCliente(p)} · ${minutosDesde(p.criadoEm)}`, secao: "pedidos" }));
-  rodadasDaColuna("novo").forEach(({ c, r }) => avisos.push({ tipo: "pedido", icone: "mesa", titulo: `Mesa ${String(c.mesa).padStart(2, "0")}: pedido novo`, texto: `${r.nome || c.nome || "Cliente"} · ${minutosDesde(r.hora)}`, secao: "pedidos" }));
-  Fomito.comandas.abertas().filter((c) => c.pediuConta).forEach((c) => avisos.push({ tipo: "conta", icone: "conta", titulo: `Mesa ${String(c.mesa).padStart(2, "0")} pediu a conta`, texto: c.contaPedidaEm ? minutosDesde(c.contaPedidaEm) : "", secao: "comandas" }));
+  lerPedidos().filter((p) => p.status === "novo").forEach((p) => avisos.push({ tipo: "pedido", icone: p.modo === "entrega" ? "entrega" : "sacola", titulo: `Pedido #${p.num} aguardando início`, texto: `${nomeDoCliente(p)} · ${minutosDesde(p.criadoEm)}`, secao: "pedidos" }));
+  rodadasDaColuna("novo").forEach(({ c, r }) => avisos.push({ tipo: "pedido", icone: "mesa", titulo: `Mesa ${String(c.mesa).padStart(2, "0")}: novo pedido`, texto: `${r.nome || c.nome || "Cliente"} · ${minutosDesde(r.hora)}`, secao: "pedidos" }));
+  Fomito.comandas.abertas().filter((c) => c.pediuConta).forEach((c) => avisos.push({ tipo: "conta", icone: "conta", titulo: contaEnviadaPor(c) ? `Mesa ${String(c.mesa).padStart(2, "0")} enviada ao caixa por ${contaEnviadaPor(c)}` : `Mesa ${String(c.mesa).padStart(2, "0")} solicitou a conta`, texto: c.contaPedidaEm ? minutosDesde(c.contaPedidaEm) : "", secao: "comandas" }));
   const repor = precisaRepor().sort((a, b) => (a.situacao === "acabou" ? -1 : 0) - (b.situacao === "acabou" ? -1 : 0));
-  const um = (i) => ({ tipo: i.situacao === "acabou" ? "acabou" : "estoque", icone: "estoque", titulo: i.situacao === "acabou" ? `${i.nome} acabou` : `${i.nome} está no mínimo`, texto: `Tem ${qtdTexto(i.atual, i.unidade)}${i.minimo ? ` · mínimo ${qtdTexto(i.minimo, i.unidade)}` : ""}. Hora de repor.`, secao: "estoque", repor: true });
+  const um = (i) => ({ tipo: i.situacao === "acabou" ? "acabou" : "estoque", icone: "estoque", titulo: i.situacao === "acabou" ? `${i.nome} esgotado` : `${i.nome} está no mínimo`, texto: `Saldo: ${qtdTexto(i.atual, i.unidade)}${i.minimo ? ` · mínimo ${qtdTexto(i.minimo, i.unidade)}` : ""}. Reposição necessária.`, secao: "estoque", repor: true });
   if (repor.length <= 3) repor.forEach((i) => avisos.push(um(i)));
   else avisos.push({ tipo: repor.some((i) => i.situacao === "acabou") ? "acabou" : "estoque", icone: "estoque", titulo: `${repor.length} itens do estoque para repor`, texto: repor.slice(0, 4).map((i) => i.nome).join(", ") + (repor.length > 4 ? "..." : ""), secao: "estoque", repor: true });
   return avisos;
@@ -1855,9 +2161,9 @@ function desenharAvisos() {
   if (!painelAvisos) return;
   const avisos = listaAvisos();
   painelAvisos.innerHTML = `
-    <div class="avisos-painel__topo"><h3>Avisos</h3><span class="pequeno fraco">${avisos.length ? `${avisos.length} pedindo atenção` : ""}</span></div>
+    <div class="avisos-painel__topo"><h3>Avisos</h3><span class="pequeno fraco">${avisos.length ? `${avisos.length} ${avisos.length === 1 ? "pendente" : "pendentes"}` : ""}</span></div>
     ${avisos.map((a, i) => `<button class="aviso-item aviso-item--${a.tipo}" data-aviso="${i}"><span class="aviso-item__icone">${icone(a.icone)}</span><span class="aviso-item__texto"><b>${a.titulo.replace(/</g, "&lt;")}</b><span class="suave">${a.texto.replace(/</g, "&lt;")}</span></span></button>`).join("")
-      || `<div class="avisos-vazio">${icone("check")}<span>Nada pedindo atenção agora.<br>${estoqueLigado() ? "Pedidos novos e estoque baixo aparecem aqui." : "Pedidos novos e mesas pedindo a conta aparecem aqui."}</span></div>`}`;
+      || `<div class="avisos-vazio">${icone("check")}<span>Nenhum aviso no momento.<br>${estoqueLigado() ? "Novos pedidos e itens com estoque baixo aparecem aqui." : "Novos pedidos e solicitações de conta das mesas aparecem aqui."}</span></div>`}`;
   painelAvisos.onclick = (e) => {
     const b = e.target.closest("[data-aviso]");
     if (!b) return;
@@ -1894,8 +2200,8 @@ function atualizarAvisos() {
   const agora = new Set(repor.map((i) => i.id));
   if (reporAntes) {
     const novos = repor.filter((i) => !reporAntes.has(i.id));
-    if (novos.length === 1) toast(`Estoque: ${novos[0].nome} ${novos[0].situacao === "acabou" ? "acabou" : `chegou no mínimo (${qtdTexto(novos[0].atual, novos[0].unidade)})`}. Hora de repor.`, "estoque");
-    else if (novos.length > 1) toast(`Estoque: ${novos.length} itens chegaram no mínimo. Veja no sininho.`, "estoque");
+    if (novos.length === 1) toast(`Estoque: ${novos[0].nome} ${novos[0].situacao === "acabou" ? "esgotado" : `atingiu o mínimo (${qtdTexto(novos[0].atual, novos[0].unidade)})`}. Reposição necessária.`, "estoque");
+    else if (novos.length > 1) toast(`Estoque: ${novos.length} itens atingiram o mínimo. Consulte os avisos.`, "estoque");
   }
   reporAntes = agora;
   desenharAvisos();
@@ -1908,6 +2214,7 @@ const renderizadores = {
   dashboard: renderDashboard,
   pedidos: renderPedidos,
   comandas: renderComandas,
+  frente: renderFrente,
   caixa: renderCaixa,
   movimentacoes: renderMovimentacoes,
   fechamentos: renderFechamentos,
@@ -1925,8 +2232,18 @@ const renderizadores = {
 $("#logo").innerHTML = Fomito.logo(true);
 if (usuarioLogado) {
   $("#avatar").textContent = iniciais(usuarioLogado.nome);
-  $("#avatar").title = usuarioLogado.nome;
+  $("#avatar").title = `Minha conta: ${usuarioLogado.nome}`;
+  $("#avatar").setAttribute("aria-label", `Minha conta: ${usuarioLogado.nome}`);
 }
+/* Menu do usuário no avatar (computador e celular): senha, sair de todos os aparelhos, ajuda e sair.
+   Atalhos: Equipe só para o administrador (gerir a Equipe não se delega); Configurações com a permissão dela.
+   Conferidos a cada vez que o menu abre. O "Sair" do menu lateral continua. */
+Fomito.conta.ligarMenu($("#avatar"), {
+  atalhos: [
+    { id: "equipe", rotulo: "Equipe", icone: "equipe", acao: () => abrirSecao("equipe"), visivel: souAdmin },
+    { id: "configuracoes", rotulo: "Configurações", icone: "ajustes", acao: () => abrirSecao("configuracoes"), visivel: () => pode("tela.configuracoes") },
+  ],
+});
 $("#btnSair").addEventListener("click", () => sessao.sair());
 atualizarMenuLoja();
 atualizarBotaoSom();
@@ -1935,10 +2252,10 @@ atualizarBadge();
 atualizarAvisos();
 renderAvisoTurno();
 document.addEventListener("fomito:loja", () => { atualizarStatusLoja(); atualizarMenuLoja(); $("#logo").innerHTML = Fomito.logo(true); });
-/* Menu: o atendente só vê as seções dele */
-$$(".menu__item[data-secao], .menu__subitem[data-secao]").forEach((b) => { b.hidden = !podeVer(b.dataset.secao); });
-if (!estoqueLigado()) $("#btnAvisos").title = "Avisos: pedidos novos e mesas pedindo a conta";
-abrirSecao(new URLSearchParams(location.search).get("secao") || (ehAdmin ? "dashboard" : "pedidos"));
+/* Menu: só as páginas que a pessoa pode ver (refeito quando as permissões mudam) */
+aplicarMenu();
+if (!estoqueLigado()) $("#btnAvisos").title = "Avisos: novos pedidos e solicitações de conta";
+abrirSecao(new URLSearchParams(location.search).get("secao") || primeiraSecao());
 
 /* Palavra da notinha: Enter só termina a edição (a palavra fica numa linha) */
 document.addEventListener("keydown", (e) => {

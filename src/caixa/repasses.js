@@ -61,10 +61,12 @@ async function repassarTela(corpo, usuario) {
       const contas = {};
       for (const id of [Number(corpo.origem), Number(corpo.destino)].sort((a, b) => a - b)) contas[id] = await mov.travarCaixa(c, id);
       const de = contas[Number(corpo.origem)], para = contas[Number(corpo.destino)];
-      if (!mov.ehAdmin(usuario) && !(usuario?.perfil === 'atendente' && de.atendente && para.atendente)) {
-        falhar(403, `Seu acesso não mexe em ${!de.atendente ? de.nome : para.nome}. Peça ao administrador para liberar esse caixa para o atendente.`);
+      if (!mov.todosOsCaixas(usuario) && !(usuario?.perfil === 'atendente' && de.atendente && para.atendente)) {
+        falhar(403, `Seu acesso não permite movimentar ${!de.atendente ? de.nome : para.nome}. Peça ao administrador para liberar esse caixa para o atendente.`);
       }
-      const forma = ['dinheiro', 'credito', 'debito', 'pix'].includes(corpo.forma) ? corpo.forma : 'dinheiro';
+      /* Lote 3b (revisão do lote 2): qualquer forma do cadastro (menos o convênio), além das de antes; senão, dinheiro */
+      const doCadastro = corpo.forma ? await require('../formas').porCodigo(corpo.forma, { c }) : null;
+      const forma = ['dinheiro', 'credito', 'debito', 'pix'].includes(corpo.forma) || (doCadastro && doCadastro.tipo !== 'convenio') ? corpo.forma : 'dinheiro';
       /* Data: a do caixa que abre e fecha, ou hoje */
       const comSessao = [de, para].find((k) => k.controla_sessao);
       let data = dia();
@@ -73,9 +75,9 @@ async function repassarTela(corpo, usuario) {
         if (!s) falhar(409, `${comSessao.nome} está fechado. Abra o caixa para fazer o repasse.`);
         data = s.dia || data;
       }
-      if (de.exige_comprovante && !comprovantes.length) falhar(400, `${de.nome} pede a foto do comprovante no que sai dele. Anexe o comprovante.`);
+      if (de.exige_comprovante && !comprovantes.length) falhar(400, `${de.nome} exige a foto do comprovante nas saídas. Anexe o comprovante.`);
       const comSessoes = [de, para].filter((k) => k.controla_sessao);
-      for (const k of comSessoes) if (!(await mov.sessaoAberta(c, k.id))) falhar(409, `${k.nome} está fechado. Abra o caixa para passar dinheiro ${k === de ? 'dele' : 'para ele'}.`);
+      for (const k of comSessoes) if (!(await mov.sessaoAberta(c, k.id))) falhar(409, `${k.nome} está fechado. Abra o caixa para fazer o repasse.`);
       const r = await repassar(c, { origem: de.id, destino: para.id, valor, data, descricao: corpo.descricao, por, chave, forma }, contas);
       if (comprovantes.length) await anexos.gravar(c, comprovantes, { repasse: r.id }, por);
       return { ...r, anexos: comprovantes.length };

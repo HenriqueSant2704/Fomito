@@ -9,7 +9,7 @@ body { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
   background: var(--roxo-escuro); color: rgba(255,255,255,.72);
   padding: 22px 14px; display: flex; flex-direction: column; gap: 22px;
   position: sticky; top: 0; height: 100vh; align-self: start;
-  /* Tela baixa ou grupo do Caixa aberto: o menu rola sozinho, sem empurrar a página nem sair do lugar */
+  /* Tela baixa: o menu rola sozinho, sem empurrar a página nem sair do lugar */
   overflow-y: auto; overscroll-behavior: contain;
   scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.18) transparent;
 }
@@ -17,15 +17,6 @@ body { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
 .menu::-webkit-scrollbar { width: 6px; }
 .menu::-webkit-scrollbar-thumb { background: rgba(255,255,255,.18); border-radius: 6px; }
 .menu__logo { padding: 0 8px; }
-.menu__loja {
-  display: flex; align-items: center; gap: 10px; padding: 10px;
-  border: 1px solid rgba(255,255,255,.1); border-radius: var(--raio-md); line-height: 1.3; font-size: 13px;
-}
-.menu__loja .forte { color: #fff; }
-.menu__loja-avatar {
-  width: 32px; height: 32px; border-radius: var(--raio-sm); flex: none;
-  background: var(--laranja); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 12px;
-}
 .menu__nav { display: flex; flex-direction: column; gap: 2px; }
 .menu__grupo { font-size: 11px; font-weight: 600; letter-spacing: .7px; text-transform: uppercase; color: rgba(255,255,255,.4); padding: 14px 10px 6px; }
 .menu__grupo:first-child { padding-top: 0; }
@@ -41,7 +32,7 @@ body { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
   font-size: 11px; min-width: 20px; height: 20px; border-radius: 10px;
   display: grid; place-items: center; padding: 0 6px;
 }
-/* Grupo do menu com subpáginas (Caixa): a seta gira e os itens aparecem logo abaixo, recuados */
+/* Grupo do menu com subpáginas (nenhum hoje; fica pronto): a seta gira e os itens aparecem logo abaixo, recuados */
 .menu__item--grupo .menu__seta { margin-left: auto; width: 16px; height: 16px; opacity: .6; transition: transform var(--transicao); }
 .menu__item--grupo[aria-expanded="true"] .menu__seta { transform: rotate(180deg); }
 .menu__sub { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 6px 21px; padding-left: 12px; border-left: 1px solid rgba(255,255,255,.12); }
@@ -51,9 +42,12 @@ body { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
 .menu__subitem.ativo { color: #fff; background: rgba(255,255,255,.1); box-shadow: inset 2px 0 0 var(--laranja); }
 .menu__rodape { margin-top: auto; display: flex; flex-direction: column; gap: 2px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.08); }
 .menu__rodape .menu__item { text-decoration: none; color: rgba(255,255,255,.72); }
+.menu__rodape .menu__item:hover, .menu__rodape .menu__item.ativo { color: #fff; }
 
 /* ---------- Área principal ---------- */
-.principal { padding: 28px 36px 48px; display: flex; flex-direction: column; gap: 24px; min-width: 0; max-width: 1360px; }
+/* Sem largura máxima (Miguel, 06/12): o painel ocupa a tela toda, do notebook à TV do restaurante.
+   As grades crescem com a tela; nada fica cortado nem sobra faixa vazia do lado. */
+.principal { padding: 28px 36px 48px; display: flex; flex-direction: column; gap: 24px; min-width: 0; }
 .topo { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .topo h1 { font-size: 26px; }
 .aviso-turno-lugar:empty { display: none; }
@@ -122,7 +116,7 @@ body { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
 .barra-cat { display: flex; flex-direction: column; gap: 6px; }
 .barra-cat__trilho { height: 6px; border-radius: 3px; background: var(--superficie-2); overflow: hidden; }
 .barra-cat__trilho span { display: block; height: 100%; border-radius: 3px; background: var(--roxo); }
-.divisao-canal { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding-top: 14px; border-top: 1px solid var(--borda); }
+.divisao-canal { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding-top: 14px; border-top: 1px solid var(--borda); }
 .divisao-canal div { display: flex; flex-direction: column; gap: 2px; }
 .divisao-canal strong { font-family: var(--fonte-marca); font-size: 22px; font-weight: 800; }
 
@@ -159,15 +153,11 @@ body { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
 .pedido--cancelado .ajustes { opacity: .7; }
 .pedido__pag { font-size: 12.5px; color: var(--texto-suave); display: flex; gap: 8px; align-items: flex-start; padding-top: 10px; border-top: 1px solid var(--borda); }
 .pedido__pag .ic { color: var(--texto-fraco); margin-top: 1px; }
-/* Pago antes (02/12): verde, para ninguém cobrar de novo */
-.pedido__pag--pago { color: var(--verde-escuro); background: var(--verde-claro); border-top: 0; padding: 8px 10px; border-radius: var(--raio-sm); line-height: 1.4; }
-.pedido__pag--pago .ic { color: var(--verde-escuro); }
-.pagar-antes { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 4px; padding: 10px 12px; border: 1px dashed var(--borda); border-radius: var(--raio-sm); }
-.pagar-antes .btn { flex: none; }
 .vazio-coluna { text-align: center; font-size: 12.5px; color: var(--texto-fraco); padding: 24px 0; }
 
 /* ---------- Comandas ---------- */
-.mini-mesas { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
+/* Mesas: em tela larga (TV, monitor grande) cabem mais por linha, sem cada mesa virar um cartão enorme */
+.mini-mesas { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
 .mini-mesa { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
 .mini-mesa strong { font-family: var(--fonte-marca); font-size: 24px; font-weight: 800; line-height: 1; }
 .mini-mesa { text-align: left; }
@@ -441,7 +431,7 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
 @media (max-width: 760px) {
   body { grid-template-columns: minmax(0, 1fr); }
   .menu { height: auto; position: static; padding: 14px 16px; gap: 12px; }
-  .menu__loja, .menu__grupo { display: none; }
+  .menu__grupo { display: none; }
   .menu__rodape { flex-direction: row; border: 0; padding: 0; margin: 0; }
   .menu__nav { flex-direction: row; overflow-x: auto; }
   .menu__item { flex: none; }
@@ -598,8 +588,6 @@ button.tag { cursor: pointer; }
 .tabela--rapidas td { vertical-align: middle; }
 .tabela--rapidas td .fraco { display: block; }
 .tabela--rapidas td.dir { white-space: nowrap; }
-.sugestoes-rapida { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.sugestoes-rapida .chip-forma { padding: 4px 10px; font-size: 12px; }
 @media (max-width: 900px) { .rapidas__resumo { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rapidas__total { grid-column: 1 / -1; } }
 .mov[open] { box-shadow: var(--sombra-sm); border-color: var(--borda-forte, var(--borda)); }
 .mov summary { list-style: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 12px 14px; cursor: pointer; }
@@ -671,7 +659,6 @@ button.tag { cursor: pointer; }
   body.menu-aberto .menu { transform: none; box-shadow: 0 0 40px rgba(0,0,0,.3); }
   .menu__logo { padding-right: 52px; }
   .menu__grupo { display: block; }
-  .menu__loja { display: flex; }
   .menu__nav { flex-direction: column; overflow: visible; }
   .menu__rodape { flex-direction: column; border-top: 1px solid rgba(255,255,255,.08); padding-top: 14px; margin-top: auto; }
   .menu__item { flex: none; min-height: 44px; }
@@ -680,10 +667,6 @@ button.tag { cursor: pointer; }
   .menu-fundo[hidden] { display: none; }
   body.menu-aberto { overflow: hidden; }
 }
-
-/* Selo "Fomito · Plano Pro": sempre com a marca oficial do Fomito (símbolo e fonte) */
-.menu__fomito { width: 34px; height: 34px; flex: none; border-radius: 10px; }
-.menu__fomito-nome { font-family: "Nunito", system-ui, sans-serif; font-weight: 900; font-size: 16px; letter-spacing: -.4px; color: #fff; line-height: 1.1; }
 
 /* ---------- Barra do topo no celular (refeita: clara e elegante) ---------- */
 @media (max-width: 1024px) {
@@ -729,11 +712,17 @@ button.tag { cursor: pointer; }
 .grade-icones__sugerido { position: absolute; bottom: 3px; left: 50%; transform: translateX(-50%); font-size: 9px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; color: var(--laranja-escuro); }
 @media (max-width: 520px) { .item-ordem { flex-wrap: wrap; } .item-ordem__acoes { width: 100%; justify-content: flex-end; } }
 
+/* ---------- Cardápio: ordem dos produtos dentro da categoria (06/12) ----------
+   Setas e posição na lista de produtos, com a categoria escolhida. No celular e na tela de toque, área de 44px. */
+.ordem-produto { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.ordem-produto .ordem-produto__posicao { width: 58px; min-width: 0; height: 32px; min-height: 32px; padding: 0 4px; text-align: center; font-weight: 700; }
+@media (max-width: 900px), (pointer: coarse) {
+  .ordem-produto .btn-icone--sm { width: 44px; height: 44px; }
+  .ordem-produto .ordem-produto__posicao { width: 64px; height: 44px; min-height: 44px; }
+}
+
 /* ---------- Equipe: editar acesso ---------- */
 .membro__acoes { display: flex; gap: 6px; flex: none; }
-.campo-senha { position: relative; }
-.campo-senha .input { padding-right: 84px; }
-.campo-senha .link { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); }
 @media (max-width: 520px) { .membro { flex-wrap: wrap; } .membro__info { flex: 1; min-width: 0; } }
 
 
@@ -798,17 +787,12 @@ button.tag { cursor: pointer; }
 }
 
 /* ---------- Convênios ---------- */
-.convenios { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
-.convenio-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--borda); border-radius: 14px; background: var(--superficie); }
-.convenio-card--off { opacity: .6; border-style: dashed; }
-.convenio-card__topo { display: flex; align-items: center; gap: 10px; }
 .extrato-linha { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px dashed var(--borda); }
 .extrato-linha:last-child { border-bottom: 0; }
 .extrato-linha--pago .num { color: var(--verde-escuro); }
 .extrato-linha .ok-texto { color: var(--verde-escuro); display: inline-flex; align-items: center; gap: 4px; }
 
 /* ---------- Gestão de clientes ---------- */
-@media (min-width: 1181px) { .kpis--clientes { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 .ranking { display: flex; flex-direction: column; gap: 4px; }
 .ranking__linha { display: flex; align-items: center; gap: 12px; padding: 8px 6px; border-radius: 10px; }
 .ranking__linha:hover { background: var(--superficie-2); }
@@ -816,10 +800,6 @@ button.tag { cursor: pointer; }
 .ranking__pos--1 { background: #FDE68A; color: #92400E; }
 .ranking__pos--2 { background: #E5E7EB; color: #374151; }
 .ranking__pos--3 { background: #FED7AA; color: #9A3412; }
-.lista-clientes { display: flex; flex-direction: column; }
-.cliente-linha { display: flex; align-items: center; gap: 12px; padding: 12px 6px; border-bottom: 1px solid var(--borda); border-radius: 10px; }
-.cliente-linha:last-child { border-bottom: 0; }
-.cliente-linha:hover { background: var(--superficie-2); }
 .chip-fav { display: inline-flex; gap: 6px; align-items: center; padding: 6px 10px; border-radius: 999px; background: var(--laranja-claro); color: var(--laranja-escuro); font-size: 13px; }
 .balao-whats { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 4px 14px 14px 14px; background: #E7FFDB; border: 1px solid #CDEFC0; }
 .balao-whats p { margin: 0; font-size: 13.5px; color: #1F2937; white-space: pre-wrap; }
@@ -829,58 +809,12 @@ button.tag { cursor: pointer; }
 .form-grade--endereco { grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); }
 .input--sm { height: 38px; min-height: 38px; padding: 0 10px; font-size: 13.5px; width: auto; }
 
-/* ---------- Clientes: ranking em pódio ---------- */
-.hero-ranking {
-  position: relative; overflow: hidden; padding: 22px 24px 0;
-  background: radial-gradient(120% 140% at 0% 0%, var(--roxo-claro) 0%, var(--superficie) 55%), var(--superficie);
-}
-.hero-ranking::after { content: ""; position: absolute; right: -60px; top: -60px; width: 220px; height: 220px; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--laranja) 18%, transparent), transparent 70%); pointer-events: none; }
-.hero-ranking__topo { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; position: relative; z-index: 1; }
-.hero-ranking__titulo { font-family: var(--fonte-marca); font-size: 24px; letter-spacing: -.4px; margin: 0; }
-.hero-ranking__titulo span { color: var(--roxo); background: linear-gradient(transparent 62%, color-mix(in srgb, var(--laranja) 28%, transparent) 62%); padding: 0 2px; }
-.hero-ranking__corpo { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 28px; align-items: end; margin-top: 18px; position: relative; z-index: 1; }
+/* Seletor em pílula (Relatórios › Clientes, aba Reativar e outros) */
 .segmentado { display: inline-flex; padding: 4px; gap: 2px; background: var(--superficie-2); border: 1px solid var(--borda); border-radius: 999px; }
 .segmentado button { border: 0; background: transparent; padding: 8px 14px; border-radius: 999px; font-weight: 600; font-size: 13px; color: var(--texto-suave); cursor: pointer; transition: all .2s; white-space: nowrap; }
 .segmentado button.ativo { background: var(--superficie); color: var(--roxo); box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 0 0 1px var(--borda); }
 .segmentado button b { margin-left: 4px; font-size: 11px; color: var(--texto-fraco); }
 .segmentado--sm button { padding: 6px 12px; }
-
-.podio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: end; }
-.podio__lugar { display: flex; flex-direction: column; align-items: center; gap: 10px; cursor: pointer; }
-.podio__pessoa { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; position: relative; transition: transform .2s; max-width: 100%; }
-.podio__lugar:hover .podio__pessoa { transform: translateY(-3px); }
-.podio__avatar { width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 16px; color: #fff; margin-bottom: 6px;
-  background: var(--medalha); box-shadow: 0 0 0 3px var(--superficie), 0 0 0 5px var(--medalha-borda), 0 8px 18px -8px var(--medalha-borda); }
-.podio__lugar--1 .podio__avatar { width: 68px; height: 68px; font-size: 20px; }
-.podio__lugar--1 { --medalha: linear-gradient(135deg, #FBBF24, #D97706); --medalha-borda: #F59E0B; }
-.podio__lugar--2 { --medalha: linear-gradient(135deg, #CBD5E1, #64748B); --medalha-borda: #94A3B8; }
-.podio__lugar--3 { --medalha: linear-gradient(135deg, #FDBA74, #C2410C); --medalha-borda: #EA580C; }
-.podio__lugar--vazio { opacity: .45; cursor: default; }
-.podio__lugar--vazio .podio__avatar { background: var(--superficie-2); color: var(--texto-fraco); box-shadow: none; }
-.podio__coroa { position: absolute; top: -20px; width: 26px; height: 26px; color: #F59E0B; filter: drop-shadow(0 2px 3px rgba(217,119,6,.35)); animation: coroa 2.8s ease-in-out infinite; }
-@keyframes coroa { 0%, 100% { transform: translateY(0) rotate(-6deg); } 50% { transform: translateY(-3px) rotate(6deg); } }
-.podio__nome { font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.podio__valor { font-family: var(--fonte-marca); font-weight: 800; font-size: 17px; color: var(--texto); font-variant-numeric: tabular-nums; }
-.podio__lugar--1 .podio__valor { font-size: 20px; color: var(--roxo); }
-.podio__sub { font-size: 12px; color: var(--texto-fraco); }
-.podio__bloco { width: 100%; border-radius: 14px 14px 0 0; display: grid; place-items: center; color: #fff; font-family: var(--fonte-marca); font-weight: 900; font-size: 22px;
-  background: linear-gradient(180deg, var(--medalha-borda), color-mix(in srgb, var(--medalha-borda) 55%, var(--roxo)));
-  transform-origin: bottom; animation: crescerPodio .7s cubic-bezier(.2,.8,.2,1) both; animation-delay: var(--atraso); }
-.podio__lugar--1 .podio__bloco { height: 118px; }
-.podio__lugar--2 .podio__bloco { height: 86px; }
-.podio__lugar--3 .podio__bloco { height: 64px; }
-.podio__lugar--vazio .podio__bloco { background: var(--superficie-2); color: var(--texto-fraco); }
-@keyframes crescerPodio { from { transform: scaleY(0); opacity: 0; } to { transform: scaleY(1); opacity: 1; } }
-.hero-ranking__lado { display: flex; flex-direction: column; gap: 10px; padding-bottom: 22px; }
-.ranking-mini { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--superficie); border: 1px solid var(--borda); }
-.ranking-mini:hover { border-color: var(--roxo-medio); }
-.ranking-mini__pos { width: 30px; font-family: var(--fonte-marca); font-weight: 800; color: var(--texto-fraco); }
-.hero-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.hero-stats > div { display: flex; flex-direction: column; gap: 0; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--superficie) 70%, transparent); border: 1px solid var(--borda); }
-.hero-stats strong { font-family: var(--fonte-marca); font-size: 18px; }
-.hero-stats span { font-size: 12px; color: var(--texto-suave); }
-.hero-stats__alerta { border-color: #F5C2C2 !important; background: #FFF5F5 !important; }
-.hero-stats__alerta strong { color: var(--vermelho-escuro); }
 
 /* ---------- Clientes: filtros em pílulas ---------- */
 .seg-filtros { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -890,9 +824,6 @@ button.tag { cursor: pointer; }
 .seg-pilula__n { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; display: grid; place-items: center; font-size: 11.5px; background: var(--superficie-2); color: var(--texto-suave); }
 .seg-pilula.ativa { background: color-mix(in srgb, var(--cor) 10%, var(--superficie)); border-color: var(--cor); color: var(--texto); }
 .seg-pilula.ativa .seg-pilula__n { background: var(--cor); color: #fff; }
-.ordenar { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; height: 40px; border: 1px solid var(--borda); border-radius: var(--raio-md); background: var(--superficie); color: var(--texto-suave); }
-.ordenar select { border: 0; background: transparent; font: inherit; font-size: 13.5px; font-weight: 600; color: var(--texto); outline: none; cursor: pointer; }
-.cliente-linha { position: relative; }
 .cliente-linha__avatar { width: 40px; height: 40px; font-size: 13px; box-shadow: 0 0 0 2px var(--superficie), 0 0 0 4px color-mix(in srgb, var(--cor) 55%, transparent); }
 
 /* ---------- Clientes: chamar de volta ---------- */
@@ -907,20 +838,7 @@ button.tag { cursor: pointer; }
 .vazio-sumidos { display: flex; align-items: center; gap: 10px; padding: 18px; border-radius: 12px; background: var(--verde-claro); color: var(--verde-escuro); font-weight: 600; }
 .automacao { border-top: 3px solid var(--borda); }
 .automacao--ligada { border-top-color: var(--verde-escuro); }
-@media (max-width: 1180px) {
-  .hero-ranking__corpo, .grade-sumidos { grid-template-columns: minmax(0, 1fr); }
-  .hero-ranking__lado { padding-bottom: 18px; }
-}
-@media (max-width: 600px) {
-  .hero-ranking { padding: 18px 14px 0; }
-  .podio__avatar { width: 44px; height: 44px; font-size: 14px; }
-  .podio__lugar--1 .podio__avatar { width: 54px; height: 54px; }
-  .podio__valor { font-size: 14px; }
-  .podio__lugar--1 .podio__valor { font-size: 16px; }
-}
-
-/* Lista de clientes com rolagem própria: a seção "Chamar de volta" fica logo abaixo */
-.lista-clientes { max-height: 620px; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+@media (max-width: 1180px) { .grade-sumidos { grid-template-columns: minmax(0, 1fr); } }
 
 /* "Cliente retirou": como pagou no balcão (igual ao finalizar entrega do motoboy) */
 .receber { display: flex; flex-direction: column; gap: 16px; }
@@ -1148,14 +1066,6 @@ button.tag { cursor: pointer; }
 .adicional-estoque { font-size: 12px; color: var(--texto-fraco); display: inline-flex; gap: 4px; align-items: center; }
 .adicional-estoque--falta { color: var(--amarelo-escuro); }
 
-/* Venda rápida com itens do estoque */
-.rapida-itens { display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow-y: auto; }
-.rapida-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--borda); border-radius: var(--raio-md); }
-.rapida-item--ativo { border-color: var(--roxo-medio); background: var(--roxo-claro); }
-.rapida-item__nome { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.rapida-item__qtd { display: flex; align-items: center; gap: 6px; }
-.rapida-item__qtd b { min-width: 18px; text-align: center; font-variant-numeric: tabular-nums; }
-
 /* Sininho de avisos (pedidos novos, estoque baixo...) */
 .avisos-botao { position: relative; }
 .avisos-botao__conta { position: absolute; top: -3px; right: -3px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--vermelho); color: #fff; font-size: 10.5px; font-weight: 700; display: grid; place-items: center; border: 2px solid var(--fundo); }
@@ -1182,12 +1092,6 @@ button.tag { cursor: pointer; }
 
 /* Os blocos da folha lateral não encolhem: com a tela baixa (notebook) a folha rola, em vez de um bloco passar por cima do outro */
 .folha--lado > * { flex-shrink: 0; }
-
-/* Clientes no celular: busca e "ordenar" ocupam a largura do cartão, sem passar da borda */
-@media (max-width: 600px) {
-  .clientes-busca { width: 100%; }
-  .clientes-busca > * { flex: 1 1 140px; min-width: 0; }
-}
 
 /* Aviso rápido (toast) no computador: no canto de baixo, à esquerda da área do painel.
    No topo ele cobria os botões e o X das janelas; aqui não fica por cima de nada que se toca. */
@@ -1227,8 +1131,8 @@ button.tag { cursor: pointer; }
 
 .tabela--extrato td { white-space: nowrap; }
 .tabela--extrato th, .tabela--extrato td { padding-left: 9px; padding-right: 9px; }
-.tabela--extrato td:nth-child(4) { white-space: normal; }
-.tabela--extrato td:nth-child(3) { white-space: normal; min-width: 180px; }
+.tabela--extrato td:nth-child(2) { white-space: normal; min-width: 220px; } /* Lançamento: descrição e, embaixo, tipo · categoria · forma */
+.tabela--extrato td:nth-child(3) { white-space: normal; }
 .fin-desc { font-weight: 500; }
 .fin-cancelado td { color: var(--texto-fraco); }
 .fin-cancelado td.num, .fin-cancelado .fin-desc { text-decoration: line-through; }
@@ -1261,6 +1165,10 @@ button.tag { cursor: pointer; }
 .fin-escolha { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid var(--borda-forte); border-radius: 999px; font-size: 13.5px; cursor: pointer; background: var(--superficie); }
 .fin-escolha:has(input:checked) { border-color: var(--roxo); background: var(--roxo-claro); color: var(--roxo); font-weight: 600; }
 .fin-escolha input { accent-color: var(--roxo); margin: 0; }
+/* Etapa 5 · lote 7: Configurações › Caixa › Formas de pagamento */
+.fin-forma--inativa td { color: var(--texto-fraco); }
+.fin-formas td { vertical-align: middle; }
+.fin-servico { display: flex; flex-direction: column; gap: 12px; max-width: 640px; }
 .btn--perigo-texto { background: none; color: var(--vermelho-escuro, #B91C1C); }
 .btn--perigo-texto:hover { background: var(--vermelho-claro, #FEE2E2); }
 
@@ -1504,7 +1412,7 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 /* ==========================================================================
    FECHAMENTOS (fechamentos.js): filtros, números do topo e a lista
    ========================================================================== */
-.fech-filtros .chip-forma { display: inline-flex; align-items: center; gap: 6px; }
+.fech-filtros .chip-forma { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; } /* 07/12: cada chip numa linha só */
 .fech-ponto { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .fech-ponto--bateu { background: var(--verde); }
 .fech-ponto--diferenca { background: var(--roxo-medio); }
@@ -1532,7 +1440,7 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 .fech-busca .ic { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--texto-fraco); pointer-events: none; }
 .fech-busca .input { padding-left: 36px; width: 100%; min-width: 0; }
 
-.fech-kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.fech-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } /* Fechamentos, Faltas, Sobras e Resultado ("Vendido nos caixas" saiu em 05/12/2026) */
 .fech-kpis .kpi { gap: 6px; }
 .fech-kpis .kpi__valor { font-size: 24px; }
 .fech-kpis .rel-kpi--saida .kpi__valor { color: var(--vermelho-escuro); }
@@ -1570,7 +1478,7 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 .fech-vazio__icone { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--roxo-claro); color: var(--roxo); margin-bottom: 4px; }
 .fech-vazio .btn { margin-top: 8px; }
 
-@media (max-width: 1180px) { .fech-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1180px) { .fech-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .fech-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 [data-fech-resultado-area] { display: flex; flex-direction: column; gap: 20px; }
 .fech-dia .num { white-space: nowrap; }
@@ -1597,10 +1505,252 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 .incluso-previa__opcao > span:nth-child(2) { flex: 1; }
 .incluso-previa__radio { width: 16px; height: 16px; border-radius: 50%; border: 1.75px solid var(--borda-forte, #C9C3D6); flex: none; }
 
-/* Pedidos com 5 colunas (Aguardando pagamento entrou antes de Concluídos):
-   os cartões ficam do tamanho de antes e o quadro rola para o lado quando não cabe
-   (setas em cima, arrastar com o mouse ou Shift + roda). Em monitor grande cabe tudo. */
-.principal:has(> .secao[data-secao="pedidos"]:not([hidden])) { max-width: 1800px; }
+/* ==========================================================================
+   ETAPA 1 · Página Caixas em lista, Movimentações e Frente de caixa provisória
+   ========================================================================== */
+/* Caixas: uma linha por caixa, em três grupos (gavetas e bolsas, cofre, contas e maquininhas), e o saldo total no rodapé.
+   Uma informação principal por coluna (conferência do dono): nome, etiqueta, resumo em até duas linhas, saldo e ações. */
+.caixas-card { padding: 8px 10px; }
+.tabela--caixas td { vertical-align: middle; }
+.caixas-grupo td { background: var(--superficie-2); font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--texto-fraco); padding: 8px 12px; }
+.tabela--caixas tbody tr.caixas-grupo:hover td { background: var(--superficie-2); }
+.caixas-nome { display: flex; align-items: center; gap: 10px; min-width: 190px; }
+.caixas-nome__titulo { font-size: 14.5px; }
+.caixas-nome__tipo { font-size: 12px; color: var(--texto-fraco); }
+.caixas-linha--aberto .caixa-cx__icone { background: var(--verde-claro); color: var(--verde-escuro); }
+.tabela--caixas .tag { white-space: nowrap; }
+.caixas-resumo { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.caixas-resumo__1 { color: var(--texto); }
+.caixas-resumo__2 { color: var(--texto-fraco); font-size: 12.5px; }
+.caixas-resumo b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.caixas-saldo { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
+.caixas-saldo__valor { font-size: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.caixas-saldo__menor { font-size: 12px; color: var(--texto-fraco); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.caixas-acoes { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+.caixas-total td { font-weight: 700; border-top: 2px solid var(--borda-forte); padding-top: 12px; }
+.caixas-total .caixas-saldo__valor { font-size: 19px; color: var(--roxo); }
+/* Desativados (só o administrador): acinzentados, com as ações normais (Movimentações, Editar, Ativar), e o
+   "Mostrar desativados (N)" discreto embaixo da tabela */
+.caixas-linha--desativado td:not(:last-child) { opacity: .55; }
+.caixas-linha--desativado .caixa-cx__icone { filter: grayscale(1); }
+.caixas-desativados { display: flex; justify-content: flex-end; padding: 6px 12px 4px; }
+.caixas-desativados .link { background: none; border: 0; padding: 0; cursor: pointer; font-weight: 500; color: var(--texto-suave); }
+.caixas-desativados .link:hover { color: var(--roxo); }
+/* No celular, cada linha vira um cartão, com o nome da coluna em cima de cada valor */
+@media (max-width: 760px) {
+  .caixas-card { padding: 8px; }
+  .tabela--caixas thead { display: none; }
+  .tabela--caixas, .tabela--caixas tbody, .tabela--caixas tfoot, .tabela--caixas tr, .tabela--caixas td { display: block; width: 100%; }
+  .tabela--caixas tbody tr:not(.caixas-grupo) { border: 1px solid var(--borda); border-radius: var(--raio-md); padding: 10px 12px; margin-bottom: 10px; }
+  .tabela--caixas tr.caixas-grupo td { border-radius: var(--raio-sm); margin-bottom: 8px; padding: 8px 12px; }
+  .tabela--caixas td { border: 0; padding: 5px 0; }
+  .tabela--caixas td.dir { text-align: left; }
+  .tabela--caixas tbody tr:not(.caixas-grupo):hover td { background: none; }
+  .tabela--caixas tbody td[data-rotulo]:not(:first-child)::before { content: attr(data-rotulo); display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; color: var(--texto-fraco); margin-bottom: 3px; }
+  .tabela--caixas tr.caixas-total { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 4px 12px 12px; }
+  .tabela--caixas tr.caixas-total td { width: auto; padding: 0; border: 0; }
+  .tabela--caixas tr.caixas-total td:empty { display: none; }
+  .tabela--caixas tr.caixas-total { border-top: 2px solid var(--borda-forte); padding-top: 12px; }
+  .tabela--caixas tr.caixas-total td.dir .caixas-saldo { align-items: flex-end; }
+  .caixas-nome { min-width: 0; }
+  .caixas-saldo { align-items: flex-start; }
+  .caixas-acoes { justify-content: flex-start; }
+}
+
+/* Nova movimentação: tipo no topo (Entrada, Saída, Repasse) e a nota do registro */
+.nova-mov__tipos { align-self: flex-start; }
+.nova-mov__registro { display: flex; align-items: center; gap: 6px; margin: 0; }
+/* Movimentações: a data em destaque na primeira coluna */
+.fin-data { white-space: nowrap; }
+/* Filtro Categoria: nome da categoria com o tipo em cinza, com espaço para ler */
+.fin-filtro .fin-sel--categoria { min-width: 240px; }
+
+/* Movimentações: botões do topo, menu Exportar, busca, "Mais filtros" e o contador */
+.pagina-acoes { display: flex; justify-content: flex-end; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fin-exportar { position: relative; }
+.fin-exportar > summary { list-style: none; cursor: pointer; }
+.fin-exportar > summary::-webkit-details-marker { display: none; }
+.fin-exportar__menu { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; min-width: 210px; background: var(--superficie, #fff); border: 1px solid var(--borda); border-radius: var(--raio-md); box-shadow: 0 12px 32px rgba(31, 22, 51, .14); padding: 6px; display: flex; flex-direction: column; }
+.fin-exportar__menu a { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; font-size: 14px; color: var(--texto); text-decoration: none; }
+.fin-exportar__menu a:hover { background: var(--superficie-2); }
+.fin-filtro--busca { flex: 1 1 220px; }
+.fin-mais > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.fin-mais > summary::-webkit-details-marker { display: none; }
+.fin-mais[open] > summary .ic { transform: rotate(180deg); }
+.fin-mais[open] { display: flex; flex-direction: column; gap: 14px; }
+.fin-contador { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
+.fin-contador__qtd { color: var(--texto); }
+.fin-contador .check-linha { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.fin-pagamento { padding-top: 10px; border-top: 1px solid var(--borda); }
+
+/* Histórico de fechamentos: "‹ Caixas" no topo */
+.link-voltar { background: none; border: 0; padding: 0; cursor: pointer; align-self: flex-start; }
+
+/* Frente de caixa (Etapa 3, frente.js): Nova venda e Contas para receber.
+   Cabe em notebook de 14" a partir de 1280 px com o menu aberto (lista + resumo de 360 px, sem rolagem lateral);
+   abaixo de 1100 px o resumo desce para baixo da lista. */
+.frente-topo { display: flex; justify-content: space-between; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
+.frente-topo__acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.frente-topo__caixa { color: var(--texto); }
+.frente-topo .link { background: none; border: 0; padding: 0; cursor: pointer; }
+.frente-contador { min-width: 22px; padding: 1px 8px; border-radius: var(--raio-pill); background: var(--laranja); color: var(--texto); font-size: 12px; font-weight: 700; text-align: center; }
+.frente-contador[hidden] { display: none; }
+.frente-corpo { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; align-items: start; }
+.frente-coluna { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.frente-resumo { position: sticky; top: 16px; padding: 20px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.frente-resumo__titulo { font-size: 18px; }
+.frente-link { background: none; border: 0; padding: 0; cursor: pointer; }
+.frente-vazio { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 36px 16px; text-align: center; color: var(--texto-fraco); font-size: 13.5px; line-height: 1.5; }
+.frente-vazio .ic { width: 28px; height: 28px; color: var(--borda-forte); }
+.frente-vazio--detalhe { padding: 24px 8px; }
+.frente-aviso { align-items: center; flex-wrap: wrap; }
+.frente-aviso > span { flex: 1; min-width: 160px; }
+
+/* Busca com sugestões (Nova venda, Acrescentar item e cliente) */
+.frente-busca { position: relative; display: flex; flex-direction: column; gap: 6px; }
+.frente-busca__campo--grande { height: 52px; font-size: 16px; border-radius: var(--raio-lg); }
+.frente-sugestoes { position: absolute; top: 100%; left: 0; right: 0; z-index: 30; margin: 6px 0 0; padding: 6px; list-style: none; background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--raio-lg); box-shadow: var(--sombra-lg); max-height: 360px; overflow-y: auto; }
+.frente-sugestoes[hidden] { display: none; }
+.frente-sug { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--raio-md); cursor: pointer; font-size: 14px; }
+.frente-sug.ativa { background: var(--roxo-claro); }
+.frente-sug--desligada { cursor: not-allowed; color: var(--texto-fraco); }
+.frente-sug--desligada.ativa { background: var(--superficie-2); }
+.frente-sug--vazio { cursor: default; color: var(--texto-fraco); font-size: 13px; }
+.frente-sug__nome { min-width: 0; }
+.frente-sug__motivo { display: block; margin-top: 2px; font-size: 12px; font-weight: 500; color: var(--laranja-escuro); }
+
+/* Itens da venda */
+.frente-lista { padding: 6px 4px; }
+.frente-tabela td { padding-top: 10px; padding-bottom: 10px; }
+.frente-tabela .qtd button:disabled { color: var(--texto-fraco); cursor: default; }
+
+/* Resumo: cliente, desconto ou acréscimo, total e "Receber" */
+.frente-cliente { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--raio-md); background: var(--superficie-2); }
+.frente-cliente__conv { align-self: flex-start; margin-top: 4px; }
+.frente-ajuste { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px dashed var(--borda-forte); border-radius: var(--raio-md); }
+.frente-ajuste .link[hidden] { display: none; }
+.frente-ajuste__linha { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.frente-ajuste__linha .filtros { flex: none; }
+.frente-ajuste__linha .filtro { padding: 0 9px; }
+.frente-ajuste__valor { flex: 1 1 120px; min-width: 120px; } /* sem espaço ao lado dos botões, vai para a linha de baixo */
+.frente-totais { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.frente-total { padding-top: 12px; border-top: 1px solid var(--borda); }
+.frente-total__valor { font-family: var(--fonte-marca); font-weight: 900; font-size: 28px; line-height: 1; }
+.frente-receber-btn { height: 52px; font-size: 16px; border-radius: var(--raio-lg); }
+#frTotaisVenda, #frTotaisConta { display: flex; flex-direction: column; gap: 12px; }
+
+/* Contas para receber */
+.frente-conta { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; padding: 16px 18px; border-radius: var(--raio-lg); border: 1px solid var(--borda); background: var(--superficie); text-align: left; cursor: pointer; transition: border-color var(--transicao), box-shadow var(--transicao); }
+.frente-conta:hover { border-color: var(--roxo-medio); }
+.frente-conta.ativa { border-color: var(--roxo); box-shadow: 0 0 0 1px var(--roxo); }
+.frente-conta--pediu { border-left: 4px solid var(--laranja); }
+.frente-conta__nome { font-size: 15.5px; }
+.frente-conta__valor { font-size: 16px; white-space: nowrap; }
+.frente-itens { display: flex; flex-direction: column; }
+.frente-itens:empty { display: none; }
+.frente-itens__rotulo { margin-top: 12px; }
+.frente-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--borda); font-size: 14px; }
+.frente-item__qtd { min-width: 28px; color: var(--roxo); }
+
+/* Janela de receber */
+.frente-receber { --largura: 560px; display: flex; flex-direction: column; gap: 16px; }
+.frente-receber__resumo { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.frente-partes { display: flex; flex-direction: column; gap: 6px; }
+.frente-parte { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; border-radius: var(--raio-md); background: var(--verde-claro); }
+.frente-receber__forma { display: flex; flex-direction: column; gap: 12px; }
+.frente-receber__falta { color: var(--texto); }
+.frente-formas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.frente-forma { padding: 10px 12px; gap: 10px; }
+.frente-forma .opcao__icone { width: 30px; height: 30px; }
+.frente-forma:disabled { opacity: .45; cursor: not-allowed; }
+.frente-receber__grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.frente-receber__campo { height: 48px; font-size: 17px; font-weight: 700; }
+.frente-troco { height: 48px; display: flex; align-items: center; padding: 0 14px; border-radius: var(--raio-md); background: var(--laranja-claro); color: var(--laranja-escuro); font-size: 19px; font-weight: 800; }
+.frente-notas { display: flex; flex-wrap: wrap; gap: 6px; }
+.frente-notas button { height: 32px; padding: 0 12px; border-radius: var(--raio-sm); border: 1px solid var(--borda); background: var(--superficie); font-size: 13px; font-weight: 600; cursor: pointer; }
+.frente-notas button:hover { border-color: var(--roxo); color: var(--roxo); }
+.frente-receber__imprimir { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
+.frente-receber__ok { height: 52px; font-size: 16px; }
+
+@media (max-width: 1100px) {
+  .frente-corpo { grid-template-columns: minmax(0, 1fr); }
+  .frente-resumo { position: static; }
+}
+@media (max-width: 600px) {
+  .frente-formas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .frente-receber__grade { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ==========================================================================
+   ENQUADRAMENTO EM NOTEBOOK 14" (05/12/2026, pedido do dono)
+   Janela de 1280 a 1536 px de largura (1366×768 a 100%, 1920×1080 a 125% e 150%)
+   com o menu lateral aberto (240 px): a página não pode rolar para o lado nem
+   quebrar linha de forma feia. As margens e o "Editar" só com o lápis valem até
+   1536 px; a Situação em duas linhas, os pedaços do Resumo e do saldo e as Ações
+   numa linha (≥ 1280 px) valem também nas telas maiores. O celular (≤ 760 px)
+   continua com as linhas virando cartões.
+   ========================================================================== */
+
+/* Caixas: o resumo e o saldo pequeno não quebram entre o rótulo e o valor ("Entradas R$ 10,00 ·" | "Saídas R$ 5,00").
+   Nomes de pessoa e de caixa ficam fora dos pedaços e quebram como texto normal */
+.caixas-resumo__peca { white-space: nowrap; }
+.caixas-resumo__1, .caixas-resumo__2, .caixas-saldo__menor { white-space: normal; }
+.caixas-saldo__menor { text-align: right; }
+.caixas-situacao { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.caixas-situacao .caixas-nome__tipo { white-space: nowrap; } /* "desde 04/12 às 22:10" inteiro */
+/* Movimentações e Histórico de fechamentos: "Limpar filtros" fora do "Mais filtros", na mesma linha do título,
+   à direita, visível com qualquer filtro ligado (mesmo com o "Mais filtros" fechado) */
+.fin-filtros__mais { position: relative; }
+.fin-filtros__mais > .fin-mais > summary { align-self: flex-start; }
+.fin-filtros__limpar { position: absolute; top: 0; right: 0; }
+.fin-filtros__limpar[hidden] { display: none; }
+
+/* Os botões de Ações ficam sempre numa linha só (a coluna não espreme mais os botões em duas ou três linhas) */
+@media (min-width: 1280px) { .caixas-acoes { flex-wrap: nowrap; } }
+
+@media (min-width: 761px) and (max-width: 1536px) {
+  /* Menos espaço em volta do conteúdo: 36 px → 24 px de cada lado (+24 px para as tabelas) */
+  .principal { padding: 24px 24px 40px; gap: 20px; }
+  .kpi { padding: 16px; }
+  /* Valores dos números do topo um pouco menores (o sinal "− " já vem com espaço inseparável do fechamentos.js) */
+  .fech-kpis .kpi__valor { font-size: 22px; }
+
+  /* Movimentações e Histórico de fechamentos: Período, Caixa, Tipo e Buscar na mesma linha em 1280 px */
+  .fin-filtro--busca, .fech-filtro--busca { flex-basis: 200px; }
+
+  /* Caixas: colunas mais justas, "Editar" só com o lápis (o nome aparece ao passar o mouse) */
+  .caixas-card { padding: 6px; }
+  .tabela--caixas th, .tabela--caixas td { padding-left: 10px; padding-right: 10px; }
+  .caixas-nome { min-width: 160px; }
+  .caixas-acoes .btn--sm { padding: 0 10px; }
+  .caixas-acoes .caixas-acoes__editar { width: 36px; padding: 0; } /* mais forte que ".caixas-acoes .btn--sm" acima */
+  .caixas-acoes__texto { display: none; }
+
+  /* Histórico de fechamentos: 8 colunas cabem sem rolar para o lado */
+  .fech-tabela th, .fech-tabela td { padding-left: 8px; padding-right: 8px; }
+  .fech-caixa { min-width: 110px; }
+  .fech-conf .pequeno { white-space: normal; }
+  .fech-filtros .chip-forma { padding: 6px 8px; } /* 07/12: os sete chips de Resultado numa linha a 1280 px */
+
+  /* Relatórios: os cinco números (com repasses) cabem lado a lado */
+  .rel-conta { gap: 8px; }
+  .rel-conta .rel-kpi { padding: 16px 14px; }
+  .rel-kpi .kpi__valor { font-size: 21px; }
+  .rel-op { font-size: 18px; }
+}
+/* Até 1366 px: o botão Abrir/Fechar caixa fica só com o texto */
+@media (min-width: 761px) and (max-width: 1366px) {
+  .caixas-acoes .btn--primario .ic { display: none; }
+}
+/* No celular os cartões têm espaço: o "Editar" volta com o texto e a etiqueta "Aberto" fica ao lado do horário */
+@media (max-width: 760px) {
+  .caixas-saldo__menor { text-align: left; }
+  .caixas-situacao { flex-direction: row; align-items: center; gap: 8px; }
+}
+/* Pedidos com 5 colunas (Aguardando pagamento entrou antes de Concluídos).
+   Desde 05/12/2026 (pedido do dono) a página Pedidos tem a mesma largura máxima das outras (1360 px, como Caixas):
+   a regra que a deixava com até 1800 px saiu, porque a partir de 1280 px as 5 colunas cabem inteiras (bloco abaixo).
+   Abaixo de 1280 px o quadro continua rolando para o lado (setas em cima, arrastar com o mouse ou Shift + roda). */
 .secao[data-secao="pedidos"] { container-type: inline-size; }
 /* Coluna de até 300 px; se não cabem as 5, encolhe um pouco (até 240 px) para sempre
    aparecer um pedaço de Concluídos na direita, e o resto vem rolando para o lado */
@@ -1620,3 +1770,182 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 @media (max-width: 760px) { .kanban { grid-template-columns: minmax(0, 1fr); overflow-x: visible; } }
 /* Cartão estreito (notebook): os botões do rodapé descem em vez de sair do cartão */
 .kanban .pedido > .entre:last-child > .linha { flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; }
+
+/* ==========================================================================
+   PEDIDOS: AS 5 COLUNAS INTEIRAS A PARTIR DE 1280 PX (05/12/2026, pedido do dono)
+   Conta em 1280 px com o menu aberto: 1280 − 15 (barra de rolagem) − 240 (menu) − 48 (margens) = 977 px
+   de quadro; − 4 espaços de 10 px = 937 px ÷ 5 ≈ 187 px por coluna; − 8 px de cada lado da coluna
+   (e a borda) ≈ 169 px de cartão; − 10 px de cada lado do cartão ≈ 147 px de conteúdo.
+   Em 1366 px: ≈ 204 px por coluna e 164 px de conteúdo. Acima de 1536 px a página tem 1360 px e as
+   colunas ficam com ≈ 250 px, com o cartão no tamanho normal.
+   Cabe tudo, então as setas do kanban-topo somem sozinhas (setasKanban). Nada de rolagem lateral.
+   ========================================================================== */
+@media (min-width: 1280px) {
+  .kanban { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+  .kanban .coluna { padding: 8px; gap: 8px; min-width: 0; }
+  .kanban .coluna__topo { gap: 6px; padding: 2px 2px 4px; }
+  .kanban .coluna__topo h3 { font-size: 13px; min-width: 0; }
+  .kanban .pedido { min-width: 0; }
+  /* Nome comprido: uma linha com reticências (o nome inteiro fica no title). Endereço: o detalhe do selo também corta */
+  .kanban .pedido__cliente > .forte { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kanban .selo-tipo { overflow: hidden; }
+  .kanban .selo-tipo__det { min-width: 0; }
+  .kanban .pedido__itens, .kanban .pedido__pag, .kanban .pedido__situacao, .kanban .pedido__whats, .kanban .quem-pediu { overflow-wrap: anywhere; min-width: 0; }
+  /* Valor e número do pedido nunca quebram */
+  .kanban .preco, .kanban .pedido .num { white-space: nowrap; }
+}
+@media (min-width: 1280px) and (max-width: 1536px) {
+  /* Cartão compacto: menos espaço por dentro */
+  .kanban .pedido { padding: 10px; gap: 8px; }
+  .kanban .pedido__situacao { padding: 6px 8px; gap: 6px; }
+  .kanban .pedido__pag { padding-top: 8px; gap: 6px; }
+  /* Rodapé: o valor numa linha; embaixo, os botões lado a lado, e o botão principal ocupa a linha quando desce */
+  .kanban .pedido > .entre:last-child > .linha { width: 100%; margin-left: 0; }
+  .kanban .pedido > .entre:last-child > .linha > .btn--sm { flex: 1 1 auto; padding: 0 10px; }
+  .kanban .pedido > .entre:last-child > .btn--sm { padding: 0 10px; }
+}
+
+/* Pedidos: barra de filtro (mesmo padrão de Movimentações, mais compacta) */
+.ped-filtros { padding-top: 14px; padding-bottom: 14px; }
+.ped-filtros .fin-filtros__linha { column-gap: 12px; }
+.ped-filtros .fin-filtro--busca { flex: 1 1 140px; }
+.ped-filtros .fin-filtro .input[data-ordem-ped] { min-width: 0; }
+.ped-filtros__limpar { align-self: flex-end; margin-left: auto; padding: 0 0 12px; white-space: nowrap; }
+.ped-filtros__limpar[hidden] { display: none; }
+/* Filtro escondendo cartões: a barra fica destacada; o aviso de pedido novo escondido aparece embaixo (revisão independente) */
+.ped-filtros--ligado { border-color: var(--roxo-medio); box-shadow: 0 0 0 1px var(--roxo-medio); }
+.ped-filtros__aviso { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; border-radius: var(--raio-sm); background: var(--laranja-claro); color: var(--laranja-escuro); font-size: 13px; font-weight: 500; }
+.ped-filtros__aviso[hidden] { display: none; }
+.ped-filtros__aviso .link { margin-left: auto; font-weight: 600; }
+.coluna__qtd--filtro { color: var(--roxo); white-space: nowrap; }
+/* Histórico de fechamentos: "contado de esperado" embaixo de Dinheiro e Cartão, no cabeçalho */
+.fech-th-sub { display: block; margin-top: 2px; text-transform: none; letter-spacing: 0; font-weight: 500; }
+@media (min-width: 761px) and (max-width: 1536px) { .ped-filtros .chip-forma { padding: 6px 10px; } }
+
+/* Histórico de fechamentos: "‹ Caixas" e o botão "Travar mês" na mesma linha; o ponto avisa que o mês anterior ainda está aberto */
+.fech-topo { align-items: center; flex-wrap: wrap; gap: 8px; }
+.fech-travas-botao { position: relative; }
+.fech-travas-ponto { width: 8px; height: 8px; border-radius: 50%; background: var(--laranja); box-shadow: 0 0 0 2px var(--superficie); }
+.fech-meses--janela { grid-template-columns: minmax(0, 1fr); }
+
+/* ---------- Equipe: Pessoas e Perfis (Etapa 4, lote 6; equipe.js) ---------- */
+.eq-folha { display: flex; flex-direction: column; gap: 14px; max-height: calc(100vh - 48px); overflow-y: auto; }
+.eq-ajustes { border: 1px solid var(--borda); border-radius: 10px; padding: 10px 12px; }
+.eq-ajustes summary { cursor: pointer; }
+.eq-ajustes[open] summary { margin-bottom: 8px; }
+.eq-grupo { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 0; border: 0; padding: 0; }
+.eq-ajuste { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 4px 0; border-bottom: 1px dashed var(--borda); }
+.eq-ajuste .filtro { padding: 0 9px; font-size: 12.5px; }
+.eq-checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; }
+.eq-check { display: flex; align-items: flex-start; gap: 8px; font-size: 13.5px; }
+.eq-check input { margin-top: 2px; flex: none; }
+.eq-teto { margin-top: 6px; }
+.eq-resumo { display: flex; flex-direction: column; gap: 4px; background: var(--superficie-2); border-radius: 10px; padding: 10px 12px; }
+.eq-resumo__grupo { display: flex; flex-direction: column; gap: 1px; }
+@media (max-width: 620px) { .eq-checks { grid-template-columns: minmax(0, 1fr); } .eq-ajuste { grid-template-columns: minmax(0, 1fr); } }
+
+/* ==========================================================================
+   CLIENTES E CONVÊNIOS EM TABELA (07/12/2026, pedido do dono)
+   Mesmo padrão de Caixas e Movimentações: números no topo, chips de filtro e tabela.
+   Notebook (1280 e 1366 px com o menu aberto): nada rola para o lado e cabeçalho, filtro e
+   valores não quebram linha. Celular (≤ 760 px): Clientes rola dentro do cartão (mantém a
+   ordenação pelo título); Convênios vira um cartão por cliente, como Caixas.
+   ========================================================================== */
+/* Clientes: o número "Para reativar" leva à aba Reativar */
+.cli-kpi--reativar .kpi__valor { color: var(--vermelho-escuro); }
+.cli-card { gap: 14px; }
+.cli-barra { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.cli-barra__busca { flex: 0 1 360px; }
+.cli-barra .btn { flex: none; white-space: nowrap; }
+/* Pílulas numa linha só; se um dia não couberem, rolam dentro do cartão */
+.cli-filtros { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.cli-filtros::-webkit-scrollbar { display: none; }
+.cli-filtros .seg-pilula { flex: none; white-space: nowrap; }
+/* Título da coluna que ordena: a seta mostra o sentido */
+.cli-ordem { all: unset; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap; font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; }
+.cli-ordem:hover, .cli-ordem.ativo { color: var(--roxo); }
+.cli-ordem:focus-visible { outline: 2px solid var(--roxo); outline-offset: 2px; border-radius: 4px; }
+.tabela--clientes th.dir .cli-ordem { justify-content: flex-end; }
+.tabela--clientes td { white-space: nowrap; }
+/* A coluna Cliente fica com o espaço que sobra (width 100% + max-width 0): o nome encolhe com reticências e as etiquetas ficam inteiras */
+.tabela--clientes td:first-child, .tabela--convenios td:first-child { width: 100%; max-width: 0; }
+.cli-nome { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.cli-nome__texto { display: flex; flex-direction: column; gap: 1px; flex: 1 1 0; min-width: 0; } /* ocupa a coluna inteira: as etiquetas só descem quando falta espaço */
+/* Coluna estreita (celular, tablet): as etiquetas descem de linha e o nome nunca some (pelo menos 7em, com reticências) */
+.cli-nome__linha { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 6px; min-width: 0; }
+.cli-nome__linha .tag { flex: none; }
+.cli-nome__nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: min(7em, 100%); max-width: 100%; }
+.cli-mais { display: flex; justify-content: center; }
+/* Relatórios › Clientes: a coluna do critério escolhido em destaque */
+.rel-ranking td { white-space: nowrap; }
+.rel-ranking__criterio { color: var(--roxo); }
+
+/* Convênios: chips com a contagem, busca e "Novo convênio" na mesma linha */
+/* Chips, busca e "Novo convênio" numa linha em 1280 px (com o menu aberto e contagens de até três dígitos); abaixo disso, a busca e o botão descem */
+.conv-barra { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.conv-filtros { flex: none; flex-wrap: nowrap; gap: 4px; }
+.conv-filtros .chip-forma { white-space: nowrap; }
+.conv-barra__busca { flex: 1 1 100px; min-width: 100px; }
+.conv-barra .btn { flex: none; white-space: nowrap; }
+.chip-forma__n { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--superficie-2); color: var(--texto-suave); font-size: 11.5px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.chip-forma.ativo .chip-forma__n { background: rgba(255, 255, 255, .22); color: #fff; }
+.tabela--convenios td { white-space: nowrap; }
+.conv-cliente { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.conv-cliente__nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Embaixo do nome: a empresa encolhe (reticências) e o telefone fica sempre inteiro */
+.conv-cliente__sub { display: flex; gap: 4px; min-width: 0; white-space: nowrap; }
+.conv-cliente__sub > * { flex: none; }
+.conv-cliente__sub > .conv-cliente__empresa { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.conv-vencido { display: block; margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--vermelho-escuro); }
+.conv-limite { display: inline-flex; align-items: center; gap: 8px; }
+.conv-limite__trilho { width: 56px; height: 6px; border-radius: 999px; background: var(--superficie-2); overflow: hidden; }
+.conv-limite__trilho > span { display: block; height: 100%; border-radius: inherit; background: var(--roxo); }
+.conv-limite--alto .conv-limite__trilho > span { background: var(--vermelho-escuro); }
+.conv-limite--alto .num { color: var(--vermelho-escuro); font-weight: 600; }
+.conv-linha--off td:not(:last-child) { opacity: .55; }
+.conv-acoes { display: flex; gap: 6px; justify-content: flex-end; align-items: center; flex-wrap: nowrap; }
+
+@media (min-width: 761px) and (max-width: 1536px) {
+  /* Notebook: pílulas e chips um pouco mais justos, colunas mais justas e "Receber" sem o "pagamento" (fica no title) */
+  .cli-filtros { gap: 4px; }
+  .cli-filtros .seg-pilula { padding: 5px 5px 5px 8px; gap: 4px; font-size: 12.5px; }
+  .cli-filtros .seg-pilula__n { min-width: 20px; height: 20px; padding: 0 5px; font-size: 11px; }
+  .conv-filtros .chip-forma { padding: 6px 8px; gap: 5px; }
+  .conv-filtros .chip-forma__n { padding: 0 4px; }
+  .tabela--clientes th, .tabela--clientes td { padding-left: 9px; padding-right: 9px; }
+  .tabela--convenios th, .tabela--convenios td { padding-left: 8px; padding-right: 8px; }
+  .conv-acoes__mais { display: none; }
+  .conv-acoes .btn--contorno .ic { display: none; }
+  .tabela--convenios th { font-size: 11px; letter-spacing: .3px; }
+  .conv-limite__trilho { width: 44px; }
+}
+@media (max-width: 760px) {
+  .cli-kpis, .conv-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cli-kpis .kpi, .conv-kpis .kpi { padding: 14px; min-width: 0; }
+  .cli-kpis .kpi__valor, .conv-kpis .kpi__valor { font-size: 20px; }
+  .cli-barra { flex-wrap: nowrap; }
+  .cli-barra__busca { flex: 1 1 140px; width: auto; }
+  .tabela--clientes { min-width: 680px; } /* rola dentro do cartão; a coluna Cliente com espaço para o nome */
+  /* Convênios: os chips rolam numa linha; embaixo, a busca e o botão */
+  .conv-barra { flex-wrap: wrap; }
+  .conv-filtros { flex: 1 1 100%; overflow-x: auto; scrollbar-width: none; }
+  .conv-filtros::-webkit-scrollbar { display: none; }
+  .conv-barra__busca { flex: 1 1 auto; }
+  /* Convênios: cada linha vira um cartão, com o nome da coluna em cima de cada valor */
+  .tabela--convenios thead { display: none; }
+  .tabela--convenios, .tabela--convenios tbody, .tabela--convenios tr { display: block; width: 100%; }
+  .tabela--convenios tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; border: 1px solid var(--borda); border-radius: var(--raio-md); padding: 10px 12px; margin-bottom: 10px; }
+  .tabela--convenios td, .tabela--convenios td.dir { display: block; border: 0; padding: 0; text-align: left; white-space: normal; }
+  .tabela--convenios td[colspan] { grid-column: 1 / -1; }
+  .tabela--convenios td[data-rotulo="Cliente"], .tabela--convenios td[data-rotulo="Ações"] { grid-column: 1 / -1; }
+  .tabela--convenios tbody tr:hover td { background: none; }
+  .tabela--convenios td[data-rotulo]:not([data-rotulo="Cliente"]):not([data-rotulo="Ações"])::before { content: attr(data-rotulo); display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; color: var(--texto-fraco); margin-bottom: 3px; }
+  .tabela--convenios td:first-child { max-width: none; }
+  .conv-acoes { justify-content: flex-start; flex-wrap: wrap; }
+}
+
+/* Relatórios: as nove abas visíveis no notebook. Com os rótulos curtos cabem numa linha em 1280 px; se um dia não couberem,
+   quebram em duas linhas em vez de rolar escondidas (07/12/2026, revisão) */
+@media (min-width: 761px) { .secao[data-secao="relatorios"] > .abas { flex-wrap: wrap; column-gap: 20px; overflow-x: visible; } }
+/* Clientes no computador (a partir de 1024 px): nome e etiquetas numa linha só; o nome encolhe com reticências (nunca abaixo de 7em) */
+@media (min-width: 1024px) { .cli-nome__linha { flex-wrap: nowrap; } }

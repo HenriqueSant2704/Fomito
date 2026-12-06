@@ -5,6 +5,7 @@
 // vira CSV ou PDF. Assim o arquivo mostra exatamente o que a tela mostra.
 const db = require('../db');
 const rel = require('./relatorios');
+const formasCad = require('../formas'); // Etapa 5 · lote 2: o nome de cada forma vem do cadastro
 const { celula, numero, esc, horaBR, dataBR, PERIODOS } = require('./exportar');
 
 const NOMES = {
@@ -14,6 +15,8 @@ const NOMES = {
   sessoes: 'Sessões e fechamentos',
   formas: 'Entradas por forma de pagamento',
   descontos: 'Descontos e valores a mais',
+  receber: 'A receber',
+  servico: 'Serviço por garçom',
 };
 const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 const rotuloColuna = (id) => (id.length === 7 ? `${MESES[Number(id.slice(5, 7)) - 1]}/${id.slice(2, 4)}` : `${id.slice(8, 10)}/${id.slice(5, 7)}`);
@@ -35,7 +38,7 @@ const QUADROS = {
         for (const k of g.categorias) linha(k.nome, k.valores, k.total, 'cat');
       }
     }
-    if (r.repasses && r.repasses.valores.some(Boolean)) linha('Repasses entre caixas (entrou − saiu)', r.repasses.valores, r.repasses.total, 'sub');
+    if (r.repasses && r.repasses.valores.some(Boolean)) linha('Repasses (entrou − saiu)', r.repasses.valores, r.repasses.total, 'sub');
     linha('Resultado (entradas − saídas)', r.resultado.valores, r.resultado.total, 'total');
     linha('Saldo no fim', r.colunas.map((c) => c.saldoFinal), r.saldoFinal, 'saldo');
     return {
@@ -84,17 +87,36 @@ const QUADROS = {
     };
   },
   formas(r) {
-    const linhas = r.formas.map((x) => ({ k: '', c: [x.nome, String(x.qtd), R(x.valor), `${String(x.pct).replace('.', ',')}%`] }));
+    /* Etapa 5 · lote 3: Bruto, Taxa (da forma, na época da venda) e Líquido */
+    const linhas = r.formas.map((x) => ({ k: '', c: [x.nome, String(x.qtd), R(x.valor), R(x.taxa || 0), R(x.valor - (x.taxa || 0)), `${String(x.pct).replace('.', ',')}%`] }));
     if (r.semForma.length) {
-      linhas.push({ k: 'grupo', c: ['Sem forma de pagamento', String(total(r.semForma.map((x) => x.qtd))), R(total(r.semForma.map((x) => x.valor))), ''] });
-      for (const x of r.semForma) linhas.push({ k: 'cat', c: [x.nome, String(x.qtd), R(x.valor), `${String(x.pct).replace('.', ',')}%`] });
+      const soma = total(r.semForma.map((x) => x.valor));
+      linhas.push({ k: 'grupo', c: ['Sem forma de pagamento', String(total(r.semForma.map((x) => x.qtd))), R(soma), R(0), R(soma), ''] });
+      for (const x of r.semForma) linhas.push({ k: 'cat', c: [x.nome, String(x.qtd), R(x.valor), R(0), R(x.valor), `${String(x.pct).replace('.', ',')}%`] });
     }
-    linhas.push({ k: 'total', c: ['Total de entradas', String(total([...r.formas, ...r.semForma].map((x) => x.qtd))), R(r.total), r.total ? '100%' : ''] });
-    return { tabelas: [{ colunas: ['Forma', 'Lançamentos', 'Valor', 'Parte'], linhas }], soma: [['Total de entradas', r.total, 'total']] };
+    linhas.push({ k: 'total', c: ['Total de entradas', String(total([...r.formas, ...r.semForma].map((x) => x.qtd))), R(r.total), R(r.taxa || 0), R(r.total - (r.taxa || 0)), r.total ? '100%' : ''] });
+    return { tabelas: [{ colunas: ['Forma', 'Lançamentos', 'Bruto', 'Taxa', 'Líquido', 'Parte'], linhas }], soma: [['Total das formas', r.totalFormas, '−'], ['Taxas', r.taxa || 0, '='], ['Líquido', r.liquido ?? r.totalFormas - (r.taxa || 0), 'total']] };
   },
-  descontos(r) {
+  /* Etapa 5 · lote 6: o serviço da mesa por garçom, no período */
+  servico(r) {
+    const linhas = r.lista.map((x) => ({ k: '', c: [x.nome, String(x.mesas), R(x.noCaixa || 0), R(x.noConvenio || 0), R(x.valor)] }));
+    linhas.push({ k: 'total', c: ['Total', String(r.lista.reduce((s, x) => s + x.mesas, 0)), R(r.total - (r.noConvenio || 0)), R(r.noConvenio || 0), R(r.total)] });
+    return { tabelas: [{ colunas: ['Garçom', 'Mesas', 'No caixa', 'No convênio', 'Serviço'], linhas }], soma: [['Total do serviço', r.total, 'total']] };
+  },
+  /* Etapa 5 · lote 4: o que ainda vai entrar (de hoje em diante), por data prevista, forma e caixa */
+  receber(r) {
+    const linhas = r.itens.map((x) => ({ k: '', c: [dataBR(x.previsto), x.nome, x.caixaNome, String(x.qtd), R(x.bruto), R(x.taxa), R(x.liquido)] }));
+    linhas.push({ k: 'total', c: ['Total', '', '', String(r.itens.reduce((s, x) => s + x.qtd, 0)), R(r.total.bruto), R(r.total.taxa), R(r.total.liquido)] });
+    return {
+      tabelas: [{ colunas: ['Previsto para', 'Forma', 'Caixa', 'Vendas', 'Bruto', 'Taxa', 'Líquido'], linhas }],
+      soma: [['Bruto', r.total.bruto, '−'], ['Taxas', r.total.taxa, '='], ['Líquido a receber', r.total.liquido, 'total']],
+      info: [['A partir de', dataBR(r.data)], ...(r.proximo ? [['Próximo recebimento', `${dataBR(r.proximo.data)}: R$ ${numero(r.proximo.valor)}`]] : [])],
+    };
+  },
+  descontos(r, nomesFormas = FORMAS) {
     const t = r.totais;
-    const linhas = r.lista.map((x) => ({ k: '', c: [dataBR(x.data), x.caixaNome, x.descricao, FORMAS[x.forma] || '', x.usuario || '', R(x.total), R(x.cobrado), R(x.diferenca), x.motivo] }));
+    /* 07/12: a correção de valor de pagamento entra com a origem no motivo */
+    const linhas = r.lista.map((x) => ({ k: '', c: [dataBR(x.data), x.caixaNome, x.descricao, nomesFormas[x.forma] || '', x.usuario || '', R(x.total), R(x.cobrado), R(x.diferenca), x.correcao ? `Correção de pagamento (pago antes R$ ${numero(x.pagoAntes)}): ${x.motivo}` : x.motivo] }));
     return {
       tabelas: [{ colunas: ['Dia', 'Caixa', 'Venda', 'Forma', 'Quem cobrou', 'Valor do pedido', 'Cobrado', 'Diferença', 'Motivo'], linhas }],
       soma: [[`Descontos (${t.qtdDescontos})`, t.descontos, ''], [`Valores a mais (${t.qtdAMais})`, t.aMais, '']],
@@ -105,19 +127,19 @@ const QUADROS = {
 /* saldo no início + entradas − saídas (± repasses) = saldo no fim */
 function somaPadrao(ini, ent, sai, rep, fim) {
   return [['Saldo no início', ini, '+'], ['Entradas', ent, '−'], ['Saídas', sai, rep ? (rep > 0 ? '+' : '−') : '='],
-    ...(rep ? [['Repasses entre caixas', Math.abs(rep), '=']] : []), ['Saldo no fim', fim, 'total']];
+    ...(rep ? [['Repasses', Math.abs(rep), '=']] : []), ['Saldo no fim', fim, 'total']];
 }
 
 async function montar(tipo, q, usuario) {
   const r = await rel.gerar(tipo, q, usuario);
-  const q2 = QUADROS[tipo](r);
+  const q2 = QUADROS[tipo](r, { ...FORMAS, ...(await formasCad.nomes()) });
   const { rows: contas } = await db.query('SELECT id, nome FROM caixa_contas');
   const nome = Object.fromEntries(contas.map((k) => [k.id, k.nome]));
   const p = r.periodo;
   const info = [
     ...(p ? [['Período', `${p.de === p.ate ? dataBR(p.de) : `${dataBR(p.de)} a ${dataBR(p.ate)}`} (${PERIODOS[p.nome] || p.nome})`]] : [['Data', dataBR(r.data)]]),
     ['Caixas', r.todos ? 'Todos os caixas' : r.caixas.map((id) => nome[id]).join(', ')],
-    ...(r.ignorarRepasses != null ? [['Repasses entre caixas', r.ignorarRepasses ? 'Escondidos das entradas e saídas (o saldo não muda)' : 'Incluídos nas entradas e saídas']] : []),
+    ...(r.ignorarRepasses != null ? [['Repasses', r.ignorarRepasses ? 'Escondidos das entradas e saídas (o saldo não muda)' : 'Incluídos nas entradas e saídas']] : []),
     ...(q2.info || []),
   ];
   const sufixo = p ? `${p.de}${p.de === p.ate ? '' : `_a_${p.ate}`}` : r.data;

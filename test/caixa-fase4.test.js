@@ -138,7 +138,7 @@ test('caixa novo · fase 4 (exportar, filtros e comprovantes)', { skip: pular },
     assert.equal(linhas[2], `Caixas;${g.nome}`);
     assert.match(linhas[3], /cancelados/);
     assert.match(linhas[6], /^Data do caixa;Lançado em;Caixa;Descrição/);
-    assert.match(linhas[6], /;Saldo;/, 'um caixa só: tem o saldo acumulado');
+    assert.doesNotMatch(linhas[6], /;Saldo;/, 'sem coluna de saldo, igual à tela (decisão do dono, 05/12/2026)');
     /* texto que parece fórmula vira texto; aspas e ; ficam entre aspas */
     assert.ok(conteudo.includes(`"'=gás; da ""cozinha"""`));
     const pega = (rotulo) => linhas.find((l) => l.startsWith(`${rotulo};`))?.split(';')[1];
@@ -146,13 +146,15 @@ test('caixa novo · fase 4 (exportar, filtros e comprovantes)', { skip: pular },
     const e = await mov.listar({ ...P, caixas: String(g.id) }, ADMIN);
     assert.equal(n(pega('Entradas')), e.totais.entradas);
     assert.equal(n(pega('Saídas')), e.totais.saidas);
-    assert.equal(n(pega('Saldo no início')) + n(pega('Entradas')) - n(pega('Saídas')), n(pega('Saldo no fim')), 'saldo inicial + entradas − saídas = saldo final');
+    assert.equal(n(pega('Entradas')) - n(pega('Saídas')), n(pega('Consolidado')), 'entradas − saídas = consolidado');
+    assert.equal(pega('Saldo no início'), undefined, 'sem saldo no início');
+    assert.equal(pega('Saldo no fim'), undefined, 'sem saldo no fim');
     assert.ok(/;30,00;/.test(conteudo), 'valor com vírgula e sem R$');
   });
 
   await t.test('CSV com "Ignorar repasses" escrito no cabeçalho e sem os repasses', async () => {
     const { conteudo } = await exportar.csv({ ...P, ignorarRepasses: '1' }, ADMIN);
-    assert.match(conteudo, /Repasses entre caixas escondidos/);
+    assert.match(conteudo, /Repasses ocultos/);
     assert.ok(!conteudo.includes(';Repasse;'));
   });
 
@@ -163,7 +165,8 @@ test('caixa novo · fase 4 (exportar, filtros e comprovantes)', { skip: pular },
     assert.match(conteudo, /Só saídas/);
     assert.match(conteudo, /=gás; da &quot;cozinha&quot;/, 'texto escapado');
     assert.ok(!conteudo.includes('<script>alert'), 'nada de html cru');
-    assert.match(conteudo, /Resultado/);
+    assert.match(conteudo, /Consolidado/);
+    assert.doesNotMatch(conteudo, /Saldo no|<th class="v">Saldo/, 'sem saldo, igual à tela');
     assert.match(conteudo, /window\.print/);
   });
 

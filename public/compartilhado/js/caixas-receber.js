@@ -26,12 +26,17 @@
   const mesmoNome = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
   const ehDe = (k, pessoa) => !!pessoa && (k.usuarios || []).some((u) => mesmoNome(u, pessoa));
 
-  /** Os caixas (da lista dos que podem receber agora) que aceitam a forma, o da pessoa primeiro */
+  /* Etapa 5 · lote 2: a lista do servidor traz, em cada caixa, as formas do cadastro que entram nele (formas) e as de
+     que ele é o caixa padrão (padraoDas). Com elas, vale a lista de cada forma e o padrão vem primeiro (se estiver aberto).
+     Lista sem esses campos (tela antiga, devolução): a regra de antes, pelo que o caixa recebe (dinheiro, cartão, Pix). */
+  const aceitaForma = (k, forma, g) => (Array.isArray(k.formas) ? k.formas.includes(forma) : !!g && (k.recebe || []).includes(g));
+
+  /** Os caixas (da lista dos que podem receber agora) que aceitam a forma: o padrão da forma, depois o da pessoa */
   function opcoes(lista, forma, pessoa) {
     const g = grupo(forma);
-    if (!g) return [];
-    const aceita = (lista || []).filter((k) => (k.recebe || []).includes(g));
-    const peso = (k) => (ehDe(k, pessoa) ? 0 : !(k.usuarios || []).length ? 1 : 2);
+    if (!g && !(lista || []).some((k) => Array.isArray(k.formas) && k.formas.includes(forma))) return [];
+    const aceita = (lista || []).filter((k) => aceitaForma(k, forma, g));
+    const peso = (k) => ((k.padraoDas || []).includes(forma) ? -1 : ehDe(k, pessoa) ? 0 : !(k.usuarios || []).length ? 1 : 2);
     return aceita.map((k, i) => [k, i]).sort((a, b) => peso(a[0]) - peso(b[0]) || a[1] - b[1]).map(([k]) => k);
   }
 
@@ -47,25 +52,31 @@
     const ops = opcoes(lista, forma, pessoa);
     return ops.some((k) => k.id === Number(escolhido)) ? Number(escolhido) : ops[0]?.id ?? null;
   }
+  /* Lote 8: "Entra no caixa" vale para todas as formas do cadastro (a lista traz as formas de cada caixa); o nome vem do
+     cadastro nas telas (Fomito.nomeForma). Sem forma de recebimento (convênio): vazio. */
+  const temCadastro = (lista) => (lista || []).some((k) => Array.isArray(k.formas));
+  const nomeDe = (forma, g) => NOMES[g] || (typeof Fomito !== "undefined" && Fomito.nomeForma ? Fomito.nomeForma(forma) : forma);
+  const recebe = (forma, lista) => forma && forma !== "convenio" && (!!grupo(forma) || temCadastro(lista));
+
   /** "Entra no caixa": um botão por caixa que aceita a forma (o da pessoa primeiro). Sem forma de recebimento: vazio. */
   function html(forma, pessoa, escolhido, lista = agora()) {
     const g = grupo(forma);
-    if (!g) return "";
+    if (!recebe(forma, lista)) return "";
     const ops = opcoes(lista, forma, pessoa);
-    if (!ops.length) return `<div class="aviso aviso--erro caixa-receber__nenhum"><span>Nenhum caixa aberto recebe ${NOMES[g]}. Abra um caixa que receba ${NOMES[g]} no Caixa do dia.</span></div>`;
+    if (!ops.length) return `<div class="aviso aviso--erro caixa-receber__nenhum"><span>Nenhum caixa aberto recebe ${esc(nomeDe(forma, g))}. Abra um caixa que receba ${esc(nomeDe(forma, g))} na página Caixas.</span></div>`;
     const sub = (k) => (ehDe(k, pessoa) ? "seu caixa" : !(k.usuarios || []).length ? "de todos" : `de ${esc((k.usuarios || []).join(", "))}`);
     return `
       <div class="campo caixa-receber"><span class="rotulo-campo">Entra no caixa</span>
         <div class="caixa-receber__lista">${ops.map((k) => `<button type="button" class="opcao caixa-receber__op ${k.id === Number(escolhido) ? "ativa" : ""}" data-caixa-receber="${k.id}"><span class="opcao__radio"></span><span class="opcao__texto"><span class="opcao__titulo pequeno">${esc(k.nome)}</span><span class="opcao__sub">${sub(k)}</span></span></button>`).join("")}</div>
-        ${ops.length > 1 ? `<span class="pequeno fraco">Recebeu na maquininha de outra pessoa? Escolha o caixa dela.</span>` : ""}
+        ${ops.length > 1 ? `<span class="pequeno fraco">Se o pagamento foi feito na maquininha de outra pessoa, escolha o caixa dela.</span>` : ""}
       </div>`;
   }
   /** O problema para confirmar (ou null) */
   function problema(forma, escolhido, pessoa, lista = agora()) {
     const g = grupo(forma);
-    if (!g) return null;
-    if (!opcoes(lista, forma, pessoa).length) return `Nenhum caixa aberto recebe ${NOMES[g]}.`;
-    if (!escolhido) return "Escolha em qual caixa entra.";
+    if (!recebe(forma, lista)) return null;
+    if (!opcoes(lista, forma, pessoa).length) return `Nenhum caixa aberto recebe ${nomeDe(forma, g)}.`;
+    if (!escolhido) return "Escolha o caixa que vai receber o valor.";
     return null;
   }
 
@@ -87,13 +98,13 @@
               <div><span class="pequeno suave">Cartão</span><strong class="num">${m(cartao)}</strong></div>
               <div><span class="pequeno suave">Pix</span><strong class="num">${m(k.sessao ? k.sessao.pix : s.pix)}</strong></div>
             </div>
-            ${k.aberto ? `<span class="pequeno fraco">${k.abreEFecha ? "Confira no Caixa do painel quando fechar." : "Fica sempre aberto."}${k.sessao?.vendas ? ` ${k.sessao.vendas} ${k.sessao.vendas === 1 ? "recebimento" : "recebimentos"} desde que abriu.` : ""}</span>` : `<span class="pequeno fraco">Peça ao responsável para abrir no Caixa do painel. Enquanto isso, escolha outro caixa ao receber.</span>`}
+            ${k.aberto ? `<span class="pequeno fraco">${k.abreEFecha ? "A conferência é feita no Caixa do painel, no fechamento." : "Permanece sempre aberto."}${k.sessao?.vendas ? ` ${k.sessao.vendas} ${k.sessao.vendas === 1 ? "recebimento" : "recebimentos"} desde que abriu.` : ""}</span>` : `<span class="pequeno fraco">Peça ao responsável que abra este caixa no Caixa do painel. Enquanto isso, escolha outro caixa ao receber.</span>`}
           </div>`;
         }).join("")}
       </section>`;
   }
 
-  const api = { grupo, NOMES, opcoes, padrao, ehDe, agora, acertar, html, problema, htmlMeus };
+  const api = { grupo, NOMES, aceitaForma, opcoes, padrao, ehDe, agora, acertar, html, problema, htmlMeus };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else { raiz.Fomito = raiz.Fomito || {}; raiz.Fomito.caixasReceber = api; }
 })(typeof window !== "undefined" ? window : globalThis);

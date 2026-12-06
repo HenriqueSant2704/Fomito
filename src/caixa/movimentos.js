@@ -5,13 +5,17 @@
 // e não entra no saldo nem nos totais.
 const db = require('../db');
 const { falhar, texto } = require('../util');
+const { pode } = require('../permissoes');
 const { centavos, reais, dia, diaValido, periodo } = require('./dinheiro');
 const { auditar, historico } = require('./auditoria');
 const travas = require('./travas');
 const anexos = () => require('./anexos'); // comprovantes (fase 4); carregado na hora para não dar volta nos require
+const sessoes = () => require('./sessoes'); // idem (sessoes.js usa este arquivo)
+const formasCad = require('../formas'); // Etapa 5 · lote 2: tipo e grupo de cada forma vêm do cadastro
 
+/* As formas de antes da Etapa 5 (todas existem no cadastro; ficam como reserva se o cadastro não tiver o código) */
 const FORMAS = ['dinheiro', 'pix', 'debito', 'credito', 'vale', 'app'];
-const ORIGENS = ['manual', 'venda', 'repasse', 'ajuste_abertura', 'ajuste_fechamento', 'saldo_inicial', 'estorno', 'ajuste_diferenca'];
+const ORIGENS = ['manual', 'venda', 'repasse', 'ajuste_abertura', 'ajuste_fechamento', 'saldo_inicial', 'estorno', 'ajuste_diferenca', 'taxa'];
 
 const COLUNAS = `m.id, m.caixa, m.sessao, m.direcao, m.origem, m.valor, m.data::text AS data, m.criado_em, m.categoria, m.forma,
   m.descricao, m.pedido, m.comanda, m.repasse, m.substitui, m.detalhes, m.status, m.cancelado, m.usuario`;
@@ -30,7 +34,17 @@ const efeito = (m) => (m.direcao === 'entrada' ? 1 : -1) * Number(m.valor);
    conferem à parte. Movimento sem forma (repasse antigo, ajuste, saldo inicial) é dinheiro. */
 const GRUPOS = ['dinheiro', 'cartao', 'pix', 'outros'];
 const grupoForma = (f) => (f === 'pix' ? 'pix' : f === 'credito' || f === 'debito' ? 'cartao' : f === 'vale' || f === 'app' ? 'outros' : 'dinheiro');
-const SQL_GRUPO = "CASE WHEN m.forma = 'pix' THEN 'pix' WHEN m.forma IN ('credito', 'debito') THEN 'cartao' WHEN m.forma IN ('vale', 'app') THEN 'outros' ELSE 'dinheiro' END";
+/* Etapa 5 · lote 2: o grupo vem do cadastro (formas_pagamento.grupo, gerado pelo tipo). Ex.: "Crédito Stone" (f12, tipo
+   crédito) é cartão. Código fora do cadastro (ou o convênio): a regra de antes. */
+const SQL_GRUPO_ANTES = "CASE WHEN m.forma = 'pix' THEN 'pix' WHEN m.forma IN ('credito', 'debito') THEN 'cartao' WHEN m.forma IN ('vale', 'app') THEN 'outros' ELSE 'dinheiro' END";
+const SQL_GRUPO = `COALESCE((SELECT CASE WHEN fp.grupo IN ('dinheiro', 'cartao', 'pix', 'outros') THEN fp.grupo END FROM formas_pagamento fp WHERE fp.codigo = m.forma), ${SQL_GRUPO_ANTES})`;
+/* O tipo da forma do movimento (credito, debito, pix, vale_refeicao...): os totais da conferência somam por tipo */
+const SQL_TIPO = 'COALESCE((SELECT fp.tipo FROM formas_pagamento fp WHERE fp.codigo = m.forma), m.forma)';
+/** O grupo de uma forma pelo cadastro (c: na transação); fora do cadastro, a regra de antes */
+async function grupoDe(c, forma) {
+  const f = forma ? await formasCad.porCodigo(forma, { c }) : null;
+  return f && GRUPOS.includes(f.grupo) ? f.grupo : grupoForma(forma);
+}
 /** Formas de um grupo, para filtrar no banco (dinheiro inclui os movimentos sem forma) */
 const SQL_DINHEIRO = "(m.forma IS NULL OR m.forma = 'dinheiro')";
 
@@ -54,11 +68,15 @@ async function saldoDinheiro(c, caixa) {
 
 /* ---------- Quem pode o quê ----------
    Administrador: tudo. Atendente (o "operador" do Lucas): só nos caixas marcados para ele, e só
-   mexe no que é do dia (ou da sessão aberta, nos caixas que abrem e fecham). */
+   mexe no que é do dia (ou da sessão aberta, nos caixas que abrem e fecham).
+   Etapa 4: "Usar todos os caixas" (caixa.todos) libera os caixas não marcados; "Revisar fechamento, travar mês,
+   alterar dias anteriores" (financeiro.gerenciar) libera mexer no que não é do dia. O administrador tem as duas. */
 const ehAdmin = (u) => u?.perfil === 'admin';
+const todosOsCaixas = (u) => pode(u, 'caixa.todos');
+const gerencia = (u) => pode(u, 'financeiro.gerenciar');
 function podeVer(u, conta) {
-  if (ehAdmin(u)) return;
-  if (!(u?.perfil === 'atendente' && conta.atendente)) falhar(403, `Seu acesso não mexe no caixa ${conta.nome}.`);
+  if (todosOsCaixas(u)) return;
+  if (!(u?.perfil === 'atendente' && conta.atendente)) falhar(403, `Seu acesso não permite movimentar o caixa ${conta.nome}.`);
 }
 
 async function travarCaixa(c, id) {
@@ -92,7 +110,7 @@ async function gravar(c, conta, mov, por, { livre = false, semSessao = false } =
   if (!livre && delta < 0 && saldo < 0 && !conta.permite_negativo) falhar(409, `Não há saldo suficiente em ${conta.nome}: tem ${reais(conta.saldo)}.`);
   /* Saída de dinheiro num caixa que também guarda cartão ou Pix: o dinheiro sozinho não pode ficar negativo */
   if (!livre && delta < 0 && !conta.permite_negativo) {
-    const g = grupoForma(mov.forma);
+    const g = await grupoDe(c, mov.forma);
     const tem = (await saldosPorForma(c, [conta.id]))[conta.id][g];
     if (tem + delta < 0) {
       const nome = { dinheiro: 'dinheiro', cartao: 'cartão', pix: 'Pix', outros: 'saldo nessa forma' }[g];
@@ -110,11 +128,15 @@ async function gravar(c, conta, mov, por, { livre = false, semSessao = false } =
   conta.saldo = saldo;
   const m = doMov(linha);
   await auditar(c, { por, acao: 'lancar', alvo: 'movimento', alvoId: m.id, depois: m });
+  if (m.direcao === 'saida' && m.pedido != null) esquecerReceber(); // lote 10b: devolução de pedido (o "A receber" guardado tira a venda)
   return m;
 }
 
-/** Desfaz o efeito de um movimento no caixa travado (cancelar). Também respeita o "não fica negativo". */
-async function estornar(c, conta, m, { por, motivo, livre = false }) {
+/**
+ * Desfaz o efeito de um movimento no caixa travado (cancelar). Também respeita o "não fica negativo".
+ * tipo (opcional, pagamentos da loja): correcao | desfeita | estorno. Fica no cancelado, para remontar o pagamento depois.
+ */
+async function estornar(c, conta, m, { por, motivo, livre = false, tipo = null }) {
   const data = m.data || (await c.query('SELECT data::text AS data FROM caixa_movimentos WHERE id = $1', [m.id])).rows[0]?.data;
   await travas.exigirAberto(c, data);
   const delta = -efeito(m);
@@ -122,12 +144,15 @@ async function estornar(c, conta, m, { por, motivo, livre = false }) {
   if (!livre && delta < 0 && saldo < 0 && !conta.permite_negativo) {
     falhar(409, `Cancelar deixaria ${conta.nome} com saldo negativo (${reais(saldo)}). Cancele antes a saída que usou esse dinheiro.`);
   }
-  const cancelado = { em: Date.now(), por, motivo };
+  const cancelado = { em: Date.now(), por, motivo, ...(tipo ? { tipo } : {}) };
   await c.query("UPDATE caixa_movimentos SET status = 'cancelado', cancelado = $2 WHERE id = $1", [m.id, cancelado]);
   await c.query('UPDATE caixa_contas SET saldo = saldo + $2 WHERE id = $1', [conta.id, delta]);
   conta.saldo = saldo;
   await auditar(c, { por, acao: 'cancelar', alvo: 'movimento', alvoId: m.id, antes: { status: 'ativo' }, depois: { status: 'cancelado' }, motivo });
+  esquecerReceber(); // lote 10b: estorno (o "A receber" guardado por 5 s da página Caixas é refeito na próxima)
 }
+/* Lote 10b (revisão final): o "A receber" guardado (receber.js, 5 s) não mostra uma venda estornada ou devolvida */
+const esquecerReceber = () => require('./receber').esquecer();
 
 async function categoriaManual(c, id, direcao) {
   const { rows: [k] } = await c.query('SELECT * FROM caixa_categorias WHERE id = $1', [Number(id)]);
@@ -146,16 +171,18 @@ async function porChave(chave) {
 async function lancarManual(corpo, usuario) {
   const por = usuario?.nome || 'Equipe';
   const direcao = corpo.direcao;
-  if (!['entrada', 'saida'].includes(direcao)) falhar(400, 'Diga se é entrada ou saída.');
+  if (!['entrada', 'saida'].includes(direcao)) falhar(400, 'Informe se é entrada ou saída.');
   const valor = centavos(corpo.valor);
   if (!(valor > 0)) falhar(400, 'Informe o valor.');
   if (valor > 100000000) falhar(400, 'Valor alto demais para um lançamento.');
   const forma = corpo.forma ? String(corpo.forma) : null;
-  if (forma && !FORMAS.includes(forma)) falhar(400, 'Forma de pagamento inválida.');
+  /* Etapa 5 · lote 2: qualquer forma do cadastro (menos o convênio), além das de antes */
+  const doCadastro = forma ? await formasCad.porCodigo(forma) : null;
+  if (forma && !FORMAS.includes(forma) && (!doCadastro || doCadastro.tipo === 'convenio')) falhar(400, 'Forma de pagamento inválida.');
   const hoje = dia();
   let data = corpo.data || hoje;
   if (!diaValido(data)) falhar(400, 'Data inválida.');
-  if (data > hoje) falhar(400, 'Não dá para lançar com data no futuro.');
+  if (data > hoje) falhar(400, 'Não é possível lançar com data no futuro.');
   const chave = texto(corpo.chave, 80) || null;
   if (chave) { const ja = await porChave(chave); if (ja) return ja; }
   const comprovantes = anexos().lerLista(corpo.anexos);
@@ -169,7 +196,7 @@ async function lancarManual(corpo, usuario) {
         const { rows: [s] } = await c.query("SELECT dados->>'dia' AS dia FROM caixa_sessoes WHERE caixa = $1 AND aberta", [conta.id]);
         if (!s) falhar(409, `${conta.nome} está fechado. Abra o caixa para lançar nele.`);
         data = s.dia || hoje;
-      } else if (!ehAdmin(usuario) && data !== hoje) falhar(403, 'Só o administrador lança com data de outro dia.');
+      } else if (!gerencia(usuario) && data !== hoje) falhar(403, 'Só o administrador lança com data de outro dia.');
       const categoria = await categoriaManual(c, corpo.categoria, direcao);
       if (direcao === 'saida' && conta.exige_comprovante && !comprovantes.length) falhar(400, `${conta.nome} pede a foto do comprovante nas saídas. Anexe a nota ou o recibo.`);
       const m = await gravar(c, conta, { direcao, origem: 'manual', valor, data, categoria, forma, descricao: texto(corpo.descricao, 200), chave }, por);
@@ -197,11 +224,11 @@ async function travarMovimento(c, id) {
 /** O atendente só mexe no que é dele: caixa marcado para ele e lançamento do dia (ou da sessão aberta). */
 async function podeMexer(c, usuario, conta, m) {
   podeVer(usuario, conta);
-  if (ehAdmin(usuario)) return;
+  if (gerencia(usuario)) return;
   if (conta.controla_sessao) {
     const aberta = await sessaoAberta(c, conta.id);
-    if (!aberta || m.sessao !== aberta) falhar(403, 'Esse caixa já foi fechado: só o administrador mexe nesse lançamento.');
-  } else if (m.data !== dia()) falhar(403, 'Lançamento de outro dia: só o administrador mexe nele.');
+    if (!aberta || m.sessao !== aberta) falhar(403, 'Este caixa já foi fechado: só o administrador pode alterar este lançamento.');
+  } else if (m.data !== dia()) falhar(403, 'Lançamento de outro dia: só o administrador pode alterá-lo.');
 }
 
 /** Edita o que não muda o saldo: descrição e categoria. Valor, forma ou caixa: cancela e lança de novo. */
@@ -210,7 +237,7 @@ async function editar(id, corpo, usuario) {
   return db.tx(async (c) => {
     const { conta, m } = await travarMovimento(c, id);
     if (m.status === 'cancelado') falhar(409, 'Esse lançamento foi cancelado.');
-    if (m.origem !== 'manual') falhar(409, 'Só lançamentos manuais se editam.');
+    if (m.origem !== 'manual') falhar(409, 'Só lançamentos manuais podem ser editados.');
     await travas.exigirAberto(c, m.data);
     await podeMexer(c, usuario, conta, m);
     const descricao = corpo.descricao === undefined ? m.descricao : texto(corpo.descricao, 200);
@@ -226,18 +253,31 @@ async function editar(id, corpo, usuario) {
  * Cancela um lançamento (com motivo). Repasse cancela os DOIS lados juntos, nunca um só.
  * Ajustes de abertura/fechamento e saldo inicial têm caminho próprio.
  */
+/** Saída "Estorno do pedido #N" lançada pelo cancelamento de um pedido pago num caixa que já fechou */
+const ehDevolucaoDePedido = (m) => m.origem === 'estorno' && !!m.detalhes?.devolucao;
+
 async function cancelar(id, corpo, usuario) {
   const por = usuario?.nome || 'Equipe';
   const motivo = texto(corpo?.motivo, 200);
-  if (!motivo) falhar(400, 'Escreva o motivo do cancelamento.');
+  if (!motivo) falhar(400, 'Informe o motivo do cancelamento.');
   return db.tx(async (c) => {
     const { conta, m } = await travarMovimento(c, id);
     if (m.status === 'cancelado') falhar(409, 'Esse lançamento já foi cancelado.');
-    if (m.origem === 'saldo_inicial') falhar(409, 'O saldo inicial se altera no cadastro do caixa (Caixas e contas).');
-    if (m.origem === 'ajuste_abertura' || m.origem === 'ajuste_fechamento') falhar(409, 'Diferença de caixa se corrige em Fechamentos → Revisar fechamento.');
-    if (m.origem === 'ajuste_diferenca') falhar(409, 'Ajuste da diferença se desfaz em Fechamentos, no fechamento daquele dia.');
+    if (m.origem === 'saldo_inicial') falhar(409, 'O saldo inicial se altera no cadastro do caixa (Configurações › Caixa).');
+    if (m.origem === 'ajuste_abertura' || m.origem === 'ajuste_fechamento') falhar(409, 'Diferença de caixa se corrige em Histórico de fechamentos → Revisar fechamento.');
+    if (m.origem === 'ajuste_diferenca') falhar(409, 'Ajuste da diferença se desfaz em Histórico de fechamentos, no fechamento daquele dia.');
     if (m.origem === 'venda') falhar(409, 'Venda se corrige pelo pagamento do pedido ou da mesa.');
+    /* Etapa 5 · lote 3: a taxa da forma sai e volta junto com a venda */
+    if (m.origem === 'taxa') falhar(409, 'A taxa da maquininha acompanha a venda: corrija ou desfaça o pagamento da venda.');
+    /* Devolução de pedido pago num caixa que já fechou (chave pedido:N:devolucao): é parte do cancelamento do pedido.
+       Cancelar só a saída deixaria o pedido cancelado sem a devolução registrada (terceira revisão da junção). */
+    if (ehDevolucaoDePedido(m)) falhar(409, `Esta devolução faz parte do cancelamento do pedido #${m.pedido ?? m.detalhes?.pedido} e não pode ser cancelada aqui.`);
     await podeMexer(c, usuario, conta, m);
+    /* Lançamento de uma sessão já fechada cuja diferença a abertura seguinte acertou: cancelar contaria duas vezes */
+    if (m.sessao && m.sessao !== (await sessaoAberta(c, conta.id))) {
+      const acertada = await sessoes().aberturaDepoisComDiferenca(c, conta.id, m.sessao);
+      if (acertada) falhar(409, sessoes().msgAcertadaNaAbertura(conta, acertada));
+    }
     if (m.repasse) {
       /* Os dois lados do repasse: trava os caixas sempre na mesma ordem (o menor id primeiro) */
       const { rows: lados } = await c.query(`SELECT ${COLUNAS} FROM caixa_movimentos m WHERE repasse = $1 AND status = 'ativo' ORDER BY caixa`, [m.repasse]);
@@ -256,29 +296,53 @@ async function cancelar(id, corpo, usuario) {
 
 /* ---------- Extrato (tela Movimentações) ---------- */
 
-/** Caixas que a pessoa pode ver (todos para o administrador; os marcados para o atendente) */
+/** Caixas que a pessoa pode ver (todos com "Usar todos os caixas"; senão os marcados para o atendente) */
 async function caixasVisiveis(usuario) {
-  const { rows } = await db.query(`SELECT id FROM caixa_contas ${ehAdmin(usuario) ? '' : 'WHERE atendente'} ORDER BY id`);
+  const { rows } = await db.query(`SELECT id FROM caixa_contas ${todosOsCaixas(usuario) ? '' : 'WHERE atendente'} ORDER BY id`);
   return rows.map((x) => x.id);
 }
 
 const lista = (v) => String(v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
 
+/* Filtro "Tipo" › Corrigidos e Com ajuste de valor (Etapa 1): só vendas. O valor do ajuste é conferido
+   como número antes da conversão (CASE), para um JSON diferente não derrubar a consulta. */
+const MARCAS = {
+  corrigidos: "(m.origem = 'venda' AND m.detalhes ? 'correcao')",
+  ajuste: `(m.origem = 'venda' AND CASE WHEN jsonb_typeof(m.detalhes->'ajuste'->'diferenca') = 'number'
+    THEN (m.detalhes->'ajuste'->>'diferenca')::numeric <> 0 ELSE false END)`,
+};
+
 /**
  * Extrato com filtros. Devolve os movimentos (mais novos primeiro), os totais do filtro
  * (cancelados nunca somam) e, quando a sequência não quebra, o saldo inicial, o final e o acumulado.
  *   caixas: "1,3" (vazio = todos) · direcao · periodo/de/ate · origem · categoria · forma · usuario · sessao
+ *   busca: texto (até 60 caracteres) procurado na descrição, em quem lançou e no nome da categoria.
+ *   marca: corrigidos (venda cujo pagamento foi corrigido: a versão traz detalhes.correcao) | ajuste (venda com
+ *          desconto ou acréscimo: detalhes.ajuste.diferenca ≠ 0). A mesma regra do antigo "Pagamentos do dia".
  *   ignorarRepasses=1 só esconde os repasses da lista e dos totais: o saldo do caixa não muda.
  *   cancelados=1 mostra os cancelados (riscados).
  */
+/* Sem "Ver saldos" (decisão do dono de 07/12, PLANO seção 23): só os lançamentos do dia da loja, sem os totais
+   (entradas, saídas e consolidado, que com o filtro certo dão o saldo) e sem saldo inicial, final ou acumulado.
+   usuario nulo (servidor, testes): como sempre. */
+const veSaldos = (usuario) => !usuario || pode(usuario, 'caixa.saldos');
+/** "O dia" de quem não vê saldos: do dia da loja (que vira de madrugada) até hoje no calendário */
+const doDia = () => {
+  const hoje = dia();
+  const daLoja = require('../turno').diaDaLoja();
+  return { periodo: 'personalizado', de: daLoja < hoje ? daLoja : hoje, ate: hoje };
+};
+
 async function listar(q, usuario, { limite = 1000 } = {}) {
+  if (!veSaldos(usuario)) q = { ...q, ...doDia() };
   const visiveis = await caixasVisiveis(usuario);
   const pedidos = lista(q.caixas).map(Number).filter(Number.isInteger);
-  if (pedidos.some((id) => !visiveis.includes(id))) falhar(403, 'Seu acesso não vê um dos caixas escolhidos.');
+  if (pedidos.some((id) => !visiveis.includes(id))) falhar(403, 'Seu acesso não permite ver um dos caixas escolhidos.');
   const caixas = pedidos.length ? pedidos : visiveis;
   const todos = !pedidos.length || visiveis.every((id) => pedidos.includes(id));
   const umCaixa = caixas.length === 1;
   const p = periodo(q);
+  const codigos = new Set(Object.keys(await formasCad.nomes())); // Etapa 5 · lote 2: filtro por qualquer forma do cadastro
 
   const onde = ['m.caixa = ANY($1::int[])', 'm.data BETWEEN $2 AND $3'];
   const params = [caixas, p.de, p.ate];
@@ -287,10 +351,12 @@ async function listar(q, usuario, { limite = 1000 } = {}) {
     direcao: ['entrada', 'saida'].includes(q.direcao) ? q.direcao : null,
     origem: lista(q.origem).filter((o) => ORIGENS.includes(o)),
     categoria: lista(q.categoria).map(Number).filter(Number.isInteger),
-    forma: lista(q.forma).filter((f) => FORMAS.includes(f)),
+    forma: lista(q.forma).filter((f) => FORMAS.includes(f) || codigos.has(f)),
     usuario: texto(q.usuario, 60) || null,
     sessao: Number.isInteger(Number(q.sessao)) && q.sessao ? Number(q.sessao) : null,
     comprovante: ['com', 'sem'].includes(q.comprovante) ? q.comprovante : null,
+    busca: texto(q.busca, 60) || null,
+    marca: Object.hasOwn(MARCAS, String(q.marca)) ? String(q.marca) : null,
   };
   if (filtros.direcao) add('m.direcao = ?', filtros.direcao);
   if (filtros.origem.length) add('m.origem = ANY(?::text[])', filtros.origem);
@@ -299,6 +365,14 @@ async function listar(q, usuario, { limite = 1000 } = {}) {
   if (filtros.usuario) add('m.usuario = ?', filtros.usuario);
   if (filtros.sessao) add('m.sessao = ?', filtros.sessao);
   if (filtros.comprovante) onde.push(`${filtros.comprovante === 'sem' ? 'NOT ' : ''}EXISTS (${TEM_ANEXO})`);
+  if (filtros.busca) {
+    /* % e _ digitados são procurados como texto, não como curinga do ILIKE */
+    params.push(`%${filtros.busca.replace(/[\\%_]/g, (x) => `\\${x}`)}%`);
+    const n = `$${params.length}`;
+    onde.push(`(m.descricao ILIKE ${n} ESCAPE '\\' OR m.usuario ILIKE ${n} ESCAPE '\\'
+      OR EXISTS (SELECT 1 FROM caixa_categorias bc WHERE bc.id = m.categoria AND bc.nome ILIKE ${n} ESCAPE '\\'))`);
+  }
+  if (filtros.marca) onde.push(MARCAS[filtros.marca]); // SQL fixo da lista, sem nada vindo da tela
   const ignorarRepasses = q.ignorarRepasses === '1' || q.ignorarRepasses === true;
   if (ignorarRepasses) onde.push("m.origem <> 'repasse'");
   const comCancelados = q.cancelados === '1' || q.cancelados === true;
@@ -315,7 +389,7 @@ async function listar(q, usuario, { limite = 1000 } = {}) {
 
   /* Saldo inicial e final: com UM caixa ou TODOS, sem filtro que quebre a sequência.
      "Ignorar repasses" num caixa só quebra (some um lado); com todos, o repasse soma zero. */
-  const quebra = filtros.direcao || filtros.origem.length || filtros.categoria.length || filtros.forma.length || filtros.usuario || filtros.sessao || filtros.comprovante;
+  const quebra = filtros.direcao || filtros.origem.length || filtros.categoria.length || filtros.forma.length || filtros.usuario || filtros.sessao || filtros.comprovante || filtros.busca || filtros.marca;
   const comSaldo = !quebra && (umCaixa || todos) && !(ignorarRepasses && !todos);
   let saldoInicial = null, saldoFinal = null;
   if (comSaldo) {
@@ -337,6 +411,10 @@ async function listar(q, usuario, { limite = 1000 } = {}) {
      WHERE s.caixa = ANY($1::int[]) AND (s.id = $4 OR s.id IN (SELECT DISTINCT sessao FROM caixa_movimentos WHERE caixa = ANY($1::int[]) AND data BETWEEN $2 AND $3 AND sessao IS NOT NULL))
      ORDER BY s.aberta_em DESC LIMIT 200`, [caixas, p.de, p.ate, filtros.sessao || 0]);
   const sessoes = ses.map((s) => ({ id: s.id, caixa: s.caixa, aberta: s.aberta, abertaEm: new Date(s.aberta_em).getTime(), fechadaEm: s.fechada_em ? new Date(s.fechada_em).getTime() : null, abertaPor: s.aberta_por, dia: s.dia }));
+  if (!veSaldos(usuario)) {
+    for (const m of itens) delete m.saldoDepois;
+    return { periodo: p, caixas, todos, itens, mais: rows.length > limite, totais: null, saldoInicial: null, saldoFinal: null, acumulado: false, filtros, ignorarRepasses, comCancelados, sessoes, soDoDia: true };
+  }
   return { periodo: p, caixas, todos, itens, mais: rows.length > limite, totais, saldoInicial, saldoFinal, acumulado: comSaldo && umCaixa && !ignorarRepasses, filtros, ignorarRepasses, comCancelados, sessoes };
 }
 
@@ -352,6 +430,7 @@ async function detalhe(id, usuario) {
   if (!linha) falhar(404, 'Movimento não encontrado.');
   const { rows: [conta] } = await db.query('SELECT * FROM caixa_contas WHERE id = $1', [linha.caixa]);
   podeVer(usuario, conta);
+  if (!veSaldos(usuario) && String(linha.data).slice(0, 10) < doDia().de) falhar(403, 'Seu acesso mostra só os lançamentos de hoje.');
   const m = doMov(linha);
   const { rows: subst } = await db.query('SELECT id FROM caixa_movimentos WHERE substitui = $1', [m.id]);
   const hist = await historico(db, 'movimento', m.id);
@@ -375,4 +454,4 @@ async function usuarios() {
   return rows.map((x) => x.usuario);
 }
 
-module.exports = { GRUPOS, grupoForma, SQL_GRUPO, SQL_DINHEIRO, saldosPorForma, saldoDinheiro, FORMAS, ORIGENS, ehAdmin, podeVer, podeMexer, travarCaixa, sessaoAberta, gravar, estornar, lancarManual, editar, cancelar, listar, detalhe, conferir, usuarios, doMov, efeito };
+module.exports = { GRUPOS, grupoForma, grupoDe, SQL_GRUPO, SQL_TIPO, SQL_DINHEIRO, saldosPorForma, saldoDinheiro, FORMAS, ORIGENS, ehAdmin, todosOsCaixas, gerencia, podeVer, podeMexer, travarCaixa, sessaoAberta, gravar, estornar, lancarManual, editar, cancelar, listar, detalhe, conferir, usuarios, doMov, efeito };

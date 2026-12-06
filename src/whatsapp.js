@@ -4,6 +4,7 @@
 // reinicia o WhatsApp volta sozinho, sem ler o QR Code de novo. Não precisa de nenhuma API paga.
 // Não é a API oficial da Meta: o ideal é usar um chip só para isso, não o WhatsApp pessoal.
 const QRCode = require('qrcode');
+const { mascararCelulares } = require('./util');
 const db = require('./db');
 const loja = require('./loja');
 
@@ -91,8 +92,9 @@ async function ligar() {
   });
   sock = s;
   let viuQr = false;
-  s.ev.on('creds.update', auth.salvarCreds);
-  s.ev.on('connection.update', async (u) => {
+  /* O Baileys não espera estas funções: uma falha do banco aqui não pode derrubar o servidor */
+  s.ev.on('creds.update', () => auth.salvarCreds().catch((err) => console.error('WhatsApp da loja: não consegui salvar a sessão:', err.message)));
+  async function aoMudarConexao(u) {
     if (sock !== s) return;
     if (u.qr) {
       viuQr = true;
@@ -112,26 +114,27 @@ async function ligar() {
       if (code === DisconnectReason.loggedOut || code === DisconnectReason.badSession) {
         querLigado = false; st.numero = ''; st.nome = '';
         await apagarSessao();
-        return marcar('off', 'O WhatsApp foi desconectado pelo celular. Toque em Conectar e leia o QR Code de novo.');
+        return marcar('off', 'O WhatsApp foi desconectado pelo celular. Toque em Conectar e leia o QR Code novamente.');
       }
       if (!querLigado) return marcar('off');
       if (code === DisconnectReason.restartRequired) return ligar().catch(falhou); // acontece logo depois de ler o QR Code
       if (!auth.creds.me) {
         querLigado = false;
-        if (!viuQr) console.error('WhatsApp da loja:', u.lastDisconnect?.error?.message);
-        return marcar('off', viuQr ? 'O QR Code expirou. Toque em Conectar para gerar outro.' : 'Não deu para falar com o WhatsApp agora. Tente de novo em alguns minutos.');
+        if (!viuQr) console.error('WhatsApp da loja:', mascararCelulares(u.lastDisconnect?.error?.message));
+        return marcar('off', viuQr ? 'O QR Code expirou. Toque em Conectar para gerar outro.' : 'Não foi possível se comunicar com o WhatsApp agora. Tente novamente em alguns minutos.');
       }
       tentativas += 1;
       st.estado = 'conectando';
       timerReconectar = setTimeout(() => ligar().catch(falhou), Math.min(120000, 3000 * 2 ** Math.min(tentativas, 6)));
     }
-  });
+  }
+  s.ev.on('connection.update', (u) => aoMudarConexao(u).catch((err) => console.error('WhatsApp da loja:', mascararCelulares(err.message))));
 }
 
 function falhou(err) {
   sock = null;
-  console.error('WhatsApp da loja:', err.message);
-  marcar('off', 'Não deu para conectar ao WhatsApp agora. Tente de novo em alguns minutos.');
+  console.error('WhatsApp da loja:', mascararCelulares(err.message));
+  marcar('off', 'Não foi possível conectar ao WhatsApp agora. Tente novamente em alguns minutos.');
 }
 
 /** Dono tocou em "Conectar": gera o QR Code (a tela pergunta o status até aparecer). */
@@ -160,15 +163,22 @@ const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 /* Só para testar no computador, sem celular conectado: WHATSAPP_SIMULAR=1 mostra as mensagens no terminal */
 const SIMULAR = process.env.WHATSAPP_SIMULAR === '1';
 
-async function enviar(telefone, texto) {
-  if (SIMULAR) { console.log(`[WhatsApp simulado] para ${telefone}: ${texto}`); return; }
+/* B5 (segurança antes da publicação): no modo simulado o log não grava a senha em texto claro (segredos: a senha da conta
+   nova vira "••••") e mostra o celular só com os 4 últimos números. O código de 6 números continua aparecendo: é o que
+   permite testar o primeiro acesso sem celular. */
+/* Só a senha, onde ela aparece na mensagem (em negrito: *senha*). Antes, a mesma sequência em outro lugar do texto também
+   sumia (uma senha "1234" apagava parte do celular ou do total) */
+const textoDoLog = (texto, segredos = []) => segredos.filter((x) => String(x || '').length).reduce((t, x) => t.split(`*${x}*`).join('*••••*'), String(texto));
+
+async function enviar(telefone, texto, { segredos = [] } = {}) {
+  if (SIMULAR) { console.log(`[WhatsApp simulado] para ${mascararCelulares(telefone)}: ${textoDoLog(texto, segredos)}`); return; }
   if (st.estado !== 'on' || !sock) throw Object.assign(new Error('O WhatsApp da loja está desconectado.'), { status: 409 });
   let d = String(telefone || '').replace(/\D/g, '');
   if (d.length >= 12 && d.startsWith('55')) d = d.slice(2);
   if (d.length < 10) throw Object.assign(new Error('Telefone incompleto.'), { status: 400 });
   // Pergunta ao WhatsApp qual é o número certo (alguns celulares antigos não têm o 9 na conta)
   const [r] = await sock.onWhatsApp('55' + d);
-  if (!r || !r.exists) throw Object.assign(new Error('Esse número não tem WhatsApp.'), { status: 400 });
+  if (!r || !r.exists) throw Object.assign(new Error('Este número não tem WhatsApp.'), { status: 400 });
   // Mostra "digitando…" por alguns segundos, como uma pessoa faria
   await sock.sendPresenceUpdate('composing', r.jid).catch(() => {});
   await esperar(1200 + Math.min(3000, texto.length * 20));
@@ -205,25 +215,28 @@ async function avisar(pedido, tipo) {
     const { config, cardapio } = loja.obter();
     const modelo = config.whatsapp.modelos[tipo];
     if (!modelo?.ativo || (st.estado !== 'on' && !SIMULAR) || !pedido.telefone) return;
-    const forma = cardapio.formasPagamento.find((f) => f.id === pedido.pag);
+    /* Etapa 5 · lote 8: o nome da forma pelo cadastro (formas novas também); o espelho do cardápio fica de reserva */
+    const fCad = pedido.pag && pedido.pag !== 'convenio' ? await require('./formas').porCodigo(pedido.pag).catch(() => null) : null;
+    const forma = fCad ? { id: fCad.codigo, nome: fCad.nome } : cardapio.formasPagamento.find((f) => f.id === pedido.pag);
     const texto = montar(modelo.texto, {
-      nome: String(pedido.cliente || '').replace(/^(Balcão · )?(Retirada$)?/, '').split(' ')[0] || 'tudo bem', // retirada lançada no painel sem nome ("Retirada") e pedidos antigos ("Balcão · Marcos")
+      nome: String(pedido.cliente || '').replace(/^(Balcão · )?(Retirada$)?/, '').split(' ')[0] || 'Cliente', // retirada lançada no painel sem nome ("Retirada") e pedidos antigos ("Balcão · Marcos")
       pedido: pedido.num ?? '',
       loja: config.marca.nome,
-      total: moeda(pedido.total || 0),
+      /* Com desconto ou acréscimo do pedido, o valor a pagar */
+      total: moeda(pedido.ajusteValor?.cobrado ?? (Number(pedido.total || 0) + (pedido.ajustePedido ? (pedido.ajustePedido.tipo === 'acrescimo' ? 1 : -1) * pedido.ajustePedido.valor : 0))),
       previsao: cardapio.lanchonete.tempoEntrega,
       mesa: pedido.mesa || '',
       endereco: cardapio.lanchonete.endereco || 'nossa loja',
       motivo: String(pedido.motivoCancelamento || '').replace(/[.!\s]+$/, ''), // o ponto final já está no texto
       /* Convênio não está nas formas do cardápio: sem isto a mensagem saía "Pagamento na entrega: -" */
-      pagamento: pedido.pag === 'convenio' ? 'convênio (não precisa pagar na entrega)'
+      pagamento: pedido.pag === 'convenio' ? 'convênio (não é necessário pagar na entrega)'
         : forma ? forma.nome + (pedido.pag === 'dinheiro' && pedido.troco ? `, troco para ${moeda(pedido.troco)}` : '') : '-',
     });
     await enviar(pedido.telefone, texto + conviteAvaliar(pedido, tipo));
     /* No pedido (entrega e balcão) fica marcada a última mensagem; a mesa não guarda */
     if (pedido.mesa == null && pedido.num) await db.query(`UPDATE pedidos SET dados = jsonb_set(dados, '{whats}', to_jsonb($2::text)) WHERE num = $1`, [pedido.num, modelo.titulo]);
   } catch (err) {
-    console.error(`WhatsApp (pedido #${pedido.num}, ${tipo}):`, err.message);
+    console.error(`WhatsApp (pedido #${pedido.num}, ${tipo}):`, mascararCelulares(err.message)); // B5: celular só com os 4 últimos números
   }
 }
 
@@ -257,4 +270,4 @@ async function iniciar() {
   } catch (err) { falhou(err); }
 }
 
-module.exports = { enviarTexto: (telefone, texto) => enviar(telefone, texto), avisar, enviarModelo, conectar, desconectar, testar, iniciar, status: async () => info() };
+module.exports = { enviarTexto: (telefone, texto, opcoes) => enviar(telefone, texto, opcoes), textoDoLog, avisar, enviarModelo, conectar, desconectar, testar, iniciar, status: async () => info() };

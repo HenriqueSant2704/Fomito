@@ -10,6 +10,11 @@
    (cliente retirou). Fechado, é só um link. O servidor confere tudo de novo
    (src/regras.js → conferirAjuste).
 
+   Regra do dono (02/12/2026): só o ADMINISTRADOR dava desconto ou cobrava a mais.
+   Etapa 4 (lote 3): também quem tem a permissão "Dar desconto ou acréscimo" (pedidos.desconto), com o desconto
+   até o teto em % da pessoa ou do perfil (o bloco mostra "Seu limite: até 10% (R$ 4,50)"). Garçom e motoboy nunca.
+   Para quem não pode, o bloco nem aparece: cobra o valor do pedido.
+
    Uso em cada tela:
      const aj = Fomito.ajusteValor.novo();
      html: Fomito.ajusteValor.html(aj, total)            → bloco (link ou campos)
@@ -22,11 +27,11 @@
    ========================================================================== */
 (function () {
   const arred = (n) => Math.round(n * 100) / 100;
-  const numero = (t) => parseFloat(String(t).replace(/\./g, "").replace(",", ".")) || 0;
+  const numero = (t) => Fomito.valor(t); // aceita "50,00" e "50.00"
   const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
   const moeda = (v) => Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const MAX_A_MAIS = 200; // igual ao servidor
-  const MOTIVOS = ["Cliente só tinha esse valor", "Autorizado pelo dono", "Cortesia da casa", "Produto com problema"];
+  const MOTIVOS = ["Cliente não tinha o valor total", "Autorizado pelo dono", "Cortesia da casa", "Produto com problema"];
 
   const novo = () => ({ aberto: false, cobrado: "", motivo: "" });
   /** Valor a cobrar: o digitado (com o bloco aberto) ou o total normal */
@@ -34,12 +39,38 @@
   const diferenca = (a, total) => arred(cobrado(a, total) - total);
   const mudou = (a, total) => a.aberto && Math.abs(diferenca(a, total)) >= 0.005;
 
+  /** Quem está logado pode mudar o valor cobrado? (o servidor confere de novo: regras.podeAjustar)
+      Administrador sempre; garçom e motoboy nunca; os demais pela permissão pedidos.desconto (vem em Fomito.estado.sessao). */
+  const permitido = () => {
+    const s = Fomito.estado?.sessao;
+    if (!s || s.perfil === "garcom" || s.perfil === "motoboy") return false;
+    return s.perfil === "admin" || (Array.isArray(s.permissoes) && s.permissoes.includes("pedidos.desconto"));
+  };
+
+  /** Limite do desconto neste total: { teto (%), maximo (R$) } ou null (sem teto: o administrador ou o perfil sem teto) */
+  const limite = (total) => {
+    const s = Fomito.estado?.sessao;
+    if (!s || s.perfil === "admin" || s.teto == null) return null;
+    return { teto: Number(s.teto), maximo: arred((Number(total) * Number(s.teto)) / 100) };
+  };
+  const pct = (p) => `${Number(p).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`;
+  /** "Seu limite: até 10% (R$ 4,50)" (vazio sem teto) */
+  const textoLimite = (total) => { const l = limite(total); return l ? `Seu limite: até ${pct(l.teto)} (${moeda(l.maximo)})` : ""; };
+  /** O desconto passa do limite? A mesma mensagem do servidor (regras.conferirTeto); null se cabe */
+  const passaDoLimite = (total, desconto, onde = "neste pedido") => {
+    const l = limite(total);
+    return l && desconto > l.maximo + 0.005 ? `O desconto passa do seu limite de ${pct(l.teto)} (até ${moeda(l.maximo)} ${onde}). Chame quem tem permissão.` : null;
+  };
+
   function problema(a, total) {
     if (!a.aberto) return null;
     const v = cobrado(a, total);
     if (!(v > 0)) return "Informe o valor cobrado do cliente.";
-    if (v - total > MAX_A_MAIS) return `O valor a mais passa de ${moeda(MAX_A_MAIS)}. Confira o valor digitado.`;
-    if (mudou(a, total) && a.motivo.trim().length < 3) return v < total ? "Escreva o motivo do desconto." : "Escreva o motivo do valor a mais.";
+    if (v - total > MAX_A_MAIS) return `O valor a mais ultrapassa ${moeda(MAX_A_MAIS)}. Confira o valor informado.`;
+    /* O mesmo teto que o servidor confere (regras.conferirTeto) */
+    const passou = passaDoLimite(total, total - v);
+    if (passou) return passou;
+    if (mudou(a, total) && a.motivo.trim().length < 3) return v < total ? "Informe o motivo do desconto." : "Informe o motivo do valor a mais.";
     return null;
   }
 
@@ -47,15 +78,16 @@
   const paraEnviar = (a, total) => (mudou(a, total) ? { cobrado: cobrado(a, total), motivo: a.motivo.trim() } : null);
 
   function resumo(a, total) {
-    if (!String(a.cobrado).trim()) return `<span class="pequeno fraco">Digite quanto o cliente vai pagar.</span>`;
+    if (!String(a.cobrado).trim()) return `<span class="pequeno fraco">Informe o valor que o cliente vai pagar.</span>`;
     const d = diferenca(a, total);
-    if (Math.abs(d) < 0.005) return `<span class="pequeno fraco">Mesmo valor do pedido: nada muda.</span>`;
+    if (Math.abs(d) < 0.005) return `<span class="pequeno fraco">Valor igual ao do pedido: nenhuma alteração.</span>`;
     return d < 0
       ? `<div class="ajuste-dif ajuste-dif--desconto"><span>Desconto</span><strong class="num">− ${moeda(-d)}</strong></div>`
       : `<div class="ajuste-dif ajuste-dif--amais"><span>Cobrado a mais</span><strong class="num">+ ${moeda(d)}</strong></div>`;
   }
 
   function html(a, total, { texto = "Cobrar outro valor (desconto ou a mais)" } = {}) {
+    if (!permitido()) return "";
     if (!a.aberto) return `<button type="button" class="ajuste-link" data-ajuste-abrir>${icone("editar", "ic--sm")} ${texto}</button>`;
     return `
       <div class="ajuste-valor">
@@ -63,10 +95,11 @@
         <div class="campo"><label for="ajusteCobrado">Valor que o cliente vai pagar <span class="obrigatorio">*</span></label>
           <input class="input num" id="ajusteCobrado" data-ajuste-cobrado inputmode="decimal" placeholder="${moeda(total).replace("R$", "").trim()}" value="${esc(a.cobrado)}"></div>
         <div id="ajusteResumo">${resumo(a, total)}</div>
+        ${textoLimite(total) ? `<span class="pequeno suave" data-ajuste-limite>${textoLimite(total)}</span>` : ""}
         <div class="campo"><label for="ajusteMotivo">Motivo <span class="obrigatorio">*</span></label>
-          <input class="input" id="ajusteMotivo" data-ajuste-motivo maxlength="200" placeholder="Ex.: cliente só tinha R$ 15, o dono autorizou" value="${esc(a.motivo)}">
+          <input class="input" id="ajusteMotivo" data-ajuste-motivo maxlength="200" placeholder="Ex.: cliente tinha apenas R$ 15; autorizado pelo dono" value="${esc(a.motivo)}">
           <div class="motivos-rapidos">${MOTIVOS.map((m) => `<button type="button" data-ajuste-rapido="${esc(m)}">${m}</button>`).join("")}</div></div>
-        <span class="pequeno fraco">Fica anotado com o seu nome no caixa e no fechamento.</span>
+        <span class="pequeno fraco">O ajuste fica registrado com o seu nome no caixa e no fechamento.</span>
       </div>`;
   }
 
@@ -101,7 +134,7 @@
 
   /** Linha para os detalhes (pedido, entrega, mesa): valor do pedido, cobrado e o motivo */
   function detalhe(av, { compacto = false } = {}) {
-    if (!av) return "";
+    if (!av || !av.diferenca) return ""; // diferença zero (pagou o valor do pedido): nada a mostrar
     const d = av.diferenca;
     return `<div class="ajuste-registro ${d < 0 ? "ajuste-registro--desconto" : "ajuste-registro--amais"}">
       ${icone("editar", "ic--sm")}
@@ -109,5 +142,5 @@
     </div>`;
   }
 
-  Fomito.ajusteValor = { novo, cobrado, diferenca, mudou, problema, paraEnviar, html, clique, digitou, atualizar, rotulo, rotuloMeio, detalhe, MOTIVOS };
+  Fomito.ajusteValor = { novo, cobrado, diferenca, mudou, problema, paraEnviar, html, clique, digitou, atualizar, rotulo, rotuloMeio, detalhe, permitido, limite, textoLimite, passaDoLimite, MOTIVOS };
 })();

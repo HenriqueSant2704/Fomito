@@ -23,37 +23,35 @@
     <button class="btn-icone menu__fechar" id="fecharMenu" aria-label="Fechar o menu"><i data-icone="fechar"></i></button>
     <div class="menu__logo" id="logo"></div>
 
-    <div class="menu__loja">
-      <img class="menu__fomito" src="../compartilhado/img/simbolo.svg" alt="">
-      <div class="pilha" style="gap:0"><span class="menu__fomito-nome">Fomito</span><span class="pequeno">Plano Pro</span></div>
-    </div>
-
+    <!-- Menu por tarefa (05/12/2026): o que se usa o dia todo fica em cima. Cada página tem um item,
+         sem duplicar. O primeiro item visível é a página inicial do perfil (admin: Visão geral; atendente: Pedidos).
+         Histórico de fechamentos (fechamentos) e Configurações › Caixa (contas) não têm item: abrem pela página Caixas
+         e por Configurações (MENU_PAI no painel.js marca o item certo).
+         Grupo que abre e fecha (não usado hoje; o painel.js continua pronto): botão com data-grupo-menu="x"
+         + <div class="menu__sub" data-sub-menu="x"> com os .menu__subitem logo abaixo. -->
     <nav class="menu__nav" id="menu">
-      <span class="menu__grupo">Operação</span>
       <button class="menu__item ativo" data-secao="dashboard"><i data-icone="inicio"></i>Visão geral</button>
+      <span class="menu__grupo">Atendimento</span>
       <button class="menu__item" data-secao="pedidos"><i data-icone="pedidos"></i>Pedidos <b class="menu__badge" id="badgeNovos">2</b></button>
       <button class="menu__item" data-secao="comandas"><i data-icone="mesa"></i>Comandas</button>
-      <!-- Grupo de menu: tocar abre as subpáginas logo abaixo; tocar de novo fecha.
-           Para criar outro grupo igual: botão com data-grupo-menu="x" + <div class="menu__sub" data-sub-menu="x"> -->
-      <button class="menu__item menu__item--grupo" data-secao="caixa" data-grupo-menu="caixa" aria-controls="menuCaixa" aria-expanded="false"><i data-icone="dinheiro"></i>Caixa<i class="menu__seta" data-icone="baixo"></i></button>
-      <div class="menu__sub" id="menuCaixa" data-sub-menu="caixa" hidden>
-        <button class="menu__subitem" data-secao="caixa">Caixa do dia</button>
-        <button class="menu__subitem" data-secao="movimentacoes">Movimentações</button>
-        <button class="menu__subitem" data-secao="fechamentos">Fechamentos</button>
-        <button class="menu__subitem" data-secao="relatorios">Relatórios</button>
-        <button class="menu__subitem" data-secao="contas">Caixas e contas</button>
-      </div>
+      <button class="menu__item" data-secao="frente"><i data-icone="loja"></i>Frente de caixa</button>
+      <span class="menu__grupo">Caixa</span>
+      <button class="menu__item" data-secao="caixa"><i data-icone="dinheiro"></i>Caixas</button>
+      <button class="menu__item" data-secao="movimentacoes"><i data-icone="moeda"></i>Movimentações</button>
       <span class="menu__grupo">Gestão</span>
-      <button class="menu__item" data-secao="cardapio"><i data-icone="cardapio"></i>Cardápio</button>
-      <button class="menu__item" data-secao="estoque"><i data-icone="estoque"></i>Estoque <span class="menu__ponto" id="pontoEstoque" hidden title="Tem item para repor"></span></button>
+      <button class="menu__item" data-secao="relatorios"><i data-icone="sobe"></i>Relatórios</button>
       <button class="menu__item" data-secao="clientes"><i data-icone="pessoas"></i>Clientes</button>
-      <button class="menu__item" data-secao="avaliacoes"><i data-icone="estrela"></i>Avaliações</button>
       <button class="menu__item" data-secao="convenios"><i data-icone="conta"></i>Convênios</button>
+      <button class="menu__item" data-secao="avaliacoes"><i data-icone="estrela"></i>Avaliações</button>
+      <span class="menu__grupo">Cadastros</span>
+      <button class="menu__item" data-secao="cardapio"><i data-icone="cardapio"></i>Cardápio</button>
+      <button class="menu__item" data-secao="estoque"><i data-icone="estoque"></i>Estoque <span class="menu__ponto" id="pontoEstoque" hidden title="Há itens para repor"></span></button>
       <button class="menu__item" data-secao="equipe"><i data-icone="equipe"></i>Equipe</button>
-      <button class="menu__item" data-secao="configuracoes"><i data-icone="ajustes"></i>Configurações</button>
     </nav>
 
-    <div class="menu__rodape">
+    <!-- Rodapé: o que é da loja e da conta, usado poucas vezes -->
+    <div class="menu__rodape" id="menuRodape">
+      <button class="menu__item" data-secao="configuracoes"><i data-icone="ajustes"></i>Configurações</button>
       <a class="menu__item" href="../cliente/"><i data-icone="externo"></i>Ver cardápio do cliente</a>
       <button class="menu__item" id="btnSair"><i data-icone="sair"></i>Sair</button>
     </div>
@@ -64,13 +62,12 @@
     <header class="topo">
       <div>
         <h1 id="tituloSecao">Visão geral</h1>
-        <p class="suave" id="subtituloSecao"></p>
       </div>
       <div class="linha" style="gap:14px">
         <label class="status-loja"><input type="checkbox" checked id="lojaAberta"><span class="status-loja__trilho"></span><span id="textoLoja">Recebendo pedidos</span></label>
         <button class="btn-icone" id="btnSom" aria-label="Som de novo pedido" title="Som de novo pedido"><i data-icone="som"></i></button>
-        <button class="btn-icone avisos-botao" id="btnAvisos" aria-label="Avisos" title="Avisos: pedidos novos, estoque baixo" aria-haspopup="true" aria-expanded="false"><i data-icone="sino"></i><b class="avisos-botao__conta" id="contaAvisos" hidden>0</b></button>
-        <div class="avatar" id="avatar" title="">ZS</div>
+        <button class="btn-icone avisos-botao" id="btnAvisos" aria-label="Avisos" title="Avisos: novos pedidos e estoque baixo" aria-haspopup="true" aria-expanded="false"><i data-icone="sino"></i><b class="avisos-botao__conta" id="contaAvisos" hidden>0</b></button>
+        <button type="button" class="avatar avatar--botao" id="avatar" aria-label="Minha conta" title="Minha conta"></button>
       </div>
     </header>
 
@@ -81,6 +78,7 @@
     <section class="secao" data-secao="dashboard"></section>
     <section class="secao" data-secao="pedidos" hidden></section>
     <section class="secao" data-secao="comandas" hidden></section>
+    <section class="secao" data-secao="frente" hidden></section>
     <section class="secao" data-secao="caixa" hidden></section>
     <section class="secao" data-secao="movimentacoes" hidden></section>
     <section class="secao" data-secao="fechamentos" hidden></section>
@@ -95,15 +93,18 @@
     <section class="secao" data-secao="configuracoes" hidden></section>
   </main>
 
+  <script src="../compartilhado/js/rede.js"></script>
   <script src="../compartilhado/js/api.js"></script>
   <script>
     Fomito.iniciar([
       "../compartilhado/js/icones.js",
       "../compartilhado/js/config.js",
       "../compartilhado/js/ilustracoes.js",
+      "../compartilhado/js/permissoes.js",
       "../compartilhado/js/sessao.js",
       "../compartilhado/js/dados.js",
       "../compartilhado/js/utils.js",
+      "../compartilhado/js/conta.js",
       "../compartilhado/js/ajuste-valor.js",
       "../compartilhado/js/caixas-receber.js",
       "../compartilhado/js/selecao.js",
@@ -126,9 +127,12 @@
       "comandas.js",
       "caixa.js",
       "financeiro.js",
+      "formas.js",
+      "frente.js",
       "fechamentos.js",
       "relatorios.js",
       "estoque.js",
+      "equipe.js",
       "painel.js",
     ]);
   </script>

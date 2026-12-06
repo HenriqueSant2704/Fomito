@@ -6,6 +6,7 @@ const { falhar, texto, numero, separarNumero } = require('./util');
 
 const CONFIG_PADRAO = require('./padrao/config.json');
 const CARDAPIO_PADRAO = require('./padrao/cardapio.json');
+const TEXTOS_ANTIGOS = require('./padrao/whatsapp-textos-antigos.json');
 
 let atual = null; // { config, cardapio, versao }
 
@@ -17,6 +18,20 @@ function mesclar(base, extra) {
       ? mesclar(base[k], extra[k]) : extra[k];
   }
   return r;
+}
+
+/** Troca os textos padrão antigos das mensagens do WhatsApp pelos novos. Volta true se mudou algum. */
+function atualizarTextosAntigos(config) {
+  const modelos = config.whatsapp?.modelos || {};
+  let mudou = false;
+  for (const [id, antigos] of Object.entries(TEXTOS_ANTIGOS)) {
+    const novo = CONFIG_PADRAO.whatsapp.modelos[id]?.texto;
+    if (novo && modelos[id] && antigos.includes(modelos[id].texto)) {
+      modelos[id] = { ...modelos[id], texto: novo };
+      mudou = true;
+    }
+  }
+  return mudou;
 }
 
 async function carregar() {
@@ -36,6 +51,10 @@ async function carregar() {
     pronto.texto = pronto.texto.replace('Pode vir retirar no balcão da {loja} ({endereco}).', 'Pode vir retirar aqui na loja: {endereco}.');
     await db.query('UPDATE loja SET config = $1 WHERE id = 1', [atual.config]);
   }
+  /* Tom profissional e cordial (02/12, ver docs/qualidade/GUIA-LINGUAGEM.md): mensagem do WhatsApp que ainda
+     está com um texto padrão antigo (lista em padrao/whatsapp-textos-antigos.json) passa para o texto padrão novo.
+     Só troca o texto que é IGUAL a um antigo; o que o dono escreveu do jeito dele fica como está. "ativo" não muda. */
+  if (atualizarTextosAntigos(atual.config)) await db.query('UPDATE loja SET config = $1 WHERE id = 1', [atual.config]);
   /* Cardápio do primeiro restaurante cliente: entra uma vez só em cada banco (ver src/cargas/).
      Com MODO_DEMO=1 (ambiente para apresentar o sistema a outros restaurantes) não roda:
      fica o cardápio de exemplo do Fomito, com as ilustrações. */
@@ -99,12 +118,10 @@ async function carregar() {
   return atual;
 }
 
-/* Módulo de estoque (ajuste 87): a Produção do cliente vai SEM estoque, que fica só no Teste (decisão do Miguel, 30/11).
-   ESTOQUE=1 liga e ESTOQUE=0 desliga em qualquer servidor. Sem a variável: liga no Teste (prontito.onrender.com)
-   e no computador de desenvolvimento; em qualquer outro serviço do Render (a Produção) fica desligado. */
-const estoqueLigado = () => (process.env.ESTOQUE
-  ? process.env.ESTOQUE === '1'
-  : !process.env.RENDER || process.env.RENDER_EXTERNAL_HOSTNAME === 'prontito.onrender.com');
+/* Módulo de estoque (ajuste 87): a Produção do cliente vai SEM estoque (decisão do Miguel, 30/11).
+   Desde 06/12/2026 (decisão do Lucas): o estoque fica para a segunda versão e vem DESLIGADO em todo lugar,
+   inclusive no Teste e no computador de desenvolvimento. Só liga com a variável ESTOQUE=1. */
+const estoqueLigado = () => process.env.ESTOQUE === '1';
 /* Baixa automática pela ficha: só com o módulo ligado e o modo Automático escolhido */
 const baixaAutomatica = () => estoqueLigado() && atual?.config?.estoque?.automatico === true;
 
@@ -143,7 +160,31 @@ function cardapioPublico() {
   return publico.cardapio;
 }
 
+/* O cardápio do CLIENTE (cardápio online e QR da mesa, Etapa 3): o público sem os itens "Somente na loja" (online: false).
+   Eles continuam para o garçom, a frente de caixa e o Lançar pedido (cardapioPublico). Cache próprio, pela versão.
+   O banner da vitrine que levava a um item "Somente na loja" continua, mas sem o link para o produto. */
+let doCliente = { versao: null, cardapio: null };
+function cardapioDoCliente() {
+  if (doCliente.versao === atual.versao) return doCliente.cardapio;
+  const base = cardapioPublico();
+  const fora = new Set(base.produtos.filter((p) => p.online === false).map((p) => p.id));
+  const lanchonete = !fora.size ? base.lanchonete : {
+    ...base.lanchonete,
+    vitrine: (base.lanchonete?.vitrine || []).map((v) => (v && fora.has(Number(v.produto)) ? { ...v, produto: null } : v)),
+  };
+  /* B4 (segurança antes da publicação): sem os produtos arquivados e as marcas das cargas (cardapio.arquivados e cardapio.cargas):
+     o cardápio do cliente (cliente.js) não usa nenhum dos dois, e os arquivados mostravam o cardápio antigo inteiro */
+  const { arquivados: _arq, cargas: _cargas, ...semInternos } = base;
+  doCliente = { versao: atual.versao, cardapio: !fora.size ? semInternos : { ...semInternos, lanchonete, produtos: base.produtos.filter((p) => !fora.has(p.id)) } };
+  return doCliente.cardapio;
+}
+
 const obter = () => atual;
+
+/** Etapa 5: src/formas.js regravou o espelho cardapio.formasPagamento no banco; a cópia em memória acompanha */
+function trocarFormas(formasPagamento, versao) {
+  if (atual) atual = { ...atual, cardapio: { ...atual.cardapio, formasPagamento }, versao };
+}
 
 /* ---------- Imagens: o painel manda "data:image/...", aqui viram /img/123 ---------- */
 const TIPOS = { 'image/jpeg': 1, 'image/png': 1, 'image/webp': 1, 'image/gif': 1 };
@@ -166,17 +207,33 @@ async function extrairImagens(valor) {
   return valor;
 }
 
-async function gravar(campos) {
+const CARDAPIO_ALTERADO = 'O cardápio foi alterado em outro aparelho. A tela foi atualizada; repita a mudança.';
+
+/* versaoEsperada (opcional): só grava se a versão no banco ainda for essa (dois envios ao mesmo tempo: o segundo recebe 409).
+   c (opcional): transação de quem chama (ex.: ajustes.definirQuem grava a config junto com o perfil "Atendente"). */
+async function gravar(campos, versaoEsperada = null, c = db) {
   const novo = { ...atual, ...campos };
-  const { rows } = await db.query(
-    'UPDATE loja SET config = $1, cardapio = $2, versao = versao + 1, atualizado_em = now() WHERE id = 1 RETURNING versao',
-    [novo.config, novo.cardapio]);
+  const { rows } = await c.query(
+    'UPDATE loja SET config = $1, cardapio = $2, versao = versao + 1, atualizado_em = now() WHERE id = 1 AND ($3::int IS NULL OR versao = $3::int) RETURNING versao',
+    [novo.config, novo.cardapio, versaoEsperada]);
+  if (!rows.length) falhar(409, CARDAPIO_ALTERADO);
+  /* Dentro da transação de quem chama, a memória só muda depois do commit (quem chama recarrega: loja.carregar).
+     Antes, um rollback deixava a memória com uma configuração que o banco não tinha (revisão de segurança do lote 2). */
+  if (c !== db) return { ...novo, versao: rows[0].versao };
   atual = { ...novo, versao: rows[0].versao };
   return atual;
 }
 
-/* ---------- Configurações ---------- */
-async function salvarConfig(recebida) {
+/* ---------- Configurações ----------
+   opcoes.c: transação de quem chama (grava junto com o resto dela).
+   opcoes.atendenteAjusta: só ajustes.definirQuem muda essa opção (junto com o perfil "Atendente", Etapa 4).
+   Sem ela, fica a que já estava: a tela de Configurações (PUT /config) manda a config inteira, às vezes de antes
+   de alguém mexer no interruptor, e não pode desfazer o interruptor nem deixar o perfil diferente dele.
+   opcoes.servico e opcoes.taxaModo (lote 10b, revisão final): o mesmo tratamento para o serviço da mesa (só PUT
+   /config/servico muda) e o modo da taxa (só taxas.definirModo muda). Sem elas, ficam os que já estavam: um rascunho
+   velho de Configurações não desliga o serviço nem volta o modo da taxa. salvarConfigCompleta grava os dois também
+   (restaurar uma configuração inteira). */
+async function salvarConfig(recebida, { c = db, atendenteAjusta, servico, taxaModo } = {}) {
   if (!recebida || typeof recebida !== 'object') falhar(400, 'Configurações inválidas.');
   const config = mesclar(CONFIG_PADRAO, await extrairImagens(recebida));
   const m = config.marca;
@@ -198,9 +255,22 @@ async function salvarConfig(recebida) {
   /* Estoque (ajuste 84): false = saída manual (retirada do dia); true = baixa automática pela ficha técnica */
   config.estoque = { automatico: config.estoque?.automatico === true };
   /* Ajuste da diferença no fechamento: o administrador sempre faz; o atendente só se a loja ligar */
-  config.caixa = { ...(config.caixa || {}), atendenteAjusta: config.caixa?.atendenteAjusta === true };
+  config.caixa = { ...(config.caixa || {}), atendenteAjusta: typeof atendenteAjusta === 'boolean' ? atendenteAjusta : atual.config.caixa?.atendenteAjusta === true,
+    /* Etapa 5 · lote 3: a taxa da forma sai do caixa a cada venda ('lancar', padrão) ou só aparece no relatório */
+    taxaModo: (taxaModo !== undefined ? taxaModo : atual.config.caixa?.taxaModo) === 'relatorio' ? 'relatorio' : 'lancar' };
+  /* Etapa 5 · lote 6: serviço da mesa { ativo, bp, modo } (desligado por padrão) */
+  /* ligadoEm (lote 9b): quando o serviço passa de desligado para ligado; comanda aberta antes disso não ganha serviço sozinha */
+  const servicoNovo = require('./servico').limpar(servico !== undefined ? servico : atual.config.mesa?.servico);
+  const servicoAntes = atual.config.mesa?.servico || {};
+  if (servicoNovo.ativo) servicoNovo.ligadoEm = servicoAntes.ativo === true && Number(servicoAntes.ligadoEm) > 0 ? Number(servicoAntes.ligadoEm) : (servicoAntes.ativo === true ? servicoNovo.ligadoEm || Date.now() : Date.now());
+  config.mesa = { ...(config.mesa || {}), servico: servicoNovo };
+  /* Contato do suporte (menu do usuário → Ajuda e suporte). Em branco volta ao padrão de src/padrao/config.json */
+  config.suporte = {
+    nome: texto(config.suporte?.nome, 60) || CONFIG_PADRAO.suporte.nome,
+    whatsapp: texto(config.suporte?.whatsapp, 30) || CONFIG_PADRAO.suporte.whatsapp,
+  };
   const cardapio = { ...atual.cardapio, lanchonete: { ...atual.cardapio.lanchonete, nome: m.nome, slogan: m.slogan } };
-  return gravar({ config, cardapio });
+  return gravar({ config, cardapio }, null, c);
 }
 
 /** Pedido de exemplo da prévia da notinha (Configurações > Impressora e som).
@@ -250,17 +320,32 @@ function avisosWhatsApp(config) {
 }
 
 /** O que as telas sem login (e garçom/motoboy) podem ver: sem a chave do WhatsApp. */
-function configPublica(config) {
+/* B4: cliente (cardápio sem login) não recebe o modo da taxa da maquininha (config.caixa.taxaModo): é do caixa da loja.
+   Garçom, motoboy e atendente sem Configurações continuam recebendo como antes. */
+function configPublica(config, { cliente = false } = {}) {
   const { marca, impressao, som } = config;
   /* O exemplo da prévia da notinha pode ter dados de um cliente de verdade ("Usar o último pedido real"): fica só com o administrador */
   const { pedidoTeste: _exemplo, ...imp } = impressao || {};
-  return { marca, impressao: imp, som, estoque: { automatico: config.estoque?.automatico === true, ligado: estoqueLigado() }, caixa: { atendenteAjusta: config.caixa?.atendenteAjusta === true }, avisosWhatsApp: avisosWhatsApp(config) };
+  return { marca, impressao: imp, som, estoque: { automatico: config.estoque?.automatico === true, ligado: estoqueLigado() }, caixa: { atendenteAjusta: config.caixa?.atendenteAjusta === true, ...(cliente ? {} : { taxaModo: config.caixa?.taxaModo === 'relatorio' ? 'relatorio' : 'lancar' }) }, mesa: { servico: require('./servico').limpar(config.mesa?.servico) }, avisosWhatsApp: avisosWhatsApp(config) };
 }
 
 /* ---------- Cardápio ---------- */
 async function salvarCardapio(recebido) {
   if (!recebido || !Array.isArray(recebido.produtos) || !Array.isArray(recebido.categorias)) falhar(400, 'Cardápio inválido.');
-  const c = await extrairImagens(recebido);
+  /* Lote 5b (revisão): tela antiga que ainda edita a taxa aqui. Se mandar uma taxa diferente da gravada, avisa em vez de
+     dizer "salvo" e ignorar. A mesma taxa (o painel atual manda o cardápio inteiro) ou sem o campo: segue normalmente. */
+  const taxaRecebida = recebido.lanchonete?.taxaEntrega;
+  if (taxaRecebida !== undefined && Math.round(numero(taxaRecebida) * 100) !== Math.round(Number(atual.cardapio.lanchonete.taxaEntrega || 0) * 100)) {
+    falhar(409, 'A taxa de entrega agora fica em Configurações › Entrega. Atualize a página.');
+  }
+  /* Ordem dos produtos (revisão independente, 06/12): o painel manda a "versao" que conhece e o servidor só grava se
+     ninguém mudou a loja desde então (conferido de novo, no banco, ao gravar). Sem o campo (os outros salvamentos
+     do cardápio), grava como sempre. A versão não fica guardada no cardápio. */
+  const { versao: versaoRecebida, ...semVersao } = recebido;
+  const versaoEsperada = versaoRecebida == null || versaoRecebida === '' ? null : Number(versaoRecebida);
+  if (versaoEsperada !== null && !Number.isInteger(versaoEsperada)) falhar(400, 'Cardápio inválido.');
+  if (versaoEsperada !== null && versaoEsperada !== Number(atual.versao)) falhar(409, CARDAPIO_ALTERADO);
+  const c = await extrairImagens(semVersao);
   const l = c.lanchonete || {};
   const lanchonete = {
     ...atual.cardapio.lanchonete,
@@ -273,8 +358,8 @@ async function salvarCardapio(recebido) {
     fecha: texto(l.fecha, 5),
     dias: Array.isArray(l.dias) ? [...new Set(l.dias.map(Number))].filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : (atual.cardapio.lanchonete.dias || []),
     mapa: /^https:\/\/[^\s"<>]+$/i.test(texto(l.mapa, 500)) ? texto(l.mapa, 500) : '', // link do Google Maps (opcional)
-    tempoEntrega: texto(l.tempoEntrega, 30),
-    taxaEntrega: Math.max(0, numero(l.taxaEntrega) || 0),
+    /* Etapa 5 · lote 5: taxaEntrega e tempoEntrega não vêm mais daqui (aba Entrega, PUT /loja/entrega).
+       Ficam os gravados ("...atual.cardapio.lanchonete" acima): uma tela antiga não desfaz a mudança */
     mesas: Math.min(200, Math.max(0, parseInt(l.mesas, 10) || 0)),
     aberta: l.aberta !== false,
     vitrine: Array.isArray(l.vitrine) ? l.vitrine.slice(0, 12) : [],
@@ -287,6 +372,9 @@ async function salvarCardapio(recebido) {
     preco: Math.max(0, numero(p.preco) || 0),
     esgotado: !!p.esgotado,
     destaque: !!p.destaque,
+    /* Etapa 3: "Onde aparece" (false = Somente na loja) e "Vai para a cozinha". Sem o campo = como antes (true) */
+    online: p.online !== false,
+    cozinha: p.cozinha !== false,
     /* Ficha técnica (ajuste 80); as etiquetas do cliente saem dela (as linhas que aparecem) */
     ...(Array.isArray(p.ficha)
       ? (() => { const ficha = p.ficha.slice(0, 40).map(linhaFicha).filter((l) => l.item || l.rotulo); return { ficha, ...etiquetasDaFicha(ficha) }; })()
@@ -302,12 +390,54 @@ async function salvarCardapio(recebido) {
       : null,
   }));
   if (new Set(produtos.map((p) => p.id)).size !== produtos.length || produtos.some((p) => !Number.isInteger(p.id))) falhar(400, 'Produtos com código repetido.');
-  const formasPagamento = (c.formasPagamento || atual.cardapio.formasPagamento).map((f) => ({ ...f, ativa: f.ativa !== false }));
+  /* Etapa 5: as formas de pagamento moram no cadastro (src/formas.js); aqui fica só o espelho que ele grava */
+  const formasPagamento = atual.cardapio.formasPagamento;
   const { avulsos: _semAvulsos, ...resto } = { ...atual.cardapio, ...c };
   const adicionais = Object.fromEntries(Object.entries(resto.adicionais || {}).map(([cat, lista]) => [cat, (Array.isArray(lista) ? lista : []).map(adicionalLimpo)]));
   const cardapio = { ...resto, adicionais, lanchonete, produtos, formasPagamento };
   await garantirMesas(lanchonete.mesas);
-  return gravar({ cardapio });
+  return gravar({ cardapio }, versaoEsperada);
+}
+
+/* ---------- Entrega (Etapa 5 · lote 5): taxa única para a cidade inteira e tempo estimado ----------
+   O dado continua em cardapio.lanchonete (o cardápio do cliente lê dali), com a taxa em reais, como antes.
+   Sem bairros e sem pedido mínimo (decisão do dono, 05/12). Sobe a versão: as telas abertas buscam de novo.
+   Os pedidos já feitos guardam a taxa da época (dados.taxa). */
+const TAXA_ENTREGA_MAX = 100;
+/* Lote 5b (revisão): a taxa em reais só com números e até 2 casas ("7,50", "7.5", 7.5). Antes "a5" virava 0
+   (frete grátis) e "1.234,56" virava 1,23. Número negativo tem mensagem própria. */
+const TAXA_EM_REAIS = /^\d+([.,]\d{1,2})?$/;
+const TAXA_FORMATO = 'Informe a taxa em reais, por exemplo 7,50.';
+function lerTaxaEntrega(bruto) {
+  if (bruto == null || (typeof bruto === 'string' && !bruto.trim())) falhar(400, 'Informe a taxa de entrega. Para frete grátis, use 0.');
+  let t;
+  if (typeof bruto === 'number') {
+    if (!Number.isFinite(bruto)) falhar(400, TAXA_FORMATO);
+    if (bruto < 0) falhar(400, 'A taxa de entrega não pode ser negativa.');
+    if (Math.abs(bruto * 100 - Math.round(bruto * 100)) > 1e-9) falhar(400, TAXA_FORMATO); // mais de 2 casas
+    t = Math.round(bruto * 100) / 100;
+  } else if (typeof bruto === 'string') {
+    const s = bruto.trim();
+    if (/^-/.test(s) && TAXA_EM_REAIS.test(s.slice(1))) falhar(400, 'A taxa de entrega não pode ser negativa.');
+    if (!TAXA_EM_REAIS.test(s)) falhar(400, TAXA_FORMATO);
+    t = Math.round(Number(s.replace(',', '.')) * 100) / 100;
+  } else falhar(400, TAXA_FORMATO);
+  if (t > TAXA_ENTREGA_MAX) falhar(400, `A taxa de entrega pode ser de no máximo R$ ${TAXA_ENTREGA_MAX},00.`);
+  return t + 0; // -0 vira 0
+}
+/** A configuração inteira, também o serviço da mesa e o modo da taxa (restaurar uma cópia; os testes usam) */
+const salvarConfigCompleta = (recebida, opcoes = {}) => salvarConfig(recebida, { ...opcoes, servico: recebida?.mesa?.servico ?? {}, taxaModo: recebida?.caixa?.taxaModo ?? 'lancar' });
+
+async function salvarEntrega(corpo = {}) {
+  const taxa = lerTaxaEntrega(corpo.taxaEntrega);
+  /* Tempo: só texto; tira "<" e ">" como o resto do sistema (util.texto) */
+  if (corpo.tempoEntrega != null && typeof corpo.tempoEntrega !== 'string') falhar(400, 'Informe o tempo estimado como texto. Ex.: 35–50 min.');
+  if (String(corpo.tempoEntrega ?? '').trim().length > 30) falhar(400, 'O tempo estimado pode ter no máximo 30 caracteres.');
+  const tempo = texto(corpo.tempoEntrega, 30);
+  if (!tempo) falhar(400, 'Informe o tempo estimado de entrega. Ex.: 35–50 min.');
+  const lanchonete = { ...atual.cardapio.lanchonete, taxaEntrega: taxa, tempoEntrega: tempo };
+  const r = await gravar({ cardapio: { ...atual.cardapio, lanchonete } });
+  return { taxaEntrega: taxa, tempoEntrega: tempo, versao: r.versao };
 }
 
 /* Tamanhos do produto: [{ id, nome, preco }], sem nome repetido, até 12. Com tamanhos, preco = o menor. */
@@ -381,4 +511,4 @@ function funcionamento(l = atual?.cardapio?.lanchonete || {}, agora = new Date()
   return { aberta: !pausada && noHorario, pausada, foraDoHorario: !noHorario, abreEm };
 }
 
-module.exports = { estoqueLigado, baixaAutomatica, cardapioPublico, funcionamento, carregar, obter, salvarConfig, salvarCardapio, definirAberta, definirMesas, marcarWhatsApp, configPublica, mesas, mesaDoCodigo, mesclar };
+module.exports = { estoqueLigado, baixaAutomatica, cardapioPublico, cardapioDoCliente, funcionamento, carregar, obter, trocarFormas, salvarConfig, salvarConfigCompleta, salvarCardapio, salvarEntrega, definirAberta, definirMesas, marcarWhatsApp, configPublica, mesas, mesaDoCodigo, mesclar };

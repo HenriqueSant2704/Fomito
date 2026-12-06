@@ -3,7 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#FFFFFF">
   <title>Fomito · Garçom</title>
+  <!-- App instalável "Garçom" (Lote 3B): ícone na tela de início e notificação no celular -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="../compartilhado/img/icone-192.png">
+  <link rel="apple-touch-icon" href="../compartilhado/img/icone-apple-180.png">
+  <meta name="apple-mobile-web-app-title" content="Garçom">
   <link rel="stylesheet" href="../compartilhado/css/tokens.css">
   <link rel="stylesheet" href="../compartilhado/css/base.css">
   <link rel="stylesheet" href="garcom.css">
@@ -21,7 +27,7 @@
         <span class="forte" id="nomeGarcom">Carlos Mendes</span>
         <span class="pequeno suave" id="perfilGarcom">Garçom</span>
       </div>
-      <div class="avatar" id="avatarGarcom">CM</div>
+      <button type="button" class="avatar avatar--botao" id="avatarGarcom" aria-label="Minha conta" title="Minha conta"></button>
       <a class="btn-icone" id="voltarPainel" href="../painel/index.html" aria-label="Voltar ao painel" title="Voltar ao painel" hidden><i data-icone="inicio"></i></a>
       <button class="btn-icone" id="btnSair" aria-label="Sair" title="Sair"><i data-icone="sair"></i></button>
     </div>
@@ -56,15 +62,18 @@
 
   </div>
 
+  <script src="../compartilhado/js/rede.js"></script>
   <script src="../compartilhado/js/api.js"></script>
   <script>
     Fomito.iniciar([
       "../compartilhado/js/icones.js",
       "../compartilhado/js/config.js",
       "../compartilhado/js/ilustracoes.js",
+      "../compartilhado/js/permissoes.js",
       "../compartilhado/js/sessao.js",
       "../compartilhado/js/dados.js",
       "../compartilhado/js/utils.js",
+      "../compartilhado/js/conta.js",
       "../compartilhado/js/ajuste-valor.js",
       "../compartilhado/js/caixas-receber.js",
       "../compartilhado/js/selecao.js",

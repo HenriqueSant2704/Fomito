@@ -1,14 +1,20 @@
 // Gestão de clientes: mensagem automática no WhatsApp para quem sumiu.
-// Liga em Painel › Clientes. Roda de hora em hora, só das 10h às 20h, no máximo
+// Liga em Painel › Clientes (desde 07/12/2026 travada: REATIVACAO_AUTOMATICA). Roda de hora em hora, só das 10h às 20h, no máximo
 // 15 mensagens por vez, e nunca repete para o mesmo cliente antes do intervalo.
 const db = require('./db');
 const loja = require('./loja');
 const whatsapp = require('./whatsapp');
 
+/* Trava da mensagem automática (07/12/2026): o dono adiou para a próxima onda, junto com a política de privacidade, e o
+   cartão que liga e desliga saiu da tela (public/painel/clientes.js › MOSTRAR_MENSAGEM_AUTOMATICA). Com a trava em false,
+   a rodada automática de hora em hora não envia nada, mesmo com config.clientes.reativacao.ativo ligado no banco.
+   O envio manual (aba Reativar, POST /clientes/sumidos/enviar) continua. Para religar: as duas constantes em true. */
+const REATIVACAO_AUTOMATICA = false;
+
 const DIA = 86400000;
 const POR_RODADA = 15;
 const montar = (texto, dados) => texto.replace(/\{(\w+)\}/g, (_, k) => dados[k] ?? `{${k}}`);
-const primeiroNome = (nome) => String(nome || '').trim().split(/\s+/)[0] || 'tudo bem';
+const primeiroNome = (nome) => String(nome || '').trim().split(/\s+/)[0] || 'Cliente';
 
 /** Clientes que estão sem pedir há "dias" e não receberam a mensagem dentro do "intervalo" */
 async function candidatos(cfg = loja.obter().config.clientes.reativacao) {
@@ -36,6 +42,7 @@ async function escolhidos(telefones) {
 async function rodar({ manual = false, telefones = null } = {}) {
   const { config } = loja.obter();
   const cfg = config.clientes?.reativacao;
+  if (!manual && !REATIVACAO_AUTOMATICA) return { enviados: 0, faltam: 0, travada: true };
   if (!cfg || (!manual && !cfg.ativo)) return { enviados: 0, faltam: 0 };
   const hora = Number(new Date().toLocaleString('en-US', { hour: 'numeric', hour12: false, timeZone: 'America/Sao_Paulo' }));
   if (!manual && (hora < 10 || hora >= 20)) return { enviados: 0, faltam: 0 };
@@ -63,4 +70,4 @@ function iniciar() {
   setInterval(() => rodar().catch(() => {}), 60 * 60 * 1000);
 }
 
-module.exports = { candidatos, rodar, iniciar };
+module.exports = { candidatos, rodar, iniciar, REATIVACAO_AUTOMATICA };

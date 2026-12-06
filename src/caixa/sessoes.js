@@ -49,7 +49,7 @@ async function abrir(c, conta, { contado, motivo = '', por, dia, dados = {}, em 
   const esperado = await mov.saldoDinheiro(c, conta.id);
   const diferenca = contado - esperado;
   const porque = texto(motivo, 200);
-  if (diferenca && !porque && !livre) falhar(400, `${conta.nome} deveria ter ${reais(esperado)}: escreva o motivo da diferença.`);
+  if (diferenca && !porque && !livre) falhar(400, `${conta.nome} deveria ter ${reais(esperado)}: informe o motivo da diferença.`);
   let s;
   try {
     ({ rows: [s] } = await c.query(
@@ -75,7 +75,7 @@ async function fechar(c, conta, { contado, motivo = '', por, extra = {}, em = nu
   const esperado = await mov.saldoDinheiro(c, conta.id);
   const diferenca = contado - esperado;
   const porque = texto(motivo, 300);
-  if (diferenca && !porque && !livre) falhar(400, `${conta.nome} deveria ter ${reais(esperado)}: escreva o motivo da diferença.`);
+  if (diferenca && !porque && !livre) falhar(400, `${conta.nome} deveria ter ${reais(esperado)}: informe o motivo da diferença.`);
   await lancarAjuste(c, conta, { origem: 'ajuste_fechamento', diferenca, sessao: s.id, data: s.dados.dia, motivo: porque, por, criadoEm: em, livre });
   /* Com o saldo já igual ao contado e a sessão ainda aberta: ex.: levar o excedente ao cofre, passar o dinheiro da bolsa para a gaveta */
   const depois = antesDeFechar ? await antesDeFechar(s) : null;
@@ -86,6 +86,26 @@ async function fechar(c, conta, { contado, motivo = '', por, extra = {}, em = nu
   await auditar(c, { por, acao: 'fechar', alvo: 'sessao', alvoId: s.id, depois: { caixa: conta.id, esperado, contado, diferenca }, motivo: porque || null });
   return { ...s, aberta: false, fechadaPor: por, esperado, contado, diferenca, dados };
 }
+
+/**
+ * Depois da sessão "sessao" (já fechada), o caixa abriu de novo COM diferença (ajuste de abertura ativo)?
+ * Nesse caso a diferença daquele fechamento já foi acertada na abertura seguinte: revisar o fechamento
+ * ou cancelar um lançamento dele agora contaria a mesma diferença duas vezes (e criaria uma falta que não existe).
+ * Devolve o ajuste ({ valor, direcao, data }) ou null.
+ */
+async function aberturaDepoisComDiferenca(c, caixa, sessao) {
+  /* Só a abertura IMEDIATAMENTE seguinte: a diferença de uma abertura de outro dia não tem a ver com este fechamento */
+  const { rows: [a] } = await c.query(`
+    WITH seguinte AS (SELECT id FROM caixa_sessoes WHERE caixa = $1 AND id > $2 ORDER BY id LIMIT 1)
+    SELECT m.valor, m.direcao, m.data::text AS data FROM caixa_movimentos m JOIN seguinte s ON s.id = m.sessao
+    WHERE m.origem = 'ajuste_abertura' AND m.status = 'ativo' LIMIT 1`, [caixa, sessao]);
+  return a ? { valor: Number(a.valor), direcao: a.direcao, data: a.data } : null;
+}
+
+/** Mensagem para quando a diferença já foi acertada na abertura seguinte */
+const msgAcertadaNaAbertura = (conta, a) => `${conta.nome} já foi aberto novamente depois desse fechamento e a diferença foi acertada na abertura `
+  + `(${a.direcao === 'entrada' ? 'sobra' : 'falta'} de ${reais(a.valor)} em ${a.data.split('-').reverse().join('/')}). `
+  + 'Alterar agora contaria a mesma diferença duas vezes. Se a abertura estava errada, fale com quem fez a abertura e corrija na próxima conferência.';
 
 /** Muda dados da sessão aberta (ex.: dia da loja quando junta o caixa de ontem com o de hoje) */
 async function atualizarDados(c, caixa, mudancas) {
@@ -100,13 +120,32 @@ async function totais(c, sessao) {
   const { rows: [t] } = await c.query(`
     SELECT COALESCE(sum(valor) FILTER (WHERE direcao = 'entrada' AND origem <> 'ajuste_abertura' AND ${mov.SQL_DINHEIRO}), 0) AS entrou,
            COALESCE(sum(valor) FILTER (WHERE direcao = 'saida' AND origem <> 'ajuste_abertura' AND ${mov.SQL_DINHEIRO}), 0) AS saiu,
-           COALESCE(sum(valor) FILTER (WHERE direcao = 'entrada' AND origem = 'venda' AND forma = 'credito'), 0) AS credito,
-           COALESCE(sum(valor) FILTER (WHERE direcao = 'entrada' AND origem = 'venda' AND forma = 'debito'), 0) AS debito,
-           COALESCE(sum(valor) FILTER (WHERE direcao = 'entrada' AND origem = 'venda' AND forma = 'pix'), 0) AS pix,
-           count(*) FILTER (WHERE origem NOT IN ('ajuste_abertura', 'ajuste_fechamento')) AS qtd,
+           COALESCE(sum(valor) FILTER (WHERE direcao = 'entrada' AND origem = 'venda' AND ${mov.SQL_TIPO} = 'credito'), 0) AS credito,
+           COALESCE(sum(valor) FILTER (WHERE direcao = 'entrada' AND origem = 'venda' AND ${mov.SQL_TIPO} = 'debito'), 0) AS debito,
+           COALESCE(sum(valor) FILTER (WHERE direcao = 'entrada' AND origem = 'venda' AND ${mov.SQL_TIPO} = 'pix'), 0) AS pix,
+           COALESCE(sum(valor) FILTER (WHERE direcao = 'saida' AND origem = 'estorno' AND ${mov.SQL_TIPO} = 'credito'), 0) AS dev_credito,
+           COALESCE(sum(valor) FILTER (WHERE direcao = 'saida' AND origem = 'estorno' AND ${mov.SQL_TIPO} = 'debito'), 0) AS dev_debito,
+           COALESCE(sum(valor) FILTER (WHERE direcao = 'saida' AND origem = 'estorno' AND ${mov.SQL_TIPO} = 'pix'), 0) AS dev_pix,
+           COALESCE(sum(CASE WHEN direcao = 'entrada' THEN valor ELSE -valor END) FILTER (WHERE origem IN ('venda', 'estorno') AND ${mov.SQL_TIPO} IN ('vale_refeicao', 'vale_alimentacao')), 0) AS vales,
+           COALESCE(sum(valor) FILTER (WHERE direcao = 'saida' AND origem = 'taxa'), 0) AS taxas,
+           count(*) FILTER (WHERE origem NOT IN ('ajuste_abertura', 'ajuste_fechamento', 'taxa')) AS qtd, -- a taxa acompanha a venda: não é lançamento à parte
            count(DISTINCT COALESCE(detalhes->>'ref', id::text)) FILTER (WHERE origem = 'venda') AS vendas
     FROM caixa_movimentos m WHERE sessao = $1 AND status = 'ativo'`, [sessao]);
-  return { entrou: Number(t.entrou), saiu: Number(t.saiu), qtd: Number(t.qtd), vendas: Number(t.vendas), credito: Number(t.credito), debito: Number(t.debito), pix: Number(t.pix) };
+  /* Devoluções de pedido pago num caixa que já fechou ("Estorno do pedido #N", origem estorno): saem do cartão e do Pix
+     desta sessão. credito, debito e pix vêm sem as devoluções (vendas − devoluções), para o esperado da maquininha e o
+     "Pix: apenas registro"; devolucoes: a linha à parte.
+     Etapa 5 · lote 3: a taxa da forma NÃO sai daqui (a conferência continua bruta, como o extrato da maquininha mostra as
+     vendas). No modo "lançar", o saldo do caixa (e o "Destino do cartão e do Pix") já vem sem a taxa: taxas = o que saiu
+     de taxa nesta sessão, para a tela mostrar a linha "Taxa da maquininha descontada". */
+  const dev = { credito: Number(t.dev_credito), debito: Number(t.dev_debito), pix: Number(t.dev_pix) };
+  return {
+    entrou: Number(t.entrou), saiu: Number(t.saiu), qtd: Number(t.qtd), vendas: Number(t.vendas),
+    credito: Number(t.credito) - dev.credito, debito: Number(t.debito) - dev.debito, pix: Number(t.pix) - dev.pix,
+    ...(dev.credito || dev.debito || dev.pix ? { devolucoes: dev } : {}),
+    /* Etapa 5 · lote 2: por TIPO (todas as formas de crédito etc.); os vales só como informação, fora do esperado */
+    ...(Number(t.vales) ? { vales: Number(t.vales) } : {}),
+    ...(Number(t.taxas) ? { taxas: Number(t.taxas) } : {}), // lote 3c: só quando houve taxa lançada
+  };
 }
 
-module.exports = { daLinha, aberta, abrir, fechar, atualizarDados, totais };
+module.exports = { daLinha, aberta, abrir, fechar, atualizarDados, totais, aberturaDepoisComDiferenca, msgAcertadaNaAbertura };

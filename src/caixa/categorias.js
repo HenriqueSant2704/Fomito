@@ -13,6 +13,7 @@ const PADRAO = [
   ['Vendas', 'Vendas no salão (mesas)', 'entrada', 'venda_salao'],
   ['Vendas', 'Revenda (bebidas e doces)', 'entrada', 'revenda'],
   ['Vendas', 'Taxa de entrega recebida', 'entrada', 'taxa_entrega'],
+  ['Vendas', 'Taxa de serviço (garçons)', 'entrada', 'taxa_servico'], // Etapa 5 · lote 6: o serviço da mesa
   ['Vendas', 'Recebimento de convênio', 'entrada', 'convenio'],
   ['Outras entradas', 'Repasse de app de delivery', 'entrada'],
   ['Outras entradas', 'Outras receitas', 'entrada'],
@@ -22,7 +23,7 @@ const PADRAO = [
   ['Operação', 'Entregadores e motoboys', 'saida'],
   ['Operação', 'Combustível', 'saida'],
   ['Operação', 'Taxas de cartão e maquininha', 'saida', 'taxa_cartao'],
-  ['Operação', 'Comissão de app de delivery', 'saida'],
+  ['Operação', 'Comissão de app de delivery', 'saida', 'comissao_app'], // Etapa 5 · lote 3: código para a taxa do "Pago no app"
   ['Operação', 'Manutenção', 'saida'],
   ['Operação', 'Marketing', 'saida'],
   ['Despesas fixas', 'Aluguel', 'saida'],
@@ -45,6 +46,11 @@ async function preparar(c = db) {
       ? await c.query('SELECT 1 FROM caixa_categorias WHERE codigo = $1', [codigo])
       : await c.query('SELECT 1 FROM caixa_categorias WHERE lower(nome) = lower($1) AND direcao = $2', [nome, direcao]);
     if (ja.rows.length) continue;
+    /* Categoria que já existia sem código (ex.: "Comissão de app de delivery", Etapa 5 · lote 3): ganha o código, sem duplicar */
+    if (codigo) {
+      const r = await c.query('UPDATE caixa_categorias SET codigo = $1 WHERE codigo IS NULL AND lower(nome) = lower($2) AND direcao = $3 RETURNING id', [codigo, nome, direcao]);
+      if (r.rowCount) continue;
+    }
     await c.query(
       `INSERT INTO caixa_categorias (grupo, nome, direcao, codigo, travada, ordem) VALUES ($1, $2, $3, $4, $5, $6)
        ON CONFLICT DO NOTHING`, [grupo, nome, direcao, codigo, travada, i + 1]);
@@ -71,13 +77,13 @@ async function porCodigo(c, codigo) {
 async function salvar(id, corpo, por) {
   const nome = texto(corpo.nome, 60);
   const grupo = texto(corpo.grupo, 40);
-  if (!nome) falhar(400, 'Escreva o nome da categoria.');
-  if (!grupo) falhar(400, 'Escolha ou escreva o grupo.');
+  if (!nome) falhar(400, 'Informe o nome da categoria.');
+  if (!grupo) falhar(400, 'Escolha ou informe o grupo.');
   return db.tx(async (c) => {
     try {
       if (id == null) {
         const direcao = corpo.direcao;
-        if (!['entrada', 'saida'].includes(direcao)) falhar(400, 'Diga se a categoria é de entrada ou de saída.');
+        if (!['entrada', 'saida'].includes(direcao)) falhar(400, 'Informe se a categoria é de entrada ou de saída.');
         const { rows: [k] } = await c.query(
           `INSERT INTO caixa_categorias (grupo, nome, direcao, ordem)
            VALUES ($1, $2, $3, (SELECT COALESCE(max(ordem), 0) + 1 FROM caixa_categorias WHERE direcao = $3 AND NOT travada)) RETURNING *`,
@@ -89,7 +95,7 @@ async function salvar(id, corpo, por) {
       if (!antes) falhar(404, 'Categoria não encontrada.');
       if (antes.travada) falhar(409, 'Essa categoria é do sistema e não se edita.');
       const ativo = corpo.ativo === undefined ? antes.ativo : corpo.ativo === true;
-      if (!ativo && antes.codigo) falhar(409, 'O sistema usa essa categoria nas vendas: dá para renomear, mas não desativar.');
+      if (!ativo && antes.codigo) falhar(409, 'O sistema usa esta categoria nas vendas: é possível renomear, mas não desativar.');
       const { rows: [k] } = await c.query('UPDATE caixa_categorias SET nome = $2, grupo = $3, ativo = $4 WHERE id = $1 RETURNING *', [antes.id, nome, grupo, ativo]);
       await auditar(c, { por, acao: 'editar', alvo: 'categoria', alvoId: k.id, antes: daLinha(antes), depois: daLinha(k) });
       return daLinha(k);

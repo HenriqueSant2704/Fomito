@@ -5,15 +5,27 @@ const bcrypt = require('bcryptjs');
 const db = require('./db');
 const loja = require('./loja');
 const whatsapp = require('./whatsapp');
-const { erro, falhar, arred, numero, texto, soDigitos, formatarTelefone, separarNumero } = require('./util');
-const { montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento } = require('./regras');
+const { erro, falhar, arred, numero, texto, soDigitos, formatarTelefone, separarNumero, contador, mascararCelulares } = require('./util');
+const { montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, SO_ADMIN_AJUSTA, MAX_A_MAIS,
+  opcoesEscolha, vaiParaCozinha, formasDaFrente, servicoDaMesa, valorDoServico, podeAjustar, conferirTeto, semTetoDe, limiteDe } = require('./regras');
 const turno = require('./turno');
 const { montarComprovante } = require('./comprovante-convenio');
+const { situacaoFechamento } = require('./convenio-fechamento'); // "Fechamento chegou" na lista de convênios (07/12/2026)
 const estoque = require('./estoque');
 /* Caixa novo (fase 2): o dinheiro mora em src/caixa/. O caixa do dia daqui vira o TURNO (abre e fecha o dia). */
 const ponte = require('./caixa/ponte');
 const mov = require('./caixa/movimentos');
+const cega = require('./caixa/contagem-cega'); // abrir e fechar às cegas: recontar até 3 vezes (PLANO, seção 23)
+/** Conta às cegas quem não tem "Ver saldos" (sem usuário: o servidor e os testes, como sempre) */
+const contaAsCegas = (usuario) => !!usuario && !require('./permissoes').pode(usuario, 'caixa.saldos');
 const sessoes = require('./caixa/sessoes');
+const categorias = require('./caixa/categorias'); // categoria do sistema "estorno" (devolução de pedido pago num caixa já fechado)
+const formasPag = require('./formas'); // Etapa 5 · lote 2: o cadastro das formas de pagamento
+const servicoMesa = require('./servico'); // Etapa 5 · lote 6: o serviço da mesa
+const receber = require('../public/compartilhado/js/caixas-receber.js'); // caixa padrão da devolução (a mesma regra de quem recebe)
+/* Fase C: os pagamentos do turno marcado vêm do caixa novo (adaptador); os do turno antigo, do JSON */
+const pagamentos = require('./caixa/pagamentos');
+const { turnoNovo } = pagamentos;
 const { reais: emReais, periodo: periodoCaixa, FUSO } = require('./caixa/dinheiro');
 
 const mesaTexto = (n) => `Mesa ${String(n).padStart(2, '0')}`;
@@ -24,13 +36,26 @@ const mesaTexto = (n) => `Mesa ${String(n).padStart(2, '0')}`;
 const pedidoDaLinha = (r) => ({ ...r.dados, num: r.num, status: r.status, total: Number(r.total) });
 
 function comandaDaLinha(r, { equipe = false, usuario = null } = {}) {
-  const { dispositivos, telefone, erros, equipeLiberada, ...dados } = r.dados;
+  /* pagamentosConvenio e turnoConvenio (fase C): a parte do convênio ligada ao turno, só para o servidor.
+     recebendo (Etapa 3, "em recebimento no caixa"): só para a equipe, e só enquanto vale (o garçom desativa "Fechar conta") */
+  const { dispositivos, telefone, erros, equipeLiberada, pagamentosConvenio: _pc, turnoConvenio: _tc, correcoes, recebendo: _rc, ...dados } = r.dados;
+  const recebendo = equipe ? recebendoValido(r.dados) : null;
+  /* Lote 9b (revisão): o celular do cliente não recebe quem incluiu ou retirou o serviço nem a divisão por garçom */
+  if (!equipe) {
+    delete dados.servicoPor;
+    if (dados.servicoMesa) dados.servicoMesa = { aplicado: dados.servicoMesa.aplicado };
+  }
+  if (recebendo) dados.recebendo = { por: recebendo.por, quem: recebendo.quem, ate: recebendo.ate };
   /* Comanda aberta pelo cliente: garçom e atendente só veem a palavra-chave depois de digitá-la (o administrador vê sempre) */
   if (usuario && precisaPalavraEquipe(r.dados, usuario)) { delete dados.palavra; dados.palavraTrancada = true; }
-  /* O celular de quem pediu pelo QR fica só no servidor (para o WhatsApp), não vai para as telas */
-  const rodadas = (dados.rodadas || []).map(({ telefone: _t, ...rd }) => rd);
+  /* O celular de quem pediu pelo QR fica só no servidor (para o WhatsApp), não vai para as telas; a chave de envio (Lote 3C) também */
+  /* Lote 10b (revisão final): fora da equipe, a rodada vai sem o login e o perfil de quem lançou (serviço por garçom) */
+  const rodadas = (dados.rodadas || []).map(({ telefone: _t, chave: _k, ...rd }) => { if (!equipe) { delete rd.login; delete rd.perfil; } return rd; });
   /* O celular que o garçom anotou ao abrir a comanda só aparece para a equipe (painel e garçom), nunca no celular do cliente */
-  return { ...dados, ...(equipe && telefone ? { telefone } : {}), rodadas, mesa: r.mesa, numero: r.numero || undefined, total: Number(r.total) };
+  /* As correções do caixa na comanda (quem corrigiu e o motivo) também são só da equipe */
+  /* Etapa 5 · lote 6: na conta aberta, o serviço de agora (só com o serviço ligado na loja), para as telas */
+  const servicoConta = r.aberta && servicoMesa.config().ativo ? servicoDaMesa(r) : null;
+  return { ...dados, ...(equipe && telefone ? { telefone } : {}), ...(equipe && correcoes ? { correcoes } : {}), ...(servicoConta ? { servicoConta } : {}), rodadas, mesa: r.mesa, numero: r.numero || undefined, total: Number(r.total) };
 }
 const comandaDaEquipe = (r, usuario = null) => comandaDaLinha(r, { equipe: true, usuario });
 
@@ -53,20 +78,73 @@ async function caixaAberto(c, travar = false) {
  * Coloca um movimento no caixa aberto (dentro de uma transação que já travou o caixa).
  * Fase 2: o mesmo pagamento entra no caixa novo, no caixa certo (gaveta, bolsa, banco ou maquininha),
  * na mesma transação: ou grava os dois, ou nenhum.
+ * Fase C (P4): no turno marcado o caixa novo é a única fonte e o JSON do turno não é mais gravado.
  */
 async function registrar(c, caixa, movimento) {
-  const m = caixa.dados.movimentos;
-  const novo = { id: `m${Date.now()}-${m.length}`, hora: Date.now(), ...movimento };
-  m.push(novo);
+  const agora = Date.now();
+  const novo = { id: idNovo(caixa, agora), hora: agora, ...movimento };
   /* Primeiro o caixa novo: ele confere o caixa escolhido e anota nele (novo.caixa e novo.caixaNome) */
   await ponte.espelhar(c, caixa, novo);
-  await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
+  anotar(caixa, novo);
+  await gravarTurno(c, caixa);
+  if (!usaJson(caixa) && novo.forma === 'convenio') await guardarConvenio(c, caixa, [novo]);
   return novo;
 }
 /** Reais (da tela) → centavos (do caixa novo) */
 const cent = ponte.cent;
 
-const CAIXA_FECHADO = 'O caixa ainda não foi aberto. Abra o caixa no painel (menu Caixa) para aceitar e mexer nos pedidos.';
+/* ---------- Fase C: de onde vêm os pagamentos do turno ----------
+   Turno marcado (pagamentos.turnoNovo): o servidor lê do caixa novo pelo adaptador (src/caixa/pagamentos.js),
+   no mesmo formato do JSON, e não grava mais caixas.dados.movimentos. Turno antigo: continua lendo e gravando o JSON. */
+
+/** O JSON do turno ainda é gravado? Só no turno antigo (sem a marca) */
+const usaJson = (caixa) => !turnoNovo(caixa);
+
+/* Id do pagamento: m<hora>-<n>, o detalhes.ref do caixa novo. No turno antigo n é a posição no JSON; no marcado,
+   sem a lista, um contador do servidor desempata os pagamentos do mesmo milissegundo (o adaptador ordena por hora e por n).
+   No marcado o n também leva 3 dígitos aleatórios no fim (contador × 1000 + sorteio): mantém a ordem dentro do servidor
+   e torna quase impossível repetir o id entre dois servidores no mesmo milissegundo (ex.: sobreposição num deploy).
+   Se repetir mesmo assim, ponte.espelhar recusa com erro em vez de descartar o pagamento. */
+let sequencia = 0;
+const idNovo = (caixa, agora) => `m${agora}-${usaJson(caixa) ? caixa.dados.movimentos.length : sequencia++ * 1000 + crypto.randomInt(1000)}`;
+
+/**
+ * Lacuna 6 (turno marcado): a venda paga com convênio não entra em caixa nenhum. Ela fica guardada, com o id do turno,
+ * no pedido (dados.pagamentoConvenio) ou na comanda (dados.pagamentosConvenio, uma parte por pagamento), de onde o adaptador a lê.
+ * A redivisão regrava as partes da comanda ela mesma (redividirComanda).
+ */
+async function guardarConvenio(c, caixa, lista) {
+  const turnoId = String(caixa.id);
+  const comComanda = lista.filter((m) => m.comanda != null);
+  for (const m of lista.filter((x) => x.comanda == null && x.pedido != null)) {
+    await c.query("UPDATE pedidos SET dados = dados || jsonb_build_object('pagamentoConvenio', $2::jsonb) WHERE num = $1", [Number(m.pedido), { turno: turnoId, ...m }]);
+  }
+  for (const numero of new Set(comComanda.map((m) => m.comanda))) {
+    const partes = comComanda.filter((m) => m.comanda === numero).map((m) => ({ turno: turnoId, ...m }));
+    await c.query(`UPDATE comandas SET dados = dados || jsonb_build_object('turnoConvenio', $2::text,
+      'pagamentosConvenio', COALESCE(dados->'pagamentosConvenio', '[]'::jsonb) || $3::jsonb) WHERE numero = $1`, [Number(numero), turnoId, JSON.stringify(partes)]);
+  }
+}
+
+/** Os pagamentos do turno, no formato do JSON */
+const pagamentosDoTurno = (c, caixa) => pagamentos.listaDoTurno(c, caixa);
+
+/** Um pagamento do turno pelo id (ou undefined). Turno marcado: uma cópia remontada; turno antigo: o próprio item do JSON. */
+const pagamentoDoTurno = async (c, caixa, id) => (turnoNovo(caixa)
+  ? (await pagamentos.porRef(c, caixa.id, id)) || undefined
+  : caixa.dados.movimentos.find((x) => x.id === id));
+
+/** Turno antigo: anota no JSON o pagamento novo (push) ou mudado (troca pelo id; m já é o item do JSON). Turno marcado: nada. */
+function anotar(caixa, m) {
+  if (!usaJson(caixa)) return;
+  const lista = caixa.dados.movimentos;
+  const i = lista.findIndex((x) => x.id === m.id);
+  if (i < 0) lista.push(m); else lista[i] = m;
+}
+/** Grava o JSON do turno, quando ele ainda é usado */
+const gravarTurno = async (c, caixa) => { if (usaJson(caixa)) await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]); };
+
+const CAIXA_FECHADO = 'O caixa ainda não foi aberto. Abra o caixa no painel (menu Caixa) para aceitar e movimentar os pedidos.';
 
 /**
  * Regra do caixa para a equipe mexer nos pedidos (ajuste 61):
@@ -102,17 +180,35 @@ async function abrirCaixas({ caixas } = {}, por, usuario = null) {
     const id = Number(x.id);
     const contado = numero(x.contado);
     if (!Number.isSafeInteger(id)) falhar(400, 'Caixa inválido.');
-    if (!(contado >= 0)) falhar(400, 'Informe quanto tem em cada caixa (pode ser R$ 0,00).');
+    if (!(contado >= 0)) falhar(400, 'Informe o valor em cada caixa (pode ser R$ 0,00).');
     const troco = x.troco && numero(x.troco.valor) > 0 ? { de: Number(x.troco.de) || null, valor: cent(x.troco.valor) } : null;
     return { id, contado: cent(contado), motivo: texto(x.motivo, 200), troco };
   });
   if (new Set(itens.map((x) => x.id)).size !== itens.length) falhar(400, 'Um caixa apareceu duas vezes.');
-  return db.tx(async (c) => {
+  const cego = contaAsCegas(usuario);
+  const feito = await db.tx(async (c) => {
     let caixa = await caixaAberto(c, true);
+    /* Às cegas: confere e registra a contagem de cada caixa ANTES de abrir qualquer um (e antes de abrir o dia).
+       Alguma não bateu: grava só as tentativas e devolve; o erro sai depois do commit (o registro fica). */
+    const contagens = {};
+    if (cego) {
+      const falhas = [];
+      for (const x of [...itens].sort((a, b) => a.id - b.id)) {
+        const conta = await mov.travarCaixa(c, x.id);
+        mov.podeVer(usuario, conta);
+        if (!conta.controla_sessao || await sessoes.aberta(c, conta.id)) continue; // o passo de abrir dá a mensagem certa
+        const esperado = await mov.saldoDinheiro(c, conta.id);
+        const r = await cega.conferir(c, 'abertura', { caixa: conta.id, nome: conta.nome, contado: x.contado, bate: x.contado === esperado, motivo: x.motivo, por });
+        if (r.aceita) contagens[conta.id] = r.contagens; else falhas.push(r);
+      }
+      if (falhas.length) return { falhas };
+    }
     let novoDia = false;
     if (!caixa) {
       const dia = turno.diaDaLoja();
-      const dados = { abertoEm: Date.now(), por, fundo: 0, motoboys: {}, garcons: {}, movimentos: [], dia, dias: [dia] };
+      /* Fase C: o turno novo nasce marcado (pagamentos.turnoNovo); o que já estava aberto continua no caminho antigo.
+         Marcado, ele guarda só o turno: sem movimentos, motoboys e garcons (os pagamentos e as bolsas moram no caixa novo). */
+      const dados = { abertoEm: Date.now(), por, fundo: 0, dia, dias: [dia], contabilidade: 'nova' };
       const { rows: [linha] } = await c.query('INSERT INTO caixas (dados) VALUES ($1) RETURNING id', [dados]);
       caixa = { id: linha.id, dados };
       novoDia = true;
@@ -125,12 +221,15 @@ async function abrirCaixas({ caixas } = {}, por, usuario = null) {
       if (!k) falhar(404, 'Caixa não encontrado.');
       const conta = await mov.travarCaixa(c, x.id);
       mov.podeVer(usuario || { perfil: 'admin' }, conta);
-      if (!conta.controla_sessao) falhar(409, `${conta.nome} fica sempre aberto: não precisa abrir.`);
+      if (!conta.controla_sessao) falhar(409, `${conta.nome} fica sempre aberto: não é necessário abri-lo.`);
       const s = await ponte.abrirSessao(c, conta, { contado: x.contado, motivo: x.motivo, por, dia, turno: caixa.id, troco: x.troco });
+      if (contagens[conta.id]) await sessoes.atualizarDados(c, conta.id, { contagensAbertura: contagens[conta.id] }); // todas as tentativas
       abertos.push({ id: conta.id, nome: conta.nome, sessao: s.id, abertura: s.dados.abertura });
     }
     return { turno: caixa.id, novoDia, dia, abertos };
   });
+  if (feito.falhas) throw cega.erroDeRecontagem(feito.falhas);
+  return feito;
 }
 
 /**
@@ -165,30 +264,30 @@ async function vendaRapida({ descricao, valor, forma, recebido, itens = [], caix
   const doEstoque = (loja.estoqueLigado() && Array.isArray(itens) ? itens : []).slice(0, 30)
     .map((x) => [Number(x.item), Math.round(Number(x.qtd))]).filter(([id, q]) => Number.isInteger(id) && q >= 1 && q <= 999);
   const desc = texto(descricao, 80).replace(/\s*·\s*/g, ', ');
-  if (!desc) falhar(400, 'Escreva o que foi vendido.');
-  const pagamento = conferirPagamento({ forma, valor, recebido, caixa: noCaixa });
+  if (!desc) falhar(400, 'Informe o que foi vendido.');
+  const pagamento = await conferirPagamento({ forma, valor, recebido, caixa: noCaixa }, { canal: 'balcao' });
   return db.tx(async (c) => {
     const caixa = await exigirCaixa(c, { doDia: true });
     const saiu = doEstoque.length ? await estoque.aplicar(c, doEstoque.map(([id, q]) => [id, -q]), { tipo: 'venda', ref: `Venda rápida · ${desc}`, origem: { venda: true }, por }) : [];
-    await registrar(c, caixa, { tipo: 'rapida', ref: `Venda rápida · ${desc}`, descricao: desc, ...pagamento, ...(saiu.length ? { estoque: saiu.map(([id, q]) => [id, -q]) } : {}), por });
-    return caixa.dados.movimentos[caixa.dados.movimentos.length - 1];
+    return registrar(c, caixa, { tipo: 'rapida', ref: `Venda rápida · ${desc}`, descricao: desc, ...pagamento, ...(saiu.length ? { estoque: saiu.map(([id, q]) => [id, -q]) } : {}), por });
   });
 }
 
 /** Desfaz uma venda rápida lançada errado (ex.: lançou duas vezes). Não apaga: fica riscada, com o motivo. */
 async function desfazerVendaRapida(id, { motivo }, por) {
-  if (!texto(motivo)) falhar(400, 'Escreva o motivo.');
+  if (!texto(motivo)) falhar(400, 'Informe o motivo.');
   return db.tx(async (c) => {
     const caixa = await caixaAberto(c, true);
-    if (!caixa) falhar(409, 'Só dá para desfazer com o caixa aberto.');
-    const m = caixa.dados.movimentos.find((x) => x.id === id && x.tipo === 'rapida');
-    if (!m) falhar(404, 'Essa venda rápida não está no caixa aberto.');
+    if (!caixa) falhar(409, 'Só é possível desfazer com o caixa aberto.');
+    const m = await pagamentoDoTurno(c, caixa, id);
+    if (m?.tipo !== 'rapida') falhar(404, 'Essa venda rápida não está no caixa aberto.');
     if (m.desfeita) falhar(409, 'Essa venda rápida já foi desfeita.');
     m.desfeita = { em: Date.now(), por, motivo: texto(motivo, 200) };
-    await ponte.cancelarEspelho(c, caixa, m.id, { motivo: `Venda rápida desfeita: ${texto(motivo, 160)}`, por });
-    /* O que tinha saído do estoque volta */
+    await ponte.cancelarEspelho(c, caixa, m.id, { motivo: `Venda rápida desfeita: ${texto(motivo, 160)}`, por, tipo: 'desfeita' });
+    /* O que tinha saído do estoque volta (turno marcado: o estoque vem guardado no lançamento do caixa novo) */
     if (m.estoque?.length) await estoque.aplicar(c, m.estoque, { tipo: 'devolucao', ref: `Venda rápida desfeita · ${m.descricao}`, origem: { venda: true }, por });
-    await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
+    anotar(caixa, m);
+    await gravarTurno(c, caixa);
     return { ...m };
   });
 }
@@ -204,71 +303,222 @@ async function desfazerVendaRapida(id, { motivo }, por) {
  */
 /* Pagamentos da comanda como estão no caixa. Mantém o telefone do convênio:
    sem ele, o que o cliente deve sumia do extrato depois de uma correção. */
-const pagamentosDaComanda = (dadosCaixa, numero) => dadosCaixa.movimentos
-  .filter((m) => m.tipo === 'comanda' && m.comanda === numero)
+const formatoComanda = (lista) => lista
   .map(({ forma, valor, recebido, troco, telefone, cliente }) => Object.fromEntries(
     Object.entries({ forma, valor, recebido, troco, telefone, cliente }).filter(([, v]) => v != null)));
+/** Turno marcado: do caixa novo (adaptador, com a parte do convênio); turno antigo: do JSON do turno aberto */
+const pagamentosDaComanda = async (c, caixa, numero) => formatoComanda(turnoNovo(caixa)
+  ? await pagamentos.daComanda(c, numero, { turno: caixa }) // turno marcado: sem varrer o JSON dos turnos antigos
+  : caixa.dados.movimentos.filter((m) => m.tipo === 'comanda' && m.comanda === numero));
 
 async function redividirComanda(numero, { pessoas, forma = 'pix', motivo }, por) {
-  if (!texto(motivo)) falhar(400, 'Escreva o motivo da correção.');
+  if (!texto(motivo)) falhar(400, 'Informe o motivo da correção.');
   return db.tx(async (c) => {
     const caixa = await caixaAberto(c, true);
-    if (!caixa) falhar(409, 'Só dá para corrigir com o caixa aberto.');
+    if (!caixa) falhar(409, 'Só é possível corrigir com o caixa aberto.');
     const { rows } = await c.query('SELECT * FROM comandas WHERE numero = $1 FOR UPDATE', [Number(numero)]);
     if (!rows[0]) falhar(404, 'Comanda não encontrada.');
     const linha = rows[0];
-    const movs = caixa.dados.movimentos.filter((m) => m.tipo === 'comanda' && (m.comanda === Number(numero) || String(m.ref || '').endsWith(`comanda #${numero}`)));
+    /* Só os pagamentos do turno aberto (turno marcado: remontados do caixa novo) */
+    const movs = (await pagamentosDoTurno(c, caixa)).filter((m) => m.tipo === 'comanda' && !m.desfeita && (m.comanda === Number(numero) || String(m.ref || '').endsWith(`comanda #${numero}`)));
     if (!movs.length) falhar(404, 'Os pagamentos dessa comanda não estão no caixa aberto.');
     const novas = parseInt(pessoas, 10);
     if (!(novas >= movs.length && novas <= 50)) falhar(400, `Escolha de ${movs.length} a 50 pessoas (já há ${movs.length} pagamento${movs.length > 1 ? 's' : ''}).`);
-    const total = linha.dados.ajusteValor?.cobrado ?? Number(linha.total); // com desconto, divide o que foi cobrado
-    const parte = arred(Math.floor((total / novas) * 100) / 100);
-    const valores = Array.from({ length: novas }, (_, i) => (i === novas - 1 ? arred(total - parte * (novas - 1)) : parte));
+    /* Lote 10b (revisão final): divide a SOMA DAS PARTES ATIVAS (com as correções feitas depois do fechamento), não o que foi
+       cobrado no fechamento. Antes, uma redivisão depois de uma correção mudava o valor da venda sem passar pelo desconto
+       (pedidos.desconto) nem pelo teto. A soma não muda: a redivisão só reparte. */
+    /* Lote 10c (conferência do 10b): a parte do CONVÊNIO fica como está (é o que o cliente deve na conta dele; mudar ela
+       mudava a dívida dele sem ninguém ver). Só o resto é repartido, entre as outras pessoas. */
+    const fixas = movs.filter((m) => m.forma === 'convenio');
+    const livres = movs.filter((m) => m.forma !== 'convenio');
+    if (!livres.length) falhar(400, 'Esta conta foi paga só no convênio: não há o que redividir.');
+    const qtd = novas - fixas.length; // as partes que dividem o resto (as de agora, sem o convênio, e as novas)
+    const total = arred(livres.reduce((s, m) => s + Number(m.valor), 0));
+    const parte = arred(Math.floor((total / qtd) * 100) / 100);
+    const valores = Array.from({ length: qtd }, (_, i) => (i === qtd - 1 ? arred(total - parte * (qtd - 1)) : parte));
     const agora = Date.now();
     const registro = (antes, depois) => ({ em: agora, por, motivo: texto(motivo, 200), antes, depois });
-    movs.forEach((m, i) => {
+    /* Serviço da mesa (lote 6): o serviço é redividido entre as partes, na proporção do valor de cada uma. Lote 10b: o serviço
+       ATUAL das partes (depois das correções), não o do fechamento */
+    const servRedividido = servicoMesa.ratear(livres.reduce((s, m) => s + cent(m.servico), 0), valores.map((v) => Math.round(v * 100)));
+    const servDe = (i) => (servRedividido[i] > 0 ? { servico: servRedividido[i] / 100, servicoBp: linha.dados.servicoBp, servicoPor: linha.dados.servicoPor || [] } : null);
+    for (const m of fixas) m.divisao = novas; // o convênio: só a divisão nova (valor e serviço ficam)
+    livres.forEach((m, i) => {
       const antes = Object.fromEntries(CAMPOS.map((k) => [k, m[k] ?? null]));
       m.valor = valores[i];
+      if (servDe(i)) Object.assign(m, servDe(i)); else delete m.servico;
       if (m.forma === 'dinheiro') { m.recebido = Math.max(m.recebido ?? 0, m.valor); m.troco = arred(m.recebido - m.valor); }
       m.divisao = novas;
       (m.correcoes ||= []).push(registro(antes, Object.fromEntries(CAMPOS.map((k) => [k, m[k] ?? null]))));
     });
     /* Caixa novo: cada pagamento refeito = cancela e lança de novo, ligados */
-    for (const m of movs) await ponte.corrigir(c, caixa, m, { motivo: `Divisão refeita: ${texto(motivo, 160)}`, por });
-    const f = ['dinheiro', 'pix', 'credito', 'debito'].includes(forma) ? forma : 'pix';
-    for (let i = movs.length; i < novas; i++) {
-      const novo = { id: `m${agora}-${caixa.dados.movimentos.length}`, hora: agora, tipo: 'comanda', comanda: Number(numero), divisao: novas,
-        ref: `${mesaTexto(linha.mesa)} · comanda #${numero}`, forma: f, valor: valores[i], ...(f === 'dinheiro' ? { recebido: valores[i], troco: 0 } : {}), por };
-      novo.correcoes = [registro({ forma: null, valor: null, recebido: null, troco: null, ref: null }, Object.fromEntries(CAMPOS.map((k) => [k, novo[k] ?? null])))];
-      caixa.dados.movimentos.push(novo);
-      await ponte.espelhar(c, caixa, novo);
+    for (const m of livres) {
+      await ponte.corrigir(c, caixa, m, { motivo: `Divisão refeita: ${texto(motivo, 160)}`, por });
+      anotar(caixa, m);
     }
-    await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
+    /* Lote 3b (revisão do lote 2): a forma das partes novas vem das formas da mesa no cadastro; fora delas, Pix (como antes) */
+    const f = (await formasPag.recebiveisDoCanal('mesa', { c })).includes(forma) ? forma : 'pix';
+    const novos = [];
+    for (let i = livres.length; i < qtd; i++) {
+      const novo = { id: idNovo(caixa, agora), hora: agora, tipo: 'comanda', comanda: Number(numero), divisao: novas,
+        ref: `${mesaTexto(linha.mesa)} · comanda #${numero}`, forma: f, valor: valores[i], ...(f === 'dinheiro' ? { recebido: valores[i], troco: 0 } : {}), ...(servDe(i) || {}), por };
+      novo.correcoes = [registro({ forma: null, valor: null, recebido: null, troco: null, ref: null }, Object.fromEntries(CAMPOS.map((k) => [k, novo[k] ?? null])))];
+      await ponte.espelhar(c, caixa, novo);
+      anotar(caixa, novo);
+      novos.push(novo);
+    }
+    await gravarTurno(c, caixa);
     const d = linha.dados;
     (d.historicoDivisao ||= []).push({ em: agora, por, de: d.divisao || movs.length, para: novas, motivo: texto(motivo, 200) });
     d.divisao = novas;
-    d.pagamentos = pagamentosDaComanda(caixa.dados, Number(numero));
+    /* Turno marcado: a lista refeita aqui mesmo (a parte do convênio não passa pelo caixa novo)
+       e a parte do convênio, já com a divisão nova e a correção, volta para a comanda (lacuna 6) */
+    d.pagamentos = turnoNovo(caixa) ? formatoComanda([...movs, ...novos].filter((m) => m.comanda === Number(numero))) : await pagamentosDaComanda(c, caixa, Number(numero));
+    if (turnoNovo(caixa) && d.pagamentosConvenio) d.pagamentosConvenio = movs.filter((m) => m.forma === 'convenio').map((m) => ({ turno: String(caixa.id), ...m }));
     await c.query('UPDATE comandas SET dados = $2 WHERE id = $1', [linha.id, d]);
     return { divisao: novas, valores };
   });
 }
 
+/* Etapa 5 · lote 2: resumo do dia por TIPO (crédito soma "Crédito Cielo" e "Crédito Stone"), só quando o dia teve forma
+   além das 4 de antes; sem elas, o resumo fica exatamente como antes ({}). porForma continua por código. */
+async function porTipoDoDia(c, porForma) {
+  const codigos = Object.keys(porForma || {}).filter((k) => k !== 'convenio'); // lote 3b: o convênio não conta (não é forma nova)
+  if (codigos.every((k) => ['dinheiro', 'pix', 'credito', 'debito'].includes(k))) return {};
+  const porTipo = {};
+  for (const k of codigos) {
+    const t = (await formasPag.tipo(k, { c })) || k;
+    porTipo[t] = arred((porTipo[t] || 0) + porForma[k]);
+  }
+  return { porTipo };
+}
+
 const CAMPOS = ['forma', 'valor', 'recebido', 'troco', 'ref'];
-async function corrigirMovimento(id, novo, { motivo }, por) {
-  if (!texto(motivo)) falhar(400, 'Escreva o motivo da correção.');
+/* Etapa 5 · lote 2: o canal de cada tipo de venda, para conferir a forma nova de uma correção */
+const CANAL_DO_TIPO = { comanda: 'mesa', entrega: 'entrega', balcao: 'balcao', rapida: 'balcao' };
+
+/**
+ * A venda de um pagamento para a correção (lote 6b): base = o total do pedido (pedidos.total) ou da mesa e somaPartes =
+ * a soma das partes ativas dessa venda no turno aberto (com a parte de agora ainda com o valor antigo). null quando a
+ * venda não é achada (pagamento antigo sem ligação).
+ * Mesa (junção com a Etapa 5): a comanda FECHADA grava total = consumo + serviço (fecharComanda) e o serviço cobrado em
+ * dados.servico; a base é esse total, sem somar o serviço de novo. Comanda ainda aberta: o consumo mais o serviço de agora.
+ */
+async function vendaDaCorrecao(c, caixa, m) {
+  if (m.tipo === 'comanda' && m.comanda) {
+    const { rows: [cmd] } = await c.query('SELECT * FROM comandas WHERE numero = $1', [m.comanda]);
+    if (!cmd) return null;
+    const partes = (await pagamentosDaComanda(c, caixa, m.comanda)).filter((x) => !x.desfeita);
+    const base = cmd.dados?.fechadaEm ? Number(cmd.total) : Number(cmd.total) + valorDoServico(servicoDaMesa(cmd));
+    const autorizado = descontoAutorizado(await partesDaComanda(c, caixa, Number(m.comanda)));
+    return { base: arred(base), somaPartes: arred(partes.reduce((t, x) => t + Number(x.valor), 0)), onde: 'nesta conta', autorizado };
+  }
+  if (['entrega', 'balcao'].includes(m.tipo) && m.pedido) {
+    const { rows: [pl] } = await c.query('SELECT total FROM pedidos WHERE num = $1', [Number(m.pedido)]);
+    if (!pl) return null;
+    const partes = (await pagamentosDoTurno(c, caixa)).filter((x) => Number(x.pedido) === Number(m.pedido) && ['entrega', 'balcao'].includes(x.tipo) && !x.desfeita);
+    return { base: arred(Number(pl.total)), somaPartes: arred(partes.reduce((t, x) => t + Number(x.valor), 0)), onde: 'neste pedido', autorizado: descontoAutorizado(partes) };
+  }
+  return null;
+}
+/**
+ * Decisão do dono de 07/12 (correção de pagamento): o desconto em R$ que quem NÃO tem teto (administrador ou perfil sem
+ * limite) já autorizou na venda. Vale o último ato dessa pessoa: o desconto dado na venda (ajuste.semTeto) ou a última
+ * correção de valor dela (correcao.semTeto, com a base e a soma da venda logo depois). Correção de quem tem teto não muda
+ * o autorizado: correções seguidas não somam (cada uma conta sobre o que foi autorizado, não sobre a correção anterior).
+ * Venda de antes desta versão (sem as marcas): 0, como era.
+ */
+function descontoAutorizado(partes) {
+  let ultimo = null;
+  for (const x of partes) {
+    if (x.ajuste?.semTeto && !ultimo) ultimo = { em: 0, valor: -Number(x.ajuste.diferenca) };
+    for (const k of x.correcoes || []) {
+      if (k.semTeto && k.venda && (!ultimo || Number(k.em) >= ultimo.em)) ultimo = { em: Number(k.em) || 0, valor: Number(k.venda.base) - Number(k.venda.soma) };
+    }
+  }
+  return ultimo && ultimo.valor > 0.005 ? arred(ultimo.valor) : 0;
+}
+/** As partes ATIVAS de uma comanda no turno aberto, com o serviço de cada uma (como a redivisão: com a parte do convênio).
+    São os objetos do turno: dá para relançá-los com ponte.corrigir. */
+async function partesDaComanda(c, caixa, numero) {
+  return (await pagamentosDoTurno(c, caixa)).filter((x) => x.tipo === 'comanda' && !x.desfeita && (x.comanda === Number(numero) || String(x.ref || '').endsWith(`comanda #${numero}`)));
+}
+/**
+ * Lote 10b: o serviço de uma parte de mesa corrigida para "valor". cheio = o serviço cheio da conta (dados.servico, gravado
+ * no fechamento); base = o total da conta (comandas.total, consumo + serviço). O serviço da conta é SEMPRE
+ * total = min(cheio, round(cheio × soma das partes depois / base)).
+ *   • Normalmente as outras partes ficam como estão e esta fica com a diferença (total − o das outras).
+ *   • Lote 10c (conferência do 10b): se a diferença cai fora de [0, valor desta parte], o total é repartido entre TODAS as
+ *     partes ativas na proporção do valor de cada uma (ratear, limitado ao valor), e as outras partes que mudaram voltam em
+ *     "outras" para serem relançadas (a do convênio só muda o serviço, não o valor).
+ * Devolve { total, parte, outras: [{ x, servico }] } em centavos, ou null (mesa sem serviço).
+ */
+async function servicoDaCorrecao(c, caixa, m, valor) {
+  const { rows: [cmd] } = await c.query('SELECT total, dados FROM comandas WHERE numero = $1', [m.comanda]);
+  const cheio = cent(cmd?.dados?.servico);
+  const base = cent(cmd?.total);
+  if (!(cheio > 0 && base > 0)) return null;
+  const extra = { bp: cmd.dados.servicoBp, por: cmd.dados.servicoPor || [] };
+  const outras = (await partesDaComanda(c, caixa, Number(m.comanda))).filter((x) => x.id !== m.id);
+  const somaDepois = outras.reduce((s, x) => s + cent(x.valor), 0) + cent(valor);
+  const total = Math.min(cheio, Math.round((cheio * somaDepois) / base));
+  const dasOutras = outras.reduce((s, x) => s + cent(x.servico), 0);
+  const parte = total - dasOutras;
+  if (parte >= 0 && parte <= cent(valor)) return { total, parte, outras: [], ...extra };
+  /* Borda: reparte o total entre todas as partes, na proporção do valor (a parte corrigida é a última da lista) */
+  const valores = [...outras.map((x) => cent(x.valor)), cent(valor)];
+  const novos = servicoMesa.ratear(total, valores).map((v, i) => Math.min(v, valores[i]));
+  const mudaram = outras.map((x, i) => ({ x, servico: novos[i] })).filter(({ x, servico }) => servico !== cent(x.servico));
+  return { total: novos.reduce((s, v) => s + v, 0), parte: novos.at(-1), outras: mudaram, ...extra };
+}
+async function corrigirMovimento(id, novo, { motivo }, por, perfil = '', usuario = null) {
+  if (!texto(motivo)) falhar(400, 'Informe o motivo da correção.');
   return db.tx(async (c) => {
     const caixa = await caixaAberto(c, true);
-    if (!caixa) falhar(409, 'Só dá para corrigir com o caixa aberto.');
-    const m = caixa.dados.movimentos.find((x) => x.id === id);
+    if (!caixa) falhar(409, 'Só é possível corrigir com o caixa aberto.');
+    const m = await pagamentoDoTurno(c, caixa, id);
     if (!m) falhar(404, 'Esse movimento não está no caixa aberto.');
-    if (m.forma === 'convenio' || novo.forma === 'convenio' || m.tipo === 'convenio') falhar(400, 'Pagamento de convênio não se corrige aqui: use a página Convênios.');
-    if (m.desfeita) falhar(409, m.tipo === 'rapida' ? 'Essa venda rápida foi desfeita.' : 'Esse pagamento foi desfeito (o pedido foi cancelado).');
+    if (m.forma === 'convenio' || novo.forma === 'convenio' || m.tipo === 'convenio') falhar(400, 'Pagamentos de convênio não são corrigidos aqui. Utilize a página Convênios.');
+    if (m.desfeita) falhar(409, m.tipo === 'rapida' ? 'Essa venda rápida foi desfeita.' : m.frente ? 'Esta venda da Frente de caixa foi desfeita.' : 'Este pagamento foi estornado porque o pedido foi cancelado.');
     const antes = Object.fromEntries(CAMPOS.map((k) => [k, m[k] ?? null]));
     const depois = { ...antes };
     if (novo.valor !== undefined) depois.valor = numero(novo.valor);
     if (!(depois.valor > 0)) falhar(400, 'Informe o valor.');
+    /* Mudar o VALOR de uma venda de pedido ou mesa é dar desconto (ou cobrar a mais): quem pode ajustar (Etapa 4: a
+       permissão pedidos.desconto). O atendente sem ela continua corrigindo a forma, o recebido e o caixa.
+       Venda rápida: o valor é o que se digitou na hora.
+       Revisão final (lote 6b): o teto e o limite de R$ 200 a mais valem sobre a VENDA INTEIRA (o total do pedido ou da
+       mesa contra a soma das partes ativas depois da correção). Conferido só sobre a parte, correções seguidas
+       somavam mais que o teto (R$ 100 → 90 → 81 → …) e o acréscimo não tinha limite (R$ 100 → R$ 5.000). */
+    let marcaDaVenda = {};
+    if (['comanda', 'entrega', 'balcao'].includes(m.tipo) && Math.abs(depois.valor - Number(antes.valor)) >= 0.005) {
+      const quem = usuario || perfil;
+      if (!podeAjustar(quem)) falhar(403, SO_ADMIN_AJUSTA);
+      const venda = await vendaDaCorrecao(c, caixa, m);
+      /* Lote 6c: base que não é número cai na conferência por parte (abaixo), com o limite de R$ 200 */
+      if (venda && Number.isFinite(venda.base) && Number.isFinite(venda.somaPartes)) {
+        const somaDepois = arred(venda.somaPartes - Number(antes.valor) + depois.valor);
+        if (somaDepois - venda.base > MAX_A_MAIS + 0.005) falhar(400, `O valor a mais passa de R$ ${MAX_A_MAIS},00 ${venda.onde}. Confira o valor digitado.`);
+        /* O teto só pesa quando a correção diminui o que foi pago (um desconto dado antes por quem podia não trava a correção para cima).
+           Decisão do dono de 07/12: o teto conta a mais sobre o desconto já autorizado por quem não tem teto (descontoAutorizado) */
+        if (depois.valor < Number(antes.valor)) conferirTeto(quem, venda.base, somaDepois, venda.onde, venda.autorizado);
+        /* A correção guarda a venda depois dela; a de quem não tem teto passa a ser o autorizado das próximas */
+        marcaDaVenda = { venda: { base: venda.base, soma: somaDepois }, ...semTetoDe(quem) };
+      } else {
+        /* Venda não encontrada (pagamento antigo sem ligação), lote 6c: o limite de R$ 200 a mais vale; quem tem teto
+           não diminui o valor (sem a venda, não há como somar as correções anteriores) */
+        if (depois.valor - Number(antes.valor) > MAX_A_MAIS + 0.005) falhar(400, `O valor a mais passa de R$ ${MAX_A_MAIS},00 neste pagamento. Confira o valor digitado.`);
+        if (depois.valor < Number(antes.valor) && limiteDe(quem, 1) !== null) falhar(403, 'Esta venda é antiga demais para corrigir o valor; peça ao administrador.');
+      }
+    }
     if (['comanda', 'entrega', 'balcao', 'rapida'].includes(m.tipo) && novo.forma) {
-      Object.assign(depois, conferirPagamento({ forma: novo.forma, valor: depois.valor, recebido: novo.recebido }));
+      /* Lote 3b: a MESMA forma da venda (só o valor ou o recebido mudou) vale mesmo desligada depois; forma nova, pelo canal */
+      Object.assign(depois, await conferirPagamento({ forma: novo.forma, valor: depois.valor, recebido: novo.recebido }, { canal: CANAL_DO_TIPO[m.tipo], antecipado: !!m.antecipado, relancamento: novo.forma === antes.forma, c }));
+      /* Lote 9c (revisão): como no botão "Pagamento" (pagarPedido), "Pago no app" só para pedido lançado pela loja no painel */
+      if (novo.forma !== antes.forma && (await formasPag.tipo(novo.forma, { c })) === 'app') {
+        const { rows: [p] } = m.pedido ? await c.query("SELECT dados->>'painel' AS painel FROM pedidos WHERE num = $1", [Number(m.pedido)]) : { rows: [] };
+        if (p?.painel !== 'true') falhar(400, 'Pago no app só vale para pedidos de outros apps lançados pela loja no painel.');
+      }
     }
     if (depois.forma !== 'dinheiro') Object.assign(depois, { recebido: null, troco: null });
     /* Caixa (caixas do restaurante): o escolhido na correção; trocou a forma e o caixa não recebe a nova: vai para o padrão */
@@ -276,34 +526,95 @@ async function corrigirMovimento(id, novo, { motivo }, por) {
     let novoCaixa = antesCaixa;
     if (novo.caixa) novoCaixa = Number(novo.caixa) || null;
     else if (antesCaixa && depois.forma !== antes.forma) {
-      const { rows: [k] } = await c.query('SELECT recebe FROM caixa_contas WHERE id = $1', [antesCaixa]);
-      const g = depois.forma === 'pix' ? 'pix' : depois.forma === 'dinheiro' ? 'dinheiro' : 'cartao';
-      if (!(k?.recebe || []).includes(g)) novoCaixa = null;
+      /* Lote 3b (revisão do lote 2): pela lista da forma nova no cadastro; o caixa de antes não está nela → o padrão da forma */
+      if (!(await formasPag.aceitaCaixa(depois.forma, antesCaixa, { c }))) novoCaixa = null;
     }
     if (CAMPOS.every((k) => antes[k] === depois[k]) && novoCaixa === antesCaixa) falhar(400, 'Nada foi alterado.');
     CAMPOS.forEach((k) => { if (depois[k] == null) delete m[k]; else m[k] = depois[k]; });
+    /* Serviço da mesa (lote 10b, revisão final; decisão 24): valor corrigido → o serviço da CONTA é refeito como no
+       fechamento, servTotal = min(cheio, cheio × soma das partes depois / total da conta). O acréscimo não aumenta o
+       serviço e tirar um acréscimo devolve o serviço cheio. Normalmente as outras partes ficam como estão e esta fica com a
+       diferença; na borda (lote 10c), o total é repartido entre todas e as outras são relançadas (servicoDaCorrecao). */
+    let servicoDaConta = null;
+    if (m.tipo === 'comanda' && m.comanda && depois.valor !== Number(antes.valor)) servicoDaConta = await servicoDaCorrecao(c, caixa, m, depois.valor);
+    /* O serviço de uma parte: com ele, a parte leva também o percentual e os pesos por garçom da conta */
+    const comServico = (x, centavos) => {
+      if (centavos > 0) Object.assign(x, { servico: centavos / 100, servicoBp: x.servicoBp ?? servicoDaConta.bp, servicoPor: x.servicoPor || servicoDaConta.por });
+      else delete x.servico;
+    };
+    if (servicoDaConta) comServico(m, servicoDaConta.parte);
     if (novoCaixa) m.caixa = novoCaixa; else delete m.caixa;
     if (novoCaixa !== antesCaixa) Object.assign(antes, { caixa: antesCaixa, caixaNome: m.caixaNome || null });
-    const correcao = { em: Date.now(), por, motivo: texto(motivo, 200), antes, depois };
+    const correcao = { em: Date.now(), por, motivo: texto(motivo, 200), antes, depois, ...marcaDaVenda };
     (m.correcoes ||= []).push(correcao);
     /* Caixa novo: cancela o lançamento errado e lança o certo, ligados (nada some). Ele anota em m o caixa onde entrou. */
     await ponte.corrigir(c, caixa, m, { motivo: texto(motivo, 200), por });
     if (m.caixa !== antesCaixa) Object.assign(correcao.depois, { caixa: m.caixa ?? null, caixaNome: m.caixaNome || null });
-    await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
+    anotar(caixa, m);
+    /* Lote 10c: na borda, as outras partes cujo serviço mudou são relançadas (como na redivisão); a do convênio não passa
+       pelo caixa: o serviço dela muda em pagamentosConvenio, logo abaixo, e o valor dela fica */
+    const convenioMudou = new Map();
+    for (const { x, servico } of servicoDaConta?.outras || []) {
+      comServico(x, servico);
+      if (x.forma === 'convenio') { convenioMudou.set(String(x.id), x); continue; }
+      await ponte.corrigir(c, caixa, x, { motivo: `Serviço da conta refeito: ${texto(motivo, 160)}`, por });
+      anotar(caixa, x);
+    }
+    await gravarTurno(c, caixa);
 
     /* Mesa: a comanda fechada também passa a mostrar a forma certa (Concluídos, detalhe e notinha) */
     if (m.tipo === 'comanda' && m.comanda) {
       const { rows: [cmd] } = await c.query('SELECT id, dados FROM comandas WHERE numero = $1 FOR UPDATE', [m.comanda]);
       if (cmd) {
-        const pags = pagamentosDaComanda(caixa.dados, m.comanda);
+        const pags = await pagamentosDaComanda(c, caixa, m.comanda);
         const formas = [...new Set(pags.map((x) => x.forma))];
-        await c.query('UPDATE comandas SET dados = $2 WHERE id = $1', [cmd.id, { ...cmd.dados, pagamentos: pags, forma: pags.length > 1 ? 'misto' : formas[0] }]);
+        /* A correção fica também na comanda (fase C, P6): o detalhe da comanda fechada mostra "Correções no caixa"
+           sem precisar da lista de pagamentos do dia. A redivisão já fica em historicoDivisao. */
+        const naComanda = { em: correcao.em, por, motivo: correcao.motivo, antes: { forma: antes.forma, valor: antes.valor }, depois: { forma: depois.forma, valor: depois.valor } };
+        await c.query('UPDATE comandas SET dados = $2 WHERE id = $1', [cmd.id, { ...cmd.dados, pagamentos: pags, forma: pags.length > 1 ? 'misto' : formas[0], correcoes: [...(cmd.dados.correcoes || []), naComanda],
+          ...(servicoDaConta ? { servicoCobrado: servicoDaConta.total / 100 } : {}), // lote 10b: o serviço cobrado da conta acompanha
+          /* Lote 10c: a parte do convênio com o serviço novo (o valor dela não muda) */
+          ...(convenioMudou.size && Array.isArray(cmd.dados.pagamentosConvenio) ? { pagamentosConvenio: cmd.dados.pagamentosConvenio.map((p) => {
+            const x = convenioMudou.get(String(p.id));
+            if (!x) return p;
+            const { servico: _s, ...resto } = p;
+            return x.servico > 0 ? { ...resto, servico: x.servico, servicoBp: x.servicoBp, servicoPor: x.servicoPor } : resto;
+          }) } : {}) }]);
       }
     }
     /* Entrega e balcão: o pedido também passa a mostrar a forma certa (e o acerto do motoboy) */
     if (['entrega', 'balcao'].includes(m.tipo) && m.pedido) {
-      await c.query(`UPDATE pedidos SET dados = dados || $2::jsonb, atualizado_em = now() WHERE num = $1`,
-        [m.pedido, { pagoCom: m.forma, recebido: m.recebido ?? null, trocoDado: m.troco ?? null }]);
+      const { rows: [pl] } = await c.query('SELECT total, dados FROM pedidos WHERE num = $1 FOR UPDATE', [Number(m.pedido)]);
+      /* Pedido pago em várias formas (Etapa 3: venda da Frente de caixa e retirada paga na hora em várias formas):
+         como o ramo da comanda, pagamentos e pagoCom são remontados das partes ATIVAS do pedido no turno aberto
+         (a correção já lançou a versão nova); o valor pago passa a ser a soma das partes. */
+      const partes = Array.isArray(pl?.dados.pagamentos)
+        ? (await pagamentosDoTurno(c, caixa)).filter((x) => Number(x.pedido) === Number(m.pedido) && ['entrega', 'balcao'].includes(x.tipo) && !x.desfeita)
+        : null;
+      const mud = partes ? resumoDasPartes(partes) : { pagoCom: m.forma, recebido: m.recebido ?? null, trocoDado: m.troco ?? null };
+      const valorPago = partes ? arred(partes.reduce((s, x) => s + Number(x.valor), 0)) : depois.valor;
+      /* Valor corrigido (segunda revisão da junção): o pedido passa a dizer quanto foi pago de verdade. As telas leem
+         Fomito.pedidos.valorPago (ajusteValor.cobrado, senão o valor a cobrar); a devolução lê do caixa (pagoDoPedido). */
+      if (Math.abs(Number(depois.valor) - Number(antes.valor)) >= 0.005) {
+        if (pl) {
+          /* Terceira revisão: o ajuste é montado do zero (nada do anterior é espalhado). Valor corrigido igual ao valor a
+             cobrar do pedido: vale o desconto ou acréscimo do pedido (ajusteDoPedido) ou nenhum; diferença zero não vira
+             ajuste (nada de "R$ 0,00 a mais"). O ajuste anterior vai para ajusteValorHistorico, com o motivo e o autor. */
+          const ped = { ...pl.dados, total: Number(pl.total) };
+          const total = arred(ped.total);
+          const em = Date.now();
+          const porque = texto(`Pagamento corrigido no caixa: ${texto(motivo, 160)}`, 200);
+          let novoAjuste = Math.abs(valorPago - aCobrar(ped)) < 0.005
+            ? ajusteDoPedido(ped)
+            : { total, cobrado: valorPago, diferenca: arred(valorPago - total), motivo: porque, por, em, correcao: true };
+          /* Diferença zero: sem desconto no pedido, nenhum ajuste. Com desconto no pedido (ex.: o desconto não foi dado), fica
+             o registro de que se pagou o total, para valorPago mostrar o valor pago de fato; as telas não mostram diferença zero. */
+          if (novoAjuste && Math.abs(novoAjuste.diferenca) < 0.005) novoAjuste = ped.ajustePedido ? { ...novoAjuste, diferenca: 0 } : null;
+          mud.ajusteValor = novoAjuste;
+          if (pl.dados.ajusteValor) mud.ajusteValorHistorico = [...(pl.dados.ajusteValorHistorico || []), { em, por, motivo: porque, antes: pl.dados.ajusteValor, depois: novoAjuste }];
+        }
+      }
+      await c.query(`UPDATE pedidos SET dados = dados || $2::jsonb, atualizado_em = now() WHERE num = $1`, [m.pedido, mud]);
     }
     return { ...m };
   });
@@ -328,12 +639,27 @@ async function listarFechamentos(q = {}) {
   return { periodo: p, fechamentos: rows.map((x) => ({ ...x.dados, id: x.id })) };
 }
 
+/**
+ * "Pagamentos do dia" (fase C, P6): a lista de pagamentos do turno aberto, pedida pela tela só quando precisa
+ * (bloco aberto, correção, redivisão, desfazer), em vez de ir a cada atualização. Mesmo formato e mesma lista que
+ * caixa.aberto.movimentos tinha. turno: o id que a tela conhece; se o dia já fechou ou é outro, avisa.
+ * Os dias já fechados continuam em GET /caixa/fechamentos/:id (página do dia).
+ */
+async function pagamentosDoDia(turnoId) {
+  const caixa = await caixaAberto(db);
+  if (!caixa || (turnoId != null && turnoId !== '' && Number(turnoId) !== caixa.id)) falhar(409, 'Este dia da loja já foi fechado. Atualize a tela.');
+  const lista = await pagamentosDoTurno(db, caixa);
+  return { turno: caixa.id, versao: pagamentos.versaoDaLista(lista), pagamentos: lista };
+}
+
 async function fechamentoCompleto(id) {
   if (!Number.isInteger(id)) falhar(404, 'Fechamento não encontrado.');
   const { rows } = await db.query('SELECT id, dados, aberto_em, fechado_em FROM caixas WHERE id = $1 AND NOT aberto', [id]);
   if (!rows[0]) falhar(404, 'Fechamento não encontrado.');
   const cx = rows[0];
-  const movs = cx.dados.movimentos || [];
+  /* Fase C (P5): turno marcado lê os pagamentos do caixa novo; turno antigo continua no JSON guardado no fechamento */
+  const novo = turnoNovo(cx);
+  const movs = novo ? await pagamentos.doTurno(db, cx.id) : cx.dados.movimentos || [];
   const nums = [...new Set(movs.map((m) => Number(m.pedido)).filter(Number.isInteger))];
   const numeros = [...new Set(movs.map((m) => Number(m.comanda)).filter(Number.isInteger))];
   const de = cx.aberto_em, ate = cx.fechado_em || new Date();
@@ -342,8 +668,8 @@ async function fechamentoCompleto(id) {
   const { rows: comandas } = await db.query(
     'SELECT * FROM comandas WHERE NOT aberta AND ((fechada_em BETWEEN $1 AND $2) OR numero = ANY($3::int[])) ORDER BY fechada_em', [de, ate, numeros]);
   return {
-    caixa: { ...cx.dados, id: cx.id },
-    pedidos: pedidos.map(pedidoDaLinha),
+    caixa: { ...cx.dados, ...(novo ? { movimentos: movs } : {}), id: cx.id },
+    pedidos: pedidos.map((l) => semEnvio(pedidoDaLinha(l))), // sem a chave de envio (Lote 3C)
     comandas: comandas.map((linha) => {
       const c = comandaDaEquipe(linha);
       return { ...c, abertaEm: c.abertaEm || new Date(linha.aberta_em).getTime(), fechadaEm: c.fechadaEm || new Date(linha.fechada_em).getTime() };
@@ -369,7 +695,7 @@ function conferirCedulas(cedulas) {
 async function pendentesDoDia(c) {
   /* Entrega na rua: com o dia encerrado o motoboy não consegue finalizar e o dinheiro ficaria fora da conta */
   const { rows: naRua } = await c.query("SELECT num, dados->>'motoboy' AS motoboy FROM pedidos WHERE status = 'rota' ORDER BY num");
-  if (naRua.length) return `Ainda tem entrega na rua (${naRua.map((p) => `#${p.num}${p.motoboy ? ` com ${p.motoboy}` : ''}`).join(', ')}). Espere o motoboy finalizar para fechar o último caixa.`;
+  if (naRua.length) return `Ainda há entrega em andamento (${naRua.map((p) => `#${p.num}${p.motoboy ? ` com ${p.motoboy}` : ''}`).join(', ')}). Aguarde o motoboy finalizar para fechar o último caixa.`;
   /* Pedido esquecido sem finalizar = dinheiro recebido que não entrou na conta, e o caixa não bate */
   const { rows: abertos } = await c.query("SELECT num FROM pedidos WHERE status IN ('novo', 'preparo', 'pronto') ORDER BY num");
   const { rows: mesas } = await c.query('SELECT mesa FROM comandas WHERE aberta ORDER BY mesa');
@@ -392,12 +718,13 @@ async function pendentesDoDia(c) {
  */
 async function fecharUmCaixa({ caixa: id, contado, credito, debito, obs, cedulas, levar, outrosPara }, por, usuario = null) {
   const v = numero(contado);
-  if (!(v >= 0)) falhar(400, 'Informe quanto dinheiro tem no caixa.');
+  if (!(v >= 0)) falhar(400, 'Informe o valor em dinheiro no caixa.');
   const notas = conferirCedulas(cedulas);
-  if (notas && notas.soma !== cent(v)) falhar(400, `A contagem das cédulas dá ${emReais(notas.soma)}, mas o contado é ${emReais(cent(v))}.`);
+  if (notas && notas.soma !== cent(v)) falhar(400, `A contagem das cédulas soma ${emReais(notas.soma)}, mas o valor contado é ${emReais(cent(v))}.`);
   const levarValor = levar && levar.valor !== undefined && levar.valor !== null && levar.valor !== '' ? numero(levar.valor) : 0;
-  if (!(levarValor >= 0)) falhar(400, 'Valor para tirar do caixa inválido.');
-  return db.tx(async (c) => {
+  if (!(levarValor >= 0)) falhar(400, 'Valor de retirada do caixa inválido.');
+  const cego = contaAsCegas(usuario);
+  const feito = await db.tx(async (c) => {
     const dia = await caixaAberto(c, true); // o dia da loja (turno): trava primeiro, na ordem de sempre
     const conta = await mov.travarCaixa(c, id);
     mov.podeVer(usuario || { perfil: 'admin' }, conta);
@@ -418,52 +745,167 @@ async function fecharUmCaixa({ caixa: id, contado, credito, debito, obs, cedulas
     const esperado = await mov.saldoDinheiro(c, conta.id);
     const bateDinheiro = cent(v) === esperado;
     const bateCartao = Math.abs(cartao.credito - esperadoCartao.credito) < 0.005 && Math.abs(cartao.debito - esperadoCartao.debito) < 0.005;
-    if ((!bateDinheiro || !bateCartao) && !texto(obs)) falhar(400, `${!bateDinheiro ? `O dinheiro de ${conta.nome}` : 'A maquininha'} não bateu: escreva o motivo.`);
+    /* Às cegas: até 3 recontagens; a que não bate fica registrada (auditoria e sessão) e a sessão continua aberta */
+    let contagensFechamento = null;
+    if (cego) {
+      const r = await cega.conferir(c, 'fechamento', { caixa: conta.id, sessao: s.id, nome: conta.nome, contado: cent(v), bate: bateDinheiro && bateCartao, motivo: obs, por });
+      if (!r.aceita) {
+        await c.query(`UPDATE caixa_sessoes SET dados = dados || jsonb_build_object('contagensFechamento', COALESCE(dados->'contagensFechamento', '[]'::jsonb) || $2::jsonb) WHERE id = $1`,
+          [s.id, JSON.stringify([{ contado: cent(v), em: Date.now(), por, bateu: false }])]);
+        return { recontar: r };
+      }
+      contagensFechamento = r.contagens;
+    }
+    if ((!bateDinheiro || !bateCartao) && !texto(obs)) falhar(400, `${!bateDinheiro ? `O dinheiro de ${conta.nome}` : 'A maquininha'} não bateu: informe o motivo.`);
     const destinoOutros = outrosPara === undefined ? conta.destino_outros : (Number(outrosPara) || null);
     const sessao = await ponte.fecharSessao(c, conta, {
       contado: cent(v), motivo: texto(obs, 300), por,
       levar: levarValor > 0 ? { destino: Number(levar.destino) || null, valor: cent(levarValor) } : null,
       outrosPara: destinoOutros,
-      extra: { turno: dia?.id ?? s.dados.turno ?? null, cedulas: notas?.lista || null, cartao: { esperado: esperadoCartao, contado: cartao }, pix: t.pix / 100, obs: texto(obs, 300) },
+      extra: { turno: dia?.id ?? s.dados.turno ?? null, cedulas: notas?.lista || null, cartao: { esperado: esperadoCartao, contado: cartao }, pix: t.pix / 100, obs: texto(obs, 300),
+        ...(contagensFechamento ? { contagensFechamento } : {}) },
     });
 
     let fechouDia = false;
     if (ultimo) {
-      /* Último caixa: encerra o dia da loja com o resumo das vendas (Concluídos e a página do dia leem dele) */
-      const r = resumoCaixa(dia.dados);
-      const correcoes = dia.dados.movimentos.reduce((n, m) => n + (m.correcoes?.length || 0), 0);
+      /* Último caixa: encerra o dia da loja com o resumo das vendas (Concluídos e a página do dia leem dele).
+         Turno marcado: o retrato sai dos pagamentos remontados do caixa novo. */
+      const movs = await pagamentosDoTurno(c, dia);
+      const r = resumoCaixa({ ...dia.dados, movimentos: movs });
+      const correcoes = movs.reduce((n, m) => n + (m.correcoes?.length || 0), 0);
       const fechamento = {
         ...dia.dados, fechadoEm: Date.now(), fechadoPor: por, vendas: r.vendas, porForma: r.porForma, correcoes,
         rapidas: r.rapidas, ajustes: r.ajustes, pix: r.pixTotal,
         caixasNovos: true, // fechamento de cada caixa: nas sessões (Fechamentos)
+        ...(await porTipoDoDia(c, r.porForma)),
       };
       await c.query('UPDATE caixas SET aberto = false, fechado_em = now(), dados = $2 WHERE id = $1', [dia.id, fechamento]);
       fechouDia = true;
     }
     return { id: conta.id, nome: conta.nome, sessao: sessao.id, esperado: sessao.esperado, contado: sessao.contado, diferenca: sessao.diferenca, dados: sessao.dados, fechouDia };
   });
+  if (feito.recontar) throw cega.erroDeRecontagem([feito.recontar]);
+  return feito;
 }
 
 /* ==========================================================================
    PEDIDOS DE ENTREGA E BALCÃO
    ========================================================================== */
 
+/* ---------- Chave de envio (Lote 3C) ----------
+   A tela manda uma chave por envio (pedido, rodada da mesa, recebimento do convênio) e repete a MESMA chave quando
+   a resposta se perde ("sem resposta"). O servidor grava a chave junto e, se ela já existe, devolve o que foi gravado
+   em vez de gravar de novo. Modelo: a venda da Frente de caixa (frenteChave). Sem chave (tela antiga), nada muda. */
+const CHAVE_ENVIO = /^[A-Za-z0-9_-]{8,80}$/;
+const chaveValida = (chave) => typeof chave === 'string' && CHAVE_ENVIO.test(chave); // revisão: só texto (nada de lista ou objeto)
+function chaveDoEnvio(chave) {
+  if (chave == null || chave === '') return null;
+  if (!chaveValida(chave)) falhar(400, 'A tela está desatualizada. Atualize a página e tente novamente.');
+  return chave;
+}
+/* Revisão: só um envio RECENTE (menos de 10 minutos) é reenvio. Uma chave antiga que a tela guardou não pode engolir
+   um pedido novo e igual (ex.: as mesmas 2 cervejas 40 minutos depois): recusa, e a tela gera outra chave. */
+const RECENTE_ENVIO = 10 * 60 * 1000;
+/* Hora "19:40" no fuso da loja (mensagens do servidor) */
+const horaCurta = (ms) => new Date(Number(ms)).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+/* Segunda revisão: o 409 diz o que JÁ foi registrado. rotulo: "#1042 às 19:40", "2º pedido da mesa 04 às 19:40"
+   ou "recebimento #77 às 19:40". */
+function exigirEnvioRecente(em, rotulo) {
+  if (em && Date.now() - Number(em) > RECENTE_ENVIO) falhar(409, `Já foi registrado há mais de 10 minutos (${rotulo}). Confira antes de lançar de novo.`);
+}
+/** O conteúdo do pedido como a tela mandou (itens, modo, pagamento, endereço): a mesma chave com outro conteúdo é recusada */
+function hashDoPedido(corpo, equipe) {
+  const itens = (Array.isArray(corpo.itens) ? corpo.itens : []).map((i) => (Array.isArray(i) ? i : [i?.id, i?.qtd, i?.extras, i?.obs, i?.sem, i?.escolha, i?.tam])
+    .map((v) => v ?? null));
+  const base = {
+    itens, modo: corpo.modo ?? null, pag: corpo.pag ?? null, troco: corpo.troco ?? null, endereco: corpo.enderecoId ?? null,
+    telefone: equipe ? soDigitos(corpo.telefone) || null : null, painel: corpo.painel === true,
+    pagoAntes: corpo.pagoAntes ? [corpo.pagoAntes.forma ?? null, corpo.pagoAntes.ajuste?.cobrado ?? null] : null,
+  };
+  return crypto.createHash('sha256').update(JSON.stringify(base)).digest('base64url').slice(0, 32);
+}
+/* A chave de envio fica só no servidor: não vai para as telas */
+const semEnvio = ({ envio: _e, ...p }) => p;
+/**
+ * Pedido já gravado com esta chave (reenvio), ou null. Vale só para o mesmo dono: a equipe (Lançar pedido) ou o mesmo
+ * cliente (celular da conta). Outro dono, ou o mesmo envio com outro conteúdo: 409. A consulta repete o predicado do
+ * índice parcial pedidos_envio.
+ */
+async function pedidoPeloEnvio(c, chave, hash, { equipe, telefone }) {
+  const { rows: [linha] } = await c.query("SELECT * FROM pedidos WHERE dados ? 'envio' AND dados->'envio'->>'chave' = $1", [chave]);
+  if (!linha) return null;
+  const p = pedidoDaLinha(linha);
+  const dono = equipe ? p.envio.equipe === true : !p.envio.equipe && soDigitos(linha.telefone) === soDigitos(telefone);
+  if (!dono) falhar(409, 'Este envio não pertence a esta conta. Atualize a página e tente novamente.');
+  exigirEnvioRecente(p.criadoEm, `#${p.num} às ${horaCurta(p.criadoEm)}`);
+  if (p.envio.hash !== hash) falhar(409, `Este pedido já foi registrado (#${p.num}) com outros itens.`);
+  /* "Já foi pago" (sugestão da segunda revisão): o aviso da tela diz em qual caixa o pagamento ficou */
+  let pagoNoCaixa;
+  if (p.pagamentoMov) {
+    const { rows: [cx] } = await c.query("SELECT k.nome FROM caixa_movimentos m JOIN caixa_contas k ON k.id = m.caixa WHERE m.pedido = $1 AND m.detalhes->>'ref' = $2 LIMIT 1", [p.num, String(p.pagamentoMov)]);
+    pagoNoCaixa = cx?.nome;
+  }
+  return { ...semEnvio(p), repetido: true, ...(pagoNoCaixa ? { pagoNoCaixa } : {}) };
+}
+/** Para a rota: a chave já foi gravada? (só quando o limite de pedidos recusa: o reenvio não é barrado por ele) */
+async function envioJaGravado(chave) {
+  if (!chaveValida(chave)) return false;
+  const { rows } = await db.query("SELECT 1 FROM pedidos WHERE dados ? 'envio' AND dados->'envio'->>'chave' = $1", [chave]);
+  return !!rows[0];
+}
+/** Para a rota do QR: a rodada com esta chave já está na comanda aberta da mesa, ou numa fechada há menos de 10 minutos? (idem) */
+async function rodadaJaGravada(mesa, chave) {
+  if (!chaveValida(chave)) return false;
+  const { rows } = await db.query(`SELECT 1 FROM comandas WHERE mesa = $1 AND (aberta OR fechada_em > now() - interval '10 minutes')
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(dados->'rodadas') r WHERE r->>'chave' = $2)`, [Number(mesa), chave]);
+  return !!rows[0];
+}
+/**
+ * Segunda revisão: a rodada pode ter entrado numa comanda que JÁ FOI FECHADA enquanto a resposta se perdia. O reenvio
+ * não pode abrir uma comanda nova com a mesma rodada: 409 com o número e a hora do fechamento (só nos últimos 10 minutos).
+ */
+async function recusarRodadaDeComandaFechada(c, mesa, chave) {
+  const { rows: [f] } = await c.query(`SELECT numero, fechada_em FROM comandas WHERE mesa = $1 AND NOT aberta AND fechada_em > now() - interval '10 minutes'
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(dados->'rodadas') r WHERE r->>'chave' = $2) ORDER BY fechada_em DESC LIMIT 1`, [mesa, chave]);
+  if (f) falhar(409, `Esse pedido já entrou na comanda #${f.numero}, fechada às ${horaCurta(new Date(f.fechada_em).getTime())}.`);
+}
+/**
+ * Rodada já lançada com esta chave na comanda (reenvio): a comanda como está, com o número do pedido da mesa e a hora
+ * (a tela avisa "Já estava registrado"); null se não há. Envio antigo (10 minutos): 409.
+ */
+function repeticaoDaRodada(linha, chave) {
+  const rodadas = linha?.dados?.rodadas || [];
+  const i = rodadas.findIndex((r) => r.chave === chave);
+  if (i < 0) return null;
+  exigirEnvioRecente(rodadas[i].hora, `${i + 1}º pedido da mesa ${String(linha.mesa).padStart(2, '0')} às ${horaCurta(rodadas[i].hora)}`);
+  return { ...comandaDaLinha(linha), repetida: true, repetidaEm: rodadas[i].hora, repetidaPedido: i + 1 };
+}
+
 /**
  * Cria um pedido. O preço sai do cardápio do servidor, nunca do navegador.
  * equipe = true quando foi lançado pelo painel (por telefone ou balcão).
+ * corpo.chave (Lote 3C): reenvio com a mesma chave devolve o pedido já gravado (sem pedido em dobro).
  */
-async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente = null, por = '' } = {}) {
+async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente = null, por = '', perfil = '', usuario = null } = {}) {
   const { cardapio } = loja.obter();
+  const chave = chaveDoEnvio(corpo?.chave);
+  const hashEnvio = chave ? hashDoPedido(corpo || {}, equipe) : null;
+  const donoEnvio = { equipe, telefone: equipe ? '' : cliente?.telefone };
   /* Cardápio do cliente (ajuste 66): entrega e retirada só com o cliente identificado (sessão de 30 min).
      Nome, celular e endereço saem da CONTA dele no servidor, não do que o navegador mandou. */
   if (!equipe) {
-    if (!cliente) throw Object.assign(erro(401, 'Para finalizar, diga quem é você: é só o celular e o nome.'), { codigo: 'identificar' });
+    if (!cliente) throw Object.assign(erro(401, 'Para finalizar, identifique-se com o celular e o nome.'), { codigo: 'identificar' });
     corpo = { ...corpo, telefone: cliente.telefone, cliente: cliente.nome };
     if (corpo.modo !== 'retirada') {
       const end = (cliente.enderecos || []).map(limparEndereco).find((e) => e.id === Number(corpo.enderecoId));
       if (!end) falhar(400, 'Escolha um dos seus endereços ou cadastre um novo.');
       Object.assign(corpo, { rua: end.rua, numero: end.numero, compl: end.compl, bairro: end.bairro, ref: end.ref });
     }
+  }
+  /* Reenvio (a resposta se perdeu): devolve o pedido gravado ANTES de conferir de novo horário, itens e caixa */
+  if (chave) {
+    const ja = await pedidoPeloEnvio(db, chave, hashEnvio, donoEnvio);
+    if (ja) return ja;
   }
   if (!equipe) {
     const f = loja.funcionamento(cardapio.lanchonete);
@@ -473,12 +915,19 @@ async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente 
   /* "local" = balcão: lançado pelo painel ou "Retirar no balcão" no cardápio */
   const retirada = corpo.modo === 'retirada';
   const modo = (equipe && corpo.modo === 'local') || retirada ? 'local' : 'entrega';
-  const itens = montarItens(cardapio, (corpo.itens || []).map((i) => (Array.isArray(i) ? { id: i[0], qtd: i[1], extras: i[2], obs: i[3], sem: i[4], escolha: i[5], tam: i[6] } : i)));
+  /* Pedido do cliente (cardápio online): os itens "Somente na loja" são recusados (Etapa 3); o Lançar pedido aceita */
+  const itens = montarItens(cardapio, (corpo.itens || []).map((i) => (Array.isArray(i) ? { id: i[0], qtd: i[1], extras: i[2], obs: i[3], sem: i[4], escolha: i[5], tam: i[6] } : i)), { cliente: !equipe });
   const subtotal = somaItens(itens);
   const taxa = modo === 'entrega' ? cardapio.lanchonete.taxaEntrega : 0;
   const total = arred(subtotal + taxa);
+  /* Etapa 5 · lote 5: a tela manda a taxa que mostrou (taxaVista). Se a loja mudou a taxa com a tela aberta,
+     recusa antes de gravar ou cobrar, para quem pede conferir o novo total. Sem o campo (tela antiga), aceita. */
+  if (modo === 'entrega' && corpo.taxaVista != null && Math.round(numero(corpo.taxaVista) * 100) !== Math.round(taxa * 100)) {
+    throw Object.assign(erro(409, `${taxa > 0 ? `A taxa de entrega mudou para ${moedaTexto(taxa)}` : 'A entrega passou a ser grátis'}. Confira o pedido e confirme novamente.`), { codigo: 'taxa_mudou' });
+  }
 
   const dados = { modo, criadoEm: Date.now(), itens: itens.map((i) => [i.id, i.qtd, i.extras, i.obs, i.preco, i.nome, ...(i.sem ? [i.sem] : [])]), taxa }; // 7º: ingredientes tirados
+  if (chave) dados.envio = { chave, hash: hashEnvio, equipe }; // índice único pedidos_envio (fim do schema.sql)
   /* Convênio: só para o cliente conveniado. Pelo cardápio ele SEMPRE confirma com o CPF/CNPJ do convênio,
      mesmo que o aparelho esteja logado como equipe (foi assim que um pedido passou com CPF errado).
      Só o "Lançar pedido" do painel (painel: true, com login da loja) dispensa o documento. */
@@ -492,10 +941,14 @@ async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente 
     dados.convenio = { empresa: conv.empresa || '' };
   }
   const formasValidas = (lista) => (convenio ? [...lista, 'convenio'] : lista);
+  /* Etapa 5 · lote 2: as formas ligadas do canal no cadastro (cardápio online, entrega ou balcão lançados pela loja).
+     "Pago no app" só no "Já foi pago" do Lançar pedido. */
+  const canalDoPedido = !equipe ? 'online' : modo === 'entrega' ? 'entrega' : 'balcao';
+  const formasDoCanal = (await formasPag.doCanal(canalDoPedido, { antecipado: !!(peloPainel && corpo.pagoAntes) })).map((f) => f.codigo);
   if (modo === 'entrega') {
     const tel = soDigitos(corpo.telefone);
     if (tel.length < 10) falhar(400, 'Informe o celular com DDD.');
-    const formas = formasValidas(cardapio.formasPagamento.filter((f) => f.ativa !== false).map((f) => f.id));
+    const formas = formasValidas(formasDoCanal);
     if (!formas.includes(corpo.pag)) falhar(400, 'Escolha a forma de pagamento.');
     const troco = corpo.pag === 'dinheiro' && corpo.troco ? numero(corpo.troco) : null;
     if (troco !== null && !(troco >= total)) falhar(400, 'O troco precisa ser para um valor maior que o total.');
@@ -510,7 +963,7 @@ async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente 
   } else if (retirada) {
     const tel = soDigitos(corpo.telefone);
     if (tel.length < 10) falhar(400, 'Informe o celular com DDD.');
-    const formas = formasValidas(cardapio.formasPagamento.filter((f) => f.ativa !== false).map((f) => f.id));
+    const formas = formasValidas(formasDoCanal);
     if (!formas.includes(corpo.pag)) falhar(400, 'Escolha a forma de pagamento.');
     const troco = corpo.pag === 'dinheiro' && corpo.troco ? numero(corpo.troco) : null;
     if (troco !== null && !(troco >= total)) falhar(400, 'O troco precisa ser para um valor maior que o total.');
@@ -534,57 +987,71 @@ async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente 
   let pagamentoAntes = null;
   let ajusteAntes = null;
   if (antes) {
-    ajusteAntes = conferirAjuste(total, antes.ajuste, por);
-    pagamentoAntes = conferirPagamento({ forma: antes.forma, valor: ajusteAntes ? ajusteAntes.cobrado : total, recebido: antes.recebido, caixa: antes.caixa });
-    Object.assign(dados, camposPagoAntes(pagamentoAntes, ajusteAntes, por));
+    /* Primeiro a permissão do desconto (o atendente recebe o 403 certo), depois o total que a janela "Já foi pago" mostrava
+       (esperado; revisão final). Com desconto, obrigatório (400 sem ele); no Pix e no cartão também; no dinheiro o valor
+       entregue já protege. Mudou: 409 "A conta mudou". */
+    ajusteAntes = conferirAjuste(total, antes.ajuste, por, usuario || perfil); // outro valor: pedidos.desconto, até o teto (Etapa 4)
+    conferirTotal(antes.esperado, total, { ajuste: antes.ajuste, exigir: antes.forma !== 'dinheiro' });
+    pagamentoAntes = await conferirPagamento({ forma: antes.forma, valor: ajusteAntes ? ajusteAntes.cobrado : total, recebido: antes.recebido, caixa: antes.caixa }, { canal: modo === 'entrega' ? 'entrega' : 'balcao', antecipado: true });
+    Object.assign(dados, camposPago(pagamentoAntes, ajusteAntes, por));
+    /* Lote 3b (revisão do lote 2): o combinado do pedido passa a ser a forma do pagamento registrado ("Já foi pago") */
+    if (dados.pag !== pagamentoAntes.forma) Object.assign(dados, { pag: pagamentoAntes.forma, troco: null });
   }
+  /* Lote 3b: pedido lançado pela loja no painel (o "Pago no app" do botão "Pagamento" só vale para estes) */
+  if (peloPainel) dados.painel = true;
   const inserir = (c) => c.query(
     `INSERT INTO pedidos (modo, status, telefone, dispositivo, dados, total) VALUES ($1, 'novo', $2, $3, $4, $5) RETURNING *`,
     [modo, soDigitos(dados.telefone) || null, dispositivo, dados, total]);
-  const pedido = !antes
-    ? pedidoDaLinha((await inserir(db)).rows[0])
-    : await db.tx(async (c) => {
-      const caixa = await exigirCaixa(c, { doDia: true });
-      const p = pedidoDaLinha((await inserir(c)).rows[0]);
-      await registrar(c, caixa, movimentoPagoAntes(p, pagamentoAntes, ajusteAntes, por));
-      return p;
-    });
+  let pedido;
+  try {
+    pedido = !antes
+      ? pedidoDaLinha((await inserir(db)).rows[0])
+      : await db.tx(async (c) => {
+        const caixa = await exigirCaixa(c, { doDia: true });
+        const p = pedidoDaLinha((await inserir(c)).rows[0]);
+        return registrarPagoAntes(c, caixa, p, pagamentoAntes, ajusteAntes, por);
+      });
+  } catch (err) {
+    /* Duas tentativas com a mesma chave ao mesmo tempo: a segunda esbarra no índice e devolve a que gravou */
+    if (err.code !== '23505' || err.constraint !== 'pedidos_envio') throw err;
+    const ja = await pedidoPeloEnvio(db, chave, hashEnvio, donoEnvio);
+    if (!ja) throw err;
+    return ja;
+  }
   whatsapp.avisar(pedido, 'recebido'); // entrega, retirada e balcão com celular (sem celular, não envia)
-  return pedido;
+  return semEnvio(pedido);
 }
 
-/* ---------- Pagamento antecipado (02/12) ----------
-   O cliente paga ANTES de receber ou retirar: liga para a loja e paga no Pix, ou paga no balcão
-   antes do lanche ficar pronto. O pagamento entra no caixa de quem recebeu (como uma retirada),
-   e o pedido fica marcado "já pago": o motoboy só entrega e a retirada não cobra de novo. */
-const camposPagoAntes = (pagamento, ajusteValor, por) => ({
-  pagoAntes: { em: Date.now(), por }, pagoCom: pagamento.forma, recebido: pagamento.recebido ?? null, trocoDado: pagamento.troco ?? null,
-  ...(ajusteValor ? { ajusteValor } : {}),
-});
-/* No caixa: quem recebeu foi a loja, não o motoboy ("antecipado" tira da bolsa do motoboy) */
-const movimentoPagoAntes = (p, pagamento, ajusteValor, por) => ({
+/* ---------- Pedido pago antes da entrega ou da retirada ----------
+   Dois caminhos feitos em paralelo em 02/12 e juntados aqui (junção com a main d29f3b4):
+     • Qualidade: botão "Pagamento" do cartão → pagarPedido (campos pagoAntecipado, pagoEm, pagoPor e pagamentoMov);
+     • Miguel: "Já foi pago" no Lançar pedido (criarPedido com corpo.pagoAntes) e "cliente já pagou" (campo pagoAntes).
+   Os dois gravam os MESMOS campos, com os dois nomes, para todas as telas e para os pedidos já pagos em produção
+   (que só têm pagoAntes). O pagamento entra no caixa na hora, por registrar() (turno marcado: só no caixa novo),
+   e o id do lançamento fica em pagamentoMov: o cancelamento estorna exatamente esse lançamento (cancelarPedido). */
+const jaPago = (p) => !!(p.pagoAntecipado || p.pagoAntes);
+/* Corrida (revisão da junção): a tela de cobrar estava aberta quando a loja registrou o pagamento. Se a entrega
+   ou a retirada chega com forma ou valor recebido, o pedido já pago recusa, em vez de ignorar a cobrança em silêncio. */
+const JA_PAGO_NAO_COBRAR = 'Este pedido já foi pago. Não cobre o cliente de novo.';
+const trouxeCobranca = ({ forma, recebido }) => !!forma || (recebido != null && recebido !== '');
+const camposPago = (pagamento, ajusteValor, por) => {
+  const em = Date.now();
+  return {
+    pagoCom: pagamento.forma, recebido: pagamento.recebido ?? null, trocoDado: pagamento.troco ?? null,
+    pagoEm: em, pagoPor: por, pagoAntecipado: true, pagoAntes: { em, por }, ...(ajusteValor ? { ajusteValor } : {}),
+  };
+};
+/* No caixa: quem recebeu foi a loja, não o motoboy ("antecipado" tira da bolsa do motoboy nos dias antigos, contas-caixa.js) */
+const movimentoPago = (p, pagamento, ajusteValor, por) => ({
   tipo: p.modo === 'entrega' ? 'entrega' : 'balcao', antecipado: true, pedido: p.num,
-  ref: `${p.modo === 'entrega' ? 'Entrega' : 'Retirada'} #${p.num} · ${String(p.cliente || '').replace(/^Balcão · /, '')} (pago antes)`,
+  ref: `${p.modo === 'entrega' ? 'Entrega' : 'Retirada'} #${p.num} · ${String(p.cliente || '').replace(/^Balcão · /, '')} · pagamento antecipado`,
   ...pagamento, ...ajusteDoMovimento(ajusteValor), por,
 });
-
-/** Painel: marca um pedido em andamento como já pago (forma, valor e, se combinou, outro valor com motivo). */
-async function pagarPedidoAntes(num, { forma, recebido, ajuste, caixa: noCaixa } = {}, por = '') {
-  return db.tx(async (c) => {
-    const caixa = await exigirCaixa(c);
-    let pagamento = null;
-    let ajusteValor = null;
-    const p = await alterarPedido(c, num, async (atual) => {
-      if (['concluido', 'cancelado'].includes(atual.status)) falhar(409, `O pedido #${atual.num} já foi finalizado.`);
-      if (atual.pagoAntes) falhar(409, `O pedido #${atual.num} já está marcado como pago.`);
-      if (atual.pag === 'convenio') falhar(400, 'Pedido no convênio não se paga agora: o valor vai para a conta do cliente.');
-      ajusteValor = conferirAjuste(atual.total, ajuste, por);
-      pagamento = conferirPagamento({ forma, valor: ajusteValor ? ajusteValor.cobrado : atual.total, recebido, caixa: noCaixa });
-      return camposPagoAntes(pagamento, ajusteValor, por);
-    });
-    await registrar(c, caixa, movimentoPagoAntes(p, pagamento, ajusteValor, por));
-    return p;
-  });
+/** Lança o pagamento antecipado no caixa (na transação que já travou o caixa e o pedido) e guarda o id dele no pedido */
+async function registrarPagoAntes(c, caixa, p, pagamento, ajusteValor, por) {
+  const m = await registrar(c, caixa, movimentoPago(p, pagamento, ajusteValor, por));
+  await c.query("UPDATE pedidos SET dados = dados || jsonb_build_object('pagamentoMov', $2::text) WHERE num = $1", [p.num, m.id]);
+  return { ...p, pagamentoMov: m.id };
 }
 
 /** Muda o pedido dentro de uma transação, com ele travado. */
@@ -597,47 +1064,171 @@ async function alterarPedido(c, num, fn) {
   const novo = { ...p, ...mudancas };
   const { num: _n, status, total, ...dados } = novo;
   await c.query('UPDATE pedidos SET status = $2, dados = $3, atualizado_em = now() WHERE num = $1', [p.num, status, dados]);
-  return novo;
+  return semEnvio(novo); // a chave de envio (Lote 3C) fica gravada, mas não volta para a tela
 }
 
+/* ---------- Botão "Pagamento" do cartão do pedido (regra do dono, 02/12/2026) ----------
+   Entrega e retirada. Enquanto o pedido não foi pago:
+     • o ADMINISTRADOR aplica desconto ou acréscimo (R$ ou %, com motivo): o valor a cobrar muda em todas as telas;
+     • o ADMINISTRADOR ou o ATENDENTE registra o pagamento a qualquer momento (o cliente pagou antes do fim):
+       o valor entra no caixa na hora e, na entrega ou na retirada, nada mais é cobrado.
+   No pagamento, o desconto ou acréscimo vira o "ajuste" do item 20 (caixa, bolsas e relatório continuam iguais).
+   Pedido pago e depois cancelado: o pagamento é estornado no caixa (cancelarPedido). */
+const difAjuste = (a) => (a ? (a.tipo === 'acrescimo' ? a.valor : -a.valor) : 0);
+const aCobrar = (p) => arred(Number(p.total) + difAjuste(p.ajustePedido));
+const ajusteDoPedido = (p) => (p.ajustePedido
+  ? { total: arred(Number(p.total)), cobrado: aCobrar(p), diferenca: arred(difAjuste(p.ajustePedido)), motivo: p.ajustePedido.motivo, por: p.ajustePedido.por, em: p.ajustePedido.em, doPedido: true,
+    ...(p.ajustePedido.semTeto ? { semTeto: true } : {}) } // 07/12: dado por quem não tem teto (a correção conta o teto a mais)
+  : null);
+const NOME_AJUSTE = { desconto: 'desconto', acrescimo: 'acréscimo' };
+
+/** Pedido ainda aberto para mudar o valor ou receber: nem pago, nem concluído, nem cancelado */
+function exigirEmAberto(p, acao) {
+  if (p.status === 'cancelado') falhar(409, `O pedido #${p.num} foi cancelado.`);
+  if (p.status === 'concluido' || p.pagoCom || jaPago(p)) falhar(409, `O pagamento do pedido #${p.num} já foi registrado. Não é possível ${acao}.`);
+}
+
+/** Desconto ou acréscimo no pedido. corpo: { tipo: 'desconto' | 'acrescimo', modo: 'valor' | 'percentual', valor, motivo } ou { remover: true }.
+    Etapa 4: administrador, ou quem tem pedidos.desconto (o desconto até o teto em %; o acréscimo até R$ 200, como sempre). */
+async function ajustarPedido(num, { tipo, modo, valor, motivo, remover } = {}, por, perfil, usuario = null) {
+  const quem = usuario || perfil;
+  if (!podeAjustar(quem)) falhar(403, SO_ADMIN_AJUSTA);
+  return db.tx((c) => alterarPedido(c, num, async (p) => {
+    exigirEmAberto(p, 'alterar o valor');
+    if (p.pag === 'convenio') falhar(400, 'Pedidos de convênio não recebem desconto ou acréscimo nesta tela. Utilize a página Convênios no recebimento.');
+    const antes = p.ajustePedido || null;
+    const historico = [...(p.ajustePedidoHistorico || [])];
+    if (remover) {
+      if (!antes) falhar(400, 'Este pedido não possui desconto nem acréscimo.');
+      historico.push({ em: Date.now(), por, antes, depois: null });
+      return { ajustePedido: null, ajustePedidoHistorico: historico };
+    }
+    if (!NOME_AJUSTE[tipo]) falhar(400, 'Informe se é desconto ou acréscimo.');
+    const nome = NOME_AJUSTE[tipo];
+    const total = Number(p.total);
+    const n = numero(valor);
+    const percentual = modo === 'percentual' ? n : null;
+    if (percentual !== null && !(percentual > 0 && percentual < 100)) falhar(400, 'Informe uma porcentagem maior que 0 e menor que 100.');
+    const v = percentual !== null ? arred((total * percentual) / 100) : n;
+    if (!(v > 0)) falhar(400, `Informe o valor do ${nome}.`);
+    if (tipo === 'desconto' && v > total - 0.01) falhar(400, `O desconto deve ser menor que o valor do pedido (R$ ${total.toFixed(2).replace('.', ',')}).`);
+    if (tipo === 'acrescimo' && v > MAX_A_MAIS) falhar(400, `O acréscimo não pode passar de R$ ${MAX_A_MAIS},00.`);
+    if (tipo === 'desconto') conferirTeto(quem, total, arred(total - v));
+    const porque = texto(motivo, 200);
+    if (porque.length < 3) falhar(400, `Informe o motivo do ${nome}.`);
+    /* Lote 6b: desconto em R$ dado por quem tem teto guarda o teto (editar o pedido depois não pode fazê-lo passar dele) */
+    const tetoDeQuem = tipo === 'desconto' && percentual === null ? limiteDe(quem, total)?.teto ?? null : null;
+    /* 07/12: desconto de quem não tem teto fica marcado (semTeto): é o desconto já autorizado na correção de pagamento */
+    const ajustePedido = { tipo, valor: v, ...(percentual !== null ? { percentual } : {}), ...(tetoDeQuem !== null ? { teto: tetoDeQuem } : {}),
+      ...(tipo === 'desconto' ? semTetoDe(quem) : {}), motivo: porque, por, em: Date.now() };
+    historico.push({ em: ajustePedido.em, por, antes, depois: ajustePedido });
+    return { ajustePedido, ajustePedidoHistorico: historico };
+  }));
+}
+
+/**
+ * Administrador ou atendente: registra o pagamento antes do fim (o cliente pagou no balcão, no Pix...).
+ * ajuste (opcional, "cobrar outro valor" da janela de pagamento): só o administrador (lote 2).
+ * Sem ele, vale o desconto ou acréscimo do pedido (botão "Pagamento").
+ */
+async function pagarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, esperado } = {}, por, perfil = '', usuario = null) {
+  return db.tx(async (c) => {
+    const caixa = await exigirCaixa(c); // caixa primeiro, depois o pedido (mesma ordem de sempre)
+    let pagamento, ajusteValor;
+    const p = await alterarPedido(c, num, async (atual) => {
+      exigirEmAberto(atual, 'registrar outro pagamento');
+      if (atual.pag === 'convenio') falhar(400, 'Pedidos de convênio são pagos no fechamento do convênio, não no pedido.');
+      /* Etapa 3: aviso "em recebimento" de outra pessoa e o total que a tela mostrava (Contas para receber) */
+      conferirRecebendo(atual, usuario || { nome: por }, `O pedido #${atual.num} está sendo recebido`);
+      conferirEsperado(esperado, aCobrar(atual));
+      ajusteValor = conferirAjuste(atual.total, ajuste, por, usuario || perfil) || ajusteDoPedido(atual);
+      pagamento = await conferirPagamento({ forma, valor: ajusteValor ? ajusteValor.cobrado : atual.total, recebido, caixa: noCaixa }, { canal: atual.modo === 'entrega' ? 'entrega' : 'balcao', antecipado: true, c });
+      /* Lote 3b (decisão do dono): "Pago no app" só para pedido de outro app lançado pela loja no painel, não para o do cardápio online */
+      if (!atual.painel && (await formasPag.tipo(pagamento.forma, { c })) === 'app') falhar(400, 'Pago no app só vale para pedidos de outros apps lançados pela loja no painel.');
+      /* Revisão: o total mostrado é obrigatório com desconto e no Pix e no cartão (o valor da maquininha foi o da tela) */
+      conferirTotal(esperado, aCobrar(atual), { ajuste, exigir: pagamento.forma !== 'dinheiro' });
+      return { ...camposPago(pagamento, ajusteValor, por), recebendo: undefined };
+    });
+    return registrarPagoAntes(c, caixa, p, pagamento, ajusteValor, por);
+  });
+}
+
+/** Lote 10: todos os itens do pedido são sem cozinha (item fora do cardápio conta como cozinha) */
+const pedidoSemCozinha = (cardapio, p) => (p.itens || []).length > 0 && p.itens.every((i) => { const prod = cardapio.produtos.find((x) => x.id === Number(i[0])); return !!prod && !vaiParaCozinha(prod); });
+
 /** Painel: aceitar (preparo), marcar pronto e, no balcão, cliente retirou. */
-async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa } = {}, por = '') {
+const STATUS_AVANCAR = ['novo', 'preparo', 'pronto'];
+/* pagamentos (Etapa 3): a retirada pronta paga na hora em várias formas ([{ forma, valor, recebido, caixa }]),
+   pela Frente de caixa (Contas para receber). Sem ele, uma forma só (forma, recebido), como antes. */
+async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, de, esperado, pagamentos: partes } = {}, por = '', perfil = '', usuario = null) {
+  /* "de": o status que a tela mostrava. Sem ele, dois aparelhos tocando "Aceitar" juntos
+     faziam o pedido pular de "novo" direto para "pronto" (o segundo toque avançava de novo). */
+  if (!STATUS_AVANCAR.includes(de)) falhar(400, 'A tela está desatualizada. Atualize a página e tente novamente.');
+  const variasFormas = Array.isArray(partes) && partes.length > 0;
   const pedido = await db.tx(async (c) => {
     /* Balcão/retirada: quando o cliente retira, o pagamento entra no caixa (como a entrega e a mesa) */
     /* Sem caixa aberto, a loja não mexe no pedido. Para ACEITAR, o caixa tem que ser de hoje. */
     const caixa = await exigirCaixa(c); // trava o caixa antes do pedido, na mesma ordem da entrega
     let pagamento = null;
+    let conferidas = null; // várias formas
     let ajusteValor = null;
     const p = await alterarPedido(c, num, async (atual) => {
+      if (atual.status !== de) falhar(409, `O pedido #${atual.num} já mudou em outro aparelho. A tela vai atualizar.`);
       if (atual.status === 'novo') {
         const s = turno.situacao(caixa.dados);
         if (s.caixa === 'atrasado') falhar(409, turno.mensagemAtrasado(s));
         /* Estoque (ajuste 80): os ingredientes da ficha técnica saem agora, junto com o aceite */
         const baixa = loja.baixaAutomatica() ? await estoque.baixarPedido(c, loja.obter().cardapio, atual, por) : null; // modo manual: não baixa
-        return { status: 'preparo', aceitoEm: Date.now(), ...(baixa ? { estoque: baixa } : {}) };
+        /* Lote 10: entrega ou retirada em que TODOS os itens são sem cozinha (ex.: só bebidas) não espera a cozinha: ao
+           aceitar, o pedido já fica pronto. Ele continua nascendo em Novos (a loja aceita, com o caixa de hoje, como sempre). */
+        const agoraAceito = Date.now();
+        const soSemCozinha = pedidoSemCozinha(loja.obter().cardapio, atual);
+        return { status: soSemCozinha ? 'pronto' : 'preparo', aceitoEm: agoraAceito, ...(soSemCozinha ? { prontoEm: agoraAceito, semCozinha: true } : {}), ...(baixa ? { estoque: baixa } : {}) };
       }
       if (atual.status === 'preparo') return { status: 'pronto', prontoEm: Date.now() };
-      if (atual.status === 'pronto' && atual.modo === 'local' && atual.pagoAntes) {
-        /* Já pago antes: o cliente só retira, nada entra no caixa de novo */
-        return { status: 'concluido', entregueEm: Date.now(), retiradoPor: por };
-      }
       if (atual.status === 'pronto' && atual.modo === 'local') {
+        /* Já pago antes (botão "Pagamento" ou "Já foi pago"): o cliente só retira, nada é cobrado de novo */
+        if (jaPago(atual)) {
+          if (trouxeCobranca({ forma, recebido }) || variasFormas) falhar(409, JA_PAGO_NAO_COBRAR);
+          return { status: 'concluido', entregueEm: Date.now(), retiradoPor: por, recebendo: undefined };
+        }
+        /* Etapa 3: aviso "em recebimento" de outra pessoa e o total que a tela mostrava (Contas para receber) */
+        conferirRecebendo(atual, usuario || { nome: por }, `O pedido #${atual.num} está sendo recebido`);
+        conferirEsperado(esperado, atual.pag === 'convenio' ? atual.total : aCobrar(atual));
+        if (variasFormas && atual.pag === 'convenio') falhar(400, 'Pedidos de convênio não são pagos na retirada.');
         /* Desconto ou valor a mais (item 20): não vale no convênio, que não cobra na hora */
-        ajusteValor = atual.pag === 'convenio' ? null : conferirAjuste(atual.total, ajuste, por);
+        ajusteValor = atual.pag === 'convenio' ? null : (conferirAjuste(atual.total, ajuste, por, usuario || perfil) || ajusteDoPedido(atual)); // sem outro valor na hora, vale o desconto ou acréscimo do pedido
         const cobrar = ajusteValor ? ajusteValor.cobrado : atual.total;
-        pagamento = atual.pag === 'convenio' ? { forma: 'convenio', valor: atual.total } : conferirPagamento({ forma, valor: cobrar, recebido, caixa: noCaixa });
-        return { status: 'concluido', entregueEm: Date.now(), pagoCom: pagamento.forma, recebido: pagamento.recebido ?? null, trocoDado: pagamento.troco ?? null, retiradoPor: por, ...(ajusteValor ? { ajusteValor } : {}) };
+        /* Várias formas (Etapa 3): as partes somam o valor a cobrar, em centavos; os campos do pedido vêm depois de lançar */
+        if (variasFormas) {
+          conferidas = await conferirPartes(partes, cobrar, { c });
+          conferirTotal(esperado, aCobrar(atual), { ajuste, exigir: true }); // revisão: o total mostrado é obrigatório
+          return { status: 'concluido', entregueEm: Date.now(), retiradoPor: por, ...(ajusteValor ? { ajusteValor } : {}), recebendo: undefined };
+        }
+        pagamento = atual.pag === 'convenio' ? { forma: 'convenio', valor: atual.total } : await conferirPagamento({ forma, valor: cobrar, recebido, caixa: noCaixa }, { canal: 'balcao', c });
+        /* Revisão: o total mostrado é obrigatório com desconto e no Pix e no cartão (convênio não cobra na hora) */
+        if (atual.pag !== 'convenio') conferirTotal(esperado, aCobrar(atual), { ajuste, exigir: pagamento.forma !== 'dinheiro' });
+        return { status: 'concluido', entregueEm: Date.now(), pagoCom: pagamento.forma, recebido: pagamento.recebido ?? null, trocoDado: pagamento.troco ?? null, retiradoPor: por, ...(ajusteValor ? { ajusteValor } : {}), recebendo: undefined };
       }
       falhar(409, `O pedido #${atual.num} já mudou em outro aparelho. A tela vai atualizar.`);
     });
+    const refRetirada = `Retirada #${p.num} · ${String(p.cliente || '').replace(/^Balcão · /, '')}`;
     if (pagamento) {
-      await registrar(c, caixa, { tipo: 'balcao', pedido: p.num, ref: `Retirada #${p.num} · ${String(p.cliente || '').replace(/^Balcão · /, '')}`, ...pagamento, ...ajusteDoMovimento(ajusteValor), ...(pagamento.forma === 'convenio' ? { telefone: soDigitos(p.telefone), cliente: p.cliente } : {}), por });
+      await registrar(c, caixa, { tipo: 'balcao', pedido: p.num, ref: refRetirada, ...pagamento, ...ajusteDoMovimento(ajusteValor), ...(pagamento.forma === 'convenio' ? { telefone: soDigitos(p.telefone), cliente: p.cliente } : {}), por });
+    }
+    if (conferidas) {
+      /* Um pagamento por forma (o desconto ou acréscimo só no primeiro, como na mesa); o pedido guarda as partes */
+      const lancados = [];
+      for (const [i, x] of conferidas.entries()) lancados.push(await registrar(c, caixa, { tipo: 'balcao', pedido: p.num, ref: refRetirada, ...x, ...(i === 0 ? ajusteDoMovimento(ajusteValor) : {}), por }));
+      const mud = resumoDasPartes(lancados);
+      await c.query('UPDATE pedidos SET dados = dados || $2::jsonb WHERE num = $1', [p.num, mud]);
+      return { ...p, ...mud };
     }
     return p;
   });
   /* Mensagem certa para cada tipo: entrega (preparo; saiu e entregue vêm do motoboy) e retirada no balcão */
   const tipo = pedido.modo === 'entrega'
-    ? { preparo: 'preparo' }[pedido.status]
+    ? ({ preparo: 'preparo' }[pedido.status] || (de === 'novo' ? 'preparo' : undefined)) // aceito já pronto (Lote 10): o cliente recebe o "em preparo" de sempre
     : { preparo: 'preparo_balcao', pronto: 'pronto_balcao', concluido: 'retirado' }[pedido.status];
   if (tipo) whatsapp.avisar(pedido, tipo);
   return pedido;
@@ -650,30 +1241,63 @@ async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa } = 
  * O cliente, o endereço e a taxa de entrega ficam como estavam. Guarda quem editou e como estava antes.
  */
 const moedaTexto = (v) => `R$ ${Number(v).toFixed(2).replace('.', ',')}`;
-async function editarPedido(num, corpo = {}, por = '') {
+/**
+ * Limite em % de quem edita um pedido com desconto em R$ (07/12): administrador → null (livre); quem tem "Dar desconto ou
+ * acréscimo" → o teto dele (null num perfil antigo sem limite); quem não tem a permissão → 0 (não faz o desconto crescer).
+ */
+const tetoDaEdicao = (usuario) => (usuario?.perfil === 'admin' ? null : !podeAjustar(usuario) ? 0 : limiteDe(usuario, 1)?.teto ?? null);
+/* usuario (07/12): quem edita, obrigatório (o limite do desconto é o dele) */
+async function editarPedido(num, corpo = {}, por = '', usuario = null) {
+  if (!usuario) falhar(403, 'Não foi possível identificar quem está editando o pedido. Entre de novo e tente novamente.');
   const { cardapio } = loja.obter();
   return db.tx(async (c) => {
     let mudou = null;
     const p = await alterarPedido(c, num, async (atual) => {
-      if (atual.status !== 'novo') falhar(409, `O pedido #${atual.num} já foi aceito: não dá mais para editar. A tela vai atualizar.`);
+      if (atual.status !== 'novo') falhar(409, `O pedido #${atual.num} já foi iniciado e não pode mais ser editado. A tela será atualizada.`);
       /* Já pago antes (02/12): o valor já entrou no caixa; mudar o total deixaria o caixa errado */
-      if (atual.pagoAntes) falhar(409, `O pedido #${atual.num} já foi pago: para mudar os itens, cancele (o pagamento sai do caixa) e lance de novo.`);
+      if (jaPago(atual)) falhar(409, `O pedido #${atual.num} já foi pago. Para mudar os itens, cancele o pedido (o pagamento é estornado no caixa) e lance novamente.`);
       /* O que o cliente já tinha pedido pode continuar no pedido, mesmo que tenha esgotado depois */
       const jaTinha = (atual.itens || []).map((i) => Number(i[0]));
       const itens = montarItens(cardapio, (corpo.itens || []).map((i) => (Array.isArray(i) ? { id: i[0], qtd: i[1], extras: i[2], obs: i[3], sem: i[4], escolha: i[5], tam: i[6] } : i)), { aceitarEsgotados: jaTinha });
       const taxa = atual.modo === 'entrega' ? Number(atual.taxa ?? cardapio.lanchonete.taxaEntrega) || 0 : 0;
       const total = arred(somaItens(itens) + taxa);
       const mudancas = { itens: itens.map((i) => [i.id, i.qtd, i.extras, i.obs, i.preco, i.nome, ...(i.sem ? [i.sem] : [])]) };
+      /* Desconto ou acréscimo do pedido (botão "Pagamento", junção com a main): em %, acompanha o novo total;
+         o desconto precisa continuar menor que o pedido. O troco é conferido com o valor a cobrar. */
+      let ajustePedido = atual.ajustePedido || null;
+      if (ajustePedido?.percentual) {
+        const antesAjuste = ajustePedido;
+        ajustePedido = { ...ajustePedido, valor: arred((total * ajustePedido.percentual) / 100) };
+        mudancas.ajustePedido = ajustePedido;
+        /* Histórico do desconto ou acréscimo (revisão da junção): o valor novo fica registrado, com quem e quando,
+           no mesmo formato de ajustarPedido ({ em, por, antes, depois }) e o motivo "Pedido editado" */
+        if (antesAjuste.valor !== ajustePedido.valor) {
+          mudancas.ajustePedidoHistorico = [...(atual.ajustePedidoHistorico || []), { em: Date.now(), por, antes: antesAjuste, depois: ajustePedido, motivo: 'Pedido editado' }];
+        }
+      }
+      /* Desconto em R$ e edição (regra final do dono, 07/12, depois da revisão): o limite é sempre o de QUEM EDITA
+         (tetoDaEdicao); o teto guardado no desconto não vale aqui. Só trava quando o desconto CRESCE em % (o pedido diminui:
+         o mesmo R$ pesa mais) e, depois de editar, passa desse limite. Acrescentar item (o % cai) ou editar sem mudar o
+         total passa sempre. Em %, o desconto acompanha o total. */
+      const teto = tetoDaEdicao(usuario);
+      const cresceEmPercentual = total < Number(atual.total) - 0.005;
+      if (ajustePedido?.tipo === 'desconto' && !ajustePedido.percentual && teto != null && cresceEmPercentual && ajustePedido.valor > arred((total * teto) / 100) + 0.005) {
+        falhar(409, teto === 0 && !podeAjustar(usuario)
+          ? 'Remova ou altere o desconto antes de editar o pedido: com o pedido menor, ele passaria a pesar mais, e seu acesso não permite dar desconto.'
+          : `Remova ou altere o desconto antes de editar o pedido: ele passaria do limite de ${Number(teto).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%.`);
+      }
+      if (ajustePedido?.tipo === 'desconto' && ajustePedido.valor > total - 0.01) falhar(409, `O desconto do pedido #${atual.num} (${moedaTexto(ajustePedido.valor)}) ficaria maior que o novo total. Remova ou altere o desconto antes de editar.`);
+      const cobrar = arred(total + difAjuste(ajustePedido));
       /* Pagamento: só quando o pedido já tem uma forma (entrega e retirada do cardápio). Balcão da loja paga na retirada. */
       if (atual.pag === 'convenio') {
         /* Convênio: o pedido já conta no "em aberto"; confere só a diferença com o limite */
         if (total > atual.total) await conferirConvenio(c, atual.telefone, arred(total - atual.total), null);
       } else if (atual.pag) {
-        const formas = cardapio.formasPagamento.filter((f) => f.ativa !== false).map((f) => f.id);
+        const formas = (await formasPag.doCanal(atual.modo === 'entrega' ? 'entrega' : 'balcao', { c })).map((f) => f.codigo); // Etapa 5 · lote 2: do cadastro
         const pag = corpo.pag === undefined ? atual.pag : corpo.pag;
         if (!formas.includes(pag) && pag !== atual.pag) falhar(400, 'Escolha a forma de pagamento.');
         const troco = pag === 'dinheiro' ? (corpo.troco === undefined ? atual.troco : (corpo.troco ? numero(corpo.troco) : null)) : null;
-        if (troco != null && !(troco >= total)) falhar(400, `O troco é para ${moedaTexto(troco)}, mas o pedido agora dá ${moedaTexto(total)}. Mude o valor do troco ou deixe vazio.`);
+        if (troco != null && !(troco >= cobrar)) falhar(400, `O troco é para ${moedaTexto(troco)}, mas o pedido agora custa ${moedaTexto(cobrar)}. Altere o valor do troco ou deixe o campo vazio.`);
         Object.assign(mudancas, { pag, troco: troco ?? null });
       }
       const antes = { em: Date.now(), por, itens: atual.itens, total: atual.total, ...(atual.pag ? { pag: atual.pag, troco: atual.troco ?? null } : {}) };
@@ -691,30 +1315,213 @@ function avisarMesa(comanda, rodada, tipo, total) {
   whatsapp.avisar({ cliente: rodada.nome || comanda.nome, telefone: rodada.telefone, mesa: mesaTexto(comanda.mesa), total, comanda: comanda.numero }, tipo);
 }
 
-/** Painel: cancela o pedido com o motivo, que vai para o cliente no WhatsApp e fica no pedido. */
-async function cancelarPedido(num, por, motivo) {
+/**
+ * Painel: cancela o pedido com o motivo, que vai para o cliente no WhatsApp e fica no pedido.
+ * Pedido já pago (pagamento antecipado), duas situações:
+ *   • pago no turno aberto: o pagamento é estornado no caixa (o lançamento fica riscado, com o motivo; nada é apagado);
+ *   • pago num caixa que JÁ FECHOU (decisão do dono, 05/12, "Cancelar e devolver hoje"): o caixa do dia do pagamento
+ *     não muda; a devolução entra HOJE como saída "Estorno do pedido #N" (devolverHoje).
+ * A devolução do dinheiro ao cliente (Pix, cartão, espécie) é feita pela loja.
+ */
+const SEM_CAIXA_PARA_DEVOLVER = 'Abra o caixa para registrar a devolução e depois cancele o pedido.';
+const NOME_GRUPO_DEV = { dinheiro: 'dinheiro', cartao: 'cartão', pix: 'Pix' };
+/* Lote 3b (revisão do lote 2): a forma da venda pode ser devolvida hoje se existe no cadastro e não é convênio (ex.: "Crédito Stone") */
+const devolvivel = async (c, forma) => { const f = await formasPag.porCodigo(forma, { c }); return !!f && f.tipo !== 'convenio'; };
+const reaisTexto = (v) => `R$ ${arred(v).toFixed(2).replace('.', ',')}`;
+
+/** O pagamento antecipado do pedido no turno aberto (para o estorno do próprio lançamento) ou null */
+async function pagamentoNoTurnoAberto(c, caixa, p) {
+  /* Turno marcado: remontado do caixa novo, pelo id guardado no pedido. Pedido pago em produção antes da junção
+     (caminho do Miguel: só pagoAntes, sem pagamentoMov): procura no JSON do turno antigo, como ele fazia. */
+  if (caixa && p.pagamentoMov) return (await pagamentoDoTurno(c, caixa, p.pagamentoMov)) || null;
+  if (caixa && usaJson(caixa)) return caixa.dados.movimentos.find((m) => m.antecipado && m.pedido === p.num && !m.desfeita) || null;
+  /* Turno marcado e pedido sem pagamentoMov (terceira revisão): a venda ativa do pedido marcada como antecipada neste turno */
+  if (caixa) {
+    const { rows: [v] } = await c.query(`SELECT detalhes->>'ref' AS ref FROM caixa_movimentos
+      WHERE pedido = $1 AND origem = 'venda' AND status = 'ativo' AND detalhes->>'antecipado' = 'true' AND detalhes->>'turno' = $2 LIMIT 1`, [p.num, String(caixa.id)]);
+    if (v?.ref) return (await pagamentoDoTurno(c, caixa, v.ref)) || null;
+  }
+  return null;
+}
+
+const PAGAMENTO_JA_ESTORNADO = 'O pagamento deste pedido já foi estornado.';
+const PAGAMENTO_NAO_LOCALIZADO = 'Não foi possível localizar o pagamento deste pedido no caixa. Peça ao administrador para conferir em Movimentações.';
+/**
+ * Quanto do pagamento antecipado entrou no caixa, e em qual forma (segunda revisão da junção): os lançamentos ATIVOS
+ * da venda do pedido no caixa novo (origem venda; uma correção no caixa cancela a versão antiga e lança a certa).
+ * Com pagamentoMov, só os lançamentos desse pagamento (detalhes.ref). Pedido de produção sem lançamento na tabela:
+ * o JSON dos turnos antigos (com pagamentoMov, o item desse id; sem, o pagamento antecipado do pedido).
+ * Terceira revisão: se o pagamento já foi estornado, ou se não dá para achá-lo com segurança, RECUSA (nunca adivinha
+ * pelo valor a cobrar do pedido).
+ */
+async function pagoDoPedido(c, p) {
+  const ref = p.pagamentoMov || null;
+  const { rows } = await c.query(`SELECT forma, status, sum(valor)::bigint AS v FROM caixa_movimentos
+    WHERE pedido = $1 AND origem = 'venda' AND direcao = 'entrada' ${ref ? "AND detalhes->>'ref' = $2" : ''}
+    GROUP BY forma, status`, ref ? [p.num, ref] : [p.num]);
+  const ativas = rows.filter((x) => x.status === 'ativo').sort((a, b) => Number(b.v) - Number(a.v));
+  if (ativas.length) return { valor: ativas.reduce((s, x) => s + Number(x.v), 0) / 100, forma: ativas[0].forma };
+  if (rows.length) falhar(409, PAGAMENTO_JA_ESTORNADO); // há lançamentos desse pagamento, mas nenhum ativo
+  const { rows: [j] } = await c.query(`SELECT x FROM caixas t, jsonb_array_elements(COALESCE(t.dados->'movimentos', '[]'::jsonb)) x
+    WHERE x->>'pedido' = $1 AND ${ref ? "x->>'id' = $2" : "x->>'antecipado' = 'true'"} ORDER BY t.id DESC LIMIT 1`, ref ? [String(p.num), ref] : [String(p.num)]);
+  if (j?.x.desfeita) falhar(409, PAGAMENTO_JA_ESTORNADO);
+  if (j && Number(j.x.valor) > 0 && j.x.forma) return { valor: Number(j.x.valor), forma: j.x.forma };
+  falhar(409, PAGAMENTO_NAO_LOCALIZADO);
+}
+
+/** O atendente só usa os caixas liberados para ele (igual a mov.podeVer); sem usuário (servidor, testes): todos.
+    Etapa 4: com "Usar todos os caixas" (caixa.todos), todos. */
+const podeUsarCaixa = (u, k) => !u || mov.todosOsCaixas(u) || (u.perfil === 'atendente' && !!k.atendente);
+
+/**
+ * Caixas de onde pode sair a devolução de hoje: ativos, abertos (os que abrem e fecham) e que guardam a forma do pagamento
+ * (recebem essa forma ou têm saldo nela), com o saldo nela (centavos). Só os que a pessoa pode usar.
+ * padrao: dinheiro → a gaveta de quem cancela (regra de caixas-receber); Pix e cartão → o "destino do cartão e do Pix"
+ * do caixa de quem cancela, senão o caixa de papel banco (Pix) ou maquininha (cartão). Se o padrão não tem saldo,
+ * vem marcado o primeiro que tem.
+ */
+async function caixasParaDevolver(c, forma, por, usuario, valorCent) {
+  const g = await mov.grupoDe(c, forma); // Etapa 5 · lote 2: pelo cadastro
+  const { rows } = await c.query(`SELECT k.*, s.id AS sessao_aberta FROM caixa_contas k LEFT JOIN caixa_sessoes s ON s.caixa = k.id AND s.aberta
+    WHERE k.ativo AND k.papel IS DISTINCT FROM 'historico' AND (NOT k.controla_sessao OR s.id IS NOT NULL) ORDER BY k.ordem, k.nome`);
+  const saldos = await mov.saldosPorForma(c, rows.map((k) => k.id));
+  const lista = rows.filter((k) => podeUsarCaixa(usuario, k) && ((k.recebe || []).includes(g) || saldos[k.id][g] > 0))
+    .map((k) => ({ id: k.id, nome: k.nome, papel: k.papel, saldo: saldos[k.id][g], recebe: k.recebe || [], usuarios: k.usuarios || [], abreEFecha: k.controla_sessao, destinoOutros: k.destino_outros || null }));
+  const preferidos = [];
+  if (g === 'dinheiro') preferidos.push(receber.padrao(lista, forma, por)?.id);
+  else {
+    const { rows: meus } = await c.query('SELECT destino_outros FROM caixa_contas WHERE ativo AND EXISTS (SELECT 1 FROM unnest(usuarios) u WHERE lower(u) = lower($1)) ORDER BY ordem, nome', [por || '']);
+    meus.forEach((k) => preferidos.push(k.destino_outros));
+    preferidos.push(lista.find((k) => k.papel === (g === 'pix' ? 'banco' : 'maquininha'))?.id);
+    preferidos.push(receber.padrao(lista, forma, por)?.id);
+  }
+  const candidatos = preferidos.filter(Boolean).map((id) => lista.find((k) => k.id === Number(id))).filter(Boolean);
+  const comSaldo = (k) => k.saldo >= valorCent;
+  const padrao = candidatos.find(comSaldo) || lista.find(comSaldo) || candidatos[0] || lista[0] || null;
+  /* O caixa preferido não tem saldo e veio marcado outro (terceira revisão): a janela explica a troca */
+  const trocado = candidatos[0] && padrao && padrao.id !== candidatos[0].id ? { de: candidatos[0].nome, saldo: candidatos[0].saldo, para: padrao.nome } : null;
+  return { grupo: g, lista, padrao: padrao?.id ?? null, ...(trocado ? { trocado } : {}) };
+}
+
+/**
+ * Painel, janela de cancelar: o pedido pago precisa de devolução de hoje? (o pagamento não está no turno aberto)
+ * Devolve { precisa, valor, forma, caixas: [{ id, nome, saldo }], padrao } para o campo "Devolver de".
+ */
+async function opcoesDevolucao(num, usuario) {
+  return db.tx(async (c) => {
+    const caixa = await caixaAberto(c);
+    const { rows: [linha] } = await c.query('SELECT * FROM pedidos WHERE num = $1', [Number(num)]);
+    if (!linha) falhar(404, `Pedido #${num} não encontrado.`);
+    const p = pedidoDaLinha(linha);
+    if (!jaPago(p) || ['concluido', 'cancelado'].includes(p.status) || (await pagamentoNoTurnoAberto(c, caixa, p))) return { precisa: false };
+    if (!caixa) return { precisa: true, semCaixa: true, mensagem: SEM_CAIXA_PARA_DEVOLVER };
+    const { valor, forma } = await pagoDoPedido(c, p);
+    const ops = await caixasParaDevolver(c, forma, usuario?.nome, usuario, cent(valor));
+    return { precisa: true, valor, forma, grupo: ops.grupo, padrao: ops.padrao, ...(ops.trocado ? { trocado: ops.trocado } : {}), caixas: ops.lista.map(({ id, nome, saldo }) => ({ id, nome, saldo })) };
+  });
+}
+
+/**
+ * Devolução de hoje de um pedido pago num caixa que já fechou (dentro da transação que já travou o turno e o pedido).
+ * Saída "Estorno do pedido #N" no caixa novo (caixa_movimentos, origem e categoria do sistema "estorno"), na MESMA forma
+ * e no MESMO valor que entraram no caixa (pagoDoPedido), no caixa escolhido em "Devolver de" (ou no padrão).
+ * É o mesmo caminho das saídas do caixa (mov.gravar) nos dois tipos de turno: as saídas nunca foram para o JSON do
+ * turno antigo. O caixa e o fechamento do dia do pagamento não mudam. A chave "pedido:N:devolucao" impede lançar duas vezes.
+ */
+async function devolverHoje(c, caixa, p, porque, por, { caixa: escolhido = null, usuario = null } = {}) {
+  /* Caixa escolhido: um id (inteiro positivo) ou nada (vale o padrão) */
+  if (escolhido != null && escolhido !== '' && !(Number.isSafeInteger(Number(escolhido)) && Number(escolhido) > 0)) falhar(400, 'Caixa inválido.');
+  if (!caixa) falhar(409, SEM_CAIXA_PARA_DEVOLVER);
+  const { valor, forma } = await pagoDoPedido(c, p);
+  if (!(await devolvivel(c, forma)) || !(valor > 0)) falhar(409, PAGAMENTO_NAO_LOCALIZADO);
+  const s = await saidaDeDevolucao(c, caixa, p, {
+    forma, valor, escolhido, por, usuario, chave: `pedido:${p.num}:devolucao`,
+    descricao: `Estorno do pedido #${p.num} · ${porque}`,
+    detalhes: { devolucao: true, pedido: p.num, motivo: porque, pagoEm: p.pagoEm ?? p.pagoAntes?.em ?? null, pagamentoMov: p.pagamentoMov ?? null },
+  });
+  return { em: Date.now(), por, valor, forma, devolucao: true, ...s };
+}
+
+/**
+ * A saída de devolução de HOJE (o mesmo caminho para o pedido pago cancelado e para a venda da Frente de caixa desfeita
+ * num dia já fechado): confere a chave (não lança duas vezes), o caixa escolhido (ou o padrão de caixasParaDevolver),
+ * que a pessoa pode usá-lo, que está aberto, que guarda a forma e que tem saldo nela; grava a saída de origem e categoria
+ * "estorno" em caixa_movimentos (mov.gravar), no dia do turno aberto. Dentro da transação que já travou o turno e o pedido.
+ * acao: o que a pessoa está fazendo, para as mensagens ('cancelar' o pedido ou 'desfazer' a venda).
+ */
+async function saidaDeDevolucao(c, caixa, p, { forma, valor, escolhido, por, usuario, chave, descricao, detalhes, acao = 'cancelar' }) {
+  const g = await mov.grupoDe(c, forma); // Etapa 5 · lote 2: pelo cadastro
+  /* Lote 3b: nas mensagens, dinheiro/cartão/Pix; vale, app e outras formas pelo nome do cadastro */
+  const nomeG = NOME_GRUPO_DEV[g] || (await formasPag.porCodigo(forma, { c }))?.nome || forma;
+  const { rows: [ja] } = await c.query("SELECT id FROM caixa_movimentos WHERE chave = $1 AND status = 'ativo'", [chave]);
+  if (ja) falhar(409, `A devolução do pedido #${p.num} já foi registrada no caixa.`);
+  const ops = await caixasParaDevolver(c, forma, por, usuario, cent(valor));
+  const id = escolhido ? Number(escolhido) : ops.padrao;
+  if (!id) {
+    falhar(409, usuario?.perfil === 'atendente'
+      ? `Nenhum caixa que você pode usar guarda ${nomeG} para devolver o pedido #${p.num}. Peça ao administrador para ${acao === 'desfazer' ? 'desfazer a venda' : 'cancelar o pedido'}.`
+      : `Nenhum caixa aberto guarda ${nomeG} para devolver o pedido #${p.num}. Abra o caixa ou faça um repasse antes de ${acao}.`);
+  }
+  /* O caixa escolhido: existe, a pessoa pode usar, está aberto e guarda essa forma (a mesma lista da janela) */
+  const conta = await mov.travarCaixa(c, id);
+  mov.podeVer(usuario || { perfil: 'admin' }, conta);
+  const op = ops.lista.find((k) => k.id === conta.id);
+  if (!op) {
+    if (!conta.ativo) falhar(409, `O caixa ${conta.nome} está desativado. Escolha outro caixa.`);
+    if (conta.controla_sessao && !(await sessoes.aberta(c, conta.id))) falhar(409, `${conta.nome} está fechado. Escolha outro caixa ou abra-o antes.`);
+    falhar(400, `${conta.nome} não guarda ${nomeG}. Escolha outro caixa.`);
+  }
+  if (op.saldo < cent(valor)) {
+    /* Lote 3c (revisão do lote 3): no caixa líquido (modo "lançar"), a falta pode ser a taxa da maquininha já descontada */
+    const { rows: [tx] } = await c.query(`SELECT COALESCE(sum(m.valor), 0)::bigint AS v FROM caixa_movimentos m
+      WHERE m.caixa = $1 AND m.status = 'ativo' AND m.origem = 'taxa' AND ${mov.SQL_GRUPO} = $2`, [conta.id, g]);
+    const falta = cent(valor) - op.saldo;
+    if (Number(tx.v) > 0 && falta <= Number(tx.v)) {
+      falhar(409, `Não há ${reaisTexto(valor)} em ${nomeG} em ${conta.nome}: a taxa da maquininha já foi descontada (faltam ${reaisTexto(falta / 100)}). Escolha outro caixa ou faça um repasse antes.`);
+    }
+    falhar(409, `Não há ${reaisTexto(valor)} em ${nomeG} em ${conta.nome} para devolver o pedido #${p.num}. Escolha outro caixa ou faça um repasse antes.`);
+  }
+  const dia = ponte.diaDoTurno(caixa);
+  const m = await mov.gravar(c, conta, {
+    direcao: 'saida', origem: 'estorno', valor: cent(valor), data: dia, categoria: await categorias.porCodigo(c, 'estorno'), forma,
+    descricao: texto(descricao, 200), pedido: p.num, chave, detalhes,
+  }, por);
+  return { movimento: m.id, caixa: conta.id, caixaNome: conta.nome, dia };
+}
+
+/**
+ * opcoes: { caixa } = o caixa escolhido em "Devolver de" (pedido pago num caixa que já fechou) e { usuario } = quem cancela.
+ */
+async function cancelarPedido(num, por, motivo, { caixa: devolverDe = null, usuario = null } = {}) {
   const porque = texto(motivo, 200);
-  if (!porque) falhar(400, 'Escreva o motivo do cancelamento.');
+  if (!porque) falhar(400, 'Informe o motivo do cancelamento.');
   const pedido = await db.tx(async (c) => {
-    /* Já pago antes: o pagamento sai do caixa aberto (fica riscado, com o motivo) e a loja devolve ao cliente.
-       Trava o caixa antes do pedido, na mesma ordem de sempre. */
-    const caixa = await caixaAberto(c, true);
-    let desfeito = null;
-    const p = await alterarPedido(c, num, async (p) => {
-      if (['concluido', 'cancelado'].includes(p.status)) falhar(409, 'Esse pedido já foi finalizado.');
-      /* Estoque: ainda na cozinha (em preparo ou pronto), os ingredientes voltam. Depois que saiu para entrega, não. */
-      const devolvido = ['preparo', 'pronto'].includes(p.status) ? await estoque.devolverPedido(c, p, por) : null;
-      let pagoAntes = p.pagoAntes;
-      if (pagoAntes) {
-        desfeito = caixa?.dados.movimentos.find((m) => m.antecipado && m.pedido === p.num && !m.desfeita) || null;
-        if (desfeito) desfeito.desfeita = { em: Date.now(), por, motivo: texto(`Pedido cancelado: ${porque}`, 200) };
-        pagoAntes = { ...pagoAntes, devolver: true, saiuDoCaixa: !!desfeito };
+    const caixa = await caixaAberto(c, true); // caixa primeiro, depois o pedido (para o estorno)
+    let estornar = null;
+    const p = await alterarPedido(c, num, async (atual) => {
+      if (['concluido', 'cancelado'].includes(atual.status)) falhar(409, 'Este pedido já foi finalizado.');
+      let devolucao = null;
+      if (jaPago(atual)) {
+        estornar = await pagamentoNoTurnoAberto(c, caixa, atual);
+        if (estornar?.desfeita) falhar(409, `O pagamento do pedido #${atual.num} já foi estornado no caixa.`);
+        /* Não está no turno aberto: o caixa do pagamento já fechou (ou não há caixa aberto) → devolve hoje */
+        if (!estornar) devolucao = await devolverHoje(c, caixa, atual, porque, por, { caixa: devolverDe, usuario });
       }
-      return { status: 'cancelado', canceladoEm: Date.now(), canceladoPor: por, motivoCancelamento: porque, statusAntes: p.status, ...(devolvido ? { estoque: devolvido } : {}), ...(pagoAntes ? { pagoAntes } : {}) };
+      /* Estoque: ainda na cozinha (em preparo ou pronto), os ingredientes voltam. Depois que saiu para entrega, não. */
+      const devolvido = ['preparo', 'pronto'].includes(atual.status) ? await estoque.devolverPedido(c, atual, por) : null;
+      const estorno = estornar ? { em: Date.now(), por, valor: estornar.valor, forma: estornar.forma } : devolucao;
+      return {
+        status: 'cancelado', canceladoEm: Date.now(), canceladoPor: por, motivoCancelamento: porque, statusAntes: atual.status, ...(devolvido ? { estoque: devolvido } : {}),
+        ...(estorno ? { estorno } : {}),
+        /* Telas do Miguel: "devolva o valor ao cliente" e "o pagamento já saiu do caixa" */
+        ...(estorno ? { pagoAntes: { ...(atual.pagoAntes || { em: atual.pagoEm, por: atual.pagoPor }), devolver: true, saiuDoCaixa: true } } : {}),
+      };
     });
-    if (desfeito) {
-      await ponte.cancelarEspelho(c, caixa, desfeito.id, { motivo: `Pedido #${p.num} cancelado (estava pago): ${texto(porque, 140)}`, por });
-      await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
+    if (estornar) {
+      estornar.desfeita = { em: Date.now(), por, motivo: `Pedido cancelado: ${porque}`, estorno: true };
+      await ponte.cancelarEspelho(c, caixa, estornar.id, { motivo: `Estorno · pedido #${p.num} cancelado: ${texto(porque, 160)}`, por, tipo: 'estorno' });
+      anotar(caixa, estornar);
+      await gravarTurno(c, caixa);
     }
     return p;
   });
@@ -731,7 +1538,7 @@ async function sairParaEntrega(nums, motoboy) {
     const lista = [];
     for (const num of nums) {
       lista.push(await alterarPedido(c, num, (p) => {
-        if (p.modo !== 'entrega' || p.status !== 'pronto') falhar(409, `O pedido #${p.num} não está mais pronto para sair (outro motoboy pode ter levado).`);
+        if (p.modo !== 'entrega' || p.status !== 'pronto') falhar(409, `O pedido #${p.num} não está mais disponível para saída (outro motoboy pode ter assumido a entrega).`);
         return { status: 'rota', motoboy, saiuEm: Date.now() };
       }));
     }
@@ -742,7 +1549,7 @@ async function sairParaEntrega(nums, motoboy) {
 }
 
 /** Entregou e recebeu: o pedido vira concluído e o pagamento entra no caixa. */
-async function concluirEntrega(num, { forma, recebido, ajuste, caixa: noCaixa }, por, perfil = 'motoboy') {
+async function concluirEntrega(num, { forma, recebido, ajuste, caixa: noCaixa }, por, perfil = 'motoboy', usuario = null) {
   const pedido = await db.tx(async (c) => {
     const caixa = await exigirCaixa(c); // entrega que já saiu termina mesmo com o caixa de ontem aberto
     let pagamento;
@@ -753,15 +1560,16 @@ async function concluirEntrega(num, { forma, recebido, ajuste, caixa: noCaixa },
          O administrador pode finalizar por ele: o dinheiro vai para a bolsa de quem levou. */
       if (atual.status !== 'rota') falhar(409, `O pedido #${atual.num} ainda não saiu para entrega.`);
       if (perfil === 'motoboy' && atual.motoboy && atual.motoboy !== por) falhar(403, `O pedido #${atual.num} está com ${atual.motoboy}.`);
-      /* Já pago antes (na loja): o motoboy só entrega, sem cobrar nada */
-      if (atual.pagoAntes) {
+      /* Já pago antes (botão "Pagamento" ou "Já foi pago"): o motoboy só confirma a entrega, nada é cobrado nem entra na bolsa dele */
+      if (jaPago(atual)) {
+        if (trouxeCobranca({ forma, recebido })) falhar(409, JA_PAGO_NAO_COBRAR);
         pagamento = null;
         return { status: 'concluido', entregueEm: Date.now(), motoboy: atual.motoboy || por, ...(atual.motoboy && atual.motoboy !== por ? { finalizadoPor: por } : {}) };
       }
       /* Desconto ou valor a mais autorizado na porta do cliente (item 20). Convênio não cobra na hora. */
-      ajusteValor = atual.pag === 'convenio' ? null : conferirAjuste(atual.total, ajuste, por);
+      ajusteValor = atual.pag === 'convenio' ? null : (conferirAjuste(atual.total, ajuste, por, usuario || perfil) || ajusteDoPedido(atual)); // sem outro valor na hora, vale o desconto ou acréscimo do pedido
       const cobrar = ajusteValor ? ajusteValor.cobrado : atual.total;
-      pagamento = atual.pag === 'convenio' ? { forma: 'convenio', valor: atual.total } : conferirPagamento({ forma, valor: cobrar, recebido, caixa: noCaixa });
+      pagamento = atual.pag === 'convenio' ? { forma: 'convenio', valor: atual.total } : await conferirPagamento({ forma, valor: cobrar, recebido, caixa: noCaixa }, { canal: 'entrega', c });
       return {
         status: 'concluido', entregueEm: Date.now(), motoboy: atual.motoboy || por, pagoCom: pagamento.forma,
         recebido: pagamento.recebido ?? null, trocoDado: pagamento.troco ?? null, ...(atual.motoboy && atual.motoboy !== por ? { finalizadoPor: por } : {}),
@@ -801,25 +1609,52 @@ async function comandaAberta(c, mesa) {
 }
 
 /** Lança uma rodada. Se a mesa não tem comanda aberta, abre uma. */
-async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', quem = '', telefone = '', dispositivo = null, palavra = '', usuario = null } = {}) {
+async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', quem = '', telefone = '', dispositivo = null, palavra = '', usuario = null, chave: chaveRecebida = null } = {}) {
   const { cardapio } = loja.obter();
+  /* Lote 3C: as partes da rodada (com e sem cozinha) levam a MESMA chave; o reenvio não cria nenhuma das duas de novo */
+  const chave = chaveDoEnvio(chaveRecebida);
   const n = Number(mesa);
   if (!Number.isInteger(n) || n < 1 || n > cardapio.lanchonete.mesas) falhar(400, 'Mesa inválida.');
+  /* Revisão: o reenvio é conferido ANTES do caixa, dos itens (esgotado) e do horário da loja, que podem ter mudado
+     depois da 1ª tentativa. Leitura sem trava (só devolve o que já está gravado), com o mesmo acesso da trava abaixo:
+     o celular já faz parte da comanda, ou a equipe não precisa da palavra. Sem achar, segue o caminho normal, que
+     confere de novo com a comanda travada. A trava não vem antes do caixa para não inverter a ordem das travas. */
+  if (chave) {
+    const { rows: [aberta] } = await db.query('SELECT * FROM comandas WHERE mesa = $1 AND aberta', [n]);
+    const pode = aberta && (por === 'qr' ? !!dispositivo && (aberta.dados.dispositivos || []).includes(dispositivo) : !precisaPalavraEquipe(aberta.dados, usuario));
+    const ja = pode ? repeticaoDaRodada(aberta, chave) : null;
+    if (ja) return ja;
+    if (!ja && !(aberta && (aberta.dados.rodadas || []).some((r) => r.chave === chave))) await recusarRodadaDeComandaFechada(db, n, chave);
+  }
   if (por === 'qr' && cardapio.lanchonete.aberta === false) falhar(409, 'A loja não está recebendo pedidos agora. Chame o garçom.');
   /* Fora do horário: quem já está com a comanda aberta ainda pede; mesa nova pelo QR, não */
   if (por === 'qr' && loja.funcionamento(cardapio.lanchonete).foraDoHorario) {
     const { rows } = await db.query('SELECT 1 FROM comandas WHERE mesa = $1 AND aberta', [n]);
     if (!rows[0]) falhar(409, 'A loja está fechada agora. Chame o garçom.');
   }
-  const itens = montarItens(cardapio, itensRecebidos);
-  const rodada = { hora: Date.now(), por, ...(quem ? { quem } : {}), status: 'recebido', itens }; // quem: nome do garçom/atendente que lançou
+  /* Pelo QR (cliente), os itens "Somente na loja" são recusados (Etapa 3); o garçom e o painel lançam todos */
+  const itens = montarItens(cardapio, itensRecebidos, { cliente: por === 'qr' });
+  /* Lote 10 (decisão do dono): item sem "Vai para a cozinha" (bebida, item pronto) já sai pronto para servir. A rodada é
+     DIVIDIDA em duas: a parte com cozinha segue como hoje (recebido › Iniciar › Marcar pronto, notinha da cozinha) e a
+     parte sem cozinha vira uma rodada própria já "pronto" (semCozinha), que não entra na fila nem na notinha da cozinha
+     e aparece para o garçom como pronta para servir. Escolhemos dividir (e não marcar item por item) porque status, aviso,
+     impressão, servir e cancelar já funcionam por rodada em todas as telas. */
+  const agora = Date.now();
+  const comCozinha = itens.filter((i) => vaiParaCozinha(cardapio.produtos.find((p) => p.id === i.id)));
+  const semCozinha = itens.filter((i) => !comCozinha.includes(i));
+  const base = { hora: agora, por, ...(quem ? { quem } : {}), ...(chave ? { chave } : {}), ...(por !== 'qr' && usuario?.perfil ? { perfil: usuario.perfil } : {}), ...(por !== 'qr' && usuario?.usuario ? { login: usuario.usuario } : {}) }; // quem: nome do garçom/atendente que lançou; chave (Etapa 4, lote 3c): envio repetido; perfil e login (Etapa 5, lotes 6 e 9b): serviço por garçom
+  const rodadas = [
+    ...(comCozinha.length ? [{ ...base, status: 'recebido', itens: comCozinha }] : []),
+    ...(semCozinha.length ? [{ ...base, status: 'pronto', prontoEm: agora, semCozinha: true, itens: semCozinha }] : []),
+  ];
+  const rodada = rodadas[0]; // a primeira leva o nome e o celular de quem pediu pelo QR (avisos)
   /* Pelo QR, cada pedido guarda QUEM pediu (nome obrigatório), mesmo numa comanda aberta por outra pessoa.
      O celular é opcional: com ele, a pessoa recebe os avisos no WhatsApp e o cadastro dela é criado ou encontrado. */
   const tel = por === 'qr' ? soDigitos(telefone) : '';
   if (por === 'qr') {
-    if (texto(nome, 60).length < 2) falhar(400, 'Escreva seu nome para pedir.');
+    if (texto(nome, 60).length < 2) falhar(400, 'Informe seu nome para fazer o pedido.');
     if (tel && (tel.length < 10 || tel.length > 11)) falhar(400, 'Celular inválido. Use DDD + número, ou deixe em branco.');
-    Object.assign(rodada, { nome: texto(nome, 60), ...(tel ? { telefone: tel } : {}) });
+    for (const r of rodadas) Object.assign(r, { nome: texto(nome, 60), ...(tel ? { telefone: tel } : {}) });
   }
   /* Garçom ou painel abrindo a comanda (cliente não usou o QR): o NOME é obrigatório e o celular, opcional.
      Fica só nesta comanda, para a equipe saber quem é e poder ligar. Não cria cadastro de cliente
@@ -833,9 +1668,10 @@ async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', qu
        a rodada chega no painel, que só aceita depois de abrir o caixa. */
     if (por !== 'qr') await exigirCaixa(c, { doDia: true });
     let linha = await comandaAberta(c, n);
-    if (por !== 'qr' && !linha?.dados.nome && nomeEquipe.length < 2) falhar(400, 'Escreva o nome do cliente para abrir a comanda.');
+    if (por !== 'qr' && !linha?.dados.nome && nomeEquipe.length < 2) falhar(400, 'Informe o nome do cliente para abrir a comanda.');
     if (!linha) {
-      const dados = { nome: texto(nome, 60), pessoas: 2, abertaEm: Date.now(), pediuConta: false, rodadas: [], dispositivos: [], palavra: sortearPalavra(), abertaPor: por === 'qr' ? 'qr' : 'equipe' };
+      const dados = { nome: texto(nome, 60), pessoas: 2, abertaEm: Date.now(), pediuConta: false, rodadas: [], dispositivos: [], palavra: sortearPalavra(), abertaPor: por === 'qr' ? 'qr' : 'equipe',
+        ...(servicoMesa.aoAbrir() ? { servicoMesa: servicoMesa.aoAbrir() } : {}) }; // lote 9b: o serviço como estava ao abrir
       ({ rows: [linha] } = await c.query('INSERT INTO comandas (mesa, dados) VALUES ($1, $2) RETURNING *', [n, dados]));
     } else if (por === 'qr' && !(dispositivo && (linha.dados.dispositivos || []).includes(dispositivo))) {
       /* Comanda já aberta e este celular ainda não faz parte dela: precisa da palavra-chave */
@@ -844,16 +1680,24 @@ async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', qu
     } else if (por !== 'qr' && precisaPalavraEquipe(linha.dados, usuario)) {
       /* Garçom ou atendente lançando numa comanda que o cliente abriu: pergunta a palavra ao cliente */
       const erro = await conferirPalavra(c, linha, `equipe:${usuario.usuario}`, palavra);
-      if (erro) return { erro: erro[0] === 403 && !limparPalavra(palavra) ? [403, 'Esta comanda foi aberta pelo cliente. Peça a palavra-chave a ele para lançar.'] : erro };
+      if (erro) return { erro: erro[0] === 403 && !limparPalavra(palavra) ? [403, 'Esta comanda foi aberta pelo cliente. Solicite a palavra-chave ao cliente para lançar.'] : erro };
       (linha.dados.equipeLiberada ||= []).push(usuario.usuario);
     }
     const d = linha.dados;
+    /* Reenvio da mesma rodada (a resposta se perdeu): devolve a comanda como está, sem rodada nova nem aviso */
+    const ja = chave ? repeticaoDaRodada(linha, chave) : null;
+    if (ja) return ja;
+    if (chave) await recusarRodadaDeComandaFechada(c, n, chave); // a comanda fechou e reabriu (ou foi aberta agora) no meio
     d.palavra ||= sortearPalavra();
     d.dispositivos ||= [];
     if (nome && !d.nome) d.nome = texto(nome, 60);
     if (telEquipe && !d.telefone) d.telefone = telEquipe;
     if (dispositivo && !d.dispositivos.includes(dispositivo)) d.dispositivos.push(dispositivo);
-    d.rodadas.push(rodada);
+    /* Estoque: a parte sem cozinha não passa pelo "Iniciar" (onde a baixa acontece): sai na hora, como no acrescentar do caixa */
+    for (const r of rodadas) {
+      if (r.status === 'pronto' && loja.baixaAutomatica()) await estoque.baixarRodada(c, cardapio, linha.mesa, r, quem || (por === 'qr' ? 'QR da mesa' : por));
+      d.rodadas.push(r);
+    }
     const total = arred(d.rodadas.reduce((s, r) => s + somaItens(r.itens), 0));
     const { rows } = await c.query('UPDATE comandas SET dados = $2, total = $3 WHERE id = $1 RETURNING *', [linha.id, d, total]);
     return comandaDaLinha(rows[0]);
@@ -863,9 +1707,10 @@ async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', qu
     comanda = await tentar();
   } catch (err) {
     if (err.code !== '23505') throw err;
-    comanda = await tentar(); // duas pessoas abriram a mesma mesa no mesmo instante
+    comanda = await tentar(); // duas pessoas abriram a mesma mesa no mesmo instante (a mesma chave: a segunda vira reenvio)
   }
   if (comanda.erro) falhar(...comanda.erro); // palavra-chave: o erro conta mesmo sem gravar o pedido
+  if (comanda.repetida) return comanda;
   if (por === 'qr' && tel) await cadastroDaMesa(tel, rodada.nome);
   avisarMesa(comanda, rodada, 'mesa_recebido', comanda.total);
   return comanda;
@@ -881,15 +1726,15 @@ async function conferirPalavra(c, linha, dispositivo, palavra) {
   const chave = dispositivo || 'sem-aparelho';
   const erros = d.erros?.[chave] || 0;
   /* Muitas tentativas erradas na mesa toda (vários celulares): trava até o garçom trocar a palavra */
-  if (Object.values(d.erros || {}).reduce((s, x) => s + x, 0) >= ERROS_PALAVRA * 3) return [429, 'Muitas tentativas erradas nesta mesa. Chame o garçom.'];
+  if (Object.values(d.erros || {}).reduce((s, x) => s + x, 0) >= ERROS_PALAVRA * 3) return [429, 'Limite de tentativas atingido nesta mesa. Chame o garçom.'];
   const daEquipe = String(dispositivo || '').startsWith('equipe:');
   const ajuda = daEquipe ? 'Peça ao cliente para conferir a palavra no celular dele, ou troque a palavra.' : 'Peça ajuda ao garçom.';
-  if (erros >= ERROS_PALAVRA) return [429, `Palavra-chave errada muitas vezes. ${ajuda}`];
+  if (erros >= ERROS_PALAVRA) return [429, `Palavra-chave incorreta várias vezes. ${ajuda}`];
   if (!limparPalavra(palavra)) return [403, `A ${mesaTexto(linha.mesa)} já tem uma comanda aberta. Digite a palavra-chave dela para entrar.`];
   if (limparPalavra(palavra) !== limparPalavra(d.palavra)) {
     (d.erros ||= {})[chave] = erros + 1;
     await c.query('UPDATE comandas SET dados = $2 WHERE id = $1', [linha.id, d]);
-    return [403, erros + 1 >= ERROS_PALAVRA ? `Palavra-chave errada muitas vezes. ${ajuda}` : daEquipe ? 'Palavra-chave errada. Pergunte de novo ao cliente: ela aparece no celular dele.' : 'Palavra-chave errada. Confira com quem abriu a comanda ou com o garçom.'];
+    return [403, erros + 1 >= ERROS_PALAVRA ? `Palavra-chave incorreta várias vezes. ${ajuda}` : daEquipe ? 'Palavra-chave incorreta. Confirme com o cliente: ela aparece no celular dele.' : 'Palavra-chave incorreta. Confira com quem abriu a comanda ou com o garçom.'];
   }
   if (d.erros) delete d.erros[chave];
   return null;
@@ -898,10 +1743,10 @@ async function conferirPalavra(c, linha, dispositivo, palavra) {
 /** Cliente que leu o QR de uma mesa com comanda aberta digita a palavra-chave: a comanda fica liberada neste celular
     (vê os pedidos, pede mais e pede a conta), sem precisar digitar de novo. */
 async function entrarNaComanda(mesa, palavra, dispositivo) {
-  if (!dispositivo) falhar(400, 'Atualize a página e tente de novo.');
+  if (!dispositivo) falhar(400, 'Atualize a página e tente novamente.');
   const r = await db.tx(async (c) => {
     const linha = await comandaAberta(c, Number(mesa));
-    if (!linha) falhar(404, `A ${mesaTexto(mesa)} não tem comanda aberta. Peça normalmente para abrir uma.`);
+    if (!linha) falhar(404, `A ${mesaTexto(mesa)} não tem comanda aberta. Faça um pedido normalmente para abrir uma.`);
     const d = linha.dados;
     if ((d.dispositivos ||= []).includes(dispositivo)) return comandaDaLinha(linha);
     const erro = await conferirPalavra(c, linha, dispositivo, palavra);
@@ -936,7 +1781,7 @@ async function cadastroDaMesa(tel, nome) {
   try {
     await db.query('INSERT INTO clientes (telefone, nome) VALUES ($1, $2) ON CONFLICT (telefone) DO NOTHING', [tel, nome]);
   } catch (err) {
-    console.error('Não consegui salvar o cadastro da mesa:', err.message); // o pedido já foi; o cadastro não pode travar a mesa
+    console.error('Não consegui salvar o cadastro da mesa:', mascararCelulares(err.message)); // o pedido já foi; o cadastro não pode travar a mesa
   }
 }
 
@@ -968,7 +1813,7 @@ async function statusRodada(mesa, indice, status, perfil, por = '') {
     const r = linha.dados.rodadas[Number(indice)];
     if (!r) falhar(404, 'Pedido da comanda não encontrado.');
     if (PASSOS[r.status] !== status) falhar(409, 'Esse pedido já mudou em outro aparelho. A tela vai atualizar.');
-    if (perfil === 'garcom' && status !== 'servido') falhar(403, 'Quem marca em preparo e pronto é o atendente, pelo painel.');
+    if (perfil === 'garcom' && status !== 'servido') falhar(403, 'Somente o atendente marca o pedido como em preparo ou pronto, pelo painel.');
     r.status = status;
     r[`${status}Em`] = Date.now();
     /* Estoque (ajuste 80): a rodada foi para o preparo, os ingredientes saem */
@@ -985,12 +1830,18 @@ async function statusRodada(mesa, indice, status, perfil, por = '') {
  * Tira um item da conta da mesa (lançado errado, cliente desistiu, acabou na cozinha).
  * Só atendente e administrador, com motivo. Nada some: fica em "cancelamentos" com quem, quando e por quê.
  * Pode tirar só parte da quantidade (ex.: 1 de 3 refris). Se a mesa ficar sem nada, a comanda é encerrada sem conta.
+ * usuario (decisão do dono de 07/12): item já servido só sai com "Cancelar pedidos e mesas" (na prática, é um desconto);
+ * item que ainda não foi servido continua só com a tela Comandas. usuario é obrigatório (revisão de 07/12).
  */
-async function tirarItemComanda(mesa, rodadaI, itemI, { qtd, motivo }, por) {
+async function tirarItemComanda(mesa, rodadaI, itemI, { qtd, motivo }, por, usuario = null) {
+  if (!usuario) falhar(403, 'Não foi possível identificar quem está tirando o item. Entre de novo e tente novamente.');
   return mexerNaComanda(mesa, motivo, por, (d) => {
     const r = d.rodadas[Number(rodadaI)];
     const item = r?.itens[Number(itemI)];
     if (!item) falhar(409, 'Esse item já mudou em outro aparelho. A tela vai atualizar.');
+    if (r.status === 'servido' && !require('./permissoes').pode(usuario, 'pedidos.cancelar')) {
+      falhar(403, 'Este item já foi servido. Para tirá-lo da conta, é preciso a permissão "Cancelar pedidos e mesas".');
+    }
     const q = qtd == null ? item.qtd : parseInt(qtd, 10);
     if (!(q >= 1 && q <= item.qtd)) falhar(400, `Escolha de 1 a ${item.qtd}.`);
     const tirados = [{ rodada: Number(rodadaI) + 1, statusRodada: r.status, item: { ...item, qtd: q } }];
@@ -1027,7 +1878,7 @@ async function cancelarComanda(mesa, { motivo }, por) {
  */
 async function mexerNaComanda(mesa, motivo, por, tirar) {
   const porque = texto(motivo, 200);
-  if (!porque) falhar(400, 'Escreva o motivo.');
+  if (!porque) falhar(400, 'Informe o motivo.');
   return db.tx(async (c) => {
     const linha = await comandaAberta(c, Number(mesa));
     if (!linha) falhar(404, `A ${mesaTexto(mesa)} não tem comanda aberta.`);
@@ -1050,12 +1901,18 @@ async function mexerNaComanda(mesa, motivo, por, tirar) {
   });
 }
 
-async function pedirConta(mesa, sim = true) {
+/* quem (Lote 10): { tipo: 'cliente' | 'garcom' | 'equipe', quem } — o garçom "Mandar para o caixa" mostra "Enviado ao caixa às HH:MM".
+   Desfazer (sim = false) tira o pedido de conta e quem mandou. */
+async function pedirConta(mesa, sim = true, quem = null) {
   return db.tx(async (c) => {
     const linha = await comandaAberta(c, Number(mesa));
     if (!linha) falhar(404, 'Essa comanda já foi fechada.');
+    /* Pedir de novo uma conta já pedida (o cliente e depois o garçom, ou o mesmo toque repetido): fica o primeiro pedido,
+       com a hora e quem pediu (a mesa não perde o lugar na fila de Contas para receber) */
+    const jaPedida = !!linha.dados.pediuConta;
     linha.dados.pediuConta = !!sim;
-    if (sim) linha.dados.contaPedidaEm = Date.now();
+    if (sim && !jaPedida) Object.assign(linha.dados, { contaPedidaEm: Date.now(), contaPedidaPor: { tipo: quem?.tipo || 'cliente', ...(quem?.quem ? { quem: texto(quem.quem, 60) } : {}) } });
+    if (!sim) delete linha.dados.contaPedidaPor; // desfazer
     const { rows } = await c.query('UPDATE comandas SET dados = $2 WHERE id = $1 RETURNING *', [linha.id, linha.dados]);
     return comandaDaLinha(rows[0]);
   });
@@ -1065,38 +1922,60 @@ async function pedirConta(mesa, sim = true) {
  * Fecha a conta: confere que os pagamentos cobrem o total (com ou sem os 10%),
  * a comanda vira um pedido antigo e cada pagamento entra no caixa.
  */
-async function fecharComanda(mesa, { pagamentos, pessoas = 1, ajuste }, por) {
+/* usuario (Etapa 3): quem fecha. Com o aviso "em recebimento" de outra pessoa valendo, recusa (409).
+   esperado (Etapa 3): o total que a tela mostrava; se a conta mudou nesse meio tempo, recusa (409) para conferir. */
+async function fecharComanda(mesa, { pagamentos, pessoas = 1, ajuste, esperado, abertaEm }, por, perfil = '', usuario = null) {
   if (!Array.isArray(pagamentos) || !pagamentos.length) falhar(400, 'Informe o pagamento.');
   return db.tx(async (c) => {
     const caixa = await exigirCaixa(c); // a mesa de ontem ainda fecha no caixa de ontem
     const linha = await comandaAberta(c, Number(mesa));
     if (!linha) falhar(404, 'Essa comanda já foi fechada.');
-    /* Sem taxa de serviço: a conta é só o consumo */
-    const totalFinal = arred(Number(linha.total));
-    const taxa = 0;
+    /* Lote 3C: a tela manda qual comanda estava vendo (abertaEm; a comanda aberta ainda não tem número). Uma nova
+       tentativa depois de "sem resposta" não fecha a comanda seguinte da mesma mesa. */
+    if (abertaEm != null && linha.dados.abertaEm && Number(abertaEm) !== Number(linha.dados.abertaEm)) falhar(409, 'Esta mesa foi fechada e reaberta. Confira a conta.');
+    conferirRecebendo(linha.dados, usuario || { nome: por }, `A ${mesaTexto(linha.mesa)} está sendo recebida`);
+    /* Serviço da mesa (Etapa 5 · lote 6): total = consumo + serviço; o esperado da tela inclui o serviço */
+    const sv = servicoDaMesa(linha);
+    const taxa = valorDoServico(sv); // junção com a Etapa 4 (lote 6c): o valor nos dois formatos de servicoDaMesa
+    const totalFinal = arred(Number(linha.total) + taxa);
+    conferirEsperado(esperado, totalFinal);
     const conferidos = [];
     for (const p of pagamentos) {
-      if (p.forma !== 'convenio') { conferidos.push(conferirPagamento(p)); continue; }
+      if (p.forma !== 'convenio') { conferidos.push(await conferirPagamento(p, { canal: 'mesa', c })); continue; }
       const v = numero(p.valor);
       if (!(v > 0)) falhar(400, 'Informe o valor do convênio.');
       const conv = await conferirConvenio(c, p.telefone, v, null);
       conferidos.push({ forma: 'convenio', valor: v, telefone: conv.telefone, cliente: conv.nome });
     }
     /* Desconto ou valor a mais na conta da mesa (item 20): os pagamentos somam o valor cobrado */
-    const ajusteValor = conferirAjuste(totalFinal, ajuste, por);
+    const ajusteValor = conferirAjuste(totalFinal, ajuste, por, usuario || perfil, 'nesta conta');
+    /* Revisão: desconto ou acréscimo só com o total que a tela mostrava (senão um item acrescentado vira desconto) */
+    conferirTotal(esperado, totalFinal, { ajuste, telaAntiga: true });
     const cobrar = ajusteValor ? ajusteValor.cobrado : totalFinal;
     const pago = arred(conferidos.reduce((s, p) => s + p.valor, 0));
     if (Math.abs(pago - cobrar) > 0.02) falhar(400, `Os pagamentos somam ${pago.toFixed(2).replace('.', ',')}, mas a conta é ${cobrar.toFixed(2).replace('.', ',')}.`);
 
+    /* Serviço (lote 6): o desconto (ou acréscimo) é rateado na mesma proporção entre consumo e serviço; o serviço cobrado
+       é dividido entre os pagamentos (centavos exatos) e, em cada um, por garçom (servicoPor) */
+    /* Lote 9b (decisão do dono, seção 24): o ACRÉSCIMO é da loja e não aumenta o serviço (fica no consumo); o desconto continua rateado */
+    const servCobrado = taxa > 0 ? Math.min(cent(taxa), Math.round((cent(taxa) * cent(cobrar)) / cent(totalFinal))) : 0;
+    const servPartes = servicoMesa.ratear(servCobrado, conferidos.map((p) => cent(p.valor)));
+    const servicoPor = servCobrado > 0 ? await servicoMesa.pesos(linha.dados, { nome: por, perfil: usuario?.perfil || perfil, usuario: usuario?.usuario || null },
+      async (quem) => (await c.query('SELECT perfil, usuario FROM usuarios WHERE lower(nome) = lower($1) LIMIT 1', [quem])).rows[0] || null) : [];
+
     const { rows: [{ n }] } = await c.query("SELECT nextval('comandas_num')::int AS n");
     const forma = conferidos.length > 1 ? 'misto' : conferidos[0].forma;
     const divisao = Math.min(50, Math.max(1, parseInt(pessoas, 10) || 1)); // em quantas pessoas a conta foi dividida
-    const dados = { ...linha.dados, numero: n, fechadaEm: Date.now(), forma, pagamentos: conferidos, servico: taxa, divisao, por, pediuConta: false, ...(ajusteValor ? { ajusteValor } : {}) };
+    const dados = { ...linha.dados, numero: n, fechadaEm: Date.now(), forma, pagamentos: conferidos, servico: taxa, divisao, por, pediuConta: false, ...(ajusteValor ? { ajusteValor } : {}), recebendo: undefined,
+      ...(taxa > 0 ? { servicoBp: sv.bp, servicoCobrado: servCobrado / 100, servicoPor } : {}) };
     const { rows } = await c.query(
       'UPDATE comandas SET aberta = false, numero = $2, fechada_em = now(), dados = $3, total = $4 WHERE id = $1 RETURNING *',
       [linha.id, n, dados, totalFinal]);
     /* O ajuste fica só no 1º pagamento da mesa, para não contar o desconto uma vez por pessoa */
-    for (const [i, p] of conferidos.entries()) await registrar(c, caixa, { tipo: 'comanda', comanda: n, divisao, ref: `${mesaTexto(linha.mesa)} · comanda #${n}`, ...p, ...(i === 0 ? ajusteDoMovimento(ajusteValor) : {}), por });
+    for (const [i, p] of conferidos.entries()) {
+      const servico = servPartes[i] > 0 ? { servico: servPartes[i] / 100, servicoBp: sv.bp, servicoPor } : {};
+      await registrar(c, caixa, { tipo: 'comanda', comanda: n, divisao, ref: `${mesaTexto(linha.mesa)} · comanda #${n}`, ...p, ...servico, ...(i === 0 ? ajusteDoMovimento(ajusteValor) : {}), por });
+    }
     const fechada = comandaDaLinha(rows[0]);
     /* Agradece no WhatsApp cada pessoa da mesa que pediu pelo QR e deixou o celular (uma vez cada) */
     const vistos = new Set();
@@ -1106,6 +1985,466 @@ async function fecharComanda(mesa, { pagamentos, pessoas = 1, ajuste }, por) {
       avisarMesa(fechada, r, 'mesa_fechada', cobrar);
     }
     return fechada;
+  });
+}
+
+/**
+ * Serviço da mesa (Etapa 5 · lote 6): incluir ou retirar o serviço da conta aberta. Sem motivo (decisão do dono):
+ * registra quem fez e quando em dados.servicoMesa.historico. Respeita o "em recebimento" (outra pessoa recebendo: 409).
+ */
+async function servicoNaComanda(mesa, { aplicar } = {}, por, usuario = null) {
+  const cfg = servicoMesa.config();
+  if (!cfg.ativo) falhar(409, 'O serviço da mesa está desligado nas configurações.');
+  if (typeof aplicar !== 'boolean') falhar(400, 'Informe se o serviço entra na conta.');
+  return db.tx(async (c) => {
+    const linha = await comandaAberta(c, Number(mesa));
+    if (!linha) falhar(404, 'Essa comanda já foi fechada.');
+    conferirRecebendo(linha.dados, usuario || { nome: por }, `A ${mesaTexto(linha.mesa)} está sendo recebida`);
+    const d = linha.dados;
+    const antes = servicoMesa.aplicado(d, cfg);
+    /* Lote 9b: a escolha fica SEMPRE gravada na comanda (trocar o modo da loja depois não muda esta conta); o histórico
+       ganha uma linha só quando mudou. A resposta vem do que foi gravado. */
+    d.servicoMesa = { ...(d.servicoMesa || {}), aplicado: aplicar, bp: servicoMesa.daComanda(linha, cfg).bp, // lote 10b: o percentual fica gravado
+      historico: [...(d.servicoMesa?.historico || []), ...(antes !== aplicar ? [{ em: Date.now(), por, aplicado: aplicar }] : [])].slice(-50) };
+    const { rows: [nova] } = await c.query('UPDATE comandas SET dados = $2 WHERE id = $1 RETURNING *', [linha.id, d]);
+    return comandaDaEquipe(nova);
+  });
+}
+
+/* ==========================================================================
+   FRENTE DE CAIXA (Etapa 3)
+   --------------------------------------------------------------------------
+   Venda direta (aba "Nova venda"): itens do cardápio que NÃO vão para a cozinha (bebidas, itens prontos),
+   pagos na hora em uma ou mais formas. A venda é um PEDIDO JÁ CONCLUÍDO (modo 'local', dados.origem = 'frente'):
+   conta como venda normal (Total de vendas, Visão geral, mais vendidos, Pedidos › Concluídos, histórico do
+   cliente informado e convênio). Não vai para a cozinha, não toca som e não convida para avaliar.
+   Cada forma é um pagamento do caixa (registrar), {tipo: 'balcao', pedido, frente: true}, como as outras vendas.
+   Dinheiro nunca em dobro: tudo numa transação, com o turno travado (exigirCaixa), e a chave da venda (frenteChave,
+   índice único pedidos_frente_chave): reenviar a mesma venda devolve o pedido que já existe.
+   ========================================================================== */
+const CONSUMIDOR_FINAL = 'Consumidor final';
+const CHAVE_FRENTE = /^[A-Za-z0-9_-]{8,80}$/;
+
+/* ---------- Aviso "em recebimento" e conferência do total (Contas para receber) ----------
+   Quem abre a conta de uma mesa ou de uma retirada para receber na Frente de caixa reserva a conta por 2 minutos
+   (a tela renova enquanto está aberta): dados.recebendo = { por, quem, em, ate }. Enquanto vale, outra pessoa
+   (o garçom fechando a conta, outro caixa) recebe 409 "A Mesa 07 está sendo recebida no caixa por Ana.".
+   O administrador pode assumir. O aviso não vai para o cliente. Vencido, deixa de valer sozinho.
+   Além do aviso, o fechamento confere o total que a tela mostrava (esperado): mudou, recusa para conferir. */
+const RECEBENDO_MS = 2 * 60 * 1000;
+/** Quem é a pessoa (login; sem login, o nome) */
+const quemE = (u) => String(u?.usuario || u?.nome || '');
+/** O aviso "em recebimento" que ainda vale, ou null */
+function recebendoValido(d, agora = Date.now()) {
+  const r = d?.recebendo;
+  return r && Number(r.ate) > agora ? r : null;
+}
+/** Recusa se outra pessoa está recebendo esta conta agora. alvo: "A Mesa 07 está sendo recebida" */
+function conferirRecebendo(d, usuario, alvo) {
+  const r = recebendoValido(d);
+  if (r && r.quem !== quemE(usuario)) falhar(409, `${alvo} no caixa por ${r.por}.`);
+}
+/** O total que a tela mostrava (opcional; telas antigas não mandam) × o de agora, em centavos */
+function conferirEsperado(esperado, valor) {
+  if (esperado == null || esperado === '') return;
+  const e = numero(esperado);
+  if (!Number.isFinite(e) || cent(e) !== cent(valor)) falhar(409, `A conta mudou: o valor agora é ${reaisTexto(valor)}. Confira os itens antes de receber.`);
+}
+/**
+ * Revisão independente da Etapa 3: o total mostrado (esperado) passa a ser OBRIGATÓRIO
+ *   • com desconto ou acréscimo ("outro valor" fixo sobre um total que mudou virava um desconto maior, em silêncio):
+ *     400 "Confira o total antes de dar desconto.";
+ *   • quando quem chama pede (exigir): Pix e cartão de um pedido (o valor cobrado na maquininha foi o da tela) e as
+ *     várias formas. Tela antiga, que não manda: 400 para atualizar a página; nada é gravado.
+ * Com o esperado, mudou: 409 "A conta mudou…" (conferirEsperado). Chamar DEPOIS de conferirAjuste (403 e motivo primeiro).
+ */
+/* telaAntiga (revisão final): fechar a conta da mesa com desconto e sem o total mostrado só acontece com o garçom antigo
+   (em cache; as telas novas sempre mandam o esperado): a mensagem pede para atualizar a página. */
+function conferirTotal(esperado, valor, { ajuste = null, exigir = false, telaAntiga = false } = {}) {
+  if (esperado == null || esperado === '') {
+    const cobrado = ajuste && ajuste.cobrado != null && ajuste.cobrado !== '' ? numero(ajuste.cobrado) : null;
+    if (cobrado != null && cent(cobrado) !== cent(valor)) falhar(400, telaAntiga ? 'A tela está desatualizada. Atualize a página.' : 'Confira o total antes de dar desconto.');
+    if (exigir) falhar(400, 'A tela está desatualizada: o total da conta não foi enviado. Atualize a página e tente novamente.');
+    return;
+  }
+  conferirEsperado(esperado, valor);
+}
+
+/**
+ * Reserva (ou renova) a conta para receber: { mesa } ou { pedido } (retirada ainda não paga).
+ * assumir: o administrador toma a conta de outra pessoa (Etapa 4: quem tem financeiro.gerenciar). Devolve o aviso e o total de agora.
+ */
+async function reservarRecebimento({ mesa, pedido, assumir = false } = {}, usuario) {
+  const quem = quemE(usuario);
+  if (!quem) falhar(401, 'Entre novamente para continuar.');
+  const agora = Date.now();
+  const marca = { por: usuario.nome || quem, quem, em: agora, ate: agora + RECEBENDO_MS };
+  /* A pessoa que já está recebendo renova; outra recebe 409; o administrador pode assumir */
+  const tomar = (d, alvo) => {
+    const r = recebendoValido(d, agora);
+    if (r && r.quem === quem) marca.em = r.em;
+    else if (r) {
+      if (!(assumir && mov.gerencia(usuario))) falhar(409, `${alvo} no caixa por ${r.por}.`);
+      marca.assumiuDe = r.por;
+    }
+    return marca;
+  };
+  return db.tx(async (c) => {
+    if (mesa != null && mesa !== '') {
+      const linha = await comandaAberta(c, Number(mesa));
+      if (!linha) falhar(404, `A ${mesaTexto(mesa)} não tem conta aberta.`);
+      linha.dados.recebendo = tomar(linha.dados, `A ${mesaTexto(linha.mesa)} está sendo recebida`);
+      const { rows: [nova] } = await c.query('UPDATE comandas SET dados = $2 WHERE id = $1 RETURNING *', [linha.id, linha.dados]);
+      return { mesa: nova.mesa, recebendo: marca, total: arred(Number(nova.total) + valorDoServico(servicoDaMesa(nova))) }; // comanda aberta: o consumo + o serviço de agora
+    }
+    let total = 0;
+    const p = await alterarPedido(c, pedido, async (atual) => {
+      if (atual.modo !== 'local') falhar(409, `O pedido #${atual.num} é uma entrega: o pagamento fica com o motoboy.`);
+      exigirEmAberto(atual, 'receber de novo');
+      total = atual.pag === 'convenio' ? Number(atual.total) : aCobrar(atual);
+      return { recebendo: tomar(atual, `O pedido #${atual.num} está sendo recebido`) };
+    });
+    return { pedido: p.num, recebendo: marca, total };
+  });
+}
+
+/** Libera a conta (a tela fechou a janela de receber). Só quem reservou, o administrador, ou um aviso vencido. */
+async function liberarRecebimento({ mesa, pedido } = {}, usuario) {
+  const quem = quemE(usuario);
+  const pode = (d) => { const r = recebendoValido(d); return !!d?.recebendo && (!r || r.quem === quem || mov.gerencia(usuario)); };
+  return db.tx(async (c) => {
+    if (mesa != null && mesa !== '') {
+      const linha = await comandaAberta(c, Number(mesa));
+      if (!linha || !pode(linha.dados)) return { liberado: false };
+      delete linha.dados.recebendo;
+      await c.query('UPDATE comandas SET dados = $2 WHERE id = $1', [linha.id, linha.dados]);
+      return { liberado: true };
+    }
+    if (!Number.isInteger(Number(pedido))) falhar(404, 'Pedido não encontrado.');
+    const { rows: [linha] } = await c.query('SELECT dados FROM pedidos WHERE num = $1 FOR UPDATE', [Number(pedido)]);
+    if (!linha || !pode(linha.dados)) return { liberado: false };
+    await c.query("UPDATE pedidos SET dados = dados - 'recebendo' WHERE num = $1", [Number(pedido)]);
+    return { liberado: true };
+  });
+}
+
+/**
+ * Acrescentar itens na conta da mesa pela Frente de caixa (decisão do dono, quarta rodada): POST /frente/acrescentar.
+ * Ex.: o cliente vai pagar e leva uma água. Só itens que NÃO vão para a cozinha, lançados como uma rodada já servida
+ * (por: 'caixa', quem lançou em "quem"), sem adicionais nem observação. A comanda precisa estar aberta.
+ * Estoque: com a baixa automática, os itens saem na hora (a rodada não passa pela cozinha).
+ * O total da mesa muda: quem estiver recebendo com o total antigo recebe "A conta mudou" (esperado).
+ */
+async function acrescentarNaConta(mesa, itensRecebidos, por) {
+  const { cardapio } = loja.obter();
+  const n = Number(mesa);
+  if (!Number.isInteger(n) || n < 1) falhar(400, 'Mesa inválida.');
+  if (!Array.isArray(itensRecebidos) || !itensRecebidos.length) falhar(400, 'Escolha pelo menos um item.');
+  for (const i of itensRecebidos) {
+    const p = cardapio.produtos.find((x) => x.id === Number(i?.id));
+    if (!p) continue; // montarItens dá a mensagem certa
+    if (vaiParaCozinha(p)) falhar(409, `${p.nome} vai para a cozinha. Lance pelo pedido para ir à cozinha.`);
+    /* Revisão: produto com escolha incluída fica de fora mesmo quando as opções esgotaram (vem de um pedido) */
+    if (p.escolha?.cat) falhar(409, `${p.nome} tem um item incluso para escolher. Lance pelo pedido.`);
+  }
+  const itens = montarItens(cardapio, itensRecebidos.map((i) => ({ id: i?.id, qtd: i?.qtd, tam: i?.tam })));
+  return db.tx(async (c) => {
+    await exigirCaixa(c, { doDia: true }); // como lançar na mesa: o caixa de hoje aberto
+    const linha = await comandaAberta(c, n);
+    if (!linha) falhar(404, `A ${mesaTexto(n)} não tem conta aberta.`);
+    const agora = Date.now();
+    const rodada = { hora: agora, por: 'caixa', quem: por, status: 'servido', servidoEm: agora, itens };
+    if (loja.baixaAutomatica()) await estoque.baixarRodada(c, cardapio, linha.mesa, rodada, por);
+    const d = linha.dados;
+    d.rodadas.push(rodada);
+    const total = arred(d.rodadas.reduce((s, r) => s + somaItens(r.itens), 0));
+    const { rows: [nova] } = await c.query('UPDATE comandas SET dados = $2, total = $3 WHERE id = $1 RETURNING *', [linha.id, d, total]);
+    return comandaDaEquipe(nova);
+  });
+}
+
+/**
+ * O conteúdo da venda (revisão independente): itens (id, quantidade, tamanho), formas e valores, ajuste e telefone.
+ * Fica no pedido (dados.frenteHash): o reenvio com a MESMA chave só devolve a venda gravada se o conteúdo for o mesmo.
+ */
+function hashDaVenda({ itens, pagamentos: partes, ajuste, telefone }) {
+  const c2 = (v) => (v == null || v === '' ? null : cent(numero(v)));
+  const base = {
+    itens: (Array.isArray(itens) ? itens : []).map((i) => [Number(i?.id), Number(i?.qtd), i?.tam ?? null]),
+    pagamentos: (Array.isArray(partes) ? partes : []).map((x) => [String(x?.forma ?? ''), c2(x?.valor)]),
+    ajuste: ajuste ? c2(ajuste.cobrado) : null,
+    telefone: soDigitos(telefone) || null,
+  };
+  return crypto.createHash('sha256').update(JSON.stringify(base)).digest('base64url').slice(0, 32);
+}
+
+/**
+ * A venda da frente já gravada com esta chave (reenvio), ou null. A consulta repete o predicado do índice parcial
+ * (dados ? 'frenteChave') para usar pedidos_frente_chave (revisão). Revisão: a mesma chave com outro conteúdo, ou com a
+ * venda já desfeita, recusa (409) em vez de devolver a venda antiga como se fosse a mesma.
+ */
+async function vendaPelaChave(c, chave, hash = null) {
+  const { rows: [linha] } = await c.query("SELECT * FROM pedidos WHERE dados ? 'frenteChave' AND dados->>'frenteChave' = $1", [chave]);
+  if (!linha) return null;
+  const p = pedidoDaLinha(linha);
+  if (hash && p.frenteHash && p.frenteHash !== hash) falhar(409, `Esta venda já foi registrada (#${p.num}) com outros itens ou valores.`);
+  if (p.status === 'cancelado') falhar(409, `A venda #${p.num} já foi registrada e depois desfeita. Comece uma nova venda.`);
+  return { ...p, repetida: true };
+}
+
+/** Os pagamentos que o pedido guarda (sem o caixa): o id do lançamento, a forma, o valor e, no dinheiro, recebido e troco */
+const pagamentoDoPedido = (m) => ({ id: m.id, forma: m.forma, valor: m.valor, ...(m.forma === 'dinheiro' && m.recebido != null ? { recebido: m.recebido, troco: m.troco ?? 0 } : {}) });
+/** Campos do pedido que resumem as partes: pagoCom (a forma ou 'misto'), recebido e troco do dinheiro */
+function resumoDasPartes(partes) {
+  const dinheiro = partes.filter((x) => x.forma === 'dinheiro');
+  return {
+    pagamentos: partes.map(pagamentoDoPedido),
+    pagoCom: partes.length > 1 ? 'misto' : partes[0]?.forma ?? null,
+    recebido: dinheiro.length ? arred(dinheiro.reduce((s, x) => s + Number(x.recebido ?? x.valor), 0)) : null,
+    trocoDado: dinheiro.length ? arred(dinheiro.reduce((s, x) => s + Number(x.troco || 0), 0)) : null,
+  };
+}
+
+/**
+ * Confere as partes do pagamento (várias formas) contra o valor a cobrar, em centavos.
+ * Convênio: só como forma única (a conta vai para o cliente conveniado). Devolve as partes conferidas.
+ */
+async function conferirPartes(partes, cobrar, { aceitaConvenio = false, c = null } = {}) {
+  if (!Array.isArray(partes) || !partes.length) falhar(400, 'Informe o pagamento.');
+  if (partes.length > 10) falhar(400, 'Utilize no máximo 10 formas de pagamento na mesma conta.');
+  /* Lote 3b (revisão do lote 2): as formas que não são convênio são conferidas por conferirPagamento (canal balcão), que dá
+     a mensagem certa ("Débito do salão não é aceito no balcão"); aqui só o convênio, que é à parte */
+  for (const x of partes) if (x?.forma === 'convenio' && !aceitaConvenio) falhar(400, 'Forma de pagamento inválida.');
+  if (partes.some((x) => x.forma === 'convenio')) {
+    if (partes.length > 1) falhar(400, 'No convênio, a conta é paga com uma forma só.');
+    return null; // quem chama confere o convênio (cliente, limite)
+  }
+  const conferidas = [];
+  for (const x of partes) conferidas.push(await conferirPagamento(x, { canal: 'frente', c }));
+  const soma = conferidas.reduce((s, x) => s + cent(x.valor), 0);
+  if (soma !== cent(cobrar)) falhar(400, `Os pagamentos somam ${reaisTexto(soma / 100)}, mas a conta é ${reaisTexto(cobrar)}.`);
+  return conferidas;
+}
+
+/**
+ * Nova venda (POST /frente/vender, administrador e atendente).
+ *   itens: [{ id, qtd, tam }] (sem adicionais, observação nem escolha: personalizar só na janela de pedidos)
+ *   telefone, cliente (opcionais): o cliente informado; em branco, "Consumidor final"
+ *   pagamentos: [{ forma, valor, recebido, caixa }] (convênio: [{ forma: 'convenio' }], com o cliente conveniado)
+ *   ajuste: { cobrado, motivo } (desconto ou acréscimo: regras.podeAjustar, pedidos.desconto até o teto em %)
+ *   chave: gerada pela tela a cada venda (reenvio da mesma venda devolve o pedido que já existe)
+ */
+async function venderNaFrente({ itens, telefone, cliente: nomeCliente, pagamentos: partes, ajuste, chave, esperado } = {}, por, perfil = '', usuario = null) {
+  const { cardapio } = loja.obter();
+  const k = String(chave ?? '');
+  if (!CHAVE_FRENTE.test(k)) falhar(400, 'A tela está desatualizada. Atualize a página e tente novamente.');
+  const hash = hashDaVenda({ itens, pagamentos: partes, ajuste, telefone });
+  /* Reenvio de uma venda já gravada (a resposta se perdeu): devolve a venda ANTES de conferir de novo os itens e o
+     pagamento. Se o cardápio mudou nesse meio tempo (ex.: esgotou), a tela não pode achar que a venda falhou e cobrar de novo.
+     Revisão: só se o conteúdo for o mesmo (frenteHash) e a venda não tiver sido desfeita; senão, 409. */
+  const jaFeita = await vendaPelaChave(db, k, hash);
+  if (jaFeita) return jaFeita;
+  if (!Array.isArray(itens) || !itens.length) falhar(400, 'Adicione pelo menos um item à venda.');
+  /* Item que vai para a cozinha (ou que tem escolha incluída) vem de um pedido (decisão do dono, 05/12) */
+  for (const i of itens) {
+    const p = cardapio.produtos.find((x) => x.id === Number(i?.id));
+    if (!p) continue; // montarItens dá a mensagem certa
+    if (vaiParaCozinha(p)) falhar(409, `${p.nome} vai para a cozinha. Lance pelo pedido para ir à cozinha.`);
+    if (p.escolha?.cat) falhar(409, `${p.nome} tem um item incluso para escolher. Lance pelo pedido.`); // revisão: mesmo sem opções
+  }
+  const montados = montarItens(cardapio, itens.map((i) => ({ id: i?.id, qtd: i?.qtd, tam: i?.tam })));
+  const total = somaItens(montados);
+  const ajusteValor = conferirAjuste(total, ajuste, por, usuario || perfil);
+  /* Revisão: desconto ou acréscimo só com o total dos itens que a tela mostrava (preço mudou: 409 "A conta mudou") */
+  conferirTotal(esperado, total, { ajuste });
+  const cobrar = ajusteValor ? ajusteValor.cobrado : total;
+  const conferidas = await conferirPartes(partes, cobrar, { aceitaConvenio: true });
+  const convenio = !conferidas;
+  if (convenio && ajusteValor) falhar(400, 'Venda no convênio não recebe desconto nem acréscimo na Frente de caixa.');
+  const tel = soDigitos(telefone);
+  if (tel && (tel.length < 10 || tel.length > 11)) falhar(400, 'Celular inválido: use DDD + número, ou deixe em branco.');
+  if (convenio && !tel) falhar(400, 'Para vender no convênio, informe o cliente conveniado.');
+  if (convenio && partes[0].valor != null && partes[0].valor !== '' && cent(numero(partes[0].valor)) !== cent(total)) {
+    falhar(400, `O convênio recebe a venda inteira (${reaisTexto(total)}).`);
+  }
+
+  try {
+    return await db.tx(async (c) => {
+      const caixa = await exigirCaixa(c, { doDia: true }); // trava o turno: duas vendas ao mesmo tempo esperam uma pela outra
+      const repetida = await vendaPelaChave(c, k, hash);
+      if (repetida) return repetida;
+      let nome = texto(nomeCliente, 80);
+      if (tel) {
+        const { rows: [cli] } = await c.query('SELECT nome FROM clientes WHERE telefone = $1', [tel]);
+        if (cli?.nome) nome = cli.nome;
+      }
+      let pags = conferidas;
+      let conv = null;
+      if (convenio) {
+        conv = await conferirConvenio(c, tel, total, null);
+        pags = [{ forma: 'convenio', valor: total, telefone: conv.telefone, cliente: conv.nome }];
+        nome = conv.nome || nome;
+      }
+      nome ||= CONSUMIDOR_FINAL;
+      const agora = Date.now();
+      const dados = {
+        modo: 'local', origem: 'frente', criadoEm: agora, entregueEm: agora,
+        itens: montados.map((i) => [i.id, i.qtd, i.extras, i.obs, i.preco, i.nome]), taxa: 0,
+        cliente: nome, ...(tel ? { telefone: formatarTelefone(tel) } : {}),
+        pag: convenio ? 'convenio' : null, ...(conv ? { convenio: { empresa: conv.empresa || '' } } : {}),
+        ...(ajusteValor ? { ajusteValor } : {}), vendidoPor: por, retiradoPor: por, frenteChave: k, frenteHash: hash,
+      };
+      const { rows: [linha] } = await c.query(
+        `INSERT INTO pedidos (modo, status, telefone, dispositivo, dados, total) VALUES ('local', 'concluido', $1, NULL, $2, $3) RETURNING *`,
+        [tel || null, dados, total]);
+      const p = pedidoDaLinha(linha);
+      /* Estoque: a baixa pela ficha técnica segue o modo da loja (como o aceite de um pedido) */
+      const baixa = loja.baixaAutomatica() ? await estoque.baixarPedido(c, cardapio, p, por) : null;
+      const ref = `Frente de caixa #${p.num} · ${nome}`;
+      const lancados = [];
+      for (const [i, x] of pags.entries()) {
+        lancados.push(await registrar(c, caixa, { tipo: 'balcao', frente: true, pedido: p.num, ref, ...x, ...(i === 0 ? ajusteDoMovimento(ajusteValor) : {}), por }));
+      }
+      const mud = { ...resumoDasPartes(lancados), ...(baixa ? { estoque: baixa } : {}) };
+      await c.query('UPDATE pedidos SET dados = dados || $2::jsonb WHERE num = $1', [p.num, mud]);
+      return { ...p, ...mud };
+    });
+  } catch (err) {
+    /* Duas abas mandando a mesma venda ao mesmo tempo: a segunda bate no índice único e recebe a que já foi gravada */
+    if (err.code === '23505' && /pedidos_frente_chave/.test(`${err.constraint} ${err.message}`)) {
+      const ja = await vendaPelaChave(db, k, hash);
+      if (ja) return ja;
+    }
+    throw err;
+  }
+}
+
+/**
+ * Desfaz uma venda da Frente de caixa lançada errado (POST /frente/desfazer, em Movimentações › lançamento › "Desfazer venda").
+ * Só com o dia da venda ainda aberto. Todas as partes do pagamento saem do caixa (canceladas como "desfeita", com o
+ * motivo; nada é apagado), o que saiu do estoque volta e o pedido fica cancelado (sai das vendas e da Visão geral).
+ * Venda no convênio não se desfaz aqui: vai pela página Convênios (retirar o pedido do convênio), como os outros pedidos.
+ */
+/** A venda da frente pode ser desfeita? (não é, já foi, ou é do convênio: recusa com a mensagem certa) */
+function exigirVendaFrenteAberta(atual) {
+  if (atual.origem !== 'frente') falhar(404, `O pedido #${atual.num} não é uma venda da Frente de caixa.`);
+  if (atual.status === 'cancelado') falhar(409, `A venda #${atual.num} já foi desfeita.`);
+  if (atual.pag === 'convenio') falhar(409, `A venda #${atual.num} foi no convênio. Para desfazer, retire o pedido do convênio na página Convênios.`);
+}
+
+/**
+ * As partes da venda no turno aberto: todas (o dia da venda está aberto: desfaz os próprios lançamentos) ou nenhuma
+ * (o dia já fechou: devolução de hoje). Parte sim, parte não: não dá para saber com segurança (409).
+ */
+async function partesNoTurnoAberto(c, caixa, p) {
+  const ids = (p.pagamentos || []).map((x) => x.id);
+  const achadas = [];
+  if (caixa) for (const id of ids) { const m = await pagamentoDoTurno(c, caixa, id); if (m) achadas.push(m); }
+  if (ids.length && achadas.length === ids.length) return achadas;
+  if (achadas.length) falhar(409, PAGAMENTO_NAO_LOCALIZADO);
+  return null;
+}
+
+/**
+ * Venda de um dia já fechado (decisão do dono, 06/12, "igual ao pedido pago"): o quanto ainda está no caixa, por forma,
+ * pelos lançamentos ATIVOS da venda (uma correção cancela a versão antiga e lança a certa; vale a certa).
+ */
+async function pagoDaVendaFrente(c, p) {
+  const refs = (p.pagamentos || []).map((x) => String(x.id));
+  const { rows } = await c.query(`SELECT forma, status, sum(valor)::bigint AS v FROM caixa_movimentos
+    WHERE pedido = $1 AND origem = 'venda' AND direcao = 'entrada' AND detalhes->>'ref' = ANY($2::text[])
+    GROUP BY forma, status ORDER BY forma`, [p.num, refs]);
+  const ativas = rows.filter((x) => x.status === 'ativo' && Number(x.v) > 0);
+  if (!ativas.length) falhar(409, rows.length ? PAGAMENTO_JA_ESTORNADO : PAGAMENTO_NAO_LOCALIZADO);
+  return ativas.map((x) => ({ forma: x.forma, valor: Number(x.v) / 100 }));
+}
+
+/** O caixa escolhido para a forma: escolhas.caixas[forma] (um por forma) ou escolhas.caixa (o mesmo para todas); ou nada (o padrão) */
+function caixaDaForma({ caixas = null, caixa = null } = {}, forma) {
+  const v = caixas && typeof caixas === 'object' && caixas[forma] != null && caixas[forma] !== '' ? caixas[forma] : caixa;
+  if (v == null || v === '') return null;
+  if (!(Number.isSafeInteger(Number(v)) && Number(v) > 0)) falhar(400, 'Caixa inválido.');
+  return Number(v);
+}
+
+/**
+ * Devolução de HOJE da venda da Frente de caixa de um dia já fechado: uma saída "estorno" POR FORMA (dinheiro sai de um
+ * caixa que tem dinheiro, Pix de um que guarda Pix...), cada uma no caixa escolhido para aquela forma em "Devolver de"
+ * (ou no padrão), pelo mesmo caminho do pedido pago cancelado (saidaDeDevolucao). Chave por forma
+ * "frente:N:devolucao:<forma>". O caixa e o fechamento do dia da venda não mudam.
+ */
+async function devolverVendaHoje(c, caixa, p, porque, por, { escolhas = {}, usuario = null } = {}) {
+  if (!caixa) falhar(409, 'Abra o caixa para registrar a devolução e depois desfaça a venda.');
+  const lista = [];
+  for (const { forma, valor } of await pagoDaVendaFrente(c, p)) {
+    if (!(await devolvivel(c, forma))) falhar(409, PAGAMENTO_NAO_LOCALIZADO);
+    const s = await saidaDeDevolucao(c, caixa, p, {
+      forma, valor, escolhido: caixaDaForma(escolhas, forma), por, usuario, chave: `frente:${p.num}:devolucao:${forma}`, acao: 'desfazer',
+      descricao: `Estorno da venda #${p.num} (Frente de caixa) · ${porque}`,
+      detalhes: { devolucao: true, frente: true, pedido: p.num, motivo: porque, vendidaEm: p.criadoEm ?? null },
+    });
+    lista.push({ forma, valor, ...s });
+  }
+  return lista;
+}
+
+/**
+ * Janela "Desfazer venda" (GET /frente/:num/desfazer): a venda, as formas e, se o dia dela já fechou, de onde sai a
+ * devolução de cada forma ("Devolver de": os caixas abertos que a pessoa pode usar e que guardam a forma, com o saldo).
+ */
+async function opcoesDesfazerFrente(num, usuario) {
+  if (!Number.isInteger(Number(num))) falhar(404, 'Pedido não encontrado.');
+  return db.tx(async (c) => {
+    const caixa = await caixaAberto(c);
+    const { rows: [linha] } = await c.query('SELECT * FROM pedidos WHERE num = $1', [Number(num)]);
+    if (!linha) falhar(404, `Pedido #${num} não encontrado.`);
+    const p = pedidoDaLinha(linha);
+    exigirVendaFrenteAberta(p);
+    const base = { num: p.num, cliente: p.cliente, valor: valorPagoVenda(p), formas: (p.pagamentos || []).map(({ forma, valor }) => ({ forma, valor })) };
+    if (!caixa) return { ...base, hoje: false, semCaixa: true, mensagem: 'Abra o caixa para registrar a devolução e depois desfaça a venda.' };
+    if (await partesNoTurnoAberto(c, caixa, p)) return { ...base, hoje: true };
+    const devolver = [];
+    for (const { forma, valor } of await pagoDaVendaFrente(c, p)) {
+      const ops = await caixasParaDevolver(c, forma, usuario?.nome, usuario, cent(valor));
+      devolver.push({ forma, valor, grupo: ops.grupo, padrao: ops.padrao, ...(ops.trocado ? { trocado: ops.trocado } : {}), caixas: ops.lista.map(({ id, nome, saldo }) => ({ id, nome, saldo })) });
+    }
+    return { ...base, hoje: false, devolver };
+  });
+}
+/** O valor pago da venda (o "outro valor", senão o total) */
+const valorPagoVenda = (p) => Number(p.ajusteValor?.cobrado ?? p.total);
+
+/* hoje (revisão final): a janela abriu no caso "dia da venda aberto" (desfaz os lançamentos, sem "Devolver de"). Se o dia
+   fechou com a janela aberta, recusa em vez de devolver de um caixa que a pessoa não escolheu. */
+async function desfazerVendaFrente(num, { motivo, caixas = null, caixa: umCaixa = null, hoje = false } = {}, por, usuario = null) {
+  const porque = texto(motivo, 200);
+  if (!porque) falhar(400, 'Informe o motivo.');
+  return db.tx(async (c) => {
+    const caixa = await caixaAberto(c, true); // turno primeiro, depois o pedido (a ordem de sempre)
+    if (!caixa) falhar(409, 'Só é possível desfazer com o caixa aberto.');
+    const em = Date.now();
+    let partes = [];
+    const p = await alterarPedido(c, num, async (atual) => {
+      exigirVendaFrenteAberta(atual);
+      /* O dia da venda aberto: desfaz os próprios lançamentos. Dia já fechado (decisão do dono, 06/12): devolve hoje. */
+      const doTurno = await partesNoTurnoAberto(c, caixa, atual);
+      if (hoje === true && !doTurno) falhar(409, 'O dia da venda já foi fechado. Abra de novo para escolher de onde devolver.');
+      const devolucoes = doTurno ? null : await devolverVendaHoje(c, caixa, atual, porque, por, { escolhas: { caixas, caixa: umCaixa }, usuario });
+      partes = (doTurno || []).filter((m) => !m.desfeita);
+      /* Estoque: o que saiu na venda volta (uma vez só: devolverPedido marca devolvidoEm) */
+      const estoqueVolta = atual.estoque ? await estoque.devolverPedido(c, atual, por) : null;
+      return {
+        status: 'cancelado', canceladoEm: em, canceladoPor: por, motivoCancelamento: porque, statusAntes: atual.status,
+        desfeita: { em, por, motivo: porque, ...(devolucoes ? { devolucao: true, devolucoes } : {}) }, ...(estoqueVolta ? { estoque: estoqueVolta } : {}),
+      };
+    });
+    for (const m of partes) {
+      m.desfeita = { em, por, motivo: porque };
+      await ponte.cancelarEspelho(c, caixa, m.id, { motivo: `Venda desfeita: ${texto(porque, 160)}`, por, tipo: 'desfeita' });
+      anotar(caixa, m);
+    }
+    await gravarTurno(c, caixa);
+    return p;
   });
 }
 
@@ -1132,13 +2471,14 @@ async function buscarCliente(telefone) {
 
 /* ---------- Entrar como cliente (janelinha "Quem é você?", ajustes 66 e 72) ----------
    1) O cliente digita o celular (conferirCelular): cadastrado mostra o nome e pede a SENHA;
-      celular novo pede nome + uma senha criada na hora.
+      celular novo recebe o código no WhatsApp (pedirCodigoCadastro) e pede nome + uma senha criada na hora + o código
+      (cadastro com código, 07/12).
    2) Cliente antigo sem senha (cadastrado pela loja, pela mesa ou antes do ajuste 72) e "Esqueci a senha":
       chega um código no WhatsApp DO PRÓPRIO número e ele cria a senha (definirSenhaComCodigo).
    A senha fica criptografada (bcrypt), como a da equipe. */
 const SENHA_MIN = 4;
 const ERROS_SENHA = 5;
-/* Senhas erradas seguidas ficam no cadastro (clientes.erros_senha = { n, ate }): reiniciar o servidor não zera a trava */
+/* Senhas erradas seguidas ficam no cadastro (clientes.erros_senha = { ips: { marca do IP: { n, ate } } }, B6): reiniciar o servidor não zera a trava */
 const lerSenha = (v) => {
   const senha = String(v ?? '');
   if (senha.length < SENHA_MIN) falhar(400, `A senha precisa ter pelo menos ${SENHA_MIN} caracteres.`);
@@ -1160,58 +2500,153 @@ async function conferirCelular(telefone) {
   return { cadastrado: true, nome: String(rows[0].nome || '').trim().split(/\s+/)[0], temSenha: !!rows[0].senha_hash };
 }
 
-async function entrarCliente({ telefone, nome, senha }) {
+/* B6 (segurança antes da publicação): a trava das 5 senhas erradas conta POR IP. Antes ela valia para a conta inteira:
+   qualquer pessoa que soubesse o celular de alguém digitava 5 senhas erradas e deixava o dono sem entrar por 15 minutos.
+   Agora cada rede tem a sua contagem dentro do cadastro (erros_senha = { ips: { marca do IP: { n, ate } } }): quem erra
+   trava só as próprias tentativas, e o dono, em outra rede, entra normalmente. O IP não fica gravado: vai só uma marca
+   (HMAC com o JWT_SECRET, 16 caracteres). Quem tenta de muitas redes continua limitado pelos outros limites do /cliente/entrar
+   (20 por aparelho em 15 minutos e 600 por rede em 1 hora) e, com cada rede, por esta trava. A trava antiga ({ n, ate },
+   sem "ips") deixa de valer. No Wi-Fi da loja todos saem pelo mesmo IP: ali a trava vale para quem está na loja. */
+const MAX_REDES_TRAVADAS = 50;
+const marcaDoIp = (ip) => crypto.createHmac('sha256', String(process.env.JWT_SECRET || '')).update(String(ip || '-')).digest('base64url').slice(0, 16);
+function travasVigentes(erros) {
+  const agora = Date.now();
+  return Object.fromEntries(Object.entries(erros?.ips || {}).filter(([, t]) => t && t.ate > agora)); // trava vencida não conta mais
+}
+
+async function entrarCliente({ telefone, nome, senha, codigo }, { ip, reservarConta = null } = {}) {
   const tel = telDoCliente(telefone);
   const { rows } = await db.query('SELECT * FROM clientes WHERE telefone = $1', [tel]);
   const cli = rows[0];
   if (cli) {
-    if (!cli.senha_hash) falhar(409, 'Primeiro acesso: crie sua senha com o código que mandamos no seu WhatsApp.');
-    const t = cli.erros_senha?.ate > Date.now() ? cli.erros_senha : null; // trava vencida não conta mais
-    if ((t?.n || 0) >= ERROS_SENHA) falhar(429, 'Senha errada muitas vezes. Espere 15 minutos ou toque em "Esqueci minha senha".');
+    if (!cli.senha_hash) falhar(409, 'Primeiro acesso: crie sua senha com o código enviado para o seu WhatsApp.');
+    const rede = marcaDoIp(ip);
+    const travas = travasVigentes(cli.erros_senha);
+    const t = travas[rede];
+    if ((t?.n || 0) >= ERROS_SENHA) falhar(429, 'Senha incorreta várias vezes. Aguarde 15 minutos ou toque em "Esqueci minha senha".');
     if (!(await bcrypt.compare(String(senha ?? ''), cli.senha_hash))) {
-      await db.query('UPDATE clientes SET erros_senha = $2 WHERE telefone = $1', [tel, { n: (t?.n || 0) + 1, ate: Date.now() + 15 * 60 * 1000 }]);
-      falhar(401, 'Senha incorreta. Confira e tente de novo.');
+      travas[rede] = { n: (t?.n || 0) + 1, ate: Date.now() + 15 * 60 * 1000 };
+      /* Muitas redes ao mesmo tempo: ficam as travas que vencem por último */
+      const ips = Object.fromEntries(Object.entries(travas).sort(([, a], [, b]) => b.ate - a.ate).slice(0, MAX_REDES_TRAVADAS));
+      await db.query('UPDATE clientes SET erros_senha = $2 WHERE telefone = $1', [tel, { ips }]);
+      falhar(401, 'Senha incorreta. Confira e tente novamente.');
     }
-    if (cli.erros_senha) await db.query('UPDATE clientes SET erros_senha = NULL WHERE telefone = $1', [tel]);
+    /* Acertou: zera só a contagem desta rede (as outras continuam até vencer) */
+    if (t || (cli.erros_senha && !cli.erros_senha.ips)) {
+      delete travas[rede];
+      await db.query('UPDATE clientes SET erros_senha = $2 WHERE telefone = $1', [tel, Object.keys(travas).length ? { ips: travas } : null]);
+    }
     return { cliente: cli, novo: false };
   }
-  /* Celular novo: cadastro com nome + senha (vai para Clientes do painel) */
+  /* Celular novo: cadastro com nome + senha + o código que chegou no WhatsApp deste número (vai para Clientes do painel).
+     Cadastro com código (07/12, decisão do dono; item 24): sem o código, qualquer pessoa criava a conta com o celular de outra
+     e via os pedidos feitos com ele (inclusive no balcão). O código é conferido por último: nome ou senha fora da regra não
+     gastam a tentativa. A conta nova vê só o que for feito daqui em diante (clientes.conta_desde = agora, o padrão). */
   const n = texto(nome, 80);
   if (n.length < 2 || !/[A-Za-zÀ-ÿ]{2}/.test(n)) falhar(400, 'Digite seu nome.');
-  const hash = await bcrypt.hash(lerSenha(senha), 10);
-  const { rows: [criado] } = await db.query(
-    `INSERT INTO clientes (telefone, nome, senha_hash) VALUES ($1, $2, $3)
-     ON CONFLICT (telefone) DO NOTHING RETURNING *`, [tel, n, hash]);
-  if (!criado) falhar(409, 'Este celular acabou de ser cadastrado. Digite a senha dele.');
+  const senhaNova = lerSenha(senha);
+  if (!String(codigo ?? '').replace(/\D/g, '')) falhar(400, CADASTRO_SEM_CODIGO);
+  /* R4 (correções da revisão): a vaga de conta nova da rede (rotas.js) é reservada antes do código, sem nada assíncrono entre
+     as duas conferências, e devolvida se o código não conferir ou a conta não for criada. Rede cheia não gasta o código. */
+  const devolverVaga = reservarConta ? reservarConta() : () => {};
+  let criado;
+  try {
+    usarCodigo(codigosCadastro, tel, codigo);
+    const hash = await bcrypt.hash(senhaNova, 10);
+    ({ rows: [criado] } = await db.query(
+      `INSERT INTO clientes (telefone, nome, senha_hash) VALUES ($1, $2, $3)
+       ON CONFLICT (telefone) DO NOTHING RETURNING *`, [tel, n, hash]));
+  } catch (err) { devolverVaga(); throw err; }
+  if (!criado) { devolverVaga(); falhar(409, 'Este celular acabou de ser cadastrado. Digite a senha cadastrada.'); }
   return { cliente: criado, novo: true };
 }
 
-/* Código de 4 números no WhatsApp do próprio cliente: criar a senha (1º acesso), esqueci a senha e trocar a senha */
+/* Código de 6 números no WhatsApp do próprio cliente: criar a senha (1º acesso), esqueci a senha e trocar a senha */
 const codigosSenha = new Map(); // celular → { codigo, ate, erros, enviadoEm }
-async function pedirCodigoSenha(telefone) {
+/* M4 (segurança antes da publicação, com as correções da revisão): WhatsApp em massa. Além do limite por celular
+   (rotas.js), cada código conta, por hora, SOMANDO os três tipos (senha, cadastro novo e troca de celular):
+     • 5 por aparelho (X-Dispositivo; sem ele, 5 pelo IP)
+     • 30 por IP: cabe o Wi-Fi da loja, onde todos saem pelo mesmo IP (com 5 por IP, o 6º cliente da loja ficava sem código)
+     • 60 na loja toda. RISCO ACEITO, DECISÃO DO DONO: quem tiver 2 redes e celulares cadastrados pode gastar os 60 da hora,
+       e nesse tempo ninguém recebe código (o cliente vê a mensagem abaixo e tenta depois).
+   Só conta o código que o WhatsApp enviou: o código de senha para celular sem cadastro, o de cadastro novo para celular que
+   já tem cadastro, o pedido repetido em 45 s e o envio que falhou não gastam nada. Com os 60 da hora esgotados (ou o WhatsApp
+   da loja fora do ar), nenhum cliente novo cria conta pelo cardápio: a equipe usa "Novo cliente" no painel.
+   A vaga é reservada antes do envio e devolvida se ele falhar: chamadas ao mesmo tempo não passam do limite. */
+const MUITOS_CODIGOS = 'Muitos pedidos de código agora. Tente novamente em alguns minutos.';
+const HORA = 60 * 60 * 1000;
+const LIMITES_CODIGO = { aparelho: 5, ip: 30, loja: 60 };
+const codigosPorAparelho = contador(LIMITES_CODIGO.aparelho, HORA);
+const codigosPorIp = contador(LIMITES_CODIGO.ip, HORA);
+const codigosNaLoja = contador(LIMITES_CODIGO.loja, HORA);
+/** Reserva a vaga do código (429 se não houver) e devolve a função que a devolve, para o envio que falhou */
+function reservarCodigo({ ip, aparelho } = {}) {
+  const vagas = [[codigosPorAparelho, aparelho ? `aparelho|${aparelho}` : `ip|${ip || '-'}`], [codigosPorIp, String(ip || '-')], [codigosNaLoja, 'loja']];
+  if (vagas.some(([c, k]) => c.cheio(k))) falhar(429, MUITOS_CODIGOS);
+  vagas.forEach(([c, k]) => c.somar(k));
+  return () => vagas.forEach(([c, k]) => c.somar(k, -1));
+}
+/** Envia o código: a vaga só fica gasta se o WhatsApp aceitou */
+async function enviarCodigo(origem, numero, texto, mensagemFora) {
+  const devolver = reservarCodigo(origem);
+  try {
+    await whatsapp.enviarTexto(numero, texto);
+  } catch (err) {
+    devolver();
+    falhar(err.status === 400 ? 400 : 503, err.status === 400 ? err.message : mensagemFora);
+  }
+}
+/** Confere o código guardado em "mapa" (10 minutos; 5 erros apagam o código) e o tira do mapa quando acerta */
+function usarCodigo(mapa, chave, codigo) {
+  const p = mapa.get(chave);
+  if (!p || p.ate < Date.now()) { mapa.delete(chave); falhar(400, 'O código expirou. Solicite um novo.'); }
+  if (String(codigo || '').replace(/\D/g, '') !== p.codigo) {
+    if (++p.erros >= 5) { mapa.delete(chave); falhar(429, 'Código incorreto várias vezes. Solicite um novo.'); }
+    falhar(400, 'Código incorreto. Confira a mensagem no WhatsApp.');
+  }
+  mapa.delete(chave);
+  return p;
+}
+/** Sorteia e manda o código de 6 números para o próprio celular; o código só vale depois que o WhatsApp aceitou o envio */
+async function mandarCodigo(mapa, tel, para, origem) {
+  const atual = mapa.get(tel);
+  if (atual && atual.enviadoEm > Date.now() - 45000) falhar(429, 'Aguarde alguns segundos para solicitar outro código.');
+  const codigo = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+  const { config } = loja.obter();
+  await enviarCodigo(origem, tel, `${config.marca.nome}: seu código para ${para} é *${codigo}*. Não compartilhe com ninguém. Se não foi você, ignore esta mensagem.`,
+    'Não foi possível enviar o código agora (WhatsApp da loja fora do ar). Tente mais tarde ou entre em contato com a loja.');
+  mapa.set(tel, { codigo, ate: Date.now() + 10 * 60 * 1000, erros: 0, enviadoEm: Date.now() });
+  return { enviadoPara: formatarTelefone(tel) };
+}
+async function pedirCodigoSenha(telefone, origem = {}) {
   const tel = telDoCliente(telefone);
   const { rows } = await db.query('SELECT 1 FROM clientes WHERE telefone = $1', [tel]);
   if (!rows[0]) falhar(404, 'Este celular não tem cadastro. Faça o cadastro com nome e senha.');
-  const atual = codigosSenha.get(tel);
-  if (atual && atual.enviadoEm > Date.now() - 45000) falhar(429, 'Espere alguns segundos para pedir outro código.');
-  const codigo = String(crypto.randomInt(0, 10000)).padStart(4, '0');
-  const { config } = loja.obter();
-  await whatsapp.enviarTexto(tel, `${config.marca.nome}: seu código para criar a senha é *${codigo}*. Não passe para ninguém. Se não foi você, ignore esta mensagem.`)
-    .catch((err) => falhar(err.status === 400 ? 400 : 503, err.status === 400 ? err.message : 'Não consegui mandar o código agora (WhatsApp da loja fora do ar). Tente mais tarde ou fale com a loja.'));
-  codigosSenha.set(tel, { codigo, ate: Date.now() + 10 * 60 * 1000, erros: 0, enviadoEm: Date.now() });
-  return { enviadoPara: formatarTelefone(tel) };
+  return mandarCodigo(codigosSenha, tel, 'criar a senha', origem);
+}
+/* Cadastro com código (07/12, decisão do dono): o celular SEM cadastro recebe o código para criar a conta (entrarCliente).
+   Mesmo envio, mesmos limites (M4) e o mesmo prazo do código de senha, num mapa próprio: um não serve no lugar do outro. */
+const codigosCadastro = new Map(); // celular → { codigo, ate, erros, enviadoEm }
+const CADASTRO_SEM_CODIGO = 'Para criar a conta, informe o código de 6 números enviado para o seu WhatsApp.';
+async function pedirCodigoCadastro(telefone, origem = {}) {
+  const tel = telDoCliente(telefone);
+  const { rows } = await db.query('SELECT senha_hash FROM clientes WHERE telefone = $1', [tel]);
+  if (rows[0]) {
+    falhar(409, rows[0].senha_hash ? 'Este celular já tem cadastro. Informe a sua senha para entrar.'
+      : 'Este celular já tem cadastro na loja. Crie a sua senha com o código de primeiro acesso.');
+  }
+  return mandarCodigo(codigosCadastro, tel, 'confirmar o cadastro', origem);
 }
 async function definirSenhaComCodigo({ telefone, codigo, senha }) {
   const tel = telDoCliente(telefone);
   const nova = lerSenha(senha);
-  const p = codigosSenha.get(tel);
-  if (!p || p.ate < Date.now()) { codigosSenha.delete(tel); falhar(400, 'O código venceu. Peça um novo.'); }
-  if (String(codigo || '').replace(/\D/g, '') !== p.codigo) {
-    if (++p.erros >= 5) { codigosSenha.delete(tel); falhar(429, 'Código errado muitas vezes. Peça um novo.'); }
-    falhar(400, 'Código errado. Confira a mensagem no WhatsApp.');
-  }
-  codigosSenha.delete(tel);
-  const { rows } = await db.query('UPDATE clientes SET senha_hash = $2, erros_senha = NULL WHERE telefone = $1 RETURNING *', [tel, await bcrypt.hash(nova, 10)]);
+  usarCodigo(codigosSenha, tel, codigo);
+  /* 1º acesso (o cadastro não tinha senha: a loja ou a mesa criou): o código prova que o celular é desta pessoa, e o
+     histórico do cadastro passa a aparecer inteiro (conta_desde vazio). "Esqueci a senha" não muda o que a conta vê.
+     No UPDATE, o "senha_hash" do CASE é o valor de antes da troca. */
+  const { rows } = await db.query(
+    `UPDATE clientes SET senha_hash = $2, erros_senha = NULL, conta_desde = CASE WHEN senha_hash IS NULL THEN NULL ELSE conta_desde END
+      WHERE telefone = $1 RETURNING *`, [tel, await bcrypt.hash(nova, 10)]);
   if (!rows[0]) falhar(404, 'Cadastro não encontrado.');
   return rows[0];
 }
@@ -1225,33 +2660,27 @@ async function trocarNomeCliente(tel, nome) {
   return rows[0];
 }
 
-/* Trocar o celular (WhatsApp) da conta: manda um código de 4 números para o NÚMERO NOVO e só troca
+/* Trocar o celular (WhatsApp) da conta: manda um código de 6 números para o NÚMERO NOVO e só troca
    depois que a pessoa digita o código. Os códigos ficam na memória por 10 minutos. */
 const codigosTroca = new Map(); // celular atual → { novo, codigo, ate, erros }
-async function pedirCodigoTroca(tel, novoTelefone) {
+async function pedirCodigoTroca(tel, novoTelefone, origem = {}) {
   const novo = soDigitos(novoTelefone);
   if (novo.length < 10 || novo.length > 11) falhar(400, 'Digite o celular novo com DDD.');
   if (novo === tel) falhar(400, 'Esse já é o seu celular.');
   const { rows } = await db.query('SELECT 1 FROM clientes WHERE telefone = $1', [novo]);
-  if (rows[0]) falhar(409, 'Esse celular já tem outro cadastro na loja. Use outro número ou fale com a loja.');
+  if (rows[0]) falhar(409, 'Esse celular já tem outro cadastro na loja. Use outro número ou entre em contato com a loja.');
   const atual = codigosTroca.get(tel);
-  if (atual && atual.novo === novo && atual.enviadoEm > Date.now() - 45000) falhar(429, 'Espere alguns segundos para pedir outro código.');
-  const codigo = String(crypto.randomInt(0, 10000)).padStart(4, '0');
+  if (atual && atual.novo === novo && atual.enviadoEm > Date.now() - 45000) falhar(429, 'Aguarde alguns segundos para solicitar outro código.');
+  const codigo = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
   const { config } = loja.obter();
-  await whatsapp.enviarTexto(novo, `${config.marca.nome}: seu código para confirmar este WhatsApp é *${codigo}*. Se não foi você, ignore esta mensagem.`)
-    .catch((err) => falhar(err.status === 400 ? 400 : 503, err.status === 400 ? err.message : 'Não consegui mandar o código agora (WhatsApp da loja fora do ar). Tente mais tarde.'));
+  /* M4: o mesmo limite do código de senha (por aparelho, por IP e na loja toda) */
+  await enviarCodigo(origem, novo, `${config.marca.nome}: seu código para confirmar este WhatsApp é *${codigo}*. Se não foi você, ignore esta mensagem.`,
+    'Não foi possível enviar o código agora (WhatsApp da loja fora do ar). Tente mais tarde.');
   codigosTroca.set(tel, { novo, codigo, ate: Date.now() + 10 * 60 * 1000, erros: 0, enviadoEm: Date.now() });
   return { enviadoPara: formatarTelefone(novo) };
 }
 async function confirmarTrocaTelefone(tel, codigo) {
-  const p = codigosTroca.get(tel);
-  if (!p || p.ate < Date.now()) { codigosTroca.delete(tel); falhar(400, 'O código venceu. Peça um novo.'); }
-  if (String(codigo || '').replace(/\D/g, '') !== p.codigo) {
-    if (++p.erros >= 5) { codigosTroca.delete(tel); falhar(429, 'Código errado muitas vezes. Peça um novo.'); }
-    falhar(400, 'Código errado. Confira a mensagem no WhatsApp.');
-  }
-  codigosTroca.delete(tel);
-  const novo = p.novo;
+  const { novo } = usarCodigo(codigosTroca, tel, codigo);
   return db.tx(async (c) => {
     const { rows: ja } = await c.query('SELECT 1 FROM clientes WHERE telefone = $1', [novo]);
     if (ja[0]) falhar(409, 'Esse celular já tem outro cadastro na loja.');
@@ -1348,7 +2777,7 @@ async function removerEnderecoCliente(telefone, enderecoId) {
 const lerCpf = (v) => {
   const d = digitosDoc(v);
   if (!d) return null;
-  if (!cpfValido(d)) falhar(400, 'Esse CPF não existe. Confira os números ou deixe o campo vazio (o CPF não é obrigatório).');
+  if (!cpfValido(d)) falhar(400, 'CPF inválido. Confira os números ou deixe o campo vazio (o CPF não é obrigatório).');
   return d;
 };
 const mensagemNovaConta = ({ nome, telefone, senha, link }) => {
@@ -1358,7 +2787,7 @@ const mensagemNovaConta = ({ nome, telefone, senha, link }) => {
     + `1. Abra este link: ${link}\n`
     + `2. Quando o app pedir, digite o seu celular: ${formatarTelefone(telefone)}\n`
     + `3. Depois, digite a sua senha: *${senha}*\n\n`
-    + `Guarde esta senha e não passe para ninguém. Se quiser, você pode trocar a senha depois, no seu perfil do app.`;
+    + `Guarde esta senha e não a compartilhe com ninguém. Se preferir, você pode trocá-la depois, no seu perfil do app.`;
 };
 async function criarClientePelaLoja({ telefone, nome, senha, cpf, endereco }, { link }) {
   const tel = telDoCliente(telefone);
@@ -1371,14 +2800,16 @@ async function criarClientePelaLoja({ telefone, nome, senha, cpf, endereco }, { 
   const enderecos = comEndereco ? [{ ...lerEndereco({ apelido: 'Casa', ...endereco }), id: 1, dispositivos: [] }] : [];
   const { rows: ja } = await db.query('SELECT nome FROM clientes WHERE telefone = $1', [tel]);
   if (ja[0]) falhar(409, `Este celular já está cadastrado, no nome de ${ja[0].nome}. Procure por ele na lista de clientes.`);
+  /* R1 (correções da revisão do cadastro com código): conta_desde vazio. A loja atestou a pessoa, como no 1º acesso de um
+     cadastro da loja sem senha: o histórico do celular aparece inteiro (ex.: a venda da Frente antes de "Cadastrar") */
   const { rows: [criado] } = await db.query(
-    `INSERT INTO clientes (telefone, nome, senha_hash, cpf, enderecos) VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO clientes (telefone, nome, senha_hash, cpf, enderecos, conta_desde) VALUES ($1, $2, $3, $4, $5, NULL)
      ON CONFLICT (telefone) DO NOTHING RETURNING telefone`, [tel, n, await bcrypt.hash(s, 10), doc, JSON.stringify(enderecos)]);
   if (!criado) falhar(409, 'Este celular acabou de ser cadastrado. Procure por ele na lista de clientes.');
   const mensagem = mensagemNovaConta({ nome: n, telefone: tel, senha: s, link });
   /* enviado | desconectado (WhatsApp da loja fora) | sem-whatsapp (o número não tem WhatsApp) | falhou */
   let envio = 'enviado';
-  await whatsapp.enviarTexto(tel, mensagem).catch((err) => {
+  await whatsapp.enviarTexto(tel, mensagem, { segredos: [s] }).catch((err) => { // B5: no modo simulado, a senha não vai para o log
     envio = err.status === 409 ? 'desconectado' : /não tem WhatsApp/.test(err.message) ? 'sem-whatsapp' : 'falhou';
   });
   return { telefone: tel, nome: n, whatsapp: envio, mensagem };
@@ -1418,7 +2849,7 @@ async function movimentosConvenio(c, tel) {
   const { rows: pags } = await c.query('SELECT id, valor, forma, por, obs, em, recebido, troco, comprovante_em, desconto, motivo_desconto FROM convenio_pagamentos WHERE telefone = $1 ORDER BY em, id', [tel]);
   const compras = [
     ...peds.map((p) => ({ tipo: 'pedido', num: p.num, em: new Date(p.criado_em).getTime(), valor: Number(p.total), status: p.status,
-      descricao: `${p.dados.modo === 'entrega' ? 'Entrega' : 'Retirada'} #${p.num}`,
+      descricao: `${p.dados.origem === 'frente' ? 'Frente de caixa' : p.dados.modo === 'entrega' ? 'Entrega' : 'Retirada'} #${p.num}`,
       itens: (p.dados.itens || []).map((i) => `${i[1]}× ${i[5]}`) })),
     ...cmds.map((m) => ({ tipo: 'comanda', num: m.numero, em: new Date(m.fechada_em).getTime(), status: 'concluido',
       valor: arred(m.dados.pagamentos.filter((p) => p.forma === 'convenio' && p.telefone === tel).reduce((s, p) => s + p.valor, 0)),
@@ -1487,7 +2918,8 @@ async function listarConvenios() {
     const m = await movimentosConvenio(db, r.telefone);
     const ultima = m.compras[m.compras.length - 1];
     const { cpf, ...conv } = r.convenio;
-    lista.push({ telefone: r.telefone, nome: r.nome, ...conv, cpfFinal: !cpf ? '' : cpf.length === 14 ? `**.${cpf.slice(2, 5)}.${cpf.slice(5, 8)}/****-**` : `***.${cpf.slice(3, 6)}.${cpf.slice(6, 9)}-**`, tipoDoc: cpf?.length === 14 ? 'CNPJ' : 'CPF', devido: m.devido, compras: m.compras.length, ultimaCompra: ultima?.em || null });
+    lista.push({ telefone: r.telefone, nome: r.nome, ...conv, cpfFinal: !cpf ? '' : cpf.length === 14 ? `**.${cpf.slice(2, 5)}.${cpf.slice(5, 8)}/****-**` : `***.${cpf.slice(3, 6)}.${cpf.slice(6, 9)}-**`, tipoDoc: cpf?.length === 14 ? 'CNPJ' : 'CPF', devido: m.devido, compras: m.compras.length, ultimaCompra: ultima?.em || null,
+      ...situacaoFechamento(m, conv.diaFechamento) }); // ultimoFechamento, vencido e abertoDesde
   }
   return lista;
 }
@@ -1506,34 +2938,65 @@ async function extratoConvenio(telefone) {
  * Pagou menos que o devido: a diferença fica em aberto para o próximo acerto (padrão) ou,
  * com desconto ({ motivo }), a loja dá a diferença de desconto e a conta fica quitada (item 20).
  */
-async function receberConvenio(telefone, { valor, forma, recebido, obs, desconto, caixa: noCaixa }, por) {
+async function receberConvenio(telefone, { valor, forma, recebido, obs, desconto, caixa: noCaixa, chave: chaveRecebida }, por, perfil = '', usuario = null) {
   const tel = soDigitos(telefone);
-  const feito = await db.tx(async (c) => {
+  /* Lote 3C: o reenvio com a mesma chave devolve o recebimento já gravado (sem receber em dobro) */
+  const chave = chaveDoEnvio(chaveRecebida);
+  const jaRecebido = async () => {
+    if (!chave) return null;
+    const { rows: [p] } = await db.query('SELECT * FROM convenio_pagamentos WHERE chave = $1', [chave]);
+    if (!p) return null;
+    if (p.telefone !== tel) falhar(409, 'Este envio não pertence a este cliente. Atualize a página e tente novamente.');
+    exigirEnvioRecente(new Date(p.em).getTime(), `recebimento #${p.id} às ${horaCurta(new Date(p.em).getTime())}`);
+    if (cent(Number(p.valor)) !== cent(numero(valor)) || p.forma !== String(forma ?? '')) falhar(409, 'Este recebimento já foi registrado com outro valor ou forma.');
+    const { devido } = await movimentosConvenio(db, tel);
+    return { id: p.id, em: new Date(p.em).getTime(), devido, desconto: Number(p.desconto) || 0, forma: p.forma, valor: Number(p.valor), ...(p.recebido != null ? { recebido: Number(p.recebido), troco: Number(p.troco) || 0 } : {}), comprovante: 'desligado', repetido: true };
+  };
+  const repetido = await jaRecebido();
+  if (repetido) return repetido;
+  let feito;
+  try {
+    feito = await receberConvenioNovo(tel, { valor, forma, recebido, obs, desconto, noCaixa, chave }, por, perfil, usuario); // usuario: o teto (Etapa 4)
+    if (feito.jaGravado) return await jaRecebido(); // revisão: a 2ª tentativa achou a chave depois de travar o cliente
+  } catch (err) {
+    if (err.code !== '23505' || err.constraint !== 'convenio_pagamentos_chave') throw err;
+    const ja = await jaRecebido(); // as duas tentativas ao mesmo tempo: a segunda devolve a primeira
+    if (!ja) throw err;
+    return ja;
+  }
+  /* Comprovante no WhatsApp do cliente (depois de gravar: se o WhatsApp falhar, o pagamento continua valendo) */
+  const w = await whatsapp.status();
+  const vaiEnviar = !!((w.conectado || process.env.WHATSAPP_SIMULAR === '1') && loja.obter().config.whatsapp.modelos.convenio_pago?.ativo);
+  if (vaiEnviar) enviarComprovanteConvenio(tel, feito.id).catch((err) => console.error(`WhatsApp (comprovante do convênio ${mascararCelulares(tel)}):`, mascararCelulares(err.message)));
+  return { ...feito, comprovante: vaiEnviar ? 'enviando' : 'desligado' };
+}
+async function receberConvenioNovo(tel, { valor, forma, recebido, obs, desconto, noCaixa, chave }, por, perfil, usuario = null) {
+  return db.tx(async (c) => {
     const caixa = await caixaAberto(c, true);
     if (!caixa) falhar(409, CAIXA_FECHADO);
     const { rows: [cli] } = await c.query('SELECT nome, convenio FROM clientes WHERE telefone = $1 FOR UPDATE', [tel]);
     if (!cli?.convenio) falhar(404, 'Esse cliente não tem convênio.');
+    /* Revisão (Lote 3C): com o cliente travado, a mesma chave pode ter sido gravada pela tentativa que estava na frente.
+       Sem esta conferência, o devido já baixado dava um 400 falso ("não é possível receber um valor maior"). */
+    if (chave && (await c.query('SELECT 1 FROM convenio_pagamentos WHERE chave = $1', [chave])).rows[0]) return { jaGravado: true };
     const { devido } = await movimentosConvenio(c, tel);
-    const pagamento = conferirPagamento({ forma, valor, recebido, caixa: noCaixa });
-    if (pagamento.valor > devido + 0.005) falhar(400, `O cliente deve ${devido.toFixed(2).replace('.', ',')}. Não dá para receber mais que isso.`);
+    const pagamento = await conferirPagamento({ forma, valor, recebido, caixa: noCaixa }, { canal: 'balcao', c });
+    if (pagamento.valor > devido + 0.005) falhar(400, `O cliente deve R$ ${devido.toFixed(2).replace('.', ',')}. Não é possível receber um valor maior.`);
     const falta = arred(devido - pagamento.valor);
     let dado = 0, motivo = null;
     if (desconto && falta > 0.005) {
+      if (!podeAjustar(usuario || perfil)) falhar(403, SO_ADMIN_AJUSTA); // desconto: pedidos.desconto (Etapa 4)
+      conferirTeto(usuario || perfil, devido, pagamento.valor, 'nesta conta'); // o teto em % sobre o que o cliente devia
       motivo = texto(desconto.motivo, 200);
-      if (motivo.length < 3) falhar(400, 'Escreva o motivo do desconto.');
+      if (motivo.length < 3) falhar(400, 'Informe o motivo do desconto.');
       dado = falta;
     }
-    const { rows: [novo] } = await c.query('INSERT INTO convenio_pagamentos (telefone, valor, forma, por, obs, recebido, troco, desconto, motivo_desconto) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id',
-      [tel, pagamento.valor, pagamento.forma, por, texto(obs, 200), pagamento.recebido ?? null, pagamento.troco ?? null, dado || null, motivo]);
+    const { rows: [novo] } = await c.query('INSERT INTO convenio_pagamentos (telefone, valor, forma, por, obs, recebido, troco, desconto, motivo_desconto, chave) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id',
+      [tel, pagamento.valor, pagamento.forma, por, texto(obs, 200), pagamento.recebido ?? null, pagamento.troco ?? null, dado || null, motivo, chave]);
     await registrar(c, caixa, { tipo: 'convenio', telefone: tel, ref: `Convênio · ${cli.nome}`, ...pagamento,
       ...(dado ? ajusteDoMovimento({ total: devido, diferenca: arred(-dado), motivo }) : {}), por });
     return { id: novo.id, devido: arred(falta - dado), desconto: dado, ...pagamento };
   });
-  /* Comprovante no WhatsApp do cliente (depois de gravar: se o WhatsApp falhar, o pagamento continua valendo) */
-  const w = await whatsapp.status();
-  const vaiEnviar = !!((w.conectado || process.env.WHATSAPP_SIMULAR === '1') && loja.obter().config.whatsapp.modelos.convenio_pago?.ativo);
-  if (vaiEnviar) enviarComprovanteConvenio(tel, feito.id).catch((err) => console.error(`WhatsApp (comprovante do convênio ${tel}):`, err.message));
-  return { ...feito, comprovante: vaiEnviar ? 'enviando' : 'desligado' };
 }
 
 /** Texto do comprovante de um pagamento do convênio (com os valores do banco) */
@@ -1543,7 +3006,7 @@ async function textoComprovanteConvenio(c, tel, id) {
   const { compras, pagos } = await movimentosConvenio(c, tel);
   const pagamento = pagos.find((p) => p.id === Number(id));
   if (!pagamento) falhar(404, 'Pagamento não encontrado.');
-  const { texto: comprovante } = montarComprovante({ loja: loja.obter().config.marca.nome, nome: cli.nome, empresa: cli.convenio.empresa, compras, pagos, pagamento });
+  const { texto: comprovante } = montarComprovante({ loja: loja.obter().config.marca.nome, nome: cli.nome, empresa: cli.convenio.empresa, compras, pagos, pagamento: { ...pagamento, nomeForma: (await formasPag.porCodigo(pagamento.forma))?.nome } });
   return { nome: cli.nome, comprovante };
 }
 
@@ -1556,11 +3019,11 @@ async function enviarComprovanteConvenio(telefone, id, { forcar = false } = {}) 
   const tel = soDigitos(telefone);
   const chave = `${tel}:${id}`;
   const desde = Date.now() - (ultimoComprovante.get(chave) || 0);
-  if (desde < ESPERA_EXTRATO) falhar(429, `O comprovante já foi enviado agora há pouco. Espere ${Math.ceil((ESPERA_EXTRATO - desde) / 1000)} segundos para mandar de novo.`);
+  if (desde < ESPERA_EXTRATO) falhar(429, `O comprovante foi enviado há pouco. Aguarde ${Math.ceil((ESPERA_EXTRATO - desde) / 1000)} segundos para enviar novamente.`);
   ultimoComprovante.set(chave, Date.now());
   try {
     const { nome, comprovante } = await textoComprovanteConvenio(db, tel, id);
-    const foi = await whatsapp.enviarModelo('convenio_pago', tel, { nome: String(nome || '').split(' ')[0] || 'tudo bem', comprovante }, { forcar });
+    const foi = await whatsapp.enviarModelo('convenio_pago', tel, { nome: String(nome || '').split(' ')[0] || 'Cliente', comprovante }, { forcar });
     if (!foi) { ultimoComprovante.delete(chave); return { ok: false }; }
     await db.query('UPDATE convenio_pagamentos SET comprovante_em = now() WHERE id = $1', [id]);
     return { ok: true };
@@ -1576,15 +3039,26 @@ async function enviarComprovanteConvenio(telefone, id, { forcar = false } = {}) 
  */
 async function estornarConvenio(telefone, { num, motivo }, por) {
   const tel = soDigitos(telefone);
-  if (!texto(motivo)) falhar(400, 'Escreva o motivo.');
+  if (!texto(motivo)) falhar(400, 'Informe o motivo.');
   return db.tx(async (c) => {
+    /* Revisão: o turno primeiro, depois o pedido (a ordem de sempre; o contrário podia travar com outra operação) */
+    const caixa = await caixaAberto(c, true);
     const { rows: [p] } = await c.query('SELECT * FROM pedidos WHERE num = $1 FOR UPDATE', [Number(num)]);
     if (!p || p.telefone !== tel || p.dados.pag !== 'convenio') falhar(404, 'Esse pedido não está no convênio deste cliente.');
-    if (p.status === 'cancelado') falhar(409, 'Esse pedido já foi tirado.');
+    if (p.status === 'cancelado') falhar(409, 'Este pedido já foi retirado do convênio.');
     const dados = { ...p.dados, statusAntes: p.status, canceladoEm: Date.now(), canceladoPor: por, estornoConvenio: { em: Date.now(), por, motivo: texto(motivo, 200) } };
+    /* Venda da Frente de caixa no convênio (decisão do dono, 06/12): o que saiu do estoque volta, como ao desfazer a venda */
+    if (p.dados.origem === 'frente' && p.dados.estoque) {
+      const volta = await estoque.devolverPedido(c, { ...p.dados, num: p.num }, por);
+      if (volta) dados.estoque = volta;
+    }
     await c.query("UPDATE pedidos SET status = 'cancelado', dados = $2, atualizado_em = now() WHERE num = $1", [p.num, dados]);
-    const caixa = await caixaAberto(c, true);
-    if (caixa) {
+    /* Turno marcado: a venda está no próprio pedido. Com o turno dela ainda aberto, ela sai da lista do turno
+       (fica marcada como estornada, nada é apagado). Turno já fechado: continua no dia em que foi vendida, como no JSON. */
+    if (turnoNovo(caixa) && p.dados.pagamentoConvenio?.turno === String(caixa.id)) {
+      await c.query("UPDATE pedidos SET dados = jsonb_set(dados, '{pagamentoConvenio,estornado}', $2::jsonb) WHERE num = $1",
+        [p.num, { em: Date.now(), por, motivo: texto(motivo, 200) }]);
+    } else if (caixa && usaJson(caixa)) {
       const i = caixa.dados.movimentos.findIndex((m) => m.pedido === p.num && m.forma === 'convenio');
       if (i >= 0) {
         const [m] = caixa.dados.movimentos.splice(i, 1);
@@ -1602,9 +3076,9 @@ const ultimoExtrato = new Map();
 const ESPERA_EXTRATO = 60 * 1000;
 async function enviarExtratoConvenio(telefone, textoExtrato) {
   const tel = soDigitos(telefone);
-  if (!texto(textoExtrato, 4000)) falhar(400, 'Extrato vazio.');
+  if (!texto(textoExtrato, 4000)) falhar(400, 'O extrato está vazio.');
   const desde = Date.now() - (ultimoExtrato.get(tel) || 0);
-  if (desde < ESPERA_EXTRATO) falhar(429, `O extrato já foi enviado para esse cliente agora há pouco. Espere ${Math.ceil((ESPERA_EXTRATO - desde) / 1000)} segundos para mandar de novo.`);
+  if (desde < ESPERA_EXTRATO) falhar(429, `O extrato foi enviado para este cliente há pouco. Aguarde ${Math.ceil((ESPERA_EXTRATO - desde) / 1000)} segundos para enviar novamente.`);
   ultimoExtrato.set(tel, Date.now());
   try {
     await whatsapp.enviarTexto(tel, String(textoExtrato).slice(0, 4000));
@@ -1615,12 +3089,12 @@ async function enviarExtratoConvenio(telefone, textoExtrato) {
 }
 
 module.exports = {
-  pagarPedidoAntes,
-  fechamentoCompleto, listarFechamentos,
+  fechamentoCompleto, listarFechamentos, pagamentosDoDia,
   definirConvenio, listarConvenios, extratoConvenio, receberConvenio, enviarExtratoConvenio, estornarConvenio, enviarComprovanteConvenio, textoComprovanteConvenio,
   mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe,
   abrirCaixas, fecharUmCaixa, juntarCaixa, vendaRapida, desfazerVendaRapida, corrigirMovimento, redividirComanda,
-  criarPedido, editarPedido, avancarPedido, cancelarPedido, sairParaEntrega, concluirEntrega,
-  lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
-  buscarCliente, salvarCliente, removerEnderecoCliente, criarClientePelaLoja, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, definirSenhaComCodigo,
+  venderNaFrente, desfazerVendaFrente, opcoesDesfazerFrente, reservarRecebimento, liberarRecebimento, acrescentarNaConta,
+  criarPedido, envioJaGravado, rodadaJaGravada, editarPedido, avancarPedido, ajustarPedido, pagarPedido, aCobrar, cancelarPedido, opcoesDevolucao, sairParaEntrega, concluirEntrega,
+  lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, servicoNaComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
+  buscarCliente, salvarCliente, removerEnderecoCliente, criarClientePelaLoja, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, pedirCodigoCadastro, definirSenhaComCodigo,
 };

@@ -74,6 +74,7 @@ public/
 - Cada perfil só recebe o que precisa: o cliente não vê caixa nem clientes; garçom e motoboy não veem a chave do WhatsApp.
 - **QR Code da mesa** leva um código aleatório (`/?m=7f3k2a`): ninguém pede em nome de outra mesa digitando o número.
 - **Cadastro pelo telefone:** um aparelho novo não vê os endereços de outra pessoa só sabendo o número.
+- **Conta do cliente:** criar a conta exige o código de 6 números enviado ao WhatsApp do próprio celular, e a conta vê só os pedidos feitos depois de criada.
 - Limite de tentativas de login e de pedidos por conexão.
 
 ## WhatsApp
@@ -89,7 +90,6 @@ Instale a POS-80 como impressora padrão e abra o Chrome com `--kiosk-printing` 
 ## Próximos passos
 
 - Web Push com Service Worker (avisar garçom e motoboy com o celular bloqueado).
-- Confirmar o telefone do cliente por código no WhatsApp.
 - Pagamento do pedido de balcão entrando no caixa.
 
 O desenho e as regras aprovados nos protótipos (rodadas v1 a v8) estão em [`docs/prototipo.md`](docs/prototipo.md).

@@ -1,0 +1,1903 @@
+{
+ "caixas separados": {
+  "dias": [
+   {
+    "aberto": false,
+    "ajustes": {
+     "acrescimos": 0,
+     "descontos": 0,
+     "qtdAcrescimos": 0,
+     "qtdDescontos": 0
+    },
+    "correcoes": 3,
+    "id": 1,
+    "pix": 89.4,
+    "porForma": {
+     "credito": 64,
+     "debito": 30,
+     "dinheiro": 128,
+     "pix": 89.4
+    },
+    "rapidas": {
+     "desfeitas": 0,
+     "porForma": {
+      "credito": 0,
+      "debito": 0,
+      "dinheiro": 0,
+      "pix": 0
+     },
+     "qtd": 0,
+     "recebido": 0,
+     "total": 0,
+     "troco": 0
+    },
+    "vendas": 311.4
+   },
+   {
+    "aberto": false,
+    "ajustes": {
+     "acrescimos": 0,
+     "descontos": 0,
+     "qtdAcrescimos": 0,
+     "qtdDescontos": 0
+    },
+    "correcoes": 0,
+    "id": 2,
+    "pix": 0,
+    "porForma": {
+     "credito": 0,
+     "debito": 12,
+     "dinheiro": 0,
+     "pix": 0
+    },
+    "rapidas": {
+     "desfeitas": 0,
+     "porForma": {
+      "credito": 0,
+      "debito": 0,
+      "dinheiro": 0,
+      "pix": 0
+     },
+     "qtd": 0,
+     "recebido": 0,
+     "total": 0,
+     "troco": 0
+    },
+    "vendas": 12
+   }
+  ],
+  "fechamentos": [
+   {
+    "aberta": false,
+    "aberta_por": "Ana",
+    "caixa": "Gaveta do balcão",
+    "contado": 22800,
+    "dados": {
+     "abertura": {
+      "contado": 10000,
+      "diferenca": 10000,
+      "esperado": 0,
+      "motivo": "Troco inicial"
+     },
+     "cartao": {
+      "contado": {
+       "credito": 0,
+       "debito": 0
+      },
+      "esperado": {
+       "credito": 0,
+       "debito": 0
+      }
+     },
+     "cedulas": null,
+     "dia": "D+0",
+     "motivo": "",
+     "obs": "",
+     "pix": 0,
+     "turno": 1
+    },
+    "diferenca": 0,
+    "esperado": 22800,
+    "fechada_por": "Ana",
+    "id": 1
+   },
+   {
+    "aberta": false,
+    "aberta_por": "Ana",
+    "caixa": "Gaveta do balcão",
+    "contado": 22300,
+    "dados": {
+     "abertura": {
+      "contado": 24800,
+      "diferenca": 2000,
+      "esperado": 22800,
+      "motivo": "Troco do cofre"
+     },
+     "cartao": {
+      "contado": {
+       "credito": 0,
+       "debito": 0
+      },
+      "esperado": {
+       "credito": 0,
+       "debito": 0
+      }
+     },
+     "cedulas": null,
+     "dia": "D+0",
+     "motivo": "",
+     "obs": "",
+     "pix": 0,
+     "turno": 2
+    },
+    "diferenca": 0,
+    "esperado": 22300,
+    "fechada_por": "Ana",
+    "id": 2
+   }
+  ],
+  "movimentos": [
+   {
+    "caixa": "Gaveta do balcão",
+    "cancelado": null,
+    "categoria": "diferenca",
+    "categoria_nome": "Diferença de caixa",
+    "chave": null,
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Sobra na abertura: Troco inicial",
+    "detalhes": {
+     "motivo": "Troco inicial"
+    },
+    "direcao": "entrada",
+    "forma": "dinheiro",
+    "id": "1",
+    "origem": "ajuste_abertura",
+    "pedido": null,
+    "repasse": null,
+    "sessao": 1,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 10000
+   },
+   {
+    "caixa": "Gaveta do balcão",
+    "cancelado": null,
+    "categoria": "venda_delivery",
+    "categoria_nome": "Vendas delivery",
+    "chave": "cx1:P1:0",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Entrega #1001 · João",
+    "detalhes": {
+     "hora": "HORA",
+     "recebido": 50,
+     "ref": "P1",
+     "tipo": "entrega",
+     "troco": 15,
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "dinheiro",
+    "id": "2",
+    "origem": "venda",
+    "pedido": 1001,
+    "repasse": null,
+    "sessao": 1,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Leo",
+    "valor": 3000
+   },
+   {
+    "caixa": "Gaveta do balcão",
+    "cancelado": null,
+    "categoria": "taxa_entrega",
+    "categoria_nome": "Taxa de entrega recebida",
+    "chave": "cx1:P1:0:taxa",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Taxa de entrega · Entrega #1001 · João",
+    "detalhes": {
+     "hora": "HORA",
+     "recebido": 50,
+     "ref": "P1",
+     "tipo": "entrega",
+     "troco": 15,
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "dinheiro",
+    "id": "3",
+    "origem": "venda",
+    "pedido": 1001,
+    "repasse": null,
+    "sessao": 1,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Leo",
+    "valor": 500
+   },
+   {
+    "caixa": "Maquininha (a receber)",
+    "cancelado": null,
+    "categoria": "venda_delivery",
+    "categoria_nome": "Vendas delivery",
+    "chave": "cx1:P2:0",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Entrega #1002 · Rita",
+    "detalhes": {
+     "hora": "HORA",
+     "ref": "P2",
+     "tipo": "entrega",
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "credito",
+    "id": "4",
+    "origem": "venda",
+    "pedido": 1002,
+    "repasse": null,
+    "sessao": null,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Leo",
+    "valor": 4000
+   },
+   {
+    "caixa": "Maquininha (a receber)",
+    "cancelado": null,
+    "categoria": "taxa_entrega",
+    "categoria_nome": "Taxa de entrega recebida",
+    "chave": "cx1:P2:0:taxa",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Taxa de entrega · Entrega #1002 · Rita",
+    "detalhes": {
+     "hora": "HORA",
+     "ref": "P2",
+     "tipo": "entrega",
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "credito",
+    "id": "5",
+    "origem": "venda",
+    "pedido": 1002,
+    "repasse": null,
+    "sessao": null,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Leo",
+    "valor": 600
+   },
+   {
+    "caixa": "Conta Pix / Banco",
+    "cancelado": null,
+    "categoria": "venda_balcao",
+    "categoria_nome": "Vendas balcão",
+    "chave": "cx1:P3:0",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Retirada #1003 · Bia",
+    "detalhes": {
+     "hora": "HORA",
+     "ref": "P3",
+     "tipo": "balcao",
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "pix",
+    "id": "6",
+    "origem": "venda",
+    "pedido": 1003,
+    "repasse": null,
+    "sessao": null,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 2200
+   },
+   {
+    "caixa": "Maquininha (a receber)",
+    "cancelado": {
+     "em": "HORA",
+     "motivo": "Era crédito",
+     "por": "Ana",
+     "tipo": "correcao"
+    },
+    "categoria": "venda_balcao",
+    "categoria_nome": "Vendas balcão",
+    "chave": "cx1:P4:0",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Retirada #1004 · Duda",
+    "detalhes": {
+     "hora": "HORA",
+     "ref": "P4",
+     "tipo": "balcao",
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "debito",
+    "id": "7",
+    "origem": "venda",
+    "pedido": 1004,
+    "repasse": null,
+    "sessao": null,
+    "status": "cancelado",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 1800
+   },
+   {
+    "caixa": "Maquininha (a receber)",
+    "cancelado": null,
+    "categoria": "venda_balcao",
+    "categoria_nome": "Vendas balcão",
+    "chave": "cx1:P4:1",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Retirada #1004 · Duda",
+    "detalhes": {
+     "correcao": {
+      "antes": {
+       "forma": "debito",
+       "recebido": null,
+       "ref": "Retirada #1004 · Duda",
+       "troco": null,
+       "valor": 18
+      },
+      "depois": {
+       "forma": "credito",
+       "recebido": null,
+       "ref": "Retirada #1004 · Duda",
+       "troco": null,
+       "valor": 18
+      },
+      "em": "HORA",
+      "motivo": "Era crédito",
+      "por": "Ana"
+     },
+     "hora": "HORA",
+     "ref": "P4",
+     "tipo": "balcao",
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "credito",
+    "id": "8",
+    "origem": "venda",
+    "pedido": 1004,
+    "repasse": null,
+    "sessao": null,
+    "status": "ativo",
+    "substitui": "7",
+    "usuario": "Ana",
+    "valor": 1800
+   },
+   {
+    "caixa": "Maquininha (a receber)",
+    "cancelado": {
+     "em": "HORA",
+     "motivo": "Cliente pagou no Pix",
+     "por": "Ana",
+     "tipo": "correcao"
+    },
+    "categoria": "venda_balcao",
+    "categoria_nome": "Vendas balcão",
+    "chave": "cx1:P5:0",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Retirada #1005 · Eva",
+    "detalhes": {
+     "hora": "HORA",
+     "ref": "P5",
+     "tipo": "balcao",
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "debito",
+    "id": "9",
+    "origem": "venda",
+    "pedido": 1005,
+    "repasse": null,
+    "sessao": null,
+    "status": "cancelado",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 2750
+   },
+   {
+    "caixa": "Conta Pix / Banco",
+    "cancelado": null,
+    "categoria": "venda_balcao",
+    "categoria_nome": "Vendas balcão",
+    "chave": "cx1:P5:1",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Retirada #1005 · Eva",
+    "detalhes": {
+     "correcao": {
+      "antes": {
+       "caixa": 4,
+       "caixaNome": "Maquininha (a receber)",
+       "forma": "debito",
+       "recebido": null,
+       "ref": "Retirada #1005 · Eva",
+       "troco": null,
+       "valor": 27.5
+      },
+      "depois": {
+       "caixa": 3,
+       "caixaNome": "Conta Pix / Banco",
+       "forma": "pix",
+       "recebido": null,
+       "ref": "Retirada #1005 · Eva",
+       "troco": null,
+       "valor": 27.5
+      },
+      "em": "HORA",
+      "motivo": "Cliente pagou no Pix",
+      "por": "Ana"
+     },
+     "hora": "HORA",
+     "ref": "P5",
+     "tipo": "balcao",
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "pix",
+    "id": "10",
+    "origem": "venda",
+    "pedido": 1005,
+    "repasse": null,
+    "sessao": null,
+    "status": "ativo",
+    "substitui": "9",
+    "usuario": "Ana",
+    "valor": 2750
+   },
+   {
+    "caixa": "Gaveta do balcão",
+    "cancelado": {
+     "em": "HORA",
+     "motivo": "Desconto combinado",
+     "por": "Dono",
+     "tipo": "correcao"
+    },
+    "categoria": "venda_balcao",
+    "categoria_nome": "Vendas balcão",
+    "chave": "cx1:P6:0",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Retirada #1006 · Fábio",
+    "detalhes": {
+     "hora": "HORA",
+     "recebido": 30,
+     "ref": "P6",
+     "tipo": "balcao",
+     "troco": 0,
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "dinheiro",
+    "id": "11",
+    "origem": "venda",
+    "pedido": 1006,
+    "repasse": null,
+    "sessao": 1,
+    "status": "cancelado",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 3000
+   },
+   {
+    "caixa": "Gaveta do balcão",
+    "cancelado": null,
+    "categoria": "venda_balcao",
+    "categoria_nome": "Vendas balcão",
+    "chave": "cx1:P6:1",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Retirada #1006 · Fábio",
+    "detalhes": {
+     "correcao": {
+      "antes": {
+       "forma": "dinheiro",
+       "recebido": 30,
+       "ref": "Retirada #1006 · Fábio",
+       "troco": 0,
+       "valor": 30
+      },
+      "depois": {
+       "forma": "dinheiro",
+       "recebido": 30,
+       "ref": "Retirada #1006 · Fábio",
+       "troco": 0,
+       "valor": 28
+      },
+      "em": "HORA",
+      "motivo": "Desconto combinado",
+      "por": "Dono"
+     },
+     "hora": "HORA",
+     "recebido": 30,
+     "ref": "P6",
+     "tipo": "balcao",
+     "troco": 0,
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "dinheiro",
+    "id": "12",
+    "origem": "venda",
+    "pedido": 1006,
+    "repasse": null,
+    "sessao": 1,
+    "status": "ativo",
+    "substitui": "11",
+    "usuario": "Ana",
+    "valor": 2800
+   },
+   {
+    "caixa": "Gaveta do balcão",
+    "cancelado": null,
+    "categoria": "venda_salao",
+    "categoria_nome": "Vendas no salão (mesas)",
+    "chave": "cx1:P7:0",
+    "comanda": 2001,
+    "data": "D+0",
+    "descricao": "Mesa 05 · comanda #2001",
+    "detalhes": {
+     "divisao": 3,
+     "hora": "HORA",
+     "recebido": 50,
+     "ref": "P7",
+     "tipo": "comanda",
+     "troco": 10,
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "dinheiro",
+    "id": "13",
+    "origem": "venda",
+    "pedido": null,
+    "repasse": null,
+    "sessao": 1,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Gil",
+    "valor": 4000
+   },
+   {
+    "caixa": "Maquininha (a receber)",
+    "cancelado": null,
+    "categoria": "venda_salao",
+    "categoria_nome": "Vendas no salão (mesas)",
+    "chave": "cx1:P8:0",
+    "comanda": 2001,
+    "data": "D+0",
+    "descricao": "Mesa 05 · comanda #2001",
+    "detalhes": {
+     "divisao": 3,
+     "hora": "HORA",
+     "ref": "P8",
+     "tipo": "comanda",
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "debito",
+    "id": "14",
+    "origem": "venda",
+    "pedido": null,
+    "repasse": null,
+    "sessao": null,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Gil",
+    "valor": 3000
+   },
+   {
+    "caixa": "Conta Pix / Banco",
+    "cancelado": null,
+    "categoria": "venda_salao",
+    "categoria_nome": "Vendas no salão (mesas)",
+    "chave": "cx1:P9:0",
+    "comanda": 2001,
+    "data": "D+0",
+    "descricao": "Mesa 05 · comanda #2001",
+    "detalhes": {
+     "divisao": 3,
+     "hora": "HORA",
+     "ref": "P9",
+     "tipo": "comanda",
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "pix",
+    "id": "15",
+    "origem": "venda",
+    "pedido": null,
+    "repasse": null,
+    "sessao": null,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Gil",
+    "valor": 2000
+   },
+   {
+    "caixa": "Maquininha (a receber)",
+    "cancelado": {
+     "em": "HORA",
+     "motivo": "Estorno · pedido #1007 cancelado: Cliente desistiu",
+     "por": "Ana",
+     "tipo": "estorno"
+    },
+    "categoria": "venda_delivery",
+    "categoria_nome": "Vendas delivery",
+    "chave": "cx1:P10:0",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Entrega #1007 · Gabi · pagamento antecipado",
+    "detalhes": {
+     "antecipado": true,
+     "hora": "HORA",
+     "ref": "P10",
+     "tipo": "entrega",
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "credito",
+    "id": "16",
+    "origem": "venda",
+    "pedido": 1007,
+    "repasse": null,
+    "sessao": null,
+    "status": "cancelado",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 3400
+   },
+   {
+    "caixa": "Maquininha (a receber)",
+    "cancelado": {
+     "em": "HORA",
+     "motivo": "Estorno · pedido #1007 cancelado: Cliente desistiu",
+     "por": "Ana",
+     "tipo": "estorno"
+    },
+    "categoria": "taxa_entrega",
+    "categoria_nome": "Taxa de entrega recebida",
+    "chave": "cx1:P10:0:taxa",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Taxa de entrega · Entrega #1007 · Gabi · pagamento antecipado",
+    "detalhes": {
+     "antecipado": true,
+     "hora": "HORA",
+     "ref": "P10",
+     "tipo": "entrega",
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "credito",
+    "id": "17",
+    "origem": "venda",
+    "pedido": 1007,
+    "repasse": null,
+    "sessao": null,
+    "status": "cancelado",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 600
+   },
+   {
+    "caixa": "Gaveta do balcão",
+    "cancelado": null,
+    "categoria": "venda_delivery",
+    "categoria_nome": "Vendas delivery",
+    "chave": "cx1:P11:0",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Entrega #1008 · Hugo · pagamento antecipado",
+    "detalhes": {
+     "antecipado": true,
+     "hora": "HORA",
+     "recebido": 25,
+     "ref": "P11",
+     "tipo": "entrega",
+     "troco": 0,
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "dinheiro",
+    "id": "18",
+    "origem": "venda",
+    "pedido": 1008,
+    "repasse": null,
+    "sessao": 1,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 2000
+   },
+   {
+    "caixa": "Gaveta do balcão",
+    "cancelado": null,
+    "categoria": "taxa_entrega",
+    "categoria_nome": "Taxa de entrega recebida",
+    "chave": "cx1:P11:0:taxa",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Taxa de entrega · Entrega #1008 · Hugo · pagamento antecipado",
+    "detalhes": {
+     "antecipado": true,
+     "hora": "HORA",
+     "recebido": 25,
+     "ref": "P11",
+     "tipo": "entrega",
+     "troco": 0,
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "dinheiro",
+    "id": "19",
+    "origem": "venda",
+    "pedido": 1008,
+    "repasse": null,
+    "sessao": 1,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 500
+   },
+   {
+    "caixa": "Conta Pix / Banco",
+    "cancelado": null,
+    "categoria": "venda_balcao",
+    "categoria_nome": "Vendas balcão",
+    "chave": "cx1:P12:0",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Retirada #1009 · Íris · pagamento antecipado",
+    "detalhes": {
+     "antecipado": true,
+     "hora": "HORA",
+     "ref": "P12",
+     "tipo": "balcao",
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "pix",
+    "id": "20",
+    "origem": "venda",
+    "pedido": 1009,
+    "repasse": null,
+    "sessao": null,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 1990
+   },
+   {
+    "caixa": "Gaveta do balcão",
+    "cancelado": null,
+    "categoria": "diferenca",
+    "categoria_nome": "Diferença de caixa",
+    "chave": null,
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Sobra na abertura: Troco do cofre",
+    "detalhes": {
+     "motivo": "Troco do cofre"
+    },
+    "direcao": "entrada",
+    "forma": "dinheiro",
+    "id": "21",
+    "origem": "ajuste_abertura",
+    "pedido": null,
+    "repasse": null,
+    "sessao": 2,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 2000
+   },
+   {
+    "caixa": "Gaveta do balcão",
+    "cancelado": null,
+    "categoria": "estorno",
+    "categoria_nome": "Estorno",
+    "chave": "pedido:1008:devolucao",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Estorno do pedido #1008 · Cliente desistiu",
+    "detalhes": {
+     "devolucao": true,
+     "motivo": "Cliente desistiu",
+     "pagamentoMov": "P11",
+     "pagoEm": "HORA",
+     "pedido": 1008
+    },
+    "direcao": "saida",
+    "forma": "dinheiro",
+    "id": "22",
+    "origem": "estorno",
+    "pedido": 1008,
+    "repasse": null,
+    "sessao": 2,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 2500
+   },
+   {
+    "caixa": "Conta Pix / Banco",
+    "cancelado": null,
+    "categoria": "estorno",
+    "categoria_nome": "Estorno",
+    "chave": "pedido:1009:devolucao",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Estorno do pedido #1009 · Cliente desistiu",
+    "detalhes": {
+     "devolucao": true,
+     "motivo": "Cliente desistiu",
+     "pagamentoMov": "P12",
+     "pagoEm": "HORA",
+     "pedido": 1009
+    },
+    "direcao": "saida",
+    "forma": "pix",
+    "id": "23",
+    "origem": "estorno",
+    "pedido": 1009,
+    "repasse": null,
+    "sessao": null,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 1990
+   },
+   {
+    "caixa": "Maquininha (a receber)",
+    "cancelado": null,
+    "categoria": "venda_balcao",
+    "categoria_nome": "Vendas balcão",
+    "chave": "cx2:P13:0",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Retirada #1010 · Jó",
+    "detalhes": {
+     "hora": "HORA",
+     "ref": "P13",
+     "tipo": "balcao",
+     "turno": "2"
+    },
+    "direcao": "entrada",
+    "forma": "debito",
+    "id": "24",
+    "origem": "venda",
+    "pedido": 1010,
+    "repasse": null,
+    "sessao": null,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 1200
+   }
+  ],
+  "saldos": [
+   {
+    "caixa": "Gaveta do balcão",
+    "cartao": 0,
+    "dinheiro": 22300,
+    "outros": 0,
+    "pix": 0,
+    "recebe": [
+     "dinheiro"
+    ],
+    "saldo": 22300
+   },
+   {
+    "caixa": "Cofre",
+    "cartao": 0,
+    "dinheiro": 0,
+    "outros": 0,
+    "pix": 0,
+    "recebe": [],
+    "saldo": 0
+   },
+   {
+    "caixa": "Conta Pix / Banco",
+    "cartao": 0,
+    "dinheiro": 0,
+    "outros": 0,
+    "pix": 6950,
+    "recebe": [
+     "pix"
+    ],
+    "saldo": 6950
+   },
+   {
+    "caixa": "Maquininha (a receber)",
+    "cartao": 10600,
+    "dinheiro": 0,
+    "outros": 0,
+    "pix": 0,
+    "recebe": [
+     "cartao"
+    ],
+    "saldo": 10600
+   }
+  ],
+  "totais": [
+   {
+    "caixa": "Gaveta do balcão",
+    "credito": 0,
+    "debito": 0,
+    "entrou": 12800,
+    "pix": 0,
+    "qtd": 6,
+    "saiu": 0,
+    "sessao": 1,
+    "vendas": 4
+   },
+   {
+    "caixa": "Gaveta do balcão",
+    "credito": 0,
+    "debito": 0,
+    "entrou": 0,
+    "pix": 0,
+    "qtd": 1,
+    "saiu": 2500,
+    "sessao": 2,
+    "vendas": 0
+   }
+  ]
+ },
+ "loja nova": {
+  "dias": [
+   {
+    "aberto": false,
+    "ajustes": {
+     "acrescimos": 0,
+     "descontos": 0,
+     "qtdAcrescimos": 0,
+     "qtdDescontos": 0
+    },
+    "correcoes": 3,
+    "id": 1,
+    "pix": 89.4,
+    "porForma": {
+     "credito": 64,
+     "debito": 30,
+     "dinheiro": 128,
+     "pix": 89.4
+    },
+    "rapidas": {
+     "desfeitas": 0,
+     "porForma": {
+      "credito": 0,
+      "debito": 0,
+      "dinheiro": 0,
+      "pix": 0
+     },
+     "qtd": 0,
+     "recebido": 0,
+     "total": 0,
+     "troco": 0
+    },
+    "vendas": 311.4
+   },
+   {
+    "aberto": false,
+    "ajustes": {
+     "acrescimos": 0,
+     "descontos": 0,
+     "qtdAcrescimos": 0,
+     "qtdDescontos": 0
+    },
+    "correcoes": 0,
+    "id": 2,
+    "pix": 0,
+    "porForma": {
+     "credito": 0,
+     "debito": 12,
+     "dinheiro": 0,
+     "pix": 0
+    },
+    "rapidas": {
+     "desfeitas": 0,
+     "porForma": {
+      "credito": 0,
+      "debito": 0,
+      "dinheiro": 0,
+      "pix": 0
+     },
+     "qtd": 0,
+     "recebido": 0,
+     "total": 0,
+     "troco": 0
+    },
+    "vendas": 12
+   }
+  ],
+  "fechamentos": [
+   {
+    "aberta": false,
+    "aberta_por": "Ana",
+    "caixa": "Caixa 1",
+    "contado": 22800,
+    "dados": {
+     "abertura": {
+      "contado": 10000,
+      "diferenca": 10000,
+      "esperado": 0,
+      "motivo": "Troco inicial"
+     },
+     "cartao": {
+      "contado": {
+       "credito": 64,
+       "debito": 30
+      },
+      "esperado": {
+       "credito": 64,
+       "debito": 30
+      }
+     },
+     "cedulas": null,
+     "dia": "D+0",
+     "motivo": "",
+     "obs": "",
+     "pix": 89.4,
+     "turno": 1
+    },
+    "diferenca": 0,
+    "esperado": 22800,
+    "fechada_por": "Ana",
+    "id": 1
+   },
+   {
+    "aberta": false,
+    "aberta_por": "Ana",
+    "caixa": "Caixa 1",
+    "contado": 22300,
+    "dados": {
+     "abertura": {
+      "contado": 24800,
+      "diferenca": 2000,
+      "esperado": 22800,
+      "motivo": "Troco do cofre"
+     },
+     "cartao": {
+      "contado": {
+       "credito": 0,
+       "debito": 12
+      },
+      "esperado": {
+       "credito": 0,
+       "debito": 12
+      }
+     },
+     "cedulas": null,
+     "dia": "D+0",
+     "motivo": "",
+     "obs": "",
+     "pix": -19.9,
+     "turno": 2
+    },
+    "diferenca": 0,
+    "esperado": 22300,
+    "fechada_por": "Ana",
+    "id": 2
+   }
+  ],
+  "movimentos": [
+   {
+    "caixa": "Caixa 1",
+    "cancelado": null,
+    "categoria": "diferenca",
+    "categoria_nome": "Diferença de caixa",
+    "chave": null,
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Sobra na abertura: Troco inicial",
+    "detalhes": {
+     "motivo": "Troco inicial"
+    },
+    "direcao": "entrada",
+    "forma": "dinheiro",
+    "id": "1",
+    "origem": "ajuste_abertura",
+    "pedido": null,
+    "repasse": null,
+    "sessao": 1,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 10000
+   },
+   {
+    "caixa": "Caixa 1",
+    "cancelado": null,
+    "categoria": "venda_delivery",
+    "categoria_nome": "Vendas delivery",
+    "chave": "cx1:P1:0",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Entrega #1001 · João",
+    "detalhes": {
+     "hora": "HORA",
+     "recebido": 50,
+     "ref": "P1",
+     "tipo": "entrega",
+     "troco": 15,
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "dinheiro",
+    "id": "2",
+    "origem": "venda",
+    "pedido": 1001,
+    "repasse": null,
+    "sessao": 1,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Leo",
+    "valor": 3000
+   },
+   {
+    "caixa": "Caixa 1",
+    "cancelado": null,
+    "categoria": "taxa_entrega",
+    "categoria_nome": "Taxa de entrega recebida",
+    "chave": "cx1:P1:0:taxa",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Taxa de entrega · Entrega #1001 · João",
+    "detalhes": {
+     "hora": "HORA",
+     "recebido": 50,
+     "ref": "P1",
+     "tipo": "entrega",
+     "troco": 15,
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "dinheiro",
+    "id": "3",
+    "origem": "venda",
+    "pedido": 1001,
+    "repasse": null,
+    "sessao": 1,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Leo",
+    "valor": 500
+   },
+   {
+    "caixa": "Caixa 1",
+    "cancelado": null,
+    "categoria": "venda_delivery",
+    "categoria_nome": "Vendas delivery",
+    "chave": "cx1:P2:0",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Entrega #1002 · Rita",
+    "detalhes": {
+     "hora": "HORA",
+     "ref": "P2",
+     "tipo": "entrega",
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "credito",
+    "id": "4",
+    "origem": "venda",
+    "pedido": 1002,
+    "repasse": null,
+    "sessao": 1,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Leo",
+    "valor": 4000
+   },
+   {
+    "caixa": "Caixa 1",
+    "cancelado": null,
+    "categoria": "taxa_entrega",
+    "categoria_nome": "Taxa de entrega recebida",
+    "chave": "cx1:P2:0:taxa",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Taxa de entrega · Entrega #1002 · Rita",
+    "detalhes": {
+     "hora": "HORA",
+     "ref": "P2",
+     "tipo": "entrega",
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "credito",
+    "id": "5",
+    "origem": "venda",
+    "pedido": 1002,
+    "repasse": null,
+    "sessao": 1,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Leo",
+    "valor": 600
+   },
+   {
+    "caixa": "Caixa 1",
+    "cancelado": null,
+    "categoria": "venda_balcao",
+    "categoria_nome": "Vendas balcão",
+    "chave": "cx1:P3:0",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Retirada #1003 · Bia",
+    "detalhes": {
+     "hora": "HORA",
+     "ref": "P3",
+     "tipo": "balcao",
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "pix",
+    "id": "6",
+    "origem": "venda",
+    "pedido": 1003,
+    "repasse": null,
+    "sessao": 1,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 2200
+   },
+   {
+    "caixa": "Caixa 1",
+    "cancelado": {
+     "em": "HORA",
+     "motivo": "Era crédito",
+     "por": "Ana",
+     "tipo": "correcao"
+    },
+    "categoria": "venda_balcao",
+    "categoria_nome": "Vendas balcão",
+    "chave": "cx1:P4:0",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Retirada #1004 · Duda",
+    "detalhes": {
+     "hora": "HORA",
+     "ref": "P4",
+     "tipo": "balcao",
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "debito",
+    "id": "7",
+    "origem": "venda",
+    "pedido": 1004,
+    "repasse": null,
+    "sessao": 1,
+    "status": "cancelado",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 1800
+   },
+   {
+    "caixa": "Caixa 1",
+    "cancelado": null,
+    "categoria": "venda_balcao",
+    "categoria_nome": "Vendas balcão",
+    "chave": "cx1:P4:1",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Retirada #1004 · Duda",
+    "detalhes": {
+     "correcao": {
+      "antes": {
+       "forma": "debito",
+       "recebido": null,
+       "ref": "Retirada #1004 · Duda",
+       "troco": null,
+       "valor": 18
+      },
+      "depois": {
+       "forma": "credito",
+       "recebido": null,
+       "ref": "Retirada #1004 · Duda",
+       "troco": null,
+       "valor": 18
+      },
+      "em": "HORA",
+      "motivo": "Era crédito",
+      "por": "Ana"
+     },
+     "hora": "HORA",
+     "ref": "P4",
+     "tipo": "balcao",
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "credito",
+    "id": "8",
+    "origem": "venda",
+    "pedido": 1004,
+    "repasse": null,
+    "sessao": 1,
+    "status": "ativo",
+    "substitui": "7",
+    "usuario": "Ana",
+    "valor": 1800
+   },
+   {
+    "caixa": "Caixa 1",
+    "cancelado": {
+     "em": "HORA",
+     "motivo": "Cliente pagou no Pix",
+     "por": "Ana",
+     "tipo": "correcao"
+    },
+    "categoria": "venda_balcao",
+    "categoria_nome": "Vendas balcão",
+    "chave": "cx1:P5:0",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Retirada #1005 · Eva",
+    "detalhes": {
+     "hora": "HORA",
+     "ref": "P5",
+     "tipo": "balcao",
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "debito",
+    "id": "9",
+    "origem": "venda",
+    "pedido": 1005,
+    "repasse": null,
+    "sessao": 1,
+    "status": "cancelado",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 2750
+   },
+   {
+    "caixa": "Caixa 1",
+    "cancelado": null,
+    "categoria": "venda_balcao",
+    "categoria_nome": "Vendas balcão",
+    "chave": "cx1:P5:1",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Retirada #1005 · Eva",
+    "detalhes": {
+     "correcao": {
+      "antes": {
+       "forma": "debito",
+       "recebido": null,
+       "ref": "Retirada #1005 · Eva",
+       "troco": null,
+       "valor": 27.5
+      },
+      "depois": {
+       "forma": "pix",
+       "recebido": null,
+       "ref": "Retirada #1005 · Eva",
+       "troco": null,
+       "valor": 27.5
+      },
+      "em": "HORA",
+      "motivo": "Cliente pagou no Pix",
+      "por": "Ana"
+     },
+     "hora": "HORA",
+     "ref": "P5",
+     "tipo": "balcao",
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "pix",
+    "id": "10",
+    "origem": "venda",
+    "pedido": 1005,
+    "repasse": null,
+    "sessao": 1,
+    "status": "ativo",
+    "substitui": "9",
+    "usuario": "Ana",
+    "valor": 2750
+   },
+   {
+    "caixa": "Caixa 1",
+    "cancelado": {
+     "em": "HORA",
+     "motivo": "Desconto combinado",
+     "por": "Dono",
+     "tipo": "correcao"
+    },
+    "categoria": "venda_balcao",
+    "categoria_nome": "Vendas balcão",
+    "chave": "cx1:P6:0",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Retirada #1006 · Fábio",
+    "detalhes": {
+     "hora": "HORA",
+     "recebido": 30,
+     "ref": "P6",
+     "tipo": "balcao",
+     "troco": 0,
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "dinheiro",
+    "id": "11",
+    "origem": "venda",
+    "pedido": 1006,
+    "repasse": null,
+    "sessao": 1,
+    "status": "cancelado",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 3000
+   },
+   {
+    "caixa": "Caixa 1",
+    "cancelado": null,
+    "categoria": "venda_balcao",
+    "categoria_nome": "Vendas balcão",
+    "chave": "cx1:P6:1",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Retirada #1006 · Fábio",
+    "detalhes": {
+     "correcao": {
+      "antes": {
+       "forma": "dinheiro",
+       "recebido": 30,
+       "ref": "Retirada #1006 · Fábio",
+       "troco": 0,
+       "valor": 30
+      },
+      "depois": {
+       "forma": "dinheiro",
+       "recebido": 30,
+       "ref": "Retirada #1006 · Fábio",
+       "troco": 0,
+       "valor": 28
+      },
+      "em": "HORA",
+      "motivo": "Desconto combinado",
+      "por": "Dono"
+     },
+     "hora": "HORA",
+     "recebido": 30,
+     "ref": "P6",
+     "tipo": "balcao",
+     "troco": 0,
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "dinheiro",
+    "id": "12",
+    "origem": "venda",
+    "pedido": 1006,
+    "repasse": null,
+    "sessao": 1,
+    "status": "ativo",
+    "substitui": "11",
+    "usuario": "Ana",
+    "valor": 2800
+   },
+   {
+    "caixa": "Caixa 1",
+    "cancelado": null,
+    "categoria": "venda_salao",
+    "categoria_nome": "Vendas no salão (mesas)",
+    "chave": "cx1:P7:0",
+    "comanda": 2001,
+    "data": "D+0",
+    "descricao": "Mesa 05 · comanda #2001",
+    "detalhes": {
+     "divisao": 3,
+     "hora": "HORA",
+     "recebido": 50,
+     "ref": "P7",
+     "tipo": "comanda",
+     "troco": 10,
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "dinheiro",
+    "id": "13",
+    "origem": "venda",
+    "pedido": null,
+    "repasse": null,
+    "sessao": 1,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Gil",
+    "valor": 4000
+   },
+   {
+    "caixa": "Caixa 1",
+    "cancelado": null,
+    "categoria": "venda_salao",
+    "categoria_nome": "Vendas no salão (mesas)",
+    "chave": "cx1:P8:0",
+    "comanda": 2001,
+    "data": "D+0",
+    "descricao": "Mesa 05 · comanda #2001",
+    "detalhes": {
+     "divisao": 3,
+     "hora": "HORA",
+     "ref": "P8",
+     "tipo": "comanda",
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "debito",
+    "id": "14",
+    "origem": "venda",
+    "pedido": null,
+    "repasse": null,
+    "sessao": 1,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Gil",
+    "valor": 3000
+   },
+   {
+    "caixa": "Caixa 1",
+    "cancelado": null,
+    "categoria": "venda_salao",
+    "categoria_nome": "Vendas no salão (mesas)",
+    "chave": "cx1:P9:0",
+    "comanda": 2001,
+    "data": "D+0",
+    "descricao": "Mesa 05 · comanda #2001",
+    "detalhes": {
+     "divisao": 3,
+     "hora": "HORA",
+     "ref": "P9",
+     "tipo": "comanda",
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "pix",
+    "id": "15",
+    "origem": "venda",
+    "pedido": null,
+    "repasse": null,
+    "sessao": 1,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Gil",
+    "valor": 2000
+   },
+   {
+    "caixa": "Caixa 1",
+    "cancelado": {
+     "em": "HORA",
+     "motivo": "Estorno · pedido #1007 cancelado: Cliente desistiu",
+     "por": "Ana",
+     "tipo": "estorno"
+    },
+    "categoria": "venda_delivery",
+    "categoria_nome": "Vendas delivery",
+    "chave": "cx1:P10:0",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Entrega #1007 · Gabi · pagamento antecipado",
+    "detalhes": {
+     "antecipado": true,
+     "hora": "HORA",
+     "ref": "P10",
+     "tipo": "entrega",
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "credito",
+    "id": "16",
+    "origem": "venda",
+    "pedido": 1007,
+    "repasse": null,
+    "sessao": 1,
+    "status": "cancelado",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 3400
+   },
+   {
+    "caixa": "Caixa 1",
+    "cancelado": {
+     "em": "HORA",
+     "motivo": "Estorno · pedido #1007 cancelado: Cliente desistiu",
+     "por": "Ana",
+     "tipo": "estorno"
+    },
+    "categoria": "taxa_entrega",
+    "categoria_nome": "Taxa de entrega recebida",
+    "chave": "cx1:P10:0:taxa",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Taxa de entrega · Entrega #1007 · Gabi · pagamento antecipado",
+    "detalhes": {
+     "antecipado": true,
+     "hora": "HORA",
+     "ref": "P10",
+     "tipo": "entrega",
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "credito",
+    "id": "17",
+    "origem": "venda",
+    "pedido": 1007,
+    "repasse": null,
+    "sessao": 1,
+    "status": "cancelado",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 600
+   },
+   {
+    "caixa": "Caixa 1",
+    "cancelado": null,
+    "categoria": "venda_delivery",
+    "categoria_nome": "Vendas delivery",
+    "chave": "cx1:P11:0",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Entrega #1008 · Hugo · pagamento antecipado",
+    "detalhes": {
+     "antecipado": true,
+     "hora": "HORA",
+     "recebido": 25,
+     "ref": "P11",
+     "tipo": "entrega",
+     "troco": 0,
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "dinheiro",
+    "id": "18",
+    "origem": "venda",
+    "pedido": 1008,
+    "repasse": null,
+    "sessao": 1,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 2000
+   },
+   {
+    "caixa": "Caixa 1",
+    "cancelado": null,
+    "categoria": "taxa_entrega",
+    "categoria_nome": "Taxa de entrega recebida",
+    "chave": "cx1:P11:0:taxa",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Taxa de entrega · Entrega #1008 · Hugo · pagamento antecipado",
+    "detalhes": {
+     "antecipado": true,
+     "hora": "HORA",
+     "recebido": 25,
+     "ref": "P11",
+     "tipo": "entrega",
+     "troco": 0,
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "dinheiro",
+    "id": "19",
+    "origem": "venda",
+    "pedido": 1008,
+    "repasse": null,
+    "sessao": 1,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 500
+   },
+   {
+    "caixa": "Caixa 1",
+    "cancelado": null,
+    "categoria": "venda_balcao",
+    "categoria_nome": "Vendas balcão",
+    "chave": "cx1:P12:0",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Retirada #1009 · Íris · pagamento antecipado",
+    "detalhes": {
+     "antecipado": true,
+     "hora": "HORA",
+     "ref": "P12",
+     "tipo": "balcao",
+     "turno": "1"
+    },
+    "direcao": "entrada",
+    "forma": "pix",
+    "id": "20",
+    "origem": "venda",
+    "pedido": 1009,
+    "repasse": null,
+    "sessao": 1,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 1990
+   },
+   {
+    "caixa": "Caixa 1",
+    "cancelado": null,
+    "categoria": "diferenca",
+    "categoria_nome": "Diferença de caixa",
+    "chave": null,
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Sobra na abertura: Troco do cofre",
+    "detalhes": {
+     "motivo": "Troco do cofre"
+    },
+    "direcao": "entrada",
+    "forma": "dinheiro",
+    "id": "21",
+    "origem": "ajuste_abertura",
+    "pedido": null,
+    "repasse": null,
+    "sessao": 2,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 2000
+   },
+   {
+    "caixa": "Caixa 1",
+    "cancelado": null,
+    "categoria": "estorno",
+    "categoria_nome": "Estorno",
+    "chave": "pedido:1008:devolucao",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Estorno do pedido #1008 · Cliente desistiu",
+    "detalhes": {
+     "devolucao": true,
+     "motivo": "Cliente desistiu",
+     "pagamentoMov": "P11",
+     "pagoEm": "HORA",
+     "pedido": 1008
+    },
+    "direcao": "saida",
+    "forma": "dinheiro",
+    "id": "22",
+    "origem": "estorno",
+    "pedido": 1008,
+    "repasse": null,
+    "sessao": 2,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 2500
+   },
+   {
+    "caixa": "Caixa 1",
+    "cancelado": null,
+    "categoria": "estorno",
+    "categoria_nome": "Estorno",
+    "chave": "pedido:1009:devolucao",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Estorno do pedido #1009 · Cliente desistiu",
+    "detalhes": {
+     "devolucao": true,
+     "motivo": "Cliente desistiu",
+     "pagamentoMov": "P12",
+     "pagoEm": "HORA",
+     "pedido": 1009
+    },
+    "direcao": "saida",
+    "forma": "pix",
+    "id": "23",
+    "origem": "estorno",
+    "pedido": 1009,
+    "repasse": null,
+    "sessao": 2,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 1990
+   },
+   {
+    "caixa": "Caixa 1",
+    "cancelado": null,
+    "categoria": "venda_balcao",
+    "categoria_nome": "Vendas balcão",
+    "chave": "cx2:P13:0",
+    "comanda": null,
+    "data": "D+0",
+    "descricao": "Retirada #1010 · Jó",
+    "detalhes": {
+     "hora": "HORA",
+     "ref": "P13",
+     "tipo": "balcao",
+     "turno": "2"
+    },
+    "direcao": "entrada",
+    "forma": "debito",
+    "id": "24",
+    "origem": "venda",
+    "pedido": 1010,
+    "repasse": null,
+    "sessao": 2,
+    "status": "ativo",
+    "substitui": null,
+    "usuario": "Ana",
+    "valor": 1200
+   }
+  ],
+  "saldos": [
+   {
+    "caixa": "Caixa 1",
+    "cartao": 10600,
+    "dinheiro": 22300,
+    "outros": 0,
+    "pix": 6950,
+    "recebe": [
+     "dinheiro",
+     "cartao",
+     "pix"
+    ],
+    "saldo": 39850
+   },
+   {
+    "caixa": "Cofre",
+    "cartao": 0,
+    "dinheiro": 0,
+    "outros": 0,
+    "pix": 0,
+    "recebe": [],
+    "saldo": 0
+   }
+  ],
+  "totais": [
+   {
+    "caixa": "Caixa 1",
+    "credito": 6400,
+    "debito": 3000,
+    "entrou": 12800,
+    "pix": 8940,
+    "qtd": 14,
+    "saiu": 0,
+    "sessao": 1,
+    "vendas": 11
+   },
+   {
+    "caixa": "Caixa 1",
+    "credito": 0,
+    "debito": 1200,
+    "devolucoes": {
+     "credito": 0,
+     "debito": 0,
+     "pix": 1990
+    },
+    "entrou": 0,
+    "pix": -1990,
+    "qtd": 3,
+    "saiu": 2500,
+    "sessao": 2,
+    "vendas": 1
+   }
+  ]
+ }
+}

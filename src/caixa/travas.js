@@ -7,6 +7,7 @@
 //     com referência à sessão original (revisao.js).
 const db = require('../db');
 const { falhar, texto } = require('../util');
+const { pode } = require('../permissoes');
 const { dia } = require('./dinheiro');
 const { auditar, historico } = require('./auditoria');
 
@@ -26,7 +27,7 @@ async function mesTravado(c, data) {
 /** Recusa mexer em algo com data dentro de mês travado */
 async function exigirAberto(c, data) {
   if (await mesTravado(c, data)) {
-    falhar(409, `O mês de ${nomeMes(mesDe(data))} está travado: nada com data dentro dele pode ser lançado, cancelado ou alterado. Só o administrador destrava (Fechamentos → Trava do mês).`);
+    falhar(409, `O mês de ${nomeMes(mesDe(data))} está travado: nada com data dentro dele pode ser lançado, cancelado ou alterado. Só o administrador destrava (Histórico de fechamentos → Travar mês).`);
   }
 }
 
@@ -65,9 +66,9 @@ function conferirMes(mes) {
 
 /** Trava o mês. Só mês que já acabou e sem caixa aberto com o dia dentro dele. */
 async function travar(corpo, usuario) {
-  if (usuario?.perfil !== 'admin') falhar(403, 'Só o administrador trava o mês.');
+  if (!pode(usuario, 'financeiro.gerenciar')) falhar(403, 'Só o administrador trava o mês.'); // Etapa 4: financeiro.gerenciar
   const mes = conferirMes(corpo.mes);
-  if (mes >= mesDe(dia())) falhar(409, 'Só dá para travar um mês que já acabou.');
+  if (mes >= mesDe(dia())) falhar(409, 'Só é possível travar um mês que já acabou.');
   const por = usuario.nome || 'Administrador';
   const motivo = texto(corpo.motivo, 200);
   return db.tx(async (c) => {
@@ -87,10 +88,10 @@ async function travar(corpo, usuario) {
 
 /** Destrava o mês (motivo obrigatório) */
 async function destravar(mesParam, corpo, usuario) {
-  if (usuario?.perfil !== 'admin') falhar(403, 'Só o administrador destrava o mês.');
+  if (!pode(usuario, 'financeiro.gerenciar')) falhar(403, 'Só o administrador destrava o mês.');
   const mes = conferirMes(mesParam);
   const motivo = texto(corpo?.motivo, 200);
-  if (!motivo) falhar(400, 'Escreva por que está destravando o mês.');
+  if (!motivo) falhar(400, 'Informe o motivo para destravar o mês.');
   const por = usuario.nome || 'Administrador';
   return db.tx(async (c) => {
     const { rows: [x] } = await c.query('SELECT travado FROM caixa_meses WHERE mes = $1 FOR UPDATE', [mes]);

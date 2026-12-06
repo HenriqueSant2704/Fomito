@@ -30,8 +30,12 @@ async function main() {
   console.log('✓ Tabelas prontas');
   await require('./loja').carregar();
   console.log('✓ Configurações e cardápio inicial');
+  await require('./permissoes').preparar(); // Etapa 4: perfil "Atendente" (uma vez) e atendentes sem perfil ligados a ele
+  console.log('✓ Perfis e permissões da equipe');
   await require('./caixa').preparar();
   console.log('✓ Caixas e categorias do caixa');
+  await require('./formas').preparar();
+  console.log('✓ Formas de pagamento');
   if (!(await criarAdminInicial())) console.log('• Administrador já existia (não mexi)');
   console.log('\nPronto! Agora rode: npm run dev\n');
   await db.pool.end();

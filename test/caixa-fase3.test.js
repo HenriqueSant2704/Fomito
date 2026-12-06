@@ -166,7 +166,7 @@ test('caixa novo · fase 3 (revisão e trava do mês)', { skip: pular }, async (
   });
 
   await t.test('destravar pede motivo e fica na auditoria; depois o mês volta a aceitar correção', async () => {
-    await vaiFalhar(() => travas.destravar(mesPassado, {}, ADMIN), 400, /destravando/);
+    await vaiFalhar(() => travas.destravar(mesPassado, {}, ADMIN), 400, /destravar/);
     await vaiFalhar(() => travas.destravar(mesPassado, { motivo: 'x' }, ATENDENTE), 403);
     await travas.destravar(mesPassado, { motivo: 'Contador pediu correção' }, ADMIN);
     await mov.cancelar(lancPassado.id, { motivo: 'Lançado no mês errado' }, ADMIN);

@@ -7,11 +7,50 @@
 const db = require('./db');
 const loja = require('./loja');
 const { pedidoDaLinha, comandaDaLinha, comandaDaEquipe, clienteParaTela } = require('./servicos');
+/* Pedido para as telas: sem pagamentoConvenio (fase C), que liga a venda no convênio ao turno e é só do servidor
+   (traz o nome de quem recebeu e o motivo de estorno; o cliente não deve ver). Na gravação o servidor usa pedidoDaLinha inteiro. */
+const pedidoParaTela = (r) => {
+  const { pagamentoConvenio: _, recebendo, envio: _envio, ...p } = pedidoDaLinha(r); // envio: a chave de envio (Lote 3C) fica no servidor
+  /* Etapa 3: o aviso "em recebimento no caixa" vai para a equipe só enquanto vale (2 minutos, renovado pela tela) */
+  if (recebendo && Number(recebendo.ate) > Date.now()) p.recebendo = { por: recebendo.por, quem: recebendo.quem, ate: recebendo.ate };
+  return p;
+};
+/* App do cliente (segunda revisão da junção): do estorno vai só o que a tela dele pode usar (quando, quanto e a forma).
+   Ficam no servidor o caixa, o nome do caixa, o lançamento e quem fez a devolução. */
+/* Terceira revisão: do desconto ou do "outro valor" vai só a conta (sem o motivo interno nem quem deu); os históricos ficam no servidor */
+/* Etapa 3: a chave da venda da Frente de caixa e o aviso "em recebimento" também ficam com a equipe */
+const pedidoParaCliente = (r) => {
+  const { ajusteValorHistorico: _h, ajustePedidoHistorico: _hp, frenteChave: _fc, frenteHash: _fh, recebendo: _rc, ...p } = pedidoParaTela(r);
+  if (p.estorno) p.estorno = { em: p.estorno.em, valor: p.estorno.valor, forma: p.estorno.forma, ...(p.estorno.devolucao ? { devolucao: true } : {}) };
+  /* Venda da frente desfeita (revisão): só quando; o motivo interno, quem desfez e os caixas da devolução ficam com a equipe */
+  if (p.desfeita) p.desfeita = { em: p.desfeita.em, ...(p.desfeita.devolucao ? { devolucao: true } : {}) };
+  if (p.ajusteValor) p.ajusteValor = { total: p.ajusteValor.total, cobrado: p.ajusteValor.cobrado, diferenca: p.ajusteValor.diferenca };
+  if (p.ajustePedido) p.ajustePedido = { tipo: p.ajustePedido.tipo, valor: p.ajustePedido.valor, ...(p.ajustePedido.percentual ? { percentual: p.ajustePedido.percentual } : {}) };
+  return p;
+};
+/* Motoboy e atendente que não vê o caixa da devolução: sem o caixa, o nome do caixa e o lançamento do estorno.
+   caixasVistos: ids dos caixas que a pessoa vê (null = todos, o administrador). */
+const semCaixaDoEstorno = (p, caixasVistos) => {
+  /* Venda da frente desfeita num dia fechado (revisão): o mesmo para cada devolução (uma por forma) */
+  if (p.desfeita?.devolucoes && caixasVistos) {
+    p = { ...p, desfeita: { ...p.desfeita, devolucoes: p.desfeita.devolucoes.map((d) => {
+      if (caixasVistos.has(Number(d.caixa))) return d;
+      const { caixa: _c, caixaNome: _n, movimento: _m, ...resto } = d;
+      return resto;
+    }) } };
+  }
+  if (!p.estorno?.caixa || (caixasVistos && caixasVistos.has(Number(p.estorno.caixa)))) return p;
+  const { caixa: _c, caixaNome: _n, movimento: _m, ...estorno } = p.estorno;
+  return { ...p, estorno };
+};
 const { inicioDoDia, dispositivoDe, arred, separarNumero } = require('./util');
 const turno = require('./turno');
 const avaliacoes = require('./avaliacoes');
 const estoque = require('./estoque');
 const ponte = require('./caixa/ponte');
+const pagamentos = require('./caixa/pagamentos');
+const mov = require('./caixa/movimentos');
+const permissoes = require('./permissoes');
 const { dia: diaCalendario } = require('./caixa/dinheiro');
 
 /* Pedidos que as telas da equipe recebem: os que ainda estão andando e os ENCERRADOS (concluídos
@@ -35,7 +74,7 @@ async function comecoDoTurno() {
 
 async function caixaResumido(nome) {
   const { rows } = await db.query('SELECT dados FROM caixas WHERE aberto');
-  const r = { aberto: rows[0] ? { abertoEm: rows[0].dados.abertoEm, fundo: 0, movimentos: [] } : null, fechamentos: [] };
+  const r = { aberto: rows[0] ? { abertoEm: rows[0].dados.abertoEm, fundo: 0, movimentos: [] } : null };
   /* Dia da loja de hoje, de um dia anterior (atrasado) ou fechado: as telas avisam e travam os botões */
   r.turno = turno.situacao(rows[0]?.dados || null);
   /* Caixas do restaurante: os abertos que recebem (para escolher onde entra o pagamento) e os caixas da pessoa */
@@ -128,22 +167,23 @@ async function relatorio(cardapio) {
 
   /* Faturamento = o que já foi vendido e pago (pedido concluído, mesa fechada), igual ao caixa.
      Antes entravam também pedidos ainda na cozinha ou na rua e mesas abertas, e a Visão geral
-     não batia com o Caixa. O tempo de preparo continua contando todos. */
+     não batia com o Caixa. O tempo de preparo continua contando todos, menos o que não passa pela cozinha
+     (Lote 10: rodada e pedido semCozinha já nascem ou ficam prontos na hora e puxariam a média para zero). */
   const vendas = []; // { dia, valor, canal, itens: [{id, qtd, valor}] }
   for (const p of pedidos) {
     if (p.status !== 'concluido') {
-      if (p.dados.prontoEm) vendas.push({ dia: dia(p.criado_em), valor: 0, canal: null, concluido: false, preparo: (p.dados.prontoEm - p.dados.criadoEm) / 60000, itens: [], soPreparo: true });
+      if (p.dados.prontoEm && !p.dados.semCozinha) vendas.push({ dia: dia(p.criado_em), valor: 0, canal: null, concluido: false, preparo: (p.dados.prontoEm - p.dados.criadoEm) / 60000, itens: [], soPreparo: true });
       continue;
     }
     /* Com desconto ou valor a mais no recebimento (item 20), vale o que foi cobrado, igual ao caixa */
-    vendas.push({ dia: dia(p.dados.entregueEm || p.criado_em), hora: new Date(p.dados.entregueEm || p.criado_em).getHours(), valor: p.dados.ajusteValor?.cobrado ?? Number(p.total), canal: p.modo === 'entrega' ? 'entrega' : 'retirada', concluido: true,
-      preparo: p.dados.prontoEm ? (p.dados.prontoEm - p.dados.criadoEm) / 60000 : null,
+    vendas.push({ dia: dia(p.dados.entregueEm || p.criado_em), hora: new Date(p.dados.entregueEm || p.criado_em).getHours(), valor: p.dados.ajusteValor?.cobrado ?? Number(p.total), canal: p.modo === 'entrega' ? 'entrega' : p.dados.origem === 'frente' ? 'frente' : 'retirada', concluido: true,
+      preparo: p.dados.prontoEm && !p.dados.semCozinha ? (p.dados.prontoEm - p.dados.criadoEm) / 60000 : null,
       itens: p.dados.itens.map(([id, qtd, , , preco]) => ({ id, qtd, valor: (preco || 0) * qtd })) });
   }
   for (const c of comandas) {
     if (!c.aberta) vendas.push({ dia: dia(c.fechada_em), hora: new Date(c.fechada_em).getHours(), valor: c.dados.ajusteValor?.cobrado ?? Number(c.total), canal: 'local', concluido: true,
       preparo: null, itens: c.dados.rodadas.flatMap((r) => r.itens.map((i) => ({ id: i.id, qtd: i.qtd, valor: i.preco * i.qtd }))) });
-    c.dados.rodadas.forEach((r) => { if (r.prontoEm) vendas.push({ dia: dia(r.hora), valor: 0, canal: null, concluido: false, preparo: (r.prontoEm - r.hora) / 60000, itens: [], soPreparo: true }); });
+    c.dados.rodadas.forEach((r) => { if (r.prontoEm && !r.semCozinha) vendas.push({ dia: dia(r.hora), valor: 0, canal: null, concluido: false, preparo: (r.prontoEm - r.hora) / 60000, itens: [], soPreparo: true }); });
   }
 
   const doDia = (d) => vendas.filter((v) => v.dia === d && !v.soPreparo);
@@ -192,15 +232,17 @@ async function relatorio(cardapio) {
   }
   const totalCat = Object.values(porCategoria).reduce((s, v) => s + v, 0);
   const categorias = cardapio.categorias.map((c) => [c.nome, totalCat ? Math.round((porCategoria[c.id] || 0) * 100 / totalCat) : 0]);
-  /* Entrega, retirada/balcão (pedido) e mesa (comanda): antes a retirada contava como "No local" */
-  const canais = doDia(hoje).reduce((s, v) => { if (v.canal) s[v.canal] += v.valor; return s; }, { entrega: 0, retirada: 0, local: 0 });
-  const somaCanais = canais.entrega + canais.retirada + canais.local;
+  /* Entrega, retirada/balcão (pedido) e mesa (comanda): antes a retirada contava como "No local".
+     Etapa 3 (decisão do dono): a venda da Frente de caixa é um canal próprio, fora da Retirada */
+  const canais = doDia(hoje).reduce((s, v) => { if (v.canal) s[v.canal] += v.valor; return s; }, { entrega: 0, retirada: 0, local: 0, frente: 0 });
+  const somaCanais = canais.entrega + canais.retirada + canais.local + canais.frente;
 
   return {
     hoje: numeros(hoje), ontem: numeros(ontem), semana, grafico: { hoje: porHora, semana, mes }, categorias,
     entrega: somaCanais ? Math.round(canais.entrega * 100 / somaCanais) : 0,
     local: somaCanais ? Math.round(canais.local * 100 / somaCanais) : 0,
     retirada: somaCanais ? Math.round(canais.retirada * 100 / somaCanais) : 0,
+    frente: somaCanais ? Math.round(canais.frente * 100 / somaCanais) : 0,
     maisVendidos: Object.entries(porProduto).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, qtd]) => [Number(id), qtd]),
   };
 }
@@ -226,20 +268,39 @@ async function maisPedidos() {
   return cacheMaisPedidos.ids;
 }
 
+/* Lote 3A: versão publicada (commit do Render ou a do package.json), resumida e sem revelar o commit.
+   Quando muda com a tela aberta, a faixa do topo oferece "Atualizar". */
+const SISTEMA = require('crypto').createHash('sha256')
+  .update(String(process.env.RENDER_GIT_COMMIT || require('../package.json').version)).digest('hex').slice(0, 10);
+
 async function estado(req, res) {
   /* O cardápio do cliente (?tela=cliente) recebe sempre a visão de CLIENTE, mesmo com a equipe logada
      no mesmo navegador (ajuste 81): antes, quem estava no painel via em "Meus pedidos" os pedidos da loja toda. */
   const u = req.query.tela === 'cliente' ? null : req.usuario;
   const atual = loja.obter();
-  const r = { sessao: u ? { nome: u.nome, usuario: u.usuario, perfil: u.perfil } : null, versao: atual.versao, agora: Date.now() };
+  /* Etapa 4: a sessão leva o perfil, as permissões efetivas e o teto (as telas do lote 5 usam). Vêm do banco a cada
+     chamada (lerSessao): o administrador muda a permissão e o painel recebe a nova no próximo /estado, sem novo login. */
+  const r = { sessao: u ? { nome: u.nome, usuario: u.usuario, perfil: u.perfil, perfilNome: u.perfilNome || null, permissoes: u.permissoes || [], teto: u.teto ?? null } : null, versao: atual.versao, agora: Date.now(), sistema: SISTEMA };
   /* Cliente do cardápio identificado (vale também se a equipe está logada no mesmo navegador) */
   r.cliente = req.cliente ? clienteParaTela(req.cliente, req.cliente.expiraEm) : null;
 
   if (String(req.query.v) !== String(atual.versao)) {
-    r.config = u?.perfil === 'admin' ? { ...atual.config, estoque: { ...(atual.config.estoque || {}), ligado: loja.estoqueLigado() } } : loja.configPublica(atual.config);
-    r.cardapio = u?.perfil === 'admin' ? atual.cardapio : loja.cardapioPublico(); // a ficha técnica fica só com o administrador
+    r.config = permissoes.pode(u, 'tela.configuracoes') ? { ...atual.config, estoque: { ...(atual.config.estoque || {}), ligado: loja.estoqueLigado() } } : loja.configPublica(atual.config, { cliente: !u });
+    /* A ficha técnica fica só com o administrador. O cliente (cardápio online e QR da mesa) não recebe os itens
+       "Somente na loja" (Etapa 3); a equipe (garçom, atendente, motoboy) recebe todos. */
+    r.cardapio = permissoes.pode(u, 'tela.cardapio') ? atual.cardapio : u ? loja.cardapioPublico() : loja.cardapioDoCliente();
+    /* Etapa 5 · lote 8: as formas do cadastro, com os canais (as telas listam por elas: Fomito.formasDoCanal). Sem taxa,
+       prazo nem caixas (paraTelas). Junção com a Etapa 4: a equipe recebe todas (cobra nas telas dela e lê o nome das
+       desligadas no histórico); o cliente, só as ligadas do cardápio online, que é onde ele escolhe a forma. */
+    const telas = await require('./formas').paraTelas();
+    r.formas = u ? telas : telas.filter((f) => f.ativa && f.tipo !== 'convenio' && f.canais.includes('online'));
   }
   r.maisPedidos = await maisPedidos();
+  /* Revisão da Etapa 3: o cliente não recebe os itens "Somente na loja" também na lista dos mais pedidos */
+  if (!u) {
+    const soLoja = new Set(atual.cardapio.produtos.filter((p) => p.online === false).map((p) => p.id));
+    if (soLoja.size) r.maisPedidos = r.maisPedidos.filter((id) => !soLoja.has(id));
+  }
   r.loja = loja.funcionamento(); // aberto agora? (horário + "Recebendo pedidos")
 
   // Mesa do QR Code (?m=código). Vale também para a equipe testar o cardápio como cliente.
@@ -252,13 +313,18 @@ async function estado(req, res) {
        iguais em qualquer aparelho ou navegador. Sem entrar, aparece só o que ainda está em andamento
        e foi feito neste aparelho nas últimas 12 horas (ex.: a entrega a caminho depois que a sessão venceu). */
     const tel = req.cliente?.telefone || null;
+    /* Cadastro com código (07/12, decisão do dono; item 24): a conta vê só o que foi feito a partir de clientes.conta_desde.
+       Vazio = o histórico todo (1º acesso por código de um cadastro que a loja criou). Vale para os pedidos, as mesas pagas
+       e as avaliações (src/avaliacoes.js, daConta): pedido antigo do mesmo celular (ex.: no balcão) não aparece na conta nova. */
+    const desde = tel ? req.cliente.conta_desde || null : null;
     r.pedidos = [];
     r.comandas = { abertas: [], fechadas: [] };
     if (disp || tel) {
       const { rows } = tel
-        ? await db.query(`SELECT * FROM pedidos WHERE telefone = $1 AND criado_em > now() - interval '90 days' ORDER BY criado_em DESC LIMIT 40`, [tel])
+        ? await db.query(`SELECT * FROM pedidos WHERE telefone = $1 AND criado_em > now() - interval '90 days' AND ($2::timestamptz IS NULL OR criado_em >= $2)
+                           ORDER BY criado_em DESC LIMIT 40`, [tel, desde])
         : await db.query(`SELECT * FROM pedidos WHERE dispositivo = $1 AND status NOT IN ('concluido', 'cancelado') AND criado_em > now() - interval '12 hours' ORDER BY criado_em DESC LIMIT 10`, [disp]);
-      r.pedidos = rows.map(pedidoDaLinha);
+      r.pedidos = rows.map(pedidoParaCliente);
       /* A avaliação de cada pedido (ajuste 74): mostra as estrelas ou o botão "Avaliar" */
       const notas = await avaliacoes.dosPedidos(r.pedidos.map((p) => p.num));
       r.pedidos.forEach((p) => { p.avaliacao = notas[p.num] || null; });
@@ -267,7 +333,10 @@ async function estado(req, res) {
     const { rows: abertas } = await db.query(`SELECT * FROM comandas WHERE aberta AND ((dados->'dispositivos') ? $1 OR mesa = $2)`, [disp || '-', mesaQR || 0]);
     /* Mesas já pagas: só com a conta, aquelas em que a pessoa pediu com o celular dela (iguais em qualquer aparelho) */
     const { rows: fechadas } = tel
-      ? await db.query(`SELECT * FROM comandas WHERE NOT aberta AND NOT (dados ? 'cancelada') AND dados->'rodadas' @> jsonb_build_array(jsonb_build_object('telefone', $1::text)) AND fechada_em > now() - interval '90 days' ORDER BY fechada_em DESC LIMIT 20`, [tel])
+      ? await db.query(`SELECT * FROM comandas WHERE NOT aberta AND NOT (dados ? 'cancelada') AND dados->'rodadas' @> jsonb_build_array(jsonb_build_object('telefone', $1::text)) AND fechada_em > now() - interval '90 days'
+                           AND ($2::timestamptz IS NULL OR EXISTS (SELECT 1 FROM jsonb_array_elements(dados->'rodadas') rd
+                                 WHERE rd->>'telefone' = $1 AND (rd->>'hora')::numeric >= extract(epoch FROM $2::timestamptz) * 1000))
+                         ORDER BY fechada_em DESC LIMIT 20`, [tel, desde])
       : { rows: [] };
     /* A comanda da mesa do QR que este celular ainda não faz parte: só o aviso de que ela existe
        (sem itens, valores nem palavra-chave). Para pedir nela, a pessoa digita a palavra-chave. */
@@ -285,7 +354,7 @@ async function estado(req, res) {
     r.comandas = { abertas: abertas.map(daMesa), fechadas: fechadas.map((linha) => {
       /* Marca as rodadas que a pessoa pediu (o celular não vai para a tela): é o que ela avalia */
       const f = comandaDaLinha(linha);
-      f.rodadas.forEach((rd, i) => { rd.minha = linha.dados.rodadas[i]?.telefone === tel; });
+      f.rodadas.forEach((rd, i) => { const d = linha.dados.rodadas[i]; rd.minha = d?.telefone === tel && avaliacoes.daConta(d.hora, desde); });
       return f;
     }) };
     /* A avaliação de cada mesa paga (a parte de quem entrou) */
@@ -302,34 +371,70 @@ async function estado(req, res) {
 
   if (u.perfil === 'motoboy') {
     const { rows } = await db.query(`SELECT * FROM pedidos WHERE modo = 'entrega' AND ${ENTREGAS_DO_DIA} ORDER BY criado_em DESC LIMIT 300`, [await comecoDoTurno()]);
-    r.pedidos = rows.map(pedidoDaLinha);
+    r.pedidos = rows.map(pedidoParaTela).map((p) => semCaixaDoEstorno(p, new Set())); // motoboy: nenhum caixa da loja
     r.caixa = await caixaResumido(u.nome);
     return res.json(r);
   }
 
-  // Administrador: tudo. Atendente: o mesmo, menos a Visão geral (faturamento).
-  /* Andando + encerrados no dia (concluídos e cancelados, que ficam em Concluídos com a tag vermelha).
-     O mais recente primeiro pela hora em que foi ENCERRADO, para nenhum concluído ficar de fora do limite. */
+  // Administrador: tudo. Atendente: pelas permissões do perfil (Etapa 4).
+  /* Revisão de segurança do lote 2: cada parte vai só para quem tem uma tela que a usa (o atendente migrado tem todas).
+     Sem a permissão, a parte vem vazia (a tela não quebra) e a consulta nem é feita. */
+  const ve = (...chaves) => permissoes.podeAlguma(u, chaves);
   const desde = await comecoDoTurno();
-  const { rows: pedidos } = await db.query(`SELECT * FROM pedidos WHERE ${PEDIDOS_DO_DIA} ORDER BY GREATEST(criado_em, ${ENCERRADO_EM}) DESC LIMIT 400`, [desde]);
-  r.pedidos = pedidos.map(pedidoDaLinha);
-  r.comandas = await comandasDoDia(u, desde);
-  const { rows: aberto } = await db.query('SELECT dados FROM caixas WHERE aberto');
-  const { rows: fechados } = await db.query('SELECT id, dados FROM caixas WHERE NOT aberto ORDER BY fechado_em DESC LIMIT 30');
-  r.caixa = { aberto: aberto[0]?.dados || null, fechamentos: fechados.map((x) => ({ ...x.dados, id: x.id })), turno: turno.situacao(aberto[0]?.dados || null) };
-  /* Caixa novo (fase 2): gaveta (abriu com, entrou, saiu, deveria ter), bolsas, Pix e cartão do dia e as últimas movimentações */
-  const diasDoTurno = aberto[0] ? (aberto[0].dados.dias?.length ? aberto[0].dados.dias : [aberto[0].dados.dia]) : [diaCalendario()];
-  r.caixa.novo = await ponte.resumoDoDia(db, { dias: diasDoTurno, atendente: u.perfil !== 'admin' });
-  /* Caixas abertos que recebem: balcão, venda rápida, convênio e mesa fechada pelo painel escolhem onde entra */
-  r.caixa.receber = await ponte.caixasParaReceber();
-  r.clientes = await clientesComResumo();
-  const { rows: usuarios } = await db.query("SELECT nome, usuario, perfil FROM usuarios ORDER BY perfil = 'admin' DESC, nome");
-  r.usuarios = usuarios;
-  r.mesas = await loja.mesas();
-  r.estoque = loja.estoqueLigado() ? await estoque.listarItens() : []; // sem o módulo (Produção): nada de estoque nas telas; itens do estoque: avisos de estoque baixo, venda rápida e a página Estoque
-  if (u.perfil === 'admin') r.relatorio = await relatorio(atual.cardapio);
+  const todos = mov.todosOsCaixas(u);
+  if (ve('tela.pedidos', 'tela.frente', 'tela.comandas')) {
+    /* Andando + encerrados no dia (concluídos e cancelados, que ficam em Concluídos com a tag vermelha).
+       O mais recente primeiro pela hora em que foi ENCERRADO, para nenhum concluído ficar de fora do limite. */
+    const { rows: pedidos } = await db.query(`SELECT * FROM pedidos WHERE ${PEDIDOS_DO_DIA} ORDER BY GREATEST(criado_em, ${ENCERRADO_EM}) DESC LIMIT 400`, [desde]);
+    /* Atendente: só os caixas liberados para ele aparecem no estorno do pedido (terceira revisão) */
+    const vistos = todos ? null : new Set((await db.query('SELECT id FROM caixa_contas WHERE atendente')).rows.map((k) => Number(k.id)));
+    r.pedidos = pedidos.map(pedidoParaTela).map((p) => (vistos ? semCaixaDoEstorno(p, vistos) : p));
+  } else r.pedidos = [];
+  r.comandas = ve('tela.comandas', 'tela.frente') ? await comandasDoDia(u, desde) : { abertas: [], fechadas: [], canceladas: [] };
+  const { rows: aberto } = await db.query('SELECT id, dados FROM caixas WHERE aberto');
+  /* Fase C: os 30 fechamentos completos não vão mais a cada 3 s (P5): nenhuma tela os usa.
+     P6: a lista de pagamentos do turno também não vai mais. Vai só o resumo das vendas, quantos pagamentos o dia tem
+     e a versão da lista (cx.resumo); "Pagamentos do dia" pede a lista (GET /api/caixa/pagamentos) quando está aberto.
+     O resto do turno vai como antes (no turno antigo, inclusive motoboys e garcons, que a tela usa nos dias antigos). */
+  const t = aberto[0] || null;
+  let abertoTela = null;
+  if (t) {
+    const { movimentos: _m, ...dados } = t.dados;
+    abertoTela = { ...dados, id: t.id, resumo: pagamentos.resumoDoTurno(await pagamentos.listaDoTurno(db, t)) };
+  }
+  /* Sem "Ver saldos" (PLANO, seção 23): o resumo do turno só com as quantidades, e o turno sem o fundo e as bolsas em R$ */
+  if (abertoTela && req.semSaldos) {
+    const { fundo: _f, motoboys: _mb, garcons: _g, resumo, ...resto } = abertoTela;
+    abertoTela = permissoes.esconderSaldos({ ...resto, resumo: permissoes.resumoSemValores(resumo) });
+  }
+  r.caixa = { aberto: abertoTela, turno: turno.situacao(t?.dados || null) };
+  /* Os caixas do dia e onde o pagamento entra: só para quem tem uma tela que recebe ou mexe no caixa */
+  if (ve('tela.pedidos', 'tela.comandas', 'tela.frente', 'tela.caixas', 'tela.movimentacoes', 'tela.fechamentos', 'tela.convenios')) {
+    /* Caixa novo (fase 2): gaveta (abriu com, entrou, saiu, deveria ter), bolsas, Pix e cartão do dia e as últimas movimentações */
+    const diasDoTurno = aberto[0] ? (aberto[0].dados.dias?.length ? aberto[0].dados.dias : [aberto[0].dados.dia]) : [diaCalendario()];
+    r.caixa.novo = await ponte.resumoDoDia(db, { dias: diasDoTurno, atendente: !todos });
+    /* Sem "Ver saldos": abre e fecha às cegas */
+    if (req.semSaldos) r.caixa.novo = permissoes.semSaldosNoResumo(r.caixa.novo);
+    /* Caixas abertos que recebem: balcão, venda rápida, convênio e mesa fechada pelo painel escolhem onde entra */
+    r.caixa.receber = await ponte.caixasParaReceber();
+  } else {
+    r.caixa.novo = { caixas: [] };
+    r.caixa.receber = [];
+  }
+  /* Clientes (com CPF e endereços): só com uma tela que usa o cadastro */
+  r.clientes = ve('tela.clientes', 'tela.frente', 'tela.pedidos') ? await clientesComResumo() : [];
+  /* A equipe (nomes e logins): é o efeito de "Ver a equipe" (tela.equipe) */
+  /* Revisão final (lote 6b): com Configurações (e sem "Ver a equipe"), só o nome e o tipo, para escolher "quem usa" cada caixa */
+  r.usuarios = ve('tela.equipe') ? (await db.query("SELECT nome, usuario, perfil FROM usuarios ORDER BY perfil = 'admin' DESC, nome")).rows
+    : ve('tela.configuracoes') ? (await db.query("SELECT nome, perfil FROM usuarios ORDER BY perfil = 'admin' DESC, nome")).rows : [];
+  r.mesas = ve('tela.comandas', 'tela.frente') ? await loja.mesas() : [];
+  /* sem o módulo (Produção): nada de estoque nas telas; itens do estoque: avisos de estoque baixo, venda rápida e a página Estoque */
+  r.estoque = loja.estoqueLigado() && ve('tela.estoque') ? await estoque.listarItens() : [];
+  if (permissoes.pode(u, 'tela.visao_geral')) r.relatorio = await relatorio(atual.cardapio);
   res.json(r);
 }
 
 const limparCacheClientes = () => { cacheClientes.em = 0; };
-module.exports = { limparCacheClientes, estado };
+/** Quando a lista de clientes do painel foi refeita pela última vez (0: ainda não, ou já marcada para refazer) */
+const recargaClientesEm = () => cacheClientes.em;
+module.exports = { limparCacheClientes, recargaClientesEm, estado };

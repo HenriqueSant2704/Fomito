@@ -17,6 +17,7 @@ const { auditar, historico } = require('./auditoria');
 const mov = require('./movimentos');
 const categorias = require('./categorias');
 const travas = require('./travas');
+const sessoes = require('./sessoes');
 
 const dataCurta = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '');
 
@@ -26,12 +27,16 @@ const RESUMO = `
   SELECT s.*, k.nome AS caixa_nome, k.papel, k.pessoa, k.pessoa_tipo, k.usuarios,
     COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada' AND m.origem NOT IN ('ajuste_abertura', 'ajuste_fechamento', 'ajuste_diferenca') AND (m.forma IS NULL OR m.forma = 'dinheiro')), 0) AS entrou,
     COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'saida' AND m.origem NOT IN ('ajuste_abertura', 'ajuste_fechamento', 'ajuste_diferenca') AND (m.forma IS NULL OR m.forma = 'dinheiro')), 0) AS saiu,
-    COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada' AND m.origem = 'venda' AND m.forma = 'credito'), 0) AS credito,
-    COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada' AND m.origem = 'venda' AND m.forma = 'debito'), 0) AS debito,
-    COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada' AND m.origem = 'venda' AND m.forma = 'pix'), 0) AS pix,
+    COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada' AND m.origem = 'venda' AND ${mov.SQL_TIPO} = 'credito'), 0) AS credito,
+    COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada' AND m.origem = 'venda' AND ${mov.SQL_TIPO} = 'debito'), 0) AS debito,
+    COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada' AND m.origem = 'venda' AND ${mov.SQL_TIPO} = 'pix'), 0) AS pix,
+    COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'saida' AND m.origem = 'estorno' AND ${mov.SQL_TIPO} = 'credito'), 0) AS dev_credito,
+    COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'saida' AND m.origem = 'estorno' AND ${mov.SQL_TIPO} = 'debito'), 0) AS dev_debito,
+    COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'saida' AND m.origem = 'estorno' AND ${mov.SQL_TIPO} = 'pix'), 0) AS dev_pix,
+    COALESCE(sum(CASE WHEN m.direcao = 'entrada' THEN m.valor ELSE -m.valor END) FILTER (WHERE m.origem IN ('venda', 'estorno') AND ${mov.SQL_TIPO} IN ('vale_refeicao', 'vale_alimentacao')), 0) AS vales,
     COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada' AND m.origem = 'venda'), 0) AS vendido,
     count(DISTINCT COALESCE(m.detalhes->>'ref', m.id::text)) FILTER (WHERE m.origem = 'venda') AS vendas,
-    count(m.id) FILTER (WHERE m.origem NOT IN ('ajuste_abertura', 'ajuste_fechamento', 'ajuste_diferenca')) AS qtd,
+    count(m.id) FILTER (WHERE m.origem NOT IN ('ajuste_abertura', 'ajuste_fechamento', 'ajuste_diferenca', 'taxa')) AS qtd,
     COALESCE(sum(CASE WHEN m.direcao = 'entrada' THEN m.valor ELSE -m.valor END) FILTER (WHERE m.origem = 'ajuste_diferenca'), 0) AS ajustado,
     count(m.id) FILTER (WHERE m.origem = 'ajuste_diferenca') AS qtd_ajustes
   FROM caixa_sessoes s JOIN caixa_contas k ON k.id = s.caixa
@@ -50,7 +55,14 @@ function daLinha(x, travados) {
     fechadaEm: x.fechada_em ? new Date(x.fechada_em).getTime() : null, fechadaPor: x.fechada_por,
     abriuCom: Number(ab.contado ?? 0), diferencaAbertura: Number(ab.diferenca ?? 0), motivoAbertura: ab.motivo || '',
     entrou: Number(x.entrou), saiu: Number(x.saiu) - depois, qtd: Number(x.qtd),
-    credito: Number(x.credito || 0), debito: Number(x.debito || 0), pix: Number(x.pix || 0), vendido: Number(x.vendido || 0), vendas: Number(x.vendas || 0),
+    /* Cartão e Pix LÍQUIDOS (vendas − devoluções "Estorno do pedido #N"), como o fechamento conferiu (sessoes.totais);
+       as devoluções vêm à parte, para a linha "Devoluções" (terceira revisão da junção) */
+    credito: Number(x.credito || 0) - Number(x.dev_credito || 0), debito: Number(x.debito || 0) - Number(x.dev_debito || 0), pix: Number(x.pix || 0) - Number(x.dev_pix || 0),
+    ...(Number(x.dev_credito || 0) + Number(x.dev_debito || 0) + Number(x.dev_pix || 0) > 0
+      ? { devolucoes: { credito: Number(x.dev_credito || 0), debito: Number(x.dev_debito || 0), pix: Number(x.dev_pix || 0) } } : {}),
+    /* Etapa 5 · lote 2: crédito, débito e Pix somam por TIPO (todas as formas de crédito etc.); os vales só como informação */
+    ...(Number(x.vales || 0) ? { vales: Number(x.vales) } : {}),
+    vendido: Number(x.vendido || 0), vendas: Number(x.vendas || 0),
     cartao: d.cartao || null, levouPara: d.levouParaNome || null, outrosPara: d.outrosParaNome || null, outros: d.outros || null, troco: d.troco || null,
     esperado: x.esperado == null ? null : Number(x.esperado), contado: x.contado == null ? null : Number(x.contado),
     diferenca: x.diferenca == null ? null : Number(x.diferenca), motivo: d.motivo || '',
@@ -84,7 +96,7 @@ async function listar(q = {}, usuario) {
   const params = [];
   const onde = ["NOT COALESCE((s.dados->>'sozinha')::boolean, false)"];
   if (!(q.abertas === '1' || q.abertas === true)) onde.push('NOT s.aberta');
-  if (usuario?.perfil !== 'admin') onde.push('k.atendente');
+  if (!mov.todosOsCaixas(usuario)) onde.push('k.atendente'); // Etapa 4: "Usar todos os caixas"
   const ids = String(q.caixas ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0);
   if (ids.length) { params.push(ids); onde.push(`s.caixa = ANY($${params.length}::int[])`); }
   if (q.turno != null && q.turno !== '') { params.push(String(Number(q.turno))); onde.push(`s.dados->>'turno' = $${params.length}`); }
@@ -107,6 +119,9 @@ async function detalhe(id, usuario) {
   if (!Number.isSafeInteger(n)) falhar(404, 'Fechamento não encontrado.');
   const { rows: [x] } = await db.query(`${RESUMO} WHERE s.id = $1 GROUP BY s.id, k.id`, [n]);
   if (!x) falhar(404, 'Fechamento não encontrado.');
+  /* Revisão de segurança do lote 2: o caixa tem que ser um que a pessoa vê (como na lista) */
+  const { rows: [conta] } = await db.query('SELECT * FROM caixa_contas WHERE id = $1', [x.caixa]);
+  mov.podeVer(usuario, conta);
   const s = daLinha(x, await mesesTravados());
   const { rows: ajustes } = await db.query(`
     SELECT id, direcao, origem, valor, data::text AS data, status, descricao, cancelado, substitui, sessao, usuario, criado_em, detalhes
@@ -119,10 +134,10 @@ async function detalhe(id, usuario) {
  * Só o administrador (o "gerente/admin" do Lucas).
  */
 async function revisar(id, corpo, usuario) {
-  if (usuario?.perfil !== 'admin') falhar(403, 'Só o administrador revisa um fechamento.');
+  if (!mov.gerencia(usuario)) falhar(403, 'Só o administrador revisa um fechamento.'); // Etapa 4: financeiro.gerenciar
   const por = usuario.nome || 'Administrador';
   const motivo = texto(corpo?.motivo, 200);
-  if (!motivo) falhar(400, 'Escreva o motivo da revisão.');
+  if (!motivo) falhar(400, 'Informe o motivo da revisão.');
   const n = Number(id);
   if (!Number.isSafeInteger(n)) falhar(404, 'Fechamento não encontrado.');
 
@@ -132,7 +147,10 @@ async function revisar(id, corpo, usuario) {
     if (!pre) falhar(404, 'Fechamento não encontrado.');
     const conta = await mov.travarCaixa(c, pre.caixa);
     const { rows: [s] } = await c.query('SELECT * FROM caixa_sessoes WHERE id = $1 FOR UPDATE', [n]);
-    if (s.aberta) falhar(409, `${conta.nome} ainda está aberto: a diferença se acerta no fechamento.`);
+    if (s.aberta) falhar(409, `${conta.nome} ainda está aberto: a diferença é acertada no fechamento.`);
+    /* A abertura seguinte já acertou a diferença deste fechamento: revisar agora contaria duas vezes */
+    const acertada = await sessoes.aberturaDepoisComDiferenca(c, conta.id, n);
+    if (acertada) falhar(409, sessoes.msgAcertadaNaAbertura(conta, acertada));
     const esperado = Number(s.esperado);
     const antes = { contado: Number(s.contado), diferenca: Number(s.diferenca) };
 

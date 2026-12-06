@@ -16,6 +16,7 @@ const { centavos, dia, diaValido } = require('./dinheiro');
 const { auditar } = require('./auditoria');
 const mov = require('./movimentos');
 const categorias = require('./categorias');
+const formas = require('../formas'); // Etapa 5: o "recebe" do caixa e as formas que entram nele andam juntos
 
 const TIPOS = {
   dinheiro_fisico: 'Dinheiro físico',
@@ -94,7 +95,7 @@ const SELECT = `
 
 /** Lista com o saldo agora (e por forma) e o total geral (o atendente vê só os caixas marcados para ele). */
 async function listar(usuario) {
-  const admin = mov.ehAdmin(usuario);
+  const admin = mov.todosOsCaixas(usuario); // Etapa 4: "Usar todos os caixas"
   const { rows } = await db.query(`${SELECT} ${admin ? '' : 'WHERE k.atendente'} ORDER BY k.ativo DESC, k.ordem, k.nome`);
   const contas = rows.map(daLinha);
   const porForma = await mov.saldosPorForma(db, contas.map((k) => k.id));
@@ -119,7 +120,7 @@ const lerUsuarios = (v, padrao) => (Array.isArray(v) ? [...new Set(v.map((n) => 
 /** Pelo menos um caixa ativo precisa abrir e fechar: é com ele que a loja abre o dia */
 async function exigirUmQueAbre(c, menos) {
   const { rows: [x] } = await c.query('SELECT count(*)::int AS n FROM caixa_contas WHERE ativo AND controla_sessao AND id <> $1', [menos]);
-  if (!x.n) falhar(409, 'Precisa ficar pelo menos um caixa ativo que abre e fecha: é com ele que a loja abre o dia.');
+  if (!x.n) falhar(409, 'É necessário manter pelo menos um caixa ativo que abre e fecha: é com ele que a loja inicia o dia.');
 }
 
 /** Para onde vai o cartão e o Pix no fechamento: outro caixa ativo (ou nenhum) */
@@ -135,9 +136,32 @@ async function lerDestino(c, v, id) {
 }
 
 /** Cria (id null) ou edita um caixa. Só o administrador. */
-async function salvar(id, corpo, por) {
+/* Revisão de segurança do lote 2 (usuario: quem pede pela tela; sem ele, o servidor e os testes, que podem tudo):
+   o campo "atendente" (o caixa aparece para o atendente) só muda com "Usar todos os caixas" (caixa.todos) ou sendo o
+   administrador. Sem isso, Configurações liberaria qualquer caixa para todos. Caixa que a pessoa não vê: recusa. */
+const SO_COM_TODOS = 'Liberar um caixa para o atendente pede a permissão "Usar todos os caixas".';
+function podeMexerNoCaixa(usuario, conta) {
+  if (usuario) mov.podeVer(usuario, conta);
+}
+async function conferirDestinoVisivel(c, usuario, destino) {
+  if (!usuario || !destino || mov.todosOsCaixas(usuario)) return;
+  const { rows: [k] } = await c.query('SELECT * FROM caixa_contas WHERE id = $1', [destino]);
+  if (k) mov.podeVer(usuario, k);
+}
+
+/* Lote 10c (conferência do 10b; A CONFIRMAR COM O DONO, como as formas no lote 10b): "Formas que entram aqui" decide em
+   qual caixa o dinheiro de cada forma entra. Só o administrador manda o campo formas: para os outros, 403 (a tela nem
+   mostra a seção; responder 403 em vez de ignorar deixa claro que nada mudou). O "recebe" da tela antiga é o caminho
+   indireto para o mesmo (sincronizarCaixa põe o caixa nas formas do grupo): para os outros ele é ignorado, e o caixa novo
+   começa sem receber nada (o administrador escolhe as formas depois). Sem usuario (servidor e testes): tudo, como antes. */
+const SO_ADMIN_FORMAS = 'Só o administrador escolhe as formas de pagamento que entram num caixa.';
+const escolheFormas = (usuario) => !usuario || usuario.perfil === 'admin';
+
+async function salvar(id, corpo, por, usuario = null) {
+  if (Array.isArray(corpo.formas) && !escolheFormas(usuario)) falhar(403, SO_ADMIN_FORMAS);
+  if (!escolheFormas(usuario)) corpo = { ...corpo, recebe: undefined };
   const nome = texto(corpo.nome, 60);
-  if (!nome) falhar(400, 'Escreva o nome do caixa.');
+  if (!nome) falhar(400, 'Informe o nome do caixa.');
   const tipo = corpo.tipo;
   if (!TIPOS[tipo]) falhar(400, 'Escolha o tipo do caixa.');
   const bool = (v, padrao) => (v === undefined ? padrao : v === true);
@@ -151,20 +175,26 @@ async function salvar(id, corpo, por) {
   try {
     return await db.tx(async (c) => {
       if (id == null) {
+        if (usuario && bool(corpo.atendente, false) && !mov.todosOsCaixas(usuario)) falhar(403, SO_COM_TODOS);
         const destino = await lerDestino(c, corpo.destinoOutros, 0);
+        await conferirDestinoVisivel(c, usuario, destino);
         const { rows: [k] } = await c.query(
           `INSERT INTO caixa_contas (nome, tipo, controla_sessao, permite_negativo, atendente, responsavel, obs, exige_comprovante, recebe, usuarios, destino_outros, ordem)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, (SELECT COALESCE(max(ordem), 0) + 1 FROM caixa_contas WHERE papel IS DISTINCT FROM 'historico')) RETURNING *`,
           [nome, tipo, bool(corpo.controlaSessao, comSessaoPadrao(tipo)), bool(corpo.permiteNegativo, false), bool(corpo.atendente, false),
             texto(corpo.responsavel, 60), texto(corpo.obs, 300), bool(corpo.exigeComprovante, false),
-            lerRecebe(corpo.recebe, recebePadrao(tipo)), lerUsuarios(corpo.usuarios, []), destino ?? null]);
+            lerRecebe(corpo.recebe, escolheFormas(usuario) ? recebePadrao(tipo) : []), lerUsuarios(corpo.usuarios, []), destino ?? null]);
+        /* Lote 7: "Formas que entram aqui" (o cadastro manda); tela antiga, pelo recebe */
+        if (Array.isArray(corpo.formas)) await formas.definirFormasDoCaixa(c, k.id, corpo.formas); else await formas.sincronizarCaixa(c, k.id, null, k);
         await auditar(c, { por, acao: 'criar', alvo: 'conta', alvoId: k.id, depois: daLinha(k) });
         if (saldoInicial) await lancarSaldoInicial(c, k, saldoInicial, dataSaldo, por);
         return daLinha({ ...k, saldo: k.saldo });
       }
       const conta = await mov.travarCaixa(c, id);
+      podeMexerNoCaixa(usuario, conta);
       if (conta.papel === 'historico') falhar(409, 'O caixa do histórico antigo não se altera.');
       const destino = await lerDestino(c, corpo.destinoOutros, conta.id);
+      await conferirDestinoVisivel(c, usuario, destino);
       const novo = {
         nome, tipo,
         controla_sessao: bool(corpo.controlaSessao, conta.controla_sessao),
@@ -178,11 +208,12 @@ async function salvar(id, corpo, por) {
         usuarios: lerUsuarios(corpo.usuarios, conta.usuarios || []),
         destino_outros: destino === undefined ? conta.destino_outros : destino,
       };
-      if (!novo.ativo && conta.ativo && Number(conta.saldo) !== 0) falhar(409, `${conta.nome} ainda tem saldo. Passe o dinheiro para outro caixa antes de desativar.`);
+      if (usuario && novo.atendente !== conta.atendente && !mov.todosOsCaixas(usuario)) falhar(403, SO_COM_TODOS);
+      if (!novo.ativo && conta.ativo && Number(conta.saldo) !== 0) falhar(409, `${conta.nome} ainda tem saldo. Transfira o dinheiro para outro caixa antes de desativar.`);
       const aberta = await mov.sessaoAberta(c, conta.id);
       if (aberta && (!novo.controla_sessao || !novo.ativo)) falhar(409, `${conta.nome} está aberto. Feche o caixa antes de mudar isso.`);
       if (conta.ativo && conta.controla_sessao && (!novo.ativo || !novo.controla_sessao)) await exigirUmQueAbre(c, conta.id);
-      if (!novo.permite_negativo && Number(conta.saldo) < 0) falhar(409, `${conta.nome} está negativo agora: não dá para desligar "pode ficar negativo".`);
+      if (!novo.permite_negativo && Number(conta.saldo) < 0) falhar(409, `${conta.nome} está negativo agora: não é possível desligar "pode ficar negativo".`);
       const { rows: [k] } = await c.query(
         `UPDATE caixa_contas SET nome = $2, tipo = $3, controla_sessao = $4, permite_negativo = $5, atendente = $6, responsavel = $7, obs = $8, ativo = $9, exige_comprovante = $10,
            recebe = $11, usuarios = $12, destino_outros = $13
@@ -191,6 +222,7 @@ async function salvar(id, corpo, por) {
           novo.recebe, novo.usuarios, novo.destino_outros]);
       /* Desativado: os outros caixas que mandavam o cartão e o Pix para ele deixam de mandar */
       if (!k.ativo) await c.query('UPDATE caixa_contas SET destino_outros = NULL WHERE destino_outros = $1', [k.id]);
+      if (Array.isArray(corpo.formas) && k.ativo) await formas.definirFormasDoCaixa(c, k.id, corpo.formas); else await formas.sincronizarCaixa(c, k.id, conta, k);
       await auditar(c, { por, acao: 'editar', alvo: 'conta', alvoId: k.id, antes: daLinha(conta), depois: daLinha(k) });
       /* Saldo inicial: só se troca enquanto o caixa não tem outro movimento. Depois, a correção é por ajuste. */
       if (temSaldo) {
@@ -206,6 +238,8 @@ async function salvar(id, corpo, por) {
   } catch (err) {
     if (err.code === '23505') falhar(409, 'Já existe um caixa com esse nome.');
     throw err;
+  } finally {
+    formas.invalidar();
   }
 }
 
@@ -214,17 +248,26 @@ async function salvar(id, corpo, por) {
  * Com histórico: DESATIVA (some das escolhas, mas extrato, fechamentos e relatórios continuam certos).
  * Nos dois casos precisa estar fechado e com saldo zero.
  */
-async function excluir(id, por) {
+async function excluir(id, por, usuario = null) {
+  try {
+    return await excluirNaTx(id, por, usuario);
+  } finally {
+    formas.invalidar();
+  }
+}
+async function excluirNaTx(id, por, usuario) {
   return db.tx(async (c) => {
     const conta = await mov.travarCaixa(c, id);
+    podeMexerNoCaixa(usuario, conta);
     if (conta.papel === 'historico') falhar(409, 'O caixa do histórico antigo não se exclui.');
     if (await mov.sessaoAberta(c, conta.id)) falhar(409, `${conta.nome} está aberto. Feche o caixa antes de excluir.`);
-    if (Number(conta.saldo) !== 0) falhar(409, `${conta.nome} ainda tem saldo. Passe o dinheiro para outro caixa antes de excluir.`);
+    if (Number(conta.saldo) !== 0) falhar(409, `${conta.nome} ainda tem saldo. Transfira o dinheiro para outro caixa antes de excluir.`);
     if (conta.ativo && conta.controla_sessao) await exigirUmQueAbre(c, conta.id);
     const { rows: [u] } = await c.query(`SELECT
       (SELECT count(*) FROM caixa_movimentos WHERE caixa = $1) + (SELECT count(*) FROM caixa_sessoes WHERE caixa = $1)
       + (SELECT count(*) FROM caixa_repasses WHERE origem = $1 OR destino = $1) AS n`, [conta.id]);
     await c.query('UPDATE caixa_contas SET destino_outros = NULL WHERE destino_outros = $1', [conta.id]);
+    await formas.tirarCaixa(c, conta.id); // sai das formas de pagamento (e deixa de ser o padrão de alguma)
     if (Number(u.n) === 0) {
       await c.query('DELETE FROM caixa_contas WHERE id = $1', [conta.id]);
       await auditar(c, { por, acao: 'excluir', alvo: 'conta', alvoId: conta.id, antes: daLinha(conta) });

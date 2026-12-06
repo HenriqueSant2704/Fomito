@@ -11,7 +11,7 @@
 //     nem vai para o lado errado.
 //   • Desfazer: cancela o movimento (fica riscado nas Movimentações), com motivo opcional.
 //   • Quem pode: o administrador sempre; o atendente só se a loja ligar (config.caixa.atendenteAjusta).
-//   • Mês travado: não entra nada com data dentro dele (destrave em Fechamentos → Trava do mês).
+//   • Mês travado: não entra nada com data dentro dele (destrave em Histórico de fechamentos → Travar mês).
 //   • Fica na auditoria da sessão (acao 'ajustar' e 'desfazer_ajuste').
 const db = require('../db');
 const { falhar, texto } = require('../util');
@@ -24,11 +24,10 @@ const travas = require('./travas');
 const ORIGEM = 'ajuste_diferenca';
 const dataCurta = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '');
 
-/** Quem pode ajustar: administrador sempre; atendente só com a opção ligada pela loja */
+/** Quem pode ajustar: administrador sempre; atendente pela permissão "Ajustar a diferença do fechamento" (Etapa 4).
+    O perfil "Atendente" acompanha o interruptor da loja (definirQuem); sem perfil, vale o interruptor (padrão de hoje). */
 function podeAjustar(usuario) {
-  if (usuario?.perfil === 'admin') return true;
-  if (usuario?.perfil !== 'atendente') return false;
-  return require('../loja').obter()?.config?.caixa?.atendenteAjusta === true;
+  return require('../permissoes').pode(usuario, 'caixa.ajustar_diferenca');
 }
 function exigirPermissao(usuario) {
   if (podeAjustar(usuario)) return;
@@ -73,9 +72,9 @@ async function ajustar(id, corpo, usuario) {
 
   return db.tx(async (c) => {
     const { n, conta, s } = await travarSessao(c, id);
-    if (s.aberta) falhar(409, `${conta.nome} ainda está aberto: a diferença se acerta no fechamento.`);
+    if (s.aberta) falhar(409, `${conta.nome} ainda está aberto: a diferença é acertada no fechamento.`);
     const diferenca = Number(s.diferenca || 0);
-    if (!diferenca) falhar(409, 'Esse fechamento bateu: não tem diferença para ajustar.');
+    if (!diferenca) falhar(409, 'Este fechamento bateu: não há diferença para ajustar.');
     const antes = await somaAjustes(c, n);
     const restante = diferenca + antes; // < 0 ainda falta; > 0 ainda sobra
     if (!restante) falhar(409, 'Esse fechamento já bateu com ajuste.');
@@ -90,7 +89,7 @@ async function ajustar(id, corpo, usuario) {
     const dados = s.dados || {};
     const diaSessao = dados.dia || dia(new Date(s.fechada_em));
     if (await travas.mesTravado(c, diaSessao)) {
-      falhar(409, `O mês de ${travas.nomeMes(travas.mesDe(diaSessao))} está travado: destrave em Fechamentos → Trava do mês para fazer o ajuste.`);
+      falhar(409, `O mês de ${travas.nomeMes(travas.mesDe(diaSessao))} está travado: destrave em Histórico de fechamentos → Travar mês para fazer o ajuste.`);
     }
     const categoria = await categorias.porCodigo(c, 'diferenca');
     const novo = await mov.gravar(c, conta, {
@@ -121,7 +120,7 @@ async function desfazer(id, movimento, corpo, usuario) {
     if (!m || m.sessao !== n || m.origem !== ORIGEM) falhar(404, 'Ajuste não encontrado neste fechamento.');
     if (m.status !== 'ativo') falhar(409, 'Esse ajuste já foi desfeito.');
     if (await travas.mesTravado(c, m.data)) {
-      falhar(409, `O mês de ${travas.nomeMes(travas.mesDe(m.data))} está travado: destrave em Fechamentos → Trava do mês para desfazer o ajuste.`);
+      falhar(409, `O mês de ${travas.nomeMes(travas.mesDe(m.data))} está travado: destrave em Histórico de fechamentos → Travar mês para desfazer o ajuste.`);
     }
     await mov.estornar(c, conta, { ...m, id: Number(m.id), valor: Number(m.valor) }, { por, motivo });
     const restante = Number((await c.query('SELECT diferenca FROM caixa_sessoes WHERE id = $1', [n])).rows[0].diferenca || 0) + await somaAjustes(c, n);
@@ -130,12 +129,24 @@ async function desfazer(id, movimento, corpo, usuario) {
   });
 }
 
-/** Liga ou desliga "o atendente também faz ajuste" (só o administrador) */
+/** Liga ou desliga "o atendente também faz ajuste" (só o administrador).
+    Etapa 4: na mesma transação, põe ou tira "Ajustar a diferença" do perfil "Atendente" (sistema), para o
+    interruptor e o perfil nunca ficarem diferentes. A memória só muda depois do commit (loja.gravar não mexe nela
+    dentro da transação); se a transação falhar, a memória é relida do banco. */
 async function definirQuem(corpo, usuario) {
   if (usuario?.perfil !== 'admin') falhar(403, 'Só o administrador decide quem faz ajuste.');
   const loja = require('../loja');
-  const config = loja.obter().config;
-  await loja.salvarConfig({ ...config, caixa: { ...(config.caixa || {}), atendenteAjusta: corpo?.atendente === true } });
+  const ligado = corpo?.atendente === true;
+  try {
+    await db.tx(async (t) => {
+      await require('../permissoes').acertarAjusteDoAtendente(t, ligado);
+      await loja.salvarConfig(loja.obter().config, { c: t, atendenteAjusta: ligado });
+    });
+    await loja.carregar();
+  } catch (err) {
+    await loja.carregar().catch(() => {});
+    throw err;
+  }
   return { atendenteAjusta: loja.obter().config.caixa.atendenteAjusta };
 }
 

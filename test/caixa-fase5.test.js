@@ -173,7 +173,7 @@ test('caixa novo · fase 5 (relatórios)', { skip: pular }, async (t) => {
       assert.match(p.conteudo, /Imprimir ou salvar em PDF/);
     }
     const c = await relExp.csv('categorias', { ...P }, ADMIN);
-    assert.match(c.conteudo, /Repasses entre caixas;Escondidos/);
+    assert.match(c.conteudo, /Repasses;Escondidos/);
     const r = await rel.categorias({ ...P }, ADMIN);
     assert.ok(c.conteudo.includes(`Saldo no fim;${(r.saldoFinal / 100).toFixed(2).replace('.', ',')}`));
     assert.match((await relExp.pdf('diario', { ...P }, ADMIN)).conteudo, /<svg/);
