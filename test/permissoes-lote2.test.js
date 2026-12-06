@@ -200,6 +200,7 @@ const descrever = (g) => {
  */
 function lerMapa(raiz, conhecidos) {
   const rotas = new Map();
+  const finais = new Map(); // "MÉTODO /caminho" → o último passo (o que responde; leva a marca do aviso, A2)
   const problemas = [];
   const ler = (router, prefixo) => {
     for (const layer of router.stack) {
@@ -208,6 +209,7 @@ function lerMapa(raiz, conhecidos) {
           const k = `${metodo.toUpperCase()} ${prefixo}${layer.route.path}`;
           if (rotas.has(k)) problemas.push(`rota repetida: ${k}`);
           rotas.set(k, layer.route.stack[0].handle);
+          finais.set(k, layer.route.stack.at(-1).handle);
         }
       } else if (layer.handle && Array.isArray(layer.handle.stack)) {
         if (!conhecidos.has(layer.handle)) { problemas.push(`sub-roteador não listado (em ${prefixo || '/'}): ${layer.regexp}`); continue; }
@@ -216,7 +218,7 @@ function lerMapa(raiz, conhecidos) {
     }
   };
   ler(raiz, '');
-  return { rotas, problemas };
+  return { rotas, finais, problemas };
 }
 const roteadores = () => new Map([[require('../src/caixa').rotas, '/financeiro']]);
 /** Todas as rotas da API: "MÉTODO /caminho" → a guarda (o primeiro passo da rota) */
@@ -245,6 +247,51 @@ test('mapa de rotas: toda rota tem a guarda declarada e ela bate com a tabela fi
   for (const k of naTabela.keys()) assert.ok(rotas.has(k), `${k}: está na tabela e não existe mais`);
   /* Toda chave usada numa guarda existe no catálogo */
   for (const [, guarda] of rotas) for (const c of guarda.guarda.chaves || []) assert.ok(catalogo.existe(c), c);
+});
+
+/* Segurança antes da publicação (A2): o aviso às telas ("mudou") sai só das rotas que gravam.
+   Toda escrita (POST, PUT, DELETE) da tabela avisa, menos as da lista abaixo, cada uma com o motivo. Nenhuma leitura avisa. */
+const NAO_AVISAM = {
+  'POST /login': 'abre a sessão; nada muda nas telas',
+  'POST /logout': 'fecha a sessão deste aparelho',
+  'POST /cliente/sair': 'fecha a sessão do cliente deste aparelho',
+  'POST /cliente/conferir': 'só consulta se o celular tem cadastro',
+  'POST /clientes/buscar': 'só consulta o cadastro',
+  'POST /cliente/senha/codigo': 'manda o código no WhatsApp; nenhuma tela mostra',
+  'POST /cliente/telefone/codigo': 'manda o código no WhatsApp; nenhuma tela mostra',
+  'POST /cliente/senha': 'troca só a senha do cliente; nenhuma tela mostra',
+  'POST /whatsapp/teste': 'manda a mensagem de teste; nada muda',
+  'POST /estoque/compras/nota': 'só lê o XML da nota; a compra é gravada no POST /estoque/compras',
+};
+/* Avisam por dentro, só quando gravam: o cadastro novo do cliente (entrar numa conta que já existe não avisa) */
+const AVISAM_POR_DENTRO = { 'POST /cliente/entrar': 'clientes' };
+/* Mudam o cadastro de cliente ou os pedidos: refazem também a lista de clientes do painel */
+const MUDAM_CLIENTES = [
+  'PUT /cliente/nome', 'POST /cliente/telefone/confirmar', 'POST /clientes', 'POST /clientes/novo', 'DELETE /clientes/:telefone/enderecos/:id',
+  'POST /clientes/sumidos/enviar', 'POST /pedidos', 'POST /pedidos/:num/avancar', 'POST /pedidos/:num/ajuste', 'POST /pedidos/:num/pagar',
+  'POST /pedidos/:num/editar', 'POST /pedidos/:num/cancelar', 'POST /pedidos/sair', 'POST /pedidos/:num/entregar', 'POST /comandas/lancar',
+  'PUT /convenios/:telefone', 'POST /convenios/:telefone/receber', 'POST /convenios/:telefone/estornar', 'POST /caixa/corrigir',
+  'POST /frente/vender', 'POST /frente/desfazer',
+];
+
+test('mapa de rotas: toda escrita da tabela avisa as telas; /logout, /cliente/sair e as leituras não avisam (A2)', { skip: pular }, () => {
+  const { finais, problemas } = lerMapa(require('../src/rotas'), roteadores());
+  assert.deepEqual(problemas, []);
+  for (const k of [...Object.keys(NAO_AVISAM), ...Object.keys(AVISAM_POR_DENTRO), ...MUDAM_CLIENTES]) assert.ok(finais.has(k), `${k}: não existe`);
+  let escritas = 0;
+  for (const [k] of TABELA) {
+    const aviso = finais.get(k).aviso;
+    const metodo = k.split(' ')[0];
+    if (metodo === 'GET') { assert.ok(!aviso, `${k}: leitura não avisa`); continue; }
+    if (k in NAO_AVISAM || k in AVISAM_POR_DENTRO) { assert.ok(!aviso, `${k}: ${NAO_AVISAM[k] || 'avisa por dentro'}`); continue; }
+    escritas++;
+    assert.equal(aviso, MUDAM_CLIENTES.includes(k) ? 'clientes' : 'telas', `${k}: escrita sem o aviso certo`);
+  }
+  assert.ok(escritas > 90, `escritas que avisam: ${escritas}`);
+  assert.ok('POST /logout' in NAO_AVISAM && 'POST /cliente/sair' in NAO_AVISAM);
+  /* O cadastro novo pelo /cliente/entrar marca o aviso por dentro da rota (conferido em test/seguranca-publicacao.test.js) */
+  const fonte = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'rotas.js'), 'utf8');
+  assert.match(fonte, /if \(novo\) avisos\.marcar\(res, 'clientes'\)/);
 });
 
 test('mapa de rotas: rota fictícia num sub-roteador novo, ou sem guarda, faz o teste falhar', { skip: pular }, () => {
@@ -280,7 +327,7 @@ test('mapa de rotas: as rotas do server.js (fora da API) são só as conhecidas'
     'USE (tudo)', 'USE (tudo)', 'USE (tudo)', // express.json, cookieParser, cabeçalhos de segurança
     "GET '/saude'", // saúde do serviço (Render): só { ok: true }
     "GET '/api/eventos'", // tempo real: avisa que algo mudou, sem dados (as telas pedem o /estado, que tem as guardas)
-    "USE '/api'", "USE '/api'", // origem pública (link de avaliação) e limpeza do cache de clientes
+    "USE '/api'", "USE '/api'", // origem pública (link de avaliação) e o aviso às telas só das rotas que gravam (A2)
     "USE '/api'", // lerSessao + src/rotas.js (as guardas da tabela)
     "GET '/img/:id'", // fotos do cardápio (públicas)
     "GET ['/', '/index.html']", "GET ['/portal', '/painel', '/garcom', '/motoboy', '/cliente']", // redirecionamentos

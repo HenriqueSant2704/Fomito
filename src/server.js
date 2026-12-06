@@ -7,7 +7,7 @@ const express = require('express');
 const cookieParser = require('cookie-parser');
 const db = require('./db');
 const loja = require('./loja');
-const { lerSessao, lerSessaoCliente } = require('./auth');
+const { lerSessao, lerSessaoCliente, temSessaoDaEquipe } = require('./auth');
 const { criarAdminInicial } = require('./setup-db');
 
 const app = express();
@@ -25,15 +25,14 @@ app.use((req, res, next) => {
 app.get('/saude', (req, res) => res.json({ ok: true }));
 
 /* Tempo real: as telas ficam ouvindo /api/eventos e cada ação que muda algo avisa todas na hora */
+/* A2: limite de conexões por IP; a equipe (cookie assinado, sem banco) tem vagas próprias */
 const avisos = require('./avisos');
-app.get('/api/eventos', (req, res) => avisos.assinar(req, res));
+app.get('/api/eventos', (req, res) => avisos.assinar(req, res, { equipe: temSessaoDaEquipe(req) }));
 /* Endereço público (para o link de avaliação que vai no WhatsApp) */
 app.use('/api', (req, res, next) => { require('./avaliacoes').lembrarOrigem(req); next(); });
-app.use('/api', (req, res, next) => {
-  /* Algo mudou: a lista de clientes do painel é refeita na próxima busca (antes demorava até 1 minuto para aparecer) */
-  if (req.method !== 'GET') res.on('finish', () => { if (res.statusCode < 400) { require('./estado').limparCacheClientes(); avisos.avisarMudanca(); } });
-  next();
-});
+/* A2: só a rota que grava de fato (marcada em src/rotas.js) avisa as telas; a lista de clientes do painel é refeita
+   só quando o cadastro de cliente ou os pedidos mudaram. Antes, qualquer POST com resposta 200 fazia as duas coisas. */
+app.use('/api', avisos.aoTerminar(() => require('./estado').limparCacheClientes()));
 
 app.use('/api', lerSessao(db), lerSessaoCliente(db), (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, require('./rotas'));
 

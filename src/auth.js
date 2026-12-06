@@ -30,6 +30,14 @@ function abrirSessao(res, usuario) {
 }
 function fecharSessao(res) { res.clearCookie(COOKIE, { path: '/' }); }
 
+/* Segurança antes da publicação (A2): o aviso em tempo real separa as conexões da equipe das demais, sem ir ao banco.
+   Basta a assinatura do cookie valer (ninguém fabrica um cookie assinado sem o JWT_SECRET). */
+function temSessaoDaEquipe(req) {
+  const token = req.cookies && req.cookies[COOKIE];
+  if (!token) return false;
+  try { return !!jwt.verify(token, SECRET).id; } catch { return false; }
+}
+
 /* Falha do banco ao conferir a sessão: não é motivo para deslogar ninguém (antes o cookie era apagado) */
 function bancoFora(err) {
   console.error('Banco indisponível ao conferir a sessão:', err.message);
@@ -195,6 +203,6 @@ function lerSessaoCliente(db) {
 }
 
 module.exports = {
-  marcaDaSessao, abrirSessao, fecharSessao, lerSessao, exigir, exigirPode, exigirTodas, exigirSalao, exigirSeEquipe, publica,
+  marcaDaSessao, abrirSessao, fecharSessao, temSessaoDaEquipe, lerSessao, exigir, exigirPode, exigirTodas, exigirSalao, exigirSeEquipe, publica,
   abrirSessaoCliente, fecharSessaoCliente, lerSessaoCliente,
 };
