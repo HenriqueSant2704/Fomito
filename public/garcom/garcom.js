@@ -749,9 +749,12 @@ if (usuarioLogado) {
   $("#nomeGarcom").textContent = usuarioLogado.nome;
   $("#perfilGarcom").textContent = sessao.PERFIS[usuarioLogado.perfil]?.nome || "Garçom";
   $("#avatarGarcom").textContent = usuarioLogado.nome.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
+  $("#avatarGarcom").setAttribute("aria-label", `Minha conta: ${usuarioLogado.nome}`);
   $("#voltarPainel").hidden = !["admin", "atendente"].includes(usuarioLogado.perfil);
 }
 $("#btnSair").addEventListener("click", () => sessao.sair());
+/* Menu do usuário no avatar: alterar a senha, sair de todos os aparelhos, ajuda e sair */
+Fomito.conta.ligarMenu($("#avatarGarcom"));
 /* Aberto de dentro do painel (Comandas → tocar na mesa): mostra só a comanda daquela mesa,
    com os pedidos, Lançar itens e Fechar conta, igual ao garçom */
 const paramsTela = new URLSearchParams(location.search);

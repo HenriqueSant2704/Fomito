@@ -1,5 +1,7 @@
 # Fase B1 · Formas de pagamento e Taxas (plano técnico)
 
+> **Substituído por `ETAPA5-PLANO-TECNICO.md` (05/12/2026).** Mantido só como histórico.
+
 | | |
 |---|---|
 | Situação | levantamento feito em 02/12/2026, só com leitura do código, na base `b536753` (suíte 171/171) |

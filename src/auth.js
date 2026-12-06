@@ -12,9 +12,16 @@ const COOKIE = 'fomito_sessao';
 /* Marca da senha atual dentro da sessão: trocou a senha, a marca muda e todo aparelho já logado sai */
 const crypto = require('crypto');
 const marcaDaSenha = (hash) => crypto.createHash('sha256').update(String(hash || '')).digest('base64url').slice(0, 12);
+/* Marca da sessão: muda quando a senha muda e quando a pessoa usa "Sair de todos os aparelhos"
+   (a coluna sessao_versao sobe). Com sessao_versao = 0, a marca é exatamente a de antes desta coluna:
+   quem já estava logado continua logado depois da publicação. */
+const marcaDaSessao = (u) => {
+  const versao = Number(u.sessao_versao) || 0;
+  return marcaDaSenha(versao ? `${u.senha_hash}|${versao}` : u.senha_hash);
+};
 
 function abrirSessao(res, usuario) {
-  const token = jwt.sign({ id: usuario.id, v: marcaDaSenha(usuario.senha_hash) }, SECRET, { expiresIn: '30d' });
+  const token = jwt.sign({ id: usuario.id, v: marcaDaSessao(usuario) }, SECRET, { expiresIn: '30d' });
   res.cookie(COOKIE, token, {
     httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production',
     maxAge: 30 * 24 * 3600 * 1000, path: '/',
@@ -47,14 +54,20 @@ function lerSessao(db) {
     }
     try {
       const { id, v } = sessao;
-      const { rows } = await db.query('SELECT id, nome, usuario, perfil, senha_hash FROM usuarios WHERE id = $1', [id]);
+      const { rows } = await db.query('SELECT id, nome, usuario, perfil, senha_hash, sessao_versao FROM usuarios WHERE id = $1', [id]);
       const u = rows[0];
-      if (!u || (v && v !== marcaDaSenha(u.senha_hash))) {
-        fecharSessao(res);
+      if (!u) {
+        fecharSessao(res); // a pessoa foi removida da equipe
+      } else if (v ? v !== marcaDaSessao(u) : Number(u.sessao_versao) > 0) {
+        /* Marca velha (senha trocada ou "Sair de todos os aparelhos"): esta chamada vale como sem login,
+           mas o cookie NÃO é apagado. Uma resposta atrasada, de um pedido feito com o cookie velho, chegaria
+           depois da resposta da troca de senha e apagaria o cookie novo deste aparelho.
+           Cookie sem marca (de antes da marca da senha) só vale enquanto a versão é 0: qualquer troca de senha
+           ou "Sair de todos" sobe a versão e ele deixa de valer. */
       } else {
-        /* Sessão antiga (de antes desta marca): ganha a marca da senha atual, sem pedir login de novo */
+        /* Sessão antiga (de antes desta marca, versão 0): ganha a marca da senha atual, sem pedir login de novo */
         if (!v) abrirSessao(res, u);
-        const { senha_hash: _, ...semSenha } = u;
+        const { senha_hash: _, sessao_versao: _v, ...semSenha } = u;
         req.usuario = semSenha;
       }
     } catch (err) {
@@ -113,4 +126,4 @@ function lerSessaoCliente(db) {
   };
 }
 
-module.exports = { abrirSessao, fecharSessao, lerSessao, exigir, abrirSessaoCliente, fecharSessaoCliente, lerSessaoCliente };
+module.exports = { marcaDaSessao, abrirSessao, fecharSessao, lerSessao, exigir, abrirSessaoCliente, fecharSessaoCliente, lerSessaoCliente };

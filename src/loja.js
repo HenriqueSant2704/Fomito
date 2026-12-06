@@ -234,6 +234,11 @@ async function salvarConfig(recebida) {
   config.estoque = { automatico: config.estoque?.automatico === true };
   /* Ajuste da diferença no fechamento: o administrador sempre faz; o atendente só se a loja ligar */
   config.caixa = { ...(config.caixa || {}), atendenteAjusta: config.caixa?.atendenteAjusta === true };
+  /* Contato do suporte (menu do usuário → Ajuda e suporte). Em branco volta ao padrão de src/padrao/config.json */
+  config.suporte = {
+    nome: texto(config.suporte?.nome, 60) || CONFIG_PADRAO.suporte.nome,
+    whatsapp: texto(config.suporte?.whatsapp, 30) || CONFIG_PADRAO.suporte.whatsapp,
+  };
   const cardapio = { ...atual.cardapio, lanchonete: { ...atual.cardapio.lanchonete, nome: m.nome, slogan: m.slogan } };
   return gravar({ config, cardapio });
 }

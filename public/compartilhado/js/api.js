@@ -122,12 +122,33 @@ window.Fomito = window.Fomito || {};
     }
   }
 
+  /* Painel, garçom e motoboy: a sessão caiu com a tela aberta (senha trocada em outro aparelho, "Sair de todos
+     os aparelhos", acesso removido): a tela volta ao Portal. Antes confere de novo, 1,5 s depois: uma resposta
+     atrasada, de um pedido feito com o cookie velho logo antes de trocar a senha NESTE aparelho, não conta. */
+  const telaDaEquipe = ["painel", "garcom", "motoboy"].includes(location.pathname.split("/").filter(Boolean)[0]);
+  let conferindoSessao = false;
+  async function sessaoCaiu() {
+    if (conferindoSessao) return true;
+    conferindoSessao = true;
+    try {
+      await new Promise((ok) => setTimeout(ok, 1500));
+      const denovo = await api("GET", "/estado?v=").catch(() => null);
+      if (denovo && !denovo.sessao) { location.replace("../portal/"); return true; }
+      return false;
+    } finally { conferindoSessao = false; }
+  }
+
   /** Baixa o estado atual do servidor. */
   async function sincronizar() {
     const q = new URLSearchParams({ v: Fomito.estado.versao ?? "" });
     if (codigoMesa) q.set("m", codigoMesa);
     if (telaDoCliente) q.set("tela", "cliente"); // cardápio: sempre a visão do cliente, mesmo com a equipe logada neste navegador
-    aplicar(await api("GET", `/estado?${q}`));
+    const novo = await api("GET", `/estado?${q}`);
+    if (telaDaEquipe && iniciado && Fomito.estado.sessao && !novo.sessao) {
+      if (await sessaoCaiu()) return;
+      return sincronizar(); // a sessão continua (cookie novo deste aparelho): busca de novo, normalmente
+    }
+    aplicar(novo);
     if (iniciado) document.dispatchEvent(new CustomEvent("fomito:estado")); // as telas conferem o que mudou na hora
   }
 

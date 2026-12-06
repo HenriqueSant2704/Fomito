@@ -322,6 +322,34 @@ body.ocupado .btn--primario { opacity: .75; }
 .dialogo__acoes .btn { min-width: 110px; }
 @media (max-width: 480px) { .dialogo__acoes .btn { flex: 1; } }
 
+/* Campo de senha com "Mostrar/Ocultar" (Equipe e Alterar minha senha) */
+.campo-senha { position: relative; }
+.campo-senha .input { padding-right: 84px; }
+.campo-senha .link { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); }
+
+/* ---------- Menu do usuário (avatar no painel e no garçom, "Minha conta" no motoboy · conta.js) ---------- */
+.avatar--botao { border: 0; padding: 0; cursor: pointer; transition: box-shadow var(--transicao, .15s); }
+.avatar--botao:hover, .avatar--botao[aria-expanded="true"] { box-shadow: 0 0 0 3px var(--roxo-claro); }
+.avatar--botao:focus-visible { outline: 2px solid var(--roxo); outline-offset: 2px; }
+.conta-menu {
+  position: fixed; z-index: 65; width: min(290px, calc(100vw - 24px)); max-height: calc(100vh - 90px); overflow: auto;
+  background: var(--superficie); color: var(--texto); border: 1px solid var(--borda); border-radius: var(--raio-lg); box-shadow: var(--sombra-lg);
+  padding: 6px; display: flex; flex-direction: column; animation: aparecer .14s ease;
+}
+.conta-menu__topo { display: flex; align-items: center; gap: 10px; padding: 10px 10px 12px; }
+.conta-menu__avatar { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: var(--roxo-claro); color: var(--roxo); font-weight: 700; font-size: 13px; }
+.conta-menu__quem { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.conta-menu__quem b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conta-menu__quem span { font-size: 12.5px; color: var(--texto-suave); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conta-menu__grupo { display: flex; flex-direction: column; border-top: 1px solid var(--borda); padding: 4px 0; }
+.conta-menu__item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px 10px; border-radius: var(--raio-md); text-align: left; font-size: 14px; font-weight: 500; color: var(--texto); }
+.conta-menu__item .ic { color: var(--texto-suave); flex: none; }
+.conta-menu__item:hover, .conta-menu__item:focus-visible { background: var(--superficie-2); outline: none; }
+.conta-menu__item:focus-visible { box-shadow: inset 0 0 0 2px var(--roxo); }
+.conta-menu__item--sair, .conta-menu__item--sair .ic { color: var(--vermelho-escuro); }
+.conta-suporte { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--borda); border-radius: var(--raio-md); background: var(--superficie-2); }
+.conta-suporte__icone { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--verde-claro); color: var(--verde-escuro); }
+
 /* ---------- Celular: sem zoom ao tocar ----------
    O celular dá zoom sozinho quando o campo tem letra menor que 16px, e o
    toque duplo também dá zoom. Aqui os campos ficam com 16px no celular e o

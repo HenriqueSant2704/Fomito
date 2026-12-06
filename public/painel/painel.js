@@ -77,7 +77,9 @@ const titulos = {
 };
 
 /* ---------- 2. NAVEGAÇÃO ---------- */
-/* Grupos do menu (hoje só o Caixa): o botão do grupo abre e fecha as subpáginas logo abaixo.
+/* O menu é dividido por tarefa (Atendimento, Caixa, Gestão, Cadastros), com títulos fixos, e Configurações fica no rodapé.
+   Grupos que abrem e fecham (nenhum hoje, desde 05/12/2026; o código fica pronto para quando precisar):
+   o botão do grupo abre e fecha as subpáginas logo abaixo.
    Um grupo é o botão [data-grupo-menu="x"] + a lista [data-sub-menu="x"] com os botões das subpáginas. */
 let secaoAtual = null;
 /* Páginas sem item no menu (Etapa 1): marcam o item de onde se chega a elas, e o grupo dele fica aberto */
@@ -125,12 +127,13 @@ $("#fecharMenu").addEventListener("click", () => menuMovel(false));
 $("#menuFundo").addEventListener("click", () => menuMovel(false));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("menu-aberto")) menuMovel(false); });
 
-$("#menu").addEventListener("click", (e) => {
+/* Itens do menu e do rodapé (Configurações fica no rodapé) */
+[$("#menu"), $("#menuRodape")].forEach((lista) => lista.addEventListener("click", (e) => {
   const grupo = e.target.closest("[data-grupo-menu]");
   if (grupo) return tocarGrupo(grupo);
   const item = e.target.closest("[data-secao]");
   if (item) abrirSecao(item.dataset.secao);
-});
+}));
 
 /* Pausar pedidos: o cardápio continua aberto, mas o cliente não consegue pedir */
 function atualizarStatusLoja() {
@@ -2116,7 +2119,7 @@ async function conectarWhatsApp() {
   }, 2000);
 }
 
-/* Nome e iniciais do restaurante no menu lateral */
+/* Símbolo e nome do restaurante na barra do celular (o logo do menu lateral é o #logo) */
 function atualizarMenuLoja() {
   const marca = Fomito.config.ler().marca;
   /* Barra do celular: símbolo e nome do restaurante, com a página atual embaixo */
@@ -2245,8 +2248,17 @@ const renderizadores = {
 $("#logo").innerHTML = Fomito.logo(true);
 if (usuarioLogado) {
   $("#avatar").textContent = iniciais(usuarioLogado.nome);
-  $("#avatar").title = usuarioLogado.nome;
+  $("#avatar").title = `Minha conta: ${usuarioLogado.nome}`;
+  $("#avatar").setAttribute("aria-label", `Minha conta: ${usuarioLogado.nome}`);
 }
+/* Menu do usuário no avatar (computador e celular): senha, sair de todos os aparelhos, ajuda e sair.
+   O administrador tem também os atalhos para Equipe e Configurações. O "Sair" do menu lateral continua. */
+Fomito.conta.ligarMenu($("#avatar"), {
+  atalhos: ehAdmin ? [
+    { id: "equipe", rotulo: "Equipe", icone: "equipe", acao: () => abrirSecao("equipe") },
+    { id: "configuracoes", rotulo: "Configurações", icone: "ajustes", acao: () => abrirSecao("configuracoes") },
+  ] : [],
+});
 $("#btnSair").addEventListener("click", () => sessao.sair());
 atualizarMenuLoja();
 atualizarBotaoSom();
@@ -2257,6 +2269,12 @@ renderAvisoTurno();
 document.addEventListener("fomito:loja", () => { atualizarStatusLoja(); atualizarMenuLoja(); $("#logo").innerHTML = Fomito.logo(true); });
 /* Menu: o atendente só vê as seções dele */
 $$(".menu__item[data-secao], .menu__subitem[data-secao]").forEach((b) => { b.hidden = !podeVer(b.dataset.secao); });
+/* Título de grupo sem nenhum item visível embaixo (até o próximo título) também some */
+$$(".menu__grupo").forEach((titulo) => {
+  let algum = false;
+  for (let el = titulo.nextElementSibling; el && !el.classList.contains("menu__grupo"); el = el.nextElementSibling) if (!el.hidden) algum = true;
+  titulo.hidden = !algum;
+});
 if (!estoqueLigado()) $("#btnAvisos").title = "Avisos: novos pedidos e solicitações de conta";
 abrirSecao(new URLSearchParams(location.search).get("secao") || (ehAdmin ? "dashboard" : "pedidos"));
 

@@ -496,6 +496,8 @@ $("#simbolo").innerHTML = Fomito.config.simbolo(Fomito.config.ler().marca);
 $("#nomeMotoboy").textContent = usuarioLogado?.perfil === "admin" ? `${eu} · Administrador` : eu;
 $("#voltarPainel").hidden = usuarioLogado?.perfil !== "admin";
 $("#btnSair").addEventListener("click", () => sessao.sair());
+/* Menu do usuário ("Minha conta"): alterar a senha, sair de todos os aparelhos, ajuda e sair */
+Fomito.conta.ligarMenu($("#btnConta"));
 
 document.addEventListener("click", (e) => {
   const aba = e.target.closest("[data-aba]");
