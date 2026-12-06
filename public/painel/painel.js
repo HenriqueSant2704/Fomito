@@ -1123,8 +1123,9 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
     camada.className = "sobreposicao sobreposicao--centro";
     document.body.appendChild(camada);
     let enviado = false;
+    let enviando = false; // Lote 3C (segunda revisão): com o envio no ar, Esc e o fundo não fecham a janela
     const fechar = (resultado) => { camada.remove(); document.removeEventListener("keydown", tecla); resolver(resultado); };
-    const tecla = (e) => { if (e.key === "Escape") fechar(null); };
+    const tecla = (e) => { if (e.key === "Escape" && !enviando) fechar(null); };
     document.addEventListener("keydown", tecla);
     const desenhar = () => {
       camada.innerHTML = `
@@ -1176,17 +1177,20 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
         desconto: falta() && r.quitar ? { motivo: r.motivo.trim(), valor: falta() } : null,
       };
       if (!enviar) return fechar(resultado);
+      enviando = true;
       try {
         fechar({ ...resultado, feito: await enviar(resultado) });
       } catch (err) {
         if (!(err.semResposta || err.naoEnviado)) return fechar({ ...resultado, erro: err });
         enviado = false; // a janela continua aberta, com os campos: tocar de novo reenvia o mesmo recebimento
         toast(err.message, "info");
+      } finally {
+        enviando = false;
       }
     };
     desenhar();
     camada.addEventListener("click", (e) => {
-      if (e.target === camada || e.target.closest("[data-fechar]")) return fechar(null);
+      if (e.target === camada || e.target.closest("[data-fechar]")) return enviando ? toast("Aguarde: o pagamento ainda está sendo enviado.", "info") : fechar(null);
       const acao = comAjuste ? AV.clique(e, aj) : null;
       if (acao === "redesenhar") { desenhar(); return $("#ajusteCobrado", camada)?.focus(); }
       if (acao === "parcial") return parcial();

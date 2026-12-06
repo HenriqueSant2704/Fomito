@@ -446,7 +446,12 @@ function abrirLancamento(mesa) {
   });
   camada.addEventListener("click", async (e) => {
     /* Fechou a janela de lançar: a chave guardada da rodada (Lote 3C) vai junto */
-    if (e.target === camada || e.target.closest("[data-fechar]")) { comandas.esquecerRodada(mesa.numero); return camada.remove(); }
+    if (e.target === camada || e.target.closest("[data-fechar]")) {
+      /* Segunda revisão: com o envio no ar a janela não fecha (a chave guardada precisa valer no próximo toque) */
+      if (Fomito.enviandoChave(`rodada-${mesa.numero}`)) return toast("Aguarde: o pedido ainda está sendo enviado.", "info");
+      comandas.esquecerRodada(mesa.numero);
+      return camada.remove();
+    }
     if (e.target.closest("[data-continuar]")) { etapa = "itens"; return render(); }
     if (e.target.closest("[data-trocar-nome]")) { etapa = "nome"; return render(); }
     const cat = e.target.closest("[data-cat]");

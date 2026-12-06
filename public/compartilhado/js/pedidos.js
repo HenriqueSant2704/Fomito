@@ -89,7 +89,7 @@ window.Fomito = window.Fomito || {};
   const criar = async (dados) => {
     const comparar = dados.pagoAntes ? { ...dados, pagoAntes: { forma: dados.pagoAntes.forma, ajuste: dados.pagoAntes.ajuste ?? null, esperado: dados.pagoAntes.esperado } } : dados;
     const r = await Fomito.comChave("pedido", dados, (corpo, op) => Fomito.acao("POST", "/pedidos", corpo, op), { comparar });
-    return { ...completar(r), ...(r.repetido ? { repetido: true } : {}) };
+    return { ...completar(r), ...(r.repetido ? { repetido: true, ...(r.pagoNoCaixa ? { pagoNoCaixa: r.pagoNoCaixa } : {}) } : {}) };
   };
 
   /** Painel: aceitar → em preparo → pronto (e, no balcão, cliente retirou) */

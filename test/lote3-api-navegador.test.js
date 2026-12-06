@@ -435,7 +435,7 @@ test('3C: a mesma chave enquanto o conteúdo não muda; "sem resposta" mantém, 
 });
 
 /* ---------- Revisão da 3C: chave de envio na tela ---------- */
-test('revisão 3C: a chave vale 3 minutos depois do "sem resposta", morre com o formulário e resiste a um recarregar', async () => {
+test('revisão 3C (segunda): com o formulário aberto a chave não vence; morre ao fechar; resiste a um recarregar', async () => {
   const sessao = {};
   const rotas = { '/api/estado': async () => resposta({ sessao: null, versao: 1 }), '/api/pedidos': (url, op) => pendurado(op) };
   const n = navegador({ caminho: '/cliente/', rotas, sessao });
@@ -445,22 +445,61 @@ test('revisão 3C: a chave vale 3 minutos depois do "sem resposta", morre com o 
   const corpo = { modo: 'retirada', itens: [{ id: 1, qtd: 2 }] };
   await assert.rejects(enviar(n, corpo));
   await assert.rejects(enviar(n, corpo));
-  assert.equal(chaves(n)[1], chaves(n)[0], 'dentro dos 3 minutos: a mesma');
+  assert.equal(chaves(n)[1], chaves(n)[0], 'sem resposta: a mesma');
+  /* 30 minutos com o formulário aberto: continua a mesma (quem recusa um envio velho é o servidor) */
+  vm.runInContext('Date.now = ((agora) => () => agora() + 30 * 60 * 1000)(Date.now)', n.ctx);
+  await assert.rejects(enviar(n, corpo));
+  assert.equal(chaves(n)[2], chaves(n)[0], 'formulário aberto: não vence');
   /* Recarregou a página: a chave pendente vem do sessionStorage */
   const n2 = navegador({ caminho: '/cliente/', rotas, sessao });
   await n2.F.iniciar([]);
+  vm.runInContext('Date.now = ((agora) => () => agora() + 30 * 60 * 1000)(Date.now)', n2.ctx);
   await assert.rejects(enviar(n2, corpo));
   assert.equal(chaves(n2)[0], chaves(n)[0], 'depois de recarregar: a mesma');
-  /* 3 minutos sem tocar: chave nova (um envio igual mais tarde é outro envio) */
-  vm.runInContext('Date.now = ((agora) => () => agora() + 3 * 60 * 1000 + 1000)(Date.now)', n2.ctx);
-  await assert.rejects(enviar(n2, corpo));
-  assert.notEqual(chaves(n2)[1], chaves(n2)[0], 'vencida: chave nova');
+  /* Guardada há mais de 10 minutos: ao abrir a página, não volta */
+  const guardadas = JSON.parse(sessao['fomito.chavesDeEnvio']);
+  guardadas.pedido.em = Date.now() - 11 * 60 * 1000;
+  sessao['fomito.chavesDeEnvio'] = JSON.stringify(guardadas);
+  const n3 = navegador({ caminho: '/cliente/', rotas, sessao });
+  await n3.F.iniciar([]);
+  await assert.rejects(enviar(n3, corpo));
+  assert.notEqual(chaves(n3)[0], chaves(n)[0], 'guardada há mais de 10 minutos: chave nova');
   /* Fechou o formulário: chave nova */
-  await assert.rejects(enviar(n, corpo));
   const antes = chaves(n).at(-1);
   n.F.esquecerChave('pedido');
   await assert.rejects(enviar(n, corpo));
   assert.notEqual(chaves(n).at(-1), antes, 'esquecida: chave nova');
+});
+
+test('revisão 3C (segunda): fechar a janela com o envio no ar não apaga a chave', async () => {
+  const n = navegador({ caminho: '/painel/', rotas: { '/api/estado': async () => resposta({ sessao: SESSAO, versao: 1 }), '/api/pedidos': (url, op) => pendurado(op) } });
+  await n.F.iniciar([]);
+  const enviar = (corpo) => n.F.comChave('pedido', corpo, (c, op) => n.F.acao('POST', '/pedidos', c, { ...op, prazo: 60 }));
+  const chaves = () => n.chamadas.filter((c) => c.url === '/api/pedidos').map((c) => JSON.parse(c.op.body).chave);
+  const corpo = { modo: 'local', painel: true, itens: [{ id: 1, qtd: 1 }] };
+  const envio = enviar(corpo);
+  await esperar(5);
+  assert.equal(n.F.enviandoChave('pedido'), true, 'envio no ar');
+  n.F.esquecerChave('pedido'); // a janela tentou fechar no meio do envio
+  await assert.rejects(envio);
+  assert.equal(n.F.enviandoChave('pedido'), false);
+  await assert.rejects(enviar(corpo));
+  assert.equal(chaves()[1], chaves()[0], 'a chave em uso não foi apagada');
+});
+
+test('revisão 3C (segunda): o convênio compara só valor, forma e desconto; "Já foi pago" diz o caixa', async () => {
+  const n = navegador({ caminho: '/painel/', rotas: { '/api/estado': async () => resposta({ sessao: SESSAO, versao: 1 }), '/api/convenios/1/receber': async () => { throw new TypeError('Failed to fetch'); } } });
+  await n.F.iniciar([]);
+  const receber = (p) => n.F.comChave('convenio-1', p, (c, op) => n.F.api('POST', '/convenios/1/receber', c, op), { comparar: { valor: p.valor, forma: p.forma, desconto: !!p.desconto } });
+  await assert.rejects(receber({ valor: 10, forma: 'dinheiro', recebido: 20, caixa: 1, obs: '' }));
+  await assert.rejects(receber({ valor: 10, forma: 'dinheiro', recebido: 50, caixa: 2, obs: 'troco certo' }));
+  await assert.rejects(receber({ valor: 12, forma: 'dinheiro', recebido: 50, caixa: 2, obs: '' }));
+  const k = n.chamadas.filter((c) => c.url === '/api/convenios/1/receber').map((c) => JSON.parse(c.op.body).chave);
+  assert.equal(k[1], k[0], 'outro caixa, recebido ou observação: o mesmo recebimento');
+  assert.notEqual(k[2], k[0], 'outro valor: outro recebimento');
+  const h = new Date(2026, 11, 7, 19, 40).getTime();
+  assert.equal(n.F.textoRepetido({ repetido: true, num: 1042, criadoEm: h, pagoNoCaixa: 'Gaveta do balcão' }),
+    'Já estava registrado (#1042 às 19:40; pagamento registrado no caixa Gaveta do balcão). Confira antes de lançar de novo.');
 });
 
 test('revisão 3C (D1 e D3): fechar manda o abertaEm que a janela capturou; a rodada que abre a mesa reenvia com a mesma chave', async () => {

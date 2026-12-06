@@ -2467,7 +2467,7 @@ A revisão confirmou que o servidor deduplica certo. Ela achou **3 defeitos de d
    - Correção: o garçom captura o `abertaEm` quando a janela de fechar abre (`garcom.js`, `abrirFechamento`) e o passa por parâmetro. A Frente de caixa já fazia assim.
    - O reenvio agora dá 409 e não lança nada.
 2. **D2 · Uma chave antiga reaproveitada engolia um envio legítimo e igual.** Exemplos: as mesmas 2 cervejas 40 minutos depois; dois clientes sem nome no balcão com "Já foi pago".
-   - **Na tela,** a chave vale 3 minutos depois da última tentativa sem resposta. Ela é descartada ao fechar a janela de lançar (garçom, Lançar pedido e convênio). Fica também no `sessionStorage`, para resistir a um recarregar da página.
+   - **Na tela,** a chave vencia em 3 minutos depois da última tentativa sem resposta (trocado na segunda revisão, abaixo: com o formulário aberto, ela não vence). Ela é descartada ao fechar a janela de lançar (garçom, Lançar pedido e convênio). Fica também no `sessionStorage`, para resistir a um recarregar da página.
    - **No servidor,** só é reenvio o pedido, a rodada ou o recebimento com menos de 10 minutos. Depois disso, a mesma chave dá 409 "Este envio é antigo. Confira e lance de novo.", a tela descarta a chave e o próximo toque lança normalmente.
    - **Em todas as telas** (garçom, QR, Lançar pedido, convênio e cardápio do cliente), quando o servidor devolve o que já estava gravado, aparece "Já estava registrado (#N às HH:MM). Confira antes de lançar de novo." no lugar de "enviado" ou "lançado". Na rodada, o "#N" vira o número do pedido da mesa ("2º pedido da mesa 04 às 19:40"), porque a comanda aberta ainda não tem número. No convênio, vira "recebimento #N".
 3. **D3 · No Lançar pedido › Mesa, a rodada que abre a comanda gerava chave nova no reenvio.**
@@ -2519,3 +2519,43 @@ A revisão confirmou que o servidor deduplica certo. Ela achou **3 defeitos de d
    - Depois de um "sem resposta", toque de novo: aparece "Já estava registrado (…). Confira antes de lançar de novo.".
    - Feche a janela e lance de novo: entra como envio novo.
 3. **Convênio.** Com Offline depois de "Receber pagamento", a janela continua aberta com os valores. Volte a rede e toque de novo.
+
+### Segunda revisão da 3C e correções (07/12)
+
+A segunda revisão confirmou as correções D1 e D3. Ela achou mais dois casos de duplicação, um aviso fraco e três problemas prováveis nas telas. Os cenários do revisor viraram testes do repositório.
+
+**Duplicação.**
+1. **A chave vencia em 3 minutos na tela, e um reenvio depois disso duplicava.**
+   - Com o formulário aberto, a chave não vence mais (`api.js`).
+   - Ela só é descartada no sucesso, num 4xx do servidor ou quando a janela fecha. Passados 10 minutos, quem recusa é o servidor.
+   - Ao abrir a página, as chaves guardadas no `sessionStorage` há mais de 10 minutos não voltam.
+2. **A rodada reenviada depois de a comanda fechar abria uma comanda nova em dobro.**
+   - Se a chave não está na comanda aberta, o servidor procura também nas comandas fechadas há menos de 10 minutos, antes do caixa e dos itens e de novo com a comanda travada (`recusarRodadaDeComandaFechada`).
+   - Achando, responde 409 "Esse pedido já entrou na comanda #N, fechada às HH:MM.". Isso vale também se outra pessoa já reabriu a mesa.
+   - O `rodadaJaGravada` do limite do QR enxerga essas comandas.
+
+**Aviso.**
+3. **O 409 de envio antigo agora diz o que já foi registrado:** "Já foi registrado há mais de 10 minutos (#N às HH:MM). Confira antes de lançar de novo." Na rodada, o rótulo é "2º pedido da mesa 04 às 19:40"; no convênio, "recebimento #77 às 19:40". A tela mostra a mensagem do servidor.
+- **Sugestão feita:** no "Já foi pago", o aviso de "Já estava registrado" diz em qual caixa o pagamento ficou, por exemplo "(#1042 às 19:40; pagamento registrado no caixa Gaveta do balcão)". O nome vem do lançamento do pedido no caixa novo.
+
+**Telas.**
+4. **Convênio:** a chave compara só o valor, a forma e o desconto, como no "Já foi pago". Mudar o caixa, o valor entregue ou a observação depois de "sem resposta" reenvia o MESMO recebimento.
+5. **Fechar a janela durante o envio.**
+   - O `Fomito.esquecerChave` não apaga uma chave com envio no ar; ela sai sozinha no sucesso ou no 4xx.
+   - Com o envio no ar, a janela não fecha (Esc, fundo e botão fechar mostram "Aguarde: … ainda está sendo enviado."). Vale na janela de pagamento do painel (`janelaPagamento`), na janela de lançar do garçom e no Lançar pedido (fechar, Esc, abrir de novo e editar).
+   - Como a janela não fecha, a resposta sempre chega com ela aberta. Por segurança, o Lançar pedido também não quebra se a janela já tiver saído: mostra o toast e atualiza a lista.
+6. **Lançar pedido:** Esc e abrir a janela de novo descartam as chaves do pedido e da rodada, menos a que está com envio no ar.
+
+**Testes.**
+- **Banco (`test/lote3c-chave.test.js`, 2 novos e 3 atualizados):**
+  - **X1:** o reenvio depois de fechar dá 409 com o número e a hora, sem comanda nova. Com a mesa já reaberta por outra pessoa, também dá 409 e a comanda nova não ganha a rodada. Depois de 10 minutos, entra como envio novo.
+  - convênio antigo com "recebimento #id";
+  - as mensagens novas de "antigo" na rodada e no pedido;
+  - o caixa no "Já foi pago" repetido.
+- **Tela (`test/lote3-api-navegador.test.js`):**
+  - a chave não vence com o formulário aberto (30 minutos), resiste a recarregar a página, não volta guardada há mais de 10 minutos e morre ao fechar;
+  - fechar com o envio no ar não apaga a chave;
+  - o convênio compara valor, forma e desconto;
+  - texto do caixa no aviso.
+
+**Suíte:** 425/425.

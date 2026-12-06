@@ -593,8 +593,12 @@ function chaveDoEnvio(chave) {
 /* Revisão: só um envio RECENTE (menos de 10 minutos) é reenvio. Uma chave antiga que a tela guardou não pode engolir
    um pedido novo e igual (ex.: as mesmas 2 cervejas 40 minutos depois): recusa, e a tela gera outra chave. */
 const RECENTE_ENVIO = 10 * 60 * 1000;
-function exigirEnvioRecente(em) {
-  if (em && Date.now() - Number(em) > RECENTE_ENVIO) falhar(409, 'Este envio é antigo. Confira e lance de novo.');
+/* Hora "19:40" no fuso da loja (mensagens do servidor) */
+const horaCurta = (ms) => new Date(Number(ms)).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+/* Segunda revisão: o 409 diz o que JÁ foi registrado. rotulo: "#1042 às 19:40", "2º pedido da mesa 04 às 19:40"
+   ou "recebimento #77 às 19:40". */
+function exigirEnvioRecente(em, rotulo) {
+  if (em && Date.now() - Number(em) > RECENTE_ENVIO) falhar(409, `Já foi registrado há mais de 10 minutos (${rotulo}). Confira antes de lançar de novo.`);
 }
 /** O conteúdo do pedido como a tela mandou (itens, modo, pagamento, endereço): a mesma chave com outro conteúdo é recusada */
 function hashDoPedido(corpo, equipe) {
@@ -620,9 +624,15 @@ async function pedidoPeloEnvio(c, chave, hash, { equipe, telefone }) {
   const p = pedidoDaLinha(linha);
   const dono = equipe ? p.envio.equipe === true : !p.envio.equipe && soDigitos(linha.telefone) === soDigitos(telefone);
   if (!dono) falhar(409, 'Este envio não pertence a esta conta. Atualize a página e tente novamente.');
-  exigirEnvioRecente(p.criadoEm);
+  exigirEnvioRecente(p.criadoEm, `#${p.num} às ${horaCurta(p.criadoEm)}`);
   if (p.envio.hash !== hash) falhar(409, `Este pedido já foi registrado (#${p.num}) com outros itens.`);
-  return { ...semEnvio(p), repetido: true };
+  /* "Já foi pago" (sugestão da segunda revisão): o aviso da tela diz em qual caixa o pagamento ficou */
+  let pagoNoCaixa;
+  if (p.pagamentoMov) {
+    const { rows: [cx] } = await c.query("SELECT k.nome FROM caixa_movimentos m JOIN caixa_contas k ON k.id = m.caixa WHERE m.pedido = $1 AND m.detalhes->>'ref' = $2 LIMIT 1", [p.num, String(p.pagamentoMov)]);
+    pagoNoCaixa = cx?.nome;
+  }
+  return { ...semEnvio(p), repetido: true, ...(pagoNoCaixa ? { pagoNoCaixa } : {}) };
 }
 /** Para a rota: a chave já foi gravada? (só quando o limite de pedidos recusa: o reenvio não é barrado por ele) */
 async function envioJaGravado(chave) {
@@ -630,11 +640,21 @@ async function envioJaGravado(chave) {
   const { rows } = await db.query("SELECT 1 FROM pedidos WHERE dados ? 'envio' AND dados->'envio'->>'chave' = $1", [chave]);
   return !!rows[0];
 }
-/** Para a rota do QR: a rodada com esta chave já está na comanda aberta da mesa? (idem) */
+/** Para a rota do QR: a rodada com esta chave já está na comanda aberta da mesa, ou numa fechada há menos de 10 minutos? (idem) */
 async function rodadaJaGravada(mesa, chave) {
   if (!chaveValida(chave)) return false;
-  const { rows } = await db.query("SELECT 1 FROM comandas WHERE aberta AND mesa = $1 AND EXISTS (SELECT 1 FROM jsonb_array_elements(dados->'rodadas') r WHERE r->>'chave' = $2)", [Number(mesa), chave]);
+  const { rows } = await db.query(`SELECT 1 FROM comandas WHERE mesa = $1 AND (aberta OR fechada_em > now() - interval '10 minutes')
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(dados->'rodadas') r WHERE r->>'chave' = $2)`, [Number(mesa), chave]);
   return !!rows[0];
+}
+/**
+ * Segunda revisão: a rodada pode ter entrado numa comanda que JÁ FOI FECHADA enquanto a resposta se perdia. O reenvio
+ * não pode abrir uma comanda nova com a mesma rodada: 409 com o número e a hora do fechamento (só nos últimos 10 minutos).
+ */
+async function recusarRodadaDeComandaFechada(c, mesa, chave) {
+  const { rows: [f] } = await c.query(`SELECT numero, fechada_em FROM comandas WHERE mesa = $1 AND NOT aberta AND fechada_em > now() - interval '10 minutes'
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(dados->'rodadas') r WHERE r->>'chave' = $2) ORDER BY fechada_em DESC LIMIT 1`, [mesa, chave]);
+  if (f) falhar(409, `Esse pedido já entrou na comanda #${f.numero}, fechada às ${horaCurta(new Date(f.fechada_em).getTime())}.`);
 }
 /**
  * Rodada já lançada com esta chave na comanda (reenvio): a comanda como está, com o número do pedido da mesa e a hora
@@ -644,7 +664,7 @@ function repeticaoDaRodada(linha, chave) {
   const rodadas = linha?.dados?.rodadas || [];
   const i = rodadas.findIndex((r) => r.chave === chave);
   if (i < 0) return null;
-  exigirEnvioRecente(rodadas[i].hora);
+  exigirEnvioRecente(rodadas[i].hora, `${i + 1}º pedido da mesa ${String(linha.mesa).padStart(2, '0')} às ${horaCurta(rodadas[i].hora)}`);
   return { ...comandaDaLinha(linha), repetida: true, repetidaEm: rodadas[i].hora, repetidaPedido: i + 1 };
 }
 
@@ -1338,6 +1358,7 @@ async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', qu
     const pode = aberta && (por === 'qr' ? !!dispositivo && (aberta.dados.dispositivos || []).includes(dispositivo) : !precisaPalavraEquipe(aberta.dados, usuario));
     const ja = pode ? repeticaoDaRodada(aberta, chave) : null;
     if (ja) return ja;
+    if (!ja && !(aberta && (aberta.dados.rodadas || []).some((r) => r.chave === chave))) await recusarRodadaDeComandaFechada(db, n, chave);
   }
   if (por === 'qr' && cardapio.lanchonete.aberta === false) falhar(409, 'A loja não está recebendo pedidos agora. Chame o garçom.');
   /* Fora do horário: quem já está com a comanda aberta ainda pede; mesa nova pelo QR, não */
@@ -1399,6 +1420,7 @@ async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', qu
     /* Reenvio da mesma rodada (a resposta se perdeu): devolve a comanda como está, sem rodada nova nem aviso */
     const ja = chave ? repeticaoDaRodada(linha, chave) : null;
     if (ja) return ja;
+    if (chave) await recusarRodadaDeComandaFechada(c, n, chave); // a comanda fechou e reabriu (ou foi aberta agora) no meio
     d.palavra ||= sortearPalavra();
     d.dispositivos ||= [];
     if (nome && !d.nome) d.nome = texto(nome, 60);
@@ -2521,7 +2543,7 @@ async function receberConvenio(telefone, { valor, forma, recebido, obs, desconto
     const { rows: [p] } = await db.query('SELECT * FROM convenio_pagamentos WHERE chave = $1', [chave]);
     if (!p) return null;
     if (p.telefone !== tel) falhar(409, 'Este envio não pertence a este cliente. Atualize a página e tente novamente.');
-    exigirEnvioRecente(new Date(p.em).getTime());
+    exigirEnvioRecente(new Date(p.em).getTime(), `recebimento #${p.id} às ${horaCurta(new Date(p.em).getTime())}`);
     if (cent(Number(p.valor)) !== cent(numero(valor)) || p.forma !== String(forma ?? '')) falhar(409, 'Este recebimento já foi registrado com outro valor ou forma.');
     const { devido } = await movimentosConvenio(db, tel);
     return { id: p.id, em: new Date(p.em).getTime(), devido, desconto: Number(p.desconto) || 0, forma: p.forma, valor: Number(p.valor), ...(p.recebido != null ? { recebido: Number(p.recebido), troco: Number(p.troco) || 0 } : {}), comprovante: 'desligado', repetido: true };

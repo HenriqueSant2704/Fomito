@@ -175,7 +175,8 @@ test('Lote 3C: chave de envio contra pedido, rodada e recebimento em dobro', { s
     const k = chave();
     const c1 = await s.lancarNaComanda(6, [{ id: bebida.id, qtd: 2 }], LANCAR('Caio', k));
     await db.query("UPDATE comandas SET dados = jsonb_set(dados, '{rodadas,0,hora}', to_jsonb($1::bigint)) WHERE mesa = 6 AND aberta", [Date.now() - 40 * 60 * 1000]);
-    await vaiFalhar(() => s.lancarNaComanda(6, [{ id: bebida.id, qtd: 2 }], LANCAR('Caio', k)), 409, /^Este envio é antigo\. Confira e lance de novo\.$/);
+    /* Segunda revisão: o 409 diz o que já foi registrado */
+    await vaiFalhar(() => s.lancarNaComanda(6, [{ id: bebida.id, qtd: 2 }], LANCAR('Caio', k)), 409, /^Já foi registrado há mais de 10 minutos \(1º pedido da mesa 06 às \d\d:\d\d\)\. Confira antes de lançar de novo\.$/);
     const c2 = await s.lancarNaComanda(6, [{ id: bebida.id, qtd: 2 }], LANCAR('Caio'));
     assert.equal(c2.rodadas.length, c1.rodadas.length + 1, 'as 2 cervejas novas entraram');
     /* Dentro dos 10 minutos, o reenvio devolve a rodada com o número do pedido e a hora (aviso "Já estava registrado") */
@@ -195,7 +196,7 @@ test('Lote 3C: chave de envio contra pedido, rodada e recebimento em dobro', { s
     const p1 = await s.criarPedido({ ...corpo }, como);
     assert.equal(p1.envio, undefined);
     await db.query("UPDATE pedidos SET dados = jsonb_set(dados, '{criadoEm}', to_jsonb($2::bigint)) WHERE num = $1", [p1.num, Date.now() - 40 * 60 * 1000]);
-    await vaiFalhar(() => s.criarPedido({ ...corpo }, como), 409, /^Este envio é antigo\. Confira e lance de novo\.$/);
+    await vaiFalhar(() => s.criarPedido({ ...corpo }, como), 409, new RegExp(`^Já foi registrado há mais de 10 minutos \\(#${p1.num} às \\d\\d:\\d\\d\\)\\. Confira antes de lançar de novo\\.$`));
     const p2 = await s.criarPedido({ ...corpo, chave: chave() }, como);
     assert.notEqual(p2.num, p1.num);
     assert.equal(await movs(), m0 + 2, 'os dois pagamentos entraram no caixa');
@@ -209,6 +210,7 @@ test('Lote 3C: chave de envio contra pedido, rodada e recebimento em dobro', { s
     const p3 = await s.criarPedido({ ...corpo, chave: k2, pagoAntes: { forma: 'dinheiro', recebido: 100 } }, como);
     assert.equal(p3.num, r[0].num);
     assert.equal(p3.repetido, true);
+    assert.equal(p3.pagoNoCaixa, 'Gaveta do balcão', 'o aviso diz em qual caixa o pagamento ficou');
   });
 
   await t.test('revisão D (F1): convênio quitado ao mesmo tempo com a mesma chave: os dois recebem o mesmo recebimento, sem 400 falso', async () => {
@@ -266,6 +268,41 @@ test('Lote 3C: chave de envio contra pedido, rodada e recebimento em dobro', { s
     assert.equal(a.envio, undefined);
     const { rows: [d] } = await db.query('SELECT dados FROM pedidos WHERE num = $1', [p.num]);
     assert.ok(d.dados.envio?.chave, 'a chave continua gravada no banco');
+  });
+
+
+  /* ---------- Segunda revisão da 3C ---------- */
+  await t.test('segunda revisão X1: reenvio da rodada depois de a comanda fechar não abre comanda nova em dobro', async () => {
+    const k = chave();
+    const a = await s.lancarNaComanda(12, [{ id: lanche.id, qtd: 1 }], LANCAR('Ana', k)); // a resposta "se perdeu"
+    const total = Number(a.total);
+    const f = await s.fecharComanda(12, { pagamentos: [{ forma: 'pix', valor: total }], esperado: total, abertaEm: a.abertaEm }, 'Leo', 'garcom', LEO);
+    const quantas = () => contar(db, 'SELECT count(*) AS n FROM comandas WHERE mesa = 12');
+    const antes = await quantas();
+    await vaiFalhar(() => s.lancarNaComanda(12, [{ id: lanche.id, qtd: 1 }], LANCAR('Ana', k)), 409,
+      new RegExp(`^Esse pedido já entrou na comanda #${f.numero}, fechada às \\d\\d:\\d\\d\\.$`));
+    assert.equal(await quantas(), antes, 'nenhuma comanda nova');
+    assert.equal(await contar(db, "SELECT count(*) AS n FROM comandas c, jsonb_array_elements(c.dados->'rodadas') r WHERE r->>'chave' = $1", [k]), 1);
+    assert.equal(await s.rodadaJaGravada(12, k), true, 'o limite do QR também enxerga a comanda recém-fechada');
+    /* A mesa já foi reaberta por outra pessoa: o reenvio também não entra na comanda nova */
+    await s.lancarNaComanda(12, [{ id: bebida.id, qtd: 1 }], LANCAR('Bia'));
+    await vaiFalhar(() => s.lancarNaComanda(12, [{ id: lanche.id, qtd: 1 }], LANCAR('Ana', k)), 409, /já entrou na comanda/);
+    const { rows: [nova] } = await db.query('SELECT dados FROM comandas WHERE mesa = 12 AND aberta');
+    assert.equal(nova.dados.rodadas.length, 1, 'a comanda da Bia não ganhou a rodada da Ana');
+    /* Fechada há mais de 10 minutos: a chave não trava mais (envio novo) */
+    await db.query("UPDATE comandas SET fechada_em = now() - interval '11 minutes' WHERE numero = $1", [f.numero]);
+    const c = await s.lancarNaComanda(12, [{ id: lanche.id, qtd: 1 }], LANCAR('Ana', k));
+    assert.equal(c.rodadas.length, 2);
+  });
+
+  await t.test('segunda revisão: convênio antigo diz qual recebimento já foi registrado', async () => {
+    const TEL = '11912345678'; // o conveniado da revisão D
+    const { rows: [deve] } = await db.query("SELECT count(*)::int AS n FROM convenio_pagamentos WHERE telefone = $1", [TEL]);
+    assert.ok(deve.n >= 1);
+    const { rows: [p] } = await db.query('SELECT id, valor, forma, chave FROM convenio_pagamentos WHERE telefone = $1 ORDER BY id LIMIT 1', [TEL]);
+    await db.query("UPDATE convenio_pagamentos SET em = now() - interval '11 minutes' WHERE id = $1", [p.id]);
+    await vaiFalhar(() => s.receberConvenio(TEL, { valor: Number(p.valor), forma: p.forma, chave: p.chave }, 'Ana', 'atendente'), 409,
+      new RegExp(`^Já foi registrado há mais de 10 minutos \\(recebimento #${p.id} às \\d\\d:\\d\\d\\)\\. Confira antes de lançar de novo\\.$`));
   });
 
 });

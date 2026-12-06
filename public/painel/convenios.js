@@ -271,8 +271,13 @@ async function janelaReceberConvenio(telefone, extrato) {
     descontoConvenio: Fomito.ajusteValor.permitido(), // pagou menos: em aberto ou, só o administrador, dar de desconto (item 20)
     /* Lote 3C: com chave de envio (a mesma chave no reenvio depois de "sem resposta": sem recebimento em dobro).
        Revisão: o envio sai com a janela aberta; sem resposta, ela continua aberta com os campos para tocar de novo. */
-    enviar: (p) => Fomito.comChave(nomeChave, { valor: p.valor, forma: p.forma, recebido: p.recebido ?? undefined, caixa: p.caixa, obs: p.obs, desconto: p.desconto ? { motivo: p.desconto.motivo } : undefined },
-      (corpo, op) => Fomito.api("POST", `/convenios/${telefone}/receber`, corpo, op)),
+    /* Segunda revisão: o MESMO recebimento é o mesmo valor, forma e desconto. Mudar o caixa, o valor entregue ou a
+       observação depois de "sem resposta" reenvia a mesma chave (o servidor devolve o que gravou), sem receber em dobro. */
+    enviar: (p) => {
+      const desconto = p.desconto ? { motivo: p.desconto.motivo } : undefined;
+      return Fomito.comChave(nomeChave, { valor: p.valor, forma: p.forma, recebido: p.recebido ?? undefined, caixa: p.caixa, obs: p.obs, desconto },
+        (corpo, op) => Fomito.api("POST", `/convenios/${telefone}/receber`, corpo, op), { comparar: { valor: p.valor, forma: p.forma, desconto: !!desconto } });
+    },
   });
   if (!r) return Fomito.esquecerChave(nomeChave); // fechou a janela: a chave vai junto
   try {

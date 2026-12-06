@@ -645,34 +645,44 @@ window.Fomito = window.Fomito || {};
     const b = crypto.getRandomValues(new Uint8Array(16));
     return [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
   }
-  /* Revisão da 3C: a chave vale pouco tempo (3 minutos depois da última tentativa sem resposta) e morre com o formulário
-     (Fomito.esquecerChave ao fechar a janela ou trocar de mesa). Uma chave velha não pode engolir um envio novo e igual.
-     Fica também no sessionStorage: um recarregar da página logo depois de "sem resposta" ainda reenvia a mesma. */
-  const VALIDADE_CHAVE = 3 * 60 * 1000;
+  /* A chave morre com o formulário: depois do sucesso, num 4xx do servidor ou quando a janela fecha
+     (Fomito.esquecerChave). Segunda revisão: com o formulário aberto ela NÃO vence (antes vencia em 3 minutos e um
+     reenvio depois disso duplicava). Passados 10 minutos, quem recusa é o servidor ("Já foi registrado há mais de 10
+     minutos…"), e a tela descarta a chave. Fica também no sessionStorage: um recarregar da página logo depois de "sem
+     resposta" ainda reenvia a mesma; ao abrir a página, as guardadas há mais de 10 minutos não voltam. */
+  const RECENTE_CHAVE = 10 * 60 * 1000;
   const GUARDA_CHAVES = "fomito.chavesDeEnvio";
-  const chavesDeEnvio = new Map(); // nome do envio → { conteudo, chave, ate }
+  const chavesDeEnvio = new Map(); // nome do envio → { conteudo, chave, em (última tentativa) }
+  const emUso = new Set(); // nomes com um envio no ar: esquecerChave não apaga a chave deles
   try {
     for (const [nome, g] of Object.entries(JSON.parse(sessionStorage.getItem(GUARDA_CHAVES) || "{}"))) {
-      if (g && g.ate > Date.now()) chavesDeEnvio.set(nome, g);
+      if (g?.chave && Date.now() - (g.em || 0) < RECENTE_CHAVE) chavesDeEnvio.set(nome, g);
     }
   } catch { /* sem armazenamento: fica só na memória */ }
   const salvarChaves = () => {
     try { sessionStorage.setItem(GUARDA_CHAVES, JSON.stringify(Object.fromEntries(chavesDeEnvio))); } catch { /* sem armazenamento */ }
   };
-  /** A chave deste envio: a mesma enquanto o conteúdo for o mesmo e ela estiver na validade. */
+  /** A chave deste envio: a mesma enquanto o conteúdo for o mesmo (e o formulário não fechou). */
   function chaveDeEnvio(nome, conteudo) {
     const texto = JSON.stringify(conteudo ?? null);
     const guardada = chavesDeEnvio.get(nome);
-    if (guardada && guardada.conteudo === texto && guardada.ate > Date.now()) return guardada.chave;
+    if (guardada && guardada.conteudo === texto) { guardada.em = Date.now(); salvarChaves(); return guardada.chave; }
     const chave = novaChave();
-    chavesDeEnvio.set(nome, { conteudo: texto, chave, ate: Date.now() + VALIDADE_CHAVE });
+    chavesDeEnvio.set(nome, { conteudo: texto, chave, em: Date.now() });
     salvarChaves();
     return chave;
   }
-  /** Descarta a chave guardada (o formulário fechou, o carrinho foi limpo, trocou de mesa). */
+  const apagarChave = (nome) => { if (chavesDeEnvio.delete(nome)) salvarChaves(); };
+  /**
+   * Descarta a chave guardada (o formulário fechou, o carrinho foi limpo, trocou de mesa). Segunda revisão: uma chave
+   * com envio no ar NÃO é apagada; ela sai sozinha no sucesso ou no 4xx (ou fica, se a resposta se perder).
+   */
   function esquecerChave(nome) {
-    if (chavesDeEnvio.delete(nome)) salvarChaves();
+    if (emUso.has(nome)) return;
+    apagarChave(nome);
   }
+  /** Há um envio com esta chave no ar? (as janelas não fecham enquanto isso) */
+  const enviandoChave = (nome) => emUso.has(nome);
   /**
    * Envia com a chave. nome: o tipo do envio (ex.: "pedido", "rodada-4"); enviar(corpoComChave, opcoes) faz a chamada
    * (Fomito.acao ou Fomito.api) e recebe { comChave: true } para a mensagem de "sem resposta" certa.
@@ -681,17 +691,16 @@ window.Fomito = window.Fomito || {};
    */
   async function comChave(nome, corpo, enviar, { comparar = corpo } = {}) {
     const chave = chaveDeEnvio(nome, comparar);
+    emUso.add(nome);
     try {
       const resposta = await enviar({ ...corpo, chave }, { comChave: true });
-      esquecerChave(nome);
+      apagarChave(nome);
       return resposta;
     } catch (err) {
-      if (err.status >= 400 && err.status < 500 && err.respondeu) esquecerChave(nome); // o servidor disse que não gravou
-      else {
-        const g = chavesDeEnvio.get(nome); // sem resposta: a mesma chave por mais 3 minutos
-        if (g?.chave === chave) { g.ate = Date.now() + VALIDADE_CHAVE; salvarChaves(); }
-      }
-      throw err;
+      if (err.status >= 400 && err.status < 500 && err.respondeu) apagarChave(nome); // o servidor disse que não gravou (ou o envio é antigo)
+      throw err; // sem resposta: a mesma chave fica para o próximo toque
+    } finally {
+      emUso.delete(nome);
     }
   }
   /**
@@ -704,11 +713,14 @@ window.Fomito = window.Fomito || {};
     const qual = r.repetida
       ? `${r.repetidaPedido ? `${r.repetidaPedido}º pedido da ` : ""}mesa ${String(r.mesa).padStart(2, "0")}${quando(r.repetidaEm)}`
       : r.num ? `#${r.num}${quando(r.criadoEm)}` : `recebimento #${r.id}${quando(r.em)}`;
-    return `Já estava registrado (${qual}). Confira antes de lançar de novo.`;
+    /* "Já foi pago": em qual caixa o pagamento ficou (sugestão da segunda revisão) */
+    const caixa = r.pagoNoCaixa ? `; pagamento registrado no caixa ${r.pagoNoCaixa}` : "";
+    return `Já estava registrado (${qual}${caixa}). Confira antes de lançar de novo.`;
   }
   Fomito.novaChave = novaChave;
   Fomito.comChave = comChave;
   Fomito.esquecerChave = esquecerChave;
+  Fomito.enviandoChave = enviandoChave;
   Fomito.textoRepetido = textoRepetido;
 
   /* Foto escolhida no celular ou no computador: diminui antes de enviar (máx. 1400px, JPG) */
