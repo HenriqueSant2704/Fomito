@@ -342,3 +342,13 @@ Atualizado em 07/12/2026 com o sistema completo (Etapas 3, 4 e 5 e Lote 3)
 ### 26. Botões de cancelar no app do garçom
 - **Contexto:** para quem não tem a permissão "Cancelar pedidos e mesas", o app do garçom ainda mostra "Cancelar este pedido" e "Cancelar a comanda"; o servidor recusa ao tocar.
 - **Decisão técnica (sem necessidade de resposta):** esconder os botões para quem não tem a permissão. Será feito no próximo lote.
+
+### 27. Bloqueio de login por erros de senha (segurança)
+- **Contexto:** para impedir que alguém adivinhe senhas, depois de 5, 10 e 20 erros a conta da equipe espera 1, 5 e até 15 minutos. Quem tenta de outra rede, ou de um aparelho onde a pessoa já entrou antes, continua conseguindo. Alguém de fora ainda pode atrapalhar um funcionário que use um aparelho novo, por até 15 minutos.
+- **Recomendação:** cada funcionário entrar uma vez no aparelho do dia a dia (ele fica "conhecido" por 180 dias).
+- **Sem resposta:** fica como está.
+
+### 28. Limite de códigos pelo WhatsApp
+- **Contexto:** para o número da loja não ser usado para mandar mensagens em massa, a loja envia no máximo 60 códigos por hora (1º acesso, esqueci a senha, troca de celular), 30 por rede e 5 por aparelho. Em um ataque, o 1º acesso de clientes legítimos pode esperar até a hora virar.
+- **Recomendação:** manter; rever se a loja tiver muitos cadastros por hora.
+- **Sem resposta:** fica como está.
