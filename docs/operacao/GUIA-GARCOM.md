@@ -8,7 +8,7 @@ Para quem atende as mesas pelo celular: abre a comanda, lança os itens, serve e
 | Atualizado em | 07/12/2026 |
 | Aparelho | celular, com o app "Garçom" instalado (ou a tela "Mesas" aberta no navegador) |
 
-> Este guia já traz o serviço da mesa e as formas de pagamento da loja (Etapa 5) e as permissões (Etapa 4). As duas etapas ainda estão em revisão e serão juntadas: **(conferir após a junção)** marca o que ainda pode mudar.
+> Este guia traz o sistema completo: o serviço da mesa, as formas de pagamento da loja, o "Mandar para o caixa", os avisos no celular e o aviso de conexão.
 
 ---
 
@@ -172,6 +172,7 @@ Nada é enviado ao caixa até o último toque. A mesa só é liberada quando o t
 - Não precisa de motivo. Fica registrado quem retirou ou incluiu, e quando.
 - Só dá para retirar ou incluir **antes do primeiro pagamento**. Depois, o botão fica desligado ("Já há pagamento registrado"): peça ao caixa para corrigir.
 - O serviço é dividido entre os garçons da mesa, na proporção do que cada um lançou. O que o cliente pediu pelo QR conta para quem fechou a conta.
+- A mesa guarda o serviço de quando abriu: se a loja mudar o percentual com a mesa aberta, a conta dela não muda.
 
 ### 2.7 Quando a conta está sendo recebida no caixa
 Se o caixa abriu a conta da mesa na Frente de caixa, o seu botão vira **Em recebimento no caixa (Nome)** e fica desativado. Isso evita cobrar duas vezes. Quando o caixa fechar a conta, a mesa fica livre. Se o caixa desistir, o botão volta a ser **Fechar conta**.
@@ -197,7 +198,11 @@ Itens que o caixa acrescentou aparecem na comanda como **Lançado pelo caixa (No
 | **"A conta mudou…"** ao confirmar | Alguém acrescentou ou tirou item (ou o serviço) enquanto a janela estava aberta. O último pagamento volta a ficar pendente. Feche a janela, confira os itens com o cliente e abra **Fechar conta** de novo. |
 | **"A conta mudou…" em toda mesa, logo depois de a loja ligar o serviço** | O seu celular está com a versão antiga do sistema. Toque em **Atualizar** (ou feche e abra o app de novo) e repita. |
 | **O cliente não quer pagar o serviço** | Em **Fechar conta**, toque em **Retirar serviço** antes do primeiro pagamento. Depois do primeiro pagamento, peça ao caixa. |
-| **"Crédito está desligada. Atualize a página e escolha outra forma de pagamento."** (ou outra forma) | A loja desligou essa forma com a sua tela aberta. Nada foi gravado. Toque em **Atualizar** (ou recarregue a página) e receba em outra forma. |
+| **"A forma Crédito está desligada. Atualize a página e escolha outra forma de pagamento."** (ou outra forma) | A loja desligou essa forma com a sua tela aberta. Nada foi gravado. Toque em **Atualizar** (ou recarregue a página) e receba em outra forma. |
+| **"Já estava registrado (2º pedido da mesa 04 às 19:40). Confira antes de lançar de novo."** | Você tocou de novo depois de um "sem resposta", e o pedido já tinha entrado. Nada entrou em dobro. Confira a comanda. |
+| **"Esse pedido já entrou na comanda #N, fechada às HH:MM."** | O pedido repetido já tinha entrado numa conta que foi fechada. Nada entrou de novo. Confira com o caixa. |
+| **"Esta mesa foi fechada e reaberta. Confira a conta."** | Enquanto o seu "Fechar conta" ficou sem resposta, a mesa foi fechada e aberta de novo. Nada foi cobrado. Abra a mesa e confira. |
+| **"Aguarde: o pedido ainda está sendo enviado."** | A janela não fecha enquanto o envio está no ar. Espere a resposta. |
 | **Uma forma de pagamento não aparece** | A loja não ligou essa forma para a mesa. Use outra ou mande a mesa para o caixa. |
 | **Cliente desistiu de um item** | Você não tira itens. Peça ao caixa ou ao administrador: eles tiram da conta com o motivo. |
 | **Mesa aberta por engano** | Peça ao caixa para usar **Cancelar a comanda (aberta por engano)**. |
@@ -224,4 +229,4 @@ Itens que o caixa acrescentou aparecem na comanda como **Lançado pelo caixa (No
 
 ---
 
-Atualizado em 07/12/2026 com as Etapas 4 e 5 (antes da revisão final)
+Atualizado em 07/12/2026 com o sistema completo (Etapas 3, 4 e 5 e Lote 3)

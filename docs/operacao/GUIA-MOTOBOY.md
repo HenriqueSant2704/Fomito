@@ -8,7 +8,7 @@ Para quem faz as entregas: pega o pedido pronto, entrega, recebe e confirma pelo
 | Atualizado em | 07/12/2026 |
 | Aparelho | celular, com o app "Entregas" instalado (ou a tela de entregas aberta no navegador) |
 
-> Este guia já traz as formas de pagamento e as maquininhas da loja (Etapa 5) e as permissões (Etapa 4). As duas etapas ainda estão em revisão e serão juntadas: **(conferir após a junção)** marca o que ainda pode mudar.
+> Este guia traz o sistema completo: as formas de pagamento e as maquininhas da loja, os avisos no celular e o aviso de conexão.
 
 ---
 
@@ -170,7 +170,8 @@ A janela mostra "Convênio: não cobre nada. O valor vai para a conta do cliente
 | **Cliente não tem o valor todo** | Você não dá desconto. Ligue para a loja. Se a loja autorizar, quem tem a permissão (o administrador ou o gerente) muda o valor do pedido no painel e o valor novo aparece na sua tela. |
 | **Cliente quer pagar de outro jeito** | Em **Finalizar entrega**, escolha a forma que ele usou de fato. |
 | **A forma que o cliente quer não aparece** | A loja não ligou essa forma para a entrega. Combine outra forma com o cliente ou ligue para a loja. |
-| **"Crédito está desligada. Atualize a página e escolha outra forma de pagamento."** (ou outra forma) | A loja desligou essa forma com a sua tela aberta. Nada foi gravado. Toque em **Atualizar** (ou recarregue a página) e finalize com a forma certa. |
+| **"A forma Crédito está desligada. Atualize a página e escolha outra forma de pagamento."** (ou outra forma) | A loja desligou essa forma com a sua tela aberta. Nada foi gravado. Toque em **Atualizar** (ou recarregue a página) e finalize com a forma certa. |
+| **"A forma Crédito foi desligada; escolha outra."** (em Finalizar entrega) | A forma combinada com o cliente foi desligada pela loja. Nenhuma forma vem marcada: escolha a que o cliente usou. |
 | **"Este pedido já foi pago. Não cobre o cliente de novo."** | A loja registrou o pagamento enquanto sua tela estava aberta. Não cobre. A tela se atualiza sozinha. |
 | **A maquininha descarregou** | Passe na maquininha de outro motoboy ou garçom e, em **Entra no caixa**, escolha o caixa dele. Assim não fica diferença em nenhuma bolsa. |
 | **Cliente não atende ou endereço errado** | Use **Ligar**. Se não resolver, ligue para a loja e siga a orientação. Não finalize a entrega sem entregar. |
@@ -197,4 +198,4 @@ A janela mostra "Convênio: não cobre nada. O valor vai para a conta do cliente
 
 ---
 
-Atualizado em 07/12/2026 com as Etapas 4 e 5 (antes da revisão final)
+Atualizado em 07/12/2026 com o sistema completo (Etapas 3, 4 e 5 e Lote 3)

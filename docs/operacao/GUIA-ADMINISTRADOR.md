@@ -8,7 +8,7 @@ Para o dono ou gerente: acompanha a loja, autoriza descontos, confere o dinheiro
 | Atualizado em | 07/12/2026 |
 | Aparelho | computador (painel); o celular também abre o painel pelo menu ☰ |
 
-> Este guia já traz as permissões por perfil (Etapa 4) e as formas de pagamento, taxas, entrega e serviço da mesa (Etapa 5). As duas etapas ainda estão em revisão e serão juntadas: **(conferir após a junção)** marca o que ainda pode mudar.
+> Este guia traz o sistema completo: Frente de caixa (Etapa 3), permissões por perfil (Etapa 4), formas de pagamento, taxas, entrega e serviço da mesa (Etapa 5) e conexão e avisos nos celulares (Lote 3). **(pode mudar: decisão do dono pendente)** marca o que funciona assim hoje, mas ainda espera uma resposta do dono. As perguntas estão em `docs/qualidade/PENDENCIAS-DO-DONO.md`.
 
 O administrador pode fazer **tudo** o que o atendente, o garçom e o motoboy fazem. Os passos dessas tarefas estão nos outros guias desta pasta:
 
@@ -82,7 +82,7 @@ Guarde bem a senha de administrador. Se esquecer e não houver outro administrad
 ### 2.4 Visão geral
 Página inicial do administrador (e de quem tem "Visão geral (faturamento)" no perfil, como o Gerente). Mostra:
 - **Pedidos hoje**, **Faturamento hoje**, **Ticket médio** e **Tempo médio de preparo**, com a comparação com ontem. O tempo médio de preparo conta só o que passou pela cozinha: pedidos e itens que não vão para a cozinha (ex.: bebidas) ficam de fora;
-- o serviço da mesa conta como venda: entra no faturamento e no ticket médio **(conferir após a junção)**;
+- o serviço da mesa conta como venda: entra no faturamento e no ticket médio;
 - **Saldo dos caixas**: cada caixa, a situação e o saldo atual, com o **Saldo total dos caixas**;
 - gráfico, **Vendas por categoria** (hoje) e a divisão **Entrega**, **Retirada**, **Mesas** e **Frente de caixa** (as vendas no balcão têm coluna própria, fora da Retirada);
 - **Últimos pedidos** e **Mais vendidos hoje**.
@@ -106,10 +106,19 @@ No topo do painel há o interruptor **Recebendo pedidos**.
   - Acima do limite, aparece "O desconto passa do seu limite de 10% (até R$ 4,50 neste pedido). Chame quem tem permissão." e nada é enviado.
   - Sem a permissão, aparece "Seu acesso não permite dar desconto ou cobrar outro valor. Cobre o valor do pedido ou chame quem tem permissão."
   - Garçom e motoboy nunca dão desconto. O administrador não tem limite em %.
-- **Conta da mesa com serviço:** o desconto é sobre o total com serviço e reduz o serviço na mesma proporção. O acréscimo é da loja: o serviço fica no valor cheio **(conferir após a junção)**.
+- **Desconto em R$ e editar o pedido:**
+  - o desconto em R$ dado por quem tem limite fica preso a esse limite. Se a edição diminuir o pedido e o desconto passar do limite, aparece "Remova ou altere o desconto antes de editar o pedido: ele passaria do limite de 10%.". Aumentar o pedido continua livre;
+  - o desconto em % acompanha o novo total;
+  - o desconto em R$ dado por você não tem limite em %: se o pedido diminuir, ele passa a pesar mais em %. Só trava se ficar maior que o novo total **(pode mudar: decisão do dono pendente)**.
+- **Conta da mesa com serviço:** o desconto é sobre o total com serviço e reduz o serviço na mesma proporção. O acréscimo é da loja: o serviço fica no valor cheio.
 - **Assumir uma conta**: na Frente de caixa, se outra pessoa estiver recebendo a conta ("Em recebimento no caixa por Ana"), aparece **Assumir**. Use só quando a pessoa saiu e deixou a conta presa. No perfil, é da permissão "Revisar fechamento, travar mês, alterar dias anteriores, remover comprovante".
 - **Desfazer venda da Frente de caixa de outro caixa:** quando a venda é de um dia já fechado e a forma está num caixa que o atendente não usa, ele vê "Peça ao administrador para desfazer a venda". Você desfaz pela Movimentações ou pelo detalhe do pedido, escolhendo o **Devolver de** de cada forma. No perfil, quem tem "Usar todos os caixas" também escolhe qualquer caixa.
 - **Corrigir o valor** de um pagamento de pedido ou mesa (Movimentações › lançamento › Corrigir pagamento): o administrador, ou quem tem "Corrigir ou estornar pagamento" e "Dar desconto ou acréscimo" (até o limite dela).
+  - O limite vale sobre a venda inteira (o pedido, ou a conta da mesa com o serviço), somando as correções anteriores. Correções seguidas não passam do limite.
+  - Para cima: até R$ 200,00 acima do valor da venda, para todos, inclusive você ("O valor a mais passa de R$ 200,00…").
+  - Pagamento antigo, sem ligação com a venda: quem tem limite não diminui o valor ("Esta venda é antiga demais para corrigir o valor; peça ao administrador.").
+  - Pedido em que você deu um desconto maior que o limite da pessoa: ela não consegue corrigir o pagamento para baixo, nem dentro do limite dela. Faça você a correção **(pode mudar: decisão do dono pendente)**.
+  - Numa conta de mesa com serviço, corrigir uma parte refaz o serviço da conta na mesma proporção, sem passar do valor cheio.
 - **Nova movimentação**: você escolhe a **Data** do lançamento e a **Forma do repasse** (qualquer forma cadastrada, menos o convênio). No perfil, a data e a forma do repasse são da permissão "Revisar fechamento, travar mês, alterar dias anteriores, remover comprovante".
 - **Caixas**: você vê todos os caixas, usa **Editar**, **+ Novo caixa** e **Mostrar desativados**. No perfil, ver todos os caixas é "Usar todos os caixas", e editar ou criar caixa é "Configurações".
 
@@ -149,7 +158,7 @@ Menu › **Relatórios**. No perfil, os relatórios pedem "Relatórios" e "Ver s
   - A tabela: Previsto, Forma, Caixa, Vendas, Bruto, Taxa e Líquido.
   - O período não vale nesta aba ("De hoje em diante (o período não se aplica)."); o filtro de caixas vale.
   - Venda desfeita, cancelada ou corrigida sai sozinha;
-- **Serviço por garçom**: Garçom, Mesas e Serviço no período. O serviço pago no convênio não entra (não passa pelo caixa).
+- **Serviço por garçom**: Garçom, Mesas e Serviço no período, com a parte "no caixa" e a parte "no convênio" de cada garçom. A parte paga no convênio só entra com todos os caixas escolhidos (o convênio não está em caixa nenhum). Com parte dos caixas, aparece "A parte paga no convênio aparece só com todos os caixas.".
 
 Escolha o período e os caixas. **Ignorar repasses** tira do cálculo o dinheiro que só passou de um caixa para outro. Exporte em **CSV** ou **PDF**.
 
@@ -171,6 +180,8 @@ A página tem duas abas: **Pessoas** e **Perfis**.
 | **Gerente** | todas, menos Ver a equipe e Configurações | todas | até 10% |
 | **Caixa** | Frente de caixa, Pedidos, Comandas, Caixas e Movimentações | abrir e fechar caixa, registrar entrada, saída e repasse e cancelar pedidos. Sem ver saldos: abre e fecha **às cegas** | não |
 
+O Gerente tem a tela **Cardápio**: ele pode mudar preços, o que, na prática, permite contornar o limite de desconto. Se não quiser, tire "Cardápio" do perfil Gerente **(pode mudar: decisão do dono pendente)**.
+
 **As permissões** (os nomes que aparecem nas janelas):
 - **Telas:** Visão geral (faturamento), Pedidos, Comandas (inclui a quantidade de mesas e os QR das mesas), Frente de caixa, Caixas, Movimentações, Histórico de fechamentos, Relatórios, Cardápio, Estoque, Clientes, Avaliações, Convênios, Ver a equipe e Configurações.
 - **Pedidos e pagamentos:** Dar desconto ou acréscimo (até o teto em %); Cancelar pedidos e mesas (inclui pedido pago, com devolução); Corrigir ou estornar pagamento.
@@ -181,6 +192,7 @@ Bom saber:
 - **Sem "Ver saldos dos caixas":** a pessoa abre e fecha às cegas; a página Caixas aparece sem a coluna Saldo e sem o total; a Movimentações mostra só os lançamentos de hoje, sem os totais; e os Relatórios não abrem.
 - **Sem "Usar todos os caixas":** a pessoa vê só os caixas com "Permitir que o atendente veja e use este caixa" ligado.
 - Os botões que a pessoa não pode usar somem da tela (ex.: **Cancelar**, **Desfazer venda**, **Exportar**, **Nova movimentação**).
+- **Tirar da conta** (lixeira no item da mesa) pede só a tela Comandas, mesmo com o item já servido. Não pede "Cancelar pedidos e mesas" **(pode mudar: decisão do dono pendente)**. Já **Cancelar este pedido** e **Cancelar a comanda** pedem "Cancelar pedidos e mesas": num perfil sem ela, os dois aparecem na mesa, mas o sistema recusa.
 
 **Criar um acesso (aba Pessoas):**
 1. Toque em **Novo acesso**.
@@ -206,7 +218,7 @@ Exemplo: no perfil Caixa, liberar "Clientes" só para a Bia e bloquear "Exportar
 - **Novo perfil**, **Editar** e **Duplicar** (cria "Cópia de …") abrem a mesma janela:
   1. **Nome** (de 2 a 40 letras, sem repetir);
   2. marque as permissões, por grupo (pelo menos uma tela);
-  3. com "Dar desconto ou acréscimo" marcado, aparece **Desconto e acréscimo: até __ %**. Em branco: sem limite em % **(conferir após a junção)**. O acréscimo vai até R$ 200,00;
+  3. com "Dar desconto ou acréscimo" marcado, aparece **Desconto e acréscimo: até __ %**. Em branco: sem limite em % (a tela diz "Em branco: sem limite em %. O acréscimo vai até R$ 200,00.") **(pode mudar: decisão do dono pendente)**;
   4. toque em **Criar perfil** ou **Salvar perfil**.
 - **Excluir** só funciona num perfil sem ninguém. Com pessoas, o botão fica desligado: "Troque o perfil das pessoas antes de excluir". O Atendente não se exclui (pode ser editado).
 - No Atendente, "Ajustar a diferença do fechamento" muda junto a opção de Configurações › Caixa.
@@ -230,7 +242,10 @@ Menu lateral › **Configurações** (no rodapé) ou iniciais › Configuraçõe
 | **Entrega** | **Taxa de entrega** (valor único para toda a cidade) e **tempo estimado** |
 | **Caixa** | Abas **Caixas**, **Formas de pagamento**, **Serviço da mesa** e **Categorias**; cartão **Fechamento e permissões** |
 
-Formas de pagamento, Serviço da mesa e Entrega: hoje só o administrador muda. Depois da junção, devem valer também para quem tem "Configurações" no perfil **(conferir após a junção)**.
+Quem tem "Configurações" no perfil muda quase tudo daqui, inclusive a **Entrega** e o **Serviço da mesa**. Ficam só com o administrador:
+- a aba **Formas de pagamento**, com **Como mostrar a taxa**. Ela nem aparece para os outros **(pode mudar: decisão do dono pendente)**;
+- as **Formas que entram aqui**, no cadastro de cada caixa (veja abaixo) **(pode mudar: decisão do dono pendente)**;
+- o cartão **Fechamento e permissões** (Equipe e Perfis são só do administrador).
 
 **Configurações › Entrega:**
 - **Taxa de entrega (R$)**: valor único para toda a cidade, até R$ 100,00. Com 0, o cardápio mostra "Frete grátis". Pedidos já feitos mantêm a taxa da época.
@@ -241,7 +256,8 @@ Formas de pagamento, Serviço da mesa e Entrega: hoje só o administrador muda. 
 **Configurações › Caixa › Caixas:**
 - **+ Novo caixa** ou **Editar**:
   - **Nome** e **Tipo** (Dinheiro físico, Caixa do entregador, Conta bancária, Maquininha / carteira digital, App de delivery, Outro);
-  - **Formas que entram aqui**: uma opção por forma do cadastro (as desligadas aparecem com "(desligada)"). Sem nenhuma marcada, o caixa só guarda valores, como o cofre. Se o caixa sair de uma forma em que era o caixa que já vem marcado, a forma volta a "Caixa de quem recebe";
+  - **Formas que entram aqui**: uma opção por forma do cadastro (as desligadas aparecem com "(desligada)"). Sem nenhuma marcada, o caixa só guarda valores, como o cofre. Se o caixa sair de uma forma em que era o caixa que já vem marcado, a forma volta a "Caixa de quem recebe".
+    - Só o administrador escolhe. Quem tem só "Configurações" vê "As formas de pagamento que entram neste caixa são escolhidas pelo administrador.", e o caixa que essa pessoa cria começa sem receber nenhuma forma, até você marcar **(pode mudar: decisão do dono pendente)**;
   - **Usuários do caixa**: quando essa pessoa recebe, este caixa já vem marcado (ex.: a bolsa do motoboy);
   - **Destino do cartão e do Pix no fechamento** (normalmente a conta do banco);
   - **Saldo inicial** e data (só antes do primeiro movimento);
@@ -253,37 +269,42 @@ Formas de pagamento, Serviço da mesa e Entrega: hoje só o administrador muda. 
 - **Reativar:** na página Caixas, toque em **Mostrar desativados** › **Ativar**.
 - **Fechamento e permissões:** o interruptor "Permitir que o atendente faça o ajuste…" saiu daqui. O cartão diz "Ajustar a diferença, ver saldos e dar desconto ficam nos perfis da equipe." e tem o botão **Abrir Equipe › Perfis**.
 
-**Configurações › Caixa › Formas de pagamento:**
+**Configurações › Caixa › Formas de pagamento** (só o administrador; **pode mudar: decisão do dono pendente**):
 - A tabela mostra cada forma com: **Quando o dinheiro chega** ("Pede troco", "Na hora", "Cai em 30 dias", "Cobrado no fechamento do convênio"), **Taxa** (ex.: "3,19% + R$ 0,10"), **Entra em** (o caixa que já vem marcado ou "Caixa de quem recebe") e **Ativa**.
 - **Nova forma** ou **Editar**:
   1. **Nome** (ex.: "Crédito Stone") e **Tipo** (Crédito, Débito, Pix, Vale-refeição, Vale-alimentação, App de delivery, Outro). "O tipo não muda depois que a forma foi usada." Dinheiro e Convênio são do sistema: há um de cada;
-  2. **Onde aparece**: Cardápio online, Balcão e Frente de caixa, Entrega, Mesa (pelo menos um);
+  2. **Onde aparece**: Cardápio online, Balcão e Frente de caixa, Entrega, Mesa (pelo menos um). Com "Cardápio online", a forma precisa valer também na Entrega e no Balcão, porque o pedido do cardápio pode ser entrega ou retirada;
   3. **Entra nos caixas** e **Caixa que já vem marcado** (ou "Caixa de quem recebe"). O caixa marcado precisa estar entre os caixas da forma;
-  4. **Taxa (%)** (de 0 a 20%) e **Taxa fixa por venda** (até R$ 100,00). Dinheiro e convênio não têm taxa;
+  4. **Taxa (%)** (de 0 a 20%) e **Taxa fixa por venda** (até R$ 10,00: "A taxa fixa precisa estar entre R$ 0,00 e R$ 10,00." **Pode mudar: decisão do dono pendente**). Dinheiro e convênio não têm taxa;
   5. **Quando o dinheiro chega (dias)** (0 = na hora, até 365) e **Contando**: **Dias corridos** ou **Dias úteis**;
   6. **Forma ativa**;
   7. toque em **Criar forma** ou **Salvar forma**. "A mudança vale para os próximos pagamentos."
 - Cada tela mostra só as formas ligadas do seu canal: o cardápio online, o balcão (Frente de caixa, retirada e Lançar pedido), a entrega (motoboy) e a mesa (garçom e conta da mesa).
-- Forma desligada some de todas as telas. Uma tela aberta antes da mudança recebe "Crédito está desligada. Atualize a página e escolha outra forma de pagamento." e nada é gravado. Corrigir uma venda já feita nessa forma, na mesma forma, continua valendo.
+- Forma desligada some de todas as telas. Uma tela aberta antes da mudança recebe "A forma Crédito está desligada. Atualize a página e escolha outra forma de pagamento." e nada é gravado. Na hora de receber um pedido em que o cliente tinha escolhido a forma desligada, nenhuma forma vem marcada e aparece "A forma Crédito foi desligada; escolha outra.". Corrigir uma venda já feita nessa forma, na mesma forma, continua valendo.
+- **Convênio:** só o nome se edita aqui ("O convênio é controlado em Convênios.").
 - **Pago no app** (para pedidos de outros apps, já pagos lá) e **Vale-refeição** já vêm cadastrados e desligados. Para usar o "Pago no app", ligue a forma e marque um caixa. Ela aparece só no **Já foi pago** do Lançar pedido, nunca no cardápio online.
-- **Dias úteis:** não contam sábado, domingo, feriados bancários nacionais nem 31/12 **(conferir após a junção)**. Feriados estaduais e municipais não entram. Em dias corridos, o prazo não pula para o próximo dia útil.
+- **Dias úteis:** não contam sábado, domingo, feriados bancários nacionais nem 31/12. Feriados estaduais e municipais não entram. Em dias corridos, o prazo não pula para o próximo dia útil.
 - **Correção de uma venda:** na mesma forma, valem a taxa e o prazo da época da venda; numa forma diferente, os atuais da forma nova.
 
 **Como mostrar a taxa** (na mesma aba, para todas as formas):
 - **Lançar a saída "Taxa da maquininha" a cada venda** (o saldo do caixa fica igual ao extrato). É o padrão.
   - Cada venda com taxa gera uma saída "Taxa da maquininha · …" no mesmo caixa (no Pix, "Taxa do Pix"; no vale, "Taxa do vale"; no "Pago no app", "Comissão do app").
   - A saída acompanha a venda: corrigir ou desfazer a venda corrige ou desfaz a taxa junto. Ela não se cancela sozinha ("Acompanha a venda: corrija ou desfaça o pagamento.").
-  - No fechamento, a conferência da maquininha continua pelo valor bruto (o extrato). A janela mostra "Taxa da maquininha descontada: R$ Y. O destino recebe o valor já sem a taxa."
+  - No fechamento, a conferência da maquininha continua pelo valor bruto (o extrato). A janela mostra "Taxas descontadas: R$ Y. O destino recebe o valor já sem as taxas.", e o destino se chama **Destino do cartão, do Pix e dos vales**. Quem fecha às cegas não vê as taxas: vê "O cartão e o Pix seguem para o destino definido pelo administrador.".
+  - Trocar o modo vale para as próximas vendas. Uma correção na mesma forma segue o modo e a taxa da época da venda.
 - **Mostrar a taxa só nos relatórios** (o caixa fica com o valor bruto). A taxa aparece só em Relatórios › Formas de pagamento e A receber.
 
-**A receber na página Caixas:** em cada caixa com vendas a prazo, embaixo do saldo, aparece "A receber R$ X · próximo R$ Y em dd/mm". O detalhe está em Relatórios › A receber (seção 2.8). Só mostra; o saldo e o fechamento não mudam.
+**A receber na página Caixas:** em cada caixa com vendas a prazo, embaixo do saldo, aparece "A receber R$ X · próximo R$ Y em dd/mm". O detalhe está em Relatórios › A receber (seção 2.8). Só mostra; o saldo e o fechamento não mudam. Quem não tem "Ver saldos dos caixas" não vê esses valores.
 
 **Configurações › Caixa › Serviço da mesa:**
+- Quem muda: você e quem tem "Configurações" no perfil.
 - **Cobrar serviço na conta da mesa** (ligado ou desligado), **Percentual** (de 0 a 30, ex.: 10) e **Na conta**: "Já vem incluído (o garçom pode retirar)" ou "Só entra se o garçom incluir". Toque em **Salvar serviço**.
 - **"Ligue só depois de atualizar os celulares dos garçons."** Um celular com a versão antiga manda o total sem o serviço, e a conta é recusada com "A conta mudou".
-- O garçom (no app), o caixa e você (em Comandas) tocam em **Retirar serviço** ou **Incluir serviço** antes do primeiro pagamento, sem motivo. Fica registrado quem fez e quando.
+- Cada mesa guarda o serviço de quando abriu: mudar o percentual ou o "Na conta" com a mesa aberta não muda a conta dela. Mesa aberta antes de ligar o serviço não ganha o serviço sozinha (dá para tocar em **Incluir serviço**).
+- O garçom (no app), o caixa (na Frente de caixa, com a conta aberta em Contas para receber) e você (em Comandas) tocam em **Retirar serviço** ou **Incluir serviço** antes do primeiro pagamento, sem motivo. Fica registrado quem fez e quando.
 - O serviço é dividido entre os garçons na proporção do que cada um lançou. O que o cliente pediu pelo QR vai para o garçom que fechou a conta; se quem fechou foi o caixa, fica dividido entre os garçons da mesa. Atendente e administrador não recebem.
-- O serviço conta como venda **(conferir após a junção)**. O repasse aos garçons fica para depois.
+- O serviço conta como venda. O repasse aos garçons fica para depois.
+- **Corrigir o pagamento ou Refazer a divisão** de uma conta com serviço: o serviço da conta é refeito na mesma proporção do novo valor, nunca acima do valor cheio. Na redivisão, a parte paga no convênio fica como está.
 - A conta impressa mostra "Consumo", "Servico (10%)" e o total.
 
 ### 2.11 Cardápio
@@ -355,7 +376,12 @@ Use um número exclusivo da loja, não um WhatsApp pessoal. Em **Mensagens autom
 | **"A conta mudou…"** | Alguém mudou a conta enquanto ela era recebida. Nada foi cobrado. Confira os itens e receba de novo. |
 | **Garçom recebe "A conta mudou" em toda mesa depois de ligar o serviço** | O celular dele está com a versão antiga. Peça para tocar em **Atualizar** (ou recarregar a página). Enquanto isso, desligue o serviço ou receba a mesa pela Frente de caixa. |
 | **"Em recebimento no caixa por Ana"** e a Ana saiu | Na Frente de caixa, toque em **Assumir**. |
-| **"… está desligada. Atualize a página e escolha outra forma de pagamento."** | A forma foi desligada com a tela aberta. Peça para atualizar a página (**F5**). Se a forma deveria estar ligada, confira em Configurações › Caixa › Formas de pagamento. |
+| **"A forma … está desligada. Atualize a página e escolha outra forma de pagamento."** | A forma foi desligada com a tela aberta. Peça para atualizar a página (**F5**). Se a forma deveria estar ligada, confira em Configurações › Caixa › Formas de pagamento. |
+| **Quem tem "Configurações" não acha as Formas de pagamento** | A aba e as "Formas que entram aqui" dos caixas são só do administrador (seção 2.10) **(pode mudar: decisão do dono pendente)**. |
+| **Caixa novo criado por outra pessoa não recebe nada** | Quem não é administrador cria o caixa sem formas. Abra o caixa em Configurações › Caixa › Caixas › **Editar** e marque as **Formas que entram aqui**. |
+| **"Remova ou altere o desconto antes de editar o pedido…"** | O pedido tem um desconto em R$ que, com o pedido menor, passaria do limite de quem deu. Tire ou mude o desconto e edite de novo, ou dê você o desconto. |
+| **"Esta venda é antiga demais para corrigir o valor; peça ao administrador."** | Corrija você o valor, pela Movimentações. |
+| **"Esta conta foi paga só no convênio: não há o que redividir."** | Na redivisão, a parte do convênio não muda; só o resto é dividido entre as outras pessoas. Uma conta paga toda no convênio não tem o que redividir. |
 | **"Nenhum caixa aberto recebe Crédito Stone"** (ou outra forma) | Nenhum caixa aberto está entre os caixas da forma. Abra um deles ou marque a forma em **Formas que entram aqui** de um caixa aberto. |
 | **Uma forma não aparece numa tela** | Confira em Formas de pagamento se ela está **ativa** e marcada em **Onde aparece** para aquele canal (cardápio online, balcão, entrega ou mesa). |
 | **O saldo da maquininha não bate com as vendas** | No modo "Lançar a saída…", o saldo já vem sem a taxa (igual ao extrato). Confira as saídas "Taxa da maquininha" na Movimentações e o modo em **Como mostrar a taxa**. |
@@ -383,4 +409,4 @@ Use um número exclusivo da loja, não um WhatsApp pessoal. Em **Mensagens autom
 
 ---
 
-Atualizado em 07/12/2026 com as Etapas 4 e 5 (antes da revisão final)
+Atualizado em 07/12/2026 com o sistema completo (Etapas 3, 4 e 5 e Lote 3)
