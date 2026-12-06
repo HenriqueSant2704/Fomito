@@ -11,6 +11,9 @@ test.after(() => { if (!pular) return require('../src/db').pool.end(); });
 test('etapa 1 · busca, períodos, resumo de hoje e exportação sem saldos', { skip: pular }, async (t) => {
   const db = await zerar();
   await require('../src/loja').carregar();
+  /* O dia da loja vira de madrugada (src/turno.js); aqui ele vira à meia-noite, para "hoje" do calendário
+     e o dia do caixa serem o mesmo em qualquer horário em que a suíte rodar (só na memória deste teste) */
+  Object.assign(require('../src/loja').obter().cardapio.lanchonete, { abre: '00:01', fecha: '23:59' });
   const s = require('../src/servicos');
   const mov = require('../src/caixa/movimentos');
   const contas = require('../src/caixa/contas');
