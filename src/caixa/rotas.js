@@ -5,6 +5,7 @@
 //   Cada rota declara a guarda (src/auth.js) e o teste do mapa de rotas confere com a tabela fixa.
 const express = require('express');
 const { exigir, exigirPode, exigirTodas } = require('../auth');
+const { tirarSaldos } = require('../permissoes');
 const contas = require('./contas');
 const categorias = require('./categorias');
 const mov = require('./movimentos');
@@ -16,21 +17,19 @@ const admin = exigir('admin'); // só o que mexe em permissão ("o atendente tam
 const telasDoCaixa = exigirPode('tela.caixas', 'tela.movimentacoes', 'tela.fechamentos', 'tela.relatorios', 'tela.configuracoes', 'tela.frente');
 const nome = (req) => req.usuario?.nome || 'Equipe';
 
-r.get('/contas', telasDoCaixa, ok(async (req) => {
-  const lista = await contas.listar(req.usuario);
-  if (req.semSaldos) delete lista.total; // sem "Ver saldos" (o saldo de cada caixa sai no filtro de rotas.js)
-  return lista;
-}));
-r.post('/contas', exigirPode('tela.configuracoes'), ok((req) => contas.salvar(null, req.body || {}, nome(req))));
-r.put('/contas/:id', exigirPode('tela.configuracoes'), ok((req) => contas.salvar(req.params.id, req.body || {}, nome(req))));
+/* Sem "Ver saldos": sem o saldo de cada caixa e sem o total (o saldo inicial do cadastro fica) */
+r.get('/contas', telasDoCaixa, tirarSaldos('contas'), ok((req) => contas.listar(req.usuario)));
+/* Revisão de segurança do lote 2: liberar um caixa para o atendente pede "Usar todos os caixas"; caixa que a pessoa não vê, recusa */
+r.post('/contas', exigirPode('tela.configuracoes'), tirarSaldos('contas'), ok((req) => contas.salvar(null, req.body || {}, nome(req), req.usuario)));
+r.put('/contas/:id', exigirPode('tela.configuracoes'), tirarSaldos('contas'), ok((req) => contas.salvar(req.params.id, req.body || {}, nome(req), req.usuario)));
 /* Excluir: sem histórico apaga; com histórico desativa (caixas do restaurante, 01/12) */
-r.post('/contas/:id/excluir', exigirPode('tela.configuracoes'), ok((req) => contas.excluir(req.params.id, nome(req))));
+r.post('/contas/:id/excluir', exigirPode('tela.configuracoes'), ok((req) => contas.excluir(req.params.id, nome(req), req.usuario)));
 
 r.get('/categorias', telasDoCaixa, ok(() => categorias.listar()));
 r.post('/categorias', exigirPode('tela.configuracoes'), ok((req) => categorias.salvar(null, req.body || {}, nome(req))));
 r.put('/categorias/:id', exigirPode('tela.configuracoes'), ok((req) => categorias.salvar(req.params.id, req.body || {}, nome(req))));
 
-r.get('/movimentos', exigirPode('tela.movimentacoes'), ok((req) => mov.listar(req.query, req.usuario)));
+r.get('/movimentos', exigirPode('tela.movimentacoes'), tirarSaldos('extrato'), ok((req) => mov.listar(req.query, req.usuario)));
 r.get('/movimentos/usuarios', exigirPode('tela.movimentacoes'), ok(() => mov.usuarios()));
 
 /* Fase 4: exportar o extrato (o mesmo filtro da tela) e os comprovantes */
@@ -58,7 +57,7 @@ r.get('/anexos/:id', exigirPode('tela.movimentacoes'), async (req, res, next) =>
   } catch (err) { next(err); }
 });
 r.post('/anexos/:id/remover', exigirPode('financeiro.gerenciar'), ok((req) => anexos.remover(req.params.id, req.body || {}, req.usuario)));
-r.get('/movimentos/:id', exigirPode('tela.movimentacoes'), ok((req) => mov.detalhe(req.params.id, req.usuario)));
+r.get('/movimentos/:id', exigirPode('tela.movimentacoes'), tirarSaldos('extrato'), ok((req) => mov.detalhe(req.params.id, req.usuario)));
 r.post('/movimentos', exigirPode('caixa.movimentar'), ok((req) => mov.lancarManual(req.body || {}, req.usuario)));
 r.put('/movimentos/:id', exigirPode('caixa.movimentar'), ok((req) => mov.editar(req.params.id, req.body || {}, req.usuario)));
 r.post('/movimentos/:id/cancelar', exigirPode('caixa.movimentar'), ok((req) => mov.cancelar(req.params.id, req.body || {}, req.usuario)));
@@ -69,8 +68,8 @@ r.post('/repasses', exigirPode('caixa.movimentar'), ok((req) => require('./repas
 /* Fechamentos (fase 3): a gaveta e as bolsas de cada dia, revisão da diferença (só admin) e trava do mês */
 const revisao = require('./revisao');
 const travas = require('./travas');
-r.get('/sessoes', exigirPode('tela.fechamentos', 'tela.caixas'), ok((req) => revisao.listar(req.query, req.usuario)));
-r.get('/sessoes/:id', exigirPode('tela.fechamentos', 'tela.caixas'), ok((req) => revisao.detalhe(req.params.id, req.usuario)));
+r.get('/sessoes', exigirPode('tela.fechamentos', 'tela.caixas'), tirarSaldos('sessoes'), ok((req) => revisao.listar(req.query, req.usuario)));
+r.get('/sessoes/:id', exigirPode('tela.fechamentos', 'tela.caixas'), tirarSaldos('sessao'), ok((req) => revisao.detalhe(req.params.id, req.usuario)));
 /* Ajuste da diferença (01/12): administrador sempre; atendente se a loja ligar (ajustes.js confere) */
 const ajustes = require('./ajustes');
 r.post('/sessoes/:id/ajustar', exigirPode('tela.fechamentos'), ok((req) => ajustes.ajustar(req.params.id, req.body || {}, req.usuario)));

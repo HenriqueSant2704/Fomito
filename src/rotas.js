@@ -11,7 +11,7 @@ const permissoes = require('./permissoes');
 const s = require('./servicos');
 const { estado } = require('./estado');
 const { turnoNovo, renomear: renomearVendasDoTurno } = require('./caixa/pagamentos');
-const { abrirSessao, fecharSessao, exigir, exigirPode, exigirSalao, publica, abrirSessaoCliente, fecharSessaoCliente } = require('./auth');
+const { abrirSessao, fecharSessao, exigir, exigirPode, exigirSalao, exigirSeEquipe, publica, abrirSessaoCliente, fecharSessaoCliente } = require('./auth');
 const { falhar, texto, dispositivoDe, limitador, soDigitos } = require('./util');
 const VERSAO = require('../package.json').version;
 
@@ -27,15 +27,14 @@ const nome = (req) => req.usuario?.nome || 'Equipe';
 const admin = exigir('admin');
 const motoboy = exigir('motoboy', 'admin');
 
-/* Sem "Ver saldos dos caixas" (caixa.saldos): nenhuma resposta leva saldo, esperado nem totais do caixa aberto
-   (abre e fecha às cegas, decisão do dono de 05/12). Vale para todas as rotas, inclusive /estado e /financeiro. */
+/* Sem "Ver saldos dos caixas" (caixa.saldos): marca o pedido. Cada rota do caixa tira os saldos com o filtro dela
+   (permissoes.tirarSaldos), e o /estado tira à parte (revisão de segurança do lote 2: o filtro em todas as respostas
+   apagava o "saldo" do estoque e o saldo inicial do cadastro). Abre e fecha às cegas (decisão do dono de 05/12). */
 r.use((req, res, next) => {
-  if (req.usuario?.perfil !== 'atendente' || permissoes.pode(req.usuario, 'caixa.saldos')) return next();
-  req.semSaldos = true;
-  const json = res.json.bind(res);
-  res.json = (corpo) => json(permissoes.esconderSaldos(corpo));
+  if (req.usuario?.perfil === 'atendente' && !permissoes.pode(req.usuario, 'caixa.saldos')) req.semSaldos = true;
   next();
 });
+const { tirarSaldos } = permissoes;
 /* Pedido feito pelo CARDÁPIO (X-Tela: cliente) é sempre do cliente, mesmo com a equipe logada no mesmo
    navegador (ex.: o dono testando no celular dele, ou "Testar como cliente" do painel) */
 const doCardapio = (req) => req.get('X-Tela') === 'cliente';
@@ -340,12 +339,13 @@ r.post('/cliente/telefone/confirmar', publica, ok(async (req, res) => {
    A equipe (Lançar pedido) procura qualquer celular. O cliente do cardápio só vê e mexe no PRÓPRIO
    cadastro, o da sessão: digitar o número de outra pessoa não mostra mais os endereços dela. */
 const quemPede = (req) => (ehEquipeLoja(req) ? '*' : dispositivoDe(req) || falhar(400, 'Atualize a página e tente novamente.'));
-r.post('/clientes/buscar', publica, ok(async (req) => {
+/* Revisão de segurança do lote 2: a equipe só busca e edita cliente com uma tela que usa o cadastro */
+r.post('/clientes/buscar', exigirSeEquipe('loja', 'tela.clientes', 'tela.frente', 'tela.pedidos'), ok(async (req) => {
   limiteClientes(req);
   if (!ehEquipeLoja(req)) return { cliente: s.clienteParaTela(req.cliente) };
   return { cliente: await s.buscarCliente(req.body.telefone, quemPede(req)) };
 }));
-r.post('/clientes', publica, ok(async (req) => {
+r.post('/clientes', exigirSeEquipe('loja', 'tela.clientes', 'tela.frente', 'tela.pedidos'), ok(async (req) => {
   limiteClientes(req);
   /* Do cardápio vem sem telefone (é o da sessão); o painel manda o telefone do cliente */
   if (!ehEquipeLoja(req) || !req.body?.telefone) {
@@ -386,12 +386,11 @@ r.post('/clientes/sumidos/enviar', exigirPode('clientes.reativacao'), ok(async (
 }));
 
 /* ---------- Pedidos de entrega e balcão ---------- */
-r.post('/pedidos', publica, ok(async (req) => {
+/* Etapa 4: o "Lançar pedido" do painel (corpo.painel) pede a permissão de Pedidos; o cliente segue sem login */
+r.post('/pedidos', exigirSeEquipe('painel', 'tela.pedidos'), ok(async (req) => {
   /* Só o "Lançar pedido" do painel conta como equipe; no cardápio, mesmo com a equipe logada no
      mesmo navegador, o pedido segue o caminho do cliente (com a conta dele) */
   const equipe = ehEquipeLoja(req) && req.body?.painel === true;
-  /* Etapa 4: o "Lançar pedido" do painel pede a permissão de Pedidos (o cliente segue sem login) */
-  if (equipe && !permissoes.pode(req.usuario, 'tela.pedidos')) falhar(403, 'Seu acesso não permite lançar pedidos.');
   if (!equipe) limitePedidos(req);
   /* "Já foi pago" no Lançar pedido (corpo.pagoAntes): quem recebeu e o perfil ("cobrar outro valor" só o administrador) */
   return s.criarPedido(req.body, { equipe, dispositivo: equipe ? null : dispositivoDe(req), cliente: equipe ? null : req.cliente, por: equipe ? nome(req) : '', perfil: equipe ? req.usuario?.perfil : '', usuario: equipe ? req.usuario : null });
@@ -406,7 +405,7 @@ r.post('/pedidos/:num/pagar', exigirPode('tela.pedidos'), ok((req) => s.pagarPed
 r.post('/pedidos/:num/editar', exigirPode('tela.pedidos'), ok((req) => s.editarPedido(req.params.num, req.body || {}, nome(req))));
 /* Pedido pago num caixa que já fechou ("Cancelar e devolver hoje"): a janela pergunta de qual caixa sai a devolução
    (os que a pessoa pode usar, com o saldo na forma do pagamento); o cancelamento leva o caixa escolhido */
-r.get('/pedidos/:num/devolucao', exigirPode('pedidos.cancelar'), ok((req) => s.opcoesDevolucao(req.params.num, req.usuario)));
+r.get('/pedidos/:num/devolucao', exigirPode('pedidos.cancelar'), tirarSaldos('caixa'), ok((req) => s.opcoesDevolucao(req.params.num, req.usuario)));
 r.post('/pedidos/:num/cancelar', exigirPode('pedidos.cancelar'), ok((req) => s.cancelarPedido(req.params.num, nome(req), req.body?.motivo, { caixa: req.body?.caixa || null, usuario: req.usuario })));
 r.post('/pedidos/sair', motoboy, ok((req) => s.sairParaEntrega(req.body.nums, nome(req))));
 r.post('/pedidos/:num/entregar', motoboy, ok((req) => s.concluirEntrega(req.params.num, req.body, nome(req), req.usuario.perfil, req.usuario)));
@@ -444,10 +443,9 @@ async function mesaDoCliente(req) {
   falhar(403, 'Leia o QR Code da mesa para pedir por aqui.');
 }
 
-r.post('/comandas/lancar', publica, ok(async (req) => {
+/* Etapa 4: no painel, lançar na mesa pede a permissão de Comandas (o garçom segue com a regra fixa) */
+r.post('/comandas/lancar', exigirSeEquipe('salao', 'tela.comandas'), ok(async (req) => {
   const equipe = ehSalao(req);
-  /* Etapa 4: no painel, lançar na mesa pede a permissão de Comandas (o garçom segue com a regra fixa) */
-  if (equipe && req.usuario.perfil !== 'garcom' && !permissoes.pode(req.usuario, 'tela.comandas')) falhar(403, 'Seu acesso não permite lançar pedidos nas mesas.');
   if (equipe) return s.lancarNaComanda(req.body.mesa, req.body.itens, { nome: req.body.nome, telefone: req.body.telefone, por: 'garcom', quem: nome(req), usuario: req.usuario, palavra: req.body.palavra });
   limitePedidos(req);
   /* Pelo QR o celular é opcional: só vale o da sessão (quem entrou com o celular), nunca um número digitado */
@@ -463,7 +461,8 @@ r.post('/comandas/:mesa/palavra', exigirSalao('tela.comandas'), ok((req) => s.tr
 /* Garçom ou atendente digita a palavra que o cliente falou (comanda aberta pelo cliente): fica liberado para lançar */
 r.post('/comandas/:mesa/liberar', exigirSalao('tela.comandas'), ok((req) => s.liberarParaEquipe(req.params.mesa, String(req.body?.palavra || ''), req.usuario)));
 r.post('/comandas/:mesa/rodadas/:i', exigirSalao('tela.comandas'), ok((req) => s.statusRodada(req.params.mesa, req.params.i, req.body.status, req.usuario.perfil, nome(req))));
-r.post('/comandas/conta', publica, ok(async (req) => {
+/* Mandar a mesa para o caixa: pela equipe, com Comandas ou a Frente de caixa (revisão de segurança do lote 2) */
+r.post('/comandas/conta', exigirSeEquipe('salao', 'tela.comandas', 'tela.frente'), ok(async (req) => {
   const equipe = ehSalao(req);
   /* Lote 10: "Mandar para o caixa" do garçom (e do painel): guarda quem mandou */
   if (equipe) return s.pedirConta(req.body.mesa, req.body.sim !== false, { tipo: req.usuario.perfil === 'garcom' ? 'garcom' : 'equipe', quem: nome(req) });
@@ -493,10 +492,10 @@ r.post('/convenios/:telefone/comprovante/:id', exigirPode('tela.convenios'), ok(
 
 /* Caixas do restaurante (01/12): abrir um ou vários caixas (cada um com a sua contagem) e fechar um de cada vez.
    O dia da loja abre com o primeiro caixa e termina com o último. */
-r.post('/caixa/abrir', exigirPode('caixa.abrir_fechar'), ok((req) => s.abrirCaixas(req.body || {}, nome(req), req.usuario)));
-r.post('/caixa/fechar', exigirPode('caixa.abrir_fechar'), ok((req) => s.fecharUmCaixa(req.body || {}, nome(req), req.usuario)));
+r.post('/caixa/abrir', exigirPode('caixa.abrir_fechar'), tirarSaldos('caixa'), ok((req) => s.abrirCaixas(req.body || {}, nome(req), req.usuario)));
+r.post('/caixa/fechar', exigirPode('caixa.abrir_fechar'), tirarSaldos('caixa'), ok((req) => s.fecharUmCaixa(req.body || {}, nome(req), req.usuario)));
 /* Caixa de um dia anterior que não foi fechado: juntar com o de hoje e fechar os dois juntos */
-r.post('/caixa/juntar', exigirPode('caixa.abrir_fechar'), ok((req) => s.juntarCaixa(nome(req))));
+r.post('/caixa/juntar', exigirPode('caixa.abrir_fechar'), tirarSaldos('caixa'), ok((req) => s.juntarCaixa(nome(req))));
 /* Venda rápida: bala, chiclete, refri... (fora dos lanches, ajuste 75) */
 r.post('/caixa/venda-rapida', exigirPode('tela.frente', 'caixa.movimentar'), ok((req) => s.vendaRapida(req.body, nome(req))));
 r.post('/caixa/venda-rapida/desfazer', exigirPode('pagamentos.corrigir'), ok((req) => s.desfazerVendaRapida(String(req.body.id), req.body, nome(req))));
@@ -507,7 +506,7 @@ r.post('/frente/vender', exigirPode('tela.frente'), ok((req) => s.venderNaFrente
 /* Desfazer uma venda da frente lançada errado (Movimentações › lançamento e detalhe do pedido), com motivo.
    Dia da venda aberto: desfaz os lançamentos. Dia já fechado (decisão do dono, 06/12): devolve hoje, de "Devolver de"
    (caixas: { forma: id }); o atendente só usa os caixas liberados para ele. GET: a janela (formas e caixas possíveis). */
-r.get('/frente/:num/desfazer', exigirPode('pagamentos.corrigir'), ok((req) => s.opcoesDesfazerFrente(req.params.num, req.usuario)));
+r.get('/frente/:num/desfazer', exigirPode('pagamentos.corrigir'), tirarSaldos('caixa'), ok((req) => s.opcoesDesfazerFrente(req.params.num, req.usuario)));
 r.post('/frente/desfazer', exigirPode('pagamentos.corrigir'), ok((req) => s.desfazerVendaFrente(req.body?.num, req.body || {}, nome(req), req.usuario)));
 /* Contas para receber: aviso "em recebimento" (2 minutos, renovado pela tela; o administrador pode assumir) */
 r.post('/frente/reservar', exigirPode('tela.frente'), ok((req) => s.reservarRecebimento(req.body || {}, req.usuario)));
@@ -515,10 +514,14 @@ r.post('/frente/liberar', exigirPode('tela.frente'), ok((req) => s.liberarRecebi
 /* Acrescentar itens (sem cozinha) na conta da mesa, como rodada já servida */
 r.post('/frente/acrescentar', exigirPode('tela.frente'), ok((req) => s.acrescentarNaConta(req.body?.mesa, req.body?.itens, nome(req))));
 /* "Pagamentos do dia" do turno aberto, pedidos só quando a tela precisa (fase C, P6): mesmos perfis que viam a lista no tempo real */
-r.get('/caixa/pagamentos', exigirPode('tela.caixas', 'tela.fechamentos'), ok((req) => s.pagamentosDoDia(req.query.turno)));
+/* Sem "Ver saldos": os pagamentos do dia (que somados dão o que entrou) só com "Corrigir ou estornar pagamento" (PLANO, seção 23) */
+r.get('/caixa/pagamentos', exigirPode('tela.caixas', 'tela.fechamentos'), ok((req) => {
+  if (req.semSaldos && !permissoes.pode(req.usuario, 'pagamentos.corrigir')) falhar(403, 'Seu acesso não permite ver os pagamentos do dia.');
+  return s.pagamentosDoDia(req.query.turno);
+}));
 /* Fechamentos anteriores: a página completa de um dia (pedidos e mesas) */
-r.get('/caixa/fechamentos', exigirPode('tela.fechamentos'), ok((req) => s.listarFechamentos(req.query)));
-r.get('/caixa/fechamentos/:id', exigirPode('tela.fechamentos'), ok((req) => s.fechamentoCompleto(Number(req.params.id))));
+r.get('/caixa/fechamentos', exigirPode('tela.fechamentos'), tirarSaldos('caixa'), ok((req) => s.listarFechamentos(req.query)));
+r.get('/caixa/fechamentos/:id', exigirPode('tela.fechamentos'), tirarSaldos('caixa'), ok((req) => s.fechamentoCompleto(Number(req.params.id))));
 
 /* ---------- Estoque (ajuste 80): administrador e atendente. Excluir e cancelar compra, só o administrador. ---------- */
 /* Sem o módulo de estoque (Produção do cliente): as rotas do estoque não existem */

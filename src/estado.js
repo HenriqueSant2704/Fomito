@@ -358,16 +358,21 @@ async function estado(req, res) {
     return res.json(r);
   }
 
-  // Administrador: tudo. Atendente: pelas permissões do perfil (Etapa 4): Visão geral, todos os caixas e saldos.
-  /* Andando + encerrados no dia (concluídos e cancelados, que ficam em Concluídos com a tag vermelha).
-     O mais recente primeiro pela hora em que foi ENCERRADO, para nenhum concluído ficar de fora do limite. */
+  // Administrador: tudo. Atendente: pelas permissões do perfil (Etapa 4).
+  /* Revisão de segurança do lote 2: cada parte vai só para quem tem uma tela que a usa (o atendente migrado tem todas).
+     Sem a permissão, a parte vem vazia (a tela não quebra) e a consulta nem é feita. */
+  const ve = (...chaves) => permissoes.podeAlguma(u, chaves);
   const desde = await comecoDoTurno();
-  const { rows: pedidos } = await db.query(`SELECT * FROM pedidos WHERE ${PEDIDOS_DO_DIA} ORDER BY GREATEST(criado_em, ${ENCERRADO_EM}) DESC LIMIT 400`, [desde]);
-  /* Atendente: só os caixas liberados para ele aparecem no estorno do pedido (terceira revisão) */
   const todos = mov.todosOsCaixas(u);
-  const vistos = todos ? null : new Set((await db.query('SELECT id FROM caixa_contas WHERE atendente')).rows.map((k) => Number(k.id)));
-  r.pedidos = pedidos.map(pedidoParaTela).map((p) => (vistos ? semCaixaDoEstorno(p, vistos) : p));
-  r.comandas = await comandasDoDia(u, desde);
+  if (ve('tela.pedidos', 'tela.frente', 'tela.comandas')) {
+    /* Andando + encerrados no dia (concluídos e cancelados, que ficam em Concluídos com a tag vermelha).
+       O mais recente primeiro pela hora em que foi ENCERRADO, para nenhum concluído ficar de fora do limite. */
+    const { rows: pedidos } = await db.query(`SELECT * FROM pedidos WHERE ${PEDIDOS_DO_DIA} ORDER BY GREATEST(criado_em, ${ENCERRADO_EM}) DESC LIMIT 400`, [desde]);
+    /* Atendente: só os caixas liberados para ele aparecem no estorno do pedido (terceira revisão) */
+    const vistos = todos ? null : new Set((await db.query('SELECT id FROM caixa_contas WHERE atendente')).rows.map((k) => Number(k.id)));
+    r.pedidos = pedidos.map(pedidoParaTela).map((p) => (vistos ? semCaixaDoEstorno(p, vistos) : p));
+  } else r.pedidos = [];
+  r.comandas = ve('tela.comandas', 'tela.frente') ? await comandasDoDia(u, desde) : { abertas: [], fechadas: [], canceladas: [] };
   const { rows: aberto } = await db.query('SELECT id, dados FROM caixas WHERE aberto');
   /* Fase C: os 30 fechamentos completos não vão mais a cada 3 s (P5): nenhuma tela os usa.
      P6: a lista de pagamentos do turno também não vai mais. Vai só o resumo das vendas, quantos pagamentos o dia tem
@@ -379,19 +384,32 @@ async function estado(req, res) {
     const { movimentos: _m, ...dados } = t.dados;
     abertoTela = { ...dados, id: t.id, resumo: pagamentos.resumoDoTurno(await pagamentos.listaDoTurno(db, t)) };
   }
+  /* Sem "Ver saldos" (PLANO, seção 23): o resumo do turno só com as quantidades, e o turno sem o fundo e as bolsas em R$ */
+  if (abertoTela && req.semSaldos) {
+    const { fundo: _f, motoboys: _mb, garcons: _g, resumo, ...resto } = abertoTela;
+    abertoTela = permissoes.esconderSaldos({ ...resto, resumo: permissoes.resumoSemValores(resumo) });
+  }
   r.caixa = { aberto: abertoTela, turno: turno.situacao(t?.dados || null) };
-  /* Caixa novo (fase 2): gaveta (abriu com, entrou, saiu, deveria ter), bolsas, Pix e cartão do dia e as últimas movimentações */
-  const diasDoTurno = aberto[0] ? (aberto[0].dados.dias?.length ? aberto[0].dados.dias : [aberto[0].dados.dia]) : [diaCalendario()];
-  r.caixa.novo = await ponte.resumoDoDia(db, { dias: diasDoTurno, atendente: !todos });
-  /* Sem "Ver saldos": abre e fecha às cegas (o resto das chaves de saldo sai no filtro de rotas.js) */
-  if (req.semSaldos) r.caixa.novo = permissoes.semSaldosNoResumo(r.caixa.novo);
-  /* Caixas abertos que recebem: balcão, venda rápida, convênio e mesa fechada pelo painel escolhem onde entra */
-  r.caixa.receber = await ponte.caixasParaReceber();
-  r.clientes = await clientesComResumo();
-  const { rows: usuarios } = await db.query("SELECT nome, usuario, perfil FROM usuarios ORDER BY perfil = 'admin' DESC, nome");
-  r.usuarios = usuarios;
-  r.mesas = await loja.mesas();
-  r.estoque = loja.estoqueLigado() ? await estoque.listarItens() : []; // sem o módulo (Produção): nada de estoque nas telas; itens do estoque: avisos de estoque baixo, venda rápida e a página Estoque
+  /* Os caixas do dia e onde o pagamento entra: só para quem tem uma tela que recebe ou mexe no caixa */
+  if (ve('tela.pedidos', 'tela.comandas', 'tela.frente', 'tela.caixas', 'tela.movimentacoes', 'tela.fechamentos', 'tela.convenios')) {
+    /* Caixa novo (fase 2): gaveta (abriu com, entrou, saiu, deveria ter), bolsas, Pix e cartão do dia e as últimas movimentações */
+    const diasDoTurno = aberto[0] ? (aberto[0].dados.dias?.length ? aberto[0].dados.dias : [aberto[0].dados.dia]) : [diaCalendario()];
+    r.caixa.novo = await ponte.resumoDoDia(db, { dias: diasDoTurno, atendente: !todos });
+    /* Sem "Ver saldos": abre e fecha às cegas */
+    if (req.semSaldos) r.caixa.novo = permissoes.semSaldosNoResumo(r.caixa.novo);
+    /* Caixas abertos que recebem: balcão, venda rápida, convênio e mesa fechada pelo painel escolhem onde entra */
+    r.caixa.receber = await ponte.caixasParaReceber();
+  } else {
+    r.caixa.novo = { caixas: [] };
+    r.caixa.receber = [];
+  }
+  /* Clientes (com CPF e endereços): só com uma tela que usa o cadastro */
+  r.clientes = ve('tela.clientes', 'tela.frente', 'tela.pedidos') ? await clientesComResumo() : [];
+  /* A equipe (nomes e logins): é o efeito de "Ver a equipe" (tela.equipe) */
+  r.usuarios = ve('tela.equipe') ? (await db.query("SELECT nome, usuario, perfil FROM usuarios ORDER BY perfil = 'admin' DESC, nome")).rows : [];
+  r.mesas = ve('tela.comandas', 'tela.frente') ? await loja.mesas() : [];
+  /* sem o módulo (Produção): nada de estoque nas telas; itens do estoque: avisos de estoque baixo, venda rápida e a página Estoque */
+  r.estoque = loja.estoqueLigado() && ve('tela.estoque') ? await estoque.listarItens() : [];
   if (permissoes.pode(u, 'tela.visao_geral')) r.relatorio = await relatorio(atual.cardapio);
   res.json(r);
 }

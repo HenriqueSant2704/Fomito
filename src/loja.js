@@ -209,6 +209,9 @@ async function gravar(campos, versaoEsperada = null, c = db) {
     'UPDATE loja SET config = $1, cardapio = $2, versao = versao + 1, atualizado_em = now() WHERE id = 1 AND ($3::int IS NULL OR versao = $3::int) RETURNING versao',
     [novo.config, novo.cardapio, versaoEsperada]);
   if (!rows.length) falhar(409, CARDAPIO_ALTERADO);
+  /* Dentro da transação de quem chama, a memória só muda depois do commit (quem chama recarrega: loja.carregar).
+     Antes, um rollback deixava a memória com uma configuração que o banco não tinha (revisão de segurança do lote 2). */
+  if (c !== db) return { ...novo, versao: rows[0].versao };
   atual = { ...novo, versao: rows[0].versao };
   return atual;
 }

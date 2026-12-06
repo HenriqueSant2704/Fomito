@@ -24,11 +24,12 @@ const SISTEMA_ATENDENTE = 'atendente';
 /* Perfis prontos (decisão do dono, 06/12, PLANO seção 22), criados uma vez, sem ninguém ligado. O dono ajusta ou apaga.
    Não são "do sistema" (sistema vazio): apagar ou renomear não faz voltar. Já existe um perfil com o mesmo nome: fica o dele.
      Gerente: quase tudo, menos Equipe e Configurações, com desconto até 10%.
-     Caixa:   Frente de caixa, Pedidos, Comandas e Caixas, sem ver saldos (abre e fecha às cegas: por isso leva
-              "Abrir e fechar caixa"), sem desconto. */
+     Caixa:   Frente de caixa, Pedidos, Comandas e Caixas, mais abrir e fechar caixa, registrar entrada, saída e repasse,
+              ver Movimentações e cancelar pedido (decisão do dono de 07/12, PLANO seção 23); sem ver saldos (abre e
+              fecha às cegas) e sem desconto. */
 const PERFIS_PRONTOS = [
   { nome: 'Gerente', permissoes: catalogo.CHAVES.filter((k) => !['tela.equipe', 'tela.configuracoes'].includes(k)), teto: 10 },
-  { nome: 'Caixa', permissoes: catalogo.limpar(['tela.frente', 'tela.pedidos', 'tela.comandas', 'tela.caixas', 'caixa.abrir_fechar']), teto: null },
+  { nome: 'Caixa', permissoes: catalogo.limpar(['tela.frente', 'tela.pedidos', 'tela.comandas', 'tela.caixas', 'caixa.abrir_fechar', 'caixa.movimentar', 'tela.movimentacoes', 'pedidos.cancelar']), teto: null },
 ];
 
 /** "Ajustar a diferença" ligada para o atendente nesta loja (Configurações › Caixa, antes da Etapa 4) */
@@ -177,17 +178,27 @@ async function preparar() {
 }
 
 /* ---------- Sem "Ver saldos dos caixas" (caixa.saldos) ----------
-   Decisão do dono (05/12): quem não tem abre e fecha às cegas. Nenhuma resposta leva estas chaves, em qualquer nível
-   (rotas.js aplica a todas as respostas JSON). A contagem e a diferença depois de confirmar continuam (decisão 14).
-   O estado do painel tira à parte os totais do caixa aberto (semSaldosNoResumo), que somados dariam o esperado. */
+   Decisões do dono: quem não tem abre e fecha às cegas (05/12) e, em Movimentações, vê só os lançamentos do dia, sem
+   totais nem o resumo em R$ do turno (07/12, PLANO seção 23). A contagem e a diferença depois de confirmar continuam.
+   Revisão de segurança do lote 2: o filtro NÃO é mais aplicado a todas as respostas (apagava o "saldo" do estoque e o
+   saldo inicial do cadastro). Cada rota do caixa escolhe o seu filtro (FILTROS_DE_SALDO), e o estado tira à parte. */
 const CHAVES_DE_SALDO = new Set(['saldo', 'saldos', 'saldoInicial', 'saldoFinal', 'saldoDepois', 'esperado', 'esperadoAbertura', 'esperadoCartao']);
-function esconderSaldos(valor) {
-  if (Array.isArray(valor)) return valor.map(esconderSaldos);
+/* Numa sessão (aberta ou fechada) também saem os valores que, somados, dão o esperado (abriu com + entrou − saiu,
+   o contado e o que ficou, que é o esperado da próxima abertura). Fica a diferença, os motivos e as quantidades. */
+const CHAVES_DA_SESSAO = new Set([...CHAVES_DE_SALDO, 'abriuCom', 'entrou', 'saiu', 'ficou', 'contado', 'contadoOriginal', 'vendido',
+  'credito', 'debito', 'pix', 'devolucoes', 'levouCofre', 'passouGaveta', 'levou', 'outros', 'cartao', 'troco', 'cedulas', 'ficouNaGaveta']);
+
+/** Tira, em qualquer nível, as chaves do conjunto (só para respostas do caixa: no estoque, "saldo" é a quantidade) */
+function semChaves(valor, chaves) {
+  if (Array.isArray(valor)) return valor.map((x) => semChaves(x, chaves));
   if (!valor || typeof valor !== 'object' || valor instanceof Date || Buffer.isBuffer(valor)) return valor;
   const r = {};
-  for (const [k, v] of Object.entries(valor)) if (!CHAVES_DE_SALDO.has(k)) r[k] = esconderSaldos(v);
+  for (const [k, v] of Object.entries(valor)) if (!chaves.has(k)) r[k] = semChaves(v, chaves);
   return r;
 }
+const esconderSaldos = (valor) => semChaves(valor, CHAVES_DE_SALDO);
+/** Uma sessão (Histórico de fechamentos, Caixas) sem os valores que dão o esperado */
+const semSaldosNaSessao = (sessao) => semChaves(sessao, CHAVES_DA_SESSAO);
 
 /** O resumo do caixa do dia (ponte.resumoDoDia) sem os números que revelam quanto cada caixa tem ou deveria ter */
 function semSaldosNoResumo(novo) {
@@ -199,17 +210,57 @@ function semSaldosNoResumo(novo) {
   return { ...resto, caixas: (novo.caixas || []).map(({ hoje: _h, saldo: _s, saldos: _ss, ...k }) => ({ ...k, sessao: sessao(k.sessao), ultima: ultima(k.ultima) })) };
 }
 
-/** Mensagem de erro sem o valor do caixa ("deveria ter R$ 50,00", "tem R$ 12,00", "saldo negativo (R$ -5,00)") */
+/** O resumo do turno (pagamentos.resumoDoTurno) só com as quantidades, sem valores em R$ (PLANO seção 23) */
+function resumoSemValores(r) {
+  if (!r) return r;
+  return {
+    qtdVendas: r.qtdVendas, qtdPagamentos: r.qtdPagamentos, versao: r.versao,
+    rapidas: r.rapidas ? { qtd: r.rapidas.qtd, desfeitas: r.rapidas.desfeitas } : undefined,
+    ajustes: r.ajustes ? { qtdDescontos: r.ajustes.qtdDescontos, qtdAcrescimos: r.ajustes.qtdAcrescimos } : undefined,
+  };
+}
+
+/* Filtro de cada rota do caixa para quem não vê saldos (rotas.js e caixa/rotas.js: tirarSaldos('nome')) */
+const FILTROS_DE_SALDO = {
+  /* Lista de caixas: sem o saldo atual nem o total; o saldo inicial do cadastro fica (é configuração, não saldo de agora) */
+  contas: (r) => {
+    if (!r || typeof r !== 'object') return r;
+    const semSaldo = ({ saldo: _s, saldos: _ss, ...k }) => k;
+    if (Array.isArray(r.contas)) { const { total: _t, ...resto } = r; return { ...resto, contas: r.contas.map(semSaldo) }; }
+    return semSaldo(r);
+  },
+  /* Extrato: o serviço já limita ao dia e tira os totais; aqui sai o que ainda for saldo */
+  extrato: esconderSaldos,
+  sessoes: (r) => (r && Array.isArray(r.fechamentos) ? { ...r, fechamentos: r.fechamentos.map(semSaldosNaSessao) } : semSaldosNaSessao(r)),
+  sessao: semSaldosNaSessao,
+  /* Abrir e fechar, "Devolver de", fechamentos antigos: respostas do caixa (o saldo de cada caixa e o esperado) */
+  caixa: esconderSaldos,
+};
+
+/** Passo da rota (depois da guarda): para quem não vê saldos, a resposta JSON passa pelo filtro desta rota */
+const tirarSaldos = (tipo) => {
+  const filtro = FILTROS_DE_SALDO[tipo];
+  if (!filtro) throw new Error(`Filtro de saldo desconhecido: ${tipo}`);
+  return (req, res, next) => {
+    if (req.semSaldos) {
+      const json = res.json.bind(res);
+      res.json = (corpo) => json(res.statusCode >= 400 ? corpo : filtro(corpo));
+    }
+    next();
+  };
+};
+
+/** Mensagem de erro sem o valor do caixa. Só nas mensagens de saldo: "deveria ter R$ 50,00",
+    "Não há … suficiente em X: tem R$ 12,00 (em dinheiro)." e "com saldo negativo (R$ -5,00)". As outras ficam como estão. */
 function mensagemSemSaldo(msg) {
   return String(msg)
     .replace(/ deveria ter R\$\s?-?[\d.,]+/g, ' não bate com a contagem')
-    .replace(/: tem R\$\s?-?[\d.,]+/g, '')
-    .replace(/ \(R\$\s?-?[\d.,]+\)/g, '')
-    .replace(/ maior que o saldo de /g, ' maior que o que há em ');
+    .replace(/(suficiente em [^:]+): tem R\$\s?-?[\d.,]+( em dinheiro)?\./g, '$1.')
+    .replace(/(com saldo negativo) \(R\$\s?-?[\d.,]+\)/g, '$1');
 }
 
 module.exports = {
-  MARCO, MARCO_PRONTOS, SISTEMA_ATENDENTE, PERFIS_PRONTOS, ROTA_CHAVE, CAMPOS_PESSOA, JUNTAR_PERFIL, CHAVES_DE_SALDO,
+  MARCO, MARCO_PRONTOS, SISTEMA_ATENDENTE, PERFIS_PRONTOS, ROTA_CHAVE, CAMPOS_PESSOA, JUNTAR_PERFIL, CHAVES_DE_SALDO, CHAVES_DA_SESSAO,
   preparar, pode, podeAlguma, efetivas, tetoDe, daLinha, daPessoa, padraoDaLoja, acertarTipo, acertarAjusteDoAtendente,
-  esconderSaldos, semSaldosNoResumo, mensagemSemSaldo,
+  esconderSaldos, semSaldosNaSessao, semSaldosNoResumo, resumoSemValores, FILTROS_DE_SALDO, tirarSaldos, mensagemSemSaldo,
 };

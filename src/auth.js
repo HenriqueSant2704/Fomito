@@ -131,6 +131,27 @@ const exigirSalao = (...chaves) => {
 
 const publica = marcar((req, res, next) => next(), { tipo: 'publica' });
 
+/* Rota pública (cardápio, cliente) que também atende a equipe (revisão de segurança do lote 2): quando o pedido vem da
+   equipe, pede a permissão. O cliente segue sem login, e o garçom pela regra fixa dele.
+     'loja'   → administrador e atendente, fora do cardápio (cabeçalho X-Tela: cliente é sempre o cliente)
+     'painel' → como 'loja', e só quando a tela do painel manda corpo.painel = true (Lançar pedido)
+     'salao'  → garçom, atendente e administrador, fora do cardápio */
+const doCardapio = (req) => (typeof req.get === 'function' ? req.get('X-Tela') : req.headers?.['x-tela']) === 'cliente';
+const DA_EQUIPE = {
+  loja: (req) => !doCardapio(req) && ['admin', 'atendente'].includes(req.usuario?.perfil),
+  painel: (req) => DA_EQUIPE.loja(req) && req.body?.painel === true,
+  salao: (req) => !doCardapio(req) && ['garcom', 'atendente', 'admin'].includes(req.usuario?.perfil),
+};
+const exigirSeEquipe = (quem, ...chaves) => {
+  if (!DA_EQUIPE[quem]) throw new Error(`Guarda de equipe desconhecida: ${quem}`);
+  conferirChaves(chaves);
+  return marcar((req, res, next) => {
+    if (!DA_EQUIPE[quem](req) || req.usuario.perfil === 'garcom') return next();
+    if (!permissoes.podeAlguma(req.usuario, chaves)) return next(erro(403, SEM_ACESSO));
+    next();
+  }, { tipo: 'equipe', quem, chaves });
+};
+
 /* ---------- Sessão do CLIENTE do cardápio (ajuste 66) ----------
    O cliente se identifica pelo celular (janelinha "Quem é você?") e fica "logado" por 30 minutos.
    Pedidos, endereços e "Meus pedidos" ficam na conta dele (no banco), não no navegador:
@@ -174,6 +195,6 @@ function lerSessaoCliente(db) {
 }
 
 module.exports = {
-  marcaDaSessao, abrirSessao, fecharSessao, lerSessao, exigir, exigirPode, exigirTodas, exigirSalao, publica,
+  marcaDaSessao, abrirSessao, fecharSessao, lerSessao, exigir, exigirPode, exigirTodas, exigirSalao, exigirSeEquipe, publica,
   abrirSessaoCliente, fecharSessaoCliente, lerSessaoCliente,
 };

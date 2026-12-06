@@ -47,14 +47,14 @@ const TABELA = [
   ['PUT /cliente/nome',                                  'publica', 'publica'],
   ['POST /cliente/telefone/codigo',                      'publica', 'publica'],
   ['POST /cliente/telefone/confirmar',                   'publica', 'publica'],
-  ['POST /clientes/buscar',                              'publica', 'publica'],
-  ['POST /clientes',                                     'publica', 'publica'],
+  ['POST /clientes/buscar',                              'publica', 'equipe(loja) tela.clientes|tela.frente|tela.pedidos'],
+  ['POST /clientes',                                     'publica', 'equipe(loja) tela.clientes|tela.frente|tela.pedidos'],
   ['POST /clientes/novo',                                'balcao', 'pode tela.clientes|tela.frente'],
   ['DELETE /clientes/:telefone/enderecos/:id',           'balcao', 'pode tela.clientes'],
   ['GET /clientes/:telefone/historico',                  'balcao', 'pode tela.clientes'],
   ['GET /clientes/sumidos',                              'admin', 'pode clientes.reativacao'],
   ['POST /clientes/sumidos/enviar',                      'admin', 'pode clientes.reativacao'],
-  ['POST /pedidos',                                      'publica', 'publica'],
+  ['POST /pedidos',                                      'publica', 'equipe(painel) tela.pedidos'],
   ['POST /pedidos/:num/avancar',                         'balcao', 'pode tela.pedidos'],
   ['POST /pedidos/:num/ajuste',                          'admin', 'pode pedidos.desconto'],
   ['POST /pedidos/:num/pagar',                           'balcao', 'pode tela.pedidos'],
@@ -69,12 +69,12 @@ const TABELA = [
   ['POST /avaliacoes/:num',                              'publica', 'publica'],
   ['GET /avaliacoes',                                    'balcao', 'pode tela.avaliacoes'],
   ['POST /avaliacoes/:id/ocultar',                       'admin', 'pode avaliacoes.ocultar'],
-  ['POST /comandas/lancar',                              'publica', 'publica'],
+  ['POST /comandas/lancar',                              'publica', 'equipe(salao) tela.comandas'],
   ['POST /comandas/entrar',                              'publica', 'publica'],
   ['POST /comandas/:mesa/palavra',                       'garcom', 'salao tela.comandas'],
   ['POST /comandas/:mesa/liberar',                       'garcom', 'salao tela.comandas'],
   ['POST /comandas/:mesa/rodadas/:i',                    'garcom', 'salao tela.comandas'],
-  ['POST /comandas/conta',                               'publica', 'publica'],
+  ['POST /comandas/conta',                               'publica', 'equipe(salao) tela.comandas|tela.frente'],
   ['POST /comandas/:mesa/rodadas/:i/itens/:j/tirar',     'balcao', 'pode tela.comandas'],
   ['POST /comandas/:mesa/rodadas/:i/cancelar',           'balcao', 'pode pedidos.cancelar'],
   ['POST /comandas/:mesa/cancelar',                      'balcao', 'pode pedidos.cancelar'],
@@ -171,31 +171,48 @@ const descrever = (g) => {
   if (g.tipo === 'pode') return `pode ${g.chaves.join('|')}`;
   if (g.tipo === 'todas') return `todas ${g.chaves.join('+')}`;
   if (g.tipo === 'salao') return `salao ${g.chaves.join('|')}`;
+  if (g.tipo === 'equipe') return `equipe(${g.quem}) ${g.chaves.join('|')}`;
   return JSON.stringify(g);
 };
 
-/** Todas as rotas dos dois roteadores: "MÉTODO /caminho" → a guarda (o primeiro passo da rota) */
-function rotasDeVerdade() {
-  const mapa = new Map();
+/**
+ * Lê as rotas de um roteador, descendo em todo sub-roteador (layer com handle.stack). Revisão de segurança do lote 2:
+ * antes só os dois roteadores conhecidos eram lidos, e uma rota num sub-roteador novo escapava do teste.
+ *   conhecidos: Map(roteador → prefixo). Sub-roteador fora da lista é um problema (declare o prefixo aqui).
+ * Devolve { rotas: Map("MÉTODO /caminho" → primeiro passo), problemas: [texto] }.
+ */
+function lerMapa(raiz, conhecidos) {
+  const rotas = new Map();
+  const problemas = [];
   const ler = (router, prefixo) => {
     for (const layer of router.stack) {
-      if (!layer.route) continue;
-      for (const metodo of Object.keys(layer.route.methods)) {
-        const k = `${metodo.toUpperCase()} ${prefixo}${layer.route.path}`;
-        assert.ok(!mapa.has(k), `rota repetida: ${k}`);
-        mapa.set(k, layer.route.stack[0].handle);
+      if (layer.route) {
+        for (const metodo of Object.keys(layer.route.methods)) {
+          const k = `${metodo.toUpperCase()} ${prefixo}${layer.route.path}`;
+          if (rotas.has(k)) problemas.push(`rota repetida: ${k}`);
+          rotas.set(k, layer.route.stack[0].handle);
+        }
+      } else if (layer.handle && Array.isArray(layer.handle.stack)) {
+        if (!conhecidos.has(layer.handle)) { problemas.push(`sub-roteador não listado (em ${prefixo || '/'}): ${layer.regexp}`); continue; }
+        ler(layer.handle, conhecidos.get(layer.handle));
       }
     }
   };
-  ler(require('../src/rotas'), '');
-  ler(require('../src/caixa').rotas, '/financeiro');
-  return mapa;
+  ler(raiz, '');
+  return { rotas, problemas };
+}
+const roteadores = () => new Map([[require('../src/caixa').rotas, '/financeiro']]);
+/** Todas as rotas da API: "MÉTODO /caminho" → a guarda (o primeiro passo da rota) */
+function rotasDeVerdade() {
+  const { rotas, problemas } = lerMapa(require('../src/rotas'), roteadores());
+  assert.deepEqual(problemas, []);
+  return rotas;
 }
 
-/** A guarda deixa passar esta pessoa? (as guardas não consultam o banco) */
+/** A guarda deixa passar esta pessoa? (as guardas não consultam o banco). corpo.painel: o "Lançar pedido" do painel */
 const passa = (guarda, usuario) => {
   let r;
-  guarda({ usuario }, {}, (err) => { r = !err; });
+  guarda({ usuario, get: () => undefined, headers: {}, body: { painel: true } }, {}, (err) => { r = !err; });
   return r;
 };
 
@@ -211,6 +228,47 @@ test('mapa de rotas: toda rota tem a guarda declarada e ela bate com a tabela fi
   for (const k of naTabela.keys()) assert.ok(rotas.has(k), `${k}: está na tabela e não existe mais`);
   /* Toda chave usada numa guarda existe no catálogo */
   for (const [, guarda] of rotas) for (const c of guarda.guarda.chaves || []) assert.ok(catalogo.existe(c), c);
+});
+
+test('mapa de rotas: rota fictícia num sub-roteador novo, ou sem guarda, faz o teste falhar', { skip: pular }, () => {
+  const express = require('express');
+  const rotas = require('../src/rotas');
+  const tamanho = rotas.stack.length;
+  try {
+    /* Sub-roteador novo (como o /financeiro), não listado: o mapa acusa */
+    const sub = express.Router();
+    sub.get('/segredo', (req, res) => res.json({ segredo: 'faturamento' }));
+    rotas.use('/x', sub);
+    assert.match(lerMapa(rotas, roteadores()).problemas.join(' '), /sub-roteador não listado/);
+    /* Listado, a rota dele aparece no mapa, sem guarda e fora da tabela */
+    const listado = lerMapa(rotas, new Map([...roteadores(), [sub, '/x']]));
+    assert.ok(listado.rotas.has('GET /x/segredo'));
+    assert.equal(listado.rotas.get('GET /x/segredo').guarda, undefined, 'sem guarda declarada');
+    assert.ok(!TABELA.some(([k]) => k === 'GET /x/segredo'), 'fora da tabela');
+    /* r.all também aparece (método _ALL) e não está na tabela */
+    rotas.all('/y', (req, res) => res.json({}));
+    assert.ok([...lerMapa(rotas, new Map([...roteadores(), [sub, '/x']])).rotas.keys()].some((k) => k.endsWith(' /y')));
+  } finally {
+    rotas.stack.splice(tamanho); // tira o que o teste pôs
+  }
+  assert.deepEqual(lerMapa(rotas, roteadores()).problemas, []);
+});
+
+test('mapa de rotas: as rotas do server.js (fora da API) são só as conhecidas', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const server = fs.readFileSync(path.join(__dirname, '..', 'src', 'server.js'), 'utf8');
+  const achadas = [...server.matchAll(/^app\.(get|post|put|delete|all|use)\((\[[^\]]*\]|'[^']*')?/gm)].map((m) => `${m[1].toUpperCase()} ${m[2] || '(tudo)'}`);
+  assert.deepEqual(achadas, [
+    'USE (tudo)', 'USE (tudo)', 'USE (tudo)', // express.json, cookieParser, cabeçalhos de segurança
+    "GET '/saude'", // saúde do serviço (Render): só { ok: true }
+    "GET '/api/eventos'", // tempo real: avisa que algo mudou, sem dados (as telas pedem o /estado, que tem as guardas)
+    "USE '/api'", "USE '/api'", // origem pública (link de avaliação) e limpeza do cache de clientes
+    "USE '/api'", // lerSessao + src/rotas.js (as guardas da tabela)
+    "GET '/img/:id'", // fotos do cardápio (públicas)
+    "GET ['/', '/index.html']", "GET ['/portal', '/painel', '/garcom', '/motoboy', '/cliente']", // redirecionamentos
+    'USE (tudo)', 'USE (tudo)', // arquivos das telas e erros
+  ]);
 });
 
 test('matriz de equivalência: em todas as rotas, cada tipo de acesso passa como antes', { skip: pular }, () => {
@@ -230,8 +288,11 @@ test('matriz de equivalência: em todas as rotas, cada tipo de acesso passa como
       }
       /* Atendente sem perfil (antes da ligação): o padrão de hoje, igual */
       assert.equal(passa(guarda, { id: 5, perfil: 'atendente' }), PASSAVA[antes].includes('atendente'), `${k} · atendente sem perfil`);
-      /* Atendente com perfil e sem a lista (erro de montagem): só passa no que é público ou de qualquer pessoa da equipe */
-      assert.equal(passa(guarda, { id: 6, perfil: 'atendente', perfilId: 9 }), ['publica', 'logado'].includes(antes), `${k} · com perfil e sem lista nega`);
+      /* Atendente com a lista vazia, ou com perfil e sem a lista (erro de montagem): só passa no que é público de verdade
+         ou de qualquer pessoa da equipe. Nas rotas públicas que também atendem a equipe (guarda "equipe"), nega. */
+      const soPublica = ['publica', 'logado'].includes(antes) && guarda.guarda.tipo !== 'equipe';
+      assert.equal(passa(guarda, { id: 6, perfil: 'atendente', perfilId: 9 }), soPublica, `${k} · com perfil e sem lista nega`);
+      assert.equal(passa(guarda, { id: 7, perfil: 'atendente', perfilId: 9, permissoes: [] }), soPublica, `${k} · lista vazia nega`);
     }
   }
 });
@@ -367,7 +428,8 @@ test('permissões · lote 2 (banco e rotas de verdade)', { skip: pular }, async 
     for (const url of ['/financeiro/contas', `/financeiro/movimentos?caixas=${gaveta.id}`, '/financeiro/sessoes?abertas=1', `/financeiro/sessoes/${g.sessao.id}`]) {
       const r = await chamar('GET', url, cookie);
       assert.equal(r.status, 200, url);
-      assert.deepEqual(deSaldo(r.corpo), [], url);
+      /* O saldo inicial do cadastro (Configurações › Caixa) fica: é configuração, não o saldo de agora (lote 2b, F1) */
+      assert.deepEqual(deSaldo(r.corpo).filter((k) => !(url === '/financeiro/contas' && k === 'saldoInicial')), [], url);
     }
     assert.equal((await chamar('GET', '/financeiro/contas', cookie)).corpo.total, undefined, 'sem o total dos caixas');
     /* Com saldo (o atendente migrado e o administrador): as mesmas respostas trazem */
@@ -455,7 +517,8 @@ test('permissões · lote 2 (banco e rotas de verdade)', { skip: pular }, async 
     assert.deepEqual(gerente.permissoes, catalogo.CHAVES.filter((k) => !['tela.equipe', 'tela.configuracoes'].includes(k)));
     assert.equal(gerente.teto_ajuste, 10);
     assert.equal(gerente.sistema, null);
-    assert.deepEqual(caixa.permissoes, ['tela.pedidos', 'tela.comandas', 'tela.frente', 'tela.caixas', 'caixa.abrir_fechar']);
+    /* Decisão do dono de 07/12 (PLANO, seção 23) */
+    assert.deepEqual(caixa.permissoes, catalogo.limpar(['tela.frente', 'tela.pedidos', 'tela.comandas', 'tela.caixas', 'caixa.abrir_fechar', 'caixa.movimentar', 'tela.movimentacoes', 'pedidos.cancelar']));
     assert.ok(!caixa.permissoes.includes('caixa.saldos') && !caixa.permissoes.includes('pedidos.desconto'));
     assert.equal(caixa.teto_ajuste, null);
     const { rows: [n] } = await db.query('SELECT count(*)::int AS n FROM usuarios WHERE perfil_id = ANY($1)', [[gerente.id, caixa.id]]);

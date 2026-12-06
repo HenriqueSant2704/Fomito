@@ -131,7 +131,8 @@ async function desfazer(id, movimento, corpo, usuario) {
 
 /** Liga ou desliga "o atendente também faz ajuste" (só o administrador).
     Etapa 4: na mesma transação, põe ou tira "Ajustar a diferença" do perfil "Atendente" (sistema), para o
-    interruptor e o perfil nunca ficarem diferentes. Se a transação falhar, a config da memória volta à do banco. */
+    interruptor e o perfil nunca ficarem diferentes. A memória só muda depois do commit (loja.gravar não mexe nela
+    dentro da transação); se a transação falhar, a memória é relida do banco. */
 async function definirQuem(corpo, usuario) {
   if (usuario?.perfil !== 'admin') falhar(403, 'Só o administrador decide quem faz ajuste.');
   const loja = require('../loja');
@@ -141,6 +142,7 @@ async function definirQuem(corpo, usuario) {
       await require('../permissoes').acertarAjusteDoAtendente(t, ligado);
       await loja.salvarConfig(loja.obter().config, { c: t, atendenteAjusta: ligado });
     });
+    await loja.carregar();
   } catch (err) {
     await loja.carregar().catch(() => {});
     throw err;

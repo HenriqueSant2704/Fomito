@@ -14,6 +14,9 @@ const estoque = require('./estoque');
 /* Caixa novo (fase 2): o dinheiro mora em src/caixa/. O caixa do dia daqui vira o TURNO (abre e fecha o dia). */
 const ponte = require('./caixa/ponte');
 const mov = require('./caixa/movimentos');
+const cega = require('./caixa/contagem-cega'); // abrir e fechar às cegas: recontar até 3 vezes (PLANO, seção 23)
+/** Conta às cegas quem não tem "Ver saldos" (sem usuário: o servidor e os testes, como sempre) */
+const contaAsCegas = (usuario) => !!usuario && !require('./permissoes').pode(usuario, 'caixa.saldos');
 const sessoes = require('./caixa/sessoes');
 const categorias = require('./caixa/categorias'); // categoria do sistema "estorno" (devolução de pedido pago num caixa já fechado)
 const receber = require('../public/compartilhado/js/caixas-receber.js'); // caixa padrão da devolução (a mesma regra de quem recebe)
@@ -171,8 +174,24 @@ async function abrirCaixas({ caixas } = {}, por, usuario = null) {
     return { id, contado: cent(contado), motivo: texto(x.motivo, 200), troco };
   });
   if (new Set(itens.map((x) => x.id)).size !== itens.length) falhar(400, 'Um caixa apareceu duas vezes.');
-  return db.tx(async (c) => {
+  const cego = contaAsCegas(usuario);
+  const feito = await db.tx(async (c) => {
     let caixa = await caixaAberto(c, true);
+    /* Às cegas: confere e registra a contagem de cada caixa ANTES de abrir qualquer um (e antes de abrir o dia).
+       Alguma não bateu: grava só as tentativas e devolve; o erro sai depois do commit (o registro fica). */
+    const contagens = {};
+    if (cego) {
+      const falhas = [];
+      for (const x of [...itens].sort((a, b) => a.id - b.id)) {
+        const conta = await mov.travarCaixa(c, x.id);
+        mov.podeVer(usuario, conta);
+        if (!conta.controla_sessao || await sessoes.aberta(c, conta.id)) continue; // o passo de abrir dá a mensagem certa
+        const esperado = await mov.saldoDinheiro(c, conta.id);
+        const r = await cega.conferir(c, 'abertura', { caixa: conta.id, nome: conta.nome, contado: x.contado, bate: x.contado === esperado, motivo: x.motivo, por });
+        if (r.aceita) contagens[conta.id] = r.contagens; else falhas.push(r);
+      }
+      if (falhas.length) return { falhas };
+    }
     let novoDia = false;
     if (!caixa) {
       const dia = turno.diaDaLoja();
@@ -193,10 +212,13 @@ async function abrirCaixas({ caixas } = {}, por, usuario = null) {
       mov.podeVer(usuario || { perfil: 'admin' }, conta);
       if (!conta.controla_sessao) falhar(409, `${conta.nome} fica sempre aberto: não é necessário abri-lo.`);
       const s = await ponte.abrirSessao(c, conta, { contado: x.contado, motivo: x.motivo, por, dia, turno: caixa.id, troco: x.troco });
+      if (contagens[conta.id]) await sessoes.atualizarDados(c, conta.id, { contagensAbertura: contagens[conta.id] }); // todas as tentativas
       abertos.push({ id: conta.id, nome: conta.nome, sessao: s.id, abertura: s.dados.abertura });
     }
     return { turno: caixa.id, novoDia, dia, abertos };
   });
+  if (feito.falhas) throw cega.erroDeRecontagem(feito.falhas);
+  return feito;
 }
 
 /**
@@ -531,7 +553,8 @@ async function fecharUmCaixa({ caixa: id, contado, credito, debito, obs, cedulas
   if (notas && notas.soma !== cent(v)) falhar(400, `A contagem das cédulas soma ${emReais(notas.soma)}, mas o valor contado é ${emReais(cent(v))}.`);
   const levarValor = levar && levar.valor !== undefined && levar.valor !== null && levar.valor !== '' ? numero(levar.valor) : 0;
   if (!(levarValor >= 0)) falhar(400, 'Valor de retirada do caixa inválido.');
-  return db.tx(async (c) => {
+  const cego = contaAsCegas(usuario);
+  const feito = await db.tx(async (c) => {
     const dia = await caixaAberto(c, true); // o dia da loja (turno): trava primeiro, na ordem de sempre
     const conta = await mov.travarCaixa(c, id);
     mov.podeVer(usuario || { perfil: 'admin' }, conta);
@@ -552,13 +575,25 @@ async function fecharUmCaixa({ caixa: id, contado, credito, debito, obs, cedulas
     const esperado = await mov.saldoDinheiro(c, conta.id);
     const bateDinheiro = cent(v) === esperado;
     const bateCartao = Math.abs(cartao.credito - esperadoCartao.credito) < 0.005 && Math.abs(cartao.debito - esperadoCartao.debito) < 0.005;
+    /* Às cegas: até 3 recontagens; a que não bate fica registrada (auditoria e sessão) e a sessão continua aberta */
+    let contagensFechamento = null;
+    if (cego) {
+      const r = await cega.conferir(c, 'fechamento', { caixa: conta.id, sessao: s.id, nome: conta.nome, contado: cent(v), bate: bateDinheiro && bateCartao, motivo: obs, por });
+      if (!r.aceita) {
+        await c.query(`UPDATE caixa_sessoes SET dados = dados || jsonb_build_object('contagensFechamento', COALESCE(dados->'contagensFechamento', '[]'::jsonb) || $2::jsonb) WHERE id = $1`,
+          [s.id, JSON.stringify([{ contado: cent(v), em: Date.now(), por, bateu: false }])]);
+        return { recontar: r };
+      }
+      contagensFechamento = r.contagens;
+    }
     if ((!bateDinheiro || !bateCartao) && !texto(obs)) falhar(400, `${!bateDinheiro ? `O dinheiro de ${conta.nome}` : 'A maquininha'} não bateu: informe o motivo.`);
     const destinoOutros = outrosPara === undefined ? conta.destino_outros : (Number(outrosPara) || null);
     const sessao = await ponte.fecharSessao(c, conta, {
       contado: cent(v), motivo: texto(obs, 300), por,
       levar: levarValor > 0 ? { destino: Number(levar.destino) || null, valor: cent(levarValor) } : null,
       outrosPara: destinoOutros,
-      extra: { turno: dia?.id ?? s.dados.turno ?? null, cedulas: notas?.lista || null, cartao: { esperado: esperadoCartao, contado: cartao }, pix: t.pix / 100, obs: texto(obs, 300) },
+      extra: { turno: dia?.id ?? s.dados.turno ?? null, cedulas: notas?.lista || null, cartao: { esperado: esperadoCartao, contado: cartao }, pix: t.pix / 100, obs: texto(obs, 300),
+        ...(contagensFechamento ? { contagensFechamento } : {}) },
     });
 
     let fechouDia = false;
@@ -578,6 +613,8 @@ async function fecharUmCaixa({ caixa: id, contado, credito, debito, obs, cedulas
     }
     return { id: conta.id, nome: conta.nome, sessao: sessao.id, esperado: sessao.esperado, contado: sessao.contado, diferenca: sessao.diferenca, dados: sessao.dados, fechouDia };
   });
+  if (feito.recontar) throw cega.erroDeRecontagem([feito.recontar]);
+  return feito;
 }
 
 /* ==========================================================================

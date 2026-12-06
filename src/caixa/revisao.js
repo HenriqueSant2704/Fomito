@@ -116,6 +116,9 @@ async function detalhe(id, usuario) {
   if (!Number.isSafeInteger(n)) falhar(404, 'Fechamento não encontrado.');
   const { rows: [x] } = await db.query(`${RESUMO} WHERE s.id = $1 GROUP BY s.id, k.id`, [n]);
   if (!x) falhar(404, 'Fechamento não encontrado.');
+  /* Revisão de segurança do lote 2: o caixa tem que ser um que a pessoa vê (como na lista) */
+  const { rows: [conta] } = await db.query('SELECT * FROM caixa_contas WHERE id = $1', [x.caixa]);
+  mov.podeVer(usuario, conta);
   const s = daLinha(x, await mesesTravados());
   const { rows: ajustes } = await db.query(`
     SELECT id, direcao, origem, valor, data::text AS data, status, descricao, cancelado, substitui, sessao, usuario, criado_em, detalhes

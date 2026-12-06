@@ -115,15 +115,36 @@ Base: decisões do dono em PLANO-CAIXA-E-CONFIGURACOES.md, seções 6 a 13. A se
   - Sem cache: `lerSessao` faz um JOIN com `perfis` a cada requisição, então uma mudança de permissão vale na próxima requisição sem derrubar a sessão.
   - Guardas marcadas (`exigirPode`, `painel`, `admin`, `publica`) e a tabela "rota → chave" do plano completo.
     - **Como ficou no lote 2:** as guardas são `publica`, `exigir(...tipos)`, `exigirPode` (pelo menos uma chave), `exigirTodas` e `exigirSalao` (o garçom passa pela regra fixa), em `src/auth.js`.
-    - A tabela fixa das 132 rotas, com a guarda de antes e a nova, está em `test/permissoes-lote2.test.js`.
+    - A tabela fixa das 132 rotas, com a guarda de antes e a nova, está em `test/permissoes-lote2.test.js`. O teste desce em todo sub-roteador e falha com um não listado. As rotas do `server.js` têm lista fixa própria.
+    - **Lote 2b:** `exigirSeEquipe(quem, ...)` serve às rotas públicas que também atendem a equipe (`/clientes/buscar`, `POST /clientes`, `POST /pedidos` do painel, `/comandas/lancar` e `/comandas/conta`). O cliente e o garçom seguem iguais; a equipe precisa da chave.
   - Serviços repetem a conferência (`mov.podeVer` com `caixa.todos`; `financeiro.gerenciar`; `caixa.ajustar_diferenca`).
+    - **Lote 2b:** o detalhe do fechamento confere `mov.podeVer`. Mudar o campo `atendente` de um caixa (ou criar um já liberado) pede `caixa.todos`.
+  - **Estado por tela (lote 2b):** cada parte do `/estado` vai só para quem tem a tela que a usa:
+    - clientes: `tela.clientes`, `tela.frente` ou `tela.pedidos`;
+    - pedidos: `tela.pedidos`, `tela.frente` ou `tela.comandas`;
+    - comandas e mesas: `tela.comandas` ou `tela.frente`;
+    - equipe: `tela.equipe`;
+    - estoque: `tela.estoque`;
+    - caixas do dia: uma tela que recebe ou mexe no caixa.
   - Sem `caixa.saldos`, os saldos não saem no estado nem nas listas.
-    - No lote 2, isso vale para todas as respostas JSON (`permissoes.esconderSaldos`), para os totais do caixa aberto no estado e para as mensagens de erro.
+    - **Desde o lote 2b, o filtro é por rota** (`permissoes.tirarSaldos`), não em todas as respostas: o filtro global apagava o `saldo` do estoque e o saldo inicial do cadastro.
+    - As sessões saem sem os valores que, somados, dão o esperado; fica a diferença.
+    - Movimentações mostram só os lançamentos do dia e saem sem totais.
+    - O resumo do turno sai só com as quantidades.
+    - `/caixa/pagamentos` pede `pagamentos.corrigir`.
+    - As mensagens de erro de saldo saem sem o valor.
+    - (Decisão do dono de 07/12, PLANO seção 23, na `qualidade`.)
     - Os relatórios do caixa pedem `tela.relatorios` **e** `caixa.saldos`, porque todos mostram saldo ou esperado.
+  - **Abrir e fechar às cegas (lote 2b, decisão do dono de 07/12):** quem não vê saldos pode recontar até 3 vezes (`src/caixa/contagem-cega.js`).
+    - Depois da 3ª contagem que não bate, aceita só com o motivo, e a contagem registrada é a última.
+    - Todas as tentativas ficam na auditoria e na sessão.
 - **Perfis prontos** (decisão do dono, PLANO seção 22): a migração cria uma vez (marco `permissoes_v2_perfis_prontos`), sem ninguém ligado.
   - **Gerente:** todas as chaves menos `tela.equipe` e `tela.configuracoes`, com teto de 10%.
-  - **Caixa:** `tela.frente`, `tela.pedidos`, `tela.comandas`, `tela.caixas` e `caixa.abrir_fechar`. Fica sem `caixa.saldos` e sem desconto. O `caixa.abrir_fechar` entra porque "fecha às cegas" pressupõe abrir e fechar.
+  - **Caixa** (decisão do dono de 07/12, PLANO seção 23): `tela.frente`, `tela.pedidos`, `tela.comandas`, `tela.caixas`, `caixa.abrir_fechar`, `caixa.movimentar`, `tela.movimentacoes` e `pedidos.cancelar`. Fica sem `caixa.saldos` e sem desconto.
   - O dono ajusta ou apaga os dois; apagado ou renomeado não volta.
+- **Para o lote 4 (anotado na revisão de segurança):**
+  - proibir apagar o perfil "Atendente" do sistema;
+  - não aceitar "atendente sem perfil" como forma de tirar acesso, porque com `perfil_id` nulo vale o padrão completo do atendente.
 - **Teto** (`regras.js`):
   - `podeAjustar(quem)`: motoboy e garçom nunca; admin sempre; os demais pela chave.
   - `conferirTeto(quem, total, cobrado)`: 403 com a mensagem "O desconto passa do seu limite de 10% (até R$ 4,50 neste pedido)."

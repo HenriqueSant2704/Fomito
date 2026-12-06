@@ -2345,7 +2345,7 @@ Branch `etapa4`.
   - os caixas e os estornos dependem de `caixa.todos` (`:367`);
   - a Visão geral sai com `tela.visao_geral` (`:395`).
 - **Sem "Ver saldos"** (`caixa.saldos`):
-  - Em `src/rotas.js:30-37`, todas as respostas JSON de quem não tem a chave passam por `permissoes.esconderSaldos` (`src/permissoes.js:181-189`). Ele tira, em qualquer nível, `saldo`, `saldos`, `saldoInicial`, `saldoFinal`, `saldoDepois`, `esperado`, `esperadoAbertura` e `esperadoCartao`.
+  - ~~Em `src/rotas.js:30-37`, todas as respostas JSON de quem não tem a chave passam por `permissoes.esconderSaldos`.~~ **Corrigido no lote 2b (F1):** o filtro passou a ser por rota, e o estoque e o saldo inicial do cadastro ficam. Ver "Revisão de segurança do lote 2 e correções", abaixo.
   - No estado, `semSaldosNoResumo` (`:191-198`; `estado.js:387`) também tira os totais do caixa aberto, que somados dariam o esperado: entrou, saiu, abriu com, cartão, Pix, troco, as entradas e saídas do dia e o contado do último fechamento. A diferença depois de confirmar continua (decisão 14).
   - `/financeiro/contas` sai sem o `total` (`src/caixa/rotas.js:21`).
   - As mensagens de erro não dizem o valor: `src/rotas.js:551` usa `mensagemSemSaldo`, que tira, por exemplo, "deveria ter R$ …", "tem R$ …" e "(R$ …)".
@@ -2355,7 +2355,7 @@ Branch `etapa4`.
     - **Caixa:** `tela.frente`, `tela.pedidos`, `tela.comandas`, `tela.caixas` e `caixa.abrir_fechar`, sem saldos e sem desconto;
   - um perfil apagado ou renomeado não volta;
   - se a loja já tem um perfil com o mesmo nome, fica o dela.
-  - Pus o `caixa.abrir_fechar` no Caixa porque "fecha às cegas" pressupõe fechar o caixa. **Confirmar com o dono.**
+  - ~~Pus o `caixa.abrir_fechar` no Caixa porque "fecha às cegas" pressupõe fechar o caixa. **Confirmar com o dono.**~~ O dono decidiu em 07/12 (PLANO, seção 23): o Caixa também ganha `caixa.movimentar`, `tela.movimentacoes` e `pedidos.cancelar` (lote 2b).
 - `src/permissoes.js:17` carrega o banco na hora do uso (o `auth.js` usa o arquivo, e o teste de sessão roda sem banco).
 - O plano técnico foi atualizado (`ETAPA4-PLANO-TECNICO.md`, bloco "Servidor" e "Perfis prontos").
 
@@ -2381,7 +2381,7 @@ Branch `etapa4`.
   - bloquear vence liberar;
   - ganhar Relatórios vale na hora;
 - **sem "Ver saldos":**
-  - o estado, `/financeiro/contas`, o extrato, a lista de sessões e a sessão não trazem nenhuma chave de saldo, nem os totais do caixa aberto ou o `total`;
+  - o estado, `/financeiro/contas`, o extrato, a lista de sessões e a sessão não trazem nenhuma chave de saldo, nem os totais do caixa aberto ou o `total`. **Mas não bastava:** as sessões ainda traziam abriu com, entrou e saiu, que somados davam o esperado. Corrigido no lote 2b (S2), com o teste da dedução;
   - a mensagem de saldo insuficiente sai sem "R$"; quem vê saldos continua vendo o valor;
   - os relatórios dão 403;
 - **`caixa.todos` e `financeiro.gerenciar`:**
@@ -2407,12 +2407,102 @@ Também mudaram os testes anteriores:
   - o interruptor "Recebendo pedidos" deve sumir sem `tela.pedidos`;
   - as telas de abrir e fechar precisam tratar a ausência de `saldo`, `esperado` e dos totais;
   - `estado.sessao.permissoes` já está pronto.
-- **Ainda passa para quem não vê saldos:**
-  - o resumo de vendas do turno (`caixa.aberto.resumo`);
-  - os valores dos pagamentos do dia (`/caixa/pagamentos`).
-
-  São vendas, não saldo, e a Frente e os Pedidos precisam deles; ficam para a revisão de segurança.
+- ~~**Ainda passa para quem não vê saldos:** o resumo de vendas do turno e os valores dos pagamentos do dia.~~ **Corrigido no lote 2b (S5, decisão do dono de 07/12):** o resumo sai só com as quantidades, e `/caixa/pagamentos` pede `pagamentos.corrigir`.
 - **Mensagens:** as recusas dos serviços ainda dizem "Só o administrador…" (as mesmas de antes). Trocar o texto fica para o lote das telas.
+
+### Revisão de segurança do lote 2 e correções (lote 2b)
+
+Uma revisão independente leu os commits `536bba1` e `f3b5029` e comprovou furos com testes próprios. Os cenários dela viraram testes do repositório (`test/permissoes-lote2b.test.js`). As correções vão por cima do lote 3, sem reescrever os commits revisados.
+
+**Segurança**
+- **S1. O `/estado` e as rotas públicas ignoravam o perfil.** Um perfil de lista vazia recebia clientes (com CPF e endereços), pedidos, equipe, mesas, estoque e o resumo do turno.
+  - Agora cada parte do estado vai só para quem tem a tela que a usa (`src/estado.js:364-412`). Sem a permissão, a parte vem vazia e a consulta nem é feita.
+
+    | Parte | Vai para quem tem |
+    |---|---|
+    | pedidos | `tela.pedidos`, `tela.frente` ou `tela.comandas` |
+    | comandas e mesas | `tela.comandas` ou `tela.frente` |
+    | clientes | `tela.clientes`, `tela.frente` ou `tela.pedidos` |
+    | equipe | `tela.equipe` (é o efeito real de "Ver a equipe") |
+    | estoque | `tela.estoque` |
+    | caixas do dia e onde o pagamento entra | uma tela que recebe ou mexe no caixa |
+
+  - As rotas públicas que também atendem a equipe ganharam a guarda nova `exigirSeEquipe` (`src/auth.js:140-158`), que entra na tabela fixa e na matriz:
+    - `/clientes/buscar` e `POST /clientes` → `tela.clientes`, `tela.frente` ou `tela.pedidos` (`src/rotas.js:343` e `:348`);
+    - `POST /pedidos` com `painel` → `tela.pedidos` (`:390`);
+    - `/comandas/lancar` → `tela.comandas` (`:447`);
+    - `/comandas/conta` → `tela.comandas` ou `tela.frente` (`:465`).
+  - Sem a permissão, a resposta é 403. O cliente do cardápio (`X-Tela: cliente`) e o garçom seguem como antes. As duas conferências que ficavam por dentro das rotas viraram essa guarda.
+  - O atendente migrado não perde nada.
+- **S2. O esperado vazava por `/financeiro/sessoes`.**
+  - Para quem não vê saldos, as sessões (abertas e fechadas, na lista e no detalhe) saem sem os valores que, somados, dão o esperado. `semSaldosNaSessao` (`src/permissoes.js:188-201`) tira, além do esperado, `abriuCom`, `entrou`, `saiu`, `ficou`, `contado`, `vendido`, `credito`, `debito`, `pix`, `levouCofre`, `cartao`, `troco` e `cedulas`. Ficam a diferença, os motivos e as quantidades.
+  - O teste confere que `abriuCom + entrou − saiu` não dá mais conta nenhuma, e que nenhum número da sessão é o saldo; não confere só os nomes das chaves.
+- **S3. O detalhe do fechamento não conferia o caixa.** Agora `revisao.detalhe` aplica `mov.podeVer` (`src/caixa/revisao.js:121`); um caixa que a pessoa não vê dá 403.
+- **S4. Configurações liberava qualquer caixa para o atendente.**
+  - Criar um caixa já liberado ou mudar o campo `atendente` agora pede `caixa.todos`, ou ser o administrador (`src/caixa/contas.js:141-198`).
+  - Editar ou excluir um caixa que a pessoa não vê, ou mandar o cartão e o Pix para ele, é recusado (`:142-145`, `:181`, `:238`).
+- **S5. Decisão do dono de 07/12 (PLANO, seção 23, na `qualidade`).** Para quem não tem `caixa.saldos`:
+  - **Movimentações:** só os lançamentos do dia, do dia da loja (que vira de madrugada) até hoje, e sem os totais (`totais: null`, sem saldo inicial, final ou acumulado). O período pedido é ignorado. O detalhe de um lançamento de outro dia dá 403. A exportação sai sem as linhas de totais. Ver `src/caixa/movimentos.js:308-317`, `:393` e `:412`, e `src/caixa/exportar.js:105` e `:125`.
+  - **Resumo do turno no estado:** só as quantidades, sem valores em R$, e o turno sai sem o fundo e as bolsas (`resumoSemValores`, `src/permissoes.js:214`; `src/estado.js:388`).
+  - **`/caixa/pagamentos`:** pede `pagamentos.corrigir` (`src/rotas.js:519`).
+- **S6.** Fica coberto pelo S1.
+
+**Função**
+- **F1. O filtro de saldos é por rota.** O filtro aplicado a todas as respostas apagava o `saldo` do estoque (a quantidade) e o saldo inicial do cadastro.
+  - Agora `src/rotas.js:34` só marca `req.semSaldos`. Cada rota do caixa escolhe o filtro dela, com `tirarSaldos('contas' | 'extrato' | 'sessoes' | 'sessao' | 'caixa')` (`src/permissoes.js:224-251`).
+  - As rotas com filtro:
+    - contas (`src/caixa/rotas.js:21-24`);
+    - extrato e detalhe (`:32` e `:60`);
+    - sessões (`:71-72`);
+    - abrir, fechar e juntar (`src/rotas.js:495-498`);
+    - "Devolver de" (`:408` e `:509`);
+    - fechamentos antigos (`:523-524`).
+  - O `/estado` tira os saldos à parte (`semSaldosNoResumo`). Isso também resolve o custo de varrer o estado inteiro, com até 5.000 clientes.
+  - O estoque e o saldo inicial do cadastro ficam.
+- **F2. O mapa de rotas desce em todo sub-roteador.**
+  - O teste (`test/permissoes-lote2.test.js`, `lerMapa`) agora percorre de forma recursiva toda camada com `handle.stack`, e falha com um sub-roteador não listado.
+  - Um teste prova que uma rota fictícia em `r.use('/x', Router())` e uma rota com `r.all` são pegas.
+  - Outro teste confere as rotas do `server.js` (`/saude`, `/api/eventos`, `/img/:id` e os redirecionamentos) contra uma lista fixa.
+- **F3. Abrir e fechar às cegas** (decisão do dono de 07/12), no módulo novo `src/caixa/contagem-cega.js`:
+  - quem não vê saldos e conta errado recebe "Conte de novo (tentativa 1 de 3)", sem o valor e com `codigo: 'recontar'`;
+  - antes da 3ª contagem errada, nem com o motivo a contagem é aceita;
+  - depois da 3ª, só com o motivo (`codigo: 'motivo'`), e a contagem registrada é a última;
+  - toda tentativa (valor, horário e quem contou) fica na auditoria (`contagem_abertura` / `contagem_fechamento`) e na sessão (`dados.contagensAbertura` / `dados.contagensFechamento`);
+  - a tentativa recusada é gravada e o erro sai depois do commit (`src/servicos.js:177-220` e `:556-616`);
+  - quem vê saldos continua como antes: não bateu, pede o motivo na hora.
+
+**Prováveis e sugestões**
+- **P2:** um teste estático confere toda chave literal de `pode`, `podeAlguma`, `exigirPode`, `exigirTodas`, `exigirSalao`, `exigirSeEquipe` e `ve` em `src/`, sem os comentários, contra o catálogo.
+- **P3:** dentro da transação de quem chama, `loja.gravar` não mexe mais na memória (`src/loja.js:214`), e o `definirQuem` recarrega depois do commit (`src/caixa/ajustes.js:145`).
+- **Mensagens:** `mensagemSemSaldo` mexe só nas mensagens de saldo (`src/permissoes.js:255`). Antes apagava o "(R$ X)" de mensagens que não são de saldo, como "O desconto deve ser menor que o valor do pedido (R$ 45,00)".
+- **Texto:** o comentário de `src/server.js:83` foi corrigido.
+- **Anotado para o lote 4 (não feito aqui):**
+  - proibir apagar o perfil "Atendente" do sistema;
+  - não aceitar "atendente sem perfil" como forma de tirar acesso. Hoje um atendente com `perfil_id` nulo cai no padrão completo do atendente (17 permissões; o revisor confirmou).
+
+**Perfil pronto "Caixa"** (decisão do dono de 07/12)
+- Passa a ter `tela.frente`, `tela.pedidos`, `tela.comandas`, `tela.caixas`, `caixa.abrir_fechar`, `caixa.movimentar`, `tela.movimentacoes` e `pedidos.cancelar` (`src/permissoes.js:32`). Fica sem `caixa.saldos` e sem desconto.
+- O marco `permissoes_v2_perfis_prontos` ainda não foi publicado, então só a definição mudou. Os testes recriam os perfis.
+
+**Testes**
+- `test/permissoes-lote2b.test.js` é novo, com 11 testes:
+  - P2, sem banco;
+  - S1, com o estado do perfil vazio, as rotas públicas da equipe e "Ver a equipe";
+  - S2, com a dedução do esperado;
+  - S3, S4 e S5;
+  - F1, com o estoque e o cadastro;
+  - F3, com o fechamento em 4 contagens, a abertura em 4 e a que bate de primeira, além de quem vê saldos;
+  - P3.
+- `test/permissoes-lote2.test.js` ganhou:
+  - o mapa recursivo e os 2 testes novos (sub-roteador fictício e `server.js`);
+  - a tabela com as 5 guardas `equipe(...)`;
+  - na matriz, o atendente com lista vazia;
+  - o perfil Caixa novo.
+- Os testes temporários do revisor também rodaram: os cenários que provavam o furo agora falham (A, C e H), e os outros passam.
+
+**Verificação:**
+- os testes de permissões e os vizinhos passaram;
+- suíte completa: **411 de 411** (398 + 11 novos + 2 novos no mapa).
 
 ## Etapa 4 · Permissões · lote 3 (teto de desconto)
 

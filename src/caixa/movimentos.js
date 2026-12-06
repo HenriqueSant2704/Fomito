@@ -302,7 +302,19 @@ const MARCAS = {
  *   ignorarRepasses=1 só esconde os repasses da lista e dos totais: o saldo do caixa não muda.
  *   cancelados=1 mostra os cancelados (riscados).
  */
+/* Sem "Ver saldos" (decisão do dono de 07/12, PLANO seção 23): só os lançamentos do dia da loja, sem os totais
+   (entradas, saídas e consolidado, que com o filtro certo dão o saldo) e sem saldo inicial, final ou acumulado.
+   usuario nulo (servidor, testes): como sempre. */
+const veSaldos = (usuario) => !usuario || pode(usuario, 'caixa.saldos');
+/** "O dia" de quem não vê saldos: do dia da loja (que vira de madrugada) até hoje no calendário */
+const doDia = () => {
+  const hoje = dia();
+  const daLoja = require('../turno').diaDaLoja();
+  return { periodo: 'personalizado', de: daLoja < hoje ? daLoja : hoje, ate: hoje };
+};
+
 async function listar(q, usuario, { limite = 1000 } = {}) {
+  if (!veSaldos(usuario)) q = { ...q, ...doDia() };
   const visiveis = await caixasVisiveis(usuario);
   const pedidos = lista(q.caixas).map(Number).filter(Number.isInteger);
   if (pedidos.some((id) => !visiveis.includes(id))) falhar(403, 'Seu acesso não permite ver um dos caixas escolhidos.');
@@ -378,6 +390,10 @@ async function listar(q, usuario, { limite = 1000 } = {}) {
      WHERE s.caixa = ANY($1::int[]) AND (s.id = $4 OR s.id IN (SELECT DISTINCT sessao FROM caixa_movimentos WHERE caixa = ANY($1::int[]) AND data BETWEEN $2 AND $3 AND sessao IS NOT NULL))
      ORDER BY s.aberta_em DESC LIMIT 200`, [caixas, p.de, p.ate, filtros.sessao || 0]);
   const sessoes = ses.map((s) => ({ id: s.id, caixa: s.caixa, aberta: s.aberta, abertaEm: new Date(s.aberta_em).getTime(), fechadaEm: s.fechada_em ? new Date(s.fechada_em).getTime() : null, abertaPor: s.aberta_por, dia: s.dia }));
+  if (!veSaldos(usuario)) {
+    for (const m of itens) delete m.saldoDepois;
+    return { periodo: p, caixas, todos, itens, mais: rows.length > limite, totais: null, saldoInicial: null, saldoFinal: null, acumulado: false, filtros, ignorarRepasses, comCancelados, sessoes, soDoDia: true };
+  }
   return { periodo: p, caixas, todos, itens, mais: rows.length > limite, totais, saldoInicial, saldoFinal, acumulado: comSaldo && umCaixa && !ignorarRepasses, filtros, ignorarRepasses, comCancelados, sessoes };
 }
 
@@ -393,6 +409,7 @@ async function detalhe(id, usuario) {
   if (!linha) falhar(404, 'Movimento não encontrado.');
   const { rows: [conta] } = await db.query('SELECT * FROM caixa_contas WHERE id = $1', [linha.caixa]);
   podeVer(usuario, conta);
+  if (!veSaldos(usuario) && String(linha.data).slice(0, 10) < doDia().de) falhar(403, 'Seu acesso mostra só os lançamentos de hoje.');
   const m = doMov(linha);
   const { rows: subst } = await db.query('SELECT id FROM caixa_movimentos WHERE substitui = $1', [m.id]);
   const hist = await historico(db, 'movimento', m.id);
