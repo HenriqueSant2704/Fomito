@@ -242,3 +242,13 @@ Sucos saem prontos do balcão (não vão para a cozinha): Bebidas inteira fica m
 | Cliente sem cadastro na venda direta | **Perguntar ao operador** ao concluir: "Cadastrar este cliente?" |
 | Venda da Frente de caixa de um dia já fechado | **Igual ao pedido pago**: cancela e devolve pelo caixa aberto de hoje, com "Devolver de"; o caixa do dia da venda não muda; o estoque volta |
 | Ativar e desativar caixa | Pedido do dono: interruptor "Caixa ativo" no Editar e "Mostrar desativados" na página Caixas |
+
+## 17. Respostas do dono (06/12/2026, publicação)
+
+| Tema | Decisão |
+|---|---|
+| Estoque | **Desligado até a segunda versão** (só liga com `ESTOQUE=1`) |
+| Lote 3 da auditoria (telas e rede) | **Entra antes da publicação** |
+| Dados que já estão no Neon (D3) | **Começar com o caixa zerado.** Exige roteiro próprio, com backup e autorização explícita no momento (ação destrutiva/irreversível). O escopo exato (saldos, pedidos e fechamentos de teste) será proposto no roteiro para o dono aprovar |
+| Política de privacidade (LGPD) | **Depois** da publicação |
+| Merge para a `main` | **Pedir acesso de escrita** para a conta do dono; o merge é feito por ele, com o Claude, no dia |
