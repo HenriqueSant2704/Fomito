@@ -66,43 +66,43 @@ async function roteiro(db, s) {
 
   /* Entrega em dinheiro com taxa de entrega (o motoboy não tem caixa: entra na gaveta), com troco */
   const A = await pedido('entrega', 'rota', { cliente: 'João', taxa: 5, motoboy: 'Leo', pag: 'dinheiro' }, 35);
-  await s.concluirEntrega(A, { forma: 'dinheiro', recebido: 50 }, 'Leo', 'motoboy');
+  await s.concluirEntrega(A, { forma: 'dinheiro', recebido: 50, esperado: 35 }, 'Leo', 'motoboy');
 
   /* Entrega no crédito com taxa de entrega */
   const B = await pedido('entrega', 'rota', { cliente: 'Rita', taxa: 6, motoboy: 'Leo', pag: 'credito' }, 46);
-  await s.concluirEntrega(B, { forma: 'credito' }, 'Leo', 'motoboy');
+  await s.concluirEntrega(B, { forma: 'credito', esperado: 46 }, 'Leo', 'motoboy');
 
   /* Retirada no Pix */
   const C = await pedido('local', 'pronto', { cliente: 'Balcão · Bia', pag: 'pix' }, 22);
-  await s.avancarPedido(C, { de: 'pronto', forma: 'pix' }, 'Ana', 'atendente');
+  await s.avancarPedido(C, { de: 'pronto', forma: 'pix', esperado: 22 }, 'Ana', 'atendente');
 
   /* Retirada no débito, corrigida para crédito (mesmo caixa) e outra no débito corrigida para Pix (troca de caixa) */
   const D = await pedido('local', 'pronto', { cliente: 'Balcão · Duda', pag: 'debito' }, 18);
-  await s.avancarPedido(D, { de: 'pronto', forma: 'debito' }, 'Ana', 'atendente');
+  await s.avancarPedido(D, { de: 'pronto', forma: 'debito', esperado: 18 }, 'Ana', 'atendente');
   await s.corrigirMovimento(await ultimoMov(), { forma: 'credito' }, { motivo: 'Era crédito' }, 'Ana', 'atendente');
   const E = await pedido('local', 'pronto', { cliente: 'Balcão · Eva', pag: 'debito' }, 27.5);
-  await s.avancarPedido(E, { de: 'pronto', forma: 'debito' }, 'Ana', 'atendente');
+  await s.avancarPedido(E, { de: 'pronto', forma: 'debito', esperado: 27.5 }, 'Ana', 'atendente');
   await s.corrigirMovimento(await ultimoMov(), { forma: 'pix' }, { motivo: 'Cliente pagou no Pix' }, 'Ana', 'atendente');
 
   /* Retirada em dinheiro com o valor corrigido pelo dono (desconto combinado) */
   const F = await pedido('local', 'pronto', { cliente: 'Balcão · Fábio', pag: 'dinheiro' }, 30);
-  await s.avancarPedido(F, { de: 'pronto', forma: 'dinheiro', recebido: 30 }, 'Ana', 'atendente');
+  await s.avancarPedido(F, { de: 'pronto', forma: 'dinheiro', recebido: 30, esperado: 30 }, 'Ana', 'atendente');
   await s.corrigirMovimento(await ultimoMov(), { valor: 28 }, { motivo: 'Desconto combinado' }, 'Dono', 'admin');
 
   /* Mesa paga em dinheiro, débito e Pix */
   await db.query('INSERT INTO comandas (mesa, dados, total) VALUES (5, $1, 90)', [{ mesa: 5, rodadas: [], abertaPor: 'equipe', abertaEm: Date.now() }]);
-  await s.fecharComanda(5, { pagamentos: [{ forma: 'dinheiro', valor: 40, recebido: 50 }, { forma: 'debito', valor: 30 }, { forma: 'pix', valor: 20 }], pessoas: 3 }, 'Gil', 'garcom');
+  await s.fecharComanda(5, { pagamentos: [{ forma: 'dinheiro', valor: 40, recebido: 50 }, { forma: 'debito', valor: 30 }, { forma: 'pix', valor: 20 }], pessoas: 3, esperado: 90 }, 'Gil', 'garcom');
 
   /* Pago antes no crédito e cancelado no mesmo dia: estorno */
   const G = await pedido('entrega', 'preparo', { cliente: 'Gabi', taxa: 6, pag: 'credito' }, 40);
-  await s.pagarPedido(G, { forma: 'credito' }, 'Ana');
+  await s.pagarPedido(G, { forma: 'credito', esperado: 40 }, 'Ana');
   await s.cancelarPedido(G, 'Ana', 'Cliente desistiu');
 
   /* Pagos antes (dinheiro e Pix) que serão devolvidos no dia seguinte */
   const H = await pedido('entrega', 'preparo', { cliente: 'Hugo', taxa: 5, pag: 'dinheiro' }, 25);
-  await s.pagarPedido(H, { forma: 'dinheiro', recebido: 25 }, 'Ana');
+  await s.pagarPedido(H, { forma: 'dinheiro', recebido: 25, esperado: 25 }, 'Ana');
   const I = await pedido('local', 'preparo', { cliente: 'Íris', pag: 'pix' }, 19.9);
-  await s.pagarPedido(I, { forma: 'pix' }, 'Ana');
+  await s.pagarPedido(I, { forma: 'pix', esperado: 19.9 }, 'Ana');
 
   await fecharDia([H, I]);
 
@@ -112,7 +112,7 @@ async function roteiro(db, s) {
   await s.cancelarPedido(I, 'Ana', 'Cliente desistiu');
   /* Uma venda no débito no dia 2 */
   const J = await pedido('local', 'pronto', { cliente: 'Balcão · Jó', pag: 'debito' }, 12);
-  await s.avancarPedido(J, { de: 'pronto', forma: 'debito' }, 'Ana', 'atendente');
+  await s.avancarPedido(J, { de: 'pronto', forma: 'debito', esperado: 12 }, 'Ana', 'atendente');
   await fecharDia();
 
   /* ---------- A foto ---------- */

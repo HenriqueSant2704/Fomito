@@ -2200,7 +2200,7 @@ function avaliavel(chave) {
   const n = Number(chave.slice(1));
   if (chave[0] === "p") {
     const p = Fomito.pedidos.doNumero(n);
-    if (!p || p.status !== "concluido") return null;
+    if (!p || p.status !== "concluido" || p.origem === "frente") return null; // compra no caixa da loja (Etapa 3): sem avaliação
     return {
       chave, fim: p.entregueEm, avaliacao: p.avaliacao, cliente: p.cliente,
       rotulo: `Pedido #${p.num} · ${p.modo === "local" ? "retirado" : "entregue"}`,

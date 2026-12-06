@@ -65,7 +65,7 @@ test('devolução de outro dia: caixa sem saldo, padrão com saldo e Pix no caix
   const { db, s, total, entregaTel, id, saldos, fecharDia, devolucao, statusDe, vaiFalhar } = await base(false);
   await abrirGaveta(s, 0);
   const din = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'dinheiro', recebido: total } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
-  const pix = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix' } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
+  const pix = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix', esperado: total } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
   /* No fechamento, o dinheiro vai todo para o Cofre: a gaveta de hoje abre com R$ 0 */
   await fecharDia([din.num, pix.num], { contado: total, levar: { destino: await id('cofre'), valor: total } });
   await abrirGaveta(s, 0);
@@ -100,9 +100,9 @@ test('devolução de outro dia: caixa sem saldo, padrão com saldo e Pix no caix
 });
 
 test('devolução de outro dia: Pix levado para o Cofre no fechamento (loja nova)', { skip: pular }, async () => {
-  const { s, entregaTel, id, fecharDia, devolucao } = await base(true);
+  const { s, total, entregaTel, id, fecharDia, devolucao } = await base(true);
   await abrirGaveta(s, 0);
-  const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix' } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
+  const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix', esperado: total } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
   await fecharDia([p.num], { contado: 0, outrosPara: await id('cofre') });
   await abrirGaveta(s, 0);
   const op = await s.opcoesDevolucao(p.num, ADMIN);
@@ -112,9 +112,9 @@ test('devolução de outro dia: Pix levado para o Cofre no fechamento (loja nova
 });
 
 test('devolução de outro dia: crédito já liquidado no banco sai do banco', { skip: pular }, async () => {
-  const { s, entregaTel, id, fecharDia, devolucao } = await base(false);
+  const { s, total, entregaTel, id, fecharDia, devolucao } = await base(false);
   await abrirGaveta(s, 0);
-  const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'credito' } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
+  const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'credito', esperado: total } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
   /* O dinheiro do cartão caiu no banco: repasse Maquininha → Banco (a maquininha fica sem saldo de cartão) */
   const { repassar } = require('../src/caixa/repasses');
   const mov = require('../src/caixa/movimentos');
@@ -133,10 +133,10 @@ test('devolução de outro dia: crédito já liquidado no banco sai do banco', {
 });
 
 test('devolução de outro dia: atendente só usa os caixas liberados para ele', { skip: pular }, async () => {
-  const { db, s, entregaTel, id, fecharDia, devolucao, statusDe, vaiFalhar } = await base(false);
+  const { db, s, total, entregaTel, id, fecharDia, devolucao, statusDe, vaiFalhar } = await base(false);
   await db.query("UPDATE caixa_contas SET atendente = (papel = 'gaveta')"); // a conta Pix / Banco não é do atendente
   await abrirGaveta(s, 0);
-  const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix' } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
+  const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix', esperado: total } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
   await fecharDia([p.num], { contado: 0 });
   await abrirGaveta(s, 0);
   const banco = await id('banco');
@@ -156,11 +156,11 @@ test('fechamento de hoje com devolução em cartão: o esperado da maquininha e 
   const { db, s, produto, taxa, total, entregaTel, id, saldos, fecharDia, devolucao } = await base(true);
   const caixa1 = await id('gaveta'); // loja nova: "Caixa 1" recebe tudo e abre e fecha
   await abrirGaveta(s, 0);
-  const ontem = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'credito' } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
+  const ontem = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'credito', esperado: total } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
   await fecharDia([ontem.num], { contado: 0, credito: total, outrosPara: await id('cofre') });
   /* Hoje: uma venda maior no crédito, e a devolução do pedido de ontem sai do cartão do Caixa 1 */
   await abrirGaveta(s, 0);
-  const hoje = await s.criarPedido({ ...entregaTel, itens: [{ id: produto.id, qtd: 2 }], pagoAntes: { forma: 'credito' } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
+  const hoje = await s.criarPedido({ ...entregaTel, itens: [{ id: produto.id, qtd: 2 }], pagoAntes: { forma: 'credito', esperado: Math.round((produto.preco * 2 + taxa) * 100) / 100 } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
   const totalHoje = Math.round((produto.preco * 2 + taxa) * 100) / 100;
   await s.cancelarPedido(ontem.num, 'Dono', 'Cliente desistiu', { caixa: caixa1, usuario: ADMIN });
   assert.equal((await devolucao(ontem.num)).caixa, caixa1);

@@ -19,12 +19,15 @@ Fomito.produto = (id) => Fomito.dados.produtos.find((p) => p.id === Number(id))
 /* Formas de pagamento que a loja aceita (o dono liga e desliga nas Configurações) */
 Fomito.formasAtivas = () => Fomito.dados.formasPagamento.filter((f) => f.ativa !== false);
 
-/** Grava o cardápio inteiro no servidor (produtos, categorias, adicionais, vitrine e loja). */
-/* Etapa 5 · lote 5b: a taxa de entrega não vai junto (é da aba Entrega). Com ela, uma tela que ainda não buscou
-   a taxa nova receberia o 409 que existe para as telas antigas */
-Fomito.salvarCardapio = () => {
+/** Grava o cardápio inteiro no servidor (produtos, categorias, adicionais, vitrine e loja).
+    Com { versao } (a ordem dos produtos no painel), o servidor recusa (409) se o cardápio mudou desde essa versão;
+    sem ela, grava como sempre.
+    Etapa 5 · lote 5b: a taxa de entrega não vai junto (é da aba Entrega). Com ela, uma tela que ainda não buscou
+    a taxa nova receberia o 409 que existe para as telas antigas. */
+Fomito.salvarCardapio = ({ versao } = {}) => {
   const { taxaEntrega: _taxa, ...lanchonete } = Fomito.dados.lanchonete;
-  return Fomito.acao("PUT", "/cardapio", { ...Fomito.dados, lanchonete })
+  const corpo = { ...Fomito.dados, lanchonete };
+  return Fomito.acao("PUT", "/cardapio", versao == null ? corpo : { ...corpo, versao })
     .catch((err) => { Fomito.estado.versao = null; Fomito.sincronizar().catch(() => {}); throw err; }); // se falhar, volta ao que está salvo
 };
 

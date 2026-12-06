@@ -18,10 +18,13 @@ function abrirPedido(num, pedido) {
   const subtotalPedido = p.itens.reduce((s, item) => s + precoItem(item), 0);
   const passo = ["novo", "preparo", "pronto", "rota", "concluido"].indexOf(p.status);
   /* [ícone, etapa, quando, já aconteceu?] */
-  const etapas = [
+  const frenteCaixa = p.origem === "frente"; // venda direta da Frente de caixa (Etapa 3): já nasce concluída
+  const etapas = frenteCaixa ? [["loja", `Venda na Frente de caixa${p.vendidoPor ? ` por ${escPed(p.vendidoPor)}` : ""}`, p.criadoEm, passo >= 4]] : [
     ["recebido", "Pedido recebido", p.criadoEm, true],
-    ["chama", "Aceito e em preparo", null, passo >= 1],
-    ["sino", entrega ? "Pronto · motoboys avisados" : "Pronto para retirada", p.prontoEm, passo >= 2],
+    /* Lote 10: pedido só com itens sem cozinha, aceito já pronto: "Aceito · pronto", sem "em preparo" */
+    ...(p.semCozinha
+      ? [["sino", entrega ? "Aceito · pronto · motoboys avisados" : "Aceito · pronto para retirada", p.prontoEm, passo >= 2]]
+      : [["chama", "Aceito e em preparo", null, passo >= 1], ["sino", entrega ? "Pronto · motoboys avisados" : "Pronto para retirada", p.prontoEm, passo >= 2]]),
     ...(entrega ? [["entrega", `Saiu para entrega${p.motoboy ? ` com ${p.motoboy}` : ""}`, p.saiuEm, passo >= 3]] : []),
     ["concluido", entrega ? "Entregue e pago" : "Retirado pelo cliente", p.entregueEm, passo >= 4],
   ];
@@ -30,6 +33,10 @@ function abrirPedido(num, pedido) {
   /* O servidor guarda em p.whats a última mensagem que o WhatsApp confirmou */
   const mensagens = entrega && p.whats && p.status !== "cancelado" ? [`Última mensagem enviada: ${p.whats}`] : [];
   const pagoCom = Fomito.formaPag(p.pagoCom);
+  /* Venda da Frente de caixa (revisão da Etapa 3): "Desfazer venda" também no detalhe. Com o dia da venda já fechado,
+     a janela pede "Devolver de" e a devolução entra no caixa de hoje (decisão do dono, 06/12). Convênio: página Convênios. */
+  const desfazerFrente = frenteCaixa && p.status === "concluido" && p.pag !== "convenio" && Fomito.caixa.aberto()
+    ? `<button class="btn btn--contorno" data-fechar data-desfazer-frente="${p.num}" style="color:var(--vermelho-escuro)">Desfazer venda</button>` : "";
 
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--lado";
@@ -56,7 +63,7 @@ function abrirPedido(num, pedido) {
         ${p.telefone ? `<span class="linha pequeno suave" style="gap:8px">${icone("telefone", "ic--sm")}${p.telefone}</span>` : ""}
         ${p.endereco ? `<span class="linha pequeno suave" style="gap:8px;align-items:flex-start">${icone("pin", "ic--sm")}${p.endereco}</span>` : ""}
         ${p.ref ? `<span class="pequeno suave" style="padding-left:24px">Referência: ${p.ref}</span>` : ""}
-        ${!entrega ? `<span class="linha pequeno suave" style="gap:8px">${icone("loja", "ic--sm")}Retirada</span>` : ""}
+        ${!entrega ? `<span class="linha pequeno suave" style="gap:8px">${icone("loja", "ic--sm")}${frenteCaixa ? "Frente de caixa" : "Retirada"}</span>` : ""}
       </div>
 
       <div class="ficha-bloco">
@@ -92,6 +99,7 @@ function abrirPedido(num, pedido) {
              ${p.pag === "dinheiro" && p.troco && !p.pagoAntecipado ? `<div class="troco-painel">Troco para <b>${moeda(p.troco)}</b> · levar <b>${moeda(p.troco - Fomito.pedidos.aCobrar(p))}</b></div>` : ""}
              ${pagoCom ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>${p.pagoAntecipado ? `Pagamento antecipado: ${escPed(p.pagoPor)}` : p.motoboy} recebeu ${p.ajusteValor ? `<b>${moeda(p.ajusteValor.cobrado)}</b> ` : ""}no ${pagoCom.nome.toLowerCase()}${p.recebido ? `: ${moeda(p.recebido)}, troco de ${moeda(p.trocoDado || 0)}` : ""}. Valor já registrado no caixa.</span></div>` : ""}
              ${Fomito.ajusteValor.detalhe(p.ajusteValor)}`
+          : p.pagamentos?.length ? blocoFormasPagas(p)
           :`<span class="linha" style="gap:8px">${icone(p.pag ? forma.icone : "usuario", "ic--sm")}${p.pag ? `${forma.nome} na retirada` : "Pagamento na retirada"}</span>
              ${pagoCom ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Pago ${p.ajusteValor ? `<b>${moeda(p.ajusteValor.cobrado)}</b> ` : ""}no ${pagoCom.nome.toLowerCase()}${p.recebido ? `: recebido ${moeda(p.recebido)}, troco de ${moeda(p.trocoDado || 0)}` : ""}. Valor já registrado no caixa.</span></div>` : ""}
              ${Fomito.ajusteValor.detalhe(p.ajusteValor)}`}`}
@@ -114,8 +122,9 @@ function abrirPedido(num, pedido) {
           ${mensagens.map((m) => `<div class="linha pequeno" style="gap:8px;color:#15803D">${icone("whatsapp", "ic--sm")}${m}</div>`).join("")}
         </div>` : ""}
 
-      ${antigo ? `<button class="btn btn--contorno btn--bloco" data-fechar>Fechar</button>` : `<div class="acoes-pedido">
+      ${antigo ? (desfazerFrente ? `<div class="acoes-pedido">${desfazerFrente}<button class="btn btn--contorno" data-fechar style="flex:1">Fechar</button></div>` : `<button class="btn btn--contorno btn--bloco" data-fechar>Fechar</button>`) : `<div class="acoes-pedido">
         <button class="btn btn--contorno" data-fechar data-cupom="${p.num}">${icone("impressora", "ic--sm")} Imprimir</button>
+        ${desfazerFrente}
         ${p.status === "novo" && !Fomito.pedidos.pagoAntes(p) ? `<button class="btn btn--contorno" data-fechar data-editar-pedido="${p.num}" title="Remover, trocar ou adicionar itens antes de iniciar o preparo">${icone("editar", "ic--sm")} Editar pedido</button>` : ""}
         ${!["concluido", "cancelado"].includes(p.status) ? `<button class="btn btn--contorno" data-fechar data-cancelar-pedido="${p.num}" style="color:var(--vermelho-escuro)">Cancelar</button>` : ""}
         ${acao ? `<button class="btn btn--primario" data-fechar data-avancar="${p.num}" style="flex:1">${acao.texto}</button>` : ""}
@@ -126,6 +135,8 @@ function abrirPedido(num, pedido) {
     if (e.target === camada || e.target.closest("[data-fechar]")) camada.remove();
     const verCliente = e.target.closest("[data-ver-cliente]");
     if (verCliente) { camada.remove(); abrirCliente(verCliente.dataset.verCliente); }
+    const desfazer = e.target.closest("[data-desfazer-frente]");
+    if (desfazer) janelaDesfazerFrente(Number(desfazer.dataset.desfazerFrente)); // caixa.js
   });
 }
 
@@ -134,6 +145,26 @@ function avisoEditado(p) {
   const antes = (p.edicoes || []).slice(-1)[0];
   const lista = antes ? antes.itens.map((i) => `${i[1]}× ${escPed(i[5] || Fomito.produto(i[0])?.nome || "Item")}`).join(", ") : "";
   return `<div class="pedido-editado">${icone("editar", "ic--sm")}<span>Pedido editado${p.editadoPor ? ` por <b>${escPed(p.editadoPor)}</b>` : ""} às ${hora(p.editadoEm)}.${antes ? ` Antes era <b>${moeda(antes.total)}</b>: ${lista}.` : ""}</span></div>`;
+}
+
+/* "de 07/12 às 19:40": o dia em que a devolução entrou no caixa (d.dia, AAAA-MM-DD) e a hora em que a venda foi desfeita */
+const diaDaDevolucao = (desfeita) => {
+  const dia = desfeita.devolucoes?.[0]?.dia;
+  const data = dia ? `${dia.slice(8, 10)}/${dia.slice(5, 7)}` : new Date(desfeita.em).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+  return `de ${data} às ${hora(desfeita.em)}`;
+};
+
+/* Detalhe (Etapa 3): pago na hora em uma ou mais formas (venda da Frente de caixa, retirada em várias formas):
+   cada forma com o valor e, no dinheiro, o recebido e o troco; "misto" quando há mais de uma */
+function blocoFormasPagas(p) {
+  const formas = Fomito.pedidos.formasPagas(p);
+  const titulo = p.pag === "convenio" ? "No convênio: o cliente paga no fechamento" : formas.length > 1 ? `Pago em ${formas.length} formas (misto)` : `Pago no ${String(formas[0]?.nome || "").toLowerCase().replace(/^pix$/, "Pix")}`;
+  return `
+    <div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span><b>${titulo}</b>${p.status === "cancelado" ? "" : p.pag === "convenio" ? "." : ". Valor já registrado no caixa."}</span></div>
+    ${formas.map((x) => `
+      <div class="entre pequeno"><span>${escPed(x.nome)}${x.forma === "dinheiro" && x.recebido != null ? ` <span class="fraco">· recebido ${moeda(Number(x.recebido))}, troco ${moeda(Number(x.troco) || 0)}</span>` : ""}</span><span class="num">${moeda(Number(x.valor) || 0)}</span></div>`).join("")}
+    ${p.desfeita ? `<div class="pedido__situacao pedido__situacao--cancelado">${icone("info", "ic--sm")}<span>Venda desfeita${p.desfeita.por ? ` por <b>${escPed(p.desfeita.por)}</b>` : ""} às ${hora(p.desfeita.em)}${p.desfeita.motivo ? `: “${escPed(p.desfeita.motivo)}”` : ""}.${p.desfeita.devolucoes?.length ? ` Devolução registrada como saída no caixa ${diaDaDevolucao(p.desfeita)}: ${p.desfeita.devolucoes.map((d) => `${escPed(Fomito.formaPag(d.forma)?.nome || d.forma)} ${moeda(d.valor)}${d.caixaNome ? ` em ${escPed(d.caixaNome)}` : ""}`).join(" · ")}. Devolva o valor ao cliente.` : ""}</span></div>` : ""}
+    ${Fomito.ajusteValor.detalhe(p.ajusteValor)}`;
 }
 
 /* Detalhe: pedido pago antes (quem recebeu, quando, a forma e o valor) */
@@ -706,9 +737,10 @@ async function confirmarNovo(jaPago = false) {
   }
   let pago = null;
   if (jaPago) {
-    pago = await janelaJaPagoNovo(totalNovo());
+    const totalMostrado = Math.round(totalNovo() * 100) / 100; // o total da janela "Já foi pago" (esperado: o servidor confere)
+    pago = await janelaJaPagoNovo(totalMostrado);
     if (!pago || !$("#lancarPedido")) return;
-    base.pagoAntes = { forma: pago.forma, recebido: pago.recebido, ajuste: pago.ajuste, caixa: pago.caixa };
+    base.pagoAntes = { forma: pago.forma, recebido: pago.recebido, ajuste: pago.ajuste, caixa: pago.caixa, esperado: totalMostrado };
     if (base.modo === "entrega") Object.assign(base, { pag: pago.forma, troco: null }); // o combinado passa a ser a forma que pagou
   }
   /* taxaVista (Etapa 5 · lote 5): a taxa que o rodapé mostrou; se a loja mudou, o servidor recusa com 409 */

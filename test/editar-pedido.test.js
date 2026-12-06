@@ -41,12 +41,12 @@ test('editar pedido em Novos', { skip: pular }, async (t) => {
   });
 
   await t.test('pedido já pago antes não edita (o valor já está no caixa)', async () => {
-    const pago = await s.criarPedido({ ...entrega, pag: 'pix', troco: null, itens: [{ id: a.id, qtd: 1 }], pagoAntes: { forma: 'pix' } }, { equipe: true, por: 'Ana' });
+    const pago = await s.criarPedido({ ...entrega, pag: 'pix', troco: null, itens: [{ id: a.id, qtd: 1 }], pagoAntes: { forma: 'pix', esperado: Math.round((a.preco + taxa) * 100) / 100 } }, { equipe: true, por: 'Ana' });
     assert.ok(pago.pagoAntes);
     await assert.rejects(s.editarPedido(pago.num, { itens: [{ id: a.id, qtd: 2 }] }, 'Ana'), /já foi pago/);
     /* Pago pelo botão "Pagamento" do cartão (Qualidade): também não edita */
     const outro = await s.criarPedido({ ...entrega, pag: 'pix', troco: null, itens: [{ id: a.id, qtd: 1 }] }, { equipe: true });
-    await s.pagarPedido(outro.num, { forma: 'pix' }, 'Ana', 'atendente');
+    await s.pagarPedido(outro.num, { forma: 'pix', esperado: outro.total }, 'Ana', 'atendente');
     await assert.rejects(s.editarPedido(outro.num, { itens: [{ id: a.id, qtd: 2 }] }, 'Ana'), /já foi pago/);
   });
 

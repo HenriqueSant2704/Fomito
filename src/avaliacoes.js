@@ -68,6 +68,8 @@ async function avaliar(num, corpo, telefone) {
   const p = await buscarPedido(num);
   if (!p.telefone || p.telefone !== telefone) falhar(403, 'Este pedido não é da sua conta.');
   if (p.status !== 'concluido') falhar(409, 'A avaliação fica disponível depois que o pedido for entregue.');
+  /* Venda direta da Frente de caixa (Etapa 3, decisão do dono): sem convite para avaliar */
+  if (p.origem === 'frente') falhar(409, 'Esta compra foi feita no caixa da loja e não recebe avaliação.');
   conferirPrazo(p.entregueEm);
   const n = nota(corpo?.nota);
   if (!n) falhar(400, 'Toque nas estrelas para registrar a sua nota.');
@@ -171,7 +173,9 @@ async function doPainel() {
       FROM avaliacoes a LEFT JOIN pedidos p ON p.num = a.pedido LEFT JOIN comandas c ON c.numero = a.comanda AND a.comanda IS NOT NULL
      ORDER BY a.criado_em DESC LIMIT 1000`);
   /* Quantos pedidos terminaram nos últimos 30 dias (para a "taxa de resposta") */
-  const { rows: fim } = await db.query(`SELECT count(*)::int AS n FROM pedidos WHERE status = 'concluido' AND telefone IS NOT NULL AND (dados->>'entregueEm')::bigint > $1`, [Date.now() - PRAZO]);
+  /* Revisão da Etapa 3: a venda da Frente de caixa não recebe convite para avaliar, então não entra na conta */
+  const { rows: fim } = await db.query(`SELECT count(*)::int AS n FROM pedidos WHERE status = 'concluido' AND telefone IS NOT NULL AND (dados->>'entregueEm')::bigint > $1
+    AND dados->>'origem' IS DISTINCT FROM 'frente'`, [Date.now() - PRAZO]);
   return {
     concluidos30: fim[0].n,
     lista: rows.map((r) => ({

@@ -114,7 +114,7 @@ body { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
 .barra-cat { display: flex; flex-direction: column; gap: 6px; }
 .barra-cat__trilho { height: 6px; border-radius: 3px; background: var(--superficie-2); overflow: hidden; }
 .barra-cat__trilho span { display: block; height: 100%; border-radius: 3px; background: var(--roxo); }
-.divisao-canal { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding-top: 14px; border-top: 1px solid var(--borda); }
+.divisao-canal { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding-top: 14px; border-top: 1px solid var(--borda); }
 .divisao-canal div { display: flex; flex-direction: column; gap: 2px; }
 .divisao-canal strong { font-family: var(--fonte-marca); font-size: 22px; font-weight: 800; }
 
@@ -585,8 +585,6 @@ button.tag { cursor: pointer; }
 .tabela--rapidas td { vertical-align: middle; }
 .tabela--rapidas td .fraco { display: block; }
 .tabela--rapidas td.dir { white-space: nowrap; }
-.sugestoes-rapida { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.sugestoes-rapida .chip-forma { padding: 4px 10px; font-size: 12px; }
 @media (max-width: 900px) { .rapidas__resumo { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rapidas__total { grid-column: 1 / -1; } }
 .mov[open] { box-shadow: var(--sombra-sm); border-color: var(--borda-forte, var(--borda)); }
 .mov summary { list-style: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 12px 14px; cursor: pointer; }
@@ -710,6 +708,15 @@ button.tag { cursor: pointer; }
 .grade-icones__item.ativo { background: var(--roxo-claro); color: var(--roxo); border-color: var(--roxo); box-shadow: 0 0 0 3px var(--roxo-claro); }
 .grade-icones__sugerido { position: absolute; bottom: 3px; left: 50%; transform: translateX(-50%); font-size: 9px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; color: var(--laranja-escuro); }
 @media (max-width: 520px) { .item-ordem { flex-wrap: wrap; } .item-ordem__acoes { width: 100%; justify-content: flex-end; } }
+
+/* ---------- Cardápio: ordem dos produtos dentro da categoria (06/12) ----------
+   Setas e posição na lista de produtos, com a categoria escolhida. No celular e na tela de toque, área de 44px. */
+.ordem-produto { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.ordem-produto .ordem-produto__posicao { width: 58px; min-width: 0; height: 32px; min-height: 32px; padding: 0 4px; text-align: center; font-weight: 700; }
+@media (max-width: 900px), (pointer: coarse) {
+  .ordem-produto .btn-icone--sm { width: 44px; height: 44px; }
+  .ordem-produto .ordem-produto__posicao { width: 64px; height: 44px; min-height: 44px; }
+}
 
 /* ---------- Equipe: editar acesso ---------- */
 .membro__acoes { display: flex; gap: 6px; flex: none; }
@@ -1126,14 +1133,6 @@ button.tag { cursor: pointer; }
 @media (max-width: 900px) { .ficha--simples .ficha__linha { grid-template-columns: minmax(0, 1fr) auto 32px; } }
 .adicional-estoque { font-size: 12px; color: var(--texto-fraco); display: inline-flex; gap: 4px; align-items: center; }
 .adicional-estoque--falta { color: var(--amarelo-escuro); }
-
-/* Venda rápida com itens do estoque */
-.rapida-itens { display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow-y: auto; }
-.rapida-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--borda); border-radius: var(--raio-md); }
-.rapida-item--ativo { border-color: var(--roxo-medio); background: var(--roxo-claro); }
-.rapida-item__nome { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.rapida-item__qtd { display: flex; align-items: center; gap: 6px; }
-.rapida-item__qtd b { min-width: 18px; text-align: center; font-variant-numeric: tabular-nums; }
 
 /* Sininho de avisos (pedidos novos, estoque baixo...) */
 .avisos-botao { position: relative; }
@@ -1657,10 +1656,100 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 /* Histórico de fechamentos: "‹ Caixas" no topo */
 .link-voltar { background: none; border: 0; padding: 0; cursor: pointer; align-self: flex-start; }
 
-/* Frente de caixa provisória */
-.frente-opcoes { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
-.frente-opcao { padding: 16px 18px; }
-.frente-opcao > .ic:last-child { color: var(--texto-fraco); flex: none; }
+/* Frente de caixa (Etapa 3, frente.js): Nova venda e Contas para receber.
+   Cabe em notebook de 14" a partir de 1280 px com o menu aberto (lista + resumo de 360 px, sem rolagem lateral);
+   abaixo de 1100 px o resumo desce para baixo da lista. */
+.frente-topo { display: flex; justify-content: space-between; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
+.frente-topo__acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.frente-topo__caixa { color: var(--texto); }
+.frente-topo .link { background: none; border: 0; padding: 0; cursor: pointer; }
+.frente-contador { min-width: 22px; padding: 1px 8px; border-radius: var(--raio-pill); background: var(--laranja); color: var(--texto); font-size: 12px; font-weight: 700; text-align: center; }
+.frente-contador[hidden] { display: none; }
+.frente-corpo { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; align-items: start; }
+.frente-coluna { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.frente-resumo { position: sticky; top: 16px; padding: 20px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.frente-resumo__titulo { font-size: 18px; }
+.frente-link { background: none; border: 0; padding: 0; cursor: pointer; }
+.frente-vazio { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 36px 16px; text-align: center; color: var(--texto-fraco); font-size: 13.5px; line-height: 1.5; }
+.frente-vazio .ic { width: 28px; height: 28px; color: var(--borda-forte); }
+.frente-vazio--detalhe { padding: 24px 8px; }
+.frente-aviso { align-items: center; flex-wrap: wrap; }
+.frente-aviso > span { flex: 1; min-width: 160px; }
+
+/* Busca com sugestões (Nova venda, Acrescentar item e cliente) */
+.frente-busca { position: relative; display: flex; flex-direction: column; gap: 6px; }
+.frente-busca__campo--grande { height: 52px; font-size: 16px; border-radius: var(--raio-lg); }
+.frente-sugestoes { position: absolute; top: 100%; left: 0; right: 0; z-index: 30; margin: 6px 0 0; padding: 6px; list-style: none; background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--raio-lg); box-shadow: var(--sombra-lg); max-height: 360px; overflow-y: auto; }
+.frente-sugestoes[hidden] { display: none; }
+.frente-sug { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--raio-md); cursor: pointer; font-size: 14px; }
+.frente-sug.ativa { background: var(--roxo-claro); }
+.frente-sug--desligada { cursor: not-allowed; color: var(--texto-fraco); }
+.frente-sug--desligada.ativa { background: var(--superficie-2); }
+.frente-sug--vazio { cursor: default; color: var(--texto-fraco); font-size: 13px; }
+.frente-sug__nome { min-width: 0; }
+.frente-sug__motivo { display: block; margin-top: 2px; font-size: 12px; font-weight: 500; color: var(--laranja-escuro); }
+
+/* Itens da venda */
+.frente-lista { padding: 6px 4px; }
+.frente-tabela td { padding-top: 10px; padding-bottom: 10px; }
+.frente-tabela .qtd button:disabled { color: var(--texto-fraco); cursor: default; }
+
+/* Resumo: cliente, desconto ou acréscimo, total e "Receber" */
+.frente-cliente { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--raio-md); background: var(--superficie-2); }
+.frente-cliente__conv { align-self: flex-start; margin-top: 4px; }
+.frente-ajuste { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px dashed var(--borda-forte); border-radius: var(--raio-md); }
+.frente-ajuste .link[hidden] { display: none; }
+.frente-ajuste__linha { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.frente-ajuste__linha .filtros { flex: none; }
+.frente-ajuste__linha .filtro { padding: 0 9px; }
+.frente-ajuste__valor { flex: 1 1 120px; min-width: 120px; } /* sem espaço ao lado dos botões, vai para a linha de baixo */
+.frente-totais { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.frente-total { padding-top: 12px; border-top: 1px solid var(--borda); }
+.frente-total__valor { font-family: var(--fonte-marca); font-weight: 900; font-size: 28px; line-height: 1; }
+.frente-receber-btn { height: 52px; font-size: 16px; border-radius: var(--raio-lg); }
+#frTotaisVenda, #frTotaisConta { display: flex; flex-direction: column; gap: 12px; }
+
+/* Contas para receber */
+.frente-conta { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; padding: 16px 18px; border-radius: var(--raio-lg); border: 1px solid var(--borda); background: var(--superficie); text-align: left; cursor: pointer; transition: border-color var(--transicao), box-shadow var(--transicao); }
+.frente-conta:hover { border-color: var(--roxo-medio); }
+.frente-conta.ativa { border-color: var(--roxo); box-shadow: 0 0 0 1px var(--roxo); }
+.frente-conta--pediu { border-left: 4px solid var(--laranja); }
+.frente-conta__nome { font-size: 15.5px; }
+.frente-conta__valor { font-size: 16px; white-space: nowrap; }
+.frente-itens { display: flex; flex-direction: column; }
+.frente-itens:empty { display: none; }
+.frente-itens__rotulo { margin-top: 12px; }
+.frente-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--borda); font-size: 14px; }
+.frente-item__qtd { min-width: 28px; color: var(--roxo); }
+
+/* Janela de receber */
+.frente-receber { --largura: 560px; display: flex; flex-direction: column; gap: 16px; }
+.frente-receber__resumo { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.frente-partes { display: flex; flex-direction: column; gap: 6px; }
+.frente-parte { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; border-radius: var(--raio-md); background: var(--verde-claro); }
+.frente-receber__forma { display: flex; flex-direction: column; gap: 12px; }
+.frente-receber__falta { color: var(--texto); }
+.frente-formas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.frente-forma { padding: 10px 12px; gap: 10px; }
+.frente-forma .opcao__icone { width: 30px; height: 30px; }
+.frente-forma:disabled { opacity: .45; cursor: not-allowed; }
+.frente-receber__grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.frente-receber__campo { height: 48px; font-size: 17px; font-weight: 700; }
+.frente-troco { height: 48px; display: flex; align-items: center; padding: 0 14px; border-radius: var(--raio-md); background: var(--laranja-claro); color: var(--laranja-escuro); font-size: 19px; font-weight: 800; }
+.frente-notas { display: flex; flex-wrap: wrap; gap: 6px; }
+.frente-notas button { height: 32px; padding: 0 12px; border-radius: var(--raio-sm); border: 1px solid var(--borda); background: var(--superficie); font-size: 13px; font-weight: 600; cursor: pointer; }
+.frente-notas button:hover { border-color: var(--roxo); color: var(--roxo); }
+.frente-receber__imprimir { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
+.frente-receber__ok { height: 52px; font-size: 16px; }
+
+@media (max-width: 1100px) {
+  .frente-corpo { grid-template-columns: minmax(0, 1fr); }
+  .frente-resumo { position: static; }
+}
+@media (max-width: 600px) {
+  .frente-formas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .frente-receber__grade { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* ==========================================================================
    ENQUADRAMENTO EM NOTEBOOK 14" (05/12/2026, pedido do dono)

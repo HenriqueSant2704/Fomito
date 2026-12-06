@@ -118,12 +118,10 @@ async function carregar() {
   return atual;
 }
 
-/* Módulo de estoque (ajuste 87): a Produção do cliente vai SEM estoque, que fica só no Teste (decisão do Miguel, 30/11).
-   ESTOQUE=1 liga e ESTOQUE=0 desliga em qualquer servidor. Sem a variável: liga no Teste (prontito.onrender.com)
-   e no computador de desenvolvimento; em qualquer outro serviço do Render (a Produção) fica desligado. */
-const estoqueLigado = () => (process.env.ESTOQUE
-  ? process.env.ESTOQUE === '1'
-  : !process.env.RENDER || process.env.RENDER_EXTERNAL_HOSTNAME === 'prontito.onrender.com');
+/* Módulo de estoque (ajuste 87): a Produção do cliente vai SEM estoque (decisão do Miguel, 30/11).
+   Desde 06/12/2026 (decisão do Lucas): o estoque fica para a segunda versão e vem DESLIGADO em todo lugar,
+   inclusive no Teste e no computador de desenvolvimento. Só liga com a variável ESTOQUE=1. */
+const estoqueLigado = () => process.env.ESTOQUE === '1';
 /* Baixa automática pela ficha: só com o módulo ligado e o modo Automático escolhido */
 const baixaAutomatica = () => estoqueLigado() && atual?.config?.estoque?.automatico === true;
 
@@ -162,6 +160,22 @@ function cardapioPublico() {
   return publico.cardapio;
 }
 
+/* O cardápio do CLIENTE (cardápio online e QR da mesa, Etapa 3): o público sem os itens "Somente na loja" (online: false).
+   Eles continuam para o garçom, a frente de caixa e o Lançar pedido (cardapioPublico). Cache próprio, pela versão.
+   O banner da vitrine que levava a um item "Somente na loja" continua, mas sem o link para o produto. */
+let doCliente = { versao: null, cardapio: null };
+function cardapioDoCliente() {
+  if (doCliente.versao === atual.versao) return doCliente.cardapio;
+  const base = cardapioPublico();
+  const fora = new Set(base.produtos.filter((p) => p.online === false).map((p) => p.id));
+  const lanchonete = !fora.size ? base.lanchonete : {
+    ...base.lanchonete,
+    vitrine: (base.lanchonete?.vitrine || []).map((v) => (v && fora.has(Number(v.produto)) ? { ...v, produto: null } : v)),
+  };
+  doCliente = { versao: atual.versao, cardapio: !fora.size ? base : { ...base, lanchonete, produtos: base.produtos.filter((p) => !fora.has(p.id)) } };
+  return doCliente.cardapio;
+}
+
 const obter = () => atual;
 
 /** Etapa 5: src/formas.js regravou o espelho cardapio.formasPagamento no banco; a cópia em memória acompanha */
@@ -190,11 +204,15 @@ async function extrairImagens(valor) {
   return valor;
 }
 
-async function gravar(campos) {
+const CARDAPIO_ALTERADO = 'O cardápio foi alterado em outro aparelho. A tela foi atualizada; repita a mudança.';
+
+/* versaoEsperada (opcional): só grava se a versão no banco ainda for essa (dois envios ao mesmo tempo: o segundo recebe 409) */
+async function gravar(campos, versaoEsperada = null) {
   const novo = { ...atual, ...campos };
   const { rows } = await db.query(
-    'UPDATE loja SET config = $1, cardapio = $2, versao = versao + 1, atualizado_em = now() WHERE id = 1 RETURNING versao',
-    [novo.config, novo.cardapio]);
+    'UPDATE loja SET config = $1, cardapio = $2, versao = versao + 1, atualizado_em = now() WHERE id = 1 AND ($3::int IS NULL OR versao = $3::int) RETURNING versao',
+    [novo.config, novo.cardapio, versaoEsperada]);
+  if (!rows.length) falhar(409, CARDAPIO_ALTERADO);
   atual = { ...novo, versao: rows[0].versao };
   return atual;
 }
@@ -295,7 +313,14 @@ async function salvarCardapio(recebido) {
   if (taxaRecebida !== undefined && Math.round(numero(taxaRecebida) * 100) !== Math.round(Number(atual.cardapio.lanchonete.taxaEntrega || 0) * 100)) {
     falhar(409, 'A taxa de entrega agora fica em Configurações › Entrega. Atualize a página.');
   }
-  const c = await extrairImagens(recebido);
+  /* Ordem dos produtos (revisão independente, 06/12): o painel manda a "versao" que conhece e o servidor só grava se
+     ninguém mudou a loja desde então (conferido de novo, no banco, ao gravar). Sem o campo (os outros salvamentos
+     do cardápio), grava como sempre. A versão não fica guardada no cardápio. */
+  const { versao: versaoRecebida, ...semVersao } = recebido;
+  const versaoEsperada = versaoRecebida == null || versaoRecebida === '' ? null : Number(versaoRecebida);
+  if (versaoEsperada !== null && !Number.isInteger(versaoEsperada)) falhar(400, 'Cardápio inválido.');
+  if (versaoEsperada !== null && versaoEsperada !== Number(atual.versao)) falhar(409, CARDAPIO_ALTERADO);
+  const c = await extrairImagens(semVersao);
   const l = c.lanchonete || {};
   const lanchonete = {
     ...atual.cardapio.lanchonete,
@@ -322,6 +347,9 @@ async function salvarCardapio(recebido) {
     preco: Math.max(0, numero(p.preco) || 0),
     esgotado: !!p.esgotado,
     destaque: !!p.destaque,
+    /* Etapa 3: "Onde aparece" (false = Somente na loja) e "Vai para a cozinha". Sem o campo = como antes (true) */
+    online: p.online !== false,
+    cozinha: p.cozinha !== false,
     /* Ficha técnica (ajuste 80); as etiquetas do cliente saem dela (as linhas que aparecem) */
     ...(Array.isArray(p.ficha)
       ? (() => { const ficha = p.ficha.slice(0, 40).map(linhaFicha).filter((l) => l.item || l.rotulo); return { ficha, ...etiquetasDaFicha(ficha) }; })()
@@ -343,7 +371,7 @@ async function salvarCardapio(recebido) {
   const adicionais = Object.fromEntries(Object.entries(resto.adicionais || {}).map(([cat, lista]) => [cat, (Array.isArray(lista) ? lista : []).map(adicionalLimpo)]));
   const cardapio = { ...resto, adicionais, lanchonete, produtos, formasPagamento };
   await garantirMesas(lanchonete.mesas);
-  return gravar({ cardapio });
+  return gravar({ cardapio }, versaoEsperada);
 }
 
 /* ---------- Entrega (Etapa 5 · lote 5): taxa única para a cidade inteira e tempo estimado ----------
@@ -455,4 +483,4 @@ function funcionamento(l = atual?.cardapio?.lanchonete || {}, agora = new Date()
   return { aberta: !pausada && noHorario, pausada, foraDoHorario: !noHorario, abreEm };
 }
 
-module.exports = { estoqueLigado, baixaAutomatica, cardapioPublico, funcionamento, carregar, obter, trocarFormas, salvarConfig, salvarCardapio, salvarEntrega, definirAberta, definirMesas, marcarWhatsApp, configPublica, mesas, mesaDoCodigo, mesclar };
+module.exports = { estoqueLigado, baixaAutomatica, cardapioPublico, cardapioDoCliente, funcionamento, carregar, obter, trocarFormas, salvarConfig, salvarCardapio, salvarEntrega, definirAberta, definirMesas, marcarWhatsApp, configPublica, mesas, mesaDoCodigo, mesclar };
