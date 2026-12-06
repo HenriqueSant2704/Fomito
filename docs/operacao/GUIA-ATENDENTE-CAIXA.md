@@ -51,7 +51,7 @@ Mensagens ao tocar num botão:
 Sem internet por mais tempo:
 - Use comandas e anotações de papel: número, itens, valor, forma de pagamento e horário.
 - Cobre normalmente, na maquininha ou em dinheiro.
-- Quando a internet voltar, registre tudo no sistema, com o horário real na observação.
+- Quando a internet voltar, **você registra as vendas na Frente de caixa** a partir das comandas de papel (o garçom entrega as dele a você), com a forma de pagamento usada e a observação "Registrado depois · sem internet às HH:MM". Mesas já pagas não voltam para a cozinha.
 - Não repita uma cobrança sem conferir.
 
 ---

@@ -47,7 +47,7 @@ Guarde bem a senha de administrador. Se esquecer e não houver outro administrad
 - Sem conexão, nada é enviado: aparece "Sem conexão com a internet. Nada foi enviado. Confira a rede e tente novamente."
 - "Sem resposta do servidor. A operação pode ter sido registrada. Confira a tela antes de repetir.": confira o pedido, a mesa ou a Movimentações antes de repetir.
 - "Nova versão do sistema. Toque para atualizar." aparece nas telas abertas depois de uma publicação. Peça à equipe para tocar em **Atualizar** quando terminar o que está fazendo.
-- Contingência combinada com a equipe: comandas de papel, cobrar normalmente na maquininha e no dinheiro, e registrar tudo no sistema quando a internet voltar, com o horário real na observação.
+- Contingência combinada com a equipe: comandas de papel, cobrar normalmente na maquininha e no dinheiro. Quando a internet voltar, **o caixa registra as vendas na Frente de caixa**, com a forma de pagamento usada e a observação "Registrado depois · sem internet às HH:MM". Mesas já pagas não voltam para a cozinha.
 - Depois, confira em **Pedidos › Concluídos** e em **Movimentações** se nada ficou repetido ou faltando.
 
 ---

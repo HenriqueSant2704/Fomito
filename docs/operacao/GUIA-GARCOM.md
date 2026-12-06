@@ -78,7 +78,7 @@ Mensagens ao tocar num botão:
 Sem internet por mais tempo:
 - Use comanda de papel: anote a mesa, os itens e o horário.
 - Cobre normalmente, na maquininha ou em dinheiro, e anote a forma, o valor e o horário.
-- Quando a internet voltar, registre tudo no sistema (ou entregue as comandas ao caixa para registrar), com o horário na observação. Combine com o caixa quem registra.
+- Quando a internet voltar, **entregue as comandas de papel ao caixa**: o caixa registra tudo na Frente de caixa. Não lance de novo no app o que já foi pago.
 - Não cobre a mesa duas vezes: depois que a internet voltar, confira se a mesa ficou livre.
 
 ---

@@ -52,7 +52,7 @@ Depois de ativar, o quadro do topo diz "Avisos ativados. Você será avisado qua
 **Motoboy com iPhone:**
 - Instale o app **Entregas** (veja acima) e abra sempre pelo ícone.
 - O aviso (som e notificação) só chega com o app aberto na tela. Com outro aplicativo aberto (ex.: o mapa) ou a tela bloqueada, não há aviso.
-- Na loja, deixe o app aberto. Na rua, confira a aba **Para sair** quando voltar para a loja, ou peça ao caixa para avisar.
+- Na loja, deixe o app aberto. Na rua, sem aviso: **confira a aba Para sair sempre que voltar para a loja**.
 
 ### Trocar a própria senha
 1. Toque em **Minha conta** (ícone de pessoa, ao lado do Sair).
