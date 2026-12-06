@@ -38,7 +38,7 @@ test('comparações com o tipo "admin" só nos lugares da lista fixa', () => {
     'garcom/garcom.js': 3, // app do garçom: quem vem do painel
     'motoboy/motoboy.js': 2, // app do motoboy: o administrador entregando
     'painel/painel.js': 1, // souAdmin(): gerir a Equipe e os Perfis
-    'painel/equipe.js': 2, // o administrador: sem o botão remover e o resumo "Tudo" (lote 6)
+    'painel/equipe.js': 1, // o administrador: sem o botão remover (lote 6; o resumo "Tudo" virou o title da etiqueta em 07/12)
     'painel/financeiro.js': 1, // "quem usa" o caixa: a equipe sem o administrador (não é acesso)
   };
   const REGRA = /perfil\s*(===|!==)\s*"admin"|\["admin",\s*"atendente"\]\.includes/g;
