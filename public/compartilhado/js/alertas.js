@@ -161,8 +161,22 @@ window.Fomito = window.Fomito || {};
     const pago = !!(pedido.pagoAntecipado || pedido.pagoAntes); // pago antes da entrega ou da retirada
     /* O que entrou no caixa: o "outro valor" do pagamento, senão o valor a cobrar (igual a Fomito.pedidos.valorPago) */
     const valorPago = pedido.ajusteValor?.cobrado ?? cobrar;
+    /* Etapa 3: pago na hora em uma ou mais formas (venda da Frente de caixa, retirada em várias formas): o cupom
+       mostra o valor pago, cada forma e, no dinheiro, o recebido e o troco. O convênio continua com "NAO COBRAR". */
+    const partesPagas = !pago && pedido.pag !== "convenio" && Array.isArray(pedido.pagamentos) && pedido.pagamentos.length ? pedido.pagamentos : null;
+    const difPaga = partesPagas && pedido.ajusteValor?.diferenca ? pedido.ajusteValor.diferenca : 0;
+    const linhasPagas = partesPagas ? [
+      ...(difPaga ? [{ col: [[difPaga < 0 ? "Desconto" : "Acrescimo"], [(difPaga < 0 ? "- " : "+ ") + valor(Math.abs(difPaga))]] }] : []),
+      { col: [["PAGO"], ["R$ " + valor(valorPago)]] },
+      { t: linha },
+      { p: [{ r: "pagamento" }, partesPagas.length > 1 ? ":" : ""] },
+      ...partesPagas.flatMap((x) => [
+        { col: [[`  ${Fomito.formaPag(x.forma)?.nome || x.forma}`], [valor(Number(x.valor) || 0)]] },
+        ...(x.forma === "dinheiro" && x.recebido != null ? [{ col: [["    Recebido"], [valor(Number(x.recebido))]] }, { col: [["    Troco"], [valor(Number(x.troco) || 0)]] }] : []),
+      ]),
+    ] : null;
     const meio = [
-      { col: [[{ r: "pedido" }, ` #${pedido.num}`], [{ r: pedido.modo === "entrega" ? "entrega" : "retirada" }]] },
+      { col: [[{ r: "pedido" }, ` #${pedido.num}`], [pedido.origem === "frente" ? "FRENTE DE CAIXA" : { r: pedido.modo === "entrega" ? "entrega" : "retirada" }]] },
       { t: data },
       { t: linha },
       { p: [{ r: "cliente" }, `: ${pedido.cliente}`] },
@@ -174,6 +188,7 @@ window.Fomito = window.Fomito || {};
       { t: linha },
       ...(pedido.modo === "entrega" ? [{ col: [[{ r: "taxa" }], [(pedido.taxa ?? loja.taxaEntrega) > 0 ? valor(pedido.taxa ?? loja.taxaEntrega) : "Grátis"]] }] : []),
       { col: [[{ r: "total" }], ["R$ " + valor(total)]] },
+      ...(linhasPagas || [
       /* Desconto ou acréscimo do pedido: a notinha mostra quanto cobrar de verdade */
       ...(a ? [{ col: [[a.tipo === "acrescimo" ? "Acrescimo" : "Desconto"], [(a.tipo === "acrescimo" ? "+ " : "- ") + valor(a.valor)]] }, ...(pago ? [] : [{ col: [["A COBRAR"], ["R$ " + valor(cobrar)]] }])] : []),
       /* Pedido já pago: em vez de "A COBRAR", o valor que foi pago */
@@ -190,6 +205,7 @@ window.Fomito = window.Fomito || {};
       ...(!pago && pedido.pag === "dinheiro" && pedido.troco ? [{ col: [[{ r: "trocoPara" }], [valor(pedido.troco)]] }, { col: [[{ r: "levarTroco" }], [valor(pedido.troco - cobrar)]] }] : []),
       /* Dinheiro sem "troco para": o cliente disse que tem o valor certo (o motoboy não precisa levar troco) */
       ...(!pago && pedido.pag === "dinheiro" && !pedido.troco && pedido.modo === "entrega" ? [{ p: [{ r: "semTroco" }] }] : []),
+      ]),
     ].filter((x) => !x.ocultar || m.mostrar[x.ocultar]).map((x) => ({ ...x, texto: textoLinha(x, m.rotulos) }));
     return { topo: m.topo, meio, fim: m.fim, rotulos: m.rotulos, mostrar: m.mostrar, ocultaveis: { telefoneCliente: !!pedido.telefone, enderecoCliente: !!pedido.endereco } };
   }
@@ -216,7 +232,7 @@ window.Fomito = window.Fomito || {};
     const totalRodada = r.itens.reduce((s, it) => s + (it.preco ?? Fomito.produto(it.id).preco) * it.qtd, 0);
     const meio = [
       centro("*** COMANDA DA MESA ***"),
-      colunas(mesa, `${indice + 1}o PEDIDO`),
+      colunas(mesa, `${Fomito.comandas?.numeroPedido ? Fomito.comandas.numeroPedido(comanda, indice) : indice + 1}o PEDIDO`),
       data,
       ...(comanda.nome ? [`${m.rotulos.cliente}: ${comanda.nome}`] : []),
       ...(comanda.telefone && Fomito.mascaraTelefone ? [`Celular: ${Fomito.mascaraTelefone(comanda.telefone)}`] : []),
@@ -228,6 +244,57 @@ window.Fomito = window.Fomito || {};
       colunas("Total da comanda", "R$ " + valor(Fomito.comandas.total(comanda))),
       linha,
       "Pagamento ao final, com o garçom",
+    ].map((t) => ({ t }));
+    return juntar({ topo: m.topo, meio, fim: m.fim });
+  }
+
+  /**
+   * Lote 10 (decisão do dono): comprovante da conta da mesa recebida na Frente de caixa. Recebe a comanda FECHADA
+   * (a resposta de /comandas/:mesa/fechar): a mesa, os itens de todas as rodadas agrupados (iguais somam a quantidade),
+   * o subtotal, o desconto ou acréscimo, o total, as formas de pagamento e, no dinheiro, o recebido e o troco.
+   * Topo e fim são os do modelo da notinha (Configurações › Impressora).
+   */
+  function textoCupomConta(comanda) {
+    const { impressao } = Fomito.config.ler();
+    const m = modeloDe(impressao);
+    const quando = new Date(comanda.fechadaEm || Date.now());
+    const data = quando.toLocaleDateString("pt-BR") + " " + quando.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    const grupos = new Map();
+    for (const r of comanda.rodadas || []) {
+      for (const it of r.itens || []) {
+        const unit = it.preco ?? Fomito.produto(it.id).preco;
+        const chave = JSON.stringify([it.id, it.nome, unit, it.extras || [], it.obs || "", it.sem || []]);
+        const g = grupos.get(chave) || { item: it, qtd: 0, unit };
+        g.qtd += Number(it.qtd) || 0;
+        grupos.set(chave, g);
+      }
+    }
+    const itens = [...grupos.values()].map((g) => linhasItem(g.qtd, g.item.nome || Fomito.produto(g.item.id).nome, g.unit * g.qtd, g.item, m)).join("\n");
+    const subtotal = Number(comanda.total) || 0;
+    const dif = comanda.ajusteValor?.diferenca || 0;
+    const pago = comanda.ajusteValor?.cobrado ?? subtotal;
+    const nomeForma = (f) => (f === "convenio" ? "Convenio" : Fomito.formaPag(f)?.nome || f);
+    const pagamentos = (comanda.pagamentos || []).flatMap((x) => [
+      colunas(`  ${nomeForma(x.forma)}${x.forma === "convenio" && x.cliente ? ` ${x.cliente}` : ""}`.slice(0, 30), valor(Number(x.valor) || 0)),
+      ...(x.forma === "dinheiro" && x.recebido != null ? [colunas("    Recebido", valor(Number(x.recebido))), colunas("    Troco", valor(Number(x.troco) || 0))] : []),
+    ]);
+    const meio = [
+      colunas(`MESA ${String(comanda.mesa).padStart(2, "0")}`, comanda.numero ? `COMANDA #${comanda.numero}` : ""),
+      data,
+      ...(comanda.nome ? quebrar(`${m.rotulos.cliente}: ${comanda.nome}`, 42, "     ") : []),
+      linha,
+      itens,
+      linha,
+      /* Subtotal só com desconto ou acréscimo (sem ajuste é igual ao total); se o dono chamou o TOTAL de "Subtotal", a linha
+         de cima vira "Consumo" (revisão do lote 10: nada de duas linhas com o mesmo nome) */
+      ...(Math.abs(dif) >= 0.005 ? [
+        colunas(/^\s*subtotal\s*$/i.test(m.rotulos.total) ? "Consumo" : "Subtotal", "R$ " + valor(subtotal)),
+        colunas(dif < 0 ? "Desconto" : "Acrescimo", (dif < 0 ? "- " : "+ ") + valor(Math.abs(dif))),
+      ] : []),
+      colunas(m.rotulos.total, "R$ " + valor(pago)),
+      linha,
+      `${m.rotulos.pagamento}:`,
+      ...pagamentos,
     ].map((t) => ({ t }));
     return juntar({ topo: m.topo, meio, fim: m.fim });
   }
@@ -249,6 +316,8 @@ window.Fomito = window.Fomito || {};
   const imprimirCupom = (pedido, impressaoTeste) => imprimirTexto(textoCupom(pedido, impressaoTeste));
   /** Imprime a notinha da cozinha de uma rodada da comanda. */
   const imprimirComanda = (comanda, indice) => imprimirTexto(textoCupomComanda(comanda, indice));
+  /** Imprime o comprovante da conta da mesa recebida (Lote 10). */
+  const imprimirConta = (comanda) => imprimirTexto(textoCupomConta(comanda));
 
   /* ---------- 3. WHATSAPP (prévia das mensagens) ---------- */
   /**
@@ -312,5 +381,5 @@ window.Fomito = window.Fomito || {};
     return tocou;
   }
 
-  Fomito.alertas = { imprimirTexto, tocarAlerta, textoCupom, partesCupom, ROTULOS, imprimirCupom, textoCupomComanda, imprimirComanda, enviarWhatsApp, ativarNotificacoes, notificacoesAtivas, avisosLigados, podeNotificar, avisar };
+  Fomito.alertas = { imprimirTexto, tocarAlerta, textoCupom, partesCupom, ROTULOS, imprimirCupom, textoCupomComanda, imprimirComanda, textoCupomConta, imprimirConta, enviarWhatsApp, ativarNotificacoes, notificacoesAtivas, avisosLigados, podeNotificar, avisar };
 })();

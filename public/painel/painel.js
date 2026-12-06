@@ -101,6 +101,8 @@ function tocarGrupo(botao) {
 
 function abrirSecao(nome) {
   if (!titulos[nome] || !podeVer(nome)) nome = ehAdmin ? "dashboard" : "pedidos";
+  /* Saiu da Frente de caixa: a conta aberta em "Contas para receber" deixa de estar "em recebimento" (frente.js) */
+  if (secaoAtual === "frente" && nome !== "frente") sairDaFrente();
   secaoAtual = nome;
   $$(".menu__item, .menu__subitem").forEach((b) => b.classList.toggle("ativo", !b.dataset.grupoMenu && b.dataset.secao === itemDoMenu(nome)));
   /* O grupo fica marcado e aberto quando qualquer subpágina dele está na tela; os outros fecham */
@@ -418,6 +420,7 @@ function renderDashboard() {
           <div><span class="pequeno suave">Entrega</span><strong>${r.entrega}%</strong></div>
           <div><span class="pequeno suave">Retirada</span><strong>${r.retirada ?? 0}%</strong></div>
           <div><span class="pequeno suave">Mesas</span><strong>${r.local}%</strong></div>
+          <div><span class="pequeno suave">Frente de caixa</span><strong>${r.frente ?? 0}%</strong></div>
         </div>
       </div>
     </div>
@@ -454,6 +457,7 @@ const TIPOS_PEDIDO = {
   entrega: { nome: "Entrega", icone: "entrega" },
   retirada: { nome: "Retirada", icone: "loja" },
   local: { nome: "Comer no local", icone: "mesa" },
+  frente: { nome: "Frente de caixa", icone: "loja" }, // venda direta no balcão (Etapa 3)
 };
 /* completo: o texto inteiro (endereço) no title, para quando o cartão estreito corta o detalhe com reticências */
 function seloTipo(tipo, detalhe = "", completo = "") {
@@ -462,7 +466,7 @@ function seloTipo(tipo, detalhe = "", completo = "") {
   return `<span class="selo-tipo selo-tipo--${tipo}">${icone(t.icone, "ic--sm")}${t.nome}${det ? `<span class="selo-tipo__det" title="${Fomito.esc(completo || detalhe)}">· ${det}</span>` : ""}</span>`;
 }
 /* Entrega e balcão/retirada (pedido); a mesa usa seloTipo("local") */
-const seloDoPedido = (p) => (p.modo === "entrega" ? seloTipo("entrega", ruaCurta(p), p.endereco) : seloTipo("retirada"));
+const seloDoPedido = (p) => (p.modo === "entrega" ? seloTipo("entrega", ruaCurta(p), p.endereco) : p.origem === "frente" ? seloTipo("frente") : seloTipo("retirada"));
 /* Cidade pequena não usa bairro: o cartão mostra o primeiro nome da rua e o número
    ("Rua Assad Calil Chabroer, 120" → "Assad, 120"). O endereço completo fica no detalhe.
    Título (Dr., Padre, São...) leva a palavra seguinte junto: "Dr. Mário", "São Paulo". */
@@ -515,11 +519,15 @@ function tagStatus(status) {
    Pronto avisa quem leva: o motoboy (entrega) ou o garçom (mesa).
    Só o pedido de balcão é concluído aqui, quando o cliente retira. */
 function acaoDoPedido(p) {
-  if (p.status === "novo") return { texto: "Iniciar", proximo: "preparo" };
+  /* Lote 10: pedido só com itens sem cozinha (ex.: bebidas): ao aceitar, já fica pronto */
+  if (p.status === "novo") return soSemCozinha(p) ? { texto: "Aceitar e marcar pronto", proximo: "pronto" } : { texto: "Iniciar", proximo: "preparo" };
   if (p.status === "preparo") return { texto: "Marcar pronto", proximo: "pronto" };
   if (p.status === "pronto" && p.modo === "local") return { texto: "Confirmar retirada", proximo: "concluido" };
   return null;
 }
+
+/* Todos os itens sem "Vai para a cozinha" (igual ao servidor: item fora do cardápio conta como cozinha) */
+const soSemCozinha = (p) => (p.itens || []).length > 0 && p.itens.every(([id]) => dados.produtos.find((x) => x.id === Number(id))?.cozinha === false);
 
 /* " · desconto de R$ 5,00" no cartão do pedido concluído (item 20) */
 const seloAjuste = (p) => (p.ajusteValor?.diferenca ? ` · <b class="${p.ajusteValor.diferenca < 0 ? "texto-desconto" : "texto-amais"}">${Fomito.ajusteValor.rotuloMeio(p.ajusteValor.diferenca)}</b>` : "");
@@ -532,6 +540,9 @@ function situacaoEntrega(p) {
     : p.pagoCom === "dinheiro" && p.recebido ? ` · recebeu ${moeda(p.recebido)}${p.trocoDado ? `, troco ${moeda(p.trocoDado)}` : ""}` : "";
   if (p.modo !== "entrega") {
     if (p.status !== "concluido") return "";
+    /* Etapa 3: venda da Frente de caixa e retirada paga em várias formas ("misto" e a lista das formas) */
+    if (p.origem === "frente") return `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Vendido às ${h(p.entregueEm || p.criadoEm)}${p.vendidoPor ? `, por <b>${Fomito.esc(p.vendidoPor)}</b>` : ""}${Fomito.pedidos.textoFormas(p) ? ` · ${Fomito.pedidos.textoFormas(p)}` : ""}${p.trocoDado ? `, troco ${moeda(p.trocoDado)}` : ""}${seloAjuste(p)}</span></div>`;
+    if (p.pagamentos?.length > 1 && !p.pagoAntes) return `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Retirado às ${h(p.entregueEm)}${p.retiradoPor ? `, por <b>${p.retiradoPor}</b>` : ""} · ${Fomito.pedidos.textoFormas(p)}${p.trocoDado ? `, troco ${moeda(p.trocoDado)}` : ""}${seloAjuste(p)}</span></div>`;
     if (p.pagoAntes) return `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Retirado às ${h(p.entregueEm)}${p.retiradoPor ? `, por <b>${p.retiradoPor}</b>` : ""}${pago}${seloAjuste(p)}</span></div>`;
     const forma = p.pagoCom ? ` · ${(Fomito.formaPag(p.pagoCom)?.nome || p.pagoCom).toLowerCase()}` : "";
     return `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Retirado às ${h(p.entregueEm)}${p.retiradoPor ? `, por <b>${p.retiradoPor}</b>` : ""}${p.pagoCom === "dinheiro" ? pago : forma}${seloAjuste(p)}</span></div>`;
@@ -609,7 +620,7 @@ function cardPedido(p) {
    em Novos escondido pelo filtro, a barra avisa com o botão "Mostrar tudo". */
 const FILTRO_PED_PADRAO = { tipo: "", pagamento: "", ordem: "antigos", busca: "" };
 const FILTRO_PED_OPCOES = {
-  tipo: [["", "Todos"], ["entrega", "Entrega"], ["retirada", "Retirada"], ["mesa", "Comer no local"]],
+  tipo: [["", "Todos"], ["entrega", "Entrega"], ["retirada", "Retirada"], ["mesa", "Comer no local"], ["frente", "Frente de caixa"]],
   pagamento: [["", "Todos"], ["cobrar", "A cobrar"], ["pago", "Já pago"]],
   ordem: [["antigos", "Mais antigos primeiro"], ["recentes", "Mais recentes primeiro"]],
 };
@@ -671,7 +682,7 @@ function pagDoPedido(p) {
   return "cobrar";
 }
 const itemPedido = (p, tempo = p.criadoEm) => ({
-  html: cardPedido(p), tempo, tipo: p.modo === "entrega" ? "entrega" : "retirada", pag: pagDoPedido(p),
+  html: cardPedido(p), tempo, tipo: p.modo === "entrega" ? "entrega" : p.origem === "frente" ? "frente" : "retirada", pag: pagDoPedido(p),
   busca: { nums: [p.num], nomes: [nomeDoCliente(p)], fone: p.telefone },
 });
 const buscaComanda = (c, extra = []) => ({ nums: [c.mesa, ...extra], mesa: c.mesa, nomes: [c.nome], fone: c.telefone });
@@ -923,7 +934,8 @@ async function registrarPagamentoPedido(p) {
     botao: "Registrar pagamento",
   });
   if (!r) return;
-  const pago = await Fomito.pedidos.pagar(p.num, { forma: r.forma, recebido: r.recebido, caixa: r.caixa });
+  /* esperado (revisão da Etapa 3): o valor que a janela mostrava; se o pedido mudou nesse meio tempo, o servidor recusa */
+  const pago = await Fomito.pedidos.pagar(p.num, { forma: r.forma, recebido: r.recebido, caixa: r.caixa, esperado: Fomito.pedidos.aCobrar(p) });
   renderPedidos();
   toast(`Pagamento do pedido #${p.num} registrado: ${moeda(pago.aCobrar)}${pago.trocoDado ? `, troco de ${moeda(pago.trocoDado)}` : ""}.`, "check");
 }
@@ -1030,7 +1042,7 @@ function janelaRetirada(p) {
     trocoCombinado: p.troco,
     botao: p.pag === "convenio" ? "Confirmar retirada" : "Confirmar recebimento e retirada",
     ajuste: p.pag !== "convenio", // desconto ou valor a mais, com motivo (item 20)
-  }).then((r) => r && { forma: r.forma, recebido: r.recebido, ajuste: r.ajuste, caixa: r.caixa });
+  }).then((r) => r && { forma: r.forma, recebido: r.recebido, ajuste: r.ajuste, caixa: r.caixa, esperado: total }); // esperado: o valor mostrado (revisão da Etapa 3)
 }
 
 /**
@@ -1192,7 +1204,7 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
 /* Janela com a prévia do cupom de 80mm. Ao aceitar, já manda imprimir. */
 function mostrarCupom(p, aoAceitar) {
   janelaCupom({
-    titulo: aoAceitar ? "Pedido iniciado" : "Cupom do pedido",
+    titulo: aoAceitar ? (p.semCozinha ? "Pedido aceito" : "Pedido iniciado") : "Cupom do pedido",
     texto: alertas.textoCupom(comTotal(p)),
     imprimir: () => alertas.imprimirCupom(comTotal(p)),
     aoAceitar,
@@ -2163,7 +2175,7 @@ function listaAvisos() {
   const avisos = [];
   lerPedidos().filter((p) => p.status === "novo").forEach((p) => avisos.push({ tipo: "pedido", icone: p.modo === "entrega" ? "entrega" : "sacola", titulo: `Pedido #${p.num} aguardando início`, texto: `${nomeDoCliente(p)} · ${minutosDesde(p.criadoEm)}`, secao: "pedidos" }));
   rodadasDaColuna("novo").forEach(({ c, r }) => avisos.push({ tipo: "pedido", icone: "mesa", titulo: `Mesa ${String(c.mesa).padStart(2, "0")}: novo pedido`, texto: `${r.nome || c.nome || "Cliente"} · ${minutosDesde(r.hora)}`, secao: "pedidos" }));
-  Fomito.comandas.abertas().filter((c) => c.pediuConta).forEach((c) => avisos.push({ tipo: "conta", icone: "conta", titulo: `Mesa ${String(c.mesa).padStart(2, "0")} solicitou a conta`, texto: c.contaPedidaEm ? minutosDesde(c.contaPedidaEm) : "", secao: "comandas" }));
+  Fomito.comandas.abertas().filter((c) => c.pediuConta).forEach((c) => avisos.push({ tipo: "conta", icone: "conta", titulo: contaEnviadaPor(c) ? `Mesa ${String(c.mesa).padStart(2, "0")} enviada ao caixa por ${contaEnviadaPor(c)}` : `Mesa ${String(c.mesa).padStart(2, "0")} solicitou a conta`, texto: c.contaPedidaEm ? minutosDesde(c.contaPedidaEm) : "", secao: "comandas" }));
   const repor = precisaRepor().sort((a, b) => (a.situacao === "acabou" ? -1 : 0) - (b.situacao === "acabou" ? -1 : 0));
   const um = (i) => ({ tipo: i.situacao === "acabou" ? "acabou" : "estoque", icone: "estoque", titulo: i.situacao === "acabou" ? `${i.nome} esgotado` : `${i.nome} está no mínimo`, texto: `Saldo: ${qtdTexto(i.atual, i.unidade)}${i.minimo ? ` · mínimo ${qtdTexto(i.minimo, i.unidade)}` : ""}. Reposição necessária.`, secao: "estoque", repor: true });
   if (repor.length <= 3) repor.forEach((i) => avisos.push(um(i)));

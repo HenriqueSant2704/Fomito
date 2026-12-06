@@ -47,7 +47,7 @@ test('junção: pago antes no turno antigo e travas do caminho único', { skip: 
   });
 
   await t.test('pedido "de produção" (só pagoAntes, sem pagamentoMov) cancela pelo JSON do turno', async () => {
-    const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix' } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
+    const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix', esperado: total } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
     await db.query("UPDATE pedidos SET dados = dados - 'pagamentoMov' - 'pagoAntecipado' - 'pagoEm' - 'pagoPor' WHERE num = $1", [p.num]);
     const c = await s.cancelarPedido(p.num, 'Ana', 'desistiu');
     assert.equal(c.pagoAntes.saiuDoCaixa, true);
@@ -69,21 +69,21 @@ test('junção: pago antes no turno antigo e travas do caminho único', { skip: 
   await t.test('dois pagamentos ao mesmo tempo: só um entra', async () => {
     const p = await s.criarPedido({ ...entregaTel }, { equipe: true, por: 'Ana' });
     const r = await Promise.allSettled([
-      s.pagarPedido(p.num, { forma: 'pix' }, 'Ana', 'atendente'),
-      s.pagarPedido(p.num, { forma: 'pix' }, 'Bia', 'atendente'),
+      s.pagarPedido(p.num, { forma: 'pix', esperado: p.total }, 'Ana', 'atendente'),
+      s.pagarPedido(p.num, { forma: 'pix', esperado: p.total }, 'Bia', 'atendente'),
     ]);
     assert.equal(r.filter((x) => x.status === 'fulfilled').length, 1);
     assert.equal((await turnoAberto()).dados.movimentos.filter((x) => x.pedido === p.num).length, 1);
   });
 
   await t.test('"Já foi pago" no Lançar pedido: o atendente não consegue "outro valor" pelo corpo', async () => {
-    const burla = { ...entregaTel, pagoAntes: { forma: 'pix', ajuste: { cobrado: 1, motivo: 'burla' } } };
+    const burla = { ...entregaTel, pagoAntes: { forma: 'pix', esperado: total, ajuste: { cobrado: 1, motivo: 'burla' } } };
     await assert.rejects(() => s.criarPedido(burla, { equipe: true, por: 'Ana', perfil: 'atendente' }), (e) => e.status === 403);
     await assert.rejects(() => s.criarPedido(burla, { equipe: true, por: 'Ana' }), (e) => e.status === 403, 'sem perfil também recusa');
   });
 
   await t.test('pedido pago: desconto e edição recusados', async () => {
-    const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix' } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
+    const p = await s.criarPedido({ ...entregaTel, pagoAntes: { forma: 'pix', esperado: total } }, { equipe: true, por: 'Ana', perfil: 'atendente' });
     await assert.rejects(() => s.ajustarPedido(p.num, { tipo: 'desconto', modo: 'valor', valor: 1, motivo: 'xxx' }, 'Dono', 'admin'), (e) => e.status === 409);
     await assert.rejects(() => s.editarPedido(p.num, { itens: [{ id: produto.id, qtd: 3 }] }, 'Ana'), (e) => e.status === 409);
   });

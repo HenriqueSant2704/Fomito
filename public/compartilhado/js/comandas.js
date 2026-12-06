@@ -55,8 +55,9 @@ window.Fomito = window.Fomito || {};
    * Fecha a conta: a comanda vira um pedido antigo e cada pagamento
    * entra no caixa com o valor recebido e o troco.
    * pagamentos: [{ forma, valor, recebido? }]
+   * esperado (Etapa 3): o total que a tela mostrava; se a conta mudou nesse meio tempo, o servidor recusa (409) para conferir.
    */
-  const fechar = (mesa, { pagamentos, pessoas = 1, ajuste = null }) => Fomito.acao("POST", `/comandas/${mesa}/fechar`, { pagamentos, pessoas, ajuste });
+  const fechar = (mesa, { pagamentos, pessoas = 1, ajuste = null, esperado }) => Fomito.acao("POST", `/comandas/${mesa}/fechar`, { pagamentos, pessoas, ajuste, esperado });
 
   /**
    * Cancelar um pedido da mesa (rodada) ou a comanda inteira, com motivo (atendente e administrador).
@@ -73,7 +74,7 @@ window.Fomito = window.Fomito || {};
     const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
     const itens = (r ? [r] : c.rodadas).flatMap((x) => x.itens).map((it) => `${it.qtd}× ${esc(it.nome || Fomito.produto(it.id)?.nome || "Item")}`);
     const resp = await Fomito.dialogo({
-      titulo: r ? `Cancelar o ${rodada + 1}º pedido da ${mesaTexto(mesa)}?` : `Cancelar a comanda da ${mesaTexto(mesa)}?`,
+      titulo: r ? `Cancelar o ${rotuloPedido(c, rodada)} da ${mesaTexto(mesa)}?` : `Cancelar a comanda da ${mesaTexto(mesa)}?`,
       topo: `
         <div class="cancelar-mesa">
           <div class="cancelar-mesa__itens">${itens.slice(0, 6).join("<br>")}${itens.length > 6 ? `<br><span class="fraco">+ ${itens.length - 6} itens</span>` : ""}</div>
@@ -130,9 +131,12 @@ window.Fomito = window.Fomito || {};
      pelo QR, o nome que a pessoa escreveu; pelo garçom, quem lançou. */
   const esc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
   /** "Miguel" (pelo QR) ou "Garçom Ana" */
-  const quemPediu = (r) => (r.por === "qr" ? (r.nome || "Cliente") : `Garçom${r.quem ? ` ${r.quem}` : ""}`);
-  /** "Miguel · QR da mesa" ou "Lançado por Ana" */
-  const origem = (r) => (r.por === "qr" ? `${r.nome || "Cliente"} · QR da mesa` : (r.quem ? `Lançado por ${r.quem}` : "Garçom"));
+  /* Etapa 3: item acrescentado pela Frente de caixa (por: "caixa") aparece como "Caixa Ana" */
+  const quemPediu = (r) => (r.por === "qr" ? (r.nome || "Cliente") : `${r.por === "caixa" ? "Caixa" : "Garçom"}${r.quem ? ` ${r.quem}` : ""}`);
+  /** "Miguel · QR da mesa", "Lançado por Ana" ou, pela Frente de caixa, "Lançado pelo caixa (Ana)" */
+  const origem = (r) => (r.por === "qr" ? `${r.nome || "Cliente"} · QR da mesa`
+    : r.por === "caixa" ? `Lançado pelo caixa${r.quem ? ` (${r.quem})` : ""}`
+    : (r.quem ? `Lançado por ${r.quem}` : "Garçom"));
   /** Quem fez pedido nesta comanda: o responsável primeiro, depois cada pessoa que pediu pelo QR */
   const integrantes = (c) => {
     const nomes = [];
@@ -142,6 +146,18 @@ window.Fomito = window.Fomito || {};
     });
     return nomes;
   };
+
+  /* Lote 10 (revisão): a rodada dividida (cozinha + itens prontos) conta como UM pedido. A parte sem cozinha que nasceu
+     junto (mesma hora e mesma origem, logo depois da parte da cozinha) é o complemento: "1º pedido · itens prontos".
+     Assim a cozinha vê 1º, 2º, 3º sem pular número, e o garçom vê o mesmo número nas duas partes. */
+  const ehComplemento = (c, i) => {
+    const r = c?.rodadas?.[i];
+    const a = c?.rodadas?.[i - 1];
+    return !!(r?.semCozinha && a && !a.semCozinha && a.hora === r.hora && a.por === r.por);
+  };
+  const numeroPedido = (c, i) => (c?.rodadas || []).slice(0, i + 1).filter((_, j) => !ehComplemento(c, j)).length || i + 1;
+  /** "2º pedido" ou "2º pedido · itens prontos" */
+  const rotuloPedido = (c, i) => `${numeroPedido(c, i)}º pedido${ehComplemento(c, i) ? " · itens prontos" : ""}`;
 
   const STATUS = {
     recebido: { nome: "Recebido", cor: "laranja", icone: "recebido" },
@@ -155,5 +171,5 @@ window.Fomito = window.Fomito || {};
   /** Quantas mesas a loja tem (Configurações → Loja e entrega) */
   const totalMesas = () => Number(Fomito.dados?.lanchonete?.mesas) || 0;
 
-  Fomito.comandas = { abertas, fechadas, daMesa, lancar, trocarPalavra, liberarEquipe, quemPediu, origem, integrantes, esc, statusRodada, pedirConta, fechar, cancelar, total, totalRodada, precoItem, qtdItens, STATUS, PROXIMO, hora, mesaTexto, totalMesas };
+  Fomito.comandas = { abertas, fechadas, daMesa, lancar, trocarPalavra, liberarEquipe, quemPediu, origem, integrantes, ehComplemento, numeroPedido, rotuloPedido, esc, statusRodada, pedirConta, fechar, cancelar, total, totalRodada, precoItem, qtdItens, STATUS, PROXIMO, hora, mesaTexto, totalMesas };
 })();

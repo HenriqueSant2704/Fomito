@@ -63,35 +63,46 @@ window.Fomito = window.Fomito || {};
   const travar = () => { ocupadas++; document.body?.classList.add("ocupado"); };
   const destravar = () => { if (--ocupadas === 0) document.body?.classList.remove("ocupado"); };
 
-  function api(metodo, url, corpo) {
-    if (metodo === "GET") return chamar(metodo, url, corpo);
+  /* opcoes.tempo (ms, Frente de caixa): sem resposta nesse tempo, a chamada é cancelada e vira "sem resposta" (erro sem status). */
+  function api(metodo, url, corpo, opcoes = {}) {
+    if (metodo === "GET") return chamar(metodo, url, corpo, opcoes);
     const chave = `${metodo} ${url} ${corpo === undefined ? "" : JSON.stringify(corpo)}`;
     if (emAndamento.has(chave)) return emAndamento.get(chave);
     /* Enquanto o servidor não responde, os botões ficam travados (sem envio em dobro) */
     travar();
-    const envio = chamar(metodo, url, corpo).finally(() => { emAndamento.delete(chave); destravar(); });
+    const envio = chamar(metodo, url, corpo, opcoes).finally(() => { emAndamento.delete(chave); destravar(); });
     emAndamento.set(chave, envio);
     return envio;
   }
 
-  async function chamar(metodo, url, corpo) {
+  /* Erro de quem chama: status (HTTP) e respondeu = o NOSSO servidor respondeu com a mensagem de erro (JSON com "error").
+     Sem status = sem resposta (rede caiu, tempo esgotado). 5xx do proxy (Render reiniciando) vem sem "error": respondeu = false. */
+  const SEM_RESPOSTA = "Sem conexão com o servidor. Verifique a internet e tente novamente.";
+  async function chamar(metodo, url, corpo, { tempo = 0 } = {}) {
+    const ctl = tempo && typeof AbortController !== "undefined" ? new AbortController() : null;
+    const relogio = ctl ? setTimeout(() => ctl.abort(), tempo) : null;
     let r;
+    let dados = null;
     try {
       r = await fetch(`/api${url}`, {
         method: metodo,
         credentials: "same-origin",
         headers: { "Content-Type": "application/json", "X-Dispositivo": dispositivo, ...(telaDoCliente ? { "X-Tela": "cliente" } : {}) },
         body: corpo === undefined ? undefined : JSON.stringify(corpo),
+        ...(ctl ? { signal: ctl.signal } : {}),
       });
+      dados = await r.json().catch(() => null);
     } catch {
-      throw new Error("Sem conexão com o servidor. Verifique a internet e tente novamente.");
+      throw Object.assign(new Error(SEM_RESPOSTA), { semResposta: true });
+    } finally {
+      clearTimeout(relogio);
     }
-    const dados = await r.json().catch(() => ({}));
+    if (ctl?.signal.aborted) throw Object.assign(new Error(SEM_RESPOSTA), { semResposta: true }); // o tempo acabou enquanto lia a resposta
     if (!r.ok) {
       if (r.status === 401 && Fomito.estado.sessao) setTimeout(() => location.replace("../portal/"), 1200);
-      throw Object.assign(new Error(dados.error || "Não foi possível concluir a operação. Tente novamente."), { status: r.status, codigo: dados.codigo });
+      throw Object.assign(new Error(dados?.error || "Não foi possível concluir a operação. Tente novamente."), { status: r.status, codigo: dados?.codigo, respondeu: !!dados?.error });
     }
-    return dados;
+    return dados ?? {};
   }
 
   /* Texto digitado por clientes e pela equipe (nomes, endereços, observações) nunca vira código na tela:
@@ -175,10 +186,10 @@ window.Fomito = window.Fomito || {};
    * Enquanto espera, os botões ficam travados (evita pedido em dobro).
    * Se der erro, a mensagem aparece sozinha (veja "unhandledrejection" abaixo).
    */
-  async function acao(metodo, url, corpo) {
+  async function acao(metodo, url, corpo, opcoes = {}) {
     travar();
     try {
-      const resposta = await api(metodo, url, corpo);
+      const resposta = await api(metodo, url, corpo, opcoes);
       await sincronizar().catch(() => {});
       return resposta;
     } finally {

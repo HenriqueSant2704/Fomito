@@ -102,7 +102,7 @@ function renderParaServir() {
           <div class="servir__item ${novasProntas.has(`${c.mesa}-${i}`) ? "servir__item--novo" : ""}">
             <div class="servir__mesa"><span class="pequeno">Mesa</span><strong>${String(c.mesa).padStart(2, "0")}</strong></div>
             <div class="pilha" style="gap:2px;flex:1;min-width:0">
-              <span class="pequeno suave">${i + 1}º pedido${r.prontoEm ? ` · pronto às ${comandas.hora(r.prontoEm)}` : ""}</span>
+              <span class="pequeno suave">${comandas.rotuloPedido(c, i)}${r.prontoEm ? ` · pronto às ${comandas.hora(r.prontoEm)}` : ""}</span>
               <span class="forte corta">${r.itens.map((it) => `${it.qtd}× ${it.nome || Fomito.produto(it.id).nome}`).join(", ")}</span>
             </div>
             <button class="btn btn--sucesso btn--sm" data-servir-pronto="${c.mesa},${i}">${icone("check", "ic--sm")} Marcar como servido</button>
@@ -160,7 +160,7 @@ function abrirTirarItem(mesa, ri, ii) {
       <div class="folha tirar-folha" role="dialog" aria-label="Tirar item da conta">
         <div class="folha__topo"><h2>Tirar da conta</h2><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
         <div class="tirar-item__resumo">
-          <span class="rotulo">Mesa ${String(mesa.numero).padStart(2, "0")} · ${ri + 1}º pedido</span>
+          <span class="rotulo">Mesa ${String(mesa.numero).padStart(2, "0")} · ${comandas.rotuloPedido(mesa.comanda, ri)}</span>
           <strong>${item.qtd}× ${esc(nomeItem)}</strong>
           ${item.obs ? `<span class="pequeno suave">Obs.: ${esc(item.obs)}</span>` : ""}
         </div>
@@ -207,10 +207,10 @@ function renderComanda() {
         return `
           <div class="rodada-garcom">
             <div class="entre">
-              <span class="forte pequeno">${i + 1}º pedido · ${comandas.hora(r.hora)}</span>
+              <span class="forte pequeno">${comandas.rotuloPedido(c, i)} · ${comandas.hora(r.hora)}</span>
               <span class="tag tag--${st.cor}">${st.nome}</span>
             </div>
-            <span class="quem-pediu pequeno">${icone(r.por === "qr" ? "grade" : "usuario", "ic--sm")}<span>${r.por === "qr" ? `Pedido de <b>${esc(r.nome || "cliente")}</b> pelo QR da mesa` : `Lançado pelo garçom${r.quem ? ` <b>${esc(r.quem)}</b>` : ""}`}</span></span>
+            <span class="quem-pediu pequeno">${icone(r.por === "qr" ? "grade" : "usuario", "ic--sm")}<span>${r.por === "qr" ? `Pedido de <b>${esc(r.nome || "cliente")}</b> pelo QR da mesa` : (r.por === "caixa" ? `Lançado pelo caixa${r.quem ? ` (<b>${esc(r.quem)}</b>)` : ""}` : `Lançado pelo garçom${r.quem ? ` <b>${esc(r.quem)}</b>` : ""}`)}</span></span>
             ${r.itens.map((item, j) => {
               const p = Fomito.produto(item.id) || { nome: item.nome, fotos: [] };
               return `
@@ -222,7 +222,7 @@ function renderComanda() {
                 </div>`;
             }).join("")}
             ${r.status === "pronto" ? `<button class="btn btn--sucesso btn--sm" data-servir="${i}">${icone("check", "ic--sm")} Marcar como servido</button>` : ""}
-            ${podeTirar ? `<button class="link pequeno cancelar-rodada" data-cancelar-rodada="${i}">${c.rodadas.length > 1 ? `Cancelar o ${i + 1}º pedido` : "Cancelar este pedido"}</button>` : ""}
+            ${podeTirar ? `<button class="link pequeno cancelar-rodada" data-cancelar-rodada="${i}">${c.rodadas.length > 1 ? `Cancelar o ${comandas.rotuloPedido(c, i)}` : "Cancelar este pedido"}</button>` : ""}
           </div>`;
       }).join("")
     : `<div class="comanda__vazia"><span class="vazio__icone">${icone("pedidos", "ic--lg")}</span><p class="suave">Mesa livre.<br>A comanda é aberta quando o cliente faz o pedido pelo QR Code ou quando o primeiro pedido é lançado.</p></div>`;
@@ -241,14 +241,17 @@ function renderComanda() {
       <span class="tag tag--${corTag[m.status]}">${m.status === "conta" ? "Pediu a conta" : rotulo[m.status]}</span>
       <button class="btn-icone comanda__fechar-painel" id="voltarMesas" aria-label="Voltar">${icone("fechar")}</button>
     </div>
-    ${m.status === "conta" ? `<div class="aviso aviso--conta">${icone("conta", "ic--sm")}<span>O cliente pediu a conta pelo celular.</span></div>` : ""}
+    ${m.status === "conta" && contaPeloCliente(c) ? `<div class="aviso aviso--conta">${icone("conta", "ic--sm")}<span>O cliente pediu a conta pelo celular.</span></div>` : ""}
     <div class="comanda__itens">${itensHtml}</div>
     <div class="comanda__rodape">
       <div class="entre"><span class="forte">Total da mesa</span><span class="preco comanda__total">${moeda(totalMesa(m))}</span></div>
       ${podeTirar && c ? `<button class="link pequeno cancelar-comanda" data-cancelar-comanda>${icone("lixo", "ic--sm")} Cancelar a comanda (aberta por engano)</button>` : ""}
+      ${blocoMandarCaixa(c)}
       <div class="comanda__acoes">
         <button class="btn btn--contorno" id="btnLancar">${icone("mais", "ic--sm")} Lançar itens</button>
-        <button class="btn btn--primario" id="btnFechar" ${c ? "" : "disabled"}>Fechar conta</button>
+        ${recebendoNoCaixa(c)
+          ? `<button class="btn btn--primario" id="btnFechar" disabled title="A conta desta mesa está sendo recebida na Frente de caixa">Em recebimento no caixa (${esc(recebendoNoCaixa(c).por)})</button>`
+          : `<button class="btn btn--primario" id="btnFechar" ${c ? "" : "disabled"}>Fechar conta</button>`}
       </div>
     </div>`;
 
@@ -266,6 +269,14 @@ function renderComanda() {
   $("#voltarMesas").onclick = () => painel.classList.remove("aberta");
   painel.onclick = async (e) => {
     if (e.target.closest("[data-trocar-palavra]")) return trocarPalavra(m);
+    /* Lote 10: manda a conta para o caixa (a mesa sobe em Contas para receber da Frente de caixa) ou desfaz o envio */
+    const mandar = e.target.closest("[data-mandar-caixa]");
+    if (mandar) {
+      const sim = mandar.dataset.mandarCaixa === "1";
+      await comandas.pedirConta(m.numero, sim);
+      atualizarTudo();
+      return toast(sim ? `Mesa ${m.numero} enviada ao caixa` : `Envio da mesa ${m.numero} ao caixa desfeito`, sim ? "conta" : "check");
+    }
     if (e.target.closest("[data-liberar-palavra]")) { if (await comandas.liberarEquipe(m.numero)) atualizarTudo(); return; }
     const cancelarRodada = e.target.closest("[data-cancelar-rodada]");
     const cancelarTudo = e.target.closest("[data-cancelar-comanda]");
@@ -392,7 +403,7 @@ function abrirLancamento(mesa) {
             }).join("")}
           </div>` : `<p class="pequeno fraco lancar__vazio">Toque em <b>Adicionar</b> para incluir um item por vez. Para retirar ingredientes ou incluir adicionais, toque em <b>Personalizar</b> no item.</p>`}
         </div>
-        <button class="btn btn--primario btn--bloco" data-enviar ${qtdTotal ? "" : "disabled"}>Enviar para a cozinha${qtdTotal ? ` · ${qtdTotal} ${qtdTotal > 1 ? "itens" : "item"} · ${moeda(valorTotal)}` : ""}</button>
+        <button class="btn btn--primario btn--bloco" data-enviar ${qtdTotal ? "" : "disabled"}>${soSemCozinha(linhas) ? "Enviar pedido" : "Enviar para a cozinha"}${qtdTotal ? ` · ${qtdTotal} ${qtdTotal > 1 ? "itens" : "item"} · ${moeda(valorTotal)}` : ""}</button>
       </div>`;
     const lista = camada.querySelector(".lancar__lista");
     if (lista) lista.scrollTop = rolagem;
@@ -455,13 +466,14 @@ function abrirLancamento(mesa) {
     if (ed) return personalizar({ indice: Number(ed.dataset.editarLinha) });
     if (e.target.closest("[data-enviar]")) {
       const itens = P.paraEnviar(linhas);
+      const prontos = soSemCozinha(linhas); // Lote 10: só itens sem cozinha já entram prontos para servir
       const abriu = !mesa.comanda;
       const c = await comandas.lancar(mesa.numero, itens, mesa.comanda?.nome ? {} : { nome: cliente.nome.trim(), telefone: telDigitos() });
       camada.remove();
       atualizarTudo();
       /* Comanda nova: o garçom passa a palavra-chave para o cliente (quem pedir pelo QR da mesa vai precisar dela) */
       if (abriu && c?.palavra) avisoPalavra(mesa.numero, c.palavra);
-      else toast(`Pedido da mesa ${mesa.numero} enviado para a cozinha`, "chama");
+      else toast(prontos ? `Pedido da mesa ${mesa.numero} registrado: pronto para servir` : `Pedido da mesa ${mesa.numero} enviado para a cozinha`, prontos ? "check" : "chama");
     }
   });
 }
@@ -477,7 +489,37 @@ function abrirLancamento(mesa) {
 const arred = (n) => Math.round(n * 100) / 100;
 const numero = (texto) => Fomito.valor(texto); // aceita "50,00" e "50.00"
 
+/* Lote 10 (decisão do dono): "Mandar para o caixa". Quem pediu a conta: o cliente pelo celular (sem contaPedidaPor nas
+   comandas antigas) ou a equipe (garçom). A mesa sobe para o topo de Contas para receber, na Frente de caixa. */
+/* Lote 10: o pedido só tem itens sem "Vai para a cozinha" (bebidas): entra pronto para servir */
+const soSemCozinha = (linhas) => linhas.length > 0 && linhas.every((l) => Fomito.produto(l.id)?.cozinha === false);
+/* Rodadas prontas já avisadas (revisão do lote 10): a chave é a mesa, a hora e a origem da rodada, e não a posição,
+   que muda quando uma rodada é cancelada (antes, a rodada seguinte avisava de novo) */
+const chaveRodada = (c, r) => `${c.mesa}|${r.hora}|${r.por}|${r.semCozinha ? "s" : "c"}`;
+const prontosAvisados = new Set();
+/* Ao abrir a tela, o que já estava pronto não avisa de novo */
+comandas.abertas().forEach((c) => c.rodadas.forEach((r) => { if (r.status === "pronto") prontosAvisados.add(chaveRodada(c, r)); }));
+const contaPeloCliente = (c) => !c?.contaPedidaPor || c.contaPedidaPor.tipo === "cliente";
+/* Garçom embutido no painel (computador do caixa): sem "Mandar para o caixa" (a pessoa já está no caixa) */
+function blocoMandarCaixa(c) {
+  if (!c || recebendoNoCaixa(c) || document.body.classList.contains("embutido")) return "";
+  if (!c.pediuConta) return `<button class="btn btn--contorno btn--bloco" data-mandar-caixa="1">${icone("conta", "ic--sm")} Mandar para o caixa</button>`;
+  const h = c.contaPedidaEm ? comandas.hora(c.contaPedidaEm) : "";
+  const texto = contaPeloCliente(c) ? `Conta pedida pelo cliente${h ? ` às ${h}` : ""}` : `Enviado ao caixa${h ? ` às ${h}` : ""}${c.contaPedidaPor?.quem ? ` por ${esc(c.contaPedidaPor.quem)}` : ""}`;
+  return `<div class="mandar-caixa pequeno">${icone("check", "ic--sm")}<span>${texto}</span><button class="link pequeno" data-mandar-caixa="0">Desfazer</button></div>`;
+}
+
+/* Etapa 3: a conta da mesa está sendo recebida na Frente de caixa por OUTRA pessoa (o servidor só manda o aviso
+   enquanto vale). "Fechar conta" fica desativado; o servidor também recusa (409). */
+function recebendoNoCaixa(c) {
+  const r = c?.recebendo;
+  const eu = Fomito.estado.sessao?.usuario || usuarioLogado.usuario;
+  return r && r.quem !== eu ? r : null;
+}
+
 function abrirFechamento(mesa) {
+  const outro = recebendoNoCaixa(mesa?.comanda);
+  if (outro) return toast(`A conta desta mesa está sendo recebida no caixa por ${outro.por}.`, "info");
   /* Sem taxa de serviço (decisão do restaurante): a conta é só o consumo */
   const conta = { pessoas: 1, pagamentos: [], forma: "dinheiro", valor: "", recebido: "", caixa: null };
   /* Em qual caixa entra (caixas do restaurante): o do garçom já vem marcado; usou a maquininha de outro, troca */
@@ -651,7 +693,8 @@ function abrirFechamento(mesa) {
     /* Tudo pago: a comanda fecha, vira pedido antigo e os pagamentos vão para o caixa */
     const troco = conta.pagamentos.reduce((s, p) => s + (p.troco || 0), 0);
     try {
-      await comandas.fechar(mesa.numero, { pagamentos: conta.pagamentos, pessoas: conta.pessoas, ajuste: AV.paraEnviar(aj, totalFinal()) });
+      /* esperado (Etapa 3): o total que esta tela mostrava; se a conta mudou (ex.: o caixa acrescentou um item), o servidor recusa */
+      await comandas.fechar(mesa.numero, { pagamentos: conta.pagamentos, pessoas: conta.pessoas, ajuste: AV.paraEnviar(aj, totalFinal()), esperado: totalFinal() });
     } catch (err) {
       conta.pagamentos.pop(); // não deu certo: o último pagamento volta a ficar pendente
       render();
@@ -783,21 +826,26 @@ const verificarMudancasGarcom = () => {
   if (agora === versaoComandas) return;
   const antes = JSON.parse(versaoComandas);
   comandas.abertas().forEach((c) => {
-    const velha = antes.find((x) => x.mesa === c.mesa);
-    if (!velha) return c.rodadas[0]?.por === "qr" && toast(`Mesa ${c.mesa} abriu comanda pelo QR Code${c.nome ? ` (${c.nome})` : ""}`, "mesa"); // a que o próprio garçom abriu não avisa
-    if (c.rodadas.length > velha.rodadas.length) toast(`Mesa ${c.mesa} pediu mais itens`, "chama");
+    let velha = antes.find((x) => x.mesa === c.mesa);
+    if (!velha) {
+      if (c.rodadas[0]?.por === "qr") toast(`Mesa ${c.mesa} abriu comanda pelo QR Code${c.nome ? ` (${c.nome})` : ""}`, "mesa"); // a que o próprio garçom abriu não avisa
+      velha = { rodadas: [], pediuConta: false }; // a parte que já nasce pronta (sem cozinha) avisa abaixo
+    }
+    if (velha.rodadas.length && c.rodadas.length > velha.rodadas.length) toast(`Mesa ${c.mesa} pediu mais itens`, "chama");
     /* Ficou pronto agora: chama o garçom */
     c.rodadas.forEach((r, i) => {
-      if (r.status === "pronto" && velha.rodadas[i]?.status !== "pronto") {
+      if (r.status === "pronto" && !prontosAvisados.has(chaveRodada(c, r))) {
+        prontosAvisados.add(chaveRodada(c, r));
         novasProntas.add(`${c.mesa}-${i}`);
         setTimeout(() => { novasProntas.delete(`${c.mesa}-${i}`); renderParaServir(); }, 4000);
-        alertas.avisar(`Mesa ${String(c.mesa).padStart(2, "0")}: pronto para servir`, `${i + 1}º pedido · ${r.itens.map((it) => `${it.qtd}× ${it.nome || Fomito.produto(it.id).nome}`).join(", ")}`, `mesa-${c.mesa}-${i}`);
+        alertas.avisar(`Mesa ${String(c.mesa).padStart(2, "0")}: pronto para servir`, `${comandas.rotuloPedido(c, i)} · ${r.itens.map((it) => `${it.qtd}× ${it.nome || Fomito.produto(it.id).nome}`).join(", ")}`, `mesa-${c.mesa}-${i}`);
         toast(`Mesa ${c.mesa}: pedido pronto para servir`, "sino");
       }
     });
-    if (c.pediuConta && !velha.pediuConta) {
-      alertas.avisar(`Mesa ${String(c.mesa).padStart(2, "0")} pediu a conta`, "O cliente pediu a conta pelo celular", `conta-${c.mesa}`);
-      toast(`Mesa ${c.mesa} pediu a conta`, "conta");
+    if (c.pediuConta && !velha.pediuConta && !(c.contaPedidaPor?.quem && c.contaPedidaPor.quem === usuarioLogado.nome)) {
+      const titulo = contaPeloCliente(c) ? `Mesa ${String(c.mesa).padStart(2, "0")} pediu a conta` : `Mesa ${String(c.mesa).padStart(2, "0")} enviada ao caixa${c.contaPedidaPor?.quem ? ` por ${c.contaPedidaPor.quem}` : ""}`;
+      alertas.avisar(titulo, contaPeloCliente(c) ? "O cliente pediu a conta pelo celular" : "A conta está no caixa", `conta-${c.mesa}`);
+      toast(titulo, "conta");
     }
   });
   atualizarTudo();

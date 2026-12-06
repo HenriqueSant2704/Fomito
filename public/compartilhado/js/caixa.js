@@ -39,6 +39,10 @@ window.Fomito = window.Fomito || {};
   /** Venda rápida (fora dos lanches) e desfazer uma lançada errado (fica riscada, com o motivo) */
   const vendaRapida = ({ descricao, valor, forma, recebido, itens = [], caixa = null }) => Fomito.acao("POST", "/caixa/venda-rapida", { descricao, valor, forma, recebido, itens, caixa }); // itens: do estoque (ajuste 80)
   const desfazerRapida = (id, motivo) => Fomito.acao("POST", "/caixa/venda-rapida/desfazer", { id, motivo });
+  /** Venda da Frente de caixa lançada errado (Etapa 3): desfaz a venda inteira (todas as formas), com o motivo */
+  /* caixas: dia da venda já fechado, de onde sai a devolução de cada forma ({ dinheiro: id, pix: id, ... }, "Devolver de") */
+  /* hoje: a janela abriu no caso "dia da venda aberto"; se o dia fechou enquanto ela estava aberta, o servidor recusa (409) */
+  const desfazerFrente = (num, motivo, caixas = null, hoje = false) => Fomito.acao("POST", "/frente/desfazer", { num, motivo, ...(caixas ? { caixas } : {}), ...(hoje ? { hoje: true } : {}) });
 
   /** Corrige um pagamento. Retorna o movimento corrigido, ou a mensagem de erro (texto). */
   async function corrigir(id, novo, { motivo }) {
@@ -60,5 +64,5 @@ window.Fomito = window.Fomito || {};
   /* Nomes que aparecem na tela (simples, para qualquer um entender) */
   const NOMES = { sangria: "Levar ao cofre", suprimento: "Trazer troco", fundo: "Abriu com" };
 
-  Fomito.caixa = { estado, aberto, abrir, vendaRapida, desfazerRapida, corrigir, correcoes, fechar, resumo, FORMAS, FORMAS_TODAS, NOMES };
+  Fomito.caixa = { estado, aberto, abrir, vendaRapida, desfazerRapida, desfazerFrente, corrigir, correcoes, fechar, resumo, FORMAS, FORMAS_TODAS, NOMES };
 })();
