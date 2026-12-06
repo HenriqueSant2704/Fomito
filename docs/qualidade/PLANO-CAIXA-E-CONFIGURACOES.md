@@ -233,3 +233,12 @@ Proposta em `PROPOSTA-CATEGORIAS-CARDAPIO.md` (15 → 8 categorias). **Aprovada 
 | 6 | Doces | 1 | (sem mudança) |
 
 Sucos saem prontos do balcão (não vão para a cozinha): Bebidas inteira fica marcada como "não vai para a cozinha" na Etapa 3. Atenção: o painel não reordena itens dentro da categoria; as porções da casa ficam na ordem em que forem movidas.
+
+## 16. Respostas do dono (06/12/2026, Frente de caixa)
+
+| Tema | Decisão |
+|---|---|
+| Acrescentar item em comanda aberta pelo QR | O caixa acrescenta **sem pedir a palavra-chave**; fica registrado "Lançado pelo caixa (nome)" |
+| Cliente sem cadastro na venda direta | **Perguntar ao operador** ao concluir: "Cadastrar este cliente?" |
+| Venda da Frente de caixa de um dia já fechado | **Igual ao pedido pago**: cancela e devolve pelo caixa aberto de hoje, com "Devolver de"; o caixa do dia da venda não muda; o estoque volta |
+| Ativar e desativar caixa | Pedido do dono: interruptor "Caixa ativo" no Editar e "Mostrar desativados" na página Caixas |
