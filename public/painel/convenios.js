@@ -46,7 +46,7 @@ function desenharConvenios() {
 
     <div class="card painel-card">
       <div class="painel-card__topo" style="flex-wrap:wrap">
-        <div class="pilha" style="gap:2px"><h3>Clientes com convênio</h3><span class="pequeno suave">Compram agora e pagam no fechamento. No cardápio, a confirmação é feita pelo CPF.</span></div>
+        <h3>Clientes com convênio</h3>
         <span class="linha" style="gap:8px;flex-wrap:wrap">
           <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaConvenios" placeholder="Nome, empresa ou telefone" value="${escConv(buscaConvenios)}"></label>
           ${ehAdmin ? `<button class="btn btn--primario btn--sm" data-novo-convenio>${icone("mais", "ic--sm")} Novo convênio</button>` : ""}

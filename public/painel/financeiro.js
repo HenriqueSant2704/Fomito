@@ -307,7 +307,6 @@ function desenharMovimentacoes() {
           </table>
         </div>
         ${e.mais ? `<p class="pequeno fraco">Exibindo os 1.000 lançamentos mais recentes. Reduza o período para ver os demais.</p>` : ""}
-        ${e.itens.length ? `<p class="pequeno fraco">Toque em um lançamento para ver os detalhes${e.itens.some((m) => m.origem === "venda") ? " e, nas vendas do dia aberto, corrigir o pagamento" : ""}.</p>` : ""}
         ${rodapeMov(e)}`}
     </div>`;
   if (foco) {
@@ -405,11 +404,42 @@ function desenharContas() {
     <div class="segmentado" role="tablist" aria-label="Cadastro do caixa">${abas.map(([id, nome]) => `<button type="button" role="tab" class="${fin.abaContas === id ? "ativo" : ""}" aria-selected="${fin.abaContas === id}" data-aba-contas="${id}">${nome}</button>`).join("")}</div>
     ${fin.abaContas === "categorias" ? abaCategoriasFin() : `
       <div class="card painel-card fin-total">
-        <div class="pilha" style="gap:2px"><span class="pequeno suave">Saldo atual de todos os caixas</span><span class="fin-total__valor num ${fin.contas.total < 0 ? "valor-saida" : ""}">${moedaC(fin.contas.total)}</span><span class="pequeno fraco">${ativos.length} ${ativos.length === 1 ? "caixa ativo" : "caixas ativos"} · o saldo corresponde à soma de todas as entradas e saídas</span></div>
+        <div class="pilha" style="gap:2px"><span class="pequeno suave">Saldo atual de todos os caixas</span><span class="fin-total__valor num ${fin.contas.total < 0 ? "valor-saida" : ""}">${moedaC(fin.contas.total)}</span><span class="pequeno fraco">${ativos.length} ${ativos.length === 1 ? "caixa ativo" : "caixas ativos"}</span></div>
         <button class="btn btn--primario" data-nova-conta>${icone("mais", "ic--sm")} Novo caixa</button>
       </div>
-      <div class="fin-contas">${finContas().map(cartaoConta).join("")}</div>`}`;
+      <div class="fin-contas">${finContas().map(cartaoConta).join("")}</div>
+      ${blocoFechamentoPermissoes()}`}`;
 }
+
+/* ---------- Fechamento e permissões (decisão do dono, 05/12/2026) ----------
+   A permissão do atendente para fazer o ajuste da diferença saiu do Histórico de fechamentos e veio para cá.
+   Só o administrador vê (a página Configurações › Caixa já é só dele). PUT /financeiro/ajustes/quem, como antes.
+   A trava do mês continua no Histórico de fechamentos (botão "Travar mês"). */
+function blocoFechamentoPermissoes() {
+  if (!ehAdmin) return "";
+  const ligado = Fomito.config.ler().caixa?.atendenteAjusta === true;
+  return `
+    <div class="card painel-card fin-permissoes">
+      <h3>Fechamento e permissões</h3>
+      <div class="campo">
+        <label class="check-linha"><input type="checkbox" data-ajuste-atendente ${ligado ? "checked" : ""}> Permitir que o atendente faça o ajuste da diferença no fechamento</label>
+        <span class="pequeno fraco">O administrador sempre pode fazer ajustes. Cada ajuste fica registrado com o nome do responsável.</span>
+      </div>
+    </div>`;
+}
+
+async function mudarQuemAjusta(caixa) {
+  const atendente = caixa.checked;
+  caixa.disabled = true;
+  try {
+    const r = await Fomito.api("PUT", "/financeiro/ajustes/quem", { atendente });
+    if (Fomito.estado?.config) Fomito.estado.config.caixa = { ...(Fomito.estado.config.caixa || {}), atendenteAjusta: r.atendenteAjusta };
+    toast(r.atendenteAjusta ? "O atendente agora também pode fazer ajustes" : "Somente o administrador pode fazer ajustes", "check");
+  } catch (err) { caixa.checked = !atendente; toast(err.message, "info"); } finally { caixa.disabled = false; }
+}
+document.addEventListener("change", (e) => {
+  if (e.target.matches?.('[data-secao="contas"].secao [data-ajuste-atendente]')) mudarQuemAjusta(e.target);
+});
 
 /* ==========================================================================
    3. JANELAS

@@ -69,8 +69,11 @@ function renderCaixa() {
 function renderFechamentos() {
   const secao = $('[data-secao="fechamentos"].secao');
   if (diaCaixa) { secao.innerHTML = paginaDia(); return; }
-  /* A lista com os filtros, os números do topo e a trava do mês ficam no fechamentos.js */
-  secao.innerHTML = `<button class="link link-voltar" data-ir-secao="caixa">‹ Caixas</button>${paginaFechamentos()}`;
+  /* A lista com os filtros, os números do topo e a trava do mês ficam no fechamentos.js.
+     No topo: "‹ Caixas" à esquerda e, para o administrador, o botão "Travar mês" à direita */
+  secao.innerHTML = `
+    <div class="entre fech-topo"><button class="link link-voltar" data-ir-secao="caixa">‹ Caixas</button>${botaoTravasFech()}</div>
+    ${paginaFechamentos()}`;
 }
 
 /* Redesenha a página do caixa que estiver aberta (Caixas, Histórico de fechamentos ou Movimentações,
@@ -241,7 +244,7 @@ function blocoAjustes(cx) {
   if (!lista.length) return "";
   return `
     <div class="card painel-card">
-      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Descontos e acréscimos</h3><span class="pequeno suave">Valores recebidos abaixo ou acima do total, com o motivo informado por quem recebeu. O caixa e as bolsas já consideram o valor cobrado.</span></div><span class="linha" style="gap:6px;flex-wrap:wrap">${tagsAjuste(totaisAjuste(lista))}</span></div>
+      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Descontos e acréscimos</h3><span class="pequeno fraco">O caixa e as bolsas já consideram o valor cobrado.</span></div><span class="linha" style="gap:6px;flex-wrap:wrap">${tagsAjuste(totaisAjuste(lista))}</span></div>
       <div class="ajustes-lista">${lista.map(linhaAjuste).join("")}</div>
     </div>`;
 }
@@ -319,7 +322,7 @@ function blocoCorrecoes(correcoes) {
   };
   return `
     <div class="card painel-card">
-      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Registro de correções</h3><span class="pequeno suave">Responsável, alteração e motivo de cada correção. Este registro não pode ser apagado.</span></div><span class="tag tag--amarelo">${lotes.length} ${lotes.length > 1 ? "correções" : "correção"}</span></div>
+      <div class="painel-card__topo"><h3>Registro de correções</h3><span class="tag tag--amarelo">${lotes.length} ${lotes.length > 1 ? "correções" : "correção"}</span></div>
       <div class="corr-lista">
         ${lotes.map((l) => {
           const m = l.itens[0].movimento;
@@ -414,7 +417,7 @@ function bolsasDia(r, tipo) {
   const t = TIPO_BOLSA[tipo];
   return `
     <div class="card painel-card">
-      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>${t.titulo}</h3><span class="pequeno suave">Valores levados e devolvidos por cada um, com a conferência da bolsa.</span></div></div>
+      <div class="painel-card__topo"><h3>${t.titulo}</h3></div>
       <div class="bolsas">${bolsas.map(([nome, b]) => cartaoBolsaDia(tipo, nome, b)).join("")}</div>
     </div>`;
 }
@@ -546,7 +549,7 @@ function paginaDia() {
 
     <div class="grade-caixa">
       ${novos ? "" : `      <div class="card painel-card">
-        <div class="pilha" style="gap:2px"><h3>Conferência do caixa</h3><span class="pequeno suave">Composição dos valores calculados pelo sistema e do valor contado.</span></div>
+        <h3>Conferência do caixa</h3>
         <div class="conferir-bloco">
           <span class="conferir-bloco__titulo">${icone("dinheiro", "ic--sm")} Dinheiro na gaveta</span>
           <div class="conferencia">
@@ -602,7 +605,7 @@ function paginaDia() {
     ${blocoAjustes(f)}
 
     <div class="card painel-card">
-      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Pedidos e mesas do dia</h3><span class="pequeno suave">${lista.length} de ${vendas.length} · toque para ver os detalhes</span></div></div>
+      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Pedidos e mesas do dia</h3><span class="pequeno suave">${lista.length} de ${vendas.length}</span></div></div>
       <nav class="filtros">${nomesFiltro.map(([id, nome]) => `<button class="filtro ${filtroDia === id ? "ativo" : ""}" data-filtro-dia="${id}">${nome} <small>${vendas.filter(filtros[id]).length}</small></button>`).join("")}</nav>
       <div class="tabela-rolagem">
         <table class="tabela tabela--dia">
@@ -625,7 +628,7 @@ function paginaDia() {
     </div>
 
     <div class="card painel-card">
-      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Movimentações do caixa</h3><span class="pequeno suave">${grupos.length} · pagamentos com valor recebido e troco, e entradas e saídas da gaveta</span></div></div>
+      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Movimentações do caixa</h3><span class="pequeno suave">${grupos.length}</span></div></div>
       <div class="movs">${grupos.map((g) => cartaoMovimento(g)).join("") || `<div class="suave pequeno" style="text-align:center;padding:24px">Nenhuma movimentação.</div>`}</div>
     </div>
     ${blocoCorrecoes(correcoes)}
@@ -659,7 +662,7 @@ function blocoVendasRapidas(cx, r) {
   return `
     <div class="card painel-card rapidas">
       <div class="painel-card__topo">
-        <div class="pilha" style="gap:2px"><h3>Vendas rápidas</h3><span class="pequeno suave">Balas, chicletes, refrigerantes e outros itens fora do cardápio de lanches. Entram no caixa, mas ficam separadas do total de vendas.</span></div>
+        <div class="pilha" style="gap:2px"><h3>Vendas rápidas</h3><span class="pequeno fraco">Entram no caixa, mas ficam separadas do total de vendas.</span></div>
       </div>
         <div class="rapidas__resumo">
           <div class="rapidas__total"><span class="pequeno suave">Total</span><strong class="num">${moeda(q.total)}</strong><span class="pequeno fraco">${q.qtd} ${q.qtd === 1 ? "venda" : "vendas"}${q.desfeitas ? ` · ${q.desfeitas} desfeita${q.desfeitas > 1 ? "s" : ""}` : ""}</span></div>

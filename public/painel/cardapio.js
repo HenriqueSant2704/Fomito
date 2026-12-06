@@ -117,7 +117,7 @@ function abaCategorias() {
 
 function abaAdicionais() {
   return `
-    <p class="suave pequeno">Adicionais são itens opcionais cobrados à parte (ex.: bacon extra por R$ 4,00). Cada categoria tem a sua lista, e no cadastro de cada produto é possível escolher quais ele oferece. Para um item já incluído no preço, como o espeto da Jantinha, use “Item incluso no preço” no cadastro do produto.${estoqueLigado() ? ` Toque em ${icone("estoque", "ic--sm")} para informar o consumo de estoque de cada adicional (ex.: Bacon = 30 g de bacon).` : ""}</p>
+    ${estoqueLigado() ? `<p class="suave pequeno">Toque em ${icone("estoque", "ic--sm")} para informar o consumo de estoque de cada adicional (ex.: Bacon = 30 g de bacon).</p>` : ""}
     <div class="grade-adicionais">
       ${dados.categorias.map((c) => `
         <div class="card painel-card">
@@ -327,7 +327,7 @@ function editorProduto() {
           <div class="config-pag"><span class="pilha" style="gap:1px"><span>Disponível agora</span><span class="pequeno fraco">Quando desativado, aparece como esgotado</span></span><label class="interruptor"><input type="checkbox" data-campo-check="disponivel" ${p.esgotado ? "" : "checked"}><span></span></label></div>
           <div class="config-pag"><span class="pilha" style="gap:1px"><span>Mostrar em “Os mais pedidos”</span><span class="pequeno fraco">Faixa de destaque no topo do cardápio</span></span><label class="interruptor"><input type="checkbox" data-campo-check="destaque" ${p.destaque ? "checked" : ""}><span></span></label></div>
           <div class="config-pag"><span>Disponível para entrega</span><label class="interruptor"><input type="checkbox" data-campo-check="entrega" ${p.entrega ? "checked" : ""}><span></span></label></div>
-          <div class="config-pag"><span>Disponível para consumo no local</span><label class="interruptor"><input type="checkbox" data-campo-check="local" ${p.local ? "checked" : ""}><span></span></label></div>
+          <div class="config-pag"><span>Disponível para comer no local</span><label class="interruptor"><input type="checkbox" data-campo-check="local" ${p.local ? "checked" : ""}><span></span></label></div>
         </div>
         <div class="card painel-card">
           <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Prévia no cardápio</h3><span class="pequeno fraco">Como o produto aparece na lista para o cliente</span></div></div>

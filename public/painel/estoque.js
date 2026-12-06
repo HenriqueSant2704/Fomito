@@ -205,7 +205,7 @@ function abaCompras() {
   return `
     <div class="card painel-card">
       <div class="painel-card__topo" style="flex-wrap:wrap">
-        <div class="pilha" style="gap:2px"><h3>Compras</h3><span class="pequeno suave">Cada compra entra no estoque e atualiza o custo médio. Na importação da nota fiscal, o novo fornecedor é cadastrado automaticamente.</span></div>
+        <h3>Compras</h3>
         <span class="linha" style="gap:8px;flex-wrap:wrap">
           <label class="btn btn--secundario btn--sm" for="arquivoNota">${icone("enviar", "ic--sm")} Importar XML da nota</label>
           <input type="file" id="arquivoNota" accept=".xml,text/xml,application/xml" hidden>
@@ -274,7 +274,7 @@ function abaFornecedores() {
   return `
     <div class="card painel-card">
       <div class="painel-card__topo" style="flex-wrap:wrap">
-        <div class="pilha" style="gap:2px"><h3>Fornecedores</h3><span class="pequeno suave">Fornecedores da loja. Os fornecedores importados pela nota fiscal são cadastrados automaticamente, com CNPJ, telefone e endereço.</span></div>
+        <h3>Fornecedores</h3>
         <button class="btn btn--primario btn--sm" data-novo-fornecedor>${icone("mais", "ic--sm")} Novo fornecedor</button>
       </div>
       <div id="listaFornecedores">${listaFornecedores()}</div>
@@ -353,7 +353,7 @@ function abaMovimentos() {
   return `
     <div class="card painel-card">
       <div class="painel-card__topo" style="flex-wrap:wrap">
-        <div class="pilha" style="gap:2px"><h3>Movimentações</h3><span class="pequeno suave">Todas as entradas e saídas: pedidos (baixa automática), compras, vendas rápidas, contagens e ajustes.</span></div>
+        <h3>Movimentações</h3>
         <span class="linha filtros-estoque" style="gap:8px;flex-wrap:wrap">
           <select class="input input--sm" data-mov-filtro="dias" aria-label="Período">${[["1", "Hoje"], ["7", "7 dias"], ["30", "30 dias"], ["90", "90 dias"]].map(([v, t]) => `<option value="${v}" ${f.dias === v ? "selected" : ""}>${t}</option>`).join("")}</select>
           <select class="input input--sm" data-mov-filtro="item" aria-label="Item"><option value="">Todos os itens</option>${estItens().map((i) => `<option value="${i.id}" ${String(f.item) === String(i.id) ? "selected" : ""}>${estEsc(i.nome)}</option>`).join("")}</select>
@@ -396,8 +396,7 @@ async function carregarRelatorio() {
 
 function abaRelatorio() {
   return `
-    <div class="entre" style="flex-wrap:wrap;gap:10px">
-      <p class="suave pequeno" style="margin:0">Compras da loja, consumo de cada item pelos pedidos e perdas no período.</p>
+    <div class="pagina-acoes">
       <nav class="filtros">${[["7", "7 dias"], ["30", "30 dias"], ["90", "90 dias"]].map(([v, t]) => `<button class="filtro ${est.relDias === v ? "ativo" : ""}" data-rel-dias="${v}">${t}</button>`).join("")}</nav>
     </div>
     <div id="conteudoRelatorio">${conteudoRelatorio()}</div>`;

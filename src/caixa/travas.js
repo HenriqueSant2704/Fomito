@@ -26,7 +26,7 @@ async function mesTravado(c, data) {
 /** Recusa mexer em algo com data dentro de mês travado */
 async function exigirAberto(c, data) {
   if (await mesTravado(c, data)) {
-    falhar(409, `O mês de ${nomeMes(mesDe(data))} está travado: nada com data dentro dele pode ser lançado, cancelado ou alterado. Só o administrador destrava (Histórico de fechamentos → Trava do mês).`);
+    falhar(409, `O mês de ${nomeMes(mesDe(data))} está travado: nada com data dentro dele pode ser lançado, cancelado ou alterado. Só o administrador destrava (Histórico de fechamentos → Travar mês).`);
   }
 }
 

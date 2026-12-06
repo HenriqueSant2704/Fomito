@@ -279,7 +279,7 @@ function renderComandas() {
 
     <div class="duas-colunas">
       <div class="card painel-card">
-        <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Comandas fechadas hoje</h3><span class="pequeno suave">Quando o garçom fecha a conta, a comanda passa para o histórico.</span></div></div>
+        <div class="painel-card__topo"><h3>Comandas fechadas hoje</h3></div>
         <div class="tabela-rolagem">
           <table class="tabela">
             <thead><tr><th>Nº</th><th>Mesa</th><th>Período</th><th>Itens</th><th>Pagamento</th><th class="dir">Total</th></tr></thead>
@@ -299,12 +299,10 @@ function renderComandas() {
       </div>
 
       <div class="card painel-card">
-        <div class="pilha" style="gap:2px"><h3>QR Code das mesas</h3><span class="pequeno suave">Cada mesa possui um QR Code próprio. Ao ler o código, o cardápio abre com o número da mesa e o pedido é registrado na comanda correspondente.</span></div>
+        <h3>QR Code das mesas</h3>
         ${blocoQrMesa()}
       </div>
-    </div>
-
-    <p class="pequeno fraco">Toque em uma mesa para ver os pedidos, lançar itens ou fechar a conta (por exemplo, quando o cliente paga no caixa).</p>`;
+    </div>`;
 }
 
 /* QR Code de verdade de cada mesa: leva um código difícil de adivinhar (?m=abc123),

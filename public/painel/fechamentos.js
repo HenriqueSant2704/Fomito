@@ -136,12 +136,7 @@ function cartaoSessoesDia(sessoes) {
   if (!lista.length) return "";
   return `
     <div class="card painel-card">
-      <div class="painel-card__topo">
-        <div class="pilha" style="gap:2px">
-          <h3>Caixas do dia</h3>
-          <span class="pequeno suave">Cada caixa foi fechado separadamente, com o valor esperado pelo sistema e o valor contado.${podeAjustarFech() ? " Em caso de falta ou sobra, use Fazer ajuste: a diferença continua registrada e o caixa fica conferido." : ""}${ehAdmin ? " Em caso de erro de contagem ou valor localizado depois, use Revisar contagem." : ""}</span>
-        </div>
-      </div>
+      <div class="painel-card__topo"><h3>Caixas do dia</h3></div>
       <div class="fech-sessoes">${lista.map(linhaSessaoFech).join("")}</div>
     </div>`;
 }
@@ -191,49 +186,85 @@ async function janelaRevisar(id) {
 
 /* ==========================================================================
    4. Trava do mês (só administrador)
+   --------------------------------------------------------------------------
+   Decisão do dono (05/12/2026): sem cartão na página. No topo do Histórico de
+   fechamentos fica o botão "Travar mês", que abre a janela com os meses, a
+   situação de cada um e os botões Travar e Destravar (GET /financeiro/travas,
+   POST /financeiro/travas e /financeiro/travas/:mes/destravar, como antes).
+   O mês anterior já encerrado e ainda aberto ganha um ponto no botão.
    ========================================================================== */
-function cartaoTravas() {
-  if (!ehAdmin || !fech.travas) return "";
-  const meses = fech.travas.meses.slice(0, 6);
-  const maiuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1);
-  return `
-    <div class="card painel-card">
-      <div class="painel-card__topo">
-        <div class="pilha" style="gap:2px">
-          <h3>${icone("cadeado", "ic--sm")} Trava do mês</h3>
-          <span class="pequeno suave">Trave o mês após a conferência (ex.: depois do envio ao contador). Com o mês travado, nenhum registro com data no período pode ser lançado, cancelado, editado ou revisado. Somente o administrador pode destravá-lo, informando o motivo.</span>
-        </div>
-      </div>
-      <div class="fech-meses">
-        ${meses.map((m) => `
-          <div class="fech-mes ${m.travado ? "fech-mes--travado" : ""}">
-            <div class="pilha" style="gap:2px;min-width:0">
-              <span class="forte">${maiuscula(m.nome)}</span>
-              <span class="pequeno fraco">${m.travado ? `Travado por ${escFech(m.por)} em ${quandoFech(m.em)}` : m.em ? `Destravado por ${escFech(m.por)}: “${escFech(m.motivo)}”` : "Aberto para correções"}</span>
-            </div>
-            ${m.travado
-              ? `<button class="btn btn--contorno btn--sm" data-destravar-mes="${m.mes}">Destravar mês</button>`
-              : `<button class="btn btn--primario btn--sm" data-travar-mes="${m.mes}">${icone("cadeado", "ic--sm")} Travar mês</button>`}
-          </div>`).join("")}
-      </div>
-      <span class="pequeno fraco">O mês atual (${escFech(fech.travas.atual.split("-").reverse().join("/"))}) só pode ser travado após o seu encerramento.</span>
-    </div>`;
+async function carregarTravasFech() {
+  fech.travas = await Fomito.api("GET", "/financeiro/travas");
+  return fech.travas;
+}
+/* O mês anterior é o primeiro da lista (o servidor manda do mais novo para o mais antigo, até o mês passado) */
+const mesAnteriorAbertoFech = () => { const m = fech.travas?.meses?.[0]; return !!m && !m.travado; };
+
+/** Botão do topo da página (caixa.js, renderFechamentos) */
+function botaoTravasFech() {
+  if (!ehAdmin) return "";
+  const aviso = mesAnteriorAbertoFech();
+  return `<button class="btn btn--contorno btn--sm fech-travas-botao" data-janela-travas ${aviso ? 'title="Mês anterior aberto: ainda não foi travado" aria-label="Travar mês (mês anterior aberto)"' : ""}>
+    ${icone("cadeado", "ic--sm")} Travar mês${aviso ? `<span class="fech-travas-ponto" aria-hidden="true"></span>` : ""}</button>`;
 }
 
-function janelaTravarMes(mes, travar) {
+function listaTravasHtml() {
+  const maiuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+  return `
+    <div class="fech-meses fech-meses--janela">
+      ${fech.travas.meses.slice(0, 12).map((m) => `
+        <div class="fech-mes ${m.travado ? "fech-mes--travado" : ""}">
+          <div class="pilha" style="gap:2px;min-width:0">
+            <span class="forte">${maiuscula(m.nome)}</span>
+            <span class="pequeno fraco">${m.travado ? `Travado por ${escFech(m.por)} em ${quandoFech(m.em)}` : m.em ? `Destravado por ${escFech(m.por)}: “${escFech(m.motivo)}”` : "Aberto para correções"}</span>
+          </div>
+          ${m.travado
+            ? `<button class="btn btn--contorno btn--sm" data-destravar-mes="${m.mes}">Destravar</button>`
+            : `<button class="btn btn--primario btn--sm" data-travar-mes="${m.mes}">${icone("cadeado", "ic--sm")} Travar</button>`}
+        </div>`).join("")}
+    </div>
+    <span class="pequeno fraco">O mês atual (${escFech(fech.travas.atual.split("-").reverse().join("/"))}) só pode ser travado após o seu encerramento.</span>`;
+}
+
+/** A janela com os meses (os últimos 12). Travar ou destravar abre a confirmação por cima; ao confirmar, a lista se atualiza.
+    Toque duplo não abre duas janelas nem duas confirmações: com uma aberta (ou carregando), o toque é ignorado */
+let abrindoTravasFech = false;
+async function janelaTravasFech() {
+  if (abrindoTravasFech || $("[data-lista-travas]")) return;
+  if (!fech.travas) {
+    abrindoTravasFech = true;
+    try { await carregarTravasFech(); } catch (err) { return toast(err.message, "info"); } finally { abrindoTravasFech = false; }
+  }
+  const camada = janelaFin("Travar mês", `
+    <p class="suave pequeno">Com o mês travado, nenhum registro com data no período pode ser lançado, cancelado, editado ou revisado. Somente o administrador pode destravá-lo, informando o motivo.</p>
+    <div class="pilha" style="gap:10px" data-lista-travas>${listaTravasHtml()}</div>`, () => {}, { largura: 560 });
+  const redesenhar = () => { const lista = $("[data-lista-travas]", camada); if (lista) lista.innerHTML = listaTravasHtml(); };
+  camada.addEventListener("click", (e) => {
+    if ($("[data-confirma-trava]")) return; // a confirmação de um mês já está aberta
+    const travar = e.target.closest("[data-travar-mes]");
+    if (travar) return janelaTravarMes(travar.dataset.travarMes, true, redesenhar);
+    const destravar = e.target.closest("[data-destravar-mes]");
+    if (destravar) return janelaTravarMes(destravar.dataset.destravarMes, false, redesenhar);
+  });
+}
+
+function janelaTravarMes(mes, travar, depois) {
   const m = fech.travas.meses.find((x) => x.mes === mes);
   janelaFin(travar ? `Travar ${m.nome}` : `Destravar ${m.nome}`, `
     <p class="suave pequeno">${travar
       ? "Após o travamento, nenhum registro com data neste mês pode ser lançado, cancelado, editado ou revisado. Uma revisão de fechamento deste mês será registrada como ajuste com a data em que for feita."
       : "O mês volta a aceitar lançamentos, cancelamentos e revisões com data no período. O responsável e o motivo do destravamento ficam registrados."}</p>
     <div class="campo"><label for="finMotivo">Motivo ${travar ? "(opcional)" : '<span class="obrigatorio">*</span>'}</label><input id="finMotivo" class="input" maxlength="200" placeholder="${travar ? "Ex.: conferido e enviado ao contador" : "Ex.: correção solicitada pelo contador"}"></div>
-    <button class="btn ${travar ? "btn--primario" : "btn--perigo"} btn--bloco" data-ok>${icone(travar ? "cadeado" : "check", "ic--sm")} ${travar ? "Travar o mês" : "Destravar o mês"}</button>`,
+    <button class="btn ${travar ? "btn--primario" : "btn--perigo"} btn--bloco" data-ok data-confirma-trava>${icone(travar ? "cadeado" : "check", "ic--sm")} ${travar ? "Travar o mês" : "Destravar o mês"}</button>`,
   async (c, erro) => {
     const motivo = $("#finMotivo", c).value.trim();
     if (!travar && !motivo) return erro("Informe o motivo do destravamento do mês.");
     if (travar) await Fomito.api("POST", "/financeiro/travas", { mes, motivo });
     else await Fomito.api("POST", `/financeiro/travas/${mes}/destravar`, { motivo });
     toast(`${m.nome.charAt(0).toUpperCase() + m.nome.slice(1)} ${travar ? "travado" : "destravado"}`, "check");
+    /* A situação dos meses vem de novo do servidor (também com o período personalizado sem datas, em que a lista não recarrega) */
+    await carregarTravasFech().catch(() => {});
+    depois?.();
     atualizarFechamentos();
   });
 }
@@ -245,12 +276,7 @@ document.addEventListener("click", (e) => {
   if (!e.target.closest?.('[data-secao="fechamentos"].secao')) return;
   const revisar = e.target.closest("[data-revisar-sessao]");
   if (revisar) return janelaRevisar(Number(revisar.dataset.revisarSessao));
-  const quem = e.target.closest("[data-ajuste-atendente]");
-  if (quem) return mudarQuemAjusta(quem);
-  const travar = e.target.closest("[data-travar-mes]");
-  if (travar) return janelaTravarMes(travar.dataset.travarMes, true);
-  const destravar = e.target.closest("[data-destravar-mes]");
-  if (destravar) return janelaTravarMes(destravar.dataset.destravarMes, false);
+  if (e.target.closest("[data-janela-travas]")) return janelaTravasFech();
 });
 
 /* ==========================================================================
@@ -465,14 +491,12 @@ function kpisFech(lista) {
   const emAberto = lista.filter((a) => estadoFech(a, f.onde) === "aberto").length;
   const ajEntrada = lista.reduce((s, a) => s + ajEntradaFech(a, f.onde), 0);
   const ajSaida = lista.reduce((s, a) => s + ajSaidaFech(a, f.onde), 0);
-  const vendido = lista.reduce((s, a) => s + a.vendas, 0);
   const semAjustes = sobras - faltas;
   const resultado = semAjustes + ajEntrada - ajSaida;
   const vezes = (q) => `${q} ${q === 1 ? "fechamento" : "fechamentos"}`;
   return `
     <div class="kpis fech-kpis">
       <div class="card kpi"><span class="kpi__rotulo">Fechamentos</span><span class="kpi__valor num">${n}</span><span class="pequeno fraco">${bateram} sem diferença${comAjuste ? ` (${comAjuste} com ajuste)` : ""} · ${emAberto} em aberto</span></div>
-      <div class="card kpi"><span class="kpi__rotulo">Vendido nos caixas</span><span class="kpi__valor num">${moedaFech(vendido)}</span><span class="pequeno fraco">${n ? `média de ${moedaFech(Math.round(vendido / n))} por fechamento` : "nenhum caixa"}</span></div>
       <button class="card kpi rel-kpi--saida fech-kpi ${f.resultado === "faltou" ? "fech-kpi--ativo" : ""}" data-fech-resultado="${f.resultado === "faltou" ? "" : "faltou"}" title="Ver somente fechamentos com falta"><span class="kpi__rotulo">Faltas ${icone("seta", "ic--sm")}</span><span class="kpi__valor num">${moedaFech(faltas)}</span><span class="pequeno fraco">${qtdFaltou ? `em ${vezes(qtdFaltou)}` : "nenhuma falta"}${ajEntrada ? ` · ${moedaFech(ajEntrada)} ajustado` : ""}</span></button>
       <button class="card kpi rel-kpi--entrada fech-kpi ${f.resultado === "sobrou" ? "fech-kpi--ativo" : ""}" data-fech-resultado="${f.resultado === "sobrou" ? "" : "sobrou"}" title="Ver somente fechamentos com sobra"><span class="kpi__rotulo">Sobras ${icone("seta", "ic--sm")}</span><span class="kpi__valor num">${moedaFech(sobras)}</span><span class="pequeno fraco">${qtdSobrou ? `em ${vezes(qtdSobrou)}` : "nenhuma sobra"}${ajSaida ? ` · ${moedaFech(ajSaida)} ajustado` : ""}</span></button>
       <div class="card kpi rel-kpi--total"><span class="kpi__rotulo">Resultado</span><span class="kpi__valor num ${resultado < 0 ? "valor-saida" : ""}">${resultado < 0 ? "−\u00A0" : resultado > 0 ? "+\u00A0" : ""}${moedaFech(Math.abs(resultado))}</span><span class="pequeno fraco">${ajEntrada || ajSaida ? `com os ajustes · sem ajustes: ${semAjustes < 0 ? "−\u00A0" : semAjustes > 0 ? "+\u00A0" : ""}${moedaFech(Math.abs(semAjustes))}` : "sobras − faltas"}</span></div>
@@ -560,7 +584,7 @@ function tabelaFech(lista) {
   return `
     <div class="tabela-rolagem">
       <table class="tabela tabela--fechamentos fech-tabela">
-        <thead><tr><th>Dia</th><th>Caixa</th><th class="dir">Vendas</th><th>Dinheiro</th><th>Cartão</th><th class="dir">Pix <span class="fraco">registro</span></th><th>Fechado por</th><th></th></tr></thead>
+        <thead><tr><th>Dia</th><th>Caixa</th><th class="dir">Vendas</th><th>Dinheiro<span class="fech-th-sub">contado <span class="fech-de">de</span> esperado</span></th><th>Cartão<span class="fech-th-sub">contado <span class="fech-de">de</span> esperado</span></th><th class="dir">Pix <span class="fraco">registro</span></th><th>Fechado por</th><th></th></tr></thead>
         <tbody>${corpo}</tbody>
       </table>
     </div>`;
@@ -583,10 +607,7 @@ function resultadoFechHtml() {
     ${kpisFech(lista)}
     <div class="card painel-card">
       <div class="painel-card__topo">
-        <div class="pilha" style="gap:2px">
-          <h3>${filtrado ? `${lista.length} de ${todos.length} fechamentos` : `${todos.length} ${todos.length === 1 ? "fechamento" : "fechamentos"}`} <span class="suave" style="font-weight:500">· ${periodoTextoFech()}</span></h3>
-          <span class="pequeno suave">Cada caixa é fechado separadamente: uma linha por fechamento. Toque para ver o dia completo${podeAjustarFech() ? " e fazer o ajuste da diferença" : ""}. Valores: contado <span class="fech-de">de</span> esperado.</span>
-        </div>
+        <h3>${filtrado ? `${lista.length} de ${todos.length} fechamentos` : `${todos.length} ${todos.length === 1 ? "fechamento" : "fechamentos"}`} <span class="suave" style="font-weight:500">· ${periodoTextoFech()}</span></h3>
         ${lista.length ? `<button class="btn btn--contorno btn--sm" data-fech-csv title="Planilha para o Excel com a lista filtrada">${icone("nota", "ic--sm")} CSV</button>` : ""}
       </div>
       ${fech.erro ? `<p class="form-erro">${escFech(fech.erro)}</p>` : ""}
@@ -600,9 +621,7 @@ function paginaFechamentos() {
   const todos = fech.lista ? fech.lista.map(analisarFech) : [];
   return `
     ${filtrosFech(todos)}
-    <div data-fech-resultado-area>${resultadoFechHtml()}</div>
-    ${cartaoTravas()}
-    ${cartaoQuemAjusta()}`;
+    <div data-fech-resultado-area>${resultadoFechHtml()}</div>`;
 }
 
 const redesenharResultadoFech = () => { const area = $("[data-fech-resultado-area]"); if (area) area.innerHTML = resultadoFechHtml(); };
@@ -697,8 +716,8 @@ function conferirNovoFechamento() {
    O fechamento continua mostrando que faltou (o contado não muda); com o
    ajuste ele passa a aparecer como "Bateu com ajuste" e os filtros separam
    "Bateu de verdade" de "Bateu com ajuste".
-   Quem pode: o administrador sempre; o atendente se a loja ligar (cartão
-   "Quem faz o ajuste", só para o administrador). O servidor confere tudo
+   Quem pode: o administrador sempre; o atendente se a loja ligar (Configurações › Caixa ›
+   Fechamento e permissões, só para o administrador). O servidor confere tudo
    (src/caixa/ajustes.js).
    ========================================================================== */
 const podeAjustarFech = () => ehAdmin || (usuarioLogado.perfil === "atendente" && Fomito.config.ler().caixa?.atendenteAjusta === true);
@@ -758,7 +777,7 @@ async function janelaAjusteFech(id) {
     <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} Registrar ajuste</button>` : "";
   const camada = janelaFin(`Ajuste do fechamento · ${nome}`, `
     <p class="suave pequeno">O fechamento continua registrando que ${textoDif(s.diferenca)}. O ajuste torna o caixa conferido: nos filtros, ele aparece como <b>Conferido com ajuste</b>, separado dos fechamentos sem diferença.</p>
-    ${s.mesTravado ? `<div class="fin-aviso">${icone("cadeado", "ic--sm")}<span><b>Mês travado.</b> Nenhum registro com data no período pode ser lançado ou desfeito. Para ajustar, destrave o mês em Histórico de fechamentos → Trava do mês.</span></div>` : ""}
+    ${s.mesTravado ? `<div class="fin-aviso">${icone("cadeado", "ic--sm")}<span><b>Mês travado.</b> Nenhum registro com data no período pode ser lançado ou desfeito. Para ajustar, destrave o mês em Histórico de fechamentos → Travar mês.</span></div>` : ""}
     <div class="fin-detalhe">
       ${linha("Dia do caixa", dataCx)}
       ${linha("Fechado por", `${escFech(s.fechadaPor || "-")} · ${quandoFech(s.fechadaEm)}`)}
@@ -804,31 +823,8 @@ async function janelaAjusteFech(id) {
   });
 }
 
-/** Cartão do administrador: o atendente também pode fazer ajuste? (depende de como a loja trabalha) */
-function cartaoQuemAjusta() {
-  if (!ehAdmin) return "";
-  const ligado = Fomito.config.ler().caixa?.atendenteAjusta === true;
-  return `
-    <div class="card painel-card">
-      <div class="painel-card__topo">
-        <div class="pilha" style="gap:2px">
-          <h3>${icone("ajustes", "ic--sm")} Permissão para ajuste da diferença</h3>
-          <span class="pequeno suave">O administrador sempre pode fazer ajustes. Se o atendente também for responsável pela conferência do caixa, ative esta opção. Cada ajuste fica registrado com o nome do responsável.</span>
-        </div>
-      </div>
-      <label class="check-linha"><input type="checkbox" data-ajuste-atendente ${ligado ? "checked" : ""}> Permitir que o atendente faça ajustes</label>
-    </div>`;
-}
-
-async function mudarQuemAjusta(caixa) {
-  const atendente = caixa.checked;
-  caixa.disabled = true;
-  try {
-    const r = await Fomito.api("PUT", "/financeiro/ajustes/quem", { atendente });
-    if (Fomito.estado?.config) Fomito.estado.config.caixa = { ...(Fomito.estado.config.caixa || {}), atendenteAjusta: r.atendenteAjusta };
-    toast(r.atendenteAjusta ? "O atendente agora também pode fazer ajustes" : "Somente o administrador pode fazer ajustes", "check");
-  } catch (err) { caixa.checked = !atendente; toast(err.message, "info"); } finally { caixa.disabled = false; }
-}
+/* A permissão do atendente para o ajuste (quem pode) fica em Configurações › Caixa › Fechamento e permissões
+   (financeiro.js, blocoFechamentoPermissoes), por decisão do dono (05/12/2026) */
 
 /* "Fazer ajuste" na lista fica dentro da linha que abre o dia: este toque é tratado antes (fase de captura) */
 document.addEventListener("click", (e) => {

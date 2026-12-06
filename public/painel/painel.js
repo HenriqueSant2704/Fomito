@@ -29,7 +29,6 @@ const iniciais = (nome) => nome.split(" ").map((p) => p[0]).slice(0, 2).join("")
 /* ---------- 1. DADOS ----------
    Os números da Visão geral vêm prontos do servidor (Fomito.estado.relatorio). */
 const relatorio = () => Fomito.estado.relatorio || { hoje: {}, ontem: {}, semana: [], categorias: [], entrega: 0, local: 0, maisVendidos: [] };
-const hojeExtenso = () => new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
 
 /* Pedidos de entrega e balcão: ficam em compartilhado/js/pedidos.js, os mesmos
    que o cliente acompanha e o motoboy entrega. Os das mesas vêm das comandas.
@@ -57,23 +56,24 @@ const nomeItem = (item) => item[5] || Fomito.produto(item[0]).nome;
 /* Último pedido real de entrega (botão "Usar o último pedido real" da prévia da notinha) */
 const ultimoPedidoEntrega = () => lerPedidos().find((x) => x.modo === "entrega");
 
+/* Título de cada página. Sem a descrição embaixo (pedido do dono, 05/12/2026: telas mais limpas, como a página Caixas) */
 const titulos = {
-  dashboard: ["Visão geral", ""],
-  pedidos: ["Pedidos", "Acompanhe e avance os pedidos em tempo real."],
-  frente: ["Frente de caixa", "Vendas no balcão: venda rápida e pedidos registrados na loja."],
-  caixa: ["Caixas", ""], // sem subtítulo (conferência do dono): só o título e os botões
-  movimentacoes: ["Movimentações", "Tudo o que entrou e saiu dos caixas, numa lista só."],
-  fechamentos: ["Histórico de fechamentos", "Caixas já fechados: vendas, valores conferidos e diferenças. Filtre os fechamentos com diferença e toque em um dia para ver os detalhes."],
-  relatorios: ["Relatórios", "Fluxo de caixa por categoria e por dia, saldo de cada caixa em uma data, sobras e faltas, formas de pagamento e descontos."],
-  contas: ["Configurações · Caixa", "Cadastro dos caixas onde o dinheiro da loja é mantido (gaveta, cofre, banco, maquininha), com o saldo de cada um, e as categorias."],
-  comandas: ["Comandas", "Mesas abertas pelo QR Code ou pelo garçom, contas fechadas e os QR Codes das mesas."],
-  cardapio: ["Cardápio", "Produtos, fotos, categorias, adicionais e a vitrine do topo."],
-  estoque: ["Estoque", "Ingredientes e revenda, compras, fornecedores e todas as entradas e saídas do estoque."],
-  clientes: ["Clientes", "Clientes da loja: cadastros feitos pelo app, pelo Lançar pedido e em Novo cliente."],
-  avaliacoes: ["Avaliações", "Avaliações dos clientes sobre os pedidos: estrelas, comentários e sugestões."],
-  convenios: ["Convênios", "Clientes que compram agora e pagam no fechamento: saldo devedor, extrato e recebimentos."],
-  equipe: ["Equipe", "Crie o acesso de atendentes, garçons e motoboys. Cada um acessa pelo Portal e é direcionado à sua tela."],
-  configuracoes: ["Configurações", "Sua marca, WhatsApp, impressora e o funcionamento da loja."],
+  dashboard: "Visão geral",
+  pedidos: "Pedidos",
+  frente: "Frente de caixa",
+  caixa: "Caixas",
+  movimentacoes: "Movimentações",
+  fechamentos: "Histórico de fechamentos",
+  relatorios: "Relatórios",
+  contas: "Configurações · Caixa",
+  comandas: "Comandas",
+  cardapio: "Cardápio",
+  estoque: "Estoque",
+  clientes: "Clientes",
+  avaliacoes: "Avaliações",
+  convenios: "Convênios",
+  equipe: "Equipe",
+  configuracoes: "Configurações",
 };
 
 /* ---------- 2. NAVEGAÇÃO ---------- */
@@ -108,10 +108,9 @@ function abrirSecao(nome) {
     mostrarGrupo(b.dataset.grupoMenu, b.dataset.grupoMenu === grupoAtual);
   });
   $$(".secao").forEach((s) => (s.hidden = s.dataset.secao !== nome));
-  $("#tituloSecao").textContent = titulos[nome][0];
-  $("#barraSecao").textContent = titulos[nome][0];
+  $("#tituloSecao").textContent = titulos[nome];
+  $("#barraSecao").textContent = titulos[nome];
   menuMovel(false);
-  $("#subtituloSecao").textContent = nome === "dashboard" ? `Resumo de hoje, ${hojeExtenso()}.` : titulos[nome][1];
   renderizadores[nome]();
 }
 
@@ -349,32 +348,32 @@ function variacao(hoje, ontem, menorMelhor = false) {
 }
 
 /* ---------- Visão geral: saldo atual de cada caixa (pedido do dono, 02/12/2026) ----------
-   Vem do estado (caixa.novo.caixas), então se atualiza sozinho a cada movimento. Valores em centavos. */
+   Vem do estado (caixa.novo.caixas), então se atualiza sozinho a cada movimento. Valores em centavos.
+   Resumido (pedido do dono, 05/12/2026): só o saldo de cada caixa, sem dividir em dinheiro, cartão e Pix.
+   O tipo do caixa vai em letra pequena embaixo do nome (como na página Caixas), sem coluna própria. */
 const TIPOS_CAIXA = { dinheiro_fisico: "Dinheiro físico", conta_bancaria: "Conta bancária", carteira_digital: "Maquininha / carteira digital", app_delivery: "App de delivery", entregador: "Caixa do entregador", outro: "Outro" };
 function cardSaldosCaixas() {
   const caixas = Fomito.estado.caixa?.novo?.caixas || [];
   if (!caixas.length) return "";
   const reais = (c) => moeda((Number(c) || 0) / 100);
-  const soma = (k) => caixas.reduce((s, c) => s + (Number(k ? c.saldos?.[k] : c.saldo) || 0), 0);
+  const total = caixas.reduce((s, c) => s + (Number(c.saldo) || 0), 0);
   const situacao = (c) => (!c.controlaSessao ? `<span class="tag tag--cinza">Sempre disponível</span>`
     : c.aberto ? `<span class="tag tag--verde">Aberto</span>` : `<span class="tag tag--vermelho">Fechado</span>`);
   return `
     <div class="card painel-card">
       <div class="painel-card__topo">
-        <div class="pilha" style="gap:2px"><h3>Saldo dos caixas</h3><span class="pequeno suave">Saldo atual de cada caixa, atualizado a cada movimentação.</span></div>
+        <h3>Saldo dos caixas</h3>
         <button class="btn btn--contorno btn--sm" onclick="abrirSecao('movimentacoes')">Ver movimentações ${icone("seta", "ic--sm")}</button>
       </div>
       <div class="tabela-rolagem"><table class="tabela">
-        <thead><tr><th>Caixa</th><th>Tipo</th><th>Situação</th><th class="dir">Dinheiro</th><th class="dir">Cartão</th><th class="dir">Pix</th><th class="dir">Saldo atual</th></tr></thead>
+        <thead><tr><th>Caixa</th><th>Situação</th><th class="dir">Saldo atual</th></tr></thead>
         <tbody>
           ${caixas.map((c) => `
-            <tr><td class="forte">${Fomito.esc(c.nome)}</td><td class="suave">${TIPOS_CAIXA[c.tipo] || "-"}</td><td>${situacao(c)}</td>
-              <td class="dir num">${reais(c.saldos?.dinheiro)}</td><td class="dir num">${reais(c.saldos?.cartao)}</td><td class="dir num">${reais(c.saldos?.pix)}</td>
+            <tr><td><span class="pilha" style="gap:0"><span class="forte">${Fomito.esc(c.nome)}</span>${TIPOS_CAIXA[c.tipo] ? `<span class="pequeno fraco">${TIPOS_CAIXA[c.tipo]}</span>` : ""}</span></td><td>${situacao(c)}</td>
               <td class="dir num forte ${c.saldo < 0 ? "valor-saida" : ""}">${reais(c.saldo)}</td></tr>`).join("")}
         </tbody>
-        <tfoot><tr><td class="forte" colspan="3">Total</td>
-          <td class="dir num forte">${reais(soma("dinheiro"))}</td><td class="dir num forte">${reais(soma("cartao"))}</td><td class="dir num forte">${reais(soma("pix"))}</td>
-          <td class="dir num forte">${reais(soma())}</td></tr></tfoot>
+        <tfoot><tr><td class="forte" colspan="2">Saldo total dos caixas</td>
+          <td class="dir num forte ${total < 0 ? "valor-saida" : ""}">${reais(total)}</td></tr></tfoot>
       </table></div>
     </div>`;
 }
@@ -451,15 +450,16 @@ function renderDashboard() {
 const TIPOS_PEDIDO = {
   entrega: { nome: "Entrega", icone: "entrega" },
   retirada: { nome: "Retirada", icone: "loja" },
-  local: { nome: "Consumo no local", icone: "mesa" },
+  local: { nome: "Comer no local", icone: "mesa" },
 };
-function seloTipo(tipo, detalhe = "") {
+/* completo: o texto inteiro (endereço) no title, para quando o cartão estreito corta o detalhe com reticências */
+function seloTipo(tipo, detalhe = "", completo = "") {
   const t = TIPOS_PEDIDO[tipo];
   const det = String(detalhe || "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
-  return `<span class="selo-tipo selo-tipo--${tipo}">${icone(t.icone, "ic--sm")}${t.nome}${det ? `<span class="selo-tipo__det">· ${det}</span>` : ""}</span>`;
+  return `<span class="selo-tipo selo-tipo--${tipo}">${icone(t.icone, "ic--sm")}${t.nome}${det ? `<span class="selo-tipo__det" title="${Fomito.esc(completo || detalhe)}">· ${det}</span>` : ""}</span>`;
 }
 /* Entrega e balcão/retirada (pedido); a mesa usa seloTipo("local") */
-const seloDoPedido = (p) => (p.modo === "entrega" ? seloTipo("entrega", ruaCurta(p)) : seloTipo("retirada"));
+const seloDoPedido = (p) => (p.modo === "entrega" ? seloTipo("entrega", ruaCurta(p), p.endereco) : seloTipo("retirada"));
 /* Cidade pequena não usa bairro: o cartão mostra o primeiro nome da rua e o número
    ("Rua Assad Calil Chabroer, 120" → "Assad, 120"). O endereço completo fica no detalhe.
    Título (Dr., Padre, São...) leva a palavra seguinte junto: "Dr. Mário", "São Paulo". */
@@ -577,7 +577,7 @@ function cardPedido(p) {
   return `
     <div class="card pedido ${p.status === "novo" ? "pedido--novo" : ""} ${p.status === "cancelado" ? "pedido--cancelado" : ""}" data-pedido="${p.num}" title="Ver detalhes do pedido">
       <div class="entre"><span class="forte num">#${p.num}</span><span class="pequeno fraco">${idadePedido(p)}</span></div>
-      <div class="entre pedido__cliente"><span class="forte">${nomeDoCliente(p)}</span>${seloDoPedido(p)}</div>
+      <div class="entre pedido__cliente"><span class="forte" title="${Fomito.esc(nomeDoCliente(p))}">${nomeDoCliente(p)}</span>${seloDoPedido(p)}</div>
       <div class="pedido__itens">${p.itens.map((item) => `<div class="pedido__item"><span class="pedido__item-nome"><b class="num">${item[1]}×</b> ${nomeItem(item)}</span>${Fomito.ajustesItemHtml(item)}</div>`).join("")}</div>
       ${!emAberto(p) || pagoAntes(p) ? "" : `<div class="pedido__pag">${pagamento}</div>`}
       ${seloPagamento(p)}${situacaoEntrega(p)}${motivoCancelado(p)}
@@ -595,53 +595,197 @@ function cardPedido(p) {
     </div>`;
 }
 
-function renderPedidos() {
-  const todos = lerPedidos();
-  $('[data-secao="pedidos"].secao').innerHTML = `
-    <div class="entre" style="flex-wrap:wrap">
-      <span class="pequeno suave">A loja inicia o preparo e marca o pedido como pronto. A entrega é finalizada pelo motoboy. Na mesa, o garçom serve e o pedido fica em Aguardando pagamento até a conta ser fechada.</span>
-      <button class="btn btn--primario btn--sm" data-lancar-pedido>${icone("mais", "ic--sm")} Lançar pedido</button>
-    </div>
-    <div class="kanban-topo" hidden>
-      <span class="pequeno fraco">Arraste o quadro ou use as setas para ver as outras colunas</span>
-      <button class="btn-icone" data-kanban-ir="-1" aria-label="Ver as colunas da esquerda" title="Colunas da esquerda">${icone("esquerda", "ic--sm")}</button>
-      <button class="btn-icone" data-kanban-ir="1" aria-label="Ver as colunas da direita" title="Colunas da direita">${icone("seta", "ic--sm")}</button>
-    </div>
-    <div class="kanban">
-      ${colunas.map((c) => {
-        const lista = todos.filter((p) => c.status.includes(p.status));
-        const rodadas = rodadasDaColuna(c.id); // pedidos das mesas (comandas)
-        /* Aguardando pagamento: uma ficha por mesa com pedido já servido e a conta ainda aberta */
-        if (c.id === "pagamento") {
-          const mesas = mesasAguardandoPagamento();
-          return `
-          <div class="coluna" style="--cor-coluna:${c.cor}">
-            <div class="coluna__topo"><h3>${c.titulo}</h3><span class="coluna__qtd">${mesas.length}</span></div>
-            ${mesas.map(cardMesaAguardando).join("") || `<p class="vazio-coluna">Nenhuma mesa</p>`}
-          </div>`;
-        }
-        /* Concluídos: entregas e balcão finalizados + comandas das mesas com a conta fechada, o mais recente primeiro */
-        if (c.id === "concluido") {
-          const fechadas = Fomito.comandas.fechadas();
-          const canceladas = Fomito.estado.comandas?.canceladas || [];
-          const cards = [
-            ...lista.map((p) => [p.entregueEm || p.canceladoEm || p.criadoEm, cardPedido(p)]),
-            ...fechadas.map((f) => [f.fechadaEm, cardComandaFechada(f)]),
-            ...canceladas.map((f) => [f.fechadaEm, cardComandaCancelada(f)]),
-          ].sort((a, b) => b[0] - a[0]).map(([, html]) => html);
-          return `
-          <div class="coluna" style="--cor-coluna:${c.cor}">
-            <div class="coluna__topo"><h3>${c.titulo}</h3><span class="coluna__qtd">${cards.length}</span></div>
-            ${cards.join("") || `<p class="vazio-coluna">Nenhum pedido</p>`}
-          </div>`;
-        }
-        return `
-          <div class="coluna" style="--cor-coluna:${c.cor}">
-            <div class="coluna__topo"><h3>${c.titulo}</h3><span class="coluna__qtd">${lista.length + rodadas.length}</span></div>
-            ${rodadas.map(cardRodada).join("")}${lista.map(cardPedido).join("") || (rodadas.length ? "" : `<p class="vazio-coluna">Nenhum pedido</p>`)}
-          </div>`;
-      }).join("")}
+/* ---------- Filtro do quadro (pedido do dono, 05/12/2026) ----------
+   Só na tela, sobre o que já está carregado (Fomito.estado): o servidor não muda.
+   Tipo (entrega, retirada, mesa), pagamento (a cobrar ou já pago), ordem da fila e busca
+   (número do pedido ou da mesa, nome ou celular). Tipo, pagamento e ordem ficam lembrados por pessoa
+   neste computador, como em Movimentações; a busca não (revisão independente: uma busca esquecida
+   esconderia os pedidos novos). A barra é desenhada uma vez: a atualização de 3 s e o aviso do servidor
+   redesenham só o quadro, então o texto da busca e o foco do campo não se perdem.
+   Com filtro ligado, a barra fica destacada, a contagem da coluna mostra "2 de 5" e, se houver pedido
+   em Novos escondido pelo filtro, a barra avisa com o botão "Mostrar tudo". */
+const FILTRO_PED_PADRAO = { tipo: "", pagamento: "", ordem: "antigos", busca: "" };
+const FILTRO_PED_OPCOES = {
+  tipo: [["", "Todos"], ["entrega", "Entrega"], ["retirada", "Retirada"], ["mesa", "Comer no local"]],
+  pagamento: [["", "Todos"], ["cobrar", "A cobrar"], ["pago", "Já pago"]],
+  ordem: [["antigos", "Mais antigos primeiro"], ["recentes", "Mais recentes primeiro"]],
+};
+let filtroPedAtual = null;
+const chaveFiltroPed = () => `fomito.filtroPedidos.${usuarioLogado.usuario || usuarioLogado.nome || ""}`;
+function filtroPed() {
+  if (filtroPedAtual) return filtroPedAtual;
+  filtroPedAtual = { ...FILTRO_PED_PADRAO };
+  try { Object.assign(filtroPedAtual, JSON.parse(localStorage.getItem(chaveFiltroPed()) || "{}")); } catch { /* sem armazenamento */ }
+  /* Valor salvo que não existe mais volta para o padrão */
+  for (const k of ["tipo", "pagamento", "ordem"]) if (!FILTRO_PED_OPCOES[k].some(([id]) => id === filtroPedAtual[k])) filtroPedAtual[k] = FILTRO_PED_PADRAO[k];
+  filtroPedAtual.busca = ""; // a busca não volta de uma visita anterior
+  return filtroPedAtual;
+}
+const lembrarFiltroPed = () => {
+  const { tipo, pagamento, ordem } = filtroPedAtual;
+  try { localStorage.setItem(chaveFiltroPed(), JSON.stringify({ tipo, pagamento, ordem })); } catch { /* sem armazenamento */ }
+};
+/* Escondendo: algum filtro tira cartões do quadro (a ordem só muda a posição) */
+const filtroPedEscondendo = () => { const f = filtroPed(); return !!(f.tipo || f.pagamento || f.busca.trim()); };
+const filtroPedLigado = () => filtroPedEscondendo() || filtroPed().ordem !== FILTRO_PED_PADRAO.ordem;
+function mudarFiltroPed(mudanca) {
+  Object.assign(filtroPed(), mudanca);
+  lembrarFiltroPed();
+  renderPedidos();
+}
+/* "Limpar filtros" e "Mostrar tudo": o campo de busca é apagado e perde o foco antes de redesenhar
+   (no Safari o clique no botão nem sempre tira o foco do campo, e o texto antigo ficava lá) */
+function apagarBuscaPed() {
+  const campo = $('[data-secao="pedidos"].secao [data-busca-ped]');
+  if (!campo) return;
+  campo.value = "";
+  campo.blur();
+}
+
+/* Busca sem acento e sem diferença de maiúscula.
+   "Mesa 5" ou "mesa 05": a mesa com esse número. Só números ("#12", "12"): número do pedido ou da mesa
+   (começa com). O celular só entra com 4 números ou mais e sem "#" na frente, para "12" não trazer
+   todo celular que tem 12. Texto: nome do cliente ou da comanda. */
+const semAcentoPed = (t) => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+function casaBuscaPed(busca, { nums = [], mesa = null, nomes = [], fone = "" }) {
+  const q = semAcentoPed(busca).trim();
+  if (!q) return true;
+  const mesaBuscada = q.match(/^mesa\s*0*(\d+)$/);
+  if (mesaBuscada) return mesa != null && Number(mesa) === Number(mesaBuscada[1]);
+  const digitos = q.replace(/[\s#().\-+º°]/g, "");
+  if (/^\d+$/.test(digitos)) {
+    const sem0 = digitos.replace(/^0+(?=\d)/, "");
+    if (nums.some((n) => n != null && String(n).startsWith(sem0))) return true;
+    return !q.startsWith("#") && digitos.length >= 4 && String(fone || "").replace(/\D/g, "").includes(digitos);
+  }
+  return nomes.some((n) => semAcentoPed(n).includes(q));
+}
+
+/* Cada cartão do quadro vira { html, tempo, tipo, pag, busca }. pag: "cobrar", "pago" ou null (cancelado e convênio) */
+function pagDoPedido(p) {
+  if (p.status === "cancelado" || p.pag === "convenio") return null;
+  if (pagoAntes(p) || p.status === "concluido") return "pago";
+  return "cobrar";
+}
+const itemPedido = (p, tempo = p.criadoEm) => ({
+  html: cardPedido(p), tempo, tipo: p.modo === "entrega" ? "entrega" : "retirada", pag: pagDoPedido(p),
+  busca: { nums: [p.num], nomes: [nomeDoCliente(p)], fone: p.telefone },
+});
+const buscaComanda = (c, extra = []) => ({ nums: [c.mesa, ...extra], mesa: c.mesa, nomes: [c.nome], fone: c.telefone });
+const itemRodada = (x) => ({ html: cardRodada(x), tempo: x.r.hora || 0, tipo: "mesa", pag: "cobrar", busca: { ...buscaComanda(x.c), nomes: [x.c.nome, x.r.nome] } });
+
+function passaFiltroPed(item) {
+  const f = filtroPed();
+  return (!f.tipo || item.tipo === f.tipo) && (!f.pagamento || item.pag === f.pagamento) && casaBuscaPed(f.busca, item.busca);
+}
+
+/* A barra fica acima do quadro, no mesmo padrão dos filtros de Movimentações */
+function barraFiltroPedidos() {
+  const chips = (campo) => `<div class="filtros-forma">${FILTRO_PED_OPCOES[campo].map(([id, nome]) => `<button type="button" class="chip-forma" data-filtro-ped="${campo}" data-valor="${id}" aria-pressed="false">${nome}</button>`).join("")}</div>`;
+  return `
+    <div class="card painel-card fin-filtros ped-filtros">
+      <div class="fin-filtros__linha">
+        <div class="fin-filtro"><span>Tipo</span>${chips("tipo")}</div>
+        <div class="fin-filtro"><span>Pagamento</span>${chips("pagamento")}</div>
+        <label class="fin-filtro"><span>Ordem</span><select class="input" data-ordem-ped>${FILTRO_PED_OPCOES.ordem.map(([id, nome]) => `<option value="${id}">${nome}</option>`).join("")}</select></label>
+        <label class="fin-filtro fin-filtro--busca"><span>Buscar</span><div class="fech-busca">${icone("busca", "ic--sm")}<input class="input" type="search" maxlength="60" placeholder="Número, nome ou celular" data-busca-ped></div></label>
+        <button type="button" class="link pequeno ped-filtros__limpar" data-limpar-ped hidden>Limpar filtros</button>
+      </div>
+      <div class="ped-filtros__aviso" data-aviso-escondidos hidden>${icone("info", "ic--sm")}<span data-aviso-escondidos-texto></span><button type="button" class="link pequeno" data-mostrar-tudo-ped>Mostrar tudo</button></div>
     </div>`;
+}
+/* Acende os chips escolhidos sem redesenhar a barra (o campo de busca com o foco fica como está).
+   novosEscondidos: pedidos da coluna Novos que o filtro está escondendo (aviso com "Mostrar tudo") */
+function atualizarBarraPedidos(novosEscondidos = 0) {
+  const barra = $('[data-secao="pedidos"].secao .ped-filtros');
+  if (!barra) return;
+  const f = filtroPed();
+  $$("[data-filtro-ped]", barra).forEach((b) => {
+    const ativo = f[b.dataset.filtroPed] === b.dataset.valor;
+    b.classList.toggle("ativo", ativo);
+    b.setAttribute("aria-pressed", String(ativo));
+  });
+  const ordem = $("[data-ordem-ped]", barra);
+  if (ordem.value !== f.ordem) ordem.value = f.ordem; // mexer no value sem precisar fecha a lista aberta em alguns navegadores
+  const campo = $("[data-busca-ped]", barra);
+  if (document.activeElement !== campo && campo.value !== f.busca) campo.value = f.busca;
+  $("[data-limpar-ped]", barra).hidden = !filtroPedLigado();
+  barra.classList.toggle("ped-filtros--ligado", filtroPedEscondendo());
+  const aviso = $("[data-aviso-escondidos]", barra);
+  aviso.hidden = !novosEscondidos;
+  $("[data-aviso-escondidos-texto]", aviso).textContent = novosEscondidos === 1 ? "1 pedido novo escondido pelo filtro" : `${novosEscondidos} pedidos novos escondidos pelo filtro`;
+}
+document.addEventListener("click", (e) => {
+  const chip = e.target.closest?.("[data-filtro-ped]");
+  if (chip) return mudarFiltroPed({ [chip.dataset.filtroPed]: chip.dataset.valor });
+  if (e.target.closest?.("[data-limpar-ped]")) { apagarBuscaPed(); return mudarFiltroPed({ ...FILTRO_PED_PADRAO }); }
+  /* Mostrar tudo: tira o que esconde cartões e mantém a ordem escolhida */
+  if (e.target.closest?.("[data-mostrar-tudo-ped]")) { apagarBuscaPed(); mudarFiltroPed({ tipo: "", pagamento: "", busca: "" }); }
+});
+document.addEventListener("change", (e) => { if (e.target.matches?.("[data-ordem-ped]")) mudarFiltroPed({ ordem: e.target.value }); });
+document.addEventListener("input", (e) => { if (e.target.matches?.("[data-busca-ped]")) mudarFiltroPed({ busca: e.target.value.slice(0, 60) }); });
+
+/* Uma coluna: com cartões escondidos pelo filtro, a contagem mostra "2 de 5"; sem nada que passe, diz que é o filtro */
+let novosEscondidosPed = 0;
+function colunaHtml(c, itens, vazio) {
+  const visiveis = itens.filter(passaFiltroPed);
+  const escondidos = itens.length - visiveis.length;
+  if (c.id === "novo") novosEscondidosPed = escondidos;
+  return `
+    <div class="coluna" style="--cor-coluna:${c.cor}">
+      <div class="coluna__topo"><h3>${c.titulo}</h3><span class="coluna__qtd ${escondidos ? "coluna__qtd--filtro" : ""}" ${escondidos ? `title="${escondidos} escondido${escondidos === 1 ? "" : "s"} pelo filtro"` : ""}>${escondidos ? `${visiveis.length} de ${itens.length}` : visiveis.length}</span></div>
+      ${visiveis.map((x) => x.html).join("") || `<p class="vazio-coluna">${escondidos ? "Nenhum pedido com estes filtros" : vazio}</p>`}
+    </div>`;
+}
+
+function quadroPedidos() {
+  const todos = lerPedidos();
+  const recentes = filtroPed().ordem === "recentes";
+  const porTempo = (a, b) => (recentes ? b.tempo - a.tempo : a.tempo - b.tempo);
+  return colunas.map((c) => {
+    const lista = todos.filter((p) => c.status.includes(p.status));
+    /* Aguardando pagamento: uma ficha por mesa com pedido já servido e a conta ainda aberta.
+       Quem pediu a conta continua vindo primeiro; depois, pela hora em que foi servido, na ordem escolhida */
+    if (c.id === "pagamento") {
+      const servidoEm = (m) => Math.max(...m.rodadas.filter((r) => r.status === "servido").map((r) => r.servidoEm || r.hora || 0));
+      const mesas = mesasAguardandoPagamento().map((m) => ({ html: cardMesaAguardando(m), tempo: servidoEm(m), conta: m.pediuConta ? 1 : 0, tipo: "mesa", pag: "cobrar", busca: buscaComanda(m) }));
+      return colunaHtml(c, mesas.sort((a, b) => b.conta - a.conta || porTempo(a, b)), "Nenhuma mesa");
+    }
+    /* Concluídos: entregas e balcão finalizados + comandas das mesas com a conta fechada.
+       É um histórico: o mais recente fica sempre em cima, qualquer que seja a ordem da fila */
+    if (c.id === "concluido") {
+      const fechadas = Fomito.comandas.fechadas();
+      const canceladas = Fomito.estado.comandas?.canceladas || [];
+      const itens = [
+        ...lista.map((p) => itemPedido(p, p.entregueEm || p.canceladoEm || p.criadoEm)),
+        ...fechadas.map((f) => ({ html: cardComandaFechada(f), tempo: f.fechadaEm, tipo: "mesa", pag: f.forma === "convenio" ? null : "pago", busca: buscaComanda(f, [f.numero]) })),
+        ...canceladas.map((f) => ({ html: cardComandaCancelada(f), tempo: f.fechadaEm, tipo: "mesa", pag: null, busca: buscaComanda(f, [f.numero]) })),
+      ].sort((a, b) => b.tempo - a.tempo);
+      return colunaHtml(c, itens, "Nenhum pedido");
+    }
+    /* Novos, Em preparo e Pronto: pedidos das mesas (comandas) e de entrega/retirada juntos, pela hora do pedido */
+    const itens = [...rodadasDaColuna(c.id).map(itemRodada), ...lista.map((p) => itemPedido(p))].sort(porTempo);
+    return colunaHtml(c, itens, "Nenhum pedido");
+  }).join("");
+}
+
+function renderPedidos() {
+  const secao = $('[data-secao="pedidos"].secao');
+  /* A moldura (ação, filtro, setas e o quadro) é desenhada uma vez; depois só o miolo do quadro muda */
+  if (!$(".ped-filtros", secao)) {
+    secao.innerHTML = `
+      <div class="pagina-acoes"><button class="btn btn--primario btn--sm" data-lancar-pedido>${icone("mais", "ic--sm")} Lançar pedido</button></div>
+      ${barraFiltroPedidos()}
+      <div class="kanban-topo" hidden>
+        <span class="pequeno fraco">Arraste o quadro ou use as setas para ver as outras colunas</span>
+        <button class="btn-icone" data-kanban-ir="-1" aria-label="Ver as colunas da esquerda" title="Colunas da esquerda">${icone("esquerda", "ic--sm")}</button>
+        <button class="btn-icone" data-kanban-ir="1" aria-label="Ver as colunas da direita" title="Colunas da direita">${icone("seta", "ic--sm")}</button>
+      </div>
+      <div class="kanban"></div>`;
+  }
+  novosEscondidosPed = 0;
+  $(".kanban", secao).innerHTML = quadroPedidos();
+  atualizarBarraPedidos(novosEscondidosPed);
   /* Volta o quadro para onde estava (renderiza a cada 3 s) e mostra as setas se não couber */
   const quadro = $('[data-secao="pedidos"].secao .kanban');
   quadro.style.scrollBehavior = "auto";
@@ -1162,7 +1306,7 @@ function renderEquipe() {
       </div>
 
       <form class="card painel-card" id="formFuncionario" novalidate>
-        <div class="pilha" style="gap:2px"><h3>Novo funcionário</h3><p class="pequeno suave">Selecione o tipo, crie o usuário e informe a senha ao funcionário.</p></div>
+        <h3>Novo funcionário</h3>
         <div class="campo">
           <span class="rotulo-campo">Tipo de funcionário</span>
           <div class="tipos-funcionario">
@@ -1318,7 +1462,7 @@ function configMarca() {
   return `
     <div class="duas-colunas">
       <div class="card painel-card">
-        <div class="pilha" style="gap:2px"><h3>Identidade do restaurante</h3><p class="pequeno suave">O Fomito é a plataforma. Aqui o restaurante configura a própria marca.</p></div>
+        <h3>Identidade do restaurante</h3>
         <div class="form-grade">
           <div class="campo"><label for="mNome">Nome do restaurante</label><input id="mNome" class="input" data-marca="nome" value="${m.nome}"></div>
           <div class="campo"><label for="mSlogan">Frase de apresentação</label><input id="mSlogan" class="input" data-marca="slogan" value="${m.slogan}"></div>
@@ -1400,7 +1544,7 @@ function configWhatsApp() {
       <div class="pilha" style="gap:16px">
         <div class="card painel-card">
           <div class="painel-card__topo">
-            <div class="pilha" style="gap:2px"><h3>WhatsApp da loja</h3><p class="pequeno suave">O número da loja envia as mensagens automáticas para o cliente.</p></div>
+            <h3>WhatsApp da loja</h3>
             <span class="tag ${w.conectado ? "tag--verde" : "tag--cinza"}">${w.conectado ? "Conectado" : "Desconectado"}</span>
           </div>
           ${w.conectado
@@ -1433,7 +1577,7 @@ function configImpressao() {
     <div class="duas-colunas">
       <div class="pilha" style="gap:16px">
         <div class="card painel-card">
-          <div class="pilha" style="gap:2px"><h3>Impressora térmica</h3><p class="pequeno suave">Compatível com impressoras de cupom de 80mm, como a POS-80.</p></div>
+          <h3>Impressora térmica</h3>
           <div class="config-pag"><span>Imprimir o cupom ao iniciar o pedido</span><label class="interruptor"><input type="checkbox" id="iAuto" ${imp.aoAceitar ? "checked" : ""}><span></span></label></div>
           <div class="form-grade">
             <div class="campo"><label for="iLargura">Largura do papel</label><select id="iLargura" class="input"><option ${imp.largura === "80mm" ? "selected" : ""}>80mm</option><option ${imp.largura === "58mm" ? "selected" : ""}>58mm</option></select></div>
@@ -1443,7 +1587,7 @@ function configImpressao() {
         </div>
 
         <div class="card painel-card">
-          <div class="pilha" style="gap:2px"><h3>Som de novo pedido</h3><p class="pequeno suave">Emite um alerta sonoro no computador do caixa a cada novo pedido.</p></div>
+          <h3>Som de novo pedido</h3>
           <div class="config-pag"><span>Tocar som a cada novo pedido</span><label class="interruptor"><input type="checkbox" id="sAtivo" ${som.ativo ? "checked" : ""}><span></span></label></div>
           <div class="campo"><label for="sVolume">Volume</label><input id="sVolume" type="range" min="0.1" max="1" step="0.1" value="${som.volume}"></div>
           <button class="btn btn--contorno" id="sTeste">${icone("sino", "ic--sm")} Testar som</button>
@@ -1744,7 +1888,7 @@ function configLoja() {
         </div>
       </div>
       <div class="card painel-card">
-        <div class="pilha" style="gap:2px"><h3>Formas de pagamento</h3><p class="pequeno suave">O pagamento é sempre realizado no ato: com o entregador ou com o garçom.</p></div>
+        <h3>Formas de pagamento</h3>
         <div>
           ${dados.formasPagamento.map((f) => `
             <div class="config-pag"><span class="linha" style="gap:10px"><span class="opcao__icone">${icone(f.icone, "ic--sm")}</span>${f.nome}</span>

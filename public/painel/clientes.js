@@ -113,7 +113,7 @@ function blocoListaClientes(todos) {
   return `
     <section class="card painel-card">
       <div class="painel-card__topo" style="flex-wrap:wrap">
-        <div class="pilha" style="gap:2px"><h3>Clientes</h3><span class="pequeno suave">${lista.length} de ${todos.length} · toque para ver a ficha</span></div>
+        <div class="pilha" style="gap:2px"><h3>Clientes</h3><span class="pequeno suave">${lista.length} de ${todos.length}</span></div>
         <span class="linha clientes-busca" style="gap:8px;flex-wrap:wrap">
           <button class="btn btn--primario btn--sm" data-novo-cliente>${icone("mais", "ic--sm")} Novo cliente</button>
           <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaClientes" placeholder="Nome ou telefone" value="${escCli(buscaClientes)}"></label>
@@ -152,7 +152,7 @@ function blocoSumidos(todos) {
     <div class="grade-sumidos">
       <section class="card painel-card">
         <div class="painel-card__topo" style="flex-wrap:wrap">
-          <div class="pilha" style="gap:2px"><h3>Reativar clientes</h3><span class="pequeno suave">Selecione os clientes que receberão a mensagem.</span></div>
+          <h3>Reativar clientes</h3>
           <div class="segmentado segmentado--sm">
             <button class="${abaSumidos === "sumido" ? "ativo" : ""}" data-aba-sumidos="sumido">Sumidos <b>${conta("sumido")}</b></button>
             <button class="${abaSumidos === "risco" ? "ativo" : ""}" data-aba-sumidos="risco">Em risco <b>${conta("risco")}</b></button>

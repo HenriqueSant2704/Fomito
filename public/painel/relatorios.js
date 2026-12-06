@@ -297,7 +297,7 @@ function relSessoes(r) {
       <div class="card kpi rel-kpi--total"><span class="kpi__rotulo">Resultado</span><span class="kpi__valor num ${t.resultado < 0 ? "valor-saida" : ""}">${t.resultado < 0 ? "−" : ""} ${moedaC(Math.abs(t.resultado))}</span><span class="pequeno fraco">${t.revisadas} revisada${t.revisadas === 1 ? "" : "s"} após o fechamento</span></div>
     </div>
     <div class="card painel-card">
-      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Sobras e faltas por pessoa</h3><span class="pequeno suave">Na bolsa, considera-se o responsável por ela; na gaveta, quem fechou (contou) o caixa.</span></div></div>
+      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Sobras e faltas por pessoa</h3><span class="pequeno fraco">Sobra ou falta da bolsa: do responsável por ela. Da gaveta: de quem fechou (contou) o caixa.</span></div></div>
       <div class="tabela-rolagem">
         <table class="tabela rel-tabela">
           <thead><tr><th>Pessoa</th><th class="dir">Sessões</th><th class="dir">Com diferença</th><th class="dir">Sobras</th><th class="dir">Faltas</th><th class="dir">Resultado</th></tr></thead>
@@ -372,7 +372,7 @@ function relDescontos(r) {
       <div class="card kpi"><span class="kpi__rotulo">Diferença no período</span><span class="kpi__valor num ${t.aMais - t.descontos < 0 ? "valor-saida" : ""}">${t.aMais - t.descontos < 0 ? "−" : ""} ${moedaC(Math.abs(t.aMais - t.descontos))}</span></div>
     </div>
     <div class="card painel-card">
-      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Vendas cobradas com outro valor <span class="suave" style="font-weight:500">· ${periodoTextoRel(r.periodo)}</span></h3><span class="pequeno suave">Registros de “Cobrar outro valor” feitos por motoboy, garçom e atendente, sempre com o motivo.</span></div></div>
+      <div class="painel-card__topo"><h3>Vendas cobradas com outro valor <span class="suave" style="font-weight:500">· ${periodoTextoRel(r.periodo)}</span></h3></div>
       <div class="tabela-rolagem">
         <table class="tabela rel-tabela">
           <thead><tr><th>Dia</th><th>Venda</th><th>Responsável</th><th>Forma</th><th class="dir">Pedido</th><th class="dir">Cobrado</th><th class="dir">Diferença</th><th>Motivo</th></tr></thead>

@@ -190,3 +190,20 @@ Cada etapa é um lote próprio: testes automáticos, revisão independente quand
 | Acrescentar itens na conta pela Frente de caixa | **Sim, na Etapa 3**, só itens sem cozinha, lançados como servidos |
 | Retirada paga antes de ficar pronta | Uma forma só na v1; várias formas quando o pedido é entregue na hora (recomendação do plano técnico, sem objeção do dono) |
 | Menu do usuário (iniciais no topo) | Alterar minha senha, Sair de todos os aparelhos, atalhos do administrador (Equipe e Configurações) e Ajuda e suporte (contato e versão) |
+
+## 12. Respostas do dono (05/12/2026, quinta rodada)
+
+| Tema | Decisão |
+|---|---|
+| Publicação | O Grupo 3 Irmãos só usa o sistema depois da publicação da versão da `qualidade`, e ela sai **completa**: Etapas 3, 4 e 5 (completa) e a preparação (credenciais, servidor, ensaio, teste com a equipe, contador) |
+| Estoque, cadastro de produtos e código de barras | **Depois da publicação** |
+| Ordem da fila em Pedidos | **Mais antigos primeiro** (padrão); Concluídos com o mais recente em cima; em Aguardando pagamento, quem pediu a conta primeiro |
+
+## 13. Respostas do dono (05/12/2026, sexta rodada)
+
+| Tema | Decisão |
+|---|---|
+| Organização das permissões (Etapa 4) | **Perfis livres** criados pelo comerciante (ex.: Gerente, Caixa, Atendente), com o que cada um pode, **mais ajuste por pessoa**. Administrador pode tudo; garçom e motoboy seguem nos seus apps |
+| Ações com permissão própria (Etapa 4) | Além das telas e do desconto/acréscimo com teto em %: **cancelar pedido**; **corrigir ou estornar pagamento**; **abrir e fechar caixa, ajustar diferença e repasses**; **ver saldos, relatórios e exportar** |
+| Taxa da maquininha (Etapa 5) | **Configurável pelo comerciante**: escolher entre lançar a saída "Taxa da maquininha" a cada venda (caixa líquido, bate com o extrato) ou só mostrar no relatório (caixa bruto) |
+| Comprovante na Frente de caixa | **Perguntar a cada venda** ("Imprimir comprovante?", com Sim marcado); reimprimir depois pelo pedido |

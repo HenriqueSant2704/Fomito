@@ -1098,3 +1098,222 @@ Atualize a página (F5) e abra um dia novo (turno com a contabilidade nova): abr
 19. **Movimentações › a saída "Estorno do pedido #N":** abra o lançamento: não há botão de cancelar, e aparece "Esta devolução faz parte do cancelamento do pedido #N e não pode ser cancelada aqui.".
 20. **Fechar um caixa só com devolução em cartão, sem venda em cartão:** o bloco da maquininha aparece com o esperado negativo e a linha "Devoluções"; se o extrato não bater, informe o motivo.
 21. **Corrigir de volta ao total um pagamento com desconto:** o cartão do pedido não mostra "R$ 0,00 a mais"; o valor pago aparece como o total.
+
+## Telas mais limpas, filtro de Pedidos e Fechamento e permissões em Configurações ✅ (local, branch `qualidade`; 237/237 em 05/12; aguardando a conferência no navegador)
+
+Pedidos do dono (05/12/2026): tirar as descrições das páginas; filtro no quadro de Pedidos; todas as páginas com o enquadramento da página Caixas; as 5 colunas de Pedidos visíveis num notebook de 14" sem rolar para o lado; a permissão do atendente para o ajuste da diferença em Configurações; sem o cartão "Vendido nos caixas"; saldo dos caixas resumido na Visão geral. Decisão do dono no meio do trabalho: a **trava do mês continua no Histórico de fechamentos**, mas como um botão no topo, e não mais como um cartão na página.
+
+### O que mudou, por arquivo
+
+**`public/painel/index.html`**
+- Saiu o parágrafo `#subtituloSecao` embaixo do título da página (o espaço que ele ocupava também).
+
+**`public/painel/painel.js`**
+- `titulos` (linha 60): cada página tem só o título. Sem a descrição, todas as páginas começam na mesma altura da página Caixas. A Visão geral também perdeu a linha "Resumo de hoje, …".
+- Visão geral, `cardSaldosCaixas` (linha 355): colunas **Caixa · Situação · Saldo atual** e, no rodapé, **Saldo total dos caixas** (soma de `c.saldo`, a mesma conta da página Caixas). Saíram as colunas Dinheiro, Cartão e Pix. A coluna Tipo também saiu: o tipo aparece em letra pequena embaixo do nome do caixa, como na página Caixas. Assim, o cofre e a conta bancária continuam identificáveis e a tabela fica com três colunas. Saiu também a frase embaixo de "Saldo dos caixas".
+- Pedidos, filtro (linhas 604–740): veja "Filtro de Pedidos" abaixo. `renderPedidos` agora desenha a moldura uma vez (botão Lançar pedido, barra de filtro, setas e quadro). A atualização de 3 s e o aviso do servidor redesenham só o miolo do quadro. Saiu a frase explicativa acima do quadro, e o botão "Lançar pedido" fica no topo à direita, como na página Caixas (`pagina-acoes`).
+- `seloTipo` (linha 456): o detalhe do endereço leva o endereço completo no `title`. O nome do cliente no cartão leva o nome inteiro no `title`. Os dois são cortados com reticências no cartão estreito.
+- Equipe e Configurações: saíram as frases embaixo de "Novo funcionário", "Identidade do restaurante", "WhatsApp da loja", "Impressora térmica", "Som de novo pedido" e "Formas de pagamento".
+
+**`public/painel/fechamentos.js`**
+- Trava do mês (linhas 187–262): saiu o cartão grande `cartaoTravas`. No lugar dele:
+  - `botaoTravasFech`: botão **"Travar mês"** com o cadeado, só para o administrador. Quando o mês anterior já acabou e ainda não foi travado (o primeiro mês de `fech.travas.meses`), aparece um ponto laranja, com o `title` "Mês anterior aberto: ainda não foi travado";
+  - `janelaTravasFech`: abre a janela com todos os meses, a situação de cada um (travado por quem e quando, destravado com o motivo, ou aberto) e os botões Travar e Destravar;
+  - `janelaTravarMes`: é a mesma confirmação de antes (destravar continua pedindo o motivo), aberta por cima da lista. Ao confirmar, a situação dos meses é buscada de novo (`carregarTravasFech`) e a lista da janela se atualiza. Os endpoints não mudaram.
+- A etiqueta "Mês travado" nas linhas do histórico continua.
+- O texto do aviso de mês travado na janela de ajuste agora aponta para "Histórico de fechamentos → Travar mês".
+- `kpisFech` (linha 476): saiu o cartão "Vendido nos caixas". Ficam Fechamentos, Faltas, Sobras e Resultado.
+- `paginaFechamentos` (linha 614): sem o cartão da trava e sem o cartão da permissão.
+- Também saíram a frase embaixo do título da lista ("Cada caixa é fechado separadamente…") e a de "Caixas do dia".
+- `cartaoQuemAjusta` e `mudarQuemAjusta` saíram daqui (foram movidos, não copiados).
+
+**`public/painel/financeiro.js`**
+- Configurações › Caixa (seção `contas`), aba Caixas: novo bloco **"Fechamento e permissões"** depois da lista de caixas (`blocoFechamentoPermissoes`, linha 418). Ele tem a caixa de seleção "Permitir que o atendente faça o ajuste da diferença no fechamento" e, embaixo, a ajuda "O administrador sempre pode fazer ajustes. Cada ajuste fica registrado com o nome do responsável."
+- `mudarQuemAjusta` (linha 431) veio do fechamentos.js sem mudança e usa o mesmo `PUT /financeiro/ajustes/quem`. Só o administrador vê o bloco, e a página Configurações › Caixa já é só dele.
+- Movimentações: saiu "Toque em um lançamento para ver os detalhes…".
+- Configurações › Caixa: o total ficou só com "N caixas ativos", sem a frase "o saldo corresponde à soma…".
+
+**`public/painel/caixa.js`**
+- Topo do Histórico de fechamentos (linha 75): "‹ Caixas" à esquerda e o botão "Travar mês" à direita.
+- Página de um dia: saíram as frases dos cartões Descontos e acréscimos, Registro de correções, Bolsas, Conferência do caixa e Vendas rápidas.
+- Em "Pedidos e mesas do dia" e "Movimentações do caixa" ficou só a contagem, sem a frase.
+
+**Outras páginas** (só as frases de cabeçalho de cartão):
+- `comandas.js`: Comandas fechadas hoje e QR Code das mesas; saiu também a dica "Toque em uma mesa…" no fim da página;
+- `convenios.js`: Clientes com convênio;
+- `clientes.js`: em Clientes, ficou só a contagem; saiu a frase de Reativar clientes;
+- `relatorios.js`: Sobras e faltas por pessoa e Vendas cobradas com outro valor;
+- `estoque.js`: Compras, Fornecedores, Movimentações e a frase do topo do Relatório;
+- `cardapio.js`: saiu a apresentação da aba Adicionais. Com o estoque ligado, fica só a instrução do ícone de estoque.
+
+**`public/painel/painel.css`**
+- Saiu a regra `.principal:has(> .secao[data-secao="pedidos"]…) { max-width: 1800px }`. Agora Pedidos tem a mesma largura máxima das outras páginas.
+- Novo bloco "PEDIDOS: AS 5 COLUNAS INTEIRAS A PARTIR DE 1280 PX" (linha 1765), com a conta das larguras no comentário:
+  - a partir de 1280 px: `repeat(5, minmax(0, 1fr))`, espaço de 10 px entre as colunas, coluna com 8 px de margem interna, nome cortado com reticências, detalhe do endereço cortado e valores e números sem quebra;
+  - de 1280 a 1536 px, cartão compacto: 10 px de margem interna. No rodapé, o valor fica numa linha e os botões vão embaixo, lado a lado; o botão principal ocupa a linha quando desce.
+- Abaixo de 1280 px continua a regra do Miguel, com rolagem lateral, setas e arrastar.
+- Barra de filtro de Pedidos (`.ped-filtros`) e topo do Histórico (`.fech-topo`, ponto do "Travar mês" e lista da janela em uma coluna).
+- `.fech-kpis` com 4 colunas (2 até 1180 px e no celular), sem buraco.
+
+**`src/caixa/travas.js` e `src/caixa/ajustes.js`**: só o texto das três mensagens 409 que mandavam destravar em "Histórico de fechamentos → Trava do mês". Agora o caminho é "→ Travar mês", porque o cartão não existe mais. Nenhum teste confere esse trecho.
+
+### Filtro de Pedidos
+
+A barra fica acima do quadro e segue o padrão de Movimentações (`fin-filtros` e chips):
+- **Tipo:** Todos · Entrega · Retirada · Comer no local. Entrega é `modo` "entrega"; Retirada é o pedido de balcão (`modo` "local"); Comer no local são as mesas (rodadas das comandas, mesas aguardando pagamento e comandas fechadas ou canceladas);
+- **Pagamento:** Todos · A cobrar · Já pago:
+  - A cobrar: pedido em aberto sem pagamento registrado, rodadas e mesas com a conta aberta;
+  - Já pago: pedido pago antes ou concluído, e comanda fechada;
+  - em nenhum dos dois: cancelados e convênio (o convênio não se cobra na entrega);
+- **Ordem:** Mais antigos primeiro (padrão, a fila) · Mais recentes primeiro. A ordem vale para Novos, Em preparo, Pronto/em rota e Aguardando pagamento. Em Aguardando pagamento, a mesa que pediu a conta continua em cima. **Concluídos fica sempre com o mais recente em cima**, porque é histórico e não fila;
+  - mudança de comportamento: antes, as rodadas das mesas vinham antes dos pedidos e os pedidos do mais novo para o mais antigo. Agora tudo entra na ordem da hora do pedido;
+- **Buscar:** número do pedido ou da mesa (começando pelos números digitados), "Mesa 5" (a mesa com esse número), celular (com 4 números ou mais e sem "#" na frente) ou nome do cliente ou da comanda (sem diferença de acento nem de maiúscula);
+- **"Limpar filtros"** aparece quando algo está diferente do padrão;
+- com cartões escondidos, a contagem da coluna mostra "2 de 5" (ajustado na revisão independente). Coluna vazia por causa do filtro mostra "Nenhum pedido com estes filtros";
+- Tipo, Pagamento e Ordem ficam lembrados por pessoa neste computador (`fomito.filtroPedidos.<usuário>`, leitura e gravação em try/catch); a busca não fica (veja "Revisão independente" abaixo);
+- tudo é feito na tela, sobre `Fomito.estado`, sem mudar o servidor;
+- a barra é desenhada uma vez. A atualização de 3 s e o aviso do servidor só trocam o miolo do `.kanban`, então o texto da busca e o foco não se perdem. O `.kanban` também continua o mesmo elemento, então a rolagem lateral e o arrasto não são interrompidos;
+- **"Atrasados" não entrou:** o sistema não tem a noção de pedido atrasado. O `tempoEntrega` da loja é um texto livre, como "30-40 min". Não foi inventada regra nova.
+
+### Largura das páginas (o que era diferente)
+
+Medido no navegador antes da mudança:
+- **De 1280 a 1536 px, a largura útil já era a mesma em todas as páginas.** A `.principal` tem 24 px de margem nessa faixa (bloco do notebook 14").
+- **A diferença era vertical:** a descrição embaixo do título empurrava o conteúdo para baixo. Com a janela de 1536 px, o conteúdo começava em 82 px em Caixas (que já não tinha descrição), em 96 px nas outras páginas e em 117 px no Histórico de fechamentos (descrição em duas linhas). Sem as descrições, todas começam em 82 px.
+- O topo com a ação principal à direita (`pagina-acoes`) passou a ser usado também em Pedidos.
+- **Acima de 1536 px, Pedidos ia até 1800 px** e as outras páginas, até 1360 px. Como as 5 colunas agora cabem a partir de 1280 px, a exceção saiu e Pedidos tem 1360 px como as outras.
+- Convênios aparece 15 px mais larga só quando a página é curta e não tem barra de rolagem; não é diferença de layout.
+
+Conferido em 1280, 1366, 1536 e 1920 px de janela:
+- todas as páginas começam em 82 px, com a mesma largura e sem rolagem horizontal;
+- as colunas de Pedidos medem 187 px (1280), 205 px (1366), 239 px (1536) e 250 px (1920), sem setas, sem rolagem lateral e sem nenhum elemento saindo do cartão;
+- em 1100 px o quadro rola para o lado com as setas, como antes;
+- no celular (390 px), sem rolagem horizontal.
+
+### Mantido de propósito (item 1)
+
+- **Avisos de estado:**
+  - "Mês travado";
+  - o caixa de um dia unido ao do dia seguinte;
+  - "Fechado no momento. A abertura é feita na página Caixas.";
+  - "Mensagem automática: Ativada/Desativada";
+  - as faixas de turno e de mesas com comanda aberta.
+- **Estados vazios:** "Nenhum pedido…", "Nenhuma compra registrada…", "Nenhum fornecedor…" etc.
+- **Contagens e números:**
+  - "3 de 10" em Clientes e nos cartões do dia;
+  - "N no período";
+  - "N dias com movimento";
+  - o total e a média do gráfico;
+  - os rótulos dos números de Avaliações.
+- **Ajuda de campo e de janela que explica uma consequência:**
+  - a lista de variáveis das Mensagens automáticas;
+  - a instrução do editor do cupom ("Toque em qualquer parte sublinhada… os dados de exemplo… não criam pedido");
+  - "As alterações se aplicam ao cardápio, ao Portal, ao painel e às comandas." (barra de Salvar);
+  - "O que o atendente pode fazer" em Equipe;
+  - as ajudas do cadastro de produto (Fotos, Tamanhos, Ficha técnica, Ingredientes, Adicionais, Item incluso, "Disponível agora", "Os mais pedidos");
+  - "A ordem desta lista define a ordem das abas no cardápio";
+  - as instruções das telas de Compra, Contagem e Retirada do estoque;
+  - a explicação da vitrine (troca a cada 5 segundos e como reordenar);
+  - a dica de cada segmento em Clientes;
+  - a nota de repasses no Fluxo de caixa;
+  - a nota de convênio e taxa em "Entradas por forma de pagamento";
+  - "Categorias do sistema (não podem ser editadas…)";
+  - a ajuda do bloco "Fechamento e permissões" e a explicação dentro da janela "Travar mês".
+- **Subtítulos de janela:** Lançar pedido, Editar pedido, Novo cliente, Novo convênio, Pagamento, Cupom. Eles ficam dentro das janelas, não nas páginas.
+- **Frente de caixa:** o conteúdo da página não foi mexido, porque a Frente de caixa está sendo planejada à parte. Só a descrição embaixo do título saiu, junto com as outras.
+- **"Arraste o quadro ou use as setas para ver as outras colunas"** (Pedidos): só aparece abaixo de 1280 px, quando o quadro rola.
+- **Casos de dúvida:**
+  - "Na bolsa… na gaveta…" (Relatórios › Sobras e faltas por pessoa): saiu e voltou na revisão independente, como linha curta;
+  - o "caixas · valores em R$ · uma coluna por dia" do Fluxo de caixa ficou, porque diz quais caixas entram no número.
+
+### Testes
+
+- `node --check` sem erro em todos os JS alterados.
+- Suíte completa: `node --env-file=.env --test --test-concurrency=1 test/*.test.js` → **237 de 237** (`linguagem` passa).
+- No navegador (dev, administrador), sem gravar nada no banco:
+  - as 5 colunas inteiras em 1280 e 1366 px, sem elemento saindo do cartão;
+  - o filtro: busca com foco mantido depois de redesenhar, chips, ordem, "Limpar filtros" e o filtro lembrado no navegador;
+  - a janela "Travar mês" e a confirmação por cima dela, só aberta e fechada;
+  - o bloco "Fechamento e permissões";
+  - a Visão geral com 3 colunas e o total.
+
+### Roteiro de conferência no navegador
+
+Atualize a página (F5) como administrador.
+
+1. **Títulos sem descrição:** passe por todas as páginas do menu. Só o título aparece, e o conteúdo começa na mesma altura de Caixas.
+2. **Pedidos em 1280 px e em 1366 px** (janela do navegador nessa largura, menu aberto):
+   - as 5 colunas aparecem inteiras, sem setas em cima e sem rolar para o lado;
+   - nos cartões, o nome comprido termina em "…" e, passando o mouse, aparece inteiro; o mesmo vale para o endereço;
+   - o valor e o número do pedido não quebram;
+   - os botões do rodapé ficam embaixo do valor, sem sair do cartão.
+3. **Pedidos abaixo de 1280 px** (ex.: 1100 px): o quadro volta a rolar para o lado, com as setas, arrastando com o mouse ou com Shift + roda.
+4. **Filtro de Pedidos:**
+   - Tipo "Entrega" deixa só as entregas, e as contagens das colunas mudam; "Comer no local" deixa só as mesas;
+   - Pagamento "A cobrar" e "Já pago";
+   - Ordem "Mais recentes primeiro" inverte Novos, Em preparo e Pronto; Concluídos continua com o mais recente em cima;
+   - digite um nome, um número ou um celular na busca e espere a atualização de 3 s (ou chegue um pedido novo): o texto e o cursor continuam no campo;
+   - "Limpar filtros" volta tudo ao padrão;
+   - atualize a página: Tipo, Pagamento e Ordem continuam; a busca volta vazia.
+5. **Visão geral:** "Saldo dos caixas" com Caixa, Situação e Saldo atual, e no rodapé "Saldo total dos caixas", com o mesmo valor do rodapé da página Caixas.
+6. **Histórico de fechamentos:**
+   - no topo, "‹ Caixas" à esquerda e "Travar mês" à direita;
+   - com o mês anterior ainda aberto, há um ponto laranja no botão;
+   - o botão abre a janela com os meses. "Travar" abre a confirmação, com motivo opcional; "Destravar" pede o motivo;
+   - depois de confirmar, a lista da janela mostra a nova situação e o ponto some do botão quando o mês anterior é travado;
+   - nas linhas, a etiqueta "Mês travado" continua;
+   - os números do topo são 4 (Fechamentos, Faltas, Sobras, Resultado), sem "Vendido nos caixas" e sem buraco;
+   - não há mais os cartões "Trava do mês" e "Permissão para ajuste da diferença" no fim da página.
+7. **Configurações › Caixa:**
+   - embaixo dos caixas, o bloco "Fechamento e permissões". Marque ou desmarque "Permitir que o atendente faça o ajuste da diferença no fechamento": aparece o aviso "O atendente agora também pode fazer ajustes" (ou "Somente o administrador pode fazer ajustes"), e a escolha continua marcada ao voltar à página;
+   - entre como atendente: com a opção ligada, "Fazer ajuste" aparece no Histórico de fechamentos; desligada, não aparece.
+8. **Celular (≤ 760 px):** Pedidos com a barra de filtro empilhada e o quadro em uma coluna; Visão geral e Histórico sem rolagem para o lado.
+
+### Revisão independente ✅ (05/12; correções feitas)
+
+A revisão aprovou a parte principal e apontou os pontos abaixo, todos corrigidos. Continuam como estão, por decisão: a ordem da fila (decisão em aberto com o dono) e a largura em tela grande.
+
+**Defeitos**
+
+1. **Busca por número trazia pedidos pelo celular.** Digitar "12" trazia o #12 e todo pedido com "12" no celular. Agora o celular só entra quando a busca tem 4 números ou mais e não começa com "#" (`painel.js:659`).
+2. **Filtro salvo podia esconder pedido novo.**
+   - O navegador guarda só Tipo, Pagamento e Ordem; a busca volta vazia ao abrir o painel (`painel.js:621` e `624`).
+   - Com cartões escondidos, a contagem da coluna mostra "2 de 5", em roxo, com "N escondidos pelo filtro" no `title` (`painel.js:736`).
+   - A barra fica com borda roxa enquanto algum filtro esconde cartões (`filtroPedEscondendo`, `painel.js:629` e `713`).
+   - Quando a coluna Novos tem pedidos escondidos pelo filtro, a barra mostra em laranja "1 pedido novo escondido pelo filtro" (ou "N pedidos novos…") com o botão **Mostrar tudo** (`painel.js:694`, `723`, `729` e `788`). Mostrar tudo tira Tipo, Pagamento e busca e mantém a Ordem.
+3. **"Mesa 5" não achava a Mesa 05.** A busca reconhece `^mesa\s*0*(\d+)$` e compara pelo número da mesa, exato: "mesa 5" não traz a mesa 50 (`painel.js:653`; o número da mesa vai em `buscaComanda`, `painel.js:674`).
+4. **"Limpar filtros" no Safari.** Ao limpar, e também em Mostrar tudo, o campo de busca é apagado e perde o foco antes de redesenhar (`apagarBuscaPed`, `painel.js:638` e `721`).
+5. **Texto da mesa.** O selo passou de "Consumo no local" para **"Comer no local"** (`TIPOS_PEDIDO.local`, `painel.js:453`). Esse selo aparece nos cartões das mesas no quadro, nas comandas e na ficha da comanda. O rótulo do cadastro de produto também mudou, para "Disponível para comer no local" (`cardapio.js:330`). O teste `linguagem` passa.
+
+**Sugestões feitas**
+
+6. **Ajudas sobre dinheiro voltaram**, em linha curta e discreta (`pequeno fraco`):
+   - Vendas rápidas: "Entram no caixa, mas ficam separadas do total de vendas." (`caixa.js:665`);
+   - Descontos e acréscimos: "O caixa e as bolsas já consideram o valor cobrado." (`caixa.js:247`);
+   - Relatórios › Sobras e faltas por pessoa: "Sobra ou falta da bolsa: do responsável por ela. Da gaveta: de quem fechou (contou) o caixa." (`relatorios.js:300`);
+   - Histórico de fechamentos: "contado de esperado" agora fica visível embaixo de Dinheiro e de Cartão, no cabeçalho da tabela (`fechamentos.js:587`, `.fech-th-sub` em `painel.css:1812`).
+7. **Ordem da fila:** o `value` do `<select>` só é trocado quando é diferente (`painel.js:709`).
+8. **Regex de acento:** a faixa de acentos está escrita como `̀-ͯ` (texto ASCII) no código (`painel.js:649`).
+9. **Sobras de marcação:**
+   - `relatorios.js:375`: saiu a `pilha` que tinha só o `h3`;
+   - `comandas.js:305`: saiu o trecho vazio no fim do template;
+   - `estoque.js:399`: os filtros de período do Relatório voltaram para a direita (`pagina-acoes`).
+10. **Janela "Travar mês":**
+    - mostra os últimos 12 meses (`fechamentos.js:215`);
+    - o toque duplo não abre duas janelas: com a lista aberta ou carregando, o botão do topo é ignorado (`abrindoTravasFech`, `fechamentos.js:231`);
+    - com a confirmação de um mês aberta (`data-confirma-trava`, `fechamentos.js:258`), outro toque em Travar ou Destravar na lista é ignorado (`fechamentos.js:243`).
+11. **Roteiro, item 7:** o texto agora diz o que acontece de fato. Aparece o aviso "O atendente agora também pode fazer ajustes" (ou "Somente o administrador pode fazer ajustes").
+
+**CSS** (`painel.css:1805–1812`): `.ped-filtros--ligado`, `.ped-filtros__aviso`, `.coluna__qtd--filtro` e `.fech-th-sub`.
+
+**Testes:**
+- `node --check` sem erro nos JS alterados;
+- a função de busca foi conferida isolada no Node: "12" traz o #12 e não traz quem tem 12 no celular; "#1212" não procura no celular; "1212" procura; "Mesa 5" e "mesa 05" acham a Mesa 05; "mesa 5" não acha a Mesa 50; "jose" acha "José";
+- suíte completa (`node --env-file=.env --test --test-concurrency=1 test/*.test.js`): **237 de 237**, com `linguagem` passando.
+
+**Roteiro (acréscimos):**
+1. Escolha Tipo "Entrega" e atualize a página. A barra continua com borda roxa, as colunas mostram "x de y" e a busca está vazia.
+2. Com o filtro "Entrega" ligado, lance um pedido de retirada. A barra mostra "1 pedido novo escondido pelo filtro · Mostrar tudo"; o botão tira o filtro e o pedido aparece.
+3. Busque "12": aparece o pedido #12, e não os pedidos com 12 no celular. Busque os 4 últimos números de um celular: o pedido aparece. Busque "Mesa 5": aparece a Mesa 05.
+4. No Safari, digite na busca e toque em "Limpar filtros": o campo fica vazio.
+5. Histórico: o cabeçalho mostra "contado de esperado" embaixo de Dinheiro e Cartão. Em "Travar mês", um toque duplo em "Travar" abre uma confirmação só.

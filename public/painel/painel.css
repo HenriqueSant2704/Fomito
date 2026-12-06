@@ -1527,7 +1527,7 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 .fech-busca .ic { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--texto-fraco); pointer-events: none; }
 .fech-busca .input { padding-left: 36px; width: 100%; min-width: 0; }
 
-.fech-kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.fech-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } /* Fechamentos, Faltas, Sobras e Resultado ("Vendido nos caixas" saiu em 05/12/2026) */
 .fech-kpis .kpi { gap: 6px; }
 .fech-kpis .kpi__valor { font-size: 24px; }
 .fech-kpis .rel-kpi--saida .kpi__valor { color: var(--vermelho-escuro); }
@@ -1565,7 +1565,7 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 .fech-vazio__icone { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--roxo-claro); color: var(--roxo); margin-bottom: 4px; }
 .fech-vazio .btn { margin-top: 8px; }
 
-@media (max-width: 1180px) { .fech-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1180px) { .fech-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .fech-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 [data-fech-resultado-area] { display: flex; flex-direction: column; gap: 20px; }
 .fech-dia .num { white-space: nowrap; }
@@ -1737,10 +1737,10 @@ a.fin-anexo:hover { border-color: var(--roxo); }
   .caixas-saldo__menor { text-align: left; }
   .caixas-situacao { flex-direction: row; align-items: center; gap: 8px; }
 }
-/* Pedidos com 5 colunas (Aguardando pagamento entrou antes de Concluídos):
-   os cartões ficam do tamanho de antes e o quadro rola para o lado quando não cabe
-   (setas em cima, arrastar com o mouse ou Shift + roda). Em monitor grande cabe tudo. */
-.principal:has(> .secao[data-secao="pedidos"]:not([hidden])) { max-width: 1800px; }
+/* Pedidos com 5 colunas (Aguardando pagamento entrou antes de Concluídos).
+   Desde 05/12/2026 (pedido do dono) a página Pedidos tem a mesma largura máxima das outras (1360 px, como Caixas):
+   a regra que a deixava com até 1800 px saiu, porque a partir de 1280 px as 5 colunas cabem inteiras (bloco abaixo).
+   Abaixo de 1280 px o quadro continua rolando para o lado (setas em cima, arrastar com o mouse ou Shift + roda). */
 .secao[data-secao="pedidos"] { container-type: inline-size; }
 /* Coluna de até 300 px; se não cabem as 5, encolhe um pouco (até 240 px) para sempre
    aparecer um pedaço de Concluídos na direita, e o resto vem rolando para o lado */
@@ -1760,3 +1760,60 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 @media (max-width: 760px) { .kanban { grid-template-columns: minmax(0, 1fr); overflow-x: visible; } }
 /* Cartão estreito (notebook): os botões do rodapé descem em vez de sair do cartão */
 .kanban .pedido > .entre:last-child > .linha { flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; }
+
+/* ==========================================================================
+   PEDIDOS: AS 5 COLUNAS INTEIRAS A PARTIR DE 1280 PX (05/12/2026, pedido do dono)
+   Conta em 1280 px com o menu aberto: 1280 − 15 (barra de rolagem) − 240 (menu) − 48 (margens) = 977 px
+   de quadro; − 4 espaços de 10 px = 937 px ÷ 5 ≈ 187 px por coluna; − 8 px de cada lado da coluna
+   (e a borda) ≈ 169 px de cartão; − 10 px de cada lado do cartão ≈ 147 px de conteúdo.
+   Em 1366 px: ≈ 204 px por coluna e 164 px de conteúdo. Acima de 1536 px a página tem 1360 px e as
+   colunas ficam com ≈ 250 px, com o cartão no tamanho normal.
+   Cabe tudo, então as setas do kanban-topo somem sozinhas (setasKanban). Nada de rolagem lateral.
+   ========================================================================== */
+@media (min-width: 1280px) {
+  .kanban { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+  .kanban .coluna { padding: 8px; gap: 8px; min-width: 0; }
+  .kanban .coluna__topo { gap: 6px; padding: 2px 2px 4px; }
+  .kanban .coluna__topo h3 { font-size: 13px; min-width: 0; }
+  .kanban .pedido { min-width: 0; }
+  /* Nome comprido: uma linha com reticências (o nome inteiro fica no title). Endereço: o detalhe do selo também corta */
+  .kanban .pedido__cliente > .forte { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kanban .selo-tipo { overflow: hidden; }
+  .kanban .selo-tipo__det { min-width: 0; }
+  .kanban .pedido__itens, .kanban .pedido__pag, .kanban .pedido__situacao, .kanban .pedido__whats, .kanban .quem-pediu { overflow-wrap: anywhere; min-width: 0; }
+  /* Valor e número do pedido nunca quebram */
+  .kanban .preco, .kanban .pedido .num { white-space: nowrap; }
+}
+@media (min-width: 1280px) and (max-width: 1536px) {
+  /* Cartão compacto: menos espaço por dentro */
+  .kanban .pedido { padding: 10px; gap: 8px; }
+  .kanban .pedido__situacao { padding: 6px 8px; gap: 6px; }
+  .kanban .pedido__pag { padding-top: 8px; gap: 6px; }
+  /* Rodapé: o valor numa linha; embaixo, os botões lado a lado, e o botão principal ocupa a linha quando desce */
+  .kanban .pedido > .entre:last-child > .linha { width: 100%; margin-left: 0; }
+  .kanban .pedido > .entre:last-child > .linha > .btn--sm { flex: 1 1 auto; padding: 0 10px; }
+  .kanban .pedido > .entre:last-child > .btn--sm { padding: 0 10px; }
+}
+
+/* Pedidos: barra de filtro (mesmo padrão de Movimentações, mais compacta) */
+.ped-filtros { padding-top: 14px; padding-bottom: 14px; }
+.ped-filtros .fin-filtros__linha { column-gap: 12px; }
+.ped-filtros .fin-filtro--busca { flex: 1 1 140px; }
+.ped-filtros .fin-filtro .input[data-ordem-ped] { min-width: 0; }
+.ped-filtros__limpar { align-self: flex-end; margin-left: auto; padding: 0 0 12px; white-space: nowrap; }
+.ped-filtros__limpar[hidden] { display: none; }
+/* Filtro escondendo cartões: a barra fica destacada; o aviso de pedido novo escondido aparece embaixo (revisão independente) */
+.ped-filtros--ligado { border-color: var(--roxo-medio); box-shadow: 0 0 0 1px var(--roxo-medio); }
+.ped-filtros__aviso { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; border-radius: var(--raio-sm); background: var(--laranja-claro); color: var(--laranja-escuro); font-size: 13px; font-weight: 500; }
+.ped-filtros__aviso[hidden] { display: none; }
+.ped-filtros__aviso .link { margin-left: auto; font-weight: 600; }
+.coluna__qtd--filtro { color: var(--roxo); white-space: nowrap; }
+/* Histórico de fechamentos: "contado de esperado" embaixo de Dinheiro e Cartão, no cabeçalho */
+.fech-th-sub { display: block; margin-top: 2px; text-transform: none; letter-spacing: 0; font-weight: 500; }
+@media (min-width: 761px) and (max-width: 1536px) { .ped-filtros .chip-forma { padding: 6px 10px; } }
+
+/* Histórico de fechamentos: "‹ Caixas" e o botão "Travar mês" na mesma linha; o ponto avisa que o mês anterior ainda está aberto */
+.fech-topo { align-items: center; flex-wrap: wrap; gap: 8px; }
+.fech-travas-botao { position: relative; }
+.fech-travas-ponto { width: 8px; height: 8px; border-radius: 50%; background: var(--laranja); box-shadow: 0 0 0 2px var(--superficie); }
+.fech-meses--janela { grid-template-columns: minmax(0, 1fr); }
