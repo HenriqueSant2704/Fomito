@@ -5043,7 +5043,8 @@ Branch local `respostas`, criada da `qualidade` em `4b8e0cd`. Decisões da seç�
 - **Limite só da pessoa (Equipe › Pessoas › Ajustes só desta pessoa):**
   - aceita de 0% a 100% (antes, só acima de 0);
   - ao **Liberar** "Dar desconto ou acréscimo" para uma pessoa cujo perfil não dá desconto, o limite dela passa a ser obrigatório. Em branco, o servidor responde 400 com "Informe o limite de desconto só desta pessoa, de 0% a 100%: o perfil dela não dá desconto. Para não limitar, informe 100%.", e a tela avisa antes de enviar;
-  - no perfil que já dá desconto, em branco continua valendo o limite do perfil.
+  - no perfil que já dá desconto, em branco continua valendo o limite do perfil;
+  - se o perfil perde "Dar desconto" depois, quem tinha a permissão liberada só para si e sem limite próprio fica com **limite 0** (`tetoDe`, `src/permissoes.js`). A pessoa dá acréscimo, mas não desconto, até o administrador informar o limite dela. A tela da pessoa mostra "desconto até 0%" e avisa no campo do limite.
 
 ### 5 · Repasse com motivo opcional
 
@@ -5074,7 +5075,8 @@ Branch local `respostas`, criada da `qualidade` em `4b8e0cd`. Decisões da seç�
 - **Página de um dia (Histórico):**
   - o bloco **Descontos e acréscimos** mostra as mesmas linhas ("Pedido R$ … · pago R$ … · corrigido para R$ …") e soma pelo mesmo critério;
   - o "já com R$ … de desconto" do card Total de vendas usa a mesma conta do bloco (revisão R3). Nessa página, os números são calculados na hora, a partir dos lançamentos do dia, também nos dias já fechados. Por isso, nenhum texto precisou mudar.
-  - Na página Caixas, a linha "Vendas do dia" continua com o desconto do resumo do dia (sem as correções): ela não tem o bloco ao lado para divergir.
+  - Na página Caixas (dia aberto), a linha "Vendas do dia … de desconto" usa a mesma conta: o servidor manda o número pronto no resumo do turno (`descontosDoDia`, com `contasCaixa.descontosComCorrecoes`). Quem não tem "Ver saldos" não recebe o valor.
+  - O resumo gravado no fechamento do dia (`ajustes`) não mudou.
 - **Nada conta em dobro:** o desconto dado na venda continua na linha dele (o `ajuste` do lançamento), e a correção entra só com o que ela muda.
 
 ### 8 · Histórico de fechamentos: chips do Resultado numa linha
@@ -5092,17 +5094,22 @@ A revisão deu "não pronto". O que mudou:
 - **Guardas:** editar pedido e tirar item recusam sem saber quem faz.
 - **R1, R2 e R3:** no relatório e na página do dia, a correção para cima abate primeiro o desconto da venda; os totais contam cada venda uma vez; a linha mostra o valor do pedido; e o card do dia bate com o bloco.
 
+### Ajustes da conferência (07/12)
+
+- **Página Caixas, dia aberto:** a linha "Vendas do dia … de desconto" passou a usar a mesma conta da página do dia (com as correções de valor).
+- **Limite da liberação própria:** se o perfil perde "Dar desconto", quem tinha o desconto liberado só para si e sem limite próprio fica com 0% (só acréscimo).
+
 ### Testes
 
 - **Novos:**
-  - `test/respostas-dono-0712-descontos.test.js`: itens 1 a 4 e as correções A1, A2, A3, P1, P2 e das guardas, no servidor e nas telas. Inclui os cenários da revisão: E1 a E3 e C1, C2 e C5 a C7;
+  - `test/respostas-dono-0712-descontos.test.js`: itens 1 a 4, o limite 0 da liberação própria e as correções A1, A2, A3, P1, P2 e das guardas, no servidor e nas telas. Inclui os cenários da revisão: E1 a E3 e C1, C2 e C5 a C7;
   - `test/respostas-dono-0712-caixa.test.js`: itens 5 a 8, com a conta `correcoesDeValor`, o relatório (inclusive o C1 da revisão), os totais por venda, a exportação, o card do dia, o repasse e as telas.
 - **Alterados:**
   - `test/permissoes-lote4.test.js`: teto 0 passa a valer no perfil; em branco e −1 recusam; a mensagem do limite fora de 0 a 100;
   - `test/telas-permissoes.test.js`: a lixeira do item servido;
   - `test/etapa5-publicacao-neutra.test.js`: as marcas novas (`semTeto` e `venda`) ficam fora da comparação com a referência. Os lançamentos e os totais continuam iguais. A referência não foi gravada de novo;
   - `test/editar-pedido.test.js`, `test/etapa5-entrega.test.js`, `test/juncao-turno-antigo.test.js` e `test/permissoes-lote6b.test.js`: passam quem edita o pedido.
-- **Suíte:** 747 testes, todos passando (eram 729 na `4b8e0cd`; 18 novos nos dois arquivos).
+- **Suíte:** 747 testes no lote, todos passando (eram 729 na `4b8e0cd`; 18 novos nos dois arquivos). Depois da junção com o cadastro e as telas Clientes e Convênios, e com os ajustes da conferência: **773 testes, todos passando**.
 
 ### Roteiro curto para o dono conferir no navegador
 

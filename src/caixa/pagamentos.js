@@ -195,7 +195,10 @@ const versaoDaLista = (movs) => crypto.createHash('sha1').update(JSON.stringify(
  * o resumo das vendas (a mesma conta da tela), quantos cartões tem "Pagamentos do dia" e a versão da lista,
  * para a tela pedir a lista de novo (GET /api/caixa/pagamentos) só quando ela mudou e o bloco está aberto.
  */
-const resumoDoTurno = (movs) => ({ ...contasCaixa.resumoVendas(movs), qtdPagamentos: contasCaixa.qtdPagamentos(movs), versao: versaoDaLista(movs) });
+/* 07/12 (revisão): descontosDoDia = os descontos com as correções de valor, para a linha "Vendas do dia" da página Caixas
+   bater com a página do dia (o resumoVendas, que vai para o fechamento, fica como era) */
+const resumoDoTurno = (movs) => ({ ...contasCaixa.resumoVendas(movs), qtdPagamentos: contasCaixa.qtdPagamentos(movs), versao: versaoDaLista(movs),
+  descontosDoDia: contasCaixa.descontosComCorrecoes(movs) });
 
 /**
  * Troca de nome de garçom ou motoboy com o turno marcado aberto: as vendas dele no turno (tipo 'comanda' ou 'entrega')

@@ -71,10 +71,13 @@ function efetivas(doPerfil, mais, menos) {
 
 const numeroOuNada = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 
-/** Teto do desconto em %: o da pessoa; se ela não tiver, o do perfil; nenhum dos dois = null */
-function tetoDe(tetoPessoa, tetoPerfil) {
-  return numeroOuNada(tetoPessoa) ?? numeroOuNada(tetoPerfil);
+/** Teto do desconto em %: o da pessoa; se ela não tiver, o do perfil; nenhum dos dois = null.
+    soPelaLiberacao (07/12): a pessoa tem "Dar desconto" só porque foi liberada para ela (o perfil não dá). Sem limite
+    próprio, fica com 0 (só acréscimo) até o administrador informar o dela: o perfil pode ter perdido o desconto depois. */
+function tetoDe(tetoPessoa, tetoPerfil, soPelaLiberacao = false) {
+  return numeroOuNada(tetoPessoa) ?? (soPelaLiberacao ? 0 : numeroOuNada(tetoPerfil));
 }
+const soPelaLiberacao = (doPerfil, mais) => !(doPerfil || []).includes('pedidos.desconto') && (mais || []).includes('pedidos.desconto');
 
 /* Colunas e junção que o lerSessao do lote 2 precisa (u = usuarios, p = perfis); daLinha() monta o resultado */
 const CAMPOS_PESSOA = `u.perfil, u.perfil_id, u.permissoes_mais, u.permissoes_menos, u.teto_ajuste,
@@ -101,10 +104,10 @@ function daLinha(u) {
        • migrado e sem nenhum perfil do sistema (não deve acontecer: ele nasce junto com o marco): não pode nada. */
   if (base.perfilId === null && u.permissoes_migradas) {
     if (!u.perfil_permissoes) return { ...base, permissoes: [], teto: null };
-    return { ...base, permissoes: efetivas(u.perfil_permissoes, u.permissoes_mais, u.permissoes_menos), teto: tetoDe(u.teto_ajuste, u.perfil_teto) };
+    return { ...base, permissoes: efetivas(u.perfil_permissoes, u.permissoes_mais, u.permissoes_menos), teto: tetoDe(u.teto_ajuste, u.perfil_teto, soPelaLiberacao(u.perfil_permissoes, u.permissoes_mais)) };
   }
   const doPerfil = base.perfilId === null ? padraoDaLoja() : u.perfil_permissoes;
-  return { ...base, permissoes: efetivas(doPerfil, u.permissoes_mais, u.permissoes_menos), teto: tetoDe(u.teto_ajuste, u.perfil_teto) };
+  return { ...base, permissoes: efetivas(doPerfil, u.permissoes_mais, u.permissoes_menos), teto: tetoDe(u.teto_ajuste, u.perfil_teto, soPelaLiberacao(doPerfil, u.permissoes_mais)) };
 }
 
 /** daLinha() de uma pessoa da equipe, lida do banco (null se ela não existe) */

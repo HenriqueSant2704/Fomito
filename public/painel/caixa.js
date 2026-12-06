@@ -258,7 +258,7 @@ const totaisAjuste = (lista, correcoes = []) => ({
   acrescimos: Math.max(0, lista.filter((m) => m.ajuste.diferenca > 0).reduce((s, m) => s + m.ajuste.diferenca, 0) + correcoes.reduce((s, v) => s + v.efeito.acrescimos, 0)),
 });
 /* Revisão R3: o "já com R$ … de desconto" do card Total de vendas usa a mesma conta do bloco Descontos e acréscimos */
-const descontosDoDia = (cx) => totaisAjuste(movsComAjuste(cx), Fomito.contasCaixa.correcoesDeValor(cx?.movimentos || [])).descontos;
+const descontosDoDia = (cx) => Fomito.contasCaixa.descontosComCorrecoes(cx?.movimentos || []);
 const tagsAjuste = ({ descontos, acrescimos }) => `${descontos ? `<span class="tag tag--vermelho">Descontos ${moeda(descontos)}</span>` : ""}${acrescimos ? `<span class="tag tag--verde">Acréscimos ${moeda(acrescimos)}</span>` : ""}`;
 function blocoAjustes(cx) {
   const lista = movsComAjuste(cx);
@@ -998,7 +998,7 @@ function paginaCaixas() {
       <span>${icone("dinheiro", "ic--sm")} Dinheiro ${reaisC(n.hoje.dinheiro)}</span>
       <span>${icone("cartao", "ic--sm")} Cartão ${reaisC(n.hoje.cartao)}</span>
       <span>${icone("pix", "ic--sm")} Pix ${reaisC(n.hoje.pix)}</span>
-      ${r.ajustes.descontos ? `<span class="texto-desconto">${icone("editar", "ic--sm")} ${moeda(r.ajustes.descontos)} de desconto</span>` : ""}
+      ${(r.descontosDoDia ?? r.ajustes.descontos) ? `<span class="texto-desconto">${icone("editar", "ic--sm")} ${moeda(r.descontosDoDia ?? r.ajustes.descontos)} de desconto</span>` : ""}
     </div>` : ""}
     ${cx && abertas.length ? `<div class="aviso">${icone("mesa", "ic--sm")}<span>${abertas.length} ${abertas.length > 1 ? "mesas com comanda aberta" : "mesa com comanda aberta"} (${moeda(abertas.reduce((t, c) => t + Fomito.comandas.totalComServico(c), 0))}). Entram no caixa quando a conta for fechada.</span></div>` : ""}`;
 }

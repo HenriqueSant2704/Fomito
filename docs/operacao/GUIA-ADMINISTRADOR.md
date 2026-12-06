@@ -211,7 +211,7 @@ Na lista, cada pessoa mostra o tipo (Administrador, o nome do perfil, Garçom ou
 
 **Ajustes só desta pessoa** (na janela da pessoa com perfil; abre sozinho se ela já tem ajustes):
 1. Cada permissão tem três botões: **Como no perfil**, **Liberar** ou **Bloquear**. A marca "· no perfil" mostra o que o perfil já dá.
-2. **Desconto e acréscimo: até __ %** (limite só desta pessoa), de 0% a 100%. Em branco, vale o limite do perfil. Só vale com a permissão de desconto. Se você **liberar** "Dar desconto ou acréscimo" para uma pessoa cujo perfil não dá desconto, o limite dela é obrigatório ("Informe o limite de desconto só desta pessoa…"); para não limitar, informe 100%.
+2. **Desconto e acréscimo: até __ %** (limite só desta pessoa), de 0% a 100%. Em branco, vale o limite do perfil. Só vale com a permissão de desconto. Se você **liberar** "Dar desconto ou acréscimo" para uma pessoa cujo perfil não dá desconto, o limite dela é obrigatório ("Informe o limite de desconto só desta pessoa…"); para não limitar, informe 100%. Se o perfil deixar de dar desconto depois, quem tinha a permissão liberada só para si e sem limite próprio fica com 0%: dá acréscimo, mas não desconto, até você informar o limite dela.
 3. O quadro **O que a pessoa pode** muda na hora. Toque em **Salvar**.
 
 Exemplo: no perfil Caixa, liberar "Clientes" só para a Bia e bloquear "Exportar" só para ela.

@@ -39,7 +39,8 @@ test('4 · Equipe › Perfis: o limite é obrigatório na tela', () => {
   /* P1 da revisão: desconto liberado só para a pessoa pede o limite dela; 0% conta no resumo */
   assert.match(eq, /const tetoObrigatorio = \(\) => \{ const p = perfilEscolhido\(\); return !!p && !p\.permissoes\.includes\("pedidos\.desconto"\) && st\.ajuste\["pedidos\.desconto"\] === "mais"; \};/);
   assert.match(eq, /if \(tetoObrigatorio\(\) && t === ""\) return erro\("Informe o limite de desconto só desta pessoa/);
-  assert.match(eq, /const teto = t !== "" \? Fomito\.valor\(t\) : p\.teto;/);
+  assert.match(eq, /const teto = t !== "" \? Fomito\.valor\(t\) : tetoObrigatorio\(\) \? 0 : p\.teto;/);
+  assert.match(eq, /Em branco, a pessoa fica com 0% \(dá acréscimo, mas não desconto\)/);
 });
 
 
@@ -235,6 +236,7 @@ test('respostas do dono de 07/12 · permissões e descontos (servidor)', { skip:
   await t.test('4 e 5 · limite só da pessoa: obrigatório quando só ela tem desconto; aceita 0%', async () => {
     const permissoes = require('../src/permissoes');
     const SUF = String(Date.now()).slice(-6);
+    await permissoes.preparar(); // outros arquivos apagam os perfis: garante o do sistema e os prontos
     const { rows: [sistema] } = await db.query("SELECT id FROM perfis WHERE sistema = 'atendente'");
     const { rows: [u] } = await db.query("INSERT INTO usuarios (nome, usuario, senha_hash, perfil) VALUES ('Teste 0712', $1, 'x', 'atendente') RETURNING id", [`p0712_${SUF}`]);
     t.after(() => db.query('DELETE FROM usuarios WHERE id = $1', [u.id]));
@@ -254,6 +256,24 @@ test('respostas do dono de 07/12 · permissões e descontos (servidor)', { skip:
     await vaiFalhar(() => salvar({ mais: [], teto: 5 }), 400, /só vale com a permissão "Dar desconto/);
     await salvar({ mais: [], teto: null });
     assert.equal(await tetoGravado(), null);
+    /* Lacuna do salvarPerfil: perfil com desconto, a pessoa liberada sem limite próprio; o perfil perde o desconto e a
+       pessoa fica com 0 (dá acréscimo, não desconto) até o administrador informar o limite dela */
+    const perfilDesc = await permissoes.salvarPerfil(null, { nome: `R0712 lib ${SUF}`, permissoes: ['tela.pedidos', 'pedidos.desconto'], teto: 15 });
+    t.after(() => db.query('DELETE FROM perfis WHERE id = $1', [perfilDesc.id]));
+    await salvar({ mais: ['pedidos.desconto'], teto: null }, perfilDesc.id); // o perfil dá desconto: em branco, vale o dele
+    assert.equal((await permissoes.daPessoa(u.id)).teto, 15);
+    await permissoes.salvarPerfil(perfilDesc.id, { nome: perfilDesc.nome, permissoes: ['tela.pedidos'] }); // o perfil perde o desconto
+    const pessoa = await permissoes.daPessoa(u.id);
+    assert.ok(pessoa.permissoes.includes('pedidos.desconto'), 'a liberação própria continua');
+    assert.equal(pessoa.teto, 0, 'sem limite próprio: 0');
+    const quem = { nome: 'Teste 0712', perfil: 'atendente', ...pessoa };
+    const regras = require('../src/regras');
+    assert.throws(() => regras.conferirTeto(quem, 100, 99.99), (e) => e.status === 403 && /limite de 0%/.test(e.message), 'nenhum desconto');
+    assert.doesNotThrow(() => regras.conferirTeto(quem, 100, 120), 'acréscimo continua');
+    assert.equal((await permissoes.listarEquipe()).find((x) => x.usuario === `p0712_${SUF}`).teto, 0, 'a tela da pessoa mostra 0%');
+    /* Com o limite próprio informado, vale o dele */
+    await salvar({ mais: ['pedidos.desconto'], teto: 8 }, perfilDesc.id);
+    assert.equal((await permissoes.daPessoa(u.id)).teto, 8);
     /* No Gerente (que já dá desconto), em branco continua seguindo o perfil */
     const { rows: [gerente] } = await db.query("SELECT id FROM perfis WHERE nome = 'Gerente'");
     await salvar({ mais: [], teto: null }, gerente.id);

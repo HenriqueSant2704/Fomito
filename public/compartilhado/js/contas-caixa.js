@@ -222,7 +222,14 @@
     return lista;
   }
 
-  const contas = { resumo, resumoVendas, gavetaEBolsas, grupo, qtdPagamentos, destino, correcoesDeValor, chaveDaVenda, VENDAS };
+  /** Descontos do dia com as correções de valor (revisão R3): os descontos dados nas vendas (o "ajuste") mais o efeito das
+      correções. É a conta do bloco "Descontos e acréscimos", do card Total de vendas e da linha "Vendas do dia" (Caixas). */
+  function descontosComCorrecoes(movimentos) {
+    const dados = (movimentos || []).filter((m) => !m.desfeita && m.ajuste?.diferenca < 0).reduce((s, m) => s - Number(m.ajuste.diferenca), 0);
+    return arred(Math.max(0, dados + correcoesDeValor(movimentos).reduce((s, v) => s + v.efeito.descontos, 0)));
+  }
+
+  const contas = { resumo, resumoVendas, gavetaEBolsas, grupo, qtdPagamentos, destino, correcoesDeValor, descontosComCorrecoes, chaveDaVenda, VENDAS };
   if (typeof module === "object" && module.exports) module.exports = contas;
   else { raiz.Fomito = raiz.Fomito || {}; raiz.Fomito.contasCaixa = contas; }
 })(typeof window !== "undefined" ? window : globalThis);

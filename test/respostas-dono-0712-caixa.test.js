@@ -20,7 +20,10 @@ const motivo = 'Cliente da casa';
 
 test('7 · página do dia: o card Total de vendas usa a mesma conta do bloco Descontos e acréscimos (R3)', () => {
   const cx = ler('public/painel/caixa.js');
-  assert.match(cx, /const descontosDoDia = \(cx\) => totaisAjuste\(movsComAjuste\(cx\), Fomito\.contasCaixa\.correcoesDeValor\(cx\?\.movimentos \|\| \[\]\)\)\.descontos;/);
+  assert.match(cx, /const descontosDoDia = \(cx\) => Fomito\.contasCaixa\.descontosComCorrecoes\(cx\?\.movimentos \|\| \[\]\);/);
+  /* Página Caixas, dia aberto: a linha "Vendas do dia" usa a mesma conta (vem pronta do servidor no resumo do turno) */
+  assert.match(cx, /\$\{moeda\(r\.descontosDoDia \?\? r\.ajustes\.descontos\)\} de desconto/);
+  assert.match(ler('src/caixa/pagamentos.js'), /descontosDoDia: contasCaixa\.descontosComCorrecoes\(movs\)/);
   assert.equal((cx.match(/já com \$\{moeda\(descontoDia\)\} de desconto/g) || []).length, 2, 'os dois cards do dia');
   assert.doesNotMatch(cx, /já com \$\{moeda\(r\.ajustes\.descontos\)\}/);
 });
@@ -169,6 +172,12 @@ test('respostas do dono de 07/12 · caixa e relatório (servidor)', { skip: pula
     const doDia = movs.filter((x) => !x.desfeita && x.ajuste?.diferenca < 0).reduce((s2, x) => s2 - x.ajuste.diferenca, 0)
       + contasCaixa.correcoesDeValor(movs).reduce((s2, v) => s2 + v.efeito.descontos, 0);
     assert.equal(Math.round(doDia * 100), r.totais.descontos);
+    assert.equal(Math.round(contasCaixa.descontosComCorrecoes(movs) * 100), r.totais.descontos, 'a conta comum (bloco, card e Vendas do dia)');
+    /* O resumo do turno (página Caixas) leva o mesmo número; o resumoVendas, que vai para o fechamento, fica como era */
+    const resumo = require('../src/caixa/pagamentos').resumoDoTurno(movs);
+    assert.equal(Math.round(resumo.descontosDoDia * 100), r.totais.descontos);
+    assert.notEqual(Math.round(resumo.ajustes.descontos * 100), r.totais.descontos, 'sem as correções');
+    assert.equal(require('../src/permissoes').resumoSemValores(resumo).descontosDoDia, undefined, 'sem "Ver saldos", o valor não vai');
     /* Filtrar por outro caixa tira a correção */
     const { rows: [cofre] } = await db.query("SELECT id FROM caixa_contas WHERE papel = 'cofre'");
     assert.equal((await rel.descontos({ ...P, caixas: String(cofre.id) }, DONO)).lista.length, 0);
