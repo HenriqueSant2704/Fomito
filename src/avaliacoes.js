@@ -68,6 +68,8 @@ async function avaliar(num, corpo, telefone) {
   const p = await buscarPedido(num);
   if (!p.telefone || p.telefone !== telefone) falhar(403, 'Este pedido não é da sua conta.');
   if (p.status !== 'concluido') falhar(409, 'A avaliação fica disponível depois que o pedido for entregue.');
+  /* Venda direta da Frente de caixa (Etapa 3, decisão do dono): sem convite para avaliar */
+  if (p.origem === 'frente') falhar(409, 'Esta compra foi feita no caixa da loja e não recebe avaliação.');
   conferirPrazo(p.entregueEm);
   const n = nota(corpo?.nota);
   if (!n) falhar(400, 'Toque nas estrelas para registrar a sua nota.');

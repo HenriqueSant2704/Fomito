@@ -130,12 +130,15 @@ function conferirPagamento({ forma, valor, recebido, caixa }) {
  */
 const MAX_A_MAIS = 200;
 const SO_ADMIN_AJUSTA = 'Só o administrador pode dar desconto ou cobrar outro valor. Cobre o valor do pedido ou chame o administrador.';
+/* Gancho da Etapa 4 (permissões configuráveis, com teto em %): hoje só o administrador dá desconto ou acréscimo.
+   quem: { perfil } (e, na Etapa 4, o usuário e o perfil livre dele) */
+const podeAjustar = (quem) => quem?.perfil === 'admin';
 function conferirAjuste(total, ajuste, por, perfil) {
   if (!ajuste || ajuste.cobrado == null || ajuste.cobrado === '') return null;
   const cobrado = numero(ajuste.cobrado);
   if (!(cobrado > 0)) falhar(400, 'Informe o valor cobrado do cliente.');
   if (Math.abs(cobrado - total) < 0.005) return null;
-  if (perfil !== 'admin') falhar(403, SO_ADMIN_AJUSTA);
+  if (!podeAjustar({ perfil })) falhar(403, SO_ADMIN_AJUSTA);
   if (cobrado - total > MAX_A_MAIS) falhar(400, `O valor a mais passa de R$ ${MAX_A_MAIS},00. Confira o valor digitado.`);
   const motivo = texto(ajuste.motivo, 200);
   if (motivo.length < 3) falhar(400, cobrado < total ? 'Informe o motivo do desconto.' : 'Informe o motivo do valor a mais.');
@@ -145,4 +148,10 @@ function conferirAjuste(total, ajuste, por, perfil) {
 /** O que o movimento do caixa guarda do ajuste (sem repetir quem e quando, que o movimento já tem) */
 const ajusteDoMovimento = (a) => (a ? { ajuste: { total: a.total, diferenca: a.diferenca, motivo: a.motivo, ...(a.doPedido ? { autorizadoPor: a.por } : {}) } } : {});
 
-module.exports = { adicionaisDo, opcoesEscolha, soNaLoja, vaiParaCozinha, bolsasMotoboys, bolsasDe, montarItem, montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, SO_ADMIN_AJUSTA, MAX_A_MAIS, FORMAS, VENDAS };
+/* ---------- Frente de caixa (Etapa 3): ganchos da Etapa 5 ----------
+   formasDaFrente: as formas que a Frente de caixa aceita (na Etapa 5 virão de Configurações › Caixa › Formas de pagamento).
+   servicoDaMesa: a taxa de serviço da mesa (Etapa 5, configurável); hoje não existe (0). */
+const formasDaFrente = () => [...FORMAS, 'convenio'];
+const servicoDaMesa = (_comanda) => 0;
+
+module.exports = { adicionaisDo, opcoesEscolha, soNaLoja, vaiParaCozinha, bolsasMotoboys, bolsasDe, montarItem, montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, podeAjustar, formasDaFrente, servicoDaMesa, SO_ADMIN_AJUSTA, MAX_A_MAIS, FORMAS, VENDAS };

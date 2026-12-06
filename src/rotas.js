@@ -415,6 +415,8 @@ r.post('/caixa/venda-rapida', balcao, ok((req) => s.vendaRapida(req.body, nome(r
 r.post('/caixa/venda-rapida/desfazer', balcao, ok((req) => s.desfazerVendaRapida(String(req.body.id), req.body, nome(req))));
 r.post('/caixa/corrigir', balcao, ok((req) => s.corrigirMovimento(String(req.body.id), req.body.novo || {}, req.body, nome(req), req.usuario.perfil)));
 r.post('/caixa/redividir', balcao, ok((req) => s.redividirComanda(req.body.comanda, req.body, nome(req))));
+/* Frente de caixa (Etapa 3): venda direta de itens que não vão para a cozinha, em uma ou mais formas */
+r.post('/frente/vender', balcao, ok((req) => s.venderNaFrente(req.body || {}, nome(req), req.usuario.perfil)));
 /* "Pagamentos do dia" do turno aberto, pedidos só quando a tela precisa (fase C, P6): mesmos perfis que viam a lista no tempo real */
 r.get('/caixa/pagamentos', balcao, ok((req) => s.pagamentosDoDia(req.query.turno)));
 /* Fechamentos anteriores: a página completa de um dia (pedidos e mesas) */

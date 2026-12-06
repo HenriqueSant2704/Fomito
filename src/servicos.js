@@ -6,7 +6,8 @@ const db = require('./db');
 const loja = require('./loja');
 const whatsapp = require('./whatsapp');
 const { erro, falhar, arred, numero, texto, soDigitos, formatarTelefone, separarNumero } = require('./util');
-const { montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, SO_ADMIN_AJUSTA, MAX_A_MAIS } = require('./regras');
+const { montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, SO_ADMIN_AJUSTA, MAX_A_MAIS,
+  opcoesEscolha, vaiParaCozinha, formasDaFrente, servicoDaMesa } = require('./regras');
 const turno = require('./turno');
 const { montarComprovante } = require('./comprovante-convenio');
 const estoque = require('./estoque');
@@ -1479,6 +1480,147 @@ async function fecharComanda(mesa, { pagamentos, pessoas = 1, ajuste }, por, per
 }
 
 /* ==========================================================================
+   FRENTE DE CAIXA (Etapa 3)
+   --------------------------------------------------------------------------
+   Venda direta (aba "Nova venda"): itens do cardápio que NÃO vão para a cozinha (bebidas, itens prontos),
+   pagos na hora em uma ou mais formas. A venda é um PEDIDO JÁ CONCLUÍDO (modo 'local', dados.origem = 'frente'):
+   conta como venda normal (Total de vendas, Visão geral, mais vendidos, Pedidos › Concluídos, histórico do
+   cliente informado e convênio). Não vai para a cozinha, não toca som e não convida para avaliar.
+   Cada forma é um pagamento do caixa (registrar), {tipo: 'balcao', pedido, frente: true}, como as outras vendas.
+   Dinheiro nunca em dobro: tudo numa transação, com o turno travado (exigirCaixa), e a chave da venda (frenteChave,
+   índice único pedidos_frente_chave): reenviar a mesma venda devolve o pedido que já existe.
+   ========================================================================== */
+const CONSUMIDOR_FINAL = 'Consumidor final';
+const CHAVE_FRENTE = /^[A-Za-z0-9_-]{8,80}$/;
+
+/** A venda da frente já gravada com esta chave (reenvio), ou null */
+async function vendaPelaChave(c, chave) {
+  const { rows: [linha] } = await c.query("SELECT * FROM pedidos WHERE dados->>'frenteChave' = $1", [chave]);
+  return linha ? { ...pedidoDaLinha(linha), repetida: true } : null;
+}
+
+/** Os pagamentos que o pedido guarda (sem o caixa): o id do lançamento, a forma, o valor e, no dinheiro, recebido e troco */
+const pagamentoDoPedido = (m) => ({ id: m.id, forma: m.forma, valor: m.valor, ...(m.forma === 'dinheiro' && m.recebido != null ? { recebido: m.recebido, troco: m.troco ?? 0 } : {}) });
+/** Campos do pedido que resumem as partes: pagoCom (a forma ou 'misto'), recebido e troco do dinheiro */
+function resumoDasPartes(partes) {
+  const dinheiro = partes.filter((x) => x.forma === 'dinheiro');
+  return {
+    pagamentos: partes.map(pagamentoDoPedido),
+    pagoCom: partes.length > 1 ? 'misto' : partes[0]?.forma ?? null,
+    recebido: dinheiro.length ? arred(dinheiro.reduce((s, x) => s + Number(x.recebido ?? x.valor), 0)) : null,
+    trocoDado: dinheiro.length ? arred(dinheiro.reduce((s, x) => s + Number(x.troco || 0), 0)) : null,
+  };
+}
+
+/**
+ * Confere as partes do pagamento (várias formas) contra o valor a cobrar, em centavos.
+ * Convênio: só como forma única (a conta vai para o cliente conveniado). Devolve as partes conferidas.
+ */
+function conferirPartes(partes, cobrar, { aceitaConvenio = false } = {}) {
+  if (!Array.isArray(partes) || !partes.length) falhar(400, 'Informe o pagamento.');
+  if (partes.length > 10) falhar(400, 'Utilize no máximo 10 formas de pagamento na mesma conta.');
+  const formas = formasDaFrente();
+  for (const x of partes) if (!formas.includes(x?.forma) || (x.forma === 'convenio' && !aceitaConvenio)) falhar(400, 'Forma de pagamento inválida.');
+  if (partes.some((x) => x.forma === 'convenio')) {
+    if (partes.length > 1) falhar(400, 'No convênio, a conta é paga com uma forma só.');
+    return null; // quem chama confere o convênio (cliente, limite)
+  }
+  const conferidas = partes.map((x) => conferirPagamento(x));
+  const soma = conferidas.reduce((s, x) => s + cent(x.valor), 0);
+  if (soma !== cent(cobrar)) falhar(400, `Os pagamentos somam ${reaisTexto(soma / 100)}, mas a conta é ${reaisTexto(cobrar)}.`);
+  return conferidas;
+}
+
+/**
+ * Nova venda (POST /frente/vender, administrador e atendente).
+ *   itens: [{ id, qtd, tam }] (sem adicionais, observação nem escolha: personalizar só na janela de pedidos)
+ *   telefone, cliente (opcionais): o cliente informado; em branco, "Consumidor final"
+ *   pagamentos: [{ forma, valor, recebido, caixa }] (convênio: [{ forma: 'convenio' }], com o cliente conveniado)
+ *   ajuste: { cobrado, motivo } (desconto ou acréscimo: regras.podeAjustar, hoje só o administrador)
+ *   chave: gerada pela tela a cada venda (reenvio da mesma venda devolve o pedido que já existe)
+ */
+async function venderNaFrente({ itens, telefone, cliente: nomeCliente, pagamentos: partes, ajuste, chave } = {}, por, perfil = '') {
+  const { cardapio } = loja.obter();
+  const k = String(chave ?? '');
+  if (!CHAVE_FRENTE.test(k)) falhar(400, 'A tela está desatualizada. Atualize a página e tente novamente.');
+  /* Reenvio de uma venda já gravada (a resposta se perdeu): devolve a venda ANTES de conferir de novo os itens e o
+     pagamento. Se o cardápio mudou nesse meio tempo (ex.: esgotou), a tela não pode achar que a venda falhou e cobrar de novo. */
+  const jaFeita = await vendaPelaChave(db, k);
+  if (jaFeita) return jaFeita;
+  if (!Array.isArray(itens) || !itens.length) falhar(400, 'Adicione pelo menos um item à venda.');
+  /* Item que vai para a cozinha (ou que tem escolha incluída) vem de um pedido (decisão do dono, 05/12) */
+  for (const i of itens) {
+    const p = cardapio.produtos.find((x) => x.id === Number(i?.id));
+    if (!p) continue; // montarItens dá a mensagem certa
+    if (vaiParaCozinha(p)) falhar(409, `${p.nome} vai para a cozinha. Lance pelo pedido para ir à cozinha.`);
+    if (opcoesEscolha(cardapio, p).length) falhar(409, `${p.nome} tem um item incluso para escolher. Lance pelo pedido.`);
+  }
+  const montados = montarItens(cardapio, itens.map((i) => ({ id: i?.id, qtd: i?.qtd, tam: i?.tam })));
+  const total = somaItens(montados);
+  const ajusteValor = conferirAjuste(total, ajuste, por, perfil);
+  const cobrar = ajusteValor ? ajusteValor.cobrado : total;
+  const conferidas = conferirPartes(partes, cobrar, { aceitaConvenio: true });
+  const convenio = !conferidas;
+  if (convenio && ajusteValor) falhar(400, 'Venda no convênio não recebe desconto nem acréscimo na Frente de caixa.');
+  const tel = soDigitos(telefone);
+  if (tel && (tel.length < 10 || tel.length > 11)) falhar(400, 'Celular inválido: use DDD + número, ou deixe em branco.');
+  if (convenio && !tel) falhar(400, 'Para vender no convênio, informe o cliente conveniado.');
+  if (convenio && partes[0].valor != null && partes[0].valor !== '' && cent(numero(partes[0].valor)) !== cent(total)) {
+    falhar(400, `O convênio recebe a venda inteira (${reaisTexto(total)}).`);
+  }
+
+  try {
+    return await db.tx(async (c) => {
+      const caixa = await exigirCaixa(c, { doDia: true }); // trava o turno: duas vendas ao mesmo tempo esperam uma pela outra
+      const repetida = await vendaPelaChave(c, k);
+      if (repetida) return repetida;
+      let nome = texto(nomeCliente, 80);
+      if (tel) {
+        const { rows: [cli] } = await c.query('SELECT nome FROM clientes WHERE telefone = $1', [tel]);
+        if (cli?.nome) nome = cli.nome;
+      }
+      let pags = conferidas;
+      let conv = null;
+      if (convenio) {
+        conv = await conferirConvenio(c, tel, total, null);
+        pags = [{ forma: 'convenio', valor: total, telefone: conv.telefone, cliente: conv.nome }];
+        nome = conv.nome || nome;
+      }
+      nome ||= CONSUMIDOR_FINAL;
+      const agora = Date.now();
+      const dados = {
+        modo: 'local', origem: 'frente', criadoEm: agora, entregueEm: agora,
+        itens: montados.map((i) => [i.id, i.qtd, i.extras, i.obs, i.preco, i.nome]), taxa: 0,
+        cliente: nome, ...(tel ? { telefone: formatarTelefone(tel) } : {}),
+        pag: convenio ? 'convenio' : null, ...(conv ? { convenio: { empresa: conv.empresa || '' } } : {}),
+        ...(ajusteValor ? { ajusteValor } : {}), vendidoPor: por, retiradoPor: por, frenteChave: k,
+      };
+      const { rows: [linha] } = await c.query(
+        `INSERT INTO pedidos (modo, status, telefone, dispositivo, dados, total) VALUES ('local', 'concluido', $1, NULL, $2, $3) RETURNING *`,
+        [tel || null, dados, total]);
+      const p = pedidoDaLinha(linha);
+      /* Estoque: a baixa pela ficha técnica segue o modo da loja (como o aceite de um pedido) */
+      const baixa = loja.baixaAutomatica() ? await estoque.baixarPedido(c, cardapio, p, por) : null;
+      const ref = `Frente de caixa #${p.num} · ${nome}`;
+      const lancados = [];
+      for (const [i, x] of pags.entries()) {
+        lancados.push(await registrar(c, caixa, { tipo: 'balcao', frente: true, pedido: p.num, ref, ...x, ...(i === 0 ? ajusteDoMovimento(ajusteValor) : {}), por }));
+      }
+      const mud = { ...resumoDasPartes(lancados), ...(baixa ? { estoque: baixa } : {}) };
+      await c.query('UPDATE pedidos SET dados = dados || $2::jsonb WHERE num = $1', [p.num, mud]);
+      return { ...p, ...mud };
+    });
+  } catch (err) {
+    /* Duas abas mandando a mesma venda ao mesmo tempo: a segunda bate no índice único e recebe a que já foi gravada */
+    if (err.code === '23505' && /pedidos_frente_chave/.test(`${err.constraint} ${err.message}`)) {
+      const ja = await vendaPelaChave(db, k);
+      if (ja) return ja;
+    }
+    throw err;
+  }
+}
+
+/* ==========================================================================
    CLIENTES (cadastro pelo telefone)
    ========================================================================== */
 
@@ -1994,6 +2136,7 @@ module.exports = {
   definirConvenio, listarConvenios, extratoConvenio, receberConvenio, enviarExtratoConvenio, estornarConvenio, enviarComprovanteConvenio, textoComprovanteConvenio,
   mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe,
   abrirCaixas, fecharUmCaixa, juntarCaixa, vendaRapida, desfazerVendaRapida, corrigirMovimento, redividirComanda,
+  venderNaFrente,
   criarPedido, editarPedido, avancarPedido, ajustarPedido, pagarPedido, aCobrar, cancelarPedido, opcoesDevolucao, sairParaEntrega, concluirEntrega,
   lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
   buscarCliente, salvarCliente, removerEnderecoCliente, criarClientePelaLoja, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, definirSenhaComCodigo,

@@ -13,8 +13,9 @@ const pedidoParaTela = (r) => { const { pagamentoConvenio: _, ...p } = pedidoDaL
 /* App do cliente (segunda revisão da junção): do estorno vai só o que a tela dele pode usar (quando, quanto e a forma).
    Ficam no servidor o caixa, o nome do caixa, o lançamento e quem fez a devolução. */
 /* Terceira revisão: do desconto ou do "outro valor" vai só a conta (sem o motivo interno nem quem deu); os históricos ficam no servidor */
+/* Etapa 3: a chave da venda da Frente de caixa e o aviso "em recebimento" também ficam com a equipe */
 const pedidoParaCliente = (r) => {
-  const { ajusteValorHistorico: _h, ajustePedidoHistorico: _hp, ...p } = pedidoParaTela(r);
+  const { ajusteValorHistorico: _h, ajustePedidoHistorico: _hp, frenteChave: _fc, recebendo: _rc, ...p } = pedidoParaTela(r);
   if (p.estorno) p.estorno = { em: p.estorno.em, valor: p.estorno.valor, forma: p.estorno.forma, ...(p.estorno.devolucao ? { devolucao: true } : {}) };
   if (p.ajusteValor) p.ajusteValor = { total: p.ajusteValor.total, cobrado: p.ajusteValor.cobrado, diferenca: p.ajusteValor.diferenca };
   if (p.ajustePedido) p.ajustePedido = { tipo: p.ajustePedido.tipo, valor: p.ajustePedido.valor, ...(p.ajustePedido.percentual ? { percentual: p.ajustePedido.percentual } : {}) };

@@ -65,6 +65,9 @@ CREATE TABLE IF NOT EXISTS pedidos (
 CREATE INDEX IF NOT EXISTS pedidos_criado ON pedidos (criado_em DESC);
 CREATE INDEX IF NOT EXISTS pedidos_status ON pedidos (status);
 CREATE INDEX IF NOT EXISTS pedidos_dispositivo ON pedidos (dispositivo);
+-- Frente de caixa (Etapa 3): a chave de cada venda direta (gerada pela tela) não se repete. Reenviar a mesma venda
+-- (rede lenta, duplo clique) devolve o pedido que já existe, em vez de cobrar duas vezes. Só as vendas da frente entram.
+CREATE UNIQUE INDEX IF NOT EXISTS pedidos_frente_chave ON pedidos ((dados->>'frenteChave')) WHERE dados ? 'frenteChave';
 
 -- Comandas das mesas. Só pode haver UMA comanda aberta por mesa.
 CREATE SEQUENCE IF NOT EXISTS comandas_num START 2001;
