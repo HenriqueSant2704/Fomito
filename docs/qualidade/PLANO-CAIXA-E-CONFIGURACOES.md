@@ -169,4 +169,11 @@ Cada etapa é um lote próprio: testes automáticos, revisão independente quand
 | Limite de desconto e acréscimo | **Teto em %** por usuário ou perfil, configurado pelo comerciante na tela (Etapa 4) |
 | Mudanças da produção (Miguel) | **Puxar e juntar a produção na branch qualidade antes de cada etapa**, com os testes, para os conflitos ficarem pequenos |
 
-Ponto a fechar no plano técnico da Etapa 3: como a Frente de caixa trata um item com preparo digitado direto na busca (bloquear, avisar ou permitir). Hoje o cardápio não marca quais itens precisam de preparo.
+## 10. Respostas do dono (05/12/2026, terceira rodada)
+
+| Tema | Decisão |
+|---|---|
+| Item com preparo digitado na Frente de caixa | **Marcar e bloquear.** No cardápio, cada item ganha a marca "Vai para a cozinha". Na Frente de caixa esses itens não entram, com o aviso "Lance pelo pedido para ir à cozinha". Bebidas e itens prontos vendem direto |
+| Contas para receber | **Mesa, comanda e retirada** ainda não pagas. Entrega fica com o motoboy |
+| "Outro valor" no pagamento antecipado | **Só o administrador** até a Etapa 4 (permissão configurável, com teto em %) |
+| Botão da folha do motoboy | **"Confirmar entrega"** (guia de linguagem) |
