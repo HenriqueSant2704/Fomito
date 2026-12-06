@@ -11,6 +11,8 @@ const { pedidoDaLinha, comandaDaLinha, comandaDaEquipe, clienteParaTela } = requ
    (traz o nome de quem recebeu e o motivo de estorno; o cliente não deve ver). Na gravação o servidor usa pedidoDaLinha inteiro. */
 const pedidoParaTela = (r) => {
   const { pagamentoConvenio: _, recebendo, envio: _envio, ...p } = pedidoDaLinha(r); // envio: a chave de envio (Lote 3C) fica no servidor
+  /* Itens acrescentados na Frente de caixa (07/12): a chave de envio e o conteúdo de cada acréscimo também ficam no servidor */
+  if (Array.isArray(p.acrescimos)) p.acrescimos = p.acrescimos.map(({ chave: _c, hash: _h, ...x }) => x);
   /* Etapa 3: o aviso "em recebimento no caixa" vai para a equipe só enquanto vale (2 minutos, renovado pela tela) */
   if (recebendo && Number(recebendo.ate) > Date.now()) p.recebendo = { por: recebendo.por, quem: recebendo.quem, ate: recebendo.ate };
   return p;
@@ -20,7 +22,8 @@ const pedidoParaTela = (r) => {
 /* Terceira revisão: do desconto ou do "outro valor" vai só a conta (sem o motivo interno nem quem deu); os históricos ficam no servidor */
 /* Etapa 3: a chave da venda da Frente de caixa e o aviso "em recebimento" também ficam com a equipe */
 const pedidoParaCliente = (r) => {
-  const { ajusteValorHistorico: _h, ajustePedidoHistorico: _hp, frenteChave: _fc, frenteHash: _fh, recebendo: _rc, ...p } = pedidoParaTela(r);
+  /* 07/12: quem acrescentou itens na Frente de caixa (e o motivo de tirar) fica com a equipe; o cliente vê os itens */
+  const { ajusteValorHistorico: _h, ajustePedidoHistorico: _hp, frenteChave: _fc, frenteHash: _fh, recebendo: _rc, acrescimos: _ac, ...p } = pedidoParaTela(r);
   if (p.estorno) p.estorno = { em: p.estorno.em, valor: p.estorno.valor, forma: p.estorno.forma, ...(p.estorno.devolucao ? { devolucao: true } : {}) };
   /* Venda da frente desfeita (revisão): só quando; o motivo interno, quem desfez e os caixas da devolução ficam com a equipe */
   if (p.desfeita) p.desfeita = { em: p.desfeita.em, ...(p.desfeita.devolucao ? { devolucao: true } : {}) };

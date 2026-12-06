@@ -824,8 +824,9 @@ function hashDoPedido(corpo, equipe) {
   };
   return crypto.createHash('sha256').update(JSON.stringify(base)).digest('base64url').slice(0, 32);
 }
-/* A chave de envio fica só no servidor: não vai para as telas */
-const semEnvio = ({ envio: _e, ...p }) => p;
+/* A chave de envio fica só no servidor: não vai para as telas (nem a dos itens acrescentados pela Frente de caixa) */
+const acrescimosParaTela = (lista) => lista.map(({ chave: _c, hash: _h, ...a }) => a);
+const semEnvio = ({ envio: _e, ...p }) => (Array.isArray(p.acrescimos) ? { ...p, acrescimos: acrescimosParaTela(p.acrescimos) } : p);
 /**
  * Pedido já gravado com esta chave (reenvio), ou null. Vale só para o mesmo dono: a equipe (Lançar pedido) ou o mesmo
  * cliente (celular da conta). Outro dono, ou o mesmo envio com outro conteúdo: 409. A consulta repete o predicado do
@@ -2129,6 +2130,23 @@ async function liberarRecebimento({ mesa, pedido } = {}, usuario) {
 }
 
 /**
+ * Itens que a Frente de caixa lança direto (acrescentar na mesa ou na retirada): só os que NÃO vão para a cozinha e sem
+ * escolha incluída. Monta com o preço do cardápio de agora (esgotado, tamanho e quantidade: montarItens), sem adicionais
+ * nem observação.
+ */
+function itensSemCozinha(cardapio, itensRecebidos) {
+  if (!Array.isArray(itensRecebidos) || !itensRecebidos.length) falhar(400, 'Escolha pelo menos um item.');
+  for (const i of itensRecebidos) {
+    const p = cardapio.produtos.find((x) => x.id === Number(i?.id));
+    if (!p) continue; // montarItens dá a mensagem certa
+    if (vaiParaCozinha(p)) falhar(409, `${p.nome} vai para a cozinha. Lance pelo pedido para ir à cozinha.`);
+    /* Revisão: produto com escolha incluída fica de fora mesmo quando as opções esgotaram (vem de um pedido) */
+    if (p.escolha?.cat) falhar(409, `${p.nome} tem um item incluso para escolher. Lance pelo pedido.`);
+  }
+  return montarItens(cardapio, itensRecebidos.map((i) => ({ id: i?.id, qtd: i?.qtd, tam: i?.tam })));
+}
+
+/**
  * Acrescentar itens na conta da mesa pela Frente de caixa (decisão do dono, quarta rodada): POST /frente/acrescentar.
  * Ex.: o cliente vai pagar e leva uma água. Só itens que NÃO vão para a cozinha, lançados como uma rodada já servida
  * (por: 'caixa', quem lançou em "quem"), sem adicionais nem observação. A comanda precisa estar aberta.
@@ -2139,15 +2157,7 @@ async function acrescentarNaConta(mesa, itensRecebidos, por) {
   const { cardapio } = loja.obter();
   const n = Number(mesa);
   if (!Number.isInteger(n) || n < 1) falhar(400, 'Mesa inválida.');
-  if (!Array.isArray(itensRecebidos) || !itensRecebidos.length) falhar(400, 'Escolha pelo menos um item.');
-  for (const i of itensRecebidos) {
-    const p = cardapio.produtos.find((x) => x.id === Number(i?.id));
-    if (!p) continue; // montarItens dá a mensagem certa
-    if (vaiParaCozinha(p)) falhar(409, `${p.nome} vai para a cozinha. Lance pelo pedido para ir à cozinha.`);
-    /* Revisão: produto com escolha incluída fica de fora mesmo quando as opções esgotaram (vem de um pedido) */
-    if (p.escolha?.cat) falhar(409, `${p.nome} tem um item incluso para escolher. Lance pelo pedido.`);
-  }
-  const itens = montarItens(cardapio, itensRecebidos.map((i) => ({ id: i?.id, qtd: i?.qtd, tam: i?.tam })));
+  const itens = itensSemCozinha(cardapio, itensRecebidos);
   return db.tx(async (c) => {
     await exigirCaixa(c, { doDia: true }); // como lançar na mesa: o caixa de hoje aberto
     const linha = await comandaAberta(c, n);
@@ -2160,6 +2170,157 @@ async function acrescentarNaConta(mesa, itensRecebidos, por) {
     const total = arred(d.rodadas.reduce((s, r) => s + somaItens(r.itens), 0));
     const { rows: [nova] } = await c.query('UPDATE comandas SET dados = $2, total = $3 WHERE id = $1 RETURNING *', [linha.id, d, total]);
     return comandaDaEquipe(nova);
+  });
+}
+
+/* ---------- Acrescentar item na retirada (decisão do dono, 07/12; PLANO, seção 26) ----------
+   O cliente que vai retirar quer levar um refrigerante: na Frente de caixa (Contas para receber), quem abriu a conta do
+   pedido acrescenta o item. Só itens que saem prontos, como na mesa (itensSemCozinha); um lanche a mais é pedido novo.
+   Vale em qualquer status antes de concluir (Novos, Em preparo, Pronto): não é a edição do pedido (Pedidos › Editar,
+   só em Novos). O pedido precisa ser de retirada (modo 'local'), sem convênio, não pago e com a conta reservada por quem
+   mexe. Cada acréscimo fica em dados.acrescimos: { id, em, por, quem, itens, estoque?, trocoAntes?, tirado? } (quem e
+   quando, com os itens); a chave de envio e o conteúdo (chave, hash) ficam só no servidor (semEnvio e estado.js). */
+const hashDoAcrescimo = (itens) => crypto.createHash('sha256')
+  .update(JSON.stringify((Array.isArray(itens) ? itens : []).map((i) => [Number(i?.id), Number(i?.qtd), i?.tam ?? null])))
+  .digest('base64url').slice(0, 32);
+
+/** O acréscimo já gravado com esta chave neste pedido (reenvio): o pedido como está, marcado "repetido"; null se não há */
+function acrescimoRepetido(p, chave, hash) {
+  const a = (p.acrescimos || []).find((x) => x.chave === chave);
+  if (!a) return null;
+  exigirEnvioRecente(a.em, `acréscimo no pedido #${p.num} às ${horaCurta(a.em)}`);
+  if (a.hash !== hash) falhar(409, `Este acréscimo já foi registrado no pedido #${p.num} com outros itens.`);
+  return { ...semEnvio(p), repetido: true, repetidoEm: a.em };
+}
+
+/** Retirada ainda em aberto (sem convênio) e com a conta reservada por quem mexe, como em Contas para receber */
+function exigirRetiradaReservada(p, usuario, acao) {
+  if (p.modo !== 'local') falhar(409, `O pedido #${p.num} é uma entrega. Só é possível ${acao} em pedidos de retirada.`);
+  exigirEmAberto(p, acao);
+  if (p.pag === 'convenio') falhar(409, `O pedido #${p.num} é de convênio e não é recebido na Frente de caixa.`);
+  const r = recebendoValido(p);
+  if (r && r.quem !== quemE(usuario)) falhar(409, `O pedido #${p.num} está sendo recebido no caixa por ${r.por}.`);
+  if (!r) falhar(409, `Abra a conta do pedido #${p.num} em Contas para receber antes de ${acao}.`);
+}
+
+/** Desconto ou acréscimo em % acompanha o total novo (o % não muda, então nenhum teto é passado); em R$, fica como está */
+function ajusteNoTotalNovo(p, total, por, motivo) {
+  const a = p.ajustePedido;
+  if (!a?.percentual) return {};
+  const novo = { ...a, valor: arred((total * a.percentual) / 100) };
+  if (novo.valor === a.valor) return {};
+  return { ajustePedido: novo, ajustePedidoHistorico: [...(p.ajustePedidoHistorico || []), { em: Date.now(), por, antes: a, depois: novo, motivo }] };
+}
+
+/** O pedido gravado com as mudanças (total à parte, na coluna) */
+async function gravarPedido(c, p, total) {
+  const { num: _n, status: _s, total: _t, ...dados } = p;
+  await c.query('UPDATE pedidos SET dados = $2, total = $3, atualizado_em = now() WHERE num = $1', [p.num, dados, total]);
+  return semEnvio({ ...p, total });
+}
+
+/**
+ * POST /frente/pedidos/:num/acrescentar { itens: [{ id, qtd, tam }], chave }.
+ * Total: sobe com os itens; troco "para" menor que o novo valor sai do pedido (fica em trocoAntes do acréscimo).
+ * Estoque, como o acréscimo na mesa (só com a baixa automática): em Novos nada sai agora, porque a baixa do aceite já
+ *   inclui os itens novos; em preparo ou pronto (o aceite já baixou), os itens saem na hora e somam em dados.estoque
+ *   (o cancelamento devolve tudo). soAcrescimos: o aceite não baixou nada e só os acréscimos saíram.
+ * chave (Lote 3C): o reenvio com a mesma chave devolve o pedido sem acrescentar de novo (10 minutos; outro conteúdo: 409).
+ */
+async function acrescentarNaRetirada(num, { itens: itensRecebidos, chave } = {}, por, usuario = null) {
+  if (!usuario) falhar(401, 'Entre novamente para continuar.');
+  const k = chaveDoEnvio(chave);
+  const hash = hashDoAcrescimo(itensRecebidos);
+  const n = Number(num);
+  if (!Number.isInteger(n)) falhar(404, 'Pedido não encontrado.');
+  /* Reenvio (a resposta se perdeu): devolve o pedido ANTES de conferir de novo os itens (podem ter esgotado), o pedido e o caixa */
+  if (k) {
+    const { rows: [linha] } = await db.query('SELECT * FROM pedidos WHERE num = $1', [n]);
+    const ja = linha ? acrescimoRepetido(pedidoDaLinha(linha), k, hash) : null;
+    if (ja) return ja;
+  }
+  const { cardapio } = loja.obter();
+  const itens = itensSemCozinha(cardapio, itensRecebidos);
+  return db.tx(async (c) => {
+    await exigirCaixa(c, { doDia: true }); // como na mesa: o caixa de hoje aberto (o caixa primeiro, depois o pedido)
+    const { rows: [linha] } = await c.query('SELECT * FROM pedidos WHERE num = $1 FOR UPDATE', [n]);
+    if (!linha) falhar(404, `Pedido #${n} não encontrado.`);
+    const p = pedidoDaLinha(linha);
+    if (k) { const ja = acrescimoRepetido(p, k, hash); if (ja) return ja; } // duas tentativas juntas: a segunda esperou a primeira
+    exigirRetiradaReservada(p, usuario, 'acrescentar itens');
+    const novos = itens.map((i) => [i.id, i.qtd, i.extras, i.obs, i.preco, i.nome]); // o formato dos itens do pedido
+    const total = arred(Number(p.total) + somaItens(itens));
+    const mud = { itens: [...p.itens, ...novos], ...ajusteNoTotalNovo(p, total, por, 'Item acrescentado na Frente de caixa') };
+    const cobrar = arred(total + difAjuste(mud.ajustePedido || p.ajustePedido));
+    const trocoAntes = p.troco != null && Number(p.troco) < cobrar ? p.troco : null;
+    if (trocoAntes != null) mud.troco = null;
+    let baixa = null;
+    if (['preparo', 'pronto'].includes(p.status) && loja.baixaAutomatica()) {
+      baixa = await estoque.baixarPedido(c, cardapio, { num: p.num, itens: novos }, por);
+      if (baixa) mud.estoque = p.estoque ? { ...p.estoque, baixado: [...(p.estoque.baixado || []), ...baixa.baixado] } : { ...baixa, soAcrescimos: true };
+    }
+    const acrescimo = {
+      id: crypto.randomBytes(6).toString('base64url'), em: Date.now(), por, quem: quemE(usuario), itens: novos,
+      ...(baixa ? { estoque: baixa.baixado } : {}), ...(trocoAntes != null ? { trocoAntes } : {}), ...(k ? { chave: k, hash } : {}),
+    };
+    mud.acrescimos = [...(p.acrescimos || []), acrescimo];
+    return gravarPedido(c, { ...p, ...mud }, total);
+  });
+}
+
+/**
+ * Desfazer na Frente de caixa (POST /frente/pedidos/:num/tirar { acrescimo, motivo }): tira um acréscimo inteiro (os
+ * itens que entraram juntos), com motivo. Mesma regra de tirar da mesa um item já servido: a permissão "Cancelar pedidos
+ * e mesas" (pedidos.cancelar). A retirada continua aberta e reservada por quem tira. O acréscimo fica no pedido, com
+ * tirado: { em, por, motivo, estoque? }.
+ * Desconto em R$: com o pedido menor ele pesa mais; vale o limite de quem tira, como na edição do pedido (tetoDaEdicao).
+ * Estoque: volta o que saiu com o acréscimo; acrescentado em Novos, saiu no aceite junto com o pedido e volta o consumo dele.
+ */
+async function tirarAcrescimoRetirada(num, { acrescimo, motivo } = {}, por, usuario = null) {
+  if (!usuario) falhar(401, 'Entre novamente para continuar.');
+  if (!require('./permissoes').pode(usuario, 'pedidos.cancelar')) falhar(403, 'Para tirar um item acrescentado, é preciso a permissão "Cancelar pedidos e mesas".');
+  const porque = texto(motivo, 200);
+  if (!porque) falhar(400, 'Informe o motivo.');
+  const n = Number(num);
+  if (!Number.isInteger(n)) falhar(404, 'Pedido não encontrado.');
+  const { cardapio } = loja.obter();
+  return db.tx(async (c) => {
+    const { rows: [linha] } = await c.query('SELECT * FROM pedidos WHERE num = $1 FOR UPDATE', [n]);
+    if (!linha) falhar(404, `Pedido #${n} não encontrado.`);
+    const p = pedidoDaLinha(linha);
+    exigirRetiradaReservada(p, usuario, 'tirar itens');
+    const lista = p.acrescimos || [];
+    const a = lista.find((x) => x.id === String(acrescimo ?? '') && !x.tirado);
+    if (!a) falhar(409, 'Esse item já mudou em outro aparelho. A tela vai atualizar.');
+    /* Os itens do acréscimo, juntos e iguais (o último trecho igual). Mudaram (o pedido foi editado em Novos): recusa */
+    const alvo = JSON.stringify(a.itens);
+    let pos = -1;
+    for (let j = p.itens.length - a.itens.length; j >= 0 && pos < 0; j--) if (JSON.stringify(p.itens.slice(j, j + a.itens.length)) === alvo) pos = j;
+    if (pos < 0) falhar(409, `Os itens deste acréscimo mudaram depois que o pedido #${p.num} foi editado. Confira o pedido na página Pedidos.`);
+    const itens = [...p.itens.slice(0, pos), ...p.itens.slice(pos + a.itens.length)];
+    if (!itens.length) falhar(409, `O pedido #${p.num} ficaria sem itens. Para isso, cancele o pedido na página Pedidos.`);
+    const total = arred(Number(p.total) - a.itens.reduce((s, x) => s + Number(x[4]) * Number(x[1]), 0));
+    const mud = { itens, ...ajusteNoTotalNovo(p, total, por, 'Item acrescentado tirado na Frente de caixa') };
+    const aj = mud.ajustePedido || p.ajustePedido;
+    const teto = tetoDaEdicao(usuario);
+    if (aj?.tipo === 'desconto' && !aj.percentual && teto != null && aj.valor > arred((total * teto) / 100) + 0.005) {
+      falhar(409, teto === 0 && !podeAjustar(usuario)
+        ? 'Remova ou altere o desconto antes de tirar o item: com o pedido menor, ele passaria a pesar mais, e seu acesso não permite dar desconto.'
+        : `Remova ou altere o desconto antes de tirar o item: ele passaria do limite de ${Number(teto).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%.`);
+    }
+    if (aj?.tipo === 'desconto' && aj.valor > total - 0.01) falhar(409, `O desconto do pedido #${p.num} (${moedaTexto(aj.valor)}) ficaria maior que o novo total. Remova ou altere o desconto antes de tirar o item.`);
+    /* Estoque: o que saiu com o acréscimo (em preparo ou pronto) ou, acrescentado em Novos, o que saiu no aceite por ele */
+    const saiuNoAceite = !a.estoque && p.estoque?.baixado?.length && !p.estoque.soAcrescimos && Number(p.aceitoEm) > Number(a.em);
+    const devolver = a.estoque || (saiuNoAceite
+      ? a.itens.flatMap((it) => estoque.consumoPorUnidade(cardapio, it).map(([id, q]) => [id, Math.round(q * Number(it[1]) * 1000) / 1000]))
+      : []);
+    if (devolver.length && p.estoque && !p.estoque.devolvidoEm) {
+      await estoque.aplicar(c, devolver, { tipo: 'devolucao', ref: `Pedido #${p.num} · item tirado`, origem: { pedido: p.num }, por });
+      mud.estoque = { ...p.estoque, baixado: [...(p.estoque.baixado || []), ...devolver.map(([id, q]) => [id, -q])] }; // o cancelamento devolve só o resto
+    }
+    const em = Date.now();
+    mud.acrescimos = lista.map((x) => (x === a ? { ...x, tirado: { em, por, motivo: porque, ...(mud.estoque ? { estoque: devolver } : {}) } } : x));
+    return gravarPedido(c, { ...p, ...mud }, total);
   });
 }
 
@@ -3093,7 +3254,7 @@ module.exports = {
   definirConvenio, listarConvenios, extratoConvenio, receberConvenio, enviarExtratoConvenio, estornarConvenio, enviarComprovanteConvenio, textoComprovanteConvenio,
   mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe,
   abrirCaixas, fecharUmCaixa, juntarCaixa, vendaRapida, desfazerVendaRapida, corrigirMovimento, redividirComanda,
-  venderNaFrente, desfazerVendaFrente, opcoesDesfazerFrente, reservarRecebimento, liberarRecebimento, acrescentarNaConta,
+  venderNaFrente, desfazerVendaFrente, opcoesDesfazerFrente, reservarRecebimento, liberarRecebimento, acrescentarNaConta, acrescentarNaRetirada, tirarAcrescimoRetirada,
   criarPedido, envioJaGravado, rodadaJaGravada, editarPedido, avancarPedido, ajustarPedido, pagarPedido, aCobrar, cancelarPedido, opcoesDevolucao, sairParaEntrega, concluirEntrega,
   lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, servicoNaComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
   buscarCliente, salvarCliente, removerEnderecoCliente, criarClientePelaLoja, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, pedirCodigoCadastro, definirSenhaComCodigo,

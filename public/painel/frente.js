@@ -14,7 +14,9 @@
        o reenvio usa a mesma chave e o servidor devolve a venda já gravada (nunca cobra duas vezes);
      • item que vai para a cozinha, com escolha incluída ou esgotado não entra (o servidor também recusa);
      • as contas (mesa e retirada) mandam o total que a tela mostrava (esperado): mudou, 409 "A conta mudou";
-     • abrir uma conta reserva por 2 minutos (POST /frente/reservar), renovada a cada 60 s e liberada ao sair.
+     • abrir uma conta reserva por 2 minutos (POST /frente/reservar), renovada a cada 60 s e liberada ao sair;
+     • com a conta reservada, "Acrescentar item" (só sem cozinha): na mesa, rodada já servida; na retirada não paga (07/12),
+       o item entra no pedido (POST /frente/pedidos/:num/acrescentar, com a chave de envio) e pode ser tirado com motivo.
    ========================================================================== */
 
 /* Etapa 5 · lote 8: nomes e ícones das formas pelo cadastro (as listas fixas saíram) */
@@ -872,9 +874,41 @@ function frLinhasItens(itens) {
   }
   return [...g.values()].map((x) => `<div class="frente-item"><span class="linha" style="gap:10px;min-width:0"><b class="num frente-item__qtd">${x.qtd}×</b><span class="corta">${frEsc(x.nome)}</span></span><span class="num">${moeda(x.valor)}</span></div>`).join("");
 }
+/* Retirada (07/12): os itens que o caixa acrescentou (p.acrescimos, ainda não tirados) separados dos itens do pedido.
+   Cada acréscimo é o último trecho igual da lista de itens, como o servidor procura ao tirar. Se o pedido foi editado
+   depois e o trecho mudou, os itens ficam junto com os do pedido (e o acréscimo não pode ser tirado por aqui). */
+function frAcrescimosDoPedido(p) {
+  const doPedido = [...(p.itens || [])];
+  const acrescimos = [];
+  for (const a of p.acrescimos || []) {
+    if (a.tirado || !a.itens?.length) continue;
+    const alvo = JSON.stringify(a.itens);
+    let pos = -1;
+    for (let j = doPedido.length - a.itens.length; j >= 0 && pos < 0; j--) if (JSON.stringify(doPedido.slice(j, j + a.itens.length)) === alvo) pos = j;
+    if (pos < 0) continue;
+    doPedido.splice(pos, a.itens.length);
+    acrescimos.push(a);
+  }
+  return { doPedido, acrescimos };
+}
+const frNomesAcrescimo = (a) => a.itens.map((i) => `${i[1]}× ${i[5] || Fomito.produto(i[0])?.nome || "Item"}`).join(", ");
+const frValorAcrescimo = (a) => frArred(a.itens.reduce((s, i) => s + Fomito.pedidos.precoItem(i), 0));
 function frItensConta(alvo) {
   if (alvo.tipo === "pedido") {
-    return frLinhasItens(alvo.p.itens.map((i) => ({ nome: i[5] || Fomito.produto(i[0]).nome, qtd: i[1], unit: i[4], valor: Fomito.pedidos.precoItem(i) })));
+    const linha = (i) => ({ nome: i[5] || Fomito.produto(i[0]).nome, qtd: i[1], unit: i[4], valor: Fomito.pedidos.precoItem(i) });
+    const { doPedido, acrescimos } = frAcrescimosDoPedido(alvo.p);
+    if (!acrescimos.length) return frLinhasItens(alvo.p.itens.map(linha));
+    /* Tirar um acréscimo: quem está com a conta e tem "Cancelar pedidos e mesas" (a mesma regra de tirar da mesa um item servido) */
+    const tirar = frente.conta?.estado === "minha" && pode("pedidos.cancelar");
+    const quem = [...new Set(acrescimos.map((a) => a.por).filter(Boolean))].join(", ");
+    return `
+      <span class="rotulo">Do pedido</span>${frLinhasItens(doPedido.map(linha))}
+      <span class="rotulo frente-itens__rotulo">Lançado pelo caixa${quem ? ` (${frEsc(quem)})` : ""}</span>
+      ${acrescimos.map((a) => `
+        <div class="frente-item">
+          <span class="corta">${frEsc(frNomesAcrescimo(a))} <span class="fraco pequeno">${frQuando(a.em)}</span></span>
+          <span class="linha" style="gap:10px;flex-shrink:0"><span class="num">${moeda(frValorAcrescimo(a))}</span>${tirar ? `<button type="button" class="link frente-link" data-fr-tirar-acrescimo="${frEsc(a.id)}">Tirar</button>` : ""}</span>
+        </div>`).join("")}`;
   }
   const doc = (r) => r.itens.map((it) => ({ nome: it.nome || Fomito.produto(it.id).nome, qtd: it.qtd, unit: it.preco, valor: Fomito.comandas.precoItem(it) }));
   const daComanda = alvo.c.rodadas.filter((r) => r.por !== "caixa").flatMap(doc);
@@ -898,7 +932,7 @@ function frDetalheConta() {
     <div id="frContaSituacao">${frSituacaoConta()}</div>
     <span class="pequeno suave" id="frContaSub">${sub}</span>
     <div class="frente-itens" id="frContaItens">${frItensConta(alvo)}</div>
-    ${alvo.tipo === "mesa" && minha ? frCampoBusca("conta", { id: "frBuscaConta", placeholder: "Acrescentar item do cardápio" }) : ""}
+    ${minha ? frCampoBusca("conta", { id: "frBuscaConta", placeholder: "Acrescentar item do cardápio" }) : ""}
     ${minha && !alvo.ajusteFixo ? frBlocoAjuste("conta") : ""}
     <div id="frTotaisConta">${frTotais("conta")}</div>`;
 }
@@ -918,7 +952,8 @@ const frAssinaturaLista = () => JSON.stringify(frContas().map((x) => [x.chave, x
 function frAssinaturaDetalhe() {
   const a = frAlvoConta();
   if (!a) return `vazio|${frente.conta?.tipo}|${frente.conta?.id}`;
-  const itens = a.tipo === "mesa" ? a.c.rodadas.map((r) => [r.por, r.itens.map((i) => [i.id, i.qtd, i.preco])]) : [a.p.itens, a.p.status, a.p.ajustePedido?.em];
+  const itens = a.tipo === "mesa" ? a.c.rodadas.map((r) => [r.por, r.itens.map((i) => [i.id, i.qtd, i.preco])])
+    : [a.p.itens, a.p.status, a.p.ajustePedido?.em, (a.p.acrescimos || []).map((x) => [x.id, !!x.tirado])];
   return JSON.stringify([a.titulo, a.total, itens, frente.conta.estado, frente.conta.por]);
 }
 function frPintarContas({ forcar = false } = {}) {
@@ -1009,17 +1044,59 @@ function sairDaFrente() {
   frente.assinaturaDetalhe = "";
 }
 
-/* "Acrescentar item" na conta da mesa (só itens sem cozinha): rodada já servida, lançada pelo caixa */
+/* "Acrescentar item" (só itens sem cozinha). Mesa: rodada já servida, lançada pelo caixa. Retirada não paga (07/12): o item
+   entra no pedido, em qualquer status antes de concluir, com a chave de envio (sem resposta, o mesmo toque não acrescenta
+   em dobro). Depois, a tela já tem o pedido novo: o total e o "esperado" do receber acompanham. */
 async function frAcrescentar(o) {
   const k = frente.conta;
-  if (!k || k.tipo !== "mesa" || k.estado !== "minha") return;
+  if (!k || k.estado !== "minha") return;
   if (!Fomito.turno.conferir({ novo: true })) return;
+  const item = { id: o.id, qtd: 1, ...(o.tam ? { tam: o.tam } : {}) };
+  let r = null;
   try {
-    await Fomito.acao("POST", "/frente/acrescentar", { mesa: k.id, itens: [{ id: o.id, qtd: 1, ...(o.tam ? { tam: o.tam } : {}) }] }, { tempo: FR_TEMPO_MS });
-  } catch (err) { return toast(err.message, "info"); }
-  toast(`${o.nome} acrescentado na ${Fomito.comandas.mesaTexto(k.id)}`, "check");
+    if (k.tipo === "mesa") await Fomito.acao("POST", "/frente/acrescentar", { mesa: k.id, itens: [item] }, { tempo: FR_TEMPO_MS });
+    else r = await Fomito.comChave(`frente-acrescentar-${k.id}`, { itens: [item] }, (corpo, op) => Fomito.acao("POST", `/frente/pedidos/${k.id}/acrescentar`, corpo, { ...op, tempo: FR_TEMPO_MS }));
+  } catch (err) {
+    /* Outra pessoa assumiu a conta: a tela mostra quem está recebendo */
+    if (frente.conta === k && err.status === 409 && FR_SENDO_RECEBIDA.test(err.message)) {
+      Object.assign(k, { estado: "outro", por: frQuemRecebe(err.message) });
+      clearInterval(frente.renovar);
+      frPintarContas({ forcar: true });
+    }
+    return toast(err.message, "info");
+  }
+  const onde = k.tipo === "mesa" ? `na ${Fomito.comandas.mesaTexto(k.id)}` : `no pedido #${k.id}`;
+  if (r?.repetido) toast(`${o.nome} já estava acrescentado ${onde} ${frQuando(r.repetidoEm)}. Confira antes de acrescentar novamente.`, "info");
+  else toast(`${o.nome} acrescentado ${onde}`, "check");
   frPintarContas();
   $("#frBuscaConta")?.focus();
+}
+
+/* Tirar um item acrescentado na retirada (07/12), com motivo: "Cancelar pedidos e mesas" (o servidor confere de novo) */
+async function frTirarAcrescimo(id) {
+  const k = frente.conta;
+  const alvo = frAlvoConta();
+  if (!k || k.tipo !== "pedido" || k.estado !== "minha" || !alvo) return;
+  const a = (alvo.p.acrescimos || []).find((x) => x.id === id && !x.tirado);
+  if (!a) return;
+  const nomes = frNomesAcrescimo(a);
+  const resp = await Fomito.dialogo({
+    titulo: `Tirar do pedido #${k.id}?`,
+    topo: `
+      <div class="cancelar-mesa">
+        <div class="cancelar-mesa__itens">${frEsc(nomes)}</div>
+        <div class="entre"><span>Valor retirado do pedido</span><strong class="num">− ${moeda(frValorAcrescimo(a))}</strong></div>
+      </div>
+      <p class="suave dialogo__texto">O item sai do pedido e o total é atualizado. Ficam registrados quem tirou, o horário e o motivo.</p>`,
+    campos: [{ id: "motivo", rotulo: "Motivo", tipo: "textarea", obrigatorio: true, max: 200, placeholder: "Ex.: o cliente desistiu do item" }],
+    confirmar: "Tirar do pedido", cancelar: "Voltar", perigo: true,
+  });
+  if (!resp) return;
+  try {
+    await Fomito.acao("POST", `/frente/pedidos/${k.id}/tirar`, { acrescimo: id, motivo: resp.motivo }, { tempo: FR_TEMPO_MS });
+  } catch (err) { return toast(err.message, "info"); }
+  toast(`${nomes} tirado do pedido #${k.id}`, "check");
+  frPintarContas({ forcar: true });
 }
 
 /* Receber a conta aberta: mesa → fechar a comanda; retirada em preparo → pagar (uma forma); retirada pronta → avançar
@@ -1242,6 +1319,8 @@ document.addEventListener("click", (e) => {
   if (conta) { const [tipo, id] = conta.dataset.frConta.split(":"); return frAbrirConta(tipo, Number(id)); }
   if (e.target.closest("[data-fr-conta-fechar]")) { frSoltarConta(); frente.contaAjuste = frAjusteNovo(); return frPintarContas({ forcar: true }); }
   if (e.target.closest("[data-fr-assumir]")) return frReservar(true);
+  const tirarAcrescimo = e.target.closest("[data-fr-tirar-acrescimo]");
+  if (tirarAcrescimo) return frTirarAcrescimo(tirarAcrescimo.dataset.frTirarAcrescimo);
   const servico = e.target.closest("[data-fr-servico]");
   if (servico && frente.conta?.tipo === "mesa" && frente.conta.estado === "minha") {
     const aplicar = servico.dataset.frServico === "1";

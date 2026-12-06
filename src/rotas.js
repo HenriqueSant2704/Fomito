@@ -599,6 +599,9 @@ r.post('/frente/reservar', exigirPode('tela.frente'), grava((req) => s.reservarR
 r.post('/frente/liberar', exigirPode('tela.frente'), grava((req) => s.liberarRecebimento(req.body || {}, req.usuario)));
 /* Acrescentar itens (sem cozinha) na conta da mesa, como rodada já servida */
 r.post('/frente/acrescentar', exigirPode('tela.frente'), grava((req) => s.acrescentarNaConta(req.body?.mesa, req.body?.itens, nome(req))));
+/* Acrescentar itens (sem cozinha) num pedido de retirada não pago, e tirar um acréscimo (pedidos.cancelar, conferido no serviço) */
+r.post('/frente/pedidos/:num/acrescentar', exigirPode('tela.frente'), gravaClientes((req) => s.acrescentarNaRetirada(req.params.num, req.body || {}, nome(req), req.usuario)));
+r.post('/frente/pedidos/:num/tirar', exigirPode('tela.frente'), gravaClientes((req) => s.tirarAcrescimoRetirada(req.params.num, req.body || {}, nome(req), req.usuario)));
 /* "Pagamentos do dia" do turno aberto, pedidos só quando a tela precisa (fase C, P6): mesmos perfis que viam a lista no tempo real */
 /* Sem "Ver saldos": os pagamentos do dia (que somados dão o que entrou) só com "Corrigir ou estornar pagamento" (PLANO, seção 23) */
 r.get('/caixa/pagamentos', exigirPode('tela.caixas', 'tela.fechamentos'), ok((req) => {

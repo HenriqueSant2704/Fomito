@@ -191,7 +191,10 @@ Entrega não aparece aqui: quem recebe é o motoboy.
 
 1. Toque na conta. O sistema reserva a conta para você: o garçom e os outros caixas veem "Em recebimento no caixa (seu nome)".
 2. Confira os itens com o cliente.
-3. Mesa: para acrescentar algo pronto (água, refrigerante), use **Acrescentar item do cardápio**. O item aparece em "Lançado pelo caixa (seu nome)". Só entram itens que não vão para a cozinha.
+3. Para acrescentar algo pronto (água, refrigerante, suco pronto), use **Acrescentar item do cardápio**. Só entram itens que não vão para a cozinha: um lanche a mais é um pedido novo, pelo **Lançar pedido**.
+   - Mesa: o item aparece em "Lançado pelo caixa (seu nome)".
+   - Retirada ainda não paga (nova, em preparo ou pronta): o item entra no próprio pedido e aparece em "Lançado pelo caixa (seu nome)", com a hora. O total e o valor a receber já mudam na tela. Desconto em R$ do pedido continua o mesmo; desconto em % acompanha o novo total. O item não vai para a cozinha; o cupom impresso ao receber já sai com ele, e o cliente vê o item no acompanhamento do pedido.
+   - Acrescentou errado na retirada? Toque em **Tirar** ao lado do item, escreva o motivo e confirme. O total volta. Precisa da permissão "Cancelar pedidos e mesas" (a mesma de tirar da mesa um item já servido). Ficam registrados quem tirou, o horário e o motivo.
 4. Toque em **Receber R$ …** e siga a janela de receber.
    - Mesa: **Receber e fechar a conta**. Aparece "Mesa 07 paga e liberada" e a mesa fica livre.
    - Retirada pronta: **Receber e entregar** (aceita várias formas).
@@ -354,6 +357,8 @@ Todas as contagens (valor, horário e quem contou) ficam registradas. Vale o úl
 | **Cliente diz que não recebeu o código para criar a conta no cardápio** | Peça para conferir o número e tocar em **Não recebeu? Reenviar código** depois de alguns segundos. Se continuar, o WhatsApp da loja pode estar desconectado ou o limite de códigos da hora pode ter acabado: nesse caso, nenhum cliente novo cria conta pelo cardápio. Cadastre o cliente no painel, em Clientes › **Novo cliente**, e avise o administrador. |
 | **Cliente não vê pedidos antigos em Meus pedidos** | É o esperado: a conta mostra só o que foi feito depois de criada. Os pedidos antigos continuam registrados na loja. |
 | **"A conta mudou: o valor agora é R$ X"** | Alguém acrescentou ou tirou item (ou o serviço) enquanto você recebia. Nada foi cobrado. Confira os itens com o cliente e receba de novo. |
+| **"Abra a conta do pedido #N em Contas para receber antes de acrescentar itens."** | A reserva da conta venceu (a tela ficou sem internet) ou a conta foi fechada. Toque no pedido de novo em Contas para receber e acrescente. |
+| **"Os itens deste acréscimo mudaram depois que o pedido #N foi editado…"** | O pedido foi editado em Pedidos depois do acréscimo. Confira os itens em Pedidos › Editar (enquanto estiver em Novos) ou chame o administrador. |
 | **"Em recebimento no caixa por Ana"** | Outra pessoa está recebendo essa conta. Aguarde. Se ela saiu sem liberar, a reserva vence em cerca de 2 minutos. Com urgência, peça ao administrador para **Assumir**. |
 | **"Sem resposta do servidor" na Frente de caixa** | A venda pode ter sido registrada. Não limpe nem mude a venda. Quando a internet voltar, toque em **Confirmar a venda** › **Reenviar a venda**. Se ela já tinha entrado, aparece "Esta venda já estava registrada como #N" e nada é cobrado de novo. |
 | **"Esta venda já foi registrada (#N) com outros itens ou valores."** | A venda travada foi alterada. Confira o pedido #N em Pedidos › Concluídos e comece uma venda nova, se precisar. |
