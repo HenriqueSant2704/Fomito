@@ -1,4 +1,5 @@
 // Telas Clientes e Convênios (07/12/2026, pedido do dono).
+//   • Mensagem automática adiada: a trava do servidor (src/reativacao.js › REATIVACAO_AUTOMATICA) segura a rodada de hora em hora.
 //   • "Fechamento chegou" (src/convenio-fechamento.js): o último dia de fechamento e o que ainda está em aberto de compras
 //     feitas até esse dia (os pagamentos abatem as compras mais antigas primeiro); o GET /convenios traz os campos.
 //   • Relatórios › Clientes (o ranking que era o pódio): só para quem também vê Clientes (a lista de clientes não chega
@@ -15,6 +16,7 @@ const { zerar, pular } = require('./ajuda-banco');
 
 const ler = (rel) => fs.readFileSync(path.join(__dirname, '..', 'public', rel), 'utf8');
 const { ultimoFechamento, situacaoFechamento } = require('../src/convenio-fechamento');
+test.after(() => { if (!pular) return require('../src/db').pool.end(); });
 
 /* Um momento no fuso da loja: "2026-12-07 12:00" → Date */
 const em = (t) => new Date(`${t.replace(' ', 'T')}:00-03:00`);
@@ -61,7 +63,6 @@ test('fechamento: em aberto de compras até o último fechamento (pagamentos aba
 
 test('GET /convenios traz ultimoFechamento, vencido e abertoDesde', { skip: pular }, async (t) => {
   const db = await zerar();
-  t.after(() => db.pool.end());
   const s = require('../src/servicos');
   await db.query("DELETE FROM clientes WHERE telefone IN ('17990000001', '17990000002')");
   /* Dia de fechamento diferente de hoje: o último fechamento fica antes de hoje e a compra de agora fica depois dele */
@@ -137,6 +138,9 @@ test('Relatórios › Clientes: o ranking só aparece para quem vê Clientes', (
   const com = contexto({ permissoes: ['tela.relatorios', 'tela.clientes'], clientes: CLIENTES });
   rodar(com, 'painel/relatorios.js');
   assert.equal(avaliar(com, 'relAbas().some(([id]) => id === "clientes")'), true);
+  /* Rótulos curtos (revisão de 07/12): as nove abas cabem numa linha no notebook; os guias usam os mesmos nomes */
+  assert.deepEqual(valor(com, 'relAbas().map(([, , nome]) => nome)'), ['Categorias', 'Fluxo diário', 'Saldo', 'Sessões', 'Formas', 'Descontos', 'A receber', 'Serviço', 'Clientes']);
+  assert.ok(ler('painel/painel.css').includes('.secao[data-secao="relatorios"] > .abas { flex-wrap: wrap;'),'se não couberem, quebram em vez de rolar escondidas');
   com.localStorage.setItem('fomito.filtroRel.ana', JSON.stringify({ aba: 'clientes' }));
   assert.equal(avaliar(com, 'abaRelValida()'), 'clientes');
   /* Os 5 primeiros de cada critério (só quem tem valor) */
@@ -239,4 +243,39 @@ test('Convênios: filtros rápidos, números do topo e botões por permissão', 
   const gerente = desenhar(['tela.convenios', 'convenios.gerenciar'], 'desativados').html;
   assert.match(gerente, /data-novo-convenio/);
   assert.equal((gerente.match(/data-editar-convenio=/g) || []).length, 1, 'filtro Desativados: só a Carla');
+});
+
+test('mensagem automática adiada: a rodada automática não envia (trava no servidor); o envio manual continua', { skip: pular }, async (t) => {
+  const db = await zerar();
+  const loja = require('../src/loja');
+  await loja.carregar();
+  const whatsapp = require('../src/whatsapp');
+  const reativacao = require('../src/reativacao');
+  /* A tela e o servidor seguem a mesma decisão do dono: as duas constantes desligadas */
+  assert.equal(reativacao.REATIVACAO_AUTOMATICA, false);
+  assert.match(ler('painel/clientes.js'), /const MOSTRAR_MENSAGEM_AUTOMATICA = false;/);
+  /* Mesmo com a mensagem automática ligada no banco (como pode ter ficado antes de o cartão sair da tela) */
+  const config = loja.obter().config;
+  const antes = config.clientes;
+  const enviarAntes = whatsapp.enviarTexto;
+  const enviadas = [];
+  whatsapp.enviarTexto = async (telefone, texto) => { enviadas.push({ telefone, texto }); };
+  t.after(() => { config.clientes = antes; whatsapp.enviarTexto = enviarAntes; });
+  config.clientes = { ...(antes || {}), reativacao: { ativo: true, dias: 30, intervalo: 30, texto: 'Olá, {nome}. Sentimos sua falta na {loja}.' } };
+  const TEL = '17990000003';
+  await db.query('DELETE FROM clientes WHERE telefone = $1', [TEL]);
+  await db.query("INSERT INTO clientes (telefone, nome) VALUES ($1, 'Rita Sumida')", [TEL]);
+  await db.query("INSERT INTO pedidos (modo, status, telefone, dados, total, criado_em) VALUES ('retirada', 'concluido', $1, $2, 30, now() - interval '90 days')",
+    [TEL, { modo: 'retirada', itens: [] }]);
+  assert.ok((await reativacao.candidatos()).some((c) => c.telefone === TEL), 'a cliente está entre os sumidos');
+
+  const auto = await reativacao.rodar();
+  assert.deepEqual({ ...auto }, { enviados: 0, faltam: 0, travada: true });
+  assert.equal(enviadas.length, 0, 'a rodada de hora em hora não manda nada');
+
+  const manual = await reativacao.rodar({ manual: true, telefones: [TEL] });
+  assert.equal(manual.enviados, 1, 'o envio pela aba Reativar continua');
+  assert.equal(enviadas.length, 1);
+  assert.equal(enviadas[0].telefone, TEL);
+  assert.match(enviadas[0].texto, /^Olá, Rita\./);
 });

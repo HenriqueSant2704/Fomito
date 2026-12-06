@@ -61,6 +61,8 @@ test('fase C · P6: troca de nome com o turno marcado aberto e pagamentos da com
   /* Entrega do Leo, mesa do Gil com uma parte no convênio, mesa sem convênio e uma retirada da Ana */
   const A = await pedido('entrega', 'rota', { cliente: 'João', taxa: 5, motoboy: LEO, pag: 'dinheiro' }, 35);
   await s.concluirEntrega(A, { forma: 'dinheiro', recebido: 50 }, LEO, 'motoboy');
+  /* O cadastro de clientes não é zerado entre os testes: sem esta linha, o nome vinha de outro teste com o mesmo telefone */
+  await db.query('DELETE FROM clientes WHERE telefone = $1', [TEL]);
   await s.definirConvenio(TEL, { ativo: true, cpf: CPF, limite: 0, diaFechamento: 10, empresa: 'Oficina', nome: 'Carlos' }, 'Dono');
   await db.query('INSERT INTO comandas (mesa, dados, total) VALUES (5, $1, 40)', [{ mesa: 5, rodadas: [], abertaPor: 'equipe', abertaEm: Date.now() }]);
   const comConvenio = (await s.fecharComanda(5, { pagamentos: [{ forma: 'pix', valor: 20 }, { forma: 'convenio', valor: 20, telefone: TEL }], pessoas: 2 }, GIL, 'garcom')).numero;

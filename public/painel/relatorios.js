@@ -4,8 +4,9 @@
    Carregado depois do financeiro.js (usa fin, finContas, moedaC, finEsc...)
    e antes do painel.js. Só o administrador.
      1. Estado e filtros   → caixas, período, visão, "Ignorar repasses" (vem marcado)
-     2. Abas               → Fluxo por categoria, Fluxo diário, Saldo numa data,
-                             Sessões, Formas de pagamento, Descontos, Clientes (ranking)
+     2. Abas               → Categorias, Fluxo diário, Saldo, Sessões, Formas, Descontos,
+                             A receber, Serviço e Clientes (ranking). Rótulos curtos desde 07/12/2026:
+                             as nove abas cabem numa linha no notebook (1280 px com o menu aberto)
      3. Gráficos           → saldo do dia a dia (linha) e barras das formas
      4. Cliques
 
@@ -16,14 +17,14 @@
 /* ---------- 1. Estado e filtros ---------- */
 const REL_PADRAO = { aba: "categorias", caixas: "", periodo: "mes", de: "", ate: "", ignorarRepasses: true, visao: "dia", data: "", rankingCli: "gasto" };
 const REL_ABAS = [
-  ["categorias", "grade", "Fluxo por categoria"],
+  ["categorias", "grade", "Categorias"], // fluxo por categoria
   ["diario", "sobe", "Fluxo diário"],
-  ["saldos", "conta", "Saldo em uma data"],
-  ["sessoes", "relogio", "Sessões e fechamentos"],
-  ["formas", "cartao", "Formas de pagamento"],
+  ["saldos", "conta", "Saldo"], // saldo em uma data
+  ["sessoes", "relogio", "Sessões"], // sessões e fechamentos
+  ["formas", "cartao", "Formas"], // formas de pagamento
   ["descontos", "moeda", "Descontos"],
   ["receber", "relogio", "A receber"], // Etapa 5 · lote 4
-  ["servico", "mesa", "Serviço por garçom"], // Etapa 5 · lote 6
+  ["servico", "mesa", "Serviço"], // serviço por garçom (Etapa 5 · lote 6)
   ["clientes", "pessoas", "Clientes"], // 07/12/2026: o ranking que era o pódio da página Clientes
 ];
 /* Aba Clientes: os números vêm de Fomito.clientes.lista(), que o servidor só manda a quem tem uma tela que usa o cadastro
@@ -203,7 +204,7 @@ function relClientes() {
   const destaque = (id) => (id === col ? "forte rel-ranking__criterio" : "");
   return `
     <div class="card painel-card">
-      <div class="painel-card__topo">
+      <div class="painel-card__topo" style="flex-wrap:wrap">
         <h3>Ranking dos clientes</h3>
         <div class="segmentado segmentado--sm" role="tablist" aria-label="Critério do ranking">
           ${Object.entries(RANKINGS_CLI).map(([id, r]) => `<button type="button" class="${criterio === id ? "ativo" : ""}" role="tab" aria-selected="${criterio === id}" data-ranking-rel="${id}">${r.nome}</button>`).join("")}

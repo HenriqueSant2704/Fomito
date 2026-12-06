@@ -1867,20 +1867,22 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 /* A coluna Cliente fica com o espaço que sobra (width 100% + max-width 0): o nome encolhe com reticências e as etiquetas ficam inteiras */
 .tabela--clientes td:first-child, .tabela--convenios td:first-child { width: 100%; max-width: 0; }
 .cli-nome { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.cli-nome__texto { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.cli-nome__linha { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cli-nome__texto { display: flex; flex-direction: column; gap: 1px; flex: 1 1 0; min-width: 0; } /* ocupa a coluna inteira: as etiquetas só descem quando falta espaço */
+/* Coluna estreita (celular, tablet): as etiquetas descem de linha e o nome nunca some (pelo menos 7em, com reticências) */
+.cli-nome__linha { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 6px; min-width: 0; }
 .cli-nome__linha .tag { flex: none; }
-.cli-nome__nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.cli-nome__nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: min(7em, 100%); max-width: 100%; }
 .cli-mais { display: flex; justify-content: center; }
 /* Relatórios › Clientes: a coluna do critério escolhido em destaque */
 .rel-ranking td { white-space: nowrap; }
 .rel-ranking__criterio { color: var(--roxo); }
 
 /* Convênios: chips com a contagem, busca e "Novo convênio" na mesma linha */
-.conv-barra { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } /* cabe numa linha a partir de 1280 px; abaixo disso a busca desce */
-.conv-filtros { flex: none; flex-wrap: nowrap; }
+/* Chips, busca e "Novo convênio" numa linha em 1280 px (com o menu aberto e contagens de até três dígitos); abaixo disso, a busca e o botão descem */
+.conv-barra { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.conv-filtros { flex: none; flex-wrap: nowrap; gap: 4px; }
 .conv-filtros .chip-forma { white-space: nowrap; }
-.conv-barra__busca { flex: 1 1 120px; min-width: 120px; }
+.conv-barra__busca { flex: 1 1 100px; min-width: 100px; }
 .conv-barra .btn { flex: none; white-space: nowrap; }
 .chip-forma__n { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--superficie-2); color: var(--texto-suave); font-size: 11.5px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
 .chip-forma.ativo .chip-forma__n { background: rgba(255, 255, 255, .22); color: #fff; }
@@ -1905,7 +1907,8 @@ a.fin-anexo:hover { border-color: var(--roxo); }
   .cli-filtros { gap: 4px; }
   .cli-filtros .seg-pilula { padding: 5px 5px 5px 8px; gap: 4px; font-size: 12.5px; }
   .cli-filtros .seg-pilula__n { min-width: 20px; height: 20px; padding: 0 5px; font-size: 11px; }
-  .conv-filtros .chip-forma { padding: 6px 10px; }
+  .conv-filtros .chip-forma { padding: 6px 8px; gap: 5px; }
+  .conv-filtros .chip-forma__n { padding: 0 4px; }
   .tabela--clientes th, .tabela--clientes td { padding-left: 9px; padding-right: 9px; }
   .tabela--convenios th, .tabela--convenios td { padding-left: 8px; padding-right: 8px; }
   .conv-acoes__mais { display: none; }
@@ -1937,3 +1940,9 @@ a.fin-anexo:hover { border-color: var(--roxo); }
   .tabela--convenios td:first-child { max-width: none; }
   .conv-acoes { justify-content: flex-start; flex-wrap: wrap; }
 }
+
+/* Relatórios: as nove abas visíveis no notebook. Com os rótulos curtos cabem numa linha em 1280 px; se um dia não couberem,
+   quebram em duas linhas em vez de rolar escondidas (07/12/2026, revisão) */
+@media (min-width: 761px) { .secao[data-secao="relatorios"] > .abas { flex-wrap: wrap; column-gap: 20px; overflow-x: visible; } }
+/* Clientes no computador (a partir de 1024 px): nome e etiquetas numa linha só; o nome encolhe com reticências (nunca abaixo de 7em) */
+@media (min-width: 1024px) { .cli-nome__linha { flex-wrap: nowrap; } }

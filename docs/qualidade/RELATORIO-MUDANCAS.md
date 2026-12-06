@@ -4832,3 +4832,16 @@ Pedido do dono: as duas telas no padrão de Caixas e Movimentações (números n
 7. Toque em **Fechamento chegou**: aparecem só os que devem compras de antes do último dia de fechamento, com o valor em vermelho embaixo do dia.
 8. Em um conveniado que deve, toque em **Receber** e em **Extrato**: as janelas são as de sempre.
 9. No notebook (1280 ou 1366 px), confira que nenhuma das duas telas rola para o lado.
+
+### Correções da revisão independente (07/12)
+
+A revisão aprovou a regra do fechamento e as permissões e apontou problemas de layout. Medido de novo no Chromium sem janela, pelo protocolo de depuração, com a barra de rolagem vertical clássica (área útil de 1265 px em 1280):
+1. **Nome do cliente sumia no celular** (cliente com duas etiquetas). Abaixo de 1024 px, as etiquetas descem de linha e o nome fica com pelo menos 7em, com reticências; a partir de 1024 px, nome e etiquetas continuam numa linha. Menor nome visível: 95 px em 390, 700, 800, 1024, 1280, 1366 e 1536 px; nenhum com 0 px.
+2. **Relatórios › Clientes no celular rolava a página para o lado**: o topo do cartão do ranking quebra linha (`flex-wrap`), como os outros. Em 390 px a página tem 390 de 390 px.
+3. **Abas de Relatórios escondidas no notebook** (as nove mediam 1360 px). Os rótulos ficaram curtos, sem mudar o que cada aba faz: **Categorias** (era Fluxo por categoria), Fluxo diário, **Saldo** (Saldo em uma data), **Sessões** (Sessões e fechamentos), **Formas** (Formas de pagamento), Descontos, A receber, **Serviço** (Serviço por garçom) e Clientes. Agora as nove cabem numa linha em 1280, 1366 e 1536 px, sem rolagem interna. Se um dia não couberem, a barra quebra em duas linhas em vez de rolar escondida. O guia do administrador usa os nomes novos.
+4. **Barra de Convênios em 1280 px**: chips mais justos e busca com no mínimo 100 px. Chips, busca e "Novo convênio" ficam numa linha em 1280 e 1366 px com 40 conveniados (contagens de dois dígitos) e com 140 (três dígitos), para quem tem `convenios.gerenciar`.
+5. **Teste instável**: o `fase-c-p6` apaga o cliente do telefone dele antes de criar o convênio, e o `lote3c-chave` usa um telefone só dele (11912340303). Rodados um depois do outro, nas duas ordens, e com o cliente "Davi" deixado de propósito no telefone antigo: todos passam.
+6. **Mensagem automática travada também no servidor**: `REATIVACAO_AUTOMATICA = false` em `src/reativacao.js`. A rodada de hora em hora não envia nada, mesmo com `config.clientes.reativacao.ativo` ligado no banco, já que o dono não tem mais o cartão para desligar. O envio manual pela aba Reativar continua. Há teste novo, um item no checklist do `PLANO-DE-PUBLICACAO.md` (conferir o valor no banco) e o backlog diz que religar o cartão exige religar a trava.
+7. O `require` do `convenio-fechamento` foi para o topo de `src/servicos.js`. No guia, "passe o mouse" deu lugar à explicação de cada filtro, que vale também no tablet.
+
+Roteiro para o dono (além do anterior): em **Relatórios**, conferir que as nove abas aparecem numa linha; em **Clientes**, no celular, conferir que o nome aparece mesmo com as etiquetas Convênio e do segmento.

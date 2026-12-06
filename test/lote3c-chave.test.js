@@ -214,7 +214,7 @@ test('Lote 3C: chave de envio contra pedido, rodada e recebimento em dobro', { s
   });
 
   await t.test('revisão D (F1): convênio quitado ao mesmo tempo com a mesma chave: os dois recebem o mesmo recebimento, sem 400 falso', async () => {
-    const TEL = '11912345678';
+    const TEL = '11912340303'; // telefone só deste teste (o 11912345678 é do fase-c-p6)
     await s.definirConvenio(TEL, { ativo: true, cpf: '11144477735', limite: 0, diaFechamento: 10, empresa: 'Oficina', nome: 'Davi' }, 'Dono');
     await s.lancarNaComanda(10, [{ id: bebida.id, qtd: 3 }], LANCAR('Davi'));
     const { rows: [m] } = await db.query('SELECT total FROM comandas WHERE mesa = 10 AND aberta');
@@ -296,7 +296,7 @@ test('Lote 3C: chave de envio contra pedido, rodada e recebimento em dobro', { s
   });
 
   await t.test('segunda revisão: convênio antigo diz qual recebimento já foi registrado', async () => {
-    const TEL = '11912345678'; // o conveniado da revisão D
+    const TEL = '11912340303'; // o conveniado da revisão D (telefone só deste teste)
     const { rows: [deve] } = await db.query("SELECT count(*)::int AS n FROM convenio_pagamentos WHERE telefone = $1", [TEL]);
     assert.ok(deve.n >= 1);
     const { rows: [p] } = await db.query('SELECT id, valor, forma, chave FROM convenio_pagamentos WHERE telefone = $1 ORDER BY id LIMIT 1', [TEL]);

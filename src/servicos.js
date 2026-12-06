@@ -10,6 +10,7 @@ const { montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, 
   opcoesEscolha, vaiParaCozinha, formasDaFrente, servicoDaMesa, valorDoServico, podeAjustar, conferirTeto, limiteDe } = require('./regras');
 const turno = require('./turno');
 const { montarComprovante } = require('./comprovante-convenio');
+const { situacaoFechamento } = require('./convenio-fechamento'); // "Fechamento chegou" na lista de convênios (07/12/2026)
 const estoque = require('./estoque');
 /* Caixa novo (fase 2): o dinheiro mora em src/caixa/. O caixa do dia daqui vira o TURNO (abre e fecha o dia). */
 const ponte = require('./caixa/ponte');
@@ -2836,7 +2837,7 @@ async function listarConvenios() {
     const ultima = m.compras[m.compras.length - 1];
     const { cpf, ...conv } = r.convenio;
     lista.push({ telefone: r.telefone, nome: r.nome, ...conv, cpfFinal: !cpf ? '' : cpf.length === 14 ? `**.${cpf.slice(2, 5)}.${cpf.slice(5, 8)}/****-**` : `***.${cpf.slice(3, 6)}.${cpf.slice(6, 9)}-**`, tipoDoc: cpf?.length === 14 ? 'CNPJ' : 'CPF', devido: m.devido, compras: m.compras.length, ultimaCompra: ultima?.em || null,
-      ...require('./convenio-fechamento').situacaoFechamento(m, conv.diaFechamento) }); // 07/12: "Fechamento chegou" (ultimoFechamento, vencido, abertoDesde)
+      ...situacaoFechamento(m, conv.diaFechamento) }); // ultimoFechamento, vencido e abertoDesde
   }
   return lista;
 }
