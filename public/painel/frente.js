@@ -367,7 +367,8 @@ function frVendaTravada() {
   return true;
 }
 
-/* ---------- Desconto ou acréscimo (só com Fomito.ajusteValor.permitido(); hoje, o administrador) ----------
+/* ---------- Desconto ou acréscimo (só com Fomito.ajusteValor.permitido(): o administrador ou quem tem "Dar desconto ou
+   acréscimo", com o desconto até o limite em % da pessoa, que aparece embaixo do total) ----------
    R$ ou %, com motivo. Vai para o servidor como { cobrado, motivo } (o servidor confere de novo: regras.conferirAjuste). */
 const frAjusteDe = (ctx) => (ctx === "venda" ? frente.venda.ajuste : frente.contaAjuste);
 function frCalcAjuste(a, total) {
@@ -381,6 +382,7 @@ function frCalcAjuste(a, total) {
   else if (a.tipo === "desconto" && v >= total) erro = `O desconto deve ser menor que o valor da conta (${moeda(total)}).`;
   else if (a.tipo === "acrescimo" && v > FR_MAX_A_MAIS) erro = `O acréscimo não pode passar de ${moeda(FR_MAX_A_MAIS)}.`;
   else if (a.motivo.trim().length < 3) erro = `Informe o motivo do ${nome}.`;
+  else if (a.tipo === "desconto") erro = Fomito.ajusteValor.passaDoLimite(total, v); // o limite da pessoa (Etapa 4)
   const dif = a.tipo === "desconto" ? -v : v;
   return { ativo: true, dif, cobrado: frArred(total + dif), erro };
 }
@@ -429,6 +431,7 @@ function frTotais(ctx) {
   return `
     <div class="frente-totais">${linhas.join("")}</div>
     ${aj.erro ? `<p class="form-erro" role="alert">${aj.erro}</p>` : ""}
+    ${permitido && Fomito.ajusteValor.textoLimite(base) ? `<p class="pequeno suave">${Fomito.ajusteValor.textoLimite(base)}</p>` : ""}
     <div class="entre frente-total"><span class="forte">Total</span><span class="frente-total__valor num">${moeda(cobrar)}</span></div>
     <button type="button" class="btn btn--primario btn--bloco frente-receber-btn" data-fr-receber="${ctx}" ${vazio || aj.erro || bloqueado ? "disabled" : ""}>Receber ${moeda(cobrar)}</button>`;
 }
@@ -903,7 +906,7 @@ function frSituacaoConta() {
   if (!k) return "";
   if (k.estado === "reservando") return `<span class="pequeno fraco">Reservando a conta para receber…</span>`;
   if (k.estado === "outro") {
-    return `<div class="aviso frente-aviso">${icone("cadeado", "ic--sm")}<span>Em recebimento no caixa por <b>${frEsc(k.por || "outra pessoa")}</b>.${ehAdmin ? "" : " Aguarde ou peça ao administrador para assumir."}</span>${ehAdmin ? `<button type="button" class="btn btn--contorno btn--sm" data-fr-assumir>Assumir</button>` : ""}</div>`;
+    return `<div class="aviso frente-aviso">${icone("cadeado", "ic--sm")}<span>Em recebimento no caixa por <b>${frEsc(k.por || "outra pessoa")}</b>.${pode("financeiro.gerenciar") ? "" : " Aguarde ou peça ao administrador para assumir."}</span>${pode("financeiro.gerenciar") ? `<button type="button" class="btn btn--contorno btn--sm" data-fr-assumir>Assumir</button>` : ""}</div>`;
   }
   if (k.estado === "erro") return `<div class="aviso aviso--erro">${icone("info", "ic--sm")}<span>${frEsc(k.msg)} <button type="button" class="link frente-link" data-fr-reservar>Tentar novamente</button></span></div>`;
   return "";

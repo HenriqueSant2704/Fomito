@@ -2675,3 +2675,91 @@ Também mudaram:
 **Para os próximos lotes**
 - **Lote 5 (telas):** `Fomito.pode`, `podeVer` dinâmico, a troca dos `ehAdmin` e as telas tratando `recontar_ou_motivo`/`motivo`, Movimentações sem totais e as partes vazias do estado.
 - **Lote 6 (tela Equipe):** usar `GET /usuarios`, `GET /perfis` e o catálogo que ele traz. Quem já estiver ligado aos perfis prontos verá as telas antigas até o lote 5.
+
+## Etapa 4 · Permissões · lote 5 (telas obedecem às permissões)
+
+Branch `etapa4`, por cima do lote 4 (`92c3182`). O servidor continua conferindo tudo (lotes 2 a 4). Este lote faz as telas mostrarem só o que a pessoa pode usar.
+
+**O que mudou**
+- **`Fomito.pode(chave)` e `Fomito.teto()`** (`public/compartilhado/js/permissoes.js:125-126`):
+  - leem `Fomito.estado.sessao`, que chega a cada `/estado`;
+  - o administrador pode tudo, garçom e motoboy não podem nada do catálogo, e o atendente pode o que está na lista dele;
+  - `ORDEM_DAS_SECOES` (`:105`) define a página inicial: a primeira permitida.
+  - O catálogo passou a carregar no painel e no garçom, antes da sessão (`index.html`).
+- **Painel** (`public/painel/painel.js`):
+  - `pode` (`:24`), `souAdmin` (`:25`, só para gerir a Equipe e o interruptor) e `podeVer` pela tabela `TELA_DA_SECAO` (`:26`). A lista fixa `SECOES_ATENDENTE` saiu;
+  - a página inicial é a primeira permitida (`:28` e `:2331`). Sem nenhuma tela, aparece o aviso "Seu perfil não tem telas liberadas. Fale com o administrador." (`semTelas`, `:125`);
+  - `aplicarMenu` (`:137`) mostra só as páginas permitidas e esconde o interruptor "Recebendo pedidos" de quem não tem `tela.pedidos`;
+  - quando as permissões mudam (a cada `/estado`), o menu é refeito e aparece "Seu acesso foi alterado pelo administrador." (`:155`). A página aberta que deixou de ser permitida dá lugar à primeira permitida;
+  - os botões do aviso do turno (abrir, fechar, juntar) exigem `caixa.abrir_fechar` (`:209`);
+  - registrar o pagamento exige `tela.pedidos` (`:611`);
+  - no menu do usuário, o atalho Equipe é só do administrador, e Configurações exige `tela.configuracoes` (`:2316`). Os atalhos são conferidos a cada vez que o menu abre (`compartilhado/js/conta.js:176`), e o topo do menu mostra o nome do perfil da pessoa (`:175`).
+- **Os `ehAdmin` viraram chaves:**
+
+  | Tela | Ação | Chave |
+  |---|---|---|
+  | `avaliacoes.js` | ocultar | `avaliacoes.ocultar` |
+  | `caixa.js` | editar e criar caixa, desativados | `tela.configuracoes` |
+  | `caixa.js` e `pedido.js` | "Devolver de" | `caixa.todos` |
+  | `clientes.js` | reativação | `clientes.reativacao` |
+  | `clientes.js` | ligar convênio | `convenios.gerenciar` |
+  | `convenios.js` | criar, editar e retirar pedido | `convenios.gerenciar` |
+  | `estoque.js` | excluir, cancelar compra e modo | `estoque.gerenciar` |
+  | `estoque.js` | aviso das fichas | `tela.cardapio` |
+  | `fechamentos.js` | revisar e travar o mês | `financeiro.gerenciar` |
+  | `fechamentos.js` | ajuste da diferença | `caixa.ajustar_diferenca` (`:723`) |
+  | `financeiro.js` | data de outro dia, forma do repasse e remover comprovante | `financeiro.gerenciar` |
+  | `frente.js` | assumir o recebimento | `financeiro.gerenciar` |
+
+  - O bloco do interruptor em Configurações › Caixa continua com `souAdmin()`.
+- **Botões que o servidor recusaria agora ficam escondidos:**
+
+  | Botão | Chave |
+  |---|---|
+  | "Cancelar" do pedido (`pedido.js`) e da rodada da mesa (`comandas.js`) | `pedidos.cancelar` |
+  | "Desfazer venda" da Frente e o bloco "Pagamento" das Movimentações (`caixa.js:1007`) | `pagamentos.corrigir` |
+  | "Movimentações" da linha do caixa (`caixa.js:848`) | `tela.movimentacoes` |
+  | "Histórico de fechamentos" (`:955`) | `tela.fechamentos` |
+  | Abrir, fechar e "Unir ao dia de hoje" | `caixa.abrir_fechar` |
+  | "Nova movimentação" (`financeiro.js:292`) | `caixa.movimentar` |
+  | "Exportar" (`:232`) | `exportar` |
+
+- **Garçom embutido no painel** (`public/garcom/garcom.js:19`): a pessoa do painel precisa de `tela.comandas`. Sem ela, a janela embutida mostra o aviso, e a página volta ao painel.
+- **Às cegas** (sem `caixa.saldos`; `caixa.js:767`, `cego()`):
+  - **Página Caixas:** sem a coluna Saldo e sem o total; o resumo de hoje mostra quantos lançamentos e, no fechado, a diferença; as "Vendas do dia" só com as quantidades.
+  - **Abrir:** sem o "Saldo esperado" e sem a diferença na hora; a origem do troco aparece sem saldo. Quando o servidor responde `recontar_ou_motivo` ou `motivo` (`:1135`), aparece o campo Motivo e a mensagem do servidor ("Conte de novo (tentativa N de 3) ou confirme com o motivo da diferença.").
+  - **Fechar:**
+    - sem a conferência (abertura, entradas, saídas e esperado) e sem a diferença na hora;
+    - a maquininha aparece sempre, sem o esperado (`blocoMaquininha(..., semEsperado)`, `:120`), e o crédito e o débito em branco valem 0;
+    - a resposta `recontar_ou_motivo` / `motivo` (`:1233`) destaca o campo Motivo ("para confirmar sem contar de novo" ou obrigatório);
+    - a diferença aparece no aviso depois de confirmar, com o valor do servidor.
+  - **Movimentações** (`financeiro.js:143`): no lugar do filtro de período, a frase "Lançamentos de hoje"; sem o rodapé de totais (`:248`, `totais: null`); o extrato é buscado mesmo com um período personalizado guardado.
+  - **Histórico de fechamentos:** um valor que não veio aparece como "—", não como R$ 0,00 (`fechamentos.js:55`).
+  - **Partes vazias do estado** (pedidos, comandas, clientes, equipe, mesas, estoque, caixas): as telas recebem listas vazias e não quebram.
+- **Limite de desconto visível:**
+  - `Fomito.ajusteValor.passaDoLimite` (`compartilhado/js/ajuste-valor.js:60`) dá a mesma mensagem do servidor;
+  - na janela de desconto do botão "Pagamento", aparecem "Seu limite: até 10% (R$ 4,50)" e a recusa antes de enviar (`painel.js:926`);
+  - na Frente de caixa, o limite aparece embaixo do total, e a recusa sai na hora (`frente.js:385` e `:434`).
+- **Texto do desconto:** "Só o administrador pode dar desconto…" virou "Seu acesso não permite dar desconto ou cobrar outro valor. Cobre o valor do pedido ou chame quem tem permissão." (`src/regras.js:135`). Quem tem a permissão e passa do teto recebe o texto do limite (lote 3).
+
+**Testes** (`test/telas-permissoes.test.js`, novo, 8 testes, sem banco e sem navegador):
+- **estáticos:**
+  - nenhum `ehAdmin` nas telas;
+  - comparações com o tipo `"admin"` só nos lugares de uma lista fixa, cada um com motivo;
+  - toda chave literal de `pode("…")` nas telas existe no catálogo;
+  - sem `SECOES_ATENDENTE`, com `podeVer` por `TELA_DA_SECAO`;
+  - o catálogo carrega antes da sessão;
+  - todos os arquivos das telas passam no `node --check`;
+- **funções rodando de verdade (`vm`):**
+  - `Fomito.pode` e `Fomito.teto` pela sessão, que vale na hora em que muda;
+  - a página inicial: o administrador começa na Visão geral, o atendente de hoje em Pedidos, Frente e Caixas começa na Frente, e sem telas não há página;
+  - o limite do desconto e o uso dele nas duas janelas;
+- **às cegas e atalhos:** os códigos tratados no `caixa.js`, Movimentações sem totais, o garçom com `tela.comandas`, o interruptor "Recebendo pedidos" e os atalhos do menu.
+
+Também mudaram:
+- `test/permissoes-lote1.test.js`: a lista antiga `SECOES_ATENDENTE` fica fixa no teste, porque saiu do painel;
+- o regex do texto do desconto em `pedido-dinheiro`, `pago-antes`, `etapa3-frente-venda` e `permissoes-lote3`.
+
+**Verificação:**
+- suíte completa: **427 de 427** (419 + 8 novos);
+- `node --check` em todos os arquivos de `public/` (dentro do teste).

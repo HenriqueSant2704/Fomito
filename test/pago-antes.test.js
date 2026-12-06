@@ -65,7 +65,7 @@ test('pedido pago antes da entrega ou da retirada', { skip: pular }, async (t) =
   await t.test('pedido do cardápio marcado como pago no painel, com outro valor combinado (só o administrador, com motivo)', async () => {
     const p = await s.criarPedido({ ...entregaTel }, { equipe: true, por: 'Ana' });
     const menos2 = Math.round((total - 2) * 100) / 100;
-    await vaiFalhar(() => s.pagarPedido(p.num, { forma: 'pix', ajuste: { cobrado: menos2, motivo: 'Cliente só tinha isso' } }, 'Ana', 'atendente'), 403, /Só o administrador/);
+    await vaiFalhar(() => s.pagarPedido(p.num, { forma: 'pix', ajuste: { cobrado: menos2, motivo: 'Cliente só tinha isso' } }, 'Ana', 'atendente'), 403, /não permite dar desconto/);
     await vaiFalhar(() => s.pagarPedido(p.num, { forma: 'pix', ajuste: { cobrado: menos2 } }, 'Dono', 'admin'), 400, /motivo/);
     /* Revisão da Etapa 3: desconto só com o total que a janela mostrava */
     await vaiFalhar(() => s.pagarPedido(p.num, { forma: 'pix', ajuste: { cobrado: menos2, motivo: 'Cliente só tinha isso' } }, 'Dono', 'admin'), 400, /Confira o total antes de dar desconto/);

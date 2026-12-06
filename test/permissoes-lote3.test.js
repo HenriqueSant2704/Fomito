@@ -52,7 +52,7 @@ test('regras: quem pode ajustar e o teto (valor, % e outro valor)', () => {
   const motivo = 'Cliente da casa';
   assert.equal(conferirAjuste(45, { cobrado: 40.5, motivo }, 'Gil', GERENTE).diferenca, -4.5);
   assert.throws(() => conferirAjuste(45, { cobrado: 40.49, motivo }, 'Gil', GERENTE), (e) => e.status === 403 && LIMITE().test(e.message));
-  assert.throws(() => conferirAjuste(45, { cobrado: 40, motivo }, 'Ana', ATENDENTE), (e) => e.status === 403 && /Só o administrador/.test(e.message));
+  assert.throws(() => conferirAjuste(45, { cobrado: 40, motivo }, 'Ana', ATENDENTE), (e) => e.status === 403 && /não permite dar desconto/.test(e.message));
   assert.throws(() => conferirAjuste(45, { cobrado: 246, motivo }, 'Gil', GERENTE), (e) => e.status === 400 && /R\$ 200/.test(e.message), 'acréscimo: R$ 200 para todos');
   assert.throws(() => conferirAjuste(45, { cobrado: 246, motivo }, 'Dono', DONO), (e) => e.status === 400, 'inclusive o administrador');
   assert.equal(conferirAjuste(45, { cobrado: 50, motivo }, 'Gil', GERENTE).diferenca, 5, 'acréscimo dentro dos R$ 200');
@@ -102,7 +102,7 @@ test('teto em todos os caminhos do servidor', { skip: pular }, async (t) => {
   await t.test('ajustarPedido (desconto em valor e em %): até o teto; acréscimo até R$ 200', async () => {
     const num = await pedido('entrega', 'novo');
     const ajustar = (corpo, quem) => s.ajustarPedido(num, { motivo, ...corpo }, quem.nome, quem.perfil, quem);
-    await vaiFalhar(() => ajustar({ tipo: 'desconto', modo: 'valor', valor: 1 }, ATENDENTE), 403, /Só o administrador/);
+    await vaiFalhar(() => ajustar({ tipo: 'desconto', modo: 'valor', valor: 1 }, ATENDENTE), 403, /não permite dar desconto/);
     await vaiFalhar(() => ajustar({ tipo: 'desconto', modo: 'valor', valor: 4.51 }, GERENTE), 403, LIMITE());
     await vaiFalhar(() => ajustar({ tipo: 'desconto', modo: 'percentual', valor: 11 }, GERENTE), 403, LIMITE());
     assert.equal((await ajustar({ tipo: 'desconto', modo: 'valor', valor: 4.5 }, GERENTE)).ajustePedido.valor, 4.5);
@@ -112,13 +112,13 @@ test('teto em todos os caminhos do servidor', { skip: pular }, async (t) => {
     assert.equal((await ajustar({ tipo: 'desconto', modo: 'valor', valor: 30 }, SEM_TETO)).ajustePedido.valor, 30, 'sem teto definido');
     assert.equal((await ajustar({ tipo: 'desconto', modo: 'percentual', valor: 90 }, DONO)).ajustePedido.valor, 40.5, 'administrador sem teto');
     /* Quem ainda chama com o texto do tipo continua como antes */
-    await vaiFalhar(() => s.ajustarPedido(num, { tipo: 'desconto', modo: 'valor', valor: 1, motivo }, 'Ana', 'atendente'), 403, /Só o administrador/);
+    await vaiFalhar(() => s.ajustarPedido(num, { tipo: 'desconto', modo: 'valor', valor: 1, motivo }, 'Ana', 'atendente'), 403, /não permite dar desconto/);
   });
 
   await t.test('pagarPedido (outro valor): até o teto', async () => {
     const num = await pedido('entrega', 'preparo');
     const pagar = (cobrado, quem) => s.pagarPedido(num, { forma: 'pix', esperado: 45, ajuste: { cobrado, motivo } }, quem.nome, quem.perfil, quem);
-    await vaiFalhar(() => pagar(40, ATENDENTE), 403, /Só o administrador/);
+    await vaiFalhar(() => pagar(40, ATENDENTE), 403, /não permite dar desconto/);
     await vaiFalhar(() => pagar(40.49, GERENTE), 403, LIMITE());
     const p = await pagar(40.5, GERENTE);
     assert.equal(p.ajusteValor.cobrado, 40.5);
@@ -128,14 +128,14 @@ test('teto em todos os caminhos do servidor', { skip: pular }, async (t) => {
     const num = await pedido('local', 'pronto');
     const retirar = (cobrado, quem) => s.avancarPedido(num, { de: 'pronto', forma: 'pix', esperado: 45, ajuste: { cobrado, motivo } }, quem.nome, quem.perfil, quem);
     await vaiFalhar(() => retirar(40.49, GERENTE), 403, LIMITE());
-    await vaiFalhar(() => retirar(40, ATENDENTE), 403, /Só o administrador/);
+    await vaiFalhar(() => retirar(40, ATENDENTE), 403, /não permite dar desconto/);
     const p = await retirar(40.5, GERENTE);
     assert.equal(p.status, 'concluido');
   });
 
   await t.test('concluirEntrega: o motoboy nunca; o administrador sem teto', async () => {
     const num = await pedido('entrega', 'rota', { motoboy: 'Leo' });
-    await vaiFalhar(() => s.concluirEntrega(num, { forma: 'pix', ajuste: { cobrado: 44, motivo } }, 'Leo', 'motoboy', { nome: 'Leo', perfil: 'motoboy', permissoes: [] }), 403, /Só o administrador/);
+    await vaiFalhar(() => s.concluirEntrega(num, { forma: 'pix', ajuste: { cobrado: 44, motivo } }, 'Leo', 'motoboy', { nome: 'Leo', perfil: 'motoboy', permissoes: [] }), 403, /não permite dar desconto/);
     const p = await s.concluirEntrega(num, { forma: 'pix', ajuste: { cobrado: 20, motivo } }, 'Dono', 'admin', DONO);
     assert.equal(p.ajusteValor.cobrado, 20);
   });
@@ -147,7 +147,7 @@ test('teto em todos os caminhos do servidor', { skip: pular }, async (t) => {
     const criar = (cobrado, quem) => s.criarPedido({ modo: 'local', painel: true, itens, cliente: 'Zé', pagoAntes: { forma: 'pix', esperado: total, ajuste: { cobrado, motivo } } },
       { equipe: true, por: quem.nome, perfil: quem.perfil, usuario: quem });
     await vaiFalhar(() => criar(reais(cent(total) - cent(max) - 1), GERENTE), 403, /passa do seu limite de 10%/);
-    await vaiFalhar(() => criar(reais(cent(total) - 1), ATENDENTE), 403, /Só o administrador/);
+    await vaiFalhar(() => criar(reais(cent(total) - 1), ATENDENTE), 403, /não permite dar desconto/);
     const p = await criar(reais(cent(total) - cent(max)), GERENTE);
     assert.ok(p.pagoAntes);
   });
@@ -155,7 +155,7 @@ test('teto em todos os caminhos do servidor', { skip: pular }, async (t) => {
   await t.test('fecharComanda: até o teto ("nesta conta"); o garçom nunca', async () => {
     await db.query('INSERT INTO comandas (mesa, dados, total) VALUES (6, $1, 45)', [{ mesa: 6, rodadas: [], abertaPor: 'equipe', abertaEm: Date.now() }]);
     const fechar = (cobrado, quem) => s.fecharComanda(6, { pagamentos: [{ forma: 'pix', valor: cobrado }], ajuste: { cobrado, motivo }, esperado: 45 }, quem.nome, quem.perfil, quem);
-    await vaiFalhar(() => fechar(40, { nome: 'Leo', usuario: 'leo', perfil: 'garcom', permissoes: [] }), 403, /Só o administrador/);
+    await vaiFalhar(() => fechar(40, { nome: 'Leo', usuario: 'leo', perfil: 'garcom', permissoes: [] }), 403, /não permite dar desconto/);
     await vaiFalhar(() => fechar(40.49, GERENTE), 403, LIMITE('nesta conta'));
     const f = await fechar(40.5, GERENTE);
     assert.ok(f);
@@ -167,7 +167,7 @@ test('teto em todos os caminhos do servidor', { skip: pular }, async (t) => {
     const max = Math.round(total * 10) / 100;
     const vender = (cobrado, quem) => s.venderNaFrente({ chave: chave(), itens, esperado: total, ajuste: { cobrado, motivo }, pagamentos: [{ forma: 'pix', valor: cobrado }] }, quem.nome, quem.perfil, quem);
     await vaiFalhar(() => vender(reais(cent(total) - cent(max) - 1), GERENTE), 403, /passa do seu limite de 10%/);
-    await vaiFalhar(() => vender(reais(cent(total) - 1), ATENDENTE), 403, /Só o administrador/);
+    await vaiFalhar(() => vender(reais(cent(total) - 1), ATENDENTE), 403, /não permite dar desconto/);
     const p = await vender(reais(cent(total) - cent(max)), GERENTE);
     assert.ok(p.num);
   });
@@ -177,7 +177,7 @@ test('teto em todos os caminhos do servidor', { skip: pular }, async (t) => {
     await s.pagarPedido(num, { forma: 'pix', esperado: 45 }, 'Ana', 'atendente', ATENDENTE);
     const pag = (await pagamentosAbertos(db)).find((m) => m.pedido === num);
     assert.ok(pag, 'o pagamento está no caixa aberto');
-    await vaiFalhar(() => s.corrigirMovimento(pag.id, { valor: 44 }, { motivo }, 'Ana', 'atendente', ATENDENTE), 403, /Só o administrador/);
+    await vaiFalhar(() => s.corrigirMovimento(pag.id, { valor: 44 }, { motivo }, 'Ana', 'atendente', ATENDENTE), 403, /não permite dar desconto/);
     await vaiFalhar(() => s.corrigirMovimento(pag.id, { valor: 40.49 }, { motivo }, 'Gil', 'atendente', GERENTE), 403, LIMITE('neste pagamento'));
     await s.corrigirMovimento(pag.id, { valor: 40.5 }, { motivo }, 'Gil', 'atendente', GERENTE);
     /* O atendente continua corrigindo a forma sem mudar o valor */
@@ -191,7 +191,7 @@ test('teto em todos os caminhos do servidor', { skip: pular }, async (t) => {
     const num = await pedido('local', 'pronto', { cliente: 'Carlos', pag: 'convenio', telefone: TEL }, 40);
     await s.avancarPedido(num, { de: 'pronto' }, 'Dono', 'admin', DONO);
     const receber = (valor, quem) => s.receberConvenio(TEL, { valor, forma: 'pix', desconto: { motivo } }, quem.nome, quem.perfil, quem);
-    await vaiFalhar(() => receber(39, ATENDENTE), 403, /Só o administrador/);
+    await vaiFalhar(() => receber(39, ATENDENTE), 403, /não permite dar desconto/);
     await vaiFalhar(() => receber(35.99, GERENTE), 403, /passa do seu limite de 10% \(até R\$\s4,00 nesta conta\)/);
     await receber(36, GERENTE);
   });

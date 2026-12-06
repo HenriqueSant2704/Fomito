@@ -14,6 +14,13 @@ const { dados, moeda, icone, $, $$, toast, sessao, alertas } = Fomito;
 
 /* Garçom e administrador podem usar as comandas */
 const usuarioLogado = sessao.exigir("garcom", "atendente", "admin");
+/* Etapa 4: a pessoa do painel (atendente) só usa as comandas com a permissão de Comandas (o servidor confere de novo).
+   Sem ela, volta ao painel (embutida numa janela do painel, a janela fica com o aviso). */
+if (usuarioLogado.perfil === "atendente" && !Fomito.pode("tela.comandas")) {
+  if (window.top !== window) document.body.innerHTML = '<p style="padding:24px">Seu acesso não permite usar as comandas.</p>';
+  else location.replace("../painel/");
+  throw new Error("Acesso restrito às comandas.");
+}
 
 const novasProntas = new Set(); // rodadas que acabaram de ficar prontas (piscam)
 

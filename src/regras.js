@@ -131,7 +131,8 @@ function conferirPagamento({ forma, valor, recebido, caixa }) {
  * O limite de R$ 200 no acréscimo continua para todos.
  */
 const MAX_A_MAIS = 200;
-const SO_ADMIN_AJUSTA = 'Só o administrador pode dar desconto ou cobrar outro valor. Cobre o valor do pedido ou chame o administrador.';
+/* Etapa 4 (lote 5): o texto fala da permissão (antes: "Só o administrador pode dar desconto…") */
+const SO_ADMIN_AJUSTA = 'Seu acesso não permite dar desconto ou cobrar outro valor. Cobre o valor do pedido ou chame quem tem permissão.';
 /* quem: o usuário (req.usuario: { perfil, permissoes, teto }) ou, de quem ainda chama com o texto, só o tipo ('admin', 'atendente') */
 const quemE = (quem) => (typeof quem === 'string' ? { perfil: quem } : quem || null);
 /** Pode dar desconto ou acréscimo? Garçom e motoboy nunca; administrador sempre; os demais pela permissão pedidos.desconto. */

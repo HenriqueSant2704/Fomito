@@ -38,9 +38,9 @@ test('catálogo: chaves, padrão do atendente e páginas do painel', () => {
   assert.deepEqual(ordenado(Object.keys(TELA_DA_SECAO)), ordenado(secoes));
   for (const k of Object.values(TELA_DA_SECAO)) assert.ok(CHAVES.includes(k) && k.startsWith('tela.'), k);
 
-  /* As telas do padrão são exatamente as SECOES_ATENDENTE do painel de hoje */
-  const painel = fs.readFileSync(path.join(__dirname, '..', 'public', 'painel', 'painel.js'), 'utf8');
-  const secoesAtendente = JSON.parse(painel.match(/const SECOES_ATENDENTE = (\[[^\]]*\]);/)[1]);
+  /* As telas do padrão são exatamente as que o atendente via antes da Etapa 4 (a lista SECOES_ATENDENTE do painel.js,
+     que saiu no lote 5: agora o painel pergunta pela permissão de cada página) */
+  const secoesAtendente = ['pedidos', 'comandas', 'frente', 'caixa', 'movimentacoes', 'fechamentos', 'estoque', 'clientes', 'avaliacoes', 'convenios', 'equipe'];
   assert.deepEqual(ordenado(secoesAtendente.map((s) => TELA_DA_SECAO[s])), ordenado(ATENDENTE_PADRAO.filter((k) => k.startsWith('tela.'))));
 });
 

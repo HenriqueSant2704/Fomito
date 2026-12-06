@@ -16,14 +16,16 @@
 
 const { dados, moeda, icone, $, $$, toast, sessao, alertas } = Fomito;
 
-/* No painel entram o administrador (tudo) e o atendente (a operação do dia).
-   Garçom, motoboy ou visitante voltam ao Portal. */
+/* No painel entram o administrador (tudo) e o atendente (pelo perfil dele). Garçom, motoboy ou visitante voltam ao Portal. */
 const usuarioLogado = sessao.exigir("admin", "atendente");
-const ehAdmin = usuarioLogado.perfil === "admin";
-/* O atendente cuida dos pedidos, das comandas, do caixa e dos clientes.
-   Não vê a Visão geral (faturamento), o Cardápio e as Configurações, e só olha a Equipe. */
-const SECOES_ATENDENTE = ["pedidos", "comandas", "frente", "caixa", "movimentacoes", "fechamentos", "estoque", "clientes", "avaliacoes", "convenios", "equipe"];
-const podeVer = (secao) => (secao !== "estoque" || estoqueLigado()) && (ehAdmin || SECOES_ATENDENTE.includes(secao));
+/* Etapa 4 (lote 5): cada tela e cada botão perguntam pela permissão (Fomito.pode, de compartilhado/js/permissoes.js),
+   que vem do servidor a cada /estado. O servidor confere tudo de novo. Só gerir a Equipe e os Perfis é do administrador
+   (não é uma permissão): souAdmin() serve só para isso. Teste: test/telas-permissoes.test.js (nenhum atalho novo de administrador). */
+const pode = (chave) => Fomito.pode(chave);
+const souAdmin = () => Fomito.estado.sessao?.perfil === "admin";
+const podeVer = (secao) => (secao !== "estoque" || estoqueLigado()) && !!Fomito.permissoes.TELA_DA_SECAO[secao] && pode(Fomito.permissoes.TELA_DA_SECAO[secao]);
+/** A página inicial: a primeira que a pessoa pode ver (null: o perfil não tem nenhuma tela) */
+const primeiraSecao = () => Fomito.permissoes.ORDEM_DAS_SECOES.find(podeVer) || null;
 const iniciais = (nome) => nome.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
 
 /* ---------- 1. DADOS ----------
@@ -100,7 +102,8 @@ function tocarGrupo(botao) {
 }
 
 function abrirSecao(nome) {
-  if (!titulos[nome] || !podeVer(nome)) nome = ehAdmin ? "dashboard" : "pedidos";
+  if (!titulos[nome] || !podeVer(nome)) nome = primeiraSecao();
+  if (!nome) return semTelas();
   /* Saiu da Frente de caixa: a conta aberta em "Contas para receber" deixa de estar "em recebimento" (frente.js) */
   if (secaoAtual === "frente" && nome !== "frente") sairDaFrente();
   secaoAtual = nome;
@@ -117,6 +120,42 @@ function abrirSecao(nome) {
   menuMovel(false);
   renderizadores[nome]();
 }
+
+/* Perfil sem nenhuma tela liberada: um aviso no lugar das páginas (o menu fica vazio) */
+function semTelas() {
+  if (secaoAtual === "frente") sairDaFrente();
+  secaoAtual = null;
+  $$(".menu__item, .menu__subitem").forEach((b) => b.classList.remove("ativo"));
+  $$(".secao").forEach((s) => (s.hidden = s.dataset.secao !== "dashboard"));
+  $('[data-secao="dashboard"].secao').innerHTML = `<div class="card painel-card"><p>${icone("cadeado", "ic--sm")} Seu perfil não tem telas liberadas. Fale com o administrador.</p></div>`;
+  $("#tituloSecao").textContent = "";
+  $("#barraSecao").textContent = "";
+}
+
+/* O menu mostra só as páginas que a pessoa pode ver; o título de grupo sem nenhum item visível também some.
+   O interruptor "Recebendo pedidos" (pausar os pedidos) fica só com a permissão de Pedidos. */
+function aplicarMenu() {
+  $$(".menu__item[data-secao], .menu__subitem[data-secao]").forEach((b) => { b.hidden = !podeVer(b.dataset.secao); });
+  $$(".menu__grupo").forEach((titulo) => {
+    let algum = false;
+    for (let el = titulo.nextElementSibling; el && !el.classList.contains("menu__grupo"); el = el.nextElementSibling) if (!el.hidden) algum = true;
+    titulo.hidden = !algum;
+  });
+  $("#lojaAberta").closest(".status-loja").hidden = !pode("tela.pedidos");
+}
+
+/* As permissões mudaram (o administrador mexeu no perfil): o menu é refeito na hora, sem novo login.
+   A página aberta que deixou de ser permitida dá lugar à primeira permitida; a que continua é redesenhada. */
+let permissoesVistas = JSON.stringify(Fomito.estado.sessao?.permissoes || []);
+document.addEventListener("fomito:estado", () => {
+  const agora = JSON.stringify(Fomito.estado.sessao?.permissoes || []);
+  if (agora === permissoesVistas) return;
+  permissoesVistas = agora;
+  aplicarMenu();
+  toast("Seu acesso foi alterado pelo administrador.", "info");
+  if (!secaoAtual || !podeVer(secaoAtual)) abrirSecao(primeiraSecao());
+  else renderizadores[secaoAtual]();
+});
 
 /* Menu ☰ (celular e telas estreitas): abre a gaveta com todas as páginas */
 function menuMovel(abrir) {
@@ -166,7 +205,8 @@ function renderAvisoTurno() {
   const t = Fomito.turno;
   const s = t.situacao();
   const f = Fomito.estado.loja || {};
-  const botao = (acao, texto, primario = true) => `<button class="btn ${primario ? "btn--primario" : "btn--contorno"} btn--sm" data-turno="${acao}">${texto}</button>`;
+  /* Abrir, fechar e juntar pedem "Abrir e fechar caixa" (Etapa 4); sem ela, fica só o aviso */
+  const botao = (acao, texto, primario = true) => !pode("caixa.abrir_fechar") ? "" : `<button class="btn ${primario ? "btn--primario" : "btn--contorno"} btn--sm" data-turno="${acao}">${texto}</button>`;
   let html = "";
   if (s.caixa === "fechado" && (!f.foraDoHorario || temPedidoEsperando())) {
     html = t.faixa({
@@ -568,7 +608,7 @@ function motivoCancelado(p) {
    dois botões com a mesma função). O "Já foi pago" do Lançar pedido continua (pedido.js). */
 const emAberto = (p) => !["concluido", "cancelado"].includes(p.status);
 const pagoAntes = (p) => Fomito.pedidos.pagoAntes(p);
-const podePagamento = (p) => emAberto(p) && !pagoAntes(p) && p.pag !== "convenio" && ["admin", "atendente"].includes(Fomito.estado.sessao?.perfil);
+const podePagamento = (p) => emAberto(p) && !pagoAntes(p) && p.pag !== "convenio" && pode("tela.pedidos"); // Etapa 4: registrar o pagamento é de Pedidos
 const NOME_AJUSTE = { desconto: "Desconto", acrescimo: "Acréscimo" };
 const textoAjuste = (a) => `${NOME_AJUSTE[a.tipo]} de ${moeda(a.valor)}${a.percentual ? ` (${String(a.percentual).replace(".", ",")}%)` : ""}`;
 function seloPagamento(p) {
@@ -882,8 +922,11 @@ async function janelaAjustePedido(p, tipo) {
     return Math.round((modo === "percentual" ? (total * n) / 100 : n) * 100) / 100;
   };
   const valido = (v) => v > 0 && (tipo === "desconto" ? v < total : v <= 200);
+  /* Etapa 4: o desconto vai até o limite da pessoa (o servidor confere de novo) */
+  const passou = (v) => (tipo === "desconto" ? Fomito.ajusteValor.passaDoLimite(total, v) : null);
   const previa = (r) => {
     const v = calcular(r);
+    if (valido(v) && passou(v)) return `<p class="form-erro" role="alert">${passou(v)}</p>`;
     return valido(v)
       ? `<div class="ajuste-dif ${tipo === "desconto" ? "ajuste-dif--desconto" : "ajuste-dif--amais"}"><span>${nome}</span><strong class="num">${tipo === "desconto" ? "−" : "+"} ${moeda(v)}</strong></div>
          <div class="entre"><span class="forte">Novo valor a cobrar</span><span class="preco">${moeda(total + (tipo === "desconto" ? -v : v))}</span></div>`
@@ -892,6 +935,7 @@ async function janelaAjustePedido(p, tipo) {
   const r = await Fomito.dialogo({
     titulo: `${atual ? "Alterar" : "Aplicar"} ${nome.toLowerCase()} · pedido #${p.num}`,
     topo: `<div class="entre"><span class="suave">Valor do pedido</span><span class="preco">${moeda(total)}</span></div>
+      ${tipo === "desconto" && Fomito.ajusteValor.textoLimite(total) ? `<p class="pequeno suave">${Fomito.ajusteValor.textoLimite(total)}</p>` : ""}
       ${outro ? `<p class="pequeno fraco">O ${NOME_AJUSTE[outro.tipo].toLowerCase()} atual (${moeda(outro.valor)}) será substituído.</p>` : ""}`,
     campos: [
       { id: "modo", rotulo: `${nome} em`, tipo: "select", opcoes: [["valor", "R$ (valor)"], ["percentual", "% (porcentagem)"]], valor: atual?.percentual ? "percentual" : "valor" },
@@ -916,6 +960,7 @@ async function janelaAjustePedido(p, tipo) {
   });
   if (!r) return;
   if (!valido(calcular(r))) return toast(tipo === "desconto" ? "O desconto deve ser menor que o valor do pedido." : "O acréscimo não pode ultrapassar R$ 200,00.", "info");
+  if (passou(calcular(r))) return toast(passou(calcular(r)), "info");
   const novo = await Fomito.pedidos.ajustar(p.num, { tipo, modo: r.modo, valor: r.valor, motivo: r.motivo });
   renderPedidos();
   toast(`${textoAjuste(novo.ajustePedido)} aplicado ao pedido #${p.num}. Valor a cobrar: ${moeda(novo.aCobrar)}.`, "check");
@@ -1348,8 +1393,8 @@ function renderEquipe() {
       </form>
     </div>`;
 
-  /* O atendente só vê quem tem acesso: não cria nem remove */
-  if (!ehAdmin) {
+  /* Quem não é administrador (com "Ver a equipe") só vê quem tem acesso: não cria nem remove */
+  if (!souAdmin()) {
     $("#formFuncionario").remove();
     $$('[data-secao="equipe"].secao [data-remover], [data-secao="equipe"].secao [data-editar-membro]').forEach((b) => b.remove());
     return;
@@ -2264,12 +2309,13 @@ if (usuarioLogado) {
   $("#avatar").setAttribute("aria-label", `Minha conta: ${usuarioLogado.nome}`);
 }
 /* Menu do usuário no avatar (computador e celular): senha, sair de todos os aparelhos, ajuda e sair.
-   O administrador tem também os atalhos para Equipe e Configurações. O "Sair" do menu lateral continua. */
+   Atalhos: Equipe só para o administrador (gerir a Equipe não se delega); Configurações com a permissão dela.
+   Conferidos a cada vez que o menu abre. O "Sair" do menu lateral continua. */
 Fomito.conta.ligarMenu($("#avatar"), {
-  atalhos: ehAdmin ? [
-    { id: "equipe", rotulo: "Equipe", icone: "equipe", acao: () => abrirSecao("equipe") },
-    { id: "configuracoes", rotulo: "Configurações", icone: "ajustes", acao: () => abrirSecao("configuracoes") },
-  ] : [],
+  atalhos: [
+    { id: "equipe", rotulo: "Equipe", icone: "equipe", acao: () => abrirSecao("equipe"), visivel: souAdmin },
+    { id: "configuracoes", rotulo: "Configurações", icone: "ajustes", acao: () => abrirSecao("configuracoes"), visivel: () => pode("tela.configuracoes") },
+  ],
 });
 $("#btnSair").addEventListener("click", () => sessao.sair());
 atualizarMenuLoja();
@@ -2279,16 +2325,10 @@ atualizarBadge();
 atualizarAvisos();
 renderAvisoTurno();
 document.addEventListener("fomito:loja", () => { atualizarStatusLoja(); atualizarMenuLoja(); $("#logo").innerHTML = Fomito.logo(true); });
-/* Menu: o atendente só vê as seções dele */
-$$(".menu__item[data-secao], .menu__subitem[data-secao]").forEach((b) => { b.hidden = !podeVer(b.dataset.secao); });
-/* Título de grupo sem nenhum item visível embaixo (até o próximo título) também some */
-$$(".menu__grupo").forEach((titulo) => {
-  let algum = false;
-  for (let el = titulo.nextElementSibling; el && !el.classList.contains("menu__grupo"); el = el.nextElementSibling) if (!el.hidden) algum = true;
-  titulo.hidden = !algum;
-});
+/* Menu: só as páginas que a pessoa pode ver (refeito quando as permissões mudam) */
+aplicarMenu();
 if (!estoqueLigado()) $("#btnAvisos").title = "Avisos: novos pedidos e solicitações de conta";
-abrirSecao(new URLSearchParams(location.search).get("secao") || (ehAdmin ? "dashboard" : "pedidos"));
+abrirSecao(new URLSearchParams(location.search).get("secao") || primeiraSecao());
 
 /* Palavra da notinha: Enter só termina a edição (a palavra fica numa linha) */
 document.addEventListener("keydown", (e) => {

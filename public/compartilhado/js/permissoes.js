@@ -101,7 +101,28 @@
     return CHAVES.filter((k) => dadas.includes(k));
   };
 
-  const api = { GRUPOS, CATALOGO, CHAVES, ATENDENTE_PADRAO, TELA_DA_SECAO, existe, padraoDoAtendente, limpar };
+  /* Ordem das páginas do painel: a primeira que a pessoa pode ver é a página inicial dela */
+  const ORDEM_DAS_SECOES = ["dashboard", "pedidos", "comandas", "frente", "caixa", "movimentacoes", "fechamentos", "relatorios",
+    "clientes", "convenios", "avaliacoes", "cardapio", "estoque", "equipe", "configuracoes", "contas"];
+
+  /** A pessoa pode? (sessao = Fomito.estado.sessao: { perfil, permissoes }). Administrador: tudo; garçom e motoboy: nada
+      do catálogo; atendente: a lista que o servidor mandou. O servidor confere tudo de novo (src/permissoes.js). */
+  const podeNaSessao = (sessao, chave) => {
+    if (!sessao) return false;
+    if (sessao.perfil === "admin") return true;
+    if (sessao.perfil !== "atendente") return false;
+    return Array.isArray(sessao.permissoes) && sessao.permissoes.includes(chave);
+  };
+  /** Teto do desconto em % (null = sem teto: o administrador, ou quem tem a permissão sem teto) */
+  const tetoNaSessao = (sessao) => (!sessao || sessao.perfil === "admin" ? null : sessao.teto ?? null);
+
+  const api = { GRUPOS, CATALOGO, CHAVES, ATENDENTE_PADRAO, TELA_DA_SECAO, ORDEM_DAS_SECOES, existe, padraoDoAtendente, limpar, podeNaSessao, tetoNaSessao };
   if (typeof module === "object" && module.exports) module.exports = api;
-  else { raiz.Fomito = raiz.Fomito || {}; raiz.Fomito.permissoes = api; }
+  else {
+    raiz.Fomito = raiz.Fomito || {};
+    raiz.Fomito.permissoes = api;
+    /* Etapa 4 (lote 5): as telas perguntam aqui, sempre com a sessão mais nova (vem a cada /estado) */
+    raiz.Fomito.pode = (chave) => podeNaSessao(raiz.Fomito.estado?.sessao, chave);
+    raiz.Fomito.teto = () => tetoNaSessao(raiz.Fomito.estado?.sessao);
+  }
 })(typeof window !== "undefined" ? window : globalThis);

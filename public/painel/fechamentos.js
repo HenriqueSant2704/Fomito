@@ -1,7 +1,7 @@
 /* ==========================================================================
    FOMITO · PAINEL › FECHAMENTOS DO CAIXA NOVO (plano do Lucas, fase 3)
    --------------------------------------------------------------------------
-   Carregado antes do painel.js (usa moeda, icone, $, toast, ehAdmin e
+   Carregado antes do painel.js (usa moeda, icone, $, toast, pode (Fomito.pode) e
    janelaFin do financeiro.js). A lista e a página do dia ficam no caixa.js;
    daqui vêm:
      1. Os fechamentos da gaveta e das bolsas lidos do caixa novo
@@ -52,7 +52,7 @@ async function atualizarFechamentos() {
 }
 
 /* ---------- Ajudantes ---------- */
-const moedaFech = (c) => moeda((Number(c) || 0) / 100);
+const moedaFech = (c) => (c == null ? "—" : moeda((Number(c) || 0) / 100)); // sem o valor (ex.: quem não vê saldos): um traço
 const escFech = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 const quandoFech = (ts) => new Date(ts).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
@@ -111,7 +111,7 @@ function linhaSessaoFech(s) {
         </div>
         <span class="linha" style="gap:6px;flex-wrap:wrap;justify-content:flex-end">${tagDifFech(s.diferenca, s.ajustado)}${tagRevisado(s)}${tagTravado(s)}</span>
         ${botaoAjusteFech(s)}
-        ${ehAdmin ? `<button class="btn btn--contorno btn--sm" data-revisar-sessao="${s.id}" title="Corrige o valor contado em caso de erro de contagem ou valor localizado depois">${icone("editar", "ic--sm")} Revisar contagem</button>` : ""}
+        ${pode("financeiro.gerenciar") ? `<button class="btn btn--contorno btn--sm" data-revisar-sessao="${s.id}" title="Corrige o valor contado em caso de erro de contagem ou valor localizado depois">${icone("editar", "ic--sm")} Revisar contagem</button>` : ""}
       </div>
       <div class="fech-nums">
         ${num(bolsa ? "Troco levado" : "Abertura", moedaFech(s.abriuCom))}
@@ -202,7 +202,7 @@ const mesAnteriorAbertoFech = () => { const m = fech.travas?.meses?.[0]; return 
 
 /** Botão do topo da página (caixa.js, renderFechamentos) */
 function botaoTravasFech() {
-  if (!ehAdmin) return "";
+  if (!pode("financeiro.gerenciar")) return "";
   const aviso = mesAnteriorAbertoFech();
   return `<button class="btn btn--contorno btn--sm fech-travas-botao" data-janela-travas ${aviso ? 'title="Mês anterior aberto: ainda não foi travado" aria-label="Travar mês (mês anterior aberto)"' : ""}>
     ${icone("cadeado", "ic--sm")} Travar mês${aviso ? `<span class="fech-travas-ponto" aria-hidden="true"></span>` : ""}</button>`;
@@ -720,7 +720,7 @@ function conferirNovoFechamento() {
    Fechamento e permissões, só para o administrador). O servidor confere tudo
    (src/caixa/ajustes.js).
    ========================================================================== */
-const podeAjustarFech = () => ehAdmin || (usuarioLogado.perfil === "atendente" && Fomito.config.ler().caixa?.atendenteAjusta === true);
+const podeAjustarFech = () => pode("caixa.ajustar_diferenca"); // Etapa 4: a permissão (o perfil Atendente acompanha o interruptor da loja)
 
 /** Botão da linha da sessão (página do dia): "Fazer ajuste" enquanto não bateu; "Ajustes" para ver/desfazer depois */
 function botaoAjusteFech(s) {

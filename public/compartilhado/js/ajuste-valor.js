@@ -56,6 +56,11 @@
   const pct = (p) => `${Number(p).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`;
   /** "Seu limite: até 10% (R$ 4,50)" (vazio sem teto) */
   const textoLimite = (total) => { const l = limite(total); return l ? `Seu limite: até ${pct(l.teto)} (${moeda(l.maximo)})` : ""; };
+  /** O desconto passa do limite? A mesma mensagem do servidor (regras.conferirTeto); null se cabe */
+  const passaDoLimite = (total, desconto, onde = "neste pedido") => {
+    const l = limite(total);
+    return l && desconto > l.maximo + 0.005 ? `O desconto passa do seu limite de ${pct(l.teto)} (até ${moeda(l.maximo)} ${onde}). Chame quem tem permissão.` : null;
+  };
 
   function problema(a, total) {
     if (!a.aberto) return null;
@@ -63,8 +68,8 @@
     if (!(v > 0)) return "Informe o valor cobrado do cliente.";
     if (v - total > MAX_A_MAIS) return `O valor a mais ultrapassa ${moeda(MAX_A_MAIS)}. Confira o valor informado.`;
     /* O mesmo teto que o servidor confere (regras.conferirTeto) */
-    const l = limite(total);
-    if (l && total - v > l.maximo + 0.005) return `O desconto passa do seu limite de ${pct(l.teto)} (até ${moeda(l.maximo)} neste pedido). Chame quem tem permissão.`;
+    const passou = passaDoLimite(total, total - v);
+    if (passou) return passou;
     if (mudou(a, total) && a.motivo.trim().length < 3) return v < total ? "Informe o motivo do desconto." : "Informe o motivo do valor a mais.";
     return null;
   }
@@ -137,5 +142,5 @@
     </div>`;
   }
 
-  Fomito.ajusteValor = { novo, cobrado, diferenca, mudou, problema, paraEnviar, html, clique, digitou, atualizar, rotulo, rotuloMeio, detalhe, permitido, limite, textoLimite, MOTIVOS };
+  Fomito.ajusteValor = { novo, cobrado, diferenca, mudou, problema, paraEnviar, html, clique, digitou, atualizar, rotulo, rotuloMeio, detalhe, permitido, limite, textoLimite, passaDoLimite, MOTIVOS };
 })();
