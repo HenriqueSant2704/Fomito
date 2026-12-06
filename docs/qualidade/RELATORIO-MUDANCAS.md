@@ -1317,3 +1317,96 @@ A revisão aprovou a parte principal e apontou os pontos abaixo, todos corrigido
 3. Busque "12": aparece o pedido #12, e não os pedidos com 12 no celular. Busque os 4 últimos números de um celular: o pedido aparece. Busque "Mesa 5": aparece a Mesa 05.
 4. No Safari, digite na busca e toque em "Limpar filtros": o campo fica vazio.
 5. Histórico: o cabeçalho mostra "contado de esperado" embaixo de Dinheiro e Cartão. Em "Travar mês", um toque duplo em "Travar" abre uma confirmação só.
+
+---
+
+## Etapa 3 · Frente de caixa · servidor (lotes 1 a 5) ✅ (local, branch `etapa3`; 282/282 em 05/12; a tela vem nos lotes 6 e 7)
+
+Base: plano técnico `docs/qualidade/ETAPA3-PLANO-TECNICO.md` e decisões do dono das seções 9 a 13 de `PLANO-CAIXA-E-CONFIGURACOES.md`. Branch `etapa3`, criada da `qualidade` em `340c860`. Um commit por lote. Esta rodada fez **só o servidor** (e as telas pequenas que o dono precisa para testar: cardápio, Movimentações e garçom). A tela da Frente de caixa (Nova venda, janela de receber, Contas para receber) fica para os lotes 6 e 7.
+
+Regras seguidas em todo o dinheiro: **turno travado** (`exigirCaixa`/`caixaAberto(c, true)`) antes do pedido ou da comanda; **uma transação** por operação; **chave contra reenvio** na venda; os mesmos caminhos de sempre (`registrar`, `conferirPagamento`, `conferirAjuste`, `destinoDoPagamento`, `montarItem`, `ponte.cancelarEspelho`, `ponte.corrigir`). Tudo funciona no turno com `contabilidade: 'nova'` e no turno antigo, sem a marca (há teste dos dois).
+
+### Lote 1 · Cardápio "Onde aparece" e "Vai para a cozinha"
+
+- **Produto** ganha dois campos no JSON do cardápio (sem ALTER). Campo ausente = comportamento de antes:
+  - `online` (padrão `true`): `false` = **"Somente na loja"** (some do cardápio online e do QR da mesa; o garçom, a Frente de caixa e o Lançar pedido continuam vendendo);
+  - `cozinha` (padrão `true`, decisão do dono): **"Vai para a cozinha"**. A Frente de caixa só vende direto o que estiver desmarcado.
+- `src/regras.js:31-32`: `soNaLoja` e `vaiParaCozinha`. `montarItem` com `{ cliente: true }` recusa o item "Somente na loja" (409, `regras.js:46`); a escolha incluída do cliente não oferece esses itens (`opcoesEscolha`).
+- `src/loja.js:326-327`: `salvarCardapio` normaliza (só `false` desliga). `loja.cardapioDoCliente()` (`loja.js:169`): o cardápio público sem os itens `online: false`, com cache próprio pela versão; o banner da vitrine que levava a um desses itens perde o link.
+- `src/estado.js:269`: o cliente (sem login ou `?tela=cliente`) recebe `cardapioDoCliente`; a equipe recebe todos.
+- Pedido do cliente: `criarPedido` (`servicos.js:608`, `cliente: !equipe`) e QR da mesa (`lancarNaComanda`, `servicos.js:1219`, `cliente: por === 'qr'`).
+- **Painel › Cardápio** (`public/painel/cardapio.js`): as chaves "Disponível para entrega" e "Disponível para comer no local", que não faziam nada, saíram. No lugar: **"Onde aparece"** (Cardápio online e loja · Somente na loja, linha 349) e **"Vai para a cozinha"**. Na lista, as etiquetas "Somente na loja" e "Venda direta" (linha 62). Com uma categoria filtrada, o atalho **"Marcar todos / Desmarcar todos"** de "Vai para a cozinha" (`atalhoCozinhaCategoria`, linha 77; clique na linha 872).
+- **Testes** (`test/etapa3-cardapio.test.js`): regra do `montarItem` sem banco; normalização; estado do cliente sem `online:false` (também com a equipe logada em `?tela=cliente`) e da equipe com todos; 409 no cardápio online e no QR sem gravar nada; garçom e Lançar pedido aceitam.
+
+### Lote 2 · Venda direta no servidor
+
+- `venderNaFrente` (`servicos.js:1699`), rota **`POST /frente/vender`** (administrador e atendente, `rotas.js:419`).
+  - A venda é um **pedido já concluído**: `modo 'local'`, `status 'concluido'`, `dados.origem 'frente'`, `entregueEm`, `vendidoPor`, cliente ("Consumidor final" ou o do cadastro pelo celular), `pagamentos[]`, `pagoCom` (a forma ou `'misto'`), `recebido`/`trocoDado` do dinheiro, `ajusteValor`, `frenteChave`.
+  - Itens: só id, quantidade e tamanho (sem adicionais, observação ou escolha). Item que vai para a cozinha: **409 "X vai para a cozinha. Lance pelo pedido para ir à cozinha."**; item com escolha incluída: 409; esgotado: o 409 de sempre.
+  - Pagamento: `conferirPartes` (`servicos.js:1676`) confere cada parte com `conferirPagamento` e a soma **em centavos** contra o valor a cobrar. Desconto ou acréscimo por `conferirAjuste` (gancho `regras.podeAjustar`, hoje só o administrador; o atendente recebe 403).
+  - **Convênio**: exige o cliente conveniado (403 sem convênio), forma única e sem ajuste; a venda entra no extrato do convênio (`pag: 'convenio'`) e não em caixa nenhum.
+  - Numa transação: `exigirCaixa(doDia)` (trava o turno; turno atrasado dá 409) → INSERT do pedido → estoque pela ficha **só com `baixaAutomatica()`** → um `registrar` por forma, `{ tipo: 'balcao', pedido, frente: true }` (o desconto fica só no primeiro). Sem caixa para a forma: 409/400 e nada fica gravado (nem o pedido).
+  - **Chave contra reenvio**: índice único `pedidos_frente_chave` em `schema.sql:70` (`CREATE UNIQUE INDEX IF NOT EXISTS`). A chave é procurada **antes** de conferir de novo itens e pagamento (se o cardápio mudou, o reenvio não vira erro nem segunda cobrança) e de novo dentro da transação; a corrida das duas abas cai no índice e devolve a venda gravada (`repetida: true`).
+- `ponte.espelhar` guarda `detalhes.frente` (`ponte.js:159`) e `pagamentos.remontarUm` o devolve (`pagamentos.js:66`).
+- **Conta como venda normal**: Total de vendas (`resumoVendas`), Visão geral e mais vendidos (`estado.relatorio`), Pedidos › Concluídos (status concluído), histórico do cliente (coluna `telefone`). Não vai para a cozinha nem toca som (o som só toca para pedido `novo`). **Sem convite para avaliar**: o servidor recusa (`avaliacoes.js:72`) e o app do cliente não oferece (`cliente.js:2174`). Não há WhatsApp.
+- App do cliente: `frenteChave` e `recebendo` não vão (`estado.js:23`).
+- Ganchos: `regras.podeAjustar` (Etapa 4, `regras.js:135`), `formasDaFrente()` e `servicoDaMesa()` (Etapa 5, `regras.js:154-155`; o serviço é 0).
+- **Testes** (`test/etapa3-frente-venda.test.js`, ajuda em `test/ajuda-frente.js`): dinheiro com troco + Pix (cada parte no seu caixa); venda normal (Visão geral, mais vendidos, Concluídos, histórico, app do cliente sem a chave, avaliação recusada); recusas sem gravar nada (cozinha, esgotado, sem itens, sem pagamento, forma inválida, dinheiro sem valor entregue, chave inválida, produto inexistente); soma errada; desconto do atendente 403 e do administrador com motivo; convênio (recusas e extrato); chave repetida e duas abas ao mesmo tempo; sem caixa para a forma; estoque; turno atrasado; turno antigo (JSON e caixa novo iguais).
+
+### Lote 3 · Corrigir e desfazer
+
+- `corrigirMovimento` (`servicos.js:394`): para pedido com `pagamentos[]` (venda da frente e retirada em várias formas), remonta `pagamentos`, `pagoCom`, `recebido` e `trocoDado` a partir das **partes ativas** do pedido no turno aberto (como o ramo da comanda). O valor pago passa a ser a soma das partes (o `ajusteValor` é montado do zero, como na terceira revisão da junção). O pedido é travado depois do turno. A parte de uma venda desfeita não se corrige ("Esta venda da Frente de caixa foi desfeita.").
+- `desfazerVendaFrente` (`servicos.js:1786`), rota **`POST /frente/desfazer`** (`rotas.js:421`): só com o dia da venda aberto (dia fechado: 409 "… é de um dia já fechado e não pode mais ser desfeita"); todas as partes saem do caixa com `ponte.cancelarEspelho(tipo: 'desfeita')`, motivo "Venda desfeita: …" (o adaptador devolve só o motivo, igual ao JSON); o estoque volta (`devolverPedido`); o pedido fica cancelado com `desfeita` e o motivo. Desfazer duas vezes (ou em duas abas): 409, o valor sai uma vez. **Convênio**: 409, desfazer pela página Convênios (retirar o pedido do convênio).
+- `public/painel/caixa.js`: em Movimentações, o detalhe do lançamento de uma venda da frente mostra **"Desfazer venda"** (linha 1068), com a janela `janelaDesfazerFrente` (motivo obrigatório; linha 833). `foiEstorno` (linha 354) trata a venda da frente como "Venda desfeita", não "Pagamento estornado". `Fomito.caixa.desfazerFrente` em `compartilhado/js/caixa.js:43`.
+- **Testes** (`test/etapa3-frente-desfazer.test.js`): corrigir uma parte (forma e valor; atendente 403 no valor; voltar ao valor cheio tira o ajuste); desfazer tudo (saldos voltam, partes "desfeita", fora do Total de vendas, lançamentos cancelados e não apagados); desfazer duas vezes e ao mesmo tempo; estoque volta; convênio pela página Convênios; pedido que não é da frente (404); fechamento da gaveta bate depois de vender e desfazer em dinheiro; dia fechado não desfaz nem corrige; turno antigo (JSON e caixa novo iguais).
+
+### Lote 4 · Aviso "em recebimento" e conferência do total
+
+- `reservarRecebimento` e `liberarRecebimento` (`servicos.js:1565` e `1600`), rotas **`POST /frente/reservar`** e **`/frente/liberar`** (`rotas.js:423-424`).
+  - `dados.recebendo = { por, quem (login), em, ate }` na comanda aberta ou na retirada não paga (entrega não entra: o pagamento é do motoboy), **válido por 2 minutos**, renovado pela tela (quem renova mantém o `em`).
+  - Outra pessoa: **409 "A Mesa 07 está sendo recebida no caixa por Ana."** (pedido: "O pedido #N está sendo recebido…"). O **administrador assume** com `assumir: true` (fica `assumiuDe`); o atendente não. Liberar: só quem reservou, o administrador, ou aviso vencido.
+- `fecharComanda` (`servicos.js:1475`), `pagarPedido` (`788`) e `avancarPedido` (`810`, retirada pronta) conferem o aviso (`conferirRecebendo`, `1550`) e o **`esperado`** (o total que a tela mostrava; opcional, telas antigas não mandam): mudou, **409 "A conta mudou: o valor agora é R$ X. Confira os itens antes de receber."** (`conferirEsperado`, `1555`). Ao receber, o aviso sai. As rotas passam o usuário.
+- `fecharComanda` usa o gancho `servicoDaMesa` (0 hoje), e o `esperado` é comparado com o total com o serviço.
+- O aviso vai **só para a equipe e só enquanto vale** (`comandaDaLinha`, `servicos.js:32`; `estado.pedidoParaTela`, `estado.js:12`). O cliente não o recebe.
+- **Garçom** (`public/garcom/garcom.js:252` e `484`): com o aviso de outra pessoa valendo, o botão vira **"Em recebimento no caixa (Ana)"**, desativado; o atalho do Aguardando pagamento também não abre a janela.
+- **Testes** (`test/etapa3-recebimento.test.js`): reserva × garçom; aviso vencido (some das telas e outra pessoa pode reservar); o administrador assume e o atendente não; total mudou (nada gravado); `fecharComanda` em dois aparelhos ao mesmo tempo (um pagamento só); retirada com aviso e total errado em `pagarPedido` e `avancarPedido`; `pagarPedido` × `avancarPedido` ao mesmo tempo (o pagamento entra uma vez); o cliente não recebe o aviso (mesa pelo QR e retirada do cardápio).
+
+### Lote 5 · Retirada pronta em várias formas e acrescentar itens na conta
+
+- `avancarPedido` (`servicos.js:846` e `859`): a retirada pronta aceita **`pagamentos[]`**. As partes são conferidas em centavos contra o valor a cobrar (com o desconto do pedido ou o do administrador); um `registrar` por forma (o ajuste só no primeiro); o pedido guarda `pagamentos`, `pagoCom` (`'misto'` com mais de uma), `recebido` e `trocoDado`. Convênio e pedido já pago recusam. Sem `pagamentos[]`, continua uma forma, como antes. A retirada **em preparo** continua com uma forma (`/pedidos/:num/pagar`), como o plano manda.
+- `acrescentarNaConta` (`servicos.js:1626`), rota **`POST /frente/acrescentar`** (`rotas.js:426`): rodada já **servida** na comanda aberta, `por: 'caixa'`, `quem` = quem lançou, só itens sem cozinha e sem escolha, sem adicionais nem observação; caixa de hoje aberto; **estoque sai na hora** com a baixa automática (`baixarRodada`). Quem estiver recebendo com o total antigo recebe "A conta mudou".
+- Telas: a rodada do caixa aparece como "Caixa Ana" (`compartilhado/js/comandas.js`, `quemPediu`) e "Lançado pelo caixa" no garçom.
+- **Testes** (`test/etapa3-retirada-acrescentar.test.js`): três formas (dinheiro com troco, Pix e crédito) e corrigir uma delas; soma errada, convênio e pedido já pago (nada gravado); desconto do administrador nas várias formas; acrescentar (rodada servida, recusa de item com cozinha, mesa sem conta, total novo e "A conta mudou"); estoque na hora; caixa de ontem aberto (409); turno antigo (JSON e caixa novo iguais).
+
+### Testes
+
+- `node --check` sem erro em todos os JS alterados.
+- Suíte completa em banco de teste próprio (`fomito_e3_teste`): **282 de 282** (eram 237; 45 novos em 5 arquivos).
+
+### Pontos para o dono decidir
+
+1. **Palavra-chave no "Acrescentar item".** O caixa acrescenta itens em qualquer mesa aberta **sem** a palavra-chave da comanda aberta pelo cliente (o garçom e o atendente precisam dela para lançar). A ideia é que o cliente está no caixa pedindo. Confirmar, ou exigir a palavra também aqui.
+2. **Cliente informado sem cadastro.** Na venda direta, com um celular que não tem cadastro, o nome é o que a tela mandar (ou "Consumidor final") e **nenhum cadastro é criado**; o pedido fica ligado ao celular. Confirmar, ou criar o cadastro na hora.
+3. **Convênio na Frente de caixa.** Desfazer uma venda no convênio é pela página Convênios ("retirar do convênio"), como os outros pedidos; ali o **estoque não volta** (comportamento atual de `estornarConvenio`).
+4. **Correção de valor e o relatório de descontos.** Corrigir o valor de uma parte (administrador) muda o valor pago do pedido, mas o lançamento corrigido não leva o `ajuste`: o total de "Descontos e acréscimos" do caixa não conta essa diferença. É o comportamento de antes para entrega e retirada.
+5. **Item servido pelo caixa e tirado depois.** A rodada do caixa já nasce servida: se o item for tirado da conta, o estoque não volta (regra de sempre para rodada servida).
+
+### Riscos
+
+- **Produção, cozinha ligada em todos:** com "Vai para a cozinha" ligado em todos os produtos (decisão do dono), a venda direta só funciona depois que o dono desmarcar as bebidas (atalho por categoria).
+- **Índice novo** `pedidos_frente_chave` (parcial, só pedidos com a chave): na publicação ele é criado vazio, mas trava `pedidos` por um instante. Publicar fora do pico.
+- **`pagoCom: 'misto'` em pedido** é novo (antes só a comanda tinha). As telas de pedido (cartão, detalhe, cupom, histórico do cliente) ainda não sabem mostrar "misto" nem a lista de `pagamentos[]`: entra nos lotes 6 e 7.
+- **Telas antigas em cache:** protegidas pelo servidor (cardápio do cliente filtrado, 409 no item "Somente na loja", aviso "em recebimento" conferido no servidor; o `esperado` é opcional).
+- O aviso "em recebimento" depende do relógio do servidor (2 minutos). Duas instâncias do servidor com relógios diferentes podem encurtar ou alongar o aviso; o dinheiro continua protegido pelas travas e pelo `esperado`.
+
+### O que fica para a tela (lotes 6 e 7)
+
+- `public/painel/frente.js` (novo) e `.frente-*` em `painel.css`: topo com o caixa do operador, abas **Nova venda** e **Contas para receber (N)**; busca com sugestões (itens com cozinha, escolha ou esgotados desativados, com o motivo); lista com − / +; cliente opcional; desconto ou acréscimo só com `Fomito.ajusteValor.permitido()`; gerar a `chave` (`crypto.randomUUID()`) **uma vez por venda** e reenviar a mesma se a rede falhar.
+- `janelaReceber`: várias formas, "Falta receber", troco, caixa por forma; manda `pagamentos[]` e `esperado`.
+- Contas para receber: mesas (com "pediu a conta" primeiro) e retiradas não pagas; detalhe; **reservar ao abrir, renovar a cada ~60 s e liberar ao fechar** (`/frente/reservar`, `/frente/liberar`); "Assumir" para o administrador; "Acrescentar item" (`/frente/acrescentar`).
+- Retirada: em preparo → `/pedidos/:num/pagar` (uma forma, com `esperado`); pronta → `/pedidos/:num/avancar` `{ de: 'pronto', pagamentos, esperado }`.
+- Pedidos › Concluídos: etiqueta **"Frente de caixa"** (`p.origem === 'frente'`); "misto" e a lista de `pagamentos[]` no cartão, no detalhe, no cupom e no histórico do cliente.
+- "Imprimir comprovante?" a cada venda (seção 13), reimprimir pelo pedido.
+- Sai `janelaVendaRapida`; a rota antiga fica para o histórico e para o dia aberto na publicação.
+- O garçom manda `esperado` ao fechar a conta (hoje ele não manda; o servidor aceita sem).
+- Revisão independente (mexe em dinheiro) e roteiro de conferência no navegador (lote 8).
