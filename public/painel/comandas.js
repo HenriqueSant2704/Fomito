@@ -453,8 +453,9 @@ const verificarMudancasPainel = () => {
   const versaoPedidos = resumoPedidos(pedidosAgora);
   if (agora === versaoComandasPainel && versaoPedidos === versaoPedidosPainel) return;
 
-  /* Rodada nova de uma mesa (a do caixa, "Acrescentar item" da Frente de caixa, já nasce servida: não avisa a cozinha) */
-  const rodadas = (lista) => lista.reduce((s, c) => s + c.rodadas.filter((r) => r.por !== "caixa").length, 0);
+  /* Rodada nova de uma mesa. Não avisam a cozinha: a do caixa ("Acrescentar item" da Frente de caixa, já servida) e a parte
+     sem cozinha (Lote 10: bebidas, já pronta para o garçom servir) */
+  const rodadas = (lista) => lista.reduce((s, c) => s + c.rodadas.filter((r) => r.por !== "caixa" && !r.semCozinha).length, 0);
   if (rodadas(Fomito.comandas.abertas()) > rodadas(JSON.parse(versaoComandasPainel))) {
     alertas.tocarAlerta();
     toast("Novo pedido de mesa (QR Code)", "mesa");

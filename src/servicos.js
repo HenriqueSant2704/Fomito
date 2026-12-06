@@ -808,6 +808,9 @@ async function pagarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, esper
   });
 }
 
+/** Lote 10: todos os itens do pedido são sem cozinha (item fora do cardápio conta como cozinha) */
+const pedidoSemCozinha = (cardapio, p) => (p.itens || []).length > 0 && p.itens.every((i) => { const prod = cardapio.produtos.find((x) => x.id === Number(i[0])); return !!prod && !vaiParaCozinha(prod); });
+
 /** Painel: aceitar (preparo), marcar pronto e, no balcão, cliente retirou. */
 const STATUS_AVANCAR = ['novo', 'preparo', 'pronto'];
 /* pagamentos (Etapa 3): a retirada pronta paga na hora em várias formas ([{ forma, valor, recebido, caixa }]),
@@ -831,7 +834,11 @@ async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, de,
         if (s.caixa === 'atrasado') falhar(409, turno.mensagemAtrasado(s));
         /* Estoque (ajuste 80): os ingredientes da ficha técnica saem agora, junto com o aceite */
         const baixa = loja.baixaAutomatica() ? await estoque.baixarPedido(c, loja.obter().cardapio, atual, por) : null; // modo manual: não baixa
-        return { status: 'preparo', aceitoEm: Date.now(), ...(baixa ? { estoque: baixa } : {}) };
+        /* Lote 10: entrega ou retirada em que TODOS os itens são sem cozinha (ex.: só bebidas) não espera a cozinha: ao
+           aceitar, o pedido já fica pronto. Ele continua nascendo em Novos (a loja aceita, com o caixa de hoje, como sempre). */
+        const agoraAceito = Date.now();
+        const soSemCozinha = pedidoSemCozinha(loja.obter().cardapio, atual);
+        return { status: soSemCozinha ? 'pronto' : 'preparo', aceitoEm: agoraAceito, ...(soSemCozinha ? { prontoEm: agoraAceito, semCozinha: true } : {}), ...(baixa ? { estoque: baixa } : {}) };
       }
       if (atual.status === 'preparo') return { status: 'pronto', prontoEm: Date.now() };
       if (atual.status === 'pronto' && atual.modo === 'local') {
@@ -876,7 +883,7 @@ async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, de,
   });
   /* Mensagem certa para cada tipo: entrega (preparo; saiu e entregue vêm do motoboy) e retirada no balcão */
   const tipo = pedido.modo === 'entrega'
-    ? { preparo: 'preparo' }[pedido.status]
+    ? ({ preparo: 'preparo' }[pedido.status] || (de === 'novo' ? 'preparo' : undefined)) // aceito já pronto (Lote 10): o cliente recebe o "em preparo" de sempre
     : { preparo: 'preparo_balcao', pronto: 'pronto_balcao', concluido: 'retirado' }[pedido.status];
   if (tipo) whatsapp.avisar(pedido, tipo);
   return pedido;
@@ -1239,14 +1246,27 @@ async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', qu
   }
   /* Pelo QR (cliente), os itens "Somente na loja" são recusados (Etapa 3); o garçom e o painel lançam todos */
   const itens = montarItens(cardapio, itensRecebidos, { cliente: por === 'qr' });
-  const rodada = { hora: Date.now(), por, ...(quem ? { quem } : {}), status: 'recebido', itens }; // quem: nome do garçom/atendente que lançou
+  /* Lote 10 (decisão do dono): item sem "Vai para a cozinha" (bebida, item pronto) já sai pronto para servir. A rodada é
+     DIVIDIDA em duas: a parte com cozinha segue como hoje (recebido › Iniciar › Marcar pronto, notinha da cozinha) e a
+     parte sem cozinha vira uma rodada própria já "pronto" (semCozinha), que não entra na fila nem na notinha da cozinha
+     e aparece para o garçom como pronta para servir. Escolhemos dividir (e não marcar item por item) porque status, aviso,
+     impressão, servir e cancelar já funcionam por rodada em todas as telas. */
+  const agora = Date.now();
+  const comCozinha = itens.filter((i) => vaiParaCozinha(cardapio.produtos.find((p) => p.id === i.id)));
+  const semCozinha = itens.filter((i) => !comCozinha.includes(i));
+  const base = { hora: agora, por, ...(quem ? { quem } : {}) }; // quem: nome do garçom/atendente que lançou
+  const rodadas = [
+    ...(comCozinha.length ? [{ ...base, status: 'recebido', itens: comCozinha }] : []),
+    ...(semCozinha.length ? [{ ...base, status: 'pronto', prontoEm: agora, semCozinha: true, itens: semCozinha }] : []),
+  ];
+  const rodada = rodadas[0]; // a primeira leva o nome e o celular de quem pediu pelo QR (avisos)
   /* Pelo QR, cada pedido guarda QUEM pediu (nome obrigatório), mesmo numa comanda aberta por outra pessoa.
      O celular é opcional: com ele, a pessoa recebe os avisos no WhatsApp e o cadastro dela é criado ou encontrado. */
   const tel = por === 'qr' ? soDigitos(telefone) : '';
   if (por === 'qr') {
     if (texto(nome, 60).length < 2) falhar(400, 'Informe seu nome para fazer o pedido.');
     if (tel && (tel.length < 10 || tel.length > 11)) falhar(400, 'Celular inválido. Use DDD + número, ou deixe em branco.');
-    Object.assign(rodada, { nome: texto(nome, 60), ...(tel ? { telefone: tel } : {}) });
+    for (const r of rodadas) Object.assign(r, { nome: texto(nome, 60), ...(tel ? { telefone: tel } : {}) });
   }
   /* Garçom ou painel abrindo a comanda (cliente não usou o QR): o NOME é obrigatório e o celular, opcional.
      Fica só nesta comanda, para a equipe saber quem é e poder ligar. Não cria cadastro de cliente
@@ -1280,7 +1300,11 @@ async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', qu
     if (nome && !d.nome) d.nome = texto(nome, 60);
     if (telEquipe && !d.telefone) d.telefone = telEquipe;
     if (dispositivo && !d.dispositivos.includes(dispositivo)) d.dispositivos.push(dispositivo);
-    d.rodadas.push(rodada);
+    /* Estoque: a parte sem cozinha não passa pelo "Iniciar" (onde a baixa acontece): sai na hora, como no acrescentar do caixa */
+    for (const r of rodadas) {
+      if (r.status === 'pronto' && loja.baixaAutomatica()) await estoque.baixarRodada(c, cardapio, linha.mesa, r, quem || (por === 'qr' ? 'QR da mesa' : por));
+      d.rodadas.push(r);
+    }
     const total = arred(d.rodadas.reduce((s, r) => s + somaItens(r.itens), 0));
     const { rows } = await c.query('UPDATE comandas SET dados = $2, total = $3 WHERE id = $1 RETURNING *', [linha.id, d, total]);
     return comandaDaLinha(rows[0]);
@@ -1477,12 +1501,15 @@ async function mexerNaComanda(mesa, motivo, por, tirar) {
   });
 }
 
-async function pedirConta(mesa, sim = true) {
+/* quem (Lote 10): { tipo: 'cliente' | 'garcom' | 'equipe', quem } — o garçom "Mandar para o caixa" mostra "Enviado ao caixa às HH:MM".
+   Desfazer (sim = false) tira o pedido de conta e quem mandou. */
+async function pedirConta(mesa, sim = true, quem = null) {
   return db.tx(async (c) => {
     const linha = await comandaAberta(c, Number(mesa));
     if (!linha) falhar(404, 'Essa comanda já foi fechada.');
     linha.dados.pediuConta = !!sim;
-    if (sim) linha.dados.contaPedidaEm = Date.now();
+    if (sim) Object.assign(linha.dados, { contaPedidaEm: Date.now(), contaPedidaPor: { tipo: quem?.tipo || 'cliente', ...(quem?.quem ? { quem: texto(quem.quem, 60) } : {}) } });
+    else delete linha.dados.contaPedidaPor;
     const { rows } = await c.query('UPDATE comandas SET dados = $2 WHERE id = $1 RETURNING *', [linha.id, linha.dados]);
     return comandaDaLinha(rows[0]);
   });

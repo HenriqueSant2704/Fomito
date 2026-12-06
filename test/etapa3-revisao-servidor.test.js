@@ -185,7 +185,6 @@ test('revisão do servidor da Etapa 3: achados corrigidos', { skip: pular }, asy
 
 test('venda da Frente de caixa de um dia já fechado: desfaz e devolve hoje (decisão do dono, 06/12)', { skip: pular }, async (t) => {
   const { db, loja, s, bebida, agua, restaurar } = await preparar();
-  t.after(restaurar);
   const estoque = require('../src/estoque');
   const mov = require('../src/caixa/movimentos');
   const item = await estoque.criarItem({ nome: `Lata dia fechado ${Date.now()}`, unidade: 'un', tipo: 'revenda', atual: 20 }, 'Dono');
@@ -193,7 +192,9 @@ test('venda da Frente de caixa de um dia já fechado: desfaz e devolve hoje (dec
   cardapio.produtos = cardapio.produtos.map((x) => (x.id === bebida.id ? { ...x, ficha: [{ item: item.id, qtd: 1, rotulo: item.nome, mostra: false, tira: false }] } : x));
   await loja.salvarCardapio(cardapio);
   await loja.salvarConfig({ ...loja.obter().config, estoque: { automatico: true } });
-  t.after(() => loja.salvarConfig({ ...loja.obter().config, estoque: { automatico: false } }));
+  /* Lote 10: desliga a baixa e DEPOIS devolve o cardápio (salvarConfig grava o cardápio da memória; na ordem inversa,
+     os itens sem cozinha ficavam gravados para os outros arquivos, e agora isso muda o aceite dos pedidos) */
+  t.after(async () => { await loja.salvarConfig({ ...loja.obter().config, estoque: { automatico: false } }); await restaurar(); });
   const atual = async () => Number((await db.query('SELECT atual FROM estoque_itens WHERE id = $1', [item.id])).rows[0].atual);
   const idDo = async (papel) => (await db.query('SELECT id FROM caixa_contas WHERE papel = $1', [papel])).rows[0].id;
   const [gaveta, cofre, banco, maq] = [await idDo('gaveta'), await idDo('cofre'), await idDo('banco'), await idDo('maquininha')];

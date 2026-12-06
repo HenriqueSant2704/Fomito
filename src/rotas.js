@@ -445,12 +445,13 @@ r.post('/comandas/:mesa/liberar', garcom, ok((req) => s.liberarParaEquipe(req.pa
 r.post('/comandas/:mesa/rodadas/:i', garcom, ok((req) => s.statusRodada(req.params.mesa, req.params.i, req.body.status, req.usuario.perfil, nome(req))));
 r.post('/comandas/conta', ok(async (req) => {
   const equipe = ehSalao(req);
-  if (equipe) return s.pedirConta(req.body.mesa, req.body.sim !== false);
+  /* Lote 10: "Mandar para o caixa" do garçom (e do painel): guarda quem mandou */
+  if (equipe) return s.pedirConta(req.body.mesa, req.body.sim !== false, { tipo: req.usuario.perfil === 'garcom' ? 'garcom' : 'equipe', quem: nome(req) });
   /* Pelo celular, só quem faz parte da comanda (abriu ou entrou com a palavra-chave) pede a conta */
   const mesa = await mesaDoCliente(req);
   const { rows } = await db.query(`SELECT 1 FROM comandas WHERE aberta AND mesa = $1 AND (dados->'dispositivos') ? $2`, [mesa, dispositivoDe(req) || '-']);
   if (!rows[0]) falhar(403, 'Para pedir a conta por aqui, faça antes um pedido nesta comanda (com a palavra-chave da mesa).');
-  return s.pedirConta(mesa, req.body.sim !== false);
+  return s.pedirConta(mesa, req.body.sim !== false, { tipo: 'cliente' });
 }));
 r.post('/comandas/:mesa/rodadas/:i/itens/:j/tirar', balcao, ok((req) => s.tirarItemComanda(req.params.mesa, req.params.i, req.params.j, req.body || {}, nome(req))));
 /* Cancelar um pedido inteiro da mesa ou a comanda toda (aberta por engano): atendente e administrador, com motivo */

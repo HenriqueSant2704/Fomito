@@ -248,6 +248,53 @@ window.Fomito = window.Fomito || {};
     return juntar({ topo: m.topo, meio, fim: m.fim });
   }
 
+  /**
+   * Lote 10 (decisão do dono): comprovante da conta da mesa recebida na Frente de caixa. Recebe a comanda FECHADA
+   * (a resposta de /comandas/:mesa/fechar): a mesa, os itens de todas as rodadas agrupados (iguais somam a quantidade),
+   * o subtotal, o desconto ou acréscimo, o total, as formas de pagamento e, no dinheiro, o recebido e o troco.
+   * Topo e fim são os do modelo da notinha (Configurações › Impressora).
+   */
+  function textoCupomConta(comanda) {
+    const { impressao } = Fomito.config.ler();
+    const m = modeloDe(impressao);
+    const quando = new Date(comanda.fechadaEm || Date.now());
+    const data = quando.toLocaleDateString("pt-BR") + " " + quando.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    const grupos = new Map();
+    for (const r of comanda.rodadas || []) {
+      for (const it of r.itens || []) {
+        const unit = it.preco ?? Fomito.produto(it.id).preco;
+        const chave = JSON.stringify([it.id, it.nome, unit, it.extras || [], it.obs || "", it.sem || []]);
+        const g = grupos.get(chave) || { item: it, qtd: 0, unit };
+        g.qtd += Number(it.qtd) || 0;
+        grupos.set(chave, g);
+      }
+    }
+    const itens = [...grupos.values()].map((g) => linhasItem(g.qtd, g.item.nome || Fomito.produto(g.item.id).nome, g.unit * g.qtd, g.item, m)).join("\n");
+    const subtotal = Number(comanda.total) || 0;
+    const dif = comanda.ajusteValor?.diferenca || 0;
+    const pago = comanda.ajusteValor?.cobrado ?? subtotal;
+    const nomeForma = (f) => (f === "convenio" ? "Convenio" : Fomito.formaPag(f)?.nome || f);
+    const pagamentos = (comanda.pagamentos || []).flatMap((x) => [
+      colunas(`  ${nomeForma(x.forma)}${x.forma === "convenio" && x.cliente ? ` ${x.cliente}` : ""}`.slice(0, 30), valor(Number(x.valor) || 0)),
+      ...(x.forma === "dinheiro" && x.recebido != null ? [colunas("    Recebido", valor(Number(x.recebido))), colunas("    Troco", valor(Number(x.troco) || 0))] : []),
+    ]);
+    const meio = [
+      colunas(`MESA ${String(comanda.mesa).padStart(2, "0")}`, comanda.numero ? `COMANDA #${comanda.numero}` : ""),
+      data,
+      ...(comanda.nome ? quebrar(`${m.rotulos.cliente}: ${comanda.nome}`, 42, "     ") : []),
+      linha,
+      itens,
+      linha,
+      colunas("Subtotal", "R$ " + valor(subtotal)),
+      ...(Math.abs(dif) >= 0.005 ? [colunas(dif < 0 ? "Desconto" : "Acrescimo", (dif < 0 ? "- " : "+ ") + valor(Math.abs(dif)))] : []),
+      colunas(m.rotulos.total, "R$ " + valor(pago)),
+      linha,
+      `${m.rotulos.pagamento}:`,
+      ...pagamentos,
+    ].map((t) => ({ t }));
+    return juntar({ topo: m.topo, meio, fim: m.fim });
+  }
+
   /** Manda um texto para a impressora térmica (pela impressão do navegador). */
   function imprimirTexto(texto) {
     let area = document.getElementById("areaImpressao");
@@ -265,6 +312,8 @@ window.Fomito = window.Fomito || {};
   const imprimirCupom = (pedido, impressaoTeste) => imprimirTexto(textoCupom(pedido, impressaoTeste));
   /** Imprime a notinha da cozinha de uma rodada da comanda. */
   const imprimirComanda = (comanda, indice) => imprimirTexto(textoCupomComanda(comanda, indice));
+  /** Imprime o comprovante da conta da mesa recebida (Lote 10). */
+  const imprimirConta = (comanda) => imprimirTexto(textoCupomConta(comanda));
 
   /* ---------- 3. WHATSAPP (prévia das mensagens) ---------- */
   /**
@@ -328,5 +377,5 @@ window.Fomito = window.Fomito || {};
     return tocou;
   }
 
-  Fomito.alertas = { imprimirTexto, tocarAlerta, textoCupom, partesCupom, ROTULOS, imprimirCupom, textoCupomComanda, imprimirComanda, enviarWhatsApp, ativarNotificacoes, notificacoesAtivas, avisosLigados, podeNotificar, avisar };
+  Fomito.alertas = { imprimirTexto, tocarAlerta, textoCupom, partesCupom, ROTULOS, imprimirCupom, textoCupomComanda, imprimirComanda, textoCupomConta, imprimirConta, enviarWhatsApp, ativarNotificacoes, notificacoesAtivas, avisosLigados, podeNotificar, avisar };
 })();

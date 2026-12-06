@@ -519,11 +519,15 @@ function tagStatus(status) {
    Pronto avisa quem leva: o motoboy (entrega) ou o garçom (mesa).
    Só o pedido de balcão é concluído aqui, quando o cliente retira. */
 function acaoDoPedido(p) {
-  if (p.status === "novo") return { texto: "Iniciar", proximo: "preparo" };
+  /* Lote 10: pedido só com itens sem cozinha (ex.: bebidas): ao aceitar, já fica pronto */
+  if (p.status === "novo") return soSemCozinha(p) ? { texto: "Aceitar e marcar pronto", proximo: "pronto" } : { texto: "Iniciar", proximo: "preparo" };
   if (p.status === "preparo") return { texto: "Marcar pronto", proximo: "pronto" };
   if (p.status === "pronto" && p.modo === "local") return { texto: "Confirmar retirada", proximo: "concluido" };
   return null;
 }
+
+/* Todos os itens sem "Vai para a cozinha" (igual ao servidor: item fora do cardápio conta como cozinha) */
+const soSemCozinha = (p) => (p.itens || []).length > 0 && p.itens.every(([id]) => dados.produtos.find((x) => x.id === Number(id))?.cozinha === false);
 
 /* " · desconto de R$ 5,00" no cartão do pedido concluído (item 20) */
 const seloAjuste = (p) => (p.ajusteValor?.diferenca ? ` · <b class="${p.ajusteValor.diferenca < 0 ? "texto-desconto" : "texto-amais"}">${Fomito.ajusteValor.rotuloMeio(p.ajusteValor.diferenca)}</b>` : "");

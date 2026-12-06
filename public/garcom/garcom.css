@@ -205,3 +205,7 @@ body.embutido .comanda { position: static; display: flex; height: 100vh; height:
 /* Cancelar um pedido da mesa / a comanda inteira (atendente e administrador) */
 .cancelar-rodada, .cancelar-comanda { align-self: flex-start; color: var(--vermelho-escuro, #B91C1C); display: inline-flex; align-items: center; gap: 4px; }
 .cancelar-comanda { margin: 2px 0 4px; }
+/* Lote 10: "Mandar para o caixa" e "Enviado ao caixa às HH:MM" (com Desfazer) */
+.mandar-caixa { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-radius: var(--raio-md, 10px); background: var(--laranja-claro, #FFF1E0); color: var(--laranja-escuro, #C26800); font-weight: 500; }
+.mandar-caixa > span { flex: 1; min-width: 0; }
+.mandar-caixa .link { background: none; border: 0; padding: 0; cursor: pointer; }

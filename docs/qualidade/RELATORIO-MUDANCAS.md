@@ -1320,7 +1320,7 @@ A revisão aprovou a parte principal e apontou os pontos abaixo, todos corrigido
 
 ---
 
-## Etapa 3 · Frente de caixa · servidor (lotes 1 a 5) ✅ (local, branch `etapa3`; 282/282 em 05/12; tela nos lotes 6 e 7, 298/298 em 06/12; revisão independente do servidor corrigida no lote 8, 317/317 em 06/12; revisão final corrigida no lote 9, 322/322 em 06/12)
+## Etapa 3 · Frente de caixa · servidor (lotes 1 a 5) ✅ (local, branch `etapa3`; 282/282 em 05/12; tela nos lotes 6 e 7, 298/298 em 06/12; revisão independente do servidor corrigida no lote 8, 317/317 em 06/12; revisão final corrigida no lote 9, 322/322 em 06/12; lote 10 (bebidas sem cozinha, Mandar para o caixa e comprovante da mesa), 329/329 em 06/12)
 
 Base: plano técnico `docs/qualidade/ETAPA3-PLANO-TECNICO.md` e decisões do dono das seções 9 a 13 de `PLANO-CAIXA-E-CONFIGURACOES.md`. Branch `etapa3`, criada da `qualidade` em `340c860`. Um commit por lote. Esta rodada fez **só o servidor** (e as telas pequenas que o dono precisa para testar: cardápio, Movimentações e garçom). A tela da Frente de caixa (Nova venda, janela de receber, Contas para receber) fica para os lotes 6 e 7.
 
@@ -1589,6 +1589,81 @@ A revisão final da Etapa 3 rodou a suíte (317/317) e um teste próprio (`rev3b
 4. Pedidos › filtro Tipo › "Frente de caixa": só as vendas da frente. A Visão geral mostra a coluna "Frente de caixa".
 5. Notebook de 1366 px: no resumo da venda, o campo do valor do desconto fica numa linha própria, com largura confortável.
 6. Venda com a rede caindo no meio (ou o servidor reiniciando): aparece "Sem resposta do servidor…" e "Confirmar a venda" reenvia a mesma. Nunca aparece uma venda em dobro.
+
+### Lote 10 · Bebidas sem cozinha na mesa, "Mandar para o caixa" e comprovante da mesa ✅ (06/12; decisões do dono; 329/329)
+
+**1. Item sem "Vai para a cozinha" na mesa já sai pronto**
+- **Forma escolhida: dividir a rodada em duas** (`lancarNaComanda`, `src/servicos.js:1249-1262` e `:1304`). Vale para o garçom, o QR da mesa e o painel.
+  - A parte **com** cozinha segue como hoje: Novos › Iniciar › Marcar pronto, com a notinha da cozinha.
+  - A parte **sem** cozinha vira uma rodada própria, já `pronto`, com `prontoEm` e `semCozinha: true`. Ela não entra na fila nem na notinha da cozinha (só sai notinha no Iniciar) e aparece para o garçom em **Prontos para servir**, com "Marcar como servido".
+  - Por que dividir e não marcar item por item: status, aviso, impressão, servir, tirar item e cancelar já funcionam **por rodada** em todas as telas (painel, garçom, QR). Marcar por item mudaria todas elas e o servidor.
+  - As duas partes guardam quem lançou. No QR, as duas guardam também o nome e o celular de quem pediu. O WhatsApp de "pedido recebido" sai uma vez.
+- **Estoque:** a parte sem cozinha não passa pelo Iniciar (onde a baixa acontece hoje); por isso sai **na hora**, com a baixa automática, como no "Acrescentar item" do caixa. A parte com cozinha continua baixando no Iniciar. Tirar o item depois segue a regra de sempre da rodada pronta (o estoque volta). Testado com `ESTOQUE=1`.
+- **Avisos:**
+  - O garçom recebe "Mesa 05: pronto para servir", com som e vibração, também para a parte que já nasce pronta. Antes, uma mesa **nova** não avisava nada; agora avisa a parte pronta (`garcom.js:822`). O toast "pediu mais itens" não aparece na mesa nova.
+  - O painel não toca "Novo pedido de mesa" para a parte sem cozinha (`painel/comandas.js:458`). No quadro de Pedidos, ela fica em "Pronto", aguardando o garçom.
+- **Entrega e retirada:** continuam passando pela cozinha. Quando **todos** os itens são sem cozinha (ex.: só bebidas), o pedido **continua nascendo em Novos**. A loja aceita como sempre, com o caixa de hoje, e pode recusar. O botão vira **"Aceitar e marcar pronto"** e o aceite leva o pedido direto para **Pronto** (`pedidoSemCozinha`, `servicos.js:812` e `:840`; `painel.js:523` e `:530`).
+  - Na entrega, os motoboys veem o pedido pronto, e o cliente recebe o "em preparo" de sempre (`servicos.js:886`). Na retirada, o cliente recebe "pronto para retirar".
+  - Não fiz o pedido nascer pronto direto (sem o aceite) para não pular a loja: um pedido do cardápio online chegaria pronto sem ninguém ter visto, sem o caixa conferido e sem a baixa do estoque no aceite.
+
+**2. "Mandar para o caixa" no app do garçom**
+- Na mesa, o botão **Mandar para o caixa** (`garcom.js:249`, `blocoMandarCaixa` `:494`) marca "pediu a conta" pela rota de sempre (`/comandas/conta`).
+  - O servidor guarda quem mandou: `contaPedidaPor: { tipo: 'garcom', quem }` (`pedirConta`, `servicos.js:1506-1511`; rota `rotas.js:448-454`). O cliente pelo QR fica com `tipo: 'cliente'`.
+- **O que o garçom vê:** "Enviado ao caixa às 21:40 por Leo", com **Desfazer** (desfazer tira o pedido de conta). O aviso do topo "O cliente pediu a conta pelo celular" aparece só quando foi o cliente. Quem mandou não recebe o próprio aviso; os outros garçons recebem "Enviada ao caixa por Leo" (`garcom.js:834`).
+- **Na Frente de caixa:** a mesa sobe para o topo de **Contas para receber**, destacada, com "Enviada ao caixa há 2 min por Leo" (`frente.js:835`), e toca o aviso e o som de "pediu a conta" em qualquer página do painel (o mesmo do lote 7).
+
+**3. Comprovante da conta da mesa**
+- Ao receber uma mesa em Contas para receber, a janela tem **Imprimir comprovante**, já marcado, como na venda (`frente.js:1040`).
+- O comprovante (`alertas.textoCupomConta`, `alertas.js:257`; `imprimirConta` `:316`) usa a comanda fechada. Mostra a mesa e o número da comanda, a data, o cliente, os itens de todas as rodadas agrupados (iguais somam a quantidade; com adicionais e observação de cada um), o subtotal, o desconto ou acréscimo, o **TOTAL** pago, as formas e, no dinheiro, o recebido e o troco. O topo e o fim são os do modelo da notinha.
+
+**Testes**
+- `test/etapa3-lote10.test.js` (novo, com `ESTOQUE=1`):
+  - rodada mista dividida, com a bebida baixando na hora e o lanche só no Iniciar;
+  - servir a parte pronta; a parte sem cozinha não volta para a cozinha;
+  - só sem cozinha (garçom e QR, com o nome nas duas partes);
+  - só com cozinha, como antes;
+  - retirada só de bebidas fica pronta ao aceitar, e a mista vai para preparo;
+  - "Mandar para o caixa", desfazer e cliente;
+  - comanda fechada com os campos do comprovante.
+- **Achado nos testes:** dois testes guardavam o cardápio na ordem errada no fim: `etapa3-revisao-servidor` (dia fechado) e o novo. O `salvarConfig` grava também o cardápio da memória; rodando depois do `restaurar`, deixava as bebidas sem cozinha no banco de teste para os outros arquivos. Isso não fazia diferença até o aceite "já pronto" deste lote. Agora a limpeza é uma só, na ordem certa. O banco de teste teve a linha da loja recriada com o padrão (só o banco `fomito_e3_teste`).
+- `node --check` sem erro. Suíte completa: **329 de 329** (eram 322; mais 7 linhas no resumo).
+
+**Frases dos guias que precisam mudar** (os arquivos estão na `qualidade`; não editei)
+
+`docs/operacao/GUIA-GARCOM.md`:
+- 2.3, passo 6 e o parágrafo seguinte: "Toque em **Enviar para a cozinha**." / "Os itens entram no quadro de Pedidos do painel, para a cozinha e o balcão prepararem."
+  - Acrescentar: "Itens que não vão para a cozinha (ex.: bebidas) já entram prontos: aparecem em **Prontos para servir** e o celular avisa. Se o pedido tiver lanche e bebida, a bebida vira um pedido à parte, já pronto."
+- 2.4, passo 1: "Quando a cozinha marca pronto, o celular avisa…"
+  - Acrescentar: "…ou na hora, para os itens que não vão para a cozinha."
+- 2.5: trocar "O seu celular não tem botão para avisar o caixa: se o cliente pedir a conta a você, feche a conta na mesa (seção 2.6) ou leve o cliente ao caixa." por:
+  - "Se o cliente pedir a conta a você, toque em **Mandar para o caixa**: a mesa aparece no topo de **Contas para receber** do caixa, com aviso e som. Na mesa aparece 'Enviado ao caixa às 21:40'. Toque em **Desfazer** se mandou por engano. Você também pode fechar a conta na mesa (seção 2.6)."
+- 2.1 (filtros): a mesa enviada ao caixa também aparece em **Pediram a conta**.
+
+`docs/operacao/GUIA-ATENDENTE-CAIXA.md`:
+- 2.2, tabela, linha **Novos**:
+  - Acrescentar: "Pedido só com itens que não vão para a cozinha (ex.: só bebidas): o botão é **Aceitar e marcar pronto** e o pedido vai direto para Pronto."
+  - Linha **Pronto / em rota**: as bebidas das mesas aparecem aqui já prontas, aguardando o garçom.
+- Contas para receber: trocar "Comprovante: sai na retirada. A conta da mesa não imprime comprovante." por:
+  - "**Imprimir comprovante** vem marcado também na conta da mesa: sai com a mesa, os itens, o total, as formas, o recebido e o troco."
+- "Mesa que pediu a conta": trocar "Quando um cliente toca em 'Pedir a conta' pelo QR da mesa, aparece…" por:
+  - "Quando o cliente toca em 'Pedir a conta' pelo QR da mesa, ou o garçom toca em **Mandar para o caixa**, aparece…"
+  - Acrescentar: "A lista mostra 'Enviada ao caixa por Leo' quando foi o garçom."
+
+**Roteiro de conferência (Lote 10)**
+1. Em Cardápio, deixe "Vai para a cozinha" desmarcado nas bebidas.
+2. **Garçom, rodada mista:** lance 1 lanche e 2 refrigerantes numa mesa.
+   - O garçom vê o refrigerante em **Prontos para servir**, com aviso e som.
+   - O lanche aparece em Novos no painel; a notinha da cozinha sai só com o lanche, no Iniciar.
+   - Marque o refrigerante como servido.
+3. **Só bebida (mesa nova):** o garçom é avisado na hora, e o painel não toca "Novo pedido de mesa".
+4. **QR da mesa:** o cliente pede bebida e lanche; a bebida fica pronta para o garçom.
+5. **Retirada só de bebidas:** pelo Lançar pedido, o cartão mostra **Aceitar e marcar pronto**, e o pedido vai para Pronto. Com um lanche junto, volta o **Iniciar**.
+6. **Mandar para o caixa:**
+   - No garçom, toque em **Mandar para o caixa**: aparece "Enviado ao caixa às HH:MM".
+   - No painel, aparecem o aviso e o som; em Contas para receber, a mesa vem primeiro, com "Enviada ao caixa … por …".
+   - **Desfazer** no garçom tira a mesa do topo.
+7. **Comprovante da mesa:** receba uma mesa com desconto (administrador) em dinheiro com troco + Pix, com "Imprimir comprovante" marcado. O comprovante sai com a mesa, os itens somados, o subtotal, o desconto, o total, as duas formas, o recebido e o troco.
+8. **Estoque ligado** (Teste, baixa automática): o refrigerante da mesa baixa ao lançar; o lanche, no Iniciar.
 
 ## Menu do usuário ✅ (local, branch `qualidade`; revisão independente feita e corrigida; 253/253 em 05/12; aguardando a conferência no navegador)
 

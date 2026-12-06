@@ -831,7 +831,9 @@ function frListaContas() {
       const c = x.c;
       const garcom = frGarcomDaMesa(c);
       const sub = c.pediuConta
-        ? `Pediu a conta ${c.contaPedidaEm ? frHa(c.contaPedidaEm) : ""}${garcom ? ` · garçom ${frEsc(garcom)}` : ""}`
+        ? (c.contaPedidaPor && c.contaPedidaPor.tipo !== "cliente"
+          ? `Enviada ao caixa ${c.contaPedidaEm ? frHa(c.contaPedidaEm) : ""}${c.contaPedidaPor.quem ? ` por ${frEsc(c.contaPedidaPor.quem)}` : ""}`
+          : `Pediu a conta ${c.contaPedidaEm ? frHa(c.contaPedidaEm) : ""}${garcom ? ` · garçom ${frEsc(garcom)}` : ""}`)
         : `Aberta ${c.abertaEm ? frHa(c.abertaEm) : ""}${c.nome ? ` · ${frEsc(c.nome)}` : ""}${garcom ? ` · garçom ${frEsc(garcom)}` : ""}`;
       return `
         <button type="button" class="frente-conta ${sel ? "ativa" : ""} ${c.pediuConta ? "frente-conta--pediu" : ""}" data-fr-conta="mesa:${c.mesa}" aria-pressed="${!!sel}">
@@ -1035,7 +1037,7 @@ async function frReceberConta() {
     total,
     umaForma,
     convenio: alvo.tipo === "mesa" && !ajuste ? { tipo: "mesa" } : null,
-    comprovante: alvo.tipo === "pedido",
+    comprovante: true,
     botao: alvo.tipo === "mesa" ? "Receber e fechar a conta" : alvo.p.status === "pronto" ? "Receber e entregar" : "Registrar pagamento",
     enviar: async (partes) => {
       frente.recebida = `${k.tipo}:${k.id}`; // a lista atualiza antes da resposta: sem o aviso "fechada em outro aparelho"
@@ -1076,7 +1078,7 @@ async function frReceberConta() {
   if (alvo.tipo === "pedido") {
     pedidosSincronizados();
     if (r.imprimir) alertas.imprimirCupom(Fomito.pedidos.completar(r.resultado));
-  }
+  } else if (r.imprimir) alertas.imprimirConta(r.resultado); // a comanda fechada: mesa, itens, total, formas, recebido e troco
   toast(`${alvo.titulo} ${alvo.tipo === "mesa" ? "paga e liberada" : umaForma ? "paga" : "paga e entregue"}${troco ? ` · troco ${moeda(troco)}` : ""}`, "check");
   frPintarContas({ forcar: true });
 }
