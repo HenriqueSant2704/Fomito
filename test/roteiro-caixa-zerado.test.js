@@ -40,6 +40,8 @@ test('roteiro do caixa zerado: marcador de texto sem preencher e caixa com desti
       await prepara();
       const { rows: [n] } = await c.query(`SELECT current_database() AS banco, (SELECT count(*) FROM pedidos) AS pedidos, (SELECT count(*) FROM comandas) AS comandas,
         (SELECT count(*) FROM caixas) AS turnos, (SELECT count(*) FROM caixa_movimentos) AS movimentos, (SELECT count(*) FROM clientes) AS clientes`);
+      /* Segunda trava (além do ajuda-banco): o bloco só roda num banco de teste, nunca no de uso nem no do ensaio */
+      assert.match(n.banco, /_teste?$/, 'o bloco do roteiro só roda num banco cujo nome termina em _teste');
       const valores = {
         BANCO_ALVO: n.banco, N_PEDIDOS: n.pedidos, N_COMANDAS: n.comandas, N_TURNOS: n.turnos, N_MOVIMENTOS: n.movimentos, N_CLIENTES: n.clientes,
         N_CLIENTES_APAGAR_OU_0: 0, DATA_E_HORA_DO_GO: 'TESTE AUTOMÁTICO sem GO', NOME_DE_QUEM_AUTORIZOU: 'teste-automatico', ...marcadores,

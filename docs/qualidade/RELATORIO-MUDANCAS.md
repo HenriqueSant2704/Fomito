@@ -4838,7 +4838,7 @@ No primeiro acesso, a loja já tinha ligado o cadastro a essa pessoa (nome e cel
 - **Troca de celular** pela conta: continua pedindo o código no número novo (`src/servicos.js:2629`). A conta leva a data dela. Os pedidos do número novo feitos depois dessa data passam a aparecer: o código provou o número novo, como no primeiro acesso.
 - **Pedido do cardápio sem conta:** continua como antes. A mesa pelo QR funciona sem conta. Sem entrar, o aparelho vê só os pedidos dele em andamento nas últimas 12 horas. Entrega e retirada já pediam a conta.
 - **QR da mesa e palavra-chave:** não foram mexidos (backlog).
-- **"Novo cliente" do painel:** a loja cria a conta com senha e manda a senha pelo WhatsApp do cliente. A conta vale desde a criação, como as outras.
+- **"Novo cliente" do painel e "Cadastrar este cliente?" da Frente:** a loja cria a conta com senha e manda a senha pelo WhatsApp do cliente. A conta vê o histórico todo (R1, seção 3).
 
 **Guias:**
 - `docs/operacao/GUIA-ADMINISTRADOR.md:358` (Clientes) e `:395-396` (tabela "Se acontecer…"): o código para criar a conta e os pedidos antigos que não aparecem.
@@ -4900,6 +4900,30 @@ De quebra, o teste confirma que o bloco roda até o fim com o esquema atual, com
 
 **Para conferir** (não precisa de navegador): abra `ROTEIRO-CAIXA-ZERADO.md`, seção 3.2, e leia o Z5; na seção 3.4, procure "Marcador de texto sem preencher" (passo 0) e "Histórico do caixa antigo: investigar" (passo 3). O próximo ensaio local (`rodar-bloco.cjs --sem-preencher DATA_E_HORA_DO_GO --a-seco`) deve parar com a mensagem nova.
 
+### 3. Correções da revisão independente
+
+A revisão independente do lote deu "pronto para juntar" e pediu estes ajustes antes da junção. As linhas citadas nas seções 1 e 2 são as do commit delas (`0ea9c7d` e `0bec115`). As desta seção são as do commit das correções.
+
+- **R1 · Cadastro feito pela loja vê o histórico todo** (`src/servicos.js:2757-2761`, `criarClientePelaLoja`). O "Novo cliente" do painel e o "Cadastrar este cliente?" da Frente de caixa gravam `conta_desde` vazio. A loja atestou a pessoa, como no 1º acesso de um cadastro da loja sem senha. Exemplo: a venda da Frente feita antes de "Cadastrar" aparece em "Meus pedidos".
+- **R2 · Cadastros migrados que já tinham senha** (registro, sem mudança de código). Na migração, todo cadastro que já existia fica com o corte em `criado_em`, inclusive os que já tinham senha. Não dá para saber, pelo banco, se a senha veio de um cadastro pelo cardápio (sem prova do celular) ou de um 1º acesso por código. Por isso vale a regra mais segura, que é a decisão do dono: "a conta vale desde a data em que foi criada". O efeito é pequeno: só deixa de aparecer o pedido feito com o celular **antes** de o cadastro existir. A ficha do painel continua mostrando tudo.
+- **R3 · Tela segue para o passo do código** (`public/cliente/cliente.js:1811-1820`, `mandarOuSeguir`; usado em `:1850` e `:1853`). Se o celular foi confirmado de novo em menos de 45 s, o servidor responde "Aguarde alguns segundos…". Agora a janela avança para o passo do código assim mesmo, porque o código anterior ainda vale, e mostra "O código enviado há pouco continua valendo. Confira o seu WhatsApp.". Vale para o cadastro novo e para o 1º acesso. Antes, a janela parava no celular.
+- **R4 · Limite de contas novas por rede conta só a conta criada** (`src/rotas.js:64-77` e `:354-357`; `src/servicos.js:2503-2515`). Antes, cada tentativa com celular novo gastava 1 das 10 vagas da hora na rede, até com o código errado. Agora:
+  - a vaga é reservada logo antes de conferir o código, sem nada assíncrono entre as duas conferências;
+  - a vaga volta se o código não conferir ou a conta não for criada;
+  - com a rede cheia, a resposta é 429 "Limite de cadastros novos nesta rede atingido. Aguarde alguns minutos e tente novamente.", e o código **não** é gasto.
+- **R5 · Troca de celular numa conta com `conta_desde` vazio** (registro, sem mudança de código). A conta do 1º acesso ou do cadastro pela loja vê tudo. Se ela trocar de celular, passa a ver também o histórico do número novo, inclusive pedidos de antes. O risco é baixo e consciente: a troca exige a sessão da conta e o código no WhatsApp do número novo, e o número novo não pode ter cadastro. É o mesmo raciocínio do 1º acesso: quem provou o número novo e já é cliente atestado da loja.
+- **R6 · Sem WhatsApp, sem cadastro novo pelo cardápio.** Sem o WhatsApp da loja conectado, ou com os 60 códigos da hora esgotados, nenhum cliente novo cria conta pelo cardápio. Nesse tempo, a equipe usa **Novo cliente** no painel (ou "Cadastrar este cliente?" da Frente). Registrado em:
+  - `PENDENCIAS-DO-DONO.md`, item 28 (`:354-358`), que agora também cita o cadastro novo entre os códigos;
+  - `docs/operacao/GUIA-ADMINISTRADOR.md:358` e `:395`;
+  - `docs/operacao/GUIA-ATENDENTE-CAIXA.md:340`;
+  - o comentário do M4 (`src/servicos.js:2526-2528`), que também passou a dizer o que não gasta código em cada tipo.
+- **Segunda trava no teste do roteiro** (`test/roteiro-caixa-zerado.test.js:43-44`): o teste confere que o banco onde roda o bloco termina em `_teste`, além da trava do `ajuda-banco.js`.
+
+**Testes novos** (`test/cadastro-codigo.test.js`):
+- R1: venda da Frente com o celular sem cadastro; a loja cadastra (`criarClientePelaLoja`); `conta_desde` fica vazio, e a venda aparece em "Meus pedidos" (`:202`);
+- R4: 12 tentativas sem conta criada não gastam a rede; 10 contas criadas na mesma rede passam; a 11ª recebe 429 sem gastar o código, e a mesma pessoa cria a conta de outra rede com ele (`:216`);
+- R3: a tela segue para o passo do código no 429 dos 45 s, no cadastro novo e no 1º acesso (`:242`; conferência do texto da tela).
+
 ### Suíte
 
-**745 testes, todos passando** (eram 729 na `4b8e0cd`): 10 do cadastro com código (`test/cadastro-codigo.test.js`) e 6 do roteiro (`test/roteiro-caixa-zerado.test.js`). Saída da suíte inteira: `ℹ tests 745`, `ℹ pass 745`, `ℹ fail 0`, `ℹ cancelled 0`, `ℹ skipped 0`, `ℹ todo 0`.
+**748 testes, todos passando** (eram 729 na `4b8e0cd`): 13 do cadastro com código (`test/cadastro-codigo.test.js`, com os 3 das correções da revisão) e 6 do roteiro (`test/roteiro-caixa-zerado.test.js`). Saída da suíte inteira, depois das correções: `ℹ tests 748`, `ℹ pass 748`, `ℹ fail 0`, `ℹ cancelled 0`, `ℹ skipped 0`, `ℹ todo 0`.

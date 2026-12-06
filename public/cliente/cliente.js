@@ -1808,6 +1808,16 @@ function pedirIdentificacao(motivo = "chegada") {
       await Fomito.api("POST", quem?.cadastrado ? "/cliente/senha/codigo" : "/cliente/cadastro/codigo", { telefone: clientes.soDigitos(tel.value) });
       toast("Código enviado para o seu WhatsApp", "check");
     };
+    /* R3 (correções da revisão): ao confirmar o celular, um código pedido há menos de 45 s ainda vale (o servidor responde 429
+       "Aguarde alguns segundos…"). A janela segue para o passo do código assim mesmo, em vez de parar no celular. */
+    const mandarOuSeguir = async () => {
+      try {
+        await mandarCodigo();
+      } catch (err) {
+        if (err.status !== 429 || !/Aguarde alguns segundos/.test(err.message || "")) throw err;
+        toast("O código enviado há pouco continua valendo. Confira o seu WhatsApp.", "check");
+      }
+    };
     const fechar = (ok) => { document.removeEventListener("keydown", tecla, true); camada.classList.add("entrada--saindo"); setTimeout(() => camada.remove(), 180); janelaAberta = null; resolver(ok); };
     const tecla = (e) => { if (e.key === "Escape") { e.stopPropagation(); fechar(false); } };
     document.addEventListener("keydown", tecla, true);
@@ -1837,10 +1847,10 @@ function pedirIdentificacao(motivo = "chegada") {
         if (passo === "tel") {
           quem = await Fomito.api("POST", "/cliente/conferir", { telefone: fone });
           /* Celular novo: o código vai para o WhatsApp dele antes de pedir nome e senha (cadastro com código, 07/12) */
-          if (!quem.cadastrado) { await mandarCodigo(); return irPasso("novo"); }
+          if (!quem.cadastrado) { await mandarOuSeguir(); return irPasso("novo"); }
           if (quem.temSenha) return irPasso("senha");
           /* Cliente antigo sem senha: cria a senha com o código no WhatsApp dele */
-          await mandarCodigo();
+          await mandarOuSeguir();
           return irPasso("codigo");
         }
         if (passo === "novo" && nome.value.trim().length < 2) return mostrar("Informe seu nome.");

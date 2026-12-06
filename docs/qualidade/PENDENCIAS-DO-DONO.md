@@ -352,6 +352,7 @@ Atualizado em 07/12/2026 com o sistema completo (Etapas 3, 4 e 5 e Lote 3)
 - **Sem resposta:** fica como está.
 
 ### 28. Limite de códigos pelo WhatsApp
-- **Contexto:** para o número da loja não ser usado para mandar mensagens em massa, a loja envia no máximo 60 códigos por hora (1º acesso, esqueci a senha, troca de celular), 30 por rede e 5 por aparelho. Em um ataque, o 1º acesso de clientes legítimos pode esperar até a hora virar.
+- **Contexto:** para o número da loja não ser usado para mandar mensagens em massa, a loja envia no máximo 60 códigos por hora (cadastro novo, 1º acesso, esqueci a senha, troca de celular), 30 por rede e 5 por aparelho. Em um ataque, o 1º acesso de clientes legítimos pode esperar até a hora virar.
+- **Com o cadastro por código (07/12):** sem o WhatsApp da loja conectado, ou com os 60 códigos da hora esgotados, **nenhum cliente novo cria conta pelo cardápio** até o WhatsApp voltar ou a hora virar. Nesse tempo, a equipe cadastra o cliente no painel, em Clientes › **Novo cliente** (ou em "Cadastrar este cliente?", depois de uma venda na Frente de caixa). Com o WhatsApp da loja fora, a tela oferece **Enviar pelo meu WhatsApp**, ou a equipe informa a senha cadastrada diretamente ao cliente.
 - **Recomendação:** manter; rever se a loja tiver muitos cadastros por hora.
 - **Sem resposta:** fica como está.

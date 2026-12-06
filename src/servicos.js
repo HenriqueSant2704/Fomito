@@ -2468,7 +2468,7 @@ function travasVigentes(erros) {
   return Object.fromEntries(Object.entries(erros?.ips || {}).filter(([, t]) => t && t.ate > agora)); // trava vencida não conta mais
 }
 
-async function entrarCliente({ telefone, nome, senha, codigo }, { ip } = {}) {
+async function entrarCliente({ telefone, nome, senha, codigo }, { ip, reservarConta = null } = {}) {
   const tel = telDoCliente(telefone);
   const { rows } = await db.query('SELECT * FROM clientes WHERE telefone = $1', [tel]);
   const cli = rows[0];
@@ -2500,12 +2500,18 @@ async function entrarCliente({ telefone, nome, senha, codigo }, { ip } = {}) {
   if (n.length < 2 || !/[A-Za-zÀ-ÿ]{2}/.test(n)) falhar(400, 'Digite seu nome.');
   const senhaNova = lerSenha(senha);
   if (!String(codigo ?? '').replace(/\D/g, '')) falhar(400, CADASTRO_SEM_CODIGO);
-  usarCodigo(codigosCadastro, tel, codigo);
-  const hash = await bcrypt.hash(senhaNova, 10);
-  const { rows: [criado] } = await db.query(
-    `INSERT INTO clientes (telefone, nome, senha_hash) VALUES ($1, $2, $3)
-     ON CONFLICT (telefone) DO NOTHING RETURNING *`, [tel, n, hash]);
-  if (!criado) falhar(409, 'Este celular acabou de ser cadastrado. Digite a senha cadastrada.');
+  /* R4 (correções da revisão): a vaga de conta nova da rede (rotas.js) é reservada antes do código, sem nada assíncrono entre
+     as duas conferências, e devolvida se o código não conferir ou a conta não for criada. Rede cheia não gasta o código. */
+  const devolverVaga = reservarConta ? reservarConta() : () => {};
+  let criado;
+  try {
+    usarCodigo(codigosCadastro, tel, codigo);
+    const hash = await bcrypt.hash(senhaNova, 10);
+    ({ rows: [criado] } = await db.query(
+      `INSERT INTO clientes (telefone, nome, senha_hash) VALUES ($1, $2, $3)
+       ON CONFLICT (telefone) DO NOTHING RETURNING *`, [tel, n, hash]));
+  } catch (err) { devolverVaga(); throw err; }
+  if (!criado) { devolverVaga(); falhar(409, 'Este celular acabou de ser cadastrado. Digite a senha cadastrada.'); }
   return { cliente: criado, novo: true };
 }
 
@@ -2517,7 +2523,9 @@ const codigosSenha = new Map(); // celular → { codigo, ate, erros, enviadoEm }
      • 30 por IP: cabe o Wi-Fi da loja, onde todos saem pelo mesmo IP (com 5 por IP, o 6º cliente da loja ficava sem código)
      • 60 na loja toda. RISCO ACEITO, DECISÃO DO DONO: quem tiver 2 redes e celulares cadastrados pode gastar os 60 da hora,
        e nesse tempo ninguém recebe código (o cliente vê a mensagem abaixo e tenta depois).
-   Só conta o código que o WhatsApp enviou: celular sem cadastro, repetido em 45 s ou envio que falhou não gastam nada.
+   Só conta o código que o WhatsApp enviou: o código de senha para celular sem cadastro, o de cadastro novo para celular que
+   já tem cadastro, o pedido repetido em 45 s e o envio que falhou não gastam nada. Com os 60 da hora esgotados (ou o WhatsApp
+   da loja fora do ar), nenhum cliente novo cria conta pelo cardápio: a equipe usa "Novo cliente" no painel.
    A vaga é reservada antes do envio e devolvida se ele falhar: chamadas ao mesmo tempo não passam do limite. */
 const MUITOS_CODIGOS = 'Muitos pedidos de código agora. Tente novamente em alguns minutos.';
 const HORA = 60 * 60 * 1000;
@@ -2746,8 +2754,10 @@ async function criarClientePelaLoja({ telefone, nome, senha, cpf, endereco }, { 
   const enderecos = comEndereco ? [{ ...lerEndereco({ apelido: 'Casa', ...endereco }), id: 1, dispositivos: [] }] : [];
   const { rows: ja } = await db.query('SELECT nome FROM clientes WHERE telefone = $1', [tel]);
   if (ja[0]) falhar(409, `Este celular já está cadastrado, no nome de ${ja[0].nome}. Procure por ele na lista de clientes.`);
+  /* R1 (correções da revisão do cadastro com código): conta_desde vazio. A loja atestou a pessoa, como no 1º acesso de um
+     cadastro da loja sem senha: o histórico do celular aparece inteiro (ex.: a venda da Frente antes de "Cadastrar") */
   const { rows: [criado] } = await db.query(
-    `INSERT INTO clientes (telefone, nome, senha_hash, cpf, enderecos) VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO clientes (telefone, nome, senha_hash, cpf, enderecos, conta_desde) VALUES ($1, $2, $3, $4, $5, NULL)
      ON CONFLICT (telefone) DO NOTHING RETURNING telefone`, [tel, n, await bcrypt.hash(s, 10), doc, JSON.stringify(enderecos)]);
   if (!criado) falhar(409, 'Este celular acabou de ser cadastrado. Procure por ele na lista de clientes.');
   const mensagem = mensagemNovaConta({ nome: n, telefone: tel, senha: s, link });

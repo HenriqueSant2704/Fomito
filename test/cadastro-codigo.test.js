@@ -31,8 +31,10 @@ test('cadastro com código e "Meus pedidos" desde a criação da conta', { skip:
   const TEL = {
     semCodigo: '11966660001', errado: '11966660002', novo: '11966660003', balcao: '11966660004', loja: '11966660005', fora: '11966660006', simulado: '11966660007',
   };
+  TEL.frente = '11966660008';
   const LIMITE = Array.from({ length: 6 }, (_, i) => `1196666${String(1100 + i)}`);
-  const TODOS = [...Object.values(TEL), ...LIMITE];
+  const REDE = Array.from({ length: 11 }, (_, i) => `1196666${String(1200 + i)}`); // R4: contas novas na mesma rede
+  const TODOS = [...Object.values(TEL), ...LIMITE, ...REDE];
   await db.query('DELETE FROM clientes WHERE telefone = ANY($1)', [TODOS]);
   const sv = await subir(db);
   t.after(async () => {
@@ -195,6 +197,53 @@ test('cadastro com código e "Meus pedidos" desde a criação da conta', { skip:
     const sexto = await pedirCodigo(LIMITE[5], 8);
     assert.equal(sexto.status, 429);
     assert.equal(sexto.json.error, MUITOS);
+  });
+
+  await t.test('R1: cadastro feito pela loja ("Cadastrar este cliente?" da Frente) vê a venda de antes do cadastro', async () => {
+    /* Venda da Frente com o celular sem cadastro; depois a loja cadastra (a mesma função do "Novo cliente") */
+    const { rows: [v] } = await db.query(
+      `INSERT INTO pedidos (modo, status, telefone, dados, total, criado_em) VALUES ('balcao', 'concluido', $1, $2, 18, now() - interval '1 hour') RETURNING num`,
+      [TEL.frente, { modo: 'balcao', origem: 'frente', cliente: 'Cliente Frente', itens: [[1, 1, 18, null, null, 'Lanche']] }]);
+    const feito = await require('../src/servicos').criarClientePelaLoja({ telefone: TEL.frente, nome: 'Cliente Frente', senha: 'frente123' }, { link: 'http://loja.teste/' });
+    assert.equal(feito.whatsapp, 'enviado');
+    const { rows: [c] } = await db.query('SELECT conta_desde FROM clientes WHERE telefone = $1', [TEL.frente]);
+    assert.equal(c.conta_desde, null, 'a loja atestou a pessoa: o histórico todo');
+    const r = await entrar({ telefone: TEL.frente, senha: 'frente123' }, 9);
+    assert.equal(r.status, 200);
+    assert.deepEqual((await meus(cookieDe(r.setCookie))).pedidos.map((p) => p.num), [v.num], 'a venda da Frente aparece em "Meus pedidos"');
+  });
+
+  await t.test('R4: o limite de 10 contas novas por rede conta só a conta criada; rede cheia não gasta o código', async () => {
+    const ip = '198.51.100.120';
+    const daRede = (aparelho) => ({ 'X-Forwarded-For': ip, 'X-Dispositivo': `cad-r4-${aparelho}` });
+    /* 12 tentativas sem conta criada (código que ninguém pediu): antes, cada uma gastava a vaga da rede */
+    for (let i = 0; i < 12; i++) {
+      const r = await sv.chamar('POST', '/api/cliente/entrar', { corpo: { telefone: REDE[10], nome: 'Tentativa', senha: 'abcd1234', codigo: '123456' }, headers: daRede(`erro-${i}`) });
+      assert.equal(r.status, 400, `tentativa ${i + 1}`);
+    }
+    /* 10 contas criadas na mesma rede passam; a 11ª é recusada antes de conferir o código */
+    for (let i = 0; i <= 10; i++) {
+      const p = await sv.chamar('POST', '/api/cliente/cadastro/codigo', { corpo: { telefone: REDE[i] }, headers: daRede(`conta-${i}`) });
+      assert.equal(p.status, 200, `código ${i + 1}`);
+    }
+    for (let i = 0; i < 10; i++) {
+      const r = await sv.chamar('POST', '/api/cliente/entrar', { corpo: { telefone: REDE[i], nome: `Conta Rede ${i}`, senha: 'abcd1234', codigo: codigoDe(REDE[i]) }, headers: daRede(`conta-${i}`) });
+      assert.equal(r.status, 200, `conta ${i + 1}`);
+    }
+    const corpo = { telefone: REDE[10], nome: 'Conta Rede 10', senha: 'abcd1234', codigo: codigoDe(REDE[10]) };
+    const cheia = await sv.chamar('POST', '/api/cliente/entrar', { corpo, headers: daRede('conta-10') });
+    assert.equal(cheia.status, 429);
+    assert.equal(cheia.json.error, 'Limite de cadastros novos nesta rede atingido. Aguarde alguns minutos e tente novamente.');
+    assert.equal(await existe(REDE[10]), false);
+    /* O código não foi gasto: de outra rede, a mesma pessoa cria a conta com ele */
+    assert.equal((await sv.chamar('POST', '/api/cliente/entrar', { corpo, headers: rede(11) })).status, 200);
+  });
+
+  await t.test('R3: a tela segue para o passo do código quando o código anterior ainda vale (429 dos 45 s)', () => {
+    const tela = fs.readFileSync(path.join(__dirname, '..', 'public', 'cliente', 'cliente.js'), 'utf8');
+    assert.match(tela, /if \(err\.status !== 429 \|\| !\/Aguarde alguns segundos\/\.test\(err\.message \|\| ""\)\) throw err;/);
+    assert.match(tela, /if \(!quem\.cadastrado\) \{ await mandarOuSeguir\(\); return irPasso\("novo"\); \}/);
+    assert.match(tela, /\/\* Cliente antigo sem senha: cria a senha com o código no WhatsApp dele \*\/\s+await mandarOuSeguir\(\);\s+return irPasso\("codigo"\);/);
   });
 
   await t.test('WHATSAPP_SIMULAR=1: o código do cadastro aparece no log, com o celular mascarado', () => {

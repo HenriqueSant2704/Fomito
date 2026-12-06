@@ -12,7 +12,7 @@ const s = require('./servicos');
 const { estado } = require('./estado');
 const { turnoNovo, renomear: renomearVendasDoTurno } = require('./caixa/pagamentos');
 const { abrirSessao, fecharSessao, aparelhoConhecido, lembrarAparelho, exigir, exigirPode, exigirSalao, exigirSeEquipe, publica, abrirSessaoCliente, fecharSessaoCliente } = require('./auth');
-const { falhar, texto, dispositivoDe, limitador, soDigitos } = require('./util');
+const { falhar, texto, dispositivoDe, limitador, contador, soDigitos } = require('./util');
 const VERSAO = require('../package.json').version;
 
 const r = express.Router();
@@ -64,9 +64,17 @@ const porAparelhoClientes = limitador(40, 60 * 60 * 1000);
 const porRedeClientes = limitador(600, 60 * 60 * 1000);
 /* Reforço: a identificação do aparelho vem do próprio navegador e pode ser trocada. Por isso, com a conta
    aberta (entrega e retirada sempre pedem a conta), o limite também conta pela CONTA (celular), que não muda
-   sem criar outra conta; e criar conta nova tem limite por rede (10 por hora no mesmo Wi-Fi/4G). */
+   sem criar outra conta; e criar conta nova tem limite por rede (10 por hora no mesmo Wi-Fi/4G). Correções da revisão do
+   cadastro com código (R4): conta só a conta criada de fato (código certo), não cada tentativa (src/servicos.js, entrarCliente). */
 const porContaPedidos = limitador(15, 60 * 60 * 1000);
-const novasContasPorRede = limitador(10, 60 * 60 * 1000);
+const novasContasPorRede = contador(10, 60 * 60 * 1000);
+const NOVAS_CONTAS = 'Limite de cadastros novos nesta rede atingido. Aguarde alguns minutos e tente novamente.';
+/** Reserva a vaga da conta nova desta rede (429 se não houver) e devolve a função que a devolve, se a conta não for criada */
+const reservarContaNova = (ip) => () => {
+  if (novasContasPorRede.cheio(ip)) falhar(429, NOVAS_CONTAS);
+  novasContasPorRede.somar(ip);
+  return () => novasContasPorRede.somar(ip, -1);
+};
 const limitePedidos = (req) => {
   if (req.cliente?.telefone) porContaPedidos(req.cliente.telefone);
   porAparelhoPedidos(dispositivoDe(req) || req.ip);
@@ -344,9 +352,9 @@ const limiteEntrar = limitador(20, 15 * 60 * 1000);
 r.post('/cliente/entrar', publica, ok(async (req, res) => { // avisa por dentro, só no cadastro novo
   limiteClientes(req);
   limiteEntrar(dispositivoDe(req) || req.ip);
-  if (!(await s.conferirCelular(req.body?.telefone)).cadastrado) novasContasPorRede(req.ip);
-  /* B6: a trava das senhas erradas conta por IP. Celular novo: o corpo traz o código do /cliente/cadastro/codigo (07/12) */
-  const { cliente, novo } = await s.entrarCliente(req.body || {}, { ip: req.ip });
+  /* B6: a trava das senhas erradas conta por IP. Celular novo: o corpo traz o código do /cliente/cadastro/codigo (07/12), e a
+     vaga da rede (10 contas novas por hora) só fica gasta se a conta for criada (R4) */
+  const { cliente, novo } = await s.entrarCliente(req.body || {}, { ip: req.ip, reservarConta: reservarContaNova(req.ip) });
   /* A2: só o cadastro novo muda o que o painel mostra (Clientes); entrar numa conta que já existe não avisa ninguém */
   if (novo) avisos.marcar(res, 'clientes');
   const expiraEm = abrirSessaoCliente(res, cliente.telefone);
