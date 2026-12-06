@@ -110,7 +110,7 @@ No topo do painel há o interruptor **Recebendo pedidos**.
 - **Desconto em R$ e editar o pedido:**
   - o limite é sempre o de **quem edita** (decisão do dono de 07/12), seja quem for que deu o desconto. Você edita livre; quem tem "Dar desconto ou acréscimo" usa o limite dele; quem não dá desconto (ex.: Atendente e Caixa) tem limite 0;
   - a edição só para quando diminui o pedido (o desconto cresce em %) e o desconto passa desse limite: "Remova ou altere o desconto antes de editar o pedido: ele passaria do limite de 10%.". Para quem não dá desconto, a mensagem é "…com o pedido menor, ele passaria a pesar mais, e seu acesso não permite dar desconto.";
-  - acrescentar item ou editar sem mudar o total é sempre permitido, mesmo que o desconto já passe do limite de quem edita;
+  - acrescentar item ou editar sem mudar o total é sempre permitido, mesmo que o desconto já passe do limite de quem edita (vale também para o item acrescentado na retirada pela Frente de caixa; tirar esse item segue a mesma regra de diminuir o pedido);
   - o desconto em % acompanha o novo total. Em qualquer caso, o desconto não pode ficar maior que o novo total.
 - **Conta da mesa com serviço:** o desconto é sobre o total com serviço e reduz o serviço na mesma proporção. O acréscimo é da loja: o serviço fica no valor cheio.
 - **Assumir uma conta**: na Frente de caixa, se outra pessoa estiver recebendo a conta ("Em recebimento no caixa por Ana"), aparece **Assumir**. Use só quando a pessoa saiu e deixou a conta presa. No perfil, é da permissão "Revisar fechamento, travar mês, alterar dias anteriores, remover comprovante".

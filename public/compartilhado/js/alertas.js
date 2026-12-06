@@ -305,6 +305,36 @@ window.Fomito = window.Fomito || {};
     return juntar({ topo: m.topo, meio, fim: m.fim });
   }
 
+  /**
+   * Receber várias contas juntas (07/12): o comprovante de cada conta incluída (o cupom do pedido ou o comprovante da mesa,
+   * cada um com a sua parte do pagamento) e, no fim, o resumo do conjunto: as contas, o total, as formas e, no dinheiro, o
+   * recebido e o troco. resposta: a de POST /frente/receber-juntas ({ contas: [{ tipo, pedido | comanda }], recebidoJunto }).
+   */
+  function textoCupomJuntas(resposta) {
+    const { impressao } = Fomito.config.ler();
+    const m = modeloDe(impressao);
+    const j = resposta.recebidoJunto || {};
+    const quando = new Date(j.em || Date.now());
+    const data = quando.toLocaleDateString("pt-BR") + " " + quando.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    const cadaConta = (resposta.contas || []).map((x) => (x.tipo === "mesa" ? textoCupomConta(x.comanda) : textoCupom(Fomito.pedidos.completar(x.pedido))));
+    const nomeForma = (f) => Fomito.formaPag(f)?.nome || f;
+    const meio = [
+      centro("*** RECEBIMENTO CONJUNTO ***"),
+      data,
+      linha,
+      ...(j.contas || []).map((x) => colunas(`${x.rotulo}${x.numero ? ` - comanda #${x.numero}` : ""}`.slice(0, 30), valor(Number(x.valor) || 0))),
+      linha,
+      colunas(m.rotulos.total, "R$ " + valor(Number(j.total) || 0)),
+      linha,
+      `${m.rotulos.pagamento}:`,
+      ...(j.pagamentos || []).flatMap((x) => [
+        colunas(`  ${nomeForma(x.forma)}`.slice(0, 30), valor(Number(x.valor) || 0)),
+        ...(x.forma === "dinheiro" && x.recebido != null ? [colunas("    Recebido", valor(Number(x.recebido))), colunas("    Troco", valor(Number(x.troco) || 0))] : []),
+      ]),
+    ].map((t) => ({ t }));
+    return [...cadaConta, juntar({ topo: m.topo, meio, fim: m.fim })].join("\n\n");
+  }
+
   /** Manda um texto para a impressora térmica (pela impressão do navegador). */
   function imprimirTexto(texto) {
     let area = document.getElementById("areaImpressao");
@@ -324,6 +354,8 @@ window.Fomito = window.Fomito || {};
   const imprimirComanda = (comanda, indice) => imprimirTexto(textoCupomComanda(comanda, indice));
   /** Imprime o comprovante da conta da mesa recebida (Lote 10). */
   const imprimirConta = (comanda) => imprimirTexto(textoCupomConta(comanda));
+  /** Imprime as contas recebidas juntas e o resumo do conjunto (07/12). */
+  const imprimirJuntas = (resposta) => imprimirTexto(textoCupomJuntas(resposta));
 
   /* ---------- 3. WHATSAPP (prévia das mensagens) ---------- */
   /**
@@ -627,5 +659,5 @@ window.Fomito = window.Fomito || {};
 
   if (telaComAvisos) pedirTelaAcesa(); // escolha guardada neste aparelho: já pede ao abrir
 
-  Fomito.alertas = { imprimirTexto, tocarAlerta, textoCupom, partesCupom, ROTULOS, imprimirCupom, textoCupomComanda, imprimirComanda, textoCupomConta, imprimirConta, enviarWhatsApp, ativarNotificacoes, notificacoesAtivas, avisosLigados, podeNotificar, avisar, quadroAvisos, manterTelaAcesa };
+  Fomito.alertas = { imprimirTexto, tocarAlerta, textoCupom, partesCupom, ROTULOS, imprimirCupom, textoCupomComanda, imprimirComanda, textoCupomConta, imprimirConta, textoCupomJuntas, imprimirJuntas, enviarWhatsApp, ativarNotificacoes, notificacoesAtivas, avisosLigados, podeNotificar, avisar, quadroAvisos, manterTelaAcesa };
 })();

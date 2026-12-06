@@ -191,12 +191,25 @@ Entrega não aparece aqui: quem recebe é o motoboy.
 
 1. Toque na conta. O sistema reserva a conta para você: o garçom e os outros caixas veem "Em recebimento no caixa (seu nome)".
 2. Confira os itens com o cliente.
-3. Mesa: para acrescentar algo pronto (água, refrigerante), use **Acrescentar item do cardápio**. O item aparece em "Lançado pelo caixa (seu nome)". Só entram itens que não vão para a cozinha.
+3. Para acrescentar algo pronto (água, refrigerante, suco pronto), use **Acrescentar item do cardápio**. Só entram itens que não vão para a cozinha: um lanche a mais é um pedido novo, pelo **Lançar pedido**.
+   - Mesa: o item aparece em "Lançado pelo caixa (seu nome)".
+   - Retirada ainda não paga (nova, em preparo ou pronta): o item entra no próprio pedido e aparece em "Lançado pelo caixa (seu nome)", com a hora. O total e o valor a receber já mudam na tela. Desconto em R$ do pedido continua o mesmo; desconto em % acompanha o novo total. O item não vai para a cozinha; o cupom impresso ao receber já sai com ele, e o cliente vê o item no acompanhamento do pedido.
+   - Acrescentou errado na retirada? Toque em **Tirar** ao lado do item, escreva o motivo e confirme. O total volta. Precisa da permissão "Cancelar pedidos e mesas" (a mesma de tirar da mesa um item já servido). Ficam registrados quem tirou, o horário e o motivo.
 4. Toque em **Receber R$ …** e siga a janela de receber.
    - Mesa: **Receber e fechar a conta**. Aparece "Mesa 07 paga e liberada" e a mesa fica livre.
    - Retirada pronta: **Receber e entregar** (aceita várias formas).
    - Retirada ainda em preparo: **Registrar pagamento** (uma forma só). O pedido fica pago e continua no quadro até ficar pronto.
 5. Saiu da conta sem receber? Toque em **Fechar** no detalhe. A reserva é liberada.
+
+**Receber várias contas juntas** (o cliente paga duas ou mais contas num pagamento só):
+1. Em Contas para receber, toque em **Receber várias juntas** e marque as contas (retiradas e mesas). O detalhe mostra a lista e o total.
+2. Toque em **Receber juntas (N) · R$ …**. As contas ficam reservadas para você. Se alguma estiver com outra pessoa, ela fica de fora e a tela diz qual.
+3. Receba na janela de sempre (uma ou várias formas, troco, caixa). O sistema divide o pagamento entre as contas: a mais antiga primeiro, e o dinheiro por último, então o troco fica numa conta só.
+4. Com **Imprimir comprovante**, sai o comprovante de cada conta e um resumo com o total e as formas.
+- No recebimento conjunto não há desconto, acréscimo nem convênio. Para isso, receba a conta sozinha. O desconto que o pedido já tinha (botão "Pagamento") continua valendo.
+- Retirada ainda não pronta entra no conjunto só com uma forma de pagamento.
+- A taxa da maquininha é a de uma passada só por forma, dividida entre as contas.
+- **Cancelar** sai do modo e libera as contas.
 
 **Serviço da mesa na conta** (quando a loja cobra o serviço):
 - O total da mesa já vem com o serviço (ex.: 10%), em Contas para receber e na comanda.
@@ -354,6 +367,11 @@ Todas as contagens (valor, horário e quem contou) ficam registradas. Vale o úl
 | **Cliente diz que não recebeu o código para criar a conta no cardápio** | Peça para conferir o número e tocar em **Não recebeu? Reenviar código** depois de alguns segundos. Se continuar, o WhatsApp da loja pode estar desconectado ou o limite de códigos da hora pode ter acabado: nesse caso, nenhum cliente novo cria conta pelo cardápio. Cadastre o cliente no painel, em Clientes › **Novo cliente**, e avise o administrador. |
 | **Cliente não vê pedidos antigos em Meus pedidos** | É o esperado: a conta mostra só o que foi feito depois de criada. Os pedidos antigos continuam registrados na loja. |
 | **"A conta mudou: o valor agora é R$ X"** | Alguém acrescentou ou tirou item (ou o serviço) enquanto você recebia. Nada foi cobrado. Confira os itens com o cliente e receba de novo. |
+| **"Abra a conta do pedido #N em Contas para receber antes de acrescentar itens."** | A reserva da conta venceu (a tela ficou sem internet) ou a conta foi fechada. Toque no pedido de novo em Contas para receber e acrescente. |
+| **"Os itens deste acréscimo mudaram depois que o pedido #N foi editado…"** | O pedido foi editado em Pedidos depois do acréscimo. Confira os itens em Pedidos › Editar (enquanto estiver em Novos) ou chame o administrador. |
+| **"Fora do recebimento conjunto: Mesa 03 (em recebimento com Bia)"** | Essa conta está sendo recebida em outro computador e ficou de fora. Receba as outras juntas, ou espere e marque de novo. |
+| **"O pedido #N ainda não está pronto: com ele, receba as contas em uma forma só."** | No recebimento conjunto, retirada ainda não pronta só entra com uma forma. Receba tudo numa forma, ou receba esse pedido sozinho. |
+| **"O convênio não entra no recebimento conjunto…"** | Receba a conta do convênio sozinha. |
 | **"Em recebimento no caixa por Ana"** | Outra pessoa está recebendo essa conta. Aguarde. Se ela saiu sem liberar, a reserva vence em cerca de 2 minutos. Com urgência, peça ao administrador para **Assumir**. |
 | **"Sem resposta do servidor" na Frente de caixa** | A venda pode ter sido registrada. Não limpe nem mude a venda. Quando a internet voltar, toque em **Confirmar a venda** › **Reenviar a venda**. Se ela já tinha entrado, aparece "Esta venda já estava registrada como #N" e nada é cobrado de novo. |
 | **"Esta venda já foi registrada (#N) com outros itens ou valores."** | A venda travada foi alterada. Confira o pedido #N em Pedidos › Concluídos e comece uma venda nova, se precisar. |

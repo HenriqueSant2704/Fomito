@@ -5364,3 +5364,124 @@ Suíte inteira: 788 testes, 788 passaram (eram 784).
 **Roteiro para o dono** (além do anterior):
 1. Entre como uma pessoa só com "Configurações", sem "Cardápio": em Configurações › Loja, mude o horário e o endereço e salve. Confira no cardápio do cliente; em Cardápio, essa pessoa continua sem acesso.
 2. Em dois computadores: num, mude o texto de uma mensagem do WhatsApp e salve; no outro, já aberto em Configurações, mude só o volume e salve. O texto do primeiro continua.
+
+## Frente de caixa: acrescentar item na retirada (07/12)
+
+Pedido do dono: "Quando o pedido é para retirar no local, pode acontecer de o cliente querer que acrescente um refrigerante. Então, na Frente de caixa, deve ter a opção de abrir o pedido e acrescentar item." Decisão (seção 26 de `docs/qualidade/PLANO-CAIXA-E-CONFIGURACOES.md`): só itens que saem prontos, como no "Acrescentar item" da conta da mesa; um lanche a mais é pedido novo.
+
+### O que mudou
+
+1. **Servidor** (`src/servicos.js`, seção FRENTE DE CAIXA):
+   - `POST /frente/pedidos/:num/acrescentar` (`acrescentarNaRetirada`). Mesma permissão do acréscimo na mesa ("Frente de caixa", `tela.frente`).
+   - O item segue as regras da mesa (`itensSemCozinha`, agora usado pelas duas): não vai para a cozinha, sem escolha incluída, não esgotado, com o tamanho quando houver, quantidade de 1 a 99, sem adicionais nem observação. O caixa de hoje precisa estar aberto, como na mesa.
+   - O pedido precisa ser de retirada (modo `local`: retirada do cardápio ou balcão lançado pela loja), sem convênio (a Frente não lista o convênio), não pago antes, nem concluído, nem cancelado, e com a conta **reservada por quem acrescenta** (`exigirRetiradaReservada`). Vale em Novos, Em preparo e Pronto: não usa a trava de status da edição do pedido.
+   - **Total:** sobe com o item. Desconto (ou acréscimo) em R$ fica como está; em % acompanha o total novo (`ajusteNoTotalNovo`, com o registro no histórico do desconto). O % não muda, então nenhum limite de desconto é passado. Troco "para" menor que o novo valor sai do pedido e fica guardado no acréscimo (`trocoAntes`), para o cupom não mandar levar troco negativo.
+   - **Registro:** cada acréscimo fica em `dados.acrescimos` com `id`, `em`, `por` (nome), `quem` (login) e os itens. A chave de envio e o conteúdo ficam só no servidor (`semEnvio` e `src/estado.js`). O app do cliente vê o item novo no pedido, mas não a lista de quem acrescentou.
+   - **Estoque**, como na mesa (só com a baixa automática ligada): em Novos nada sai na hora, porque o aceite baixa o pedido inteiro, já com o item novo (sem baixa em dobro); em preparo ou pronto, o item sai na hora e soma no estoque do pedido, e o cancelamento devolve tudo.
+   - **Repetição:** chave de envio do Lote 3C. A mesma chave devolve o pedido como está (`repetido`), mesmo que o item tenha esgotado no meio tempo; com outros itens, 409; com mais de 10 minutos, 409. Duas tentativas ao mesmo tempo acrescentam uma vez só (a segunda espera a trava do caixa e do pedido).
+   - **Avisos:** a rota usa `gravaClientes` (como as outras rotas que mudam pedidos): avisa as telas e refaz a lista de clientes.
+2. **Desfazer** (`POST /frente/pedidos/:num/tirar`, `tirarAcrescimoRetirada`): tira um acréscimo inteiro, com motivo. É simples e seguro porque mexe só no que o caixa acrescentou:
+   - a mesma regra de tirar da mesa um item já servido: permissão "Cancelar pedidos e mesas" (`pedidos.cancelar`), conferida no servidor; a conta reservada por quem tira;
+   - o total volta; o desconto em % acompanha; o desconto em R$ segue a regra da edição (o limite de quem tira, `tetoDaEdicao`);
+   - o estoque que o item baixou volta (feito em Novos e já aceito: volta o consumo dele no aceite);
+   - se o pedido foi editado depois e os itens mudaram, recusa e manda conferir em Pedidos; o acréscimo fica registrado com `tirado` (quem, quando, motivo).
+3. **Tela** (`public/painel/frente.js`): em Contas para receber, a retirada aberta com a reserva sua mostra o mesmo campo **Acrescentar item do cardápio** da mesa (só itens sem cozinha). O item entra com a chave de envio (`Fomito.comChave`), a tela se atualiza com o item e o total novo, e o "esperado" do receber acompanha (o receber não dá 409 à toa). Os itens aparecem em "Do pedido" e "Lançado pelo caixa (Ana)", com a hora e o botão **Tirar** para quem tem a permissão.
+4. **Cozinha e impressão:** o item sem cozinha não gera notinha nem passa pela cozinha. O cupom do pedido (impresso ao receber, ou pelo ícone de impressora) lista todos os itens do pedido, então já sai com o item acrescentado.
+
+### Testes
+
+- `test/frente-retirada-acrescentar.test.js` (novo, 11 testes): Novos, Em preparo e Pronto com o receber pelo novo total (e 409 com o antigo); o app do cliente e a equipe; recusas (item de cozinha, esgotado, quantidade, entrega, pago antes, concluído, cancelado, venda da Frente, sem reserva, reserva vencida, reserva de outra pessoa, sem login); a mesma chave duas vezes e ao mesmo tempo; desconto em R$ e em %; troco; estoque (preparo, Novos com aceite, cancelamento e baixa desligada); tirar (permissão, motivo, reserva, limite do desconto em R$, estoque); a rota (garçom 403, aviso com a lista de clientes); a tela num navegador de mentira (separação dos itens, botão Tirar, rota e chave).
+- `test/permissoes-lote2.test.js`: as duas rotas no mapa (`pode tela.frente`, avisam com a lista de clientes).
+- Suíte: **814 testes, todos passando** (eram 803).
+
+### Roteiro curto para o dono
+
+1. Lance uma retirada pelo **Lançar pedido** com um lanche. Em **Frente de caixa › Contas para receber**, toque no pedido.
+2. Em **Acrescentar item do cardápio**, digite "refri" e escolha um refrigerante. Aparece "… acrescentado no pedido #N"; o item vai para "Lançado pelo caixa (seu nome)" e o total sobe.
+3. Tente um lanche: aparece "Lance pelo pedido para ir à cozinha".
+4. Toque em **Tirar** ao lado do refrigerante, escreva o motivo e confirme: o total volta.
+5. Acrescente de novo, aceite o pedido em Pedidos (o refrigerante não vai para a cozinha) e acrescente outro com o pedido em preparo.
+6. Receba: o valor da janela já é o novo. Marque **Imprimir comprovante**: o cupom sai com os refrigerantes.
+
+## Frente de caixa: receber várias contas juntas (07/12)
+
+Pedido do dono: "Na Frente de caixa deve ter a opção de puxar dois ou mais pedidos." Ele confirmou que é para **receber juntos num pagamento só** (seção 26 de `docs/qualidade/PLANO-CAIXA-E-CONFIGURACOES.md`).
+
+### O que mudou
+
+1. **Tela** (`public/painel/frente.js`, seção 5b): em Contas para receber, com duas contas ou mais, aparece **Receber várias juntas**.
+   - Toque nas contas (retiradas não pagas e mesas): cada uma ganha a marca. O detalhe mostra a lista, o total e **Receber juntas (N) · R$ total**.
+   - Ao tocar, todas as marcadas são reservadas por quem recebe, com a renovação de sempre. A que está em recebimento em outro computador fica de fora, e a tela diz qual ("Fora do recebimento conjunto: Mesa 03 (em recebimento com Bia)"). Se sobrarem menos de duas, nada é recebido.
+   - Abre a janela de receber de sempre (várias formas, falta receber, troco, caixa por forma), com o total somado e uma linha por conta. Ela mostra só as formas que valem em todas as contas (Frente de caixa; com mesa, também as da mesa; com retirada não pronta, também as do balcão; só mesas: as da mesa).
+   - Fechar a janela, **Cancelar**, trocar de aba ou sair da página libera todas as contas.
+   - Com **Imprimir comprovante**, sai o comprovante de cada conta (o cupom do pedido ou o comprovante da mesa, cada um com a sua parte) e um resumo "RECEBIMENTO CONJUNTO" com as contas, o total, as formas, o recebido e o troco (`public/compartilhado/js/alertas.js`, `textoCupomJuntas`).
+2. **Servidor** (`src/servicos.js`, `receberJuntas`): `POST /frente/receber-juntas` com `{ contas: [{ tipo, id, esperado }], pagamentos, chave }`. Mesma permissão de receber uma conta na Frente ("Frente de caixa"); com retirada, também "Pedidos", como o receber da retirada sozinha.
+   - **Uma transação só.** Cada conta é recebida pelo caminho de sempre, dentro dela: a mesa por `fecharComanda` (serviço da mesa, número da comanda), a retirada pronta por `avancarPedido` (concluída, `pagamentos` por forma) e a retirada ainda não pronta por `pagarPedido` (pagamento antecipado). Os três ganharam o parâmetro da transação de quem chama (`emTx`); sozinhos, nada muda. Caixa novo (`ponte.espelhar`), prazo e "A receber" seguem cada conta como se ela fosse recebida sozinha. A taxa da maquininha (`:maq`), não: cada forma é **uma passada só**, então a taxa é calculada uma vez sobre o valor inteiro da forma e repartida entre as contas (correção da revisão, abaixo).
+   - O valor de cada conta confere com o que a tela mostrava (`esperado`). Mudou: 409 "A conta mudou: o pedido #12 agora é R$ …" e **nada é gravado**. Qualquer outra recusa (reservada por outra pessoa, caixa sem a forma, soma errada) também desfaz tudo.
+   - A soma das formas tem de bater **exatamente**, em centavos (`conferirPartes`).
+   - **Regra de divisão** (`dividirPartes`): as contas na ordem em que foram abertas (a mais antiga primeiro); as formas na ordem em que vieram, com o **dinheiro por último**. Cada conta é preenchida forma por forma até fechar o valor dela; o que sobra da forma passa para a conta seguinte. Assim o troco inteiro fica numa conta só: a última que recebe dinheiro (nas partes de dinheiro anteriores, recebido = valor e troco zero). Exemplo: R$ 10,01 + R$ 20,02 + R$ 30,03 pagos com Pix R$ 30,00 e dinheiro R$ 30,06 (recebido R$ 50,00): a 1ª conta fica com Pix R$ 10,01; a 2ª com Pix R$ 19,99 e dinheiro R$ 0,03; a 3ª com dinheiro R$ 30,03, recebido R$ 49,97 e troco R$ 19,94.
+   - **Chave de envio:** obrigatória. Uma nova tentativa com a mesma chave devolve o que foi gravado (`repetido`) e nunca cobra duas vezes; com outras contas ou valores, 409; depois de 10 minutos, 409. Duas tentativas ao mesmo tempo: a segunda espera a trava do caixa e devolve a primeira.
+   - **Convênio fica de fora** (a regra mais simples e segura): a forma convênio e o pedido de convênio são recusados no conjunto. O convênio é a conta de um cliente conveniado e não pode se misturar com as contas de outros clientes; recebe-se sozinho, como hoje.
+   - **Desconto ou acréscimo na hora: não.** Cada conta tem o seu antes (o desconto do pedido, pelo botão "Pagamento", vale e entra no valor da conta). A tela avisa: "No recebimento conjunto não há desconto, acréscimo nem convênio. Para isso, receba a conta sozinha."
+   - **Retirada ainda não pronta** (Novos ou Em preparo) entra só com **uma forma** de pagamento, como quando é recebida sozinha ("Registrar pagamento"): o pagamento antecipado do pedido é um lançamento só, que o cancelamento estorna. Com ela, a janela abre em uma forma só.
+   - **Marca no detalhe:** cada conta guarda `recebidoJunto` (quando, quem, o total, as contas com a parte de cada uma e as formas). A chave e o conteúdo ficam só no servidor; o app do cliente não recebe a marca.
+   - WhatsApp ("pedido retirado", agradecimento da mesa) só depois de gravar tudo.
+3. **Relatórios e caixa:** cada conta aparece como sempre, com a sua parte (um pagamento por forma em cada conta).
+
+### Testes
+
+- `test/frente-receber-juntas.test.js` (novo, 11 testes): a regra de divisão; duas retiradas; retirada + mesa com serviço em crédito e dinheiro com troco; três contas de valores quebrados em duas formas (a soma bate em centavos); taxa da maquininha e "A receber" por conta; 409 quando uma conta mudou (nada gravado), conta reservada por outra pessoa, soma errada, convênio (forma e pedido), menos de duas contas, conta repetida, sem chave, sem a permissão "Pedidos" e sem login; a mesma chave duas vezes e ao mesmo tempo; retirada em preparo (uma forma só); o app do cliente sem a marca; a tela num navegador de mentira (marcar, ordem, reserva com a conta de outra pessoa de fora, envio com a chave, impressão e liberar ao fechar).
+- `test/permissoes-lote2.test.js`: a rota no mapa (`pode tela.frente`, avisa com a lista de clientes).
+- Suíte: **825 testes, todos passando** (eram 814). Feito sobre a branch `frente-retirada` sem a `qualidade` nova (`ea5c730`): o merge não foi feito neste lote.
+
+### Roteiro curto para o dono
+
+1. Lance duas retiradas pelo **Lançar pedido** e deixe as duas prontas. Abra uma mesa com um item.
+2. Em **Frente de caixa › Contas para receber**, toque em **Receber várias juntas** e marque as três contas. O detalhe mostra a lista e o total.
+3. Toque em **Receber juntas (3)**. Receba parte no Pix e o resto em dinheiro, com troco. Marque **Imprimir comprovante**.
+4. As três somem da lista. O comprovante sai com cada conta e o resumo do conjunto.
+5. Em **Movimentações**, cada conta aparece com a sua parte; o troco ficou numa conta só.
+6. Num outro computador, abra uma das contas e, neste, tente receber as duas juntas: a que está com a outra pessoa fica de fora, e a tela diz qual.
+
+### Correções da revisão independente (07/12)
+
+A revisão deu "não pronto" por um achado de dinheiro (D1). O resto foi comprovado: atomicidade, travas, troco, chave e caixa do dia iguais a receber uma conta por vez.
+
+1. **D1 · taxa fixa multiplicada (bloqueava).** Uma passada de crédito de R$ 100,00 dividida em 3 contas lançava a fixa 3 vezes (1,99% + R$ 0,50 dava R$ 3,48; o certo é R$ 2,49).
+   - Agora a taxa é calculada **uma vez por forma**, sobre o valor inteiro dela (`taxas.calcular`), e repartida pelas fatias (`src/caixa/taxas.js`, `repartir`):
+     - a fixa vai inteira numa fatia só: a primeira de uma conta já fechada (mesa ou retirada pronta), que não se cancela; sem conta fechada, a primeira; se a fatia for menor que a taxa dela, a próxima que couber (ou a maior);
+     - o percentual vai proporcional ao valor de cada fatia, pelo maior resto, e a soma bate exatamente com o cálculo único.
+   - `receberJuntas` roda cada conta dentro de `taxas.comPartes`. A fotografia (`detalhes.taxa`) do primeiro lançamento de cada fatia usa o valor repartido e guarda `parte.fixa` (a fixa que ficou nela). A saída `:maq` usa esse valor. Uma correção do pagamento na mesma forma refaz o percentual da fatia e leva só a fixa que estava nela.
+   - **Cancelamento ou estorno de uma conta:** cancela a venda e a taxa da fatia dela, como sempre. A única conta do conjunto que se cancela depois é a retirada ainda não pronta (paga antes), e a fixa nunca fica nela quando há uma conta fechada no conjunto (conferência, abaixo). Assim o cancelamento devolve só o percentual dela, e a fixa continua lançada uma vez.
+2. **D2 · mesa fechada e reaberta durante o conjunto.** A tela manda o `abertaEm` de cada mesa, e o servidor confere como em `fecharComanda` (Lote 3C): comanda fechada e outra aberta na mesma mesa, mesmo com o mesmo total, dá 409 "A Mesa 07 foi fechada e reaberta. Confira a conta.", sem gravar nada. O `abertaEm` entra no conteúdo da chave.
+3. **P1 · acrescentar e tirar na retirada pedem também "Pedidos"**, como receber a retirada (no serviço; a rota continua com "Frente de caixa"). Sem "Pedidos", a Frente não mostra o campo nem o **Tirar** na retirada.
+4. **A1 · troco de volta.** Tirar o acréscimo devolve o troco "para" que ele tinha tirado, se cobrir o valor a cobrar de novo.
+5. **A2 · tirar volta ao estado já autorizado.** O acréscimo guarda o total e o desconto em R$ de antes (`antes`). Tirar passa quando, depois de tirar, o desconto em R$ pesa no máximo o que pesava antes do acréscimo (em %). Exemplo: desconto de 30% dado pelo administrador; a atendente com limite de 10% acrescenta e tira. Se o desconto cresceu depois do acréscimo, vale o limite de quem tira, como antes.
+6. **T1 · a marca "Recebida junto com…"** aparece no cartão da retirada concluída, no detalhe do pedido (bloco Pagamento), no cartão da comanda fechada e no detalhe da comanda (`Fomito.pedidos.textoJunto`). O cliente continua sem ver. Em Movimentações não entrou: o lançamento do caixa não guarda a marca, e trazê-la de lá pede uma consulta a mais por linha (fica para depois, se o dono quiser).
+7. **T2 · só mesas:** o conjunto confere as formas pelo canal da mesa, na tela e no servidor (`conferirPartes` ganhou o canal).
+8. **S1 · índices** `pedidos_recebido_junto` e `comandas_recebido_junto` (fim do `src/schema.sql`), parciais em `dados ? 'recebidoJunto'`. A consulta do reenvio repete o mesmo predicado.
+9. **X1:** a linha da decisão "receber juntos" (seção 26 do plano) não foi tocada aqui.
+
+Testes novos ou mudados:
+- `test/frente-receber-juntas.test.js`: a repartição da taxa (com fixa, só percentual e a primeira fatia pequena); D1 no caixa (R$ 2,49 em 3 contas; R$ 1,52 em 6 partes de R$ 10,10; cancelar a conta em preparo devolve só a taxa dela); D2; T2.
+- `test/frente-retirada-acrescentar.test.js`: P1, A1, A2 (cenário G3 e o desconto aumentado depois). O caso "desconto de 50% do administrador, a atendente tira" passou a ser aceito (volta ao estado autorizado).
+- Cenários do revisor: B, C, D, E, F e G passam. O A falha só porque esperava a recusa de duas mesas numa forma só da mesa, que T2 passou a aceitar. O G3 do revisor usa uma pessoa sem "Pedidos" e agora recebe o 403 do P1.
+- Suíte: **830 testes, todos passando** (eram 825).
+
+### Ajustes da conferência (07/12)
+
+A conferência deu "pronto", com três ajustes pequenos:
+
+1. **"Volta ao autorizado" só com o mesmo desconto.** O acréscimo guarda também qual desconto em R$ estava em vigor (`antes.descontoEm`, o "em" do desconto). Tirar só passa pela regra do estado autorizado quando o desconto em vigor é o mesmo de antes do acréscimo. Antes, havia uma brecha:
+   - o administrador dava 30% e a atendente (limite de 10%) acrescentava;
+   - o administrador removia o desconto e a atendente dava 10% do total novo;
+   - ao tirar o acréscimo, o pedido ficava com 16,5%. Agora recusa.
+
+   Desconto removido, trocado ou aumentado depois do acréscimo segue o limite de quem tira.
+2. **A ordem de tirar não importa.** A referência é o primeiro acréscimo feito com o desconto em vigor (ativo ou já tirado). Com dois acréscimos, tirar o 1º e depois o 2º (ou o contrário) volta ao total de antes, sem abrir a brecha do item 1.
+3. **A fixa da taxa numa conta fechada.** `taxas.repartir` recebe quais fatias são de contas já fechadas (mesa ou retirada pronta) e põe a fixa na primeira delas, e não numa retirada ainda não pronta, que pode ser cancelada. Ex.: retirada em preparo de R$ 30,00 (a mais antiga) e retirada pronta de R$ 70,00 no crédito (1,99% + R$ 0,50): R$ 0,60 na primeira e R$ 1,89 (com a fixa) na segunda. Cancelar a primeira devolve só os R$ 0,60.
+
+Testes:
+- `test/frente-retirada-acrescentar.test.js`: os cenários A2a, A2b (nas duas ordens), A2c e A2d do revisor;
+- `test/frente-receber-juntas.test.js`: a fixa numa conta fechada (`repartir` e no caixa, com o cancelamento).
+- Suíte: **832 testes, todos passando** (eram 830).

@@ -112,6 +112,9 @@ const TABELA = [
   ['POST /frente/reservar',                              'balcao', 'pode tela.frente'],
   ['POST /frente/liberar',                               'balcao', 'pode tela.frente'],
   ['POST /frente/acrescentar',                           'balcao', 'pode tela.frente'],
+  ['POST /frente/pedidos/:num/acrescentar',              'balcao', 'pode tela.frente'], // 07/12: acrescentar na retirada (tela.pedidos no serviço, revisão)
+  ['POST /frente/pedidos/:num/tirar',                    'balcao', 'pode tela.frente'], // 07/12: tirar o acréscimo (pedidos.cancelar e tela.pedidos no serviço)
+  ['POST /frente/receber-juntas',                        'balcao', 'pode tela.frente'], // 07/12: receber várias contas juntas (retirada: tela.pedidos no serviço)
   ['GET /caixa/pagamentos',                              'balcao', 'pode tela.caixas|tela.fechamentos'],
   ['GET /caixa/fechamentos',                             'balcao', 'pode tela.fechamentos'],
   ['GET /caixa/fechamentos/:id',                         'balcao', 'pode tela.fechamentos'],
@@ -277,7 +280,8 @@ const MUDAM_CLIENTES = [
   'POST /clientes/sumidos/enviar', 'POST /pedidos', 'POST /pedidos/:num/avancar', 'POST /pedidos/:num/ajuste', 'POST /pedidos/:num/pagar',
   'POST /pedidos/:num/editar', 'POST /pedidos/:num/cancelar', 'POST /pedidos/sair', 'POST /pedidos/:num/entregar', 'POST /comandas/lancar',
   'PUT /convenios/:telefone', 'POST /convenios/:telefone/receber', 'POST /convenios/:telefone/estornar', 'POST /caixa/corrigir',
-  'POST /frente/vender', 'POST /frente/desfazer',
+  'POST /frente/vender', 'POST /frente/desfazer', 'POST /frente/pedidos/:num/acrescentar', 'POST /frente/pedidos/:num/tirar',
+  'POST /frente/receber-juntas',
 ];
 
 test('mapa de rotas: toda escrita da tabela avisa as telas; /logout, /cliente/sair e as leituras não avisam (A2)', { skip: pular }, () => {

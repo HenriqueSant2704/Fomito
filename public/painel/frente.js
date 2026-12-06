@@ -7,6 +7,7 @@
      3. Nova venda: itens, cliente, desconto ou acréscimo e "Receber"
      4. Janela de receber (várias formas, falta receber, troco, caixa por forma)
      5. Contas para receber: mesas e retiradas não pagas, reserva "em recebimento", acrescentar e receber
+        5b. Receber várias contas juntas, num pagamento só (07/12)
      6. Aviso de conta pedida, saída da página e cliques
 
    Regras do servidor (src/servicos.js, seção FRENTE DE CAIXA):
@@ -14,7 +15,9 @@
        o reenvio usa a mesma chave e o servidor devolve a venda já gravada (nunca cobra duas vezes);
      • item que vai para a cozinha, com escolha incluída ou esgotado não entra (o servidor também recusa);
      • as contas (mesa e retirada) mandam o total que a tela mostrava (esperado): mudou, 409 "A conta mudou";
-     • abrir uma conta reserva por 2 minutos (POST /frente/reservar), renovada a cada 60 s e liberada ao sair.
+     • abrir uma conta reserva por 2 minutos (POST /frente/reservar), renovada a cada 60 s e liberada ao sair;
+     • com a conta reservada, "Acrescentar item" (só sem cozinha): na mesa, rodada já servida; na retirada não paga (07/12),
+       o item entra no pedido (POST /frente/pedidos/:num/acrescentar, com a chave de envio) e pode ser tirado com motivo.
    ========================================================================== */
 
 /* Etapa 5 · lote 8: nomes e ícones das formas pelo cadastro (as listas fixas saíram) */
@@ -42,6 +45,8 @@ const frente = {
   assinaturaVenda: "",
   /* Conta que esta tela acabou de receber: some da lista sem o aviso "fechada em outro aparelho" */
   recebida: null,
+  /* Receber várias contas juntas (07/12): { marcadas: ["pedido:12", "mesa:3"], reservadas: [...], renovar } ou null */
+  juntas: null,
 };
 
 /* Chave da venda (letras, números e traço, 8 a 80): crypto.randomUUID só existe em https/localhost */
@@ -107,7 +112,7 @@ function renderFrente() {
 
 function frTrocarAba(aba) {
   if (frente.aba === aba) return;
-  if (aba !== "contas") frSoltarConta();
+  if (aba !== "contas") { frSoltarConta(); frSairJuntas(); }
   frente.aba = aba;
   renderFrente();
   if (aba === "venda") $("#frBuscaVenda")?.focus();
@@ -561,8 +566,9 @@ function janelaReceber({ titulo, resumo = [], total, umaForma = false, convenio 
   return new Promise((resolver) => {
     const CR = Fomito.caixasReceber;
     const pessoa = usuarioLogado.nome;
-    /* Lote 8: as formas ligadas do canal no cadastro (Frente de caixa e retirada = balcão; conta da mesa = mesa) */
-    const formas = Fomito.formasDoCanal(canal).map((f) => f.id);
+    /* Lote 8: as formas ligadas do canal no cadastro (Frente de caixa e retirada = balcão; conta da mesa = mesa).
+       Vários canais (receber juntas, 07/12): só as formas que valem em todos */
+    const formas = (Array.isArray(canal) ? canal : [canal]).map((k) => Fomito.formasDoCanal(k).map((f) => f.id)).reduce((a, b) => a.filter((x) => b.includes(x)));
     const conveniados = convenio?.tipo === "mesa" ? Fomito.clientes.lista().filter((c) => c.convenio?.ativo) : [];
     const st = { partes: [], forma: formas[0] || "dinheiro", valor: "", recebido: "", caixa: null, convTel: "", imprimir: comprovante, enviando: false };
     st.caixa = CR.acertar(null, st.forma, pessoa);
@@ -827,9 +833,16 @@ function frCorpoContas() {
 
 function frListaContas() {
   const lista = frContas();
+  frAcertarJuntas(lista);
   if (!lista.length) return `<div class="card frente-vazio">${icone("conta")}<span>Nenhuma conta para receber no momento.<br>As mesas abertas e as retiradas ainda não pagas aparecem aqui.</span></div>`;
-  return lista.map((x) => {
-    const sel = frente.conta && frente.conta.tipo === x.tipo && frente.conta.id === x.id;
+  /* Receber juntas (07/12): com duas contas ou mais, o modo de marcar; marcada, a conta fica selecionada */
+  const juntas = frente.juntas;
+  const barra = lista.length < 2 ? "" : juntas
+    ? `<div class="frente-juntas-barra"><span class="pequeno suave">Toque nas contas que o cliente vai pagar juntas.</span><button type="button" class="link frente-link" data-fr-juntas-sair>Cancelar</button></div>`
+    : `<div class="frente-juntas-barra"><span></span><button type="button" class="btn btn--contorno btn--sm" data-fr-juntas>${icone("conta", "ic--sm")} Receber várias juntas</button></div>`;
+  return barra + lista.map((x) => {
+    const sel = juntas ? juntas.marcadas.includes(x.chave) : frente.conta && frente.conta.tipo === x.tipo && frente.conta.id === x.id;
+    const marca = juntas ? `<span class="frente-conta__marca ${sel ? "marcada" : ""}" aria-hidden="true">${sel ? icone("check", "ic--sm") : ""}</span>` : "";
     const outro = frRecebendoOutro(x.c || x.p);
     if (x.tipo === "mesa") {
       const c = x.c;
@@ -842,7 +855,7 @@ function frListaContas() {
       return `
         <button type="button" class="frente-conta ${sel ? "ativa" : ""} ${c.pediuConta ? "frente-conta--pediu" : ""}" data-fr-conta="mesa:${c.mesa}" aria-pressed="${!!sel}">
           <span class="pilha" style="gap:4px;min-width:0">
-            <span class="linha" style="gap:8px;flex-wrap:wrap"><b class="frente-conta__nome">${Fomito.comandas.mesaTexto(c.mesa)}</b>${c.pediuConta ? `<span class="tag tag--laranja">Pediu a conta</span>` : ""}${outro ? `<span class="tag tag--cinza">Em recebimento · ${frEsc(outro.por)}</span>` : ""}</span>
+            <span class="linha" style="gap:8px;flex-wrap:wrap">${marca}<b class="frente-conta__nome">${Fomito.comandas.mesaTexto(c.mesa)}</b>${c.pediuConta ? `<span class="tag tag--laranja">Pediu a conta</span>` : ""}${outro ? `<span class="tag tag--cinza">Em recebimento · ${frEsc(outro.por)}</span>` : ""}</span>
             <span class="pequeno fraco">${sub}</span>
           </span>
           <b class="num frente-conta__valor">${moeda(Fomito.comandas.totalComServico(c))}</b>
@@ -852,7 +865,7 @@ function frListaContas() {
     return `
       <button type="button" class="frente-conta ${sel ? "ativa" : ""}" data-fr-conta="pedido:${p.num}" aria-pressed="${!!sel}">
         <span class="pilha" style="gap:4px;min-width:0">
-          <span class="linha" style="gap:8px;flex-wrap:wrap"><b class="frente-conta__nome">Pedido #${p.num}</b>${p.status === "pronto" ? `<span class="tag tag--verde">Pronto</span>` : ""}${outro ? `<span class="tag tag--cinza">Em recebimento · ${frEsc(outro.por)}</span>` : ""}</span>
+          <span class="linha" style="gap:8px;flex-wrap:wrap">${marca}<b class="frente-conta__nome">Pedido #${p.num}</b>${p.status === "pronto" ? `<span class="tag tag--verde">Pronto</span>` : ""}${outro ? `<span class="tag tag--cinza">Em recebimento · ${frEsc(outro.por)}</span>` : ""}</span>
           <span class="pequeno fraco">Retirada · ${FR_STATUS_RETIRADA[p.status]} · ${frEsc(nomeDoCliente(p))}</span>
         </span>
         <b class="num frente-conta__valor">${moeda(Fomito.pedidos.aCobrar(p))}</b>
@@ -872,9 +885,41 @@ function frLinhasItens(itens) {
   }
   return [...g.values()].map((x) => `<div class="frente-item"><span class="linha" style="gap:10px;min-width:0"><b class="num frente-item__qtd">${x.qtd}×</b><span class="corta">${frEsc(x.nome)}</span></span><span class="num">${moeda(x.valor)}</span></div>`).join("");
 }
+/* Retirada (07/12): os itens que o caixa acrescentou (p.acrescimos, ainda não tirados) separados dos itens do pedido.
+   Cada acréscimo é o último trecho igual da lista de itens, como o servidor procura ao tirar. Se o pedido foi editado
+   depois e o trecho mudou, os itens ficam junto com os do pedido (e o acréscimo não pode ser tirado por aqui). */
+function frAcrescimosDoPedido(p) {
+  const doPedido = [...(p.itens || [])];
+  const acrescimos = [];
+  for (const a of p.acrescimos || []) {
+    if (a.tirado || !a.itens?.length) continue;
+    const alvo = JSON.stringify(a.itens);
+    let pos = -1;
+    for (let j = doPedido.length - a.itens.length; j >= 0 && pos < 0; j--) if (JSON.stringify(doPedido.slice(j, j + a.itens.length)) === alvo) pos = j;
+    if (pos < 0) continue;
+    doPedido.splice(pos, a.itens.length);
+    acrescimos.push(a);
+  }
+  return { doPedido, acrescimos };
+}
+const frNomesAcrescimo = (a) => a.itens.map((i) => `${i[1]}× ${i[5] || Fomito.produto(i[0])?.nome || "Item"}`).join(", ");
+const frValorAcrescimo = (a) => frArred(a.itens.reduce((s, i) => s + Fomito.pedidos.precoItem(i), 0));
 function frItensConta(alvo) {
   if (alvo.tipo === "pedido") {
-    return frLinhasItens(alvo.p.itens.map((i) => ({ nome: i[5] || Fomito.produto(i[0]).nome, qtd: i[1], unit: i[4], valor: Fomito.pedidos.precoItem(i) })));
+    const linha = (i) => ({ nome: i[5] || Fomito.produto(i[0]).nome, qtd: i[1], unit: i[4], valor: Fomito.pedidos.precoItem(i) });
+    const { doPedido, acrescimos } = frAcrescimosDoPedido(alvo.p);
+    if (!acrescimos.length) return frLinhasItens(alvo.p.itens.map(linha));
+    /* Tirar um acréscimo: quem está com a conta e tem "Cancelar pedidos e mesas" (a mesma regra de tirar da mesa um item servido) */
+    const tirar = frente.conta?.estado === "minha" && pode("pedidos.cancelar") && pode("tela.pedidos");
+    const quem = [...new Set(acrescimos.map((a) => a.por).filter(Boolean))].join(", ");
+    return `
+      <span class="rotulo">Do pedido</span>${frLinhasItens(doPedido.map(linha))}
+      <span class="rotulo frente-itens__rotulo">Lançado pelo caixa${quem ? ` (${frEsc(quem)})` : ""}</span>
+      ${acrescimos.map((a) => `
+        <div class="frente-item">
+          <span class="corta">${frEsc(frNomesAcrescimo(a))} <span class="fraco pequeno">${frQuando(a.em)}</span></span>
+          <span class="linha" style="gap:10px;flex-shrink:0"><span class="num">${moeda(frValorAcrescimo(a))}</span>${tirar ? `<button type="button" class="link frente-link" data-fr-tirar-acrescimo="${frEsc(a.id)}">Tirar</button>` : ""}</span>
+        </div>`).join("")}`;
   }
   const doc = (r) => r.itens.map((it) => ({ nome: it.nome || Fomito.produto(it.id).nome, qtd: it.qtd, unit: it.preco, valor: Fomito.comandas.precoItem(it) }));
   const daComanda = alvo.c.rodadas.filter((r) => r.por !== "caixa").flatMap(doc);
@@ -886,6 +931,7 @@ function frItensConta(alvo) {
 }
 
 function frDetalheConta() {
+  if (frente.juntas) return frDetalheJuntas();
   const alvo = frAlvoConta();
   if (!alvo) return `<div class="frente-vazio frente-vazio--detalhe">${icone("conta")}<span>Escolha uma conta na lista para conferir os itens e receber.</span></div>`;
   const k = frente.conta;
@@ -898,7 +944,7 @@ function frDetalheConta() {
     <div id="frContaSituacao">${frSituacaoConta()}</div>
     <span class="pequeno suave" id="frContaSub">${sub}</span>
     <div class="frente-itens" id="frContaItens">${frItensConta(alvo)}</div>
-    ${alvo.tipo === "mesa" && minha ? frCampoBusca("conta", { id: "frBuscaConta", placeholder: "Acrescentar item do cardápio" }) : ""}
+    ${minha && (alvo.tipo === "mesa" || pode("tela.pedidos")) ? frCampoBusca("conta", { id: "frBuscaConta", placeholder: "Acrescentar item do cardápio" }) : ""}
     ${minha && !alvo.ajusteFixo ? frBlocoAjuste("conta") : ""}
     <div id="frTotaisConta">${frTotais("conta")}</div>`;
 }
@@ -914,11 +960,13 @@ function frSituacaoConta() {
 }
 
 /* Assinaturas: a lista e o detalhe só se redesenham quando algo deles mudou (a atualização de 3 s não tira o clique nem o foco) */
-const frAssinaturaLista = () => JSON.stringify(frContas().map((x) => [x.chave, x.c ? Fomito.comandas.totalComServico(x.c) : Fomito.pedidos.aCobrar(x.p), x.c?.pediuConta, x.p?.status, frRecebendoOutro(x.c || x.p)?.por || "", frente.conta?.tipo, frente.conta?.id, Math.floor(Date.now() / 60000)]));
+const frAssinaturaLista = () => JSON.stringify(frContas().map((x) => [x.chave, x.c ? Fomito.comandas.totalComServico(x.c) : Fomito.pedidos.aCobrar(x.p), x.c?.pediuConta, x.p?.status, frRecebendoOutro(x.c || x.p)?.por || "", frente.conta?.tipo, frente.conta?.id, frente.juntas?.marcadas.join(","), Math.floor(Date.now() / 60000)]));
 function frAssinaturaDetalhe() {
+  if (frente.juntas) return JSON.stringify(["juntas", frAlvosJuntas().map((x) => [x.chave, x.valor, x.umaForma])]);
   const a = frAlvoConta();
   if (!a) return `vazio|${frente.conta?.tipo}|${frente.conta?.id}`;
-  const itens = a.tipo === "mesa" ? a.c.rodadas.map((r) => [r.por, r.itens.map((i) => [i.id, i.qtd, i.preco])]) : [a.p.itens, a.p.status, a.p.ajustePedido?.em];
+  const itens = a.tipo === "mesa" ? a.c.rodadas.map((r) => [r.por, r.itens.map((i) => [i.id, i.qtd, i.preco])])
+    : [a.p.itens, a.p.status, a.p.ajustePedido?.em, (a.p.acrescimos || []).map((x) => [x.id, !!x.tirado])];
   return JSON.stringify([a.titulo, a.total, itens, frente.conta.estado, frente.conta.por]);
 }
 function frPintarContas({ forcar = false } = {}) {
@@ -1005,21 +1053,64 @@ function frSoltarConta({ pagina = false } = {}) {
 /** Chamado pelo painel.js ao sair da página Frente de caixa */
 function sairDaFrente() {
   frSoltarConta();
+  frSairJuntas();
   frente.assinaturaLista = "";
   frente.assinaturaDetalhe = "";
 }
 
-/* "Acrescentar item" na conta da mesa (só itens sem cozinha): rodada já servida, lançada pelo caixa */
+/* "Acrescentar item" (só itens sem cozinha). Mesa: rodada já servida, lançada pelo caixa. Retirada não paga (07/12): o item
+   entra no pedido, em qualquer status antes de concluir, com a chave de envio (sem resposta, o mesmo toque não acrescenta
+   em dobro). Depois, a tela já tem o pedido novo: o total e o "esperado" do receber acompanham. */
 async function frAcrescentar(o) {
   const k = frente.conta;
-  if (!k || k.tipo !== "mesa" || k.estado !== "minha") return;
+  if (!k || k.estado !== "minha") return;
   if (!Fomito.turno.conferir({ novo: true })) return;
+  const item = { id: o.id, qtd: 1, ...(o.tam ? { tam: o.tam } : {}) };
+  let r = null;
   try {
-    await Fomito.acao("POST", "/frente/acrescentar", { mesa: k.id, itens: [{ id: o.id, qtd: 1, ...(o.tam ? { tam: o.tam } : {}) }] }, { tempo: FR_TEMPO_MS });
-  } catch (err) { return toast(err.message, "info"); }
-  toast(`${o.nome} acrescentado na ${Fomito.comandas.mesaTexto(k.id)}`, "check");
+    if (k.tipo === "mesa") await Fomito.acao("POST", "/frente/acrescentar", { mesa: k.id, itens: [item] }, { tempo: FR_TEMPO_MS });
+    else r = await Fomito.comChave(`frente-acrescentar-${k.id}`, { itens: [item] }, (corpo, op) => Fomito.acao("POST", `/frente/pedidos/${k.id}/acrescentar`, corpo, { ...op, tempo: FR_TEMPO_MS }));
+  } catch (err) {
+    /* Outra pessoa assumiu a conta: a tela mostra quem está recebendo */
+    if (frente.conta === k && err.status === 409 && FR_SENDO_RECEBIDA.test(err.message)) {
+      Object.assign(k, { estado: "outro", por: frQuemRecebe(err.message) });
+      clearInterval(frente.renovar);
+      frPintarContas({ forcar: true });
+    }
+    return toast(err.message, "info");
+  }
+  const onde = k.tipo === "mesa" ? `na ${Fomito.comandas.mesaTexto(k.id)}` : `no pedido #${k.id}`;
+  if (r?.repetido) toast(`${o.nome} já estava acrescentado ${onde} ${frQuando(r.repetidoEm)}. Confira antes de acrescentar novamente.`, "info");
+  else toast(`${o.nome} acrescentado ${onde}`, "check");
   frPintarContas();
   $("#frBuscaConta")?.focus();
+}
+
+/* Tirar um item acrescentado na retirada (07/12), com motivo: "Cancelar pedidos e mesas" (o servidor confere de novo) */
+async function frTirarAcrescimo(id) {
+  const k = frente.conta;
+  const alvo = frAlvoConta();
+  if (!k || k.tipo !== "pedido" || k.estado !== "minha" || !alvo) return;
+  const a = (alvo.p.acrescimos || []).find((x) => x.id === id && !x.tirado);
+  if (!a) return;
+  const nomes = frNomesAcrescimo(a);
+  const resp = await Fomito.dialogo({
+    titulo: `Tirar do pedido #${k.id}?`,
+    topo: `
+      <div class="cancelar-mesa">
+        <div class="cancelar-mesa__itens">${frEsc(nomes)}</div>
+        <div class="entre"><span>Valor retirado do pedido</span><strong class="num">− ${moeda(frValorAcrescimo(a))}</strong></div>
+      </div>
+      <p class="suave dialogo__texto">O item sai do pedido e o total é atualizado. Ficam registrados quem tirou, o horário e o motivo.</p>`,
+    campos: [{ id: "motivo", rotulo: "Motivo", tipo: "textarea", obrigatorio: true, max: 200, placeholder: "Ex.: o cliente desistiu do item" }],
+    confirmar: "Tirar do pedido", cancelar: "Voltar", perigo: true,
+  });
+  if (!resp) return;
+  try {
+    await Fomito.acao("POST", `/frente/pedidos/${k.id}/tirar`, { acrescimo: id, motivo: resp.motivo }, { tempo: FR_TEMPO_MS });
+  } catch (err) { return toast(err.message, "info"); }
+  toast(`${nomes} tirado do pedido #${k.id}`, "check");
+  frPintarContas({ forcar: true });
 }
 
 /* Receber a conta aberta: mesa → fechar a comanda; retirada em preparo → pagar (uma forma); retirada pronta → avançar
@@ -1092,6 +1183,150 @@ async function frReceberConta() {
   frPintarContas({ forcar: true });
 }
 
+/* ---------- 5b. RECEBER VÁRIAS CONTAS JUNTAS (decisão do dono, 07/12; PLANO, seção 26) ----------
+   "Receber várias juntas" liga o modo de marcar: a pessoa marca duas ou mais contas (retiradas não pagas e mesas) e recebe
+   num pagamento só, na janela de receber de sempre (várias formas, falta receber, troco, caixa por forma), com o total
+   somado e a lista das contas. O servidor (POST /frente/receber-juntas) recebe tudo numa transação e divide o pagamento
+   entre as contas (regra em src/servicos.js, dividirPartes: a mais antiga primeiro, forma por forma, o dinheiro por último).
+   Todas as marcadas são reservadas por quem recebe, com a renovação de sempre; a que está em recebimento em outro computador
+   fica de fora e a tela diz qual. Ao sair (fechar a janela, Cancelar, trocar de aba ou de página), libera todas.
+   Sem desconto ou acréscimo na hora e sem convênio no conjunto; com retirada ainda não pronta, uma forma só. */
+const FR_JUNTAS_REGRAS = "No recebimento conjunto não há desconto, acréscimo nem convênio. Para isso, receba a conta sozinha.";
+function frAlvoJunta(x) {
+  if (x.tipo === "mesa") return { ...x, rotulo: Fomito.comandas.mesaTexto(x.id), valor: frArred(Fomito.comandas.totalComServico(x.c)), desde: x.c.abertaEm || 0, umaForma: false };
+  return { ...x, rotulo: `Pedido #${x.id}`, valor: Fomito.pedidos.aCobrar(x.p), desde: x.p.criadoEm || 0, umaForma: x.p.status !== "pronto" };
+}
+/** As contas marcadas que ainda estão na lista, na ordem do servidor (a mais antiga primeiro) */
+function frAlvosJuntas() {
+  if (!frente.juntas) return [];
+  return frContas().filter((x) => frente.juntas.marcadas.includes(x.chave)).map(frAlvoJunta).sort((a, b) => a.desde - b.desde);
+}
+/** Tira das marcadas as contas que saíram da lista (pagas ou fechadas em outro aparelho) */
+function frAcertarJuntas(lista) {
+  if (!frente.juntas) return;
+  const chaves = new Set(lista.map((x) => x.chave));
+  frente.juntas.marcadas = frente.juntas.marcadas.filter((k) => chaves.has(k));
+}
+function frDetalheJuntas() {
+  const alvos = frAlvosJuntas();
+  const total = frArred(alvos.reduce((s, x) => s + x.valor, 0));
+  const umaForma = alvos.some((x) => x.umaForma);
+  return `
+    <div class="entre"><h2 class="frente-resumo__titulo">Receber juntas</h2><button type="button" class="link frente-link" data-fr-juntas-sair>Cancelar</button></div>
+    ${alvos.length
+    ? `<div class="frente-itens">${alvos.map((x) => `<div class="frente-item"><span class="corta">${frEsc(x.rotulo)}${x.tipo === "pedido" ? ` <span class="fraco pequeno">· ${frEsc(nomeDoCliente(x.p))}</span>` : ""}</span><span class="num">${moeda(x.valor)}</span></div>`).join("")}</div>`
+    : `<div class="frente-vazio frente-vazio--detalhe">${icone("conta")}<span>Marque na lista as contas que o cliente vai pagar juntas.</span></div>`}
+    <span class="pequeno fraco">${frEsc(FR_JUNTAS_REGRAS)}${umaForma ? " Com retirada ainda não pronta, o pagamento é em uma forma só." : ""}</span>
+    <div class="entre frente-total"><span class="forte">Total</span><span class="frente-total__valor num">${moeda(total)}</span></div>
+    <button type="button" class="btn btn--destaque btn--bloco" data-fr-juntas-receber ${alvos.length < 2 ? "disabled" : ""}>${alvos.length < 2 ? "Marque pelo menos duas contas" : `Receber juntas (${alvos.length}) · ${moeda(total)}`}</button>`;
+}
+function frEntrarJuntas() {
+  frSoltarConta();
+  frente.contaAjuste = frAjusteNovo();
+  frente.juntas = { marcadas: [], reservadas: [], renovar: null, enviando: false };
+  frPintarContas({ forcar: true });
+}
+function frMarcarJunta(chave) {
+  const j = frente.juntas;
+  if (!j || j.enviando) return;
+  j.marcadas = j.marcadas.includes(chave) ? j.marcadas.filter((k) => k !== chave) : [...j.marcadas, chave];
+  frPintarContas({ forcar: true });
+}
+/** Libera as contas reservadas pelo conjunto (fechou a janela, saiu da aba ou da página) */
+function frSoltarJuntas({ pagina = false } = {}) {
+  const j = frente.juntas;
+  if (!j) return;
+  clearInterval(j.renovar);
+  j.renovar = null;
+  for (const x of j.reservadas) frPost("/frente/liberar", { [x.tipo]: x.id }, { manter: pagina }).catch(() => {});
+  j.reservadas = [];
+}
+function frSairJuntas({ pintar = false } = {}) {
+  if (!frente.juntas || frente.juntas.enviando) return;
+  frSoltarJuntas();
+  frente.juntas = null;
+  if (pintar) frPintarContas({ forcar: true });
+}
+/** Reserva as contas marcadas; devolve as reservadas e diz quais ficaram de fora (ex.: em recebimento em outro computador) */
+async function frReservarJuntas(alvos) {
+  const j = frente.juntas;
+  const ok = [];
+  const fora = [];
+  for (const x of alvos) {
+    try {
+      await frPost("/frente/reservar", { [x.tipo]: x.id });
+      ok.push(x);
+    } catch (err) {
+      fora.push(FR_SENDO_RECEBIDA.test(err.message) ? `${x.rotulo} (em recebimento com ${frQuemRecebe(err.message) || "outra pessoa"})` : `${x.rotulo} (${err.message})`);
+    }
+  }
+  j.reservadas = ok.map((x) => ({ tipo: x.tipo, id: x.id }));
+  if (fora.length) {
+    j.marcadas = j.marcadas.filter((k) => ok.some((x) => x.chave === k));
+    toast(`Fora do recebimento conjunto: ${fora.join("; ")}`, "info");
+  }
+  return ok;
+}
+/* As formas que valem em todas as contas do conjunto: Frente de caixa, mesa (com mesa) e balcão (com retirada não pronta) */
+/* Revisão (07/12): só mesas, as formas da mesa (como no servidor) */
+const frCanaisJuntas = (alvos) => (alvos.every((x) => x.tipo === "mesa") ? ["mesa"]
+  : ["frente", ...(alvos.some((x) => x.tipo === "mesa") ? ["mesa"] : []), ...(alvos.some((x) => x.umaForma) ? ["balcao"] : [])]);
+
+async function frReceberJuntas() {
+  const j = frente.juntas;
+  if (!j || j.enviando) return;
+  if (frAlvosJuntas().length < 2) return toast("Marque pelo menos duas contas para receber juntas.", "info");
+  if (!Fomito.turno.conferir({ novo: false })) return;
+  j.enviando = true;
+  let reservadas;
+  try { reservadas = await frReservarJuntas(frAlvosJuntas()); } finally { j.enviando = false; }
+  if (reservadas.length < 2) {
+    frSoltarJuntas();
+    toast("Para receber juntas, marque pelo menos duas contas livres.", "info");
+    return frPintarContas({ forcar: true });
+  }
+  clearInterval(j.renovar);
+  j.renovar = setInterval(() => { for (const x of j.reservadas) frPost("/frente/reservar", { [x.tipo]: x.id }).catch(() => {}); }, FR_RENOVAR_MS);
+  frPintarContas({ forcar: true });
+  const alvos = frAlvosJuntas(); // os valores de agora
+  const total = frArred(alvos.reduce((s, x) => s + x.valor, 0));
+  /* Revisão (07/12): a mesa leva qual comanda a tela mostrava (abertaEm): fechada e reaberta com o mesmo total, 409 */
+  const contas = alvos.map((x) => ({ tipo: x.tipo, id: x.id, esperado: x.valor, ...(x.tipo === "mesa" && x.c.abertaEm ? { abertaEm: x.c.abertaEm } : {}) }));
+  const limpa = (x) => ({ forma: x.forma, valor: x.valor, ...(x.forma === "dinheiro" ? { recebido: x.recebido } : {}), caixa: x.caixa });
+  j.enviando = true;
+  const r = await janelaReceber({
+    titulo: `Receber juntas · ${alvos.length} contas`,
+    resumo: alvos.map((x) => [x.rotulo, x.valor]),
+    total,
+    umaForma: alvos.some((x) => x.umaForma),
+    canal: frCanaisJuntas(alvos),
+    comprovante: true,
+    botao: "Receber as contas",
+    /* Com a chave de envio: sem resposta, o mesmo envio devolve o que já foi gravado e nunca cobra duas vezes */
+    enviar: (partes) => Fomito.comChave("frente-juntas", { contas, pagamentos: partes.map(limpa) },
+      (corpo, op) => Fomito.acao("POST", "/frente/receber-juntas", corpo, { ...op, tempo: FR_TEMPO_MS })),
+    /* A janela fecha quando uma conta mudou, outra pessoa está recebendo ou a conta não existe mais (nada foi gravado) */
+    aoErro: (err) => {
+      const fecha = err.status === 404 || (err.status === 409 && (/A conta mudou|fechada e reaberta/.test(err.message) || FR_SENDO_RECEBIDA.test(err.message)));
+      if (!fecha) return false;
+      toast(err.message, "info");
+      Fomito.sincronizar().catch(() => {}).then(() => frPintarContas({ forcar: true }));
+      return true;
+    },
+  });
+  j.enviando = false;
+  if (!r) { frSoltarJuntas(); return frPintarContas({ forcar: true }); }
+  clearInterval(j.renovar);
+  frente.juntas = null;
+  const troco = r.partes.reduce((s, x) => s + (x.troco || 0), 0);
+  pedidosSincronizados();
+  if (r.imprimir) alertas.imprimirJuntas(r.resultado);
+  toast(r.resultado?.repetido
+    ? `Já estava registrado: as ${alvos.length} contas foram recebidas juntas ${frQuando(r.resultado.recebidoJunto?.em)}. Nada foi cobrado de novo.`
+    : `${alvos.length} contas recebidas juntas${troco ? ` · troco ${moeda(troco)}` : ""}`, r.resultado?.repetido ? "info" : "check");
+  frPintarContas({ forcar: true });
+}
+
 /* ---------- 6. AVISOS, ATUALIZAÇÃO E CLIQUES ---------- */
 /* Mesa pediu a conta: aviso na tela e o som do painel (se o som estiver ligado), em qualquer página do painel */
 let frMesasConta = null;
@@ -1138,7 +1373,7 @@ document.addEventListener("fomito:estado", () => {
 setInterval(() => { if (frente.aba === "contas" && frVisivel()) frPintarContas(); }, 30000);
 
 /* Fechou a aba ou o navegador: libera a conta (o servidor também solta sozinho em 2 minutos) */
-window.addEventListener("pagehide", () => frSoltarConta({ pagina: true }));
+window.addEventListener("pagehide", () => { frSoltarConta({ pagina: true }); frSoltarJuntas({ pagina: true }); });
 /* Voltou para a página guardada pelo navegador (pageshow com persisted): a conta que estava aberta é reservada de novo */
 window.addEventListener("pageshow", (e) => {
   if (!e.persisted || !frente.conta || !frVisivel()) return;
@@ -1238,10 +1473,16 @@ document.addEventListener("click", (e) => {
   if (receber) return receber.dataset.frReceber === "venda" ? frReceberVenda() : frReceberConta();
 
   /* Contas para receber */
+  if (e.target.closest("[data-fr-juntas]")) return frEntrarJuntas();
+  if (e.target.closest("[data-fr-juntas-sair]")) return frSairJuntas({ pintar: true });
+  if (e.target.closest("[data-fr-juntas-receber]")) return frReceberJuntas();
   const conta = e.target.closest("[data-fr-conta]");
+  if (conta && frente.juntas) return frMarcarJunta(conta.dataset.frConta);
   if (conta) { const [tipo, id] = conta.dataset.frConta.split(":"); return frAbrirConta(tipo, Number(id)); }
   if (e.target.closest("[data-fr-conta-fechar]")) { frSoltarConta(); frente.contaAjuste = frAjusteNovo(); return frPintarContas({ forcar: true }); }
   if (e.target.closest("[data-fr-assumir]")) return frReservar(true);
+  const tirarAcrescimo = e.target.closest("[data-fr-tirar-acrescimo]");
+  if (tirarAcrescimo) return frTirarAcrescimo(tirarAcrescimo.dataset.frTirarAcrescimo);
   const servico = e.target.closest("[data-fr-servico]");
   if (servico && frente.conta?.tipo === "mesa" && frente.conta.estado === "minha") {
     const aplicar = servico.dataset.frServico === "1";
