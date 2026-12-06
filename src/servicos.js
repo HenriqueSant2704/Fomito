@@ -593,7 +593,8 @@ async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente 
   /* "local" = balcão: lançado pelo painel ou "Retirar no balcão" no cardápio */
   const retirada = corpo.modo === 'retirada';
   const modo = (equipe && corpo.modo === 'local') || retirada ? 'local' : 'entrega';
-  const itens = montarItens(cardapio, (corpo.itens || []).map((i) => (Array.isArray(i) ? { id: i[0], qtd: i[1], extras: i[2], obs: i[3], sem: i[4], escolha: i[5], tam: i[6] } : i)));
+  /* Pedido do cliente (cardápio online): os itens "Somente na loja" são recusados (Etapa 3); o Lançar pedido aceita */
+  const itens = montarItens(cardapio, (corpo.itens || []).map((i) => (Array.isArray(i) ? { id: i[0], qtd: i[1], extras: i[2], obs: i[3], sem: i[4], escolha: i[5], tam: i[6] } : i)), { cliente: !equipe });
   const subtotal = somaItens(itens);
   const taxa = modo === 'entrega' ? cardapio.lanchonete.taxaEntrega : 0;
   const total = arred(subtotal + taxa);
@@ -1178,7 +1179,8 @@ async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', qu
     const { rows } = await db.query('SELECT 1 FROM comandas WHERE mesa = $1 AND aberta', [n]);
     if (!rows[0]) falhar(409, 'A loja está fechada agora. Chame o garçom.');
   }
-  const itens = montarItens(cardapio, itensRecebidos);
+  /* Pelo QR (cliente), os itens "Somente na loja" são recusados (Etapa 3); o garçom e o painel lançam todos */
+  const itens = montarItens(cardapio, itensRecebidos, { cliente: por === 'qr' });
   const rodada = { hora: Date.now(), por, ...(quem ? { quem } : {}), status: 'recebido', itens }; // quem: nome do garçom/atendente que lançou
   /* Pelo QR, cada pedido guarda QUEM pediu (nome obrigatório), mesmo numa comanda aberta por outra pessoa.
      O celular é opcional: com ele, a pessoa recebe os avisos no WhatsApp e o cadastro dela é criado ou encontrado. */

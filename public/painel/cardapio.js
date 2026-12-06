@@ -52,13 +52,14 @@ function abaProdutos() {
         <button class="btn btn--primario btn--sm" data-novo-produto>${icone("mais", "ic--sm")} Novo produto</button>
       </div>
     </div>
+    ${atalhoCozinhaCategoria()}
     <div class="card painel-card tabela-rolagem">
       <table class="tabela">
         <thead><tr><th>Produto</th><th>Categoria</th><th>${estoqueLigado() ? "Ficha técnica" : "Ingredientes"}</th><th>Adicionais</th><th class="dir">Preço</th><th>Disponível</th><th></th></tr></thead>
         <tbody>
           ${lista.map((p) => `
             <tr class="linha-clicavel" data-editar-produto="${p.id}">
-              <td><div class="linha" style="gap:12px">${Fomito.foto(p, 44)}<div style="min-width:0"><div class="forte linha" style="gap:6px">${p.nome}${p.destaque ? `<span class="tag tag--laranja">Mais pedido</span>` : ""}</div><div class="pequeno suave corta">${p.desc}</div></div></div></td>
+              <td><div class="linha" style="gap:12px">${Fomito.foto(p, 44)}<div style="min-width:0"><div class="forte linha" style="gap:6px">${p.nome}${p.destaque ? `<span class="tag tag--laranja">Mais pedido</span>` : ""}${p.online === false ? `<span class="tag tag--cinza">Somente na loja</span>` : ""}${p.cozinha === false ? `<span class="tag tag--verde" title="Não vai para a cozinha: pode ser vendido direto na Frente de caixa">Venda direta</span>` : ""}</div><div class="pequeno suave corta">${p.desc}</div></div></div></td>
               <td class="suave">${nomeCategoria(p.cat)}</td>
               <td>${seloFicha(p)}</td>
               <td class="suave pequeno">${Fomito.adicionaisDo(p).length || "-"}</td>
@@ -68,6 +69,23 @@ function abaProdutos() {
             </tr>`).join("") || `<tr><td colspan="7" class="suave" style="text-align:center;padding:28px">Nenhum produto encontrado.</td></tr>`}
         </tbody>
       </table>
+    </div>`;
+}
+
+/* "Vai para a cozinha" da categoria inteira (Etapa 3): com uma categoria escolhida no filtro, marca ou desmarca
+   todos os produtos dela de uma vez (ex.: desmarcar as bebidas para vender direto na Frente de caixa) */
+function atalhoCozinhaCategoria() {
+  if (cardapio.filtro === "todas" || cardapio.filtroFicha) return "";
+  const lista = dados.produtos.filter((p) => p.cat === cardapio.filtro);
+  if (!lista.length) return "";
+  const comCozinha = lista.filter((p) => p.cozinha !== false).length;
+  return `
+    <div class="card painel-card entre" style="flex-wrap:wrap;gap:10px;padding:12px 16px">
+      <span class="pilha" style="gap:1px"><span class="forte">Vai para a cozinha · ${nomeCategoria(cardapio.filtro)}</span><span class="pequeno suave">${comCozinha} de ${lista.length} ${lista.length === 1 ? "produto vai" : "produtos vão"} para a cozinha. Os demais podem ser vendidos direto na Frente de caixa.</span></span>
+      <span class="linha" style="gap:8px">
+        <button class="btn btn--contorno btn--sm" data-cozinha-categoria="1" ${comCozinha === lista.length ? "disabled" : ""}>Marcar todos</button>
+        <button class="btn btn--contorno btn--sm" data-cozinha-categoria="0" ${comCozinha ? "" : "disabled"}>Desmarcar todos</button>
+      </span>
     </div>`;
 }
 
@@ -276,7 +294,9 @@ function abrirEditor(id) {
   const base = id
     ? Fomito.produto(id)
     : { id: null, cat: cardapio.filtro === "todas" ? dados.categorias[0]?.id : cardapio.filtro, nome: "", preco: 0, desc: "", ingredientes: [], ficha: [], fotos: [], destaque: false };
-  cardapio.produto = { entrega: true, local: true, adicionaisFora: [], ...structuredClone(base) };
+  /* online e cozinha (Etapa 3): sem o campo, como antes (aparece no cardápio online e vai para a cozinha) */
+  cardapio.produto = { online: true, cozinha: true, adicionaisFora: [], ...structuredClone(base) };
+  delete cardapio.produto.entrega; delete cardapio.produto.local; // chaves antigas, que não faziam nada
   if (!Array.isArray(cardapio.produto.tamanhos)) cardapio.produto.tamanhos = [];
   /* Produto antigo sem ficha: as etiquetas viram linhas, esperando ser ligadas ao estoque */
   if (!Array.isArray(cardapio.produto.ficha)) cardapio.produto.ficha = (cardapio.produto.ingredientes || []).map((rotulo) => ({ item: null, qtd: null, rotulo, mostra: true, tira: true }));
@@ -326,8 +346,11 @@ function editorProduto() {
           <h3>Disponibilidade</h3>
           <div class="config-pag"><span class="pilha" style="gap:1px"><span>Disponível agora</span><span class="pequeno fraco">Quando desativado, aparece como esgotado</span></span><label class="interruptor"><input type="checkbox" data-campo-check="disponivel" ${p.esgotado ? "" : "checked"}><span></span></label></div>
           <div class="config-pag"><span class="pilha" style="gap:1px"><span>Mostrar em “Os mais pedidos”</span><span class="pequeno fraco">Faixa de destaque no topo do cardápio</span></span><label class="interruptor"><input type="checkbox" data-campo-check="destaque" ${p.destaque ? "checked" : ""}><span></span></label></div>
-          <div class="config-pag"><span>Disponível para entrega</span><label class="interruptor"><input type="checkbox" data-campo-check="entrega" ${p.entrega ? "checked" : ""}><span></span></label></div>
-          <div class="config-pag"><span>Disponível para comer no local</span><label class="interruptor"><input type="checkbox" data-campo-check="local" ${p.local ? "checked" : ""}><span></span></label></div>
+          <div class="campo"><label for="pOnde">Onde aparece</label><select id="pOnde" class="input" data-campo-onde>
+            <option value="online" ${p.online !== false ? "selected" : ""}>Cardápio online e loja</option>
+            <option value="loja" ${p.online === false ? "selected" : ""}>Somente na loja</option>
+          </select><span class="pequeno fraco">“Somente na loja”: não aparece no cardápio online nem no QR da mesa; o garçom, a Frente de caixa e o Lançar pedido continuam vendendo.</span></div>
+          <div class="config-pag"><span class="pilha" style="gap:1px"><span>Vai para a cozinha</span><span class="pequeno fraco">Desmarque nos itens prontos (ex.: bebidas) para vender direto na Frente de caixa</span></span><label class="interruptor"><input type="checkbox" data-campo-check="cozinha" ${p.cozinha !== false ? "checked" : ""}><span></span></label></div>
         </div>
         <div class="card painel-card">
           <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Prévia no cardápio</h3><span class="pequeno fraco">Como o produto aparece na lista para o cliente</span></div></div>
@@ -757,6 +780,7 @@ document.addEventListener("input", (e) => {
   if (!p) return;
   if (t.dataset.campo === "preco") p.preco = Fomito.valor(t.value);
   else if (t.dataset.campo) p[t.dataset.campo] = t.value;
+  if (t.hasAttribute("data-campo-onde")) p.online = t.value !== "loja"; // "Onde aparece" (Etapa 3)
   if (t.dataset.campo === "desc") $("#contaDesc").textContent = `${t.value.length}/200`;
   if (t.dataset.legenda) p.fotos[t.dataset.legenda].legenda = t.value;
   /* Tamanhos: nome e preço (sem redesenhar, para o cursor não pular) */
@@ -843,6 +867,16 @@ document.addEventListener("change", async (e) => {
     const chave = t.dataset.campoCheck;
     if (chave === "disponivel") cardapio.produto.esgotado = !t.checked;
     else cardapio.produto[chave] = t.checked;
+  }
+  /* "Vai para a cozinha" da categoria inteira (lista de produtos com a categoria filtrada) */
+  const cozCat = e.target.closest("[data-cozinha-categoria]");
+  if (cozCat && cardapio.filtro !== "todas") {
+    const marcar = cozCat.dataset.cozinhaCategoria === "1";
+    const lista = dados.produtos.filter((p) => p.cat === cardapio.filtro);
+    lista.forEach((p) => { p.cozinha = marcar; });
+    await Fomito.salvarCardapio();
+    renderCardapio();
+    return toast(`${nomeCategoria(cardapio.filtro)}: ${lista.length} ${lista.length === 1 ? "produto" : "produtos"} ${marcar ? "vão para a cozinha" : "sem cozinha (venda direta na Frente de caixa)"}`, "check");
   }
   /* Fotos enviadas pelo dono: diminuídas aqui; o servidor guarda quando salvar */
   if (t.id === "novaFoto" || t.id === "novoSlide") {

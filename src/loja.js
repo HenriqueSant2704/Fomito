@@ -162,6 +162,22 @@ function cardapioPublico() {
   return publico.cardapio;
 }
 
+/* O cardápio do CLIENTE (cardápio online e QR da mesa, Etapa 3): o público sem os itens "Somente na loja" (online: false).
+   Eles continuam para o garçom, a frente de caixa e o Lançar pedido (cardapioPublico). Cache próprio, pela versão.
+   O banner da vitrine que levava a um item "Somente na loja" continua, mas sem o link para o produto. */
+let doCliente = { versao: null, cardapio: null };
+function cardapioDoCliente() {
+  if (doCliente.versao === atual.versao) return doCliente.cardapio;
+  const base = cardapioPublico();
+  const fora = new Set(base.produtos.filter((p) => p.online === false).map((p) => p.id));
+  const lanchonete = !fora.size ? base.lanchonete : {
+    ...base.lanchonete,
+    vitrine: (base.lanchonete?.vitrine || []).map((v) => (v && fora.has(Number(v.produto)) ? { ...v, produto: null } : v)),
+  };
+  doCliente = { versao: atual.versao, cardapio: !fora.size ? base : { ...base, lanchonete, produtos: base.produtos.filter((p) => !fora.has(p.id)) } };
+  return doCliente.cardapio;
+}
+
 const obter = () => atual;
 
 /* ---------- Imagens: o painel manda "data:image/...", aqui viram /img/123 ---------- */
@@ -306,6 +322,9 @@ async function salvarCardapio(recebido) {
     preco: Math.max(0, numero(p.preco) || 0),
     esgotado: !!p.esgotado,
     destaque: !!p.destaque,
+    /* Etapa 3: "Onde aparece" (false = Somente na loja) e "Vai para a cozinha". Sem o campo = como antes (true) */
+    online: p.online !== false,
+    cozinha: p.cozinha !== false,
     /* Ficha técnica (ajuste 80); as etiquetas do cliente saem dela (as linhas que aparecem) */
     ...(Array.isArray(p.ficha)
       ? (() => { const ficha = p.ficha.slice(0, 40).map(linhaFicha).filter((l) => l.item || l.rotulo); return { ficha, ...etiquetasDaFicha(ficha) }; })()
@@ -400,4 +419,4 @@ function funcionamento(l = atual?.cardapio?.lanchonete || {}, agora = new Date()
   return { aberta: !pausada && noHorario, pausada, foraDoHorario: !noHorario, abreEm };
 }
 
-module.exports = { estoqueLigado, baixaAutomatica, cardapioPublico, funcionamento, carregar, obter, salvarConfig, salvarCardapio, definirAberta, definirMesas, marcarWhatsApp, configPublica, mesas, mesaDoCodigo, mesclar };
+module.exports = { estoqueLigado, baixaAutomatica, cardapioPublico, cardapioDoCliente, funcionamento, carregar, obter, salvarConfig, salvarCardapio, definirAberta, definirMesas, marcarWhatsApp, configPublica, mesas, mesaDoCodigo, mesclar };

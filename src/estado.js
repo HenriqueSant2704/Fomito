@@ -258,7 +258,9 @@ async function estado(req, res) {
 
   if (String(req.query.v) !== String(atual.versao)) {
     r.config = u?.perfil === 'admin' ? { ...atual.config, estoque: { ...(atual.config.estoque || {}), ligado: loja.estoqueLigado() } } : loja.configPublica(atual.config);
-    r.cardapio = u?.perfil === 'admin' ? atual.cardapio : loja.cardapioPublico(); // a ficha técnica fica só com o administrador
+    /* A ficha técnica fica só com o administrador. O cliente (cardápio online e QR da mesa) não recebe os itens
+       "Somente na loja" (Etapa 3); a equipe (garçom, atendente, motoboy) recebe todos. */
+    r.cardapio = u?.perfil === 'admin' ? atual.cardapio : u ? loja.cardapioPublico() : loja.cardapioDoCliente();
   }
   r.maisPedidos = await maisPedidos();
   r.loja = loja.funcionamento(); // aberto agora? (horário + "Recebendo pedidos")
