@@ -65,10 +65,11 @@ function grafico({ atual, anterior, dias }, a, b, { hoje, agoraMin, cardapio }) 
   };
 }
 
-/** Os números que a tela mostra de um período */
+/** Os números que a tela mostra de um período. Sem o "por forma" (revisão de 07/12): a tela não usa, e a parte em dinheiro
+    revela o esperado da gaveta a quem não vê os saldos (o mesmo cuidado de vendido, pix e credito em permissoes.js) */
 const resumo = (x) => ({
   faturamento: x.numeros.total, pedidos: x.numeros.pedidos, ticket: x.numeros.ticket, preparo: x.preparo,
-  canais: x.numeros.canais, porForma: x.numeros.porForma, descontos: x.numeros.descontos, servico: x.numeros.servico,
+  canais: x.numeros.canais, descontos: x.numeros.descontos, servico: x.numeros.servico,
   cancelados: { qtd: x.cancelados.qtd, valor: x.cancelados.valor },
 });
 
@@ -79,18 +80,19 @@ async function fechamentoChegou() {
   return { qtd: chegou.length, valor: chegou.reduce((s, c) => s + vendas.c100(c.vencido), 0) };
 }
 
-async function visaoGeral(q = {}, usuario = null, agora = new Date()) {
+/** Os números de um período, iguais para todos (sem o que depende de quem pede) */
+async function numerosDoPeriodo(nome, agora = new Date()) {
   /* "Hoje" é o dia da loja (src/turno.js), o mesmo do caixa aberto: quem fecha depois da meia-noite continua no dia */
   const doDiaDaLoja = new Date(agora.getTime() - require('./turno').virada() * 60000);
-  const ps = periodos(String(q.periodo || 'hoje'), doDiaDaLoja);
+  const ps = periodos(String(nome || 'hoje'), doDiaDaLoja);
   const hoje = ps.atual.nome === 'hoje';
   const agoraMin = vendas.minutoDoDia(agora.getTime(), dia(doDiaDaLoja));
-  /* Hoje: a comparação vai até a mesma hora (o dia da semana passada inteiro fica só na linha do gráfico) */
-  const [a, b, bAteAgora] = await Promise.all([
-    vendas.doPeriodo(ps.atual), vendas.doPeriodo(ps.anterior),
-    hoje ? vendas.doPeriodo(ps.anterior, { ateMinuto: agoraMin }) : null,
-  ]);
-  const comparar = bAteAgora || b;
+  /* Cada período é lido uma vez só (revisão de 07/12). Hoje: a comparação vai até a mesma hora, com o corte feito em memória
+     sobre o que já foi lido (o dia da semana passada inteiro fica só na linha do gráfico) */
+  const [ba, bb] = await Promise.all([vendas.carregar(ps.atual), vendas.carregar(ps.anterior)]);
+  const a = vendas.calcular(ba);
+  const b = vendas.calcular(bb);
+  const comparar = hoje ? vendas.calcular(bb, { ateMinuto: agoraMin }) : b;
   const g = grafico(ps, a, b, { hoje, agoraMin, cardapio: loja.obter().cardapio });
   const comPreparo = g.pontos.filter((x) => x.preparo != null);
   const pico = comPreparo.reduce((m, x) => (!m || x.preparo > m.preparo ? x : m), null);
@@ -103,8 +105,32 @@ async function visaoGeral(q = {}, usuario = null, agora = new Date()) {
     preparoPico: pico && comPreparo.length > 1 ? { rotulo: g.por === 'hora' ? `às ${pico.rotulo}` : pico.titulo, minutos: pico.preparo } : null,
     categorias: a.categorias.map(({ produtos: _p, ...k }) => k),
     maisVendidos: a.maisVendidos,
-    convenios: permissoes.pode(usuario, 'tela.convenios') ? await fechamentoChegou() : null,
   };
 }
 
-module.exports = { visaoGeral, periodos, PERIODOS };
+async function visaoGeral(q = {}, usuario = null, agora = new Date()) {
+  return { ...(await numerosDoPeriodo(q.periodo, agora)), convenios: permissoes.pode(usuario, 'tela.convenios') ? await fechamentoChegou() : null };
+}
+
+/* ---------- A rota guarda o resultado por uns 30 segundos (revisão de 07/12) ----------
+   Várias telas abertas na Visão geral pedem os mesmos números. Cada período fica guardado por GUARDA ms e é jogado fora
+   quando chega um aviso de mudança (src/avisos.js: toda rota que grava avisa as telas). */
+const GUARDA = 30000;
+const guardados = new Map(); // chave → { em, versao, promessa }
+function guardado(chave, fazer) {
+  const versao = require('./avisos').versao();
+  const x = guardados.get(chave);
+  if (x && x.versao === versao && Date.now() - x.em < GUARDA) return x.promessa;
+  const promessa = fazer();
+  guardados.set(chave, { em: Date.now(), versao, promessa });
+  promessa.catch(() => guardados.delete(chave));
+  return promessa;
+}
+async function visaoGeralGuardada(q = {}, usuario = null) {
+  const nome = PERIODOS.includes(String(q.periodo)) ? String(q.periodo) : 'hoje';
+  const base = await guardado(`p:${nome}`, () => numerosDoPeriodo(nome));
+  const convenios = permissoes.pode(usuario, 'tela.convenios') ? await guardado('convenios', fechamentoChegou) : null;
+  return { ...base, convenios };
+}
+
+module.exports = { visaoGeral, visaoGeralGuardada, periodos, PERIODOS, GUARDA };

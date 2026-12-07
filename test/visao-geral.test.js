@@ -77,11 +77,15 @@ test('Visão geral: os números do caixa, canais, cancelados, comparação e ale
   const r = await vg('hoje');
   const n = r.numeros;
 
-  await t.test('bate com o Total de vendas do caixa: faturamento, por forma, descontos e serviço', () => {
+  await t.test('bate com o Total de vendas do caixa: faturamento, por forma, descontos e serviço', async () => {
     const total = contas.resumoVendas(pags);
     assert.equal(n.faturamento, c2(total.vendas), 'faturamento = Total de vendas');
-    for (const [forma, valor] of Object.entries(total.porForma)) assert.equal(n.porForma[forma]?.valor || 0, c2(valor), `forma ${forma}`);
-    assert.ok(n.porForma.convenio.valor > 0, 'a venda no convênio entra, como no Total de vendas');
+    /* Revisão de 07/12: a Visão geral não manda mais o "por forma" (a tela não usa; revela o dinheiro a quem não vê saldos).
+       A conta por forma é a mesma de src/caixa/vendas.js, conferida aqui pelo módulo */
+    assert.equal(n.porForma, undefined, 'sem o por forma na resposta');
+    const porForma = (await require('../src/caixa/vendas').doPeriodo({ de: r.periodo.de, ate: r.periodo.ate })).numeros.porForma;
+    for (const [forma, valor] of Object.entries(total.porForma)) assert.equal(porForma[forma]?.valor || 0, c2(valor), `forma ${forma}`);
+    assert.ok(porForma.convenio.valor > 0, 'a venda no convênio entra, como no Total de vendas');
     assert.equal(n.descontos, c2(contas.descontosComCorrecoes(pags)), 'descontos = card Total de vendas (com a correção)');
     assert.equal(n.descontos, 300 + 200);
     const servico = pags.filter((x) => contas.VENDAS.includes(x.tipo) && !x.desfeita).reduce((a, x) => a + c2(x.servico || 0), 0);
@@ -96,7 +100,7 @@ test('Visão geral: os números do caixa, canais, cancelados, comparação e ale
     assert.equal(v.totais.pedidos, n.pedidos);
     assert.equal(v.totais.descontos, n.descontos);
     assert.equal(v.totais.servico, n.servico);
-    for (const f of v.formas) assert.equal(f.valor, n.porForma[f.forma].valor, f.forma);
+    for (const f of v.formas) assert.equal(f.valor, c2(contas.resumoVendas(pags).porForma[f.forma] || 0), f.forma);
     for (const k of Object.keys(n.canais)) assert.equal(v.canais[k].valor, n.canais[k].valor, k);
     const d = await rel.descontos(P, ADMIN);
     assert.equal(d.totais.descontos, n.descontos, 'relatório de descontos = Visão geral');
@@ -155,7 +159,8 @@ test('Visão geral: os números do caixa, canais, cancelados, comparação e ale
       detalhes: { ref: `antigo${ref}`, turno: '9999', tipo: 'balcao', hora: meiaNoite(data) + minuto * 60000 } }, 'Ana');
   });
   const hoje = r.periodo.de;
-  const agoraMin = Number(r.anterior.ateHora.slice(0, 2)) * 60 + Number(r.anterior.ateHora.slice(3));
+  /* Minutos desde a meia-noite do dia da loja (depois da meia-noite passa de 1440; o ateHora mostra só a hora do relógio) */
+  const agoraMin = require('../src/caixa/vendas').minutoDoDia(Date.now(), hoje);
 
   await t.test('Hoje × o mesmo dia da semana passada, até a mesma hora (o dia inteiro fica no gráfico)', async () => {
     await vendaEm(somarDias(hoje, -7), 1500, 0);

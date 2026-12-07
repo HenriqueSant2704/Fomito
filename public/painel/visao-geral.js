@@ -24,7 +24,7 @@ const CANAIS_VG = [
   ["mesa", "Mesa", "var(--azul)"],
   ["frente", "Frente de caixa", "var(--laranja)"],
 ];
-const vg = { dados: null, erro: "", em: 0, pedido: 0, carregando: false, assinatura: "", gostos: null };
+const vg = { dados: null, erro: "", em: 0, pedido: 0, carregando: false, assinatura: "", gostos: null, pendente: false };
 
 /* O período e a ordem dos mais vendidos ficam lembrados para cada pessoa neste computador.
    O gráfico antigo guardava o período em "fomito.periodoGrafico" (hoje, semana, mes): vira o período da tela. */
@@ -63,7 +63,7 @@ async function carregarVg() {
   } catch (err) { if (meu === vg.pedido) vg.erro = err.message; }
   if (meu !== vg.pedido) return;
   Object.assign(vg, { carregando: false, em: Date.now(), assinatura });
-  if (!$('[data-secao="dashboard"].secao')?.hidden) desenharVg();
+  if (!$('[data-secao="dashboard"].secao')?.hidden) desenharVgSePuder();
 }
 
 /* ---------- Ajudantes ---------- */
@@ -161,11 +161,7 @@ function alertasVg() {
       lista.push({ ir: "caixa", cor: "vermelho", icone: "relogio", texto: `${k.nome} aberto desde ${desde}`, dica: "Feche o caixa do dia anterior em Caixas" });
     }
   }
-  if (podeVer("comandas")) {
-    for (const c of Fomito.comandas.abertas().filter((x) => x.pediuConta).sort((a, b) => (a.contaPedidaEm || 0) - (b.contaPedidaEm || 0))) {
-      lista.push({ ir: "comandas", cor: "azul", icone: "conta", texto: `${Fomito.comandas.mesaTexto(c.mesa)} pediu a conta${c.contaPedidaEm ? ` há ${minutosVg(c.contaPedidaEm)} min` : ""}` });
-    }
-  }
+  /* A conta pedida fica só na faixa (o item "Contas pedidas", em azul): no alerta ela aparecia duas vezes (revisão de 07/12) */
   return lista;
 }
 
@@ -288,7 +284,10 @@ function ligarGraficoVg(caixa, d) {
     dica.classList.toggle("grafico__dica--dir", esq < 28);
     dica.classList.toggle("grafico__dica--baixo", topo < 34);
   };
-  const esconder = () => { ponto.hidden = true; dica.hidden = true; guia.style.display = "none"; };
+  const esconder = () => {
+    ponto.hidden = true; dica.hidden = true; guia.style.display = "none";
+    if (vg.pendente) desenharVgSePuder();
+  };
   const mover = (e) => {
     const r = caixa.getBoundingClientRect();
     const xv = ((e.clientX - r.left) / r.width) * L;
@@ -414,8 +413,25 @@ function renderDashboard() {
   const d = vg.dados;
   const velho = !d || d.periodo.nome !== gostosVg().periodo || Date.now() - vg.em > 60000 || assinaturaVendasVg() !== vg.assinatura;
   if (velho && !vg.carregando) carregarVg();
+  desenharVgSePuder();
+}
+/* Com a dica do gráfico aberta (mouse ou dedo em cima), o redesenho espera: refazer a página sumiria com ela.
+   Quando a dica fecha, desenha o que ficou pendente (revisão de 07/12) */
+const dicaAbertaVg = () => !!document.querySelector('[data-secao="dashboard"].secao .vg-graf .grafico__dica:not([hidden])');
+function desenharVgSePuder() {
+  if (dicaAbertaVg()) { vg.pendente = true; return; }
+  vg.pendente = false;
   desenharVg();
 }
+/* No toque, a dica fica aberta até tocar fora do gráfico: aí ela fecha e o redesenho pendente acontece */
+document.addEventListener("pointerdown", (e) => {
+  if (!dicaAbertaVg() || e.target.closest?.(".vg-graf__desenho")) return;
+  const caixa = document.querySelector('[data-secao="dashboard"].secao .vg-graf__desenho');
+  caixa.querySelector(".grafico__dica").hidden = true;
+  caixa.querySelector(".grafico__ponto--mouse").hidden = true;
+  caixa.querySelector(".grafico__guia").style.display = "none";
+  if (vg.pendente) desenharVgSePuder();
+});
 /* O "há X min" da faixa anda sozinho, e os números são pedidos de novo a cada minuto com a página aberta */
 setInterval(() => { if (!$('[data-secao="dashboard"].secao')?.hidden && document.visibilityState !== "hidden") renderDashboard(); }, 30000);
 

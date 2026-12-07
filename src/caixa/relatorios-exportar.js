@@ -110,10 +110,16 @@ const QUADROS = {
   receber(r) {
     const linhas = r.itens.map((x) => ({ k: '', c: [dataBR(x.previsto), x.nome, x.caixaNome, String(x.qtd), R(x.bruto), R(x.taxa), R(x.liquido)] }));
     linhas.push({ k: 'total', c: ['Total', '', '', String(r.itens.reduce((s, x) => s + x.qtd, 0)), R(r.total.bruto), R(r.total.taxa), R(r.total.liquido)] });
+    /* 07/12 (revisão): os convênios em aberto, como a tela mostra (só vêm para quem vê Convênios: src/caixa/relatorios.js) */
+    const conv = r.convenios;
+    const tabConv = conv ? [{ titulo: 'Convênios em aberto', colunas: ['Cliente', 'Empresa', 'Fechamento', 'Compras', 'Fechamento chegou', 'Em aberto'],
+      linhas: [...conv.lista.map((x) => ({ k: '', c: [x.nome, x.empresa || '', `Dia ${x.diaFechamento}`, String(x.compras ?? ''), x.vencido ? R(x.vencido) : '', R(x.devido)] })),
+        { k: 'total', c: ['Total', '', '', '', R(conv.vencido), R(conv.devido)] }] }] : [];
     return {
-      tabelas: [{ colunas: ['Previsto para', 'Forma', 'Caixa', 'Vendas', 'Bruto', 'Taxa', 'Líquido'], linhas }],
+      tabelas: [{ ...(conv ? { titulo: 'Maquininhas e Pix' } : {}), colunas: ['Previsto para', 'Forma', 'Caixa', 'Vendas', 'Bruto', 'Taxa', 'Líquido'], linhas }, ...tabConv],
       soma: [['Bruto', r.total.bruto, '−'], ['Taxas', r.total.taxa, '='], ['Líquido a receber', r.total.liquido, 'total']],
-      info: [['A partir de', dataBR(r.data)], ...(r.proximo ? [['Próximo recebimento', `${dataBR(r.proximo.data)}: R$ ${numero(r.proximo.valor)}`]] : [])],
+      info: [['A partir de', dataBR(r.data)], ...(r.proximo ? [['Próximo recebimento', `${dataBR(r.proximo.data)}: R$ ${numero(r.proximo.valor)}`]] : []),
+        ...(conv ? [['Convênios em aberto', `R$ ${numero(conv.devido)} (${conv.lista.length})`], ['Fechamento chegou', `R$ ${numero(conv.vencido)} (${conv.qtdVencido})`]] : [])],
     };
   },
   descontos(r, nomesFormas = FORMAS) {

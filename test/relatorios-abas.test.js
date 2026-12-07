@@ -111,7 +111,7 @@ test('Relatórios em 4 abas: Vendas, lista, Equipe, A receber, desconto devolvid
     /* A soma das linhas do cliente bate com a conta dele: desconto do acerto − desconto devolvido */
     const conta = await s.extratoConvenio(TEL);
     const daConta = c2(conta.pagos.reduce((x, p) => x + Number(p.desconto || 0), 0)) - c2(conta.descontoDevolvido);
-    const doRelatorio = d.lista.filter((x) => x.devolvido ? x.telefone === TEL : /Quênia/.test(x.descricao)).reduce((x, l) => x + (l.devolvido ? -l.devolvido : -l.diferenca), 0);
+    const doRelatorio = d.lista.filter((x) => x.devolvido ? x.pedido === b.num : /Quênia/.test(x.descricao)).reduce((x, l) => x + (l.devolvido ? -l.devolvido : -l.diferenca), 0);
     assert.equal(doRelatorio, daConta);
     assert.equal(daConta, 0);
     /* Visão geral e Relatórios › Vendas: o mesmo total de descontos */

@@ -88,8 +88,9 @@ test('Visão geral › Agora: cada item só para quem vê a tela de destino; os 
   assert.deepEqual(itens.map((x) => x.ir), ['pedidos:novo', 'pedidos:preparo', 'pedidos:pronto', 'pedidos:pronto', 'comandas', 'comandas']);
   vm.runInContext('vg.dados = { convenios: { qtd: 2, valor: 18450 } }', tudo);
   const alertas = valor(tudo, 'alertasVg()');
-  assert.deepEqual(alertas.map((a) => a.texto), ['2 convênios com fechamento chegou · R$ 184,50', 'Caixa do motoboy aberto desde ontem', 'Mesa 07 pediu a conta há 2 min']);
-  assert.deepEqual(alertas.map((a) => a.ir), ['convenios', 'caixa', 'comandas']);
+  /* A conta pedida fica só na faixa (item "Contas pedidas"), não também no alerta (revisão de 07/12) */
+  assert.deepEqual(alertas.map((a) => a.texto), ['2 convênios com fechamento chegou · R$ 184,50', 'Caixa do motoboy aberto desde ontem']);
+  assert.deepEqual(alertas.map((a) => a.ir), ['convenios', 'caixa']);
   /* Só Pedidos: sem as mesas, sem os alertas de convênio, caixa e conta */
   const soPedidos = contexto({ telas: ['pedidos'], estado, pedidos, abertas });
   rodar(soPedidos, 'painel/visao-geral.js');
@@ -147,11 +148,10 @@ test('Relatórios: o filtro das 9 abas antigas vira o das 4 novas (e fica salvo 
     assert.equal(f.visao, 'mes');
     assert.equal(JSON.parse(guardado['fomito.filtroRel.ana']).v, 2, 'salvo já convertido');
   }
-  /* "Ontem" não é mais um chip: vira as datas de ontem */
-  const ontem = diaLocal(new Date(Date.now() - 86400000));
+  /* "Ontem" não é mais um chip: vira "Hoje" (revisão de 07/12: uma data fixa ficaria presa no dia da conversão) */
   const ctx = contexto({ guardado: { 'fomito.filtroRel.ana': JSON.stringify({ aba: 'formas', periodo: 'ontem' }) } });
   rodar(ctx, 'painel/relatorios.js');
-  assert.deepEqual(valor(ctx, '[filtroRel().periodo, filtroRel().de, filtroRel().ate]'), ['personalizado', ontem, ontem]);
+  assert.deepEqual(valor(ctx, '[filtroRel().periodo, filtroRel().de, filtroRel().ate]'), ['hoje', '', '']);
   /* O filtro novo (v: 2) fica como está */
   const novo = contexto({ guardado: { 'fomito.filtroRel.ana': JSON.stringify({ v: 2, aba: 'equipe', periodo: '7dias', comparar: true }) } });
   rodar(novo, 'painel/relatorios.js');
@@ -194,7 +194,16 @@ test('Relatórios: o detalhe de forma, categoria, dia, garçom e pessoa abre na 
   const fonte = ler('painel/relatorios.js');
   for (const tipo of ['forma', 'categoria', 'dia', 'garcom', 'pessoa']) assert.match(fonte, new RegExp(`data-detalhe-rel="${tipo}"`), tipo);
   assert.equal((fonte.match(/sobreposicao sobreposicao--lado/g) || []).length, 1, 'uma janela só (abrirDetalheRel)');
-  assert.match(fonte, /if \(detalhe\) return detalheRel\(detalhe\.dataset\.detalheRel, detalhe\.dataset\.valor\);/);
+  assert.match(fonte, /if \(detalhe\) \{ rel\.origemDetalhe = detalhe; return detalheRel\(detalhe\.dataset\.detalheRel, detalhe\.dataset\.valor\); \}/);
+  /* Revisão de 07/12: linhas e barras pelo teclado (tabindex e Enter), o foco preso na folha e de volta a quem abriu */
+  assert.equal((fonte.match(/<tr class="linha-clicavel" data-detalhe-rel=/g) || []).length, 0, 'toda linha de detalhe tem tabindex');
+  assert.equal((fonte.match(/<tr class="linha-clicavel" tabindex="0" data-detalhe-rel=/g) || []).length, 4);
+  assert.match(fonte, /<rect class="rl-barra .{0,60} tabindex="0" role="button" data-detalhe-rel="dia"/);
+  assert.match(fonte, /\[data-secao="relatorios"\]\.secao \[data-detalhe-rel\]'\);/, 'Enter abre o detalhe da linha ou da barra');
+  const abrir = fonte.slice(fonte.indexOf('function abrirDetalheRel'), fonte.indexOf('const horaRel'));
+  assert.match(abrir, /Fomito\.prenderFoco\(e, folha\)/, 'Tab fica dentro da folha');
+  assert.match(abrir, /volta\?\.focus\(\)/, 'ao fechar, o foco volta para a linha ou a barra');
+  assert.doesNotMatch(abrir, /style="/, 'sem style fixo na folha');
 });
 
 test('padrão de design: sem cor em hex no código novo; filtros em chip-forma', () => {

@@ -62,11 +62,10 @@ const relVeClientes = () => pode("tela.clientes");
 const relVeValores = () => pode("caixa.saldos");
 const relAbas = () => REL_ABAS;
 const relMaisOpcoes = () => [["categorias", "Categorias"], ["produtos", "Produtos"], ...(relVeClientes() ? [["clientes", "Clientes"]] : [])];
-const rel = { filtro: null, dados: null, anterior: null, erro: "", carregando: false };
+const rel = { filtro: null, dados: null, anterior: null, erro: "", carregando: false, origemDetalhe: null };
 
 const chaveFiltroRel = () => `fomito.filtroRel.${usuarioLogado.usuario || usuarioLogado.nome || ""}`;
-const ontemRel = () => { const d = new Date(); d.setDate(d.getDate() - 1); return diaLocal(d); };
-/** O filtro salvo das abas antigas (sem a versão 2) vira o das abas novas: a aba e o período ("Ontem" vira as datas de ontem) */
+/** O filtro salvo das abas antigas (sem a versão 2) vira o das abas novas: a aba e o período ("Ontem" vira "Hoje") */
 function converterFiltroRel(salvo) {
   if (!salvo || typeof salvo !== "object") return {};
   if (salvo.v === 2) return salvo;
@@ -74,7 +73,8 @@ function converterFiltroRel(salvo) {
   const novo = { ...salvo, v: 2, aba };
   if (sub) novo.sub = sub;
   if (mais) novo.mais = mais;
-  if (salvo.periodo === "ontem") Object.assign(novo, { periodo: "personalizado", de: ontemRel(), ate: ontemRel() });
+  /* "Ontem" não é chip agora: vira "Hoje" (uma data fixa ficaria presa no dia da conversão; revisão de 07/12) */
+  if (salvo.periodo === "ontem") novo.periodo = "hoje";
   return novo;
 }
 function filtroRel() {
@@ -353,7 +353,7 @@ function cardFormasRel(r) {
       ${r.formas.length ? `<div class="tabela-rolagem"><table class="tabela rl-tabela">
         <thead><tr><th>Forma</th><th class="dir">Vendas</th><th class="dir">Taxa</th><th class="dir">Líquido</th><th class="dir">%</th></tr></thead>
         <tbody>${r.formas.map((x) => `
-          <tr class="linha-clicavel" data-detalhe-rel="forma" data-valor="${finEsc(x.forma)}" title="Ver as vendas em ${finEsc(x.nome)}">
+          <tr class="linha-clicavel" tabindex="0" data-detalhe-rel="forma" data-valor="${finEsc(x.forma)}" title="Ver as vendas em ${finEsc(x.nome)}">
             <td data-rotulo="Forma"><span class="forte">${finEsc(x.nome)}</span> <span class="fraco pequeno">${x.qtd}</span></td>
             ${celRel(x.valor, "", "Vendas")}${x.forma === "convenio" ? `<td class="dir num fraco" data-rotulo="Taxa">—</td>` : celRel(x.taxa, "suave", "Taxa")}
             <td class="dir num forte" data-rotulo="Líquido">${reaisRel(x.liquido)}</td><td class="dir num" data-rotulo="%">${pctRel(x.pct)}</td>
@@ -379,7 +379,7 @@ function cardMaisVendidoRel(r) {
     tabela = r.categorias.length ? `<div class="tabela-rolagem"><table class="tabela rl-tabela">
       <thead><tr><th>Categoria</th><th class="dir">Qtd.</th><th class="dir">Vendas</th><th class="rl-col-barra">Participação</th></tr></thead>
       <tbody>${r.categorias.map((k) => `
-        <tr class="linha-clicavel" data-detalhe-rel="categoria" data-valor="${finEsc(k.id)}" title="Ver os produtos de ${finEsc(k.nome)}">
+        <tr class="linha-clicavel" tabindex="0" data-detalhe-rel="categoria" data-valor="${finEsc(k.id)}" title="Ver os produtos de ${finEsc(k.nome)}">
           <td data-rotulo="Categoria"><span class="forte">${finEsc(k.nome)}</span></td><td class="dir num" data-rotulo="Qtd.">${k.qtd}</td>${celRel(k.valor, "", "Vendas")}
           <td class="rl-col-barra" data-rotulo="Participação"><span class="rl-barra-pct"><span class="vg-trilho"><span style="width:${Math.max(1, k.pct)}%"></span></span><span class="num pequeno">${pctRel(k.pct)}</span></span></td>
         </tr>`).join("")}</tbody>
@@ -754,7 +754,7 @@ function abaEquipe(d, ant) {
         <div class="tabela-rolagem">
           <table class="tabela rel-tabela rl-tabela">
             <thead><tr><th>Garçom</th><th class="dir">Mesas</th><th class="dir">Serviço</th></tr></thead>
-            <tbody>${s.lista.map((x, i) => `<tr class="linha-clicavel" data-detalhe-rel="garcom" data-valor="${i}" title="Ver as mesas de ${finEsc(x.nome)}"><td data-rotulo="Garçom">${finEsc(x.nome)}</td><td class="dir num" data-rotulo="Mesas">${x.mesas}</td><td class="dir num forte" data-rotulo="Serviço">${moedaC(x.valor)}${x.noConvenio ? `<br><span class="pequeno fraco">${moedaC(x.noConvenio)} no convênio</span>` : ""}</td></tr>`).join("") || `<tr><td colspan="3" class="suave rel-vazio">Nenhum serviço neste período.</td></tr>`}</tbody>
+            <tbody>${s.lista.map((x, i) => `<tr class="linha-clicavel" tabindex="0" data-detalhe-rel="garcom" data-valor="${i}" title="Ver as mesas de ${finEsc(x.nome)}"><td data-rotulo="Garçom">${finEsc(x.nome)}</td><td class="dir num" data-rotulo="Mesas">${x.mesas}</td><td class="dir num forte" data-rotulo="Serviço">${moedaC(x.valor)}${x.noConvenio ? `<br><span class="pequeno fraco">${moedaC(x.noConvenio)} no convênio</span>` : ""}</td></tr>`).join("") || `<tr><td colspan="3" class="suave rel-vazio">Nenhum serviço neste período.</td></tr>`}</tbody>
             ${s.lista.length ? `<tfoot><tr class="rel-resultado"><td>Total</td><td class="dir num">${mesas}</td><td class="dir num">${moedaC(s.total)}</td></tr></tfoot>` : ""}
           </table>
         </div>
@@ -765,7 +765,7 @@ function abaEquipe(d, ant) {
           <table class="tabela rel-tabela rl-tabela">
             <thead><tr><th>Pessoa</th><th class="dir">Descontos</th><th class="dir">Acréscimos</th><th class="dir">Cancelamentos</th></tr></thead>
             <tbody>${e.pessoas.map((p, i) => `
-              <tr class="linha-clicavel" data-detalhe-rel="pessoa" data-valor="${i}" title="Ver os descontos e cancelamentos de ${finEsc(p.nome)}">
+              <tr class="linha-clicavel" tabindex="0" data-detalhe-rel="pessoa" data-valor="${i}" title="Ver os descontos e cancelamentos de ${finEsc(p.nome)}">
                 <td data-rotulo="Pessoa"><span class="linha" style="gap:10px"><span class="avatar-mini">${finEsc(iniciais(p.nome))}</span><span class="forte">${finEsc(p.nome)}</span></span></td>
                 <td class="dir num" data-rotulo="Descontos">${p.descontos ? `${moedaC(p.descontos)} <span class="fraco">(${p.qtdDescontos})</span>` : `<span class="rel-zero">–</span>`}</td>
                 <td class="dir num" data-rotulo="Acréscimos">${p.acrescimos ? `${moedaC(p.acrescimos)} <span class="fraco">(${p.qtdAcrescimos})</span>` : `<span class="rel-zero">–</span>`}</td>
@@ -810,7 +810,7 @@ function cardVendasPorDia(r, ant) {
       ${n ? `<div class="rl-barras">
         <svg viewBox="0 0 ${L} ${A}" preserveAspectRatio="none" role="img" aria-label="Vendas por dia${antes ? ", com o período anterior" : ""}">
           ${[0.25, 0.5, 0.75].map((k) => `<line x1="0" x2="${L}" y1="${A * k}" y2="${A * k}" class="rl-grade"/>`).join("")}
-          ${dias.map((x, i) => `<rect class="rl-barra ${x.data === hoje ? "rl-barra--hoje" : ""}" data-detalhe-rel="dia" data-valor="${x.data}" x="${(passo * i + (passo - larg) / 2).toFixed(1)}" y="${y(val(x)).toFixed(1)}" width="${larg.toFixed(1)}" height="${Math.max(val(x) ? 2 : 0, A - y(val(x))).toFixed(1)}" rx="4"><title>${semanaRel(x.data)} ${diaCurtoFin(x.data)}: ${moedaC(x.valor)} · ${x.pedidos} ${x.pedidos === 1 ? "venda" : "vendas"}${antes?.[i] ? ` (anterior: ${moedaC(antes[i].valor)} · ${antes[i].pedidos})` : ""}</title></rect>`).join("")}
+          ${dias.map((x, i) => `<rect class="rl-barra ${x.data === hoje ? "rl-barra--hoje" : ""}" tabindex="0" role="button" data-detalhe-rel="dia" data-valor="${x.data}" x="${(passo * i + (passo - larg) / 2).toFixed(1)}" y="${y(val(x)).toFixed(1)}" width="${larg.toFixed(1)}" height="${Math.max(val(x) ? 2 : 0, A - y(val(x))).toFixed(1)}" rx="4"><title>${semanaRel(x.data)} ${diaCurtoFin(x.data)}: ${moedaC(x.valor)} · ${x.pedidos} ${x.pedidos === 1 ? "venda" : "vendas"}${antes?.[i] ? ` (anterior: ${moedaC(antes[i].valor)} · ${antes[i].pedidos})` : ""}</title></rect>`).join("")}
           ${linha ? `<polyline points="${linha}" class="rl-linha-ant" vector-effect="non-scaling-stroke"/>` : ""}
         </svg>
         <div class="rl-barras__rotulos num" style="--n:${n}">${dias.map((x, i) => `<span>${(n - 1 - i) % salto === 0 ? `${n <= 10 ? `${semanaRel(x.data)} ` : ""}${diaCurtoFin(x.data)}` : ""}</span>`).join("")}</div>
@@ -914,26 +914,37 @@ function ligarGraficoRel(caixa, dias) {
      barra de um dia → as vendas do dia · garçom → as mesas · pessoa → os descontos e cancelamentos dela
    ========================================================================== */
 function abrirDetalheRel(titulo, sub, corpo) {
+  /* Quem abriu (a linha ou a barra): o foco volta para ela ao fechar. Se a tela foi redesenhada, volta para a nova, pelo mesmo detalhe */
+  const origem = rel.origemDetalhe || document.activeElement;
+  const seletor = origem?.dataset?.detalheRel ? `[data-detalhe-rel="${origem.dataset.detalheRel}"][data-valor="${CSS.escape(origem.dataset.valor || "")}"]` : "";
+  rel.origemDetalhe = null;
   document.querySelector(".rl-detalhe")?.remove();
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--lado rl-detalhe";
   camada.innerHTML = `
     <div class="folha folha--lado" role="dialog" aria-modal="true" aria-label="${finEsc(titulo)}">
-      <div class="folha__topo"><div class="pilha" style="gap:0;min-width:0"><h2>${finEsc(titulo)}</h2>${sub ? `<span class="pequeno suave">${sub}</span>` : ""}</div>
+      <div class="folha__topo"><div class="pilha rl-detalhe__titulo"><h2>${finEsc(titulo)}</h2>${sub ? `<span class="pequeno suave">${sub}</span>` : ""}</div>
         <button type="button" class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
       <div class="rl-detalhe__corpo">${corpo}</div>
     </div>`;
-  const fechar = () => { camada.remove(); document.removeEventListener("keydown", tecla); };
-  const tecla = (e) => { if (e.key === "Escape") fechar(); };
+  const fechar = () => {
+    camada.remove();
+    document.removeEventListener("keydown", tecla, true);
+    const volta = origem && document.contains(origem) ? origem : seletor ? document.querySelector(`[data-secao="relatorios"].secao ${seletor}`) : null;
+    volta?.focus();
+  };
+  /* Esc fecha; Tab e Shift+Tab ficam dentro da folha (como a janela de conta.js) */
+  const folha = camada.querySelector(".folha");
+  const tecla = (e) => { if (e.key === "Escape") { e.stopPropagation(); fechar(); } else Fomito.prenderFoco(e, folha); };
   camada.addEventListener("click", (e) => { if (e.target === camada || e.target.closest("[data-fechar]")) fechar(); });
-  document.addEventListener("keydown", tecla);
+  document.addEventListener("keydown", tecla, true);
   document.body.appendChild(camada);
   camada.querySelector("[data-fechar]").focus();
   return camada;
 }
 const linhaDetalheRel = (esq, sub, dir, dirSub = "") => `
-  <div class="rl-detalhe__linha"><div class="pilha" style="gap:1px;min-width:0"><span class="forte">${esq}</span>${sub ? `<span class="pequeno fraco">${sub}</span>` : ""}</div>
-    <div class="pilha rl-detalhe__valor" style="gap:1px"><span class="num forte">${dir}</span>${dirSub ? `<span class="pequeno fraco num">${dirSub}</span>` : ""}</div></div>`;
+  <div class="rl-detalhe__linha"><div class="pilha rl-detalhe__texto"><span class="forte">${esq}</span>${sub ? `<span class="pequeno fraco">${sub}</span>` : ""}</div>
+    <div class="pilha rl-detalhe__valor"><span class="num forte">${dir}</span>${dirSub ? `<span class="pequeno fraco num">${dirSub}</span>` : ""}</div></div>`;
 const horaRel = (ms) => (ms ? new Date(ms).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "");
 
 /** Forma ou dia: as vendas vêm do servidor (relatório "lista", com o mesmo filtro de caixas e período) */
@@ -1017,15 +1028,18 @@ document.addEventListener("click", (e) => {
   const ir = alvo("[data-ir-rel]");
   if (ir) return abrirSecao(ir.dataset.irRel);
   const detalhe = alvo("[data-detalhe-rel]");
-  if (detalhe) return detalheRel(detalhe.dataset.detalheRel, detalhe.dataset.valor);
+  if (detalhe) { rel.origemDetalhe = detalhe; return detalheRel(detalhe.dataset.detalheRel, detalhe.dataset.valor); }
   const cliente = alvo("[data-cliente-rel]");
   if (cliente && relVeClientes()) return abrirCliente(cliente.dataset.clienteRel); // a ficha (clientes.js)
 });
-/* Barra do gráfico com o teclado (Enter ou espaço): as vendas do dia */
+/* Linha ou barra com o teclado (Enter ou espaço): o mesmo detalhe do toque */
 document.addEventListener("keydown", (e) => {
-  if ((e.key !== "Enter" && e.key !== " ") || !e.target.closest?.('[data-secao="relatorios"].secao .rl-barra')) return;
+  if (e.key !== "Enter" && e.key !== " ") return;
+  const alvo = e.target.closest?.('[data-secao="relatorios"].secao [data-detalhe-rel]');
+  if (!alvo || alvo !== e.target) return;
   e.preventDefault();
-  detalheRel("dia", e.target.dataset.valor);
+  rel.origemDetalhe = alvo;
+  detalheRel(alvo.dataset.detalheRel, alvo.dataset.valor);
 });
 
 document.addEventListener("change", (e) => {

@@ -5735,7 +5735,7 @@ Decisão do dono (seção 26 do `PLANO-CAIXA-E-CONFIGURACOES.md`, "Visão geral 
 ### Visão geral
 
 - **Faixa "Agora"** (do `/estado`, que a tela já recebe): **Novos** (o mais antigo há quanto tempo), **Em preparo** (média), **Prontos** (entrega, retirada, mesa), **Em rota** (com qual motoboy), **Mesas abertas** (de quantas) e **Contas pedidas** (a primeira mesa e há quanto tempo). Tocar abre a tela já no lugar: Pedidos na coluna certa (com um destaque rápido), Comandas. Cada item só aparece para quem vê a tela de destino (Pedidos ou Comandas).
-- **Alertas** embaixo, só quando existem: convênios com **"Fechamento chegou"** (quantos e a soma; abre Convênios já nesse filtro; só para quem vê Convênios), **caixa aberto de dia anterior** (abre Caixas; só para quem vê Caixas) e **conta pedida** (abre Comandas).
+- **Alertas** embaixo, só quando existem: convênios com **"Fechamento chegou"** (quantos e a soma; abre Convênios já nesse filtro; só para quem vê Convênios), **caixa aberto de dia anterior** (abre Caixas; só para quem vê Caixas). A conta pedida fica só na faixa, em **Contas pedidas** (revisão abaixo).
 - **Período único**: Hoje, Ontem, 7 dias e 30 dias, para todos os números. Fica lembrado por pessoa neste computador (`fomito.visaoGeral.<usuário>`); o período do gráfico antigo (`fomito.periodoGrafico`) vira o da tela na primeira vez.
 - **Comparação**: com o mesmo período da semana anterior. Hoje × o mesmo dia da semana passada **até a mesma hora** (o dia inteiro fica na linha do gráfico); Ontem × o mesmo dia da semana passada; 7 e 30 dias × os 7 e os 30 dias anteriores.
 - **Números**: Faturamento, Pedidos, Ticket médio e Tempo de preparo, cada um com ▲/▼ verde ou vermelho pelo que é bom (no tempo de preparo, subir é ruim e a variação vai em minutos), a minilinha de tendência e uma linha curta embaixo (o valor da comparação; os pedidos por canal; o pico do preparo). Tocar abre **Relatórios › Vendas** no mesmo período (Hoje e 7 dias como os chips de lá; Ontem e 30 dias como datas).
@@ -5749,7 +5749,7 @@ Decisão do dono (seção 26 do `PLANO-CAIXA-E-CONFIGURACOES.md`, "Visão geral 
 
 - **Vendas** (Quanto vendi, de quê e como pagaram), **Caixa** (Onde está o dinheiro), **A receber** (maquininhas e convênios) e **Equipe** (serviço, descontos e cancelamentos por pessoa).
 - **Filtro único no topo**, para todas as abas: período em chips (**Hoje**, **7 dias**, **Este mês**, **Mês passado**, **Período** com as datas), os caixas, **Comparar com o período anterior** (do mesmo tamanho, logo antes) e **Exportar** (o mesmo menu de Movimentações e Fechamentos: CSV e PDF de cada relatório da aba). Em A receber o período fica desligado (vai de hoje em diante).
-- O filtro fica lembrado por pessoa (`fomito.filtroRel.<usuário>`, agora com `v: 2`). **O filtro salvo das 9 abas antigas é convertido** na primeira vez: a aba antiga vira a nova (Categorias, Fluxo diário, Saldo e Sessões → Caixa na subseção certa; Formas e Descontos → Vendas; A receber → A receber; Serviço → Equipe; Clientes → Vendas › O que mais vendeu › Clientes), e o período "Ontem" (que não é chip agora) vira as datas de ontem.
+- O filtro fica lembrado por pessoa (`fomito.filtroRel.<usuário>`, agora com `v: 2`). **O filtro salvo das 9 abas antigas é convertido** na primeira vez: a aba antiga vira a nova (Categorias, Fluxo diário, Saldo e Sessões → Caixa na subseção certa; Formas e Descontos → Vendas; A receber → A receber; Serviço → Equipe; Clientes → Vendas › O que mais vendeu › Clientes), e o período "Ontem" (que não é chip agora) vira "Hoje" (revisão abaixo).
 - **Cada aba**: números no topo com a variação (com "Comparar" ligado), um gráfico e as tabelas. Vendas: **Vendas por dia** (barras, com a linha tracejada do período anterior; alterna **Valor** e **Pedidos**). Caixa: o saldo no fim de cada dia. A receber: os próximos recebimentos por data.
 - **Detalhe ao tocar**: numa **janela lateral (folha)**, o mesmo jeito em todas: forma → as vendas daquela forma; categoria → os produtos; dia (barra ou linha) → as vendas do dia; garçom → as mesas dele; pessoa → os descontos e cancelamentos dela.
 - **Equipe** (novo): **Descontos e cancelamentos por pessoa** (descontos e acréscimos de quem cobrou ou corrigiu; pedidos cancelados e mesas liberadas sem conta, por quem cancelou), ao lado do Serviço por garçom.
@@ -5812,3 +5812,56 @@ Todas as telas (Visão geral em Hoje, 7 e 30 dias; Relatórios em Vendas, Vendas
 - `test/telas-visao-relatorios.test.js` (novo, telas): o período lembrado por pessoa e o do gráfico antigo; cada item do Agora só para quem vê o destino e os alertas só quando existem; a variação (no preparo, subir é ruim) e a linha Caixas pelas regras da página Caixas; **a conversão do filtro das 9 abas antigas**; cada aba pede os seus relatórios e o período anterior tem o mesmo tamanho; o detalhe na mesma folha; sem cor em hex e filtros em `chip-forma`.
 - Atualizados, protegendo o mesmo de antes: `respostas-dono-0712-caixa` (o total de descontos ganhou `devolvido` e `qtdDevolvidos`, zerados ali), `dinheiro-final`, `etapa3-frente-venda`, `etapa3-lote11`, `etapa3-revisao-final`, `permissoes-lote2`, `telas-clientes-convenios` e `telas-final` (os números da Visão geral passaram do `/estado` para `GET /api/visao-geral`; as abas antigas viraram as novas).
 - Suíte: **912 testes, todos passando** (eram 881).
+
+### Revisão independente · correções (07/12)
+
+A revisão confirmou que os números principais batem em centavos com o caixa, mas deu "não pronto". Corrigido:
+
+**Números**
+- **Mesa liberada sem conta** entrava em Cancelados com R$ 0 (ao liberar, o total da mesa vira 0). Agora vale a soma dos itens que saíram dela (`dados.cancelamentos`).
+- **Cancelado pelo valor cobrado**, não pelo preço cheio. Vale o "outro valor" do recebimento (`ajusteValor.cobrado`); sem ele, o total com o desconto ou o acréscimo do pedido (`ajustePedido`). Ex.: venda da Frente cobrada R$ 20,00 e desfeita = R$ 20,00; a v1 do dia completo, cobrada R$ 25,50 = R$ 25,50, não R$ 28,33.
+- **Venda no convênio com o caixa juntado**: ela mudava de dia, porque o `juntarCaixa` reescreve o dia do turno. Agora o dia é o dia da loja da hora da venda; sem a hora (registro antigo), vale o dia do turno. O Serviço por garçom (a parte paga no convênio) segue a mesma regra. Antes ele usava a data do relógio em que a mesa fechou e divergia da Visão geral entre a meia-noite e a virada do dia.
+- **Quantidade de descontos**: Vendas conta como o relatório Descontos (por venda, com o ajuste e as correções; inclui o desconto do recebimento do convênio). Os acréscimos também.
+- **Exportar › A receber** leva os convênios, como a tela: a tabela "Convênios em aberto" e os totais no cabeçalho. Só para quem vê Convênios.
+
+**Permissão**
+- `GET /api/visao-geral` não manda mais o **por forma**. A tela não usava, e a parte em dinheiro revelava o esperado da gaveta a quem não vê os saldos.
+- A linha do desconto devolvido não leva mais o telefone do cliente.
+
+**Desempenho** (o teste de volume do revisor: 1 ano, 55 mil pedidos, 14,6 mil mesas e 365 turnos antigos, no banco local)
+
+| | Antes | Depois |
+|---|---|---|
+| Visão geral · Hoje | 256 / 195 ms | 375 / 269 ms |
+| Visão geral · 7 dias | 360 / 430 ms | 327 / 308 ms |
+| Visão geral · 30 dias | 2079 / 1132 ms | 353 / 381 ms |
+| Relatórios › Vendas (mês) | 192 ms | 43 ms |
+
+- Cada período é lido uma vez só. Em Hoje, o corte "até agora" da comparação é feito em memória (antes eram três leituras). O código fica em `src/caixa/vendas.js`: `carregar` e `calcular`.
+- O tempo de preparo e as mesas leem só a faixa de datas, pelos índices de `criado_em` e de `aberta_em`. O índice `comandas_aberta_em` é novo, no fim do `schema.sql`. Também leem só os campos usados.
+- O desconto devolvido usa o índice de status.
+- A conta da hora de cada venda guarda o fuso por hora; era o que custava meio segundo em 30 dias.
+- `porDia` e `porHora` agrupam com um `Map`.
+- A rota guarda a Visão geral de cada período por 30 s e joga fora quando chega um aviso de mudança (`src/avisos.js`, `versao`).
+- Vendas e Equipe (e o detalhe de uma forma ou de um dia) aceitam até 366 dias.
+
+**Tela**
+- **Folha do detalhe**:
+  - o foco fica preso dentro dela (`Fomito.prenderFoco`);
+  - ao fechar, o foco volta para a linha ou a barra que a abriu;
+  - as linhas e as barras recebem o foco pelo teclado e abrem com Enter;
+  - a folha não tem mais `style` fixo.
+- O filtro antigo "Ontem" vira **Hoje** (antes virava uma data fixa).
+- O redesenho de 30 s da Visão geral espera enquanto a dica do gráfico está aberta e desenha quando ela fecha (ao tirar o mouse ou tocar fora).
+- **Contas pedidas** aparece só na faixa Agora (não mais também nos alertas).
+- Os chips Quantidade e Valor, e os de Relatórios (Valor e Pedidos; Categorias, Produtos e Clientes), voltaram ao tamanho padrão de 13 px.
+- Conferido no Chromium sem janela, em 1280 px: Enter na linha abre a folha, o Tab fica dentro dela e o Esc devolve o foco à linha (e à barra). A dica continua aberta durante o redesenho. Em 390, 1280 e 1366 px, nenhuma tela rola para o lado nem tem texto cortado.
+
+**Testes**
+- `test/visao-relatorios-revisao.test.js` (novo, os casos do revisor): a mesa liberada sem conta; a venda desfeita pelo valor cobrado (e a Equipe igual); a quantidade de descontos com o recebimento do convênio; a exportação de A receber com os convênios (e sem eles para quem não vê Convênios); a Visão geral sem o por forma e a linha devolvida sem o telefone; o caixa juntado; cada período lido uma vez; a rota guardada por 30 s e jogada fora no aviso; o limite de 366 dias e o `porDia` somando o total.
+- `test/visao-relatorios-dia-completo.test.js` (novo, o dia completo do revisor): a Visão geral bate em centavos com o Total de vendas dos turnos, com Vendas, Descontos (valor e quantidade), Serviço, Equipe, o gráfico e o CSV. A conferência é feita antes de fechar, depois de fechar, no dia seguinte (desfazendo a v1, que entra em Cancelados por R$ 25,50) e em 7 dias.
+- Atualizados:
+  - `visao-geral.test.js`: o por forma conferido pelo módulo; o "até agora" contado depois da meia-noite;
+  - `relatorios-abas.test.js`: a linha devolvida pelo número do pedido, sem o telefone;
+  - `telas-visao-relatorios.test.js`: Ontem vira Hoje; sem o alerta de conta pedida; o teclado e o foco da folha.
+- Suíte: **936 testes, todos passando** (eram 912), rodada depois da meia-noite (entre a meia-noite e a virada do dia da loja, onde estavam as diferenças de dia).

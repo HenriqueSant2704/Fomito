@@ -68,7 +68,10 @@ function enviar() {
   }, Math.max(0, opcoes.intervaloMinimo - opcoes.juntar));
 }
 /** Avisa todas as telas que algo mudou (junta vários avisos seguidos num só). */
+/* Versão dos dados: sobe a cada aviso (a Visão geral joga fora o que guardou: src/visao-geral.js) */
+let versao = 0;
 function avisarMudanca() {
+  versao += 1;
   if (pausa) { pendente = true; return; }
   if (agendado) return;
   agendado = setTimeout(enviar, opcoes.juntar);
@@ -109,4 +112,4 @@ function aoTerminar(limparClientes) {
   };
 }
 
-module.exports = { assinar, avisarMudanca, configurar, marcar, responder, aoTerminar, total: () => ouvintes.size, conexoesPorIp: () => new Map(abertasPorIp) };
+module.exports = { assinar, avisarMudanca, versao: () => versao, configurar, marcar, responder, aoTerminar, total: () => ouvintes.size, conexoesPorIp: () => new Map(abertasPorIp) };

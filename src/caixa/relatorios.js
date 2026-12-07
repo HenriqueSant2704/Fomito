@@ -312,10 +312,17 @@ async function servico(q, usuario) {
   [f.caixas, f.periodo.de, f.periodo.ate]);
   /* Lote 9b (revisão): a parte do serviço paga no CONVÊNIO não entra no caixa, mas é dos garçons: vem das comandas fechadas
      no período (dados.pagamentosConvenio[].servico, com os pesos), só com todos os caixas (ela não está em caixa nenhum) */
-  const { rows: conv } = f.todos ? await db.query(`
-    SELECT c.numero AS comanda, to_char(c.fechada_em AT TIME ZONE '${require('./dinheiro').FUSO}', 'YYYY-MM-DD') AS data, p AS pagamento FROM comandas c, jsonb_array_elements(COALESCE(c.dados->'pagamentosConvenio', '[]'::jsonb)) p
-    WHERE NOT c.aberta AND (p->>'servico') IS NOT NULL AND (c.fechada_em AT TIME ZONE '${require('./dinheiro').FUSO}')::date BETWEEN $1 AND $2`,
+  /* Revisão de 07/12: o dia é o dia da loja da hora do pagamento (o mesmo da Visão geral e de Vendas: src/caixa/vendas.js);
+     depois da meia-noite, a mesa fechada ainda é do dia anterior até a virada. Sem a hora, o dia da loja do fechamento. */
+  const FUSO_ = require('./dinheiro').FUSO;
+  const { rows: convTodos } = f.todos ? await db.query(`
+    SELECT c.numero AS comanda, (extract(epoch FROM c.fechada_em) * 1000)::bigint AS fechada, p AS pagamento FROM comandas c, jsonb_array_elements(COALESCE(c.dados->'pagamentosConvenio', '[]'::jsonb)) p
+    WHERE NOT c.aberta AND c.fechada_em >= ($1::date - 1)::timestamp AT TIME ZONE '${FUSO_}' AND c.fechada_em < ($2::date + 2)::timestamp AT TIME ZONE '${FUSO_}'
+      AND (p->>'servico') IS NOT NULL`,
   [f.periodo.de, f.periodo.ate]) : { rows: [] };
+  const diaDaLoja = (ms) => require('../turno').diaDaLoja(Number(ms));
+  const conv = convTodos.map((x) => ({ ...x, data: diaDaLoja(Number(x.pagamento.hora) > 0 ? x.pagamento.hora : x.fechada) }))
+    .filter((x) => x.data >= f.periodo.de && x.data <= f.periodo.ate);
   /* Lote 9b: agrupa pelo LOGIN quando há (o nome atual vem da equipe: garçom renomeado continua o mesmo); senão, pelo nome */
   const { rows: equipe } = await db.query('SELECT usuario, nome FROM usuarios');
   const nomeAtual = Object.fromEntries(equipe.map((u) => [String(u.usuario).toLowerCase(), u.nome]));
@@ -450,8 +457,15 @@ async function descontos(q, usuario) {
    A venda paga no convênio não está em caixa nenhum: entra só com todos os caixas. */
 const vendasDoPeriodo = require('./vendas');
 const nomesDasFormas = async () => ({ ...FORMAS, convenio: 'Convênio', ...(await formasCad.nomes()) });
-async function vendas(q, usuario) {
+/* Vendas, a lista e a Equipe leem cada venda do período: até 366 dias (revisão de 07/12; o caixa continua sem limite) */
+const MAX_DIAS_VENDAS = 366;
+async function filtroVendas(q, usuario) {
   const f = await filtro(q, usuario);
+  if (vendasDoPeriodo.diasEntre(f.periodo.de, f.periodo.ate) > MAX_DIAS_VENDAS) falhar(400, `Escolha um período de até ${MAX_DIAS_VENDAS} dias.`);
+  return f;
+}
+async function vendas(q, usuario) {
+  const f = await filtroVendas(q, usuario);
   const x = await vendasDoPeriodo.doPeriodo(f.periodo, { caixas: f.todos ? null : f.caixas });
   const n = x.numeros;
   const NOMES = await nomesDasFormas();
@@ -470,7 +484,7 @@ async function vendas(q, usuario) {
 
 /* ---------- As vendas de uma forma ou de um dia (o detalhe de Relatórios › Vendas) ---------- */
 async function listaVendas(q, usuario) {
-  const f = await filtro(q, usuario);
+  const f = await filtroVendas(q, usuario);
   const forma = q.forma ? String(q.forma) : null;
   const doDia = q.dia ? String(q.dia) : null;
   if (doDia && !diaValido(doDia)) falhar(400, 'Escolha o dia.');
@@ -491,7 +505,7 @@ async function listaVendas(q, usuario) {
    Cancelamentos: os pedidos cancelados e as mesas liberadas sem conta do período (src/caixa/vendas.js), por quem cancelou.
    Não dependem de caixa: o filtro de caixas vale para os descontos. */
 async function equipe(q, usuario) {
-  const f = await filtro(q, usuario);
+  const f = await filtroVendas(q, usuario);
   const d = await descontos(q, usuario);
   const x = await vendasDoPeriodo.doPeriodo(f.periodo, { caixas: f.todos ? null : f.caixas });
   const pessoas = new Map();

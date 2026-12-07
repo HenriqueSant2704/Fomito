@@ -83,7 +83,7 @@ Guarde bem a senha de administrador. Se esquecer e não houver outro administrad
 ### 2.4 Visão geral
 Página inicial do administrador (e de quem tem "Visão geral (faturamento)" no perfil, como o Gerente). Redesenhada em 07/12:
 - **Agora**: Novos, Em preparo, Prontos, Em rota, Mesas abertas e Contas pedidas, com uma linha curta embaixo. Toque para abrir a tela no lugar certo (Pedidos na coluna, Comandas). Cada item só aparece para quem vê a tela de destino.
-- **Alertas**, só quando existem: convênios com **Fechamento chegou** (com a soma; abre Convênios nesse filtro), caixa aberto de dia anterior e mesa que pediu a conta.
+- **Alertas**, só quando existem: convênios com **Fechamento chegou** (com a soma; abre Convênios nesse filtro) e caixa aberto de dia anterior. A mesa que pediu a conta aparece em **Contas pedidas**, na faixa Agora.
 - **Período**: **Hoje**, **Ontem**, **7 dias** ou **30 dias**. Vale para todos os números e fica lembrado para você. A comparação é com o mesmo período da semana anterior (em Hoje, até a mesma hora).
 - **Faturamento**, **Pedidos**, **Ticket médio** e **Tempo de preparo**, com ▲/▼ (verde quando é bom; no tempo de preparo, subir é ruim) e a minilinha. Toque num deles para abrir **Relatórios › Vendas** no mesmo período. O faturamento é o mesmo Total de vendas do caixa; o serviço da mesa conta como venda. O tempo de preparo conta só o que passou pela cozinha (bebidas e itens que não vão para a cozinha ficam de fora);
 - **Faturamento por hora** (Hoje e Ontem) ou **por dia** (7 e 30 dias), com a linha tracejada da comparação. Passe o mouse ou toque para ver o valor e os pedidos;
@@ -148,11 +148,11 @@ Caixas › **Histórico de fechamentos**.
 5. Precisa mexer num mês travado: **Destravar** (o motivo é obrigatório), faça a correção e trave de novo.
 
 ### 2.8 Relatórios
-Menu › **Relatórios**. No perfil, os relatórios pedem "Relatórios" e "Ver saldos dos caixas". Desde 07/12 são **4 abas** (as 9 de antes estão dentro delas; o filtro que você tinha salvo é convertido sozinho).
+Menu › **Relatórios**. No perfil, os relatórios pedem "Relatórios" e "Ver saldos dos caixas". Desde 07/12 são **4 abas** (as 9 de antes estão dentro delas; o filtro que você tinha salvo é convertido sozinho, e o antigo "Ontem" vira "Hoje").
 
 **Filtro no topo, o mesmo para todas as abas** (fica lembrado para você): o período (**Hoje**, **7 dias**, **Este mês**, **Mês passado** ou **Período**, com as datas), os caixas, **Comparar com o período anterior** (do mesmo tamanho, logo antes: os números ganham ▲/▼) e **Exportar** (CSV ou PDF de cada relatório da aba).
 
-Cada aba tem os números no topo, um gráfico e as tabelas. **Toque numa linha** (ou numa barra) para ver o detalhe na janela lateral.
+Cada aba tem os números no topo, um gráfico e as tabelas. **Toque numa linha** (ou numa barra) para ver o detalhe na janela lateral; pelo teclado, Tab até a linha e Enter. Em Vendas e Equipe, o período vai até 366 dias.
 
 - **Vendas** (quanto vendi, de quê e como pagaram):
   - no topo: Vendas, Taxas, Líquido, Descontos e Ticket médio (o mesmo Total de vendas do caixa e da Visão geral);

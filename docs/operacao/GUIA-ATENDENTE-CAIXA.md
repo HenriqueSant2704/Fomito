@@ -347,7 +347,7 @@ Todas as contagens (valor, horário e quem contou) ficam registradas. Vale o úl
 
 **Visão geral** (redesenhada em 07/12):
 1. No alto, a faixa **Agora**: Novos, Em preparo, Prontos, Em rota, Mesas abertas e Contas pedidas. Toque num deles para abrir Pedidos (já na coluna) ou Comandas. Você vê só os itens das telas do seu perfil.
-2. Embaixo, os **alertas**, quando existem: convênios com **Fechamento chegou**, caixa aberto de um dia anterior e mesa que pediu a conta. Toque para abrir a tela.
+2. Embaixo, os **alertas**, quando existem: convênios com **Fechamento chegou** e caixa aberto de um dia anterior. Toque para abrir a tela. A mesa que pediu a conta aparece em **Contas pedidas**, na faixa.
 3. Escolha **Hoje**, **Ontem**, **7 dias** ou **30 dias**: faturamento, pedidos, ticket médio, tempo de preparo, gráfico, canais e categorias mudam juntos, comparados com a semana anterior (▲/▼ verde é bom; vermelho, ruim).
 4. A linha **Caixas** mostra o saldo de cada caixa, igual à página Caixas. Ela não aparece para quem não tem "Ver saldos dos caixas".
 

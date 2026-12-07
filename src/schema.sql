@@ -518,3 +518,7 @@ END $$;
 -- com a mesma chave procura o que já foi gravado (juntasPelaChave). Não é único: as contas do mesmo conjunto têm a mesma chave.
 CREATE INDEX IF NOT EXISTS pedidos_recebido_junto ON pedidos ((dados->'recebidoJunto'->>'chave')) WHERE dados ? 'recebidoJunto';
 CREATE INDEX IF NOT EXISTS comandas_recebido_junto ON comandas ((dados->'recebidoJunto'->>'chave')) WHERE dados ? 'recebidoJunto';
+
+-- VISÃO GERAL E RELATÓRIOS (revisão de 07/12): o tempo de preparo das mesas lê só as comandas abertas perto do período
+-- (src/caixa/vendas.js, preparos), sem varrer a tabela inteira.
+CREATE INDEX IF NOT EXISTS comandas_aberta_em ON comandas (aberta_em DESC);
