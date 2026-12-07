@@ -14,6 +14,10 @@
    diferença do fechamento" fica fora do padrão: entra no perfil só se a loja
    tinha ligado config.caixa.atendenteAjusta (ver padraoDoAtendente).
 
+   "Ver valores dos pedidos" (pedidos.valores, 07/12): sem ela, Pedidos e Comandas
+   mostram só os itens, as observações e o tempo (perfil Cozinha). Veja
+   veValoresNaSessao.
+
    TELA_DA_SECAO liga cada página do painel (data-secao) à chave que a mostra.
    ========================================================================== */
 (function (raiz) {
@@ -43,6 +47,7 @@
     { chave: "tela.convenios", nome: "Convênios", grupo: "telas" },
     { chave: "tela.equipe", nome: "Ver a equipe", grupo: "telas" },
     { chave: "tela.configuracoes", nome: "Configurações", grupo: "telas" },
+    { chave: "pedidos.valores", nome: "Ver valores dos pedidos (preços, total e pagamento)", grupo: "pedidos" },
     { chave: "pedidos.desconto", nome: "Dar desconto ou acréscimo (até o teto em %)", grupo: "pedidos" },
     { chave: "pedidos.cancelar", nome: "Cancelar pedidos e mesas (inclui pedido pago, com devolução)", grupo: "pedidos" },
     { chave: "pagamentos.corrigir", nome: "Corrigir ou estornar pagamento", grupo: "pedidos" },
@@ -66,7 +71,7 @@
   const ATENDENTE_PADRAO = [
     "tela.pedidos", "tela.comandas", "tela.frente", "tela.caixas", "tela.movimentacoes", "tela.fechamentos",
     "tela.estoque", "tela.clientes", "tela.avaliacoes", "tela.convenios", "tela.equipe",
-    "pedidos.cancelar", "pagamentos.corrigir",
+    "pedidos.valores", "pedidos.cancelar", "pagamentos.corrigir",
     "caixa.abrir_fechar", "caixa.movimentar", "caixa.saldos",
     "exportar",
   ];
@@ -116,7 +121,13 @@
   /** Teto do desconto em % (null = sem teto: o administrador, ou quem tem a permissão sem teto) */
   const tetoNaSessao = (sessao) => (!sessao || sessao.perfil === "admin" ? null : sessao.teto ?? null);
 
-  const api = { GRUPOS, CATALOGO, CHAVES, ATENDENTE_PADRAO, TELA_DA_SECAO, ORDEM_DAS_SECOES, existe, padraoDoAtendente, limpar, podeNaSessao, tetoNaSessao };
+  /** Vê os valores dos pedidos e das comandas (preço, total, forma de pagamento, troco)? Perfil Cozinha (07/12): não.
+      Cliente, administrador, garçom e motoboy (fora dos perfis): sim. Atendente: com "Ver valores dos pedidos" ou com a
+      Frente de caixa (é onde se recebe, e ela precisa dos valores). A mesma regra do servidor (veValores, src/permissoes.js). */
+  const veValoresNaSessao = (sessao) => !sessao || sessao.perfil !== "atendente"
+    || (Array.isArray(sessao.permissoes) && (sessao.permissoes.includes("pedidos.valores") || sessao.permissoes.includes("tela.frente")));
+
+  const api = { GRUPOS, CATALOGO, CHAVES, ATENDENTE_PADRAO, TELA_DA_SECAO, ORDEM_DAS_SECOES, existe, padraoDoAtendente, limpar, podeNaSessao, tetoNaSessao, veValoresNaSessao };
   if (typeof module === "object" && module.exports) module.exports = api;
   else {
     raiz.Fomito = raiz.Fomito || {};
@@ -124,5 +135,6 @@
     /* Etapa 4 (lote 5): as telas perguntam aqui, sempre com a sessão mais nova (vem a cada /estado) */
     raiz.Fomito.pode = (chave) => podeNaSessao(raiz.Fomito.estado?.sessao, chave);
     raiz.Fomito.teto = () => tetoNaSessao(raiz.Fomito.estado?.sessao);
+    raiz.Fomito.veValores = () => veValoresNaSessao(raiz.Fomito.estado?.sessao);
   }
 })(typeof window !== "undefined" ? window : globalThis);

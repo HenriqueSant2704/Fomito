@@ -45,6 +45,7 @@ const eqCorPerfil = (id) => {
 /* Rótulo curto de cada permissão, só na tela (o nome completo do catálogo vai no title) */
 const EQ_CURTO = {
   "tela.visao_geral": "Visão geral",
+  "pedidos.valores": "Ver valores dos pedidos",
   "pedidos.desconto": "Dar desconto ou acréscimo",
   "pedidos.cancelar": "Cancelar pedidos e mesas",
   "caixa.movimentar": "Entrada, saída e repasse",
@@ -85,17 +86,19 @@ const eqPerfil = (id) => (eq.perfis || []).find((p) => p.id === Number(id)) || n
 /** Permissões efetivas: (perfil ∪ liberadas) − bloqueadas, na ordem do catálogo (igual ao servidor) */
 const eqEfetivas = (perfil, mais = [], menos = []) => eq.catalogo.map((p) => p.chave)
   .filter((k) => ((perfil?.permissoes || []).includes(k) || mais.includes(k)) && !menos.includes(k));
+/* "sem valores" (perfil Cozinha, 07/12): Pedidos ou Comandas sem "Ver valores dos pedidos" e sem a Frente de caixa (que vê os valores) */
+const eqSemValores = (chaves) => chaves.some((k) => ["tela.pedidos", "tela.comandas"].includes(k)) && !chaves.includes("pedidos.valores") && !chaves.includes("tela.frente");
 const eqResumoCurto = (chaves, teto) => {
   const telas = chaves.filter((k) => k.startsWith("tela.")).length;
   const acoes = chaves.length - telas;
-  return [`${telas} ${telas === 1 ? "tela" : "telas"}`, acoes ? `${acoes} ${acoes === 1 ? "ação" : "ações"}` : "", chaves.includes("pedidos.desconto") ? (teto != null ? `desconto até ${eqPct(teto)}` : "desconto sem limite") : ""].filter(Boolean).join(" · ");
+  return [`${telas} ${telas === 1 ? "tela" : "telas"}`, acoes ? `${acoes} ${acoes === 1 ? "ação" : "ações"}` : "", chaves.includes("pedidos.desconto") ? (teto != null ? `desconto até ${eqPct(teto)}` : "desconto sem limite") : "", eqSemValores(chaves) ? "sem valores" : ""].filter(Boolean).join(" · ");
 };
 /** O que pode, por grupo, em texto (vai no title da linha): "Telas: Pedidos, Comandas…" */
 const eqResumoTexto = (chaves, teto) => Object.entries(eq.grupos).map(([g, nomeGrupo]) => {
   const doGrupo = eq.catalogo.filter((c) => c.grupo === g && chaves.includes(c.chave))
     .map((c) => (c.chave === "pedidos.desconto" ? `${eqCurto(c)} (${teto != null ? `até ${eqPct(teto)}` : "sem limite"})` : eqCurto(c)));
   return doGrupo.length ? `${nomeGrupo}: ${doGrupo.join(", ")}` : "";
-}).filter(Boolean).join("\n") || "Nenhuma permissão";
+}).filter(Boolean).concat(eqSemValores(chaves) ? ["Pedidos e Comandas sem valores: só os itens, as observações e o tempo"] : []).join("\n") || "Nenhuma permissão";
 
 function desenharEquipe() {
   const secao = $('[data-secao="equipe"].secao');

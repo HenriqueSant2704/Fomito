@@ -20,6 +20,9 @@ const catalogo = require('../public/compartilhado/js/permissoes.js');
 
 const MARCO = 'permissoes_v1';
 const MARCO_PRONTOS = 'permissoes_v2_perfis_prontos';
+/* Perfil pronto "Cozinha" e a chave "Ver valores dos pedidos" nos perfis de antes (decisão do dono, 07/12, PLANO seção 26) */
+const MARCO_COZINHA = 'permissoes_v3_perfil_cozinha';
+const CHAVE_VALORES = 'pedidos.valores';
 const SISTEMA_ATENDENTE = 'atendente';
 
 /* Perfis prontos (decisão do dono, 06/12, PLANO seção 22), criados uma vez, sem ninguém ligado. O dono ajusta ou apaga.
@@ -27,11 +30,17 @@ const SISTEMA_ATENDENTE = 'atendente';
      Gerente: quase tudo, menos Equipe e Configurações, com desconto até 10%.
      Caixa:   Frente de caixa, Pedidos, Comandas e Caixas, mais abrir e fechar caixa, registrar entrada, saída e repasse,
               ver Movimentações e cancelar pedido (decisão do dono de 07/12, PLANO seção 23); sem ver saldos (abre e
-              fecha às cegas) e sem desconto. */
+              fecha às cegas) e sem desconto. Vê os valores dos pedidos (é quem recebe).
+   "Ver valores dos pedidos" (pedidos.valores) nasceu em 07/12, junto com o perfil Cozinha: entra nos dois, como em todos
+   os perfis de antes (marco permissoes_v3_perfil_cozinha), para nada mudar para quem já usa. */
 const PERFIS_PRONTOS = [
   { nome: 'Gerente', permissoes: catalogo.CHAVES.filter((k) => !['tela.equipe', 'tela.configuracoes'].includes(k)), teto: 10 },
-  { nome: 'Caixa', permissoes: catalogo.limpar(['tela.frente', 'tela.pedidos', 'tela.comandas', 'tela.caixas', 'caixa.abrir_fechar', 'caixa.movimentar', 'tela.movimentacoes', 'pedidos.cancelar']), teto: null },
+  { nome: 'Caixa', permissoes: catalogo.limpar(['tela.frente', 'tela.pedidos', 'tela.comandas', 'tela.caixas', 'caixa.abrir_fechar', 'caixa.movimentar', 'tela.movimentacoes', 'pedidos.cancelar', CHAVE_VALORES]), teto: null },
 ];
+/* Cozinha (decisão do dono, 07/12, PLANO seção 26): só Pedidos (Iniciar e Marcar pronto) e Comandas (ver as rodadas da
+   mesa), SEM "Ver valores dos pedidos" (vê os itens, as observações e o tempo), sem caixa, clientes ou desconto.
+   Criado uma vez (marco permissoes_v3_perfil_cozinha), sem ninguém ligado; o dono ajusta ou apaga em Equipe › Perfis. */
+const PERFIL_COZINHA = { nome: 'Cozinha', permissoes: catalogo.limpar(['tela.pedidos', 'tela.comandas']), teto: null };
 
 /** "Ajustar a diferença" ligada para o atendente nesta loja (Configurações › Caixa, antes da Etapa 4) */
 const atendenteAjusta = () => require('./loja').obter()?.config?.caixa?.atendenteAjusta === true;
@@ -346,8 +355,89 @@ async function preparar() {
     await t.query('INSERT INTO caixa_marcos (nome, dados) VALUES ($1, $2)', [MARCO_PRONTOS, { criados }]);
     return criados;
   });
-  return { migrou, prontos, ligados };
+  /* Perfil Cozinha (07/12), uma vez, com o mesmo LOCK dos outros marcos (dois servidores subindo juntos: só um faz).
+     Primeiro, todo perfil que já existe ganha "Ver valores dos pedidos" (só acrescenta a chave; o resto fica como está);
+     depois nasce o Cozinha, sem ela. A loja já tem um perfil "Cozinha": fica o dela (que ganhou a chave, como os outros). */
+  const cozinha = await db.tx(async (t) => {
+    await t.query('LOCK TABLE caixa_marcos IN EXCLUSIVE MODE');
+    const { rows: ja } = await t.query('SELECT 1 FROM caixa_marcos WHERE nome = $1', [MARCO_COZINHA]);
+    if (ja.length) return null;
+    const { rows: comValores } = await t.query(
+      'UPDATE perfis SET permissoes = array_append(permissoes, $1) WHERE NOT ($1 = ANY(permissoes)) RETURNING nome', [CHAVE_VALORES]);
+    const r = await t.query('INSERT INTO perfis (nome, permissoes, teto_ajuste) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+      [PERFIL_COZINHA.nome, PERFIL_COZINHA.permissoes, PERFIL_COZINHA.teto]);
+    const resumo = { criado: r.rowCount > 0, comValores: comValores.map((x) => x.nome).sort() };
+    await t.query('INSERT INTO caixa_marcos (nome, dados) VALUES ($1, $2)', [MARCO_COZINHA, resumo]);
+    return resumo;
+  });
+  return { migrou, prontos, ligados, cozinha };
 }
+
+/* ---------- Sem "Ver valores dos pedidos" (pedidos.valores) ----------
+   Decisão do dono (07/12, PLANO seção 26, perfil Cozinha): quem não tem vê só os itens, as observações e o tempo, sem
+   preço, total, forma de pagamento, troco nem desconto. A Frente de caixa recebe (precisa dos valores): quem tem a tela
+   Frente de caixa vê os valores mesmo sem a chave. Administrador, garçom e motoboy ficam fora dos perfis: veem como sempre.
+   As telas usam a mesma regra (Fomito.veValores, em public/compartilhado/js/permissoes.js). */
+function veValores(usuario) {
+  if (!usuario || usuario.perfil !== 'atendente') return true;
+  return podeAlguma(usuario, CHAVE_VALORES, 'tela.frente');
+}
+
+/* O que vai para quem não vê valores. Lista do que PODE ir (o que não está aqui não vai): um campo novo com valor no
+   pedido ou na comanda não vaza por esquecimento. */
+const CAMPOS_PEDIDO_SEM_VALORES = ['num', 'status', 'modo', 'origem', 'retirada', 'criadoEm', 'aceitoEm', 'prontoEm', 'saiuEm', 'entregueEm',
+  'semCozinha', 'cliente', 'motoboy', 'retiradoPor', 'vendidoPor', 'editadoEm', 'editadoPor', 'canceladoEm', 'canceladoPor', 'motivoCancelamento'];
+const CAMPOS_ITEM_SEM_VALORES = ['id', 'qtd', 'extras', 'obs', 'nome', 'sem', 'escolha', 'tam'];
+const CAMPOS_RODADA_SEM_VALORES = ['hora', 'status', 'por', 'nome', 'quem', 'preparoEm', 'prontoEm', 'servidoEm', 'semCozinha'];
+const CAMPOS_COMANDA_SEM_VALORES = ['mesa', 'numero', 'nome', 'abertaEm', 'fechadaEm', 'pediuConta', 'contaPedidaEm', 'contaPedidaPor'];
+const escolher = (obj, campos) => Object.fromEntries(campos.filter((k) => obj?.[k] !== undefined).map((k) => [k, obj[k]]));
+/** Item da comanda ({ id, qtd, ... }) sem o preço */
+const itemSemValores = (it) => escolher(it, CAMPOS_ITEM_SEM_VALORES);
+
+/** Pedido (entrega, retirada, Frente de caixa) para quem não vê valores: os itens vão sem o preço (5ª posição vazia) */
+function pedidoSemValores(p) {
+  if (!p || typeof p !== 'object') return p;
+  const r = escolher(p, CAMPOS_PEDIDO_SEM_VALORES);
+  /* Item do pedido: [id, qtd, extras, obs, preço, nome, sem] */
+  r.itens = (Array.isArray(p.itens) ? p.itens : []).map((i) => (Array.isArray(i) ? [i[0], i[1], i[2], i[3], null, i[5], ...(i.length > 6 ? [i[6]] : [])] : i));
+  r.semValores = true;
+  return r;
+}
+
+/** Comanda da mesa (aberta, fechada ou cancelada) para quem não vê valores: as rodadas com os itens, sem preço, total,
+    serviço, pagamentos, desconto, palavra-chave nem o celular */
+function comandaSemValores(c) {
+  if (!c || typeof c !== 'object') return c;
+  const r = escolher(c, CAMPOS_COMANDA_SEM_VALORES);
+  r.rodadas = (Array.isArray(c.rodadas) ? c.rodadas : []).map((rd) => ({ ...escolher(rd, CAMPOS_RODADA_SEM_VALORES), itens: (rd.itens || []).map(itemSemValores) }));
+  /* Mesa liberada sem conta e itens tirados: o que saiu, quem e por quê (sem o valor) */
+  if (c.cancelada) r.cancelada = escolher(c.cancelada, ['em', 'por', 'motivo']);
+  if (Array.isArray(c.cancelamentos)) {
+    r.cancelamentos = c.cancelamentos.map((x) => ({ ...escolher(x, ['em', 'por', 'motivo']), ...(x.item ? { item: itemSemValores(x.item) } : {}), ...(Array.isArray(x.itens) ? { itens: x.itens.map(itemSemValores) } : {}) }));
+  }
+  r.semValores = true;
+  return r;
+}
+/** As comandas do /estado ({ abertas, fechadas, canceladas }) sem valores */
+const comandasSemValores = (lista) => Object.fromEntries(Object.entries(lista || {}).map(([k, v]) => [k, Array.isArray(v) ? v.map(comandaSemValores) : v]));
+
+/* Filtro de cada rota para quem não vê valores (passo da rota depois da guarda, como tirarSaldos) */
+const FILTROS_DE_VALORES = {
+  pedido: (r) => (r && Array.isArray(r.itens) ? pedidoSemValores(r) : r),
+  comanda: (r) => (r && Array.isArray(r.rodadas) ? comandaSemValores(r) : r), // mesa liberada ({ liberada: true }) passa como está
+};
+/** Passo da rota (depois da guarda): para quem não vê valores, a resposta JSON passa pelo filtro desta rota */
+const tirarValores = (tipo) => {
+  const filtro = FILTROS_DE_VALORES[tipo];
+  if (!filtro) throw new Error(`Filtro de valores desconhecido: ${tipo}`);
+  return (req, res, next) => {
+    if (!veValores(req.usuario)) {
+      const json = res.json.bind(res);
+      res.json = (corpo) => json(res.statusCode >= 400 ? corpo : filtro(corpo));
+    }
+    next();
+  };
+};
 
 /* ---------- Sem "Ver saldos dos caixas" (caixa.saldos) ----------
    Decisões do dono: quem não tem abre e fecha às cegas (05/12) e, em Movimentações, vê só os lançamentos do dia, sem
@@ -436,7 +526,8 @@ function mensagemSemSaldo(msg) {
 }
 
 module.exports = {
-  MARCO, MARCO_PRONTOS, SISTEMA_ATENDENTE, PERFIS_PRONTOS, ROTA_CHAVE, CAMPOS_PESSOA, JUNTAR_PERFIL, CHAVES_DE_SALDO, CHAVES_DA_SESSAO,
+  MARCO, MARCO_PRONTOS, MARCO_COZINHA, CHAVE_VALORES, SISTEMA_ATENDENTE, PERFIS_PRONTOS, PERFIL_COZINHA, ROTA_CHAVE,
+  veValores, pedidoSemValores, comandaSemValores, comandasSemValores, tirarValores, FILTROS_DE_VALORES, CAMPOS_PESSOA, JUNTAR_PERFIL, CHAVES_DE_SALDO, CHAVES_DA_SESSAO,
   preparar, pode, podeAlguma, efetivas, tetoDe, daLinha, daPessoa, padraoDaLoja, acertarTipo, acertarAjusteDoAtendente,
   esconderSaldos, semSaldosNaSessao, semSaldosNoResumo, resumoSemValores, FILTROS_DE_SALDO, tirarSaldos, mensagemSemSaldo,
   lerTeto, lerChaves, lerAcesso, listarPerfis, salvarPerfil, excluirPerfil, listarEquipe,

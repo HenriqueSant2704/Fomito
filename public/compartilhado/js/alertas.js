@@ -96,14 +96,15 @@ window.Fomito = window.Fomito || {};
   }
   /* Embaixo do item: "+ Ovo" (adicional), "- SEM CEBOLA" (ingrediente tirado, sempre sai: a cozinha
      precisa saber) e "OBS: ..." (o que o cliente escreveu; o dono pode esconder na prévia) */
+  /* total null (perfil Cozinha, 07/12: sem os valores): a linha do item sai sem o preço */
   const linhasItem = (qtd, nome, total, item, m) => {
     const { adicionais, sem, incluso, obs } = Fomito.ajustesDoItem(item);
     /* Nome inteiro: o que não cabe ao lado do valor desce para a linha de baixo (antes era cortado:
        "Porção de Nugget Frito c/ Bat") */
-    const preco = valor(total);
-    const nomeLinhas = quebrar(`${qtd}x ${nome}`, 42 - preco.length - 1, "   ");
+    const preco = total == null ? "" : valor(total);
+    const nomeLinhas = quebrar(`${qtd}x ${nome}`, 42 - preco.length - (preco ? 1 : 0), "   ");
     return [
-      colunas(nomeLinhas[0], preco),
+      preco ? colunas(nomeLinhas[0], preco) : nomeLinhas[0],
       ...nomeLinhas.slice(1),
       ...(incluso ? quebrar(`   * INCLUSO: ${incluso.toUpperCase()}`, 42, "     ") : []),
       ...adicionais.flatMap((a) => quebrar(`   + ${Fomito.nomeAdicional(a)}`, 42, "     ")), // "+ 2x Ovo"
@@ -153,7 +154,7 @@ window.Fomito = window.Fomito || {};
       const [id, qtd, , , preco, nome] = item;
       const p = Fomito.produto(id);
       const unit = preco ?? p.preco + Fomito.ajustesDoItem(item).adicionais.reduce((s, a) => s + a.preco * a.qtd, 0);
-      return linhasItem(qtd, nome || p.nome, unit * qtd, item, m);
+      return linhasItem(qtd, nome || p.nome, pedido.semValores ? null : unit * qtd, item, m);
     }).join("\n");
     const total = pedido.total;
     const a = pedido.ajustePedido; // desconto ou acréscimo dado pelo administrador no pedido
@@ -185,6 +186,8 @@ window.Fomito = window.Fomito || {};
       ...(pedido.endereco && pedido.ref ? [{ p: [{ r: "ref" }, `: ${pedido.ref}`], ocultar: "enderecoCliente" }] : []),
       { t: linha },
       { t: itens },
+      /* Sem valores (perfil Cozinha, 07/12): a notinha termina nos itens (sem taxa, total, pagamento nem troco) */
+      ...(pedido.semValores ? [] : [
       { t: linha },
       ...(pedido.modo === "entrega" ? [{ col: [[{ r: "taxa" }], [(pedido.taxa ?? loja.taxaEntrega) > 0 ? valor(pedido.taxa ?? loja.taxaEntrega) : "Grátis"]] }] : []),
       { col: [[{ r: "total" }], ["R$ " + valor(total)]] },
@@ -205,6 +208,7 @@ window.Fomito = window.Fomito || {};
       ...(!pago && pedido.pag === "dinheiro" && pedido.troco ? [{ col: [[{ r: "trocoPara" }], [valor(pedido.troco)]] }, { col: [[{ r: "levarTroco" }], [valor(pedido.troco - cobrar)]] }] : []),
       /* Dinheiro sem "troco para": o cliente disse que tem o valor certo (o motoboy não precisa levar troco) */
       ...(!pago && pedido.pag === "dinheiro" && !pedido.troco && pedido.modo === "entrega" ? [{ p: [{ r: "semTroco" }] }] : []),
+      ]),
       ]),
     ].filter((x) => !x.ocultar || m.mostrar[x.ocultar]).map((x) => ({ ...x, texto: textoLinha(x, m.rotulos) }));
     return { topo: m.topo, meio, fim: m.fim, rotulos: m.rotulos, mostrar: m.mostrar, ocultaveis: { telefoneCliente: !!pedido.telefone, enderecoCliente: !!pedido.endereco } };
@@ -227,9 +231,19 @@ window.Fomito = window.Fomito || {};
     const itens = r.itens.map((it) => {
       const p = Fomito.produto(it.id);
       const unit = it.preco ?? p.preco;
-      return linhasItem(it.qtd, it.nome || p.nome, unit * it.qtd, it, m);
+      return linhasItem(it.qtd, it.nome || p.nome, comanda.semValores ? null : unit * it.qtd, it, m);
     }).join("\n");
-    const totalRodada = r.itens.reduce((s, it) => s + (it.preco ?? Fomito.produto(it.id).preco) * it.qtd, 0);
+    const totalRodada = comanda.semValores ? 0 : r.itens.reduce((s, it) => s + (it.preco ?? Fomito.produto(it.id).preco) * it.qtd, 0);
+    /* Sem valores (perfil Cozinha, 07/12): a notinha termina nos itens */
+    const valores = comanda.semValores ? [] : [
+      linha,
+      colunas("Total deste pedido", "R$ " + valor(totalRodada)),
+      /* Lote 9c (revisão): com o serviço na conta, ele aparece e o total da comanda já o inclui (como nas telas) */
+      ...(Fomito.comandas.servico?.(comanda)?.valor ? [colunas(`Servico (${(Number(Fomito.comandas.servico(comanda).bp || 0) / 100).toLocaleString("pt-BR")}%)`, "R$ " + valor(Fomito.comandas.servico(comanda).valor))] : []),
+      colunas("Total da comanda", "R$ " + valor(Fomito.comandas.totalComServico ? Fomito.comandas.totalComServico(comanda) : Fomito.comandas.total(comanda))),
+      linha,
+      "Pagamento ao final, com o garçom",
+    ];
     const meio = [
       centro("*** COMANDA DA MESA ***"),
       colunas(mesa, `${Fomito.comandas?.numeroPedido ? Fomito.comandas.numeroPedido(comanda, indice) : indice + 1}o PEDIDO`),
@@ -239,13 +253,7 @@ window.Fomito = window.Fomito || {};
       `Pedido por: ${r.por === "qr" ? `${r.nome || "cliente"} (QR Code da mesa)` : `garçom${r.quem ? ` ${r.quem}` : ""}`}`,
       linha,
       itens,
-      linha,
-      colunas("Total deste pedido", "R$ " + valor(totalRodada)),
-      /* Lote 9c (revisão): com o serviço na conta, ele aparece e o total da comanda já o inclui (como nas telas) */
-      ...(Fomito.comandas.servico?.(comanda)?.valor ? [colunas(`Servico (${(Number(Fomito.comandas.servico(comanda).bp || 0) / 100).toLocaleString("pt-BR")}%)`, "R$ " + valor(Fomito.comandas.servico(comanda).valor))] : []),
-      colunas("Total da comanda", "R$ " + valor(Fomito.comandas.totalComServico ? Fomito.comandas.totalComServico(comanda) : Fomito.comandas.total(comanda))),
-      linha,
-      "Pagamento ao final, com o garçom",
+      ...valores,
     ].map((t) => ({ t }));
     return juntar({ topo: m.topo, meio, fim: m.fim });
   }

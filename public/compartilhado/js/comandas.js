@@ -90,7 +90,7 @@ window.Fomito = window.Fomito || {};
     if (!c) return null;
     const inteira = rodada == null || c.rodadas.length === 1;
     const r = rodada != null ? c.rodadas[rodada] : null;
-    const valor = r ? totalRodada(r) : total(c);
+    const valor = c.semValores ? 0 : r ? totalRodada(r) : total(c); // sem valores (perfil Cozinha, 07/12): sem a linha do valor
     const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
     const itens = (r ? [r] : c.rodadas).flatMap((x) => x.itens).map((it) => `${it.qtd}× ${esc(it.nome || Fomito.produto(it.id)?.nome || "Item")}`);
     const resp = await Fomito.dialogo({
@@ -98,7 +98,7 @@ window.Fomito = window.Fomito || {};
       topo: `
         <div class="cancelar-mesa">
           <div class="cancelar-mesa__itens">${itens.slice(0, 6).join("<br>")}${itens.length > 6 ? `<br><span class="fraco">+ ${itens.length - 6} itens</span>` : ""}</div>
-          <div class="entre"><span>Valor retirado da conta</span><strong class="num">− ${Fomito.moeda(valor)}</strong></div>
+          ${c.semValores ? "" : `<div class="entre"><span>Valor retirado da conta</span><strong class="num">− ${Fomito.moeda(valor)}</strong></div>`}
         </div>
         <p class="suave dialogo__texto">${inteira ? "A mesa fica <b>livre</b>, sem conta e sem venda no caixa." : "Os outros pedidos da mesa continuam na conta."} Ficam registrados quem cancelou, o horário e o motivo.</p>
         <div class="motivos-rapidos">${MOTIVOS_CANCELAR.map((m) => `<button type="button" class="motivo-rapido" data-motivo-mesa="${m}">${m}</button>`).join("")}</div>`,

@@ -1212,6 +1212,8 @@ async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, de,
   /* "de": o status que a tela mostrava. Sem ele, dois aparelhos tocando "Aceitar" juntos
      faziam o pedido pular de "novo" direto para "pronto" (o segundo toque avançava de novo). */
   if (!STATUS_AVANCAR.includes(de)) falhar(400, 'A tela está desatualizada. Atualize a página e tente novamente.');
+  /* Perfil Cozinha (07/12, PLANO seção 26): sem "Ver valores dos pedidos", Iniciar e Marcar pronto; a retirada (que recebe) não */
+  if (de === 'pronto' && usuario && !require('./permissoes').veValores(usuario)) falhar(403, 'Seu acesso não mostra os valores dos pedidos. Chame quem recebe no caixa.');
   const variasFormas = Array.isArray(partes) && partes.length > 0;
   const pedido = await emTx(tx, async (c) => {
     /* Balcão/retirada: quando o cliente retira, o pagamento entra no caixa (como a entrega e a mesa) */

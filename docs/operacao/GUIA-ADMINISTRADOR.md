@@ -60,7 +60,7 @@ Guarde bem a senha de administrador. Se esquecer e não houver outro administrad
 1. **Caixas** (Configurações › Caixas): confira a gaveta do balcão, o cofre, a conta do banco ou Pix, as maquininhas e uma bolsa para cada motoboy e garçom com pochete. Veja a seção 2.10.
 2. **Formas de pagamento** (Configurações › Pagamentos): confira onde cada forma aparece, em quais caixas entra, a taxa e o prazo de cada maquininha, e escolha **Como mostrar a taxa** (seção 2.10).
 3. **Equipe** (seção 2.9):
-   1. confira os perfis prontos (Atendente, Gerente e Caixa) e ajuste o que cada um pode;
+   1. confira os perfis prontos (Atendente, Gerente, Caixa e Cozinha) e ajuste o que cada um pode;
    2. crie o acesso de cada pessoa com o **Tipo de acesso** certo e entregue usuário e senha.
 4. **Cardápio** (seção 2.11):
    1. Confira as 6 categorias, nesta ordem: **Lanches**, **Jantinha**, **Espetos**, **Porções**, **Bebidas** e **Doces**, e a ordem dos itens dentro de cada uma.
@@ -184,17 +184,21 @@ A página tem duas abas: **Pessoas** e **Perfis**.
 | **Atendente** (do sistema; quem já era atendente fica nele) | Pedidos, Comandas, Frente de caixa, Caixas, Movimentações, Histórico de fechamentos, Clientes, Avaliações, Convênios, Ver a equipe (e Estoque, desligado nesta versão) | cancelar pedidos, corrigir ou estornar pagamento, abrir e fechar caixa, registrar entrada, saída e repasse, ver saldos e exportar. "Ajustar a diferença do fechamento" só se já estava liberado antes | não |
 | **Gerente** | todas, menos Ver a equipe e Configurações | todas | até 10% |
 | **Caixa** | Frente de caixa, Pedidos, Comandas, Caixas e Movimentações | abrir e fechar caixa, registrar entrada, saída e repasse e cancelar pedidos. Sem ver saldos: abre e fecha **às cegas** | não |
+| **Cozinha** (07/12) | Pedidos e Comandas | só **Iniciar** e **Marcar pronto** (pedidos e pedidos das mesas). **Sem valores**: vê os itens, as observações e o tempo, sem preço, total, forma de pagamento nem troco. Não recebe, não cancela, não edita, não lança pedido nem mexe na conta da mesa | não |
+
+Todos os perfis prontos, menos o Cozinha, têm "Ver valores dos pedidos". Os perfis que já existiam antes de 07/12 (inclusive os criados pela loja) ganharam essa permissão sozinhos, para nada mudar para quem já usa.
 
 O Gerente tem a tela **Cardápio**: ele pode mudar preços, o que, na prática, permite contornar o limite de desconto. O dono decidiu manter assim (07/12). Se um dia não quiser, tire "Cardápio" do perfil Gerente.
 
 **As permissões** (o nome curto que aparece nas janelas; pare o mouse sobre ele para ver o nome completo):
 - **Telas:** Visão geral (o faturamento), Pedidos, Comandas (inclui a quantidade de mesas e os QR das mesas), Frente de caixa, Caixas, Movimentações, Histórico de fechamentos, Relatórios, Cardápio, Estoque, Clientes, Avaliações, Convênios, Ver a equipe e Configurações.
-- **Pedidos e pagamentos:** Dar desconto ou acréscimo (até o limite em %); Cancelar pedidos e mesas (inclui pedido pago, com devolução); Corrigir ou estornar pagamento.
+- **Pedidos e pagamentos:** Ver valores dos pedidos (preços, total e pagamento); Dar desconto ou acréscimo (até o limite em %); Cancelar pedidos e mesas (inclui pedido pago, com devolução); Corrigir ou estornar pagamento.
 - **Caixa e financeiro:** Abrir e fechar caixa; Entrada, saída e repasse (registrar); Ajustar a diferença (do fechamento); Ver saldos dos caixas; Usar todos os caixas; Exportar (CSV e PDF); Revisar e travar o mês (revisar fechamento, travar mês, alterar dias anteriores, remover comprovante).
 - **Gestão:** Gerenciar convênios (criar e editar convênios, retirar pedido do convênio); Gerenciar o estoque (excluir item e fornecedor, cancelar compra, modo do estoque); Mensagem a clientes sumidos; Ocultar comentário (de avaliação).
 
 Bom saber:
 - **Sem "Ver saldos dos caixas":** a pessoa abre e fecha às cegas; a página Caixas aparece sem a coluna Saldo e sem o total; a Movimentações mostra só os lançamentos de hoje, sem os totais; e os Relatórios não abrem.
+- **Sem "Ver valores dos pedidos"** (como o Cozinha): Pedidos e Comandas mostram só os itens, as observações e o tempo. Some o preço, o total, a forma de pagamento, o troco, os botões **Pagamento**, **Confirmar retirada**, **Editar pedido**, **Lançar pedido**, **Fechar conta** e o serviço da mesa; a notinha sai sem valores; a mesa abre só para ver os pedidos. O servidor nem manda os valores. Quem tem a **Frente de caixa** vê os valores mesmo sem esta permissão (é onde se recebe). Na aba Perfis, o resumo mostra "sem valores".
 - **Sem "Usar todos os caixas":** a pessoa vê só os caixas com "Permitir que o atendente veja e use este caixa" ligado.
 - Os botões que a pessoa não pode usar somem da tela (ex.: **Cancelar**, **Desfazer venda**, **Exportar**, **Nova movimentação**).
 - **Remover da conta** (lixeira no item da mesa): item que ainda não foi servido pede só a tela Comandas; item **já servido** pede também "Cancelar pedidos e mesas" (decisão do dono de 07/12). Sem ela, a lixeira nem aparece no item servido. **Cancelar este pedido** e **Cancelar a comanda** pedem "Cancelar pedidos e mesas" e também não aparecem para quem não tem.

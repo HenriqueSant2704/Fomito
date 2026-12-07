@@ -157,7 +157,8 @@ test('Relatórios › Clientes: o ranking só aparece para quem vê Clientes', (
   assert.match(fonte, /\$\{f\.aba === "clientes" \? "" : filtrosRel\(\)\}/);
   assert.match(fonte, /if \(cliente && relVeClientes\(\)\) return abrirCliente/);
   /* O motivo: o servidor só manda a lista de clientes a quem tem Clientes, Frente de caixa ou Pedidos */
-  assert.match(fs.readFileSync(path.join(__dirname, '..', 'src', 'estado.js'), 'utf8'), /r\.clientes = ve\('tela\.clientes', 'tela\.frente', 'tela\.pedidos'\) \? await clientesComResumo\(\) : \[\];/);
+  /* 07/12 (perfil Cozinha): Pedidos só traz os clientes com "Ver valores dos pedidos" */
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'src', 'estado.js'), 'utf8'), /r\.clientes = ve\('tela\.clientes', 'tela\.frente'\) \|\| \(valores && ve\('tela\.pedidos'\)\) \? await clientesComResumo\(\) : \[\];/);
 });
 
 test('Clientes: abas, ordem pelo título da coluna, sem pódio e sem a mensagem automática', () => {

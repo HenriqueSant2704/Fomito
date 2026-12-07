@@ -599,7 +599,7 @@ test('permissões · lote 2 (banco e rotas de verdade)', { skip: pular }, async 
     assert.equal(gerente.teto_ajuste, 10);
     assert.equal(gerente.sistema, null);
     /* Decisão do dono de 07/12 (PLANO, seção 23) */
-    assert.deepEqual(caixa.permissoes, catalogo.limpar(['tela.frente', 'tela.pedidos', 'tela.comandas', 'tela.caixas', 'caixa.abrir_fechar', 'caixa.movimentar', 'tela.movimentacoes', 'pedidos.cancelar']));
+    assert.deepEqual(caixa.permissoes, catalogo.limpar(['tela.frente', 'tela.pedidos', 'tela.comandas', 'tela.caixas', 'caixa.abrir_fechar', 'caixa.movimentar', 'tela.movimentacoes', 'pedidos.cancelar', 'pedidos.valores'])); // 07/12: + Ver valores dos pedidos
     assert.ok(!caixa.permissoes.includes('caixa.saldos') && !caixa.permissoes.includes('pedidos.desconto'));
     assert.equal(caixa.teto_ajuste, null);
     const { rows: [n] } = await db.query('SELECT count(*)::int AS n FROM usuarios WHERE perfil_id = ANY($1)', [[gerente.id, caixa.id]]);

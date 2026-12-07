@@ -153,13 +153,14 @@ Toque em **Salvar alterações**.
 
 Iniciais › **Equipe** › aba **Perfis**. Só o administrador muda.
 
-Os três perfis prontos:
+Os quatro perfis prontos:
 
 | Perfil | Para quem | Desconto |
 |---|---|---|
 | **Atendente** | quem atende e cuida dos pedidos. Vê os saldos, cancela, corrige pagamento, abre e fecha caixa | não |
 | **Gerente** | quem cuida da loja na sua ausência. Quase tudo, menos Equipe e Configurações | até 10% |
 | **Caixa** | quem só recebe. Abre e fecha o caixa **às cegas**, sem ver o saldo esperado | não |
+| **Cozinha** | quem prepara. Só **Pedidos** (Iniciar e Marcar pronto) e **Comandas** (ver os pedidos das mesas), **sem valores**: vê os itens, as observações e o tempo, sem preço, total nem pagamento | não |
 
 Para ajustar, toque no lápis do perfil:
 1. Marque ou desmarque as permissões, por grupo. Cada grupo tem **Marcar todos** e **Desmarcar todos**.
@@ -168,6 +169,7 @@ Para ajustar, toque no lápis do perfil:
 
 Bom saber:
 - O Gerente tem a tela **Cardápio**: pode mudar preços. O dono decidiu manter assim. Se não quiser, tire "Cardápio" do perfil.
+- **Ver valores dos pedidos** (grupo Pedidos e pagamentos) mostra o preço, o total e o pagamento em Pedidos e Comandas. Todos os perfis têm, menos o Cozinha. Quem tem a **Frente de caixa** vê os valores mesmo sem ela (é onde se recebe).
 - A mudança vale na hora. A pessoa vê "Seu acesso foi alterado pelo administrador." e o menu muda.
 
 ---
@@ -178,7 +180,7 @@ Iniciais › **Equipe** › aba **Pessoas**.
 
 **Mudar o perfil de quem já existe:**
 1. Toque no lápis da pessoa.
-2. Em **Tipo de acesso**, escolha o perfil (Atendente, Gerente ou Caixa).
+2. Em **Tipo de acesso**, escolha o perfil (Atendente, Gerente, Caixa ou Cozinha).
 3. Se precisar, marque ou desmarque permissões só para ela. Elas ganham a etiqueta **Só desta pessoa**.
 4. Toque em **Salvar**.
 
@@ -187,6 +189,8 @@ Iniciais › **Equipe** › aba **Pessoas**.
 2. Informe **Nome**, **Usuário** e **Senha** (pelo menos 4 caracteres).
 3. Escolha o **Tipo de acesso**: Administrador, um perfil, **Garçom** ou **Motoboy**.
 4. Toque em **Criar acesso** e entregue o usuário e a senha à pessoa.
+
+**Quem fica em cada perfil:** quem atende o balcão e o telefone no **Atendente**; quem cuida da loja na sua ausência no **Gerente**; quem só recebe no **Caixa**; quem prepara os pedidos (cozinha e chapa) no **Cozinha**. A tela da cozinha (o computador com a impressora) entra com o usuário de quem está na cozinha.
 
 Garçom e motoboy usam só o app deles e nunca dão desconto. Depois de criar um motoboy ou um garçom com pochete, volte à bolsa dele (seção 2) e marque o nome em **Usuários do caixa**.
 
@@ -279,7 +283,7 @@ Faça uma venda de teste pequena em cada forma. Use um item que não vai para a 
 
 **Teste do serviço da mesa:** um garçom abre uma mesa, lança um item e toca em **Fechar conta**. A linha mostra "Serviço (10%): R$ … · consumo R$ …". Se aparecer "A conta mudou", o celular dele está com a versão antiga.
 
-**Teste da equipe:** cada pessoa entra com o próprio usuário e confere o menu. O nome do perfil aparece no topo do menu das iniciais.
+**Teste da equipe:** cada pessoa entra com o próprio usuário e confere o menu. O nome do perfil aparece no topo do menu das iniciais. Quem está no **Cozinha** abre em **Pedidos**, vê só Pedidos e Comandas, e nenhum preço ou total.
 
 ---
 
