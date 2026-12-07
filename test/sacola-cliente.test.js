@@ -404,7 +404,9 @@ test('editar item da sacola: o servidor confere o item editado como um item novo
   n.el('#ingredientes').ouvintes.click.forEach((f) => f({ target: { closest: () => ({ dataset: { ingrediente: 'cebola' } }) } }));
   n.obs('Bem passado, sem vinagrete');
   n.salvar();
-  const novo = n.carrinho()[0];
+  /* Promoção (08/12): a linha nova guarda o preço que a janela mostrou (precoVisto), só para o aviso de preço mudado */
+  const { precoVisto, ...novo } = n.carrinho()[0];
+  assert.equal(precoVisto, 25, 'o preço de uma unidade que a janela mostrou ao abrir');
   assert.deepEqual(editado, novo, 'a mesma linha');
   const cardapio = { ...CARDAPIO(), produtos: CARDAPIO().produtos.map((p) => ({ ...p })) };
   const [i1, i2] = [editado, novo].map((l) => montarItem(cardapio, l, { cliente: true }));
@@ -475,6 +477,37 @@ test('promoção + editar: juntar duas linhas apaga o precoVisto; juntar ao adic
   assert.deepEqual([s.carrinho().length, s.carrinho()[0].qtd, s.carrinho()[0].precoVisto], [1, 5, 4]);
   assert.match(s.el('#itensCarrinho').innerHTML, /O preço mudou de R\$\s4,00 para R\$\s3,00\./,'as águas de antes entraram a R$ 4,00');
   assert.equal(s.rodar('subtotal()'), 15, '5 × R$ 3,00: o total já usa o preço de agora');
+});
+
+test('promoção: o precoVisto é o preço que a janela mostrou ao abrir (a promoção desligou com a janela aberta)', () => {
+  const s = telaDoCliente(promoNaJantinhaENoSuco(), []);
+  s.rodar('abrirProduto(5)');
+  assert.equal(s.preco(), 'R$ 3,00', 'a janela abriu com a água em promoção');
+  s.rodar('Fomito.dados.produtos[4].promo = false'); // o dono desligou a promoção com a janela aberta
+  s.salvar();
+  assert.equal(s.carrinho()[0].precoVisto, 3, 'o preço que a janela mostrou, e não o de agora');
+  s.rodar('renderCarrinho()');
+  assert.match(s.el('#itensCarrinho').innerHTML, /O preço mudou de R\$\s3,00 para R\$\s4,00\./);
+});
+
+test('promoção: com o finalizar aberto, a loja muda o preço e as linhas, o resumo e o subtotal visto acompanham', () => {
+  const s = telaDoCliente(promoNaJantinhaENoSuco(), [AGUA, { id: 3, qtd: 1, obs: '', extras: [], sem: [] }]);
+  /* O rodapé de verdade fica na seção 6 (fora deste trecho): aqui ele só desenha o resumo */
+  s.rodar(`function renderRodapeCheckout() { __el("#rodapeCheckout").innerHTML = linhasResumo(); }
+    renderRodapeCheckout(); __el("#resumoItensCheckout").innerHTML = linhasItensCheckout();`);
+  assert.equal(s.rodar('subtotalNaTela'), 18, '3 águas a R$ 3,00 + espeto a R$ 9,00');
+  assert.doesNotMatch(s.el('#rodapeCheckout').innerHTML, /O preço de um item mudou/);
+  /* A loja desligou a promoção (fomito:loja chama atualizarPrecosCheckout) */
+  s.rodar('Fomito.dados.produtos[4].promo = false; atualizarPrecosCheckout()');
+  assert.match(s.el('#resumoItensCheckout').innerHTML, /3× Água<\/span><span class="num">R\$\s12,00/);
+  assert.match(s.el('#rodapeCheckout').innerHTML, /<span class="form-erro">O preço de um item mudou\. Confira o total\.<\/span>/);
+  assert.equal(s.rodar('subtotalNaTela'), 21, 'o subtotal visto passa a ser o da tela nova');
+  /* Uma linha que sai da sacola (esgotou) não é "preço mudou" */
+  const t = telaDoCliente(CARDAPIO(), [AGUA, { id: 3, qtd: 1, obs: '', extras: [], sem: [] }]);
+  t.rodar(`function renderRodapeCheckout() { __el("#rodapeCheckout").innerHTML = linhasResumo(); }
+    renderRodapeCheckout(); estado.carrinho = estado.carrinho.slice(0, 1); atualizarPrecosCheckout();`);
+  assert.doesNotMatch(t.el('#rodapeCheckout').innerHTML, /O preço de um item mudou/);
+  assert.equal(t.rodar('subtotalNaTela'), 12);
 });
 
 /* A conferência do servidor carrega src/regras (e a conexão do banco de teste): fecha no fim */

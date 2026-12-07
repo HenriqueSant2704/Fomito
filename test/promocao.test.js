@@ -14,6 +14,7 @@ const path = require('path');
 const vm = require('vm');
 const bcrypt = require('bcryptjs');
 const { zerar, abrirGaveta, pular } = require('./ajuda-banco');
+const { chave } = require('./ajuda-frente');
 const promocao = require('../public/compartilhado/js/promocao.js');
 
 const PUBLIC = path.join(__dirname, '..', 'public');
@@ -103,6 +104,8 @@ test('promoção no servidor: pedidos, mesa, validação e a categoria automáti
   /* Os produtos de teste entram no fim do cardápio da loja, com a loja aberta a qualquer hora */
   const base = structuredClone(loja.obter().cardapio);
   const meu = CARDAPIO();
+  /* Um refrigerante que não vai para a cozinha (venda direta na Frente de caixa e acréscimo na retirada), em promoção */
+  meu.produtos.push({ id: 9005, cat: 'bebidasp', nome: 'Refri P', preco: 6, ingredientes: [], fotos: [], cozinha: false, promo: true, precoPromo: 4.99 });
   const cardapioCom = (mudar = (p) => p) => ({
     ...base,
     categorias: [...base.categorias, ...meu.categorias],
@@ -137,7 +140,7 @@ test('promoção no servidor: pedidos, mesa, validação e a categoria automáti
     assert.equal(cats[0].id, ID);
     assert.equal(cats[0].nome, 'Promoções');
     const ids = promocao.produtosDaCategoria(ID, salvo().produtos, salvo().categorias).map((p) => p.id);
-    assert.deepEqual(ids.filter((id) => id >= 9000), [9002, 9004, 9001], 'Lanches P vem antes de Bebidas P, como no cardápio');
+    assert.deepEqual(ids.filter((id) => id >= 9000), [9002, 9004, 9001, 9005], 'Lanches P vem antes de Bebidas P, como no cardápio');
   });
 
   await t.test('pedido do cliente: promocional, por tamanho, adicionais com o normal e a marca no item', async () => {
@@ -166,6 +169,97 @@ test('promoção no servidor: pedidos, mesa, validação e a categoria automáti
     assert.equal(r.status, 200, JSON.stringify(r.json));
     assert.deepEqual(r.json.itens.map((i) => [i[4], i[7] ?? 0]), [[14.99, 1], [4, 0]]);
     assert.equal(r.json.total, 22.99);
+  });
+
+  await t.test('subtotal visto (revisão): igual grava; diferente dá 409 "preco_mudou" sem gravar; sem o campo grava', async () => {
+    const quantos = async () => (await db.query('SELECT (SELECT count(*) FROM pedidos)::int AS p, (SELECT count(*) FROM comandas)::int AS c')).rows[0];
+    const cliente = { telefone: '17999990078', nome: 'Caio Promo', enderecos: [] };
+    const retirada = (extra) => ({ modo: 'retirada', pag: 'pix', itens: [[9002, 3, ['bacon'], '', [], null, null]], ...extra });
+    /* Igual (em centavos, também como texto): grava */
+    const ok = await s.criarPedido(retirada({ subtotalVisto: 52.47 }), { cliente });
+    assert.equal(ok.total, 52.47);
+    assert.equal((await s.criarPedido(retirada({ subtotalVisto: '52,47' }), { cliente })).total, 52.47);
+    /* A tela mostrou o preço de antes (a promoção foi desligada ou ligada com o finalizar aberto): 409 e nada gravado */
+    const antes = await quantos();
+    await assert.rejects(s.criarPedido(retirada({ subtotalVisto: 67.5 }), { cliente }),
+      (e) => e.status === 409 && e.codigo === 'preco_mudou' && e.message === 'O preço de um item mudou: o valor dos itens agora é R$ 52,47. Confira o pedido e confirme novamente.');
+    await assert.rejects(s.criarPedido({ ...retirada({ subtotalVisto: 52.46 }), modo: 'entrega', enderecoId: 1 }, { cliente: { ...cliente, enderecos: [{ id: 1, rua: 'Rua 6', numero: '10', bairro: 'Centro' }] } }),
+      (e) => e.status === 409 && e.codigo === 'preco_mudou', 'a entrega também confere (1 centavo de diferença)');
+    /* Mesa pelo QR: o mesmo 409, sem abrir comanda nem rodada */
+    await assert.rejects(s.lancarNaComanda(6, [{ id: 9002, qtd: 1 }], { por: 'qr', nome: 'Caio', dispositivo: 'aparelho-caio', subtotalVisto: 20 }), (e) => e.status === 409 && e.codigo === 'preco_mudou');
+    assert.deepEqual(await quantos(), antes, 'nada foi gravado');
+    const mesa = await s.lancarNaComanda(6, [{ id: 9002, qtd: 1 }], { por: 'qr', nome: 'Caio', dispositivo: 'aparelho-caio', subtotalVisto: 14.99 });
+    assert.equal(mesa.rodadas.at(-1).itens[0].preco, 14.99);
+    /* Sem o campo (tela antiga em cache): grava como antes */
+    assert.equal((await s.criarPedido(retirada({}), { cliente })).total, 52.47);
+    /* Pela rota: o 409 chega com o código, para a tela atualizar o total */
+    const dono = await entrarComo('donovisto', 'admin');
+    const r = await chamar('POST', '/pedidos', dono, { painel: true, modo: 'local', cliente: 'Balcão', itens: [{ id: 9002, qtd: 1 }], subtotalVisto: 20 });
+    assert.equal(r.status, 409);
+    assert.match(r.json.error, /^O preço de um item mudou: o valor dos itens agora é R\$\s14,99\./); // o src/server.js manda junto o codigo
+  });
+
+  await t.test('editar pedido, venda na Frente de caixa e acréscimo na retirada: o preço promocional e a marca na 8ª posição', async () => {
+    const ANA = { nome: 'Ana', usuario: 'ana', perfil: 'atendente', permissoes: require('../public/compartilhado/js/permissoes.js').padraoDoAtendente(false), teto: null };
+    const pedido = async (num) => s.pedidoDaLinha((await db.query('SELECT * FROM pedidos WHERE num = $1', [num])).rows[0]);
+    /* Editar pedido (ainda em Novos): o item de antes e o novo, os dois com o promocional */
+    const p = await s.criarPedido({ modo: 'local', painel: true, cliente: 'Edita', itens: [{ id: 9003, qtd: 1 }] }, { equipe: true, por: 'Ana', perfil: 'atendente' });
+    const e = await s.editarPedido(p.num, { itens: [{ id: 9003, qtd: 1 }, { id: 9002, qtd: 2, extras: ['bacon'] }, { id: 9005, qtd: 1 }] }, 'Ana', ANA);
+    assert.deepEqual(e.itens.map((i) => [i[0], i[4], i[7] ?? 0]), [[9003, 4, 0], [9002, 17.49, 1], [9005, 4.99, 1]]);
+    assert.equal(e.total, 43.97, '4,00 + 17,49 × 2 + 4,99');
+    /* Venda direta na Frente de caixa (item que não vai para a cozinha) */
+    const v = await s.venderNaFrente({ chave: chave(), itens: [{ id: 9005, qtd: 3 }], pagamentos: [{ forma: 'pix', valor: 14.97 }] }, 'Ana', 'atendente', ANA);
+    const vendida = await pedido(v.num);
+    assert.deepEqual(vendida.itens.map((i) => [i[0], i[4], i[7] ?? 0]), [[9005, 4.99, 1]]);
+    assert.equal(Number(vendida.total), 14.97, '4,99 × 3');
+    /* Acréscimo numa retirada não paga */
+    const ret = await s.criarPedido({ modo: 'local', painel: true, cliente: 'Retirada', itens: [{ id: 9002, qtd: 1 }] }, { equipe: true, por: 'Ana', perfil: 'atendente' });
+    await s.reservarRecebimento({ pedido: ret.num }, ANA);
+    const a = await s.acrescentarNaRetirada(ret.num, { itens: [{ id: 9005, qtd: 2 }], chave: chave() }, 'Ana', ANA);
+    assert.deepEqual(a.itens.map((i) => [i[0], i[4], i[7] ?? 0]), [[9002, 14.99, 1], [9005, 4.99, 1]]);
+    assert.equal(a.total, 24.97, '14,99 + 4,99 × 2');
+  });
+
+  await t.test('editar pedido já enviado (decisão do Lucas, 08/12): o que não foi mexido mantém o preço com que foi pedido', async () => {
+    const ANA = { nome: 'Ana', usuario: 'ana', perfil: 'atendente', permissoes: require('../public/compartilhado/js/permissoes.js').padraoDoAtendente(false), teto: null };
+    const linhas = (p) => p.itens.map((i) => [i[0], i[1], i[4], i[7] ?? 0]);
+    const p = await s.criarPedido({ modo: 'local', painel: true, cliente: 'Mantém', itens: [{ id: 9002, qtd: 1 }] }, { equipe: true, por: 'Ana', perfil: 'atendente' });
+    assert.deepEqual(linhas(p), [[9002, 1, 14.99, 1]]);
+    await loja.salvarCardapio(cardapioCom((x) => (x.id === 9002 ? { ...x, promo: false } : x))); // a promoção foi desligada
+    /* Acrescentou uma bebida: o lanche continua a 14,99; a água entra no preço de agora */
+    let e = await s.editarPedido(p.num, { itens: [{ id: 9002, qtd: 1 }, { id: 9003, qtd: 1 }] }, 'Ana', ANA);
+    assert.deepEqual(linhas(e), [[9002, 1, 14.99, 1], [9003, 1, 4, 0]]);
+    assert.equal(e.total, 18.99);
+    /* O lanche passou de 1 para 2: 1 a 14,99 (o do pedido) e 1 ao preço de agora, numa linha separada */
+    e = await s.editarPedido(p.num, { itens: [{ id: 9002, qtd: 2 }, { id: 9003, qtd: 1 }] }, 'Ana', ANA);
+    assert.deepEqual(linhas(e), [[9002, 1, 14.99, 1], [9002, 1, 20, 0], [9003, 1, 4, 0]]);
+    assert.equal(e.total, 38.99);
+    /* Mudou o adicional: a composição é outra, entra no preço de agora (20,00 + 2,50) */
+    e = await s.editarPedido(p.num, { itens: [{ id: 9002, qtd: 1, extras: ['bacon'] }] }, 'Ana', ANA);
+    assert.deepEqual(linhas(e), [[9002, 1, 22.5, 0]]);
+    /* O preço vem do pedido gravado, nunca da tela */
+    const q = await s.criarPedido({ modo: 'local', painel: true, cliente: 'Tela', itens: [{ id: 9003, qtd: 1 }] }, { equipe: true, por: 'Ana', perfil: 'atendente' });
+    e = await s.editarPedido(q.num, { itens: [{ id: 9003, qtd: 1, preco: 0.01 }, [9003, 1, [], '', [], null, null, 0.01]] }, 'Ana', ANA);
+    assert.deepEqual(linhas(e), [[9003, 1, 4, 0], [9003, 1, 4, 0]]);
+    /* Sem mudança de preço no cardápio: o pedido fica exatamente como hoje (sem dividir a linha) */
+    const r = await s.criarPedido({ modo: 'local', painel: true, cliente: 'Igual', itens: [{ id: 9003, qtd: 2 }, { id: 9001, qtd: 1, tam: 't1l' }] }, { equipe: true, por: 'Ana', perfil: 'atendente' });
+    e = await s.editarPedido(r.num, { itens: [{ id: 9003, qtd: 3 }, { id: 9001, qtd: 1, tam: 't1l' }] }, 'Ana', ANA);
+    assert.deepEqual(e.itens, [[9003, 3, [], '', 4, 'Água P'], [9001, 1, [], '', 18, 'Suco P 1 litro']]);
+    assert.equal(e.total, 30);
+    await loja.salvarCardapio(cardapioCom()); // a promoção volta para os próximos testes
+  });
+
+  /* A regra sozinha (src/regras.js), com os itens gravados de um pedido */
+  await t.test('manterPrecosDoPedido: até a quantidade original vale o preço original; a composição vem do que foi gravado', () => {
+    const { manterPrecosDoPedido } = require('../src/regras');
+    const gravados = [[9002, 2, ['bacon'], 'SEM cebola · Bem passado', 17.49, 'Lanche P', ['cebola'], 1], [9003, 1, [], '', 3.5, 'Água P']];
+    const agora = (qtd, extras = ['bacon'], obs = 'SEM cebola · Bem passado') => ({ id: 9002, qtd, extras, obs, sem: ['cebola'], preco: 22.5, nome: 'Lanche P' });
+    assert.deepEqual(manterPrecosDoPedido(gravados, [agora(3)]).map((i) => [i.qtd, i.preco, !!i.promo]), [[2, 17.49, true], [1, 22.5, false]]);
+    assert.deepEqual(manterPrecosDoPedido(gravados, [agora(1)]).map((i) => [i.qtd, i.preco]), [[1, 17.49]]);
+    assert.deepEqual(manterPrecosDoPedido(gravados, [agora(1, ['bacon'], 'SEM cebola · Mal passado')]).map((i) => i.preco), [22.5], 'observação mudou');
+    assert.deepEqual(manterPrecosDoPedido(gravados, [agora(1, ['bacon', 'bacon'])]).map((i) => i.preco), [22.5], 'adicional mudou');
+    /* Duas linhas iguais na tela: as duas dividem a quantidade original */
+    assert.deepEqual(manterPrecosDoPedido(gravados, [agora(1), agora(2)]).map((i) => [i.qtd, i.preco]), [[1, 17.49], [1, 17.49], [1, 22.5]]);
   });
 
   await t.test('validação no servidor: maior ou igual ao normal, zero, negativo e ligado sem preço são recusados', async () => {
@@ -297,26 +391,133 @@ test('telas: de/por no cliente; na equipe, o preço de agora e a etiqueta; Promo
   assert.equal(H.precoDePor(H.dados.produtos[1]), 'R$ 20,00');
 });
 
-test('telas: cada tela usa a função certa (por texto)', () => {
-  const cliente = ler('cliente/cliente.js');
-  const linha = cliente.slice(cliente.indexOf('function linhaProduto'), cliente.indexOf('const paraBusca'));
-  assert.match(linha, /Fomito\.precoDePor\(p\)/, 'cliente: de/por na lista');
-  assert.match(linha, /seloDoProduto\(p\)/, 'cliente: selo Promoção');
-  assert.match(cliente, /Fomito\.categoriasComPromocoes\(\)/, 'cliente: Promoções em primeiro');
-  for (const [arq, nome] of [['garcom/garcom.js', 'garçom'], ['painel/pedido.js', 'Lançar pedido']]) {
-    const f = ler(arq);
-    assert.match(f, /Fomito\.etiquetaPromocao\(p\)/, `${nome}: etiqueta`);
-    assert.match(f, /Fomito\.categoriasDoLancar\(\)/, `${nome}: a aba Promoções primeiro`);
-    assert.match(f, /Fomito\.precoDoTamanho\(p, t\)/, `${nome}: o preço do tamanho com a promoção`);
-    assert.doesNotMatch(f, /precoDePor/, `${nome}: sem o de/por (só no cliente)`);
-  }
-  const frente = ler('painel/frente.js');
-  assert.match(frente, /tag-promocao">Promoção</);
-  assert.match(frente, /Fomito\.precoDoTamanho\(p, t\)/);
-  const cardapio = ler('painel/cardapio.js');
-  assert.match(cardapio, /data-campo-promo/, 'painel: o interruptor');
-  assert.match(cardapio, /<label for="pPrecoPromo">Preço promocional<\/label><div class="campo-moeda">/, 'painel: o campo-moeda');
-  for (const html of ['cliente/index.html', 'garcom/index.html', 'painel/index.html']) {
+/* ---------- Telas: o código de verdade de cada tela num node:vm (revisão de 08/12, no lugar das buscas por texto) ---------- */
+/** Contexto com promocao.js, dados.js e utils.js de verdade; $ devolve um elemento de mentira por seletor */
+function contextoTela(cardapio, extra = {}) {
+  const els = {};
+  const el = (s) => (els[s] ||= { innerHTML: '', textContent: '', hidden: false, scrollLeft: 0, value: '', dataset: {}, classList: { add() {}, remove() {}, toggle() {} }, getBoundingClientRect: () => ({ top: 0, bottom: 0 }), addEventListener() {} });
+  const ctx = {
+    console, Date, JSON, Math, Number, String, Set, Map, Object, Array, Promise, Error, RegExp, Intl,
+    document: { addEventListener() {}, removeEventListener() {}, querySelector: () => null, querySelectorAll: () => [], createElement: () => ({}), body: { appendChild: (x) => x, classList: { contains: () => false } } },
+    setInterval: () => 1, clearInterval() {}, setTimeout: () => 1, clearTimeout() {}, requestAnimationFrame: () => 1, MutationObserver: class { observe() {} },
+    navigator: {}, location: { search: '', pathname: '/' }, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, addEventListener() {},
+    matchMedia: () => ({ matches: false, addEventListener() {} }), __el: el, ...extra,
+  };
+  ctx.window = ctx;
+  ctx.Fomito = { estado: { sessao: { perfil: 'admin', permissoes: [] }, cardapio, maisPedidos: [] } };
+  vm.createContext(ctx);
+  for (const arq of ['promocao.js', 'dados.js', 'utils.js']) vm.runInContext(ler(`compartilhado/js/${arq}`), ctx, { filename: arq });
+  Object.assign(ctx.Fomito, { foto: () => '<foto>', icone: (n) => `[${n}]` });
+  return { ctx, el, rodar: (codigo, nome) => vm.runInContext(codigo, ctx, { filename: nome }) };
+}
+const trechoDe = (arq, de, ate) => {
+  const fonte = ler(arq);
+  const a = fonte.indexOf(de);
+  const b = fonte.indexOf(ate, a);
+  assert.ok(a > 0 && b > a, `${arq}: ${de}`);
+  return fonte.slice(a, b);
+};
+const semNbsp = (t) => String(t).replace(/\u00a0/g, ' ');
+/* O cardápio das telas: o de sempre e um refrigerante que não vai para a cozinha (Frente de caixa), em promoção */
+const CARDAPIO_TELAS = () => {
+  const c = CARDAPIO();
+  c.produtos.push({ id: 9005, cat: 'bebidasp', nome: 'Refri P', preco: 6, ingredientes: [], fotos: [], cozinha: false, promo: true, precoPromo: 4.99 });
+  c.produtos.push({ id: 9006, cat: 'bebidasp', nome: 'Suco Q', preco: 8, ingredientes: [], fotos: [], promo: true, tamanhos: [{ id: 'a', nome: '300 ml', preco: 8 }, { id: 'b', nome: '1 litro', preco: 18, precoPromo: 15 }] });
+  return c;
+};
+
+test('telas (cliente): Promoções em primeiro, de/por e selo na lista e nos mais pedidos; tamanho em promoção fora do mais barato', () => {
+  const { el, rodar } = contextoTela(CARDAPIO_TELAS());
+  rodar(`const dados = Fomito.dados, icone = (n) => "[" + n + "]", $ = (s) => __el(s), $$ = () => [];
+    const escA = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+    const notaMini = () => ""; const estado = { busca: "", categoria: null };
+    ${trechoDe('cliente/cliente.js', '/* Carrossel "Os mais pedidos" */', '/* A sacola fica guardada')}
+    Fomito.estado.maisPedidos = [9002, 9003];
+    renderDestaques(); renderCategorias(); renderProdutos();`, 'cliente.js (cardápio)');
+  /* Abas: a automática em primeiro e ativa */
+  const abas = el('#categorias').innerHTML;
+  assert.ok(abas.indexOf('data-cat="promocoes-auto"') >= 0 && abas.indexOf('data-cat="promocoes-auto"') < abas.indexOf('data-cat="lanchesp"'));
+  assert.match(abas, /chip-cat ativo" data-cat="promocoes-auto"/);
+  /* Lista: a seção Promoções antes das outras, e o lanche nas duas, com o de/por e o selo */
+  const lista = semNbsp(el('#listaProdutos').innerHTML);
+  assert.ok(lista.indexOf('id="sec-promocoes-auto"') < lista.indexOf('id="sec-lanchesp"'));
+  assert.equal((lista.match(/data-produto="9002"/g) || []).length, 2, 'em Promoções e em Lanches P');
+  assert.match(lista, /<span class="selo selo--promocao">Promoção<\/span>/);
+  assert.match(lista, /<s class="preco-de" title="Preço normal">R\$ 20,00<\/s> <span class="preco-por">R\$ 14,99<\/span>/);
+  /* Promoção só no 1 litro (o 300 ml, mais barato, está com o normal): o de/por do 1 litro, e não "a partir de" sem riscado */
+  assert.match(lista, /<span class="a-partir">1 litro:<\/span> <s class="preco-de" title="Preço normal">R\$ 18,00<\/s> <span class="preco-por">R\$ 15,00<\/span>/);
+  /* Os mais pedidos: o de/por e o selo também (decisão do dono); a água, sem promoção, só o preço */
+  const destaques = semNbsp(el('#destaques').innerHTML);
+  assert.match(destaques, /<span class="selo selo--promocao">Promoção<\/span>\s*<span class="destaque__nome">Lanche P<\/span>\s*<span class="destaque__preco"><s class="preco-de" title="Preço normal">R\$ 20,00<\/s> <span class="preco-por">R\$ 14,99<\/span><\/span>/);
+  assert.match(destaques, /<span class="destaque__nome">Água P<\/span>\s*<span class="destaque__preco">R\$ 4,00<\/span>/);
+  /* Na busca, a seção automática não aparece (o item não vem duas vezes) */
+  rodar('estado.busca = "lanche p"; renderProdutos()');
+  assert.equal((el('#listaProdutos').innerHTML.match(/data-produto="9002"/g) || []).length, 1);
+});
+
+test('telas (equipe): Lançar pedido e Frente de caixa com o preço de agora e a etiqueta, sem riscado', () => {
+  /* Lançar pedido: a aba Promoções (a primeira de categoriasDoLancar) lista os itens em promoção, na ordem do cardápio */
+  const lp = contextoTela(CARDAPIO_TELAS());
+  lp.rodar(`const dados = Fomito.dados, moeda = Fomito.moeda, icone = (n) => "[" + n + "]";
+    let novo = { busca: "", cat: Fomito.categoriasDoLancar()[0].id, linhas: [] };
+    ${trechoDe('painel/pedido.js', 'function seletorProdutos', '/* Itens do pedido: cada')}
+    globalThis.__html = seletorProdutos();`, 'pedido.js (seletor)');
+  const html = semNbsp(lp.ctx.__html);
+  assert.ok(html.indexOf('Lanche P') < html.indexOf('Lanche Q') && html.indexOf('Lanche Q') < html.indexOf('Suco P'), 'ordem do cardápio');
+  assert.match(html, /Lanche P<span class="tag tag--laranja tag-promocao">Promoção<\/span>/);
+  assert.match(html, /R\$ 14,99/);
+  assert.doesNotMatch(html, /preco-de|<s /, 'sem o riscado na equipe');
+  assert.match(html, /300 ml <span class="num suave">R\$ 6,50<\/span>/, 'o botão do tamanho com o preço promocional');
+  assert.match(html, /1 litro <span class="num suave">R\$ 18,00<\/span>/);
+  assert.doesNotMatch(html, /Água P/, 'a água não está em promoção');
+  /* Frente de caixa: "promo" acha os itens em promoção que vendem direto, primeiro, com a etiqueta e o preço de agora */
+  const fr = contextoTela(CARDAPIO_TELAS());
+  fr.rodar(`const dados = Fomito.dados, moeda = Fomito.moeda, frEsc = (t) => String(t ?? "");
+    ${trechoDe('painel/frente.js', 'function frOpcoesCardapio', '/* Cliente: pelo nome')}
+    globalThis.__promo = frBuscarCardapio("promo"); globalThis.__p = frBuscarCardapio("p");`, 'frente.js (busca)');
+  const promo = fr.ctx.__promo.map((o) => [o.nome, o.preco, o.promo, !!o.desligada]);
+  assert.deepEqual(JSON.parse(JSON.stringify(promo.filter((o) => !o[3]))), [['Refri P', 4.99, true, false]], 'o único em promoção que vende direto');
+  assert.match(semNbsp(fr.ctx.__promo[0].html), /Refri P<\/b>.*tag-promocao">Promoção<\/span>.*R\$ 4,99/);
+  assert.equal(fr.ctx.__p.filter((o) => !o.desligada)[0].nome, 'Refri P', 'em promoção vem primeiro na busca');
+});
+
+test('telas (painel): o cartão Promoção, o campo-moeda e o erro ao digitar', () => {
+  const { ctx, rodar } = contextoTela(CARDAPIO_TELAS());
+  rodar(`const moeda = Fomito.moeda, $ = () => null, atualizarPrevia = () => {};
+    const estEsc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+    const cardapio = { produto: null };
+    ${trechoDe('painel/cardapio.js', 'const moedaCampo', '/** Depois de mexer nos tamanhos')}`, 'cardapio.js (promoção)');
+  const cartao = (produto) => { ctx.__p = produto; return semNbsp(rodar('cardapio.produto = __p; cartaoPromocao()')); };
+  let h = cartao({ nome: 'Lanche P', preco: 20, tamanhos: [], promo: false });
+  assert.match(h, /<span>Produto em promoção<\/span><label class="interruptor"><input type="checkbox" data-campo-promo aria-label="Produto em promoção" ><span><\/span><\/label>/);
+  assert.doesNotMatch(h, /pPrecoPromo/, 'desligada: o campo não existe');
+  h = cartao({ nome: 'Lanche P', preco: 20, tamanhos: [], promo: true, precoPromo: 14.99 });
+  assert.match(h, /<label for="pPrecoPromo">Preço promocional<\/label><div class="campo-moeda"><span>R\$<\/span><input id="pPrecoPromo" class="input" data-promo-preco inputmode="decimal" value="14,99"/);
+  assert.match(h, /Preço normal: R\$ 20,00/);
+  assert.match(h, /id="erroPromocao" hidden>/);
+  h = cartao({ nome: 'Lanche P', preco: 20, tamanhos: [], promo: true, precoPromo: 20 });
+  assert.match(h, /id="erroPromocao" >O preço promocional precisa ser menor que o preço normal \(R\$ 20,00\)\.</);
+  /* Ligado sem preço: o aviso fica para o Salvar (não aparece enquanto ainda não digitou) */
+  assert.match(cartao({ nome: 'Lanche P', preco: 20, tamanhos: [], promo: true }), /id="erroPromocao" hidden>/);
+  /* Por tamanho: um campo por tamanho, com o normal ao lado */
+  h = cartao({ nome: 'Suco', preco: 8, promo: true, tamanhos: [{ id: 'a', nome: '300 ml', preco: 8, precoPromo: 6.5 }, { id: 'b', nome: '1 litro', preco: 18 }] });
+  assert.match(h, /300 ml<\/span><span class="pequeno suave num">Normal R\$ 8,00<\/span>/);
+  assert.match(h, /data-promo-tam="0" inputmode="decimal" value="6,50"/);
+  assert.match(h, /data-promo-tam="1" inputmode="decimal" value=""/);
+  assert.match(h, /Deixe em branco o tamanho que continua com o preço normal\./);
+  assert.equal(rodar('lerPromo("")'), null);
+  assert.equal(rodar('lerPromo("12,90")'), 12.9);
+});
+
+test('telas: o garçom (janela por dentro de abrirLancamento) e os index.html, por texto', () => {
+  /* A lista do garçom fica dentro de abrirLancamento (não dá para chamar sozinha): confere que usa as mesmas funções do Lançar pedido */
+  const garcom = ler('garcom/garcom.js');
+  assert.match(garcom, /Fomito\.etiquetaPromocao\(p\)/);
+  assert.match(garcom, /Fomito\.categoriasDoLancar\(\)/);
+  assert.match(garcom, /Fomito\.produtosDoLancar\(categoria\)/);
+  assert.match(garcom, /Fomito\.precoDoTamanho\(p, t\)/);
+  assert.doesNotMatch(garcom, /precoDePor/, 'sem o de/por (só no cliente)');
+  for (const html of ['cliente/index.html', 'garcom/index.html', 'painel/index.html', 'motoboy/index.html']) {
     const f = ler(html);
     assert.ok(f.indexOf('compartilhado/js/promocao.js') > 0 && f.indexOf('compartilhado/js/promocao.js') < f.indexOf('compartilhado/js/dados.js'), `${html}: promocao.js antes do dados.js`);
   }

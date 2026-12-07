@@ -154,6 +154,13 @@ Fomito.precoDePor = (prod, tam) => {
   const tams = Fomito.tamanhosDo(prod);
   if (tams.length < 2) return dePor(tams[0] || null);
   const menor = tams.reduce((m, t) => (Fomito.precoDoTamanho(prod, t) < Fomito.precoDoTamanho(prod, m) ? t : m), tams[0]);
+  /* Revisão (08/12): a promoção não está no tamanho mais barato (ex.: só o 1 litro). Em vez de "a partir de R$ 8,00"
+     sem riscado, mostra o de/por do tamanho em promoção (o de menor preço promocional): "1 litro: R$ 18,00 R$ 15,00". */
+  if (P.precoPromo(prod, menor) === null) {
+    const emPromo = tams.filter((t) => P.precoPromo(prod, t) !== null);
+    const t = emPromo.reduce((m, x) => (P.precoPromo(prod, x) < P.precoPromo(prod, m) ? x : m), emPromo[0]);
+    return `<span class="a-partir">${Fomito.nomeTamanho(t).replace(/ /g, " ")}:</span> ${dePor(t)}`;
+  }
   const varios = new Set(tams.map((t) => Fomito.precoDoTamanho(prod, t))).size > 1;
   return `${varios ? `<span class="a-partir">a partir de</span> ` : ""}${dePor(menor)}`;
 };

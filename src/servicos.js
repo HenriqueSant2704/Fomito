@@ -6,7 +6,7 @@ const db = require('./db');
 const loja = require('./loja');
 const whatsapp = require('./whatsapp');
 const { erro, falhar, arred, numero, texto, soDigitos, formatarTelefone, separarNumero, contador, mascararCelulares } = require('./util');
-const { montarItens, itemDoPedido, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, SO_ADMIN_AJUSTA, MAX_A_MAIS,
+const { montarItens, itemDoPedido, manterPrecosDoPedido, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, SO_ADMIN_AJUSTA, MAX_A_MAIS,
   opcoesEscolha, vaiParaCozinha, formasDaFrente, servicoDaMesa, valorDoServico, podeAjustar, conferirTeto, semTetoDe, limiteDe } = require('./regras');
 const turno = require('./turno');
 const { montarComprovante } = require('./comprovante-convenio');
@@ -851,6 +851,15 @@ function exigirEnvioRecente(em, rotulo) {
   if (em && Date.now() - Number(em) > RECENTE_ENVIO) falhar(409, `Já foi registrado há mais de 10 minutos (${rotulo}). Confira antes de lançar de novo.`);
 }
 /** O conteúdo do pedido como a tela mandou (itens, modo, pagamento, endereço): a mesma chave com outro conteúdo é recusada */
+/* Promoção (08/12, revisão): a tela do cliente manda o subtotal dos itens que mostrou (subtotalVisto), no molde do taxaVista.
+   Se o preço de um item mudou com a tela aberta (ex.: a promoção foi desligada), recusa com 409 "preco_mudou" antes de gravar
+   ou cobrar, para a pessoa conferir o novo total. Comparado em centavos. Sem o campo (tela antiga em cache), aceita. */
+function conferirSubtotalVisto(visto, subtotal) {
+  if (visto == null || visto === '') return;
+  if (Math.round(numero(visto) * 100) === Math.round(subtotal * 100)) return;
+  throw Object.assign(erro(409, `O preço de um item mudou: o valor dos itens agora é ${moedaTexto(subtotal)}. Confira o pedido e confirme novamente.`), { codigo: 'preco_mudou' });
+}
+
 function hashDoPedido(corpo, equipe) {
   const itens = (Array.isArray(corpo.itens) ? corpo.itens : []).map((i) => (Array.isArray(i) ? i : [i?.id, i?.qtd, i?.extras, i?.obs, i?.sem, i?.escolha, i?.tam])
     .map((v) => v ?? null));
@@ -969,6 +978,7 @@ async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente 
   if (modo === 'entrega' && corpo.taxaVista != null && Math.round(numero(corpo.taxaVista) * 100) !== Math.round(taxa * 100)) {
     throw Object.assign(erro(409, `${taxa > 0 ? `A taxa de entrega mudou para ${moedaTexto(taxa)}` : 'A entrega passou a ser grátis'}. Confira o pedido e confirme novamente.`), { codigo: 'taxa_mudou' });
   }
+  conferirSubtotalVisto(corpo.subtotalVisto, subtotal); // promoção (08/12): o preço de um item mudou com a tela aberta
 
   const dados = { modo, criadoEm: Date.now(), itens: itens.map(itemDoPedido), taxa }; // 7º: ingredientes tirados; 8º: vendido em promoção (08/12)
   if (chave) dados.envio = { chave, hash: hashEnvio, equipe }; // índice único pedidos_envio (fim do schema.sql)
@@ -1339,7 +1349,9 @@ async function editarPedido(num, corpo = {}, por = '', usuario = null) {
       if (jaPago(atual)) falhar(409, `O pedido #${atual.num} já foi pago. Para mudar os itens, cancele o pedido (o pagamento é estornado no caixa) e lance novamente.`);
       /* O que o cliente já tinha pedido pode continuar no pedido, mesmo que tenha esgotado depois */
       const jaTinha = (atual.itens || []).map((i) => Number(i[0]));
-      const itens = montarItens(cardapio, (corpo.itens || []).map((i) => (Array.isArray(i) ? { id: i[0], qtd: i[1], extras: i[2], obs: i[3], sem: i[4], escolha: i[5], tam: i[6] } : i)), { aceitarEsgotados: jaTinha });
+      /* Decisão do Lucas (08/12, "Mantém o preço do pedido"): o que já estava no pedido e não foi mexido fica com o preço
+         com que foi pedido (o gravado, nunca o da tela); só o item novo ou alterado entra com o preço de agora */
+      const itens = manterPrecosDoPedido(atual.itens, montarItens(cardapio, (corpo.itens || []).map((i) => (Array.isArray(i) ? { id: i[0], qtd: i[1], extras: i[2], obs: i[3], sem: i[4], escolha: i[5], tam: i[6] } : i)), { aceitarEsgotados: jaTinha }));
       const taxa = atual.modo === 'entrega' ? Number(atual.taxa ?? cardapio.lanchonete.taxaEntrega) || 0 : 0;
       const total = arred(somaItens(itens) + taxa);
       const mudancas = { itens: itens.map(itemDoPedido) };
@@ -1700,7 +1712,7 @@ async function comandaAberta(c, mesa) {
 }
 
 /** Lança uma rodada. Se a mesa não tem comanda aberta, abre uma. */
-async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', quem = '', telefone = '', dispositivo = null, palavra = '', usuario = null, chave: chaveRecebida = null } = {}) {
+async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', quem = '', telefone = '', dispositivo = null, palavra = '', usuario = null, chave: chaveRecebida = null, subtotalVisto = null } = {}) {
   const { cardapio } = loja.obter();
   /* Lote 3C: as partes da rodada (com e sem cozinha) levam a MESMA chave; o reenvio não cria nenhuma das duas de novo */
   const chave = chaveDoEnvio(chaveRecebida);
@@ -1725,6 +1737,7 @@ async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', qu
   }
   /* Pelo QR (cliente), os itens "Somente na loja" são recusados (Etapa 3); o garçom e o painel lançam todos */
   const itens = montarItens(cardapio, itensRecebidos, { cliente: por === 'qr' });
+  conferirSubtotalVisto(subtotalVisto, somaItens(itens)); // promoção (08/12): pelo QR, o subtotal que a tela mostrou
   /* Lote 10 (decisão do dono): item sem "Vai para a cozinha" (bebida, item pronto) já sai pronto para servir. A rodada é
      DIVIDIDA em duas: a parte com cozinha segue como hoje (recebido › Iniciar › Marcar pronto, notinha da cozinha) e a
      parte sem cozinha vira uma rodada própria já "pronto" (semCozinha), que não entra na fila nem na notinha da cozinha

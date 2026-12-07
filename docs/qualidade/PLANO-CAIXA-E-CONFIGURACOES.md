@@ -412,3 +412,4 @@ Palavras do dono: "no item em cardapio colocar um botão promoção e quando lig
 | Preço para o cliente | **De/por**: o normal riscado e o promocional em destaque, com o selo "Promoção" |
 | Produtos por tamanho (sucos, refrigerantes, cervejas) | Ao ligar, **um preço promocional por tamanho**. Tamanho sem preço promocional continua com o normal. O item só entra em Promoções se pelo menos um tamanho tiver preço promocional |
 | Quando | **Antes da publicação** |
+| Editar um pedido já enviado (08/12, depois da revisão) | **"Mantém o preço do pedido"**: "Os itens que já estavam no pedido e não foram mexidos mantêm o preço com que foram pedidos. Só o item novo ou alterado entra com o preço de agora." O preço original vem do pedido gravado; até a quantidade original vale o preço original, e as unidades a mais entram numa linha separada com o preço de agora |

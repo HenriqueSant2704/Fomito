@@ -55,12 +55,13 @@ window.Fomito = window.Fomito || {};
      Ficam fora do conteúdo comparado a palavra-chave e, na revisão, o nome e o celular: a 1ª tentativa abre a comanda
      com eles e o reenvio vai sem (a mesa já tem nome), e precisa ser o MESMO envio. */
   const nomeDaRodada = (mesa) => `rodada-${Number(mesa) || Fomito.codigoMesa}`;
-  const lancar = (mesa, itens, { nome = "", telefone = "", palavra = "" } = {}) => {
+  /* subtotalVisto (promoção, 08/12): o subtotal que a tela do cliente mostrou; fora do conteúdo comparado, como o nome */
+  const lancar = (mesa, itens, { nome = "", telefone = "", palavra = "", subtotalVisto = null } = {}) => {
     const corpo = {
       mesa: Number(mesa), codigo: Fomito.codigoMesa,
       itens: itens.map(({ id, qtd, extras = [], obs = "", sem = [], escolha = null, tam = null }) => ({ id, qtd, extras, obs, sem, ...(escolha ? { escolha } : {}), ...(tam ? { tam } : {}) })),
     };
-    return Fomito.comChave(nomeDaRodada(mesa), corpo, (c, op) => Fomito.acao("POST", "/comandas/lancar", { ...c, nome, telefone, palavra }, op));
+    return Fomito.comChave(nomeDaRodada(mesa), corpo, (c, op) => Fomito.acao("POST", "/comandas/lancar", { ...c, nome, telefone, palavra, ...(subtotalVisto != null ? { subtotalVisto } : {}) }, op));
   };
   /** Fechou a janela de lançar ou trocou de mesa: a chave guardada da rodada vai junto */
   const esquecerRodada = (mesa) => Fomito.esquecerChave(nomeDaRodada(mesa));

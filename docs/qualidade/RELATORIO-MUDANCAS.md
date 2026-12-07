@@ -6595,3 +6595,43 @@ Branch `juntar-miguel`: a `qualidade` (`b79ee7b`) com o commit `863ba28` do agen
 - O "Salvar alterações · R$ X" do cliente e da janela compartilhada (`personalizar.js`) usa `precoBase`, que já dá o preço promocional.
 - Testes novos: em `test/sacola-cliente.test.js`, o botão com o preço promocional, trocar o tamanho, mexer só na quantidade, juntar no Editar e juntar ao adicionar; em `test/promocao.test.js`, a janela compartilhada com o preço promocional, inclusive por tamanho. Para isso, o contexto da tela do cliente em `sacola-cliente.test.js` passou a carregar `promocao.js`.
 - Folhas rápidas e plano: ficaram as duas linhas (a do Editar, depois a das Promoções).
+
+**Correções da revisão independente (08/12).** A revisão aprovou sem bloqueios; estas são as correções pedidas.
+1. **O cliente pagava mais do que viu.** Com o finalizar aberto, se a promoção fosse desligada, as linhas dos itens continuavam com o preço antigo e o servidor cobrava o novo sem avisar.
+   - O cliente agora manda o subtotal que o resumo mostrou (`subtotalVisto`) no pedido de entrega, na retirada e na rodada da mesa pelo QR (`comandas.lancar`, fora do conteúdo comparado).
+   - O servidor (`conferirSubtotalVisto` em `src/servicos.js`, chamado em `criarPedido` e `lancarNaComanda`) compara em centavos e responde 409 `preco_mudou` sem gravar nada: "O preço de um item mudou: o valor dos itens agora é R$ X. Confira o pedido e confirme novamente."
+   - Pedido sem o campo (tela antiga em cache) grava como antes.
+   - No cliente, o 409 tem o mesmo tratamento da taxa (`precoMudou`): busca o cardápio, mostra as linhas e o total novos e pede "Confirmar pedido".
+   - O `fomito:loja` passa a redesenhar também as linhas do resumo (`atualizarPrecosCheckout`), com o aviso "O preço de um item mudou. Confira o total.". O aviso só aparece quando o preço de uma linha mudou, e não quando uma linha saiu da sacola.
+2. **"Os mais pedidos"** passam a mostrar o de/por e o selo **Promoção**, como na lista.
+3. **Por tamanho, com a promoção fora do tamanho mais barato:** antes aparecia "a partir de R$ 8,00" sem riscado. Agora aparece o de/por do tamanho em promoção: "1 litro: ~~R$ 18,00~~ R$ 15,00". Cabe na linha em 390 px.
+4. **`precoVisto` com a janela aberta:** a linha guarda o preço que a janela do produto mostrou ao abrir. Se a promoção for desligada com a janela aberta, a sacola avisa que o preço mudou.
+5. **Roteiro do cardápio:** "Faça o passo 2 antes de ligar a primeira promoção; senão o cliente vê duas abas Promoções".
+6. **Testes:**
+   - em `test/promocao.test.js`:
+     - subtotal visto igual grava (também como texto "52,47");
+     - diferente, por 1 centavo, dá 409 `preco_mudou` sem gravar pedido nem comanda (entrega, retirada, QR e pela rota);
+     - sem o campo, grava;
+     - `editarPedido`, `venderNaFrente` e `acrescentarNaRetirada` cobram o preço promocional e põem a marca na 8ª posição;
+     - o teste que só buscava texto deu lugar a testes que rodam o código das telas num `node:vm`: abas, lista e mais pedidos do cliente; o seletor do Lançar pedido; a busca da Frente de caixa; o cartão Promoção do painel. O garçom e os `index.html` continuam conferidos por texto, porque a lista do garçom fica dentro de `abrirLancamento`;
+   - em `test/sacola-cliente.test.js`:
+     - o `precoVisto` da janela aberta;
+     - as linhas e o resumo do finalizar acompanhando a mudança de preço, sem aviso quando uma linha sai;
+     - o teste "o servidor confere o item editado" compara a linha sem o `precoVisto`, que agora vem da janela.
+7. **Editar um pedido já enviado mantém o preço do pedido** (decisão do Lucas, 08/12, a opção "Mantém o preço do pedido", registrada na seção 26 do plano). Antes, a edição recalculava tudo pelo cardápio de agora.
+   - `manterPrecosDoPedido` em `src/regras.js` é chamado no `editarPedido`. O preço original vem dos itens gravados no banco, nunca da tela.
+   - Linha com a mesma composição de uma linha do pedido mantém o preço unitário original. A composição é o produto, o nome (que leva o tamanho), os adicionais e a observação (que leva o SEM e o INCLUSO, ou seja, os ingredientes tirados e a escolha incluída).
+   - Até a quantidade original, vale o preço original. As unidades a mais viram uma linha separada com o preço de agora.
+   - Composição nova ou alterada entra com o preço de agora. A marca de promoção acompanha o preço.
+   - Sem mudança de preço no cardápio, o pedido fica exatamente como antes, sem dividir a linha.
+   - Os totais, a diferença, o caixa e o comprovante seguem o fluxo de sempre, com esses preços.
+   - O `acrescentarNaRetirada` já mantinha os itens que estavam no pedido.
+   - Limite: um produto renomeado depois do pedido conta como outra composição e entra com o preço de agora.
+   - Testes em `test/promocao.test.js`:
+     - promoção desligada e a edição acrescenta uma água: o lanche continua a 14,99 e a água entra no preço de agora;
+     - o lanche passa de 1 para 2: uma unidade a 14,99 e uma a 20,00;
+     - o adicional muda: a linha passa a 22,50;
+     - o preço mandado pela tela é ignorado;
+     - sem mudança de preço, o pedido fica igual;
+     - a regra sozinha, com observação, adicional e duas linhas iguais.
+   - Guia: `GUIA-ATENDENTE-CAIXA.md`, em Editar pedido.

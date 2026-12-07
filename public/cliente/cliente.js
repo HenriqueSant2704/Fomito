@@ -100,7 +100,7 @@ function irPara(nomeTela) {
     nova._fimAnimacao = setTimeout(() => nova.classList.remove("tela--frente", "tela--volta"), 600);
   }
   if (nomeTela === "checkout" && (estado.mesaQR || minhaComanda())) estado.modo = "local";
-  if (nomeTela === "checkout") Object.assign(estado, { etapaCheckout: 1, novoEndereco: false, editandoEndereco: null });
+  if (nomeTela === "checkout") { Object.assign(estado, { etapaCheckout: 1, novoEndereco: false, editandoEndereco: null }); avisoPreco = false; }
   const renderizar = { carrinho: renderCarrinho, checkout: renderCheckout, acompanhamento: renderAcompanhamento, perfil: renderPerfil };
   renderizar[nomeTela]?.();
   observarRodapes();
@@ -166,8 +166,9 @@ function renderDestaques() {
   $("#destaques").innerHTML = destaques.map((p) => `
     <button class="destaque" data-produto="${p.id}">
       <div class="destaque__wrap">${Fomito.foto(p, 168)}<span class="produto__add" aria-hidden="true">${icone("mais", "ic--sm")}</span></div>
+      ${Fomito.emPromocao(p) ? `<span class="selo selo--promocao">Promoção</span>` : ""}
       <span class="destaque__nome">${p.nome}</span>
-      <span class="destaque__preco">${Fomito.precoVitrine(p)}</span>
+      <span class="destaque__preco">${Fomito.precoDePor(p)}</span>
     </button>`).join("");
 }
 
@@ -415,6 +416,9 @@ function abrirProduto(id, editar = null) {
   const extras = Fomito.adicionaisDo(p);
   const opcoesIncluso = Fomito.opcoesEscolha(p); // ex.: a jantinha vem com 1 espeto à escolha
   const tamanhos = Fomito.tamanhosDo(p); // ex.: suco 300 ml / 900 ml / 1 litro, cada um com o seu preço
+  /* Promoção (08/12, revisão): o preço de uma unidade que a janela mostrou ao abrir (por tamanho) vira o precoVisto da
+     linha. Se a promoção for desligada com a janela aberta, a sacola avisa "O preço mudou". */
+  const precosAoAbrir = new Map((tamanhos.length ? tamanhos : [null]).map((t) => [t?.id ?? null, Fomito.precoBase(p, t?.id ?? null)]));
   const escolha = escolhaDoItem(p, editar); // sem: tocou para tirar · semObs: escreveu "sem X" na observação
   voltarDoProduto = editar ? "carrinho" : "cardapio";
   const fixos = p.fixos || [];
@@ -605,7 +609,7 @@ function abrirProduto(id, editar = null) {
       return toast(i >= 0 ? "Item atualizado" : "Este item não está mais na sacola.", i >= 0 ? "check" : "info");
     }
     const origem = $("#adicionar", tela).getBoundingClientRect();
-    adicionarASacola(id, linha.qtd, linha.obs, linha.extras, linha.sem, linha.escolha || null, linha.tam || null);
+    adicionarASacola(id, linha.qtd, linha.obs, linha.extras, linha.sem, linha.escolha || null, linha.tam || null, precosAoAbrir.get(linha.tam ?? null));
     irPara("cardapio");
     voarParaSacola(p, origem);
   });
@@ -641,8 +645,9 @@ function voarParaSacola(produto, origem) {
   });
 }
 
-function adicionarASacola(id, qtd, obs = "", extras = [], sem = [], incluso = null, tam = null) {
-  const novo = { id, qtd, obs, extras, sem, ...(incluso ? { escolha: incluso } : {}), ...(tam ? { tam } : {}) };
+/* precoVisto (promoção, 08/12): o preço de uma unidade que a janela do produto mostrou; sem ele, o de agora (atualizarBarraSacola) */
+function adicionarASacola(id, qtd, obs = "", extras = [], sem = [], incluso = null, tam = null, precoVisto = null) {
+  const novo = { id, qtd, obs, extras, sem, ...(incluso ? { escolha: incluso } : {}), ...(tam ? { tam } : {}), ...(precoVisto != null ? { precoVisto } : {}) };
   const existente = estado.carrinho.find((i) => chaveSacola(i) === chaveSacola(novo));
   if (existente) existente.qtd += qtd;
   else estado.carrinho.push(novo);
@@ -711,10 +716,30 @@ function avisoTaxaDoResumo() {
   return `<span class="form-erro">${taxa > 0 ? `A taxa de entrega mudou para ${moeda(taxa)}` : "A entrega passou a ser grátis"}. Confira o total.</span>`;
 }
 
+/* Promoção (08/12, revisão): o subtotal que o resumo MOSTROU (subtotalNaTela) vai no subtotalVisto do pedido e da rodada
+   da mesa; se o preço de um item mudou, o servidor recusa com 409 "preco_mudou". Com a loja mudando o preço com o finalizar
+   aberto (fomito:loja), as linhas e o resumo passam a mostrar o preço novo, com um aviso. precosNaTela: o preço de cada
+   linha na tela, para o aviso valer só quando o PREÇO mudou (e não quando uma linha saiu da sacola). */
+let subtotalNaTela = null;
+let precosNaTela = new Map();
+let avisoPreco = false;
+const linhasItensCheckout = () => estado.carrinho.map((i) => `<div class="entre pequeno"><span>${i.qtd}× ${escA(Fomito.nomeComTamanho(Fomito.produto(i.id), i.tam))}</span><span class="num">${moeda(precoUnitario(i) * i.qtd)}</span></div>`).join("");
+const precoMudouNaTela = () => estado.carrinho.some((i) => precosNaTela.has(i) && Math.round(precosNaTela.get(i) * 100) !== Math.round(precoUnitario(i) * 100));
+/** O finalizar aberto e a loja mudou o preço: as linhas e o resumo com o preço novo e o aviso */
+function atualizarPrecosCheckout() {
+  if (precoMudouNaTela()) avisoPreco = true;
+  const linhas = $("#resumoItensCheckout");
+  if (linhas) linhas.innerHTML = linhasItensCheckout();
+  renderRodapeCheckout();
+}
+
 function linhasResumo() {
   const aviso = estado.modo === "entrega" ? avisoTaxaDoResumo() : "";
+  subtotalNaTela = subtotal();
+  precosNaTela = new Map(estado.carrinho.map((i) => [i, precoUnitario(i)]));
   return `
     <div class="entre pequeno"><span class="suave">Subtotal</span><span class="num">${moeda(subtotal())}</span></div>
+    ${avisoPreco ? `<span class="form-erro">O preço de um item mudou. Confira o total.</span>` : ""}
     ${estado.modo === "entrega" ? `<div class="entre pequeno"><span class="suave">Taxa de entrega</span><span class="num ${taxaEntrega() > 0 ? "" : "frete-gratis"}">${Fomito.taxaTexto(taxaEntrega())}</span></div>${aviso}` : ""}
     <div class="entre linha-total"><span class="forte">Total</span><span class="preco">${moeda(total())}</span></div>`;
 }
@@ -827,7 +852,7 @@ function renderCheckout() {
       ${blocoPagamento()}
       <div class="bloco">
         <h3 class="bloco__titulo">${icone("pedidos")} Resumo</h3>
-        ${estado.carrinho.map((i) => `<div class="entre pequeno"><span>${i.qtd}× ${escA(Fomito.nomeComTamanho(Fomito.produto(i.id), i.tam))}</span><span class="num">${moeda(precoUnitario(i) * i.qtd)}</span></div>`).join("")}
+        <div id="resumoItensCheckout">${linhasItensCheckout()}</div>
       </div>`;
     renderRodapeCheckout();
     ligarEventosTroco();
@@ -860,7 +885,7 @@ function renderCheckout() {
     ${estado.modo === "local" ? `
       <div class="bloco">
         <h3 class="bloco__titulo">${icone("pedidos")} Resumo</h3>
-        ${estado.carrinho.map((i) => `<div class="entre pequeno"><span>${i.qtd}× ${escA(Fomito.nomeComTamanho(Fomito.produto(i.id), i.tam))}</span><span class="num">${moeda(precoUnitario(i) * i.qtd)}</span></div>`).join("")}
+        <div id="resumoItensCheckout">${linhasItensCheckout()}</div>
       </div>` : ""}`;
   renderRodapeCheckout();
 }
@@ -1401,11 +1426,13 @@ async function confirmarPedido() {
   const pagamento = { pag: estado.pagamento, troco: estado.pagamento === "dinheiro" && !estado.semTroco ? valorTroco() : null, ...(estado.pagamento === "convenio" ? { cpf: estado.cpfConvenio } : {}) };
   /* Nome, celular e endereço saem da conta do cliente no servidor: aqui vai só QUAL endereço */
   /* taxaVista (Etapa 5 · lote 5): a taxa que o resumo mostrou; se a loja mudou, o servidor recusa com 409 */
-  const corpo = estado.modo === "retirada" ? { modo: "retirada", itens, ...pagamento } : { modo: "entrega", enderecoId: estado.enderecoId, itens, ...pagamento, taxaVista: taxaMostrada ?? taxaEntrega() };
+  const subtotalVisto = subtotalNaTela ?? subtotal(); // promoção (08/12): o subtotal que o resumo mostrou
+  const corpo = estado.modo === "retirada" ? { modo: "retirada", itens, ...pagamento, subtotalVisto } : { modo: "entrega", enderecoId: estado.enderecoId, itens, ...pagamento, taxaVista: taxaMostrada ?? taxaEntrega(), subtotalVisto };
   let p;
   try {
     p = await comSessao(() => Fomito.pedidos.criar(corpo));
   } catch (err) {
+    if (err.codigo === "preco_mudou") return precoMudou(confirmarPedido);
     if (err.codigo !== "taxa_mudou") throw err;
     /* A taxa mudou com a tela aberta: busca o cardápio de novo, atualiza o total e pede a confirmação */
     await Fomito.sincronizar().catch(() => {});
@@ -1419,12 +1446,24 @@ async function confirmarPedido() {
   if (!p) return;
   taxaMostrada = null; // o próximo pedido começa sem aviso
   avisoTaxa = null;
+  subtotalNaTela = null;
+  avisoPreco = false;
   minhaEntrega = p.num;
   guardar(CHAVE_ENTREGA, minhaEntrega);
   estado.carrinho = [];
   atualizarBarraSacola();
   irPara("acompanhamento");
   if (p.repetido) toast(Fomito.textoRepetido(p), "info"); // Lote 3C: o pedido JÁ estava registrado (reenvio)
+}
+
+/** 409 "preco_mudou" (promoção, 08/12): busca o cardápio de novo, mostra as linhas e o total novos e pede a confirmação */
+async function precoMudou(enviarDeNovo) {
+  await Fomito.sincronizar().catch(() => {});
+  avisoPreco = true;
+  if (!$('[data-tela="checkout"]').hidden) atualizarPrecosCheckout();
+  if (!(await Fomito.confirmar("Preço atualizado", `O preço de um item mudou. O novo total do pedido é ${moeda(total())}.`, "Confirmar pedido", false))) return;
+  subtotalNaTela = subtotal(); // a pessoa confirmou o total com o preço novo
+  return enviarDeNovo();
 }
 
 async function enviarParaComanda() {
@@ -1434,7 +1473,15 @@ async function enviarParaComanda() {
   const mesa = aberta ? aberta.mesa : Number(estado.mesa);
   const jaTinha = !aberta && comandas.daMesa(mesa); // alguém da mesa (ou o garçom) já abriu
   /* O celular vai pela sessão (o servidor usa o de quem entrou); sem entrar, só o nome */
-  const c = await comandas.lancar(mesa, estado.carrinho, { nome: estado.cliente ? estado.cliente.nome : estado.nomeLocal.trim() });
+  let c;
+  try {
+    c = await comandas.lancar(mesa, estado.carrinho, { nome: estado.cliente ? estado.cliente.nome : estado.nomeLocal.trim(), subtotalVisto: subtotalNaTela ?? subtotal() });
+  } catch (err) {
+    if (err.codigo === "preco_mudou") return precoMudou(enviarParaComanda); // promoção (08/12), como no pedido
+    throw err;
+  }
+  subtotalNaTela = null;
+  avisoPreco = false;
   minha = { mesa, abertaEm: c.abertaEm };
   guardar(CHAVE_MINHA, minha);
   estado.carrinho = [];
@@ -1890,7 +1937,7 @@ document.addEventListener("fomito:loja", () => {
   renderProdutos();
   atualizarBarraSacola();
   if (!$('[data-tela="carrinho"]').hidden) renderCarrinho(); // na sacola, a linha que saiu some da tela também
-  if (!$('[data-tela="checkout"]').hidden) renderRodapeCheckout();
+  if (!$('[data-tela="checkout"]').hidden) atualizarPrecosCheckout(); // promoção (08/12): também as linhas dos itens
 });
 
 /* ---------- 9. QUEM É VOCÊ? (identificação rápida pelo celular, ajuste 66) ----------

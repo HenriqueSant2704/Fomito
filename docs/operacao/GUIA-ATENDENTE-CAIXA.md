@@ -116,6 +116,7 @@ Menu › **Pedidos**. O quadro tem 5 colunas:
 - Toque no cartão para ver o detalhe (cliente, itens, pagamento, andamento, WhatsApp enviado).
 - O ícone de impressora no cartão **reimprime** o cupom.
 - **Editar pedido**: só em Novos, antes de iniciar e se o pedido ainda não foi pago.
+  - Os itens que já estavam no pedido e não foram mexidos mantêm o preço com que foram pedidos, mesmo que a promoção tenha acabado ou o preço tenha mudado. Só o item novo ou alterado (outro adicional, observação ou tamanho) entra com o preço de agora. Se a quantidade aumentar, as unidades a mais aparecem numa linha separada, com o preço de agora.
 - O número ao lado de **Pedidos** no menu mostra quantos pedidos novos há.
 - **Filtro** acima do quadro: Tipo (Entrega, Retirada, Mesa, **Frente de caixa**), Pagamento (A cobrar, Já pago), Ordem e Buscar (número do pedido ou da mesa, nome ou celular). O tipo **Frente de caixa** mostra só as vendas feitas no balcão. Veja "Pedido sumiu do quadro" em "Se acontecer…".
 
