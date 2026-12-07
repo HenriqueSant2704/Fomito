@@ -497,6 +497,22 @@ window.Fomito = window.Fomito || {};
     });
   }
 
+  /* Velocidade (07/12): antes cada arquivo só começava a baixar depois que o anterior chegava (40 idas e voltas
+     ao servidor no painel, uns 9 segundos no Render). Agora todos começam a baixar juntos, já enquanto o estado
+     chega (preload), e rodam na MESMA ordem da lista (async = false garante a ordem de execução). */
+  function adiantarScripts(scripts) {
+    try {
+      for (const src of scripts) {
+        const l = document.createElement("link");
+        l.rel = "preload";
+        l.as = "script";
+        l.href = src;
+        document.head.appendChild(l);
+      }
+    } catch { /* navegador sem preload: os arquivos baixam na hora de rodar, como antes */ }
+  }
+  const carregarScripts = (scripts) => Promise.all(scripts.map(carregarScript));
+
   /* ---------- Tela de carregamento ----------
      Aparece na hora, com a marca do restaurante (guardada da última visita),
      e some suave quando a tela está pronta. */
@@ -620,10 +636,11 @@ window.Fomito = window.Fomito || {};
    */
   async function iniciar(scripts) {
     mostrarCarregando();
+    adiantarScripts(scripts);
     try {
       await abrirComTentativas();
       guardarMarca();
-      for (const src of scripts) await carregarScript(src);
+      await carregarScripts(scripts);
     } catch (err) {
       return telaDeErro(err.message);
     }
