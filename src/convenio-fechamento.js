@@ -10,6 +10,8 @@
 //   • O dia de cada compra é o dia do calendário no fuso da loja (America/Sao_Paulo), não o "dia da loja" do caixa.
 //     Ex.: fechamento dia 5 e compra às 23:30 do dia 5 → entra; compra à 00:10 do dia 6 → fica para o próximo fechamento.
 //   • abertoDesde: quando foi a compra mais antiga que ainda não foi paga por inteiro (ou null).
+//   • Crédito a favor (convênio com crédito, decisão do dono de 07/12): o pedido tirado depois de pago sai das compras e o
+//     pagamento continua. O que sobra do pagamento abate as compras seguintes, como qualquer pagamento (nada muda aqui).
 const { arred } = require('./util');
 const { dia: diaNoFuso } = require('./caixa/dinheiro');
 

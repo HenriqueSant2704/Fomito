@@ -341,6 +341,7 @@ Todas as contagens (valor, horário e quem contou) ficam registradas. Vale o úl
 **Convênios** (receber de um conveniado):
 1. Menu › **Convênios**. Busque pelo nome, empresa ou telefone. **Fechamento chegou** mostra quem deve compras de antes do último dia de fechamento.
 2. Na linha do cliente, toque em **Receber** (o caixa precisa estar aberto) ou em **Extrato** para ver as compras do mês, imprimir ou enviar no WhatsApp.
+3. **"R$ X a favor"** na coluna Em aberto é crédito do cliente: um pedido foi removido do convênio depois de pago. Não há o que receber (o botão **Receber** não aparece) e as próximas compras abatem o crédito. O extrato mostra de onde ele veio. O caixa não muda: nada é devolvido.
 
 ---
 
@@ -372,6 +373,7 @@ Todas as contagens (valor, horário e quem contou) ficam registradas. Vale o úl
 | **"Fora do recebimento conjunto: Mesa 03 (em recebimento com Bia)"** | Essa conta está sendo recebida em outro computador e ficou de fora. Receba as outras juntas, ou espere e marque de novo. |
 | **"O pedido #N ainda não está pronto: com ele, receba as contas em uma forma só."** | No recebimento conjunto, retirada ainda não pronta só entra com uma forma. Receba tudo numa forma, ou receba esse pedido sozinho. |
 | **"O convênio não entra no recebimento conjunto…"** | Receba a conta do convênio sozinha. |
+| **"O cliente não deve nada: tem R$ X de crédito a favor…"** | O cliente tem crédito no convênio (pedido removido depois de pago). Não há o que receber: as próximas compras abatem o crédito. |
 | **"Em recebimento no caixa por Ana"** | Outra pessoa está recebendo essa conta. Aguarde. Se ela saiu sem liberar, a reserva vence em cerca de 2 minutos. Com urgência, peça ao administrador para **Assumir**. |
 | **"Sem resposta do servidor" na Frente de caixa** | A venda pode ter sido registrada. Não limpe nem mude a venda. Quando a internet voltar, toque em **Confirmar a venda** › **Reenviar a venda**. Se ela já tinha entrado, aparece "Esta venda já estava registrada como #N" e nada é cobrado de novo. |
 | **"Esta venda já foi registrada (#N) com outros itens ou valores."** | A venda travada foi alterada. Confira o pedido #N em Pedidos › Concluídos e comece uma venda nova, se precisar. |
