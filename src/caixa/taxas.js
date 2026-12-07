@@ -43,8 +43,10 @@ function calcular(valor, bp, fixa) {
    Quem recebe as contas juntas roda cada conta dentro de comPartes(fila, fn): a fotografia do primeiro lançamento de cada
    fatia usa o valor repartido (e guarda parte.fixa: a fixa que ficou nela), em vez de calcular de novo com a fixa.
    Cancelar ou estornar uma conta cancela a venda dela e a taxa da fatia dela, como sempre. A fixa fica numa conta fechada
-   sempre que o conjunto tem uma; só se todas puderem ser canceladas (o que não acontece: retirada não pronta entra com uma
-   forma só e junto de outra conta) a fixa voltaria com a conta cancelada (a diferença apareceria na conferência). */
+   sempre que o conjunto tem uma. Desde o dinheiro final (07/12) o recebimento conjunto recusa mais de uma retirada não
+   pronta (servicos.receberJuntas): com duas ou mais contas, há sempre uma fechada. Sobra uma borda: a fatia da conta
+   fechada menor que a taxa (ex.: mesa de R$ 0,30 com fixa de R$ 0,50); aí a fixa vai para a retirada e voltaria se ela
+   fosse cancelada (a diferença apareceria na conferência da maquininha). */
 const { AsyncLocalStorage } = require('node:async_hooks');
 const contexto = new AsyncLocalStorage();
 

@@ -1207,18 +1207,28 @@ function frAcertarJuntas(lista) {
   const chaves = new Set(lista.map((x) => x.chave));
   frente.juntas.marcadas = frente.juntas.marcadas.filter((k) => chaves.has(k));
 }
+/* Dinheiro final (07/12, A2): no máximo uma retirada não pronta no conjunto (o servidor recusa mais: a fixa da taxa
+   precisa ficar numa conta que não se cancela). Devolve o aviso, ou "" quando está tudo certo. */
+function frJuntasNaoProntas(alvos) {
+  const nums = alvos.filter((x) => x.umaForma).map((x) => `#${x.id}`);
+  if (nums.length < 2) return "";
+  return `Os pedidos ${nums.slice(0, -1).join(", ")} e ${nums[nums.length - 1]} ainda não estão prontos. No recebimento conjunto entra só uma retirada que não está pronta: desmarque as outras e receba-as sozinhas ou quando ficarem prontas.`;
+}
 function frDetalheJuntas() {
   const alvos = frAlvosJuntas();
   const total = frArred(alvos.reduce((s, x) => s + x.valor, 0));
   const umaForma = alvos.some((x) => x.umaForma);
+  const demais = frJuntasNaoProntas(alvos);
+  const bloqueio = alvos.length < 2 ? "Marque pelo menos duas contas" : demais ? "Deixe só uma retirada não pronta" : "";
   return `
     <div class="entre"><h2 class="frente-resumo__titulo">Receber juntas</h2><button type="button" class="link frente-link" data-fr-juntas-sair>Cancelar</button></div>
     ${alvos.length
     ? `<div class="frente-itens">${alvos.map((x) => `<div class="frente-item"><span class="corta">${frEsc(x.rotulo)}${x.tipo === "pedido" ? ` <span class="fraco pequeno">· ${frEsc(nomeDoCliente(x.p))}</span>` : ""}</span><span class="num">${moeda(x.valor)}</span></div>`).join("")}</div>`
     : `<div class="frente-vazio frente-vazio--detalhe">${icone("conta")}<span>Marque na lista as contas que o cliente vai pagar juntas.</span></div>`}
     <span class="pequeno fraco">${frEsc(FR_JUNTAS_REGRAS)}${umaForma ? " Com retirada ainda não pronta, o pagamento é em uma forma só." : ""}</span>
+    ${demais ? `<p class="form-erro" role="alert">${frEsc(demais)}</p>` : ""}
     <div class="entre frente-total"><span class="forte">Total</span><span class="frente-total__valor num">${moeda(total)}</span></div>
-    <button type="button" class="btn btn--destaque btn--bloco" data-fr-juntas-receber ${alvos.length < 2 ? "disabled" : ""}>${alvos.length < 2 ? "Marque pelo menos duas contas" : `Receber juntas (${alvos.length}) · ${moeda(total)}`}</button>`;
+    <button type="button" class="btn btn--destaque btn--bloco" data-fr-juntas-receber ${bloqueio ? "disabled" : ""}>${bloqueio || `Receber juntas (${alvos.length}) · ${moeda(total)}`}</button>`;
 }
 function frEntrarJuntas() {
   frSoltarConta();
@@ -1276,6 +1286,7 @@ async function frReceberJuntas() {
   const j = frente.juntas;
   if (!j || j.enviando) return;
   if (frAlvosJuntas().length < 2) return toast("Marque pelo menos duas contas para receber juntas.", "info");
+  if (frJuntasNaoProntas(frAlvosJuntas())) return toast(frJuntasNaoProntas(frAlvosJuntas()), "info");
   if (!Fomito.turno.conferir({ novo: false })) return;
   j.enviando = true;
   let reservadas;

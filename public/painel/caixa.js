@@ -1043,10 +1043,12 @@ async function acoesPagamentoMov(m) {
   if (!p) return SEM_ACAO_PAGAMENTO;
   const botao = (attr, ic, texto) => `<button type="button" class="btn btn--contorno btn--sm" ${attr}>${icone(ic, "ic--sm")} ${texto}</button>`;
   const comanda = p.tipo === "comanda" && p.comanda;
+  /* Dinheiro final (07/12, A3): mesa recebida junto com outras contas não refaz a divisão (uma passada só por forma) */
+  const junto = comanda && Fomito.comandas.fechadas().find((f) => f.numero === p.comanda)?.recebidoJunto;
   const botoes = p.desfeita ? [] : [
     p.forma !== "convenio" && p.tipo !== "convenio" ? botao(`data-pag-corrigir="${escDia(p.id)}"`, "editar", "Corrigir pagamento") : "",
     p.correcoes?.length ? botao(`data-pag-historico="${escDia(p.id)}"`, "relogio", "Ver a correção") : "",
-    comanda ? botao(`data-pag-redividir="${Number(p.comanda)}"`, "equipe", "Refazer a divisão") : "",
+    comanda && !junto ? botao(`data-pag-redividir="${Number(p.comanda)}"`, "equipe", "Refazer a divisão") : "",
     comanda && Fomito.comandas.fechadas().some((f) => f.numero === p.comanda) ? botao(`data-pag-comanda="${Number(p.comanda)}"`, "conta", "Ver a comanda") : "",
     p.tipo === "rapida" ? botao(`data-pag-desfazer="${escDia(p.id)}"`, "fechar", "Desfazer venda rápida") : "",
     /* Venda da Frente de caixa (Etapa 3): desfaz a venda inteira (todas as formas), com motivo. Convênio: pela página Convênios */

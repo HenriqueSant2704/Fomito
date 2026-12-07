@@ -155,6 +155,8 @@ async function estornar(c, conta, m, { por, motivo, livre = false, tipo = null }
 const esquecerReceber = () => require('./receber').esquecer();
 
 async function categoriaManual(c, id, direcao) {
+  /* Dinheiro final (07/12): sem categoria (ou com uma que não é número), 400 com a mensagem; antes o NaN ia para o banco (500) */
+  if (!Number.isInteger(Number(id)) || !(Number(id) > 0 && Number(id) <= 2147483647)) falhar(400, 'Escolha a categoria.');
   const { rows: [k] } = await c.query('SELECT * FROM caixa_categorias WHERE id = $1', [Number(id)]);
   if (!k || !k.ativo) falhar(400, 'Escolha a categoria.');
   if (k.travada) falhar(400, `A categoria ${k.nome} é só do sistema.`);

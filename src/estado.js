@@ -120,18 +120,21 @@ async function clientesComResumo() {
   return cacheClientes.lista;
 }
 async function calcularClientes() {
+  const { aCobrar } = require('./servicos');
   const diasSumido = loja.obter().config.clientes?.reativacao?.dias || 30;
   const DIA = 86400000;
   const agora = Date.now();
   const { rows: clientes } = await db.query('SELECT telefone, nome, cpf, enderecos, criado_em, convenio, contato FROM clientes ORDER BY nome LIMIT 5000');
   const { rows: peds } = await db.query(
-    `SELECT telefone, total, criado_em, dados->'itens' AS itens FROM pedidos
+    `SELECT telefone, total, criado_em, dados->'itens' AS itens, dados->'ajusteValor' AS ajuste, dados->'ajustePedido' AS "ajustePedido" FROM pedidos
       WHERE telefone IS NOT NULL AND status <> 'cancelado' ORDER BY criado_em`);
   const porTel = {};
   for (const p of peds) (porTel[p.telefone] ||= []).push(p);
   return clientes.map((c) => {
     const lista = porTel[c.telefone] || [];
-    const gasto = arred(lista.reduce((s, p) => s + Number(p.total), 0));
+    /* Dinheiro final (07/12): o gasto é o que foi cobrado (o outro valor do pagamento, senão o total com o desconto ou
+       acréscimo do pedido), não o total bruto. Igual ao valor pago das telas (Fomito.pedidos.valorPago). */
+    const gasto = arred(lista.reduce((s, p) => s + Number(p.ajuste?.cobrado ?? aCobrar(p)), 0));
     const datas = lista.map((p) => new Date(p.criado_em).getTime());
     const primeiro = datas[0] || null;
     const ultimoTs = datas[datas.length - 1] || null;
