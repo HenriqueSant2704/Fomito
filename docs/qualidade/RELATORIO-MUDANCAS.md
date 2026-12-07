@@ -6459,3 +6459,12 @@ Os pontos pequenos que ficaram anotados nas revisões. Branch `ajustes`, criada 
    - Teste (`test/convenio-credito.test.js`): (a) pagou 40 de 30 + 20, tirou o de 20 (10 de crédito), e uma compra nova chegou depois. O reenvio do acerto sai igual ao original. (b) Caso C1: 30 + 60, pagou 87 com 3 de desconto, tirou o de 60 (os 3 voltam). O reenvio sai igual, com o total de R$ 90,00 e "quitado", e o comprovante do acerto seguinte não lista o pedido tirado antes dele.
 
 **Guias:** `GUIA-ATENDENTE-CAIXA.md` (receber várias contas juntas) explica a etiqueta e a linha do detalhe em Movimentações. Os guias não citavam o botão "Fechar" do leitor nem a chave do WhatsApp.
+
+## Roteiro do cardápio em 6 categorias para o Miguel (08/12)
+
+**Pedido do dono:** formular os passos das 6 categorias para o Miguel aplicar no servidor Teste e explicar por que precisam ser feitos dessa forma.
+
+- **Novo :** traz o porquê (o cardápio é dado, a decisão D15 manda aplicar pelo painel, script direto no banco é arriscado porque o servidor guarda o cardápio na memória e a ordem dos passos define a ordem dos itens), os cuidados, os 15 passos A a E e a conferência. O conteúdo é o do passo a passo da seção "Cardápio: ordenar itens dentro da categoria", sem mudança de regra.
+- **, linha H+25:** aponta para o roteiro novo.
+- **Contexto:** o Lucas confirmou que o Teste usa banco separado do de produção. O Teste publica a , que estava igual à .
+- **Sem mudança de código.**

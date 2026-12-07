@@ -189,7 +189,7 @@ H é a hora do merge. Começar pelo menos **4 horas antes de a loja abrir**. As 
 | H+10 | `https://<URL_PRODUCAO>/saude` responde `{"ok":true}`. Com o administrador: menu do usuário › **Ajuda e suporte** mostra o commit do merge | Miguel ou Lucas | Commit errado |
 | H+15 | **Conferências logo depois** (abaixo) e fotografia depois, comparada com a de H-75 | Miguel (ou o agente) | Saldo, movimento ou acesso diferente: seção 4 |
 | H+20 | Configurações › WhatsApp conectado. Se não, ler o QR Code com o celular da loja | Lucas | Não é motivo para voltar |
-| H+25 | Cardápio em 6 categorias, se ainda não estiver aplicado: passo a passo A a E do `RELATORIO-MUDANCAS.md`, **incluindo o passo E** (Bebidas › "Vai para a cozinha" › Desmarcar todos). Sem ele, a Frente de caixa não vende bebida | Lucas | Contagem diferente da esperada |
+| H+25 | Cardápio em 6 categorias, se ainda não estiver aplicado: `ROTEIRO-CARDAPIO-6-CATEGORIAS.md` (o mesmo passo a passo A a E do `RELATORIO-MUDANCAS.md`), **incluindo o passo E** (Bebidas › "Vai para a cozinha" › Desmarcar todos). Sem ele, a Frente de caixa não vende bebida | Lucas | Contagem diferente da esperada |
 | H+30 | Todos recarregam as telas (computador: Ctrl+F5; celulares: fechar e abrir) e entram de novo; avisos ativados nos celulares | Equipe | — |
 | H+30 a H+2h30 | **Teste com a equipe**: `ROTEIRO-DIA-DE-TESTE.md` (o roteiro fala em "noite"; vale a manhã). No fim, a seção 4 do roteiro: tudo fechado e as configurações como o Lucas quer para o primeiro dia | Lucas conduz | Seção 5 do roteiro |
 | H+2h45 | **Decisão do Lucas:** publicação aceita ou voltar (seção 4). **Sem aceite, não zerar** | Lucas | — |
