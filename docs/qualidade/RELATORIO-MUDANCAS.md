@@ -6464,7 +6464,7 @@ Os pontos pequenos que ficaram anotados nas revisões. Branch `ajustes`, criada 
 
 **Pedido do dono:** formular os passos das 6 categorias para o Miguel aplicar no servidor Teste e explicar por que precisam ser feitos dessa forma.
 
-- **Novo :** traz o porquê (o cardápio é dado, a decisão D15 manda aplicar pelo painel, script direto no banco é arriscado porque o servidor guarda o cardápio na memória e a ordem dos passos define a ordem dos itens), os cuidados, os 15 passos A a E e a conferência. O conteúdo é o do passo a passo da seção "Cardápio: ordenar itens dentro da categoria", sem mudança de regra.
-- **, linha H+25:** aponta para o roteiro novo.
-- **Contexto:** o Lucas confirmou que o Teste usa banco separado do de produção. O Teste publica a , que estava igual à .
+- **Novo `docs/qualidade/ROTEIRO-CARDAPIO-6-CATEGORIAS.md`:** traz o porquê (o cardápio é dado, a decisão D15 manda aplicar pelo painel, script direto no banco é arriscado porque o servidor guarda o cardápio na memória e a ordem dos passos define a ordem dos itens), os cuidados, os 15 passos A a E e a conferência. O conteúdo é o do passo a passo da seção "Cardápio: ordenar itens dentro da categoria", sem mudança de regra.
+- **`PACOTE-PUBLICACAO.md`, linha H+25:** aponta para o roteiro novo.
+- **Contexto:** o Lucas confirmou que o Teste usa banco separado do de produção. O Teste publica a `sistema-real`, que estava igual à `qualidade`.
 - **Sem mudança de código.**
