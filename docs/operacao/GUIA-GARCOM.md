@@ -112,12 +112,16 @@ Cada vez que você lança, é um novo pedido da mesa ("1º pedido", "2º pedido"
 - Os itens que não vão para a cozinha (ex.: bebidas) já entram prontos: aparecem em **Prontos para servir** e o celular avisa.
 - Se o pedido tiver lanche e bebida, a bebida vira uma parte à parte, já pronta, com o mesmo número: o lanche é o "1º pedido" e a bebida, o "1º pedido · itens prontos".
 
-### 2.2 Personalizar um item
-1. Em **Itens do pedido**, toque em **Personalizar** no item.
-2. Tire ingredientes, inclua adicionais ou escreva uma observação.
-3. Confirme. Para outro igual com a mesma mudança, use o + desse item.
+### 2.2 Personalizar ou editar um item
+1. Em **Itens do pedido**, toque em **Personalizar** no item (no item já personalizado, o botão é **Editar**).
+2. A janela abre com o que o item já tem: tamanho, escolha incluída, adicionais com as quantidades, ingredientes tirados, observação e quantidade.
+3. Tire ingredientes, inclua adicionais, troque a escolha ou escreva uma observação.
+4. Toque em **Salvar alterações · R$ X**. O item muda no mesmo lugar, sem duplicar. **Cancelar** (ou o ✕) deixa o item como estava.
+5. Para outro igual com a mesma mudança, use o + desse item.
 
-Itens com escolha incluída (ex.: Jantinha com "Escolha seu espeto") abrem a escolha sozinhos.
+- Itens com escolha incluída (ex.: Jantinha com "Escolha seu espeto") abrem a escolha sozinhos.
+- Vale só para os itens que ainda não foram enviados. Item já enviado à cozinha não muda mais aqui: o atendente ou o administrador tira pela comanda (**Remover da conta**, com o motivo).
+- Item que esgotou depois de entrar no pedido não abre a janela: aparece "… está esgotado no momento. Remova o item para continuar." Tire o item com o − até a lixeira.
 
 ### 2.3 Mesa aberta pelo cliente (QR Code)
 - Quando o cliente abre a comanda pelo QR Code, você recebe o aviso "Mesa 5 abriu comanda pelo QR Code".
