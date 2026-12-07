@@ -30,6 +30,31 @@ Fomito.moeda = (valor) =>
     ? `− ${(-valor).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}`
     : valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
+/* ---------- Componentes compartilhados (Design, lote 2; guia em docs/qualidade/GUIA-DESIGN.md) ---------- */
+
+/** Estado vazio: Fomito.vazio("Nenhum pedido.", { icone: "pedidos", titulo: "…", acao: "<button…>", classe: "estado-vazio--compacto" }).
+    texto e titulo são HTML (quem chama escapa os dados). */
+Fomito.vazio = (texto, { icone = "", titulo = "", acao = "", classe = "" } = {}) =>
+  `<div class="estado-vazio ${classe}">${icone ? `<span class="estado-vazio__icone">${Fomito.icone(icone)}</span>` : ""}${titulo ? `<span class="estado-vazio__titulo">${titulo}</span>` : ""}${texto ? `<span>${texto}</span>` : ""}${acao}</div>`;
+
+/** Carregando: Fomito.carregando("Carregando os convênios…") */
+Fomito.carregando = (texto = "Carregando…") => `<p class="estado-carregando" role="status">${texto}</p>`;
+
+/** Menu "Exportar" (o mesmo em Movimentações, Fechamentos e Relatórios). itens: [{ texto, icone, title, href, download, novaAba, dados }]
+    Com href vira link; sem href vira botão com os atributos de "dados" (ex.: 'data-fech-csv'). Fecha ao clicar fora ou ao escolher. */
+Fomito.menuExportar = (itens) => `<details class="menu-exportar">
+    <summary class="btn btn--contorno btn--sm">${Fomito.icone("nota", "ic--sm")} Exportar ${Fomito.icone("baixo", "ic--sm")}</summary>
+    <div class="menu-exportar__menu">${itens.map((i) => (i.href
+      ? `<a href="${i.href}" ${i.download ? "download" : ""} ${i.novaAba ? `target="_blank" rel="noopener"` : ""} title="${Fomito.esc(i.title || "")}">${Fomito.icone(i.icone || "nota", "ic--sm")} ${i.texto}</a>`
+      : `<button type="button" ${i.dados || ""} title="${Fomito.esc(i.title || "")}">${Fomito.icone(i.icone || "nota", "ic--sm")} ${i.texto}</button>`)).join("")}</div>
+  </details>`;
+document.addEventListener("click", (e) => {
+  document.querySelectorAll(".menu-exportar[open]").forEach((d) => { if (!d.contains(e.target) || e.target.closest(".menu-exportar__menu a, .menu-exportar__menu button")) d.removeAttribute("open"); });
+});
+
+/** Campo de valor em reais com o "R$" dentro: Fomito.campoMoeda('<input class="input num" …>') */
+Fomito.campoMoeda = (input) => `<div class="campo-moeda"><span>R$</span>${input}</div>`;
+
 /* Atalhos para selecionar elementos */
 Fomito.$ = (seletor, raiz = document) => raiz.querySelector(seletor);
 Fomito.$$ = (seletor, raiz = document) => [...raiz.querySelectorAll(seletor)];
@@ -123,12 +148,14 @@ Fomito.dialogo = ({ titulo, texto = "", topo = "", campos = [], confirmar = "Con
               ? `<select id="dlg-${c.id}" class="input" data-campo-dialogo="${c.id}">${(c.opcoes || []).map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(c.valor) ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`
               : c.tipo === "textarea"
               ? `<textarea id="dlg-${c.id}" class="input" rows="2" data-campo-dialogo="${c.id}" placeholder="${esc(c.placeholder)}" maxlength="${c.max || 200}">${esc(c.valor)}</textarea>`
-              : `<input id="dlg-${c.id}" class="input" data-campo-dialogo="${c.id}" value="${esc(c.valor)}" placeholder="${esc(c.placeholder)}" maxlength="${c.max || 120}" ${c.tipo === "moeda" ? `inputmode="decimal"` : ""} autocomplete="off">`}
+              : c.tipo === "moeda"
+              ? Fomito.campoMoeda(`<input id="dlg-${c.id}" class="input num" data-campo-dialogo="${c.id}" value="${esc(c.valor)}" placeholder="${esc(c.placeholder || "0,00")}" maxlength="${c.max || 120}" inputmode="decimal" autocomplete="off">`)
+              : `<input id="dlg-${c.id}" class="input ${c.tipo === "numero" ? "num" : ""}" data-campo-dialogo="${c.id}" value="${esc(c.valor)}" placeholder="${esc(c.placeholder)}" maxlength="${c.max || 120}" ${c.tipo === "numero" ? `inputmode="decimal"` : ""} autocomplete="off">`}
             ${c.ajuda ? `<span class="pequeno fraco">${c.ajuda}</span>` : ""}
           </div>`).join("")}
         <p class="form-erro" hidden></p>
         <div class="dialogo__acoes">
-          <button type="button" class="btn btn--contorno" data-cancelar>${cancelar}</button>
+          ${cancelar ? `<button type="button" class="btn btn--contorno" data-cancelar>${cancelar}</button>` : ""}
           <button type="submit" class="btn ${perigo ? "btn--perigo" : "btn--primario"}">${confirmar}</button>
         </div>
       </form>`;

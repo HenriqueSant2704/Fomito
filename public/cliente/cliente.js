@@ -235,7 +235,7 @@ function renderProdutos() {
     .join("");
 
   $("#listaProdutos").innerHTML =
-    html || `<div class="vazio"><span class="vazio__icone">${icone("busca", "ic--lg")}</span>Nenhum item encontrado para “${Fomito.esc(estado.busca)}”.</div>`;
+    html || `<div class="estado-vazio estado-vazio--pagina"><span class="estado-vazio__icone">${icone("busca", "ic--lg")}</span>Nenhum item encontrado para “${Fomito.esc(estado.busca)}”.</div>`;
 }
 
 /* A sacola fica guardada neste aparelho por 3 horas: se o celular recarregar a página
@@ -529,7 +529,7 @@ function adicionarASacola(id, qtd, obs = "", extras = [], sem = [], incluso = nu
 function renderCarrinho() {
   if (!estado.carrinho.length) {
     $("#itensCarrinho").innerHTML = `
-      <div class="vazio"><span class="vazio__icone">${icone("sacola", "ic--lg")}</span>
+      <div class="estado-vazio estado-vazio--pagina"><span class="estado-vazio__icone">${icone("sacola", "ic--lg")}</span>
       <p>Sua sacola está vazia.</p>
       <button class="btn btn--secundario" data-ir="cardapio">Ver cardápio</button></div>`;
     $("#resumoCarrinho").hidden = true;
@@ -1307,7 +1307,7 @@ function renderAcompanhamento() {
     </div>` : "";
   const convite = conviteAvaliar();
   $("#acompanhamento").innerHTML = conta + convite + (partes.join(`<hr class="divisor">`) || (!estado.cliente ? "" : `
-    <div class="vazio"><span class="vazio__icone">${icone("pedidos", "ic--lg")}</span><p>${estado.cliente ? "Você ainda não fez nenhum pedido." : "Entre com o seu celular para ver os seus pedidos."}</p><button class="btn btn--secundario" data-ir="cardapio">Ver cardápio</button></div>`)) + fale;
+    <div class="estado-vazio estado-vazio--pagina"><span class="estado-vazio__icone">${icone("pedidos", "ic--lg")}</span><p>${estado.cliente ? "Você ainda não fez nenhum pedido." : "Entre com o seu celular para ver os seus pedidos."}</p><button class="btn btn--secundario" data-ir="cardapio">Ver cardápio</button></div>`)) + fale;
 }
 
 function telaComanda(c) {
@@ -2175,7 +2175,7 @@ async function abrirComentarios(produto) {
         <div class="nota-geral__numero"><b>${Fomito.notaTexto(resumo.media)}</b>${Fomito.estrelas(resumo.media)}<span class="pequeno suave">${Fomito.qtdAvaliacoes(resumo.total)}${produto ? "" : " de pedidos"}</span></div>
         ${dist ? `<div class="nota-geral__barras">${[5, 4, 3, 2, 1].map((n) => `<div class="barra-nota"><span>${n}</span>${ESTRELA_MINI}<span class="barra-nota__trilho"><span style="width:${resumo.total ? Math.round((dist[n - 1] / resumo.total) * 100) : 0}%"></span></span></div>`).join("")}</div>` : `<span class="pequeno suave">${escA(nome || "")}</span>`}
       </div>
-      <div class="pilha lista-comentarios" style="gap:0"><p class="pequeno suave">Carregando os comentários…</p></div>
+      <div class="pilha lista-comentarios" style="gap:0">${Fomito.carregando("Carregando os comentários…")}</div>
     </div>`;
   document.body.appendChild(camada);
   camada.addEventListener("click", (e) => { if (e.target === camada || e.target.closest("[data-fechar]")) camada.remove(); });

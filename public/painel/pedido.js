@@ -36,7 +36,7 @@ function abrirPedido(num, pedido) {
   /* Venda da Frente de caixa (revisão da Etapa 3): "Desfazer venda" também no detalhe. Com o dia da venda já fechado,
      a janela pede "Devolver de" e a devolução entra no caixa de hoje (decisão do dono, 06/12). Convênio: página Convênios. */
   const desfazerFrente = pode("pagamentos.corrigir") && frenteCaixa && p.status === "concluido" && p.pag !== "convenio" && Fomito.caixa.aberto()
-    ? `<button class="btn btn--contorno" data-fechar data-desfazer-frente="${p.num}" style="color:var(--vermelho-escuro)">Desfazer venda</button>` : "";
+    ? `<button class="btn btn--contorno btn--perigo-texto" data-fechar data-desfazer-frente="${p.num}">Desfazer venda</button>` : "";
 
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--lado";
@@ -54,7 +54,7 @@ function abrirPedido(num, pedido) {
         <div class="ficha-bloco">
           <span class="rotulo">Cancelamento</span>
           ${motivoCancelado(p)}
-          ${p.whats === "Pedido cancelado" ? `<span class="linha pequeno" style="gap:8px;color:#15803D">${icone("whatsapp", "ic--sm")}O cliente recebeu o motivo no WhatsApp</span>` : ""}
+          ${p.whats === "Pedido cancelado" ? `<span class="linha pequeno texto-verde" style="gap:8px">${icone("whatsapp", "ic--sm")}O cliente recebeu o motivo no WhatsApp</span>` : ""}
         </div>` : ""}
 
       <div class="ficha-bloco">
@@ -120,14 +120,14 @@ function abrirPedido(num, pedido) {
       ${mensagens.length ? `
         <div class="ficha-bloco">
           <span class="rotulo">WhatsApp enviado ao cliente</span>
-          ${mensagens.map((m) => `<div class="linha pequeno" style="gap:8px;color:#15803D">${icone("whatsapp", "ic--sm")}${m}</div>`).join("")}
+          ${mensagens.map((m) => `<div class="linha pequeno texto-verde" style="gap:8px">${icone("whatsapp", "ic--sm")}${m}</div>`).join("")}
         </div>` : ""}
 
       ${antigo ? (desfazerFrente ? `<div class="acoes-pedido">${desfazerFrente}<button class="btn btn--contorno" data-fechar style="flex:1">Fechar</button></div>` : `<button class="btn btn--contorno btn--bloco" data-fechar>Fechar</button>`) : `<div class="acoes-pedido">
         <button class="btn btn--contorno" data-fechar data-cupom="${p.num}">${icone("impressora", "ic--sm")} Imprimir</button>
         ${desfazerFrente}
         ${p.status === "novo" && !Fomito.pedidos.pagoAntes(p) ? `<button class="btn btn--contorno" data-fechar data-editar-pedido="${p.num}" title="Remover, trocar ou adicionar itens antes de iniciar o preparo">${icone("editar", "ic--sm")} Editar pedido</button>` : ""}
-        ${pode("pedidos.cancelar") && !["concluido", "cancelado"].includes(p.status) ? `<button class="btn btn--contorno" data-fechar data-cancelar-pedido="${p.num}" style="color:var(--vermelho-escuro)">Cancelar pedido</button>` : ""}
+        ${pode("pedidos.cancelar") && !["concluido", "cancelado"].includes(p.status) ? `<button class="btn btn--contorno btn--perigo-texto" data-fechar data-cancelar-pedido="${p.num}">Cancelar pedido</button>` : ""}
         ${acao ? `<button class="btn btn--primario" data-fechar data-avancar="${p.num}" style="flex:1">${acao.texto}</button>` : ""}
       </div>`}
     </div>`;
@@ -475,7 +475,7 @@ function renderLancarPedido() {
       </div>
 
       <div class="lancar__coluna">
-        <div class="entre"><nav class="filtros">${dados.categorias.map((c) => `<button class="filtro ${novo.cat === c.id ? "ativo" : ""}" data-cat-novo="${Fomito.esc(c.id)}">${Fomito.esc(c.nome)}</button>`).join("")}</nav></div>
+        <div class="entre"><nav class="filtros-forma filtros-forma--rolar" aria-label="Categorias">${dados.categorias.map((c) => `<button class="chip-forma ${novo.cat === c.id ? "ativo" : ""}" aria-pressed="${novo.cat === c.id}" data-cat-novo="${Fomito.esc(c.id)}">${Fomito.esc(c.nome)}</button>`).join("")}</nav></div>
         <label class="busca-painel" style="width:100%">${icone("busca", "ic--sm")}<input id="nBusca" placeholder="Buscar produto" value="${novo.busca}"></label>
         <div class="seletor-produtos" id="seletorProdutos">${seletorProdutos()}</div>
       </div>

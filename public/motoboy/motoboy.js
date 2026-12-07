@@ -135,7 +135,7 @@ function abaSair() {
             <div class="lista-cartoes">${g.pedidos.map(cartao).join("")}</div>
           </section>`;
       }).join("")
-    : `<div class="vazio-moto"><span class="vazio-moto__icone">${icone("entrega", "ic--lg")}</span><strong>Nenhum pedido pronto agora</strong><span class="pequeno">Você recebe um aviso assim que a cozinha marcar um pedido como pronto.</span></div>`;
+    : `<div class="estado-vazio estado-vazio--pagina"><span class="estado-vazio__icone">${icone("entrega", "ic--lg")}</span><strong>Nenhum pedido pronto agora</strong><span class="pequeno">Você recebe um aviso assim que a cozinha marcar um pedido como pronto.</span></div>`;
 
   const preparoHtml = preparo.length ? `
     <section class="em-preparo">
@@ -163,7 +163,7 @@ function renderBarraSaida() {
 /* ---------- 5. ABA "EM ROTA" ---------- */
 function abaRota() {
   const grupos = pedidos.porBairro(minhasEmRota());
-  if (!grupos.length) return `<div class="vazio-moto"><span class="vazio-moto__icone">${icone("pin", "ic--lg")}</span><strong>Nenhuma entrega com você</strong><span class="pequeno">Escolha os pedidos em "Para sair" e toque em Sair para entrega.</span></div>`;
+  if (!grupos.length) return `<div class="estado-vazio estado-vazio--pagina"><span class="estado-vazio__icone">${icone("pin", "ic--lg")}</span><strong>Nenhuma entrega com você</strong><span class="pequeno">Escolha os pedidos em "Para sair" e toque em Sair para entrega.</span></div>`;
   return grupos.map((g) => `
     <section class="bairro">
       <div class="bairro__topo"><span class="bairro__nome">${icone("pin")}<span class="corta">${g.bairro}</span><span class="bairro__qtd">${g.pedidos.length} ${g.pedidos.length > 1 ? "entregas" : "entrega"}</span></span></div>
@@ -189,7 +189,7 @@ function abaRota() {
    O dinheiro em mãos é o que o motoboy acerta com o caixa no fim do turno. */
 function abaFeitas() {
   const lista = minhasEntregues();
-  if (!lista.length) return `${Fomito.caixasReceber.htmlMeus(Fomito.estado.caixa?.meus || [])}<div class="vazio-moto"><span class="vazio-moto__icone">${icone("check", "ic--lg")}</span><strong>Nenhuma entrega finalizada hoje</strong></div>`;
+  if (!lista.length) return `${Fomito.caixasReceber.htmlMeus(Fomito.estado.caixa?.meus || [])}<div class="estado-vazio estado-vazio--pagina"><span class="estado-vazio__icone">${icone("check", "ic--lg")}</span><strong>Nenhuma entrega finalizada hoje</strong></div>`;
   const cobradoDe = (p) => p.ajusteValor?.cobrado ?? p.total; // com desconto (item 20), vale o que foi cobrado
   const total = lista.reduce((s, p) => s + (p.pagoAntes ? 0 : cobradoDe(p)), 0); // pago antes, na loja: não passou pela mão dele
   return `
@@ -295,7 +295,7 @@ function confirmarEntregaPaga(p) {
         <div class="cobrar__texto"><span class="forte">Já pago · não cobrar nada</span><span class="pequeno">O cliente pagou na loja (${(forma(p.pagoCom)?.nome || p.pagoCom || "-").toLowerCase().replace(/^pix$/, "Pix")}). Entregue o pedido sem cobrar.</span></div>
         <span class="cobrar__valor">${moeda(pedidos.valorPago(p))}</span>
       </div>
-      <button class="btn btn--sucesso btn--bloco" data-confirmar style="height:50px">${icone("check", "ic--sm")} Confirmar entrega</button>
+      <button class="btn btn--primario btn--bloco" data-confirmar>${icone("check", "ic--sm")} Confirmar entrega</button>
     </div>`;
   document.body.appendChild(camada);
   let enviando = false;
@@ -367,7 +367,7 @@ function abrirRecebimento(num) {
     const mostrar = erro && (r.recebido !== "" || !caixaAberto() || /caixa/i.test(erro) || (aj.aberto && String(aj.cobrado).trim() !== ""));
     return `
       ${mostrar ? `<p class="form-erro">${erro}</p>` : ""}
-      <button class="btn btn--sucesso btn--bloco" data-confirmar ${erro ? "disabled" : ""} style="height:50px">${icone("check", "ic--sm")} ${convenio ? "Confirmar entrega" : AV.mudou(aj, base) ? `Confirmar entrega e recebimento de ${moeda(valor())}` : "Confirmar entrega e recebimento"}</button>`;
+      <button class="btn btn--primario btn--bloco" data-confirmar ${erro ? "disabled" : ""}>${icone("check", "ic--sm")} ${convenio ? "Confirmar entrega" : AV.mudou(aj, base) ? `Confirmar entrega e recebimento de ${moeda(valor())}` : "Confirmar entrega e recebimento"}</button>`;
   }
   const notas = () => { const v = valor(); return [...new Set([p.troco, Math.ceil(v / 10) * 10, Math.ceil(v / 50) * 50, Math.ceil(v / 100) * 100])].filter((n) => n && n > v).slice(0, 3); };
   const botoesNotas = () => `<button data-nota="${valor()}">Valor exato</button>
@@ -391,7 +391,7 @@ function abrirRecebimento(num) {
         ${AV.html(aj, base)}`}
         ${r.forma === "dinheiro" ? `
           <div class="campo"><label for="recebido">Valor recebido em dinheiro <span class="obrigatorio">*</span></label>
-            <input class="input num ${r.recebido ? "" : "input--pendente"}" id="recebido" inputmode="decimal" placeholder="Valor entregue pelo cliente" value="${r.recebido}">
+            ${Fomito.campoMoeda(`<input class="input num ${r.recebido ? "" : "input--pendente"}" id="recebido" inputmode="decimal" placeholder="Valor entregue pelo cliente" value="${r.recebido}">`)}
             <div class="notas" id="notasRecebido">${botoesNotas()}</div>
           </div>
           <div id="caixaTroco">${blocoTroco()}</div>` : ""}

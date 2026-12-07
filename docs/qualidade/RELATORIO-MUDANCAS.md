@@ -5786,3 +5786,68 @@ Conferência visual (106 capturas em 1280 e 390 px, as mesmas da auditoria): nen
 
 - `test/permissoes-lote6b.test.js` e `test/seguranca-final.test.js`: o aviso (`Fomito.toast`) agora termina com ponto final. Os dois continuam conferindo o que protegem: a mensagem entra como texto (`append`), nunca no `innerHTML`, e o `<img onerror>` do teste não vira HTML.
 - Suíte inteira: **885 testes, todos passando** (`ℹ tests 885 · pass 885 · fail 0`).
+
+## Design · lote 2: componentes iguais (07/12)
+
+Base: a auditoria de design de 07/12 e as decisões do dono (seção 26 do `PLANO-CAIXA-E-CONFIGURACOES.md`). Só aparência e código de estilo: nenhuma regra, rota ou dado mudou. Visão geral e `relatorios.js` continuam fora (redesenho em outra branch).
+
+### O que mudou
+
+**Componentes novos em um lugar só** (`base.css`, seção "Componentes compartilhados", e `utils.js`)
+- **Chip de filtro** (`.filtros-forma` / `.chip-forma`): o filtro padrão, roxo cheio quando escolhido, 32 px de altura, contador em `.chip-forma__n` e ponto de cor em `.chip-forma__ponto` (a cor vem em `--cor`). `.filtros-forma--rolar` rola de lado numa linha só. O CSS saiu de `painel.css` para `base.css` (o garçom também usa).
+- **Campo de valor** (`.campo-moeda`, `Fomito.campoMoeda(input)`): o "R$" dentro do campo. Passou de `painel.css` para `base.css`.
+- **Ação destrutiva sem fundo** (`.btn--perigo-texto`) e `.texto-perigo` para texto de erro: passaram para `base.css`.
+- **Vazio e carregando** (`Fomito.vazio(texto, { icone, titulo, acao, classe })`, `Fomito.carregando(texto)`, `.estado-vazio`, `--pagina`, `--compacto`, `.estado-carregando` com `role="status"`).
+- **Menu Exportar** (`Fomito.menuExportar(itens)`, `.menu-exportar`): fecha ao clicar fora ou ao escolher.
+- **Topo dos apps** (`.topo-app`): o mesmo do garçom e do motoboy.
+- `Fomito.dialogo`: o campo `tipo: "moeda"` mostra o "R$" dentro; `tipo: "numero"` é o número sem "R$" (Número de pessoas, desconto em R$ ou %); `cancelar: ""` tira o botão de baixo (o ✕ continua no topo).
+
+**Onde entrou**
+- **Filtros em chips:** Clientes (antes pílulas `seg-pilula`), Avaliações (antes pílulas de 38 px e "Todas" com `#4B2B8F` fixo; agora "Todas" sem ponto, na cor da marca), Cardápio › Produtos (antes o segmentado cinza; "Ficha incompleta" com ponto amarelo), garçom › Mesas, Estoque (itens e período do relatório), Caixas › Fechamento do dia, Lançar pedido (categorias, rolando de lado). O segmentado cinza ficou só para trocar de modo: Manual/Automático (Estoque), R$/% (Frente) e Entrega/Retirada/Mesa (Lançar pedido).
+- **Um controle de ordem (▲ posição ▼):** Produtos, Categorias (antes só ▲▼; agora também a posição, `moverCategoria` em `cardapio.js`, que com o passo 1 faz a mesma troca de antes) e Vitrine (antes ◀ posição ▶). Função única `controleOrdem` em `cardapio.js`. No celular, editar e excluir da categoria ficam do tamanho das setas (44 px).
+- **R$ dentro do campo:** pagamento do pedido (valor pago e valor recebido), garçom (valor nesta forma e valor recebido), motoboy (valor recebido), ajuste de valor ("Valor que o cliente vai pagar") e o diálogo (Valor adicional, Preço na venda rápida). "Valor adicional (R$)" virou **Valor adicional**. "Para pagamento parcial, reduza o valor." foi para o `title` do rótulo.
+- **`btn--perigo-texto` no lugar dos `style` vermelhos:** Cancelar pedido (detalhe e rodada da mesa), Desfazer venda, Excluir produto, Excluir item e fornecedor do estoque, Remover logo; o motivo do cancelamento na ficha do cliente usa `.texto-perigo` e as mensagens de WhatsApp do pedido usam `.texto-verde` (antes `#15803D` fixo).
+- **Confirmar recebimento igual no garçom e no motoboy:** botão principal roxo, do mesmo tamanho (o motoboy era verde com 50 px de altura fixa).
+- **Sem "Fechar" duplicado:** prévia do cupom (só "Imprimir" ou "Imprimir novamente"; fecha no ✕ ou fora), palavra-chave da mesa no garçom (só "Pronto"). A escolha da ação de pagamento já dizia "Cancelar" (lote 1).
+- **Exportar igual:** Movimentações e Fechamentos usam o mesmo menu (Fechamentos: **Exportar › Planilha (CSV)**, antes o botão "CSV").
+- **Vazio e carregando:** 11 avisos de "Carregando…" soltos e 9 estilos de vazio (`.vazio` do cliente, `.vazio-moto`, `.fech-vazio`, `.frente-vazio`, `.vazio-estoque`, `.vazio-sumidos`, `.avisos-vazio`, `.vazio__icone` do garçom e o `.vazio` de Avaliações) viraram o componente. Ficaram de fora a coluna vazia do quadro de Pedidos (`.vazio-coluna`, uma linha) e os de Relatórios (`.rel-vazio`, fora do escopo).
+- **Topo do garçom igual ao do motoboy:** faixa roxa com o símbolo da marca, "Comandas", nome · perfil e os botões claros (Voltar ao painel, **Minha conta** com o ícone de pessoa no lugar das iniciais, Sair).
+- **Botão desligado com uma cor só no cardápio do cliente:** o botão principal desligado fica sólido (roxo claro) em todas as telas do cliente, como já era o de avaliar (antes, os outros ficavam transparentes).
+- **Ficha do cliente:** "Editar" do convênio com ícone; "Novo endereço" e "Ativar convênio" com contorno (antes roxo claro).
+- **Avaliações:** a busca diz "Buscar avaliação" (o que ela procura foi para o `title`), sem ficar cortada.
+
+### Mesa pronta para pagar: a escolha
+
+Antes havia dois nomes e duas cores para a mesma situação: "Conta" laranja (Comandas e garçom), "Pediu a conta" laranja (Pedidos e Frente de caixa) e "Aguardando pagamento" azul (coluna de Pedidos). Ficou **"Pediu a conta", em azul**, em Pedidos, Comandas, Frente de caixa e garçom (etiqueta `tag--azul`, borda azul no cartão da mesa e na mini-mesa, `.pedido__situacao--conta` azul). Motivos:
+- "Pediu a conta" diz o que aconteceu e o que fazer (fechar a conta); "Conta" sozinho não diz.
+- O azul já era a cor de "Aguardando pagamento", a coluna onde a mesa fica; no guia, azul = mesa servida / aguardando pagamento.
+- O laranja fica para novidade (novo pedido, aviso), sem disputar com a mesa.
+O filtro do garçom continua "Pediram a conta".
+
+### Medidas (antes → depois)
+
+| Medida | Antes | Depois |
+|---|---|---|
+| Botões com `style` vermelho | 8 | 0 |
+| Segmentado cinza usado como filtro | 7 lugares | 0 (ficou nos 3 seletores de modo) |
+| Pílulas `seg-pilula` | 2 telas | 0 |
+| Estilos de vazio no CSS | 9 | 1 (`.estado-vazio`) + a coluna do quadro |
+| "Carregando…" sem o componente (fora de Relatórios) | 11 | 0 |
+| Controles de ordem diferentes | 3 (▲▼, ▲ posição ▼, ◀ posição ▶) | 1 |
+| Campos de valor sem o "R$" dentro | 8 | 0 |
+| Menus Exportar diferentes (Movimentações, Fechamentos) | 2 | 1 |
+| Nomes/cores da mesa pronta para pagar | 3 nomes, 2 cores | 1 nome, 1 cor |
+| Cor do confirmar recebimento (garçom × motoboy) | roxo × verde | roxo |
+| Altura dos chips de Avaliações | 38 px | 32 px |
+
+Conferência visual (1280, 1366 e 390 px): Pedidos, Comandas, comanda da mesa, Cardápio (Produtos, ordem, Categorias, Vitrine), Avaliações, Clientes, Caixas, ficha do cliente, pagamento do pedido, garçom e motoboy. Nenhuma página rola para o lado e nenhum erro de JavaScript. No celular, os chips de Cardápio, Avaliações, Clientes e garçom rolam de lado numa linha (como os filtros antes).
+
+### Guias de operação
+
+`GUIA-GARCOM.md` (Minha conta no lugar das iniciais; "Pediu a conta" em azul) e `GUIA-ADMINISTRADOR.md` (ordem de Categorias e Vitrine com a posição).
+
+### Testes
+
+- Nenhum teste conferia os textos ou classes mudados.
+- O banco de teste estava com a taxa de serviço ligada (deixada por uma execução interrompida antes deste lote): 61 testes do servidor falhavam por isso, sem relação com as telas. O banco de teste foi recriado limpo.
+- Suíte inteira: **885 testes, todos passando** (`ℹ tests 885 · pass 885 · fail 0`).

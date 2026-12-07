@@ -273,7 +273,7 @@ function frCorpoVenda() {
 
 function frListaVenda() {
   const v = frente.venda;
-  if (!v.linhas.length) return `<div class="frente-vazio">${icone("sacola")}<span>Nenhum item na venda.<br>Busque pelo nome do item para adicionar.</span></div>`;
+  if (!v.linhas.length) return Fomito.vazio("Busque pelo nome do item para adicionar.", { icone: "sacola", titulo: "Nenhum item na venda" });
   return `
     <div class="tabela-rolagem">
       <table class="tabela frente-tabela">
@@ -836,7 +836,7 @@ function frCorpoContas() {
 function frListaContas() {
   const lista = frContas();
   frAcertarJuntas(lista);
-  if (!lista.length) return `<div class="card frente-vazio">${icone("conta")}<span>Nenhuma conta para receber no momento.<br>As mesas abertas e as retiradas ainda não pagas aparecem aqui.</span></div>`;
+  if (!lista.length) return `<div class="card">${Fomito.vazio("As mesas abertas e as retiradas ainda não pagas aparecem aqui.", { icone: "conta", titulo: "Nenhuma conta para receber no momento" })}</div>`;
   /* Receber juntas (07/12): com duas contas ou mais, o modo de marcar; marcada, a conta fica selecionada */
   const juntas = frente.juntas;
   const barra = lista.length < 2 ? "" : juntas
@@ -857,7 +857,7 @@ function frListaContas() {
       return `
         <button type="button" class="frente-conta ${sel ? "ativa" : ""} ${c.pediuConta ? "frente-conta--pediu" : ""}" data-fr-conta="mesa:${c.mesa}" aria-pressed="${!!sel}">
           <span class="pilha" style="gap:4px;min-width:0">
-            <span class="linha" style="gap:8px;flex-wrap:wrap">${marca}<b class="frente-conta__nome">${Fomito.comandas.mesaTexto(c.mesa)}</b>${c.pediuConta ? `<span class="tag tag--laranja">Pediu a conta</span>` : ""}${outro ? `<span class="tag tag--cinza">Em recebimento · ${frEsc(outro.por)}</span>` : ""}</span>
+            <span class="linha" style="gap:8px;flex-wrap:wrap">${marca}<b class="frente-conta__nome">${Fomito.comandas.mesaTexto(c.mesa)}</b>${c.pediuConta ? `<span class="tag tag--azul">Pediu a conta</span>` : ""}${outro ? `<span class="tag tag--cinza">Em recebimento · ${frEsc(outro.por)}</span>` : ""}</span>
             <span class="pequeno fraco">${sub}</span>
           </span>
           <b class="num frente-conta__valor">${moeda(Fomito.comandas.totalComServico(c))}</b>
@@ -935,7 +935,7 @@ function frItensConta(alvo) {
 function frDetalheConta() {
   if (frente.juntas) return frDetalheJuntas();
   const alvo = frAlvoConta();
-  if (!alvo) return `<div class="frente-vazio frente-vazio--detalhe">${icone("conta")}<span>Escolha uma conta na lista para conferir os itens e receber.</span></div>`;
+  if (!alvo) return Fomito.vazio("Escolha uma conta na lista para conferir os itens e receber.", { icone: "conta", classe: "estado-vazio--compacto" });
   const k = frente.conta;
   const minha = k.estado === "minha";
   const sub = alvo.tipo === "mesa"
@@ -1226,7 +1226,7 @@ function frDetalheJuntas() {
     <div class="entre"><h2 class="frente-resumo__titulo">Receber juntas</h2><button type="button" class="link frente-link" data-fr-juntas-sair>Cancelar</button></div>
     ${alvos.length
     ? `<div class="frente-itens">${alvos.map((x) => `<div class="frente-item"><span class="corta">${frEsc(x.rotulo)}${x.tipo === "pedido" ? ` <span class="fraco pequeno">· ${frEsc(nomeDoCliente(x.p))}</span>` : ""}</span><span class="num">${moeda(x.valor)}</span></div>`).join("")}</div>`
-    : `<div class="frente-vazio frente-vazio--detalhe">${icone("conta")}<span>Marque na lista as contas que o cliente vai pagar juntas.</span></div>`}
+    : Fomito.vazio("Marque na lista as contas que o cliente vai pagar juntas.", { icone: "conta", classe: "estado-vazio--compacto" })}
     <span class="pequeno fraco" title="${frEsc(FR_JUNTAS_REGRAS + (umaForma ? " Com retirada ainda não pronta, o pagamento é em uma forma só." : ""))}">Sem desconto, acréscimo ou convênio${umaForma ? " · pagamento em uma forma só" : ""}.</span>
     ${demais ? `<p class="form-erro" role="alert">${frEsc(demais)}</p>` : ""}
     <div class="entre frente-total"><span class="forte">Total</span><span class="frente-total__valor num">${moeda(total)}</span></div>

@@ -158,10 +158,10 @@ function blocoListaClientes(todos) {
         <label class="busca-painel cli-barra__busca">${icone("busca", "ic--sm")}<input id="buscaClientes" placeholder="Nome ou telefone" value="${escCli(buscaClientes)}"></label>
         <button class="btn btn--primario btn--sm" data-novo-cliente>${icone("mais", "ic--sm")} Novo cliente</button>
       </div>
-      <div class="seg-filtros cli-filtros">
+      <div class="filtros-forma cli-filtros" role="group" aria-label="Filtrar clientes">
         ${pilulas.map(([id, nome, n, cor]) => `
-          <button class="seg-pilula ${f.segmento === id ? "ativa" : ""}" data-segmento="${id}" style="--cor:${cor}" ${SEGMENTOS[id] ? `title="${SEGMENTOS[id].dica}"` : ""}>
-            <span class="seg-pilula__ponto"></span>${nome}<span class="seg-pilula__n">${n}</span>
+          <button class="chip-forma ${f.segmento === id ? "ativo" : ""}" data-segmento="${id}" aria-pressed="${f.segmento === id}" ${SEGMENTOS[id] ? `title="${SEGMENTOS[id].dica}"` : ""}>
+            ${id === "todos" ? "" : `<i class="chip-forma__ponto" style="--cor:${cor}"></i>`}${nome}<span class="chip-forma__n">${n}</span>
           </button>`).join("")}
       </div>
       <div class="tabela-rolagem">
@@ -204,7 +204,7 @@ function blocoSumidos(todos) {
         <div class="sumidos-acao">
           <span class="pequeno suave">${selecionadosSumidos.size ? `<b>${selecionadosSumidos.size}</b> selecionado${selecionadosSumidos.size === 1 ? "" : "s"}` : "Nenhum cliente selecionado"}</span>
           ${pode("clientes.reativacao") ? `<button class="btn btn--primario btn--sm" data-enviar-selecionados ${selecionadosSumidos.size ? "" : "disabled"}>${icone("whatsapp", "ic--sm")} Enviar no WhatsApp${selecionadosSumidos.size ? ` (${selecionadosSumidos.size})` : ""}</button>` : ""}
-        </div>` : `<div class="vazio-sumidos">${icone("check")}<span>Nenhum cliente ${abaSumidos === "sumido" ? "sumido" : "em risco"} no momento.</span></div>`}
+        </div>` : Fomito.vazio(`Nenhum cliente ${abaSumidos === "sumido" ? "sumido" : "em risco"} no momento.`, { icone: "check" })}
       </section>`;
   return automatica ? `<div class="grade-sumidos">${envio}${cartaoReativacao()}</div>` : envio;
 }
@@ -445,7 +445,7 @@ async function abrirCliente(telefone) {
     const blocoEnderecos = `
       <div class="ficha-bloco" id="fichaEnderecos">
         <div class="entre"><span class="rotulo">Endereços salvos (${c.enderecos.length})</span>
-          ${endForm ? "" : `<button class="btn btn--secundario btn--sm" data-ficha-novo-end>${icone("mais", "ic--sm")} Novo endereço</button>`}</div>
+          ${endForm ? "" : `<button class="btn btn--contorno btn--sm" data-ficha-novo-end>${icone("mais", "ic--sm")} Novo endereço</button>`}</div>
         ${c.enderecos.map((e) => (endForm?.id === e.id ? formEnderecoFicha(e, endForm) : `
           <div class="endereco-ficha">
             <span class="opcao__icone">${icone("pin", "ic--sm")}</span>
@@ -492,18 +492,18 @@ async function abrirCliente(telefone) {
       <div class="ficha-bloco">
         <span class="rotulo">Convênio</span>
         ${conv?.ativo
-          ? `<div class="entre"><span class="linha" style="gap:8px">${icone("convenio", "ic--sm")}<span>Ativo${conv.empresa ? ` · ${escCli(conv.empresa)}` : ""}${conv.limite ? ` · limite ${moeda(conv.limite)}` : ""}</span></span>${pode("convenios.gerenciar") ? `<button class="btn btn--contorno btn--sm" data-ativar-convenio="${c.telefone}">Editar</button>` : ""}</div>`
-          : `<div class="entre"><span class="pequeno suave">Permite comprar agora e pagar no fechamento do mês.</span>${pode("convenios.gerenciar") ? `<button class="btn btn--secundario btn--sm" data-ativar-convenio="${c.telefone}">${icone("mais", "ic--sm")} Ativar convênio</button>` : ""}</div>`}
+          ? `<div class="entre"><span class="linha" style="gap:8px">${icone("convenio", "ic--sm")}<span>Ativo${conv.empresa ? ` · ${escCli(conv.empresa)}` : ""}${conv.limite ? ` · limite ${moeda(conv.limite)}` : ""}</span></span>${pode("convenios.gerenciar") ? `<button class="btn btn--contorno btn--sm" data-ativar-convenio="${c.telefone}">${icone("editar", "ic--sm")} Editar</button>` : ""}</div>`
+          : `<div class="entre"><span class="pequeno suave">Permite comprar agora e pagar no fechamento do mês.</span>${pode("convenios.gerenciar") ? `<button class="btn btn--contorno btn--sm" data-ativar-convenio="${c.telefone}">${icone("mais", "ic--sm")} Ativar convênio</button>` : ""}</div>`}
       </div>
 
       <div class="ficha-bloco">
         <span class="rotulo">Pedidos (${historico ? historico.length : "..."})</span>
         <div class="lista-rolagem pilha" style="gap:0">
-          ${historico === null ? `<p class="pequeno fraco">Carregando…</p>` : historico.map((p) => `
+          ${historico === null ? Fomito.carregando() : historico.map((p) => `
             <div class="extrato-linha">
               <div class="pilha" style="gap:1px;min-width:0"><span class="forte">#${p.num} · ${p.modo === "entrega" ? "Entrega" : p.origem === "frente" ? "Frente de caixa" : "Retirada"}</span><span class="pequeno fraco">${new Date(p.em).toLocaleDateString("pt-BR")} · ${escCli(p.itens.slice(0, 3).join(", "))}${p.itens.length > 3 ? "..." : ""}</span>${formaHistorico(p) ? `<span class="pequeno suave">${formaHistorico(p)}</span>` : ""}</div>
               <span class="pilha" style="gap:2px;align-items:flex-end"><span class="num forte">${moeda(p.total)}</span>${p.status === "cancelado" ? `<span class="tag tag--vermelho">Cancelado</span>` : ""}</span>
-            </div>${p.status === "cancelado" && p.motivo ? `<span class="pequeno" style="color:var(--vermelho-escuro);margin:-4px 0 6px">Motivo: ${escCli(p.motivo)}</span>` : ""}`).join("") || `<p class="pequeno fraco">Nenhum pedido registrado.</p>`}
+            </div>${p.status === "cancelado" && p.motivo ? `<span class="pequeno texto-perigo" style="margin:-4px 0 6px">Motivo: ${escCli(p.motivo)}</span>` : ""}`).join("") || `<p class="pequeno fraco">Nenhum pedido registrado.</p>`}
         </div>
       </div>
     </div>`;

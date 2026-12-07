@@ -260,8 +260,6 @@ body { background: var(--fundo); }
 .linha-total { font-size: 16px; }
 .linha-total .preco { font-size: 18px; }
 
-.vazio { text-align: center; padding: 64px 20px; color: var(--texto-suave); display: flex; flex-direction: column; align-items: center; gap: 12px; }
-.vazio__icone { width: 56px; height: 56px; border-radius: 50%; background: var(--superficie-2); display: grid; place-items: center; color: var(--texto-fraco); }
 
 /* ---------- Finalizar ---------- */
 .bloco { display: flex; flex-direction: column; gap: 12px; padding-bottom: 20px; border-bottom: 1px solid var(--borda); }
@@ -674,8 +672,8 @@ html.com-pagina-avaliar, html.com-pagina-avaliar body { overflow: hidden; }
 .avaliar__obrigado p { margin: 0 0 6px; }
 .avaliar__selo { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: var(--verde-claro); color: var(--verde-escuro); }
 .avaliar__selo .ic { width: 28px; height: 28px; }
-/* Botão fixo embaixo da folha: desligado (sem nota ainda) fica sólido, sem deixar ver o texto atrás */
-.pagina-avaliar [type=submit]:disabled { opacity: 1; background: var(--roxo-claro); color: var(--roxo-medio); border-color: var(--roxo-claro); }
+/* Design (lote 2): o botão principal desligado tem uma cor só no cardápio: sólido (o fixo embaixo da folha não deixa ver o texto atrás) */
+.btn--primario:disabled { opacity: 1; background: var(--roxo-claro); color: var(--roxo-medio); border-color: var(--roxo-claro); }
 /* Senha do cliente (ajuste 72) */
 .entrada__senha { position: relative; }
 .entrada__senha .input { padding-right: 84px; }

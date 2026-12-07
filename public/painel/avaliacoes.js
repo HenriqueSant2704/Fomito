@@ -14,7 +14,7 @@ let filtroAvaliacoes = "todas";
 let buscaAvaliacoes = "";
 const escAv = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 const FILTROS_AV = {
-  todas: ["Todas", () => true, "#4B2B8F"],
+  todas: ["Todas", () => true, ""],
   comentario: ["Com comentário", (a) => !!a.comentario, "#7C3AED"],
   elogios: ["Elogios (4 e 5)", (a) => a.nota >= 4, "#16A34A"],
   neutras: ["Neutras (3)", (a) => a.nota === 3, "#D97706"],
@@ -27,7 +27,7 @@ async function carregarAvaliacoes() {
   if (!$('[data-secao="avaliacoes"].secao').hidden) desenharAvaliacoes();
 }
 function renderAvaliacoes() {
-  if (!dadosAvaliacoes) $('[data-secao="avaliacoes"].secao').innerHTML = `<p class="suave">Carregando as avaliações…</p>`;
+  if (!dadosAvaliacoes) $('[data-secao="avaliacoes"].secao').innerHTML = Fomito.carregando("Carregando as avaliações…");
   else desenharAvaliacoes();
   carregarAvaliacoes();
 }
@@ -119,12 +119,12 @@ function blocoListaAvaliacoes(lista) {
     <section class="card painel-card">
       <div class="painel-card__topo" style="flex-wrap:wrap">
         <div class="pilha" style="gap:2px"><h3 title="O cliente avalia em Meus pedidos, com a conta conectada, em até 30 dias após a entrega, a retirada ou o pagamento da comanda da mesa. O link vai com as mensagens de &quot;Entregue&quot;, &quot;Retirado&quot; e &quot;Mesa fechada&quot; no WhatsApp. A média e os comentários aparecem no cardápio (só o primeiro nome e a inicial). O convite fica em Configurações › WhatsApp › &quot;Convite para avaliar&quot;.">O que os clientes disseram</h3><span class="pequeno suave">${mostrar.length} de ${lista.length}${notaFiltro ? ` · apenas ${notaFiltro} estrela${notaFiltro === 1 ? "" : "s"} <button class="link-botao" data-filtro-nota="0">limpar filtro</button>` : ""}</span></div>
-        <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaAvaliacoes" placeholder="Cliente, pedido, produto ou palavra" value="${escAv(buscaAvaliacoes)}"></label>
+        <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaAvaliacoes" placeholder="Buscar avaliação" title="Busca por cliente, pedido, produto ou palavra do comentário" aria-label="Buscar avaliação por cliente, pedido, produto ou palavra" value="${escAv(buscaAvaliacoes)}"></label>
       </div>
-      <div class="seg-filtros">
+      <div class="filtros-forma" role="group" aria-label="Filtrar avaliações">
         ${Object.entries(FILTROS_AV).map(([id, [nome, fn, cor]]) => {
           const n = lista.filter(fn).length;
-          return id !== "todas" && !n ? "" : `<button class="seg-pilula ${filtroAvaliacoes === id ? "ativa" : ""}" data-filtro-av="${id}" style="--cor:${cor}"><span class="seg-pilula__ponto"></span>${nome}<span class="seg-pilula__n">${n}</span></button>`;
+          return id !== "todas" && !n ? "" : `<button class="chip-forma ${filtroAvaliacoes === id ? "ativo" : ""}" data-filtro-av="${id}" aria-pressed="${filtroAvaliacoes === id}">${cor ? `<i class="chip-forma__ponto" style="--cor:${cor}"></i>` : ""}${nome}<span class="chip-forma__n">${n}</span></button>`;
         }).join("")}
       </div>
       <div class="av-lista">
@@ -148,7 +148,7 @@ function blocoListaAvaliacoes(lista) {
               ${pode("avaliacoes.ocultar") && a.comentario ? `<button class="btn btn--contorno btn--sm" data-ocultar-av="${a.id}" data-oculta="${a.oculta ? "0" : "1"}">${icone(a.oculta ? "externo" : "cadeado", "ic--sm")} ${a.oculta ? "Exibir no cardápio" : "Ocultar do cardápio"}</button>` : ""}
             </div>
           </article>`;
-        }).join("") || `<div class="vazio">${lista.length ? "Nenhuma avaliação com esse filtro." : "Nenhuma avaliação recebida até o momento. As avaliações aparecem aqui quando os clientes avaliam em Meus pedidos (o link é enviado pelo WhatsApp)."}</div>`}
+        }).join("") || (lista.length ? Fomito.vazio("Nenhuma avaliação com esse filtro.", { icone: "busca" }) : Fomito.vazio("As avaliações aparecem aqui quando os clientes avaliam em Meus pedidos (o link é enviado pelo WhatsApp).", { icone: "comentario", titulo: "Nenhuma avaliação recebida até o momento" }))}
       </div>
     </section>`;
 }

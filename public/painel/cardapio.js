@@ -47,7 +47,7 @@ function abaProdutos() {
   const ordenar = podeOrdenarProdutos() && lista.length > 0; // com a categoria escolhida e sem busca, a lista é a categoria inteira, na ordem do cardápio
   return `
     <div class="entre" style="flex-wrap:wrap">
-      <nav class="filtros">${cats.map((c) => `<button class="filtro ${cardapio.filtro === c.id && !cardapio.filtroFicha ? "ativo" : ""}" data-filtro-cardapio="${Fomito.esc(c.id)}">${Fomito.esc(c.nome)} <small>${conta(c.id)}</small></button>`).join("")}${incompletas ? `<button class="filtro filtro--aviso ${cardapio.filtroFicha ? "ativo" : ""}" data-filtro-ficha title="Produtos que ainda não dão baixa completa no estoque">Ficha incompleta <small>${incompletas}</small></button>` : ""}</nav>
+      <nav class="filtros-forma" aria-label="Filtrar por categoria">${cats.map((c) => `<button class="chip-forma ${cardapio.filtro === c.id && !cardapio.filtroFicha ? "ativo" : ""}" data-filtro-cardapio="${Fomito.esc(c.id)}">${Fomito.esc(c.nome)}<span class="chip-forma__n">${conta(c.id)}</span></button>`).join("")}${incompletas ? `<button class="chip-forma ${cardapio.filtroFicha ? "ativo" : ""}" data-filtro-ficha title="Produtos que ainda não dão baixa completa no estoque"><i class="chip-forma__ponto" style="--cor:var(--amarelo-escuro)"></i>Ficha incompleta<span class="chip-forma__n">${incompletas}</span></button>` : ""}</nav>
       <div class="linha" style="gap:10px">
         <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaCardapio" placeholder="Buscar produto" value="${cardapio.busca}"></label>
         <button class="btn btn--primario btn--sm" data-novo-produto>${icone("mais", "ic--sm")} Novo produto</button>
@@ -130,16 +130,21 @@ function dicaOrdemProdutos(ordenar) {
   return "Para alterar a ordem dos produtos no cardápio, selecione uma categoria.";
 }
 
-function celulaOrdemProduto(p, i, total) {
-  const nome = escTexto(p.nome);
-  return `
-    <td data-sem-abrir><span class="ordem-produto">
-      <button type="button" class="btn-icone btn-icone--sm" data-mover-produto="${p.id},-1" ${i === 0 ? "disabled" : ""} aria-label="Subir ${nome}" title="Subir uma posição">${icone("cima", "ic--sm")}</button>
-      <select class="input input--sm ordem-produto__posicao" data-posicao-produto="${p.id}" data-atual="${i}" ${total === 1 ? "disabled" : ""} aria-label="Posição de ${nome} em ${escTexto(nomeCategoria(p.cat))}, de 1 a ${total}" title="Posição na categoria">
+/* Design (lote 2): um controle de ordem só (▲ seletor ▼) em Produtos, Categorias e Vitrine.
+   mover: o atributo dos botões (recebe "id,-1" e "id,1"); posicao: o atributo do seletor; onde: o nome da lista, para o leitor de tela */
+function controleOrdem({ i, total, id, nome, mover, posicao, onde, extra = "" }) {
+  return `<span class="ordem-produto">
+      <button type="button" class="btn-icone btn-icone--sm" ${mover}="${id},-1" ${i === 0 ? "disabled" : ""} aria-label="Subir ${nome}" title="Subir uma posição">${icone("cima", "ic--sm")}</button>
+      <select class="input input--sm ordem-produto__posicao" ${posicao}="${id}" ${extra} ${total === 1 ? "disabled" : ""} aria-label="Posição de ${nome} em ${onde}, de 1 a ${total}" title="Posição em ${onde}">
         ${Array.from({ length: total }, (_, n) => `<option value="${n}" ${n === i ? "selected" : ""}>${n + 1}º</option>`).join("")}
       </select>
-      <button type="button" class="btn-icone btn-icone--sm" data-mover-produto="${p.id},1" ${i === total - 1 ? "disabled" : ""} aria-label="Descer ${nome}" title="Descer uma posição">${icone("baixo", "ic--sm")}</button>
-    </span></td>`;
+      <button type="button" class="btn-icone btn-icone--sm" ${mover}="${id},1" ${i === total - 1 ? "disabled" : ""} aria-label="Descer ${nome}" title="Descer uma posição">${icone("baixo", "ic--sm")}</button>
+    </span>`;
+}
+
+function celulaOrdemProduto(p, i, total) {
+  return `
+    <td data-sem-abrir>${controleOrdem({ i, total, id: p.id, nome: escTexto(p.nome), mover: "data-mover-produto", posicao: "data-posicao-produto", onde: escTexto(nomeCategoria(p.cat)), extra: `data-atual="${i}"` })}</td>`;
 }
 
 /* Uma gravação da ordem por vez (revisão independente): Enter ou Espaço repetidos nas setas, ou o seletor, mudavam a
@@ -224,8 +229,7 @@ function abaCategorias() {
               <span class="item-ordem__icone">${icone(c.icone || "cardapio", "ic--sm")}</span>
               <div class="pilha" style="gap:0;flex:1"><span class="forte">${Fomito.esc(c.nome)}</span><span class="pequeno suave">${((n) => `${n} ${n === 1 ? "produto" : "produtos"}`)(dados.produtos.filter((p) => p.cat === c.id).length)}</span></div>
               <span class="item-ordem__acoes">
-                <button class="btn-icone btn-icone--sm" data-mover-categoria="${i},-1" ${i === 0 ? "disabled" : ""} aria-label="Subir">${icone("cima", "ic--sm")}</button>
-                <button class="btn-icone btn-icone--sm" data-mover-categoria="${i},1" ${i === dados.categorias.length - 1 ? "disabled" : ""} aria-label="Descer">${icone("baixo", "ic--sm")}</button>
+                ${controleOrdem({ i, total: dados.categorias.length, id: i, nome: Fomito.esc(c.nome), mover: "data-mover-categoria", posicao: "data-posicao-categoria", onde: "Categorias" })}
                 <button class="btn-icone btn-icone--sm" data-editar-categoria="${Fomito.esc(c.id)}" aria-label="Editar ${Fomito.esc(c.nome)}" title="Editar nome e ícone">${icone("editar", "ic--sm")}</button>
                 <button class="btn-icone btn-icone--sm btn-icone--perigo" data-excluir-categoria="${Fomito.esc(c.id)}" aria-label="Excluir ${Fomito.esc(c.nome)}" title="Excluir">${icone("lixo", "ic--sm")}</button>
               </span>
@@ -318,15 +322,9 @@ function abaVitrine() {
               <button class="btn-icone" data-remover-slide="${i}" aria-label="Remover">${icone("lixo", "ic--sm")}</button>
             </span>
           </div>
-          <div class="slide-card__ordenar" title="Alterar a posição na vitrine">
+          <div class="slide-card__ordenar">
             <span class="pequeno suave">Posição na vitrine</span>
-            <span class="linha" style="gap:4px">
-              <button class="btn-icone btn-icone--sm" data-mover-slide="${i},-1" ${i === 0 ? "disabled" : ""} aria-label="Mover para a posição anterior">${icone("esquerda", "ic--sm")}</button>
-              <select class="input input--sm slide-card__posicao" data-posicao-slide="${i}" aria-label="Posição na vitrine">
-                ${slides.map((_, n) => `<option value="${n}" ${n === i ? "selected" : ""}>${n + 1}º</option>`).join("")}
-              </select>
-              <button class="btn-icone btn-icone--sm" data-mover-slide="${i},1" ${i === total - 1 ? "disabled" : ""} aria-label="Mover para a próxima posição">${icone("seta", "ic--sm")}</button>
-            </span>
+            ${controleOrdem({ i, total, id: i, nome: escTexto(v.titulo || "imagem"), mover: "data-mover-slide", posicao: "data-posicao-slide", onde: "Vitrine" })}
           </div>
         </div>`).join("")}
       <label class="card slide-card slide-card--nova" for="novoSlide" title="As imagens da vitrine aparecem no topo do cardápio e alternam a cada 5 segundos, nesta ordem. Use fotos na horizontal (1200 × 800). Título, frase e selo aparecem por cima.">${icone("fotos")}<b>Adicionar imagem</b><span class="pequeno suave">Foto na horizontal (1200 × 800)</span></label>
@@ -335,6 +333,15 @@ function abaVitrine() {
 }
 
 const escTexto = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+
+/* Categoria da posição "de" para a posição "para" (as outras andam uma casa); com passo 1 é a mesma troca de antes */
+async function moverCategoria(de, para) {
+  const cats = dados.categorias;
+  if (para < 0 || para >= cats.length || para === de) return;
+  cats.splice(para, 0, ...cats.splice(de, 1));
+  await Fomito.salvarCardapio();
+  renderCardapio();
+}
 
 /* Muda a imagem da posição "de" para a posição "para" (as outras andam uma casa) */
 async function moverSlide(de, para) {
@@ -471,7 +478,7 @@ function editorProduto() {
     </div>
 
     <div class="barra-salvar">
-      ${p.id ? `<button class="btn btn--sm" data-excluir-produto style="color:var(--vermelho-escuro)">${icone("lixo", "ic--sm")} Excluir produto</button>` : `<span class="pequeno suave">Novo produto em ${nomeCategoria(p.cat)}</span>`}
+      ${p.id ? `<button class="btn btn--sm btn--perigo-texto" data-excluir-produto>${icone("lixo", "ic--sm")} Excluir produto</button>` : `<span class="pequeno suave">Novo produto em ${nomeCategoria(p.cat)}</span>`}
       <span class="linha" style="gap:8px">
         <button class="btn btn--contorno" data-fechar-editor>Cancelar</button>
         <button class="btn btn--primario" data-salvar-produto>${p.id ? "Salvar alterações" : "Cadastrar produto"}</button>
@@ -790,10 +797,7 @@ document.addEventListener("click", async (e) => {
   /* Categorias, adicionais e vitrine */
   if (alvo("[data-mover-categoria]")) {
     const [i, passo] = alvo("[data-mover-categoria]").dataset.moverCategoria.split(",").map(Number);
-    const cats = dados.categorias;
-    [cats[i], cats[i + passo]] = [cats[i + passo], cats[i]];
-    await Fomito.salvarCardapio();
-    return renderCardapio();
+    return moverCategoria(i, i + passo);
   }
   if (alvo("[data-escolher-icone-nova]")) {
     const escolhido = await escolherIcone("Ícone da nova categoria", cardapio.iconeNova || Fomito.sugerirIconeCategoria($("#novaCategoria").value));
@@ -821,7 +825,7 @@ document.addEventListener("click", async (e) => {
       texto: `Item opcional que o cliente pode selecionar nos produtos de <b>${nomeCategoria(cat)}</b>, cobrado pelo valor abaixo.`,
       campos: [
         { id: "nome", rotulo: "Nome", placeholder: "Ex.: Bacon extra", obrigatorio: true, max: 50 },
-        { id: "preco", rotulo: "Valor adicional (R$)", placeholder: "Ex.: 5,00", tipo: "moeda", obrigatorio: true, max: 10,
+        { id: "preco", rotulo: "Valor adicional", placeholder: "Ex.: 5,00", tipo: "moeda", obrigatorio: true, max: 10,
           validar: (v) => (/\d/.test(v) && Fomito.valor(v) >= 0 ? null : "Informe um preço válido (ex.: 5,00).") },
       ],
       confirmar: "Adicionar",
@@ -929,6 +933,7 @@ document.addEventListener("change", async (e) => {
   if (!secaoCardapio().contains(e.target)) return;
   const t = e.target;
   if (t.dataset.posicaoSlide) return moverSlide(Number(t.dataset.posicaoSlide), Number(t.value));
+  if (t.dataset.posicaoCategoria) return moverCategoria(Number(t.dataset.posicaoCategoria), Number(t.value));
   if (t.dataset.posicaoProduto) return t.dataset.teclado ? undefined : aplicarPosicao(t, `[data-posicao-produto="${t.dataset.posicaoProduto}"]`); // teclado: espera Enter ou sair do campo
   if (t.dataset.mostrarSlide) {
     dados.lanchonete.vitrine[Number(t.dataset.mostrarSlide)].oculto = !t.checked;

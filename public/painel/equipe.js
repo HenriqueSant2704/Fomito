@@ -66,7 +66,7 @@ function renderEquipe() {
   const secao = $('[data-secao="equipe"].secao');
   if (!souAdmin()) return equipeSoLeitura(secao);
   if (eq.pessoas) desenharEquipe();
-  else secao.innerHTML = `<p class="suave">Carregando a equipe…</p>`;
+  else secao.innerHTML = Fomito.carregando("Carregando a equipe…");
   carregarEquipe().then(() => { if (!secao.hidden) desenharEquipe(); });
 }
 

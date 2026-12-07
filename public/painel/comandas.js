@@ -78,7 +78,7 @@ function cardMesaAguardando(c) {
       <div class="entre">
         <span class="pilha" style="gap:0"><span class="pequeno fraco">Total da mesa${cmd.servico(c) ? ` · ${cmd.servico(c).aplicado ? `com ${cmd.textoServico(cmd.servico(c)).toLowerCase()}` : "sem serviço"}` : ""}</span><span class="preco">${moeda(cmd.totalComServico(c))}</span></span>
         ${cmd.servico(c) ? `<button class="btn btn--contorno btn--sm" data-servico-mesa="${c.mesa}" data-aplicar="${cmd.servico(c).aplicado ? 0 : 1}">${cmd.servico(c).aplicado ? "Retirar serviço" : "Incluir serviço"}</button>` : ""}
-        <button class="btn ${c.pediuConta ? "btn--primario" : "btn--contorno"} btn--sm" data-fechar-conta-mesa="${c.mesa}">Fechar conta</button>
+        <button class="btn btn--primario btn--sm" data-fechar-conta-mesa="${c.mesa}">Fechar conta</button>
       </div>
     </div>`;
 }
@@ -232,7 +232,7 @@ function abrirRodada(mesa, i) {
       </div>
       <div class="acoes-pedido">
         <button class="btn btn--contorno" data-fechar data-cupom-rodada="${mesa},${i}">${icone("impressora", "ic--sm")} Imprimir</button>
-        ${pode("pedidos.cancelar") ? `<button class="btn btn--contorno" data-fechar data-cancelar-rodada="${mesa},${i}" style="color:var(--vermelho-escuro)">Cancelar pedido</button>` : ""}
+        ${pode("pedidos.cancelar") ? `<button class="btn btn--contorno btn--perigo-texto" data-fechar data-cancelar-rodada="${mesa},${i}">Cancelar pedido</button>` : ""}
         ${acao ? `<button class="btn btn--primario" data-fechar data-rodada="${mesa},${i}" style="flex:1">${acao}</button>` : ""}
       </div>
       <button class="btn btn--secundario btn--bloco" data-fechar data-ver-mesa="${mesa}" title="Remover item, lançar itens e fechar a conta">${icone("mesa", "ic--sm")} Abrir a mesa</button>
@@ -263,8 +263,9 @@ function renderComandas() {
   const fechadas = cmd.fechadas();
   const emAberto = abertas.reduce((s, c) => s + cmd.totalComServico(c), 0);
   const conta = abertas.filter((c) => c.pediuConta).length;
-  const texto = { livre: "Livre", ocupada: "Ocupada", conta: "Conta" };
-  const cor = { livre: "cinza", ocupada: "roxo", conta: "laranja" };
+  /* Design (lote 2): a mesa pronta para pagar é "Pediu a conta", em azul, igual em Pedidos, no garçom e na Frente de caixa */
+  const texto = { livre: "Livre", ocupada: "Ocupada", conta: "Pediu a conta" };
+  const cor = { livre: "cinza", ocupada: "roxo", conta: "azul" };
   const formas = Fomito.NOMES_FORMAS; // lote 8
 
   $('[data-secao="comandas"].secao').innerHTML = `

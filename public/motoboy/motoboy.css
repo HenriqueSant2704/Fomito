@@ -7,17 +7,9 @@
 body { background: var(--fundo); min-height: 100vh; padding-bottom: 96px; }
 
 /* ---------- Topo roxo com resumo e abas ---------- */
-.topo-moto {
-  background: var(--roxo); color: #fff;
-  padding: 14px 16px 0; position: sticky; top: 0; z-index: 20;
-  padding-top: max(14px, env(safe-area-inset-top));
-}
-.topo-moto__linha { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 720px; margin: 0 auto; }
-.topo-moto__simbolo .logo__simbolo { width: 36px; height: 36px; display: block; }
-.topo-moto__titulo { font-family: var(--fonte-marca); font-weight: 800; font-size: 19px; line-height: 1.1; }
-.topo-moto__sub { color: rgba(255, 255, 255, .72); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.btn-icone--claro { background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .16); color: #fff; }
-.btn-icone--claro:hover { color: #fff; border-color: rgba(255, 255, 255, .4); }
+/* Design (lote 2): o topo é o .topo-app de base.css (o mesmo do garçom); aqui só o resumo e as abas embaixo */
+.topo-moto { padding-bottom: 0; }
+.topo-moto__linha { max-width: 720px; margin: 0 auto; }
 
 .resumo-moto { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-width: 720px; margin: 14px auto 0; }
 .resumo-moto__item { background: rgba(255, 255, 255, .1); border-radius: var(--raio-md); padding: 9px 11px; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
@@ -119,8 +111,6 @@ body { background: var(--fundo); min-height: 100vh; padding-bottom: 96px; }
 .feita:last-child { border-bottom: 0; }
 .feita__icone { width: 34px; height: 34px; border-radius: 50%; background: var(--verde-claro); color: var(--verde-escuro); display: grid; place-items: center; flex: none; }
 
-.vazio-moto { text-align: center; padding: 48px 16px; display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--texto-suave); }
-.vazio-moto__icone { width: 64px; height: 64px; border-radius: 50%; background: var(--superficie-2); display: grid; place-items: center; color: var(--texto-fraco); margin-bottom: 6px; }
 
 /* ---------- Barra fixa "Sair com X pedidos" ---------- */
 .barra-saida {

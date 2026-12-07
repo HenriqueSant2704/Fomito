@@ -52,15 +52,16 @@ let mesas = lerMesas();
 const estado = { filtro: "todas", mesaAtual: null };
 
 const totalMesa = (m) => (m.comanda ? comandas.totalComServico(m.comanda) : 0); // lote 9: com o serviço da mesa
-const rotulo = { livre: "Livre", ocupada: "Ocupada", conta: "Conta" };
-const corTag = { livre: "cinza", ocupada: "roxo", conta: "laranja" };
+/* Design (lote 2): a mesa pronta para pagar é "Pediu a conta", em azul, igual em Pedidos, Comandas e Frente de caixa */
+const rotulo = { livre: "Livre", ocupada: "Ocupada", conta: "Pediu a conta" };
+const corTag = { livre: "cinza", ocupada: "roxo", conta: "azul" };
 
 /* ---------- 2. LISTA DE MESAS ---------- */
 function renderFiltros() {
   const conta = (s) => mesas.filter((m) => s === "todas" || m.status === s).length;
   const filtros = [["todas", "Todas"], ["livre", "Livres"], ["ocupada", "Ocupadas"], ["conta", "Pediram a conta"]];
   $("#filtros").innerHTML = filtros
-    .map(([id, nome]) => `<button class="filtro ${estado.filtro === id ? "ativo" : ""}" data-filtro="${id}">${nome} <small>${conta(id)}</small></button>`)
+    .map(([id, nome]) => `<button class="chip-forma ${estado.filtro === id ? "ativo" : ""}" data-filtro="${id}" aria-pressed="${estado.filtro === id}">${nome}<span class="chip-forma__n">${conta(id)}</span></button>`)
     .join("");
 
   const ocupadas = mesas.filter((m) => m.status !== "livre").length;
@@ -236,7 +237,7 @@ function renderComanda() {
             ${podeCancelar() ? `<button class="link pequeno cancelar-rodada" data-cancelar-rodada="${i}">${c.rodadas.length > 1 ? `Cancelar o ${comandas.rotuloPedido(c, i)}` : "Cancelar este pedido"}</button>` : ""}
           </div>`;
       }).join("")
-    : `<div class="comanda__vazia"><span class="vazio__icone">${icone("pedidos", "ic--lg")}</span><p class="suave" title="A comanda é aberta quando o cliente faz o pedido pelo QR Code ou quando o primeiro pedido é lançado.">Mesa livre.</p></div>`;
+    : `<div class="comanda__vazia estado-vazio"><span class="estado-vazio__icone">${icone("pedidos", "ic--lg")}</span><p class="suave" title="A comanda é aberta quando o cliente faz o pedido pelo QR Code ou quando o primeiro pedido é lançado.">Mesa livre.</p></div>`;
 
   painel.innerHTML = `
     <div class="comanda__topo">
@@ -249,7 +250,7 @@ function renderComanda() {
         ${c?.palavra ? `<span class="palavra-mesa pequeno">${icone("cadeado", "ic--sm")}<span>Palavra-chave: <b>${esc(c.palavra)}</b></span><button class="link pequeno" data-trocar-palavra>Trocar</button></span>` : ""}
         ${c?.palavraTrancada ? `<span class="palavra-mesa pequeno">${icone("cadeado", "ic--sm")}<span>Palavra-chave: <i>com o cliente</i></span><button class="link pequeno" data-liberar-palavra>Digitar</button><button class="link pequeno" data-trocar-palavra>Trocar</button></span>` : ""}
       </div>
-      <span class="tag tag--${corTag[m.status]}">${m.status === "conta" ? "Pediu a conta" : rotulo[m.status]}</span>
+      <span class="tag tag--${corTag[m.status]}">${rotulo[m.status]}</span>
       <button class="btn-icone comanda__fechar-painel" id="voltarMesas" aria-label="Voltar">${icone("voltar")}</button>
     </div>
     ${m.status === "conta" && contaPeloCliente(c) ? `<div class="aviso aviso--conta">${icone("conta", "ic--sm")}<span>O cliente pediu a conta pelo celular.</span></div>` : ""}
@@ -329,7 +330,7 @@ function avisoPalavra(mesa, palavra, trocada = false) {
     titulo: trocada ? "Palavra-chave trocada" : `Comanda da mesa ${mesa} aberta`,
     topo: `<div class="palavra-destaque"><span class="rotulo">Palavra-chave da mesa ${mesa}</span><strong>${esc(palavra)}</strong></div>`,
     texto: "Informe esta palavra ao cliente. Ela é necessária para fazer pedidos pelo QR Code desta mesa na mesma comanda.",
-    confirmar: "Pronto", cancelar: "Fechar", perigo: false,
+    confirmar: "Pronto", cancelar: "", perigo: false, // Design (lote 2): sem "Fechar" ao lado de "Pronto" (o ✕ continua no topo)
   });
 }
 
@@ -675,12 +676,12 @@ function abrirFechamento(mesa) {
         ${conta.forma !== "convenio" ? CR.html(conta.forma, usuarioLogado.nome, conta.caixa) : ""}
 
         <div class="campo"><label for="valorForma" title="Para pagar com mais de uma forma, reduza o valor e registre o restante em seguida.">Valor nesta forma</label>
-          <input class="input num" id="valorForma" data-valor inputmode="decimal" value="${conta.valor !== "" ? conta.valor : valorAtual().toFixed(2).replace(".", ",")}">
+          ${Fomito.campoMoeda(`<input class="input num" id="valorForma" data-valor inputmode="decimal" value="${conta.valor !== "" ? conta.valor : valorAtual().toFixed(2).replace(".", ",")}">`)}
         </div>
 
         ${conta.forma === "dinheiro" ? `
           <div class="campo"><label for="recebido">Valor recebido em dinheiro <span class="obrigatorio">*</span></label>
-            <input class="input num ${conta.recebido ? "" : "input--pendente"}" id="recebido" data-recebido inputmode="decimal" placeholder="Valor entregue pelo cliente" value="${conta.recebido}">
+            ${Fomito.campoMoeda(`<input class="input num ${conta.recebido ? "" : "input--pendente"}" id="recebido" data-recebido inputmode="decimal" placeholder="Valor entregue pelo cliente" value="${conta.recebido}">`)}
             <div class="notas" id="notasConta">${botoesNotas()}</div>
           </div>
           <div id="caixaTroco">${blocoTroco()}</div>` : ""}
@@ -808,11 +809,11 @@ function atualizarTudo() {
   }
 }
 
-$("#logo").innerHTML = Fomito.logo();
+$("#logo").innerHTML = Fomito.config.simbolo(Fomito.config.ler().marca);
 if (usuarioLogado) {
   $("#nomeGarcom").textContent = usuarioLogado.nome;
   $("#perfilGarcom").textContent = sessao.PERFIS[usuarioLogado.perfil]?.nome || "Garçom";
-  $("#avatarGarcom").textContent = usuarioLogado.nome.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
+
   $("#avatarGarcom").setAttribute("aria-label", `Minha conta: ${usuarioLogado.nome}`);
   $("#voltarPainel").hidden = !["admin", "atendente"].includes(usuarioLogado.perfil);
 }

@@ -150,7 +150,7 @@ function abaItens() {
 
     <div class="card painel-card">
       <div class="entre" style="flex-wrap:wrap;gap:12px">
-        <nav class="filtros">${filtros.map(([id, nome, n]) => `<button class="filtro ${est.filtro === id ? "ativo" : ""}" data-filtro-estoque="${id}">${nome} <small>${n}</small></button>`).join("")}</nav>
+        <div class="filtros-forma" role="group" aria-label="Filtrar itens do estoque">${filtros.map(([id, nome, n]) => `<button class="chip-forma ${est.filtro === id ? "ativo" : ""}" data-filtro-estoque="${id}" aria-pressed="${est.filtro === id}">${nome}<span class="chip-forma__n">${n}</span></button>`).join("")}</div>
         <div class="linha" style="gap:8px;flex-wrap:wrap">
           <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaEstoque" placeholder="Buscar item" value="${estEsc(est.busca)}"></label>
           ${estoqueAuto() ? "" : `<button class="btn btn--secundario btn--sm" data-lote="retirada" title="Itens retirados pela cozinha para uso no dia">${icone("saida", "ic--sm")} Retirada do dia</button>
@@ -217,8 +217,8 @@ function abaCompras() {
 }
 
 function listaCompras() {
-  if (!est.compras) return `<p class="suave">Carregando as compras…</p>`;
-  if (!est.compras.length) return `<div class="vazio-estoque">${icone("nota")}<div class="pilha" style="gap:2px"><b>Nenhuma compra registrada</b><span class="pequeno suave">Ao receber mercadorias, importe o XML da nota (enviado pelo fornecedor por e-mail ou disponível no portal da nota) ou registre item por item.</span></div></div>`;
+  if (!est.compras) return Fomito.carregando("Carregando as compras…");
+  if (!est.compras.length) return Fomito.vazio("Ao receber mercadorias, importe o XML da nota (enviado pelo fornecedor por e-mail ou disponível no portal da nota) ou registre item por item.", { icone: "nota", titulo: "Nenhuma compra registrada" });
   return `
     <div class="tabela-rolagem"><table class="tabela">
       <thead><tr><th>Data</th><th>Fornecedor</th><th>Nota</th><th>Itens</th><th>Origem</th><th class="dir">Total</th></tr></thead>
@@ -283,8 +283,8 @@ function abaFornecedores() {
 
 const formatarDoc = (d) => (d?.length === 14 ? d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") : d?.length === 11 ? d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4") : d || "");
 function listaFornecedores() {
-  if (!est.fornecedores) return `<p class="suave">Carregando os fornecedores…</p>`;
-  if (!est.fornecedores.length) return `<div class="vazio-estoque">${icone("fornecedor")}<div class="pilha" style="gap:2px"><b>Nenhum fornecedor cadastrado</b><span class="pequeno suave">Cadastre aqui ou importe uma nota: o fornecedor da nota é cadastrado automaticamente.</span></div></div>`;
+  if (!est.fornecedores) return Fomito.carregando("Carregando os fornecedores…");
+  if (!est.fornecedores.length) return Fomito.vazio("Cadastre aqui ou importe uma nota: o fornecedor da nota é cadastrado automaticamente.", { icone: "fornecedor", titulo: "Nenhum fornecedor cadastrado" });
   return `
     <div class="tabela-rolagem"><table class="tabela">
       <thead><tr><th>Fornecedor</th><th>CNPJ</th><th>Contato</th><th>Compras</th><th>Última</th><th class="dir">Total comprado</th><th></th></tr></thead>
@@ -318,7 +318,7 @@ async function janelaFornecedor(id) {
   }, (camada) => {
     if (f && pode("estoque.gerenciar")) {
       const b = document.createElement("button");
-      b.type = "button"; b.className = "btn btn--sm"; b.style.cssText = "color:var(--vermelho-escuro);margin-right:auto";
+      b.type = "button"; b.className = "btn btn--sm btn--perigo-texto"; b.style.marginRight = "auto";
       b.innerHTML = `${icone("lixo", "ic--sm")} Excluir`;
       b.addEventListener("click", async () => {
         if (!(await Fomito.confirmar(`Excluir ${f.fantasia || f.nome}?`, "O fornecedor será removido da lista. As compras anteriores mantêm o nome dele.", "Excluir"))) return;
@@ -365,7 +365,7 @@ function abaMovimentos() {
 }
 
 function listaMovimentos() {
-  if (!est.movs) return `<p class="suave">Carregando…</p>`;
+  if (!est.movs) return Fomito.carregando();
   if (!est.movs.length) return `<p class="suave" style="padding:20px 0;text-align:center">Nenhuma movimentação neste período.</p>`;
   return `
     <div class="tabela-rolagem"><table class="tabela">
@@ -397,14 +397,14 @@ async function carregarRelatorio() {
 function abaRelatorio() {
   return `
     <div class="pagina-acoes">
-      <nav class="filtros">${[["7", "7 dias"], ["30", "30 dias"], ["90", "90 dias"]].map(([v, t]) => `<button class="filtro ${est.relDias === v ? "ativo" : ""}" data-rel-dias="${v}">${t}</button>`).join("")}</nav>
+      <div class="filtros-forma" role="group" aria-label="Período">${[["7", "7 dias"], ["30", "30 dias"], ["90", "90 dias"]].map(([v, t]) => `<button class="chip-forma ${est.relDias === v ? "ativo" : ""}" data-rel-dias="${v}" aria-pressed="${est.relDias === v}">${t}</button>`).join("")}</div>
     </div>
     <div id="conteudoRelatorio">${conteudoRelatorio()}</div>`;
 }
 
 function conteudoRelatorio() {
   const r = est.rel;
-  if (!r) return `<p class="suave">Carregando o relatório…</p>`;
+  if (!r) return Fomito.carregando("Carregando o relatório…");
   const t = r.totais;
   const usados = r.itens.filter((i) => i.compras || i.pedidos || i.vendas || i.retiradas || i.saidas || i.perdas || i.sobras);
   return `
@@ -482,7 +482,7 @@ async function janelaItemEstoque(id = null, { nome = "", tipo = "ingrediente", u
     }
     if (it && pode("estoque.gerenciar")) {
       const b = document.createElement("button");
-      b.type = "button"; b.className = "btn btn--sm"; b.style.cssText = "color:var(--vermelho-escuro);margin-right:auto";
+      b.type = "button"; b.className = "btn btn--sm btn--perigo-texto"; b.style.marginRight = "auto";
       b.innerHTML = `${icone("lixo", "ic--sm")} Excluir`;
       b.addEventListener("click", async () => {
         if (!(await Fomito.confirmar(`Excluir ${estEsc(it.nome)}?`, "O item será removido do estoque. O histórico de entradas e saídas será mantido.", "Excluir item"))) return;

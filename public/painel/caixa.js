@@ -492,7 +492,7 @@ function vendasDoDia({ pedidos, comandas, caixa }) {
 function paginaDia() {
   const voltar = `<button class="btn btn--contorno btn--sm" data-voltar-caixa>${icone("voltar", "ic--sm")} Voltar aos fechamentos</button>`;
   if (!diaCaixa.dados) return `
-    <div class="card painel-card dia-carregando">${voltar}<p class="suave">${diaCaixa.erro ? escDia(diaCaixa.erro) : "Carregando o fechamento…"}</p></div>`;
+    <div class="card painel-card dia-carregando">${voltar}${diaCaixa.erro ? `<p class="suave">${escDia(diaCaixa.erro)}</p>` : Fomito.carregando("Carregando o fechamento…")}</div>`;
   const { caixa: f0, pedidos, comandas } = diaCaixa.dados;
   const r = Fomito.contasCaixa.resumo(f0);
   const descontoDia = descontosDoDia(f0); // R3: com as correções de valor, igual ao bloco Descontos e acréscimos
@@ -631,7 +631,7 @@ function paginaDia() {
 
     <div class="card painel-card">
       <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Pedidos e mesas do dia</h3><span class="pequeno suave">${lista.length} de ${vendas.length}</span></div></div>
-      <nav class="filtros">${nomesFiltro.map(([id, nome]) => `<button class="filtro ${filtroDia === id ? "ativo" : ""}" data-filtro-dia="${id}">${nome} <small>${vendas.filter(filtros[id]).length}</small></button>`).join("")}</nav>
+      <div class="filtros-forma" role="group" aria-label="Filtrar pedidos e mesas do dia">${nomesFiltro.map(([id, nome]) => `<button class="chip-forma ${filtroDia === id ? "ativo" : ""}" data-filtro-dia="${id}" aria-pressed="${filtroDia === id}">${nome}<span class="chip-forma__n">${vendas.filter(filtros[id]).length}</span></button>`).join("")}</div>
       <div class="tabela-rolagem">
         <table class="tabela tabela--dia">
           <thead><tr><th>Nº</th><th>Hora</th><th>Tipo</th><th>Cliente</th><th>Itens</th><th>Pagamento</th><th>Situação</th><th class="dir">Total</th></tr></thead>
@@ -1452,7 +1452,7 @@ async function janelaRedividir(numero) {
     titulo: `Refazer a divisão · comanda #${numero}`,
     texto: `Total de <b>${moeda(total)}</b>, dividido hoje por <b>${atual}</b>: ${movs.map((m) => `${escDia(Fomito.nomeForma(m.forma))} ${moeda(m.valor)}`).join(" · ")}. Cada pagamento passa a ter o novo valor da parte; cada pessoa incluída na divisão gera um novo pagamento.${movs.some((m) => m.forma === "convenio") ? " A parte do convênio fica como está: o resto é dividido entre as outras pessoas." : ""}`, // lote 10c
     campos: [
-      { id: "pessoas", rotulo: "Número de pessoas", valor: String(atual + 1), tipo: "moeda", obrigatorio: true, max: 2,
+      { id: "pessoas", rotulo: "Número de pessoas", valor: String(atual + 1), tipo: "numero", obrigatorio: true, max: 2,
         validar: (v) => (Number(v) >= movs.length ? null : `Informe no mínimo ${movs.length} (já existe${movs.length > 1 ? "m" : ""} ${movs.length} pagamento${movs.length > 1 ? "s" : ""}).`) },
       { id: "forma", rotulo: "Forma de pagamento das novas pessoas", tipo: "select", valor: "pix", opcoes: Fomito.formasDoCanal("mesa").map((f) => [f.id, f.nome]) }, // lote 8: as formas da mesa no cadastro
       { id: "motivo", rotulo: "Motivo", obrigatorio: true, placeholder: "Ex.: mais uma pessoa entrou na divisão", max: 200 },

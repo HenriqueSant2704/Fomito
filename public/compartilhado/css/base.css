@@ -108,6 +108,7 @@ img { max-width: 100%; display: block; }
 .tag--verde    { background: var(--verde-claro); color: var(--verde-escuro); }
 .tag--vermelho { background: var(--vermelho-claro); color: var(--vermelho-escuro); }
 .tag--amarelo  { background: var(--amarelo-claro); color: var(--amarelo-escuro); }
+.tag--azul     { background: var(--azul-claro); color: var(--azul); } /* mesa que pediu a conta / aguardando pagamento */
 .tag--cinza    { background: var(--superficie-2); color: var(--texto-suave); }
 
 /* ---------- Filtros (segmentado) ---------- */
@@ -126,6 +127,70 @@ img { max-width: 100%; display: block; }
 .filtro:hover { color: var(--texto); }
 .filtro.ativo { background: var(--superficie); color: var(--texto); box-shadow: var(--sombra-sm), 0 0 0 1px var(--borda); }
 .filtro small { font-size: 12px; color: var(--texto-fraco); font-variant-numeric: tabular-nums; }
+
+/* ==========================================================================
+   COMPONENTES COMPARTILHADOS (Design, lote 2). Guia: docs/qualidade/GUIA-DESIGN.md
+   ========================================================================== */
+
+/* Chips de filtro: o filtro padrão do sistema, roxo cheio quando escolhido.
+   O segmentado cinza (.filtros/.filtro, acima) fica só para trocar de visão ou de modo (Por dia / Por mês, R$ / %). */
+.filtros-forma { display: flex; gap: 6px; flex-wrap: wrap; }
+.filtros-forma--rolar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+.filtros-forma--rolar::-webkit-scrollbar { display: none; }
+.chip-forma {
+  display: inline-flex; align-items: center; gap: 6px; flex: none;
+  min-height: 32px; padding: 5px 12px; border-radius: var(--raio-pill);
+  border: 1px solid var(--borda); background: var(--superficie); color: var(--texto-suave);
+  font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer;
+}
+.chip-forma:hover { border-color: var(--roxo-medio); color: var(--texto); }
+.chip-forma.ativo { background: var(--roxo); border-color: var(--roxo); color: #fff; }
+.chip-forma:disabled { opacity: .45; cursor: not-allowed; }
+.chip-forma__n { min-width: 18px; padding: 0 5px; border-radius: var(--raio-pill); background: var(--superficie-2); color: var(--texto-suave); font-size: 11px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.chip-forma.ativo .chip-forma__n { background: rgba(255, 255, 255, .22); color: #fff; }
+/* Ponto de cor do grupo (ex.: segmento do cliente, nota da avaliação): a cor vem em --cor */
+.chip-forma__ponto { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--cor, var(--roxo)); }
+.chip-forma.ativo .chip-forma__ponto { box-shadow: 0 0 0 2px rgba(255, 255, 255, .85); }
+
+/* Campo de valor em reais: o "R$" fica dentro do campo */
+.campo-moeda { position: relative; }
+.campo-moeda > span { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--texto-fraco); font-weight: 500; font-size: 14px; pointer-events: none; }
+.campo-moeda .input { padding-left: 38px; font-variant-numeric: tabular-nums; }
+
+/* Ação destrutiva sem fundo (Excluir, Cancelar pedido, Desfazer venda): texto vermelho */
+.btn--perigo-texto { background: none; color: var(--vermelho-escuro); }
+.btn--perigo-texto:hover { background: var(--vermelho-claro); }
+.btn--contorno.btn--perigo-texto { border-color: var(--borda); }
+.texto-perigo { color: var(--vermelho-escuro); }
+
+/* Estado vazio e carregando (Fomito.vazio e Fomito.carregando em utils.js) */
+.estado-vazio { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 32px 16px; text-align: center; color: var(--texto-suave); font-size: 14px; line-height: 1.5; }
+.estado-vazio__icone { width: 48px; height: 48px; border-radius: 50%; background: var(--superficie-2); display: grid; place-items: center; color: var(--texto-fraco); flex: none; }
+.estado-vazio__titulo { font-weight: 600; color: var(--texto); }
+.estado-vazio .btn { margin-top: 4px; }
+.estado-vazio--pagina { padding: 64px 20px; gap: 12px; }
+.estado-vazio--pagina .estado-vazio__icone { width: 56px; height: 56px; }
+.estado-vazio--compacto { padding: 20px 8px; font-size: 13px; }
+.estado-carregando { margin: 0; padding: 24px 12px; text-align: center; color: var(--texto-suave); font-size: 14px; }
+
+/* Menu "Exportar" (Fomito.menuExportar em utils.js): o mesmo em Movimentações, Fechamentos e Relatórios */
+.menu-exportar { position: relative; display: inline-block; }
+.menu-exportar > summary { list-style: none; cursor: pointer; }
+.menu-exportar > summary::-webkit-details-marker { display: none; }
+.menu-exportar__menu { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; min-width: 210px; padding: 6px; display: flex; flex-direction: column; gap: 2px; background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--raio-md); box-shadow: var(--sombra-lg); }
+.menu-exportar__menu a, .menu-exportar__menu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--raio-sm); background: none; font: inherit; font-size: 14px; color: var(--texto); text-align: left; text-decoration: none; cursor: pointer; }
+.menu-exportar__menu a:hover, .menu-exportar__menu button:hover { background: var(--superficie-2); }
+
+/* Topo dos apps do garçom e do motoboy: o mesmo padrão (roxo, símbolo, nome do app, quem está usando e os botões) */
+.topo-app { background: var(--roxo); color: #fff; padding: 14px 16px; padding-top: max(14px, env(safe-area-inset-top)); position: sticky; top: 0; z-index: 20; }
+.topo-app__linha { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.topo-app__marca { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.topo-app__simbolo .logo__simbolo { width: 36px; height: 36px; display: block; }
+.topo-app__titulo { font-family: var(--fonte-marca); font-weight: 800; font-size: 18px; line-height: 1.1; }
+.topo-app__sub { color: rgba(255, 255, 255, .72); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topo-app__acoes { display: flex; align-items: center; gap: 6px; flex: none; }
+.btn-icone--claro { background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .16); color: #fff; }
+.btn-icone--claro:hover { color: #fff; border-color: rgba(255, 255, 255, .4); }
 
 /* ---------- Abas sublinhadas ---------- */
 .abas { display: flex; gap: 22px; border-bottom: 1px solid var(--borda); overflow-x: auto; scrollbar-width: none; }

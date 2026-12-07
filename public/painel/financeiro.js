@@ -121,7 +121,7 @@ async function renderMovimentacoes() {
   const secao = $('[data-secao="movimentacoes"].secao');
   /* Decisão do dono de 07/12: o caixa escolhido fica lembrado, como o período, o tipo e a busca (pelo menu e por um atalho).
      O caixa lembrado que não existe mais ou que este acesso não vê sai do filtro; sem nenhum, volta a "Todos os caixas". */
-  if (!fin.contas) secao.innerHTML = `<div class="card painel-card"><p class="suave">Carregando…</p></div>`;
+  if (!fin.contas) secao.innerHTML = `<div class="card painel-card">${Fomito.carregando()}</div>`;
   else desenharMovimentacoes();
   await carregarBaseFin(true);
   if (filtroMov().caixas) {
@@ -235,13 +235,11 @@ function botoesExportar() {
   if (!pode("exportar")) return "";
   if (!movSoDoDia() && f.periodo === "personalizado" && (!f.de || !f.ate)) return "";
   const q = consultaExtrato();
-  return `<details class="fin-exportar">
-    <summary class="btn btn--contorno btn--sm">${icone("nota", "ic--sm")} Exportar ${icone("baixo", "ic--sm")}</summary>
-    <div class="fin-exportar__menu">
-      <a href="/api/financeiro/movimentos/exportar?formato=csv&${q}" download title="Planilha para o Excel, com os filtros no cabeçalho">${icone("nota", "ic--sm")} Planilha (CSV)</a>
-      <a href="/api/financeiro/movimentos/exportar?formato=pdf&${q}" target="_blank" rel="noopener" title="Abre a página pronta para imprimir ou salvar em PDF">${icone("impressora", "ic--sm")} PDF para imprimir</a>
-    </div>
-  </details>`;
+  /* Design (lote 2): o menu é o componente compartilhado (o mesmo de Fechamentos e Relatórios) */
+  return Fomito.menuExportar([
+    { texto: "Planilha (CSV)", icone: "nota", href: `/api/financeiro/movimentos/exportar?formato=csv&${q}`, download: true, title: "Planilha para o Excel, com os filtros no cabeçalho" },
+    { texto: "PDF para imprimir", icone: "impressora", href: `/api/financeiro/movimentos/exportar?formato=pdf&${q}`, novaAba: true, title: "Abre a página pronta para imprimir ou salvar em PDF" },
+  ]);
 }
 
 /* Rodapé: só os totais do filtro (pedido do dono, 02/12/2026): entradas, saídas e o consolidado (entradas − saídas).
@@ -308,7 +306,7 @@ function desenharMovimentacoes() {
         <label class="check-linha" title="Oculta da lista e dos totais os repasses (troco, envio ao cofre, depósito). O saldo dos caixas não é alterado."><input type="checkbox" data-check-mov="ignorarRepasses" ${f.ignorarRepasses ? "checked" : ""}> Ocultar repasses</label>
       </div>
       ${fin.erro ? `<p class="form-erro">${finEsc(fin.erro)}</p>` : ""}
-      ${!movSoDoDia() && f.periodo === "personalizado" && (!f.de || !f.ate) ? `<p class="suave" style="text-align:center;padding:20px">Selecione as datas inicial e final.</p>` : !e ? `<p class="suave" style="text-align:center;padding:20px">Carregando…</p>` : `
+      ${!movSoDoDia() && f.periodo === "personalizado" && (!f.de || !f.ate) ? `<p class="suave" style="text-align:center;padding:20px">Selecione as datas inicial e final.</p>` : !e ? Fomito.carregando() : `
         <div class="tabela-rolagem">
           <table class="tabela tabela--extrato">
             <thead><tr><th>Data</th><th>Lançamento</th><th>Caixa</th><th>Por</th><th class="dir">Valor</th></tr></thead>
@@ -387,7 +385,7 @@ function cartaoCategorias() {
 
 /** A aba Caixas de Configurações: a tabela dos caixas e as categorias */
 /** Carregando, ou o erro com "Tentar de novo" (Configurações › Caixas e Pagamentos) */
-const cadastroSemDados = (erro) => `<div class="card painel-card">${erro ? `<div class="entre" style="gap:12px;flex-wrap:wrap"><p class="form-erro" style="margin:0">${finEsc(erro)}</p><button type="button" class="btn btn--contorno btn--sm" data-recarregar-cfg>${icone("relogio", "ic--sm")} Tentar de novo</button></div>` : `<p class="suave">Carregando…</p>`}</div>`;
+const cadastroSemDados = (erro) => `<div class="card painel-card">${erro ? `<div class="entre" style="gap:12px;flex-wrap:wrap"><p class="form-erro" style="margin:0">${finEsc(erro)}</p><button type="button" class="btn btn--contorno btn--sm" data-recarregar-cfg>${icone("relogio", "ic--sm")} Tentar de novo</button></div>` : Fomito.carregando()}</div>`;
 function abaCaixasCfg() {
   if (!fin.contas) return cadastroSemDados(fin.erro);
   return `
@@ -973,8 +971,7 @@ document.addEventListener("click", (e) => {
   if (tirar) { const campo = tirar.closest("[data-comprovante]"); campo._lista.splice(Number(tirar.dataset.anexoTirar), 1); return desenharAnexosEscolhidos(campo); }
   /* Lista de caixas do filtro: fecha ao clicar fora dela */
   if (fin.multiAberto && !alvo(".fin-multi")) { fin.multiAberto = false; $$(".fin-multi[open]").forEach((d) => d.removeAttribute("open")); }
-  /* Menu Exportar: fecha ao clicar fora dele (e depois de escolher) */
-  $$(".fin-exportar[open]").forEach((d) => { if (!d.contains(e.target) || e.target.closest(".fin-exportar__menu a")) d.removeAttribute("open"); });
+
   const motivo = alvo("[data-motivo-fin]");
   if (motivo) { const campo = motivo.closest(".fin-janela")?.querySelector("#finMotivo"); if (campo) campo.value = motivo.dataset.motivoFin; return; }
   if (!alvo('[data-secao="movimentacoes"].secao, [data-secao="configuracoes"].secao')) return;

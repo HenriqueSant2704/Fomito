@@ -370,11 +370,11 @@ Na lista, a etiqueta **Venda direta** mostra os itens que não vão para a cozin
 - Se outra pessoa mexer no cardápio ao mesmo tempo, aparece "O cardápio foi alterado em outro aparelho. A tela foi atualizada; repita a mudança."
 
 **Categorias:**
-- A ordem da lista é a ordem das abas no cardápio. Use as setas para subir e descer.
+- A ordem da lista é a ordem das abas no cardápio. Use as setas para subir e descer, ou escolha a posição (1º, 2º...).
 - Lápis: nome e ícone. Lixeira: excluir (os produtos podem ser movidos para outra categoria; confira o destino antes de tocar em **Mover e excluir**).
 - **Nova categoria**: nome e ícone. Categoria nova começa sem adicionais. Categoria sem produtos não aparece para o cliente.
 
-**Vitrine:** imagens do topo do cardápio, que trocam a cada 5 segundos. Use as setas para mudar a ordem.
+**Vitrine:** imagens do topo do cardápio, que trocam a cada 5 segundos. Mude a ordem como em Produtos e Categorias: as setas para subir e descer, ou a posição.
 
 ### 2.12 WhatsApp
 Configurações › **WhatsApp**.

@@ -23,7 +23,7 @@ async function carregarConvenios() {
 
 /* ---------- 1. LISTA ---------- */
 function renderConvenios() {
-  if (!listaConvenios) $('[data-secao="convenios"].secao').innerHTML = `<p class="suave">Carregando os convênios…</p>`;
+  if (!listaConvenios) $('[data-secao="convenios"].secao').innerHTML = Fomito.carregando("Carregando os convênios…");
   else desenharConvenios();
   carregarConvenios();
 }

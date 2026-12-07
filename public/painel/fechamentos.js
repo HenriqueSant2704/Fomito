@@ -572,12 +572,10 @@ function linhaMesFech(mes, itens) {
 function tabelaFech(lista) {
   const f = filtroFech();
   if (!lista.length) {
-    return `<div class="fech-vazio">
-      <span class="fech-vazio__icone">${icone("busca")}</span>
-      <span class="forte">${fech.lista?.length ? "Nenhum fechamento com estes filtros" : "Nenhum caixa fechado neste período"}</span>
-      <span class="pequeno suave">${fech.lista?.length ? "Remova algum filtro ou selecione outro período." : "Selecione outro período nos filtros acima."}</span>
-      ${filtrosLigadosFech() ? `<button class="btn btn--contorno btn--sm" data-fech-limpar>Limpar filtros</button>` : ""}
-    </div>`;
+    return Fomito.vazio(fech.lista?.length ? "Remova algum filtro ou selecione outro período." : "Selecione outro período nos filtros acima.", {
+      icone: "busca", titulo: fech.lista?.length ? "Nenhum fechamento com estes filtros" : "Nenhum caixa fechado neste período",
+      acao: filtrosLigadosFech() ? `<button class="btn btn--contorno btn--sm" data-fech-limpar>Limpar filtros</button>` : "",
+    });
   }
   const porData = f.ordem === "recentes" || f.ordem === "antigos";
   let corpo = "";
@@ -606,7 +604,7 @@ const periodoTextoFech = () => {
 /* O miolo (números + lista): redesenhado sozinho enquanto a pessoa digita, para o campo não perder o foco */
 function resultadoFechHtml() {
   if (faltaDataFech()) return `<div class="card painel-card"><p class="suave rel-vazio">Selecione as datas inicial e final.</p></div>`;
-  if (fech.lista === null) return `<div class="card painel-card"><p class="suave rel-vazio">Carregando os fechamentos…</p></div>`;
+  if (fech.lista === null) return `<div class="card painel-card">${Fomito.carregando("Carregando os fechamentos…")}</div>`;
   const { todos, lista } = resultadoFech();
   const filtrado = lista.length !== todos.length;
   return `
@@ -614,7 +612,7 @@ function resultadoFechHtml() {
     <div class="card painel-card">
       <div class="painel-card__topo">
         <h3>${filtrado ? `${lista.length} de ${todos.length} fechamentos` : `${todos.length} ${todos.length === 1 ? "fechamento" : "fechamentos"}`} <span class="suave" style="font-weight:500">· ${periodoTextoFech()}</span></h3>
-        ${lista.length ? `<button class="btn btn--contorno btn--sm" data-fech-csv title="Planilha para o Excel com a lista filtrada">${icone("nota", "ic--sm")} CSV</button>` : ""}
+        ${lista.length ? Fomito.menuExportar([{ texto: "Planilha (CSV)", icone: "nota", dados: "data-fech-csv", title: "Planilha para o Excel com a lista filtrada" }]) : ""}
       </div>
       ${fech.erro ? `<p class="form-erro">${escFech(fech.erro)}</p>` : ""}
       ${tabelaFech(lista)}
