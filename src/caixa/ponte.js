@@ -391,21 +391,24 @@ async function resumoDoDia(c = db, { dias = [diaHoje()], atendente = false } = {
         WHERE x.caixa = k.id AND NOT x.aberta ORDER BY x.fechada_em DESC LIMIT 1) f) AS ultima
     FROM caixa_contas k LEFT JOIN caixa_sessoes s ON s.caixa = k.id AND s.aberta
     WHERE k.ativo AND k.papel IS DISTINCT FROM 'historico' ${atendente ? 'AND k.atendente' : ''} ORDER BY k.ordem, k.nome`);
-  /* Velocidade (07/12): as consultas abaixo não dependem uma da outra e vão ao banco juntas (antes, uma por vez: cada
-     ida ao Neon custa dezenas de milissegundos e este resumo vai em todo /estado do painel). Numa transação (c ≠ db) o
-     próprio cliente do banco as enfileira, então o resultado é o mesmo. */
+  /* Velocidade (07/12): as consultas abaixo não dependem uma da outra e, no pool (c = db), vão ao banco juntas (antes,
+     uma por vez: cada ida ao Neon custa dezenas de milissegundos e este resumo vai em todo /estado do painel).
+     Revisão (08/12): numa transação (c ≠ db) vão uma de cada vez, como em vendas.carregar. Mandar várias consultas
+     juntas no mesmo client é obsoleto no pg 8 (aviso de depreciação) e deixa de funcionar no pg 9. */
+  const juntas = c === db;
+  const ler = (fns) => (juntas ? Promise.all(fns.map((fn) => fn())) : fns.reduce(async (acc, fn) => [...(await acc), await fn()], []));
   const ids = ks.map((k) => k.id);
-  const [porForma, aReceber, { rows: doDia }, totaisDaSessao, { rows: [f] }] = await Promise.all([
-    mov.saldosPorForma(c, ids),
+  const [porForma, aReceber, { rows: doDia }, totaisDaSessao, { rows: [f] }] = await ler([
+    () => mov.saldosPorForma(c, ids),
     /* Etapa 5 · lote 4: "A receber R$ X · próximo R$ Y em dd/mm" na linha do caixa (só leitura) */
-    require('./receber').listar(c, { caixas: ids, guardar: true }).then((r) => r.porCaixa), // lote 9b: o mesmo "hoje" do relatório (o dia do calendário)
+    () => require('./receber').listar(c, { caixas: ids, guardar: true }).then((r) => r.porCaixa), // lote 9b: o mesmo "hoje" do relatório (o dia do calendário)
     /* Entradas e saídas do dia de cada caixa, em todas as formas (página Caixas: resumo dos que ficam sempre abertos).
        Só leitura: não entra em saldo nem em sessão. */
-    c.query(`
+    () => c.query(`
     SELECT m.caixa, COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'entrada'), 0) AS entradas, COALESCE(sum(m.valor) FILTER (WHERE m.direcao = 'saida'), 0) AS saidas
     FROM caixa_movimentos m WHERE m.caixa = ANY($1::int[]) AND m.status = 'ativo' AND m.data = ANY($2::date[]) GROUP BY m.caixa`, [ids, dias]),
-    Promise.all(ks.map((k) => (k.sessao ? sessoes.totais(c, k.sessao) : null))),
-    c.query(`
+    () => ler(ks.map((k) => () => (k.sessao ? sessoes.totais(c, k.sessao) : null))),
+    () => c.query(`
     SELECT COALESCE(sum(m.valor) FILTER (WHERE ${mov.SQL_GRUPO} = 'pix'), 0) AS pix, COALESCE(sum(m.valor) FILTER (WHERE ${mov.SQL_GRUPO} = 'cartao'), 0) AS cartao,
            COALESCE(sum(m.valor) FILTER (WHERE ${mov.SQL_TIPO} = 'credito'), 0) AS credito, COALESCE(sum(m.valor) FILTER (WHERE ${mov.SQL_TIPO} = 'debito'), 0) AS debito,
            COALESCE(sum(m.valor) FILTER (WHERE m.forma = 'dinheiro'), 0) AS dinheiro

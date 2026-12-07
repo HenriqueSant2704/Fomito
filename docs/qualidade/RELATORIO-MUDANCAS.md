@@ -6468,3 +6468,41 @@ Os pontos pequenos que ficaram anotados nas revisões. Branch `ajustes`, criada 
 - **`PACOTE-PUBLICACAO.md`, linha H+25:** aponta para o roteiro novo.
 - **Contexto:** o Lucas confirmou que o Teste usa banco separado do de produção. O Teste publica a `sistema-real`, que estava igual à `qualidade`.
 - **Sem mudança de código.**
+
+## Velocidade das telas (mudança do Miguel, 07/12) e correções da revisão (08/12)
+
+Branch `juntar-miguel`: a `qualidade` (`b79ee7b`) com o commit `863ba28` do agente do Miguel, juntado no merge `5a106ce`. A suíte inteira passou com ele (978 testes), e um revisor independente o aprovou com os 4 achados abaixo.
+
+**O que o `863ba28` faz.**
+- **`public/compartilhado/js/api.js`:** os scripts da tela começam a baixar juntos (`adiantarScripts`, um `<link rel="preload">` por arquivo) enquanto o `/estado` chega. Antes, cada arquivo só começava depois do anterior: 40 idas e voltas no painel, uns 9 s no Render.
+- **`src/server.js`:** o HTML das 5 telas sai com `?v=<versão>` em cada `.js` e `.css` (a versão é o `RENDER_GIT_COMMIT`; no local, a hora em que o servidor subiu). Os arquivos com `?v=` saem com `Cache-Control: public, max-age=31536000, immutable`. O HTML continua `no-cache`.
+- **`src/estado.js` e `src/caixa/ponte.js`:** as consultas independentes do `/estado` e do resumo dos caixas vão juntas ao banco (`Promise.all`), com a mesma resposta de antes.
+- **`src/db.js`:** 10 conexões (antes 5).
+- **Medição do Miguel, com a distância do Render:** entrar no painel 11,8 s → 3,0 s; abrir de novo 10,8 s → 1,0 s; cada atualização do estado 0,8 s → 0,24 s. O registro dele está em `docs/ajustes.md`.
+
+**Achados da revisão.**
+1. **Cache de 1 ano para qualquer `?v=`.** Durante uma publicação no Render, uma instância velha que recebesse o pedido com a versão nova responderia o arquivo antigo, e o navegador o guardaria por 1 ano.
+2. **`immutable` também no servidor local.** Lá a versão é calculada uma vez ao subir. Mudar `painel.js`, `cliente.js`, `garcom.js` ou um `.css` não reinicia o `node --watch`, então o navegador ficaria com o arquivo velho.
+3. **Scripts rodando todos juntos (`Promise.all`).** Se um arquivo falhasse ao baixar, os seguintes rodavam mesmo assim, sem as dependências, por baixo da tela de erro. Antes do commit, nada depois do arquivo que falhou era carregado.
+4. **Consultas juntas num client de transação.** O comentário dizia que o client "enfileira, resultado igual", mas o pg 8.23 avisa que isso está obsoleto, e no pg 9 deixa de funcionar.
+
+**O que foi corrigido.**
+1. **Cache só na versão atual** (`src/versao-arquivos.js`, `cacheDoArquivo`, usado em `src/server.js:93`): `immutable` só quando a `?v=` é igual à versão deste servidor. Versão diferente, sem versão ou `?v=` repetido: `no-cache`. O HTML continua sempre `no-cache`, e as imagens e o manifest ficam com o padrão do express, como antes.
+2. **Sem cache no local** (`src/server.js:73`, `PRODUCAO`): fora de `NODE_ENV=production`, os `.js` e `.css` saem sempre `no-cache`. Em produção, a versão continua vindo do `RENDER_GIT_COMMIT`.
+3. **Scripts em ordem** (`public/compartilhado/js/api.js:644`): o `adiantarScripts` continua, mas os scripts voltaram a rodar um de cada vez, com `for (const src of scripts) await carregarScript(src);`. Como o preload já os baixou, cada um entra na hora. Se um falha, os seguintes não entram na página, e aparece a tela de erro.
+4. **Transação em sequência** (`src/caixa/ponte.js:398-410`): no pool (`c === db`), as consultas do resumo dos caixas continuam juntas. Num client de transação, vão uma de cada vez, inclusive a soma de cada sessão aberta. É o mesmo padrão de `vendas.carregar`. O comentário foi corrigido.
+- **Organização:** a versão, a reescrita do `?v=` e a regra do `Cache-Control` saíram do `server.js` para o novo `src/versao-arquivos.js`. São funções puras, e os testes as chamam sem subir o servidor. As rotas do `server.js` não mudaram.
+
+**Arquivos:** `src/server.js`, `src/versao-arquivos.js` (novo), `public/compartilhado/js/api.js`, `src/caixa/ponte.js`, `test/velocidade-cache.test.js` (novo) e este relatório.
+
+**Testes (`test/velocidade-cache.test.js`, 15).**
+- **Versão:** o mesmo commit dá a mesma versão em todas as instâncias, e um commit novo dá versão nova. No local, a versão muda a cada vez que o servidor sobe.
+- **`?v=` no HTML das 5 telas:** cada `.js` e `.css` local (inclusive a lista do `Fomito.iniciar`) leva a versão, na mesma ordem, sem versão dobrada, e o arquivo existe. Endereços de fora ficam iguais.
+- **`Cache-Control`:** versão certa em produção → `immutable`; versão errada, sem versão ou repetida → `no-cache`; local, mesmo com a versão certa → `no-cache`; HTML → `no-cache`; imagem e manifest → padrão do express. Por texto: o `express.static` do `server.js` usa essa regra, e o único `immutable` que sobrou é o das fotos do cardápio (`/img/:id`).
+- **Scripts (`api.js` em `node:vm`, com um `document` mínimo):**
+  - os preloads de todos os scripts entram no `head` logo na abertura, antes do estado chegar;
+  - cada script só entra depois que o anterior carregou, na ordem da lista;
+  - se o segundo falha, o terceiro nunca entra na página, e aparece a tela de erro com o nome do arquivo.
+- **Resumo dos caixas (banco de teste):** com a gaveta aberta, no pool há mais de uma consulta no ar ao mesmo tempo. Numa transação, nunca mais de uma, sem aviso de depreciação do pg, e o resultado é igual ao do pool.
+- **Contraprova:** com o `api.js` e o `ponte.js` do `863ba28`, 4 desses testes falham: a ordem dos scripts, a parada na falha, o texto do laço e a transação.
+- **Suíte inteira:** 993 testes (os 978 de antes e os 15 novos), 993 passaram, 0 falharam, 0 pulados.
