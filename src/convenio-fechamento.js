@@ -11,7 +11,8 @@
 //     Ex.: fechamento dia 5 e compra às 23:30 do dia 5 → entra; compra à 00:10 do dia 6 → fica para o próximo fechamento.
 //   • abertoDesde: quando foi a compra mais antiga que ainda não foi paga por inteiro (ou null).
 //   • Crédito a favor (convênio com crédito, decisão do dono de 07/12): o pedido tirado depois de pago sai das compras e o
-//     pagamento continua. O que sobra do pagamento abate as compras seguintes, como qualquer pagamento (nada muda aqui).
+//     pagamento continua. O que sobra do pagamento abate as compras seguintes, como qualquer pagamento.
+//     O desconto do acerto que voltou para a conta no estorno (descontoDevolvido, revisão C1) deixa de contar como pago.
 const { arred } = require('./util');
 const { dia: diaNoFuso } = require('./caixa/dinheiro');
 
@@ -30,9 +31,10 @@ function ultimoFechamento(diaFechamento, hoje) {
  * movimentos: { compras: [{ em, valor }], pagos: [{ em, valor, desconto? }] } (o mesmo de movimentosConvenio)
  * → { ultimoFechamento, vencido, abertoDesde }
  */
-function situacaoFechamento({ compras = [], pagos = [] }, diaFechamento, agora = new Date()) {
+function situacaoFechamento({ compras = [], pagos = [], descontoDevolvido = 0 }, diaFechamento, agora = new Date()) {
   const corte = ultimoFechamento(diaFechamento, diaNoFuso(agora));
-  let pago = arred(pagos.reduce((s, p) => s + Number(p.valor || 0) + Number(p.desconto || 0), 0));
+  const totalPago = arred(pagos.reduce((s, p) => s + Number(p.valor || 0) + Number(p.desconto || 0), 0) - Number(descontoDevolvido || 0));
+  let pago = totalPago;
   let ateCorte = 0;
   let abertoDesde = null;
   for (const c of [...compras].sort((x, y) => x.em - y.em)) {
@@ -44,7 +46,6 @@ function situacaoFechamento({ compras = [], pagos = [] }, diaFechamento, agora =
       else abertoDesde = c.em;
     }
   }
-  const totalPago = arred(pagos.reduce((s, p) => s + Number(p.valor || 0) + Number(p.desconto || 0), 0));
   const vencido = Math.max(0, arred(ateCorte - totalPago));
   return { ultimoFechamento: corte, vencido: vencido > 0.005 ? vencido : 0, abertoDesde };
 }

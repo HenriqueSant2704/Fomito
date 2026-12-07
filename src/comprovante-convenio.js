@@ -21,9 +21,11 @@ const antesDe = (pag) => (p) => p.em < pag.em || (p.em === pag.em && p.id < pag.
  * O que estava em aberto na hora do pagamento: as compras até ali, menos o que os pagamentos
  * anteriores já cobriram (o mais antigo é pago primeiro). Uma compra paga em parte continua na lista.
  */
-function abertoNaHora(compras, pagos, pag) {
+function abertoNaHora(compras, pagos, pag, creditos = []) {
   const anteriores = pagos.filter(antesDe(pag));
-  let sobra = arred(anteriores.reduce((s, p) => s + p.valor + (p.desconto || 0), 0)); // desconto dado também cobre
+  /* Desconto dado também cobre; o que voltou para a conta num estorno antes deste pagamento (convênio com crédito, C1) não */
+  const devolvido = creditos.filter((k) => k.em < pag.em).reduce((s, k) => s + (k.descontoDevolvido || 0), 0);
+  let sobra = arred(anteriores.reduce((s, p) => s + p.valor + (p.desconto || 0), 0) - devolvido);
   const abertas = [];
   for (const c of compras.filter((x) => x.em <= pag.em)) {
     const cobre = Math.min(c.valor, sobra);
@@ -51,8 +53,8 @@ function linhasCompras(abertas, comItens, max = abertas.length) {
  * Monta o comprovante.
  * @param {object} x { loja, nome, empresa, compras, pagos, pagamento } (compras e pagos de movimentosConvenio)
  */
-function montarComprovante({ loja, nome, empresa, compras, pagos, pagamento: pag }) {
-  const { abertas, total } = abertoNaHora(compras, pagos, pag);
+function montarComprovante({ loja, nome, empresa, compras, pagos, creditos = [], pagamento: pag }) {
+  const { abertas, total } = abertoNaHora(compras, pagos, pag, creditos);
   const saldo = arred(Math.max(0, total - pag.valor - (pag.desconto || 0)));
   const topo = [
     '*COMPROVANTE DE PAGAMENTO · CONVÊNIO*',

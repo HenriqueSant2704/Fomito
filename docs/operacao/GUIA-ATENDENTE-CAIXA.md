@@ -341,7 +341,7 @@ Todas as contagens (valor, horário e quem contou) ficam registradas. Vale o úl
 **Convênios** (receber de um conveniado):
 1. Menu › **Convênios**. Busque pelo nome, empresa ou telefone. **Fechamento chegou** mostra quem deve compras de antes do último dia de fechamento.
 2. Na linha do cliente, toque em **Receber** (o caixa precisa estar aberto) ou em **Extrato** para ver as compras do mês, imprimir ou enviar no WhatsApp.
-3. **"R$ X a favor"** na coluna Em aberto é crédito do cliente: um pedido foi removido do convênio depois de pago. Não há o que receber (o botão **Receber** não aparece) e as próximas compras abatem o crédito. O extrato mostra de onde ele veio. O caixa não muda: nada é devolvido.
+3. **"R$ X a favor"** na coluna Em aberto é crédito do cliente: um pedido foi removido do convênio depois de pago. Não há o que receber (o botão **Receber** não aparece) e as próximas compras abatem o crédito. O extrato mostra de onde ele veio e quanto já foi usado em compras. O caixa não muda: nada é devolvido.
 
 ---
 

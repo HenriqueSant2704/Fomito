@@ -181,7 +181,7 @@ let mesExtrato = null;
 function textoExtrato(x, mes) {
   const compras = x.compras.filter((c) => !mes || mesDe(c.em) === mes);
   const pagos = x.pagos.filter((p) => !mes || mesDe(p.em) === mes);
-  const creditos = (x.creditos || []).filter((k) => !mes || mesDe(k.em) === mes);
+  const cred = creditosDoExtrato(x, mes);
   const credito = creditoConv(x.devido);
   const linha = "-".repeat(42);
   const col = (e, d) => e.slice(0, 42 - d.length - 1).padEnd(42 - d.length) + d;
@@ -199,8 +199,10 @@ function textoExtrato(x, mes) {
     ...(pagos.length ? [linha, "Pagamentos", ...pagos.flatMap((p) => [col(`${dataCurta(p.em)} ${Fomito.caixa.FORMAS_TODAS[p.forma] || p.forma}`, `-${v(p.valor)}`),
       ...(p.desconto ? [col(`${dataCurta(p.em)} Desconto`, `-${v(p.desconto)}`)] : [])])] : []),
     /* Convênio com crédito (07/12): de onde veio o crédito. O pedido tirado já saiu das compras: esta linha só explica. */
-    ...(creditos.length ? [linha, "Crédito a favor", ...creditos.flatMap((k) => [col(`${dataCurta(k.em)} Pedido #${k.num} removido`, `R$ ${v(k.valor)}`),
-      ...(k.motivo ? [`  Motivo: ${k.motivo}`.slice(0, 42)] : [])])] : []),
+    ...(cred ? [linha, "Crédito a favor", ...cred.lista.flatMap((k) => [col(`${dataCurta(k.em)} Pedido #${k.num} removido`, k.valor > 0.005 ? `R$ ${v(k.valor)}` : "sem crédito"),
+      ...(k.motivo ? [`  Motivo: ${k.motivo}`.slice(0, 42)] : []),
+      ...(k.descontoDevolvido ? [col("  Desconto do acerto que voltou", `R$ ${v(k.descontoDevolvido)}`)] : [])]),
+    ...(cred.usado ? [col("Já usado em compras", `-R$ ${v(cred.usado)}`)] : [])] : []),
     linha,
     credito ? col("A FAVOR DO CLIENTE", `R$ ${v(credito)}`) : col("TOTAL EM ABERTO", `R$ ${v(x.devido)}`),
     ...(credito ? ["O crédito abate as próximas compras."] : []),
@@ -208,15 +210,27 @@ function textoExtrato(x, mes) {
   ].join("\n");
 }
 
-/* Convênio com crédito (07/12): pedidos tirados depois de pagos, com quem tirou, o motivo e o crédito gerado.
-   O total "A favor do cliente" fica no número do topo do extrato. */
-function blocoCreditos(x, creditos) {
-  if (!creditos.length) return "";
+/* Convênio com crédito (07/12): os pedidos tirados depois de pagos, com quem tirou, o motivo e o crédito gerado, e o que
+   as compras seguintes já usaram, para o "A favor do cliente" fechar com as linhas (créditos − já usado = a favor agora).
+   Aparece com crédito agora ou com um pedido removido no período; aí lista todos (são raros), senão a conta não fecha.
+   Revisão (C1): o desconto do acerto que voltou para a conta no estorno aparece embaixo do pedido. */
+function creditosDoExtrato(x, mes) {
+  const todos = x.creditos || [];
+  const atual = creditoConv(x.devido);
+  if (!todos.length || (!atual && !todos.some((k) => !mes || mesDe(k.em) === mes))) return null;
+  const usado = Math.round((todos.reduce((s, k) => s + k.valor, 0) - atual) * 100) / 100;
+  return { lista: todos, usado: usado > 0.005 ? usado : 0 };
+}
+function blocoCreditos(x, mes) {
+  const cred = creditosDoExtrato(x, mes);
+  if (!cred) return "";
+  const atual = creditoConv(x.devido);
   return `
         <div class="ficha-bloco">
           <span class="rotulo">Crédito a favor</span>
-          ${creditos.map((k) => `<div class="extrato-linha"><div class="pilha" style="gap:1px;min-width:0"><span class="forte">Pedido #${k.num} removido do convênio</span><span class="pequeno fraco">${dataCurta(k.em)} · removido por ${escConv(k.por || "-")}${k.motivo ? ` · “${escConv(k.motivo)}”` : ""}</span></div><span class="num forte" style="white-space:nowrap;color:var(--verde-escuro)">Crédito a favor: ${moeda(k.valor)}</span></div>`).join("")}
-          <span class="pequeno suave">${creditoConv(x.devido) ? `A favor do cliente agora: ${moeda(creditoConv(x.devido))}. O crédito abate as próximas compras.` : "O crédito já foi usado nas compras seguintes."}</span>
+          ${[...cred.lista].reverse().map((k) => `<div class="extrato-linha"><div class="pilha" style="gap:1px;min-width:0"><span class="forte">Pedido #${k.num} removido do convênio</span><span class="pequeno fraco">${dataCurta(k.em)} · removido por ${escConv(k.por || "-")}${k.motivo ? ` · “${escConv(k.motivo)}”` : ""}</span>${k.descontoDevolvido ? `<span class="pequeno suave">O desconto de ${moeda(k.descontoDevolvido)} dado no acerto voltou para a conta: o crédito é só o que o cliente pagou.</span>` : ""}</div><span class="num forte" style="white-space:nowrap;${k.valor > 0.005 ? "color:var(--verde-escuro)" : ""}">${k.valor > 0.005 ? `Crédito a favor: ${moeda(k.valor)}` : "Sem crédito"}</span></div>`).join("")}
+          ${cred.usado ? `<div class="extrato-linha"><span class="forte">Já usado em compras</span><span class="num forte" style="white-space:nowrap">− ${moeda(cred.usado)}</span></div>` : ""}
+          <span class="pequeno suave">${atual ? `A favor do cliente agora: ${moeda(atual)}. O crédito abate as próximas compras.` : "O crédito já foi usado nas compras seguintes."}</span>
         </div>`;
 }
 
@@ -259,7 +273,7 @@ async function abrirExtrato(telefone) {
           <span class="rotulo">Pagamentos recebidos</span>
           ${pagos.map((p) => `<div class="extrato-linha extrato-linha--pago"><div class="pilha" style="gap:1px;min-width:0"><span class="forte">${Fomito.caixa.FORMAS_TODAS[p.forma] || p.forma}</span>${p.recebido ? `<span class="pequeno suave">Valor entregue ${moeda(p.recebido)} · troco ${moeda(p.troco || 0)}</span>` : ""}<span class="pequeno fraco">${dataCurta(p.em)} · recebido por ${escConv(p.por || "-")}${p.obs ? ` · ${escConv(p.obs)}` : ""}</span>${p.desconto ? `<span class="pequeno texto-desconto">Desconto de ${moeda(p.desconto)} para quitar · “${escConv(p.motivoDesconto)}”</span>` : ""}${p.comprovanteEm ? `<span class="pequeno ok-texto">${icone("check", "ic--sm")} Comprovante enviado no WhatsApp</span>` : ""}</div><span class="linha" style="gap:6px;flex-shrink:0"><span class="pilha" style="gap:0;align-items:flex-end"><span class="num forte" style="white-space:nowrap">− ${moeda(p.valor)}</span>${p.desconto ? `<span class="pequeno num texto-desconto" style="white-space:nowrap">− ${moeda(p.desconto)} desconto</span>` : ""}</span><button class="btn-icone btn-icone--sm" data-comprovante="${p.id}" title="${p.comprovanteEm ? "Reenviar" : "Enviar"} o comprovante no WhatsApp" aria-label="${p.comprovanteEm ? "Reenviar" : "Enviar"} o comprovante deste pagamento no WhatsApp">${icone("whatsapp", "ic--sm")}</button></span></div>`).join("")}
         </div>` : ""}
-        ${blocoCreditos(x, (x.creditos || []).filter((k) => mesDe(k.em) === mesExtrato).reverse())}
+        ${blocoCreditos(x, mesExtrato)}
         <div class="linha" style="gap:8px;flex-wrap:wrap;margin-top:auto">
           <button class="btn btn--contorno btn--sm" data-imprimir-extrato>${icone("impressora", "ic--sm")} Imprimir</button>
           <button class="btn btn--contorno btn--sm" data-whats-extrato>${icone("whatsapp", "ic--sm")} Enviar no WhatsApp</button>
@@ -318,7 +332,7 @@ async function abrirExtrato(telefone) {
         const novo = await Fomito.api("POST", `/convenios/${x.telefone}/estornar`, { num: Number(est.dataset.estornar), motivo: r.motivo });
         Object.assign(x, { compras: novo.compras, pagos: novo.pagos, creditos: novo.creditos || [], devido: novo.devido });
         desenhar();
-        toast(novo.credito > 0.005 ? `Pedido #${novo.num} removido do convênio. Crédito de ${moeda(novo.credito)} a favor do cliente.` : `Pedido #${novo.num} removido do convênio`, "lixo");
+        toast(`Pedido #${novo.num} removido do convênio${novo.credito > 0.005 ? `. Crédito de ${moeda(novo.credito)} a favor do cliente` : ""}${novo.descontoDevolvidoAgora > 0.005 ? `. O desconto de ${moeda(novo.descontoDevolvidoAgora)} do acerto voltou para a conta` : ""}.`, "lixo");
         carregarConvenios();
       } catch (err) { toast(err.message, "info"); }
     }

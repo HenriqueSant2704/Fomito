@@ -3297,16 +3297,21 @@ async function movimentosConvenio(c, tel) {
     ...(p.recebido != null ? { recebido: Number(p.recebido), troco: Number(p.troco || 0) } : {}),
     ...(Number(p.desconto) > 0 ? { desconto: Number(p.desconto), motivoDesconto: p.motivo_desconto || '' } : {}),
     comprovanteEm: p.comprovante_em ? new Date(p.comprovante_em).getTime() : null }));
-  /* O desconto dado no acerto também baixa a conta (mas não entrou dinheiro) */
-  const devido = arred(compras.reduce((s, x) => s + x.valor, 0) - pagos.reduce((s, x) => s + x.valor + (x.desconto || 0), 0));
   /* Convênio com crédito (decisão do dono, 07/12): pedido tirado depois de pago. O pedido já saiu das compras, então o
-     devido fica negativo sozinho (crédito a favor do cliente) e as próximas compras o abatem. Esta lista só mostra no
-     extrato de onde veio o crédito: não entra na conta (senão o crédito contaria duas vezes). */
+     devido fica negativo sozinho (crédito a favor do cliente) e as próximas compras o abatem. A lista "creditos" só mostra
+     no extrato de onde veio o crédito: o valor do crédito não entra na conta (senão contaria duas vezes).
+     Revisão (C1): o crédito é só o dinheiro que o cliente pagou. O desconto do acerto que sobraria no "a favor" volta para
+     a conta (descontoDevolvido, gravado no estorno) e entra aqui: compras − pagamentos − descontos + desconto devolvido. */
   const { rows: tirados } = await c.query(
     `SELECT num, dados->'estornoConvenio' AS e FROM pedidos WHERE telefone = $1 AND dados->>'pag' = 'convenio' AND status = 'cancelado'
-       AND (dados->'estornoConvenio'->>'credito') IS NOT NULL ORDER BY (dados->'estornoConvenio'->>'em')::bigint`, [tel]);
-  const creditos = tirados.map((p) => ({ tipo: 'credito', num: p.num, em: Number(p.e.em), valor: Number(p.e.credito), por: p.e.por || '', motivo: p.e.motivo || '' }));
-  return { compras, pagos, creditos, devido };
+       AND ((dados->'estornoConvenio'->>'credito') IS NOT NULL OR (dados->'estornoConvenio'->>'descontoDevolvido') IS NOT NULL)
+     ORDER BY (dados->'estornoConvenio'->>'em')::bigint`, [tel]);
+  const creditos = tirados.map((p) => ({ tipo: 'credito', num: p.num, em: Number(p.e.em), valor: Number(p.e.credito) || 0,
+    ...(Number(p.e.descontoDevolvido) > 0 ? { descontoDevolvido: Number(p.e.descontoDevolvido) } : {}), por: p.e.por || '', motivo: p.e.motivo || '' }));
+  const descontoDevolvido = arred(creditos.reduce((s, k) => s + (k.descontoDevolvido || 0), 0));
+  /* O desconto dado no acerto também baixa a conta (mas não entrou dinheiro) */
+  const devido = arred(compras.reduce((s, x) => s + x.valor, 0) - pagos.reduce((s, x) => s + x.valor + (x.desconto || 0), 0) + descontoDevolvido);
+  return { compras, pagos, creditos, descontoDevolvido, devido };
 }
 
 /** Confere se o cliente pode comprar no convênio: ativo, CPF certo (pelo cardápio) e dentro do limite. */
@@ -3450,10 +3455,10 @@ async function receberConvenioNovo(tel, { valor, forma, recebido, obs, desconto,
 async function textoComprovanteConvenio(c, tel, id) {
   const { rows: [cli] } = await c.query('SELECT nome, convenio FROM clientes WHERE telefone = $1', [tel]);
   if (!cli?.convenio) falhar(404, 'Esse cliente não tem convênio.');
-  const { compras, pagos } = await movimentosConvenio(c, tel);
+  const { compras, pagos, creditos } = await movimentosConvenio(c, tel);
   const pagamento = pagos.find((p) => p.id === Number(id));
   if (!pagamento) falhar(404, 'Pagamento não encontrado.');
-  const { texto: comprovante } = montarComprovante({ loja: loja.obter().config.marca.nome, nome: cli.nome, empresa: cli.convenio.empresa, compras, pagos, pagamento: { ...pagamento, nomeForma: (await formasPag.porCodigo(pagamento.forma))?.nome } });
+  const { texto: comprovante } = montarComprovante({ loja: loja.obter().config.marca.nome, nome: cli.nome, empresa: cli.convenio.empresa, compras, pagos, creditos, pagamento: { ...pagamento, nomeForma: (await formasPag.porCodigo(pagamento.forma))?.nome } });
   return { nome: cli.nome, comprovante };
 }
 
@@ -3500,10 +3505,21 @@ async function estornarConvenio(telefone, { num, motivo }, por) {
     if (p.status === 'cancelado') falhar(409, 'Este pedido já foi retirado do convênio.');
     /* Convênio com crédito (decisão do dono, 07/12; antes, o A4 recusava): o crédito gerado é só o que o pedido tirado
        aumenta no "a favor" do cliente. Ex.: pagou 50 de 30 + 20, tira o de 20 → crédito de 20; pagou 40 dos 50 → 10.
-       Fica gravado com quem tirou, quando e o motivo (o extrato mostra). O caixa não muda: nada é devolvido. */
-    const { devido } = await movimentosConvenio(c, tel);
-    const credito = arred(Math.max(0, -arred(devido - Number(p.total))) - Math.max(0, -devido));
-    const estorno = { em: Date.now(), por, motivo: texto(motivo, 200), ...(credito > 0.005 ? { credito } : {}) };
+       Revisão (C1): o "a favor" nunca passa do dinheiro pago menos as compras que ficam. O desconto do acerto não vira
+       crédito: a parte dele que sobraria volta para a conta (descontoDevolvido). Ex.: compras de 30 + 60, pagou 87 e
+       ganhou 3 de desconto; tira o de 60 → crédito de 57 (87 − 30) e os 3 de desconto voltam. Só desconto (pagou 0):
+       crédito 0. O desconto continua no relatório de descontos: foi dado e registrado na hora do acerto.
+       Fica gravado com quem tirou, quando, o motivo e os valores (o extrato mostra). O caixa não muda: nada é devolvido. */
+    const m = await movimentosConvenio(c, tel);
+    const total = Number(p.total);
+    const devidoDepois = arred(m.devido - total);
+    const comprasDepois = arred(m.compras.reduce((s, x) => s + x.valor, 0) - total);
+    const pagoEmDinheiro = arred(m.pagos.reduce((s, x) => s + x.valor, 0));
+    const teto = Math.max(0, arred(pagoEmDinheiro - comprasDepois)); // o maior "a favor" possível
+    const descontoDevolvido = Math.max(0, arred(-devidoDepois - teto));
+    const credito = Math.max(0, arred(Math.max(0, -arred(devidoDepois + descontoDevolvido)) - Math.max(0, -m.devido)));
+    const estorno = { em: Date.now(), por, motivo: texto(motivo, 200), ...(credito > 0.005 ? { credito } : {}),
+      ...(descontoDevolvido > 0.005 ? { descontoDevolvido } : {}) };
     const dados = { ...p.dados, statusAntes: p.status, canceladoEm: estorno.em, canceladoPor: por, estornoConvenio: estorno };
     /* Venda da Frente de caixa no convênio (decisão do dono, 06/12): o que saiu do estoque volta, como ao desfazer a venda */
     if (p.dados.origem === 'frente' && p.dados.estoque) {
@@ -3524,7 +3540,7 @@ async function estornarConvenio(telefone, { num, motivo }, por) {
         await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
       }
     }
-    return { num: p.num, credito: estorno.credito || 0, ...(await movimentosConvenio(c, tel)) };
+    return { num: p.num, credito: estorno.credito || 0, descontoDevolvidoAgora: estorno.descontoDevolvido || 0, ...(await movimentosConvenio(c, tel)) };
   });
 }
 
