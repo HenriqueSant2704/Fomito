@@ -385,5 +385,6 @@ Base: auditoria das telas Configurações e Equipe (capturas em 1280, 1366 e 390
 | Nomes | Canal **"Mesa"**; pedido finalizado **"Concluído"** ("Entregue" só na entrega com motoboy) |
 | Instruções no cardápio do cliente | **Tirar também** (cardápio limpo como o painel) |
 | Visão geral e Relatórios | **Proposta aprovada** (mockup https://claude.ai/artifact/H2EnzuzRx1vAGwUJ1XL4QS): Visão geral com faixa Agora, período único com comparação, números clicáveis, gráfico com a semana anterior, canais e categorias em R$; Relatórios em 4 abas (Vendas, Caixa, A receber, Equipe) com filtro único e detalhe ao tocar |
+| Quem publica em produção | **O Lucas, com o Claude** (não o Miguel); pedir ao Miguel acesso ao Render e ao Neon e que não junte nada na main até lá |
 | Horário por dia, feriado, área de entrega | **Backlog** |
 | Contato, endereço e horário (Configurações › Loja) | **Passam a ser de quem tem "Configurações"** (revisão de 07/12): rota própria `PUT /loja/funcionamento` (`exigirPode('tela.configuracoes')`, aviso às telas), que grava só esses campos sobre o que está gravado; produtos, preços, mesas, `aberta`, formas e taxa não mudam; quem não tem Cardápio continua sem mexer em produtos e preços |
