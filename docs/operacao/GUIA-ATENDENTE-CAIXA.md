@@ -116,6 +116,7 @@ Menu › **Pedidos**. O quadro tem 5 colunas:
 - Toque no cartão para ver o detalhe (cliente, itens, pagamento, andamento, WhatsApp enviado).
 - O ícone de impressora no cartão **reimprime** o cupom.
 - **Editar pedido**: só em Novos, antes de iniciar e se o pedido ainda não foi pago.
+  - Os itens que já estavam no pedido e não foram mexidos mantêm o preço com que foram pedidos, mesmo que a promoção tenha acabado ou o preço tenha mudado. Só o item novo ou alterado (outro adicional, observação ou tamanho) entra com o preço de agora. Se a quantidade aumentar, as unidades a mais aparecem numa linha separada, com o preço de agora.
 - O número ao lado de **Pedidos** no menu mostra quantos pedidos novos há.
 - **Filtro** acima do quadro: Tipo (Entrega, Retirada, Mesa, **Frente de caixa**), Pagamento (A cobrar, Já pago), Ordem e Buscar (número do pedido ou da mesa, nome ou celular). O tipo **Frente de caixa** mostra só as vendas feitas no balcão. Veja "Pedido sumiu do quadro" em "Se acontecer…".
 
@@ -133,7 +134,10 @@ Menu › **Pedidos**. O quadro tem 5 colunas:
 4. **Retirada:** informe o nome de quem vai buscar. O celular é opcional (com o WhatsApp da loja conectado, o cliente recebe os avisos). Aparecem as formas ligadas para o balcão.
 5. **Mesa:** escolha a mesa. Mesa sem comanda pede o nome do cliente (celular opcional). Os itens entram na comanda da mesa; os que não vão para a cozinha já entram prontos para o garçom.
 6. Escolha os itens: toque em **Adicionar** (cada toque inclui um item). Use a busca ou as categorias.
-7. Para tirar ingrediente, incluir adicional ou escrever uma observação, toque em **Personalizar** no item, em "Itens do pedido".
+7. Para tirar ingrediente, incluir adicional ou escrever uma observação, toque em **Personalizar** no item, em "Itens do pedido" (no item já personalizado, o botão é **Editar**).
+   - A janela abre com o que o item já tem (tamanho, escolha incluída, adicionais, ingredientes tirados, observação e quantidade).
+   - **Salvar alterações · R$ X** troca o item no mesmo lugar, sem duplicar. **Cancelar** deixa como estava.
+   - Item que esgotou depois de entrar no pedido não abre a janela ("… está esgotado no momento. Remova o item para continuar."): tire com o − até a lixeira. No **Editar pedido**, o item que o cliente já tinha pedido abre mesmo esgotado.
 8. Confira o total (na entrega, já com a taxa).
 9. Finalize:
    - **Lançar pedido**: o cliente paga na entrega ou na retirada.

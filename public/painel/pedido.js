@@ -324,7 +324,7 @@ function abrirLancarPedido({ mesa = null, modo = null } = {}) {
   if (enviandoNovo()) return toast(AGUARDE_ENVIO, "info");
   esquecerChavesNovo(); // janela nova: envio novo
   if ($("#lancarPedido")) $("#lancarPedido").remove();
-  novo = { mesaFixa: !!mesa, modo: mesa ? "mesa" : modo || "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, novoEnd: null, mesa: "1", nome: "", telMesa: "", telBalcao: "", cpf: "", end: { rua: "", numero: "", bairro: "" }, linhas: [], pag: Fomito.formasDoCanal(modo === "local" || modo === "balcao" ? "balcao" : "entrega")[0]?.id || "dinheiro", troco: "", cat: dados.categorias[0]?.id || "", busca: "" };
+  novo = { mesaFixa: !!mesa, modo: mesa ? "mesa" : modo || "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, novoEnd: null, mesa: "1", nome: "", telMesa: "", telBalcao: "", cpf: "", end: { rua: "", numero: "", bairro: "" }, linhas: [], pag: Fomito.formasDoCanal(modo === "local" || modo === "balcao" ? "balcao" : "entrega")[0]?.id || "dinheiro", troco: "", cat: Fomito.categoriasDoLancar()[0]?.id || "", busca: "" };
   if (mesa) novo.mesa = String(mesa);
   montarJanelaLancar();
 }
@@ -357,7 +357,7 @@ function abrirEditarPedido(num) {
   novo = {
     editando: p.num, pedido: p, modo: p.modo === "entrega" ? "entrega" : "balcao",
     linhas: linhas.filter(Boolean), pag: p.pag || null, troco: p.troco ? String(p.troco).replace(".", ",") : "",
-    cat: dados.categorias[0]?.id || "", busca: "", nome: "", end: {},
+    cat: Fomito.categoriasDoLancar()[0]?.id || "", busca: "", nome: "", end: {},
   };
   montarJanelaLancar();
   if (fora.length) toast(`${fora.join(", ")} saiu do cardápio e ficou fora do pedido`, "info");
@@ -459,6 +459,7 @@ const novaLinha = (l) => novo.linhas.push({ id: l.id, qtd: l.qtd || 1, extras: [
 
 function renderLancarPedido() {
   const modos = [["entrega", "entrega", "Entrega"], ["balcao", "loja", "Retirada"], ["mesa", "mesa", "Mesa"]];
+  novo.cat = Fomito.abaDoLancar(novo.cat); // promoção (07/12): a aba Promoções some quando a promoção é desligada
   $("#lancarPedido .folha").innerHTML = `
     <div class="folha__topo">
       ${novo.editando
@@ -477,7 +478,7 @@ function renderLancarPedido() {
       </div>
 
       <div class="lancar__coluna">
-        <div class="entre"><nav class="filtros-forma filtros-forma--rolar" aria-label="Categorias">${dados.categorias.map((c) => `<button class="chip-forma ${novo.cat === c.id ? "ativo" : ""}" aria-pressed="${novo.cat === c.id}" data-cat-novo="${Fomito.esc(c.id)}">${Fomito.esc(c.nome)}</button>`).join("")}</nav></div>
+        <div class="entre"><nav class="filtros-forma filtros-forma--rolar" aria-label="Categorias">${Fomito.categoriasDoLancar().map((c) => `<button class="chip-forma ${novo.cat === c.id ? "ativo" : ""}" aria-pressed="${novo.cat === c.id}" data-cat-novo="${Fomito.esc(c.id)}">${Fomito.esc(c.nome)}</button>`).join("")}</nav></div>
         <label class="busca-painel largura-total">${icone("busca", "ic--sm")}<input id="nBusca" placeholder="Buscar produto" value="${novo.busca}"></label>
         <div class="seletor-produtos" id="seletorProdutos">${seletorProdutos()}</div>
       </div>
@@ -582,8 +583,8 @@ async function salvarNovoEndereco() {
 
 function seletorProdutos() {
   const termo = Fomito.paraBusca(novo.busca);
-  return dados.produtos
-    .filter((p) => !p.esgotado && (termo ? Fomito.paraBusca(`${p.nome} ${p.desc || ""}`).includes(termo) : p.cat === novo.cat))
+  /* Promoção (07/12): a aba "Promoções" (automática) primeiro, com a etiqueta e o preço promocional */
+  return (termo ? dados.produtos.filter((p) => !p.esgotado && Fomito.paraBusca(`${p.nome} ${p.desc || ""}`).includes(termo)) : Fomito.produtosDoLancar(Fomito.abaDoLancar(novo.cat)))
     .map((p) => {
       /* Só mostra quantos já estão no pedido; quem mexe na quantidade é a lista "Itens do pedido" */
       const noPedido = novo.linhas.filter((l) => l.id === p.id).reduce((s, l) => s + l.qtd, 0);
@@ -592,11 +593,11 @@ function seletorProdutos() {
       return `
         <div class="produto-seletor ${noPedido ? "ativo" : ""} ${tamanhos.length ? "produto-seletor--tamanhos" : ""}">
           ${Fomito.foto(p, 40)}
-          <div class="pilha gap-0 flex-1 min-0"><span class="forte">${p.nome}</span>
+          <div class="pilha gap-0 flex-1 min-0"><span class="forte">${p.nome}${Fomito.etiquetaPromocao(p)}</span>
             <span class="pequeno suave">${Fomito.temTamanhos(p) && !tamanhos.length ? `${Fomito.textoTamanhos(p)} · ` : ""}${Fomito.precoVitrine(p)}${noPedido ? ` · <span class="personalizados">${noPedido} no pedido</span>` : ""}</span></div>
           ${tamanhos.length ? "" : `<div class="produto-seletor__acoes"><button class="btn btn--contorno btn--sm" data-adicionar-novo="${p.id}" title="Cada clique adiciona mais um item ao pedido">${icone("mais", "ic--sm")} Adicionar</button></div>`}
           ${tamanhos.length ? `<div class="produto-seletor__tamanhos">${tamanhos.map((t) => `
-            <button class="btn btn--contorno btn--sm" data-adicionar-novo="${p.id}" data-tam="${t.id}" title="Cada clique adiciona mais um ${Fomito.nomeComTamanho(p, t.id)} ao pedido">${icone("mais", "ic--sm")} ${Fomito.nomeTamanho(t)} <span class="num suave">${moeda(t.preco)}</span></button>`).join("")}</div>` : ""}
+            <button class="btn btn--contorno btn--sm" data-adicionar-novo="${p.id}" data-tam="${t.id}" title="Cada clique adiciona mais um ${Fomito.nomeComTamanho(p, t.id)} ao pedido">${icone("mais", "ic--sm")} ${Fomito.nomeTamanho(t)} <span class="num suave">${moeda(Fomito.precoDoTamanho(p, t))}</span></button>`).join("")}</div>` : ""}
         </div>`;
     }).join("") || `<p class="pequeno fraco centro" style="padding:16px 0">Nenhum produto encontrado.</p>`;
 }
@@ -615,7 +616,7 @@ function itensDoNovo() {
           <div class="pilha gap-0 flex-1 min-0">
             <span class="forte">${Fomito.nomeComTamanho(Fomito.produto(l.id), l.tam)}</span>
             ${Fomito.ajustesItemHtml(l, { completo: true })}
-            <button class="link pequeno" data-editar-linha="${i}" style="align-self:flex-start;margin-top:2px">${P().simples(l) ? "Personalizar" : "Editar"}</button>
+            <button class="link pequeno link-editar" data-editar-linha="${i}" aria-label="${P().simples(l) ? "Personalizar" : "Editar"} ${escNovo(Fomito.nomeComTamanho(Fomito.produto(l.id), l.tam))}">${icone("editar", "ic--sm")}${P().simples(l) ? "Personalizar" : "Editar"}</button>
           </div>
           <div class="pilha gap-6 alinha-fim">
             <span class="num forte">${moeda(P().preco(l))}</span>
@@ -646,9 +647,15 @@ function atualizarItensNovo(mostrar = null) {
 }
 
 /* Personalizar: item novo (produto) ou editar um item que já está no pedido.
-   Editar muda só aquele item, no mesmo lugar (não junta com outro igual). */
+   Editar muda só aquele item, no mesmo lugar (não junta com outro igual na tela; paraEnviar junta ao lançar).
+   A janela abre já preenchida e o botão vira "Salvar alterações · R$ X" (07/12); Cancelar, ✕ ou Esc não mudam nada.
+   Vale no Lançar pedido, no Lançar itens da mesa e no Editar pedido (só em Novos e com os valores). */
 async function personalizarNovo({ id, indice = null, tam = null }) {
   const atual = indice != null ? novo.linhas[indice] : tam ? { qtd: 1, tam } : null; // tam: tocou num tamanho e ainda falta escolher (ex.: o espeto)
+  /* Esgotou depois de entrar no pedido: não abre a janela; fica só remover. No Editar pedido, o que o cliente já tinha
+     pedido continua valendo mesmo esgotado (o servidor aceita: aceitarEsgotados), e aí a janela abre. */
+  const produto = indice != null && Fomito.produto(atual.id);
+  if (produto?.esgotado && !(novo.editando && novo.pedido.itens.some((i) => Number(i[0]) === produto.id))) return toast(Fomito.avisoEsgotado(produto), "info");
   const r = await P().abrir(indice != null ? atual.id : id, atual);
   if (!r || !novo || !$("#lancarPedido")) return;
   if (indice != null) novo.linhas[indice] = r;

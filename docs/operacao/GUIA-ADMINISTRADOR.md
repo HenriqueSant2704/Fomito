@@ -128,6 +128,7 @@ No topo do painel há o interruptor **Recebendo pedidos**.
   - Numa conta de mesa com serviço, corrigir uma parte refaz o serviço da conta na mesma proporção, sem passar do valor cheio.
 - **Nova movimentação**: você escolhe a **Data** do lançamento e a **Forma do repasse** (qualquer forma cadastrada, menos o convênio). No perfil, a data e a forma do repasse são da permissão "Revisar fechamento, travar mês, alterar dias anteriores, remover comprovante".
 - **Caixas**: você vê todos os caixas, usa **Editar** e **Mostrar desativados**. O **Novo caixa** fica em Configurações › Caixas (desde 07/12, um lugar só). No perfil, ver todos os caixas é "Usar todos os caixas", e editar ou criar caixa é "Configurações".
+- **Editar item antes de enviar** (07/12): no cardápio do cliente, cada item da sacola tem **Editar**; no app do garçom e no Lançar pedido (também no Editar pedido), o item tem **Personalizar** (ou **Editar**, se já foi personalizado). A janela do produto abre já preenchida e **Salvar alterações · R$ X** troca o item no mesmo lugar, sem duplicar; voltar, Esc ou **Cancelar** deixam como estava. Na sacola do cliente, se o item editado ficar igual a outro, os dois viram uma linha só. Item que esgotou depois de entrar no pedido não abre a janela: aparece o aviso e fica só remover. Detalhes nos guias do garçom e do atendente.
 
 ### 2.7 Histórico de fechamentos e Travar mês
 Caixas › **Histórico de fechamentos**.
@@ -385,6 +386,17 @@ Na lista, a etiqueta **Venda direta** mostra os itens que não vão para a cozin
 - Com **Todos** ou com uma busca, a coluna não aparece. Ao passar o mouse no cabeçalho **Produto**: "Para alterar a ordem dos produtos no cardápio, selecione uma categoria." ou "Para alterar a ordem dos produtos, limpe a busca."
 - Produto que muda de categoria vai para o **fim** da categoria nova ("… salvo no fim da categoria …"). Ao excluir uma categoria e mover os produtos, eles entram no fim da categoria de destino, na mesma ordem entre si.
 - Se outra pessoa mexer no cardápio ao mesmo tempo, aparece "O cardápio foi alterado em outro aparelho. A tela foi atualizada; repita a mudança."
+
+**Promoção (ligar e desligar):**
+1. Em **Produtos**, toque no produto. No cartão **Promoção**, ligue **Produto em promoção**.
+2. Informe o **Preço promocional**. Ele precisa ser maior que zero e menor que o preço normal. Em produto por tamanho (sucos, refrigerantes, cervejas), aparece um campo por tamanho: preencha só os tamanhos em promoção; o tamanho em branco continua com o preço normal.
+3. Toque em **Salvar alterações**. O produto aparece na categoria **Promoções**, sempre em primeiro, e continua na categoria dele. O cliente vê o preço normal riscado e o promocional em destaque; o garçom, o Lançar pedido e a Frente de caixa veem o preço promocional com a etiqueta **Promoção**.
+4. Para encerrar, desligue **Produto em promoção** e salve. O preço normal volta na hora e o preço promocional não fica guardado. Os pedidos já feitos continuam com o preço deles; quem tinha o item na sacola vê o aviso "O preço mudou".
+
+- A cobrança sempre segue o preço que está no cardápio na hora do pedido. Os adicionais continuam com o preço normal.
+- No filtro de **Produtos**, o botão **Promoções** mostra só os itens em promoção. A ordem deles segue a das categorias; para mudar, ordene na categoria do produto.
+- A categoria **Promoções** é automática: aparece em **Categorias** só para informar, com a etiqueta **Automática**, e não se edita, exclui nem move. Não é possível criar nem renomear outra categoria com esse nome.
+- A imagem da Vitrine com o texto de uma promoção não muda sozinha: confira o texto em **Vitrine** ao ligar ou desligar.
 
 **Categorias:**
 - A ordem da lista é a ordem das abas no cardápio. Use as setas para subir e descer, ou escolha a posição (1º, 2º...).

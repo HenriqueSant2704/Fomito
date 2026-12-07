@@ -560,7 +560,7 @@ r.post('/comandas/lancar', exigirSeEquipe('salao', 'tela.comandas'), comValoresS
   const mesa = await mesaDoCliente(req);
   await limiteOuReenvio(req, () => s.rodadaJaGravada(mesa, req.body.chave));
   /* Pelo QR o celular é opcional: só vale o da sessão (quem entrou com o celular), nunca um número digitado */
-  return s.lancarNaComanda(mesa, req.body.itens, { nome: req.body.nome || req.cliente?.nome, por: 'qr', telefone: req.cliente?.telefone || '', dispositivo: dispositivoDe(req), palavra: req.body.palavra, chave: req.body.chave });
+  return s.lancarNaComanda(mesa, req.body.itens, { nome: req.body.nome || req.cliente?.nome, por: 'qr', telefone: req.cliente?.telefone || '', dispositivo: dispositivoDe(req), palavra: req.body.palavra, chave: req.body.chave, subtotalVisto: req.body.subtotalVisto });
 }));
 /* Cliente pelo QR: digita a palavra-chave e a comanda da mesa fica liberada neste celular */
 r.post('/comandas/entrar', publica, grava(async (req) => {

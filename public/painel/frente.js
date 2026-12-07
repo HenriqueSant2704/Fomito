@@ -127,8 +127,9 @@ function frOpcoesCardapio() {
       : p.cozinha !== false ? "Lance pelo pedido para ir à cozinha"
       : p.escolha?.cat ? "Tem item incluso para escolher. Lance pelo pedido" : ""; // como o servidor: a escolha existe mesmo com as opções esgotadas
     const tams = Fomito.tamanhosDo(p);
-    const lista = tams.length ? tams.map((t) => ({ tam: t.id, nome: Fomito.nomeComTamanho(p, t.id), preco: t.preco })) : [{ tam: null, nome: p.nome, preco: p.preco }];
-    return lista.map((o) => ({ ...o, id: p.id, cat: cats[p.cat] || "", motivo, chave: Fomito.paraBusca(`${o.nome} ${cats[p.cat] || ""}`) }));
+    /* Promoção (07/12): o preço que vale agora (o promocional, quando tem); "promo" na busca acha os itens em promoção */
+    const lista = tams.length ? tams.map((t) => ({ tam: t.id, nome: Fomito.nomeComTamanho(p, t.id), preco: Fomito.precoDoTamanho(p, t), promo: Fomito.promocao?.precoPromo(p, t) != null })) : [{ tam: null, nome: p.nome, preco: Fomito.precoBase(p, null), promo: Fomito.emPromocao(p) }];
+    return lista.map((o) => ({ ...o, id: p.id, cat: cats[p.cat] || "", motivo, chave: Fomito.paraBusca(`${o.nome} ${cats[p.cat] || ""}${o.promo ? " promocao promocoes" : ""}`) }));
   });
 }
 /** Motivo de um item não poder ser vendido direto agora (o cardápio pode mudar com a venda aberta) */
@@ -144,10 +145,11 @@ function frBuscarCardapio(texto) {
   const palavras = String(texto || "").split(/\s+/).map(Fomito.paraBusca).filter(Boolean);
   if (!palavras.length) return [];
   const achados = frOpcoesCardapio().filter((o) => palavras.every((p) => o.chave.includes(p)));
-  return [...achados.filter((o) => !o.motivo), ...achados.filter((o) => o.motivo)].slice(0, 8).map((o) => ({
+  const pode = achados.filter((o) => !o.motivo);
+  return [...pode.filter((o) => o.promo), ...pode.filter((o) => !o.promo), ...achados.filter((o) => o.motivo)].slice(0, 8).map((o) => ({ // promoção primeiro (07/12)
     ...o,
     desligada: !!o.motivo,
-    html: `<span class="frente-sug__nome"><b>${frEsc(o.nome)}</b>${o.cat ? ` <span class="fraco pequeno">· ${frEsc(o.cat)}</span>` : ""}${o.motivo ? `<span class="frente-sug__motivo">${frEsc(o.motivo)}</span>` : ""}</span><span class="num">${moeda(o.preco)}</span>`,
+    html: `<span class="frente-sug__nome"><b>${frEsc(o.nome)}</b>${o.cat ? ` <span class="fraco pequeno">· ${frEsc(o.cat)}</span>` : ""}${o.promo ? `<span class="tag tag--laranja tag-promocao">Promoção</span>` : ""}${o.motivo ? `<span class="frente-sug__motivo">${frEsc(o.motivo)}</span>` : ""}</span><span class="num">${moeda(o.preco)}</span>`,
   }));
 }
 

@@ -6459,3 +6459,187 @@ Os pontos pequenos que ficaram anotados nas revisões. Branch `ajustes`, criada 
    - Teste (`test/convenio-credito.test.js`): (a) pagou 40 de 30 + 20, tirou o de 20 (10 de crédito), e uma compra nova chegou depois. O reenvio do acerto sai igual ao original. (b) Caso C1: 30 + 60, pagou 87 com 3 de desconto, tirou o de 60 (os 3 voltam). O reenvio sai igual, com o total de R$ 90,00 e "quitado", e o comprovante do acerto seguinte não lista o pedido tirado antes dele.
 
 **Guias:** `GUIA-ATENDENTE-CAIXA.md` (receber várias contas juntas) explica a etiqueta e a linha do detalhe em Movimentações. Os guias não citavam o botão "Fechar" do leitor nem a chave do WhatsApp.
+
+## Roteiro do cardápio em 6 categorias para o Miguel (07/12)
+
+**Pedido do dono:** formular os passos das 6 categorias para o Miguel aplicar no servidor Teste e explicar por que precisam ser feitos dessa forma.
+
+- **Novo `docs/qualidade/ROTEIRO-CARDAPIO-6-CATEGORIAS.md`:** traz o porquê (o cardápio é dado, a decisão D15 manda aplicar pelo painel, script direto no banco é arriscado porque o servidor guarda o cardápio na memória e a ordem dos passos define a ordem dos itens), os cuidados, os 15 passos A a E e a conferência. O conteúdo é o do passo a passo da seção "Cardápio: ordenar itens dentro da categoria", sem mudança de regra.
+- **`PACOTE-PUBLICACAO.md`, linha H+25:** aponta para o roteiro novo.
+- **Contexto:** o Lucas confirmou que o Teste usa banco separado do de produção. O Teste publica a `sistema-real`, que estava igual à `qualidade`.
+- **Sem mudança de código.**
+
+## Velocidade das telas (mudança do Miguel, 07/12) e correções da revisão (07/12)
+
+Branch `juntar-miguel`: a `qualidade` (`b79ee7b`) com o commit `863ba28` do agente do Miguel, juntado no merge `5a106ce`. A suíte inteira passou com ele (978 testes), e um revisor independente o aprovou com os 4 achados abaixo.
+
+**O que o `863ba28` faz.**
+- **`public/compartilhado/js/api.js`:** os scripts da tela começam a baixar juntos (`adiantarScripts`, um `<link rel="preload">` por arquivo) enquanto o `/estado` chega. Antes, cada arquivo só começava depois do anterior: 40 idas e voltas no painel, uns 9 s no Render.
+- **`src/server.js`:** o HTML das 5 telas sai com `?v=<versão>` em cada `.js` e `.css` (a versão é o `RENDER_GIT_COMMIT`; no local, a hora em que o servidor subiu). Os arquivos com `?v=` saem com `Cache-Control: public, max-age=31536000, immutable`. O HTML continua `no-cache`.
+- **`src/estado.js` e `src/caixa/ponte.js`:** as consultas independentes do `/estado` e do resumo dos caixas vão juntas ao banco (`Promise.all`), com a mesma resposta de antes.
+- **`src/db.js`:** 10 conexões (antes 5).
+- **Medição do Miguel, com a distância do Render:** entrar no painel 11,8 s → 3,0 s; abrir de novo 10,8 s → 1,0 s; cada atualização do estado 0,8 s → 0,24 s. O registro dele está em `docs/ajustes.md`.
+
+**Achados da revisão.**
+1. **Cache de 1 ano para qualquer `?v=`.** Durante uma publicação no Render, uma instância velha que recebesse o pedido com a versão nova responderia o arquivo antigo, e o navegador o guardaria por 1 ano.
+2. **`immutable` também no servidor local.** Lá a versão é calculada uma vez ao subir. Mudar `painel.js`, `cliente.js`, `garcom.js` ou um `.css` não reinicia o `node --watch`, então o navegador ficaria com o arquivo velho.
+3. **Scripts rodando todos juntos (`Promise.all`).** Se um arquivo falhasse ao baixar, os seguintes rodavam mesmo assim, sem as dependências, por baixo da tela de erro. Antes do commit, nada depois do arquivo que falhou era carregado.
+4. **Consultas juntas num client de transação.** O comentário dizia que o client "enfileira, resultado igual", mas o pg 8.23 avisa que isso está obsoleto, e no pg 9 deixa de funcionar.
+
+**O que foi corrigido.**
+1. **Cache só na versão atual** (`src/versao-arquivos.js`, `cacheDoArquivo`, usado em `src/server.js:93`): `immutable` só quando a `?v=` é igual à versão deste servidor. Versão diferente, sem versão ou `?v=` repetido: `no-cache`. O HTML continua sempre `no-cache`, e as imagens e o manifest ficam com o padrão do express, como antes.
+2. **Sem cache no local** (`src/server.js:73`, `PRODUCAO`): fora de `NODE_ENV=production`, os `.js` e `.css` saem sempre `no-cache`. Em produção, a versão continua vindo do `RENDER_GIT_COMMIT`.
+3. **Scripts em ordem** (`public/compartilhado/js/api.js:644`): o `adiantarScripts` continua, mas os scripts voltaram a rodar um de cada vez, com `for (const src of scripts) await carregarScript(src);`. Como o preload já os baixou, cada um entra na hora. Se um falha, os seguintes não entram na página, e aparece a tela de erro.
+4. **Transação em sequência** (`src/caixa/ponte.js:398-410`): no pool (`c === db`), as consultas do resumo dos caixas continuam juntas. Num client de transação, vão uma de cada vez, inclusive a soma de cada sessão aberta. É o mesmo padrão de `vendas.carregar`. O comentário foi corrigido.
+- **Organização:** a versão, a reescrita do `?v=` e a regra do `Cache-Control` saíram do `server.js` para o novo `src/versao-arquivos.js`. São funções puras, e os testes as chamam sem subir o servidor. As rotas do `server.js` não mudaram.
+
+**Arquivos:** `src/server.js`, `src/versao-arquivos.js` (novo), `public/compartilhado/js/api.js`, `src/caixa/ponte.js`, `test/velocidade-cache.test.js` (novo) e este relatório.
+
+**Testes (`test/velocidade-cache.test.js`, 15).**
+- **Versão:** o mesmo commit dá a mesma versão em todas as instâncias, e um commit novo dá versão nova. No local, a versão muda a cada vez que o servidor sobe.
+- **`?v=` no HTML das 5 telas:** cada `.js` e `.css` local (inclusive a lista do `Fomito.iniciar`) leva a versão, na mesma ordem, sem versão dobrada, e o arquivo existe. Endereços de fora ficam iguais.
+- **`Cache-Control`:** versão certa em produção → `immutable`; versão errada, sem versão ou repetida → `no-cache`; local, mesmo com a versão certa → `no-cache`; HTML → `no-cache`; imagem e manifest → padrão do express. Por texto: o `express.static` do `server.js` usa essa regra, e o único `immutable` que sobrou é o das fotos do cardápio (`/img/:id`).
+- **Scripts (`api.js` em `node:vm`, com um `document` mínimo):**
+  - os preloads de todos os scripts entram no `head` logo na abertura, antes do estado chegar;
+  - cada script só entra depois que o anterior carregou, na ordem da lista;
+  - se o segundo falha, o terceiro nunca entra na página, e aparece a tela de erro com o nome do arquivo.
+- **Resumo dos caixas (banco de teste):** com a gaveta aberta, no pool há mais de uma consulta no ar ao mesmo tempo. Numa transação, nunca mais de uma, sem aviso de depreciação do pg, e o resultado é igual ao do pool.
+- **Contraprova:** com o `api.js` e o `ponte.js` do `863ba28`, 4 desses testes falham: a ordem dos scripts, a parada na falha, o texto do laço e a transação.
+- **Suíte inteira:** 993 testes (os 978 de antes e os 15 novos), 993 passaram, 0 falharam, 0 pulados.
+
+## Editar item antes de enviar (07/12)
+
+**Pedido do dono:** "quando o cliente envia os itens para a sacola não falta ter a opção de personalizar ali também caso esqueceu de algo". Branch `sacola-editar`, criada da `qualidade` (`b79ee7b`).
+
+**Problema.** Na sacola do cliente, um item só podia ter a quantidade mudada ou ser removido. Para trocar um adicional, a escolha ou a observação, era preciso remover e montar de novo. No garçom e no Lançar pedido o item já abria a janela de personalizar, mas o botão dizia só "Salvar" e o ingrediente tirado pela observação ficava preso como "tocado" ao reabrir.
+
+**O que mudou.**
+1. **Cardápio do cliente** (`public/cliente/cliente.js`).
+   - Cada item da sacola tem **Editar** (ícone editar, nome do item no `aria-label`). Ele abre a mesma janela do produto já preenchida: tamanho, escolha incluída, adicionais com as quantidades, ingredientes tirados, observação (com o "Entendemos: sem …") e quantidade. O botão de baixo vira **Salvar alterações · R$ X**.
+   - Salvar troca o item no mesmo lugar (`trocarNaSacola`), grava a sacola no aparelho e volta para a sacola, sem a animação de "voar para a sacola", com o aviso "Item atualizado". Se o item editado ficar igual (mesma chave) a outra linha, as duas viram uma só, com as quantidades somadas, na posição da primeira.
+   - O item é achado pelo próprio objeto, e não pela posição: se a sacola mudou enquanto editava (o cardápio mudou e uma linha saiu), salva no item certo; se o item saiu, avisa "Este item não está mais na sacola.".
+   - Voltar (vai para a sacola) e Esc não mudam nada. O Esc também passou a fechar a janela do produto ao adicionar (volta ao cardápio); as janelinhas por cima dela tratam o Esc antes.
+   - Ingredientes tirados: a linha guarda em `sem` o tocado e o escrito na observação juntos. Ao reabrir, `semObs` é lido de novo da observação pelo mesmo leitor (`Fomito.tiradosDaObs`) e `sem` fica só com o resto (`escolhaDoItem`). O riscado e o texto aparecem como antes e não duplicam. Apagar o "sem X" da observação devolve o ingrediente.
+   - Produto que esgotou depois de entrar na sacola: o item mostra "Esgotado no momento", sem o Editar, e o − até a lixeira continua. Tocar no Editar nesse meio tempo avisa "X está esgotado no momento. Remova o item da sacola para continuar.". Produto que saiu do cardápio: a linha sai com o aviso de sempre de `conferirSacola`. Com o aviso do cardápio (`fomito:loja`), essas linhas já saem sozinhas, como antes.
+   - Tamanho ou escolha que deixou de existir: a janela abre sem marcar e pede para escolher de novo, como ao adicionar. Adicional ou ingrediente que saiu não vem marcado.
+2. **Janela de personalizar do garçom e do painel** (`public/compartilhado/js/personalizar.js`).
+   - Editando, o botão é **Salvar alterações · R$ X** (era "Salvar · R$ X"). Produto novo continua "Adicionar · R$ X".
+   - Mesma correção do `sem`/`semObs` do cliente.
+   - `Fomito.avisoEsgotado`: o aviso do item esgotado ("X está esgotado no momento. Remova o item para continuar.") ou que saiu do cardápio ("Este item saiu do cardápio. Remova o item para continuar.").
+3. **App do garçom** (`public/garcom/garcom.js`). A rodada que está sendo montada já usava a janela compartilhada e trocava o item no mesmo lugar. O botão de cada item ganhou o ícone editar, o nome no `aria-label` e a área de toque de 44 px. Item que esgotou depois de entrar na rodada não abre a janela (a cozinha recusaria ao enviar). Os itens já enviados continuam com **Remover da conta** (`abrirTirarItem`).
+4. **Lançar pedido do painel** (`public/painel/pedido.js`). Igual ao garçom, também no Lançar itens da mesa e no Editar pedido. No Editar pedido, o item que o cliente já tinha pedido abre mesmo esgotado, porque o servidor aceita (`aceitarEsgotados`). Lançar pedido e Editar pedido continuam só para quem vê os valores (a janela mostra preços); a Cozinha não tem esses botões.
+5. **Visual** (`public/compartilhado/css/base.css`): `.link-editar`, ação secundária com ícone, área de toque de 44 px e margens negativas para a linha do item não crescer.
+
+**Decisões nos casos de borda.**
+- **Garçom e painel:** ficam "Personalizar" no item sem mudança e "Editar" no já personalizado (decisão do Miguel de 02/12, citada nos guias), agora com o ícone editar. Editar no garçom e no painel não junta com outra linha igual na tela: ali cada item é uma linha à parte por decisão anterior, e os iguais já vão juntos para a cozinha (`paraEnviar`). Na sacola do cliente junta, como o dono pediu.
+- **Item esgotado:** não abre a janela no cliente, no garçom e no Lançar pedido. No Editar pedido abre, se o pedido já tinha o produto.
+
+**Servidor:** não mudou. O item editado sai com o mesmo formato de um item novo e passa pela mesma conferência (`montarItem`); o teste confere que os dois montam igual.
+
+**Efeito visível.** Sacola com **Editar** embaixo do preço de cada item; a janela do produto abre preenchida com **Salvar alterações · R$ X** e volta para a sacola com "Item atualizado". No garçom e no Lançar pedido, o botão do item tem o ícone editar e a janela mostra **Salvar alterações · R$ X**. Conferido num Chromium sem janela, com dados falsos: sem rolagem lateral em 390, 1280 e 1366 px nas três telas, e o Editar com 44 px de altura.
+
+**Testes.**
+- `test/sacola-cliente.test.js` (ampliado): a janela e a sacola do `cliente.js` num `node:vm`, com uma tela de mentira para tocar nos botões. Casos: editar sem mudar nada mantém o item; trocar o adicional muda o preço e a quantidade editada vale; ficou igual a outra linha junta na posição da primeira; voltar e Esc não mudam nada; o tirado pela observação não duplica e volta ao apagar; produto esgotado ou fora do cardápio não abre a janela; tamanho ou escolha que saiu pede para escolher; o servidor monta o item editado igual a um novo.
+- `test/editar-item-lancar.test.js` (novo): a janela compartilhada (com `Fomito.dialogo` de mentira), o Lançar itens do garçom e o `personalizarNovo` do painel, com os mesmos casos, mais o Editar pedido (item guardado pelo servidor reabre sem duplicar o tirado; esgotado só abre se o pedido já tinha), os itens enviados sem a janela e a regra dos valores.
+- Suíte inteira: 997 testes, 997 passando (eram 978; 19 novos).
+
+**Guias:** `GUIA-GARCOM.md` (2.2), `GUIA-ATENDENTE-CAIXA.md` (Lançar pedido, passo 7), `GUIA-ADMINISTRADOR.md` (2.6), `FOLHA-RAPIDA-ATENDENTE.md` e `FOLHA-RAPIDA-GARCOM.md`. Decisão registrada no `PLANO-CAIXA-E-CONFIGURACOES.md`, seção 26.
+
+## Promoção no produto (07/12)
+
+**Pedido do dono (07/12):** "no item em cardapio colocar um botão promoção e quando ligado ele vai para a categoria promoção e lá contem um campo de valor somente enquanto a promoção estiver ligada. [...] e essa categoria sempre fica em primeiro". Decisões na seção 26 do `PLANO-CAIXA-E-CONFIGURACOES.md`. Branch `promocao`, criada da `qualidade` (`b79ee7b`).
+
+**Problema.** A promoção era uma categoria comum ("Promoções", da carga de 28/11), com o item cadastrado nela e o preço normal mudado à mão. O item saía da categoria dele, a promoção não tinha preço de/por e acabar a promoção exigia lembrar o preço antigo.
+
+**O que mudou.**
+- **Regras num arquivo só** (`public/compartilhado/js/promocao.js`), usado pelo servidor e pelas telas:
+  - `precoPromo`, `preco` e `emPromocao`: ligada (`promo: true`), o preço promocional do produto (`precoPromo`) ou de cada tamanho (`tamanhos[].precoPromo`); tamanho sem preço promocional fica com o normal;
+  - `conferir`: maior que zero, menor que o normal (em centavos) e, ligada, pelo menos um preço; mensagem clara;
+  - `categorias` e `produtosDaCategoria`: a categoria automática (id reservado `promocoes-auto`, nunca gravado) em primeiro, só com item em promoção, e os itens na ordem do cardápio (categorias e posição);
+  - `nomeReservado`: "Promoções", "Promoção" e variações sem acento.
+- **Servidor cobra o promocional** (`src/regras.js`, `montarItem`): é o caminho de todos os pedidos (cardápio online, QR da mesa, garçom, Lançar pedido, Frente de caixa, editar pedido). A tela não manda preço; o que vier é ignorado. Adicionais com o preço normal. O item guarda o preço da hora e a marca `promo: true` (mesa) ou a 8ª posição `1` (pedido, `itemDoPedido`), para um relatório no futuro.
+- **Gravação** (`src/loja.js`): `produtoLimpo` aceita `promo` e `precoPromo` (e o do tamanho em `tamanhosLimpos`) só com a promoção ligada, e confere com `promocao.conferir`; desligada, o preço promocional não é guardado. Categoria nova ou renomeada para "Promoções", categoria com o id reservado e produto nele são recusados ("A categoria Promoções é automática…"). A comum que já existia com esse nome continua salvando como está.
+- **Painel › Cardápio** (`public/painel/cardapio.js`): cartão **Promoção** no produto, com o interruptor **Produto em promoção** e o **Preço promocional** (`campo-moeda`; um por tamanho, com o normal ao lado). Erro ao digitar e ao salvar. Prévia com de/por. Na lista, etiqueta **Promoção** e o filtro **Promoções** (sem ordem nem "Vai para a cozinha", que são da categoria). Em Categorias, a linha **Promoções · Automática** em primeiro, sem controles; a comum "Promoções" mostra "Promoções agora é automática: mova os produtos e exclua esta categoria". Criar ou renomear para "Promoções" é recusado na tela.
+- **Cliente** (`public/cliente/cliente.js`, `cliente.css`): aba e seção **Promoções** em primeiro (fora da busca, para o item não vir duas vezes); preço de/por e selo **Promoção** na lista, no detalhe e em cada tamanho. A sacola guarda o preço de quando o item entrou (`precoVisto`) e mostra "O preço mudou de R$ X para R$ Y." quando a promoção é ligada ou desligada depois.
+- **Equipe** (`garcom.js`, `pedido.js`, `personalizar.js`, `frente.js`): aba **Promoções** primeiro (garçom e Lançar pedido), preço promocional (também nos botões de tamanho) e a etiqueta **Promoção**, sem riscado. Na Frente de caixa, os itens em promoção vêm primeiro na busca, com a etiqueta, e "promo" na busca acha todos.
+- **Compartilhado** (`dados.js`): `precoBase` e `precoVitrine` passam a dar o preço de agora; novas `precoDoTamanho`, `emPromocao`, `etiquetaPromocao`, `precoDePor`, `categoriasComPromocoes`, `produtosDaCategoria`, `categoriasDoLancar`, `produtosDoLancar` e `abaDoLancar`. `promocao.js` entra antes do `dados.js` no cliente, garçom, painel e motoboy.
+
+**Efeito visível.**
+- Painel: cartão Promoção no produto; etiqueta laranja **Promoção** na lista e o filtro **Promoções**; linha automática em Categorias.
+- Cliente: **Promoções** é a primeira aba; o item mostra ~~R$ 20,00~~ **R$ 17,90** e o selo; a sacola avisa quando o preço mudou.
+- Garçom, Lançar pedido e Frente de caixa: aba Promoções primeiro, preço promocional e etiqueta.
+- Cozinha: nada muda (o item vai sem preço e sem a marca `promo`).
+- Vitrine e "Os mais pedidos": sem selo nem de/por; mostram o preço de agora.
+
+**Testes.** `test/promocao.test.js` (15): preço cobrado no pedido do cliente, no QR, no garçom, no Lançar pedido e pela rota com preço falso na tela; tamanho com e sem promoção no mesmo produto; adicionais com o normal; 14,99 × 3 com bacon de 2,50 = 52,47; desligar volta ao normal e o pedido e a rodada de antes ficam com o preço deles; recusa de igual, maior, zero, negativo, texto e ligado sem preço (também pela rota `PUT /cardapio`); a categoria automática não é gravada, aparece primeiro só com item em promoção e criar, renomear, o id reservado e o produto nele são recusados; a comum de antes continua; o cliente recebe o cardápio sem ela; cozinha sem preço e sem a marca; telas em `node:vm` (de/por, etiqueta, ordem, aba que some) e por texto; sacola com o aviso de preço mudado.
+
+**Conferência no navegador** (medido com dados falsos em 1280, 1366 e 390 px: sem rolagem lateral nas telas novas; o editor de produto com ingredientes já tinha 3 px a mais em 390 px antes desta mudança):
+1. Painel › Cardápio › Produtos › um lanche › **Promoção** › ligar › 17,90 › Salvar. A lista mostra a etiqueta e o filtro **Promoções**.
+2. Tente 20,00 (o normal) e 0,00: a mensagem aparece e nada é salvo.
+3. Um refrigerante por tamanho: preço promocional só na lata. O cardápio mostra "a partir de" com o de/por da lata; os outros tamanhos, o normal.
+4. Cardápio do cliente (celular): **Promoções** é a primeira aba; o lanche aparece lá e em Lanches com o de/por. Ponha na sacola.
+5. No painel, desligue a promoção. Na sacola do cliente, a linha mostra "O preço mudou de R$ 17,90 para R$ 20,00." e o subtotal muda.
+6. Garçom e Lançar pedido: aba Promoções primeiro, com a etiqueta. Frente de caixa: busque "promo".
+7. Categorias: a linha **Promoções · Automática**; tente criar "Promoções": recusado.
+8. Perfil Cozinha: Pedidos e Comandas sem valores, como antes.
+
+**Arquivos.** `public/compartilhado/js/promocao.js` (novo), `public/compartilhado/js/dados.js`, `public/compartilhado/js/personalizar.js`, `public/compartilhado/css/base.css`, `public/cliente/cliente.js`, `public/cliente/cliente.css`, `public/garcom/garcom.js`, `public/painel/cardapio.js`, `public/painel/pedido.js`, `public/painel/frente.js`, os `index.html` do cliente, garçom, painel e motoboy, `src/regras.js`, `src/loja.js`, `src/servicos.js`, `test/promocao.test.js` (novo). Documentos: `PLANO-CAIXA-E-CONFIGURACOES.md` (seção 26), `GUIA-ADMINISTRADOR.md` (2.11), `FOLHA-RAPIDA-ATENDENTE.md`, `FOLHA-RAPIDA-GARCOM.md`, `ROTEIRO-CARDAPIO-6-CATEGORIAS.md` (nota).
+
+**Junção com o lote `sacola-editar`.** Em `cliente.js`, `abrirProduto` mudou em duas linhas (preço e tamanhos com `precoDePor`), `renderCarrinho` ganhou uma linha (`avisoPrecoDaLinha`) e `adicionarASacola` não mudou; o `precoVisto` é marcado em `atualizarBarraSacola`. Em `garcom.js` e `pedido.js`, só a lista de abas, a lista de produtos e as etiquetas.
+
+**Junção com a `qualidade` (`b94253b`: velocidade das telas e botão Editar).**
+- `promocao.js` entra nos `index.html` como os outros arquivos e ganha o `?v=` do servidor (`src/versao-arquivos.js`, `comVersao`).
+- Na sacola, a linha mostra o preço, o aviso "O preço mudou" e o **Editar**, nessa ordem.
+- `trocarNaSacola`: a linha editada mantém o `precoVisto` só se continua com o mesmo produto e tamanho. Trocou o produto ou o tamanho, ou juntou com outra linha, o `precoVisto` sai e é marcado de novo com o preço de agora (`atualizarBarraSacola`), o que a pessoa acabou de ver no "Salvar alterações · R$ X". Assim não aparece aviso falso.
+- Juntar ao adicionar pelo cardápio (`adicionarASacola`) mantém o `precoVisto` da linha que já estava: aquelas unidades entraram com o preço antigo, e o aviso continua verdadeiro.
+- O "Salvar alterações · R$ X" do cliente e da janela compartilhada (`personalizar.js`) usa `precoBase`, que já dá o preço promocional.
+- Testes novos: em `test/sacola-cliente.test.js`, o botão com o preço promocional, trocar o tamanho, mexer só na quantidade, juntar no Editar e juntar ao adicionar; em `test/promocao.test.js`, a janela compartilhada com o preço promocional, inclusive por tamanho. Para isso, o contexto da tela do cliente em `sacola-cliente.test.js` passou a carregar `promocao.js`.
+- Folhas rápidas e plano: ficaram as duas linhas (a do Editar, depois a das Promoções).
+
+**Correções da revisão independente (07/12).** A revisão aprovou sem bloqueios; estas são as correções pedidas.
+1. **O cliente pagava mais do que viu.** Com o finalizar aberto, se a promoção fosse desligada, as linhas dos itens continuavam com o preço antigo e o servidor cobrava o novo sem avisar.
+   - O cliente agora manda o subtotal que o resumo mostrou (`subtotalVisto`) no pedido de entrega, na retirada e na rodada da mesa pelo QR (`comandas.lancar`, fora do conteúdo comparado).
+   - O servidor (`conferirSubtotalVisto` em `src/servicos.js`, chamado em `criarPedido` e `lancarNaComanda`) compara em centavos e responde 409 `preco_mudou` sem gravar nada: "O preço de um item mudou: o valor dos itens agora é R$ X. Confira o pedido e confirme novamente."
+   - Pedido sem o campo (tela antiga em cache) grava como antes.
+   - No cliente, o 409 tem o mesmo tratamento da taxa (`precoMudou`): busca o cardápio, mostra as linhas e o total novos e pede "Confirmar pedido".
+   - O `fomito:loja` passa a redesenhar também as linhas do resumo (`atualizarPrecosCheckout`), com o aviso "O preço de um item mudou. Confira o total.". O aviso só aparece quando o preço de uma linha mudou, e não quando uma linha saiu da sacola.
+2. **"Os mais pedidos"** passam a mostrar o de/por e o selo **Promoção**, como na lista.
+3. **Por tamanho, com a promoção fora do tamanho mais barato:** antes aparecia "a partir de R$ 8,00" sem riscado. Agora aparece o de/por do tamanho em promoção: "1 litro: ~~R$ 18,00~~ R$ 15,00". Cabe na linha em 390 px.
+4. **`precoVisto` com a janela aberta:** a linha guarda o preço que a janela do produto mostrou ao abrir. Se a promoção for desligada com a janela aberta, a sacola avisa que o preço mudou.
+5. **Roteiro do cardápio:** "Faça o passo 2 antes de ligar a primeira promoção; senão o cliente vê duas abas Promoções".
+6. **Testes:**
+   - em `test/promocao.test.js`:
+     - subtotal visto igual grava (também como texto "52,47");
+     - diferente, por 1 centavo, dá 409 `preco_mudou` sem gravar pedido nem comanda (entrega, retirada, QR e pela rota);
+     - sem o campo, grava;
+     - `editarPedido`, `venderNaFrente` e `acrescentarNaRetirada` cobram o preço promocional e põem a marca na 8ª posição;
+     - o teste que só buscava texto deu lugar a testes que rodam o código das telas num `node:vm`: abas, lista e mais pedidos do cliente; o seletor do Lançar pedido; a busca da Frente de caixa; o cartão Promoção do painel. O garçom e os `index.html` continuam conferidos por texto, porque a lista do garçom fica dentro de `abrirLancamento`;
+   - em `test/sacola-cliente.test.js`:
+     - o `precoVisto` da janela aberta;
+     - as linhas e o resumo do finalizar acompanhando a mudança de preço, sem aviso quando uma linha sai;
+     - o teste "o servidor confere o item editado" compara a linha sem o `precoVisto`, que agora vem da janela.
+7. **Editar um pedido já enviado mantém o preço do pedido** (decisão do Lucas, 07/12, a opção "Mantém o preço do pedido", registrada na seção 26 do plano). Antes, a edição recalculava tudo pelo cardápio de agora.
+   - `manterPrecosDoPedido` em `src/regras.js` é chamado no `editarPedido`. O preço original vem dos itens gravados no banco, nunca da tela.
+   - Linha com a mesma composição de uma linha do pedido mantém o preço unitário original. A composição é o produto, o nome (que leva o tamanho), os adicionais e a observação (que leva o SEM e o INCLUSO, ou seja, os ingredientes tirados e a escolha incluída).
+   - Até a quantidade original, vale o preço original. As unidades a mais viram uma linha separada com o preço de agora.
+   - Composição nova ou alterada entra com o preço de agora. A marca de promoção acompanha o preço.
+   - Sem mudança de preço no cardápio, o pedido fica exatamente como antes, sem dividir a linha.
+   - Os totais, a diferença, o caixa e o comprovante seguem o fluxo de sempre, com esses preços.
+   - O `acrescentarNaRetirada` já mantinha os itens que estavam no pedido.
+   - Limite: um produto renomeado depois do pedido conta como outra composição e entra com o preço de agora.
+   - Testes em `test/promocao.test.js`:
+     - promoção desligada e a edição acrescenta uma água: o lanche continua a 14,99 e a água entra no preço de agora;
+     - o lanche passa de 1 para 2: uma unidade a 14,99 e uma a 20,00;
+     - o adicional muda: a linha passa a 22,50;
+     - o preço mandado pela tela é ignorado;
+     - sem mudança de preço, o pedido fica igual;
+     - a regra sozinha, com observação, adicional e duas linhas iguais.
+   - Guia: `GUIA-ATENDENTE-CAIXA.md`, em Editar pedido.
+
+## Correção de data nos registros (07/12)
+
+Os lotes de hoje (velocidade das telas, Editar item antes de enviar e Promoção no produto) e o registro do banco separado do Teste foram anotados por engano com a data **08/12**. O trabalho e as decisões do Lucas são de **07/12/2026**. A data foi corrigida em 27 arquivos: documentos, comentários do código e títulos de testes. Os títulos dos commits já enviados continuam com 08/12, porque não se reescreve histórico enviado. Sem mudança de código.
+
+## Conferência do dono no servidor Teste (07/12)
+
+Com o servidor Teste na `2940d75` (branch `sistema-real`, banco separado), o Lucas testou e respondeu: "teste e funcionou". Vale para o botão Editar antes de enviar e para a Promoção no produto, que eram as novidades da versão.

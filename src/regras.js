@@ -1,6 +1,7 @@
 // Regras de negócio que precisam valer no servidor (o navegador não decide preço nem caixa).
 const { falhar, arred, numero, texto } = require('./util');
 const { tiradosDaObs } = require('../public/compartilhado/js/tirar-da-obs.js');
+const promocao = require('../public/compartilhado/js/promocao.js'); // 07/12: o preço promocional (o mesmo arquivo das telas)
 const formas = require('./formas'); // Etapa 5 · lote 2: as formas de pagamento vêm do cadastro
 
 /**
@@ -61,7 +62,10 @@ function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [], escolh
     tamanho = tamanhos.find((t) => t.id === String(tam ?? '')) || (tamanhos.length === 1 ? tamanhos[0] : null);
     if (!tamanho) falhar(400, `${p.nome}: escolha o tamanho.`);
   }
-  const base = tamanho ? tamanho.preco : p.preco;
+  /* Promoção (07/12): ligada e com preço promocional (no tamanho, quando tem), o item custa o promocional. Os adicionais
+     continuam com o preço normal. A tela não manda preço: o que vale é o cardápio de agora, e o item guarda o preço da hora. */
+  const promo = promocao.precoPromo(p, tamanho);
+  const base = promo ?? (tamanho ? tamanho.preco : p.preco);
   const preco = arred(base + escolhidos.reduce((s, e) => s + opcoes.find((a) => a.id === e).preco, 0));
   /* Ingredientes que o cliente tirou: viram "SEM alface" na observação, que já aparece
      no painel, no garçom, na notinha da cozinha e no acompanhamento */
@@ -79,7 +83,56 @@ function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [], escolh
     if (!incluso) falhar(400, `${p.nome}: ${String(p.escolha.titulo || 'escolha uma opção').replace(/^./, (c) => c.toLowerCase())}.`);
   }
   const obsFinal = [tirados.map((x) => `SEM ${x.toLowerCase()}`).join(', '), incluso ? `INCLUSO ${incluso.nome}` : '', texto(obs, 140)].filter(Boolean).join(' · ');
-  return { id: p.id, qtd: q, extras: escolhidos, obs: obsFinal, ...(tirados.length ? { sem: tirados } : {}), ...(incluso ? { escolha: incluso.id } : {}), ...(tamanho ? { tam: tamanho.id } : {}), preco, nome: tamanho ? `${p.nome} ${tamanho.nome}` : p.nome };
+  return { id: p.id, qtd: q, extras: escolhidos, obs: obsFinal, ...(tirados.length ? { sem: tirados } : {}), ...(incluso ? { escolha: incluso.id } : {}), ...(tamanho ? { tam: tamanho.id } : {}), preco, nome: tamanho ? `${p.nome} ${tamanho.nome}` : p.nome, ...(promo !== null ? { promo: true } : {}) };
+}
+
+/**
+ * O item montado no formato dos itens do pedido: [id, qtd, extras, obs, preço, nome, sem, promo].
+ * 7ª posição: os ingredientes tirados (null quando não tem e o item vai em promoção). 8ª (07/12): 1 = vendido em
+ * promoção, para um relatório no futuro. Sem promoção e sem ingrediente tirado, fica com 6 posições, como antes.
+ */
+const itemDoPedido = (i) => [i.id, i.qtd, i.extras, i.obs, i.preco, i.nome, ...(i.sem || i.promo ? [i.sem || null] : []), ...(i.promo ? [1] : [])];
+
+/**
+ * Editar um pedido já enviado (decisão do Lucas, 07/12, "Mantém o preço do pedido"): os itens que já estavam no pedido e
+ * não foram mexidos mantêm o preço com que foram pedidos; só o item novo ou alterado entra com o preço de agora.
+ *   originais: os itens GRAVADOS do pedido ([id, qtd, extras, obs, preço, nome, sem, promo]), nunca os da tela;
+ *   novos: os itens montados agora (montarItens), com o preço do cardápio de agora.
+ * Mesma composição = mesmo produto, nome (que leva o tamanho), adicionais e observação (que leva o SEM e o INCLUSO, ou
+ * seja, os ingredientes tirados e a escolha incluída). Até a quantidade original vale o preço original; as unidades a
+ * mais viram uma linha separada com o preço de agora. Sem mudança de preço no cardápio, nada muda (nem a divisão).
+ */
+const chaveDaComposicao = (id, nome, extras, obs) => JSON.stringify([Number(id), String(nome ?? ''), [...(Array.isArray(extras) ? extras : [])].map(String).sort(), String(obs ?? '')]);
+function manterPrecosDoPedido(originais, novos) {
+  const guardados = new Map(); // composição → [{ preco, qtd, promo }] na ordem do pedido
+  for (const o of Array.isArray(originais) ? originais : []) {
+    if (!Array.isArray(o) || !(Number(o[1]) > 0) || !Number.isFinite(Number(o[4]))) continue;
+    const k = chaveDaComposicao(o[0], o[5], o[2], o[3]);
+    if (!guardados.has(k)) guardados.set(k, []);
+    guardados.get(k).push({ preco: Number(o[4]), qtd: Number(o[1]), promo: o[7] === 1 });
+  }
+  const resultado = [];
+  for (const item of novos) {
+    const partes = [];
+    let falta = item.qtd;
+    const { promo: _p, ...semMarca } = item;
+    for (const g of guardados.get(chaveDaComposicao(item.id, item.nome, item.extras, item.obs)) || []) {
+      if (!falta) break;
+      if (!g.qtd) continue;
+      const q = Math.min(falta, g.qtd);
+      g.qtd -= q;
+      falta -= q;
+      partes.push({ ...semMarca, qtd: q, preco: g.preco, ...(g.promo ? { promo: true } : {}) }); // o preço com que foi pedido
+    }
+    if (falta) partes.push({ ...item, qtd: falta }); // as unidades a mais (ou a composição nova): o preço de agora
+    /* As partes da MESMA linha com o mesmo preço voltam a ser uma: sem mudança de preço no cardápio, o pedido fica como estava */
+    for (const p of partes) {
+      const igual = partes.indexOf(p) > 0 && resultado.at(-1);
+      if (igual && igual.preco === p.preco && !!igual.promo === !!p.promo) igual.qtd += p.qtd;
+      else resultado.push(p);
+    }
+  }
+  return resultado;
 }
 
 function montarItens(cardapio, itens, opcoes = {}) {
@@ -214,4 +267,4 @@ const servicoDaMesa = (comanda) => require('./servico').daComanda(comanda);
 /** O valor do serviço nos dois formatos de servicoDaMesa: número (Etapa 4, antes da Etapa 5) ou { bp, valor, aplicado } (Etapa 5). Lote 6c. */
 const valorDoServico = (sv) => Number(sv?.valor ?? sv) || 0;
 
-module.exports = { adicionaisDo, opcoesEscolha, soNaLoja, vaiParaCozinha, bolsasMotoboys, bolsasDe, montarItem, montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, podeAjustar, conferirTeto, semTetoDe, limiteDe, formasDaFrente, servicoDaMesa, valorDoServico, SO_ADMIN_AJUSTA, MAX_A_MAIS, FORMAS, VENDAS };
+module.exports = { adicionaisDo, opcoesEscolha, soNaLoja, vaiParaCozinha, bolsasMotoboys, bolsasDe, montarItem, montarItens, itemDoPedido, manterPrecosDoPedido, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, podeAjustar, conferirTeto, semTetoDe, limiteDe, formasDaFrente, servicoDaMesa, valorDoServico, SO_ADMIN_AJUSTA, MAX_A_MAIS, FORMAS, VENDAS };

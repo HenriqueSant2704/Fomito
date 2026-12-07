@@ -66,19 +66,20 @@ app.get(['/portal', '/painel', '/garcom', '/motoboy', '/cliente'], (req, res, ne
 });
 
 /* Velocidade (07/12): as telas (HTML) saem com a versão publicada em cada .js e .css (ex.: painel.js?v=3f2a…).
-   O HTML continua sem guardar (no-cache): depois de uma publicação ele já traz a versão nova, e os arquivos com ?v=
-   ficam guardados no navegador. Antes, cada arquivo era conferido com o servidor a cada abertura (uma ida e volta por
-   arquivo, mais de 50 no painel). */
-const VERSAO_ARQUIVOS = require('crypto').createHash('sha256')
-  .update(String(process.env.RENDER_GIT_COMMIT || `local-${Date.now()}`)).digest('hex').slice(0, 10);
-const comVersao = (html) => html.replace(/(["'])((?!https?:|\/\/)[\w./-]+\.(?:js|css))\1/g, (_, aspas, url) => `${aspas}${url}?v=${VERSAO_ARQUIVOS}${aspas}`);
+   O HTML continua sem guardar (no-cache): depois de uma publicação ele já traz a versão nova, e os arquivos com a versão
+   atual ficam guardados no navegador. Antes, cada arquivo era conferido com o servidor a cada abertura (uma ida e volta
+   por arquivo, mais de 50 no painel). Regras e correções da revisão (07/12) em src/versao-arquivos.js. */
+const versaoArquivos = require('./versao-arquivos');
+const PRODUCAO = process.env.NODE_ENV === 'production';
+const VERSAO_ARQUIVOS = versaoArquivos.versaoDosArquivos();
+const comVersao = (html) => versaoArquivos.comVersao(html, VERSAO_ARQUIVOS);
 const htmlGuardado = new Map();
 app.get(['/cliente/', '/cliente/index.html', '/painel/', '/painel/index.html', '/garcom/', '/garcom/index.html', '/motoboy/', '/motoboy/index.html', '/portal/', '/portal/index.html'], (req, res, next) => {
   const tela = req.path.split('/')[1];
   let html = htmlGuardado.get(tela);
   if (!html) {
     try { html = comVersao(fs.readFileSync(path.join(PUBLIC, tela, 'index.html'), 'utf8')); } catch { return next(); }
-    if (process.env.NODE_ENV === 'production') htmlGuardado.set(tela, html); // local: lê de novo a cada vez (edição na hora)
+    if (PRODUCAO) htmlGuardado.set(tela, html); // local: lê de novo a cada vez (edição na hora)
   }
   res.set('Cache-Control', 'no-cache');
   res.type('html').send(html);
@@ -87,10 +88,10 @@ app.get(['/cliente/', '/cliente/index.html', '/painel/', '/painel/index.html', '
 app.use(express.static(PUBLIC, {
   extensions: ['html'],
   setHeaders: (res, arquivo) => {
-    if (!/\.(html|js|css)$/.test(arquivo)) return;
-    /* Com a versão no endereço, o arquivo não muda nunca: guarda por 1 ano sem conferir */
-    const versao = res.req?.query?.v;
-    res.set('Cache-Control', versao && !arquivo.endsWith('.html') ? 'public, max-age=31536000, immutable' : 'no-cache');
+    /* Guarda por 1 ano sem conferir só em produção e só com a versão DESTE servidor na ?v= (revisão 07/12: numa
+       publicação, uma instância velha não pode entregar o arquivo antigo com a chave nova). O resto: no-cache. */
+    const cache = versaoArquivos.cacheDoArquivo(arquivo, res.req?.query?.v, { versao: VERSAO_ARQUIVOS, producao: PRODUCAO });
+    if (cache) res.set('Cache-Control', cache);
   },
 }));
 

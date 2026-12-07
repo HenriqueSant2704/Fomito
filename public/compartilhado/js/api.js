@@ -499,7 +499,9 @@ window.Fomito = window.Fomito || {};
 
   /* Velocidade (07/12): antes cada arquivo só começava a baixar depois que o anterior chegava (40 idas e voltas
      ao servidor no painel, uns 9 segundos no Render). Agora todos começam a baixar juntos, já enquanto o estado
-     chega (preload), e rodam na MESMA ordem da lista (async = false garante a ordem de execução). */
+     chega (preload). Revisão (07/12): rodam um de cada vez, na ordem da lista (o laço em iniciar); como já estão
+     baixados, cada um entra na hora, e se um falhar os seguintes nem rodam (não ficam sem as dependências por
+     baixo da tela de erro). */
   function adiantarScripts(scripts) {
     try {
       for (const src of scripts) {
@@ -511,7 +513,6 @@ window.Fomito = window.Fomito || {};
       }
     } catch { /* navegador sem preload: os arquivos baixam na hora de rodar, como antes */ }
   }
-  const carregarScripts = (scripts) => Promise.all(scripts.map(carregarScript));
 
   /* ---------- Tela de carregamento ----------
      Aparece na hora, com a marca do restaurante (guardada da última visita),
@@ -640,7 +641,7 @@ window.Fomito = window.Fomito || {};
     try {
       await abrirComTentativas();
       guardarMarca();
-      await carregarScripts(scripts);
+      for (const src of scripts) await carregarScript(src); // um de cada vez: se um falhar, os seguintes não rodam (revisão 07/12)
     } catch (err) {
       return telaDeErro(err.message);
     }
