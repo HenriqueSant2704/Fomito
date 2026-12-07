@@ -343,6 +343,8 @@ Achado junto: nesse mesmo perfil, os botões **Cancelar este pedido** e **Cancel
 
 **Situação (07/12).** Continua aberta. Está no `PACOTE-PUBLICACAO.md` (1.2) como o primeiro passo do Miguel antes do dia. O banco do Teste também decide o item 1.6 do pacote: o Teste só passa para a `qualidade` com um banco separado do da produção.
 
+**Atualização (08/12).** O Lucas confirmou que o servidor Teste usa **banco separado** do da produção. O Teste publica a branch `sistema-real`, que o Miguel mantém igual à `qualidade` (em 08/12, `0e171d8`). O item 1.6 do pacote está atendido quanto ao banco. Continua aberto saber qual commit a produção roda: a `main` recebeu a `qualidade` de 06/12 (`c4298ad`) pela PR #36, em 07/12. O cardápio do Teste ainda está nas 15 categorias, porque as 6 categorias são dado e não código (D15: aplicar pelo painel, passo a passo A a E do `RELATORIO-MUDANCAS.md`).
+
 ### 30. Combinar o próximo merge na `main`
 
 **Contexto.** Se o Miguel estiver certo, a `main` está à frente da produção. Um deploy da `main` na produção, manual ou automático, publicaria a `30fbea2` sem backup, sem caixa zerado, sem as variáveis novas e sem o teste com a equipe. O congelamento combinado também foi quebrado pelo PR #35.
