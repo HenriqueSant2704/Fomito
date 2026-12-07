@@ -899,7 +899,7 @@ Para valer como trava: em GitHub › Settings › Branches, proteger a `main` co
 A primeira rodada no GitHub é a prova de que o arquivo funciona (não dá para rodar o Actions aqui).
 
 **Situação depois do PR #35:**
-- O workflow está na `qualidade` (`da85504`), mas **ainda não está na `main`**. A 1ª rodada acontece no PR `qualidade` → `main`.
+- O workflow está na `qualidade` (`da85504`, ajustado em `3e613ee`), mas **ainda não está na `main`**. A 1ª rodada acontece no PR `qualidade` → `main`.
 - **Pedir a quem é administrador do repositório** (Henrique ou Miguel) que ligue o Actions e proteja a `main` com o check **Testes**.
 - **Fixar as versões do CI nas da produção:**
   - PostgreSQL do CI na versão do Neon (hoje o arquivo usa `postgres:18`; versão do Neon **a confirmar**, seção 7);

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Situação | Lista para o dono, em 07/12/2026, com a branch `qualidade` em `e211364` (Etapas 3, 4 e 5 e Lote 3 completo; 688 testes) |
+| Situação | Lista para o dono, em 07/12/2026, com a branch `qualidade` em `e211364` (Etapas 3, 4 e 5 e Lote 3 completo; 688 testes). **Acréscimo depois do PR #35:** a `main` está em `30fbea2` desde 06/12 às 18:34; a candidata é a `da85504` (847 testes). Itens novos 29 a 32 (seção E) |
 | De onde vieram | `RELATORIO-MUDANCAS.md` (revisões finais e lotes 6b, 6c, 10b e 10c; "Pontos para o dono decidir"), `ETAPA4-PLANO-TECNICO.md`, `ETAPA5-PLANO-TECNICO.md` ("A confirmar com o dono"), `PLANO-DE-PUBLICACAO.md` (decisões D4 a D23), `ensaio/ENSAIO-CAIXA-ZERADO-LOCAL.md` e `PROPOSTA-CATEGORIAS-CARDAPIO.md` |
 | Como responder | Basta o número e a letra da opção (ex.: "1B, 2A, 5A"). Cada resposta vai para o `PLANO-CAIXA-E-CONFIGURACOES.md`, como as outras decisões |
 
@@ -37,6 +37,10 @@ Nenhuma destas perguntas impede o sistema de funcionar. Sem resposta, ele sai **
 | 21 | Combinados com o Miguel (congelamento e estoque no Teste) | Não combinados | Combinar | Antes de publicar |
 | 22 | Sugestões do ensaio do caixa zerado | Não aplicadas | Aplicar as 3 | Antes do ensaio final |
 | 23 | Sugestões de nome e destaque no cardápio | Não aplicadas | Opcional | Quando quiser |
+| 29 | Confirmar com o Miguel qual serviço publica a `main` e o commit da produção | Não se sabe | Confirmar por escrito e no painel do Render | Já |
+| 30 | Combinar o próximo merge na `main` (ela pode estar à frente da produção) | Nada combinado | Nenhum merge nem deploy na `main` sem combinar | Já |
+| 31 | Branch do Neon anterior a 18:34 de 06/12 | Não existe | Criar, se o Neon tiver recebido a `30fbea2` (a confirmar) | Depois do item 32 |
+| 32 | Conferência só de leitura no Neon | Não feita | Autorizar (você roda, ou o Claude com o seu GO no momento) | Já |
 
 ---
 
@@ -281,7 +285,8 @@ Achado junto: nesse mesmo perfil, os botões **Cancelar este pedido** e **Cancel
 - não subir nada na `main` de dois dias antes da publicação até o fim do caixa zerado;
 - a lista do que ele subiu desde 02/12, para juntar na `qualidade`;
 - se ele quer o estoque ligado (`ESTOQUE=1`) no serviço "Teste" do Render;
-- o acesso de escrita da conta do dono no GitHub (D5).
+- o acesso de escrita da conta do dono no GitHub (D5);
+- depois do PR #35: o congelamento de novo, o serviço e o commit da produção (item 29) e o próximo merge na `main` (item 30).
 
 **Recomendação.** Combinar tudo na mesma conversa, por escrito.
 
@@ -309,6 +314,48 @@ Achado junto: nesse mesmo perfil, os botões **Cancelar este pedido** e **Cancel
 **Recomendação.** Opcional. O dono muda pelo painel quando quiser.
 
 **Se não responder.** Fica como está.
+
+---
+
+## E. Depois do PR #35 (06/12, 18:34)
+
+**O que é certo:** a `main` recebeu o PR #35 (`30fbea2`) às 18:34 de 06/12. **O que o Miguel disse:** ele não alterou a produção, só o serviço Teste do Render. **O que não se sabe:** qual serviço do Render publica a `main` e qual commit a produção roda. O `render.yaml` diz que o serviço "fomito" publica a `main` sozinho, mas a produção pode estar em outro branch ou com o publicar automático desligado no painel. `PLANO-DE-PUBLICACAO.md`, quadro do início e 1.8.
+
+### 29. Confirmar com o Miguel qual serviço publica a `main` e o commit da produção
+
+**Contexto.** O plano tem dois caminhos. Com a produção na `d29f3b4`, vale o caminho original. Com a produção na `30fbea2`, vale o caminho novo, e a `30fbea2` subiu sem backup, sem caixa zerado e sem as variáveis novas. Também é preciso saber qual banco o serviço Teste usa: se for o Neon da produção, o Neon recebeu a `30fbea2` mesmo com a produção parada na `d29f3b4`.
+
+**Recomendação.** Pedir ao Miguel, por escrito: o serviço e o branch de produção no Render, se o publicar automático está ligado, o commit do último deploy e o banco do serviço Teste. Conferir no painel do Render (Settings › Branch e Auto-Deploy; Events).
+
+**Se não responder.** A próxima publicação não tem como ser planejada com segurança.
+
+### 30. Combinar o próximo merge na `main`
+
+**Contexto.** Se o Miguel estiver certo, a `main` está à frente da produção. Um deploy da `main` na produção, manual ou automático, publicaria a `30fbea2` sem backup, sem caixa zerado, sem as variáveis novas e sem o teste com a equipe. O congelamento combinado também foi quebrado pelo PR #35.
+
+**Recomendação.** Combinar com o Miguel, junto com o item 21: nada entra na `main` e nada é publicado na produção até os testes terminarem; o próximo merge é o da publicação, no dia marcado, com o seu GO. Se o Claude fizer a próxima publicação, registrar isso também.
+
+**Se não responder.** Qualquer merge ou deploy na `main` pode publicar sem os cuidados do plano.
+
+### 31. Branch do Neon anterior a 18:34
+
+**Contexto.** Se o Neon recebeu a `30fbea2` (pela produção ou por um Teste ligado ao mesmo banco), não existe backup do estado de antes, o da `d29f3b4`. O Neon permite criar um branch de um ponto passado, mas só dentro da janela de histórico do plano, que pode ser curta. Criar o branch não muda os dados de produção. **A confirmar:** se o Neon recebeu a `30fbea2` (item 32) e a janela de histórico do plano.
+
+**Opções.** A: criar o branch do ponto 18:30 de 06/12, se o item 32 mostrar a `30fbea2` no Neon. B: não criar.
+
+**Recomendação.** A, só se o item 32 mostrar a `30fbea2` no Neon. Se o Neon estiver na `d29f3b4`, não é preciso.
+
+**Se não responder.** Quando a janela passar, o estado `d29f3b4` só existe no que o Neon ainda guardar (se guardar).
+
+### 32. Conferência só de leitura no Neon
+
+**Contexto.** São consultas que só leem (`PLANO-DE-PUBLICACAO.md`, 1.8). Mostram se o Neon recebeu a `30fbea2` e, se recebeu, se a subida completou: marcos, perfis, formas, atendentes ligados, a regra de origem com `taxa`, `clientes.conta_desde`, regras de `usuarios` sem duplicata e se há dia aberto (com ou sem a marca nova).
+
+**Opções.** A: você roda e manda o resultado. B: o Claude roda, com o seu GO no momento e a URL do Neon numa variável da sessão.
+
+**Recomendação.** Fazer já, por A ou B. A resposta do item 31 depende dela.
+
+**Se não responder.** Não se sabe em que estado está o banco da produção.
 
 ---
 
