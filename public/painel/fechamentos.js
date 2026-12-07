@@ -105,11 +105,11 @@ function linhaSessaoFech(s) {
     <div class="fech-sessao ${bolsa ? "" : "fech-sessao--gaveta"}">
       <div class="fech-sessao__topo">
         <span class="fin-conta__icone">${icone(bolsa ? (s.pessoaTipo === "garcom" ? "mesa" : "entrega") : "dinheiro")}</span>
-        <div class="pilha" style="gap:0;min-width:0;flex:1">
+        <div class="pilha gap-0 min-0 flex-1">
           <span class="forte">${escFech(nomeSessao(s))}</span>
           <span class="pequeno fraco">Aberto por ${escFech(s.abertaPor || "-")} às ${horaCaixa(s.abertaEm)} · fechado por ${escFech(s.fechadaPor || "-")} · ${quandoFech(s.fechadaEm)}</span>
         </div>
-        <span class="linha" style="gap:6px;flex-wrap:wrap;justify-content:flex-end">${tagDifFech(s.diferenca, s.ajustado)}${tagRevisado(s)}${tagTravado(s)}</span>
+        <span class="linha gap-6 quebra" style="justify-content:flex-end">${tagDifFech(s.diferenca, s.ajustado)}${tagRevisado(s)}${tagTravado(s)}</span>
         ${botaoAjusteFech(s)}
         ${pode("financeiro.gerenciar") ? `<button class="btn btn--contorno btn--sm" data-revisar-sessao="${s.id}" title="Corrige o valor contado em caso de erro de contagem ou valor localizado depois">${icone("editar", "ic--sm")} Revisar contagem</button>` : ""}
       </div>
@@ -214,7 +214,7 @@ function listaTravasHtml() {
     <div class="fech-meses fech-meses--janela">
       ${fech.travas.meses.slice(0, 12).map((m) => `
         <div class="fech-mes ${m.travado ? "fech-mes--travado" : ""}">
-          <div class="pilha" style="gap:2px;min-width:0">
+          <div class="pilha gap-2 min-0">
             <span class="forte">${maiuscula(m.nome)}</span>
             <span class="pequeno fraco">${m.travado ? `Travado por ${escFech(m.por)} em ${quandoFech(m.em)}` : m.em ? `Destravado por ${escFech(m.por)}: “${escFech(m.motivo)}”` : "Aberto para correções"}</span>
           </div>
@@ -237,7 +237,7 @@ async function janelaTravasFech() {
   }
   const camada = janelaFin("Travar mês", `
     <p class="suave pequeno">Com o mês travado, nenhum registro com data no período pode ser lançado, cancelado, editado ou revisado. Somente o administrador pode destravá-lo, informando o motivo.</p>
-    <div class="pilha" style="gap:10px" data-lista-travas>${listaTravasHtml()}</div>`, () => {}, { largura: 560 });
+    <div class="pilha gap-10" data-lista-travas>${listaTravasHtml()}</div>`, () => {}, { largura: 560 });
   const redesenhar = () => { const lista = $("[data-lista-travas]", camada); if (lista) lista.innerHTML = listaTravasHtml(); };
   camada.addEventListener("click", (e) => {
     if ($("[data-confirma-trava]")) return; // a confirmação de um mês já está aberta
@@ -509,7 +509,7 @@ function kpisFech(lista) {
 /* Dinheiro ou cartão: o selo do resultado e, embaixo, contado × deveria ter */
 function celulaConfFech(c, revisado = false) {
   return `<div class="fech-conf">
-    <span class="linha" style="gap:4px;flex-wrap:wrap">${tagDifFech(c.dif, c.aj)}${revisado ? `<span class="tag tag--roxo" title="Diferença revisada depois do fechamento">${icone("editar", "ic--sm")} Revisado</span>` : ""}</span>
+    <span class="linha gap-4 quebra">${tagDifFech(c.dif, c.aj)}${revisado ? `<span class="tag tag--roxo" title="Diferença revisada depois do fechamento">${icone("editar", "ic--sm")} Revisado</span>` : ""}</span>
     <span class="pequeno fraco num" title="Contado ${moedaFech(c.contado)} · esperado ${moedaFech(c.esperado)}">${moedaFech(c.contado)} <span class="fech-de">de</span> ${moedaFech(c.esperado)}</span>
     ${c.id && c.dif + (c.aj || 0) && podeAjustarFech() ? `<button class="link pequeno fech-ajustar" data-ajustar-sessao="${c.id}">${icone("ajustes", "ic--sm")} Fazer ajuste</button>` : ""}
   </div>`;
@@ -522,27 +522,31 @@ function linhaFech(a) {
   const restos = restosFech(a, onde);
   const falta = restos.some((d) => d < 0), sobra = restos.some((d) => d > 0);
   const mesmoDia = new Date(s.fechadaEm).toDateString() === new Date(s.abertaEm).toDateString();
-  const depois = [s.levouCofre ? `${moedaFech(s.levouCofre)} repassados para ${escFech(s.levouPara || "o cofre")}` : "", s.outrosPara ? `cartão e Pix repassados para ${escFech(s.outrosPara)}` : ""].filter(Boolean).join(" · ");
+  /* "Bolsa de Zé · motoboy": o nome numa linha e o papel (motoboy ou garçom) desce para a linha de baixo */
+  const [nomeCx, ...resto] = String(a.nome || "").split(" · ");
+  const papelCx = resto.join(" · ");
+  const subCx = [papelCx, (s.usuarios || []).length ? `usuários: ${s.usuarios.join(", ")}` : s.papel === "bolsa" ? "bolsa (sistema anterior)" : "toda a equipe"].filter(Boolean).join(" · ");
+  /* Repasses do fechamento: ficam no title de "Fechado por" (texto puro; o escFech é feito ao montar o title) */
+  const depois = [s.levouCofre ? `${moedaFech(s.levouCofre)} repassados para ${s.levouPara || "o cofre"}` : "", s.outrosPara ? `Cartão e Pix repassados para ${s.outrosPara}` : ""].filter(Boolean).join(" · ");
   return `
     <tr class="linha-clicavel fechamento-linha ${falta ? "fech-linha--faltou" : sobra ? "fech-linha--sobrou" : ""}" ${s.turno ? `data-ver-dia="${s.turno}" title="Ver o dia deste fechamento"` : ""}>
       <td>
         <div class="fech-dia">
           <span class="forte">${dataCaixa(s.abertaEm).replace(/^./, (l) => l.toUpperCase())}</span>
           <span class="pequeno fraco num">${horaCaixa(s.abertaEm)} – ${mesmoDia ? "" : `${dataCaixa(s.fechadaEm)} `}${horaCaixa(s.fechadaEm)}</span>
-          ${a.travado ? `<span class="linha" style="gap:4px;flex-wrap:wrap">${tagTravado(s)}</span>` : ""}
+          ${a.travado ? `<span class="linha gap-4 quebra">${tagTravado(s)}</span>` : ""}
         </div>
       </td>
       <td>
-        <div class="fech-caixa"><span class="forte">${escFech(a.nome)}</span><span class="pequeno fraco">${(s.usuarios || []).length ? `usuários: ${escFech(s.usuarios.join(", "))}` : s.papel === "bolsa" ? "bolsa (sistema anterior)" : "toda a equipe"}</span></div>
+        <div class="fech-caixa" title="${escFech(`${nomeCx} · ${subCx}`)}"><span class="forte">${escFech(nomeCx)}</span><span class="pequeno fraco fech-caixa__sub">${escFech(subCx)}</span></div>
       </td>
       <td class="dir"><b class="num">${moedaFech(a.vendas)}</b>${a.qtdVendas ? `<span class="pequeno fraco fech-sub">${a.qtdVendas} ${a.qtdVendas === 1 ? "venda" : "vendas"}</span>` : ""}</td>
       <td>${celulaConfFech(a.dinheiro, a.revisado)}</td>
       <td>${a.cartao && !a.cartao.vazio ? celulaConfFech(a.cartao) : a.teveCartao ? `<span class="tag tag--cinza" title="O extrato da maquininha não foi conferido">Não conferido</span>` : `<span class="pequeno fraco">Sem pagamentos em cartão</span>`}</td>
       <td class="dir num suave">${moedaFech(a.pix)}</td>
       <td>
-        <div class="fech-quem">
-          <span class="linha" style="gap:8px"><span class="avatar-mini">${escFech(iniciaisCaixa(a.fechou))}</span><span>${escFech(a.fechou)}</span></span>
-          ${depois ? `<span class="pequeno fraco">${depois}</span>` : ""}
+        <div class="fech-quem" ${depois ? `title="${escFech(depois)}"` : ""}>
+          <span class="linha gap-8"><span class="avatar-mini">${escFech(iniciaisCaixa(a.fechou))}</span><span class="fech-quem__nome">${escFech(a.fechou)}</span></span>
           ${a.obs.length ? `<span class="pequeno fraco fech-obs" title="${escFech(a.obs.join(" · "))}">${icone("info", "ic--sm")}<span>${escFech(a.obs.join(" · "))}</span></span>` : ""}
         </div>
       </td>
@@ -568,12 +572,10 @@ function linhaMesFech(mes, itens) {
 function tabelaFech(lista) {
   const f = filtroFech();
   if (!lista.length) {
-    return `<div class="fech-vazio">
-      <span class="fech-vazio__icone">${icone("busca")}</span>
-      <span class="forte">${fech.lista?.length ? "Nenhum fechamento com estes filtros" : "Nenhum caixa fechado neste período"}</span>
-      <span class="pequeno suave">${fech.lista?.length ? "Remova algum filtro ou selecione outro período." : "Selecione outro período nos filtros acima."}</span>
-      ${filtrosLigadosFech() ? `<button class="btn btn--contorno btn--sm" data-fech-limpar>Limpar filtros</button>` : ""}
-    </div>`;
+    return Fomito.vazio(fech.lista?.length ? "Remova algum filtro ou selecione outro período." : "Selecione outro período nos filtros acima.", {
+      icone: "busca", titulo: fech.lista?.length ? "Nenhum fechamento com estes filtros" : "Nenhum caixa fechado neste período",
+      acao: filtrosLigadosFech() ? `<button class="btn btn--contorno btn--sm" data-fech-limpar>Limpar filtros</button>` : "",
+    });
   }
   const porData = f.ordem === "recentes" || f.ordem === "antigos";
   let corpo = "";
@@ -602,7 +604,7 @@ const periodoTextoFech = () => {
 /* O miolo (números + lista): redesenhado sozinho enquanto a pessoa digita, para o campo não perder o foco */
 function resultadoFechHtml() {
   if (faltaDataFech()) return `<div class="card painel-card"><p class="suave rel-vazio">Selecione as datas inicial e final.</p></div>`;
-  if (fech.lista === null) return `<div class="card painel-card"><p class="suave rel-vazio">Carregando os fechamentos…</p></div>`;
+  if (fech.lista === null) return `<div class="card painel-card">${Fomito.carregando("Carregando os fechamentos…")}</div>`;
   const { todos, lista } = resultadoFech();
   const filtrado = lista.length !== todos.length;
   return `
@@ -610,7 +612,7 @@ function resultadoFechHtml() {
     <div class="card painel-card">
       <div class="painel-card__topo">
         <h3>${filtrado ? `${lista.length} de ${todos.length} fechamentos` : `${todos.length} ${todos.length === 1 ? "fechamento" : "fechamentos"}`} <span class="suave" style="font-weight:500">· ${periodoTextoFech()}</span></h3>
-        ${lista.length ? `<button class="btn btn--contorno btn--sm" data-fech-csv title="Planilha para o Excel com a lista filtrada">${icone("nota", "ic--sm")} CSV</button>` : ""}
+        ${lista.length ? Fomito.menuExportar([{ texto: "Planilha (CSV)", icone: "nota", dados: "data-fech-csv", title: "Planilha para o Excel com a lista filtrada" }]) : ""}
       </div>
       ${fech.erro ? `<p class="form-erro">${escFech(fech.erro)}</p>` : ""}
       ${tabelaFech(lista)}
@@ -755,7 +757,7 @@ async function janelaAjusteFech(id) {
         const desfeito = a.status !== "ativo";
         return `<div class="fech-ajuste ${desfeito ? "fech-ajuste--desfeito" : ""}">
           <span class="fech-ajuste__sinal ${a.direcao === "entrada" ? "valor-entrada" : "valor-saida"}">${icone(a.direcao === "entrada" ? "mais" : "menos", "ic--sm")}</span>
-          <div class="pilha" style="gap:0;min-width:0;flex:1">
+          <div class="pilha gap-0 min-0 flex-1">
             <span><b class="num">${a.direcao === "entrada" ? "Entrada" : "Saída"} de ${moedaFech(a.valor)}</b>${desfeito ? ` <span class="tag tag--cinza">Desfeito</span>` : ""}</span>
             <span class="pequeno fraco">${escFech(a.usuario || "-")} · ${quandoFech(a.criadoEm)}${a.detalhes?.obs ? ` · “${escFech(a.detalhes.obs)}”` : ""}${desfeito && a.cancelado ? ` · desfeito por ${escFech(a.cancelado.por)}` : ""}</span>
           </div>

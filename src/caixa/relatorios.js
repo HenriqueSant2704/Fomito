@@ -8,6 +8,9 @@
 //   sessoes    → 10.4 sessões e fechamentos: esperado, contado, diferença, revisões; sobras e faltas por pessoa
 //   formas     → 10.5 entradas por forma de pagamento
 //   descontos  → descontos e valores a mais dados nas vendas (item 20), com o motivo
+//   vendas     → Relatórios › Vendas (07/12): o Total de vendas do período por dia, forma, canal, categoria e produto
+//   lista      → as vendas de uma forma ou de um dia (o detalhe ao tocar numa linha ou numa barra)
+//   equipe     → descontos e cancelamentos por pessoa (07/12)
 //
 // A conta sempre fecha (critério 12): saldo inicial + entradas − saídas (+ repasses) = saldo final.
 //   • O saldo NUNCA muda com "Ignorar repasses" (critério 6): ele é a soma de todos os movimentos ativos.
@@ -188,10 +191,10 @@ async function diario(q, usuario) {
 /* ---------- 10.3 Saldo por caixa numa data ---------- */
 async function saldos(q, usuario) {
   const f = await filtro(q, usuario, { comPeriodo: false });
-  const hoje = dia();
-  const data = q.data || hoje;
+  /* Sem data: o saldo de agora (o fim do dia do relógio, que inclui tudo até aqui, também depois da meia-noite) */
+  const data = q.data || dia();
   if (!diaValido(data)) falhar(400, 'Escolha a data.');
-  if (data > hoje) falhar(400, 'A data não pode ser no futuro.');
+  if (data > dia()) falhar(400, 'A data não pode ser no futuro.');
   const { rows } = await db.query(`
     SELECT caixa,
       COALESCE(sum(CASE WHEN direcao = 'entrada' THEN valor ELSE -valor END) FILTER (WHERE data <= $2), 0) AS na_data,
@@ -304,37 +307,55 @@ async function formas(q, usuario) {
 async function servico(q, usuario) {
   const f = await filtro(q, usuario);
   const { rows } = await db.query(`
-    SELECT m.valor, m.comanda, m.detalhes->'servico' AS servico FROM caixa_movimentos m JOIN caixa_categorias cat ON cat.id = m.categoria
+    SELECT m.valor, m.comanda, m.data::text AS data, m.detalhes->'servico' AS servico FROM caixa_movimentos m JOIN caixa_categorias cat ON cat.id = m.categoria
     WHERE m.caixa = ANY($1::int[]) AND m.status = 'ativo' AND m.origem = 'venda' AND cat.codigo = 'taxa_servico' AND m.data BETWEEN $2 AND $3`,
   [f.caixas, f.periodo.de, f.periodo.ate]);
   /* Lote 9b (revisão): a parte do serviço paga no CONVÊNIO não entra no caixa, mas é dos garçons: vem das comandas fechadas
      no período (dados.pagamentosConvenio[].servico, com os pesos), só com todos os caixas (ela não está em caixa nenhum) */
-  const { rows: conv } = f.todos ? await db.query(`
-    SELECT c.numero AS comanda, p AS pagamento FROM comandas c, jsonb_array_elements(COALESCE(c.dados->'pagamentosConvenio', '[]'::jsonb)) p
-    WHERE NOT c.aberta AND (p->>'servico') IS NOT NULL AND (c.fechada_em AT TIME ZONE '${require('./dinheiro').FUSO}')::date BETWEEN $1 AND $2`,
+  /* Revisão de 07/12: o dia é o dia da loja da hora do pagamento (o mesmo da Visão geral e de Vendas: src/caixa/vendas.js);
+     depois da meia-noite, a mesa fechada ainda é do dia anterior até a virada. Sem a hora, o dia da loja do fechamento. */
+  const FUSO_ = require('./dinheiro').FUSO;
+  const { rows: convTodos } = f.todos ? await db.query(`
+    SELECT c.numero AS comanda, (extract(epoch FROM c.fechada_em) * 1000)::bigint AS fechada, p AS pagamento FROM comandas c, jsonb_array_elements(COALESCE(c.dados->'pagamentosConvenio', '[]'::jsonb)) p
+    WHERE NOT c.aberta AND c.fechada_em >= ($1::date - 1)::timestamp AT TIME ZONE '${FUSO_}' AND c.fechada_em < ($2::date + 2)::timestamp AT TIME ZONE '${FUSO_}'
+      AND (p->>'servico') IS NOT NULL`,
   [f.periodo.de, f.periodo.ate]) : { rows: [] };
+  const diaDaLoja = (ms) => require('../turno').diaDaLoja(Number(ms));
+  const conv = convTodos.map((x) => ({ ...x, data: diaDaLoja(Number(x.pagamento.hora) > 0 ? x.pagamento.hora : x.fechada) }))
+    .filter((x) => x.data >= f.periodo.de && x.data <= f.periodo.ate);
   /* Lote 9b: agrupa pelo LOGIN quando há (o nome atual vem da equipe: garçom renomeado continua o mesmo); senão, pelo nome */
   const { rows: equipe } = await db.query('SELECT usuario, nome FROM usuarios');
   const nomeAtual = Object.fromEntries(equipe.map((u) => [String(u.usuario).toLowerCase(), u.nome]));
   const por = new Map();
-  const somar = (p, comanda, onde) => {
+  /* 07/12 (Relatórios › Equipe): o detalhe de cada garçom, mesa por mesa (comanda, dia e o serviço dele nela) */
+  const somar = (p, comanda, onde, data) => {
     const k = p.usuario ? `u:${String(p.usuario).toLowerCase()}` : `n:${p.nome || ''}`;
-    if (!por.has(k)) por.set(k, { nome: (p.usuario && nomeAtual[String(p.usuario).toLowerCase()]) || p.nome || 'Sem garçom', ...(p.usuario ? { usuario: p.usuario } : {}), valor: 0, noCaixa: 0, noConvenio: 0, mesas: new Set() });
+    if (!por.has(k)) por.set(k, { nome: (p.usuario && nomeAtual[String(p.usuario).toLowerCase()]) || p.nome || 'Sem garçom', ...(p.usuario ? { usuario: p.usuario } : {}), valor: 0, noCaixa: 0, noConvenio: 0, mesas: new Set(), detalhe: new Map() });
     const g = por.get(k);
     const v = Number(p.valor) || 0;
     g.valor += v;
     g[onde] += v;
-    if (comanda != null) g.mesas.add(comanda);
+    if (comanda != null) {
+      g.mesas.add(comanda);
+      const d = g.detalhe.get(comanda) || { comanda, data, valor: 0, noConvenio: 0 };
+      d.valor += v;
+      if (onde === 'noConvenio') d.noConvenio += v;
+      g.detalhe.set(comanda, d);
+    }
   };
   for (const x of rows) {
-    for (const p of x.servico?.partes?.length ? x.servico.partes : [{ nome: '', valor: Number(x.valor) }]) somar(p, x.comanda, 'noCaixa');
+    for (const p of x.servico?.partes?.length ? x.servico.partes : [{ nome: '', valor: Number(x.valor) }]) somar(p, x.comanda, 'noCaixa', x.data);
   }
   const servicoMesa = require('../servico');
   for (const x of conv) {
     const cents = Math.round(Number(x.pagamento.servico) * 100);
-    for (const p of servicoMesa.partes(cents, x.pagamento.servicoPor || [])) somar(p, x.comanda, 'noConvenio');
+    for (const p of servicoMesa.partes(cents, x.pagamento.servicoPor || [])) somar(p, x.comanda, 'noConvenio', x.data);
   }
-  const lista = [...por.values()].map((g) => ({ nome: g.nome, ...(g.usuario ? { usuario: g.usuario } : {}), valor: g.valor, noCaixa: g.noCaixa, noConvenio: g.noConvenio, mesas: g.mesas.size }))
+  const numeros = [...new Set([...por.values()].flatMap((g) => [...g.mesas]))];
+  const { rows: mesasDe } = numeros.length ? await db.query('SELECT numero, mesa FROM comandas WHERE numero = ANY($1::int[])', [numeros]) : { rows: [] };
+  const mesaDa = Object.fromEntries(mesasDe.map((x) => [x.numero, x.mesa]));
+  const lista = [...por.values()].map((g) => ({ nome: g.nome, ...(g.usuario ? { usuario: g.usuario } : {}), valor: g.valor, noCaixa: g.noCaixa, noConvenio: g.noConvenio, mesas: g.mesas.size,
+    detalhe: [...g.detalhe.values()].map((d) => ({ ...d, mesa: mesaDa[d.comanda] ?? null })).sort((a, b) => String(b.data).localeCompare(String(a.data)) || b.comanda - a.comanda) }))
     .sort((a, b) => b.valor - a.valor || a.nome.localeCompare(b.nome));
   return { tipo: 'servico', periodo: f.periodo, caixas: f.caixas, todos: f.todos, lista, total: lista.reduce((s, x) => s + x.valor, 0), noConvenio: lista.reduce((s, x) => s + x.noConvenio, 0) };
 }
@@ -344,7 +365,16 @@ async function servico(q, usuario) {
 async function receber(q, usuario) {
   const f = await filtro(q, usuario, { comPeriodo: false });
   const r = await require('./receber').listar(db, { caixas: f.caixas });
-  return { tipo: 'receber', data: r.hoje, caixas: f.caixas, todos: f.todos, ...r };
+  /* 07/12 (Relatórios › A receber): os convênios junto com as maquininhas, só para quem vê Convênios (a mesma lista da página) */
+  let convenios = null;
+  if (pode(usuario, 'tela.convenios')) {
+    const lista = (await require('../servicos').listarConvenios()).filter((c) => Number(c.devido) > 0.005)
+      .map((c) => ({ telefone: c.telefone, nome: c.nome, empresa: c.empresa || '', ativo: !!c.ativo, diaFechamento: c.diaFechamento || 1,
+        devido: Math.round(Number(c.devido) * 100), vencido: Math.round(Number(c.vencido || 0) * 100), ultimoFechamento: c.ultimoFechamento || null, compras: c.compras }))
+      .sort((a, b) => b.vencido - a.vencido || b.devido - a.devido || a.nome.localeCompare(b.nome, 'pt-BR'));
+    convenios = { lista, devido: lista.reduce((s, c) => s + c.devido, 0), vencido: lista.reduce((s, c) => s + c.vencido, 0), qtdVencido: lista.filter((c) => c.vencido > 0).length };
+  }
+  return { tipo: 'receber', data: r.hoje, caixas: f.caixas, todos: f.todos, ...r, convenios };
 }
 
 /* Decisão do dono de 07/12: a correção de valor de pagamento entra em "Descontos e valores a mais" (redução = desconto,
@@ -378,6 +408,9 @@ async function correcoesDeValor(f) {
   return linhas;
 }
 
+/* Desconto devolvido no convênio (decisão do dono, 07/12): src/caixa/vendas.js (descontosDevolvidos) */
+const descontosDevolvidos = (f) => require('./vendas').descontosDevolvidos(f);
+
 /* ---------- Descontos e valores a mais (item 20) ---------- */
 async function descontos(q, usuario) {
   const f = await filtro(q, usuario);
@@ -395,26 +428,115 @@ async function descontos(q, usuario) {
     total: c(x.ajuste?.total), diferenca: c(x.ajuste?.diferenca), motivo: x.ajuste?.motivo || '',
   })).map((x) => ({ ...x, cobrado: x.total + x.diferenca })).filter((x) => x.diferenca);
   lista.push(...(await correcoesDeValor(f)));
+  const devolvidos = await descontosDevolvidos(f);
+  lista.push(...devolvidos);
   lista.sort((a, b) => b.criadoEm - a.criadoEm);
   /* Totais por venda (R2): o desconto ou acréscimo da venda e o efeito das correções dela; cada venda conta uma vez */
   const porVenda = new Map();
-  for (const x of lista) {
+  for (const x of lista.filter((l) => !l.devolvido)) {
     const k = x.venda || (x.comanda != null ? `c${x.comanda}` : x.pedido != null ? `p${x.pedido}` : `m${x.id}`);
     const v = porVenda.get(k) || { descontos: 0, aMais: 0 };
     if (x.correcao) { v.descontos += x.efeito.descontos; v.aMais += x.efeito.acrescimos; } else if (x.diferenca < 0) v.descontos -= x.diferenca; else v.aMais += x.diferenca;
     porVenda.set(k, v);
   }
   const vendas = [...porVenda.values()].map((v) => ({ descontos: Math.max(0, v.descontos), aMais: Math.max(0, v.aMais) }));
+  const devolvido = devolvidos.reduce((s, x) => s + x.devolvido, 0);
   return {
     tipo: 'descontos', periodo: f.periodo, caixas: f.caixas, todos: f.todos, lista,
     totais: {
-      descontos: vendas.reduce((s, v) => s + v.descontos, 0), qtdDescontos: vendas.filter((v) => v.descontos > 0).length,
+      /* O desconto devolvido no convênio sai do total (linha negativa) */
+      descontos: vendas.reduce((s, v) => s + v.descontos, 0) - devolvido, qtdDescontos: vendas.filter((v) => v.descontos > 0).length,
+      devolvido, qtdDevolvidos: devolvidos.length,
       aMais: vendas.reduce((s, v) => s + v.aMais, 0), qtdAMais: vendas.filter((v) => v.aMais > 0).length,
     },
   };
 }
 
-const RELATORIOS = { categorias, diario, saldos, sessoes, formas, descontos, receber, servico };
+/* ---------- Vendas (Relatórios › Vendas, 07/12) ----------
+   A mesma conta da Visão geral e do Total de vendas (src/caixa/vendas.js), nos caixas e no período escolhidos.
+   A venda paga no convênio não está em caixa nenhum: entra só com todos os caixas. */
+const vendasDoPeriodo = require('./vendas');
+const nomesDasFormas = async () => ({ ...FORMAS, convenio: 'Convênio', ...(await formasCad.nomes()) });
+/* Vendas, a lista e a Equipe leem cada venda do período: até 366 dias (revisão de 07/12; o caixa continua sem limite) */
+const MAX_DIAS_VENDAS = 366;
+async function filtroVendas(q, usuario) {
+  const f = await filtro(q, usuario);
+  if (vendasDoPeriodo.diasEntre(f.periodo.de, f.periodo.ate) > MAX_DIAS_VENDAS) falhar(400, `Escolha um período de até ${MAX_DIAS_VENDAS} dias.`);
+  return f;
+}
+async function vendas(q, usuario) {
+  const f = await filtroVendas(q, usuario);
+  const x = await vendasDoPeriodo.doPeriodo(f.periodo, { caixas: f.todos ? null : f.caixas });
+  const n = x.numeros;
+  const NOMES = await nomesDasFormas();
+  const pct = (v) => (n.total ? Math.round((v * 1000) / n.total) / 10 : 0);
+  const formasLista = Object.entries(n.porForma).map(([forma, v]) => ({ forma, nome: NOMES[forma] || forma, valor: v.valor, qtd: v.qtd, taxa: v.taxa, liquido: v.valor - v.taxa, pct: pct(v.valor) }))
+    .sort((a, b) => b.valor - a.valor);
+  const canais = Object.fromEntries(Object.entries(n.canais).map(([k, v]) => [k, { ...v, ticket: v.pedidos ? Math.round(v.valor / v.pedidos) : 0 }]));
+  return {
+    tipo: 'vendas', periodo: f.periodo, caixas: f.caixas, todos: f.todos,
+    totais: { vendas: n.total, pedidos: n.pedidos, ticket: n.ticket, taxa: n.taxa, liquido: n.liquido, descontos: n.descontos, qtdDescontos: n.qtdDescontos,
+      acrescimos: n.acrescimos, qtdAcrescimos: n.qtdAcrescimos, servico: n.servico, cancelados: { qtd: x.cancelados.qtd, valor: x.cancelados.valor } },
+    porDia: vendasDoPeriodo.porDia(n, f.periodo).map(({ data, valor, pedidos }) => ({ data, valor, pedidos })),
+    formas: formasLista, canais, categorias: x.categorias, produtos: x.produtos.slice(0, 100), totalItens: x.totalItens,
+  };
+}
+
+/* ---------- As vendas de uma forma ou de um dia (o detalhe de Relatórios › Vendas) ---------- */
+async function listaVendas(q, usuario) {
+  const f = await filtroVendas(q, usuario);
+  const forma = q.forma ? String(q.forma) : null;
+  const doDia = q.dia ? String(q.dia) : null;
+  if (doDia && !diaValido(doDia)) falhar(400, 'Escolha o dia.');
+  if (!forma && !doDia) falhar(400, 'Escolha a forma ou o dia.');
+  const todos = await vendasDoPeriodo.pagamentosDoPeriodo(db, doDia ? { de: doDia, ate: doDia } : f.periodo);
+  const pags = (f.todos ? todos : todos.filter((p) => p.caixa != null && f.caixas.includes(Number(p.caixa))))
+    .filter((p) => contasCaixa.VENDAS.includes(p.tipo) && !p.desfeita && (!forma || p.forma === forma));
+  const NOMES = await nomesDasFormas();
+  const itens = pags.map((p) => ({ data: p.data, hora: p.hora || null, descricao: p.ref || '', canal: p.canal, forma: p.forma, formaNome: NOMES[p.forma] || p.forma,
+    valor: Math.round(Number(p.valor) * 100), caixaNome: p.caixaNome || '', por: p.por || '', pedido: p.pedido ?? null, comanda: p.comanda ?? null,
+    ...(p.ajuste?.diferenca ? { diferenca: Math.round(Number(p.ajuste.diferenca) * 100) } : {}) })).sort((a, b) => (b.hora || 0) - (a.hora || 0));
+  return { tipo: 'lista', periodo: doDia ? { de: doDia, ate: doDia, nome: 'personalizado' } : f.periodo, caixas: f.caixas, todos: f.todos, forma, dia: doDia,
+    itens, total: itens.reduce((s, x) => s + x.valor, 0) };
+}
+
+/* ---------- Descontos e cancelamentos por pessoa (Relatórios › Equipe, 07/12) ----------
+   Descontos e acréscimos: as linhas do relatório de descontos (quem cobrou; na correção, quem corrigiu).
+   Cancelamentos: os pedidos cancelados e as mesas liberadas sem conta do período (src/caixa/vendas.js), por quem cancelou.
+   Não dependem de caixa: o filtro de caixas vale para os descontos. */
+async function equipe(q, usuario) {
+  const f = await filtroVendas(q, usuario);
+  const d = await descontos(q, usuario);
+  const x = await vendasDoPeriodo.doPeriodo(f.periodo, { caixas: f.todos ? null : f.caixas });
+  const pessoas = new Map();
+  const daPessoa = (nome) => {
+    const k = String(nome || '').trim() || 'Sem nome';
+    if (!pessoas.has(k)) pessoas.set(k, { nome: k, descontos: 0, qtdDescontos: 0, acrescimos: 0, qtdAcrescimos: 0, cancelamentos: 0, qtdCancelamentos: 0, itens: { descontos: [], cancelamentos: [] } });
+    return pessoas.get(k);
+  };
+  for (const l of d.lista.filter((x) => !x.devolvido)) {
+    const p = daPessoa(l.usuario);
+    const desc = l.correcao ? l.efeito.descontos : Math.max(0, -l.diferenca);
+    const mais = l.correcao ? l.efeito.acrescimos : Math.max(0, l.diferenca);
+    if (desc) { p.descontos += desc; p.qtdDescontos += 1; }
+    if (mais) { p.acrescimos += mais; p.qtdAcrescimos += 1; }
+    p.itens.descontos.push(l);
+  }
+  for (const c of x.cancelados.lista) {
+    const p = daPessoa(c.por);
+    p.cancelamentos += c.valor;
+    p.qtdCancelamentos += 1;
+    p.itens.cancelamentos.push(c);
+  }
+  const listaPessoas = [...pessoas.values()].sort((a, b) => (b.descontos + b.cancelamentos) - (a.descontos + a.cancelamentos) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  return {
+    tipo: 'equipe', periodo: f.periodo, caixas: f.caixas, todos: f.todos, pessoas: listaPessoas,
+    totais: { descontos: d.totais.descontos + (d.totais.devolvido || 0), devolvido: d.totais.devolvido || 0, qtdDescontos: d.totais.qtdDescontos, acrescimos: d.totais.aMais, qtdAcrescimos: d.totais.qtdAMais,
+      cancelamentos: x.cancelados.valor, qtdCancelamentos: x.cancelados.qtd },
+  };
+}
+
+const RELATORIOS = { categorias, diario, saldos, sessoes, formas, descontos, receber, servico, vendas, lista: listaVendas, equipe };
 function gerar(tipo, q, usuario) {
   if (!RELATORIOS[tipo]) falhar(404, 'Relatório não encontrado.');
   return RELATORIOS[tipo](q, usuario);

@@ -69,8 +69,11 @@ test('frente de caixa: venda direta (turno da contabilidade nova)', { skip: pula
     const naTela = e.pedidos.find((x) => x.num === p.num);
     assert.equal(naTela.status, 'concluido', 'aparece em Pedidos › Concluídos');
     assert.equal(naTela.origem, 'frente');
-    assert.ok(e.relatorio.hoje.faturamento >= reais(cent(total2b1a) + 3 * cent(agua.preco)) - 0.001, 'entra no faturamento da Visão geral');
-    assert.ok(e.relatorio.maisVendidos.some(([id]) => id === agua.id), 'entra nos mais vendidos');
+    /* Visão geral redesenhada (07/12): GET /api/visao-geral, em centavos */
+    const vg = await require('../src/visao-geral').visaoGeral({ periodo: 'hoje' }, { nome: 'Dono', usuario: 'dono', perfil: 'admin' });
+    assert.ok(vg.numeros.faturamento >= cent(total2b1a) + 3 * cent(agua.preco), 'entra no faturamento da Visão geral');
+    assert.ok(vg.maisVendidos.quantidade.some((x) => x.id === agua.id), 'entra nos mais vendidos');
+    assert.equal(vg.numeros.canais.frente.pedidos, 2, 'no canal Frente de caixa');
     assert.equal(e.pedidos.filter((x) => x.status === 'novo').length, 0, 'nada fica para a cozinha (sem som de pedido novo)');
     /* O app do cliente: o pedido aparece em "Meus pedidos", sem a chave e sem convite para avaliar */
     let cli;

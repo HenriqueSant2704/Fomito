@@ -108,18 +108,18 @@ test('etapa 5 · lote 3b: cenários da revisão do lote 2', { skip: pular }, asy
     const antes = await contagem(db);
     await vaiFalhar(() => s.concluirEntrega(E, { forma: 'f91' }, 'Leo', 'motoboy'), 400, /Débito do salão não é aceito na entrega/);
     await vaiFalhar(() => s.concluirEntrega(E, { forma: 'app' }, 'Leo', 'motoboy'), 400, /Pago no app não é aceito/);
-    await vaiFalhar(() => s.avancarPedido(L, { de: 'pronto', forma: 'f91', esperado: 20 }, 'Ana', 'atendente'), 400, /não é aceito no balcão/);
-    await vaiFalhar(() => s.avancarPedido(L, { de: 'pronto', pagamentos: [{ forma: 'f91', valor: 20 }], esperado: 20 }, 'Ana', 'atendente'), 400, /^Débito do salão não é aceito no balcão\./);
+    await vaiFalhar(() => s.avancarPedido(L, { de: 'pronto', forma: 'f91', esperado: 20 }, 'Ana', 'atendente'), 400, /não é aceito na retirada e na Frente de caixa/);
+    await vaiFalhar(() => s.avancarPedido(L, { de: 'pronto', pagamentos: [{ forma: 'f91', valor: 20 }], esperado: 20 }, 'Ana', 'atendente'), 400, /^Débito do salão não é aceito na retirada e na Frente de caixa\./);
     await vaiFalhar(() => s.avancarPedido(L, { de: 'pronto', forma: 'app', esperado: 20 }, 'Ana', 'atendente'), 400, /Pago no app/);
-    await vaiFalhar(() => s.pagarPedido(P, { forma: 'f91', esperado: 20 }, 'Ana'), 400, /não é aceito no balcão/);
-    await vaiFalhar(() => s.receberConvenio(tel, { valor: 1, forma: 'f91' }, 'Ana'), 400, /não é aceito no balcão/);
+    await vaiFalhar(() => s.pagarPedido(P, { forma: 'f91', esperado: 20 }, 'Ana'), 400, /não é aceito na retirada e na Frente de caixa/);
+    await vaiFalhar(() => s.receberConvenio(tel, { valor: 1, forma: 'f91' }, 'Ana'), 400, /não é aceito na retirada e na Frente de caixa/);
     await vaiFalhar(() => s.vendaRapida({ descricao: 'x', forma: 'app', valor: 1 }, 'Ana'), 400, /Pago no app/);
-    await vaiFalhar(() => s.criarPedido({ painel: true, modo: 'local', itens: [{ id: bebida.id, qtd: 1 }], pagoAntes: { forma: 'f91', esperado: bebida.preco } }, { equipe: true, por: 'Ana', perfil: 'atendente' }), 400, /não é aceito no balcão/);
-    await vaiFalhar(() => s.venderNaFrente({ chave: chave(), itens: [{ id: bebida.id, qtd: 1 }], esperado: bebida.preco, pagamentos: [{ forma: 'f91', valor: bebida.preco }] }, 'Ana', 'atendente'), 400, /^Débito do salão não é aceito no balcão\./);
+    await vaiFalhar(() => s.criarPedido({ painel: true, modo: 'local', itens: [{ id: bebida.id, qtd: 1 }], pagoAntes: { forma: 'f91', esperado: bebida.preco } }, { equipe: true, por: 'Ana', perfil: 'atendente' }), 400, /não é aceito na retirada e na Frente de caixa/);
+    await vaiFalhar(() => s.venderNaFrente({ chave: chave(), itens: [{ id: bebida.id, qtd: 1 }], esperado: bebida.preco, pagamentos: [{ forma: 'f91', valor: bebida.preco }] }, 'Ana', 'atendente'), 400, /^Débito do salão não é aceito na retirada e na Frente de caixa\./);
     await db.query('INSERT INTO comandas (mesa, dados, total) VALUES (9, $1, 20)', [{ mesa: 9, rodadas: [], abertaPor: 'equipe', abertaEm: Date.now() }]);
     await vaiFalhar(() => s.fecharComanda(9, { pagamentos: [{ forma: 'app', valor: 20 }], esperado: 20 }, 'Gil', 'garcom'), 400, /Pago no app não é aceito na mesa/);
     const m = await ultimoPag();
-    await vaiFalhar(() => s.corrigirMovimento(m.id, { forma: 'f91' }, { motivo: 'x' }, 'Ana', 'atendente'), 400, /não é aceito no balcão/);
+    await vaiFalhar(() => s.corrigirMovimento(m.id, { forma: 'f91' }, { motivo: 'x' }, 'Ana', 'atendente'), 400, /não é aceito na retirada e na Frente de caixa/);
     await vaiFalhar(() => s.corrigirMovimento(m.id, { forma: 'app' }, { motivo: 'x' }, 'Ana', 'atendente'), 400, /Pago no app/);
     /* "Pago no app" no botão "Pagamento": só em pedido lançado pela loja no painel */
     await vaiFalhar(() => s.pagarPedido(P, { forma: 'app', esperado: 20 }, 'Ana'), 400, /^Pago no app só vale para pedidos de outros apps lançados pela loja no painel\.$/);

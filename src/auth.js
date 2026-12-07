@@ -189,9 +189,13 @@ const exigirSeEquipe = (quem, ...chaves) => {
 const COOKIE_CLIENTE = 'fomito_cliente';
 const DURACAO_CLIENTE = 30 * 60 * 1000;
 
-function abrirSessaoCliente(res, telefone) {
+/* Segurança final (07/12): a sessão do cliente leva a marca da senha, como a da equipe. Trocou a senha ("Esqueci a senha"
+   ou o perfil), a marca muda e as sessões antigas dele deixam de valer na hora; este aparelho recebe a sessão nova.
+   cliente: a linha do cadastro (telefone e senha_hash) */
+const marcaDoCliente = (cliente) => marcaDaSenha(`cliente|${cliente?.senha_hash || ''}`);
+function abrirSessaoCliente(res, cliente) {
   const expiraEm = Date.now() + DURACAO_CLIENTE;
-  const token = jwt.sign({ tel: telefone, tipo: 'cliente' }, SECRET, { expiresIn: Math.round(DURACAO_CLIENTE / 1000) });
+  const token = jwt.sign({ tel: cliente.telefone, tipo: 'cliente', v: marcaDoCliente(cliente) }, SECRET, { expiresIn: Math.round(DURACAO_CLIENTE / 1000) });
   res.cookie(COOKIE_CLIENTE, token, {
     httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: DURACAO_CLIENTE, path: '/',
   });
@@ -215,8 +219,11 @@ function lerSessaoCliente(db) {
     }
     try {
       const { rows } = await db.query('SELECT * FROM clientes WHERE telefone = $1', [sessao.tel]);
-      if (rows[0]) req.cliente = { ...rows[0], expiraEm: sessao.exp * 1000 };
-      else fecharSessaoCliente(res); // o cadastro foi apagado
+      if (!rows[0]) fecharSessaoCliente(res); // o cadastro foi apagado
+      /* Marca velha (a senha mudou) ou sessão sem marca (de antes desta trava; duram no máximo 30 minutos): vale como sem
+         identificação, mas o cookie NÃO é apagado. Uma resposta atrasada, de um pedido feito com o cookie velho, chegaria
+         depois da resposta da troca de senha e apagaria o cookie novo deste aparelho (o mesmo cuidado da equipe). */
+      else if (sessao.v === marcaDoCliente(rows[0])) req.cliente = { ...rows[0], expiraEm: sessao.exp * 1000 };
     } catch (err) {
       return next(bancoFora(err));
     }

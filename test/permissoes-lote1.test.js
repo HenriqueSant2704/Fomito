@@ -19,14 +19,15 @@ const ordenado = (lista) => [...lista].sort();
 
 test('catálogo: chaves, padrão do atendente e páginas do painel', () => {
   const { CATALOGO, CHAVES, ATENDENTE_PADRAO, TELA_DA_SECAO, GRUPOS } = catalogo;
-  assert.equal(CHAVES.length, 29);
+  assert.equal(CHAVES.length, 30); // 07/12: + pedidos.valores (perfil Cozinha)
   assert.equal(new Set(CHAVES).size, CHAVES.length, 'nenhuma chave repetida');
   for (const p of CATALOGO) {
     assert.ok(p.nome && typeof p.nome === 'string', `${p.chave} tem nome visível`);
     assert.ok(GRUPOS[p.grupo], `${p.chave} tem grupo válido`);
   }
   assert.ok(ATENDENTE_PADRAO.every((k) => CHAVES.includes(k)), 'o padrão só usa chaves do catálogo');
-  assert.equal(ATENDENTE_PADRAO.length, 17);
+  assert.equal(ATENDENTE_PADRAO.length, 18); // 07/12: + pedidos.valores (o atendente de antes vê os valores, como sempre)
+  assert.ok(ATENDENTE_PADRAO.includes('pedidos.valores'));
   assert.ok(!ATENDENTE_PADRAO.includes('caixa.ajustar_diferenca'), '"Ajustar a diferença" depende da loja');
   assert.deepEqual(catalogo.padraoDoAtendente(true).filter((k) => !ATENDENTE_PADRAO.includes(k)), ['caixa.ajustar_diferenca']);
   assert.deepEqual(ordenado(catalogo.padraoDoAtendente(false)), ordenado(ATENDENTE_PADRAO));

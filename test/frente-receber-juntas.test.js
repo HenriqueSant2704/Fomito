@@ -192,6 +192,10 @@ test('frente de caixa: receber várias contas juntas', { skip: pular }, async (t
     assert.equal(r2.repetido, true);
     assert.equal(r2.recebidoJunto.em, r1.recebidoJunto.em);
     assert.equal((await desde(n)).length, 2, 'cobrou uma vez');
+    /* Segurança final (07/12): o reenvio pela chave não passa por cima da permissão. Sem "Pedidos", a mesma chave e o mesmo
+       conteúdo (com retirada) recebem 403, e não o recebimento que a Ana registrou */
+    const semPedidos = { ...ANA, perfilId: 1, permissoes: ['tela.frente'] };
+    await vaiFalhar(() => receber(contas, [{ forma: 'pix', valor: 33 }], { k, usuario: semPedidos }), 403, /Pedidos/);
     await vaiFalhar(() => receber(contas, [{ forma: 'credito', valor: 33 }], { k }), 409, /com outras contas ou valores/);
     const c = await retirada(5);
     const d = await retirada(6);
@@ -320,7 +324,84 @@ test('frente de caixa: receber várias contas juntas', { skip: pular }, async (t
     assert.ok(!('chave' in daEquipe.recebidoJunto));
     assert.equal(cent(daEquipe.recebidoJunto.total), 700);
   });
+
+  await t.test('ajustes finais: Movimentações mostra a marca "recebida junto" na linha e no detalhe, com uma consulta só', async () => {
+    const mov = require('../src/caixa/movimentos');
+    const ADMIN = { usuario: 'dono', nome: 'Dono', perfil: 'admin' };
+    const a = await retirada(11);
+    const m = await mesa(22);
+    const sozinha = await retirada(5);
+    const r = await receber([ped(a, 11), { tipo: 'mesa', id: m, esperado: 22 }], [{ forma: 'pix', valor: 33 }]);
+    const numero = r.contas.find((x) => x.tipo === 'mesa').comanda.numero;
+    await s.avancarPedido(sozinha, { de: 'pronto', esperado: 5, pagamentos: [{ forma: 'pix', valor: 5 }] }, 'Ana', 'atendente', ANA);
+
+    /* Uma consulta só para a página (pedidos e comandas juntos), não uma por linha */
+    const original = db.query;
+    const consultas = [];
+    db.query = function (sql, ...resto) { if (/recebidoJunto/.test(String(sql))) consultas.push(sql); return original.call(this, sql, ...resto); };
+    let e;
+    try { e = await mov.listar({ periodo: '7dias' }, ADMIN); } finally { db.query = original; }
+    assert.equal(consultas.length, 1, 'uma consulta para a página inteira');
+    const doPedido = e.itens.find((x) => x.origem === 'venda' && x.pedido === a);
+    const daMesa = e.itens.find((x) => x.origem === 'venda' && x.comanda === numero);
+    const daSozinha = e.itens.find((x) => x.origem === 'venda' && x.pedido === sozinha);
+    assert.ok(doPedido && daMesa && daSozinha);
+    assert.deepEqual(doPedido.recebidoJunto.contas.map((x) => x.rotulo), daMesa.recebidoJunto.contas.map((x) => x.rotulo));
+    assert.equal(doPedido.recebidoJunto.contas.length, 2);
+    assert.equal(cent(doPedido.recebidoJunto.total), 3300);
+    assert.ok(!('chave' in doPedido.recebidoJunto) && !('hash' in doPedido.recebidoJunto), 'a chave fica no servidor');
+    assert.ok(!('recebidoJunto' in daSozinha), 'conta recebida sozinha: sem marca');
+    assert.ok(e.itens.filter((x) => x.origem !== 'venda').every((x) => !('recebidoJunto' in x)), 'só nas vendas');
+    const detalhe = await mov.detalhe(daMesa.id, ADMIN);
+    assert.deepEqual(detalhe.recebidoJunto, daMesa.recebidoJunto, 'o detalhe traz a mesma marca');
+
+    /* A tela (financeiro.js) num navegador de mentira: a etiqueta na linha e o texto no detalhe */
+    const tela = telaMovimentacoes();
+    const rotuloMesa = doPedido.recebidoJunto.contas.find((x) => x.tipo === 'mesa').rotulo;
+    assert.match(rotuloMesa, /^Mesa \d+$/);
+    const linhaP = tela.linha(doPedido);
+    assert.match(linhaP, /<br><span class="pequeno fraco">Venda · Venda · Pix<\/span> <span class="tag tag--cinza sem-quebra fin-junto" title="Recebida junto com ([^"]+)" data-junto>Recebida junto<\/span><\/td>/, 'embaixo, depois de tipo · categoria · forma');
+    assert.ok(linhaP.includes(`title="Recebida junto com ${rotuloMesa} (comanda #${numero})"`), 'na linha do pedido: a mesa');
+    assert.ok(tela.linha(daMesa).includes(`title="Recebida junto com Pedido #${a}"`), 'na linha da mesa: o pedido');
+    assert.doesNotMatch(tela.linha(daSozinha), /data-junto/);
+    const janela = await tela.detalhe({ ...detalhe, historico: [] });
+    assert.ok(janela.includes(`Recebimento conjunto`));
+    assert.ok(janela.includes(`<span data-junto>Recebida junto com Pedido #${a}, num pagamento só de R$ 33,00.</span>`));
+    assert.doesNotMatch(await tela.detalhe({ ...(await mov.detalhe(daSozinha.id, ADMIN)), historico: [] }), /Recebimento conjunto/);
+  });
 });
+
+/* As funções da linha e do detalhe de Movimentações (public/painel/financeiro.js), com o textoJunto de verdade (pedidos.js) */
+function telaMovimentacoes() {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const ler = (a) => fs.readFileSync(path.join(__dirname, '..', 'public', a), 'utf8');
+  const fin = ler('painel/financeiro.js');
+  const trecho = (re) => { const x = fin.match(re); assert.ok(x, `trecho ${re}`); return x[0]; };
+  let conteudo = '';
+  let detalheAtual = null;
+  const moeda = (v) => `R$ ${Number(v).toFixed(2).replace('.', ',')}`;
+  const ctx = vm.createContext({
+    console, Date, JSON, Math, Number, String, Array,
+    window: {}, moeda, icone: () => '', finConta: () => ({ nome: 'Caixa 1' }), finCategoria: () => ({ nome: 'Venda' }),
+    ORIGENS_FIN: { venda: 'Venda' }, FORMAS_FIN: { pix: 'Pix' }, diaLocal: (t) => new Date(t).toISOString().slice(0, 10),
+    diaCurtoFin: (d) => d, dataInteira: (d) => d, horaFin: () => '', toast() {},
+    acoesPagamentoMov: async () => '', secaoComprovantes: () => '', ligarAcoesPagamentoMov() {},
+    janelaFin: (titulo, html) => { conteudo = html; return {}; },
+  });
+  ctx.window = ctx; // no navegador, window é o próprio global
+  vm.runInContext(ler('compartilhado/js/pedidos.js'), ctx);
+  ctx.Fomito.api = async () => detalheAtual;
+  vm.runInContext([
+    trecho(/const moedaC = [^\n]+/), trecho(/const finEsc = [^\n]+/), trecho(/const dataCurtaMov = [^\n]+/),
+    trecho(/const textoJuntoMov = [\s\S]*?: ""\);/), trecho(/function linhaMov\(m\) \{[\s\S]*?\n\}/), trecho(/async function janelaDetalheMov\(id\) \{[\s\S]*?\n\}/),
+  ].join('\n'), ctx);
+  return {
+    linha: (m) => ctx.linhaMov(m),
+    detalhe: async (m) => { detalheAtual = m; conteudo = ''; await ctx.janelaDetalheMov(m.id); return conteudo; },
+  };
+}
 
 /* A tela (public/painel/frente.js) num navegador de mentira (node:vm): sem banco nem servidor */
 test('tela: marcar contas, reservar todas (a de outra pessoa fica de fora), receber juntas com a chave e liberar ao sair', async () => {

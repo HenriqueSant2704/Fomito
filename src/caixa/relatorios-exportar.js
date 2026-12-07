@@ -17,7 +17,10 @@ const NOMES = {
   descontos: 'Descontos e valores a mais',
   receber: 'A receber',
   servico: 'Serviço por garçom',
+  vendas: 'Vendas', // Relatórios › Vendas (07/12)
+  equipe: 'Descontos e cancelamentos por pessoa', // Relatórios › Equipe (07/12)
 };
+const CANAIS = { entrega: 'Entrega', retirada: 'Retirada', mesa: 'Mesa', frente: 'Frente de caixa' };
 const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 const rotuloColuna = (id) => (id.length === 7 ? `${MESES[Number(id.slice(5, 7)) - 1]}/${id.slice(2, 4)}` : `${id.slice(8, 10)}/${id.slice(5, 7)}`);
 const FORMAS = { dinheiro: 'Dinheiro', pix: 'Pix', debito: 'Débito', credito: 'Crédito', vale: 'Vale', app: 'App' };
@@ -107,21 +110,64 @@ const QUADROS = {
   receber(r) {
     const linhas = r.itens.map((x) => ({ k: '', c: [dataBR(x.previsto), x.nome, x.caixaNome, String(x.qtd), R(x.bruto), R(x.taxa), R(x.liquido)] }));
     linhas.push({ k: 'total', c: ['Total', '', '', String(r.itens.reduce((s, x) => s + x.qtd, 0)), R(r.total.bruto), R(r.total.taxa), R(r.total.liquido)] });
+    /* 07/12 (revisão): os convênios em aberto, como a tela mostra (só vêm para quem vê Convênios: src/caixa/relatorios.js) */
+    const conv = r.convenios;
+    const tabConv = conv ? [{ titulo: 'Convênios em aberto', colunas: ['Cliente', 'Empresa', 'Fechamento', 'Compras', 'Fechamento chegou', 'Em aberto'],
+      linhas: [...conv.lista.map((x) => ({ k: '', c: [x.nome, x.empresa || '', `Dia ${x.diaFechamento}`, String(x.compras ?? ''), x.vencido ? R(x.vencido) : '', R(x.devido)] })),
+        { k: 'total', c: ['Total', '', '', '', R(conv.vencido), R(conv.devido)] }] }] : [];
     return {
-      tabelas: [{ colunas: ['Previsto para', 'Forma', 'Caixa', 'Vendas', 'Bruto', 'Taxa', 'Líquido'], linhas }],
+      tabelas: [{ ...(conv ? { titulo: 'Maquininhas e Pix' } : {}), colunas: ['Previsto para', 'Forma', 'Caixa', 'Vendas', 'Bruto', 'Taxa', 'Líquido'], linhas }, ...tabConv],
       soma: [['Bruto', r.total.bruto, '−'], ['Taxas', r.total.taxa, '='], ['Líquido a receber', r.total.liquido, 'total']],
-      info: [['A partir de', dataBR(r.data)], ...(r.proximo ? [['Próximo recebimento', `${dataBR(r.proximo.data)}: R$ ${numero(r.proximo.valor)}`]] : [])],
+      info: [['A partir de', dataBR(r.data)], ...(r.proximo ? [['Próximo recebimento', `${dataBR(r.proximo.data)}: R$ ${numero(r.proximo.valor)}`]] : []),
+        ...(conv ? [['Convênios em aberto', `R$ ${numero(conv.devido)} (${conv.lista.length})`], ['Fechamento chegou', `R$ ${numero(conv.vencido)} (${conv.qtdVencido})`]] : [])],
     };
   },
   descontos(r, nomesFormas = FORMAS) {
     const t = r.totais;
     /* 07/12: a correção de valor de pagamento entra com a origem no motivo */
-    const linhas = r.lista.map((x) => ({ k: '', c: [dataBR(x.data), x.caixaNome, x.descricao, nomesFormas[x.forma] || '', x.usuario || '', R(x.total), R(x.cobrado), R(x.diferenca), x.correcao ? `Correção de pagamento (pago antes R$ ${numero(x.pagoAntes)}): ${x.motivo}` : x.motivo] }));
+    /* 07/12 (decisão do dono): o desconto devolvido ao tirar um pedido de um convênio quitado entra como linha negativa */
+    const linhas = r.lista.map((x) => (x.devolvido
+      ? { k: 'sub', c: [dataBR(x.data), '', x.descricao, '', x.usuario || '', '', '', R(-x.devolvido), `Desconto devolvido: ${x.motivo}`] }
+      : { k: '', c: [dataBR(x.data), x.caixaNome, x.descricao, nomesFormas[x.forma] || '', x.usuario || '', R(x.total), R(x.cobrado), R(x.diferenca), x.correcao ? `Correção de pagamento (pago antes R$ ${numero(x.pagoAntes)}): ${x.motivo}` : x.motivo] }));
     return {
       tabelas: [{ colunas: ['Dia', 'Caixa', 'Venda', 'Forma', 'Quem cobrou', 'Valor do pedido', 'Cobrado', 'Diferença', 'Motivo'], linhas }],
-      soma: [[`Descontos (${t.qtdDescontos})`, t.descontos, ''], [`Valores a mais (${t.qtdAMais})`, t.aMais, '']],
+      soma: [[`Descontos (${t.qtdDescontos})`, t.descontos, ''], ...(t.devolvido ? [[`Já sem o desconto devolvido (${t.qtdDevolvidos})`, -t.devolvido, '']] : []), [`Valores a mais (${t.qtdAMais})`, t.aMais, '']],
     };
   },
+};
+
+/* ---------- Vendas (07/12): o Total de vendas do período por dia, forma, canal, categoria e produto ---------- */
+QUADROS.vendas = (r) => {
+  const t = r.totais;
+  const pct = (p) => `${String(p).replace('.', ',')}%`;
+  return {
+    info: [['Pedidos', String(t.pedidos)], ['Ticket médio', `R$ ${numero(t.ticket)}`], ['Descontos', `R$ ${numero(t.descontos)} (${t.qtdDescontos})`],
+      ['Serviço da mesa', `R$ ${numero(t.servico)}`], ['Cancelados', `${t.cancelados.qtd} · R$ ${numero(t.cancelados.valor)}`]],
+    tabelas: [
+      { titulo: 'Vendas por dia', colunas: ['Dia', 'Vendas', 'Valor'], linhas: [...r.porDia.map((d) => ({ k: '', c: [dataBR(d.data), String(d.pedidos), R(d.valor)] })), { k: 'total', c: ['Total', String(t.pedidos), R(t.vendas)] }] },
+      { titulo: 'Formas de pagamento', colunas: ['Forma', 'Pagamentos', 'Vendas', 'Taxa', 'Líquido', 'Parte'],
+        linhas: [...r.formas.map((x) => ({ k: '', c: [x.nome, String(x.qtd), R(x.valor), R(x.taxa), R(x.liquido), pct(x.pct)] })), { k: 'total', c: ['Total', '', R(t.vendas), R(t.taxa), R(t.liquido), t.vendas ? '100%' : ''] }] },
+      { titulo: 'Por canal', colunas: ['Canal', 'Pedidos', 'Vendas', 'Ticket'], linhas: Object.entries(CANAIS).map(([id, nome]) => ({ k: '', c: [nome, String(r.canais[id]?.pedidos || 0), R(r.canais[id]?.valor || 0), R(r.canais[id]?.ticket || 0)] })) },
+      { titulo: 'Categorias e produtos (valor dos itens, antes do desconto)', colunas: ['Categoria / produto', 'Quantidade', 'Valor', 'Parte'],
+        linhas: r.categorias.flatMap((k) => [{ k: 'grupo', c: [k.nome, String(k.qtd), R(k.valor), pct(k.pct)] }, ...k.produtos.map((p) => ({ k: 'cat', c: [p.nome, String(p.qtd), R(p.valor), ''] }))]) },
+    ],
+    soma: [['Vendas', t.vendas, '−'], ['Taxas', t.taxa, '='], ['Líquido', t.liquido, 'total']],
+  };
+};
+
+/* ---------- Equipe (07/12): descontos e cancelamentos por pessoa ---------- */
+QUADROS.equipe = (r) => {
+  const t = r.totais;
+  const linhas = r.pessoas.map((p) => ({ k: '', c: [p.nome, String(p.qtdDescontos), R(p.descontos), String(p.qtdAcrescimos), R(p.acrescimos), String(p.qtdCancelamentos), R(p.cancelamentos)] }));
+  linhas.push({ k: 'total', c: ['Total', String(t.qtdDescontos), R(t.descontos), String(t.qtdAcrescimos), R(t.acrescimos), String(t.qtdCancelamentos), R(t.cancelamentos)] });
+  const canc = r.pessoas.flatMap((p) => p.itens.cancelamentos.map((x) => ({ k: '', c: [dataBR(x.data), p.nome, x.tipo === 'mesa' ? `Mesa ${String(x.mesa).padStart(2, '0')} · comanda #${x.comanda}` : `Pedido #${x.num}`, CANAIS[x.canal] || '', R(x.valor), x.motivo] })));
+  return {
+    tabelas: [
+      { colunas: ['Pessoa', 'Descontos', 'R$ descontos', 'Acréscimos', 'R$ acréscimos', 'Cancelamentos', 'R$ cancelados'], linhas },
+      { titulo: 'Cancelamentos', colunas: ['Dia', 'Quem cancelou', 'Pedido ou mesa', 'Canal', 'Valor', 'Motivo'], linhas: canc },
+    ],
+    soma: [['Descontos dados', t.descontos, ''], ['Cancelados', t.cancelamentos, '']],
+  };
 };
 
 /* saldo no início + entradas − saídas (± repasses) = saldo no fim */

@@ -117,7 +117,7 @@ Menu › **Pedidos**. O quadro tem 5 colunas:
 - O ícone de impressora no cartão **reimprime** o cupom.
 - **Editar pedido**: só em Novos, antes de iniciar e se o pedido ainda não foi pago.
 - O número ao lado de **Pedidos** no menu mostra quantos pedidos novos há.
-- **Filtro** acima do quadro: Tipo (Entrega, Retirada, Comer no local, **Frente de caixa**), Pagamento (A cobrar, Já pago), Ordem e Buscar (número do pedido ou da mesa, nome ou celular). O tipo **Frente de caixa** mostra só as vendas feitas no balcão. Veja "Pedido sumiu do quadro" em "Se acontecer…".
+- **Filtro** acima do quadro: Tipo (Entrega, Retirada, Mesa, **Frente de caixa**), Pagamento (A cobrar, Já pago), Ordem e Buscar (número do pedido ou da mesa, nome ou celular). O tipo **Frente de caixa** mostra só as vendas feitas no balcão. Veja "Pedido sumiu do quadro" em "Se acontecer…".
 
 **Itens que não vão para a cozinha nas mesas** (ex.: bebidas): entram prontos para o garçom servir, sem passar pela cozinha nem pelo cupom da cozinha. O painel não toca "Novo pedido de mesa" para eles. Quando o cliente pede bebidas pelo QR, aparece "Mesa 05 pediu bebidas: pronto para servir", com som.
 
@@ -173,7 +173,7 @@ A Frente de caixa **não manda nada para a cozinha**. Lanche, porção e tudo qu
 2. Confira **Entra no caixa**: vem marcado o caixa padrão da forma ou o seu caixa. Se a forma entra em mais de um caixa (ex.: duas maquininhas, duas contas Pix) ou o cliente passou na maquininha de outra pessoa, escolha o caixa certo.
 3. **Dinheiro:** informe o **Valor recebido** (ou toque em **Valor exato** ou numa nota). O **Troco** aparece ao lado.
 4. **Pix ou cartão:** o valor já vem com o total. Para pagar parte numa forma e parte em outra, troque o valor para a parte desta forma.
-5. Se ainda faltar, o botão diz **Adicionar R$ … e continuar**. A janela mostra **Falta receber**. Escolha a próxima forma e repita.
+5. Sem o valor recebido no dinheiro, o botão diz **Informe o valor recebido** e fica desligado. Se ainda faltar, o botão diz **Adicionar R$ … e continuar**. A janela mostra **Falta receber**. Escolha a próxima forma e repita.
 6. Errou uma parte antes de concluir: toque em **Remover** nela.
 7. **Imprimir comprovante** vem marcado (na venda, na retirada e na conta da mesa). Desmarque se o cliente não quiser.
 8. Toque em **Concluir venda** (ou **Receber e fechar a conta**, **Receber e entregar**, **Registrar pagamento**, conforme o caso).
@@ -194,7 +194,7 @@ Entrega não aparece aqui: quem recebe é o motoboy.
 3. Para acrescentar algo pronto (água, refrigerante, suco pronto), use **Acrescentar item do cardápio**. Só entram itens que não vão para a cozinha: um lanche a mais é um pedido novo, pelo **Lançar pedido**.
    - Mesa: o item aparece em "Lançado pelo caixa (seu nome)".
    - Retirada ainda não paga (nova, em preparo ou pronta): o item entra no próprio pedido e aparece em "Lançado pelo caixa (seu nome)", com a hora. O total e o valor a receber já mudam na tela. Desconto em R$ do pedido continua o mesmo; desconto em % acompanha o novo total. O item não vai para a cozinha; o cupom impresso ao receber já sai com ele, e o cliente vê o item no acompanhamento do pedido.
-   - Acrescentou errado na retirada? Toque em **Tirar** ao lado do item, escreva o motivo e confirme. O total volta. Precisa da permissão "Cancelar pedidos e mesas" (a mesma de tirar da mesa um item já servido). Ficam registrados quem tirou, o horário e o motivo.
+   - Acrescentou errado na retirada? Toque em **Remover** ao lado do item, escreva o motivo e confirme. O total volta. Precisa da permissão "Cancelar pedidos e mesas" (a mesma de tirar da mesa um item já servido). Ficam registrados quem tirou, o horário e o motivo.
 4. Toque em **Receber R$ …** e siga a janela de receber.
    - Mesa: **Receber e fechar a conta**. Aparece "Mesa 07 paga e liberada" e a mesa fica livre.
    - Retirada pronta: **Receber e entregar** (aceita várias formas).
@@ -206,10 +206,11 @@ Entrega não aparece aqui: quem recebe é o motoboy.
 2. Toque em **Receber juntas (N) · R$ …**. As contas ficam reservadas para você. Se alguma estiver com outra pessoa, ela fica de fora e a tela diz qual.
 3. Receba na janela de sempre (uma ou várias formas, troco, caixa). O sistema divide o pagamento entre as contas: a mais antiga primeiro, e o dinheiro por último, então o troco fica numa conta só.
 4. Com **Imprimir comprovante**, sai o comprovante de cada conta e um resumo com o total e as formas.
-- No recebimento conjunto não há desconto, acréscimo nem convênio. Para isso, receba a conta sozinha. O desconto que o pedido já tinha (botão "Pagamento") continua valendo.
+- No recebimento conjunto não há desconto, acréscimo nem convênio (a tela mostra "Sem desconto, acréscimo ou convênio."). Para isso, receba a conta sozinha. O desconto que o pedido já tinha (botão "Pagamento") continua valendo.
 - Retirada ainda não pronta entra no conjunto só com uma forma de pagamento.
 - A taxa da maquininha é a de uma passada só por forma, dividida entre as contas.
 - **Cancelar** sai do modo e libera as contas.
+- Em **Movimentações**, a venda de cada conta recebida junto mostra a etiqueta **Recebida junto** embaixo do lançamento (o nome das outras contas aparece ao passar o mouse). No detalhe do lançamento, a linha **Recebimento conjunto** diz com quais contas ela foi recebida e o total do pagamento.
 
 **Serviço da mesa na conta** (quando a loja cobra o serviço):
 - O total da mesa já vem com o serviço (ex.: 10%), em Contas para receber e na comanda.
@@ -261,8 +262,8 @@ Cancelar pedidos e mesas é da permissão "Cancelar pedidos e mesas"; desfazer a
 
 #### Mesa
 Na comanda (Comandas › toque na mesa):
-- **Tirar da conta** (ícone de lixeira no item): escolha a quantidade e o motivo. Item que ainda não foi servido: basta a tela Comandas. Item **já servido**: pede também "Cancelar pedidos e mesas"; sem ela, a lixeira não aparece nesse item.
-- **Cancelar este pedido** (uma rodada) ou **Cancelar a comanda (aberta por engano)**: pedem "Cancelar pedidos e mesas". Sem ela, os botões não aparecem.
+- **Remover da conta** (ícone de lixeira no item): escolha a quantidade e o motivo. Item que ainda não foi servido: basta a tela Comandas. Item **já servido**: pede também "Cancelar pedidos e mesas"; sem ela, a lixeira não aparece nesse item.
+- **Cancelar pedido** (uma rodada) ou **Cancelar comanda** (aberta por engano): pedem "Cancelar pedidos e mesas". Sem ela, os botões não aparecem.
 O garçom não tira itens: ele pede para você.
 
 ### 2.7 Nova movimentação (entrada, saída e repasse)
@@ -289,7 +290,7 @@ Fica registrado quem fez, quando e o motivo (no repasse, quando informado). Voc�
 
 ### 2.8 Conferir as movimentações
 Menu › **Movimentações**.
-- Período: Hoje, Ontem, Este mês ou Período.
+- Período: Hoje, Ontem, Este mês ou Período. **Hoje** é o dia do caixa aberto: depois da meia-noite, continua o mesmo dia até a virada (às 5h, sem horário cadastrado).
 - Filtros: Caixa, Tipo (inclusive "Corrigidos", "Com ajuste de valor" e "Taxa da maquininha"), Forma (as formas cadastradas, também as desligadas), Buscar e **Mais filtros**. O caixa escolhido fica lembrado neste computador, como o período, o tipo e a busca; se ele deixar de existir ou de estar liberado para você, a página volta a "Todos os caixas".
 - Rodapé: Entradas − Saídas = Consolidado.
 - **Exportar**: Planilha CSV ou PDF (só com a permissão "Exportar").
@@ -341,6 +342,17 @@ Todas as contagens (valor, horário e quem contou) ficam registradas. Vale o úl
 **Convênios** (receber de um conveniado):
 1. Menu › **Convênios**. Busque pelo nome, empresa ou telefone. **Fechamento chegou** mostra quem deve compras de antes do último dia de fechamento.
 2. Na linha do cliente, toque em **Receber** (o caixa precisa estar aberto) ou em **Extrato** para ver as compras do mês, imprimir ou enviar no WhatsApp.
+3. **"R$ X a favor"** na coluna Em aberto é crédito do cliente: um pedido foi removido do convênio depois de pago. Não há o que receber (o botão **Receber** não aparece) e as próximas compras abatem o crédito. O extrato mostra de onde ele veio e quanto já foi usado em compras. O caixa não muda: nada é devolvido.
+
+### 2.11 Visão geral e Relatórios (se o seu perfil tiver, como o Gerente)
+
+**Visão geral** (redesenhada em 07/12):
+1. No alto, a faixa **Agora**: Novos, Em preparo, Prontos, Em rota, Mesas abertas e Contas pedidas. Toque num deles para abrir Pedidos (já na coluna) ou Comandas. Você vê só os itens das telas do seu perfil.
+2. Embaixo, os **alertas**, quando existem: convênios com **Fechamento chegou** e caixa aberto de um dia anterior. Toque para abrir a tela. A mesa que pediu a conta aparece em **Contas pedidas**, na faixa.
+3. Escolha **Hoje**, **Ontem**, **7 dias** ou **30 dias**: faturamento, pedidos, ticket médio, tempo de preparo, gráfico, canais e categorias mudam juntos, comparados com a semana anterior (▲/▼ verde é bom; vermelho, ruim).
+4. A linha **Caixas** mostra o saldo de cada caixa, igual à página Caixas. Ela não aparece para quem não tem "Ver saldos dos caixas".
+
+**Relatórios** (pedem "Relatórios" e "Ver saldos dos caixas"): 4 abas, **Vendas**, **Caixa**, **A receber** e **Equipe**, com um filtro só no topo (período, caixas, **Comparar com o período anterior** e **Exportar**). Toque numa linha para ver o detalhe na janela lateral.
 
 ---
 
@@ -348,7 +360,7 @@ Todas as contagens (valor, horário e quem contou) ficam registradas. Vale o úl
 
 | Situação | O que fazer |
 |---|---|
-| **Cliente desistiu** | Pedido não pago: **Cancelar** com o motivo "Cancelamento solicitado pelo cliente". Pedido pago: cancele e devolva (seção 2.6). Venda da Frente ainda não concluída: **Limpar**. Venda concluída: **Desfazer venda**. Mesa: **Tirar da conta** ou cancelar a rodada. |
+| **Cliente desistiu** | Pedido não pago: **Cancelar pedido** com o motivo "Cancelamento solicitado pelo cliente". Pedido pago: cancele e devolva (seção 2.6). Venda da Frente ainda não concluída: **Limpar**. Venda concluída: **Desfazer venda**. Mesa: **Tirar da conta** ou cancelar a rodada. |
 | **Cobrei errado (forma ou caixa)** | Movimentações › toque no lançamento de hoje › **Corrigir pagamento**. Troque a forma ou o caixa e escreva o motivo. O valor original não é apagado. |
 | **Cobrei o valor errado** | Mudar o valor de um pedido ou mesa é desconto: só quem tem a permissão de desconto, até o limite dele, contado sobre a venda inteira. Para mais, vai até R$ 200,00 acima da venda. Chame o administrador ou o gerente. |
 | **"Esta venda é antiga demais para corrigir o valor; peça ao administrador."** | O pagamento é antigo demais para o sistema achar a venda. Só o administrador diminui o valor. |
@@ -372,6 +384,7 @@ Todas as contagens (valor, horário e quem contou) ficam registradas. Vale o úl
 | **"Fora do recebimento conjunto: Mesa 03 (em recebimento com Bia)"** | Essa conta está sendo recebida em outro computador e ficou de fora. Receba as outras juntas, ou espere e marque de novo. |
 | **"O pedido #N ainda não está pronto: com ele, receba as contas em uma forma só."** | No recebimento conjunto, retirada ainda não pronta só entra com uma forma. Receba tudo numa forma, ou receba esse pedido sozinho. |
 | **"O convênio não entra no recebimento conjunto…"** | Receba a conta do convênio sozinha. |
+| **"O cliente não deve nada: tem R$ X de crédito a favor…"** | O cliente tem crédito no convênio (pedido removido depois de pago). Não há o que receber: as próximas compras abatem o crédito. |
 | **"Em recebimento no caixa por Ana"** | Outra pessoa está recebendo essa conta. Aguarde. Se ela saiu sem liberar, a reserva vence em cerca de 2 minutos. Com urgência, peça ao administrador para **Assumir**. |
 | **"Sem resposta do servidor" na Frente de caixa** | A venda pode ter sido registrada. Não limpe nem mude a venda. Quando a internet voltar, toque em **Confirmar a venda** › **Reenviar a venda**. Se ela já tinha entrado, aparece "Esta venda já estava registrada como #N" e nada é cobrado de novo. |
 | **"Esta venda já foi registrada (#N) com outros itens ou valores."** | A venda travada foi alterada. Confira o pedido #N em Pedidos › Concluídos e comece uma venda nova, se precisar. |

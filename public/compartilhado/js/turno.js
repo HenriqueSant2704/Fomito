@@ -27,7 +27,7 @@ window.Fomito = window.Fomito || {};
     fechadoEquipe: "O caixa ainda não foi aberto. Peça ao responsável que abra o caixa no painel.",
     atrasadoLoja: (s) => `O caixa de ${s.diaDoCaixa} não foi fechado. Feche esse caixa ou junte-o ao de hoje para aceitar pedidos.`,
     atrasadoEquipe: (s) => `O caixa de ${s.diaDoCaixa} não foi fechado. Peça ao responsável que feche esse caixa ou o junte ao de hoje no painel.`,
-    semBolsa: "Sua bolsa ainda não foi aberta. Peça ao responsável que abra sua bolsa no Caixa do painel antes de sair para entrega.",
+    semBolsa: "Sua bolsa ainda não foi aberta. Peça ao responsável que abra sua bolsa no painel, em Caixa › Caixas, antes de sair para entrega.",
   };
 
   /**

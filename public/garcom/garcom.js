@@ -16,7 +16,8 @@ const { dados, moeda, icone, $, $$, toast, sessao, alertas } = Fomito;
 const usuarioLogado = sessao.exigir("garcom", "atendente", "admin");
 /* Etapa 4: a pessoa do painel (atendente) só usa as comandas com a permissão de Comandas (o servidor confere de novo).
    Sem ela, volta ao painel (embutida numa janela do painel, a janela fica com o aviso). */
-if (usuarioLogado.perfil === "atendente" && !Fomito.pode("tela.comandas")) {
+/* Revisão do perfil Cozinha (07/12): sem "Ver valores dos pedidos", também volta (o app do garçom lança, serve e fecha a conta) */
+if (usuarioLogado.perfil === "atendente" && (!Fomito.pode("tela.comandas") || !Fomito.veValores())) {
   if (window.top !== window) document.body.innerHTML = '<p style="padding:24px">Seu acesso não permite usar as comandas.</p>';
   else location.replace("../painel/");
   throw new Error("Acesso restrito às comandas.");
@@ -52,15 +53,16 @@ let mesas = lerMesas();
 const estado = { filtro: "todas", mesaAtual: null };
 
 const totalMesa = (m) => (m.comanda ? comandas.totalComServico(m.comanda) : 0); // lote 9: com o serviço da mesa
-const rotulo = { livre: "Livre", ocupada: "Ocupada", conta: "Conta" };
-const corTag = { livre: "cinza", ocupada: "roxo", conta: "laranja" };
+/* Design (lote 2): a mesa pronta para pagar é "Pediu a conta", em azul, igual em Pedidos, Comandas e Frente de caixa */
+const rotulo = { livre: "Livre", ocupada: "Ocupada", conta: "Pediu a conta" };
+const corTag = { livre: "cinza", ocupada: "roxo", conta: "azul" };
 
 /* ---------- 2. LISTA DE MESAS ---------- */
 function renderFiltros() {
   const conta = (s) => mesas.filter((m) => s === "todas" || m.status === s).length;
   const filtros = [["todas", "Todas"], ["livre", "Livres"], ["ocupada", "Ocupadas"], ["conta", "Pediram a conta"]];
   $("#filtros").innerHTML = filtros
-    .map(([id, nome]) => `<button class="filtro ${estado.filtro === id ? "ativo" : ""}" data-filtro="${id}">${nome} <small>${conta(id)}</small></button>`)
+    .map(([id, nome]) => `<button class="chip-forma ${estado.filtro === id ? "ativo" : ""}" data-filtro="${id}" aria-pressed="${estado.filtro === id}">${nome}<span class="chip-forma__n">${conta(id)}</span></button>`)
     .join("");
 
   const ocupadas = mesas.filter((m) => m.status !== "livre").length;
@@ -103,12 +105,12 @@ function renderParaServir() {
   const lista = rodadasProntas();
   $("#paraServir").innerHTML = lista.length ? `
     <section class="servir">
-      <div class="servir__topo"><span class="linha" style="gap:8px">${icone("sino", "ic--sm")}<b>Prontos para servir</b></span><span class="servir__qtd">${lista.length}</span></div>
+      <div class="servir__topo"><span class="linha gap-8">${icone("sino", "ic--sm")}<b>Prontos para servir</b></span><span class="servir__qtd">${lista.length}</span></div>
       <div class="servir__lista">
         ${lista.map(({ c, r, i }) => `
           <div class="servir__item ${novasProntas.has(`${c.mesa}-${i}`) ? "servir__item--novo" : ""}">
             <div class="servir__mesa"><span class="pequeno">Mesa</span><strong>${String(c.mesa).padStart(2, "0")}</strong></div>
-            <div class="pilha" style="gap:2px;flex:1;min-width:0">
+            <div class="pilha gap-2 flex-1 min-0">
               <span class="pequeno suave">${comandas.rotuloPedido(c, i)}${r.prontoEm ? ` · pronto às ${comandas.hora(r.prontoEm)}` : ""}</span>
               <span class="forte corta">${r.itens.map((it) => `${it.qtd}× ${it.nome || Fomito.produto(it.id).nome}`).join(", ")}</span>
             </div>
@@ -169,24 +171,23 @@ function abrirTirarItem(mesa, ri, ii) {
   const render = () => {
     const valor = Math.round(item.preco * escolha.qtd * 100) / 100;
     camada.innerHTML = `
-      <div class="folha tirar-folha" role="dialog" aria-label="Tirar item da conta">
-        <div class="folha__topo"><h2>Tirar da conta</h2><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+      <div class="folha tirar-folha" role="dialog" aria-label="Remover item da conta">
+        <div class="folha__topo"><h2>Remover da conta</h2><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
         <div class="tirar-item__resumo">
           <span class="rotulo">Mesa ${String(mesa.numero).padStart(2, "0")} · ${comandas.rotuloPedido(mesa.comanda, ri)}</span>
           <strong>${item.qtd}× ${esc(nomeItem)}</strong>
           ${item.obs ? `<span class="pequeno suave">Obs.: ${esc(item.obs)}</span>` : ""}
         </div>
         ${item.qtd > 1 ? `
-          <div class="entre tirar-item__qtd"><span>Quantidade a tirar</span>
+          <div class="entre tirar-item__qtd"><span>Quantidade a remover</span>
             <div class="qtd"><button data-q="-1" aria-label="Menos">${icone("menos", "ic--sm")}</button><b>${escolha.qtd}</b><button data-q="1" aria-label="Mais">${icone("mais", "ic--sm")}</button></div>
           </div>` : ""}
         <div class="campo"><label for="motivoTirar">Motivo <span class="obrigatorio">*</span></label>
           <div class="motivos-tirar">${MOTIVOS_TIRAR.map((t) => `<button class="motivo-tirar ${escolha.motivo === t ? "ativo" : ""}" data-motivo="${t}">${t}</button>`).join("")}</div>
           <input id="motivoTirar" class="input" placeholder="Ou informe o motivo" value="${esc(escolha.motivo)}" maxlength="200">
         </div>
-        <div class="tirar-item__valor entre"><span>Valor retirado da conta</span><strong class="num">− ${moeda(valor)}</strong></div>
-        <p class="pequeno fraco">Ficam registrados quem tirou o item, o horário e o motivo.</p>
-        <button class="btn btn--perigo btn--bloco" data-ok ${escolha.motivo.trim() ? "" : "disabled"}>${icone("lixo", "ic--sm")} Tirar ${escolha.qtd > 1 ? `${escolha.qtd} itens` : "o item"}</button>
+        <div class="tirar-item__valor entre" title="Ficam registrados quem removeu o item, o horário e o motivo."><span>Valor retirado da conta</span><strong class="num">${moeda(-valor)}</strong></div>
+        <button class="btn btn--perigo btn--bloco" data-ok ${escolha.motivo.trim() ? "" : "disabled"}>${icone("lixo", "ic--sm")} Remover ${escolha.qtd > 1 ? `${escolha.qtd} itens` : "o item"}</button>
       </div>`;
     const campo = $("#motivoTirar", camada);
     campo.oninput = () => { escolha.motivo = campo.value; $("[data-ok]", camada).disabled = !campo.value.trim(); };
@@ -230,14 +231,14 @@ function renderComanda() {
                   ${Fomito.foto(p, 40)}
                   <div class="linha-item__info"><div class="forte">${item.qtd}× ${esc(item.nome || p.nome)}</div>${Fomito.ajustesItemHtml(item)}</div>
                   <span class="preco">${moeda(comandas.precoItem(item))}</span>
-                  ${podeTirarDa(r) ? `<button class="btn-icone btn-icone--sm tirar-item" data-tirar-item="${i}:${j}" aria-label="Tirar ${esc(item.nome || p.nome)} da conta" title="Tirar da conta">${icone("lixo", "ic--sm")}</button>` : ""}
+                  ${podeTirarDa(r) ? `<button class="btn-icone btn-icone--sm tirar-item" data-tirar-item="${i}:${j}" aria-label="Remover ${esc(item.nome || p.nome)} da conta" title="Remover da conta">${icone("lixo", "ic--sm")}</button>` : ""}
                 </div>`;
             }).join("")}
             ${r.status === "pronto" ? `<button class="btn btn--sucesso btn--sm" data-servir="${i}">${icone("check", "ic--sm")} Marcar como servido</button>` : ""}
             ${podeCancelar() ? `<button class="link pequeno cancelar-rodada" data-cancelar-rodada="${i}">${c.rodadas.length > 1 ? `Cancelar o ${comandas.rotuloPedido(c, i)}` : "Cancelar este pedido"}</button>` : ""}
           </div>`;
       }).join("")
-    : `<div class="comanda__vazia"><span class="vazio__icone">${icone("pedidos", "ic--lg")}</span><p class="suave">Mesa livre.<br>A comanda é aberta quando o cliente faz o pedido pelo QR Code ou quando o primeiro pedido é lançado.</p></div>`;
+    : `<div class="comanda__vazia estado-vazio"><span class="estado-vazio__icone">${icone("pedidos", "ic--lg")}</span><p class="suave" title="A comanda é aberta quando o cliente faz o pedido pelo QR Code ou quando o primeiro pedido é lançado.">Mesa livre.</p></div>`;
 
   painel.innerHTML = `
     <div class="comanda__topo">
@@ -245,19 +246,19 @@ function renderComanda() {
         <span class="rotulo">Comanda</span>
         <h2>Mesa ${String(m.numero).padStart(2, "0")}</h2>
         <span class="pequeno suave">${!c ? "Mesa livre" : `${c.nome ? esc(c.nome) + " · " : ""}${m.pessoas} pessoas · aberta às ${comandas.hora(c.abertaEm)}`}</span>
-        ${c?.telefone ? `<a class="pequeno link" style="display:inline-flex;align-items:center;gap:4px" href="tel:${c.telefone}">${icone("telefone", "ic--sm")}<span>${Fomito.mascaraTelefone(c.telefone)}</span></a>` : ""}
+        ${c?.telefone ? `<a class="pequeno link alinha-centro gap-4" style="display:inline-flex" href="tel:${c.telefone}">${icone("telefone", "ic--sm")}<span>${Fomito.mascaraTelefone(c.telefone)}</span></a>` : ""}
         ${c && comandas.integrantes(c).length > 1 ? `<span class="pequeno suave">Pediram: ${comandas.integrantes(c).map(esc).join(", ")}</span>` : ""}
         ${c?.palavra ? `<span class="palavra-mesa pequeno">${icone("cadeado", "ic--sm")}<span>Palavra-chave: <b>${esc(c.palavra)}</b></span><button class="link pequeno" data-trocar-palavra>Trocar</button></span>` : ""}
         ${c?.palavraTrancada ? `<span class="palavra-mesa pequeno">${icone("cadeado", "ic--sm")}<span>Palavra-chave: <i>com o cliente</i></span><button class="link pequeno" data-liberar-palavra>Digitar</button><button class="link pequeno" data-trocar-palavra>Trocar</button></span>` : ""}
       </div>
-      <span class="tag tag--${corTag[m.status]}">${m.status === "conta" ? "Pediu a conta" : rotulo[m.status]}</span>
-      <button class="btn-icone comanda__fechar-painel" id="voltarMesas" aria-label="Voltar">${icone("fechar")}</button>
+      <span class="tag tag--${corTag[m.status]}">${rotulo[m.status]}</span>
+      <button class="btn-icone comanda__fechar-painel" id="voltarMesas" aria-label="Voltar">${icone("voltar")}</button>
     </div>
     ${m.status === "conta" && contaPeloCliente(c) ? `<div class="aviso aviso--conta">${icone("conta", "ic--sm")}<span>O cliente pediu a conta pelo celular.</span></div>` : ""}
     <div class="comanda__itens">${itensHtml}</div>
     <div class="comanda__rodape">
       <div class="entre"><span class="forte">Total da mesa</span><span class="preco comanda__total">${moeda(totalMesa(m))}</span></div>
-      ${podeCancelar() && c ? `<button class="link pequeno cancelar-comanda" data-cancelar-comanda>${icone("lixo", "ic--sm")} Cancelar a comanda (aberta por engano)</button>` : ""}
+      ${podeCancelar() && c ? `<button class="link pequeno cancelar-comanda" data-cancelar-comanda title="Para a comanda aberta por engano">${icone("lixo", "ic--sm")} Cancelar comanda</button>` : ""}
       ${blocoMandarCaixa(c)}
       <div class="comanda__acoes">
         <button class="btn btn--contorno" id="btnLancar">${icone("mais", "ic--sm")} Lançar itens</button>
@@ -287,7 +288,7 @@ function renderComanda() {
       const sim = mandar.dataset.mandarCaixa === "1";
       await comandas.pedirConta(m.numero, sim);
       atualizarTudo();
-      return toast(sim ? `Mesa ${m.numero} enviada ao caixa` : `Envio da mesa ${m.numero} ao caixa desfeito`, sim ? "conta" : "check");
+      return toast(sim ? `${comandas.mesaTexto(m.numero)} enviada ao caixa` : `Envio da ${comandas.mesaTexto(m.numero).toLowerCase()} ao caixa desfeito`, sim ? "conta" : "check");
     }
     if (e.target.closest("[data-liberar-palavra]")) { if (await comandas.liberarEquipe(m.numero)) atualizarTudo(); return; }
     const cancelarRodada = e.target.closest("[data-cancelar-rodada]");
@@ -318,7 +319,7 @@ async function trocarPalavra(m) {
     texto: `${sabe ? `A palavra atual é <b>${esc(atual)}</b>. ` : "Use esta opção quando o cliente esquecer a palavra. "}Informe a nova palavra ou deixe o campo em branco para sortear outra. Quem já faz pedidos nesta comanda continua normalmente. A troca fica registrada com o nome de quem a fez.`,
     campos: [{ id: "palavra", rotulo: "Nova palavra-chave", placeholder: "Deixe em branco para sortear", max: 15,
       validar: (v) => (v && !/^[A-Za-zÀ-ú0-9]{3,15}$/.test(v) ? "Use uma palavra de 3 a 15 letras ou números, sem espaços." : "") }],
-    confirmar: "Trocar palavra", cancelar: "Voltar", perigo: false,
+    confirmar: "Trocar palavra", cancelar: "Cancelar", perigo: false,
   });
   if (!r) return;
   const c = await comandas.trocarPalavra(m.numero, r.palavra);
@@ -330,7 +331,7 @@ function avisoPalavra(mesa, palavra, trocada = false) {
     titulo: trocada ? "Palavra-chave trocada" : `Comanda da mesa ${mesa} aberta`,
     topo: `<div class="palavra-destaque"><span class="rotulo">Palavra-chave da mesa ${mesa}</span><strong>${esc(palavra)}</strong></div>`,
     texto: "Informe esta palavra ao cliente. Ela é necessária para fazer pedidos pelo QR Code desta mesa na mesma comanda.",
-    confirmar: "Pronto", cancelar: "Fechar", perigo: false,
+    confirmar: "Pronto", cancelar: "", perigo: false, // Design (lote 2): sem "Fechar" ao lado de "Pronto" (o ✕ continua no topo)
   });
 }
 
@@ -361,10 +362,9 @@ function abrirLancamento(mesa) {
   function renderNome() {
     camada.innerHTML = `
       <div class="folha lancar">
-        <div class="folha__topo"><div class="pilha" style="gap:0"><span class="rotulo">Abrir comanda</span><h2>Mesa ${String(mesa.numero).padStart(2, "0")}</h2></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
-        <div class="aviso">${icone("info", "ic--sm")}<span>Pergunte o nome de quem está fazendo o pedido. A comanda ficará registrada no nome dessa pessoa.</span></div>
-        <div class="campo"><label for="cmdNome">Nome do cliente</label><input id="cmdNome" class="input" placeholder="Ex.: Lucas" maxlength="60" autocomplete="off" value="${esc(cliente.nome)}"></div>
-        <div class="campo"><label for="cmdTel">Celular <span class="fraco">(opcional)</span></label><input id="cmdTel" class="input" inputmode="tel" placeholder="(17) 90000-0000" value="${esc(cliente.telefone)}"><span class="pequeno fraco" id="cmdTelAjuda">Usado apenas para contato com o cliente. Não cria cadastro.</span></div>
+        <div class="folha__topo"><div class="pilha gap-0"><span class="rotulo">Abrir comanda</span><h2>Mesa ${String(mesa.numero).padStart(2, "0")}</h2></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+        <div class="campo"><label for="cmdNome" title="Pergunte o nome de quem está fazendo o pedido. A comanda fica registrada no nome dessa pessoa.">Nome do cliente</label><input id="cmdNome" class="input" placeholder="Ex.: Lucas" maxlength="60" autocomplete="off" value="${esc(cliente.nome)}"></div>
+        <div class="campo"><label for="cmdTel" title="Usado apenas para contato com o cliente. Não cria cadastro.">Celular <span class="fraco">(opcional)</span></label><input id="cmdTel" class="input" inputmode="tel" placeholder="(17) 90000-0000" value="${esc(cliente.telefone)}"></div>
         <button class="btn btn--primario btn--bloco" data-continuar ${nomeValido() && telValido() ? "" : "disabled"}>Escolher os itens</button>
       </div>`;
     setTimeout(() => camada.querySelector("#cmdNome")?.focus(), 50);
@@ -380,8 +380,8 @@ function abrirLancamento(mesa) {
     const nomeComanda = mesa.comanda?.nome || cliente.nome.trim();
     camada.innerHTML = `
       <div class="folha lancar">
-        <div class="folha__topo"><div class="pilha" style="gap:0"><h2>Lançar itens · Mesa ${String(mesa.numero).padStart(2, "0")}</h2>${nomeComanda ? `<span class="pequeno suave">Comanda de ${esc(nomeComanda)}${!mesa.comanda ? ` · <button class="link pequeno" data-trocar-nome>trocar</button>` : ""}</span>` : ""}</div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
-        <nav class="abas">${dados.categorias.map((c) => `<button class="aba ${c.id === categoria ? "ativo" : ""}" data-cat="${c.id}">${c.nome}</button>`).join("")}</nav>
+        <div class="folha__topo"><div class="pilha gap-0"><h2>Lançar itens · Mesa ${String(mesa.numero).padStart(2, "0")}</h2>${nomeComanda ? `<span class="pequeno suave">Comanda de ${esc(nomeComanda)}${!mesa.comanda ? ` · <button class="link pequeno" data-trocar-nome>trocar</button>` : ""}</span>` : ""}</div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+        <nav class="abas">${dados.categorias.map((c) => `<button class="aba ${c.id === categoria ? "ativo" : ""}" data-cat="${Fomito.esc(c.id)}">${Fomito.esc(c.nome)}</button>`).join("")}</nav>
         <div class="lancar__lista">
           ${dados.produtos.filter((p) => p.cat === categoria && !p.esgotado).map((p) => {
             const noPedido = linhas.filter((l) => l.id === p.id).reduce((s, l) => s + l.qtd, 0);
@@ -665,7 +665,7 @@ function abrirFechamento(mesa) {
               <button class="opcao ${conta.forma === f.id ? "ativa" : ""}" data-forma="${f.id}">
                 <span class="opcao__icone">${icone(f.icone, "ic--sm")}</span><span class="opcao__titulo pequeno">${esc(f.nome)}</span>
               </button>`).join("")}
-            ${conveniados.length ? `<button class="opcao ${conta.forma === "convenio" ? "ativa" : ""}" data-forma="convenio"><span class="opcao__icone">${icone("conta", "ic--sm")}</span><span class="opcao__titulo pequeno">Convênio</span></button>` : ""}
+            ${conveniados.length ? `<button class="opcao ${conta.forma === "convenio" ? "ativa" : ""}" data-forma="convenio"><span class="opcao__icone">${icone("convenio", "ic--sm")}</span><span class="opcao__titulo pequeno">Convênio</span></button>` : ""}
           </div>
         </div>
         ${conta.forma === "convenio" ? `
@@ -676,14 +676,13 @@ function abrirFechamento(mesa) {
 
         ${conta.forma !== "convenio" ? CR.html(conta.forma, usuarioLogado.nome, conta.caixa) : ""}
 
-        <div class="campo"><label for="valorForma">Valor nesta forma</label>
-          <input class="input num" id="valorForma" data-valor inputmode="decimal" value="${conta.valor !== "" ? conta.valor : valorAtual().toFixed(2).replace(".", ",")}">
-          <span class="pequeno fraco">Para pagar com mais de uma forma, reduza o valor e registre o restante em seguida.</span>
+        <div class="campo"><label for="valorForma" title="Para pagar com mais de uma forma, reduza o valor e registre o restante em seguida.">Valor nesta forma</label>
+          ${Fomito.campoMoeda(`<input class="input num" id="valorForma" data-valor inputmode="decimal" value="${conta.valor !== "" ? conta.valor : valorAtual().toFixed(2).replace(".", ",")}">`)}
         </div>
 
         ${conta.forma === "dinheiro" ? `
           <div class="campo"><label for="recebido">Valor recebido em dinheiro <span class="obrigatorio">*</span></label>
-            <input class="input num ${conta.recebido ? "" : "input--pendente"}" id="recebido" data-recebido inputmode="decimal" placeholder="Valor entregue pelo cliente" value="${conta.recebido}">
+            ${Fomito.campoMoeda(`<input class="input num ${conta.recebido ? "" : "input--pendente"}" id="recebido" data-recebido inputmode="decimal" placeholder="Valor entregue pelo cliente" value="${conta.recebido}">`)}
             <div class="notas" id="notasConta">${botoesNotas()}</div>
           </div>
           <div id="caixaTroco">${blocoTroco()}</div>` : ""}
@@ -746,7 +745,7 @@ function abrirFechamento(mesa) {
     const p = e.target.closest("[data-p]");
     if (p) {
       /* Depois do 1º pagamento a divisão trava: mudar agora faria quem já pagou pagar a mais ou a menos */
-      if (conta.pagamentos.length) return toast("A divisão está bloqueada porque já há pagamento registrado. A correção deve ser feita no Caixa.", "info");
+      if (conta.pagamentos.length) return toast("A divisão está bloqueada porque já há pagamento registrado. A correção deve ser feita no painel, em Caixa › Caixas.", "info");
       conta.pessoas = Math.max(1, conta.pessoas + Number(p.dataset.p)); conta.valor = ""; return render();
     }
     const f = e.target.closest("[data-forma]");
@@ -811,11 +810,11 @@ function atualizarTudo() {
   }
 }
 
-$("#logo").innerHTML = Fomito.logo();
+$("#logo").innerHTML = Fomito.config.simbolo(Fomito.config.ler().marca);
 if (usuarioLogado) {
   $("#nomeGarcom").textContent = usuarioLogado.nome;
   $("#perfilGarcom").textContent = sessao.PERFIS[usuarioLogado.perfil]?.nome || "Garçom";
-  $("#avatarGarcom").textContent = usuarioLogado.nome.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
+
   $("#avatarGarcom").setAttribute("aria-label", `Minha conta: ${usuarioLogado.nome}`);
   $("#voltarPainel").hidden = !["admin", "atendente"].includes(usuarioLogado.perfil);
 }

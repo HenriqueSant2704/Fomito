@@ -91,7 +91,7 @@ window.Fomito = window.Fomito || {};
       <div class="personalizar">
         <div class="personalizar__cabeca">
           ${Fomito.foto(p, 52)}
-          <div class="pilha" style="gap:2px;flex:1;min-width:0">
+          <div class="pilha gap-2 flex-1 min-0">
             <span class="pequeno suave">${esc(p.desc || "")}</span>
             <span class="forte num">${Fomito.precoVitrine(p)}</span>
           </div>
@@ -99,16 +99,15 @@ window.Fomito = window.Fomito || {};
         </div>
 
         ${(p.ingredientes || []).length ? `
-          <div class="pilha" style="gap:6px">
-            <span class="rotulo">Ingredientes</span>
-            ${podeTirar.length ? `<span class="pequeno fraco">Toque nos ingredientes que o cliente não deseja</span>` : ""}
+          <div class="pilha gap-6">
+            <span class="rotulo" ${podeTirar.length ? `title="Toque nos ingredientes que o cliente não deseja"` : ""}>Ingredientes</span>
             <div class="personalizar__ingredientes">${p.ingredientes.map((i) => fixos.includes(i)
               ? `<span class="ingrediente-p ingrediente-p--fixo">${esc(i)}</span>`
               : `<button type="button" class="ingrediente-p" data-p-ing="${esc(i)}" aria-pressed="false">${esc(i)}</button>`).join("")}</div>
           </div>` : ""}
 
         ${tamanhos.length ? `
-          <div class="pilha" style="gap:2px" data-p-bloco-tamanho>
+          <div class="pilha gap-2" data-p-bloco-tamanho>
             <span class="rotulo">Tamanho ${tamanhos.length > 1 ? `<span class="personalizar__obrigatorio">obrigatório</span>` : ""}</span>
             <div class="personalizar__tamanhos">
               ${tamanhos.map((t) => `
@@ -117,7 +116,7 @@ window.Fomito = window.Fomito || {};
           </div>` : ""}
 
         ${inclusos.length ? `
-          <div class="pilha" style="gap:2px" data-p-bloco-incluso>
+          <div class="pilha gap-2" data-p-bloco-incluso>
             <span class="rotulo">${esc(p.escolha.titulo)} <span class="personalizar__obrigatorio">obrigatório · incluso no preço</span></span>
             <div class="personalizar__inclusos">
               ${inclusos.map((o) => `
@@ -126,7 +125,7 @@ window.Fomito = window.Fomito || {};
           </div>` : ""}
 
         ${opcoes.length || extrasAntigos.length ? `
-          <div class="pilha" style="gap:2px">
+          <div class="pilha gap-2">
             <span class="rotulo">Adicionais</span>
             <div class="personalizar__adicionais">
               ${[...opcoes, ...extrasAntigos].map((a) => Fomito.adicionalQtdHtml(a, Fomito.qtdAdicionais(escolha.extras)[a.id] || 0, "adicional-p")).join("")}
@@ -139,7 +138,7 @@ window.Fomito = window.Fomito || {};
       topo,
       campos: [{ id: "obs", rotulo: "Observação", tipo: "textarea", valor: atual?.obs || "", max: 140, placeholder: "Ex.: carne bem passada, sem cebola",
         validar: () => (tamanhos.length && !escolha.tam ? "Escolha o tamanho." : inclusos.length && !escolha.escolha ? `${p.escolha.titulo}.` : null) }],
-      confirmar: textoBotao(), cancelar: "Voltar",
+      confirmar: textoBotao(), cancelar: "Cancelar",
       foco: !matchMedia("(pointer: coarse)").matches, // no celular, o teclado só abre se tocar na observação
       aoDigitar: (v, camada) => {
         escolha.semObs = Fomito.tiradosDaObs ? Fomito.tiradosDaObs(v.obs, podeTirar) : [];

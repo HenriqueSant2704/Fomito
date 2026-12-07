@@ -19,12 +19,45 @@ Fomito.valor = (texto) => {
   return parseFloat(t) || 0; // 50.00 ou 50
 };
 
-/* Formata número como moeda: 24.9 -> "R$ 24,90" */
 /* Taxa de entrega: R$ 0 vira "Frete grátis" */
 Fomito.taxaTexto = (valor) => (Number(valor) > 0 ? Fomito.moeda(Number(valor)) : "Frete grátis");
 
-Fomito.moeda = (valor) =>
-  valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+/* Formata número como moeda: 24.9 -> "R$ 24,90".
+   Design (lote 1): negativo sempre "− R$ 10,00" (sinal de menos e espaço que não quebra), em todas as telas.
+   É o único formatador de negativo: as telas não montam o sinal à mão (use Fomito.moeda(-valor)).
+   Revisão do design: o sinal segue o valor arredondado (−0,004 sai "R$ 0,00"; −0,005 sai "− R$ 0,01"). */
+Fomito.moeda = (valor) => {
+  const reais = (v) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const centavos = Math.round(Math.abs(valor) * 100);
+  if (valor < 0 && centavos > 0) return `−\u00a0${reais(Math.abs(valor))}`;
+  return reais(centavos === 0 ? 0 : valor);
+};
+
+/* ---------- Componentes compartilhados (Design, lote 2; guia em docs/qualidade/GUIA-DESIGN.md) ---------- */
+
+/** Estado vazio: Fomito.vazio("Nenhum pedido.", { icone: "pedidos", titulo: "…", acao: "<button…>", classe: "estado-vazio--compacto" }).
+    texto e titulo são HTML (quem chama escapa os dados). */
+Fomito.vazio = (texto, { icone = "", titulo = "", acao = "", classe = "" } = {}) =>
+  `<div class="estado-vazio ${classe}">${icone ? `<span class="estado-vazio__icone">${Fomito.icone(icone)}</span>` : ""}${titulo ? `<span class="estado-vazio__titulo">${titulo}</span>` : ""}${texto ? `<span>${texto}</span>` : ""}${acao}</div>`;
+
+/** Carregando: Fomito.carregando("Carregando os convênios…") */
+Fomito.carregando = (texto = "Carregando…") => `<p class="estado-carregando" role="status">${texto}</p>`;
+
+/** Menu "Exportar" (o mesmo em Movimentações, Fechamentos e Relatórios). itens: [{ texto, icone, title, href, download, novaAba, dados }]
+    Com href vira link; sem href vira botão com os atributos de "dados" (ex.: 'data-fech-csv'). Fecha ao clicar fora ou ao escolher.
+    { titulo } separa grupos (Relatórios: um título por relatório da aba). */
+Fomito.menuExportar = (itens) => `<details class="menu-exportar">
+    <summary class="btn btn--contorno btn--sm">${Fomito.icone("nota", "ic--sm")} Exportar ${Fomito.icone("baixo", "ic--sm")}</summary>
+    <div class="menu-exportar__menu">${itens.map((i) => (i.titulo ? `<span class="menu-exportar__titulo">${Fomito.esc(i.titulo)}</span>` : i.href
+      ? `<a href="${i.href}" ${i.download ? "download" : ""} ${i.novaAba ? `target="_blank" rel="noopener"` : ""} title="${Fomito.esc(i.title || "")}">${Fomito.icone(i.icone || "nota", "ic--sm")} ${i.texto}</a>`
+      : `<button type="button" ${i.dados || ""} title="${Fomito.esc(i.title || "")}">${Fomito.icone(i.icone || "nota", "ic--sm")} ${i.texto}</button>`)).join("")}</div>
+  </details>`;
+document.addEventListener("click", (e) => {
+  document.querySelectorAll(".menu-exportar[open]").forEach((d) => { if (!d.contains(e.target) || e.target.closest(".menu-exportar__menu a, .menu-exportar__menu button")) d.removeAttribute("open"); });
+});
+
+/** Campo de valor em reais com o "R$" dentro: Fomito.campoMoeda('<input class="input num" …>') */
+Fomito.campoMoeda = (input) => `<div class="campo-moeda"><span>R$</span>${input}</div>`;
 
 /* Atalhos para selecionar elementos */
 Fomito.$ = (seletor, raiz = document) => raiz.querySelector(seletor);
@@ -34,8 +67,14 @@ Fomito.$$ = (seletor, raiz = document) => [...raiz.querySelectorAll(seletor)];
 Fomito.toast = (mensagem, icone = "check") => {
   document.querySelector(".toast")?.remove();
   const el = document.createElement("div");
+  /* Design (lote 1): ícone que não existe (ex.: "alerta") vira o aviso ("info"), em laranja */
+  if (!Fomito.icones?.[icone]) icone = "info";
   el.className = icone === "info" ? "toast toast--aviso" : "toast"; // aviso/erro em laranja, confirmação em verde
-  el.innerHTML = `${Fomito.icone(icone, "ic--sm")}${mensagem}`;
+  /* Segurança final (07/12): a mensagem é texto (leva nomes de produto e de cliente); só o ícone é HTML */
+  el.innerHTML = Fomito.icone(icone, "ic--sm");
+  /* Design (lote 1): todo aviso termina com ponto final (frase completa), mesmo os montados com nomes e valores */
+  const texto = String(mensagem ?? "").trim();
+  el.append(texto && !/[.!?…:]$/.test(texto) ? `${texto}.` : texto);
   document.body.appendChild(el);
   setTimeout(() => el.remove(), 2600);
   /* Tocou em qualquer lugar da tela: o aviso sai na hora (não fica na frente do que a pessoa vai usar) */
@@ -53,7 +92,7 @@ Fomito.logo = (claro = false) => {
   return `
   <span class="logo ${claro ? "logo--claro" : ""}">
     ${Fomito.config.simbolo(marca)}
-    <span class="logo__nome">${marca.nome}</span>
+    <span class="logo__nome">${Fomito.esc(marca.nome)}</span>
   </span>`;
 };
 
@@ -63,7 +102,7 @@ Fomito.logo = (claro = false) => {
 Fomito.fotoProvisoria = () =>
   `<span class="foto-provisoria" aria-label="Foto em breve"><span class="foto-provisoria__texto">Foto em breve</span></span>`;
 Fomito.imagemFoto = (foto, categoria) => {
-  if (foto?.src) return `<img class="foto__img" src="${foto.src}" alt="${foto.legenda || ""}" loading="lazy">`;
+  if (foto?.src) return `<img class="foto__img" src="${Fomito.esc(foto.src)}" alt="${Fomito.esc(foto.legenda || "")}" loading="lazy">`;
   if (foto?.desenho && Fomito.cena) return Fomito.cena(foto.desenho, foto.cena, categoria);
   return Fomito.fotoProvisoria();
 };
@@ -95,6 +134,7 @@ Fomito.prenderFoco = (e, raiz) => {
 /* ---------- Janelas no estilo do sistema (no lugar de prompt, alert e confirm) ----------
    Fomito.dialogo({ titulo, texto, topo, campos: [{ id, rotulo, valor, tipo, placeholder, obrigatorio, ajuda }],
                     confirmar, cancelar, perigo, aoDigitar(valores, camada), foco }, aoAbrir(camada))
+   tipo: "select", "textarea", "moeda" (R$ dentro), "numero" (decimal, sem R$), "inteiro" (teclado numérico) ou texto.
    → Promise com os valores { id: valor } (ou true sem campos), ou null se cancelou. */
 Fomito.dialogo = ({ titulo, texto = "", topo = "", campos = [], confirmar = "Confirmar", cancelar = "Cancelar", perigo = false, aoDigitar, foco = true } = {}, aoAbrir) =>
   new Promise((resolver) => {
@@ -113,12 +153,14 @@ Fomito.dialogo = ({ titulo, texto = "", topo = "", campos = [], confirmar = "Con
               ? `<select id="dlg-${c.id}" class="input" data-campo-dialogo="${c.id}">${(c.opcoes || []).map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(c.valor) ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`
               : c.tipo === "textarea"
               ? `<textarea id="dlg-${c.id}" class="input" rows="2" data-campo-dialogo="${c.id}" placeholder="${esc(c.placeholder)}" maxlength="${c.max || 200}">${esc(c.valor)}</textarea>`
-              : `<input id="dlg-${c.id}" class="input" data-campo-dialogo="${c.id}" value="${esc(c.valor)}" placeholder="${esc(c.placeholder)}" maxlength="${c.max || 120}" ${c.tipo === "moeda" ? `inputmode="decimal"` : ""} autocomplete="off">`}
+              : c.tipo === "moeda"
+              ? Fomito.campoMoeda(`<input id="dlg-${c.id}" class="input num" data-campo-dialogo="${c.id}" value="${esc(c.valor)}" placeholder="${esc(c.placeholder || "0,00")}" maxlength="${c.max || 120}" inputmode="decimal" autocomplete="off">`)
+              : `<input id="dlg-${c.id}" class="input ${c.tipo === "numero" || c.tipo === "inteiro" ? "num" : ""}" data-campo-dialogo="${c.id}" value="${esc(c.valor)}" placeholder="${esc(c.placeholder)}" maxlength="${c.max || 120}" ${c.tipo === "numero" ? `inputmode="decimal"` : c.tipo === "inteiro" ? `inputmode="numeric"` : ""} autocomplete="off">`}
             ${c.ajuda ? `<span class="pequeno fraco">${c.ajuda}</span>` : ""}
           </div>`).join("")}
         <p class="form-erro" hidden></p>
         <div class="dialogo__acoes">
-          <button type="button" class="btn btn--contorno" data-cancelar>${cancelar}</button>
+          ${cancelar ? `<button type="button" class="btn btn--contorno" data-cancelar>${cancelar}</button>` : ""}
           <button type="submit" class="btn ${perigo ? "btn--perigo" : "btn--primario"}">${confirmar}</button>
         </div>
       </form>`;
@@ -144,8 +186,9 @@ Fomito.dialogo = ({ titulo, texto = "", topo = "", campos = [], confirmar = "Con
   });
 
 /** Pergunta sim/não. Ex.: if (!(await Fomito.confirmar("Cancelar pedido?", "...", "Cancelar pedido"))) return; */
+/* Design (lote 1): desistir de uma janela é sempre "Cancelar"; a ação destrutiva leva o nome dela ("Cancelar pedido", "Excluir") */
 Fomito.confirmar = (titulo, texto, botao = "Confirmar", perigo = true) =>
-  Fomito.dialogo({ titulo, texto, confirmar: botao, cancelar: "Voltar", perigo }).then(Boolean);
+  Fomito.dialogo({ titulo, texto, confirmar: botao, cancelar: "Cancelar", perigo }).then(Boolean);
 
 /* ---------- Funcionamento e localização da loja (Configurações → Loja e entrega) ---------- */
 Fomito.DIAS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
@@ -348,7 +391,8 @@ Fomito.ajustesDoItem = (item) => {
  *   + Bacon          − Alface
  * "completo" (detalhe) mostra o preço de cada adicional.
  */
-Fomito.ajustesItemHtml = (item, { completo = false } = {}) => {
+/* semValores (perfil Cozinha, 07/12): sem o preço dos adicionais */
+Fomito.ajustesItemHtml = (item, { completo = false, semValores = false } = {}) => {
   const { adicionais, sem, incluso, obs } = Fomito.ajustesDoItem(item);
   if (!adicionais.length && !sem.length && !incluso && !obs) return "";
   const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
@@ -358,7 +402,7 @@ Fomito.ajustesItemHtml = (item, { completo = false } = {}) => {
     ? `<span class="ajuste__etiqueta">${titulo}</span>` : `<b>${titulo}:</b>`}${linhas.map((l) => `<div class="ajuste__linha">${l}</div>`).join("")}</div>`;
   return `<div class="ajustes${completo ? " ajustes--completo" : ""}">${[
     incluso ? bloco("Incluso", [`<span class="ajuste__sinal">✓</span> ${esc(incluso)}`], "incluso") : "",
-    adicionais.length ? bloco("Adicionais", adicionais.map((a) => `<span class="ajuste__sinal">+</span> ${a.qtd > 1 ? `<b class="ajuste__qtd">${a.qtd}x</b> ` : ""}${esc(a.nome)}${completo && a.preco ? ` <span class="ajuste__preco">${Fomito.moeda(a.preco * a.qtd)}</span>` : ""}`), "mais") : "",
+    adicionais.length ? bloco("Adicionais", adicionais.map((a) => `<span class="ajuste__sinal">+</span> ${a.qtd > 1 ? `<b class="ajuste__qtd">${a.qtd}x</b> ` : ""}${esc(a.nome)}${completo && a.preco && !semValores ? ` <span class="ajuste__preco">${Fomito.moeda(a.preco * a.qtd)}</span>` : ""}`), "mais") : "",
     sem.length ? bloco("Remover", sem.map((x) => `<span class="ajuste__sinal">−</span> ${esc(maiuscula(x))}`), "menos") : "",
     obs ? bloco("Observação", [esc(obs)]) : "",
   ].join("")}</div>`;

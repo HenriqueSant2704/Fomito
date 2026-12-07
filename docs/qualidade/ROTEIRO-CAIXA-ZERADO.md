@@ -4,7 +4,7 @@ Como o Grupo 3 Irmãos começa a operação real **sem** os pedidos, caixas e fe
 
 | | |
 |---|---|
-| Situação | **Proposta para aprovação do dono** (06/12/2026). **Nada aqui foi executado.** Nenhum banco foi alterado para escrever este roteiro. |
+| Situação | **Proposta para aprovação do dono** (06/12/2026). **Nada aqui foi executado no Neon.** Nenhum banco foi alterado para escrever este roteiro. Depois do PR #35, a `main` está em `30fbea2`; o commit da produção está **a confirmar** (`PLANO-DE-PUBLICACAO.md`, quadro do início e 1.8). Em qualquer caso, o caixa **não** foi zerado. O bloco foi ensaiado de novo na revisão final de banco e no **ensaio final de 07/12 com a versão `852f24c`** (seção 4: passou, 43 de 43) |
 | Decisão de origem | D3 do `PLANO-DE-PUBLICACAO.md` (06/12): "Começar com o caixa zerado". Combinado: roteiro próprio, backup antes, escopo exato aprovado pelo dono e execução **só com autorização explícita dele no momento** (ação destrutiva e irreversível) |
 | Base lida | `qualidade` em `cc1f674`; `schema.sql`, `src/caixa/*`, `servicos.js`, `estado.js`, `loja.js`, `whatsapp.js`, `reativacao.js`, `avaliacoes.js`; planos das Etapas 3, 4 e 5 e as pastas `Fomito-etapa3/4/5` (tabelas novas `perfis` e `formas_pagamento`) |
 | Números | Lidos **só para leitura** (`BEGIN READ ONLY … ROLLBACK`) na cópia local `fomito` (Neon de 02/12). **São indicativos**: no dia, a fotografia é refeita no Neon (seção 3, passo Z3) |
@@ -48,7 +48,7 @@ Legenda da coluna "Classe": **CONFIG** = configuração e cadastros da loja · *
 | `caixa_repasses` | 11 | 26/11 a 01/12 | R$ 1.349,77 entre caixas | MOVIMENTO | Sai |
 | `caixa_anexos` | 0 | — | Comprovantes | MOVIMENTO | Sai |
 | `caixa_meses` | 0 | — | Meses travados | MOVIMENTO / CONTROLE | Sai |
-| `caixa_auditoria` | 120 | 01 a 02/12 | Movimento 61, sessão 43, repasse 11, **conta 5** (criar, editar, excluir caixa) | MOVIMENTO (e cadastro) | Sai o de movimento, sessão, repasse e mês; fica o de conta e categoria; entra 1 linha do zerar |
+| `caixa_auditoria` | 120 | 01 a 02/12 | Movimento 61, sessão 43, repasse 11, **conta 5** (criar, editar, excluir caixa) | MOVIMENTO (e cadastro) | Sai o de movimento, sessão, repasse e mês; fica o de conta, categoria, forma e config; entra 1 linha do zerar |
 | `avaliacoes` | 10 | 29/11 | 7 de pedido, 3 de comanda, 6 com comentário (**aparecem no cardápio público**) | MOVIMENTO | Sai |
 | `convenio_pagamentos` | 1 | 28/11 | R$ 22,00 | MOVIMENTO | Sai |
 
@@ -75,8 +75,15 @@ Legenda da coluna "Classe": **CONFIG** = configuração e cadastros da loja · *
 | Etapa | Novidade no banco | Classe | No zerar |
 |---|---|---|---|
 | 3 · Frente de caixa | Sem tabela nova. Venda direta = **pedido** concluído (`origem = 'frente'`); índice `pedidos_frente_chave` | MOVIMENTO | Sai junto com `pedidos` |
-| 4 · Permissões | Tabela `perfis`; colunas `perfil_id`, `permissoes_mais`, `permissoes_menos`, `teto_ajuste` em `usuarios`; marco `permissoes_v1` | CONFIG / CONTROLE | Fica |
+| 4 · Permissões | Tabela `perfis`; colunas `perfil_id`, `permissoes_mais`, `permissoes_menos`, `teto_ajuste` em `usuarios`; marcos `permissoes_v1` e `permissoes_v2_perfis_prontos` | CONFIG / CONTROLE | Fica |
 | 5 · Formas e taxas | Tabela `formas_pagamento` (`caixa_padrao` → `caixa_contas` com `ON DELETE SET NULL`; `caixas int[]`); marco `formas_b1`; movimentos de taxa (origem `taxa`) e de serviço (linha `:serv`); serviço da mesa no JSON da comanda | CONFIG / CONTROLE / MOVIMENTO | Cadastro e marco ficam; taxas e serviço saem com os movimentos e as comandas |
+| Lote 3C · Chave de envio | `pedidos.dados.envio` e o índice único `pedidos_envio`; coluna `convenio_pagamentos.chave` e o índice único `convenio_pagamentos_chave` | MOVIMENTO (os índices e a coluna são estrutura) | `dados.envio` sai com os pedidos e as chaves saem com os pagamentos de convênio; a coluna e os índices ficam, vazios |
+| Cadastro com código | Coluna `clientes.conta_desde` | PESSOAS | Fica, nada a fazer |
+| Frente de caixa · receber juntas e acrescentar (`da85504`) | Campos `acrescimos` e `recebidoJunto` no JSON de pedidos e comandas; índices `pedidos_recebido_junto` e `comandas_recebido_junto` (não únicos) | MOVIMENTO (os índices são estrutura) | Os campos saem com pedidos e comandas; os 2 índices ficam, vazios |
+| Taxa por fatia (`da85504`) | `caixa_movimentos.detalhes.taxa.parte` (a parte da taxa de cada fatia de um recebimento conjunto) | MOVIMENTO | Sai com os movimentos (ensaio final de 07/12) |
+| Convênio com crédito (07/12) | `pedidos.dados.estornoConvenio` (`credito`, `descontoDevolvido`, quem, quando, motivo) no pedido tirado do convênio | MOVIMENTO | Sai com os pedidos. O **crédito a favor** do cliente é calculado desses pedidos: depois do zerar ele também vira **R$ 0,00** (ensaio final: R$ 3,00 → R$ 0,00) |
+| Perfil Cozinha (`852f24c`) | Perfil pronto **"Cozinha"** (só Pedidos e Comandas, sem valores), a chave `pedidos.valores` acrescentada aos perfis que já existiam e o marco **`permissoes_v3_perfil_cozinha`** | CONFIG / CONTROLE | Fica (perfis e marco). Na subida sobre o Neon de hoje, o marco roda uma vez (ensaio final: "Cozinha" criado e a chave entrou em Atendente, Caixa e Gerente). **Não escreve linha no log**: conferir pelo marco |
+| Visão geral e Relatórios (07/12) | Índice `comandas_aberta_em` | Estrutura | Fica, vazio |
 
 O bloco SQL (seção 3) **para sozinho** se encontrar uma tabela que não está nesta lista, para que nada criado depois deste roteiro fique de fora sem decisão.
 
@@ -89,7 +96,7 @@ O bloco SQL (seção 3) **para sozinho** se encontrar uma tabela que não está 
 | | **A · Zerar só os saldos** | **B · Apagar o movimento, manter cadastros** | **C · B + apagar clientes de teste** |
 |---|---|---|---|
 | Como | Pelo próprio sistema: um lançamento de ajuste por caixa com saldo, motivo "Início da operação" (detalhar se escolhida) | Um bloco SQL único e transacional (seção 3) | O mesmo bloco, com o passo 7 preenchido |
-| Fica | Tudo | `loja`, `imagens`, `mesas`, `usuarios`, `wa_auth`, `caixa_contas` (saldo 0), `caixa_categorias`, `caixa_marcos`, `clientes`, estoque, `perfis`, `formas_pagamento`, auditoria de conta e categoria | Como B, menos os clientes da lista |
+| Fica | Tudo | `loja`, `imagens`, `mesas`, `usuarios`, `wa_auth`, `caixa_contas` (saldo 0), `caixa_categorias`, `caixa_marcos`, `clientes`, estoque, `perfis`, `formas_pagamento`, auditoria de conta, categoria, forma e config, mais 1 linha `zerar` | Como B, menos os clientes da lista |
 | Sai | Nada (entram lançamentos) | Pedidos, comandas, turnos, sessões, movimentos, repasses, anexos, meses travados, avaliações, pagamentos de convênio, auditoria de movimento, "Histórico do caixa antigo" | Como B + os clientes da lista |
 | Saldos | 0 por ajuste | 0 (não há movimento) | 0 |
 | Reversível | Sim (cancelar os ajustes) | Só pelo backup | Só pelo backup |
@@ -113,10 +120,10 @@ O bloco SQL (seção 3) **para sozinho** se encontrar uma tabela que não está 
 | Assunto | A | B / C |
 |---|---|---|
 | **Numeração** | Continua (#1031, comanda #2012) | `DELETE` **não** volta a numeração. Para recomeçar: `ALTER SEQUENCE pedidos_num RESTART WITH 1001` e `comandas_num RESTART WITH 2001` (no bloco, opcional). O padrão do sistema é **#1001**, não #1. Seguro: o cliente acompanha o pedido pelo aparelho e pelo celular, e a avaliação exige o celular dono do pedido (`avaliacoes.js`), então um número repetido não mostra o pedido de outra pessoa. Só quem guardou uma mensagem antiga do WhatsApp com "#1005" pode estranhar ver o número de novo |
-| **Marcos de migração** | Ficam | **Ficam todos** (`migracao_fase2`, `caixas_restaurante` e, depois da publicação, `permissoes_v1`, `formas_b1`). Se `migracao_fase2` sumisse com turnos antigos no banco, a migração rodaria de novo e duplicaria movimentos. Com `caixas` vazia ela só gravaria o marco, mas não há motivo para arriscar. O bloco confere que os marcos existem e grava `caixa_zerado_v1` (impede rodar duas vezes) |
+| **Marcos de migração** | Ficam | **Ficam todos** (`migracao_fase2`, `caixas_restaurante` e, depois da publicação, `permissoes_v1`, `permissoes_v2_perfis_prontos`, `permissoes_v3_perfil_cozinha` e `formas_b1`). Se `migracao_fase2` sumisse com turnos antigos no banco, a migração rodaria de novo e duplicaria movimentos. Com `caixas` vazia ela só gravaria o marco, mas não há motivo para arriscar. O bloco confere que os marcos existem e grava `caixa_zerado_v1` (impede rodar duas vezes) |
 | **Caixa 1 e Cofre automáticos** | — | Não reaparecem: `contas.preparar()` só cria caixas quando não há **nenhum** caixa além do histórico, e os caixas ficam |
 | **WhatsApp** | Nada | `wa_auth` não é tocada. O bloco não manda mensagem. Depois do reinício o WhatsApp reconecta pela sessão gravada (igual a um deploy). A mensagem a clientes sumidos só considera quem tem pedido (`reativacao.js`): sem pedidos, ninguém recebe até voltar a comprar (e hoje ela está desligada) |
-| **Convênio em aberto** | Continua devendo | O devido vira **R$ 0,00** (na cópia: R$ 23,00 de 1 conveniado). O cadastro do convênio fica. Dívida **real** precisa ser cobrada ou anotada antes: não há como lançar um "saldo inicial" de convênio |
+| **Convênio em aberto** | Continua devendo | O devido vira **R$ 0,00** (na cópia: R$ 23,00 de 1 conveniado). O cadastro do convênio fica. Dívida **real** precisa ser cobrada ou anotada antes: não há como lançar um "saldo inicial" de convênio. O mesmo vale para o **crédito a favor** (convênio com crédito, 07/12): ele também vira R$ 0,00, porque sai junto com o pedido tirado do convênio. Crédito real precisa ser anotado ou devolvido antes |
 | **Estoque desligado** | Nada | Itens ficam; não há movimento a apagar. O bloco **para** se encontrar movimento de estoque ou compra (não deveria existir com o estoque desligado) |
 | **Caches do servidor** | — | Clientes (1 min), avaliações (1 min) e "mais pedidos" do cardápio (5 min) ficam em memória: **reiniciar o serviço** depois do bloco |
 | **Cardápio** | Igual | "Os mais pedidos" some até haver vendas reais; nota da loja sem avaliações |
@@ -170,7 +177,7 @@ Motivo de ser **depois** do deploy e do teste: o teste com a equipe (1 a 2 h, `P
 | Z5 | **Ensaio a seco no Neon:** rodar o bloco com `ROLLBACK` no lugar do `COMMIT`. Conferir a saída ("Sobrou movimento" não pode aparecer; números do resumo como o esperado). Nada muda nos dados. Só um contador interno avança 1 a cada rodada a seco (a sequência `caixa_auditoria_id_seq`, usada pelo `INSERT` da auditoria no passo 8): o PostgreSQL não volta esse contador no `ROLLBACK`. Não tem efeito: o próximo registro da auditoria só pula um número, e isso aparece apenas numa comparação fina da fotografia | Dono | Qualquer erro: investigar, não insistir |
 | Z6 | **GO final do dono** → rodar o bloco com `COMMIT` | Dono | Sem GO |
 | Z7 | Render › serviço › **Restart** (reinício, sem deploy). Log sem "migração … falhou" | Dono | Erro no log |
-| Z8 | **Fotografia depois** (3.6) e telas: Caixas tudo R$ 0,00; Movimentações, Fechamentos, Pedidos e Relatórios vazios; Visão geral zerada; Convênios devendo R$ 0,00; cardápio sem avaliações; WhatsApp conectado; `GET /api/financeiro/conferir` com `diferencas: []` | Dono → Claude confere | Diferença: caso 2 de 3.7 |
+| Z8 | **Fotografia depois** (3.6) e telas: Caixas tudo R$ 0,00; Movimentações, Fechamentos, Pedidos e Relatórios vazios; Visão geral zerada; Convênios devendo R$ 0,00; cardápio sem avaliações; WhatsApp conectado; `GET /api/financeiro/conferir` com `diferencas: []`. Conferir **o que sobra de propósito** (seção 4, "Resultado do ensaio na revisão final de banco" e "Resultado do ensaio final (07/12)"), em especial a taxa e o prazo das formas, o serviço da mesa, os perfis e pessoas e os convênios cadastrados no teste | Dono → Claude confere | Diferença: caso 2 de 3.7 |
 | Z9 | Primeiro dia real: abrir o caixa contando o troco de verdade (motivo "Início da operação"); saldo inicial do Cofre e do banco no cadastro, se o dono quiser acompanhar. Conferir que o dia nasceu com `contabilidade = 'nova'` e que o primeiro pedido é o #1001 | Dono / equipe | — |
 | Z10 | Registro no `RELATORIO-MUDANCAS.md` (data, hora do GO, números antes e depois); `.dump` guardado **fora do repositório** pelo prazo que o dono decidir (tem dados pessoais) e depois apagado com autorização | Claude / Dono | — |
 
@@ -204,18 +211,28 @@ SELECT id, nome, papel, ativo, saldo FROM caixa_contas ORDER BY id;
 SELECT k.id, k.saldo, COALESCE(SUM(CASE WHEN m.direcao = 'entrada' THEN m.valor ELSE -m.valor END) FILTER (WHERE m.status = 'ativo'), 0) AS calculado
   FROM caixa_contas k LEFT JOIN caixa_movimentos m ON m.caixa = k.id GROUP BY k.id
 HAVING k.saldo <> COALESCE(SUM(CASE WHEN m.direcao = 'entrada' THEN m.valor ELSE -m.valor END) FILTER (WHERE m.status = 'ativo'), 0);
--- Marcos (esperado: migracao_fase2, caixas_restaurante, permissoes_v1, formas_b1)
+-- Marcos (esperado: migracao_fase2, caixas_restaurante, permissoes_v1, permissoes_v2_perfis_prontos,
+-- permissoes_v3_perfil_cozinha, formas_b1)
 SELECT nome, em FROM caixa_marcos ORDER BY em;
 -- Tabelas existentes (comparar com a lista do bloco, passo 3)
 SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY 1;
--- Convênio em aberto por conveniado (sem nome nem celular: só valores)
-SELECT count(*) FILTER (WHERE dev > 0.005) AS conveniados_devendo, COALESCE(sum(dev) FILTER (WHERE dev > 0.005), 0) AS total_devido FROM (
+-- Convênio por conveniado (sem nome nem celular: só valores). A conta do sistema depois do "convênio com crédito" (07/12):
+-- compras − pagamentos − descontos + desconto devolvido nos estornos. Devido negativo = crédito a favor do cliente.
+SELECT count(*) FILTER (WHERE dev > 0.005) AS conveniados_devendo, COALESCE(sum(dev) FILTER (WHERE dev > 0.005), 0) AS total_devido,
+       count(*) FILTER (WHERE dev < -0.005) AS conveniados_com_credito, COALESCE(-sum(dev) FILTER (WHERE dev < -0.005), 0) AS total_credito FROM (
   SELECT c.telefone,
     COALESCE((SELECT sum(total) FROM pedidos p WHERE p.telefone = c.telefone AND p.dados->>'pag' = 'convenio' AND p.status <> 'cancelado'), 0)
-  + COALESCE((SELECT sum((x->>'valor')::numeric) FROM comandas m, jsonb_array_elements(m.dados->'pagamentos') x
+  + COALESCE((SELECT sum((x->>'valor')::numeric) FROM comandas m, jsonb_array_elements(COALESCE(m.dados->'pagamentos', '[]')) x
                WHERE NOT m.aberta AND x->>'forma' = 'convenio' AND x->>'telefone' = c.telefone), 0)
-  - COALESCE((SELECT sum(valor + COALESCE(desconto, 0)) FROM convenio_pagamentos g WHERE g.telefone = c.telefone), 0) AS dev
+  - COALESCE((SELECT sum(valor + COALESCE(desconto, 0)) FROM convenio_pagamentos g WHERE g.telefone = c.telefone), 0)
+  + COALESCE((SELECT sum((p.dados->'estornoConvenio'->>'descontoDevolvido')::numeric) FROM pedidos p
+               WHERE p.telefone = c.telefone AND p.dados->>'pag' = 'convenio' AND p.status = 'cancelado'
+                 AND p.dados->'estornoConvenio' ? 'descontoDevolvido'), 0) AS dev
   FROM clientes c WHERE c.convenio IS NOT NULL) t;
+-- O que sobra de propósito (Z2 e Z8): taxa e prazo das formas, serviço da mesa, modo da taxa e perfis
+SELECT codigo, ativa, taxa_bp, taxa_fixa, prazo_dias, prazo_tipo FROM formas_pagamento ORDER BY ordem;
+SELECT config->'mesa'->'servico' AS servico_mesa, config->'caixa'->>'taxaModo' AS taxa_modo FROM loja WHERE id = 1;
+SELECT p.nome, p.sistema, cardinality(p.permissoes) AS permissoes, (SELECT count(*) FROM usuarios u WHERE u.perfil_id = p.id) AS pessoas FROM perfis p ORDER BY p.id;
 ROLLBACK;
 ```
 
@@ -327,7 +344,7 @@ DELETE FROM caixa_movimentos;          -- "substitui" aponta para a própria tab
 DELETE FROM caixa_repasses;
 DELETE FROM caixa_sessoes;
 DELETE FROM caixa_meses;
-DELETE FROM caixa_auditoria WHERE alvo IN ('movimento','sessao','repasse','mes');   -- fica o de conta e categoria
+DELETE FROM caixa_auditoria WHERE alvo IN ('movimento','sessao','repasse','mes');   -- fica o de conta, categoria, forma e config
 DELETE FROM caixas;
 DELETE FROM avaliacoes;
 DELETE FROM convenio_pagamentos;
@@ -417,12 +434,15 @@ Rodar as consultas da 3.3 de novo. Esperado:
 | Pedidos, comandas, turnos, sessões, movimentos, repasses, anexos, meses, avaliações, pagamentos de convênio | **0** |
 | Caixas cadastrados | Antes − 1 (sai o "Histórico do caixa antigo"); todos com saldo **0**; conferência saldo × movimentos sem linhas |
 | Marcos | Os de antes + `caixa_zerado_v1` |
-| Auditoria | Só as linhas de conta e categoria + 1 linha `zerar` |
+| Auditoria | Só as linhas de conta, categoria, forma e config + 1 linha `zerar` |
 | Usuários, mesas, categorias, versão da loja, formas, perfis | **Iguais** aos de antes |
 | Clientes | Iguais (B) ou antes − lista (C) |
 | `wa_auth` | Com linhas (não foi tocada); WhatsApp conectado depois do reinício |
 | Último pedido / comanda | Próximo pedido #1001 e comanda #2001 (se recomeçou); senão, a numeração de antes |
 | Convênio em aberto | R$ 0,00 |
+| Crédito a favor nos convênios | R$ 0,00 (sai com os pedidos tirados do convênio) |
+| Índices da versão final | Os 10 existem, vazios (`PLANO-DE-PUBLICACAO.md` 3.4, item 13, mais `comandas_aberta_em`) |
+| O que sobra de propósito | Conferido um a um (seção 4, "Resultado do ensaio final (07/12)") |
 
 ### 3.7 Como voltar
 
@@ -448,7 +468,7 @@ Voltar o **código** (rollback do deploy) depois do zerar continua seguindo a re
    # Só no fomito_ensaio, antes de ligar qualquer servidor:
    psql -h 127.0.0.1 -p 5443 -U <USUARIO_LOCAL> -d fomito_ensaio -c "DELETE FROM wa_auth;"
    ```
-2. **Subir a versão final** (com as Etapas 3, 4 e 5) no `fomito_ensaio`, com `.env` próprio (`DATABASE_URL` do ensaio, `WHATSAPP_SIMULAR=1`, `ESTOQUE=0`, `JWT_SECRET` local). Conferir no log que as migrações rodaram e que os marcos `permissoes_v1` e `formas_b1` foram gravados. É a mesma ordem do dia: publicar primeiro, zerar depois.
+2. **Subir a versão final** (com as Etapas 3, 4 e 5) no `fomito_ensaio`, com `.env` próprio (`DATABASE_URL` do ensaio, `WHATSAPP_SIMULAR=1`, `ESTOQUE=0`, `JWT_SECRET` local). Conferir no log que as migrações rodaram e que os marcos `permissoes_v1`, `permissoes_v2_perfis_prontos` e `formas_b1` foram gravados. É a mesma ordem do dia: publicar primeiro, zerar depois.
 3. **Testes de recusa** (cada um deve parar com a mensagem certa e **nada** mudar; conferir com as contagens da 3.3):
    - marcador numérico sem preencher → erro de sintaxe;
    - marcador de texto sem preencher ou vazio (`<DATA_E_HORA_DO_GO>`, `<NOME_DE_QUEM_AUTORIZOU>`) → "Marcador de texto sem preencher: …";
@@ -464,6 +484,39 @@ Voltar o **código** (rollback do deploy) depois do zerar continua seguindo a re
 9. **Caminho de volta:** restaurar o `.dump` do passo 1 num segundo banco (`fomito_ensaio_volta`) e comparar com a fotografia antes; anotar o tempo.
 10. **Registro** no `RELATORIO-MUDANCAS.md` (data, commit, tempos, números). Ao fim: apagar `fomito_ensaio`, `fomito_ensaio_volta` e os `.dump` (dados pessoais), com autorização do Lucas.
 
+### Resultado do ensaio na revisão final de banco
+
+- **A seco:** passou.
+- **Valendo:** o bloco levou **48 ms**.
+- **Primeiro dia:** a primeira venda da Frente de caixa foi o pedido **#1001**, e a primeira comanda, a **#2001**.
+- **Rodar de novo:** recusado ("O caixa já foi zerado").
+
+**O que sobra de propósito.** O bloco apaga só o movimento. Ficam, sem mudar, e precisam ser conferidos no Z8:
+- a **taxa e o prazo das formas**, o **serviço da mesa** (`config.mesa.servico`) e o **modo da taxa** (`config.caixa.taxaModo`), se foram mexidos no teste com a equipe. Voltar ao valor certo pelo sistema antes do Z3 (o serviço da mesa fica desligado até os aparelhos atualizados, D14 do plano);
+- **perfis, pessoas, caixas e bolsas** criados no teste;
+- **clientes** cadastrados no teste (só saem na opção C, com a lista do dono);
+- `clientes.erros_senha` e `clientes.contato` (tentativas de senha e última mensagem a sumidos);
+- a **auditoria de forma e de config** (junto com a de conta e de categoria).
+
+### Resultado do ensaio final (07/12)
+
+Versão final `852f24c` no `fomito_ensaio` recriado a partir da cópia local, uso simulado pelos serviços do sistema, roteiro inteiro. Detalhes em `ensaio/ENSAIO-FINAL-CAIXA-ZERADO-0712.md`.
+
+- **Subida:** idempotente (5 subidas, fotografias idênticas); o marco `permissoes_v3_perfil_cozinha` rodou uma vez sobre um estado igual ao do Neon de hoje e não escreve linha no log.
+- **Recusas:** dia aberto, banco errado, marcador numérico e de texto sem preencher, número errado: todas pararam sem mudar nada.
+- **A seco:** 0,31 s; só `caixa_auditoria_id_seq` avançou 1; `pedidos_num` e `comandas_num` continuaram no último número.
+- **Valendo:** 0,29 s (psql pelo `docker exec`); conferência depois **43 de 43**.
+- **Rodar de novo:** recusado ("O caixa já foi zerado").
+- **Primeiro dia:** Frente **#1001**, pedido #1002, comanda **#2001**, receber juntas #2002; "Conferir saldos" sem diferença; Visão geral, Relatórios e Total de vendas batendo (R$ 74,97).
+
+**O que sobra de propósito, para o Z8** (além da lista acima, todos conferidos iguais antes e depois no ensaio):
+- **formas**: taxa, taxa fixa, prazo e caixas de cada forma (no ensaio, o crédito ficou com 1,99% + R$ 0,50 e 30 dias, como foi deixado);
+- **serviço da mesa** ligado ou não, percentual e modo, e o **modo da taxa** (no ensaio ficou ligado, 10% incluso);
+- **perfis**, inclusive o "Cozinha", e as **pessoas** criadas no teste (no ensaio, a "Cozinha (ensaio)");
+- **cardápio**: o "Vai para a cozinha" de cada produto e a versão da loja (o bloco não toca na `loja`);
+- **clientes** e **cadastros de convênio** criados no teste (o convênio fica ativo, com limite e dia de fechamento);
+- a auditoria de **forma** (as de movimento e sessão saem).
+
 ---
 
 ## 5. Perguntas para o dono
@@ -471,6 +524,6 @@ Voltar o **código** (rollback do deploy) depois do zerar continua seguindo a re
 1. **Escopo:** aprova a **opção B** (apagar o movimento, manter cadastros, apagar o "Histórico do caixa antigo")? Ou prefere A ou C?
 2. **Numeração:** o próximo pedido volta a **#1001** (e a comanda a **#2001**) ou continua de onde parou?
 3. **Clientes:** mantém todos (B) ou apaga os de teste (C)? Se C, mande a lista dos celulares de teste, incluindo os que forem cadastrados no teste com a equipe.
-4. **Houve algo real no Neon desde 26/11** (venda, cliente, **convênio em aberto**) que precise ser cobrado ou anotado antes? Na cópia há 1 conveniado com R$ 23,00 em aberto, que deixa de existir no sistema.
+4. **Houve algo real no Neon desde 26/11** (venda, cliente, **convênio em aberto** ou **crédito a favor** de conveniado) que precise ser cobrado, devolvido ou anotado antes? Na cópia há 1 conveniado com R$ 23,00 em aberto, que deixa de existir no sistema.
 5. **Momento e execução:** zerar na noite da publicação, depois do teste com a equipe e do seu aceite (recomendado)? Quem roda o bloco no Neon: você, ou o Claude com o seu GO no momento?
 6. **Backup do período de teste:** por quanto tempo guardar o `.dump` (tem dados pessoais) antes de apagar?

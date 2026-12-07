@@ -153,9 +153,10 @@ test('fase C · dia de referência (caixa antigo e caixa novo)', { skip: pular }
     assert.deepEqual([c.desfeita.por, c.desfeita.motivo, c.desfeita.estorno], ['Ana', 'Pedido cancelado: Cliente desistiu', true]);
     assert.equal(c.ref, `Entrega #${pedidos.C} · Rita · pagamento antecipado`);
     const [din, pix, conv] = ids.mesa.map(porId);
-    assert.deepEqual([din.recebido, din.troco, din.divisao, din.por], [50, 27.5, 4, 'Gil']);
+    /* Dinheiro final (07/12): na redivisão, a parte em dinheiro fica com recebido = valor e troco zero (antes: o recebido antigo) */
+    assert.deepEqual([din.recebido, din.troco, din.divisao, din.por], [22.5, 0, 4, 'Gil']);
     assert.deepEqual(din.correcoes[0].antes, { forma: 'dinheiro', valor: 33.75, recebido: 50, troco: 16.25, ref: din.ref });
-    assert.deepEqual(din.correcoes[0].depois, { forma: 'dinheiro', valor: 22.5, recebido: 50, troco: 27.5, ref: din.ref });
+    assert.deepEqual(din.correcoes[0].depois, { forma: 'dinheiro', valor: 22.5, recebido: 22.5, troco: 0, ref: din.ref });
     assert.equal(pix.caixa, caixa('banco').id);
     assert.deepEqual([conv.telefone, conv.cliente, conv.caixa], [TEL, 'Carlos', undefined], 'convênio não entra em caixa nenhum');
     const nova = porId(ids.mesaNova);
@@ -199,7 +200,7 @@ test('fase C · dia de referência (caixa antigo e caixa novo)', { skip: pular }
   await t.test('a comanda guarda os pagamentos refeitos, com o telefone do convênio', async () => {
     const { rows: [cmd] } = await db.query('SELECT dados FROM comandas WHERE numero = $1', [comanda]);
     assert.deepEqual(cmd.dados.pagamentos, [
-      { forma: 'dinheiro', valor: 22.5, recebido: 50, troco: 27.5 },
+      { forma: 'dinheiro', valor: 22.5, recebido: 22.5, troco: 0 },
       { forma: 'pix', valor: 22.5 },
       { forma: 'convenio', valor: 22.5, telefone: TEL, cliente: 'Carlos' },
       { forma: 'pix', valor: 22.5 },
@@ -298,7 +299,7 @@ test('fase C · dia de referência (caixa antigo e caixa novo)', { skip: pular }
     const din = await linhas(ids.mesa[0]);
     assert.deepEqual(din.map((x) => [x.status, x.detalhes.divisao, x.valor]), [['cancelado', 3, 3375], ['ativo', 4, 2250]]);
     assert.deepEqual(din[1].detalhes.correcao, porId(ids.mesa[0]).correcoes[0]);
-    assert.deepEqual([din[1].detalhes.recebido, din[1].detalhes.troco], [50, 27.5]);
+    assert.deepEqual([din[1].detalhes.recebido, din[1].detalhes.troco], [22.5, 0]);
     const nova = await linhas(ids.mesaNova);
     assert.deepEqual(nova.map((x) => x.chave), [`cx${r.turno.id}:${ids.mesaNova}:1`]);
     assert.deepEqual(nova[0].detalhes.correcao, porId(ids.mesaNova).correcoes[0]);

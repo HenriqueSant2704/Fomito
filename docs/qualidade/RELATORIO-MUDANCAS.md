@@ -5485,3 +5485,977 @@ Testes:
 - `test/frente-retirada-acrescentar.test.js`: os cenários A2a, A2b (nas duas ordens), A2c e A2d do revisor;
 - `test/frente-receber-juntas.test.js`: a fixa numa conta fechada (`repartir` e no caixa, com o cancelamento).
 - Suíte: **832 testes, todos passando** (eram 830).
+
+## Dinheiro final (07/12)
+
+A revisão final de dinheiro passou um dia de loja inteiro pelos serviços e achou quatro pontos (A1 a A4). O dono já tinha decidido quatro sugestões; foram feitas junto. Branch `final-dinheiro`, a partir da `qualidade` em `da85504`.
+
+### Achados
+
+1. **A1 (médio) · correção de valor numa mesa não chegava à Visão geral nem à lista da página do dia.**
+   - Antes: o ramo da comanda em `corrigirMovimento` regravava pagamentos, forma, correções e serviço cobrado, mas não o `ajusteValor`. A Visão geral (`src/estado.js`) e a página do dia (`public/painel/caixa.js`) leem `ajusteValor.cobrado`, senão o total: a mesa continuava com o valor de antes da correção.
+   - Agora (`src/servicos.js`, `corrigirMovimento`): com o valor corrigido, a comanda grava o `ajusteValor` como o pedido: `total`, `cobrado` (a soma das partes, com a do convênio), `diferenca`, `motivo` "Pagamento corrigido no caixa: …", `por`, `em` e `correcao: true`.
+     - A soma igual ao cobrado do ajuste que já existia (ex.: o desconto do fechamento): ele fica como está.
+     - A soma igual ao total: sem ajuste (`null`).
+     - O ajuste anterior vai para `ajusteValorHistorico`, como no pedido.
+   - **Serviço da mesa:** o `total` da comanda fechada já inclui o serviço (`fecharComanda` grava consumo + serviço), e cada parte paga também. Por isso o cobrado e o total ficam na mesma base, e a Visão geral bate com o Total de vendas (teste com serviço de 10%).
+   - No dia completo do revisor, a soma da lista da página do dia era R$ 299,95 contra R$ 296,72 do Total de vendas. Agora as duas dão R$ 296,72.
+2. **A2 (baixo) · duas retiradas não prontas recebidas juntas numa forma só.** Nenhuma conta do conjunto ficava fechada, e a fixa da taxa ia para uma retirada que ainda pode ser cancelada: cancelar a primeira devolvia a fixa, que a maquininha não devolve.
+   - Escolha: recusar mais de uma retirada não pronta no conjunto. É a regra mais simples de explicar no balcão e resolve o caso: com uma só, há sempre outra conta fechada (mesa ou retirada pronta) para levar a fixa. A outra opção (exigir uma conta fechada só quando a forma tem taxa fixa) mudaria a regra conforme o cadastro da forma, o que confunde quem recebe.
+   - Servidor (`receberJuntas`): 400 "Os pedidos #12 e #13 ainda não estão prontos. No recebimento conjunto entra só uma retirada que não está pronta: receba as outras sozinhas ou quando ficarem prontas." Nada é gravado.
+   - Frente de caixa: com duas ou mais retiradas não prontas marcadas, o detalhe mostra o aviso e o botão fica desligado ("Deixe só uma retirada não pronta"). Desmarcando uma, volta a valer.
+   - O comentário de `src/caixa/taxas.js` ("o que não acontece") foi acertado: conta a regra nova e a borda que sobra (a fatia da conta fechada menor que a taxa, ex.: mesa de R$ 0,30 com fixa de R$ 0,50).
+3. **A3 (baixo/médio) · "Refazer a divisão" numa mesa recebida junto reescrevia a fatia do cartão da passada única.**
+   - `redividirComanda` recusa quando a mesa tem `recebidoJunto`: 409 "Esta mesa foi recebida junto com outras contas: use Corrigir pagamento."
+   - Em Movimentações, o detalhe da venda dessa mesa não mostra o botão **Refazer a divisão**.
+4. **A4 (baixo) · tirar do convênio um pedido já quitado deixava o cliente devendo negativo, sem aviso.**
+   - `estornarConvenio` recusa quando o devido do cliente ficaria negativo: 409 "Este convênio já foi pago: tirar o pedido #N deixaria o cliente com R$ X a favor dele. Para devolver, registre a saída no caixa." A página Convênios mostra a mensagem.
+   - Outro fluxo que dependesse do saldo negativo: nenhum. O devido não fica negativo por outro caminho (`receberConvenio` não aceita mais que o devido), e os testes que tiram pedidos do convênio (Frente de caixa, fase C) usam pedidos ainda não pagos, que continuam saindo normalmente.
+
+### Sugestões decididas pelo dono
+
+1. **Redivisão em centavos inteiros** (`redividirComanda`): a conta é feita em centavos, a soma bate exatamente e a diferença de centavos fica na última parte. Antes, `Math.floor` em reais errava pela vírgula flutuante: R$ 0,58 por 2 dava 0,28 + 0,30; agora dá 0,29 + 0,29.
+2. **Recebido e troco na redivisão:** a parte em dinheiro passa a ter recebido = o valor novo e troco zero. Antes ela mantinha o recebido antigo quando era maior, e o troco crescia sem ninguém ter dado esse troco. Se houve troco de verdade, informe o recebido em **Corrigir pagamento**.
+   - `test/fase-c-equivalencia.test.js` esperava o comportamento antigo (recebido R$ 50,00 e troco R$ 27,50 numa parte de R$ 22,50) e passou a esperar recebido R$ 22,50 e troco zero.
+3. **Gasto do cliente em Clientes** (`src/estado.js`, lista de clientes): soma o valor cobrado de cada pedido (`ajusteValor.cobrado`, senão o total com o desconto ou acréscimo do pedido), e não o total bruto. O ticket médio acompanha. A parte da Equipe do `estado.js` não foi tocada.
+4. **Lançamento manual sem categoria** (`src/caixa/movimentos.js`): sem categoria, ou com uma que não é número, responde 400 "Escolha a categoria." em vez de 500.
+
+### Testes
+
+- `test/dinheiro-final.test.js` (novo, 12 testes):
+  - A1: a correção na mesa grava o ajuste e a Visão geral e a página do dia batem com o Total de vendas; corrigida de volta ao total, o ajuste vira `null`, com o anterior no histórico; mesa com desconto no fechamento e duas partes (trocar só a forma mantém o ajuste; a correção de valor soma ao desconto); mesa com serviço;
+  - redivisão em centavos (R$ 0,58 por 2 e por 3) e o recebido da parte em dinheiro;
+  - A2: duas não prontas recusadas sem gravar nada; uma não pronta com uma mesa continua valendo, e a fixa fica na mesa depois de cancelar a retirada;
+  - A2 na tela (navegador de mentira): aviso, botão desligado e nada reservado;
+  - A3: recusa, e o crédito no caixa continua o que passou na maquininha;
+  - A4: recusa com a orientação; um pedido ainda não pago sai normalmente;
+  - gasto do cliente pelo valor cobrado;
+  - lançamento manual sem categoria: 400.
+- `test/fase-c-equivalencia.test.js`: o recebido e o troco da redivisão (sugestão 2).
+- Material do revisor (no scratchpad, apontado para o worktree):
+  - `achados.test.js`: A1 passa. A2, A3 e A4 terminam na recusa nova (o teste do revisor esperava a conta seguir; ele já aceitava "ou recusa").
+  - `compat.test.js` (turno antigo em JSON + receber juntas + correção + cancelamento + fechamento): **4 de 4 passando**.
+  - `dia-completo.test.js`: sem mudança, falha no passo da redivisão da mesa recebida junto (a recusa do A3), e os dois passos seguintes falham em cadeia (a gaveta esperava a redivisão: R$ 15,44 em vez de R$ 16,77). Com o passo trocado para esperar a recusa e a gaveta sem a redivisão (R$ 25,30 da mesa no dinheiro, em vez de R$ 12,00), **14 de 14 passando**. A soma da lista da página do dia passou a bater com o Total de vendas (R$ 296,72 nas duas).
+- Suíte: **858 testes, todos passando** (eram 847), antes do teste da tela do A2, que entrou depois e passa (rodado com o `dinheiro-final.test.js`, o dia completo e o compat).
+
+## Segurança final (07/12)
+
+Correções da revisão final de segurança. Branch `final-seg`, criada da `qualidade` em `da85504`.
+
+### A1 · XSS gravado por quem tem "Cardápio" ou "Configurações" (alto, bloqueava)
+
+O servidor tirava "<" e ">" só de alguns textos. Fotos, categorias, vitrine, chaves extras do produto e boa parte da configuração eram gravadas como vieram e chegavam ao `innerHTML` das telas. Quem tem "Cardápio" (o perfil Gerente tem) ou "Configurações" podia rodar script no navegador do administrador e no celular dos clientes.
+
+**Servidor (`src/loja.js`): uma lista do que é aceito, campo a campo.** Campo que não está na lista não é gravado.
+
+| Campo | Aceito |
+|---|---|
+| `src` da foto e da vitrine, `marca.logo` | `/img/123` (imagem enviada pelo painel), `/compartilhado/img/...` (as fotos das cargas, sem `..`) ou um link `https://` sem aspas, espaço, `<` ou `>`. Outro endereço sai (`javascript:`, `data:`, `http:`, `//outro.com`) |
+| Foto do produto | `src`, `desenho`, `cena` e `legenda` (120). Sem imagem aceita, a foto sai |
+| Vitrine | a imagem, `titulo` (60), `texto` (200), `selo` (40), `produto` (número ou nada) e `oculto`. Sem imagem aceita, o banner fica com o título e a frase |
+| Categoria | `id` só com letras sem acento, números, `_` e `-` (até 40); `nome` (60); `icone` no mesmo padrão, senão "cardapio". Código fora do padrão: **400** |
+| Adicional | `id` no mesmo padrão (fora dele: **400**), `nome` (50), `preco`, `item` e `qtd` do estoque |
+| Produto | `id`, `cat` (código; fora do padrão: **400**), `desenho`, `nome`, `desc`, `preco`, `esgotado`, `destaque`, `online`, `cozinha`, ficha técnica ou `ingredientes`/`fixos`, `fotos`, `adicionaisFora` (códigos), `tamanhos` e `escolha` (categoria em código). O resto (`...p`) não é gravado |
+| Cardápio | `categorias`, `adicionais`, `lanchonete`, `produtos` e o espelho das formas. `arquivados` e `cargas` são do servidor: ficam os gravados, nunca os da tela |
+| Marca | `nome`, `slogan`, `logo`, cores só `#RRGGBB`, fontes só as de `FONTES_TITULO` e `FONTES_TEXTO` (fora da lista volta à padrão) |
+| Impressão | `aoAceitar`, `vias` (1 a 3), `largura` (80mm ou 58mm), `rodape` (200), topo e fim (até 40 linhas de 42 colunas, sem "<" e ">"), o que mostrar (as chaves conhecidas, só verdadeiro ou falso), as palavras do cupom (as chaves conhecidas, 40) e o exemplo da prévia |
+| WhatsApp | só as mensagens que o sistema conhece, cada uma com ligada, título (120) e texto (1500); a conexão continua vindo do servidor |
+| Som | ligado e volume de 0 a 1 |
+| Configuração | `marca`, `whatsapp`, `impressao`, `som`, `clientes`, `estoque`, `caixa`, `mesa` e `suporte`. Chave desconhecida não é gravada. `mesclar` deixou de aceitar `__proto__` |
+
+**Dados já gravados.** Conferência no banco local (cópia do Neon), só em leitura, com um banco de mentira para o que seria gravado: o salvar de antes e o de agora rodaram sobre o cardápio e a configuração atuais (80 produtos, 6 categorias, 5 imagens na vitrine, 90 fotos). **Nenhuma diferença** entre os dois, no cardápio e na configuração. Comparado ao que está no banco, a única diferença é `online` e `cozinha` = true nos 80 produtos, que o salvar de antes também já punha. Nada foi gravado no banco `fomito`.
+
+**Telas: escape também ao desenhar.** `Fomito.imagemFoto` (`src` e `alt`), o símbolo da marca (logo, inicial, cor e fonte; fonte fora da lista volta à padrão também ao aplicar a marca), o nome do restaurante no logo e na aba Sua marca, as categorias e a vitrine do cliente, a legenda da galeria, a busca sem resultado, as categorias do garçom e do Lançar pedido, e no Cardápio do painel: filtros, categorias, adicionais, vitrine, nome do produto no editor e a legenda das fotos.
+
+### S1 · Receber juntas: a permissão antes do reenvio
+
+`receberJuntas` (`src/servicos.js`) confere "Pedidos" (quando há retirada) antes de devolver um reenvio pela chave. Antes, quem não tinha "Pedidos" recebia pela chave o recebimento que outra pessoa registrou.
+
+### S2 · PUT /config e as permissões próprias
+
+Quem tem "Configurações" e não tem "Excluir item e fornecedor, cancelar compra, modo do estoque" (`estoque.gerenciar`) não muda `estoque.automatico`; sem "Mensagem a clientes sumidos" (`clientes.reativacao`), não muda `clientes.reativacao`. Fica o valor gravado e o resto da configuração é salvo normalmente. O painel manda a configuração do servidor com as mudanças da pessoa (`configComMudancas`), então quem não mexeu nesses campos não percebe diferença.
+
+### S3 · "Ver a equipe" sem os logins
+
+Só o administrador recebe os logins da equipe (`src/estado.js`). Quem tem "Ver a equipe" ou "Configurações" recebe o nome e o tipo. A tabela só leitura da Equipe ficou sem a coluna Usuário. A lista de logins facilitava travar o administrador de propósito com senhas erradas.
+
+### S5 · Fomito.toast com texto
+
+A mensagem do aviso entra como texto e só o ícone é HTML. Os avisos que escapavam o nome por conta própria (Equipe, Cardápio, Financeiro e Caixas) deixaram de escapar, para não mostrar "&amp;". Nenhum aviso dependia de HTML.
+
+### S6 · Sessão do cliente com a marca da senha
+
+A sessão do cliente leva a marca da senha, como a da equipe. Trocou a senha ("Esqueci a senha" ou o perfil), as sessões antigas dele deixam de valer na hora, e o aparelho que trocou recebe a sessão nova. A sessão sem a marca (de antes desta correção) também deixa de valer: o cliente identificado na hora da publicação entra de novo (a sessão dura no máximo 30 minutos). O cookie velho não é apagado, pelo mesmo motivo da equipe (uma resposta atrasada apagaria o cookie novo).
+
+### Fora desta etapa
+
+- CPF completo para os perfis (S4): backlog, junto com a LGPD.
+- `TRUST_PROXY` e `URL_PUBLICA`: configuração do Render.
+
+### Testes
+
+- `test/seguranca-final.test.js` (novo): a prova da revisão (fotos, categoria, vitrine, chave extra, logo e fonte) limpa ou recusada; códigos fora do padrão com 400; imagens aceitas e recusadas; a configuração pela lista; cardápio e configuração padrão sem mudança; fontes iguais às do painel; escape de `imagemFoto` e do símbolo da marca; toast com texto; S2; S3; S6.
+- `test/frente-receber-juntas.test.js`: S1 (o reenvio pela chave sem "Pedidos" recebe 403).
+- `test/telas-equipe.test.js` e `test/permissoes-lote6b.test.js`: ajustados ao S3 e ao S5.
+- Suíte: **858 testes** (eram 847). Na rodada da suíte inteira, 856 passaram e 2 falharam: `permissoes-lote4` (o teste do perfil e o subteste) contou 36 pessoas no perfil "Atendente" em vez de 1. Eram pessoas que as primeiras rodadas do teste novo deixaram no banco de teste. O teste novo passou a apagar as pessoas e os perfis que cria, o banco de teste foi limpo, e `seguranca-final` (duas vezes seguidas) e `permissoes-lote4` passaram em seguida.
+
+## Telas final (07/12)
+
+Correção dos achados da revisão final de telas (painel, garçom, motoboy e cardápio do cliente), todos aprovados pelo dono. Padrão: telas limpas (frase explicativa no `title`), tudo enquadrado em 1280 e 1366 px (1265 e 1351 úteis) sem rolar para o lado e sem quebrar cabeçalho, rótulo, botão ou célula, e o celular (390 px) sem rolagem lateral.
+
+### Medidas (antes → depois)
+
+Medido com o material do revisor (Chromium sem janela, um por vez), o "antes" no código da `qualidade` (`e66f0bb`) e o "depois" no worktree, no mesmo horário e com os mesmos dados de mentira.
+
+| Tela | 390 px | 1280 px | 1366 px |
+|---|---|---|---|
+| Visão geral › Últimos pedidos | tabela 585 px num cartão de 312 (rola por dentro) → 340 de 312 | coluna TOTAL cortada (tabela 585 de 559) e 5 nomes em duas linhas → cabe, nada quebra | 2 nomes em duas linhas → nada quebra |
+| Pedidos (quadro) | sem mudança (uma coluna) | 4ª coluna cortada no meio e 5ª fora (até 1520 px numa tela de 1265) → as 5 colunas inteiras (169 px cada), sem setas | já cabia; continua cabendo |
+| Detalhe do pedido | botões até 477 px numa folha de 390 (a folha rolava para o lado) → nada passa da folha | sem mudança | sem mudança |
+| Relatórios › Sessões | tabela rola por dentro (857 → 967 px, as células não quebram mais) | 17 células quebradas → nenhuma (tabela 931 de 931) | 17 → nenhuma |
+| Histórico de fechamentos | "Bolsa de Zé Motoca · motoboy" quebrava → o nome fica numa linha (o papel desce) | 5 células quebradas ("Fechado por" em 3 linhas com os repasses, "Bolsa de …") → nenhuma (tabela 931 de 931) | 5 → nenhuma |
+| Caixas | sem mudança | "Caixa do motoboy" em 2 linhas → 1 linha | 2 → 1 linha |
+| Janela de receber (Frente de caixa) | 847 → 844 px de altura | 702 → 676 px | 702 → 676 px |
+| Personalizar item | 983 → 958 px | 961 → 935 px | 961 → 935 px |
+| Garçom (abrir comanda e fechar conta) | 3 frases → nenhuma; fechar conta 1013 → 970 px | — | — |
+| Motoboy (feitas) | 893 → 864 px | — | — |
+
+Página com rolagem lateral: nenhuma, antes e depois, nas três larguras e nos quatro apps. Os dois cabeçalhos "Dinheiro / contado de esperado" e "Cartão / contado de esperado" do Histórico continuam em duas linhas de propósito (título e explicação).
+
+Foco ao fechar (Chromium, clicando no botão e fechando pelo X): antes o foco ia para o `<body>` nas cinco janelas; depois volta para o botão que abriu (Lançar pedido, Receber, Novo acesso, Editar acesso e Novo perfil).
+
+### O que mudou
+
+**Layout**
+1. **Visão geral › Últimos pedidos** (`painel.js`): sem a coluna Tipo; o tipo (Entrega · rua, Retirada, Frente de caixa) fica embaixo do nome. O nome fica numa linha, com reticências e o nome inteiro no `title`. A coluna do cliente fica com o espaço que sobra (`.ult-cliente`).
+2. **Detalhe do pedido** (`painel.css`): `.acoes-pedido` com `flex-wrap: wrap`; até 640 px o botão principal ocupa a linha inteira.
+3. **Relatórios › Sessões** (`relatorios.js`): Dia, Caixa, Abertura, Fechamento e Diferença em `nowrap`; quem abriu e quem fechou vão para o `title` da hora ("Aberto por …", "Fechado por …"), e o motivo da diferença para o `title` da diferença ("Motivo: …"). O responsável fica numa linha (até 160 px, com reticências). No notebook (761 a 1536 px) a tabela usa 8 px de margem nas células.
+4. **Histórico de fechamentos** (`fechamentos.js`): os repasses ("R$ 500,00 repassados para Cofre · Cartão e Pix repassados para …") saíram da célula e ficam no `title` de "Fechado por". "R$ X de R$ Y", o nome do caixa e o de quem fechou ficam numa linha. "Bolsa de Zé Motoca · motoboy" vira o nome numa linha e "motoboy · …" na linha de baixo (com reticências; tudo no `title`). A observação fica numa linha com reticências.
+5. **Pedidos** (`painel.css`): o bloco das 5 colunas inteiras passou de `min-width: 1280px` para `1240px`. Com a janela de 1280 px sobram 1265 px úteis; quando a conta da largura não inclui a barra de rolagem (zoom, janela quase cheia), a regra de 1280 não valia e o quadro rolava. "Aguardando pagamento" no topo da coluna ficou com 12,5 px para caber numa linha. Pedido antigo do dono atendido: todas as colunas visíveis no 14 polegadas, sem rolar para o lado. A frase "Arraste o quadro ou use as setas…" foi para o `title` das setas (que só aparecem abaixo de 1240 px).
+6. **Caixas**: "Caixa do motoboy" (e os outros nomes) em `nowrap` a partir de 761 px.
+
+**Coerência e texto**
+7. **Relatórios:** a barra de filtros não mostra mais frase em aba nenhuma. A explicação útil de cada aba fica no `title` do botão da aba (Saldo, Sessões, Formas, A receber e Serviço). As notas de Categorias (linha Repasses), Sobras e faltas por pessoa, Formas e Serviço também foram para o `title`.
+8. **"Balcão" → "Retirada"**: pagamentos do dia (`caixa.js`: tipo "Retirada"; o filtro e o resumo "Balcão e retirada" viram "Retirada") e o canal da forma (`formas.js`: "Retirada e Frente de caixa"; o aviso do canal online diz "na entrega e na retirada", igual à mensagem de erro). Nenhum teste dependia do texto antigo. A mensagem do servidor "… não é aceito no balcão" (`src/formas.js`, `NOME_CANAL`) ficou como está: os testes `etapa5-lote2` e `etapa5-revisao-lote2` conferem esse texto, e "balcão" é termo do negócio aceito pelo guia de linguagem.
+9. **Caminhos citados batem com o menu** ("Caixa › Caixas", como em `ponte.js`): `src/servicos.js` (caixa fechado), `src/turno.js` (caixa atrasado), `painel.js` (pagamento com o caixa fechado), `caixas-receber.js` ("A conferência é feita no fechamento, em Caixa › Caixas." e "abra este caixa no painel, em Caixa › Caixas"), `turno.js` (bolsa do motoboy) e `garcom.js` (divisão bloqueada). Nenhum teste dependia do texto antigo.
+10. **Janela de receber** (`frente.js`): sem valor nesta forma (Dinheiro sem o recebido, ou valor zero) o botão diz "Informe o valor recebido" (no Dinheiro) ou "Informe o valor" e fica desligado. Antes: "Adicionar R$ 0,00 e continuar", ligado.
+11. **Toast do garçom:** "Mesa 03 enviada ao caixa" e "Envio da mesa 03 ao caixa desfeito" (`comandas.mesaTexto`).
+12. **Frases explicativas para o `title`:** Pedidos (setas), Frente de caixa (cliente opcional, receber várias juntas), Caixas (mesas abertas: fica "2 mesas com comanda aberta (R$ 267,00)"; "Entram no caixa quando a conta for fechada." no `title`), fechar caixa (contar por cédula), Relatórios (item 7), Avaliações (como o cliente avalia: no `title` de "O que os clientes disseram"), Cardápio (ordem dos produtos: no `title` do cabeçalho Ordem ou Produto), Personalizar (ingredientes), garçom (mesa livre, nome e celular do cliente, valor nesta forma), "Entra no caixa" (maquininha de outra pessoa) e motoboy ("Toque em uma entrega…" saiu: repetia o óbvio). Na janela de receber, o motivo do convênio desligado já estava no `title` do botão e saiu da tela; fica só "Remova as outras formas para usar o convênio." (muda a ação). No receber várias juntas, a regra muda a ação e ficou curta: "Sem desconto, acréscimo ou convênio." (com "· pagamento em uma forma só" quando há retirada não pronta), com a frase inteira no `title`.
+13. **Foco:** não há função comum de janela, então `public/compartilhado/js/foco.js` (novo, carregado no painel, garçom, motoboy e cardápio do cliente) observa as `.sobreposicao` do `<body>`: ao abrir, guarda o último botão ou campo usado fora dela; ao fechar, se o foco ficou perdido, devolve para ele (ou para o mesmo botão redesenhado, pelo id ou pelo primeiro `data-*`). No celular, não devolve para campo de texto (abriria o teclado).
+14. **Ícone:** novo `registradora` (caixa registradora) em `icones.js`, usado no menu Frente de caixa, no selo "Frente de caixa" dos pedidos e no detalhe e nos pagamentos do dia. Configurações › Loja continua com `loja`.
+
+**Da revisão de dinheiro**
+15. **Correção do valor da mesa** (`src/servicos.js`, `comandaDaLinha`): fora da equipe, `ajusteValor` vai só com `total`, `cobrado` e `diferenca` (sem `motivo`, `por`, `em` e `correcao`), e `ajusteValorHistorico` não vai. Igual ao `pedidoParaCliente` do pedido.
+16. **Centavos no fechamento** (`contas-caixa.js`, `resumoVendas`): `porForma`, `recebidoDinheiro` e `troco` arredondados como os outros totais.
+
+### Guias
+- `GUIA-ADMINISTRADOR.md`: Últimos pedidos; A receber (o período sem a frase na tela); canal "Retirada e Frente de caixa"; a dica da ordem dos produtos no cabeçalho Produto.
+- `GUIA-ATENDENTE-CAIXA.md`: o botão "Informe o valor recebido"; a regra curta do receber várias juntas.
+
+### Testes
+- `test/telas-final.test.js` (novo, 3 testes): o cliente não recebe `ajusteValor.motivo`/`por` nem `ajusteValorHistorico` da comanda (a equipe recebe); `porForma`, recebido e troco arredondados (0,1 + 0,2 = 0,3); e as mudanças das telas lidas no código (sem a coluna Tipo, `flex-wrap`, corte de 1240 px, sem frase na barra dos Relatórios, "Retirada", caminhos, botão de receber, toast, `foco.js` nas quatro telas, ícone).
+- Rodados durante o trabalho: `telas-*`, `linguagem`, `etapa5-telas`, `etapa5-revisao-telas`, `frente-receber-juntas`, `contas-caixa`, `respostas-dono-0712-caixa`, `fase-c-p6`, `etapa5-revisao-l46` e o novo: 133 de 133 passando.
+- Suíte inteira (uma vez, antes do commit): **862 testes, todos passando** (0 falhas, 0 pulados).
+
+## Ajustes da conferência de telas (07/12)
+
+Três pontos baixos da conferência das correções de telas:
+- **Itens tirados da mesa, no celular do cliente** (`src/servicos.js`, `comandaDaLinha`): o cliente via, em `cancelamentos` e `cancelada`, o nome de quem tirou o item e o motivo interno. Agora recebe só o que saiu e quando; a equipe continua vendo tudo. Teste em `test/telas-final.test.js`.
+- **Mensagem de forma fora do canal** (`src/formas.js`, `NOME_CANAL`): "não é aceito no balcão" passou a "não é aceito na retirada e na Frente de caixa", como o nome do canal em Configurações › Pagamentos. Testes `etapa5-lote2` e `etapa5-revisao-lote2` atualizados.
+- **Foco ao fechar janela** (`public/compartilhado/js/foco.js`): se outra janela abriu logo em seguida, o foco não volta para o botão de trás (coberto); assim um Enter não aciona um botão escondido.
+
+## Convênio com crédito (07/12)
+
+Decisão do dono (seção 26 do `PLANO-CAIXA-E-CONFIGURACOES.md`): "Convênio já pago e pedido lançado errado: tirar e deixar crédito. O pedido sai, o cliente fica com crédito mostrado no extrato e na lista, e as próximas compras abatem." Substitui a recusa do A4 da revisão final de dinheiro. Branch `final-convenio`, a partir da `qualidade` em `e8438f3`.
+
+### O que mudou
+
+- **Remover um pedido de um convênio já pago** (`estornarConvenio`, `src/servicos.js`): voltou a ser permitido, com a mesma permissão ("Criar e editar convênios, retirar pedido do convênio"). O pedido sai pelo caminho de sempre (cancelado, fora do turno aberto, o estoque da Frente volta). O caixa não se mexe: o dinheiro do acerto já entrou e nada é devolvido.
+- **O crédito** é o quanto o pedido removido aumenta o "a favor" do cliente: pagou R$ 50 de R$ 30 + R$ 20 e removeu o de R$ 20 → R$ 20; pagou R$ 40 dos R$ 50 → R$ 10; pedido ainda não pago → nenhum. Fica gravado no pedido, em `estornoConvenio`: quem removeu (`por`), quando (`em`), o motivo e o `credito`.
+- **O saldo** continua sendo compras − pagamentos. O pedido removido sai das compras, então o devido fica negativo sozinho (= crédito a favor) e as próximas compras o abatem, sem conta nova. `movimentosConvenio` passou a devolver também `creditos` (os pedidos removidos que geraram crédito), só para o extrato mostrar de onde veio: eles não entram na conta, senão o crédito contaria duas vezes.
+- **Fechamento chegou** (`src/convenio-fechamento.js`): sem mudança de regra. O pagamento continua e o pedido removido sai das compras, então o que sobra do pagamento abate as compras mais antigas, como qualquer pagamento.
+- **Limite na compra** (`conferirConvenio`): usa o devido real, que pode ser negativo. Escolha: o limite é o máximo que o cliente pode ficar devendo, e o crédito é dinheiro que ele já pagou; então, com crédito, ele compra até o limite + o crédito (R$ 20 de crédito e limite de R$ 100 → até R$ 120). Passando do limite com crédito, a mensagem diz "Crédito a favor: X" em vez de "Em aberto: -X".
+- **Receber pagamento** (`receberConvenio`): com o devido em zero ou negativo, recusa com 400 "O cliente não deve nada: tem R$ X de crédito a favor, que abate as próximas compras." (ou "O cliente não deve nada neste convênio."). Antes, a mensagem era "O cliente deve R$ -20,00…".
+- **Tela Convênios** (`public/painel/convenios.js`):
+  - coluna Em aberto: "R$ X a favor", em verde, em vez de "−R$ X"; a barra do limite fica em 0%;
+  - **Em aberto nos convênios** soma só quem deve. Escolha: o crédito de um cliente é dele e não abate a dívida de outro; somar tudo esconderia o que a loja ainda tem de receber. Com créditos, o título do número (ao parar o mouse) diz quanto há de crédito e que ele não entra;
+  - **Receber pagamento** só aparece com devido acima de zero (na lista e no extrato); a janela de receber também para antes, com o aviso;
+  - extrato: no topo, **A favor do cliente** em vez de Em aberto; o bloco **Crédito a favor** com o pedido removido, a data, quem removeu, o motivo e o valor ("Crédito a favor: R$ X");
+  - texto do extrato (WhatsApp e impressão): as linhas "Crédito a favor" (pedido, valor e motivo) e, no fim, "A FAVOR DO CLIENTE R$ X" e "O crédito abate as próximas compras.";
+  - a janela de remover avisa que, com o convênio já pago, o valor fica de crédito e o caixa não muda; o aviso depois diz o crédito gerado.
+
+### Roteiro para o dono
+
+1. Convênios › escolha um cliente com convênio ativo e lance duas compras no convênio pela Frente de caixa (ex.: R$ 30 e R$ 20).
+2. Toque em **Receber pagamento** e receba os R$ 50 em Pix. A linha mostra R$ 0,00 em aberto.
+3. Anote o saldo do caixa (Caixas). Abra o **Extrato**, toque na lixeira da compra de R$ 20 e informe o motivo.
+4. Confira: o aviso diz "Crédito de R$ 20,00 a favor do cliente"; o extrato mostra **A favor do cliente R$ 20,00** e o bloco **Crédito a favor** com o pedido, seu nome e o motivo; não há **Receber pagamento**; o saldo do caixa é o mesmo do passo 3.
+5. Feche o extrato: a linha mostra "R$ 20,00 a favor", em verde, e **Em aberto nos convênios** não diminuiu por causa dele.
+6. Toque em **Enviar no WhatsApp** ou **Imprimir**: o texto termina com "A FAVOR DO CLIENTE R$ 20,00".
+7. Lance uma compra de R$ 15 no convênio: fica "R$ 5,00 a favor". Lance outra de R$ 10: fica R$ 5,00 em aberto e o **Receber pagamento** volta.
+
+### Testes
+
+- `test/convenio-credito.test.js` (novo): pagou R$ 50 de 2 pedidos, removeu o de R$ 20 → crédito de R$ 20, o caixa igual e o registro gravado; o recebimento com crédito recusado; a compra de R$ 15 → R$ 5 a favor; a de R$ 10 → deve R$ 5 e o "Fechamento chegou" conta R$ 5; crédito parcial e crédito de uma compra paga pelo crédito; pedido ainda não pago sem crédito; o limite com crédito (compra até o limite + o crédito); o fechamento com crédito (`situacaoFechamento`); a tela (coluna, "Em aberto nos convênios", botões) e o extrato (bloco e texto, 42 colunas).
+- `test/dinheiro-final.test.js`: o A4 agora espera o crédito (antes, a recusa).
+- Suíte: **878 testes, todos passando** (eram 870). A trava do cliente em `estornarConvenio` (a mesma ordem do recebimento: turno, cliente) entrou durante a rodada; os 7 arquivos que tiram pedido do convênio e `telas-clientes-convenios` passaram de novo depois dela (129 testes).
+
+### Revisão C1 · o desconto do acerto não vira crédito (07/12)
+
+A revisão independente aprovou o crédito, menos um ponto. Compras A e B; o cliente pagou o total menos R$ 3 e o administrador deu os R$ 3 de desconto para quitar; depois B foi removido. O crédito saía com os R$ 3 (ex.: R$ 60 em vez de R$ 57): o desconto, que já está no relatório de descontos, virava dinheiro a favor do cliente, e a loja dava o desconto duas vezes. Causa: o crédito saía do devido, que conta o desconto como pago.
+
+**Regra** (do coordenador, coerente com "o crédito é o que o cliente já pagou"): o "a favor" nunca passa do dinheiro pago (só os pagamentos, sem os descontos do acerto) menos as compras que ficam.
+
+**Escolha: `descontoDevolvido` no estorno.**
+- Ao remover o pedido, `estornarConvenio` calcula o maior "a favor" possível (dinheiro pago − compras que ficam). A parte do desconto que passaria disso volta para a conta e fica gravada no estorno, em `estornoConvenio.descontoDevolvido`, ao lado de `credito`.
+- `movimentosConvenio`: devido = compras − pagamentos − descontos + desconto devolvido. O saldo do cliente fica exatamente no crédito real.
+- O desconto do acerto não é mexido: continua em `convenio_pagamentos` e no relatório de descontos, como foi dado e registrado na hora.
+- Por que assim, e não reduzir o desconto gravado no pagamento: o acerto e o relatório de descontos não mudam depois do fato, e a devolução fica junto do estorno que a causou (quem, quando e o motivo), sem uma tabela nova.
+- O "Fechamento chegou" (`situacaoFechamento`) e o comprovante do acerto (`abertoNaHora`, para os estornos antes do pagamento) também descontam o devolvido. Sem isso, o fechamento e o comprovante dos acertos seguintes mostrariam menos em aberto.
+- Exemplos: compras 30 + 60, pagou 87 com 3 de desconto, remove o de 60 → crédito 57 e 3 voltam; acerto só com desconto (pagou 0) → crédito 0 e o desconto inteiro volta; o caso da Frente do dia completo do revisor (14,66 + 5,00, pagou 15,00 com 4,66 de desconto, remove o de 14,66) → crédito 10,00.
+
+**Extrato** (sugestão do revisor, feita junto): o bloco **Crédito a favor** (tela, WhatsApp e impressão) termina com **Já usado em compras: R$ X**, para os créditos − o já usado fecharem com o **A favor do cliente**. Embaixo do pedido removido aparece o desconto do acerto que voltou para a conta ("Desconto do acerto que voltou" no texto; "O desconto de R$ X dado no acerto voltou para a conta: o crédito é só o que o cliente pagou." na tela). Um pedido removido sem crédito mostra "sem crédito". O bloco aparece com crédito agora ou com um pedido removido no período e lista todos os pedidos removidos, senão a conta não fecharia num mês sem eles. O aviso depois de remover diz também o desconto que voltou.
+
+**Roteiro para o dono (C1):**
+1. Lance no convênio de um cliente duas compras (ex.: R$ 30 e R$ 60).
+2. **Receber pagamento**: receba R$ 87 e dê os R$ 3 que faltam de desconto (motivo "acerto do mês").
+3. No **Extrato**, remova a compra de R$ 60.
+4. Confira: o aviso diz "Crédito de R$ 57,00 a favor do cliente. O desconto de R$ 3,00 do acerto voltou para a conta."; o topo mostra **A favor do cliente R$ 57,00**; o desconto de R$ 3 continua em Relatórios › Descontos.
+5. Lance uma compra de R$ 15: o bloco mostra **Já usado em compras − R$ 15,00** e o topo, R$ 42,00 a favor.
+
+**Testes:**
+- `test/convenio-credito.test.js`: os cenários do revisor (R$ 57, com o caixa igual, o desconto ainda no acerto, a lista, o fechamento e o comprovante do acerto seguinte); o acerto só com desconto (crédito 0); o caso da Frente do dia completo (R$ 10,00); a tela e o texto com "Já usado em compras", "sem crédito" e o desconto que voltou.
+- Os cenários do revisor rodaram contra esta versão: `credito.test.js` (4 de 4, o primeiro agora dá 5700 = 5700) e o dia completo (com a conferência do convênio trocada para o crédito de R$ 10,00, numa cópia: o original esperava o devido de −14,66, que era o erro).
+- Suíte: **881 testes, todos passando** (eram 878).
+
+## Visão geral e Relatórios redesenhados (07/12)
+
+Decisão do dono (seção 26 do `PLANO-CAIXA-E-CONFIGURACOES.md`, "Visão geral e Relatórios: proposta aprovada"), seguindo o mockup aprovado (os números do mockup eram exemplo). Branch `painel-dados`, a partir da `qualidade` em `da1539b`.
+
+### Visão geral
+
+- **Faixa "Agora"** (do `/estado`, que a tela já recebe): **Novos** (o mais antigo há quanto tempo), **Em preparo** (média), **Prontos** (entrega, retirada, mesa), **Em rota** (com qual motoboy), **Mesas abertas** (de quantas) e **Contas pedidas** (a primeira mesa e há quanto tempo). Tocar abre a tela já no lugar: Pedidos na coluna certa (com um destaque rápido), Comandas. Cada item só aparece para quem vê a tela de destino (Pedidos ou Comandas).
+- **Alertas** embaixo, só quando existem: convênios com **"Fechamento chegou"** (quantos e a soma; abre Convênios já nesse filtro; só para quem vê Convênios), **caixa aberto de dia anterior** (abre Caixas; só para quem vê Caixas). A conta pedida fica só na faixa, em **Contas pedidas** (revisão abaixo).
+- **Período único**: Hoje, Ontem, 7 dias e 30 dias, para todos os números. Fica lembrado por pessoa neste computador (`fomito.visaoGeral.<usuário>`); o período do gráfico antigo (`fomito.periodoGrafico`) vira o da tela na primeira vez.
+- **Comparação**: com o mesmo período da semana anterior. Hoje × o mesmo dia da semana passada **até a mesma hora** (o dia inteiro fica na linha do gráfico); Ontem × o mesmo dia da semana passada; 7 e 30 dias × os 7 e os 30 dias anteriores.
+- **Números**: Faturamento, Pedidos, Ticket médio e Tempo de preparo, cada um com ▲/▼ verde ou vermelho pelo que é bom (no tempo de preparo, subir é ruim e a variação vai em minutos), a minilinha de tendência e uma linha curta embaixo (o valor da comparação; os pedidos por canal; o pico do preparo). Tocar abre **Relatórios › Vendas** no mesmo período (Hoje e 7 dias como os chips de lá; Ontem e 30 dias como datas).
+- **Gráfico de faturamento**: por hora em Hoje e Ontem, por dia em 7 e 30 dias, com a linha tracejada da comparação. Passando o mouse ou tocando: o valor e os pedidos do ponto e os da comparação.
+- **Por canal**, em R$ e %: Entrega, Retirada, Mesa e Frente de caixa (a barra e a lista); embaixo, **Descontos dados**, **Serviço da mesa** e **Cancelados** (quantidade e R$).
+- **Categorias** em R$ e % (as 5 primeiras, com **ver todas**, que abre Relatórios › Vendas) e **Mais vendidos** (alterna Quantidade e Valor; a escolha fica lembrada).
+- **"Últimos pedidos" saiu.** No lugar, a linha **Caixas**: o saldo de cada caixa pelas mesmas regras e números da página Caixas (`saldoMostrado`: o dinheiro nas gavetas, bolsas e cofre; o saldo inteiro nas contas e maquininhas), só para quem vê os saldos, com **abrir Caixas**.
+- Os números chegam de `GET /api/visao-geral`, pedidos quando a página abre, quando muda o período, quando entra ou sai uma venda e a cada minuto com a página aberta. Antes eram refeitos a cada 3 segundos no `/estado` para quem tinha a Visão geral.
+
+### Relatórios em 4 abas
+
+- **Vendas** (Quanto vendi, de quê e como pagaram), **Caixa** (Onde está o dinheiro), **A receber** (maquininhas e convênios) e **Equipe** (serviço, descontos e cancelamentos por pessoa).
+- **Filtro único no topo**, para todas as abas: período em chips (**Hoje**, **7 dias**, **Este mês**, **Mês passado**, **Período** com as datas), os caixas, **Comparar com o período anterior** (do mesmo tamanho, logo antes) e **Exportar** (o mesmo menu de Movimentações e Fechamentos: CSV e PDF de cada relatório da aba). Em A receber o período fica desligado (vai de hoje em diante).
+- O filtro fica lembrado por pessoa (`fomito.filtroRel.<usuário>`, agora com `v: 2`). **O filtro salvo das 9 abas antigas é convertido** na primeira vez: a aba antiga vira a nova (Categorias, Fluxo diário, Saldo e Sessões → Caixa na subseção certa; Formas e Descontos → Vendas; A receber → A receber; Serviço → Equipe; Clientes → Vendas › O que mais vendeu › Clientes), e o período "Ontem" (que não é chip agora) vira "Hoje" (revisão abaixo).
+- **Cada aba**: números no topo com a variação (com "Comparar" ligado), um gráfico e as tabelas. Vendas: **Vendas por dia** (barras, com a linha tracejada do período anterior; alterna **Valor** e **Pedidos**). Caixa: o saldo no fim de cada dia. A receber: os próximos recebimentos por data.
+- **Detalhe ao tocar**: numa **janela lateral (folha)**, o mesmo jeito em todas: forma → as vendas daquela forma; categoria → os produtos; dia (barra ou linha) → as vendas do dia; garçom → as mesas dele; pessoa → os descontos e cancelamentos dela.
+- **Equipe** (novo): **Descontos e cancelamentos por pessoa** (descontos e acréscimos de quem cobrou ou corrigiu; pedidos cancelados e mesas liberadas sem conta, por quem cancelou), ao lado do Serviço por garçom.
+- **Permissões, como antes**: a página pede Relatórios e Ver saldos dos caixas (rotas `exigirTodas('tela.relatorios', 'caixa.saldos')`); sem Ver saldos, nenhum valor chega (só o ranking de clientes, para quem vê Clientes); o ranking de clientes só com `tela.clientes`; os convênios de A receber só com `tela.convenios`; a parte do serviço paga no convênio só com todos os caixas; Exportar pede "Exportar".
+
+### Antes → depois (nada some)
+
+| Antes | Depois |
+|---|---|
+| Relatórios › **Categorias** (fluxo de caixa realizado por categoria, por dia ou por mês) | Caixa › **Por categoria** (o mesmo, com Por dia/Por mês e Ignorar repasses) |
+| Relatórios › **Fluxo diário** (saldo no início + entradas − saídas = saldo no fim, o gráfico do saldo e o Dia a dia) | Caixa › **Fluxo diário** (a conta no topo, com a variação de entradas e saídas; o gráfico; o Dia a dia). A conta do topo aparece em todas as subseções do Caixa |
+| Relatórios › **Saldo** (saldo dos caixas no fim de uma data) | Caixa › **Saldo numa data** |
+| Relatórios › **Sessões** (Sessões fechadas, Sobras, Faltas, Resultado; a tabela de sessões; Sobras e faltas por pessoa) | Caixa › **Sessões e fechamentos** (os mesmos números e as duas tabelas) |
+| Relatórios › **Formas** (entradas por forma, com taxa e líquido, e as entradas sem forma) | Caixa › **Entradas por forma** (o mesmo). Novo em Vendas: **Formas de pagamento** só das vendas, com taxa, líquido e % |
+| Relatórios › **Descontos** (Descontos concedidos, Acréscimos cobrados, Diferença; a tabela com as correções de pagamento) | Vendas › **Descontos e acréscimos** (os três números no topo do cartão e a mesma tabela), mais o número **Descontos** no topo da aba e a linha do desconto devolvido (abaixo) |
+| Relatórios › **A receber** (A receber, Próximo recebimento, Fora: com devolução; a tabela por data) | **A receber** › Maquininhas e Pix (os mesmos números e a tabela), **Próximos recebimentos** (gráfico) e **Convênios** (Convênios em aberto, Fechamento chegou e a lista; só para quem vê Convênios) |
+| Relatórios › **Serviço** (por garçom: mesas, serviço, no caixa e no convênio) | Equipe › **Serviço por garçom** (o mesmo; tocar mostra as mesas) |
+| Relatórios › **Clientes** (ranking: Gasta mais, Pede mais, Mais frequente) | Vendas › O que mais vendeu › **Clientes** (só com a tela Clientes; sem Ver saldos, aparece sozinho) |
+| Visão geral › Pedidos, Faturamento, Ticket médio e Tempo de preparo de **hoje × ontem** | Os mesmos quatro números no **período escolhido × o mesmo período da semana anterior**, com a minilinha |
+| Visão geral › **Saldo dos caixas** (tabela com a situação e o total) | Linha **Caixas** (o saldo de cada um); a situação e o total ficam na página Caixas |
+| Visão geral › gráfico com período próprio (Hoje, 7 dias, 30 dias) | Gráfico do período da tela, com a comparação tracejada |
+| Visão geral › Vendas por categoria (% de hoje) e a divisão por canal (%) | **Categorias** e **Por canal** em R$ e %, no período |
+| Visão geral › **Últimos pedidos** | Sai (decisão do dono): a página Pedidos e a faixa Agora |
+| Visão geral › Mais vendidos hoje (quantidade) | **Mais vendidos** no período, por Quantidade ou Valor |
+
+### Desconto devolvido no convênio (decisão do dono)
+
+- O desconto que volta para a conta do cliente ao tirar um pedido de um convênio quitado com desconto (`estornoConvenio.descontoDevolvido`, revisão C1) entra como **linha negativa** no relatório de descontos, no período do estorno (o dia da loja em que o pedido foi tirado): "− R$ X devolvido ao tirar o pedido #N", com o cliente, a data do estorno e quem tirou.
+- Sai do total de descontos (tela, CSV e PDF; na exportação, a soma ganha "Já sem o desconto devolvido"), da Visão geral (Descontos dados) e de Vendas. Não está em caixa nenhum: entra só com todos os caixas, como o serviço pago no convênio.
+- Na Equipe, a linha devolvida não é desconto de ninguém: o "Descontos dados" por pessoa continua sendo o que cada um deu.
+
+### O que foi acrescentado no servidor
+
+- `src/caixa/vendas.js` (novo): as vendas de um período com a **mesma conta do Total de vendas** (os pagamentos remontados de `src/caixa/pagamentos.js`, as vendas no convênio no dia do turno e `contas-caixa.js` para descontos e correções): total, pedidos (cada venda uma vez), ticket, por forma (com a taxa), **por canal em R$**, descontos, acréscimos, serviço, taxas e líquido; categorias e produtos; tempo de preparo; **cancelados** (quantidade, R$ e quem cancelou); o desconto devolvido; pontos por dia e por hora; e o corte "até a mesma hora".
+- `src/visao-geral.js` (novo) e **`GET /api/visao-geral?periodo=hoje|ontem|7dias|30dias`** (`exigirPode('tela.visao_geral')`): os **períodos Ontem, 7 e 30 dias**, a **comparação com a semana anterior por hora e por dia**, o gráfico, o pico do preparo e o "Fechamento chegou" dos convênios (só com `tela.convenios`). O `/estado` não leva mais `relatorio`.
+- `src/caixa/relatorios.js`: os relatórios **`vendas`**, **`lista`** (as vendas de uma forma ou de um dia) e **`equipe`**; o `servico` com as mesas de cada garçom; o `receber` com os convênios (só com `tela.convenios`); o `descontos` com as linhas do desconto devolvido.
+- `src/caixa/relatorios-exportar.js`: CSV e PDF de **Vendas** e de **Equipe**; a linha negativa do desconto devolvido em Descontos. `src/caixa/exportar.js`: os nomes dos períodos como os chips ("Este mês", "Mês passado", "30 dias").
+
+### Medidas (Chromium sem janela, dados de exemplo)
+
+Todas as telas (Visão geral em Hoje, 7 e 30 dias; Relatórios em Vendas, Vendas com Produtos, as cinco subseções do Caixa, A receber, Equipe e os detalhes de forma e de pessoa):
+
+- **1280 px** e **1366 px**: sem rolar para o lado (largura da página = largura da janela), sem texto cortado. Visão geral com 1398 px de altura a 1280 e 1354 a 1366.
+- **390 px**: sem rolagem lateral da página. As tabelas viram cartões; as linhas de chips (período e subseções do Caixa) rolam dentro delas; a tabela Por categoria (uma coluna por dia) rola dentro do cartão, como antes. Nesta rodada: o alerta do convênio quebra a linha (a soma aparecia cortada), os números da Visão geral e dos Relatórios ficam sem o ícone no celular (o rótulo e a variação cabiam com corte) e a conta do Caixa vai em duas linhas (os quatro números cortavam).
+
+### Roteiro para o dono
+
+1. Abra a **Visão geral**. Confira a faixa **Agora** com os pedidos e as mesas do momento; toque em **Novos**: abre Pedidos na coluna Novos.
+2. Escolha **7 dias**. Os números, o gráfico, os canais e as categorias mudam juntos; a linha tracejada é a semana anterior. Saia e volte: continua em 7 dias.
+3. Toque no **Faturamento**: abre Relatórios › Vendas nos mesmos 7 dias, com o mesmo total.
+4. Em **Relatórios**, ligue **Comparar com o período anterior** e passe pelas 4 abas: os números mostram ▲/▼.
+5. Em Vendas, toque numa forma de pagamento, numa categoria e numa barra do gráfico; em Equipe, num garçom e numa pessoa: o detalhe abre na janela lateral.
+6. Toque em **Exportar** e baixe o CSV de Vendas e o PDF de Descontos e acréscimos.
+7. Num convênio quitado com desconto (ex.: compras de R$ 30 e R$ 60, pagou R$ 87 e ganhou R$ 3 de desconto), tire a compra de R$ 60. Em Relatórios › Vendas, com todos os caixas, a tabela de descontos mostra "− R$ 3,00 devolvido ao tirar o pedido #N" e o total de descontos cai R$ 3.
+
+### Testes
+
+- `test/visao-geral.test.js` (novo): a Visão geral bate com o Total de vendas do caixa (faturamento, por forma, descontos e serviço) e com os relatórios do caixa no mesmo período (Vendas, Descontos e Serviço); os canais em R$ (a soma dá o faturamento); os cancelados; categorias e mais vendidos; o gráfico por hora com a semana passada; Hoje × o mesmo dia da semana passada até a mesma hora; Ontem, 7 e 30 dias × o período anterior; o "Fechamento chegou" (só para quem vê Convênios); a rota pede a Visão geral e o `/estado` não leva mais os números.
+- `test/relatorios-abas.test.js` (novo): Vendas igual à Visão geral e ao Total de vendas; a lista de uma forma e de um dia; Equipe (serviço com as mesas; descontos e cancelamentos por pessoa); **o desconto devolvido** (acerto com R$ 3 de desconto, tirar um pedido devolve os R$ 3, a linha negativa e o total de descontos do período batendo com a conta do cliente); A receber com os convênios só para quem vê Convênios; as permissões; as exportações CSV e PDF de Vendas, Equipe e Descontos.
+- `test/telas-visao-relatorios.test.js` (novo, telas): o período lembrado por pessoa e o do gráfico antigo; cada item do Agora só para quem vê o destino e os alertas só quando existem; a variação (no preparo, subir é ruim) e a linha Caixas pelas regras da página Caixas; **a conversão do filtro das 9 abas antigas**; cada aba pede os seus relatórios e o período anterior tem o mesmo tamanho; o detalhe na mesma folha; sem cor em hex e filtros em `chip-forma`.
+- Atualizados, protegendo o mesmo de antes: `respostas-dono-0712-caixa` (o total de descontos ganhou `devolvido` e `qtdDevolvidos`, zerados ali), `dinheiro-final`, `etapa3-frente-venda`, `etapa3-lote11`, `etapa3-revisao-final`, `permissoes-lote2`, `telas-clientes-convenios` e `telas-final` (os números da Visão geral passaram do `/estado` para `GET /api/visao-geral`; as abas antigas viraram as novas).
+- Suíte: **912 testes, todos passando** (eram 881).
+
+### Revisão independente · correções (07/12)
+
+A revisão confirmou que os números principais batem em centavos com o caixa, mas deu "não pronto". Corrigido:
+
+**Números**
+- **Mesa liberada sem conta** entrava em Cancelados com R$ 0 (ao liberar, o total da mesa vira 0). Agora vale a soma dos itens que saíram dela (`dados.cancelamentos`).
+- **Cancelado pelo valor cobrado**, não pelo preço cheio. Vale o "outro valor" do recebimento (`ajusteValor.cobrado`); sem ele, o total com o desconto ou o acréscimo do pedido (`ajustePedido`). Ex.: venda da Frente cobrada R$ 20,00 e desfeita = R$ 20,00; a v1 do dia completo, cobrada R$ 25,50 = R$ 25,50, não R$ 28,33.
+- **Venda no convênio com o caixa juntado**: ela mudava de dia, porque o `juntarCaixa` reescreve o dia do turno. Agora o dia é o dia da loja da hora da venda; sem a hora (registro antigo), vale o dia do turno. O Serviço por garçom (a parte paga no convênio) segue a mesma regra. Antes ele usava a data do relógio em que a mesa fechou e divergia da Visão geral entre a meia-noite e a virada do dia.
+- **Quantidade de descontos**: Vendas conta como o relatório Descontos (por venda, com o ajuste e as correções; inclui o desconto do recebimento do convênio). Os acréscimos também.
+- **Exportar › A receber** leva os convênios, como a tela: a tabela "Convênios em aberto" e os totais no cabeçalho. Só para quem vê Convênios.
+
+**Permissão**
+- `GET /api/visao-geral` não manda mais o **por forma**. A tela não usava, e a parte em dinheiro revelava o esperado da gaveta a quem não vê os saldos.
+- A linha do desconto devolvido não leva mais o telefone do cliente.
+
+**Desempenho** (o teste de volume do revisor: 1 ano, 55 mil pedidos, 14,6 mil mesas e 365 turnos antigos, no banco local)
+
+| | Antes | Depois |
+|---|---|---|
+| Visão geral · Hoje | 256 / 195 ms | 375 / 269 ms |
+| Visão geral · 7 dias | 360 / 430 ms | 327 / 308 ms |
+| Visão geral · 30 dias | 2079 / 1132 ms | 353 / 381 ms |
+| Relatórios › Vendas (mês) | 192 ms | 43 ms |
+
+- Cada período é lido uma vez só. Em Hoje, o corte "até agora" da comparação é feito em memória (antes eram três leituras). O código fica em `src/caixa/vendas.js`: `carregar` e `calcular`.
+- O tempo de preparo e as mesas leem só a faixa de datas, pelos índices de `criado_em` e de `aberta_em`. O índice `comandas_aberta_em` é novo, no fim do `schema.sql`. Também leem só os campos usados.
+- O desconto devolvido usa o índice de status.
+- A conta da hora de cada venda guarda o fuso por hora; era o que custava meio segundo em 30 dias.
+- `porDia` e `porHora` agrupam com um `Map`.
+- A rota guarda a Visão geral de cada período por 30 s e joga fora quando chega um aviso de mudança (`src/avisos.js`, `versao`).
+- Vendas e Equipe (e o detalhe de uma forma ou de um dia) aceitam até 366 dias.
+
+**Tela**
+- **Folha do detalhe**:
+  - o foco fica preso dentro dela (`Fomito.prenderFoco`);
+  - ao fechar, o foco volta para a linha ou a barra que a abriu;
+  - as linhas e as barras recebem o foco pelo teclado e abrem com Enter;
+  - a folha não tem mais `style` fixo.
+- O filtro antigo "Ontem" vira **Hoje** (antes virava uma data fixa).
+- O redesenho de 30 s da Visão geral espera enquanto a dica do gráfico está aberta e desenha quando ela fecha (ao tirar o mouse ou tocar fora).
+- **Contas pedidas** aparece só na faixa Agora (não mais também nos alertas).
+- Os chips Quantidade e Valor, e os de Relatórios (Valor e Pedidos; Categorias, Produtos e Clientes), voltaram ao tamanho padrão de 13 px.
+- Conferido no Chromium sem janela, em 1280 px: Enter na linha abre a folha, o Tab fica dentro dela e o Esc devolve o foco à linha (e à barra). A dica continua aberta durante o redesenho. Em 390, 1280 e 1366 px, nenhuma tela rola para o lado nem tem texto cortado.
+
+**Testes**
+- `test/visao-relatorios-revisao.test.js` (novo, os casos do revisor): a mesa liberada sem conta; a venda desfeita pelo valor cobrado (e a Equipe igual); a quantidade de descontos com o recebimento do convênio; a exportação de A receber com os convênios (e sem eles para quem não vê Convênios); a Visão geral sem o por forma e a linha devolvida sem o telefone; o caixa juntado; cada período lido uma vez; a rota guardada por 30 s e jogada fora no aviso; o limite de 366 dias e o `porDia` somando o total.
+- `test/visao-relatorios-dia-completo.test.js` (novo, o dia completo do revisor): a Visão geral bate em centavos com o Total de vendas dos turnos, com Vendas, Descontos (valor e quantidade), Serviço, Equipe, o gráfico e o CSV. A conferência é feita antes de fechar, depois de fechar, no dia seguinte (desfazendo a v1, que entra em Cancelados por R$ 25,50) e em 7 dias.
+- Atualizados:
+  - `visao-geral.test.js`: o por forma conferido pelo módulo; o "até agora" contado depois da meia-noite;
+  - `relatorios-abas.test.js`: a linha devolvida pelo número do pedido, sem o telefone;
+  - `telas-visao-relatorios.test.js`: Ontem vira Hoje; sem o alerta de conta pedida; o teclado e o foco da folha.
+- Suíte: **936 testes, todos passando** (eram 912), rodada depois da meia-noite (entre a meia-noite e a virada do dia da loja, onde estavam as diferenças de dia).
+
+### Hoje pelo dia da loja em Relatórios e Movimentações (07/12, 2ª conferência)
+
+**O que a conferência achou.** Relatórios e Movimentações contavam "Hoje" pela data do relógio. Entre a meia-noite e a virada do dia da loja (às 5h, sem horário cadastrado), o chip **Hoje** dos Relatórios mostrava o dia novo vazio, enquanto a Visão geral e o caixa estavam no dia anterior. Ex.: Relatórios › Caixa › Entradas por forma com a taxa 0. "7 dias" e "Este mês" também começavam um dia adiantados nessa janela.
+
+**Correção.** A regra do dono para o caixa é o dia da loja.
+- **Servidor:**
+  - `periodo()` (`src/caixa/dinheiro.js`) conta Hoje, Ontem, 7 dias, 30 dias, Este mês e Mês passado sobre o dia da loja, pelo novo `hojeDaLoja()` (agora − virada).
+  - Isso vale para tudo que usa o filtro de período: Relatórios, Movimentações (e as exportações delas) e Fechamentos.
+  - A Visão geral passou a usar o mesmo `periodo()`, sem a conta própria.
+  - O lançamento manual sem data também fica no dia da loja; o limite "não pode ser no futuro" continua sendo o relógio.
+  - O "Saldo numa data" sem data continua sendo o saldo de agora: o fim do dia do relógio, que inclui tudo até aqui.
+  - O lançamento manual de um caixa sem sessão pode ser alterado no dia da loja ou no dia do relógio.
+- **Tela:** `diaHoje()` (`public/painel/financeiro.js`) usa o dia da loja que o servidor manda no `/estado` (`caixa.turno.hoje`). Valem o mesmo dia:
+  - os limites dos campos de data de Relatórios, Movimentações e Fechamentos;
+  - a data padrão do lançamento (o campo do Saldo numa data mostra a data que o servidor usou);
+  - a barra de hoje no gráfico;
+  - o atalho da Visão geral para Relatórios.
+
+**Roteiro para o dono.**
+1. Depois da meia-noite, com o caixa ainda aberto, abra a Visão geral, Relatórios e Movimentações em **Hoje**.
+2. Confira que os três mostram o mesmo dia (o do caixa aberto) e os mesmos valores.
+3. Depois das 5h (ou da virada da sua loja), os três passam para o dia novo.
+
+**Teste:** `test/visao-relatorios-revisao.test.js`, "madrugada" (o cenário do revisor). Com o relógio às 00:30 do dia seguinte:
+- Relatórios (Vendas e Caixa), Movimentações, Fechamentos e a Visão geral mostram o dia do caixa;
+- Relatórios, a Visão geral e Movimentações mostram a mesma venda;
+- 7 dias e Este mês terminam nesse dia.
+
+Às 06:00, todos mostram o dia novo, sem vendas. O contorno do "Período" no dia da Visão geral saiu do teste: ele usa "Hoje" de verdade. Atualizado: `fechamentos-lista.test.js` (o padrão vai até o dia da loja). Suíte: **937 testes, todos passando**, rodada entre a meia-noite e a virada.
+
+## Cardápio: ler o QR Code da mesa pela câmera (06/12)
+
+Pedido do dono: "Quando entro no cardápio para pedir e vou em finalizar o pedido e escolho a opção comer no local, me parece faltar um botão para escanear o QR Code da mesa. Ele informa, mas não vejo o botão."
+
+### O que mudou
+
+- **Botão "Ler o QR Code da mesa"** no bloco "Sua mesa" (Finalizar › Comer no local, sem ter lido o QR), no lugar do aviso longo. É um `<button>` com o ícone de QR Code, sem texto de instrução embaixo (o dono pediu o cardápio sem instruções). Com a mesa lida ou com a comanda aberta neste celular, o botão não aparece.
+- **Leitor dentro da página** (`public/cliente/leitor-qr.js` e `leitor-qr.css`, arquivos próprios): uma janela com a imagem da câmera traseira (`facingMode: environment`) e um quadro de mira. Lê com o `BarcodeDetector` do navegador (Chrome no Android); sem ele (Safari do iPhone), com o **jsQR 1.4.0** copiado no projeto, que só é baixado depois que a câmera abre (com a câmera negada, nada é baixado).
+- **Só o QR desta loja:** o leitor aceita apenas o link do próprio cardápio (mesma origem da página, ou o `http:` do mesmo host quando a página está em `https`; endereço `/` ou `/cliente/`) com um código de mesa no formato do servidor (`m` com 4 a 12 letras minúsculas e números). Outro site, `javascript:`, link sem `m`, `m` vazio ou com caracteres estranhos: "Este QR Code não é de uma mesa desta loja." O leitor nunca navega para o endereço lido.
+- **O mesmo caminho do link:** o código lido vai por `Fomito.usarMesa` (novo, em `api.js`), que faz o mesmo que abrir o link com `?m=`: guarda o código por 6 horas e põe o `?m=` no endereço, sem recarregar. A busca do estado leva o código e o servidor diz qual é a mesa. Código que o servidor não reconhece: o mesmo aviso, e nada muda. Deu certo: a tela volta ao finalizar com a mesa preenchida e o aviso "Você está na Mesa N.". A sacola continua como estava (não há recarga; ela também fica guardada no aparelho por 3 horas).
+- **Câmera:** desliga ao fechar (✕, botão Fechar, toque fora, Esc, voltar do Android), ao ler, quando a página some (outro app, aba trocada, celular bloqueado: `visibilitychange` e `pagehide`) e também se a janela fechar antes de a pessoa liberar a câmera. Permissão negada, aparelho sem câmera ou página fora do HTTPS: a janela não fica aberta e o aviso aparece embaixo do botão: "Sem acesso à câmera. Libere a câmera para este site ou aponte a câmera do celular para o QR Code da mesa."
+- **Acessibilidade:** a janela fecha com Esc e no ✕; o voltar do Android fecha a janela em vez de sair do cardápio (o mesmo padrão `pushState` da janela de avaliar); o Tab fica dentro dela; ao fechar, o foco volta ao botão (`foco.js`).
+- **CSP e Permissions-Policy:** o servidor não envia CSP nem `Permissions-Policy` nas telas (só a CSP `default-src 'none'` nas fotos de `/img/`). O `X-Frame-Options: SAMEORIGIN` não afeta a câmera. Nada precisou mudar.
+- **Endereço do QR impresso e URL_PUBLICA:** o QR das mesas vem do servidor (`/api/mesas/:numero/qr.svg` e `/api/mesas/imprimir`, em `src/rotas.js`), com `req.protocol://host` do pedido de quem abriu o painel, e não com a `URL_PUBLICA`. Se o proxy não avisar o `https`, o QR sai com `http:`; por isso o leitor aceita também o `http:` do **mesmo host** quando a página está em `https`. É seguro porque o leitor nunca abre o endereço lido: usa só o código, e quem confere a mesa é o servidor. O cardápio não recebe a `URL_PUBLICA`; a loja que imprimir os QR num endereço e abrir o cardápio em outro (ex.: domínio próprio e `onrender.com`) verá o aviso de QR de outra loja. Se isso acontecer, basta passar a `URL_PUBLICA` à tela e incluí-la em `origens` (`Fomito.leitorQR.abrir`).
+
+### Biblioteca
+
+`public/compartilhado/js/vendor/jsQR.min.js`: jsQR 1.4.0, licença Apache 2.0 (texto em `jsQR-LICENSE.txt`, na mesma pasta), copiado do `dist/jsQR.js` do pacote npm `jsqr@1.4.0` e só minificado (130 kB). Versão e licença no comentário do topo e uma linha no `README.md`. Escolhi a cópia na pasta `vendor/`, servida pelos arquivos estáticos que já existem, em vez de instalar pelo npm e criar uma rota: não muda o `package.json` nem o servidor, e nada vem de CDN.
+
+### Roteiro para o dono
+
+1. No celular, abra o cardápio no **Render Teste** (HTTPS), sem ter lido o QR de uma mesa.
+2. Ponha um item na sacola e toque em **Finalizar** › **Comer no local**.
+3. Toque em **Ler o QR Code da mesa** e permita a câmera.
+4. Aponte para o QR Code de uma mesa (pode ser o da tela **Painel › Comandas**, em outro aparelho): a janela fecha, aparece "Você está na Mesa N." e o finalizar mostra o número da mesa. A sacola continua igual.
+5. Teste também: um QR de outro site (aparece "Este QR Code não é de uma mesa desta loja." e nada abre); negar a câmera (o aviso aparece embaixo do botão); fechar no ✕ ou no voltar do Android (a luz da câmera apaga e o cardápio continua aberto).
+6. No computador (`localhost`), a câmera do notebook também funciona para testar.
+
+### Testes
+
+- `test/leitor-qr.test.js` (novo, sem banco): a validação do conteúdo lido (aceita o link da loja com `m`; recusa outro domínio, `javascript:`, `data:`, link sem `m`, `m` vazio, com maiúsculas, caracteres estranhos ou repetido, outra porta e o painel) e a mesma regra do servidor; o botão aparece sem mesa e some com a mesa; num DOM de mentira, a câmera desliga com Esc, no ✕, no toque fora, ao ler e ao fechar antes da permissão; QR de outro site não é usado; o aviso sem permissão e fora do HTTPS; `usarMesaDoQR` mantém a sacola e não muda nada com código desconhecido; `Fomito.usarMesa` leva o `m=` na busca do estado; o jsQR tem versão e licença, lê um QR feito pela biblioteca do painel e é servido como JavaScript.
+- Suíte: **899 testes, todos passando** (eram 885; 14 novos em `test/leitor-qr.test.js`).
+
+### Ajustes da revisão (06/12)
+
+A revisão independente deu "pronto para juntar" e pediu estes ajustes, todos feitos:
+
+1. **A página some:** `visibilitychange` (com a página escondida) e `pagehide` fecham o leitor e desligam a câmera; os escutadores saem ao fechar.
+2. **Voltar do Android** fecha a janela em vez de sair do cardápio: o leitor põe uma entrada no histórico (`pushState`, como a janela de avaliar) e a tira ao fechar pelo ✕, pelo Esc ou ao ler. O `?m=` da mesa volta ao endereço depois que o leitor fecha, e `esquecerMesa`/`usarMesa` preservam o `history.state`.
+3. **Só o QR de outra loja (ou de mesa desconhecida) fica recusado.** Erro de conexão mostra a mensagem e o mesmo QR é conferido de novo depois de 2 segundos.
+4. **`http:` do mesmo host** aceito com a página em `https` (o QR impresso usa `req.protocol://host`); o texto acima foi corrigido.
+5. **jsQR só depois da câmera:** com a câmera negada, nada é baixado.
+6. **Sem texto embaixo do botão.**
+7. **`Fomito.usarMesa` valida o código** (`/^[a-z0-9]{4,12}$/`, o mesmo do servidor): fora do padrão, devolve `false` e nada muda.
+
+Testes novos em `test/leitor-qr.test.js`: o voltar do Android, `visibilitychange` e `pagehide`, o erro de conexão que confere de novo, o jsQR que só é baixado com a câmera aberta, o `http:` do mesmo host (e não o de outra porta ou outro host, nem `https` a partir de `http`), a validação em `usarMesa` e o código fora do padrão em `usarMesaDoQR`.
+- Suíte: **903 testes, todos passando** (eram 899; 4 novos em `test/leitor-qr.test.js`, que agora tem 18).
+
+## Design · lote 1: textos, termos e ícones (07/12)
+
+Base: a auditoria de design de 07/12 (tabelas A e B, itens 1 a 3 da proposta) e as decisões do dono na seção 26 do `PLANO-CAIXA-E-CONFIGURACOES.md`. Só aparência e texto: nenhuma regra, rota ou dado mudou. Branch `design`, criada da `qualidade`.
+
+**Fora deste trabalho (redesenho aprovado, feito em outra branch):** a Visão geral (`renderDashboard`, `cardSaldosCaixas`, `renderGrafico` e o CSS deles) e `relatorios.js` (ícones das abas, seletor de período e Exportar). Por isso continuam como estavam: "Sempre disponível" e "Saldo atual" no card de saldos da Visão geral, a divisão "Mesas" da Frente de caixa, o ícone `alvo` × `moeda` do Ticket médio nos Relatórios e os KPIs da Visão geral.
+
+### O que mudou
+
+**Termos (um nome para cada ação)**
+- Desistir de uma janela é sempre **Cancelar**: `Fomito.confirmar` (`utils.js`), cancelar pedido, cancelar rodada e comanda (`comandas.js` compartilhado), personalizar item, trocar e liberar palavra-chave (garçom e cliente), tirar acréscimo e reenviar venda (Frente), escolher a ação de pagamento (`painel.js`, que dizia "Fechar"). O "Desistir" da edição do pedido virou **Cancelar** (`pedido.js`).
+- Cancelar pedido é **Cancelar pedido**: o botão do detalhe do pedido (`pedido.js`, antes "Cancelar") e o da rodada da mesa (`comandas.js` do painel); na janela, "Cancelar este pedido" e "Cancelar a comanda" viraram **Cancelar pedido** e **Cancelar comanda**. O link do garçom "Cancelar a comanda (aberta por engano)" virou **Cancelar comanda**, com o "aberta por engano" no `title`.
+- Apagar cadastro é **Excluir**: adicional do cardápio (aviso "Adicional excluído"), acesso da Equipe ("Excluir acesso", antes "Remover acesso").
+- Tirar de uma lista é **Remover**: item da conta da mesa no garçom ("Remover da conta", "Quantidade a remover", "Remover o item"), acréscimo da retirada na Frente ("Remover", "Remover do pedido"). Os tamanhos, ingredientes e imagens da vitrine já usavam "Remover".
+- WhatsApp é **Enviar no WhatsApp**: Avaliações (antes "Enviar mensagem"), Clientes › Reativar ("Enviar no WhatsApp (3)"), senha do cliente novo (antes "Enviar pelo meu WhatsApp") e a ficha do cliente (antes só "WhatsApp"). Convênios já usava.
+- Canal **Mesa** em todo lugar: o selo do pedido (`TIPOS_PEDIDO.local`), o filtro de Pedidos (antes "Comer no local"), Caixas › Fechamento do dia (filtro e linha, antes "Mesas") e o cardápio do cliente (antes "Comer no local").
+- Pedido finalizado **Concluído**; **Entregue** só na entrega com motoboy: `Fomito.pedidos.STATUS.concluido` passou a "Concluído" e há `Fomito.pedidos.nomeStatus(status, modo)`; `tagStatus(status, modo)` (`painel.js`) mostra "Entregue" só com `modo === "entrega"` (detalhe do pedido e Fechamento do dia). No cliente, a retirada concluída diz "Concluído" (antes "Retirado").
+- "Sempre aberto" no aviso de Caixas para receber (`caixas-receber.js`, garçom e motoboy): a etiqueta diz **Sempre aberto** (antes "Aberto" com a frase "Permanece sempre aberto.").
+- **"(opcional)"** num formato só, em `<span class="fraco">`: Adicionais e Nota por item no cliente (antes "Opcional"), Contagem do estoque (antes etiqueta), Nº da nota, CNPJ e Nome fantasia do fornecedor (antes no `placeholder`), Repasse agora.
+- **Ponto final nos avisos:** `Fomito.toast` põe o ponto quando a frase termina sem pontuação (cerca de 100 avisos montados com nomes e valores, num lugar só).
+- **"Carregando…"** com reticências em todas as telas (antes 8 com "...", e também "Enviando…" e "Gerando o QR Code…").
+- **Negativo sempre "− R$ 10,00"**: `Fomito.moeda` formata o negativo com o sinal de menos e um espaço que não quebra (antes "-R$ 10,00"). As telas que montavam o sinal à mão passaram a usar a mesma função (Frente › resumo, ajuste de valor, item tirado da mesa). O cupom impresso de convênio continua com "-" (42 colunas, sem caracteres novos).
+- "1 produtos" virou **1 produto** (Categorias). A descrição do produto mostra "Descrição" e o contador **95/200** separado, à direita.
+
+**Frases explicativas que sobraram foram para o `title`/`aria-label`**
+- Painel: Categorias (ordem das abas, ícone sugerido, "em seguida cadastre os produtos"), Adicionais (consumo de estoque), Vitrine (o parágrafo foi para o cartão "Adicionar imagem"; o interruptor ganhou o rótulo **Mostrar**), ação de pagamento do pedido (as três descrições), KPIs de Avaliações (os subtítulos), "Abrir a mesa" (antes "Abrir a mesa (retirar item, lançar itens, fechar conta)"), e as frases "Toque em…" do editor de produto.
+- Cliente: "Escolha 1…", "Toque no ingrediente…", "Use o botão +…", "A forma de recebimento…", "Seu nome aparecerá…", "Aparece no pedido…", "Opcional: receba avisos…", "Seus pedidos ficam salvos…", "Entre com o seu celular…", "Seus acompanhantes precisam dela…", "Toque nas estrelas…", "Dê sua nota…", "Seu comentário aparece…". O endereço vazio diz "Nenhum endereço salvo.".
+- No computador, nada de "Toque em…": Estoque, Frente de caixa, editor do cupom e Clientes dizem "use", "clique" ou "selecione". Ficaram os textos de toque do celular que os testes de rede conferem (`rede.js`, `alertas.js`), que já escolhem "toque" ou "atualize a página" pelo tipo de tela.
+
+**Ícones**
+- Novos em `icones.js`: `adicionais` (aba Adicionais, antes `mais`, que é a ação "Novo"), `comentario` (KPI Avaliações, antes `pedidos`), `convenio` (menu Convênios, forma Convênio, avisos de convênio e convênio do cliente, antes `conta`, que agora é só a conta da mesa) e `movimentos` (menu Movimentações e "Nova movimentação", antes `moeda`, que agora é só valor e pagamento).
+- Ticket médio de Clientes com `alvo` (o mesmo da Visão geral). "Ativos em 30 dias" com `relogio` (antes `sobe`, o ícone de Relatórios). CPF com `usuario`. Extrato do convênio com `nota`.
+- KPIs com `ic--sm` e `num`: Comandas, Avaliações e Caixas (17 KPIs).
+- O "✕" do garçom que voltava para as mesas virou a seta `voltar`.
+- `toast(…, "alerta")` chamava um ícone inexistente (aviso sem ícone, em verde): a tela passou a pedir "info" e `Fomito.toast` troca qualquer ícone inexistente pelo aviso laranja.
+
+### Medidas (antes → depois)
+
+| Medida | Antes | Depois |
+|---|---|---|
+| "Toque" em texto do painel | 20 | 0 |
+| "Carregando..." com três pontos | 8 | 0 |
+| "Opcional" fora do formato "(opcional)" | 8 | 2 (dois `title`) |
+| `cancelar: "Voltar"` em janelas | 9 | 0 |
+| "Comer no local" na tela | 3 | 0 |
+| Botões de WhatsApp com outro nome | 4 | 0 |
+| KPIs sem `ic--sm` (fora da Visão geral e dos Relatórios) | 17 | 0 |
+| Ícone inexistente no aviso | 1 | 0 |
+
+Conferência visual (106 capturas em 1280 e 390 px, as mesmas da auditoria): nenhuma tela rola para o lado e nenhum erro de JavaScript.
+
+### Guias de operação
+
+`GUIA-ADMINISTRADOR.md` (Remover da conta, Excluir acesso, Enviar no WhatsApp), `GUIA-ATENDENTE-CAIXA.md` (filtro Mesa, Remover, Remover da conta, Cancelar pedido, Cancelar comanda) e `GUIA-GARCOM.md` (Cancelar comanda).
+
+### Testes
+
+- `test/permissoes-lote6b.test.js` e `test/seguranca-final.test.js`: o aviso (`Fomito.toast`) agora termina com ponto final. Os dois continuam conferindo o que protegem: a mensagem entra como texto (`append`), nunca no `innerHTML`, e o `<img onerror>` do teste não vira HTML.
+- Suíte inteira: **885 testes, todos passando** (`ℹ tests 885 · pass 885 · fail 0`).
+
+## Design · lote 2: componentes iguais (07/12)
+
+Base: a auditoria de design de 07/12 e as decisões do dono (seção 26 do `PLANO-CAIXA-E-CONFIGURACOES.md`). Só aparência e código de estilo: nenhuma regra, rota ou dado mudou. Visão geral e `relatorios.js` continuam fora (redesenho em outra branch).
+
+### O que mudou
+
+**Componentes novos em um lugar só** (`base.css`, seção "Componentes compartilhados", e `utils.js`)
+- **Chip de filtro** (`.filtros-forma` / `.chip-forma`): o filtro padrão, roxo cheio quando escolhido, 32 px de altura, contador em `.chip-forma__n` e ponto de cor em `.chip-forma__ponto` (a cor vem em `--cor`). `.filtros-forma--rolar` rola de lado numa linha só. O CSS saiu de `painel.css` para `base.css` (o garçom também usa).
+- **Campo de valor** (`.campo-moeda`, `Fomito.campoMoeda(input)`): o "R$" dentro do campo. Passou de `painel.css` para `base.css`.
+- **Ação destrutiva sem fundo** (`.btn--perigo-texto`) e `.texto-perigo` para texto de erro: passaram para `base.css`.
+- **Vazio e carregando** (`Fomito.vazio(texto, { icone, titulo, acao, classe })`, `Fomito.carregando(texto)`, `.estado-vazio`, `--pagina`, `--compacto`, `.estado-carregando` com `role="status"`).
+- **Menu Exportar** (`Fomito.menuExportar(itens)`, `.menu-exportar`): fecha ao clicar fora ou ao escolher.
+- **Topo dos apps** (`.topo-app`): o mesmo do garçom e do motoboy.
+- `Fomito.dialogo`: o campo `tipo: "moeda"` mostra o "R$" dentro; `tipo: "numero"` é o número sem "R$" (Número de pessoas, desconto em R$ ou %); `cancelar: ""` tira o botão de baixo (o ✕ continua no topo).
+
+**Onde entrou**
+- **Filtros em chips:** Clientes (antes pílulas `seg-pilula`), Avaliações (antes pílulas de 38 px e "Todas" com `#4B2B8F` fixo; agora "Todas" sem ponto, na cor da marca), Cardápio › Produtos (antes o segmentado cinza; "Ficha incompleta" com ponto amarelo), garçom › Mesas, Estoque (itens e período do relatório), Caixas › Fechamento do dia, Lançar pedido (categorias, rolando de lado). O segmentado cinza ficou só para trocar de modo: Manual/Automático (Estoque), R$/% (Frente) e Entrega/Retirada/Mesa (Lançar pedido).
+- **Um controle de ordem (▲ posição ▼):** Produtos, Categorias (antes só ▲▼; agora também a posição, `moverCategoria` em `cardapio.js`, que com o passo 1 faz a mesma troca de antes) e Vitrine (antes ◀ posição ▶). Função única `controleOrdem` em `cardapio.js`. No celular, editar e excluir da categoria ficam do tamanho das setas (44 px).
+- **R$ dentro do campo:** pagamento do pedido (valor pago e valor recebido), garçom (valor nesta forma e valor recebido), motoboy (valor recebido), ajuste de valor ("Valor que o cliente vai pagar") e o diálogo (Valor adicional, Preço na venda rápida). "Valor adicional (R$)" virou **Valor adicional**. "Para pagamento parcial, reduza o valor." foi para o `title` do rótulo.
+- **`btn--perigo-texto` no lugar dos `style` vermelhos:** Cancelar pedido (detalhe e rodada da mesa), Desfazer venda, Excluir produto, Excluir item e fornecedor do estoque, Remover logo; o motivo do cancelamento na ficha do cliente usa `.texto-perigo` e as mensagens de WhatsApp do pedido usam `.texto-verde` (antes `#15803D` fixo).
+- **Confirmar recebimento igual no garçom e no motoboy:** botão principal roxo, do mesmo tamanho (o motoboy era verde com 50 px de altura fixa).
+- **Sem "Fechar" duplicado:** prévia do cupom (só "Imprimir" ou "Imprimir novamente"; fecha no ✕ ou fora), palavra-chave da mesa no garçom (só "Pronto"). A escolha da ação de pagamento já dizia "Cancelar" (lote 1).
+- **Exportar igual:** Movimentações e Fechamentos usam o mesmo menu (Fechamentos: **Exportar › Planilha (CSV)**, antes o botão "CSV").
+- **Vazio e carregando:** 11 avisos de "Carregando…" soltos e 9 estilos de vazio (`.vazio` do cliente, `.vazio-moto`, `.fech-vazio`, `.frente-vazio`, `.vazio-estoque`, `.vazio-sumidos`, `.avisos-vazio`, `.vazio__icone` do garçom e o `.vazio` de Avaliações) viraram o componente. Ficaram de fora a coluna vazia do quadro de Pedidos (`.vazio-coluna`, uma linha) e os de Relatórios (`.rel-vazio`, fora do escopo).
+- **Topo do garçom igual ao do motoboy:** faixa roxa com o símbolo da marca, "Comandas", nome · perfil e os botões claros (Voltar ao painel, **Minha conta** com o ícone de pessoa no lugar das iniciais, Sair).
+- **Botão desligado com uma cor só no cardápio do cliente:** o botão principal desligado fica sólido (roxo claro) em todas as telas do cliente, como já era o de avaliar (antes, os outros ficavam transparentes).
+- **Ficha do cliente:** "Editar" do convênio com ícone; "Novo endereço" e "Ativar convênio" com contorno (antes roxo claro).
+- **Avaliações:** a busca diz "Buscar avaliação" (o que ela procura foi para o `title`), sem ficar cortada.
+
+### Mesa pronta para pagar: a escolha
+
+Antes havia dois nomes e duas cores para a mesma situação: "Conta" laranja (Comandas e garçom), "Pediu a conta" laranja (Pedidos e Frente de caixa) e "Aguardando pagamento" azul (coluna de Pedidos). Ficou **"Pediu a conta", em azul**, em Pedidos, Comandas, Frente de caixa e garçom (etiqueta `tag--azul`, borda azul no cartão da mesa e na mini-mesa, `.pedido__situacao--conta` azul). Motivos:
+- "Pediu a conta" diz o que aconteceu e o que fazer (fechar a conta); "Conta" sozinho não diz.
+- O azul já era a cor de "Aguardando pagamento", a coluna onde a mesa fica; no guia, azul = mesa servida / aguardando pagamento.
+- O laranja fica para novidade (novo pedido, aviso), sem disputar com a mesa.
+O filtro do garçom continua "Pediram a conta".
+
+### Medidas (antes → depois)
+
+| Medida | Antes | Depois |
+|---|---|---|
+| Botões com `style` vermelho | 8 | 0 |
+| Segmentado cinza usado como filtro | 7 lugares | 0 (ficou nos 3 seletores de modo) |
+| Pílulas `seg-pilula` | 2 telas | 0 |
+| Estilos de vazio no CSS | 9 | 1 (`.estado-vazio`) + a coluna do quadro |
+| "Carregando…" sem o componente (fora de Relatórios) | 11 | 0 |
+| Controles de ordem diferentes | 3 (▲▼, ▲ posição ▼, ◀ posição ▶) | 1 |
+| Campos de valor sem o "R$" dentro | 8 | 0 |
+| Menus Exportar diferentes (Movimentações, Fechamentos) | 2 | 1 |
+| Nomes/cores da mesa pronta para pagar | 3 nomes, 2 cores | 1 nome, 1 cor |
+| Cor do confirmar recebimento (garçom × motoboy) | roxo × verde | roxo |
+| Altura dos chips de Avaliações | 38 px | 32 px |
+
+Conferência visual (1280, 1366 e 390 px): Pedidos, Comandas, comanda da mesa, Cardápio (Produtos, ordem, Categorias, Vitrine), Avaliações, Clientes, Caixas, ficha do cliente, pagamento do pedido, garçom e motoboy. Nenhuma página rola para o lado e nenhum erro de JavaScript. No celular, os chips de Cardápio, Avaliações, Clientes e garçom rolam de lado numa linha (como os filtros antes).
+
+### Guias de operação
+
+`GUIA-GARCOM.md` (Minha conta no lugar das iniciais; "Pediu a conta" em azul) e `GUIA-ADMINISTRADOR.md` (ordem de Categorias e Vitrine com a posição).
+
+### Testes
+
+- Nenhum teste conferia os textos ou classes mudados.
+- O banco de teste estava com a taxa de serviço ligada (deixada por uma execução interrompida antes deste lote): 61 testes do servidor falhavam por isso, sem relação com as telas. O banco de teste foi recriado limpo.
+- Suíte inteira: **885 testes, todos passando** (`ℹ tests 885 · pass 885 · fail 0`).
+
+## Design · menu lateral recolhível (07/12)
+
+Pedido extra do dono (seção 26 do `PLANO-CAIXA-E-CONFIGURACOES.md`). Só aparência: as páginas, as permissões e o menu do celular não mudaram.
+
+### O que mudou
+- **Botão "Recolher menu"** no pé do menu do painel (`index.html`, `#recolherMenu`, `aria-controls="menuLateral"`, `aria-expanded`). Recolhido, o menu fica com 72 px, só com os ícones, e o botão vira **Expandir menu** (a seta gira).
+- **Menu estreito** (`painel.css`, bloco "Menu recolhido", só em telas acima de 1024 px): o nome de cada item fica num `<span class="menu__texto">`, escondido só da tela (o leitor de tela continua lendo) e copiado para o `title` (o nome aparece ao parar o mouse); os títulos de grupo viram linhas separadoras; o item ativo mantém o destaque; o número de pedidos novos e o ponto do estoque ficam por cima do ícone; a marca mostra só o símbolo.
+- **Lembrado por usuário neste computador** (`painel.js`, `recolherMenu` e `chaveMenuRecolhido`: `localStorage` `fomito.menuRecolhido.<usuário>`, cada acesso em `try/catch`; sem armazenamento, o menu abre aberto e o botão continua funcionando).
+- **Celular e telas até 1024 px:** nada muda (a gaveta ☰); o botão não aparece.
+
+### Conferência
+- 1280 e 1366 px, aberto e recolhido (Pedidos, Cardápio, Caixas): nenhuma rolagem para o lado; recolhido, o menu mede 72 px e o conteúdo ganha 168 px.
+- Teclado: Tab chega ao botão e Enter recolhe; o `aria-expanded` passa a "false"; recarregando a página, continua recolhido; expandir apaga a escolha guardada.
+- 390 px: o botão não aparece.
+
+### Guias de operação
+`GUIA-ADMINISTRADOR.md` (Menu lateral estreito, em "Trocar a própria senha").
+
+### Testes
+- Novo `test/telas-design.test.js` (3 testes, lidos no código, sem navegador): o botão com `aria-controls`/`aria-expanded` no rodapé do menu e o nome de todo item num span; o CSS só acima de 1024 px, com o botão escondido no celular, grupos como separadores e os avisos à vista; a escolha por usuário em `localStorage` com `try/catch`, rodando a função num DOM mínimo (recolher, expandir e armazenamento bloqueado).
+- Testes de tela e `linguagem`: 79 testes, todos passando. A suíte inteira roda no fim do lote 3.
+
+## Design · lote 3: Cardápio e comanda do painel (07/12)
+
+Só aparência e texto (a Visão geral continua fora). A única função nova é **editar um adicional**, pedida no lote ("Adicionais como tabela com editar e excluir"): a mesma janela do "Novo adicional", com o nome e o valor de agora; o código do adicional não muda, então os produtos que já o oferecem continuam com ele.
+
+### O que mudou
+- **Produtos › barra do topo** (`cardapio.js`, `abaProdutos`): busca à esquerda e **Novo produto** à direita, no topo (como em Clientes); os chips das categorias logo abaixo.
+- **"Mais pedido" sem quebrar o nome:** o nome fica inteiro e as etiquetas (Mais pedido, Somente na loja, Venda direta) descem para a linha de baixo quando não cabem (`.produto-nome`, `painel.css`). Antes "Chapa Burguer #3 by China" quebrava em 3 linhas ao lado da etiqueta.
+- **"Vai para a cozinha · Lanches" alinhado:** o texto à esquerda e "Marcar todos"/"Desmarcar todos" à direita, numa linha (`.painel-card--linha`). Antes o cartão herdava a coluna do `painel-card` e ficava centralizado.
+- **Produtos no celular em cartões** (modelo de Caixas): `tabela--produtos` com `data-rotulo` em cada coluna; no celular, cada produto vira um cartão com o nome e a foto em cima, Categoria, Ingredientes/Ficha, Adicionais, Preço e Disponível com o nome da coluna em cima do valor, o lápis no canto e a Ordem embaixo.
+- **Editor de produto limpo:** as 12 frases de ajuda embaixo dos títulos (Fotos, Tamanhos, Ingredientes/Ficha técnica, Adicionais, Item incluso, Prévia, os três interruptores da Disponibilidade, "Somente na loja" e as opções do item incluso) foram para o `title` do título ou do rótulo. Ficaram na tela só os avisos de situação (ex.: "Cada tamanho tem preço próprio", ficha incompleta).
+- **Adicionais em tabela:** uma tabela por categoria (Adicional · Valor · ações), com **editar** (lápis, `data-editar-adicional`), o vínculo com o estoque (quando ligado) e **excluir** (lixeira vermelha). Categoria sem adicional mostra o vazio padrão.
+- **Comanda da mesa no painel:** a janela mostra "Mesa 03" uma vez (a comanda embutida do garçom não repete "Comanda / Mesa 03", `garcom.css` `body.embutido`); no celular a barra do título acompanha o recuo da janela (antes passava 6 px da tela).
+- Classe `.so-leitor` (texto só para leitor de tela), usada no cabeçalho "Ações" da tabela de adicionais.
+
+### Medidas (antes → depois)
+
+| Medida | Antes | Depois |
+|---|---|---|
+| Produtos em 390 px | tabela de 837 px rolando dentro do cartão | cartões, sem rolagem interna |
+| Nome com "Mais pedido" em 1280 px | quebrado em até 3 linhas | inteiro (a etiqueta vai para baixo) |
+| Comanda da mesa em 390 px | passava 6 px (396 > 390) | 390 |
+| "Mesa 03" na janela da comanda | 2 vezes | 1 |
+| Frases de ajuda à vista no editor de produto | 12 | 0 (no `title`) |
+| Ações por adicional | excluir | editar e excluir |
+
+Conferência visual em 1280, 1366 e 390 px (Produtos, ordem, editor, Categorias, Adicionais, Vitrine, Comandas e comanda da mesa): nenhuma página rola para o lado e nenhum erro de JavaScript. Editar adicional conferido no navegador: a janela abre com "Ovo" e "4,50" (com o R$ dentro do campo) e grava "Ovo caipira" por R$ 6,50 com o mesmo código.
+
+### Guias de operação
+`GUIA-ADMINISTRADOR.md` (Produtos: Novo produto no topo, cartões no celular, explicações no título; Adicionais: tabela com lápis e lixeira).
+
+### Testes
+- Nenhum teste conferia os textos, classes ou a tabela mudados.
+- Suíte inteira: **888 testes, todos passando** (`ℹ tests 888 · pass 888 · fail 0`; os 3 a mais são os do menu recolhível).
+
+## Design · lote 4: cores, tamanhos e o guia (07/12)
+
+Só código de estilo: nenhuma regra, rota ou dado mudou. Visão geral e Relatórios (o CSS `.grafico`, `.barra-cat`, `.divisao-canal`, `.ranking`, `.ult-cliente`, `.variacao`, `.rel-*`, e `relatorios.js`) ficaram de fora, com o outro agente.
+
+### O que mudou
+- **Guia novo:** [`docs/qualidade/GUIA-DESIGN.md`](GUIA-DESIGN.md) (uma página: cores por sentido, escala de fontes, raios, utilitárias, componentes, ícones, termos e a conferência antes de publicar), citado no `README.md`.
+- **Tokens novos** (`tokens.css`): `--verde-azulado` (+ `-claro`, `-borda`; Pix e mesa nos caixas e movimentações, antes `#0F766E` fixo em 5 lugares), `--estrela` (antes `#F5A524` em 12 lugares), `--whatsapp`, `--amarelo` (ponto de atenção) e as bordas dos avisos por sentido (`--verde-borda`, `--vermelho-borda`, `--amarelo-borda`, `--laranja-borda`, `--creme-borda`) e `--creme-texto`.
+- **Cores escritas à mão viraram tokens, um tom por sentido** (`base.css`, `painel.css`, `cliente.css`, `garcom.css`, `motoboy.css`): 90 cores e 18 `rgba` trocados; os vários tons de cada sentido (ex.: verde `#16A34A`/`#15803D`/`#18794E`; borda creme `#F6E3CA`/`#EBD3B3`; atenção `#B45309`/`#8A6100`) ficaram num só. Nos scripts: pontos de cor de Avaliações e de Clientes (`avaliacoes.js`, `clientes.js`), o quadro de avisos (`alertas.js`) e a faixa de conexão (`api.js`, com a cor antiga como reserva, porque a faixa aparece até sem o CSS).
+- **Fallbacks errados corrigidos:** 80 `var(--x, …)` com o token existente perderam a reserva (ex.: `var(--amarelo-escuro, #8A6100)`, que nem era o tom do token); 3 variáveis que não existiam viraram a certa (`--fundo-suave` → `--superficie-2`, `--raio` → `--raio-md`).
+- **Cardápio do cliente seguindo a marca:** o creme dos avisos (troco, convite para avaliar) sai da cor de destaque da marca (`color-mix` com `--laranja`), o degradê da vitrine usa `--roxo-escuro` e a etapa feita do checkout (linha e círculo) usa a cor da marca (antes verde).
+- **"Todas" de Avaliações** na cor da marca (`chip-forma`, desde o lote 2; o `#4B2B8F` fixo saiu).
+- **Escala de fontes 11/12/13/14/15/18/22/28:** 156 tamanhos trocados pelo vizinho da escala (ex.: 11,5 → 12; 12,5 → 13; 13,5 → 14; 16 → 15; 17, 19 e 20 → 18; 24 → 22; 26 e 30 → 28). Ficaram o 16 dos campos no celular (o celular não aproxima a tela ao tocar), o 38 da nota grande do cliente e o 40 do Portal.
+- **Raios pelos tokens:** 70 raios fixos (6 a 28 px e 99/999 px) viraram `--raio-sm/md/lg/xl/pill`; ficaram os detalhes de 2 a 4 px e os círculos (50%).
+- **Classes utilitárias** (`base.css`, no fim): `gap-0/2/4/6/8/10/12/16`, `flex-1`, `flex-none`, `min-0`, `quebra`, `sem-quebra`, `centro`, `a-direita`, `alinha-centro/topo/fim`, `largura-total`, `margem-0` (com `!important`, porque fazem o papel do `style`). 348 declarações em 209 `style=""` dos scripts das telas viraram classe.
+
+### Ficaram de propósito
+O branco do texto sobre cor (`#fff`), a tinta do cupom impresso e o editor do cupom, os balões que imitam o WhatsApp, as cores de cada perfil da Equipe, as cores da marca que o dono escolhe (sugestões e prévia em Configurações › Marca), a tela de erro do `api.js` (aparece antes do CSS) e o que é da Visão geral e dos Relatórios.
+
+### Medidas (antes → depois)
+
+| Medida | Antes | Depois |
+|---|---|---|
+| Cores fixas em CSS/JS das telas (fora tokens, ilustrações e Relatórios), sem contar `#fff`/`#000` | 246 | 72 (as de propósito, acima) |
+| `painel.css` / `cliente.css` / `base.css` / `garcom.css` / `motoboy.css` (todas as cores fixas) | 136 / 45 / 53 / 25 / 10 | 69 / 23 / 20 / 1 / 4 |
+| Fallbacks `var(--x, …)` de token existente ou de variável inexistente | 83 | 0 (ficaram só os de variável local, como `--cor` e `--largura`, e o `.grafico` da Visão geral) |
+| Tamanhos de fonte diferentes (fora Visão geral e Relatórios) | 26 | 11 (a escala de 8 + 16, 38 e 40) |
+| Raios fixos de 6 px para cima | 70 | 0 |
+| `style=""` em todas as telas | 376 | 166 |
+
+### Conferência visual antes/depois
+- 106 capturas em 1280 e 390 px antes e depois do lote (as mesmas telas da auditoria): nenhuma página rola para o lado, nenhum erro de JavaScript, nenhum item novo fora da tela. As tabelas que já rolavam dentro do cartão no celular mudaram poucos pixels de largura (ex.: Comandas 471 → 484 px), pela fonte do cabeçalho (11,5 → 12).
+- As classes utilitárias foram conferidas à parte: os estilos calculados de todos os elementos visíveis em 50 telas (painel, garçom, motoboy e cliente, em 1280 e 390 px) ficaram **idênticos** antes e depois da troca dos `style=""`.
+
+### Guias de operação
+Nenhum nome de botão ou caminho mudou neste lote. O guia novo de design fica em `docs/qualidade/GUIA-DESIGN.md`.
+
+### Testes
+- `test/convenio-credito.test.js`: o valor "Já usado em compras" passou de `style="white-space:nowrap"` para a classe `sem-quebra`; o teste continua conferindo a linha e o valor "− R$ 15,00" no extrato.
+- Suíte inteira: **888 testes, todos passando** (`ℹ tests 888 · pass 888 · fail 0`).
+
+## Design · correções da revisão independente (07/12)
+
+A revisão deu "pronto para juntar" com ressalvas. Valores dos campos de R$, ordem gravada, filtros e Exportar já tinham sido conferidos no navegador como idênticos à base.
+
+### O que mudou
+1. **Posição de Categorias e Vitrine pelo teclado** (`cardapio.js`): o seletor de posição segue a mesma regra de Produtos (`aplicarPosicao` e o `data-teclado`, agora para `[data-posicao-produto], [data-posicao-categoria], [data-posicao-slide]`). Com a caixa nativa do Windows, as setas só mudam o valor; Enter confirma, Esc desfaz e sair do campo com o valor mudado aplica. `moverCategoria` e `moverSlide` passam por `gravarOrdemLista`: uma gravação por vez (a mesma trava `salvandoOrdem` de Produtos), a tela volta ao que está salvo se a gravação falhar, o foco volta ao seletor (ou à seta) do item na posição nova e o leitor de tela recebe o aviso. Todo seletor de posição tem `data-atual` (`controleOrdem`).
+2. **`Fomito.moeda`** (`utils.js`): o sinal segue o valor arredondado (`Math.round(Math.abs(v) * 100) > 0`): −0,004 sai "R$ 0,00" e −0,005 sai "− R$ 0,01". O espaço depois do "−" é ` ` (escrito como escape).
+3. **Tirar ingrediente no cardápio do cliente** (`cliente.css`): os ingredientes que podem ser tirados mostram um "×" depois do nome; o tirado fica riscado com um "+" para pôr de volta (antes, nada mostrava que o chip era tocável).
+4. **Avisos curtos de volta à tela** (`cliente.js`): na avaliação, "Aparece no cardápio só com o primeiro nome e a inicial do sobrenome." embaixo do comentário (ligado ao campo por `aria-describedby`); na comanda da mesa, "Seus acompanhantes precisam dela para pedir nesta comanda." embaixo da palavra-chave ("Somente o garçom pode alterá-la." ficou no `title`). São avisos sobre dado público e sobre a mesa, não instruções.
+5. **Contraste dos pontos amarelos:** "Neutras" (Avaliações) e "Em risco" (Clientes) usam `--amarelo-escuro` (#A16207, 4,9:1 sobre branco).
+6. **"Número de pessoas"** (Refazer a divisão, `caixa.js`): `tipo: "inteiro"` novo no `Fomito.dialogo`, com `inputmode="numeric"`.
+
+### Conferência no navegador
+- Categorias e Vitrine, com a caixa do sistema: duas setas abrem a lista e não gravam; Esc fecha sem mudar; Enter grava uma vez (1 `PUT /cardapio`) e o foco fica no seletor do item. Com o comportamento da caixa nativa do Windows simulado ("change" a cada seta): 0 gravações nas setas, Esc volta ao valor salvo, Enter grava uma vez e o foco vai para o seletor na posição nova. A seta ▼ grava uma vez e o foco fica na mesma seta, na posição nova.
+- Produto no cliente (390 px): o "×" aparece em cada ingrediente que pode ser tirado; nenhuma rolagem para o lado.
+
+### Junção com `painel-dados`
+Este trabalho apagou o CSS `.fin-exportar__menu`, que os Relatórios da outra branch usam. A junção troca os Relatórios para `Fomito.menuExportar` (fica com o coordenador).
+
+### Testes
+- Relevantes (`linguagem`, `cardapio-ordem`, `telas-design`, `telas-final`): 17 testes, todos passando.
+- Suíte inteira: **888 testes, todos passando** (`ℹ tests 888 · pass 888 · fail 0`).
+
+### Visão geral e Relatórios no padrão do guia de design (07/12)
+
+Depois da junção da `qualidade` (com a padronização de design) nesta branch:
+
+- **Exportar dos Relatórios:**
+  - **O que quebrou:** a padronização tirou o CSS do menu antigo (`.fin-exportar__menu`) e o fechamento ao clicar fora, e o menu aparecia como links soltos.
+  - **A correção:** agora é o componente comum `Fomito.menuExportar` (o mesmo de Movimentações e Fechamentos). Ganhou um item `{ titulo }` (`.menu-exportar__titulo`, em `base.css`) para separar os relatórios da aba (ex.: "Vendas" e "Descontos e acréscimos", cada um com CSV e PDF).
+  - **Conferido no Chromium** em 1280 (com o menu lateral aberto e recolhido), 1366 (recolhido) e 390 px: o menu abre sobreposto, dentro da tela, e fecha ao clicar fora. No celular, ele abre para a direita.
+- **Guia de design:**
+  - **Vazio e carregando:** `Fomito.vazio` (compacto) e `Fomito.carregando` no lugar dos textos soltos.
+  - **Classes no lugar de `style=""`:** `gap-2`, `gap-10` e `rl-titulo-sub`. A linha-guia dos gráficos é escondida por atributo, sem `style`.
+  - **Fontes na escala 11/12/13/14/15/18/22/28:** `.variacao`, a dica do gráfico, os números de `.rel-kpi`, a legenda, o "dia da semana" do fluxo e o título de grupo.
+  - **CSS sem uso removido:** `.vg-vazio` e `.rl-exportar__nome`.
+  - **Negativo:** sai do `Fomito.moeda` ("−" e espaço que não quebra), também na linha do desconto devolvido e nas taxas de Entradas por forma.
+- **Medidas** (Chromium sem janela, dados de exemplo): Visão geral e Relatórios (Vendas, Caixa › Por categoria e Equipe) sem rolar para o lado e sem texto cortado. Larguras: 390 px, 1280 px com o menu lateral aberto e recolhido, e 1366 px recolhido.
+- **Teste:** `telas-visao-relatorios.test.js` usa os componentes de verdade (`menuExportar`, `vazio`, `carregando`) e confere o menu comum com o título por relatório.
+- Suíte: **958 testes, todos passando** (com o que veio da junção).
+
+## Perfil pronto "Cozinha" e "Ver valores dos pedidos" (07/12)
+
+Decisão do dono (PLANO, seção 26): perfil pronto **Cozinha** com só **Pedidos** (Iniciar e Marcar pronto) e **Comandas** (ver as rodadas da mesa), **sem valores** (só os itens, as observações e o tempo), sem caixa, clientes ou desconto. Branch `cozinha`, criada da `qualidade`.
+
+### O que mudou
+1. **Chave nova `pedidos.valores`, "Ver valores dos pedidos (preços, total e pagamento)"** (`public/compartilhado/js/permissoes.js`, grupo Pedidos e pagamentos). Não havia chave para isso ("Ver saldos" é dos caixas, não dos pedidos).
+   - Fica no padrão do atendente (`ATENDENTE_PADRAO`) e nos perfis prontos Gerente e Caixa. O administrador sempre vê; garçom e motoboy ficam fora dos perfis e veem como sempre.
+   - Quem tem a **Frente de caixa** vê os valores mesmo sem a chave: é onde se recebe, e ela usa os pedidos e as mesas com os valores. A regra é uma só, na tela (`Fomito.veValores` / `veValoresNaSessao`) e no servidor (`veValores`, `src/permissoes.js`).
+2. **Perfil Cozinha** (`src/permissoes.js`, `preparar`): marco novo `permissoes_v3_perfil_cozinha`, com o mesmo `LOCK TABLE caixa_marcos IN EXCLUSIVE MODE` dos outros marcos (duas subidas juntas: só uma faz). Na mesma transação:
+   - todo perfil que já existe ganha `pedidos.valores` no fim da lista (só acrescenta; nome, outras chaves, limite e as pessoas ficam como estão). Para quem já usa, nada muda;
+   - nasce o **Cozinha** (`tela.pedidos`, `tela.comandas`, sem limite de desconto, ninguém ligado). Se a loja já tem um perfil "Cozinha", fica o dela. O dono ajusta ou apaga em Equipe › Perfis; apagado não volta.
+3. **Servidor sem valores** (lista do que pode ir, não do que sai: campo novo com valor não vaza por esquecimento):
+   - `/estado`: pedidos com número, situação, tipo, cliente (o nome), horas, motoboy, quem editou ou cancelou e os itens com o preço vazio (5ª posição `null`); comandas com a mesa, o nome, as horas, "pediu a conta" e as rodadas (itens sem preço, situação, horas e quem lançou). Saem total, preço, taxa, forma de pagamento, troco, pagamentos, desconto, serviço, palavra-chave, celular e endereço. Os dois vêm com `semValores: true`.
+   - Sem o caixa do dia (`caixa.novo` e `caixa.receber` vazios; do turno, só se está aberto e de que dia) e sem os clientes.
+   - As respostas de **Iniciar/Marcar pronto** (`POST /pedidos/:num/avancar`), da rodada (`POST /comandas/:mesa/rodadas/:i`) e dos cancelamentos passam pelo mesmo filtro (`tirarValores`, passo da rota depois da guarda, como o `tirarSaldos`).
+   - **403** ("Seu acesso não mostra os valores dos pedidos. Chame quem recebe no caixa.") em: confirmar a retirada (recebe; conferido no serviço `avancarPedido`), registrar pagamento, desconto, editar pedido, devolução, Lançar pedido, buscar e salvar cliente pela tela Pedidos, lançar itens na mesa, mandar a mesa para o caixa, fechar a conta, serviço da mesa, tirar item, trocar e liberar a palavra-chave e os nomes do convênio. Cancelar pedido e mesa já pedem "Cancelar pedidos e mesas", que o Cozinha não tem.
+   - As guardas das rotas (o primeiro passo) não mudaram: o teste do mapa de rotas continua igual, e a matriz de equivalência passa (o atendente de antes tem a chave).
+4. **Telas sem valores** (`painel.js`, `pedido.js`, `comandas.js` do painel, `alertas.js`, `pedidos.js`, `comandas.js` e `utils.js` compartilhados):
+   - **Pedidos:** o cartão mostra os itens, as observações e o tempo e, no lugar do preço, quantos itens o pedido tem; sem forma de pagamento, troco, botão Pagamento, "Confirmar retirada", Lançar pedido e o filtro de Pagamento. O detalhe fica sem os preços, o total, o bloco Pagamento e "Editar pedido".
+   - **Comandas:** o cartão da rodada e o da mesa aguardando pagamento sem a conta, o serviço e "Fechar conta"; a página Comandas sem "Em aberto no salão" (fica "Fechadas hoje" em quantidade) e sem as colunas Pagamento e Total; a mesa abre uma ficha só para ver os pedidos (itens, observações, hora, situação, **Iniciar**, **Marcar pronto** e **Imprimir**), no lugar do app do garçom embutido. O detalhe da comanda fechada fica sem a conta e os pagamentos. O aviso "Mesa solicitou a conta" é de quem recebe.
+   - **Notinha:** sai com os itens e as observações, sem preço, taxa, total, pagamento ou troco.
+   - `Fomito.pedidos.total` e `aCobrar` não somam pelo cardápio de agora um pedido `semValores`.
+5. **Equipe › Perfis:** o resumo diz "sem valores" (ex.: "2 telas · sem valores") quando o perfil tem Pedidos ou Comandas sem "Ver valores dos pedidos" e sem a Frente de caixa; o detalhe (title) explica. Rótulo curto: "Ver valores dos pedidos".
+6. **Guias:** `FOLHA-RAPIDA-COZINHA.md` (agora o perfil Cozinha), `GUIA-ADMINISTRADOR.md` (tabela dos perfis prontos, a permissão nova e o "Sem Ver valores dos pedidos") e `GUIA-PRIMEIRA-CONFIGURACAO.md` (os quatro perfis prontos e quem fica em cada um).
+
+### Roteiro para o dono
+1. Equipe › **Perfis**: o **Cozinha** aparece com "2 telas · sem valores". Os outros perfis continuam como estavam, com "Ver valores dos pedidos" marcado.
+2. Crie um acesso de teste no perfil **Cozinha** e entre com ele: o painel abre em **Pedidos**, o menu tem só Pedidos e Comandas e nenhum R$ aparece.
+3. Faça um pedido de teste: a cozinha toca **Iniciar** (a notinha sai sem valores) e **Marcar pronto**. Numa mesa, Comandas › toque na mesa › **Iniciar** e **Marcar pronto**.
+4. Retirada pronta: a cozinha não vê "Confirmar retirada"; quem recebe é o caixa.
+5. Volte ao seu acesso: os valores continuam em todo lugar.
+
+### Testes
+- Novo `test/perfil-cozinha.test.js` (10 testes): a chave e a regra (tela e servidor iguais, Frente de caixa vê); o filtro do pedido e da comanda; o marco (cria uma vez com duas subidas juntas, os perfis antigos ganham só a chave, a pessoa não muda, apagado não volta, "Cozinha" da loja fica); o `/estado` sem valores, sem caixa e sem clientes; Iniciar, Marcar pronto e a rodada em preparo e pronta; os 403; as telas (cartão, detalhe, rodada, mesa, página Comandas, mesa aberta) e a notinha sem valores.
+- Ajustados: `permissoes-lote1` (30 chaves, padrão com 18), `permissoes-lote2` (o Caixa pronto com a chave nova), `telas-equipe` (15 ações no Gerente, "sem valores" no resumo), `respostas-dono-0712-descontos` (o passo `comValores` na rota de tirar item) e `telas-clientes-convenios` (a regra dos clientes no `/estado`).
+- Ficou como estava (não pedido): na página Comandas, a cozinha ainda vê o controle "Mesas no salão" (+/−) e o bloco dos QR das mesas (são da tela Comandas, sem valores); o interruptor "Recebendo pedidos" continua com quem tem Pedidos. Se o dono quiser tirar da cozinha, é um ajuste pequeno.
+- Suíte inteira: **916 testes, todos passando** (`ℹ tests 916 · pass 916 · fail 0`; a `qualidade` tinha 906).
+
+## Cardápio: a sacola guarda o tamanho e a escolha (07/12)
+
+Defeito antigo: a sacola do cardápio do cliente fica guardada no aparelho por 3 horas, mas, ao recarregar a página, voltava sem o tamanho e sem a escolha incluída de cada item (`restaurarSacola`, `public/cliente/cliente.js`). Um suco de 1 litro voltava sem tamanho, e a jantinha sem o espeto escolhido.
+
+### O que mudou
+1. **Cada linha volta como foi montada:** tamanho, escolha incluída, adicionais (com a quantidade), ingredientes tirados e observação (`linhaGuardada`).
+2. **Linha que mudou no cardápio sai, com um aviso curto** (`linhaValida` e `conferirSacola`, com as mesmas regras do servidor em `regras.js`): tamanho que não existe mais (ou produto que passou a pedir o tamanho), escolha que saiu ou esgotou, adicional ou ingrediente que não pode mais ser escolhido, produto esgotado ou fora do cardápio. O aviso diz o nome do item ("Suco de laranja saiu da sacola porque mudou no cardápio.") ou a quantidade ("2 itens saíram da sacola porque mudaram no cardápio.").
+3. **A mesma conferência quando o dono muda o cardápio com a página aberta** (`fomito:loja`). Antes, ali só saía o produto apagado.
+
+### Roteiro para o dono
+1. No cardápio do cliente, ponha na sacola um **Suco de 1 litro** e uma **jantinha** com o espeto escolhido.
+2. Recarregue a página: os dois continuam na sacola, com o tamanho e o espeto.
+3. No painel, tire o tamanho de 1 litro do suco (ou esgote o espeto). Volte ao cardápio e recarregue: o item sai da sacola com o aviso, e o resto fica.
+
+### Testes
+- Novo `test/sacola-cliente.test.js` (3 testes, sem navegador): guarda e restaura com tamanho, escolha, adicionais, ingredientes e observação; o tamanho removido, a escolha esgotada, o adicional e o ingrediente que mudaram, o produto fora do cardápio e a linha antiga sem tamanho saem com o aviso; guardado com defeito ou vencido começa vazio; a conferência também na mudança do cardápio com a página aberta.
+- Suíte inteira: **919 testes, todos passando** (`ℹ tests 919 · pass 919 · fail 0`).
+
+## Perfil Cozinha: correções da revisão (07/12)
+
+A revisão independente aprovou o servidor e a sacola; o perfil Cozinha ficou "não pronto". Decisões do dono e do coordenador aplicadas:
+
+### O que mudou
+1. **Três controles saem da Cozinha** (decisão do dono): **Mesas no salão** (+/−), os **QR das mesas** e o interruptor **Recebendo pedidos**.
+   - Para quem não vê valores, `POST /loja/mesas`, `POST /loja/aberta`, `GET /mesas/imprimir` e `GET /mesas/:numero/qr.svg` dão 403 (passo `comValores` depois da guarda). As telas escondem os três.
+   - No `/estado`, `r.mesas` vai sem o `codigo` do QR, só com o número. Isso fecha também o caminho `/estado?tela=cliente&m=<código>`, que mostrava o total da comanda.
+2. **Frente de caixa vê sempre os valores** (confirmado pelo dono). Na janela do perfil, a linha "Ver valores dos pedidos" mostra "Com a Frente de caixa, fica sempre ligado." quando a Frente está marcada.
+3. **A notinha impressa sai completa** (decisão do dono), com endereço, celular, total, forma e troco, porque vai com a sacola para o motoboy.
+   - Rota só de impressão `GET /pedidos/:num/impressao`, com Pedidos (`s.pedidoParaImpressao`). Ela devolve só os campos do cupom e não entra no estado da tela.
+   - A tela usa a rota quando o pedido vem `semValores` (`imprimirPedido`). A prévia na tela continua sem valores.
+4. **App do garçom:** quem não vê valores volta para o painel (`garcom.js`). Em `comandas.js`, `precoItem`, `totalRodada`, `total` e `totalComServico` dão 0 ou null na comanda sem valores. A rodada e os itens também levam a marca `semValores`.
+5. **"Servido":** a Cozinha só faz Iniciar e Marcar pronto. Marcar a rodada como servida dá 403 sem os valores; fica com o atendente e o garçom. O botão "Servido" só existe no app do garçom, que a Cozinha não abre mais.
+6. **Perfil novo:** na janela do perfil, marcar Pedidos ou Comandas num perfil que não tinha nenhuma das duas também marca "Ver valores dos pedidos" (pode ser desmarcada). O nome da chave diz o que ela libera: "Ver valores dos pedidos (preços, total e pagamento; lançar e receber)".
+7. **Pequenos:**
+   - um perfil da loja com o nome "cozinha" em outra grafia conta como o dela, e nenhum "Cozinha" novo nasce;
+   - na sacola do cliente, `renderCarrinho()` quando o cardápio muda com a pessoa na tela da sacola.
+8. **Guias:** `FOLHA-RAPIDA-COZINHA.md` (notinha completa, servir e os controles que não são da cozinha), `GUIA-ADMINISTRADOR.md` e `GUIA-PRIMEIRA-CONFIGURACAO.md` (os controles, a notinha, o aviso da Frente e o perfil novo).
+
+### Roteiro para o dono
+1. Entre com um acesso do perfil **Cozinha**:
+   - o topo fica sem "Recebendo pedidos";
+   - em Comandas, sem "Mesas no salão" e sem os QR das mesas;
+   - nenhum R$ aparece.
+2. Toque em **Iniciar** num pedido de entrega, com "imprimir ao aceitar" ligado: a notinha impressa sai com endereço, celular, total e troco, e a prévia na tela, sem valores.
+3. Abra `/garcom/` com esse acesso: volta para o painel.
+4. Equipe › Perfis › **Novo perfil**:
+   - marque Pedidos: "Ver valores dos pedidos" vem marcado junto;
+   - marque a Frente de caixa: aparece o aviso "Com a Frente de caixa, fica sempre ligado.".
+
+### Testes
+- `test/perfil-cozinha.test.js` (agora 13 testes) acrescenta:
+  - as 4 rotas e "servido" com 403 (e o atendente serve);
+  - `r.mesas` sem `codigo` (o atendente com o código);
+  - a notinha completa por `/pedidos/:num/impressao` (403 sem Pedidos, 404 de pedido que não existe, estado continua sem valores);
+  - `/garcom/` volta para o painel;
+  - perfil novo com Pedidos nasce com a chave e o aviso da Frente;
+  - "COZINHA" da loja;
+  - os controles escondidos na página Comandas;
+  - os totais da comanda sem valores.
+- Ajustados:
+  - `permissoes-lote2`: a rota nova na tabela do mapa de rotas, `GET /pedidos/:num/impressao` → `pode tela.pedidos`;
+  - `telas-permissoes`: a volta do app do garçom sem os valores.
+- Suíte inteira: **922 testes, todos passando** (`ℹ tests 922 · pass 922 · fail 0`).
+
+## Perfil Cozinha: impressão só dos pedidos de agora (07/12)
+
+A conferência achou um ponto: a rota `GET /pedidos/:num/impressao` abria o histórico inteiro. Quem tem o perfil Cozinha podia percorrer os números 1, 2, 3… e receber todos os pedidos que a loja já teve, com celular, endereço e valores.
+
+### O que mudou
+1. **Quem não vê valores** só imprime os pedidos do quadro de agora (`s.pedidoParaImpressao(num, { soDoQuadro })`):
+   - com o mesmo critério do `/estado` (`PEDIDOS_DO_DIA` desde `comecoDoTurno()`);
+   - e só em **Novos**, **Em preparo** ou **Pronto** (Pronto: para imprimir de novo).
+   - Fora disso, a resposta é a mesma do pedido que não existe (404, "Pedido não encontrado."), para não dar pista.
+   - Quem vê os valores continua como antes.
+2. **Limite por pessoa:** 60 notinhas em 10 minutos (o `limitador` do `util.js`). Depois disso, 429 "Limite de impressões atingido. Aguarde alguns minutos e tente novamente.".
+3. **A área de impressão fica vazia depois de imprimir** (evento `afterprint` em `alertas.js`): a notinha completa não fica guardada na página.
+
+### Roteiro para o dono
+Nada muda no uso: a cozinha toca **Iniciar** e a notinha sai completa. Um pedido já concluído ou cancelado não abre para a cozinha. Para reimprimir esses, use o acesso do caixa ou o seu.
+
+### Testes
+- `test/perfil-cozinha.test.js` (14 testes) acrescenta:
+  - a Cozinha pede um pedido concluído de ontem, um cancelado, um concluído hoje e um inexistente, e recebe 404 com a mesma mensagem;
+  - a Cozinha pede um pedido em Novos e recebe o pedido completo;
+  - o atendente pede o de ontem e recebe o pedido completo;
+  - o limite: 60 passam, a 61ª dá 429, e outra pessoa continua passando;
+  - a limpeza no `afterprint`.
+- Suíte inteira: **923 testes, todos passando** (`ℹ tests 923 · pass 923 · fail 0`).
+
+## Ensaio final do caixa zerado (07/12)
+
+Ensaio do roteiro inteiro do caixa zerado com a versão final (`qualidade` em `852f24c`), no banco **`fomito_ensaio`**, recriado a partir da cópia local (`fomito`), só no computador e com autorização do dono. O código do sistema não mudou. Detalhes, comandos e tempos em `docs/qualidade/ensaio/ENSAIO-FINAL-CAIXA-ZERADO-0712.md`.
+
+**Atenção à cópia:** às 02:43, antes do ensaio, o `fomito` já não era a cópia do Neon. As tabelas do caixa tinham os nomes da loja dos testes automáticos, os pedidos estavam vazios e havia 2 comandas criadas no mesmo segundo (02:39:23). Parece o `zerar()` dos testes rodado sobre o `fomito`; a causa não foi investigada. O ensaio vale para o bloco e para a versão final, mas os números não são os do Neon. O `fomito` não foi gravado pelo ensaio: a fotografia do início e a do fim são idênticas.
+
+### Passos
+1. **Banco:** `criar-banco-ensaio.cjs --recriar` apagou e recriou só o `fomito_ensaio` (nenhuma conexão nele; `pg_dump` só lendo o `fomito`), em 7,6 s. Cópia idêntica ao `fomito`.
+2. **Subida da versão final:** 2 vezes pelo `servidor-ensaio.cjs` (porta 3100, 1,5 s e 1,0 s) e 1 por script (`schema.sql` 93 ms). Log só com "Fomito rodando", sem "✓ Perfil…", "✓ Formas…" nem "⚠" (a cópia já tinha os 6 marcos). Fotografias idênticas: **idempotente**. Marco novo `permissoes_v3_perfil_cozinha`, ensaiado sobre um estado igual ao do Neon de hoje: criou o "Cozinha" e pôs `pedidos.valores` em Atendente, Caixa e Gerente, uma vez só. **Não escreve linha no log.**
+3. **Uso pelos serviços** (sem servidor HTTP; as rotas da Cozinha, Conferir saldos, Visão geral, Relatórios, Equipe, serviço e formas em processo), no dia aberto da cópia:
+   - Frente #1135;
+   - retirada #1136 com acréscimo;
+   - mesa 5 com serviço de 10%;
+   - receber juntas (R$ 44,38, crédito com taxa, `taxa.parte` em 4 fatias);
+   - convênio com acerto com desconto e crédito de R$ 3,00 (`descontoDevolvido` R$ 3,00);
+   - pessoa com o perfil Cozinha: `/estado` sem valores, Iniciar e Pronto 200, receber 403.
+
+   Conferir saldos sem diferença; Visão geral = Relatórios = Total de vendas (R$ 523,18).
+4. **Roteiro:**
+   - recusas a seco com tudo aberto (dia aberto, banco errado, marcador numérico e de texto sem preencher), sem mudar nada;
+   - **Z2 pelo sistema**: entrega cancelada, mesa 7 fechada, gaveta fechada com diferença 0 e o dia junto;
+   - fotografia antes;
+   - número errado recusado;
+   - **a seco** e **valendo**, com os marcadores "07/12/2026 05:54 (GO do ensaio)" e "Ensaio local";
+   - conferência **43 de 43**;
+   - repetir: "O caixa já foi zerado";
+   - religar o servidor: nada gravado.
+5. **Primeiro dia:**
+   - abrir sem motivo → 400; com "Início da operação" → dia `nova`, gaveta R$ 150,00;
+   - Frente **#1001**, retirada #1002, mesa 3 → comanda **#2001**, receber juntas #1002 + mesa 4 → #2002;
+   - Conferir saldos sem diferença; Visão geral = Relatórios = Total de vendas = **R$ 74,97**;
+   - dia fechado com diferença 0.
+
+### Números
+| | Antes (aprovada) | Depois |
+|---|---:|---:|
+| Pedidos / comandas / turnos | 4 / 5 / 2 | 0 / 0 / 0 |
+| Sessões / movimentos (taxa 2) | 2 / 25 | 0 / 0 |
+| Avaliações / pagamentos de convênio | 10 / 1 | 0 / 0 |
+| Auditoria | 39 | 2 (forma + zerar) |
+| Caixas / soma dos saldos | 4 / R$ 528,38 | 4 / R$ 0,00 |
+| Marcos | 6 | 7 (+ `caixa_zerado_v1`) |
+| Perfis / formas / pessoas / clientes / loja | 4 / 7 / 6 / 6 / v341 | iguais |
+| Convênio em aberto / crédito a favor | R$ 0,00 / R$ 3,00 | R$ 0,00 / R$ 0,00 |
+| Próximo pedido / comanda | #1139 / #2218 | **#1001 / #2001** |
+
+**Tempo do bloco:** a seco 0,31 s, valendo **0,29 s** (psql pelo `docker exec`, com a conexão). A seco só fez `caixa_auditoria_id_seq` avançar 1, e `pedidos_num`/`comandas_num` continuaram no último número. **Primeiro dia:** Frente **#1001** e comanda **#2001**.
+
+### O que sobrou de propósito
+Tudo igual antes e depois. É o que o Z8 confere:
+- taxa, taxa fixa, prazo e caixas das formas (o crédito ficou com 1,99% + R$ 0,50 e 30 dias);
+- serviço da mesa (ficou ligado, 10% incluso) e modo da taxa;
+- perfis (Atendente, Gerente, Caixa, Cozinha) e a pessoa criada no teste;
+- os 4 caixas com saldo 0;
+- o cliente e o cadastro de convênio do teste (convênio ativo, sem o crédito);
+- o "Vai para a cozinha" do cardápio e a versão da loja;
+- a auditoria de forma.
+
+**Nada não previsto sobrou ou sumiu.** O crédito a favor do convênio também vira R$ 0,00: é o que o roteiro ainda não dizia, e foi acrescentado.
+
+### Ajustes feitos (só documentos e scripts de ensaio)
+- **`ROTEIRO-CAIXA-ZERADO.md`:** o bloco 3.4 e o Z5 **não mudaram** (conferido byte a byte). Mudou:
+  - 1.4: `taxa.parte`, convênio com crédito, perfil Cozinha e marco v3 (sem linha no log), índice `comandas_aberta_em`;
+  - 2.3: marco v3 e o crédito a favor que zera;
+  - 3.3: marco v3 nos esperados, convênio com desconto devolvido e crédito, consultas do que sobra;
+  - 3.6: crédito R$ 0,00 e os 10 índices;
+  - Z8 e seção 4 com o resultado do ensaio final;
+  - pergunta 4 com o crédito a favor.
+- **Scripts:**
+  - `criar-banco-ensaio.cjs --recriar`;
+  - `rodar-bloco.cjs --go/--quem` (obrigatórios com `--valendo`);
+  - `fotografia.cjs`: convênio com crédito, o que sobra de propósito e os índices;
+  - `conferir-depois.cjs`: sobra igual, crédito R$ 0,00, 10 índices;
+  - `simular-uso.cjs` (novo).
+- **Erro meu no ensaio:** o texto do GO saiu com a hora em UTC (05:54) em vez de Brasília (02:54), porque foi gerado pelo `date` do Git Bash. O `em` do marco está certo, e o registro não foi corrigido no banco. **No dia, escrever a data e a hora do GO à mão.**
+- **Sugestões para o `PLANO-DE-PUBLICACAO.md` (não alterado):**
+  - 2.3/2.4 com o marco v3 e `comandas_aberta_em`;
+  - 3.4 itens 1, 10 e 13 (v3 sem linha no log; marcos; 10 índices);
+  - 3.1 com o `--recriar`;
+  - D15 passo E antes do primeiro dia (na cópia, todos os produtos vão para a cozinha e a Frente não vende nada sem ele);
+  - Z2/Z8 com pessoas, perfis e convênios de teste.
+
+### Parecer
+**Roteiro pronto para a publicação**, com a versão final `852f24c`: o bloco não precisou de ajuste, recusa o que deve, zera só o movimento, deixa os cadastros, as Etapas 4 e 5 e o perfil Cozinha intactos, e o primeiro dia começa em #1001 e #2001 com tudo batendo.
+
+Falta, antes da noite da publicação:
+1. Conferir o `fomito` local, que parece ter sido sobrescrito às 02:39.
+2. Repetir o ensaio na cópia fresca do Neon (plano 3.2), que também ensaia o marco v3 com os perfis reais.
+3. Aplicar as sugestões ao plano.
+4. No dia, escrever o GO à mão.
+
+## Trava dos testes: o banco de uso era apagado (07/12)
+
+**O que aconteceu.** Desde 06/12 04:43, o `test/permissoes-lote6c.test.js` carregava `../src/regras` (que carrega `formas` → `db`) **antes** de `./ajuda-banco`. A conexão do sistema nascia com o `DATABASE_URL` do `.env` (o banco de uso local, `fomito`), e o `zerar()` do teste apagava nele as tabelas do caixa e esvaziava pedidos, comandas, turnos e convênios. A trava que existia (nome terminado em `_teste` e diferente do `DATABASE_URL`) só valia para a URL, não para a conexão já criada. Toda rodada da suíte inteira desde então zerou o `fomito` local (a cópia do Neon usada no servidor de desenvolvimento). O Neon e a produção não foram tocados (o `.env` local aponta para o Postgres do Docker).
+
+**Correção.**
+- `test/permissoes-lote6c.test.js`: o `require('./ajuda-banco')` vem antes de qualquer `require('../src/…')`.
+- `test/ajuda-banco.js`, trava 1: se o `src/db` já foi carregado quando a ajuda entra, o teste para com uma mensagem clara.
+- `test/ajuda-banco.js`, trava 2: o `zerar()` confere no próprio banco (`current_database()`) que o nome termina em `_teste` antes de apagar qualquer coisa.
+- Conferido: suíte inteira (975) com o `fomito` fotografado antes e depois, sem nenhuma mudança.
+
+**Risco que existia fora daqui.** A `main` (`30fbea2`) tem o teste antigo. Rodar `npm test` com `DATABASE_URL_TESTE` definido e o `DATABASE_URL` apontando para o Neon apagaria o caixa e os pedidos da produção. Até esta correção chegar à `main`, ninguém deve rodar os testes com o Neon no `.env`.
+
+**O que falta.** O `fomito` local precisa ser recriado a partir de uma cópia nova do Neon (com autorização do dono); os dados de teste que o dono tinha nele (pedidos, caixas, conferências) se perderam a cada rodada.
+
+## Ajustes finais (07/12)
+
+Os pontos pequenos que ficaram anotados nas revisões. Branch `ajustes`, criada da `qualidade` (`6821b80`).
+
+1. **Leitor do QR Code da mesa sem "Fechar" embaixo** (`public/cliente/leitor-qr.js`). A janela tinha o ✕ no topo e um botão "Fechar" repetindo o ✕, contra o Guia de design. O botão de baixo saiu. A janela continua fechando pelo ✕, pelo Esc, pelo toque fora e pelo Voltar do Android, e a câmera desliga em todos. O foco vai para o ✕ ao abrir. Teste: `test/leitor-qr.test.js` confere que só o ✕ tem `data-fechar`.
+2. **"Recebida junto" em Movimentações** (`src/caixa/movimentos.js`, `public/painel/financeiro.js`, `public/painel/painel.css`).
+   - O lançamento não guarda a marca. A lista e o detalhe a leem do pedido (`m.pedido` = número do pedido) ou da comanda (`m.comanda` = número da comanda) da venda, numa consulta só para a página (`marcarJuntas`), sem uma consulta por linha.
+   - Só nas vendas (a taxa e o estorno não levam a marca). Vai sem a chave e o conteúdo do envio, e sem as partes de cada conta. Movimentações é só da equipe: o cliente não vê nada.
+   - Na linha: etiqueta cinza **Recebida junto** depois de tipo · categoria · forma, com o texto inteiro no `title`. Foi para a segunda linha porque, ao lado da descrição, um nome de cliente comprido a empurrava para outra linha. Conferido num Chrome sem janela, com a tabela na largura de 1280 px: fica na mesma linha mesmo com nome de 60 caracteres, e a linha da tabela cresce 2 px.
+   - No detalhe do lançamento: linha **Recebimento conjunto**, "Recebida junto com Mesa 03 (comanda #5), num pagamento só de R$ 33,00." (o mesmo `Fomito.pedidos.textoJunto` do detalhe do pedido e da mesa).
+   - Teste (`test/frente-receber-juntas.test.js`): uma retirada e uma mesa recebidas juntas. A lista e o detalhe trazem a marca nas duas vendas, a conta recebida sozinha não, e a página faz uma consulta só. A tela (linha e detalhe) sai com a etiqueta e o texto certos.
+3. **WhatsApp sem `apiKey`** (`src/loja.js`, `src/padrao/config.json`, `public/compartilhado/js/config.js`).
+   - Conferido antes: nenhuma tela e nada no servidor usam o campo. O Baileys conecta sem chave, e só um comentário antigo em `alertas.js` cita a chave da API de antes.
+   - O `PUT /config` não aceita mais o campo (`salvarConfig` não o grava), e ele saiu do padrão. A chave que já estava gravada sai da memória e do banco ao carregar a loja, então o `/estado` não a devolve a ninguém.
+   - Teste (`test/seguranca-final.test.js`): o `PUT` com `apiKey` grava sem ela, e o `/estado` de quem tem "Configurações" e o do cliente não a trazem. Uma chave gravada antes some ao carregar.
+4. **Comprovante de convênio reenviado depois de tirar um pedido** (`src/servicos.js`, `textoComprovanteConvenio`).
+   - O "em aberto na hora" agora mostra os pedidos como estavam no momento do pagamento. Um pedido tirado do convênio depois daquele pagamento (`estornoConvenio.em` maior que a hora do pagamento) volta para a lista daquele comprovante. Um pedido tirado antes continua fora.
+   - O desconto devolvido num estorno só desconta o que foi pago se o estorno foi antes do pagamento (regra de antes). O crédito não entra na conta. Com o pedido de volta, o total e o saldo daquele momento também ficam como eram.
+   - O extrato e o devido não mudam: `movimentosConvenio` continua sem os pedidos tirados. O mapeamento do pedido virou `compraDoPedido`, usado pelos dois.
+   - Teste (`test/convenio-credito.test.js`): (a) pagou 40 de 30 + 20, tirou o de 20 (10 de crédito), e uma compra nova chegou depois. O reenvio do acerto sai igual ao original. (b) Caso C1: 30 + 60, pagou 87 com 3 de desconto, tirou o de 60 (os 3 voltam). O reenvio sai igual, com o total de R$ 90,00 e "quitado", e o comprovante do acerto seguinte não lista o pedido tirado antes dele.
+
+**Guias:** `GUIA-ATENDENTE-CAIXA.md` (receber várias contas juntas) explica a etiqueta e a linha do detalhe em Movimentações. Os guias não citavam o botão "Fechar" do leitor nem a chave do WhatsApp.

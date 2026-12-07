@@ -85,7 +85,7 @@ test('etapa 5 · lote 2: servidor pelo cadastro das formas', { skip: pular }, as
     await s.vendaRapida({ descricao: 'Refri', forma: 'f90', valor: 7, caixa: gaveta }, 'Ana');
     assert.deepEqual(await ultimo(), { caixa: gaveta, forma: 'f90', valor: '700' });
     await vaiFalhar(() => s.vendaRapida({ descricao: 'Refri', forma: 'f90', valor: 7, caixa: banco }, 'Ana'), 400, /^Conta Pix \/ Banco não recebe Crédito Stone\. Escolha outro caixa\.$/);
-    await vaiFalhar(() => s.vendaRapida({ descricao: 'Refri', forma: 'f91', valor: 7 }, 'Ana'), 400, /Débito do salão não é aceito no balcão/);
+    await vaiFalhar(() => s.vendaRapida({ descricao: 'Refri', forma: 'f91', valor: 7 }, 'Ana'), 400, /Débito do salão não é aceito na retirada e na Frente de caixa/);
   });
 
   await t.test('grupo e tipo pelo cadastro: saldo por forma, totais da sessão e os vales só como informação', async () => {
@@ -113,7 +113,7 @@ test('etapa 5 · lote 2: servidor pelo cadastro das formas', { skip: pular }, as
     await db.query('INSERT INTO comandas (mesa, dados, total) VALUES (7, $1, 20)', [{ mesa: 7, rodadas: [], abertaPor: 'equipe', abertaEm: Date.now() }]);
     await vaiFalhar(() => s.fecharComanda(7, { pagamentos: [{ forma: 'f90', valor: 20 }], esperado: 20 }, 'Gil', 'garcom'), 400, /Crédito Stone não é aceito na mesa/);
     const preco = bebida.preco;
-    await vaiFalhar(() => s.venderNaFrente({ chave: chave(), itens: [{ id: bebida.id, qtd: 1 }], pagamentos: [{ forma: 'f91', valor: preco }] }, 'Ana', 'atendente'), 400, /^Débito do salão não é aceito no balcão./); // lote 3b: a mensagem do canal
+    await vaiFalhar(() => s.venderNaFrente({ chave: chave(), itens: [{ id: bebida.id, qtd: 1 }], pagamentos: [{ forma: 'f91', valor: preco }] }, 'Ana', 'atendente'), 400, /^Débito do salão não é aceito na retirada e na Frente de caixa./); // lote 3b: a mensagem do canal
     const p = await s.venderNaFrente({ chave: chave(), itens: [{ id: bebida.id, qtd: 1 }], pagamentos: [{ forma: 'f90', valor: preco }] }, 'Ana', 'atendente');
     assert.ok(p.num);
     assert.deepEqual(await ultimo(), { caixa: maq, forma: 'f90', valor: String(Math.round(preco * 100)) });

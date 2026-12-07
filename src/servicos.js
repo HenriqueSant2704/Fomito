@@ -47,6 +47,13 @@ function comandaDaLinha(r, { equipe = false, usuario = null } = {}) {
   if (!equipe) {
     delete dados.servicoPor;
     if (dados.servicoMesa) dados.servicoMesa = { aplicado: dados.servicoMesa.aplicado };
+    /* 07/12 (revisão final de telas): da correção do valor da mesa vai só a conta, como no pedido (estado.js, pedidoParaCliente);
+       o motivo interno, quem corrigiu e o histórico ficam com a equipe */
+    delete dados.ajusteValorHistorico;
+    if (dados.ajusteValor) dados.ajusteValor = { total: dados.ajusteValor.total, cobrado: dados.ajusteValor.cobrado, diferenca: dados.ajusteValor.diferenca };
+    /* Itens tirados da conta e mesa liberada: o cliente vê o que saiu, sem quem tirou nem o motivo interno */
+    if (dados.cancelamentos) dados.cancelamentos = dados.cancelamentos.map(({ em, item, itens }) => ({ em, ...(item ? { item } : {}), ...(itens ? { itens } : {}) }));
+    if (dados.cancelada) dados.cancelada = { em: dados.cancelada.em };
   }
   if (recebendo) dados.recebendo = { por: recebendo.por, quem: recebendo.quem, ate: recebendo.ate };
   /* Comanda aberta pelo cliente: garçom e atendente só veem a palavra-chave depois de digitá-la (o administrador vê sempre) */
@@ -147,7 +154,7 @@ function anotar(caixa, m) {
 /** Grava o JSON do turno, quando ele ainda é usado */
 const gravarTurno = async (c, caixa) => { if (usaJson(caixa)) await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]); };
 
-const CAIXA_FECHADO = 'O caixa ainda não foi aberto. Abra o caixa no painel (menu Caixa) para aceitar e movimentar os pedidos.';
+const CAIXA_FECHADO = 'O caixa ainda não foi aberto. Abra o caixa no painel (Caixa › Caixas) para aceitar e movimentar os pedidos.';
 
 /**
  * Regra do caixa para a equipe mexer nos pedidos (ajuste 61):
@@ -322,6 +329,9 @@ async function redividirComanda(numero, { pessoas, forma = 'pix', motivo }, por)
     const { rows } = await c.query('SELECT * FROM comandas WHERE numero = $1 FOR UPDATE', [Number(numero)]);
     if (!rows[0]) falhar(404, 'Comanda não encontrada.');
     const linha = rows[0];
+    /* Dinheiro final (07/12, A3): a mesa recebida junto com outras contas teve UMA passada por forma, dividida entre as
+       contas. Refazer a divisão reescrevia a fatia do cartão desta mesa (o caixa deixava de bater com a maquininha). */
+    if (linha.dados?.recebidoJunto) falhar(409, 'Esta mesa foi recebida junto com outras contas: use Corrigir pagamento.');
     /* Só os pagamentos do turno aberto (turno marcado: remontados do caixa novo) */
     const movs = (await pagamentosDoTurno(c, caixa)).filter((m) => m.tipo === 'comanda' && !m.desfeita && (m.comanda === Number(numero) || String(m.ref || '').endsWith(`comanda #${numero}`)));
     if (!movs.length) falhar(404, 'Os pagamentos dessa comanda não estão no caixa aberto.');
@@ -336,9 +346,11 @@ async function redividirComanda(numero, { pessoas, forma = 'pix', motivo }, por)
     const livres = movs.filter((m) => m.forma !== 'convenio');
     if (!livres.length) falhar(400, 'Esta conta foi paga só no convênio: não há o que redividir.');
     const qtd = novas - fixas.length; // as partes que dividem o resto (as de agora, sem o convênio, e as novas)
-    const total = arred(livres.reduce((s, m) => s + Number(m.valor), 0));
-    const parte = arred(Math.floor((total / qtd) * 100) / 100);
-    const valores = Array.from({ length: qtd }, (_, i) => (i === qtd - 1 ? arred(total - parte * (qtd - 1)) : parte));
+    /* Dinheiro final (07/12): a conta em centavos inteiros (antes, Math.floor em reais podia errar um centavo pela vírgula
+       flutuante). A soma bate exatamente; a diferença de centavos fica na última parte. */
+    const totalC = livres.reduce((s, m) => s + cent(m.valor), 0);
+    const parteC = Math.floor(totalC / qtd);
+    const valores = Array.from({ length: qtd }, (_, i) => (i === qtd - 1 ? totalC - parteC * (qtd - 1) : parteC) / 100);
     const agora = Date.now();
     const registro = (antes, depois) => ({ em: agora, por, motivo: texto(motivo, 200), antes, depois });
     /* Serviço da mesa (lote 6): o serviço é redividido entre as partes, na proporção do valor de cada uma. Lote 10b: o serviço
@@ -350,7 +362,10 @@ async function redividirComanda(numero, { pessoas, forma = 'pix', motivo }, por)
       const antes = Object.fromEntries(CAMPOS.map((k) => [k, m[k] ?? null]));
       m.valor = valores[i];
       if (servDe(i)) Object.assign(m, servDe(i)); else delete m.servico;
-      if (m.forma === 'dinheiro') { m.recebido = Math.max(m.recebido ?? 0, m.valor); m.troco = arred(m.recebido - m.valor); }
+      /* Dinheiro final (07/12): a parte em dinheiro fica com recebido = o valor novo e troco zero. Antes ela mantinha o
+         recebido antigo quando era maior, e o troco crescia sem ninguém ter dado esse troco. Se houve troco de verdade,
+         quem corrige informa o recebido em "Corrigir pagamento". */
+      if (m.forma === 'dinheiro') { m.recebido = m.valor; m.troco = 0; }
       m.divisao = novas;
       (m.correcoes ||= []).push(registro(antes, Object.fromEntries(CAMPOS.map((k) => [k, m[k] ?? null]))));
     });
@@ -567,14 +582,33 @@ async function corrigirMovimento(id, novo, { motivo }, por, perfil = '', usuario
 
     /* Mesa: a comanda fechada também passa a mostrar a forma certa (Concluídos, detalhe e notinha) */
     if (m.tipo === 'comanda' && m.comanda) {
-      const { rows: [cmd] } = await c.query('SELECT id, dados FROM comandas WHERE numero = $1 FOR UPDATE', [m.comanda]);
+      const { rows: [cmd] } = await c.query('SELECT id, total, dados FROM comandas WHERE numero = $1 FOR UPDATE', [m.comanda]);
       if (cmd) {
         const pags = await pagamentosDaComanda(c, caixa, m.comanda);
         const formas = [...new Set(pags.map((x) => x.forma))];
         /* A correção fica também na comanda (fase C, P6): o detalhe da comanda fechada mostra "Correções no caixa"
            sem precisar da lista de pagamentos do dia. A redivisão já fica em historicoDivisao. */
         const naComanda = { em: correcao.em, por, motivo: correcao.motivo, antes: { forma: antes.forma, valor: antes.valor }, depois: { forma: depois.forma, valor: depois.valor } };
-        await c.query('UPDATE comandas SET dados = $2 WHERE id = $1', [cmd.id, { ...cmd.dados, pagamentos: pags, forma: pags.length > 1 ? 'misto' : formas[0], correcoes: [...(cmd.dados.correcoes || []), naComanda],
+        /* Dinheiro final (07/12, A1): valor corrigido → a comanda passa a dizer quanto foi cobrado de verdade, como o pedido
+           (ramo abaixo). A Visão geral (estado.js) e a página do dia (caixa.js) leem ajusteValor.cobrado, senão o total.
+           total = consumo + serviço (fecharComanda) e a soma das partes (com a do convênio) também traz o serviço: as duas
+           contas batem com o Total de vendas. Soma igual ao cobrado do ajuste que já existia (ex.: o desconto do fechamento):
+           ele fica; soma igual ao total: sem ajuste (null). O ajuste anterior vai para ajusteValorHistorico. */
+        let ajusteDaConta = {};
+        if (Math.abs(Number(depois.valor) - Number(antes.valor)) >= 0.005) {
+          const total = arred(Number(cmd.total));
+          const cobrado = arred(pags.reduce((s, x) => s + Number(x.valor), 0));
+          const atual = cmd.dados.ajusteValor || null;
+          const porque = texto(`Pagamento corrigido no caixa: ${texto(motivo, 160)}`, 200);
+          const novo = atual && Math.abs(Number(atual.cobrado) - cobrado) < 0.005 ? atual
+            : Math.abs(cobrado - total) < 0.005 ? null
+              : { total, cobrado, diferenca: arred(cobrado - total), motivo: porque, por, em: correcao.em, correcao: true };
+          if (novo !== atual) {
+            ajusteDaConta = { ajusteValor: novo,
+              ...(atual ? { ajusteValorHistorico: [...(cmd.dados.ajusteValorHistorico || []), { em: correcao.em, por, motivo: porque, antes: atual, depois: novo }] } : {}) };
+          }
+        }
+        await c.query('UPDATE comandas SET dados = $2 WHERE id = $1', [cmd.id, { ...cmd.dados, pagamentos: pags, forma: pags.length > 1 ? 'misto' : formas[0], correcoes: [...(cmd.dados.correcoes || []), naComanda], ...ajusteDaConta,
           ...(servicoDaConta ? { servicoCobrado: servicoDaConta.total / 100 } : {}), // lote 10b: o serviço cobrado da conta acompanha
           /* Lote 10c: a parte do convênio com o serviço novo (o valor dela não muda) */
           ...(convenioMudou.size && Array.isArray(cmd.dados.pagamentosConvenio) ? { pagamentosConvenio: cmd.dados.pagamentosConvenio.map((p) => {
@@ -1166,6 +1200,37 @@ async function pagarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, esper
   });
 }
 
+/**
+ * Notinha impressa (revisão do perfil Cozinha, decisão do dono de 07/12): o pedido com o que o cupom usa (cliente, endereço,
+ * celular, itens com o preço, taxa, total, forma, troco, desconto e o que já foi pago). Para a tela de quem não vê os valores
+ * montar a notinha completa que vai com a sacola. Só os campos do cupom (alertas.js, partesCupom): sem históricos nem quem fez.
+ * soDoQuadro (quem não vê valores; conferência de 07/12): só os pedidos do quadro de agora, com o mesmo critério do /estado
+ * (PEDIDOS_DO_DIA desde o começo do turno) e em Novos, Em preparo ou Pronto (Pronto: imprimir de novo). Fora disso, a mesma
+ * resposta de pedido inexistente (404), para não dar pista: sem isso, a pessoa percorreria 1, 2, 3… e leria o histórico
+ * inteiro, com celular, endereço e valores.
+ */
+const NAO_ACHOU = 'Pedido não encontrado.';
+async function pedidoParaImpressao(num, { soDoQuadro = false } = {}) {
+  const n = Number(num);
+  if (!Number.isSafeInteger(n)) falhar(404, NAO_ACHOU);
+  let linha;
+  if (soDoQuadro) {
+    const { PEDIDOS_DO_DIA, comecoDoTurno } = require('./estado');
+    ({ rows: [linha] } = await db.query(`SELECT * FROM pedidos WHERE ${PEDIDOS_DO_DIA} AND num = $2 AND status IN ('novo', 'preparo', 'pronto')`, [await comecoDoTurno(), n]));
+  } else ({ rows: [linha] } = await db.query('SELECT * FROM pedidos WHERE num = $1', [n]));
+  if (!linha) falhar(404, NAO_ACHOU);
+  const p = pedidoDaLinha(linha);
+  const campos = ['num', 'status', 'modo', 'origem', 'criadoEm', 'cliente', 'telefone', 'rua', 'numero', 'compl', 'bairro', 'ref', 'itens', 'taxa', 'total',
+    'pag', 'troco', 'pagoCom', 'pagoAntecipado', 'recebido', 'trocoDado'];
+  const r = Object.fromEntries(campos.filter((k) => p[k] !== undefined).map((k) => [k, p[k]]));
+  if (p.ajustePedido) r.ajustePedido = { tipo: p.ajustePedido.tipo, valor: p.ajustePedido.valor };
+  if (p.ajusteValor) r.ajusteValor = { cobrado: p.ajusteValor.cobrado, diferenca: p.ajusteValor.diferenca };
+  if (p.pagoAntes) r.pagoAntes = { em: p.pagoAntes.em ?? null };
+  if (p.convenio) r.convenio = { empresa: p.convenio.empresa || '' };
+  if (Array.isArray(p.pagamentos)) r.pagamentos = p.pagamentos.map((x) => ({ forma: x.forma, valor: x.valor, ...(x.recebido != null ? { recebido: x.recebido, troco: x.troco ?? 0 } : {}) }));
+  return r;
+}
+
 /** Lote 10: todos os itens do pedido são sem cozinha (item fora do cardápio conta como cozinha) */
 const pedidoSemCozinha = (cardapio, p) => (p.itens || []).length > 0 && p.itens.every((i) => { const prod = cardapio.produtos.find((x) => x.id === Number(i[0])); return !!prod && !vaiParaCozinha(prod); });
 
@@ -1178,6 +1243,8 @@ async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, de,
   /* "de": o status que a tela mostrava. Sem ele, dois aparelhos tocando "Aceitar" juntos
      faziam o pedido pular de "novo" direto para "pronto" (o segundo toque avançava de novo). */
   if (!STATUS_AVANCAR.includes(de)) falhar(400, 'A tela está desatualizada. Atualize a página e tente novamente.');
+  /* Perfil Cozinha (07/12, PLANO seção 26): sem "Ver valores dos pedidos", Iniciar e Marcar pronto; a retirada (que recebe) não */
+  if (de === 'pronto' && usuario && !require('./permissoes').veValores(usuario)) falhar(403, 'Seu acesso não mostra os valores dos pedidos. Chame quem recebe no caixa.');
   const variasFormas = Array.isArray(partes) && partes.length > 0;
   const pedido = await emTx(tx, async (c) => {
     /* Balcão/retirada: quando o cliente retira, o pagamento entra no caixa (como a entrega e a mesa) */
@@ -2454,6 +2521,9 @@ async function receberJuntas({ contas, pagamentos: partes, chave } = {}, por, pe
   const k = chaveDoEnvio(chave);
   if (!k) falhar(400, 'A tela está desatualizada. Atualize a página e tente novamente.');
   const hash = hashDasJuntas({ contas, pagamentos: partes });
+  /* Segurança final (07/12): a permissão vem antes do reenvio. Antes, quem não tem "Pedidos" recebia pela chave o
+     recebimento com retirada que outra pessoa registrou */
+  if (Array.isArray(contas) && contas.some((x) => x?.tipo === 'pedido') && !require('./permissoes').pode(usuario, 'tela.pedidos')) falhar(403, 'Para receber retiradas, é preciso a permissão "Pedidos".');
   /* Reenvio (a resposta se perdeu): devolve o que foi gravado antes de conferir qualquer coisa de novo */
   const antes = await juntasPelaChave(db, k, hash);
   if (antes) return antes;
@@ -2464,7 +2534,6 @@ async function receberJuntas({ contas, pagamentos: partes, chave } = {}, por, pe
   if (new Set(lista.map((x) => `${x.tipo}:${x.id}`)).size !== lista.length) falhar(400, 'A mesma conta foi escolhida duas vezes.');
   if (!Array.isArray(partes) || !partes.length) falhar(400, 'Informe o pagamento.');
   if (partes.some((x) => x?.forma === 'convenio')) falhar(400, 'O convênio não entra no recebimento conjunto. Receba a conta do convênio sozinha.');
-  if (lista.some((x) => x.tipo === 'pedido') && !require('./permissoes').pode(usuario, 'tela.pedidos')) falhar(403, 'Para receber retiradas, é preciso a permissão "Pedidos".');
   const feito = await db.tx(async (c) => {
     await exigirCaixa(c); // o caixa primeiro (a mesma ordem de sempre); a segunda tentativa ao mesmo tempo espera aqui
     const ja = await juntasPelaChave(c, k, hash);
@@ -2499,7 +2568,14 @@ async function receberJuntas({ contas, pagamentos: partes, chave } = {}, por, pe
     /* Só mesas: as formas da mesa (como receber a mesa sozinha); com retirada, as da Frente de caixa */
     const canal = ordem.every((x) => x.tipo === 'mesa') ? 'mesa' : 'frente';
     const conferidas = await conferirPartes(partes, total, { c, canal }); // formas, caixas e a soma exata em centavos
-    const naoPronta = ordem.find((x) => x.tipo === 'pedido' && x.status !== 'pronto');
+    const naoProntas = ordem.filter((x) => x.tipo === 'pedido' && x.status !== 'pronto');
+    /* Dinheiro final (07/12, A2): no máximo uma retirada não pronta. Com duas, nenhuma conta do conjunto ficava fechada e a
+       fixa da taxa ia para uma que ainda pode ser cancelada (cancelar devolvia a fixa que a maquininha não devolve).
+       Com uma só, há sempre outra conta fechada (mesa ou retirada pronta) para levar a fixa (taxas.repartir). */
+    if (naoProntas.length > 1) {
+      falhar(400, `Os pedidos ${naoProntas.map((x) => `#${x.id}`).join(', ').replace(/, (#\d+)$/, ' e $1')} ainda não estão prontos. No recebimento conjunto entra só uma retirada que não está pronta: receba as outras sozinhas ou quando ficarem prontas.`);
+    }
+    const naoPronta = naoProntas[0];
     if (naoPronta && conferidas.length > 1) falhar(400, `O pedido #${naoPronta.id} ainda não está pronto: com ele, receba as contas em uma forma só.`);
     /* Divisão: o dinheiro por último; o troco de cada parte de dinheiro fica na última fatia dela */
     const formas = [...conferidas.filter((x) => x.forma !== 'dinheiro'), ...conferidas.filter((x) => x.forma === 'dinheiro')];
@@ -3239,6 +3315,11 @@ const cnpjValido = (cnpj) => {
 /** Documento do convênio: CPF (pessoa) ou CNPJ (empresa) */
 const documentoValido = (doc) => (digitosDoc(doc).length === 14 ? cnpjValido(doc) : cpfValido(doc));
 
+/** Um pedido do convênio como compra do extrato e do comprovante (linha de pedidos: num, status, total, criado_em, dados) */
+const compraDoPedido = (p) => ({ tipo: 'pedido', num: p.num, em: new Date(p.criado_em).getTime(), valor: Number(p.total), status: p.status,
+  descricao: `${p.dados.origem === 'frente' ? 'Frente de caixa' : p.dados.modo === 'entrega' ? 'Entrega' : 'Retirada'} #${p.num}`,
+  itens: (p.dados.itens || []).map((i) => `${i[1]}× ${i[5]}`) });
+
 /** Tudo que o cliente comprou no convênio (pedidos e comandas) e tudo que já pagou. */
 async function movimentosConvenio(c, tel) {
   const { rows: peds } = await c.query(
@@ -3248,9 +3329,7 @@ async function movimentosConvenio(c, tel) {
     [JSON.stringify([{ forma: 'convenio', telefone: tel }])]);
   const { rows: pags } = await c.query('SELECT id, valor, forma, por, obs, em, recebido, troco, comprovante_em, desconto, motivo_desconto FROM convenio_pagamentos WHERE telefone = $1 ORDER BY em, id', [tel]);
   const compras = [
-    ...peds.map((p) => ({ tipo: 'pedido', num: p.num, em: new Date(p.criado_em).getTime(), valor: Number(p.total), status: p.status,
-      descricao: `${p.dados.origem === 'frente' ? 'Frente de caixa' : p.dados.modo === 'entrega' ? 'Entrega' : 'Retirada'} #${p.num}`,
-      itens: (p.dados.itens || []).map((i) => `${i[1]}× ${i[5]}`) })),
+    ...peds.map(compraDoPedido),
     ...cmds.map((m) => ({ tipo: 'comanda', num: m.numero, em: new Date(m.fechada_em).getTime(), status: 'concluido',
       valor: arred(m.dados.pagamentos.filter((p) => p.forma === 'convenio' && p.telefone === tel).reduce((s, p) => s + p.valor, 0)),
       /* Conta dividida: o cliente do convênio paga só a parte dele; os itens são da mesa toda */
@@ -3261,9 +3340,21 @@ async function movimentosConvenio(c, tel) {
     ...(p.recebido != null ? { recebido: Number(p.recebido), troco: Number(p.troco || 0) } : {}),
     ...(Number(p.desconto) > 0 ? { desconto: Number(p.desconto), motivoDesconto: p.motivo_desconto || '' } : {}),
     comprovanteEm: p.comprovante_em ? new Date(p.comprovante_em).getTime() : null }));
+  /* Convênio com crédito (decisão do dono, 07/12): pedido tirado depois de pago. O pedido já saiu das compras, então o
+     devido fica negativo sozinho (crédito a favor do cliente) e as próximas compras o abatem. A lista "creditos" só mostra
+     no extrato de onde veio o crédito: o valor do crédito não entra na conta (senão contaria duas vezes).
+     Revisão (C1): o crédito é só o dinheiro que o cliente pagou. O desconto do acerto que sobraria no "a favor" volta para
+     a conta (descontoDevolvido, gravado no estorno) e entra aqui: compras − pagamentos − descontos + desconto devolvido. */
+  const { rows: tirados } = await c.query(
+    `SELECT num, dados->'estornoConvenio' AS e FROM pedidos WHERE telefone = $1 AND dados->>'pag' = 'convenio' AND status = 'cancelado'
+       AND ((dados->'estornoConvenio'->>'credito') IS NOT NULL OR (dados->'estornoConvenio'->>'descontoDevolvido') IS NOT NULL)
+     ORDER BY (dados->'estornoConvenio'->>'em')::bigint`, [tel]);
+  const creditos = tirados.map((p) => ({ tipo: 'credito', num: p.num, em: Number(p.e.em), valor: Number(p.e.credito) || 0,
+    ...(Number(p.e.descontoDevolvido) > 0 ? { descontoDevolvido: Number(p.e.descontoDevolvido) } : {}), por: p.e.por || '', motivo: p.e.motivo || '' }));
+  const descontoDevolvido = arred(creditos.reduce((s, k) => s + (k.descontoDevolvido || 0), 0));
   /* O desconto dado no acerto também baixa a conta (mas não entrou dinheiro) */
-  const devido = arred(compras.reduce((s, x) => s + x.valor, 0) - pagos.reduce((s, x) => s + x.valor + (x.desconto || 0), 0));
-  return { compras, pagos, devido };
+  const devido = arred(compras.reduce((s, x) => s + x.valor, 0) - pagos.reduce((s, x) => s + x.valor + (x.desconto || 0), 0) + descontoDevolvido);
+  return { compras, pagos, creditos, descontoDevolvido, devido };
 }
 
 /** Confere se o cliente pode comprar no convênio: ativo, CPF certo (pelo cardápio) e dentro do limite. */
@@ -3275,7 +3366,9 @@ async function conferirConvenio(c, telefone, valor, cpf) {
   if (cpf !== null && (!digitosDoc(cpf) || digitosDoc(cpf) !== conv.cpf)) falhar(403, 'O CPF ou CNPJ não confere com o cadastro do convênio.');
   if (conv.limite > 0) {
     const { devido } = await movimentosConvenio(c, tel);
-    if (devido + valor > conv.limite + 0.005) falhar(409, `Passa do limite do convênio (${conv.limite.toFixed(2).replace('.', ',')}). Em aberto: ${devido.toFixed(2).replace('.', ',')}.`);
+    /* Convênio com crédito (07/12): o devido pode ser negativo. O limite é o máximo que o cliente pode ficar devendo,
+       então com crédito ele compra até o limite + o crédito (o crédito é dinheiro que ele já pagou). */
+    if (devido + valor > conv.limite + 0.005) falhar(409, `Passa do limite do convênio (${conv.limite.toFixed(2).replace('.', ',')}). ${devido < -0.005 ? `Crédito a favor: ${(-devido).toFixed(2).replace('.', ',')}` : `Em aberto: ${devido.toFixed(2).replace('.', ',')}`}.`);
   }
   return { ...conv, telefone: tel, nome: cli.nome };
 }
@@ -3381,6 +3474,8 @@ async function receberConvenioNovo(tel, { valor, forma, recebido, obs, desconto,
     if (chave && (await c.query('SELECT 1 FROM convenio_pagamentos WHERE chave = $1', [chave])).rows[0]) return { jaGravado: true };
     const { devido } = await movimentosConvenio(c, tel);
     const pagamento = await conferirPagamento({ forma, valor, recebido, caixa: noCaixa }, { canal: 'balcao', c });
+    /* Convênio com crédito (07/12): sem nada a pagar, nada a receber (a tela nem mostra o botão) */
+    if (devido < 0.005) falhar(400, devido < -0.005 ? `O cliente não deve nada: tem ${reaisTexto(-devido)} de crédito a favor, que abate as próximas compras.` : 'O cliente não deve nada neste convênio.');
     if (pagamento.valor > devido + 0.005) falhar(400, `O cliente deve R$ ${devido.toFixed(2).replace('.', ',')}. Não é possível receber um valor maior.`);
     const falta = arred(devido - pagamento.valor);
     let dado = 0, motivo = null;
@@ -3403,10 +3498,17 @@ async function receberConvenioNovo(tel, { valor, forma, recebido, obs, desconto,
 async function textoComprovanteConvenio(c, tel, id) {
   const { rows: [cli] } = await c.query('SELECT nome, convenio FROM clientes WHERE telefone = $1', [tel]);
   if (!cli?.convenio) falhar(404, 'Esse cliente não tem convênio.');
-  const { compras, pagos } = await movimentosConvenio(c, tel);
+  const { compras, pagos, creditos } = await movimentosConvenio(c, tel);
   const pagamento = pagos.find((p) => p.id === Number(id));
   if (!pagamento) falhar(404, 'Pagamento não encontrado.');
-  const { texto: comprovante } = montarComprovante({ loja: loja.obter().config.marca.nome, nome: cli.nome, empresa: cli.convenio.empresa, compras, pagos, pagamento: { ...pagamento, nomeForma: (await formasPag.porCodigo(pagamento.forma))?.nome } });
+  /* Ajustes finais (07/12): o "em aberto na hora" é como estava no momento do pagamento. O pedido tirado do convênio
+     DEPOIS deste pagamento (estornoConvenio.em) ainda estava na conta: volta para a lista deste comprovante. O tirado
+     antes já não estava (e o desconto devolvido nesse estorno, abertoNaHora já conta só se foi antes do pagamento). */
+  const { rows: tiradosDepois } = await c.query(
+    `SELECT num, status, total, criado_em, dados FROM pedidos WHERE telefone = $1 AND dados->>'pag' = 'convenio' AND status = 'cancelado'
+       AND CASE WHEN jsonb_typeof(dados->'estornoConvenio'->'em') = 'number' THEN (dados->'estornoConvenio'->>'em')::numeric END > $2`, [tel, pagamento.em]);
+  const naHora = [...compras, ...tiradosDepois.map(compraDoPedido)].sort((a, b) => a.em - b.em);
+  const { texto: comprovante } = montarComprovante({ loja: loja.obter().config.marca.nome, nome: cli.nome, empresa: cli.convenio.empresa, compras: naHora, pagos, creditos, pagamento: { ...pagamento, nomeForma: (await formasPag.porCodigo(pagamento.forma))?.nome } });
   return { nome: cli.nome, comprovante };
 }
 
@@ -3436,6 +3538,8 @@ async function enviarComprovanteConvenio(telefone, id, { forcar = false } = {}) 
 /**
  * Tira um pedido do convênio (pedido de teste ou lançado errado): o pedido fica cancelado,
  * sai do que o cliente deve e, se a venda estava no caixa aberto, sai do caixa. Fica registrado.
+ * Convênio já pago (decisão do dono, 07/12): o pedido sai do mesmo jeito e o que ele já tinha pago fica de crédito
+ * a favor do cliente (o devido fica negativo); as próximas compras abatem. O dinheiro do acerto não se mexe no caixa.
  */
 async function estornarConvenio(telefone, { num, motivo }, por) {
   const tel = soDigitos(telefone);
@@ -3443,10 +3547,30 @@ async function estornarConvenio(telefone, { num, motivo }, por) {
   return db.tx(async (c) => {
     /* Revisão: o turno primeiro, depois o pedido (a ordem de sempre; o contrário podia travar com outra operação) */
     const caixa = await caixaAberto(c, true);
+    /* Convênio com crédito (07/12): o cliente travado, como no recebimento (a mesma ordem: turno, cliente), para o crédito
+       gravado ser o da conta de agora mesmo com um recebimento ao mesmo tempo */
+    await c.query('SELECT 1 FROM clientes WHERE telefone = $1 FOR UPDATE', [tel]);
     const { rows: [p] } = await c.query('SELECT * FROM pedidos WHERE num = $1 FOR UPDATE', [Number(num)]);
     if (!p || p.telefone !== tel || p.dados.pag !== 'convenio') falhar(404, 'Esse pedido não está no convênio deste cliente.');
     if (p.status === 'cancelado') falhar(409, 'Este pedido já foi retirado do convênio.');
-    const dados = { ...p.dados, statusAntes: p.status, canceladoEm: Date.now(), canceladoPor: por, estornoConvenio: { em: Date.now(), por, motivo: texto(motivo, 200) } };
+    /* Convênio com crédito (decisão do dono, 07/12; antes, o A4 recusava): o crédito gerado é só o que o pedido tirado
+       aumenta no "a favor" do cliente. Ex.: pagou 50 de 30 + 20, tira o de 20 → crédito de 20; pagou 40 dos 50 → 10.
+       Revisão (C1): o "a favor" nunca passa do dinheiro pago menos as compras que ficam. O desconto do acerto não vira
+       crédito: a parte dele que sobraria volta para a conta (descontoDevolvido). Ex.: compras de 30 + 60, pagou 87 e
+       ganhou 3 de desconto; tira o de 60 → crédito de 57 (87 − 30) e os 3 de desconto voltam. Só desconto (pagou 0):
+       crédito 0. O desconto continua no relatório de descontos: foi dado e registrado na hora do acerto.
+       Fica gravado com quem tirou, quando, o motivo e os valores (o extrato mostra). O caixa não muda: nada é devolvido. */
+    const m = await movimentosConvenio(c, tel);
+    const total = Number(p.total);
+    const devidoDepois = arred(m.devido - total);
+    const comprasDepois = arred(m.compras.reduce((s, x) => s + x.valor, 0) - total);
+    const pagoEmDinheiro = arred(m.pagos.reduce((s, x) => s + x.valor, 0));
+    const teto = Math.max(0, arred(pagoEmDinheiro - comprasDepois)); // o maior "a favor" possível
+    const descontoDevolvido = Math.max(0, arred(-devidoDepois - teto));
+    const credito = Math.max(0, arred(Math.max(0, -arred(devidoDepois + descontoDevolvido)) - Math.max(0, -m.devido)));
+    const estorno = { em: Date.now(), por, motivo: texto(motivo, 200), ...(credito > 0.005 ? { credito } : {}),
+      ...(descontoDevolvido > 0.005 ? { descontoDevolvido } : {}) };
+    const dados = { ...p.dados, statusAntes: p.status, canceladoEm: estorno.em, canceladoPor: por, estornoConvenio: estorno };
     /* Venda da Frente de caixa no convênio (decisão do dono, 06/12): o que saiu do estoque volta, como ao desfazer a venda */
     if (p.dados.origem === 'frente' && p.dados.estoque) {
       const volta = await estoque.devolverPedido(c, { ...p.dados, num: p.num }, por);
@@ -3466,7 +3590,7 @@ async function estornarConvenio(telefone, { num, motivo }, por) {
         await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]);
       }
     }
-    return { num: p.num, ...(await movimentosConvenio(c, tel)) };
+    return { num: p.num, credito: estorno.credito || 0, descontoDevolvidoAgora: estorno.descontoDevolvido || 0, ...(await movimentosConvenio(c, tel)) };
   });
 }
 
@@ -3491,7 +3615,7 @@ async function enviarExtratoConvenio(telefone, textoExtrato) {
 module.exports = {
   fechamentoCompleto, listarFechamentos, pagamentosDoDia,
   definirConvenio, listarConvenios, extratoConvenio, receberConvenio, enviarExtratoConvenio, estornarConvenio, enviarComprovanteConvenio, textoComprovanteConvenio,
-  mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe,
+  mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe, pedidoParaImpressao,
   abrirCaixas, fecharUmCaixa, juntarCaixa, vendaRapida, desfazerVendaRapida, corrigirMovimento, redividirComanda,
   venderNaFrente, desfazerVendaFrente, opcoesDesfazerFrente, reservarRecebimento, liberarRecebimento, acrescentarNaConta, acrescentarNaRetirada, tirarAcrescimoRetirada, receberJuntas, dividirPartes,
   criarPedido, envioJaGravado, rodadaJaGravada, editarPedido, avancarPedido, ajustarPedido, pagarPedido, aCobrar, cancelarPedido, opcoesDevolucao, sairParaEntrega, concluirEntrega,

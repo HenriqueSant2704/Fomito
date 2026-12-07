@@ -11,12 +11,78 @@ const TEXTOS_ANTIGOS = require('./padrao/whatsapp-textos-antigos.json');
 let atual = null; // { config, cardapio, versao }
 
 /** Junta o salvo com o padrão (campos novos sempre existem). */
+const CHAVES_PROIBIDAS = new Set(['__proto__', 'constructor', 'prototype']);
 function mesclar(base, extra) {
   const r = { ...base };
   for (const k in extra) {
+    if (CHAVES_PROIBIDAS.has(k)) continue; // segurança final (07/12): nunca troca o protótipo do objeto
     r[k] = extra[k] && typeof extra[k] === 'object' && !Array.isArray(extra[k]) && base[k] && typeof base[k] === 'object'
       ? mesclar(base[k], extra[k]) : extra[k];
   }
+  return r;
+}
+
+/* ---------- Segurança final (07/12): o que o cardápio e a configuração aceitam, campo a campo ----------
+   Uma lista do que é aceito, e não do que é recusado: campo que não está aqui não é gravado. Antes, fotos, categorias,
+   vitrine, chaves extras do produto e boa parte da configuração passavam sem limpeza e chegavam ao innerHTML das telas
+   (XSS gravado por quem tem "Cardápio" ou "Configurações").
+   · textos: texto() (sem "<" e ">") com tamanho máximo;
+   · códigos (id da categoria e do adicional, ícone, desenho, cena): só letras sem acento, números, "_" e "-";
+   · imagens: a enviada pelo painel (/img/123), as do próprio sistema (/compartilhado/img/...) ou um link https;
+   · cores: #RRGGBB; fontes: só as da lista que o painel oferece (public/compartilhado/js/config.js). */
+const objeto = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+const CODIGO = /^[A-Za-z0-9_-]{1,40}$/;
+const ehCodigo = (v) => (typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v))) && CODIGO.test(String(v));
+const ICONE = /^[a-z0-9_-]{1,40}$/;
+const IMAGEM_ENVIADA = /^\/img\/\d{1,12}$/;
+const IMAGEM_DO_SISTEMA = /^\/compartilhado\/img\/[A-Za-z0-9_-][A-Za-z0-9/_.-]{0,200}$/;
+const IMAGEM_LINK = /^https:\/\/[^\s"'<>\\`]{1,1500}$/i;
+/** Endereço de imagem aceito, ou '' */
+function imagem(v) {
+  const s = typeof v === 'string' ? v.trim() : '';
+  if (IMAGEM_ENVIADA.test(s) || IMAGEM_LINK.test(s)) return s;
+  return IMAGEM_DO_SISTEMA.test(s) && !s.includes('..') ? s : '';
+}
+const COR = /^#[0-9a-f]{6}$/i;
+/* As mesmas listas de public/compartilhado/js/config.js (o teste confere que são iguais) */
+const FONTES_TITULO = ['Nunito', 'Poppins', 'Montserrat', 'Fredoka', 'Playfair Display', 'Bebas Neue', 'Inter'];
+const FONTES_TEXTO = ['Inter', 'Roboto', 'Lato', 'DM Sans', 'Open Sans', 'Nunito'];
+
+/** A imagem de uma foto ou da vitrine: { src } (imagem) ou { desenho, cena } (ilustração do exemplo), com a legenda.
+    O endereço fora da lista sai. */
+function imagemLimpa(f) {
+  const r = {};
+  const src = imagem(f.src);
+  if (src) r.src = src;
+  if (ehCodigo(f.desenho)) r.desenho = String(f.desenho);
+  if (ehCodigo(f.cena)) r.cena = String(f.cena);
+  if (f.legenda !== undefined) r.legenda = texto(f.legenda, 120);
+  return r;
+}
+/** Foto do produto. Sem imagem aceita, a foto sai (o cardápio mostra "Foto em breve") */
+function fotoLimpa(f) {
+  if (!f || typeof f !== 'object' || Array.isArray(f)) return null;
+  const r = imagemLimpa(f);
+  return r.src || r.desenho ? r : null;
+}
+/** Imagem da vitrine: a imagem, o título, a frase, o selo, o produto que ela abre e se está oculta.
+    Sem imagem aceita, o banner continua com o título e a frase (como antes, quando vinha sem imagem) */
+function slideLimpo(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const r = imagemLimpa(v);
+  r.titulo = texto(v.titulo, 60);
+  r.texto = texto(v.texto, 200);
+  if (v.selo !== undefined) r.selo = texto(v.selo, 40);
+  if (v.produto !== undefined) r.produto = Number.isInteger(Number(v.produto)) && Number(v.produto) > 0 ? Number(v.produto) : null;
+  if (v.oculto !== undefined) r.oculto = v.oculto === true;
+  return r;
+}
+const CODIGO_INVALIDO = 'Cardápio inválido: há um código de categoria ou de adicional fora do padrão. Atualize a página e tente novamente.';
+/** Categoria: { id, nome, icone } */
+function categoriaLimpa(c) {
+  if (!c || typeof c !== 'object' || !ehCodigo(c.id)) falhar(400, CODIGO_INVALIDO);
+  const r = { id: String(c.id), nome: texto(c.nome, 60) };
+  if (c.icone !== undefined) r.icone = ICONE.test(String(c.icone ?? '')) ? String(c.icone) : 'cardapio';
   return r;
 }
 
@@ -55,6 +121,12 @@ async function carregar() {
      está com um texto padrão antigo (lista em padrao/whatsapp-textos-antigos.json) passa para o texto padrão novo.
      Só troca o texto que é IGUAL a um antigo; o que o dono escreveu do jeito dele fica como está. "ativo" não muda. */
   if (atualizarTextosAntigos(atual.config)) await db.query('UPDATE loja SET config = $1 WHERE id = 1', [atual.config]);
+  /* Ajustes finais (07/12): a chave do WhatsApp (whatsapp.apiKey) deixou de existir. A que ficou gravada sai da memória e
+     do banco, para o /estado não a devolver a ninguém */
+  if (atual.config.whatsapp && Object.hasOwn(atual.config.whatsapp, 'apiKey')) {
+    delete atual.config.whatsapp.apiKey;
+    await db.query('UPDATE loja SET config = $1 WHERE id = 1', [atual.config]);
+  }
   /* Cardápio do primeiro restaurante cliente: entra uma vez só em cada banco (ver src/cargas/).
      Com MODO_DEMO=1 (ambiente para apresentar o sistema a outros restaurantes) não roda:
      fica o cardápio de exemplo do Fomito, com as ilustrações. */
@@ -143,11 +215,12 @@ function etiquetasDaFicha(ficha) {
 }
 
 /* Adicional: o item do estoque que ele gasta (opcional). Ligado sem a quantidade ainda = não baixa até completar. */
+/* Segurança final (07/12): só id (código), nome, preço e o item do estoque; o resto não é gravado */
 function adicionalLimpo(a = {}) {
-  const r = { ...a, id: texto(a.id, 40), nome: texto(a.nome, 50), preco: Math.max(0, numero(a.preco) || 0) };
+  if (!a || typeof a !== 'object' || !ehCodigo(a.id)) falhar(400, CODIGO_INVALIDO);
+  const r = { id: String(a.id), nome: texto(a.nome, 50), preco: Math.max(0, numero(a.preco) || 0) };
   const item = Number(a.item);
   if (Number.isInteger(item) && item > 0) Object.assign(r, { item, qtd: Number(a.qtd) > 0 ? Math.round(Number(a.qtd) * 1000) / 1000 : null });
-  else { delete r.item; delete r.qtd; }
   return r;
 }
 
@@ -233,29 +306,100 @@ async function gravar(campos, versaoEsperada = null, c = db) {
    /config/servico muda) e o modo da taxa (só taxas.definirModo muda). Sem elas, ficam os que já estavam: um rascunho
    velho de Configurações não desliga o serviço nem volta o modo da taxa. salvarConfigCompleta grava os dois também
    (restaurar uma configuração inteira). */
-async function salvarConfig(recebida, { c = db, atendenteAjusta, servico, taxaModo } = {}) {
-  if (!recebida || typeof recebida !== 'object') falhar(400, 'Configurações inválidas.');
-  const config = mesclar(CONFIG_PADRAO, await extrairImagens(recebida));
-  const m = config.marca;
-  m.nome = texto(m.nome, 60) || 'Fomito';
-  m.slogan = texto(m.slogan, 120);
-  for (const c of ['corPrincipal', 'corDestaque']) if (!/^#[0-9a-f]{6}$/i.test(m[c])) m[c] = CONFIG_PADRAO.marca[c];
-  // O navegador nunca decide se o WhatsApp está conectado: isso vem da conexão do servidor (src/whatsapp.js)
-  config.whatsapp.conectado = atual.config.whatsapp.conectado;
-  config.whatsapp.numero = atual.config.whatsapp.numero;
-  config.whatsapp.apiUrl = texto(config.whatsapp.apiUrl, 300).replace(/\/+$/, '');
-  config.whatsapp.instancia = texto(config.whatsapp.instancia, 60).replace(/[^\w.-]/g, '');
-  /* Mensagem para clientes sumidos: dias entre 7 e 365; não repete para o mesmo cliente antes do intervalo */
-  const rv = config.clientes.reativacao;
-  rv.ativo = rv.ativo === true;
-  rv.dias = Math.min(365, Math.max(7, parseInt(rv.dias, 10) || 30));
-  rv.intervalo = Math.min(365, Math.max(7, parseInt(rv.intervalo, 10) || 30));
-  rv.texto = texto(rv.texto, 600) || CONFIG_PADRAO.clientes.reativacao.texto;
-  config.impressao.pedidoTeste = pedidoTesteLimpo(config.impressao.pedidoTeste);
-  /* Estoque (ajuste 84): false = saída manual (retirada do dia); true = baixa automática pela ficha técnica */
-  config.estoque = { automatico: config.estoque?.automatico === true };
+/* Mensagem para clientes sumidos: dias entre 7 e 365; não repete para o mesmo cliente antes do intervalo */
+function reativacaoLimpa(v) {
+  const rv = objeto(v);
+  return {
+    ativo: rv.ativo === true,
+    dias: Math.min(365, Math.max(7, parseInt(rv.dias, 10) || 30)),
+    intervalo: Math.min(365, Math.max(7, parseInt(rv.intervalo, 10) || 30)),
+    texto: texto(rv.texto, 600) || CONFIG_PADRAO.clientes.reativacao.texto,
+  };
+}
+/* O que o dono pode esconder no cupom (Configurações › Impressora) e as palavras que ele pode trocar
+   (os mesmos de public/compartilhado/js/alertas.js; endereco, telefoneLoja e fomito são do modelo anterior) */
+const MOSTRAR_CUPOM = ['telefoneCliente', 'enderecoCliente', 'observacoes', 'endereco', 'telefoneLoja', 'fomito'];
+const ROTULOS_CUPOM = ['pedido', 'entrega', 'retirada', 'cliente', 'tel', 'end', 'taxa', 'total', 'pagamento', 'naEntrega', 'naRetirada',
+  'pagBalcao', 'trocoPara', 'levarTroco', 'naoCobrar', 'ref', 'semTroco', 'jaPago'];
+/* Linhas do topo e do fim do cupom: null = o padrão com os dados da loja; senão, até 40 linhas de 42 colunas */
+const linhasCupom = (l) => (Array.isArray(l) ? l.slice(0, 40).map((x) => String(x ?? '').replace(/[<>]/g, '').slice(0, 42)) : null);
+function impressaoLimpa(v) {
+  const imp = objeto(v);
+  const mo = objeto(imp.modelo);
+  const mostrar = objeto(mo.mostrar);
+  const modelo = {
+    topo: linhasCupom(mo.topo),
+    fim: linhasCupom(mo.fim),
+    mostrar: Object.fromEntries(MOSTRAR_CUPOM.filter((k) => typeof mostrar[k] === 'boolean').map((k) => [k, mostrar[k]])),
+  };
+  if (mo.rotulos !== undefined) {
+    const rot = objeto(mo.rotulos);
+    modelo.rotulos = Object.fromEntries(ROTULOS_CUPOM.filter((k) => typeof rot[k] === 'string').map((k) => [k, rot[k].replace(/[<>]/g, '').slice(0, 40)]));
+  }
+  /* Modelo anterior da notinha (cabeçalho e mensagem): quem personalizou não perde o que escreveu */
+  for (const k of ['cabecalho', 'mensagem']) if (typeof mo[k] === 'string') modelo[k] = mo[k].replace(/[<>]/g, '').slice(0, 500);
+  return {
+    aoAceitar: typeof imp.aoAceitar === 'boolean' ? imp.aoAceitar : CONFIG_PADRAO.impressao.aoAceitar,
+    vias: Math.min(3, Math.max(1, parseInt(imp.vias, 10) || 1)),
+    largura: imp.largura === '58mm' ? '58mm' : '80mm',
+    rodape: texto(imp.rodape, 200),
+    modelo,
+    pedidoTeste: pedidoTesteLimpo(imp.pedidoTeste),
+  };
+}
+/** Mensagens automáticas do WhatsApp: só as que o sistema conhece, cada uma com ligada, título e texto */
+function modelosWhatsApp(v) {
+  const recebidos = objeto(v);
+  return Object.fromEntries(Object.entries(CONFIG_PADRAO.whatsapp.modelos).map(([id, padrao]) => {
+    const m = objeto(recebidos[id]);
+    return [id, {
+      ativo: typeof m.ativo === 'boolean' ? m.ativo : padrao.ativo,
+      titulo: texto(m.titulo, 120) || padrao.titulo,
+      texto: m.texto === undefined ? padrao.texto : texto(m.texto, 1500),
+    }];
+  }));
+}
+
+/* pode (segurança final, 07/12): o que a pessoa do PUT /config pode mudar além de "Configurações". Sem "Estoque: modo"
+   (estoque.gerenciar), fica o modo do estoque gravado; sem "Mensagem a clientes sumidos" (clientes.reativacao), fica a
+   mensagem gravada. Sem a opção (as rotas próprias e o próprio servidor), grava o que veio, como antes. */
+async function salvarConfig(recebida, { c = db, atendenteAjusta, servico, taxaModo, pode = {} } = {}) {
+  if (!recebida || typeof recebida !== 'object' || Array.isArray(recebida)) falhar(400, 'Configurações inválidas.');
+  const bruta = mesclar(CONFIG_PADRAO, await extrairImagens(recebida));
+  const mb = objeto(bruta.marca);
+  const m = {
+    nome: texto(mb.nome, 60) || 'Fomito',
+    slogan: texto(mb.slogan, 120),
+    logo: imagem(mb.logo),
+    corPrincipal: COR.test(mb.corPrincipal) ? mb.corPrincipal : CONFIG_PADRAO.marca.corPrincipal,
+    corDestaque: COR.test(mb.corDestaque) ? mb.corDestaque : CONFIG_PADRAO.marca.corDestaque,
+    fonteTitulo: FONTES_TITULO.includes(mb.fonteTitulo) ? mb.fonteTitulo : CONFIG_PADRAO.marca.fonteTitulo,
+    fonteTexto: FONTES_TEXTO.includes(mb.fonteTexto) ? mb.fonteTexto : CONFIG_PADRAO.marca.fonteTexto,
+  };
+  const w = objeto(bruta.whatsapp);
+  const config = {
+    marca: m,
+    whatsapp: {
+      apiUrl: texto(w.apiUrl, 300).replace(/\/+$/, ''),
+      /* apiKey (ajustes finais, 07/12): não é mais aceita. O WhatsApp conecta pelo Baileys (src/whatsapp.js), sem chave;
+         o campo só servia para quem tem "Configurações" gravar um texto que o /estado devolvia (revisão de segurança). */
+      instancia: texto(w.instancia, 60).replace(/[^\w.-]/g, ''),
+      // O navegador nunca decide se o WhatsApp está conectado: isso vem da conexão do servidor (src/whatsapp.js)
+      conectado: atual.config.whatsapp.conectado,
+      numero: atual.config.whatsapp.numero,
+      modelos: modelosWhatsApp(w.modelos),
+    },
+    impressao: impressaoLimpa(bruta.impressao),
+    som: {
+      ativo: typeof objeto(bruta.som).ativo === 'boolean' ? bruta.som.ativo : CONFIG_PADRAO.som.ativo,
+      volume: Number.isFinite(Number(objeto(bruta.som).volume)) ? Math.min(1, Math.max(0, Number(bruta.som.volume))) : CONFIG_PADRAO.som.volume,
+    },
+    clientes: { reativacao: reativacaoLimpa(pode.reativacao === false ? atual.config.clientes?.reativacao : objeto(bruta.clientes).reativacao) },
+    /* Estoque (ajuste 84): false = saída manual (retirada do dia); true = baixa automática pela ficha técnica */
+    estoque: { automatico: (pode.estoque === false ? atual.config.estoque?.automatico : objeto(bruta.estoque).automatico) === true },
+  };
   /* Ajuste da diferença no fechamento: o administrador sempre faz; o atendente só se a loja ligar */
-  config.caixa = { ...(config.caixa || {}), atendenteAjusta: typeof atendenteAjusta === 'boolean' ? atendenteAjusta : atual.config.caixa?.atendenteAjusta === true,
+  config.caixa = { atendenteAjusta: typeof atendenteAjusta === 'boolean' ? atendenteAjusta : atual.config.caixa?.atendenteAjusta === true,
     /* Etapa 5 · lote 3: a taxa da forma sai do caixa a cada venda ('lancar', padrão) ou só aparece no relatório */
     taxaModo: (taxaModo !== undefined ? taxaModo : atual.config.caixa?.taxaModo) === 'relatorio' ? 'relatorio' : 'lancar' };
   /* Etapa 5 · lote 6: serviço da mesa { ativo, bp, modo } (desligado por padrão) */
@@ -263,11 +407,11 @@ async function salvarConfig(recebida, { c = db, atendenteAjusta, servico, taxaMo
   const servicoNovo = require('./servico').limpar(servico !== undefined ? servico : atual.config.mesa?.servico);
   const servicoAntes = atual.config.mesa?.servico || {};
   if (servicoNovo.ativo) servicoNovo.ligadoEm = servicoAntes.ativo === true && Number(servicoAntes.ligadoEm) > 0 ? Number(servicoAntes.ligadoEm) : (servicoAntes.ativo === true ? servicoNovo.ligadoEm || Date.now() : Date.now());
-  config.mesa = { ...(config.mesa || {}), servico: servicoNovo };
+  config.mesa = { servico: servicoNovo };
   /* Contato do suporte (menu do usuário → Ajuda e suporte). Em branco volta ao padrão de src/padrao/config.json */
   config.suporte = {
-    nome: texto(config.suporte?.nome, 60) || CONFIG_PADRAO.suporte.nome,
-    whatsapp: texto(config.suporte?.whatsapp, 30) || CONFIG_PADRAO.suporte.whatsapp,
+    nome: texto(objeto(bruta.suporte).nome, 60) || CONFIG_PADRAO.suporte.nome,
+    whatsapp: texto(objeto(bruta.suporte).whatsapp, 30) || CONFIG_PADRAO.suporte.whatsapp,
   };
   const cardapio = { ...atual.cardapio, lanchonete: { ...atual.cardapio.lanchonete, nome: m.nome, slogan: m.slogan } };
   return gravar({ config, cardapio }, null, c);
@@ -330,6 +474,41 @@ function configPublica(config, { cliente = false } = {}) {
 }
 
 /* ---------- Cardápio ---------- */
+/* Segurança final (07/12): o produto leva só os campos abaixo (antes, "...p" gravava qualquer chave que viesse) */
+function produtoLimpo(p) {
+  if (!p || typeof p !== 'object' || !ehCodigo(p.cat)) falhar(400, CODIGO_INVALIDO);
+  const ficha = Array.isArray(p.ficha) ? p.ficha.slice(0, 40).map(linhaFicha).filter((l) => l.item || l.rotulo) : null;
+  return {
+    id: Number(p.id),
+    cat: String(p.cat),
+    ...(ehCodigo(p.desenho) ? { desenho: String(p.desenho) } : {}), // ilustração do cardápio de exemplo
+    nome: texto(p.nome, 80),
+    desc: texto(p.desc, 400),
+    preco: Math.max(0, numero(p.preco) || 0),
+    esgotado: !!p.esgotado,
+    destaque: !!p.destaque,
+    /* Etapa 3: "Onde aparece" (false = Somente na loja) e "Vai para a cozinha". Sem o campo = como antes (true) */
+    online: p.online !== false,
+    cozinha: p.cozinha !== false,
+    /* Ficha técnica (ajuste 80); as etiquetas do cliente saem dela (as linhas que aparecem) */
+    ...(ficha
+      ? { ficha, ...etiquetasDaFicha(ficha) }
+      : {
+        ingredientes: (Array.isArray(p.ingredientes) ? p.ingredientes : []).map((i) => texto(i, 60)).slice(0, 30),
+        ...(Array.isArray(p.fixos) ? { fixos: p.fixos.map((i) => texto(i, 60)).slice(0, 30) } : {}),
+      }),
+    fotos: (Array.isArray(p.fotos) ? p.fotos : []).slice(0, 10).map(fotoLimpa).filter(Boolean),
+    /* Adicionais da categoria que este produto não oferece (códigos dos adicionais) */
+    adicionaisFora: (Array.isArray(p.adicionaisFora) ? p.adicionaisFora : []).filter(ehCodigo).map(String).slice(0, 60),
+    /* Tamanhos com preço próprio (ex.: suco 300 ml / 900 ml / 1 litro): o produto passa a custar "a partir" do menor */
+    ...tamanhosLimpos(p),
+    /* Escolha incluída no preço (ex.: 1 espeto na jantinha): uma categoria do cardápio, menos os tirados */
+    escolha: p.escolha && ehCodigo(p.escolha.cat)
+      ? { titulo: texto(p.escolha.titulo, 60) || 'Escolha uma opção', cat: String(p.escolha.cat), fora: (Array.isArray(p.escolha.fora) ? p.escolha.fora : []).map(Number).filter(Number.isInteger).slice(0, 100) }
+      : null,
+  };
+}
+
 async function salvarCardapio(recebido) {
   if (!recebido || !Array.isArray(recebido.produtos) || !Array.isArray(recebido.categorias)) falhar(400, 'Cardápio inválido.');
   /* Lote 5b (revisão): tela antiga que ainda edita a taxa aqui. Se mandar uma taxa diferente da gravada, avisa em vez de
@@ -346,7 +525,7 @@ async function salvarCardapio(recebido) {
   if (versaoEsperada !== null && !Number.isInteger(versaoEsperada)) falhar(400, 'Cardápio inválido.');
   if (versaoEsperada !== null && versaoEsperada !== Number(atual.versao)) falhar(409, CARDAPIO_ALTERADO);
   const c = await extrairImagens(semVersao);
-  const l = c.lanchonete || {};
+  const l = objeto(c.lanchonete);
   const lanchonete = {
     ...atual.cardapio.lanchonete,
     /* Endereço da loja em partes (rua, número, bairro, cidade); o texto completo é montado aqui */
@@ -362,39 +541,19 @@ async function salvarCardapio(recebido) {
        Ficam os gravados ("...atual.cardapio.lanchonete" acima): uma tela antiga não desfaz a mudança */
     mesas: Math.min(200, Math.max(0, parseInt(l.mesas, 10) || 0)),
     aberta: l.aberta !== false,
-    vitrine: Array.isArray(l.vitrine) ? l.vitrine.slice(0, 12) : [],
+    vitrine: (Array.isArray(l.vitrine) ? l.vitrine.slice(0, 12) : []).map(slideLimpo).filter(Boolean),
   };
-  const produtos = c.produtos.map(({ avulsos: _avulsos, ...p }) => ({ // "avulsos" saiu (ajuste 34 desfeito)
-    ...p,
-    id: Number(p.id),
-    nome: texto(p.nome, 80),
-    desc: texto(p.desc, 400),
-    preco: Math.max(0, numero(p.preco) || 0),
-    esgotado: !!p.esgotado,
-    destaque: !!p.destaque,
-    /* Etapa 3: "Onde aparece" (false = Somente na loja) e "Vai para a cozinha". Sem o campo = como antes (true) */
-    online: p.online !== false,
-    cozinha: p.cozinha !== false,
-    /* Ficha técnica (ajuste 80); as etiquetas do cliente saem dela (as linhas que aparecem) */
-    ...(Array.isArray(p.ficha)
-      ? (() => { const ficha = p.ficha.slice(0, 40).map(linhaFicha).filter((l) => l.item || l.rotulo); return { ficha, ...etiquetasDaFicha(ficha) }; })()
-      : { ingredientes: (p.ingredientes || []).map((i) => texto(i, 60)).slice(0, 30) }),
-    fotos: (p.fotos || []).slice(0, 10),
-    /* Adicionais da categoria que este produto não oferece */
-    adicionaisFora: (Array.isArray(p.adicionaisFora) ? p.adicionaisFora : []).map((x) => texto(x, 40)).slice(0, 60),
-    /* Escolha incluída no preço (ex.: 1 espeto na jantinha): uma categoria do cardápio, menos os tirados */
-    /* Tamanhos com preço próprio (ex.: suco 300 ml / 900 ml / 1 litro): o produto passa a custar "a partir" do menor */
-    ...tamanhosLimpos(p),
-    escolha: p.escolha && texto(p.escolha.cat, 40)
-      ? { titulo: texto(p.escolha.titulo, 60) || 'Escolha uma opção', cat: texto(p.escolha.cat, 40), fora: (Array.isArray(p.escolha.fora) ? p.escolha.fora : []).map(Number).filter(Number.isInteger).slice(0, 100) }
-      : null,
-  }));
+  const categorias = c.categorias.map(categoriaLimpa);
+  const produtos = c.produtos.map(produtoLimpo);
   if (new Set(produtos.map((p) => p.id)).size !== produtos.length || produtos.some((p) => !Number.isInteger(p.id))) falhar(400, 'Produtos com código repetido.');
   /* Etapa 5: as formas de pagamento moram no cadastro (src/formas.js); aqui fica só o espelho que ele grava */
   const formasPagamento = atual.cardapio.formasPagamento;
-  const { avulsos: _semAvulsos, ...resto } = { ...atual.cardapio, ...c };
-  const adicionais = Object.fromEntries(Object.entries(resto.adicionais || {}).map(([cat, lista]) => [cat, (Array.isArray(lista) ? lista : []).map(adicionalLimpo)]));
-  const cardapio = { ...resto, adicionais, lanchonete, produtos, formasPagamento };
+  const adicionais = Object.fromEntries(Object.entries(objeto(c.adicionais !== undefined ? c.adicionais : atual.cardapio.adicionais))
+    .filter(([cat]) => ehCodigo(cat)).map(([cat, lista]) => [cat, (Array.isArray(lista) ? lista : []).map(adicionalLimpo)]));
+  /* Segurança final (07/12): só as partes conhecidas do cardápio. Os produtos arquivados e as marcas das cargas
+     (src/cargas/) são do servidor: ficam os gravados, nunca os que vieram da tela. Chave desconhecida não é gravada. */
+  const internos = Object.fromEntries(['arquivados', 'cargas'].filter((k) => atual.cardapio[k] !== undefined).map((k) => [k, atual.cardapio[k]]));
+  const cardapio = { ...internos, categorias, adicionais, lanchonete, produtos, formasPagamento };
   await garantirMesas(lanchonete.mesas);
   return gravar({ cardapio }, versaoEsperada);
 }
@@ -540,4 +699,4 @@ function funcionamento(l = atual?.cardapio?.lanchonete || {}, agora = new Date()
   return { aberta: !pausada && noHorario, pausada, foraDoHorario: !noHorario, abreEm };
 }
 
-module.exports = { estoqueLigado, baixaAutomatica, cardapioPublico, cardapioDoCliente, funcionamento, carregar, obter, trocarFormas, salvarConfig, salvarConfigCompleta, salvarCardapio, salvarEntrega, salvarFuncionamento, definirAberta, definirMesas, marcarWhatsApp, configPublica, mesas, mesaDoCodigo, mesclar };
+module.exports = { estoqueLigado, baixaAutomatica, cardapioPublico, cardapioDoCliente, funcionamento, carregar, obter, trocarFormas, salvarConfig, salvarConfigCompleta, salvarCardapio, salvarEntrega, salvarFuncionamento, definirAberta, definirMesas, marcarWhatsApp, configPublica, mesas, mesaDoCodigo, mesclar, FONTES_TITULO, FONTES_TEXTO };

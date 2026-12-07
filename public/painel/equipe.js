@@ -45,6 +45,7 @@ const eqCorPerfil = (id) => {
 /* Rótulo curto de cada permissão, só na tela (o nome completo do catálogo vai no title) */
 const EQ_CURTO = {
   "tela.visao_geral": "Visão geral",
+  "pedidos.valores": "Ver valores dos pedidos",
   "pedidos.desconto": "Dar desconto ou acréscimo",
   "pedidos.cancelar": "Cancelar pedidos e mesas",
   "caixa.movimentar": "Entrada, saída e repasse",
@@ -66,11 +67,12 @@ function renderEquipe() {
   const secao = $('[data-secao="equipe"].secao');
   if (!souAdmin()) return equipeSoLeitura(secao);
   if (eq.pessoas) desenharEquipe();
-  else secao.innerHTML = `<p class="suave">Carregando a equipe…</p>`;
+  else secao.innerHTML = Fomito.carregando("Carregando a equipe…");
   carregarEquipe().then(() => { if (!secao.hidden) desenharEquipe(); });
 }
 
-/* "Ver a equipe" sem ser administrador: a mesma tabela, sem ações (nome, usuário e tipo; o perfil não vem para quem só vê) */
+/* "Ver a equipe" sem ser administrador: a mesma tabela, sem ações e sem os logins (segurança final, 07/12: nome e tipo;
+   o servidor não manda o usuário nem o perfil para quem só vê) */
 function equipeSoLeitura(secao) {
   eq.soLeitura = true;
   manterFocoDaBusca(secao, () => { secao.innerHTML = tabelaPessoas(sessao.usuarios(), false); });
@@ -84,17 +86,19 @@ const eqPerfil = (id) => (eq.perfis || []).find((p) => p.id === Number(id)) || n
 /** Permissões efetivas: (perfil ∪ liberadas) − bloqueadas, na ordem do catálogo (igual ao servidor) */
 const eqEfetivas = (perfil, mais = [], menos = []) => eq.catalogo.map((p) => p.chave)
   .filter((k) => ((perfil?.permissoes || []).includes(k) || mais.includes(k)) && !menos.includes(k));
+/* "sem valores" (perfil Cozinha, 07/12): Pedidos ou Comandas sem "Ver valores dos pedidos" e sem a Frente de caixa (que vê os valores) */
+const eqSemValores = (chaves) => chaves.some((k) => ["tela.pedidos", "tela.comandas"].includes(k)) && !chaves.includes("pedidos.valores") && !chaves.includes("tela.frente");
 const eqResumoCurto = (chaves, teto) => {
   const telas = chaves.filter((k) => k.startsWith("tela.")).length;
   const acoes = chaves.length - telas;
-  return [`${telas} ${telas === 1 ? "tela" : "telas"}`, acoes ? `${acoes} ${acoes === 1 ? "ação" : "ações"}` : "", chaves.includes("pedidos.desconto") ? (teto != null ? `desconto até ${eqPct(teto)}` : "desconto sem limite") : ""].filter(Boolean).join(" · ");
+  return [`${telas} ${telas === 1 ? "tela" : "telas"}`, acoes ? `${acoes} ${acoes === 1 ? "ação" : "ações"}` : "", chaves.includes("pedidos.desconto") ? (teto != null ? `desconto até ${eqPct(teto)}` : "desconto sem limite") : "", eqSemValores(chaves) ? "sem valores" : ""].filter(Boolean).join(" · ");
 };
 /** O que pode, por grupo, em texto (vai no title da linha): "Telas: Pedidos, Comandas…" */
 const eqResumoTexto = (chaves, teto) => Object.entries(eq.grupos).map(([g, nomeGrupo]) => {
   const doGrupo = eq.catalogo.filter((c) => c.grupo === g && chaves.includes(c.chave))
     .map((c) => (c.chave === "pedidos.desconto" ? `${eqCurto(c)} (${teto != null ? `até ${eqPct(teto)}` : "sem limite"})` : eqCurto(c)));
   return doGrupo.length ? `${nomeGrupo}: ${doGrupo.join(", ")}` : "";
-}).filter(Boolean).join("\n") || "Nenhuma permissão";
+}).filter(Boolean).concat(eqSemValores(chaves) ? ["Pedidos e Comandas sem valores: só os itens, as observações e o tempo"] : []).join("\n") || "Nenhuma permissão";
 
 function desenharEquipe() {
   const secao = $('[data-secao="equipe"].secao');
@@ -156,15 +160,15 @@ function tagDaPessoa(u, gerir = true) {
 }
 
 function linhaPessoa(u, gerir) {
-  const voce = u.usuario === usuarioLogado.usuario;
+  const voce = !!u.usuario && u.usuario === usuarioLogado.usuario;
   return `
     <tr>
       <td data-rotulo="Nome"><span class="eq-nome"><span class="avatar">${eqIniciais(u.nome)}</span><b class="eq-nome__texto" title="${eqEsc(u.nome)}">${eqEsc(u.nome)}</b>${voce ? `<span class="pequeno fraco">(você)</span>` : ""}</span></td>
-      <td data-rotulo="Usuário" class="eq-usuario">${eqEsc(u.usuario)}</td>
+      ${gerir ? `<td data-rotulo="Usuário" class="eq-usuario">${eqEsc(u.usuario)}</td>` : ""}
       <td data-rotulo="Acesso">${tagDaPessoa(u, gerir)}</td>
       ${gerir ? `<td class="dir" data-rotulo="Ações"><div class="eq-acoes">
         <button class="btn-icone btn-icone--sm" data-eq-editar-pessoa="${eqEsc(u.usuario)}" aria-label="Editar ${eqEsc(u.nome)}" title="Editar">${icone("editar", "ic--sm")}</button>
-        ${u.perfil !== "admin" ? `<button class="btn-icone btn-icone--sm btn-icone--perigo" data-eq-remover="${eqEsc(u.usuario)}" aria-label="Remover ${eqEsc(u.nome)}" title="Remover acesso">${icone("lixo", "ic--sm")}</button>` : ""}
+        ${u.perfil !== "admin" ? `<button class="btn-icone btn-icone--sm btn-icone--perigo" data-eq-remover="${eqEsc(u.usuario)}" aria-label="Excluir o acesso de ${eqEsc(u.nome)}" title="Excluir acesso">${icone("lixo", "ic--sm")}</button>` : ""}
       </div></td>` : ""}
     </tr>`;
 }
@@ -175,18 +179,18 @@ function tabelaPessoas(pessoas, gerir) {
   const termo = Fomito.paraBusca(eq.busca);
   const conta = Object.fromEntries(EQ_FILTROS.map(([id]) => [id, id === "todos" ? pessoas.length : pessoas.filter((u) => u.perfil === id).length]));
   const lista = pessoas.filter((u) => f === "todos" || u.perfil === f)
-    .filter((u) => !termo || Fomito.paraBusca(`${u.nome} ${u.usuario}`).includes(termo));
+    .filter((u) => !termo || Fomito.paraBusca(`${u.nome} ${u.usuario || ""}`).includes(termo));
   return `
     <div class="card painel-card eq-card">
       <div class="eq-barra">
         <div class="filtros-forma eq-filtros" role="group" aria-label="Filtrar por tipo de acesso">${EQ_FILTROS.map(([id, nome, dica]) => `<button type="button" class="chip-forma ${f === id ? "ativo" : ""}" data-eq-filtro="${id}" aria-pressed="${f === id}" ${dica ? `title="${dica}"` : ""}>${nome}<span class="chip-forma__n">${conta[id]}</span></button>`).join("")}</div>
-        <label class="busca-painel eq-barra__busca">${icone("busca", "ic--sm")}<input id="buscaEquipe" placeholder="Buscar" title="Nome ou usuário" aria-label="Buscar por nome ou usuário" autocomplete="off" value="${eqEsc(eq.busca)}"></label>
+        <label class="busca-painel eq-barra__busca">${icone("busca", "ic--sm")}<input id="buscaEquipe" placeholder="Buscar" title="${gerir ? "Nome ou usuário" : "Nome"}" aria-label="${gerir ? "Buscar por nome ou usuário" : "Buscar por nome"}" autocomplete="off" value="${eqEsc(eq.busca)}"></label>
         ${gerir ? `<button class="btn btn--primario btn--sm" data-eq-nova-pessoa>${icone("mais", "ic--sm")} Novo acesso</button>` : ""}
       </div>
       <div class="tabela-rolagem">
         <table class="tabela tabela--equipe">
-          <thead><tr><th>Nome</th><th>Usuário</th><th>Acesso</th>${gerir ? `<th class="dir">Ações</th>` : ""}</tr></thead>
-          <tbody>${lista.map((u) => linhaPessoa(u, gerir)).join("") || `<tr><td colspan="${gerir ? 4 : 3}" class="suave" style="text-align:center;padding:24px">${pessoas.length ? "Nenhuma pessoa neste filtro." : "Nenhuma pessoa com acesso."}</td></tr>`}</tbody>
+          <thead><tr><th>Nome</th>${gerir ? "<th>Usuário</th>" : ""}<th>Acesso</th>${gerir ? `<th class="dir">Ações</th>` : ""}</tr></thead>
+          <tbody>${lista.map((u) => linhaPessoa(u, gerir)).join("") || `<tr><td colspan="${gerir ? 4 : 2}" class="suave centro" style="padding:24px">${pessoas.length ? "Nenhuma pessoa neste filtro." : "Nenhuma pessoa com acesso."}</td></tr>`}</tbody>
         </table>
       </div>
     </div>`;
@@ -197,9 +201,10 @@ const abaPessoas = () => tabelaPessoas(eq.pessoas || [], true);
 /**
  * Os grupos do catálogo, um embaixo do outro, cada um com o título e "Marcar todos" ou "Desmarcar todos".
  * marcada(k): a caixa vem marcada; so(k): o title da etiqueta "Só desta pessoa" (vazio = igual ao perfil);
- * nota(k): mais uma linha no title do rótulo; teto: o campo do limite, na linha de "Dar desconto ou acréscimo".
+ * nota(k): mais uma linha no title do rótulo; teto: o campo do limite, na linha de "Dar desconto ou acréscimo";
+ * aviso(k): um aviso curto embaixo da caixa (ex.: "Ver valores dos pedidos" sempre ligado com a Frente de caixa).
  */
-function eqListaDeMarcar({ marcada, so = () => "", nota = () => "", teto = "" }) {
+function eqListaDeMarcar({ marcada, so = () => "", nota = () => "", teto = "", aviso = () => "" }) {
   return Object.entries(eq.grupos).map(([g, nomeGrupo]) => {
     const itens = eq.catalogo.filter((c) => c.grupo === g);
     const todas = itens.every((c) => marcada(c.chave));
@@ -215,6 +220,7 @@ function eqListaDeMarcar({ marcada, so = () => "", nota = () => "", teto = "" })
           <div class="eq-check ${c.chave === "pedidos.desconto" ? "eq-check--desconto" : ""}">
             <label class="check-linha" title="${eqEsc(nota(c.chave) ? `${c.nome}\n${nota(c.chave)}` : c.nome)}"><input type="checkbox" data-eq-chave="${c.chave}" ${marcada(c.chave) ? "checked" : ""}><span>${eqEsc(eqCurto(c))}</span></label>
             ${c.chave === "pedidos.desconto" ? teto : ""}
+            ${aviso(c.chave) ? `<span class="pequeno suave eq-check__aviso" data-eq-aviso="${c.chave}">${eqEsc(aviso(c.chave))}</span>` : ""}
             ${so(c.chave) ? `<span class="tag eq-tag--so" title="${eqEsc(so(c.chave))}">Só desta pessoa</span>` : ""}
           </div>`).join("")}</div>
       </section>`;
@@ -283,7 +289,7 @@ function janelaPessoa(u = null) {
   camada.className = "sobreposicao sobreposicao--centro";
   camada.innerHTML = `
     <form class="folha eq-folha" style="--largura:740px" novalidate>
-      <div class="folha__topo"><div class="pilha" style="gap:0"><h2>${u ? "Editar acesso" : "Novo acesso"}</h2>${u ? `<span class="pequeno suave">${eqEsc(u.nome)}</span>` : ""}</div><button type="button" class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+      <div class="folha__topo"><div class="pilha gap-0"><h2>${u ? "Editar acesso" : "Novo acesso"}</h2>${u ? `<span class="pequeno suave">${eqEsc(u.nome)}</span>` : ""}</div><button type="button" class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
       <div class="form-grade eq-dados">
         <div class="campo"><label for="eqNome">Nome</label><input class="input" id="eqNome" maxlength="60" value="${eqEsc(u?.nome || "")}" placeholder="Ex.: Paula Souza"></div>
         <div class="campo"><label for="eqUsuario">Usuário</label><input class="input" id="eqUsuario" maxlength="30" autocomplete="off" value="${eqEsc(u?.usuario || "")}" placeholder="Ex.: paula" title="Usado para entrar no sistema"></div>
@@ -382,7 +388,7 @@ function janelaPessoa(u = null) {
     } catch (err) { return erro(err.message); }
     camada.remove();
     if (euMesmo) { usuarioLogado.nome = nome; usuarioLogado.usuario = usuario; $("#avatar").textContent = String(nome).split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase(); }
-    toast(u ? `${eqEsc(nome)} atualizado` : `Acesso criado para ${eqEsc(nome)}. Usuário: ${eqEsc(usuario)}`, "equipe"); // o toast monta HTML
+    toast(u ? `${nome} atualizado` : `Acesso criado para ${nome}. Usuário: ${usuario}`, "equipe"); // o aviso é texto (Fomito.toast usa textContent)
     await carregarEquipe();
     desenharEquipe();
   });
@@ -410,11 +416,22 @@ function abaPerfis() {
                 <span class="eq-acoes__motivo" ${motivo ? `title="${eqEsc(motivo)}"` : ""}><button class="btn-icone btn-icone--sm btn-icone--perigo" data-eq-excluir-perfil="${p.id}" ${motivo ? `disabled title="${eqEsc(motivo)}"` : `title="Excluir"`} aria-label="Excluir ${eqEsc(p.nome)}">${icone("lixo", "ic--sm")}</button></span>
               </div></td>
             </tr>`;
-          }).join("") || `<tr><td colspan="4" class="suave" style="text-align:center;padding:24px">Nenhum perfil.</td></tr>`}</tbody>
+          }).join("") || `<tr><td colspan="4" class="suave centro" style="padding:24px">Nenhum perfil.</td></tr>`}</tbody>
         </table>
       </div>
     </div>`;
 }
+
+/* "Ver valores dos pedidos" na janela do perfil (revisão do perfil Cozinha, 07/12):
+   • marcar Pedidos ou Comandas num perfil que não tinha nenhuma das duas também marca "Ver valores dos pedidos" (o comum é
+     ver os valores; a Cozinha é a exceção). Ela pode ser desmarcada depois;
+   • com a Frente de caixa marcada, o aviso diz que ela fica sempre ligada (a Frente recebe: vê os valores, decisão do dono). */
+const EQ_TELAS_DE_PEDIDOS = ["tela.pedidos", "tela.comandas"];
+function eqValoresAoMarcar(antes, marcadas) {
+  const tinha = EQ_TELAS_DE_PEDIDOS.some((k) => antes.has(k));
+  if (!tinha && EQ_TELAS_DE_PEDIDOS.some((k) => marcadas.has(k))) marcadas.add("pedidos.valores");
+}
+const eqAvisoValores = (chave, marcadas) => (chave === "pedidos.valores" && marcadas.has("tela.frente") ? "Com a Frente de caixa, fica sempre ligado." : "");
 
 /* Janela de um perfil: nome, a lista de marcar por grupo e o limite de desconto na linha de "Dar desconto ou acréscimo" */
 function janelaPerfil(p = null, { duplicar = false } = {}) {
@@ -424,8 +441,8 @@ function janelaPerfil(p = null, { duplicar = false } = {}) {
   camada.className = "sobreposicao sobreposicao--centro";
   camada.innerHTML = `
     <form class="folha eq-folha" style="--largura:740px" novalidate>
-      <div class="folha__topo"><div class="pilha" style="gap:0"><h2>${editar ? "Editar perfil" : duplicar ? "Duplicar perfil" : "Novo perfil"}</h2>${editar ? `<span class="pequeno suave">${eqEsc(p.nome)}</span>` : ""}</div>
-        <span class="linha" style="gap:8px">${editar && p.sistema ? `<span class="tag tag--cinza" title="Perfil de quem entra como atendente. &quot;Ajustar a diferença do fechamento&quot; aqui também acerta a opção antiga da loja com o mesmo nome.">Do sistema</span>` : ""}<button type="button" class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></span></div>
+      <div class="folha__topo"><div class="pilha gap-0"><h2>${editar ? "Editar perfil" : duplicar ? "Duplicar perfil" : "Novo perfil"}</h2>${editar ? `<span class="pequeno suave">${eqEsc(p.nome)}</span>` : ""}</div>
+        <span class="linha gap-8">${editar && p.sistema ? `<span class="tag tag--cinza" title="Perfil de quem entra como atendente. &quot;Ajustar a diferença do fechamento&quot; aqui também acerta a opção antiga da loja com o mesmo nome.">Do sistema</span>` : ""}<button type="button" class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></span></div>
       <div class="campo"><label for="eqPerfilNome">Nome</label><input class="input" id="eqPerfilNome" maxlength="40" value="${eqEsc(duplicar ? `Cópia de ${p.nome}`.slice(0, 40) : p?.nome || "")}" placeholder="Ex.: Caixa da noite"></div>
       <div class="eq-lista" data-eq-lista></div>
       <p class="form-erro" data-eq-erro hidden></p>
@@ -436,7 +453,7 @@ function janelaPerfil(p = null, { duplicar = false } = {}) {
   const comDesconto = () => marcadas.has("pedidos.desconto");
   function desenharLista() {
     const teto = `<span class="eq-teto" data-eq-teto-campo ${comDesconto() ? "" : "hidden"}>até <input class="input num" id="eqPerfilTeto" inputmode="decimal" aria-label="Limite de desconto e acréscimo do perfil, em %" title="Obrigatório, de 0% a 100%. Para não limitar o desconto, informe 100%. O acréscimo vai até R$ 200,00." value="${eqEsc(tetoAtual())}">%<span class="obrigatorio">*</span></span>`;
-    eqRedesenharLista($("[data-eq-lista]", camada), eqListaDeMarcar({ marcada: (k) => marcadas.has(k), teto }));
+    eqRedesenharLista($("[data-eq-lista]", camada), eqListaDeMarcar({ marcada: (k) => marcadas.has(k), teto, aviso: (k) => eqAvisoValores(k, marcadas) }));
   }
   desenharLista();
   const erro = (t) => { $("[data-eq-erro]", camada).textContent = t; $("[data-eq-erro]", camada).hidden = false; };
@@ -444,15 +461,19 @@ function janelaPerfil(p = null, { duplicar = false } = {}) {
     if (e.target === camada || e.target.closest("[data-fechar]")) return camada.remove();
     const todos = e.target.closest("[data-eq-todos]");
     if (!todos) return;
+    const antes = new Set(marcadas);
     for (const c of eq.catalogo.filter((x) => x.grupo === todos.dataset.eqTodos)) {
       if (todos.dataset.marcar === "true") marcadas.add(c.chave); else marcadas.delete(c.chave);
     }
+    eqValoresAoMarcar(antes, marcadas);
     desenharLista();
   });
   camada.addEventListener("change", (e) => {
     $("[data-eq-erro]", camada).hidden = true;
     if (!e.target.matches("[data-eq-chave]")) return;
+    const antes = new Set(marcadas);
     if (e.target.checked) marcadas.add(e.target.dataset.eqChave); else marcadas.delete(e.target.dataset.eqChave);
+    eqValoresAoMarcar(antes, marcadas);
     desenharLista();
   });
   camada.addEventListener("input", () => { $("[data-eq-erro]", camada).hidden = true; });
@@ -471,7 +492,7 @@ function janelaPerfil(p = null, { duplicar = false } = {}) {
       else await Fomito.api("POST", "/perfis", corpo);
     } catch (err) { return erro(err.message); }
     camada.remove();
-    toast(editar ? `Perfil ${eqEsc(nome)} salvo` : `Perfil ${eqEsc(nome)} criado`, "check");
+    toast(editar ? `Perfil ${nome} salvo` : `Perfil ${nome} criado`, "check");
     await Fomito.sincronizar().catch(() => {}); // o "Atendente" mexe no interruptor de Configurações › Caixa
     await carregarEquipe();
     desenharEquipe();
@@ -501,9 +522,9 @@ document.addEventListener("click", async (e) => {
   if (ed) return janelaPessoa((eq.pessoas || []).find((u) => u.usuario === ed.dataset.eqEditarPessoa));
   const rm = e.target.closest("[data-eq-remover]");
   if (rm) {
-    if (!(await Fomito.confirmar("Remover acesso?", `O usuário <b>${eqEsc(rm.dataset.eqRemover)}</b> é desconectado na hora e não consegue mais entrar.`, "Remover acesso"))) return;
-    try { await sessao.removerUsuario(rm.dataset.eqRemover); } catch (err) { return toast(eqEsc(err.message), "info"); }
-    toast("Acesso removido", "lixo");
+    if (!(await Fomito.confirmar("Excluir acesso?", `O usuário <b>${eqEsc(rm.dataset.eqRemover)}</b> é desconectado na hora e não consegue mais entrar.`, "Excluir acesso"))) return;
+    try { await sessao.removerUsuario(rm.dataset.eqRemover); } catch (err) { return toast(err.message, "info"); }
+    toast("Acesso excluído", "lixo");
     await carregarEquipe();
     return desenharEquipe();
   }
@@ -516,8 +537,8 @@ document.addEventListener("click", async (e) => {
   if (xp && !xp.disabled) {
     const p = eqPerfil(xp.dataset.eqExcluirPerfil);
     if (!p || !(await Fomito.confirmar("Excluir perfil?", `O perfil <b>${eqEsc(p.nome)}</b> será excluído.`, "Excluir perfil"))) return;
-    try { await Fomito.api("DELETE", `/perfis/${p.id}`); } catch (err) { return toast(eqEsc(err.message), "info"); }
-    toast(`Perfil ${eqEsc(p.nome)} excluído`, "lixo");
+    try { await Fomito.api("DELETE", `/perfis/${p.id}`); } catch (err) { return toast(err.message, "info"); }
+    toast(`Perfil ${p.nome} excluído`, "lixo");
     await carregarEquipe();
     desenharEquipe();
   }

@@ -44,6 +44,8 @@ Fomito.icones = {
   concluido:  '<circle cx="12" cy="12" r="8.5"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
   estrela:    '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>',
   loja:       '<path d="M4 9 5.5 4h13L20 9M4 9v11h16V9M4 9h16"/><path d="M9.5 20v-5h5v5"/>',
+  /* Caixa registradora (Frente de caixa, 07/12/2026): visor, teclado e gaveta */
+  registradora: '<rect x="7.5" y="3" width="9" height="4" rx="1"/><path d="M12 7v2.5M5.5 9.5h13L20 16H4z"/><rect x="3" y="16" width="18" height="5" rx="1"/><path d="M8.5 12.8h.01M12 12.8h.01M15.5 12.8h.01M10 18.5h4"/>',
   sobe:       '<path d="m4 16 5.5-5.5 4 4L20 8"/><path d="M15 8h5v5"/>',
   desce:      '<path d="m4 8 5.5 5.5 4-4L20 16"/><path d="M15 16h5v-5"/>',
   alvo:       '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8"/>',
@@ -64,6 +66,11 @@ Fomito.icones = {
   /* Estoque (ajuste 80) */
   estoque:    '<path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9"/>',
   fornecedor: '<path d="M2.5 6.5h11v9h-11zM13.5 9.5h4l3 3v3h-7"/><circle cx="6.5" cy="17.5" r="1.8"/><circle cx="16.5" cy="17.5" r="1.8"/><path d="M5.5 10h5"/>',
+  /* Design (lote 1): ícones próprios, para não repetir o ícone de um item do menu com outro sentido */
+  adicionais: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M12 8v8M8 12h8"/>', // aba Adicionais do Cardápio ("mais" é a ação "Novo")
+  comentario: '<path d="M4 5h16v11H10l-4.5 3.5V16H4z"/><path d="M8 9.5h8M8 12.5h5"/>', // avaliações e comentários
+  convenio:   '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10.5" r="2"/><path d="M5.5 16c.6-1.5 1.7-2.3 3-2.3s2.4.8 3 2.3M14 9.5h4M14 13h3"/>', // menu Convênios e forma Convênio ("conta" é a conta da mesa)
+  movimentos: '<path d="M7 19.5V5M3.5 8.5 7 5l3.5 3.5"/><path d="M17 4.5V19M13.5 15.5 17 19l3.5-3.5"/>', // menu Movimentações ("moeda" é valor e pagamento)
   nota:       '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>',
   clipe:      '<path d="m20 11.5-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/>',
   enviar:     '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M5 15v5h14v-5"/>',

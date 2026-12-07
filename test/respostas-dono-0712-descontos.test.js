@@ -27,7 +27,8 @@ test('1 · garçom: a lixeira do item servido só aparece com "Cancelar pedidos"
   assert.match(g, /const podeTirarDa = \(rodada\) => podeTirar && \(rodada\.status !== "servido" \|\| Fomito\.pode\("pedidos\.cancelar"\)\);/);
   assert.match(g, /\$\{podeTirarDa\(r\) \? `<button class="btn-icone btn-icone--sm tirar-item"/);
   const rotas = ler('src/rotas.js');
-  assert.match(rotas, /itens\/:j\/tirar', exigirPode\('tela\.comandas'\), grava\(\(req\) => s\.tirarItemComanda\([^)]*nome\(req\), req\.usuario\)\)/);
+  /* 07/12 (perfil Cozinha): depois da guarda, o passo comValores (sem "Ver valores dos pedidos" não mexe na conta da mesa) */
+  assert.match(rotas, /itens\/:j\/tirar', exigirPode\('tela\.comandas'\), comValores, grava\(\(req\) => s\.tirarItemComanda\([^)]*nome\(req\), req\.usuario\)\)/);
   assert.match(rotas, /s\.editarPedido\(req\.params\.num, req\.body \|\| \{\}, nome\(req\), req\.usuario\)/);
 });
 

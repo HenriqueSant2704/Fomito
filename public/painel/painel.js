@@ -4,7 +4,7 @@
    Organização:
      1. Dados do painel (vêm do servidor em Fomito.estado)
      2. Navegação do menu
-     3. Visão geral (dashboard)
+     3. Visão geral → visao-geral.js (redesenho de 07/12); aqui ficam os ajudantes de gráfico que os Relatórios também usam
      4. Pedidos em tempo real (quadro)
      5. Comandas → comandas.js · Caixa → caixa.js
      6. Cardápio, Clientes, detalhe e lançamento de pedido → arquivos próprios
@@ -25,14 +25,16 @@ const usuarioLogado = sessao.exigir("admin", "atendente");
    souAdmin() numa lista fixa; nenhum atalho novo de administrador). */
 const pode = (chave) => Fomito.pode(chave);
 const souAdmin = () => Fomito.estado.sessao?.perfil === "admin";
+/* Perfil Cozinha (07/12, PLANO seção 26): sem "Ver valores dos pedidos", Pedidos e Comandas mostram só os itens, as
+   observações e o tempo (sem preço, total, forma de pagamento, troco nem os botões de receber). O servidor nem manda os valores. */
+const veValores = () => Fomito.veValores();
 const podeVer = (secao) => (secao !== "estoque" || estoqueLigado()) && !!Fomito.permissoes.TELA_DA_SECAO[secao] && pode(Fomito.permissoes.TELA_DA_SECAO[secao]);
 /** A página inicial: a primeira que a pessoa pode ver (null: o perfil não tem nenhuma tela) */
 const primeiraSecao = () => Fomito.permissoes.ORDEM_DAS_SECOES.find(podeVer) || null;
 const iniciais = (nome) => nome.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
 
 /* ---------- 1. DADOS ----------
-   Os números da Visão geral vêm prontos do servidor (Fomito.estado.relatorio). */
-const relatorio = () => Fomito.estado.relatorio || { hoje: {}, ontem: {}, semana: [], categorias: [], entrega: 0, local: 0, maisVendidos: [] };
+   Os números da Visão geral vêm de GET /visao-geral (visao-geral.js, redesenho de 07/12); a faixa "Agora", do /estado. */
 
 /* Pedidos de entrega e balcão: ficam em compartilhado/js/pedidos.js, os mesmos
    que o cliente acompanha e o motoboy entrega. Os das mesas vêm das comandas.
@@ -146,7 +148,7 @@ function aplicarMenu() {
     for (let el = titulo.nextElementSibling; el && !el.classList.contains("menu__grupo"); el = el.nextElementSibling) if (!el.hidden) algum = true;
     titulo.hidden = !algum;
   });
-  $("#lojaAberta").closest(".status-loja").hidden = !pode("tela.pedidos");
+  $("#lojaAberta").closest(".status-loja").hidden = !pode("tela.pedidos") || !veValores(); // revisão do perfil Cozinha: sem os valores, sem o interruptor
 }
 
 /* As permissões mudaram (o administrador mexeu no perfil): o menu é refeito na hora, sem novo login.
@@ -172,6 +174,24 @@ $("#abrirMenu").addEventListener("click", () => menuMovel(true));
 $("#fecharMenu").addEventListener("click", () => menuMovel(false));
 $("#menuFundo").addEventListener("click", () => menuMovel(false));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("menu-aberto")) menuMovel(false); });
+
+/* Menu recolhido (Design, 07/12): só os ícones, no computador. A escolha fica lembrada por usuário neste computador
+   (sem armazenamento, o menu abre aberto). O nome de cada item fica escondido só na tela (o leitor de tela continua lendo) e vai para o title enquanto o menu está estreito. */
+const chaveMenuRecolhido = () => `fomito.menuRecolhido.${usuarioLogado.usuario || usuarioLogado.nome || ""}`;
+function recolherMenu(recolher, lembrar = true) {
+  document.body.classList.toggle("menu-recolhido", recolher);
+  const botao = $("#recolherMenu");
+  botao.setAttribute("aria-expanded", String(!recolher));
+  botao.querySelector(".menu__texto").textContent = recolher ? "Expandir menu" : "Recolher menu";
+  $$(".menu__item").forEach((item) => {
+    const nome = item.querySelector(".menu__texto")?.textContent.trim() || "";
+    if (recolher) item.title = nome;
+    else item.removeAttribute("title");
+  });
+  if (lembrar) { try { if (recolher) localStorage.setItem(chaveMenuRecolhido(), "1"); else localStorage.removeItem(chaveMenuRecolhido()); } catch { /* sem armazenamento */ } }
+}
+$("#recolherMenu").addEventListener("click", () => recolherMenu(!document.body.classList.contains("menu-recolhido")));
+try { if (localStorage.getItem(chaveMenuRecolhido()) === "1") recolherMenu(true, false); } catch { /* sem armazenamento: o menu abre aberto */ }
 
 /* Itens do menu e do rodapé (Configurações fica no rodapé) */
 [$("#menu"), $("#menuRodape")].forEach((lista) => lista.addEventListener("click", (e) => {
@@ -275,16 +295,9 @@ document.addEventListener("click", (e) => {
   if (acao === "fechar" && Fomito.caixa.aberto()) janelaFechar();
 });
 
-/* ---------- 3. VISÃO GERAL ---------- */
-/* Gráfico de faturamento: escolha o período (Hoje por hora, 7 dias, 30 dias).
-   Passando o mouse (ou o dedo), a bolinha corre pela linha e mostra a data e o valor daquele ponto. */
-const PERIODOS_GRAFICO = {
-  hoje:   { botao: "Hoje",    titulo: "Faturamento de hoje, por hora", media: "por hora" },
-  semana: { botao: "7 dias",  titulo: "Faturamento dos últimos 7 dias", media: "por dia" },
-  mes:    { botao: "30 dias", titulo: "Faturamento dos últimos 30 dias", media: "por dia" },
-};
-let periodoGrafico = (() => { try { return PERIODOS_GRAFICO[localStorage.getItem("fomito.periodoGrafico")] ? localStorage.getItem("fomito.periodoGrafico") : "semana"; } catch { return "semana"; } })();
-const GRAF = { L: 640, A: 210, m: { e: 48, d: 14, t: 16, b: 28 } };
+/* ---------- 3. VISÃO GERAL ----------
+   Desde o redesenho de 07/12 a página fica em visao-geral.js (renderDashboard). Aqui ficam os ajudantes de gráfico
+   que ela e os Relatórios usam: a largura do desenho, o topo e os valores do eixo, e o redesenho ao mudar a janela. */
 /* O SVG estica na largura (preserveAspectRatio="none"). Para as letras e a linha não ficarem esticadas em telas
    largas, a largura do desenho (L) segue a do lugar onde ele aparece, na mesma proporção da altura.
    Devolve true quando L mudou (quem chamou desenha de novo). */
@@ -301,7 +314,7 @@ let esperaGraficos = null;
 window.addEventListener("resize", () => {
   clearTimeout(esperaGraficos);
   esperaGraficos = setTimeout(() => {
-    if (document.querySelector("#cardGrafico .grafico") && !document.querySelector('[data-secao="dashboard"].secao')?.hidden) renderGrafico();
+    if (document.querySelector("#cardGrafico .grafico") && !document.querySelector('[data-secao="dashboard"].secao')?.hidden) desenharVg();
     if (typeof desenharRelatorios === "function" && document.querySelector(".rel-grafico")) desenharRelatorios();
   }, 200);
 });
@@ -315,216 +328,16 @@ function topoDoEixo(maior) {
 }
 const valorDoEixo = (v) => v >= 1000 ? `${String(+(v / 1000).toFixed(1)).replace(".", ",")} mil` : String(Math.round(v));
 
-function graficoLinha(pontos) {
-  const { L, A, m } = GRAF;
-  const max = topoDoEixo(Math.max(...pontos.map((p) => p.valor)));
-  const x = (i) => m.e + (i * (L - m.e - m.d)) / Math.max(1, pontos.length - 1);
-  const y = (v) => m.t + (1 - v / max) * (A - m.t - m.b);
-  const linha = pontos.map((p, i) => `${i ? "L" : "M"}${x(i)},${y(p.valor)}`).join(" ");
-  const area = `${linha} L${x(pontos.length - 1)},${A - m.b} L${x(0)},${A - m.b} Z`;
-  const grades = [0, max / 2, max].map((v) => `
-    <line x1="${m.e}" x2="${L - m.d}" y1="${y(v)}" y2="${y(v)}" stroke="var(--borda)" stroke-dasharray="${v ? "3 4" : "0"}" />
-    <text x="${m.e - 10}" y="${y(v) + 4}" text-anchor="end">${v ? valorDoEixo(v) : "0"}</text>`).join("");
-  /* Com muitos pontos (30 dias, horas) mostra só alguns rótulos para não amontoar */
-  const salto = pontos.length > 16 ? Math.ceil(pontos.length / 8) : pontos.length > 9 ? 2 : 1;
-  const mostraRotulo = (i) => (pontos.length - 1 - i) % salto === 0;
-  const rotulo = (p) => pontos.length > 9 && p.rotulo !== "Hoje" && /\//.test(p.data) ? p.data : p.rotulo;
-  const ultimo = pontos.length - 1;
-  /* Bolinha e etiqueta ficam por cima em HTML: o SVG estica (preserveAspectRatio="none") e a bolinha viraria oval */
-  const pct = (i) => ({ e: (x(i) / L) * 100, t: (y(pontos[i].valor) / A) * 100 });
-  const fixo = pct(ultimo);
-
-  return `
-    <svg viewBox="0 0 ${L} ${A}" preserveAspectRatio="none" role="img" aria-label="${PERIODOS_GRAFICO[periodoGrafico].titulo}">
-      <defs><linearGradient id="gArea" x1="0" x2="0" y1="0" y2="1">
-        <stop offset="0" stop-color="#4B2B8F" stop-opacity=".14"/><stop offset="1" stop-color="#4B2B8F" stop-opacity="0"/>
-      </linearGradient></defs>
-      ${grades}
-      <path d="${area}" fill="url(#gArea)"/>
-      <path d="${linha}" fill="none" stroke="var(--roxo)" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
-      ${pontos.map((p, i) => mostraRotulo(i) ? `<text x="${x(i)}" y="${A - 6}" text-anchor="middle">${rotulo(p)}</text>` : "").join("")}
-      <line class="grafico__guia" x1="0" x2="0" y1="${m.t}" y2="${A - m.b}" stroke="var(--roxo)" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" style="display:none"/>
-    </svg>
-    <span class="grafico__ponto grafico__ponto--fixo" style="left:${fixo.e}%;top:${fixo.t}%"></span>
-    <span class="grafico__ponto grafico__ponto--mouse" hidden></span>
-    <div class="grafico__dica" hidden></div>`;
-}
-
-/* Liga o "passar o mouse": acha o ponto mais perto e move a bolinha, a linha-guia e a etiqueta */
-function ligarDicaGrafico(caixa, pontos) {
-  const { L, A, m } = GRAF;
-  const max = topoDoEixo(Math.max(...pontos.map((p) => p.valor)));
-  const passo = (L - m.e - m.d) / Math.max(1, pontos.length - 1);
-  const ponto = caixa.querySelector(".grafico__ponto--mouse");
-  const dica = caixa.querySelector(".grafico__dica");
-  const guia = caixa.querySelector(".grafico__guia");
-  const mostrar = (i) => {
-    const p = pontos[i];
-    const xv = m.e + i * passo, yv = m.t + (1 - p.valor / max) * (A - m.t - m.b);
-    const esq = (xv / L) * 100, topo = (yv / A) * 100;
-    ponto.hidden = false; dica.hidden = false; guia.style.display = "";
-    ponto.style.left = `${esq}%`; ponto.style.top = `${topo}%`;
-    guia.setAttribute("x1", xv); guia.setAttribute("x2", xv);
-    dica.innerHTML = `<span class="grafico__dica-data">${p.titulo}</span><strong>${moeda(p.valor)}</strong><span class="grafico__dica-vendas">${p.vendas ? `${p.vendas} ${p.vendas === 1 ? "venda" : "vendas"}` : "Sem vendas"}</span>`;
-    dica.style.left = `${esq}%`; dica.style.top = `${topo}%`;
-    /* Perto das bordas a etiqueta vira para dentro, para não sair do cartão */
-    dica.classList.toggle("grafico__dica--esq", esq > 78);
-    dica.classList.toggle("grafico__dica--dir", esq < 22);
-    dica.classList.toggle("grafico__dica--baixo", topo < 30);
-  };
-  const esconder = () => { ponto.hidden = true; dica.hidden = true; guia.style.display = "none"; };
-  const mover = (e) => {
-    const r = caixa.getBoundingClientRect();
-    const xv = ((e.clientX - r.left) / r.width) * L;
-    mostrar(Math.min(pontos.length - 1, Math.max(0, Math.round((xv - m.e) / passo))));
-  };
-  caixa.addEventListener("pointermove", mover);
-  caixa.addEventListener("pointerdown", mover);
-  caixa.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") esconder(); });
-}
-
-function renderGrafico() {
-  const alvo = $("#cardGrafico");
-  if (!alvo) return;
-  const g = relatorio().grafico || {};
-  const pontos = (g[periodoGrafico] || []).length ? g[periodoGrafico] : [{ rotulo: "Hoje", data: "", titulo: "Hoje", valor: 0, vendas: 0 }, { rotulo: "", data: "", titulo: "", valor: 0, vendas: 0 }];
-  const per = PERIODOS_GRAFICO[periodoGrafico];
-  const total = pontos.reduce((s, d) => s + d.valor, 0);
-  const melhor = pontos.reduce((a, b) => (b.valor > a.valor ? b : a), pontos[0]);
-  alvo.innerHTML = `
-    <div class="painel-card__topo grafico__topo">
-      <div class="pilha"><h3>${per.titulo}</h3>
-        <span class="pequeno suave">Total de <b class="num">${moeda(total)}</b> · média de ${moeda(total / pontos.length)} ${per.media}${melhor.valor > 0 ? ` · melhor: ${melhor.titulo.replace(/^Hoje, /, "")} (${moeda(melhor.valor)})` : ""}</span></div>
-      <div class="segmentado segmentado--sm" role="tablist" aria-label="Período do gráfico">
-        ${Object.entries(PERIODOS_GRAFICO).map(([id, p]) => `<button type="button" role="tab" data-periodo="${id}" class="${id === periodoGrafico ? "ativo" : ""}" aria-selected="${id === periodoGrafico}">${p.botao}</button>`).join("")}
-      </div>
-    </div>
-    <div class="grafico">${graficoLinha(pontos)}</div>`;
-  /* Tela larga (TV, monitor grande): o desenho acompanha a largura do cartão, sem esticar as letras */
-  if (larguraDoDesenho(GRAF, alvo.querySelector(".grafico"), 230)) return renderGrafico();
-  ligarDicaGrafico(alvo.querySelector(".grafico"), pontos);
-  alvo.querySelectorAll("[data-periodo]").forEach((b) => b.addEventListener("click", () => {
-    periodoGrafico = b.dataset.periodo;
-    try { localStorage.setItem("fomito.periodoGrafico", periodoGrafico); } catch {}
-    renderGrafico();
-  }));
-}
-
-/* Comparação com ontem: "+12% vs. ontem". menorMelhor = tempo de preparo (cair é bom) */
-function variacao(hoje, ontem, menorMelhor = false) {
-  if (!ontem || hoje == null) return `<span class="variacao">${ontem === 0 || ontem == null ? "Sem dados de ontem" : ""}</span>`;
-  const pct = Math.round(((hoje - ontem) / ontem) * 100);
-  const sobe = pct >= 0;
-  const bom = menorMelhor ? !sobe : sobe;
-  return `<span class="variacao ${bom ? "bom" : "ruim"}">${icone(sobe ? "sobe" : "desce")}<b>${sobe ? "+" : "−"}${Math.abs(pct)}%</b> vs. ontem</span>`;
-}
-
-/* ---------- Visão geral: saldo atual de cada caixa (pedido do dono, 02/12/2026) ----------
-   Vem do estado (caixa.novo.caixas), então se atualiza sozinho a cada movimento. Valores em centavos.
-   Resumido (pedido do dono, 05/12/2026): só o saldo de cada caixa, sem dividir em dinheiro, cartão e Pix.
-   O tipo do caixa vai em letra pequena embaixo do nome (como na página Caixas), sem coluna própria. */
+/* O tipo de cada caixa (a página Caixas usa: caixa.js) */
 const TIPOS_CAIXA = { dinheiro_fisico: "Dinheiro físico", conta_bancaria: "Conta bancária", carteira_digital: "Maquininha / carteira digital", app_delivery: "App de delivery", entregador: "Caixa do entregador", outro: "Outro" };
-function cardSaldosCaixas() {
-  const caixas = Fomito.estado.caixa?.novo?.caixas || [];
-  if (!caixas.length) return "";
-  const reais = (c) => moeda((Number(c) || 0) / 100);
-  const total = caixas.reduce((s, c) => s + (Number(c.saldo) || 0), 0);
-  const situacao = (c) => (!c.controlaSessao ? `<span class="tag tag--cinza">Sempre disponível</span>`
-    : c.aberto ? `<span class="tag tag--verde">Aberto</span>` : `<span class="tag tag--vermelho">Fechado</span>`);
-  return `
-    <div class="card painel-card">
-      <div class="painel-card__topo">
-        <h3>Saldo dos caixas</h3>
-        <button class="btn btn--contorno btn--sm" onclick="abrirSecao('movimentacoes')">Ver movimentações ${icone("seta", "ic--sm")}</button>
-      </div>
-      <div class="tabela-rolagem"><table class="tabela">
-        <thead><tr><th>Caixa</th><th>Situação</th><th class="dir">Saldo atual</th></tr></thead>
-        <tbody>
-          ${caixas.map((c) => `
-            <tr><td><span class="pilha" style="gap:0"><span class="forte">${Fomito.esc(c.nome)}</span>${TIPOS_CAIXA[c.tipo] ? `<span class="pequeno fraco">${TIPOS_CAIXA[c.tipo]}</span>` : ""}</span></td><td>${situacao(c)}</td>
-              <td class="dir num forte ${c.saldo < 0 ? "valor-saida" : ""}">${reais(c.saldo)}</td></tr>`).join("")}
-        </tbody>
-        <tfoot><tr><td class="forte" colspan="2">Saldo total dos caixas</td>
-          <td class="dir num forte ${total < 0 ? "valor-saida" : ""}">${reais(total)}</td></tr></tfoot>
-      </table></div>
-    </div>`;
-}
-
-function renderDashboard() {
-  const r = relatorio();
-  const h = r.hoje, o = r.ontem;
-  const kpis = [
-    { rotulo: "Pedidos hoje", valor: String(h.pedidos ?? 0), icone: "pedidos", v: variacao(h.pedidos, o.pedidos) },
-    { rotulo: "Faturamento hoje", valor: moeda(h.faturamento || 0), icone: "moeda", v: variacao(h.faturamento, o.faturamento) },
-    { rotulo: "Ticket médio", valor: moeda(h.ticket || 0), icone: "alvo", v: variacao(h.ticket, o.ticket) },
-    { rotulo: "Tempo médio de preparo", valor: h.preparo != null ? `${h.preparo} min` : "-", icone: "relogio", v: variacao(h.preparo, o.preparo, true) },
-  ];
-  const categorias = r.categorias;
-  const maisVendidos = r.maisVendidos;
-
-  $('[data-secao="dashboard"].secao').innerHTML = `
-    <div class="kpis">
-      ${kpis.map((k) => `
-        <div class="card kpi">
-          <div class="kpi__rotulo">${k.rotulo}${icone(k.icone)}</div>
-          <div class="kpi__valor">${k.valor}</div>
-          ${k.v}
-        </div>`).join("")}
-    </div>
-
-    ${cardSaldosCaixas()}
-
-    <div class="duas-colunas">
-      <div class="card painel-card" id="cardGrafico"></div>
-      <div class="card painel-card">
-        <h3>Vendas por categoria <span class="pequeno fraco" style="font-weight:400">hoje</span></h3>
-        ${categorias.map(([nome, pct]) => `
-          <div class="barra-cat">
-            <div class="entre pequeno"><span>${nome}</span><span class="suave num">${pct}%</span></div>
-            <div class="barra-cat__trilho"><span style="width:${pct}%"></span></div>
-          </div>`).join("")}
-        <div class="divisao-canal">
-          <div><span class="pequeno suave">Entrega</span><strong>${r.entrega}%</strong></div>
-          <div><span class="pequeno suave">Retirada</span><strong>${r.retirada ?? 0}%</strong></div>
-          <div><span class="pequeno suave">Mesas</span><strong>${r.local}%</strong></div>
-          <div><span class="pequeno suave">Frente de caixa</span><strong>${r.frente ?? 0}%</strong></div>
-        </div>
-      </div>
-    </div>
-
-    <div class="duas-colunas">
-      <div class="card painel-card">
-        <div class="painel-card__topo"><h3>Últimos pedidos</h3><button class="btn btn--contorno btn--sm" onclick="abrirSecao('pedidos')">Ver todos ${icone("seta", "ic--sm")}</button></div>
-        <div class="tabela-rolagem"><table class="tabela">
-          <thead><tr><th>Pedido</th><th>Cliente</th><th>Tipo</th><th>Status</th><th class="dir">Total</th></tr></thead>
-          <tbody>
-            ${lerPedidos().slice(0, 5).map((p) => `
-              <tr><td class="forte num">#${p.num}</td><td>${nomeDoCliente(p)}</td>
-              <td>${seloDoPedido(p)}</td>
-              <td>${tagStatus(p.status)}</td><td class="dir preco">${moeda(totalPedido(p))}</td></tr>`).join("") || `<tr><td colspan="5" class="suave" style="text-align:center;padding:24px">Nenhum pedido registrado hoje.</td></tr>`}
-          </tbody>
-        </table></div>
-      </div>
-      <div class="card painel-card">
-        <h3>Mais vendidos hoje</h3>
-        <div class="ranking">
-          ${maisVendidos.map(([id, qtd], i) => {
-            const p = Fomito.produto(id);
-            return `<div class="ranking__item"><span class="ranking__pos">${i + 1}</span>${Fomito.foto(p, 36)}<span style="flex:1" class="forte">${p.nome}</span><span class="suave pequeno num">${qtd} un.</span></div>`;
-          }).join("") || `<p class="pequeno suave">As vendas de hoje aparecem aqui.</p>`}
-        </div>
-      </div>
-    </div>`;
-  renderGrafico();
-}
 
 /* Tipo do pedido sempre explícito, com ícone próprio (não confunde com quem lançou):
-   Entrega · Rua, Retirada, Comer no local. Sem etiqueta e sem cor (item 15). */
+   Entrega · Rua, Retirada, Mesa. Sem etiqueta e sem cor (item 15). Design (lote 1): o canal é "Mesa" em todo lugar */
 const TIPOS_PEDIDO = {
   entrega: { nome: "Entrega", icone: "entrega" },
   retirada: { nome: "Retirada", icone: "loja" },
-  local: { nome: "Comer no local", icone: "mesa" },
-  frente: { nome: "Frente de caixa", icone: "loja" }, // venda direta no balcão (Etapa 3)
+  local: { nome: "Mesa", icone: "mesa" },
+  frente: { nome: "Frente de caixa", icone: "registradora" }, // venda direta no balcão (Etapa 3)
 };
 /* completo: o texto inteiro (endereço) no title, para quando o cartão estreito corta o detalhe com reticências */
 function seloTipo(tipo, detalhe = "", completo = "") {
@@ -575,9 +388,11 @@ function idadePedido(p) {
   return dias === 1 ? `feito ontem às ${hora}` : `feito em ${feito.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}`;
 }
 
-function tagStatus(status) {
+/* modo: com "entrega", o pedido concluído aparece como "Entregue" (Design, lote 1: "Entregue" só na entrega com motoboy) */
+function tagStatus(status, modo) {
   const mapa = { novo: ["laranja", "Novo"], preparo: ["amarelo", "Em preparo"], pronto: ["roxo", "Pronto"], rota: ["roxo", "Em rota"], concluido: ["verde", "Concluído"], cancelado: ["vermelho", "Cancelado"] };
-  const [cor, texto] = mapa[status];
+  const [cor] = mapa[status];
+  const texto = Fomito.pedidos.nomeStatus(status, modo) || mapa[status][1];
   return `<span class="tag tag--${cor}">${texto}</span>`;
 }
 
@@ -589,7 +404,7 @@ function acaoDoPedido(p) {
   /* Lote 10: pedido só com itens sem cozinha (ex.: bebidas): ao aceitar, já fica pronto */
   if (p.status === "novo") return soSemCozinha(p) ? { texto: "Aceitar e marcar pronto", proximo: "pronto" } : { texto: "Iniciar", proximo: "preparo" };
   if (p.status === "preparo") return { texto: "Marcar pronto", proximo: "pronto" };
-  if (p.status === "pronto" && p.modo === "local") return { texto: "Confirmar retirada", proximo: "concluido" };
+  if (p.status === "pronto" && p.modo === "local" && veValores()) return { texto: "Confirmar retirada", proximo: "concluido" }; // a retirada recebe: sem valores, fica com quem recebe
   return null;
 }
 
@@ -640,7 +455,7 @@ function motivoCancelado(p) {
    dois botões com a mesma função). O "Já foi pago" do Lançar pedido continua (pedido.js). */
 const emAberto = (p) => !["concluido", "cancelado"].includes(p.status);
 const pagoAntes = (p) => Fomito.pedidos.pagoAntes(p);
-const podePagamento = (p) => emAberto(p) && !pagoAntes(p) && p.pag !== "convenio" && pode("tela.pedidos"); // Etapa 4: registrar o pagamento é de Pedidos
+const podePagamento = (p) => emAberto(p) && !pagoAntes(p) && p.pag !== "convenio" && pode("tela.pedidos") && veValores(); // Etapa 4: registrar o pagamento é de Pedidos
 const NOME_AJUSTE = { desconto: "Desconto", acrescimo: "Acréscimo" };
 const textoAjuste = (a) => `${NOME_AJUSTE[a.tipo]} de ${moeda(a.valor)}${a.percentual ? ` (${String(a.percentual).replace(".", ",")}%)` : ""}`;
 function seloPagamento(p) {
@@ -651,6 +466,8 @@ function seloPagamento(p) {
     + (pagoAntes(p) ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Pagamento recebido: <b>${moeda(Fomito.pedidos.valorPago(p))}</b> em ${String(forma).toLowerCase()}${p.trocoDado ? `, troco de ${moeda(p.trocoDado)}` : ""} · ${Fomito.esc(p.pagoPor)} às ${Fomito.pedidos.hora(p.pagoEm)}. Não cobrar novamente.</span></div>` : "");
 }
 
+/* Sem valores (Cozinha): no lugar do preço, quantos itens o pedido tem */
+const qtdItensTexto = (n) => `<span class="pequeno fraco">${n} ${n === 1 ? "item" : "itens"}</span>`;
 function cardPedido(p) {
   const forma = Fomito.formaPag(p.pag) || { icone: "dinheiro", nome: "Pagamento" };
   const acao = acaoDoPedido(p);
@@ -665,12 +482,12 @@ function cardPedido(p) {
       <div class="entre"><span class="forte num">#${p.num}</span><span class="pequeno fraco">${idadePedido(p)}</span></div>
       <div class="entre pedido__cliente"><span class="forte" title="${Fomito.esc(nomeDoCliente(p))}">${nomeDoCliente(p)}</span>${seloDoPedido(p)}</div>
       <div class="pedido__itens">${p.itens.map((item) => `<div class="pedido__item"><span class="pedido__item-nome"><b class="num">${item[1]}×</b> ${nomeItem(item)}</span>${Fomito.ajustesItemHtml(item)}</div>`).join("")}</div>
-      ${!emAberto(p) || pagoAntes(p) ? "" : `<div class="pedido__pag">${pagamento}</div>`}
+      ${!emAberto(p) || pagoAntes(p) || !veValores() ? "" : `<div class="pedido__pag">${pagamento}</div>`}
       ${seloPagamento(p)}${situacaoEntrega(p)}${motivoCancelado(p)}
       ${p.editadoEm && p.status === "novo" ? `<div class="pedido__editado">${icone("editar", "ic--sm")}<span>Editado${p.editadoPor ? ` por ${Fomito.esc(p.editadoPor)}` : ""} às ${Fomito.pedidos.hora(p.editadoEm)}</span></div>` : ""}
       ${p.whats && !["concluido", "cancelado"].includes(p.status) ? `<div class="pedido__whats">${icone("whatsapp", "ic--sm")}<span>WhatsApp enviado: ${p.whats}</span></div>` : ""}
-      <div class="entre"><span class="preco">${p.ajustePedido && emAberto(p) ? `<s class="fraco pequeno">${moeda(totalPedido(p))}</s> ${moeda(cobrar)}` : moeda(totalPedido(p))}</span>
-        <span class="linha" style="gap:6px">
+      <div class="entre">${veValores() ? `<span class="preco">${p.ajustePedido && emAberto(p) ? `<s class="fraco pequeno">${moeda(totalPedido(p))}</s> ${moeda(cobrar)}` : moeda(totalPedido(p))}</span>` : qtdItensTexto(Fomito.pedidos.qtdItens(p))}
+        <span class="linha gap-6">
           ${p.status === "cancelado" ? `<span class="tag tag--vermelho">Cancelado</span>` : ""}
           ${pagoAntes(p) && emAberto(p) ? `<span class="tag tag--verde">Pago</span>` : ""}
           ${podePagamento(p) ? `<button class="btn-icone ${p.ajustePedido ? "btn-icone--ativo" : ""}" data-pagamento="${p.num}" aria-label="Pagamento do pedido ${p.num}" title="Pagamento">${icone("moeda", "ic--sm")}</button>` : ""}
@@ -692,7 +509,7 @@ function cardPedido(p) {
    em Novos escondido pelo filtro, a barra avisa com o botão "Mostrar tudo". */
 const FILTRO_PED_PADRAO = { tipo: "", pagamento: "", ordem: "antigos", busca: "" };
 const FILTRO_PED_OPCOES = {
-  tipo: [["", "Todos"], ["entrega", "Entrega"], ["retirada", "Retirada"], ["mesa", "Comer no local"], ["frente", "Frente de caixa"]],
+  tipo: [["", "Todos"], ["entrega", "Entrega"], ["retirada", "Retirada"], ["mesa", "Mesa"], ["frente", "Frente de caixa"]],
   pagamento: [["", "Todos"], ["cobrar", "A cobrar"], ["pago", "Já pago"]],
   ordem: [["antigos", "Mais antigos primeiro"], ["recentes", "Mais recentes primeiro"]],
 };
@@ -704,6 +521,7 @@ function filtroPed() {
   try { Object.assign(filtroPedAtual, JSON.parse(localStorage.getItem(chaveFiltroPed()) || "{}")); } catch { /* sem armazenamento */ }
   /* Valor salvo que não existe mais volta para o padrão */
   for (const k of ["tipo", "pagamento", "ordem"]) if (!FILTRO_PED_OPCOES[k].some(([id]) => id === filtroPedAtual[k])) filtroPedAtual[k] = FILTRO_PED_PADRAO[k];
+  if (!veValores()) filtroPedAtual.pagamento = ""; // sem valores (Cozinha), o filtro de pagamento não aparece
   filtroPedAtual.busca = ""; // a busca não volta de uma visita anterior
   return filtroPedAtual;
 }
@@ -772,7 +590,7 @@ function barraFiltroPedidos() {
     <div class="card painel-card fin-filtros ped-filtros">
       <div class="fin-filtros__linha">
         <div class="fin-filtro"><span>Tipo</span>${chips("tipo")}</div>
-        <div class="fin-filtro"><span>Pagamento</span>${chips("pagamento")}</div>
+        ${veValores() ? `<div class="fin-filtro"><span>Pagamento</span>${chips("pagamento")}</div>` : ""}
         <label class="fin-filtro"><span>Ordem</span><select class="input" data-ordem-ped>${FILTRO_PED_OPCOES.ordem.map(([id, nome]) => `<option value="${id}">${nome}</option>`).join("")}</select></label>
         <label class="fin-filtro fin-filtro--busca"><span>Buscar</span><div class="fech-busca">${icone("busca", "ic--sm")}<input class="input" type="search" maxlength="60" placeholder="Número, nome ou celular" data-busca-ped></div></label>
         <button type="button" class="link pequeno ped-filtros__limpar" data-limpar-ped hidden>Limpar filtros</button>
@@ -860,10 +678,9 @@ function renderPedidos() {
   /* A moldura (ação, filtro, setas e o quadro) é desenhada uma vez; depois só o miolo do quadro muda */
   if (!$(".ped-filtros", secao)) {
     secao.innerHTML = `
-      <div class="pagina-acoes"><button class="btn btn--primario btn--sm" data-lancar-pedido>${icone("mais", "ic--sm")} Lançar pedido</button></div>
+      ${veValores() ? `<div class="pagina-acoes"><button class="btn btn--primario btn--sm" data-lancar-pedido>${icone("mais", "ic--sm")} Lançar pedido</button></div>` : ""}
       ${barraFiltroPedidos()}
-      <div class="kanban-topo" hidden>
-        <span class="pequeno fraco">Arraste o quadro ou use as setas para ver as outras colunas</span>
+      <div class="kanban-topo" hidden title="Arraste o quadro ou use as setas para ver as outras colunas">
         <button class="btn-icone" data-kanban-ir="-1" aria-label="Ver as colunas da esquerda" title="Colunas da esquerda">${icone("esquerda", "ic--sm")}</button>
         <button class="btn-icone" data-kanban-ir="1" aria-label="Ver as colunas da direita" title="Colunas da direita">${icone("seta", "ic--sm")}</button>
       </div>
@@ -908,7 +725,7 @@ async function janelaPagamentoPedido(p) {
 /** Resumo do valor do pedido, usado nas janelas de pagamento */
 function resumoValorPedido(p) {
   const a = p.ajustePedido;
-  return `<div class="pilha" style="gap:4px">
+  return `<div class="pilha gap-4">
     <div class="entre"><span class="suave">Valor do pedido</span><span class="num">${moeda(totalPedido(p))}</span></div>
     ${a ? `<div class="entre pequeno ${a.tipo === "desconto" ? "texto-desconto" : "texto-amais"}"><span>${textoAjuste(a)} · ${Fomito.esc(a.motivo)}</span><span class="num">${a.tipo === "desconto" ? "−" : "+"} ${moeda(a.valor)}</span></div>` : ""}
     <div class="entre"><span class="forte">Valor a cobrar</span><span class="preco">${moeda(Fomito.pedidos.aCobrar(p))}</span></div>
@@ -928,12 +745,12 @@ function escolherAcaoPagamento(p) {
   return Fomito.dialogo({
     titulo: `Pagamento do pedido #${p.num}`,
     topo: `${resumoValorPedido(p)}
-      <div class="pilha" style="gap:8px">${opcoes.map(([id, ic, titulo, desc]) => `
-        <button type="button" class="opcao" data-acao-pagamento="${id}" style="justify-content:flex-start;text-align:left">
+      <div class="pilha gap-8">${opcoes.map(([id, ic, titulo, desc]) => `
+        <button type="button" class="opcao" data-acao-pagamento="${id}" style="justify-content:flex-start;text-align:left" title="${desc}">
           <span class="opcao__icone">${icone(ic, "ic--sm")}</span>
-          <span class="pilha" style="gap:0"><span class="opcao__titulo">${titulo}</span><span class="pequeno fraco">${desc}</span></span>
+          <span class="opcao__titulo">${titulo}</span>
         </button>`).join("")}</div>`,
-    cancelar: "Fechar",
+    cancelar: "Cancelar",
   }, (camada) => {
     camada.querySelector("[type=submit]").hidden = true;
     camada.addEventListener("click", (e) => {
@@ -971,7 +788,7 @@ async function janelaAjustePedido(p, tipo) {
       ${outro ? `<p class="pequeno fraco">O ${NOME_AJUSTE[outro.tipo].toLowerCase()} atual (${moeda(outro.valor)}) será substituído.</p>` : ""}`,
     campos: [
       { id: "modo", rotulo: `${nome} em`, tipo: "select", opcoes: [["valor", "R$ (valor)"], ["percentual", "% (porcentagem)"]], valor: atual?.percentual ? "percentual" : "valor" },
-      { id: "valor", rotulo: "Valor", tipo: "moeda", obrigatorio: true, valor: atual ? String(atual.percentual ?? atual.valor).replace(".", ",") : "", placeholder: "Ex.: 5,00 ou 10",
+      { id: "valor", rotulo: "Valor", tipo: "numero", obrigatorio: true, valor: atual ? String(atual.percentual ?? atual.valor).replace(".", ",") : "", placeholder: "Ex.: 5,00 ou 10", // em R$ ou em %: sem o "R$" fixo
         validar: (v) => (Fomito.valor(v) > 0 ? null : `Informe o valor do ${nome.toLowerCase()}.`) },
       { id: "motivo", rotulo: "Motivo", obrigatorio: true, valor: atual?.motivo || "", placeholder: tipo === "desconto" ? "Ex.: cliente fiel, atraso na entrega" : "Ex.: item adicional solicitado", max: 200,
         validar: (v) => (v.length >= 3 ? null : `Informe o motivo do ${nome.toLowerCase()}.`),
@@ -981,7 +798,7 @@ async function janelaAjustePedido(p, tipo) {
     foco: false,
     aoDigitar: (v, camada) => { camada.querySelector("#previaAjuste").innerHTML = previa(v); },
   }, (camada) => {
-    camada.querySelector(".form-erro").insertAdjacentHTML("beforebegin", `<div id="previaAjuste" class="pilha" style="gap:6px"></div>`);
+    camada.querySelector(".form-erro").insertAdjacentHTML("beforebegin", `<div id="previaAjuste" class="pilha gap-6"></div>`);
     const ler = () => ({ modo: camada.querySelector("#dlg-modo").value, valor: camada.querySelector("#dlg-valor").value });
     camada.querySelector("#previaAjuste").innerHTML = previa(ler());
     camada.querySelector("#dlg-modo").addEventListener("change", () => { camada.querySelector("#previaAjuste").innerHTML = previa(ler()); });
@@ -1157,7 +974,7 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
   const notas = () => { const v = valor(); return [...new Set([trocoCombinado, Math.ceil(v / 10) * 10, Math.ceil(v / 50) * 50, Math.ceil(v / 100) * 100])].filter((n) => n && n > v).slice(0, 3); };
   const caixaAberto = () => !!Fomito.caixa.aberto();
   const problema = () => {
-    if (!caixaAberto()) return "O caixa está fechado. Abra o caixa (menu Caixa) para registrar o pagamento.";
+    if (!caixaAberto()) return "O caixa está fechado. Abra o caixa em Caixa › Caixas para registrar o pagamento.";
     if (comAjuste && AV.problema(aj, total)) return AV.problema(aj, total);
     if (!(valor() > 0)) return "Informe o valor.";
     if (valorEditavel && valor() > total + 0.005) return `O valor não pode ultrapassar ${moeda(total)}.`;
@@ -1212,16 +1029,15 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
     const desenhar = () => {
       camada.innerHTML = `
         <div class="folha receber" style="--largura:460px">
-          <div class="folha__topo"><div class="pilha" style="gap:2px"><h2>${Fomito.esc(titulo)}</h2><span class="pequeno suave">${Fomito.esc(subtitulo)}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+          <div class="folha__topo"><div class="pilha gap-2"><h2>${Fomito.esc(titulo)}</h2><span class="pequeno suave">${Fomito.esc(subtitulo)}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
           <div class="receber__total"><span class="rotulo">${rotuloTotal}</span><span class="preco">${moeda(total)}</span>${combinado ? `<span class="pequeno suave">${combinado}</span>` : ""}</div>
           ${comAjuste ? AV.html(aj, total) : ""}
           ${valorEditavel ? `
-            <div class="campo"><label for="valorPagamento">Valor pago pelo cliente agora</label>
-              <input class="input num" id="valorPagamento" inputmode="decimal" value="${r.valor}">
-              <span class="pequeno fraco">Para pagamento parcial, reduza o valor.</span></div>` : ""}
-          ${descontoConvenio ? `<div id="blocoFalta" class="pilha" style="gap:10px">${blocoFalta()}</div>` : ""}
+            <div class="campo"><label for="valorPagamento" title="Para pagamento parcial, reduza o valor.">Valor pago pelo cliente agora</label>
+              ${Fomito.campoMoeda(`<input class="input num" id="valorPagamento" inputmode="decimal" value="${r.valor}">`)}</div>` : ""}
+          ${descontoConvenio ? `<div id="blocoFalta" class="pilha gap-10">${blocoFalta()}</div>` : ""}
           ${convenio
-            ? `<div class="aviso aviso--convenio">${icone("conta", "ic--sm")}<span><b>Convênio:</b> não realize cobrança. O valor será lançado na conta do cliente na loja.</span></div>`
+            ? `<div class="aviso aviso--convenio">${icone("convenio", "ic--sm")}<span><b>Convênio:</b> não realize cobrança. O valor será lançado na conta do cliente na loja.</span></div>`
             : `${formaVale || !avisarForma ? "" : `<div class="aviso">${icone("info", "ic--sm")}<span>A forma ${Fomito.esc(Fomito.nomeForma(forma))} foi desligada; escolha outra.</span></div>`}
               <div class="campo"><span class="rotulo-campo">Forma de pagamento</span>
                 <div class="formas-painel">
@@ -1230,7 +1046,7 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
               ${CR.html(r.forma, pessoa, r.caixa)}`}
           ${r.forma === "dinheiro" ? `
             <div class="campo"><label for="recebidoPagamento">Valor recebido em dinheiro <span class="obrigatorio">*</span></label>
-              <input class="input num ${r.recebido ? "" : "input--pendente"}" id="recebidoPagamento" inputmode="decimal" placeholder="Valor entregue pelo cliente" value="${r.recebido}">
+              ${Fomito.campoMoeda(`<input class="input num ${r.recebido ? "" : "input--pendente"}" id="recebidoPagamento" inputmode="decimal" placeholder="Valor entregue pelo cliente" value="${r.recebido}">`)}
               <div class="notas" id="notasPagamento">${botoesNotas()}</div>
             </div>
             <div id="caixaTroco">${blocoTroco()}</div>` : ""}
@@ -1299,11 +1115,19 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
 }
 
 /* Janela com a prévia do cupom de 80mm. Ao aceitar, já manda imprimir. */
+/* Revisão do perfil Cozinha (decisão do dono, 07/12): a notinha impressa sai sempre completa (endereço, celular, total, forma e
+   troco), porque vai com a sacola para o motoboy. Pedido sem valores (a cozinha): a prévia na tela continua sem valores e a
+   impressão pede o pedido completo ao servidor (GET /pedidos/:num/impressao), só para montar a notinha (nada fica guardado). */
+const pedidoParaImprimir = async (p) => (p.semValores ? Fomito.pedidos.completar(await Fomito.api("GET", `/pedidos/${p.num}/impressao`)) : comTotal(p));
+async function imprimirPedido(p) {
+  try { alertas.imprimirCupom(await pedidoParaImprimir(p)); }
+  catch (err) { toast(err.message || "Não foi possível imprimir o cupom. Tente novamente.", "info"); }
+}
 function mostrarCupom(p, aoAceitar) {
   janelaCupom({
     titulo: aoAceitar ? (p.semCozinha ? "Pedido aceito" : "Pedido iniciado") : "Cupom do pedido",
     texto: alertas.textoCupom(comTotal(p)),
-    imprimir: () => alertas.imprimirCupom(comTotal(p)),
+    imprimir: () => imprimirPedido(p),
     aoAceitar,
   });
 }
@@ -1326,7 +1150,7 @@ function janelaCupom({ titulo, texto, imprimir, aoAceitar }) {
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--centro";
   camada.innerHTML = `
-    <div class="folha" style="--largura:420px;display:flex;flex-direction:column;gap:16px">
+    <div class="folha gap-16" style="--largura:420px;display:flex;flex-direction:column">
       <div class="folha__topo">
         <div class="pilha"><h2>${titulo}</h2>
           <span class="pequeno suave">${aoAceitar ? "Cupom enviado para a impressora térmica (80mm)." : "Prévia na largura da impressora térmica (80mm)."}</span></div>
@@ -1334,10 +1158,7 @@ function janelaCupom({ titulo, texto, imprimir, aoAceitar }) {
       </div>
       <div class="cupom"><pre>${texto.replace(/</g, "&lt;")}</pre></div>
 
-      <div class="linha" style="gap:10px">
-        <button class="btn btn--contorno" data-imprimir style="flex:1">${icone("impressora", "ic--sm")} ${aoAceitar ? "Imprimir novamente" : "Imprimir"}</button>
-        <button class="btn btn--primario" data-fechar style="flex:1">Fechar</button>
-      </div>
+      <button class="btn ${aoAceitar ? "btn--contorno" : "btn--primario"} btn--bloco" data-imprimir>${icone("impressora", "ic--sm")} ${aoAceitar ? "Imprimir novamente" : "Imprimir"}</button>
     </div>`;
   document.body.appendChild(camada);
   const fechar = () => { camada.remove(); document.removeEventListener("keydown", aoTeclar); };
@@ -1469,17 +1290,17 @@ function configMarca() {
       <div class="card painel-card">
         <h3>Identidade do restaurante</h3>
         <div class="form-grade">
-          <div class="campo"><label for="mNome">Nome do restaurante</label><input id="mNome" class="input" data-marca="nome" value="${m.nome}"></div>
-          <div class="campo"><label for="mSlogan">Frase de apresentação</label><input id="mSlogan" class="input" data-marca="slogan" value="${m.slogan}"></div>
+          <div class="campo"><label for="mNome">Nome do restaurante</label><input id="mNome" class="input" data-marca="nome" value="${Fomito.esc(m.nome)}"></div>
+          <div class="campo"><label for="mSlogan">Frase de apresentação</label><input id="mSlogan" class="input" data-marca="slogan" value="${Fomito.esc(m.slogan)}"></div>
         </div>
         <div class="campo">
           <label>Logo</label>
           <div class="logo-envio">
             <span class="logo-envio__previa">${Fomito.config.simbolo(m)}</span>
-            <div class="pilha" style="gap:6px">
+            <div class="pilha gap-6">
               <label class="btn btn--contorno btn--sm" for="mLogo" title="Sem logo, aparece a inicial do nome">${icone("fotos", "ic--sm")} Enviar imagem</label>
               <input type="file" id="mLogo" accept="image/*" hidden>
-              ${m.logo ? `<button class="btn btn--sm" id="mLogoRemover" style="color:var(--vermelho-escuro)">Remover logo</button>` : ""}
+              ${m.logo ? `<button class="btn btn--sm btn--perigo-texto" id="mLogoRemover">Remover logo</button>` : ""}
             </div>
           </div>
         </div>
@@ -1517,12 +1338,12 @@ function previaApp(m) {
   Fomito.config.carregarFonte(m.fonteTexto);
   return `
     <div class="previa-app__topo" style="background:${Fomito.config.misturar(m.corPrincipal, "#000000", 0.42)}">
-      <span class="logo" style="background:#fff;padding:5px 10px 5px 5px;border-radius:999px">${Fomito.config.simbolo(m)}<span class="logo__nome" style="font-family:'${m.fonteTitulo}',system-ui,sans-serif;color:${m.corPrincipal};font-size:15px">${m.nome}</span></span>
+      <span class="logo" style="background:#fff;padding:5px 10px 5px 5px;border-radius:999px">${Fomito.config.simbolo(m)}<span class="logo__nome" style="font-family:'${Fomito.esc(m.fonteTitulo)}',system-ui,sans-serif;color:${m.corPrincipal};font-size:15px">${Fomito.esc(m.nome)}</span></span>
     </div>
-    <div class="previa-app__corpo" style="font-family:'${m.fonteTexto}',system-ui,sans-serif">
-      <strong style="font-family:'${m.fonteTitulo}',system-ui,sans-serif;font-size:20px">${m.nome}</strong>
-      <span class="pequeno suave">${m.slogan}</span>
-      <div class="previa-app__item">${Fomito.foto(p, 56)}<div class="pilha" style="flex:1"><b>${p.nome}</b><span class="pequeno" style="color:${m.corPrincipal};font-weight:600">${moeda(p.preco)}</span></div>
+    <div class="previa-app__corpo" style="font-family:'${Fomito.esc(m.fonteTexto)}',system-ui,sans-serif">
+      <strong style="font-family:'${Fomito.esc(m.fonteTitulo)}',system-ui,sans-serif;font-size:18px">${Fomito.esc(m.nome)}</strong>
+      <span class="pequeno suave">${Fomito.esc(m.slogan)}</span>
+      <div class="previa-app__item">${Fomito.foto(p, 56)}<div class="pilha flex-1"><b>${p.nome}</b><span class="pequeno" style="color:${m.corPrincipal};font-weight:600">${moeda(p.preco)}</span></div>
         <span class="tag" style="background:${Fomito.config.misturar(m.corDestaque, "#FFFFFF", 0.88)};color:${Fomito.config.misturar(m.corDestaque, "#000000", 0.25)}">Mais pedido</span></div>
       <button class="btn btn--bloco" style="background:${m.corPrincipal};color:#fff">Ver sacola · ${moeda(29.9)}</button>
     </div>`;
@@ -1570,7 +1391,7 @@ function configWhatsApp() {
           <span class="tag ${w.conectado ? "tag--verde" : "tag--cinza"}">${w.conectado ? "Conectado" : "Desconectado"}</span>
         </div>
         ${w.conectado
-          ? `<div class="whats-conectado" title="Pronto para enviar as mensagens automáticas">${icone("whatsapp")}<b class="num" style="flex:1">${w.numero ? `+${w.numero}` : "Número conectado"}</b><button class="btn btn--contorno btn--sm" id="wDesconectar">Desconectar</button></div>
+          ? `<div class="whats-conectado" title="Pronto para enviar as mensagens automáticas">${icone("whatsapp")}<b class="num flex-1">${w.numero ? `+${w.numero}` : "Número conectado"}</b><button class="btn btn--contorno btn--sm" id="wDesconectar">Desconectar</button></div>
              <div class="campo"><label for="wTesteNum">Enviar mensagem de teste</label>
                <div class="busca-tel-painel"><input id="wTesteNum" class="input" inputmode="tel" placeholder="(11) 90000-0000"><button class="btn btn--secundario" id="wTeste">Enviar teste</button></div></div>`
           : `<button class="btn btn--primario" id="wConectar" title="Abra o WhatsApp da loja e escaneie o código">${icone("whatsapp", "ic--sm")} Conectar e gerar QR Code</button>
@@ -1611,7 +1432,7 @@ function configImpressao() {
   /* O som liga e desliga só no sino do topo (neste computador); aqui ficam o volume e o teste (07/12, pedido do dono) */
   return `
     <div class="cfg-impressao">
-      <div class="pilha" style="gap:16px">
+      <div class="pilha gap-16">
         <div class="card painel-card">
           <h3>Impressora térmica</h3>
           <div class="config-pag"><span>Imprimir o cupom ao iniciar o pedido</span><label class="interruptor"><input type="checkbox" id="iAuto" aria-label="Imprimir o cupom ao iniciar o pedido" ${imp.aoAceitar ? "checked" : ""}><span></span></label></div>
@@ -1629,7 +1450,7 @@ function configImpressao() {
         </div>
       </div>
       <div class="card painel-card">
-        <div class="painel-card__topo"><h3 title="Toque nas partes sublinhadas do cupom para editar: as palavras em roxo (como TOTAL e Pagamento) e os dados do pedido de exemplo em laranja. O exemplo serve só para teste: não cria pedido, não entra no caixa e não altera o cardápio.">Prévia do cupom</h3><span class="tag tag--cinza" id="etiquetaPapel" title="Largura do papel">${escHtml(imp.largura || "80mm")}</span></div>
+        <div class="painel-card__topo"><h3 title="Clique nas partes sublinhadas do cupom para editar: as palavras em roxo (como TOTAL e Pagamento) e os dados do pedido de exemplo em laranja. O exemplo serve só para teste: não cria pedido, não entra no caixa e não altera o cardápio.">Prévia do cupom</h3><span class="tag tag--cinza" id="etiquetaPapel" title="Largura do papel">${escHtml(imp.largura || "80mm")}</span></div>
         <div class="cupom" id="previaCupom">${editorCupom(exemplo, imp)}</div>
         <div class="cfg-pares">
           <button type="button" class="btn btn--contorno btn--sm" data-pteste-add>${icone("mais", "ic--sm")} Adicionar item</button>
@@ -1649,7 +1470,7 @@ const escHtml = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;");
 /* Pedaços de uma linha do meio: as palavras (rótulos) são editáveis, os dados do pedido não */
 const pedacosEditor = (pedacos, rot) => pedacos.map((x) => (typeof x === "string"
   ? `<span class="cupom__dado">${escHtml(x)}</span>`
-  : `<span class="cupom__rotulo" contenteditable="plaintext-only" spellcheck="false" data-rotulo-cupom="${x.r}" title="Toque para alterar esta palavra">${escHtml(rot[x.r])}</span>`)).join("");
+  : `<span class="cupom__rotulo" contenteditable="plaintext-only" spellcheck="false" data-rotulo-cupom="${x.r}" title="Clique para alterar esta palavra">${escHtml(rot[x.r])}</span>`)).join("");
 const linhaEditor = (x, rot) => (x.col ? `<span>${pedacosEditor(x.col[0], rot)}</span><span>${pedacosEditor(x.col[1], rot)}</span>` : x.p ? pedacosEditor(x.p, rot) : escHtml(x.t));
 
 function editorCupom(pedido, imp) {
@@ -1658,14 +1479,14 @@ function editorCupom(pedido, imp) {
   const ocultas = Object.entries(p.ocultaveis).filter(([k, tem]) => tem && !p.mostrar[k]);
   return `
     <div class="cupom__papel">
-      ${area("topo", p.topo, "Toque para editar o topo (nome, CNPJ, Instagram...)")}
+      ${area("topo", p.topo, "Clique para editar o topo (nome, CNPJ, Instagram...)")}
       <div class="cupom__linha">${"-".repeat(42)}</div>
       <div class="cupom__fixo">
         ${p.meio.map((x) => linhaEditorTeste(x, p, pedido)).join("")}
         ${ocultas.map(([k]) => `<button type="button" class="cupom__mostrar" data-mostrar-linha-cupom="${k}">+ mostrar ${k === "telefoneCliente" ? "telefone" : "endereço"} do cliente</button>`).join("")}
       </div>
       <div class="cupom__linha">${"-".repeat(42)}</div>
-      ${area("fim", p.fim, "Toque para editar o rodapé (agradecimento, promoção...)")}
+      ${area("fim", p.fim, "Clique para editar o rodapé (agradecimento, promoção...)")}
     </div>`;
 }
 function atualizarPreviaCupom() {
@@ -1778,7 +1599,7 @@ function imprimirCupomTeste() {
 }
 /* Dados do pedido de exemplo editáveis direto na prévia (em laranja).
    Cada pedaço editável tem data-cupom-dado com o campo: "num", "cliente", "item.0.nome", "item.0.ad.1"... */
-const dadoTeste = (campo, valor, dica = "Toque para editar") => `<span class="cupom__valor" contenteditable="plaintext-only" spellcheck="false" data-cupom-dado="${campo}" title="${dica}">${escHtml(valor)}</span>`;
+const dadoTeste = (campo, valor, dica = "Clique para editar") => `<span class="cupom__valor" contenteditable="plaintext-only" spellcheck="false" data-cupom-dado="${campo}" title="${dica}">${escHtml(valor)}</span>`;
 const rotuloTeste = (r, rot) => pedacosEditor([{ r }], rot);
 const temRotulo = (x, r) => (x.col ? x.col.flat() : x.p || []).some((q) => q && q.r === r);
 const linhaTeste = (html, col = false, extra = "") => `<div class="cupom__fixo-linha ${col ? "cupom__fixo-linha--col" : ""}">${html}${extra}</div>`;
@@ -1916,7 +1737,7 @@ function configLoja() {
         </div>
       </div>
 
-      <div class="pilha" style="gap:16px">
+      <div class="pilha gap-16">
         <div class="card painel-card">
           <div class="painel-card__topo"><h3>Horário</h3><span class="tag tag--cinza cfg-horario" id="previaFuncionamento" title="Como aparece no cardápio">${escHtml(previaHorario(l))}</span></div>
           <div class="form-grade cfg-horas">
@@ -2192,10 +2013,10 @@ async function conectarWhatsApp() {
     if (!el) return;
     el.hidden = false;
     el.innerHTML = s.qr
-      ? `<div class="qr" title="Aguardando a leitura. O código é atualizado sozinho a cada 20 segundos."><img src="${s.qr}" width="180" height="180" alt="QR Code para conectar o WhatsApp"><div class="pilha" style="gap:4px"><b>Escaneie com o WhatsApp da loja</b><span class="pequeno suave">No celular: WhatsApp › Aparelhos conectados › Conectar um aparelho</span></div></div>`
+      ? `<div class="qr" title="Aguardando a leitura. O código é atualizado sozinho a cada 20 segundos."><img src="${s.qr}" width="180" height="180" alt="QR Code para conectar o WhatsApp"><div class="pilha gap-4"><b>Escaneie com o WhatsApp da loja</b><span class="pequeno suave">No celular: WhatsApp › Aparelhos conectados › Conectar um aparelho</span></div></div>`
       : s.erro
         ? `<div class="aviso">${icone("info", "ic--sm")}<span>${s.erro}</span></div>`
-        : `<div class="pequeno suave linha" style="gap:8px">${icone("relogio", "ic--sm")}Gerando o QR Code...</div>`;
+        : `<div class="pequeno suave linha gap-8">${icone("relogio", "ic--sm")}Gerando o QR Code…</div>`;
   };
   desenhar(await Fomito.acao("POST", "/whatsapp/conectar"));
   clearInterval(esperaWhatsApp);
@@ -2266,7 +2087,7 @@ function listaAvisos() {
   const avisos = [];
   lerPedidos().filter((p) => p.status === "novo").forEach((p) => avisos.push({ tipo: "pedido", icone: p.modo === "entrega" ? "entrega" : "sacola", titulo: `Pedido #${p.num} aguardando início`, texto: `${nomeDoCliente(p)} · ${minutosDesde(p.criadoEm)}`, secao: "pedidos" }));
   rodadasDaColuna("novo").forEach(({ c, r }) => avisos.push({ tipo: "pedido", icone: "mesa", titulo: `Mesa ${String(c.mesa).padStart(2, "0")}: novo pedido`, texto: `${r.nome || c.nome || "Cliente"} · ${minutosDesde(r.hora)}`, secao: "pedidos" }));
-  Fomito.comandas.abertas().filter((c) => c.pediuConta).forEach((c) => avisos.push({ tipo: "conta", icone: "conta", titulo: contaEnviadaPor(c) ? `Mesa ${String(c.mesa).padStart(2, "0")} enviada ao caixa por ${contaEnviadaPor(c)}` : `Mesa ${String(c.mesa).padStart(2, "0")} solicitou a conta`, texto: c.contaPedidaEm ? minutosDesde(c.contaPedidaEm) : "", secao: "comandas" }));
+  Fomito.comandas.abertas().filter((c) => c.pediuConta && veValores()).forEach((c) => avisos.push({ tipo: "conta", icone: "conta", titulo: contaEnviadaPor(c) ? `Mesa ${String(c.mesa).padStart(2, "0")} enviada ao caixa por ${contaEnviadaPor(c)}` : `Mesa ${String(c.mesa).padStart(2, "0")} solicitou a conta`, texto: c.contaPedidaEm ? minutosDesde(c.contaPedidaEm) : "", secao: "comandas" }));
   const repor = precisaRepor().sort((a, b) => (a.situacao === "acabou" ? -1 : 0) - (b.situacao === "acabou" ? -1 : 0));
   const um = (i) => ({ tipo: i.situacao === "acabou" ? "acabou" : "estoque", icone: "estoque", titulo: i.situacao === "acabou" ? `${i.nome} esgotado` : `${i.nome} está no mínimo`, texto: `Saldo: ${qtdTexto(i.atual, i.unidade)}${i.minimo ? ` · mínimo ${qtdTexto(i.minimo, i.unidade)}` : ""}. Reposição necessária.`, secao: "estoque", repor: true });
   if (repor.length <= 3) repor.forEach((i) => avisos.push(um(i)));
@@ -2282,7 +2103,7 @@ function desenharAvisos() {
   painelAvisos.innerHTML = `
     <div class="avisos-painel__topo"><h3>Avisos</h3><span class="pequeno fraco">${avisos.length ? `${avisos.length} ${avisos.length === 1 ? "pendente" : "pendentes"}` : ""}</span></div>
     ${avisos.map((a, i) => `<button class="aviso-item aviso-item--${a.tipo}" data-aviso="${i}"><span class="aviso-item__icone">${icone(a.icone)}</span><span class="aviso-item__texto"><b>${a.titulo.replace(/</g, "&lt;")}</b><span class="suave">${a.texto.replace(/</g, "&lt;")}</span></span></button>`).join("")
-      || `<div class="avisos-vazio">${icone("check")}<span>Nenhum aviso no momento.<br>${estoqueLigado() ? "Novos pedidos e itens com estoque baixo aparecem aqui." : "Novos pedidos e solicitações de conta das mesas aparecem aqui."}</span></div>`}`;
+      || Fomito.vazio(estoqueLigado() ? "Novos pedidos e itens com estoque baixo aparecem aqui." : "Novos pedidos e solicitações de conta das mesas aparecem aqui.", { icone: "check", titulo: "Nenhum aviso no momento", classe: "estado-vazio--compacto" })}`;
   painelAvisos.onclick = (e) => {
     const b = e.target.closest("[data-aviso]");
     if (!b) return;

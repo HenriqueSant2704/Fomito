@@ -219,4 +219,5 @@ async function renomear(c, turnoId, tipo, de, para) {
       AND dados->'pagamentosConvenio' @> jsonb_build_array(jsonb_build_object('tipo', $2::text, 'por', $3::text))`, [turno, tipo, de, para]);
 }
 
-module.exports = { turnoNovo, doTurno, porRef, daComanda, convenioDoJson, convenioGravado, renomear, listaDoTurno, versaoDaLista, resumoDoTurno };
+/* 07/12 (Visão geral e Relatórios › Vendas): o mesmo remontar, para as vendas de um período (src/caixa/vendas.js) */
+module.exports = { SQL_LINHAS, remontarUm, convenioDoTurno, turnoNovo, doTurno, porRef, daComanda, convenioDoJson, convenioGravado, renomear, listaDoTurno, versaoDaLista, resumoDoTurno };

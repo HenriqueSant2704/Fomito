@@ -109,7 +109,7 @@ async function doCanal(canal, { antecipado = false, c = null } = {}) {
 
 /* ---------- Lote 2: o servidor pelo cadastro ---------- */
 
-const NOME_CANAL = { online: 'no cardápio online', balcao: 'no balcão', entrega: 'na entrega', mesa: 'na mesa' };
+const NOME_CANAL = { online: 'no cardápio online', balcao: 'na retirada e na Frente de caixa', entrega: 'na entrega', mesa: 'na mesa' };
 /**
  * A forma pode ser RECEBIDA (entrar no caixa)? O convênio não (vai para a conta do cliente; quem chama trata à parte).
  * Lote 8 (telas por canal): só as LIGADAS. Até o lote 7 as 4 antigas eram aceitas mesmo desligadas, porque o garçom e o

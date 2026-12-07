@@ -276,6 +276,7 @@ Sucos saem prontos do balcão (não vão para a cozinha): Bebidas inteira fica m
 - Item servido pelo caixa e tirado depois devolver o estoque (junto com o estoque).
 - Funcionamento: horário diferente por dia da semana, fechar em feriado e área/raio de entrega (seção 26).
 - Coluna Concluídos de Pedidos recomeçar na virada do dia da loja (como o caixa), e não à meia-noite: hoje, se o dia é fechado depois da meia-noite, os pedidos da noite saem da tela (sugestão de 07/12; o dono vai testar como está).
+- Mascarar o CPF dos clientes fora de Clientes e Convênios (junto com a LGPD).
 
 ## 19. Caixa zerado na publicação (06/12/2026)
 
@@ -378,5 +379,22 @@ Base: auditoria das telas Configurações e Equipe (capturas em 1280, 1366 e 390
 | Permissões em 3 colunas dentro de cada grupo (janelas do perfil e da pessoa) | **Está bom assim** |
 | Frente de caixa: acrescentar item num pedido de retirada não pago | **Sim, só itens que saem prontos** (refrigerante, água, sucos prontos…), como na conta da mesa; lanche a mais = pedido novo |
 | Frente de caixa: "puxar" dois ou mais pedidos | **Receber juntos num pagamento só**: escolher várias contas (retiradas e mesas) em Contas para receber, receber o total em uma ou mais formas e dar baixa em todas |
+| Convênio já pago e pedido lançado errado | **Tirar e deixar crédito**: o pedido sai, o cliente fica com crédito mostrado no extrato e na lista; as próximas compras abatem |
+| Padronização de design (auditoria de 07/12) | **Os 4 lotes**: textos, termos e ícones; componentes iguais; Cardápio e Visão geral (só a padronização; o redesenho da Visão geral e dos Relatórios ainda espera aprovação do mockup); cores e tamanhos no código + guia de design |
+| Estilo de filtro padrão | **Roxo cheio quando escolhido** (o de Convênios, Equipe e Relatórios), na cor da marca |
+| Nomes | Canal **"Mesa"**; pedido finalizado **"Concluído"** ("Entregue" só na entrega com motoboy) |
+| Instruções no cardápio do cliente | **Tirar também** (cardápio limpo como o painel) |
+| Visão geral e Relatórios | **Proposta aprovada** (mockup https://claude.ai/artifact/H2EnzuzRx1vAGwUJ1XL4QS): Visão geral com faixa Agora, período único com comparação, números clicáveis, gráfico com a semana anterior, canais e categorias em R$; Relatórios em 4 abas (Vendas, Caixa, A receber, Equipe) com filtro único e detalhe ao tocar |
+| Quem publica em produção | **O Lucas, com o Claude** (não o Miguel); pedir ao Miguel acesso ao Render e ao Neon e que não junte nada na main até lá |
+| Perfil Cozinha | **Criar perfil pronto "Cozinha"**: só Pedidos (Iniciar e Marcar pronto) e Comandas para ver as rodadas; **sem valores** (só itens, observações e tempo), sem caixa, clientes ou desconto |
+| Contato de "Ajuda e suporte" | **Fica fixo** (WhatsApp do Miguel); troca só por mudança no sistema |
+| Desconto devolvido no convênio | **Linha negativa no relatório de descontos** ("− R$ X devolvido ao tirar o pedido #N") |
+| Ensaio final do caixa zerado | **Autorizado** recriar o fomito_ensaio a partir da cópia local, com a versão final |
+| Janela da publicação | **De manhã, antes de abrir**: publicar, teste com a equipe e caixa zerado antes da abertura (dia a definir) |
+| Perfil Cozinha: controles extras | **Tirar** Mesas no salão (+/−), QR das mesas e "Recebendo pedidos" do perfil Cozinha |
+| Frente de caixa e valores | **Quem tem a Frente de caixa sempre vê os valores** dos pedidos |
+| Notinha impressa pela cozinha | **Sai completa** (endereço, celular, total, troco), porque vai com a sacola para o motoboy; na tela a cozinha continua sem valores |
+| Dia da loja na página inicial (madrugada) | **Fica como está** (mostra o dia anterior até a virada, sem aviso) |
+| Quem publica em produção (revisto em 07/12, após conversa com o Miguel) | **O Miguel faz o deploy desta vez** (a conta do Render é gratuita e não é compartilhada). Com o segundo cliente, o dono muda para um método mais profissional. Substitui a decisão anterior ("Lucas com o Claude") |
 | Horário por dia, feriado, área de entrega | **Backlog** |
 | Contato, endereço e horário (Configurações › Loja) | **Passam a ser de quem tem "Configurações"** (revisão de 07/12): rota própria `PUT /loja/funcionamento` (`exigirPode('tela.configuracoes')`, aviso às telas), que grava só esses campos sobre o que está gravado; produtos, preços, mesas, `aberta`, formas e taxa não mudam; quem não tem Cardápio continua sem mexer em produtos e preços |

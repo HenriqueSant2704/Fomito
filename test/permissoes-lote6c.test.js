@@ -7,6 +7,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
+/* A ajuda do banco vem antes de qualquer require de ../src: ela troca o DATABASE_URL para o banco de teste (07/12) */
+const { zerar, pular, abrirGaveta, pagamentosAbertos } = require('./ajuda-banco');
 
 /* Simula a Etapa 5 antes de carregar servicos (que guarda servicoDaMesa ao carregar) */
 const regras = require('../src/regras');
@@ -14,7 +16,6 @@ const original = regras.servicoDaMesa;
 let formatoE5 = null; // null: o de hoje; senão, o objeto que servicoDaMesa devolve
 regras.servicoDaMesa = (c) => (formatoE5 ? formatoE5 : original(c));
 
-const { zerar, pular, abrirGaveta, pagamentosAbertos } = require('./ajuda-banco');
 const catalogo = require('../public/compartilhado/js/permissoes.js');
 
 test.after(() => { if (!pular) return require('../src/db').pool.end(); });

@@ -136,13 +136,21 @@ async function main() {
 
     // ---------- clientes e convênio (só valores) ----------
     const clientes = await um(`SELECT count(*)::int AS n, count(*) FILTER (WHERE convenio IS NOT NULL)::int AS com_convenio FROM clientes`);
+    /* Ensaio final (07/12): a mesma conta do servicos.js (movimentosConvenio) depois do "convênio com crédito":
+       compras − pagamentos − descontos + desconto devolvido nos estornos (estornoConvenio.descontoDevolvido).
+       Devido negativo = crédito a favor do cliente (contado à parte; não abate a dívida de outro). */
     const convenio = await um(`SELECT count(*) FILTER (WHERE dev > 0.005)::int AS conveniados_devendo,
-      COALESCE(sum(dev) FILTER (WHERE dev > 0.005), 0)::numeric(12,2) AS total_devido FROM (
+      COALESCE(sum(dev) FILTER (WHERE dev > 0.005), 0)::numeric(12,2) AS total_devido,
+      count(*) FILTER (WHERE dev < -0.005)::int AS conveniados_com_credito,
+      COALESCE(-sum(dev) FILTER (WHERE dev < -0.005), 0)::numeric(12,2) AS total_credito FROM (
       SELECT c.telefone,
         COALESCE((SELECT sum(total) FROM pedidos p WHERE p.telefone = c.telefone AND p.dados->>'pag' = 'convenio' AND p.status <> 'cancelado'), 0)
       + COALESCE((SELECT sum((x->>'valor')::numeric) FROM comandas m, jsonb_array_elements(COALESCE(m.dados->'pagamentos', '[]')) x
                    WHERE NOT m.aberta AND x->>'forma' = 'convenio' AND x->>'telefone' = c.telefone), 0)
-      - COALESCE((SELECT sum(valor + COALESCE(desconto, 0)) FROM convenio_pagamentos g WHERE g.telefone = c.telefone), 0) AS dev
+      - COALESCE((SELECT sum(valor + COALESCE(desconto, 0)) FROM convenio_pagamentos g WHERE g.telefone = c.telefone), 0)
+      + COALESCE((SELECT sum((p.dados->'estornoConvenio'->>'descontoDevolvido')::numeric) FROM pedidos p
+                   WHERE p.telefone = c.telefone AND p.dados->>'pag' = 'convenio' AND p.status = 'cancelado'
+                     AND p.dados->'estornoConvenio' ? 'descontoDevolvido'), 0) AS dev
       FROM clientes c WHERE c.convenio IS NOT NULL) t`);
 
     // ---------- Etapas 4 e 5 (se existirem) ----------
@@ -152,8 +160,27 @@ async function main() {
         ? await um('SELECT count(*)::int AS n, count(*) FILTER (WHERE ativa)::int AS ativas FROM formas_pagamento').catch(() => null) : null,
     };
 
+    /* ---------- o que sobra de propósito (roteiro, Z2 e Z8; ensaio final de 07/12) ----------
+       Só configuração: taxa e prazo das formas, serviço da mesa, modo da taxa, perfis (sem nomes de pessoas) */
+    const sobra = {
+      formas: await q(`SELECT codigo, ativa, taxa_bp, taxa_fixa::int AS taxa_fixa, prazo_dias, prazo_tipo, caixa_padrao, caixas
+        FROM formas_pagamento ORDER BY ordem, id`).catch(() => null),
+      servico_mesa: (await um(`SELECT config->'mesa'->'servico'->'ativo' AS ativo, config->'mesa'->'servico'->'bp' AS bp,
+        config->'mesa'->'servico'->>'modo' AS modo, config->'caixa'->>'taxaModo' AS taxa_modo FROM loja WHERE id = 1`)),
+      perfis: (await existe('perfis')) ? await q(`SELECT p.nome, COALESCE(p.sistema, '') AS sistema, cardinality(p.permissoes) AS permissoes,
+        ('pedidos.valores' = ANY(p.permissoes)) AS ve_valores, p.teto_ajuste::float AS teto,
+        (SELECT count(*)::int FROM usuarios u WHERE u.perfil_id = p.id) AS pessoas FROM perfis p ORDER BY p.id`) : null,
+      bebidas_sem_cozinha: (await um(`SELECT count(*)::int AS n FROM loja, jsonb_array_elements(cardapio->'produtos') x
+        WHERE (x->>'cozinha') = 'false'`)).n,
+    };
+    /* Índices que a versão final cria (PLANO 3.4, item 13, + comandas_aberta_em da revisão de 07/12) */
+    const INDICES = ['caixa_mov_comanda', 'pedidos_convenio_turno', 'comandas_convenio_turno', 'pedidos_frente_chave', 'pedidos_envio',
+      'convenio_pagamentos_chave', 'caixa_movimentos_a_receber', 'pedidos_recebido_junto', 'comandas_recebido_junto', 'comandas_aberta_em'];
+    const indicesExistem = (await q('SELECT indexname FROM pg_indexes WHERE schemaname = $1 AND indexname = ANY($2)', ['public', INDICES])).map((r) => r.indexname);
+    const indices = { existem: indicesExistem.length, faltam: INDICES.filter((i) => !indicesExistem.includes(i)) };
+
     const foto = {
-      meta: { ...meta, rotulo },
+      meta: { ...meta, rotulo }, sobra, indices,
       tabelas, tabelas_fora_do_roteiro: fora, cadastros, loja, usuarios,
       caixas: caixasSaldo.map((k) => ({ ...k, saldo: Number(k.saldo) })),
       saldos: { total_centavos: Number(somaSaldos.total), ativos_centavos: Number(somaSaldos.ativos), caixas_com_diferenca_saldo_x_movimentos: difSaldo.n },
@@ -163,7 +190,8 @@ async function main() {
       comandas: { ...comandas, total: Number(comandas.total) },
       movimentos_por_origem: movimentos.map((m) => ({ ...m, soma_centavos: Number(m.soma_centavos) })),
       auditoria_por_alvo: auditoria, sequencias, marcos, clientes,
-      convenio: { conveniados_devendo: convenio.conveniados_devendo, total_devido: Number(convenio.total_devido) },
+      convenio: { conveniados_devendo: convenio.conveniados_devendo, total_devido: Number(convenio.total_devido),
+        conveniados_com_credito: convenio.conveniados_com_credito, total_credito: Number(convenio.total_credito) },
       etapas,
     };
     await c.query('ROLLBACK');
@@ -207,8 +235,16 @@ function imprimir(f) {
   p(`  (demais: ${Object.entries(f.sequencias).filter(([n]) => !['pedidos_num', 'comandas_num'].includes(n)).map(([n, s]) => `${n}→${s.proximo}`).join(', ')})`);
   p('\n-- Marcos');
   for (const m of f.marcos) p(`  ${m.nome.padEnd(20)} ${m.em}`);
+  if (f.sobra) {
+    p('\n-- O que sobra de propósito (conferir no Z2 e no Z8)');
+    const sm = f.sobra.servico_mesa || {};
+    p(`  serviço da mesa: ativo=${sm.ativo} bp=${sm.bp} modo=${sm.modo} · modo da taxa: ${sm.taxa_modo} · produtos sem cozinha: ${f.sobra.bebidas_sem_cozinha}`);
+    for (const x of f.sobra.formas || []) p(`  forma ${String(x.codigo).padEnd(9)} ${x.ativa ? 'ativa     ' : 'desligada '} taxa ${(x.taxa_bp / 100).toFixed(2)}% + R$ ${(x.taxa_fixa / 100).toFixed(2)} · prazo ${x.prazo_dias} ${x.prazo_tipo} · caixas ${JSON.stringify(x.caixas)}`);
+    for (const x of f.sobra.perfis || []) p(`  perfil ${String(x.nome).padEnd(10)} ${x.sistema ? `(sistema ${x.sistema}) ` : ''}${x.permissoes} permissões · vê valores: ${x.ve_valores} · teto ${x.teto ?? '-'} · pessoas ${x.pessoas}`);
+  }
+  if (f.indices) p(`  índices da versão final: ${f.indices.existem} de 10${f.indices.faltam.length ? ` · FALTAM: ${f.indices.faltam.join(', ')}` : ''}`);
   p('\n-- Clientes e convênio');
-  p(`  clientes: ${f.clientes.n} (com convênio: ${f.clientes.com_convenio}) · conveniados devendo: ${f.convenio.conveniados_devendo} · total em aberto: R$ ${f.convenio.total_devido.toFixed(2)}`);
+  p(`  clientes: ${f.clientes.n} (com convênio: ${f.clientes.com_convenio}) · conveniados devendo: ${f.convenio.conveniados_devendo} · total em aberto: R$ ${f.convenio.total_devido.toFixed(2)} · com crédito a favor: ${f.convenio.conveniados_com_credito ?? '-'} (R$ ${(f.convenio.total_credito ?? 0).toFixed(2)})`);
   return L.join('\n');
 }
 

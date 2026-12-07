@@ -1,0 +1,47 @@
+# Testes automáticos do Fomito (CI).
+# Roda a suíte inteira (node --test) num PostgreSQL só de teste quando algo vai para a main:
+# pedido de merge para a main e envio direto na main. Também dá para rodar à mão (Actions › Testes › Run workflow).
+# A main só deve receber merge com este teste verde (proteção da branch no GitHub: "Require status checks").
+# Os testes apagam e recriam tabelas: por isso o banco é um contêiner descartável, criado e destruído a cada rodada.
+name: Testes
+# (registro do workflow no repositório de trabalho lucasnetico/fomito, 07/12)
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: fomito_teste
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Só valores de teste: nenhuma credencial real entra aqui
+      DATABASE_URL_TESTE: postgres://postgres:postgres@localhost:5432/fomito_teste
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+      JWT_SECRET: segredo-so-do-ci-123
+      TZ: America/Sao_Paulo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Suíte inteira
+        run: npm test

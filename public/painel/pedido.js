@@ -15,7 +15,9 @@ function abrirPedido(num, pedido) {
   const p = antigo ? Fomito.pedidos.completar(pedido) : Fomito.pedidos.doNumero(num);
   const forma = Fomito.formaPag(p.pag) || { icone: "dinheiro", nome: "Pagamento" };
   const entrega = p.modo === "entrega";
-  const subtotalPedido = p.itens.reduce((s, item) => s + precoItem(item), 0);
+  /* Sem valores (perfil Cozinha, 07/12): os itens, as observações e o andamento, sem preço, total nem o bloco Pagamento */
+  const valores = veValores();
+  const subtotalPedido = valores ? p.itens.reduce((s, item) => s + precoItem(item), 0) : 0;
   const passo = ["novo", "preparo", "pronto", "rota", "concluido"].indexOf(p.status);
   /* [ícone, etapa, quando, já aconteceu?] */
   const frenteCaixa = p.origem === "frente"; // venda direta da Frente de caixa (Etapa 3): já nasce concluída
@@ -36,16 +38,16 @@ function abrirPedido(num, pedido) {
   /* Venda da Frente de caixa (revisão da Etapa 3): "Desfazer venda" também no detalhe. Com o dia da venda já fechado,
      a janela pede "Devolver de" e a devolução entra no caixa de hoje (decisão do dono, 06/12). Convênio: página Convênios. */
   const desfazerFrente = pode("pagamentos.corrigir") && frenteCaixa && p.status === "concluido" && p.pag !== "convenio" && Fomito.caixa.aberto()
-    ? `<button class="btn btn--contorno" data-fechar data-desfazer-frente="${p.num}" style="color:var(--vermelho-escuro)">Desfazer venda</button>` : "";
+    ? `<button class="btn btn--contorno btn--perigo-texto" data-fechar data-desfazer-frente="${p.num}">Desfazer venda</button>` : "";
 
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--lado";
   camada.innerHTML = `
     <div class="folha folha--lado">
       <div class="folha__topo">
-        <div class="pilha" style="gap:4px">
+        <div class="pilha gap-4">
           <h2 class="num">Pedido #${p.num}</h2>
-          <span class="linha" style="gap:6px">${tagStatus(p.status)}${seloDoPedido(p)}<span class="pequeno fraco">${antigo ? new Date(p.criadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", " às") : `às ${hora(p.criadoEm)}`}</span></span>
+          <span class="linha gap-6">${tagStatus(p.status, p.modo)}${seloDoPedido(p)}<span class="pequeno fraco">${antigo ? new Date(p.criadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", " às") : `às ${hora(p.criadoEm)}`}</span></span>
         </div>
         <button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button>
       </div>
@@ -54,16 +56,16 @@ function abrirPedido(num, pedido) {
         <div class="ficha-bloco">
           <span class="rotulo">Cancelamento</span>
           ${motivoCancelado(p)}
-          ${p.whats === "Pedido cancelado" ? `<span class="linha pequeno" style="gap:8px;color:#15803D">${icone("whatsapp", "ic--sm")}O cliente recebeu o motivo no WhatsApp</span>` : ""}
+          ${p.whats === "Pedido cancelado" ? `<span class="linha pequeno texto-verde gap-8">${icone("whatsapp", "ic--sm")}O cliente recebeu o motivo no WhatsApp</span>` : ""}
         </div>` : ""}
 
       <div class="ficha-bloco">
         <span class="rotulo">Cliente</span>
         <div class="entre"><span class="forte">${nomeDoCliente(p)}</span>${cadastro ? `<button class="link" data-ver-cliente="${cadastro.telefone}">Ver cadastro</button>` : ""}</div>
-        ${p.telefone ? `<span class="linha pequeno suave" style="gap:8px">${icone("telefone", "ic--sm")}${p.telefone}</span>` : ""}
-        ${p.endereco ? `<span class="linha pequeno suave" style="gap:8px;align-items:flex-start">${icone("pin", "ic--sm")}${p.endereco}</span>` : ""}
+        ${p.telefone ? `<span class="linha pequeno suave gap-8">${icone("telefone", "ic--sm")}${p.telefone}</span>` : ""}
+        ${p.endereco ? `<span class="linha pequeno suave gap-8 alinha-topo">${icone("pin", "ic--sm")}${p.endereco}</span>` : ""}
         ${p.ref ? `<span class="pequeno suave" style="padding-left:24px">Referência: ${p.ref}</span>` : ""}
-        ${!entrega ? `<span class="linha pequeno suave" style="gap:8px">${icone("loja", "ic--sm")}${frenteCaixa ? "Frente de caixa" : "Retirada"}</span>` : ""}
+        ${!entrega ? `<span class="linha pequeno suave gap-8">${icone(frenteCaixa ? "registradora" : "loja", "ic--sm")}${frenteCaixa ? "Frente de caixa" : "Retirada"}</span>` : ""}
       </div>
 
       <div class="ficha-bloco">
@@ -74,37 +76,37 @@ function abrirPedido(num, pedido) {
           return `
             <div class="item-pedido">
               ${prod ? Fomito.foto(prod, 40) : ""}
-              <div class="pilha" style="gap:1px;flex:1;min-width:0">
+              <div class="pilha flex-1 min-0" style="gap:1px">
                 <span class="forte">${qtd}× ${item[5] || prod?.nome || "Item"}</span>
-                ${Fomito.ajustesItemHtml(item, { completo: true })}
+                ${Fomito.ajustesItemHtml(item, { completo: true, semValores: !valores })}
               </div>
-              <span class="num">${moeda(precoItem(item))}</span>
+              ${valores ? `<span class="num">${moeda(precoItem(item))}</span>` : ""}
             </div>`;
         }).join("")}
-        <div class="totais">
+        ${valores ? `<div class="totais">
           <div class="entre pequeno"><span class="suave">Subtotal</span><span class="num">${moeda(subtotalPedido)}</span></div>
           ${entrega ? `<div class="entre pequeno"><span class="suave">Taxa de entrega</span><span class="num">${Fomito.taxaTexto(p.taxa ?? dados.lanchonete.taxaEntrega)}</span></div>` : ""}
           <div class="entre"><span class="forte">Total</span><span class="preco">${moeda(totalPedido(p))}</span></div>
           ${p.ajustePedido && emAberto(p) ? `<div class="entre pequeno ${p.ajustePedido.tipo === "desconto" ? "texto-desconto" : "texto-amais"}"><span>${textoAjuste(p.ajustePedido)} · ${Fomito.esc(p.ajustePedido.motivo)} (${Fomito.esc(p.ajustePedido.por)})</span><span class="num">${p.ajustePedido.tipo === "desconto" ? "−" : "+"} ${moeda(p.ajustePedido.valor)}</span></div>
             <div class="entre"><span class="forte">Valor a cobrar</span><span class="preco">${moeda(Fomito.pedidos.aCobrar(p))}</span></div>` : ""}
           ${podePagamento(p) ? `<button class="btn btn--contorno btn--sm" data-pagamento="${p.num}">${icone("moeda", "ic--sm")} Pagamento</button>` : ""}
-        </div>
+        </div>` : ""}
         ${p.editadoEm ? avisoEditado(p) : ""}
       </div>
 
-      <div class="ficha-bloco">
+      ${valores ? `<div class="ficha-bloco">
         <span class="rotulo">Pagamento</span>
         ${p.pagoAntes ? blocoPagoAntes(p) : `${entrega
-          ? `<span class="linha" style="gap:8px">${icone(forma.icone, "ic--sm")}${forma.nome} na entrega</span>
+          ? `<span class="linha gap-8">${icone(forma.icone, "ic--sm")}${forma.nome} na entrega</span>
              ${p.pag === "dinheiro" && p.troco && !p.pagoAntecipado ? `<div class="troco-painel">Troco para <b>${moeda(p.troco)}</b> · levar <b>${moeda(p.troco - Fomito.pedidos.aCobrar(p))}</b></div>` : ""}
              ${pagoCom ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>${p.pagoAntecipado ? `Pagamento antecipado: ${escPed(p.pagoPor)}` : p.motoboy} recebeu ${p.ajusteValor ? `<b>${moeda(p.ajusteValor.cobrado)}</b> ` : ""}no ${pagoCom.nome.toLowerCase()}${p.recebido ? `: ${moeda(p.recebido)}, troco de ${moeda(p.trocoDado || 0)}` : ""}. Valor já registrado no caixa.</span></div>` : ""}
              ${Fomito.ajusteValor.detalhe(p.ajusteValor)}`
           : p.pagamentos?.length ? blocoFormasPagas(p)
-          :`<span class="linha" style="gap:8px">${icone(p.pag ? forma.icone : "usuario", "ic--sm")}${p.pag ? `${forma.nome} na retirada` : "Pagamento na retirada"}</span>
+          :`<span class="linha gap-8">${icone(p.pag ? forma.icone : "usuario", "ic--sm")}${p.pag ? `${forma.nome} na retirada` : "Pagamento na retirada"}</span>
              ${pagoCom ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Pago ${p.ajusteValor ? `<b>${moeda(p.ajusteValor.cobrado)}</b> ` : ""}no ${pagoCom.nome.toLowerCase()}${p.recebido ? `: recebido ${moeda(p.recebido)}, troco de ${moeda(p.trocoDado || 0)}` : ""}. Valor já registrado no caixa.</span></div>` : ""}
              ${Fomito.ajusteValor.detalhe(p.ajusteValor)}`}`}
         ${Fomito.pedidos.textoJunto(p.recebidoJunto, { tipo: "pedido", id: p.num }) ? `<span class="pequeno suave">${escPed(Fomito.pedidos.textoJunto(p.recebidoJunto, { tipo: "pedido", id: p.num }))}, num pagamento só.</span>` : ""}
-      </div>
+      </div>` : ""}
 
       <div class="ficha-bloco">
         <span class="rotulo">Andamento</span>
@@ -120,14 +122,14 @@ function abrirPedido(num, pedido) {
       ${mensagens.length ? `
         <div class="ficha-bloco">
           <span class="rotulo">WhatsApp enviado ao cliente</span>
-          ${mensagens.map((m) => `<div class="linha pequeno" style="gap:8px;color:#15803D">${icone("whatsapp", "ic--sm")}${m}</div>`).join("")}
+          ${mensagens.map((m) => `<div class="linha pequeno texto-verde gap-8">${icone("whatsapp", "ic--sm")}${m}</div>`).join("")}
         </div>` : ""}
 
-      ${antigo ? (desfazerFrente ? `<div class="acoes-pedido">${desfazerFrente}<button class="btn btn--contorno" data-fechar style="flex:1">Fechar</button></div>` : `<button class="btn btn--contorno btn--bloco" data-fechar>Fechar</button>`) : `<div class="acoes-pedido">
+      ${antigo ? (desfazerFrente ? `<div class="acoes-pedido">${desfazerFrente}<button class="btn btn--contorno flex-1" data-fechar>Fechar</button></div>` : `<button class="btn btn--contorno btn--bloco" data-fechar>Fechar</button>`) : `<div class="acoes-pedido">
         <button class="btn btn--contorno" data-fechar data-cupom="${p.num}">${icone("impressora", "ic--sm")} Imprimir</button>
         ${desfazerFrente}
-        ${p.status === "novo" && !Fomito.pedidos.pagoAntes(p) ? `<button class="btn btn--contorno" data-fechar data-editar-pedido="${p.num}" title="Remover, trocar ou adicionar itens antes de iniciar o preparo">${icone("editar", "ic--sm")} Editar pedido</button>` : ""}
-        ${pode("pedidos.cancelar") && !["concluido", "cancelado"].includes(p.status) ? `<button class="btn btn--contorno" data-fechar data-cancelar-pedido="${p.num}" style="color:var(--vermelho-escuro)">Cancelar</button>` : ""}
+        ${p.status === "novo" && !Fomito.pedidos.pagoAntes(p) && valores ? `<button class="btn btn--contorno" data-fechar data-editar-pedido="${p.num}" title="Remover, trocar ou adicionar itens antes de iniciar o preparo">${icone("editar", "ic--sm")} Editar pedido</button>` : ""}
+        ${pode("pedidos.cancelar") && !["concluido", "cancelado"].includes(p.status) ? `<button class="btn btn--contorno btn--perigo-texto" data-fechar data-cancelar-pedido="${p.num}">Cancelar pedido</button>` : ""}
         ${acao ? `<button class="btn btn--primario" data-fechar data-avancar="${p.num}" style="flex:1">${acao.texto}</button>` : ""}
       </div>`}
     </div>`;
@@ -237,7 +239,7 @@ async function cancelarComMotivo(num) {
         ? `<div class="aviso aviso--perigo">${icone("dinheiro", "ic--sm")}<span><b>Este pedido já foi pago</b> (${valorPagoTexto}${pagoFormaTexto ? ` no ${pagoFormaTexto}` : ""}) num caixa que <b>já foi fechado</b>. Ao cancelar, a devolução entra hoje como saída “Estorno do pedido #${num}” no caixa escolhido abaixo; o fechamento do dia do pagamento não muda. A devolução do valor ao cliente deve ser feita pela loja.</span></div>`
         : `<div class="aviso aviso--perigo">${icone("dinheiro", "ic--sm")}<span><b>Este pedido já foi pago</b> (${valorPagoTexto}${pagoFormaTexto ? ` no ${pagoFormaTexto}` : ""}). Ao cancelar, o pagamento será <b>estornado no caixa</b>. A devolução do valor ao cliente deve ser feita pela loja.</span></div>`}
       <p class="suave dialogo__texto">Selecione um motivo ou informe outro.${vaiNoWhats ? ` ${escPed(String(p.cliente).split(" ")[0])} receberá a mensagem no WhatsApp.` : ""}</p>
-      <div class="pilha" style="gap:6px">
+      <div class="pilha gap-6">
         <span class="rotulo">Motivos rápidos</span>
         <div class="motivos-rapidos">
           ${MOTIVOS_RAPIDOS.map((m) => `<button type="button" class="motivo-rapido" data-motivo-rapido="${escPed(m)}">${escPed(m)}</button>`).join("")}
@@ -249,7 +251,7 @@ async function cancelarComMotivo(num) {
           </div>` : ""}
       </div>`,
     campos: [{ id: "motivo", rotulo: "Motivo do cancelamento", tipo: "textarea", obrigatorio: true, max: 200, placeholder: "Ex.: hambúrguer esgotado hoje" }, ...campoDevolver],
-    confirmar: "Cancelar pedido", cancelar: "Voltar", perigo: true,
+    confirmar: "Cancelar pedido", cancelar: "Cancelar", perigo: true,
     aoDigitar: (v, camada) => {
       const bolha = camada.querySelector("[data-previa-cancelado]");
       if (bolha) bolha.innerHTML = previa(v.motivo);
@@ -259,7 +261,7 @@ async function cancelarComMotivo(num) {
   }, (camada) => {
     /* Prévia da mensagem logo abaixo do campo, como no WhatsApp */
     const campo = camada.querySelector(".campo");
-    campo.insertAdjacentHTML("afterend", `${vaiNoWhats ? `<div class="pilha previa-whats" style="gap:6px"><span class="rotulo">Mensagem para o cliente</span><div class="bolha" data-previa-cancelado>${previa("")}</div></div>` : ""}${aviso}`);
+    campo.insertAdjacentHTML("afterend", `${vaiNoWhats ? `<div class="pilha previa-whats gap-6"><span class="rotulo">Mensagem para o cliente</span><div class="bolha" data-previa-cancelado>${previa("")}</div></div>` : ""}${aviso}`);
   });
   if (!r) return;
   try {
@@ -393,8 +395,8 @@ function blocoEditando() {
     <div class="pedido-editando">
       <span class="rotulo">Cliente</span>
       <span class="forte">${escNovo(nomeDoCliente(p))}</span>
-      ${p.telefone ? `<span class="linha pequeno suave" style="gap:8px">${icone("telefone", "ic--sm")}${escNovo(p.telefone)}</span>` : ""}
-      ${entrega ? `<span class="linha pequeno suave" style="gap:8px;align-items:flex-start">${icone("pin", "ic--sm")}${escNovo(p.endereco)}</span>` : `<span class="linha pequeno suave" style="gap:8px">${icone("loja", "ic--sm")}Retirada na loja</span>`}
+      ${p.telefone ? `<span class="linha pequeno suave gap-8">${icone("telefone", "ic--sm")}${escNovo(p.telefone)}</span>` : ""}
+      ${entrega ? `<span class="linha pequeno suave gap-8 alinha-topo">${icone("pin", "ic--sm")}${escNovo(p.endereco)}</span>` : `<span class="linha pequeno suave gap-8">${icone("loja", "ic--sm")}Retirada na loja</span>`}
       <span class="pequeno fraco">Aqui você muda só os itens${p.pag && p.pag !== "convenio" ? " e o pagamento" : ""}. ${entrega ? "O cliente e o endereço continuam os mesmos" : "O cliente continua o mesmo"}.</span>
     </div>
     ${p.pag === "convenio"
@@ -469,19 +471,19 @@ function renderLancarPedido() {
     <div class="lancar">
       <div class="lancar__coluna">
         ${novo.editando ? blocoEditando() : `
-        ${novo.mesaFixa ? "" : `<nav class="filtros" style="width:100%">${modos.map(([id, ic, nome]) => `<button class="filtro ${novo.modo === id ? "ativo" : ""}" data-modo-novo="${id}" style="flex:1;justify-content:center">${icone(ic, "ic--sm")}${nome}</button>`).join("")}</nav>`}
+        ${novo.mesaFixa ? "" : `<nav class="filtros largura-total">${modos.map(([id, ic, nome]) => `<button class="filtro ${novo.modo === id ? "ativo" : ""}" data-modo-novo="${id}" style="flex:1;justify-content:center">${icone(ic, "ic--sm")}${nome}</button>`).join("")}</nav>`}
         ${blocoClienteNovo()}
         ${novo.modo === "entrega" ? blocoPagamentoNovo("Pagamento na entrega") : ""}`}
       </div>
 
       <div class="lancar__coluna">
-        <div class="entre"><nav class="filtros">${dados.categorias.map((c) => `<button class="filtro ${novo.cat === c.id ? "ativo" : ""}" data-cat-novo="${c.id}">${c.nome}</button>`).join("")}</nav></div>
-        <label class="busca-painel" style="width:100%">${icone("busca", "ic--sm")}<input id="nBusca" placeholder="Buscar produto" value="${novo.busca}"></label>
+        <div class="entre"><nav class="filtros-forma filtros-forma--rolar" aria-label="Categorias">${dados.categorias.map((c) => `<button class="chip-forma ${novo.cat === c.id ? "ativo" : ""}" aria-pressed="${novo.cat === c.id}" data-cat-novo="${Fomito.esc(c.id)}">${Fomito.esc(c.nome)}</button>`).join("")}</nav></div>
+        <label class="busca-painel largura-total">${icone("busca", "ic--sm")}<input id="nBusca" placeholder="Buscar produto" value="${novo.busca}"></label>
         <div class="seletor-produtos" id="seletorProdutos">${seletorProdutos()}</div>
       </div>
 
       <!-- Itens do pedido: no computador ficam à esquerda, embaixo do cliente (produtos e itens à vista juntos) -->
-      <div class="pilha lancar__itens" style="gap:6px" id="itensNovo">${itensDoNovo()}</div>
+      <div class="pilha lancar__itens gap-6" id="itensNovo">${itensDoNovo()}</div>
     </div>
     <div class="lancar__rodape" id="rodapeLancar">${rodapeLancar()}</div>`;
 }
@@ -495,9 +497,9 @@ function blocoClienteNovo() {
     return `
     <div id="blocoMesaNovo">
     <div class="duas-campos">
-      ${novo.mesaFixa ? `<div class="campo"><label>Mesa</label><div class="input" style="display:flex;align-items:center">${esc(novo.mesa)}</div></div>`
+      ${novo.mesaFixa ? `<div class="campo"><label>Mesa</label><div class="input alinha-centro" style="display:flex">${esc(novo.mesa)}</div></div>`
         : `<div class="campo"><label for="nMesa">Mesa</label><select id="nMesa" class="input">${Array.from({ length: Fomito.comandas.totalMesas() }, (_, i) => `<option ${String(i + 1) === novo.mesa ? "selected" : ""}>${i + 1}</option>`).join("")}</select></div>`}
-      ${aberta?.nome ? `<div class="campo"><label>Comanda</label><div class="input" style="display:flex;align-items:center">${esc(aberta.nome)}</div></div>`
+      ${aberta?.nome ? `<div class="campo"><label>Comanda</label><div class="input alinha-centro" style="display:flex">${esc(aberta.nome)}</div></div>`
         : `<div class="campo"><label for="nNome">Nome do cliente</label><input id="nNome" class="input" maxlength="60" placeholder="Ex.: Lucas" value="${esc(novo.nome)}"></div>`}
     </div>
     ${aberta?.nome ? `<span class="pequeno fraco">A mesa já possui comanda aberta. Os itens serão incluídos nela.</span>`
@@ -517,7 +519,7 @@ function blocoClienteNovo() {
     </div>
     ${novo.buscou && c ? `
       <div class="cliente-achado">${icone("check", "ic--sm")}<span><b>${c.nome}</b> · ${Fomito.clientes.buscar(c.telefone)?.pedidos ?? 0} pedidos anteriores</span></div>
-      <div class="pilha" style="gap:6px">
+      <div class="pilha gap-6">
         ${c.enderecos.map((e) => `
           <button class="opcao ${e.id === novo.enderecoId && !novo.novoEnd ? "ativa" : ""}" data-end-novo="${e.id}">
             <span class="opcao__texto"><span class="opcao__titulo">${escNovo(e.apelido)}</span><span class="opcao__sub">${escNovo(Fomito.clientes.textoEndereco(e))}${e.ref ? ` · Ref.: ${escNovo(e.ref)}` : ""}</span></span><span class="opcao__radio"></span>
@@ -590,13 +592,13 @@ function seletorProdutos() {
       return `
         <div class="produto-seletor ${noPedido ? "ativo" : ""} ${tamanhos.length ? "produto-seletor--tamanhos" : ""}">
           ${Fomito.foto(p, 40)}
-          <div class="pilha" style="gap:0;flex:1;min-width:0"><span class="forte">${p.nome}</span>
+          <div class="pilha gap-0 flex-1 min-0"><span class="forte">${p.nome}</span>
             <span class="pequeno suave">${Fomito.temTamanhos(p) && !tamanhos.length ? `${Fomito.textoTamanhos(p)} · ` : ""}${Fomito.precoVitrine(p)}${noPedido ? ` · <span class="personalizados">${noPedido} no pedido</span>` : ""}</span></div>
           ${tamanhos.length ? "" : `<div class="produto-seletor__acoes"><button class="btn btn--contorno btn--sm" data-adicionar-novo="${p.id}" title="Cada clique adiciona mais um item ao pedido">${icone("mais", "ic--sm")} Adicionar</button></div>`}
           ${tamanhos.length ? `<div class="produto-seletor__tamanhos">${tamanhos.map((t) => `
             <button class="btn btn--contorno btn--sm" data-adicionar-novo="${p.id}" data-tam="${t.id}" title="Cada clique adiciona mais um ${Fomito.nomeComTamanho(p, t.id)} ao pedido">${icone("mais", "ic--sm")} ${Fomito.nomeTamanho(t)} <span class="num suave">${moeda(t.preco)}</span></button>`).join("")}</div>` : ""}
         </div>`;
-    }).join("") || `<p class="pequeno fraco" style="padding:16px 0;text-align:center">Nenhum produto encontrado.</p>`;
+    }).join("") || `<p class="pequeno fraco centro" style="padding:16px 0">Nenhum produto encontrado.</p>`;
 }
 
 /* Itens do pedido: cada item com a foto, o que foi mudado, o preço e − / +.
@@ -610,12 +612,12 @@ function itensDoNovo() {
       ${novo.linhas.map((l, i) => `
         <div class="item-novo" data-item-novo="${i}">
           ${Fomito.foto(Fomito.comFotoDoTamanho(Fomito.produto(l.id), l.tam), 44)}
-          <div class="pilha" style="gap:0;flex:1;min-width:0">
+          <div class="pilha gap-0 flex-1 min-0">
             <span class="forte">${Fomito.nomeComTamanho(Fomito.produto(l.id), l.tam)}</span>
             ${Fomito.ajustesItemHtml(l, { completo: true })}
             <button class="link pequeno" data-editar-linha="${i}" style="align-self:flex-start;margin-top:2px">${P().simples(l) ? "Personalizar" : "Editar"}</button>
           </div>
-          <div class="pilha" style="gap:6px;align-items:flex-end">
+          <div class="pilha gap-6 alinha-fim">
             <span class="num forte">${moeda(P().preco(l))}</span>
             <div class="qtd qtd--sm"><button data-linha-qtd="${i},-1" aria-label="${l.qtd === 1 ? "Remover item" : "Diminuir quantidade"}">${icone(l.qtd === 1 ? "lixo" : "menos", "ic--sm")}</button><span>${l.qtd}</span><button data-linha-qtd="${i},1" aria-label="Aumentar quantidade">${icone("mais", "ic--sm")}</button></div>
           </div>
@@ -671,12 +673,12 @@ function rodapeLancar() {
   const itens = itensNovo();
   const avisoTaxa = avisoTaxaDoRodape();
   return `
-    <div class="pilha" style="gap:2px;flex:1;min-width:0">
+    <div class="pilha gap-2 flex-1 min-0">
       <span class="pequeno suave corta">${itens.length ? resumoNovo() : "Nenhum item adicionado"}</span>
-      <span class="linha" style="gap:8px;flex-wrap:wrap"><span class="forte">Total</span><span class="preco">${moeda(totalNovo())}</span>${novo.modo === "entrega" ? `<span class="pequeno fraco">${taxaNovo() > 0 ? `com taxa de ${moeda(taxaNovo())}` : "sem taxa de entrega"}</span>` : ""}${novo.editando && Math.abs(totalNovo() - novo.pedido.total) > 0.005 ? `<span class="pequeno suave">· antes era ${moeda(novo.pedido.total)}</span>` : ""}${avisoTaxa}</span>
+      <span class="linha gap-8 quebra"><span class="forte">Total</span><span class="preco">${moeda(totalNovo())}</span>${novo.modo === "entrega" ? `<span class="pequeno fraco">${taxaNovo() > 0 ? `com taxa de ${moeda(taxaNovo())}` : "sem taxa de entrega"}</span>` : ""}${novo.editando && Math.abs(totalNovo() - novo.pedido.total) > 0.005 ? `<span class="pequeno suave">· antes era ${moeda(novo.pedido.total)}</span>` : ""}${avisoTaxa}</span>
     </div>
     <span class="lancar__botoes">
-      ${novo.editando ? `<button class="btn btn--contorno" data-fechar-lancar>Desistir</button>` : novo.modo === "mesa" ? "" : `<button class="btn btn--contorno" data-confirmar-novo data-ja-pago ${itens.length ? "" : "disabled"} title="O cliente já pagou (ex.: Pix por telefone): o motoboy ou a retirada não cobra">${icone("dinheiro", "ic--sm")} Já foi pago</button>`}
+      ${novo.editando ? `<button class="btn btn--contorno" data-fechar-lancar>Cancelar</button>` : novo.modo === "mesa" ? "" : `<button class="btn btn--contorno" data-confirmar-novo data-ja-pago ${itens.length ? "" : "disabled"} title="O cliente já pagou (ex.: Pix por telefone): o motoboy ou a retirada não cobra">${icone("dinheiro", "ic--sm")} Já foi pago</button>`}
       <button class="btn btn--primario" data-confirmar-novo ${itens.length ? "" : "disabled"}>${icone("check", "ic--sm")} ${novo.editando ? "Salvar mudanças" : novo.mesaFixa ? "Enviar para a cozinha" : "Lançar pedido"}</button>
     </span>`;
 }

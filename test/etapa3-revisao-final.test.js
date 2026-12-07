@@ -83,12 +83,10 @@ test('revisão final da Etapa 3: correções', { skip: pular }, async (t) => {
 
   await t.test('Visão geral: a venda da Frente de caixa é um canal próprio, fora da Retirada', async () => {
     await s.venderNaFrente({ chave: chave(), itens: [{ id: agua.id, qtd: 1 }], pagamentos: [{ forma: 'pix', valor: agua.preco }], esperado: agua.preco }, 'Ana', 'atendente');
-    const { estado } = require('../src/estado');
-    let e;
-    await estado({ query: { v: '' }, usuario: { nome: 'Dono', usuario: 'dono', perfil: 'admin' }, cliente: null, get: () => '', ip: '127.0.0.1' }, { json: (x) => { e = x; } });
-    const r = e.relatorio;
-    assert.ok(r.frente > 0, 'a Frente de caixa tem a sua parte');
-    assert.equal(r.entrega + r.retirada + r.local + r.frente >= 99, true, 'os quatro canais somam 100% (com arredondamento)');
+    /* Visão geral redesenhada (07/12): os canais em R$ (GET /api/visao-geral) */
+    const r = (await require('../src/visao-geral').visaoGeral({ periodo: 'hoje' }, { nome: 'Dono', usuario: 'dono', perfil: 'admin' })).numeros;
+    assert.ok(r.canais.frente.valor >= cent(agua.preco), 'a Frente de caixa tem a sua parte');
+    assert.equal(r.canais.entrega.valor + r.canais.retirada.valor + r.canais.mesa.valor + r.canais.frente.valor, r.faturamento, 'os quatro canais somam o faturamento');
   });
 
 });

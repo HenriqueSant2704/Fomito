@@ -5,7 +5,8 @@
 //
 // Uso (na pasta do projeto):
 //   node --env-file=C:/dev/Delivery/Fomito-sistema-real/.env docs/qualidade/ensaio/rodar-bloco.cjs --foto <antes.json> --a-seco
-//   node --env-file=... docs/qualidade/ensaio/rodar-bloco.cjs --foto <antes.json> --valendo
+//   node --env-file=... docs/qualidade/ensaio/rodar-bloco.cjs --foto <antes.json> --valendo --go "<data e hora do GO>" --quem "<quem autorizou>"
+//   (--go e --quem preenchem <DATA_E_HORA_DO_GO> e <NOME_DE_QUEM_AUTORIZOU>; obrigatórios com --valendo, opcionais a seco)
 // Opções só para os TESTES DE RECUSA (roteiro, seção 4, passo 3): sempre a seco
 //   --banco-alvo <nome>        preenche <BANCO_ALVO> com outro nome  → esperado "Banco errado"
 //   --pedidos-errado           soma 1 ao número de pedidos           → esperado "Os números mudaram"
@@ -49,6 +50,11 @@ let sql = md.slice(abre + 6, fecha).replace(/^\n/, '');
 const foto = JSON.parse(fs.readFileSync(arqFoto, 'utf8'));
 if (foto.meta?.banco !== BANCO_ENSAIO) falhar(`a fotografia não é do ${BANCO_ENSAIO}.`);
 const n = (t) => foto.tabelas[t].linhas;
+/* Ensaio final (07/12): os marcadores de texto vêm da linha de comando, como no dia (data e hora do GO e quem autorizou).
+   --valendo exige os dois; a seco, sem eles, vale o texto de ensaio de antes. */
+const go = valor('--go');
+const quem = valor('--quem');
+if (valendo && (go === undefined || quem === undefined)) falhar('--valendo exige --go "<data e hora do GO>" e --quem "<quem autorizou>".');
 const marcadores = {
   BANCO_ALVO: valor('--banco-alvo') || BANCO_ENSAIO,
   N_PEDIDOS: n('pedidos') + (tem('--pedidos-errado') ? 1 : 0),
@@ -56,8 +62,8 @@ const marcadores = {
   N_TURNOS: n('caixas'),
   N_MOVIMENTOS: n('caixa_movimentos'),
   N_CLIENTES: n('clientes'),
-  DATA_E_HORA_DO_GO: 'ENSAIO LOCAL sem GO (fomito_ensaio)',
-  NOME_DE_QUEM_AUTORIZOU: 'ensaio-local',
+  DATA_E_HORA_DO_GO: go ?? 'ENSAIO LOCAL sem GO (fomito_ensaio)',
+  NOME_DE_QUEM_AUTORIZOU: quem ?? 'ensaio-local',
   N_CLIENTES_APAGAR_OU_0: 0,
 };
 const deixar = valor('--sem-preencher');
@@ -91,7 +97,7 @@ if ((sql.match(/^(COMMIT|ROLLBACK);/gm) || []).length !== 1) falhar('o bloco dev
     falhar('o psql do container não está no mesmo banco/servidor conferido pela URL local. Nada foi rodado.');
   }
   console.log(`✓ Banco conferido: ${BANCO_ENSAIO} em 127.0.0.1:5443 (mesmo servidor do container ${CONTAINER})`);
-  console.log(`  Modo: ${valendo ? 'VALENDO (COMMIT)' : 'A SECO (ROLLBACK)'}${recusa ? ' · teste de recusa' : ''} · marcadores: pedidos=${marcadores.N_PEDIDOS} comandas=${marcadores.N_COMANDAS} turnos=${marcadores.N_TURNOS} movimentos=${marcadores.N_MOVIMENTOS} clientes=${marcadores.N_CLIENTES} banco_alvo=${marcadores.BANCO_ALVO}${deixar ? ` · SEM preencher <${deixar}>` : ''}`);
+  console.log(`  Modo: ${valendo ? 'VALENDO (COMMIT)' : 'A SECO (ROLLBACK)'}${recusa ? ' · teste de recusa' : ''} · marcadores: pedidos=${marcadores.N_PEDIDOS} comandas=${marcadores.N_COMANDAS} turnos=${marcadores.N_TURNOS} movimentos=${marcadores.N_MOVIMENTOS} clientes=${marcadores.N_CLIENTES} banco_alvo=${marcadores.BANCO_ALVO} go="${marcadores.DATA_E_HORA_DO_GO}" quem="${marcadores.NOME_DE_QUEM_AUTORIZOU}"${deixar ? ` · SEM preencher <${deixar}>` : ''}`);
 
   // ---------- 5. Roda o bloco ----------
   const t0 = process.hrtime.bigint();

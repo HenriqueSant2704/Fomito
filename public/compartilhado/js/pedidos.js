@@ -26,14 +26,15 @@ window.Fomito = window.Fomito || {};
     const p = Fomito.produto(id);
     return (p.preco + Fomito.somaAdicionais(p, extras)) * qtd;
   };
-  const total = (p) => p.total ?? p.itens.reduce((s, item) => s + precoItem(item), 0) + (p.modo === "entrega" ? Fomito.dados.lanchonete.taxaEntrega : 0);
+  /* Pedido sem valores (perfil Cozinha, 07/12: o servidor manda semValores, sem preço nem total): nada de somar pelo cardápio de agora */
+  const total = (p) => (p.semValores ? null : p.total ?? p.itens.reduce((s, item) => s + precoItem(item), 0) + (p.modo === "entrega" ? Fomito.dados.lanchonete.taxaEntrega : 0));
   const qtdItens = (p) => p.itens.reduce((s, [, qtd]) => s + qtd, 0);
   /** Endereço numa linha: "Rua Pará, 77, Casa 2, Centro" */
   const textoEndereco = (p) => [p.rua, p.compl, p.bairro].filter(Boolean).join(", ");
 
   /* Desconto ou acréscimo dado pelo administrador (botão "Pagamento" do cartão): diferença e valor que o cliente paga */
   const difAjuste = (p) => (p.ajustePedido ? (p.ajustePedido.tipo === "acrescimo" ? 1 : -1) * p.ajustePedido.valor : 0);
-  const aCobrar = (p) => Math.round((total(p) + difAjuste(p)) * 100) / 100;
+  const aCobrar = (p) => (p.semValores ? null : Math.round((total(p) + difAjuste(p)) * 100) / 100);
   /** Pago antes do fim (botão "Pagamento" ou "Já foi pago" do Lançar pedido): na entrega ou na retirada não se cobra de novo */
   const pagoAntes = (p) => !!(p.pagoAntecipado || p.pagoAntes) && p.status !== "cancelado";
   /** Quanto o cliente pagou de verdade (ou vai pagar): o "outro valor" do pagamento (ajusteValor), senão o valor a cobrar.
@@ -123,7 +124,7 @@ window.Fomito = window.Fomito || {};
     preparo:   { nome: "Em preparo", cor: "amarelo", icone: "chama" },
     pronto:    { nome: "Pronto", cor: "roxo", icone: "sino" },
     rota:      { nome: "Em rota", cor: "roxo", icone: "entrega" },
-    concluido: { nome: "Entregue", cor: "verde", icone: "check" },
+    concluido: { nome: "Concluído", cor: "verde", icone: "check" }, // Design (lote 1): "Entregue" só na entrega com motoboy (nomeStatus)
     cancelado: { nome: "Cancelado", cor: "vermelho", icone: "fechar" },
   };
   /* Receber várias contas juntas (07/12): "Recebida junto com Pedido #12 e Mesa 03 (comanda #5)", sem a própria conta.
@@ -136,6 +137,8 @@ window.Fomito = window.Fomito || {};
     return `Recebida junto com ${nomes.length > 1 ? `${nomes.slice(0, -1).join(", ")} e ${nomes.at(-1)}` : nomes[0]}`;
   };
   const hora = (ts) => (ts ? new Date(ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "-");
+  /* Design (lote 1): nome do status para a equipe. Pedido finalizado é "Concluído"; "Entregue" só na entrega com motoboy */
+  const nomeStatus = (status, modo) => (status === "concluido" && modo === "entrega" ? "Entregue" : STATUS[status]?.nome || "");
 
-  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, editar, avancar, ajustar, pagar, cancelar, sairParaEntrega, concluirEntrega, total, aCobrar, valorPago, formasPagas, textoFormas, difAjuste, pagoAntes, precoItem, qtdItens, textoEndereco, STATUS, hora, textoJunto };
+  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, editar, avancar, ajustar, pagar, cancelar, sairParaEntrega, concluirEntrega, total, aCobrar, valorPago, formasPagas, textoFormas, difAjuste, pagoAntes, precoItem, qtdItens, textoEndereco, STATUS, nomeStatus, hora, textoJunto };
 })();

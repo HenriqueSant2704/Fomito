@@ -12,7 +12,8 @@ const formasCad = require('../formas'); // Etapa 5 · lote 2: o nome de cada for
 const LIMITE = 20000;
 const FORMAS_ANTES = { dinheiro: 'Dinheiro', pix: 'Pix', debito: 'Débito', credito: 'Crédito', vale: 'Vale', app: 'App' };
 const ORIGENS = { manual: 'Lançamento', venda: 'Venda', repasse: 'Repasse', ajuste_abertura: 'Ajuste na abertura', ajuste_fechamento: 'Ajuste no fechamento', saldo_inicial: 'Saldo inicial', estorno: 'Estorno', ajuste_diferenca: 'Ajuste da diferença', taxa: 'Taxa da maquininha' };
-const PERIODOS = { hoje: 'Hoje', ontem: 'Ontem', '7dias': '7 dias', mes: 'Mês atual', mes_anterior: 'Mês anterior', personalizado: 'Datas escolhidas' };
+/* 07/12 (Relatórios em 4 abas): os nomes dos chips de lá ("Este mês", "Mês passado") */
+const PERIODOS = { hoje: 'Hoje', ontem: 'Ontem', '7dias': '7 dias', '30dias': '30 dias', mes: 'Este mês', mes_anterior: 'Mês passado', personalizado: 'Datas escolhidas' };
 
 /* Movimentações chama o mês atual de "Este mês" (conferência do dono); Relatórios continua com PERIODOS */
 const PERIODOS_MOV = { ...PERIODOS, mes: 'Este mês' };

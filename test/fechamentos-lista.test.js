@@ -10,7 +10,7 @@ test('fechamentos · lista por período', { skip: pular }, async (t) => {
   await require('../src/loja').carregar();
   const s = require('../src/servicos');
   const revisao = require('../src/caixa/revisao');
-  const { dia, somarDias } = require('../src/caixa/dinheiro');
+  const { dia, hojeDaLoja, somarDias } = require('../src/caixa/dinheiro');
 
   /* Dois caixas: um de hoje e um levado para 40 dias atrás */
   await abrirGaveta(s, 0, { por: 'Ana' });
@@ -29,7 +29,7 @@ test('fechamentos · lista por período', { skip: pular }, async (t) => {
     assert.equal(r.fechamentos.length, 1);
     assert.equal(r.fechamentos[0].fechadoPor, 'Bia');
     assert.equal(r.fechamentos[0].movimentos, undefined);
-    assert.equal(r.periodo.ate, dia());
+    assert.equal(r.periodo.ate, hojeDaLoja(), 'até o dia da loja (depois da meia-noite, ainda o anterior até a virada)');
   });
 
   await t.test('escolher datas traz o caixa antigo', async () => {

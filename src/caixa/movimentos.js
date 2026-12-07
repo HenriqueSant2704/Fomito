@@ -6,7 +6,7 @@
 const db = require('../db');
 const { falhar, texto } = require('../util');
 const { pode } = require('../permissoes');
-const { centavos, reais, dia, diaValido, periodo } = require('./dinheiro');
+const { centavos, reais, dia, hojeDaLoja, diaValido, periodo } = require('./dinheiro');
 const { auditar, historico } = require('./auditoria');
 const travas = require('./travas');
 const anexos = () => require('./anexos'); // comprovantes (fase 4); carregado na hora para não dar volta nos require
@@ -155,6 +155,8 @@ async function estornar(c, conta, m, { por, motivo, livre = false, tipo = null }
 const esquecerReceber = () => require('./receber').esquecer();
 
 async function categoriaManual(c, id, direcao) {
+  /* Dinheiro final (07/12): sem categoria (ou com uma que não é número), 400 com a mensagem; antes o NaN ia para o banco (500) */
+  if (!Number.isInteger(Number(id)) || !(Number(id) > 0 && Number(id) <= 2147483647)) falhar(400, 'Escolha a categoria.');
   const { rows: [k] } = await c.query('SELECT * FROM caixa_categorias WHERE id = $1', [Number(id)]);
   if (!k || !k.ativo) falhar(400, 'Escolha a categoria.');
   if (k.travada) falhar(400, `A categoria ${k.nome} é só do sistema.`);
@@ -179,10 +181,11 @@ async function lancarManual(corpo, usuario) {
   /* Etapa 5 · lote 2: qualquer forma do cadastro (menos o convênio), além das de antes */
   const doCadastro = forma ? await formasCad.porCodigo(forma) : null;
   if (forma && !FORMAS.includes(forma) && (!doCadastro || doCadastro.tipo === 'convenio')) falhar(400, 'Forma de pagamento inválida.');
-  const hoje = dia();
+  /* Sem data: o dia da loja (o mesmo do caixa aberto e do filtro "Hoje"; revisão de 07/12) */
+  const hoje = hojeDaLoja();
   let data = corpo.data || hoje;
   if (!diaValido(data)) falhar(400, 'Data inválida.');
-  if (data > hoje) falhar(400, 'Não é possível lançar com data no futuro.');
+  if (data > dia()) falhar(400, 'Não é possível lançar com data no futuro.'); // o limite continua sendo o relógio
   const chave = texto(corpo.chave, 80) || null;
   if (chave) { const ja = await porChave(chave); if (ja) return ja; }
   const comprovantes = anexos().lerLista(corpo.anexos);
@@ -228,7 +231,7 @@ async function podeMexer(c, usuario, conta, m) {
   if (conta.controla_sessao) {
     const aberta = await sessaoAberta(c, conta.id);
     if (!aberta || m.sessao !== aberta) falhar(403, 'Este caixa já foi fechado: só o administrador pode alterar este lançamento.');
-  } else if (m.data !== dia()) falhar(403, 'Lançamento de outro dia: só o administrador pode alterá-lo.');
+  } else if (m.data !== hojeDaLoja() && m.data !== dia()) falhar(403, 'Lançamento de outro dia: só o administrador pode alterá-lo.');
 }
 
 /** Edita o que não muda o saldo: descrição e categoria. Valor, forma ou caixa: cancela e lança de novo. */
@@ -400,6 +403,7 @@ async function listar(q, usuario, { limite = 1000 } = {}) {
     saldoFinal = await saldoAte('<=', p.ate);
   }
   const itens = rows.slice(0, limite).map((x) => ({ ...doMov(x), anexos: Number(x.anexos) }));
+  await marcarJuntas(itens);
   /* Saldo acumulado (depois de cada linha): só com um caixa e sem nada escondido */
   if (comSaldo && umCaixa && !ignorarRepasses) {
     let s = saldoFinal;
@@ -416,6 +420,33 @@ async function listar(q, usuario, { limite = 1000 } = {}) {
     return { periodo: p, caixas, todos, itens, mais: rows.length > limite, totais: null, saldoInicial: null, saldoFinal: null, acumulado: false, filtros, ignorarRepasses, comCancelados, sessoes, soDoDia: true };
   }
   return { periodo: p, caixas, todos, itens, mais: rows.length > limite, totais, saldoInicial, saldoFinal, acumulado: comSaldo && umCaixa && !ignorarRepasses, filtros, ignorarRepasses, comCancelados, sessoes };
+}
+
+/* Receber várias contas juntas (ajustes finais, 07/12): o lançamento não guarda a marca "recebida junto com…"; ela vem do
+   pedido (m.pedido = num) ou da comanda (m.comanda = numero) da venda, numa consulta só para a página inteira (nada de
+   uma consulta por linha). Só nas vendas: a taxa e o estorno não levam a marca. Vai sem a chave e o conteúdo do envio
+   (ficam no servidor) e sem as partes de cada conta. Movimentações é só da equipe: o cliente não vê nada disso. */
+async function marcarJuntas(itens, c = db) {
+  const vendas = itens.filter((m) => m.origem === 'venda' && (m.pedido != null || m.comanda != null));
+  if (!vendas.length) return itens;
+  const pedidos = [...new Set(vendas.filter((m) => m.pedido != null).map((m) => Number(m.pedido)))];
+  const comandas = [...new Set(vendas.filter((m) => m.pedido == null).map((m) => Number(m.comanda)))];
+  const { rows } = await c.query(`SELECT 'pedido' AS tipo, num AS n, dados->'recebidoJunto' AS j FROM pedidos
+      WHERE num = ANY($1::int[]) AND dados ? 'recebidoJunto'
+    UNION ALL SELECT 'mesa', numero, dados->'recebidoJunto' FROM comandas WHERE numero = ANY($2::int[]) AND dados ? 'recebidoJunto'`, [pedidos, comandas]);
+  const marca = new Map();
+  for (const x of rows) {
+    if (!Array.isArray(x.j?.contas)) continue;
+    marca.set(`${x.tipo}:${x.n}`, {
+      em: x.j.em ?? null, por: x.j.por ?? null, total: x.j.total ?? null,
+      contas: x.j.contas.map((k) => ({ tipo: k.tipo, id: k.id, ...(k.numero ? { numero: k.numero } : {}), rotulo: k.rotulo, valor: k.valor })),
+    });
+  }
+  for (const m of vendas) {
+    const j = marca.get(m.pedido != null ? `pedido:${m.pedido}` : `mesa:${m.comanda}`);
+    if (j) m.recebidoJunto = j;
+  }
+  return itens;
 }
 
 /* O comprovante é do movimento ou do repasse dele (os dois lados do repasse mostram o mesmo) */
@@ -437,6 +468,7 @@ async function detalhe(id, usuario) {
   /* Repasse: o que aconteceu com o repasse (anexar, cancelar) aparece nos dois lados */
   if (m.repasse) hist.push(...(await historico(db, 'repasse', m.repasse)).filter((h) => h.acao === 'anexar' || h.acao === 'tirar_anexo'));
   hist.sort((a, b) => a.em - b.em);
+  await marcarJuntas([m]);
   return { ...m, historico: hist, substituidoPor: subst[0] ? Number(subst[0].id) : null, anexos: await anexos().doMovimento(m) };
 }
 
