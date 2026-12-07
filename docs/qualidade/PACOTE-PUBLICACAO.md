@@ -232,6 +232,7 @@ Qualquer outra diferença em caixas, saldos, movimentos, pedidos ou equipe: para
 | **Vindo da `30fbea2`:** nada sobre perfis nem formas | `a migração … falhou` (caso 2) |
 | **Vindo da `d29f3b4`:** uma vez `✓ Perfil "Atendente" criado com N permissões (o acesso de hoje)` e `✓ Formas de pagamento cadastradas (N); o cardápio e os caixas continuam iguais` | `Permissões da equipe: a preparação falhou` (caso 2) |
 | O perfil Cozinha **não escreve linha no log**: confere-se pelo marco (abaixo) | `Formas de pagamento: a carga falhou` (caso 2) |
+| Na primeira subida, a configuração da loja é regravada uma vez para tirar a chave antiga do WhatsApp (`whatsapp.apiKey`), sem log e sem mudar a versão da loja (ajustes finais de 07/12) | |
 | Sem `⚠ WHATSAPP_SIMULAR` e sem `⚠ URL_PUBLICA` | `Erro não tratado` ou `Banco indisponível` repetidos |
 | — | `⚠ Caixa(s) … fora do cadastro` ou `⚠ "Recebe" de N caixa(s) refeito`: não abrir o caixa; mostrar ao Lucas |
 
