@@ -53,21 +53,43 @@ function criarElemento(tag) {
     addEventListener(t, f) { (ouvintes[t] ||= []).push(f); },
     disparar(t, ev) { (ouvintes[t] || []).slice().forEach((f) => f(ev)); },
     focus() { el.focado = true; },
+    getContext: () => ({ drawImage() {}, getImageData: () => ({ data: [], width: 0, height: 0 }) }),
     closest: () => null,
   };
   return el;
 }
 
-function pagina({ seguro = true, camera, lidos = [] } = {}) {
-  const teclas = new Set();
+/* Escutadores por tipo (document e window) */
+function ouvidos() {
+  const mapa = {};
+  return {
+    mapa,
+    addEventListener(t, f) { (mapa[t] ||= new Set()).add(f); },
+    removeEventListener(t, f) { mapa[t]?.delete(f); },
+    disparar(t, ev = {}) { [...(mapa[t] || [])].forEach((f) => f({ type: t, ...ev })); },
+    quantos: (t) => mapa[t]?.size || 0,
+  };
+}
+
+function pagina({ seguro = true, camera, lidos = [], semDetector = false } = {}) {
+  const doc = ouvidos();
+  const jan = ouvidos();
   const body = criarElemento('body');
   const head = criarElemento('head');
   const document = {
-    body, head,
+    body, head, hidden: false,
     createElement: criarElemento,
     querySelector: (sel) => body.filhos.map((f) => f.querySelector(sel)).find(Boolean) || null,
-    addEventListener(t, f) { if (t === 'keydown') teclas.add(f); },
-    removeEventListener(t, f) { if (t === 'keydown') teclas.delete(f); },
+    addEventListener: doc.addEventListener, removeEventListener: doc.removeEventListener,
+  };
+  /* Histórico de mentira: o voltar tira a última entrada e avisa (popstate) depois, como o navegador */
+  const pilha = [{ estado: null, url: `${ORIGEM}/cliente/` }];
+  const history = {
+    get state() { return pilha.at(-1).estado; },
+    get length() { return pilha.length; },
+    pushState(e, _, u) { pilha.push({ estado: e, url: String(u) }); },
+    replaceState(e, _, u) { pilha[pilha.length - 1] = { estado: e, url: String(u) }; },
+    back() { if (pilha.length > 1) { pilha.pop(); setTimeout(() => jan.disparar('popstate'), 1); } },
   };
   const tracks = [];
   const pedidos = [];
@@ -82,9 +104,10 @@ function pagina({ seguro = true, camera, lidos = [] } = {}) {
   }
   const toasts = [];
   const ctx = {
-    console, document, URL, BarcodeDetector,
+    console, document, URL, history, ...(semDetector ? {} : { BarcodeDetector }),
+    addEventListener: jan.addEventListener, removeEventListener: jan.removeEventListener,
     isSecureContext: seguro,
-    location: { origin: ORIGEM },
+    location: { origin: ORIGEM, href: `${ORIGEM}/cliente/` },
     navigator: { mediaDevices: { getUserMedia: (op) => { pedidos.push(op); return camera ? camera(novaStream) : Promise.resolve(novaStream()); } } },
     setTimeout: (f, ms) => { const t = setTimeout(f, ms); t.unref?.(); return t; },
     clearTimeout,
@@ -99,11 +122,12 @@ function pagina({ seguro = true, camera, lidos = [] } = {}) {
   body.appendChild(bloco);
   const janela = () => body.filhos.find((f) => f.className.includes('leitor-qr'));
   return {
-    L: ctx.Fomito.leitorQR, ctx, body, bloco, tracks, pedidos, toasts, lidos, janela,
+    L: ctx.Fomito.leitorQR, ctx, body, head, bloco, tracks, pedidos, toasts, lidos, janela, pilha, history, doc, jan, document,
     aviso: () => bloco.querySelector('[data-leitor-aviso]'),
     status: () => janela()?.querySelector('[data-leitor-status]'),
-    tecla: (key) => [...teclas].forEach((f) => f({ key, stopPropagation() {}, preventDefault() {} })),
-    teclas,
+    tecla: (key) => doc.disparar('keydown', { key, stopPropagation() {}, preventDefault() {} }),
+    /* Nenhum escutador do leitor fica ligado depois de fechar */
+    semEscutadores: () => doc.quantos('keydown') + doc.quantos('visibilitychange') + jan.quantos('pagehide') + jan.quantos('popstate') === 0,
   };
 }
 
@@ -126,7 +150,14 @@ test('leitor: codigoDoLink aceita só o link do cardápio desta loja com o códi
   nao('https://loja.teste.golpe.com/?m=ab12cd');
   nao('https://loja.teste@golpe.com/?m=ab12cd');
   nao(`https://usuario@loja.teste/?m=ab12cd`);
-  nao('http://loja.teste/?m=ab12cd', 'sem o HTTPS não é a mesma origem');
+  /* O QR impresso pelo servidor usa req.protocol (src/rotas.js): o http do MESMO host vale com a página em https */
+  ok('http://loja.teste/?m=ab12cd');
+  ok('http://loja.teste/cliente/?m=ab12cd');
+  nao('http://loja.teste:8080/?m=ab12cd', [ORIGEM]);
+  nao('http://outra.teste/?m=ab12cd');
+  nao('http://sub.loja.teste/?m=ab12cd');
+  assert.equal(L.codigoDoLink('https://localhost:3000/?m=ab12cd', ['http://localhost:3000']), null, 'só o http a partir do https, não o contrário');
+  assert.equal(L.codigoDoLink('http://localhost:3000/?m=ab12cd', ['http://localhost:3000']), 'ab12cd', 'localhost no computador');
   nao('https://loja.teste:8443/?m=ab12cd');
   nao(`javascript:alert(1)//${ORIGEM}/?m=ab12cd`);
   nao('javascript:location="https://golpe.com/?m=ab12cd"');
@@ -180,6 +211,7 @@ test('finalizar › comer no local: sem mesa aparece o botão "Ler o QR Code da 
   assert.match(sem, />Ler o QR Code da mesa</);
   assert.match(sem, /data-leitor-aviso role="alert" hidden/, 'lugar do aviso, escondido');
   assert.doesNotMatch(sem, /aponte a câmera do celular para o QR Code da sua mesa/, 'o aviso longo saiu');
+  assert.doesNotMatch(sem, /leitor-qr__dica|irá direto para a comanda/, 'sem texto de instrução embaixo do botão');
 
   const com = blocoLocal({ mesaQR: 5, mesa: '5' });
   assert.doesNotMatch(com, /data-ler-qr-mesa/, 'com a mesa lida, o botão não aparece');
@@ -212,11 +244,15 @@ test('leitor: abre com a câmera traseira e desliga a câmera ao fechar com Esc'
   assert.deepEqual(JSON.parse(JSON.stringify(p.pedidos[0])), { video: { facingMode: { ideal: 'environment' } }, audio: false }, 'câmera traseira, sem microfone');
   assert.equal(p.tracks[0].parada, false);
 
+  assert.equal(p.pilha.length, 2, 'uma entrada a mais no histórico (o voltar do Android fecha a janela)');
+  assert.match(p.history.state.leitorQR, /^leitorQR-/);
+
   p.tecla('Escape');
-  assert.deepEqual(limpo(await lendo), { fechado: true });
-  assert.equal(p.tracks[0].parada, true, 'a câmera desligou');
+  assert.equal(p.tracks[0].parada, true, 'a câmera desligou na hora');
   assert.equal(p.janela(), undefined, 'a janela fechou');
-  assert.equal(p.teclas.size, 0, 'o Esc deixa de ser ouvido');
+  assert.deepEqual(limpo(await lendo), { fechado: true });
+  assert.equal(p.pilha.length, 1, 'a entrada do leitor saiu do histórico');
+  assert.ok(p.semEscutadores(), 'Esc, voltar, pagehide e visibilitychange deixam de ser ouvidos');
 });
 
 test('leitor: o ✕ e o toque fora da janela também desligam a câmera', async () => {
@@ -242,6 +278,85 @@ test('leitor: fechar antes de liberar a câmera desliga a câmera que chegar dep
   await esperar(10);
   assert.equal(p.tracks.length, 1);
   assert.equal(p.tracks[0].parada, true, 'a câmera liberada depois foi desligada na hora');
+});
+
+test('leitor: o voltar do Android fecha a janela (não sai do cardápio) e desliga a câmera', async () => {
+  const p = pagina();
+  const lendo = p.L.abrir({ usarCodigo: async () => null });
+  await ate(() => p.status()?.textContent === p.L.MENSAGENS.aponte, 'câmera ligada');
+  p.history.back(); // o botão voltar do celular
+  assert.deepEqual(limpo(await lendo), { fechado: true });
+  assert.equal(p.tracks[0].parada, true);
+  assert.equal(p.janela(), undefined);
+  assert.equal(p.pilha.length, 1, 'o cardápio continua: só a entrada do leitor saiu');
+  assert.equal(p.pilha[0].url, `${ORIGEM}/cliente/`);
+  assert.ok(p.semEscutadores());
+});
+
+test('leitor: a página some (outro app, celular bloqueado) ou vai embora: a câmera desliga', async () => {
+  /* visibilitychange com a página escondida */
+  const p = pagina();
+  const lendo = p.L.abrir({ usarCodigo: async () => null });
+  await ate(() => p.status()?.textContent === p.L.MENSAGENS.aponte, 'câmera ligada');
+  p.doc.disparar('visibilitychange'); // ainda visível: nada muda
+  assert.equal(p.tracks[0].parada, false);
+  p.document.hidden = true;
+  p.doc.disparar('visibilitychange');
+  assert.equal(p.tracks[0].parada, true, 'escondida: desligou na hora');
+  assert.deepEqual(limpo(await lendo), { fechado: true });
+  assert.equal(p.pilha.length, 1);
+  assert.ok(p.semEscutadores());
+
+  /* pagehide: a página vai embora; não mexe no histórico */
+  const p2 = pagina();
+  const lendo2 = p2.L.abrir({ usarCodigo: async () => null });
+  await ate(() => p2.status()?.textContent === p2.L.MENSAGENS.aponte, 'câmera ligada');
+  p2.jan.disparar('pagehide');
+  assert.equal(p2.tracks[0].parada, true);
+  assert.deepEqual(limpo(await lendo2), { fechado: true });
+  assert.equal(p2.janela(), undefined);
+  assert.ok(p2.semEscutadores());
+});
+
+test('leitor: erro de conexão não recusa o QR; ele é conferido de novo depois de uma pausa', async () => {
+  const p = pagina();
+  const usados = [];
+  let resposta = 'Não foi possível carregar os dados. Verifique a conexão.';
+  const lendo = p.L.abrir({ usarCodigo: async (c) => { usados.push(c); return resposta; } });
+  await ate(() => p.status()?.textContent === p.L.MENSAGENS.aponte, 'câmera ligada');
+  p.lidos.push(`${ORIGEM}/?m=ab12cd`);
+  await ate(() => usados.length === 1 && p.status().textContent === resposta, 'erro de conexão');
+  resposta = null; // a conexão voltou
+  await esperar(500);
+  p.lidos.push(`${ORIGEM}/?m=ab12cd`); // o mesmo QR continua na frente da câmera
+  assert.equal(usados.length, 1, 'espera a pausa antes de conferir de novo');
+  assert.deepEqual(limpo(await lendo), { lido: 'ab12cd' });
+  assert.deepEqual(usados, ['ab12cd', 'ab12cd'], 'o mesmo QR foi conferido de novo');
+  assert.equal(p.tracks[0].parada, true);
+});
+
+test('leitor: sem BarcodeDetector, o jsQR só é baixado depois que a câmera abre', async () => {
+  /* Câmera negada: nada é baixado */
+  const negada = pagina({ semDetector: true, camera: () => Promise.reject(Object.assign(new Error('negada'), { name: 'NotAllowedError' })) });
+  assert.deepEqual(limpo(await negada.L.abrir({ usarCodigo: async () => null })), { erro: negada.L.MENSAGENS.semCamera });
+  assert.equal(negada.head.filhos.length, 0, 'com a câmera negada, o jsQR não foi baixado');
+
+  /* Câmera liberada depois: só então o script entra na página */
+  let liberar;
+  const p = pagina({ semDetector: true, camera: (nova) => new Promise((ok) => { liberar = () => ok(nova()); }) });
+  const lendo = p.L.abrir({ usarCodigo: async () => null });
+  await esperar(20);
+  assert.equal(p.head.filhos.length, 0, 'esperando a permissão: nada baixado');
+  liberar();
+  await ate(() => p.head.filhos.length === 1, 'script do jsQR');
+  const script = p.head.filhos[0];
+  assert.equal(script.src, '../compartilhado/js/vendor/jsQR.min.js', 'a cópia do projeto, sem CDN');
+  p.ctx.jsQR = () => null;
+  script.onload();
+  await ate(() => p.status()?.textContent === p.L.MENSAGENS.aponte, 'leitor pronto com o jsQR');
+  p.tecla('Escape');
+  await lendo;
+  assert.equal(p.tracks[0].parada, true);
 });
 
 test('leitor: QR da mesa desta loja usa o código, fecha e desliga a câmera', async () => {
@@ -323,7 +438,7 @@ test('cliente: usarMesaDoQR põe a mesa sem recarregar e mantém a sacola; códi
       telaAtual: 'checkout',
       Fomito: {
         leitorQR: L, estado: { mesaQR: null },
-        usarMesa: (c) => registro.push(['usarMesa', c]),
+        usarMesa: (c) => { registro.push(['usarMesa', c]); return /^[a-z0-9]{4,12}$/.test(c); },
         esquecerMesa: () => registro.push(['esquecerMesa']),
         sincronizar: async () => { if (mesaDoServidor instanceof Error) throw mesaDoServidor; ctx.Fomito.estado.mesaQR = mesaDoServidor; },
       },
@@ -358,7 +473,14 @@ test('cliente: usarMesaDoQR põe a mesa sem recarregar e mantém a sacola; códi
   assert.equal(await semRede.usar('ab12cd'), 'Não foi possível carregar os dados. Verifique a conexão.');
   assert.deepEqual(registro, [['usarMesa', 'ab12cd'], ['esquecerMesa']]);
 
-  assert.match(CLIENTE, /closest\("\[data-ler-qr-mesa\]"\)\) Fomito\.leitorQR\.abrir\(\{ usarCodigo: usarMesaDoQR \}\)/, 'o clique no botão abre o leitor');
+  registro.length = 0;
+  const foraDoPadrao = montar(9);
+  assert.equal(await foraDoPadrao.usar('AB<1>'), 'Este QR Code não é de uma mesa desta loja.');
+  assert.deepEqual(registro, [['usarMesa', 'AB<1>']], 'nem busca o estado');
+  assert.equal(foraDoPadrao.estado.mesaQR, null);
+
+  assert.match(CLIENTE, /const r = await Fomito\.leitorQR\.abrir\(\{ usarCodigo: usarMesaDoQR \}\);/, 'o clique no botão abre o leitor');
+  assert.match(CLIENTE, /if \(r\.lido && estado\.mesaQR\) Fomito\.usarMesa\(r\.lido\);/, 'depois de fechar, o ?m= volta ao endereço');
 });
 
 test('api.js: Fomito.usarMesa guarda o código como o ?m= do link e a próxima busca do estado o leva', async () => {
@@ -371,7 +493,7 @@ test('api.js: Fomito.usarMesa guarda o código como o ?m= do link e a próxima b
     document: { addEventListener() {}, removeEventListener() {}, dispatchEvent() {}, documentElement: { setAttribute() {} }, body: null, createElement: () => ({}) },
     navigator: { onLine: true },
     location: { pathname: '/cliente/', search: '', href: 'https://loja.teste/cliente/' },
-    history: { replaceState: (_, __, u) => enderecos.push(String(u)) },
+    history: { state: { leitorQR: 'x' }, replaceState: (e, __, u) => enderecos.push([e, String(u)]) },
     localStorage: { getItem: (k) => guardado[k] ?? null, setItem: (k, v) => { guardado[k] = String(v); }, removeItem: (k) => { delete guardado[k]; } },
     sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     crypto: { randomUUID: () => 'aparelho-teste' },
@@ -387,10 +509,19 @@ test('api.js: Fomito.usarMesa guarda o código como o ?m= do link e a próxima b
   vm.runInContext(fs.readFileSync(path.join(JS, 'api.js'), 'utf8'), ctx, { filename: 'api.js' });
   const F = ctx.Fomito;
   assert.equal(F.codigoMesa, '');
-  F.usarMesa('ab12cd');
+  /* Código fora do formato do servidor: ignorado */
+  for (const ruim of ['', 'AB12CD', 'ab1', 'abcdefghijklm', 'ab-12', 'ab12cd&x=1', '../x', null, undefined]) {
+    assert.equal(F.usarMesa(ruim), false, String(ruim));
+  }
+  assert.equal(F.codigoMesa, '', 'nada mudou');
+  assert.equal(guardado['fomito.mesaQR'], undefined);
+  assert.equal(enderecos.length, 0);
+
+  assert.equal(F.usarMesa('ab12cd'), true);
   assert.equal(F.codigoMesa, 'ab12cd');
   assert.equal(JSON.parse(guardado['fomito.mesaQR']).codigo, 'ab12cd', 'lembrado como quem abriu o link');
-  assert.equal(enderecos.at(-1), 'https://loja.teste/cliente/?m=ab12cd', 'o endereço fica igual ao do QR, sem recarregar');
+  assert.equal(enderecos.at(-1)[1], 'https://loja.teste/cliente/?m=ab12cd', 'o endereço fica igual ao do QR, sem recarregar');
+  assert.deepEqual(limpo(enderecos.at(-1)[0]), { leitorQR: 'x' }, 'a entrada do leitor no histórico continua dele');
   await F.sincronizar();
   assert.match(urls.at(-1), /\/api\/estado\?.*m=ab12cd/, 'a busca do estado leva o código');
   assert.equal(F.estado.mesaQR, 4, 'o servidor diz qual é a mesa');

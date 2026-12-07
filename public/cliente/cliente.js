@@ -1193,7 +1193,7 @@ function blocoLocal() {
    sem recarregar a página. A sacola continua e a tela volta ao finalizar com a mesa preenchida.
    Devolve null (deu certo) ou o texto do erro, que aparece no leitor. */
 async function usarMesaDoQR(codigo) {
-  Fomito.usarMesa(codigo);
+  if (!Fomito.usarMesa(codigo)) return Fomito.leitorQR.MENSAGENS.outraLoja; // fora do formato do servidor
   try {
     await Fomito.sincronizar();
   } catch (err) {
@@ -1210,8 +1210,11 @@ async function usarMesaDoQR(codigo) {
   toast(`Você está na ${comandas.mesaTexto(estado.mesaQR)}.`, "check");
   return null;
 }
-document.addEventListener("click", (e) => {
-  if (e.target.closest("[data-ler-qr-mesa]")) Fomito.leitorQR.abrir({ usarCodigo: usarMesaDoQR });
+document.addEventListener("click", async (e) => {
+  if (!e.target.closest("[data-ler-qr-mesa]")) return;
+  const r = await Fomito.leitorQR.abrir({ usarCodigo: usarMesaDoQR });
+  /* O leitor fecha voltando uma entrada no histórico (o voltar do Android): o ?m= volta para o endereço do cardápio */
+  if (r.lido && estado.mesaQR) Fomito.usarMesa(r.lido);
 });
 
 /* Quem está pedindo (sempre, mesmo numa comanda aberta por outra pessoa): cada pedido da comanda

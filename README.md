@@ -80,7 +80,7 @@ public/
 
 ## Bibliotecas copiadas no projeto
 
-- `public/compartilhado/js/vendor/jsQR.min.js`: **jsQR 1.4.0** (licença Apache 2.0, texto em `jsQR-LICENSE.txt` na mesma pasta), lê o QR Code da mesa no iPhone, que não tem o leitor do navegador. Vem do pacote npm `jsqr@1.4.0`, só minificado; o cardápio baixa o arquivo apenas quando o leitor abre.
+- `public/compartilhado/js/vendor/jsQR.min.js`: **jsQR 1.4.0** (licença Apache 2.0, texto em `jsQR-LICENSE.txt` na mesma pasta), lê o QR Code da mesa no iPhone, que não tem o leitor do navegador. Vem do pacote npm `jsqr@1.4.0`, só minificado; o cardápio baixa o arquivo apenas depois que a câmera do leitor abre.
 
 ## WhatsApp
 

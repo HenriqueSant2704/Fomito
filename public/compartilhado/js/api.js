@@ -58,19 +58,24 @@ window.Fomito = window.Fomito || {};
     try { localStorage.removeItem("fomito.mesaQR"); } catch { /* sem armazenamento */ }
     /* Tira o ?m= do endereço: recarregar a página não volta para a mesa */
     const url = new URL(location.href);
-    if (url.searchParams.has("m")) { url.searchParams.delete("m"); history.replaceState(null, "", url); }
+    /* history.state fica: com o leitor do QR aberto, a entrada dele no histórico continua dele */
+    if (url.searchParams.has("m")) { url.searchParams.delete("m"); history.replaceState(history.state, "", url); }
   };
   /* Leitor do QR dentro do cardápio (cliente/leitor-qr.js): o código lido segue o mesmo caminho do ?m= do link,
      sem recarregar a página (a sacola e a tela de finalizar continuam). A próxima busca do estado leva o código
-     e o servidor diz qual é a mesa (ou nenhuma, se o código não for desta loja). */
+     e o servidor diz qual é a mesa (ou nenhuma, se o código não for desta loja).
+     Código fora do formato do servidor (src/loja.js, mesaDoCodigo) é ignorado: devolve false e nada muda. */
   Fomito.usarMesa = (codigo) => {
-    codigoMesa = String(codigo || "");
+    const c = String(codigo ?? "");
+    if (!/^[a-z0-9]{4,12}$/.test(c)) return false;
+    codigoMesa = c;
     Fomito.codigoMesa = codigoMesa;
     try { localStorage.setItem("fomito.mesaQR", JSON.stringify({ codigo: codigoMesa, em: Date.now() })); } catch { /* sem armazenamento */ }
     /* O endereço fica igual ao do QR: recarregar a página continua na mesa, como quem abriu o link */
     const url = new URL(location.href);
     url.searchParams.set("m", codigoMesa);
-    history.replaceState(null, "", url);
+    history.replaceState(history.state, "", url);
+    return true;
   };
 
   /** Chamada à API. Erro do servidor vira um Error com a mensagem para mostrar na tela. */

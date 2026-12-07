@@ -6,7 +6,6 @@
 /* Botão no bloco "Sua mesa" (Finalizar › Comer no local) */
 .leitor-qr__botao { min-height: 48px; }
 .leitor-qr__botao .ic { width: 20px; height: 20px; }
-.leitor-qr__dica { text-align: center; margin-top: -4px; }
 .leitor-qr__aviso { margin-bottom: 0; }
 .leitor-qr__aviso .ic { color: currentColor; }
 

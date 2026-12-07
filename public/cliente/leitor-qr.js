@@ -33,6 +33,7 @@ window.Fomito = window.Fomito || {};
   const CAMINHOS = ["/", "/index.html", "/cliente", "/cliente/", "/cliente/index.html"];
   const BIBLIOTECA = "../compartilhado/js/vendor/jsQR.min.js";
   const INTERVALO = 250; // ms entre uma procura e outra (poupa a bateria e a memória do celular)
+  const ESPERA_ERRO = 2000; // depois de um erro de conexão, espera um pouco antes de conferir de novo
 
   /* Ícone de QR Code (linha, 24x24), no mesmo desenho dos outros de icones.js */
   if (Fomito.icones && !Fomito.icones.qrcode) {
@@ -44,6 +45,9 @@ window.Fomito = window.Fomito || {};
    * Aceita só http(s), da mesma origem (ou de uma das origens dadas), no endereço do cardápio
    * e com UM parâmetro "m" no formato do servidor. Recusa outro site, "javascript:", link sem "m",
    * "m" vazio ou com caracteres estranhos.
+   * Com a página em https, aceita também o http do MESMO host: o QR impresso vem do servidor com
+   * req.protocol (src/rotas.js), que sai http se o proxy não avisar o https. É seguro porque o
+   * leitor nunca abre o endereço lido: usa só o código, e quem confere a mesa é o servidor.
    */
   function codigoDoLink(texto, origens) {
     const bruto = String(texto ?? "").trim();
@@ -51,8 +55,9 @@ window.Fomito = window.Fomito || {};
     let url;
     try { url = new URL(bruto); } catch { return null; }
     if (url.protocol !== "https:" && url.protocol !== "http:") return null;
-    const aceitas = [].concat(origens || []).map((o) => { try { return new URL(o).origin; } catch { return null; } }).filter(Boolean);
-    if (!aceitas.includes(url.origin)) return null;
+    const aceitas = [].concat(origens || []).map((o) => { try { return new URL(o); } catch { return null; } }).filter(Boolean);
+    const daLoja = aceitas.some((o) => o.origin === url.origin || (o.protocol === "https:" && url.protocol === "http:" && o.host === url.host));
+    if (!daLoja) return null;
     if (url.username || url.password) return null;
     if (!CAMINHOS.includes(url.pathname)) return null;
     const m = url.searchParams.getAll("m");
@@ -66,7 +71,6 @@ window.Fomito = window.Fomito || {};
   function botao() {
     return `
       <button type="button" class="btn btn--primario btn--bloco leitor-qr__botao" data-ler-qr-mesa>${Fomito.icone("qrcode")}Ler o QR Code da mesa</button>
-      <span class="pequeno fraco leitor-qr__dica">O pedido irá direto para a comanda da sua mesa.</span>
       <div class="aviso aviso--erro leitor-qr__aviso" data-leitor-aviso role="alert" hidden></div>`;
   }
 
@@ -83,7 +87,7 @@ window.Fomito = window.Fomito || {};
     if (el) el.hidden = true;
   }
 
-  /* jsQR: só para navegador sem BarcodeDetector, e só quando o leitor abre */
+  /* jsQR: só para navegador sem BarcodeDetector, e só depois que a câmera abre */
   let baixando = null;
   function carregarBiblioteca() {
     if (typeof window.jsQR === "function") return Promise.resolve();
@@ -163,14 +167,29 @@ window.Fomito = window.Fomito || {};
       let fechado = false;
       let relogio = null;
       let detectar = null;
-      let recusado = ""; // último texto recusado: não repete a conferência enquanto o mesmo QR estiver na frente
+      let recusado = ""; // último QR de outra loja (ou de mesa desconhecida): não confere de novo enquanto estiver na frente
 
       const mostrar = (texto, erro = false) => {
         status.textContent = texto;
         status.classList.toggle("leitor-qr__status--erro", erro);
       };
       const pararCamera = (f) => { try { f?.getTracks().forEach((t) => t.stop()); } catch { /* já parada */ } };
-      function fechar(resultado) {
+      /* O voltar do celular (Android) fecha a janela em vez de sair do cardápio: o mesmo padrão da janela de
+         avaliar (cliente.js), com uma entrada a mais no histórico e o mesmo endereço */
+      const marca = `leitorQR-${Date.now()}`;
+      let comHistorico = false;
+      try { history.pushState({ leitorQR: marca }, "", location.href); comHistorico = true; } catch { /* sem histórico: só o ✕ e o Esc */ }
+      /* Fechar pelo ✕, pelo Esc ou ao ler tira a entrada do histórico; só depois a tela segue (o endereço volta a ser
+         o do cardápio antes de quem abriu mexer nele, ex.: o ?m= da mesa) */
+      const tirarDoHistorico = () => new Promise((ok) => {
+        if (!comHistorico || history.state?.leitorQR !== marca) return ok();
+        let reserva = null;
+        const pronto = () => { window.removeEventListener("popstate", pronto); clearTimeout(reserva); ok(); };
+        reserva = setTimeout(pronto, 600); // o navegador não avisou a volta: segue assim mesmo
+        window.addEventListener("popstate", pronto);
+        history.back();
+      });
+      function fechar(resultado, { saindo = false } = {}) {
         if (fechado) return;
         fechado = true;
         clearTimeout(relogio);
@@ -178,10 +197,21 @@ window.Fomito = window.Fomito || {};
         fluxo = null;
         try { video.pause?.(); video.srcObject = null; } catch { /* vídeo já descartado */ }
         document.removeEventListener("keydown", tecla, true);
+        document.removeEventListener("visibilitychange", aoEsconder);
+        window.removeEventListener("pagehide", aoSair);
+        window.removeEventListener("popstate", aoVoltar);
         camada.remove(); // foco.js devolve o foco ao botão que abriu
         if (resultado.erro) mostrarAviso(resultado.erro);
-        resolver(resultado);
+        if (saindo) return resolver(resultado); // a página está indo embora: não mexe no histórico
+        tirarDoHistorico().then(() => resolver(resultado));
       }
+      /* A página some (outro app, aba trocada, celular bloqueado) ou vai embora: a câmera desliga na hora */
+      function aoEsconder() { if (document.hidden) fechar({ fechado: true }); }
+      function aoSair() { fechar({ fechado: true }, { saindo: true }); }
+      function aoVoltar() { fechar({ fechado: true }); }
+      document.addEventListener("visibilitychange", aoEsconder);
+      window.addEventListener("pagehide", aoSair);
+      window.addEventListener("popstate", aoVoltar);
       function tecla(e) {
         if (e.key === "Escape") { e.stopPropagation(); e.preventDefault?.(); fechar({ fechado: true }); }
         else Fomito.prenderFoco?.(e, camada);
@@ -198,9 +228,11 @@ window.Fomito = window.Fomito || {};
         try { erro = (await usarCodigo?.(codigo)) || null; } catch (err) { erro = err?.message || MENSAGENS.falhou; }
         if (fechado) return;
         if (!erro) return fechar({ lido: codigo });
-        recusado = texto;
+        /* Só o QR que não é desta loja fica recusado. Erro de conexão: o mesmo QR é conferido de novo, com uma pausa */
+        const deOutraLoja = erro === MENSAGENS.outraLoja;
+        if (deOutraLoja) recusado = texto;
         mostrar(erro, true);
-        relogio = setTimeout(procurar, INTERVALO);
+        relogio = setTimeout(procurar, deOutraLoja ? INTERVALO : ESPERA_ERRO);
       }
 
       async function procurar() {
@@ -219,7 +251,6 @@ window.Fomito = window.Fomito || {};
       }
 
       (async () => {
-        const detector = criarDetector().catch(() => null);
         let f;
         try {
           f = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
@@ -230,7 +261,7 @@ window.Fomito = window.Fomito || {};
         fluxo = f;
         video.srcObject = fluxo;
         try { await video.play?.(); } catch { /* o autoplay mudo segue sozinho */ }
-        detectar = await detector;
+        detectar = await criarDetector().catch(() => null); // o jsQR só é baixado com a câmera aberta
         if (fechado) return;
         if (!detectar) return fechar({ erro: MENSAGENS.semLeitor });
         mostrar(MENSAGENS.aponte);
