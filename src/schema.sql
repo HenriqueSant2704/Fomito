@@ -513,3 +513,8 @@ DO $$ BEGIN
     UPDATE clientes SET conta_desde = criado_em;
   END IF;
 END $$;
+
+-- RECEBER VÁRIAS CONTAS JUNTAS (07/12): cada conta do conjunto guarda dados.recebidoJunto = { chave, hash, ... }. O reenvio
+-- com a mesma chave procura o que já foi gravado (juntasPelaChave). Não é único: as contas do mesmo conjunto têm a mesma chave.
+CREATE INDEX IF NOT EXISTS pedidos_recebido_junto ON pedidos ((dados->'recebidoJunto'->>'chave')) WHERE dados ? 'recebidoJunto';
+CREATE INDEX IF NOT EXISTS comandas_recebido_junto ON comandas ((dados->'recebidoJunto'->>'chave')) WHERE dados ? 'recebidoJunto';

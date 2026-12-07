@@ -336,7 +336,7 @@ async function salvarCardapio(recebido) {
      dizer "salvo" e ignorar. A mesma taxa (o painel atual manda o cardápio inteiro) ou sem o campo: segue normalmente. */
   const taxaRecebida = recebido.lanchonete?.taxaEntrega;
   if (taxaRecebida !== undefined && Math.round(numero(taxaRecebida) * 100) !== Math.round(Number(atual.cardapio.lanchonete.taxaEntrega || 0) * 100)) {
-    falhar(409, 'A taxa de entrega agora fica em Configurações › Entrega. Atualize a página.');
+    falhar(409, 'A taxa de entrega agora fica em Configurações › Loja. Atualize a página.');
   }
   /* Ordem dos produtos (revisão independente, 06/12): o painel manda a "versao" que conhece e o servidor só grava se
      ninguém mudou a loja desde então (conferido de novo, no banco, ao gravar). Sem o campo (os outros salvamentos
@@ -440,6 +440,35 @@ async function salvarEntrega(corpo = {}) {
   return { taxaEntrega: taxa, tempoEntrega: tempo, versao: r.versao };
 }
 
+/* ---------- Funcionamento (Configurações › Loja; decisão do dono de 07/12) ----------
+   Contato, endereço e horário com a permissão "Configurações" (o PUT /cardapio pede "Cardápio"). Grava só estes campos,
+   sobre o que está gravado: campo que não veio fica como está, e produtos, preços, mesas, "aberta", formas, taxa e
+   tempo de entrega não mudam. O endereço completo é montado aqui com rua, número, bairro e cidade. */
+const CAMPOS_FUNCIONAMENTO = { rua: 120, numero: 12, bairro: 60, cidade: 60, telefone: 30, horario: 120 };
+const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
+async function salvarFuncionamento(corpo = {}) {
+  if (!corpo || typeof corpo !== 'object' || Array.isArray(corpo)) falhar(400, 'Dados da loja inválidos.');
+  const veio = (c) => Object.prototype.hasOwnProperty.call(corpo, c);
+  const l = { ...atual.cardapio.lanchonete };
+  for (const [c, max] of Object.entries(CAMPOS_FUNCIONAMENTO)) if (veio(c)) l[c] = texto(corpo[c], max);
+  for (const c of ['abre', 'fecha']) {
+    if (!veio(c)) continue;
+    const h = texto(corpo[c], 5);
+    if (h && !HORA.test(h)) falhar(400, 'Informe o horário no formato 18:00.');
+    l[c] = h;
+  }
+  if (veio('dias')) {
+    if (!Array.isArray(corpo.dias)) falhar(400, 'Informe os dias de funcionamento.');
+    l.dias = [...new Set(corpo.dias.map(Number))].filter((d) => Number.isInteger(d) && d >= 0 && d <= 6);
+  }
+  if (veio('mapa')) l.mapa = /^https:\/\/[^\s"<>]+$/i.test(texto(corpo.mapa, 500)) ? texto(corpo.mapa, 500) : '';
+  if (['rua', 'numero', 'bairro', 'cidade'].some(veio) && l.rua) {
+    l.endereco = [[l.rua, l.numero].filter(Boolean).join(', '), l.bairro, l.cidade].filter(Boolean).join(', ');
+  }
+  const r = await gravar({ cardapio: { ...atual.cardapio, lanchonete: l } });
+  return { versao: r.versao };
+}
+
 /* Tamanhos do produto: [{ id, nome, preco }], sem nome repetido, até 12. Com tamanhos, preco = o menor. */
 function tamanhosLimpos(p) {
   if (!Array.isArray(p.tamanhos)) return {};
@@ -511,4 +540,4 @@ function funcionamento(l = atual?.cardapio?.lanchonete || {}, agora = new Date()
   return { aberta: !pausada && noHorario, pausada, foraDoHorario: !noHorario, abreEm };
 }
 
-module.exports = { estoqueLigado, baixaAutomatica, cardapioPublico, cardapioDoCliente, funcionamento, carregar, obter, trocarFormas, salvarConfig, salvarConfigCompleta, salvarCardapio, salvarEntrega, definirAberta, definirMesas, marcarWhatsApp, configPublica, mesas, mesaDoCodigo, mesclar };
+module.exports = { estoqueLigado, baixaAutomatica, cardapioPublico, cardapioDoCliente, funcionamento, carregar, obter, trocarFormas, salvarConfig, salvarConfigCompleta, salvarCardapio, salvarEntrega, salvarFuncionamento, definirAberta, definirMesas, marcarWhatsApp, configPublica, mesas, mesaDoCodigo, mesclar };

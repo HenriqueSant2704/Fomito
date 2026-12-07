@@ -5134,3 +5134,354 @@ A revisão deu "não pronto". O que mudou:
    - o total de descontos é R$ 37,00, e a venda conta uma vez;
    - exporte em CSV e confira o motivo.
 8. **Histórico de fechamentos:** num notebook de 1280 px (ou com a janela nessa largura), os sete chips de Resultado ficam numa linha só.
+
+## Menu lateral mais curto (07/12)
+
+Pedido do dono: Equipe, Configurações e Sair já estão no menu das iniciais (topo), então saíram do menu lateral (`public/painel/index.html`). O rodapé do menu ficou só com "Ver cardápio do cliente".
+- O atalho **Equipe** no menu das iniciais passou a seguir a permissão da página ("Ver a equipe"), e não só o administrador: quem via a Equipe pelo menu lateral (só leitura) continua chegando a ela (`public/painel/painel.js`, `podeVer("equipe")`). O atalho Configurações segue a permissão dela, como antes.
+- O botão Sair do menu lateral saiu; o Sair do menu das iniciais continua (e o do garçom e do motoboy não mudou).
+- Guias atualizados (administrador e atendente/caixa).
+
+Roteiro: entre como administrador e como atendente; confira o menu lateral sem Equipe, Configurações e Sair, e o menu das iniciais com Equipe (atendente: só a lista), Configurações (quem tem a permissão) e Sair. Repita no celular.
+
+## Equipe padronizada (07/12)
+
+Pedido do dono (seção 26 de `docs/qualidade/PLANO-CAIXA-E-CONFIGURACOES.md`): a tela Equipe no mesmo padrão de Caixas, Movimentações, Clientes e Convênios. **Só tela:** o servidor de permissões (`src/permissoes.js`) e as regras não mudaram. Continuam iguais:
+- só o administrador cria, edita e exclui; quem tem "Ver a equipe" vê só a lista;
+- os tipos de acesso (Administrador, perfil do painel, Garçom, Motoboy) e o perfil do sistema;
+- o limite de desconto obrigatório no perfil e na liberação só da pessoa quando o perfil não dá desconto (0 a 100, com as mensagens de hoje);
+- quem tem o desconto liberado só para si e sem limite próprio fica com 0;
+- a senha e o "sair de todos".
+
+### O que mudou
+
+1. **Pessoas em tabela** (`public/painel/equipe.js`, `tabelaPessoas`):
+   - dentro do cartão, uma barra com os chips **Todos**, **Administradores**, **Painel**, **Garçom** e **Motoboy** (com a contagem), a busca por nome ou usuário e **Novo acesso**;
+   - colunas **Nome**, **Usuário**, **Acesso** e **Ações** (lápis e lixeira; o administrador sem lixeira);
+   - cada perfil com a sua cor (azul, rosa, ardósia; depois, cinza), diferente do roxo do Administrador, do laranja do Garçom e do verde do Motoboy. O resumo do que a pessoa pode ("11 telas · 6 ações…" e a lista por grupo) foi para o `title` da etiqueta. Quem tem ajustes ganha a etiqueta **Com ajustes** (o `title` diz quantas liberadas, bloqueadas e o limite próprio);
+   - o chip fica lembrado para cada usuário neste computador (`fomito.filtroEquipe.<usuário>`), como em Clientes;
+   - quem só vê a equipe recebe a mesma tabela, com chips e busca, sem ações e sem "Novo acesso". O perfil não vem para essa pessoa: quem é de um perfil aparece como **Painel**;
+   - no celular, cada pessoa vira um cartão (nome e ações em cima; usuário e acesso embaixo), sem apertar o nome.
+2. **Perfis em tabela com ações em ícones** (`abaPerfis`): **Editar**, **Duplicar** (ícone novo `copiar` em `public/compartilhado/js/icones.js`) e **Excluir**, numa linha. "O que pode" numa linha, com a lista no `title`. O excluir desligado leva o motivo no `title` (no botão e no invólucro, porque botão desligado nem sempre mostra o `title`). No celular, cartões.
+3. **Janela do perfil legível** (`janelaPerfil` e `eqListaDeMarcar`):
+   - os grupos um embaixo do outro, cada um com o título em h3 e **Marcar todos** ou **Desmarcar todos**;
+   - rótulos curtos só na tela (`EQ_CURTO`; ex.: "Revisar e travar o mês", "Gerenciar o estoque"), com o nome completo do catálogo no `title`. O catálogo compartilhado (`public/compartilhado/js/permissoes.js`), que o servidor e as mensagens usam, **não mudou**, nem as chaves;
+   - o limite **até __ %** na linha de "Dar desconto ou acréscimo"; a dica do limite e a nota do perfil do sistema foram para o `title` (a nota, na etiqueta "Do sistema" do topo);
+   - no computador (a partir de 900 px), as telas em três colunas e as ações em duas; no celular, uma.
+4. **Janela da pessoa enxuta** (`janelaPessoa`):
+   - os 29 conjuntos de três botões (Como no perfil / Liberar / Bloquear) viraram a mesma lista de marcar da janela do perfil, já preenchida com o que a pessoa pode;
+   - marcar o que o perfil não dá = liberar (`mais`); desmarcar o que o perfil dá = bloquear (`menos`); o que fica igual ao perfil não grava nada (`eqMarcar`);
+   - o que é diferente do perfil ganha a etiqueta **Só desta pessoa** (o `title` diz se foi liberado ou bloqueado, e o limite próprio na linha do desconto). O grupo com diferença ganha **Voltar ao perfil** (`eqVoltarAoPerfil`; em Pedidos e pagamentos, apaga também o limite só da pessoa);
+   - o limite só da pessoa fica na linha do desconto, com as regras de hoje. Ele aparece com o desconto marcado ou quando já tem número (o servidor recusa limite sem desconto: o número fica à vista para apagar);
+   - o resumo "O que a pessoa pode" saiu (a lista já mostra tudo). A frase "Você não pode mudar o seu próprio tipo de acesso" e as dicas foram para o `title`;
+   - o nome da pessoa vai no subtítulo, como em Convênios. Nome, usuário, senha e tipo ficam numa linha no computador.
+5. **Regra ao trocar o perfil na janela da pessoa** (corrigida na revisão, abaixo): trocar o perfil **não mexe** nos ajustes guardados, como na janela antiga. Só os cliques da pessoa mudam `mais` e `menos`. A lista mostra o resultado com o perfil escolhido.
+6. **O PUT é o mesmo da janela antiga.** A janela continua guardando `{ chave: "mais" | "menos" }` e manda o mesmo corpo `{ perfil, perfilId, mais, menos, teto }` (`eqCorpoDoPerfil`). O teste e a conferência no navegador estão na parte "Correções da revisão", abaixo.
+7. **CSS** (`public/painel/painel.css`): o bloco antigo da Equipe virou "EQUIPE PADRONIZADA", no mesmo lugar. Saíram `.membro`, `.membro__info`, `.membro__acoes`, `.eq-ajustes`, `.eq-ajuste`, `.eq-resumo` e `.eq-resumo__grupo` (procurados em todo `public/`: só a Equipe usava). Nenhuma regra compartilhada foi reescrita; as cores novas de etiqueta são `eq-tag--*`.
+
+### Medidas (Chromium sem janela, painel de verdade com `/api/*` falso)
+
+Área útil: 1265 px (1280), 1351 px (1366) e 1521 px (1536), com a barra de rolagem do Windows. Janela: altura do conteúdo / altura que cabe na tela.
+
+| Tela | 390 px | 1280 px | 1366 px | 1536 px |
+|---|---|---|---|---|
+| Pessoas | sem rolagem lateral; cartões | sem rolagem lateral; 811 px | sem rolagem lateral; 811 px | sem rolagem lateral; 793 px |
+| Pessoas (só ver) | sem rolagem lateral | sem rolagem lateral | sem rolagem lateral | sem rolagem lateral |
+| Perfis | sem rolagem lateral; cartões | sem rolagem lateral | sem rolagem lateral | sem rolagem lateral |
+| Janela da pessoa (existente) | tela cheia, 1555 px | **811 / 720** (antes 2466) | 811 / 720 (antes 2466) | 811 / 720 |
+| Janela da pessoa (nova) | tela cheia, 1504 px | 802 / 720 (antes 604, com os ajustes recolhidos) | 802 / 720 | 802 / 720 |
+| Janela do perfil | tela cheia, 1264 px | 811 / 720 (antes 926) | 811 / 720 (antes 926) | 811 / 720 |
+
+- Em 1280, 1366 e 1536 px: nenhuma rolagem para o lado e nenhum cabeçalho, chip, rótulo, etiqueta ou botão quebrando linha. Antes, três rótulos da janela do perfil quebravam.
+- Em 390 px: nenhuma rolagem para o lado. Duas linhas passam para baixo, sempre a do desconto (o rótulo em si não quebra):
+  - na janela da pessoa, quando o desconto é só dela, a etiqueta "Só desta pessoa" desce para debaixo de "Dar desconto ou acréscimo até __ %";
+  - na janela do perfil com desconto (ex.: Gerente), o campo "até __ % *" desce para debaixo de "Dar desconto ou acréscimo".
+- Nos cartões de Perfis, "O que pode" tem uma linha própria.
+- A janela nova da pessoa ficou mais alta que antes (604 → 802 px) porque a lista agora vem aberta, já marcada pelo perfil do sistema.
+
+### Testes
+
+- `test/telas-equipe.test.js` reescrito. Protege o que protegia: só o administrador gere, as rotas, os tipos, os ajustes, o limite. Novos: a tabela (com e sem ações), os chips lembrados, a lista de marcar, os rótulos curtos (o catálogo não muda), os ícones de Perfis e a **equivalência com a janela antiga** (refeita na revisão, abaixo).
+- `test/respostas-dono-0712-descontos.test.js`: o resumo saiu da janela. A regra do 0% continua conferida pela dica do limite e pelo servidor.
+- `test/telas-permissoes.test.js`: `equipe.js` passa a ter uma comparação com "admin" (o botão remover), e não duas; o resumo "Tudo" virou o `title` da etiqueta.
+- Suíte: **793 testes, todos passando** (eram 773 na `5d715cc`; 20 a mais em `telas-equipe`, com os 15 casos de equivalência e a prova da troca de perfil). Código no commit `cc1ca6e`.
+
+### Roteiro curto para o dono
+
+1. **Pessoas:** Equipe › Pessoas. Toque em **Garçom**: só os garçons. Saia, entre de novo: o chip continua. Digite parte de um nome em **Buscar**. Pare o mouse sobre a etiqueta de um perfil: aparece o que a pessoa pode.
+2. **Ajuste de uma pessoa:** no lápis de alguém do Atendente, marque **Relatórios** e desmarque **Exportar**. As duas linhas ganham "Só desta pessoa", e os grupos ganham **Voltar ao perfil**. Salve: a linha da pessoa mostra **Com ajustes**.
+3. **Voltar ao perfil:** abra a mesma pessoa e toque em **Voltar ao perfil** em Telas: Relatórios volta a ficar desmarcado, sem etiqueta. Salve.
+4. **Desconto só dela:** marque **Dar desconto ou acréscimo** numa pessoa do Atendente e salve com o limite em branco: aparece a mensagem pedindo o limite. Informe 10 e salve.
+5. **Trocar o perfil:** numa pessoa do Atendente, marque **Relatórios** e desmarque **Clientes**. Troque o Tipo de acesso para **Gerente**: "Relatórios" fica marcado sem a etiqueta (o Gerente já dá; o mouse sobre o nome mostra "o perfil também dá"), "Clientes" continua desmarcado com a etiqueta. Volte para **Atendente**: as duas etiquetas voltam. Salve e abra de novo: Relatórios liberado e Clientes bloqueado.
+6. **Perfis:** em Equipe › Perfis, os três ícones ficam numa linha. Pare o mouse sobre a lixeira desligada: aparece o motivo. Toque em **Editar** num perfil: os grupos com título, **Marcar todos** e o limite ao lado de "Dar desconto ou acréscimo".
+7. **Celular:** repita 1 e 6 no celular: cartões, sem arrastar a tela para o lado.
+8. **Quem só vê:** entre como Atendente e abra Equipe: a mesma tabela, sem lápis, sem lixeira e sem "Novo acesso".
+
+### Correções da revisão independente (07/12)
+
+A revisão deu "não pronto". O dono confirmou que as 3 colunas dentro do grupo ficam. O que mudou (`public/painel/equipe.js`):
+
+1. **Trocar o perfil apagava ajustes (média-alta).** A regra da primeira versão tirava o ajuste que ficava igual ao perfil escolhido. Ao passar por um perfil e voltar, ele se perdia. Exemplos:
+   - Gerente com desconto e Relatórios bloqueados → Caixa → Gerente gravava `mais: [], menos: []`: a pessoa ganhava desconto de 10% e Relatórios;
+   - Atendente com Clientes bloqueado → Caixa → Atendente: a pessoa ganhava Clientes.
+
+   **Regra nova, a da janela antiga:** trocar o perfil não mexe nos ajustes guardados. Só os cliques da pessoa mudam `mais` e `menos` (`eqTrocarPerfil` saiu).
+   - A lista mostra o resultado com o perfil escolhido.
+   - "Só desta pessoa" e "Voltar ao perfil" aparecem só quando o ajuste muda o resultado nesse perfil (`eqDiferenca`).
+   - O ajuste que não muda nada no perfil escolhido continua gravado, como na antiga. Ex.: Pedidos liberado e o perfil já dá. A linha aparece como está, sem a etiqueta. O `title` do rótulo avisa: "Liberado só para esta pessoa (o perfil também dá)" ou "Bloqueado só para esta pessoa (o perfil também não dá)".
+   - "Voltar ao perfil" desfaz só os ajustes que mudam o resultado no grupo.
+   - "Marcar todos" mexe só nas caixas que mudam, como clicar em cada uma.
+2. **Teste de equivalência de verdade.** As duas janelas de verdade (`janelaPessoa` da `5d715cc` e a nova) são abertas com um DOM falso. Cada uma é dirigida pelos eventos que escuta:
+   - na nova: o `change` do select do perfil, o `checked` das caixas, o `data-marcar` de "Marcar todos", "Voltar ao perfil" e o limite;
+   - na antiga: os botões Como no perfil, Liberar e Bloquear.
+
+   Em cada caso o PUT é comparado como texto, caractere por caractere. Nenhum caso tem clique a mais na antiga. São 22 casos, mais o da chave fora do catálogo. Entre eles: Atendente → Gerente; trocar e voltar com bloqueio e com liberação; Gerente sem desconto → Caixa → Gerente; um terceiro perfil e volta; ajuste redundante (sem mexer, com "Marcar todos" e desmarcado); limite digitado num perfil que dá desconto. Testes à parte conferem:
+   - as etiquetas ao trocar de perfil;
+   - que "Voltar ao perfil" aparece ao digitar o limite;
+   - os dois exemplos da revisão.
+
+   No Chromium sem janela, com cliques de verdade, o PUT saiu igual nas duas janelas. O roteiro da revisão (Carla e Gui pelo teclado no Tipo de acesso) grava o que a pessoa já tinha.
+3. **Chave fora do catálogo.** Uma permissão que saiu do catálogo e ficou guardada na pessoa voltava no PUT. O servidor recusa com 400 ("Permissão desconhecida"), e a pessoa não conseguia mais ser salva.
+   - A janela nova abre só com as chaves do catálogo (`eqDoCatalogo` em `eqEstadoDaPessoa`); ao salvar, a chave antiga sai da pessoa.
+   - A etiqueta "Com ajustes" também não conta essas chaves.
+   - É uma melhoria sobre a antiga: no teste, esse caso compara com a antiga aberta com as chaves já filtradas.
+4. **Detalhes:**
+   - na própria pessoa, o rótulo diz "Tipo de acesso (o seu não muda)" (no celular não há `title`);
+   - ao digitar o limite só da pessoa, a etiqueta e o "Voltar ao perfil" aparecem na hora (o cursor fica onde estava);
+   - depois de "Voltar ao perfil", o foco vai para a caixa da primeira linha que voltou;
+   - a quebra da linha do desconto na janela do perfil em 390 px foi acrescentada às medidas acima.
+
+Medidas de novo (390, 1280, 1366 e 1536 px): iguais às de cima. A janela da própria pessoa (Administrador) tem 257 px e não quebra nada. Testes: `test/telas-equipe.test.js` (35 no arquivo). Suíte: **803 testes, todos passando** (eram 793).
+
+## Configurações reorganizadas (07/12)
+
+Branch local `config`, criada da `qualidade` em `5d715cc`. Decisões do dono da seção 26 do `PLANO-CAIXA-E-CONFIGURACOES.md`: uma linha de abas na ordem de montar a loja, um jeito só de salvar, telas limpas no padrão de Caixas e Convênios, e dois defeitos (etiqueta do papel e o som em dois lugares).
+
+**Abas** (`public/painel/configuracoes.js`, novo; `painel.js`, `financeiro.js`, `formas.js`):
+- Uma linha só: **Loja**, **Pagamentos**, **Caixas**, **Mesa**, **Impressora e som**, **WhatsApp** e **Sua marca**. A página abre na Loja.
+- **Loja**: cartões **Contato e endereço** (rua e número, bairro e cidade, telefone e link do mapa), **Horário** (abre e fecha lado a lado, os dias embaixo; a etiqueta ao lado do título mostra como aparece no cardápio) e **Entrega** (taxa com o campo de moeda "R$" e tempo estimado). Antes, "Cidade" ficava ao lado de "Abre às".
+- **Pagamentos**: a tabela das formas e **Como mostrar a taxa**.
+- **Caixas**: a tabela dos caixas e as **Categorias**. A página "Configurações › Caixa", com abas em pílulas dentro das abas, saiu.
+- **Mesa**: o serviço da mesa.
+- A seção `contas` continua no `index.html` e no catálogo de permissões (o mapa de rotas depende dela), vazia: `abrirSecao("contas")` (link `?secao=contas`, `MENU_PAI`) abre Configurações na aba Caixas. Os nomes antigos das abas (`caixa`, `entrega`, `funcionamento`) também levam à aba certa.
+
+**Permissões (não mudaram):**
+- **Pagamentos** só para o administrador (`souAdmin()`), como as rotas `/financeiro/formas` e `/financeiro/taxa-modo`. As outras abas pedem `tela.configuracoes`, a mesma das rotas delas (`PUT /config`, `/config/servico`, `/loja/entrega`, cadastro de caixas e de categorias).
+- "Formas que entram aqui" do caixa e o recebe: só o administrador (a janela do caixa não mudou). O botão **Permissões** (Equipe › Perfis) aparece só para ele.
+- Cada aba aparece só para quem pode usá-la; sem nenhuma, a página não abre (vai para a primeira página permitida).
+- Correção junto: o cadastro dos caixas não carregava para quem tem "Configurações" e não tem "Movimentações" (a lista de quem já lançou, de Movimentações, era pedida junto e recusada). Agora essa lista só é pedida com a permissão dela.
+
+**Escolhas:**
+- **Categorias ficam na aba Caixas**, num cartão abaixo da tabela (Entradas e Saídas lado a lado). Motivos: a mesma permissão do cadastro dos caixas; são o motivo do dinheiro que entra e sai dos caixas; mudam pouco; e uma oitava aba não cabia numa linha em 1280 px sem encolher as outras.
+- **"Novo caixa" fica só em Configurações › Caixas** (saiu da página Caixas). A página Caixas é a do dia a dia (abrir, fechar, saldo, extrato); o cadastro é configuração e mora com o resto do cadastro. Na página Caixas continuam **Editar** e, em **Mostrar desativados**, **Ativar**. Desativar e ativar também pelo interruptor **Caixa ativo** da janela do caixa, como antes.
+- **Som:** o sino do topo grava a escolha no navegador (`localStorage` `fomito.som`), por computador, e `Fomito.config.ler()` usa esse valor por cima do da configuração. O interruptor de Configurações gravava `som.ativo` no servidor, que só vale para o computador que nunca tocou no sino: os dois mexiam em lugares diferentes. Agora o liga/desliga é só o sino; Impressora e som fica com o **Volume** (na cor do sistema) e **Testar som**. O Salvar de Configurações manda o `som.ativo` que o servidor já tem (o rascunho não o muda). O título do cartão explica, no `title`, onde ligar e desligar. Não existe escolha de toque hoje (o som é um só); nada foi criado.
+
+**Um jeito só de salvar** (`configuracoes.js › planoSalvarConfig`, `painel.js › salvarConfiguracoes`):
+- Loja, "Como mostrar a taxa", Mesa, Impressora e som, WhatsApp e Sua marca salvam pela faixa **Salvar alterações**. Saíram o "Salvar serviço" e o "Como mostrar a taxa" que gravava na hora. A aba Caixas não tem faixa: os cadastros (formas, caixas e categorias) continuam em janela.
+- A faixa manda, nesta ordem, só o que mudou: Entrega (`PUT /loja/entrega`), serviço da mesa (`PUT /config/servico`, só os campos mudados), modo da taxa (`PUT /financeiro/taxa-modo`), a configuração (`PUT /config`, só se mudou) e contato, endereço e horário (`PUT /cardapio`, como antes, só com os campos mudados sobre a loja de agora; o endereço vai inteiro). Sem mudança: "Nenhuma alteração para salvar.". Com a taxa, o tempo ou o percentual inválidos, nada é salvo. Cada parte que deu certo sai do rascunho; se uma falhar, as seguintes não vão.
+- **Rascunho e taxa velha:** cada rascunho guarda o valor de quando foi criado. Trocar de aba não perde nada (inclusive a Entrega, que antes era esquecida ao sair da aba dela). O que a pessoa não mexeu acompanha o servidor ao voltar à aba e vai no Salvar com o valor de agora: se outra pessoa mudou a taxa para R$ 9 e aqui só o tempo mudou, a taxa vai como R$ 9, nunca a do rascunho. Sair de Configurações esquece os rascunhos da Entrega, do serviço e do modo da taxa (como o da Entrega antes, lote 5b). O 409 da taxa no `PUT /cardapio` continua: o painel nunca manda a taxa por lá.
+- Antes, o Salvar mandava a loja inteira sempre que a aba Funcionamento tinha sido aberta, com as mesas e o resto de quando a aba abriu. Agora vão só os campos mudados.
+
+**Visual** (`painel.css`, bloco próprio `cfg-*`; as regras compartilhadas não mudaram):
+- Sem frases de ajuda: "Sem logo…", "Informe o código…", "Pronto para enviar…", "Funciona como o WhatsApp Web…", "Variáveis disponíveis…", "Toque em qualquer parte sublinhada…", "Exibição no cardápio…", "No Google Maps…", "Valor único para toda a cidade…", "As alterações se aplicam…", os textos dos cartões dos caixas, "Ajustar a diferença…", "Ligue só depois…" e "Categorias do sistema…". A explicação útil foi para o `title`. Fica um aviso curto no WhatsApp: "Use um número exclusivo da loja."
+- **WhatsApp em lista**: conexão e teste de um lado, as mensagens do outro (uma linha por mensagem, com o nome e o liga/desliga; o topo conta as ligadas). Tocar no nome abre a edição na própria lista: botões das variáveis (que inserem no cursor; `{motivo}`, `{comprovante}` e `{link}` só nas mensagens delas), o texto e a prévia. A caixa de texto cresce com o texto. Nenhum texto padrão mudou (há teste).
+- **Formas de pagamento**: uma linha por forma, sem quebra em 1280 px (nome numa linha, taxa como "1,39% + R$ 0,15", "No fechamento do convênio" no lugar de "Cobrado no fechamento do convênio"); **Situação** com a etiqueta Ativa ou Inativa e o lápis no lugar do botão Editar. No celular, cartões.
+- **Caixas**: tabela com Caixa, Tipo, Quem usa, Formas que entram (até duas e "+N"; a lista inteira no `title`), Situação e o lápis. No celular, cartões.
+- **Detalhes**: "Inverter as cores" com o ícone de duas setas (`trocar`, novo em `icones.js`); "Adicionar item" e "Alterar para retirada" lado a lado, e os dois links também; no celular, a faixa mostra só "Restaurar" (o nome inteiro fica no `title`); serviço da mesa com "Já vem incluído" e "Só se o garçom incluir"; o topo e o rodapé do cupom com a altura do texto.
+
+**Defeitos:**
+- A etiqueta da prévia do cupom mostra o papel escolhido (58mm ou 80mm) e muda na hora. O texto do cupom continua com 42 colunas nos dois papéis (como antes).
+- O som em um lugar só (acima).
+
+**Mensagens com o caminho novo:** "A taxa de entrega agora fica em Configurações › Loja." (`src/loja.js`), "…cadastro do caixa (Configurações › Caixas)." (`src/caixa/movimentos.js`) e "…marque em Configurações › Pagamentos qual caixa recebe…" (`src/caixa/ponte.js`); textos da página Caixas com "Configurações › Caixas".
+
+**Testes:** `test/telas-configuracoes.test.js` (novo): as abas por permissão (administrador, só "Configurações" e sem ela) e a regra de cada uma igual à das rotas; a seção `contas` levando à aba Caixas; a faixa salvando a Entrega e o funcionamento só com o que mudou, o endereço inteiro, a taxa inválida sem salvar nada, o rascunho velho sem regravar a taxa e acompanhando o servidor; Mesa, modo da taxa e configuração (com o `som.ativo` do servidor); o som num lugar só; a etiqueta do papel; Caixas sem saldo e extrato e o "Novo caixa" num lugar só; WhatsApp com a lista, as variáveis e os textos padrão iguais aos do servidor. `test/telas-permissoes.test.js`: a lista fixa do `souAdmin()` (a aba Pagamentos foi para `configuracoes.js`). `test/etapa5-entrega.test.js`: a mensagem do 409 com "Configurações › Loja". Suíte inteira: 784 testes, 784 passaram (eram 773).
+
+**Medidas** (Chromium sem janela, painel real com `/api/*` falso, barra de rolagem clássica: área útil de 1265 px em 1280, 1351 em 1366 e 1521 em 1536), em todas as abas, também com uma mensagem do WhatsApp aberta e pelo link antigo `contas`:
+- **1280, 1366 e 1536 px:** nenhuma aba rola para o lado (1265 de 1265, 1351 de 1351 e 1521 de 1521 px) e nada quebra linha em cabeçalho, rótulo, botão, etiqueta, aba ou célula de tabela (o medidor confere também as células). As sete abas cabem numa linha. Na tabela das formas, em 1280 px, a tabela tinha 5 px a mais que o cartão: as colunas ficaram mais justas no notebook e agora cabe inteira.
+- **390 px (celular):** a página não rola para o lado (390 de 390 px) em nenhuma aba. A linha de abas rola dentro dela (como nas outras páginas), as formas e os caixas viram cartões (no cartão, só "No fechamento do convênio" ocupa duas linhas, por estar em meia largura) e a faixa mostra "Restaurar" e "Salvar alterações" sem quebrar.
+- Antes (auditoria): o WhatsApp tinha 3.837 px de altura em 1280 px; agora 1.057 (1.283 com uma mensagem aberta). A página do caixa tinha 1.419 px; a aba Caixas tem 1.195.
+
+Também conferido no Chromium, clicando: Salvar sem mudança não manda nada; taxa "abc" não manda nada; taxa e horário mudados, trocar de aba e voltar mantém os dois; o Salvar manda, na ordem, `PUT /loja/entrega`, `/config/servico` (só `bp`), `/financeiro/taxa-modo`, `/config` (com `som.ativo` do servidor, mesmo com o sino desligado neste computador) e `/cardapio` (sem a taxa); quem tem só "Configurações" vê seis abas, não pede `/financeiro/formas` nem a lista de Movimentações e não manda o modo da taxa; sem "Configurações", `?secao=contas` vai para Pedidos.
+
+**Roteiro para o dono:**
+1. Iniciais › **Configurações**: uma linha de abas, começando em **Loja**, com Contato e endereço, Horário e Entrega.
+2. Mude o horário e a taxa de entrega, passe para **WhatsApp** e volte: os dois continuam. Toque em **Salvar alterações**.
+3. **WhatsApp**: toque no nome de uma mensagem, ponha o cursor no texto e toque em `{nome}`: a variável entra ali e a prévia muda.
+4. **Impressora e som**: troque o papel para 58mm (a etiqueta da prévia muda); confira que o liga/desliga do som é o botão do topo e que aqui ficam o volume e **Testar som**.
+5. **Mesa**: mude o percentual e salve pela faixa.
+6. **Pagamentos**: as formas numa linha cada; troque "Como mostrar a taxa" e salve pela faixa.
+7. **Caixas**: a tabela, **Novo caixa** e as Categorias embaixo; confira que a página Caixas não tem mais o "Novo caixa".
+8. Entre como uma pessoa com "Configurações" (sem ser administrador): não aparece Pagamentos nem o botão Permissões.
+9. No celular: as abas rolam na própria linha, as formas e os caixas viram cartões e a faixa mostra "Restaurar" e "Salvar alterações" lado a lado.
+
+**Pendências e avisos:**
+- ~~Quem tem "Configurações" e não tem "Cardápio" não grava contato, endereço e horário~~: resolvido nas correções da revisão (abaixo), com a rota própria `PUT /loja/funcionamento` (decisão do dono).
+- A janela do perfil Atendente, em Equipe, ainda cita "Configurações › Caixa" (`equipe.js`, outra branch; ajustado na junção).
+
+### Correções da revisão independente e horário com Configurações (07/12)
+
+A revisão deu "não pronto". O que mudou:
+
+**Decisão nova do dono: contato, endereço e horário com "Configurações"** (seção 26 do `PLANO-CAIXA-E-CONFIGURACOES.md`):
+- Rota nova `PUT /loja/funcionamento` (`src/rotas.js`, `src/loja.js › salvarFuncionamento`), com `exigirPode('tela.configuracoes')` e aviso às telas (`grava`), como a da Entrega.
+- Grava só rua, número, bairro, cidade, telefone, abre, fecha, dias, link do mapa e o texto do horário, sobre o que está gravado. Campo que não veio fica como está. Produtos, preços, categorias, mesas, "Recebendo pedidos", formas, taxa e tempo de entrega não mudam, mesmo se vierem no corpo. Horário fora do formato (ex.: 25:00) ou dias que não são lista: 400.
+- O endereço completo é montado no servidor com os quatro campos.
+- O painel salva a aba Loja por ela; Configurações não usa mais o `PUT /cardapio`. Quem não tem "Cardápio" continua sem mexer em produtos e preços.
+- Mapa de rotas (`test/permissoes-lote2.test.js`): `PUT /loja/funcionamento` com `pode tela.configuracoes` e o aviso "telas".
+
+**Achados:**
+1. **(Alta) Falha no meio do Salvar.**
+   - Antes, quando uma parte falhava, os rascunhos ficavam nulos sem a tela ser refeita: digitar depois quebrava (`TypeError`) e a edição se perdia. O rascunho da loja não era esquecido ao sair e travava os salvamentos seguintes.
+   - Agora (`configuracoes.js › executarPlano`, `mensagemDoSalvar`, `passosSemPermissao`; `painel.js › salvarConfiguracoes`):
+     - antes de enviar, confere a permissão de cada parte; se alguma for recusada, nada vai ("Sem permissão para salvar …. Nada foi salvo.");
+     - cada parte gravada sai do rascunho; na primeira falha, as seguintes não vão, a tela é refeita e o rascunho da parte que falhou continua, para tentar de novo;
+     - a mensagem diz o que foi salvo e o que não foi, com o motivo: "Salvo: Entrega e configurações. Não salvo: contato, endereço e horário (motivo).";
+     - campo de um rascunho já esquecido refaz a tela em vez de quebrar;
+     - sair de Configurações esquece também a loja.
+2. **(Média, já existia) O `PUT /config` regravava a configuração inteira a partir da cópia de quando a tela abriu.** Agora o Salvar manda só as partes que a pessoa mudou (cada texto do WhatsApp, cada cor, o volume…), sobre a configuração de agora do servidor (`configComMudancas`). Ao abrir a página ou trocar de aba, a cópia acompanha o servidor no que a pessoa não mexeu. Ao sair de Configurações, a cópia sem mudança é esquecida. Exemplo testado: outro computador muda um texto do WhatsApp, esta tela muda só o volume, e o texto do outro fica.
+3. **(Baixa)** A cor escolhida no seletor (que vem em minúsculas) é guardada em maiúsculas: escolher a mesma cor não conta como mudança.
+4. **(Baixa)** O botão da variável, sem a pessoa ter posto o cursor no texto, coloca a variável no fim (antes ia para o começo). Com o cursor no texto, entra onde ele está.
+5. **(Baixa)** Endereço: mexeu num campo, os outros três vão com o valor de agora do servidor (não com o do rascunho).
+6. **(Baixa)** Configurações não usa mais o `PUT /cardapio` (item da decisão).
+7. **Sugestões feitas:**
+   - Pagamentos e Caixas mostram o erro com **Tentar de novo** quando o cadastro não carrega (antes ficava "Carregando…" para sempre se `GET /financeiro/formas` falhasse);
+   - a mensagem "Nenhum caixa aberto recebe …" termina com "(peça ao administrador)";
+   - o contador "X de Y ligadas" do WhatsApp muda ao ligar ou desligar.
+
+**Testes** (`test/telas-configuracoes.test.js`):
+- falha simulada em cada um dos cinco passos: o que foi antes fica salvo, o resto não vai, e a mensagem diz o quê;
+- conferência de permissão antes de enviar;
+- a configuração mesclada com a de outro computador;
+- o endereço com o valor de agora;
+- os botões e as mensagens novas;
+- no banco: um perfil só com "Configurações" muda o horário e o endereço pela rota nova, recebe 403 no `PUT /cardapio`, e o cardápio (produtos, categorias, formas), a taxa, as mesas e "Recebendo pedidos" ficam intactos; sem "Configurações", 403.
+
+Conferido também no Chromium sem janela com o roteiro do revisor (a rota da loja respondendo 403): a mensagem "Salvo: Entrega e configurações. Não salvo: contato, endereço e horário (…)", nenhum erro ao digitar depois, a segunda tentativa reenviando o horário e, depois de sair e voltar, o Salvar da marca sem a loja velha. Quem tem só "Configurações" agora manda o horário pela rota nova.
+
+Suíte inteira: 788 testes, 788 passaram (eram 784).
+
+**Roteiro para o dono** (além do anterior):
+1. Entre como uma pessoa só com "Configurações", sem "Cardápio": em Configurações › Loja, mude o horário e o endereço e salve. Confira no cardápio do cliente; em Cardápio, essa pessoa continua sem acesso.
+2. Em dois computadores: num, mude o texto de uma mensagem do WhatsApp e salve; no outro, já aberto em Configurações, mude só o volume e salve. O texto do primeiro continua.
+
+## Frente de caixa: acrescentar item na retirada (07/12)
+
+Pedido do dono: "Quando o pedido é para retirar no local, pode acontecer de o cliente querer que acrescente um refrigerante. Então, na Frente de caixa, deve ter a opção de abrir o pedido e acrescentar item." Decisão (seção 26 de `docs/qualidade/PLANO-CAIXA-E-CONFIGURACOES.md`): só itens que saem prontos, como no "Acrescentar item" da conta da mesa; um lanche a mais é pedido novo.
+
+### O que mudou
+
+1. **Servidor** (`src/servicos.js`, seção FRENTE DE CAIXA):
+   - `POST /frente/pedidos/:num/acrescentar` (`acrescentarNaRetirada`). Mesma permissão do acréscimo na mesa ("Frente de caixa", `tela.frente`).
+   - O item segue as regras da mesa (`itensSemCozinha`, agora usado pelas duas): não vai para a cozinha, sem escolha incluída, não esgotado, com o tamanho quando houver, quantidade de 1 a 99, sem adicionais nem observação. O caixa de hoje precisa estar aberto, como na mesa.
+   - O pedido precisa ser de retirada (modo `local`: retirada do cardápio ou balcão lançado pela loja), sem convênio (a Frente não lista o convênio), não pago antes, nem concluído, nem cancelado, e com a conta **reservada por quem acrescenta** (`exigirRetiradaReservada`). Vale em Novos, Em preparo e Pronto: não usa a trava de status da edição do pedido.
+   - **Total:** sobe com o item. Desconto (ou acréscimo) em R$ fica como está; em % acompanha o total novo (`ajusteNoTotalNovo`, com o registro no histórico do desconto). O % não muda, então nenhum limite de desconto é passado. Troco "para" menor que o novo valor sai do pedido e fica guardado no acréscimo (`trocoAntes`), para o cupom não mandar levar troco negativo.
+   - **Registro:** cada acréscimo fica em `dados.acrescimos` com `id`, `em`, `por` (nome), `quem` (login) e os itens. A chave de envio e o conteúdo ficam só no servidor (`semEnvio` e `src/estado.js`). O app do cliente vê o item novo no pedido, mas não a lista de quem acrescentou.
+   - **Estoque**, como na mesa (só com a baixa automática ligada): em Novos nada sai na hora, porque o aceite baixa o pedido inteiro, já com o item novo (sem baixa em dobro); em preparo ou pronto, o item sai na hora e soma no estoque do pedido, e o cancelamento devolve tudo.
+   - **Repetição:** chave de envio do Lote 3C. A mesma chave devolve o pedido como está (`repetido`), mesmo que o item tenha esgotado no meio tempo; com outros itens, 409; com mais de 10 minutos, 409. Duas tentativas ao mesmo tempo acrescentam uma vez só (a segunda espera a trava do caixa e do pedido).
+   - **Avisos:** a rota usa `gravaClientes` (como as outras rotas que mudam pedidos): avisa as telas e refaz a lista de clientes.
+2. **Desfazer** (`POST /frente/pedidos/:num/tirar`, `tirarAcrescimoRetirada`): tira um acréscimo inteiro, com motivo. É simples e seguro porque mexe só no que o caixa acrescentou:
+   - a mesma regra de tirar da mesa um item já servido: permissão "Cancelar pedidos e mesas" (`pedidos.cancelar`), conferida no servidor; a conta reservada por quem tira;
+   - o total volta; o desconto em % acompanha; o desconto em R$ segue a regra da edição (o limite de quem tira, `tetoDaEdicao`);
+   - o estoque que o item baixou volta (feito em Novos e já aceito: volta o consumo dele no aceite);
+   - se o pedido foi editado depois e os itens mudaram, recusa e manda conferir em Pedidos; o acréscimo fica registrado com `tirado` (quem, quando, motivo).
+3. **Tela** (`public/painel/frente.js`): em Contas para receber, a retirada aberta com a reserva sua mostra o mesmo campo **Acrescentar item do cardápio** da mesa (só itens sem cozinha). O item entra com a chave de envio (`Fomito.comChave`), a tela se atualiza com o item e o total novo, e o "esperado" do receber acompanha (o receber não dá 409 à toa). Os itens aparecem em "Do pedido" e "Lançado pelo caixa (Ana)", com a hora e o botão **Tirar** para quem tem a permissão.
+4. **Cozinha e impressão:** o item sem cozinha não gera notinha nem passa pela cozinha. O cupom do pedido (impresso ao receber, ou pelo ícone de impressora) lista todos os itens do pedido, então já sai com o item acrescentado.
+
+### Testes
+
+- `test/frente-retirada-acrescentar.test.js` (novo, 11 testes): Novos, Em preparo e Pronto com o receber pelo novo total (e 409 com o antigo); o app do cliente e a equipe; recusas (item de cozinha, esgotado, quantidade, entrega, pago antes, concluído, cancelado, venda da Frente, sem reserva, reserva vencida, reserva de outra pessoa, sem login); a mesma chave duas vezes e ao mesmo tempo; desconto em R$ e em %; troco; estoque (preparo, Novos com aceite, cancelamento e baixa desligada); tirar (permissão, motivo, reserva, limite do desconto em R$, estoque); a rota (garçom 403, aviso com a lista de clientes); a tela num navegador de mentira (separação dos itens, botão Tirar, rota e chave).
+- `test/permissoes-lote2.test.js`: as duas rotas no mapa (`pode tela.frente`, avisam com a lista de clientes).
+- Suíte: **814 testes, todos passando** (eram 803).
+
+### Roteiro curto para o dono
+
+1. Lance uma retirada pelo **Lançar pedido** com um lanche. Em **Frente de caixa › Contas para receber**, toque no pedido.
+2. Em **Acrescentar item do cardápio**, digite "refri" e escolha um refrigerante. Aparece "… acrescentado no pedido #N"; o item vai para "Lançado pelo caixa (seu nome)" e o total sobe.
+3. Tente um lanche: aparece "Lance pelo pedido para ir à cozinha".
+4. Toque em **Tirar** ao lado do refrigerante, escreva o motivo e confirme: o total volta.
+5. Acrescente de novo, aceite o pedido em Pedidos (o refrigerante não vai para a cozinha) e acrescente outro com o pedido em preparo.
+6. Receba: o valor da janela já é o novo. Marque **Imprimir comprovante**: o cupom sai com os refrigerantes.
+
+## Frente de caixa: receber várias contas juntas (07/12)
+
+Pedido do dono: "Na Frente de caixa deve ter a opção de puxar dois ou mais pedidos." Ele confirmou que é para **receber juntos num pagamento só** (seção 26 de `docs/qualidade/PLANO-CAIXA-E-CONFIGURACOES.md`).
+
+### O que mudou
+
+1. **Tela** (`public/painel/frente.js`, seção 5b): em Contas para receber, com duas contas ou mais, aparece **Receber várias juntas**.
+   - Toque nas contas (retiradas não pagas e mesas): cada uma ganha a marca. O detalhe mostra a lista, o total e **Receber juntas (N) · R$ total**.
+   - Ao tocar, todas as marcadas são reservadas por quem recebe, com a renovação de sempre. A que está em recebimento em outro computador fica de fora, e a tela diz qual ("Fora do recebimento conjunto: Mesa 03 (em recebimento com Bia)"). Se sobrarem menos de duas, nada é recebido.
+   - Abre a janela de receber de sempre (várias formas, falta receber, troco, caixa por forma), com o total somado e uma linha por conta. Ela mostra só as formas que valem em todas as contas (Frente de caixa; com mesa, também as da mesa; com retirada não pronta, também as do balcão; só mesas: as da mesa).
+   - Fechar a janela, **Cancelar**, trocar de aba ou sair da página libera todas as contas.
+   - Com **Imprimir comprovante**, sai o comprovante de cada conta (o cupom do pedido ou o comprovante da mesa, cada um com a sua parte) e um resumo "RECEBIMENTO CONJUNTO" com as contas, o total, as formas, o recebido e o troco (`public/compartilhado/js/alertas.js`, `textoCupomJuntas`).
+2. **Servidor** (`src/servicos.js`, `receberJuntas`): `POST /frente/receber-juntas` com `{ contas: [{ tipo, id, esperado }], pagamentos, chave }`. Mesma permissão de receber uma conta na Frente ("Frente de caixa"); com retirada, também "Pedidos", como o receber da retirada sozinha.
+   - **Uma transação só.** Cada conta é recebida pelo caminho de sempre, dentro dela: a mesa por `fecharComanda` (serviço da mesa, número da comanda), a retirada pronta por `avancarPedido` (concluída, `pagamentos` por forma) e a retirada ainda não pronta por `pagarPedido` (pagamento antecipado). Os três ganharam o parâmetro da transação de quem chama (`emTx`); sozinhos, nada muda. Caixa novo (`ponte.espelhar`), prazo e "A receber" seguem cada conta como se ela fosse recebida sozinha. A taxa da maquininha (`:maq`), não: cada forma é **uma passada só**, então a taxa é calculada uma vez sobre o valor inteiro da forma e repartida entre as contas (correção da revisão, abaixo).
+   - O valor de cada conta confere com o que a tela mostrava (`esperado`). Mudou: 409 "A conta mudou: o pedido #12 agora é R$ …" e **nada é gravado**. Qualquer outra recusa (reservada por outra pessoa, caixa sem a forma, soma errada) também desfaz tudo.
+   - A soma das formas tem de bater **exatamente**, em centavos (`conferirPartes`).
+   - **Regra de divisão** (`dividirPartes`): as contas na ordem em que foram abertas (a mais antiga primeiro); as formas na ordem em que vieram, com o **dinheiro por último**. Cada conta é preenchida forma por forma até fechar o valor dela; o que sobra da forma passa para a conta seguinte. Assim o troco inteiro fica numa conta só: a última que recebe dinheiro (nas partes de dinheiro anteriores, recebido = valor e troco zero). Exemplo: R$ 10,01 + R$ 20,02 + R$ 30,03 pagos com Pix R$ 30,00 e dinheiro R$ 30,06 (recebido R$ 50,00): a 1ª conta fica com Pix R$ 10,01; a 2ª com Pix R$ 19,99 e dinheiro R$ 0,03; a 3ª com dinheiro R$ 30,03, recebido R$ 49,97 e troco R$ 19,94.
+   - **Chave de envio:** obrigatória. Uma nova tentativa com a mesma chave devolve o que foi gravado (`repetido`) e nunca cobra duas vezes; com outras contas ou valores, 409; depois de 10 minutos, 409. Duas tentativas ao mesmo tempo: a segunda espera a trava do caixa e devolve a primeira.
+   - **Convênio fica de fora** (a regra mais simples e segura): a forma convênio e o pedido de convênio são recusados no conjunto. O convênio é a conta de um cliente conveniado e não pode se misturar com as contas de outros clientes; recebe-se sozinho, como hoje.
+   - **Desconto ou acréscimo na hora: não.** Cada conta tem o seu antes (o desconto do pedido, pelo botão "Pagamento", vale e entra no valor da conta). A tela avisa: "No recebimento conjunto não há desconto, acréscimo nem convênio. Para isso, receba a conta sozinha."
+   - **Retirada ainda não pronta** (Novos ou Em preparo) entra só com **uma forma** de pagamento, como quando é recebida sozinha ("Registrar pagamento"): o pagamento antecipado do pedido é um lançamento só, que o cancelamento estorna. Com ela, a janela abre em uma forma só.
+   - **Marca no detalhe:** cada conta guarda `recebidoJunto` (quando, quem, o total, as contas com a parte de cada uma e as formas). A chave e o conteúdo ficam só no servidor; o app do cliente não recebe a marca.
+   - WhatsApp ("pedido retirado", agradecimento da mesa) só depois de gravar tudo.
+3. **Relatórios e caixa:** cada conta aparece como sempre, com a sua parte (um pagamento por forma em cada conta).
+
+### Testes
+
+- `test/frente-receber-juntas.test.js` (novo, 11 testes): a regra de divisão; duas retiradas; retirada + mesa com serviço em crédito e dinheiro com troco; três contas de valores quebrados em duas formas (a soma bate em centavos); taxa da maquininha e "A receber" por conta; 409 quando uma conta mudou (nada gravado), conta reservada por outra pessoa, soma errada, convênio (forma e pedido), menos de duas contas, conta repetida, sem chave, sem a permissão "Pedidos" e sem login; a mesma chave duas vezes e ao mesmo tempo; retirada em preparo (uma forma só); o app do cliente sem a marca; a tela num navegador de mentira (marcar, ordem, reserva com a conta de outra pessoa de fora, envio com a chave, impressão e liberar ao fechar).
+- `test/permissoes-lote2.test.js`: a rota no mapa (`pode tela.frente`, avisa com a lista de clientes).
+- Suíte: **825 testes, todos passando** (eram 814). Feito sobre a branch `frente-retirada` sem a `qualidade` nova (`ea5c730`): o merge não foi feito neste lote.
+
+### Roteiro curto para o dono
+
+1. Lance duas retiradas pelo **Lançar pedido** e deixe as duas prontas. Abra uma mesa com um item.
+2. Em **Frente de caixa › Contas para receber**, toque em **Receber várias juntas** e marque as três contas. O detalhe mostra a lista e o total.
+3. Toque em **Receber juntas (3)**. Receba parte no Pix e o resto em dinheiro, com troco. Marque **Imprimir comprovante**.
+4. As três somem da lista. O comprovante sai com cada conta e o resumo do conjunto.
+5. Em **Movimentações**, cada conta aparece com a sua parte; o troco ficou numa conta só.
+6. Num outro computador, abra uma das contas e, neste, tente receber as duas juntas: a que está com a outra pessoa fica de fora, e a tela diz qual.
+
+### Correções da revisão independente (07/12)
+
+A revisão deu "não pronto" por um achado de dinheiro (D1). O resto foi comprovado: atomicidade, travas, troco, chave e caixa do dia iguais a receber uma conta por vez.
+
+1. **D1 · taxa fixa multiplicada (bloqueava).** Uma passada de crédito de R$ 100,00 dividida em 3 contas lançava a fixa 3 vezes (1,99% + R$ 0,50 dava R$ 3,48; o certo é R$ 2,49).
+   - Agora a taxa é calculada **uma vez por forma**, sobre o valor inteiro dela (`taxas.calcular`), e repartida pelas fatias (`src/caixa/taxas.js`, `repartir`):
+     - a fixa vai inteira numa fatia só: a primeira de uma conta já fechada (mesa ou retirada pronta), que não se cancela; sem conta fechada, a primeira; se a fatia for menor que a taxa dela, a próxima que couber (ou a maior);
+     - o percentual vai proporcional ao valor de cada fatia, pelo maior resto, e a soma bate exatamente com o cálculo único.
+   - `receberJuntas` roda cada conta dentro de `taxas.comPartes`. A fotografia (`detalhes.taxa`) do primeiro lançamento de cada fatia usa o valor repartido e guarda `parte.fixa` (a fixa que ficou nela). A saída `:maq` usa esse valor. Uma correção do pagamento na mesma forma refaz o percentual da fatia e leva só a fixa que estava nela.
+   - **Cancelamento ou estorno de uma conta:** cancela a venda e a taxa da fatia dela, como sempre. A única conta do conjunto que se cancela depois é a retirada ainda não pronta (paga antes), e a fixa nunca fica nela quando há uma conta fechada no conjunto (conferência, abaixo). Assim o cancelamento devolve só o percentual dela, e a fixa continua lançada uma vez.
+2. **D2 · mesa fechada e reaberta durante o conjunto.** A tela manda o `abertaEm` de cada mesa, e o servidor confere como em `fecharComanda` (Lote 3C): comanda fechada e outra aberta na mesma mesa, mesmo com o mesmo total, dá 409 "A Mesa 07 foi fechada e reaberta. Confira a conta.", sem gravar nada. O `abertaEm` entra no conteúdo da chave.
+3. **P1 · acrescentar e tirar na retirada pedem também "Pedidos"**, como receber a retirada (no serviço; a rota continua com "Frente de caixa"). Sem "Pedidos", a Frente não mostra o campo nem o **Tirar** na retirada.
+4. **A1 · troco de volta.** Tirar o acréscimo devolve o troco "para" que ele tinha tirado, se cobrir o valor a cobrar de novo.
+5. **A2 · tirar volta ao estado já autorizado.** O acréscimo guarda o total e o desconto em R$ de antes (`antes`). Tirar passa quando, depois de tirar, o desconto em R$ pesa no máximo o que pesava antes do acréscimo (em %). Exemplo: desconto de 30% dado pelo administrador; a atendente com limite de 10% acrescenta e tira. Se o desconto cresceu depois do acréscimo, vale o limite de quem tira, como antes.
+6. **T1 · a marca "Recebida junto com…"** aparece no cartão da retirada concluída, no detalhe do pedido (bloco Pagamento), no cartão da comanda fechada e no detalhe da comanda (`Fomito.pedidos.textoJunto`). O cliente continua sem ver. Em Movimentações não entrou: o lançamento do caixa não guarda a marca, e trazê-la de lá pede uma consulta a mais por linha (fica para depois, se o dono quiser).
+7. **T2 · só mesas:** o conjunto confere as formas pelo canal da mesa, na tela e no servidor (`conferirPartes` ganhou o canal).
+8. **S1 · índices** `pedidos_recebido_junto` e `comandas_recebido_junto` (fim do `src/schema.sql`), parciais em `dados ? 'recebidoJunto'`. A consulta do reenvio repete o mesmo predicado.
+9. **X1:** a linha da decisão "receber juntos" (seção 26 do plano) não foi tocada aqui.
+
+Testes novos ou mudados:
+- `test/frente-receber-juntas.test.js`: a repartição da taxa (com fixa, só percentual e a primeira fatia pequena); D1 no caixa (R$ 2,49 em 3 contas; R$ 1,52 em 6 partes de R$ 10,10; cancelar a conta em preparo devolve só a taxa dela); D2; T2.
+- `test/frente-retirada-acrescentar.test.js`: P1, A1, A2 (cenário G3 e o desconto aumentado depois). O caso "desconto de 50% do administrador, a atendente tira" passou a ser aceito (volta ao estado autorizado).
+- Cenários do revisor: B, C, D, E, F e G passam. O A falha só porque esperava a recusa de duas mesas numa forma só da mesa, que T2 passou a aceitar. O G3 do revisor usa uma pessoa sem "Pedidos" e agora recebe o 403 do P1.
+- Suíte: **830 testes, todos passando** (eram 825).
+
+### Ajustes da conferência (07/12)
+
+A conferência deu "pronto", com três ajustes pequenos:
+
+1. **"Volta ao autorizado" só com o mesmo desconto.** O acréscimo guarda também qual desconto em R$ estava em vigor (`antes.descontoEm`, o "em" do desconto). Tirar só passa pela regra do estado autorizado quando o desconto em vigor é o mesmo de antes do acréscimo. Antes, havia uma brecha:
+   - o administrador dava 30% e a atendente (limite de 10%) acrescentava;
+   - o administrador removia o desconto e a atendente dava 10% do total novo;
+   - ao tirar o acréscimo, o pedido ficava com 16,5%. Agora recusa.
+
+   Desconto removido, trocado ou aumentado depois do acréscimo segue o limite de quem tira.
+2. **A ordem de tirar não importa.** A referência é o primeiro acréscimo feito com o desconto em vigor (ativo ou já tirado). Com dois acréscimos, tirar o 1º e depois o 2º (ou o contrário) volta ao total de antes, sem abrir a brecha do item 1.
+3. **A fixa da taxa numa conta fechada.** `taxas.repartir` recebe quais fatias são de contas já fechadas (mesa ou retirada pronta) e põe a fixa na primeira delas, e não numa retirada ainda não pronta, que pode ser cancelada. Ex.: retirada em preparo de R$ 30,00 (a mais antiga) e retirada pronta de R$ 70,00 no crédito (1,99% + R$ 0,50): R$ 0,60 na primeira e R$ 1,89 (com a fixa) na segunda. Cancelar a primeira devolve só os R$ 0,60.
+
+Testes:
+- `test/frente-retirada-acrescentar.test.js`: os cenários A2a, A2b (nas duas ordens), A2c e A2d do revisor;
+- `test/frente-receber-juntas.test.js`: a fixa numa conta fechada (`repartir` e no caixa, com o cancelamento).
+- Suíte: **832 testes, todos passando** (eram 830).

@@ -25,8 +25,9 @@
 
     <!-- Menu por tarefa (05/12/2026): o que se usa o dia todo fica em cima. Cada página tem um item,
          sem duplicar. O primeiro item visível é a página inicial do perfil (admin: Visão geral; atendente: Pedidos).
-         Histórico de fechamentos (fechamentos) e Configurações › Caixa (contas) não têm item: abrem pela página Caixas
-         e por Configurações (MENU_PAI no painel.js marca o item certo).
+         Histórico de fechamentos (fechamentos) não tem item: abre pela página Caixas (MENU_PAI no painel.js marca o item certo).
+         A seção "contas" (a antiga Configurações › Caixa) ficou vazia: virou a aba Caixas de Configurações (07/12) e os links
+         antigos (?secao=contas) abrem essa aba.
          Grupo que abre e fecha (não usado hoje; o painel.js continua pronto): botão com data-grupo-menu="x"
          + <div class="menu__sub" data-sub-menu="x"> com os .menu__subitem logo abaixo. -->
     <nav class="menu__nav" id="menu">
@@ -46,14 +47,11 @@
       <span class="menu__grupo">Cadastros</span>
       <button class="menu__item" data-secao="cardapio"><i data-icone="cardapio"></i>Cardápio</button>
       <button class="menu__item" data-secao="estoque"><i data-icone="estoque"></i>Estoque <span class="menu__ponto" id="pontoEstoque" hidden title="Há itens para repor"></span></button>
-      <button class="menu__item" data-secao="equipe"><i data-icone="equipe"></i>Equipe</button>
     </nav>
 
-    <!-- Rodapé: o que é da loja e da conta, usado poucas vezes -->
+    <!-- Rodapé: o cardápio do cliente. Equipe, Configurações e Sair ficam no menu do usuário (o avatar no topo), pedido do dono em 07/12 -->
     <div class="menu__rodape" id="menuRodape">
-      <button class="menu__item" data-secao="configuracoes"><i data-icone="ajustes"></i>Configurações</button>
       <a class="menu__item" href="../cliente/"><i data-icone="externo"></i>Ver cardápio do cliente</a>
-      <button class="menu__item" id="btnSair"><i data-icone="sair"></i>Sair</button>
     </div>
   </aside>
 
@@ -126,6 +124,7 @@
       "pedido.js",
       "comandas.js",
       "caixa.js",
+      "configuracoes.js",
       "financeiro.js",
       "formas.js",
       "frente.js",

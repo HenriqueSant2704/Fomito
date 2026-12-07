@@ -10,7 +10,7 @@
      6. Cardápio, Clientes, detalhe e lançamento de pedido → arquivos próprios
         (cardapio.js · clientes.js · pedido.js, carregados antes deste)
      7. Equipe (usuários garçom)
-     8. Configurações (marca, WhatsApp, impressão e som)
+     8. Configurações (abas: Loja, Pagamentos, Caixas, Mesa, Impressora e som, WhatsApp e Sua marca; ver configuracoes.js)
      9. Início
    ========================================================================== */
 
@@ -69,7 +69,6 @@ const titulos = {
   movimentacoes: "Movimentações",
   fechamentos: "Histórico de fechamentos",
   relatorios: "Relatórios",
-  contas: "Configurações · Caixa",
   comandas: "Comandas",
   cardapio: "Cardápio",
   estoque: "Estoque",
@@ -86,7 +85,8 @@ const titulos = {
    o botão do grupo abre e fecha as subpáginas logo abaixo.
    Um grupo é o botão [data-grupo-menu="x"] + a lista [data-sub-menu="x"] com os botões das subpáginas. */
 let secaoAtual = null;
-/* Páginas sem item no menu (Etapa 1): marcam o item de onde se chega a elas, e o grupo dele fica aberto */
+/* Páginas sem item no menu (Etapa 1): marcam o item de onde se chega a elas, e o grupo dele fica aberto.
+   "contas" (a antiga Configurações › Caixa) virou a aba Caixas de Configurações (07/12): abrirSecao leva para lá */
 const MENU_PAI = { fechamentos: "caixa", contas: "configuracoes" };
 const itemDoMenu = (nome) => MENU_PAI[nome] || nome;
 const grupoDaSecao = (nome) => $(`[data-sub-menu] [data-secao="${itemDoMenu(nome)}"]`)?.closest("[data-sub-menu]").dataset.subMenu;
@@ -104,9 +104,11 @@ function tocarGrupo(botao) {
 }
 
 function abrirSecao(nome) {
-  if (!titulos[nome] || !podeVer(nome)) nome = primeiraSecao();
+  /* Links antigos (?secao=contas, MENU_PAI): o cadastro dos caixas é a aba Caixas de Configurações */
+  if (nome === "contas" && podeVer("contas")) { nome = "configuracoes"; abaConfig = "caixas"; }
+  if (!titulos[nome] || !podeVer(nome) || (nome === "configuracoes" && !abasConfigVisiveis().length)) nome = primeiraSecao();
   if (!nome) return semTelas();
-  if (nome !== "configuracoes") rascunhoEntrega = null; // saiu de Configurações: o rascunho da aba Entrega é esquecido (lote 5b)
+  if (nome !== "configuracoes") esquecerRascunhosDoServidor(); // saiu de Configurações (lote 5b): Entrega, Serviço e modo da taxa
   /* Saiu da Frente de caixa: a conta aberta em "Contas para receber" deixa de estar "em recebimento" (frente.js) */
   if (secaoAtual === "frente" && nome !== "frente") sairDaFrente();
   secaoAtual = nome;
@@ -597,8 +599,13 @@ const soSemCozinha = (p) => (p.itens || []).length > 0 && p.itens.every(([id]) =
 /* " · desconto de R$ 5,00" no cartão do pedido concluído (item 20) */
 const seloAjuste = (p) => (p.ajusteValor?.diferenca ? ` · <b class="${p.ajusteValor.diferenca < 0 ? "texto-desconto" : "texto-amais"}">${Fomito.ajusteValor.rotuloMeio(p.ajusteValor.diferenca)}</b>` : "");
 
-/* Quem está com o pedido depois de pronto */
+/* Quem está com o pedido depois de pronto. Receber várias contas juntas (07/12): "Recebida junto com…" no fim */
 function situacaoEntrega(p) {
+  const html = situacaoDoPedido(p);
+  const junto = Fomito.pedidos.textoJunto(p.recebidoJunto, { tipo: "pedido", id: p.num });
+  return junto && html ? html.replace(/<\/span><\/div>$/, ` · ${Fomito.esc(junto)}</span></div>`) : html;
+}
+function situacaoDoPedido(p) {
   const h = Fomito.pedidos.hora;
   const pago = p.pagoAntes
     ? ` · <b>já estava pago</b> (${(Fomito.formaPag(p.pagoCom)?.nome || p.pagoCom || "-").toLowerCase().replace(/^pix$/, "Pix")})`
@@ -1368,9 +1375,41 @@ function avisarPedidoNovo(texto) {
 /* ---------- 7. EQUIPE ----------
    Pessoas e Perfis (Etapa 4, lote 6): em equipe.js (renderEquipe). */
 
-/* ---------- 8. CONFIGURAÇÕES ---------- */
-let abaConfig = "marca";
+/* ---------- 8. CONFIGURAÇÕES ----------
+   Reorganizadas em 07/12 (pedido do dono): uma linha de abas (Loja, Pagamentos, Caixas, Mesa, Impressora e som, WhatsApp,
+   Sua marca) e um jeito só de salvar. Quem vê cada aba e o plano do Salvar: configuracoes.js */
+let abaConfig = "loja";
 let rascunho = null; // cópia das configurações enquanto o dono edita
+let rascunhoBase = null; // a configuração de quando a cópia foi feita (o Salvar manda só o que mudou desde ela)
+/* Os rascunhos das rotas próprias (configuracoes.js): Loja (contato, endereço e horário; Entrega), Mesa e "Como mostrar a taxa" */
+let rascunhoServico = null;
+let rascunhoTaxa = null;
+/* A configuração de agora (Fomito.estado, sincronizado), com o exemplo da notinha (abrir Impressora não conta como mudança) */
+function configDeAgora() {
+  const c = Fomito.config.ler();
+  if (!Array.isArray(c.impressao.pedidoTeste?.itens) || !c.impressao.pedidoTeste.itens.length) c.impressao.pedidoTeste = pedidoTestePadrao();
+  return c;
+}
+function garantirRascunho() {
+  if (rascunho) return rascunho;
+  rascunho = configDeAgora();
+  rascunhoBase = structuredClone(rascunho);
+  return rascunho;
+}
+/* Revisão (07/12): ao abrir a página ou trocar de aba, a cópia acompanha o servidor no que a pessoa não mexeu (um texto do
+   WhatsApp mudado em outro computador aparece aqui e não é desfeito pelo Salvar) */
+function acompanharConfig() {
+  if (!rascunho) return;
+  const agora = configDeAgora();
+  rascunho = configComMudancas(rascunho, rascunhoBase, agora);
+  rascunhoBase = agora;
+}
+/* Saiu de Configurações: os rascunhos das rotas próprias são esquecidos (lote 5b; desde a revisão de 07/12 também o da loja);
+   a cópia da configuração, só se não tiver mudança (com mudança ela fica e acompanha o servidor no resto) */
+function esquecerRascunhosDoServidor() {
+  rascunhoEntrega = null; rascunhoServico = null; rascunhoTaxa = null; rascunhoLoja = null;
+  if (!configMudou(rascunho, rascunhoBase)) { rascunho = null; rascunhoBase = null; }
+}
 
 /* "Restaurar" volta ao padrão SÓ a parte da aba aberta (antes voltava tudo, até as cores) */
 const RESTAURAR = {
@@ -1382,31 +1421,42 @@ const RESTAURAR = {
     aplicar: (p) => { rascunho.impressao = p.impressao; rascunho.som = p.som; } },
 };
 
-/* Abas de Configurações. "Caixa" (Etapa 1) abre a página do cadastro dos caixas (seção contas, financeiro.js),
-   que mostra esta mesma barra no topo */
-/* Etapa 5 · lote 5: "Loja e entrega" virou "Funcionamento" (o id "loja" continua) e a taxa e o tempo foram para "Entrega" */
-const ABAS_CONFIG = [["marca", "paleta", "Sua marca"], ["whatsapp", "whatsapp", "WhatsApp"], ["impressao", "impressora", "Impressora e som"], ["loja", "loja", "Funcionamento"], ["entrega", "entrega", "Entrega"], ["caixa", "dinheiro", "Caixa"]];
-const barraAbasConfig = (ativa) => `<nav class="abas">${ABAS_CONFIG.map(([id, ic, nome]) => `<button class="aba ${ativa === id ? "ativo" : ""}" data-aba="${id}">${icone(ic, "ic--sm")}${nome}</button>`).join("")}</nav>`;
-/** Toque numa aba de Configurações, de qualquer uma das duas páginas */
+/* Uma linha de abas (o componente .abas); cada aba só para quem pode usá-la (configuracoes.js) */
+const barraAbasConfig = (ativa) => `<nav class="abas" aria-label="Configurações">${abasConfigVisiveis().map(([id, ic, nome]) => `<button class="aba ${ativa === id ? "ativo" : ""}" data-aba="${id}">${icone(ic, "ic--sm")}${nome}</button>`).join("")}</nav>`;
+/** Toque numa aba de Configurações. Os rascunhos continuam ao trocar de aba (nada se perde) */
 function irAbaConfig(id) {
-  if (id === "caixa") return abrirSecao("contas");
-  if (id !== "entrega") rascunhoEntrega = null; // saiu da aba Entrega: o rascunho dela é esquecido (lote 5b)
+  if (id === "caixa" || id === "contas") id = "caixas"; // nomes antigos
+  if (id === "funcionamento" || id === "entrega") id = "loja";
   abaConfig = id;
-  if (secaoAtual === "configuracoes") renderConfiguracoes(); else abrirSecao("configuracoes");
+  if (secaoAtual === "configuracoes") abrirConfiguracoes(); else abrirSecao("configuracoes");
 }
 
+/* Ao abrir a página ou trocar de aba: Pagamentos e Caixas buscam os cadastros de novo (como fazia a página do caixa) */
+function abrirConfiguracoes() {
+  acompanharConfig();
+  renderConfiguracoes();
+  if (!ABAS_COM_CADASTRO.includes(abaConfig)) return;
+  const aba = abaConfig;
+  carregarBaseFin(true).then(() => { if (secaoAtual === "configuracoes" && abaConfig === aba) renderConfiguracoes(); });
+}
+
+const TELAS_CONFIG = { loja: configLoja, pagamentos: () => abaFormasFin(), caixas: () => abaCaixasCfg(), mesa: () => abaServicoFin(), impressao: configImpressao, whatsapp: configWhatsApp, marca: configMarca };
 function renderConfiguracoes() {
-  rascunho ||= Fomito.config.ler();
+  const visiveis = abasConfigVisiveis().map(([id]) => id);
+  if (!visiveis.includes(abaConfig)) abaConfig = visiveis[0];
+  if (!abaConfig) return; // sem nenhuma aba a página nem abre (abrirSecao)
+  garantirRascunho();
+  const r = RESTAURAR[abaConfig];
   $('[data-secao="configuracoes"].secao').innerHTML = `
     ${barraAbasConfig(abaConfig)}
-    <div id="conteudoConfig">${{ marca: configMarca, whatsapp: configWhatsApp, impressao: configImpressao, loja: configLoja, entrega: configEntrega }[abaConfig]()}</div>
-    <div class="barra-salvar">
-      <span class="pequeno suave">As alterações se aplicam ao cardápio, ao Portal, ao painel e às comandas.</span>
-      <span class="linha" style="gap:8px">
-        ${RESTAURAR[abaConfig] ? `<button class="btn btn--contorno" id="cfgRestaurar">Restaurar ${RESTAURAR[abaConfig].nome}</button>` : ""}
-        <button class="btn btn--primario" id="cfgSalvar">Salvar alterações</button>
+    <div id="conteudoConfig" class="cfg-conteudo">${TELAS_CONFIG[abaConfig]()}</div>
+    ${ABAS_COM_FAIXA.includes(abaConfig) ? `
+    <div class="barra-salvar cfg-faixa">
+      <span class="linha cfg-faixa__botoes">
+        ${r ? `<button class="btn btn--contorno" id="cfgRestaurar" title="Restaurar ${r.nome}" aria-label="Restaurar ${r.nome}">Restaurar<span class="cfg-faixa__mais"> ${r.nome}</span></button>` : ""}
+        <button class="btn btn--primario" id="cfgSalvar" title="As alterações valem para o cardápio, o Portal, o painel e as comandas">Salvar alterações</button>
       </span>
-    </div>`;
+    </div>` : ""}`;
   ligarConfig();
 }
 
@@ -1427,19 +1477,18 @@ function configMarca() {
           <div class="logo-envio">
             <span class="logo-envio__previa">${Fomito.config.simbolo(m)}</span>
             <div class="pilha" style="gap:6px">
-              <label class="btn btn--contorno btn--sm" for="mLogo">${icone("fotos", "ic--sm")} Enviar imagem</label>
+              <label class="btn btn--contorno btn--sm" for="mLogo" title="Sem logo, aparece a inicial do nome">${icone("fotos", "ic--sm")} Enviar imagem</label>
               <input type="file" id="mLogo" accept="image/*" hidden>
-              ${m.logo ? `<button class="btn btn--sm" id="mLogoRemover" style="color:var(--vermelho-escuro)">Remover logo</button>` : `<span class="pequeno fraco">Sem logo, é exibida a inicial do nome.</span>`}
+              ${m.logo ? `<button class="btn btn--sm" id="mLogoRemover" style="color:var(--vermelho-escuro)">Remover logo</button>` : ""}
             </div>
           </div>
         </div>
         <div class="form-grade">
-          <div class="campo"><label for="mHex1">Cor principal</label><div class="cor-campo"><input type="color" data-marca="corPrincipal" value="${m.corPrincipal}" aria-label="Escolher a cor principal"><input class="cor-hex num" id="mHex1" data-hex="corPrincipal" value="${m.corPrincipal.toUpperCase()}" maxlength="7" spellcheck="false" autocomplete="off"></div></div>
-          <div class="campo"><label for="mHex2">Cor de destaque</label><div class="cor-campo"><input type="color" data-marca="corDestaque" value="${m.corDestaque}" aria-label="Escolher a cor de destaque"><input class="cor-hex num" id="mHex2" data-hex="corDestaque" value="${m.corDestaque.toUpperCase()}" maxlength="7" spellcheck="false" autocomplete="off"></div></div>
+          <div class="campo"><label for="mHex1">Cor principal</label><div class="cor-campo"><input type="color" data-marca="corPrincipal" value="${m.corPrincipal}" aria-label="Escolher a cor principal"><input class="cor-hex num" id="mHex1" data-hex="corPrincipal" value="${m.corPrincipal.toUpperCase()}" maxlength="7" spellcheck="false" autocomplete="off" title="Código da cor (ex.: #1E3A8A) ou o seletor ao lado"></div></div>
+          <div class="campo"><label for="mHex2">Cor de destaque</label><div class="cor-campo"><input type="color" data-marca="corDestaque" value="${m.corDestaque}" aria-label="Escolher a cor de destaque"><input class="cor-hex num" id="mHex2" data-hex="corDestaque" value="${m.corDestaque.toUpperCase()}" maxlength="7" spellcheck="false" autocomplete="off" title="Código da cor (ex.: #1E3A8A) ou o seletor ao lado"></div></div>
         </div>
-        <div class="linha" style="gap:10px;flex-wrap:wrap">
-          <button class="btn btn--contorno btn--sm" id="mInverter" type="button">${icone("seta", "ic--sm")} Inverter as cores</button>
-          <span class="pequeno fraco">Informe o código (ex.: #1E3A8A) ou clique no seletor de cor.</span>
+        <div class="linha">
+          <button class="btn btn--contorno btn--sm" id="mInverter" type="button" title="Troca a cor principal pela de destaque">${icone("trocar", "ic--sm")} Inverter as cores</button>
         </div>
         <div class="campo"><label>Combinações prontas</label>
           <div class="paletas">
@@ -1492,48 +1541,80 @@ const exemploMensagem = () => ({
 });
 /* Prévia como no WhatsApp: *texto* em negrito e as quebras de linha (o CSS da .bolha mantém as linhas) */
 const previaWhats = (texto) => Fomito.config.montarMensagem(texto, exemploMensagem()).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\*([^*\n]+)\*/g, "<b>$1</b>");
+/* Variáveis das mensagens: os botões inserem no cursor. As três do fim só valem na mensagem delas */
+const VARIAVEIS_WHATS = [
+  ["nome", "Nome do cliente"], ["pedido", "Número do pedido"], ["loja", "Nome da loja"], ["total", "Total do pedido"],
+  ["previsao", "Tempo estimado de entrega"], ["pagamento", "Forma de pagamento"], ["mesa", "Mesa"], ["endereco", "Endereço da loja"],
+  ["motivo", "Motivo do cancelamento", "cancelado"], ["comprovante", "Comprovante montado pelo sistema com os valores reais", "convenio_pago"],
+  ["link", "Link para Meus pedidos", "avaliar"],
+];
+const textoLigadas = (modelos) => `${Object.values(modelos).filter((m) => m.ativo).length} de ${Object.keys(modelos).length} ligadas`;
+let whatsAberta = null; // a mensagem aberta para editar (uma de cada vez)
+/* A caixa de texto cresce com o texto (sem barra de rolagem dentro dela) */
+const ajustarAltura = (ta) => { if (!ta) return; ta.style.height = "auto"; ta.style.height = `${ta.scrollHeight + 2}px`; };
+
 function configWhatsApp() {
   const w = rascunho.whatsapp;
+  const esc = (t) => escHtml(t).replace(/"/g, "&quot;");
+  const editor = (id, m) => `
+    <div class="cfg-msg__corpo" id="corpo-${id}">
+      <div class="cfg-vars" role="group" aria-label="Inserir variável">${VARIAVEIS_WHATS.filter(([, , so]) => !so || so === id).map(([v, dica]) => `<button type="button" class="chip-forma cfg-var" data-var="{${v}}" data-var-msg="${id}" title="${dica}">{${v}}</button>`).join("")}</div>
+      <textarea class="input cfg-msg__texto" rows="2" data-modelo="${id}" id="modelo-${id}" aria-label="Texto da mensagem ${esc(m.titulo)}">${escHtml(m.texto)}</textarea>
+      <div class="bolha" id="previa-${id}" title="Prévia com dados de exemplo">${previaWhats(m.texto)}</div>
+    </div>`;
   return `
-    <div class="duas-colunas">
-      <div class="pilha" style="gap:16px">
-        <div class="card painel-card">
-          <div class="painel-card__topo">
-            <h3>WhatsApp da loja</h3>
-            <span class="tag ${w.conectado ? "tag--verde" : "tag--cinza"}">${w.conectado ? "Conectado" : "Desconectado"}</span>
-          </div>
-          ${w.conectado
-            ? `<div class="whats-conectado">${icone("whatsapp")}<div class="pilha" style="flex:1"><b>${w.numero ? `+${w.numero}` : "Número conectado"}</b><span class="pequeno suave">Pronto para enviar as mensagens automáticas</span></div><button class="btn btn--contorno btn--sm" id="wDesconectar">Desconectar</button></div>
-               <div class="campo"><label for="wTesteNum">Enviar mensagem de teste</label>
-                 <div class="busca-tel-painel"><input id="wTesteNum" class="input" inputmode="tel" placeholder="(11) 90000-0000"><button class="btn btn--secundario" id="wTeste">Enviar teste</button></div></div>`
-            : `<div class="linha" style="gap:10px;flex-wrap:wrap"><button class="btn btn--primario" id="wConectar">${icone("whatsapp", "ic--sm")} Conectar e gerar QR Code</button><span class="pequeno fraco">Abra o WhatsApp da loja e escaneie o código.</span></div>
-               <div id="wQr" hidden></div>`}
+    <div class="cfg-whats">
+      <div class="card painel-card cfg-whats__conexao">
+        <div class="painel-card__topo">
+          <h3>WhatsApp da loja</h3>
+          <span class="tag ${w.conectado ? "tag--verde" : "tag--cinza"}">${w.conectado ? "Conectado" : "Desconectado"}</span>
         </div>
-        <div class="aviso">${icone("info", "ic--sm")}<span>Funciona como o WhatsApp Web: após a leitura do QR Code, o sistema permanece conectado, mesmo depois de reiniciar. Recomenda-se usar um número exclusivo da loja, e não um WhatsApp pessoal.</span></div>
+        ${w.conectado
+          ? `<div class="whats-conectado" title="Pronto para enviar as mensagens automáticas">${icone("whatsapp")}<b class="num" style="flex:1">${w.numero ? `+${w.numero}` : "Número conectado"}</b><button class="btn btn--contorno btn--sm" id="wDesconectar">Desconectar</button></div>
+             <div class="campo"><label for="wTesteNum">Enviar mensagem de teste</label>
+               <div class="busca-tel-painel"><input id="wTesteNum" class="input" inputmode="tel" placeholder="(11) 90000-0000"><button class="btn btn--secundario" id="wTeste">Enviar teste</button></div></div>`
+          : `<button class="btn btn--primario" id="wConectar" title="Abra o WhatsApp da loja e escaneie o código">${icone("whatsapp", "ic--sm")} Conectar e gerar QR Code</button>
+             <div id="wQr" hidden></div>`}
+        <p class="cfg-aviso" title="Funciona como o WhatsApp Web: depois da leitura do QR Code, o sistema continua conectado, mesmo depois de reiniciar. Não use um WhatsApp pessoal.">${icone("info", "ic--sm")}<span>Use um número exclusivo da loja.</span></p>
       </div>
 
       <div class="card painel-card">
-        <div class="pilha" style="gap:2px"><h3>Mensagens automáticas</h3><p class="pequeno suave">Variáveis disponíveis: {nome}, {pedido}, {loja}, {total}, {previsao}, {pagamento}, {mesa}, {endereco}, {motivo} (no cancelado), {comprovante} (no convênio, montado pelo sistema com os valores reais) e {link} (no convite para avaliar, o link para Meus pedidos).</p></div>
-        ${Object.entries(w.modelos).map(([id, m]) => `
-          <div class="modelo">
-            <div class="entre"><span class="forte">${m.titulo}</span><label class="interruptor"><input type="checkbox" data-modelo-ativo="${id}" id="ativo-${id}" ${m.ativo ? "checked" : ""}><span></span></label></div>
-            <textarea class="input" rows="${Math.min(8, Math.max(2, m.texto.split("\n").length + 1))}" data-modelo="${id}" id="modelo-${id}">${m.texto}</textarea>
-            <div class="bolha" id="previa-${id}">${previaWhats(m.texto)}</div>
-          </div>`).join("")}
+        <div class="painel-card__topo"><h3>Mensagens automáticas</h3><span class="pequeno fraco" id="contaLigadas">${textoLigadas(w.modelos)}</span></div>
+        <div class="cfg-msgs">${Object.entries(w.modelos).map(([id, m]) => `
+          <div class="cfg-msg ${whatsAberta === id ? "cfg-msg--aberta" : ""}">
+            <div class="cfg-msg__linha">
+              <button type="button" class="cfg-msg__nome" data-abrir-msg="${id}" aria-expanded="${whatsAberta === id}" aria-controls="corpo-${id}" title="${esc(m.titulo)}">${icone(whatsAberta === id ? "baixo" : "seta", "ic--sm")}<span>${escHtml(m.titulo)}</span></button>
+              <label class="interruptor" title="${m.ativo ? "Ligada" : "Desligada"}"><input type="checkbox" data-modelo-ativo="${id}" id="ativo-${id}" aria-label="Enviar ${esc(m.titulo)}" ${m.ativo ? "checked" : ""}><span></span></label>
+            </div>
+            ${whatsAberta === id ? editor(id, m) : ""}
+          </div>`).join("")}</div>
       </div>
     </div>`;
+}
+/** Insere a variável no cursor da mensagem e atualiza a prévia. Se a pessoa ainda não pôs o cursor no texto (a caixa nunca
+    recebeu o foco; o navegador diz 0, o começo), a variável vai para o fim (revisão de 07/12) */
+function inserirVariavel(id, variavel) {
+  const ta = $(`#modelo-${id}`);
+  if (!ta) return;
+  const usouCursor = ta.dataset.cursor === "1";
+  const ini = usouCursor ? ta.selectionStart : ta.value.length, fim = usouCursor ? ta.selectionEnd : ini;
+  ta.setRangeText(variavel, ini, fim, "end");
+  ta.focus();
+  ta.dataset.cursor = "1";
+  ta.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
 /* --- Aba: Impressora e som --- */
 function configImpressao() {
   const { impressao: imp, som } = rascunho;
   const exemplo = pedidoDoTeste();
+  /* O som liga e desliga só no sino do topo (neste computador); aqui ficam o volume e o teste (07/12, pedido do dono) */
   return `
-    <div class="duas-colunas">
+    <div class="cfg-impressao">
       <div class="pilha" style="gap:16px">
         <div class="card painel-card">
           <h3>Impressora térmica</h3>
-          <div class="config-pag"><span>Imprimir o cupom ao iniciar o pedido</span><label class="interruptor"><input type="checkbox" id="iAuto" ${imp.aoAceitar ? "checked" : ""}><span></span></label></div>
+          <div class="config-pag"><span>Imprimir o cupom ao iniciar o pedido</span><label class="interruptor"><input type="checkbox" id="iAuto" aria-label="Imprimir o cupom ao iniciar o pedido" ${imp.aoAceitar ? "checked" : ""}><span></span></label></div>
           <div class="form-grade">
             <div class="campo"><label for="iLargura">Largura do papel</label><select id="iLargura" class="input"><option ${imp.largura === "80mm" ? "selected" : ""}>80mm</option><option ${imp.largura === "58mm" ? "selected" : ""}>58mm</option></select></div>
             <div class="campo"><label for="iVias">Vias por pedido</label><input id="iVias" class="input" type="number" min="1" max="3" value="${imp.vias}"></div>
@@ -1542,21 +1623,19 @@ function configImpressao() {
         </div>
 
         <div class="card painel-card">
-          <h3>Som de novo pedido</h3>
-          <div class="config-pag"><span>Tocar som a cada novo pedido</span><label class="interruptor"><input type="checkbox" id="sAtivo" ${som.ativo ? "checked" : ""}><span></span></label></div>
-          <div class="campo"><label for="sVolume">Volume</label><input id="sVolume" type="range" min="0.1" max="1" step="0.1" value="${som.volume}"></div>
+          <h3 title="Ligar e desligar: botão do som no topo da tela (vale para este computador)">Som de novo pedido</h3>
+          <div class="campo"><label for="sVolume">Volume</label><input id="sVolume" class="cfg-volume" type="range" min="0.1" max="1" step="0.1" value="${som.volume}"></div>
           <button class="btn btn--contorno" id="sTeste">${icone("sino", "ic--sm")} Testar som</button>
         </div>
       </div>
       <div class="card painel-card">
-        <div class="painel-card__topo"><h3>Prévia do cupom</h3><span class="tag tag--cinza">80mm</span></div>
-        <p class="pequeno suave">Toque em qualquer parte sublinhada do cupom para editar: as palavras em roxo (como TOTAL e Pagamento) e os dados do pedido de exemplo em laranja (itens, adicionais, observação, valores, taxa, total, cliente e pagamento). Os dados de exemplo servem apenas para teste: não criam pedido, não entram no caixa e não alteram o cardápio.</p>
+        <div class="painel-card__topo"><h3 title="Toque nas partes sublinhadas do cupom para editar: as palavras em roxo (como TOTAL e Pagamento) e os dados do pedido de exemplo em laranja. O exemplo serve só para teste: não cria pedido, não entra no caixa e não altera o cardápio.">Prévia do cupom</h3><span class="tag tag--cinza" id="etiquetaPapel" title="Largura do papel">${escHtml(imp.largura || "80mm")}</span></div>
         <div class="cupom" id="previaCupom">${editorCupom(exemplo, imp)}</div>
-        <div class="linha" style="gap:8px;flex-wrap:wrap">
+        <div class="cfg-pares">
           <button type="button" class="btn btn--contorno btn--sm" data-pteste-add>${icone("mais", "ic--sm")} Adicionar item</button>
           <button type="button" class="btn btn--contorno btn--sm" data-pteste-modo>${icone("entrega", "ic--sm")} <span id="ptesteModoTexto">${lerPedidoTeste().modo === "entrega" ? "Alterar para retirada" : "Alterar para entrega"}</span></button>
         </div>
-        <div class="linha" style="gap:16px;flex-wrap:wrap">
+        <div class="cfg-pares cfg-pares--links">
           <button type="button" class="link pequeno" data-restaurar-cupom>Restaurar modelo padrão</button>
           <button type="button" class="link pequeno" data-pteste-reset>Usar o último pedido real</button>
         </div>
@@ -1591,7 +1670,9 @@ function editorCupom(pedido, imp) {
 }
 function atualizarPreviaCupom() {
   const el = $("#previaCupom");
-  if (el) el.innerHTML = editorCupom(pedidoDoTeste(), rascunho.impressao);
+  if (!el) return;
+  el.innerHTML = editorCupom(pedidoDoTeste(), rascunho.impressao);
+  $$(".cupom__zona", el).forEach(ajustarAltura);
 }
 /* Começa a editar: guarda o topo e o fim atuais no rascunho (a partir daí o texto é do dono) */
 function garantirModeloEditavel() {
@@ -1805,68 +1886,53 @@ function ligarDadosTeste(sec) {
   });
 }
 
-/* --- Aba: Loja e entrega --- */
+/* --- Aba: Loja (07/12): Contato e endereço, Horário e Entrega, em cartões separados ---
+   Contato, endereço e horário vão pelo PUT /cardapio (como antes); a Entrega, pelo PUT /loja/entrega (Etapa 5 · lote 5: taxa
+   única para a cidade inteira e tempo estimado). Os rascunhos guardam o valor de quando foram criados ("de", configuracoes.js):
+   o Salvar só manda o que a pessoa mudou, e o que ela não mexeu acompanha o servidor (um rascunho velho não regrava a taxa) */
 let rascunhoLoja = null; // cópia dos dados da loja enquanto o dono edita
+let rascunhoEntrega = null;
+const previaHorario = (l) => Fomito.textoFuncionamento(l) || "Sem horário";
 
 function configLoja() {
-  if (!rascunhoLoja) {
-    rascunhoLoja = { ...structuredClone(dados.lanchonete) }; // lote 7: as formas saíram daqui (Configurações › Caixa › Formas de pagamento)
-    /* Endereço antigo num campo só ("Av. Brasil, 1500, Centro"): separa em rua, número e bairro */
-    if (!rascunhoLoja.rua && rascunhoLoja.endereco) {
-      const m = rascunhoLoja.endereco.match(/^(.*?),\s*(\d+\w*|s\/?n)\s*(?:,\s*(.*))?$/i);
-      if (m) Object.assign(rascunhoLoja, { rua: m[1].trim(), numero: m[2], bairro: (m[3] || "").trim() });
-      /* Endereço que era só a cidade ("Jaborandi/SP"): não vira rua (aparecia "Jaborandi/SP, Jaborandi/SP") */
-      else if (rascunhoLoja.endereco.trim() !== String(rascunhoLoja.cidade || "").trim()) rascunhoLoja.rua = rascunhoLoja.endereco;
-    }
-  }
-  const l = rascunhoLoja;
-  const esc = (v) => String(v ?? "").replace(/"/g, "&quot;");
+  rascunhoLoja ||= novoRascunhoLoja(dados.lanchonete);
+  rascunhoEntrega ||= novoRascunhoEntrega(dados.lanchonete);
+  acompanharServidor({ loja: rascunhoLoja, entrega: rascunhoEntrega }, { lanchonete: dados.lanchonete });
+  const l = rascunhoLoja, r = rascunhoEntrega;
+  const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;");
   return `
-    <div class="duas-colunas">
+    <div class="cfg-loja">
       <div class="card painel-card">
-        <h3>Dados da loja</h3>
-        <div class="form-grade">
-          <div class="campo"><label for="cfgTel">Telefone / WhatsApp</label><input id="cfgTel" class="input" inputmode="tel" data-loja="telefone" value="${esc(l.telefone)}" placeholder="(11) 3333-4444"></div>
+        <h3>Contato e endereço</h3>
+        <div class="form-grade form-grade--endereco">
           <div class="campo"><label for="cfgRua">Rua</label><input id="cfgRua" class="input" data-loja="rua" value="${esc(l.rua)}" placeholder="Ex.: Av. Brasil"></div>
           <div class="campo"><label for="cfgNumero">Número</label><input id="cfgNumero" class="input" data-loja="numero" inputmode="numeric" value="${esc(l.numero)}" placeholder="Ex.: 1500"></div>
+        </div>
+        <div class="form-grade">
           <div class="campo"><label for="cfgBairro">Bairro</label><input id="cfgBairro" class="input" data-loja="bairro" value="${esc(l.bairro)}" placeholder="Ex.: Centro"></div>
           <div class="campo"><label for="cfgCidade">Cidade</label><input id="cfgCidade" class="input" data-loja="cidade" value="${esc(l.cidade)}" placeholder="Ex.: São Paulo - SP"></div>
-          <div class="campo"><label for="cfgAbre">Abre às</label><input id="cfgAbre" class="input" type="time" data-loja="abre" value="${esc(l.abre)}"></div>
-          <div class="campo"><label for="cfgFecha">Fecha às</label><input id="cfgFecha" class="input" type="time" data-loja="fecha" value="${esc(l.fecha)}"></div>
-          <div class="campo" style="grid-column:1/-1"><span class="rotulo-campo">Dias de funcionamento</span>
-            <div class="dias-semana">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button type="button" class="dia ${(l.dias || []).includes(d) ? "ativo" : ""}" data-dia="${d}">${Fomito.DIAS[d]}</button>`).join("")}</div>
-            <span class="pequeno suave" id="previaFuncionamento">Exibição no cardápio: <b>${Fomito.textoFuncionamento(l) || "-"}</b></span></div>
-          <div class="campo" style="grid-column:1/-1"><label for="cfgMapa">Link do Google Maps <span class="fraco">(opcional)</span></label><input id="cfgMapa" class="input" data-loja="mapa" value="${esc(l.mapa)}" placeholder="https://maps.app.goo.gl/...">
-            <span class="pequeno fraco">No Google Maps, procure a loja → Compartilhar → Copiar link. Sem o link, o cardápio abre o mapa pelo endereço.</span></div>
+          <div class="campo"><label for="cfgTel">Telefone / WhatsApp</label><input id="cfgTel" class="input" inputmode="tel" data-loja="telefone" value="${esc(l.telefone)}" placeholder="(11) 3333-4444"></div>
+          <div class="campo"><label for="cfgMapa">Link do Google Maps <span class="fraco">(opcional)</span></label><input id="cfgMapa" class="input" data-loja="mapa" value="${esc(l.mapa)}" placeholder="https://maps.app.goo.gl/..." title="No Google Maps, procure a loja › Compartilhar › Copiar link. Sem o link, o cardápio abre o mapa pelo endereço."></div>
         </div>
       </div>
-    </div>`;
-}
 
-/* --- Aba: Entrega (Etapa 5 · lote 5): taxa única para a cidade inteira e tempo estimado ---
-   Salva pelo PUT /loja/entrega (o PUT /cardapio não mexe mais nesses dois campos) */
-/* Lote 5b (revisão): o rascunho guarda o valor de quando foi criado ("de"). O Salvar só manda o PUT se a pessoa
-   mudou algo, e o rascunho é esquecido ao sair da aba ou de Configurações: um rascunho velho não regrava a taxa antiga */
-let rascunhoEntrega = null;
-/* Taxa em reais: só números, com até 2 casas depois da vírgula (o mesmo formato que o servidor exige) */
-const TAXA_EM_REAIS = /^\d+([.,]\d{1,2})?$/;
+      <div class="pilha" style="gap:16px">
+        <div class="card painel-card">
+          <div class="painel-card__topo"><h3>Horário</h3><span class="tag tag--cinza cfg-horario" id="previaFuncionamento" title="Como aparece no cardápio">${escHtml(previaHorario(l))}</span></div>
+          <div class="form-grade cfg-horas">
+            <div class="campo"><label for="cfgAbre">Abre às</label><input id="cfgAbre" class="input" type="time" data-loja="abre" value="${esc(l.abre)}"></div>
+            <div class="campo"><label for="cfgFecha">Fecha às</label><input id="cfgFecha" class="input" type="time" data-loja="fecha" value="${esc(l.fecha)}"></div>
+          </div>
+          <div class="campo"><span class="rotulo-campo">Dias de funcionamento</span>
+            <div class="dias-semana">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button type="button" class="dia ${(l.dias || []).includes(d) ? "ativo" : ""}" data-dia="${d}" aria-pressed="${(l.dias || []).includes(d)}">${Fomito.DIAS[d]}</button>`).join("")}</div></div>
+        </div>
 
-function configEntrega() {
-  const l = dados.lanchonete;
-  if (!rascunhoEntrega) {
-    const de = { taxaEntrega: Number(l.taxaEntrega || 0), tempoEntrega: String(l.tempoEntrega || "") };
-    rascunhoEntrega = { taxaEntrega: de.taxaEntrega.toFixed(2).replace(".", ","), tempoEntrega: de.tempoEntrega, de };
-  }
-  const r = rascunhoEntrega;
-  const esc = (v) => String(v ?? "").replace(/"/g, "&quot;");
-  return `
-    <div class="duas-colunas">
-      <div class="card painel-card">
-        <h3>Entrega</h3>
-        <div class="form-grade">
-          <div class="campo"><label for="cfgTaxa">Taxa de entrega (R$)</label><input id="cfgTaxa" class="input" inputmode="decimal" data-entrega="taxaEntrega" value="${esc(r.taxaEntrega)}">
-            <span class="pequeno fraco">Valor único para toda a cidade. Com 0, o cardápio mostra "Frete grátis". Pedidos já feitos mantêm a taxa da época.</span></div>
-          <div class="campo"><label for="cfgTempo">Tempo estimado</label><input id="cfgTempo" class="input" maxlength="30" data-entrega="tempoEntrega" value="${esc(r.tempoEntrega)}" placeholder="Ex.: 35–50 min"></div>
+        <div class="card painel-card">
+          <h3>Entrega</h3>
+          <div class="form-grade cfg-horas">
+            <div class="campo"><label for="cfgTaxa">Taxa de entrega</label><div class="campo-moeda"><span>R$</span><input id="cfgTaxa" class="input" inputmode="decimal" placeholder="0,00" data-entrega="taxaEntrega" value="${esc(r.taxaEntrega)}" title="Valor único para toda a cidade. Com 0, o cardápio mostra &quot;Frete grátis&quot;. Pedidos já feitos mantêm a taxa da época."></div></div>
+            <div class="campo"><label for="cfgTempo">Tempo estimado</label><input id="cfgTempo" class="input" maxlength="30" data-entrega="tempoEntrega" value="${esc(r.tempoEntrega)}" placeholder="Ex.: 35–50 min"></div>
+          </div>
         </div>
       </div>
     </div>`;
@@ -1877,10 +1943,15 @@ function ligarConfig() {
   const sec = $('[data-secao="configuracoes"].secao');
   const atualizarPrevia = () => { const el = $("#previaApp"); if (el) el.innerHTML = previaApp(rascunho.marca); };
   ligarDadosTeste(sec);
+  if (!sec.dataset.cursorLigado) {
+    sec.dataset.cursorLigado = "1";
+    sec.addEventListener("focusin", (e) => { if (e.target.matches?.(".cfg-msg__texto")) e.target.dataset.cursor = "1"; });
+  }
 
   sec.onclick = async (e) => {
     const aba = e.target.closest("[data-aba]");
     if (aba) return irAbaConfig(aba.dataset.aba);
+    if (e.target.closest("[data-recarregar-cfg]")) { fin.erro = ""; fin.erroFormas = ""; return abrirConfiguracoes(); }
     const paleta = e.target.closest("[data-paleta]");
     if (paleta) {
       [rascunho.marca.corPrincipal, rascunho.marca.corDestaque] = paleta.dataset.paleta.split(",");
@@ -1889,16 +1960,28 @@ function ligarConfig() {
     if (e.target.closest("#mLogoRemover")) { rascunho.marca.logo = ""; return renderConfiguracoes(); }
     const dia = e.target.closest("[data-dia]");
     if (dia) {
+      if (!rascunhoLoja) return renderConfiguracoes();
       const d = Number(dia.dataset.dia);
       rascunhoLoja.dias = (rascunhoLoja.dias || []).includes(d) ? rascunhoLoja.dias.filter((x) => x !== d) : [...(rascunhoLoja.dias || []), d];
       dia.classList.toggle("ativo");
-      $("#previaFuncionamento").innerHTML = `Exibição no cardápio: <b>${Fomito.textoFuncionamento(rascunhoLoja) || "-"}</b>`;
+      dia.setAttribute("aria-pressed", String(dia.classList.contains("ativo")));
+      $("#previaFuncionamento").textContent = previaHorario(rascunhoLoja);
       return;
     }
+    /* WhatsApp: abrir ou fechar uma mensagem; os botões das variáveis inserem no cursor */
+    const abrirMsg = e.target.closest("[data-abrir-msg]");
+    if (abrirMsg) {
+      whatsAberta = whatsAberta === abrirMsg.dataset.abrirMsg ? null : abrirMsg.dataset.abrirMsg;
+      renderConfiguracoes();
+      return $(`[data-abrir-msg="${whatsAberta}"]`)?.scrollIntoView({ block: "nearest" });
+    }
+    const variavel = e.target.closest("[data-var]");
+    if (variavel) return inserirVariavel(variavel.dataset.varMsg, variavel.dataset.var);
     if (e.target.closest("#wConectar")) return conectarWhatsApp();
     if (e.target.closest("#wDesconectar")) {
       await Fomito.acao("POST", "/whatsapp/desconectar");
       rascunho.whatsapp.conectado = false;
+      if (rascunhoBase) rascunhoBase.whatsapp.conectado = false; // a conexão não é mudança da pessoa
       toast("WhatsApp desconectado", "whatsapp");
       return renderConfiguracoes();
     }
@@ -1977,35 +2060,7 @@ function ligarConfig() {
       renderConfiguracoes();
       return toast("Padrão carregado apenas nesta aba. Salve para aplicar.", "info");
     }
-    if (e.target.closest("#cfgSalvar")) {
-      /* Entrega primeiro: com a taxa ou o tempo inválidos, nada é salvo e a mensagem do servidor aparece */
-      if (rascunhoEntrega) {
-        const taxa = String(rascunhoEntrega.taxaEntrega).trim();
-        const tempo = String(rascunhoEntrega.tempoEntrega).trim();
-        const { de } = rascunhoEntrega;
-        const mudou = !TAXA_EM_REAIS.test(taxa) || Math.round(Number(taxa.replace(",", ".")) * 100) !== Math.round(de.taxaEntrega * 100) || tempo !== de.tempoEntrega.trim();
-        if (mudou) {
-          if (!taxa) return toast("Informe a taxa de entrega. Para frete grátis, use 0.", "info");
-          if (!TAXA_EM_REAIS.test(taxa)) return toast("Informe a taxa em reais, por exemplo 7,50.", "info");
-          await Fomito.acao("PUT", "/loja/entrega", { taxaEntrega: taxa, tempoEntrega: tempo });
-        }
-        rascunhoEntrega = null;
-      }
-      await Fomito.config.salvar(rascunho);
-      if (rascunhoLoja) {
-        /* Taxa e tempo de entrega são da aba Entrega: a cópia da loja não volta os valores antigos */
-        const { taxaEntrega: _taxa, tempoEntrega: _tempo, ...loja } = rascunhoLoja;
-        Object.assign(dados.lanchonete, loja, { mesas: Number(loja.mesas) || 0, horario: Fomito.textoFuncionamento(loja) });
-        await Fomito.salvarCardapio();
-        rascunhoLoja = null;
-      }
-      rascunho = Fomito.config.ler();
-      Fomito.config.aplicarMarca(rascunho.marca);
-      $("#logo").innerHTML = Fomito.logo(true);
-      atualizarMenuLoja();
-      renderConfiguracoes();
-      toast("Configurações salvas e aplicadas em todo o sistema");
-    }
+    if (e.target.closest("#cfgSalvar")) return salvarConfiguracoes(e.target.closest("#cfgSalvar"));
   };
 
   sec.oninput = (e) => {
@@ -2023,7 +2078,7 @@ function ligarConfig() {
       }
     }
     if (t.dataset.marca) {
-      rascunho.marca[t.dataset.marca] = t.value;
+      rascunho.marca[t.dataset.marca] = t.type === "color" ? t.value.toUpperCase() : t.value;
       if (t.type === "color") t.nextElementSibling.value = t.value.toUpperCase();
       atualizarPrevia();
       const previaLogo = $(".logo-envio__previa"); if (previaLogo) previaLogo.innerHTML = Fomito.config.simbolo(rascunho.marca);
@@ -2032,12 +2087,15 @@ function ligarConfig() {
     if (t.dataset.modelo) {
       rascunho.whatsapp.modelos[t.dataset.modelo].texto = t.value;
       $(`#previa-${t.dataset.modelo}`).innerHTML = previaWhats(t.value);
+      ajustarAltura(t);
     }
+    if ((t.dataset.entrega && !rascunhoEntrega) || (t.dataset.loja && !rascunhoLoja) || (t.dataset.servico && !rascunhoServico)) return renderConfiguracoes();
     if (t.dataset.entrega) rascunhoEntrega[t.dataset.entrega] = t.value;
+    if (t.dataset.servico === "pct") rascunhoServico.pct = t.value;
     if (t.dataset.loja) {
       rascunhoLoja[t.dataset.loja] = t.value;
       const previa = $("#previaFuncionamento");
-      if (previa) previa.innerHTML = `Exibição no cardápio: <b>${Fomito.textoFuncionamento(rascunhoLoja) || "-"}</b>`;
+      if (previa) previa.textContent = previaHorario(rascunhoLoja);
     }
     if (t.dataset.rotuloCupom) {
       const texto = t.textContent.replace(/\s+/g, " ").slice(0, 24);
@@ -2048,6 +2106,7 @@ function ligarConfig() {
       const m = garantirModeloEditavel();
       m[t.dataset.zonaCupom] = t.value.split("\n").map((l) => l.slice(0, 42));
       t.rows = Math.max(1, t.value.split("\n").length);
+      ajustarAltura(t);
     }
     if (t.id === "iVias") rascunho.impressao.vias = Number(t.value);
     if (t.id === "sVolume") rascunho.som.volume = Number(t.value);
@@ -2055,18 +2114,73 @@ function ligarConfig() {
 
   sec.onchange = (e) => {
     const t = e.target;
-    if (t.dataset.marca) { rascunho.marca[t.dataset.marca] = t.value; atualizarPrevia(); }
-    if (t.dataset.modeloAtivo) rascunho.whatsapp.modelos[t.dataset.modeloAtivo].ativo = t.checked;
+    if (t.dataset.marca) { rascunho.marca[t.dataset.marca] = t.type === "color" ? t.value.toUpperCase() : t.value; atualizarPrevia(); }
+    if (t.dataset.modeloAtivo) {
+      rascunho.whatsapp.modelos[t.dataset.modeloAtivo].ativo = t.checked;
+      const conta = $("#contaLigadas"); if (conta) conta.textContent = textoLigadas(rascunho.whatsapp.modelos);
+    }
     if (t.id === "iAuto") rascunho.impressao.aoAceitar = t.checked;
     if (t.dataset.ptestePag != null) { lerPedidoTeste().pag = t.value; redesenharPreviaTeste(); }
-    if (t.id === "iLargura") rascunho.impressao.largura = t.value;
-
-    if (t.id === "sAtivo") rascunho.som.ativo = t.checked;
+    if (t.id === "iLargura") {
+      rascunho.impressao.largura = t.value;
+      const etiqueta = $("#etiquetaPapel"); if (etiqueta) etiqueta.textContent = t.value; // a etiqueta da prévia segue o papel
+    }
+    /* Mesa (serviço) e Pagamentos ("Como mostrar a taxa"): vão pelo Salvar, como o resto */
+    if ((t.dataset.servico && !rascunhoServico) || (t.dataset.taxaModo != null && !rascunhoTaxa)) return renderConfiguracoes();
+    if (t.dataset.servico === "ativo") rascunhoServico.ativo = t.checked;
+    if (t.dataset.servico === "modo") rascunhoServico.modo = t.value;
+    if (t.dataset.taxaModo != null && t.checked) rascunhoTaxa.modo = t.value;
     if (t.id === "sVolume") alertas.tocarAlerta(rascunho.som.volume); // ao soltar o controle, já toca no volume escolhido
     if (t.id === "mLogo" && t.files[0]) {
       Fomito.lerImagem(t.files[0], 512).then((url) => { rascunho.marca.logo = url; renderConfiguracoes(); });
     }
   };
+  /* As caixas de texto já com a altura do texto (a mensagem aberta e o topo e o rodapé do cupom) */
+  $$(".cfg-msg__texto, .cupom__zona", sec).forEach(ajustarAltura);
+}
+
+/* "Salvar alterações": o mesmo botão em todas as abas com campos simples. Manda, na ordem, só o que mudou (configuracoes.js:
+   planoSalvarConfig): Entrega (PUT /loja/entrega), Serviço da mesa (PUT /config/servico), "Como mostrar a taxa"
+   (PUT /financeiro/taxa-modo), a configuração (PUT /config, só as partes mudadas sobre a de agora) e contato, endereço e
+   horário (PUT /loja/funcionamento, só os campos mudados). Com a taxa, o tempo ou o percentual inválidos, ou com uma parte que
+   a pessoa não pode gravar, nada é enviado. Cada parte gravada sai do rascunho; se uma falhar, as seguintes não vão, a tela é
+   redesenhada com o que ficou (o rascunho da parte que falhou continua, para tentar de novo) e a mensagem diz o que foi
+   salvo e o que não foi (revisão de 07/12). */
+let salvandoConfig = false;
+async function salvarConfiguracoes(botao) {
+  if (salvandoConfig) return;
+  garantirRascunho();
+  const plano = planoSalvarConfig(
+    { loja: rascunhoLoja, entrega: rascunhoEntrega, servico: rascunhoServico, taxa: rascunhoTaxa, config: rascunho, configBase: rascunhoBase },
+    { lanchonete: dados.lanchonete, config: configDeAgora(), somAtivo: Fomito.estado.config?.som?.ativo !== false });
+  if (plano.erro) return toast(plano.erro, "info");
+  if (!plano.passos.length) return toast("Nenhuma alteração para salvar.", "info");
+  const semPermissao = passosSemPermissao(plano.passos, { admin: podeAbaConfig("pagamentos"), podeConfig: podeAbaConfig("loja") });
+  if (semPermissao.length) return toast(`Sem permissão para salvar ${listaDePartes(semPermissao.map((p) => p.qual))}. Nada foi salvo.`, "info");
+  salvandoConfig = true;
+  if (botao) botao.disabled = true;
+  /* O horário como aparece no cardápio vai junto, montado sobre a loja de agora */
+  const corpoDe = (p) => (p.qual === "loja" ? { ...p.corpo, horario: Fomito.textoFuncionamento({ ...dados.lanchonete, ...p.corpo }) } : p.corpo);
+  let resultado;
+  try {
+    resultado = await executarPlano(plano.passos, (p) => Fomito.acao(p.metodo, p.url, corpoDe(p)), (p, r) => {
+      if (p.qual === "entrega") rascunhoEntrega = null;
+      if (p.qual === "servico") { if (Fomito.estado?.config) Fomito.estado.config.mesa = { ...(Fomito.estado.config.mesa || {}), servico: r }; rascunhoServico = null; }
+      if (p.qual === "taxa") { if (Fomito.estado?.config) Fomito.estado.config.caixa = { ...(Fomito.estado.config.caixa || {}), taxaModo: r.taxaModo }; rascunhoTaxa = null; }
+      if (p.qual === "config") { rascunho = null; rascunhoBase = null; }
+      if (p.qual === "loja") rascunhoLoja = null;
+    });
+  } finally {
+    salvandoConfig = false;
+    if (botao) botao.disabled = false;
+  }
+  garantirRascunho();
+  if (!resultado.falhou) acompanharConfig();
+  Fomito.config.aplicarMarca(Fomito.config.ler().marca);
+  $("#logo").innerHTML = Fomito.logo(true);
+  atualizarMenuLoja();
+  if (secaoAtual === "configuracoes") renderConfiguracoes();
+  toast(mensagemDoSalvar(resultado), resultado.falhou ? "info" : "check");
 }
 
 /* WhatsApp: pede o QR Code ao servidor
@@ -2078,7 +2192,7 @@ async function conectarWhatsApp() {
     if (!el) return;
     el.hidden = false;
     el.innerHTML = s.qr
-      ? `<div class="qr"><img src="${s.qr}" width="180" height="180" alt="QR Code para conectar o WhatsApp"><div class="pilha" style="gap:4px"><b>Escaneie com o WhatsApp da loja</b><span class="pequeno suave">No celular: WhatsApp → Aparelhos conectados → Conectar um aparelho</span><span class="pequeno fraco">Aguardando a leitura. O código é atualizado automaticamente a cada 20 segundos.</span></div></div>`
+      ? `<div class="qr" title="Aguardando a leitura. O código é atualizado sozinho a cada 20 segundos."><img src="${s.qr}" width="180" height="180" alt="QR Code para conectar o WhatsApp"><div class="pilha" style="gap:4px"><b>Escaneie com o WhatsApp da loja</b><span class="pequeno suave">No celular: WhatsApp › Aparelhos conectados › Conectar um aparelho</span></div></div>`
       : s.erro
         ? `<div class="aviso">${icone("info", "ic--sm")}<span>${s.erro}</span></div>`
         : `<div class="pequeno suave linha" style="gap:8px">${icone("relogio", "ic--sm")}Gerando o QR Code...</div>`;
@@ -2097,7 +2211,11 @@ async function conectarWhatsApp() {
     }
     clearInterval(esperaWhatsApp);
     await Fomito.sincronizar();
-    rascunho = Fomito.config.ler();
+    /* Só a conexão muda no rascunho: os textos que a pessoa estava editando continuam */
+    const agora = Fomito.config.ler().whatsapp;
+    garantirRascunho();
+    Object.assign(rascunho.whatsapp, { conectado: agora.conectado, numero: agora.numero });
+    if (rascunhoBase) Object.assign(rascunhoBase.whatsapp, { conectado: agora.conectado, numero: agora.numero });
     renderConfiguracoes();
     toast("WhatsApp conectado", "whatsapp");
   }, 2000);
@@ -2127,12 +2245,13 @@ function atualizarBotaoSom() {
   $("#btnSom").innerHTML = icone(ativo ? "som" : "mudo");
   $("#btnSom").title = ativo ? "Som de novo pedido ativado" : "Som de novo pedido desativado";
 }
-/* O sino liga/desliga o som só neste computador (cada balcão escolhe o seu) */
+/* O sino liga/desliga o som só neste computador (cada balcão escolhe o seu; fica no navegador, "fomito.som").
+   Desde 07/12 é o único liga/desliga: Configurações › Impressora e som tem o volume e o teste. O valor da configuração
+   (som.ativo no servidor) é só o padrão de quem nunca tocou no sino, e o Salvar de Configurações não o muda */
 $("#btnSom").addEventListener("click", () => {
   const cfg = Fomito.config.ler();
   cfg.som.ativo = !cfg.som.ativo;
   Fomito.config.somNesteAparelho(cfg.som.ativo);
-  if (rascunho) rascunho.som.ativo = cfg.som.ativo;
   atualizarBotaoSom();
   if (cfg.som.ativo) alertas.tocarAlerta();
   toast(cfg.som.ativo ? "Som de novo pedido ativado" : "Som de novo pedido desativado",cfg.som.ativo ? "som" : "mudo");
@@ -2219,14 +2338,13 @@ const renderizadores = {
   movimentacoes: renderMovimentacoes,
   fechamentos: renderFechamentos,
   relatorios: renderRelatorios,
-  contas: renderContas,
   cardapio: renderCardapio,
   estoque: renderEstoque,
   clientes: renderClientes,
   avaliacoes: renderAvaliacoes,
   convenios: renderConvenios,
   equipe: renderEquipe,
-  configuracoes: renderConfiguracoes,
+  configuracoes: abrirConfiguracoes,
 };
 
 $("#logo").innerHTML = Fomito.logo(true);
@@ -2236,15 +2354,15 @@ if (usuarioLogado) {
   $("#avatar").setAttribute("aria-label", `Minha conta: ${usuarioLogado.nome}`);
 }
 /* Menu do usuário no avatar (computador e celular): senha, sair de todos os aparelhos, ajuda e sair.
-   Atalhos: Equipe só para o administrador (gerir a Equipe não se delega); Configurações com a permissão dela.
-   Conferidos a cada vez que o menu abre. O "Sair" do menu lateral continua. */
+   Atalhos: Equipe e Configurações, cada um com a permissão da página (a Equipe abre só para leitura para quem não é
+   administrador). Conferidos a cada vez que o menu abre. Desde 07/12 (pedido do dono) Equipe, Configurações e Sair
+   ficam só aqui: saíram do menu lateral. */
 Fomito.conta.ligarMenu($("#avatar"), {
   atalhos: [
-    { id: "equipe", rotulo: "Equipe", icone: "equipe", acao: () => abrirSecao("equipe"), visivel: souAdmin },
-    { id: "configuracoes", rotulo: "Configurações", icone: "ajustes", acao: () => abrirSecao("configuracoes"), visivel: () => pode("tela.configuracoes") },
+    { id: "equipe", rotulo: "Equipe", icone: "equipe", acao: () => abrirSecao("equipe"), visivel: () => podeVer("equipe") },
+    { id: "configuracoes", rotulo: "Configurações", icone: "ajustes", acao: () => abrirSecao("configuracoes"), visivel: () => podeVer("configuracoes") },
   ],
 });
-$("#btnSair").addEventListener("click", () => sessao.sair());
 atualizarMenuLoja();
 atualizarBotaoSom();
 atualizarStatusLoja();

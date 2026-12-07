@@ -312,6 +312,8 @@ r.put('/config/servico', exigirPode('tela.configuracoes'), grava(async (req) => 
 r.put('/cardapio', exigirPode('tela.cardapio'), grava(async (req) => { await loja.salvarCardapio(req.body); }));
 /* Etapa 5 · lote 5: aba Entrega de Configurações (taxa única e tempo estimado). Junção com a Etapa 4: quem tem "Configurações" */
 r.put('/loja/entrega', exigirPode('tela.configuracoes'), grava((req) => loja.salvarEntrega(req.body || {})));
+/* Configurações › Loja (decisão do dono, 07/12): contato, endereço e horário com "Configurações" (o PUT /cardapio pede "Cardápio") */
+r.put('/loja/funcionamento', exigirPode('tela.configuracoes'), grava((req) => loja.salvarFuncionamento(req.body || {})));
 
 /** Pausar ou voltar a receber pedidos (o atendente também pode) */
 /** Número de mesas do salão (tela de Comandas) */
@@ -599,6 +601,11 @@ r.post('/frente/reservar', exigirPode('tela.frente'), grava((req) => s.reservarR
 r.post('/frente/liberar', exigirPode('tela.frente'), grava((req) => s.liberarRecebimento(req.body || {}, req.usuario)));
 /* Acrescentar itens (sem cozinha) na conta da mesa, como rodada já servida */
 r.post('/frente/acrescentar', exigirPode('tela.frente'), grava((req) => s.acrescentarNaConta(req.body?.mesa, req.body?.itens, nome(req))));
+/* Acrescentar itens (sem cozinha) num pedido de retirada não pago, e tirar um acréscimo (pedidos.cancelar, conferido no serviço) */
+r.post('/frente/pedidos/:num/acrescentar', exigirPode('tela.frente'), gravaClientes((req) => s.acrescentarNaRetirada(req.params.num, req.body || {}, nome(req), req.usuario)));
+r.post('/frente/pedidos/:num/tirar', exigirPode('tela.frente'), gravaClientes((req) => s.tirarAcrescimoRetirada(req.params.num, req.body || {}, nome(req), req.usuario)));
+/* Receber duas ou mais contas (retiradas e mesas) num pagamento só, numa transação (com retirada: "Pedidos", no serviço) */
+r.post('/frente/receber-juntas', exigirPode('tela.frente'), gravaClientes((req) => s.receberJuntas(req.body || {}, nome(req), req.usuario.perfil, req.usuario)));
 /* "Pagamentos do dia" do turno aberto, pedidos só quando a tela precisa (fase C, P6): mesmos perfis que viam a lista no tempo real */
 /* Sem "Ver saldos": os pagamentos do dia (que somados dão o que entrou) só com "Corrigir ou estornar pagamento" (PLANO, seção 23) */
 r.get('/caixa/pagamentos', exigirPode('tela.caixas', 'tela.fechamentos'), ok((req) => {

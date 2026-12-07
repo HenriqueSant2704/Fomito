@@ -38,7 +38,7 @@ test('comparações com o tipo "admin" só nos lugares da lista fixa', () => {
     'garcom/garcom.js': 3, // app do garçom: quem vem do painel
     'motoboy/motoboy.js': 2, // app do motoboy: o administrador entregando
     'painel/painel.js': 1, // souAdmin(): gerir a Equipe e os Perfis
-    'painel/equipe.js': 2, // o administrador: sem o botão remover e o resumo "Tudo" (lote 6)
+    'painel/equipe.js': 1, // o administrador: sem o botão remover (lote 6; o resumo "Tudo" virou o title da etiqueta em 07/12)
     'painel/financeiro.js': 1, // "quem usa" o caixa: a equipe sem o administrador (não é acesso)
   };
   const REGRA = /perfil\s*(===|!==)\s*"admin"|\["admin",\s*"atendente"\]\.includes/g;
@@ -55,7 +55,9 @@ test('souAdmin() só nos lugares da lista fixa (o que não é permissão: Equipe
      em cada caixa (Etapa 5, lotes 10b e 10c, a confirmar com o dono). Lugar novo: decida se é mesmo só do administrador. */
   const PERMITIDAS = {
     'painel/equipe.js': 2, // a página Equipe (só leitura para os outros) e o clique nela
-    'painel/financeiro.js': 6, // carregar as formas, a aba Formas, o conteúdo dela, Equipe e Perfis, "Formas que entram aqui" e o recebe
+    /* 07/12 (Configurações reorganizadas): a aba Pagamentos (formas e modo da taxa) é decidida em configuracoes.js */
+    'painel/configuracoes.js': 1, // a aba Pagamentos
+    'painel/financeiro.js': 4, // carregar as formas, o atalho Permissões (Equipe › Perfis), "Formas que entram aqui" e o recebe
   };
   const achadas = {};
   for (const arq of arquivos) {
@@ -159,6 +161,9 @@ test('às cegas e partes vazias: as telas tratam o que o servidor não manda', (
   /* O interruptor "Recebendo pedidos" e os atalhos do menu da conta */
   const painel = ler('painel/painel.js');
   assert.match(painel, /\$\("#lojaAberta"\)\.closest\("\.status-loja"\)\.hidden = !pode\("tela\.pedidos"\)/);
-  assert.match(painel, /id: "equipe".*visivel: souAdmin/);
-  assert.match(painel, /id: "configuracoes".*visivel: \(\) => pode\("tela\.configuracoes"\)/);
+  /* Equipe, Configurações e Sair ficam só no menu das iniciais (pedido do dono, 07/12), cada atalho pela permissão da página */
+  assert.match(painel, /id: "equipe".*visivel: \(\) => podeVer\("equipe"\)/);
+  assert.match(painel, /id: "configuracoes".*visivel: \(\) => podeVer\("configuracoes"\)/);
+  const menuLateral = ler('painel/index.html').match(/<aside[\s\S]*?<\/aside>/)[0];
+  for (const fora of ['data-secao="equipe"', 'data-secao="configuracoes"', 'id="btnSair"']) assert.ok(!menuLateral.includes(fora), fora);
 });

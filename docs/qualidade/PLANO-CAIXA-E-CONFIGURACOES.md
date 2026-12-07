@@ -274,6 +274,7 @@ Sucos saem prontos do balcão (não vão para a cozinha): Bebidas inteira fica m
 - Religar o cartão Mensagem automática na aba Reativar (junto com a política de privacidade): em `public/painel/clientes.js`, `MOSTRAR_MENSAGEM_AUTOMATICA = true`, **e também a trava do servidor**, `REATIVACAO_AUTOMATICA = true` em `src/reativacao.js` (sem ela a rodada de hora em hora não envia nada). Antes de religar, conferir o `config.clientes.reativacao` (ativo, dias, intervalo e texto) com o dono.
 - Nota fiscal (NFC-e) no Fomito (seção 25).
 - Item servido pelo caixa e tirado depois devolver o estoque (junto com o estoque).
+- Funcionamento: horário diferente por dia da semana, fechar em feriado e área/raio de entrega (seção 26).
 - Coluna Concluídos de Pedidos recomeçar na virada do dia da loja (como o caixa), e não à meia-noite: hoje, se o dia é fechado depois da meia-noite, os pedidos da noite saem da tela (sugestão de 07/12; o dono vai testar como está).
 
 ## 19. Caixa zerado na publicação (06/12/2026)
@@ -361,3 +362,21 @@ Respostas à lista `PENDENCIAS-DO-DONO.md` (o número entre parênteses é o ite
 | Primeira configuração (9) | **O dono cadastra sozinho depois**; a publicação sai neutra (taxas 0, serviço desligado, todos no perfil Atendente) |
 | Sugestões de nomes do cardápio (23) | **Não aplicar**; o dono muda pelo painel se quiser |
 | Janela da publicação (15) | **Em aberto** |
+
+## 26. Respostas do dono (07/12/2026, menu, Configurações e Equipe)
+
+Base: auditoria das telas Configurações e Equipe (capturas em 1280, 1366 e 390 px).
+
+| Tema | Decisão |
+|---|---|
+| Menu lateral | **Equipe, Configurações e Sair saem do menu lateral**; ficam só no menu das iniciais (topo) |
+| Organização de Configurações | **Reorganizar tudo**: uma linha de abas na ordem de montar a loja — **Loja** (Funcionamento + Entrega), **Pagamentos**, **Caixas**, **Mesa** (serviço), **Impressora e som**, **WhatsApp**, **Sua marca**. "Caixa" deixa de abrir outra página (sem abas dentro de abas); o cadastro de caixas vira tabela simples (saldo e extrato só na página Caixas); um jeito só de salvar |
+| Visual de Configurações | Tirar as frases de ajuda; WhatsApp em lista (nome + liga/desliga, editar com prévia e botões das variáveis); Formas sem quebra (cartões no celular); Funcionamento em dois cartões; detalhes de padrão (campo R$, volume, ícone, botões lado a lado) |
+| Defeitos | Etiqueta "80mm" da prévia do cupom seguir o papel; o liga/desliga do som em um lugar só |
+| Equipe | Pessoas em tabela (filtros, busca e "Novo acesso" na barra); Perfis com ações em ícones; janela do perfil legível (uma coluna por grupo, títulos visíveis, "marcar todos", nomes curtos, limite na linha do desconto); janela da pessoa enxuta (lista de marcar pré-preenchida pelo perfil, etiqueta "Só desta pessoa") |
+| Contato, endereço e horário em Configurações › Loja | **Liberar para quem tem "Configurações"** (caminho próprio, como a Entrega); quem não tem Cardápio continua sem mexer em produtos e preços |
+| Permissões em 3 colunas dentro de cada grupo (janelas do perfil e da pessoa) | **Está bom assim** |
+| Frente de caixa: acrescentar item num pedido de retirada não pago | **Sim, só itens que saem prontos** (refrigerante, água, sucos prontos…), como na conta da mesa; lanche a mais = pedido novo |
+| Frente de caixa: "puxar" dois ou mais pedidos | **Receber juntos num pagamento só**: escolher várias contas (retiradas e mesas) em Contas para receber, receber o total em uma ou mais formas e dar baixa em todas |
+| Horário por dia, feriado, área de entrega | **Backlog** |
+| Contato, endereço e horário (Configurações › Loja) | **Passam a ser de quem tem "Configurações"** (revisão de 07/12): rota própria `PUT /loja/funcionamento` (`exigirPode('tela.configuracoes')`, aviso às telas), que grava só esses campos sobre o que está gravado; produtos, preços, mesas, `aberta`, formas e taxa não mudam; quem não tem Cardápio continua sem mexer em produtos e preços |

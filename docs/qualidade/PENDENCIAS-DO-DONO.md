@@ -159,7 +159,7 @@ Achado junto: nesse mesmo perfil, os botões **Cancelar este pedido** e **Cancel
 **Contexto.** A publicação é "neutra": as formas entram com taxa 0 e prazo 0, o serviço da mesa desligado, "Vale-refeição" e "Pago no app" desligadas, e cada atendente no perfil "Atendente" com o acesso de hoje. Nada disso muda sozinho.
 
 **O que o dono precisa decidir e cadastrar:**
-- taxa (%) e taxa fixa de cada maquininha e do Pix, e o prazo em dias corridos ou úteis (Configurações › Caixa › Formas de pagamento);
+- taxa (%) e taxa fixa de cada maquininha e do Pix, e o prazo em dias corridos ou úteis (Configurações › Pagamentos);
 - **Como mostrar a taxa**: lançar a saída a cada venda (o saldo bate com o extrato; é o padrão) ou só nos relatórios;
 - ligar ou não "Vale-refeição" e "Pago no app";
 - serviço da mesa: cobrar ou não, o percentual, "Já vem incluído" ou "Só entra se o garçom incluir" e **o dia de ligar**, só depois de todos os celulares dos garçons atualizados;

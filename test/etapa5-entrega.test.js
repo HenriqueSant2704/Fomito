@@ -124,7 +124,7 @@ test('etapa 5 · taxa de entrega única', { skip: pular }, async (t) => {
     const recebido = structuredClone(loja.obter().cardapio);
     Object.assign(recebido.lanchonete, { taxaEntrega: 99, horario: 'Não pode salvar' });
     await assert.rejects(loja.salvarCardapio(recebido),
-      (e) => e.status === 409 && e.message === 'A taxa de entrega agora fica em Configurações › Entrega. Atualize a página.');
+      (e) => e.status === 409 && e.message === 'A taxa de entrega agora fica em Configurações › Loja. Atualize a página.');
     recebido.lanchonete.taxaEntrega = 'abc';
     await assert.rejects(loja.salvarCardapio(recebido), (e) => e.status === 409);
     assert.deepEqual(await doBanco(), antes, 'nada mudou');
@@ -224,7 +224,7 @@ test('etapa 5 · taxa de entrega única', { skip: pular }, async (t) => {
     antigoCardapio.lanchonete.taxaEntrega = 6;
     const r409 = await chamar('PUT', '/cardapio', { cookie: dono, corpo: antigoCardapio });
     assert.equal(r409.status, 409);
-    assert.match(r409.dados.error, /Configurações › Entrega\. Atualize a página\./);
+    assert.match(r409.dados.error, /Configurações › Loja\. Atualize a página\./);
     /* O que public/compartilhado/js/dados.js manda agora: o cardápio sem a taxa */
     const { taxaEntrega: _t, ...semTaxa } = loja.obter().cardapio.lanchonete;
     const r = await chamar('PUT', '/cardapio', { cookie: dono, corpo: { ...structuredClone(loja.obter().cardapio), lanchonete: { ...semTaxa, horario: 'Painel atual' } } });

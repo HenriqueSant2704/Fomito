@@ -1,12 +1,14 @@
 /* ==========================================================================
-   FOMITO · CONFIGURAÇÕES › CAIXA: FORMAS DE PAGAMENTO E SERVIÇO DA MESA (Etapa 5 · lote 7)
+   FOMITO · CONFIGURAÇÕES › PAGAMENTOS E MESA (Etapa 5 · lote 7; abas de Configurações desde 07/12)
    --------------------------------------------------------------------------
-   Duas abas da página Configurações › Caixa (financeiro.js, desenharContas):
-     • Formas de pagamento: a tabela (Forma, Quando o dinheiro chega, Taxa, Entra em, Ativa), "Como mostrar a taxa"
-       (lançar no caixa ou só no relatório) e "+ Nova forma"; Editar abre a janela da forma (nome, tipo, canais,
-       caixas e padrão, taxa em % e em R$, prazo, ativa). O cadastro manda: o servidor recalcula o que cada caixa recebe.
-     • Serviço da mesa: ligado, percentual e modo (incluso ou opcional).
-   Lote 10b (revisão final; a confirmar com o dono): as Formas de pagamento e "Como mostrar a taxa" só o administrador
+   • Pagamentos: a tabela das formas (Forma, Quando chega, Taxa, Entra em, Situação) e "Como mostrar a taxa" (lançar no
+     caixa ou só no relatório). "Nova forma" e o lápis abrem a janela da forma (nome, tipo, canais, caixas e padrão, taxa
+     em % e em R$, prazo, ativa), que salva na hora, como todo cadastro. O cadastro manda: o servidor recalcula o que cada
+     caixa recebe. No celular, cada forma vira um cartão.
+   • Mesa: o serviço da mesa (ligado, percentual e modo: incluso ou opcional).
+   "Como mostrar a taxa" e o Serviço da mesa vão pelo "Salvar alterações" de Configurações (rascunhoTaxa e rascunhoServico,
+   em painel.js; o que vai para cada rota, em configuracoes.js), como os outros campos simples.
+   Lote 10b (revisão final; a confirmar com o dono): as formas de pagamento e "Como mostrar a taxa" só o administrador
    (rotas /financeiro/formas e /financeiro/taxa-modo), porque decidem em qual caixa o dinheiro entra e quanto sai de taxa;
    o Serviço da mesa (/config/servico) e a Entrega, quem tem "Configurações".
    ========================================================================== */
@@ -26,47 +28,54 @@ const bpDeTexto = (t) => {
 /** Quando o dinheiro chega (coluna da tabela) */
 function quandoChega(f) {
   if (f.tipo === "dinheiro") return "Pede troco";
-  if (f.tipo === "convenio") return "Cobrado no fechamento do convênio";
+  if (f.tipo === "convenio") return "No fechamento do convênio";
   if (!f.prazoDias) return "Na hora";
   return `Cai em ${f.prazoDias} ${f.prazoDias === 1 ? "dia" : "dias"}${f.prazoTipo === "uteis" ? (f.prazoDias === 1 ? " útil" : " úteis") : ""}`;
 }
 const textoTaxa = (f) => [pctDeBp(f.taxaBp), f.taxaFixa ? moedaC(f.taxaFixa) : ""].filter(Boolean).join(" + ") || "—";
+/** Entra em: o caixa que já vem marcado e, embaixo do mouse, todos os caixas da forma */
 function entraEm(f) {
-  if (f.tipo === "convenio") return "A receber do convênio";
+  if (f.tipo === "convenio") return { texto: "A receber do convênio", dica: "" };
   const nomes = (f.caixas || []).map((id) => finConta(id)?.nome).filter(Boolean);
-  if (!nomes.length) return `<span class="valor-saida">Nenhum caixa</span>`;
+  if (!nomes.length) return { texto: `<span class="valor-saida">Nenhum caixa</span>`, dica: "" };
   const padrao = f.caixaPadrao ? finConta(f.caixaPadrao)?.nome : null;
-  return `${finEsc(padrao || "Caixa de quem recebe")}${nomes.length > 1 || !padrao ? ` <span class="pequeno fraco">· ${nomes.length} ${nomes.length === 1 ? "caixa" : "caixas"}</span>` : ""}`;
+  return {
+    texto: `${finEsc(padrao || "Caixa de quem recebe")}${nomes.length > 1 || !padrao ? ` <span class="fraco">· ${nomes.length} ${nomes.length === 1 ? "caixa" : "caixas"}</span>` : ""}`,
+    dica: `Entra em: ${nomes.join(", ")}${padrao ? `. Já vem marcado: ${padrao}` : ". Já vem marcado o caixa de quem recebe"}`,
+  };
 }
 
-/* ---------- Aba: Formas de pagamento ---------- */
+/* ---------- Aba: Pagamentos (só o administrador) ---------- */
 function abaFormasFin() {
   const cfg = fin.formasCfg;
-  if (!cfg) return `<div class="card painel-card"><p class="suave">Carregando…</p></div>`;
-  const modo = Fomito.config.ler().caixa?.taxaModo === "relatorio" ? "relatorio" : "lancar";
+  if (!cfg || !fin.contas) return cadastroSemDados(fin.erro || (!cfg && fin.erroFormas) || "");
+  rascunhoTaxa ||= novoRascunhoTaxa(Fomito.config.ler().caixa?.taxaModo);
+  acompanharServidor({ taxa: rascunhoTaxa }, { taxaModo: Fomito.config.ler().caixa?.taxaModo });
+  const modo = rascunhoTaxa.modo;
+  const opcao = (valor, texto, dica) => `<label class="check-linha cfg-radio" title="${dica}"><input type="radio" name="taxaModo" value="${valor}" data-taxa-modo ${modo === valor ? "checked" : ""}> ${texto}</label>`;
   return `
     <div class="card painel-card">
       <div class="painel-card__topo"><h3>Formas de pagamento</h3><button class="btn btn--primario btn--sm" data-nova-forma>${icone("mais", "ic--sm")} Nova forma</button></div>
       <div class="tabela-rolagem">
-        <table class="tabela fin-formas">
-          <thead><tr><th>Forma</th><th>Quando o dinheiro chega</th><th class="dir">Taxa</th><th>Entra em</th><th>Ativa</th><th></th></tr></thead>
-          <tbody>${cfg.formas.map((f) => `
-            <tr class="${f.ativa ? "" : "fin-forma--inativa"}">
-              <td><span class="linha" style="gap:8px"><span class="opcao__icone">${icone(f.icone || "cartao", "ic--sm")}</span><span class="forte">${finEsc(f.nome)}</span></span></td>
-              <td class="suave">${quandoChega(f)}</td>
-              <td class="dir num">${textoTaxa(f)}</td>
-              <td>${entraEm(f)}</td>
-              <td>${f.ativa ? `<span class="tag tag--verde">Sim</span>` : `<span class="tag tag--cinza">Não</span>`}</td>
-              <td class="dir"><button class="btn btn--contorno btn--sm" data-editar-forma="${finEsc(f.codigo)}">${icone("editar", "ic--sm")} Editar</button></td>
-            </tr>`).join("")}</tbody>
+        <table class="tabela cfg-tabela cfg-tabela--formas">
+          <thead><tr><th>Forma</th><th>Quando chega</th><th class="dir">Taxa</th><th>Entra em</th><th>Situação</th><th></th></tr></thead>
+          <tbody>${cfg.formas.map((f) => { const e = entraEm(f); return `
+            <tr class="${f.ativa ? "" : "cfg-linha--off"}">
+              <td data-rotulo="Forma"><span class="cfg-nome"><span class="opcao__icone">${icone(f.icone || "cartao", "ic--sm")}</span><b class="cfg-nome__texto" title="${finEsc(f.nome)}">${finEsc(f.nome)}</b></span></td>
+              <td data-rotulo="Quando chega" class="suave">${quandoChega(f)}</td>
+              <td data-rotulo="Taxa" class="dir num">${textoTaxa(f)}</td>
+              <td data-rotulo="Entra em" ${e.dica ? `title="${finEsc(e.dica)}"` : ""}>${e.texto}</td>
+              <td data-rotulo="Situação">${f.ativa ? `<span class="tag tag--verde">Ativa</span>` : `<span class="tag tag--cinza">Inativa</span>`}</td>
+              <td class="dir" data-rotulo="Ações"><button class="btn-icone btn-icone--sm" data-editar-forma="${finEsc(f.codigo)}" aria-label="Editar ${finEsc(f.nome)}" title="Editar ${finEsc(f.nome)}">${icone("editar", "ic--sm")}</button></td>
+            </tr>`; }).join("")}</tbody>
         </table>
       </div>
     </div>
     <div class="card painel-card">
       <h3>Como mostrar a taxa</h3>
-      <div class="pilha" style="gap:8px">
-        <label class="check-linha"><input type="radio" name="taxaModo" value="lancar" data-taxa-modo ${modo === "lancar" ? "checked" : ""}> Lançar a saída "Taxa da maquininha" a cada venda (o saldo do caixa fica igual ao extrato)</label>
-        <label class="check-linha"><input type="radio" name="taxaModo" value="relatorio" data-taxa-modo ${modo === "relatorio" ? "checked" : ""}> Mostrar a taxa só nos relatórios (o caixa fica com o valor bruto)</label>
+      <div class="cfg-radios" role="radiogroup" aria-label="Como mostrar a taxa">
+        ${opcao("lancar", "Lançar no caixa a cada venda", "Lança a saída &quot;Taxa da maquininha&quot; a cada venda: o saldo do caixa fica igual ao extrato")}
+        ${opcao("relatorio", "Mostrar só nos relatórios", "O caixa fica com o valor bruto; a taxa aparece só nos relatórios")}
       </div>
     </div>`;
 }
@@ -134,48 +143,29 @@ function janelaForma(codigo) {
   }, { largura: 640 });
 }
 
-/* ---------- Aba: Serviço da mesa ---------- */
+/* ---------- Aba: Mesa (serviço da mesa; quem tem Configurações) ---------- */
 function abaServicoFin() {
-  const s = Fomito.config.ler().mesa?.servico || { ativo: false, bp: 1000, modo: "incluso" };
+  const atual = Fomito.config.ler().mesa?.servico || { ativo: false, bp: 1000, modo: "incluso" };
+  rascunhoServico ||= novoRascunhoServico(atual);
+  acompanharServidor({ servico: rascunhoServico }, { servico: atual });
+  const s = rascunhoServico;
   return `
-    <div class="card painel-card fin-servico">
+    <div class="card painel-card cfg-mesa">
       <h3>Serviço da mesa</h3>
-      <div class="config-pag"><span>Cobrar serviço na conta da mesa</span><label class="interruptor" title="Cobrar serviço"><input type="checkbox" id="svAtivo" aria-label="Cobrar serviço" ${s.ativo ? "checked" : ""}><span></span></label></div>
-      <span class="pequeno fraco">Ligue só depois de atualizar os celulares dos garçons.</span>
+      <div class="config-pag" title="Ligue só depois de atualizar os celulares dos garçons"><span>Cobrar serviço na conta da mesa</span><label class="interruptor"><input type="checkbox" data-servico="ativo" aria-label="Cobrar serviço na conta da mesa" ${s.ativo ? "checked" : ""}><span></span></label></div>
       <div class="form-grade">
-        <div class="campo"><label for="svPct">Percentual</label><input id="svPct" class="input" inputmode="decimal" value="${String(s.bp / 100).replace(".", ",")}"></div>
-        <div class="campo"><label for="svModo">Na conta</label><select id="svModo" class="input">
-          <option value="incluso" ${s.modo !== "opcional" ? "selected" : ""}>Já vem incluído (o garçom pode retirar)</option>
-          <option value="opcional" ${s.modo === "opcional" ? "selected" : ""}>Só entra se o garçom incluir</option></select></div>
+        <div class="campo"><label for="svPct">Percentual (%)</label><input id="svPct" class="input" inputmode="decimal" data-servico="pct" value="${finEsc(s.pct)}" placeholder="10" title="De 0 a 30"></div>
+        <div class="campo"><label for="svModo">Na conta</label><select id="svModo" class="input" data-servico="modo" title="Já vem incluído: o garçom pode retirar. Opcional: só entra se o garçom incluir.">
+          <option value="incluso" ${s.modo !== "opcional" ? "selected" : ""}>Já vem incluído</option>
+          <option value="opcional" ${s.modo === "opcional" ? "selected" : ""}>Só se o garçom incluir</option></select></div>
       </div>
-      <button class="btn btn--primario" data-salvar-servico>${icone("check", "ic--sm")} Salvar serviço</button>
     </div>`;
 }
 
-/* ---------- Ações (dentro da página Configurações › Caixa) ---------- */
-document.addEventListener("click", async (e) => {
-  const sec = e.target.closest?.('[data-secao="contas"].secao');
-  if (!sec) return;
+/* ---------- Ações (Configurações › Pagamentos): as janelas das formas ---------- */
+document.addEventListener("click", (e) => {
+  if (!e.target.closest?.('[data-secao="configuracoes"].secao')) return;
   const editar = e.target.closest("[data-editar-forma]");
   if (editar) return janelaForma(editar.dataset.editarForma);
   if (e.target.closest("[data-nova-forma]")) return janelaForma(null);
-  if (e.target.closest("[data-salvar-servico]")) {
-    const bp = bpDeTexto($("#svPct").value);
-    if (!Number.isFinite(bp) || bp > 3000) return toast("Informe o percentual do serviço entre 0 e 30, por exemplo 10.", "info");
-    try {
-      const r = await Fomito.api("PUT", "/config/servico", { ativo: $("#svAtivo").checked, bp, modo: $("#svModo").value });
-      if (Fomito.estado?.config) Fomito.estado.config.mesa = { ...(Fomito.estado.config.mesa || {}), servico: r };
-      toast(r.ativo ? `Serviço de ${pctDeBp(r.bp)} ligado` : "Serviço da mesa desligado", "check");
-      desenharContas();
-    } catch (err) { toast(err.message, "info"); }
-  }
-});
-document.addEventListener("change", async (e) => {
-  const radio = e.target.closest?.('[data-secao="contas"].secao [data-taxa-modo]');
-  if (!radio) return;
-  try {
-    const r = await Fomito.api("PUT", "/financeiro/taxa-modo", { modo: radio.value });
-    if (Fomito.estado?.config) Fomito.estado.config.caixa = { ...(Fomito.estado.config.caixa || {}), taxaModo: r.taxaModo };
-    toast(r.taxaModo === "lancar" ? "A taxa será lançada no caixa a cada venda" : "A taxa aparecerá só nos relatórios", "check");
-  } catch (err) { toast(err.message, "info"); desenharContas(); }
 });

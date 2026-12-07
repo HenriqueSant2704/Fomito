@@ -36,10 +36,11 @@ test('4 · Equipe › Perfis: o limite é obrigatório na tela', () => {
   assert.doesNotMatch(eq, /Em branco: sem limite em %/);
   assert.match(eq, /Obrigatório, de 0% a 100%\. Para não limitar o desconto, informe 100%\./);
   assert.match(eq, /if \(comDesconto\(\) && t === ""\) return erro\("Informe o limite de desconto do perfil/);
-  /* P1 da revisão: desconto liberado só para a pessoa pede o limite dela; 0% conta no resumo */
+  /* P1 da revisão: desconto liberado só para a pessoa pede o limite dela. Desde a Equipe padronizada (07/12) o resumo saiu
+     da janela: o 0% fica na dica do limite (title do campo) e no servidor (tetoDe) */
   assert.match(eq, /const tetoObrigatorio = \(\) => \{ const p = perfilEscolhido\(\); return !!p && !p\.permissoes\.includes\("pedidos\.desconto"\) && st\.ajuste\["pedidos\.desconto"\] === "mais"; \};/);
   assert.match(eq, /if \(tetoObrigatorio\(\) && t === ""\) return erro\("Informe o limite de desconto só desta pessoa/);
-  assert.match(eq, /const teto = t !== "" \? Fomito\.valor\(t\) : tetoObrigatorio\(\) \? 0 : p\.teto;/);
+  assert.match(eq, /title="\$\{eqEsc\(dicaTeto\(\)\)\}"/);
   assert.match(eq, /Em branco, a pessoa fica com 0% \(dá acréscimo, mas não desconto\)/);
 });
 
