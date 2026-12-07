@@ -6,6 +6,13 @@ const fs = require('fs');
 const path = require('path');
 
 const URL_TESTE = process.env.DATABASE_URL_TESTE;
+/* Trava 1 (07/12): a conexão do sistema (src/db) é criada com o DATABASE_URL da hora em que é carregada.
+   Se algum arquivo carregou o src (direta ou indiretamente) ANTES desta ajuda, a conexão já aponta para o banco
+   de uso, e o zerar() apagaria esse banco. Por isso esta ajuda tem de ser o primeiro require do teste. */
+if (URL_TESTE && require.cache[require.resolve('../src/db')]) {
+  console.error('\n  Teste carregou o sistema (src/db) antes de test/ajuda-banco.js: a conexão apontaria para o banco de uso.\n  Ponha o require de ./ajuda-banco no topo do arquivo de teste, antes de qualquer require de ../src.\n');
+  process.exit(1);
+}
 if (URL_TESTE) {
   /* Trava: os testes APAGAM tabelas. Só rodam num banco cujo nome termina em "_teste" (ou "_test")
      e que não seja o mesmo do DATABASE_URL (o banco de uso). Assim a URL de produção colada por engano não apaga nada. */
@@ -30,6 +37,9 @@ const TABELAS = ['formas_pagamento', 'caixa_anexos', 'caixa_meses', 'caixa_marco
  */
 async function zerar({ lojaNova = false } = {}) {
   const db = require('../src/db');
+  /* Trava 2 (07/12): confere no próprio banco, antes de apagar qualquer coisa, que é um banco só de teste */
+  const { rows: [{ banco }] } = await db.query('SELECT current_database() AS banco');
+  if (!/_teste?$/i.test(banco)) throw new Error(`zerar() recusado: o banco conectado é "${banco}", que não termina em _teste. Nada foi apagado.`);
   await db.query(`DROP TABLE IF EXISTS ${TABELAS.join(', ')} CASCADE`);
   /* Fase 2: os testes da loja (caixa do dia, pedidos, mesas) começam sem nada */
   await db.query("DO $$ BEGIN IF to_regclass('caixas') IS NOT NULL THEN TRUNCATE caixas, pedidos, comandas, convenio_pagamentos RESTART IDENTITY; END IF; END $$");

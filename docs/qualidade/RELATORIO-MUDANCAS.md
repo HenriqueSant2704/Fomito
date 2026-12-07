@@ -6422,3 +6422,17 @@ Falta, antes da noite da publicação:
 2. Repetir o ensaio na cópia fresca do Neon (plano 3.2), que também ensaia o marco v3 com os perfis reais.
 3. Aplicar as sugestões ao plano.
 4. No dia, escrever o GO à mão.
+
+## Trava dos testes: o banco de uso era apagado (07/12)
+
+**O que aconteceu.** Desde 06/12 04:43, o `test/permissoes-lote6c.test.js` carregava `../src/regras` (que carrega `formas` → `db`) **antes** de `./ajuda-banco`. A conexão do sistema nascia com o `DATABASE_URL` do `.env` (o banco de uso local, `fomito`), e o `zerar()` do teste apagava nele as tabelas do caixa e esvaziava pedidos, comandas, turnos e convênios. A trava que existia (nome terminado em `_teste` e diferente do `DATABASE_URL`) só valia para a URL, não para a conexão já criada. Toda rodada da suíte inteira desde então zerou o `fomito` local (a cópia do Neon usada no servidor de desenvolvimento). O Neon e a produção não foram tocados (o `.env` local aponta para o Postgres do Docker).
+
+**Correção.**
+- `test/permissoes-lote6c.test.js`: o `require('./ajuda-banco')` vem antes de qualquer `require('../src/…')`.
+- `test/ajuda-banco.js`, trava 1: se o `src/db` já foi carregado quando a ajuda entra, o teste para com uma mensagem clara.
+- `test/ajuda-banco.js`, trava 2: o `zerar()` confere no próprio banco (`current_database()`) que o nome termina em `_teste` antes de apagar qualquer coisa.
+- Conferido: suíte inteira (975) com o `fomito` fotografado antes e depois, sem nenhuma mudança.
+
+**Risco que existia fora daqui.** A `main` (`30fbea2`) tem o teste antigo. Rodar `npm test` com `DATABASE_URL_TESTE` definido e o `DATABASE_URL` apontando para o Neon apagaria o caixa e os pedidos da produção. Até esta correção chegar à `main`, ninguém deve rodar os testes com o Neon no `.env`.
+
+**O que falta.** O `fomito` local precisa ser recriado a partir de uma cópia nova do Neon (com autorização do dono); os dados de teste que o dono tinha nele (pedidos, caixas, conferências) se perderam a cada rodada.
