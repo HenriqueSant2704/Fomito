@@ -398,3 +398,16 @@ Base: auditoria das telas Configurações e Equipe (capturas em 1280, 1366 e 390
 | Quem publica em produção (revisto em 07/12, após conversa com o Miguel) | **O Miguel faz o deploy desta vez** (a conta do Render é gratuita e não é compartilhada). Com o segundo cliente, o dono muda para um método mais profissional. Substitui a decisão anterior ("Lucas com o Claude") |
 | Horário por dia, feriado, área de entrega | **Backlog** |
 | Contato, endereço e horário (Configurações › Loja) | **Passam a ser de quem tem "Configurações"** (revisão de 07/12): rota própria `PUT /loja/funcionamento` (`exigirPode('tela.configuracoes')`, aviso às telas), que grava só esses campos sobre o que está gravado; produtos, preços, mesas, `aberta`, formas e taxa não mudam; quem não tem Cardápio continua sem mexer em produtos e preços |
+
+### Promoção no produto (08/12/2026)
+
+Palavras do dono: "no item em cardapio colocar um botão promoção e quando ligado ele vai para a categoria promoção e lá contem um campo de valor somente enquanto a promoção estiver ligada. [...] e essa categoria sempre fica em primeiro".
+
+| Tema | Decisão |
+|---|---|
+| Botão "Promoção" no produto (Cardápio › Produtos) | **Interruptor com rótulo.** Ligado, mostra o campo **"Preço promocional"** (`campo-moeda`). O campo só existe enquanto a promoção está ligada |
+| Onde o item aparece | **Nas duas**: na categoria **"Promoções"** e na categoria dele (ex.: Lanches). O preço promocional vale nos dois lugares |
+| Categoria "Promoções" | **Automática**: só aparece com pelo menos um item em promoção; **sempre em primeiro**; não pode ser criada, renomeada, excluída nem reordenada à mão |
+| Preço para o cliente | **De/por**: o normal riscado e o promocional em destaque, com o selo "Promoção" |
+| Produtos por tamanho (sucos, refrigerantes, cervejas) | Ao ligar, **um preço promocional por tamanho**. Tamanho sem preço promocional continua com o normal. O item só entra em Promoções se pelo menos um tamanho tiver preço promocional |
+| Quando | **Antes da publicação** |

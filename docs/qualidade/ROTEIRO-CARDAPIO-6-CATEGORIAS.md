@@ -72,3 +72,5 @@
 **Se a contagem não bater ou algum passo não aparecer como descrito:** pare e mande ao Lucas o número do passo e o que aparece na tela.
 
 **O que não muda:** preço, foto, tamanhos, ficha técnica, destaque, esgotado, vitrine, sacolas abertas e comandas em andamento.
+
+**Nota (08/12, promoção no produto):** depois desta versão, "Promoções" é uma categoria automática: aparece sozinha, em primeiro, quando há produto em promoção. O passo 2 (excluir a categoria comum "Promoções" e mover os produtos para Lanches) continua valendo. Para pôr um item em promoção, use o botão **Promoção** no produto (Produtos › produto › cartão Promoção).

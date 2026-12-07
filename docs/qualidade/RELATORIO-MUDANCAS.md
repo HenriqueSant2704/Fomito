@@ -6468,3 +6468,45 @@ Os pontos pequenos que ficaram anotados nas revisões. Branch `ajustes`, criada 
 - **`PACOTE-PUBLICACAO.md`, linha H+25:** aponta para o roteiro novo.
 - **Contexto:** o Lucas confirmou que o Teste usa banco separado do de produção. O Teste publica a `sistema-real`, que estava igual à `qualidade`.
 - **Sem mudança de código.**
+
+## Promoção no produto (08/12)
+
+**Pedido do dono (08/12):** "no item em cardapio colocar um botão promoção e quando ligado ele vai para a categoria promoção e lá contem um campo de valor somente enquanto a promoção estiver ligada. [...] e essa categoria sempre fica em primeiro". Decisões na seção 26 do `PLANO-CAIXA-E-CONFIGURACOES.md`. Branch `promocao`, criada da `qualidade` (`b79ee7b`).
+
+**Problema.** A promoção era uma categoria comum ("Promoções", da carga de 28/11), com o item cadastrado nela e o preço normal mudado à mão. O item saía da categoria dele, a promoção não tinha preço de/por e acabar a promoção exigia lembrar o preço antigo.
+
+**O que mudou.**
+- **Regras num arquivo só** (`public/compartilhado/js/promocao.js`), usado pelo servidor e pelas telas:
+  - `precoPromo`, `preco` e `emPromocao`: ligada (`promo: true`), o preço promocional do produto (`precoPromo`) ou de cada tamanho (`tamanhos[].precoPromo`); tamanho sem preço promocional fica com o normal;
+  - `conferir`: maior que zero, menor que o normal (em centavos) e, ligada, pelo menos um preço; mensagem clara;
+  - `categorias` e `produtosDaCategoria`: a categoria automática (id reservado `promocoes-auto`, nunca gravado) em primeiro, só com item em promoção, e os itens na ordem do cardápio (categorias e posição);
+  - `nomeReservado`: "Promoções", "Promoção" e variações sem acento.
+- **Servidor cobra o promocional** (`src/regras.js`, `montarItem`): é o caminho de todos os pedidos (cardápio online, QR da mesa, garçom, Lançar pedido, Frente de caixa, editar pedido). A tela não manda preço; o que vier é ignorado. Adicionais com o preço normal. O item guarda o preço da hora e a marca `promo: true` (mesa) ou a 8ª posição `1` (pedido, `itemDoPedido`), para um relatório no futuro.
+- **Gravação** (`src/loja.js`): `produtoLimpo` aceita `promo` e `precoPromo` (e o do tamanho em `tamanhosLimpos`) só com a promoção ligada, e confere com `promocao.conferir`; desligada, o preço promocional não é guardado. Categoria nova ou renomeada para "Promoções", categoria com o id reservado e produto nele são recusados ("A categoria Promoções é automática…"). A comum que já existia com esse nome continua salvando como está.
+- **Painel › Cardápio** (`public/painel/cardapio.js`): cartão **Promoção** no produto, com o interruptor **Produto em promoção** e o **Preço promocional** (`campo-moeda`; um por tamanho, com o normal ao lado). Erro ao digitar e ao salvar. Prévia com de/por. Na lista, etiqueta **Promoção** e o filtro **Promoções** (sem ordem nem "Vai para a cozinha", que são da categoria). Em Categorias, a linha **Promoções · Automática** em primeiro, sem controles; a comum "Promoções" mostra "Promoções agora é automática: mova os produtos e exclua esta categoria". Criar ou renomear para "Promoções" é recusado na tela.
+- **Cliente** (`public/cliente/cliente.js`, `cliente.css`): aba e seção **Promoções** em primeiro (fora da busca, para o item não vir duas vezes); preço de/por e selo **Promoção** na lista, no detalhe e em cada tamanho. A sacola guarda o preço de quando o item entrou (`precoVisto`) e mostra "O preço mudou de R$ X para R$ Y." quando a promoção é ligada ou desligada depois.
+- **Equipe** (`garcom.js`, `pedido.js`, `personalizar.js`, `frente.js`): aba **Promoções** primeiro (garçom e Lançar pedido), preço promocional (também nos botões de tamanho) e a etiqueta **Promoção**, sem riscado. Na Frente de caixa, os itens em promoção vêm primeiro na busca, com a etiqueta, e "promo" na busca acha todos.
+- **Compartilhado** (`dados.js`): `precoBase` e `precoVitrine` passam a dar o preço de agora; novas `precoDoTamanho`, `emPromocao`, `etiquetaPromocao`, `precoDePor`, `categoriasComPromocoes`, `produtosDaCategoria`, `categoriasDoLancar`, `produtosDoLancar` e `abaDoLancar`. `promocao.js` entra antes do `dados.js` no cliente, garçom, painel e motoboy.
+
+**Efeito visível.**
+- Painel: cartão Promoção no produto; etiqueta laranja **Promoção** na lista e o filtro **Promoções**; linha automática em Categorias.
+- Cliente: **Promoções** é a primeira aba; o item mostra ~~R$ 20,00~~ **R$ 17,90** e o selo; a sacola avisa quando o preço mudou.
+- Garçom, Lançar pedido e Frente de caixa: aba Promoções primeiro, preço promocional e etiqueta.
+- Cozinha: nada muda (o item vai sem preço e sem a marca `promo`).
+- Vitrine e "Os mais pedidos": sem selo nem de/por; mostram o preço de agora.
+
+**Testes.** `test/promocao.test.js` (15): preço cobrado no pedido do cliente, no QR, no garçom, no Lançar pedido e pela rota com preço falso na tela; tamanho com e sem promoção no mesmo produto; adicionais com o normal; 14,99 × 3 com bacon de 2,50 = 52,47; desligar volta ao normal e o pedido e a rodada de antes ficam com o preço deles; recusa de igual, maior, zero, negativo, texto e ligado sem preço (também pela rota `PUT /cardapio`); a categoria automática não é gravada, aparece primeiro só com item em promoção e criar, renomear, o id reservado e o produto nele são recusados; a comum de antes continua; o cliente recebe o cardápio sem ela; cozinha sem preço e sem a marca; telas em `node:vm` (de/por, etiqueta, ordem, aba que some) e por texto; sacola com o aviso de preço mudado.
+
+**Conferência no navegador** (medido com dados falsos em 1280, 1366 e 390 px: sem rolagem lateral nas telas novas; o editor de produto com ingredientes já tinha 3 px a mais em 390 px antes desta mudança):
+1. Painel › Cardápio › Produtos › um lanche › **Promoção** › ligar › 17,90 › Salvar. A lista mostra a etiqueta e o filtro **Promoções**.
+2. Tente 20,00 (o normal) e 0,00: a mensagem aparece e nada é salvo.
+3. Um refrigerante por tamanho: preço promocional só na lata. O cardápio mostra "a partir de" com o de/por da lata; os outros tamanhos, o normal.
+4. Cardápio do cliente (celular): **Promoções** é a primeira aba; o lanche aparece lá e em Lanches com o de/por. Ponha na sacola.
+5. No painel, desligue a promoção. Na sacola do cliente, a linha mostra "O preço mudou de R$ 17,90 para R$ 20,00." e o subtotal muda.
+6. Garçom e Lançar pedido: aba Promoções primeiro, com a etiqueta. Frente de caixa: busque "promo".
+7. Categorias: a linha **Promoções · Automática**; tente criar "Promoções": recusado.
+8. Perfil Cozinha: Pedidos e Comandas sem valores, como antes.
+
+**Arquivos.** `public/compartilhado/js/promocao.js` (novo), `public/compartilhado/js/dados.js`, `public/compartilhado/js/personalizar.js`, `public/compartilhado/css/base.css`, `public/cliente/cliente.js`, `public/cliente/cliente.css`, `public/garcom/garcom.js`, `public/painel/cardapio.js`, `public/painel/pedido.js`, `public/painel/frente.js`, os `index.html` do cliente, garçom, painel e motoboy, `src/regras.js`, `src/loja.js`, `src/servicos.js`, `test/promocao.test.js` (novo). Documentos: `PLANO-CAIXA-E-CONFIGURACOES.md` (seção 26), `GUIA-ADMINISTRADOR.md` (2.11), `FOLHA-RAPIDA-ATENDENTE.md`, `FOLHA-RAPIDA-GARCOM.md`, `ROTEIRO-CARDAPIO-6-CATEGORIAS.md` (nota).
+
+**Junção com o lote `sacola-editar`.** Em `cliente.js`, `abrirProduto` mudou em duas linhas (preço e tamanhos com `precoDePor`), `renderCarrinho` ganhou uma linha (`avisoPrecoDaLinha`) e `adicionarASacola` não mudou; o `precoVisto` é marcado em `atualizarBarraSacola`. Se o Editar trocar o tamanho de uma linha, o `precoVisto` dela deve ser apagado (volta a ser marcado com o preço novo). Em `garcom.js` e `pedido.js`, só a lista de abas, a lista de produtos e as etiquetas.

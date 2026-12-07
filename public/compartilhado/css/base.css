@@ -110,6 +110,9 @@ img { max-width: 100%; display: block; }
 .tag--amarelo  { background: var(--amarelo-claro); color: var(--amarelo-escuro); }
 .tag--azul     { background: var(--azul-claro); color: var(--azul); } /* mesa que pediu a conta / aguardando pagamento */
 .tag--cinza    { background: var(--superficie-2); color: var(--texto-suave); }
+/* Promoção (08/12): a etiqueta "Promoção" ao lado do nome do item (garçom, Lançar pedido, Frente de caixa e Produtos) */
+.tag-promocao { margin-left: 6px; vertical-align: 1px; }
+.produto-nome .tag-promocao { margin-left: 0; }
 
 /* ---------- Filtros (segmentado) ---------- */
 .filtros {

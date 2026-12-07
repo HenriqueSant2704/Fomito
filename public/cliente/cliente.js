@@ -174,7 +174,8 @@ function renderDestaques() {
 /* Categorias: botões com ícone, fixos no topo ao rolar. Tocar leva até a categoria
    (o cardápio inteiro continua na tela) e o botão ativo acompanha a rolagem. */
 function renderCategorias() {
-  const comItens = dados.categorias.filter((c) => dados.produtos.some((p) => p.cat === c.id));
+  /* Promoção (08/12): a categoria automática "Promoções" em primeiro, quando há item em promoção */
+  const comItens = Fomito.categoriasComPromocoes().filter((c) => Fomito.produtosDaCategoria(c.id).length);
   if (!comItens.some((c) => c.id === estado.categoria)) estado.categoria = comItens[0]?.id;
   $("#categorias").innerHTML = comItens
     .map((c) => `<button class="chip-cat ${estado.categoria === c.id ? "ativo" : ""}" data-cat="${Fomito.esc(c.id)}">${icone(c.icone || "cardapio", "ic--sm")}<span>${Fomito.esc(c.nome)}</span></button>`)
@@ -206,11 +207,11 @@ function linhaProduto(p) {
   return `
     <button class="produto ${p.esgotado ? "produto--esgotado" : ""}" data-produto="${p.id}">
       <div class="produto__info">
-        ${p.esgotado ? `<span class="tag tag--cinza">Esgotado</span>` : p.destaque ? `<span class="selo">${icone("chama", "ic--sm")}Mais pedido</span>` : ""}
+        ${p.esgotado ? `<span class="tag tag--cinza">Esgotado</span>` : seloDoProduto(p)}
         <span class="produto__nome">${p.nome}</span>
         ${Fomito.temTamanhos(p) ? `<span class="produto__tamanhos">${escA(Fomito.textoTamanhos(p))}</span>` : ""}
         <span class="produto__desc">${p.desc}</span>
-        <span class="produto__base"><span class="produto__preco">${Fomito.precoVitrine(p)}</span>${notaMini(p.id)}</span>
+        <span class="produto__base"><span class="produto__preco">${Fomito.precoDePor(p)}</span>${notaMini(p.id)}</span>
       </div>
       <div class="produto__midia">
         ${Fomito.foto(p, 92)}
@@ -224,11 +225,18 @@ function linhaProduto(p) {
    ("cheeseburger", "x burger" e "xburguer" acham o X-Burguer) */
 const paraBusca = Fomito.paraBusca;
 
+/* Promoção (08/12): selo "Promoção" (e o "Mais pedido", quando também é) */
+function seloDoProduto(p) {
+  const selos = [Fomito.emPromocao(p) ? `<span class="selo selo--promocao">Promoção</span>` : "", p.destaque ? `<span class="selo">${icone("chama", "ic--sm")}Mais pedido</span>` : ""].filter(Boolean);
+  return selos.length > 1 ? `<span class="produto__selos">${selos.join("")}</span>` : selos[0] || "";
+}
+
 function renderProdutos() {
   const termo = paraBusca(estado.busca);
-  const html = dados.categorias
+  /* Promoção (08/12): a categoria automática primeiro; na busca ela não aparece, para o item não vir duas vezes */
+  const html = Fomito.categoriasComPromocoes().filter((c) => !(termo && Fomito.ehCategoriaPromocoes(c.id)))
     .map((c) => {
-      const itens = dados.produtos.filter((p) => p.cat === c.id && (!termo || paraBusca(`${p.nome} ${p.desc || ""}`).includes(termo)));
+      const itens = Fomito.produtosDaCategoria(c.id).filter((p) => !termo || paraBusca(`${p.nome} ${p.desc || ""}`).includes(termo));
       if (!itens.length) return "";
       return `<section class="secao" data-sec="${Fomito.esc(c.id)}" id="sec-${Fomito.esc(c.id)}"><header class="secao__cabeca"><span class="secao__icone">${icone(c.icone || "cardapio")}</span><div class="secao__textos"><span class="secao__sobre">Categoria</span><h3 class="secao__titulo">${Fomito.esc(c.nome)}</h3></div><span class="secao__qtd">${itens.length} ${itens.length === 1 ? "item" : "itens"}</span></header><div class="secao__lista">${itens.map(linhaProduto).join("")}</div></section>`;
     })
@@ -258,6 +266,7 @@ const linhaGuardada = (i) => ({
   extras: Array.isArray(i.extras) ? i.extras.map(String) : [], sem: Array.isArray(i.sem) ? i.sem.map(String) : [],
   ...(i.escolha != null && i.escolha !== "" ? { escolha: Number(i.escolha) } : {}),
   ...(i.tam != null && i.tam !== "" ? { tam: String(i.tam) } : {}),
+  ...(Number.isFinite(Number(i.precoVisto)) && i.precoVisto != null ? { precoVisto: Number(i.precoVisto) } : {}), // promoção (08/12)
 });
 /** A linha ainda vale no cardápio de agora? (as mesmas regras do servidor, regras.js: montarItem) */
 function linhaValida(i) {
@@ -284,6 +293,15 @@ function conferirSacola(linhas) {
   toast(sairam.length === 1 && p ? `${nome} saiu da sacola porque mudou no cardápio.`
     : `${sairam.length === 1 ? "Um item saiu" : `${sairam.length} itens saíram`} da sacola porque ${sairam.length === 1 ? "mudou" : "mudaram"} no cardápio.`, "info");
 }
+/* Promoção (08/12): cada linha guarda o preço de uma unidade (sem os adicionais) de quando entrou na sacola (precoVisto).
+   Se a promoção for ligada ou desligada depois, a linha mostra que o preço mudou; o total já vem com o preço de agora,
+   que é o que o servidor cobra. */
+const precoDaLinha = (i) => Fomito.precoBase(Fomito.produto(i.id), i.tam);
+function marcarPrecosVistos() { estado.carrinho.forEach((i) => { if (i.precoVisto == null) i.precoVisto = precoDaLinha(i); }); }
+function avisoPrecoDaLinha(i) {
+  if (i.precoVisto == null || Math.round(i.precoVisto * 100) === Math.round(precoDaLinha(i) * 100)) return "";
+  return `<div class="item__obs item__preco-mudou">O preço mudou de ${moeda(i.precoVisto)} para ${moeda(precoDaLinha(i))}.</div>`;
+}
 function restaurarSacola() {
   let linhas = [];
   try {
@@ -295,6 +313,7 @@ function restaurarSacola() {
 }
 
 function atualizarBarraSacola() {
+  marcarPrecosVistos();
   guardarSacola();
   const qtd = qtdItens();
   const barra = $("#barraSacola");
@@ -375,7 +394,7 @@ function abrirProduto(id) {
       <div class="detalhe__cabeca">
         <span class="rotulo">${Fomito.esc(dados.categorias.find((c) => c.id === p.cat)?.nome || "")}${p.destaque ? " · Mais pedido" : ""}</span>
         <h1>${p.nome}</h1>
-        <span class="detalhe__preco">${Fomito.precoVitrine(p)}</span>
+        <span class="detalhe__preco">${Fomito.precoDePor(p)}${Fomito.emPromocao(p) ? ` <span class="selo selo--promocao">Promoção</span>` : ""}</span>
         <p class="suave">${p.desc}</p>
         ${linhaNotaProduto(p.id)}
       </div>
@@ -385,7 +404,7 @@ function abrirProduto(id) {
           <h3 ${tamanhos.length > 1 ? `title="Escolha 1. Cada tamanho tem o seu preço."` : ""}>${tamanhos.length > 1 ? `Escolha o tamanho <span class="selo-obrigatorio">Obrigatório</span>` : "Tamanho"}</h3>
           <div id="tamanhos">
             ${tamanhos.map((t) => `
-              <label class="adicional adicional--radio"><input type="radio" name="tamanho" value="${escA(t.id)}" ${escolha.tam === t.id ? "checked" : ""}><span>${escA(Fomito.nomeTamanho(t))}</span><span class="num forte">${moeda(t.preco)}</span></label>`).join("")}
+              <label class="adicional adicional--radio"><input type="radio" name="tamanho" value="${escA(t.id)}" ${escolha.tam === t.id ? "checked" : ""}><span>${escA(Fomito.nomeTamanho(t))}</span><span class="num forte">${Fomito.precoDePor(p, t)}</span></label>`).join("")}
           </div>
         </div>` : ""}
 
@@ -587,6 +606,7 @@ function renderCarrinho() {
               ${item.sem?.length ? `<div class="item__obs item__sem">Sem ${item.sem.join(", ").toLowerCase()}</div>` : ""}
               ${item.obs ? `<div class="item__obs">${comandas.esc(item.obs)}</div>` : ""}
               <div class="preco pequeno">${moeda(precoUnitario(item) * item.qtd)}</div>
+              ${avisoPrecoDaLinha(item)}
             </div>
             <div class="qtd">
               <button data-i="${i}" data-q="-1" aria-label="Diminuir">${icone(item.qtd === 1 ? "lixo" : "menos", "ic--sm")}</button>

@@ -346,7 +346,8 @@ function abrirLancamento(mesa) {
   const P = Fomito.personalizar;
   const novaLinha = (l) => linhas.push({ id: l.id, qtd: l.qtd || 1, extras: [...(l.extras || [])], sem: [...(l.sem || [])], obs: String(l.obs || "").trim(), ...(l.escolha ? { escolha: l.escolha } : {}), ...(l.tam ? { tam: l.tam } : {}) });
   const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-  let categoria = dados.categorias[0].id;
+  /* Promoção (08/12): a aba "Promoções" primeiro, quando há item em promoção (dados.js: categoriasDoLancar) */
+  let categoria = Fomito.categoriasDoLancar()[0]?.id || dados.categorias[0].id;
   /* Mesa sem comanda (o cliente não usou o QR): antes dos itens, o garçom anota o NOME
      (obrigatório) e o celular (opcional). Fica só nesta comanda: não vira cadastro de cliente. */
   const cliente = { nome: "", telefone: "" };
@@ -372,6 +373,7 @@ function abrirLancamento(mesa) {
 
   function render() {
     if (etapa === "nome") return renderNome();
+    categoria = Fomito.abaDoLancar(categoria); // promoção (08/12): a aba Promoções some quando a promoção é desligada
     /* Redesenhar não volta as listas para o topo */
     const rolagem = camada.querySelector(".lancar__lista")?.scrollTop || 0;
     const rolagemItens = camada.querySelector(".lancar__itens")?.scrollTop || 0;
@@ -381,18 +383,18 @@ function abrirLancamento(mesa) {
     camada.innerHTML = `
       <div class="folha lancar">
         <div class="folha__topo"><div class="pilha gap-0"><h2>Lançar itens · Mesa ${String(mesa.numero).padStart(2, "0")}</h2>${nomeComanda ? `<span class="pequeno suave">Comanda de ${esc(nomeComanda)}${!mesa.comanda ? ` · <button class="link pequeno" data-trocar-nome>trocar</button>` : ""}</span>` : ""}</div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
-        <nav class="abas">${dados.categorias.map((c) => `<button class="aba ${c.id === categoria ? "ativo" : ""}" data-cat="${Fomito.esc(c.id)}">${Fomito.esc(c.nome)}</button>`).join("")}</nav>
+        <nav class="abas">${Fomito.categoriasDoLancar().map((c) => `<button class="aba ${c.id === categoria ? "ativo" : ""}" data-cat="${Fomito.esc(c.id)}">${Fomito.esc(c.nome)}</button>`).join("")}</nav>
         <div class="lancar__lista">
-          ${dados.produtos.filter((p) => p.cat === categoria && !p.esgotado).map((p) => {
+          ${Fomito.produtosDoLancar(categoria).map((p) => {
             const noPedido = linhas.filter((l) => l.id === p.id).reduce((s, l) => s + l.qtd, 0);
             /* Com tamanhos (ex.: suco 300 ml / 1 litro): um botão por tamanho, já com o preço */
             const tamanhos = Fomito.escolheTamanho(p) ? Fomito.tamanhosDo(p) : [];
             return `
             <div class="lancar__produto ${noPedido ? "tem" : ""} ${tamanhos.length ? "lancar__produto--tamanhos" : ""}">
               ${Fomito.foto(p, 44)}
-              <div style="flex:1;min-width:0"><div class="forte">${p.nome}</div><span class="pequeno suave num">${Fomito.temTamanhos(p) && !tamanhos.length ? `${esc(Fomito.textoTamanhos(p))} · ` : ""}${Fomito.precoVitrine(p)}${noPedido ? ` · <b class="lancar__no-pedido">${noPedido} no pedido</b>` : ""}</span>
+              <div style="flex:1;min-width:0"><div class="forte">${p.nome}${Fomito.etiquetaPromocao(p)}</div><span class="pequeno suave num">${Fomito.temTamanhos(p) && !tamanhos.length ? `${esc(Fomito.textoTamanhos(p))} · ` : ""}${Fomito.precoVitrine(p)}${noPedido ? ` · <b class="lancar__no-pedido">${noPedido} no pedido</b>` : ""}</span>
 </div>
-              ${tamanhos.length ? `<div class="lancar__tamanhos">${tamanhos.map((t) => `<button class="btn btn--contorno btn--sm" data-adicionar="${p.id}" data-tam="${esc(t.id)}">${icone("mais", "ic--sm")} ${esc(Fomito.nomeTamanho(t))} <span class="num suave">${moeda(t.preco)}</span></button>`).join("")}</div>`
+              ${tamanhos.length ? `<div class="lancar__tamanhos">${tamanhos.map((t) => `<button class="btn btn--contorno btn--sm" data-adicionar="${p.id}" data-tam="${esc(t.id)}">${icone("mais", "ic--sm")} ${esc(Fomito.nomeTamanho(t))} <span class="num suave">${moeda(Fomito.precoDoTamanho(p, t))}</span></button>`).join("")}</div>`
                 : `<button class="btn btn--contorno btn--sm" data-adicionar="${p.id}">${icone("mais", "ic--sm")} Adicionar</button>`}
             </div>`;
           }).join("")}

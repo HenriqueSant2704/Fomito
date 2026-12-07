@@ -93,7 +93,7 @@ window.Fomito = window.Fomito || {};
           ${Fomito.foto(p, 52)}
           <div class="pilha gap-2 flex-1 min-0">
             <span class="pequeno suave">${esc(p.desc || "")}</span>
-            <span class="forte num">${Fomito.precoVitrine(p)}</span>
+            <span class="forte num">${Fomito.precoVitrine(p)}${Fomito.etiquetaPromocao(p)}</span>
           </div>
           <div class="qtd" aria-label="Quantidade"><button type="button" data-p-qtd="-1" aria-label="Menos">${Fomito.icone("menos", "ic--sm")}</button><span data-p-qtd-valor>${escolha.qtd}</span><button type="button" data-p-qtd="1" aria-label="Mais">${Fomito.icone("mais", "ic--sm")}</button></div>
         </div>
@@ -111,7 +111,7 @@ window.Fomito = window.Fomito || {};
             <span class="rotulo">Tamanho ${tamanhos.length > 1 ? `<span class="personalizar__obrigatorio">obrigatório</span>` : ""}</span>
             <div class="personalizar__tamanhos">
               ${tamanhos.map((t) => `
-                <label class="adicional-p"><input type="radio" name="p-tamanho" value="${esc(t.id)}" ${escolha.tam === t.id ? "checked" : ""}><span>${esc(Fomito.nomeTamanho(t))}</span><span class="suave num">${Fomito.moeda(t.preco)}</span></label>`).join("")}
+                <label class="adicional-p"><input type="radio" name="p-tamanho" value="${esc(t.id)}" ${escolha.tam === t.id ? "checked" : ""}><span>${esc(Fomito.nomeTamanho(t))}</span><span class="suave num">${Fomito.moeda(Fomito.precoDoTamanho(p, t))}</span></label>`).join("")}
             </div>
           </div>` : ""}
 

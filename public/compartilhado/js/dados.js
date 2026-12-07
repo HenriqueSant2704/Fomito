@@ -110,8 +110,14 @@ Fomito.tamanhoDo = (prod, tam) => {
   const lista = Fomito.tamanhosDo(prod);
   return lista.find((t) => t.id === String(tam ?? "")) || (lista.length === 1 ? lista[0] : null);
 };
-/** Preço de UMA unidade sem os adicionais: o do tamanho, quando o produto tem */
-Fomito.precoBase = (prod, tam) => Fomito.tamanhoDo(prod, tam)?.preco ?? prod?.preco ?? 0;
+/** Preço de UMA unidade sem os adicionais: o do tamanho, quando o produto tem.
+    Promoção (08/12): o preço promocional, quando ligado (promocao.js; o servidor cobra o mesmo, regras.js) */
+Fomito.precoBase = (prod, tam) => {
+  const t = Fomito.tamanhoDo(prod, tam);
+  return Fomito.promocao?.precoPromo(prod, t) ?? t?.preco ?? prod?.preco ?? 0;
+};
+/** Preço de um tamanho ({ id, nome, preco }) que vale agora: o promocional, quando tem */
+Fomito.precoDoTamanho = (prod, t) => Fomito.promocao?.precoPromo(prod, t) ?? t?.preco ?? 0;
 /** Nome que vai para a cozinha e para a conta: "Suco de laranja 300 ml" */
 Fomito.nomeComTamanho = (prod, tam) => {
   const t = Fomito.tamanhoDo(prod, tam);
@@ -119,12 +125,50 @@ Fomito.nomeComTamanho = (prod, tam) => {
 };
 /** "Garrafa 600 ml" na tela de escolha (o nome fica como o restaurante escreveu, só a 1ª letra maiúscula) */
 Fomito.nomeTamanho = (t) => String(t?.nome || "").replace(/^./, (c) => c.toUpperCase());
-/** Preço do produto na lista: "a partir de R$ 8,00" quando os tamanhos têm preços diferentes */
+/** Preço do produto na lista: "a partir de R$ 8,00" quando os tamanhos têm preços diferentes.
+    Promoção (08/12): o preço que vale agora (o promocional, quando tem); o de/por fica só no cliente (precoDePor) */
 Fomito.precoVitrine = (prod) => {
-  const precos = Fomito.tamanhosDo(prod).map((t) => t.preco);
+  const precos = Fomito.tamanhosDo(prod).map((t) => Fomito.precoDoTamanho(prod, t));
   if (new Set(precos).size > 1) return `<span class="a-partir">a partir de</span> ${Fomito.moeda(Math.min(...precos))}`;
-  return Fomito.moeda(precos.length ? precos[0] : prod.preco);
+  return Fomito.moeda(precos.length ? precos[0] : Fomito.precoBase(prod, null));
 };
+
+/* ---------- Promoção no produto (08/12) ----------
+   As regras ficam em promocao.js (o mesmo arquivo do servidor). Aqui, o que as telas usam:
+     emPromocao · etiquetaPromocao (equipe: a etiqueta e o preço de agora) · precoDePor (só o cliente: o normal riscado e
+     o promocional em destaque) · categoriasComPromocoes e produtosDaCategoria (a categoria automática "Promoções" em
+     primeiro, montada na hora de mostrar). Sem promocao.js carregado, tudo fica como antes (sem promoção). */
+Fomito.emPromocao = (prod) => !!Fomito.promocao?.emPromocao(prod);
+Fomito.etiquetaPromocao = (prod) => (Fomito.emPromocao(prod) ? `<span class="tag tag--laranja tag-promocao">Promoção</span>` : "");
+/** Cliente: "<s>R$ 20,00</s> R$ 14,99". Com tam (id do tamanho ou o objeto): o daquele tamanho. Sem tam e com
+    tamanhos: o do tamanho de menor preço agora, com "a partir de" quando os preços são diferentes. */
+Fomito.precoDePor = (prod, tam) => {
+  const P = Fomito.promocao;
+  if (!P || !Fomito.emPromocao(prod)) return tam === undefined ? Fomito.precoVitrine(prod) : Fomito.moeda(Fomito.precoDoTamanho(prod, typeof tam === "object" ? tam : Fomito.tamanhoDo(prod, tam)));
+  const dePor = (t) => {
+    const promo = P.precoPromo(prod, t);
+    const normal = Fomito.moeda(P.precoNormal(prod, t));
+    return promo === null ? normal : `<s class="preco-de" title="Preço normal">${normal}</s> <span class="preco-por">${Fomito.moeda(promo)}</span>`;
+  };
+  if (tam !== undefined) return dePor(typeof tam === "object" ? tam : Fomito.tamanhoDo(prod, tam));
+  const tams = Fomito.tamanhosDo(prod);
+  if (tams.length < 2) return dePor(tams[0] || null);
+  const menor = tams.reduce((m, t) => (Fomito.precoDoTamanho(prod, t) < Fomito.precoDoTamanho(prod, m) ? t : m), tams[0]);
+  const varios = new Set(tams.map((t) => Fomito.precoDoTamanho(prod, t))).size > 1;
+  return `${varios ? `<span class="a-partir">a partir de</span> ` : ""}${dePor(menor)}`;
+};
+/** As categorias para mostrar: a automática "Promoções" primeiro quando um dos produtos (os que a tela mostra) está em promoção */
+Fomito.categoriasComPromocoes = (produtos = Fomito.dados.produtos) => (Fomito.promocao ? Fomito.promocao.categorias(Fomito.dados.categorias, produtos) : Fomito.dados.categorias);
+/** Os produtos de uma categoria (também a automática), na ordem do cardápio */
+Fomito.produtosDaCategoria = (cat, produtos = Fomito.dados.produtos) => (Fomito.promocao ? Fomito.promocao.produtosDaCategoria(cat, produtos, Fomito.dados.categorias) : produtos.filter((p) => p.cat === cat));
+/** Garçom e Lançar pedido: as abas com "Promoções" primeiro (quando há item disponível em promoção) e os produtos
+    de uma aba, sem os esgotados (como antes) */
+Fomito.categoriasDoLancar = () => Fomito.categoriasComPromocoes(Fomito.dados.produtos.filter((p) => !p.esgotado));
+Fomito.produtosDoLancar = (cat) => Fomito.produtosDaCategoria(cat).filter((p) => !p.esgotado);
+/** A aba escolhida ainda existe? Senão, a primeira (ex.: a promoção foi desligada com a janela aberta) */
+Fomito.abaDoLancar = (cat) => (Fomito.categoriasDoLancar().some((c) => c.id === cat) ? cat : Fomito.categoriasDoLancar()[0]?.id || "");
+/** É a categoria automática "Promoções"? */
+Fomito.ehCategoriaPromocoes = (cat) => !!Fomito.promocao && cat === Fomito.promocao.ID_CATEGORIA;
 /** O produto com a foto do tamanho escolhido na frente (sacola, itens do pedido) */
 Fomito.comFotoDoTamanho = (prod, tam) => {
   const nome = String(Fomito.tamanhoDo(prod, tam)?.nome || "").toLowerCase();

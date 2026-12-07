@@ -11,6 +11,7 @@ Mesas pelo celular, no app "Garçom". Detalhes: `GUIA-GARCOM.md`.
 ## No dia a dia
 - **Abrir a mesa:** toque na mesa › **Lançar itens** › nome do cliente › **Escolher os itens**.
 - **Lançar:** **Adicionar** em cada item › **Personalizar** para mudanças › **Enviar para a cozinha**. Só bebidas: **Enviar pedido**.
+- **Promoções:** quando há item em promoção, a aba **Promoções** vem primeiro. O preço que aparece já é o promocional.
 - **Mesa nova:** passe a **palavra-chave** ao cliente. Ele precisa dela para pedir pelo QR.
 - **Bebidas:** já entram prontas, em **Prontos para servir**. Não vão para a cozinha.
 - **Servir:** o celular avisa "Mesa 05: pronto para servir". Leve e toque em **Marcar como servido**.

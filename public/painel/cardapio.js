@@ -24,7 +24,10 @@ const cardapio = {
   produto: null,        // rascunho do produto aberto no editor (null = lista)
 };
 
-const nomeCategoria = (id) => Fomito.dados.categorias.find((c) => c.id === id)?.nome || "-";
+const nomeCategoria = (id) => (Fomito.ehCategoriaPromocoes(id) ? Fomito.promocao.NOME_CATEGORIA : Fomito.dados.categorias.find((c) => c.id === id)?.nome || "-");
+/* Promoção (08/12): o filtro "Promoções" (automático) mostra os itens em promoção; os outros, os da categoria */
+const noFiltro = (p, filtro) => filtro === "todas" || (Fomito.ehCategoriaPromocoes(filtro) ? Fomito.emPromocao(p) : p.cat === filtro);
+const filtroDeCategoria = () => cardapio.filtro !== "todas" && !Fomito.ehCategoriaPromocoes(cardapio.filtro); // uma categoria do cadastro
 
 /* ---------- 2. ABAS ---------- */
 function renderCardapio() {
@@ -37,12 +40,14 @@ function renderCardapio() {
 }
 
 function abaProdutos() {
-  const cats = [{ id: "todas", nome: "Todos" }, ...dados.categorias];
-  const conta = (id) => dados.produtos.filter((p) => id === "todas" || p.cat === id).length;
+  const cats = [{ id: "todas", nome: "Todos" }, ...Fomito.categoriasComPromocoes()];
+  if (!cats.some((c) => c.id === cardapio.filtro)) cardapio.filtro = "todas"; // ex.: a última promoção foi desligada
+  const conta = (id) => dados.produtos.filter((p) => noFiltro(p, id)).length;
   const termo = Fomito.paraBusca(cardapio.busca);
   const incompletas = estoqueLigado() ? dados.produtos.filter((p) => situacaoFicha(p) !== "completa").length : 0; // sem estoque (Produção) não existe ficha incompleta
   if (!incompletas) cardapio.filtroFicha = false;
-  const lista = dados.produtos.filter((p) => (cardapio.filtro === "todas" || p.cat === cardapio.filtro) && Fomito.paraBusca(`${p.nome} ${p.desc || ""}`).includes(termo)
+  /* Em Promoções, a ordem do cardápio (categorias e posição), como o cliente vê */
+  const lista = (cardapio.filtro === "todas" ? dados.produtos : Fomito.produtosDaCategoria(cardapio.filtro)).filter((p) => Fomito.paraBusca(`${p.nome} ${p.desc || ""}`).includes(termo)
     && (!cardapio.filtroFicha || situacaoFicha(p) !== "completa"));
   const ordenar = podeOrdenarProdutos() && lista.length > 0; // com a categoria escolhida e sem busca, a lista é a categoria inteira, na ordem do cardápio
   return `
@@ -59,7 +64,7 @@ function abaProdutos() {
           ${lista.map((p, i) => `
             <tr class="linha-clicavel" data-editar-produto="${p.id}">
               ${ordenar ? celulaOrdemProduto(p, i, lista.length) : ""}
-              <td data-rotulo="Produto"><div class="linha gap-12">${Fomito.foto(p, 44)}<div style="min-width:0"><div class="forte produto-nome">${p.nome}${p.destaque ? `<span class="tag tag--laranja">Mais pedido</span>` : ""}${p.online === false ? `<span class="tag tag--cinza">Somente na loja</span>` : ""}${p.cozinha === false ? `<span class="tag tag--verde" title="Não vai para a cozinha: pode ser vendido direto na Frente de caixa">Venda direta</span>` : ""}</div><div class="pequeno suave corta">${p.desc}</div></div></div></td>
+              <td data-rotulo="Produto"><div class="linha gap-12">${Fomito.foto(p, 44)}<div style="min-width:0"><div class="forte produto-nome">${p.nome}${Fomito.etiquetaPromocao(p)}${p.destaque ? `<span class="tag tag--laranja">Mais pedido</span>` : ""}${p.online === false ? `<span class="tag tag--cinza">Somente na loja</span>` : ""}${p.cozinha === false ? `<span class="tag tag--verde" title="Não vai para a cozinha: pode ser vendido direto na Frente de caixa">Venda direta</span>` : ""}</div><div class="pequeno suave corta">${p.desc}</div></div></div></td>
               <td class="suave" data-rotulo="Categoria">${nomeCategoria(p.cat)}</td>
               <td data-rotulo="${estoqueLigado() ? "Ficha técnica" : "Ingredientes"}">${seloFicha(p)}</td>
               <td class="suave pequeno" data-rotulo="Adicionais">${Fomito.adicionaisDo(p).length || "-"}</td>
@@ -75,7 +80,7 @@ function abaProdutos() {
 /* "Vai para a cozinha" da categoria inteira (Etapa 3): com uma categoria escolhida no filtro, marca ou desmarca
    todos os produtos dela de uma vez (ex.: desmarcar as bebidas para vender direto na Frente de caixa) */
 function atalhoCozinhaCategoria() {
-  if (cardapio.filtro === "todas" || cardapio.filtroFicha) return "";
+  if (!filtroDeCategoria() || cardapio.filtroFicha) return "";
   const lista = dados.produtos.filter((p) => p.cat === cardapio.filtro);
   if (!lista.length) return "";
   const comCozinha = lista.filter((p) => p.cozinha !== false).length;
@@ -119,11 +124,12 @@ function paraOFimDaCategoria(produtos, ids) {
 }
 
 /* Só com uma categoria escolhida e sem busca: assim a lista mostra a categoria inteira, na ordem do cardápio */
-const podeOrdenarProdutos = () => cardapio.filtro !== "todas" && !cardapio.filtroFicha && !cardapio.busca.trim();
+const podeOrdenarProdutos = () => filtroDeCategoria() && !cardapio.filtroFicha && !cardapio.busca.trim();
 
 /* 07/12/2026 (revisão final de telas): a explicação da ordem fica no title do cabeçalho (Ordem ou Produto), não mais numa frase acima da lista */
 function dicaOrdemProdutos(ordenar) {
   if (ordenar) return `A ordem desta lista é a ordem dos produtos de ${escTexto(nomeCategoria(cardapio.filtro))} no cardápio. Use as setas ou selecione a posição (1º leva ao topo).`;
+  if (Fomito.ehCategoriaPromocoes(cardapio.filtro)) return "Em Promoções, os produtos seguem a ordem das categorias deles. Para alterar a ordem, selecione a categoria do produto.";
   if (cardapio.filtro !== "todas" && !cardapio.filtroFicha) return "Para alterar a ordem dos produtos, limpe a busca.";
   return "Para alterar a ordem dos produtos no cardápio, selecione uma categoria.";
 }
@@ -227,10 +233,11 @@ function abaCategorias() {
       <div class="card painel-card">
         <div class="painel-card__topo"><h3 title="A ordem desta lista define a ordem das abas no cardápio">Categorias do cardápio</h3></div>
         <div class="lista-ordem">
+          ${linhaPromocoesAutomatica()}
           ${dados.categorias.map((c, i) => `
             <div class="item-ordem">
               <span class="item-ordem__icone">${icone(c.icone || "cardapio", "ic--sm")}</span>
-              <div class="pilha gap-0 flex-1"><span class="forte">${Fomito.esc(c.nome)}</span><span class="pequeno suave">${((n) => `${n} ${n === 1 ? "produto" : "produtos"}`)(dados.produtos.filter((p) => p.cat === c.id).length)}</span></div>
+              <div class="pilha gap-0 flex-1"><span class="forte">${Fomito.esc(c.nome)}</span><span class="pequeno suave">${((n) => `${n} ${n === 1 ? "produto" : "produtos"}`)(dados.produtos.filter((p) => p.cat === c.id).length)}${Fomito.promocao.nomeReservado(c.nome) ? " · Promoções agora é automática: mova os produtos e exclua esta categoria" : ""}</span></div>
               <span class="item-ordem__acoes">
                 ${controleOrdem({ i, total: dados.categorias.length, id: i, nome: Fomito.esc(c.nome), mover: "data-mover-categoria", posicao: "data-posicao-categoria", onde: "Categorias" })}
                 <button class="btn-icone btn-icone--sm" data-editar-categoria="${Fomito.esc(c.id)}" aria-label="Editar ${Fomito.esc(c.nome)}" title="Editar nome e ícone">${icone("editar", "ic--sm")}</button>
@@ -249,6 +256,19 @@ function abaCategorias() {
         </div>
         <button class="btn btn--primario" data-criar-categoria title="Em seguida, cadastre os produtos nela. Categorias sem produtos não aparecem para o cliente.">${icone("mais", "ic--sm")} Criar categoria</button>
       </div>
+    </div>`;
+}
+
+/* Promoção (08/12): a categoria automática aparece em primeiro, só para informar (não se edita, exclui nem move) */
+const AVISO_PROMOCOES = "Promoções é uma categoria automática. Para colocar um produto nela, ligue o botão Promoção no produto.";
+function linhaPromocoesAutomatica() {
+  const n = dados.produtos.filter(Fomito.emPromocao).length;
+  if (!n) return "";
+  return `
+    <div class="item-ordem" title="Aparece sozinha, sempre em primeiro, quando há produto em promoção. Para colocar ou tirar um produto, use o botão Promoção no produto.">
+      <span class="item-ordem__icone">${icone(Fomito.promocao.CATEGORIA.icone, "ic--sm")}</span>
+      <div class="pilha gap-0 flex-1"><span class="forte">${Fomito.promocao.NOME_CATEGORIA}</span><span class="pequeno suave">${n} ${n === 1 ? "produto em promoção" : "produtos em promoção"}</span></div>
+      <span class="tag tag--laranja">Automática</span>
     </div>`;
 }
 
@@ -447,7 +467,7 @@ async function editarSlide(indice, nova = null) {
 function abrirEditor(id) {
   const base = id
     ? Fomito.produto(id)
-    : { id: null, cat: cardapio.filtro === "todas" ? dados.categorias[0]?.id : cardapio.filtro, nome: "", preco: 0, desc: "", ingredientes: [], ficha: [], fotos: [], destaque: false };
+    : { id: null, cat: filtroDeCategoria() ? cardapio.filtro : dados.categorias[0]?.id, nome: "", preco: 0, desc: "", ingredientes: [], ficha: [], fotos: [], destaque: false };
   /* online e cozinha (Etapa 3): sem o campo, como antes (aparece no cardápio online e vai para a cozinha) */
   cardapio.produto = { online: true, cozinha: true, adicionaisFora: [], ...structuredClone(base) };
   delete cardapio.produto.entrega; delete cardapio.produto.local; // chaves antigas, que não faziam nada
@@ -487,6 +507,8 @@ function editorProduto() {
         </div>
 
         <div class="card painel-card" id="cartaoTamanhos">${cartaoTamanhos()}</div>
+
+        <div class="card painel-card" id="cartaoPromocao">${cartaoPromocao()}</div>
 
         <div class="card painel-card" id="cartaoFicha">${cartaoFicha()}</div>
 
@@ -549,6 +571,47 @@ function cartaoTamanhos() {
       : `<p class="pequeno fraco">Preço único.</p>`}`;
 }
 
+/* ---------- Promoção (08/12, decisão do dono) ----------
+   O interruptor "Promoção". Ligado, aparece o "Preço promocional" (um por tamanho, quando o produto tem tamanhos; o
+   tamanho em branco continua com o preço normal). O produto aparece também na categoria automática Promoções, em
+   primeiro no cardápio. Desligado, o preço promocional não é guardado e o preço normal volta na hora.
+   As regras são as do servidor (promocao.js): maior que zero, menor que o normal e, ligada, pelo menos um preço. */
+const moedaCampo = (v) => (v === null || v === undefined || v === "" ? "" : Number(v).toFixed(2).replace(".", ","));
+const lerPromo = (texto) => (String(texto ?? "").trim() ? Fomito.valor(texto) : null);
+/** O erro da promoção enquanto digita: só quando já há algum preço promocional preenchido (o "informe o preço" fica para o Salvar) */
+function erroPromocaoAoDigitar(p) {
+  const algum = p.tamanhos.length ? p.tamanhos.some((t) => t.precoPromo != null) : p.precoPromo != null;
+  return p.promo && algum ? Fomito.promocao.conferir(p) : null;
+}
+function cartaoPromocao() {
+  const p = cardapio.produto;
+  const erro = erroPromocaoAoDigitar(p);
+  return `
+    <div class="painel-card__topo"><h3 title="Ligada, o produto aparece também na categoria Promoções, sempre em primeiro no cardápio, com o preço promocional. Desligada, volta ao preço normal na hora.">Promoção</h3></div>
+    <div class="config-pag"><span>Produto em promoção</span><label class="interruptor"><input type="checkbox" data-campo-promo aria-label="Produto em promoção" ${p.promo ? "checked" : ""}><span></span></label></div>
+    ${!p.promo ? "" : p.tamanhos.length ? `
+      <div class="tamanhos-editor promo-tamanhos">
+        <div class="tamanhos-editor__linha tamanhos-editor__linha--titulo"><span>Tamanho</span><span>Preço promocional</span><span></span></div>
+        ${p.tamanhos.map((t, i) => `
+          <div class="tamanhos-editor__linha">
+            <span class="pilha gap-0 min-0"><span class="forte">${estEsc(t.nome || `Tamanho ${i + 1}`)}</span><span class="pequeno suave num">Normal ${t.preco > 0 ? moeda(t.preco) : "-"}</span></span>
+            <div class="campo-moeda"><span>R$</span><input class="input" data-promo-tam="${i}" inputmode="decimal" value="${moedaCampo(t.precoPromo)}" placeholder="0,00" aria-label="Preço promocional de ${estEsc(t.nome || `Tamanho ${i + 1}`)}"></div>
+            <span></span>
+          </div>`).join("")}
+      </div>
+      <span class="pequeno suave">Deixe em branco o tamanho que continua com o preço normal.</span>`
+    : `
+      <div class="campo"><label for="pPrecoPromo">Preço promocional</label><div class="campo-moeda"><span>R$</span><input id="pPrecoPromo" class="input" data-promo-preco inputmode="decimal" value="${moedaCampo(p.precoPromo)}" placeholder="0,00"></div><span class="pequeno suave">Preço normal: ${p.preco > 0 ? moeda(p.preco) : "-"}. O promocional precisa ser menor.</span></div>`}
+    <p class="form-erro" id="erroPromocao" ${erro ? "" : "hidden"}>${erro ? estEsc(erro) : ""}</p>`;
+}
+const atualizarCartaoPromocao = () => { const el = $("#cartaoPromocao"); if (el) el.innerHTML = cartaoPromocao(); atualizarPrevia(); };
+/** Digitando o preço promocional: só o aviso de erro e a prévia (sem redesenhar o campo, para o cursor não pular) */
+function avisoPromocaoAoDigitar() {
+  const el = $("#erroPromocao");
+  const erro = erroPromocaoAoDigitar(cardapio.produto);
+  if (el) { el.hidden = !erro; el.textContent = erro || ""; }
+}
+
 /** Depois de mexer nos tamanhos: o campo Preço fica com o menor (e travado) e a prévia acompanha */
 function precoDosTamanhos() {
   const p = cardapio.produto;
@@ -561,7 +624,7 @@ function precoDosTamanhos() {
   }
   if ($("#dicaPreco")) $("#dicaPreco").hidden = !p.tamanhos.length;
   if ($("#custoFicha")) $("#custoFicha").innerHTML = custoFicha();
-  atualizarPrevia();
+  atualizarCartaoPromocao(); // os tamanhos da promoção acompanham (08/12)
 }
 
 /* ---------- Ficha técnica (ajuste 80) ----------
@@ -744,7 +807,7 @@ function previaProduto() {
       <span class="pequeno suave">${p.desc || "A descrição aparece aqui."}</span>
       <div class="linha gap-6 quebra">${p.ficha.filter((l) => l.mostra !== false).map((l) => l.rotulo || estItem(l.item)?.nome).filter(Boolean).slice(0, 4).map((i) => `<span class="tag tag--cinza">${estEsc(i)}</span>`).join("")}</div>
       ${(p.tamanhos || []).filter((t) => t.nome && t.preco > 0).length > 1 ? `<span class="pequeno" style="color:var(--roxo);font-weight:600">${p.tamanhos.filter((t) => t.nome && t.preco > 0).map(Fomito.nomeTamanho).join(" · ")}</span>` : ""}
-      <span class="preco">${(p.tamanhos || []).some((t) => t.preco > 0) ? Fomito.precoVitrine({ ...p, tamanhos: p.tamanhos.filter((t) => t.preco > 0) }) : moeda(Number(p.preco) || 0)}</span>
+      <span class="preco">${(p.tamanhos || []).some((t) => t.preco > 0) ? Fomito.precoDePor({ ...p, tamanhos: p.tamanhos.filter((t) => t.preco > 0) }) : Fomito.precoDePor({ ...p, preco: Number(p.preco) || 0 })}${Fomito.etiquetaPromocao(p)}</span>
     </div>`;
 }
 
@@ -763,6 +826,15 @@ async function salvarProduto() {
   if (new Set(nomesTam).size !== nomesTam.length) return toast("Há dois tamanhos com o mesmo nome. Altere um deles.", "info");
   if (p.tamanhos.length) p.preco = Math.min(...p.tamanhos.map((t) => t.preco));
   if (!(p.preco > 0)) return toast("Informe o preço do produto", "info");
+  /* Promoção (08/12): ligada, confere como o servidor; desligada, o preço promocional não é guardado */
+  if (p.promo) {
+    const erroPromo = Fomito.promocao.conferir(p);
+    if (erroPromo) { atualizarCartaoPromocao(); return toast(erroPromo, "info"); }
+  } else {
+    p.promo = false;
+    p.precoPromo = undefined; // some do JSON (o Object.assign abaixo também tira do produto gravado)
+    p.tamanhos.forEach((t) => delete t.precoPromo);
+  }
   /* Ficha técnica: linha ligada ao estoque precisa da quantidade (senão não dá baixa) */
   p.ficha = p.ficha.filter((l) => l.item || (l.rotulo || "").trim());
   /* Sem a quantidade ainda (ex.: não sabe quantos gramas): salva, mas aquele ingrediente não baixa até completar */
@@ -845,6 +917,7 @@ document.addEventListener("click", async (e) => {
   if (alvo("[data-criar-categoria]")) {
     const nome = $("#novaCategoria").value.trim();
     if (!nome) return toast("Informe o nome da categoria", "info");
+    if (Fomito.promocao.nomeReservado(nome)) return toast(AVISO_PROMOCOES, "info");
     let id = nome.toLowerCase().normalize("NFD").replace(/[^\w]/g, "") || "categoria";
     while (dados.categorias.some((c) => c.id === id)) id += "2";
     novaCategoriaSemAdicionaisAntigos(dados, { id, nome, icone: cardapio.iconeNova || Fomito.sugerirIconeCategoria(nome) });
@@ -959,6 +1032,13 @@ document.addEventListener("input", (e) => {
   }
   const p = cardapio.produto;
   if (!p) return;
+  /* Promoção (08/12): o preço promocional (do produto ou de um tamanho), sem redesenhar o campo */
+  if (t.hasAttribute("data-promo-preco") || t.dataset.promoTam != null) {
+    if (t.dataset.promoTam != null) p.tamanhos[Number(t.dataset.promoTam)].precoPromo = lerPromo(t.value);
+    else p.precoPromo = lerPromo(t.value);
+    avisoPromocaoAoDigitar();
+    return atualizarPrevia();
+  }
   if (t.dataset.campo === "preco") p.preco = Fomito.valor(t.value);
   else if (t.dataset.campo) p[t.dataset.campo] = t.value;
   if (t.hasAttribute("data-campo-onde")) p.online = t.value !== "loja"; // "Onde aparece" (Etapa 3)
@@ -982,6 +1062,7 @@ document.addEventListener("input", (e) => {
     if ($("#custoFicha")) $("#custoFicha").innerHTML = custoFicha();
   }
   if (t.dataset.campo === "preco" && $("#custoFicha")) $("#custoFicha").innerHTML = custoFicha();
+  if (t.dataset.campo === "preco" && p.promo) return atualizarCartaoPromocao(); // o "Preço normal" da promoção acompanha
   atualizarPrevia();
 });
 
@@ -1001,6 +1082,14 @@ document.addEventListener("change", async (e) => {
     return toast(t.checked ? `${p.nome} disponível novamente no cardápio` :`${p.nome} pausado (aparece como esgotado)`, t.checked ? "check" : "info");
   }
   if (t.dataset.campo === "cat") return renderCardapio(); // troca a lista de adicionais
+  /* Promoção (08/12): ligou, aparece o preço promocional (e o foco vai para ele); desligou, o campo some */
+  if (t.hasAttribute("data-campo-promo") && cardapio.produto) {
+    cardapio.produto.promo = t.checked;
+    atualizarCartaoPromocao();
+    if (t.checked) $("#cartaoPromocao [data-promo-preco], #cartaoPromocao [data-promo-tam]")?.focus();
+    else $("#cartaoPromocao [data-campo-promo]")?.focus();
+    return;
+  }
   /* Item incluso no preço: categoria escolhida e o que fica de fora */
   if (t.hasAttribute("data-incluso-cat") && cardapio.produto) {
     const pr = cardapio.produto;
@@ -1162,6 +1251,7 @@ function editarCategoria(id) {
     const nome = camada.querySelector("#nomeCategoria").value.trim();
     const erro = camada.querySelector("#erroCategoria");
     if (nome.length < 2) { erro.textContent = "Informe o nome da categoria."; erro.hidden = false; return; }
+    if (Fomito.promocao.nomeReservado(nome) && !Fomito.promocao.nomeReservado(c.nome)) { erro.textContent = AVISO_PROMOCOES; erro.hidden = false; return; }
     if (dados.categorias.some((x) => x.id !== id && x.nome.toLowerCase() === nome.toLowerCase())) { erro.textContent = "Já existe uma categoria com esse nome."; erro.hidden = false; return; }
     Object.assign(c, { nome, icone: escolhido });
     await Fomito.salvarCardapio();

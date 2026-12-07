@@ -6,7 +6,7 @@ const db = require('./db');
 const loja = require('./loja');
 const whatsapp = require('./whatsapp');
 const { erro, falhar, arred, numero, texto, soDigitos, formatarTelefone, separarNumero, contador, mascararCelulares } = require('./util');
-const { montarItens, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, SO_ADMIN_AJUSTA, MAX_A_MAIS,
+const { montarItens, itemDoPedido, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, SO_ADMIN_AJUSTA, MAX_A_MAIS,
   opcoesEscolha, vaiParaCozinha, formasDaFrente, servicoDaMesa, valorDoServico, podeAjustar, conferirTeto, semTetoDe, limiteDe } = require('./regras');
 const turno = require('./turno');
 const { montarComprovante } = require('./comprovante-convenio');
@@ -970,7 +970,7 @@ async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente 
     throw Object.assign(erro(409, `${taxa > 0 ? `A taxa de entrega mudou para ${moedaTexto(taxa)}` : 'A entrega passou a ser grátis'}. Confira o pedido e confirme novamente.`), { codigo: 'taxa_mudou' });
   }
 
-  const dados = { modo, criadoEm: Date.now(), itens: itens.map((i) => [i.id, i.qtd, i.extras, i.obs, i.preco, i.nome, ...(i.sem ? [i.sem] : [])]), taxa }; // 7º: ingredientes tirados
+  const dados = { modo, criadoEm: Date.now(), itens: itens.map(itemDoPedido), taxa }; // 7º: ingredientes tirados; 8º: vendido em promoção (08/12)
   if (chave) dados.envio = { chave, hash: hashEnvio, equipe }; // índice único pedidos_envio (fim do schema.sql)
   /* Convênio: só para o cliente conveniado. Pelo cardápio ele SEMPRE confirma com o CPF/CNPJ do convênio,
      mesmo que o aparelho esteja logado como equipe (foi assim que um pedido passou com CPF errado).
@@ -1342,7 +1342,7 @@ async function editarPedido(num, corpo = {}, por = '', usuario = null) {
       const itens = montarItens(cardapio, (corpo.itens || []).map((i) => (Array.isArray(i) ? { id: i[0], qtd: i[1], extras: i[2], obs: i[3], sem: i[4], escolha: i[5], tam: i[6] } : i)), { aceitarEsgotados: jaTinha });
       const taxa = atual.modo === 'entrega' ? Number(atual.taxa ?? cardapio.lanchonete.taxaEntrega) || 0 : 0;
       const total = arred(somaItens(itens) + taxa);
-      const mudancas = { itens: itens.map((i) => [i.id, i.qtd, i.extras, i.obs, i.preco, i.nome, ...(i.sem ? [i.sem] : [])]) };
+      const mudancas = { itens: itens.map(itemDoPedido) };
       /* Desconto ou acréscimo do pedido (botão "Pagamento", junção com a main): em %, acompanha o novo total;
          o desconto precisa continuar menor que o pedido. O troco é conferido com o valor a cobrar. */
       let ajustePedido = atual.ajustePedido || null;
@@ -2336,7 +2336,7 @@ async function acrescentarNaRetirada(num, { itens: itensRecebidos, chave } = {},
     const p = pedidoDaLinha(linha);
     if (k) { const ja = acrescimoRepetido(p, k, hash); if (ja) return ja; } // duas tentativas juntas: a segunda esperou a primeira
     exigirRetiradaReservada(p, usuario, 'acrescentar itens');
-    const novos = itens.map((i) => [i.id, i.qtd, i.extras, i.obs, i.preco, i.nome]); // o formato dos itens do pedido
+    const novos = itens.map(itemDoPedido); // o formato dos itens do pedido
     const total = arred(Number(p.total) + somaItens(itens));
     const mud = { itens: [...p.itens, ...novos], ...ajusteNoTotalNovo(p, total, por, 'Item acrescentado na Frente de caixa') };
     const cobrar = arred(total + difAjuste(mud.ajustePedido || p.ajustePedido));
@@ -2765,7 +2765,7 @@ async function venderNaFrente({ itens, telefone, cliente: nomeCliente, pagamento
       const agora = Date.now();
       const dados = {
         modo: 'local', origem: 'frente', criadoEm: agora, entregueEm: agora,
-        itens: montados.map((i) => [i.id, i.qtd, i.extras, i.obs, i.preco, i.nome]), taxa: 0,
+        itens: montados.map(itemDoPedido), taxa: 0,
         cliente: nome, ...(tel ? { telefone: formatarTelefone(tel) } : {}),
         pag: convenio ? 'convenio' : null, ...(conv ? { convenio: { empresa: conv.empresa || '' } } : {}),
         ...(ajusteValor ? { ajusteValor } : {}), vendidoPor: por, retiradoPor: por, frenteChave: k, frenteHash: hash,

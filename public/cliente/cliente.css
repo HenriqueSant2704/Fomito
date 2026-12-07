@@ -160,6 +160,13 @@ body { background: var(--fundo); }
 }
 .produto:hover .produto__add, .destaque:hover .produto__add { background: var(--roxo); color: #fff; border-color: var(--roxo); }
 .selo { font-size: 12px; font-weight: 600; color: var(--laranja-escuro); display: inline-flex; align-items: center; gap: 4px; }
+/* Promoção (08/12): o selo, o preço de/por (o normal riscado e o promocional em destaque) e o aviso na sacola */
+.selo--promocao { align-self: flex-start; padding: 1px 8px; border-radius: var(--raio-pill); background: var(--laranja-claro); }
+.produto__selos { align-self: flex-start; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.preco-de { font-size: .86em; font-weight: 400; color: var(--texto-suave); margin-right: 2px; }
+.preco-por { font-weight: 700; color: var(--laranja-escuro); }
+.detalhe__preco .selo--promocao { vertical-align: 2px; margin-left: 4px; }
+.item__obs.item__preco-mudou { color: var(--amarelo-escuro); }
 
 /* ---------- Rodapé da loja + Portal discreto ---------- */
 .rodape-loja { margin: 28px 20px 0; padding: 16px 0 8px; border-top: 1px solid var(--borda); }

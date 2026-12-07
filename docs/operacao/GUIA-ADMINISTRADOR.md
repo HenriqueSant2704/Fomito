@@ -386,6 +386,17 @@ Na lista, a etiqueta **Venda direta** mostra os itens que não vão para a cozin
 - Produto que muda de categoria vai para o **fim** da categoria nova ("… salvo no fim da categoria …"). Ao excluir uma categoria e mover os produtos, eles entram no fim da categoria de destino, na mesma ordem entre si.
 - Se outra pessoa mexer no cardápio ao mesmo tempo, aparece "O cardápio foi alterado em outro aparelho. A tela foi atualizada; repita a mudança."
 
+**Promoção (ligar e desligar):**
+1. Em **Produtos**, toque no produto. No cartão **Promoção**, ligue **Produto em promoção**.
+2. Informe o **Preço promocional**. Ele precisa ser maior que zero e menor que o preço normal. Em produto por tamanho (sucos, refrigerantes, cervejas), aparece um campo por tamanho: preencha só os tamanhos em promoção; o tamanho em branco continua com o preço normal.
+3. Toque em **Salvar alterações**. O produto aparece na categoria **Promoções**, sempre em primeiro, e continua na categoria dele. O cliente vê o preço normal riscado e o promocional em destaque; o garçom, o Lançar pedido e a Frente de caixa veem o preço promocional com a etiqueta **Promoção**.
+4. Para encerrar, desligue **Produto em promoção** e salve. O preço normal volta na hora e o preço promocional não fica guardado. Os pedidos já feitos continuam com o preço deles; quem tinha o item na sacola vê o aviso "O preço mudou".
+
+- A cobrança sempre segue o preço que está no cardápio na hora do pedido. Os adicionais continuam com o preço normal.
+- No filtro de **Produtos**, o botão **Promoções** mostra só os itens em promoção. A ordem deles segue a das categorias; para mudar, ordene na categoria do produto.
+- A categoria **Promoções** é automática: aparece em **Categorias** só para informar, com a etiqueta **Automática**, e não se edita, exclui nem move. Não é possível criar nem renomear outra categoria com esse nome.
+- A imagem da Vitrine com o texto de uma promoção não muda sozinha: confira o texto em **Vitrine** ao ligar ou desligar.
+
 **Categorias:**
 - A ordem da lista é a ordem das abas no cardápio. Use as setas para subir e descer, ou escolha a posição (1º, 2º...).
 - Lápis: nome e ícone. Lixeira: excluir (os produtos podem ser movidos para outra categoria; confira o destino antes de tocar em **Mover e excluir**).

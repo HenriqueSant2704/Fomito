@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const db = require('./db');
 const { falhar, texto, numero, separarNumero } = require('./util');
+const promocao = require('../public/compartilhado/js/promocao.js'); // 08/12: promoção no produto e a categoria automática
 
 const CONFIG_PADRAO = require('./padrao/config.json');
 const CARDAPIO_PADRAO = require('./padrao/cardapio.json');
@@ -478,7 +479,8 @@ function configPublica(config, { cliente = false } = {}) {
 function produtoLimpo(p) {
   if (!p || typeof p !== 'object' || !ehCodigo(p.cat)) falhar(400, CODIGO_INVALIDO);
   const ficha = Array.isArray(p.ficha) ? p.ficha.slice(0, 40).map(linhaFicha).filter((l) => l.item || l.rotulo) : null;
-  return {
+  /* Promoção (08/12): promo e precoPromo depois de limpar, em comPromocao */
+  return comPromocao({
     id: Number(p.id),
     cat: String(p.cat),
     ...(ehCodigo(p.desenho) ? { desenho: String(p.desenho) } : {}), // ilustração do cardápio de exemplo
@@ -506,7 +508,33 @@ function produtoLimpo(p) {
     escolha: p.escolha && ehCodigo(p.escolha.cat)
       ? { titulo: texto(p.escolha.titulo, 60) || 'Escolha uma opção', cat: String(p.escolha.cat), fora: (Array.isArray(p.escolha.fora) ? p.escolha.fora : []).map(Number).filter(Number.isInteger).slice(0, 100) }
       : null,
-  };
+  }, p);
+}
+
+/* ---------- Promoção no produto (08/12, decisão do dono) ----------
+   Ligada (promo: true): o preço promocional do produto (precoPromo) ou de cada tamanho (tamanhos[].precoPromo, gravado em
+   tamanhosLimpos). Desligada: nenhum preço promocional é guardado (o campo só existe enquanto a promoção está ligada).
+   Confere com as regras de promocao.js (as mesmas do painel): maior que zero, menor que o normal e, ligada, pelo menos um.
+   A categoria "Promoções" é automática e não fica gravada: a categoria do produto não pode ser o id reservado. */
+const preenchido = (v) => v !== undefined && v !== null && String(v).trim() !== '';
+function comPromocao(r, p) {
+  if (r.cat === promocao.ID_CATEGORIA) falhar(400, CATEGORIA_AUTOMATICA);
+  if (p.promo !== true) return r;
+  r.promo = true;
+  if (!(r.tamanhos || []).length && preenchido(p.precoPromo)) r.precoPromo = numero(p.precoPromo);
+  const problema = promocao.conferir(r);
+  if (problema) falhar(400, `${r.nome || 'Produto'}: ${problema}`);
+  return r;
+}
+const CATEGORIA_AUTOMATICA = 'A categoria Promoções é automática: ela aparece em primeiro quando há produto em promoção. Para colocar um produto nela, ligue o botão Promoção no produto. Use outro nome para esta categoria.';
+/** Categoria nova ou renomeada para "Promoções" (ou com o id reservado): recusada. A comum que já existia com esse nome (carga de 28/11) continua. */
+function conferirCategoriasReservadas(categorias) {
+  for (const c of categorias) {
+    if (c.id === promocao.ID_CATEGORIA) falhar(400, CATEGORIA_AUTOMATICA);
+    if (!promocao.nomeReservado(c.nome)) continue;
+    const antes = (atual.cardapio.categorias || []).find((x) => x.id === c.id);
+    if (!antes || !promocao.nomeReservado(antes.nome)) falhar(400, CATEGORIA_AUTOMATICA);
+  }
 }
 
 async function salvarCardapio(recebido) {
@@ -544,6 +572,7 @@ async function salvarCardapio(recebido) {
     vitrine: (Array.isArray(l.vitrine) ? l.vitrine.slice(0, 12) : []).map(slideLimpo).filter(Boolean),
   };
   const categorias = c.categorias.map(categoriaLimpa);
+  conferirCategoriasReservadas(categorias); // 08/12: "Promoções" é automática
   const produtos = c.produtos.map(produtoLimpo);
   if (new Set(produtos.map((p) => p.id)).size !== produtos.length || produtos.some((p) => !Number.isInteger(p.id))) falhar(400, 'Produtos com código repetido.');
   /* Etapa 5: as formas de pagamento moram no cadastro (src/formas.js); aqui fica só o espelho que ele grava */
@@ -636,6 +665,8 @@ function tamanhosLimpos(p) {
     id: /^[a-z0-9-]{1,20}$/i.test(String(t?.id || '')) ? String(t.id) : `t${i + 1}`,
     nome: texto(t?.nome, 40),
     preco: Math.max(0, numero(t?.preco) || 0),
+    /* Promoção ligada (08/12): o preço promocional deste tamanho; vazio = este tamanho fica com o preço normal */
+    ...(p.promo === true && preenchido(t?.precoPromo) ? { precoPromo: numero(t.precoPromo) } : {}),
   })).filter((t) => t.nome && t.preco > 0 && !vistos.has(t.nome.toLowerCase()) && vistos.add(t.nome.toLowerCase()));
   /* id repetido (cópia de outro tamanho): ganha um novo */
   const ids = new Set();
