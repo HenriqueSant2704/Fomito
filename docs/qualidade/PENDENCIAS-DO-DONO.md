@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Situação | Lista para o dono, em 07/12/2026, com a branch `qualidade` em `e211364` (Etapas 3, 4 e 5 e Lote 3 completo; 688 testes). **Acréscimo depois do PR #35:** a `main` está em `30fbea2` desde 06/12 às 18:34; a candidata é a `da85504` (847 testes). Itens novos 29 a 32 (seção E) |
+| Situação | Lista para o dono, em 07/12/2026, com a branch `qualidade` em `e211364` (Etapas 3, 4 e 5 e Lote 3 completo; 688 testes). **Acréscimo depois do PR #35:** a `main` está em `30fbea2` desde 06/12 às 18:34; a candidata é a `da85504` (847 testes). Itens novos 29 a 32 (seção E). **Atualização da publicação (07/12, tarde):** a versão a publicar é a `qualidade` em `e797d8a` (975 testes); **o Miguel faz o deploy** e roda o caixa zerado com o agente Claude dele, com o GO do dono em cada passo; janela de manhã, antes de abrir. Passo a passo em `PACOTE-PUBLICACAO.md`. Itens de publicação revistos (15, 17, 19 a 22 e 29 a 32) e novos 33 e 34 (seção F) |
 | De onde vieram | `RELATORIO-MUDANCAS.md` (revisões finais e lotes 6b, 6c, 10b e 10c; "Pontos para o dono decidir"), `ETAPA4-PLANO-TECNICO.md`, `ETAPA5-PLANO-TECNICO.md` ("A confirmar com o dono"), `PLANO-DE-PUBLICACAO.md` (decisões D4 a D23), `ensaio/ENSAIO-CAIXA-ZERADO-LOCAL.md` e `PROPOSTA-CATEGORIAS-CARDAPIO.md` |
 | Como responder | Basta o número e a letra da opção (ex.: "1B, 2A, 5A"). Cada resposta vai para o `PLANO-CAIXA-E-CONFIGURACOES.md`, como as outras decisões |
 
@@ -28,19 +28,21 @@ Nenhuma destas perguntas impede o sistema de funcionar. Sem resposta, ele sai **
 | 12 | Detalhes de tela (lápis, Situação em duas linhas, chips, tablet) | Como está | Manter | Pode ficar para depois |
 | 13 | Correção de valor no relatório de descontos | Não entra | Manter agora; entrar depois | Depois da publicação |
 | 14 | Item servido pelo caixa e tirado depois: estoque não volta | Não volta | Resolver com o estoque (2ª versão) | Segunda versão |
-| 15 | Data, horário e janela da publicação | Não marcada | Fora do pico, com o caixa do dia fechado | Antes de publicar |
+| 15 | Data da publicação | ✅ Janela decidida: **de manhã, antes de abrir** (seção 26). Dia ainda não marcado | Combinar o dia com o Miguel | Antes de publicar |
 | 16 | Senha mínima de 4 caracteres e conta sem trava | Publicar assim | Aceitar agora, corrigir logo depois | Antes de publicar |
-| 17 | Repositório público no GitHub | Público | Tornar privado | Antes de um cliente pagante |
+| 17 | Repositório público no GitHub | Público, **provisoriamente**; o Miguel vai voltar para privado | Privado logo depois da publicação, com a `main` protegida pelo CI | Logo depois de publicar |
 | 18 | Nota fiscal (NFC-e): resposta do contador | Sem resposta | Perguntar já | Antes de publicar |
-| 19 | Mensagem automática a clientes sumidos | Como está no Neon | Desligada até a política de privacidade | Antes de publicar |
-| 20 | Suporte no primeiro dia | WhatsApp do Miguel | Confirmar com o Miguel | Antes de publicar |
-| 21 | Combinados com o Miguel (congelamento e estoque no Teste) | Não combinados | Combinar | Antes de publicar |
-| 22 | Sugestões do ensaio do caixa zerado | Não aplicadas | Aplicar as 3 | Antes do ensaio final |
+| 19 | Mensagem automática a clientes sumidos | ✅ **Adiada** (07/12): trava `REATIVACAO_AUTOMATICA = false` no código; nada é enviado sozinho | — | Resolvida |
+| 20 | Suporte no primeiro dia | ✅ **Contato fixo: WhatsApp do Miguel** (seção 26) | — | Resolvida |
+| 21 | Combinados com o Miguel | ✅ Quem publica: **o Miguel** (seção 26). Falta ele confirmar por escrito o congelamento da `main` e o dia | Confirmar por escrito | Antes de publicar |
+| 22 | Sugestões do ensaio do caixa zerado | ✅ **Aplicadas** no roteiro | — | Resolvida |
 | 23 | Sugestões de nome e destaque no cardápio | Não aplicadas | Opcional | Quando quiser |
-| 29 | Confirmar com o Miguel qual serviço publica a `main` e o commit da produção | Não se sabe | Confirmar por escrito e no painel do Render | Já |
-| 30 | Combinar o próximo merge na `main` (ela pode estar à frente da produção) | Nada combinado | Nenhum merge nem deploy na `main` sem combinar | Já |
+| 29 | Confirmar com o Miguel qual serviço publica a `main` e o commit da produção | Não se sabe | O Miguel confirma no Render (`PACOTE-PUBLICACAO.md`, 1.2) | Já |
+| 30 | Próximo merge na `main` | ✅ **Decidido:** o próximo merge é o da publicação, feito pelo Miguel com o seu GO, no dia marcado | O Miguel confirma por escrito que nada entra na `main` até lá | Já |
 | 31 | Branch do Neon anterior a 18:34 de 06/12 | Não existe | Criar, se o Neon tiver recebido a `30fbea2` (a confirmar) | Depois do item 32 |
-| 32 | Conferência só de leitura no Neon | Não feita | Autorizar (você roda, ou o Claude com o seu GO no momento) | Já |
+| 32 | Conferência só de leitura no Neon | Não feita | **O Miguel roda** (ou o agente dele) e envia o resultado (`PACOTE-PUBLICACAO.md`, 1.3) | Já |
+| 33 | Render no plano gratuito | Gratuito (o serviço dorme sem acesso) | Decidir se publica assim ou com plano pago | Antes de publicar |
+| 34 | Ensaio do caixa zerado na cópia fresca do Neon | Feito só na cópia local | Decidir se o Miguel faz antes do dia ou se fica dispensado | Antes de publicar |
 
 ---
 
@@ -235,6 +237,8 @@ Achado junto: nesse mesmo perfil, os botões **Cancelar este pedido** e **Cancel
 
 **Se não responder.** A publicação não acontece.
 
+**Situação (07/12).** Janela **decidida**: de manhã, antes de abrir, com publicação, teste com a equipe e caixa zerado antes da abertura (`PLANO-CAIXA-E-CONFIGURACOES.md`, seção 26). Falta só **o dia**, a combinar com o Miguel. Começar pelo menos 4 horas antes de abrir (`PACOTE-PUBLICACAO.md`, seção 2).
+
 ### 16. Senha mínima de 4 caracteres e conta da equipe sem trava
 
 **Contexto.** A senha da equipe pode ter 4 caracteres, inclusive a do administrador, e a conta não trava depois de várias tentativas erradas (D9).
@@ -252,6 +256,8 @@ Achado junto: nesse mesmo perfil, os botões **Cancelar este pedido** e **Cancel
 **Recomendação.** Combinar com o Henrique e tornar privado antes do primeiro cliente pagante.
 
 **Se não responder.** Continua público.
+
+**Situação (07/12).** O repositório está público **provisoriamente**, e o Miguel vai voltar para privado. No `PACOTE-PUBLICACAO.md` (seção 5), isso vem logo depois da publicação, junto com a proteção da `main` pelo CI ("Require status checks to pass" com o check **Testes**). Com o repositório privado, o Lucas precisa continuar com acesso de leitura para ver os PRs.
 
 ### 18. Nota fiscal (NFC-e)
 
@@ -271,6 +277,8 @@ Achado junto: nesse mesmo perfil, os botões **Cancelar este pedido** e **Cancel
 
 **Se não responder.** Fica como estiver no Neon.
 
+**Situação (07/12). Resolvida:** a mensagem automática foi **adiada** pelo dono. O servidor tem a trava `REATIVACAO_AUTOMATICA = false` (`src/reativacao.js`): a rodada de hora em hora não envia nada, mesmo com a opção ligada no banco. O envio manual pela aba Reativar continua (`PLANO-DE-PUBLICACAO.md`, 1.6).
+
 ### 20. Suporte no primeiro dia
 
 **Contexto.** **Ajuda e suporte** mostra o WhatsApp do Miguel (o padrão). Falta confirmar quem atende a equipe no primeiro dia e em que horário.
@@ -278,6 +286,8 @@ Achado junto: nesse mesmo perfil, os botões **Cancelar este pedido** e **Cancel
 **Recomendação.** O Miguel, no horário da loja, nos primeiros dias. Se for outra pessoa, trocar o contato em Configurações.
 
 **Se não responder.** A equipe chama o Miguel.
+
+**Situação (07/12). Resolvida:** o contato de "Ajuda e suporte" **fica fixo** no WhatsApp do Miguel e só muda por mudança no sistema (seção 26).
 
 ### 21. Combinados com o Miguel
 
@@ -292,6 +302,8 @@ Achado junto: nesse mesmo perfil, os botões **Cancelar este pedido** e **Cancel
 
 **Se não responder.** A publicação não acontece.
 
+**Situação (07/12).** Decidido depois da conversa com o Miguel: **o Miguel faz o deploy desta versão** (a conta do Render é gratuita e não é compartilhada) e roda o **caixa zerado com o agente Claude dele**, com o seu GO em cada passo e o seu "pode seguir" antes do bloco valendo (seção 26). Com isso, o acesso de escrita da sua conta no GitHub (D5) deixa de ser necessário para a publicação. O estoque continua desligado em produção; no Teste, o Miguel decide. Falta o Miguel confirmar **por escrito**: o congelamento da `main` até o fim do caixa zerado e o dia da publicação. O que ele faz, passo a passo: `PACOTE-PUBLICACAO.md`.
+
 ### 22. Sugestões do ensaio do caixa zerado
 
 **Contexto.** O ensaio local passou. Ele deixou três sugestões para o roteiro (`ensaio/ENSAIO-CAIXA-ZERADO-LOCAL.md`, 5.1):
@@ -303,7 +315,7 @@ Achado junto: nesse mesmo perfil, os botões **Cancelar este pedido** e **Cancel
 
 **Se não responder.** O roteiro roda como está (é seguro, mas os dois primeiros casos passariam sem aviso).
 
-**Situação (07/12).** Respondida (aplicar as três) e aplicada no roteiro na branch `cadastro`. Ver `RELATORIO-MUDANCAS.md`, "Cadastro com código e roteiro (07/12)".
+**Situação (07/12). Resolvida:** respondida (aplicar as três) e aplicada no roteiro na branch `cadastro`, já na `qualidade`. O ensaio final de 07/12 testou as recusas novas (`ensaio/ENSAIO-FINAL-CAIXA-ZERADO-0712.md`, 4.3). Ver `RELATORIO-MUDANCAS.md`, "Cadastro com código e roteiro (07/12)".
 
 ### 23. Sugestões de nome e destaque no cardápio (opcional)
 
@@ -329,6 +341,8 @@ Achado junto: nesse mesmo perfil, os botões **Cancelar este pedido** e **Cancel
 
 **Se não responder.** A próxima publicação não tem como ser planejada com segurança.
 
+**Situação (07/12).** Continua aberta. Está no `PACOTE-PUBLICACAO.md` (1.2) como o primeiro passo do Miguel antes do dia. O banco do Teste também decide o item 1.6 do pacote: o Teste só passa para a `qualidade` com um banco separado do da produção.
+
 ### 30. Combinar o próximo merge na `main`
 
 **Contexto.** Se o Miguel estiver certo, a `main` está à frente da produção. Um deploy da `main` na produção, manual ou automático, publicaria a `30fbea2` sem backup, sem caixa zerado, sem as variáveis novas e sem o teste com a equipe. O congelamento combinado também foi quebrado pelo PR #35.
@@ -336,6 +350,8 @@ Achado junto: nesse mesmo perfil, os botões **Cancelar este pedido** e **Cancel
 **Recomendação.** Combinar com o Miguel, junto com o item 21: nada entra na `main` e nada é publicado na produção até os testes terminarem; o próximo merge é o da publicação, no dia marcado, com o seu GO. Se o Claude fizer a próxima publicação, registrar isso também.
 
 **Se não responder.** Qualquer merge ou deploy na `main` pode publicar sem os cuidados do plano.
+
+**Situação (07/12). Decidido:** o próximo merge é o do PR `qualidade` → `main`, feito **pelo Miguel**, no dia marcado, com o CI verde e o seu GO (`PACOTE-PUBLICACAO.md`, seção 2). Falta só a confirmação dele, por escrito, de que nada entra na `main` até lá.
 
 ### 31. Branch do Neon anterior a 18:34
 
@@ -357,10 +373,44 @@ Achado junto: nesse mesmo perfil, os botões **Cancelar este pedido** e **Cancel
 
 **Se não responder.** Não se sabe em que estado está o banco da produção.
 
+**Situação (07/12).** Com o Miguel publicando (o acesso ao Neon é dele), **quem roda é o Miguel**, ou o agente Claude dele, e envia o resultado a você, sem nomes nem celulares. As consultas estão prontas para copiar no `PACOTE-PUBLICACAO.md` (1.3), com uma leitura a mais: se o Neon já tiver o marco `permissoes_v3_perfil_cozinha`, um servidor com a `qualidade` já subiu sobre o banco de produção.
+
+---
+
+## F. Publicação pelo Miguel (07/12)
+
+### 33. Render no plano gratuito
+
+**Contexto.** O plano previa o Render pago (D6): o serviço gratuito "dorme" depois de um tempo sem acesso. Cada vez que acorda, ele reconecta o WhatsApp e roda as preparações do banco, com uma trava curta nas tabelas (`PLANO-DE-PUBLICACAO.md`, 2.1). Com a loja aberta e o painel aberto, ele tende a ficar acordado; fora do horário, um pedido do cardápio online pode esperar alguns segundos. A conta do Render é do Miguel, gratuita e não compartilhada.
+
+**Opções.**
+- **A.** Publicar no plano gratuito e rever com o segundo cliente.
+- **B.** Combinar com o Miguel o plano pago antes de publicar.
+
+**Recomendação.** A só se você aceitar a demora ao acordar e os reinícios. Para um cliente pagante, B.
+
+**Se não responder.** Publica no gratuito, como está.
+
+### 34. Ensaio do caixa zerado na cópia fresca do Neon
+
+**Contexto.** O bloco do caixa zerado passou no ensaio final de 07/12 (43 de 43), mas numa cópia **local** que não representava o Neon (`ensaio/ENSAIO-FINAL-CAIXA-ZERADO-0712.md`, seção 1). O plano pedia repetir numa cópia do Neon de no máximo 48 horas (1.4 e 3.7). Os scripts do ensaio só aceitam o banco local; no Neon, o pacote usa o `psql` com a fotografia, a rodada a seco e a conferência, que já protegem o dia (a rodada a seco é feita no próprio Neon, terminando em `ROLLBACK`).
+
+**Opções.**
+- **A.** Dispensar: a rodada a seco no Neon, no dia, faz esse papel.
+- **B.** O Miguel (ou o agente dele) restaura o `pg_dump` do teste de backup (`PACOTE-PUBLICACAO.md`, 1.4) num banco descartável e roda ali os passos 1 a 8 da seção 3.2 do pacote antes do dia.
+
+**Recomendação.** B, se houver tempo: mostra os números reais e o tempo antes da manhã da publicação. Sem tempo, A.
+
+**Se não responder.** Fica A.
+
 ---
 
 ## Já respondidas ou conferidas (não precisam de resposta)
 
+- **Quem publica (07/12, seção 26):** o Miguel faz o deploy desta versão; o caixa zerado fica com o Miguel e o agente Claude dele, com o seu GO em cada passo. Passo a passo em `PACOTE-PUBLICACAO.md`.
+- **Janela da publicação (07/12, seção 26):** de manhã, antes de abrir. Falta só o dia (item 15).
+- **Perfil Cozinha (07/12, seção 26):** criado como perfil pronto, só Pedidos e Comandas, sem valores; sem os controles de mesas, QR e "Recebendo pedidos". Entra na publicação pelo marco `permissoes_v3_perfil_cozinha`.
+- **Contato de suporte, mensagem a clientes sumidos e sugestões do ensaio:** itens 19, 20 e 22, resolvidos.
 - **Pedido mínimo:** decidido "sem pedido mínimo" (`PLANO-CAIXA-E-CONFIGURACOES.md`, seção 8). Não há texto de pedido mínimo no código.
 - **Serviço como venda, acréscimo da loja e 31/12:** decididos na seção 24 e já no código.
 - **Rótulo "Confirmar entrega" do motoboy:** decidido na seção 10.
