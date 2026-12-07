@@ -117,7 +117,7 @@ Menu › **Pedidos**. O quadro tem 5 colunas:
 - O ícone de impressora no cartão **reimprime** o cupom.
 - **Editar pedido**: só em Novos, antes de iniciar e se o pedido ainda não foi pago.
 - O número ao lado de **Pedidos** no menu mostra quantos pedidos novos há.
-- **Filtro** acima do quadro: Tipo (Entrega, Retirada, Comer no local, **Frente de caixa**), Pagamento (A cobrar, Já pago), Ordem e Buscar (número do pedido ou da mesa, nome ou celular). O tipo **Frente de caixa** mostra só as vendas feitas no balcão. Veja "Pedido sumiu do quadro" em "Se acontecer…".
+- **Filtro** acima do quadro: Tipo (Entrega, Retirada, Mesa, **Frente de caixa**), Pagamento (A cobrar, Já pago), Ordem e Buscar (número do pedido ou da mesa, nome ou celular). O tipo **Frente de caixa** mostra só as vendas feitas no balcão. Veja "Pedido sumiu do quadro" em "Se acontecer…".
 
 **Itens que não vão para a cozinha nas mesas** (ex.: bebidas): entram prontos para o garçom servir, sem passar pela cozinha nem pelo cupom da cozinha. O painel não toca "Novo pedido de mesa" para eles. Quando o cliente pede bebidas pelo QR, aparece "Mesa 05 pediu bebidas: pronto para servir", com som.
 
@@ -194,7 +194,7 @@ Entrega não aparece aqui: quem recebe é o motoboy.
 3. Para acrescentar algo pronto (água, refrigerante, suco pronto), use **Acrescentar item do cardápio**. Só entram itens que não vão para a cozinha: um lanche a mais é um pedido novo, pelo **Lançar pedido**.
    - Mesa: o item aparece em "Lançado pelo caixa (seu nome)".
    - Retirada ainda não paga (nova, em preparo ou pronta): o item entra no próprio pedido e aparece em "Lançado pelo caixa (seu nome)", com a hora. O total e o valor a receber já mudam na tela. Desconto em R$ do pedido continua o mesmo; desconto em % acompanha o novo total. O item não vai para a cozinha; o cupom impresso ao receber já sai com ele, e o cliente vê o item no acompanhamento do pedido.
-   - Acrescentou errado na retirada? Toque em **Tirar** ao lado do item, escreva o motivo e confirme. O total volta. Precisa da permissão "Cancelar pedidos e mesas" (a mesma de tirar da mesa um item já servido). Ficam registrados quem tirou, o horário e o motivo.
+   - Acrescentou errado na retirada? Toque em **Remover** ao lado do item, escreva o motivo e confirme. O total volta. Precisa da permissão "Cancelar pedidos e mesas" (a mesma de tirar da mesa um item já servido). Ficam registrados quem tirou, o horário e o motivo.
 4. Toque em **Receber R$ …** e siga a janela de receber.
    - Mesa: **Receber e fechar a conta**. Aparece "Mesa 07 paga e liberada" e a mesa fica livre.
    - Retirada pronta: **Receber e entregar** (aceita várias formas).
@@ -261,8 +261,8 @@ Cancelar pedidos e mesas é da permissão "Cancelar pedidos e mesas"; desfazer a
 
 #### Mesa
 Na comanda (Comandas › toque na mesa):
-- **Tirar da conta** (ícone de lixeira no item): escolha a quantidade e o motivo. Item que ainda não foi servido: basta a tela Comandas. Item **já servido**: pede também "Cancelar pedidos e mesas"; sem ela, a lixeira não aparece nesse item.
-- **Cancelar este pedido** (uma rodada) ou **Cancelar a comanda (aberta por engano)**: pedem "Cancelar pedidos e mesas". Sem ela, os botões não aparecem.
+- **Remover da conta** (ícone de lixeira no item): escolha a quantidade e o motivo. Item que ainda não foi servido: basta a tela Comandas. Item **já servido**: pede também "Cancelar pedidos e mesas"; sem ela, a lixeira não aparece nesse item.
+- **Cancelar pedido** (uma rodada) ou **Cancelar comanda** (aberta por engano): pedem "Cancelar pedidos e mesas". Sem ela, os botões não aparecem.
 O garçom não tira itens: ele pede para você.
 
 ### 2.7 Nova movimentação (entrada, saída e repasse)
@@ -349,7 +349,7 @@ Todas as contagens (valor, horário e quem contou) ficam registradas. Vale o úl
 
 | Situação | O que fazer |
 |---|---|
-| **Cliente desistiu** | Pedido não pago: **Cancelar** com o motivo "Cancelamento solicitado pelo cliente". Pedido pago: cancele e devolva (seção 2.6). Venda da Frente ainda não concluída: **Limpar**. Venda concluída: **Desfazer venda**. Mesa: **Tirar da conta** ou cancelar a rodada. |
+| **Cliente desistiu** | Pedido não pago: **Cancelar pedido** com o motivo "Cancelamento solicitado pelo cliente". Pedido pago: cancele e devolva (seção 2.6). Venda da Frente ainda não concluída: **Limpar**. Venda concluída: **Desfazer venda**. Mesa: **Tirar da conta** ou cancelar a rodada. |
 | **Cobrei errado (forma ou caixa)** | Movimentações › toque no lançamento de hoje › **Corrigir pagamento**. Troque a forma ou o caixa e escreva o motivo. O valor original não é apagado. |
 | **Cobrei o valor errado** | Mudar o valor de um pedido ou mesa é desconto: só quem tem a permissão de desconto, até o limite dele, contado sobre a venda inteira. Para mais, vai até R$ 200,00 acima da venda. Chame o administrador ou o gerente. |
 | **"Esta venda é antiga demais para corrigir o valor; peça ao administrador."** | O pagamento é antigo demais para o sistema achar a venda. Só o administrador diminui o valor. |

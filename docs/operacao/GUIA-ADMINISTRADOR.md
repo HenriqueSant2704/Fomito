@@ -195,7 +195,7 @@ Bom saber:
 - **Sem "Ver saldos dos caixas":** a pessoa abre e fecha às cegas; a página Caixas aparece sem a coluna Saldo e sem o total; a Movimentações mostra só os lançamentos de hoje, sem os totais; e os Relatórios não abrem.
 - **Sem "Usar todos os caixas":** a pessoa vê só os caixas com "Permitir que o atendente veja e use este caixa" ligado.
 - Os botões que a pessoa não pode usar somem da tela (ex.: **Cancelar**, **Desfazer venda**, **Exportar**, **Nova movimentação**).
-- **Tirar da conta** (lixeira no item da mesa): item que ainda não foi servido pede só a tela Comandas; item **já servido** pede também "Cancelar pedidos e mesas" (decisão do dono de 07/12). Sem ela, a lixeira nem aparece no item servido. **Cancelar este pedido** e **Cancelar a comanda** pedem "Cancelar pedidos e mesas" e também não aparecem para quem não tem.
+- **Remover da conta** (lixeira no item da mesa): item que ainda não foi servido pede só a tela Comandas; item **já servido** pede também "Cancelar pedidos e mesas" (decisão do dono de 07/12). Sem ela, a lixeira nem aparece no item servido. **Cancelar este pedido** e **Cancelar a comanda** pedem "Cancelar pedidos e mesas" e também não aparecem para quem não tem.
 
 **Aba Pessoas:** uma tabela com **Nome**, **Usuário**, **Acesso** e as ações (lápis para editar, lixeira para remover; o administrador não tem lixeira).
 - Em cima, os chips **Todos**, **Administradores**, **Painel** (quem segue um perfil), **Garçom** e **Motoboy**, cada um com a quantidade. O chip escolhido fica guardado para você neste computador.
@@ -244,7 +244,7 @@ Exemplo: no perfil Caixa, liberar "Clientes" só para a Bia (marcar) e bloquear 
 - Se a página aberta deixou de ser permitida, ela vai para a primeira página permitida.
 - Perfil sem nenhuma tela: a pessoa vê "Seu perfil não tem telas liberadas. Fale com o administrador.", com o menu vazio.
 
-**Funcionário saiu da loja:** toque na lixeira (**Remover acesso**). Se ele tinha bolsa, feche a bolsa e tire o nome dele dos usuários do caixa (Configurações › Caixas).
+**Funcionário saiu da loja:** toque na lixeira (**Excluir acesso**). Se ele tinha bolsa, feche a bolsa e tire o nome dele dos usuários do caixa (Configurações › Caixas).
 
 ### 2.10 Configurações
 Iniciais (no topo) › **Configurações**. Aparece para o administrador e para quem tem "Configurações" no perfil. Desde 07/12 é uma linha só de abas, na ordem de montar a loja:
@@ -390,7 +390,7 @@ Use um número exclusivo da loja, não um WhatsApp pessoal. Em **Mensagens autom
   - A tabela tem Cliente, Pedidos, Ticket médio, Último pedido e Gasto total. Toque no título de uma coluna para ordenar; toque de novo para inverter (a seta mostra o sentido). **Último pedido** com a seta para cima mostra quem está há mais tempo sem pedir. A lista mostra 50 de cada vez: **Mostrar mais** traz os próximos.
   - Toque na linha para abrir a ficha, com pedidos, endereços e contato. As compras na Frente de caixa aparecem como "Frente de caixa", com a forma de pagamento.
   - **Conta do cliente no cardápio:** para criar a conta, o cliente informa o código de 6 números que chega no WhatsApp dele (sem o WhatsApp da loja conectado, o código não chega). Em **Meus pedidos**, a conta mostra só o que foi feito depois de criada. O cliente que a loja cadastrou sem senha e que cria a senha com o código do primeiro acesso vê todos os pedidos, e o cliente que a loja cadastra em **Novo cliente** (ou em "Cadastrar este cliente?" da Frente de caixa) também. A ficha do painel mostra sempre todos os pedidos do celular.
-  - Na aba Reativar: escolha **Sumidos** ou **Em risco**, marque quem recebe e toque em **Enviar mensagem** (permissão "Mensagem a clientes sumidos"). A mensagem automática ficou para a próxima etapa.
+  - Na aba Reativar: escolha **Sumidos** ou **Em risco**, marque quem recebe e toque em **Enviar no WhatsApp** (permissão "Mensagem a clientes sumidos"). A mensagem automática ficou para a próxima etapa.
   - O ranking dos clientes (o antigo pódio) fica em **Relatórios › Clientes** (seção 2.8).
 - **Convênios:** no topo, **Conveniados**, **Em aberto nos convênios** (a soma do que os conveniados devem; não confundir com o "A receber" das maquininhas), **Perto do limite** e **Fechamento chegou**. Os dois últimos filtram a lista com um toque.
   - Filtros: **Todos**, **Com saldo** (deve algo), **Perto do limite** (usou 90% ou mais), **Fechamento chegou** e **Desativados**, com a quantidade de cada um. Ao lado, a busca e **Novo convênio** (cliente que compra agora e paga no fechamento: empresa, limite, dia do fechamento).

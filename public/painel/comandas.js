@@ -232,10 +232,10 @@ function abrirRodada(mesa, i) {
       </div>
       <div class="acoes-pedido">
         <button class="btn btn--contorno" data-fechar data-cupom-rodada="${mesa},${i}">${icone("impressora", "ic--sm")} Imprimir</button>
-        ${pode("pedidos.cancelar") ? `<button class="btn btn--contorno" data-fechar data-cancelar-rodada="${mesa},${i}" style="color:var(--vermelho-escuro)">Cancelar</button>` : ""}
+        ${pode("pedidos.cancelar") ? `<button class="btn btn--contorno" data-fechar data-cancelar-rodada="${mesa},${i}" style="color:var(--vermelho-escuro)">Cancelar pedido</button>` : ""}
         ${acao ? `<button class="btn btn--primario" data-fechar data-rodada="${mesa},${i}" style="flex:1">${acao}</button>` : ""}
       </div>
-      <button class="btn btn--secundario btn--bloco" data-fechar data-ver-mesa="${mesa}">${icone("mesa", "ic--sm")} Abrir a mesa (retirar item, lançar itens, fechar conta)</button>
+      <button class="btn btn--secundario btn--bloco" data-fechar data-ver-mesa="${mesa}" title="Remover item, lançar itens e fechar a conta">${icone("mesa", "ic--sm")} Abrir a mesa</button>
     </div>`;
   document.body.appendChild(camada);
   const fechar = () => { camada.remove(); document.removeEventListener("keydown", tecla); };
@@ -269,11 +269,11 @@ function renderComandas() {
 
   $('[data-secao="comandas"].secao').innerHTML = `
     <div class="kpis">
-      <div class="card kpi"><div class="kpi__rotulo">Mesas ocupadas${icone("mesa")}</div><div class="kpi__valor">${abertas.length} de ${cmd.totalMesas()}</div>
+      <div class="card kpi"><div class="kpi__rotulo">Mesas ocupadas${icone("mesa", "ic--sm")}</div><div class="kpi__valor num">${abertas.length} de ${cmd.totalMesas()}</div>
         <div class="qtd-mesas"><span class="pequeno suave">Mesas no salão</span><div class="qtd"><button data-mesas="-1" aria-label="Remover uma mesa">${icone("menos", "ic--sm")}</button><span>${cmd.totalMesas()}</span><button data-mesas="1" aria-label="Adicionar uma mesa">${icone("mais", "ic--sm")}</button></div></div></div>
-      <div class="card kpi"><div class="kpi__rotulo">Contas solicitadas${icone("conta")}</div><div class="kpi__valor">${conta}</div></div>
-      <div class="card kpi"><div class="kpi__rotulo">Em aberto no salão${icone("moeda")}</div><div class="kpi__valor">${moeda(emAberto)}</div></div>
-      <div class="card kpi"><div class="kpi__rotulo">Fechadas hoje${icone("check")}</div><div class="kpi__valor">${moeda(fechadas.reduce((s, f) => s + f.total, 0))}</div></div>
+      <div class="card kpi"><div class="kpi__rotulo">Contas solicitadas${icone("conta", "ic--sm")}</div><div class="kpi__valor num">${conta}</div></div>
+      <div class="card kpi"><div class="kpi__rotulo">Em aberto no salão${icone("moeda", "ic--sm")}</div><div class="kpi__valor num">${moeda(emAberto)}</div></div>
+      <div class="card kpi"><div class="kpi__rotulo">Fechadas hoje${icone("concluido", "ic--sm")}</div><div class="kpi__valor num">${moeda(fechadas.reduce((s, f) => s + f.total, 0))}</div></div>
     </div>
 
     <div class="mini-mesas">
@@ -281,7 +281,7 @@ function renderComandas() {
         const c = cmd.daMesa(i + 1);
         const s = !c ? "livre" : c.pediuConta ? "conta" : "ocupada";
         return `
-          <button class="card mini-mesa ${s}" data-abrir-mesa="${i + 1}" title="${c ? "Ver a comanda" : "Mesa livre: toque para lançar itens"}">
+          <button class="card mini-mesa ${s}" data-abrir-mesa="${i + 1}" title="${c ? "Ver a comanda" : "Mesa livre: lançar itens"}">
             <div class="entre"><span class="pequeno fraco">Mesa</span><span class="tag tag--${cor[s]}">${texto[s]}</span></div>
             <strong>${String(i + 1).padStart(2, "0")}</strong>
             <span class="preco pequeno">${c ? moeda(cmd.totalComServico(c)) : "—"}</span>
@@ -365,7 +365,7 @@ document.addEventListener("change", (e) => {
 function abrirComandaFechada(numero, comanda, movimentosDoDia) {
   const cmd = Fomito.comandas;
   const f = comanda || cmd.fechadas().find((x) => x.numero === numero);
-  if (!f) return toast("Comanda não encontrada.", "alerta");
+  if (!f) return toast("Comanda não encontrada.", "info");
   const nomeForma = Fomito.NOMES_FORMAS; // lote 8
   const nomeItem = (it) => it.nome || Fomito.produto(it.id)?.nome || "Item";
   const valorItem = (it) => (it.preco != null ? it.preco * it.qtd : cmd.precoItem(it));

@@ -29,7 +29,10 @@ test('nomes escapados na Equipe (iniciais e avisos)', () => {
      duas vezes (o aviso mostraria "&amp;"); test/seguranca-final.test.js confere o toast */
   assert.doesNotMatch(eq, /toast\([^\n]*eqEsc\(/, 'aviso sem escape (é texto)');
   const utils = fs.readFileSync(path.join(__dirname, '..', 'public', 'compartilhado', 'js', 'utils.js'), 'utf8');
-  assert.match(utils, /el\.innerHTML = Fomito\.icone\(icone, "ic--sm"\);\s*el\.append\(String\(mensagem \?\? ""\)\);/, 'o toast põe a mensagem como texto');
+  /* Design (lote 1): o toast acrescenta o ponto final, mas a mensagem continua entrando como texto (append), nunca no innerHTML */
+  assert.match(utils, /el\.innerHTML = Fomito\.icone\(icone, "ic--sm"\);[^]*?const texto = String\(mensagem \?\? ""\)\.trim\(\);\s*el\.append\(texto && [^\n]*\);/, 'o toast põe a mensagem como texto');
+  const toast = utils.slice(utils.indexOf('Fomito.toast ='), utils.indexOf('Fomito.paraBusca'));
+  assert.doesNotMatch(toast, /innerHTML[^\n]*(mensagem|texto)/, 'a mensagem nunca vai para o innerHTML');
 });
 
 test('lote 6b · revisão final', { skip: pular }, async (t) => {

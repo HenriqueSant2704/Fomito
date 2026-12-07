@@ -79,7 +79,7 @@ test('S5 · Fomito.toast: a mensagem é texto, o ícone continua', () => {
   const el = filhos.at(-1);
   assert.match(el.innerHTML, /^<svg class="ic ic--sm"/, 'o ícone é o único HTML');
   assert.doesNotMatch(el.innerHTML, /onerror/);
-  assert.deepEqual(el.textos, [`${PAY_TAG} adicionado`], 'a mensagem entra como texto');
+  assert.deepEqual(el.textos, [`${PAY_TAG} adicionado.`], 'a mensagem entra como texto (com o ponto final do lote 1 de design)');
   const painel = ['equipe.js', 'cardapio.js', 'financeiro.js', 'caixa.js'].map((a) => ler(`painel/${a}`)).join('\n');
   assert.doesNotMatch(painel, /toast\([^\n]*(eqEsc|escTexto|finEsc|escDia)\(/, 'sem escapar duas vezes (o aviso mostraria &amp;)');
 });

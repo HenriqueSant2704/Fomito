@@ -217,7 +217,7 @@ function abaCompras() {
 }
 
 function listaCompras() {
-  if (!est.compras) return `<p class="suave">Carregando as compras...</p>`;
+  if (!est.compras) return `<p class="suave">Carregando as compras…</p>`;
   if (!est.compras.length) return `<div class="vazio-estoque">${icone("nota")}<div class="pilha" style="gap:2px"><b>Nenhuma compra registrada</b><span class="pequeno suave">Ao receber mercadorias, importe o XML da nota (enviado pelo fornecedor por e-mail ou disponível no portal da nota) ou registre item por item.</span></div></div>`;
   return `
     <div class="tabela-rolagem"><table class="tabela">
@@ -283,7 +283,7 @@ function abaFornecedores() {
 
 const formatarDoc = (d) => (d?.length === 14 ? d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") : d?.length === 11 ? d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4") : d || "");
 function listaFornecedores() {
-  if (!est.fornecedores) return `<p class="suave">Carregando os fornecedores...</p>`;
+  if (!est.fornecedores) return `<p class="suave">Carregando os fornecedores…</p>`;
   if (!est.fornecedores.length) return `<div class="vazio-estoque">${icone("fornecedor")}<div class="pilha" style="gap:2px"><b>Nenhum fornecedor cadastrado</b><span class="pequeno suave">Cadastre aqui ou importe uma nota: o fornecedor da nota é cadastrado automaticamente.</span></div></div>`;
   return `
     <div class="tabela-rolagem"><table class="tabela">
@@ -307,8 +307,8 @@ async function janelaFornecedor(id) {
     titulo: f ? "Editar fornecedor" : "Novo fornecedor",
     campos: [
       { id: "nome", rotulo: "Nome (razão social)", valor: f?.nome || "", obrigatorio: true, max: 100, placeholder: "Ex.: Distribuidora Boa Mesa Ltda" },
-      { id: "fantasia", rotulo: "Nome fantasia", valor: f?.fantasia || "", max: 100, placeholder: "Nome usado pela loja (opcional)" },
-      { id: "cnpj", rotulo: "CNPJ ou CPF", valor: formatarDoc(f?.cnpj) || "", max: 20, placeholder: "Opcional" },
+      { id: "fantasia", rotulo: "Nome fantasia (opcional)", valor: f?.fantasia || "", max: 100, placeholder: "Nome usado pela loja" },
+      { id: "cnpj", rotulo: "CNPJ ou CPF (opcional)", valor: formatarDoc(f?.cnpj) || "", max: 20, placeholder: "" },
       { id: "telefone", rotulo: "Telefone / WhatsApp", valor: f?.telefone || "", max: 30 },
       { id: "email", rotulo: "E-mail", valor: f?.email || "", max: 100 },
       { id: "endereco", rotulo: "Endereço", valor: f?.endereco || "", max: 200 },
@@ -365,7 +365,7 @@ function abaMovimentos() {
 }
 
 function listaMovimentos() {
-  if (!est.movs) return `<p class="suave">Carregando...</p>`;
+  if (!est.movs) return `<p class="suave">Carregando…</p>`;
   if (!est.movs.length) return `<p class="suave" style="padding:20px 0;text-align:center">Nenhuma movimentação neste período.</p>`;
   return `
     <div class="tabela-rolagem"><table class="tabela">
@@ -404,7 +404,7 @@ function abaRelatorio() {
 
 function conteudoRelatorio() {
   const r = est.rel;
-  if (!r) return `<p class="suave">Carregando o relatório...</p>`;
+  if (!r) return `<p class="suave">Carregando o relatório…</p>`;
   const t = r.totais;
   const usados = r.itens.filter((i) => i.compras || i.pedidos || i.vendas || i.retiradas || i.saidas || i.perdas || i.sobras);
   return `
@@ -602,7 +602,7 @@ function editorCompra() {
             <div class="fornecedor-novo"><span class="tag tag--laranja">Novo</span><div class="pilha" style="gap:0;min-width:0"><span class="forte corta">${estEsc(c.fornecedorNovo.fantasia || c.fornecedorNovo.nome)}</span><span class="pequeno fraco corta">${formatarDoc(c.fornecedorNovo.cnpj)} · será cadastrado no lançamento</span></div></div>`
           : `<select id="cpFornecedor" class="input" data-compra="fornecedor"><option value="">Sem fornecedor</option>${fornecedores.map((f) => `<option value="${f.id}" ${String(c.fornecedor) === String(f.id) ? "selected" : ""}>${estEsc(f.fantasia || f.nome)}${f.cnpj ? ` · ${formatarDoc(f.cnpj)}` : ""}</option>`).join("")}<option value="novo">+ Cadastrar novo fornecedor</option></select>`}
         </div>
-        <div class="campo"><label for="cpNumero">Nº da nota</label><input id="cpNumero" class="input" data-compra="numero" value="${estEsc(c.numero)}" placeholder="Opcional" maxlength="20"></div>
+        <div class="campo"><label for="cpNumero">Nº da nota <span class="fraco">(opcional)</span></label><input id="cpNumero" class="input" data-compra="numero" value="${estEsc(c.numero)}" maxlength="20"></div>
         <div class="campo"><label for="cpData">Data da compra</label><input id="cpData" class="input" type="date" data-compra="data" value="${c.data || hojeISO()}" max="${hojeISO()}"></div>
       </div>
     </div>
@@ -766,7 +766,7 @@ function telaContagem() {
     </div>
     <div class="card painel-card">
       <div class="painel-card__topo" style="flex-wrap:wrap">
-        <div class="pilha" style="gap:2px"><h3>Contagem <span class="tag tag--cinza">Opcional</span></h3><span class="pequeno suave">Conte apenas os itens que deseja conferir, por exemplo os principais no fechamento. O sistema mostra a quantidade esperada; a diferença é registrada como perda (falta) ou sobra.</span></div>
+        <div class="pilha" style="gap:2px"><h3>Contagem <span class="fraco">(opcional)</span></h3><span class="pequeno suave">Conte apenas os itens que deseja conferir, por exemplo os principais no fechamento. O sistema mostra a quantidade esperada; a diferença é registrada como perda (falta) ou sobra.</span></div>
         <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaContagem" placeholder="Buscar item" value="${estEsc(k.busca)}"></label>
       </div>
       <div class="tabela-rolagem"><table class="tabela tabela--contagem">
@@ -893,7 +893,7 @@ function telaLote() {
 async function salvarLote() {
   const k = est.lote;
   const itens = Object.entries(k.valores).filter(([, v]) => String(v).trim() !== "").map(([id, v]) => ({ item: Number(id), qtd: estQtd(v, estItem(id)?.unidade) }));
-  if (!itens.length) return toast("Informe pelo menos um item ou toque em Cancelar.", "info");
+  if (!itens.length) return toast("Informe pelo menos um item ou use Cancelar.", "info");
   const errado = itens.find((x) => !(x.qtd > 0));
   if (errado) return toast(`${estItem(errado.item).nome}: quantidade inválida`, "info");
   await Fomito.acao("POST", "/estoque/lote", { modo: k.modo, itens });
@@ -908,7 +908,7 @@ async function oferecerContagem() {
   if (!estoqueAuto()) {
     const sim = await Fomito.dialogo({
       titulo: "Houve sobra da retirada de hoje?",
-      texto: "Opcional. Se a sobra voltou para o estoque (ex.: 10 pães, 300 g de carne), registre aqui. Se ficou separada para o dia seguinte, toque em Agora não.",
+      texto: "Opcional. Se a sobra voltou para o estoque (ex.: 10 pães, 300 g de carne), registre aqui. Se ficou separada para o dia seguinte, use Agora não.",
       confirmar: "Registrar sobra", cancelar: "Agora não",
     });
     if (!sim) return;
@@ -930,7 +930,7 @@ async function oferecerContagem() {
 async function salvarContagem() {
   const k = est.contagem;
   const itens = Object.entries(k.valores).filter(([, v]) => String(v).trim() !== "").map(([id, v]) => ({ item: Number(id), contado: estQtd(v, estItem(id)?.unidade) }));
-  if (!itens.length) return toast("Informe a contagem de pelo menos um item ou toque em Cancelar.", "info");
+  if (!itens.length) return toast("Informe a contagem de pelo menos um item ou use Cancelar.", "info");
   const errado = itens.find((x) => !(x.contado >= 0));
   if (errado) return toast(`${estItem(errado.item).nome}: quantidade inválida`, "info");
   const r = await Fomito.acao("POST", "/estoque/contagem", { itens });

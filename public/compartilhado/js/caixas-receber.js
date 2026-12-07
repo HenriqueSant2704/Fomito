@@ -91,13 +91,13 @@
           const cartao = k.sessao ? (k.sessao.credito || 0) + (k.sessao.debito || 0) : s.cartao || 0;
           return `
           <div class="meus-caixas__item">
-            <div class="entre"><span class="forte">${esc(k.nome)}</span><span class="tag tag--${k.aberto ? "verde" : "cinza"}">${k.aberto ? "Aberto" : "Fechado"}</span></div>
+            <div class="entre"><span class="forte">${esc(k.nome)}</span><span class="tag tag--${k.aberto ? "verde" : "cinza"}" ${k.aberto && k.abreEFecha ? `title="A conferência é feita no fechamento, em Caixas."` : ""}>${k.aberto ? (k.abreEFecha ? "Aberto" : "Sempre aberto") : "Fechado"}</span></div>
             <div class="meus-caixas__numeros">
               <div><span class="pequeno suave">Dinheiro</span><strong class="num">${m(s.dinheiro ?? k.saldo)}</strong></div>
               <div><span class="pequeno suave">Cartão</span><strong class="num">${m(cartao)}</strong></div>
               <div><span class="pequeno suave">Pix</span><strong class="num">${m(k.sessao ? k.sessao.pix : s.pix)}</strong></div>
             </div>
-            ${k.aberto ? `<span class="pequeno fraco">${k.abreEFecha ? "A conferência é feita no fechamento, em Caixa › Caixas." : "Permanece sempre aberto."}${k.sessao?.vendas ? ` ${k.sessao.vendas} ${k.sessao.vendas === 1 ? "recebimento" : "recebimentos"} desde que abriu.` : ""}</span>` : `<span class="pequeno fraco">Peça ao responsável que abra este caixa no painel, em Caixa › Caixas. Enquanto isso, escolha outro caixa ao receber.</span>`}
+            ${k.aberto ? (k.sessao?.vendas ? `<span class="pequeno fraco">${k.sessao.vendas} ${k.sessao.vendas === 1 ? "recebimento" : "recebimentos"} desde que abriu.</span>` : "") : `<span class="pequeno fraco">Peça ao responsável que abra este caixa no painel, em Caixas. Enquanto isso, escolha outro caixa ao receber.</span>`}
           </div>`;
         }).join("")}
       </section>`;

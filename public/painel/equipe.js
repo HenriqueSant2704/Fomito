@@ -165,7 +165,7 @@ function linhaPessoa(u, gerir) {
       <td data-rotulo="Acesso">${tagDaPessoa(u, gerir)}</td>
       ${gerir ? `<td class="dir" data-rotulo="Ações"><div class="eq-acoes">
         <button class="btn-icone btn-icone--sm" data-eq-editar-pessoa="${eqEsc(u.usuario)}" aria-label="Editar ${eqEsc(u.nome)}" title="Editar">${icone("editar", "ic--sm")}</button>
-        ${u.perfil !== "admin" ? `<button class="btn-icone btn-icone--sm btn-icone--perigo" data-eq-remover="${eqEsc(u.usuario)}" aria-label="Remover ${eqEsc(u.nome)}" title="Remover acesso">${icone("lixo", "ic--sm")}</button>` : ""}
+        ${u.perfil !== "admin" ? `<button class="btn-icone btn-icone--sm btn-icone--perigo" data-eq-remover="${eqEsc(u.usuario)}" aria-label="Excluir o acesso de ${eqEsc(u.nome)}" title="Excluir acesso">${icone("lixo", "ic--sm")}</button>` : ""}
       </div></td>` : ""}
     </tr>`;
 }
@@ -502,9 +502,9 @@ document.addEventListener("click", async (e) => {
   if (ed) return janelaPessoa((eq.pessoas || []).find((u) => u.usuario === ed.dataset.eqEditarPessoa));
   const rm = e.target.closest("[data-eq-remover]");
   if (rm) {
-    if (!(await Fomito.confirmar("Remover acesso?", `O usuário <b>${eqEsc(rm.dataset.eqRemover)}</b> é desconectado na hora e não consegue mais entrar.`, "Remover acesso"))) return;
+    if (!(await Fomito.confirmar("Excluir acesso?", `O usuário <b>${eqEsc(rm.dataset.eqRemover)}</b> é desconectado na hora e não consegue mais entrar.`, "Excluir acesso"))) return;
     try { await sessao.removerUsuario(rm.dataset.eqRemover); } catch (err) { return toast(err.message, "info"); }
-    toast("Acesso removido", "lixo");
+    toast("Acesso excluído", "lixo");
     await carregarEquipe();
     return desenharEquipe();
   }

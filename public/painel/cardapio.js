@@ -30,7 +30,7 @@ const nomeCategoria = (id) => Fomito.dados.categorias.find((c) => c.id === id)?.
 function renderCardapio() {
   const secao = $('[data-secao="cardapio"].secao');
   if (cardapio.produto) return (secao.innerHTML = editorProduto());
-  const abas = [["produtos", "cardapio", "Produtos"], ["categorias", "grade", "Categorias"], ["adicionais", "mais", "Adicionais"], ["vitrine", "fotos", "Vitrine"]];
+  const abas = [["produtos", "cardapio", "Produtos"], ["categorias", "grade", "Categorias"], ["adicionais", "adicionais", "Adicionais"], ["vitrine", "fotos", "Vitrine"]];
   secao.innerHTML = `
     <nav class="abas">${abas.map(([id, ic, nome]) => `<button class="aba ${cardapio.aba === id ? "ativo" : ""}" data-aba-cardapio="${id}">${icone(ic, "ic--sm")}${nome}</button>`).join("")}</nav>
     ${{ produtos: abaProdutos, categorias: abaCategorias, adicionais: abaAdicionais, vitrine: abaVitrine }[cardapio.aba]()}`;
@@ -217,12 +217,12 @@ function abaCategorias() {
   return `
     <div class="duas-colunas">
       <div class="card painel-card">
-        <div class="painel-card__topo"><h3>Categorias do cardápio</h3><span class="pequeno fraco">A ordem desta lista define a ordem das abas no cardápio</span></div>
+        <div class="painel-card__topo"><h3 title="A ordem desta lista define a ordem das abas no cardápio">Categorias do cardápio</h3></div>
         <div class="lista-ordem">
           ${dados.categorias.map((c, i) => `
             <div class="item-ordem">
               <span class="item-ordem__icone">${icone(c.icone || "cardapio", "ic--sm")}</span>
-              <div class="pilha" style="gap:0;flex:1"><span class="forte">${Fomito.esc(c.nome)}</span><span class="pequeno suave">${dados.produtos.filter((p) => p.cat === c.id).length} produtos</span></div>
+              <div class="pilha" style="gap:0;flex:1"><span class="forte">${Fomito.esc(c.nome)}</span><span class="pequeno suave">${((n) => `${n} ${n === 1 ? "produto" : "produtos"}`)(dados.produtos.filter((p) => p.cat === c.id).length)}</span></div>
               <span class="item-ordem__acoes">
                 <button class="btn-icone btn-icone--sm" data-mover-categoria="${i},-1" ${i === 0 ? "disabled" : ""} aria-label="Subir">${icone("cima", "ic--sm")}</button>
                 <button class="btn-icone btn-icone--sm" data-mover-categoria="${i},1" ${i === dados.categorias.length - 1 ? "disabled" : ""} aria-label="Descer">${icone("baixo", "ic--sm")}</button>
@@ -236,26 +236,24 @@ function abaCategorias() {
         <h3>Nova categoria</h3>
         <div class="campo"><label for="novaCategoria">Nome</label>
           <div class="nova-categoria">
-            <button class="nova-categoria__icone" id="iconeNovaCategoria" data-escolher-icone-nova title="Trocar o ícone" aria-label="Trocar o ícone">${icone(cardapio.iconeNova || "cardapio")}</button>
+            <button class="nova-categoria__icone" id="iconeNovaCategoria" data-escolher-icone-nova title="O ícone é sugerido pelo nome. Clique para escolher outro." aria-label="Trocar o ícone">${icone(cardapio.iconeNova || "cardapio")}</button>
             <input id="novaCategoria" class="input" placeholder="Ex.: Marmitas, Pizzas, Açaí" value="${cardapio.nomeNova || ""}">
           </div>
-          <span class="pequeno fraco">O ícone é sugerido pelo nome. Toque nele para escolher outro.</span>
         </div>
-        <button class="btn btn--primario" data-criar-categoria>${icone("mais", "ic--sm")} Criar categoria</button>
-        <p class="pequeno suave">Em seguida, cadastre os produtos nela. Categorias sem produtos não aparecem para o cliente.</p>
+        <button class="btn btn--primario" data-criar-categoria title="Em seguida, cadastre os produtos nela. Categorias sem produtos não aparecem para o cliente.">${icone("mais", "ic--sm")} Criar categoria</button>
       </div>
     </div>`;
 }
 
 function abaAdicionais() {
   return `
-    ${estoqueLigado() ? `<p class="suave pequeno">Toque em ${icone("estoque", "ic--sm")} para informar o consumo de estoque de cada adicional (ex.: Bacon = 30 g de bacon).</p>` : ""}
+
     <div class="grade-adicionais">
       ${dados.categorias.map((c) => `
         <div class="card painel-card">
           <div class="painel-card__topo"><h3 class="linha" style="gap:8px">${icone(c.icone || "cardapio", "ic--sm")}${Fomito.esc(c.nome)}</h3><button class="btn btn--contorno btn--sm" data-novo-adicional="${Fomito.esc(c.id)}">${icone("mais", "ic--sm")} Adicional</button></div>
           ${(dados.adicionais[c.id] || []).map((a) => `
-            <div class="config-pag"><span class="pilha" style="gap:1px"><span>${a.nome}</span>${estoqueLigado() ? adicionalNoEstoque(a) : ""}</span><span class="linha" style="gap:8px"><span class="num suave">+ ${moeda(a.preco)}</span>${estoqueLigado() ? `<button class="btn-icone" data-estoque-adicional="${c.id},${a.id}" aria-label="Vincular ${Fomito.esc(a.nome)} ao estoque" title="Consumo de estoque deste adicional">${icone("estoque", "ic--sm")}</button>` : ""}<button class="btn-icone" data-remover-adicional="${c.id},${a.id}" aria-label="Remover ${Fomito.esc(a.nome)}">${icone("lixo", "ic--sm")}</button></span></div>`).join("")
+            <div class="config-pag"><span class="pilha" style="gap:1px"><span>${a.nome}</span>${estoqueLigado() ? adicionalNoEstoque(a) : ""}</span><span class="linha" style="gap:8px"><span class="num suave">+ ${moeda(a.preco)}</span>${estoqueLigado() ? `<button class="btn-icone" data-estoque-adicional="${c.id},${a.id}" aria-label="Vincular ${Fomito.esc(a.nome)} ao estoque" title="Consumo de estoque deste adicional (ex.: Bacon = 30 g de bacon)">${icone("estoque", "ic--sm")}</button>` : ""}<button class="btn-icone" data-remover-adicional="${c.id},${a.id}" aria-label="Excluir ${Fomito.esc(a.nome)}" title="Excluir">${icone("lixo", "ic--sm")}</button></span></div>`).join("")
             || `<p class="pequeno fraco">Nenhum adicional nesta categoria.</p>`}
         </div>`).join("")}
     </div>`;
@@ -306,7 +304,6 @@ function abaVitrine() {
   const slides = dados.lanchonete.vitrine;
   const total = slides.length;
   return `
-    <p class="suave pequeno">As imagens da vitrine aparecem no topo do cardápio e alternam automaticamente a cada 5 segundos, nesta ordem. Use as setas ou selecione o número para alterar a posição. Use fotos na horizontal (1200 × 800).</p>
     <div class="grade-vitrine">
       ${slides.map((v, i) => `
         <div class="card slide-card ${v.oculto ? "slide-card--oculta" : ""}">
@@ -315,7 +312,7 @@ function abaVitrine() {
             <div class="slide-card__texto">${v.selo ? `<em class="slide-card__selo">${escTexto(v.selo)}</em>` : ""}<strong>${Fomito.esc(v.titulo)}</strong><span>${Fomito.esc(v.texto)}</span></div></div>
           ${v.produto ? `<span class="pequeno suave" style="padding:8px 12px 0;display:flex;gap:6px;align-items:center">${icone("seta", "ic--sm")}Abre: ${Fomito.produto(v.produto)?.nome || "produto removido"}</span>` : ""}
           <div class="slide-card__acoes">
-            <label class="interruptor" title="Mostrar no cardápio"><input type="checkbox" data-mostrar-slide="${i}" ${v.oculto ? "" : "checked"}><span></span></label>
+            <label class="linha pequeno" style="gap:8px" title="Mostrar esta imagem no cardápio"><span class="interruptor"><input type="checkbox" data-mostrar-slide="${i}" ${v.oculto ? "" : "checked"} aria-label="Mostrar no cardápio"><span></span></span>Mostrar</label>
             <span class="linha" style="gap:4px">
               <button class="btn-icone" data-editar-slide="${i}" aria-label="Editar título, frase e selo">${icone("editar", "ic--sm")}</button>
               <button class="btn-icone" data-remover-slide="${i}" aria-label="Remover">${icone("lixo", "ic--sm")}</button>
@@ -332,7 +329,7 @@ function abaVitrine() {
             </span>
           </div>
         </div>`).join("")}
-      <label class="card slide-card slide-card--nova" for="novoSlide">${icone("fotos")}<b>Adicionar imagem</b><span class="pequeno suave">Título, frase e selo aparecem por cima</span></label>
+      <label class="card slide-card slide-card--nova" for="novoSlide" title="As imagens da vitrine aparecem no topo do cardápio e alternam a cada 5 segundos, nesta ordem. Use fotos na horizontal (1200 × 800). Título, frase e selo aparecem por cima.">${icone("fotos")}<b>Adicionar imagem</b><span class="pequeno suave">Foto na horizontal (1200 × 800)</span></label>
       <input type="file" id="novoSlide" accept="image/*" hidden>
     </div>`;
 }
@@ -442,7 +439,7 @@ function editorProduto() {
             <div class="campo"><label for="pNome">Nome do produto</label><input id="pNome" class="input" data-campo="nome" value="${Fomito.esc(p.nome)}" placeholder="Ex.: X-Salada"></div>
             <div class="campo"><label for="pCat">Categoria</label><select id="pCat" class="input" data-campo="cat">${dados.categorias.map((c) => `<option value="${Fomito.esc(c.id)}" ${c.id === p.cat ? "selected" : ""}>${Fomito.esc(c.nome)}</option>`).join("")}</select></div>
             <div class="campo"><label for="pPreco">Preço</label><div class="campo-moeda"><span>R$</span><input id="pPreco" class="input" data-campo="preco" inputmode="decimal" value="${p.preco ? p.preco.toFixed(2).replace(".", ",") : ""}" placeholder="0,00" ${p.tamanhos.length ? "disabled" : ""}></div><span class="pequeno suave" id="dicaPreco" ${p.tamanhos.length ? "" : "hidden"}>Cada tamanho tem preço próprio (consulte Tamanhos, logo abaixo).</span></div>
-            <div class="campo" style="grid-column:1/-1"><label for="pDesc">Descrição (exibida no cardápio)<span class="fraco" id="contaDesc">${p.desc.length}/200</span></label><textarea id="pDesc" class="input" rows="3" maxlength="200" data-campo="desc" placeholder="Composição, tamanho e diferenciais do produto. Ex.:arroz, feijão tropeiro, mandioca e vinagrete.">${p.desc}</textarea></div>
+            <div class="campo" style="grid-column:1/-1"><label for="pDesc" class="entre" title="Exibida no cardápio">Descrição <span class="fraco pequeno num" id="contaDesc">${p.desc.length}/200</span></label><textarea id="pDesc" class="input" rows="3" maxlength="200" data-campo="desc" placeholder="Composição, tamanho e diferenciais do produto. Ex.:arroz, feijão tropeiro, mandioca e vinagrete.">${p.desc}</textarea></div>
           </div>
         </div>
 
@@ -506,7 +503,7 @@ function cartaoTamanhos() {
       <span class="pequeno suave">${t.length === 1
         ? "Com apenas um tamanho, ele é selecionado automaticamente e aparece no nome do item no pedido (ex.: “Suco de goiaba 300 ml”)."
         : "O cliente escolhe 1 tamanho (obrigatório) e paga o preço correspondente. No cardápio aparece “a partir de” com o menor preço, e o pedido chega à cozinha com o tamanho no nome (ex.: “Suco de laranja 1 litro”)."}</span>`
-      : `<p class="pequeno fraco">Este produto tem preço único. Toque em “Tamanho” se ele for vendido em tamanhos diferentes.</p>`}`;
+      : `<p class="pequeno fraco">Preço único.</p>`}`;
 }
 
 /** Depois de mexer nos tamanhos: o campo Preço fica com o menor (e travado) e a prévia acompanha */
@@ -545,7 +542,7 @@ function cartaoFicha() {
       <div class="ficha">
         <div class="ficha__linha ficha__linha--titulo"><span>Item do estoque</span><span>Quantidade</span><span>Nome exibido</span><span>Para o cliente</span><span></span></div>
         ${p.ficha.map((l, i) => linhaFicha(l, i)).join("")}
-      </div>` : `<p class="pequeno fraco">Nenhum ingrediente. Toque em “Ingrediente” para montar a ficha.</p>`}
+      </div>` : `<p class="pequeno fraco">Nenhum ingrediente.</p>`}
     <div class="ficha__rodape" id="custoFicha">${custoFicha()}</div>`;
 }
 
@@ -592,7 +589,7 @@ function cartaoIngredientes(p) {
             </div>
             <button class="btn-icone btn-icone--sm" data-tirar-ficha="${i}" aria-label="Remover ingrediente" title="Remover">${icone("lixo", "ic--sm")}</button>
           </div>`).join("")}
-      </div>` : `<p class="pequeno fraco">Nenhum ingrediente. Toque em “Ingrediente” para adicionar.</p>`}`;
+      </div>` : `<p class="pequeno fraco">Nenhum ingrediente.</p>`}`;
 }
 
 /* Custo do produto pela ficha (custo médio das compras) e a margem sobre o preço */
@@ -623,7 +620,7 @@ function cartaoAdicionaisProduto() {
   return `
     <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Adicionais</h3><span class="pequeno suave">Itens opcionais cobrados à parte (ex.: bacon extra). Mantenha marcados apenas os que este produto oferece.</span></div><button class="link pequeno" data-ir-adicionais style="white-space:nowrap">Gerenciar adicionais</button></div>
     ${daCategoria.map((a) => `<label class="config-pag check-linha"><span class="linha" style="gap:10px"><input type="checkbox" data-adicional-cat="${a.id}" ${p.adicionaisFora.includes(a.id) ? "" : "checked"}> ${a.nome}</span><span class="num suave">+ ${moeda(a.preco)}</span></label>`).join("")
-      || `<p class="pequeno fraco">A categoria ${nomeCategoria(p.cat)} ainda não tem adicionais. Para criar, toque em “Gerenciar adicionais”.</p>`}`;
+      || `<p class="pequeno fraco">A categoria ${nomeCategoria(p.cat)} ainda não tem adicionais.</p>`}`;
 }
 
 /* Item incluso no preço: o cliente escolhe 1 produto de outra categoria sem pagar a mais
@@ -844,7 +841,7 @@ document.addEventListener("click", async (e) => {
     dados.adicionais[cat] = (dados.adicionais[cat] || []).filter((a) => a.id !== id);
     await Fomito.salvarCardapio();
     renderCardapio();
-    return toast("Adicional removido", "lixo");
+    return toast("Adicional excluído", "lixo");
   }
   if (alvo("[data-mover-slide]")) {
     const [i, passo] = alvo("[data-mover-slide]").dataset.moverSlide.split(",").map(Number);

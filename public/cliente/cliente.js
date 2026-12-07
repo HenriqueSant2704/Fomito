@@ -345,8 +345,7 @@ function abrirProduto(id) {
 
       ${tamanhos.length ? `
         <div class="detalhe__bloco" id="blocoTamanho">
-          <h3>${tamanhos.length > 1 ? `Escolha o tamanho <span class="selo-obrigatorio">Obrigatório</span>` : "Tamanho"}</h3>
-          ${tamanhos.length > 1 ? `<p class="pequeno fraco" style="margin:-4px 0 2px">Escolha 1 · cada tamanho tem o seu preço</p>` : ""}
+          <h3 ${tamanhos.length > 1 ? `title="Escolha 1. Cada tamanho tem o seu preço."` : ""}>${tamanhos.length > 1 ? `Escolha o tamanho <span class="selo-obrigatorio">Obrigatório</span>` : "Tamanho"}</h3>
           <div id="tamanhos">
             ${tamanhos.map((t) => `
               <label class="adicional adicional--radio"><input type="radio" name="tamanho" value="${escA(t.id)}" ${escolha.tam === t.id ? "checked" : ""}><span>${escA(Fomito.nomeTamanho(t))}</span><span class="num forte">${moeda(t.preco)}</span></label>`).join("")}
@@ -354,17 +353,15 @@ function abrirProduto(id) {
         </div>` : ""}
 
       <div class="detalhe__bloco" ${p.ingredientes.length ? "" : "hidden"}>
-        <h3>O que vem</h3>
-        ${podeTirar.length ? `<p class="pequeno fraco" style="margin:-4px 0 2px">Toque no ingrediente que deseja remover <span class="fraco">(opcional)</span></p>` : ""}
-        <div class="ingredientes" id="ingredientes">${p.ingredientes.map((i) => fixos.includes(i)
+        <h3 ${podeTirar.length ? `title="Selecione o ingrediente que deseja remover (opcional)."` : ""}>O que vem</h3>
+        <div class="ingredientes" id="ingredientes" ${podeTirar.length ? `role="group" aria-label="Selecione o ingrediente que deseja remover (opcional)"` : ""}>${p.ingredientes.map((i) => fixos.includes(i)
           ? `<span class="ingrediente ingrediente--fixo">${i}</span>`
           : `<button type="button" class="ingrediente" data-ingrediente="${i.replace(/"/g, "&quot;")}" aria-pressed="false">${i}</button>`).join("")}</div>
       </div>
 
       ${opcoesIncluso.length ? `
         <div class="detalhe__bloco" id="blocoIncluso">
-          <h3>${escA(p.escolha.titulo)} <span class="selo-obrigatorio">Obrigatório</span></h3>
-          <p class="pequeno fraco" style="margin:-4px 0 2px">Escolha 1 · incluso no preço, sem custo adicional</p>
+          <h3 title="Escolha 1. Incluso no preço, sem custo adicional.">${escA(p.escolha.titulo)} <span class="selo-obrigatorio">Obrigatório</span></h3>
           <div id="incluso">
             ${opcoesIncluso.map((o) => `
               <label class="adicional adicional--radio"><input type="radio" name="incluso" value="${o.id}"><span>${escA(o.nome)}</span><span class="suave pequeno">incluso</span></label>`).join("")}
@@ -373,8 +370,7 @@ function abrirProduto(id) {
 
       ${extras.length ? `
         <div class="detalhe__bloco">
-          <h3>${opcoesIncluso.length ? "Deseja acrescentar algo?" : "Adicionais"} <span class="pequeno fraco" style="font-weight:400">Opcional</span></h3>
-          <p class="pequeno fraco" style="margin:-4px 0 2px">Use o botão + para escolher a quantidade de cada adicional.</p>
+          <h3 title="Use o botão + para escolher a quantidade de cada adicional.">${opcoesIncluso.length ? "Deseja acrescentar algo?" : "Adicionais"} <span class="fraco" style="font-weight:400">(opcional)</span></h3>
           <div id="adicionais">
             ${extras.map((a) => Fomito.adicionalQtdHtml(a, 0)).join("")}
           </div>
@@ -568,8 +564,7 @@ function renderCarrinho() {
   $("#resumoCarrinho").hidden = false;
   $("#resumoCarrinho").innerHTML = `
     <div class="entre linha-total"><span class="forte">Subtotal</span><span class="preco">${moeda(subtotal())}</span></div>
-    <span class="pequeno fraco">A forma de recebimento é escolhida na próxima etapa.</span>
-    <button class="btn btn--primario btn--bloco" data-ir="checkout">Continuar</button>`;
+    <button class="btn btn--primario btn--bloco" data-ir="checkout" title="A forma de recebimento é escolhida na próxima etapa.">Continuar</button>`;
 }
 
 /* Etapa 5 · lote 5b: a taxa de entrega que o resumo MOSTROU (taxaMostrada) é a que vai no taxaVista.
@@ -708,7 +703,7 @@ function renderCheckout() {
         </button>
         <button class="modo-card ${estado.modo === "local" ? "ativo" : ""}" data-modo="local">
           <span class="modo-card__icone">${icone("local")}</span>
-          <b>Comer no local</b><span>Abre a comanda da mesa</span>
+          <b>Mesa</b><span>Abre a comanda da mesa</span>
         </button>
       </div>
     </div>`}
@@ -758,7 +753,7 @@ function blocoCliente() {
     <div class="bloco">
       <h3 class="bloco__titulo">${icone("pin")} Entregar em</h3>
       ${topo}
-      <p class="pequeno suave">Você ainda não possui endereço salvo. Cadastre um agora; ele ficará disponível nos próximos pedidos.</p>
+      <p class="pequeno suave">Nenhum endereço salvo.</p>
       ${formEndereco("Casa")}
       <p class="form-erro" id="erroCadastro" hidden></p>
       <button class="btn btn--secundario btn--bloco" id="salvarPrimeiroEndereco">${icone("check", "ic--sm")} Salvar endereço</button>
@@ -1194,15 +1189,14 @@ function blocoLocal() {
 function blocoQuemPede() {
   if (estado.cliente) return `
     <div class="bloco">
-      <h3 class="bloco__titulo">${icone("usuario")} Quem está pedindo?</h3>
+      <h3 class="bloco__titulo" title="Seu nome aparecerá no pedido para o garçom. Avisaremos pelo WhatsApp quando estiver pronto.">${icone("usuario")} Quem está pedindo?</h3>
       ${cartaoQuemEsta()}
-      <span class="pequeno fraco">Seu nome aparecerá no pedido para o garçom. Avisaremos pelo WhatsApp quando estiver pronto.</span>
     </div>`;
   return `
     <div class="bloco">
       <h3 class="bloco__titulo">${icone("usuario")} Quem está pedindo?</h3>
-      <div class="campo"><label for="nomeLocal">Seu nome</label><input id="nomeLocal" class="input" autocomplete="name" placeholder="Nome ou apelido" maxlength="60" value="${comandas.esc(estado.nomeLocal)}"><span class="pequeno fraco">Aparece no pedido para que o garçom saiba de quem é.</span></div>
-      <button class="entrar-opcional" data-entrar-cliente>${icone("usuario", "ic--sm")}<span><b>Entrar com o celular</b><br><span class="fraco">Opcional: receba avisos pelo WhatsApp e mantenha o pedido salvo na sua conta</span></span></button>
+      <div class="campo"><label for="nomeLocal" title="Aparece no pedido para que o garçom saiba de quem é.">Seu nome</label><input id="nomeLocal" class="input" autocomplete="name" placeholder="Nome ou apelido" maxlength="60" value="${comandas.esc(estado.nomeLocal)}"></div>
+      <button class="entrar-opcional" data-entrar-cliente title="Receba avisos pelo WhatsApp e mantenha o pedido salvo na sua conta.">${icone("usuario", "ic--sm")}<span><b>Entrar com o celular</b> <span class="fraco">(opcional)</span></span></button>
     </div>`;
 }
 
@@ -1294,14 +1288,13 @@ function renderAcompanhamento() {
   if (antigos.length) partes.push(listaAnteriores(antigos));
   /* Em cima: de quem são os pedidos (a conta), ou o pedido para entrar */
   const conta = estado.cliente ? `
-    <div class="card conta-pedidos">${cartaoQuemEsta()}<span class="pequeno fraco">Seus pedidos ficam salvos na sua conta, em qualquer aparelho.</span></div>` : `
+    <div class="card conta-pedidos" title="Seus pedidos ficam salvos na sua conta, em qualquer aparelho.">${cartaoQuemEsta()}</div>` : `
     <div class="card conta-pedidos conta-pedidos--entrar conta-pedidos--bloqueio">
       <span class="conta-pedidos__icone">${icone("cadeado")}</span>
       <div class="pilha" style="gap:4px;align-items:center;text-align:center">
         <span class="forte">Para ver os seus pedidos, entre na sua conta</span>
-        <span class="pequeno suave">Entre com o seu celular e a sua senha. Seus pedidos e avaliações ficam salvos na conta, em qualquer aparelho.</span>
       </div>
-      <button class="btn btn--primario btn--bloco" data-entrar-cliente="pedidos">Entrar</button>
+      <button class="btn btn--primario btn--bloco" data-entrar-cliente="pedidos" title="Entre com o seu celular e a sua senha. Seus pedidos e avaliações ficam salvos na conta, em qualquer aparelho.">Entrar</button>
     </div>`;
   /* Embaixo: falar com a loja (ligar ou WhatsApp), já citando o pedido em andamento */
   const contato = contatoDaLoja();
@@ -1328,7 +1321,7 @@ function telaComanda(c) {
       ${c.nome ? `<div class="entre pequeno"><span class="suave">Responsável</span><b>${comandas.esc(c.nome)}</b></div>` : ""}
       ${comandas.integrantes(c).length > 1 ? `<div class="entre pequeno"><span class="suave">Pediram</span><span style="text-align:right">${comandas.integrantes(c).map(comandas.esc).join(", ")}</span></div>` : ""}
       ${c.palavra ? `
-        <div class="palavra-cliente palavra-cliente--grande">${icone("cadeado", "ic--sm")}<span>Palavra-chave da mesa: <b>${comandas.esc(c.palavra)}</b><br><span class="pequeno fraco">Seus acompanhantes precisam dela para pedir nesta comanda. Somente o garçom pode alterá-la.</span></span></div>` : ""}
+        <div class="palavra-cliente palavra-cliente--grande" title="Seus acompanhantes precisam dela para pedir nesta comanda. Somente o garçom pode alterá-la.">${icone("cadeado", "ic--sm")}<span>Palavra-chave da mesa: <b>${comandas.esc(c.palavra)}</b></span></div>` : ""}
     </div>
     <div class="card rodadas">
       ${c.rodadas.map((r, i) => {
@@ -1484,7 +1477,7 @@ function listaAnteriores(lista) {
         const titulo = a.tipo === "comanda" ? `Comanda · ${comandas.mesaTexto(a.f.mesa)}` : TITULO_TIPO[a.tipo];
         const itens = a.p ? Fomito.pedidos.qtdItens(a.p) : comandas.qtdItens(a.f);
         const total = a.p ? a.p.total : a.f.total;
-        const tag = cancelado ? ["vermelho", "Cancelado"] : a.tipo === "comanda" ? ["verde", "Paga"] : a.tipo === "retirada" ? ["verde", "Retirado"] : ["verde", "Entregue"];
+        const tag = cancelado ? ["vermelho", "Cancelado"] : a.tipo === "comanda" ? ["verde", "Paga"] : a.tipo === "retirada" ? ["verde", "Concluído"] : ["verde", "Entregue"];
         return `
         <button class="card anterior" data-ver-pedido="${a.chave}">
           <span class="anterior__icone">${icone(ICONE_TIPO[a.tipo], "ic--sm")}</span>
@@ -1520,7 +1513,7 @@ function abrirDetalhePedido(chave) {
       : `${formas[p.pag] || "-"}${p.pag === "dinheiro" && p.troco ? ` · troco para ${moeda(p.troco)}` : ""}`;
     corpo = `
       <div class="detalhe-cabeca">
-        <span class="tag tag--${p.status === "cancelado" ? "vermelho" : "verde"}">${p.status === "cancelado" ? "Cancelado" : retirada ? "Retirado" : "Entregue"}</span>
+        <span class="tag tag--${p.status === "cancelado" ? "vermelho" : "verde"}">${p.status === "cancelado" ? "Cancelado" : retirada ? "Concluído" : "Entregue"}</span>
         <span class="pequeno suave">${dataHora(p.criadoEm)}</span>
       </div>
       ${p.status === "cancelado" ? `<div class="detalhe-bloco"><span class="rotulo">Motivo do cancelamento</span>${motivoDoCancelamento(p) || `<span class="pequeno suave">A loja cancelou este pedido.</span>`}</div>` : ""}
@@ -1591,7 +1584,7 @@ async function liberarComanda() {
       topo: erro ? `<div class="aviso aviso--erro">${icone("info", "ic--sm")}<span>${comandas.esc(erro)}</span></div>` : "",
       texto: "Informe a palavra-chave para liberar a comanda. Ela aparece no celular de quem abriu a comanda e também pode ser solicitada ao garçom.",
       campos: [{ id: "palavra", rotulo: "Palavra-chave", placeholder: "Ex.: batata", obrigatorio: true, max: 20 }],
-      confirmar: "Liberar comanda", cancelar: "Voltar", perigo: false,
+      confirmar: "Liberar comanda", cancelar: "Cancelar", perigo: false,
     }, (camada) => {
       const campo = camada.querySelector('[data-campo-dialogo="palavra"]');
       Object.assign(campo, { autocapitalize: "none", spellcheck: false });
@@ -2182,7 +2175,7 @@ async function abrirComentarios(produto) {
         <div class="nota-geral__numero"><b>${Fomito.notaTexto(resumo.media)}</b>${Fomito.estrelas(resumo.media)}<span class="pequeno suave">${Fomito.qtdAvaliacoes(resumo.total)}${produto ? "" : " de pedidos"}</span></div>
         ${dist ? `<div class="nota-geral__barras">${[5, 4, 3, 2, 1].map((n) => `<div class="barra-nota"><span>${n}</span>${ESTRELA_MINI}<span class="barra-nota__trilho"><span style="width:${resumo.total ? Math.round((dist[n - 1] / resumo.total) * 100) : 0}%"></span></span></div>`).join("")}</div>` : `<span class="pequeno suave">${escA(nome || "")}</span>`}
       </div>
-      <div class="pilha lista-comentarios" style="gap:0"><p class="pequeno suave">Carregando os comentários...</p></div>
+      <div class="pilha lista-comentarios" style="gap:0"><p class="pequeno suave">Carregando os comentários…</p></div>
     </div>`;
   document.body.appendChild(camada);
   camada.addEventListener("click", (e) => { if (e.target === camada || e.target.closest("[data-fechar]")) camada.remove(); });
@@ -2254,7 +2247,6 @@ function conviteAvaliar() {
       <div class="pilha" style="gap:2px">
         <span class="rotulo">${a.rotulo} ${Fomito.avaliacoes.quando(a.fim)}</span>
         <b class="convite-avaliar__titulo">Como estava o seu pedido?</b>
-        <span class="pequeno suave">Toque nas estrelas para avaliar. Sua opinião nos ajuda a melhorar.</span>
       </div>
       <div class="convite-avaliar__estrelas" role="group" aria-label="Dar nota de 1 a 5">
         ${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-avaliar="${a.chave}" data-nota="${n}" aria-label="${n} ${n === 1 ? "estrela" : "estrelas"}: ${Fomito.NOMES_NOTA[n]}">${ESTRELA_MINI}</button>`).join("")}
@@ -2282,7 +2274,6 @@ function blocoAvaliacao(chave) {
   if (!podeAvaliar(a)) return "";
   return `
     <div class="detalhe-bloco"><span class="rotulo">Avaliação</span>
-      <span class="pequeno suave">Dê sua nota e, se desejar, deixe um comentário. Sua opinião ajuda outros clientes.</span>
       <button type="button" class="btn btn--primario" data-avaliar="${chave}">${ESTRELA_MINI} Avaliar ${chave[0] === "c" ? "esta comanda" : "este pedido"}</button>
     </div>`;
 }
@@ -2323,18 +2314,17 @@ function abrirAvaliacao(chave, { nota = null } = {}) {
       <div class="avaliar__geral">
         <span class="forte">Qual a sua nota para o pedido?</span>
         <div class="avaliar__estrelas" role="group" aria-label="Nota do pedido">${estrelasBotoes(escolha.nota, "data-nota-geral")}</div>
-        <span class="avaliar__nome" id="nomeNota">${escolha.nota ? Fomito.NOMES_NOTA[escolha.nota] : "Toque nas estrelas"}</span>
+        <span class="avaliar__nome" id="nomeNota">${escolha.nota ? Fomito.NOMES_NOTA[escolha.nota] : "Escolha de 1 a 5 estrelas"}</span>
       </div>
       ${produtos.length > 1 ? `
         <div class="avaliar__itens">
-          <span class="forte">Nota por item <span class="pequeno fraco" style="font-weight:400">Opcional</span></span>
+          <span class="forte">Nota por item <span class="fraco" style="font-weight:400">(opcional)</span></span>
           ${produtos.map(([id, nomeItem]) => `
             <div class="avaliar__item"><span>${escA(nomeItem)}</span><div class="avaliar__estrelas avaliar__estrelas--p" data-item="${id}">${estrelasBotoes(escolha.itens[id] || 0, "data-nota-item")}</div></div>`).join("")}
         </div>` : ""}
       <div class="campo">
-        <label for="comentarioAvaliacao">Comentário ou sugestão <span class="fraco" style="font-weight:400">(opcional)</span></label>
+        <label for="comentarioAvaliacao" title="Seu comentário aparece no cardápio só com o primeiro nome e a inicial do sobrenome.">Comentário ou sugestão <span class="fraco" style="font-weight:400">(opcional)</span></label>
         <textarea id="comentarioAvaliacao" class="input" rows="4" maxlength="600" placeholder="Conte o que achou do sabor, do atendimento e da entrega. Sugestões são bem-vindas.">${escA(antes?.comentario || "")}</textarea>
-        <span class="pequeno fraco">Seu comentário aparece no cardápio só com o primeiro nome e a inicial do sobrenome.</span>
       </div>
       <p class="form-erro" hidden></p>
       <button type="submit" class="btn btn--primario btn--bloco" ${escolha.nota ? "" : "disabled"}>${antes ? "Salvar avaliação" : "Enviar avaliação"}</button>
@@ -2374,7 +2364,7 @@ function abrirAvaliacao(chave, { nota = null } = {}) {
     if (!escolha.nota) return;
     const botao = $("[type=submit]", camada);
     botao.disabled = true;
-    botao.textContent = "Enviando...";
+    botao.textContent = "Enviando…";
     try {
       const num = chave.slice(1);
       await Fomito.api("POST", chave[0] === "c" ? `/avaliacoes/comanda/${num}` : `/avaliacoes/${num}`, {

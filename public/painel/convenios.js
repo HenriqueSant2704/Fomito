@@ -23,7 +23,7 @@ async function carregarConvenios() {
 
 /* ---------- 1. LISTA ---------- */
 function renderConvenios() {
-  if (!listaConvenios) $('[data-secao="convenios"].secao').innerHTML = `<p class="suave">Carregando os convênios...</p>`;
+  if (!listaConvenios) $('[data-secao="convenios"].secao').innerHTML = `<p class="suave">Carregando os convênios…</p>`;
   else desenharConvenios();
   carregarConvenios();
 }
@@ -71,7 +71,7 @@ function linhaConvenio(c) {
       <td class="num" data-rotulo="Última compra">${c.ultimaCompra ? dataCurta(c.ultimaCompra) : "—"}</td>
       <td data-rotulo="Situação">${c.ativo ? `<span class="tag tag--verde">Ativo</span>` : `<span class="tag tag--cinza">Desativado</span>`}</td>
       <td class="dir" data-rotulo="Ações"><div class="conv-acoes">
-        <button class="btn btn--contorno btn--sm" data-extrato="${c.telefone}" title="Extrato de ${escConv(c.nome)}">${icone("conta", "ic--sm")} Extrato</button>
+        <button class="btn btn--contorno btn--sm" data-extrato="${c.telefone}" title="Extrato de ${escConv(c.nome)}">${icone("nota", "ic--sm")} Extrato</button>
         ${c.devido > 0.005 ? `<button class="btn btn--primario btn--sm" data-receber-convenio="${c.telefone}" title="Receber pagamento de ${escConv(c.nome)}"><span>Receber<span class="conv-acoes__mais"> pagamento</span></span></button>` : ""}
         ${pode("convenios.gerenciar") ? `<button class="btn-icone btn-icone--sm" data-editar-convenio="${c.telefone}" aria-label="Editar convênio" title="Editar convênio">${icone("editar", "ic--sm")}</button>` : ""}
       </div></td>
@@ -292,7 +292,7 @@ async function abrirExtrato(telefone) {
       if (whats.disabled) return;
       const original = whats.innerHTML;
       whats.disabled = true;
-      whats.innerHTML = `${icone("relogio", "ic--sm")} Enviando...`;
+      whats.innerHTML = `${icone("relogio", "ic--sm")} Enviando…`;
       try {
         await Fomito.api("POST", `/convenios/${x.telefone}/enviar`, { texto: textoExtrato(x, mesExtrato) });
         whats.innerHTML = `${icone("check", "ic--sm")} Enviado`;

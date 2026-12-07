@@ -27,7 +27,7 @@ async function carregarAvaliacoes() {
   if (!$('[data-secao="avaliacoes"].secao').hidden) desenharAvaliacoes();
 }
 function renderAvaliacoes() {
-  if (!dadosAvaliacoes) $('[data-secao="avaliacoes"].secao').innerHTML = `<p class="suave">Carregando as avaliações...</p>`;
+  if (!dadosAvaliacoes) $('[data-secao="avaliacoes"].secao').innerHTML = `<p class="suave">Carregando as avaliações…</p>`;
   else desenharAvaliacoes();
   carregarAvaliacoes();
 }
@@ -45,24 +45,21 @@ function kpisAvaliacoes(lista, concluidos30) {
   return `
     <div class="kpis">
       <div class="card kpi kpi--nota">
-        <div class="kpi__rotulo">Nota média${icone("estrela")}</div>
-        <div class="linha" style="gap:10px;align-items:center"><div class="kpi__valor">${total ? Fomito.notaTexto(media) : "-"}</div>${Fomito.estrelas(media)}</div>
-        <span class="pequeno suave">de 5 estrelas</span>
+        <div class="kpi__rotulo" title="De 0 a 5 estrelas">Nota média${icone("estrela", "ic--sm")}</div>
+        <div class="linha" style="gap:10px;align-items:center"><div class="kpi__valor num">${total ? Fomito.notaTexto(media) : "-"}</div>${Fomito.estrelas(media)}</div>
       </div>
-      <div class="card kpi">
-        <div class="kpi__rotulo">Avaliações${icone("pedidos")}</div>
-        <div class="kpi__valor">${total}</div>
-        <span class="pequeno suave">${ultimos30.length} nos últimos 30 dias · ${comComentario} com comentário</span>
+      <div class="card kpi" title="${ultimos30.length} nos últimos 30 dias · ${comComentario} com comentário">
+        <div class="kpi__rotulo">Avaliações${icone("comentario", "ic--sm")}</div>
+        <div class="kpi__valor num">${total}</div>
+        <span class="pequeno suave">${ultimos30.length} em 30 dias</span>
       </div>
-      <div class="card kpi">
-        <div class="kpi__rotulo">Clientes satisfeitos${icone("check")}</div>
-        <div class="kpi__valor">${total ? `${satisfeitos}%` : "-"}</div>
-        <span class="pequeno suave">deram 4 ou 5 estrelas</span>
+      <div class="card kpi" title="Deram 4 ou 5 estrelas">
+        <div class="kpi__rotulo">Clientes satisfeitos${icone("check", "ic--sm")}</div>
+        <div class="kpi__valor num">${total ? `${satisfeitos}%` : "-"}</div>
       </div>
-      <div class="card kpi">
-        <div class="kpi__rotulo">Quem avalia${icone("pessoas")}</div>
-        <div class="kpi__valor">${concluidos30 ? `${resposta}%` : "-"}</div>
-        <span class="pequeno suave">dos ${concluidos30} pedidos entregues em 30 dias</span>
+      <div class="card kpi" title="Dos ${concluidos30} pedidos concluídos nos últimos 30 dias">
+        <div class="kpi__rotulo">Quem avalia${icone("pessoas", "ic--sm")}</div>
+        <div class="kpi__valor num">${concluidos30 ? `${resposta}%` : "-"}</div>
       </div>
     </div>`;
 }
@@ -147,7 +144,7 @@ function blocoListaAvaliacoes(lista) {
               <div class="av-item__itens">${(a.itens || []).map((i) => `<span class="av-chip">${escAv(i.nome)}${i.nota ? ` ${Fomito.estrelas(i.nota, { classe: "estrelas--p" })}` : ""}</span>`).join("")}</div>
             </div>
             <div class="av-item__acoes">
-              ${link ? `<a class="btn btn--contorno btn--sm" href="${link}" target="_blank" rel="noopener">${icone("whatsapp", "ic--sm")} Enviar mensagem</a>` : ""}
+              ${link ? `<a class="btn btn--contorno btn--sm" href="${link}" target="_blank" rel="noopener">${icone("whatsapp", "ic--sm")} Enviar no WhatsApp</a>` : ""}
               ${pode("avaliacoes.ocultar") && a.comentario ? `<button class="btn btn--contorno btn--sm" data-ocultar-av="${a.id}" data-oculta="${a.oculta ? "0" : "1"}">${icone(a.oculta ? "externo" : "cadeado", "ic--sm")} ${a.oculta ? "Exibir no cardápio" : "Ocultar do cardápio"}</button>` : ""}
             </div>
           </article>`;

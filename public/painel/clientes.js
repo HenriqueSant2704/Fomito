@@ -102,8 +102,8 @@ function kpisClientes(todos) {
   return `
     <div class="kpis cli-kpis">
       <div class="card kpi"><span class="kpi__rotulo">Clientes ${icone("pessoas", "ic--sm")}</span><span class="kpi__valor num">${n.clientes}</span></div>
-      <div class="card kpi" title="Fizeram pedido nos últimos 30 dias"><span class="kpi__rotulo">Ativos em 30 dias ${icone("sobe", "ic--sm")}</span><span class="kpi__valor num">${n.ativos}</span></div>
-      <div class="card kpi" title="Gasto total dividido pelo número de pedidos"><span class="kpi__rotulo">Ticket médio ${icone("moeda", "ic--sm")}</span><span class="kpi__valor num">${moeda(n.ticket)}</span></div>
+      <div class="card kpi" title="Fizeram pedido nos últimos 30 dias"><span class="kpi__rotulo">Ativos em 30 dias ${icone("relogio", "ic--sm")}</span><span class="kpi__valor num">${n.ativos}</span></div>
+      <div class="card kpi" title="Gasto total dividido pelo número de pedidos"><span class="kpi__rotulo">Ticket médio ${icone("alvo", "ic--sm")}</span><span class="kpi__valor num">${moeda(n.ticket)}</span></div>
       <button type="button" class="card kpi fech-kpi cli-kpi--reativar" data-aba-cli="reativar" title="Em risco e sumidos: abrir a aba Reativar"><span class="kpi__rotulo">Para reativar ${icone("seta", "ic--sm")}</span><span class="kpi__valor num">${n.reativar}</span></button>
     </div>`;
 }
@@ -203,7 +203,7 @@ function blocoSumidos(todos) {
         </div>
         <div class="sumidos-acao">
           <span class="pequeno suave">${selecionadosSumidos.size ? `<b>${selecionadosSumidos.size}</b> selecionado${selecionadosSumidos.size === 1 ? "" : "s"}` : "Nenhum cliente selecionado"}</span>
-          ${pode("clientes.reativacao") ? `<button class="btn btn--primario btn--sm" data-enviar-selecionados ${selecionadosSumidos.size ? "" : "disabled"}>${icone("whatsapp", "ic--sm")} Enviar mensagem${selecionadosSumidos.size ? ` (${selecionadosSumidos.size})` : ""}</button>` : ""}
+          ${pode("clientes.reativacao") ? `<button class="btn btn--primario btn--sm" data-enviar-selecionados ${selecionadosSumidos.size ? "" : "disabled"}>${icone("whatsapp", "ic--sm")} Enviar no WhatsApp${selecionadosSumidos.size ? ` (${selecionadosSumidos.size})` : ""}</button>` : ""}
         </div>` : `<div class="vazio-sumidos">${icone("check")}<span>Nenhum cliente ${abaSumidos === "sumido" ? "sumido" : "em risco"} no momento.</span></div>`}
       </section>`;
   return automatica ? `<div class="grade-sumidos">${envio}${cartaoReativacao()}</div>` : envio;
@@ -370,7 +370,7 @@ function janelaNovoCliente({ nome = "", telefone = "" } = {}) {
     if (tel.length < 10) return erro("Informe o celular com DDD. Ex.: (17) 99123-4567."), campo("ncTel").focus();
     if (Fomito.clientes.buscar(tel)) return erro(`Este celular já está cadastrado em nome de ${Fomito.clientes.buscar(tel).nome}. Localize o cliente na lista.`), campo("ncTel").focus();
     if (cpf && cpf.length !== 11) return erro("O CPF deve ter 11 dígitos. Confira o número ou deixe o campo em branco (é opcional)."), campo("ncCpf").focus();
-    if (v("ncSenha").length < 4) return erro("A senha deve ter pelo menos 4 letras ou números. Se preferir, toque em “Gerar senha”."), campo("ncSenha").focus();
+    if (v("ncSenha").length < 4) return erro("A senha deve ter pelo menos 4 letras ou números. Se preferir, use “Gerar senha”."), campo("ncSenha").focus();
     if (comEndereco && (!endereco.rua || !endereco.numero || !endereco.bairro)) return erro("Para salvar o endereço, preencha a rua, o número e o bairro, ou deixe todos os campos em branco.");
     const botao = form.querySelector("[type=submit]");
     botao.disabled = true;
@@ -386,8 +386,8 @@ function janelaNovoCliente({ nome = "", telefone = "" } = {}) {
       }[feito.whatsapp] || "Não foi possível enviar a mensagem com a senha.";
       const mandar = feito.whatsapp !== "sem-whatsapp" && await Fomito.dialogo({
         titulo: `Cliente cadastrado: ${escCli(primeiroNomeCli(feito.nome))}`,
-        texto: `${motivo} Toque em <b>Enviar pelo meu WhatsApp</b> para abrir a conversa com a mensagem pronta, ou informe a senha diretamente ao cliente.`,
-        confirmar: "Enviar pelo meu WhatsApp", cancelar: "Agora não",
+        texto: `${motivo} Use <b>Enviar no WhatsApp</b> para abrir a conversa com a mensagem pronta, ou informe a senha diretamente ao cliente.`,
+        confirmar: "Enviar no WhatsApp", cancelar: "Agora não",
       });
       if (feito.whatsapp === "sem-whatsapp") toast(motivo, "info");
       if (mandar) window.open(`https://wa.me/55${feito.telefone}?text=${encodeURIComponent(feito.mensagem)}`, "_blank", "noopener");
@@ -454,7 +454,7 @@ async function abrirCliente(telefone) {
               <button class="btn btn--contorno btn--sm" data-ficha-editar-end="${e.id}">${icone("editar", "ic--sm")} Editar</button>
               <button class="btn-icone btn-icone--sm btn-icone--perigo" data-ficha-remover-end="${e.id}" title="Remover este endereço" aria-label="Remover o endereço ${escCli(e.apelido)}">${icone("lixo", "ic--sm")}</button>
             </span>`}
-          </div>`)).join("") || (endForm ? "" : `<p class="pequeno fraco">Nenhum endereço salvo. Toque em <b>Novo endereço</b> para cadastrar.</p>`)}
+          </div>`)).join("") || (endForm ? "" : `<p class="pequeno fraco">Nenhum endereço salvo.</p>`)}
         ${endForm && endForm.id === null ? formEnderecoFicha(null, endForm) : ""}
       </div>`;
     camada.innerHTML = `
@@ -482,8 +482,8 @@ async function abrirCliente(telefone) {
       <div class="ficha-bloco">
         <span class="rotulo">Contato</span>
         <div class="entre"><span class="linha" style="gap:8px">${icone("telefone", "ic--sm")}<span class="num">${Fomito.clientes.formatarTelefone(c.telefone)}</span></span>
-          <a class="btn btn--contorno btn--sm" href="https://wa.me/55${c.telefone}" target="_blank" rel="noopener">${icone("whatsapp", "ic--sm")} WhatsApp</a></div>
-        ${c.cpf ? `<span class="linha" style="gap:8px">${icone("conta", "ic--sm")}<span>CPF <span class="num">${Fomito.mascaraCpf(c.cpf)}</span></span></span>` : ""}
+          <a class="btn btn--contorno btn--sm" href="https://wa.me/55${c.telefone}" target="_blank" rel="noopener">${icone("whatsapp", "ic--sm")} Enviar no WhatsApp</a></div>
+        ${c.cpf ? `<span class="linha" style="gap:8px">${icone("usuario", "ic--sm")}<span>CPF <span class="num">${Fomito.mascaraCpf(c.cpf)}</span></span></span>` : ""}
         ${c.reativadoEm ? `<span class="pequeno fraco">Recebeu a mensagem de “sentimos sua falta” em ${new Date(c.reativadoEm).toLocaleDateString("pt-BR")}</span>` : ""}
       </div>
 
@@ -492,14 +492,14 @@ async function abrirCliente(telefone) {
       <div class="ficha-bloco">
         <span class="rotulo">Convênio</span>
         ${conv?.ativo
-          ? `<div class="entre"><span class="linha" style="gap:8px">${icone("conta", "ic--sm")}<span>Ativo${conv.empresa ? ` · ${escCli(conv.empresa)}` : ""}${conv.limite ? ` · limite ${moeda(conv.limite)}` : ""}</span></span>${pode("convenios.gerenciar") ? `<button class="btn btn--contorno btn--sm" data-ativar-convenio="${c.telefone}">Editar</button>` : ""}</div>`
+          ? `<div class="entre"><span class="linha" style="gap:8px">${icone("convenio", "ic--sm")}<span>Ativo${conv.empresa ? ` · ${escCli(conv.empresa)}` : ""}${conv.limite ? ` · limite ${moeda(conv.limite)}` : ""}</span></span>${pode("convenios.gerenciar") ? `<button class="btn btn--contorno btn--sm" data-ativar-convenio="${c.telefone}">Editar</button>` : ""}</div>`
           : `<div class="entre"><span class="pequeno suave">Permite comprar agora e pagar no fechamento do mês.</span>${pode("convenios.gerenciar") ? `<button class="btn btn--secundario btn--sm" data-ativar-convenio="${c.telefone}">${icone("mais", "ic--sm")} Ativar convênio</button>` : ""}</div>`}
       </div>
 
       <div class="ficha-bloco">
         <span class="rotulo">Pedidos (${historico ? historico.length : "..."})</span>
         <div class="lista-rolagem pilha" style="gap:0">
-          ${historico === null ? `<p class="pequeno fraco">Carregando...</p>` : historico.map((p) => `
+          ${historico === null ? `<p class="pequeno fraco">Carregando…</p>` : historico.map((p) => `
             <div class="extrato-linha">
               <div class="pilha" style="gap:1px;min-width:0"><span class="forte">#${p.num} · ${p.modo === "entrega" ? "Entrega" : p.origem === "frente" ? "Frente de caixa" : "Retirada"}</span><span class="pequeno fraco">${new Date(p.em).toLocaleDateString("pt-BR")} · ${escCli(p.itens.slice(0, 3).join(", "))}${p.itens.length > 3 ? "..." : ""}</span>${formaHistorico(p) ? `<span class="pequeno suave">${formaHistorico(p)}</span>` : ""}</div>
               <span class="pilha" style="gap:2px;align-items:flex-end"><span class="num forte">${moeda(p.total)}</span>${p.status === "cancelado" ? `<span class="tag tag--vermelho">Cancelado</span>` : ""}</span>

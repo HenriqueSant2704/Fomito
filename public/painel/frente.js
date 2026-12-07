@@ -97,7 +97,7 @@ function renderFrente() {
     <div class="frente-topo">
       <div id="frCaixa">${frLinhaCaixa()}</div>
       <div class="frente-topo__acoes">
-        <button type="button" class="btn btn--contorno btn--sm" data-fr-movimentacao>${icone("moeda", "ic--sm")} Nova movimentação</button>
+        <button type="button" class="btn btn--contorno btn--sm" data-fr-movimentacao>${icone("movimentos", "ic--sm")} Nova movimentação</button>
         <button type="button" class="btn btn--contorno btn--sm" data-fr-lancar>${icone("pedidos", "ic--sm")} Lançar pedido</button>
       </div>
     </div>
@@ -359,7 +359,7 @@ function frEscolherCliente(c) {
    leva EXATAMENTE o mesmo corpo, com a mesma chave (o servidor devolve a venda, se ela já existir). */
 function frVendaTravada() {
   if (!frente.venda.pendente) return false;
-  toast("A última tentativa de receber ficou sem resposta do servidor. Toque em Confirmar a venda antes de alterá-la.", "info");
+  toast("A última tentativa de receber ficou sem resposta do servidor. Use Confirmar a venda antes de alterá-la.", "info");
   return true;
 }
 
@@ -473,7 +473,7 @@ async function frEnviarVenda(corpo) {
   }
   if (feito?.num) { v.pendente = null; return feito; }
   v.pendente = { corpo };
-  throw Object.assign(new Error("Sem resposta do servidor. A venda pode ter sido registrada: toque em Confirmar a venda. Ela não será cobrada duas vezes."), { rede: true });
+  throw Object.assign(new Error("Sem resposta do servidor. A venda pode ter sido registrada: use Confirmar a venda. Ela não será cobrada duas vezes."), { rede: true });
 }
 
 /* Venda concluída: comprovante (se marcado), aviso, venda limpa e, para celular sem cadastro, a pergunta "Cadastrar este cliente?"
@@ -504,7 +504,7 @@ async function frReceberVenda() {
   if (v.pendente) {
     const c = v.pendente.corpo;
     const total = c.ajuste ? c.ajuste.cobrado : c.esperado;
-    if (!(await Fomito.dialogo({ titulo: "Confirmar a venda", texto: `A última tentativa de receber <b>${moeda(total)}</b> ficou sem resposta do servidor. O sistema vai reenviar a mesma venda: se ela já foi registrada, nada é cobrado de novo.`, confirmar: "Reenviar a venda", cancelar: "Voltar", perigo: false }))) return;
+    if (!(await Fomito.dialogo({ titulo: "Confirmar a venda", texto: `A última tentativa de receber <b>${moeda(total)}</b> ficou sem resposta do servidor. O sistema vai reenviar a mesma venda: se ela já foi registrada, nada é cobrado de novo.`, confirmar: "Reenviar a venda", cancelar: "Cancelar", perigo: false }))) return;
     const cliente = v.cliente;
     let feito;
     try { feito = await frEnviarVenda(c); } catch (err) { renderFrente(); return toast(err.message, "info"); }
@@ -664,7 +664,7 @@ function janelaReceber({ titulo, resumo = [], total, umaForma = false, convenio 
       folha.innerHTML = `
         <div class="folha__topo"><h2 id="frRecTitulo">${frEsc(titulo)}</h2><button type="button" class="btn-icone" data-fr-rec-fechar aria-label="Fechar">${icone("fechar")}</button></div>
         <div class="frente-receber__resumo">
-          ${resumo.map(([rot, v]) => `<div class="entre suave"><span>${frEsc(rot)}</span><span class="num">${v < 0 ? `− ${moeda(-v)}` : moeda(v)}</span></div>`).join("")}
+          ${resumo.map(([rot, v]) => `<div class="entre suave"><span>${frEsc(rot)}</span><span class="num">${moeda(v)}</span></div>`).join("")}
           <div class="entre frente-total"><span class="forte">Total</span><span class="frente-total__valor num">${moeda(total)}</span></div>
         </div>
         ${st.partes.length ? `<div class="frente-partes">${st.partes.map((x, i) => `
@@ -840,7 +840,7 @@ function frListaContas() {
   /* Receber juntas (07/12): com duas contas ou mais, o modo de marcar; marcada, a conta fica selecionada */
   const juntas = frente.juntas;
   const barra = lista.length < 2 ? "" : juntas
-    ? `<div class="frente-juntas-barra" title="Toque nas contas que o cliente vai pagar juntas."><span></span><button type="button" class="link frente-link" data-fr-juntas-sair>Cancelar</button></div>`
+    ? `<div class="frente-juntas-barra" title="Selecione as contas que o cliente vai pagar juntas."><span></span><button type="button" class="link frente-link" data-fr-juntas-sair>Cancelar</button></div>`
     : `<div class="frente-juntas-barra"><span></span><button type="button" class="btn btn--contorno btn--sm" data-fr-juntas>${icone("conta", "ic--sm")} Receber várias juntas</button></div>`;
   return barra + lista.map((x) => {
     const sel = juntas ? juntas.marcadas.includes(x.chave) : frente.conta && frente.conta.tipo === x.tipo && frente.conta.id === x.id;
@@ -920,7 +920,7 @@ function frItensConta(alvo) {
       ${acrescimos.map((a) => `
         <div class="frente-item">
           <span class="corta">${frEsc(frNomesAcrescimo(a))} <span class="fraco pequeno">${frQuando(a.em)}</span></span>
-          <span class="linha" style="gap:10px;flex-shrink:0"><span class="num">${moeda(frValorAcrescimo(a))}</span>${tirar ? `<button type="button" class="link frente-link" data-fr-tirar-acrescimo="${frEsc(a.id)}">Tirar</button>` : ""}</span>
+          <span class="linha" style="gap:10px;flex-shrink:0"><span class="num">${moeda(frValorAcrescimo(a))}</span>${tirar ? `<button type="button" class="link frente-link" data-fr-tirar-acrescimo="${frEsc(a.id)}">Remover</button>` : ""}</span>
         </div>`).join("")}`;
   }
   const doc = (r) => r.itens.map((it) => ({ nome: it.nome || Fomito.produto(it.id).nome, qtd: it.qtd, unit: it.preco, valor: Fomito.comandas.precoItem(it) }));
@@ -1105,13 +1105,13 @@ async function frTirarAcrescimo(id) {
       </div>
       <p class="suave dialogo__texto">O item sai do pedido e o total é atualizado. Ficam registrados quem tirou, o horário e o motivo.</p>`,
     campos: [{ id: "motivo", rotulo: "Motivo", tipo: "textarea", obrigatorio: true, max: 200, placeholder: "Ex.: o cliente desistiu do item" }],
-    confirmar: "Tirar do pedido", cancelar: "Voltar", perigo: true,
+    confirmar: "Remover do pedido", cancelar: "Cancelar", perigo: true,
   });
   if (!resp) return;
   try {
     await Fomito.acao("POST", `/frente/pedidos/${k.id}/tirar`, { acrescimo: id, motivo: resp.motivo }, { tempo: FR_TEMPO_MS });
   } catch (err) { return toast(err.message, "info"); }
-  toast(`${nomes} tirado do pedido #${k.id}`, "check");
+  toast(`${nomes} removido do pedido #${k.id}`, "check");
   frPintarContas({ forcar: true });
 }
 

@@ -5727,3 +5727,62 @@ A revisão independente aprovou o crédito, menos um ponto. Compras A e B; o cli
 - `test/convenio-credito.test.js`: os cenários do revisor (R$ 57, com o caixa igual, o desconto ainda no acerto, a lista, o fechamento e o comprovante do acerto seguinte); o acerto só com desconto (crédito 0); o caso da Frente do dia completo (R$ 10,00); a tela e o texto com "Já usado em compras", "sem crédito" e o desconto que voltou.
 - Os cenários do revisor rodaram contra esta versão: `credito.test.js` (4 de 4, o primeiro agora dá 5700 = 5700) e o dia completo (com a conferência do convênio trocada para o crédito de R$ 10,00, numa cópia: o original esperava o devido de −14,66, que era o erro).
 - Suíte: **881 testes, todos passando** (eram 878).
+
+## Design · lote 1: textos, termos e ícones (07/12)
+
+Base: a auditoria de design de 07/12 (tabelas A e B, itens 1 a 3 da proposta) e as decisões do dono na seção 26 do `PLANO-CAIXA-E-CONFIGURACOES.md`. Só aparência e texto: nenhuma regra, rota ou dado mudou. Branch `design`, criada da `qualidade`.
+
+**Fora deste trabalho (redesenho aprovado, feito em outra branch):** a Visão geral (`renderDashboard`, `cardSaldosCaixas`, `renderGrafico` e o CSS deles) e `relatorios.js` (ícones das abas, seletor de período e Exportar). Por isso continuam como estavam: "Sempre disponível" e "Saldo atual" no card de saldos da Visão geral, a divisão "Mesas" da Frente de caixa, o ícone `alvo` × `moeda` do Ticket médio nos Relatórios e os KPIs da Visão geral.
+
+### O que mudou
+
+**Termos (um nome para cada ação)**
+- Desistir de uma janela é sempre **Cancelar**: `Fomito.confirmar` (`utils.js`), cancelar pedido, cancelar rodada e comanda (`comandas.js` compartilhado), personalizar item, trocar e liberar palavra-chave (garçom e cliente), tirar acréscimo e reenviar venda (Frente), escolher a ação de pagamento (`painel.js`, que dizia "Fechar"). O "Desistir" da edição do pedido virou **Cancelar** (`pedido.js`).
+- Cancelar pedido é **Cancelar pedido**: o botão do detalhe do pedido (`pedido.js`, antes "Cancelar") e o da rodada da mesa (`comandas.js` do painel); na janela, "Cancelar este pedido" e "Cancelar a comanda" viraram **Cancelar pedido** e **Cancelar comanda**. O link do garçom "Cancelar a comanda (aberta por engano)" virou **Cancelar comanda**, com o "aberta por engano" no `title`.
+- Apagar cadastro é **Excluir**: adicional do cardápio (aviso "Adicional excluído"), acesso da Equipe ("Excluir acesso", antes "Remover acesso").
+- Tirar de uma lista é **Remover**: item da conta da mesa no garçom ("Remover da conta", "Quantidade a remover", "Remover o item"), acréscimo da retirada na Frente ("Remover", "Remover do pedido"). Os tamanhos, ingredientes e imagens da vitrine já usavam "Remover".
+- WhatsApp é **Enviar no WhatsApp**: Avaliações (antes "Enviar mensagem"), Clientes › Reativar ("Enviar no WhatsApp (3)"), senha do cliente novo (antes "Enviar pelo meu WhatsApp") e a ficha do cliente (antes só "WhatsApp"). Convênios já usava.
+- Canal **Mesa** em todo lugar: o selo do pedido (`TIPOS_PEDIDO.local`), o filtro de Pedidos (antes "Comer no local"), Caixas › Fechamento do dia (filtro e linha, antes "Mesas") e o cardápio do cliente (antes "Comer no local").
+- Pedido finalizado **Concluído**; **Entregue** só na entrega com motoboy: `Fomito.pedidos.STATUS.concluido` passou a "Concluído" e há `Fomito.pedidos.nomeStatus(status, modo)`; `tagStatus(status, modo)` (`painel.js`) mostra "Entregue" só com `modo === "entrega"` (detalhe do pedido e Fechamento do dia). No cliente, a retirada concluída diz "Concluído" (antes "Retirado").
+- "Sempre aberto" no aviso de Caixas para receber (`caixas-receber.js`, garçom e motoboy): a etiqueta diz **Sempre aberto** (antes "Aberto" com a frase "Permanece sempre aberto.").
+- **"(opcional)"** num formato só, em `<span class="fraco">`: Adicionais e Nota por item no cliente (antes "Opcional"), Contagem do estoque (antes etiqueta), Nº da nota, CNPJ e Nome fantasia do fornecedor (antes no `placeholder`), Repasse agora.
+- **Ponto final nos avisos:** `Fomito.toast` põe o ponto quando a frase termina sem pontuação (cerca de 100 avisos montados com nomes e valores, num lugar só).
+- **"Carregando…"** com reticências em todas as telas (antes 8 com "...", e também "Enviando…" e "Gerando o QR Code…").
+- **Negativo sempre "− R$ 10,00"**: `Fomito.moeda` formata o negativo com o sinal de menos e um espaço que não quebra (antes "-R$ 10,00"). As telas que montavam o sinal à mão passaram a usar a mesma função (Frente › resumo, ajuste de valor, item tirado da mesa). O cupom impresso de convênio continua com "-" (42 colunas, sem caracteres novos).
+- "1 produtos" virou **1 produto** (Categorias). A descrição do produto mostra "Descrição" e o contador **95/200** separado, à direita.
+
+**Frases explicativas que sobraram foram para o `title`/`aria-label`**
+- Painel: Categorias (ordem das abas, ícone sugerido, "em seguida cadastre os produtos"), Adicionais (consumo de estoque), Vitrine (o parágrafo foi para o cartão "Adicionar imagem"; o interruptor ganhou o rótulo **Mostrar**), ação de pagamento do pedido (as três descrições), KPIs de Avaliações (os subtítulos), "Abrir a mesa" (antes "Abrir a mesa (retirar item, lançar itens, fechar conta)"), e as frases "Toque em…" do editor de produto.
+- Cliente: "Escolha 1…", "Toque no ingrediente…", "Use o botão +…", "A forma de recebimento…", "Seu nome aparecerá…", "Aparece no pedido…", "Opcional: receba avisos…", "Seus pedidos ficam salvos…", "Entre com o seu celular…", "Seus acompanhantes precisam dela…", "Toque nas estrelas…", "Dê sua nota…", "Seu comentário aparece…". O endereço vazio diz "Nenhum endereço salvo.".
+- No computador, nada de "Toque em…": Estoque, Frente de caixa, editor do cupom e Clientes dizem "use", "clique" ou "selecione". Ficaram os textos de toque do celular que os testes de rede conferem (`rede.js`, `alertas.js`), que já escolhem "toque" ou "atualize a página" pelo tipo de tela.
+
+**Ícones**
+- Novos em `icones.js`: `adicionais` (aba Adicionais, antes `mais`, que é a ação "Novo"), `comentario` (KPI Avaliações, antes `pedidos`), `convenio` (menu Convênios, forma Convênio, avisos de convênio e convênio do cliente, antes `conta`, que agora é só a conta da mesa) e `movimentos` (menu Movimentações e "Nova movimentação", antes `moeda`, que agora é só valor e pagamento).
+- Ticket médio de Clientes com `alvo` (o mesmo da Visão geral). "Ativos em 30 dias" com `relogio` (antes `sobe`, o ícone de Relatórios). CPF com `usuario`. Extrato do convênio com `nota`.
+- KPIs com `ic--sm` e `num`: Comandas, Avaliações e Caixas (17 KPIs).
+- O "✕" do garçom que voltava para as mesas virou a seta `voltar`.
+- `toast(…, "alerta")` chamava um ícone inexistente (aviso sem ícone, em verde): a tela passou a pedir "info" e `Fomito.toast` troca qualquer ícone inexistente pelo aviso laranja.
+
+### Medidas (antes → depois)
+
+| Medida | Antes | Depois |
+|---|---|---|
+| "Toque" em texto do painel | 20 | 0 |
+| "Carregando..." com três pontos | 8 | 0 |
+| "Opcional" fora do formato "(opcional)" | 8 | 2 (dois `title`) |
+| `cancelar: "Voltar"` em janelas | 9 | 0 |
+| "Comer no local" na tela | 3 | 0 |
+| Botões de WhatsApp com outro nome | 4 | 0 |
+| KPIs sem `ic--sm` (fora da Visão geral e dos Relatórios) | 17 | 0 |
+| Ícone inexistente no aviso | 1 | 0 |
+
+Conferência visual (106 capturas em 1280 e 390 px, as mesmas da auditoria): nenhuma tela rola para o lado e nenhum erro de JavaScript.
+
+### Guias de operação
+
+`GUIA-ADMINISTRADOR.md` (Remover da conta, Excluir acesso, Enviar no WhatsApp), `GUIA-ATENDENTE-CAIXA.md` (filtro Mesa, Remover, Remover da conta, Cancelar pedido, Cancelar comanda) e `GUIA-GARCOM.md` (Cancelar comanda).
+
+### Testes
+
+- `test/permissoes-lote6b.test.js` e `test/seguranca-final.test.js`: o aviso (`Fomito.toast`) agora termina com ponto final. Os dois continuam conferindo o que protegem: a mensagem entra como texto (`append`), nunca no `innerHTML`, e o `<img onerror>` do teste não vira HTML.
+- Suíte inteira: **885 testes, todos passando** (`ℹ tests 885 · pass 885 · fail 0`).

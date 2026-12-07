@@ -143,7 +143,7 @@ const TIPOS_MOV = {
   balcao: { nome: "Retirada", icone: "loja", cor: "azul" }, // 07/12: "Balcão" virou "Retirada", como no resto do sistema
   sangria: { nome: "Saída da gaveta", icone: "menos", cor: "vermelho" },
   suprimento: { nome: "Entrada na gaveta", icone: "mais", cor: "verde" },
-  convenio: { nome: "Convênio recebido", icone: "conta", cor: "verde" },
+  convenio: { nome: "Convênio recebido", icone: "convenio", cor: "verde" },
   rapida: { nome: "Venda rápida", icone: "doces", cor: "ciano" },
 };
 const abertosCaixa = new Set(); // cartões de movimentação abertos (continuam abertos ao atualizar a tela)
@@ -470,7 +470,7 @@ function vendasDoDia({ pedidos, comandas, caixa }) {
         itens: (p.itens || []).map((i) => `${i[1]}× ${i[5] || Fomito.produto(i[0])?.nome || "Item"}`),
         /* Etapa 3: venda ou retirada em várias formas ("misto"): "Dinheiro + Pix" */
         forma: p.pagamentos?.length > 1 ? [...new Set(p.pagamentos.map((x) => CURTAS[x.forma] || x.forma))].join(" + ") : forma ? (CURTAS[forma] || Fomito.formaPag(forma)?.nome || forma) : "-",
-        cancelado: p.status === "cancelado", status: tagStatus(p.status), total: p.status === "cancelado" ? 0 : p.ajusteValor?.cobrado ?? (Number(p.total) || 0), totalOriginal: Number(p.total) || 0, ajuste: p.ajusteValor || null,
+        cancelado: p.status === "cancelado", status: tagStatus(p.status, p.modo), total: p.status === "cancelado" ? 0 : p.ajusteValor?.cobrado ?? (Number(p.total) || 0), totalOriginal: Number(p.total) || 0, ajuste: p.ajusteValor || null,
       };
     }),
     ...comandas.map((c) => {
@@ -531,7 +531,7 @@ function paginaDia() {
   const filtros = { todos: () => true, entrega: (v) => v.tipo === "entrega" && !v.cancelado, balcao: (v) => v.tipo === "balcao" && !v.cancelado, comanda: (v) => v.tipo === "comanda" && !v.cancelado, cancelados: (v) => v.cancelado };
   if (!filtros[filtroDia]) filtroDia = "todos";
   const lista = vendas.filter(filtros[filtroDia]);
-  const nomesFiltro = [["todos", "Todos"], ["entrega", "Entregas"], ["balcao", "Retirada"], ["comanda", "Mesas"], ["cancelados", "Cancelados"]].filter(([id]) => id === "todos" || vendas.some(filtros[id]));
+  const nomesFiltro = [["todos", "Todos"], ["entrega", "Entregas"], ["balcao", "Retirada"], ["comanda", "Mesa"], ["cancelados", "Cancelados"]].filter(([id]) => id === "todos" || vendas.some(filtros[id]));
   const grupos = gruposMovimentos(f.movimentos, f);
   const correcoes = Fomito.caixa.correcoes(f);
 
@@ -559,17 +559,17 @@ function paginaDia() {
 
     ${novos ? `
     <div class="kpis kpis--caixa">
-      <div class="card kpi"><div class="kpi__rotulo">Total de vendas${icone("moeda")}</div><div class="kpi__valor">${moeda(r.vendas)}</div><span class="variacao">todas as formas · ${r.qtdVendas} pagamentos · ticket ${moeda(ticket)}</span>${descontoDia ? `<span class="variacao kpi__desconto">já com ${moeda(descontoDia)} de desconto</span>` : ""}${r.rapidas.qtd ? `<span class="variacao kpi__rapidas">+ vendas rápidas ${moeda(r.rapidas.total)} à parte</span>` : ""}</div>
-      <div class="card kpi kpi--destaque"><div class="kpi__rotulo">Dinheiro nos caixas${icone("dinheiro")}</div><div class="kpi__valor">${moeda(f.contado)}</div><span class="variacao">contado em ${sessoesDia.length} ${sessoesDia.length === 1 ? "caixa" : "caixas"} · esperado ${moeda(esperado)}</span></div>
-      <div class="card kpi kpi--destaque"><div class="kpi__rotulo">Cartão${icone("cartao")}</div><div class="kpi__valor">${moeda(cartaoNovo)}</div><span class="variacao">${cartaoNovo || devCartaoDia ? `extrato conferido ${moeda(extratoNovo)}` : "nenhum cartão"}</span>${devCartaoDia ? `<span class="variacao">já descontadas ${moeda(devCartaoDia)} de devoluções</span>` : ""}</div>
-      <div class="card kpi"><div class="kpi__rotulo">Pix${icone("pix")}</div><div class="kpi__valor">${moeda(pix)}</div><span class="variacao">creditado na conta · apenas registro</span></div>
+      <div class="card kpi"><div class="kpi__rotulo">Total de vendas${icone("moeda", "ic--sm")}</div><div class="kpi__valor num">${moeda(r.vendas)}</div><span class="variacao">todas as formas · ${r.qtdVendas} pagamentos · ticket ${moeda(ticket)}</span>${descontoDia ? `<span class="variacao kpi__desconto">já com ${moeda(descontoDia)} de desconto</span>` : ""}${r.rapidas.qtd ? `<span class="variacao kpi__rapidas">+ vendas rápidas ${moeda(r.rapidas.total)} à parte</span>` : ""}</div>
+      <div class="card kpi kpi--destaque"><div class="kpi__rotulo">Dinheiro nos caixas${icone("dinheiro", "ic--sm")}</div><div class="kpi__valor num">${moeda(f.contado)}</div><span class="variacao">contado em ${sessoesDia.length} ${sessoesDia.length === 1 ? "caixa" : "caixas"} · esperado ${moeda(esperado)}</span></div>
+      <div class="card kpi kpi--destaque"><div class="kpi__rotulo">Cartão${icone("cartao", "ic--sm")}</div><div class="kpi__valor num">${moeda(cartaoNovo)}</div><span class="variacao">${cartaoNovo || devCartaoDia ? `extrato conferido ${moeda(extratoNovo)}` : "nenhum cartão"}</span>${devCartaoDia ? `<span class="variacao">já descontadas ${moeda(devCartaoDia)} de devoluções</span>` : ""}</div>
+      <div class="card kpi"><div class="kpi__rotulo">Pix${icone("pix", "ic--sm")}</div><div class="kpi__valor num">${moeda(pix)}</div><span class="variacao">creditado na conta · apenas registro</span></div>
     </div>` : `
     <div class="kpis kpis--caixa">
-      <div class="card kpi"><div class="kpi__rotulo">Total de vendas${icone("moeda")}</div><div class="kpi__valor">${moeda(r.vendas)}</div><span class="variacao">todas as formas · ${r.qtdVendas} pagamentos · ticket ${moeda(ticket)}</span>${descontoDia ? `<span class="variacao kpi__desconto">já com ${moeda(descontoDia)} de desconto</span>` : ""}${r.rapidas.qtd ? `<span class="variacao kpi__rapidas">+ vendas rápidas ${moeda(r.rapidas.total)} à parte</span>` : ""}</div>
-      <div class="card kpi kpi--destaque"><div class="kpi__rotulo">Dinheiro na gaveta${icone("dinheiro")}</div><div class="kpi__valor">${moeda(f.contado)}</div><span class="variacao">contado · esperado ${moeda(esperado)}</span></div>
-      <div class="card kpi kpi--destaque"><div class="kpi__rotulo">Maquininha do caixa${icone("cartao")}</div><div class="kpi__valor">${cartao ? moeda(maqContado) : "—"}</div><span class="variacao">${cartao ? `extrato · esperado ${moeda(maqEsperado)}` : `não conferida · esperado ${moeda(maqEsperado)}`}</span></div>
-      <div class="card kpi"><div class="kpi__rotulo">Nas bolsas${icone("entrega")}</div><div class="kpi__valor">${moeda(dinheiroBolsas + cartoesBolsas)}</div><span class="variacao">dinheiro ${moeda(dinheiroBolsas)} · maquininhas ${moeda(cartoesBolsas)}</span></div>
-      <div class="card kpi"><div class="kpi__rotulo">Pix${icone("pix")}</div><div class="kpi__valor">${moeda(pix)}</div><span class="variacao">creditado na conta · apenas registro</span></div>
+      <div class="card kpi"><div class="kpi__rotulo">Total de vendas${icone("moeda", "ic--sm")}</div><div class="kpi__valor num">${moeda(r.vendas)}</div><span class="variacao">todas as formas · ${r.qtdVendas} pagamentos · ticket ${moeda(ticket)}</span>${descontoDia ? `<span class="variacao kpi__desconto">já com ${moeda(descontoDia)} de desconto</span>` : ""}${r.rapidas.qtd ? `<span class="variacao kpi__rapidas">+ vendas rápidas ${moeda(r.rapidas.total)} à parte</span>` : ""}</div>
+      <div class="card kpi kpi--destaque"><div class="kpi__rotulo">Dinheiro na gaveta${icone("dinheiro", "ic--sm")}</div><div class="kpi__valor num">${moeda(f.contado)}</div><span class="variacao">contado · esperado ${moeda(esperado)}</span></div>
+      <div class="card kpi kpi--destaque"><div class="kpi__rotulo">Maquininha do caixa${icone("cartao", "ic--sm")}</div><div class="kpi__valor num">${cartao ? moeda(maqContado) : "—"}</div><span class="variacao">${cartao ? `extrato · esperado ${moeda(maqEsperado)}` : `não conferida · esperado ${moeda(maqEsperado)}`}</span></div>
+      <div class="card kpi"><div class="kpi__rotulo">Nas bolsas${icone("entrega", "ic--sm")}</div><div class="kpi__valor num">${moeda(dinheiroBolsas + cartoesBolsas)}</div><span class="variacao">dinheiro ${moeda(dinheiroBolsas)} · maquininhas ${moeda(cartoesBolsas)}</span></div>
+      <div class="card kpi"><div class="kpi__rotulo">Pix${icone("pix", "ic--sm")}</div><div class="kpi__valor num">${moeda(pix)}</div><span class="variacao">creditado na conta · apenas registro</span></div>
     </div>`}
 
     <div class="grade-caixa">
@@ -613,7 +613,7 @@ function paginaDia() {
         <div class="conferir-bloco">
           <span class="conferir-bloco__titulo">${icone("sacola", "ic--sm")} Origem das vendas</span>
           <div class="conferencia">
-            ${linhaConta(`Mesas <span class="fraco">(${contaTipo(["comanda"])})</span>`, moeda(somaTipo(["comanda"])))}
+            ${linhaConta(`Mesa <span class="fraco">(${contaTipo(["comanda"])})</span>`, moeda(somaTipo(["comanda"])))}
             ${linhaConta(`Retirada <span class="fraco">(${contaTipo(["balcao"])})</span>`, moeda(somaTipo(["balcao"])))}
             ${linhaConta(`Entregas <span class="fraco">(${contaTipo(["entrega"])})</span>`, moeda(somaTipo(["entrega"])))}
             ${r.rapidas.qtd ? linhaConta(`Vendas rápidas <span class="fraco">(${r.rapidas.qtd}, à parte dos lanches)</span>`, moeda(r.rapidas.total)) : ""}
@@ -1232,7 +1232,7 @@ function janelaFechar(id = null) {
     <div class="campo"><label for="obsCaixa">Motivo <span class="fraco">(obrigatório em caso de diferença)</span></label><input id="obsCaixa" class="input" maxlength="300" placeholder="Ex.: troco incorreto na mesa 5"></div>
     ${destinos.length ? `
     <div class="conferir-bloco">
-      <span class="conferir-bloco__titulo">${icone("seta", "ic--sm")} Repasse agora <span class="fraco pequeno">(opcional)</span></span>
+      <span class="conferir-bloco__titulo">${icone("seta", "ic--sm")} Repasse agora <span class="fraco">(opcional)</span></span>
       <div class="form-grade">
         <div class="campo"><label for="levarValor">Valor</label><div class="campo-moeda"><span>R$</span><input id="levarValor" class="input" inputmode="decimal" placeholder="0,00"></div></div>
         <div class="campo"><label for="levarPara">Destino</label><select id="levarPara" class="input">${opcoesCaixas(destinos, levarPadrao, false)}</select></div>

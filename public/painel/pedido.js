@@ -45,7 +45,7 @@ function abrirPedido(num, pedido) {
       <div class="folha__topo">
         <div class="pilha" style="gap:4px">
           <h2 class="num">Pedido #${p.num}</h2>
-          <span class="linha" style="gap:6px">${tagStatus(p.status)}${seloDoPedido(p)}<span class="pequeno fraco">${antigo ? new Date(p.criadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", " às") : `às ${hora(p.criadoEm)}`}</span></span>
+          <span class="linha" style="gap:6px">${tagStatus(p.status, p.modo)}${seloDoPedido(p)}<span class="pequeno fraco">${antigo ? new Date(p.criadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", " às") : `às ${hora(p.criadoEm)}`}</span></span>
         </div>
         <button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button>
       </div>
@@ -127,7 +127,7 @@ function abrirPedido(num, pedido) {
         <button class="btn btn--contorno" data-fechar data-cupom="${p.num}">${icone("impressora", "ic--sm")} Imprimir</button>
         ${desfazerFrente}
         ${p.status === "novo" && !Fomito.pedidos.pagoAntes(p) ? `<button class="btn btn--contorno" data-fechar data-editar-pedido="${p.num}" title="Remover, trocar ou adicionar itens antes de iniciar o preparo">${icone("editar", "ic--sm")} Editar pedido</button>` : ""}
-        ${pode("pedidos.cancelar") && !["concluido", "cancelado"].includes(p.status) ? `<button class="btn btn--contorno" data-fechar data-cancelar-pedido="${p.num}" style="color:var(--vermelho-escuro)">Cancelar</button>` : ""}
+        ${pode("pedidos.cancelar") && !["concluido", "cancelado"].includes(p.status) ? `<button class="btn btn--contorno" data-fechar data-cancelar-pedido="${p.num}" style="color:var(--vermelho-escuro)">Cancelar pedido</button>` : ""}
         ${acao ? `<button class="btn btn--primario" data-fechar data-avancar="${p.num}" style="flex:1">${acao.texto}</button>` : ""}
       </div>`}
     </div>`;
@@ -249,7 +249,7 @@ async function cancelarComMotivo(num) {
           </div>` : ""}
       </div>`,
     campos: [{ id: "motivo", rotulo: "Motivo do cancelamento", tipo: "textarea", obrigatorio: true, max: 200, placeholder: "Ex.: hambúrguer esgotado hoje" }, ...campoDevolver],
-    confirmar: "Cancelar pedido", cancelar: "Voltar", perigo: true,
+    confirmar: "Cancelar pedido", cancelar: "Cancelar", perigo: true,
     aoDigitar: (v, camada) => {
       const bolha = camada.querySelector("[data-previa-cancelado]");
       if (bolha) bolha.innerHTML = previa(v.motivo);
@@ -676,7 +676,7 @@ function rodapeLancar() {
       <span class="linha" style="gap:8px;flex-wrap:wrap"><span class="forte">Total</span><span class="preco">${moeda(totalNovo())}</span>${novo.modo === "entrega" ? `<span class="pequeno fraco">${taxaNovo() > 0 ? `com taxa de ${moeda(taxaNovo())}` : "sem taxa de entrega"}</span>` : ""}${novo.editando && Math.abs(totalNovo() - novo.pedido.total) > 0.005 ? `<span class="pequeno suave">· antes era ${moeda(novo.pedido.total)}</span>` : ""}${avisoTaxa}</span>
     </div>
     <span class="lancar__botoes">
-      ${novo.editando ? `<button class="btn btn--contorno" data-fechar-lancar>Desistir</button>` : novo.modo === "mesa" ? "" : `<button class="btn btn--contorno" data-confirmar-novo data-ja-pago ${itens.length ? "" : "disabled"} title="O cliente já pagou (ex.: Pix por telefone): o motoboy ou a retirada não cobra">${icone("dinheiro", "ic--sm")} Já foi pago</button>`}
+      ${novo.editando ? `<button class="btn btn--contorno" data-fechar-lancar>Cancelar</button>` : novo.modo === "mesa" ? "" : `<button class="btn btn--contorno" data-confirmar-novo data-ja-pago ${itens.length ? "" : "disabled"} title="O cliente já pagou (ex.: Pix por telefone): o motoboy ou a retirada não cobra">${icone("dinheiro", "ic--sm")} Já foi pago</button>`}
       <button class="btn btn--primario" data-confirmar-novo ${itens.length ? "" : "disabled"}>${icone("check", "ic--sm")} ${novo.editando ? "Salvar mudanças" : novo.mesaFixa ? "Enviar para a cozinha" : "Lançar pedido"}</button>
     </span>`;
 }

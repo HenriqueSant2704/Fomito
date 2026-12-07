@@ -205,7 +205,7 @@ Itens que o caixa acrescentou aparecem na comanda como **Lançado pelo caixa (No
 | **"Aguarde: o pedido ainda está sendo enviado."** | A janela não fecha enquanto o envio está no ar. Espere a resposta. |
 | **Uma forma de pagamento não aparece** | A loja não ligou essa forma para a mesa. Use outra ou mande a mesa para o caixa. |
 | **Cliente desistiu de um item** | Você não tira itens. Peça ao caixa ou ao administrador: eles tiram da conta com o motivo. |
-| **Mesa aberta por engano** | Peça ao caixa para usar **Cancelar a comanda (aberta por engano)**. |
+| **Mesa aberta por engano** | Peça ao caixa para usar **Cancelar comanda**. |
 | **Cobrei na forma ou no caixa errado** | Antes de liberar a mesa: toque no **X** da parte e registre de novo. Depois de liberar: peça ao caixa para corrigir o pagamento. |
 | **Cliente sem o valor total** | Você não dá desconto. Toque em **Mandar para o caixa** e chame quem tem a permissão de desconto (o administrador ou o gerente). |
 | **Cliente esqueceu a palavra-chave** | Na comanda, toque em **Trocar** e passe a nova palavra. |

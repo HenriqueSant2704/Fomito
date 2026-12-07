@@ -19,12 +19,16 @@ Fomito.valor = (texto) => {
   return parseFloat(t) || 0; // 50.00 ou 50
 };
 
-/* Formata número como moeda: 24.9 -> "R$ 24,90" */
 /* Taxa de entrega: R$ 0 vira "Frete grátis" */
 Fomito.taxaTexto = (valor) => (Number(valor) > 0 ? Fomito.moeda(Number(valor)) : "Frete grátis");
 
+/* Formata número como moeda: 24.9 -> "R$ 24,90".
+   Design (lote 1): negativo sempre "− R$ 10,00" (sinal de menos e espaço que não quebra), em todas as telas.
+   É o único formatador de negativo: as telas não montam o sinal à mão (use Fomito.moeda(-valor)). */
 Fomito.moeda = (valor) =>
-  valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  valor < 0 && Math.round(valor * 100) !== 0
+    ? `− ${(-valor).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}`
+    : valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 /* Atalhos para selecionar elementos */
 Fomito.$ = (seletor, raiz = document) => raiz.querySelector(seletor);
@@ -34,10 +38,14 @@ Fomito.$$ = (seletor, raiz = document) => [...raiz.querySelectorAll(seletor)];
 Fomito.toast = (mensagem, icone = "check") => {
   document.querySelector(".toast")?.remove();
   const el = document.createElement("div");
+  /* Design (lote 1): ícone que não existe (ex.: "alerta") vira o aviso ("info"), em laranja */
+  if (!Fomito.icones?.[icone]) icone = "info";
   el.className = icone === "info" ? "toast toast--aviso" : "toast"; // aviso/erro em laranja, confirmação em verde
   /* Segurança final (07/12): a mensagem é texto (leva nomes de produto e de cliente); só o ícone é HTML */
   el.innerHTML = Fomito.icone(icone, "ic--sm");
-  el.append(String(mensagem ?? ""));
+  /* Design (lote 1): todo aviso termina com ponto final (frase completa), mesmo os montados com nomes e valores */
+  const texto = String(mensagem ?? "").trim();
+  el.append(texto && !/[.!?…:]$/.test(texto) ? `${texto}.` : texto);
   document.body.appendChild(el);
   setTimeout(() => el.remove(), 2600);
   /* Tocou em qualquer lugar da tela: o aviso sai na hora (não fica na frente do que a pessoa vai usar) */
@@ -146,8 +154,9 @@ Fomito.dialogo = ({ titulo, texto = "", topo = "", campos = [], confirmar = "Con
   });
 
 /** Pergunta sim/não. Ex.: if (!(await Fomito.confirmar("Cancelar pedido?", "...", "Cancelar pedido"))) return; */
+/* Design (lote 1): desistir de uma janela é sempre "Cancelar"; a ação destrutiva leva o nome dela ("Cancelar pedido", "Excluir") */
 Fomito.confirmar = (titulo, texto, botao = "Confirmar", perigo = true) =>
-  Fomito.dialogo({ titulo, texto, confirmar: botao, cancelar: "Voltar", perigo }).then(Boolean);
+  Fomito.dialogo({ titulo, texto, confirmar: botao, cancelar: "Cancelar", perigo }).then(Boolean);
 
 /* ---------- Funcionamento e localização da loja (Configurações → Loja e entrega) ---------- */
 Fomito.DIAS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];

@@ -82,7 +82,7 @@
     const d = diferenca(a, total);
     if (Math.abs(d) < 0.005) return `<span class="pequeno fraco">Valor igual ao do pedido: nenhuma alteração.</span>`;
     return d < 0
-      ? `<div class="ajuste-dif ajuste-dif--desconto"><span>Desconto</span><strong class="num">− ${moeda(-d)}</strong></div>`
+      ? `<div class="ajuste-dif ajuste-dif--desconto"><span>Desconto</span><strong class="num">${Fomito.moeda(d)}</strong></div>`
       : `<div class="ajuste-dif ajuste-dif--amais"><span>Cobrado a mais</span><strong class="num">+ ${moeda(d)}</strong></div>`;
   }
 

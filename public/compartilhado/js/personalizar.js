@@ -138,7 +138,7 @@ window.Fomito = window.Fomito || {};
       topo,
       campos: [{ id: "obs", rotulo: "Observação", tipo: "textarea", valor: atual?.obs || "", max: 140, placeholder: "Ex.: carne bem passada, sem cebola",
         validar: () => (tamanhos.length && !escolha.tam ? "Escolha o tamanho." : inclusos.length && !escolha.escolha ? `${p.escolha.titulo}.` : null) }],
-      confirmar: textoBotao(), cancelar: "Voltar",
+      confirmar: textoBotao(), cancelar: "Cancelar",
       foco: !matchMedia("(pointer: coarse)").matches, // no celular, o teclado só abre se tocar na observação
       aoDigitar: (v, camada) => {
         escolha.semObs = Fomito.tiradosDaObs ? Fomito.tiradosDaObs(v.obs, podeTirar) : [];

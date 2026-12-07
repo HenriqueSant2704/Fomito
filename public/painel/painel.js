@@ -519,11 +519,11 @@ function renderDashboard() {
 }
 
 /* Tipo do pedido sempre explícito, com ícone próprio (não confunde com quem lançou):
-   Entrega · Rua, Retirada, Comer no local. Sem etiqueta e sem cor (item 15). */
+   Entrega · Rua, Retirada, Mesa. Sem etiqueta e sem cor (item 15). Design (lote 1): o canal é "Mesa" em todo lugar */
 const TIPOS_PEDIDO = {
   entrega: { nome: "Entrega", icone: "entrega" },
   retirada: { nome: "Retirada", icone: "loja" },
-  local: { nome: "Comer no local", icone: "mesa" },
+  local: { nome: "Mesa", icone: "mesa" },
   frente: { nome: "Frente de caixa", icone: "registradora" }, // venda direta no balcão (Etapa 3)
 };
 /* completo: o texto inteiro (endereço) no title, para quando o cartão estreito corta o detalhe com reticências */
@@ -575,9 +575,11 @@ function idadePedido(p) {
   return dias === 1 ? `feito ontem às ${hora}` : `feito em ${feito.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}`;
 }
 
-function tagStatus(status) {
+/* modo: com "entrega", o pedido concluído aparece como "Entregue" (Design, lote 1: "Entregue" só na entrega com motoboy) */
+function tagStatus(status, modo) {
   const mapa = { novo: ["laranja", "Novo"], preparo: ["amarelo", "Em preparo"], pronto: ["roxo", "Pronto"], rota: ["roxo", "Em rota"], concluido: ["verde", "Concluído"], cancelado: ["vermelho", "Cancelado"] };
-  const [cor, texto] = mapa[status];
+  const [cor] = mapa[status];
+  const texto = Fomito.pedidos.nomeStatus(status, modo) || mapa[status][1];
   return `<span class="tag tag--${cor}">${texto}</span>`;
 }
 
@@ -692,7 +694,7 @@ function cardPedido(p) {
    em Novos escondido pelo filtro, a barra avisa com o botão "Mostrar tudo". */
 const FILTRO_PED_PADRAO = { tipo: "", pagamento: "", ordem: "antigos", busca: "" };
 const FILTRO_PED_OPCOES = {
-  tipo: [["", "Todos"], ["entrega", "Entrega"], ["retirada", "Retirada"], ["mesa", "Comer no local"], ["frente", "Frente de caixa"]],
+  tipo: [["", "Todos"], ["entrega", "Entrega"], ["retirada", "Retirada"], ["mesa", "Mesa"], ["frente", "Frente de caixa"]],
   pagamento: [["", "Todos"], ["cobrar", "A cobrar"], ["pago", "Já pago"]],
   ordem: [["antigos", "Mais antigos primeiro"], ["recentes", "Mais recentes primeiro"]],
 };
@@ -928,11 +930,11 @@ function escolherAcaoPagamento(p) {
     titulo: `Pagamento do pedido #${p.num}`,
     topo: `${resumoValorPedido(p)}
       <div class="pilha" style="gap:8px">${opcoes.map(([id, ic, titulo, desc]) => `
-        <button type="button" class="opcao" data-acao-pagamento="${id}" style="justify-content:flex-start;text-align:left">
+        <button type="button" class="opcao" data-acao-pagamento="${id}" style="justify-content:flex-start;text-align:left" title="${desc}">
           <span class="opcao__icone">${icone(ic, "ic--sm")}</span>
-          <span class="pilha" style="gap:0"><span class="opcao__titulo">${titulo}</span><span class="pequeno fraco">${desc}</span></span>
+          <span class="opcao__titulo">${titulo}</span>
         </button>`).join("")}</div>`,
-    cancelar: "Fechar",
+    cancelar: "Cancelar",
   }, (camada) => {
     camada.querySelector("[type=submit]").hidden = true;
     camada.addEventListener("click", (e) => {
@@ -1220,7 +1222,7 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
               <span class="pequeno fraco">Para pagamento parcial, reduza o valor.</span></div>` : ""}
           ${descontoConvenio ? `<div id="blocoFalta" class="pilha" style="gap:10px">${blocoFalta()}</div>` : ""}
           ${convenio
-            ? `<div class="aviso aviso--convenio">${icone("conta", "ic--sm")}<span><b>Convênio:</b> não realize cobrança. O valor será lançado na conta do cliente na loja.</span></div>`
+            ? `<div class="aviso aviso--convenio">${icone("convenio", "ic--sm")}<span><b>Convênio:</b> não realize cobrança. O valor será lançado na conta do cliente na loja.</span></div>`
             : `${formaVale || !avisarForma ? "" : `<div class="aviso">${icone("info", "ic--sm")}<span>A forma ${Fomito.esc(Fomito.nomeForma(forma))} foi desligada; escolha outra.</span></div>`}
               <div class="campo"><span class="rotulo-campo">Forma de pagamento</span>
                 <div class="formas-painel">
@@ -1628,7 +1630,7 @@ function configImpressao() {
         </div>
       </div>
       <div class="card painel-card">
-        <div class="painel-card__topo"><h3 title="Toque nas partes sublinhadas do cupom para editar: as palavras em roxo (como TOTAL e Pagamento) e os dados do pedido de exemplo em laranja. O exemplo serve só para teste: não cria pedido, não entra no caixa e não altera o cardápio.">Prévia do cupom</h3><span class="tag tag--cinza" id="etiquetaPapel" title="Largura do papel">${escHtml(imp.largura || "80mm")}</span></div>
+        <div class="painel-card__topo"><h3 title="Clique nas partes sublinhadas do cupom para editar: as palavras em roxo (como TOTAL e Pagamento) e os dados do pedido de exemplo em laranja. O exemplo serve só para teste: não cria pedido, não entra no caixa e não altera o cardápio.">Prévia do cupom</h3><span class="tag tag--cinza" id="etiquetaPapel" title="Largura do papel">${escHtml(imp.largura || "80mm")}</span></div>
         <div class="cupom" id="previaCupom">${editorCupom(exemplo, imp)}</div>
         <div class="cfg-pares">
           <button type="button" class="btn btn--contorno btn--sm" data-pteste-add>${icone("mais", "ic--sm")} Adicionar item</button>
@@ -1648,7 +1650,7 @@ const escHtml = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;");
 /* Pedaços de uma linha do meio: as palavras (rótulos) são editáveis, os dados do pedido não */
 const pedacosEditor = (pedacos, rot) => pedacos.map((x) => (typeof x === "string"
   ? `<span class="cupom__dado">${escHtml(x)}</span>`
-  : `<span class="cupom__rotulo" contenteditable="plaintext-only" spellcheck="false" data-rotulo-cupom="${x.r}" title="Toque para alterar esta palavra">${escHtml(rot[x.r])}</span>`)).join("");
+  : `<span class="cupom__rotulo" contenteditable="plaintext-only" spellcheck="false" data-rotulo-cupom="${x.r}" title="Clique para alterar esta palavra">${escHtml(rot[x.r])}</span>`)).join("");
 const linhaEditor = (x, rot) => (x.col ? `<span>${pedacosEditor(x.col[0], rot)}</span><span>${pedacosEditor(x.col[1], rot)}</span>` : x.p ? pedacosEditor(x.p, rot) : escHtml(x.t));
 
 function editorCupom(pedido, imp) {
@@ -1657,14 +1659,14 @@ function editorCupom(pedido, imp) {
   const ocultas = Object.entries(p.ocultaveis).filter(([k, tem]) => tem && !p.mostrar[k]);
   return `
     <div class="cupom__papel">
-      ${area("topo", p.topo, "Toque para editar o topo (nome, CNPJ, Instagram...)")}
+      ${area("topo", p.topo, "Clique para editar o topo (nome, CNPJ, Instagram...)")}
       <div class="cupom__linha">${"-".repeat(42)}</div>
       <div class="cupom__fixo">
         ${p.meio.map((x) => linhaEditorTeste(x, p, pedido)).join("")}
         ${ocultas.map(([k]) => `<button type="button" class="cupom__mostrar" data-mostrar-linha-cupom="${k}">+ mostrar ${k === "telefoneCliente" ? "telefone" : "endereço"} do cliente</button>`).join("")}
       </div>
       <div class="cupom__linha">${"-".repeat(42)}</div>
-      ${area("fim", p.fim, "Toque para editar o rodapé (agradecimento, promoção...)")}
+      ${area("fim", p.fim, "Clique para editar o rodapé (agradecimento, promoção...)")}
     </div>`;
 }
 function atualizarPreviaCupom() {
@@ -1777,7 +1779,7 @@ function imprimirCupomTeste() {
 }
 /* Dados do pedido de exemplo editáveis direto na prévia (em laranja).
    Cada pedaço editável tem data-cupom-dado com o campo: "num", "cliente", "item.0.nome", "item.0.ad.1"... */
-const dadoTeste = (campo, valor, dica = "Toque para editar") => `<span class="cupom__valor" contenteditable="plaintext-only" spellcheck="false" data-cupom-dado="${campo}" title="${dica}">${escHtml(valor)}</span>`;
+const dadoTeste = (campo, valor, dica = "Clique para editar") => `<span class="cupom__valor" contenteditable="plaintext-only" spellcheck="false" data-cupom-dado="${campo}" title="${dica}">${escHtml(valor)}</span>`;
 const rotuloTeste = (r, rot) => pedacosEditor([{ r }], rot);
 const temRotulo = (x, r) => (x.col ? x.col.flat() : x.p || []).some((q) => q && q.r === r);
 const linhaTeste = (html, col = false, extra = "") => `<div class="cupom__fixo-linha ${col ? "cupom__fixo-linha--col" : ""}">${html}${extra}</div>`;
@@ -2194,7 +2196,7 @@ async function conectarWhatsApp() {
       ? `<div class="qr" title="Aguardando a leitura. O código é atualizado sozinho a cada 20 segundos."><img src="${s.qr}" width="180" height="180" alt="QR Code para conectar o WhatsApp"><div class="pilha" style="gap:4px"><b>Escaneie com o WhatsApp da loja</b><span class="pequeno suave">No celular: WhatsApp › Aparelhos conectados › Conectar um aparelho</span></div></div>`
       : s.erro
         ? `<div class="aviso">${icone("info", "ic--sm")}<span>${s.erro}</span></div>`
-        : `<div class="pequeno suave linha" style="gap:8px">${icone("relogio", "ic--sm")}Gerando o QR Code...</div>`;
+        : `<div class="pequeno suave linha" style="gap:8px">${icone("relogio", "ic--sm")}Gerando o QR Code…</div>`;
   };
   desenhar(await Fomito.acao("POST", "/whatsapp/conectar"));
   clearInterval(esperaWhatsApp);
