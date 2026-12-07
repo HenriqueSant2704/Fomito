@@ -5873,3 +5873,37 @@ Pedido extra do dono (seção 26 do `PLANO-CAIXA-E-CONFIGURACOES.md`). Só apar�
 ### Testes
 - Novo `test/telas-design.test.js` (3 testes, lidos no código, sem navegador): o botão com `aria-controls`/`aria-expanded` no rodapé do menu e o nome de todo item num span; o CSS só acima de 1024 px, com o botão escondido no celular, grupos como separadores e os avisos à vista; a escolha por usuário em `localStorage` com `try/catch`, rodando a função num DOM mínimo (recolher, expandir e armazenamento bloqueado).
 - Testes de tela e `linguagem`: 79 testes, todos passando. A suíte inteira roda no fim do lote 3.
+
+## Design · lote 3: Cardápio e comanda do painel (07/12)
+
+Só aparência e texto (a Visão geral continua fora). A única função nova é **editar um adicional**, pedida no lote ("Adicionais como tabela com editar e excluir"): a mesma janela do "Novo adicional", com o nome e o valor de agora; o código do adicional não muda, então os produtos que já o oferecem continuam com ele.
+
+### O que mudou
+- **Produtos › barra do topo** (`cardapio.js`, `abaProdutos`): busca à esquerda e **Novo produto** à direita, no topo (como em Clientes); os chips das categorias logo abaixo.
+- **"Mais pedido" sem quebrar o nome:** o nome fica inteiro e as etiquetas (Mais pedido, Somente na loja, Venda direta) descem para a linha de baixo quando não cabem (`.produto-nome`, `painel.css`). Antes "Chapa Burguer #3 by China" quebrava em 3 linhas ao lado da etiqueta.
+- **"Vai para a cozinha · Lanches" alinhado:** o texto à esquerda e "Marcar todos"/"Desmarcar todos" à direita, numa linha (`.painel-card--linha`). Antes o cartão herdava a coluna do `painel-card` e ficava centralizado.
+- **Produtos no celular em cartões** (modelo de Caixas): `tabela--produtos` com `data-rotulo` em cada coluna; no celular, cada produto vira um cartão com o nome e a foto em cima, Categoria, Ingredientes/Ficha, Adicionais, Preço e Disponível com o nome da coluna em cima do valor, o lápis no canto e a Ordem embaixo.
+- **Editor de produto limpo:** as 12 frases de ajuda embaixo dos títulos (Fotos, Tamanhos, Ingredientes/Ficha técnica, Adicionais, Item incluso, Prévia, os três interruptores da Disponibilidade, "Somente na loja" e as opções do item incluso) foram para o `title` do título ou do rótulo. Ficaram na tela só os avisos de situação (ex.: "Cada tamanho tem preço próprio", ficha incompleta).
+- **Adicionais em tabela:** uma tabela por categoria (Adicional · Valor · ações), com **editar** (lápis, `data-editar-adicional`), o vínculo com o estoque (quando ligado) e **excluir** (lixeira vermelha). Categoria sem adicional mostra o vazio padrão.
+- **Comanda da mesa no painel:** a janela mostra "Mesa 03" uma vez (a comanda embutida do garçom não repete "Comanda / Mesa 03", `garcom.css` `body.embutido`); no celular a barra do título acompanha o recuo da janela (antes passava 6 px da tela).
+- Classe `.so-leitor` (texto só para leitor de tela), usada no cabeçalho "Ações" da tabela de adicionais.
+
+### Medidas (antes → depois)
+
+| Medida | Antes | Depois |
+|---|---|---|
+| Produtos em 390 px | tabela de 837 px rolando dentro do cartão | cartões, sem rolagem interna |
+| Nome com "Mais pedido" em 1280 px | quebrado em até 3 linhas | inteiro (a etiqueta vai para baixo) |
+| Comanda da mesa em 390 px | passava 6 px (396 > 390) | 390 |
+| "Mesa 03" na janela da comanda | 2 vezes | 1 |
+| Frases de ajuda à vista no editor de produto | 12 | 0 (no `title`) |
+| Ações por adicional | excluir | editar e excluir |
+
+Conferência visual em 1280, 1366 e 390 px (Produtos, ordem, editor, Categorias, Adicionais, Vitrine, Comandas e comanda da mesa): nenhuma página rola para o lado e nenhum erro de JavaScript. Editar adicional conferido no navegador: a janela abre com "Ovo" e "4,50" (com o R$ dentro do campo) e grava "Ovo caipira" por R$ 6,50 com o mesmo código.
+
+### Guias de operação
+`GUIA-ADMINISTRADOR.md` (Produtos: Novo produto no topo, cartões no celular, explicações no título; Adicionais: tabela com lápis e lixeira).
+
+### Testes
+- Nenhum teste conferia os textos, classes ou a tabela mudados.
+- Suíte inteira: **888 testes, todos passando** (`ℹ tests 888 · pass 888 · fail 0`; os 3 a mais são os do menu recolhível).

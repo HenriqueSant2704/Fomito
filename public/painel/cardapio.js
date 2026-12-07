@@ -46,28 +46,26 @@ function abaProdutos() {
     && (!cardapio.filtroFicha || situacaoFicha(p) !== "completa"));
   const ordenar = podeOrdenarProdutos() && lista.length > 0; // com a categoria escolhida e sem busca, a lista é a categoria inteira, na ordem do cardápio
   return `
-    <div class="entre" style="flex-wrap:wrap">
-      <nav class="filtros-forma" aria-label="Filtrar por categoria">${cats.map((c) => `<button class="chip-forma ${cardapio.filtro === c.id && !cardapio.filtroFicha ? "ativo" : ""}" data-filtro-cardapio="${Fomito.esc(c.id)}">${Fomito.esc(c.nome)}<span class="chip-forma__n">${conta(c.id)}</span></button>`).join("")}${incompletas ? `<button class="chip-forma ${cardapio.filtroFicha ? "ativo" : ""}" data-filtro-ficha title="Produtos que ainda não dão baixa completa no estoque"><i class="chip-forma__ponto" style="--cor:var(--amarelo-escuro)"></i>Ficha incompleta<span class="chip-forma__n">${incompletas}</span></button>` : ""}</nav>
-      <div class="linha" style="gap:10px">
-        <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaCardapio" placeholder="Buscar produto" value="${cardapio.busca}"></label>
-        <button class="btn btn--primario btn--sm" data-novo-produto>${icone("mais", "ic--sm")} Novo produto</button>
-      </div>
+    <div class="entre cardapio-barra">
+      <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaCardapio" placeholder="Buscar produto" value="${cardapio.busca}"></label>
+      <button class="btn btn--primario btn--sm" data-novo-produto>${icone("mais", "ic--sm")} Novo produto</button>
     </div>
+    <nav class="filtros-forma" aria-label="Filtrar por categoria">${cats.map((c) => `<button class="chip-forma ${cardapio.filtro === c.id && !cardapio.filtroFicha ? "ativo" : ""}" data-filtro-cardapio="${Fomito.esc(c.id)}">${Fomito.esc(c.nome)}<span class="chip-forma__n">${conta(c.id)}</span></button>`).join("")}${incompletas ? `<button class="chip-forma ${cardapio.filtroFicha ? "ativo" : ""}" data-filtro-ficha title="Produtos que ainda não dão baixa completa no estoque"><i class="chip-forma__ponto" style="--cor:var(--amarelo-escuro)"></i>Ficha incompleta<span class="chip-forma__n">${incompletas}</span></button>` : ""}</nav>
     ${atalhoCozinhaCategoria()}
     <div class="card painel-card tabela-rolagem">
-      <table class="tabela">
+      <table class="tabela tabela--produtos">
         <thead><tr>${ordenar ? `<th title="${dicaOrdemProdutos(true)}">Ordem</th>` : ""}<th ${ordenar ? "" : `title="${dicaOrdemProdutos(false)}"`}>Produto</th><th>Categoria</th><th>${estoqueLigado() ? "Ficha técnica" : "Ingredientes"}</th><th>Adicionais</th><th class="dir">Preço</th><th>Disponível</th><th></th></tr></thead>
         <tbody>
           ${lista.map((p, i) => `
             <tr class="linha-clicavel" data-editar-produto="${p.id}">
               ${ordenar ? celulaOrdemProduto(p, i, lista.length) : ""}
-              <td><div class="linha" style="gap:12px">${Fomito.foto(p, 44)}<div style="min-width:0"><div class="forte linha" style="gap:6px">${p.nome}${p.destaque ? `<span class="tag tag--laranja">Mais pedido</span>` : ""}${p.online === false ? `<span class="tag tag--cinza">Somente na loja</span>` : ""}${p.cozinha === false ? `<span class="tag tag--verde" title="Não vai para a cozinha: pode ser vendido direto na Frente de caixa">Venda direta</span>` : ""}</div><div class="pequeno suave corta">${p.desc}</div></div></div></td>
-              <td class="suave">${nomeCategoria(p.cat)}</td>
-              <td>${seloFicha(p)}</td>
-              <td class="suave pequeno">${Fomito.adicionaisDo(p).length || "-"}</td>
-              <td class="dir preco">${Fomito.precoVitrine(p)}${Fomito.temTamanhos(p) ? `<div class="pequeno suave" style="font-weight:400">${Fomito.tamanhosDo(p).length} ${Fomito.tamanhosDo(p).length === 1 ? "tamanho" : "tamanhos"}</div>` : ""}</td>
-              <td><label class="interruptor" data-sem-abrir><input type="checkbox" data-disponivel="${p.id}" ${p.esgotado ? "" : "checked"}><span></span></label></td>
-              <td class="dir"><button class="btn-icone" aria-label="Editar ${Fomito.esc(p.nome)}">${icone("editar", "ic--sm")}</button></td>
+              <td data-rotulo="Produto"><div class="linha" style="gap:12px">${Fomito.foto(p, 44)}<div style="min-width:0"><div class="forte produto-nome">${p.nome}${p.destaque ? `<span class="tag tag--laranja">Mais pedido</span>` : ""}${p.online === false ? `<span class="tag tag--cinza">Somente na loja</span>` : ""}${p.cozinha === false ? `<span class="tag tag--verde" title="Não vai para a cozinha: pode ser vendido direto na Frente de caixa">Venda direta</span>` : ""}</div><div class="pequeno suave corta">${p.desc}</div></div></div></td>
+              <td class="suave" data-rotulo="Categoria">${nomeCategoria(p.cat)}</td>
+              <td data-rotulo="${estoqueLigado() ? "Ficha técnica" : "Ingredientes"}">${seloFicha(p)}</td>
+              <td class="suave pequeno" data-rotulo="Adicionais">${Fomito.adicionaisDo(p).length || "-"}</td>
+              <td class="dir preco" data-rotulo="Preço">${Fomito.precoVitrine(p)}${Fomito.temTamanhos(p) ? `<div class="pequeno suave" style="font-weight:400">${Fomito.tamanhosDo(p).length} ${Fomito.tamanhosDo(p).length === 1 ? "tamanho" : "tamanhos"}</div>` : ""}</td>
+              <td data-rotulo="Disponível"><label class="interruptor" data-sem-abrir><input type="checkbox" data-disponivel="${p.id}" ${p.esgotado ? "" : "checked"}><span></span></label></td>
+              <td class="dir" data-rotulo="Ações"><button class="btn-icone" aria-label="Editar ${Fomito.esc(p.nome)}">${icone("editar", "ic--sm")}</button></td>
             </tr>`).join("") || `<tr><td colspan="${ordenar ? 8 : 7}" class="suave" style="text-align:center;padding:28px">Nenhum produto encontrado.</td></tr>`}
         </tbody>
       </table>
@@ -82,7 +80,7 @@ function atalhoCozinhaCategoria() {
   if (!lista.length) return "";
   const comCozinha = lista.filter((p) => p.cozinha !== false).length;
   return `
-    <div class="card painel-card entre" style="flex-wrap:wrap;gap:10px;padding:12px 16px">
+    <div class="card painel-card painel-card--linha">
       <span class="pilha" style="gap:1px"><span class="forte">Vai para a cozinha · ${nomeCategoria(cardapio.filtro)}</span><span class="pequeno suave">${comCozinha} de ${lista.length} ${lista.length === 1 ? "produto vai" : "produtos vão"} para a cozinha. Os demais podem ser vendidos direto na Frente de caixa.</span></span>
       <span class="linha" style="gap:8px">
         <button class="btn btn--contorno btn--sm" data-cozinha-categoria="1" ${comCozinha === lista.length ? "disabled" : ""}>Marcar todos</button>
@@ -144,7 +142,7 @@ function controleOrdem({ i, total, id, nome, mover, posicao, onde, extra = "" })
 
 function celulaOrdemProduto(p, i, total) {
   return `
-    <td data-sem-abrir>${controleOrdem({ i, total, id: p.id, nome: escTexto(p.nome), mover: "data-mover-produto", posicao: "data-posicao-produto", onde: escTexto(nomeCategoria(p.cat)), extra: `data-atual="${i}"` })}</td>`;
+    <td data-sem-abrir data-rotulo="Ordem">${controleOrdem({ i, total, id: p.id, nome: escTexto(p.nome), mover: "data-mover-produto", posicao: "data-posicao-produto", onde: escTexto(nomeCategoria(p.cat)), extra: `data-atual="${i}"` })}</td>`;
 }
 
 /* Uma gravação da ordem por vez (revisão independente): Enter ou Espaço repetidos nas setas, ou o seletor, mudavam a
@@ -256,9 +254,21 @@ function abaAdicionais() {
       ${dados.categorias.map((c) => `
         <div class="card painel-card">
           <div class="painel-card__topo"><h3 class="linha" style="gap:8px">${icone(c.icone || "cardapio", "ic--sm")}${Fomito.esc(c.nome)}</h3><button class="btn btn--contorno btn--sm" data-novo-adicional="${Fomito.esc(c.id)}">${icone("mais", "ic--sm")} Adicional</button></div>
-          ${(dados.adicionais[c.id] || []).map((a) => `
-            <div class="config-pag"><span class="pilha" style="gap:1px"><span>${a.nome}</span>${estoqueLigado() ? adicionalNoEstoque(a) : ""}</span><span class="linha" style="gap:8px"><span class="num suave">+ ${moeda(a.preco)}</span>${estoqueLigado() ? `<button class="btn-icone" data-estoque-adicional="${c.id},${a.id}" aria-label="Vincular ${Fomito.esc(a.nome)} ao estoque" title="Consumo de estoque deste adicional (ex.: Bacon = 30 g de bacon)">${icone("estoque", "ic--sm")}</button>` : ""}<button class="btn-icone" data-remover-adicional="${c.id},${a.id}" aria-label="Excluir ${Fomito.esc(a.nome)}" title="Excluir">${icone("lixo", "ic--sm")}</button></span></div>`).join("")
-            || `<p class="pequeno fraco">Nenhum adicional nesta categoria.</p>`}
+          ${(dados.adicionais[c.id] || []).length ? `
+            <table class="tabela tabela--compacta tabela--adicionais">
+              <thead><tr><th>Adicional</th><th class="dir">Valor</th><th class="dir"><span class="so-leitor">Ações</span></th></tr></thead>
+              <tbody>${dados.adicionais[c.id].map((a) => `
+                <tr>
+                  <td><span class="pilha" style="gap:1px"><span>${Fomito.esc(a.nome)}</span>${estoqueLigado() ? adicionalNoEstoque(a) : ""}</span></td>
+                  <td class="dir num">+ ${moeda(a.preco)}</td>
+                  <td class="dir"><span class="tabela-acoes">
+                    <button class="btn-icone btn-icone--sm" data-editar-adicional="${c.id},${a.id}" aria-label="Editar ${Fomito.esc(a.nome)}" title="Editar nome e valor">${icone("editar", "ic--sm")}</button>
+                    ${estoqueLigado() ? `<button class="btn-icone btn-icone--sm" data-estoque-adicional="${c.id},${a.id}" aria-label="Vincular ${Fomito.esc(a.nome)} ao estoque" title="Consumo de estoque deste adicional (ex.: Bacon = 30 g de bacon)">${icone("estoque", "ic--sm")}</button>` : ""}
+                    <button class="btn-icone btn-icone--sm btn-icone--perigo" data-remover-adicional="${c.id},${a.id}" aria-label="Excluir ${Fomito.esc(a.nome)}" title="Excluir">${icone("lixo", "ic--sm")}</button>
+                  </span></td>
+                </tr>`).join("")}</tbody>
+            </table>`
+            : Fomito.vazio("Nenhum adicional nesta categoria.", { classe: "estado-vazio--compacto" })}
         </div>`).join("")}
     </div>`;
 }
@@ -434,7 +444,7 @@ function editorProduto() {
       <div class="editor__principal">
         <div class="card painel-card">
           <div class="painel-card__topo">
-            <div class="pilha" style="gap:2px"><h3>Fotos</h3><span class="pequeno suave">A primeira foto aparece na lista do cardápio. As demais são exibidas ao cliente na página do produto (podem ser do prato, da porção ou do estabelecimento).</span></div>
+            <h3 title="A primeira foto aparece na lista do cardápio. As demais são exibidas ao cliente na página do produto (podem ser do prato, da porção ou do estabelecimento).">Fotos</h3>
             <span class="tag tag--cinza">${p.fotos.length} de 8</span>
           </div>
           <div class="galeria-editor" id="galeriaEditor">${galeriaEditor()}</div>
@@ -462,16 +472,16 @@ function editorProduto() {
       <aside class="editor__lateral">
         <div class="card painel-card">
           <h3>Disponibilidade</h3>
-          <div class="config-pag"><span class="pilha" style="gap:1px"><span>Disponível agora</span><span class="pequeno fraco">Quando desativado, aparece como esgotado</span></span><label class="interruptor"><input type="checkbox" data-campo-check="disponivel" ${p.esgotado ? "" : "checked"}><span></span></label></div>
-          <div class="config-pag"><span class="pilha" style="gap:1px"><span>Mostrar em “Os mais pedidos”</span><span class="pequeno fraco">Faixa de destaque no topo do cardápio</span></span><label class="interruptor"><input type="checkbox" data-campo-check="destaque" ${p.destaque ? "checked" : ""}><span></span></label></div>
-          <div class="campo"><label for="pOnde">Onde aparece</label><select id="pOnde" class="input" data-campo-onde>
+          <div class="config-pag"><span title="Quando desativado, aparece como esgotado.">Disponível agora</span><label class="interruptor"><input type="checkbox" data-campo-check="disponivel" ${p.esgotado ? "" : "checked"}><span></span></label></div>
+          <div class="config-pag"><span title="Faixa de destaque no topo do cardápio.">Mostrar em “Os mais pedidos”</span><label class="interruptor"><input type="checkbox" data-campo-check="destaque" ${p.destaque ? "checked" : ""}><span></span></label></div>
+          <div class="campo"><label for="pOnde" title="“Somente na loja”: não aparece no cardápio online nem no QR da mesa; o garçom, a Frente de caixa e o Lançar pedido continuam vendendo.">Onde aparece</label><select id="pOnde" class="input" data-campo-onde>
             <option value="online" ${p.online !== false ? "selected" : ""}>Cardápio online e loja</option>
             <option value="loja" ${p.online === false ? "selected" : ""}>Somente na loja</option>
-          </select><span class="pequeno fraco">“Somente na loja”: não aparece no cardápio online nem no QR da mesa; o garçom, a Frente de caixa e o Lançar pedido continuam vendendo.</span></div>
-          <div class="config-pag"><span class="pilha" style="gap:1px"><span>Vai para a cozinha</span><span class="pequeno fraco">Desmarque nos itens prontos (ex.: bebidas) para vender direto na Frente de caixa</span></span><label class="interruptor"><input type="checkbox" data-campo-check="cozinha" ${p.cozinha !== false ? "checked" : ""}><span></span></label></div>
+          </select></div>
+          <div class="config-pag"><span title="Desmarque nos itens prontos (ex.: bebidas) para vender direto na Frente de caixa.">Vai para a cozinha</span><label class="interruptor"><input type="checkbox" data-campo-check="cozinha" ${p.cozinha !== false ? "checked" : ""}><span></span></label></div>
         </div>
         <div class="card painel-card">
-          <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Prévia no cardápio</h3><span class="pequeno fraco">Como o produto aparece na lista para o cliente</span></div></div>
+          <div class="painel-card__topo"><h3 title="Como o produto aparece na lista para o cliente">Prévia no cardápio</h3></div>
           <div class="previa-produto" id="previaProduto">${previaProduto()}</div>
         </div>
       </aside>
@@ -494,7 +504,7 @@ function cartaoTamanhos() {
   const t = p.tamanhos;
   return `
     <div class="painel-card__topo">
-      <div class="pilha" style="gap:2px"><h3>Tamanhos</h3><span class="pequeno suave">Use quando o mesmo produto é vendido em tamanhos diferentes e cada tamanho tem o seu preço. Exemplo: Suco de laranja em 300 ml por R$ 8,00 ou 1 litro por R$ 20,00.</span></div>
+      <h3 title="Use quando o mesmo produto é vendido em tamanhos diferentes e cada tamanho tem o seu preço. Exemplo: Suco de laranja em 300 ml por R$ 8,00 ou 1 litro por R$ 20,00.">Tamanhos</h3>
       <button class="btn btn--contorno btn--sm" data-novo-tamanho>${icone("mais", "ic--sm")} Tamanho</button>
     </div>
     ${t.length ? `
@@ -539,7 +549,7 @@ function cartaoFicha() {
   const faltando = p.ficha.filter((l) => !(l.item && l.qtd > 0)).length;
   return `
     <div class="painel-card__topo">
-      <div class="pilha" style="gap:2px"><h3>Ingredientes · ficha técnica</h3><span class="pequeno suave">Selecione no estoque os ingredientes do produto e as quantidades. Quando o pedido entra em preparo, a baixa no estoque é feita automaticamente.</span></div>
+      <h3 title="Selecione no estoque os ingredientes do produto e as quantidades. Quando o pedido entra em preparo, a baixa no estoque é feita automaticamente.">Ingredientes · ficha técnica</h3>
       <button class="btn btn--contorno btn--sm" data-linha-ficha>${icone("mais", "ic--sm")} Ingrediente</button>
     </div>
     ${!itens.length ? `<div class="aviso">${icone("info", "ic--sm")}<span>O estoque ainda está vazio. Cadastre o primeiro ingrediente aqui (opção “Cadastrar item novo” na lista) ou em <b>Estoque</b>.</span></div>` : ""}
@@ -581,7 +591,7 @@ function linhaFicha(l, i) {
 function cartaoIngredientes(p) {
   return `
     <div class="painel-card__topo">
-      <div class="pilha" style="gap:2px"><h3>Ingredientes</h3><span class="pequeno suave">Ingredientes do produto, exibidos como etiquetas no cardápio. Com <b>Cliente pode retirar</b> marcado, o cliente pode pedir sem o ingrediente (ex.: sem cebola).</span></div>
+      <h3 title="Ingredientes do produto, exibidos como etiquetas no cardápio. Com Cliente pode retirar marcado, o cliente pode pedir sem o ingrediente (ex.: sem cebola).">Ingredientes</h3>
       <button class="btn btn--contorno btn--sm" data-linha-ficha>${icone("mais", "ic--sm")} Ingrediente</button>
     </div>
     ${p.ficha.length ? `
@@ -625,7 +635,7 @@ function cartaoAdicionaisProduto() {
   const p = cardapio.produto;
   const daCategoria = dados.adicionais[p.cat] || [];
   return `
-    <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Adicionais</h3><span class="pequeno suave">Itens opcionais cobrados à parte (ex.: bacon extra). Mantenha marcados apenas os que este produto oferece.</span></div><button class="link pequeno" data-ir-adicionais style="white-space:nowrap">Gerenciar adicionais</button></div>
+    <div class="painel-card__topo"><h3 title="Itens opcionais cobrados à parte (ex.: bacon extra). Mantenha marcados apenas os que este produto oferece.">Adicionais</h3><button class="link pequeno" data-ir-adicionais style="white-space:nowrap">Gerenciar adicionais</button></div>
     ${daCategoria.map((a) => `<label class="config-pag check-linha"><span class="linha" style="gap:10px"><input type="checkbox" data-adicional-cat="${a.id}" ${p.adicionaisFora.includes(a.id) ? "" : "checked"}> ${a.nome}</span><span class="num suave">+ ${moeda(a.preco)}</span></label>`).join("")
       || `<p class="pequeno fraco">A categoria ${nomeCategoria(p.cat)} ainda não tem adicionais.</p>`}`;
 }
@@ -639,7 +649,7 @@ function cartaoInclusoProduto() {
   const daCategoria = e ? dados.produtos.filter((x) => x.cat === e.cat && x.id !== p.id) : [];
   const fora = e?.fora || [];
   return `
-    <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Item incluso no preço</h3><span class="pequeno suave">Use quando o preço deste produto já inclui um item de outra categoria, escolhido pelo cliente. Exemplo: a Jantinha inclui 1 espeto, e o cliente escolhe qual deseja, sem custo adicional.</span></div></div>
+    <div class="painel-card__topo"><h3 title="Use quando o preço deste produto já inclui um item de outra categoria, escolhido pelo cliente. Exemplo: a Jantinha inclui 1 espeto, e o cliente escolhe qual deseja, sem custo adicional.">Item incluso no preço</h3></div>
     <div class="form-grade">
       <div class="campo"><label for="pInclusoCat">Categoria do item incluso</label><select id="pInclusoCat" class="input" data-incluso-cat>
         <option value="">Sem item incluso</option>
@@ -650,8 +660,7 @@ function cartaoInclusoProduto() {
     ${e ? `
       <div class="incluso-corpo">
         <div class="pilha" style="gap:4px;min-width:0">
-          <span class="forte" style="font-size:14px">Opções disponíveis ao cliente</span>
-          <span class="pequeno suave">Desmarque as opções que não se aplicam a este produto. Itens esgotados são ocultados automaticamente para o cliente.</span>
+          <span class="forte" style="font-size:14px" title="Desmarque as opções que não se aplicam a este produto. Itens esgotados são ocultados automaticamente para o cliente.">Opções disponíveis ao cliente</span>
           <div class="incluso-lista">
             ${daCategoria.map((x) => `<label class="check-linha incluso-lista__item"><input type="checkbox" data-incluso-fora="${x.id}" ${fora.includes(x.id) ? "" : "checked"}><span>${x.nome}</span>${x.esgotado ? `<span class="tag tag--cinza">esgotado</span>` : ""}</label>`).join("")
               || `<p class="pequeno fraco">A categoria escolhida ainda não tem produtos.</p>`}
@@ -839,6 +848,27 @@ document.addEventListener("click", async (e) => {
     await Fomito.salvarCardapio();
     renderCardapio();
     return toast(`${nome} adicionado`, "check");
+  }
+  if (alvo("[data-editar-adicional]")) {
+    const [cat, id] = alvo("[data-editar-adicional]").dataset.editarAdicional.split(",");
+    const a = (dados.adicionais[cat] || []).find((x) => x.id === id);
+    if (!a) return;
+    const r = await Fomito.dialogo({
+      titulo: "Editar adicional",
+      texto: `Item opcional dos produtos de <b>${nomeCategoria(cat)}</b>.`,
+      campos: [
+        { id: "nome", rotulo: "Nome", valor: a.nome, placeholder: "Ex.: Bacon extra", obrigatorio: true, max: 50 },
+        { id: "preco", rotulo: "Valor adicional", valor: Number(a.preco).toFixed(2).replace(".", ","), placeholder: "Ex.: 5,00", tipo: "moeda", obrigatorio: true, max: 10,
+          validar: (v) => (/\d/.test(v) && Fomito.valor(v) >= 0 ? null : "Informe um preço válido (ex.: 5,00).") },
+      ],
+      confirmar: "Salvar",
+    });
+    if (!r) return;
+    a.nome = r.nome;
+    a.preco = Math.round(Fomito.valor(r.preco) * 100) / 100;
+    await Fomito.salvarCardapio();
+    renderCardapio();
+    return toast(`${a.nome} atualizado`, "check");
   }
   if (alvo("[data-remover-adicional]")) {
     const [cat, id] = alvo("[data-remover-adicional]").dataset.removerAdicional.split(",");

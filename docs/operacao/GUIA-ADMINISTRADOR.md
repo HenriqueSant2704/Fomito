@@ -346,9 +346,9 @@ Menu › **Cardápio**. Abas: **Produtos**, **Categorias**, **Adicionais** e **V
 O cardápio do Grupo 3 Irmãos fica em **6 categorias**, nesta ordem: **Lanches**, **Jantinha**, **Espetos**, **Porções** (as porções da casa primeiro), **Bebidas** (refrigerantes e água, sucos, energéticos, cervejas e cervejas zero álcool) e **Doces**. Na categoria **Bebidas**, nenhum item vai para a cozinha (os sucos saem prontos do balcão).
 
 **Produtos:**
-1. Filtre pela categoria ou busque pelo nome.
+1. Filtre pela categoria (os botões abaixo da busca) ou busque pelo nome. **Novo produto** fica no topo, à direita. No celular, cada produto aparece num cartão.
 2. O interruptor **Disponível** pausa o item na hora (aparece como esgotado).
-3. Toque no produto para editar. Campos importantes:
+3. Toque no produto para editar. As explicações de cada parte aparecem ao parar o mouse sobre o título. Campos importantes:
    - **Preço** (ou um preço por tamanho);
    - **Disponível agora**;
    - **Onde aparece**: "Cardápio online e loja" ou **Somente na loja** (não aparece no cardápio online nem no QR da mesa; o garçom, a Frente de caixa e o Lançar pedido continuam vendendo);
@@ -375,6 +375,8 @@ Na lista, a etiqueta **Venda direta** mostra os itens que não vão para a cozin
 - A ordem da lista é a ordem das abas no cardápio. Use as setas para subir e descer, ou escolha a posição (1º, 2º...).
 - Lápis: nome e ícone. Lixeira: excluir (os produtos podem ser movidos para outra categoria; confira o destino antes de tocar em **Mover e excluir**).
 - **Nova categoria**: nome e ícone. Categoria nova começa sem adicionais. Categoria sem produtos não aparece para o cliente.
+
+**Adicionais:** uma tabela por categoria, com o nome e o valor. **+ Adicional** cria; o lápis edita o nome e o valor (os produtos que já oferecem o adicional continuam com ele); a lixeira exclui.
 
 **Vitrine:** imagens do topo do cardápio, que trocam a cada 5 segundos. Mude a ordem como em Produtos e Categorias: as setas para subir e descer, ou a posição.
 

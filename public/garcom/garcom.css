@@ -168,6 +168,8 @@ body { background: var(--fundo); min-height: 100vh; }
 /* Dentro do painel: só a comanda da mesa, ocupando tudo */
 body.embutido .barra, body.embutido .mesas, body.embutido .comanda__fechar-painel, body.embutido #avisoNotificacao { display: none !important; }
 body.embutido .layout { display: block; }
+/* Design (lote 3): no painel, a janela já tem o título "Mesa 03"; a comanda embutida não repete "Comanda" e o número */
+body.embutido .comanda__topo .pilha > .rotulo:first-child, body.embutido .comanda__topo .pilha > h2 { display: none; }
 body.embutido .comanda { position: static; display: flex; height: 100vh; height: 100dvh; border: 0; }
 
 /* Tirar item da conta (atendente e administrador) */
