@@ -5851,3 +5851,25 @@ Conferência visual (1280, 1366 e 390 px): Pedidos, Comandas, comanda da mesa, C
 - Nenhum teste conferia os textos ou classes mudados.
 - O banco de teste estava com a taxa de serviço ligada (deixada por uma execução interrompida antes deste lote): 61 testes do servidor falhavam por isso, sem relação com as telas. O banco de teste foi recriado limpo.
 - Suíte inteira: **885 testes, todos passando** (`ℹ tests 885 · pass 885 · fail 0`).
+
+## Design · menu lateral recolhível (07/12)
+
+Pedido extra do dono (seção 26 do `PLANO-CAIXA-E-CONFIGURACOES.md`). Só aparência: as páginas, as permissões e o menu do celular não mudaram.
+
+### O que mudou
+- **Botão "Recolher menu"** no pé do menu do painel (`index.html`, `#recolherMenu`, `aria-controls="menuLateral"`, `aria-expanded`). Recolhido, o menu fica com 72 px, só com os ícones, e o botão vira **Expandir menu** (a seta gira).
+- **Menu estreito** (`painel.css`, bloco "Menu recolhido", só em telas acima de 1024 px): o nome de cada item fica num `<span class="menu__texto">`, escondido só da tela (o leitor de tela continua lendo) e copiado para o `title` (o nome aparece ao parar o mouse); os títulos de grupo viram linhas separadoras; o item ativo mantém o destaque; o número de pedidos novos e o ponto do estoque ficam por cima do ícone; a marca mostra só o símbolo.
+- **Lembrado por usuário neste computador** (`painel.js`, `recolherMenu` e `chaveMenuRecolhido`: `localStorage` `fomito.menuRecolhido.<usuário>`, cada acesso em `try/catch`; sem armazenamento, o menu abre aberto e o botão continua funcionando).
+- **Celular e telas até 1024 px:** nada muda (a gaveta ☰); o botão não aparece.
+
+### Conferência
+- 1280 e 1366 px, aberto e recolhido (Pedidos, Cardápio, Caixas): nenhuma rolagem para o lado; recolhido, o menu mede 72 px e o conteúdo ganha 168 px.
+- Teclado: Tab chega ao botão e Enter recolhe; o `aria-expanded` passa a "false"; recarregando a página, continua recolhido; expandir apaga a escolha guardada.
+- 390 px: o botão não aparece.
+
+### Guias de operação
+`GUIA-ADMINISTRADOR.md` (Menu lateral estreito, em "Trocar a própria senha").
+
+### Testes
+- Novo `test/telas-design.test.js` (3 testes, lidos no código, sem navegador): o botão com `aria-controls`/`aria-expanded` no rodapé do menu e o nome de todo item num span; o CSS só acima de 1024 px, com o botão escondido no celular, grupos como separadores e os avisos à vista; a escolha por usuário em `localStorage` com `try/catch`, rodando a função num DOM mínimo (recolher, expandir e armazenamento bloqueado).
+- Testes de tela e `linguagem`: 79 testes, todos passando. A suíte inteira roda no fim do lote 3.

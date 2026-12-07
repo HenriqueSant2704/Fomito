@@ -750,6 +750,26 @@ button.tag { cursor: pointer; }
   body.menu-aberto { overflow: hidden; }
 }
 
+/* ---------- Menu recolhido (Design, 07/12): só os ícones, no computador ----------
+   O nome de cada item vai para o title (painel.js › recolherMenu) e continua para o leitor de tela; os títulos de grupo viram separadores;
+   o item ativo, o número de pedidos novos e o ponto do estoque continuam à vista. No celular (gaveta ☰) nada muda. */
+.menu__recolher { width: 100%; color: rgba(255,255,255,.6); }
+.menu__recolher .ic { transition: transform var(--transicao); }
+@media (max-width: 1024px) { .menu__recolher { display: none; } }
+@media (min-width: 1025px) {
+  body.menu-recolhido { grid-template-columns: 72px minmax(0, 1fr); }
+  body.menu-recolhido .menu { padding: 22px 12px; gap: 18px; overflow-x: hidden; }
+  body.menu-recolhido .menu__logo { display: flex; justify-content: center; padding: 0; }
+  body.menu-recolhido .menu__logo .logo { gap: 0; }
+  body.menu-recolhido .menu__logo .logo__nome { display: none; }
+  body.menu-recolhido .menu__grupo { height: 1px; margin: 9px 8px; padding: 0; overflow: hidden; font-size: 0; background: rgba(255,255,255,.14); }
+  body.menu-recolhido .menu__item { position: relative; justify-content: center; gap: 0; padding: 0; }
+  body.menu-recolhido .menu__texto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  body.menu-recolhido .menu__badge { position: absolute; top: 1px; right: 2px; min-width: 18px; height: 18px; padding: 0 5px; margin: 0; font-size: 10px; box-shadow: 0 0 0 2px var(--roxo-escuro); }
+  body.menu-recolhido .menu__ponto { position: absolute; top: 6px; right: 8px; margin: 0; }
+  body.menu-recolhido .menu__recolher .ic { transform: rotate(180deg); }
+}
+
 /* ---------- Barra do topo no celular (refeita: clara e elegante) ---------- */
 @media (max-width: 1024px) {
   .barra-menu {

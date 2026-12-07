@@ -36,6 +36,8 @@ Este guia traz o que é **só do administrador** ou muda para ele. Uma pessoa co
 
 O menu das iniciais tem **Equipe**, **Configurações** e **Sair** (eles saíram do menu lateral). Equipe aparece para quem tem "Ver a equipe" no perfil (só o administrador muda alguma coisa nela), e Configurações para quem tem a permissão "Configurações". O topo do menu mostra o nome do perfil da pessoa.
 
+**Menu lateral estreito (computador):** no pé do menu, **Recolher menu** deixa só os ícones e dá mais espaço às telas. Pare o mouse sobre um ícone para ver o nome; o número de pedidos novos e o ponto do estoque continuam à vista. **Expandir menu** (o mesmo botão, com a seta para a direita) volta ao normal. A escolha fica guardada para o seu usuário neste computador. No celular o menu continua sendo o ☰.
+
 Guarde bem a senha de administrador. Se esquecer e não houver outro administrador, procure o suporte.
 
 ### Sair

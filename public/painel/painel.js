@@ -173,6 +173,24 @@ $("#fecharMenu").addEventListener("click", () => menuMovel(false));
 $("#menuFundo").addEventListener("click", () => menuMovel(false));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("menu-aberto")) menuMovel(false); });
 
+/* Menu recolhido (Design, 07/12): só os ícones, no computador. A escolha fica lembrada por usuário neste computador
+   (sem armazenamento, o menu abre aberto). O nome de cada item fica escondido só na tela (o leitor de tela continua lendo) e vai para o title enquanto o menu está estreito. */
+const chaveMenuRecolhido = () => `fomito.menuRecolhido.${usuarioLogado.usuario || usuarioLogado.nome || ""}`;
+function recolherMenu(recolher, lembrar = true) {
+  document.body.classList.toggle("menu-recolhido", recolher);
+  const botao = $("#recolherMenu");
+  botao.setAttribute("aria-expanded", String(!recolher));
+  botao.querySelector(".menu__texto").textContent = recolher ? "Expandir menu" : "Recolher menu";
+  $$(".menu__item").forEach((item) => {
+    const nome = item.querySelector(".menu__texto")?.textContent.trim() || "";
+    if (recolher) item.title = nome;
+    else item.removeAttribute("title");
+  });
+  if (lembrar) { try { if (recolher) localStorage.setItem(chaveMenuRecolhido(), "1"); else localStorage.removeItem(chaveMenuRecolhido()); } catch { /* sem armazenamento */ } }
+}
+$("#recolherMenu").addEventListener("click", () => recolherMenu(!document.body.classList.contains("menu-recolhido")));
+try { if (localStorage.getItem(chaveMenuRecolhido()) === "1") recolherMenu(true, false); } catch { /* sem armazenamento: o menu abre aberto */ }
+
 /* Itens do menu e do rodapé (Configurações fica no rodapé) */
 [$("#menu"), $("#menuRodape")].forEach((lista) => lista.addEventListener("click", (e) => {
   const grupo = e.target.closest("[data-grupo-menu]");
