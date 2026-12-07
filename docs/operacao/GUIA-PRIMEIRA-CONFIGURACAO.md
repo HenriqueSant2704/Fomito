@@ -21,7 +21,7 @@ A publicação entra **neutra**. Nada disto muda sozinho:
 
 Sem esta configuração, o sistema funciona: o caixa fica com o valor bruto, sem taxa e sem serviço.
 
-**Quando fazer.** O melhor é na noite da publicação, antes do caixa zerado. As vendas de teste somem no zerar, e o que você cadastrar fica: o zerar não mexe em formas, caixas, perfis, equipe nem configurações. Se fizer depois do zerar, as vendas de teste ficam registradas: desfaça cada uma (seção 11).
+**Quando fazer.** O melhor é na manhã da publicação, antes do caixa zerado. As vendas de teste somem no zerar, e o que você cadastrar fica: o zerar não mexe em formas, caixas, perfis, equipe nem configurações. Se fizer depois do zerar, as vendas de teste ficam registradas: desfaça cada uma (seção 11).
 
 ---
 

@@ -1,10 +1,10 @@
 # Fomito · Roteiro do dia de teste com a equipe
 
-O teste com a equipe acontece na noite da publicação: depois de o sistema subir e antes do caixa zerado. Ele mostra se a equipe consegue trabalhar com a versão nova. No fim, o dono decide se dá o GO do caixa zerado.
+O teste com a equipe acontece na manhã da publicação, antes de a loja abrir: depois de o sistema subir e antes do caixa zerado. Ele mostra se a equipe consegue trabalhar com a versão nova. No fim, o dono decide se dá o GO do caixa zerado.
 
 | | |
 |---|---|
-| Quando | Na noite da publicação, de H+30 a H+2h30 (`PLANO-DE-PUBLICACAO.md`, 4.2) |
+| Quando | Na manhã da publicação, de H+30 a H+2h30 (`PLANO-DE-PUBLICACAO.md`, 4.2) |
 | Duração | 1 a 2 horas |
 | Loja | Fechada ao público |
 | Quem conduz | O dono |
