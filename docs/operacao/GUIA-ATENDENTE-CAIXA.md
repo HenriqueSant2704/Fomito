@@ -173,7 +173,7 @@ A Frente de caixa **não manda nada para a cozinha**. Lanche, porção e tudo qu
 2. Confira **Entra no caixa**: vem marcado o caixa padrão da forma ou o seu caixa. Se a forma entra em mais de um caixa (ex.: duas maquininhas, duas contas Pix) ou o cliente passou na maquininha de outra pessoa, escolha o caixa certo.
 3. **Dinheiro:** informe o **Valor recebido** (ou toque em **Valor exato** ou numa nota). O **Troco** aparece ao lado.
 4. **Pix ou cartão:** o valor já vem com o total. Para pagar parte numa forma e parte em outra, troque o valor para a parte desta forma.
-5. Se ainda faltar, o botão diz **Adicionar R$ … e continuar**. A janela mostra **Falta receber**. Escolha a próxima forma e repita.
+5. Sem o valor recebido no dinheiro, o botão diz **Informe o valor recebido** e fica desligado. Se ainda faltar, o botão diz **Adicionar R$ … e continuar**. A janela mostra **Falta receber**. Escolha a próxima forma e repita.
 6. Errou uma parte antes de concluir: toque em **Remover** nela.
 7. **Imprimir comprovante** vem marcado (na venda, na retirada e na conta da mesa). Desmarque se o cliente não quiser.
 8. Toque em **Concluir venda** (ou **Receber e fechar a conta**, **Receber e entregar**, **Registrar pagamento**, conforme o caso).
@@ -206,7 +206,7 @@ Entrega não aparece aqui: quem recebe é o motoboy.
 2. Toque em **Receber juntas (N) · R$ …**. As contas ficam reservadas para você. Se alguma estiver com outra pessoa, ela fica de fora e a tela diz qual.
 3. Receba na janela de sempre (uma ou várias formas, troco, caixa). O sistema divide o pagamento entre as contas: a mais antiga primeiro, e o dinheiro por último, então o troco fica numa conta só.
 4. Com **Imprimir comprovante**, sai o comprovante de cada conta e um resumo com o total e as formas.
-- No recebimento conjunto não há desconto, acréscimo nem convênio. Para isso, receba a conta sozinha. O desconto que o pedido já tinha (botão "Pagamento") continua valendo.
+- No recebimento conjunto não há desconto, acréscimo nem convênio (a tela mostra "Sem desconto, acréscimo ou convênio."). Para isso, receba a conta sozinha. O desconto que o pedido já tinha (botão "Pagamento") continua valendo.
 - Retirada ainda não pronta entra no conjunto só com uma forma de pagamento.
 - A taxa da maquininha é a de uma passada só por forma, dividida entre as contas.
 - **Cancelar** sai do modo e libera as contas.

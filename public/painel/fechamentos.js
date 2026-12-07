@@ -522,7 +522,12 @@ function linhaFech(a) {
   const restos = restosFech(a, onde);
   const falta = restos.some((d) => d < 0), sobra = restos.some((d) => d > 0);
   const mesmoDia = new Date(s.fechadaEm).toDateString() === new Date(s.abertaEm).toDateString();
-  const depois = [s.levouCofre ? `${moedaFech(s.levouCofre)} repassados para ${escFech(s.levouPara || "o cofre")}` : "", s.outrosPara ? `cartão e Pix repassados para ${escFech(s.outrosPara)}` : ""].filter(Boolean).join(" · ");
+  /* "Bolsa de Zé · motoboy": o nome numa linha e o papel (motoboy ou garçom) desce para a linha de baixo */
+  const [nomeCx, ...resto] = String(a.nome || "").split(" · ");
+  const papelCx = resto.join(" · ");
+  const subCx = [papelCx, (s.usuarios || []).length ? `usuários: ${s.usuarios.join(", ")}` : s.papel === "bolsa" ? "bolsa (sistema anterior)" : "toda a equipe"].filter(Boolean).join(" · ");
+  /* Repasses do fechamento: ficam no title de "Fechado por" (texto puro; o escFech é feito ao montar o title) */
+  const depois = [s.levouCofre ? `${moedaFech(s.levouCofre)} repassados para ${s.levouPara || "o cofre"}` : "", s.outrosPara ? `Cartão e Pix repassados para ${s.outrosPara}` : ""].filter(Boolean).join(" · ");
   return `
     <tr class="linha-clicavel fechamento-linha ${falta ? "fech-linha--faltou" : sobra ? "fech-linha--sobrou" : ""}" ${s.turno ? `data-ver-dia="${s.turno}" title="Ver o dia deste fechamento"` : ""}>
       <td>
@@ -533,16 +538,15 @@ function linhaFech(a) {
         </div>
       </td>
       <td>
-        <div class="fech-caixa"><span class="forte">${escFech(a.nome)}</span><span class="pequeno fraco">${(s.usuarios || []).length ? `usuários: ${escFech(s.usuarios.join(", "))}` : s.papel === "bolsa" ? "bolsa (sistema anterior)" : "toda a equipe"}</span></div>
+        <div class="fech-caixa" title="${escFech(`${nomeCx} · ${subCx}`)}"><span class="forte">${escFech(nomeCx)}</span><span class="pequeno fraco fech-caixa__sub">${escFech(subCx)}</span></div>
       </td>
       <td class="dir"><b class="num">${moedaFech(a.vendas)}</b>${a.qtdVendas ? `<span class="pequeno fraco fech-sub">${a.qtdVendas} ${a.qtdVendas === 1 ? "venda" : "vendas"}</span>` : ""}</td>
       <td>${celulaConfFech(a.dinheiro, a.revisado)}</td>
       <td>${a.cartao && !a.cartao.vazio ? celulaConfFech(a.cartao) : a.teveCartao ? `<span class="tag tag--cinza" title="O extrato da maquininha não foi conferido">Não conferido</span>` : `<span class="pequeno fraco">Sem pagamentos em cartão</span>`}</td>
       <td class="dir num suave">${moedaFech(a.pix)}</td>
       <td>
-        <div class="fech-quem">
-          <span class="linha" style="gap:8px"><span class="avatar-mini">${escFech(iniciaisCaixa(a.fechou))}</span><span>${escFech(a.fechou)}</span></span>
-          ${depois ? `<span class="pequeno fraco">${depois}</span>` : ""}
+        <div class="fech-quem" ${depois ? `title="${escFech(depois)}"` : ""}>
+          <span class="linha" style="gap:8px"><span class="avatar-mini">${escFech(iniciaisCaixa(a.fechou))}</span><span class="fech-quem__nome">${escFech(a.fechou)}</span></span>
           ${a.obs.length ? `<span class="pequeno fraco fech-obs" title="${escFech(a.obs.join(" · "))}">${icone("info", "ic--sm")}<span>${escFech(a.obs.join(" · "))}</span></span>` : ""}
         </div>
       </td>

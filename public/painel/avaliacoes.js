@@ -121,7 +121,7 @@ function blocoListaAvaliacoes(lista) {
   return `
     <section class="card painel-card">
       <div class="painel-card__topo" style="flex-wrap:wrap">
-        <div class="pilha" style="gap:2px"><h3>O que os clientes disseram</h3><span class="pequeno suave">${mostrar.length} de ${lista.length}${notaFiltro ? ` · apenas ${notaFiltro} estrela${notaFiltro === 1 ? "" : "s"} <button class="link-botao" data-filtro-nota="0">limpar filtro</button>` : ""}</span></div>
+        <div class="pilha" style="gap:2px"><h3 title="O cliente avalia em Meus pedidos, com a conta conectada, em até 30 dias após a entrega, a retirada ou o pagamento da comanda da mesa. O link vai com as mensagens de &quot;Entregue&quot;, &quot;Retirado&quot; e &quot;Mesa fechada&quot; no WhatsApp. A média e os comentários aparecem no cardápio (só o primeiro nome e a inicial). O convite fica em Configurações › WhatsApp › &quot;Convite para avaliar&quot;.">O que os clientes disseram</h3><span class="pequeno suave">${mostrar.length} de ${lista.length}${notaFiltro ? ` · apenas ${notaFiltro} estrela${notaFiltro === 1 ? "" : "s"} <button class="link-botao" data-filtro-nota="0">limpar filtro</button>` : ""}</span></div>
         <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaAvaliacoes" placeholder="Cliente, pedido, produto ou palavra" value="${escAv(buscaAvaliacoes)}"></label>
       </div>
       <div class="seg-filtros">
@@ -163,8 +163,7 @@ function desenharAvaliacoes() {
   sec.innerHTML = `
     ${kpisAvaliacoes(lista, concluidos30)}
     ${blocoNotas(lista)}
-    ${blocoListaAvaliacoes(lista)}
-    <div class="aviso">${icone("info", "ic--sm")}<span>O cliente pode avaliar em Meus pedidos, com a conta conectada, em até 30 dias após a entrega, a retirada ou o pagamento da comanda da mesa. O link é enviado junto com as mensagens de "Entregue", "Retirado" e "Mesa fechada" no WhatsApp e leva a Meus pedidos. A média e os comentários aparecem no cardápio (apenas o primeiro nome e a inicial). O texto do convite fica em Configurações → WhatsApp → "Convite para avaliar".</span></div>`;
+    ${blocoListaAvaliacoes(lista)}`;
   if (foco != null) { const i = $("#buscaAvaliacoes"); i.focus(); i.setSelectionRange(foco, foco); }
 }
 

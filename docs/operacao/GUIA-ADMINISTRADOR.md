@@ -86,7 +86,7 @@ Página inicial do administrador (e de quem tem "Visão geral (faturamento)" no 
 - o serviço da mesa conta como venda: entra no faturamento e no ticket médio;
 - **Saldo dos caixas**: cada caixa, a situação e o saldo atual, com o **Saldo total dos caixas**;
 - gráfico, **Vendas por categoria** (hoje) e a divisão **Entrega**, **Retirada**, **Mesas** e **Frente de caixa** (as vendas no balcão têm coluna própria, fora da Retirada);
-- **Últimos pedidos** e **Mais vendidos hoje**.
+- **Últimos pedidos** (número, cliente com o tipo embaixo do nome, status e total) e **Mais vendidos hoje**.
 
 ### 2.5 Pausar a loja
 No topo do painel há o interruptor **Recebendo pedidos**.
@@ -158,7 +158,7 @@ Menu › **Relatórios**. No perfil, os relatórios pedem "Relatórios" e "Ver s
 - **A receber**: o que as vendas com prazo ainda vão depositar, de hoje em diante.
   - No topo: **A receber** (o líquido, com o bruto e as taxas embaixo) e **Próximo recebimento** (valor e data).
   - A tabela: Previsto, Forma, Caixa, Vendas, Bruto, Taxa e Líquido.
-  - O período não vale nesta aba ("De hoje em diante (o período não se aplica)."); o filtro de caixas vale.
+  - O período não vale nesta aba (a barra de filtros mostra só os caixas; a explicação aparece ao passar o mouse na aba); o filtro de caixas vale.
   - Venda desfeita, cancelada ou corrigida sai sozinha;
 - **Serviço**: o serviço por garçom. Garçom, Mesas e Serviço no período, com a parte "no caixa" e a parte "no convênio" de cada garçom. A parte paga no convênio só entra com todos os caixas escolhidos (o convênio não está em caixa nenhum). Com parte dos caixas, aparece "A parte paga no convênio aparece só com todos os caixas.".
 - **Clientes**: o **Ranking dos clientes**, os 5 que mais gastam (**Gasta mais**), mais pedem (**Pede mais**) ou mais pediram nos últimos 60 dias (**Mais frequente**). Toque no nome para abrir a ficha. Esta aba não usa caixa nem período e aparece só para quem também tem a tela **Clientes** no perfil (a lista de clientes só chega a quem vê Clientes, Frente de caixa ou Pedidos).
@@ -304,7 +304,7 @@ Quem não tem "Configurações" não vê a página. Links antigos para "Configur
 - A tabela mostra cada forma numa linha: **Quando chega** ("Pede troco", "Na hora", "Cai em 30 dias", "No fechamento do convênio"), **Taxa** (ex.: "3,19% + R$ 0,10"), **Entra em** (o caixa que já vem marcado ou "Caixa de quem recebe"; ao parar o mouse, todos os caixas da forma) e **Situação** (Ativa ou Inativa). No celular, cada forma vira um cartão.
 - **Nova forma** ou o lápis da linha (**Editar**):
   1. **Nome** (ex.: "Crédito Stone") e **Tipo** (Crédito, Débito, Pix, Vale-refeição, Vale-alimentação, App de delivery, Outro). "O tipo não muda depois que a forma foi usada." Dinheiro e Convênio são do sistema: há um de cada;
-  2. **Onde aparece**: Cardápio online, Balcão e Frente de caixa, Entrega, Mesa (pelo menos um). Com "Cardápio online", a forma precisa valer também na Entrega e no Balcão, porque o pedido do cardápio pode ser entrega ou retirada;
+  2. **Onde aparece**: Cardápio online, Retirada e Frente de caixa, Entrega, Mesa (pelo menos um). Com "Cardápio online", a forma precisa valer também na Entrega e na Retirada, porque o pedido do cardápio pode ser entrega ou retirada;
   3. **Entra nos caixas** e **Caixa que já vem marcado** (ou "Caixa de quem recebe"). O caixa marcado precisa estar entre os caixas da forma;
   4. **Taxa (%)** (de 0 a 20%) e **Taxa fixa por venda** (até R$ 10,00: "A taxa fixa precisa estar entre R$ 0,00 e R$ 10,00." **Pode mudar: decisão do dono pendente**). Dinheiro e convênio não têm taxa;
   5. **Quando o dinheiro chega (dias)** (0 = na hora, até 365) e **Contando**: **Dias corridos** ou **Dias úteis**;
@@ -365,7 +365,7 @@ Na lista, a etiqueta **Venda direta** mostra os itens que não vão para a cozin
 3. Cada mudança é gravada na hora (não há botão Salvar). Aparece o aviso "Coca-Cola agora ocupa a 2ª posição de 30 em Bebidas".
 4. A ordem vale para o cardápio do cliente, o QR da mesa, o app do garçom, o Lançar pedido, a busca da Frente de caixa e a escolha incluída (ex.: "Escolha seu espeto" segue a ordem de Espetos).
 
-- Com **Todos** ou com uma busca, a coluna não aparece: "Para alterar a ordem dos produtos no cardápio, selecione uma categoria." ou "Para alterar a ordem dos produtos, limpe a busca."
+- Com **Todos** ou com uma busca, a coluna não aparece. Ao passar o mouse no cabeçalho **Produto**: "Para alterar a ordem dos produtos no cardápio, selecione uma categoria." ou "Para alterar a ordem dos produtos, limpe a busca."
 - Produto que muda de categoria vai para o **fim** da categoria nova ("… salvo no fim da categoria …"). Ao excluir uma categoria e mover os produtos, eles entram no fim da categoria de destino, na mesma ordem entre si.
 - Se outra pessoa mexer no cardápio ao mesmo tempo, aparece "O cardápio foi alterado em outro aparelho. A tela foi atualizada; repita a mudança."
 

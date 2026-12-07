@@ -66,9 +66,8 @@
     if (!ops.length) return `<div class="aviso aviso--erro caixa-receber__nenhum"><span>Nenhum caixa aberto recebe ${esc(nomeDe(forma, g))}. Abra um caixa que receba ${esc(nomeDe(forma, g))} na página Caixas.</span></div>`;
     const sub = (k) => (ehDe(k, pessoa) ? "seu caixa" : !(k.usuarios || []).length ? "de todos" : `de ${esc((k.usuarios || []).join(", "))}`);
     return `
-      <div class="campo caixa-receber"><span class="rotulo-campo">Entra no caixa</span>
+      <div class="campo caixa-receber"><span class="rotulo-campo" ${ops.length > 1 ? `title="Se o pagamento foi feito na maquininha de outra pessoa, escolha o caixa dela."` : ""}>Entra no caixa</span>
         <div class="caixa-receber__lista">${ops.map((k) => `<button type="button" class="opcao caixa-receber__op ${k.id === Number(escolhido) ? "ativa" : ""}" data-caixa-receber="${k.id}"><span class="opcao__radio"></span><span class="opcao__texto"><span class="opcao__titulo pequeno">${esc(k.nome)}</span><span class="opcao__sub">${sub(k)}</span></span></button>`).join("")}</div>
-        ${ops.length > 1 ? `<span class="pequeno fraco">Se o pagamento foi feito na maquininha de outra pessoa, escolha o caixa dela.</span>` : ""}
       </div>`;
   }
   /** O problema para confirmar (ou null) */
@@ -98,7 +97,7 @@
               <div><span class="pequeno suave">Cartão</span><strong class="num">${m(cartao)}</strong></div>
               <div><span class="pequeno suave">Pix</span><strong class="num">${m(k.sessao ? k.sessao.pix : s.pix)}</strong></div>
             </div>
-            ${k.aberto ? `<span class="pequeno fraco">${k.abreEFecha ? "A conferência é feita no Caixa do painel, no fechamento." : "Permanece sempre aberto."}${k.sessao?.vendas ? ` ${k.sessao.vendas} ${k.sessao.vendas === 1 ? "recebimento" : "recebimentos"} desde que abriu.` : ""}</span>` : `<span class="pequeno fraco">Peça ao responsável que abra este caixa no Caixa do painel. Enquanto isso, escolha outro caixa ao receber.</span>`}
+            ${k.aberto ? `<span class="pequeno fraco">${k.abreEFecha ? "A conferência é feita no fechamento, em Caixa › Caixas." : "Permanece sempre aberto."}${k.sessao?.vendas ? ` ${k.sessao.vendas} ${k.sessao.vendas === 1 ? "recebimento" : "recebimentos"} desde que abriu.` : ""}</span>` : `<span class="pequeno fraco">Peça ao responsável que abra este caixa no painel, em Caixa › Caixas. Enquanto isso, escolha outro caixa ao receber.</span>`}
           </div>`;
         }).join("")}
       </section>`;

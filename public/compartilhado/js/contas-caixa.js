@@ -100,6 +100,10 @@
       }
     }
     r.vendas = arred(r.vendas);
+    /* 07/12 (revisão final): por forma, recebido em dinheiro e troco também arredondados (0,1 + 0,2 não vira 0,30000000000000004 no fechamento) */
+    Object.keys(r.porForma).forEach((k) => { r.porForma[k] = arred(r.porForma[k]); });
+    r.recebidoDinheiro = arred(r.recebidoDinheiro);
+    r.troco = arred(r.troco);
     r.convenioDinheiro = arred(r.convenioDinheiro);
     const q = r.rapidas;
     ["total", "recebido", "troco"].forEach((k) => { q[k] = arred(q[k]); });

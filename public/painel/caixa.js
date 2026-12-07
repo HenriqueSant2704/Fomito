@@ -140,7 +140,7 @@ function diferencaMaquininha(c, esp, prefixo) {
 const TIPOS_MOV = {
   comanda: { nome: "Mesa", icone: "mesa", cor: "roxo" },
   entrega: { nome: "Entrega", icone: "entrega", cor: "laranja" },
-  balcao: { nome: "Balcão", icone: "loja", cor: "azul" },
+  balcao: { nome: "Retirada", icone: "loja", cor: "azul" }, // 07/12: "Balcão" virou "Retirada", como no resto do sistema
   sangria: { nome: "Saída da gaveta", icone: "menos", cor: "vermelho" },
   suprimento: { nome: "Entrada na gaveta", icone: "mais", cor: "verde" },
   convenio: { nome: "Convênio recebido", icone: "conta", cor: "verde" },
@@ -465,7 +465,7 @@ function vendasDoDia({ pedidos, comandas, caixa }) {
       const forma = p.pagoCom || p.pag;
       return {
         chave: `p${p.num}`, attr: `data-dia-pedido="${p.num}"`, num: `#${p.num}`, hora: p.criadoEm,
-        tipo: entrega ? "entrega" : "balcao", tipoNome: entrega ? "Entrega" : p.origem === "frente" ? "Frente de caixa" : p.retirada ? "Retirada" : "Balcão",
+        tipo: entrega ? "entrega" : "balcao", tipoNome: entrega ? "Entrega" : p.origem === "frente" ? "Frente de caixa" : "Retirada",
         quem: p.cliente || "-", sub: entrega && p.motoboy ? `com ${p.motoboy}` : p.origem === "frente" && p.vendidoPor ? `vendido por ${p.vendidoPor}` : p.retiradoPor ? `entregue por ${p.retiradoPor}` : "",
         itens: (p.itens || []).map((i) => `${i[1]}× ${i[5] || Fomito.produto(i[0])?.nome || "Item"}`),
         /* Etapa 3: venda ou retirada em várias formas ("misto"): "Dinheiro + Pix" */
@@ -531,7 +531,7 @@ function paginaDia() {
   const filtros = { todos: () => true, entrega: (v) => v.tipo === "entrega" && !v.cancelado, balcao: (v) => v.tipo === "balcao" && !v.cancelado, comanda: (v) => v.tipo === "comanda" && !v.cancelado, cancelados: (v) => v.cancelado };
   if (!filtros[filtroDia]) filtroDia = "todos";
   const lista = vendas.filter(filtros[filtroDia]);
-  const nomesFiltro = [["todos", "Todos"], ["entrega", "Entregas"], ["balcao", "Balcão e retirada"], ["comanda", "Mesas"], ["cancelados", "Cancelados"]].filter(([id]) => id === "todos" || vendas.some(filtros[id]));
+  const nomesFiltro = [["todos", "Todos"], ["entrega", "Entregas"], ["balcao", "Retirada"], ["comanda", "Mesas"], ["cancelados", "Cancelados"]].filter(([id]) => id === "todos" || vendas.some(filtros[id]));
   const grupos = gruposMovimentos(f.movimentos, f);
   const correcoes = Fomito.caixa.correcoes(f);
 
@@ -614,7 +614,7 @@ function paginaDia() {
           <span class="conferir-bloco__titulo">${icone("sacola", "ic--sm")} Origem das vendas</span>
           <div class="conferencia">
             ${linhaConta(`Mesas <span class="fraco">(${contaTipo(["comanda"])})</span>`, moeda(somaTipo(["comanda"])))}
-            ${linhaConta(`Balcão e retirada <span class="fraco">(${contaTipo(["balcao"])})</span>`, moeda(somaTipo(["balcao"])))}
+            ${linhaConta(`Retirada <span class="fraco">(${contaTipo(["balcao"])})</span>`, moeda(somaTipo(["balcao"])))}
             ${linhaConta(`Entregas <span class="fraco">(${contaTipo(["entrega"])})</span>`, moeda(somaTipo(["entrega"])))}
             ${r.rapidas.qtd ? linhaConta(`Vendas rápidas <span class="fraco">(${r.rapidas.qtd}, à parte dos lanches)</span>`, moeda(r.rapidas.total)) : ""}
             ${r.recebidoConvenio ? linhaConta("Convênios recebidos (não é venda nova)", moeda(r.recebidoConvenio)) : ""}
@@ -640,7 +640,7 @@ function paginaDia() {
               <tr class="linha-clicavel ${v.cancelado ? "linha-cancelada" : ""}" ${v.attr} title="Ver o detalhe">
                 <td class="num forte">${v.num}</td>
                 <td class="num suave">${horaCaixa(v.hora)}</td>
-                <td><span class="tipo-dia tipo-dia--${v.tipo}">${icone(v.tipo === "entrega" ? "entrega" : v.tipo === "comanda" ? "mesa" : "loja", "ic--sm")} ${escDia(v.tipoNome)}</span></td>
+                <td><span class="tipo-dia tipo-dia--${v.tipo}">${icone(v.tipo === "entrega" ? "entrega" : v.tipo === "comanda" ? "mesa" : v.tipoNome === "Frente de caixa" ? "registradora" : "loja", "ic--sm")} ${escDia(v.tipoNome)}</span></td>
                 <td><span class="forte">${escDia(v.quem)}</span>${v.sub ? `<br><span class="pequeno fraco">${escDia(v.sub)}</span>` : ""}</td>
                 <td class="pequeno dia-itens">${escDia(v.itens.slice(0, 3).join(", "))}${v.itens.length > 3 ? ` <span class="fraco">+${v.itens.length - 3}</span>` : ""}${v.tirados ? `<br><span class="tag tag--amarelo">${v.tirados} ${v.tirados > 1 ? "itens removidos" : "item removido"}</span>` : ""}</td>
                 <td class="pequeno">${escDia(v.forma)}</td>
@@ -1000,7 +1000,7 @@ function paginaCaixas() {
       <span>${icone("pix", "ic--sm")} Pix ${reaisC(n.hoje.pix)}</span>
       ${(r.descontosDoDia ?? r.ajustes.descontos) ? `<span class="texto-desconto">${icone("editar", "ic--sm")} ${moeda(r.descontosDoDia ?? r.ajustes.descontos)} de desconto</span>` : ""}
     </div>` : ""}
-    ${cx && abertas.length ? `<div class="aviso">${icone("mesa", "ic--sm")}<span>${abertas.length} ${abertas.length > 1 ? "mesas com comanda aberta" : "mesa com comanda aberta"} (${moeda(abertas.reduce((t, c) => t + Fomito.comandas.totalComServico(c), 0))}). Entram no caixa quando a conta for fechada.</span></div>` : ""}`;
+    ${cx && abertas.length ? `<div class="aviso" title="Entram no caixa quando a conta for fechada.">${icone("mesa", "ic--sm")}<span>${abertas.length} ${abertas.length > 1 ? "mesas com comanda aberta" : "mesa com comanda aberta"} (${moeda(abertas.reduce((t, c) => t + Fomito.comandas.totalComServico(c), 0))})</span></div>` : ""}`;
 }
 
 /* A página se redesenha quando os caixas mudam (venda, abertura, fechamento, lançamento), sem esperar outra mudança */
@@ -1094,9 +1094,9 @@ const campoC = (c) => ((Number(c) || 0) / 100).toFixed(2).replace(".", ",");
 const FACES = [["200", "R$ 200"], ["100", "R$ 100"], ["50", "R$ 50"], ["20", "R$ 20"], ["10", "R$ 10"], ["5", "R$ 5"], ["2", "R$ 2"], ["1", "R$ 1"], ["0.5", "R$ 0,50"], ["0.25", "R$ 0,25"], ["0.1", "R$ 0,10"], ["0.05", "R$ 0,05"]];
 const blocoCedulas = () => `
   <details class="cedulas" data-cedulas>
-    <summary class="pequeno">${icone("dinheiro", "ic--sm")} Contar por cédula e moeda <span class="fraco">(opcional)</span></summary>
+    <summary class="pequeno" title="Informe a quantidade de cada cédula e moeda. O total é lançado no valor contado.">${icone("dinheiro", "ic--sm")} Contar por cédula e moeda <span class="fraco">(opcional)</span></summary>
     <div class="cedulas__grade">${FACES.map(([f, nome]) => `<label class="cedula"><span>${nome}</span><input class="input" inputmode="numeric" data-face="${f}" placeholder="0" aria-label="Quantidade de ${nome}"></label>`).join("")}</div>
-    <span class="pequeno fraco" data-soma-cedulas>Informe a quantidade de cada cédula e moeda. O total é lançado no valor contado.</span>
+    <span class="pequeno fraco" data-soma-cedulas></span>
   </details>`;
 function lerCedulas(c) {
   const lista = {};
@@ -1277,7 +1277,7 @@ function janelaFechar(id = null) {
     /* Contou por cédula: o total vai para o contado */
     if (e?.target?.dataset?.face !== undefined) {
       const notas = lerCedulas(c);
-      $("[data-soma-cedulas]", c).textContent = notas ? `Total das cédulas e moedas: ${reaisC(notas.soma)}` : "Informe a quantidade de cada cédula e moeda. O total é lançado no valor contado.";
+      $("[data-soma-cedulas]", c).textContent = notas ? `Total das cédulas e moedas: ${reaisC(notas.soma)}` : "";
       if (notas) $("#contado", c).value = campoC(notas.soma);
     }
     const contado = centCampo($("#contado", c));

@@ -79,6 +79,6 @@ function situacao(caixa, agora = Date.now()) {
   };
 }
 
-const mensagemAtrasado = (s) => `O caixa de ${s.diaDoCaixa} não foi fechado. Para aceitar pedidos hoje, feche esse caixa e abra um novo, ou junte com o de hoje (menu Caixa).`;
+const mensagemAtrasado = (s) => `O caixa de ${s.diaDoCaixa} não foi fechado. Para aceitar pedidos hoje, feche esse caixa e abra um novo, ou junte com o de hoje (Caixa › Caixas).`;
 
 module.exports = { diaDaLoja, diaTexto, situacao, mensagemAtrasado, fimDoExpediente, virada };

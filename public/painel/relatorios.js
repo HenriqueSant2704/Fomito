@@ -19,14 +19,15 @@ const REL_PADRAO = { aba: "categorias", caixas: "", periodo: "mes", de: "", ate:
 const REL_ABAS = [
   ["categorias", "grade", "Categorias"], // fluxo por categoria
   ["diario", "sobe", "Fluxo diário"],
-  ["saldos", "conta", "Saldo"], // saldo em uma data
-  ["sessoes", "relogio", "Sessões"], // sessões e fechamentos
-  ["formas", "cartao", "Formas"], // formas de pagamento
+  ["saldos", "conta", "Saldo", "Repasses não alteram o saldo total dos caixas: o valor sai de um caixa e entra em outro."], // saldo em uma data
+  ["sessoes", "relogio", "Sessões", "Cada sessão é o período entre a abertura e o fechamento de um caixa (gaveta ou bolsa)."], // sessões e fechamentos
+  ["formas", "cartao", "Formas", "Vendas em convênio contam quando o cliente paga. A taxa de entrega entra na forma em que foi paga."], // formas de pagamento
   ["descontos", "moeda", "Descontos"],
-  ["receber", "relogio", "A receber"], // Etapa 5 · lote 4
-  ["servico", "mesa", "Serviço"], // serviço por garçom (Etapa 5 · lote 6)
+  ["receber", "relogio", "A receber", "De hoje em diante: o período não se aplica."], // Etapa 5 · lote 4
+  ["servico", "mesa", "Serviço", "Na proporção do que cada garçom lançou. O que veio pelo QR vai para quem fechou a conta."], // serviço por garçom (Etapa 5 · lote 6)
   ["clientes", "pessoas", "Clientes"], // 07/12/2026: o ranking que era o pódio da página Clientes
 ];
+/* 07/12/2026 (revisão final de telas): o 4º item é a explicação da aba, no title do botão (antes era uma frase na tela) */
 /* Aba Clientes: os números vêm de Fomito.clientes.lista(), que o servidor só manda a quem tem uma tela que usa o cadastro
    (src/estado.js: Clientes, Frente de caixa ou Pedidos). Com só a permissão de Relatórios a lista chega vazia, então a aba
    aparece só para quem também vê a página Clientes (tela.clientes). Ela não usa caixa nem período e não vai ao servidor. */
@@ -140,7 +141,7 @@ function filtrosRel() {
     <div class="card painel-card fin-filtros rel-filtros">
       <div class="fin-filtros__linha">
         ${filtroCaixasRel()}
-        ${f.aba === "receber" ? `<span class="pequeno fraco">De hoje em diante (o período não se aplica).</span>` : f.aba === "saldos" ? `
+        ${f.aba === "receber" ? "" : f.aba === "saldos" ? `
           <label class="fin-filtro fin-filtro--data"><span>Saldo no fim do dia</span><input type="date" class="input" data-filtro-rel="data" value="${f.data || diaHoje()}" max="${diaHoje()}"></label>` : `
           <div class="fin-filtro"><span>Período</span>
             <div class="filtros-forma">${PERIODOS_FIN.map(([id, nome]) => `<button class="chip-forma ${f.periodo === id ? "ativo" : ""}" data-periodo-rel="${id}">${nome}</button>`).join("")}</div>
@@ -156,7 +157,7 @@ function filtrosRel() {
       <div class="fin-filtros__linha fin-filtros__checks">
         ${REL_COM_REPASSE.includes(f.aba)
     ? `<label class="check-linha" title="Oculta os repasses (envio ao cofre, reforço de troco, depósito) das entradas e saídas. O saldo dos caixas não é alterado."><input type="checkbox" data-check-rel="ignorarRepasses" ${f.ignorarRepasses ? "checked" : ""}> Ignorar repasses</label>`
-    : `<span class="pequeno fraco">${f.aba === "saldos" ? "Repasses não alteram o saldo total dos caixas: o valor sai de um caixa e entra em outro." : "Cada sessão corresponde ao período entre a abertura e o fechamento de um caixa (gaveta ou bolsa)."}</span>`}
+    : ""}
         <span class="rel-exportar">${exportar}</span>
       </div>
     </div>`;
@@ -176,7 +177,7 @@ function desenharRelatorios() {
       : !r || r.tipo !== f.aba ? `<div class="card painel-card"><p class="suave rel-vazio">Carregando…</p></div>`
         : ({ categorias: relCategorias, diario: relDiario, saldos: relSaldos, sessoes: relSessoes, formas: relFormas, descontos: relDescontos, receber: relReceber, servico: relServico })[f.aba](r);
   secao.innerHTML = `
-    <nav class="abas">${relAbas().map(([id, ic, nome]) => `<button class="aba ${f.aba === id ? "ativo" : ""}" data-aba-rel="${id}">${icone(ic, "ic--sm")}${nome}</button>`).join("")}</nav>
+    <nav class="abas">${relAbas().map(([id, ic, nome, dica]) => `<button class="aba ${f.aba === id ? "ativo" : ""}" data-aba-rel="${id}"${dica ? ` title="${dica}"` : ""}>${icone(ic, "ic--sm")}${nome}</button>`).join("")}</nav>
     ${f.aba === "clientes" ? "" : filtrosRel()}
     ${corpo}`;
   if (r && r.tipo === "diario" && f.aba === "diario") {
@@ -279,13 +280,12 @@ function relCategorias(r) {
             ${linha("Saldo inicial", cols.map((c) => c.saldoInicial), r.saldoInicial, "rel-saldo")}
             ${lado("Entradas", r.entradas, "rel-titulo--entrada")}
             ${lado("Saídas", r.saidas, "rel-titulo--saida")}
-            ${temRepasse ? linha(`Repasses <span class="pequeno fraco">(entradas − saídas)</span>`, r.repasses.valores, r.repasses.total, "rel-sub") : ""}
+            ${temRepasse ? linha(`<span title="Com só alguns caixas escolhidos, as entradas e saídas por repasse ficam nesta linha para a conta fechar.">Repasses</span> <span class="pequeno fraco">(entradas − saídas)</span>`, r.repasses.valores, r.repasses.total, "rel-sub") : ""}
             ${linha("Resultado", r.resultado.valores, r.resultado.total, "rel-resultado")}
             ${linha("Saldo final", cols.map((c) => c.saldoFinal), r.saldoFinal, "rel-saldo")}
           </tbody>
         </table>
       </div>`}
-      ${temRepasse ? `<p class="pequeno fraco">Quando apenas alguns caixas são selecionados, as entradas e saídas por repasse aparecem em uma linha separada para que a conta feche.</p>` : ""}
     </div>`;
 }
 
@@ -362,7 +362,7 @@ function relSessoes(r) {
       <div class="card kpi rel-kpi--total"><span class="kpi__rotulo">Resultado</span><span class="kpi__valor num ${t.resultado < 0 ? "valor-saida" : ""}">${t.resultado < 0 ? "−" : ""} ${moedaC(Math.abs(t.resultado))}</span><span class="pequeno fraco">${t.revisadas} revisada${t.revisadas === 1 ? "" : "s"} após o fechamento</span></div>
     </div>
     <div class="card painel-card">
-      <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Sobras e faltas por pessoa</h3><span class="pequeno fraco">Sobra ou falta da bolsa: do responsável por ela. Da gaveta: de quem fechou (contou) o caixa.</span></div></div>
+      <div class="painel-card__topo"><h3 title="Sobra ou falta da bolsa: do responsável por ela. Da gaveta: de quem fechou (contou) o caixa.">Sobras e faltas por pessoa</h3></div>
       <div class="tabela-rolagem">
         <table class="tabela rel-tabela">
           <thead><tr><th>Pessoa</th><th class="dir">Sessões</th><th class="dir">Com diferença</th><th class="dir">Sobras</th><th class="dir">Faltas</th><th class="dir">Resultado</th></tr></thead>
@@ -377,19 +377,19 @@ function relSessoes(r) {
     <div class="card painel-card">
       <div class="painel-card__topo"><h3>Sessões</h3><span class="pequeno suave">${r.lista.length} no período</span></div>
       <div class="tabela-rolagem">
-        <table class="tabela rel-tabela">
+        <table class="tabela rel-tabela rel-tabela--sessoes">
           <thead><tr><th>Dia</th><th>Caixa</th><th>Responsável</th><th>Abertura</th><th>Fechamento</th><th class="dir">Valor inicial</th><th class="dir">Esperado</th><th class="dir">Contado</th><th class="dir">Diferença</th></tr></thead>
           <tbody>${r.lista.map((s) => `
             <tr class="${s.aberta ? "rel-dia-parado" : ""}">
-              <td><span class="forte">${s.dia ? diaCurtoFin(s.dia) : "-"}</span></td>
-              <td>${finEsc(s.caixaNome)}</td>
-              <td>${finEsc(s.operador)}</td>
-              <td class="suave pequeno">${horaFin(s.abertaEm)}${s.abertaPor ? `<br>${finEsc(s.abertaPor)}` : ""}</td>
-              <td class="suave pequeno">${s.aberta ? `<span class="tag tag--roxo">Aberta agora</span>` : `${horaFin(s.fechadaEm)}${s.fechadaPor ? `<br>${finEsc(s.fechadaPor)}` : ""}`}</td>
+              <td class="nowrap"><span class="forte">${s.dia ? diaCurtoFin(s.dia) : "-"}</span></td>
+              <td class="nowrap">${finEsc(s.caixaNome)}</td>
+              <td class="rel-sessao-pessoa" title="${finEsc(s.operador)}">${finEsc(s.operador)}</td>
+              <td class="suave pequeno nowrap" ${s.abertaPor ? `title="Aberto por ${finEsc(s.abertaPor)}"` : ""}>${horaFin(s.abertaEm)}</td>
+              <td class="suave pequeno nowrap" ${!s.aberta && s.fechadaPor ? `title="Fechado por ${finEsc(s.fechadaPor)}"` : ""}>${s.aberta ? `<span class="tag tag--roxo">Aberta agora</span>` : horaFin(s.fechadaEm)}</td>
               <td class="dir num">${moedaC(s.abriuCom)}${s.diferencaAbertura ? `<br><span class="pequeno ${s.diferencaAbertura < 0 ? "valor-saida" : "valor-entrada"}">${s.diferencaAbertura > 0 ? "+" : "−"} ${moedaC(Math.abs(s.diferencaAbertura))} na abertura</span>` : ""}</td>
               <td class="dir num">${s.esperado == null ? "-" : moedaC(s.esperado)}</td>
               <td class="dir num">${s.contado == null ? "-" : moedaC(s.contado)}</td>
-              <td class="dir">${s.aberta ? "" : dif(s.diferenca)}${s.revisoes ? `<br><span class="tag tag--amarelo" title="Contado no fechamento: ${s.contadoOriginal != null ? moedaC(s.contadoOriginal) : "-"}">Revisado${s.revisoes > 1 ? ` ${s.revisoes}x` : ""}</span>` : ""}${s.motivo && s.diferenca ? `<br><span class="pequeno fraco">${finEsc(s.motivo)}</span>` : ""}</td>
+              <td class="dir nowrap" ${s.motivo && s.diferenca ? `title="Motivo: ${finEsc(s.motivo)}"` : ""}>${s.aberta ? "" : dif(s.diferenca)}${s.revisoes ? `<br><span class="tag tag--amarelo" title="Contado no fechamento: ${s.contadoOriginal != null ? moedaC(s.contadoOriginal) : "-"}">Revisado${s.revisoes > 1 ? ` ${s.revisoes}x` : ""}</span>` : ""}</td>
             </tr>`).join("") || `<tr><td colspan="9" class="suave rel-vazio">Nenhuma sessão neste período.</td></tr>`}</tbody>
         </table>
       </div>
@@ -426,7 +426,6 @@ function relFormas(r) {
             <div class="entre rel-sem-forma"><span class="forte">Sem forma de pagamento</span><span class="num forte">${moedaC(semForma)}</span></div>
             ${r.semForma.map((x) => `<div class="entre pequeno suave"><span>${finEsc(x.nome)}</span><span class="num">${moedaC(x.valor)}</span></div>`).join("")}` : ""}
         </div>
-        <p class="pequeno fraco">Vendas em convênio são consideradas quando o cliente efetua o pagamento. A taxa de entrega é somada à forma em que foi paga.</p>
       </div>
     </div>`;
 }
@@ -443,7 +442,6 @@ function relServico(r) {
           ${r.lista.length ? `<tfoot><tr><td class="forte">Total</td><td></td><td class="dir num forte">${moedaC(r.total)}${r.noConvenio ? `<br><span class="pequeno fraco">${moedaC(r.noConvenio)} no convênio</span>` : ""}</td></tr></tfoot>` : ""}
         </table>
       </div>
-      <p class="pequeno fraco">Na proporção do que cada garçom lançou. O que veio pelo QR vai para quem fechou a conta.</p>
       ${!r.todos || !pode("caixa.todos") ? `<div class="aviso">${icone("info", "ic--sm")}<span>A parte paga no convênio aparece só com todos os caixas.</span></div>` : ""}
     </div>`;
 }

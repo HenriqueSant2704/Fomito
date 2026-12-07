@@ -47,6 +47,10 @@ function comandaDaLinha(r, { equipe = false, usuario = null } = {}) {
   if (!equipe) {
     delete dados.servicoPor;
     if (dados.servicoMesa) dados.servicoMesa = { aplicado: dados.servicoMesa.aplicado };
+    /* 07/12 (revisão final de telas): da correção do valor da mesa vai só a conta, como no pedido (estado.js, pedidoParaCliente);
+       o motivo interno, quem corrigiu e o histórico ficam com a equipe */
+    delete dados.ajusteValorHistorico;
+    if (dados.ajusteValor) dados.ajusteValor = { total: dados.ajusteValor.total, cobrado: dados.ajusteValor.cobrado, diferenca: dados.ajusteValor.diferenca };
   }
   if (recebendo) dados.recebendo = { por: recebendo.por, quem: recebendo.quem, ate: recebendo.ate };
   /* Comanda aberta pelo cliente: garçom e atendente só veem a palavra-chave depois de digitá-la (o administrador vê sempre) */
@@ -147,7 +151,7 @@ function anotar(caixa, m) {
 /** Grava o JSON do turno, quando ele ainda é usado */
 const gravarTurno = async (c, caixa) => { if (usaJson(caixa)) await c.query('UPDATE caixas SET dados = $2 WHERE id = $1', [caixa.id, caixa.dados]); };
 
-const CAIXA_FECHADO = 'O caixa ainda não foi aberto. Abra o caixa no painel (menu Caixa) para aceitar e movimentar os pedidos.';
+const CAIXA_FECHADO = 'O caixa ainda não foi aberto. Abra o caixa no painel (Caixa › Caixas) para aceitar e movimentar os pedidos.';
 
 /**
  * Regra do caixa para a equipe mexer nos pedidos (ajuste 61):

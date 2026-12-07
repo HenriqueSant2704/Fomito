@@ -237,7 +237,7 @@ function renderComanda() {
             ${podeCancelar() ? `<button class="link pequeno cancelar-rodada" data-cancelar-rodada="${i}">${c.rodadas.length > 1 ? `Cancelar o ${comandas.rotuloPedido(c, i)}` : "Cancelar este pedido"}</button>` : ""}
           </div>`;
       }).join("")
-    : `<div class="comanda__vazia"><span class="vazio__icone">${icone("pedidos", "ic--lg")}</span><p class="suave">Mesa livre.<br>A comanda é aberta quando o cliente faz o pedido pelo QR Code ou quando o primeiro pedido é lançado.</p></div>`;
+    : `<div class="comanda__vazia"><span class="vazio__icone">${icone("pedidos", "ic--lg")}</span><p class="suave" title="A comanda é aberta quando o cliente faz o pedido pelo QR Code ou quando o primeiro pedido é lançado.">Mesa livre.</p></div>`;
 
   painel.innerHTML = `
     <div class="comanda__topo">
@@ -287,7 +287,7 @@ function renderComanda() {
       const sim = mandar.dataset.mandarCaixa === "1";
       await comandas.pedirConta(m.numero, sim);
       atualizarTudo();
-      return toast(sim ? `Mesa ${m.numero} enviada ao caixa` : `Envio da mesa ${m.numero} ao caixa desfeito`, sim ? "conta" : "check");
+      return toast(sim ? `${comandas.mesaTexto(m.numero)} enviada ao caixa` : `Envio da ${comandas.mesaTexto(m.numero).toLowerCase()} ao caixa desfeito`, sim ? "conta" : "check");
     }
     if (e.target.closest("[data-liberar-palavra]")) { if (await comandas.liberarEquipe(m.numero)) atualizarTudo(); return; }
     const cancelarRodada = e.target.closest("[data-cancelar-rodada]");
@@ -362,9 +362,8 @@ function abrirLancamento(mesa) {
     camada.innerHTML = `
       <div class="folha lancar">
         <div class="folha__topo"><div class="pilha" style="gap:0"><span class="rotulo">Abrir comanda</span><h2>Mesa ${String(mesa.numero).padStart(2, "0")}</h2></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
-        <div class="aviso">${icone("info", "ic--sm")}<span>Pergunte o nome de quem está fazendo o pedido. A comanda ficará registrada no nome dessa pessoa.</span></div>
-        <div class="campo"><label for="cmdNome">Nome do cliente</label><input id="cmdNome" class="input" placeholder="Ex.: Lucas" maxlength="60" autocomplete="off" value="${esc(cliente.nome)}"></div>
-        <div class="campo"><label for="cmdTel">Celular <span class="fraco">(opcional)</span></label><input id="cmdTel" class="input" inputmode="tel" placeholder="(17) 90000-0000" value="${esc(cliente.telefone)}"><span class="pequeno fraco" id="cmdTelAjuda">Usado apenas para contato com o cliente. Não cria cadastro.</span></div>
+        <div class="campo"><label for="cmdNome" title="Pergunte o nome de quem está fazendo o pedido. A comanda fica registrada no nome dessa pessoa.">Nome do cliente</label><input id="cmdNome" class="input" placeholder="Ex.: Lucas" maxlength="60" autocomplete="off" value="${esc(cliente.nome)}"></div>
+        <div class="campo"><label for="cmdTel" title="Usado apenas para contato com o cliente. Não cria cadastro.">Celular <span class="fraco">(opcional)</span></label><input id="cmdTel" class="input" inputmode="tel" placeholder="(17) 90000-0000" value="${esc(cliente.telefone)}"></div>
         <button class="btn btn--primario btn--bloco" data-continuar ${nomeValido() && telValido() ? "" : "disabled"}>Escolher os itens</button>
       </div>`;
     setTimeout(() => camada.querySelector("#cmdNome")?.focus(), 50);
@@ -676,9 +675,8 @@ function abrirFechamento(mesa) {
 
         ${conta.forma !== "convenio" ? CR.html(conta.forma, usuarioLogado.nome, conta.caixa) : ""}
 
-        <div class="campo"><label for="valorForma">Valor nesta forma</label>
+        <div class="campo"><label for="valorForma" title="Para pagar com mais de uma forma, reduza o valor e registre o restante em seguida.">Valor nesta forma</label>
           <input class="input num" id="valorForma" data-valor inputmode="decimal" value="${conta.valor !== "" ? conta.valor : valorAtual().toFixed(2).replace(".", ",")}">
-          <span class="pequeno fraco">Para pagar com mais de uma forma, reduza o valor e registre o restante em seguida.</span>
         </div>
 
         ${conta.forma === "dinheiro" ? `
@@ -746,7 +744,7 @@ function abrirFechamento(mesa) {
     const p = e.target.closest("[data-p]");
     if (p) {
       /* Depois do 1º pagamento a divisão trava: mudar agora faria quem já pagou pagar a mais ou a menos */
-      if (conta.pagamentos.length) return toast("A divisão está bloqueada porque já há pagamento registrado. A correção deve ser feita no Caixa.", "info");
+      if (conta.pagamentos.length) return toast("A divisão está bloqueada porque já há pagamento registrado. A correção deve ser feita no painel, em Caixa › Caixas.", "info");
       conta.pessoas = Math.max(1, conta.pessoas + Number(p.dataset.p)); conta.valor = ""; return render();
     }
     const f = e.target.closest("[data-forma]");

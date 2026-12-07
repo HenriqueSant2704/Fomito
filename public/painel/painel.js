@@ -496,12 +496,12 @@ function renderDashboard() {
       <div class="card painel-card">
         <div class="painel-card__topo"><h3>Últimos pedidos</h3><button class="btn btn--contorno btn--sm" onclick="abrirSecao('pedidos')">Ver todos ${icone("seta", "ic--sm")}</button></div>
         <div class="tabela-rolagem"><table class="tabela">
-          <thead><tr><th>Pedido</th><th>Cliente</th><th>Tipo</th><th>Status</th><th class="dir">Total</th></tr></thead>
+          <thead><tr><th>Pedido</th><th>Cliente</th><th>Status</th><th class="dir">Total</th></tr></thead>
           <tbody>
             ${lerPedidos().slice(0, 5).map((p) => `
-              <tr><td class="forte num">#${p.num}</td><td>${nomeDoCliente(p)}</td>
-              <td>${seloDoPedido(p)}</td>
-              <td>${tagStatus(p.status)}</td><td class="dir preco">${moeda(totalPedido(p))}</td></tr>`).join("") || `<tr><td colspan="5" class="suave" style="text-align:center;padding:24px">Nenhum pedido registrado hoje.</td></tr>`}
+              <tr><td class="forte num">#${p.num}</td>
+              <td class="ult-cliente"><span class="ult-cliente__nome" title="${Fomito.esc(nomeDoCliente(p))}">${Fomito.esc(nomeDoCliente(p))}</span>${seloDoPedido(p)}</td>
+              <td>${tagStatus(p.status)}</td><td class="dir preco">${moeda(totalPedido(p))}</td></tr>`).join("") || `<tr><td colspan="4" class="suave" style="text-align:center;padding:24px">Nenhum pedido registrado hoje.</td></tr>`}
           </tbody>
         </table></div>
       </div>
@@ -524,7 +524,7 @@ const TIPOS_PEDIDO = {
   entrega: { nome: "Entrega", icone: "entrega" },
   retirada: { nome: "Retirada", icone: "loja" },
   local: { nome: "Comer no local", icone: "mesa" },
-  frente: { nome: "Frente de caixa", icone: "loja" }, // venda direta no balcão (Etapa 3)
+  frente: { nome: "Frente de caixa", icone: "registradora" }, // venda direta no balcão (Etapa 3)
 };
 /* completo: o texto inteiro (endereço) no title, para quando o cartão estreito corta o detalhe com reticências */
 function seloTipo(tipo, detalhe = "", completo = "") {
@@ -862,8 +862,7 @@ function renderPedidos() {
     secao.innerHTML = `
       <div class="pagina-acoes"><button class="btn btn--primario btn--sm" data-lancar-pedido>${icone("mais", "ic--sm")} Lançar pedido</button></div>
       ${barraFiltroPedidos()}
-      <div class="kanban-topo" hidden>
-        <span class="pequeno fraco">Arraste o quadro ou use as setas para ver as outras colunas</span>
+      <div class="kanban-topo" hidden title="Arraste o quadro ou use as setas para ver as outras colunas">
         <button class="btn-icone" data-kanban-ir="-1" aria-label="Ver as colunas da esquerda" title="Colunas da esquerda">${icone("esquerda", "ic--sm")}</button>
         <button class="btn-icone" data-kanban-ir="1" aria-label="Ver as colunas da direita" title="Colunas da direita">${icone("seta", "ic--sm")}</button>
       </div>
@@ -1157,7 +1156,7 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
   const notas = () => { const v = valor(); return [...new Set([trocoCombinado, Math.ceil(v / 10) * 10, Math.ceil(v / 50) * 50, Math.ceil(v / 100) * 100])].filter((n) => n && n > v).slice(0, 3); };
   const caixaAberto = () => !!Fomito.caixa.aberto();
   const problema = () => {
-    if (!caixaAberto()) return "O caixa está fechado. Abra o caixa (menu Caixa) para registrar o pagamento.";
+    if (!caixaAberto()) return "O caixa está fechado. Abra o caixa em Caixa › Caixas para registrar o pagamento.";
     if (comAjuste && AV.problema(aj, total)) return AV.problema(aj, total);
     if (!(valor() > 0)) return "Informe o valor.";
     if (valorEditavel && valor() > total + 0.005) return `O valor não pode ultrapassar ${moeda(total)}.`;
