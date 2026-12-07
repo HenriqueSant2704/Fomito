@@ -110,7 +110,7 @@ img { max-width: 100%; display: block; }
 .tag--amarelo  { background: var(--amarelo-claro); color: var(--amarelo-escuro); }
 .tag--azul     { background: var(--azul-claro); color: var(--azul); } /* mesa que pediu a conta / aguardando pagamento */
 .tag--cinza    { background: var(--superficie-2); color: var(--texto-suave); }
-/* Promoção (08/12): a etiqueta "Promoção" ao lado do nome do item (garçom, Lançar pedido, Frente de caixa e Produtos) */
+/* Promoção (07/12): a etiqueta "Promoção" ao lado do nome do item (garçom, Lançar pedido, Frente de caixa e Produtos) */
 .tag-promocao { margin-left: 6px; vertical-align: 1px; }
 .produto-nome .tag-promocao { margin-left: 0; }
 
@@ -300,7 +300,7 @@ textarea.input { height: auto; padding: 10px 12px; resize: none; }
 a.btn, a.btn:hover { text-decoration: none; }
 .link { color: var(--roxo); font-weight: 600; font-size: 13px; }
 .link:hover { text-decoration: underline; }
-/* "Editar" de um item ainda não enviado (sacola do cliente, garçom e Lançar pedido, 08/12): ação secundária com o ícone
+/* "Editar" de um item ainda não enviado (sacola do cliente, garçom e Lançar pedido, 07/12): ação secundária com o ícone
    editar; a área de toque tem 44 px e as margens negativas não deixam a linha do item crescer além do necessário */
 .link-editar { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; min-height: 44px; margin: -10px 0 -12px -6px; padding: 0 6px; border-radius: var(--raio-sm); }
 .corta { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }

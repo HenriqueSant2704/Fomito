@@ -1,7 +1,7 @@
 // Cardápio do cliente: a sacola guardada no aparelho volta como foi montada (defeito antigo: voltava sem o tamanho e sem a
 // escolha; o suco de 1 litro voltava sem tamanho). Linha que mudou no cardápio sai com um aviso curto.
 // Sem navegador: o trecho da sacola de public/cliente/cliente.js num node:vm, com dados.js de verdade.
-// Editar um item da sacola antes de enviar (Lucas, 08/12): a janela do produto abre preenchida e salva no mesmo lugar (fim do arquivo).
+// Editar um item da sacola antes de enviar (Lucas, 07/12): a janela do produto abre preenchida e salva no mesmo lugar (fim do arquivo).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -114,7 +114,7 @@ test('o cardápio muda com a página aberta: a sacola confere as linhas de novo 
   assert.equal(s.avisos.length, 1);
 });
 
-/* ---------- Editar um item da sacola antes de enviar (Lucas, 08/12) ----------
+/* ---------- Editar um item da sacola antes de enviar (Lucas, 07/12) ----------
    A janela do produto e a sacola de cliente.js num node:vm, com uma tela de mentira: cada seletor vira um elemento que
    guarda o HTML, o valor e os ouvintes, para "tocar" nos botões como a pessoa tocaria. */
 function telaDoCliente(cardapio, linhas) {
@@ -404,7 +404,7 @@ test('editar item da sacola: o servidor confere o item editado como um item novo
   n.el('#ingredientes').ouvintes.click.forEach((f) => f({ target: { closest: () => ({ dataset: { ingrediente: 'cebola' } }) } }));
   n.obs('Bem passado, sem vinagrete');
   n.salvar();
-  /* Promoção (08/12): a linha nova guarda o preço que a janela mostrou (precoVisto), só para o aviso de preço mudado */
+  /* Promoção (07/12): a linha nova guarda o preço que a janela mostrou (precoVisto), só para o aviso de preço mudado */
   const { precoVisto, ...novo } = n.carrinho()[0];
   assert.equal(precoVisto, 25, 'o preço de uma unidade que a janela mostrou ao abrir');
   assert.deepEqual(editado, novo, 'a mesma linha');
@@ -415,7 +415,7 @@ test('editar item da sacola: o servidor confere o item editado como um item novo
   assert.equal(i1.obs, 'SEM cebola, SEM vinagrete · INCLUSO Espeto de carne · Bem passado, sem vinagrete');
 });
 
-/* ---------- Promoção (08/12) junto com o Editar ----------
+/* ---------- Promoção (07/12) junto com o Editar ----------
    O "Salvar alterações · R$ X" mostra o preço promocional; trocar o produto ou o tamanho, ou juntar duas linhas, apaga o
    precoVisto (marcado de novo com o preço de agora, sem aviso falso); juntar ao adicionar mantém o aviso certo. */
 const promoNaJantinhaENoSuco = () => {

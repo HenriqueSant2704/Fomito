@@ -393,7 +393,7 @@ async function resumoDoDia(c = db, { dias = [diaHoje()], atendente = false } = {
     WHERE k.ativo AND k.papel IS DISTINCT FROM 'historico' ${atendente ? 'AND k.atendente' : ''} ORDER BY k.ordem, k.nome`);
   /* Velocidade (07/12): as consultas abaixo não dependem uma da outra e, no pool (c = db), vão ao banco juntas (antes,
      uma por vez: cada ida ao Neon custa dezenas de milissegundos e este resumo vai em todo /estado do painel).
-     Revisão (08/12): numa transação (c ≠ db) vão uma de cada vez, como em vendas.carregar. Mandar várias consultas
+     Revisão (07/12): numa transação (c ≠ db) vão uma de cada vez, como em vendas.carregar. Mandar várias consultas
      juntas no mesmo client é obsoleto no pg 8 (aviso de depreciação) e deixa de funcionar no pg 9. */
   const juntas = c === db;
   const ler = (fns) => (juntas ? Promise.all(fns.map((fn) => fn())) : fns.reduce(async (acc, fn) => [...(await acc), await fn()], []));

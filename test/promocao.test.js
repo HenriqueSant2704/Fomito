@@ -1,4 +1,4 @@
-// Promoção no produto (decisão do dono, 08/12; PLANO seção 26):
+// Promoção no produto (decisão do dono, 07/12; PLANO seção 26):
 //   • O produto tem o botão "Promoção"; ligado, o "Preço promocional" (um por tamanho, quando tem tamanhos). O servidor cobra
 //     o promocional em todo lugar (cliente, QR da mesa, garçom, Lançar pedido) e ignora o preço mandado pela tela. Adicionais
 //     com o preço normal. Desligar volta ao normal na hora; pedido já feito guarda o preço dele. O item leva a marca promo.
@@ -220,7 +220,7 @@ test('promoção no servidor: pedidos, mesa, validação e a categoria automáti
     assert.equal(a.total, 24.97, '14,99 + 4,99 × 2');
   });
 
-  await t.test('editar pedido já enviado (decisão do Lucas, 08/12): o que não foi mexido mantém o preço com que foi pedido', async () => {
+  await t.test('editar pedido já enviado (decisão do Lucas, 07/12): o que não foi mexido mantém o preço com que foi pedido', async () => {
     const ANA = { nome: 'Ana', usuario: 'ana', perfil: 'atendente', permissoes: require('../public/compartilhado/js/permissoes.js').padraoDoAtendente(false), teto: null };
     const linhas = (p) => p.itens.map((i) => [i[0], i[1], i[4], i[7] ?? 0]);
     const p = await s.criarPedido({ modo: 'local', painel: true, cliente: 'Mantém', itens: [{ id: 9002, qtd: 1 }] }, { equipe: true, por: 'Ana', perfil: 'atendente' });
@@ -391,7 +391,7 @@ test('telas: de/por no cliente; na equipe, o preço de agora e a etiqueta; Promo
   assert.equal(H.precoDePor(H.dados.produtos[1]), 'R$ 20,00');
 });
 
-/* ---------- Telas: o código de verdade de cada tela num node:vm (revisão de 08/12, no lugar das buscas por texto) ---------- */
+/* ---------- Telas: o código de verdade de cada tela num node:vm (revisão de 07/12, no lugar das buscas por texto) ---------- */
 /** Contexto com promocao.js, dados.js e utils.js de verdade; $ devolve um elemento de mentira por seletor */
 function contextoTela(cardapio, extra = {}) {
   const els = {};

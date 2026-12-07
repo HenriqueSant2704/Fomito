@@ -346,7 +346,7 @@ function abrirLancamento(mesa) {
   const P = Fomito.personalizar;
   const novaLinha = (l) => linhas.push({ id: l.id, qtd: l.qtd || 1, extras: [...(l.extras || [])], sem: [...(l.sem || [])], obs: String(l.obs || "").trim(), ...(l.escolha ? { escolha: l.escolha } : {}), ...(l.tam ? { tam: l.tam } : {}) });
   const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-  /* Promoção (08/12): a aba "Promoções" primeiro, quando há item em promoção (dados.js: categoriasDoLancar) */
+  /* Promoção (07/12): a aba "Promoções" primeiro, quando há item em promoção (dados.js: categoriasDoLancar) */
   let categoria = Fomito.categoriasDoLancar()[0]?.id || dados.categorias[0].id;
   /* Mesa sem comanda (o cliente não usou o QR): antes dos itens, o garçom anota o NOME
      (obrigatório) e o celular (opcional). Fica só nesta comanda: não vira cadastro de cliente. */
@@ -373,7 +373,7 @@ function abrirLancamento(mesa) {
 
   function render() {
     if (etapa === "nome") return renderNome();
-    categoria = Fomito.abaDoLancar(categoria); // promoção (08/12): a aba Promoções some quando a promoção é desligada
+    categoria = Fomito.abaDoLancar(categoria); // promoção (07/12): a aba Promoções some quando a promoção é desligada
     /* Redesenhar não volta as listas para o topo */
     const rolagem = camada.querySelector(".lancar__lista")?.scrollTop || 0;
     const rolagemItens = camada.querySelector(".lancar__itens")?.scrollTop || 0;

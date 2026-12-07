@@ -1,9 +1,9 @@
-/* Velocidade das telas (07/12, mudança do Miguel; correções da revisão em 08/12).
+/* Velocidade das telas (07/12, mudança do Miguel; correções da revisão em 07/12).
    As telas (HTML) saem com a versão publicada em cada .js e .css (ex.: painel.js?v=3f2a…). O HTML continua sem guardar
    (no-cache): depois de uma publicação ele já traz a versão nova. Os arquivos com a versão ATUAL ficam guardados no
    navegador por 1 ano, sem conferir com o servidor (antes, uma ida e volta por arquivo, mais de 50 no painel).
 
-   Correções da revisão (08/12):
+   Correções da revisão (07/12):
    - "immutable" só quando a ?v= é a versão deste servidor. Durante uma publicação no Render, uma instância velha que
      recebesse o pedido com a versão nova responderia o arquivo antigo, e o navegador o guardaria por 1 ano.
    - Fora de produção, nunca "immutable": no servidor local a versão é calculada uma vez ao subir, e mudar painel.js,

@@ -1,4 +1,4 @@
-// Editar um item antes de enviar (Lucas, 08/12): no app do garçom (rodada que ainda não foi para a cozinha) e no Lançar
+// Editar um item antes de enviar (Lucas, 07/12): no app do garçom (rodada que ainda não foi para a cozinha) e no Lançar
 // pedido do painel (também no Lançar itens da mesa e no Editar pedido), o "Personalizar"/"Editar" de cada item abre a
 // mesma janela do produto (Fomito.personalizar.abrir) já preenchida, com o botão "Salvar alterações · R$ X", e o item é
 // trocado no mesmo lugar. A sacola do cliente está em test/sacola-cliente.test.js.

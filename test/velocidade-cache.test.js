@@ -1,4 +1,4 @@
-// Velocidade das telas (mudança do Miguel, 07/12) e correções da revisão (08/12).
+// Velocidade das telas (mudança do Miguel, 07/12) e correções da revisão (07/12).
 //  1. A ?v=<versão> nos .js e .css do HTML de cada tela (src/versao-arquivos.js · comVersao).
 //  2. O Cache-Control de cada arquivo: "immutable" só em produção e só com a versão DESTE servidor; o resto no-cache.
 //  3. api.js num navegador de mentira (node:vm): os scripts da tela baixam juntos (preload), mas rodam um de cada vez,

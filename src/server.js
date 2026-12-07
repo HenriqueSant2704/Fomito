@@ -68,7 +68,7 @@ app.get(['/portal', '/painel', '/garcom', '/motoboy', '/cliente'], (req, res, ne
 /* Velocidade (07/12): as telas (HTML) saem com a versão publicada em cada .js e .css (ex.: painel.js?v=3f2a…).
    O HTML continua sem guardar (no-cache): depois de uma publicação ele já traz a versão nova, e os arquivos com a versão
    atual ficam guardados no navegador. Antes, cada arquivo era conferido com o servidor a cada abertura (uma ida e volta
-   por arquivo, mais de 50 no painel). Regras e correções da revisão (08/12) em src/versao-arquivos.js. */
+   por arquivo, mais de 50 no painel). Regras e correções da revisão (07/12) em src/versao-arquivos.js. */
 const versaoArquivos = require('./versao-arquivos');
 const PRODUCAO = process.env.NODE_ENV === 'production';
 const VERSAO_ARQUIVOS = versaoArquivos.versaoDosArquivos();
@@ -88,7 +88,7 @@ app.get(['/cliente/', '/cliente/index.html', '/painel/', '/painel/index.html', '
 app.use(express.static(PUBLIC, {
   extensions: ['html'],
   setHeaders: (res, arquivo) => {
-    /* Guarda por 1 ano sem conferir só em produção e só com a versão DESTE servidor na ?v= (revisão 08/12: numa
+    /* Guarda por 1 ano sem conferir só em produção e só com a versão DESTE servidor na ?v= (revisão 07/12: numa
        publicação, uma instância velha não pode entregar o arquivo antigo com a chave nova). O resto: no-cache. */
     const cache = versaoArquivos.cacheDoArquivo(arquivo, res.req?.query?.v, { versao: VERSAO_ARQUIVOS, producao: PRODUCAO });
     if (cache) res.set('Cache-Control', cache);

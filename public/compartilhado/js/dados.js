@@ -111,7 +111,7 @@ Fomito.tamanhoDo = (prod, tam) => {
   return lista.find((t) => t.id === String(tam ?? "")) || (lista.length === 1 ? lista[0] : null);
 };
 /** Preço de UMA unidade sem os adicionais: o do tamanho, quando o produto tem.
-    Promoção (08/12): o preço promocional, quando ligado (promocao.js; o servidor cobra o mesmo, regras.js) */
+    Promoção (07/12): o preço promocional, quando ligado (promocao.js; o servidor cobra o mesmo, regras.js) */
 Fomito.precoBase = (prod, tam) => {
   const t = Fomito.tamanhoDo(prod, tam);
   return Fomito.promocao?.precoPromo(prod, t) ?? t?.preco ?? prod?.preco ?? 0;
@@ -126,14 +126,14 @@ Fomito.nomeComTamanho = (prod, tam) => {
 /** "Garrafa 600 ml" na tela de escolha (o nome fica como o restaurante escreveu, só a 1ª letra maiúscula) */
 Fomito.nomeTamanho = (t) => String(t?.nome || "").replace(/^./, (c) => c.toUpperCase());
 /** Preço do produto na lista: "a partir de R$ 8,00" quando os tamanhos têm preços diferentes.
-    Promoção (08/12): o preço que vale agora (o promocional, quando tem); o de/por fica só no cliente (precoDePor) */
+    Promoção (07/12): o preço que vale agora (o promocional, quando tem); o de/por fica só no cliente (precoDePor) */
 Fomito.precoVitrine = (prod) => {
   const precos = Fomito.tamanhosDo(prod).map((t) => Fomito.precoDoTamanho(prod, t));
   if (new Set(precos).size > 1) return `<span class="a-partir">a partir de</span> ${Fomito.moeda(Math.min(...precos))}`;
   return Fomito.moeda(precos.length ? precos[0] : Fomito.precoBase(prod, null));
 };
 
-/* ---------- Promoção no produto (08/12) ----------
+/* ---------- Promoção no produto (07/12) ----------
    As regras ficam em promocao.js (o mesmo arquivo do servidor). Aqui, o que as telas usam:
      emPromocao · etiquetaPromocao (equipe: a etiqueta e o preço de agora) · precoDePor (só o cliente: o normal riscado e
      o promocional em destaque) · categoriasComPromocoes e produtosDaCategoria (a categoria automática "Promoções" em
@@ -154,7 +154,7 @@ Fomito.precoDePor = (prod, tam) => {
   const tams = Fomito.tamanhosDo(prod);
   if (tams.length < 2) return dePor(tams[0] || null);
   const menor = tams.reduce((m, t) => (Fomito.precoDoTamanho(prod, t) < Fomito.precoDoTamanho(prod, m) ? t : m), tams[0]);
-  /* Revisão (08/12): a promoção não está no tamanho mais barato (ex.: só o 1 litro). Em vez de "a partir de R$ 8,00"
+  /* Revisão (07/12): a promoção não está no tamanho mais barato (ex.: só o 1 litro). Em vez de "a partir de R$ 8,00"
      sem riscado, mostra o de/por do tamanho em promoção (o de menor preço promocional): "1 litro: R$ 18,00 R$ 15,00". */
   if (P.precoPromo(prod, menor) === null) {
     const emPromo = tams.filter((t) => P.precoPromo(prod, t) !== null);

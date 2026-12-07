@@ -175,7 +175,7 @@ function renderDestaques() {
 /* Categorias: botões com ícone, fixos no topo ao rolar. Tocar leva até a categoria
    (o cardápio inteiro continua na tela) e o botão ativo acompanha a rolagem. */
 function renderCategorias() {
-  /* Promoção (08/12): a categoria automática "Promoções" em primeiro, quando há item em promoção */
+  /* Promoção (07/12): a categoria automática "Promoções" em primeiro, quando há item em promoção */
   const comItens = Fomito.categoriasComPromocoes().filter((c) => Fomito.produtosDaCategoria(c.id).length);
   if (!comItens.some((c) => c.id === estado.categoria)) estado.categoria = comItens[0]?.id;
   $("#categorias").innerHTML = comItens
@@ -226,7 +226,7 @@ function linhaProduto(p) {
    ("cheeseburger", "x burger" e "xburguer" acham o X-Burguer) */
 const paraBusca = Fomito.paraBusca;
 
-/* Promoção (08/12): selo "Promoção" (e o "Mais pedido", quando também é) */
+/* Promoção (07/12): selo "Promoção" (e o "Mais pedido", quando também é) */
 function seloDoProduto(p) {
   const selos = [Fomito.emPromocao(p) ? `<span class="selo selo--promocao">Promoção</span>` : "", p.destaque ? `<span class="selo">${icone("chama", "ic--sm")}Mais pedido</span>` : ""].filter(Boolean);
   return selos.length > 1 ? `<span class="produto__selos">${selos.join("")}</span>` : selos[0] || "";
@@ -234,7 +234,7 @@ function seloDoProduto(p) {
 
 function renderProdutos() {
   const termo = paraBusca(estado.busca);
-  /* Promoção (08/12): a categoria automática primeiro; na busca ela não aparece, para o item não vir duas vezes */
+  /* Promoção (07/12): a categoria automática primeiro; na busca ela não aparece, para o item não vir duas vezes */
   const html = Fomito.categoriasComPromocoes().filter((c) => !(termo && Fomito.ehCategoriaPromocoes(c.id)))
     .map((c) => {
       const itens = Fomito.produtosDaCategoria(c.id).filter((p) => !termo || paraBusca(`${p.nome} ${p.desc || ""}`).includes(termo));
@@ -267,7 +267,7 @@ const linhaGuardada = (i) => ({
   extras: Array.isArray(i.extras) ? i.extras.map(String) : [], sem: Array.isArray(i.sem) ? i.sem.map(String) : [],
   ...(i.escolha != null && i.escolha !== "" ? { escolha: Number(i.escolha) } : {}),
   ...(i.tam != null && i.tam !== "" ? { tam: String(i.tam) } : {}),
-  ...(Number.isFinite(Number(i.precoVisto)) && i.precoVisto != null ? { precoVisto: Number(i.precoVisto) } : {}), // promoção (08/12)
+  ...(Number.isFinite(Number(i.precoVisto)) && i.precoVisto != null ? { precoVisto: Number(i.precoVisto) } : {}), // promoção (07/12)
 });
 /** A linha ainda vale no cardápio de agora? (as mesmas regras do servidor, regras.js: montarItem) */
 function linhaValida(i) {
@@ -294,7 +294,7 @@ function conferirSacola(linhas) {
   toast(sairam.length === 1 && p ? `${nome} saiu da sacola porque mudou no cardápio.`
     : `${sairam.length === 1 ? "Um item saiu" : `${sairam.length} itens saíram`} da sacola porque ${sairam.length === 1 ? "mudou" : "mudaram"} no cardápio.`, "info");
 }
-/* Promoção (08/12): cada linha guarda o preço de uma unidade (sem os adicionais) de quando entrou na sacola (precoVisto).
+/* Promoção (07/12): cada linha guarda o preço de uma unidade (sem os adicionais) de quando entrou na sacola (precoVisto).
    Se a promoção for ligada ou desligada depois, a linha mostra que o preço mudou; o total já vem com o preço de agora,
    que é o que o servidor cobra. */
 const precoDaLinha = (i) => Fomito.precoBase(Fomito.produto(i.id), i.tam);
@@ -313,7 +313,7 @@ function restaurarSacola() {
   conferirSacola(linhas);
 }
 
-/* Editar um item da sacola antes de enviar (Lucas, 08/12): a janela do produto abre já preenchida e o item é trocado
+/* Editar um item da sacola antes de enviar (Lucas, 07/12): a janela do produto abre já preenchida e o item é trocado
    no mesmo lugar. Duas linhas são iguais quando têm o mesmo produto, observação, adicionais, ingredientes tirados,
    escolha incluída e tamanho: a mesma chave que junta as quantidades ao adicionar. */
 const chaveSacola = (i) => `${i.id}|${i.obs}|${[...(i.extras || [])].sort()}|${[...(i.sem || [])].sort()}|${i.escolha || ""}|${i.tam || ""}`;
@@ -343,7 +343,7 @@ const linhaDaEscolha = (id, escolha, obs) => ({
 });
 /** Salvar a edição: troca o item no mesmo lugar. Se ficou igual a OUTRA linha, as duas viram uma só, com as quantidades
  *  somadas, na posição da primeira. Grava a sacola no aparelho. */
-/* Promoção (08/12): a linha editada guarda o precoVisto de antes só se continua com o mesmo produto e tamanho (o aviso
+/* Promoção (07/12): a linha editada guarda o precoVisto de antes só se continua com o mesmo produto e tamanho (o aviso
    "O preço mudou" segue verdadeiro). Trocou o produto ou o tamanho, ou juntou com outra linha: o precoVisto sai e é
    marcado de novo (atualizarBarraSacola) com o preço de agora, que a pessoa acabou de ver no "Salvar alterações · R$ X"
    (sem aviso falso). */
@@ -409,14 +409,14 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !e.defaultPrevented && telaAtual === "produto") irPara(voltarDoProduto);
 });
 
-/* editar: o item da sacola que está sendo editado (08/12). A janela abre com o que ele tem e o botão vira
+/* editar: o item da sacola que está sendo editado (07/12). A janela abre com o que ele tem e o botão vira
    "Salvar alterações"; salvar troca o item no mesmo lugar (trocarNaSacola). Voltar ou Esc não mudam a sacola. */
 function abrirProduto(id, editar = null) {
   const p = Fomito.produto(id);
   const extras = Fomito.adicionaisDo(p);
   const opcoesIncluso = Fomito.opcoesEscolha(p); // ex.: a jantinha vem com 1 espeto à escolha
   const tamanhos = Fomito.tamanhosDo(p); // ex.: suco 300 ml / 900 ml / 1 litro, cada um com o seu preço
-  /* Promoção (08/12, revisão): o preço de uma unidade que a janela mostrou ao abrir (por tamanho) vira o precoVisto da
+  /* Promoção (07/12, revisão): o preço de uma unidade que a janela mostrou ao abrir (por tamanho) vira o precoVisto da
      linha. Se a promoção for desligada com a janela aberta, a sacola avisa "O preço mudou". */
   const precosAoAbrir = new Map((tamanhos.length ? tamanhos : [null]).map((t) => [t?.id ?? null, Fomito.precoBase(p, t?.id ?? null)]));
   const escolha = escolhaDoItem(p, editar); // sem: tocou para tirar · semObs: escreveu "sem X" na observação
@@ -645,7 +645,7 @@ function voarParaSacola(produto, origem) {
   });
 }
 
-/* precoVisto (promoção, 08/12): o preço de uma unidade que a janela do produto mostrou; sem ele, o de agora (atualizarBarraSacola) */
+/* precoVisto (promoção, 07/12): o preço de uma unidade que a janela do produto mostrou; sem ele, o de agora (atualizarBarraSacola) */
 function adicionarASacola(id, qtd, obs = "", extras = [], sem = [], incluso = null, tam = null, precoVisto = null) {
   const novo = { id, qtd, obs, extras, sem, ...(incluso ? { escolha: incluso } : {}), ...(tam ? { tam } : {}), ...(precoVisto != null ? { precoVisto } : {}) };
   const existente = estado.carrinho.find((i) => chaveSacola(i) === chaveSacola(novo));
@@ -671,7 +671,7 @@ function renderCarrinho() {
       ${estado.carrinho.map((item, i) => {
         const p = Fomito.produto(item.id);
         const nome = Fomito.nomeComTamanho(p, item.tam);
-        /* Editar (08/12): ação secundária em cada item. Produto que esgotou depois de entrar na sacola não abre a
+        /* Editar (07/12): ação secundária em cada item. Produto que esgotou depois de entrar na sacola não abre a
            janela: o item mostra "Esgotado no momento" e só dá para remover (− até a lixeira) */
         return `
           <div class="item">
@@ -716,7 +716,7 @@ function avisoTaxaDoResumo() {
   return `<span class="form-erro">${taxa > 0 ? `A taxa de entrega mudou para ${moeda(taxa)}` : "A entrega passou a ser grátis"}. Confira o total.</span>`;
 }
 
-/* Promoção (08/12, revisão): o subtotal que o resumo MOSTROU (subtotalNaTela) vai no subtotalVisto do pedido e da rodada
+/* Promoção (07/12, revisão): o subtotal que o resumo MOSTROU (subtotalNaTela) vai no subtotalVisto do pedido e da rodada
    da mesa; se o preço de um item mudou, o servidor recusa com 409 "preco_mudou". Com a loja mudando o preço com o finalizar
    aberto (fomito:loja), as linhas e o resumo passam a mostrar o preço novo, com um aviso. precosNaTela: o preço de cada
    linha na tela, para o aviso valer só quando o PREÇO mudou (e não quando uma linha saiu da sacola). */
@@ -1426,7 +1426,7 @@ async function confirmarPedido() {
   const pagamento = { pag: estado.pagamento, troco: estado.pagamento === "dinheiro" && !estado.semTroco ? valorTroco() : null, ...(estado.pagamento === "convenio" ? { cpf: estado.cpfConvenio } : {}) };
   /* Nome, celular e endereço saem da conta do cliente no servidor: aqui vai só QUAL endereço */
   /* taxaVista (Etapa 5 · lote 5): a taxa que o resumo mostrou; se a loja mudou, o servidor recusa com 409 */
-  const subtotalVisto = subtotalNaTela ?? subtotal(); // promoção (08/12): o subtotal que o resumo mostrou
+  const subtotalVisto = subtotalNaTela ?? subtotal(); // promoção (07/12): o subtotal que o resumo mostrou
   const corpo = estado.modo === "retirada" ? { modo: "retirada", itens, ...pagamento, subtotalVisto } : { modo: "entrega", enderecoId: estado.enderecoId, itens, ...pagamento, taxaVista: taxaMostrada ?? taxaEntrega(), subtotalVisto };
   let p;
   try {
@@ -1456,7 +1456,7 @@ async function confirmarPedido() {
   if (p.repetido) toast(Fomito.textoRepetido(p), "info"); // Lote 3C: o pedido JÁ estava registrado (reenvio)
 }
 
-/** 409 "preco_mudou" (promoção, 08/12): busca o cardápio de novo, mostra as linhas e o total novos e pede a confirmação */
+/** 409 "preco_mudou" (promoção, 07/12): busca o cardápio de novo, mostra as linhas e o total novos e pede a confirmação */
 async function precoMudou(enviarDeNovo) {
   await Fomito.sincronizar().catch(() => {});
   avisoPreco = true;
@@ -1477,7 +1477,7 @@ async function enviarParaComanda() {
   try {
     c = await comandas.lancar(mesa, estado.carrinho, { nome: estado.cliente ? estado.cliente.nome : estado.nomeLocal.trim(), subtotalVisto: subtotalNaTela ?? subtotal() });
   } catch (err) {
-    if (err.codigo === "preco_mudou") return precoMudou(enviarParaComanda); // promoção (08/12), como no pedido
+    if (err.codigo === "preco_mudou") return precoMudou(enviarParaComanda); // promoção (07/12), como no pedido
     throw err;
   }
   subtotalNaTela = null;
@@ -1937,7 +1937,7 @@ document.addEventListener("fomito:loja", () => {
   renderProdutos();
   atualizarBarraSacola();
   if (!$('[data-tela="carrinho"]').hidden) renderCarrinho(); // na sacola, a linha que saiu some da tela também
-  if (!$('[data-tela="checkout"]').hidden) atualizarPrecosCheckout(); // promoção (08/12): também as linhas dos itens
+  if (!$('[data-tela="checkout"]').hidden) atualizarPrecosCheckout(); // promoção (07/12): também as linhas dos itens
 });
 
 /* ---------- 9. QUEM É VOCÊ? (identificação rápida pelo celular, ajuste 66) ----------

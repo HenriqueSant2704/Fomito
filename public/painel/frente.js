@@ -127,7 +127,7 @@ function frOpcoesCardapio() {
       : p.cozinha !== false ? "Lance pelo pedido para ir à cozinha"
       : p.escolha?.cat ? "Tem item incluso para escolher. Lance pelo pedido" : ""; // como o servidor: a escolha existe mesmo com as opções esgotadas
     const tams = Fomito.tamanhosDo(p);
-    /* Promoção (08/12): o preço que vale agora (o promocional, quando tem); "promo" na busca acha os itens em promoção */
+    /* Promoção (07/12): o preço que vale agora (o promocional, quando tem); "promo" na busca acha os itens em promoção */
     const lista = tams.length ? tams.map((t) => ({ tam: t.id, nome: Fomito.nomeComTamanho(p, t.id), preco: Fomito.precoDoTamanho(p, t), promo: Fomito.promocao?.precoPromo(p, t) != null })) : [{ tam: null, nome: p.nome, preco: Fomito.precoBase(p, null), promo: Fomito.emPromocao(p) }];
     return lista.map((o) => ({ ...o, id: p.id, cat: cats[p.cat] || "", motivo, chave: Fomito.paraBusca(`${o.nome} ${cats[p.cat] || ""}${o.promo ? " promocao promocoes" : ""}`) }));
   });
@@ -146,7 +146,7 @@ function frBuscarCardapio(texto) {
   if (!palavras.length) return [];
   const achados = frOpcoesCardapio().filter((o) => palavras.every((p) => o.chave.includes(p)));
   const pode = achados.filter((o) => !o.motivo);
-  return [...pode.filter((o) => o.promo), ...pode.filter((o) => !o.promo), ...achados.filter((o) => o.motivo)].slice(0, 8).map((o) => ({ // promoção primeiro (08/12)
+  return [...pode.filter((o) => o.promo), ...pode.filter((o) => !o.promo), ...achados.filter((o) => o.motivo)].slice(0, 8).map((o) => ({ // promoção primeiro (07/12)
     ...o,
     desligada: !!o.motivo,
     html: `<span class="frente-sug__nome"><b>${frEsc(o.nome)}</b>${o.cat ? ` <span class="fraco pequeno">· ${frEsc(o.cat)}</span>` : ""}${o.promo ? `<span class="tag tag--laranja tag-promocao">Promoção</span>` : ""}${o.motivo ? `<span class="frente-sug__motivo">${frEsc(o.motivo)}</span>` : ""}</span><span class="num">${moeda(o.preco)}</span>`,

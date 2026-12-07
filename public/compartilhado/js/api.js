@@ -499,7 +499,7 @@ window.Fomito = window.Fomito || {};
 
   /* Velocidade (07/12): antes cada arquivo só começava a baixar depois que o anterior chegava (40 idas e voltas
      ao servidor no painel, uns 9 segundos no Render). Agora todos começam a baixar juntos, já enquanto o estado
-     chega (preload). Revisão (08/12): rodam um de cada vez, na ordem da lista (o laço em iniciar); como já estão
+     chega (preload). Revisão (07/12): rodam um de cada vez, na ordem da lista (o laço em iniciar); como já estão
      baixados, cada um entra na hora, e se um falhar os seguintes nem rodam (não ficam sem as dependências por
      baixo da tela de erro). */
   function adiantarScripts(scripts) {
@@ -641,7 +641,7 @@ window.Fomito = window.Fomito || {};
     try {
       await abrirComTentativas();
       guardarMarca();
-      for (const src of scripts) await carregarScript(src); // um de cada vez: se um falhar, os seguintes não rodam (revisão 08/12)
+      for (const src of scripts) await carregarScript(src); // um de cada vez: se um falhar, os seguintes não rodam (revisão 07/12)
     } catch (err) {
       return telaDeErro(err.message);
     }

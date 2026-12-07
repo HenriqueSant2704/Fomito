@@ -851,7 +851,7 @@ function exigirEnvioRecente(em, rotulo) {
   if (em && Date.now() - Number(em) > RECENTE_ENVIO) falhar(409, `Já foi registrado há mais de 10 minutos (${rotulo}). Confira antes de lançar de novo.`);
 }
 /** O conteúdo do pedido como a tela mandou (itens, modo, pagamento, endereço): a mesma chave com outro conteúdo é recusada */
-/* Promoção (08/12, revisão): a tela do cliente manda o subtotal dos itens que mostrou (subtotalVisto), no molde do taxaVista.
+/* Promoção (07/12, revisão): a tela do cliente manda o subtotal dos itens que mostrou (subtotalVisto), no molde do taxaVista.
    Se o preço de um item mudou com a tela aberta (ex.: a promoção foi desligada), recusa com 409 "preco_mudou" antes de gravar
    ou cobrar, para a pessoa conferir o novo total. Comparado em centavos. Sem o campo (tela antiga em cache), aceita. */
 function conferirSubtotalVisto(visto, subtotal) {
@@ -978,9 +978,9 @@ async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente 
   if (modo === 'entrega' && corpo.taxaVista != null && Math.round(numero(corpo.taxaVista) * 100) !== Math.round(taxa * 100)) {
     throw Object.assign(erro(409, `${taxa > 0 ? `A taxa de entrega mudou para ${moedaTexto(taxa)}` : 'A entrega passou a ser grátis'}. Confira o pedido e confirme novamente.`), { codigo: 'taxa_mudou' });
   }
-  conferirSubtotalVisto(corpo.subtotalVisto, subtotal); // promoção (08/12): o preço de um item mudou com a tela aberta
+  conferirSubtotalVisto(corpo.subtotalVisto, subtotal); // promoção (07/12): o preço de um item mudou com a tela aberta
 
-  const dados = { modo, criadoEm: Date.now(), itens: itens.map(itemDoPedido), taxa }; // 7º: ingredientes tirados; 8º: vendido em promoção (08/12)
+  const dados = { modo, criadoEm: Date.now(), itens: itens.map(itemDoPedido), taxa }; // 7º: ingredientes tirados; 8º: vendido em promoção (07/12)
   if (chave) dados.envio = { chave, hash: hashEnvio, equipe }; // índice único pedidos_envio (fim do schema.sql)
   /* Convênio: só para o cliente conveniado. Pelo cardápio ele SEMPRE confirma com o CPF/CNPJ do convênio,
      mesmo que o aparelho esteja logado como equipe (foi assim que um pedido passou com CPF errado).
@@ -1349,7 +1349,7 @@ async function editarPedido(num, corpo = {}, por = '', usuario = null) {
       if (jaPago(atual)) falhar(409, `O pedido #${atual.num} já foi pago. Para mudar os itens, cancele o pedido (o pagamento é estornado no caixa) e lance novamente.`);
       /* O que o cliente já tinha pedido pode continuar no pedido, mesmo que tenha esgotado depois */
       const jaTinha = (atual.itens || []).map((i) => Number(i[0]));
-      /* Decisão do Lucas (08/12, "Mantém o preço do pedido"): o que já estava no pedido e não foi mexido fica com o preço
+      /* Decisão do Lucas (07/12, "Mantém o preço do pedido"): o que já estava no pedido e não foi mexido fica com o preço
          com que foi pedido (o gravado, nunca o da tela); só o item novo ou alterado entra com o preço de agora */
       const itens = manterPrecosDoPedido(atual.itens, montarItens(cardapio, (corpo.itens || []).map((i) => (Array.isArray(i) ? { id: i[0], qtd: i[1], extras: i[2], obs: i[3], sem: i[4], escolha: i[5], tam: i[6] } : i)), { aceitarEsgotados: jaTinha }));
       const taxa = atual.modo === 'entrega' ? Number(atual.taxa ?? cardapio.lanchonete.taxaEntrega) || 0 : 0;
@@ -1737,7 +1737,7 @@ async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', qu
   }
   /* Pelo QR (cliente), os itens "Somente na loja" são recusados (Etapa 3); o garçom e o painel lançam todos */
   const itens = montarItens(cardapio, itensRecebidos, { cliente: por === 'qr' });
-  conferirSubtotalVisto(subtotalVisto, somaItens(itens)); // promoção (08/12): pelo QR, o subtotal que a tela mostrou
+  conferirSubtotalVisto(subtotalVisto, somaItens(itens)); // promoção (07/12): pelo QR, o subtotal que a tela mostrou
   /* Lote 10 (decisão do dono): item sem "Vai para a cozinha" (bebida, item pronto) já sai pronto para servir. A rodada é
      DIVIDIDA em duas: a parte com cozinha segue como hoje (recebido › Iniciar › Marcar pronto, notinha da cozinha) e a
      parte sem cozinha vira uma rodada própria já "pronto" (semCozinha), que não entra na fila nem na notinha da cozinha

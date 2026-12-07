@@ -459,7 +459,7 @@ const novaLinha = (l) => novo.linhas.push({ id: l.id, qtd: l.qtd || 1, extras: [
 
 function renderLancarPedido() {
   const modos = [["entrega", "entrega", "Entrega"], ["balcao", "loja", "Retirada"], ["mesa", "mesa", "Mesa"]];
-  novo.cat = Fomito.abaDoLancar(novo.cat); // promoção (08/12): a aba Promoções some quando a promoção é desligada
+  novo.cat = Fomito.abaDoLancar(novo.cat); // promoção (07/12): a aba Promoções some quando a promoção é desligada
   $("#lancarPedido .folha").innerHTML = `
     <div class="folha__topo">
       ${novo.editando
@@ -583,7 +583,7 @@ async function salvarNovoEndereco() {
 
 function seletorProdutos() {
   const termo = Fomito.paraBusca(novo.busca);
-  /* Promoção (08/12): a aba "Promoções" (automática) primeiro, com a etiqueta e o preço promocional */
+  /* Promoção (07/12): a aba "Promoções" (automática) primeiro, com a etiqueta e o preço promocional */
   return (termo ? dados.produtos.filter((p) => !p.esgotado && Fomito.paraBusca(`${p.nome} ${p.desc || ""}`).includes(termo)) : Fomito.produtosDoLancar(Fomito.abaDoLancar(novo.cat)))
     .map((p) => {
       /* Só mostra quantos já estão no pedido; quem mexe na quantidade é a lista "Itens do pedido" */
@@ -648,7 +648,7 @@ function atualizarItensNovo(mostrar = null) {
 
 /* Personalizar: item novo (produto) ou editar um item que já está no pedido.
    Editar muda só aquele item, no mesmo lugar (não junta com outro igual na tela; paraEnviar junta ao lançar).
-   A janela abre já preenchida e o botão vira "Salvar alterações · R$ X" (08/12); Cancelar, ✕ ou Esc não mudam nada.
+   A janela abre já preenchida e o botão vira "Salvar alterações · R$ X" (07/12); Cancelar, ✕ ou Esc não mudam nada.
    Vale no Lançar pedido, no Lançar itens da mesa e no Editar pedido (só em Novos e com os valores). */
 async function personalizarNovo({ id, indice = null, tam = null }) {
   const atual = indice != null ? novo.linhas[indice] : tam ? { qtd: 1, tam } : null; // tam: tocou num tamanho e ainda falta escolher (ex.: o espeto)

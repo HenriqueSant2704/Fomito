@@ -25,7 +25,7 @@ const cardapio = {
 };
 
 const nomeCategoria = (id) => (Fomito.ehCategoriaPromocoes(id) ? Fomito.promocao.NOME_CATEGORIA : Fomito.dados.categorias.find((c) => c.id === id)?.nome || "-");
-/* Promoção (08/12): o filtro "Promoções" (automático) mostra os itens em promoção; os outros, os da categoria */
+/* Promoção (07/12): o filtro "Promoções" (automático) mostra os itens em promoção; os outros, os da categoria */
 const noFiltro = (p, filtro) => filtro === "todas" || (Fomito.ehCategoriaPromocoes(filtro) ? Fomito.emPromocao(p) : p.cat === filtro);
 const filtroDeCategoria = () => cardapio.filtro !== "todas" && !Fomito.ehCategoriaPromocoes(cardapio.filtro); // uma categoria do cadastro
 
@@ -259,7 +259,7 @@ function abaCategorias() {
     </div>`;
 }
 
-/* Promoção (08/12): a categoria automática aparece em primeiro, só para informar (não se edita, exclui nem move) */
+/* Promoção (07/12): a categoria automática aparece em primeiro, só para informar (não se edita, exclui nem move) */
 const AVISO_PROMOCOES = "Promoções é uma categoria automática. Para colocar um produto nela, ligue o botão Promoção no produto.";
 function linhaPromocoesAutomatica() {
   const n = dados.produtos.filter(Fomito.emPromocao).length;
@@ -571,7 +571,7 @@ function cartaoTamanhos() {
       : `<p class="pequeno fraco">Preço único.</p>`}`;
 }
 
-/* ---------- Promoção (08/12, decisão do dono) ----------
+/* ---------- Promoção (07/12, decisão do dono) ----------
    O interruptor "Promoção". Ligado, aparece o "Preço promocional" (um por tamanho, quando o produto tem tamanhos; o
    tamanho em branco continua com o preço normal). O produto aparece também na categoria automática Promoções, em
    primeiro no cardápio. Desligado, o preço promocional não é guardado e o preço normal volta na hora.
@@ -624,7 +624,7 @@ function precoDosTamanhos() {
   }
   if ($("#dicaPreco")) $("#dicaPreco").hidden = !p.tamanhos.length;
   if ($("#custoFicha")) $("#custoFicha").innerHTML = custoFicha();
-  atualizarCartaoPromocao(); // os tamanhos da promoção acompanham (08/12)
+  atualizarCartaoPromocao(); // os tamanhos da promoção acompanham (07/12)
 }
 
 /* ---------- Ficha técnica (ajuste 80) ----------
@@ -826,7 +826,7 @@ async function salvarProduto() {
   if (new Set(nomesTam).size !== nomesTam.length) return toast("Há dois tamanhos com o mesmo nome. Altere um deles.", "info");
   if (p.tamanhos.length) p.preco = Math.min(...p.tamanhos.map((t) => t.preco));
   if (!(p.preco > 0)) return toast("Informe o preço do produto", "info");
-  /* Promoção (08/12): ligada, confere como o servidor; desligada, o preço promocional não é guardado */
+  /* Promoção (07/12): ligada, confere como o servidor; desligada, o preço promocional não é guardado */
   if (p.promo) {
     const erroPromo = Fomito.promocao.conferir(p);
     if (erroPromo) { atualizarCartaoPromocao(); return toast(erroPromo, "info"); }
@@ -1032,7 +1032,7 @@ document.addEventListener("input", (e) => {
   }
   const p = cardapio.produto;
   if (!p) return;
-  /* Promoção (08/12): o preço promocional (do produto ou de um tamanho), sem redesenhar o campo */
+  /* Promoção (07/12): o preço promocional (do produto ou de um tamanho), sem redesenhar o campo */
   if (t.hasAttribute("data-promo-preco") || t.dataset.promoTam != null) {
     if (t.dataset.promoTam != null) p.tamanhos[Number(t.dataset.promoTam)].precoPromo = lerPromo(t.value);
     else p.precoPromo = lerPromo(t.value);
@@ -1082,7 +1082,7 @@ document.addEventListener("change", async (e) => {
     return toast(t.checked ? `${p.nome} disponível novamente no cardápio` :`${p.nome} pausado (aparece como esgotado)`, t.checked ? "check" : "info");
   }
   if (t.dataset.campo === "cat") return renderCardapio(); // troca a lista de adicionais
-  /* Promoção (08/12): ligou, aparece o preço promocional (e o foco vai para ele); desligou, o campo some */
+  /* Promoção (07/12): ligou, aparece o preço promocional (e o foco vai para ele); desligou, o campo some */
   if (t.hasAttribute("data-campo-promo") && cardapio.produto) {
     cardapio.produto.promo = t.checked;
     atualizarCartaoPromocao();

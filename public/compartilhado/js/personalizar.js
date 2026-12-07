@@ -65,7 +65,7 @@ window.Fomito = window.Fomito || {};
    *   id    → produto
    *   atual → linha que está sendo editada (opcional): { qtd, extras, sem, obs, escolha, tam }
    * Devolve { id, qtd, extras, sem, obs } ou null se desistiu (Cancelar, ✕ ou Esc: a linha fica como estava).
-   * Editando (08/12): a janela abre com o que a linha tem e o botão vira "Salvar alterações · R$ X".
+   * Editando (07/12): a janela abre com o que a linha tem e o botão vira "Salvar alterações · R$ X".
    * A linha guarda em "sem" os ingredientes tocados e os escritos na observação juntos: "semObs" é lido de novo
    * da observação (o mesmo leitor) e "sem" fica só com o resto, para o riscado e o texto não duplicarem.
    */
@@ -88,7 +88,7 @@ window.Fomito = window.Fomito || {};
       tam: Fomito.tamanhoDo(p, atual?.tam)?.id || null, // um tamanho só: já vem escolhido
     };
     const total = () => unitario({ id, extras: escolha.extras, tam: escolha.tam }) * escolha.qtd;
-    const acao = atual?.id ? "Salvar alterações" : "Adicionar"; // editando um item (Lucas, 08/12)
+    const acao = atual?.id ? "Salvar alterações" : "Adicionar"; // editando um item (Lucas, 07/12)
     const textoBotao = () => (tamanhos.length && !escolha.tam ? acao : `${acao} · ${Fomito.moeda(total())}`); // sem o tamanho ainda não tem preço
 
     const topo = `
@@ -200,7 +200,7 @@ window.Fomito = window.Fomito || {};
     }
   }
 
-  /** Aviso do "Editar" de um item cujo produto esgotou ou saiu do cardápio depois de entrar no pedido (08/12):
+  /** Aviso do "Editar" de um item cujo produto esgotou ou saiu do cardápio depois de entrar no pedido (07/12):
    *  a janela não abre e o item fica para remover. Fomito.produto devolve "Item fora do cardápio" (esgotado) quando saiu. */
   Fomito.avisoEsgotado = (p) => (Fomito.dados.produtos.some((x) => x.id === p.id)
     ? `${p.nome} está esgotado no momento. Remova o item para continuar.`

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   FOMITO · PROMOÇÃO NO PRODUTO (um arquivo só para o servidor e as telas, 08/12)
+   FOMITO · PROMOÇÃO NO PRODUTO (um arquivo só para o servidor e as telas, 07/12)
    --------------------------------------------------------------------------
    Decisão do dono (seção 26 do PLANO-CAIXA-E-CONFIGURACOES.md): no produto, o botão "Promoção". Ligado, aparece o
    "Preço promocional", que só existe enquanto a promoção está ligada.

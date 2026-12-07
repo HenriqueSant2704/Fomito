@@ -1,7 +1,7 @@
 // Regras de negócio que precisam valer no servidor (o navegador não decide preço nem caixa).
 const { falhar, arred, numero, texto } = require('./util');
 const { tiradosDaObs } = require('../public/compartilhado/js/tirar-da-obs.js');
-const promocao = require('../public/compartilhado/js/promocao.js'); // 08/12: o preço promocional (o mesmo arquivo das telas)
+const promocao = require('../public/compartilhado/js/promocao.js'); // 07/12: o preço promocional (o mesmo arquivo das telas)
 const formas = require('./formas'); // Etapa 5 · lote 2: as formas de pagamento vêm do cadastro
 
 /**
@@ -62,7 +62,7 @@ function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [], escolh
     tamanho = tamanhos.find((t) => t.id === String(tam ?? '')) || (tamanhos.length === 1 ? tamanhos[0] : null);
     if (!tamanho) falhar(400, `${p.nome}: escolha o tamanho.`);
   }
-  /* Promoção (08/12): ligada e com preço promocional (no tamanho, quando tem), o item custa o promocional. Os adicionais
+  /* Promoção (07/12): ligada e com preço promocional (no tamanho, quando tem), o item custa o promocional. Os adicionais
      continuam com o preço normal. A tela não manda preço: o que vale é o cardápio de agora, e o item guarda o preço da hora. */
   const promo = promocao.precoPromo(p, tamanho);
   const base = promo ?? (tamanho ? tamanho.preco : p.preco);
@@ -88,13 +88,13 @@ function montarItem(cardapio, { id, qtd, extras = [], obs = '', sem = [], escolh
 
 /**
  * O item montado no formato dos itens do pedido: [id, qtd, extras, obs, preço, nome, sem, promo].
- * 7ª posição: os ingredientes tirados (null quando não tem e o item vai em promoção). 8ª (08/12): 1 = vendido em
+ * 7ª posição: os ingredientes tirados (null quando não tem e o item vai em promoção). 8ª (07/12): 1 = vendido em
  * promoção, para um relatório no futuro. Sem promoção e sem ingrediente tirado, fica com 6 posições, como antes.
  */
 const itemDoPedido = (i) => [i.id, i.qtd, i.extras, i.obs, i.preco, i.nome, ...(i.sem || i.promo ? [i.sem || null] : []), ...(i.promo ? [1] : [])];
 
 /**
- * Editar um pedido já enviado (decisão do Lucas, 08/12, "Mantém o preço do pedido"): os itens que já estavam no pedido e
+ * Editar um pedido já enviado (decisão do Lucas, 07/12, "Mantém o preço do pedido"): os itens que já estavam no pedido e
  * não foram mexidos mantêm o preço com que foram pedidos; só o item novo ou alterado entra com o preço de agora.
  *   originais: os itens GRAVADOS do pedido ([id, qtd, extras, obs, preço, nome, sem, promo]), nunca os da tela;
  *   novos: os itens montados agora (montarItens), com o preço do cardápio de agora.

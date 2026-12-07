@@ -6460,7 +6460,7 @@ Os pontos pequenos que ficaram anotados nas revisões. Branch `ajustes`, criada 
 
 **Guias:** `GUIA-ATENDENTE-CAIXA.md` (receber várias contas juntas) explica a etiqueta e a linha do detalhe em Movimentações. Os guias não citavam o botão "Fechar" do leitor nem a chave do WhatsApp.
 
-## Roteiro do cardápio em 6 categorias para o Miguel (08/12)
+## Roteiro do cardápio em 6 categorias para o Miguel (07/12)
 
 **Pedido do dono:** formular os passos das 6 categorias para o Miguel aplicar no servidor Teste e explicar por que precisam ser feitos dessa forma.
 
@@ -6469,7 +6469,7 @@ Os pontos pequenos que ficaram anotados nas revisões. Branch `ajustes`, criada 
 - **Contexto:** o Lucas confirmou que o Teste usa banco separado do de produção. O Teste publica a `sistema-real`, que estava igual à `qualidade`.
 - **Sem mudança de código.**
 
-## Velocidade das telas (mudança do Miguel, 07/12) e correções da revisão (08/12)
+## Velocidade das telas (mudança do Miguel, 07/12) e correções da revisão (07/12)
 
 Branch `juntar-miguel`: a `qualidade` (`b79ee7b`) com o commit `863ba28` do agente do Miguel, juntado no merge `5a106ce`. A suíte inteira passou com ele (978 testes), e um revisor independente o aprovou com os 4 achados abaixo.
 
@@ -6507,7 +6507,7 @@ Branch `juntar-miguel`: a `qualidade` (`b79ee7b`) com o commit `863ba28` do agen
 - **Contraprova:** com o `api.js` e o `ponte.js` do `863ba28`, 4 desses testes falham: a ordem dos scripts, a parada na falha, o texto do laço e a transação.
 - **Suíte inteira:** 993 testes (os 978 de antes e os 15 novos), 993 passaram, 0 falharam, 0 pulados.
 
-## Editar item antes de enviar (08/12)
+## Editar item antes de enviar (07/12)
 
 **Pedido do dono:** "quando o cliente envia os itens para a sacola não falta ter a opção de personalizar ali também caso esqueceu de algo". Branch `sacola-editar`, criada da `qualidade` (`b79ee7b`).
 
@@ -6545,9 +6545,9 @@ Branch `juntar-miguel`: a `qualidade` (`b79ee7b`) com o commit `863ba28` do agen
 
 **Guias:** `GUIA-GARCOM.md` (2.2), `GUIA-ATENDENTE-CAIXA.md` (Lançar pedido, passo 7), `GUIA-ADMINISTRADOR.md` (2.6), `FOLHA-RAPIDA-ATENDENTE.md` e `FOLHA-RAPIDA-GARCOM.md`. Decisão registrada no `PLANO-CAIXA-E-CONFIGURACOES.md`, seção 26.
 
-## Promoção no produto (08/12)
+## Promoção no produto (07/12)
 
-**Pedido do dono (08/12):** "no item em cardapio colocar um botão promoção e quando ligado ele vai para a categoria promoção e lá contem um campo de valor somente enquanto a promoção estiver ligada. [...] e essa categoria sempre fica em primeiro". Decisões na seção 26 do `PLANO-CAIXA-E-CONFIGURACOES.md`. Branch `promocao`, criada da `qualidade` (`b79ee7b`).
+**Pedido do dono (07/12):** "no item em cardapio colocar um botão promoção e quando ligado ele vai para a categoria promoção e lá contem um campo de valor somente enquanto a promoção estiver ligada. [...] e essa categoria sempre fica em primeiro". Decisões na seção 26 do `PLANO-CAIXA-E-CONFIGURACOES.md`. Branch `promocao`, criada da `qualidade` (`b79ee7b`).
 
 **Problema.** A promoção era uma categoria comum ("Promoções", da carga de 28/11), com o item cadastrado nela e o preço normal mudado à mão. O item saía da categoria dele, a promoção não tinha preço de/por e acabar a promoção exigia lembrar o preço antigo.
 
@@ -6596,7 +6596,7 @@ Branch `juntar-miguel`: a `qualidade` (`b79ee7b`) com o commit `863ba28` do agen
 - Testes novos: em `test/sacola-cliente.test.js`, o botão com o preço promocional, trocar o tamanho, mexer só na quantidade, juntar no Editar e juntar ao adicionar; em `test/promocao.test.js`, a janela compartilhada com o preço promocional, inclusive por tamanho. Para isso, o contexto da tela do cliente em `sacola-cliente.test.js` passou a carregar `promocao.js`.
 - Folhas rápidas e plano: ficaram as duas linhas (a do Editar, depois a das Promoções).
 
-**Correções da revisão independente (08/12).** A revisão aprovou sem bloqueios; estas são as correções pedidas.
+**Correções da revisão independente (07/12).** A revisão aprovou sem bloqueios; estas são as correções pedidas.
 1. **O cliente pagava mais do que viu.** Com o finalizar aberto, se a promoção fosse desligada, as linhas dos itens continuavam com o preço antigo e o servidor cobrava o novo sem avisar.
    - O cliente agora manda o subtotal que o resumo mostrou (`subtotalVisto`) no pedido de entrega, na retirada e na rodada da mesa pelo QR (`comandas.lancar`, fora do conteúdo comparado).
    - O servidor (`conferirSubtotalVisto` em `src/servicos.js`, chamado em `criarPedido` e `lancarNaComanda`) compara em centavos e responde 409 `preco_mudou` sem gravar nada: "O preço de um item mudou: o valor dos itens agora é R$ X. Confira o pedido e confirme novamente."
@@ -6618,7 +6618,7 @@ Branch `juntar-miguel`: a `qualidade` (`b79ee7b`) com o commit `863ba28` do agen
      - o `precoVisto` da janela aberta;
      - as linhas e o resumo do finalizar acompanhando a mudança de preço, sem aviso quando uma linha sai;
      - o teste "o servidor confere o item editado" compara a linha sem o `precoVisto`, que agora vem da janela.
-7. **Editar um pedido já enviado mantém o preço do pedido** (decisão do Lucas, 08/12, a opção "Mantém o preço do pedido", registrada na seção 26 do plano). Antes, a edição recalculava tudo pelo cardápio de agora.
+7. **Editar um pedido já enviado mantém o preço do pedido** (decisão do Lucas, 07/12, a opção "Mantém o preço do pedido", registrada na seção 26 do plano). Antes, a edição recalculava tudo pelo cardápio de agora.
    - `manterPrecosDoPedido` em `src/regras.js` é chamado no `editarPedido`. O preço original vem dos itens gravados no banco, nunca da tela.
    - Linha com a mesma composição de uma linha do pedido mantém o preço unitário original. A composição é o produto, o nome (que leva o tamanho), os adicionais e a observação (que leva o SEM e o INCLUSO, ou seja, os ingredientes tirados e a escolha incluída).
    - Até a quantidade original, vale o preço original. As unidades a mais viram uma linha separada com o preço de agora.
@@ -6635,3 +6635,7 @@ Branch `juntar-miguel`: a `qualidade` (`b79ee7b`) com o commit `863ba28` do agen
      - sem mudança de preço, o pedido fica igual;
      - a regra sozinha, com observação, adicional e duas linhas iguais.
    - Guia: `GUIA-ATENDENTE-CAIXA.md`, em Editar pedido.
+
+## Correção de data nos registros (07/12)
+
+Os lotes de hoje (velocidade das telas, Editar item antes de enviar e Promoção no produto) e o registro do banco separado do Teste foram anotados por engano com a data **08/12**. O trabalho e as decisões do Lucas são de **07/12/2026**. A data foi corrigida em 27 arquivos: documentos, comentários do código e títulos de testes. Os títulos dos commits já enviados continuam com 08/12, porque não se reescreve histórico enviado. Sem mudança de código.
