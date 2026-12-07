@@ -5485,3 +5485,55 @@ Testes:
 - `test/frente-retirada-acrescentar.test.js`: os cenários A2a, A2b (nas duas ordens), A2c e A2d do revisor;
 - `test/frente-receber-juntas.test.js`: a fixa numa conta fechada (`repartir` e no caixa, com o cancelamento).
 - Suíte: **832 testes, todos passando** (eram 830).
+
+## Dinheiro final (07/12)
+
+A revisão final de dinheiro passou um dia de loja inteiro pelos serviços e achou quatro pontos (A1 a A4). O dono já tinha decidido quatro sugestões; foram feitas junto. Branch `final-dinheiro`, a partir da `qualidade` em `da85504`.
+
+### Achados
+
+1. **A1 (médio) · correção de valor numa mesa não chegava à Visão geral nem à lista da página do dia.**
+   - Antes: o ramo da comanda em `corrigirMovimento` regravava pagamentos, forma, correções e serviço cobrado, mas não o `ajusteValor`. A Visão geral (`src/estado.js`) e a página do dia (`public/painel/caixa.js`) leem `ajusteValor.cobrado`, senão o total: a mesa continuava com o valor de antes da correção.
+   - Agora (`src/servicos.js`, `corrigirMovimento`): com o valor corrigido, a comanda grava o `ajusteValor` como o pedido: `total`, `cobrado` (a soma das partes, com a do convênio), `diferenca`, `motivo` "Pagamento corrigido no caixa: …", `por`, `em` e `correcao: true`.
+     - A soma igual ao cobrado do ajuste que já existia (ex.: o desconto do fechamento): ele fica como está.
+     - A soma igual ao total: sem ajuste (`null`).
+     - O ajuste anterior vai para `ajusteValorHistorico`, como no pedido.
+   - **Serviço da mesa:** o `total` da comanda fechada já inclui o serviço (`fecharComanda` grava consumo + serviço), e cada parte paga também. Por isso o cobrado e o total ficam na mesma base, e a Visão geral bate com o Total de vendas (teste com serviço de 10%).
+   - No dia completo do revisor, a soma da lista da página do dia era R$ 299,95 contra R$ 296,72 do Total de vendas. Agora as duas dão R$ 296,72.
+2. **A2 (baixo) · duas retiradas não prontas recebidas juntas numa forma só.** Nenhuma conta do conjunto ficava fechada, e a fixa da taxa ia para uma retirada que ainda pode ser cancelada: cancelar a primeira devolvia a fixa, que a maquininha não devolve.
+   - Escolha: recusar mais de uma retirada não pronta no conjunto. É a regra mais simples de explicar no balcão e resolve o caso: com uma só, há sempre outra conta fechada (mesa ou retirada pronta) para levar a fixa. A outra opção (exigir uma conta fechada só quando a forma tem taxa fixa) mudaria a regra conforme o cadastro da forma, o que confunde quem recebe.
+   - Servidor (`receberJuntas`): 400 "Os pedidos #12 e #13 ainda não estão prontos. No recebimento conjunto entra só uma retirada que não está pronta: receba as outras sozinhas ou quando ficarem prontas." Nada é gravado.
+   - Frente de caixa: com duas ou mais retiradas não prontas marcadas, o detalhe mostra o aviso e o botão fica desligado ("Deixe só uma retirada não pronta"). Desmarcando uma, volta a valer.
+   - O comentário de `src/caixa/taxas.js` ("o que não acontece") foi acertado: conta a regra nova e a borda que sobra (a fatia da conta fechada menor que a taxa, ex.: mesa de R$ 0,30 com fixa de R$ 0,50).
+3. **A3 (baixo/médio) · "Refazer a divisão" numa mesa recebida junto reescrevia a fatia do cartão da passada única.**
+   - `redividirComanda` recusa quando a mesa tem `recebidoJunto`: 409 "Esta mesa foi recebida junto com outras contas: use Corrigir pagamento."
+   - Em Movimentações, o detalhe da venda dessa mesa não mostra o botão **Refazer a divisão**.
+4. **A4 (baixo) · tirar do convênio um pedido já quitado deixava o cliente devendo negativo, sem aviso.**
+   - `estornarConvenio` recusa quando o devido do cliente ficaria negativo: 409 "Este convênio já foi pago: tirar o pedido #N deixaria o cliente com R$ X a favor dele. Para devolver, registre a saída no caixa." A página Convênios mostra a mensagem.
+   - Outro fluxo que dependesse do saldo negativo: nenhum. O devido não fica negativo por outro caminho (`receberConvenio` não aceita mais que o devido), e os testes que tiram pedidos do convênio (Frente de caixa, fase C) usam pedidos ainda não pagos, que continuam saindo normalmente.
+
+### Sugestões decididas pelo dono
+
+1. **Redivisão em centavos inteiros** (`redividirComanda`): a conta é feita em centavos, a soma bate exatamente e a diferença de centavos fica na última parte. Antes, `Math.floor` em reais errava pela vírgula flutuante: R$ 0,58 por 2 dava 0,28 + 0,30; agora dá 0,29 + 0,29.
+2. **Recebido e troco na redivisão:** a parte em dinheiro passa a ter recebido = o valor novo e troco zero. Antes ela mantinha o recebido antigo quando era maior, e o troco crescia sem ninguém ter dado esse troco. Se houve troco de verdade, informe o recebido em **Corrigir pagamento**.
+   - `test/fase-c-equivalencia.test.js` esperava o comportamento antigo (recebido R$ 50,00 e troco R$ 27,50 numa parte de R$ 22,50) e passou a esperar recebido R$ 22,50 e troco zero.
+3. **Gasto do cliente em Clientes** (`src/estado.js`, lista de clientes): soma o valor cobrado de cada pedido (`ajusteValor.cobrado`, senão o total com o desconto ou acréscimo do pedido), e não o total bruto. O ticket médio acompanha. A parte da Equipe do `estado.js` não foi tocada.
+4. **Lançamento manual sem categoria** (`src/caixa/movimentos.js`): sem categoria, ou com uma que não é número, responde 400 "Escolha a categoria." em vez de 500.
+
+### Testes
+
+- `test/dinheiro-final.test.js` (novo, 12 testes):
+  - A1: a correção na mesa grava o ajuste e a Visão geral e a página do dia batem com o Total de vendas; corrigida de volta ao total, o ajuste vira `null`, com o anterior no histórico; mesa com desconto no fechamento e duas partes (trocar só a forma mantém o ajuste; a correção de valor soma ao desconto); mesa com serviço;
+  - redivisão em centavos (R$ 0,58 por 2 e por 3) e o recebido da parte em dinheiro;
+  - A2: duas não prontas recusadas sem gravar nada; uma não pronta com uma mesa continua valendo, e a fixa fica na mesa depois de cancelar a retirada;
+  - A2 na tela (navegador de mentira): aviso, botão desligado e nada reservado;
+  - A3: recusa, e o crédito no caixa continua o que passou na maquininha;
+  - A4: recusa com a orientação; um pedido ainda não pago sai normalmente;
+  - gasto do cliente pelo valor cobrado;
+  - lançamento manual sem categoria: 400.
+- `test/fase-c-equivalencia.test.js`: o recebido e o troco da redivisão (sugestão 2).
+- Material do revisor (no scratchpad, apontado para o worktree):
+  - `achados.test.js`: A1 passa. A2, A3 e A4 terminam na recusa nova (o teste do revisor esperava a conta seguir; ele já aceitava "ou recusa").
+  - `compat.test.js` (turno antigo em JSON + receber juntas + correção + cancelamento + fechamento): **4 de 4 passando**.
+  - `dia-completo.test.js`: sem mudança, falha no passo da redivisão da mesa recebida junto (a recusa do A3), e os dois passos seguintes falham em cadeia (a gaveta esperava a redivisão: R$ 15,44 em vez de R$ 16,77). Com o passo trocado para esperar a recusa e a gaveta sem a redivisão (R$ 25,30 da mesa no dinheiro, em vez de R$ 12,00), **14 de 14 passando**. A soma da lista da página do dia passou a bater com o Total de vendas (R$ 296,72 nas duas).
+- Suíte: **858 testes, todos passando** (eram 847), antes do teste da tela do A2, que entrou depois e passa (rodado com o `dinheiro-final.test.js`, o dia completo e o compat).
