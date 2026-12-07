@@ -5663,3 +5663,67 @@ Três pontos baixos da conferência das correções de telas:
 - **Itens tirados da mesa, no celular do cliente** (`src/servicos.js`, `comandaDaLinha`): o cliente via, em `cancelamentos` e `cancelada`, o nome de quem tirou o item e o motivo interno. Agora recebe só o que saiu e quando; a equipe continua vendo tudo. Teste em `test/telas-final.test.js`.
 - **Mensagem de forma fora do canal** (`src/formas.js`, `NOME_CANAL`): "não é aceito no balcão" passou a "não é aceito na retirada e na Frente de caixa", como o nome do canal em Configurações › Pagamentos. Testes `etapa5-lote2` e `etapa5-revisao-lote2` atualizados.
 - **Foco ao fechar janela** (`public/compartilhado/js/foco.js`): se outra janela abriu logo em seguida, o foco não volta para o botão de trás (coberto); assim um Enter não aciona um botão escondido.
+
+## Convênio com crédito (07/12)
+
+Decisão do dono (seção 26 do `PLANO-CAIXA-E-CONFIGURACOES.md`): "Convênio já pago e pedido lançado errado: tirar e deixar crédito. O pedido sai, o cliente fica com crédito mostrado no extrato e na lista, e as próximas compras abatem." Substitui a recusa do A4 da revisão final de dinheiro. Branch `final-convenio`, a partir da `qualidade` em `e8438f3`.
+
+### O que mudou
+
+- **Remover um pedido de um convênio já pago** (`estornarConvenio`, `src/servicos.js`): voltou a ser permitido, com a mesma permissão ("Criar e editar convênios, retirar pedido do convênio"). O pedido sai pelo caminho de sempre (cancelado, fora do turno aberto, o estoque da Frente volta). O caixa não se mexe: o dinheiro do acerto já entrou e nada é devolvido.
+- **O crédito** é o quanto o pedido removido aumenta o "a favor" do cliente: pagou R$ 50 de R$ 30 + R$ 20 e removeu o de R$ 20 → R$ 20; pagou R$ 40 dos R$ 50 → R$ 10; pedido ainda não pago → nenhum. Fica gravado no pedido, em `estornoConvenio`: quem removeu (`por`), quando (`em`), o motivo e o `credito`.
+- **O saldo** continua sendo compras − pagamentos. O pedido removido sai das compras, então o devido fica negativo sozinho (= crédito a favor) e as próximas compras o abatem, sem conta nova. `movimentosConvenio` passou a devolver também `creditos` (os pedidos removidos que geraram crédito), só para o extrato mostrar de onde veio: eles não entram na conta, senão o crédito contaria duas vezes.
+- **Fechamento chegou** (`src/convenio-fechamento.js`): sem mudança de regra. O pagamento continua e o pedido removido sai das compras, então o que sobra do pagamento abate as compras mais antigas, como qualquer pagamento.
+- **Limite na compra** (`conferirConvenio`): usa o devido real, que pode ser negativo. Escolha: o limite é o máximo que o cliente pode ficar devendo, e o crédito é dinheiro que ele já pagou; então, com crédito, ele compra até o limite + o crédito (R$ 20 de crédito e limite de R$ 100 → até R$ 120). Passando do limite com crédito, a mensagem diz "Crédito a favor: X" em vez de "Em aberto: -X".
+- **Receber pagamento** (`receberConvenio`): com o devido em zero ou negativo, recusa com 400 "O cliente não deve nada: tem R$ X de crédito a favor, que abate as próximas compras." (ou "O cliente não deve nada neste convênio."). Antes, a mensagem era "O cliente deve R$ -20,00…".
+- **Tela Convênios** (`public/painel/convenios.js`):
+  - coluna Em aberto: "R$ X a favor", em verde, em vez de "−R$ X"; a barra do limite fica em 0%;
+  - **Em aberto nos convênios** soma só quem deve. Escolha: o crédito de um cliente é dele e não abate a dívida de outro; somar tudo esconderia o que a loja ainda tem de receber. Com créditos, o título do número (ao parar o mouse) diz quanto há de crédito e que ele não entra;
+  - **Receber pagamento** só aparece com devido acima de zero (na lista e no extrato); a janela de receber também para antes, com o aviso;
+  - extrato: no topo, **A favor do cliente** em vez de Em aberto; o bloco **Crédito a favor** com o pedido removido, a data, quem removeu, o motivo e o valor ("Crédito a favor: R$ X");
+  - texto do extrato (WhatsApp e impressão): as linhas "Crédito a favor" (pedido, valor e motivo) e, no fim, "A FAVOR DO CLIENTE R$ X" e "O crédito abate as próximas compras.";
+  - a janela de remover avisa que, com o convênio já pago, o valor fica de crédito e o caixa não muda; o aviso depois diz o crédito gerado.
+
+### Roteiro para o dono
+
+1. Convênios › escolha um cliente com convênio ativo e lance duas compras no convênio pela Frente de caixa (ex.: R$ 30 e R$ 20).
+2. Toque em **Receber pagamento** e receba os R$ 50 em Pix. A linha mostra R$ 0,00 em aberto.
+3. Anote o saldo do caixa (Caixas). Abra o **Extrato**, toque na lixeira da compra de R$ 20 e informe o motivo.
+4. Confira: o aviso diz "Crédito de R$ 20,00 a favor do cliente"; o extrato mostra **A favor do cliente R$ 20,00** e o bloco **Crédito a favor** com o pedido, seu nome e o motivo; não há **Receber pagamento**; o saldo do caixa é o mesmo do passo 3.
+5. Feche o extrato: a linha mostra "R$ 20,00 a favor", em verde, e **Em aberto nos convênios** não diminuiu por causa dele.
+6. Toque em **Enviar no WhatsApp** ou **Imprimir**: o texto termina com "A FAVOR DO CLIENTE R$ 20,00".
+7. Lance uma compra de R$ 15 no convênio: fica "R$ 5,00 a favor". Lance outra de R$ 10: fica R$ 5,00 em aberto e o **Receber pagamento** volta.
+
+### Testes
+
+- `test/convenio-credito.test.js` (novo): pagou R$ 50 de 2 pedidos, removeu o de R$ 20 → crédito de R$ 20, o caixa igual e o registro gravado; o recebimento com crédito recusado; a compra de R$ 15 → R$ 5 a favor; a de R$ 10 → deve R$ 5 e o "Fechamento chegou" conta R$ 5; crédito parcial e crédito de uma compra paga pelo crédito; pedido ainda não pago sem crédito; o limite com crédito (compra até o limite + o crédito); o fechamento com crédito (`situacaoFechamento`); a tela (coluna, "Em aberto nos convênios", botões) e o extrato (bloco e texto, 42 colunas).
+- `test/dinheiro-final.test.js`: o A4 agora espera o crédito (antes, a recusa).
+- Suíte: **878 testes, todos passando** (eram 870). A trava do cliente em `estornarConvenio` (a mesma ordem do recebimento: turno, cliente) entrou durante a rodada; os 7 arquivos que tiram pedido do convênio e `telas-clientes-convenios` passaram de novo depois dela (129 testes).
+
+### Revisão C1 · o desconto do acerto não vira crédito (07/12)
+
+A revisão independente aprovou o crédito, menos um ponto. Compras A e B; o cliente pagou o total menos R$ 3 e o administrador deu os R$ 3 de desconto para quitar; depois B foi removido. O crédito saía com os R$ 3 (ex.: R$ 60 em vez de R$ 57): o desconto, que já está no relatório de descontos, virava dinheiro a favor do cliente, e a loja dava o desconto duas vezes. Causa: o crédito saía do devido, que conta o desconto como pago.
+
+**Regra** (do coordenador, coerente com "o crédito é o que o cliente já pagou"): o "a favor" nunca passa do dinheiro pago (só os pagamentos, sem os descontos do acerto) menos as compras que ficam.
+
+**Escolha: `descontoDevolvido` no estorno.**
+- Ao remover o pedido, `estornarConvenio` calcula o maior "a favor" possível (dinheiro pago − compras que ficam). A parte do desconto que passaria disso volta para a conta e fica gravada no estorno, em `estornoConvenio.descontoDevolvido`, ao lado de `credito`.
+- `movimentosConvenio`: devido = compras − pagamentos − descontos + desconto devolvido. O saldo do cliente fica exatamente no crédito real.
+- O desconto do acerto não é mexido: continua em `convenio_pagamentos` e no relatório de descontos, como foi dado e registrado na hora.
+- Por que assim, e não reduzir o desconto gravado no pagamento: o acerto e o relatório de descontos não mudam depois do fato, e a devolução fica junto do estorno que a causou (quem, quando e o motivo), sem uma tabela nova.
+- O "Fechamento chegou" (`situacaoFechamento`) e o comprovante do acerto (`abertoNaHora`, para os estornos antes do pagamento) também descontam o devolvido. Sem isso, o fechamento e o comprovante dos acertos seguintes mostrariam menos em aberto.
+- Exemplos: compras 30 + 60, pagou 87 com 3 de desconto, remove o de 60 → crédito 57 e 3 voltam; acerto só com desconto (pagou 0) → crédito 0 e o desconto inteiro volta; o caso da Frente do dia completo do revisor (14,66 + 5,00, pagou 15,00 com 4,66 de desconto, remove o de 14,66) → crédito 10,00.
+
+**Extrato** (sugestão do revisor, feita junto): o bloco **Crédito a favor** (tela, WhatsApp e impressão) termina com **Já usado em compras: R$ X**, para os créditos − o já usado fecharem com o **A favor do cliente**. Embaixo do pedido removido aparece o desconto do acerto que voltou para a conta ("Desconto do acerto que voltou" no texto; "O desconto de R$ X dado no acerto voltou para a conta: o crédito é só o que o cliente pagou." na tela). Um pedido removido sem crédito mostra "sem crédito". O bloco aparece com crédito agora ou com um pedido removido no período e lista todos os pedidos removidos, senão a conta não fecharia num mês sem eles. O aviso depois de remover diz também o desconto que voltou.
+
+**Roteiro para o dono (C1):**
+1. Lance no convênio de um cliente duas compras (ex.: R$ 30 e R$ 60).
+2. **Receber pagamento**: receba R$ 87 e dê os R$ 3 que faltam de desconto (motivo "acerto do mês").
+3. No **Extrato**, remova a compra de R$ 60.
+4. Confira: o aviso diz "Crédito de R$ 57,00 a favor do cliente. O desconto de R$ 3,00 do acerto voltou para a conta."; o topo mostra **A favor do cliente R$ 57,00**; o desconto de R$ 3 continua em Relatórios › Descontos.
+5. Lance uma compra de R$ 15: o bloco mostra **Já usado em compras − R$ 15,00** e o topo, R$ 42,00 a favor.
+
+**Testes:**
+- `test/convenio-credito.test.js`: os cenários do revisor (R$ 57, com o caixa igual, o desconto ainda no acerto, a lista, o fechamento e o comprovante do acerto seguinte); o acerto só com desconto (crédito 0); o caso da Frente do dia completo (R$ 10,00); a tela e o texto com "Já usado em compras", "sem crédito" e o desconto que voltou.
+- Os cenários do revisor rodaram contra esta versão: `credito.test.js` (4 de 4, o primeiro agora dá 5700 = 5700) e o dia completo (com a conferência do convênio trocada para o crédito de R$ 10,00, numa cópia: o original esperava o devido de −14,66, que era o erro).
+- Suíte: **881 testes, todos passando** (eram 878).

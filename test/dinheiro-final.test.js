@@ -183,20 +183,30 @@ test('dinheiro final: achados A1 a A4 e sugestões', { skip: pular }, async (t) 
     assert.equal(await credAtivo(), cred, 'o crédito no caixa continua o que passou na maquininha');
   });
 
-  /* ---------- A4: tirar do convênio um pedido já quitado: recusa ---------- */
-  await t.test('A4: tirar do convênio um pedido já pago no acerto: recusa com orientação; o que ainda não foi pago sai normalmente', async () => {
+  /* ---------- A4 → convênio com crédito (decisão do dono, 07/12): tirar um pedido já quitado deixa crédito ---------- */
+  await t.test('A4 (decisão do dono): tirar do convênio um pedido já pago no acerto deixa crédito a favor; o caixa não muda; o que ainda não foi pago sai normalmente', async () => {
     const TEL = '62999990002';
     await s.definirConvenio(TEL, { ativo: true, cpf: '52998224725', limite: 0, diaFechamento: 10, empresa: 'Oficina', nome: 'Carlos' }, 'Dono');
     const v = await s.venderNaFrente({ itens: [{ id: bebida.id, qtd: 2 }], telefone: TEL, pagamentos: [{ forma: 'convenio' }], chave: chave() }, 'Dono', 'admin', ADMIN);
     await s.receberConvenio(TEL, { valor: Number(v.total), forma: 'pix', chave: chave() }, 'Dono', 'admin', ADMIN);
-    await vaiFalhar(() => s.estornarConvenio(TEL, { num: v.num, motivo: 'lançado errado' }, 'Dono'), 409,
-      new RegExp(`^Este convênio já foi pago: tirar o pedido #${v.num} deixaria o cliente com R\\$ [\\d,]+ a favor dele\\. Para devolver, registre a saída no caixa\\.$`));
-    assert.equal((await s.extratoConvenio(TEL)).devido, 0);
-    assert.notEqual((await db.query('SELECT status FROM pedidos WHERE num = $1', [v.num])).rows[0].status, 'cancelado', 'o pedido continua no convênio');
-    /* Uma compra ainda não paga sai como sempre */
-    const w = await s.venderNaFrente({ itens: [{ id: bebida.id, qtd: 1 }], telefone: TEL, pagamentos: [{ forma: 'convenio' }], chave: chave() }, 'Dono', 'admin', ADMIN);
-    const r = await s.estornarConvenio(TEL, { num: w.num, motivo: 'lançado errado' }, 'Dono');
-    assert.equal(r.devido, 0);
+    /* O dinheiro do caixa: os pagamentos do turno (sem as vendas no convênio, que não são dinheiro), os saldos e os movimentos */
+    const dinheiro = async () => JSON.stringify({ pags: (await pagamentosAbertos(db)).filter((p) => p.forma !== 'convenio'),
+      contas: (await db.query('SELECT id, saldo FROM caixa_contas ORDER BY id')).rows, movs: (await db.query('SELECT count(*)::int AS n FROM caixa_movimentos')).rows[0].n });
+    const caixaAntes = await dinheiro();
+    const r = await s.estornarConvenio(TEL, { num: v.num, motivo: 'lançado errado' }, 'Dono');
+    assert.equal(c2(r.credito), c2(v.total), 'o pedido inteiro já estava pago: vira crédito');
+    assert.equal(c2(r.devido), -c2(v.total), 'devido negativo = crédito a favor do cliente');
+    assert.equal((await db.query('SELECT status FROM pedidos WHERE num = $1', [v.num])).rows[0].status, 'cancelado', 'o pedido saiu do convênio');
+    assert.equal(await dinheiro(), caixaAntes, 'o caixa não muda: o Pix do acerto continua');
+    assert.deepEqual(r.creditos.map((k) => [k.num, c2(k.valor), k.por, k.motivo]), [[v.num, c2(v.total), 'Dono', 'lançado errado']]);
+    /* Outro cliente: uma compra ainda não paga sai como sempre, sem crédito */
+    const TEL2 = '62999990003';
+    await s.definirConvenio(TEL2, { ativo: true, cpf: '52998224725', limite: 0, diaFechamento: 10, empresa: '', nome: 'Célia' }, 'Dono');
+    const w = await s.venderNaFrente({ itens: [{ id: bebida.id, qtd: 1 }], telefone: TEL2, pagamentos: [{ forma: 'convenio' }], chave: chave() }, 'Dono', 'admin', ADMIN);
+    const r2 = await s.estornarConvenio(TEL2, { num: w.num, motivo: 'lançado errado' }, 'Dono');
+    assert.equal(r2.devido, 0);
+    assert.equal(r2.credito, 0);
+    assert.deepEqual(r2.creditos, []);
   });
 
   /* ---------- Clientes: o gasto é o valor cobrado ---------- */

@@ -48,17 +48,24 @@ const ordemConvenios = (a, b) => (b.ativo - a.ativo) || (b.devido - a.devido) ||
 /* Limite: barra pequena e o %, vermelha a partir de 90%; "Sem limite" quando é 0 */
 function limiteConvenio(c) {
   if (!(c.limite > 0)) return `<span class="pequeno fraco">Sem limite</span>`;
-  const uso = Math.round((c.devido / c.limite) * 100);
+  const uso = Math.max(0, Math.round((c.devido / c.limite) * 100)); // com crédito a favor (devido negativo): 0%
   return `<span class="conv-limite ${uso >= 90 ? "conv-limite--alto" : ""}" title="Limite de ${moeda(c.limite)}">
     <span class="conv-limite__trilho"><span style="width:${Math.min(100, uso)}%"></span></span><span class="num">${uso}%</span></span>`;
 }
+
+/* Convênio com crédito (decisão do dono, 07/12): o devido negativo é crédito a favor do cliente (pedido tirado depois
+   de pago). Aparece como "R$ X a favor", em verde, e as próximas compras abatem. */
+const creditoConv = (devido) => (devido < -0.005 ? -devido : 0);
+const valorEmAberto = (devido) => (creditoConv(devido)
+  ? `<b class="num" style="color:var(--verde-escuro)" title="Crédito a favor do cliente: as próximas compras abatem">${moeda(creditoConv(devido))} a favor</b>`
+  : `<b class="${devido > 0.005 ? "" : "fraco"}">${moeda(devido)}</b>`);
 
 function linhaConvenio(c) {
   const chegou = c.vencido > 0.005;
   return `
     <tr class="${c.ativo ? "" : "conv-linha--off"}">
       <td data-rotulo="Cliente"><span class="conv-cliente"><b class="conv-cliente__nome" title="${escConv(c.nome)}">${escConv(c.nome)}</b><span class="conv-cliente__sub pequeno fraco">${c.empresa ? `<span class="conv-cliente__empresa" title="${escConv(c.empresa)}">${escConv(c.empresa)}</span><span>·</span>` : ""}<span class="num">${Fomito.clientes.formatarTelefone(c.telefone)}</span></span></span></td>
-      <td class="dir num" data-rotulo="Em aberto"><b class="${c.devido > 0.005 ? "" : "fraco"}">${moeda(c.devido)}</b></td>
+      <td class="dir num" data-rotulo="Em aberto">${valorEmAberto(c.devido)}</td>
       <td data-rotulo="Limite">${limiteConvenio(c)}</td>
       <td class="num" data-rotulo="Fechamento">Dia ${c.diaFechamento || 1}${chegou ? `<span class="conv-vencido" title="Compras até o fechamento de ${diaConv(c.ultimoFechamento)} ainda em aberto">${moeda(c.vencido)}</span>` : ""}</td>
       <td class="num" data-rotulo="Última compra">${c.ultimaCompra ? dataCurta(c.ultimaCompra) : "—"}</td>
@@ -80,7 +87,10 @@ function desenharConvenios() {
   const mostrar = lista.filter(filtro[2])
     .filter((c) => !termo || Fomito.paraBusca(`${c.nome} ${c.empresa || ""} ${c.telefone}`).includes(termo))
     .sort(ordemConvenios);
-  const emAberto = lista.reduce((s, c) => s + c.devido, 0);
+  /* Convênio com crédito (07/12): soma só quem deve. O crédito de um cliente é dele e não abate a dívida de outro;
+     somar tudo esconderia o que a loja ainda tem para receber. */
+  const emAberto = lista.reduce((s, c) => s + Math.max(0, c.devido), 0);
+  const creditos = lista.reduce((s, c) => s + creditoConv(c.devido), 0);
   const conta = Object.fromEntries(FILTROS_CONV.map(([id, , f]) => [id, lista.filter(f).length]));
   const vencido = lista.reduce((s, c) => s + (c.vencido || 0), 0);
   const desativados = lista.length - ativos.length;
@@ -91,7 +101,7 @@ function desenharConvenios() {
   secao.innerHTML = `
     <div class="kpis conv-kpis">
       <div class="card kpi" ${desativados ? `title="${desativados} ${desativados === 1 ? "convênio desativado" : "convênios desativados"}"` : ""}><span class="kpi__rotulo">Conveniados ${icone("pessoas", "ic--sm")}</span><span class="kpi__valor num">${ativos.length}</span></div>
-      <div class="card kpi kpi--destaque" title="Soma do que todos os conveniados devem"><span class="kpi__rotulo">Em aberto nos convênios ${icone("conta", "ic--sm")}</span><span class="kpi__valor num">${moeda(emAberto)}</span></div>
+      <div class="card kpi kpi--destaque" title="Soma do que os conveniados devem${creditos > 0.005 ? `. Os créditos a favor de clientes (${moeda(creditos)}) não entram: o crédito de um cliente não abate a dívida de outro` : ""}"><span class="kpi__rotulo">Em aberto nos convênios ${icone("conta", "ic--sm")}</span><span class="kpi__valor num">${moeda(emAberto)}</span></div>
       <button type="button" class="card kpi fech-kpi ${filtroConvenios === "limite" ? "fech-kpi--ativo" : ""}" data-filtro-conv="${filtroConvenios === "limite" ? "todos" : "limite"}" title="Usaram 90% ou mais do limite"><span class="kpi__rotulo">Perto do limite ${icone("seta", "ic--sm")}</span><span class="kpi__valor num">${conta.limite}</span></button>
       <button type="button" class="card kpi fech-kpi ${filtroConvenios === "fechamento" ? "fech-kpi--ativo" : ""}" data-filtro-conv="${filtroConvenios === "fechamento" ? "todos" : "fechamento"}" title="Devem compras feitas até o último dia de fechamento${vencido ? ` (${moeda(vencido)})` : ""}"><span class="kpi__rotulo">Fechamento chegou ${icone("seta", "ic--sm")}</span><span class="kpi__valor num">${conta.fechamento}</span></button>
     </div>
@@ -171,6 +181,8 @@ let mesExtrato = null;
 function textoExtrato(x, mes) {
   const compras = x.compras.filter((c) => !mes || mesDe(c.em) === mes);
   const pagos = x.pagos.filter((p) => !mes || mesDe(p.em) === mes);
+  const cred = creditosDoExtrato(x, mes);
+  const credito = creditoConv(x.devido);
   const linha = "-".repeat(42);
   const col = (e, d) => e.slice(0, 42 - d.length - 1).padEnd(42 - d.length) + d;
   const v = (n) => n.toFixed(2).replace(".", ",");
@@ -186,16 +198,46 @@ function textoExtrato(x, mes) {
     col("Compras no período", v(compras.reduce((s, c) => s + c.valor, 0))),
     ...(pagos.length ? [linha, "Pagamentos", ...pagos.flatMap((p) => [col(`${dataCurta(p.em)} ${Fomito.caixa.FORMAS_TODAS[p.forma] || p.forma}`, `-${v(p.valor)}`),
       ...(p.desconto ? [col(`${dataCurta(p.em)} Desconto`, `-${v(p.desconto)}`)] : [])])] : []),
+    /* Convênio com crédito (07/12): de onde veio o crédito. O pedido tirado já saiu das compras: esta linha só explica. */
+    ...(cred ? [linha, "Crédito a favor", ...cred.lista.flatMap((k) => [col(`${dataCurta(k.em)} Pedido #${k.num} removido`, k.valor > 0.005 ? `R$ ${v(k.valor)}` : "sem crédito"),
+      ...(k.motivo ? [`  Motivo: ${k.motivo}`.slice(0, 42)] : []),
+      ...(k.descontoDevolvido ? [col("  Desconto do acerto que voltou", `R$ ${v(k.descontoDevolvido)}`)] : [])]),
+    ...(cred.usado ? [col("Já usado em compras", `-R$ ${v(cred.usado)}`)] : [])] : []),
     linha,
-    col("TOTAL EM ABERTO", `R$ ${v(x.devido)}`),
+    credito ? col("A FAVOR DO CLIENTE", `R$ ${v(credito)}`) : col("TOTAL EM ABERTO", `R$ ${v(x.devido)}`),
+    ...(credito ? ["O crédito abate as próximas compras."] : []),
     `Fechamento todo dia ${x.diaFechamento || 1}`,
   ].join("\n");
+}
+
+/* Convênio com crédito (07/12): os pedidos tirados depois de pagos, com quem tirou, o motivo e o crédito gerado, e o que
+   as compras seguintes já usaram, para o "A favor do cliente" fechar com as linhas (créditos − já usado = a favor agora).
+   Aparece com crédito agora ou com um pedido removido no período; aí lista todos (são raros), senão a conta não fecha.
+   Revisão (C1): o desconto do acerto que voltou para a conta no estorno aparece embaixo do pedido. */
+function creditosDoExtrato(x, mes) {
+  const todos = x.creditos || [];
+  const atual = creditoConv(x.devido);
+  if (!todos.length || (!atual && !todos.some((k) => !mes || mesDe(k.em) === mes))) return null;
+  const usado = Math.round((todos.reduce((s, k) => s + k.valor, 0) - atual) * 100) / 100;
+  return { lista: todos, usado: usado > 0.005 ? usado : 0 };
+}
+function blocoCreditos(x, mes) {
+  const cred = creditosDoExtrato(x, mes);
+  if (!cred) return "";
+  const atual = creditoConv(x.devido);
+  return `
+        <div class="ficha-bloco">
+          <span class="rotulo">Crédito a favor</span>
+          ${[...cred.lista].reverse().map((k) => `<div class="extrato-linha"><div class="pilha" style="gap:1px;min-width:0"><span class="forte">Pedido #${k.num} removido do convênio</span><span class="pequeno fraco">${dataCurta(k.em)} · removido por ${escConv(k.por || "-")}${k.motivo ? ` · “${escConv(k.motivo)}”` : ""}</span>${k.descontoDevolvido ? `<span class="pequeno suave">O desconto de ${moeda(k.descontoDevolvido)} dado no acerto voltou para a conta: o crédito é só o que o cliente pagou.</span>` : ""}</div><span class="num forte" style="white-space:nowrap;${k.valor > 0.005 ? "color:var(--verde-escuro)" : ""}">${k.valor > 0.005 ? `Crédito a favor: ${moeda(k.valor)}` : "Sem crédito"}</span></div>`).join("")}
+          ${cred.usado ? `<div class="extrato-linha"><span class="forte">Já usado em compras</span><span class="num forte" style="white-space:nowrap">− ${moeda(cred.usado)}</span></div>` : ""}
+          <span class="pequeno suave">${atual ? `A favor do cliente agora: ${moeda(atual)}. O crédito abate as próximas compras.` : "O crédito já foi usado nas compras seguintes."}</span>
+        </div>`;
 }
 
 async function abrirExtrato(telefone) {
   let x;
   try { x = await Fomito.api("GET", `/convenios/${telefone}`); } catch (err) { return toast(err.message, "info"); }
-  const meses = [...new Set([...x.compras, ...x.pagos].map((m) => mesDe(m.em)))].sort().reverse();
+  const meses = [...new Set([...x.compras, ...x.pagos, ...(x.creditos || [])].map((m) => mesDe(m.em)))].sort().reverse();
   mesExtrato = meses[0] || mesDe(Date.now());
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--lado";
@@ -211,7 +253,7 @@ async function abrirExtrato(telefone) {
           <button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button>
         </div>
         <div class="mini-kpis">
-          <div><span class="pequeno suave">Em aberto</span><strong>${moeda(x.devido)}</strong></div>
+          ${creditoConv(x.devido) ? `<div><span class="pequeno suave">A favor do cliente</span><strong style="color:var(--verde-escuro)">${moeda(creditoConv(x.devido))}</strong></div>` : `<div><span class="pequeno suave">Em aberto</span><strong>${moeda(x.devido)}</strong></div>`}
           <div><span class="pequeno suave">Compras no mês</span><strong>${moeda(totalMes)}</strong></div>
           <div><span class="pequeno suave">Limite</span><strong>${x.limite ? moeda(x.limite) : "—"}</strong></div>
         </div>
@@ -231,10 +273,11 @@ async function abrirExtrato(telefone) {
           <span class="rotulo">Pagamentos recebidos</span>
           ${pagos.map((p) => `<div class="extrato-linha extrato-linha--pago"><div class="pilha" style="gap:1px;min-width:0"><span class="forte">${Fomito.caixa.FORMAS_TODAS[p.forma] || p.forma}</span>${p.recebido ? `<span class="pequeno suave">Valor entregue ${moeda(p.recebido)} · troco ${moeda(p.troco || 0)}</span>` : ""}<span class="pequeno fraco">${dataCurta(p.em)} · recebido por ${escConv(p.por || "-")}${p.obs ? ` · ${escConv(p.obs)}` : ""}</span>${p.desconto ? `<span class="pequeno texto-desconto">Desconto de ${moeda(p.desconto)} para quitar · “${escConv(p.motivoDesconto)}”</span>` : ""}${p.comprovanteEm ? `<span class="pequeno ok-texto">${icone("check", "ic--sm")} Comprovante enviado no WhatsApp</span>` : ""}</div><span class="linha" style="gap:6px;flex-shrink:0"><span class="pilha" style="gap:0;align-items:flex-end"><span class="num forte" style="white-space:nowrap">− ${moeda(p.valor)}</span>${p.desconto ? `<span class="pequeno num texto-desconto" style="white-space:nowrap">− ${moeda(p.desconto)} desconto</span>` : ""}</span><button class="btn-icone btn-icone--sm" data-comprovante="${p.id}" title="${p.comprovanteEm ? "Reenviar" : "Enviar"} o comprovante no WhatsApp" aria-label="${p.comprovanteEm ? "Reenviar" : "Enviar"} o comprovante deste pagamento no WhatsApp">${icone("whatsapp", "ic--sm")}</button></span></div>`).join("")}
         </div>` : ""}
+        ${blocoCreditos(x, mesExtrato)}
         <div class="linha" style="gap:8px;flex-wrap:wrap;margin-top:auto">
           <button class="btn btn--contorno btn--sm" data-imprimir-extrato>${icone("impressora", "ic--sm")} Imprimir</button>
           <button class="btn btn--contorno btn--sm" data-whats-extrato>${icone("whatsapp", "ic--sm")} Enviar no WhatsApp</button>
-          ${x.devido > 0 ? `<button class="btn btn--primario btn--sm" data-receber-extrato style="flex:1">${icone("dinheiro", "ic--sm")} Receber pagamento</button>` : ""}
+          ${x.devido > 0.005 ? `<button class="btn btn--primario btn--sm" data-receber-extrato style="flex:1">${icone("dinheiro", "ic--sm")} Receber pagamento</button>` : ""}
         </div>
       </div>`;
   };
@@ -280,16 +323,16 @@ async function abrirExtrato(telefone) {
     if (est) {
       const r = await Fomito.dialogo({
         titulo: `Remover o pedido #${est.dataset.estornar} do convênio?`,
-        texto: "O pedido será cancelado e removido do saldo devedor do cliente. Use para pedidos de teste ou lançados incorretamente. A ação fica registrada com o seu nome.",
+        texto: "O pedido será cancelado e removido do saldo devedor do cliente. Use para pedidos de teste ou lançados incorretamente. Se o convênio já foi pago, o valor fica como crédito a favor do cliente e abate as próximas compras; o caixa não muda. A ação fica registrada com o seu nome.",
         campos: [{ id: "motivo", rotulo: "Motivo", obrigatorio: true, max: 200, placeholder: "Ex.: pedido de teste" }],
         confirmar: "Remover do convênio", perigo: true,
       });
       if (!r) return;
       try {
         const novo = await Fomito.api("POST", `/convenios/${x.telefone}/estornar`, { num: Number(est.dataset.estornar), motivo: r.motivo });
-        Object.assign(x, { compras: novo.compras, pagos: novo.pagos, devido: novo.devido });
+        Object.assign(x, { compras: novo.compras, pagos: novo.pagos, creditos: novo.creditos || [], devido: novo.devido });
         desenhar();
-        toast(`Pedido #${novo.num} removido do convênio`, "lixo");
+        toast(`Pedido #${novo.num} removido do convênio${novo.credito > 0.005 ? `. Crédito de ${moeda(novo.credito)} a favor do cliente` : ""}${novo.descontoDevolvidoAgora > 0.005 ? `. O desconto de ${moeda(novo.descontoDevolvidoAgora)} do acerto voltou para a conta` : ""}.`, "lixo");
         carregarConvenios();
       } catch (err) { toast(err.message, "info"); }
     }
@@ -299,6 +342,8 @@ async function abrirExtrato(telefone) {
 async function janelaReceberConvenio(telefone, extrato) {
   const x = extrato || await Fomito.api("GET", `/convenios/${telefone}`).catch((err) => { toast(err.message, "info"); return null; });
   if (!x) return;
+  /* Convênio com crédito (07/12): sem nada em aberto, não há o que receber (o servidor também recusa) */
+  if (!(x.devido > 0.005)) return toast(creditoConv(x.devido) ? `${x.nome} tem ${moeda(creditoConv(x.devido))} de crédito a favor e não deve nada.` : `${x.nome} não deve nada no convênio.`, "info");
   if (!Fomito.caixa.aberto()) return toast("Abra o caixa para receber o pagamento do convênio.", "info");
   const nomeChave = `convenio-${telefone}`;
   /* Mesma janela de pagamento do balcão: no dinheiro, valor recebido obrigatório e troco calculado */
