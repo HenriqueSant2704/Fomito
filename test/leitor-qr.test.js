@@ -239,6 +239,8 @@ test('leitor: abre com a câmera traseira e desliga a câmera ao fechar com Esc'
   assert.match(p.janela().innerHTML, /<video class="leitor-qr__video" playsinline muted autoplay/);
   assert.match(p.janela().innerHTML, /leitor-qr__mira/, 'quadro de mira');
   assert.match(p.janela().innerHTML, /data-fechar aria-label="Fechar"/, 'botão ✕');
+  assert.equal((p.janela().innerHTML.match(/data-fechar/g) || []).length, 1, 'só o ✕ fecha: sem "Fechar" repetindo embaixo (GUIA-DESIGN)');
+  assert.doesNotMatch(p.janela().innerHTML, />Fechar</, 'sem botão "Fechar" embaixo');
   assert.ok(p.janela().querySelector('[data-fechar]').focado, 'o foco vai para a janela');
   await ate(() => p.status()?.textContent === p.L.MENSAGENS.aponte, 'câmera ligada');
   assert.deepEqual(JSON.parse(JSON.stringify(p.pedidos[0])), { video: { facingMode: { ideal: 'environment' } }, audio: false }, 'câmera traseira, sem microfone');

@@ -403,6 +403,7 @@ async function listar(q, usuario, { limite = 1000 } = {}) {
     saldoFinal = await saldoAte('<=', p.ate);
   }
   const itens = rows.slice(0, limite).map((x) => ({ ...doMov(x), anexos: Number(x.anexos) }));
+  await marcarJuntas(itens);
   /* Saldo acumulado (depois de cada linha): só com um caixa e sem nada escondido */
   if (comSaldo && umCaixa && !ignorarRepasses) {
     let s = saldoFinal;
@@ -419,6 +420,33 @@ async function listar(q, usuario, { limite = 1000 } = {}) {
     return { periodo: p, caixas, todos, itens, mais: rows.length > limite, totais: null, saldoInicial: null, saldoFinal: null, acumulado: false, filtros, ignorarRepasses, comCancelados, sessoes, soDoDia: true };
   }
   return { periodo: p, caixas, todos, itens, mais: rows.length > limite, totais, saldoInicial, saldoFinal, acumulado: comSaldo && umCaixa && !ignorarRepasses, filtros, ignorarRepasses, comCancelados, sessoes };
+}
+
+/* Receber várias contas juntas (ajustes finais, 07/12): o lançamento não guarda a marca "recebida junto com…"; ela vem do
+   pedido (m.pedido = num) ou da comanda (m.comanda = numero) da venda, numa consulta só para a página inteira (nada de
+   uma consulta por linha). Só nas vendas: a taxa e o estorno não levam a marca. Vai sem a chave e o conteúdo do envio
+   (ficam no servidor) e sem as partes de cada conta. Movimentações é só da equipe: o cliente não vê nada disso. */
+async function marcarJuntas(itens, c = db) {
+  const vendas = itens.filter((m) => m.origem === 'venda' && (m.pedido != null || m.comanda != null));
+  if (!vendas.length) return itens;
+  const pedidos = [...new Set(vendas.filter((m) => m.pedido != null).map((m) => Number(m.pedido)))];
+  const comandas = [...new Set(vendas.filter((m) => m.pedido == null).map((m) => Number(m.comanda)))];
+  const { rows } = await c.query(`SELECT 'pedido' AS tipo, num AS n, dados->'recebidoJunto' AS j FROM pedidos
+      WHERE num = ANY($1::int[]) AND dados ? 'recebidoJunto'
+    UNION ALL SELECT 'mesa', numero, dados->'recebidoJunto' FROM comandas WHERE numero = ANY($2::int[]) AND dados ? 'recebidoJunto'`, [pedidos, comandas]);
+  const marca = new Map();
+  for (const x of rows) {
+    if (!Array.isArray(x.j?.contas)) continue;
+    marca.set(`${x.tipo}:${x.n}`, {
+      em: x.j.em ?? null, por: x.j.por ?? null, total: x.j.total ?? null,
+      contas: x.j.contas.map((k) => ({ tipo: k.tipo, id: k.id, ...(k.numero ? { numero: k.numero } : {}), rotulo: k.rotulo, valor: k.valor })),
+    });
+  }
+  for (const m of vendas) {
+    const j = marca.get(m.pedido != null ? `pedido:${m.pedido}` : `mesa:${m.comanda}`);
+    if (j) m.recebidoJunto = j;
+  }
+  return itens;
 }
 
 /* O comprovante é do movimento ou do repasse dele (os dois lados do repasse mostram o mesmo) */
@@ -440,6 +468,7 @@ async function detalhe(id, usuario) {
   /* Repasse: o que aconteceu com o repasse (anexar, cancelar) aparece nos dois lados */
   if (m.repasse) hist.push(...(await historico(db, 'repasse', m.repasse)).filter((h) => h.acao === 'anexar' || h.acao === 'tirar_anexo'));
   hist.sort((a, b) => a.em - b.em);
+  await marcarJuntas([m]);
   return { ...m, historico: hist, substituidoPor: subst[0] ? Number(subst[0].id) : null, anexos: await anexos().doMovimento(m) };
 }
 

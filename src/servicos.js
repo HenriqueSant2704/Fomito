@@ -3315,6 +3315,11 @@ const cnpjValido = (cnpj) => {
 /** Documento do convênio: CPF (pessoa) ou CNPJ (empresa) */
 const documentoValido = (doc) => (digitosDoc(doc).length === 14 ? cnpjValido(doc) : cpfValido(doc));
 
+/** Um pedido do convênio como compra do extrato e do comprovante (linha de pedidos: num, status, total, criado_em, dados) */
+const compraDoPedido = (p) => ({ tipo: 'pedido', num: p.num, em: new Date(p.criado_em).getTime(), valor: Number(p.total), status: p.status,
+  descricao: `${p.dados.origem === 'frente' ? 'Frente de caixa' : p.dados.modo === 'entrega' ? 'Entrega' : 'Retirada'} #${p.num}`,
+  itens: (p.dados.itens || []).map((i) => `${i[1]}× ${i[5]}`) });
+
 /** Tudo que o cliente comprou no convênio (pedidos e comandas) e tudo que já pagou. */
 async function movimentosConvenio(c, tel) {
   const { rows: peds } = await c.query(
@@ -3324,9 +3329,7 @@ async function movimentosConvenio(c, tel) {
     [JSON.stringify([{ forma: 'convenio', telefone: tel }])]);
   const { rows: pags } = await c.query('SELECT id, valor, forma, por, obs, em, recebido, troco, comprovante_em, desconto, motivo_desconto FROM convenio_pagamentos WHERE telefone = $1 ORDER BY em, id', [tel]);
   const compras = [
-    ...peds.map((p) => ({ tipo: 'pedido', num: p.num, em: new Date(p.criado_em).getTime(), valor: Number(p.total), status: p.status,
-      descricao: `${p.dados.origem === 'frente' ? 'Frente de caixa' : p.dados.modo === 'entrega' ? 'Entrega' : 'Retirada'} #${p.num}`,
-      itens: (p.dados.itens || []).map((i) => `${i[1]}× ${i[5]}`) })),
+    ...peds.map(compraDoPedido),
     ...cmds.map((m) => ({ tipo: 'comanda', num: m.numero, em: new Date(m.fechada_em).getTime(), status: 'concluido',
       valor: arred(m.dados.pagamentos.filter((p) => p.forma === 'convenio' && p.telefone === tel).reduce((s, p) => s + p.valor, 0)),
       /* Conta dividida: o cliente do convênio paga só a parte dele; os itens são da mesa toda */
@@ -3498,7 +3501,14 @@ async function textoComprovanteConvenio(c, tel, id) {
   const { compras, pagos, creditos } = await movimentosConvenio(c, tel);
   const pagamento = pagos.find((p) => p.id === Number(id));
   if (!pagamento) falhar(404, 'Pagamento não encontrado.');
-  const { texto: comprovante } = montarComprovante({ loja: loja.obter().config.marca.nome, nome: cli.nome, empresa: cli.convenio.empresa, compras, pagos, creditos, pagamento: { ...pagamento, nomeForma: (await formasPag.porCodigo(pagamento.forma))?.nome } });
+  /* Ajustes finais (07/12): o "em aberto na hora" é como estava no momento do pagamento. O pedido tirado do convênio
+     DEPOIS deste pagamento (estornoConvenio.em) ainda estava na conta: volta para a lista deste comprovante. O tirado
+     antes já não estava (e o desconto devolvido nesse estorno, abertoNaHora já conta só se foi antes do pagamento). */
+  const { rows: tiradosDepois } = await c.query(
+    `SELECT num, status, total, criado_em, dados FROM pedidos WHERE telefone = $1 AND dados->>'pag' = 'convenio' AND status = 'cancelado'
+       AND CASE WHEN jsonb_typeof(dados->'estornoConvenio'->'em') = 'number' THEN (dados->'estornoConvenio'->>'em')::numeric END > $2`, [tel, pagamento.em]);
+  const naHora = [...compras, ...tiradosDepois.map(compraDoPedido)].sort((a, b) => a.em - b.em);
+  const { texto: comprovante } = montarComprovante({ loja: loja.obter().config.marca.nome, nome: cli.nome, empresa: cli.convenio.empresa, compras: naHora, pagos, creditos, pagamento: { ...pagamento, nomeForma: (await formasPag.porCodigo(pagamento.forma))?.nome } });
   return { nome: cli.nome, comprovante };
 }
 

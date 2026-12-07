@@ -165,8 +165,15 @@ test('convênio com crédito: tirar pedido já pago, próximas compras, lista, f
     const sessenta = await pedido(TEL, 60, antiga());
     const rec = await s.receberConvenio(TEL, { valor: 87, forma: 'pix', desconto: { motivo: 'acerto do mês' }, chave: chave() }, 'Dono', 'admin', ADMIN);
     assert.equal(rec.desconto, 3);
+    /* Ajustes finais (07/12): o comprovante deste acerto, como saiu na hora (para comparar com o reenvio depois de tirar o pedido) */
+    const comprovanteOriginal = (await s.textoComprovanteConvenio(db, TEL, rec.id)).comprovante;
+    assert.match(comprovanteOriginal, new RegExp(`Retirada #${sessenta}: R\\$\\s60,00`));
+    assert.match(comprovanteOriginal, /\*Total em aberto: R\$\s90,00\*/);
     const caixaAntes = await dinheiro();
     const r = await s.estornarConvenio(TEL, { num: sessenta, motivo: 'lançado errado' }, 'Dono');
+    /* Reenviar o comprovante do acerto depois de tirar o pedido de 60 (com o desconto que voltou): a lista daquele momento
+       fica igual à original, com o pedido tirado depois, o mesmo total, o desconto e "quitado" */
+    assert.equal((await s.textoComprovanteConvenio(db, TEL, rec.id)).comprovante, comprovanteOriginal);
     assert.equal(r.credito, 57, 'o dinheiro pago (87) menos a compra que ficou (30)');
     assert.equal(r.devido, -57, 'o "a favor" é o crédito real');
     assert.equal(r.descontoDevolvidoAgora, 3);
@@ -192,6 +199,26 @@ test('convênio com crédito: tirar pedido já pago, próximas compras, lista, f
     const { comprovante } = await s.textoComprovanteConvenio(db, TEL, rec2.id);
     assert.match(comprovante, /\*Total em aberto: R\$\s3,00\*/);
     assert.match(comprovante, /Convênio quitado/);
+    assert.doesNotMatch(comprovante, new RegExp(`Retirada #${sessenta}:`), 'tirado antes deste acerto: não estava em aberto');
+  });
+
+  await t.test('ajustes finais: comprovante reenviado depois de tirar um pedido mostra o "em aberto" daquele momento', async () => {
+    const TEL = '62988880008';
+    await novoConvenio(TEL, 'Tina Reenvio');
+    const trinta = await pedido(TEL, 30, antiga());
+    const vinte = await pedido(TEL, 20, antiga());
+    const rec = await s.receberConvenio(TEL, { valor: 40, forma: 'pix', chave: chave() }, 'Dono', 'admin', ADMIN);
+    const original = (await s.textoComprovanteConvenio(db, TEL, rec.id)).comprovante;
+    assert.match(original, new RegExp(`Retirada #${trinta}: R\\$\\s30,00[\\s\\S]*Retirada #${vinte}: R\\$\\s20,00`));
+    assert.match(original, /Saldo que ficou em aberto: R\$\s10,00/);
+    /* Tira o de 20 (pago em parte: 10 de crédito) */
+    const r = await s.estornarConvenio(TEL, { num: vinte, motivo: 'lançado errado' }, 'Dono');
+    assert.equal(r.credito, 10);
+    const reenviado = (await s.textoComprovanteConvenio(db, TEL, rec.id)).comprovante;
+    assert.equal(reenviado, original, 'o pedido tirado depois ainda aparece; o total e o saldo daquele momento ficam');
+    /* Uma compra nova depois do acerto não entra no comprovante dele */
+    await pedido(TEL, 15);
+    assert.equal((await s.textoComprovanteConvenio(db, TEL, rec.id)).comprovante, original);
   });
 
   await t.test('C1: acerto só com desconto (pagou 0, o administrador deu o total); tirar o pedido → crédito 0', async () => {

@@ -6436,3 +6436,26 @@ Falta, antes da noite da publicação:
 **Risco que existia fora daqui.** A `main` (`30fbea2`) tem o teste antigo. Rodar `npm test` com `DATABASE_URL_TESTE` definido e o `DATABASE_URL` apontando para o Neon apagaria o caixa e os pedidos da produção. Até esta correção chegar à `main`, ninguém deve rodar os testes com o Neon no `.env`.
 
 **O que falta.** O `fomito` local precisa ser recriado a partir de uma cópia nova do Neon (com autorização do dono); os dados de teste que o dono tinha nele (pedidos, caixas, conferências) se perderam a cada rodada.
+
+## Ajustes finais (07/12)
+
+Os pontos pequenos que ficaram anotados nas revisões. Branch `ajustes`, criada da `qualidade` (`6821b80`).
+
+1. **Leitor do QR Code da mesa sem "Fechar" embaixo** (`public/cliente/leitor-qr.js`). A janela tinha o ✕ no topo e um botão "Fechar" repetindo o ✕, contra o Guia de design. O botão de baixo saiu. A janela continua fechando pelo ✕, pelo Esc, pelo toque fora e pelo Voltar do Android, e a câmera desliga em todos. O foco vai para o ✕ ao abrir. Teste: `test/leitor-qr.test.js` confere que só o ✕ tem `data-fechar`.
+2. **"Recebida junto" em Movimentações** (`src/caixa/movimentos.js`, `public/painel/financeiro.js`, `public/painel/painel.css`).
+   - O lançamento não guarda a marca. A lista e o detalhe a leem do pedido (`m.pedido` = número do pedido) ou da comanda (`m.comanda` = número da comanda) da venda, numa consulta só para a página (`marcarJuntas`), sem uma consulta por linha.
+   - Só nas vendas (a taxa e o estorno não levam a marca). Vai sem a chave e o conteúdo do envio, e sem as partes de cada conta. Movimentações é só da equipe: o cliente não vê nada.
+   - Na linha: etiqueta cinza **Recebida junto** depois de tipo · categoria · forma, com o texto inteiro no `title`. Foi para a segunda linha porque, ao lado da descrição, um nome de cliente comprido a empurrava para outra linha. Conferido num Chrome sem janela, com a tabela na largura de 1280 px: fica na mesma linha mesmo com nome de 60 caracteres, e a linha da tabela cresce 2 px.
+   - No detalhe do lançamento: linha **Recebimento conjunto**, "Recebida junto com Mesa 03 (comanda #5), num pagamento só de R$ 33,00." (o mesmo `Fomito.pedidos.textoJunto` do detalhe do pedido e da mesa).
+   - Teste (`test/frente-receber-juntas.test.js`): uma retirada e uma mesa recebidas juntas. A lista e o detalhe trazem a marca nas duas vendas, a conta recebida sozinha não, e a página faz uma consulta só. A tela (linha e detalhe) sai com a etiqueta e o texto certos.
+3. **WhatsApp sem `apiKey`** (`src/loja.js`, `src/padrao/config.json`, `public/compartilhado/js/config.js`).
+   - Conferido antes: nenhuma tela e nada no servidor usam o campo. O Baileys conecta sem chave, e só um comentário antigo em `alertas.js` cita a chave da API de antes.
+   - O `PUT /config` não aceita mais o campo (`salvarConfig` não o grava), e ele saiu do padrão. A chave que já estava gravada sai da memória e do banco ao carregar a loja, então o `/estado` não a devolve a ninguém.
+   - Teste (`test/seguranca-final.test.js`): o `PUT` com `apiKey` grava sem ela, e o `/estado` de quem tem "Configurações" e o do cliente não a trazem. Uma chave gravada antes some ao carregar.
+4. **Comprovante de convênio reenviado depois de tirar um pedido** (`src/servicos.js`, `textoComprovanteConvenio`).
+   - O "em aberto na hora" agora mostra os pedidos como estavam no momento do pagamento. Um pedido tirado do convênio depois daquele pagamento (`estornoConvenio.em` maior que a hora do pagamento) volta para a lista daquele comprovante. Um pedido tirado antes continua fora.
+   - O desconto devolvido num estorno só desconta o que foi pago se o estorno foi antes do pagamento (regra de antes). O crédito não entra na conta. Com o pedido de volta, o total e o saldo daquele momento também ficam como eram.
+   - O extrato e o devido não mudam: `movimentosConvenio` continua sem os pedidos tirados. O mapeamento do pedido virou `compraDoPedido`, usado pelos dois.
+   - Teste (`test/convenio-credito.test.js`): (a) pagou 40 de 30 + 20, tirou o de 20 (10 de crédito), e uma compra nova chegou depois. O reenvio do acerto sai igual ao original. (b) Caso C1: 30 + 60, pagou 87 com 3 de desconto, tirou o de 60 (os 3 voltam). O reenvio sai igual, com o total de R$ 90,00 e "quitado", e o comprovante do acerto seguinte não lista o pedido tirado antes dele.
+
+**Guias:** `GUIA-ATENDENTE-CAIXA.md` (receber várias contas juntas) explica a etiqueta e a linha do detalhe em Movimentações. Os guias não citavam o botão "Fechar" do leitor nem a chave do WhatsApp.

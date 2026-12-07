@@ -1408,6 +1408,8 @@ button.tag { cursor: pointer; }
 .fin-multi__todos { border-bottom: 1px solid var(--borda); border-radius: var(--raio-sm) var(--raio-sm) 0 0 !important; margin-bottom: 4px; font-weight: 600; }
 .fin-exportar { display: inline-flex; align-items: center; gap: 8px; }
 .fin-clipe { display: inline-flex; align-items: center; gap: 2px; color: var(--roxo); font-size: 12px; font-weight: 700; vertical-align: middle; }
+/* "Recebida junto" (ajustes finais, 07/12): na linha de tipo · categoria · forma, mais baixa para a linha da tabela não crescer */
+.fin-junto { padding-top: 1px; padding-bottom: 1px; }
 .fin-anexos { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; }
 .fin-anexos:empty { display: none; }
 .fin-anexo { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--borda); border-radius: var(--raio-md); background: var(--superficie); color: inherit; text-decoration: none; min-width: 0; }

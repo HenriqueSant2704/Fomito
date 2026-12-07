@@ -210,6 +210,7 @@ Entrega não aparece aqui: quem recebe é o motoboy.
 - Retirada ainda não pronta entra no conjunto só com uma forma de pagamento.
 - A taxa da maquininha é a de uma passada só por forma, dividida entre as contas.
 - **Cancelar** sai do modo e libera as contas.
+- Em **Movimentações**, a venda de cada conta recebida junto mostra a etiqueta **Recebida junto** embaixo do lançamento (o nome das outras contas aparece ao passar o mouse). No detalhe do lançamento, a linha **Recebimento conjunto** diz com quais contas ela foi recebida e o total do pagamento.
 
 **Serviço da mesa na conta** (quando a loja cobra o serviço):
 - O total da mesa já vem com o serviço (ex.: 10%), em Contas para receber e na comanda.

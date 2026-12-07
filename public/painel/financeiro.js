@@ -263,7 +263,15 @@ function rodapeMov(e) {
 /* "sex. 05/12" a partir do dia do caixa (AAAA-MM-DD) */
 const dataCurtaMov = (iso) => `${new Date(`${iso}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "short" })} ${diaCurtoFin(iso)}`;
 
-/* Uma linha: Data | Lançamento (descrição e, embaixo, tipo · categoria · forma) | Caixa | Por | Valor (+ verde, − vermelho) */
+/* Receber várias contas juntas (ajustes finais, 07/12): "Recebida junto com Pedido #12 e Mesa 03 (comanda #5)", sem a
+   própria conta. A marca vem do servidor só nas vendas de um pedido ou de uma comanda recebidos juntos. */
+const textoJuntoMov = (m) => (m.recebidoJunto
+  ? Fomito.pedidos.textoJunto(m.recebidoJunto, m.pedido != null ? { tipo: "pedido", id: m.pedido } : { tipo: "mesa", numero: m.comanda })
+  : "");
+
+/* Uma linha: Data | Lançamento (descrição e, embaixo, tipo · categoria · forma) | Caixa | Por | Valor (+ verde, − vermelho).
+   A etiqueta "Recebida junto" vai embaixo, depois de tipo · categoria · forma (linha curta): em 1280 px fica na mesma linha
+   mesmo com nome de cliente comprido; o texto inteiro fica no title e no detalhe. */
 function linhaMov(m) {
   const k = finConta(m.caixa);
   const cat = finCategoria(m.categoria);
@@ -274,11 +282,12 @@ function linhaMov(m) {
   const hora = new Date(m.criadoEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
   const embaixo = lancadoEm !== m.data ? `lançado ${diaCurtoFin(lancadoEm)} às ${hora}` : hora;
   const sub = [ORIGENS_FIN[m.origem], cat?.nome, FORMAS_FIN[m.forma]].filter(Boolean).map(finEsc).join(" · ");
+  const junto = textoJuntoMov(m);
   return `
     <tr class="linha-clicavel ${cancelado ? "fin-cancelado" : ""}" data-ver-mov="${m.id}">
       <td class="num"><span class="forte fin-data">${dataCurtaMov(m.data)}</span><br><span class="pequeno fraco">${embaixo}</span></td>
       <td><span class="fin-desc">${finEsc(m.descricao) || finEsc(ORIGENS_FIN[m.origem])}</span>${m.anexos ? ` <span class="fin-clipe" title="${m.anexos} ${m.anexos === 1 ? "comprovante" : "comprovantes"}">${icone("clipe", "ic--sm")}${m.anexos > 1 ? m.anexos : ""}</span>` : ""}${cancelado ? ` <span class="tag tag--vermelho">Cancelado</span>` : ""}
-        ${sub ? `<br><span class="pequeno fraco">${sub}</span>` : ""}</td>
+        ${sub || junto ? `<br><span class="pequeno fraco">${sub}</span>` : ""}${junto ? ` <span class="tag tag--cinza sem-quebra fin-junto" title="${finEsc(junto)}" data-junto>Recebida junto</span>` : ""}</td>
       <td>${finEsc(k?.nome || "-")}</td>
       <td class="suave">${finEsc(m.usuario || "-")}</td>
       <td class="dir num forte ${entrada ? "valor-entrada" : "valor-saida"}">${entrada ? "+" : "−"} ${moedaC(m.valor)}</td>
@@ -653,6 +662,7 @@ async function janelaDetalheMov(id) {
       ${linha("Forma", FORMAS_FIN[m.forma] || "-")}
       ${linha("Descrição", finEsc(m.descricao) || "-")}
       ${m.repasse ? linha("Repasse", `nº ${m.repasse} (as duas partes são vinculadas)`) : ""}
+      ${textoJuntoMov(m) ? linha("Recebimento conjunto", `<span data-junto>${finEsc(textoJuntoMov(m))}${m.recebidoJunto.total != null ? `, num pagamento só de ${moedaC(Math.round(Number(m.recebidoJunto.total) * 100))}` : ""}.</span>`) : ""}
     </div>
     ${blocoPagamento}
     ${secaoComprovantes(m, cancelado)}

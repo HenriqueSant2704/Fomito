@@ -10,7 +10,6 @@
   },
   "whatsapp": {
     "apiUrl": "",
-    "apiKey": "",
     "instancia": "fomito",
     "conectado": false,
     "numero": "",

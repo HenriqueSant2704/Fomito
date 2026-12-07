@@ -258,6 +258,30 @@ test('segurança final · servidor', { skip: pular }, async (t) => {
     await restaurar();
   });
 
+  await t.test('ajustes finais · whatsapp.apiKey: o PUT /config ignora o campo e o /estado não o traz para ninguém', async () => {
+    const so = await pessoa('ConfigChave', ['tela.configuracoes']);
+    const cfg = structuredClone(loja.obter().config);
+    cfg.whatsapp = { ...cfg.whatsapp, apiKey: 'chave-que-nao-deve-ficar' };
+    assert.equal((await sv.chamar('PUT', '/api/config', { cookie: so, corpo: cfg })).status, 200);
+    assert.ok(!('apiKey' in loja.obter().config.whatsapp), 'não fica na memória');
+    const { rows: [l] } = await db.query('SELECT config FROM loja WHERE id = 1');
+    assert.ok(!('apiKey' in l.config.whatsapp), 'nem no banco');
+    const estadoDe = async (cookie) => (await sv.chamar('GET', '/api/estado', { cookie })).json;
+    const comConfig = await estadoDe(so);
+    assert.ok(comConfig.config.whatsapp, 'quem tem "Configurações" recebe a configuração inteira');
+    assert.ok(!('apiKey' in comConfig.config.whatsapp));
+    assert.doesNotMatch(JSON.stringify(comConfig), /chave-que-nao-deve-ficar|apiKey/);
+    assert.doesNotMatch(JSON.stringify(await doCliente()), /apiKey/);
+
+    /* Chave gravada antes desta versão: sai da memória e do banco ao carregar a loja */
+    await db.query("UPDATE loja SET config = jsonb_set(config, '{whatsapp,apiKey}', '\"chave-antiga\"') WHERE id = 1");
+    await loja.carregar();
+    assert.ok(!('apiKey' in loja.obter().config.whatsapp));
+    assert.equal((await db.query("SELECT config->'whatsapp' ? 'apiKey' AS tem FROM loja WHERE id = 1")).rows[0].tem, false);
+    assert.doesNotMatch(JSON.stringify(await estadoDe(so)), /chave-antiga|apiKey/);
+    await restaurar();
+  });
+
   await t.test('S3 · "Ver a equipe" sem ser administrador: nome e tipo, sem os logins; o administrador vê os logins', async () => {
     const { estado } = require('../src/estado');
     const pedir = async (usuario) => { let r; await estado({ query: { v: '' }, usuario, cliente: null, get: () => '', ip: '127.0.0.1' }, { json: (x) => { r = x; } }); return r; };

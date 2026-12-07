@@ -121,6 +121,12 @@ async function carregar() {
      está com um texto padrão antigo (lista em padrao/whatsapp-textos-antigos.json) passa para o texto padrão novo.
      Só troca o texto que é IGUAL a um antigo; o que o dono escreveu do jeito dele fica como está. "ativo" não muda. */
   if (atualizarTextosAntigos(atual.config)) await db.query('UPDATE loja SET config = $1 WHERE id = 1', [atual.config]);
+  /* Ajustes finais (07/12): a chave do WhatsApp (whatsapp.apiKey) deixou de existir. A que ficou gravada sai da memória e
+     do banco, para o /estado não a devolver a ninguém */
+  if (atual.config.whatsapp && Object.hasOwn(atual.config.whatsapp, 'apiKey')) {
+    delete atual.config.whatsapp.apiKey;
+    await db.query('UPDATE loja SET config = $1 WHERE id = 1', [atual.config]);
+  }
   /* Cardápio do primeiro restaurante cliente: entra uma vez só em cada banco (ver src/cargas/).
      Com MODO_DEMO=1 (ambiente para apresentar o sistema a outros restaurantes) não roda:
      fica o cardápio de exemplo do Fomito, com as ilustrações. */
@@ -375,7 +381,8 @@ async function salvarConfig(recebida, { c = db, atendenteAjusta, servico, taxaMo
     marca: m,
     whatsapp: {
       apiUrl: texto(w.apiUrl, 300).replace(/\/+$/, ''),
-      apiKey: typeof w.apiKey === 'string' ? w.apiKey.slice(0, 500) : '',
+      /* apiKey (ajustes finais, 07/12): não é mais aceita. O WhatsApp conecta pelo Baileys (src/whatsapp.js), sem chave;
+         o campo só servia para quem tem "Configurações" gravar um texto que o /estado devolvia (revisão de segurança). */
       instancia: texto(w.instancia, 60).replace(/[^\w.-]/g, ''),
       // O navegador nunca decide se o WhatsApp está conectado: isso vem da conexão do servidor (src/whatsapp.js)
       conectado: atual.config.whatsapp.conectado,

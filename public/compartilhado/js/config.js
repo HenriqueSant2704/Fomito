@@ -30,7 +30,6 @@ window.Fomito = window.Fomito || {};
     },
     whatsapp: {
       apiUrl: "",
-      apiKey: "",
       instancia: "fomito-loja",
       conectado: false,
       numero: "",

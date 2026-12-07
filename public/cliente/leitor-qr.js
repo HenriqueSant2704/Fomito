@@ -155,7 +155,6 @@ window.Fomito = window.Fomito || {};
             <span class="leitor-qr__mira" aria-hidden="true"></span>
           </div>
           <p class="leitor-qr__status" data-leitor-status role="status" aria-live="polite">${MENSAGENS.abrindo}</p>
-          <button type="button" class="btn btn--contorno btn--bloco" data-fechar>Fechar</button>
         </div>`;
       document.body.appendChild(camada);
       const video = camada.querySelector("video");
