@@ -6186,3 +6186,21 @@ Este trabalho apagou o CSS `.fin-exportar__menu`, que os Relatórios da outra br
 ### Testes
 - Relevantes (`linguagem`, `cardapio-ordem`, `telas-design`, `telas-final`): 17 testes, todos passando.
 - Suíte inteira: **888 testes, todos passando** (`ℹ tests 888 · pass 888 · fail 0`).
+
+### Visão geral e Relatórios no padrão do guia de design (07/12)
+
+Depois da junção da `qualidade` (com a padronização de design) nesta branch:
+
+- **Exportar dos Relatórios:**
+  - **O que quebrou:** a padronização tirou o CSS do menu antigo (`.fin-exportar__menu`) e o fechamento ao clicar fora, e o menu aparecia como links soltos.
+  - **A correção:** agora é o componente comum `Fomito.menuExportar` (o mesmo de Movimentações e Fechamentos). Ganhou um item `{ titulo }` (`.menu-exportar__titulo`, em `base.css`) para separar os relatórios da aba (ex.: "Vendas" e "Descontos e acréscimos", cada um com CSV e PDF).
+  - **Conferido no Chromium** em 1280 (com o menu lateral aberto e recolhido), 1366 (recolhido) e 390 px: o menu abre sobreposto, dentro da tela, e fecha ao clicar fora. No celular, ele abre para a direita.
+- **Guia de design:**
+  - **Vazio e carregando:** `Fomito.vazio` (compacto) e `Fomito.carregando` no lugar dos textos soltos.
+  - **Classes no lugar de `style=""`:** `gap-2`, `gap-10` e `rl-titulo-sub`. A linha-guia dos gráficos é escondida por atributo, sem `style`.
+  - **Fontes na escala 11/12/13/14/15/18/22/28:** `.variacao`, a dica do gráfico, os números de `.rel-kpi`, a legenda, o "dia da semana" do fluxo e o título de grupo.
+  - **CSS sem uso removido:** `.vg-vazio` e `.rl-exportar__nome`.
+  - **Negativo:** sai do `Fomito.moeda` ("−" e espaço que não quebra), também na linha do desconto devolvido e nas taxas de Entradas por forma.
+- **Medidas** (Chromium sem janela, dados de exemplo): Visão geral e Relatórios (Vendas, Caixa › Por categoria e Equipe) sem rolar para o lado e sem texto cortado. Larguras: 390 px, 1280 px com o menu lateral aberto e recolhido, e 1366 px recolhido.
+- **Teste:** `telas-visao-relatorios.test.js` usa os componentes de verdade (`menuExportar`, `vazio`, `carregando`) e confere o menu comum com o título por relatório.
+- Suíte: **958 testes, todos passando** (com o que veio da junção).

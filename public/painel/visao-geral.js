@@ -67,7 +67,8 @@ async function carregarVg() {
 }
 
 /* ---------- Ajudantes ---------- */
-const reaisVg = (c) => (c < 0 ? `− ${moedaC(-c)}` : moedaC(c));
+/* Negativo como "− R$ 10,00": o Fomito.moeda já põe o sinal (com espaço que não quebra) */
+const reaisVg = (c) => moedaC(c);
 const pctVg = (v) => `${String(Math.round(v * 10) / 10).replace(".", ",")}%`;
 const escVg = (t) => Fomito.esc(t);
 const minutosVg = (t) => Math.max(0, Math.round((Date.now() - Number(t)) / 60000));
@@ -249,7 +250,7 @@ function graficoVg(d) {
       ${area ? `<path d="${area}" class="vg-graf__area"/>` : ""}
       ${linha ? `<path d="${linha}" class="vg-graf__linha" fill="none" vector-effect="non-scaling-stroke"/>` : ""}
       ${rotulos}
-      <line class="grafico__guia vg-graf__guia" x1="0" x2="0" y1="${m.t}" y2="${A - m.b}" vector-effect="non-scaling-stroke" style="display:none"/>
+      <line class="grafico__guia vg-graf__guia" x1="0" x2="0" y1="${m.t}" y2="${A - m.b}" vector-effect="non-scaling-stroke" visibility="hidden"/>
     </svg>
     ${fim ? `<span class="grafico__ponto grafico__ponto--fixo vg-graf__fim" style="left:${fim.e}%;top:${fim.t}%"></span>` : ""}
     <span class="grafico__ponto grafico__ponto--mouse" hidden></span>
@@ -271,7 +272,7 @@ function ligarGraficoVg(caixa, d) {
     const v = p.futuro ? p.anterior.valor : p.valor;
     const xv = s.x(i), yv = s.y(v);
     const esq = (xv / L) * 100, topo = (yv / A) * 100;
-    ponto.hidden = false; dica.hidden = false; guia.style.display = "";
+    ponto.hidden = false; dica.hidden = false; guia.setAttribute("visibility", "visible");
     ponto.style.left = `${esq}%`; ponto.style.top = `${topo}%`;
     guia.setAttribute("x1", xv); guia.setAttribute("x2", xv);
     const titulo = d.grafico.por === "hora" ? `${p.titulo}` : p.titulo;
@@ -285,7 +286,7 @@ function ligarGraficoVg(caixa, d) {
     dica.classList.toggle("grafico__dica--baixo", topo < 34);
   };
   const esconder = () => {
-    ponto.hidden = true; dica.hidden = true; guia.style.display = "none";
+    ponto.hidden = true; dica.hidden = true; guia.setAttribute("visibility", "hidden");
     if (vg.pendente) desenharVgSePuder();
   };
   const mover = (e) => {
@@ -341,7 +342,7 @@ function cardCategoriasVg(d) {
         <div class="vg-cat">
           <div class="vg-lista__linha"><span class="vg-texto-cortado" title="${escVg(k.nome)}">${escVg(k.nome)}</span><span class="num"><b>${reaisVg(k.valor)}</b> <span class="vg-fraco">${pctVg(k.pct)}</span></span></div>
           <div class="vg-trilho"><span style="width:${Math.max(1, k.pct)}%"></span></div>
-        </div>`).join("")}</div>` : `<p class="vg-vazio">Nenhuma venda no período.</p>`}
+        </div>`).join("")}</div>` : Fomito.vazio("Nenhuma venda no período.", { classe: "estado-vazio--compacto" })}
     </section>`;
 }
 
@@ -356,7 +357,7 @@ function cardMaisVendidosVg(d) {
       ${lista.length ? `<div class="vg-lista vg-lista--ranking">${lista.map((p, i) => `
         <div class="vg-lista__linha"><span class="vg-rank"><span class="vg-rank__pos num">${i + 1}</span><span class="vg-texto-cortado" title="${escVg(p.nome)}">${escVg(p.nome)}</span></span>
           <span class="num vg-rank__valor">${ordem === "valor" ? `<b>${reaisVg(p.valor)}</b> <span class="vg-fraco">${p.qtd} un.</span>` : `<b>${p.qtd} un.</b> <span class="vg-fraco">${reaisVg(p.valor)}</span>`}</span></div>`).join("")}</div>`
-    : `<p class="vg-vazio">Nenhuma venda no período.</p>`}
+    : Fomito.vazio("Nenhuma venda no período.", { classe: "estado-vazio--compacto" })}
     </section>`;
 }
 
@@ -390,7 +391,6 @@ function desenharVg() {
   const secao = $('[data-secao="dashboard"].secao');
   if (!secao || secao.hidden) return;
   const d = vg.dados && vg.dados.periodo.nome === gostosVg().periodo ? vg.dados : null;
-  const vazio = (t) => `<div class="card painel-card"><p class="vg-vazio">${t}</p></div>`;
   secao.innerHTML = `
     ${topoVg()}
     ${faixaAgoraVg()}
@@ -398,7 +398,7 @@ function desenharVg() {
       ${kpisVg(d)}
       <div class="vg-duas vg-duas--grafico">${cardGraficoVg(d)}${cardCanaisVg(d)}</div>
       <div class="vg-duas">${cardCategoriasVg(d)}${cardMaisVendidosVg(d)}</div>`
-    : vg.erro ? `<div class="card painel-card"><p class="form-erro">${escVg(vg.erro)}</p></div>` : vazio("Carregando…")}
+    : vg.erro ? `<div class="card painel-card"><p class="form-erro">${escVg(vg.erro)}</p></div>` : `<div class="card painel-card">${Fomito.carregando()}</div>`}
     ${linhaCaixasVg()}`;
   const desenho = secao.querySelector(".vg-graf__desenho");
   if (d && desenho) {
@@ -429,7 +429,7 @@ document.addEventListener("pointerdown", (e) => {
   const caixa = document.querySelector('[data-secao="dashboard"].secao .vg-graf__desenho');
   caixa.querySelector(".grafico__dica").hidden = true;
   caixa.querySelector(".grafico__ponto--mouse").hidden = true;
-  caixa.querySelector(".grafico__guia").style.display = "none";
+  caixa.querySelector(".grafico__guia").setAttribute("visibility", "hidden");
   if (vg.pendente) desenharVgSePuder();
 });
 /* O "há X min" da faixa anda sozinho, e os números são pedidos de novo a cada minuto com a página aberta */

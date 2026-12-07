@@ -180,6 +180,9 @@ img { max-width: 100%; display: block; }
 .menu-exportar__menu { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; min-width: 210px; padding: 6px; display: flex; flex-direction: column; gap: 2px; background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--raio-md); box-shadow: var(--sombra-lg); }
 .menu-exportar__menu a, .menu-exportar__menu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--raio-sm); background: none; font: inherit; font-size: 14px; color: var(--texto); text-align: left; text-decoration: none; cursor: pointer; }
 .menu-exportar__menu a:hover, .menu-exportar__menu button:hover { background: var(--superficie-2); }
+/* Título de um grupo do menu (Relatórios: um por relatório da aba) */
+.menu-exportar__titulo { padding: 8px 10px 2px; font-size: 11px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; color: var(--texto-fraco); }
+.menu-exportar__titulo:not(:first-child) { margin-top: 4px; border-top: 1px solid var(--borda); padding-top: 10px; }
 
 /* Topo dos apps do garçom e do motoboy: o mesmo padrão (roxo, símbolo, nome do app, quem está usando e os botões) */
 .topo-app { background: var(--roxo); color: #fff; padding: 14px 16px; padding-top: max(14px, env(safe-area-inset-top)); position: sticky; top: 0; z-index: 20; }

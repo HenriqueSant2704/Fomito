@@ -44,10 +44,11 @@ Fomito.vazio = (texto, { icone = "", titulo = "", acao = "", classe = "" } = {})
 Fomito.carregando = (texto = "Carregando…") => `<p class="estado-carregando" role="status">${texto}</p>`;
 
 /** Menu "Exportar" (o mesmo em Movimentações, Fechamentos e Relatórios). itens: [{ texto, icone, title, href, download, novaAba, dados }]
-    Com href vira link; sem href vira botão com os atributos de "dados" (ex.: 'data-fech-csv'). Fecha ao clicar fora ou ao escolher. */
+    Com href vira link; sem href vira botão com os atributos de "dados" (ex.: 'data-fech-csv'). Fecha ao clicar fora ou ao escolher.
+    { titulo } separa grupos (Relatórios: um título por relatório da aba). */
 Fomito.menuExportar = (itens) => `<details class="menu-exportar">
     <summary class="btn btn--contorno btn--sm">${Fomito.icone("nota", "ic--sm")} Exportar ${Fomito.icone("baixo", "ic--sm")}</summary>
-    <div class="menu-exportar__menu">${itens.map((i) => (i.href
+    <div class="menu-exportar__menu">${itens.map((i) => (i.titulo ? `<span class="menu-exportar__titulo">${Fomito.esc(i.titulo)}</span>` : i.href
       ? `<a href="${i.href}" ${i.download ? "download" : ""} ${i.novaAba ? `target="_blank" rel="noopener"` : ""} title="${Fomito.esc(i.title || "")}">${Fomito.icone(i.icone || "nota", "ic--sm")} ${i.texto}</a>`
       : `<button type="button" ${i.dados || ""} title="${Fomito.esc(i.title || "")}">${Fomito.icone(i.icone || "nota", "ic--sm")} ${i.texto}</button>`)).join("")}</div>
   </details>`;

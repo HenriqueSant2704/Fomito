@@ -40,7 +40,16 @@ function contexto({ permissoes = [], telas = [], estado = {}, pedidos = [], aber
     },
     guardado,
   };
-  return vm.createContext(ctx);
+  vm.createContext(ctx);
+  /* Os componentes comuns de verdade (compartilhado/js/utils.js): o menu Exportar, o vazio e o carregando */
+  ctx.Fomito.icone = (n) => `[${n}]`;
+  const utils = ler('compartilhado/js/utils.js');
+  for (const nome of ['menuExportar', 'vazio', 'carregando']) {
+    const ini = utils.indexOf(`Fomito.${nome} = `);
+    const fim = utils.indexOf(String.fromCharCode(10), utils.indexOf({ menuExportar: '</details>`;', vazio: '</div>`;', carregando: '</p>`;' }[nome], ini));
+    vm.runInContext(utils.slice(ini, fim), ctx);
+  }
+  return ctx;
 }
 const rodar = (ctx, arquivo) => vm.runInContext(ler(arquivo), ctx, { filename: arquivo });
 const valor = (ctx, codigo) => JSON.parse(vm.runInContext(`JSON.stringify(${codigo})`, ctx));
@@ -177,7 +186,9 @@ test('Relatórios: cada aba pede os seus relatórios; o período anterior tem o 
   /* Exportar: o mesmo menu de Movimentações, um par CSV/PDF por relatório da aba */
   vm.runInContext('Object.assign(filtroRel(), { aba: "vendas" })', ctx);
   const menu = vm.runInContext('exportarRel()', ctx);
-  assert.match(menu, /<details class="fin-exportar rl-exportar">/);
+  /* O componente comum (Fomito.menuExportar), com um título por relatório */
+  assert.match(menu, /<span class="rl-exportar"><details class="menu-exportar">/);
+  assert.match(menu, /<span class="menu-exportar__titulo">Vendas<\/span>/);
   for (const tipo of ['vendas', 'descontos']) {
     assert.match(menu, new RegExp(`/api/financeiro/relatorios/${tipo}/exportar\\?formato=csv`));
     assert.match(menu, new RegExp(`/api/financeiro/relatorios/${tipo}/exportar\\?formato=pdf`));
