@@ -391,5 +391,9 @@ Base: auditoria das telas Configurações e Equipe (capturas em 1280, 1366 e 390
 | Desconto devolvido no convênio | **Linha negativa no relatório de descontos** ("− R$ X devolvido ao tirar o pedido #N") |
 | Ensaio final do caixa zerado | **Autorizado** recriar o fomito_ensaio a partir da cópia local, com a versão final |
 | Janela da publicação | **De manhã, antes de abrir**: publicar, teste com a equipe e caixa zerado antes da abertura (dia a definir) |
+| Perfil Cozinha: controles extras | **Tirar** Mesas no salão (+/−), QR das mesas e "Recebendo pedidos" do perfil Cozinha |
+| Frente de caixa e valores | **Quem tem a Frente de caixa sempre vê os valores** dos pedidos |
+| Notinha impressa pela cozinha | **Sai completa** (endereço, celular, total, troco), porque vai com a sacola para o motoboy; na tela a cozinha continua sem valores |
+| Dia da loja na página inicial (madrugada) | **Fica como está** (mostra o dia anterior até a virada, sem aviso) |
 | Horário por dia, feriado, área de entrega | **Backlog** |
 | Contato, endereço e horário (Configurações › Loja) | **Passam a ser de quem tem "Configurações"** (revisão de 07/12): rota própria `PUT /loja/funcionamento` (`exigirPode('tela.configuracoes')`, aviso às telas), que grava só esses campos sobre o que está gravado; produtos, preços, mesas, `aberta`, formas e taxa não mudam; quem não tem Cardápio continua sem mexer em produtos e preços |
