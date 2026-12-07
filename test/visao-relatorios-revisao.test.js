@@ -32,8 +32,8 @@ test('Visão geral e Relatórios: correções da revisão', { skip: pular }, asy
   await abrirGaveta(s, 0);
   const hoje = (await visaoGeral({ periodo: 'hoje' }, ADMIN)).periodo.de;
   const cancelados = async () => (await visaoGeral({ periodo: 'hoje' }, ADMIN)).numeros.cancelados;
-  /* O mesmo dia da Visão geral (o dia da loja: depois da meia-noite, ainda é o dia anterior até a virada) */
-  const P = { periodo: 'personalizado', de: hoje, ate: hoje };
+  /* "Hoje" de verdade: os Relatórios contam pelo dia da loja, como a Visão geral (madrugada: teste no fim do arquivo) */
+  const P = { periodo: 'hoje' };
 
   await t.test('1. mesa liberada sem conta: Cancelados com o valor dos itens', async () => {
     await s.lancarNaComanda(7, [{ id: lanche.id, qtd: 2 }], { nome: 'Mesa', por: 'garcom', quem: 'Gil', usuario: GIL });
@@ -182,4 +182,67 @@ test('Visão geral: 3. caixa juntado: a venda no convênio continua no dia em qu
     const ov = await rel.vendas({ periodo: 'personalizado', de: ontem, ate: ontem }, ADMIN);
     assert.equal(ov.formas.find((f) => f.forma === 'convenio')?.valor, c2(p2.bebida.preco));
   }
+});
+
+/* Madrugada (2ª conferência da revisão, 07/12): entre a meia-noite e a virada do dia da loja (sem horário, às 5h), "Hoje"
+   nos Relatórios, nas Movimentações, nos Fechamentos e na Visão geral é o mesmo dia, com os mesmos valores (o dia do caixa
+   aberto). Depois da virada, todos mostram o dia novo. */
+test('madrugada: Hoje nos Relatórios, em Movimentações e na Visão geral é o dia da loja', { skip: pular }, async (t) => {
+  const db = await zerar();
+  const loja = require('../src/loja');
+  await loja.carregar();
+  const s = require('../src/servicos');
+  const rel = require('../src/caixa/relatorios');
+  const mov = require('../src/caixa/movimentos');
+  const revisao = require('../src/caixa/revisao');
+  const turno = require('../src/turno');
+  const din = require('../src/caixa/dinheiro');
+  const { visaoGeral } = require('../src/visao-geral');
+  const { bebida, restaurar } = await prepararFrente(db, loja);
+  t.after(restaurar);
+  await abrirGaveta(s, 0);
+  await s.venderNaFrente({ itens: [{ id: bebida.id, qtd: 2 }], pagamentos: [{ forma: 'pix', valor: 2 * bebida.preco }], esperado: 2 * bebida.preco, chave: chave() }, 'Dono', 'admin', ADMIN);
+  const { rows: [{ data: diaCaixa }] } = await db.query("SELECT DISTINCT data::text AS data FROM caixa_movimentos WHERE origem = 'venda'");
+  const valor = c2(2 * bebida.preco);
+  assert.equal(turno.virada(), 5 * 60, 'sem horário na loja, o dia vira às 5h');
+  const seguinte = din.somarDias(diaCaixa, 1);
+  const emTodos = async () => {
+    const rv = await rel.vendas({ periodo: 'hoje' }, ADMIN);
+    const rf = await rel.formas({ periodo: 'hoje' }, ADMIN);
+    const m = await mov.listar({ periodo: 'hoje' }, ADMIN);
+    const fe = await revisao.listar({ periodo: 'hoje' }, ADMIN);
+    const vg = await visaoGeral({ periodo: 'hoje' }, ADMIN);
+    const sete = await rel.vendas({ periodo: '7dias' }, ADMIN);
+    const mes = din.periodo({ periodo: 'mes' });
+    return { rv, rf, m, fe, vg, sete, mes, sit: turno.situacao((await db.query('SELECT dados FROM caixas WHERE aberto')).rows[0]?.dados) };
+  };
+  const relogio = async (iso, fn) => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date(iso).getTime() });
+    try { return await fn(); } finally { t.mock.timers.reset(); }
+  };
+
+  /* 00:30 do dia seguinte: antes da virada, ainda é o dia do caixa */
+  const a = await relogio(`${seguinte}T00:30:00-03:00`, emTodos);
+  assert.equal(din.dia(new Date(`${seguinte}T00:30:00-03:00`)), seguinte, 'o relógio já está no dia seguinte');
+  for (const [nome, p] of [['Relatórios › Vendas', a.rv.periodo], ['Relatórios › Caixa', a.rf.periodo], ['Movimentações', a.m.periodo], ['Fechamentos', a.fe.periodo], ['Visão geral', a.vg.periodo]]) {
+    assert.deepEqual([p.de, p.ate], [diaCaixa, diaCaixa], `${nome}: Hoje é o dia da loja`);
+  }
+  assert.equal(a.sit.hoje, diaCaixa, 'o caixa também');
+  assert.equal(a.rv.totais.vendas, valor);
+  assert.equal(a.vg.numeros.faturamento, valor, 'a Visão geral, o mesmo valor');
+  assert.ok(a.rf.formas.some((f) => f.forma === 'pix' && f.valor === valor), 'Relatórios › Caixa: a entrada em Pix');
+  assert.ok(a.m.itens.some((x) => x.origem === 'venda'), 'Movimentações: a venda aparece');
+  assert.equal(a.sete.periodo.ate, diaCaixa, '7 dias termina no dia da loja');
+  assert.equal(a.sete.periodo.de, din.somarDias(diaCaixa, -6));
+  assert.equal(a.mes.ate, diaCaixa, 'Este mês termina no dia da loja');
+
+  /* 06:00: depois da virada, todos no dia novo (sem vendas) */
+  const b = await relogio(`${seguinte}T06:00:00-03:00`, emTodos);
+  for (const [nome, p] of [['Relatórios › Vendas', b.rv.periodo], ['Relatórios › Caixa', b.rf.periodo], ['Movimentações', b.m.periodo], ['Fechamentos', b.fe.periodo], ['Visão geral', b.vg.periodo]]) {
+    assert.deepEqual([p.de, p.ate], [seguinte, seguinte], `${nome}: depois da virada, o dia novo`);
+  }
+  assert.equal(b.sit.hoje, seguinte);
+  assert.equal(b.rv.totais.vendas, 0);
+  assert.equal(b.vg.numeros.faturamento, 0);
+  assert.equal(b.m.itens.length, 0);
 });

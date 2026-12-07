@@ -20,6 +20,13 @@ const reais = (c) => `R$ ${(Number(c) / 100).toLocaleString('pt-BR', { minimumFr
 /** Dia (AAAA-MM-DD) no fuso da loja. 23:30 do dia 31 continua sendo dia 31. */
 const dia = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: FUSO, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 
+/**
+ * O dia da loja agora (AAAA-MM-DD): o dia do caixa, que vira no meio do tempo em que a loja fica fechada (src/turno.js;
+ * sem horário, às 5h). Decisão do dono para o caixa: entre a meia-noite e a virada, "hoje" ainda é o dia anterior.
+ * É o "hoje" dos filtros de período (Relatórios, Movimentações, Fechamentos), o mesmo da Visão geral.
+ */
+const hojeDaLoja = (agora = new Date()) => dia(new Date(new Date(agora).getTime() - require('../turno').virada() * 60000));
+
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
 const diaValido = (t) => DIA.test(String(t || '')) && !Number.isNaN(Date.parse(`${t}T00:00:00Z`)) && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t;
 
@@ -31,11 +38,12 @@ function somarDias(t, n) {
 }
 
 /**
- * Período dos filtros: hoje | ontem | mes | mes_anterior | personalizado (de/até).
- * Sem nada, é hoje.
+ * Período dos filtros: hoje | ontem | 7dias | 30dias | mes | mes_anterior | personalizado (de/até).
+ * Sem nada, é hoje. "Hoje" é o dia da loja (revisão de 07/12: antes era o do relógio, e entre a meia-noite e a virada
+ * os Relatórios e as Movimentações mostravam o dia novo vazio, enquanto o caixa e a Visão geral estavam no anterior).
  */
 function periodo({ periodo: nome, de, ate } = {}, agora = new Date()) {
-  const hoje = dia(agora);
+  const hoje = hojeDaLoja(agora);
   const [a, m] = hoje.split('-').map(Number);
   const primeiro = (ano, mes) => `${ano}-${String(mes).padStart(2, '0')}-01`;
   switch (nome) {
@@ -89,4 +97,4 @@ function somarDiasUteis(t, n) {
   return d;
 }
 
-module.exports = { FUSO, centavos, reais, dia, diaValido, somarDias, periodo, pascoa, feriados, diaUtil, somarDiasUteis };
+module.exports = { FUSO, centavos, reais, dia, hojeDaLoja, diaValido, somarDias, periodo, pascoa, feriados, diaUtil, somarDiasUteis };

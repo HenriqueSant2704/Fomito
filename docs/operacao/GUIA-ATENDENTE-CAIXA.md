@@ -289,7 +289,7 @@ Fica registrado quem fez, quando e o motivo (no repasse, quando informado). Voc�
 
 ### 2.8 Conferir as movimentações
 Menu › **Movimentações**.
-- Período: Hoje, Ontem, Este mês ou Período.
+- Período: Hoje, Ontem, Este mês ou Período. **Hoje** é o dia do caixa aberto: depois da meia-noite, continua o mesmo dia até a virada (às 5h, sem horário cadastrado).
 - Filtros: Caixa, Tipo (inclusive "Corrigidos", "Com ajuste de valor" e "Taxa da maquininha"), Forma (as formas cadastradas, também as desligadas), Buscar e **Mais filtros**. O caixa escolhido fica lembrado neste computador, como o período, o tipo e a busca; se ele deixar de existir ou de estar liberado para você, a página volta a "Todos os caixas".
 - Rodapé: Entradas − Saídas = Consolidado.
 - **Exportar**: Planilha CSV ou PDF (só com a permissão "Exportar").

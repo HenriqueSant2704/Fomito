@@ -6,7 +6,7 @@
 const db = require('../db');
 const { falhar, texto } = require('../util');
 const { pode } = require('../permissoes');
-const { centavos, reais, dia, diaValido, periodo } = require('./dinheiro');
+const { centavos, reais, dia, hojeDaLoja, diaValido, periodo } = require('./dinheiro');
 const { auditar, historico } = require('./auditoria');
 const travas = require('./travas');
 const anexos = () => require('./anexos'); // comprovantes (fase 4); carregado na hora para não dar volta nos require
@@ -181,10 +181,11 @@ async function lancarManual(corpo, usuario) {
   /* Etapa 5 · lote 2: qualquer forma do cadastro (menos o convênio), além das de antes */
   const doCadastro = forma ? await formasCad.porCodigo(forma) : null;
   if (forma && !FORMAS.includes(forma) && (!doCadastro || doCadastro.tipo === 'convenio')) falhar(400, 'Forma de pagamento inválida.');
-  const hoje = dia();
+  /* Sem data: o dia da loja (o mesmo do caixa aberto e do filtro "Hoje"; revisão de 07/12) */
+  const hoje = hojeDaLoja();
   let data = corpo.data || hoje;
   if (!diaValido(data)) falhar(400, 'Data inválida.');
-  if (data > hoje) falhar(400, 'Não é possível lançar com data no futuro.');
+  if (data > dia()) falhar(400, 'Não é possível lançar com data no futuro.'); // o limite continua sendo o relógio
   const chave = texto(corpo.chave, 80) || null;
   if (chave) { const ja = await porChave(chave); if (ja) return ja; }
   const comprovantes = anexos().lerLista(corpo.anexos);
@@ -230,7 +231,7 @@ async function podeMexer(c, usuario, conta, m) {
   if (conta.controla_sessao) {
     const aberta = await sessaoAberta(c, conta.id);
     if (!aberta || m.sessao !== aberta) falhar(403, 'Este caixa já foi fechado: só o administrador pode alterar este lançamento.');
-  } else if (m.data !== dia()) falhar(403, 'Lançamento de outro dia: só o administrador pode alterá-lo.');
+  } else if (m.data !== hojeDaLoja() && m.data !== dia()) falhar(403, 'Lançamento de outro dia: só o administrador pode alterá-lo.');
 }
 
 /** Edita o que não muda o saldo: descrição e categoria. Valor, forma ou caixa: cancela e lança de novo. */

@@ -191,10 +191,10 @@ async function diario(q, usuario) {
 /* ---------- 10.3 Saldo por caixa numa data ---------- */
 async function saldos(q, usuario) {
   const f = await filtro(q, usuario, { comPeriodo: false });
-  const hoje = dia();
-  const data = q.data || hoje;
+  /* Sem data: o saldo de agora (o fim do dia do relógio, que inclui tudo até aqui, também depois da meia-noite) */
+  const data = q.data || dia();
   if (!diaValido(data)) falhar(400, 'Escolha a data.');
-  if (data > hoje) falhar(400, 'A data não pode ser no futuro.');
+  if (data > dia()) falhar(400, 'A data não pode ser no futuro.');
   const { rows } = await db.query(`
     SELECT caixa,
       COALESCE(sum(CASE WHEN direcao = 'entrada' THEN valor ELSE -valor END) FILTER (WHERE data <= $2), 0) AS na_data,

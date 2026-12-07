@@ -5865,3 +5865,33 @@ A revisão confirmou que os números principais batem em centavos com o caixa, m
   - `relatorios-abas.test.js`: a linha devolvida pelo número do pedido, sem o telefone;
   - `telas-visao-relatorios.test.js`: Ontem vira Hoje; sem o alerta de conta pedida; o teclado e o foco da folha.
 - Suíte: **936 testes, todos passando** (eram 912), rodada depois da meia-noite (entre a meia-noite e a virada do dia da loja, onde estavam as diferenças de dia).
+
+### Hoje pelo dia da loja em Relatórios e Movimentações (07/12, 2ª conferência)
+
+**O que a conferência achou.** Relatórios e Movimentações contavam "Hoje" pela data do relógio. Entre a meia-noite e a virada do dia da loja (às 5h, sem horário cadastrado), o chip **Hoje** dos Relatórios mostrava o dia novo vazio, enquanto a Visão geral e o caixa estavam no dia anterior. Ex.: Relatórios › Caixa › Entradas por forma com a taxa 0. "7 dias" e "Este mês" também começavam um dia adiantados nessa janela.
+
+**Correção.** A regra do dono para o caixa é o dia da loja.
+- **Servidor:**
+  - `periodo()` (`src/caixa/dinheiro.js`) conta Hoje, Ontem, 7 dias, 30 dias, Este mês e Mês passado sobre o dia da loja, pelo novo `hojeDaLoja()` (agora − virada).
+  - Isso vale para tudo que usa o filtro de período: Relatórios, Movimentações (e as exportações delas) e Fechamentos.
+  - A Visão geral passou a usar o mesmo `periodo()`, sem a conta própria.
+  - O lançamento manual sem data também fica no dia da loja; o limite "não pode ser no futuro" continua sendo o relógio.
+  - O "Saldo numa data" sem data continua sendo o saldo de agora: o fim do dia do relógio, que inclui tudo até aqui.
+  - O lançamento manual de um caixa sem sessão pode ser alterado no dia da loja ou no dia do relógio.
+- **Tela:** `diaHoje()` (`public/painel/financeiro.js`) usa o dia da loja que o servidor manda no `/estado` (`caixa.turno.hoje`). Valem o mesmo dia:
+  - os limites dos campos de data de Relatórios, Movimentações e Fechamentos;
+  - a data padrão do lançamento (o campo do Saldo numa data mostra a data que o servidor usou);
+  - a barra de hoje no gráfico;
+  - o atalho da Visão geral para Relatórios.
+
+**Roteiro para o dono.**
+1. Depois da meia-noite, com o caixa ainda aberto, abra a Visão geral, Relatórios e Movimentações em **Hoje**.
+2. Confira que os três mostram o mesmo dia (o do caixa aberto) e os mesmos valores.
+3. Depois das 5h (ou da virada da sua loja), os três passam para o dia novo.
+
+**Teste:** `test/visao-relatorios-revisao.test.js`, "madrugada" (o cenário do revisor). Com o relógio às 00:30 do dia seguinte:
+- Relatórios (Vendas e Caixa), Movimentações, Fechamentos e a Visão geral mostram o dia do caixa;
+- Relatórios, a Visão geral e Movimentações mostram a mesma venda;
+- 7 dias e Este mês terminam nesse dia.
+
+Às 06:00, todos mostram o dia novo, sem vendas. O contorno do "Período" no dia da Visão geral saiu do teste: ele usa "Hoje" de verdade. Atualizado: `fechamentos-lista.test.js` (o padrão vai até o dia da loja). Suíte: **937 testes, todos passando**, rodada entre a meia-noite e a virada.

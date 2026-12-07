@@ -8,7 +8,7 @@
 const loja = require('./loja');
 const permissoes = require('./permissoes');
 const vendas = require('./caixa/vendas');
-const { periodo, somarDias, dia } = require('./caixa/dinheiro');
+const { periodo, somarDias, hojeDaLoja } = require('./caixa/dinheiro');
 
 const PERIODOS = ['hoje', 'ontem', '7dias', '30dias'];
 const SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
@@ -82,11 +82,11 @@ async function fechamentoChegou() {
 
 /** Os números de um período, iguais para todos (sem o que depende de quem pede) */
 async function numerosDoPeriodo(nome, agora = new Date()) {
-  /* "Hoje" é o dia da loja (src/turno.js), o mesmo do caixa aberto: quem fecha depois da meia-noite continua no dia */
-  const doDiaDaLoja = new Date(agora.getTime() - require('./turno').virada() * 60000);
-  const ps = periodos(String(nome || 'hoje'), doDiaDaLoja);
+  /* "Hoje" é o dia da loja (src/turno.js), o mesmo do caixa aberto: quem fecha depois da meia-noite continua no dia.
+     periodo() (src/caixa/dinheiro.js) já conta pelo dia da loja, como os Relatórios e as Movimentações */
+  const ps = periodos(String(nome || 'hoje'), agora);
   const hoje = ps.atual.nome === 'hoje';
-  const agoraMin = vendas.minutoDoDia(agora.getTime(), dia(doDiaDaLoja));
+  const agoraMin = vendas.minutoDoDia(agora.getTime(), hojeDaLoja(agora));
   /* Cada período é lido uma vez só (revisão de 07/12). Hoje: a comparação vai até a mesma hora, com o corte feito em memória
      sobre o que já foi lido (o dia da semana passada inteiro fica só na linha do gráfico) */
   const [ba, bb] = await Promise.all([vendas.carregar(ps.atual), vendas.carregar(ps.anterior)]);

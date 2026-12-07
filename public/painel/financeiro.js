@@ -49,7 +49,10 @@ const lerCentavos = (t) => (String(t ?? "").trim() ? Math.round(formatoDinheiro(
 const campoCentavos = (c) => (c ? (Math.abs(c) / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 }) : "");
 /* Dia (AAAA-MM-DD) de uma data/hora, no fuso de quem usa */
 const diaLocal = (ts) => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
-const diaHoje = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+/* "Hoje" do caixa: o dia da loja, que vira no meio do tempo em que a loja fica fechada (decisão do dono). Vem do servidor no
+   /estado (caixa.turno.hoje, src/turno.js): entre a meia-noite e a virada ainda é o dia anterior, igual aos Relatórios, às
+   Movimentações e à Visão geral (revisão de 07/12). Sem o estado, o dia do relógio. */
+const diaHoje = () => Fomito.estado?.caixa?.turno?.hoje || diaLocal(Date.now());
 const diaCurtoFin = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : "-");
 const dataInteira = (iso) => (iso ? iso.split("-").reverse().join("/") : "-");
 const horaFin = (ts) => new Date(ts).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });

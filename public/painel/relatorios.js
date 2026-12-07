@@ -495,7 +495,7 @@ function abaCaixa(d, ant) {
   const opcoes = [];
   if (REL_COM_REPASSE.includes(f.sub)) opcoes.push(`<label class="check-linha" title="Oculta os repasses (envio ao cofre, reforço de troco, depósito) das entradas e saídas. O saldo dos caixas não é alterado."><input type="checkbox" data-check-rel="ignorarRepasses" ${f.ignorarRepasses ? "checked" : ""}> Ignorar repasses</label>`);
   if (f.sub === "categorias") opcoes.push(`<div class="segmentado segmentado--sm rel-visao" role="tablist" aria-label="Colunas">${[["dia", "Por dia"], ["mes", "Por mês"]].map(([id, nome]) => `<button type="button" class="${f.visao === id ? "ativo" : ""}" data-visao-rel="${id}">${nome}</button>`).join("")}</div>`);
-  if (f.sub === "saldos") opcoes.push(`<label class="rl-data" title="Saldo no fim do dia"><input type="date" class="input" data-filtro-rel="data" value="${f.data || diaHoje()}" max="${diaHoje()}" aria-label="Saldo no fim do dia"></label>`);
+  if (f.sub === "saldos") opcoes.push(`<label class="rl-data" title="Saldo no fim do dia"><input type="date" class="input" data-filtro-rel="data" value="${f.data || d.saldos?.data || diaHoje()}" max="${diaLocal(Date.now())}" aria-label="Saldo no fim do dia"></label>`);
   const corpos = { diario: () => tabelaDiarioRel(r, rep), categorias: () => relCategorias(d.categorias), formas: () => relFormas(d.formas), saldos: () => relSaldos(d.saldos), sessoes: () => relSessoes(d.sessoes) };
   return `
     ${contaRel({ saldoInicial: r.saldoInicial, entradas: r.totais.entradas, saidas: r.totais.saidas, repasses: r.totais.repasses, saldoFinal: r.saldoFinal }, ant?.diario?.totais)}
@@ -575,7 +575,8 @@ function relCategorias(r) {
 /* ---------- Caixa › Saldo numa data (10.3) ---------- */
 function relSaldos(r) {
   const maior = Math.max(1, ...r.lista.map((k) => Math.abs(k.saldo)));
-  const hoje = r.data === diaHoje();
+  /* Sem data escolhida, o servidor dá o saldo de agora (o dia do relógio, que depois da meia-noite vem depois do dia da loja) */
+  const hoje = r.data >= diaHoje();
   return `
     <section class="card painel-card">
       <div class="painel-card__topo"><div class="pilha" style="gap:2px"><h3>Saldo ${r.todos ? "de todos os caixas" : "dos caixas escolhidos"} no fim de ${dataInteira(r.data)}</h3>

@@ -150,7 +150,7 @@ Caixas › **Histórico de fechamentos**.
 ### 2.8 Relatórios
 Menu › **Relatórios**. No perfil, os relatórios pedem "Relatórios" e "Ver saldos dos caixas". Desde 07/12 são **4 abas** (as 9 de antes estão dentro delas; o filtro que você tinha salvo é convertido sozinho, e o antigo "Ontem" vira "Hoje").
 
-**Filtro no topo, o mesmo para todas as abas** (fica lembrado para você): o período (**Hoje**, **7 dias**, **Este mês**, **Mês passado** ou **Período**, com as datas), os caixas, **Comparar com o período anterior** (do mesmo tamanho, logo antes: os números ganham ▲/▼) e **Exportar** (CSV ou PDF de cada relatório da aba).
+**Filtro no topo, o mesmo para todas as abas** (fica lembrado para você): o período (**Hoje**, **7 dias**, **Este mês**, **Mês passado** ou **Período**, com as datas), os caixas, **Comparar com o período anterior** (do mesmo tamanho, logo antes: os números ganham ▲/▼) e **Exportar** (CSV ou PDF de cada relatório da aba). **Hoje** é o dia do caixa: quem fecha depois da meia-noite continua no mesmo dia até a virada (sem horário em Configurações › Loja, às 5h), como na Visão geral e em Movimentações.
 
 Cada aba tem os números no topo, um gráfico e as tabelas. **Toque numa linha** (ou numa barra) para ver o detalhe na janela lateral; pelo teclado, Tab até a linha e Enter. Em Vendas e Equipe, o período vai até 366 dias.
 
