@@ -298,6 +298,9 @@ async function estado(req, res) {
   /* Revisão de segurança do lote 2: cada parte vai só para quem tem uma tela que a usa (o atendente migrado tem todas).
      Sem a permissão, a parte vem vazia (a tela não quebra) e a consulta nem é feita. */
   const ve = (...chaves) => permissoes.podeAlguma(u, chaves);
+  /* Perfil Cozinha (07/12, PLANO seção 26): sem "Ver valores dos pedidos", os pedidos e as comandas vão só com os itens,
+     as observações e o tempo; sem o caixa do dia nem os clientes (Pedidos e Comandas não os usam sem os valores) */
+  const valores = permissoes.veValores(u);
   const desde = await comecoDoTurno();
   const todos = mov.todosOsCaixas(u);
   if (ve('tela.pedidos', 'tela.frente', 'tela.comandas')) {
@@ -307,8 +310,10 @@ async function estado(req, res) {
     /* Atendente: só os caixas liberados para ele aparecem no estorno do pedido (terceira revisão) */
     const vistos = todos ? null : new Set((await db.query('SELECT id FROM caixa_contas WHERE atendente')).rows.map((k) => Number(k.id)));
     r.pedidos = pedidos.map(pedidoParaTela).map((p) => (vistos ? semCaixaDoEstorno(p, vistos) : p));
+    if (!valores) r.pedidos = r.pedidos.map(permissoes.pedidoSemValores);
   } else r.pedidos = [];
   r.comandas = ve('tela.comandas', 'tela.frente') ? await comandasDoDia(u, desde) : { abertas: [], fechadas: [], canceladas: [] };
+  if (!valores) r.comandas = permissoes.comandasSemValores(r.comandas);
   const { rows: aberto } = await db.query('SELECT id, dados FROM caixas WHERE aberto');
   /* Fase C: os 30 fechamentos completos não vão mais a cada 3 s (P5): nenhuma tela os usa.
      P6: a lista de pagamentos do turno também não vai mais. Vai só o resumo das vendas, quantos pagamentos o dia tem
@@ -325,9 +330,11 @@ async function estado(req, res) {
     const { fundo: _f, motoboys: _mb, garcons: _g, resumo, ...resto } = abertoTela;
     abertoTela = permissoes.esconderSaldos({ ...resto, resumo: permissoes.resumoSemValores(resumo) });
   }
+  /* Sem valores (Cozinha): só o que diz se o caixa está aberto e de que dia (aceitar pedido pede o caixa de hoje) */
+  if (abertoTela && !valores) abertoTela = { id: abertoTela.id, abertoEm: abertoTela.abertoEm, dia: abertoTela.dia, ...(abertoTela.dias ? { dias: abertoTela.dias } : {}) };
   r.caixa = { aberto: abertoTela, turno: turno.situacao(t?.dados || null) };
   /* Os caixas do dia e onde o pagamento entra: só para quem tem uma tela que recebe ou mexe no caixa */
-  if (ve('tela.pedidos', 'tela.comandas', 'tela.frente', 'tela.caixas', 'tela.movimentacoes', 'tela.fechamentos', 'tela.convenios')) {
+  if (ve('tela.frente', 'tela.caixas', 'tela.movimentacoes', 'tela.fechamentos', 'tela.convenios') || (valores && ve('tela.pedidos', 'tela.comandas'))) {
     /* Caixa novo (fase 2): gaveta (abriu com, entrou, saiu, deveria ter), bolsas, Pix e cartão do dia e as últimas movimentações */
     const diasDoTurno = aberto[0] ? (aberto[0].dados.dias?.length ? aberto[0].dados.dias : [aberto[0].dados.dia]) : [diaCalendario()];
     r.caixa.novo = await ponte.resumoDoDia(db, { dias: diasDoTurno, atendente: !todos });
@@ -340,7 +347,7 @@ async function estado(req, res) {
     r.caixa.receber = [];
   }
   /* Clientes (com CPF e endereços): só com uma tela que usa o cadastro */
-  r.clientes = ve('tela.clientes', 'tela.frente', 'tela.pedidos') ? await clientesComResumo() : [];
+  r.clientes = ve('tela.clientes', 'tela.frente') || (valores && ve('tela.pedidos')) ? await clientesComResumo() : [];
   /* A equipe (nomes e logins): é o efeito de "Ver a equipe" (tela.equipe) */
   /* Revisão final (lote 6b): com Configurações (e sem "Ver a equipe"), só o nome e o tipo, para escolher "quem usa" cada caixa */
   /* Segurança final (07/12): os logins só para o administrador. Quem só tem "Ver a equipe" vê o nome e o tipo, como quem tem
@@ -348,6 +355,9 @@ async function estado(req, res) {
   r.usuarios = u?.perfil === 'admin' ? (await db.query("SELECT nome, usuario, perfil FROM usuarios ORDER BY perfil = 'admin' DESC, nome")).rows
     : ve('tela.equipe', 'tela.configuracoes') ? (await db.query("SELECT nome, perfil FROM usuarios ORDER BY perfil = 'admin' DESC, nome")).rows : [];
   r.mesas = ve('tela.comandas', 'tela.frente') ? await loja.mesas() : [];
+  /* Revisão do perfil Cozinha: sem os valores, as mesas vão sem o código do QR (a grade usa só o número). Com o código, a
+     pessoa abriria o cardápio da mesa (?tela=cliente&m=código) e veria o total da comanda */
+  if (!valores) r.mesas = r.mesas.map(({ numero }) => ({ numero }));
   /* sem o módulo (Produção): nada de estoque nas telas; itens do estoque: avisos de estoque baixo, venda rápida e a página Estoque */
   r.estoque = loja.estoqueLigado() && ve('tela.estoque') ? await estoque.listarItens() : [];
   res.json(r);
@@ -356,4 +366,5 @@ async function estado(req, res) {
 const limparCacheClientes = () => { cacheClientes.em = 0; };
 /** Quando a lista de clientes do painel foi refeita pela última vez (0: ainda não, ou já marcada para refazer) */
 const recargaClientesEm = () => cacheClientes.em;
-module.exports = { limparCacheClientes, recargaClientesEm, estado };
+/* PEDIDOS_DO_DIA e comecoDoTurno: também a notinha de quem não vê valores (servicos.pedidoParaImpressao, só os pedidos do quadro) */
+module.exports = { limparCacheClientes, recargaClientesEm, estado, PEDIDOS_DO_DIA, comecoDoTurno };

@@ -68,6 +68,7 @@ const TABELA = [
   ['GET /clientes/sumidos',                              'admin', 'pode clientes.reativacao'],
   ['POST /clientes/sumidos/enviar',                      'admin', 'pode clientes.reativacao'],
   ['POST /pedidos',                                      'publica', 'equipe(painel) tela.pedidos'],
+  ['GET /pedidos/:num/impressao',                        'balcao', 'pode tela.pedidos'], // 07/12: a notinha completa (revisão do perfil Cozinha)
   ['POST /pedidos/:num/avancar',                         'balcao', 'pode tela.pedidos'],
   ['POST /pedidos/:num/ajuste',                          'admin', 'pode pedidos.desconto'],
   ['POST /pedidos/:num/pagar',                           'balcao', 'pode tela.pedidos'],
@@ -605,7 +606,7 @@ test('permissões · lote 2 (banco e rotas de verdade)', { skip: pular }, async 
     assert.equal(gerente.teto_ajuste, 10);
     assert.equal(gerente.sistema, null);
     /* Decisão do dono de 07/12 (PLANO, seção 23) */
-    assert.deepEqual(caixa.permissoes, catalogo.limpar(['tela.frente', 'tela.pedidos', 'tela.comandas', 'tela.caixas', 'caixa.abrir_fechar', 'caixa.movimentar', 'tela.movimentacoes', 'pedidos.cancelar']));
+    assert.deepEqual(caixa.permissoes, catalogo.limpar(['tela.frente', 'tela.pedidos', 'tela.comandas', 'tela.caixas', 'caixa.abrir_fechar', 'caixa.movimentar', 'tela.movimentacoes', 'pedidos.cancelar', 'pedidos.valores'])); // 07/12: + Ver valores dos pedidos
     assert.ok(!caixa.permissoes.includes('caixa.saldos') && !caixa.permissoes.includes('pedidos.desconto'));
     assert.equal(caixa.teto_ajuste, null);
     const { rows: [n] } = await db.query('SELECT count(*)::int AS n FROM usuarios WHERE perfil_id = ANY($1)', [[gerente.id, caixa.id]]);

@@ -1200,6 +1200,37 @@ async function pagarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, esper
   });
 }
 
+/**
+ * Notinha impressa (revisão do perfil Cozinha, decisão do dono de 07/12): o pedido com o que o cupom usa (cliente, endereço,
+ * celular, itens com o preço, taxa, total, forma, troco, desconto e o que já foi pago). Para a tela de quem não vê os valores
+ * montar a notinha completa que vai com a sacola. Só os campos do cupom (alertas.js, partesCupom): sem históricos nem quem fez.
+ * soDoQuadro (quem não vê valores; conferência de 07/12): só os pedidos do quadro de agora, com o mesmo critério do /estado
+ * (PEDIDOS_DO_DIA desde o começo do turno) e em Novos, Em preparo ou Pronto (Pronto: imprimir de novo). Fora disso, a mesma
+ * resposta de pedido inexistente (404), para não dar pista: sem isso, a pessoa percorreria 1, 2, 3… e leria o histórico
+ * inteiro, com celular, endereço e valores.
+ */
+const NAO_ACHOU = 'Pedido não encontrado.';
+async function pedidoParaImpressao(num, { soDoQuadro = false } = {}) {
+  const n = Number(num);
+  if (!Number.isSafeInteger(n)) falhar(404, NAO_ACHOU);
+  let linha;
+  if (soDoQuadro) {
+    const { PEDIDOS_DO_DIA, comecoDoTurno } = require('./estado');
+    ({ rows: [linha] } = await db.query(`SELECT * FROM pedidos WHERE ${PEDIDOS_DO_DIA} AND num = $2 AND status IN ('novo', 'preparo', 'pronto')`, [await comecoDoTurno(), n]));
+  } else ({ rows: [linha] } = await db.query('SELECT * FROM pedidos WHERE num = $1', [n]));
+  if (!linha) falhar(404, NAO_ACHOU);
+  const p = pedidoDaLinha(linha);
+  const campos = ['num', 'status', 'modo', 'origem', 'criadoEm', 'cliente', 'telefone', 'rua', 'numero', 'compl', 'bairro', 'ref', 'itens', 'taxa', 'total',
+    'pag', 'troco', 'pagoCom', 'pagoAntecipado', 'recebido', 'trocoDado'];
+  const r = Object.fromEntries(campos.filter((k) => p[k] !== undefined).map((k) => [k, p[k]]));
+  if (p.ajustePedido) r.ajustePedido = { tipo: p.ajustePedido.tipo, valor: p.ajustePedido.valor };
+  if (p.ajusteValor) r.ajusteValor = { cobrado: p.ajusteValor.cobrado, diferenca: p.ajusteValor.diferenca };
+  if (p.pagoAntes) r.pagoAntes = { em: p.pagoAntes.em ?? null };
+  if (p.convenio) r.convenio = { empresa: p.convenio.empresa || '' };
+  if (Array.isArray(p.pagamentos)) r.pagamentos = p.pagamentos.map((x) => ({ forma: x.forma, valor: x.valor, ...(x.recebido != null ? { recebido: x.recebido, troco: x.troco ?? 0 } : {}) }));
+  return r;
+}
+
 /** Lote 10: todos os itens do pedido são sem cozinha (item fora do cardápio conta como cozinha) */
 const pedidoSemCozinha = (cardapio, p) => (p.itens || []).length > 0 && p.itens.every((i) => { const prod = cardapio.produtos.find((x) => x.id === Number(i[0])); return !!prod && !vaiParaCozinha(prod); });
 
@@ -1212,6 +1243,8 @@ async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, de,
   /* "de": o status que a tela mostrava. Sem ele, dois aparelhos tocando "Aceitar" juntos
      faziam o pedido pular de "novo" direto para "pronto" (o segundo toque avançava de novo). */
   if (!STATUS_AVANCAR.includes(de)) falhar(400, 'A tela está desatualizada. Atualize a página e tente novamente.');
+  /* Perfil Cozinha (07/12, PLANO seção 26): sem "Ver valores dos pedidos", Iniciar e Marcar pronto; a retirada (que recebe) não */
+  if (de === 'pronto' && usuario && !require('./permissoes').veValores(usuario)) falhar(403, 'Seu acesso não mostra os valores dos pedidos. Chame quem recebe no caixa.');
   const variasFormas = Array.isArray(partes) && partes.length > 0;
   const pedido = await emTx(tx, async (c) => {
     /* Balcão/retirada: quando o cliente retira, o pagamento entra no caixa (como a entrega e a mesa) */
@@ -3572,7 +3605,7 @@ async function enviarExtratoConvenio(telefone, textoExtrato) {
 module.exports = {
   fechamentoCompleto, listarFechamentos, pagamentosDoDia,
   definirConvenio, listarConvenios, extratoConvenio, receberConvenio, enviarExtratoConvenio, estornarConvenio, enviarComprovanteConvenio, textoComprovanteConvenio,
-  mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe,
+  mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe, pedidoParaImpressao,
   abrirCaixas, fecharUmCaixa, juntarCaixa, vendaRapida, desfazerVendaRapida, corrigirMovimento, redividirComanda,
   venderNaFrente, desfazerVendaFrente, opcoesDesfazerFrente, reservarRecebimento, liberarRecebimento, acrescentarNaConta, acrescentarNaRetirada, tirarAcrescimoRetirada, receberJuntas, dividirPartes,
   criarPedido, envioJaGravado, rodadaJaGravada, editarPedido, avancarPedido, ajustarPedido, pagarPedido, aCobrar, cancelarPedido, opcoesDevolucao, sairParaEntrega, concluirEntrega,

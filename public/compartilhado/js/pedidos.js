@@ -26,14 +26,15 @@ window.Fomito = window.Fomito || {};
     const p = Fomito.produto(id);
     return (p.preco + Fomito.somaAdicionais(p, extras)) * qtd;
   };
-  const total = (p) => p.total ?? p.itens.reduce((s, item) => s + precoItem(item), 0) + (p.modo === "entrega" ? Fomito.dados.lanchonete.taxaEntrega : 0);
+  /* Pedido sem valores (perfil Cozinha, 07/12: o servidor manda semValores, sem preço nem total): nada de somar pelo cardápio de agora */
+  const total = (p) => (p.semValores ? null : p.total ?? p.itens.reduce((s, item) => s + precoItem(item), 0) + (p.modo === "entrega" ? Fomito.dados.lanchonete.taxaEntrega : 0));
   const qtdItens = (p) => p.itens.reduce((s, [, qtd]) => s + qtd, 0);
   /** Endereço numa linha: "Rua Pará, 77, Casa 2, Centro" */
   const textoEndereco = (p) => [p.rua, p.compl, p.bairro].filter(Boolean).join(", ");
 
   /* Desconto ou acréscimo dado pelo administrador (botão "Pagamento" do cartão): diferença e valor que o cliente paga */
   const difAjuste = (p) => (p.ajustePedido ? (p.ajustePedido.tipo === "acrescimo" ? 1 : -1) * p.ajustePedido.valor : 0);
-  const aCobrar = (p) => Math.round((total(p) + difAjuste(p)) * 100) / 100;
+  const aCobrar = (p) => (p.semValores ? null : Math.round((total(p) + difAjuste(p)) * 100) / 100);
   /** Pago antes do fim (botão "Pagamento" ou "Já foi pago" do Lançar pedido): na entrega ou na retirada não se cobra de novo */
   const pagoAntes = (p) => !!(p.pagoAntecipado || p.pagoAntes) && p.status !== "cancelado";
   /** Quanto o cliente pagou de verdade (ou vai pagar): o "outro valor" do pagamento (ajusteValor), senão o valor a cobrar.

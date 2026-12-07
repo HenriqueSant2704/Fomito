@@ -312,7 +312,7 @@ test('Perfis: tabela com pessoas e ações em ícones; excluir só sem ninguém,
   assert.match(html, /data-eq-excluir-perfil="1" disabled title="O perfil do sistema não se exclui \(pode ser editado\)"/);
   assert.match(html, /data-eq-excluir-perfil="3" title="Excluir"/, 'sem ninguém: pode excluir');
   assert.match(html, /<span class="tag tag--cinza" title="Perfil de quem entra como atendente">Do sistema<\/span>/);
-  assert.match(html, />13 telas · 14 ações · desconto até 10%<\/td>/, '"O que pode" numa linha, com o detalhe no title');
+  assert.match(html, />13 telas · 15 ações · desconto até 10%<\/td>/, '"O que pode" numa linha, com o detalhe no title'); // 07/12: + Ver valores dos pedidos
   const eq = ler('painel/equipe.js');
   assert.match(eq, /p\.sistema \? "O perfil do sistema não se exclui \(pode ser editado\)" : p\.pessoas \? "Troque o perfil das pessoas antes de excluir" : ""/);
   assert.match(eq, /Cópia de \$\{p\.nome\}/);
@@ -345,8 +345,13 @@ test('a conta das permissões efetivas da tela é a mesma do servidor', () => {
     assert.deepEqual([...NOVA.eqEfetivas(perfil, mais, menos)], servidor.efetivas(perfil.permissoes, mais, menos), JSON.stringify([mais, menos]));
   }
   assert.equal(NOVA.eqResumoCurto(['tela.pedidos', 'tela.frente', 'pedidos.desconto'], 10), '2 telas · 1 ação · desconto até 10%');
-  assert.equal(NOVA.eqResumoCurto(['tela.pedidos'], null), '1 tela');
-  assert.equal(NOVA.eqResumoTexto(['tela.pedidos', 'pedidos.desconto', 'caixa.ajustar_diferenca'], 5), 'Telas: Pedidos\nPedidos e pagamentos: Dar desconto ou acréscimo (até 5%)\nCaixa e financeiro: Ajustar a diferença');
+  assert.equal(NOVA.eqResumoCurto(['tela.pedidos'], null), '1 tela · sem valores'); // 07/12: Pedidos sem "Ver valores dos pedidos"
+  assert.equal(NOVA.eqResumoCurto(['tela.pedidos', 'pedidos.valores'], null), '1 tela · 1 ação');
+  assert.equal(NOVA.eqResumoCurto(['tela.pedidos', 'tela.comandas'], null), '2 telas · sem valores', 'o perfil Cozinha');
+  assert.equal(NOVA.eqResumoCurto(['tela.frente', 'tela.pedidos'], null), '2 telas', 'a Frente de caixa vê os valores');
+  assert.equal(NOVA.eqResumoCurto(['tela.estoque'], null), '1 tela', 'sem Pedidos nem Comandas: nada a dizer');
+  assert.equal(NOVA.eqResumoTexto(['tela.pedidos', 'pedidos.valores', 'pedidos.desconto', 'caixa.ajustar_diferenca'], 5), 'Telas: Pedidos\nPedidos e pagamentos: Ver valores dos pedidos, Dar desconto ou acréscimo (até 5%)\nCaixa e financeiro: Ajustar a diferença');
+  assert.equal(NOVA.eqResumoTexto(['tela.pedidos', 'tela.comandas'], null), 'Telas: Pedidos, Comandas\nPedidos e Comandas sem valores: só os itens, as observações e o tempo');
 });
 
 test('Configurações › Caixa leva para Equipe › Perfis (o interruptor saiu da tela)', () => {

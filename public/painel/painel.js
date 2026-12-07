@@ -25,6 +25,9 @@ const usuarioLogado = sessao.exigir("admin", "atendente");
    souAdmin() numa lista fixa; nenhum atalho novo de administrador). */
 const pode = (chave) => Fomito.pode(chave);
 const souAdmin = () => Fomito.estado.sessao?.perfil === "admin";
+/* Perfil Cozinha (07/12, PLANO seção 26): sem "Ver valores dos pedidos", Pedidos e Comandas mostram só os itens, as
+   observações e o tempo (sem preço, total, forma de pagamento, troco nem os botões de receber). O servidor nem manda os valores. */
+const veValores = () => Fomito.veValores();
 const podeVer = (secao) => (secao !== "estoque" || estoqueLigado()) && !!Fomito.permissoes.TELA_DA_SECAO[secao] && pode(Fomito.permissoes.TELA_DA_SECAO[secao]);
 /** A página inicial: a primeira que a pessoa pode ver (null: o perfil não tem nenhuma tela) */
 const primeiraSecao = () => Fomito.permissoes.ORDEM_DAS_SECOES.find(podeVer) || null;
@@ -145,7 +148,7 @@ function aplicarMenu() {
     for (let el = titulo.nextElementSibling; el && !el.classList.contains("menu__grupo"); el = el.nextElementSibling) if (!el.hidden) algum = true;
     titulo.hidden = !algum;
   });
-  $("#lojaAberta").closest(".status-loja").hidden = !pode("tela.pedidos");
+  $("#lojaAberta").closest(".status-loja").hidden = !pode("tela.pedidos") || !veValores(); // revisão do perfil Cozinha: sem os valores, sem o interruptor
 }
 
 /* As permissões mudaram (o administrador mexeu no perfil): o menu é refeito na hora, sem novo login.
@@ -401,7 +404,7 @@ function acaoDoPedido(p) {
   /* Lote 10: pedido só com itens sem cozinha (ex.: bebidas): ao aceitar, já fica pronto */
   if (p.status === "novo") return soSemCozinha(p) ? { texto: "Aceitar e marcar pronto", proximo: "pronto" } : { texto: "Iniciar", proximo: "preparo" };
   if (p.status === "preparo") return { texto: "Marcar pronto", proximo: "pronto" };
-  if (p.status === "pronto" && p.modo === "local") return { texto: "Confirmar retirada", proximo: "concluido" };
+  if (p.status === "pronto" && p.modo === "local" && veValores()) return { texto: "Confirmar retirada", proximo: "concluido" }; // a retirada recebe: sem valores, fica com quem recebe
   return null;
 }
 
@@ -452,7 +455,7 @@ function motivoCancelado(p) {
    dois botões com a mesma função). O "Já foi pago" do Lançar pedido continua (pedido.js). */
 const emAberto = (p) => !["concluido", "cancelado"].includes(p.status);
 const pagoAntes = (p) => Fomito.pedidos.pagoAntes(p);
-const podePagamento = (p) => emAberto(p) && !pagoAntes(p) && p.pag !== "convenio" && pode("tela.pedidos"); // Etapa 4: registrar o pagamento é de Pedidos
+const podePagamento = (p) => emAberto(p) && !pagoAntes(p) && p.pag !== "convenio" && pode("tela.pedidos") && veValores(); // Etapa 4: registrar o pagamento é de Pedidos
 const NOME_AJUSTE = { desconto: "Desconto", acrescimo: "Acréscimo" };
 const textoAjuste = (a) => `${NOME_AJUSTE[a.tipo]} de ${moeda(a.valor)}${a.percentual ? ` (${String(a.percentual).replace(".", ",")}%)` : ""}`;
 function seloPagamento(p) {
@@ -463,6 +466,8 @@ function seloPagamento(p) {
     + (pagoAntes(p) ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Pagamento recebido: <b>${moeda(Fomito.pedidos.valorPago(p))}</b> em ${String(forma).toLowerCase()}${p.trocoDado ? `, troco de ${moeda(p.trocoDado)}` : ""} · ${Fomito.esc(p.pagoPor)} às ${Fomito.pedidos.hora(p.pagoEm)}. Não cobrar novamente.</span></div>` : "");
 }
 
+/* Sem valores (Cozinha): no lugar do preço, quantos itens o pedido tem */
+const qtdItensTexto = (n) => `<span class="pequeno fraco">${n} ${n === 1 ? "item" : "itens"}</span>`;
 function cardPedido(p) {
   const forma = Fomito.formaPag(p.pag) || { icone: "dinheiro", nome: "Pagamento" };
   const acao = acaoDoPedido(p);
@@ -477,11 +482,11 @@ function cardPedido(p) {
       <div class="entre"><span class="forte num">#${p.num}</span><span class="pequeno fraco">${idadePedido(p)}</span></div>
       <div class="entre pedido__cliente"><span class="forte" title="${Fomito.esc(nomeDoCliente(p))}">${nomeDoCliente(p)}</span>${seloDoPedido(p)}</div>
       <div class="pedido__itens">${p.itens.map((item) => `<div class="pedido__item"><span class="pedido__item-nome"><b class="num">${item[1]}×</b> ${nomeItem(item)}</span>${Fomito.ajustesItemHtml(item)}</div>`).join("")}</div>
-      ${!emAberto(p) || pagoAntes(p) ? "" : `<div class="pedido__pag">${pagamento}</div>`}
+      ${!emAberto(p) || pagoAntes(p) || !veValores() ? "" : `<div class="pedido__pag">${pagamento}</div>`}
       ${seloPagamento(p)}${situacaoEntrega(p)}${motivoCancelado(p)}
       ${p.editadoEm && p.status === "novo" ? `<div class="pedido__editado">${icone("editar", "ic--sm")}<span>Editado${p.editadoPor ? ` por ${Fomito.esc(p.editadoPor)}` : ""} às ${Fomito.pedidos.hora(p.editadoEm)}</span></div>` : ""}
       ${p.whats && !["concluido", "cancelado"].includes(p.status) ? `<div class="pedido__whats">${icone("whatsapp", "ic--sm")}<span>WhatsApp enviado: ${p.whats}</span></div>` : ""}
-      <div class="entre"><span class="preco">${p.ajustePedido && emAberto(p) ? `<s class="fraco pequeno">${moeda(totalPedido(p))}</s> ${moeda(cobrar)}` : moeda(totalPedido(p))}</span>
+      <div class="entre">${veValores() ? `<span class="preco">${p.ajustePedido && emAberto(p) ? `<s class="fraco pequeno">${moeda(totalPedido(p))}</s> ${moeda(cobrar)}` : moeda(totalPedido(p))}</span>` : qtdItensTexto(Fomito.pedidos.qtdItens(p))}
         <span class="linha gap-6">
           ${p.status === "cancelado" ? `<span class="tag tag--vermelho">Cancelado</span>` : ""}
           ${pagoAntes(p) && emAberto(p) ? `<span class="tag tag--verde">Pago</span>` : ""}
@@ -516,6 +521,7 @@ function filtroPed() {
   try { Object.assign(filtroPedAtual, JSON.parse(localStorage.getItem(chaveFiltroPed()) || "{}")); } catch { /* sem armazenamento */ }
   /* Valor salvo que não existe mais volta para o padrão */
   for (const k of ["tipo", "pagamento", "ordem"]) if (!FILTRO_PED_OPCOES[k].some(([id]) => id === filtroPedAtual[k])) filtroPedAtual[k] = FILTRO_PED_PADRAO[k];
+  if (!veValores()) filtroPedAtual.pagamento = ""; // sem valores (Cozinha), o filtro de pagamento não aparece
   filtroPedAtual.busca = ""; // a busca não volta de uma visita anterior
   return filtroPedAtual;
 }
@@ -584,7 +590,7 @@ function barraFiltroPedidos() {
     <div class="card painel-card fin-filtros ped-filtros">
       <div class="fin-filtros__linha">
         <div class="fin-filtro"><span>Tipo</span>${chips("tipo")}</div>
-        <div class="fin-filtro"><span>Pagamento</span>${chips("pagamento")}</div>
+        ${veValores() ? `<div class="fin-filtro"><span>Pagamento</span>${chips("pagamento")}</div>` : ""}
         <label class="fin-filtro"><span>Ordem</span><select class="input" data-ordem-ped>${FILTRO_PED_OPCOES.ordem.map(([id, nome]) => `<option value="${id}">${nome}</option>`).join("")}</select></label>
         <label class="fin-filtro fin-filtro--busca"><span>Buscar</span><div class="fech-busca">${icone("busca", "ic--sm")}<input class="input" type="search" maxlength="60" placeholder="Número, nome ou celular" data-busca-ped></div></label>
         <button type="button" class="link pequeno ped-filtros__limpar" data-limpar-ped hidden>Limpar filtros</button>
@@ -672,7 +678,7 @@ function renderPedidos() {
   /* A moldura (ação, filtro, setas e o quadro) é desenhada uma vez; depois só o miolo do quadro muda */
   if (!$(".ped-filtros", secao)) {
     secao.innerHTML = `
-      <div class="pagina-acoes"><button class="btn btn--primario btn--sm" data-lancar-pedido>${icone("mais", "ic--sm")} Lançar pedido</button></div>
+      ${veValores() ? `<div class="pagina-acoes"><button class="btn btn--primario btn--sm" data-lancar-pedido>${icone("mais", "ic--sm")} Lançar pedido</button></div>` : ""}
       ${barraFiltroPedidos()}
       <div class="kanban-topo" hidden title="Arraste o quadro ou use as setas para ver as outras colunas">
         <button class="btn-icone" data-kanban-ir="-1" aria-label="Ver as colunas da esquerda" title="Colunas da esquerda">${icone("esquerda", "ic--sm")}</button>
@@ -1109,11 +1115,19 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
 }
 
 /* Janela com a prévia do cupom de 80mm. Ao aceitar, já manda imprimir. */
+/* Revisão do perfil Cozinha (decisão do dono, 07/12): a notinha impressa sai sempre completa (endereço, celular, total, forma e
+   troco), porque vai com a sacola para o motoboy. Pedido sem valores (a cozinha): a prévia na tela continua sem valores e a
+   impressão pede o pedido completo ao servidor (GET /pedidos/:num/impressao), só para montar a notinha (nada fica guardado). */
+const pedidoParaImprimir = async (p) => (p.semValores ? Fomito.pedidos.completar(await Fomito.api("GET", `/pedidos/${p.num}/impressao`)) : comTotal(p));
+async function imprimirPedido(p) {
+  try { alertas.imprimirCupom(await pedidoParaImprimir(p)); }
+  catch (err) { toast(err.message || "Não foi possível imprimir o cupom. Tente novamente.", "info"); }
+}
 function mostrarCupom(p, aoAceitar) {
   janelaCupom({
     titulo: aoAceitar ? (p.semCozinha ? "Pedido aceito" : "Pedido iniciado") : "Cupom do pedido",
     texto: alertas.textoCupom(comTotal(p)),
-    imprimir: () => alertas.imprimirCupom(comTotal(p)),
+    imprimir: () => imprimirPedido(p),
     aoAceitar,
   });
 }
@@ -2073,7 +2087,7 @@ function listaAvisos() {
   const avisos = [];
   lerPedidos().filter((p) => p.status === "novo").forEach((p) => avisos.push({ tipo: "pedido", icone: p.modo === "entrega" ? "entrega" : "sacola", titulo: `Pedido #${p.num} aguardando início`, texto: `${nomeDoCliente(p)} · ${minutosDesde(p.criadoEm)}`, secao: "pedidos" }));
   rodadasDaColuna("novo").forEach(({ c, r }) => avisos.push({ tipo: "pedido", icone: "mesa", titulo: `Mesa ${String(c.mesa).padStart(2, "0")}: novo pedido`, texto: `${r.nome || c.nome || "Cliente"} · ${minutosDesde(r.hora)}`, secao: "pedidos" }));
-  Fomito.comandas.abertas().filter((c) => c.pediuConta).forEach((c) => avisos.push({ tipo: "conta", icone: "conta", titulo: contaEnviadaPor(c) ? `Mesa ${String(c.mesa).padStart(2, "0")} enviada ao caixa por ${contaEnviadaPor(c)}` : `Mesa ${String(c.mesa).padStart(2, "0")} solicitou a conta`, texto: c.contaPedidaEm ? minutosDesde(c.contaPedidaEm) : "", secao: "comandas" }));
+  Fomito.comandas.abertas().filter((c) => c.pediuConta && veValores()).forEach((c) => avisos.push({ tipo: "conta", icone: "conta", titulo: contaEnviadaPor(c) ? `Mesa ${String(c.mesa).padStart(2, "0")} enviada ao caixa por ${contaEnviadaPor(c)}` : `Mesa ${String(c.mesa).padStart(2, "0")} solicitou a conta`, texto: c.contaPedidaEm ? minutosDesde(c.contaPedidaEm) : "", secao: "comandas" }));
   const repor = precisaRepor().sort((a, b) => (a.situacao === "acabou" ? -1 : 0) - (b.situacao === "acabou" ? -1 : 0));
   const um = (i) => ({ tipo: i.situacao === "acabou" ? "acabou" : "estoque", icone: "estoque", titulo: i.situacao === "acabou" ? `${i.nome} esgotado` : `${i.nome} está no mínimo`, texto: `Saldo: ${qtdTexto(i.atual, i.unidade)}${i.minimo ? ` · mínimo ${qtdTexto(i.minimo, i.unidade)}` : ""}. Reposição necessária.`, secao: "estoque", repor: true });
   if (repor.length <= 3) repor.forEach((i) => avisos.push(um(i)));

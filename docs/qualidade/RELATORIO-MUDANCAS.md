@@ -6204,3 +6204,130 @@ Depois da junção da `qualidade` (com a padronização de design) nesta branch:
 - **Medidas** (Chromium sem janela, dados de exemplo): Visão geral e Relatórios (Vendas, Caixa › Por categoria e Equipe) sem rolar para o lado e sem texto cortado. Larguras: 390 px, 1280 px com o menu lateral aberto e recolhido, e 1366 px recolhido.
 - **Teste:** `telas-visao-relatorios.test.js` usa os componentes de verdade (`menuExportar`, `vazio`, `carregando`) e confere o menu comum com o título por relatório.
 - Suíte: **958 testes, todos passando** (com o que veio da junção).
+
+## Perfil pronto "Cozinha" e "Ver valores dos pedidos" (07/12)
+
+Decisão do dono (PLANO, seção 26): perfil pronto **Cozinha** com só **Pedidos** (Iniciar e Marcar pronto) e **Comandas** (ver as rodadas da mesa), **sem valores** (só os itens, as observações e o tempo), sem caixa, clientes ou desconto. Branch `cozinha`, criada da `qualidade`.
+
+### O que mudou
+1. **Chave nova `pedidos.valores`, "Ver valores dos pedidos (preços, total e pagamento)"** (`public/compartilhado/js/permissoes.js`, grupo Pedidos e pagamentos). Não havia chave para isso ("Ver saldos" é dos caixas, não dos pedidos).
+   - Fica no padrão do atendente (`ATENDENTE_PADRAO`) e nos perfis prontos Gerente e Caixa. O administrador sempre vê; garçom e motoboy ficam fora dos perfis e veem como sempre.
+   - Quem tem a **Frente de caixa** vê os valores mesmo sem a chave: é onde se recebe, e ela usa os pedidos e as mesas com os valores. A regra é uma só, na tela (`Fomito.veValores` / `veValoresNaSessao`) e no servidor (`veValores`, `src/permissoes.js`).
+2. **Perfil Cozinha** (`src/permissoes.js`, `preparar`): marco novo `permissoes_v3_perfil_cozinha`, com o mesmo `LOCK TABLE caixa_marcos IN EXCLUSIVE MODE` dos outros marcos (duas subidas juntas: só uma faz). Na mesma transação:
+   - todo perfil que já existe ganha `pedidos.valores` no fim da lista (só acrescenta; nome, outras chaves, limite e as pessoas ficam como estão). Para quem já usa, nada muda;
+   - nasce o **Cozinha** (`tela.pedidos`, `tela.comandas`, sem limite de desconto, ninguém ligado). Se a loja já tem um perfil "Cozinha", fica o dela. O dono ajusta ou apaga em Equipe › Perfis; apagado não volta.
+3. **Servidor sem valores** (lista do que pode ir, não do que sai: campo novo com valor não vaza por esquecimento):
+   - `/estado`: pedidos com número, situação, tipo, cliente (o nome), horas, motoboy, quem editou ou cancelou e os itens com o preço vazio (5ª posição `null`); comandas com a mesa, o nome, as horas, "pediu a conta" e as rodadas (itens sem preço, situação, horas e quem lançou). Saem total, preço, taxa, forma de pagamento, troco, pagamentos, desconto, serviço, palavra-chave, celular e endereço. Os dois vêm com `semValores: true`.
+   - Sem o caixa do dia (`caixa.novo` e `caixa.receber` vazios; do turno, só se está aberto e de que dia) e sem os clientes.
+   - As respostas de **Iniciar/Marcar pronto** (`POST /pedidos/:num/avancar`), da rodada (`POST /comandas/:mesa/rodadas/:i`) e dos cancelamentos passam pelo mesmo filtro (`tirarValores`, passo da rota depois da guarda, como o `tirarSaldos`).
+   - **403** ("Seu acesso não mostra os valores dos pedidos. Chame quem recebe no caixa.") em: confirmar a retirada (recebe; conferido no serviço `avancarPedido`), registrar pagamento, desconto, editar pedido, devolução, Lançar pedido, buscar e salvar cliente pela tela Pedidos, lançar itens na mesa, mandar a mesa para o caixa, fechar a conta, serviço da mesa, tirar item, trocar e liberar a palavra-chave e os nomes do convênio. Cancelar pedido e mesa já pedem "Cancelar pedidos e mesas", que o Cozinha não tem.
+   - As guardas das rotas (o primeiro passo) não mudaram: o teste do mapa de rotas continua igual, e a matriz de equivalência passa (o atendente de antes tem a chave).
+4. **Telas sem valores** (`painel.js`, `pedido.js`, `comandas.js` do painel, `alertas.js`, `pedidos.js`, `comandas.js` e `utils.js` compartilhados):
+   - **Pedidos:** o cartão mostra os itens, as observações e o tempo e, no lugar do preço, quantos itens o pedido tem; sem forma de pagamento, troco, botão Pagamento, "Confirmar retirada", Lançar pedido e o filtro de Pagamento. O detalhe fica sem os preços, o total, o bloco Pagamento e "Editar pedido".
+   - **Comandas:** o cartão da rodada e o da mesa aguardando pagamento sem a conta, o serviço e "Fechar conta"; a página Comandas sem "Em aberto no salão" (fica "Fechadas hoje" em quantidade) e sem as colunas Pagamento e Total; a mesa abre uma ficha só para ver os pedidos (itens, observações, hora, situação, **Iniciar**, **Marcar pronto** e **Imprimir**), no lugar do app do garçom embutido. O detalhe da comanda fechada fica sem a conta e os pagamentos. O aviso "Mesa solicitou a conta" é de quem recebe.
+   - **Notinha:** sai com os itens e as observações, sem preço, taxa, total, pagamento ou troco.
+   - `Fomito.pedidos.total` e `aCobrar` não somam pelo cardápio de agora um pedido `semValores`.
+5. **Equipe › Perfis:** o resumo diz "sem valores" (ex.: "2 telas · sem valores") quando o perfil tem Pedidos ou Comandas sem "Ver valores dos pedidos" e sem a Frente de caixa; o detalhe (title) explica. Rótulo curto: "Ver valores dos pedidos".
+6. **Guias:** `FOLHA-RAPIDA-COZINHA.md` (agora o perfil Cozinha), `GUIA-ADMINISTRADOR.md` (tabela dos perfis prontos, a permissão nova e o "Sem Ver valores dos pedidos") e `GUIA-PRIMEIRA-CONFIGURACAO.md` (os quatro perfis prontos e quem fica em cada um).
+
+### Roteiro para o dono
+1. Equipe › **Perfis**: o **Cozinha** aparece com "2 telas · sem valores". Os outros perfis continuam como estavam, com "Ver valores dos pedidos" marcado.
+2. Crie um acesso de teste no perfil **Cozinha** e entre com ele: o painel abre em **Pedidos**, o menu tem só Pedidos e Comandas e nenhum R$ aparece.
+3. Faça um pedido de teste: a cozinha toca **Iniciar** (a notinha sai sem valores) e **Marcar pronto**. Numa mesa, Comandas › toque na mesa › **Iniciar** e **Marcar pronto**.
+4. Retirada pronta: a cozinha não vê "Confirmar retirada"; quem recebe é o caixa.
+5. Volte ao seu acesso: os valores continuam em todo lugar.
+
+### Testes
+- Novo `test/perfil-cozinha.test.js` (10 testes): a chave e a regra (tela e servidor iguais, Frente de caixa vê); o filtro do pedido e da comanda; o marco (cria uma vez com duas subidas juntas, os perfis antigos ganham só a chave, a pessoa não muda, apagado não volta, "Cozinha" da loja fica); o `/estado` sem valores, sem caixa e sem clientes; Iniciar, Marcar pronto e a rodada em preparo e pronta; os 403; as telas (cartão, detalhe, rodada, mesa, página Comandas, mesa aberta) e a notinha sem valores.
+- Ajustados: `permissoes-lote1` (30 chaves, padrão com 18), `permissoes-lote2` (o Caixa pronto com a chave nova), `telas-equipe` (15 ações no Gerente, "sem valores" no resumo), `respostas-dono-0712-descontos` (o passo `comValores` na rota de tirar item) e `telas-clientes-convenios` (a regra dos clientes no `/estado`).
+- Ficou como estava (não pedido): na página Comandas, a cozinha ainda vê o controle "Mesas no salão" (+/−) e o bloco dos QR das mesas (são da tela Comandas, sem valores); o interruptor "Recebendo pedidos" continua com quem tem Pedidos. Se o dono quiser tirar da cozinha, é um ajuste pequeno.
+- Suíte inteira: **916 testes, todos passando** (`ℹ tests 916 · pass 916 · fail 0`; a `qualidade` tinha 906).
+
+## Cardápio: a sacola guarda o tamanho e a escolha (07/12)
+
+Defeito antigo: a sacola do cardápio do cliente fica guardada no aparelho por 3 horas, mas, ao recarregar a página, voltava sem o tamanho e sem a escolha incluída de cada item (`restaurarSacola`, `public/cliente/cliente.js`). Um suco de 1 litro voltava sem tamanho, e a jantinha sem o espeto escolhido.
+
+### O que mudou
+1. **Cada linha volta como foi montada:** tamanho, escolha incluída, adicionais (com a quantidade), ingredientes tirados e observação (`linhaGuardada`).
+2. **Linha que mudou no cardápio sai, com um aviso curto** (`linhaValida` e `conferirSacola`, com as mesmas regras do servidor em `regras.js`): tamanho que não existe mais (ou produto que passou a pedir o tamanho), escolha que saiu ou esgotou, adicional ou ingrediente que não pode mais ser escolhido, produto esgotado ou fora do cardápio. O aviso diz o nome do item ("Suco de laranja saiu da sacola porque mudou no cardápio.") ou a quantidade ("2 itens saíram da sacola porque mudaram no cardápio.").
+3. **A mesma conferência quando o dono muda o cardápio com a página aberta** (`fomito:loja`). Antes, ali só saía o produto apagado.
+
+### Roteiro para o dono
+1. No cardápio do cliente, ponha na sacola um **Suco de 1 litro** e uma **jantinha** com o espeto escolhido.
+2. Recarregue a página: os dois continuam na sacola, com o tamanho e o espeto.
+3. No painel, tire o tamanho de 1 litro do suco (ou esgote o espeto). Volte ao cardápio e recarregue: o item sai da sacola com o aviso, e o resto fica.
+
+### Testes
+- Novo `test/sacola-cliente.test.js` (3 testes, sem navegador): guarda e restaura com tamanho, escolha, adicionais, ingredientes e observação; o tamanho removido, a escolha esgotada, o adicional e o ingrediente que mudaram, o produto fora do cardápio e a linha antiga sem tamanho saem com o aviso; guardado com defeito ou vencido começa vazio; a conferência também na mudança do cardápio com a página aberta.
+- Suíte inteira: **919 testes, todos passando** (`ℹ tests 919 · pass 919 · fail 0`).
+
+## Perfil Cozinha: correções da revisão (07/12)
+
+A revisão independente aprovou o servidor e a sacola; o perfil Cozinha ficou "não pronto". Decisões do dono e do coordenador aplicadas:
+
+### O que mudou
+1. **Três controles saem da Cozinha** (decisão do dono): **Mesas no salão** (+/−), os **QR das mesas** e o interruptor **Recebendo pedidos**.
+   - Para quem não vê valores, `POST /loja/mesas`, `POST /loja/aberta`, `GET /mesas/imprimir` e `GET /mesas/:numero/qr.svg` dão 403 (passo `comValores` depois da guarda). As telas escondem os três.
+   - No `/estado`, `r.mesas` vai sem o `codigo` do QR, só com o número. Isso fecha também o caminho `/estado?tela=cliente&m=<código>`, que mostrava o total da comanda.
+2. **Frente de caixa vê sempre os valores** (confirmado pelo dono). Na janela do perfil, a linha "Ver valores dos pedidos" mostra "Com a Frente de caixa, fica sempre ligado." quando a Frente está marcada.
+3. **A notinha impressa sai completa** (decisão do dono), com endereço, celular, total, forma e troco, porque vai com a sacola para o motoboy.
+   - Rota só de impressão `GET /pedidos/:num/impressao`, com Pedidos (`s.pedidoParaImpressao`). Ela devolve só os campos do cupom e não entra no estado da tela.
+   - A tela usa a rota quando o pedido vem `semValores` (`imprimirPedido`). A prévia na tela continua sem valores.
+4. **App do garçom:** quem não vê valores volta para o painel (`garcom.js`). Em `comandas.js`, `precoItem`, `totalRodada`, `total` e `totalComServico` dão 0 ou null na comanda sem valores. A rodada e os itens também levam a marca `semValores`.
+5. **"Servido":** a Cozinha só faz Iniciar e Marcar pronto. Marcar a rodada como servida dá 403 sem os valores; fica com o atendente e o garçom. O botão "Servido" só existe no app do garçom, que a Cozinha não abre mais.
+6. **Perfil novo:** na janela do perfil, marcar Pedidos ou Comandas num perfil que não tinha nenhuma das duas também marca "Ver valores dos pedidos" (pode ser desmarcada). O nome da chave diz o que ela libera: "Ver valores dos pedidos (preços, total e pagamento; lançar e receber)".
+7. **Pequenos:**
+   - um perfil da loja com o nome "cozinha" em outra grafia conta como o dela, e nenhum "Cozinha" novo nasce;
+   - na sacola do cliente, `renderCarrinho()` quando o cardápio muda com a pessoa na tela da sacola.
+8. **Guias:** `FOLHA-RAPIDA-COZINHA.md` (notinha completa, servir e os controles que não são da cozinha), `GUIA-ADMINISTRADOR.md` e `GUIA-PRIMEIRA-CONFIGURACAO.md` (os controles, a notinha, o aviso da Frente e o perfil novo).
+
+### Roteiro para o dono
+1. Entre com um acesso do perfil **Cozinha**:
+   - o topo fica sem "Recebendo pedidos";
+   - em Comandas, sem "Mesas no salão" e sem os QR das mesas;
+   - nenhum R$ aparece.
+2. Toque em **Iniciar** num pedido de entrega, com "imprimir ao aceitar" ligado: a notinha impressa sai com endereço, celular, total e troco, e a prévia na tela, sem valores.
+3. Abra `/garcom/` com esse acesso: volta para o painel.
+4. Equipe › Perfis › **Novo perfil**:
+   - marque Pedidos: "Ver valores dos pedidos" vem marcado junto;
+   - marque a Frente de caixa: aparece o aviso "Com a Frente de caixa, fica sempre ligado.".
+
+### Testes
+- `test/perfil-cozinha.test.js` (agora 13 testes) acrescenta:
+  - as 4 rotas e "servido" com 403 (e o atendente serve);
+  - `r.mesas` sem `codigo` (o atendente com o código);
+  - a notinha completa por `/pedidos/:num/impressao` (403 sem Pedidos, 404 de pedido que não existe, estado continua sem valores);
+  - `/garcom/` volta para o painel;
+  - perfil novo com Pedidos nasce com a chave e o aviso da Frente;
+  - "COZINHA" da loja;
+  - os controles escondidos na página Comandas;
+  - os totais da comanda sem valores.
+- Ajustados:
+  - `permissoes-lote2`: a rota nova na tabela do mapa de rotas, `GET /pedidos/:num/impressao` → `pode tela.pedidos`;
+  - `telas-permissoes`: a volta do app do garçom sem os valores.
+- Suíte inteira: **922 testes, todos passando** (`ℹ tests 922 · pass 922 · fail 0`).
+
+## Perfil Cozinha: impressão só dos pedidos de agora (07/12)
+
+A conferência achou um ponto: a rota `GET /pedidos/:num/impressao` abria o histórico inteiro. Quem tem o perfil Cozinha podia percorrer os números 1, 2, 3… e receber todos os pedidos que a loja já teve, com celular, endereço e valores.
+
+### O que mudou
+1. **Quem não vê valores** só imprime os pedidos do quadro de agora (`s.pedidoParaImpressao(num, { soDoQuadro })`):
+   - com o mesmo critério do `/estado` (`PEDIDOS_DO_DIA` desde `comecoDoTurno()`);
+   - e só em **Novos**, **Em preparo** ou **Pronto** (Pronto: para imprimir de novo).
+   - Fora disso, a resposta é a mesma do pedido que não existe (404, "Pedido não encontrado."), para não dar pista.
+   - Quem vê os valores continua como antes.
+2. **Limite por pessoa:** 60 notinhas em 10 minutos (o `limitador` do `util.js`). Depois disso, 429 "Limite de impressões atingido. Aguarde alguns minutos e tente novamente.".
+3. **A área de impressão fica vazia depois de imprimir** (evento `afterprint` em `alertas.js`): a notinha completa não fica guardada na página.
+
+### Roteiro para o dono
+Nada muda no uso: a cozinha toca **Iniciar** e a notinha sai completa. Um pedido já concluído ou cancelado não abre para a cozinha. Para reimprimir esses, use o acesso do caixa ou o seu.
+
+### Testes
+- `test/perfil-cozinha.test.js` (14 testes) acrescenta:
+  - a Cozinha pede um pedido concluído de ontem, um cancelado, um concluído hoje e um inexistente, e recebe 404 com a mesma mensagem;
+  - a Cozinha pede um pedido em Novos e recebe o pedido completo;
+  - o atendente pede o de ontem e recebe o pedido completo;
+  - o limite: 60 passam, a 61ª dá 429, e outra pessoa continua passando;
+  - a limpeza no `afterprint`.
+- Suíte inteira: **923 testes, todos passando** (`ℹ tests 923 · pass 923 · fail 0`).

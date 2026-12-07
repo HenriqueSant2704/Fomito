@@ -391,7 +391,8 @@ Fomito.ajustesDoItem = (item) => {
  *   + Bacon          − Alface
  * "completo" (detalhe) mostra o preço de cada adicional.
  */
-Fomito.ajustesItemHtml = (item, { completo = false } = {}) => {
+/* semValores (perfil Cozinha, 07/12): sem o preço dos adicionais */
+Fomito.ajustesItemHtml = (item, { completo = false, semValores = false } = {}) => {
   const { adicionais, sem, incluso, obs } = Fomito.ajustesDoItem(item);
   if (!adicionais.length && !sem.length && !incluso && !obs) return "";
   const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
@@ -401,7 +402,7 @@ Fomito.ajustesItemHtml = (item, { completo = false } = {}) => {
     ? `<span class="ajuste__etiqueta">${titulo}</span>` : `<b>${titulo}:</b>`}${linhas.map((l) => `<div class="ajuste__linha">${l}</div>`).join("")}</div>`;
   return `<div class="ajustes${completo ? " ajustes--completo" : ""}">${[
     incluso ? bloco("Incluso", [`<span class="ajuste__sinal">✓</span> ${esc(incluso)}`], "incluso") : "",
-    adicionais.length ? bloco("Adicionais", adicionais.map((a) => `<span class="ajuste__sinal">+</span> ${a.qtd > 1 ? `<b class="ajuste__qtd">${a.qtd}x</b> ` : ""}${esc(a.nome)}${completo && a.preco ? ` <span class="ajuste__preco">${Fomito.moeda(a.preco * a.qtd)}</span>` : ""}`), "mais") : "",
+    adicionais.length ? bloco("Adicionais", adicionais.map((a) => `<span class="ajuste__sinal">+</span> ${a.qtd > 1 ? `<b class="ajuste__qtd">${a.qtd}x</b> ` : ""}${esc(a.nome)}${completo && a.preco && !semValores ? ` <span class="ajuste__preco">${Fomito.moeda(a.preco * a.qtd)}</span>` : ""}`), "mais") : "",
     sem.length ? bloco("Remover", sem.map((x) => `<span class="ajuste__sinal">−</span> ${esc(maiuscula(x))}`), "menos") : "",
     obs ? bloco("Observação", [esc(obs)]) : "",
   ].join("")}</div>`;

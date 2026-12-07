@@ -45,6 +45,7 @@ const eqCorPerfil = (id) => {
 /* Rótulo curto de cada permissão, só na tela (o nome completo do catálogo vai no title) */
 const EQ_CURTO = {
   "tela.visao_geral": "Visão geral",
+  "pedidos.valores": "Ver valores dos pedidos",
   "pedidos.desconto": "Dar desconto ou acréscimo",
   "pedidos.cancelar": "Cancelar pedidos e mesas",
   "caixa.movimentar": "Entrada, saída e repasse",
@@ -85,17 +86,19 @@ const eqPerfil = (id) => (eq.perfis || []).find((p) => p.id === Number(id)) || n
 /** Permissões efetivas: (perfil ∪ liberadas) − bloqueadas, na ordem do catálogo (igual ao servidor) */
 const eqEfetivas = (perfil, mais = [], menos = []) => eq.catalogo.map((p) => p.chave)
   .filter((k) => ((perfil?.permissoes || []).includes(k) || mais.includes(k)) && !menos.includes(k));
+/* "sem valores" (perfil Cozinha, 07/12): Pedidos ou Comandas sem "Ver valores dos pedidos" e sem a Frente de caixa (que vê os valores) */
+const eqSemValores = (chaves) => chaves.some((k) => ["tela.pedidos", "tela.comandas"].includes(k)) && !chaves.includes("pedidos.valores") && !chaves.includes("tela.frente");
 const eqResumoCurto = (chaves, teto) => {
   const telas = chaves.filter((k) => k.startsWith("tela.")).length;
   const acoes = chaves.length - telas;
-  return [`${telas} ${telas === 1 ? "tela" : "telas"}`, acoes ? `${acoes} ${acoes === 1 ? "ação" : "ações"}` : "", chaves.includes("pedidos.desconto") ? (teto != null ? `desconto até ${eqPct(teto)}` : "desconto sem limite") : ""].filter(Boolean).join(" · ");
+  return [`${telas} ${telas === 1 ? "tela" : "telas"}`, acoes ? `${acoes} ${acoes === 1 ? "ação" : "ações"}` : "", chaves.includes("pedidos.desconto") ? (teto != null ? `desconto até ${eqPct(teto)}` : "desconto sem limite") : "", eqSemValores(chaves) ? "sem valores" : ""].filter(Boolean).join(" · ");
 };
 /** O que pode, por grupo, em texto (vai no title da linha): "Telas: Pedidos, Comandas…" */
 const eqResumoTexto = (chaves, teto) => Object.entries(eq.grupos).map(([g, nomeGrupo]) => {
   const doGrupo = eq.catalogo.filter((c) => c.grupo === g && chaves.includes(c.chave))
     .map((c) => (c.chave === "pedidos.desconto" ? `${eqCurto(c)} (${teto != null ? `até ${eqPct(teto)}` : "sem limite"})` : eqCurto(c)));
   return doGrupo.length ? `${nomeGrupo}: ${doGrupo.join(", ")}` : "";
-}).filter(Boolean).join("\n") || "Nenhuma permissão";
+}).filter(Boolean).concat(eqSemValores(chaves) ? ["Pedidos e Comandas sem valores: só os itens, as observações e o tempo"] : []).join("\n") || "Nenhuma permissão";
 
 function desenharEquipe() {
   const secao = $('[data-secao="equipe"].secao');
@@ -198,9 +201,10 @@ const abaPessoas = () => tabelaPessoas(eq.pessoas || [], true);
 /**
  * Os grupos do catálogo, um embaixo do outro, cada um com o título e "Marcar todos" ou "Desmarcar todos".
  * marcada(k): a caixa vem marcada; so(k): o title da etiqueta "Só desta pessoa" (vazio = igual ao perfil);
- * nota(k): mais uma linha no title do rótulo; teto: o campo do limite, na linha de "Dar desconto ou acréscimo".
+ * nota(k): mais uma linha no title do rótulo; teto: o campo do limite, na linha de "Dar desconto ou acréscimo";
+ * aviso(k): um aviso curto embaixo da caixa (ex.: "Ver valores dos pedidos" sempre ligado com a Frente de caixa).
  */
-function eqListaDeMarcar({ marcada, so = () => "", nota = () => "", teto = "" }) {
+function eqListaDeMarcar({ marcada, so = () => "", nota = () => "", teto = "", aviso = () => "" }) {
   return Object.entries(eq.grupos).map(([g, nomeGrupo]) => {
     const itens = eq.catalogo.filter((c) => c.grupo === g);
     const todas = itens.every((c) => marcada(c.chave));
@@ -216,6 +220,7 @@ function eqListaDeMarcar({ marcada, so = () => "", nota = () => "", teto = "" })
           <div class="eq-check ${c.chave === "pedidos.desconto" ? "eq-check--desconto" : ""}">
             <label class="check-linha" title="${eqEsc(nota(c.chave) ? `${c.nome}\n${nota(c.chave)}` : c.nome)}"><input type="checkbox" data-eq-chave="${c.chave}" ${marcada(c.chave) ? "checked" : ""}><span>${eqEsc(eqCurto(c))}</span></label>
             ${c.chave === "pedidos.desconto" ? teto : ""}
+            ${aviso(c.chave) ? `<span class="pequeno suave eq-check__aviso" data-eq-aviso="${c.chave}">${eqEsc(aviso(c.chave))}</span>` : ""}
             ${so(c.chave) ? `<span class="tag eq-tag--so" title="${eqEsc(so(c.chave))}">Só desta pessoa</span>` : ""}
           </div>`).join("")}</div>
       </section>`;
@@ -417,6 +422,17 @@ function abaPerfis() {
     </div>`;
 }
 
+/* "Ver valores dos pedidos" na janela do perfil (revisão do perfil Cozinha, 07/12):
+   • marcar Pedidos ou Comandas num perfil que não tinha nenhuma das duas também marca "Ver valores dos pedidos" (o comum é
+     ver os valores; a Cozinha é a exceção). Ela pode ser desmarcada depois;
+   • com a Frente de caixa marcada, o aviso diz que ela fica sempre ligada (a Frente recebe: vê os valores, decisão do dono). */
+const EQ_TELAS_DE_PEDIDOS = ["tela.pedidos", "tela.comandas"];
+function eqValoresAoMarcar(antes, marcadas) {
+  const tinha = EQ_TELAS_DE_PEDIDOS.some((k) => antes.has(k));
+  if (!tinha && EQ_TELAS_DE_PEDIDOS.some((k) => marcadas.has(k))) marcadas.add("pedidos.valores");
+}
+const eqAvisoValores = (chave, marcadas) => (chave === "pedidos.valores" && marcadas.has("tela.frente") ? "Com a Frente de caixa, fica sempre ligado." : "");
+
 /* Janela de um perfil: nome, a lista de marcar por grupo e o limite de desconto na linha de "Dar desconto ou acréscimo" */
 function janelaPerfil(p = null, { duplicar = false } = {}) {
   const editar = !!p && !duplicar;
@@ -437,7 +453,7 @@ function janelaPerfil(p = null, { duplicar = false } = {}) {
   const comDesconto = () => marcadas.has("pedidos.desconto");
   function desenharLista() {
     const teto = `<span class="eq-teto" data-eq-teto-campo ${comDesconto() ? "" : "hidden"}>até <input class="input num" id="eqPerfilTeto" inputmode="decimal" aria-label="Limite de desconto e acréscimo do perfil, em %" title="Obrigatório, de 0% a 100%. Para não limitar o desconto, informe 100%. O acréscimo vai até R$ 200,00." value="${eqEsc(tetoAtual())}">%<span class="obrigatorio">*</span></span>`;
-    eqRedesenharLista($("[data-eq-lista]", camada), eqListaDeMarcar({ marcada: (k) => marcadas.has(k), teto }));
+    eqRedesenharLista($("[data-eq-lista]", camada), eqListaDeMarcar({ marcada: (k) => marcadas.has(k), teto, aviso: (k) => eqAvisoValores(k, marcadas) }));
   }
   desenharLista();
   const erro = (t) => { $("[data-eq-erro]", camada).textContent = t; $("[data-eq-erro]", camada).hidden = false; };
@@ -445,15 +461,19 @@ function janelaPerfil(p = null, { duplicar = false } = {}) {
     if (e.target === camada || e.target.closest("[data-fechar]")) return camada.remove();
     const todos = e.target.closest("[data-eq-todos]");
     if (!todos) return;
+    const antes = new Set(marcadas);
     for (const c of eq.catalogo.filter((x) => x.grupo === todos.dataset.eqTodos)) {
       if (todos.dataset.marcar === "true") marcadas.add(c.chave); else marcadas.delete(c.chave);
     }
+    eqValoresAoMarcar(antes, marcadas);
     desenharLista();
   });
   camada.addEventListener("change", (e) => {
     $("[data-eq-erro]", camada).hidden = true;
     if (!e.target.matches("[data-eq-chave]")) return;
+    const antes = new Set(marcadas);
     if (e.target.checked) marcadas.add(e.target.dataset.eqChave); else marcadas.delete(e.target.dataset.eqChave);
+    eqValoresAoMarcar(antes, marcadas);
     desenharLista();
   });
   camada.addEventListener("input", () => { $("[data-eq-erro]", camada).hidden = true; });

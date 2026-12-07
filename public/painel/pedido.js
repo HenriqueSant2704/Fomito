@@ -15,7 +15,9 @@ function abrirPedido(num, pedido) {
   const p = antigo ? Fomito.pedidos.completar(pedido) : Fomito.pedidos.doNumero(num);
   const forma = Fomito.formaPag(p.pag) || { icone: "dinheiro", nome: "Pagamento" };
   const entrega = p.modo === "entrega";
-  const subtotalPedido = p.itens.reduce((s, item) => s + precoItem(item), 0);
+  /* Sem valores (perfil Cozinha, 07/12): os itens, as observações e o andamento, sem preço, total nem o bloco Pagamento */
+  const valores = veValores();
+  const subtotalPedido = valores ? p.itens.reduce((s, item) => s + precoItem(item), 0) : 0;
   const passo = ["novo", "preparo", "pronto", "rota", "concluido"].indexOf(p.status);
   /* [ícone, etapa, quando, já aconteceu?] */
   const frenteCaixa = p.origem === "frente"; // venda direta da Frente de caixa (Etapa 3): já nasce concluída
@@ -76,23 +78,23 @@ function abrirPedido(num, pedido) {
               ${prod ? Fomito.foto(prod, 40) : ""}
               <div class="pilha flex-1 min-0" style="gap:1px">
                 <span class="forte">${qtd}× ${item[5] || prod?.nome || "Item"}</span>
-                ${Fomito.ajustesItemHtml(item, { completo: true })}
+                ${Fomito.ajustesItemHtml(item, { completo: true, semValores: !valores })}
               </div>
-              <span class="num">${moeda(precoItem(item))}</span>
+              ${valores ? `<span class="num">${moeda(precoItem(item))}</span>` : ""}
             </div>`;
         }).join("")}
-        <div class="totais">
+        ${valores ? `<div class="totais">
           <div class="entre pequeno"><span class="suave">Subtotal</span><span class="num">${moeda(subtotalPedido)}</span></div>
           ${entrega ? `<div class="entre pequeno"><span class="suave">Taxa de entrega</span><span class="num">${Fomito.taxaTexto(p.taxa ?? dados.lanchonete.taxaEntrega)}</span></div>` : ""}
           <div class="entre"><span class="forte">Total</span><span class="preco">${moeda(totalPedido(p))}</span></div>
           ${p.ajustePedido && emAberto(p) ? `<div class="entre pequeno ${p.ajustePedido.tipo === "desconto" ? "texto-desconto" : "texto-amais"}"><span>${textoAjuste(p.ajustePedido)} · ${Fomito.esc(p.ajustePedido.motivo)} (${Fomito.esc(p.ajustePedido.por)})</span><span class="num">${p.ajustePedido.tipo === "desconto" ? "−" : "+"} ${moeda(p.ajustePedido.valor)}</span></div>
             <div class="entre"><span class="forte">Valor a cobrar</span><span class="preco">${moeda(Fomito.pedidos.aCobrar(p))}</span></div>` : ""}
           ${podePagamento(p) ? `<button class="btn btn--contorno btn--sm" data-pagamento="${p.num}">${icone("moeda", "ic--sm")} Pagamento</button>` : ""}
-        </div>
+        </div>` : ""}
         ${p.editadoEm ? avisoEditado(p) : ""}
       </div>
 
-      <div class="ficha-bloco">
+      ${valores ? `<div class="ficha-bloco">
         <span class="rotulo">Pagamento</span>
         ${p.pagoAntes ? blocoPagoAntes(p) : `${entrega
           ? `<span class="linha gap-8">${icone(forma.icone, "ic--sm")}${forma.nome} na entrega</span>
@@ -104,7 +106,7 @@ function abrirPedido(num, pedido) {
              ${pagoCom ? `<div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Pago ${p.ajusteValor ? `<b>${moeda(p.ajusteValor.cobrado)}</b> ` : ""}no ${pagoCom.nome.toLowerCase()}${p.recebido ? `: recebido ${moeda(p.recebido)}, troco de ${moeda(p.trocoDado || 0)}` : ""}. Valor já registrado no caixa.</span></div>` : ""}
              ${Fomito.ajusteValor.detalhe(p.ajusteValor)}`}`}
         ${Fomito.pedidos.textoJunto(p.recebidoJunto, { tipo: "pedido", id: p.num }) ? `<span class="pequeno suave">${escPed(Fomito.pedidos.textoJunto(p.recebidoJunto, { tipo: "pedido", id: p.num }))}, num pagamento só.</span>` : ""}
-      </div>
+      </div>` : ""}
 
       <div class="ficha-bloco">
         <span class="rotulo">Andamento</span>
@@ -126,7 +128,7 @@ function abrirPedido(num, pedido) {
       ${antigo ? (desfazerFrente ? `<div class="acoes-pedido">${desfazerFrente}<button class="btn btn--contorno flex-1" data-fechar>Fechar</button></div>` : `<button class="btn btn--contorno btn--bloco" data-fechar>Fechar</button>`) : `<div class="acoes-pedido">
         <button class="btn btn--contorno" data-fechar data-cupom="${p.num}">${icone("impressora", "ic--sm")} Imprimir</button>
         ${desfazerFrente}
-        ${p.status === "novo" && !Fomito.pedidos.pagoAntes(p) ? `<button class="btn btn--contorno" data-fechar data-editar-pedido="${p.num}" title="Remover, trocar ou adicionar itens antes de iniciar o preparo">${icone("editar", "ic--sm")} Editar pedido</button>` : ""}
+        ${p.status === "novo" && !Fomito.pedidos.pagoAntes(p) && valores ? `<button class="btn btn--contorno" data-fechar data-editar-pedido="${p.num}" title="Remover, trocar ou adicionar itens antes de iniciar o preparo">${icone("editar", "ic--sm")} Editar pedido</button>` : ""}
         ${pode("pedidos.cancelar") && !["concluido", "cancelado"].includes(p.status) ? `<button class="btn btn--contorno btn--perigo-texto" data-fechar data-cancelar-pedido="${p.num}">Cancelar pedido</button>` : ""}
         ${acao ? `<button class="btn btn--primario" data-fechar data-avancar="${p.num}" style="flex:1">${acao.texto}</button>` : ""}
       </div>`}
