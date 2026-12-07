@@ -33,7 +33,7 @@ function cardRodada({ c, r, i }) {
       <div class="pedido__pag">${icone("mesa", "ic--sm")}<span>Comanda aberta: ${moeda(cmd.totalComServico(c))} até o momento${cmd.servico(c)?.valor ? " (com serviço)" : ""}${c.pediuConta ? "<br><b>Conta solicitada</b>" : ""}</span></div>
       ${r.status === "pronto" ? `<div class="pedido__situacao pedido__situacao--pronto">${icone("relogio", "ic--sm")}<span>Aguardando o garçom servir</span></div>` : ""}
       <div class="entre"><span class="preco">${moeda(cmd.totalRodada(r))}</span>
-        <span class="linha" style="gap:6px">
+        <span class="linha gap-6">
           <button class="btn-icone" data-cupom-rodada="${c.mesa},${i}" aria-label="Imprimir a comanda da ${cmd.mesaTexto(c.mesa)}" title="Imprimir para a cozinha">${icone("impressora", "ic--sm")}</button>
           ${acaoDaRodada[r.status] ? `<button class="btn ${r.status === "recebido" ? "btn--primario" : "btn--contorno"} btn--sm" data-rodada="${c.mesa},${i}">${acaoDaRodada[r.status]}</button>` : ""}
         </span></div>
@@ -76,7 +76,7 @@ function cardMesaAguardando(c) {
       ${situacao}
       ${naCozinha ? `<span class="pequeno suave">${naCozinha > 1 ? `Mais ${naCozinha} pedidos ainda na cozinha` : "Mais 1 pedido ainda na cozinha"}</span>` : ""}
       <div class="entre">
-        <span class="pilha" style="gap:0"><span class="pequeno fraco">Total da mesa${cmd.servico(c) ? ` · ${cmd.servico(c).aplicado ? `com ${cmd.textoServico(cmd.servico(c)).toLowerCase()}` : "sem serviço"}` : ""}</span><span class="preco">${moeda(cmd.totalComServico(c))}</span></span>
+        <span class="pilha gap-0"><span class="pequeno fraco">Total da mesa${cmd.servico(c) ? ` · ${cmd.servico(c).aplicado ? `com ${cmd.textoServico(cmd.servico(c)).toLowerCase()}` : "sem serviço"}` : ""}</span><span class="preco">${moeda(cmd.totalComServico(c))}</span></span>
         ${cmd.servico(c) ? `<button class="btn btn--contorno btn--sm" data-servico-mesa="${c.mesa}" data-aplicar="${cmd.servico(c).aplicado ? 0 : 1}">${cmd.servico(c).aplicado ? "Retirar serviço" : "Incluir serviço"}</button>` : ""}
         <button class="btn btn--primario btn--sm" data-fechar-conta-mesa="${c.mesa}">Fechar conta</button>
       </div>
@@ -192,16 +192,16 @@ function abrirRodada(mesa, i) {
   camada.innerHTML = `
     <div class="folha folha--lado">
       <div class="folha__topo">
-        <div class="pilha" style="gap:4px">
+        <div class="pilha gap-4">
           <h2>${cmd.mesaTexto(mesa)} · ${cmd.rotuloPedido(c, i)}</h2>
-          <span class="linha" style="gap:6px"><span class="tag tag--${cmd.STATUS[r.status].cor}">${cmd.STATUS[r.status].nome}</span>${seloTipo("local")}<span class="pequeno fraco">às ${cmd.hora(r.hora)}</span></span>
+          <span class="linha gap-6"><span class="tag tag--${cmd.STATUS[r.status].cor}">${cmd.STATUS[r.status].nome}</span>${seloTipo("local")}<span class="pequeno fraco">às ${cmd.hora(r.hora)}</span></span>
         </div>
         <button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button>
       </div>
       <div class="ficha-bloco">
         <span class="rotulo">Comanda</span>
         <span class="forte">${esc(c.nome || "Sem nome")}</span>
-        ${c.telefone ? `<span class="linha pequeno suave" style="gap:8px">${icone("telefone", "ic--sm")}${Fomito.mascaraTelefone(c.telefone)}</span>` : ""}
+        ${c.telefone ? `<span class="linha pequeno suave gap-8">${icone("telefone", "ic--sm")}${Fomito.mascaraTelefone(c.telefone)}</span>` : ""}
         <span class="pequeno suave">${r.por === "qr" ? `Pedido de <b>${esc(r.nome || "cliente")}</b> pelo QR Code da mesa` : r.por === "caixa" ? `Lançado pelo caixa${r.quem ? ` (${esc(r.quem)})` : ""}` : `Lançado por ${esc(r.quem || "garçom")}`} · ${c.rodadas.length} ${c.rodadas.length > 1 ? "pedidos" : "pedido"} na mesa · conta até o momento ${moeda(cmd.totalComServico(c))}${cmd.servico(c)?.valor ? " com serviço" : ""}</span>
       </div>
       <div class="ficha-bloco">
@@ -211,7 +211,7 @@ function abrirRodada(mesa, i) {
           return `
             <div class="item-pedido">
               ${prod ? Fomito.foto(prod, 40) : ""}
-              <div class="pilha" style="gap:1px;flex:1;min-width:0">
+              <div class="pilha flex-1 min-0" style="gap:1px">
                 <span class="forte">${it.qtd}× ${esc(it.nome || prod?.nome || "Item")}</span>
                 ${Fomito.ajustesItemHtml(it, { completo: true })}
               </div>
@@ -286,7 +286,7 @@ function renderComandas() {
             <div class="entre"><span class="pequeno fraco">Mesa</span><span class="tag tag--${cor[s]}">${texto[s]}</span></div>
             <strong>${String(i + 1).padStart(2, "0")}</strong>
             <span class="preco pequeno">${c ? moeda(cmd.totalComServico(c)) : "—"}</span>
-            ${c?.rodadas.some((r) => r.por === "qr") ? `<span class="pequeno fraco linha" style="gap:4px">${icone("grade", "ic--sm")}Pedido pelo QR</span>` : ""}
+            ${c?.rodadas.some((r) => r.por === "qr") ? `<span class="pequeno fraco linha gap-4">${icone("grade", "ic--sm")}Pedido pelo QR</span>` : ""}
           </button>`;
       }).join("")}
     </div>
@@ -302,11 +302,11 @@ function renderComandas() {
                 <tr class="linha-clicavel" data-ver-comanda="${f.numero}" title="Ver os detalhes da comanda">
                   <td class="num forte">#${f.numero}</td>
                   <td style="white-space:nowrap">${cmd.mesaTexto(f.mesa)}${f.nome ? `<div class="pequeno fraco">${f.nome}</div>` : ""}</td>
-                  <td class="num suave" style="white-space:nowrap">${cmd.hora(f.abertaEm)} – ${cmd.hora(f.fechadaEm)}</td>
+                  <td class="num suave sem-quebra">${cmd.hora(f.abertaEm)} – ${cmd.hora(f.fechadaEm)}</td>
                   <td class="num">${cmd.qtdItens(f)} <span class="fraco">em ${f.rodadas.length} ${f.rodadas.length > 1 ? "pedidos" : "pedido"}</span></td>
                   <td>${formas[f.forma] || (f.forma === "misto" ? "Mais de uma forma" : "-")}</td>
                   <td class="dir preco">${moeda(f.total)}</td>
-                </tr>`).join("") || `<tr><td colspan="6" class="suave" style="text-align:center;padding:24px">Nenhuma comanda fechada hoje.</td></tr>`}
+                </tr>`).join("") || `<tr><td colspan="6" class="suave centro" style="padding:24px">Nenhuma comanda fechada hoje.</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -331,7 +331,7 @@ function blocoQrMesa() {
   return `
     <div class="qr-mesa">
       <div class="qr-mesa__cartao"><img src="/api/mesas/${m.numero}/qr.svg" width="132" height="132" alt="QR Code da ${Fomito.comandas.mesaTexto(m.numero)}"><b>${Fomito.comandas.mesaTexto(m.numero)}</b><span>Aponte a câmera para fazer o pedido</span></div>
-      <div class="pilha" style="gap:8px">
+      <div class="pilha gap-8">
         <select class="input" id="qrMesa" aria-label="Escolher a mesa">${mesas.map((x) => `<option value="${x.numero}" ${x.numero === m.numero ? "selected" : ""}>${Fomito.comandas.mesaTexto(x.numero)}</option>`).join("")}</select>
         <code class="qr-mesa__link">${endereco}</code>
         <a class="btn btn--contorno btn--sm" href="../cliente/?m=${m.codigo}" target="_blank" rel="noopener">${icone("externo", "ic--sm")} Testar como cliente</a>
@@ -384,7 +384,7 @@ function abrirComandaFechada(numero, comanda, movimentosDoDia) {
   camada.className = "sobreposicao sobreposicao--centro";
   camada.innerHTML = `
     <div class="folha folha--detalhe-comanda">
-      <div class="folha__topo"><div class="pilha" style="gap:0"><h2>${f.numero ? `Comanda #${f.numero}` : "Mesa liberada sem conta"}</h2><span class="linha pequeno suave" style="gap:8px;flex-wrap:wrap">${seloTipo("local")}<span>${cmd.mesaTexto(f.mesa)}${f.nome ? ` · ${f.nome}` : ""}${f.telefone ? ` · ${Fomito.mascaraTelefone(f.telefone)}` : ""}</span></span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+      <div class="folha__topo"><div class="pilha gap-0"><h2>${f.numero ? `Comanda #${f.numero}` : "Mesa liberada sem conta"}</h2><span class="linha pequeno suave gap-8 quebra">${seloTipo("local")}<span>${cmd.mesaTexto(f.mesa)}${f.nome ? ` · ${f.nome}` : ""}${f.telefone ? ` · ${Fomito.mascaraTelefone(f.telefone)}` : ""}</span></span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
 
       <div class="detalhe-grade">
         <div><span class="pequeno fraco">Aberta</span><span class="forte">${dataHora(f.abertaEm)}</span></div>
@@ -397,11 +397,11 @@ function abrirComandaFechada(numero, comanda, movimentosDoDia) {
 
       <div class="detalhe-bloco">
         <span class="rotulo">Pedidos</span>
-        <div class="lista-rolagem pilha" style="gap:8px">${f.rodadas.map((r, i) => `
+        <div class="lista-rolagem pilha gap-8">${f.rodadas.map((r, i) => `
           <div class="detalhe-rodada">
             <div class="entre pequeno"><span class="forte">${cmd.rotuloPedido(f, i)} · ${cmd.hora(r.hora)}</span><span class="fraco">${r.por === "qr" ? `Pedido de <b>${cmd.esc(r.nome || "cliente")}</b> pelo QR` : (r.quem ? `Lançado por ${cmd.esc(r.quem)}` : "Garçom")}</span></div>
             ${r.itens.map((it) => {
-              return `<div class="entre pequeno" style="align-items:flex-start"><span style="min-width:0">${it.qtd}× ${nomeItem(it)}${Fomito.ajustesItemHtml(it)}</span><span class="num">${moeda(valorItem(it))}</span></div>`;
+              return `<div class="entre pequeno alinha-topo"><span style="min-width:0">${it.qtd}× ${nomeItem(it)}${Fomito.ajustesItemHtml(it)}</span><span class="num">${moeda(valorItem(it))}</span></div>`;
             }).join("")}
           </div>`).join("")}</div>
         ${f.servico ? `<div class="entre pequeno"><span class="suave">Consumo</span><span class="num">${moeda(f.total - f.servico)}</span></div>

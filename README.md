@@ -66,6 +66,7 @@ public/
 - **Ações:** tudo que muda dados passa pelo servidor (`Fomito.acao`). Enquanto espera, os botões ficam travados para não sair pedido em dobro. Se der erro, a mensagem aparece na tela.
 - **Preços:** o servidor calcula o total com o cardápio dele e guarda o preço de cada item no pedido. Mudar o preço depois não altera pedido antigo.
 - **Caixa:** pagamento de mesa (garçom) e de entrega (motoboy) só entra com o caixa aberto. No dinheiro, o valor recebido é obrigatório e o troco é calculado no servidor. Correções nunca apagam o original.
+- **Aparência das telas:** cores, fontes, raios, componentes e ícones seguem o [`docs/qualidade/GUIA-DESIGN.md`](docs/qualidade/GUIA-DESIGN.md) (tokens em `public/compartilhado/css/tokens.css`, componentes e classes utilitárias em `base.css`); os textos seguem o [`docs/qualidade/GUIA-LINGUAGEM.md`](docs/qualidade/GUIA-LINGUAGEM.md).
 - **Fotos e logo:** o painel diminui a imagem antes de enviar; o servidor guarda no banco e serve em `/img/123`.
 
 ## Segurança

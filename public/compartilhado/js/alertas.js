@@ -549,7 +549,7 @@ window.Fomito = window.Fomito || {};
     const s = document.createElement("style");
     s.textContent = `
       .quadro-avisos { border-radius: var(--raio-md); background: var(--verde-claro); color: var(--verde-escuro); font-size: 12.5px; }
-      .quadro-avisos--atencao { background: var(--laranja-claro); color: #6B4A1F; border: 1px solid #F6D3A8; }
+      .quadro-avisos--atencao { background: var(--laranja-claro); color: var(--creme-texto); border: 1px solid var(--laranja-borda); }
       .quadro-avisos > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-weight: 500; }
       .quadro-avisos > summary::-webkit-details-marker { display: none; }
       .quadro-avisos__ver { margin-left: auto; white-space: nowrap; font-weight: 700; text-decoration: underline; }
@@ -558,10 +558,10 @@ window.Fomito = window.Fomito || {};
       .quadro-avisos__lista li { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; background: var(--superficie); border: 1px solid var(--borda); border-radius: 10px; padding: 8px 10px; }
       .quadro-avisos__lista b { min-width: 92px; }
       .quadro-avisos__ok { color: var(--verde-escuro); font-weight: 700; }
-      .quadro-avisos__alerta { color: #9A3412; font-weight: 700; }
+      .quadro-avisos__alerta { color: var(--laranja-escuro); font-weight: 700; }
       .quadro-avisos__lista .btn { margin-left: auto; }
       .quadro-avisos__tela { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-      .quadro-avisos__nota { margin: 0; color: var(--texto-suave, #5b5470); line-height: 1.45; }
+      .quadro-avisos__nota { margin: 0; color: var(--texto-suave); line-height: 1.45; }
       .quadro-avisos__botoes { display: flex; gap: 8px; flex-wrap: wrap; }`;
     document.head.appendChild(s);
   }

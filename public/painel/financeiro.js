@@ -306,11 +306,11 @@ function desenharMovimentacoes() {
         <label class="check-linha" title="Oculta da lista e dos totais os repasses (troco, envio ao cofre, depósito). O saldo dos caixas não é alterado."><input type="checkbox" data-check-mov="ignorarRepasses" ${f.ignorarRepasses ? "checked" : ""}> Ocultar repasses</label>
       </div>
       ${fin.erro ? `<p class="form-erro">${finEsc(fin.erro)}</p>` : ""}
-      ${!movSoDoDia() && f.periodo === "personalizado" && (!f.de || !f.ate) ? `<p class="suave" style="text-align:center;padding:20px">Selecione as datas inicial e final.</p>` : !e ? Fomito.carregando() : `
+      ${!movSoDoDia() && f.periodo === "personalizado" && (!f.de || !f.ate) ? `<p class="suave centro" style="padding:20px">Selecione as datas inicial e final.</p>` : !e ? Fomito.carregando() : `
         <div class="tabela-rolagem">
           <table class="tabela tabela--extrato">
             <thead><tr><th>Data</th><th>Lançamento</th><th>Caixa</th><th>Por</th><th class="dir">Valor</th></tr></thead>
-            <tbody>${e.itens.map((m) => linhaMov(m)).join("") || `<tr><td colspan="5" class="suave" style="text-align:center;padding:28px">Nenhum lançamento neste período com estes filtros.</td></tr>`}</tbody>
+            <tbody>${e.itens.map((m) => linhaMov(m)).join("") || `<tr><td colspan="5" class="suave centro" style="padding:28px">Nenhum lançamento neste período com estes filtros.</td></tr>`}</tbody>
           </table>
         </div>
         ${e.mais ? `<p class="pequeno fraco">Exibindo os 1.000 lançamentos mais recentes. Reduza o período para ver os demais.</p>` : ""}
@@ -371,7 +371,7 @@ function cartaoCategorias() {
             ${lista.filter((k) => k.grupo === g).map((k) => `
               <div class="fin-cat ${k.ativo ? "" : "fin-cat--inativa"}">
                 <span>${finEsc(k.nome)}${k.codigo ? ` <span class="tag tag--cinza" title="O sistema registra lançamentos nesta categoria automaticamente (vendas, taxa de entrega, convênio)">Automática</span>` : ""}${k.ativo ? "" : ` <span class="tag tag--cinza">Inativa</span>`}</span>
-                <span class="linha" style="gap:10px"><span class="pequeno fraco" style="white-space:nowrap">${k.usos} ${k.usos === 1 ? "uso" : "usos"}</span><button class="btn-icone btn-icone--sm" data-editar-categoria="${k.id}" aria-label="Editar ${finEsc(k.nome)}" title="Editar ${finEsc(k.nome)}">${icone("editar", "ic--sm")}</button></span>
+                <span class="linha gap-10"><span class="pequeno fraco sem-quebra">${k.usos} ${k.usos === 1 ? "uso" : "usos"}</span><button class="btn-icone btn-icone--sm" data-editar-categoria="${k.id}" aria-label="Editar ${finEsc(k.nome)}" title="Editar ${finEsc(k.nome)}">${icone("editar", "ic--sm")}</button></span>
               </div>`).join("")}
           </div>`).join("")}
       </div>`;
@@ -385,14 +385,14 @@ function cartaoCategorias() {
 
 /** A aba Caixas de Configurações: a tabela dos caixas e as categorias */
 /** Carregando, ou o erro com "Tentar de novo" (Configurações › Caixas e Pagamentos) */
-const cadastroSemDados = (erro) => `<div class="card painel-card">${erro ? `<div class="entre" style="gap:12px;flex-wrap:wrap"><p class="form-erro" style="margin:0">${finEsc(erro)}</p><button type="button" class="btn btn--contorno btn--sm" data-recarregar-cfg>${icone("relogio", "ic--sm")} Tentar de novo</button></div>` : Fomito.carregando()}</div>`;
+const cadastroSemDados = (erro) => `<div class="card painel-card">${erro ? `<div class="entre gap-12 quebra"><p class="form-erro margem-0">${finEsc(erro)}</p><button type="button" class="btn btn--contorno btn--sm" data-recarregar-cfg>${icone("relogio", "ic--sm")} Tentar de novo</button></div>` : Fomito.carregando()}</div>`;
 function abaCaixasCfg() {
   if (!fin.contas) return cadastroSemDados(fin.erro);
   return `
     <div class="card painel-card">
       <div class="painel-card__topo">
         <h3>Caixas</h3>
-        <span class="linha" style="gap:8px">
+        <span class="linha gap-8">
           ${souAdmin() ? `<button type="button" class="btn btn--contorno btn--sm" data-ir-equipe-perfis title="Ajustar a diferença do fechamento, ver saldos e dar desconto ficam nos perfis da equipe">${icone("equipe", "ic--sm")} Permissões</button>` : ""}
           <button class="btn btn--primario btn--sm" data-nova-conta>${icone("mais", "ic--sm")} Novo caixa</button>
         </span>
@@ -400,7 +400,7 @@ function abaCaixasCfg() {
       <div class="tabela-rolagem">
         <table class="tabela cfg-tabela cfg-tabela--caixas">
           <thead><tr><th>Caixa</th><th>Tipo</th><th>Quem usa</th><th>Formas que entram</th><th>Situação</th><th></th></tr></thead>
-          <tbody>${finContas().map(linhaCaixaCfg).join("") || `<tr><td colspan="6" class="suave" style="text-align:center;padding:24px">Nenhum caixa cadastrado.</td></tr>`}</tbody>
+          <tbody>${finContas().map(linhaCaixaCfg).join("") || `<tr><td colspan="6" class="suave centro" style="padding:24px">Nenhum caixa cadastrado.</td></tr>`}</tbody>
         </table>
       </div>
     </div>
@@ -653,7 +653,7 @@ async function janelaDetalheMov(id) {
     </div>
     ${blocoPagamento}
     ${secaoComprovantes(m, cancelado)}
-    <div class="pilha" style="gap:6px"><span class="pequeno forte">Histórico</span><ul class="fin-historico">${historico}</ul></div>
+    <div class="pilha gap-6"><span class="pequeno forte">Histórico</span><ul class="fin-historico">${historico}</ul></div>
     ${!podeMexer && !cancelado && motivoSistema ? `<p class="pequeno fraco">${motivoSistema}</p>` : ""}
     ${devolucaoPedido && !cancelado ? `<p class="pequeno fraco">Esta devolução faz parte do cancelamento do pedido #${finEsc(m.pedido ?? m.detalhes?.pedido ?? "")} e não pode ser cancelada aqui.</p>` : ""}
     ${podeMexer ? `
@@ -764,7 +764,7 @@ function secaoComprovantes(m, cancelado) {
       <span class="fin-anexo__quem">${a.status !== "ativo" ? `Removido por ${finEsc(a.removido?.por || "-")}: ${finEsc(a.removido?.motivo || "")}` : `${finEsc(a.por || "-")} · ${horaFin(a.em)}`}</span>
     </a>`;
   return `
-    <div class="pilha fin-comprovantes" style="gap:8px">
+    <div class="pilha fin-comprovantes gap-8">
       <span class="pequeno forte">Comprovantes${m.repasse ? " <span class=\"fraco\" style=\"font-weight:500\">(as duas partes do repasse exibem os mesmos)</span>" : ""}</span>
       ${ativos.length ? `<div class="fin-anexos">${ativos.map(tile).join("")}</div>` : `<p class="pequeno fraco">Nenhum comprovante.</p>`}
       ${tirados.length ? `<details class="fin-tirados"><summary class="pequeno suave">${tirados.length} ${tirados.length === 1 ? "removido" : "removidos"} (mantidos no histórico)</summary><div class="fin-anexos">${tirados.map(tile).join("")}</div></details>` : ""}
@@ -827,7 +827,7 @@ function janelaConta(id) {
       <div class="campo"><label for="ctSaldo">Saldo inicial</label><div class="campo-moeda"><span>R$</span><input id="ctSaldo" class="input" inputmode="decimal" placeholder="0,00" value="${k?.saldoInicial ? (k.saldoInicial < 0 ? "-" : "") + campoCentavos(k.saldoInicial) : ""}"></div><span class="pequeno fraco">Valor existente no dia em que o caixa começou a ser usado.</span></div>
       <div class="campo"><label for="ctData">Data do saldo inicial</label><input id="ctData" type="date" class="input" value="${k?.dataSaldoInicial || diaHoje()}" max="${diaHoje()}"></div>
     </div>`}
-    <div class="pilha" style="gap:10px">
+    <div class="pilha gap-10">
       <label class="config-pag check-linha"><span>Controlar abertura e fechamento (contagem do dinheiro na abertura e no fechamento)</span><input type="checkbox" id="ctSessao" ${(k ? k.controlaSessao : comSessaoPadrao(tipo)) ? "checked" : ""}></label>
       <label class="config-pag check-linha"><span>Permitir saldo negativo</span><input type="checkbox" id="ctNegativo" ${k?.permiteNegativo ? "checked" : ""}></label>
       <label class="config-pag check-linha"><span>Permitir que o atendente veja e use este caixa</span><input type="checkbox" id="ctAtendente" ${(k ? k.atendente : true) ? "checked" : ""}></label>
@@ -840,7 +840,7 @@ function janelaConta(id) {
     </div>
     <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} ${k ? "Salvar caixa" : "Criar caixa"}</button>
     ${k && k.ativo ? `<button class="btn btn--perigo-texto btn--bloco" data-ok="excluir">${icone("lixo", "ic--sm")} Excluir caixa</button>
-      <p class="pequeno fraco" style="text-align:center">O caixa precisa estar fechado e com saldo zero. Se já tiver movimentos, ele será desativado: deixa de aparecer nas opções, mas o extrato e os fechamentos são mantidos.</p>` : ""}`,
+      <p class="pequeno fraco centro">O caixa precisa estar fechado e com saldo zero. Se já tiver movimentos, ele será desativado: deixa de aparecer nas opções, mas o extrato e os fechamentos são mantidos.</p>` : ""}`,
   async (c, erro, acao) => {
     if (acao === "excluir") {
       if (!(await Fomito.confirmar(`Excluir ${k.nome}?`, k.temMovimento ? "Este caixa já possui movimentos e será desativado. O histórico será mantido." : "Este caixa não possui movimentos e será excluído definitivamente.", k.temMovimento ? "Desativar" : "Excluir"))) return false;

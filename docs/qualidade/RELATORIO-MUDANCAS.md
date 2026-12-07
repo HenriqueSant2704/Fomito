@@ -5907,3 +5907,43 @@ Conferência visual em 1280, 1366 e 390 px (Produtos, ordem, editor, Categorias,
 ### Testes
 - Nenhum teste conferia os textos, classes ou a tabela mudados.
 - Suíte inteira: **888 testes, todos passando** (`ℹ tests 888 · pass 888 · fail 0`; os 3 a mais são os do menu recolhível).
+
+## Design · lote 4: cores, tamanhos e o guia (07/12)
+
+Só código de estilo: nenhuma regra, rota ou dado mudou. Visão geral e Relatórios (o CSS `.grafico`, `.barra-cat`, `.divisao-canal`, `.ranking`, `.ult-cliente`, `.variacao`, `.rel-*`, e `relatorios.js`) ficaram de fora, com o outro agente.
+
+### O que mudou
+- **Guia novo:** [`docs/qualidade/GUIA-DESIGN.md`](GUIA-DESIGN.md) (uma página: cores por sentido, escala de fontes, raios, utilitárias, componentes, ícones, termos e a conferência antes de publicar), citado no `README.md`.
+- **Tokens novos** (`tokens.css`): `--verde-azulado` (+ `-claro`, `-borda`; Pix e mesa nos caixas e movimentações, antes `#0F766E` fixo em 5 lugares), `--estrela` (antes `#F5A524` em 12 lugares), `--whatsapp`, `--amarelo` (ponto de atenção) e as bordas dos avisos por sentido (`--verde-borda`, `--vermelho-borda`, `--amarelo-borda`, `--laranja-borda`, `--creme-borda`) e `--creme-texto`.
+- **Cores escritas à mão viraram tokens, um tom por sentido** (`base.css`, `painel.css`, `cliente.css`, `garcom.css`, `motoboy.css`): 90 cores e 18 `rgba` trocados; os vários tons de cada sentido (ex.: verde `#16A34A`/`#15803D`/`#18794E`; borda creme `#F6E3CA`/`#EBD3B3`; atenção `#B45309`/`#8A6100`) ficaram num só. Nos scripts: pontos de cor de Avaliações e de Clientes (`avaliacoes.js`, `clientes.js`), o quadro de avisos (`alertas.js`) e a faixa de conexão (`api.js`, com a cor antiga como reserva, porque a faixa aparece até sem o CSS).
+- **Fallbacks errados corrigidos:** 80 `var(--x, …)` com o token existente perderam a reserva (ex.: `var(--amarelo-escuro, #8A6100)`, que nem era o tom do token); 3 variáveis que não existiam viraram a certa (`--fundo-suave` → `--superficie-2`, `--raio` → `--raio-md`).
+- **Cardápio do cliente seguindo a marca:** o creme dos avisos (troco, convite para avaliar) sai da cor de destaque da marca (`color-mix` com `--laranja`), o degradê da vitrine usa `--roxo-escuro` e a etapa feita do checkout (linha e círculo) usa a cor da marca (antes verde).
+- **"Todas" de Avaliações** na cor da marca (`chip-forma`, desde o lote 2; o `#4B2B8F` fixo saiu).
+- **Escala de fontes 11/12/13/14/15/18/22/28:** 156 tamanhos trocados pelo vizinho da escala (ex.: 11,5 → 12; 12,5 → 13; 13,5 → 14; 16 → 15; 17, 19 e 20 → 18; 24 → 22; 26 e 30 → 28). Ficaram o 16 dos campos no celular (o celular não aproxima a tela ao tocar), o 38 da nota grande do cliente e o 40 do Portal.
+- **Raios pelos tokens:** 70 raios fixos (6 a 28 px e 99/999 px) viraram `--raio-sm/md/lg/xl/pill`; ficaram os detalhes de 2 a 4 px e os círculos (50%).
+- **Classes utilitárias** (`base.css`, no fim): `gap-0/2/4/6/8/10/12/16`, `flex-1`, `flex-none`, `min-0`, `quebra`, `sem-quebra`, `centro`, `a-direita`, `alinha-centro/topo/fim`, `largura-total`, `margem-0` (com `!important`, porque fazem o papel do `style`). 348 declarações em 209 `style=""` dos scripts das telas viraram classe.
+
+### Ficaram de propósito
+O branco do texto sobre cor (`#fff`), a tinta do cupom impresso e o editor do cupom, os balões que imitam o WhatsApp, as cores de cada perfil da Equipe, as cores da marca que o dono escolhe (sugestões e prévia em Configurações › Marca), a tela de erro do `api.js` (aparece antes do CSS) e o que é da Visão geral e dos Relatórios.
+
+### Medidas (antes → depois)
+
+| Medida | Antes | Depois |
+|---|---|---|
+| Cores fixas em CSS/JS das telas (fora tokens, ilustrações e Relatórios), sem contar `#fff`/`#000` | 246 | 72 (as de propósito, acima) |
+| `painel.css` / `cliente.css` / `base.css` / `garcom.css` / `motoboy.css` (todas as cores fixas) | 136 / 45 / 53 / 25 / 10 | 69 / 23 / 20 / 1 / 4 |
+| Fallbacks `var(--x, …)` de token existente ou de variável inexistente | 83 | 0 (ficaram só os de variável local, como `--cor` e `--largura`, e o `.grafico` da Visão geral) |
+| Tamanhos de fonte diferentes (fora Visão geral e Relatórios) | 26 | 11 (a escala de 8 + 16, 38 e 40) |
+| Raios fixos de 6 px para cima | 70 | 0 |
+| `style=""` em todas as telas | 376 | 166 |
+
+### Conferência visual antes/depois
+- 106 capturas em 1280 e 390 px antes e depois do lote (as mesmas telas da auditoria): nenhuma página rola para o lado, nenhum erro de JavaScript, nenhum item novo fora da tela. As tabelas que já rolavam dentro do cartão no celular mudaram poucos pixels de largura (ex.: Comandas 471 → 484 px), pela fonte do cabeçalho (11,5 → 12).
+- As classes utilitárias foram conferidas à parte: os estilos calculados de todos os elementos visíveis em 50 telas (painel, garçom, motoboy e cliente, em 1280 e 390 px) ficaram **idênticos** antes e depois da troca dos `style=""`.
+
+### Guias de operação
+Nenhum nome de botão ou caminho mudou neste lote. O guia novo de design fica em `docs/qualidade/GUIA-DESIGN.md`.
+
+### Testes
+- `test/convenio-credito.test.js`: o valor "Já usado em compras" passou de `style="white-space:nowrap"` para a classe `sem-quebra`; o teste continua conferindo a linha e o valor "− R$ 15,00" no extrato.
+- Suíte inteira: **888 testes, todos passando** (`ℹ tests 888 · pass 888 · fail 0`).

@@ -386,9 +386,9 @@ function abrirProduto(id) {
     </div>
 
     <footer class="rodape-fixo">
-      <div class="linha" style="gap:12px">
+      <div class="linha gap-12">
         <div class="qtd"><button data-q="-1" aria-label="Diminuir">${icone("menos", "ic--sm")}</button><span id="qtdProduto">1</span><button data-q="1" aria-label="Aumentar">${icone("mais", "ic--sm")}</button></div>
-        <button class="btn btn--primario" id="adicionar" style="flex:1;justify-content:space-between;height:48px" ${p.esgotado ? "disabled" : ""}>${p.esgotado ? "Esgotado no momento" : "Adicionar"} <span id="precoProduto" class="num"></span></button>
+        <button class="btn btn--primario flex-1" id="adicionar" style="justify-content:space-between;height:48px" ${p.esgotado ? "disabled" : ""}>${p.esgotado ? "Esgotado no momento" : "Adicionar"} <span id="precoProduto" class="num"></span></button>
       </div>
     </footer>`;
 
@@ -625,7 +625,7 @@ function blocoRecebimento() {
   if (estado.modo === "retirada") return `
     <div class="bloco recebimento">
       <span class="recebimento__icone">${icone("loja")}</span>
-      <div class="pilha" style="gap:1px;flex:1;min-width:0"><span class="rotulo">Retirada</span><span class="forte">${comandas.esc(estado.cliente.nome)}</span><span class="pequeno suave">${clientes.formatarTelefone(estado.cliente.telefone)}</span></div>
+      <div class="pilha flex-1 min-0" style="gap:1px"><span class="rotulo">Retirada</span><span class="forte">${comandas.esc(estado.cliente.nome)}</span><span class="pequeno suave">${clientes.formatarTelefone(estado.cliente.telefone)}</span></div>
       <button class="link" data-voltar-etapa>Alterar</button>
     </div>`;
   const c = estado.cliente;
@@ -633,7 +633,7 @@ function blocoRecebimento() {
   return `
     <div class="bloco recebimento">
       <span class="recebimento__icone">${icone("entrega")}</span>
-      <div class="pilha" style="gap:1px;flex:1;min-width:0"><span class="rotulo">Entregar em · ${e.apelido}</span><span class="forte">${clientes.textoEndereco(e)}</span><span class="pequeno suave">${comandas.esc(c.nome)} · ${clientes.formatarTelefone(c.telefone)}</span></div>
+      <div class="pilha flex-1 min-0" style="gap:1px"><span class="rotulo">Entregar em · ${e.apelido}</span><span class="forte">${clientes.textoEndereco(e)}</span><span class="pequeno suave">${comandas.esc(c.nome)} · ${clientes.formatarTelefone(c.telefone)}</span></div>
       <button class="link" data-voltar-etapa>Alterar</button>
     </div>`;
 }
@@ -725,7 +725,7 @@ function cartaoQuemEsta() {
   return `
     <div class="cliente-topo">
       <span class="cliente-topo__avatar">${iniciais(c.nome)}</span>
-      <div class="pilha" style="gap:0;flex:1;min-width:0">
+      <div class="pilha gap-0 flex-1 min-0">
         <span class="forte">${comandas.esc(c.nome)}</span>
         <span class="pequeno suave">${clientes.formatarTelefone(c.telefone)}</span>
       </div>
@@ -765,7 +765,7 @@ function blocoCliente() {
     <div class="bloco">
       <h3 class="bloco__titulo">${icone("pin")} Entregar em</h3>
       ${topo}
-      <div class="pilha" style="gap:8px" id="enderecos">
+      <div class="pilha gap-8" id="enderecos">
         ${c.enderecos.map((e) => `
           <div class="endereco-linha">
             <button class="opcao ${e.id === estado.enderecoId ? "ativa" : ""}" data-endereco="${e.id}">
@@ -846,7 +846,7 @@ function blocoPagamento() {
   return `
     <div class="bloco">
       <h3 class="bloco__titulo">${icone("dinheiro")} Pagamento <small>${estado.modo === "retirada" ? "na retirada" : "na entrega"}</small></h3>
-      <div class="pilha" style="gap:8px" id="formasPagamento">
+      <div class="pilha gap-8" id="formasPagamento">
         ${Fomito.formasDoCanal("online").map((f) => `
           <button class="opcao ${estado.pagamento === f.id ? "ativa" : ""}" data-pag="${f.id}">
             <span class="opcao__icone">${icone(f.icone)}</span>
@@ -1014,7 +1014,7 @@ function renderRodapeCheckout() {
   }
   $("#rodapeCheckout").innerHTML = `
     ${linhasResumo()}
-    ${!podePedirAgora() ? `<span class="troco__erro" style="text-align:center">${avisoFechada()}</span>` : ""}
+    ${!podePedirAgora() ? `<span class="troco__erro centro">${avisoFechada()}</span>` : ""}
     <button class="btn btn--primario btn--bloco" id="confirmar" ${podeConfirmar() ? "" : "disabled"}>
       ${estado.modo === "entrega" ? "Confirmar pedido" : estado.modo === "retirada" ? "Confirmar pedido para retirar" : minhaComanda() ? "Adicionar à comanda" : estado.mesaQR && comandas.daMesa(estado.mesaQR)?.trancada ? "Entrar na comanda e enviar para a cozinha" : "Abrir comanda e enviar para a cozinha"}
     </button>`;
@@ -1103,7 +1103,7 @@ function renderMinhaComanda() {
       <div class="comanda-cliente">
         <div class="comanda-cliente__topo">
           <span class="comanda-cliente__icone">${icone("mesa")}</span>
-          <div class="pilha" style="gap:0;flex:1;min-width:0"><span class="rotulo">Sua comanda</span><strong>${comandas.mesaTexto(c.mesa)}</strong></div>
+          <div class="pilha gap-0 flex-1 min-0"><span class="rotulo">Sua comanda</span><strong>${comandas.mesaTexto(c.mesa)}</strong></div>
           <span class="tag tag--${c.pediuConta ? "laranja" : "verde"}">${c.pediuConta ? "Conta pedida" : "Aberta"}</span>
         </div>
         <div class="comanda-cliente__info">
@@ -1127,7 +1127,7 @@ function renderMinhaComanda() {
       <div class="comanda-cliente">
         <div class="comanda-cliente__topo">
           <span class="comanda-cliente__icone">${icone("mesa")}</span>
-          <div class="pilha" style="gap:0;flex:1;min-width:0"><span class="rotulo">Sua comanda</span><strong>${comandas.mesaTexto(t.mesa)}</strong></div>
+          <div class="pilha gap-0 flex-1 min-0"><span class="rotulo">Sua comanda</span><strong>${comandas.mesaTexto(t.mesa)}</strong></div>
           <span class="tag tag--${rs.pediuConta ? "laranja" : "verde"}">${rs.pediuConta ? "Conta pedida" : "Aberta"}</span>
         </div>
         <div class="comanda-cliente__info">
@@ -1291,7 +1291,7 @@ function renderAcompanhamento() {
     <div class="card conta-pedidos" title="Seus pedidos ficam salvos na sua conta, em qualquer aparelho.">${cartaoQuemEsta()}</div>` : `
     <div class="card conta-pedidos conta-pedidos--entrar conta-pedidos--bloqueio">
       <span class="conta-pedidos__icone">${icone("cadeado")}</span>
-      <div class="pilha" style="gap:4px;align-items:center;text-align:center">
+      <div class="pilha gap-4 alinha-centro centro">
         <span class="forte">Para ver os seus pedidos, entre na sua conta</span>
       </div>
       <button class="btn btn--primario btn--bloco" data-entrar-cliente="pedidos" title="Entre com o seu celular e a sua senha. Seus pedidos e avaliações ficam salvos na conta, em qualquer aparelho.">Entrar</button>
@@ -1302,7 +1302,7 @@ function renderAcompanhamento() {
   const mensagem = emAndamento ? `Olá! Sobre o meu pedido #${emAndamento.num}.` : c ? `Olá! Estou na ${comandas.mesaTexto(c.mesa)}.` : "Olá! Vim pelo cardápio digital.";
   const fale = contato ? `
     <div class="card fale-loja">
-      <div class="pilha" style="gap:2px"><span class="forte">Precisa de ajuda?</span><span class="pequeno suave">Fale com ${comandas.esc(Fomito.config.ler().marca.nome)} por telefone ou WhatsApp.</span></div>
+      <div class="pilha gap-2"><span class="forte">Precisa de ajuda?</span><span class="pequeno suave">Fale com ${comandas.esc(Fomito.config.ler().marca.nome)} por telefone ou WhatsApp.</span></div>
       <div class="loja__contato">${botoesContato(contato, mensagem)}</div>
     </div>` : "";
   const convite = conviteAvaliar();
@@ -1469,7 +1469,7 @@ const ICONE_TIPO = { entrega: "entrega", retirada: "loja", comanda: "mesa" };
 
 function listaAnteriores(lista) {
   return `
-    <div class="pilha" style="gap:10px">
+    <div class="pilha gap-10">
       <span class="rotulo">Pedidos anteriores</span>
       ${lista.map((a) => {
         const cancelado = a.p?.status === "cancelado";
@@ -1481,8 +1481,8 @@ function listaAnteriores(lista) {
         return `
         <button class="card anterior" data-ver-pedido="${a.chave}">
           <span class="anterior__icone">${icone(ICONE_TIPO[a.tipo], "ic--sm")}</span>
-          <div class="pilha" style="gap:0;flex:1;min-width:0;text-align:left"><span class="forte">${titulo}</span><span class="pequeno suave">#${numero} · ${dataHora(a.data)} · ${itens} ${itens === 1 ? "item" : "itens"}</span>${cancelado && a.p.motivoCancelamento ? `<span class="pequeno anterior__motivo">Motivo: ${String(a.p.motivoCancelamento).replace(/&/g, "&amp;").replace(/</g, "&lt;")}</span>` : ""}</div>
-          <div class="pilha" style="gap:2px;align-items:flex-end"><span class="num forte">${moeda(total)}</span><span class="tag tag--${tag[0]}">${tag[1]}</span>${cancelado ? "" : seloAvaliacao(a.chave)}</div>
+          <div class="pilha gap-0 flex-1 min-0" style="text-align:left"><span class="forte">${titulo}</span><span class="pequeno suave">#${numero} · ${dataHora(a.data)} · ${itens} ${itens === 1 ? "item" : "itens"}</span>${cancelado && a.p.motivoCancelamento ? `<span class="pequeno anterior__motivo">Motivo: ${String(a.p.motivoCancelamento).replace(/&/g, "&amp;").replace(/</g, "&lt;")}</span>` : ""}</div>
+          <div class="pilha gap-2 alinha-fim"><span class="num forte">${moeda(total)}</span><span class="tag tag--${tag[0]}">${tag[1]}</span>${cancelado ? "" : seloAvaliacao(a.chave)}</div>
           <span class="anterior__seta">${icone("seta", "ic--sm")}</span>
         </button>`;
       }).join("")}
@@ -1690,7 +1690,7 @@ function botoesContato(c, mensagem) {
   /* Uma caixa só: o número (tocar liga) e, à direita, o ícone do WhatsApp (abre a conversa) */
   return `
     <div class="contato">
-      <a class="contato__tel" href="${c.ligar}" aria-label="Ligar para ${c.texto}">${icone("telefone", "ic--sm")}<span class="pilha" style="gap:0"><span class="contato__rotulo">Telefone</span><b>${c.texto}</b></span></a>
+      <a class="contato__tel" href="${c.ligar}" aria-label="Ligar para ${c.texto}">${icone("telefone", "ic--sm")}<span class="pilha gap-0"><span class="contato__rotulo">Telefone</span><b>${c.texto}</b></span></a>
       <a class="contato__zap" href="${c.zap}?text=${encodeURIComponent(mensagem)}" target="_blank" rel="noopener" aria-label="Chamar no WhatsApp" title="Chamar no WhatsApp">${icone("whatsapp")}</a>
     </div>`;
 }
@@ -1940,7 +1940,7 @@ function renderPerfil() {
   if (perfil.tela === "inicio") el.innerHTML = `
     <div class="perfil__cabeca">
       <span class="perfil__avatar">${comandas.esc(iniciais(c.nome))}</span>
-      <div class="pilha" style="gap:2px;min-width:0"><strong class="perfil__nome">${comandas.esc(c.nome)}</strong><span class="pequeno suave">Conectado por mais ${min} min neste aparelho</span></div>
+      <div class="pilha gap-2 min-0"><strong class="perfil__nome">${comandas.esc(c.nome)}</strong><span class="pequeno suave">Conectado por mais ${min} min neste aparelho</span></div>
     </div>
     <div class="bloco">
       <h3 class="bloco__titulo">${icone("usuario")} Meus dados</h3>
@@ -2129,7 +2129,7 @@ function cartaoComentario(c, { itens = true } = {}) {
     <article class="comentario">
       <header class="comentario__topo">
         <span class="comentario__avatar">${escA(iniciais(c.nome))}</span>
-        <div class="pilha" style="gap:1px;min-width:0;flex:1"><b class="comentario__nome">${escA(c.nome)}</b><span class="comentario__meta">${Fomito.estrelas(c.nota, { classe: "estrelas--p" })}<span>${Fomito.avaliacoes.quando(c.em)}</span></span></div>
+        <div class="pilha min-0 flex-1" style="gap:1px"><b class="comentario__nome">${escA(c.nome)}</b><span class="comentario__meta">${Fomito.estrelas(c.nota, { classe: "estrelas--p" })}<span>${Fomito.avaliacoes.quando(c.em)}</span></span></div>
       </header>
       <p class="comentario__texto">${escA(c.texto)}</p>
       ${itens && c.itens?.length ? `<span class="comentario__pediu">Pediu: ${c.itens.map((i) => escA(i.nome)).join(", ")}</span>` : ""}
@@ -2175,7 +2175,7 @@ async function abrirComentarios(produto) {
         <div class="nota-geral__numero"><b>${Fomito.notaTexto(resumo.media)}</b>${Fomito.estrelas(resumo.media)}<span class="pequeno suave">${Fomito.qtdAvaliacoes(resumo.total)}${produto ? "" : " de pedidos"}</span></div>
         ${dist ? `<div class="nota-geral__barras">${[5, 4, 3, 2, 1].map((n) => `<div class="barra-nota"><span>${n}</span>${ESTRELA_MINI}<span class="barra-nota__trilho"><span style="width:${resumo.total ? Math.round((dist[n - 1] / resumo.total) * 100) : 0}%"></span></span></div>`).join("")}</div>` : `<span class="pequeno suave">${escA(nome || "")}</span>`}
       </div>
-      <div class="pilha lista-comentarios" style="gap:0">${Fomito.carregando("Carregando os comentários…")}</div>
+      <div class="pilha lista-comentarios gap-0">${Fomito.carregando("Carregando os comentários…")}</div>
     </div>`;
   document.body.appendChild(camada);
   camada.addEventListener("click", (e) => { if (e.target === camada || e.target.closest("[data-fechar]")) camada.remove(); });
@@ -2244,7 +2244,7 @@ function conviteAvaliar() {
   if (!a) return "";
   return `
     <div class="card convite-avaliar${a.chave === alvoAvaliacao ? " convite-avaliar--alvo" : ""}" id="conviteAvaliar">
-      <div class="pilha" style="gap:2px">
+      <div class="pilha gap-2">
         <span class="rotulo">${a.rotulo} ${Fomito.avaliacoes.quando(a.fim)}</span>
         <b class="convite-avaliar__titulo">Como estava o seu pedido?</b>
       </div>

@@ -59,14 +59,14 @@ function abaProdutos() {
           ${lista.map((p, i) => `
             <tr class="linha-clicavel" data-editar-produto="${p.id}">
               ${ordenar ? celulaOrdemProduto(p, i, lista.length) : ""}
-              <td data-rotulo="Produto"><div class="linha" style="gap:12px">${Fomito.foto(p, 44)}<div style="min-width:0"><div class="forte produto-nome">${p.nome}${p.destaque ? `<span class="tag tag--laranja">Mais pedido</span>` : ""}${p.online === false ? `<span class="tag tag--cinza">Somente na loja</span>` : ""}${p.cozinha === false ? `<span class="tag tag--verde" title="Não vai para a cozinha: pode ser vendido direto na Frente de caixa">Venda direta</span>` : ""}</div><div class="pequeno suave corta">${p.desc}</div></div></div></td>
+              <td data-rotulo="Produto"><div class="linha gap-12">${Fomito.foto(p, 44)}<div style="min-width:0"><div class="forte produto-nome">${p.nome}${p.destaque ? `<span class="tag tag--laranja">Mais pedido</span>` : ""}${p.online === false ? `<span class="tag tag--cinza">Somente na loja</span>` : ""}${p.cozinha === false ? `<span class="tag tag--verde" title="Não vai para a cozinha: pode ser vendido direto na Frente de caixa">Venda direta</span>` : ""}</div><div class="pequeno suave corta">${p.desc}</div></div></div></td>
               <td class="suave" data-rotulo="Categoria">${nomeCategoria(p.cat)}</td>
               <td data-rotulo="${estoqueLigado() ? "Ficha técnica" : "Ingredientes"}">${seloFicha(p)}</td>
               <td class="suave pequeno" data-rotulo="Adicionais">${Fomito.adicionaisDo(p).length || "-"}</td>
               <td class="dir preco" data-rotulo="Preço">${Fomito.precoVitrine(p)}${Fomito.temTamanhos(p) ? `<div class="pequeno suave" style="font-weight:400">${Fomito.tamanhosDo(p).length} ${Fomito.tamanhosDo(p).length === 1 ? "tamanho" : "tamanhos"}</div>` : ""}</td>
               <td data-rotulo="Disponível"><label class="interruptor" data-sem-abrir><input type="checkbox" data-disponivel="${p.id}" ${p.esgotado ? "" : "checked"}><span></span></label></td>
               <td class="dir" data-rotulo="Ações"><button class="btn-icone" aria-label="Editar ${Fomito.esc(p.nome)}">${icone("editar", "ic--sm")}</button></td>
-            </tr>`).join("") || `<tr><td colspan="${ordenar ? 8 : 7}" class="suave" style="text-align:center;padding:28px">Nenhum produto encontrado.</td></tr>`}
+            </tr>`).join("") || `<tr><td colspan="${ordenar ? 8 : 7}" class="suave centro" style="padding:28px">Nenhum produto encontrado.</td></tr>`}
         </tbody>
       </table>
     </div>`;
@@ -82,7 +82,7 @@ function atalhoCozinhaCategoria() {
   return `
     <div class="card painel-card painel-card--linha">
       <span class="pilha" style="gap:1px"><span class="forte">Vai para a cozinha · ${nomeCategoria(cardapio.filtro)}</span><span class="pequeno suave">${comCozinha} de ${lista.length} ${lista.length === 1 ? "produto vai" : "produtos vão"} para a cozinha. Os demais podem ser vendidos direto na Frente de caixa.</span></span>
-      <span class="linha" style="gap:8px">
+      <span class="linha gap-8">
         <button class="btn btn--contorno btn--sm" data-cozinha-categoria="1" ${comCozinha === lista.length ? "disabled" : ""}>Marcar todos</button>
         <button class="btn btn--contorno btn--sm" data-cozinha-categoria="0" ${comCozinha ? "" : "disabled"}>Desmarcar todos</button>
       </span>
@@ -225,7 +225,7 @@ function abaCategorias() {
           ${dados.categorias.map((c, i) => `
             <div class="item-ordem">
               <span class="item-ordem__icone">${icone(c.icone || "cardapio", "ic--sm")}</span>
-              <div class="pilha" style="gap:0;flex:1"><span class="forte">${Fomito.esc(c.nome)}</span><span class="pequeno suave">${((n) => `${n} ${n === 1 ? "produto" : "produtos"}`)(dados.produtos.filter((p) => p.cat === c.id).length)}</span></div>
+              <div class="pilha gap-0 flex-1"><span class="forte">${Fomito.esc(c.nome)}</span><span class="pequeno suave">${((n) => `${n} ${n === 1 ? "produto" : "produtos"}`)(dados.produtos.filter((p) => p.cat === c.id).length)}</span></div>
               <span class="item-ordem__acoes">
                 ${controleOrdem({ i, total: dados.categorias.length, id: i, nome: Fomito.esc(c.nome), mover: "data-mover-categoria", posicao: "data-posicao-categoria", onde: "Categorias" })}
                 <button class="btn-icone btn-icone--sm" data-editar-categoria="${Fomito.esc(c.id)}" aria-label="Editar ${Fomito.esc(c.nome)}" title="Editar nome e ícone">${icone("editar", "ic--sm")}</button>
@@ -253,7 +253,7 @@ function abaAdicionais() {
     <div class="grade-adicionais">
       ${dados.categorias.map((c) => `
         <div class="card painel-card">
-          <div class="painel-card__topo"><h3 class="linha" style="gap:8px">${icone(c.icone || "cardapio", "ic--sm")}${Fomito.esc(c.nome)}</h3><button class="btn btn--contorno btn--sm" data-novo-adicional="${Fomito.esc(c.id)}">${icone("mais", "ic--sm")} Adicional</button></div>
+          <div class="painel-card__topo"><h3 class="linha gap-8">${icone(c.icone || "cardapio", "ic--sm")}${Fomito.esc(c.nome)}</h3><button class="btn btn--contorno btn--sm" data-novo-adicional="${Fomito.esc(c.id)}">${icone("mais", "ic--sm")} Adicional</button></div>
           ${(dados.adicionais[c.id] || []).length ? `
             <table class="tabela tabela--compacta tabela--adicionais">
               <thead><tr><th>Adicional</th><th class="dir">Valor</th><th class="dir"><span class="so-leitor">Ações</span></th></tr></thead>
@@ -324,10 +324,10 @@ function abaVitrine() {
           <div class="slide-card__imagem">${Fomito.imagemFoto(v)}<span class="slide-card__ordem" title="Posição na vitrine">${i + 1}º</span>
             ${v.oculto ? `<span class="slide-card__escondida">Oculta</span>` : ""}
             <div class="slide-card__texto">${v.selo ? `<em class="slide-card__selo">${escTexto(v.selo)}</em>` : ""}<strong>${Fomito.esc(v.titulo)}</strong><span>${Fomito.esc(v.texto)}</span></div></div>
-          ${v.produto ? `<span class="pequeno suave" style="padding:8px 12px 0;display:flex;gap:6px;align-items:center">${icone("seta", "ic--sm")}Abre: ${Fomito.produto(v.produto)?.nome || "produto removido"}</span>` : ""}
+          ${v.produto ? `<span class="pequeno suave gap-6 alinha-centro" style="padding:8px 12px 0;display:flex">${icone("seta", "ic--sm")}Abre: ${Fomito.produto(v.produto)?.nome || "produto removido"}</span>` : ""}
           <div class="slide-card__acoes">
-            <label class="linha pequeno" style="gap:8px" title="Mostrar esta imagem no cardápio"><span class="interruptor"><input type="checkbox" data-mostrar-slide="${i}" ${v.oculto ? "" : "checked"} aria-label="Mostrar no cardápio"><span></span></span>Mostrar</label>
-            <span class="linha" style="gap:4px">
+            <label class="linha pequeno gap-8" title="Mostrar esta imagem no cardápio"><span class="interruptor"><input type="checkbox" data-mostrar-slide="${i}" ${v.oculto ? "" : "checked"} aria-label="Mostrar no cardápio"><span></span></span>Mostrar</label>
+            <span class="linha gap-4">
               <button class="btn-icone" data-editar-slide="${i}" aria-label="Editar título, frase e selo">${icone("editar", "ic--sm")}</button>
               <button class="btn-icone" data-remover-slide="${i}" aria-label="Remover">${icone("lixo", "ic--sm")}</button>
             </span>
@@ -489,7 +489,7 @@ function editorProduto() {
 
     <div class="barra-salvar">
       ${p.id ? `<button class="btn btn--sm btn--perigo-texto" data-excluir-produto>${icone("lixo", "ic--sm")} Excluir produto</button>` : `<span class="pequeno suave">Novo produto em ${nomeCategoria(p.cat)}</span>`}
-      <span class="linha" style="gap:8px">
+      <span class="linha gap-8">
         <button class="btn btn--contorno" data-fechar-editor>Cancelar</button>
         <button class="btn btn--primario" data-salvar-produto>${p.id ? "Salvar alterações" : "Cadastrar produto"}</button>
       </span>
@@ -568,7 +568,7 @@ function linhaFicha(l, i) {
   const unidade = it ? it.unidade : null;
   return `
     <div class="ficha__linha ${l.item && l.qtd > 0 && it ? "" : "ficha__linha--aviso"}" data-ficha="${i}">
-      <div class="pilha" style="gap:3px;min-width:0">
+      <div class="pilha min-0" style="gap:3px">
         <select class="input" data-ficha-campo="item" aria-label="Item do estoque">
           <option value="">${l.rotulo ? "Vincular ao estoque" : "Selecione o item"}</option>
           ${estItens().filter((x) => x.tipo !== "uso" || x.id === l.item).map((x) => `<option value="${x.id}" ${x.id === l.item ? "selected" : ""}>${estEsc(x.nome)} · ${Fomito.unidades.UNIDADES[x.unidade].curto}</option>`).join("")}
@@ -635,8 +635,8 @@ function cartaoAdicionaisProduto() {
   const p = cardapio.produto;
   const daCategoria = dados.adicionais[p.cat] || [];
   return `
-    <div class="painel-card__topo"><h3 title="Itens opcionais cobrados à parte (ex.: bacon extra). Mantenha marcados apenas os que este produto oferece.">Adicionais</h3><button class="link pequeno" data-ir-adicionais style="white-space:nowrap">Gerenciar adicionais</button></div>
-    ${daCategoria.map((a) => `<label class="config-pag check-linha"><span class="linha" style="gap:10px"><input type="checkbox" data-adicional-cat="${a.id}" ${p.adicionaisFora.includes(a.id) ? "" : "checked"}> ${a.nome}</span><span class="num suave">+ ${moeda(a.preco)}</span></label>`).join("")
+    <div class="painel-card__topo"><h3 title="Itens opcionais cobrados à parte (ex.: bacon extra). Mantenha marcados apenas os que este produto oferece.">Adicionais</h3><button class="link pequeno sem-quebra" data-ir-adicionais>Gerenciar adicionais</button></div>
+    ${daCategoria.map((a) => `<label class="config-pag check-linha"><span class="linha gap-10"><input type="checkbox" data-adicional-cat="${a.id}" ${p.adicionaisFora.includes(a.id) ? "" : "checked"}> ${a.nome}</span><span class="num suave">+ ${moeda(a.preco)}</span></label>`).join("")
       || `<p class="pequeno fraco">A categoria ${nomeCategoria(p.cat)} ainda não tem adicionais.</p>`}`;
 }
 
@@ -659,7 +659,7 @@ function cartaoInclusoProduto() {
     </div>
     ${e ? `
       <div class="incluso-corpo">
-        <div class="pilha" style="gap:4px;min-width:0">
+        <div class="pilha gap-4 min-0">
           <span class="forte" style="font-size:14px" title="Desmarque as opções que não se aplicam a este produto. Itens esgotados são ocultados automaticamente para o cliente.">Opções disponíveis ao cliente</span>
           <div class="incluso-lista">
             ${daCategoria.map((x) => `<label class="check-linha incluso-lista__item"><input type="checkbox" data-incluso-fora="${x.id}" ${fora.includes(x.id) ? "" : "checked"}><span>${x.nome}</span>${x.esgotado ? `<span class="tag tag--cinza">esgotado</span>` : ""}</label>`).join("")
@@ -716,7 +716,7 @@ function previaProduto() {
     <div class="previa-produto__corpo">
       <strong>${p.nome || "Nome do produto"}</strong>
       <span class="pequeno suave">${p.desc || "A descrição aparece aqui."}</span>
-      <div class="linha" style="gap:6px;flex-wrap:wrap">${p.ficha.filter((l) => l.mostra !== false).map((l) => l.rotulo || estItem(l.item)?.nome).filter(Boolean).slice(0, 4).map((i) => `<span class="tag tag--cinza">${estEsc(i)}</span>`).join("")}</div>
+      <div class="linha gap-6 quebra">${p.ficha.filter((l) => l.mostra !== false).map((l) => l.rotulo || estItem(l.item)?.nome).filter(Boolean).slice(0, 4).map((i) => `<span class="tag tag--cinza">${estEsc(i)}</span>`).join("")}</div>
       ${(p.tamanhos || []).filter((t) => t.nome && t.preco > 0).length > 1 ? `<span class="pequeno" style="color:var(--roxo);font-weight:600">${p.tamanhos.filter((t) => t.nome && t.preco > 0).map(Fomito.nomeTamanho).join(" · ")}</span>` : ""}
       <span class="preco">${(p.tamanhos || []).some((t) => t.preco > 0) ? Fomito.precoVitrine({ ...p, tamanhos: p.tamanhos.filter((t) => t.preco > 0) }) : moeda(Number(p.preco) || 0)}</span>
     </div>`;
@@ -1117,7 +1117,7 @@ function editarCategoria(id) {
   const camada = janelaCategoria(`
     <div class="folha__topo"><h2>Editar categoria</h2><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
     <div class="campo"><label for="nomeCategoria">Nome</label><input id="nomeCategoria" class="input" maxlength="40" value="${c.nome.replace(/"/g, "&quot;")}"></div>
-    <div class="pilha" style="gap:6px"><span class="rotulo">Ícone</span><div id="gradeEditar">${gradeIcones(escolhido, Fomito.sugerirIconeCategoria(c.nome))}</div></div>
+    <div class="pilha gap-6"><span class="rotulo">Ícone</span><div id="gradeEditar">${gradeIcones(escolhido, Fomito.sugerirIconeCategoria(c.nome))}</div></div>
     <p class="form-erro" id="erroCategoria" hidden></p>
     <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} Salvar categoria</button>`);
   camada.querySelector("#nomeCategoria").addEventListener("input", (e) => {

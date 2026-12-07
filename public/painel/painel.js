@@ -690,7 +690,7 @@ function cardPedido(p) {
       ${p.editadoEm && p.status === "novo" ? `<div class="pedido__editado">${icone("editar", "ic--sm")}<span>Editado${p.editadoPor ? ` por ${Fomito.esc(p.editadoPor)}` : ""} às ${Fomito.pedidos.hora(p.editadoEm)}</span></div>` : ""}
       ${p.whats && !["concluido", "cancelado"].includes(p.status) ? `<div class="pedido__whats">${icone("whatsapp", "ic--sm")}<span>WhatsApp enviado: ${p.whats}</span></div>` : ""}
       <div class="entre"><span class="preco">${p.ajustePedido && emAberto(p) ? `<s class="fraco pequeno">${moeda(totalPedido(p))}</s> ${moeda(cobrar)}` : moeda(totalPedido(p))}</span>
-        <span class="linha" style="gap:6px">
+        <span class="linha gap-6">
           ${p.status === "cancelado" ? `<span class="tag tag--vermelho">Cancelado</span>` : ""}
           ${pagoAntes(p) && emAberto(p) ? `<span class="tag tag--verde">Pago</span>` : ""}
           ${podePagamento(p) ? `<button class="btn-icone ${p.ajustePedido ? "btn-icone--ativo" : ""}" data-pagamento="${p.num}" aria-label="Pagamento do pedido ${p.num}" title="Pagamento">${icone("moeda", "ic--sm")}</button>` : ""}
@@ -927,7 +927,7 @@ async function janelaPagamentoPedido(p) {
 /** Resumo do valor do pedido, usado nas janelas de pagamento */
 function resumoValorPedido(p) {
   const a = p.ajustePedido;
-  return `<div class="pilha" style="gap:4px">
+  return `<div class="pilha gap-4">
     <div class="entre"><span class="suave">Valor do pedido</span><span class="num">${moeda(totalPedido(p))}</span></div>
     ${a ? `<div class="entre pequeno ${a.tipo === "desconto" ? "texto-desconto" : "texto-amais"}"><span>${textoAjuste(a)} · ${Fomito.esc(a.motivo)}</span><span class="num">${a.tipo === "desconto" ? "−" : "+"} ${moeda(a.valor)}</span></div>` : ""}
     <div class="entre"><span class="forte">Valor a cobrar</span><span class="preco">${moeda(Fomito.pedidos.aCobrar(p))}</span></div>
@@ -947,7 +947,7 @@ function escolherAcaoPagamento(p) {
   return Fomito.dialogo({
     titulo: `Pagamento do pedido #${p.num}`,
     topo: `${resumoValorPedido(p)}
-      <div class="pilha" style="gap:8px">${opcoes.map(([id, ic, titulo, desc]) => `
+      <div class="pilha gap-8">${opcoes.map(([id, ic, titulo, desc]) => `
         <button type="button" class="opcao" data-acao-pagamento="${id}" style="justify-content:flex-start;text-align:left" title="${desc}">
           <span class="opcao__icone">${icone(ic, "ic--sm")}</span>
           <span class="opcao__titulo">${titulo}</span>
@@ -1000,7 +1000,7 @@ async function janelaAjustePedido(p, tipo) {
     foco: false,
     aoDigitar: (v, camada) => { camada.querySelector("#previaAjuste").innerHTML = previa(v); },
   }, (camada) => {
-    camada.querySelector(".form-erro").insertAdjacentHTML("beforebegin", `<div id="previaAjuste" class="pilha" style="gap:6px"></div>`);
+    camada.querySelector(".form-erro").insertAdjacentHTML("beforebegin", `<div id="previaAjuste" class="pilha gap-6"></div>`);
     const ler = () => ({ modo: camada.querySelector("#dlg-modo").value, valor: camada.querySelector("#dlg-valor").value });
     camada.querySelector("#previaAjuste").innerHTML = previa(ler());
     camada.querySelector("#dlg-modo").addEventListener("change", () => { camada.querySelector("#previaAjuste").innerHTML = previa(ler()); });
@@ -1231,13 +1231,13 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
     const desenhar = () => {
       camada.innerHTML = `
         <div class="folha receber" style="--largura:460px">
-          <div class="folha__topo"><div class="pilha" style="gap:2px"><h2>${Fomito.esc(titulo)}</h2><span class="pequeno suave">${Fomito.esc(subtitulo)}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+          <div class="folha__topo"><div class="pilha gap-2"><h2>${Fomito.esc(titulo)}</h2><span class="pequeno suave">${Fomito.esc(subtitulo)}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
           <div class="receber__total"><span class="rotulo">${rotuloTotal}</span><span class="preco">${moeda(total)}</span>${combinado ? `<span class="pequeno suave">${combinado}</span>` : ""}</div>
           ${comAjuste ? AV.html(aj, total) : ""}
           ${valorEditavel ? `
             <div class="campo"><label for="valorPagamento" title="Para pagamento parcial, reduza o valor.">Valor pago pelo cliente agora</label>
               ${Fomito.campoMoeda(`<input class="input num" id="valorPagamento" inputmode="decimal" value="${r.valor}">`)}</div>` : ""}
-          ${descontoConvenio ? `<div id="blocoFalta" class="pilha" style="gap:10px">${blocoFalta()}</div>` : ""}
+          ${descontoConvenio ? `<div id="blocoFalta" class="pilha gap-10">${blocoFalta()}</div>` : ""}
           ${convenio
             ? `<div class="aviso aviso--convenio">${icone("convenio", "ic--sm")}<span><b>Convênio:</b> não realize cobrança. O valor será lançado na conta do cliente na loja.</span></div>`
             : `${formaVale || !avisarForma ? "" : `<div class="aviso">${icone("info", "ic--sm")}<span>A forma ${Fomito.esc(Fomito.nomeForma(forma))} foi desligada; escolha outra.</span></div>`}
@@ -1344,7 +1344,7 @@ function janelaCupom({ titulo, texto, imprimir, aoAceitar }) {
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--centro";
   camada.innerHTML = `
-    <div class="folha" style="--largura:420px;display:flex;flex-direction:column;gap:16px">
+    <div class="folha gap-16" style="--largura:420px;display:flex;flex-direction:column">
       <div class="folha__topo">
         <div class="pilha"><h2>${titulo}</h2>
           <span class="pequeno suave">${aoAceitar ? "Cupom enviado para a impressora térmica (80mm)." : "Prévia na largura da impressora térmica (80mm)."}</span></div>
@@ -1491,7 +1491,7 @@ function configMarca() {
           <label>Logo</label>
           <div class="logo-envio">
             <span class="logo-envio__previa">${Fomito.config.simbolo(m)}</span>
-            <div class="pilha" style="gap:6px">
+            <div class="pilha gap-6">
               <label class="btn btn--contorno btn--sm" for="mLogo" title="Sem logo, aparece a inicial do nome">${icone("fotos", "ic--sm")} Enviar imagem</label>
               <input type="file" id="mLogo" accept="image/*" hidden>
               ${m.logo ? `<button class="btn btn--sm btn--perigo-texto" id="mLogoRemover">Remover logo</button>` : ""}
@@ -1535,9 +1535,9 @@ function previaApp(m) {
       <span class="logo" style="background:#fff;padding:5px 10px 5px 5px;border-radius:999px">${Fomito.config.simbolo(m)}<span class="logo__nome" style="font-family:'${Fomito.esc(m.fonteTitulo)}',system-ui,sans-serif;color:${m.corPrincipal};font-size:15px">${Fomito.esc(m.nome)}</span></span>
     </div>
     <div class="previa-app__corpo" style="font-family:'${Fomito.esc(m.fonteTexto)}',system-ui,sans-serif">
-      <strong style="font-family:'${Fomito.esc(m.fonteTitulo)}',system-ui,sans-serif;font-size:20px">${Fomito.esc(m.nome)}</strong>
+      <strong style="font-family:'${Fomito.esc(m.fonteTitulo)}',system-ui,sans-serif;font-size:18px">${Fomito.esc(m.nome)}</strong>
       <span class="pequeno suave">${Fomito.esc(m.slogan)}</span>
-      <div class="previa-app__item">${Fomito.foto(p, 56)}<div class="pilha" style="flex:1"><b>${p.nome}</b><span class="pequeno" style="color:${m.corPrincipal};font-weight:600">${moeda(p.preco)}</span></div>
+      <div class="previa-app__item">${Fomito.foto(p, 56)}<div class="pilha flex-1"><b>${p.nome}</b><span class="pequeno" style="color:${m.corPrincipal};font-weight:600">${moeda(p.preco)}</span></div>
         <span class="tag" style="background:${Fomito.config.misturar(m.corDestaque, "#FFFFFF", 0.88)};color:${Fomito.config.misturar(m.corDestaque, "#000000", 0.25)}">Mais pedido</span></div>
       <button class="btn btn--bloco" style="background:${m.corPrincipal};color:#fff">Ver sacola · ${moeda(29.9)}</button>
     </div>`;
@@ -1585,7 +1585,7 @@ function configWhatsApp() {
           <span class="tag ${w.conectado ? "tag--verde" : "tag--cinza"}">${w.conectado ? "Conectado" : "Desconectado"}</span>
         </div>
         ${w.conectado
-          ? `<div class="whats-conectado" title="Pronto para enviar as mensagens automáticas">${icone("whatsapp")}<b class="num" style="flex:1">${w.numero ? `+${w.numero}` : "Número conectado"}</b><button class="btn btn--contorno btn--sm" id="wDesconectar">Desconectar</button></div>
+          ? `<div class="whats-conectado" title="Pronto para enviar as mensagens automáticas">${icone("whatsapp")}<b class="num flex-1">${w.numero ? `+${w.numero}` : "Número conectado"}</b><button class="btn btn--contorno btn--sm" id="wDesconectar">Desconectar</button></div>
              <div class="campo"><label for="wTesteNum">Enviar mensagem de teste</label>
                <div class="busca-tel-painel"><input id="wTesteNum" class="input" inputmode="tel" placeholder="(11) 90000-0000"><button class="btn btn--secundario" id="wTeste">Enviar teste</button></div></div>`
           : `<button class="btn btn--primario" id="wConectar" title="Abra o WhatsApp da loja e escaneie o código">${icone("whatsapp", "ic--sm")} Conectar e gerar QR Code</button>
@@ -1626,7 +1626,7 @@ function configImpressao() {
   /* O som liga e desliga só no sino do topo (neste computador); aqui ficam o volume e o teste (07/12, pedido do dono) */
   return `
     <div class="cfg-impressao">
-      <div class="pilha" style="gap:16px">
+      <div class="pilha gap-16">
         <div class="card painel-card">
           <h3>Impressora térmica</h3>
           <div class="config-pag"><span>Imprimir o cupom ao iniciar o pedido</span><label class="interruptor"><input type="checkbox" id="iAuto" aria-label="Imprimir o cupom ao iniciar o pedido" ${imp.aoAceitar ? "checked" : ""}><span></span></label></div>
@@ -1931,7 +1931,7 @@ function configLoja() {
         </div>
       </div>
 
-      <div class="pilha" style="gap:16px">
+      <div class="pilha gap-16">
         <div class="card painel-card">
           <div class="painel-card__topo"><h3>Horário</h3><span class="tag tag--cinza cfg-horario" id="previaFuncionamento" title="Como aparece no cardápio">${escHtml(previaHorario(l))}</span></div>
           <div class="form-grade cfg-horas">
@@ -2207,10 +2207,10 @@ async function conectarWhatsApp() {
     if (!el) return;
     el.hidden = false;
     el.innerHTML = s.qr
-      ? `<div class="qr" title="Aguardando a leitura. O código é atualizado sozinho a cada 20 segundos."><img src="${s.qr}" width="180" height="180" alt="QR Code para conectar o WhatsApp"><div class="pilha" style="gap:4px"><b>Escaneie com o WhatsApp da loja</b><span class="pequeno suave">No celular: WhatsApp › Aparelhos conectados › Conectar um aparelho</span></div></div>`
+      ? `<div class="qr" title="Aguardando a leitura. O código é atualizado sozinho a cada 20 segundos."><img src="${s.qr}" width="180" height="180" alt="QR Code para conectar o WhatsApp"><div class="pilha gap-4"><b>Escaneie com o WhatsApp da loja</b><span class="pequeno suave">No celular: WhatsApp › Aparelhos conectados › Conectar um aparelho</span></div></div>`
       : s.erro
         ? `<div class="aviso">${icone("info", "ic--sm")}<span>${s.erro}</span></div>`
-        : `<div class="pequeno suave linha" style="gap:8px">${icone("relogio", "ic--sm")}Gerando o QR Code…</div>`;
+        : `<div class="pequeno suave linha gap-8">${icone("relogio", "ic--sm")}Gerando o QR Code…</div>`;
   };
   desenhar(await Fomito.acao("POST", "/whatsapp/conectar"));
   clearInterval(esperaWhatsApp);

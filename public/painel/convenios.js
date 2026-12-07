@@ -115,7 +115,7 @@ function desenharConvenios() {
       <div class="tabela-rolagem">
         <table class="tabela tabela--convenios">
           <thead><tr><th>Cliente</th><th class="dir">Em aberto</th><th>Limite</th><th>Fechamento</th><th>Última compra</th><th>Situação</th><th class="dir" aria-label="Ações"></th></tr></thead>
-          <tbody>${mostrar.map(linhaConvenio).join("") || `<tr><td colspan="7" class="suave" style="text-align:center;padding:24px">${lista.length ? "Nenhum convênio neste filtro." : "Nenhum cliente com convênio. Use “Novo convênio” ou ative o convênio na ficha do cliente."}</td></tr>`}</tbody>
+          <tbody>${mostrar.map(linhaConvenio).join("") || `<tr><td colspan="7" class="suave centro" style="padding:24px">${lista.length ? "Nenhum convênio neste filtro." : "Nenhum cliente com convênio. Use “Novo convênio” ou ative o convênio na ficha do cliente."}</td></tr>`}</tbody>
         </table>
       </div>
     </div>`;
@@ -133,7 +133,7 @@ async function janelaConvenio(telefone) {
   camada.className = "sobreposicao sobreposicao--centro";
   camada.innerHTML = `
     <form class="folha" style="--largura:460px;display:flex;flex-direction:column;gap:14px" novalidate>
-      <div class="folha__topo"><div class="pilha" style="gap:0"><h2>${atual ? "Editar convênio" : "Novo convênio"}</h2><span class="pequeno suave">${cliente ? escConv(cliente.nome) : "O cliente compra agora e paga no fechamento"}</span></div><button type="button" class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+      <div class="folha__topo"><div class="pilha gap-0"><h2>${atual ? "Editar convênio" : "Novo convênio"}</h2><span class="pequeno suave">${cliente ? escConv(cliente.nome) : "O cliente compra agora e paga no fechamento"}</span></div><button type="button" class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
       ${telefone ? "" : `
       <div class="form-grade">
         <div class="campo"><label for="cvTel">Celular</label><input class="input" id="cvTel" inputmode="tel" placeholder="(11) 90000-0000"></div>
@@ -228,8 +228,8 @@ function blocoCreditos(x, mes) {
   return `
         <div class="ficha-bloco">
           <span class="rotulo">Crédito a favor</span>
-          ${[...cred.lista].reverse().map((k) => `<div class="extrato-linha"><div class="pilha" style="gap:1px;min-width:0"><span class="forte">Pedido #${k.num} removido do convênio</span><span class="pequeno fraco">${dataCurta(k.em)} · removido por ${escConv(k.por || "-")}${k.motivo ? ` · “${escConv(k.motivo)}”` : ""}</span>${k.descontoDevolvido ? `<span class="pequeno suave">O desconto de ${moeda(k.descontoDevolvido)} dado no acerto voltou para a conta: o crédito é só o que o cliente pagou.</span>` : ""}</div><span class="num forte" style="white-space:nowrap;${k.valor > 0.005 ? "color:var(--verde-escuro)" : ""}">${k.valor > 0.005 ? `Crédito a favor: ${moeda(k.valor)}` : "Sem crédito"}</span></div>`).join("")}
-          ${cred.usado ? `<div class="extrato-linha"><span class="forte">Já usado em compras</span><span class="num forte" style="white-space:nowrap">− ${moeda(cred.usado)}</span></div>` : ""}
+          ${[...cred.lista].reverse().map((k) => `<div class="extrato-linha"><div class="pilha min-0" style="gap:1px"><span class="forte">Pedido #${k.num} removido do convênio</span><span class="pequeno fraco">${dataCurta(k.em)} · removido por ${escConv(k.por || "-")}${k.motivo ? ` · “${escConv(k.motivo)}”` : ""}</span>${k.descontoDevolvido ? `<span class="pequeno suave">O desconto de ${moeda(k.descontoDevolvido)} dado no acerto voltou para a conta: o crédito é só o que o cliente pagou.</span>` : ""}</div><span class="num forte" style="white-space:nowrap;${k.valor > 0.005 ? "color:var(--verde-escuro)" : ""}">${k.valor > 0.005 ? `Crédito a favor: ${moeda(k.valor)}` : "Sem crédito"}</span></div>`).join("")}
+          ${cred.usado ? `<div class="extrato-linha"><span class="forte">Já usado em compras</span><span class="num forte sem-quebra">− ${moeda(cred.usado)}</span></div>` : ""}
           <span class="pequeno suave">${atual ? `A favor do cliente agora: ${moeda(atual)}. O crédito abate as próximas compras.` : "O crédito já foi usado nas compras seguintes."}</span>
         </div>`;
 }
@@ -249,7 +249,7 @@ async function abrirExtrato(telefone) {
     camada.innerHTML = `
       <div class="folha folha--lado">
         <div class="folha__topo">
-          <div class="linha" style="gap:12px"><span class="avatar">${iniciais(x.nome)}</span><div class="pilha" style="gap:0"><h2>${escConv(x.nome)}</h2><span class="pequeno suave">${x.empresa ? `${escConv(x.empresa)} · ` : ""}fechamento todo dia ${x.diaFechamento || 1}</span></div></div>
+          <div class="linha gap-12"><span class="avatar">${iniciais(x.nome)}</span><div class="pilha gap-0"><h2>${escConv(x.nome)}</h2><span class="pequeno suave">${x.empresa ? `${escConv(x.empresa)} · ` : ""}fechamento todo dia ${x.diaFechamento || 1}</span></div></div>
           <button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button>
         </div>
         <div class="mini-kpis">
@@ -260,24 +260,24 @@ async function abrirExtrato(telefone) {
         <div class="campo"><label for="mesExtrato">Mês</label><select class="input" id="mesExtrato">${(meses.length ? meses : [mesExtrato]).map((m) => `<option value="${m}" ${m === mesExtrato ? "selected" : ""}>${nomeMes(m)}</option>`).join("")}</select></div>
         <div class="ficha-bloco">
           <span class="rotulo">Compras (${compras.length})</span>
-          <div class="lista-rolagem pilha" style="gap:0">
+          <div class="lista-rolagem pilha gap-0">
             ${compras.map((c) => `
               <div class="extrato-linha">
-                <div class="pilha" style="gap:1px;min-width:0"><span class="forte">${escConv(c.descricao)}</span><span class="pequeno fraco">${dataCurta(c.em)} · ${escConv(c.itens.slice(0, 3).join(", "))}${c.itens.length > 3 ? "..." : ""}</span></div>
-                <span class="linha" style="gap:6px"><span class="num forte">${moeda(c.valor)}</span>${pode("convenios.gerenciar") && c.tipo === "pedido" ? `<button class="btn-icone btn-icone--sm btn-icone--perigo" data-estornar="${c.num}" title="Remover do convênio" aria-label="Remover o pedido #${c.num} do convênio">${icone("lixo", "ic--sm")}</button>` : ""}</span>
+                <div class="pilha min-0" style="gap:1px"><span class="forte">${escConv(c.descricao)}</span><span class="pequeno fraco">${dataCurta(c.em)} · ${escConv(c.itens.slice(0, 3).join(", "))}${c.itens.length > 3 ? "..." : ""}</span></div>
+                <span class="linha gap-6"><span class="num forte">${moeda(c.valor)}</span>${pode("convenios.gerenciar") && c.tipo === "pedido" ? `<button class="btn-icone btn-icone--sm btn-icone--perigo" data-estornar="${c.num}" title="Remover do convênio" aria-label="Remover o pedido #${c.num} do convênio">${icone("lixo", "ic--sm")}</button>` : ""}</span>
               </div>`).join("") || `<p class="pequeno fraco">Nenhuma compra neste mês.</p>`}
           </div>
         </div>
         ${pagos.length ? `
         <div class="ficha-bloco">
           <span class="rotulo">Pagamentos recebidos</span>
-          ${pagos.map((p) => `<div class="extrato-linha extrato-linha--pago"><div class="pilha" style="gap:1px;min-width:0"><span class="forte">${Fomito.caixa.FORMAS_TODAS[p.forma] || p.forma}</span>${p.recebido ? `<span class="pequeno suave">Valor entregue ${moeda(p.recebido)} · troco ${moeda(p.troco || 0)}</span>` : ""}<span class="pequeno fraco">${dataCurta(p.em)} · recebido por ${escConv(p.por || "-")}${p.obs ? ` · ${escConv(p.obs)}` : ""}</span>${p.desconto ? `<span class="pequeno texto-desconto">Desconto de ${moeda(p.desconto)} para quitar · “${escConv(p.motivoDesconto)}”</span>` : ""}${p.comprovanteEm ? `<span class="pequeno ok-texto">${icone("check", "ic--sm")} Comprovante enviado no WhatsApp</span>` : ""}</div><span class="linha" style="gap:6px;flex-shrink:0"><span class="pilha" style="gap:0;align-items:flex-end"><span class="num forte" style="white-space:nowrap">− ${moeda(p.valor)}</span>${p.desconto ? `<span class="pequeno num texto-desconto" style="white-space:nowrap">− ${moeda(p.desconto)} desconto</span>` : ""}</span><button class="btn-icone btn-icone--sm" data-comprovante="${p.id}" title="${p.comprovanteEm ? "Reenviar" : "Enviar"} o comprovante no WhatsApp" aria-label="${p.comprovanteEm ? "Reenviar" : "Enviar"} o comprovante deste pagamento no WhatsApp">${icone("whatsapp", "ic--sm")}</button></span></div>`).join("")}
+          ${pagos.map((p) => `<div class="extrato-linha extrato-linha--pago"><div class="pilha min-0" style="gap:1px"><span class="forte">${Fomito.caixa.FORMAS_TODAS[p.forma] || p.forma}</span>${p.recebido ? `<span class="pequeno suave">Valor entregue ${moeda(p.recebido)} · troco ${moeda(p.troco || 0)}</span>` : ""}<span class="pequeno fraco">${dataCurta(p.em)} · recebido por ${escConv(p.por || "-")}${p.obs ? ` · ${escConv(p.obs)}` : ""}</span>${p.desconto ? `<span class="pequeno texto-desconto">Desconto de ${moeda(p.desconto)} para quitar · “${escConv(p.motivoDesconto)}”</span>` : ""}${p.comprovanteEm ? `<span class="pequeno ok-texto">${icone("check", "ic--sm")} Comprovante enviado no WhatsApp</span>` : ""}</div><span class="linha gap-6" style="flex-shrink:0"><span class="pilha gap-0 alinha-fim"><span class="num forte sem-quebra">− ${moeda(p.valor)}</span>${p.desconto ? `<span class="pequeno num texto-desconto sem-quebra">− ${moeda(p.desconto)} desconto</span>` : ""}</span><button class="btn-icone btn-icone--sm" data-comprovante="${p.id}" title="${p.comprovanteEm ? "Reenviar" : "Enviar"} o comprovante no WhatsApp" aria-label="${p.comprovanteEm ? "Reenviar" : "Enviar"} o comprovante deste pagamento no WhatsApp">${icone("whatsapp", "ic--sm")}</button></span></div>`).join("")}
         </div>` : ""}
         ${blocoCreditos(x, mesExtrato)}
-        <div class="linha" style="gap:8px;flex-wrap:wrap;margin-top:auto">
+        <div class="linha gap-8 quebra" style="margin-top:auto">
           <button class="btn btn--contorno btn--sm" data-imprimir-extrato>${icone("impressora", "ic--sm")} Imprimir</button>
           <button class="btn btn--contorno btn--sm" data-whats-extrato>${icone("whatsapp", "ic--sm")} Enviar no WhatsApp</button>
-          ${x.devido > 0.005 ? `<button class="btn btn--primario btn--sm" data-receber-extrato style="flex:1">${icone("dinheiro", "ic--sm")} Receber pagamento</button>` : ""}
+          ${x.devido > 0.005 ? `<button class="btn btn--primario btn--sm flex-1" data-receber-extrato>${icone("dinheiro", "ic--sm")} Receber pagamento</button>` : ""}
         </div>
       </div>`;
   };

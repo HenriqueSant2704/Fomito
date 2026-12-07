@@ -141,7 +141,7 @@ function abaSair() {
     <section class="em-preparo">
       <span class="rotulo">Em preparo · para planejar a próxima saída</span>
       ${preparo.flatMap((g) => g.pedidos).map((p) => `
-        <div class="preparo-item">${icone("chama", "ic--sm")}<span class="forte num">#${p.num}</span><span class="corta" style="flex:1"><b>${p.bairro}</b> · ${p.rua}</span><span class="pequeno fraco">em preparo</span></div>`).join("")}
+        <div class="preparo-item">${icone("chama", "ic--sm")}<span class="forte num">#${p.num}</span><span class="corta flex-1"><b>${p.bairro}</b> · ${p.rua}</span><span class="pequeno fraco">em preparo</span></div>`).join("")}
     </section>` : "";
 
   return prontosHtml + preparoHtml;
@@ -155,7 +155,7 @@ function renderBarraSaida() {
   const bairros = [...new Set(sel.map((p) => p.bairro))];
   barra.innerHTML = `
     <div class="barra-saida__dentro">
-      <div class="pilha" style="gap:0;min-width:0"><span class="forte">${sel.length} ${sel.length > 1 ? "pedidos" : "pedido"}</span><span class="pequeno suave corta">${bairros.join(", ")}</span></div>
+      <div class="pilha gap-0 min-0"><span class="forte">${sel.length} ${sel.length > 1 ? "pedidos" : "pedido"}</span><span class="pequeno suave corta">${bairros.join(", ")}</span></div>
       <button class="btn btn--primario" data-sair>${icone("entrega", "ic--sm")} Sair para entrega</button>
     </div>`;
 }
@@ -200,8 +200,8 @@ function abaFeitas() {
         ${lista.map((p) => `
           <div class="feita" data-ver-entrega="${p.num}" role="button" tabindex="0">
             <span class="feita__icone">${icone("check", "ic--sm")}</span>
-            <div class="pilha" style="gap:0;flex:1;min-width:0"><span class="forte corta">#${p.num} · ${p.bairro}</span><span class="pequeno suave corta">${p.rua} · ${pedidos.hora(p.entregueEm)}</span></div>
-            <div class="pilha" style="gap:0;align-items:flex-end"><span class="num forte">${moeda(cobradoDe(p))}</span>${p.ajusteValor?.diferenca ? `<span class="pequeno ${p.ajusteValor.diferenca < 0 ? "texto-desconto" : "texto-amais"}">${Fomito.ajusteValor.rotuloMeio(p.ajusteValor.diferenca)}</span>` : ""}<span class="pequeno suave">${p.pagoAntes ? "já pago na loja" : `${forma(p.pagoCom)?.nome || "-"}${p.trocoDado ? ` · troco ${moeda(p.trocoDado)}` : ""}`}</span></div>
+            <div class="pilha gap-0 flex-1 min-0"><span class="forte corta">#${p.num} · ${p.bairro}</span><span class="pequeno suave corta">${p.rua} · ${pedidos.hora(p.entregueEm)}</span></div>
+            <div class="pilha gap-0 alinha-fim"><span class="num forte">${moeda(cobradoDe(p))}</span>${p.ajusteValor?.diferenca ? `<span class="pequeno ${p.ajusteValor.diferenca < 0 ? "texto-desconto" : "texto-amais"}">${Fomito.ajusteValor.rotuloMeio(p.ajusteValor.diferenca)}</span>` : ""}<span class="pequeno suave">${p.pagoAntes ? "já pago na loja" : `${forma(p.pagoCom)?.nome || "-"}${p.trocoDado ? ` · troco ${moeda(p.trocoDado)}` : ""}`}</span></div>
           </div>`).join("")}
       </div>
     </section>`;
@@ -214,14 +214,14 @@ function abrirDetalheEntrega(num) {
   const camada = document.createElement("div");
   camada.className = "sobreposicao";
   camada.innerHTML = `
-    <div class="folha" style="display:flex;flex-direction:column;gap:12px">
+    <div class="folha gap-12" style="display:flex;flex-direction:column">
       <div class="folha__topo"><h2>Pedido #${p.num}</h2><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
-      <div class="pilha" style="gap:2px"><span class="forte">${p.cliente}</span><span class="pequeno suave">${p.telefone || ""}</span><span class="pequeno">${p.endereco}${p.ref ? ` · Ref.: ${p.ref}` : ""}</span></div>
-      <div class="pilha" style="gap:6px;border-top:1px solid var(--borda);padding-top:10px">
-        <div class="lista-rolagem pilha" style="gap:6px">${p.itens.map((it) => `<div class="entre pequeno"><span>${it[1]}× ${it[5] || Fomito.produto(it[0]).nome}${it[3] ? `<br><span class="fraco">${it[3]}</span>` : ""}</span><span class="num">${moeda(pedidos.precoItem(it))}</span></div>`).join("")}</div>
+      <div class="pilha gap-2"><span class="forte">${p.cliente}</span><span class="pequeno suave">${p.telefone || ""}</span><span class="pequeno">${p.endereco}${p.ref ? ` · Ref.: ${p.ref}` : ""}</span></div>
+      <div class="pilha gap-6" style="border-top:1px solid var(--borda);padding-top:10px">
+        <div class="lista-rolagem pilha gap-6">${p.itens.map((it) => `<div class="entre pequeno"><span>${it[1]}× ${it[5] || Fomito.produto(it[0]).nome}${it[3] ? `<br><span class="fraco">${it[3]}</span>` : ""}</span><span class="num">${moeda(pedidos.precoItem(it))}</span></div>`).join("")}</div>
         <div class="entre"><span class="forte">Total</span><span class="preco">${moeda(p.total)}</span></div>
       </div>
-      <div class="pilha" style="gap:2px;border-top:1px solid var(--borda);padding-top:10px">
+      <div class="pilha gap-2" style="border-top:1px solid var(--borda);padding-top:10px">
         ${Fomito.ajusteValor.detalhe(p.ajusteValor)}
         ${p.pagoAntes ? `<span class="pequeno"><b>Já estava pago</b>: o cliente pagou na loja antes da entrega (${forma(p.pagoCom)?.nome || "-"}). Nada foi cobrado na entrega.</span>` : `<span class="pequeno">Pago com <b>${forma(p.pagoCom)?.nome || "-"}</b>${p.ajusteValor ? ` · cobrado ${moeda(p.ajusteValor.cobrado)}` : ""}${p.recebido ? ` · cliente entregou ${moeda(p.recebido)}, troco ${moeda(p.trocoDado || 0)}` : ""}</span>`}
         <span class="pequeno suave">Saiu às ${pedidos.hora(p.saiuEm)} · entregue às ${pedidos.hora(p.entregueEm)}</span>
@@ -289,7 +289,7 @@ function confirmarEntregaPaga(p) {
   camada.className = "sobreposicao";
   camada.innerHTML = `
     <div class="folha receber">
-      <div class="folha__topo"><div class="pilha" style="gap:2px"><h2>Finalizar entrega #${p.num}</h2><span class="pequeno suave">${Fomito.esc(p.cliente)} · ${Fomito.esc(p.bairro)}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+      <div class="folha__topo"><div class="pilha gap-2"><h2>Finalizar entrega #${p.num}</h2><span class="pequeno suave">${Fomito.esc(p.cliente)} · ${Fomito.esc(p.bairro)}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
       <div class="cobrar cobrar--pago">
         <span class="cobrar__icone">${icone("check", "ic--sm")}</span>
         <div class="cobrar__texto"><span class="forte">Já pago · não cobrar nada</span><span class="pequeno">O cliente pagou na loja (${(forma(p.pagoCom)?.nome || p.pagoCom || "-").toLowerCase().replace(/^pix$/, "Pix")}). Entregue o pedido sem cobrar.</span></div>
@@ -376,7 +376,7 @@ function abrirRecebimento(num) {
   function desenhar() {
     camada.innerHTML = `
       <div class="folha receber">
-        <div class="folha__topo"><div class="pilha" style="gap:2px"><h2>Finalizar entrega #${p.num}</h2><span class="pequeno suave">${p.cliente} · ${p.bairro}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+        <div class="folha__topo"><div class="pilha gap-2"><h2>Finalizar entrega #${p.num}</h2><span class="pequeno suave">${p.cliente} · ${p.bairro}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
         <div class="receber__total"><span class="rotulo">${p.ajustePedido && !convenio ? `Valor a cobrar · pedido ${moeda(p.total)} com ${p.ajustePedido.tipo === "desconto" ? "desconto" : "acréscimo"} de ${moeda(p.ajustePedido.valor)}` : "Valor do pedido"}</span><span class="preco">${moeda(base)}</span><span class="pequeno suave">Combinado: ${Fomito.esc(Fomito.nomeForma(p.pag))}${p.pag === "dinheiro" && p.troco ? `, troco para ${moeda(p.troco)}` : ""}</span></div>
         ${convenio ? `<div class="aviso aviso--convenio">${icone("convenio", "ic--sm")}<span><b>Convênio:</b> não cobre nada. O valor vai para a conta do cliente na loja.</span></div>` : `${combinadaVale ? "" : `<div class="aviso">${icone("info", "ic--sm")}<span>A forma ${Fomito.esc(Fomito.nomeForma(p.pag))} foi desligada; escolha outra.</span></div>`}
         <div class="campo"><span class="rotulo-campo">Forma de pagamento utilizada</span>

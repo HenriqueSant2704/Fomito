@@ -310,12 +310,12 @@ window.Fomito = window.Fomito || {};
       .faixa-conexao { position:fixed; top:0; left:0; right:0; z-index:900; display:flex; align-items:center; justify-content:center;
         flex-wrap:wrap; gap:6px 12px; padding:8px 16px; padding-top:max(8px, env(safe-area-inset-top, 0px));
         font:600 13px/1.35 Inter, system-ui, sans-serif; text-align:center;
-        background:#FFF4D6; color:#6B4A1F; border-bottom:1px solid #F3D99B; box-shadow:0 4px 12px -8px rgba(27,21,48,.35); }
+        background:var(--amarelo-claro, #FFF4D6); color:var(--creme-texto, #6B4A1F); border-bottom:1px solid var(--amarelo-borda, #F3D99B); box-shadow:0 4px 12px -8px rgba(27,21,48,.35); }
       .faixa-conexao[data-situacao="nenhuma"] { position:fixed; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden;
         clip:rect(0 0 0 0); border:0; box-shadow:none; }
-      .faixa-conexao[data-situacao="sem"] { background:#FDECEC; color:#8A1C1C; border-color:#F5C2C2; }
-      .faixa-conexao[data-situacao="restabelecida"] { background:#E7F6EC; color:#1E6B3A; border-color:#BFE5CB; }
-      .faixa-conexao[data-situacao="versao"] { background:#EFE9FA; color:#3B2275; border-color:#D6CAF0; }
+      .faixa-conexao[data-situacao="sem"] { background:var(--vermelho-claro, #FDECEC); color:var(--vermelho-escuro, #8A1C1C); border-color:var(--vermelho-borda, #F5C2C2); }
+      .faixa-conexao[data-situacao="restabelecida"] { background:var(--verde-claro, #E7F6EC); color:var(--verde-escuro, #1E6B3A); border-color:var(--verde-borda, #BFE5CB); }
+      .faixa-conexao[data-situacao="versao"] { background:var(--roxo-claro, #EFE9FA); color:var(--roxo, #3B2275); border-color:var(--roxo-medio, #D6CAF0); }
       .faixa-conexao__botao { height:30px; padding:0 12px; border-radius:8px; border:1px solid currentColor; background:#fff;
         color:inherit; font:inherit; cursor:pointer; }
       .faixa-conexao__botao[hidden] { display:none; }
@@ -570,7 +570,7 @@ window.Fomito = window.Fomito || {};
     document.body.insertAdjacentHTML("beforeend", `
       <div style="position:fixed;inset:0;z-index:999;display:grid;place-items:center;background:#FFF7ED;padding:24px;font-family:system-ui,sans-serif">
         <div style="max-width:360px;text-align:center;display:flex;flex-direction:column;gap:12px;color:#1B1530">
-          <strong style="font-size:20px">Não foi possível abrir agora</strong>
+          <strong style="font-size:18px">Não foi possível abrir agora</strong>
           <span style="color:#5b5470">${mensagem}</span>
           <button onclick="location.reload()" style="height:46px;border:0;border-radius:12px;background:#4B2B8F;color:#fff;font-weight:700;font-size:15px;cursor:pointer">Tentar novamente</button>
         </div>

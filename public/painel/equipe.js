@@ -187,7 +187,7 @@ function tabelaPessoas(pessoas, gerir) {
       <div class="tabela-rolagem">
         <table class="tabela tabela--equipe">
           <thead><tr><th>Nome</th>${gerir ? "<th>Usuário</th>" : ""}<th>Acesso</th>${gerir ? `<th class="dir">Ações</th>` : ""}</tr></thead>
-          <tbody>${lista.map((u) => linhaPessoa(u, gerir)).join("") || `<tr><td colspan="${gerir ? 4 : 2}" class="suave" style="text-align:center;padding:24px">${pessoas.length ? "Nenhuma pessoa neste filtro." : "Nenhuma pessoa com acesso."}</td></tr>`}</tbody>
+          <tbody>${lista.map((u) => linhaPessoa(u, gerir)).join("") || `<tr><td colspan="${gerir ? 4 : 2}" class="suave centro" style="padding:24px">${pessoas.length ? "Nenhuma pessoa neste filtro." : "Nenhuma pessoa com acesso."}</td></tr>`}</tbody>
         </table>
       </div>
     </div>`;
@@ -284,7 +284,7 @@ function janelaPessoa(u = null) {
   camada.className = "sobreposicao sobreposicao--centro";
   camada.innerHTML = `
     <form class="folha eq-folha" style="--largura:740px" novalidate>
-      <div class="folha__topo"><div class="pilha" style="gap:0"><h2>${u ? "Editar acesso" : "Novo acesso"}</h2>${u ? `<span class="pequeno suave">${eqEsc(u.nome)}</span>` : ""}</div><button type="button" class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+      <div class="folha__topo"><div class="pilha gap-0"><h2>${u ? "Editar acesso" : "Novo acesso"}</h2>${u ? `<span class="pequeno suave">${eqEsc(u.nome)}</span>` : ""}</div><button type="button" class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
       <div class="form-grade eq-dados">
         <div class="campo"><label for="eqNome">Nome</label><input class="input" id="eqNome" maxlength="60" value="${eqEsc(u?.nome || "")}" placeholder="Ex.: Paula Souza"></div>
         <div class="campo"><label for="eqUsuario">Usuário</label><input class="input" id="eqUsuario" maxlength="30" autocomplete="off" value="${eqEsc(u?.usuario || "")}" placeholder="Ex.: paula" title="Usado para entrar no sistema"></div>
@@ -411,7 +411,7 @@ function abaPerfis() {
                 <span class="eq-acoes__motivo" ${motivo ? `title="${eqEsc(motivo)}"` : ""}><button class="btn-icone btn-icone--sm btn-icone--perigo" data-eq-excluir-perfil="${p.id}" ${motivo ? `disabled title="${eqEsc(motivo)}"` : `title="Excluir"`} aria-label="Excluir ${eqEsc(p.nome)}">${icone("lixo", "ic--sm")}</button></span>
               </div></td>
             </tr>`;
-          }).join("") || `<tr><td colspan="4" class="suave" style="text-align:center;padding:24px">Nenhum perfil.</td></tr>`}</tbody>
+          }).join("") || `<tr><td colspan="4" class="suave centro" style="padding:24px">Nenhum perfil.</td></tr>`}</tbody>
         </table>
       </div>
     </div>`;
@@ -425,8 +425,8 @@ function janelaPerfil(p = null, { duplicar = false } = {}) {
   camada.className = "sobreposicao sobreposicao--centro";
   camada.innerHTML = `
     <form class="folha eq-folha" style="--largura:740px" novalidate>
-      <div class="folha__topo"><div class="pilha" style="gap:0"><h2>${editar ? "Editar perfil" : duplicar ? "Duplicar perfil" : "Novo perfil"}</h2>${editar ? `<span class="pequeno suave">${eqEsc(p.nome)}</span>` : ""}</div>
-        <span class="linha" style="gap:8px">${editar && p.sistema ? `<span class="tag tag--cinza" title="Perfil de quem entra como atendente. &quot;Ajustar a diferença do fechamento&quot; aqui também acerta a opção antiga da loja com o mesmo nome.">Do sistema</span>` : ""}<button type="button" class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></span></div>
+      <div class="folha__topo"><div class="pilha gap-0"><h2>${editar ? "Editar perfil" : duplicar ? "Duplicar perfil" : "Novo perfil"}</h2>${editar ? `<span class="pequeno suave">${eqEsc(p.nome)}</span>` : ""}</div>
+        <span class="linha gap-8">${editar && p.sistema ? `<span class="tag tag--cinza" title="Perfil de quem entra como atendente. &quot;Ajustar a diferença do fechamento&quot; aqui também acerta a opção antiga da loja com o mesmo nome.">Do sistema</span>` : ""}<button type="button" class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></span></div>
       <div class="campo"><label for="eqPerfilNome">Nome</label><input class="input" id="eqPerfilNome" maxlength="40" value="${eqEsc(duplicar ? `Cópia de ${p.nome}`.slice(0, 40) : p?.nome || "")}" placeholder="Ex.: Caixa da noite"></div>
       <div class="eq-lista" data-eq-lista></div>
       <p class="form-erro" data-eq-erro hidden></p>

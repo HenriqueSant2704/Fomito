@@ -30,6 +30,20 @@
   --amarelo-claro: #FEF6DC;
   --azul: #1D63C9;          /* Mesa servida, aguardando o pagamento */
   --azul-claro: #EAF2FD;
+  --amarelo: #EAB308;       /* Ponto de atenção (sobrou no caixa, estoque baixo) */
+  --verde-azulado: #0F766E; /* Pix e mesa nos caixas e movimentações */
+  --verde-azulado-claro: #E3F4F1;
+  --estrela: #F5A524;       /* Estrelas das avaliações (fixa de propósito: não muda com a marca) */
+  --whatsapp: #1FA855;      /* Botão e aviso do WhatsApp (a cor do WhatsApp) */
+
+  /* ---- Bordas dos avisos (um tom por sentido) ---- */
+  --verde-borda: #BBE7CB;
+  --vermelho-borda: #F7C9C9;
+  --amarelo-borda: #F3DFA2;
+  --laranja-borda: #F3C58C;
+  --verde-azulado-borda: #BFE5DE;
+  --creme-borda: #F6E3CA;
+  --creme-texto: #6B4A1F;   /* Texto sobre o creme */
 
   /* ---- Neutros (levemente puxados para o roxo) ---- */
   --texto: #1B1530;

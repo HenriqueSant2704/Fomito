@@ -104,12 +104,12 @@ function renderParaServir() {
   const lista = rodadasProntas();
   $("#paraServir").innerHTML = lista.length ? `
     <section class="servir">
-      <div class="servir__topo"><span class="linha" style="gap:8px">${icone("sino", "ic--sm")}<b>Prontos para servir</b></span><span class="servir__qtd">${lista.length}</span></div>
+      <div class="servir__topo"><span class="linha gap-8">${icone("sino", "ic--sm")}<b>Prontos para servir</b></span><span class="servir__qtd">${lista.length}</span></div>
       <div class="servir__lista">
         ${lista.map(({ c, r, i }) => `
           <div class="servir__item ${novasProntas.has(`${c.mesa}-${i}`) ? "servir__item--novo" : ""}">
             <div class="servir__mesa"><span class="pequeno">Mesa</span><strong>${String(c.mesa).padStart(2, "0")}</strong></div>
-            <div class="pilha" style="gap:2px;flex:1;min-width:0">
+            <div class="pilha gap-2 flex-1 min-0">
               <span class="pequeno suave">${comandas.rotuloPedido(c, i)}${r.prontoEm ? ` · pronto às ${comandas.hora(r.prontoEm)}` : ""}</span>
               <span class="forte corta">${r.itens.map((it) => `${it.qtd}× ${it.nome || Fomito.produto(it.id).nome}`).join(", ")}</span>
             </div>
@@ -245,7 +245,7 @@ function renderComanda() {
         <span class="rotulo">Comanda</span>
         <h2>Mesa ${String(m.numero).padStart(2, "0")}</h2>
         <span class="pequeno suave">${!c ? "Mesa livre" : `${c.nome ? esc(c.nome) + " · " : ""}${m.pessoas} pessoas · aberta às ${comandas.hora(c.abertaEm)}`}</span>
-        ${c?.telefone ? `<a class="pequeno link" style="display:inline-flex;align-items:center;gap:4px" href="tel:${c.telefone}">${icone("telefone", "ic--sm")}<span>${Fomito.mascaraTelefone(c.telefone)}</span></a>` : ""}
+        ${c?.telefone ? `<a class="pequeno link alinha-centro gap-4" style="display:inline-flex" href="tel:${c.telefone}">${icone("telefone", "ic--sm")}<span>${Fomito.mascaraTelefone(c.telefone)}</span></a>` : ""}
         ${c && comandas.integrantes(c).length > 1 ? `<span class="pequeno suave">Pediram: ${comandas.integrantes(c).map(esc).join(", ")}</span>` : ""}
         ${c?.palavra ? `<span class="palavra-mesa pequeno">${icone("cadeado", "ic--sm")}<span>Palavra-chave: <b>${esc(c.palavra)}</b></span><button class="link pequeno" data-trocar-palavra>Trocar</button></span>` : ""}
         ${c?.palavraTrancada ? `<span class="palavra-mesa pequeno">${icone("cadeado", "ic--sm")}<span>Palavra-chave: <i>com o cliente</i></span><button class="link pequeno" data-liberar-palavra>Digitar</button><button class="link pequeno" data-trocar-palavra>Trocar</button></span>` : ""}
@@ -361,7 +361,7 @@ function abrirLancamento(mesa) {
   function renderNome() {
     camada.innerHTML = `
       <div class="folha lancar">
-        <div class="folha__topo"><div class="pilha" style="gap:0"><span class="rotulo">Abrir comanda</span><h2>Mesa ${String(mesa.numero).padStart(2, "0")}</h2></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+        <div class="folha__topo"><div class="pilha gap-0"><span class="rotulo">Abrir comanda</span><h2>Mesa ${String(mesa.numero).padStart(2, "0")}</h2></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
         <div class="campo"><label for="cmdNome" title="Pergunte o nome de quem está fazendo o pedido. A comanda fica registrada no nome dessa pessoa.">Nome do cliente</label><input id="cmdNome" class="input" placeholder="Ex.: Lucas" maxlength="60" autocomplete="off" value="${esc(cliente.nome)}"></div>
         <div class="campo"><label for="cmdTel" title="Usado apenas para contato com o cliente. Não cria cadastro.">Celular <span class="fraco">(opcional)</span></label><input id="cmdTel" class="input" inputmode="tel" placeholder="(17) 90000-0000" value="${esc(cliente.telefone)}"></div>
         <button class="btn btn--primario btn--bloco" data-continuar ${nomeValido() && telValido() ? "" : "disabled"}>Escolher os itens</button>
@@ -379,7 +379,7 @@ function abrirLancamento(mesa) {
     const nomeComanda = mesa.comanda?.nome || cliente.nome.trim();
     camada.innerHTML = `
       <div class="folha lancar">
-        <div class="folha__topo"><div class="pilha" style="gap:0"><h2>Lançar itens · Mesa ${String(mesa.numero).padStart(2, "0")}</h2>${nomeComanda ? `<span class="pequeno suave">Comanda de ${esc(nomeComanda)}${!mesa.comanda ? ` · <button class="link pequeno" data-trocar-nome>trocar</button>` : ""}</span>` : ""}</div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+        <div class="folha__topo"><div class="pilha gap-0"><h2>Lançar itens · Mesa ${String(mesa.numero).padStart(2, "0")}</h2>${nomeComanda ? `<span class="pequeno suave">Comanda de ${esc(nomeComanda)}${!mesa.comanda ? ` · <button class="link pequeno" data-trocar-nome>trocar</button>` : ""}</span>` : ""}</div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
         <nav class="abas">${dados.categorias.map((c) => `<button class="aba ${c.id === categoria ? "ativo" : ""}" data-cat="${Fomito.esc(c.id)}">${Fomito.esc(c.nome)}</button>`).join("")}</nav>
         <div class="lancar__lista">
           ${dados.produtos.filter((p) => p.cat === categoria && !p.esgotado).map((p) => {

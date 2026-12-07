@@ -330,7 +330,7 @@ function frBlocoCliente() {
   if (c.semCadastro) {
     return `
       <div class="frente-cliente frente-cliente--novo">
-        <div class="pilha" style="gap:6px;min-width:0;flex:1">
+        <div class="pilha gap-6 min-0 flex-1">
           <span class="entre"><span class="pequeno fraco">Cliente sem cadastro · <span class="num">${Fomito.clientes.formatarTelefone(c.telefone)}</span></span><button type="button" class="link frente-link" data-fr-cliente-trocar>Trocar</button></span>
           <input class="input" id="frClienteNome" data-fr-cliente-nome maxlength="80" placeholder="Nome do cliente (opcional)" value="${frEsc(c.nome)}" autocomplete="off" aria-label="Nome do cliente">
         </div>
@@ -338,7 +338,7 @@ function frBlocoCliente() {
   }
   return `
     <div class="frente-cliente">
-      <div class="pilha" style="gap:2px;min-width:0">
+      <div class="pilha gap-2 min-0">
         <span class="pequeno fraco">Cliente</span>
         <span class="forte corta">${frEsc(c.nome || "Cliente sem cadastro")}</span>
         <span class="pequeno suave num">${Fomito.clientes.formatarTelefone(c.telefone)}</span>
@@ -669,8 +669,8 @@ function janelaReceber({ titulo, resumo = [], total, umaForma = false, convenio 
         </div>
         ${st.partes.length ? `<div class="frente-partes">${st.partes.map((x, i) => `
           <div class="frente-parte">
-            <span class="pilha" style="gap:1px;min-width:0"><span><b>${frEsc(FR_FORMAS[x.forma] || x.forma)}</b>${x.caixaNome ? ` <span class="pequeno fraco">· ${frEsc(x.caixaNome)}</span>` : ""}${x.forma === "convenio" && x.nome ? ` <span class="pequeno fraco">· ${frEsc(x.nome)}</span>` : ""}</span>${x.forma === "dinheiro" ? `<span class="pequeno suave">recebido ${moeda(x.recebido)} · troco ${moeda(x.troco)}</span>` : ""}</span>
-            <span class="linha" style="gap:10px"><b class="num">${moeda(x.valor)}</b><button type="button" class="link frente-link" data-fr-rec-remover="${i}">Remover</button></span>
+            <span class="pilha min-0" style="gap:1px"><span><b>${frEsc(FR_FORMAS[x.forma] || x.forma)}</b>${x.caixaNome ? ` <span class="pequeno fraco">· ${frEsc(x.caixaNome)}</span>` : ""}${x.forma === "convenio" && x.nome ? ` <span class="pequeno fraco">· ${frEsc(x.nome)}</span>` : ""}</span>${x.forma === "dinheiro" ? `<span class="pequeno suave">recebido ${moeda(x.recebido)} · troco ${moeda(x.troco)}</span>` : ""}</span>
+            <span class="linha gap-10"><b class="num">${moeda(x.valor)}</b><button type="button" class="link frente-link" data-fr-rec-remover="${i}">Remover</button></span>
           </div>`).join("")}</div>` : ""}
         <div id="frRecForma" class="frente-receber__forma">${blocoForma()}</div>
         ${comprovante ? `<label class="check-linha frente-receber__imprimir"><input type="checkbox" data-fr-rec-imprimir ${st.imprimir ? "checked" : ""}> Imprimir comprovante</label>` : ""}
@@ -856,8 +856,8 @@ function frListaContas() {
         : `Aberta ${c.abertaEm ? frHa(c.abertaEm) : ""}${c.nome ? ` · ${frEsc(c.nome)}` : ""}${garcom ? ` · garçom ${frEsc(garcom)}` : ""}`;
       return `
         <button type="button" class="frente-conta ${sel ? "ativa" : ""} ${c.pediuConta ? "frente-conta--pediu" : ""}" data-fr-conta="mesa:${c.mesa}" aria-pressed="${!!sel}">
-          <span class="pilha" style="gap:4px;min-width:0">
-            <span class="linha" style="gap:8px;flex-wrap:wrap">${marca}<b class="frente-conta__nome">${Fomito.comandas.mesaTexto(c.mesa)}</b>${c.pediuConta ? `<span class="tag tag--azul">Pediu a conta</span>` : ""}${outro ? `<span class="tag tag--cinza">Em recebimento · ${frEsc(outro.por)}</span>` : ""}</span>
+          <span class="pilha gap-4 min-0">
+            <span class="linha gap-8 quebra">${marca}<b class="frente-conta__nome">${Fomito.comandas.mesaTexto(c.mesa)}</b>${c.pediuConta ? `<span class="tag tag--azul">Pediu a conta</span>` : ""}${outro ? `<span class="tag tag--cinza">Em recebimento · ${frEsc(outro.por)}</span>` : ""}</span>
             <span class="pequeno fraco">${sub}</span>
           </span>
           <b class="num frente-conta__valor">${moeda(Fomito.comandas.totalComServico(c))}</b>
@@ -866,8 +866,8 @@ function frListaContas() {
     const p = x.p;
     return `
       <button type="button" class="frente-conta ${sel ? "ativa" : ""}" data-fr-conta="pedido:${p.num}" aria-pressed="${!!sel}">
-        <span class="pilha" style="gap:4px;min-width:0">
-          <span class="linha" style="gap:8px;flex-wrap:wrap">${marca}<b class="frente-conta__nome">Pedido #${p.num}</b>${p.status === "pronto" ? `<span class="tag tag--verde">Pronto</span>` : ""}${outro ? `<span class="tag tag--cinza">Em recebimento · ${frEsc(outro.por)}</span>` : ""}</span>
+        <span class="pilha gap-4 min-0">
+          <span class="linha gap-8 quebra">${marca}<b class="frente-conta__nome">Pedido #${p.num}</b>${p.status === "pronto" ? `<span class="tag tag--verde">Pronto</span>` : ""}${outro ? `<span class="tag tag--cinza">Em recebimento · ${frEsc(outro.por)}</span>` : ""}</span>
           <span class="pequeno fraco">Retirada · ${FR_STATUS_RETIRADA[p.status]} · ${frEsc(nomeDoCliente(p))}</span>
         </span>
         <b class="num frente-conta__valor">${moeda(Fomito.pedidos.aCobrar(p))}</b>
@@ -885,7 +885,7 @@ function frLinhasItens(itens) {
     x.valor += it.valor;
     g.set(k, x);
   }
-  return [...g.values()].map((x) => `<div class="frente-item"><span class="linha" style="gap:10px;min-width:0"><b class="num frente-item__qtd">${x.qtd}×</b><span class="corta">${frEsc(x.nome)}</span></span><span class="num">${moeda(x.valor)}</span></div>`).join("");
+  return [...g.values()].map((x) => `<div class="frente-item"><span class="linha gap-10 min-0"><b class="num frente-item__qtd">${x.qtd}×</b><span class="corta">${frEsc(x.nome)}</span></span><span class="num">${moeda(x.valor)}</span></div>`).join("");
 }
 /* Retirada (07/12): os itens que o caixa acrescentou (p.acrescimos, ainda não tirados) separados dos itens do pedido.
    Cada acréscimo é o último trecho igual da lista de itens, como o servidor procura ao tirar. Se o pedido foi editado
@@ -920,7 +920,7 @@ function frItensConta(alvo) {
       ${acrescimos.map((a) => `
         <div class="frente-item">
           <span class="corta">${frEsc(frNomesAcrescimo(a))} <span class="fraco pequeno">${frQuando(a.em)}</span></span>
-          <span class="linha" style="gap:10px;flex-shrink:0"><span class="num">${moeda(frValorAcrescimo(a))}</span>${tirar ? `<button type="button" class="link frente-link" data-fr-tirar-acrescimo="${frEsc(a.id)}">Remover</button>` : ""}</span>
+          <span class="linha gap-10" style="flex-shrink:0"><span class="num">${moeda(frValorAcrescimo(a))}</span>${tirar ? `<button type="button" class="link frente-link" data-fr-tirar-acrescimo="${frEsc(a.id)}">Remover</button>` : ""}</span>
         </div>`).join("")}`;
   }
   const doc = (r) => r.itens.map((it) => ({ nome: it.nome || Fomito.produto(it.id).nome, qtd: it.qtd, unit: it.preco, valor: Fomito.comandas.precoItem(it) }));

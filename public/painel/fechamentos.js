@@ -105,11 +105,11 @@ function linhaSessaoFech(s) {
     <div class="fech-sessao ${bolsa ? "" : "fech-sessao--gaveta"}">
       <div class="fech-sessao__topo">
         <span class="fin-conta__icone">${icone(bolsa ? (s.pessoaTipo === "garcom" ? "mesa" : "entrega") : "dinheiro")}</span>
-        <div class="pilha" style="gap:0;min-width:0;flex:1">
+        <div class="pilha gap-0 min-0 flex-1">
           <span class="forte">${escFech(nomeSessao(s))}</span>
           <span class="pequeno fraco">Aberto por ${escFech(s.abertaPor || "-")} às ${horaCaixa(s.abertaEm)} · fechado por ${escFech(s.fechadaPor || "-")} · ${quandoFech(s.fechadaEm)}</span>
         </div>
-        <span class="linha" style="gap:6px;flex-wrap:wrap;justify-content:flex-end">${tagDifFech(s.diferenca, s.ajustado)}${tagRevisado(s)}${tagTravado(s)}</span>
+        <span class="linha gap-6 quebra" style="justify-content:flex-end">${tagDifFech(s.diferenca, s.ajustado)}${tagRevisado(s)}${tagTravado(s)}</span>
         ${botaoAjusteFech(s)}
         ${pode("financeiro.gerenciar") ? `<button class="btn btn--contorno btn--sm" data-revisar-sessao="${s.id}" title="Corrige o valor contado em caso de erro de contagem ou valor localizado depois">${icone("editar", "ic--sm")} Revisar contagem</button>` : ""}
       </div>
@@ -214,7 +214,7 @@ function listaTravasHtml() {
     <div class="fech-meses fech-meses--janela">
       ${fech.travas.meses.slice(0, 12).map((m) => `
         <div class="fech-mes ${m.travado ? "fech-mes--travado" : ""}">
-          <div class="pilha" style="gap:2px;min-width:0">
+          <div class="pilha gap-2 min-0">
             <span class="forte">${maiuscula(m.nome)}</span>
             <span class="pequeno fraco">${m.travado ? `Travado por ${escFech(m.por)} em ${quandoFech(m.em)}` : m.em ? `Destravado por ${escFech(m.por)}: “${escFech(m.motivo)}”` : "Aberto para correções"}</span>
           </div>
@@ -237,7 +237,7 @@ async function janelaTravasFech() {
   }
   const camada = janelaFin("Travar mês", `
     <p class="suave pequeno">Com o mês travado, nenhum registro com data no período pode ser lançado, cancelado, editado ou revisado. Somente o administrador pode destravá-lo, informando o motivo.</p>
-    <div class="pilha" style="gap:10px" data-lista-travas>${listaTravasHtml()}</div>`, () => {}, { largura: 560 });
+    <div class="pilha gap-10" data-lista-travas>${listaTravasHtml()}</div>`, () => {}, { largura: 560 });
   const redesenhar = () => { const lista = $("[data-lista-travas]", camada); if (lista) lista.innerHTML = listaTravasHtml(); };
   camada.addEventListener("click", (e) => {
     if ($("[data-confirma-trava]")) return; // a confirmação de um mês já está aberta
@@ -509,7 +509,7 @@ function kpisFech(lista) {
 /* Dinheiro ou cartão: o selo do resultado e, embaixo, contado × deveria ter */
 function celulaConfFech(c, revisado = false) {
   return `<div class="fech-conf">
-    <span class="linha" style="gap:4px;flex-wrap:wrap">${tagDifFech(c.dif, c.aj)}${revisado ? `<span class="tag tag--roxo" title="Diferença revisada depois do fechamento">${icone("editar", "ic--sm")} Revisado</span>` : ""}</span>
+    <span class="linha gap-4 quebra">${tagDifFech(c.dif, c.aj)}${revisado ? `<span class="tag tag--roxo" title="Diferença revisada depois do fechamento">${icone("editar", "ic--sm")} Revisado</span>` : ""}</span>
     <span class="pequeno fraco num" title="Contado ${moedaFech(c.contado)} · esperado ${moedaFech(c.esperado)}">${moedaFech(c.contado)} <span class="fech-de">de</span> ${moedaFech(c.esperado)}</span>
     ${c.id && c.dif + (c.aj || 0) && podeAjustarFech() ? `<button class="link pequeno fech-ajustar" data-ajustar-sessao="${c.id}">${icone("ajustes", "ic--sm")} Fazer ajuste</button>` : ""}
   </div>`;
@@ -534,7 +534,7 @@ function linhaFech(a) {
         <div class="fech-dia">
           <span class="forte">${dataCaixa(s.abertaEm).replace(/^./, (l) => l.toUpperCase())}</span>
           <span class="pequeno fraco num">${horaCaixa(s.abertaEm)} – ${mesmoDia ? "" : `${dataCaixa(s.fechadaEm)} `}${horaCaixa(s.fechadaEm)}</span>
-          ${a.travado ? `<span class="linha" style="gap:4px;flex-wrap:wrap">${tagTravado(s)}</span>` : ""}
+          ${a.travado ? `<span class="linha gap-4 quebra">${tagTravado(s)}</span>` : ""}
         </div>
       </td>
       <td>
@@ -546,7 +546,7 @@ function linhaFech(a) {
       <td class="dir num suave">${moedaFech(a.pix)}</td>
       <td>
         <div class="fech-quem" ${depois ? `title="${escFech(depois)}"` : ""}>
-          <span class="linha" style="gap:8px"><span class="avatar-mini">${escFech(iniciaisCaixa(a.fechou))}</span><span class="fech-quem__nome">${escFech(a.fechou)}</span></span>
+          <span class="linha gap-8"><span class="avatar-mini">${escFech(iniciaisCaixa(a.fechou))}</span><span class="fech-quem__nome">${escFech(a.fechou)}</span></span>
           ${a.obs.length ? `<span class="pequeno fraco fech-obs" title="${escFech(a.obs.join(" · "))}">${icone("info", "ic--sm")}<span>${escFech(a.obs.join(" · "))}</span></span>` : ""}
         </div>
       </td>
@@ -757,7 +757,7 @@ async function janelaAjusteFech(id) {
         const desfeito = a.status !== "ativo";
         return `<div class="fech-ajuste ${desfeito ? "fech-ajuste--desfeito" : ""}">
           <span class="fech-ajuste__sinal ${a.direcao === "entrada" ? "valor-entrada" : "valor-saida"}">${icone(a.direcao === "entrada" ? "mais" : "menos", "ic--sm")}</span>
-          <div class="pilha" style="gap:0;min-width:0;flex:1">
+          <div class="pilha gap-0 min-0 flex-1">
             <span><b class="num">${a.direcao === "entrada" ? "Entrada" : "Saída"} de ${moedaFech(a.valor)}</b>${desfeito ? ` <span class="tag tag--cinza">Desfeito</span>` : ""}</span>
             <span class="pequeno fraco">${escFech(a.usuario || "-")} · ${quandoFech(a.criadoEm)}${a.detalhes?.obs ? ` · “${escFech(a.detalhes.obs)}”` : ""}${desfeito && a.cancelado ? ` · desfeito por ${escFech(a.cancelado.por)}` : ""}</span>
           </div>
