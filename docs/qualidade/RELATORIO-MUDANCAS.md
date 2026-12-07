@@ -6468,3 +6468,41 @@ Os pontos pequenos que ficaram anotados nas revisões. Branch `ajustes`, criada 
 - **`PACOTE-PUBLICACAO.md`, linha H+25:** aponta para o roteiro novo.
 - **Contexto:** o Lucas confirmou que o Teste usa banco separado do de produção. O Teste publica a `sistema-real`, que estava igual à `qualidade`.
 - **Sem mudança de código.**
+
+## Editar item antes de enviar (08/12)
+
+**Pedido do dono:** "quando o cliente envia os itens para a sacola não falta ter a opção de personalizar ali também caso esqueceu de algo". Branch `sacola-editar`, criada da `qualidade` (`b79ee7b`).
+
+**Problema.** Na sacola do cliente, um item só podia ter a quantidade mudada ou ser removido. Para trocar um adicional, a escolha ou a observação, era preciso remover e montar de novo. No garçom e no Lançar pedido o item já abria a janela de personalizar, mas o botão dizia só "Salvar" e o ingrediente tirado pela observação ficava preso como "tocado" ao reabrir.
+
+**O que mudou.**
+1. **Cardápio do cliente** (`public/cliente/cliente.js`).
+   - Cada item da sacola tem **Editar** (ícone editar, nome do item no `aria-label`). Ele abre a mesma janela do produto já preenchida: tamanho, escolha incluída, adicionais com as quantidades, ingredientes tirados, observação (com o "Entendemos: sem …") e quantidade. O botão de baixo vira **Salvar alterações · R$ X**.
+   - Salvar troca o item no mesmo lugar (`trocarNaSacola`), grava a sacola no aparelho e volta para a sacola, sem a animação de "voar para a sacola", com o aviso "Item atualizado". Se o item editado ficar igual (mesma chave) a outra linha, as duas viram uma só, com as quantidades somadas, na posição da primeira.
+   - O item é achado pelo próprio objeto, e não pela posição: se a sacola mudou enquanto editava (o cardápio mudou e uma linha saiu), salva no item certo; se o item saiu, avisa "Este item não está mais na sacola.".
+   - Voltar (vai para a sacola) e Esc não mudam nada. O Esc também passou a fechar a janela do produto ao adicionar (volta ao cardápio); as janelinhas por cima dela tratam o Esc antes.
+   - Ingredientes tirados: a linha guarda em `sem` o tocado e o escrito na observação juntos. Ao reabrir, `semObs` é lido de novo da observação pelo mesmo leitor (`Fomito.tiradosDaObs`) e `sem` fica só com o resto (`escolhaDoItem`). O riscado e o texto aparecem como antes e não duplicam. Apagar o "sem X" da observação devolve o ingrediente.
+   - Produto que esgotou depois de entrar na sacola: o item mostra "Esgotado no momento", sem o Editar, e o − até a lixeira continua. Tocar no Editar nesse meio tempo avisa "X está esgotado no momento. Remova o item da sacola para continuar.". Produto que saiu do cardápio: a linha sai com o aviso de sempre de `conferirSacola`. Com o aviso do cardápio (`fomito:loja`), essas linhas já saem sozinhas, como antes.
+   - Tamanho ou escolha que deixou de existir: a janela abre sem marcar e pede para escolher de novo, como ao adicionar. Adicional ou ingrediente que saiu não vem marcado.
+2. **Janela de personalizar do garçom e do painel** (`public/compartilhado/js/personalizar.js`).
+   - Editando, o botão é **Salvar alterações · R$ X** (era "Salvar · R$ X"). Produto novo continua "Adicionar · R$ X".
+   - Mesma correção do `sem`/`semObs` do cliente.
+   - `Fomito.avisoEsgotado`: o aviso do item esgotado ("X está esgotado no momento. Remova o item para continuar.") ou que saiu do cardápio ("Este item saiu do cardápio. Remova o item para continuar.").
+3. **App do garçom** (`public/garcom/garcom.js`). A rodada que está sendo montada já usava a janela compartilhada e trocava o item no mesmo lugar. O botão de cada item ganhou o ícone editar, o nome no `aria-label` e a área de toque de 44 px. Item que esgotou depois de entrar na rodada não abre a janela (a cozinha recusaria ao enviar). Os itens já enviados continuam com **Remover da conta** (`abrirTirarItem`).
+4. **Lançar pedido do painel** (`public/painel/pedido.js`). Igual ao garçom, também no Lançar itens da mesa e no Editar pedido. No Editar pedido, o item que o cliente já tinha pedido abre mesmo esgotado, porque o servidor aceita (`aceitarEsgotados`). Lançar pedido e Editar pedido continuam só para quem vê os valores (a janela mostra preços); a Cozinha não tem esses botões.
+5. **Visual** (`public/compartilhado/css/base.css`): `.link-editar`, ação secundária com ícone, área de toque de 44 px e margens negativas para a linha do item não crescer.
+
+**Decisões nos casos de borda.**
+- **Garçom e painel:** ficam "Personalizar" no item sem mudança e "Editar" no já personalizado (decisão do Miguel de 02/12, citada nos guias), agora com o ícone editar. Editar no garçom e no painel não junta com outra linha igual na tela: ali cada item é uma linha à parte por decisão anterior, e os iguais já vão juntos para a cozinha (`paraEnviar`). Na sacola do cliente junta, como o dono pediu.
+- **Item esgotado:** não abre a janela no cliente, no garçom e no Lançar pedido. No Editar pedido abre, se o pedido já tinha o produto.
+
+**Servidor:** não mudou. O item editado sai com o mesmo formato de um item novo e passa pela mesma conferência (`montarItem`); o teste confere que os dois montam igual.
+
+**Efeito visível.** Sacola com **Editar** embaixo do preço de cada item; a janela do produto abre preenchida com **Salvar alterações · R$ X** e volta para a sacola com "Item atualizado". No garçom e no Lançar pedido, o botão do item tem o ícone editar e a janela mostra **Salvar alterações · R$ X**. Conferido num Chromium sem janela, com dados falsos: sem rolagem lateral em 390, 1280 e 1366 px nas três telas, e o Editar com 44 px de altura.
+
+**Testes.**
+- `test/sacola-cliente.test.js` (ampliado): a janela e a sacola do `cliente.js` num `node:vm`, com uma tela de mentira para tocar nos botões. Casos: editar sem mudar nada mantém o item; trocar o adicional muda o preço e a quantidade editada vale; ficou igual a outra linha junta na posição da primeira; voltar e Esc não mudam nada; o tirado pela observação não duplica e volta ao apagar; produto esgotado ou fora do cardápio não abre a janela; tamanho ou escolha que saiu pede para escolher; o servidor monta o item editado igual a um novo.
+- `test/editar-item-lancar.test.js` (novo): a janela compartilhada (com `Fomito.dialogo` de mentira), o Lançar itens do garçom e o `personalizarNovo` do painel, com os mesmos casos, mais o Editar pedido (item guardado pelo servidor reabre sem duplicar o tirado; esgotado só abre se o pedido já tinha), os itens enviados sem a janela e a regra dos valores.
+- Suíte inteira: 997 testes, 997 passando (eram 978; 19 novos).
+
+**Guias:** `GUIA-GARCOM.md` (2.2), `GUIA-ATENDENTE-CAIXA.md` (Lançar pedido, passo 7), `GUIA-ADMINISTRADOR.md` (2.6), `FOLHA-RAPIDA-ATENDENTE.md` e `FOLHA-RAPIDA-GARCOM.md`. Decisão registrada no `PLANO-CAIXA-E-CONFIGURACOES.md`, seção 26.
