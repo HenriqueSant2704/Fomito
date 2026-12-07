@@ -6331,3 +6331,94 @@ Nada muda no uso: a cozinha toca **Iniciar** e a notinha sai completa. Um pedido
   - o limite: 60 passam, a 61ª dá 429, e outra pessoa continua passando;
   - a limpeza no `afterprint`.
 - Suíte inteira: **923 testes, todos passando** (`ℹ tests 923 · pass 923 · fail 0`).
+
+## Ensaio final do caixa zerado (07/12)
+
+Ensaio do roteiro inteiro do caixa zerado com a versão final (`qualidade` em `852f24c`), no banco **`fomito_ensaio`**, recriado a partir da cópia local (`fomito`), só no computador e com autorização do dono. O código do sistema não mudou. Detalhes, comandos e tempos em `docs/qualidade/ensaio/ENSAIO-FINAL-CAIXA-ZERADO-0712.md`.
+
+**Atenção à cópia:** às 02:43, antes do ensaio, o `fomito` já não era a cópia do Neon. As tabelas do caixa tinham os nomes da loja dos testes automáticos, os pedidos estavam vazios e havia 2 comandas criadas no mesmo segundo (02:39:23). Parece o `zerar()` dos testes rodado sobre o `fomito`; a causa não foi investigada. O ensaio vale para o bloco e para a versão final, mas os números não são os do Neon. O `fomito` não foi gravado pelo ensaio: a fotografia do início e a do fim são idênticas.
+
+### Passos
+1. **Banco:** `criar-banco-ensaio.cjs --recriar` apagou e recriou só o `fomito_ensaio` (nenhuma conexão nele; `pg_dump` só lendo o `fomito`), em 7,6 s. Cópia idêntica ao `fomito`.
+2. **Subida da versão final:** 2 vezes pelo `servidor-ensaio.cjs` (porta 3100, 1,5 s e 1,0 s) e 1 por script (`schema.sql` 93 ms). Log só com "Fomito rodando", sem "✓ Perfil…", "✓ Formas…" nem "⚠" (a cópia já tinha os 6 marcos). Fotografias idênticas: **idempotente**. Marco novo `permissoes_v3_perfil_cozinha`, ensaiado sobre um estado igual ao do Neon de hoje: criou o "Cozinha" e pôs `pedidos.valores` em Atendente, Caixa e Gerente, uma vez só. **Não escreve linha no log.**
+3. **Uso pelos serviços** (sem servidor HTTP; as rotas da Cozinha, Conferir saldos, Visão geral, Relatórios, Equipe, serviço e formas em processo), no dia aberto da cópia:
+   - Frente #1135;
+   - retirada #1136 com acréscimo;
+   - mesa 5 com serviço de 10%;
+   - receber juntas (R$ 44,38, crédito com taxa, `taxa.parte` em 4 fatias);
+   - convênio com acerto com desconto e crédito de R$ 3,00 (`descontoDevolvido` R$ 3,00);
+   - pessoa com o perfil Cozinha: `/estado` sem valores, Iniciar e Pronto 200, receber 403.
+
+   Conferir saldos sem diferença; Visão geral = Relatórios = Total de vendas (R$ 523,18).
+4. **Roteiro:**
+   - recusas a seco com tudo aberto (dia aberto, banco errado, marcador numérico e de texto sem preencher), sem mudar nada;
+   - **Z2 pelo sistema**: entrega cancelada, mesa 7 fechada, gaveta fechada com diferença 0 e o dia junto;
+   - fotografia antes;
+   - número errado recusado;
+   - **a seco** e **valendo**, com os marcadores "07/12/2026 05:54 (GO do ensaio)" e "Ensaio local";
+   - conferência **43 de 43**;
+   - repetir: "O caixa já foi zerado";
+   - religar o servidor: nada gravado.
+5. **Primeiro dia:**
+   - abrir sem motivo → 400; com "Início da operação" → dia `nova`, gaveta R$ 150,00;
+   - Frente **#1001**, retirada #1002, mesa 3 → comanda **#2001**, receber juntas #1002 + mesa 4 → #2002;
+   - Conferir saldos sem diferença; Visão geral = Relatórios = Total de vendas = **R$ 74,97**;
+   - dia fechado com diferença 0.
+
+### Números
+| | Antes (aprovada) | Depois |
+|---|---:|---:|
+| Pedidos / comandas / turnos | 4 / 5 / 2 | 0 / 0 / 0 |
+| Sessões / movimentos (taxa 2) | 2 / 25 | 0 / 0 |
+| Avaliações / pagamentos de convênio | 10 / 1 | 0 / 0 |
+| Auditoria | 39 | 2 (forma + zerar) |
+| Caixas / soma dos saldos | 4 / R$ 528,38 | 4 / R$ 0,00 |
+| Marcos | 6 | 7 (+ `caixa_zerado_v1`) |
+| Perfis / formas / pessoas / clientes / loja | 4 / 7 / 6 / 6 / v341 | iguais |
+| Convênio em aberto / crédito a favor | R$ 0,00 / R$ 3,00 | R$ 0,00 / R$ 0,00 |
+| Próximo pedido / comanda | #1139 / #2218 | **#1001 / #2001** |
+
+**Tempo do bloco:** a seco 0,31 s, valendo **0,29 s** (psql pelo `docker exec`, com a conexão). A seco só fez `caixa_auditoria_id_seq` avançar 1, e `pedidos_num`/`comandas_num` continuaram no último número. **Primeiro dia:** Frente **#1001** e comanda **#2001**.
+
+### O que sobrou de propósito
+Tudo igual antes e depois. É o que o Z8 confere:
+- taxa, taxa fixa, prazo e caixas das formas (o crédito ficou com 1,99% + R$ 0,50 e 30 dias);
+- serviço da mesa (ficou ligado, 10% incluso) e modo da taxa;
+- perfis (Atendente, Gerente, Caixa, Cozinha) e a pessoa criada no teste;
+- os 4 caixas com saldo 0;
+- o cliente e o cadastro de convênio do teste (convênio ativo, sem o crédito);
+- o "Vai para a cozinha" do cardápio e a versão da loja;
+- a auditoria de forma.
+
+**Nada não previsto sobrou ou sumiu.** O crédito a favor do convênio também vira R$ 0,00: é o que o roteiro ainda não dizia, e foi acrescentado.
+
+### Ajustes feitos (só documentos e scripts de ensaio)
+- **`ROTEIRO-CAIXA-ZERADO.md`:** o bloco 3.4 e o Z5 **não mudaram** (conferido byte a byte). Mudou:
+  - 1.4: `taxa.parte`, convênio com crédito, perfil Cozinha e marco v3 (sem linha no log), índice `comandas_aberta_em`;
+  - 2.3: marco v3 e o crédito a favor que zera;
+  - 3.3: marco v3 nos esperados, convênio com desconto devolvido e crédito, consultas do que sobra;
+  - 3.6: crédito R$ 0,00 e os 10 índices;
+  - Z8 e seção 4 com o resultado do ensaio final;
+  - pergunta 4 com o crédito a favor.
+- **Scripts:**
+  - `criar-banco-ensaio.cjs --recriar`;
+  - `rodar-bloco.cjs --go/--quem` (obrigatórios com `--valendo`);
+  - `fotografia.cjs`: convênio com crédito, o que sobra de propósito e os índices;
+  - `conferir-depois.cjs`: sobra igual, crédito R$ 0,00, 10 índices;
+  - `simular-uso.cjs` (novo).
+- **Erro meu no ensaio:** o texto do GO saiu com a hora em UTC (05:54) em vez de Brasília (02:54), porque foi gerado pelo `date` do Git Bash. O `em` do marco está certo, e o registro não foi corrigido no banco. **No dia, escrever a data e a hora do GO à mão.**
+- **Sugestões para o `PLANO-DE-PUBLICACAO.md` (não alterado):**
+  - 2.3/2.4 com o marco v3 e `comandas_aberta_em`;
+  - 3.4 itens 1, 10 e 13 (v3 sem linha no log; marcos; 10 índices);
+  - 3.1 com o `--recriar`;
+  - D15 passo E antes do primeiro dia (na cópia, todos os produtos vão para a cozinha e a Frente não vende nada sem ele);
+  - Z2/Z8 com pessoas, perfis e convênios de teste.
+
+### Parecer
+**Roteiro pronto para a publicação**, com a versão final `852f24c`: o bloco não precisou de ajuste, recusa o que deve, zera só o movimento, deixa os cadastros, as Etapas 4 e 5 e o perfil Cozinha intactos, e o primeiro dia começa em #1001 e #2001 com tudo batendo.
+
+Falta, antes da noite da publicação:
+1. Conferir o `fomito` local, que parece ter sido sobrescrito às 02:39.
+2. Repetir o ensaio na cópia fresca do Neon (plano 3.2), que também ensaia o marco v3 com os perfis reais.
+3. Aplicar as sugestões ao plano.
+4. No dia, escrever o GO à mão.

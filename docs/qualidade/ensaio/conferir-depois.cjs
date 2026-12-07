@@ -39,8 +39,8 @@ conf('marcos = antes + caixa_zerado_v1', nomesD.length === nomesA.length + 1 && 
 conf('marcos de antes intactos (conteúdo)', A.cadastros.marcos_sem_zerado.hash === D.cadastros.marcos_sem_zerado.hash, '');
 
 // 4. Auditoria: só conta/categoria (intactas) + 1 linha "zerar"
-conf('auditoria = conta/categoria + 1 (zerar)', lin(D, 'caixa_auditoria') === A.cadastros.auditoria_que_fica.n + 1, `${lin(A, 'caixa_auditoria')} → ${lin(D, 'caixa_auditoria')} (ficam ${A.cadastros.auditoria_que_fica.n})`);
-conf('auditoria de conta/categoria intacta', A.cadastros.auditoria_que_fica.hash === D.cadastros.auditoria_que_fica.hash, '');
+conf('auditoria = a que fica (conta, categoria, forma, config…) + 1 (zerar)', lin(D, 'caixa_auditoria') === A.cadastros.auditoria_que_fica.n + 1, `${lin(A, 'caixa_auditoria')} → ${lin(D, 'caixa_auditoria')} (ficam ${A.cadastros.auditoria_que_fica.n})`);
+conf('auditoria que fica intacta', A.cadastros.auditoria_que_fica.hash === D.cadastros.auditoria_que_fica.hash, '');
 
 // 5. Cadastros e configuração iguais
 for (const t of ['usuarios', 'mesas', 'caixa_categorias', 'loja', 'imagens', 'estoque_itens', 'wa_auth', 'perfis', 'formas_pagamento']) {
@@ -67,6 +67,15 @@ if (recomeca) {
 conf('nada aberto', Object.entries(D.abertos).every(([, v]) => Number(v) === 0), JSON.stringify(D.abertos));
 conf('convênio em aberto = R$ 0,00', D.convenio.total_devido === 0 && D.convenio.conveniados_devendo === 0, `R$ ${A.convenio.total_devido.toFixed(2)} → R$ ${D.convenio.total_devido.toFixed(2)}`);
 conf('sem tabela fora do roteiro', D.tabelas_fora_do_roteiro.length === 0, D.tabelas_fora_do_roteiro.join(', '));
+
+// 9. Ensaio final (07/12): o que sobra de propósito fica igual; crédito de convênio some; índices da versão final no lugar
+if (A.sobra && D.sobra) {
+  conf('formas: taxa, prazo e caixas iguais (sobra de propósito)', JSON.stringify(A.sobra.formas) === JSON.stringify(D.sobra.formas), (D.sobra.formas || []).map((x) => `${x.codigo} ${x.taxa_bp}bp+${x.taxa_fixa}`).join(' '));
+  conf('serviço da mesa e modo da taxa iguais (sobra de propósito)', JSON.stringify(A.sobra.servico_mesa) === JSON.stringify(D.sobra.servico_mesa), JSON.stringify(D.sobra.servico_mesa));
+  conf('perfis iguais (sobra de propósito)', JSON.stringify(A.sobra.perfis) === JSON.stringify(D.sobra.perfis), (D.sobra.perfis || []).map((x) => `${x.nome}:${x.pessoas}`).join(' '));
+}
+if (D.convenio.total_credito !== undefined) conf('crédito de convênio = R$ 0,00', D.convenio.total_credito === 0 && D.convenio.conveniados_com_credito === 0, `R$ ${(A.convenio.total_credito ?? 0).toFixed(2)} → R$ ${D.convenio.total_credito.toFixed(2)}`);
+if (D.indices) conf('índices da versão final (10)', D.indices.faltam.length === 0 && D.indices.existem === 10, D.indices.faltam.join(', '));
 
 const falhas = itens.filter((i) => !i.ok);
 console.log(`Conferência depois do caixa zerado · "${A.meta.rotulo}" (${A.meta.em}) × "${D.meta.rotulo}" (${D.meta.em}) · ${D.meta.banco}`);
