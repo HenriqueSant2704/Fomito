@@ -14,12 +14,12 @@ let filtroAvaliacoes = "todas";
 let buscaAvaliacoes = "";
 const escAv = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 const FILTROS_AV = {
-  todas: ["Todas", () => true, "#4B2B8F"],
-  comentario: ["Com comentário", (a) => !!a.comentario, "#7C3AED"],
-  elogios: ["Elogios (4 e 5)", (a) => a.nota >= 4, "#16A34A"],
-  neutras: ["Neutras (3)", (a) => a.nota === 3, "#D97706"],
-  criticas: ["Críticas (1 e 2)", (a) => a.nota <= 2, "#DC2626"],
-  ocultas: ["Ocultas", (a) => a.oculta, "#64748B"],
+  todas: ["Todas", () => true, ""],
+  comentario: ["Com comentário", (a) => !!a.comentario, "var(--roxo-medio)"],
+  elogios: ["Elogios (4 e 5)", (a) => a.nota >= 4, "var(--verde)"],
+  neutras: ["Neutras (3)", (a) => a.nota === 3, "var(--amarelo-escuro)"],
+  criticas: ["Críticas (1 e 2)", (a) => a.nota <= 2, "var(--vermelho)"],
+  ocultas: ["Ocultas", (a) => a.oculta, "var(--texto-fraco)"],
 };
 
 async function carregarAvaliacoes() {
@@ -27,7 +27,7 @@ async function carregarAvaliacoes() {
   if (!$('[data-secao="avaliacoes"].secao').hidden) desenharAvaliacoes();
 }
 function renderAvaliacoes() {
-  if (!dadosAvaliacoes) $('[data-secao="avaliacoes"].secao').innerHTML = `<p class="suave">Carregando as avaliações...</p>`;
+  if (!dadosAvaliacoes) $('[data-secao="avaliacoes"].secao').innerHTML = Fomito.carregando("Carregando as avaliações…");
   else desenharAvaliacoes();
   carregarAvaliacoes();
 }
@@ -45,24 +45,21 @@ function kpisAvaliacoes(lista, concluidos30) {
   return `
     <div class="kpis">
       <div class="card kpi kpi--nota">
-        <div class="kpi__rotulo">Nota média${icone("estrela")}</div>
-        <div class="linha" style="gap:10px;align-items:center"><div class="kpi__valor">${total ? Fomito.notaTexto(media) : "-"}</div>${Fomito.estrelas(media)}</div>
-        <span class="pequeno suave">de 5 estrelas</span>
+        <div class="kpi__rotulo" title="De 0 a 5 estrelas">Nota média${icone("estrela", "ic--sm")}</div>
+        <div class="linha gap-10 alinha-centro"><div class="kpi__valor num">${total ? Fomito.notaTexto(media) : "-"}</div>${Fomito.estrelas(media)}</div>
       </div>
-      <div class="card kpi">
-        <div class="kpi__rotulo">Avaliações${icone("pedidos")}</div>
-        <div class="kpi__valor">${total}</div>
-        <span class="pequeno suave">${ultimos30.length} nos últimos 30 dias · ${comComentario} com comentário</span>
+      <div class="card kpi" title="${ultimos30.length} nos últimos 30 dias · ${comComentario} com comentário">
+        <div class="kpi__rotulo">Avaliações${icone("comentario", "ic--sm")}</div>
+        <div class="kpi__valor num">${total}</div>
+        <span class="pequeno suave">${ultimos30.length} em 30 dias</span>
       </div>
-      <div class="card kpi">
-        <div class="kpi__rotulo">Clientes satisfeitos${icone("check")}</div>
-        <div class="kpi__valor">${total ? `${satisfeitos}%` : "-"}</div>
-        <span class="pequeno suave">deram 4 ou 5 estrelas</span>
+      <div class="card kpi" title="Deram 4 ou 5 estrelas">
+        <div class="kpi__rotulo">Clientes satisfeitos${icone("check", "ic--sm")}</div>
+        <div class="kpi__valor num">${total ? `${satisfeitos}%` : "-"}</div>
       </div>
-      <div class="card kpi">
-        <div class="kpi__rotulo">Quem avalia${icone("pessoas")}</div>
-        <div class="kpi__valor">${concluidos30 ? `${resposta}%` : "-"}</div>
-        <span class="pequeno suave">dos ${concluidos30} pedidos entregues em 30 dias</span>
+      <div class="card kpi" title="Dos ${concluidos30} pedidos concluídos nos últimos 30 dias">
+        <div class="kpi__rotulo">Quem avalia${icone("pessoas", "ic--sm")}</div>
+        <div class="kpi__valor num">${concluidos30 ? `${resposta}%` : "-"}</div>
       </div>
     </div>`;
 }
@@ -98,8 +95,8 @@ function blocoNotas(lista) {
       <div class="card painel-card">
         <h3>Produtos</h3>
         <div class="av-produtos">
-          <div class="pilha" style="gap:4px"><span class="rotulo">Mais bem avaliados</span>${melhores.map(linhaProd).join("") || `<span class="pequeno fraco">Nenhum produto com 4 estrelas ou mais até o momento.</span>`}</div>
-          <div class="pilha" style="gap:4px"><span class="rotulo">Pedem atenção</span>${atencao.map(linhaProd).join("") || `<span class="pequeno fraco">Nenhum produto abaixo de 3,5 estrelas.</span>`}</div>
+          <div class="pilha gap-4"><span class="rotulo">Mais bem avaliados</span>${melhores.map(linhaProd).join("") || `<span class="pequeno fraco">Nenhum produto com 4 estrelas ou mais até o momento.</span>`}</div>
+          <div class="pilha gap-4"><span class="rotulo">Pedem atenção</span>${atencao.map(linhaProd).join("") || `<span class="pequeno fraco">Nenhum produto abaixo de 3,5 estrelas.</span>`}</div>
         </div>
       </div>
     </div>`;
@@ -120,14 +117,14 @@ function blocoListaAvaliacoes(lista) {
   };
   return `
     <section class="card painel-card">
-      <div class="painel-card__topo" style="flex-wrap:wrap">
-        <div class="pilha" style="gap:2px"><h3 title="O cliente avalia em Meus pedidos, com a conta conectada, em até 30 dias após a entrega, a retirada ou o pagamento da comanda da mesa. O link vai com as mensagens de &quot;Entregue&quot;, &quot;Retirado&quot; e &quot;Mesa fechada&quot; no WhatsApp. A média e os comentários aparecem no cardápio (só o primeiro nome e a inicial). O convite fica em Configurações › WhatsApp › &quot;Convite para avaliar&quot;.">O que os clientes disseram</h3><span class="pequeno suave">${mostrar.length} de ${lista.length}${notaFiltro ? ` · apenas ${notaFiltro} estrela${notaFiltro === 1 ? "" : "s"} <button class="link-botao" data-filtro-nota="0">limpar filtro</button>` : ""}</span></div>
-        <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaAvaliacoes" placeholder="Cliente, pedido, produto ou palavra" value="${escAv(buscaAvaliacoes)}"></label>
+      <div class="painel-card__topo quebra">
+        <div class="pilha gap-2"><h3 title="O cliente avalia em Meus pedidos, com a conta conectada, em até 30 dias após a entrega, a retirada ou o pagamento da comanda da mesa. O link vai com as mensagens de &quot;Entregue&quot;, &quot;Retirado&quot; e &quot;Mesa fechada&quot; no WhatsApp. A média e os comentários aparecem no cardápio (só o primeiro nome e a inicial). O convite fica em Configurações › WhatsApp › &quot;Convite para avaliar&quot;.">O que os clientes disseram</h3><span class="pequeno suave">${mostrar.length} de ${lista.length}${notaFiltro ? ` · apenas ${notaFiltro} estrela${notaFiltro === 1 ? "" : "s"} <button class="link-botao" data-filtro-nota="0">limpar filtro</button>` : ""}</span></div>
+        <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaAvaliacoes" placeholder="Buscar avaliação" title="Busca por cliente, pedido, produto ou palavra do comentário" aria-label="Buscar avaliação por cliente, pedido, produto ou palavra" value="${escAv(buscaAvaliacoes)}"></label>
       </div>
-      <div class="seg-filtros">
+      <div class="filtros-forma" role="group" aria-label="Filtrar avaliações">
         ${Object.entries(FILTROS_AV).map(([id, [nome, fn, cor]]) => {
           const n = lista.filter(fn).length;
-          return id !== "todas" && !n ? "" : `<button class="seg-pilula ${filtroAvaliacoes === id ? "ativa" : ""}" data-filtro-av="${id}" style="--cor:${cor}"><span class="seg-pilula__ponto"></span>${nome}<span class="seg-pilula__n">${n}</span></button>`;
+          return id !== "todas" && !n ? "" : `<button class="chip-forma ${filtroAvaliacoes === id ? "ativo" : ""}" data-filtro-av="${id}" aria-pressed="${filtroAvaliacoes === id}">${cor ? `<i class="chip-forma__ponto" style="--cor:${cor}"></i>` : ""}${nome}<span class="chip-forma__n">${n}</span></button>`;
         }).join("")}
       </div>
       <div class="av-lista">
@@ -143,15 +140,15 @@ function blocoListaAvaliacoes(lista) {
                 <span class="pequeno fraco">${a.comanda ? `Comanda #${a.comanda} · ${a.mesa != null ? Fomito.comandas.mesaTexto(a.mesa) : "Mesa"}` : `Pedido #${a.num} · ${a.modo === "entrega" ? "Entrega" : "Retirada"}`}${a.total != null ? ` · ${moeda(a.total)}` : ""} · avaliado ${data(a.editadaEm || a.em)}${a.editadaEm ? " (avaliação alterada)" : ""}</span>
                 ${a.oculta ? `<span class="tag tag--cinza">Oculto no cardápio</span>` : ""}
               </div>
-              ${a.comentario ? `<p class="av-item__texto">${escAv(a.comentario)}</p>` : `<p class="pequeno fraco" style="margin:0">Avaliação sem comentário.</p>`}
+              ${a.comentario ? `<p class="av-item__texto">${escAv(a.comentario)}</p>` : `<p class="pequeno fraco margem-0">Avaliação sem comentário.</p>`}
               <div class="av-item__itens">${(a.itens || []).map((i) => `<span class="av-chip">${escAv(i.nome)}${i.nota ? ` ${Fomito.estrelas(i.nota, { classe: "estrelas--p" })}` : ""}</span>`).join("")}</div>
             </div>
             <div class="av-item__acoes">
-              ${link ? `<a class="btn btn--contorno btn--sm" href="${link}" target="_blank" rel="noopener">${icone("whatsapp", "ic--sm")} Enviar mensagem</a>` : ""}
+              ${link ? `<a class="btn btn--contorno btn--sm" href="${link}" target="_blank" rel="noopener">${icone("whatsapp", "ic--sm")} Enviar no WhatsApp</a>` : ""}
               ${pode("avaliacoes.ocultar") && a.comentario ? `<button class="btn btn--contorno btn--sm" data-ocultar-av="${a.id}" data-oculta="${a.oculta ? "0" : "1"}">${icone(a.oculta ? "externo" : "cadeado", "ic--sm")} ${a.oculta ? "Exibir no cardápio" : "Ocultar do cardápio"}</button>` : ""}
             </div>
           </article>`;
-        }).join("") || `<div class="vazio">${lista.length ? "Nenhuma avaliação com esse filtro." : "Nenhuma avaliação recebida até o momento. As avaliações aparecem aqui quando os clientes avaliam em Meus pedidos (o link é enviado pelo WhatsApp)."}</div>`}
+        }).join("") || (lista.length ? Fomito.vazio("Nenhuma avaliação com esse filtro.", { icone: "busca" }) : Fomito.vazio("As avaliações aparecem aqui quando os clientes avaliam em Meus pedidos (o link é enviado pelo WhatsApp).", { icone: "comentario", titulo: "Nenhuma avaliação recebida até o momento" }))}
       </div>
     </section>`;
 }

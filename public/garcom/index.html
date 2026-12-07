@@ -16,20 +16,21 @@
 </head>
 <body>
 
-  <header class="barra">
-    <div class="linha" style="gap:16px">
-      <div id="logo"></div>
-      <span class="barra__divisor"></span>
-      <span class="suave">Comandas</span>
-    </div>
-    <div class="garcom-perfil">
-      <div class="pilha" style="text-align:right">
-        <span class="forte" id="nomeGarcom">Carlos Mendes</span>
-        <span class="pequeno suave" id="perfilGarcom">Garçom</span>
+  <!-- Design (lote 2): o mesmo topo do app do motoboy (topo-app, em base.css) -->
+  <header class="barra topo-app">
+    <div class="topo-app__linha">
+      <div class="topo-app__marca">
+        <span id="logo" class="topo-app__simbolo"></span>
+        <div class="pilha gap-0 min-0">
+          <span class="topo-app__titulo">Comandas</span>
+          <span class="pequeno topo-app__sub"><span id="nomeGarcom">Garçom</span> · <span id="perfilGarcom">Garçom</span></span>
+        </div>
       </div>
-      <button type="button" class="avatar avatar--botao" id="avatarGarcom" aria-label="Minha conta" title="Minha conta"></button>
-      <a class="btn-icone" id="voltarPainel" href="../painel/index.html" aria-label="Voltar ao painel" title="Voltar ao painel" hidden><i data-icone="inicio"></i></a>
-      <button class="btn-icone" id="btnSair" aria-label="Sair" title="Sair"><i data-icone="sair"></i></button>
+      <div class="topo-app__acoes">
+        <a class="btn-icone btn-icone--claro" id="voltarPainel" href="../painel/index.html" aria-label="Voltar ao painel" title="Voltar ao painel" hidden><i data-icone="inicio"></i></a>
+        <button type="button" class="btn-icone btn-icone--claro" id="avatarGarcom" aria-label="Minha conta" title="Minha conta"><i data-icone="usuario"></i></button>
+        <button class="btn-icone btn-icone--claro" id="btnSair" aria-label="Sair" title="Sair"><i data-icone="sair"></i></button>
+      </div>
     </div>
   </header>
 
@@ -42,7 +43,7 @@
           <h1>Mesas</h1>
           <p class="suave" id="resumoMesas"></p>
         </div>
-        <nav class="filtros" id="filtros"></nav>
+        <nav class="filtros-forma filtros-forma--rolar" id="filtros" aria-label="Filtrar mesas"></nav>
       </div>
       <div id="avisoTurno" class="aviso-turno-lugar"></div>
       <div id="avisoNotificacao"></div>
@@ -53,10 +54,10 @@
 
     <!-- ============ COMANDA DA MESA SELECIONADA ============ -->
     <aside class="comanda" id="comanda">
-      <div class="comanda__vazia">
-        <span class="vazio__icone"><i data-icone="mesa" class="ic--lg"></i></span>
+      <div class="comanda__vazia estado-vazio">
+        <span class="estado-vazio__icone"><i data-icone="mesa" class="ic--lg"></i></span>
         <h3>Nenhuma mesa selecionada</h3>
-        <p class="suave pequeno">Selecione uma mesa para abrir a comanda,<br>lançar itens ou fechar a conta.</p>
+        <p class="suave pequeno" title="Selecione uma mesa para abrir a comanda, lançar itens ou fechar a conta.">Selecione uma mesa na lista.</p>
       </div>
     </aside>
 

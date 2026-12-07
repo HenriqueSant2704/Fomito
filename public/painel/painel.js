@@ -173,6 +173,24 @@ $("#fecharMenu").addEventListener("click", () => menuMovel(false));
 $("#menuFundo").addEventListener("click", () => menuMovel(false));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("menu-aberto")) menuMovel(false); });
 
+/* Menu recolhido (Design, 07/12): só os ícones, no computador. A escolha fica lembrada por usuário neste computador
+   (sem armazenamento, o menu abre aberto). O nome de cada item fica escondido só na tela (o leitor de tela continua lendo) e vai para o title enquanto o menu está estreito. */
+const chaveMenuRecolhido = () => `fomito.menuRecolhido.${usuarioLogado.usuario || usuarioLogado.nome || ""}`;
+function recolherMenu(recolher, lembrar = true) {
+  document.body.classList.toggle("menu-recolhido", recolher);
+  const botao = $("#recolherMenu");
+  botao.setAttribute("aria-expanded", String(!recolher));
+  botao.querySelector(".menu__texto").textContent = recolher ? "Expandir menu" : "Recolher menu";
+  $$(".menu__item").forEach((item) => {
+    const nome = item.querySelector(".menu__texto")?.textContent.trim() || "";
+    if (recolher) item.title = nome;
+    else item.removeAttribute("title");
+  });
+  if (lembrar) { try { if (recolher) localStorage.setItem(chaveMenuRecolhido(), "1"); else localStorage.removeItem(chaveMenuRecolhido()); } catch { /* sem armazenamento */ } }
+}
+$("#recolherMenu").addEventListener("click", () => recolherMenu(!document.body.classList.contains("menu-recolhido")));
+try { if (localStorage.getItem(chaveMenuRecolhido()) === "1") recolherMenu(true, false); } catch { /* sem armazenamento: o menu abre aberto */ }
+
 /* Itens do menu e do rodapé (Configurações fica no rodapé) */
 [$("#menu"), $("#menuRodape")].forEach((lista) => lista.addEventListener("click", (e) => {
   const grupo = e.target.closest("[data-grupo-menu]");
@@ -519,11 +537,11 @@ function renderDashboard() {
 }
 
 /* Tipo do pedido sempre explícito, com ícone próprio (não confunde com quem lançou):
-   Entrega · Rua, Retirada, Comer no local. Sem etiqueta e sem cor (item 15). */
+   Entrega · Rua, Retirada, Mesa. Sem etiqueta e sem cor (item 15). Design (lote 1): o canal é "Mesa" em todo lugar */
 const TIPOS_PEDIDO = {
   entrega: { nome: "Entrega", icone: "entrega" },
   retirada: { nome: "Retirada", icone: "loja" },
-  local: { nome: "Comer no local", icone: "mesa" },
+  local: { nome: "Mesa", icone: "mesa" },
   frente: { nome: "Frente de caixa", icone: "registradora" }, // venda direta no balcão (Etapa 3)
 };
 /* completo: o texto inteiro (endereço) no title, para quando o cartão estreito corta o detalhe com reticências */
@@ -575,9 +593,11 @@ function idadePedido(p) {
   return dias === 1 ? `feito ontem às ${hora}` : `feito em ${feito.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}`;
 }
 
-function tagStatus(status) {
+/* modo: com "entrega", o pedido concluído aparece como "Entregue" (Design, lote 1: "Entregue" só na entrega com motoboy) */
+function tagStatus(status, modo) {
   const mapa = { novo: ["laranja", "Novo"], preparo: ["amarelo", "Em preparo"], pronto: ["roxo", "Pronto"], rota: ["roxo", "Em rota"], concluido: ["verde", "Concluído"], cancelado: ["vermelho", "Cancelado"] };
-  const [cor, texto] = mapa[status];
+  const [cor] = mapa[status];
+  const texto = Fomito.pedidos.nomeStatus(status, modo) || mapa[status][1];
   return `<span class="tag tag--${cor}">${texto}</span>`;
 }
 
@@ -670,7 +690,7 @@ function cardPedido(p) {
       ${p.editadoEm && p.status === "novo" ? `<div class="pedido__editado">${icone("editar", "ic--sm")}<span>Editado${p.editadoPor ? ` por ${Fomito.esc(p.editadoPor)}` : ""} às ${Fomito.pedidos.hora(p.editadoEm)}</span></div>` : ""}
       ${p.whats && !["concluido", "cancelado"].includes(p.status) ? `<div class="pedido__whats">${icone("whatsapp", "ic--sm")}<span>WhatsApp enviado: ${p.whats}</span></div>` : ""}
       <div class="entre"><span class="preco">${p.ajustePedido && emAberto(p) ? `<s class="fraco pequeno">${moeda(totalPedido(p))}</s> ${moeda(cobrar)}` : moeda(totalPedido(p))}</span>
-        <span class="linha" style="gap:6px">
+        <span class="linha gap-6">
           ${p.status === "cancelado" ? `<span class="tag tag--vermelho">Cancelado</span>` : ""}
           ${pagoAntes(p) && emAberto(p) ? `<span class="tag tag--verde">Pago</span>` : ""}
           ${podePagamento(p) ? `<button class="btn-icone ${p.ajustePedido ? "btn-icone--ativo" : ""}" data-pagamento="${p.num}" aria-label="Pagamento do pedido ${p.num}" title="Pagamento">${icone("moeda", "ic--sm")}</button>` : ""}
@@ -692,7 +712,7 @@ function cardPedido(p) {
    em Novos escondido pelo filtro, a barra avisa com o botão "Mostrar tudo". */
 const FILTRO_PED_PADRAO = { tipo: "", pagamento: "", ordem: "antigos", busca: "" };
 const FILTRO_PED_OPCOES = {
-  tipo: [["", "Todos"], ["entrega", "Entrega"], ["retirada", "Retirada"], ["mesa", "Comer no local"], ["frente", "Frente de caixa"]],
+  tipo: [["", "Todos"], ["entrega", "Entrega"], ["retirada", "Retirada"], ["mesa", "Mesa"], ["frente", "Frente de caixa"]],
   pagamento: [["", "Todos"], ["cobrar", "A cobrar"], ["pago", "Já pago"]],
   ordem: [["antigos", "Mais antigos primeiro"], ["recentes", "Mais recentes primeiro"]],
 };
@@ -907,7 +927,7 @@ async function janelaPagamentoPedido(p) {
 /** Resumo do valor do pedido, usado nas janelas de pagamento */
 function resumoValorPedido(p) {
   const a = p.ajustePedido;
-  return `<div class="pilha" style="gap:4px">
+  return `<div class="pilha gap-4">
     <div class="entre"><span class="suave">Valor do pedido</span><span class="num">${moeda(totalPedido(p))}</span></div>
     ${a ? `<div class="entre pequeno ${a.tipo === "desconto" ? "texto-desconto" : "texto-amais"}"><span>${textoAjuste(a)} · ${Fomito.esc(a.motivo)}</span><span class="num">${a.tipo === "desconto" ? "−" : "+"} ${moeda(a.valor)}</span></div>` : ""}
     <div class="entre"><span class="forte">Valor a cobrar</span><span class="preco">${moeda(Fomito.pedidos.aCobrar(p))}</span></div>
@@ -927,12 +947,12 @@ function escolherAcaoPagamento(p) {
   return Fomito.dialogo({
     titulo: `Pagamento do pedido #${p.num}`,
     topo: `${resumoValorPedido(p)}
-      <div class="pilha" style="gap:8px">${opcoes.map(([id, ic, titulo, desc]) => `
-        <button type="button" class="opcao" data-acao-pagamento="${id}" style="justify-content:flex-start;text-align:left">
+      <div class="pilha gap-8">${opcoes.map(([id, ic, titulo, desc]) => `
+        <button type="button" class="opcao" data-acao-pagamento="${id}" style="justify-content:flex-start;text-align:left" title="${desc}">
           <span class="opcao__icone">${icone(ic, "ic--sm")}</span>
-          <span class="pilha" style="gap:0"><span class="opcao__titulo">${titulo}</span><span class="pequeno fraco">${desc}</span></span>
+          <span class="opcao__titulo">${titulo}</span>
         </button>`).join("")}</div>`,
-    cancelar: "Fechar",
+    cancelar: "Cancelar",
   }, (camada) => {
     camada.querySelector("[type=submit]").hidden = true;
     camada.addEventListener("click", (e) => {
@@ -970,7 +990,7 @@ async function janelaAjustePedido(p, tipo) {
       ${outro ? `<p class="pequeno fraco">O ${NOME_AJUSTE[outro.tipo].toLowerCase()} atual (${moeda(outro.valor)}) será substituído.</p>` : ""}`,
     campos: [
       { id: "modo", rotulo: `${nome} em`, tipo: "select", opcoes: [["valor", "R$ (valor)"], ["percentual", "% (porcentagem)"]], valor: atual?.percentual ? "percentual" : "valor" },
-      { id: "valor", rotulo: "Valor", tipo: "moeda", obrigatorio: true, valor: atual ? String(atual.percentual ?? atual.valor).replace(".", ",") : "", placeholder: "Ex.: 5,00 ou 10",
+      { id: "valor", rotulo: "Valor", tipo: "numero", obrigatorio: true, valor: atual ? String(atual.percentual ?? atual.valor).replace(".", ",") : "", placeholder: "Ex.: 5,00 ou 10", // em R$ ou em %: sem o "R$" fixo
         validar: (v) => (Fomito.valor(v) > 0 ? null : `Informe o valor do ${nome.toLowerCase()}.`) },
       { id: "motivo", rotulo: "Motivo", obrigatorio: true, valor: atual?.motivo || "", placeholder: tipo === "desconto" ? "Ex.: cliente fiel, atraso na entrega" : "Ex.: item adicional solicitado", max: 200,
         validar: (v) => (v.length >= 3 ? null : `Informe o motivo do ${nome.toLowerCase()}.`),
@@ -980,7 +1000,7 @@ async function janelaAjustePedido(p, tipo) {
     foco: false,
     aoDigitar: (v, camada) => { camada.querySelector("#previaAjuste").innerHTML = previa(v); },
   }, (camada) => {
-    camada.querySelector(".form-erro").insertAdjacentHTML("beforebegin", `<div id="previaAjuste" class="pilha" style="gap:6px"></div>`);
+    camada.querySelector(".form-erro").insertAdjacentHTML("beforebegin", `<div id="previaAjuste" class="pilha gap-6"></div>`);
     const ler = () => ({ modo: camada.querySelector("#dlg-modo").value, valor: camada.querySelector("#dlg-valor").value });
     camada.querySelector("#previaAjuste").innerHTML = previa(ler());
     camada.querySelector("#dlg-modo").addEventListener("change", () => { camada.querySelector("#previaAjuste").innerHTML = previa(ler()); });
@@ -1211,16 +1231,15 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
     const desenhar = () => {
       camada.innerHTML = `
         <div class="folha receber" style="--largura:460px">
-          <div class="folha__topo"><div class="pilha" style="gap:2px"><h2>${Fomito.esc(titulo)}</h2><span class="pequeno suave">${Fomito.esc(subtitulo)}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+          <div class="folha__topo"><div class="pilha gap-2"><h2>${Fomito.esc(titulo)}</h2><span class="pequeno suave">${Fomito.esc(subtitulo)}</span></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
           <div class="receber__total"><span class="rotulo">${rotuloTotal}</span><span class="preco">${moeda(total)}</span>${combinado ? `<span class="pequeno suave">${combinado}</span>` : ""}</div>
           ${comAjuste ? AV.html(aj, total) : ""}
           ${valorEditavel ? `
-            <div class="campo"><label for="valorPagamento">Valor pago pelo cliente agora</label>
-              <input class="input num" id="valorPagamento" inputmode="decimal" value="${r.valor}">
-              <span class="pequeno fraco">Para pagamento parcial, reduza o valor.</span></div>` : ""}
-          ${descontoConvenio ? `<div id="blocoFalta" class="pilha" style="gap:10px">${blocoFalta()}</div>` : ""}
+            <div class="campo"><label for="valorPagamento" title="Para pagamento parcial, reduza o valor.">Valor pago pelo cliente agora</label>
+              ${Fomito.campoMoeda(`<input class="input num" id="valorPagamento" inputmode="decimal" value="${r.valor}">`)}</div>` : ""}
+          ${descontoConvenio ? `<div id="blocoFalta" class="pilha gap-10">${blocoFalta()}</div>` : ""}
           ${convenio
-            ? `<div class="aviso aviso--convenio">${icone("conta", "ic--sm")}<span><b>Convênio:</b> não realize cobrança. O valor será lançado na conta do cliente na loja.</span></div>`
+            ? `<div class="aviso aviso--convenio">${icone("convenio", "ic--sm")}<span><b>Convênio:</b> não realize cobrança. O valor será lançado na conta do cliente na loja.</span></div>`
             : `${formaVale || !avisarForma ? "" : `<div class="aviso">${icone("info", "ic--sm")}<span>A forma ${Fomito.esc(Fomito.nomeForma(forma))} foi desligada; escolha outra.</span></div>`}
               <div class="campo"><span class="rotulo-campo">Forma de pagamento</span>
                 <div class="formas-painel">
@@ -1229,7 +1248,7 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
               ${CR.html(r.forma, pessoa, r.caixa)}`}
           ${r.forma === "dinheiro" ? `
             <div class="campo"><label for="recebidoPagamento">Valor recebido em dinheiro <span class="obrigatorio">*</span></label>
-              <input class="input num ${r.recebido ? "" : "input--pendente"}" id="recebidoPagamento" inputmode="decimal" placeholder="Valor entregue pelo cliente" value="${r.recebido}">
+              ${Fomito.campoMoeda(`<input class="input num ${r.recebido ? "" : "input--pendente"}" id="recebidoPagamento" inputmode="decimal" placeholder="Valor entregue pelo cliente" value="${r.recebido}">`)}
               <div class="notas" id="notasPagamento">${botoesNotas()}</div>
             </div>
             <div id="caixaTroco">${blocoTroco()}</div>` : ""}
@@ -1325,7 +1344,7 @@ function janelaCupom({ titulo, texto, imprimir, aoAceitar }) {
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--centro";
   camada.innerHTML = `
-    <div class="folha" style="--largura:420px;display:flex;flex-direction:column;gap:16px">
+    <div class="folha gap-16" style="--largura:420px;display:flex;flex-direction:column">
       <div class="folha__topo">
         <div class="pilha"><h2>${titulo}</h2>
           <span class="pequeno suave">${aoAceitar ? "Cupom enviado para a impressora térmica (80mm)." : "Prévia na largura da impressora térmica (80mm)."}</span></div>
@@ -1333,10 +1352,7 @@ function janelaCupom({ titulo, texto, imprimir, aoAceitar }) {
       </div>
       <div class="cupom"><pre>${texto.replace(/</g, "&lt;")}</pre></div>
 
-      <div class="linha" style="gap:10px">
-        <button class="btn btn--contorno" data-imprimir style="flex:1">${icone("impressora", "ic--sm")} ${aoAceitar ? "Imprimir novamente" : "Imprimir"}</button>
-        <button class="btn btn--primario" data-fechar style="flex:1">Fechar</button>
-      </div>
+      <button class="btn ${aoAceitar ? "btn--contorno" : "btn--primario"} btn--bloco" data-imprimir>${icone("impressora", "ic--sm")} ${aoAceitar ? "Imprimir novamente" : "Imprimir"}</button>
     </div>`;
   document.body.appendChild(camada);
   const fechar = () => { camada.remove(); document.removeEventListener("keydown", aoTeclar); };
@@ -1475,10 +1491,10 @@ function configMarca() {
           <label>Logo</label>
           <div class="logo-envio">
             <span class="logo-envio__previa">${Fomito.config.simbolo(m)}</span>
-            <div class="pilha" style="gap:6px">
+            <div class="pilha gap-6">
               <label class="btn btn--contorno btn--sm" for="mLogo" title="Sem logo, aparece a inicial do nome">${icone("fotos", "ic--sm")} Enviar imagem</label>
               <input type="file" id="mLogo" accept="image/*" hidden>
-              ${m.logo ? `<button class="btn btn--sm" id="mLogoRemover" style="color:var(--vermelho-escuro)">Remover logo</button>` : ""}
+              ${m.logo ? `<button class="btn btn--sm btn--perigo-texto" id="mLogoRemover">Remover logo</button>` : ""}
             </div>
           </div>
         </div>
@@ -1519,9 +1535,9 @@ function previaApp(m) {
       <span class="logo" style="background:#fff;padding:5px 10px 5px 5px;border-radius:999px">${Fomito.config.simbolo(m)}<span class="logo__nome" style="font-family:'${Fomito.esc(m.fonteTitulo)}',system-ui,sans-serif;color:${m.corPrincipal};font-size:15px">${Fomito.esc(m.nome)}</span></span>
     </div>
     <div class="previa-app__corpo" style="font-family:'${Fomito.esc(m.fonteTexto)}',system-ui,sans-serif">
-      <strong style="font-family:'${Fomito.esc(m.fonteTitulo)}',system-ui,sans-serif;font-size:20px">${Fomito.esc(m.nome)}</strong>
+      <strong style="font-family:'${Fomito.esc(m.fonteTitulo)}',system-ui,sans-serif;font-size:18px">${Fomito.esc(m.nome)}</strong>
       <span class="pequeno suave">${Fomito.esc(m.slogan)}</span>
-      <div class="previa-app__item">${Fomito.foto(p, 56)}<div class="pilha" style="flex:1"><b>${p.nome}</b><span class="pequeno" style="color:${m.corPrincipal};font-weight:600">${moeda(p.preco)}</span></div>
+      <div class="previa-app__item">${Fomito.foto(p, 56)}<div class="pilha flex-1"><b>${p.nome}</b><span class="pequeno" style="color:${m.corPrincipal};font-weight:600">${moeda(p.preco)}</span></div>
         <span class="tag" style="background:${Fomito.config.misturar(m.corDestaque, "#FFFFFF", 0.88)};color:${Fomito.config.misturar(m.corDestaque, "#000000", 0.25)}">Mais pedido</span></div>
       <button class="btn btn--bloco" style="background:${m.corPrincipal};color:#fff">Ver sacola · ${moeda(29.9)}</button>
     </div>`;
@@ -1569,7 +1585,7 @@ function configWhatsApp() {
           <span class="tag ${w.conectado ? "tag--verde" : "tag--cinza"}">${w.conectado ? "Conectado" : "Desconectado"}</span>
         </div>
         ${w.conectado
-          ? `<div class="whats-conectado" title="Pronto para enviar as mensagens automáticas">${icone("whatsapp")}<b class="num" style="flex:1">${w.numero ? `+${w.numero}` : "Número conectado"}</b><button class="btn btn--contorno btn--sm" id="wDesconectar">Desconectar</button></div>
+          ? `<div class="whats-conectado" title="Pronto para enviar as mensagens automáticas">${icone("whatsapp")}<b class="num flex-1">${w.numero ? `+${w.numero}` : "Número conectado"}</b><button class="btn btn--contorno btn--sm" id="wDesconectar">Desconectar</button></div>
              <div class="campo"><label for="wTesteNum">Enviar mensagem de teste</label>
                <div class="busca-tel-painel"><input id="wTesteNum" class="input" inputmode="tel" placeholder="(11) 90000-0000"><button class="btn btn--secundario" id="wTeste">Enviar teste</button></div></div>`
           : `<button class="btn btn--primario" id="wConectar" title="Abra o WhatsApp da loja e escaneie o código">${icone("whatsapp", "ic--sm")} Conectar e gerar QR Code</button>
@@ -1610,7 +1626,7 @@ function configImpressao() {
   /* O som liga e desliga só no sino do topo (neste computador); aqui ficam o volume e o teste (07/12, pedido do dono) */
   return `
     <div class="cfg-impressao">
-      <div class="pilha" style="gap:16px">
+      <div class="pilha gap-16">
         <div class="card painel-card">
           <h3>Impressora térmica</h3>
           <div class="config-pag"><span>Imprimir o cupom ao iniciar o pedido</span><label class="interruptor"><input type="checkbox" id="iAuto" aria-label="Imprimir o cupom ao iniciar o pedido" ${imp.aoAceitar ? "checked" : ""}><span></span></label></div>
@@ -1628,7 +1644,7 @@ function configImpressao() {
         </div>
       </div>
       <div class="card painel-card">
-        <div class="painel-card__topo"><h3 title="Toque nas partes sublinhadas do cupom para editar: as palavras em roxo (como TOTAL e Pagamento) e os dados do pedido de exemplo em laranja. O exemplo serve só para teste: não cria pedido, não entra no caixa e não altera o cardápio.">Prévia do cupom</h3><span class="tag tag--cinza" id="etiquetaPapel" title="Largura do papel">${escHtml(imp.largura || "80mm")}</span></div>
+        <div class="painel-card__topo"><h3 title="Clique nas partes sublinhadas do cupom para editar: as palavras em roxo (como TOTAL e Pagamento) e os dados do pedido de exemplo em laranja. O exemplo serve só para teste: não cria pedido, não entra no caixa e não altera o cardápio.">Prévia do cupom</h3><span class="tag tag--cinza" id="etiquetaPapel" title="Largura do papel">${escHtml(imp.largura || "80mm")}</span></div>
         <div class="cupom" id="previaCupom">${editorCupom(exemplo, imp)}</div>
         <div class="cfg-pares">
           <button type="button" class="btn btn--contorno btn--sm" data-pteste-add>${icone("mais", "ic--sm")} Adicionar item</button>
@@ -1648,7 +1664,7 @@ const escHtml = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;");
 /* Pedaços de uma linha do meio: as palavras (rótulos) são editáveis, os dados do pedido não */
 const pedacosEditor = (pedacos, rot) => pedacos.map((x) => (typeof x === "string"
   ? `<span class="cupom__dado">${escHtml(x)}</span>`
-  : `<span class="cupom__rotulo" contenteditable="plaintext-only" spellcheck="false" data-rotulo-cupom="${x.r}" title="Toque para alterar esta palavra">${escHtml(rot[x.r])}</span>`)).join("");
+  : `<span class="cupom__rotulo" contenteditable="plaintext-only" spellcheck="false" data-rotulo-cupom="${x.r}" title="Clique para alterar esta palavra">${escHtml(rot[x.r])}</span>`)).join("");
 const linhaEditor = (x, rot) => (x.col ? `<span>${pedacosEditor(x.col[0], rot)}</span><span>${pedacosEditor(x.col[1], rot)}</span>` : x.p ? pedacosEditor(x.p, rot) : escHtml(x.t));
 
 function editorCupom(pedido, imp) {
@@ -1657,14 +1673,14 @@ function editorCupom(pedido, imp) {
   const ocultas = Object.entries(p.ocultaveis).filter(([k, tem]) => tem && !p.mostrar[k]);
   return `
     <div class="cupom__papel">
-      ${area("topo", p.topo, "Toque para editar o topo (nome, CNPJ, Instagram...)")}
+      ${area("topo", p.topo, "Clique para editar o topo (nome, CNPJ, Instagram...)")}
       <div class="cupom__linha">${"-".repeat(42)}</div>
       <div class="cupom__fixo">
         ${p.meio.map((x) => linhaEditorTeste(x, p, pedido)).join("")}
         ${ocultas.map(([k]) => `<button type="button" class="cupom__mostrar" data-mostrar-linha-cupom="${k}">+ mostrar ${k === "telefoneCliente" ? "telefone" : "endereço"} do cliente</button>`).join("")}
       </div>
       <div class="cupom__linha">${"-".repeat(42)}</div>
-      ${area("fim", p.fim, "Toque para editar o rodapé (agradecimento, promoção...)")}
+      ${area("fim", p.fim, "Clique para editar o rodapé (agradecimento, promoção...)")}
     </div>`;
 }
 function atualizarPreviaCupom() {
@@ -1777,7 +1793,7 @@ function imprimirCupomTeste() {
 }
 /* Dados do pedido de exemplo editáveis direto na prévia (em laranja).
    Cada pedaço editável tem data-cupom-dado com o campo: "num", "cliente", "item.0.nome", "item.0.ad.1"... */
-const dadoTeste = (campo, valor, dica = "Toque para editar") => `<span class="cupom__valor" contenteditable="plaintext-only" spellcheck="false" data-cupom-dado="${campo}" title="${dica}">${escHtml(valor)}</span>`;
+const dadoTeste = (campo, valor, dica = "Clique para editar") => `<span class="cupom__valor" contenteditable="plaintext-only" spellcheck="false" data-cupom-dado="${campo}" title="${dica}">${escHtml(valor)}</span>`;
 const rotuloTeste = (r, rot) => pedacosEditor([{ r }], rot);
 const temRotulo = (x, r) => (x.col ? x.col.flat() : x.p || []).some((q) => q && q.r === r);
 const linhaTeste = (html, col = false, extra = "") => `<div class="cupom__fixo-linha ${col ? "cupom__fixo-linha--col" : ""}">${html}${extra}</div>`;
@@ -1915,7 +1931,7 @@ function configLoja() {
         </div>
       </div>
 
-      <div class="pilha" style="gap:16px">
+      <div class="pilha gap-16">
         <div class="card painel-card">
           <div class="painel-card__topo"><h3>Horário</h3><span class="tag tag--cinza cfg-horario" id="previaFuncionamento" title="Como aparece no cardápio">${escHtml(previaHorario(l))}</span></div>
           <div class="form-grade cfg-horas">
@@ -2191,10 +2207,10 @@ async function conectarWhatsApp() {
     if (!el) return;
     el.hidden = false;
     el.innerHTML = s.qr
-      ? `<div class="qr" title="Aguardando a leitura. O código é atualizado sozinho a cada 20 segundos."><img src="${s.qr}" width="180" height="180" alt="QR Code para conectar o WhatsApp"><div class="pilha" style="gap:4px"><b>Escaneie com o WhatsApp da loja</b><span class="pequeno suave">No celular: WhatsApp › Aparelhos conectados › Conectar um aparelho</span></div></div>`
+      ? `<div class="qr" title="Aguardando a leitura. O código é atualizado sozinho a cada 20 segundos."><img src="${s.qr}" width="180" height="180" alt="QR Code para conectar o WhatsApp"><div class="pilha gap-4"><b>Escaneie com o WhatsApp da loja</b><span class="pequeno suave">No celular: WhatsApp › Aparelhos conectados › Conectar um aparelho</span></div></div>`
       : s.erro
         ? `<div class="aviso">${icone("info", "ic--sm")}<span>${s.erro}</span></div>`
-        : `<div class="pequeno suave linha" style="gap:8px">${icone("relogio", "ic--sm")}Gerando o QR Code...</div>`;
+        : `<div class="pequeno suave linha gap-8">${icone("relogio", "ic--sm")}Gerando o QR Code…</div>`;
   };
   desenhar(await Fomito.acao("POST", "/whatsapp/conectar"));
   clearInterval(esperaWhatsApp);
@@ -2281,7 +2297,7 @@ function desenharAvisos() {
   painelAvisos.innerHTML = `
     <div class="avisos-painel__topo"><h3>Avisos</h3><span class="pequeno fraco">${avisos.length ? `${avisos.length} ${avisos.length === 1 ? "pendente" : "pendentes"}` : ""}</span></div>
     ${avisos.map((a, i) => `<button class="aviso-item aviso-item--${a.tipo}" data-aviso="${i}"><span class="aviso-item__icone">${icone(a.icone)}</span><span class="aviso-item__texto"><b>${a.titulo.replace(/</g, "&lt;")}</b><span class="suave">${a.texto.replace(/</g, "&lt;")}</span></span></button>`).join("")
-      || `<div class="avisos-vazio">${icone("check")}<span>Nenhum aviso no momento.<br>${estoqueLigado() ? "Novos pedidos e itens com estoque baixo aparecem aqui." : "Novos pedidos e solicitações de conta das mesas aparecem aqui."}</span></div>`}`;
+      || Fomito.vazio(estoqueLigado() ? "Novos pedidos e itens com estoque baixo aparecem aqui." : "Novos pedidos e solicitações de conta das mesas aparecem aqui.", { icone: "check", titulo: "Nenhum aviso no momento", classe: "estado-vazio--compacto" })}`;
   painelAvisos.onclick = (e) => {
     const b = e.target.closest("[data-aviso]");
     if (!b) return;

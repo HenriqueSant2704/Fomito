@@ -29,7 +29,8 @@
   const arred = (n) => Math.round(n * 100) / 100;
   const numero = (t) => Fomito.valor(t); // aceita "50,00" e "50.00"
   const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-  const moeda = (v) => Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  /* Design (lote 1): o formatador único (negativo "− R$ 10,00"); sem utils.js carregado (testes), o formato do navegador */
+  const moeda = (v) => (Fomito.moeda ? Fomito.moeda(Number(v)) : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
   const MAX_A_MAIS = 200; // igual ao servidor
   const MOTIVOS = ["Cliente não tinha o valor total", "Autorizado pelo dono", "Cortesia da casa", "Produto com problema"];
 
@@ -82,7 +83,7 @@
     const d = diferenca(a, total);
     if (Math.abs(d) < 0.005) return `<span class="pequeno fraco">Valor igual ao do pedido: nenhuma alteração.</span>`;
     return d < 0
-      ? `<div class="ajuste-dif ajuste-dif--desconto"><span>Desconto</span><strong class="num">− ${moeda(-d)}</strong></div>`
+      ? `<div class="ajuste-dif ajuste-dif--desconto"><span>Desconto</span><strong class="num">${moeda(d)}</strong></div>`
       : `<div class="ajuste-dif ajuste-dif--amais"><span>Cobrado a mais</span><strong class="num">+ ${moeda(d)}</strong></div>`;
   }
 
@@ -93,7 +94,7 @@
       <div class="ajuste-valor">
         <div class="ajuste-valor__topo"><span class="forte">${icone("editar", "ic--sm")} Cobrar outro valor</span><button type="button" class="link" data-ajuste-cancelar>Voltar ao valor normal</button></div>
         <div class="campo"><label for="ajusteCobrado">Valor que o cliente vai pagar <span class="obrigatorio">*</span></label>
-          <input class="input num" id="ajusteCobrado" data-ajuste-cobrado inputmode="decimal" placeholder="${moeda(total).replace("R$", "").trim()}" value="${esc(a.cobrado)}"></div>
+          <div class="campo-moeda"><span>R$</span><input class="input num" id="ajusteCobrado" data-ajuste-cobrado inputmode="decimal" placeholder="${moeda(total).replace("R$", "").trim()}" value="${esc(a.cobrado)}"></div></div>
         <div id="ajusteResumo">${resumo(a, total)}</div>
         ${textoLimite(total) ? `<span class="pequeno suave" data-ajuste-limite>${textoLimite(total)}</span>` : ""}
         <div class="campo"><label for="ajusteMotivo">Motivo <span class="obrigatorio">*</span></label>

@@ -36,6 +36,8 @@ Este guia traz o que é **só do administrador** ou muda para ele. Uma pessoa co
 
 O menu das iniciais tem **Equipe**, **Configurações** e **Sair** (eles saíram do menu lateral). Equipe aparece para quem tem "Ver a equipe" no perfil (só o administrador muda alguma coisa nela), e Configurações para quem tem a permissão "Configurações". O topo do menu mostra o nome do perfil da pessoa.
 
+**Menu lateral estreito (computador):** no pé do menu, **Recolher menu** deixa só os ícones e dá mais espaço às telas. Pare o mouse sobre um ícone para ver o nome; o número de pedidos novos e o ponto do estoque continuam à vista. **Expandir menu** (o mesmo botão, com a seta para a direita) volta ao normal. A escolha fica guardada para o seu usuário neste computador. No celular o menu continua sendo o ☰.
+
 Guarde bem a senha de administrador. Se esquecer e não houver outro administrador, procure o suporte.
 
 ### Sair
@@ -195,7 +197,7 @@ Bom saber:
 - **Sem "Ver saldos dos caixas":** a pessoa abre e fecha às cegas; a página Caixas aparece sem a coluna Saldo e sem o total; a Movimentações mostra só os lançamentos de hoje, sem os totais; e os Relatórios não abrem.
 - **Sem "Usar todos os caixas":** a pessoa vê só os caixas com "Permitir que o atendente veja e use este caixa" ligado.
 - Os botões que a pessoa não pode usar somem da tela (ex.: **Cancelar**, **Desfazer venda**, **Exportar**, **Nova movimentação**).
-- **Tirar da conta** (lixeira no item da mesa): item que ainda não foi servido pede só a tela Comandas; item **já servido** pede também "Cancelar pedidos e mesas" (decisão do dono de 07/12). Sem ela, a lixeira nem aparece no item servido. **Cancelar este pedido** e **Cancelar a comanda** pedem "Cancelar pedidos e mesas" e também não aparecem para quem não tem.
+- **Remover da conta** (lixeira no item da mesa): item que ainda não foi servido pede só a tela Comandas; item **já servido** pede também "Cancelar pedidos e mesas" (decisão do dono de 07/12). Sem ela, a lixeira nem aparece no item servido. **Cancelar este pedido** e **Cancelar a comanda** pedem "Cancelar pedidos e mesas" e também não aparecem para quem não tem.
 
 **Aba Pessoas:** uma tabela com **Nome**, **Usuário**, **Acesso** e as ações (lápis para editar, lixeira para remover; o administrador não tem lixeira).
 - Em cima, os chips **Todos**, **Administradores**, **Painel** (quem segue um perfil), **Garçom** e **Motoboy**, cada um com a quantidade. O chip escolhido fica guardado para você neste computador.
@@ -244,7 +246,7 @@ Exemplo: no perfil Caixa, liberar "Clientes" só para a Bia (marcar) e bloquear 
 - Se a página aberta deixou de ser permitida, ela vai para a primeira página permitida.
 - Perfil sem nenhuma tela: a pessoa vê "Seu perfil não tem telas liberadas. Fale com o administrador.", com o menu vazio.
 
-**Funcionário saiu da loja:** toque na lixeira (**Remover acesso**). Se ele tinha bolsa, feche a bolsa e tire o nome dele dos usuários do caixa (Configurações › Caixas).
+**Funcionário saiu da loja:** toque na lixeira (**Excluir acesso**). Se ele tinha bolsa, feche a bolsa e tire o nome dele dos usuários do caixa (Configurações › Caixas).
 
 ### 2.10 Configurações
 Iniciais (no topo) › **Configurações**. Aparece para o administrador e para quem tem "Configurações" no perfil. Desde 07/12 é uma linha só de abas, na ordem de montar a loja:
@@ -344,9 +346,9 @@ Menu › **Cardápio**. Abas: **Produtos**, **Categorias**, **Adicionais** e **V
 O cardápio do Grupo 3 Irmãos fica em **6 categorias**, nesta ordem: **Lanches**, **Jantinha**, **Espetos**, **Porções** (as porções da casa primeiro), **Bebidas** (refrigerantes e água, sucos, energéticos, cervejas e cervejas zero álcool) e **Doces**. Na categoria **Bebidas**, nenhum item vai para a cozinha (os sucos saem prontos do balcão).
 
 **Produtos:**
-1. Filtre pela categoria ou busque pelo nome.
+1. Filtre pela categoria (os botões abaixo da busca) ou busque pelo nome. **Novo produto** fica no topo, à direita. No celular, cada produto aparece num cartão.
 2. O interruptor **Disponível** pausa o item na hora (aparece como esgotado).
-3. Toque no produto para editar. Campos importantes:
+3. Toque no produto para editar. As explicações de cada parte aparecem ao parar o mouse sobre o título. Campos importantes:
    - **Preço** (ou um preço por tamanho);
    - **Disponível agora**;
    - **Onde aparece**: "Cardápio online e loja" ou **Somente na loja** (não aparece no cardápio online nem no QR da mesa; o garçom, a Frente de caixa e o Lançar pedido continuam vendendo);
@@ -370,11 +372,13 @@ Na lista, a etiqueta **Venda direta** mostra os itens que não vão para a cozin
 - Se outra pessoa mexer no cardápio ao mesmo tempo, aparece "O cardápio foi alterado em outro aparelho. A tela foi atualizada; repita a mudança."
 
 **Categorias:**
-- A ordem da lista é a ordem das abas no cardápio. Use as setas para subir e descer.
+- A ordem da lista é a ordem das abas no cardápio. Use as setas para subir e descer, ou escolha a posição (1º, 2º...).
 - Lápis: nome e ícone. Lixeira: excluir (os produtos podem ser movidos para outra categoria; confira o destino antes de tocar em **Mover e excluir**).
 - **Nova categoria**: nome e ícone. Categoria nova começa sem adicionais. Categoria sem produtos não aparece para o cliente.
 
-**Vitrine:** imagens do topo do cardápio, que trocam a cada 5 segundos. Use as setas para mudar a ordem.
+**Adicionais:** uma tabela por categoria, com o nome e o valor. **+ Adicional** cria; o lápis edita o nome e o valor (os produtos que já oferecem o adicional continuam com ele); a lixeira exclui.
+
+**Vitrine:** imagens do topo do cardápio, que trocam a cada 5 segundos. Mude a ordem como em Produtos e Categorias: as setas para subir e descer, ou a posição.
 
 ### 2.12 WhatsApp
 Configurações › **WhatsApp**.
@@ -390,7 +394,7 @@ Use um número exclusivo da loja, não um WhatsApp pessoal. Em **Mensagens autom
   - A tabela tem Cliente, Pedidos, Ticket médio, Último pedido e Gasto total. Toque no título de uma coluna para ordenar; toque de novo para inverter (a seta mostra o sentido). **Último pedido** com a seta para cima mostra quem está há mais tempo sem pedir. A lista mostra 50 de cada vez: **Mostrar mais** traz os próximos.
   - Toque na linha para abrir a ficha, com pedidos, endereços e contato. As compras na Frente de caixa aparecem como "Frente de caixa", com a forma de pagamento.
   - **Conta do cliente no cardápio:** para criar a conta, o cliente informa o código de 6 números que chega no WhatsApp dele (sem o WhatsApp da loja conectado, o código não chega). Em **Meus pedidos**, a conta mostra só o que foi feito depois de criada. O cliente que a loja cadastrou sem senha e que cria a senha com o código do primeiro acesso vê todos os pedidos, e o cliente que a loja cadastra em **Novo cliente** (ou em "Cadastrar este cliente?" da Frente de caixa) também. A ficha do painel mostra sempre todos os pedidos do celular.
-  - Na aba Reativar: escolha **Sumidos** ou **Em risco**, marque quem recebe e toque em **Enviar mensagem** (permissão "Mensagem a clientes sumidos"). A mensagem automática ficou para a próxima etapa.
+  - Na aba Reativar: escolha **Sumidos** ou **Em risco**, marque quem recebe e toque em **Enviar no WhatsApp** (permissão "Mensagem a clientes sumidos"). A mensagem automática ficou para a próxima etapa.
   - O ranking dos clientes (o antigo pódio) fica em **Relatórios › Clientes** (seção 2.8).
 - **Convênios:** no topo, **Conveniados**, **Em aberto nos convênios** (a soma do que os conveniados devem; não confundir com o "A receber" das maquininhas), **Perto do limite** e **Fechamento chegou**. Os dois últimos filtram a lista com um toque.
   - Filtros: **Todos**, **Com saldo** (deve algo), **Perto do limite** (usou 90% ou mais), **Fechamento chegou** e **Desativados**, com a quantidade de cada um. Ao lado, a busca e **Novo convênio** (cliente que compra agora e paga no fechamento: empresa, limite, dia do fechamento).
