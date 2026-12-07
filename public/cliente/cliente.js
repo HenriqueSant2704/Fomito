@@ -1164,11 +1164,12 @@ function blocoLocal() {
       <div class="aviso">${icone("info", "ic--sm")}<span>Estes itens serão adicionados à sua comanda. <b>Não é necessário escolher o pagamento agora:</b> o pagamento é feito no fechamento da conta, com o garçom.</span></div>
     </div>
     ${blocoQuemPede()}`;
-  /* Para pedir da mesa é preciso ler o QR Code dela: ninguém pede em nome de outra mesa digitando o número */
+  /* Para pedir da mesa é preciso ler o QR Code dela: ninguém pede em nome de outra mesa digitando o número.
+     O botão abre a câmera dentro do cardápio (leitor-qr.js); a câmera do celular, fora dele, continua valendo. */
   if (!estado.mesaQR) return `
     <div class="bloco">
       <h3 class="bloco__titulo">${icone("mesa")} Sua mesa</h3>
-      <div class="aviso aviso--mesa">${icone("grade", "ic--sm")}<span>Para consumir no local, <b>aponte a câmera do celular para o QR Code da sua mesa</b>. O cardápio abrirá com o número da mesa e o pedido irá direto para a sua comanda.</span></div>
+      ${Fomito.leitorQR.botao()}
     </div>`;
   /* A mesa já tem comanda aberta por outra pessoa (ou pelo garçom): entra com a palavra-chave */
   const trancada = comandas.daMesa(estado.mesaQR)?.trancada ? comandas.daMesa(estado.mesaQR) : null;
@@ -1187,6 +1188,31 @@ function blocoLocal() {
     </div>
     ${blocoQuemPede()}`;
 }
+
+/* "Ler o QR Code da mesa" (leitor-qr.js): o código lido segue o mesmo caminho do ?m= do link (Fomito.usarMesa, api.js),
+   sem recarregar a página. A sacola continua e a tela volta ao finalizar com a mesa preenchida.
+   Devolve null (deu certo) ou o texto do erro, que aparece no leitor. */
+async function usarMesaDoQR(codigo) {
+  Fomito.usarMesa(codigo);
+  try {
+    await Fomito.sincronizar();
+  } catch (err) {
+    Fomito.esquecerMesa();
+    return err.message || Fomito.leitorQR.MENSAGENS.falhou;
+  }
+  /* O servidor não achou a mesa do código (outra loja, mesa desativada): nada muda na tela */
+  if (!Fomito.estado.mesaQR) { Fomito.esquecerMesa(); return Fomito.leitorQR.MENSAGENS.outraLoja; }
+  estado.mesaQR = Fomito.estado.mesaQR;
+  estado.mesa = String(estado.mesaQR);
+  estado.modo = "local";
+  renderMinhaComanda();
+  if (telaAtual === "checkout") renderCheckout();
+  toast(`Você está na ${comandas.mesaTexto(estado.mesaQR)}.`, "check");
+  return null;
+}
+document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-ler-qr-mesa]")) Fomito.leitorQR.abrir({ usarCodigo: usarMesaDoQR });
+});
 
 /* Quem está pedindo (sempre, mesmo numa comanda aberta por outra pessoa): cada pedido da comanda
    mostra o nome de quem pediu. Entrou com o celular: vai o nome da conta e os avisos chegam no WhatsApp.

@@ -60,6 +60,18 @@ window.Fomito = window.Fomito || {};
     const url = new URL(location.href);
     if (url.searchParams.has("m")) { url.searchParams.delete("m"); history.replaceState(null, "", url); }
   };
+  /* Leitor do QR dentro do cardápio (cliente/leitor-qr.js): o código lido segue o mesmo caminho do ?m= do link,
+     sem recarregar a página (a sacola e a tela de finalizar continuam). A próxima busca do estado leva o código
+     e o servidor diz qual é a mesa (ou nenhuma, se o código não for desta loja). */
+  Fomito.usarMesa = (codigo) => {
+    codigoMesa = String(codigo || "");
+    Fomito.codigoMesa = codigoMesa;
+    try { localStorage.setItem("fomito.mesaQR", JSON.stringify({ codigo: codigoMesa, em: Date.now() })); } catch { /* sem armazenamento */ }
+    /* O endereço fica igual ao do QR: recarregar a página continua na mesa, como quem abriu o link */
+    const url = new URL(location.href);
+    url.searchParams.set("m", codigoMesa);
+    history.replaceState(null, "", url);
+  };
 
   /** Chamada à API. Erro do servidor vira um Error com a mensagem para mostrar na tela. */
   /* Envios (POST/PUT/DELETE) em andamento: o mesmo envio clicado de novo espera o primeiro,

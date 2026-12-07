@@ -5727,3 +5727,36 @@ A revisão independente aprovou o crédito, menos um ponto. Compras A e B; o cli
 - `test/convenio-credito.test.js`: os cenários do revisor (R$ 57, com o caixa igual, o desconto ainda no acerto, a lista, o fechamento e o comprovante do acerto seguinte); o acerto só com desconto (crédito 0); o caso da Frente do dia completo (R$ 10,00); a tela e o texto com "Já usado em compras", "sem crédito" e o desconto que voltou.
 - Os cenários do revisor rodaram contra esta versão: `credito.test.js` (4 de 4, o primeiro agora dá 5700 = 5700) e o dia completo (com a conferência do convênio trocada para o crédito de R$ 10,00, numa cópia: o original esperava o devido de −14,66, que era o erro).
 - Suíte: **881 testes, todos passando** (eram 878).
+
+## Cardápio: ler o QR Code da mesa pela câmera (06/12)
+
+Pedido do dono: "Quando entro no cardápio para pedir e vou em finalizar o pedido e escolho a opção comer no local, me parece faltar um botão para escanear o QR Code da mesa. Ele informa, mas não vejo o botão."
+
+### O que mudou
+
+- **Botão "Ler o QR Code da mesa"** no bloco "Sua mesa" (Finalizar › Comer no local, sem ter lido o QR), no lugar do aviso longo. É um `<button>` com o ícone de QR Code e uma linha curta embaixo: "O pedido irá direto para a comanda da sua mesa." Com a mesa lida ou com a comanda aberta neste celular, o botão não aparece.
+- **Leitor dentro da página** (`public/cliente/leitor-qr.js` e `leitor-qr.css`, arquivos próprios): uma janela com a imagem da câmera traseira (`facingMode: environment`) e um quadro de mira. Lê com o `BarcodeDetector` do navegador (Chrome no Android); sem ele (Safari do iPhone), com o **jsQR 1.4.0** copiado no projeto, que só é baixado quando o leitor abre.
+- **Só o QR desta loja:** o leitor aceita apenas o link do próprio cardápio (mesma origem da página, endereço `/` ou `/cliente/`) com um código de mesa no formato do servidor (`m` com 4 a 12 letras minúsculas e números). Outro site, `javascript:`, link sem `m`, `m` vazio ou com caracteres estranhos: "Este QR Code não é de uma mesa desta loja." O leitor nunca navega para o endereço lido.
+- **O mesmo caminho do link:** o código lido vai por `Fomito.usarMesa` (novo, em `api.js`), que faz o mesmo que abrir o link com `?m=`: guarda o código por 6 horas e põe o `?m=` no endereço, sem recarregar. A busca do estado leva o código e o servidor diz qual é a mesa. Código que o servidor não reconhece: o mesmo aviso, e nada muda. Deu certo: a tela volta ao finalizar com a mesa preenchida e o aviso "Você está na Mesa N.". A sacola continua como estava (não há recarga; ela também fica guardada no aparelho por 3 horas).
+- **Câmera:** desliga ao fechar (✕, botão Fechar, toque fora, Esc), ao ler e também se a janela fechar antes de a pessoa liberar a câmera. Permissão negada, aparelho sem câmera ou página fora do HTTPS: a janela não fica aberta e o aviso aparece embaixo do botão: "Sem acesso à câmera. Libere a câmera para este site ou aponte a câmera do celular para o QR Code da mesa."
+- **Acessibilidade:** a janela fecha com Esc e no ✕; o Tab fica dentro dela; ao fechar, o foco volta ao botão (`foco.js`).
+- **CSP e Permissions-Policy:** o servidor não envia CSP nem `Permissions-Policy` nas telas (só a CSP `default-src 'none'` nas fotos de `/img/`). O `X-Frame-Options: SAMEORIGIN` não afeta a câmera. Nada precisou mudar.
+- **URL_PUBLICA:** o cardápio não recebe a `URL_PUBLICA` do servidor, então o leitor aceita a origem da própria página. O QR impresso pelo painel usa o endereço do painel (`location.origin`); a loja que imprimir os QR num endereço e abrir o cardápio em outro (ex.: domínio próprio e `onrender.com`) verá o aviso de QR de outra loja. Se isso acontecer, basta passar a `URL_PUBLICA` à tela e incluí-la em `origens` (`Fomito.leitorQR.abrir`).
+
+### Biblioteca
+
+`public/compartilhado/js/vendor/jsQR.min.js`: jsQR 1.4.0, licença Apache 2.0 (texto em `jsQR-LICENSE.txt`, na mesma pasta), copiado do `dist/jsQR.js` do pacote npm `jsqr@1.4.0` e só minificado (130 kB). Versão e licença no comentário do topo e uma linha no `README.md`. Escolhi a cópia na pasta `vendor/`, servida pelos arquivos estáticos que já existem, em vez de instalar pelo npm e criar uma rota: não muda o `package.json` nem o servidor, e nada vem de CDN.
+
+### Roteiro para o dono
+
+1. No celular, abra o cardápio no **Render Teste** (HTTPS), sem ter lido o QR de uma mesa.
+2. Ponha um item na sacola e toque em **Finalizar** › **Comer no local**.
+3. Toque em **Ler o QR Code da mesa** e permita a câmera.
+4. Aponte para o QR Code de uma mesa (pode ser o da tela **Painel › Comandas**, em outro aparelho): a janela fecha, aparece "Você está na Mesa N." e o finalizar mostra o número da mesa. A sacola continua igual.
+5. Teste também: um QR de outro site (aparece "Este QR Code não é de uma mesa desta loja." e nada abre); negar a câmera (o aviso aparece embaixo do botão); fechar no ✕ (a luz da câmera apaga).
+6. No computador (`localhost`), a câmera do notebook também funciona para testar.
+
+### Testes
+
+- `test/leitor-qr.test.js` (novo, sem banco): a validação do conteúdo lido (aceita o link da loja com `m`; recusa outro domínio, `javascript:`, `data:`, link sem `m`, `m` vazio, com maiúsculas, caracteres estranhos ou repetido, outra porta e o painel) e a mesma regra do servidor; o botão aparece sem mesa e some com a mesa; num DOM de mentira, a câmera desliga com Esc, no ✕, no toque fora, ao ler e ao fechar antes da permissão; QR de outro site não é usado; o aviso sem permissão e fora do HTTPS; `usarMesaDoQR` mantém a sacola e não muda nada com código desconhecido; `Fomito.usarMesa` leva o `m=` na busca do estado; o jsQR tem versão e licença, lê um QR feito pela biblioteca do painel e é servido como JavaScript.
+- Suíte: **899 testes, todos passando** (eram 885; 14 novos em `test/leitor-qr.test.js`).
