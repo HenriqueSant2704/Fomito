@@ -398,6 +398,7 @@ Base: auditoria das telas Configurações e Equipe (capturas em 1280, 1366 e 390
 | Quem publica em produção (revisto em 07/12, após conversa com o Miguel) | **O Miguel faz o deploy desta vez** (a conta do Render é gratuita e não é compartilhada). Com o segundo cliente, o dono muda para um método mais profissional. Substitui a decisão anterior ("Lucas com o Claude") |
 | Horário por dia, feriado, área de entrega | **Backlog** |
 | Contato, endereço e horário (Configurações › Loja) | **Passam a ser de quem tem "Configurações"** (revisão de 07/12): rota própria `PUT /loja/funcionamento` (`exigirPode('tela.configuracoes')`, aviso às telas), que grava só esses campos sobre o que está gravado; produtos, preços, mesas, `aberta`, formas e taxa não mudam; quem não tem Cardápio continua sem mexer em produtos e preços |
+| Editar item antes de enviar (08/12), pedido do dono: "quando o cliente envia os itens para a sacola não falta ter a opção de personalizar ali também caso esqueceu de algo" | **Botão "Editar"** (ícone editar) em cada item ainda não enviado, abrindo **a mesma janela do produto já preenchida** (tamanho, escolha incluída, adicionais com as quantidades, ingredientes tirados, observação e quantidade); o botão vira **"Salvar alterações · R$ X"** e o item é **trocado no mesmo lugar**, sem duplicar. Vale no cardápio do cliente, no app do garçom e no Lançar pedido do painel (também no Editar pedido) |
 
 ### Promoção no produto (08/12/2026)
 

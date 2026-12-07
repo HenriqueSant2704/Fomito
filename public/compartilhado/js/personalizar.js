@@ -63,8 +63,11 @@ window.Fomito = window.Fomito || {};
   /**
    * Abre a janela de personalizar um produto.
    *   id    → produto
-   *   atual → linha que está sendo editada (opcional): { qtd, extras, sem, obs }
-   * Devolve { id, qtd, extras, sem, obs } ou null se desistiu.
+   *   atual → linha que está sendo editada (opcional): { qtd, extras, sem, obs, escolha, tam }
+   * Devolve { id, qtd, extras, sem, obs } ou null se desistiu (Cancelar, ✕ ou Esc: a linha fica como estava).
+   * Editando (08/12): a janela abre com o que a linha tem e o botão vira "Salvar alterações · R$ X".
+   * A linha guarda em "sem" os ingredientes tocados e os escritos na observação juntos: "semObs" é lido de novo
+   * da observação (o mesmo leitor) e "sem" fica só com o resto, para o riscado e o texto não duplicarem.
    */
   function abrir(id, atual = null) {
     const p = Fomito.produto(id);
@@ -75,17 +78,18 @@ window.Fomito = window.Fomito || {};
     const tamanhos = Fomito.tamanhosDo(p);
     /* Adicional que o dono tirou do produto depois, mas já estava na linha: continua aparecendo marcado */
     const extrasAntigos = Fomito.todosAdicionaisDo(p).filter((a) => (atual?.extras || []).includes(a.id) && !opcoes.some((o) => o.id === a.id));
+    const semObs = Fomito.tiradosDaObs ? Fomito.tiradosDaObs(atual?.obs || "", podeTirar) : [];
     const escolha = {
       qtd: atual?.qtd || 1,
       extras: [...(atual?.extras || [])],
-      sem: [...(atual?.sem || [])].filter((x) => podeTirar.includes(x)),
-      semObs: Fomito.tiradosDaObs ? Fomito.tiradosDaObs(atual?.obs || "", podeTirar) : [],
+      sem: [...(atual?.sem || [])].filter((x) => podeTirar.includes(x) && !semObs.includes(x)), // tocou para tirar
+      semObs, // escreveu "sem X" na observação
       escolha: inclusos.some((o) => o.id === atual?.escolha) ? atual.escolha : null,
       tam: Fomito.tamanhoDo(p, atual?.tam)?.id || null, // um tamanho só: já vem escolhido
     };
     const total = () => unitario({ id, extras: escolha.extras, tam: escolha.tam }) * escolha.qtd;
-    const textoBotao = () => (tamanhos.length && !escolha.tam ? (atual?.id ? "Salvar" : "Adicionar") // sem o tamanho ainda não tem preço
-      : `${atual?.id ? "Salvar" : "Adicionar"} · ${Fomito.moeda(total())}`);
+    const acao = atual?.id ? "Salvar alterações" : "Adicionar"; // editando um item (Lucas, 08/12)
+    const textoBotao = () => (tamanhos.length && !escolha.tam ? acao : `${acao} · ${Fomito.moeda(total())}`); // sem o tamanho ainda não tem preço
 
     const topo = `
       <div class="personalizar">
@@ -195,6 +199,12 @@ window.Fomito = window.Fomito || {};
       camada.querySelector("[type=submit]").textContent = textoBotao();
     }
   }
+
+  /** Aviso do "Editar" de um item cujo produto esgotou ou saiu do cardápio depois de entrar no pedido (08/12):
+   *  a janela não abre e o item fica para remover. Fomito.produto devolve "Item fora do cardápio" (esgotado) quando saiu. */
+  Fomito.avisoEsgotado = (p) => (Fomito.dados.produtos.some((x) => x.id === p.id)
+    ? `${p.nome} está esgotado no momento. Remova o item para continuar.`
+    : "Este item saiu do cardápio. Remova o item para continuar.");
 
   /** O produto tem o que personalizar além da observação? (ingrediente para tirar ou adicional) */
   const temOpcoes = (p) => Fomito.escolheTamanho(p) || (p.ingredientes || []).some((i) => !(p.fixos || []).includes(i)) || Fomito.adicionaisDo(p).length > 0 || precisaEscolher(p);

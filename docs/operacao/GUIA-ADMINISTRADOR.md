@@ -128,6 +128,7 @@ No topo do painel há o interruptor **Recebendo pedidos**.
   - Numa conta de mesa com serviço, corrigir uma parte refaz o serviço da conta na mesma proporção, sem passar do valor cheio.
 - **Nova movimentação**: você escolhe a **Data** do lançamento e a **Forma do repasse** (qualquer forma cadastrada, menos o convênio). No perfil, a data e a forma do repasse são da permissão "Revisar fechamento, travar mês, alterar dias anteriores, remover comprovante".
 - **Caixas**: você vê todos os caixas, usa **Editar** e **Mostrar desativados**. O **Novo caixa** fica em Configurações › Caixas (desde 07/12, um lugar só). No perfil, ver todos os caixas é "Usar todos os caixas", e editar ou criar caixa é "Configurações".
+- **Editar item antes de enviar** (08/12): no cardápio do cliente, cada item da sacola tem **Editar**; no app do garçom e no Lançar pedido (também no Editar pedido), o item tem **Personalizar** (ou **Editar**, se já foi personalizado). A janela do produto abre já preenchida e **Salvar alterações · R$ X** troca o item no mesmo lugar, sem duplicar; voltar, Esc ou **Cancelar** deixam como estava. Na sacola do cliente, se o item editado ficar igual a outro, os dois viram uma linha só. Item que esgotou depois de entrar no pedido não abre a janela: aparece o aviso e fica só remover. Detalhes nos guias do garçom e do atendente.
 
 ### 2.7 Histórico de fechamentos e Travar mês
 Caixas › **Histórico de fechamentos**.

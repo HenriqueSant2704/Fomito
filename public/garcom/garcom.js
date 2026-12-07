@@ -410,7 +410,7 @@ function abrirLancamento(mesa) {
                 <div style="flex:1;min-width:0">
                   <span class="forte">${esc(Fomito.nomeComTamanho(p, l.tam))}</span> <span class="pequeno suave num">${moeda(P.preco(l))}</span>
                   ${Fomito.ajustesItemHtml(l)}
-                  <button class="link pequeno" data-editar-linha="${j}">${P.simples(l) ? "Personalizar" : "Editar"}</button>
+                  <button class="link pequeno link-editar" data-editar-linha="${j}" aria-label="${P.simples(l) ? "Personalizar" : "Editar"} ${esc(Fomito.nomeComTamanho(p, l.tam))}">${icone("editar", "ic--sm")}${P.simples(l) ? "Personalizar" : "Editar"}</button>
                 </div>
                 <div class="qtd qtd--sm"><button data-linha-qtd="${j},-1" aria-label="Diminuir">${icone(l.qtd === 1 ? "lixo" : "menos", "ic--sm")}</button><span>${l.qtd}</span><button data-linha-qtd="${j},1" aria-label="Aumentar">${icone("mais", "ic--sm")}</button></div>
               </div>`;
@@ -434,9 +434,15 @@ function abrirLancamento(mesa) {
     item.classList.add("lancar__item--chegou");
   }
 
-  /* Personalizar: lanche novo (produto) ou editar um item que já está no pedido (muda só aquele item) */
+  /* Personalizar: lanche novo (produto) ou editar um item da rodada que ainda não foi enviada (muda só aquele item,
+     no mesmo lugar). A janela (Fomito.personalizar.abrir) abre já preenchida e o botão vira "Salvar alterações · R$ X";
+     Cancelar, ✕ ou Esc deixam o item como estava. Itens iguais continuam em linhas separadas na tela e vão juntos
+     para a cozinha (paraEnviar). Os itens já enviados seguem com "Remover da conta" (abrirTirarItem). */
   async function personalizar({ id, indice = null, tam = null }) {
     const atual = indice != null ? linhas[indice] : tam ? { qtd: 1, tam } : null; // tam: tocou num tamanho e ainda falta escolher (ex.: o espeto)
+    /* Esgotou depois de entrar na rodada: não abre a janela (a cozinha recusaria ao enviar); fica só remover (− até a lixeira) */
+    const produto = indice != null && Fomito.produto(atual.id);
+    if (produto?.esgotado) return toast(Fomito.avisoEsgotado(produto), "info");
     const r = await P.abrir(indice != null ? atual.id : id, atual);
     if (!r || !camada.isConnected) return;
     if (indice != null) linhas[indice] = r;

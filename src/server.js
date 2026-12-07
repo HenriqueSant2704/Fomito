@@ -65,9 +65,34 @@ app.get(['/portal', '/painel', '/garcom', '/motoboy', '/cliente'], (req, res, ne
   res.redirect(302, `${req.path}/${q}`);
 });
 
+/* Velocidade (07/12): as telas (HTML) saem com a versão publicada em cada .js e .css (ex.: painel.js?v=3f2a…).
+   O HTML continua sem guardar (no-cache): depois de uma publicação ele já traz a versão nova, e os arquivos com a versão
+   atual ficam guardados no navegador. Antes, cada arquivo era conferido com o servidor a cada abertura (uma ida e volta
+   por arquivo, mais de 50 no painel). Regras e correções da revisão (08/12) em src/versao-arquivos.js. */
+const versaoArquivos = require('./versao-arquivos');
+const PRODUCAO = process.env.NODE_ENV === 'production';
+const VERSAO_ARQUIVOS = versaoArquivos.versaoDosArquivos();
+const comVersao = (html) => versaoArquivos.comVersao(html, VERSAO_ARQUIVOS);
+const htmlGuardado = new Map();
+app.get(['/cliente/', '/cliente/index.html', '/painel/', '/painel/index.html', '/garcom/', '/garcom/index.html', '/motoboy/', '/motoboy/index.html', '/portal/', '/portal/index.html'], (req, res, next) => {
+  const tela = req.path.split('/')[1];
+  let html = htmlGuardado.get(tela);
+  if (!html) {
+    try { html = comVersao(fs.readFileSync(path.join(PUBLIC, tela, 'index.html'), 'utf8')); } catch { return next(); }
+    if (PRODUCAO) htmlGuardado.set(tela, html); // local: lê de novo a cada vez (edição na hora)
+  }
+  res.set('Cache-Control', 'no-cache');
+  res.type('html').send(html);
+});
+
 app.use(express.static(PUBLIC, {
   extensions: ['html'],
-  setHeaders: (res, arquivo) => { if (/\.(html|js|css)$/.test(arquivo)) res.set('Cache-Control', 'no-cache'); },
+  setHeaders: (res, arquivo) => {
+    /* Guarda por 1 ano sem conferir só em produção e só com a versão DESTE servidor na ?v= (revisão 08/12: numa
+       publicação, uma instância velha não pode entregar o arquivo antigo com a chave nova). O resto: no-cache. */
+    const cache = versaoArquivos.cacheDoArquivo(arquivo, res.req?.query?.v, { versao: VERSAO_ARQUIVOS, producao: PRODUCAO });
+    if (cache) res.set('Cache-Control', cache);
+  },
 }));
 
 // Erros: mensagens claras para quem usa, detalhes técnicos só no terminal

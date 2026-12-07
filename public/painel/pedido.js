@@ -616,7 +616,7 @@ function itensDoNovo() {
           <div class="pilha gap-0 flex-1 min-0">
             <span class="forte">${Fomito.nomeComTamanho(Fomito.produto(l.id), l.tam)}</span>
             ${Fomito.ajustesItemHtml(l, { completo: true })}
-            <button class="link pequeno" data-editar-linha="${i}" style="align-self:flex-start;margin-top:2px">${P().simples(l) ? "Personalizar" : "Editar"}</button>
+            <button class="link pequeno link-editar" data-editar-linha="${i}" aria-label="${P().simples(l) ? "Personalizar" : "Editar"} ${escNovo(Fomito.nomeComTamanho(Fomito.produto(l.id), l.tam))}">${icone("editar", "ic--sm")}${P().simples(l) ? "Personalizar" : "Editar"}</button>
           </div>
           <div class="pilha gap-6 alinha-fim">
             <span class="num forte">${moeda(P().preco(l))}</span>
@@ -647,9 +647,15 @@ function atualizarItensNovo(mostrar = null) {
 }
 
 /* Personalizar: item novo (produto) ou editar um item que já está no pedido.
-   Editar muda só aquele item, no mesmo lugar (não junta com outro igual). */
+   Editar muda só aquele item, no mesmo lugar (não junta com outro igual na tela; paraEnviar junta ao lançar).
+   A janela abre já preenchida e o botão vira "Salvar alterações · R$ X" (08/12); Cancelar, ✕ ou Esc não mudam nada.
+   Vale no Lançar pedido, no Lançar itens da mesa e no Editar pedido (só em Novos e com os valores). */
 async function personalizarNovo({ id, indice = null, tam = null }) {
   const atual = indice != null ? novo.linhas[indice] : tam ? { qtd: 1, tam } : null; // tam: tocou num tamanho e ainda falta escolher (ex.: o espeto)
+  /* Esgotou depois de entrar no pedido: não abre a janela; fica só remover. No Editar pedido, o que o cliente já tinha
+     pedido continua valendo mesmo esgotado (o servidor aceita: aceitarEsgotados), e aí a janela abre. */
+  const produto = indice != null && Fomito.produto(atual.id);
+  if (produto?.esgotado && !(novo.editando && novo.pedido.itens.some((i) => Number(i[0]) === produto.id))) return toast(Fomito.avisoEsgotado(produto), "info");
   const r = await P().abrir(indice != null ? atual.id : id, atual);
   if (!r || !novo || !$("#lancarPedido")) return;
   if (indice != null) novo.linhas[indice] = r;

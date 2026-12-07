@@ -312,6 +312,54 @@ function restaurarSacola() {
   conferirSacola(linhas);
 }
 
+/* Editar um item da sacola antes de enviar (Lucas, 08/12): a janela do produto abre já preenchida e o item é trocado
+   no mesmo lugar. Duas linhas são iguais quando têm o mesmo produto, observação, adicionais, ingredientes tirados,
+   escolha incluída e tamanho: a mesma chave que junta as quantidades ao adicionar. */
+const chaveSacola = (i) => `${i.id}|${i.obs}|${[...(i.extras || [])].sort()}|${[...(i.sem || [])].sort()}|${i.escolha || ""}|${i.tam || ""}`;
+/** O produto do item ainda pode ser pedido? (as regras de linhaValida: existe no cardápio e não está esgotado) */
+const produtoDisponivel = (item) => { const p = dados.produtos.find((x) => x.id === Number(item?.id)); return !!p && !p.esgotado; };
+/** O que a janela do produto começa marcando: nada (produto novo) ou o que o item da sacola tem.
+ *  O item guarda em "sem" os ingredientes tocados e os escritos na observação juntos; aqui "semObs" é lido de novo
+ *  da observação (o mesmo leitor da janela) e "sem" fica só com o resto, para o riscado e o texto não duplicarem.
+ *  Tamanho, escolha, adicional ou ingrediente que saiu do cardápio não vem marcado (tamanho e escolha: escolher de novo). */
+function escolhaDoItem(p, item = null) {
+  const podeTirar = (p.ingredientes || []).filter((x) => !(p.fixos || []).includes(x));
+  const adicionais = Fomito.adicionaisDo(p).map((a) => String(a.id));
+  const semObs = Fomito.tiradosDaObs ? Fomito.tiradosDaObs(String(item?.obs || ""), podeTirar) : [];
+  return {
+    qtd: Number(item?.qtd) > 0 ? Number(item.qtd) : 1,
+    extras: (item?.extras || []).filter((e) => adicionais.includes(String(e))),
+    sem: (item?.sem || []).filter((x) => podeTirar.includes(x) && !semObs.includes(x)), // sem: tocou para tirar
+    semObs, // semObs: escreveu "sem X" na observação
+    incluso: Fomito.opcoesEscolha(p).some((o) => o.id === Number(item?.escolha)) ? Number(item.escolha) : null,
+    tam: Fomito.tamanhoDo(p, item?.tam)?.id || null, // um tamanho só: já vem escolhido
+  };
+}
+/** A linha da sacola montada pela janela do produto */
+const linhaDaEscolha = (id, escolha, obs) => ({
+  id, qtd: escolha.qtd, obs, extras: [...escolha.extras], sem: [...new Set([...escolha.sem, ...escolha.semObs])],
+  ...(escolha.incluso ? { escolha: escolha.incluso } : {}), ...(escolha.tam ? { tam: escolha.tam } : {}),
+});
+/** Salvar a edição: troca o item no mesmo lugar. Se ficou igual a OUTRA linha, as duas viram uma só, com as quantidades
+ *  somadas, na posição da primeira. Grava a sacola no aparelho. */
+/* Promoção (08/12): a linha editada guarda o precoVisto de antes só se continua com o mesmo produto e tamanho (o aviso
+   "O preço mudou" segue verdadeiro). Trocou o produto ou o tamanho, ou juntou com outra linha: o precoVisto sai e é
+   marcado de novo (atualizarBarraSacola) com o preço de agora, que a pessoa acabou de ver no "Salvar alterações · R$ X"
+   (sem aviso falso). */
+function trocarNaSacola(i, nova) {
+  const lista = estado.carrinho;
+  if (!lista[i]) return;
+  const { precoVisto: _visto, ...semVisto } = nova;
+  const igual = lista.findIndex((l, j) => j !== i && chaveSacola(l) === chaveSacola(semVisto));
+  const mesmo = lista[i].id === semVisto.id && String(lista[i].tam ?? "") === String(semVisto.tam ?? "") && lista[i].precoVisto != null;
+  if (igual < 0) lista[i] = mesmo ? { ...semVisto, precoVisto: lista[i].precoVisto } : semVisto;
+  else {
+    lista[Math.min(i, igual)] = { ...semVisto, qtd: semVisto.qtd + lista[igual].qtd };
+    lista.splice(Math.max(i, igual), 1);
+  }
+  guardarSacola(); // quem chama marca o precoVisto em seguida (atualizarBarraSacola)
+}
+
 function atualizarBarraSacola() {
   marcarPrecosVistos();
   guardarSacola();
@@ -353,13 +401,22 @@ document.addEventListener("click", (e) => {
   const card = e.target.closest("[data-produto]");
   if (card) abrirProduto(Number(card.dataset.produto));
 });
+/* Esc no produto volta para onde a pessoa estava (o cardápio, ou a sacola ao editar um item), sem mudar a sacola.
+   As janelinhas abertas por cima (Fomito.dialogo, "Quem é você?") tratam o Esc antes e não deixam chegar aqui. */
+let voltarDoProduto = "cardapio";
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !e.defaultPrevented && telaAtual === "produto") irPara(voltarDoProduto);
+});
 
-function abrirProduto(id) {
+/* editar: o item da sacola que está sendo editado (08/12). A janela abre com o que ele tem e o botão vira
+   "Salvar alterações"; salvar troca o item no mesmo lugar (trocarNaSacola). Voltar ou Esc não mudam a sacola. */
+function abrirProduto(id, editar = null) {
   const p = Fomito.produto(id);
   const extras = Fomito.adicionaisDo(p);
   const opcoesIncluso = Fomito.opcoesEscolha(p); // ex.: a jantinha vem com 1 espeto à escolha
   const tamanhos = Fomito.tamanhosDo(p); // ex.: suco 300 ml / 900 ml / 1 litro, cada um com o seu preço
-  const escolha = { qtd: 1, extras: [], sem: [], semObs: [], incluso: null, tam: Fomito.tamanhoDo(p, null)?.id || null }; // sem: tocou para tirar · semObs: escreveu "sem X" na observação
+  const escolha = escolhaDoItem(p, editar); // sem: tocou para tirar · semObs: escreveu "sem X" na observação
+  voltarDoProduto = editar ? "carrinho" : "cardapio";
   const fixos = p.fixos || [];
   const podeTirar = p.ingredientes.filter((i) => !fixos.includes(i));
   const tela = $('[data-tela="produto"]');
@@ -374,7 +431,7 @@ function abrirProduto(id) {
           </div>`).join("")}
       </div>
       <div class="galeria__topo">
-        <button class="redondo" data-ir="cardapio" aria-label="Voltar ao cardápio">${icone("voltar")}</button>
+        <button class="redondo" data-ir="${voltarDoProduto}" aria-label="${editar ? "Voltar à sacola" : "Voltar ao cardápio"}">${icone("voltar")}</button>
         ${p.fotos.length > 1 ? `<span class="galeria__contador" id="contador">1 / ${p.fotos.length}</span>` : ""}
       </div>
       ${p.fotos.length > 1 ? `
@@ -420,7 +477,7 @@ function abrirProduto(id) {
           <h3 title="Escolha 1. Incluso no preço, sem custo adicional.">${escA(p.escolha.titulo)} <span class="selo-obrigatorio">Obrigatório</span></h3>
           <div id="incluso">
             ${opcoesIncluso.map((o) => `
-              <label class="adicional adicional--radio"><input type="radio" name="incluso" value="${o.id}"><span>${escA(o.nome)}</span><span class="suave pequeno">incluso</span></label>`).join("")}
+              <label class="adicional adicional--radio"><input type="radio" name="incluso" value="${o.id}" ${escolha.incluso === o.id ? "checked" : ""}><span>${escA(o.nome)}</span><span class="suave pequeno">incluso</span></label>`).join("")}
           </div>
         </div>` : ""}
 
@@ -428,13 +485,13 @@ function abrirProduto(id) {
         <div class="detalhe__bloco">
           <h3 title="Use o botão + para escolher a quantidade de cada adicional.">${opcoesIncluso.length ? "Deseja acrescentar algo?" : "Adicionais"} <span class="fraco" style="font-weight:400">(opcional)</span></h3>
           <div id="adicionais">
-            ${extras.map((a) => Fomito.adicionalQtdHtml(a, 0)).join("")}
+            ${extras.map((a) => Fomito.adicionalQtdHtml(a, Fomito.qtdAdicionais(escolha.extras)[a.id] || 0)).join("")}
           </div>
         </div>` : ""}
 
       <div class="detalhe__bloco">
         <h3><label for="obs">Observações</label></h3>
-        <textarea id="obs" class="input" rows="2" placeholder="Ex.: sem cebola, carne bem passada"></textarea>
+        <textarea id="obs" class="input" rows="2" placeholder="Ex.: sem cebola, carne bem passada">${escA(editar?.obs || "")}</textarea>
         <p class="obs-entendi" id="obsEntendi" hidden></p>
       </div>
 
@@ -443,8 +500,8 @@ function abrirProduto(id) {
 
     <footer class="rodape-fixo">
       <div class="linha gap-12">
-        <div class="qtd"><button data-q="-1" aria-label="Diminuir">${icone("menos", "ic--sm")}</button><span id="qtdProduto">1</span><button data-q="1" aria-label="Aumentar">${icone("mais", "ic--sm")}</button></div>
-        <button class="btn btn--primario flex-1" id="adicionar" style="justify-content:space-between;height:48px" ${p.esgotado ? "disabled" : ""}>${p.esgotado ? "Esgotado no momento" : "Adicionar"} <span id="precoProduto" class="num"></span></button>
+        <div class="qtd"><button data-q="-1" aria-label="Diminuir">${icone("menos", "ic--sm")}</button><span id="qtdProduto">${escolha.qtd}</span><button data-q="1" aria-label="Aumentar">${icone("mais", "ic--sm")}</button></div>
+        <button class="btn btn--primario flex-1" id="adicionar" style="justify-content:space-between;height:48px" ${p.esgotado ? "disabled" : ""}>${p.esgotado ? "Esgotado no momento" : editar ? "Salvar alterações" : "Adicionar"} <span id="precoProduto" class="num"></span></button>
       </div>
     </footer>`;
 
@@ -492,13 +549,15 @@ function abrirProduto(id) {
     pintarIngredientes();
   });
   /* Escreveu "sem cebola" em vez de tocar: risca na hora e mostra que entendeu (ajuste 82) */
-  $("#obs", tela).addEventListener("input", (e) => {
-    escolha.semObs = Fomito.tiradosDaObs ? Fomito.tiradosDaObs(e.target.value, podeTirar) : [];
+  const lerObs = () => {
+    escolha.semObs = Fomito.tiradosDaObs ? Fomito.tiradosDaObs($("#obs", tela).value, podeTirar) : [];
     const aviso = $("#obsEntendi", tela);
     aviso.hidden = !escolha.semObs.length;
     aviso.innerHTML = escolha.semObs.length ? `Entendemos: <b>sem ${escolha.semObs.join(", ").toLowerCase()}</b>` : "";
     pintarIngredientes();
-  });
+  };
+  $("#obs", tela).addEventListener("input", lerObs);
+  if (editar) lerObs(); // editando: o riscado e o "Entendemos" já aparecem como o item foi montado
   $("#tamanhos", tela)?.addEventListener("change", (e) => {
     escolha.tam = e.target.value;
     $("#blocoTamanho", tela).classList.remove("detalhe__bloco--falta");
@@ -534,8 +593,19 @@ function abrirProduto(id) {
       bloco.scrollIntoView({ behavior: "smooth", block: "center" });
       return toast(p.escolha.titulo, "info");
     }
+    const linha = linhaDaEscolha(id, escolha, $("#obs", tela).value.trim());
+    if (editar) {
+      /* Pelo próprio item (e não pela posição): se a sacola mudou enquanto editava, salva no item certo */
+      const i = estado.carrinho.indexOf(editar);
+      if (i >= 0) {
+        trocarNaSacola(i, linha);
+        atualizarBarraSacola();
+      }
+      irPara("carrinho"); // volta para a sacola (não para o cardápio) e sem a animação de "voar para a sacola"
+      return toast(i >= 0 ? "Item atualizado" : "Este item não está mais na sacola.", i >= 0 ? "check" : "info");
+    }
     const origem = $("#adicionar", tela).getBoundingClientRect();
-    adicionarASacola(id, escolha.qtd, $("#obs", tela).value.trim(), escolha.extras, [...new Set([...escolha.sem, ...escolha.semObs])], escolha.incluso, escolha.tam);
+    adicionarASacola(id, linha.qtd, linha.obs, linha.extras, linha.sem, linha.escolha || null, linha.tam || null);
     irPara("cardapio");
     voarParaSacola(p, origem);
   });
@@ -572,9 +642,8 @@ function voarParaSacola(produto, origem) {
 }
 
 function adicionarASacola(id, qtd, obs = "", extras = [], sem = [], incluso = null, tam = null) {
-  const chave = (i) => `${i.id}|${i.obs}|${[...(i.extras || [])].sort()}|${[...(i.sem || [])].sort()}|${i.escolha || ""}|${i.tam || ""}`;
   const novo = { id, qtd, obs, extras, sem, ...(incluso ? { escolha: incluso } : {}), ...(tam ? { tam } : {}) };
-  const existente = estado.carrinho.find((i) => chave(i) === chave(novo));
+  const existente = estado.carrinho.find((i) => chaveSacola(i) === chaveSacola(novo));
   if (existente) existente.qtd += qtd;
   else estado.carrinho.push(novo);
   atualizarBarraSacola();
@@ -596,17 +665,23 @@ function renderCarrinho() {
     <div class="lista-itens">
       ${estado.carrinho.map((item, i) => {
         const p = Fomito.produto(item.id);
+        const nome = Fomito.nomeComTamanho(p, item.tam);
+        /* Editar (08/12): ação secundária em cada item. Produto que esgotou depois de entrar na sacola não abre a
+           janela: o item mostra "Esgotado no momento" e só dá para remover (− até a lixeira) */
         return `
           <div class="item">
             ${Fomito.foto(Fomito.comFotoDoTamanho(p, item.tam), 52)}
             <div class="item__info">
-              <div class="forte">${escA(Fomito.nomeComTamanho(p, item.tam))}</div>
-              ${item.escolha ? `<div class="item__obs item__incluso">Com ${escA(Fomito.produto(item.escolha).nome)}</div>` : ""}
+              <div class="forte">${escA(nome)}</div>
+              ${item.escolha ? `<div class="item__obs item__incluso">Com ${escA(Fomito.produto(item.escolha)?.nome || "")}</div>` : ""}
               ${adicionaisDe(item).length ? `<div class="item__obs">+ ${escA(textoAdicionais(item))}</div>` : ""}
               ${item.sem?.length ? `<div class="item__obs item__sem">Sem ${item.sem.join(", ").toLowerCase()}</div>` : ""}
               ${item.obs ? `<div class="item__obs">${comandas.esc(item.obs)}</div>` : ""}
               <div class="preco pequeno">${moeda(precoUnitario(item) * item.qtd)}</div>
               ${avisoPrecoDaLinha(item)}
+              ${produtoDisponivel(item)
+                ? `<button type="button" class="link link-editar" data-editar-item="${i}" aria-label="Editar ${escA(nome)}">${icone("editar", "ic--sm")}Editar</button>`
+                : `<div class="item__obs item__sem">Esgotado no momento</div>`}
             </div>
             <div class="qtd">
               <button data-i="${i}" data-q="-1" aria-label="Diminuir">${icone(item.qtd === 1 ? "lixo" : "menos", "ic--sm")}</button>
@@ -645,6 +720,8 @@ function linhasResumo() {
 }
 
 $("#itensCarrinho").addEventListener("click", (e) => {
+  const editar = e.target.closest("[data-editar-item]");
+  if (editar) return editarItemDaSacola(Number(editar.dataset.editarItem));
   const b = e.target.closest("[data-q]");
   if (!b) return;
   const item = estado.carrinho[b.dataset.i];
@@ -653,6 +730,21 @@ $("#itensCarrinho").addEventListener("click", (e) => {
   atualizarBarraSacola();
   renderCarrinho();
 });
+
+/** "Editar" num item da sacola: abre a janela do produto já preenchida. Produto que ficou esgotado ou saiu do cardápio
+ *  depois de entrar na sacola não abre (as regras de conferirSacola): aviso e o item fica para remover. */
+function editarItemDaSacola(i) {
+  const item = estado.carrinho[i];
+  if (!item) return;
+  if (!produtoDisponivel(item)) {
+    const p = dados.produtos.find((x) => x.id === Number(item.id));
+    /* Saiu do cardápio: sai da sacola com o aviso de sempre (conferirSacola) */
+    if (!p) { conferirSacola(estado.carrinho); atualizarBarraSacola(); return renderCarrinho(); }
+    renderCarrinho(); // o item passa a mostrar "Esgotado no momento", sem o Editar
+    return toast(`${p.nome} está esgotado no momento. Remova o item da sacola para continuar.`, "info");
+  }
+  abrirProduto(item.id, item);
+}
 
 /* ---------- 6. FINALIZAR ----------
    Ordem da tela:

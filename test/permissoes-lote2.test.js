@@ -348,6 +348,7 @@ test('mapa de rotas: as rotas do server.js (fora da API) são só as conhecidas'
     "USE '/api'", // lerSessao + src/rotas.js (as guardas da tabela)
     "GET '/img/:id'", // fotos do cardápio (públicas)
     "GET ['/', '/index.html']", "GET ['/portal', '/painel', '/garcom', '/motoboy', '/cliente']", // redirecionamentos
+    "GET ['/cliente/', '/cliente/index.html', '/painel/', '/painel/index.html', '/garcom/', '/garcom/index.html', '/motoboy/', '/motoboy/index.html', '/portal/', '/portal/index.html']", // as telas com a versão nos .js e .css (velocidade, 07/12)
     'USE (tudo)', 'USE (tudo)', // arquivos das telas e erros
   ]);
 });

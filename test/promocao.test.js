@@ -355,3 +355,30 @@ test('sacola do cliente: a linha avisa quando o preço mudou desde que entrou', 
   assert.equal(rodar('avisoPrecoDaLinha(estado.carrinho[1])'), '', 'a água não mudou');
   assert.equal(rodar('Fomito.precoBase(Fomito.produto(9002))'), 20, 'o total já usa o preço de agora');
 });
+
+test('janela de personalizar (garçom e Lançar pedido): "Salvar alterações · R$ X" com o preço promocional', async () => {
+  const cardapio = { ...CARDAPIO(), formasPagamento: [], lanchonete: { taxaEntrega: 0, mesas: 4 } };
+  let cfg = null;
+  const ctx = {
+    console, Date, JSON, Math, Number, String, Set, Map, Object, Array, Promise, Error, RegExp, Intl,
+    document: { addEventListener() {}, removeEventListener() {}, querySelector: () => null, querySelectorAll: () => [], createElement: () => ({}), body: { appendChild: (x) => x, classList: { contains: () => false } } },
+    setInterval: () => 1, clearInterval() {}, setTimeout: () => 1, clearTimeout() {}, requestAnimationFrame: () => 1, MutationObserver: class { observe() {} },
+    navigator: {}, location: { search: '', pathname: '/' }, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, addEventListener() {},
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+  };
+  ctx.window = ctx;
+  ctx.Fomito = { estado: { sessao: { perfil: 'admin', permissoes: [] }, cardapio, comandas: { abertas: [], fechadas: [] }, pedidos: [] } };
+  vm.createContext(ctx);
+  for (const arq of ['permissoes.js', 'promocao.js', 'dados.js', 'utils.js', 'tirar-da-obs.js', 'personalizar.js']) vm.runInContext(ler(`compartilhado/js/${arq}`), ctx, { filename: arq });
+  Object.assign(ctx.Fomito, { dialogo: (c) => { cfg = c; return Promise.resolve(null); }, foto: () => '<foto>', icone: (n) => `[${n}]`, toast() {} });
+  const real = (t) => String(t).replace(/\u00a0/g, ' ');
+  /* Editando o lanche em promoção (14,99) com 1 bacon (2,50) e 3 unidades: (14,99 + 2,50) × 3 = 52,47 */
+  await ctx.Fomito.personalizar.abrir(9002, { id: 9002, qtd: 3, extras: ['bacon'], sem: [], obs: '' });
+  assert.equal(real(cfg.confirmar), 'Salvar alterações · R$ 52,47');
+  assert.match(cfg.topo, /tag-promocao">Promoção</, 'a etiqueta na janela');
+  /* O suco de 300 ml em promoção (6,50); o de 1 litro, normal */
+  await ctx.Fomito.personalizar.abrir(9001, { id: 9001, qtd: 2, extras: [], sem: [], obs: '', tam: 't300' });
+  assert.equal(real(cfg.confirmar), 'Salvar alterações · R$ 13,00');
+  await ctx.Fomito.personalizar.abrir(9001, { id: 9001, qtd: 1, extras: [], sem: [], obs: '', tam: 't1l' });
+  assert.equal(real(cfg.confirmar), 'Salvar alterações · R$ 18,00');
+});

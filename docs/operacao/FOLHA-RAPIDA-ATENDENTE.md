@@ -11,7 +11,7 @@ Telefone, WhatsApp e quadro de Pedidos, no computador do balcão. Detalhes: `GUI
 - **Pedido por telefone ou WhatsApp:** Pedidos › **Lançar pedido** › Entrega, Retirada ou Mesa.
   - Entrega: telefone com DDD › **Buscar** › endereço › forma de pagamento e, no dinheiro, o troco.
   - Retirada: nome de quem vai buscar.
-  - Itens: **Adicionar**; para tirar ingrediente ou escrever observação, **Personalizar**.
+  - Itens: **Adicionar**; para tirar ingrediente ou escrever observação, **Personalizar** (ou **Editar**) › **Salvar alterações**.
   - **Promoções** é sempre o primeiro botão de categorias quando há item em promoção. O preço que aparece já é o promocional.
   - **Lançar pedido** (paga na entrega ou na retirada) ou **Já foi pago** (ex.: Pix por telefone).
 - **Quadro de Pedidos:** Novos › **Iniciar** › Em preparo › **Marcar pronto** › Pronto / em rota.
