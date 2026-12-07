@@ -433,8 +433,10 @@ async function estado(req, res) {
   r.clientes = ve('tela.clientes', 'tela.frente', 'tela.pedidos') ? await clientesComResumo() : [];
   /* A equipe (nomes e logins): é o efeito de "Ver a equipe" (tela.equipe) */
   /* Revisão final (lote 6b): com Configurações (e sem "Ver a equipe"), só o nome e o tipo, para escolher "quem usa" cada caixa */
-  r.usuarios = ve('tela.equipe') ? (await db.query("SELECT nome, usuario, perfil FROM usuarios ORDER BY perfil = 'admin' DESC, nome")).rows
-    : ve('tela.configuracoes') ? (await db.query("SELECT nome, perfil FROM usuarios ORDER BY perfil = 'admin' DESC, nome")).rows : [];
+  /* Segurança final (07/12): os logins só para o administrador. Quem só tem "Ver a equipe" vê o nome e o tipo, como quem tem
+     Configurações: a lista de logins facilitava travar o administrador de propósito com senhas erradas */
+  r.usuarios = u?.perfil === 'admin' ? (await db.query("SELECT nome, usuario, perfil FROM usuarios ORDER BY perfil = 'admin' DESC, nome")).rows
+    : ve('tela.equipe', 'tela.configuracoes') ? (await db.query("SELECT nome, perfil FROM usuarios ORDER BY perfil = 'admin' DESC, nome")).rows : [];
   r.mesas = ve('tela.comandas', 'tela.frente') ? await loja.mesas() : [];
   /* sem o módulo (Produção): nada de estoque nas telas; itens do estoque: avisos de estoque baixo, venda rápida e a página Estoque */
   r.estoque = loja.estoqueLigado() && ve('tela.estoque') ? await estoque.listarItens() : [];

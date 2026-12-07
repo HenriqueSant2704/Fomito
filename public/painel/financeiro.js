@@ -571,7 +571,7 @@ async function abrirNovaMov(tipoInicial, aberta, pre = {}) {
       const motivo = r.motivo.trim();
       if (de.exigeComprovante && !anexos.lista.length) return erro(`${de.nome} exige a foto do comprovante nas saídas.`);
       await Fomito.api("POST", "/financeiro/repasses", { origem: de.id, destino: para.id, valor, forma: pode("financeiro.gerenciar") ? r.formaRep : "dinheiro", descricao: [motivo, obs].filter(Boolean).join(" · "), chave, anexos: anexos.lista });
-      toast(`Repasse de ${moedaC(valor)} registrado: ${finEsc(de.nome)} → ${finEsc(para.nome)}`, "check");
+      toast(`Repasse de ${moedaC(valor)} registrado: ${de.nome} → ${para.nome}`, "check");
       return;
     }
     const entrada = r.tipo === "entrada";
@@ -581,7 +581,7 @@ async function abrirNovaMov(tipoInicial, aberta, pre = {}) {
     const dados = { caixa: conta.id, direcao: r.tipo, valor, categoria: Number(r.categoria), forma: r.forma || null, descricao: obs, chave, anexos: anexos.lista };
     if (pode("financeiro.gerenciar")) dados.data = r.data || diaHoje();
     await Fomito.api("POST", "/financeiro/movimentos", dados);
-    toast(`${entrada ? "Entrada" : "Saída"} de ${moedaC(valor)} registrada em ${finEsc(conta.nome)}`, "check");
+    toast(`${entrada ? "Entrada" : "Saída"} de ${moedaC(valor)} registrada em ${conta.nome}`, "check");
   }, {
     largura: 520,
     /* Caixa (ou origem do repasse) que pede comprovante: o campo vira obrigatório */
@@ -886,7 +886,7 @@ function janelaConta(id) {
       p.hidden = false;
       return false;
     }
-    toast(!k ? `Caixa ${nome} criado` : corpo.ativo === false ? `${finEsc(nome)} desativado` : corpo.ativo === true ? `${finEsc(nome)} ativado` : "Caixa salvo", "check");
+    toast(!k ? `Caixa ${nome} criado` : corpo.ativo === false ? `${nome} desativado` : corpo.ativo === true ? `${nome} ativado` : "Caixa salvo", "check");
   }, {
     largura: 600,
     /* Caixa novo: trocar o tipo muda o padrão do "abre e fecha" e do que recebe */

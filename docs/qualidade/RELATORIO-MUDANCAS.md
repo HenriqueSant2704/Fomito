@@ -5537,3 +5537,64 @@ A revisão final de dinheiro passou um dia de loja inteiro pelos serviços e ach
   - `compat.test.js` (turno antigo em JSON + receber juntas + correção + cancelamento + fechamento): **4 de 4 passando**.
   - `dia-completo.test.js`: sem mudança, falha no passo da redivisão da mesa recebida junto (a recusa do A3), e os dois passos seguintes falham em cadeia (a gaveta esperava a redivisão: R$ 15,44 em vez de R$ 16,77). Com o passo trocado para esperar a recusa e a gaveta sem a redivisão (R$ 25,30 da mesa no dinheiro, em vez de R$ 12,00), **14 de 14 passando**. A soma da lista da página do dia passou a bater com o Total de vendas (R$ 296,72 nas duas).
 - Suíte: **858 testes, todos passando** (eram 847), antes do teste da tela do A2, que entrou depois e passa (rodado com o `dinheiro-final.test.js`, o dia completo e o compat).
+
+## Segurança final (07/12)
+
+Correções da revisão final de segurança. Branch `final-seg`, criada da `qualidade` em `da85504`.
+
+### A1 · XSS gravado por quem tem "Cardápio" ou "Configurações" (alto, bloqueava)
+
+O servidor tirava "<" e ">" só de alguns textos. Fotos, categorias, vitrine, chaves extras do produto e boa parte da configuração eram gravadas como vieram e chegavam ao `innerHTML` das telas. Quem tem "Cardápio" (o perfil Gerente tem) ou "Configurações" podia rodar script no navegador do administrador e no celular dos clientes.
+
+**Servidor (`src/loja.js`): uma lista do que é aceito, campo a campo.** Campo que não está na lista não é gravado.
+
+| Campo | Aceito |
+|---|---|
+| `src` da foto e da vitrine, `marca.logo` | `/img/123` (imagem enviada pelo painel), `/compartilhado/img/...` (as fotos das cargas, sem `..`) ou um link `https://` sem aspas, espaço, `<` ou `>`. Outro endereço sai (`javascript:`, `data:`, `http:`, `//outro.com`) |
+| Foto do produto | `src`, `desenho`, `cena` e `legenda` (120). Sem imagem aceita, a foto sai |
+| Vitrine | a imagem, `titulo` (60), `texto` (200), `selo` (40), `produto` (número ou nada) e `oculto`. Sem imagem aceita, o banner fica com o título e a frase |
+| Categoria | `id` só com letras sem acento, números, `_` e `-` (até 40); `nome` (60); `icone` no mesmo padrão, senão "cardapio". Código fora do padrão: **400** |
+| Adicional | `id` no mesmo padrão (fora dele: **400**), `nome` (50), `preco`, `item` e `qtd` do estoque |
+| Produto | `id`, `cat` (código; fora do padrão: **400**), `desenho`, `nome`, `desc`, `preco`, `esgotado`, `destaque`, `online`, `cozinha`, ficha técnica ou `ingredientes`/`fixos`, `fotos`, `adicionaisFora` (códigos), `tamanhos` e `escolha` (categoria em código). O resto (`...p`) não é gravado |
+| Cardápio | `categorias`, `adicionais`, `lanchonete`, `produtos` e o espelho das formas. `arquivados` e `cargas` são do servidor: ficam os gravados, nunca os da tela |
+| Marca | `nome`, `slogan`, `logo`, cores só `#RRGGBB`, fontes só as de `FONTES_TITULO` e `FONTES_TEXTO` (fora da lista volta à padrão) |
+| Impressão | `aoAceitar`, `vias` (1 a 3), `largura` (80mm ou 58mm), `rodape` (200), topo e fim (até 40 linhas de 42 colunas, sem "<" e ">"), o que mostrar (as chaves conhecidas, só verdadeiro ou falso), as palavras do cupom (as chaves conhecidas, 40) e o exemplo da prévia |
+| WhatsApp | só as mensagens que o sistema conhece, cada uma com ligada, título (120) e texto (1500); a conexão continua vindo do servidor |
+| Som | ligado e volume de 0 a 1 |
+| Configuração | `marca`, `whatsapp`, `impressao`, `som`, `clientes`, `estoque`, `caixa`, `mesa` e `suporte`. Chave desconhecida não é gravada. `mesclar` deixou de aceitar `__proto__` |
+
+**Dados já gravados.** Conferência no banco local (cópia do Neon), só em leitura, com um banco de mentira para o que seria gravado: o salvar de antes e o de agora rodaram sobre o cardápio e a configuração atuais (80 produtos, 6 categorias, 5 imagens na vitrine, 90 fotos). **Nenhuma diferença** entre os dois, no cardápio e na configuração. Comparado ao que está no banco, a única diferença é `online` e `cozinha` = true nos 80 produtos, que o salvar de antes também já punha. Nada foi gravado no banco `fomito`.
+
+**Telas: escape também ao desenhar.** `Fomito.imagemFoto` (`src` e `alt`), o símbolo da marca (logo, inicial, cor e fonte; fonte fora da lista volta à padrão também ao aplicar a marca), o nome do restaurante no logo e na aba Sua marca, as categorias e a vitrine do cliente, a legenda da galeria, a busca sem resultado, as categorias do garçom e do Lançar pedido, e no Cardápio do painel: filtros, categorias, adicionais, vitrine, nome do produto no editor e a legenda das fotos.
+
+### S1 · Receber juntas: a permissão antes do reenvio
+
+`receberJuntas` (`src/servicos.js`) confere "Pedidos" (quando há retirada) antes de devolver um reenvio pela chave. Antes, quem não tinha "Pedidos" recebia pela chave o recebimento que outra pessoa registrou.
+
+### S2 · PUT /config e as permissões próprias
+
+Quem tem "Configurações" e não tem "Excluir item e fornecedor, cancelar compra, modo do estoque" (`estoque.gerenciar`) não muda `estoque.automatico`; sem "Mensagem a clientes sumidos" (`clientes.reativacao`), não muda `clientes.reativacao`. Fica o valor gravado e o resto da configuração é salvo normalmente. O painel manda a configuração do servidor com as mudanças da pessoa (`configComMudancas`), então quem não mexeu nesses campos não percebe diferença.
+
+### S3 · "Ver a equipe" sem os logins
+
+Só o administrador recebe os logins da equipe (`src/estado.js`). Quem tem "Ver a equipe" ou "Configurações" recebe o nome e o tipo. A tabela só leitura da Equipe ficou sem a coluna Usuário. A lista de logins facilitava travar o administrador de propósito com senhas erradas.
+
+### S5 · Fomito.toast com texto
+
+A mensagem do aviso entra como texto e só o ícone é HTML. Os avisos que escapavam o nome por conta própria (Equipe, Cardápio, Financeiro e Caixas) deixaram de escapar, para não mostrar "&amp;". Nenhum aviso dependia de HTML.
+
+### S6 · Sessão do cliente com a marca da senha
+
+A sessão do cliente leva a marca da senha, como a da equipe. Trocou a senha ("Esqueci a senha" ou o perfil), as sessões antigas dele deixam de valer na hora, e o aparelho que trocou recebe a sessão nova. A sessão sem a marca (de antes desta correção) também deixa de valer: o cliente identificado na hora da publicação entra de novo (a sessão dura no máximo 30 minutos). O cookie velho não é apagado, pelo mesmo motivo da equipe (uma resposta atrasada apagaria o cookie novo).
+
+### Fora desta etapa
+
+- CPF completo para os perfis (S4): backlog, junto com a LGPD.
+- `TRUST_PROXY` e `URL_PUBLICA`: configuração do Render.
+
+### Testes
+
+- `test/seguranca-final.test.js` (novo): a prova da revisão (fotos, categoria, vitrine, chave extra, logo e fonte) limpa ou recusada; códigos fora do padrão com 400; imagens aceitas e recusadas; a configuração pela lista; cardápio e configuração padrão sem mudança; fontes iguais às do painel; escape de `imagemFoto` e do símbolo da marca; toast com texto; S2; S3; S6.
+- `test/frente-receber-juntas.test.js`: S1 (o reenvio pela chave sem "Pedidos" recebe 403).
+- `test/telas-equipe.test.js` e `test/permissoes-lote6b.test.js`: ajustados ao S3 e ao S5.
+- Suíte: **858 testes** (eram 847). Na rodada da suíte inteira, 856 passaram e 2 falharam: `permissoes-lote4` (o teste do perfil e o subteste) contou 36 pessoas no perfil "Atendente" em vez de 1. Eram pessoas que as primeiras rodadas do teste novo deixaram no banco de teste. O teste novo passou a apagar as pessoas e os perfis que cria, o banco de teste foi limpo, e `seguranca-final` (duas vezes seguidas) e `permissoes-lote4` passaram em seguida.

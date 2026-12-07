@@ -381,7 +381,7 @@ function abrirLancamento(mesa) {
     camada.innerHTML = `
       <div class="folha lancar">
         <div class="folha__topo"><div class="pilha" style="gap:0"><h2>Lançar itens · Mesa ${String(mesa.numero).padStart(2, "0")}</h2>${nomeComanda ? `<span class="pequeno suave">Comanda de ${esc(nomeComanda)}${!mesa.comanda ? ` · <button class="link pequeno" data-trocar-nome>trocar</button>` : ""}</span>` : ""}</div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
-        <nav class="abas">${dados.categorias.map((c) => `<button class="aba ${c.id === categoria ? "ativo" : ""}" data-cat="${c.id}">${c.nome}</button>`).join("")}</nav>
+        <nav class="abas">${dados.categorias.map((c) => `<button class="aba ${c.id === categoria ? "ativo" : ""}" data-cat="${Fomito.esc(c.id)}">${Fomito.esc(c.nome)}</button>`).join("")}</nav>
         <div class="lancar__lista">
           ${dados.produtos.filter((p) => p.cat === categoria && !p.esgotado).map((p) => {
             const noPedido = linhas.filter((l) => l.id === p.id).reduce((s, l) => s + l.qtd, 0);

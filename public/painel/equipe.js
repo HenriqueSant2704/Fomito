@@ -70,7 +70,8 @@ function renderEquipe() {
   carregarEquipe().then(() => { if (!secao.hidden) desenharEquipe(); });
 }
 
-/* "Ver a equipe" sem ser administrador: a mesma tabela, sem ações (nome, usuário e tipo; o perfil não vem para quem só vê) */
+/* "Ver a equipe" sem ser administrador: a mesma tabela, sem ações e sem os logins (segurança final, 07/12: nome e tipo;
+   o servidor não manda o usuário nem o perfil para quem só vê) */
 function equipeSoLeitura(secao) {
   eq.soLeitura = true;
   manterFocoDaBusca(secao, () => { secao.innerHTML = tabelaPessoas(sessao.usuarios(), false); });
@@ -156,11 +157,11 @@ function tagDaPessoa(u, gerir = true) {
 }
 
 function linhaPessoa(u, gerir) {
-  const voce = u.usuario === usuarioLogado.usuario;
+  const voce = !!u.usuario && u.usuario === usuarioLogado.usuario;
   return `
     <tr>
       <td data-rotulo="Nome"><span class="eq-nome"><span class="avatar">${eqIniciais(u.nome)}</span><b class="eq-nome__texto" title="${eqEsc(u.nome)}">${eqEsc(u.nome)}</b>${voce ? `<span class="pequeno fraco">(você)</span>` : ""}</span></td>
-      <td data-rotulo="Usuário" class="eq-usuario">${eqEsc(u.usuario)}</td>
+      ${gerir ? `<td data-rotulo="Usuário" class="eq-usuario">${eqEsc(u.usuario)}</td>` : ""}
       <td data-rotulo="Acesso">${tagDaPessoa(u, gerir)}</td>
       ${gerir ? `<td class="dir" data-rotulo="Ações"><div class="eq-acoes">
         <button class="btn-icone btn-icone--sm" data-eq-editar-pessoa="${eqEsc(u.usuario)}" aria-label="Editar ${eqEsc(u.nome)}" title="Editar">${icone("editar", "ic--sm")}</button>
@@ -175,18 +176,18 @@ function tabelaPessoas(pessoas, gerir) {
   const termo = Fomito.paraBusca(eq.busca);
   const conta = Object.fromEntries(EQ_FILTROS.map(([id]) => [id, id === "todos" ? pessoas.length : pessoas.filter((u) => u.perfil === id).length]));
   const lista = pessoas.filter((u) => f === "todos" || u.perfil === f)
-    .filter((u) => !termo || Fomito.paraBusca(`${u.nome} ${u.usuario}`).includes(termo));
+    .filter((u) => !termo || Fomito.paraBusca(`${u.nome} ${u.usuario || ""}`).includes(termo));
   return `
     <div class="card painel-card eq-card">
       <div class="eq-barra">
         <div class="filtros-forma eq-filtros" role="group" aria-label="Filtrar por tipo de acesso">${EQ_FILTROS.map(([id, nome, dica]) => `<button type="button" class="chip-forma ${f === id ? "ativo" : ""}" data-eq-filtro="${id}" aria-pressed="${f === id}" ${dica ? `title="${dica}"` : ""}>${nome}<span class="chip-forma__n">${conta[id]}</span></button>`).join("")}</div>
-        <label class="busca-painel eq-barra__busca">${icone("busca", "ic--sm")}<input id="buscaEquipe" placeholder="Buscar" title="Nome ou usuário" aria-label="Buscar por nome ou usuário" autocomplete="off" value="${eqEsc(eq.busca)}"></label>
+        <label class="busca-painel eq-barra__busca">${icone("busca", "ic--sm")}<input id="buscaEquipe" placeholder="Buscar" title="${gerir ? "Nome ou usuário" : "Nome"}" aria-label="${gerir ? "Buscar por nome ou usuário" : "Buscar por nome"}" autocomplete="off" value="${eqEsc(eq.busca)}"></label>
         ${gerir ? `<button class="btn btn--primario btn--sm" data-eq-nova-pessoa>${icone("mais", "ic--sm")} Novo acesso</button>` : ""}
       </div>
       <div class="tabela-rolagem">
         <table class="tabela tabela--equipe">
-          <thead><tr><th>Nome</th><th>Usuário</th><th>Acesso</th>${gerir ? `<th class="dir">Ações</th>` : ""}</tr></thead>
-          <tbody>${lista.map((u) => linhaPessoa(u, gerir)).join("") || `<tr><td colspan="${gerir ? 4 : 3}" class="suave" style="text-align:center;padding:24px">${pessoas.length ? "Nenhuma pessoa neste filtro." : "Nenhuma pessoa com acesso."}</td></tr>`}</tbody>
+          <thead><tr><th>Nome</th>${gerir ? "<th>Usuário</th>" : ""}<th>Acesso</th>${gerir ? `<th class="dir">Ações</th>` : ""}</tr></thead>
+          <tbody>${lista.map((u) => linhaPessoa(u, gerir)).join("") || `<tr><td colspan="${gerir ? 4 : 2}" class="suave" style="text-align:center;padding:24px">${pessoas.length ? "Nenhuma pessoa neste filtro." : "Nenhuma pessoa com acesso."}</td></tr>`}</tbody>
         </table>
       </div>
     </div>`;
@@ -382,7 +383,7 @@ function janelaPessoa(u = null) {
     } catch (err) { return erro(err.message); }
     camada.remove();
     if (euMesmo) { usuarioLogado.nome = nome; usuarioLogado.usuario = usuario; $("#avatar").textContent = String(nome).split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase(); }
-    toast(u ? `${eqEsc(nome)} atualizado` : `Acesso criado para ${eqEsc(nome)}. Usuário: ${eqEsc(usuario)}`, "equipe"); // o toast monta HTML
+    toast(u ? `${nome} atualizado` : `Acesso criado para ${nome}. Usuário: ${usuario}`, "equipe"); // o aviso é texto (Fomito.toast usa textContent)
     await carregarEquipe();
     desenharEquipe();
   });
@@ -471,7 +472,7 @@ function janelaPerfil(p = null, { duplicar = false } = {}) {
       else await Fomito.api("POST", "/perfis", corpo);
     } catch (err) { return erro(err.message); }
     camada.remove();
-    toast(editar ? `Perfil ${eqEsc(nome)} salvo` : `Perfil ${eqEsc(nome)} criado`, "check");
+    toast(editar ? `Perfil ${nome} salvo` : `Perfil ${nome} criado`, "check");
     await Fomito.sincronizar().catch(() => {}); // o "Atendente" mexe no interruptor de Configurações › Caixa
     await carregarEquipe();
     desenharEquipe();
@@ -502,7 +503,7 @@ document.addEventListener("click", async (e) => {
   const rm = e.target.closest("[data-eq-remover]");
   if (rm) {
     if (!(await Fomito.confirmar("Remover acesso?", `O usuário <b>${eqEsc(rm.dataset.eqRemover)}</b> é desconectado na hora e não consegue mais entrar.`, "Remover acesso"))) return;
-    try { await sessao.removerUsuario(rm.dataset.eqRemover); } catch (err) { return toast(eqEsc(err.message), "info"); }
+    try { await sessao.removerUsuario(rm.dataset.eqRemover); } catch (err) { return toast(err.message, "info"); }
     toast("Acesso removido", "lixo");
     await carregarEquipe();
     return desenharEquipe();
@@ -516,8 +517,8 @@ document.addEventListener("click", async (e) => {
   if (xp && !xp.disabled) {
     const p = eqPerfil(xp.dataset.eqExcluirPerfil);
     if (!p || !(await Fomito.confirmar("Excluir perfil?", `O perfil <b>${eqEsc(p.nome)}</b> será excluído.`, "Excluir perfil"))) return;
-    try { await Fomito.api("DELETE", `/perfis/${p.id}`); } catch (err) { return toast(eqEsc(err.message), "info"); }
-    toast(`Perfil ${eqEsc(p.nome)} excluído`, "lixo");
+    try { await Fomito.api("DELETE", `/perfis/${p.id}`); } catch (err) { return toast(err.message, "info"); }
+    toast(`Perfil ${p.nome} excluído`, "lixo");
     await carregarEquipe();
     desenharEquipe();
   }

@@ -102,21 +102,28 @@ window.Fomito = window.Fomito || {};
     document.head.appendChild(link);
   };
 
+  /* Segurança final (07/12): o que vem da configuração entra no HTML escapado, a cor só como #RRGGBB e a fonte só se
+     for uma das listas acima (o servidor já recusa o resto; aqui é a segunda trava) */
+  const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const corDa = (cor, padrao) => (/^#[0-9a-f]{6}$/i.test(String(cor)) ? cor : padrao);
+  const fonteDa = (lista, fonte, padrao) => (lista.includes(fonte) ? fonte : padrao);
+
   /* Símbolo da marca: logo enviada ou um quadrado com a inicial do nome */
   const simbolo = (marca) => {
-    if (marca.logo) return `<img class="logo__simbolo logo__simbolo--img" src="${marca.logo}" alt="">`;
-    const inicial = (marca.nome.trim()[0] || "F").toUpperCase();
+    if (marca.logo) return `<img class="logo__simbolo logo__simbolo--img" src="${esc(marca.logo)}" alt="">`;
+    const inicial = esc((String(marca.nome || "").trim()[0] || "F").toUpperCase());
     return `<svg class="logo__simbolo" viewBox="0 0 64 64" aria-hidden="true">
-      <rect width="64" height="64" rx="18" fill="${marca.corDestaque}"/>
-      <text x="31" y="45" text-anchor="middle" font-family="'${marca.fonteTitulo}', sans-serif" font-weight="900" font-size="36" fill="#fff">${inicial}</text>
+      <rect width="64" height="64" rx="18" fill="${corDa(marca.corDestaque, PADRAO.marca.corDestaque)}"/>
+      <text x="31" y="45" text-anchor="middle" font-family="'${fonteDa(FONTES_TITULO, marca.fonteTitulo, PADRAO.marca.fonteTitulo)}', sans-serif" font-weight="900" font-size="36" fill="#fff">${inicial}</text>
       <g stroke="#fff" stroke-opacity=".6" stroke-width="3.2" stroke-linecap="round"><path d="M46 8.5l.8 4.4"/><path d="M53.5 11.8l-3 3.2"/><path d="M56.5 19.5l-4.3.6"/></g>
     </svg>`;
   };
 
   /* Aplica a marca do restaurante na página atual */
-  const aplicarMarca = (marca = ler().marca) => {
+  const aplicarMarca = (marcaLida = ler().marca) => {
     const r = document.documentElement.style;
-    const p = marca.corPrincipal, d = marca.corDestaque;
+    const marca = { ...marcaLida, fonteTitulo: fonteDa(FONTES_TITULO, marcaLida.fonteTitulo, PADRAO.marca.fonteTitulo), fonteTexto: fonteDa(FONTES_TEXTO, marcaLida.fonteTexto, PADRAO.marca.fonteTexto) };
+    const p = corDa(marca.corPrincipal, PADRAO.marca.corPrincipal), d = corDa(marca.corDestaque, PADRAO.marca.corDestaque);
     r.setProperty("--roxo", p);
     r.setProperty("--roxo-escuro", misturar(p, "#000000", 0.42));
     r.setProperty("--roxo-hover", misturar(p, "#000000", 0.18));

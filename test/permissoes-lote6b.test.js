@@ -25,8 +25,11 @@ const LIMITE = (valor, onde) => new RegExp(`passa do seu limite de 10% \\(até R
 test('nomes escapados na Equipe (iniciais e avisos)', () => {
   const eq = fs.readFileSync(path.join(__dirname, '..', 'public', 'painel', 'equipe.js'), 'utf8');
   assert.match(eq, /const eqIniciais = \(nome\) => eqEsc\(/);
-  assert.doesNotMatch(eq, /toast\([^)]*\$\{nome\}/, 'nenhum aviso com o nome sem escapar');
-  assert.doesNotMatch(eq, /toast\(err\.message/, 'a mensagem do servidor (que pode ter um nome) também é escapada');
+  /* Segurança final (07/12): o aviso (Fomito.toast) passou a ser texto (textContent). O nome vai como está, sem escapar
+     duas vezes (o aviso mostraria "&amp;"); test/seguranca-final.test.js confere o toast */
+  assert.doesNotMatch(eq, /toast\([^\n]*eqEsc\(/, 'aviso sem escape (é texto)');
+  const utils = fs.readFileSync(path.join(__dirname, '..', 'public', 'compartilhado', 'js', 'utils.js'), 'utf8');
+  assert.match(utils, /el\.innerHTML = Fomito\.icone\(icone, "ic--sm"\);\s*el\.append\(String\(mensagem \?\? ""\)\);/, 'o toast põe a mensagem como texto');
 });
 
 test('lote 6b · revisão final', { skip: pular }, async (t) => {

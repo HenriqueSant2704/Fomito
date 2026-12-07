@@ -35,7 +35,9 @@ Fomito.toast = (mensagem, icone = "check") => {
   document.querySelector(".toast")?.remove();
   const el = document.createElement("div");
   el.className = icone === "info" ? "toast toast--aviso" : "toast"; // aviso/erro em laranja, confirmação em verde
-  el.innerHTML = `${Fomito.icone(icone, "ic--sm")}${mensagem}`;
+  /* Segurança final (07/12): a mensagem é texto (leva nomes de produto e de cliente); só o ícone é HTML */
+  el.innerHTML = Fomito.icone(icone, "ic--sm");
+  el.append(String(mensagem ?? ""));
   document.body.appendChild(el);
   setTimeout(() => el.remove(), 2600);
   /* Tocou em qualquer lugar da tela: o aviso sai na hora (não fica na frente do que a pessoa vai usar) */
@@ -53,7 +55,7 @@ Fomito.logo = (claro = false) => {
   return `
   <span class="logo ${claro ? "logo--claro" : ""}">
     ${Fomito.config.simbolo(marca)}
-    <span class="logo__nome">${marca.nome}</span>
+    <span class="logo__nome">${Fomito.esc(marca.nome)}</span>
   </span>`;
 };
 
@@ -63,7 +65,7 @@ Fomito.logo = (claro = false) => {
 Fomito.fotoProvisoria = () =>
   `<span class="foto-provisoria" aria-label="Foto em breve"><span class="foto-provisoria__texto">Foto em breve</span></span>`;
 Fomito.imagemFoto = (foto, categoria) => {
-  if (foto?.src) return `<img class="foto__img" src="${foto.src}" alt="${foto.legenda || ""}" loading="lazy">`;
+  if (foto?.src) return `<img class="foto__img" src="${Fomito.esc(foto.src)}" alt="${Fomito.esc(foto.legenda || "")}" loading="lazy">`;
   if (foto?.desenho && Fomito.cena) return Fomito.cena(foto.desenho, foto.cena, categoria);
   return Fomito.fotoProvisoria();
 };
