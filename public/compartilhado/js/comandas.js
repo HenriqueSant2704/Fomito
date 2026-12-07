@@ -103,7 +103,7 @@ window.Fomito = window.Fomito || {};
         <p class="suave dialogo__texto">${inteira ? "A mesa fica <b>livre</b>, sem conta e sem venda no caixa." : "Os outros pedidos da mesa continuam na conta."} Ficam registrados quem cancelou, o horário e o motivo.</p>
         <div class="motivos-rapidos">${MOTIVOS_CANCELAR.map((m) => `<button type="button" class="motivo-rapido" data-motivo-mesa="${m}">${m}</button>`).join("")}</div>`,
       campos: [{ id: "motivo", rotulo: "Motivo", tipo: "textarea", obrigatorio: true, max: 200, placeholder: "Ex.: o garçom lançou na mesa errada" }],
-      confirmar: r && !inteira ? "Cancelar este pedido" : "Cancelar a comanda", cancelar: "Voltar", perigo: true,
+      confirmar: r && !inteira ? "Cancelar pedido" : "Cancelar comanda", cancelar: "Cancelar", perigo: true,
       aoDigitar: (v, camada) => camada.querySelectorAll("[data-motivo-mesa]").forEach((b) => b.classList.toggle("ativo", b.dataset.motivoMesa === v.motivo)),
     }, (camada) => {
       camada.addEventListener("click", (e) => {
@@ -133,7 +133,7 @@ window.Fomito = window.Fomito || {};
         topo: erro ? `<div class="aviso aviso--erro">${Fomito.icone("info", "ic--sm")}<span>${esc(erro)}</span></div>` : "",
         texto: "Esta comanda foi aberta pelo cliente por meio do QR Code. Solicite a palavra-chave ao cliente para lançar itens. Após a primeira confirmação correta, a palavra passa a ser exibida para você.",
         campos: [{ id: "palavra", rotulo: "Palavra-chave informada pelo cliente", placeholder: "Ex.: batata", obrigatorio: true, max: 20 }],
-        confirmar: "Liberar", cancelar: "Voltar", perigo: false,
+        confirmar: "Liberar", cancelar: "Cancelar", perigo: false,
       });
       if (!r) return false;
       try {

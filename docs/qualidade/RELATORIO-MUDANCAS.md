@@ -5895,3 +5895,294 @@ A revisão confirmou que os números principais batem em centavos com o caixa, m
 - 7 dias e Este mês terminam nesse dia.
 
 Às 06:00, todos mostram o dia novo, sem vendas. O contorno do "Período" no dia da Visão geral saiu do teste: ele usa "Hoje" de verdade. Atualizado: `fechamentos-lista.test.js` (o padrão vai até o dia da loja). Suíte: **937 testes, todos passando**, rodada entre a meia-noite e a virada.
+
+## Cardápio: ler o QR Code da mesa pela câmera (06/12)
+
+Pedido do dono: "Quando entro no cardápio para pedir e vou em finalizar o pedido e escolho a opção comer no local, me parece faltar um botão para escanear o QR Code da mesa. Ele informa, mas não vejo o botão."
+
+### O que mudou
+
+- **Botão "Ler o QR Code da mesa"** no bloco "Sua mesa" (Finalizar › Comer no local, sem ter lido o QR), no lugar do aviso longo. É um `<button>` com o ícone de QR Code, sem texto de instrução embaixo (o dono pediu o cardápio sem instruções). Com a mesa lida ou com a comanda aberta neste celular, o botão não aparece.
+- **Leitor dentro da página** (`public/cliente/leitor-qr.js` e `leitor-qr.css`, arquivos próprios): uma janela com a imagem da câmera traseira (`facingMode: environment`) e um quadro de mira. Lê com o `BarcodeDetector` do navegador (Chrome no Android); sem ele (Safari do iPhone), com o **jsQR 1.4.0** copiado no projeto, que só é baixado depois que a câmera abre (com a câmera negada, nada é baixado).
+- **Só o QR desta loja:** o leitor aceita apenas o link do próprio cardápio (mesma origem da página, ou o `http:` do mesmo host quando a página está em `https`; endereço `/` ou `/cliente/`) com um código de mesa no formato do servidor (`m` com 4 a 12 letras minúsculas e números). Outro site, `javascript:`, link sem `m`, `m` vazio ou com caracteres estranhos: "Este QR Code não é de uma mesa desta loja." O leitor nunca navega para o endereço lido.
+- **O mesmo caminho do link:** o código lido vai por `Fomito.usarMesa` (novo, em `api.js`), que faz o mesmo que abrir o link com `?m=`: guarda o código por 6 horas e põe o `?m=` no endereço, sem recarregar. A busca do estado leva o código e o servidor diz qual é a mesa. Código que o servidor não reconhece: o mesmo aviso, e nada muda. Deu certo: a tela volta ao finalizar com a mesa preenchida e o aviso "Você está na Mesa N.". A sacola continua como estava (não há recarga; ela também fica guardada no aparelho por 3 horas).
+- **Câmera:** desliga ao fechar (✕, botão Fechar, toque fora, Esc, voltar do Android), ao ler, quando a página some (outro app, aba trocada, celular bloqueado: `visibilitychange` e `pagehide`) e também se a janela fechar antes de a pessoa liberar a câmera. Permissão negada, aparelho sem câmera ou página fora do HTTPS: a janela não fica aberta e o aviso aparece embaixo do botão: "Sem acesso à câmera. Libere a câmera para este site ou aponte a câmera do celular para o QR Code da mesa."
+- **Acessibilidade:** a janela fecha com Esc e no ✕; o voltar do Android fecha a janela em vez de sair do cardápio (o mesmo padrão `pushState` da janela de avaliar); o Tab fica dentro dela; ao fechar, o foco volta ao botão (`foco.js`).
+- **CSP e Permissions-Policy:** o servidor não envia CSP nem `Permissions-Policy` nas telas (só a CSP `default-src 'none'` nas fotos de `/img/`). O `X-Frame-Options: SAMEORIGIN` não afeta a câmera. Nada precisou mudar.
+- **Endereço do QR impresso e URL_PUBLICA:** o QR das mesas vem do servidor (`/api/mesas/:numero/qr.svg` e `/api/mesas/imprimir`, em `src/rotas.js`), com `req.protocol://host` do pedido de quem abriu o painel, e não com a `URL_PUBLICA`. Se o proxy não avisar o `https`, o QR sai com `http:`; por isso o leitor aceita também o `http:` do **mesmo host** quando a página está em `https`. É seguro porque o leitor nunca abre o endereço lido: usa só o código, e quem confere a mesa é o servidor. O cardápio não recebe a `URL_PUBLICA`; a loja que imprimir os QR num endereço e abrir o cardápio em outro (ex.: domínio próprio e `onrender.com`) verá o aviso de QR de outra loja. Se isso acontecer, basta passar a `URL_PUBLICA` à tela e incluí-la em `origens` (`Fomito.leitorQR.abrir`).
+
+### Biblioteca
+
+`public/compartilhado/js/vendor/jsQR.min.js`: jsQR 1.4.0, licença Apache 2.0 (texto em `jsQR-LICENSE.txt`, na mesma pasta), copiado do `dist/jsQR.js` do pacote npm `jsqr@1.4.0` e só minificado (130 kB). Versão e licença no comentário do topo e uma linha no `README.md`. Escolhi a cópia na pasta `vendor/`, servida pelos arquivos estáticos que já existem, em vez de instalar pelo npm e criar uma rota: não muda o `package.json` nem o servidor, e nada vem de CDN.
+
+### Roteiro para o dono
+
+1. No celular, abra o cardápio no **Render Teste** (HTTPS), sem ter lido o QR de uma mesa.
+2. Ponha um item na sacola e toque em **Finalizar** › **Comer no local**.
+3. Toque em **Ler o QR Code da mesa** e permita a câmera.
+4. Aponte para o QR Code de uma mesa (pode ser o da tela **Painel › Comandas**, em outro aparelho): a janela fecha, aparece "Você está na Mesa N." e o finalizar mostra o número da mesa. A sacola continua igual.
+5. Teste também: um QR de outro site (aparece "Este QR Code não é de uma mesa desta loja." e nada abre); negar a câmera (o aviso aparece embaixo do botão); fechar no ✕ ou no voltar do Android (a luz da câmera apaga e o cardápio continua aberto).
+6. No computador (`localhost`), a câmera do notebook também funciona para testar.
+
+### Testes
+
+- `test/leitor-qr.test.js` (novo, sem banco): a validação do conteúdo lido (aceita o link da loja com `m`; recusa outro domínio, `javascript:`, `data:`, link sem `m`, `m` vazio, com maiúsculas, caracteres estranhos ou repetido, outra porta e o painel) e a mesma regra do servidor; o botão aparece sem mesa e some com a mesa; num DOM de mentira, a câmera desliga com Esc, no ✕, no toque fora, ao ler e ao fechar antes da permissão; QR de outro site não é usado; o aviso sem permissão e fora do HTTPS; `usarMesaDoQR` mantém a sacola e não muda nada com código desconhecido; `Fomito.usarMesa` leva o `m=` na busca do estado; o jsQR tem versão e licença, lê um QR feito pela biblioteca do painel e é servido como JavaScript.
+- Suíte: **899 testes, todos passando** (eram 885; 14 novos em `test/leitor-qr.test.js`).
+
+### Ajustes da revisão (06/12)
+
+A revisão independente deu "pronto para juntar" e pediu estes ajustes, todos feitos:
+
+1. **A página some:** `visibilitychange` (com a página escondida) e `pagehide` fecham o leitor e desligam a câmera; os escutadores saem ao fechar.
+2. **Voltar do Android** fecha a janela em vez de sair do cardápio: o leitor põe uma entrada no histórico (`pushState`, como a janela de avaliar) e a tira ao fechar pelo ✕, pelo Esc ou ao ler. O `?m=` da mesa volta ao endereço depois que o leitor fecha, e `esquecerMesa`/`usarMesa` preservam o `history.state`.
+3. **Só o QR de outra loja (ou de mesa desconhecida) fica recusado.** Erro de conexão mostra a mensagem e o mesmo QR é conferido de novo depois de 2 segundos.
+4. **`http:` do mesmo host** aceito com a página em `https` (o QR impresso usa `req.protocol://host`); o texto acima foi corrigido.
+5. **jsQR só depois da câmera:** com a câmera negada, nada é baixado.
+6. **Sem texto embaixo do botão.**
+7. **`Fomito.usarMesa` valida o código** (`/^[a-z0-9]{4,12}$/`, o mesmo do servidor): fora do padrão, devolve `false` e nada muda.
+
+Testes novos em `test/leitor-qr.test.js`: o voltar do Android, `visibilitychange` e `pagehide`, o erro de conexão que confere de novo, o jsQR que só é baixado com a câmera aberta, o `http:` do mesmo host (e não o de outra porta ou outro host, nem `https` a partir de `http`), a validação em `usarMesa` e o código fora do padrão em `usarMesaDoQR`.
+- Suíte: **903 testes, todos passando** (eram 899; 4 novos em `test/leitor-qr.test.js`, que agora tem 18).
+
+## Design · lote 1: textos, termos e ícones (07/12)
+
+Base: a auditoria de design de 07/12 (tabelas A e B, itens 1 a 3 da proposta) e as decisões do dono na seção 26 do `PLANO-CAIXA-E-CONFIGURACOES.md`. Só aparência e texto: nenhuma regra, rota ou dado mudou. Branch `design`, criada da `qualidade`.
+
+**Fora deste trabalho (redesenho aprovado, feito em outra branch):** a Visão geral (`renderDashboard`, `cardSaldosCaixas`, `renderGrafico` e o CSS deles) e `relatorios.js` (ícones das abas, seletor de período e Exportar). Por isso continuam como estavam: "Sempre disponível" e "Saldo atual" no card de saldos da Visão geral, a divisão "Mesas" da Frente de caixa, o ícone `alvo` × `moeda` do Ticket médio nos Relatórios e os KPIs da Visão geral.
+
+### O que mudou
+
+**Termos (um nome para cada ação)**
+- Desistir de uma janela é sempre **Cancelar**: `Fomito.confirmar` (`utils.js`), cancelar pedido, cancelar rodada e comanda (`comandas.js` compartilhado), personalizar item, trocar e liberar palavra-chave (garçom e cliente), tirar acréscimo e reenviar venda (Frente), escolher a ação de pagamento (`painel.js`, que dizia "Fechar"). O "Desistir" da edição do pedido virou **Cancelar** (`pedido.js`).
+- Cancelar pedido é **Cancelar pedido**: o botão do detalhe do pedido (`pedido.js`, antes "Cancelar") e o da rodada da mesa (`comandas.js` do painel); na janela, "Cancelar este pedido" e "Cancelar a comanda" viraram **Cancelar pedido** e **Cancelar comanda**. O link do garçom "Cancelar a comanda (aberta por engano)" virou **Cancelar comanda**, com o "aberta por engano" no `title`.
+- Apagar cadastro é **Excluir**: adicional do cardápio (aviso "Adicional excluído"), acesso da Equipe ("Excluir acesso", antes "Remover acesso").
+- Tirar de uma lista é **Remover**: item da conta da mesa no garçom ("Remover da conta", "Quantidade a remover", "Remover o item"), acréscimo da retirada na Frente ("Remover", "Remover do pedido"). Os tamanhos, ingredientes e imagens da vitrine já usavam "Remover".
+- WhatsApp é **Enviar no WhatsApp**: Avaliações (antes "Enviar mensagem"), Clientes › Reativar ("Enviar no WhatsApp (3)"), senha do cliente novo (antes "Enviar pelo meu WhatsApp") e a ficha do cliente (antes só "WhatsApp"). Convênios já usava.
+- Canal **Mesa** em todo lugar: o selo do pedido (`TIPOS_PEDIDO.local`), o filtro de Pedidos (antes "Comer no local"), Caixas › Fechamento do dia (filtro e linha, antes "Mesas") e o cardápio do cliente (antes "Comer no local").
+- Pedido finalizado **Concluído**; **Entregue** só na entrega com motoboy: `Fomito.pedidos.STATUS.concluido` passou a "Concluído" e há `Fomito.pedidos.nomeStatus(status, modo)`; `tagStatus(status, modo)` (`painel.js`) mostra "Entregue" só com `modo === "entrega"` (detalhe do pedido e Fechamento do dia). No cliente, a retirada concluída diz "Concluído" (antes "Retirado").
+- "Sempre aberto" no aviso de Caixas para receber (`caixas-receber.js`, garçom e motoboy): a etiqueta diz **Sempre aberto** (antes "Aberto" com a frase "Permanece sempre aberto.").
+- **"(opcional)"** num formato só, em `<span class="fraco">`: Adicionais e Nota por item no cliente (antes "Opcional"), Contagem do estoque (antes etiqueta), Nº da nota, CNPJ e Nome fantasia do fornecedor (antes no `placeholder`), Repasse agora.
+- **Ponto final nos avisos:** `Fomito.toast` põe o ponto quando a frase termina sem pontuação (cerca de 100 avisos montados com nomes e valores, num lugar só).
+- **"Carregando…"** com reticências em todas as telas (antes 8 com "...", e também "Enviando…" e "Gerando o QR Code…").
+- **Negativo sempre "− R$ 10,00"**: `Fomito.moeda` formata o negativo com o sinal de menos e um espaço que não quebra (antes "-R$ 10,00"). As telas que montavam o sinal à mão passaram a usar a mesma função (Frente › resumo, ajuste de valor, item tirado da mesa). O cupom impresso de convênio continua com "-" (42 colunas, sem caracteres novos).
+- "1 produtos" virou **1 produto** (Categorias). A descrição do produto mostra "Descrição" e o contador **95/200** separado, à direita.
+
+**Frases explicativas que sobraram foram para o `title`/`aria-label`**
+- Painel: Categorias (ordem das abas, ícone sugerido, "em seguida cadastre os produtos"), Adicionais (consumo de estoque), Vitrine (o parágrafo foi para o cartão "Adicionar imagem"; o interruptor ganhou o rótulo **Mostrar**), ação de pagamento do pedido (as três descrições), KPIs de Avaliações (os subtítulos), "Abrir a mesa" (antes "Abrir a mesa (retirar item, lançar itens, fechar conta)"), e as frases "Toque em…" do editor de produto.
+- Cliente: "Escolha 1…", "Toque no ingrediente…", "Use o botão +…", "A forma de recebimento…", "Seu nome aparecerá…", "Aparece no pedido…", "Opcional: receba avisos…", "Seus pedidos ficam salvos…", "Entre com o seu celular…", "Seus acompanhantes precisam dela…", "Toque nas estrelas…", "Dê sua nota…", "Seu comentário aparece…". O endereço vazio diz "Nenhum endereço salvo.".
+- No computador, nada de "Toque em…": Estoque, Frente de caixa, editor do cupom e Clientes dizem "use", "clique" ou "selecione". Ficaram os textos de toque do celular que os testes de rede conferem (`rede.js`, `alertas.js`), que já escolhem "toque" ou "atualize a página" pelo tipo de tela.
+
+**Ícones**
+- Novos em `icones.js`: `adicionais` (aba Adicionais, antes `mais`, que é a ação "Novo"), `comentario` (KPI Avaliações, antes `pedidos`), `convenio` (menu Convênios, forma Convênio, avisos de convênio e convênio do cliente, antes `conta`, que agora é só a conta da mesa) e `movimentos` (menu Movimentações e "Nova movimentação", antes `moeda`, que agora é só valor e pagamento).
+- Ticket médio de Clientes com `alvo` (o mesmo da Visão geral). "Ativos em 30 dias" com `relogio` (antes `sobe`, o ícone de Relatórios). CPF com `usuario`. Extrato do convênio com `nota`.
+- KPIs com `ic--sm` e `num`: Comandas, Avaliações e Caixas (17 KPIs).
+- O "✕" do garçom que voltava para as mesas virou a seta `voltar`.
+- `toast(…, "alerta")` chamava um ícone inexistente (aviso sem ícone, em verde): a tela passou a pedir "info" e `Fomito.toast` troca qualquer ícone inexistente pelo aviso laranja.
+
+### Medidas (antes → depois)
+
+| Medida | Antes | Depois |
+|---|---|---|
+| "Toque" em texto do painel | 20 | 0 |
+| "Carregando..." com três pontos | 8 | 0 |
+| "Opcional" fora do formato "(opcional)" | 8 | 2 (dois `title`) |
+| `cancelar: "Voltar"` em janelas | 9 | 0 |
+| "Comer no local" na tela | 3 | 0 |
+| Botões de WhatsApp com outro nome | 4 | 0 |
+| KPIs sem `ic--sm` (fora da Visão geral e dos Relatórios) | 17 | 0 |
+| Ícone inexistente no aviso | 1 | 0 |
+
+Conferência visual (106 capturas em 1280 e 390 px, as mesmas da auditoria): nenhuma tela rola para o lado e nenhum erro de JavaScript.
+
+### Guias de operação
+
+`GUIA-ADMINISTRADOR.md` (Remover da conta, Excluir acesso, Enviar no WhatsApp), `GUIA-ATENDENTE-CAIXA.md` (filtro Mesa, Remover, Remover da conta, Cancelar pedido, Cancelar comanda) e `GUIA-GARCOM.md` (Cancelar comanda).
+
+### Testes
+
+- `test/permissoes-lote6b.test.js` e `test/seguranca-final.test.js`: o aviso (`Fomito.toast`) agora termina com ponto final. Os dois continuam conferindo o que protegem: a mensagem entra como texto (`append`), nunca no `innerHTML`, e o `<img onerror>` do teste não vira HTML.
+- Suíte inteira: **885 testes, todos passando** (`ℹ tests 885 · pass 885 · fail 0`).
+
+## Design · lote 2: componentes iguais (07/12)
+
+Base: a auditoria de design de 07/12 e as decisões do dono (seção 26 do `PLANO-CAIXA-E-CONFIGURACOES.md`). Só aparência e código de estilo: nenhuma regra, rota ou dado mudou. Visão geral e `relatorios.js` continuam fora (redesenho em outra branch).
+
+### O que mudou
+
+**Componentes novos em um lugar só** (`base.css`, seção "Componentes compartilhados", e `utils.js`)
+- **Chip de filtro** (`.filtros-forma` / `.chip-forma`): o filtro padrão, roxo cheio quando escolhido, 32 px de altura, contador em `.chip-forma__n` e ponto de cor em `.chip-forma__ponto` (a cor vem em `--cor`). `.filtros-forma--rolar` rola de lado numa linha só. O CSS saiu de `painel.css` para `base.css` (o garçom também usa).
+- **Campo de valor** (`.campo-moeda`, `Fomito.campoMoeda(input)`): o "R$" dentro do campo. Passou de `painel.css` para `base.css`.
+- **Ação destrutiva sem fundo** (`.btn--perigo-texto`) e `.texto-perigo` para texto de erro: passaram para `base.css`.
+- **Vazio e carregando** (`Fomito.vazio(texto, { icone, titulo, acao, classe })`, `Fomito.carregando(texto)`, `.estado-vazio`, `--pagina`, `--compacto`, `.estado-carregando` com `role="status"`).
+- **Menu Exportar** (`Fomito.menuExportar(itens)`, `.menu-exportar`): fecha ao clicar fora ou ao escolher.
+- **Topo dos apps** (`.topo-app`): o mesmo do garçom e do motoboy.
+- `Fomito.dialogo`: o campo `tipo: "moeda"` mostra o "R$" dentro; `tipo: "numero"` é o número sem "R$" (Número de pessoas, desconto em R$ ou %); `cancelar: ""` tira o botão de baixo (o ✕ continua no topo).
+
+**Onde entrou**
+- **Filtros em chips:** Clientes (antes pílulas `seg-pilula`), Avaliações (antes pílulas de 38 px e "Todas" com `#4B2B8F` fixo; agora "Todas" sem ponto, na cor da marca), Cardápio › Produtos (antes o segmentado cinza; "Ficha incompleta" com ponto amarelo), garçom › Mesas, Estoque (itens e período do relatório), Caixas › Fechamento do dia, Lançar pedido (categorias, rolando de lado). O segmentado cinza ficou só para trocar de modo: Manual/Automático (Estoque), R$/% (Frente) e Entrega/Retirada/Mesa (Lançar pedido).
+- **Um controle de ordem (▲ posição ▼):** Produtos, Categorias (antes só ▲▼; agora também a posição, `moverCategoria` em `cardapio.js`, que com o passo 1 faz a mesma troca de antes) e Vitrine (antes ◀ posição ▶). Função única `controleOrdem` em `cardapio.js`. No celular, editar e excluir da categoria ficam do tamanho das setas (44 px).
+- **R$ dentro do campo:** pagamento do pedido (valor pago e valor recebido), garçom (valor nesta forma e valor recebido), motoboy (valor recebido), ajuste de valor ("Valor que o cliente vai pagar") e o diálogo (Valor adicional, Preço na venda rápida). "Valor adicional (R$)" virou **Valor adicional**. "Para pagamento parcial, reduza o valor." foi para o `title` do rótulo.
+- **`btn--perigo-texto` no lugar dos `style` vermelhos:** Cancelar pedido (detalhe e rodada da mesa), Desfazer venda, Excluir produto, Excluir item e fornecedor do estoque, Remover logo; o motivo do cancelamento na ficha do cliente usa `.texto-perigo` e as mensagens de WhatsApp do pedido usam `.texto-verde` (antes `#15803D` fixo).
+- **Confirmar recebimento igual no garçom e no motoboy:** botão principal roxo, do mesmo tamanho (o motoboy era verde com 50 px de altura fixa).
+- **Sem "Fechar" duplicado:** prévia do cupom (só "Imprimir" ou "Imprimir novamente"; fecha no ✕ ou fora), palavra-chave da mesa no garçom (só "Pronto"). A escolha da ação de pagamento já dizia "Cancelar" (lote 1).
+- **Exportar igual:** Movimentações e Fechamentos usam o mesmo menu (Fechamentos: **Exportar › Planilha (CSV)**, antes o botão "CSV").
+- **Vazio e carregando:** 11 avisos de "Carregando…" soltos e 9 estilos de vazio (`.vazio` do cliente, `.vazio-moto`, `.fech-vazio`, `.frente-vazio`, `.vazio-estoque`, `.vazio-sumidos`, `.avisos-vazio`, `.vazio__icone` do garçom e o `.vazio` de Avaliações) viraram o componente. Ficaram de fora a coluna vazia do quadro de Pedidos (`.vazio-coluna`, uma linha) e os de Relatórios (`.rel-vazio`, fora do escopo).
+- **Topo do garçom igual ao do motoboy:** faixa roxa com o símbolo da marca, "Comandas", nome · perfil e os botões claros (Voltar ao painel, **Minha conta** com o ícone de pessoa no lugar das iniciais, Sair).
+- **Botão desligado com uma cor só no cardápio do cliente:** o botão principal desligado fica sólido (roxo claro) em todas as telas do cliente, como já era o de avaliar (antes, os outros ficavam transparentes).
+- **Ficha do cliente:** "Editar" do convênio com ícone; "Novo endereço" e "Ativar convênio" com contorno (antes roxo claro).
+- **Avaliações:** a busca diz "Buscar avaliação" (o que ela procura foi para o `title`), sem ficar cortada.
+
+### Mesa pronta para pagar: a escolha
+
+Antes havia dois nomes e duas cores para a mesma situação: "Conta" laranja (Comandas e garçom), "Pediu a conta" laranja (Pedidos e Frente de caixa) e "Aguardando pagamento" azul (coluna de Pedidos). Ficou **"Pediu a conta", em azul**, em Pedidos, Comandas, Frente de caixa e garçom (etiqueta `tag--azul`, borda azul no cartão da mesa e na mini-mesa, `.pedido__situacao--conta` azul). Motivos:
+- "Pediu a conta" diz o que aconteceu e o que fazer (fechar a conta); "Conta" sozinho não diz.
+- O azul já era a cor de "Aguardando pagamento", a coluna onde a mesa fica; no guia, azul = mesa servida / aguardando pagamento.
+- O laranja fica para novidade (novo pedido, aviso), sem disputar com a mesa.
+O filtro do garçom continua "Pediram a conta".
+
+### Medidas (antes → depois)
+
+| Medida | Antes | Depois |
+|---|---|---|
+| Botões com `style` vermelho | 8 | 0 |
+| Segmentado cinza usado como filtro | 7 lugares | 0 (ficou nos 3 seletores de modo) |
+| Pílulas `seg-pilula` | 2 telas | 0 |
+| Estilos de vazio no CSS | 9 | 1 (`.estado-vazio`) + a coluna do quadro |
+| "Carregando…" sem o componente (fora de Relatórios) | 11 | 0 |
+| Controles de ordem diferentes | 3 (▲▼, ▲ posição ▼, ◀ posição ▶) | 1 |
+| Campos de valor sem o "R$" dentro | 8 | 0 |
+| Menus Exportar diferentes (Movimentações, Fechamentos) | 2 | 1 |
+| Nomes/cores da mesa pronta para pagar | 3 nomes, 2 cores | 1 nome, 1 cor |
+| Cor do confirmar recebimento (garçom × motoboy) | roxo × verde | roxo |
+| Altura dos chips de Avaliações | 38 px | 32 px |
+
+Conferência visual (1280, 1366 e 390 px): Pedidos, Comandas, comanda da mesa, Cardápio (Produtos, ordem, Categorias, Vitrine), Avaliações, Clientes, Caixas, ficha do cliente, pagamento do pedido, garçom e motoboy. Nenhuma página rola para o lado e nenhum erro de JavaScript. No celular, os chips de Cardápio, Avaliações, Clientes e garçom rolam de lado numa linha (como os filtros antes).
+
+### Guias de operação
+
+`GUIA-GARCOM.md` (Minha conta no lugar das iniciais; "Pediu a conta" em azul) e `GUIA-ADMINISTRADOR.md` (ordem de Categorias e Vitrine com a posição).
+
+### Testes
+
+- Nenhum teste conferia os textos ou classes mudados.
+- O banco de teste estava com a taxa de serviço ligada (deixada por uma execução interrompida antes deste lote): 61 testes do servidor falhavam por isso, sem relação com as telas. O banco de teste foi recriado limpo.
+- Suíte inteira: **885 testes, todos passando** (`ℹ tests 885 · pass 885 · fail 0`).
+
+## Design · menu lateral recolhível (07/12)
+
+Pedido extra do dono (seção 26 do `PLANO-CAIXA-E-CONFIGURACOES.md`). Só aparência: as páginas, as permissões e o menu do celular não mudaram.
+
+### O que mudou
+- **Botão "Recolher menu"** no pé do menu do painel (`index.html`, `#recolherMenu`, `aria-controls="menuLateral"`, `aria-expanded`). Recolhido, o menu fica com 72 px, só com os ícones, e o botão vira **Expandir menu** (a seta gira).
+- **Menu estreito** (`painel.css`, bloco "Menu recolhido", só em telas acima de 1024 px): o nome de cada item fica num `<span class="menu__texto">`, escondido só da tela (o leitor de tela continua lendo) e copiado para o `title` (o nome aparece ao parar o mouse); os títulos de grupo viram linhas separadoras; o item ativo mantém o destaque; o número de pedidos novos e o ponto do estoque ficam por cima do ícone; a marca mostra só o símbolo.
+- **Lembrado por usuário neste computador** (`painel.js`, `recolherMenu` e `chaveMenuRecolhido`: `localStorage` `fomito.menuRecolhido.<usuário>`, cada acesso em `try/catch`; sem armazenamento, o menu abre aberto e o botão continua funcionando).
+- **Celular e telas até 1024 px:** nada muda (a gaveta ☰); o botão não aparece.
+
+### Conferência
+- 1280 e 1366 px, aberto e recolhido (Pedidos, Cardápio, Caixas): nenhuma rolagem para o lado; recolhido, o menu mede 72 px e o conteúdo ganha 168 px.
+- Teclado: Tab chega ao botão e Enter recolhe; o `aria-expanded` passa a "false"; recarregando a página, continua recolhido; expandir apaga a escolha guardada.
+- 390 px: o botão não aparece.
+
+### Guias de operação
+`GUIA-ADMINISTRADOR.md` (Menu lateral estreito, em "Trocar a própria senha").
+
+### Testes
+- Novo `test/telas-design.test.js` (3 testes, lidos no código, sem navegador): o botão com `aria-controls`/`aria-expanded` no rodapé do menu e o nome de todo item num span; o CSS só acima de 1024 px, com o botão escondido no celular, grupos como separadores e os avisos à vista; a escolha por usuário em `localStorage` com `try/catch`, rodando a função num DOM mínimo (recolher, expandir e armazenamento bloqueado).
+- Testes de tela e `linguagem`: 79 testes, todos passando. A suíte inteira roda no fim do lote 3.
+
+## Design · lote 3: Cardápio e comanda do painel (07/12)
+
+Só aparência e texto (a Visão geral continua fora). A única função nova é **editar um adicional**, pedida no lote ("Adicionais como tabela com editar e excluir"): a mesma janela do "Novo adicional", com o nome e o valor de agora; o código do adicional não muda, então os produtos que já o oferecem continuam com ele.
+
+### O que mudou
+- **Produtos › barra do topo** (`cardapio.js`, `abaProdutos`): busca à esquerda e **Novo produto** à direita, no topo (como em Clientes); os chips das categorias logo abaixo.
+- **"Mais pedido" sem quebrar o nome:** o nome fica inteiro e as etiquetas (Mais pedido, Somente na loja, Venda direta) descem para a linha de baixo quando não cabem (`.produto-nome`, `painel.css`). Antes "Chapa Burguer #3 by China" quebrava em 3 linhas ao lado da etiqueta.
+- **"Vai para a cozinha · Lanches" alinhado:** o texto à esquerda e "Marcar todos"/"Desmarcar todos" à direita, numa linha (`.painel-card--linha`). Antes o cartão herdava a coluna do `painel-card` e ficava centralizado.
+- **Produtos no celular em cartões** (modelo de Caixas): `tabela--produtos` com `data-rotulo` em cada coluna; no celular, cada produto vira um cartão com o nome e a foto em cima, Categoria, Ingredientes/Ficha, Adicionais, Preço e Disponível com o nome da coluna em cima do valor, o lápis no canto e a Ordem embaixo.
+- **Editor de produto limpo:** as 12 frases de ajuda embaixo dos títulos (Fotos, Tamanhos, Ingredientes/Ficha técnica, Adicionais, Item incluso, Prévia, os três interruptores da Disponibilidade, "Somente na loja" e as opções do item incluso) foram para o `title` do título ou do rótulo. Ficaram na tela só os avisos de situação (ex.: "Cada tamanho tem preço próprio", ficha incompleta).
+- **Adicionais em tabela:** uma tabela por categoria (Adicional · Valor · ações), com **editar** (lápis, `data-editar-adicional`), o vínculo com o estoque (quando ligado) e **excluir** (lixeira vermelha). Categoria sem adicional mostra o vazio padrão.
+- **Comanda da mesa no painel:** a janela mostra "Mesa 03" uma vez (a comanda embutida do garçom não repete "Comanda / Mesa 03", `garcom.css` `body.embutido`); no celular a barra do título acompanha o recuo da janela (antes passava 6 px da tela).
+- Classe `.so-leitor` (texto só para leitor de tela), usada no cabeçalho "Ações" da tabela de adicionais.
+
+### Medidas (antes → depois)
+
+| Medida | Antes | Depois |
+|---|---|---|
+| Produtos em 390 px | tabela de 837 px rolando dentro do cartão | cartões, sem rolagem interna |
+| Nome com "Mais pedido" em 1280 px | quebrado em até 3 linhas | inteiro (a etiqueta vai para baixo) |
+| Comanda da mesa em 390 px | passava 6 px (396 > 390) | 390 |
+| "Mesa 03" na janela da comanda | 2 vezes | 1 |
+| Frases de ajuda à vista no editor de produto | 12 | 0 (no `title`) |
+| Ações por adicional | excluir | editar e excluir |
+
+Conferência visual em 1280, 1366 e 390 px (Produtos, ordem, editor, Categorias, Adicionais, Vitrine, Comandas e comanda da mesa): nenhuma página rola para o lado e nenhum erro de JavaScript. Editar adicional conferido no navegador: a janela abre com "Ovo" e "4,50" (com o R$ dentro do campo) e grava "Ovo caipira" por R$ 6,50 com o mesmo código.
+
+### Guias de operação
+`GUIA-ADMINISTRADOR.md` (Produtos: Novo produto no topo, cartões no celular, explicações no título; Adicionais: tabela com lápis e lixeira).
+
+### Testes
+- Nenhum teste conferia os textos, classes ou a tabela mudados.
+- Suíte inteira: **888 testes, todos passando** (`ℹ tests 888 · pass 888 · fail 0`; os 3 a mais são os do menu recolhível).
+
+## Design · lote 4: cores, tamanhos e o guia (07/12)
+
+Só código de estilo: nenhuma regra, rota ou dado mudou. Visão geral e Relatórios (o CSS `.grafico`, `.barra-cat`, `.divisao-canal`, `.ranking`, `.ult-cliente`, `.variacao`, `.rel-*`, e `relatorios.js`) ficaram de fora, com o outro agente.
+
+### O que mudou
+- **Guia novo:** [`docs/qualidade/GUIA-DESIGN.md`](GUIA-DESIGN.md) (uma página: cores por sentido, escala de fontes, raios, utilitárias, componentes, ícones, termos e a conferência antes de publicar), citado no `README.md`.
+- **Tokens novos** (`tokens.css`): `--verde-azulado` (+ `-claro`, `-borda`; Pix e mesa nos caixas e movimentações, antes `#0F766E` fixo em 5 lugares), `--estrela` (antes `#F5A524` em 12 lugares), `--whatsapp`, `--amarelo` (ponto de atenção) e as bordas dos avisos por sentido (`--verde-borda`, `--vermelho-borda`, `--amarelo-borda`, `--laranja-borda`, `--creme-borda`) e `--creme-texto`.
+- **Cores escritas à mão viraram tokens, um tom por sentido** (`base.css`, `painel.css`, `cliente.css`, `garcom.css`, `motoboy.css`): 90 cores e 18 `rgba` trocados; os vários tons de cada sentido (ex.: verde `#16A34A`/`#15803D`/`#18794E`; borda creme `#F6E3CA`/`#EBD3B3`; atenção `#B45309`/`#8A6100`) ficaram num só. Nos scripts: pontos de cor de Avaliações e de Clientes (`avaliacoes.js`, `clientes.js`), o quadro de avisos (`alertas.js`) e a faixa de conexão (`api.js`, com a cor antiga como reserva, porque a faixa aparece até sem o CSS).
+- **Fallbacks errados corrigidos:** 80 `var(--x, …)` com o token existente perderam a reserva (ex.: `var(--amarelo-escuro, #8A6100)`, que nem era o tom do token); 3 variáveis que não existiam viraram a certa (`--fundo-suave` → `--superficie-2`, `--raio` → `--raio-md`).
+- **Cardápio do cliente seguindo a marca:** o creme dos avisos (troco, convite para avaliar) sai da cor de destaque da marca (`color-mix` com `--laranja`), o degradê da vitrine usa `--roxo-escuro` e a etapa feita do checkout (linha e círculo) usa a cor da marca (antes verde).
+- **"Todas" de Avaliações** na cor da marca (`chip-forma`, desde o lote 2; o `#4B2B8F` fixo saiu).
+- **Escala de fontes 11/12/13/14/15/18/22/28:** 156 tamanhos trocados pelo vizinho da escala (ex.: 11,5 → 12; 12,5 → 13; 13,5 → 14; 16 → 15; 17, 19 e 20 → 18; 24 → 22; 26 e 30 → 28). Ficaram o 16 dos campos no celular (o celular não aproxima a tela ao tocar), o 38 da nota grande do cliente e o 40 do Portal.
+- **Raios pelos tokens:** 70 raios fixos (6 a 28 px e 99/999 px) viraram `--raio-sm/md/lg/xl/pill`; ficaram os detalhes de 2 a 4 px e os círculos (50%).
+- **Classes utilitárias** (`base.css`, no fim): `gap-0/2/4/6/8/10/12/16`, `flex-1`, `flex-none`, `min-0`, `quebra`, `sem-quebra`, `centro`, `a-direita`, `alinha-centro/topo/fim`, `largura-total`, `margem-0` (com `!important`, porque fazem o papel do `style`). 348 declarações em 209 `style=""` dos scripts das telas viraram classe.
+
+### Ficaram de propósito
+O branco do texto sobre cor (`#fff`), a tinta do cupom impresso e o editor do cupom, os balões que imitam o WhatsApp, as cores de cada perfil da Equipe, as cores da marca que o dono escolhe (sugestões e prévia em Configurações › Marca), a tela de erro do `api.js` (aparece antes do CSS) e o que é da Visão geral e dos Relatórios.
+
+### Medidas (antes → depois)
+
+| Medida | Antes | Depois |
+|---|---|---|
+| Cores fixas em CSS/JS das telas (fora tokens, ilustrações e Relatórios), sem contar `#fff`/`#000` | 246 | 72 (as de propósito, acima) |
+| `painel.css` / `cliente.css` / `base.css` / `garcom.css` / `motoboy.css` (todas as cores fixas) | 136 / 45 / 53 / 25 / 10 | 69 / 23 / 20 / 1 / 4 |
+| Fallbacks `var(--x, …)` de token existente ou de variável inexistente | 83 | 0 (ficaram só os de variável local, como `--cor` e `--largura`, e o `.grafico` da Visão geral) |
+| Tamanhos de fonte diferentes (fora Visão geral e Relatórios) | 26 | 11 (a escala de 8 + 16, 38 e 40) |
+| Raios fixos de 6 px para cima | 70 | 0 |
+| `style=""` em todas as telas | 376 | 166 |
+
+### Conferência visual antes/depois
+- 106 capturas em 1280 e 390 px antes e depois do lote (as mesmas telas da auditoria): nenhuma página rola para o lado, nenhum erro de JavaScript, nenhum item novo fora da tela. As tabelas que já rolavam dentro do cartão no celular mudaram poucos pixels de largura (ex.: Comandas 471 → 484 px), pela fonte do cabeçalho (11,5 → 12).
+- As classes utilitárias foram conferidas à parte: os estilos calculados de todos os elementos visíveis em 50 telas (painel, garçom, motoboy e cliente, em 1280 e 390 px) ficaram **idênticos** antes e depois da troca dos `style=""`.
+
+### Guias de operação
+Nenhum nome de botão ou caminho mudou neste lote. O guia novo de design fica em `docs/qualidade/GUIA-DESIGN.md`.
+
+### Testes
+- `test/convenio-credito.test.js`: o valor "Já usado em compras" passou de `style="white-space:nowrap"` para a classe `sem-quebra`; o teste continua conferindo a linha e o valor "− R$ 15,00" no extrato.
+- Suíte inteira: **888 testes, todos passando** (`ℹ tests 888 · pass 888 · fail 0`).
+
+## Design · correções da revisão independente (07/12)
+
+A revisão deu "pronto para juntar" com ressalvas. Valores dos campos de R$, ordem gravada, filtros e Exportar já tinham sido conferidos no navegador como idênticos à base.
+
+### O que mudou
+1. **Posição de Categorias e Vitrine pelo teclado** (`cardapio.js`): o seletor de posição segue a mesma regra de Produtos (`aplicarPosicao` e o `data-teclado`, agora para `[data-posicao-produto], [data-posicao-categoria], [data-posicao-slide]`). Com a caixa nativa do Windows, as setas só mudam o valor; Enter confirma, Esc desfaz e sair do campo com o valor mudado aplica. `moverCategoria` e `moverSlide` passam por `gravarOrdemLista`: uma gravação por vez (a mesma trava `salvandoOrdem` de Produtos), a tela volta ao que está salvo se a gravação falhar, o foco volta ao seletor (ou à seta) do item na posição nova e o leitor de tela recebe o aviso. Todo seletor de posição tem `data-atual` (`controleOrdem`).
+2. **`Fomito.moeda`** (`utils.js`): o sinal segue o valor arredondado (`Math.round(Math.abs(v) * 100) > 0`): −0,004 sai "R$ 0,00" e −0,005 sai "− R$ 0,01". O espaço depois do "−" é ` ` (escrito como escape).
+3. **Tirar ingrediente no cardápio do cliente** (`cliente.css`): os ingredientes que podem ser tirados mostram um "×" depois do nome; o tirado fica riscado com um "+" para pôr de volta (antes, nada mostrava que o chip era tocável).
+4. **Avisos curtos de volta à tela** (`cliente.js`): na avaliação, "Aparece no cardápio só com o primeiro nome e a inicial do sobrenome." embaixo do comentário (ligado ao campo por `aria-describedby`); na comanda da mesa, "Seus acompanhantes precisam dela para pedir nesta comanda." embaixo da palavra-chave ("Somente o garçom pode alterá-la." ficou no `title`). São avisos sobre dado público e sobre a mesa, não instruções.
+5. **Contraste dos pontos amarelos:** "Neutras" (Avaliações) e "Em risco" (Clientes) usam `--amarelo-escuro` (#A16207, 4,9:1 sobre branco).
+6. **"Número de pessoas"** (Refazer a divisão, `caixa.js`): `tipo: "inteiro"` novo no `Fomito.dialogo`, com `inputmode="numeric"`.
+
+### Conferência no navegador
+- Categorias e Vitrine, com a caixa do sistema: duas setas abrem a lista e não gravam; Esc fecha sem mudar; Enter grava uma vez (1 `PUT /cardapio`) e o foco fica no seletor do item. Com o comportamento da caixa nativa do Windows simulado ("change" a cada seta): 0 gravações nas setas, Esc volta ao valor salvo, Enter grava uma vez e o foco vai para o seletor na posição nova. A seta ▼ grava uma vez e o foco fica na mesma seta, na posição nova.
+- Produto no cliente (390 px): o "×" aparece em cada ingrediente que pode ser tirado; nenhuma rolagem para o lado.
+
+### Junção com `painel-dados`
+Este trabalho apagou o CSS `.fin-exportar__menu`, que os Relatórios da outra branch usam. A junção troca os Relatórios para `Fomito.menuExportar` (fica com o coordenador).
+
+### Testes
+- Relevantes (`linguagem`, `cardapio-ordem`, `telas-design`, `telas-final`): 17 testes, todos passando.
+- Suíte inteira: **888 testes, todos passando** (`ℹ tests 888 · pass 888 · fail 0`).

@@ -123,7 +123,7 @@ window.Fomito = window.Fomito || {};
     preparo:   { nome: "Em preparo", cor: "amarelo", icone: "chama" },
     pronto:    { nome: "Pronto", cor: "roxo", icone: "sino" },
     rota:      { nome: "Em rota", cor: "roxo", icone: "entrega" },
-    concluido: { nome: "Entregue", cor: "verde", icone: "check" },
+    concluido: { nome: "Concluído", cor: "verde", icone: "check" }, // Design (lote 1): "Entregue" só na entrega com motoboy (nomeStatus)
     cancelado: { nome: "Cancelado", cor: "vermelho", icone: "fechar" },
   };
   /* Receber várias contas juntas (07/12): "Recebida junto com Pedido #12 e Mesa 03 (comanda #5)", sem a própria conta.
@@ -136,6 +136,8 @@ window.Fomito = window.Fomito || {};
     return `Recebida junto com ${nomes.length > 1 ? `${nomes.slice(0, -1).join(", ")} e ${nomes.at(-1)}` : nomes[0]}`;
   };
   const hora = (ts) => (ts ? new Date(ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "-");
+  /* Design (lote 1): nome do status para a equipe. Pedido finalizado é "Concluído"; "Entregue" só na entrega com motoboy */
+  const nomeStatus = (status, modo) => (status === "concluido" && modo === "entrega" ? "Entregue" : STATUS[status]?.nome || "");
 
-  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, editar, avancar, ajustar, pagar, cancelar, sairParaEntrega, concluirEntrega, total, aCobrar, valorPago, formasPagas, textoFormas, difAjuste, pagoAntes, precoItem, qtdItens, textoEndereco, STATUS, hora, textoJunto };
+  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, editar, avancar, ajustar, pagar, cancelar, sairParaEntrega, concluirEntrega, total, aCobrar, valorPago, formasPagas, textoFormas, difAjuste, pagoAntes, precoItem, qtdItens, textoEndereco, STATUS, nomeStatus, hora, textoJunto };
 })();

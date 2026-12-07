@@ -51,14 +51,14 @@ Depois de ativar, o quadro do topo diz "Avisos ativados. Você será avisado qua
 - **iPhone:** o aviso (som e notificação) só chega com o app aberto na tela. Com outro aplicativo aberto ou a tela bloqueada, não há aviso.
 
 ### Trocar a própria senha
-1. Toque nas suas iniciais, no topo.
+1. Toque em **Minha conta** (ícone de pessoa, ao lado do Sair).
 2. Escolha **Alterar minha senha**.
 3. Informe a senha atual, a nova (pelo menos 4 caracteres) e repita a nova.
 4. Confirme. Os outros aparelhos com o seu usuário saem sozinhos.
 
 ### Sair
 - No fim do turno: toque no ícone **Sair**, no topo.
-- Perdeu o celular: em outro aparelho, entre e use iniciais › **Sair de todos os aparelhos**. Avise o administrador.
+- Perdeu o celular: em outro aparelho, entre e use **Minha conta › Sair de todos os aparelhos**. Avise o administrador.
 - Esqueceu a senha: peça ao administrador uma senha nova.
 
 ### Se a internet cair
@@ -133,7 +133,7 @@ Itens com escolha incluída (ex.: Jantinha com "Escolha seu espeto") abrem a esc
 A mesa fica aguardando o pagamento até a conta ser fechada.
 
 ### 2.5 Pedido de conta e "Mandar para o caixa"
-- **Cliente pediu pelo celular:** o cliente pode tocar em **Pedir a conta** no celular dele (pelo QR). Você recebe o aviso, a mesa aparece como **Pediu a conta** (laranja) e a comanda mostra "O cliente pediu a conta pelo celular." O caixa também é avisado.
+- **Cliente pediu pelo celular:** o cliente pode tocar em **Pedir a conta** no celular dele (pelo QR). Você recebe o aviso, a mesa aparece como **Pediu a conta** (azul, igual no painel) e a comanda mostra "O cliente pediu a conta pelo celular." O caixa também é avisado.
 - **Cliente pediu a você:**
   1. Abra a mesa e toque em **Mandar para o caixa**.
   2. A mesa aparece no topo de **Contas para receber**, na Frente de caixa, com aviso e som para o caixa.
@@ -205,7 +205,7 @@ Itens que o caixa acrescentou aparecem na comanda como **Lançado pelo caixa (No
 | **"Aguarde: o pedido ainda está sendo enviado."** | A janela não fecha enquanto o envio está no ar. Espere a resposta. |
 | **Uma forma de pagamento não aparece** | A loja não ligou essa forma para a mesa. Use outra ou mande a mesa para o caixa. |
 | **Cliente desistiu de um item** | Você não tira itens. Peça ao caixa ou ao administrador: eles tiram da conta com o motivo. |
-| **Mesa aberta por engano** | Peça ao caixa para usar **Cancelar a comanda (aberta por engano)**. |
+| **Mesa aberta por engano** | Peça ao caixa para usar **Cancelar comanda**. |
 | **Cobrei na forma ou no caixa errado** | Antes de liberar a mesa: toque no **X** da parte e registre de novo. Depois de liberar: peça ao caixa para corrigir o pagamento. |
 | **Cliente sem o valor total** | Você não dá desconto. Toque em **Mandar para o caixa** e chame quem tem a permissão de desconto (o administrador ou o gerente). |
 | **Cliente esqueceu a palavra-chave** | Na comanda, toque em **Trocar** e passe a nova palavra. |
@@ -224,7 +224,7 @@ Itens que o caixa acrescentou aparecem na comanda como **Lançado pelo caixa (No
 
 ## 4. Onde pedir ajuda
 
-- Toque nas suas iniciais, no topo › **Ajuda e suporte**. A janela mostra o contato do suporte, o botão **Falar com o suporte no WhatsApp** e a versão do sistema.
+- Toque em **Minha conta** (ícone de pessoa, ao lado do Sair) › **Ajuda e suporte**. A janela mostra o contato do suporte, o botão **Falar com o suporte no WhatsApp** e a versão do sistema.
 - No dia a dia, fale primeiro com o caixa ou com o administrador.
 
 ---

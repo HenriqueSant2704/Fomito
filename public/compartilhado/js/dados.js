@@ -39,7 +39,7 @@ Fomito.nomeForma = (id) => (id === "convenio" ? "Convênio" : Fomito.formaPag(id
     "|| '-'" de quem lê funcionar (antes vinha o próprio código, e a forma vazia aparecia como "null"). */
 Fomito.NOMES_FORMAS = new Proxy({}, { get: (_, k) => (typeof k === "string" ? Fomito.formaPag(k)?.nome : undefined) });
 /** O ícone de uma forma pelo código */
-Fomito.iconeForma = (id) => (id === "convenio" ? "conta" : Fomito.formaPag(id)?.icone || "cartao");
+Fomito.iconeForma = (id) => (id === "convenio" ? "convenio" : Fomito.formaPag(id)?.icone || "cartao");
 /** Todas as formas do cadastro (também as desligadas), para os filtros do histórico: [[codigo, nome]] */
 Fomito.formasDoHistorico = () => (Array.isArray(Fomito.estado.formas) ? Fomito.estado.formas.filter((f) => f.tipo !== "convenio").map((f) => [f.codigo, f.nome]) : (Fomito.dados.formasPagamento || []).map((f) => [f.id, f.nome]));
 
@@ -135,7 +135,7 @@ Fomito.comFotoDoTamanho = (prod, tam) => {
 Fomito.textoTamanhos = (prod) => Fomito.tamanhosDo(prod).map((t) => Fomito.nomeTamanho(t).replace(/ /g, "\u00a0")).join(" · "); // "Garrafa 600 ml" não quebra no meio
 
 /* Forma de pagamento pelo id. "convenio" não fica na lista da loja: só aparece para cliente conveniado. */
-Fomito.FORMA_CONVENIO = { id: "convenio", nome: "Convênio", icone: "conta", sub: "O valor é lançado na sua conta do convênio e pago no fechamento" };
+Fomito.FORMA_CONVENIO = { id: "convenio", nome: "Convênio", icone: "convenio", sub: "O valor é lançado na sua conta do convênio e pago no fechamento" };
 Fomito.formaPag = (id) => {
   if (id === "convenio") return Fomito.FORMA_CONVENIO;
   const doCadastro = (Fomito.estado.formas || []).find((f) => f.codigo === id); // lote 8: o cadastro (também formas novas)

@@ -97,7 +97,7 @@ function renderFrente() {
     <div class="frente-topo">
       <div id="frCaixa">${frLinhaCaixa()}</div>
       <div class="frente-topo__acoes">
-        <button type="button" class="btn btn--contorno btn--sm" data-fr-movimentacao>${icone("moeda", "ic--sm")} Nova movimentação</button>
+        <button type="button" class="btn btn--contorno btn--sm" data-fr-movimentacao>${icone("movimentos", "ic--sm")} Nova movimentação</button>
         <button type="button" class="btn btn--contorno btn--sm" data-fr-lancar>${icone("pedidos", "ic--sm")} Lançar pedido</button>
       </div>
     </div>
@@ -273,7 +273,7 @@ function frCorpoVenda() {
 
 function frListaVenda() {
   const v = frente.venda;
-  if (!v.linhas.length) return `<div class="frente-vazio">${icone("sacola")}<span>Nenhum item na venda.<br>Busque pelo nome do item para adicionar.</span></div>`;
+  if (!v.linhas.length) return Fomito.vazio("Busque pelo nome do item para adicionar.", { icone: "sacola", titulo: "Nenhum item na venda" });
   return `
     <div class="tabela-rolagem">
       <table class="tabela frente-tabela">
@@ -330,7 +330,7 @@ function frBlocoCliente() {
   if (c.semCadastro) {
     return `
       <div class="frente-cliente frente-cliente--novo">
-        <div class="pilha" style="gap:6px;min-width:0;flex:1">
+        <div class="pilha gap-6 min-0 flex-1">
           <span class="entre"><span class="pequeno fraco">Cliente sem cadastro · <span class="num">${Fomito.clientes.formatarTelefone(c.telefone)}</span></span><button type="button" class="link frente-link" data-fr-cliente-trocar>Trocar</button></span>
           <input class="input" id="frClienteNome" data-fr-cliente-nome maxlength="80" placeholder="Nome do cliente (opcional)" value="${frEsc(c.nome)}" autocomplete="off" aria-label="Nome do cliente">
         </div>
@@ -338,7 +338,7 @@ function frBlocoCliente() {
   }
   return `
     <div class="frente-cliente">
-      <div class="pilha" style="gap:2px;min-width:0">
+      <div class="pilha gap-2 min-0">
         <span class="pequeno fraco">Cliente</span>
         <span class="forte corta">${frEsc(c.nome || "Cliente sem cadastro")}</span>
         <span class="pequeno suave num">${Fomito.clientes.formatarTelefone(c.telefone)}</span>
@@ -359,7 +359,7 @@ function frEscolherCliente(c) {
    leva EXATAMENTE o mesmo corpo, com a mesma chave (o servidor devolve a venda, se ela já existir). */
 function frVendaTravada() {
   if (!frente.venda.pendente) return false;
-  toast("A última tentativa de receber ficou sem resposta do servidor. Toque em Confirmar a venda antes de alterá-la.", "info");
+  toast("A última tentativa de receber ficou sem resposta do servidor. Use Confirmar a venda antes de alterá-la.", "info");
   return true;
 }
 
@@ -473,7 +473,7 @@ async function frEnviarVenda(corpo) {
   }
   if (feito?.num) { v.pendente = null; return feito; }
   v.pendente = { corpo };
-  throw Object.assign(new Error("Sem resposta do servidor. A venda pode ter sido registrada: toque em Confirmar a venda. Ela não será cobrada duas vezes."), { rede: true });
+  throw Object.assign(new Error("Sem resposta do servidor. A venda pode ter sido registrada: use Confirmar a venda. Ela não será cobrada duas vezes."), { rede: true });
 }
 
 /* Venda concluída: comprovante (se marcado), aviso, venda limpa e, para celular sem cadastro, a pergunta "Cadastrar este cliente?"
@@ -504,7 +504,7 @@ async function frReceberVenda() {
   if (v.pendente) {
     const c = v.pendente.corpo;
     const total = c.ajuste ? c.ajuste.cobrado : c.esperado;
-    if (!(await Fomito.dialogo({ titulo: "Confirmar a venda", texto: `A última tentativa de receber <b>${moeda(total)}</b> ficou sem resposta do servidor. O sistema vai reenviar a mesma venda: se ela já foi registrada, nada é cobrado de novo.`, confirmar: "Reenviar a venda", cancelar: "Voltar", perigo: false }))) return;
+    if (!(await Fomito.dialogo({ titulo: "Confirmar a venda", texto: `A última tentativa de receber <b>${moeda(total)}</b> ficou sem resposta do servidor. O sistema vai reenviar a mesma venda: se ela já foi registrada, nada é cobrado de novo.`, confirmar: "Reenviar a venda", cancelar: "Cancelar", perigo: false }))) return;
     const cliente = v.cliente;
     let feito;
     try { feito = await frEnviarVenda(c); } catch (err) { renderFrente(); return toast(err.message, "info"); }
@@ -664,13 +664,13 @@ function janelaReceber({ titulo, resumo = [], total, umaForma = false, convenio 
       folha.innerHTML = `
         <div class="folha__topo"><h2 id="frRecTitulo">${frEsc(titulo)}</h2><button type="button" class="btn-icone" data-fr-rec-fechar aria-label="Fechar">${icone("fechar")}</button></div>
         <div class="frente-receber__resumo">
-          ${resumo.map(([rot, v]) => `<div class="entre suave"><span>${frEsc(rot)}</span><span class="num">${v < 0 ? `− ${moeda(-v)}` : moeda(v)}</span></div>`).join("")}
+          ${resumo.map(([rot, v]) => `<div class="entre suave"><span>${frEsc(rot)}</span><span class="num">${moeda(v)}</span></div>`).join("")}
           <div class="entre frente-total"><span class="forte">Total</span><span class="frente-total__valor num">${moeda(total)}</span></div>
         </div>
         ${st.partes.length ? `<div class="frente-partes">${st.partes.map((x, i) => `
           <div class="frente-parte">
-            <span class="pilha" style="gap:1px;min-width:0"><span><b>${frEsc(FR_FORMAS[x.forma] || x.forma)}</b>${x.caixaNome ? ` <span class="pequeno fraco">· ${frEsc(x.caixaNome)}</span>` : ""}${x.forma === "convenio" && x.nome ? ` <span class="pequeno fraco">· ${frEsc(x.nome)}</span>` : ""}</span>${x.forma === "dinheiro" ? `<span class="pequeno suave">recebido ${moeda(x.recebido)} · troco ${moeda(x.troco)}</span>` : ""}</span>
-            <span class="linha" style="gap:10px"><b class="num">${moeda(x.valor)}</b><button type="button" class="link frente-link" data-fr-rec-remover="${i}">Remover</button></span>
+            <span class="pilha min-0" style="gap:1px"><span><b>${frEsc(FR_FORMAS[x.forma] || x.forma)}</b>${x.caixaNome ? ` <span class="pequeno fraco">· ${frEsc(x.caixaNome)}</span>` : ""}${x.forma === "convenio" && x.nome ? ` <span class="pequeno fraco">· ${frEsc(x.nome)}</span>` : ""}</span>${x.forma === "dinheiro" ? `<span class="pequeno suave">recebido ${moeda(x.recebido)} · troco ${moeda(x.troco)}</span>` : ""}</span>
+            <span class="linha gap-10"><b class="num">${moeda(x.valor)}</b><button type="button" class="link frente-link" data-fr-rec-remover="${i}">Remover</button></span>
           </div>`).join("")}</div>` : ""}
         <div id="frRecForma" class="frente-receber__forma">${blocoForma()}</div>
         ${comprovante ? `<label class="check-linha frente-receber__imprimir"><input type="checkbox" data-fr-rec-imprimir ${st.imprimir ? "checked" : ""}> Imprimir comprovante</label>` : ""}
@@ -836,11 +836,11 @@ function frCorpoContas() {
 function frListaContas() {
   const lista = frContas();
   frAcertarJuntas(lista);
-  if (!lista.length) return `<div class="card frente-vazio">${icone("conta")}<span>Nenhuma conta para receber no momento.<br>As mesas abertas e as retiradas ainda não pagas aparecem aqui.</span></div>`;
+  if (!lista.length) return `<div class="card">${Fomito.vazio("As mesas abertas e as retiradas ainda não pagas aparecem aqui.", { icone: "conta", titulo: "Nenhuma conta para receber no momento" })}</div>`;
   /* Receber juntas (07/12): com duas contas ou mais, o modo de marcar; marcada, a conta fica selecionada */
   const juntas = frente.juntas;
   const barra = lista.length < 2 ? "" : juntas
-    ? `<div class="frente-juntas-barra" title="Toque nas contas que o cliente vai pagar juntas."><span></span><button type="button" class="link frente-link" data-fr-juntas-sair>Cancelar</button></div>`
+    ? `<div class="frente-juntas-barra" title="Selecione as contas que o cliente vai pagar juntas."><span></span><button type="button" class="link frente-link" data-fr-juntas-sair>Cancelar</button></div>`
     : `<div class="frente-juntas-barra"><span></span><button type="button" class="btn btn--contorno btn--sm" data-fr-juntas>${icone("conta", "ic--sm")} Receber várias juntas</button></div>`;
   return barra + lista.map((x) => {
     const sel = juntas ? juntas.marcadas.includes(x.chave) : frente.conta && frente.conta.tipo === x.tipo && frente.conta.id === x.id;
@@ -856,8 +856,8 @@ function frListaContas() {
         : `Aberta ${c.abertaEm ? frHa(c.abertaEm) : ""}${c.nome ? ` · ${frEsc(c.nome)}` : ""}${garcom ? ` · garçom ${frEsc(garcom)}` : ""}`;
       return `
         <button type="button" class="frente-conta ${sel ? "ativa" : ""} ${c.pediuConta ? "frente-conta--pediu" : ""}" data-fr-conta="mesa:${c.mesa}" aria-pressed="${!!sel}">
-          <span class="pilha" style="gap:4px;min-width:0">
-            <span class="linha" style="gap:8px;flex-wrap:wrap">${marca}<b class="frente-conta__nome">${Fomito.comandas.mesaTexto(c.mesa)}</b>${c.pediuConta ? `<span class="tag tag--laranja">Pediu a conta</span>` : ""}${outro ? `<span class="tag tag--cinza">Em recebimento · ${frEsc(outro.por)}</span>` : ""}</span>
+          <span class="pilha gap-4 min-0">
+            <span class="linha gap-8 quebra">${marca}<b class="frente-conta__nome">${Fomito.comandas.mesaTexto(c.mesa)}</b>${c.pediuConta ? `<span class="tag tag--azul">Pediu a conta</span>` : ""}${outro ? `<span class="tag tag--cinza">Em recebimento · ${frEsc(outro.por)}</span>` : ""}</span>
             <span class="pequeno fraco">${sub}</span>
           </span>
           <b class="num frente-conta__valor">${moeda(Fomito.comandas.totalComServico(c))}</b>
@@ -866,8 +866,8 @@ function frListaContas() {
     const p = x.p;
     return `
       <button type="button" class="frente-conta ${sel ? "ativa" : ""}" data-fr-conta="pedido:${p.num}" aria-pressed="${!!sel}">
-        <span class="pilha" style="gap:4px;min-width:0">
-          <span class="linha" style="gap:8px;flex-wrap:wrap">${marca}<b class="frente-conta__nome">Pedido #${p.num}</b>${p.status === "pronto" ? `<span class="tag tag--verde">Pronto</span>` : ""}${outro ? `<span class="tag tag--cinza">Em recebimento · ${frEsc(outro.por)}</span>` : ""}</span>
+        <span class="pilha gap-4 min-0">
+          <span class="linha gap-8 quebra">${marca}<b class="frente-conta__nome">Pedido #${p.num}</b>${p.status === "pronto" ? `<span class="tag tag--verde">Pronto</span>` : ""}${outro ? `<span class="tag tag--cinza">Em recebimento · ${frEsc(outro.por)}</span>` : ""}</span>
           <span class="pequeno fraco">Retirada · ${FR_STATUS_RETIRADA[p.status]} · ${frEsc(nomeDoCliente(p))}</span>
         </span>
         <b class="num frente-conta__valor">${moeda(Fomito.pedidos.aCobrar(p))}</b>
@@ -885,7 +885,7 @@ function frLinhasItens(itens) {
     x.valor += it.valor;
     g.set(k, x);
   }
-  return [...g.values()].map((x) => `<div class="frente-item"><span class="linha" style="gap:10px;min-width:0"><b class="num frente-item__qtd">${x.qtd}×</b><span class="corta">${frEsc(x.nome)}</span></span><span class="num">${moeda(x.valor)}</span></div>`).join("");
+  return [...g.values()].map((x) => `<div class="frente-item"><span class="linha gap-10 min-0"><b class="num frente-item__qtd">${x.qtd}×</b><span class="corta">${frEsc(x.nome)}</span></span><span class="num">${moeda(x.valor)}</span></div>`).join("");
 }
 /* Retirada (07/12): os itens que o caixa acrescentou (p.acrescimos, ainda não tirados) separados dos itens do pedido.
    Cada acréscimo é o último trecho igual da lista de itens, como o servidor procura ao tirar. Se o pedido foi editado
@@ -920,7 +920,7 @@ function frItensConta(alvo) {
       ${acrescimos.map((a) => `
         <div class="frente-item">
           <span class="corta">${frEsc(frNomesAcrescimo(a))} <span class="fraco pequeno">${frQuando(a.em)}</span></span>
-          <span class="linha" style="gap:10px;flex-shrink:0"><span class="num">${moeda(frValorAcrescimo(a))}</span>${tirar ? `<button type="button" class="link frente-link" data-fr-tirar-acrescimo="${frEsc(a.id)}">Tirar</button>` : ""}</span>
+          <span class="linha gap-10" style="flex-shrink:0"><span class="num">${moeda(frValorAcrescimo(a))}</span>${tirar ? `<button type="button" class="link frente-link" data-fr-tirar-acrescimo="${frEsc(a.id)}">Remover</button>` : ""}</span>
         </div>`).join("")}`;
   }
   const doc = (r) => r.itens.map((it) => ({ nome: it.nome || Fomito.produto(it.id).nome, qtd: it.qtd, unit: it.preco, valor: Fomito.comandas.precoItem(it) }));
@@ -935,7 +935,7 @@ function frItensConta(alvo) {
 function frDetalheConta() {
   if (frente.juntas) return frDetalheJuntas();
   const alvo = frAlvoConta();
-  if (!alvo) return `<div class="frente-vazio frente-vazio--detalhe">${icone("conta")}<span>Escolha uma conta na lista para conferir os itens e receber.</span></div>`;
+  if (!alvo) return Fomito.vazio("Escolha uma conta na lista para conferir os itens e receber.", { icone: "conta", classe: "estado-vazio--compacto" });
   const k = frente.conta;
   const minha = k.estado === "minha";
   const sub = alvo.tipo === "mesa"
@@ -1105,13 +1105,13 @@ async function frTirarAcrescimo(id) {
       </div>
       <p class="suave dialogo__texto">O item sai do pedido e o total é atualizado. Ficam registrados quem tirou, o horário e o motivo.</p>`,
     campos: [{ id: "motivo", rotulo: "Motivo", tipo: "textarea", obrigatorio: true, max: 200, placeholder: "Ex.: o cliente desistiu do item" }],
-    confirmar: "Tirar do pedido", cancelar: "Voltar", perigo: true,
+    confirmar: "Remover do pedido", cancelar: "Cancelar", perigo: true,
   });
   if (!resp) return;
   try {
     await Fomito.acao("POST", `/frente/pedidos/${k.id}/tirar`, { acrescimo: id, motivo: resp.motivo }, { tempo: FR_TEMPO_MS });
   } catch (err) { return toast(err.message, "info"); }
-  toast(`${nomes} tirado do pedido #${k.id}`, "check");
+  toast(`${nomes} removido do pedido #${k.id}`, "check");
   frPintarContas({ forcar: true });
 }
 
@@ -1226,7 +1226,7 @@ function frDetalheJuntas() {
     <div class="entre"><h2 class="frente-resumo__titulo">Receber juntas</h2><button type="button" class="link frente-link" data-fr-juntas-sair>Cancelar</button></div>
     ${alvos.length
     ? `<div class="frente-itens">${alvos.map((x) => `<div class="frente-item"><span class="corta">${frEsc(x.rotulo)}${x.tipo === "pedido" ? ` <span class="fraco pequeno">· ${frEsc(nomeDoCliente(x.p))}</span>` : ""}</span><span class="num">${moeda(x.valor)}</span></div>`).join("")}</div>`
-    : `<div class="frente-vazio frente-vazio--detalhe">${icone("conta")}<span>Marque na lista as contas que o cliente vai pagar juntas.</span></div>`}
+    : Fomito.vazio("Marque na lista as contas que o cliente vai pagar juntas.", { icone: "conta", classe: "estado-vazio--compacto" })}
     <span class="pequeno fraco" title="${frEsc(FR_JUNTAS_REGRAS + (umaForma ? " Com retirada ainda não pronta, o pagamento é em uma forma só." : ""))}">Sem desconto, acréscimo ou convênio${umaForma ? " · pagamento em uma forma só" : ""}.</span>
     ${demais ? `<p class="form-erro" role="alert">${frEsc(demais)}</p>` : ""}
     <div class="entre frente-total"><span class="forte">Total</span><span class="frente-total__valor num">${moeda(total)}</span></div>

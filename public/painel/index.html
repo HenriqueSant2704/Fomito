@@ -31,27 +31,29 @@
          Grupo que abre e fecha (não usado hoje; o painel.js continua pronto): botão com data-grupo-menu="x"
          + <div class="menu__sub" data-sub-menu="x"> com os .menu__subitem logo abaixo. -->
     <nav class="menu__nav" id="menu">
-      <button class="menu__item ativo" data-secao="dashboard"><i data-icone="inicio"></i>Visão geral</button>
+      <button class="menu__item ativo" data-secao="dashboard"><i data-icone="inicio"></i><span class="menu__texto">Visão geral</span></button>
       <span class="menu__grupo">Atendimento</span>
-      <button class="menu__item" data-secao="pedidos"><i data-icone="pedidos"></i>Pedidos <b class="menu__badge" id="badgeNovos">2</b></button>
-      <button class="menu__item" data-secao="comandas"><i data-icone="mesa"></i>Comandas</button>
-      <button class="menu__item" data-secao="frente"><i data-icone="registradora"></i>Frente de caixa</button>
+      <button class="menu__item" data-secao="pedidos"><i data-icone="pedidos"></i><span class="menu__texto">Pedidos</span> <b class="menu__badge" id="badgeNovos">2</b></button>
+      <button class="menu__item" data-secao="comandas"><i data-icone="mesa"></i><span class="menu__texto">Comandas</span></button>
+      <button class="menu__item" data-secao="frente"><i data-icone="registradora"></i><span class="menu__texto">Frente de caixa</span></button>
       <span class="menu__grupo">Caixa</span>
-      <button class="menu__item" data-secao="caixa"><i data-icone="dinheiro"></i>Caixas</button>
-      <button class="menu__item" data-secao="movimentacoes"><i data-icone="moeda"></i>Movimentações</button>
+      <button class="menu__item" data-secao="caixa"><i data-icone="dinheiro"></i><span class="menu__texto">Caixas</span></button>
+      <button class="menu__item" data-secao="movimentacoes"><i data-icone="movimentos"></i><span class="menu__texto">Movimentações</span></button>
       <span class="menu__grupo">Gestão</span>
-      <button class="menu__item" data-secao="relatorios"><i data-icone="sobe"></i>Relatórios</button>
-      <button class="menu__item" data-secao="clientes"><i data-icone="pessoas"></i>Clientes</button>
-      <button class="menu__item" data-secao="convenios"><i data-icone="conta"></i>Convênios</button>
-      <button class="menu__item" data-secao="avaliacoes"><i data-icone="estrela"></i>Avaliações</button>
+      <button class="menu__item" data-secao="relatorios"><i data-icone="sobe"></i><span class="menu__texto">Relatórios</span></button>
+      <button class="menu__item" data-secao="clientes"><i data-icone="pessoas"></i><span class="menu__texto">Clientes</span></button>
+      <button class="menu__item" data-secao="convenios"><i data-icone="convenio"></i><span class="menu__texto">Convênios</span></button>
+      <button class="menu__item" data-secao="avaliacoes"><i data-icone="estrela"></i><span class="menu__texto">Avaliações</span></button>
       <span class="menu__grupo">Cadastros</span>
-      <button class="menu__item" data-secao="cardapio"><i data-icone="cardapio"></i>Cardápio</button>
-      <button class="menu__item" data-secao="estoque"><i data-icone="estoque"></i>Estoque <span class="menu__ponto" id="pontoEstoque" hidden title="Há itens para repor"></span></button>
+      <button class="menu__item" data-secao="cardapio"><i data-icone="cardapio"></i><span class="menu__texto">Cardápio</span></button>
+      <button class="menu__item" data-secao="estoque"><i data-icone="estoque"></i><span class="menu__texto">Estoque</span> <span class="menu__ponto" id="pontoEstoque" hidden title="Há itens para repor"></span></button>
     </nav>
 
     <!-- Rodapé: o cardápio do cliente. Equipe, Configurações e Sair ficam no menu do usuário (o avatar no topo), pedido do dono em 07/12 -->
     <div class="menu__rodape" id="menuRodape">
-      <a class="menu__item" href="../cliente/"><i data-icone="externo"></i>Ver cardápio do cliente</a>
+      <a class="menu__item" href="../cliente/"><i data-icone="externo"></i><span class="menu__texto">Ver cardápio do cliente</span></a>
+      <!-- Design (07/12): recolher o menu (só no computador; no celular o menu é a gaveta ☰). painel.js › recolherMenu -->
+      <button type="button" class="menu__item menu__recolher" id="recolherMenu" aria-controls="menuLateral" aria-expanded="true"><i data-icone="esquerda"></i><span class="menu__texto">Recolher menu</span></button>
     </div>
   </aside>
 

@@ -295,7 +295,7 @@ test('tela: extrato com o crédito (bloco da tela e texto do WhatsApp e da impre
   texto = rodar('textoExtrato(x, null)');
   assert.match(texto, /Pedido #2 removido +R\$ 20,00\n[^]*\nJá usado em compras +-R\$ 15,00\n-{42}\nA FAVOR DO CLIENTE +R\$ 5,00\n/);
   bloco = rodar('blocoCreditos(x, "2026-12")');
-  assert.match(bloco, /Já usado em compras<\/span><span class="num forte" style="white-space:nowrap">− R\$ 15,00/);
+  assert.match(bloco, /Já usado em compras<\/span><span class="num forte sem-quebra">− R\$ 15,00/);
   assert.match(bloco, /A favor do cliente agora: R\$ 5,00\./);
   /* Outro mês, ainda com crédito: as linhas aparecem (todas), senão o "A favor do cliente" não fecharia */
   assert.match(rodar('textoExtrato(x, "2027-01")'), /Pedido #2 removido[^]*Já usado em compras/);

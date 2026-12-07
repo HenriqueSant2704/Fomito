@@ -1,0 +1,34 @@
+/* ==========================================================================
+   FOMITO · LEITOR DO QR CODE DA MESA (leitor-qr.js)
+   Só tokens de tokens.css: nada de cor fixa aqui.
+   ========================================================================== */
+
+/* Botão no bloco "Sua mesa" (Finalizar › Comer no local) */
+.leitor-qr__botao { min-height: 48px; }
+.leitor-qr__botao .ic { width: 20px; height: 20px; }
+.leitor-qr__aviso { margin-bottom: 0; }
+.leitor-qr__aviso .ic { color: currentColor; }
+
+/* Janela */
+.leitor-qr__folha { display: flex; flex-direction: column; gap: 14px; }
+
+/* Imagem da câmera com o quadro de mira no meio */
+.leitor-qr__visor {
+  position: relative; overflow: hidden;
+  width: 100%; aspect-ratio: 1 / 1; max-height: 60vh; max-height: 60dvh;
+  border-radius: var(--raio-lg);
+  background: var(--texto);
+}
+.leitor-qr__video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.leitor-qr__mira {
+  position: absolute; top: 50%; left: 50%;
+  /* Pela altura: o visor nunca é mais alto que largo (quadrado, ou mais baixo na tela deitada) */
+  height: 64%; width: auto; aspect-ratio: 1 / 1; transform: translate(-50%, -50%);
+  border: 3px solid var(--superficie); border-radius: var(--raio-lg);
+  /* Escurece o que fica fora do quadro */
+  box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--texto) 45%, transparent);
+  pointer-events: none;
+}
+
+.leitor-qr__status { text-align: center; font-size: 14px; color: var(--texto-suave); min-height: 2.6em; margin: 0; }
+.leitor-qr__status--erro { color: var(--vermelho-escuro); font-weight: 600; }

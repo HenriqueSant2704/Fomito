@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="../compartilhado/css/tokens.css">
   <link rel="stylesheet" href="../compartilhado/css/base.css">
   <link rel="stylesheet" href="cliente.css">
+  <link rel="stylesheet" href="leitor-qr.css">
 </head>
 <body>
 
@@ -34,8 +35,8 @@
 
       <!-- Cartão da loja, sobreposto à vitrine -->
       <section class="loja">
-        <div class="entre" style="align-items:flex-start">
-          <div class="pilha" style="gap:2px;min-width:0">
+        <div class="entre alinha-topo">
+          <div class="pilha gap-2 min-0">
             <h1 class="loja__nome" id="nomeLoja"></h1>
             <span class="suave pequeno" id="sloganLoja"></span>
           </div>
@@ -156,6 +157,7 @@
       "../compartilhado/js/comandas.js",
       "../compartilhado/js/pedidos.js",
       "../compartilhado/js/avaliacoes.js",
+      "leitor-qr.js",
       "cliente.js",
     ]);
   </script>
