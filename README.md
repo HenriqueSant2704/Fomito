@@ -76,6 +76,11 @@ public/
 - **Cadastro pelo telefone:** um aparelho novo não vê os endereços de outra pessoa só sabendo o número.
 - **Conta do cliente:** criar a conta exige o código de 6 números enviado ao WhatsApp do próprio celular, e a conta vê só os pedidos feitos depois de criada.
 - Limite de tentativas de login e de pedidos por conexão.
+- **Ler o QR Code da mesa no cardápio:** o leitor da página aceita só o link do próprio cardápio com o código da mesa; QR de outro site não é aberto.
+
+## Bibliotecas copiadas no projeto
+
+- `public/compartilhado/js/vendor/jsQR.min.js`: **jsQR 1.4.0** (licença Apache 2.0, texto em `jsQR-LICENSE.txt` na mesma pasta), lê o QR Code da mesa no iPhone, que não tem o leitor do navegador. Vem do pacote npm `jsqr@1.4.0`, só minificado; o cardápio baixa o arquivo apenas depois que a câmera do leitor abre.
 
 ## WhatsApp
 
