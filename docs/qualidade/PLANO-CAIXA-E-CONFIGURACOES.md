@@ -380,5 +380,9 @@ Base: auditoria das telas Configurações e Equipe (capturas em 1280, 1366 e 390
 | Frente de caixa: acrescentar item num pedido de retirada não pago | **Sim, só itens que saem prontos** (refrigerante, água, sucos prontos…), como na conta da mesa; lanche a mais = pedido novo |
 | Frente de caixa: "puxar" dois ou mais pedidos | **Receber juntos num pagamento só**: escolher várias contas (retiradas e mesas) em Contas para receber, receber o total em uma ou mais formas e dar baixa em todas |
 | Convênio já pago e pedido lançado errado | **Tirar e deixar crédito**: o pedido sai, o cliente fica com crédito mostrado no extrato e na lista; as próximas compras abatem |
+| Padronização de design (auditoria de 07/12) | **Os 4 lotes**: textos, termos e ícones; componentes iguais; Cardápio e Visão geral (só a padronização; o redesenho da Visão geral e dos Relatórios ainda espera aprovação do mockup); cores e tamanhos no código + guia de design |
+| Estilo de filtro padrão | **Roxo cheio quando escolhido** (o de Convênios, Equipe e Relatórios), na cor da marca |
+| Nomes | Canal **"Mesa"**; pedido finalizado **"Concluído"** ("Entregue" só na entrega com motoboy) |
+| Instruções no cardápio do cliente | **Tirar também** (cardápio limpo como o painel) |
 | Horário por dia, feriado, área de entrega | **Backlog** |
 | Contato, endereço e horário (Configurações › Loja) | **Passam a ser de quem tem "Configurações"** (revisão de 07/12): rota própria `PUT /loja/funcionamento` (`exigirPode('tela.configuracoes')`, aviso às telas), que grava só esses campos sobre o que está gravado; produtos, preços, mesas, `aberta`, formas e taxa não mudam; quem não tem Cardápio continua sem mexer em produtos e preços |
