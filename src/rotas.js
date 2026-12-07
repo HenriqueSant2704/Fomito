@@ -327,10 +327,11 @@ r.put('/loja/funcionamento', exigirPode('tela.configuracoes'), grava((req) => lo
 
 /** Pausar ou voltar a receber pedidos (o atendente também pode) */
 /** Número de mesas do salão (tela de Comandas) */
-r.post('/loja/mesas', exigirPode('tela.comandas'), grava(async (req) => { await loja.definirMesas(req.body.mesas); }));
-r.post('/loja/aberta', exigirPode('tela.pedidos'), grava(async (req) => { await loja.definirAberta(req.body.aberta !== false); }));
+/* Revisão do perfil Cozinha (07/12, decisão do dono): mesas no salão, QR das mesas e "Recebendo pedidos" pedem os valores */
+r.post('/loja/mesas', exigirPode('tela.comandas'), comValores, grava(async (req) => { await loja.definirMesas(req.body.mesas); }));
+r.post('/loja/aberta', exigirPode('tela.pedidos'), comValores, grava(async (req) => { await loja.definirAberta(req.body.aberta !== false); }));
 
-r.get('/mesas/:numero/qr.svg', exigirPode('tela.comandas'), ok(async (req, res) => {
+r.get('/mesas/:numero/qr.svg', exigirPode('tela.comandas'), comValores, ok(async (req, res) => {
   const mesa = (await loja.mesas()).find((m) => m.numero === Number(req.params.numero));
   if (!mesa) falhar(404, 'Mesa não encontrada.');
   const url = `${req.protocol}://${req.get('host')}/?m=${mesa.codigo}`;
@@ -338,7 +339,7 @@ r.get('/mesas/:numero/qr.svg', exigirPode('tela.comandas'), ok(async (req, res) 
 }));
 
 /** Folha para imprimir os QR Codes de todas as mesas. */
-r.get('/mesas/imprimir', exigirPode('tela.comandas'), ok(async (req, res) => {
+r.get('/mesas/imprimir', exigirPode('tela.comandas'), comValores, ok(async (req, res) => {
   const { config } = loja.obter();
   const cartoes = await Promise.all((await loja.mesas()).map(async (m) => {
     const svg = await QRCode.toString(`${req.protocol}://${req.get('host')}/?m=${m.codigo}`, { type: 'svg', margin: 1 });
@@ -490,6 +491,10 @@ r.post('/pedidos', exigirSeEquipe('painel', 'tela.pedidos'), comValoresSeEquipe(
   return s.criarPedido(req.body, { equipe, dispositivo: equipe ? null : dispositivoDe(req), cliente: equipe ? null : req.cliente, por: equipe ? nome(req) : '', perfil: equipe ? req.usuario?.perfil : '', usuario: equipe ? req.usuario : null });
 }));
 /* Perfil Cozinha: Iniciar e Marcar pronto; "Confirmar retirada" (recebe) pede os valores (conferido no serviço) e a resposta vai sem valores */
+/* Notinha impressa (revisão do perfil Cozinha, decisão do dono de 07/12): sai completa (endereço, celular, total, forma e troco),
+   porque vai com a sacola para o motoboy. A cozinha não vê valores na tela: a tela pede o pedido completo só para montar a
+   notinha (não guarda no estado). Com Pedidos, como o quadro. */
+r.get('/pedidos/:num/impressao', exigirPode('tela.pedidos'), ok((req) => s.pedidoParaImpressao(req.params.num)));
 r.post('/pedidos/:num/avancar', exigirPode('tela.pedidos'), tirarValores('pedido'), gravaClientes((req) => s.avancarPedido(req.params.num, req.body || {}, nome(req), req.usuario.perfil, req.usuario)));
 /* Botão "Pagamento" do cartão (entrega e retirada), enquanto o pedido não foi pago:
    desconto ou acréscimo (R$ ou %, com motivo) só o administrador; registrar o pagamento, administrador ou atendente.
@@ -558,7 +563,11 @@ r.post('/comandas/:mesa/palavra', exigirSalao('tela.comandas'), comValores, grav
 /* Garçom ou atendente digita a palavra que o cliente falou (comanda aberta pelo cliente): fica liberado para lançar */
 r.post('/comandas/:mesa/liberar', exigirSalao('tela.comandas'), comValores, grava((req) => s.liberarParaEquipe(req.params.mesa, String(req.body?.palavra || ''), req.usuario)));
 /* Perfil Cozinha: em preparo e pronta (a resposta vai sem valores) */
-r.post('/comandas/:mesa/rodadas/:i', exigirSalao('tela.comandas'), tirarValores('comanda'), grava((req) => s.statusRodada(req.params.mesa, req.params.i, req.body.status, req.usuario.perfil, nome(req))));
+r.post('/comandas/:mesa/rodadas/:i', exigirSalao('tela.comandas'), tirarValores('comanda'), grava((req) => {
+  /* Revisão: a cozinha (sem valores) só faz em preparo e pronto; servir fica com quem tem os valores (atendente e garçom) */
+  if (req.body?.status === 'servido' && !permissoes.veValores(req.usuario)) falhar(403, SEM_VALORES);
+  return s.statusRodada(req.params.mesa, req.params.i, req.body.status, req.usuario.perfil, nome(req));
+}));
 /* Mandar a mesa para o caixa: pela equipe, com Comandas ou a Frente de caixa (revisão de segurança do lote 2) */
 r.post('/comandas/conta', exigirSeEquipe('salao', 'tela.comandas', 'tela.frente'), comValoresSeEquipe(ehSalao), grava(async (req) => {
   const equipe = ehSalao(req);

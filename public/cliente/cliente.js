@@ -1777,6 +1777,7 @@ document.addEventListener("fomito:loja", () => {
   renderCategorias();
   renderProdutos();
   atualizarBarraSacola();
+  if (!$('[data-tela="carrinho"]').hidden) renderCarrinho(); // na sacola, a linha que saiu some da tela também
   if (!$('[data-tela="checkout"]').hidden) renderRodapeCheckout();
 });
 

@@ -47,7 +47,7 @@
     { chave: "tela.convenios", nome: "Convênios", grupo: "telas" },
     { chave: "tela.equipe", nome: "Ver a equipe", grupo: "telas" },
     { chave: "tela.configuracoes", nome: "Configurações", grupo: "telas" },
-    { chave: "pedidos.valores", nome: "Ver valores dos pedidos (preços, total e pagamento)", grupo: "pedidos" },
+    { chave: "pedidos.valores", nome: "Ver valores dos pedidos (preços, total e pagamento; lançar e receber)", grupo: "pedidos" },
     { chave: "pedidos.desconto", nome: "Dar desconto ou acréscimo (até o teto em %)", grupo: "pedidos" },
     { chave: "pedidos.cancelar", nome: "Cancelar pedidos e mesas (inclui pedido pago, com devolução)", grupo: "pedidos" },
     { chave: "pagamentos.corrigir", nome: "Corrigir ou estornar pagamento", grupo: "pedidos" },

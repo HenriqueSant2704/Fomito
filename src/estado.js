@@ -445,6 +445,9 @@ async function estado(req, res) {
   r.usuarios = u?.perfil === 'admin' ? (await db.query("SELECT nome, usuario, perfil FROM usuarios ORDER BY perfil = 'admin' DESC, nome")).rows
     : ve('tela.equipe', 'tela.configuracoes') ? (await db.query("SELECT nome, perfil FROM usuarios ORDER BY perfil = 'admin' DESC, nome")).rows : [];
   r.mesas = ve('tela.comandas', 'tela.frente') ? await loja.mesas() : [];
+  /* Revisão do perfil Cozinha: sem os valores, as mesas vão sem o código do QR (a grade usa só o número). Com o código, a
+     pessoa abriria o cardápio da mesa (?tela=cliente&m=código) e veria o total da comanda */
+  if (!valores) r.mesas = r.mesas.map(({ numero }) => ({ numero }));
   /* sem o módulo (Produção): nada de estoque nas telas; itens do estoque: avisos de estoque baixo, venda rápida e a página Estoque */
   r.estoque = loja.estoqueLigado() && ve('tela.estoque') ? await estoque.listarItens() : [];
   if (permissoes.pode(u, 'tela.visao_geral')) r.relatorio = await relatorio(atual.cardapio);

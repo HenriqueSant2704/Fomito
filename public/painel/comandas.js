@@ -273,7 +273,7 @@ function renderComandas() {
   $('[data-secao="comandas"].secao').innerHTML = `
     <div class="kpis">
       <div class="card kpi"><div class="kpi__rotulo">Mesas ocupadas${icone("mesa", "ic--sm")}</div><div class="kpi__valor num">${abertas.length} de ${cmd.totalMesas()}</div>
-        <div class="qtd-mesas"><span class="pequeno suave">Mesas no salão</span><div class="qtd"><button data-mesas="-1" aria-label="Remover uma mesa">${icone("menos", "ic--sm")}</button><span>${cmd.totalMesas()}</span><button data-mesas="1" aria-label="Adicionar uma mesa">${icone("mais", "ic--sm")}</button></div></div></div>
+        ${valores ? `<div class="qtd-mesas"><span class="pequeno suave">Mesas no salão</span><div class="qtd"><button data-mesas="-1" aria-label="Remover uma mesa">${icone("menos", "ic--sm")}</button><span>${cmd.totalMesas()}</span><button data-mesas="1" aria-label="Adicionar uma mesa">${icone("mais", "ic--sm")}</button></div></div>` : ""}</div>
       <div class="card kpi"><div class="kpi__rotulo">Contas solicitadas${icone("conta", "ic--sm")}</div><div class="kpi__valor num">${conta}</div></div>
       ${valores ? `<div class="card kpi"><div class="kpi__rotulo">Em aberto no salão${icone("moeda", "ic--sm")}</div><div class="kpi__valor num">${moeda(emAberto)}</div></div>
       <div class="card kpi"><div class="kpi__rotulo">Fechadas hoje${icone("concluido", "ic--sm")}</div><div class="kpi__valor num">${moeda(fechadas.reduce((s, f) => s + f.total, 0))}</div></div>`
@@ -294,7 +294,7 @@ function renderComandas() {
       }).join("")}
     </div>
 
-    <div class="duas-colunas">
+    <div class="${valores ? "duas-colunas" : ""}">
       <div class="card painel-card">
         <div class="painel-card__topo"><h3>Comandas fechadas hoje</h3></div>
         <div class="tabela-rolagem">
@@ -315,10 +315,10 @@ function renderComandas() {
         </div>
       </div>
 
-      <div class="card painel-card">
+      ${valores ? `<div class="card painel-card">
         <h3>QR Code das mesas</h3>
         ${blocoQrMesa()}
-      </div>
+      </div>` : ""}
     </div>`;
 }
 

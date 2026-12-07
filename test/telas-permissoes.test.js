@@ -149,7 +149,8 @@ test('às cegas e partes vazias: as telas tratam o que o servidor não manda', (
   assert.match(fin, /Lançamentos de hoje/);
   assert.match(fin, /if \(!t\) return "";/, 'Movimentações sem totais');
   /* O garçom embutido no painel pede Comandas */
-  assert.match(ler('garcom/garcom.js'), /usuarioLogado\.perfil === "atendente" && !Fomito\.pode\("tela\.comandas"\)/);
+  /* 07/12 (revisão do perfil Cozinha): sem "Ver valores dos pedidos" também volta ao painel */
+  assert.match(ler('garcom/garcom.js'), /usuarioLogado\.perfil === "atendente" && \(!Fomito\.pode\("tela\.comandas"\) \|\| !Fomito\.veValores\(\)\)/);
   /* Segurança antes da publicação: no garçom, "Cancelar este pedido" e "Cancelar a comanda" só com "Cancelar pedidos" (o servidor
      recusava ao tocar). "Tirar da conta": pelo tipo, e o item já servido pede também "Cancelar pedidos" (decisão do dono de 07/12). */
   const garcom = ler('garcom/garcom.js');

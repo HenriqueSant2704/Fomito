@@ -21,20 +21,22 @@ window.Fomito = window.Fomito || {};
 
 (() => {
   /* ---------- Contas (cada item guarda o preço da hora do pedido) ---------- */
+  /* Item da comanda sem valores (perfil Cozinha, 07/12: semValores, sem o preço): 0, sem somar pelo cardápio de agora */
   const precoItem = (item) => {
     if (item.preco != null) return item.preco * item.qtd;
+    if (item.semValores) return 0;
     const p = Fomito.produto(item.id);
     return (Fomito.precoBase(p, item.tam) + Fomito.somaAdicionais(p, item.extras)) * item.qtd;
   };
-  const totalRodada = (r) => r.itens.reduce((s, i) => s + precoItem(i), 0);
-  /** Total dos itens (sem a taxa de serviço) */
-  const total = (c) => c.rodadas.reduce((s, r) => s + totalRodada(r), 0);
+  const totalRodada = (r) => r.itens.reduce((s, i) => s + (i.preco == null && r.semValores ? 0 : precoItem(i)), 0);
+  /** Total dos itens (sem a taxa de serviço). Comanda sem valores (perfil Cozinha): null */
+  const total = (c) => (c.semValores ? null : c.rodadas.reduce((s, r) => s + totalRodada(r), 0));
   const qtdItens = (c) => c.rodadas.reduce((s, r) => s + r.itens.reduce((t, i) => t + i.qtd, 0), 0);
   /* ---------- Serviço da mesa (Etapa 5 · lotes 6 e 9) ----------
      Com o serviço ligado na loja, a conta aberta vem com servicoConta = { bp, valor, aplicado } (o servidor calcula).
      totalComServico é o que se cobra (e o "esperado" que vai no fechamento). */
   const servico = (c) => c?.servicoConta || null;
-  const totalComServico = (c) => Math.round((total(c) + (servico(c)?.valor || 0)) * 100) / 100;
+  const totalComServico = (c) => (c?.semValores ? null : Math.round((total(c) + (servico(c)?.valor || 0)) * 100) / 100);
   const textoServico = (s) => `Serviço (${(Number(s?.bp || 0) / 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%)`;
   /** Incluir (true) ou retirar (false) o serviço da conta aberta; sem motivo, o servidor registra quem fez */
   const servicoNaConta = (mesa, aplicar) => Fomito.acao("POST", `/comandas/${Number(mesa)}/servico`, { aplicar: !!aplicar });

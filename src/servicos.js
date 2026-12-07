@@ -1200,6 +1200,28 @@ async function pagarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, esper
   });
 }
 
+/**
+ * Notinha impressa (revisão do perfil Cozinha, decisão do dono de 07/12): o pedido com o que o cupom usa (cliente, endereço,
+ * celular, itens com o preço, taxa, total, forma, troco, desconto e o que já foi pago). Para a tela de quem não vê os valores
+ * montar a notinha completa que vai com a sacola. Só os campos do cupom (alertas.js, partesCupom): sem históricos nem quem fez.
+ */
+async function pedidoParaImpressao(num) {
+  const n = Number(num);
+  if (!Number.isSafeInteger(n)) falhar(404, 'Pedido não encontrado.');
+  const { rows: [linha] } = await db.query('SELECT * FROM pedidos WHERE num = $1', [n]);
+  if (!linha) falhar(404, 'Pedido não encontrado.');
+  const p = pedidoDaLinha(linha);
+  const campos = ['num', 'status', 'modo', 'origem', 'criadoEm', 'cliente', 'telefone', 'rua', 'numero', 'compl', 'bairro', 'ref', 'itens', 'taxa', 'total',
+    'pag', 'troco', 'pagoCom', 'pagoAntecipado', 'recebido', 'trocoDado'];
+  const r = Object.fromEntries(campos.filter((k) => p[k] !== undefined).map((k) => [k, p[k]]));
+  if (p.ajustePedido) r.ajustePedido = { tipo: p.ajustePedido.tipo, valor: p.ajustePedido.valor };
+  if (p.ajusteValor) r.ajusteValor = { cobrado: p.ajusteValor.cobrado, diferenca: p.ajusteValor.diferenca };
+  if (p.pagoAntes) r.pagoAntes = { em: p.pagoAntes.em ?? null };
+  if (p.convenio) r.convenio = { empresa: p.convenio.empresa || '' };
+  if (Array.isArray(p.pagamentos)) r.pagamentos = p.pagamentos.map((x) => ({ forma: x.forma, valor: x.valor, ...(x.recebido != null ? { recebido: x.recebido, troco: x.troco ?? 0 } : {}) }));
+  return r;
+}
+
 /** Lote 10: todos os itens do pedido são sem cozinha (item fora do cardápio conta como cozinha) */
 const pedidoSemCozinha = (cardapio, p) => (p.itens || []).length > 0 && p.itens.every((i) => { const prod = cardapio.produtos.find((x) => x.id === Number(i[0])); return !!prod && !vaiParaCozinha(prod); });
 
@@ -3574,7 +3596,7 @@ async function enviarExtratoConvenio(telefone, textoExtrato) {
 module.exports = {
   fechamentoCompleto, listarFechamentos, pagamentosDoDia,
   definirConvenio, listarConvenios, extratoConvenio, receberConvenio, enviarExtratoConvenio, estornarConvenio, enviarComprovanteConvenio, textoComprovanteConvenio,
-  mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe,
+  mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe, pedidoParaImpressao,
   abrirCaixas, fecharUmCaixa, juntarCaixa, vendaRapida, desfazerVendaRapida, corrigirMovimento, redividirComanda,
   venderNaFrente, desfazerVendaFrente, opcoesDesfazerFrente, reservarRecebimento, liberarRecebimento, acrescentarNaConta, acrescentarNaRetirada, tirarAcrescimoRetirada, receberJuntas, dividirPartes,
   criarPedido, envioJaGravado, rodadaJaGravada, editarPedido, avancarPedido, ajustarPedido, pagarPedido, aCobrar, cancelarPedido, opcoesDevolucao, sairParaEntrega, concluirEntrega,

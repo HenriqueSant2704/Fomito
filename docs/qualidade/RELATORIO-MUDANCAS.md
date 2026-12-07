@@ -6074,3 +6074,49 @@ Defeito antigo: a sacola do cardápio do cliente fica guardada no aparelho por 3
 ### Testes
 - Novo `test/sacola-cliente.test.js` (3 testes, sem navegador): guarda e restaura com tamanho, escolha, adicionais, ingredientes e observação; o tamanho removido, a escolha esgotada, o adicional e o ingrediente que mudaram, o produto fora do cardápio e a linha antiga sem tamanho saem com o aviso; guardado com defeito ou vencido começa vazio; a conferência também na mudança do cardápio com a página aberta.
 - Suíte inteira: **919 testes, todos passando** (`ℹ tests 919 · pass 919 · fail 0`).
+
+## Perfil Cozinha: correções da revisão (07/12)
+
+A revisão independente aprovou o servidor e a sacola; o perfil Cozinha ficou "não pronto". Decisões do dono e do coordenador aplicadas:
+
+### O que mudou
+1. **Três controles saem da Cozinha** (decisão do dono): **Mesas no salão** (+/−), os **QR das mesas** e o interruptor **Recebendo pedidos**.
+   - Para quem não vê valores, `POST /loja/mesas`, `POST /loja/aberta`, `GET /mesas/imprimir` e `GET /mesas/:numero/qr.svg` dão 403 (passo `comValores` depois da guarda). As telas escondem os três.
+   - No `/estado`, `r.mesas` vai sem o `codigo` do QR, só com o número. Isso fecha também o caminho `/estado?tela=cliente&m=<código>`, que mostrava o total da comanda.
+2. **Frente de caixa vê sempre os valores** (confirmado pelo dono). Na janela do perfil, a linha "Ver valores dos pedidos" mostra "Com a Frente de caixa, fica sempre ligado." quando a Frente está marcada.
+3. **A notinha impressa sai completa** (decisão do dono), com endereço, celular, total, forma e troco, porque vai com a sacola para o motoboy.
+   - Rota só de impressão `GET /pedidos/:num/impressao`, com Pedidos (`s.pedidoParaImpressao`). Ela devolve só os campos do cupom e não entra no estado da tela.
+   - A tela usa a rota quando o pedido vem `semValores` (`imprimirPedido`). A prévia na tela continua sem valores.
+4. **App do garçom:** quem não vê valores volta para o painel (`garcom.js`). Em `comandas.js`, `precoItem`, `totalRodada`, `total` e `totalComServico` dão 0 ou null na comanda sem valores. A rodada e os itens também levam a marca `semValores`.
+5. **"Servido":** a Cozinha só faz Iniciar e Marcar pronto. Marcar a rodada como servida dá 403 sem os valores; fica com o atendente e o garçom. O botão "Servido" só existe no app do garçom, que a Cozinha não abre mais.
+6. **Perfil novo:** na janela do perfil, marcar Pedidos ou Comandas num perfil que não tinha nenhuma das duas também marca "Ver valores dos pedidos" (pode ser desmarcada). O nome da chave diz o que ela libera: "Ver valores dos pedidos (preços, total e pagamento; lançar e receber)".
+7. **Pequenos:**
+   - um perfil da loja com o nome "cozinha" em outra grafia conta como o dela, e nenhum "Cozinha" novo nasce;
+   - na sacola do cliente, `renderCarrinho()` quando o cardápio muda com a pessoa na tela da sacola.
+8. **Guias:** `FOLHA-RAPIDA-COZINHA.md` (notinha completa, servir e os controles que não são da cozinha), `GUIA-ADMINISTRADOR.md` e `GUIA-PRIMEIRA-CONFIGURACAO.md` (os controles, a notinha, o aviso da Frente e o perfil novo).
+
+### Roteiro para o dono
+1. Entre com um acesso do perfil **Cozinha**:
+   - o topo fica sem "Recebendo pedidos";
+   - em Comandas, sem "Mesas no salão" e sem os QR das mesas;
+   - nenhum R$ aparece.
+2. Toque em **Iniciar** num pedido de entrega, com "imprimir ao aceitar" ligado: a notinha impressa sai com endereço, celular, total e troco, e a prévia na tela, sem valores.
+3. Abra `/garcom/` com esse acesso: volta para o painel.
+4. Equipe › Perfis › **Novo perfil**:
+   - marque Pedidos: "Ver valores dos pedidos" vem marcado junto;
+   - marque a Frente de caixa: aparece o aviso "Com a Frente de caixa, fica sempre ligado.".
+
+### Testes
+- `test/perfil-cozinha.test.js` (agora 13 testes) acrescenta:
+  - as 4 rotas e "servido" com 403 (e o atendente serve);
+  - `r.mesas` sem `codigo` (o atendente com o código);
+  - a notinha completa por `/pedidos/:num/impressao` (403 sem Pedidos, 404 de pedido que não existe, estado continua sem valores);
+  - `/garcom/` volta para o painel;
+  - perfil novo com Pedidos nasce com a chave e o aviso da Frente;
+  - "COZINHA" da loja;
+  - os controles escondidos na página Comandas;
+  - os totais da comanda sem valores.
+- Ajustados:
+  - `permissoes-lote2`: a rota nova na tabela do mapa de rotas, `GET /pedidos/:num/impressao` → `pode tela.pedidos`;
+  - `telas-permissoes`: a volta do app do garçom sem os valores.
+- Suíte inteira: **922 testes, todos passando** (`ℹ tests 922 · pass 922 · fail 0`).

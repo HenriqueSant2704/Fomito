@@ -16,7 +16,8 @@ const { dados, moeda, icone, $, $$, toast, sessao, alertas } = Fomito;
 const usuarioLogado = sessao.exigir("garcom", "atendente", "admin");
 /* Etapa 4: a pessoa do painel (atendente) só usa as comandas com a permissão de Comandas (o servidor confere de novo).
    Sem ela, volta ao painel (embutida numa janela do painel, a janela fica com o aviso). */
-if (usuarioLogado.perfil === "atendente" && !Fomito.pode("tela.comandas")) {
+/* Revisão do perfil Cozinha (07/12): sem "Ver valores dos pedidos", também volta (o app do garçom lança, serve e fecha a conta) */
+if (usuarioLogado.perfil === "atendente" && (!Fomito.pode("tela.comandas") || !Fomito.veValores())) {
   if (window.top !== window) document.body.innerHTML = '<p style="padding:24px">Seu acesso não permite usar as comandas.</p>';
   else location.replace("../painel/");
   throw new Error("Acesso restrito às comandas.");

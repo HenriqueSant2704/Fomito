@@ -364,7 +364,9 @@ async function preparar() {
     if (ja.length) return null;
     const { rows: comValores } = await t.query(
       'UPDATE perfis SET permissoes = array_append(permissoes, $1) WHERE NOT ($1 = ANY(permissoes)) RETURNING nome', [CHAVE_VALORES]);
-    const r = await t.query('INSERT INTO perfis (nome, permissoes, teto_ajuste) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+    /* Revisão: "cozinha" ou "COZINHA" da loja também conta como o dela (o nome único do banco diferencia maiúsculas) */
+    const { rows: dela } = await t.query('SELECT 1 FROM perfis WHERE lower(nome) = lower($1)', [PERFIL_COZINHA.nome]);
+    const r = dela.length ? { rowCount: 0 } : await t.query('INSERT INTO perfis (nome, permissoes, teto_ajuste) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
       [PERFIL_COZINHA.nome, PERFIL_COZINHA.permissoes, PERFIL_COZINHA.teto]);
     const resumo = { criado: r.rowCount > 0, comValores: comValores.map((x) => x.nome).sort() };
     await t.query('INSERT INTO caixa_marcos (nome, dados) VALUES ($1, $2)', [MARCO_COZINHA, resumo]);
@@ -409,7 +411,8 @@ function pedidoSemValores(p) {
 function comandaSemValores(c) {
   if (!c || typeof c !== 'object') return c;
   const r = escolher(c, CAMPOS_COMANDA_SEM_VALORES);
-  r.rodadas = (Array.isArray(c.rodadas) ? c.rodadas : []).map((rd) => ({ ...escolher(rd, CAMPOS_RODADA_SEM_VALORES), itens: (rd.itens || []).map(itemSemValores) }));
+  /* A rodada e os itens também levam a marca: as contas das telas (comandas.js) dão 0 em vez de somar pelo cardápio de agora */
+  r.rodadas = (Array.isArray(c.rodadas) ? c.rodadas : []).map((rd) => ({ ...escolher(rd, CAMPOS_RODADA_SEM_VALORES), itens: (rd.itens || []).map((it) => ({ ...itemSemValores(it), semValores: true })), semValores: true }));
   /* Mesa liberada sem conta e itens tirados: o que saiu, quem e por quê (sem o valor) */
   if (c.cancelada) r.cancelada = escolher(c.cancelada, ['em', 'por', 'motivo']);
   if (Array.isArray(c.cancelamentos)) {

@@ -169,7 +169,7 @@ Para ajustar, toque no lápis do perfil:
 
 Bom saber:
 - O Gerente tem a tela **Cardápio**: pode mudar preços. O dono decidiu manter assim. Se não quiser, tire "Cardápio" do perfil.
-- **Ver valores dos pedidos** (grupo Pedidos e pagamentos) mostra o preço, o total e o pagamento em Pedidos e Comandas. Todos os perfis têm, menos o Cozinha. Quem tem a **Frente de caixa** vê os valores mesmo sem ela (é onde se recebe).
+- **Ver valores dos pedidos** (grupo Pedidos e pagamentos) mostra o preço, o total e o pagamento em Pedidos e Comandas. Todos os perfis têm, menos o Cozinha. Quem tem a **Frente de caixa** vê os valores mesmo sem ela (é onde se recebe; a janela avisa). Num perfil novo, marcar Pedidos ou Comandas já marca esta permissão: desmarque se o perfil for de cozinha.
 - A mudança vale na hora. A pessoa vê "Seu acesso foi alterado pelo administrador." e o menu muda.
 
 ---

@@ -32,7 +32,7 @@ test('catálogo: "Ver valores dos pedidos" existe, fica no padrão do atendente 
   const c = catalogo.CATALOGO.find((x) => x.chave === 'pedidos.valores');
   assert.ok(c, 'a chave nova está no catálogo');
   assert.equal(c.grupo, 'pedidos');
-  assert.equal(c.nome, 'Ver valores dos pedidos (preços, total e pagamento)');
+  assert.equal(c.nome, 'Ver valores dos pedidos (preços, total e pagamento; lançar e receber)');
   assert.ok(catalogo.ATENDENTE_PADRAO.includes('pedidos.valores'), 'o atendente sem perfil vê os valores, como sempre');
   assert.ok(catalogo.padraoDoAtendente(false).includes('pedidos.valores'));
   const servidor = require('../src/permissoes');
@@ -82,7 +82,8 @@ test('pedido e comanda sem valores: só o que a cozinha usa', () => {
   };
   const c = comandaSemValores(comanda);
   assert.deepEqual(proibidas(c), []);
-  assert.deepEqual(c.rodadas[0].itens, [{ id: 3, qtd: 2, obs: 'Sem sal', nome: 'Lanche', extras: [], tam: 'g' }]);
+  assert.deepEqual(c.rodadas[0].itens, [{ id: 3, qtd: 2, obs: 'Sem sal', nome: 'Lanche', extras: [], tam: 'g', semValores: true }]);
+  assert.equal(c.rodadas[0].semValores, true);
   assert.equal(c.rodadas[0].login, undefined);
   assert.deepEqual(c.cancelamentos, [{ em: 3, por: 'Bia', motivo: 'Desistiu', item: { id: 4, qtd: 1, nome: 'Suco' } }]);
   assert.equal(c.pediuConta, true);
@@ -165,6 +166,12 @@ test('perfil Cozinha (banco e rotas de verdade)', { skip: pular }, async (t) => 
     assert.equal(r3.cozinha.criado, false);
     assert.equal((await perfilDe('Cozinha')).id, dela.id);
     assert.deepEqual((await perfilDe('Cozinha')).permissoes, ['tela.pedidos', 'tela.estoque', 'pedidos.valores']);
+    /* Revisão: "COZINHA" (outra grafia) também é o da loja: nenhum "Cozinha" novo */
+    await db.query('DELETE FROM caixa_marcos WHERE nome = $1', [permissoes.MARCO_COZINHA]);
+    await db.query("UPDATE perfis SET nome = 'COZINHA' WHERE id = $1", [dela.id]);
+    assert.equal((await permissoes.preparar()).cozinha.criado, false);
+    assert.equal(await perfilDe('Cozinha'), undefined);
+    assert.equal((await perfilDe('COZINHA')).id, dela.id);
     await db.query('UPDATE usuarios SET perfil_id = NULL WHERE id = $1', [ana.id]);
   });
 
@@ -217,6 +224,9 @@ test('perfil Cozinha (banco e rotas de verdade)', { skip: pular }, async (t) => 
     assert.deepEqual(Object.keys(e.corpo.caixa.aberto).sort(), ['abertoEm', 'dia', 'id'].concat(e.corpo.caixa.aberto.dias ? ['dias'] : []).sort(), 'do turno, só se está aberto e de que dia');
     assert.equal(e.corpo.caixa.turno.caixa, 'aberto');
     assert.deepEqual(e.corpo.usuarios, []);
+    /* Revisão: as mesas sem o código do QR (com ele, ?tela=cliente&m=código mostraria o total da comanda) */
+    assert.ok(e.corpo.mesas.length > 0, 'a loja de teste tem mesas');
+    assert.ok(e.corpo.mesas.every((m) => Object.keys(m).join() === 'numero'), JSON.stringify(e.corpo.mesas.slice(0, 2)));
     /* O atendente de antes (vê os valores) recebe tudo, como sempre */
     const a = await chamar('GET', '/estado', atendente);
     const pa = a.corpo.pedidos.find((x) => x.num === entrega.num);
@@ -224,6 +234,7 @@ test('perfil Cozinha (banco e rotas de verdade)', { skip: pular }, async (t) => 
     assert.equal(pa.semValores, undefined);
     assert.ok(a.corpo.comandas.abertas.find((c) => c.mesa === 4).total > 0);
     assert.ok(a.corpo.clientes.length > 0 && a.corpo.caixa.novo.caixas.length > 0);
+    assert.ok(a.corpo.mesas.every((m) => m.codigo), 'quem vê os valores recebe o código do QR');
   });
 
   await t.test('Iniciar, Marcar pronto e a rodada da mesa em preparo e pronta (respostas sem valores)', async () => {
@@ -265,6 +276,12 @@ test('perfil Cozinha (banco e rotas de verdade)', { skip: pular }, async (t) => 
       ['POST', '/comandas/4/palavra', { palavra: 'batata' }, 'trocar a palavra-chave'],
       ['GET', '/convenios/nomes', undefined, 'clientes do convênio'],
       ['GET', '/financeiro/contas', undefined, 'caixas'],
+      /* Revisão (decisão do dono): mesas no salão, QR das mesas e "Recebendo pedidos"; servir a rodada fica com quem tem os valores */
+      ['POST', '/loja/mesas', { mesas: 3 }, 'mesas no salão'],
+      ['POST', '/loja/aberta', { aberta: false }, 'Recebendo pedidos'],
+      ['GET', '/mesas/imprimir', undefined, 'imprimir os QR das mesas'],
+      ['GET', '/mesas/1/qr.svg', undefined, 'QR de uma mesa'],
+      ['POST', '/comandas/4/rodadas/0', { status: 'servido' }, 'marcar a rodada como servida'],
     ];
     for (const [metodo, url, corpo, nome] of recusas) {
       const x = await chamar(metodo, url, cz, corpo);
@@ -277,8 +294,28 @@ test('perfil Cozinha (banco e rotas de verdade)', { skip: pular }, async (t) => 
     assert.equal((await db.query('SELECT status FROM pedidos WHERE num = $1', [retirada.num])).rows[0].status, 'pronto');
     const { rows: [m] } = await db.query('SELECT aberta, dados FROM comandas WHERE mesa = 4 AND aberta');
     assert.equal(m.dados.rodadas.length, 2);
+    assert.equal((await db.query('SELECT dados FROM comandas WHERE mesa = 4 AND aberta')).rows[0].dados.rodadas[0].status, 'pronto', 'a rodada não foi servida');
+    assert.equal(loja.obter().cardapio.lanchonete.aberta !== false, true, 'a loja continua recebendo pedidos');
     /* O mesmo pedido, por quem vê os valores: passa */
     assert.equal((await chamar('POST', `/pedidos/${retirada.num}/avancar`, atendente, { de: 'pronto', forma: 'dinheiro', recebido: 100, esperado: retirada.total })).status, 200);
+    assert.equal((await chamar('POST', '/comandas/4/rodadas/0', atendente, { status: 'servido' })).status, 200, 'o atendente serve');
+  });
+
+  await t.test('a notinha impressa sai completa: GET /pedidos/:num/impressao (só com Pedidos)', async () => {
+    const x = await chamar('GET', `/pedidos/${entrega.num}/impressao`, cz);
+    assert.equal(x.status, 200, JSON.stringify(x.corpo));
+    assert.deepEqual([x.corpo.num, x.corpo.total, x.corpo.pag, x.corpo.troco, x.corpo.cliente, x.corpo.bairro], [entrega.num, entrega.total, 'dinheiro', 500, 'Lucas', 'Centro']);
+    assert.match(x.corpo.telefone, /99231-9542/);
+    assert.match(x.corpo.rua, /^Rua 6, 10$/);
+    assert.equal(x.corpo.itens[0][4], lanche.preco, 'o item com o preço');
+    assert.equal(x.corpo.envio, undefined, 'só os campos do cupom');
+    assert.equal(x.corpo.edicoes, undefined);
+    /* Quem não tem Pedidos não pede a notinha; e ela não entra no estado da tela */
+    const estoque = await pessoa('atendente', (await db.query("INSERT INTO perfis (nome, permissoes) VALUES ($1, '{tela.estoque}') RETURNING id", [`Só estoque ${SUFIXO}`])).rows[0].id);
+    assert.equal((await chamar('GET', `/pedidos/${entrega.num}/impressao`, estoque)).status, 403);
+    assert.equal((await chamar('GET', '/pedidos/999999/impressao', cz)).status, 404);
+    const e = await chamar('GET', '/estado', cz);
+    assert.deepEqual(proibidas(e.corpo.pedidos), [], 'o estado continua sem valores');
   });
 });
 
@@ -380,6 +417,18 @@ test('telas sem valores: cartão e detalhe do pedido, cartões e mesa das Comand
   assert.doesNotMatch(pagina, dinheiro, pagina);
   assert.doesNotMatch(pagina, /Em aberto no salão|<th>Pagamento<\/th>|<th class="dir">Total<\/th>/);
   assert.match(pagina, /Mesas ocupadas/);
+  assert.doesNotMatch(pagina, /Mesas no salão|data-mesas=|QR Code das mesas/, 'sem os controles das mesas e os QR (revisão)');
+  assert.equal(semValores.rodar('Fomito.comandas.total')(mesa), null, 'comanda sem valores: sem total');
+  assert.equal(semValores.rodar('Fomito.comandas.totalRodada')(mesa.rodadas[0]), 0);
+  assert.equal(semValores.rodar('Fomito.comandas.precoItem')(mesa.rodadas[0].itens[0]), 0, 'sem somar pelo cardápio de agora');
+  let paginaCom = '';
+  comValores.ctx.$ = () => ({ set innerHTML(v) { paginaCom = v; } });
+  comValores.ctx.Fomito.estado.mesas = [{ numero: 1, codigo: 'abc123' }];
+  comValores.ctx.Fomito.dados.lanchonete.mesas = 6;
+  comValores.ctx.location = { origin: 'http://loja.teste' };
+  comValores.ctx.Fomito.estado.comandas = { abertas: [COMANDA], fechadas: [] };
+  comValores.rodar('renderComandas()');
+  assert.match(paginaCom, /Mesas no salão[\s\S]*QR Code das mesas/, 'quem vê os valores continua com os controles');
   semValores.rodar('abrirComandaPainel(4)');
   const aberta = semValores.criados.at(-1).innerHTML;
   assert.doesNotMatch(aberta, /iframe|Fechar conta|Lançar/, 'sem o app do garçom embutido');
@@ -416,7 +465,54 @@ test('notinha da cozinha sem valores (compartilhado/js/alertas.js)', () => {
   assert.match(A.textoCupomComanda(COMANDA, 0), /Total deste pedido +R\$ 40,00/, 'com valores, como sempre');
 });
 
+test('o app do garçom volta para o painel no perfil Cozinha (revisão)', () => {
+  const rodar = (sessao) => {
+    const ctx = { console, window: {}, location: { replace(u) { ctx.foiPara = u; } }, document: { body: {} } };
+    ctx.window = ctx;
+    ctx.top = ctx;
+    ctx.Fomito = { estado: { sessao, cardapio: { produtos: [] } }, sessao: { exigir: () => sessao } };
+    vm.createContext(ctx);
+    vm.runInContext(ler('compartilhado/js/permissoes.js'), ctx);
+    try { vm.runInContext(ler('garcom/garcom.js'), ctx, { filename: 'garcom.js' }); } catch (err) { ctx.erro = err.message; }
+    return ctx;
+  };
+  const cozinha = rodar({ nome: 'Cleo', perfil: 'atendente', permissoes: COZINHA });
+  assert.equal(cozinha.foiPara, '../painel/');
+  assert.equal(cozinha.erro, 'Acesso restrito às comandas.');
+  const atendente = rodar({ nome: 'Ana', perfil: 'atendente', permissoes: ['tela.comandas', 'pedidos.valores'] });
+  assert.equal(atendente.foiPara, undefined, 'quem vê os valores continua no app');
+});
+
+test('janela do perfil: marcar Pedidos ou Comandas marca "Ver valores dos pedidos"; com a Frente, o aviso (revisão)', () => {
+  const fonte = ler('painel/equipe.js');
+  const de = fonte.indexOf('const EQ_TELAS_DE_PEDIDOS');
+  const ate = fonte.indexOf('/* Janela de um perfil');
+  assert.ok(de > 0 && ate > de);
+  const ctx = { Set };
+  vm.createContext(ctx);
+  vm.runInContext(`${fonte.slice(de, ate)}; this.f = { eqValoresAoMarcar, eqAvisoValores };`, ctx);
+  const { eqValoresAoMarcar, eqAvisoValores } = ctx.f;
+  const novo = new Set(['tela.pedidos']);
+  eqValoresAoMarcar(new Set(), novo);
+  assert.ok(novo.has('pedidos.valores'), 'perfil novo com Pedidos nasce com a chave');
+  const cozinha = new Set(['tela.pedidos', 'tela.comandas']);
+  eqValoresAoMarcar(new Set(['tela.pedidos']), cozinha);
+  assert.ok(!cozinha.has('pedidos.valores'), 'já tinha Pedidos (ex.: o Cozinha): marcar Comandas não religa a chave desmarcada');
+  const estoque = new Set(['tela.estoque']);
+  eqValoresAoMarcar(new Set(), estoque);
+  assert.ok(!estoque.has('pedidos.valores'), 'sem Pedidos nem Comandas: nada muda');
+  assert.equal(eqAvisoValores('pedidos.valores', new Set(['tela.frente'])), 'Com a Frente de caixa, fica sempre ligado.');
+  assert.equal(eqAvisoValores('pedidos.valores', new Set(['tela.pedidos'])), '');
+  assert.equal(eqAvisoValores('tela.frente', new Set(['tela.frente'])), '');
+  assert.match(fonte, /eqListaDeMarcar\(\{ marcada: \(k\) => marcadas\.has\(k\), teto, aviso: \(k\) => eqAvisoValores\(k, marcadas\) \}\)/);
+  assert.equal((fonte.match(/eqValoresAoMarcar\(antes, marcadas\);/g) || []).length, 2, 'na caixa e no "Marcar todos"');
+});
+
 test('as telas perguntam Fomito.veValores (o mesmo do servidor) nos lugares que mostram ou cobram valores', () => {
+  /* Revisão: o interruptor "Recebendo pedidos" e a notinha completa pela rota de impressão */
+  assert.match(ler('painel/painel.js'), /\.status-loja"\)\.hidden = !pode\("tela\.pedidos"\) \|\| !veValores\(\);/);
+  assert.match(ler('painel/painel.js'), /p\.semValores \? Fomito\.pedidos\.completar\(await Fomito\.api\("GET", \x60\/pedidos\/\$\{p\.num\}\/impressao\x60\)\) : comTotal\(p\)/);
+  assert.match(ler('painel/painel.js'), /imprimir: \(\) => imprimirPedido\(p\),/);
   const painelJs = ler('painel/painel.js');
   assert.match(painelJs, /const veValores = \(\) => Fomito\.veValores\(\);/);
   assert.match(painelJs, /p\.modo === "local" && veValores\(\)\) return \{ texto: "Confirmar retirada"/);

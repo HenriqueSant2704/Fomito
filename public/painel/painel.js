@@ -149,7 +149,7 @@ function aplicarMenu() {
     for (let el = titulo.nextElementSibling; el && !el.classList.contains("menu__grupo"); el = el.nextElementSibling) if (!el.hidden) algum = true;
     titulo.hidden = !algum;
   });
-  $("#lojaAberta").closest(".status-loja").hidden = !pode("tela.pedidos");
+  $("#lojaAberta").closest(".status-loja").hidden = !pode("tela.pedidos") || !veValores(); // revisão do perfil Cozinha: sem os valores, sem o interruptor
 }
 
 /* As permissões mudaram (o administrador mexeu no perfil): o menu é refeito na hora, sem novo login.
@@ -1323,11 +1323,19 @@ function janelaPagamento({ titulo, subtitulo = "", total, rotuloTotal = "Valor d
 }
 
 /* Janela com a prévia do cupom de 80mm. Ao aceitar, já manda imprimir. */
+/* Revisão do perfil Cozinha (decisão do dono, 07/12): a notinha impressa sai sempre completa (endereço, celular, total, forma e
+   troco), porque vai com a sacola para o motoboy. Pedido sem valores (a cozinha): a prévia na tela continua sem valores e a
+   impressão pede o pedido completo ao servidor (GET /pedidos/:num/impressao), só para montar a notinha (nada fica guardado). */
+const pedidoParaImprimir = async (p) => (p.semValores ? Fomito.pedidos.completar(await Fomito.api("GET", `/pedidos/${p.num}/impressao`)) : comTotal(p));
+async function imprimirPedido(p) {
+  try { alertas.imprimirCupom(await pedidoParaImprimir(p)); }
+  catch (err) { toast(err.message || "Não foi possível imprimir o cupom. Tente novamente.", "info"); }
+}
 function mostrarCupom(p, aoAceitar) {
   janelaCupom({
     titulo: aoAceitar ? (p.semCozinha ? "Pedido aceito" : "Pedido iniciado") : "Cupom do pedido",
     texto: alertas.textoCupom(comTotal(p)),
-    imprimir: () => alertas.imprimirCupom(comTotal(p)),
+    imprimir: () => imprimirPedido(p),
     aoAceitar,
   });
 }

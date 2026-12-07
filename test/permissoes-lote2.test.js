@@ -66,6 +66,7 @@ const TABELA = [
   ['GET /clientes/sumidos',                              'admin', 'pode clientes.reativacao'],
   ['POST /clientes/sumidos/enviar',                      'admin', 'pode clientes.reativacao'],
   ['POST /pedidos',                                      'publica', 'equipe(painel) tela.pedidos'],
+  ['GET /pedidos/:num/impressao',                        'balcao', 'pode tela.pedidos'], // 07/12: a notinha completa (revisão do perfil Cozinha)
   ['POST /pedidos/:num/avancar',                         'balcao', 'pode tela.pedidos'],
   ['POST /pedidos/:num/ajuste',                          'admin', 'pode pedidos.desconto'],
   ['POST /pedidos/:num/pagar',                           'balcao', 'pode tela.pedidos'],
