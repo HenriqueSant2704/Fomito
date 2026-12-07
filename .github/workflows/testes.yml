@@ -1,13 +1,16 @@
 # Testes automáticos do Fomito (CI).
-# Roda a suíte inteira (node --test) num PostgreSQL só de teste, a cada envio e em todo pedido de merge.
+# Roda a suíte inteira (node --test) num PostgreSQL só de teste quando algo vai para a main:
+# pedido de merge para a main e envio direto na main. Também dá para rodar à mão (Actions › Testes › Run workflow).
 # A main só deve receber merge com este teste verde (proteção da branch no GitHub: "Require status checks").
 # Os testes apagam e recriam tabelas: por isso o banco é um contêiner descartável, criado e destruído a cada rodada.
 name: Testes
 
 on:
-  push:
-    branches: [main, qualidade, sistema-real]
   pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
 
 jobs:
   testes:
