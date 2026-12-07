@@ -6639,3 +6639,7 @@ Branch `juntar-miguel`: a `qualidade` (`b79ee7b`) com o commit `863ba28` do agen
 ## Correção de data nos registros (07/12)
 
 Os lotes de hoje (velocidade das telas, Editar item antes de enviar e Promoção no produto) e o registro do banco separado do Teste foram anotados por engano com a data **08/12**. O trabalho e as decisões do Lucas são de **07/12/2026**. A data foi corrigida em 27 arquivos: documentos, comentários do código e títulos de testes. Os títulos dos commits já enviados continuam com 08/12, porque não se reescreve histórico enviado. Sem mudança de código.
+
+## Conferência do dono no servidor Teste (07/12)
+
+Com o servidor Teste na `2940d75` (branch `sistema-real`, banco separado), o Lucas testou e respondeu: "teste e funcionou". Vale para o botão Editar antes de enviar e para a Promoção no produto, que eram as novidades da versão.
