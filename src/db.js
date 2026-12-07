@@ -11,7 +11,8 @@ if (!process.env.DATABASE_URL) {
 // O Neon manda "sslmode=require"; deixamos explícito como conexão segura (verify-full).
 const connectionString = process.env.DATABASE_URL.trim().replace(/sslmode=(prefer|require|verify-ca)\b/, 'sslmode=verify-full');
 
-const pool = new Pool({ connectionString, max: 5, idleTimeoutMillis: 30000 });
+/* Velocidade (07/12): 10 conexões (antes 5), porque o /estado do painel agora faz as consultas juntas */
+const pool = new Pool({ connectionString, max: 10, idleTimeoutMillis: 30000 });
 pool.on('error', (err) => console.error('Erro na conexão com o banco:', err.message));
 
 /** Roda várias consultas numa transação: ou grava tudo, ou nada. */
