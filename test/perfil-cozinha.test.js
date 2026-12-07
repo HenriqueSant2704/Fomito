@@ -317,6 +317,43 @@ test('perfil Cozinha (banco e rotas de verdade)', { skip: pular }, async (t) => 
     const e = await chamar('GET', '/estado', cz);
     assert.deepEqual(proibidas(e.corpo.pedidos), [], 'o estado continua sem valores');
   });
+
+  await t.test('sem valores, a impressão só abre os pedidos do quadro de agora (conferência): o resto é 404, e há limite', async () => {
+    const naoAchou = async (num, quem = cz) => {
+      const x = await chamar('GET', `/pedidos/${num}/impressao`, quem);
+      assert.equal(x.status, 404, `#${num}: ${JSON.stringify(x.corpo)}`);
+      assert.equal(x.corpo.error, 'Pedido não encontrado.', 'a mesma resposta do pedido que não existe (sem pista)');
+    };
+    const pedido = (cliente) => s.criarPedido({ painel: true, modo: 'entrega', cliente, telefone: '17992319546', rua: 'Rua 8', numero: '20', bairro: 'Vila', pag: 'pix', itens: [{ id: lanche.id, qtd: 1 }] }, { equipe: true });
+    /* Em Novos: completo */
+    const novo = await pedido('Elisa');
+    const x = await chamar('GET', `/pedidos/${novo.num}/impressao`, cz);
+    assert.equal(x.status, 200);
+    assert.deepEqual([x.corpo.total, x.corpo.pag, x.corpo.cliente], [novo.total, 'pix', 'Elisa']);
+    assert.match(x.corpo.telefone, /99231-9546/);
+    /* Concluído ontem (fora do quadro de hoje): 404 para a cozinha; quem vê os valores recebe completo */
+    const ontem = await pedido('Fabio');
+    const DIA = 86400000;
+    await db.query("UPDATE pedidos SET status = 'concluido', criado_em = now() - interval '2 days', atualizado_em = now() - interval '36 hours', dados = dados || jsonb_build_object('entregueEm', $2::bigint) WHERE num = $1",
+      [ontem.num, Date.now() - 1.5 * DIA]);
+    await naoAchou(ontem.num);
+    const a = await chamar('GET', `/pedidos/${ontem.num}/impressao`, atendente);
+    assert.equal(a.status, 200);
+    assert.deepEqual([a.corpo.num, a.corpo.total, a.corpo.cliente], [ontem.num, ontem.total, 'Fabio']);
+    /* Cancelado hoje e concluído hoje (já saiu do quadro): 404 para a cozinha */
+    const cancelado = await pedido('Gabi');
+    await db.query("UPDATE pedidos SET status = 'cancelado' WHERE num = $1", [cancelado.num]);
+    await naoAchou(cancelado.num);
+    await naoAchou(retirada.num); // a retirada concluída no teste anterior
+    await naoAchou(999999);
+    /* Limite por pessoa: 60 notinhas em 10 minutos */
+    const outra = await pessoa('atendente', cozinha.id);
+    for (let i = 0; i < 60; i++) assert.equal((await chamar('GET', `/pedidos/${novo.num}/impressao`, outra)).status, 200, `impressão ${i + 1}`);
+    const passou = await chamar('GET', `/pedidos/${novo.num}/impressao`, outra);
+    assert.equal(passou.status, 429);
+    assert.equal(passou.corpo.error, 'Limite de impressões atingido. Aguarde alguns minutos e tente novamente.');
+    assert.equal((await chamar('GET', `/pedidos/${novo.num}/impressao`, cz)).status, 200, 'o limite é de cada pessoa');
+  });
 });
 
 /* ---------- Telas (sem navegador: node:vm, com as funções de verdade) ---------- */
@@ -513,6 +550,8 @@ test('as telas perguntam Fomito.veValores (o mesmo do servidor) nos lugares que 
   assert.match(ler('painel/painel.js'), /\.status-loja"\)\.hidden = !pode\("tela\.pedidos"\) \|\| !veValores\(\);/);
   assert.match(ler('painel/painel.js'), /p\.semValores \? Fomito\.pedidos\.completar\(await Fomito\.api\("GET", \x60\/pedidos\/\$\{p\.num\}\/impressao\x60\)\) : comTotal\(p\)/);
   assert.match(ler('painel/painel.js'), /imprimir: \(\) => imprimirPedido\(p\),/);
+  /* Conferência: depois de imprimir, a área de impressão fica vazia (a notinha completa não fica na página) */
+  assert.match(ler('compartilhado/js/alertas.js'), /window\.addEventListener\("afterprint", \(\) => \{ area\.textContent = ""; \}\);/);
   const painelJs = ler('painel/painel.js');
   assert.match(painelJs, /const veValores = \(\) => Fomito\.veValores\(\);/);
   assert.match(painelJs, /p\.modo === "local" && veValores\(\)\) return \{ texto: "Confirmar retirada"/);

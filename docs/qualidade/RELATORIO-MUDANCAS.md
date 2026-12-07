@@ -6120,3 +6120,28 @@ A revisão independente aprovou o servidor e a sacola; o perfil Cozinha ficou "n
   - `permissoes-lote2`: a rota nova na tabela do mapa de rotas, `GET /pedidos/:num/impressao` → `pode tela.pedidos`;
   - `telas-permissoes`: a volta do app do garçom sem os valores.
 - Suíte inteira: **922 testes, todos passando** (`ℹ tests 922 · pass 922 · fail 0`).
+
+## Perfil Cozinha: impressão só dos pedidos de agora (07/12)
+
+A conferência achou um ponto: a rota `GET /pedidos/:num/impressao` abria o histórico inteiro. Quem tem o perfil Cozinha podia percorrer os números 1, 2, 3… e receber todos os pedidos que a loja já teve, com celular, endereço e valores.
+
+### O que mudou
+1. **Quem não vê valores** só imprime os pedidos do quadro de agora (`s.pedidoParaImpressao(num, { soDoQuadro })`):
+   - com o mesmo critério do `/estado` (`PEDIDOS_DO_DIA` desde `comecoDoTurno()`);
+   - e só em **Novos**, **Em preparo** ou **Pronto** (Pronto: para imprimir de novo).
+   - Fora disso, a resposta é a mesma do pedido que não existe (404, "Pedido não encontrado."), para não dar pista.
+   - Quem vê os valores continua como antes.
+2. **Limite por pessoa:** 60 notinhas em 10 minutos (o `limitador` do `util.js`). Depois disso, 429 "Limite de impressões atingido. Aguarde alguns minutos e tente novamente.".
+3. **A área de impressão fica vazia depois de imprimir** (evento `afterprint` em `alertas.js`): a notinha completa não fica guardada na página.
+
+### Roteiro para o dono
+Nada muda no uso: a cozinha toca **Iniciar** e a notinha sai completa. Um pedido já concluído ou cancelado não abre para a cozinha. Para reimprimir esses, use o acesso do caixa ou o seu.
+
+### Testes
+- `test/perfil-cozinha.test.js` (14 testes) acrescenta:
+  - a Cozinha pede um pedido concluído de ontem, um cancelado, um concluído hoje e um inexistente, e recebe 404 com a mesma mensagem;
+  - a Cozinha pede um pedido em Novos e recebe o pedido completo;
+  - o atendente pede o de ontem e recebe o pedido completo;
+  - o limite: 60 passam, a 61ª dá 429, e outra pessoa continua passando;
+  - a limpeza no `afterprint`.
+- Suíte inteira: **923 testes, todos passando** (`ℹ tests 923 · pass 923 · fail 0`).

@@ -344,12 +344,14 @@ window.Fomito = window.Fomito || {};
   }
 
   /** Manda um texto para a impressora térmica (pela impressão do navegador). */
+  /* Conferência de 07/12: depois de imprimir, a área fica vazia (a notinha completa da cozinha não fica guardada na página) */
   function imprimirTexto(texto) {
     let area = document.getElementById("areaImpressao");
     if (!area) {
       area = document.createElement("pre");
       area.id = "areaImpressao";
       document.body.appendChild(area);
+      window.addEventListener("afterprint", () => { area.textContent = ""; });
     }
     area.textContent = texto;
     try { window.print(); } catch { /* alguns ambientes bloqueiam a janela de impressão */ }

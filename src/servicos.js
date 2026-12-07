@@ -1204,12 +1204,21 @@ async function pagarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, esper
  * Notinha impressa (revisão do perfil Cozinha, decisão do dono de 07/12): o pedido com o que o cupom usa (cliente, endereço,
  * celular, itens com o preço, taxa, total, forma, troco, desconto e o que já foi pago). Para a tela de quem não vê os valores
  * montar a notinha completa que vai com a sacola. Só os campos do cupom (alertas.js, partesCupom): sem históricos nem quem fez.
+ * soDoQuadro (quem não vê valores; conferência de 07/12): só os pedidos do quadro de agora, com o mesmo critério do /estado
+ * (PEDIDOS_DO_DIA desde o começo do turno) e em Novos, Em preparo ou Pronto (Pronto: imprimir de novo). Fora disso, a mesma
+ * resposta de pedido inexistente (404), para não dar pista: sem isso, a pessoa percorreria 1, 2, 3… e leria o histórico
+ * inteiro, com celular, endereço e valores.
  */
-async function pedidoParaImpressao(num) {
+const NAO_ACHOU = 'Pedido não encontrado.';
+async function pedidoParaImpressao(num, { soDoQuadro = false } = {}) {
   const n = Number(num);
-  if (!Number.isSafeInteger(n)) falhar(404, 'Pedido não encontrado.');
-  const { rows: [linha] } = await db.query('SELECT * FROM pedidos WHERE num = $1', [n]);
-  if (!linha) falhar(404, 'Pedido não encontrado.');
+  if (!Number.isSafeInteger(n)) falhar(404, NAO_ACHOU);
+  let linha;
+  if (soDoQuadro) {
+    const { PEDIDOS_DO_DIA, comecoDoTurno } = require('./estado');
+    ({ rows: [linha] } = await db.query(`SELECT * FROM pedidos WHERE ${PEDIDOS_DO_DIA} AND num = $2 AND status IN ('novo', 'preparo', 'pronto')`, [await comecoDoTurno(), n]));
+  } else ({ rows: [linha] } = await db.query('SELECT * FROM pedidos WHERE num = $1', [n]));
+  if (!linha) falhar(404, NAO_ACHOU);
   const p = pedidoDaLinha(linha);
   const campos = ['num', 'status', 'modo', 'origem', 'criadoEm', 'cliente', 'telefone', 'rua', 'numero', 'compl', 'bairro', 'ref', 'itens', 'taxa', 'total',
     'pag', 'troco', 'pagoCom', 'pagoAntecipado', 'recebido', 'trocoDado'];

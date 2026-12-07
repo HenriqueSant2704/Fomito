@@ -494,7 +494,13 @@ r.post('/pedidos', exigirSeEquipe('painel', 'tela.pedidos'), comValoresSeEquipe(
 /* Notinha impressa (revisão do perfil Cozinha, decisão do dono de 07/12): sai completa (endereço, celular, total, forma e troco),
    porque vai com a sacola para o motoboy. A cozinha não vê valores na tela: a tela pede o pedido completo só para montar a
    notinha (não guarda no estado). Com Pedidos, como o quadro. */
-r.get('/pedidos/:num/impressao', exigirPode('tela.pedidos'), ok((req) => s.pedidoParaImpressao(req.params.num)));
+/* Conferência de 07/12: quem não vê valores só imprime os pedidos do quadro de agora (Novos, Em preparo, Pronto); o resto é 404.
+   Limite por pessoa (60 notinhas em 10 minutos), para ninguém percorrer os números */
+const limiteImpressao = limitador(60, 10 * 60 * 1000, 'Limite de impressões atingido. Aguarde alguns minutos e tente novamente.');
+r.get('/pedidos/:num/impressao', exigirPode('tela.pedidos'), ok((req) => {
+  limiteImpressao(`u${req.usuario.id ?? req.usuario.usuario}`);
+  return s.pedidoParaImpressao(req.params.num, { soDoQuadro: !permissoes.veValores(req.usuario) });
+}));
 r.post('/pedidos/:num/avancar', exigirPode('tela.pedidos'), tirarValores('pedido'), gravaClientes((req) => s.avancarPedido(req.params.num, req.body || {}, nome(req), req.usuario.perfil, req.usuario)));
 /* Botão "Pagamento" do cartão (entrega e retirada), enquanto o pedido não foi pago:
    desconto ou acréscimo (R$ ou %, com motivo) só o administrador; registrar o pagamento, administrador ou atendente.
