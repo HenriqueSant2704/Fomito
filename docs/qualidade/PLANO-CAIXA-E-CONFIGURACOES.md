@@ -395,5 +395,6 @@ Base: auditoria das telas Configurações e Equipe (capturas em 1280, 1366 e 390
 | Frente de caixa e valores | **Quem tem a Frente de caixa sempre vê os valores** dos pedidos |
 | Notinha impressa pela cozinha | **Sai completa** (endereço, celular, total, troco), porque vai com a sacola para o motoboy; na tela a cozinha continua sem valores |
 | Dia da loja na página inicial (madrugada) | **Fica como está** (mostra o dia anterior até a virada, sem aviso) |
+| Quem publica em produção (revisto em 07/12, após conversa com o Miguel) | **O Miguel faz o deploy desta vez** (a conta do Render é gratuita e não é compartilhada). Com o segundo cliente, o dono muda para um método mais profissional. Substitui a decisão anterior ("Lucas com o Claude") |
 | Horário por dia, feriado, área de entrega | **Backlog** |
 | Contato, endereço e horário (Configurações › Loja) | **Passam a ser de quem tem "Configurações"** (revisão de 07/12): rota própria `PUT /loja/funcionamento` (`exigirPode('tela.configuracoes')`, aviso às telas), que grava só esses campos sobre o que está gravado; produtos, preços, mesas, `aberta`, formas e taxa não mudam; quem não tem Cardápio continua sem mexer em produtos e preços |
