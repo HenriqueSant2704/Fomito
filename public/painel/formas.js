@@ -13,7 +13,7 @@
    o Serviço da mesa (/config/servico) e a Entrega, quem tem "Configurações".
    ========================================================================== */
 
-const CANAIS_FORMA = { online: "Cardápio online", balcao: "Balcão e Frente de caixa", entrega: "Entrega", mesa: "Mesa" };
+const CANAIS_FORMA = { online: "Cardápio online", balcao: "Retirada e Frente de caixa", entrega: "Entrega", mesa: "Mesa" };
 const TIPOS_SEM_CAIXA = ["convenio"];
 
 /** "3,19%" a partir dos pontos-base; vazio se 0 */
@@ -98,7 +98,7 @@ function janelaForma(codigo) {
     ${tipo === "convenio" ? `<div class="aviso">${icone("info", "ic--sm")}<span>O convênio é controlado em Convênios.</span></div>` : `
     <div class="campo"><span class="rotulo-campo">Onde aparece</span>
       <div class="linha fin-escolhas">${Object.entries(CANAIS_FORMA).map(([v, t]) => `<label class="fin-escolha"><input type="checkbox" data-canal-forma="${v}" ${(f ? f.canais : Object.keys(CANAIS_FORMA)).includes(v) ? "checked" : ""}><span>${t}</span></label>`).join("")}</div>
-      <span class="pequeno fraco">Para aparecer no cardápio online, a forma precisa valer também na entrega e no balcão (o pedido do cardápio pode ser entrega ou retirada).</span></div>`}
+      <span class="pequeno fraco">Para aparecer no cardápio online, a forma precisa valer também na entrega e na retirada.</span></div>`}
     ${semCaixa ? "" : `
     <div class="campo"><span class="rotulo-campo">Entra nos caixas</span>
       <div class="linha fin-escolhas">${caixas.map((k) => `<label class="fin-escolha"><input type="checkbox" data-caixa-forma="${k.id}" ${naForma(k.id) ? "checked" : ""}><span>${finEsc(k.nome)}</span></label>`).join("") || `<span class="pequeno suave">Nenhum caixa ativo.</span>`}</div></div>

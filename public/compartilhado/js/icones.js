@@ -44,6 +44,8 @@ Fomito.icones = {
   concluido:  '<circle cx="12" cy="12" r="8.5"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
   estrela:    '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>',
   loja:       '<path d="M4 9 5.5 4h13L20 9M4 9v11h16V9M4 9h16"/><path d="M9.5 20v-5h5v5"/>',
+  /* Caixa registradora (Frente de caixa, 07/12/2026): visor, teclado e gaveta */
+  registradora: '<rect x="7.5" y="3" width="9" height="4" rx="1"/><path d="M12 7v2.5M5.5 9.5h13L20 16H4z"/><rect x="3" y="16" width="18" height="5" rx="1"/><path d="M8.5 12.8h.01M12 12.8h.01M15.5 12.8h.01M10 18.5h4"/>',
   sobe:       '<path d="m4 16 5.5-5.5 4 4L20 8"/><path d="M15 8h5v5"/>',
   desce:      '<path d="m4 8 5.5 5.5 4-4L20 16"/><path d="M15 16h5v-5"/>',
   alvo:       '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8"/>',

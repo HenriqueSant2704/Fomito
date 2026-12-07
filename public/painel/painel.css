@@ -1865,8 +1865,11 @@ a.fin-anexo:hover { border-color: var(--roxo); }
    Em 1366 px: ≈ 204 px por coluna e 164 px de conteúdo. Acima de 1536 px a página tem 1360 px e as
    colunas ficam com ≈ 250 px, com o cartão no tamanho normal.
    Cabe tudo, então as setas do kanban-topo somem sozinhas (setasKanban). Nada de rolagem lateral.
+   07/12/2026 (revisão final de telas): o corte passou de 1280 para 1240 px. Com a janela de 1280 px sobram
+   1265 px úteis (a barra de rolagem); se a conta da largura não incluir a barra (zoom, janela quase cheia),
+   a regra de 1280 não valia e a 4ª coluna ficava cortada no meio. Com 1240 px as 5 colunas cabem nos dois casos.
    ========================================================================== */
-@media (min-width: 1280px) {
+@media (min-width: 1240px) {
   .kanban { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
   .kanban .coluna { padding: 8px; gap: 8px; min-width: 0; }
   .kanban .coluna__topo { gap: 6px; padding: 2px 2px 4px; }
@@ -1880,7 +1883,7 @@ a.fin-anexo:hover { border-color: var(--roxo); }
   /* Valor e número do pedido nunca quebram */
   .kanban .preco, .kanban .pedido .num { white-space: nowrap; }
 }
-@media (min-width: 1280px) and (max-width: 1536px) {
+@media (min-width: 1240px) and (max-width: 1536px) {
   /* Cartão compacto: menos espaço por dentro */
   .kanban .pedido { padding: 10px; gap: 8px; }
   .kanban .pedido__situacao { padding: 6px 8px; gap: 6px; }
@@ -2106,3 +2109,41 @@ a.fin-anexo:hover { border-color: var(--roxo); }
 @media (min-width: 761px) { .secao[data-secao="relatorios"] > .abas { flex-wrap: wrap; column-gap: 20px; overflow-x: visible; } }
 /* Clientes no computador (a partir de 1024 px): nome e etiquetas numa linha só; o nome encolhe com reticências (nunca abaixo de 7em) */
 @media (min-width: 1024px) { .cli-nome__linha { flex-wrap: nowrap; } }
+
+/* ==========================================================================
+   TELAS FINAL (07/12/2026, revisão final de telas)
+   ========================================================================== */
+/* Células que não quebram (Relatórios › Sessões e outras tabelas) */
+.tabela td.nowrap { white-space: nowrap; }
+/* Visão geral › Últimos pedidos: o tipo foi para baixo do nome (sem a coluna Tipo); o nome fica numa linha,
+   com reticências (o nome inteiro no title). A coluna do cliente fica com o espaço que sobra. */
+.ult-cliente { width: 100%; max-width: 0; }
+.ult-cliente__nome { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ult-cliente .selo-tipo { display: flex; margin-top: 2px; font-size: 12px; }
+.ult-cliente .selo-tipo__det { min-width: 0; }
+/* Detalhe do pedido: os botões descem para a linha de baixo em vez de sair da folha; no celular o principal ocupa a linha */
+.acoes-pedido { flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .acoes-pedido .btn { flex: 1 1 auto; }
+  .acoes-pedido .btn--primario { flex: 1 1 100%; }
+}
+/* Relatórios › Sessões: o responsável numa linha (nome inteiro no title) */
+.rel-sessao-pessoa { white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+/* Histórico de fechamentos: nome do caixa, quem fechou e "R$ X de R$ Y" numa linha; os repasses ficam no title */
+@media (min-width: 761px) {
+  .fech-caixa .forte, .fech-quem__nome { white-space: nowrap; }
+  .fech-caixa__sub { display: block; max-width: 120px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fech-conf .pequeno { white-space: nowrap; }
+  .fech-obs { max-width: 180px; }
+  .fech-obs span { display: block; white-space: nowrap; min-width: 0; }
+  /* Caixas: "Caixa do motoboy" numa linha */
+  .caixas-nome__titulo { white-space: nowrap; }
+}
+/* Relatórios › Sessões no notebook: as nove colunas cabem sem rolar para o lado */
+@media (min-width: 761px) and (max-width: 1536px) {
+  .rel-tabela--sessoes th, .rel-tabela--sessoes td { padding-left: 8px; padding-right: 8px; }
+}
+/* Pedidos no notebook: "Aguardando pagamento" numa linha no topo da coluna */
+@media (min-width: 1240px) and (max-width: 1536px) {
+  .kanban .coluna__topo h3 { font-size: 12.5px; gap: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}

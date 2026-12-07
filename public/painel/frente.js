@@ -324,8 +324,7 @@ function frBlocoCliente() {
   const c = frente.venda.cliente;
   if (!c) {
     return `
-      ${frCampoBusca("cliente", { id: "frBuscaCliente", rotulo: `Cliente <span class="fraco">(opcional)</span>`, placeholder: "Buscar por nome ou celular" })}
-      <span class="pequeno fraco">Em branco, a venda sai como <b>Consumidor final</b>.</span>`;
+      ${frCampoBusca("cliente", { id: "frBuscaCliente", rotulo: `<span title="Em branco, a venda sai como Consumidor final.">Cliente <span class="fraco">(opcional)</span></span>`, placeholder: "Buscar por nome ou celular" })}`;
   }
   /* Celular sem cadastro: o nome é digitado aqui (fica só na venda; ao concluir, a tela pergunta se quer cadastrar) */
   if (c.semCadastro) {
@@ -625,9 +624,9 @@ function janelaReceber({ titulo, resumo = [], total, umaForma = false, convenio 
       const mostraConvenio = convenio?.tipo === "mesa" ? conveniados.length > 0 : !!(convenio || semConvenio);
       const botoesFormas = [...formas, ...(mostraConvenio ? ["convenio"] : [])].map((f) => {
         const desligada = f === "convenio" && !podeConvenio();
-        return `<button type="button" class="opcao frente-forma ${st.forma === f ? "ativa" : ""}" data-fr-forma="${f}" ${desligada ? `disabled title="${frEsc(semConvenio || "O convênio recebe a venda inteira, em uma forma só.")}"` : ""} aria-pressed="${st.forma === f}"><span class="opcao__icone">${icone(FR_ICONES[f], "ic--sm")}</span><span class="opcao__titulo pequeno">${frEsc(FR_FORMAS[f] || f)}</span></button>`;
+        return `<button type="button" class="opcao frente-forma ${st.forma === f ? "ativa" : ""}" data-fr-forma="${f}" ${desligada ? `disabled title="${frEsc(convenio && convUnico && st.partes.length ? "O convênio recebe a venda inteira, em uma forma só." : semConvenio || "O convênio recebe a venda inteira, em uma forma só.")}"` : ""} aria-pressed="${st.forma === f}"><span class="opcao__icone">${icone(FR_ICONES[f], "ic--sm")}</span><span class="opcao__titulo pequeno">${frEsc(FR_FORMAS[f] || f)}</span></button>`;
       }).join("");
-      const convDica = (convenio || semConvenio) && !podeConvenio() ? `<span class="pequeno fraco">${frEsc(convenio && convUnico && st.partes.length ? "O convênio recebe a venda inteira, em uma forma só. Remova as outras formas para usar o convênio." : semConvenio)}</span>` : "";
+      const convDica = convenio && convUnico && st.partes.length && !podeConvenio() ? `<span class="pequeno fraco">Remova as outras formas para usar o convênio.</span>` : "";
       let campos = "";
       if (st.forma === "dinheiro") {
         campos = `
@@ -656,7 +655,10 @@ function janelaReceber({ titulo, resumo = [], total, umaForma = false, convenio 
         ${st.forma && st.forma !== "convenio" ? CR.html(st.forma, pessoa, st.caixa) : ""}
         ${campos}`;
     }
-    const rotuloBotao = () => (!st.forma && falta() >= 0.005 ? "Escolha a forma de pagamento" : falta() < 0.005 || fecha() ? botao : `Adicionar ${moeda(valorDaForma())} e continuar`);
+    /* 07/12: sem valor nesta forma (ex.: Dinheiro sem o recebido) o botão pede o valor e fica desligado, em vez de "Adicionar R$ 0,00" */
+    const semValor = () => !!st.forma && falta() >= 0.005 && !(valorDaForma() > 0);
+    const botaoDesligado = () => (!st.forma && falta() >= 0.005) || semValor();
+    const rotuloBotao = () => (!st.forma && falta() >= 0.005 ? "Escolha a forma de pagamento" : semValor() ? (st.forma === "dinheiro" ? "Informe o valor recebido" : "Informe o valor") : falta() < 0.005 || fecha() ? botao : `Adicionar ${moeda(valorDaForma())} e continuar`);
     function render() {
       st.travaEnter = Date.now() + 400; // o Enter que fez a janela redesenhar não confirma a próxima forma
       folha.innerHTML = `
@@ -673,7 +675,7 @@ function janelaReceber({ titulo, resumo = [], total, umaForma = false, convenio 
         <div id="frRecForma" class="frente-receber__forma">${blocoForma()}</div>
         ${comprovante ? `<label class="check-linha frente-receber__imprimir"><input type="checkbox" data-fr-rec-imprimir ${st.imprimir ? "checked" : ""}> Imprimir comprovante</label>` : ""}
         <p class="form-erro" id="frRecErro" role="alert" hidden></p>
-        <button type="button" class="btn btn--destaque btn--bloco frente-receber__ok" data-fr-rec-ok ${!st.forma && falta() >= 0.005 ? "disabled" : ""}>${rotuloBotao()}</button>`;
+        <button type="button" class="btn btn--destaque btn--bloco frente-receber__ok" data-fr-rec-ok ${botaoDesligado() ? "disabled" : ""}>${rotuloBotao()}</button>`;
     }
     /* Digitou: só o troco, o "falta" e o nome do botão mudam (o cursor fica no campo) */
     function atualizar() {
@@ -681,7 +683,7 @@ function janelaReceber({ titulo, resumo = [], total, umaForma = false, convenio 
       if (t) t.textContent = moeda(troco());
       const ok = $("[data-fr-rec-ok]", folha);
       ok.textContent = rotuloBotao();
-      ok.disabled = !st.forma && falta() >= 0.005;
+      ok.disabled = botaoDesligado();
       $("#frRecErro", folha).hidden = true;
     }
     const erro = (msg) => { const el = $("#frRecErro", folha); el.textContent = msg; el.hidden = false; };
@@ -838,7 +840,7 @@ function frListaContas() {
   /* Receber juntas (07/12): com duas contas ou mais, o modo de marcar; marcada, a conta fica selecionada */
   const juntas = frente.juntas;
   const barra = lista.length < 2 ? "" : juntas
-    ? `<div class="frente-juntas-barra"><span class="pequeno suave">Toque nas contas que o cliente vai pagar juntas.</span><button type="button" class="link frente-link" data-fr-juntas-sair>Cancelar</button></div>`
+    ? `<div class="frente-juntas-barra" title="Toque nas contas que o cliente vai pagar juntas."><span></span><button type="button" class="link frente-link" data-fr-juntas-sair>Cancelar</button></div>`
     : `<div class="frente-juntas-barra"><span></span><button type="button" class="btn btn--contorno btn--sm" data-fr-juntas>${icone("conta", "ic--sm")} Receber várias juntas</button></div>`;
   return barra + lista.map((x) => {
     const sel = juntas ? juntas.marcadas.includes(x.chave) : frente.conta && frente.conta.tipo === x.tipo && frente.conta.id === x.id;
@@ -1225,7 +1227,7 @@ function frDetalheJuntas() {
     ${alvos.length
     ? `<div class="frente-itens">${alvos.map((x) => `<div class="frente-item"><span class="corta">${frEsc(x.rotulo)}${x.tipo === "pedido" ? ` <span class="fraco pequeno">· ${frEsc(nomeDoCliente(x.p))}</span>` : ""}</span><span class="num">${moeda(x.valor)}</span></div>`).join("")}</div>`
     : `<div class="frente-vazio frente-vazio--detalhe">${icone("conta")}<span>Marque na lista as contas que o cliente vai pagar juntas.</span></div>`}
-    <span class="pequeno fraco">${frEsc(FR_JUNTAS_REGRAS)}${umaForma ? " Com retirada ainda não pronta, o pagamento é em uma forma só." : ""}</span>
+    <span class="pequeno fraco" title="${frEsc(FR_JUNTAS_REGRAS + (umaForma ? " Com retirada ainda não pronta, o pagamento é em uma forma só." : ""))}">Sem desconto, acréscimo ou convênio${umaForma ? " · pagamento em uma forma só" : ""}.</span>
     ${demais ? `<p class="form-erro" role="alert">${frEsc(demais)}</p>` : ""}
     <div class="entre frente-total"><span class="forte">Total</span><span class="frente-total__valor num">${moeda(total)}</span></div>
     <button type="button" class="btn btn--destaque btn--bloco" data-fr-juntas-receber ${bloqueio ? "disabled" : ""}>${bloqueio || `Receber juntas (${alvos.length}) · ${moeda(total)}`}</button>`;

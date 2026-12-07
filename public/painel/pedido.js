@@ -63,7 +63,7 @@ function abrirPedido(num, pedido) {
         ${p.telefone ? `<span class="linha pequeno suave" style="gap:8px">${icone("telefone", "ic--sm")}${p.telefone}</span>` : ""}
         ${p.endereco ? `<span class="linha pequeno suave" style="gap:8px;align-items:flex-start">${icone("pin", "ic--sm")}${p.endereco}</span>` : ""}
         ${p.ref ? `<span class="pequeno suave" style="padding-left:24px">Referência: ${p.ref}</span>` : ""}
-        ${!entrega ? `<span class="linha pequeno suave" style="gap:8px">${icone("loja", "ic--sm")}${frenteCaixa ? "Frente de caixa" : "Retirada"}</span>` : ""}
+        ${!entrega ? `<span class="linha pequeno suave" style="gap:8px">${icone(frenteCaixa ? "registradora" : "loja", "ic--sm")}${frenteCaixa ? "Frente de caixa" : "Retirada"}</span>` : ""}
       </div>
 
       <div class="ficha-bloco">

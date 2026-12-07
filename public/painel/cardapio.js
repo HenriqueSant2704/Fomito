@@ -54,10 +54,9 @@ function abaProdutos() {
       </div>
     </div>
     ${atalhoCozinhaCategoria()}
-    ${avisoOrdemProdutos(ordenar)}
     <div class="card painel-card tabela-rolagem">
       <table class="tabela">
-        <thead><tr>${ordenar ? `<th>Ordem</th>` : ""}<th>Produto</th><th>Categoria</th><th>${estoqueLigado() ? "Ficha técnica" : "Ingredientes"}</th><th>Adicionais</th><th class="dir">Preço</th><th>Disponível</th><th></th></tr></thead>
+        <thead><tr>${ordenar ? `<th title="${dicaOrdemProdutos(true)}">Ordem</th>` : ""}<th ${ordenar ? "" : `title="${dicaOrdemProdutos(false)}"`}>Produto</th><th>Categoria</th><th>${estoqueLigado() ? "Ficha técnica" : "Ingredientes"}</th><th>Adicionais</th><th class="dir">Preço</th><th>Disponível</th><th></th></tr></thead>
         <tbody>
           ${lista.map((p, i) => `
             <tr class="linha-clicavel" data-editar-produto="${p.id}">
@@ -124,10 +123,11 @@ function paraOFimDaCategoria(produtos, ids) {
 /* Só com uma categoria escolhida e sem busca: assim a lista mostra a categoria inteira, na ordem do cardápio */
 const podeOrdenarProdutos = () => cardapio.filtro !== "todas" && !cardapio.filtroFicha && !cardapio.busca.trim();
 
-function avisoOrdemProdutos(ordenar) {
-  if (ordenar) return `<p class="pequeno suave" style="margin:0">A ordem desta lista é a ordem dos produtos de ${escTexto(nomeCategoria(cardapio.filtro))} no cardápio. Use as setas ou selecione a posição (1º leva ao topo).</p>`;
-  if (cardapio.filtro !== "todas" && !cardapio.filtroFicha) return `<p class="pequeno fraco" style="margin:0">Para alterar a ordem dos produtos, limpe a busca.</p>`;
-  return `<p class="pequeno fraco" style="margin:0">Para alterar a ordem dos produtos no cardápio, selecione uma categoria.</p>`;
+/* 07/12/2026 (revisão final de telas): a explicação da ordem fica no title do cabeçalho (Ordem ou Produto), não mais numa frase acima da lista */
+function dicaOrdemProdutos(ordenar) {
+  if (ordenar) return `A ordem desta lista é a ordem dos produtos de ${escTexto(nomeCategoria(cardapio.filtro))} no cardápio. Use as setas ou selecione a posição (1º leva ao topo).`;
+  if (cardapio.filtro !== "todas" && !cardapio.filtroFicha) return "Para alterar a ordem dos produtos, limpe a busca.";
+  return "Para alterar a ordem dos produtos no cardápio, selecione uma categoria.";
 }
 
 function celulaOrdemProduto(p, i, total) {

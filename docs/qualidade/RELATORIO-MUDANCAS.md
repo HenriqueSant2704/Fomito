@@ -5537,3 +5537,61 @@ A revisão final de dinheiro passou um dia de loja inteiro pelos serviços e ach
   - `compat.test.js` (turno antigo em JSON + receber juntas + correção + cancelamento + fechamento): **4 de 4 passando**.
   - `dia-completo.test.js`: sem mudança, falha no passo da redivisão da mesa recebida junto (a recusa do A3), e os dois passos seguintes falham em cadeia (a gaveta esperava a redivisão: R$ 15,44 em vez de R$ 16,77). Com o passo trocado para esperar a recusa e a gaveta sem a redivisão (R$ 25,30 da mesa no dinheiro, em vez de R$ 12,00), **14 de 14 passando**. A soma da lista da página do dia passou a bater com o Total de vendas (R$ 296,72 nas duas).
 - Suíte: **858 testes, todos passando** (eram 847), antes do teste da tela do A2, que entrou depois e passa (rodado com o `dinheiro-final.test.js`, o dia completo e o compat).
+
+## Telas final (07/12)
+
+Correção dos achados da revisão final de telas (painel, garçom, motoboy e cardápio do cliente), todos aprovados pelo dono. Padrão: telas limpas (frase explicativa no `title`), tudo enquadrado em 1280 e 1366 px (1265 e 1351 úteis) sem rolar para o lado e sem quebrar cabeçalho, rótulo, botão ou célula, e o celular (390 px) sem rolagem lateral.
+
+### Medidas (antes → depois)
+
+Medido com o material do revisor (Chromium sem janela, um por vez), o "antes" no código da `qualidade` (`e66f0bb`) e o "depois" no worktree, no mesmo horário e com os mesmos dados de mentira.
+
+| Tela | 390 px | 1280 px | 1366 px |
+|---|---|---|---|
+| Visão geral › Últimos pedidos | tabela 585 px num cartão de 312 (rola por dentro) → 340 de 312 | coluna TOTAL cortada (tabela 585 de 559) e 5 nomes em duas linhas → cabe, nada quebra | 2 nomes em duas linhas → nada quebra |
+| Pedidos (quadro) | sem mudança (uma coluna) | 4ª coluna cortada no meio e 5ª fora (até 1520 px numa tela de 1265) → as 5 colunas inteiras (169 px cada), sem setas | já cabia; continua cabendo |
+| Detalhe do pedido | botões até 477 px numa folha de 390 (a folha rolava para o lado) → nada passa da folha | sem mudança | sem mudança |
+| Relatórios › Sessões | tabela rola por dentro (857 → 967 px, as células não quebram mais) | 17 células quebradas → nenhuma (tabela 931 de 931) | 17 → nenhuma |
+| Histórico de fechamentos | "Bolsa de Zé Motoca · motoboy" quebrava → o nome fica numa linha (o papel desce) | 5 células quebradas ("Fechado por" em 3 linhas com os repasses, "Bolsa de …") → nenhuma (tabela 931 de 931) | 5 → nenhuma |
+| Caixas | sem mudança | "Caixa do motoboy" em 2 linhas → 1 linha | 2 → 1 linha |
+| Janela de receber (Frente de caixa) | 847 → 844 px de altura | 702 → 676 px | 702 → 676 px |
+| Personalizar item | 983 → 958 px | 961 → 935 px | 961 → 935 px |
+| Garçom (abrir comanda e fechar conta) | 3 frases → nenhuma; fechar conta 1013 → 970 px | — | — |
+| Motoboy (feitas) | 893 → 864 px | — | — |
+
+Página com rolagem lateral: nenhuma, antes e depois, nas três larguras e nos quatro apps. Os dois cabeçalhos "Dinheiro / contado de esperado" e "Cartão / contado de esperado" do Histórico continuam em duas linhas de propósito (título e explicação).
+
+Foco ao fechar (Chromium, clicando no botão e fechando pelo X): antes o foco ia para o `<body>` nas cinco janelas; depois volta para o botão que abriu (Lançar pedido, Receber, Novo acesso, Editar acesso e Novo perfil).
+
+### O que mudou
+
+**Layout**
+1. **Visão geral › Últimos pedidos** (`painel.js`): sem a coluna Tipo; o tipo (Entrega · rua, Retirada, Frente de caixa) fica embaixo do nome. O nome fica numa linha, com reticências e o nome inteiro no `title`. A coluna do cliente fica com o espaço que sobra (`.ult-cliente`).
+2. **Detalhe do pedido** (`painel.css`): `.acoes-pedido` com `flex-wrap: wrap`; até 640 px o botão principal ocupa a linha inteira.
+3. **Relatórios › Sessões** (`relatorios.js`): Dia, Caixa, Abertura, Fechamento e Diferença em `nowrap`; quem abriu e quem fechou vão para o `title` da hora ("Aberto por …", "Fechado por …"), e o motivo da diferença para o `title` da diferença ("Motivo: …"). O responsável fica numa linha (até 160 px, com reticências). No notebook (761 a 1536 px) a tabela usa 8 px de margem nas células.
+4. **Histórico de fechamentos** (`fechamentos.js`): os repasses ("R$ 500,00 repassados para Cofre · Cartão e Pix repassados para …") saíram da célula e ficam no `title` de "Fechado por". "R$ X de R$ Y", o nome do caixa e o de quem fechou ficam numa linha. "Bolsa de Zé Motoca · motoboy" vira o nome numa linha e "motoboy · …" na linha de baixo (com reticências; tudo no `title`). A observação fica numa linha com reticências.
+5. **Pedidos** (`painel.css`): o bloco das 5 colunas inteiras passou de `min-width: 1280px` para `1240px`. Com a janela de 1280 px sobram 1265 px úteis; quando a conta da largura não inclui a barra de rolagem (zoom, janela quase cheia), a regra de 1280 não valia e o quadro rolava. "Aguardando pagamento" no topo da coluna ficou com 12,5 px para caber numa linha. Pedido antigo do dono atendido: todas as colunas visíveis no 14 polegadas, sem rolar para o lado. A frase "Arraste o quadro ou use as setas…" foi para o `title` das setas (que só aparecem abaixo de 1240 px).
+6. **Caixas**: "Caixa do motoboy" (e os outros nomes) em `nowrap` a partir de 761 px.
+
+**Coerência e texto**
+7. **Relatórios:** a barra de filtros não mostra mais frase em aba nenhuma. A explicação útil de cada aba fica no `title` do botão da aba (Saldo, Sessões, Formas, A receber e Serviço). As notas de Categorias (linha Repasses), Sobras e faltas por pessoa, Formas e Serviço também foram para o `title`.
+8. **"Balcão" → "Retirada"**: pagamentos do dia (`caixa.js`: tipo "Retirada"; o filtro e o resumo "Balcão e retirada" viram "Retirada") e o canal da forma (`formas.js`: "Retirada e Frente de caixa"; o aviso do canal online diz "na entrega e na retirada", igual à mensagem de erro). Nenhum teste dependia do texto antigo. A mensagem do servidor "… não é aceito no balcão" (`src/formas.js`, `NOME_CANAL`) ficou como está: os testes `etapa5-lote2` e `etapa5-revisao-lote2` conferem esse texto, e "balcão" é termo do negócio aceito pelo guia de linguagem.
+9. **Caminhos citados batem com o menu** ("Caixa › Caixas", como em `ponte.js`): `src/servicos.js` (caixa fechado), `src/turno.js` (caixa atrasado), `painel.js` (pagamento com o caixa fechado), `caixas-receber.js` ("A conferência é feita no fechamento, em Caixa › Caixas." e "abra este caixa no painel, em Caixa › Caixas"), `turno.js` (bolsa do motoboy) e `garcom.js` (divisão bloqueada). Nenhum teste dependia do texto antigo.
+10. **Janela de receber** (`frente.js`): sem valor nesta forma (Dinheiro sem o recebido, ou valor zero) o botão diz "Informe o valor recebido" (no Dinheiro) ou "Informe o valor" e fica desligado. Antes: "Adicionar R$ 0,00 e continuar", ligado.
+11. **Toast do garçom:** "Mesa 03 enviada ao caixa" e "Envio da mesa 03 ao caixa desfeito" (`comandas.mesaTexto`).
+12. **Frases explicativas para o `title`:** Pedidos (setas), Frente de caixa (cliente opcional, receber várias juntas), Caixas (mesas abertas: fica "2 mesas com comanda aberta (R$ 267,00)"; "Entram no caixa quando a conta for fechada." no `title`), fechar caixa (contar por cédula), Relatórios (item 7), Avaliações (como o cliente avalia: no `title` de "O que os clientes disseram"), Cardápio (ordem dos produtos: no `title` do cabeçalho Ordem ou Produto), Personalizar (ingredientes), garçom (mesa livre, nome e celular do cliente, valor nesta forma), "Entra no caixa" (maquininha de outra pessoa) e motoboy ("Toque em uma entrega…" saiu: repetia o óbvio). Na janela de receber, o motivo do convênio desligado já estava no `title` do botão e saiu da tela; fica só "Remova as outras formas para usar o convênio." (muda a ação). No receber várias juntas, a regra muda a ação e ficou curta: "Sem desconto, acréscimo ou convênio." (com "· pagamento em uma forma só" quando há retirada não pronta), com a frase inteira no `title`.
+13. **Foco:** não há função comum de janela, então `public/compartilhado/js/foco.js` (novo, carregado no painel, garçom, motoboy e cardápio do cliente) observa as `.sobreposicao` do `<body>`: ao abrir, guarda o último botão ou campo usado fora dela; ao fechar, se o foco ficou perdido, devolve para ele (ou para o mesmo botão redesenhado, pelo id ou pelo primeiro `data-*`). No celular, não devolve para campo de texto (abriria o teclado).
+14. **Ícone:** novo `registradora` (caixa registradora) em `icones.js`, usado no menu Frente de caixa, no selo "Frente de caixa" dos pedidos e no detalhe e nos pagamentos do dia. Configurações › Loja continua com `loja`.
+
+**Da revisão de dinheiro**
+15. **Correção do valor da mesa** (`src/servicos.js`, `comandaDaLinha`): fora da equipe, `ajusteValor` vai só com `total`, `cobrado` e `diferenca` (sem `motivo`, `por`, `em` e `correcao`), e `ajusteValorHistorico` não vai. Igual ao `pedidoParaCliente` do pedido.
+16. **Centavos no fechamento** (`contas-caixa.js`, `resumoVendas`): `porForma`, `recebidoDinheiro` e `troco` arredondados como os outros totais.
+
+### Guias
+- `GUIA-ADMINISTRADOR.md`: Últimos pedidos; A receber (o período sem a frase na tela); canal "Retirada e Frente de caixa"; a dica da ordem dos produtos no cabeçalho Produto.
+- `GUIA-ATENDENTE-CAIXA.md`: o botão "Informe o valor recebido"; a regra curta do receber várias juntas.
+
+### Testes
+- `test/telas-final.test.js` (novo, 3 testes): o cliente não recebe `ajusteValor.motivo`/`por` nem `ajusteValorHistorico` da comanda (a equipe recebe); `porForma`, recebido e troco arredondados (0,1 + 0,2 = 0,3); e as mudanças das telas lidas no código (sem a coluna Tipo, `flex-wrap`, corte de 1240 px, sem frase na barra dos Relatórios, "Retirada", caminhos, botão de receber, toast, `foco.js` nas quatro telas, ícone).
+- Rodados durante o trabalho: `telas-*`, `linguagem`, `etapa5-telas`, `etapa5-revisao-telas`, `frente-receber-juntas`, `contas-caixa`, `respostas-dono-0712-caixa`, `fase-c-p6`, `etapa5-revisao-l46` e o novo: 133 de 133 passando.
+- Suíte inteira (uma vez, antes do commit): **862 testes, todos passando** (0 falhas, 0 pulados).
