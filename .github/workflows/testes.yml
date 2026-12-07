@@ -4,6 +4,7 @@
 # A main só deve receber merge com este teste verde (proteção da branch no GitHub: "Require status checks").
 # Os testes apagam e recriam tabelas: por isso o banco é um contêiner descartável, criado e destruído a cada rodada.
 name: Testes
+# (registro do workflow no repositório de trabalho lucasnetico/fomito, 07/12)
 
 on:
   pull_request:
