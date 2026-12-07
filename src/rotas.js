@@ -87,6 +87,9 @@ async function limiteOuReenvio(req, jaGravado) {
 const limiteClientes = (req) => { porAparelhoClientes(dispositivoDe(req) || req.ip); porRedeClientes(req.ip); };
 
 r.get('/estado', publica, ok(estado));
+/* Visão geral (redesenho de 07/12): os números do período com a comparação (src/visao-geral.js). Antes iam no /estado,
+   refeitos a cada 3 segundos; agora a tela pede quando abre, quando muda o período e quando entra uma venda */
+r.get('/visao-geral', exigirPode('tela.visao_geral'), ok((req) => require('./visao-geral').visaoGeral(req.query, req.usuario)));
 
 /* ---------- Login da equipe ---------- */
 r.post('/login', publica, ok(async (req, res) => {

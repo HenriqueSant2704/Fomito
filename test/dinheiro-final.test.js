@@ -25,7 +25,8 @@ test('dinheiro final: achados A1 a A4 e sugestões', { skip: pular }, async (t) 
   t.after(async () => { await loja.salvarConfigCompleta(configAntes); await restaurar(); });
   await abrirGaveta(s, 0);
   const doEstado = async () => { let o; await estado.estado({ usuario: ADMIN, query: {}, headers: {}, cliente: null }, { json: (x) => { o = x; } }); return o; };
-  const visaoGeral = async () => (await doEstado()).relatorio.hoje;
+  /* Visão geral redesenhada (07/12): os números vêm de GET /api/visao-geral (src/visao-geral.js), em centavos */
+  const visaoGeral = async () => ({ faturamento: (await require('../src/visao-geral').visaoGeral({ periodo: 'hoje' }, ADMIN)).numeros.faturamento / 100 });
   const totalVendas = async () => contas.resumoVendas(await pagamentosAbertos(db)).vendas;
   const comanda = async (numero) => s.comandaDaEquipe((await db.query('SELECT * FROM comandas WHERE numero = $1', [numero])).rows[0]);
   const naLista = (cmd) => cmd.ajusteValor?.cobrado ?? cmd.total; // caixa.js (vendasDoDia) e estado.js (Visão geral)

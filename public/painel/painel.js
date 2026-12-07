@@ -4,7 +4,7 @@
    Organização:
      1. Dados do painel (vêm do servidor em Fomito.estado)
      2. Navegação do menu
-     3. Visão geral (dashboard)
+     3. Visão geral → visao-geral.js (redesenho de 07/12); aqui ficam os ajudantes de gráfico que os Relatórios também usam
      4. Pedidos em tempo real (quadro)
      5. Comandas → comandas.js · Caixa → caixa.js
      6. Cardápio, Clientes, detalhe e lançamento de pedido → arquivos próprios
@@ -31,8 +31,7 @@ const primeiraSecao = () => Fomito.permissoes.ORDEM_DAS_SECOES.find(podeVer) || 
 const iniciais = (nome) => nome.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
 
 /* ---------- 1. DADOS ----------
-   Os números da Visão geral vêm prontos do servidor (Fomito.estado.relatorio). */
-const relatorio = () => Fomito.estado.relatorio || { hoje: {}, ontem: {}, semana: [], categorias: [], entrega: 0, local: 0, maisVendidos: [] };
+   Os números da Visão geral vêm de GET /visao-geral (visao-geral.js, redesenho de 07/12); a faixa "Agora", do /estado. */
 
 /* Pedidos de entrega e balcão: ficam em compartilhado/js/pedidos.js, os mesmos
    que o cliente acompanha e o motoboy entrega. Os das mesas vêm das comandas.
@@ -275,16 +274,9 @@ document.addEventListener("click", (e) => {
   if (acao === "fechar" && Fomito.caixa.aberto()) janelaFechar();
 });
 
-/* ---------- 3. VISÃO GERAL ---------- */
-/* Gráfico de faturamento: escolha o período (Hoje por hora, 7 dias, 30 dias).
-   Passando o mouse (ou o dedo), a bolinha corre pela linha e mostra a data e o valor daquele ponto. */
-const PERIODOS_GRAFICO = {
-  hoje:   { botao: "Hoje",    titulo: "Faturamento de hoje, por hora", media: "por hora" },
-  semana: { botao: "7 dias",  titulo: "Faturamento dos últimos 7 dias", media: "por dia" },
-  mes:    { botao: "30 dias", titulo: "Faturamento dos últimos 30 dias", media: "por dia" },
-};
-let periodoGrafico = (() => { try { return PERIODOS_GRAFICO[localStorage.getItem("fomito.periodoGrafico")] ? localStorage.getItem("fomito.periodoGrafico") : "semana"; } catch { return "semana"; } })();
-const GRAF = { L: 640, A: 210, m: { e: 48, d: 14, t: 16, b: 28 } };
+/* ---------- 3. VISÃO GERAL ----------
+   Desde o redesenho de 07/12 a página fica em visao-geral.js (renderDashboard). Aqui ficam os ajudantes de gráfico
+   que ela e os Relatórios usam: a largura do desenho, o topo e os valores do eixo, e o redesenho ao mudar a janela. */
 /* O SVG estica na largura (preserveAspectRatio="none"). Para as letras e a linha não ficarem esticadas em telas
    largas, a largura do desenho (L) segue a do lugar onde ele aparece, na mesma proporção da altura.
    Devolve true quando L mudou (quem chamou desenha de novo). */
@@ -301,7 +293,7 @@ let esperaGraficos = null;
 window.addEventListener("resize", () => {
   clearTimeout(esperaGraficos);
   esperaGraficos = setTimeout(() => {
-    if (document.querySelector("#cardGrafico .grafico") && !document.querySelector('[data-secao="dashboard"].secao')?.hidden) renderGrafico();
+    if (document.querySelector("#cardGrafico .grafico") && !document.querySelector('[data-secao="dashboard"].secao')?.hidden) desenharVg();
     if (typeof desenharRelatorios === "function" && document.querySelector(".rel-grafico")) desenharRelatorios();
   }, 200);
 });
@@ -315,208 +307,8 @@ function topoDoEixo(maior) {
 }
 const valorDoEixo = (v) => v >= 1000 ? `${String(+(v / 1000).toFixed(1)).replace(".", ",")} mil` : String(Math.round(v));
 
-function graficoLinha(pontos) {
-  const { L, A, m } = GRAF;
-  const max = topoDoEixo(Math.max(...pontos.map((p) => p.valor)));
-  const x = (i) => m.e + (i * (L - m.e - m.d)) / Math.max(1, pontos.length - 1);
-  const y = (v) => m.t + (1 - v / max) * (A - m.t - m.b);
-  const linha = pontos.map((p, i) => `${i ? "L" : "M"}${x(i)},${y(p.valor)}`).join(" ");
-  const area = `${linha} L${x(pontos.length - 1)},${A - m.b} L${x(0)},${A - m.b} Z`;
-  const grades = [0, max / 2, max].map((v) => `
-    <line x1="${m.e}" x2="${L - m.d}" y1="${y(v)}" y2="${y(v)}" stroke="var(--borda)" stroke-dasharray="${v ? "3 4" : "0"}" />
-    <text x="${m.e - 10}" y="${y(v) + 4}" text-anchor="end">${v ? valorDoEixo(v) : "0"}</text>`).join("");
-  /* Com muitos pontos (30 dias, horas) mostra só alguns rótulos para não amontoar */
-  const salto = pontos.length > 16 ? Math.ceil(pontos.length / 8) : pontos.length > 9 ? 2 : 1;
-  const mostraRotulo = (i) => (pontos.length - 1 - i) % salto === 0;
-  const rotulo = (p) => pontos.length > 9 && p.rotulo !== "Hoje" && /\//.test(p.data) ? p.data : p.rotulo;
-  const ultimo = pontos.length - 1;
-  /* Bolinha e etiqueta ficam por cima em HTML: o SVG estica (preserveAspectRatio="none") e a bolinha viraria oval */
-  const pct = (i) => ({ e: (x(i) / L) * 100, t: (y(pontos[i].valor) / A) * 100 });
-  const fixo = pct(ultimo);
-
-  return `
-    <svg viewBox="0 0 ${L} ${A}" preserveAspectRatio="none" role="img" aria-label="${PERIODOS_GRAFICO[periodoGrafico].titulo}">
-      <defs><linearGradient id="gArea" x1="0" x2="0" y1="0" y2="1">
-        <stop offset="0" stop-color="#4B2B8F" stop-opacity=".14"/><stop offset="1" stop-color="#4B2B8F" stop-opacity="0"/>
-      </linearGradient></defs>
-      ${grades}
-      <path d="${area}" fill="url(#gArea)"/>
-      <path d="${linha}" fill="none" stroke="var(--roxo)" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
-      ${pontos.map((p, i) => mostraRotulo(i) ? `<text x="${x(i)}" y="${A - 6}" text-anchor="middle">${rotulo(p)}</text>` : "").join("")}
-      <line class="grafico__guia" x1="0" x2="0" y1="${m.t}" y2="${A - m.b}" stroke="var(--roxo)" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" style="display:none"/>
-    </svg>
-    <span class="grafico__ponto grafico__ponto--fixo" style="left:${fixo.e}%;top:${fixo.t}%"></span>
-    <span class="grafico__ponto grafico__ponto--mouse" hidden></span>
-    <div class="grafico__dica" hidden></div>`;
-}
-
-/* Liga o "passar o mouse": acha o ponto mais perto e move a bolinha, a linha-guia e a etiqueta */
-function ligarDicaGrafico(caixa, pontos) {
-  const { L, A, m } = GRAF;
-  const max = topoDoEixo(Math.max(...pontos.map((p) => p.valor)));
-  const passo = (L - m.e - m.d) / Math.max(1, pontos.length - 1);
-  const ponto = caixa.querySelector(".grafico__ponto--mouse");
-  const dica = caixa.querySelector(".grafico__dica");
-  const guia = caixa.querySelector(".grafico__guia");
-  const mostrar = (i) => {
-    const p = pontos[i];
-    const xv = m.e + i * passo, yv = m.t + (1 - p.valor / max) * (A - m.t - m.b);
-    const esq = (xv / L) * 100, topo = (yv / A) * 100;
-    ponto.hidden = false; dica.hidden = false; guia.style.display = "";
-    ponto.style.left = `${esq}%`; ponto.style.top = `${topo}%`;
-    guia.setAttribute("x1", xv); guia.setAttribute("x2", xv);
-    dica.innerHTML = `<span class="grafico__dica-data">${p.titulo}</span><strong>${moeda(p.valor)}</strong><span class="grafico__dica-vendas">${p.vendas ? `${p.vendas} ${p.vendas === 1 ? "venda" : "vendas"}` : "Sem vendas"}</span>`;
-    dica.style.left = `${esq}%`; dica.style.top = `${topo}%`;
-    /* Perto das bordas a etiqueta vira para dentro, para não sair do cartão */
-    dica.classList.toggle("grafico__dica--esq", esq > 78);
-    dica.classList.toggle("grafico__dica--dir", esq < 22);
-    dica.classList.toggle("grafico__dica--baixo", topo < 30);
-  };
-  const esconder = () => { ponto.hidden = true; dica.hidden = true; guia.style.display = "none"; };
-  const mover = (e) => {
-    const r = caixa.getBoundingClientRect();
-    const xv = ((e.clientX - r.left) / r.width) * L;
-    mostrar(Math.min(pontos.length - 1, Math.max(0, Math.round((xv - m.e) / passo))));
-  };
-  caixa.addEventListener("pointermove", mover);
-  caixa.addEventListener("pointerdown", mover);
-  caixa.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") esconder(); });
-}
-
-function renderGrafico() {
-  const alvo = $("#cardGrafico");
-  if (!alvo) return;
-  const g = relatorio().grafico || {};
-  const pontos = (g[periodoGrafico] || []).length ? g[periodoGrafico] : [{ rotulo: "Hoje", data: "", titulo: "Hoje", valor: 0, vendas: 0 }, { rotulo: "", data: "", titulo: "", valor: 0, vendas: 0 }];
-  const per = PERIODOS_GRAFICO[periodoGrafico];
-  const total = pontos.reduce((s, d) => s + d.valor, 0);
-  const melhor = pontos.reduce((a, b) => (b.valor > a.valor ? b : a), pontos[0]);
-  alvo.innerHTML = `
-    <div class="painel-card__topo grafico__topo">
-      <div class="pilha"><h3>${per.titulo}</h3>
-        <span class="pequeno suave">Total de <b class="num">${moeda(total)}</b> · média de ${moeda(total / pontos.length)} ${per.media}${melhor.valor > 0 ? ` · melhor: ${melhor.titulo.replace(/^Hoje, /, "")} (${moeda(melhor.valor)})` : ""}</span></div>
-      <div class="segmentado segmentado--sm" role="tablist" aria-label="Período do gráfico">
-        ${Object.entries(PERIODOS_GRAFICO).map(([id, p]) => `<button type="button" role="tab" data-periodo="${id}" class="${id === periodoGrafico ? "ativo" : ""}" aria-selected="${id === periodoGrafico}">${p.botao}</button>`).join("")}
-      </div>
-    </div>
-    <div class="grafico">${graficoLinha(pontos)}</div>`;
-  /* Tela larga (TV, monitor grande): o desenho acompanha a largura do cartão, sem esticar as letras */
-  if (larguraDoDesenho(GRAF, alvo.querySelector(".grafico"), 230)) return renderGrafico();
-  ligarDicaGrafico(alvo.querySelector(".grafico"), pontos);
-  alvo.querySelectorAll("[data-periodo]").forEach((b) => b.addEventListener("click", () => {
-    periodoGrafico = b.dataset.periodo;
-    try { localStorage.setItem("fomito.periodoGrafico", periodoGrafico); } catch {}
-    renderGrafico();
-  }));
-}
-
-/* Comparação com ontem: "+12% vs. ontem". menorMelhor = tempo de preparo (cair é bom) */
-function variacao(hoje, ontem, menorMelhor = false) {
-  if (!ontem || hoje == null) return `<span class="variacao">${ontem === 0 || ontem == null ? "Sem dados de ontem" : ""}</span>`;
-  const pct = Math.round(((hoje - ontem) / ontem) * 100);
-  const sobe = pct >= 0;
-  const bom = menorMelhor ? !sobe : sobe;
-  return `<span class="variacao ${bom ? "bom" : "ruim"}">${icone(sobe ? "sobe" : "desce")}<b>${sobe ? "+" : "−"}${Math.abs(pct)}%</b> vs. ontem</span>`;
-}
-
-/* ---------- Visão geral: saldo atual de cada caixa (pedido do dono, 02/12/2026) ----------
-   Vem do estado (caixa.novo.caixas), então se atualiza sozinho a cada movimento. Valores em centavos.
-   Resumido (pedido do dono, 05/12/2026): só o saldo de cada caixa, sem dividir em dinheiro, cartão e Pix.
-   O tipo do caixa vai em letra pequena embaixo do nome (como na página Caixas), sem coluna própria. */
+/* O tipo de cada caixa (a página Caixas usa: caixa.js) */
 const TIPOS_CAIXA = { dinheiro_fisico: "Dinheiro físico", conta_bancaria: "Conta bancária", carteira_digital: "Maquininha / carteira digital", app_delivery: "App de delivery", entregador: "Caixa do entregador", outro: "Outro" };
-function cardSaldosCaixas() {
-  const caixas = Fomito.estado.caixa?.novo?.caixas || [];
-  if (!caixas.length) return "";
-  const reais = (c) => moeda((Number(c) || 0) / 100);
-  const total = caixas.reduce((s, c) => s + (Number(c.saldo) || 0), 0);
-  const situacao = (c) => (!c.controlaSessao ? `<span class="tag tag--cinza">Sempre disponível</span>`
-    : c.aberto ? `<span class="tag tag--verde">Aberto</span>` : `<span class="tag tag--vermelho">Fechado</span>`);
-  return `
-    <div class="card painel-card">
-      <div class="painel-card__topo">
-        <h3>Saldo dos caixas</h3>
-        <button class="btn btn--contorno btn--sm" onclick="abrirSecao('movimentacoes')">Ver movimentações ${icone("seta", "ic--sm")}</button>
-      </div>
-      <div class="tabela-rolagem"><table class="tabela">
-        <thead><tr><th>Caixa</th><th>Situação</th><th class="dir">Saldo atual</th></tr></thead>
-        <tbody>
-          ${caixas.map((c) => `
-            <tr><td><span class="pilha" style="gap:0"><span class="forte">${Fomito.esc(c.nome)}</span>${TIPOS_CAIXA[c.tipo] ? `<span class="pequeno fraco">${TIPOS_CAIXA[c.tipo]}</span>` : ""}</span></td><td>${situacao(c)}</td>
-              <td class="dir num forte ${c.saldo < 0 ? "valor-saida" : ""}">${reais(c.saldo)}</td></tr>`).join("")}
-        </tbody>
-        <tfoot><tr><td class="forte" colspan="2">Saldo total dos caixas</td>
-          <td class="dir num forte ${total < 0 ? "valor-saida" : ""}">${reais(total)}</td></tr></tfoot>
-      </table></div>
-    </div>`;
-}
-
-function renderDashboard() {
-  const r = relatorio();
-  const h = r.hoje, o = r.ontem;
-  const kpis = [
-    { rotulo: "Pedidos hoje", valor: String(h.pedidos ?? 0), icone: "pedidos", v: variacao(h.pedidos, o.pedidos) },
-    { rotulo: "Faturamento hoje", valor: moeda(h.faturamento || 0), icone: "moeda", v: variacao(h.faturamento, o.faturamento) },
-    { rotulo: "Ticket médio", valor: moeda(h.ticket || 0), icone: "alvo", v: variacao(h.ticket, o.ticket) },
-    { rotulo: "Tempo médio de preparo", valor: h.preparo != null ? `${h.preparo} min` : "-", icone: "relogio", v: variacao(h.preparo, o.preparo, true) },
-  ];
-  const categorias = r.categorias;
-  const maisVendidos = r.maisVendidos;
-
-  $('[data-secao="dashboard"].secao').innerHTML = `
-    <div class="kpis">
-      ${kpis.map((k) => `
-        <div class="card kpi">
-          <div class="kpi__rotulo">${k.rotulo}${icone(k.icone)}</div>
-          <div class="kpi__valor">${k.valor}</div>
-          ${k.v}
-        </div>`).join("")}
-    </div>
-
-    ${cardSaldosCaixas()}
-
-    <div class="duas-colunas">
-      <div class="card painel-card" id="cardGrafico"></div>
-      <div class="card painel-card">
-        <h3>Vendas por categoria <span class="pequeno fraco" style="font-weight:400">hoje</span></h3>
-        ${categorias.map(([nome, pct]) => `
-          <div class="barra-cat">
-            <div class="entre pequeno"><span>${nome}</span><span class="suave num">${pct}%</span></div>
-            <div class="barra-cat__trilho"><span style="width:${pct}%"></span></div>
-          </div>`).join("")}
-        <div class="divisao-canal">
-          <div><span class="pequeno suave">Entrega</span><strong>${r.entrega}%</strong></div>
-          <div><span class="pequeno suave">Retirada</span><strong>${r.retirada ?? 0}%</strong></div>
-          <div><span class="pequeno suave">Mesas</span><strong>${r.local}%</strong></div>
-          <div><span class="pequeno suave">Frente de caixa</span><strong>${r.frente ?? 0}%</strong></div>
-        </div>
-      </div>
-    </div>
-
-    <div class="duas-colunas">
-      <div class="card painel-card">
-        <div class="painel-card__topo"><h3>Últimos pedidos</h3><button class="btn btn--contorno btn--sm" onclick="abrirSecao('pedidos')">Ver todos ${icone("seta", "ic--sm")}</button></div>
-        <div class="tabela-rolagem"><table class="tabela">
-          <thead><tr><th>Pedido</th><th>Cliente</th><th>Status</th><th class="dir">Total</th></tr></thead>
-          <tbody>
-            ${lerPedidos().slice(0, 5).map((p) => `
-              <tr><td class="forte num">#${p.num}</td>
-              <td class="ult-cliente"><span class="ult-cliente__nome" title="${Fomito.esc(nomeDoCliente(p))}">${Fomito.esc(nomeDoCliente(p))}</span>${seloDoPedido(p)}</td>
-              <td>${tagStatus(p.status)}</td><td class="dir preco">${moeda(totalPedido(p))}</td></tr>`).join("") || `<tr><td colspan="4" class="suave" style="text-align:center;padding:24px">Nenhum pedido registrado hoje.</td></tr>`}
-          </tbody>
-        </table></div>
-      </div>
-      <div class="card painel-card">
-        <h3>Mais vendidos hoje</h3>
-        <div class="ranking">
-          ${maisVendidos.map(([id, qtd], i) => {
-            const p = Fomito.produto(id);
-            return `<div class="ranking__item"><span class="ranking__pos">${i + 1}</span>${Fomito.foto(p, 36)}<span style="flex:1" class="forte">${p.nome}</span><span class="suave pequeno num">${qtd} un.</span></div>`;
-          }).join("") || `<p class="pequeno suave">As vendas de hoje aparecem aqui.</p>`}
-        </div>
-      </div>
-    </div>`;
-  renderGrafico();
-}
 
 /* Tipo do pedido sempre explícito, com ícone próprio (não confunde com quem lançou):
    Entrega · Rua, Retirada, Comer no local. Sem etiqueta e sem cor (item 15). */

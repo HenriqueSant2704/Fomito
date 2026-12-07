@@ -22,12 +22,8 @@ test('Lote 11: correções da revisão dos lotes 9 e 10', { skip: pular }, async
   const { bebida, lanche, restaurar } = await prepararFrente(db, loja);
   t.after(restaurar);
   await abrirGaveta(s, 0);
-  const { estado } = require('../src/estado');
-  const relatorio = async () => {
-    let e;
-    await estado({ query: { v: '' }, usuario: { nome: 'Dono', usuario: 'dono', perfil: 'admin' }, cliente: null, get: () => '', ip: '127.0.0.1' }, { json: (x) => { e = x; } });
-    return e.relatorio;
-  };
+  /* Visão geral redesenhada (07/12): o tempo de preparo vem de GET /api/visao-geral (src/visao-geral.js) */
+  const relatorio = async () => ({ hoje: (await require('../src/visao-geral').visaoGeral({ periodo: 'hoje' }, { nome: 'Dono', usuario: 'dono', perfil: 'admin' })).numeros });
 
   await t.test('1. tempo médio de preparo: a parte sem cozinha (mesa) e o pedido aceito já pronto não entram', async () => {
     await s.lancarNaComanda(4, [{ id: bebida.id, qtd: 2 }], { por: 'garcom', nome: 'Mesa quatro', quem: 'Leo', usuario: LEO });

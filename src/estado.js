@@ -162,98 +162,8 @@ async function calcularClientes() {
   });
 }
 
-/** Números da Visão geral: hoje, ontem, o gráfico (hoje por hora, 7 e 30 dias), categorias e mais vendidos. */
-const DIAS_CURTOS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
-const dataCurta = (d) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
-async function relatorio(cardapio) {
-  const inicio = inicioDoDia(29); // o gráfico do mês volta 30 dias (hoje incluído)
-  const { rows: pedidos } = await db.query(`SELECT dados, total, status, modo, criado_em FROM pedidos WHERE status <> 'cancelado' AND criado_em >= $1`, [inicio]);
-  const { rows: comandas } = await db.query('SELECT dados, total, aberta, aberta_em, fechada_em FROM comandas WHERE (fechada_em >= $1 AND NOT (dados ? \'cancelada\')) OR aberta', [inicio]);
-  const dia = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x.getTime(); };
-  const hoje = inicioDoDia().getTime();
-  const ontem = inicioDoDia(1).getTime();
-
-  /* Faturamento = o que já foi vendido e pago (pedido concluído, mesa fechada), igual ao caixa.
-     Antes entravam também pedidos ainda na cozinha ou na rua e mesas abertas, e a Visão geral
-     não batia com o Caixa. O tempo de preparo continua contando todos, menos o que não passa pela cozinha
-     (Lote 10: rodada e pedido semCozinha já nascem ou ficam prontos na hora e puxariam a média para zero). */
-  const vendas = []; // { dia, valor, canal, itens: [{id, qtd, valor}] }
-  for (const p of pedidos) {
-    if (p.status !== 'concluido') {
-      if (p.dados.prontoEm && !p.dados.semCozinha) vendas.push({ dia: dia(p.criado_em), valor: 0, canal: null, concluido: false, preparo: (p.dados.prontoEm - p.dados.criadoEm) / 60000, itens: [], soPreparo: true });
-      continue;
-    }
-    /* Com desconto ou valor a mais no recebimento (item 20), vale o que foi cobrado, igual ao caixa */
-    vendas.push({ dia: dia(p.dados.entregueEm || p.criado_em), hora: new Date(p.dados.entregueEm || p.criado_em).getHours(), valor: p.dados.ajusteValor?.cobrado ?? Number(p.total), canal: p.modo === 'entrega' ? 'entrega' : p.dados.origem === 'frente' ? 'frente' : 'retirada', concluido: true,
-      preparo: p.dados.prontoEm && !p.dados.semCozinha ? (p.dados.prontoEm - p.dados.criadoEm) / 60000 : null,
-      itens: p.dados.itens.map(([id, qtd, , , preco]) => ({ id, qtd, valor: (preco || 0) * qtd })) });
-  }
-  for (const c of comandas) {
-    if (!c.aberta) vendas.push({ dia: dia(c.fechada_em), hora: new Date(c.fechada_em).getHours(), valor: c.dados.ajusteValor?.cobrado ?? Number(c.total), canal: 'local', concluido: true,
-      preparo: null, itens: c.dados.rodadas.flatMap((r) => r.itens.map((i) => ({ id: i.id, qtd: i.qtd, valor: i.preco * i.qtd }))) });
-    c.dados.rodadas.forEach((r) => { if (r.prontoEm && !r.semCozinha) vendas.push({ dia: dia(r.hora), valor: 0, canal: null, concluido: false, preparo: (r.prontoEm - r.hora) / 60000, itens: [], soPreparo: true }); });
-  }
-
-  const doDia = (d) => vendas.filter((v) => v.dia === d && !v.soPreparo);
-  const numeros = (d) => {
-    const lista = doDia(d);
-    const faturamento = arred(lista.reduce((s, v) => s + v.valor, 0));
-    const tempos = vendas.filter((v) => v.dia === d && v.preparo != null && v.preparo >= 0).map((v) => v.preparo);
-    return {
-      pedidos: lista.length, faturamento,
-      ticket: lista.length ? arred(faturamento / lista.length) : 0,
-      preparo: tempos.length ? Math.round(tempos.reduce((s, t) => s + t, 0) / tempos.length) : null,
-    };
-  };
-
-  /* Gráfico de faturamento: um ponto por dia (7 ou 30 dias) ou por hora (hoje).
-     Cada ponto leva o rótulo do eixo, o texto da bolinha (data/hora), o valor e quantas vendas. */
-  const pontoDoDia = (i) => {
-    const d = inicioDoDia(i);
-    const lista = doDia(d.getTime());
-    const nome = i === 0 ? 'Hoje' : i === 1 ? 'Ontem' : DIAS_CURTOS[d.getDay()];
-    return { rotulo: i === 0 ? 'Hoje' : DIAS_CURTOS[d.getDay()], data: dataCurta(d), titulo: `${nome}, ${dataCurta(d)}`,
-      valor: arred(lista.reduce((s, v) => s + v.valor, 0)), vendas: lista.length };
-  };
-  const dias = (n) => Array.from({ length: n }, (_, k) => pontoDoDia(n - 1 - k));
-  const semana = dias(7);
-  const mes = dias(30);
-  /* Hoje por hora: da abertura (ou da 1ª venda, se veio antes) até a hora atual */
-  const vendasHoje = doDia(hoje);
-  const agoraH = new Date().getHours();
-  const abreH = /^(\d{1,2}):/.test(cardapio.lanchonete?.abre || '') ? Number(cardapio.lanchonete.abre.split(':')[0]) : 0;
-  const de = Math.min(abreH, agoraH, ...vendasHoje.map((v) => v.hora));
-  const ate = Math.max(agoraH, de + 1);
-  const porHora = [];
-  for (let h = de; h <= ate; h++) {
-    const lista = vendasHoje.filter((v) => v.hora === h);
-    porHora.push({ rotulo: `${h}h`, data: `${h}h`, titulo: `Hoje, das ${h}h às ${h + 1}h`, valor: arred(lista.reduce((s, v) => s + v.valor, 0)), vendas: lista.length });
-  }
-
-  const itensHoje = doDia(hoje).flatMap((v) => v.itens);
-  const porCategoria = {};
-  const porProduto = {};
-  for (const i of itensHoje) {
-    const cat = cardapio.produtos.find((p) => p.id === i.id)?.cat || 'outros';
-    porCategoria[cat] = (porCategoria[cat] || 0) + i.valor;
-    porProduto[i.id] = (porProduto[i.id] || 0) + i.qtd;
-  }
-  const totalCat = Object.values(porCategoria).reduce((s, v) => s + v, 0);
-  const categorias = cardapio.categorias.map((c) => [c.nome, totalCat ? Math.round((porCategoria[c.id] || 0) * 100 / totalCat) : 0]);
-  /* Entrega, retirada/balcão (pedido) e mesa (comanda): antes a retirada contava como "No local".
-     Etapa 3 (decisão do dono): a venda da Frente de caixa é um canal próprio, fora da Retirada */
-  const canais = doDia(hoje).reduce((s, v) => { if (v.canal) s[v.canal] += v.valor; return s; }, { entrega: 0, retirada: 0, local: 0, frente: 0 });
-  const somaCanais = canais.entrega + canais.retirada + canais.local + canais.frente;
-
-  return {
-    hoje: numeros(hoje), ontem: numeros(ontem), semana, grafico: { hoje: porHora, semana, mes }, categorias,
-    entrega: somaCanais ? Math.round(canais.entrega * 100 / somaCanais) : 0,
-    local: somaCanais ? Math.round(canais.local * 100 / somaCanais) : 0,
-    retirada: somaCanais ? Math.round(canais.retirada * 100 / somaCanais) : 0,
-    frente: somaCanais ? Math.round(canais.frente * 100 / somaCanais) : 0,
-    maisVendidos: Object.entries(porProduto).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, qtd]) => [Number(id), qtd]),
-  };
-}
+/* Os números da Visão geral saíram daqui em 07/12 (redesenho): GET /api/visao-geral (src/visao-geral.js), com a mesma conta
+   do Total de vendas (src/caixa/vendas.js). Antes eram refeitos a cada 3 segundos para quem tinha a Visão geral. */
 
 /* "Os mais pedidos" do cardápio: os 5 produtos mais vendidos nos últimos 30 dias
    (entrega, balcão e mesas). Recalcula a cada 5 minutos. */
@@ -440,7 +350,6 @@ async function estado(req, res) {
   r.mesas = ve('tela.comandas', 'tela.frente') ? await loja.mesas() : [];
   /* sem o módulo (Produção): nada de estoque nas telas; itens do estoque: avisos de estoque baixo, venda rápida e a página Estoque */
   r.estoque = loja.estoqueLigado() && ve('tela.estoque') ? await estoque.listarItens() : [];
-  if (permissoes.pode(u, 'tela.visao_geral')) r.relatorio = await relatorio(atual.cardapio);
   res.json(r);
 }
 

@@ -21,6 +21,8 @@ const SUFIXO = String(Date.now()).slice(-6);
    garcom (garçom, atendente e admin), motoboy (motoboy e admin). */
 const TABELA = [
   ['GET /estado',                                        'publica', 'publica'],
+  /* Visão geral redesenhada (07/12): os números saíram do /estado (antes iam só para quem tinha a Visão geral; o atendente migrado não tem) */
+  ['GET /visao-geral',                                   'admin', 'pode tela.visao_geral'],
   ['POST /login',                                        'publica', 'publica'],
   ['POST /logout',                                       'publica', 'publica'],
   ['POST /conta/senha',                                  'logado', 'perfis admin,atendente,garcom,motoboy'],
@@ -463,11 +465,15 @@ test('permissões · lote 2 (banco e rotas de verdade)', { skip: pular }, async 
 
   await t.test('atendente migrado: as respostas são as de hoje (amostra pelas rotas de verdade)', async () => {
     const e = await chamar('GET', '/estado', atendente);
-    assert.equal(e.corpo.relatorio, undefined, 'sem Visão geral');
+    assert.equal(e.corpo.relatorio, undefined, 'o /estado não leva os números da Visão geral (07/12)');
+    assert.equal((await chamar('GET', '/visao-geral', atendente)).status, 403, 'sem Visão geral');
     assert.ok(e.corpo.caixa.novo.caixas.every((k) => k.atendente), 'só os caixas do atendente');
     assert.ok(e.corpo.caixa.novo.caixas.some((k) => typeof k.saldo === 'number'), 'com saldo');
     const ea = await chamar('GET', '/estado', admin);
-    assert.ok(ea.corpo.relatorio, 'o administrador vê a Visão geral');
+    assert.equal(ea.corpo.relatorio, undefined);
+    const vg = await chamar('GET', '/visao-geral', admin);
+    assert.equal(vg.status, 200);
+    assert.equal(typeof vg.corpo.numeros.faturamento, 'number', 'o administrador vê a Visão geral');
     assert.ok(ea.corpo.caixa.novo.caixas.some((k) => !k.atendente), 'o administrador vê todos os caixas');
     const contas = await chamar('GET', '/financeiro/contas', atendente);
     assert.equal(contas.status, 200);
@@ -571,7 +577,7 @@ test('permissões · lote 2 (banco e rotas de verdade)', { skip: pular }, async 
     const cookie = await pessoa('atendente', id);
     const e = await chamar('GET', '/estado', cookie);
     const ea = await chamar('GET', '/estado', admin);
-    assert.ok(e.corpo.relatorio, 'Visão geral');
+    assert.equal((await chamar('GET', '/visao-geral', cookie)).status, 200, 'Visão geral (07/12: GET /visao-geral)');
     assert.deepEqual(Object.keys(e.corpo.config).sort(), Object.keys(ea.corpo.config).sort(), 'a configuração completa, como o administrador');
     assert.deepEqual(e.corpo.cardapio, ea.corpo.cardapio, 'o cardápio completo (com a ficha técnica)');
     const ec = await chamar('GET', '/estado', atendente);
