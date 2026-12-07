@@ -5727,3 +5727,88 @@ A revisão independente aprovou o crédito, menos um ponto. Compras A e B; o cli
 - `test/convenio-credito.test.js`: os cenários do revisor (R$ 57, com o caixa igual, o desconto ainda no acerto, a lista, o fechamento e o comprovante do acerto seguinte); o acerto só com desconto (crédito 0); o caso da Frente do dia completo (R$ 10,00); a tela e o texto com "Já usado em compras", "sem crédito" e o desconto que voltou.
 - Os cenários do revisor rodaram contra esta versão: `credito.test.js` (4 de 4, o primeiro agora dá 5700 = 5700) e o dia completo (com a conferência do convênio trocada para o crédito de R$ 10,00, numa cópia: o original esperava o devido de −14,66, que era o erro).
 - Suíte: **881 testes, todos passando** (eram 878).
+
+## Visão geral e Relatórios redesenhados (07/12)
+
+Decisão do dono (seção 26 do `PLANO-CAIXA-E-CONFIGURACOES.md`, "Visão geral e Relatórios: proposta aprovada"), seguindo o mockup aprovado (os números do mockup eram exemplo). Branch `painel-dados`, a partir da `qualidade` em `da1539b`.
+
+### Visão geral
+
+- **Faixa "Agora"** (do `/estado`, que a tela já recebe): **Novos** (o mais antigo há quanto tempo), **Em preparo** (média), **Prontos** (entrega, retirada, mesa), **Em rota** (com qual motoboy), **Mesas abertas** (de quantas) e **Contas pedidas** (a primeira mesa e há quanto tempo). Tocar abre a tela já no lugar: Pedidos na coluna certa (com um destaque rápido), Comandas. Cada item só aparece para quem vê a tela de destino (Pedidos ou Comandas).
+- **Alertas** embaixo, só quando existem: convênios com **"Fechamento chegou"** (quantos e a soma; abre Convênios já nesse filtro; só para quem vê Convênios), **caixa aberto de dia anterior** (abre Caixas; só para quem vê Caixas) e **conta pedida** (abre Comandas).
+- **Período único**: Hoje, Ontem, 7 dias e 30 dias, para todos os números. Fica lembrado por pessoa neste computador (`fomito.visaoGeral.<usuário>`); o período do gráfico antigo (`fomito.periodoGrafico`) vira o da tela na primeira vez.
+- **Comparação**: com o mesmo período da semana anterior. Hoje × o mesmo dia da semana passada **até a mesma hora** (o dia inteiro fica na linha do gráfico); Ontem × o mesmo dia da semana passada; 7 e 30 dias × os 7 e os 30 dias anteriores.
+- **Números**: Faturamento, Pedidos, Ticket médio e Tempo de preparo, cada um com ▲/▼ verde ou vermelho pelo que é bom (no tempo de preparo, subir é ruim e a variação vai em minutos), a minilinha de tendência e uma linha curta embaixo (o valor da comparação; os pedidos por canal; o pico do preparo). Tocar abre **Relatórios › Vendas** no mesmo período (Hoje e 7 dias como os chips de lá; Ontem e 30 dias como datas).
+- **Gráfico de faturamento**: por hora em Hoje e Ontem, por dia em 7 e 30 dias, com a linha tracejada da comparação. Passando o mouse ou tocando: o valor e os pedidos do ponto e os da comparação.
+- **Por canal**, em R$ e %: Entrega, Retirada, Mesa e Frente de caixa (a barra e a lista); embaixo, **Descontos dados**, **Serviço da mesa** e **Cancelados** (quantidade e R$).
+- **Categorias** em R$ e % (as 5 primeiras, com **ver todas**, que abre Relatórios › Vendas) e **Mais vendidos** (alterna Quantidade e Valor; a escolha fica lembrada).
+- **"Últimos pedidos" saiu.** No lugar, a linha **Caixas**: o saldo de cada caixa pelas mesmas regras e números da página Caixas (`saldoMostrado`: o dinheiro nas gavetas, bolsas e cofre; o saldo inteiro nas contas e maquininhas), só para quem vê os saldos, com **abrir Caixas**.
+- Os números chegam de `GET /api/visao-geral`, pedidos quando a página abre, quando muda o período, quando entra ou sai uma venda e a cada minuto com a página aberta. Antes eram refeitos a cada 3 segundos no `/estado` para quem tinha a Visão geral.
+
+### Relatórios em 4 abas
+
+- **Vendas** (Quanto vendi, de quê e como pagaram), **Caixa** (Onde está o dinheiro), **A receber** (maquininhas e convênios) e **Equipe** (serviço, descontos e cancelamentos por pessoa).
+- **Filtro único no topo**, para todas as abas: período em chips (**Hoje**, **7 dias**, **Este mês**, **Mês passado**, **Período** com as datas), os caixas, **Comparar com o período anterior** (do mesmo tamanho, logo antes) e **Exportar** (o mesmo menu de Movimentações e Fechamentos: CSV e PDF de cada relatório da aba). Em A receber o período fica desligado (vai de hoje em diante).
+- O filtro fica lembrado por pessoa (`fomito.filtroRel.<usuário>`, agora com `v: 2`). **O filtro salvo das 9 abas antigas é convertido** na primeira vez: a aba antiga vira a nova (Categorias, Fluxo diário, Saldo e Sessões → Caixa na subseção certa; Formas e Descontos → Vendas; A receber → A receber; Serviço → Equipe; Clientes → Vendas › O que mais vendeu › Clientes), e o período "Ontem" (que não é chip agora) vira as datas de ontem.
+- **Cada aba**: números no topo com a variação (com "Comparar" ligado), um gráfico e as tabelas. Vendas: **Vendas por dia** (barras, com a linha tracejada do período anterior; alterna **Valor** e **Pedidos**). Caixa: o saldo no fim de cada dia. A receber: os próximos recebimentos por data.
+- **Detalhe ao tocar**: numa **janela lateral (folha)**, o mesmo jeito em todas: forma → as vendas daquela forma; categoria → os produtos; dia (barra ou linha) → as vendas do dia; garçom → as mesas dele; pessoa → os descontos e cancelamentos dela.
+- **Equipe** (novo): **Descontos e cancelamentos por pessoa** (descontos e acréscimos de quem cobrou ou corrigiu; pedidos cancelados e mesas liberadas sem conta, por quem cancelou), ao lado do Serviço por garçom.
+- **Permissões, como antes**: a página pede Relatórios e Ver saldos dos caixas (rotas `exigirTodas('tela.relatorios', 'caixa.saldos')`); sem Ver saldos, nenhum valor chega (só o ranking de clientes, para quem vê Clientes); o ranking de clientes só com `tela.clientes`; os convênios de A receber só com `tela.convenios`; a parte do serviço paga no convênio só com todos os caixas; Exportar pede "Exportar".
+
+### Antes → depois (nada some)
+
+| Antes | Depois |
+|---|---|
+| Relatórios › **Categorias** (fluxo de caixa realizado por categoria, por dia ou por mês) | Caixa › **Por categoria** (o mesmo, com Por dia/Por mês e Ignorar repasses) |
+| Relatórios › **Fluxo diário** (saldo no início + entradas − saídas = saldo no fim, o gráfico do saldo e o Dia a dia) | Caixa › **Fluxo diário** (a conta no topo, com a variação de entradas e saídas; o gráfico; o Dia a dia). A conta do topo aparece em todas as subseções do Caixa |
+| Relatórios › **Saldo** (saldo dos caixas no fim de uma data) | Caixa › **Saldo numa data** |
+| Relatórios › **Sessões** (Sessões fechadas, Sobras, Faltas, Resultado; a tabela de sessões; Sobras e faltas por pessoa) | Caixa › **Sessões e fechamentos** (os mesmos números e as duas tabelas) |
+| Relatórios › **Formas** (entradas por forma, com taxa e líquido, e as entradas sem forma) | Caixa › **Entradas por forma** (o mesmo). Novo em Vendas: **Formas de pagamento** só das vendas, com taxa, líquido e % |
+| Relatórios › **Descontos** (Descontos concedidos, Acréscimos cobrados, Diferença; a tabela com as correções de pagamento) | Vendas › **Descontos e acréscimos** (os três números no topo do cartão e a mesma tabela), mais o número **Descontos** no topo da aba e a linha do desconto devolvido (abaixo) |
+| Relatórios › **A receber** (A receber, Próximo recebimento, Fora: com devolução; a tabela por data) | **A receber** › Maquininhas e Pix (os mesmos números e a tabela), **Próximos recebimentos** (gráfico) e **Convênios** (Convênios em aberto, Fechamento chegou e a lista; só para quem vê Convênios) |
+| Relatórios › **Serviço** (por garçom: mesas, serviço, no caixa e no convênio) | Equipe › **Serviço por garçom** (o mesmo; tocar mostra as mesas) |
+| Relatórios › **Clientes** (ranking: Gasta mais, Pede mais, Mais frequente) | Vendas › O que mais vendeu › **Clientes** (só com a tela Clientes; sem Ver saldos, aparece sozinho) |
+| Visão geral › Pedidos, Faturamento, Ticket médio e Tempo de preparo de **hoje × ontem** | Os mesmos quatro números no **período escolhido × o mesmo período da semana anterior**, com a minilinha |
+| Visão geral › **Saldo dos caixas** (tabela com a situação e o total) | Linha **Caixas** (o saldo de cada um); a situação e o total ficam na página Caixas |
+| Visão geral › gráfico com período próprio (Hoje, 7 dias, 30 dias) | Gráfico do período da tela, com a comparação tracejada |
+| Visão geral › Vendas por categoria (% de hoje) e a divisão por canal (%) | **Categorias** e **Por canal** em R$ e %, no período |
+| Visão geral › **Últimos pedidos** | Sai (decisão do dono): a página Pedidos e a faixa Agora |
+| Visão geral › Mais vendidos hoje (quantidade) | **Mais vendidos** no período, por Quantidade ou Valor |
+
+### Desconto devolvido no convênio (decisão do dono)
+
+- O desconto que volta para a conta do cliente ao tirar um pedido de um convênio quitado com desconto (`estornoConvenio.descontoDevolvido`, revisão C1) entra como **linha negativa** no relatório de descontos, no período do estorno (o dia da loja em que o pedido foi tirado): "− R$ X devolvido ao tirar o pedido #N", com o cliente, a data do estorno e quem tirou.
+- Sai do total de descontos (tela, CSV e PDF; na exportação, a soma ganha "Já sem o desconto devolvido"), da Visão geral (Descontos dados) e de Vendas. Não está em caixa nenhum: entra só com todos os caixas, como o serviço pago no convênio.
+- Na Equipe, a linha devolvida não é desconto de ninguém: o "Descontos dados" por pessoa continua sendo o que cada um deu.
+
+### O que foi acrescentado no servidor
+
+- `src/caixa/vendas.js` (novo): as vendas de um período com a **mesma conta do Total de vendas** (os pagamentos remontados de `src/caixa/pagamentos.js`, as vendas no convênio no dia do turno e `contas-caixa.js` para descontos e correções): total, pedidos (cada venda uma vez), ticket, por forma (com a taxa), **por canal em R$**, descontos, acréscimos, serviço, taxas e líquido; categorias e produtos; tempo de preparo; **cancelados** (quantidade, R$ e quem cancelou); o desconto devolvido; pontos por dia e por hora; e o corte "até a mesma hora".
+- `src/visao-geral.js` (novo) e **`GET /api/visao-geral?periodo=hoje|ontem|7dias|30dias`** (`exigirPode('tela.visao_geral')`): os **períodos Ontem, 7 e 30 dias**, a **comparação com a semana anterior por hora e por dia**, o gráfico, o pico do preparo e o "Fechamento chegou" dos convênios (só com `tela.convenios`). O `/estado` não leva mais `relatorio`.
+- `src/caixa/relatorios.js`: os relatórios **`vendas`**, **`lista`** (as vendas de uma forma ou de um dia) e **`equipe`**; o `servico` com as mesas de cada garçom; o `receber` com os convênios (só com `tela.convenios`); o `descontos` com as linhas do desconto devolvido.
+- `src/caixa/relatorios-exportar.js`: CSV e PDF de **Vendas** e de **Equipe**; a linha negativa do desconto devolvido em Descontos. `src/caixa/exportar.js`: os nomes dos períodos como os chips ("Este mês", "Mês passado", "30 dias").
+
+### Medidas (Chromium sem janela, dados de exemplo)
+
+Todas as telas (Visão geral em Hoje, 7 e 30 dias; Relatórios em Vendas, Vendas com Produtos, as cinco subseções do Caixa, A receber, Equipe e os detalhes de forma e de pessoa):
+
+- **1280 px** e **1366 px**: sem rolar para o lado (largura da página = largura da janela), sem texto cortado. Visão geral com 1398 px de altura a 1280 e 1354 a 1366.
+- **390 px**: sem rolagem lateral da página. As tabelas viram cartões; as linhas de chips (período e subseções do Caixa) rolam dentro delas; a tabela Por categoria (uma coluna por dia) rola dentro do cartão, como antes. Nesta rodada: o alerta do convênio quebra a linha (a soma aparecia cortada), os números da Visão geral e dos Relatórios ficam sem o ícone no celular (o rótulo e a variação cabiam com corte) e a conta do Caixa vai em duas linhas (os quatro números cortavam).
+
+### Roteiro para o dono
+
+1. Abra a **Visão geral**. Confira a faixa **Agora** com os pedidos e as mesas do momento; toque em **Novos**: abre Pedidos na coluna Novos.
+2. Escolha **7 dias**. Os números, o gráfico, os canais e as categorias mudam juntos; a linha tracejada é a semana anterior. Saia e volte: continua em 7 dias.
+3. Toque no **Faturamento**: abre Relatórios › Vendas nos mesmos 7 dias, com o mesmo total.
+4. Em **Relatórios**, ligue **Comparar com o período anterior** e passe pelas 4 abas: os números mostram ▲/▼.
+5. Em Vendas, toque numa forma de pagamento, numa categoria e numa barra do gráfico; em Equipe, num garçom e numa pessoa: o detalhe abre na janela lateral.
+6. Toque em **Exportar** e baixe o CSV de Vendas e o PDF de Descontos e acréscimos.
+7. Num convênio quitado com desconto (ex.: compras de R$ 30 e R$ 60, pagou R$ 87 e ganhou R$ 3 de desconto), tire a compra de R$ 60. Em Relatórios › Vendas, com todos os caixas, a tabela de descontos mostra "− R$ 3,00 devolvido ao tirar o pedido #N" e o total de descontos cai R$ 3.
+
+### Testes
+
+- `test/visao-geral.test.js` (novo): a Visão geral bate com o Total de vendas do caixa (faturamento, por forma, descontos e serviço) e com os relatórios do caixa no mesmo período (Vendas, Descontos e Serviço); os canais em R$ (a soma dá o faturamento); os cancelados; categorias e mais vendidos; o gráfico por hora com a semana passada; Hoje × o mesmo dia da semana passada até a mesma hora; Ontem, 7 e 30 dias × o período anterior; o "Fechamento chegou" (só para quem vê Convênios); a rota pede a Visão geral e o `/estado` não leva mais os números.
+- `test/relatorios-abas.test.js` (novo): Vendas igual à Visão geral e ao Total de vendas; a lista de uma forma e de um dia; Equipe (serviço com as mesas; descontos e cancelamentos por pessoa); **o desconto devolvido** (acerto com R$ 3 de desconto, tirar um pedido devolve os R$ 3, a linha negativa e o total de descontos do período batendo com a conta do cliente); A receber com os convênios só para quem vê Convênios; as permissões; as exportações CSV e PDF de Vendas, Equipe e Descontos.
+- `test/telas-visao-relatorios.test.js` (novo, telas): o período lembrado por pessoa e o do gráfico antigo; cada item do Agora só para quem vê o destino e os alertas só quando existem; a variação (no preparo, subir é ruim) e a linha Caixas pelas regras da página Caixas; **a conversão do filtro das 9 abas antigas**; cada aba pede os seus relatórios e o período anterior tem o mesmo tamanho; o detalhe na mesma folha; sem cor em hex e filtros em `chip-forma`.
+- Atualizados, protegendo o mesmo de antes: `respostas-dono-0712-caixa` (o total de descontos ganhou `devolvido` e `qtdDevolvidos`, zerados ali), `dinheiro-final`, `etapa3-frente-venda`, `etapa3-lote11`, `etapa3-revisao-final`, `permissoes-lote2`, `telas-clientes-convenios` e `telas-final` (os números da Visão geral passaram do `/estado` para `GET /api/visao-geral`; as abas antigas viraram as novas).
+- Suíte: **912 testes, todos passando** (eram 881).

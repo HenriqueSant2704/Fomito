@@ -76,17 +76,20 @@ Guarde bem a senha de administrador. Se esquecer e não houver outro administrad
 
 ### 2.3 Toda semana e todo fim de mês
 1. **Histórico de fechamentos**: confira faltas e sobras; faça ajustes ou revisões quando for o caso.
-2. **Relatórios**: vendas, formas de pagamento (com a taxa e o líquido), descontos, sobras e faltas por pessoa, **A receber**, **Serviço** (por garçom) e o ranking de **Clientes**.
+2. **Relatórios**: **Vendas** (formas de pagamento com a taxa e o líquido, o que mais vendeu, canais e descontos), **Caixa** (fluxo, saldos, sessões e sobras e faltas por pessoa), **A receber** e **Equipe** (serviço por garçom, descontos e cancelamentos por pessoa).
 3. **Convênios**: toque em **Fechamento chegou** para ver quem ainda deve compras de antes do último fechamento e cobre (seção 2.13).
 4. **No fim do mês**, depois de conferir tudo: **Travar mês** (seção 2.7).
 
 ### 2.4 Visão geral
-Página inicial do administrador (e de quem tem "Visão geral (faturamento)" no perfil, como o Gerente). Mostra:
-- **Pedidos hoje**, **Faturamento hoje**, **Ticket médio** e **Tempo médio de preparo**, com a comparação com ontem. O tempo médio de preparo conta só o que passou pela cozinha: pedidos e itens que não vão para a cozinha (ex.: bebidas) ficam de fora;
-- o serviço da mesa conta como venda: entra no faturamento e no ticket médio;
-- **Saldo dos caixas**: cada caixa, a situação e o saldo atual, com o **Saldo total dos caixas**;
-- gráfico, **Vendas por categoria** (hoje) e a divisão **Entrega**, **Retirada**, **Mesas** e **Frente de caixa** (as vendas no balcão têm coluna própria, fora da Retirada);
-- **Últimos pedidos** (número, cliente com o tipo embaixo do nome, status e total) e **Mais vendidos hoje**.
+Página inicial do administrador (e de quem tem "Visão geral (faturamento)" no perfil, como o Gerente). Redesenhada em 07/12:
+- **Agora**: Novos, Em preparo, Prontos, Em rota, Mesas abertas e Contas pedidas, com uma linha curta embaixo. Toque para abrir a tela no lugar certo (Pedidos na coluna, Comandas). Cada item só aparece para quem vê a tela de destino.
+- **Alertas**, só quando existem: convênios com **Fechamento chegou** (com a soma; abre Convênios nesse filtro), caixa aberto de dia anterior e mesa que pediu a conta.
+- **Período**: **Hoje**, **Ontem**, **7 dias** ou **30 dias**. Vale para todos os números e fica lembrado para você. A comparação é com o mesmo período da semana anterior (em Hoje, até a mesma hora).
+- **Faturamento**, **Pedidos**, **Ticket médio** e **Tempo de preparo**, com ▲/▼ (verde quando é bom; no tempo de preparo, subir é ruim) e a minilinha. Toque num deles para abrir **Relatórios › Vendas** no mesmo período. O faturamento é o mesmo Total de vendas do caixa; o serviço da mesa conta como venda. O tempo de preparo conta só o que passou pela cozinha (bebidas e itens que não vão para a cozinha ficam de fora);
+- **Faturamento por hora** (Hoje e Ontem) ou **por dia** (7 e 30 dias), com a linha tracejada da comparação. Passe o mouse ou toque para ver o valor e os pedidos;
+- **Por canal** em R$ e %: **Entrega**, **Retirada**, **Mesa** e **Frente de caixa**; embaixo, os descontos dados, o serviço da mesa e os cancelados;
+- **Categorias** (as 5 primeiras, em R$ e %; **ver todas** abre Relatórios › Vendas) e **Mais vendidos** (por **Quantidade** ou **Valor**);
+- **Caixas**: o saldo de cada caixa, igual à página Caixas, só para quem vê os saldos (**abrir Caixas** para a situação e o total). "Últimos pedidos" saiu: veja a página Pedidos.
 
 ### 2.5 Pausar a loja
 No topo do painel há o interruptor **Recebendo pedidos**.
@@ -145,25 +148,33 @@ Caixas › **Histórico de fechamentos**.
 5. Precisa mexer num mês travado: **Destravar** (o motivo é obrigatório), faça a correção e trave de novo.
 
 ### 2.8 Relatórios
-Menu › **Relatórios**. No perfil, os relatórios pedem "Relatórios" e "Ver saldos dos caixas". As nove abas ficam numa linha (os nomes são curtos desde 07/12):
-- **Categorias**: o fluxo por categoria, por dia ou por mês;
-- **Fluxo diário**;
-- **Saldo**: o saldo dos caixas no fim de uma data;
-- **Sessões**: sessões e fechamentos (inclui **Sobras e faltas por pessoa**: a falta da bolsa é do responsável por ela; a da gaveta, de quem fechou);
-- **Formas**: as entradas por forma de pagamento:
-  - cada forma com taxa mostra a linha "Taxa · líquido";
-  - no fim, **Taxas das formas** e **Líquido das formas**;
-  - a exportação tem as colunas Bruto, Taxa e Líquido e a soma "Total das formas − Taxas = Líquido";
-- **Descontos** (vendas cobradas com outro valor). A correção de valor de um pagamento também entra, com a etiqueta "Correção de pagamento", o valor do pedido e o pago antes. Na exportação, o motivo começa por "Correção de pagamento (pago antes R$ …):". Nos totais, a correção para cima abate primeiro o desconto da venda e só o que passar do valor do pedido vira acréscimo; cada venda conta uma vez. A mesa redividida e a troca só de forma não entram. Na página de um dia do Histórico, o bloco **Descontos e acréscimos** e o "já com R$ … de desconto" somam do mesmo jeito;
-- **A receber**: o que as vendas com prazo ainda vão depositar, de hoje em diante.
-  - No topo: **A receber** (o líquido, com o bruto e as taxas embaixo) e **Próximo recebimento** (valor e data).
-  - A tabela: Previsto, Forma, Caixa, Vendas, Bruto, Taxa e Líquido.
-  - O período não vale nesta aba (a barra de filtros mostra só os caixas; a explicação aparece ao passar o mouse na aba); o filtro de caixas vale.
-  - Venda desfeita, cancelada ou corrigida sai sozinha;
-- **Serviço**: o serviço por garçom. Garçom, Mesas e Serviço no período, com a parte "no caixa" e a parte "no convênio" de cada garçom. A parte paga no convênio só entra com todos os caixas escolhidos (o convênio não está em caixa nenhum). Com parte dos caixas, aparece "A parte paga no convênio aparece só com todos os caixas.".
-- **Clientes**: o **Ranking dos clientes**, os 5 que mais gastam (**Gasta mais**), mais pedem (**Pede mais**) ou mais pediram nos últimos 60 dias (**Mais frequente**). Toque no nome para abrir a ficha. Esta aba não usa caixa nem período e aparece só para quem também tem a tela **Clientes** no perfil (a lista de clientes só chega a quem vê Clientes, Frente de caixa ou Pedidos).
+Menu › **Relatórios**. No perfil, os relatórios pedem "Relatórios" e "Ver saldos dos caixas". Desde 07/12 são **4 abas** (as 9 de antes estão dentro delas; o filtro que você tinha salvo é convertido sozinho).
 
-Escolha o período e os caixas. **Ignorar repasses** tira do cálculo o dinheiro que só passou de um caixa para outro. Exporte em **CSV** ou **PDF**.
+**Filtro no topo, o mesmo para todas as abas** (fica lembrado para você): o período (**Hoje**, **7 dias**, **Este mês**, **Mês passado** ou **Período**, com as datas), os caixas, **Comparar com o período anterior** (do mesmo tamanho, logo antes: os números ganham ▲/▼) e **Exportar** (CSV ou PDF de cada relatório da aba).
+
+Cada aba tem os números no topo, um gráfico e as tabelas. **Toque numa linha** (ou numa barra) para ver o detalhe na janela lateral.
+
+- **Vendas** (quanto vendi, de quê e como pagaram):
+  - no topo: Vendas, Taxas, Líquido, Descontos e Ticket médio (o mesmo Total de vendas do caixa e da Visão geral);
+  - **Vendas por dia** (alterne **Valor** e **Pedidos**; a linha tracejada é o período anterior). Toque numa barra: as vendas do dia;
+  - **Formas de pagamento**: vendas, taxa, líquido e %. Toque numa forma: as vendas nela;
+  - **O que mais vendeu**: **Categorias** (toque: os produtos), **Produtos** e **Clientes** (o ranking: **Gasta mais**, **Pede mais** e **Mais frequente**; toque no nome para abrir a ficha. Aparece só para quem também tem a tela **Clientes**);
+  - **Por canal**: Entrega, Retirada, Mesa e Frente de caixa, com pedidos e ticket; o serviço da mesa, os acréscimos e os cancelados;
+  - **Descontos e acréscimos** (vendas cobradas com outro valor). A correção de valor de um pagamento também entra, com a etiqueta "Correção de pagamento", o valor do pedido e o pago antes. Na exportação, o motivo começa por "Correção de pagamento (pago antes R$ …):". Nos totais, a correção para cima abate primeiro o desconto da venda e só o que passar do valor do pedido vira acréscimo; cada venda conta uma vez. A mesa redividida e a troca só de forma não entram. Na página de um dia do Histórico, o bloco **Descontos e acréscimos** e o "já com R$ … de desconto" somam do mesmo jeito;
+  - **Desconto devolvido**: quando você tira um pedido de um convênio já quitado com desconto, a parte do desconto que volta para a conta do cliente aparece como linha negativa ("− R$ 3,00 devolvido ao tirar o pedido #N"), no dia em que o pedido foi tirado, e sai do total de descontos. Ela só aparece com todos os caixas (o convênio não está em caixa nenhum).
+- **Caixa** (onde está o dinheiro): no topo, saldo no início + entradas − saídas = saldo no fim, e o gráfico do saldo no fim de cada dia. Escolha a parte:
+  - **Fluxo diário** (dia a dia);
+  - **Por categoria**: o fluxo por categoria, por dia ou por mês;
+  - **Entradas por forma**: tudo o que entrou nos caixas por forma; cada forma com taxa mostra "Taxa · líquido"; no fim, **Taxas das formas** e **Líquido das formas**; a exportação tem as colunas Bruto, Taxa e Líquido e a soma "Total das formas − Taxas = Líquido";
+  - **Saldo numa data**: o saldo dos caixas no fim de uma data;
+  - **Sessões e fechamentos** (inclui **Sobras e faltas por pessoa**: a falta da bolsa é do responsável por ela; a da gaveta, de quem fechou).
+  - **Ignorar repasses** tira do cálculo o dinheiro que só passou de um caixa para outro.
+- **A receber** (de hoje em diante: o período não vale nesta aba; o filtro de caixas vale):
+  - **Maquininhas e Pix**: o que as vendas com prazo ainda vão depositar (o líquido, com o bruto e as taxas), o **Próximo recebimento**, o gráfico dos próximos recebimentos e a tabela (Previsto, Forma, Caixa, Vendas, Bruto, Taxa e Líquido). Venda desfeita, cancelada ou corrigida sai sozinha;
+  - **Convênios** (para quem vê Convênios): o que está em aberto, o **Fechamento chegou** e a lista dos clientes que devem.
+- **Equipe**:
+  - **Serviço por garçom**: Garçom, Mesas e Serviço no período, com a parte "no caixa" e a parte "no convênio". A parte paga no convênio só entra com todos os caixas escolhidos (o convênio não está em caixa nenhum). Toque no garçom: as mesas dele;
+  - **Descontos e cancelamentos por pessoa**: os descontos e acréscimos de quem cobrou e os pedidos e mesas cancelados por quem cancelou. Toque na pessoa: os descontos e cancelamentos dela.
 
 ### 2.9 Equipe e perfis
 Iniciais (no topo) › **Equipe**. Só o administrador cria, edita e exclui acessos e perfis. Quem tem "Ver a equipe" no perfil vê a mesma tabela de Pessoas, sem os botões (nome, usuário e tipo; quem é de um perfil aparece como "Painel").
@@ -323,7 +334,7 @@ Quem não tem "Configurações" não vê a página. Links antigos para "Configur
   - A saída acompanha a venda: corrigir ou desfazer a venda corrige ou desfaz a taxa junto. Ela não se cancela sozinha ("Acompanha a venda: corrija ou desfaça o pagamento.").
   - No fechamento, a conferência da maquininha continua pelo valor bruto (o extrato). A janela mostra "Taxas descontadas: R$ Y. O destino recebe o valor já sem as taxas.", e o destino se chama **Destino do cartão, do Pix e dos vales**. Quem fecha às cegas não vê as taxas: vê "O cartão e o Pix seguem para o destino definido pelo administrador.".
   - Trocar o modo vale para as próximas vendas. Uma correção na mesma forma segue o modo e a taxa da época da venda.
-- **Mostrar só nos relatórios** (o caixa fica com o valor bruto). A taxa aparece só em Relatórios › Formas de pagamento e A receber.
+- **Mostrar só nos relatórios** (o caixa fica com o valor bruto). A taxa aparece só em Relatórios (Vendas › Formas de pagamento, Caixa › Entradas por forma e A receber).
 
 **A receber na página Caixas:** em cada caixa com vendas a prazo, embaixo do saldo, aparece "A receber R$ X · próximo R$ Y em dd/mm". O detalhe está em Relatórios › A receber (seção 2.8). Só mostra; o saldo e o fechamento não mudam. Quem não tem "Ver saldos dos caixas" não vê esses valores.
 
@@ -391,7 +402,7 @@ Use um número exclusivo da loja, não um WhatsApp pessoal. Em **Mensagens autom
   - Toque na linha para abrir a ficha, com pedidos, endereços e contato. As compras na Frente de caixa aparecem como "Frente de caixa", com a forma de pagamento.
   - **Conta do cliente no cardápio:** para criar a conta, o cliente informa o código de 6 números que chega no WhatsApp dele (sem o WhatsApp da loja conectado, o código não chega). Em **Meus pedidos**, a conta mostra só o que foi feito depois de criada. O cliente que a loja cadastrou sem senha e que cria a senha com o código do primeiro acesso vê todos os pedidos, e o cliente que a loja cadastra em **Novo cliente** (ou em "Cadastrar este cliente?" da Frente de caixa) também. A ficha do painel mostra sempre todos os pedidos do celular.
   - Na aba Reativar: escolha **Sumidos** ou **Em risco**, marque quem recebe e toque em **Enviar mensagem** (permissão "Mensagem a clientes sumidos"). A mensagem automática ficou para a próxima etapa.
-  - O ranking dos clientes (o antigo pódio) fica em **Relatórios › Clientes** (seção 2.8).
+  - O ranking dos clientes (o antigo pódio) fica em **Relatórios › Vendas › O que mais vendeu › Clientes** (seção 2.8).
 - **Convênios:** no topo, **Conveniados**, **Em aberto nos convênios** (a soma do que os conveniados devem; não confundir com o "A receber" das maquininhas), **Perto do limite** e **Fechamento chegou**. Os dois últimos filtram a lista com um toque.
   - Filtros: **Todos**, **Com saldo** (deve algo), **Perto do limite** (usou 90% ou mais), **Fechamento chegou** e **Desativados**, com a quantidade de cada um. Ao lado, a busca e **Novo convênio** (cliente que compra agora e paga no fechamento: empresa, limite, dia do fechamento).
   - **Fechamento chegou:** o cliente ainda deve compras feitas até o último dia de fechamento. Ex.: fechamento dia 5 e hoje 07/12: as compras até 05/12 que ainda não foram pagas. Os pagamentos abatem primeiro as compras mais antigas. Na coluna Fechamento, embaixo do dia, aparece em vermelho quanto falta pagar dessas compras.
@@ -444,7 +455,7 @@ Use um número exclusivo da loja, não um WhatsApp pessoal. Em **Mensagens autom
 | **Garçom ou motoboy não recebe os avisos** | Peça para abrir **Detalhes** no quadro de avisos e tocar em **Enviar aviso de teste**. Com a tela bloqueada, o aviso só chega ao desbloquear: use **Manter a tela acesa**. No iPhone, só com o app aberto. |
 | **"O caixa de ontem não foi fechado"** | Feche o caixa de ontem e abra o de hoje, ou **Juntar com o de hoje**. |
 | **Não fecha o último caixa** | Ainda há pedido ou mesa em aberto. A janela lista cada um com **Ver**: conclua ou cancele. |
-| **Diferença grande na bolsa de um motoboy** | Veja as entregas dele no dia (Histórico de fechamentos › o dia › bolsas) e em Relatórios › Sobras e faltas por pessoa. |
+| **Diferença grande na bolsa de um motoboy** | Veja as entregas dele no dia (Histórico de fechamentos › o dia › bolsas) e em Relatórios › Caixa › Sessões e fechamentos (Sobras e faltas por pessoa). |
 | **"Nova versão do sistema. Toque para atualizar."** | Toque em **Atualizar** quando terminar o que está fazendo. Peça o mesmo à equipe. |
 | **Sem internet** | Veja a seção 1. Depois, confira Concluídos e Movimentações. |
 

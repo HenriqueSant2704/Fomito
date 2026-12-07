@@ -166,7 +166,8 @@ test('respostas do dono de 07/12 · caixa e relatório (servidor)', { skip: pula
     /* C1: as duas linhas (−50 da venda, +40 da correção) dão R$ 10 de desconto e nada de acréscimo */
     assert.deepEqual(de(c1).map((x) => [x.diferenca, !!x.correcao]).sort(), [[-5000, false], [4000, true]].sort());
     /* Totais por venda (R1 e R2): a = 15, c1 = 10 de desconto; b = 10 de acréscimo; cada venda conta uma vez */
-    assert.deepEqual(r.totais, { descontos: 2500, qtdDescontos: 2, aMais: 1000, qtdAMais: 1 });
+    /* 07/12 (Relatórios em 4 abas): o total ganhou o desconto devolvido no convênio (nenhum aqui) */
+    assert.deepEqual(r.totais, { descontos: 2500, qtdDescontos: 2, devolvido: 0, qtdDevolvidos: 0, aMais: 1000, qtdAMais: 1 });
     /* R3: a conta da página do dia (ajustes + efeito das correções) dá o mesmo total */
     const movs = await pagamentosAbertos(db);
     const doDia = movs.filter((x) => !x.desfeita && x.ajuste?.diferenca < 0).reduce((s2, x) => s2 - x.ajuste.diferenca, 0)

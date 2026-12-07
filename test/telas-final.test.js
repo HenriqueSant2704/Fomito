@@ -62,9 +62,9 @@ test('16 · fechamento: os totais por forma vêm arredondados', () => {
 test('telas: o que a revisão final mudou', () => {
   const painel = ler('public/painel/painel.js');
   const css = ler('public/painel/painel.css');
-  /* 1 · Últimos pedidos sem a coluna Tipo (o tipo vai embaixo do nome) */
-  assert.match(painel, /<th>Pedido<\/th><th>Cliente<\/th><th>Status<\/th><th class="dir">Total<\/th>/);
-  assert.match(css, /\.ult-cliente__nome \{[^}]*text-overflow: ellipsis/);
+  /* 1 · "Últimos pedidos" saiu da Visão geral no redesenho de 07/12: no lugar, a linha Caixas com o saldo de cada caixa */
+  assert.doesNotMatch(painel + ler('public/painel/visao-geral.js'), /<h3>Últimos pedidos<\/h3>/);
+  assert.match(ler('public/painel/visao-geral.js'), /function linhaCaixasVg\(\)/);
   /* 2 · Detalhe do pedido: os botões descem de linha */
   assert.match(css, /\.acoes-pedido \{ flex-wrap: wrap; \}/);
   /* 5 · Pedidos: as 5 colunas inteiras a partir de 1240 px (1280 com a barra de rolagem) */
@@ -73,7 +73,7 @@ test('telas: o que a revisão final mudou', () => {
   /* 7 · Relatórios: nenhuma frase de aba na barra de filtros (a explicação fica no title da aba) */
   const rel = ler('public/painel/relatorios.js');
   assert.doesNotMatch(rel, /<span class="pequeno fraco">\$\{f\.aba === "saldos"/);
-  assert.match(rel, /\["sessoes", "relogio", "Sessões", "Cada sessão/);
+  assert.match(rel, /\["sessoes", "Sessões e fechamentos", "Cada sessão/); // 07/12: subseção da aba Caixa, a explicação no title
   /* 8 · "Balcão" virou "Retirada" */
   const caixa = ler('public/painel/caixa.js');
   assert.doesNotMatch(caixa, /Balcão e retirada|nome: "Balcão"/);

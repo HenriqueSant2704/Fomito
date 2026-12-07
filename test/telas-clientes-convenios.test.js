@@ -113,6 +113,7 @@ function contexto({ permissoes = [], clientes = [] } = {}) {
     guardado,
   };
   ctx.finEsc = (t) => String(t ?? '').replace(/</g, '&lt;');
+  ctx.diaLocal = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
   return vm.createContext(ctx);
 }
 const rodar = (ctx, arquivo) => vm.runInContext(ler(arquivo), ctx, { filename: arquivo });
@@ -127,22 +128,24 @@ const CLIENTES = [
   { telefone: '4', nome: 'Davi', segmento: 'risco', pedidos: 4, gasto: 120, ticket: 30, ultimoTs: 3000, ultimo: 'Há 20 dias', diasSem: 20, ultimos60: 1 },
 ];
 
-test('Relatórios › Clientes: o ranking só aparece para quem vê Clientes', () => {
-  /* Só Relatórios: a lista de clientes não vem do servidor, então a aba não aparece */
-  const so = contexto({ permissoes: ['tela.relatorios'], clientes: CLIENTES });
+test('Relatórios › Vendas › Clientes: o ranking só aparece para quem vê Clientes', () => {
+  /* Só Relatórios: a lista de clientes não vem do servidor, então a opção Clientes de "O que mais vendeu" não aparece */
+  const so = contexto({ permissoes: ['tela.relatorios', 'caixa.saldos'], clientes: CLIENTES });
   rodar(so, 'painel/relatorios.js');
-  assert.equal(avaliar(so, 'relAbas().some(([id]) => id === "clientes")'), false);
+  assert.equal(avaliar(so, 'relMaisOpcoes().some(([id]) => id === "clientes")'), false);
+  /* O filtro salvo da aba antiga Clientes vira Vendas › Clientes; sem a permissão, volta para Categorias */
   so.localStorage.setItem('fomito.filtroRel.ana', JSON.stringify({ aba: 'clientes' }));
-  assert.equal(avaliar(so, 'abaRelValida()'), 'categorias', 'a aba lembrada sem permissão volta para a primeira');
+  assert.equal(avaliar(so, 'abaRelValida()'), 'vendas');
+  assert.equal(avaliar(so, 'filtroRel().mais'), 'categorias', 'a opção lembrada sem permissão volta para a primeira');
 
-  const com = contexto({ permissoes: ['tela.relatorios', 'tela.clientes'], clientes: CLIENTES });
+  const com = contexto({ permissoes: ['tela.relatorios', 'caixa.saldos', 'tela.clientes'], clientes: CLIENTES });
   rodar(com, 'painel/relatorios.js');
-  assert.equal(avaliar(com, 'relAbas().some(([id]) => id === "clientes")'), true);
-  /* Rótulos curtos (revisão de 07/12): as nove abas cabem numa linha no notebook; os guias usam os mesmos nomes */
-  assert.deepEqual(valor(com, 'relAbas().map(([, , nome]) => nome)'), ['Categorias', 'Fluxo diário', 'Saldo', 'Sessões', 'Formas', 'Descontos', 'A receber', 'Serviço', 'Clientes']);
-  assert.ok(ler('painel/painel.css').includes('.secao[data-secao="relatorios"] > .abas { flex-wrap: wrap;'),'se não couberem, quebram em vez de rolar escondidas');
+  assert.equal(avaliar(com, 'relMaisOpcoes().some(([id]) => id === "clientes")'), true);
+  /* Redesenho de 07/12: as quatro abas que são perguntas */
+  assert.deepEqual(valor(com, 'relAbas().map(([, nome]) => nome)'), ['Vendas', 'Caixa', 'A receber', 'Equipe']);
   com.localStorage.setItem('fomito.filtroRel.ana', JSON.stringify({ aba: 'clientes' }));
-  assert.equal(avaliar(com, 'abaRelValida()'), 'clientes');
+  assert.equal(avaliar(com, 'abaRelValida()'), 'vendas');
+  assert.equal(avaliar(com, 'filtroRel().mais'), 'clientes');
   /* Os 5 primeiros de cada critério (só quem tem valor) */
   assert.deepEqual(valor(com, 'topClientesRel(Fomito.clientes.lista(), "gasto").map((c) => c.nome)'), ['Bruno', 'Ana', 'Davi']);
   assert.deepEqual(valor(com, 'topClientesRel(Fomito.clientes.lista(), "pedidos").map((c) => c.nome)'), ['Ana', 'Davi', 'Bruno']);
@@ -151,11 +154,13 @@ test('Relatórios › Clientes: o ranking só aparece para quem vê Clientes', (
   assert.match(html, /Ranking dos clientes/);
   assert.match(html, /data-ranking-rel="gasto"/);
   assert.match(html, /data-cliente-rel="2"/);
-  /* A aba Clientes não vai ao servidor nem mostra os filtros de caixa e período */
+  /* O ranking não vai ao servidor (vem de Fomito.clientes.lista) e abre a ficha só para quem vê Clientes */
   const fonte = ler('painel/relatorios.js');
-  assert.match(fonte, /if \(faltaData\(\) \|\| abaRelValida\(\) === "clientes"\) \{ rel\.dados = null; return; \}/);
-  assert.match(fonte, /\$\{f\.aba === "clientes" \? "" : filtrosRel\(\)\}/);
+  assert.match(fonte, /const top = topClientesRel\(Fomito\.clientes\.lista\(\), criterio\);/);
   assert.match(fonte, /if \(cliente && relVeClientes\(\)\) return abrirCliente/);
+  /* Quem vê Relatórios sem os saldos não recebe valores; o ranking (sem caixa) continua para quem vê Clientes */
+  assert.match(fonte, /Seu acesso não permite ver os valores dos relatórios/);
+  assert.match(fonte, /if \(faltaData\(\) \|\| !relVeValores\(\)\) \{ rel\.dados = null; return; \}/);
   /* O motivo: o servidor só manda a lista de clientes a quem tem Clientes, Frente de caixa ou Pedidos */
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'src', 'estado.js'), 'utf8'), /r\.clientes = ve\('tela\.clientes', 'tela\.frente', 'tela\.pedidos'\) \? await clientesComResumo\(\) : \[\];/);
 });

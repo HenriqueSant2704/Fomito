@@ -343,6 +343,16 @@ Todas as contagens (valor, horário e quem contou) ficam registradas. Vale o úl
 2. Na linha do cliente, toque em **Receber** (o caixa precisa estar aberto) ou em **Extrato** para ver as compras do mês, imprimir ou enviar no WhatsApp.
 3. **"R$ X a favor"** na coluna Em aberto é crédito do cliente: um pedido foi removido do convênio depois de pago. Não há o que receber (o botão **Receber** não aparece) e as próximas compras abatem o crédito. O extrato mostra de onde ele veio e quanto já foi usado em compras. O caixa não muda: nada é devolvido.
 
+### 2.11 Visão geral e Relatórios (se o seu perfil tiver, como o Gerente)
+
+**Visão geral** (redesenhada em 07/12):
+1. No alto, a faixa **Agora**: Novos, Em preparo, Prontos, Em rota, Mesas abertas e Contas pedidas. Toque num deles para abrir Pedidos (já na coluna) ou Comandas. Você vê só os itens das telas do seu perfil.
+2. Embaixo, os **alertas**, quando existem: convênios com **Fechamento chegou**, caixa aberto de um dia anterior e mesa que pediu a conta. Toque para abrir a tela.
+3. Escolha **Hoje**, **Ontem**, **7 dias** ou **30 dias**: faturamento, pedidos, ticket médio, tempo de preparo, gráfico, canais e categorias mudam juntos, comparados com a semana anterior (▲/▼ verde é bom; vermelho, ruim).
+4. A linha **Caixas** mostra o saldo de cada caixa, igual à página Caixas. Ela não aparece para quem não tem "Ver saldos dos caixas".
+
+**Relatórios** (pedem "Relatórios" e "Ver saldos dos caixas"): 4 abas, **Vendas**, **Caixa**, **A receber** e **Equipe**, com um filtro só no topo (período, caixas, **Comparar com o período anterior** e **Exportar**). Toque numa linha para ver o detalhe na janela lateral.
+
 ---
 
 ## 3. Se acontecer…
