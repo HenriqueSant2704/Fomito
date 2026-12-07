@@ -239,7 +239,11 @@ function renderProdutos() {
 }
 
 /* A sacola fica guardada neste aparelho por 3 horas: se o celular recarregar a página
-   (ex.: a pessoa foi ao WhatsApp e voltou), os itens continuam lá */
+   (ex.: a pessoa foi ao WhatsApp e voltou), os itens continuam lá.
+   Cada linha volta como foi montada: tamanho, escolha incluída, adicionais, ingredientes tirados e observação (antes voltava
+   sem o tamanho e sem a escolha: o suco de 1 litro voltava sem tamanho). Linha que mudou no cardápio (tamanho ou escolha que
+   não existe mais, adicional ou ingrediente que saiu, produto esgotado ou fora do cardápio) sai da sacola com um aviso curto,
+   em vez de voltar errada. Vale também quando o dono muda o cardápio com a página aberta. */
 const CHAVE_SACOLA = "fomito.sacola";
 const VALIDADE_SACOLA = 3 * 60 * 60 * 1000;
 function guardarSacola() {
@@ -248,13 +252,46 @@ function guardarSacola() {
     else localStorage.removeItem(CHAVE_SACOLA);
   } catch { /* sem armazenamento: a sacola fica só na memória */ }
 }
+/** A linha como foi guardada, só com os campos da sacola */
+const linhaGuardada = (i) => ({
+  id: Number(i.id), qtd: Number(i.qtd), obs: String(i.obs || ""),
+  extras: Array.isArray(i.extras) ? i.extras.map(String) : [], sem: Array.isArray(i.sem) ? i.sem.map(String) : [],
+  ...(i.escolha != null && i.escolha !== "" ? { escolha: Number(i.escolha) } : {}),
+  ...(i.tam != null && i.tam !== "" ? { tam: String(i.tam) } : {}),
+});
+/** A linha ainda vale no cardápio de agora? (as mesmas regras do servidor, regras.js: montarItem) */
+function linhaValida(i) {
+  const p = dados.produtos.find((x) => x.id === i.id);
+  if (!p || p.esgotado || !(i.qtd > 0)) return false;
+  const tamanhos = Fomito.tamanhosDo(p);
+  if (i.tam != null ? !tamanhos.some((t) => String(t.id) === String(i.tam)) : tamanhos.length > 1) return false; // tamanho que saiu, ou tamanho novo a escolher
+  const opcoes = Fomito.opcoesEscolha(p);
+  if (i.escolha != null ? !opcoes.some((x) => x.id === Number(i.escolha)) : opcoes.length > 0) return false;
+  const adicionais = Fomito.adicionaisDo(p).map((a) => String(a.id));
+  if (!(i.extras || []).every((e) => adicionais.includes(String(e)))) return false;
+  const podeTirar = (p.ingredientes || []).filter((x) => !(p.fixos || []).includes(x));
+  return (i.sem || []).every((x) => podeTirar.includes(x));
+}
+/** Tira da sacola as linhas que mudaram no cardápio e avisa (uma linha: o nome dela) */
+function conferirSacola(linhas) {
+  const ficam = linhas.filter(linhaValida);
+  const sairam = linhas.filter((i) => !ficam.includes(i));
+  estado.carrinho = ficam;
+  if (!sairam.length) return;
+  const p = dados.produtos.find((x) => x.id === sairam[0].id);
+  /* O nome com o tamanho só se o tamanho ainda existe (com um tamanho só, nomeComTamanho trocaria pelo que sobrou) */
+  const nome = p && (Fomito.tamanhosDo(p).some((t) => String(t.id) === String(sairam[0].tam)) ? Fomito.nomeComTamanho(p, sairam[0].tam) : p.nome);
+  toast(sairam.length === 1 && p ? `${nome} saiu da sacola porque mudou no cardápio.`
+    : `${sairam.length === 1 ? "Um item saiu" : `${sairam.length} itens saíram`} da sacola porque ${sairam.length === 1 ? "mudou" : "mudaram"} no cardápio.`, "info");
+}
 function restaurarSacola() {
+  let linhas = [];
   try {
     const g = JSON.parse(localStorage.getItem(CHAVE_SACOLA) || "null");
     if (!g || !Array.isArray(g.itens) || Date.now() - g.em > VALIDADE_SACOLA) return localStorage.removeItem(CHAVE_SACOLA);
-    estado.carrinho = g.itens.filter((i) => i && Number(i.qtd) > 0 && dados.produtos.some((p) => p.id === i.id && !p.esgotado))
-      .map((i) => ({ id: i.id, qtd: Number(i.qtd), obs: String(i.obs || ""), extras: Array.isArray(i.extras) ? i.extras : [], sem: Array.isArray(i.sem) ? i.sem : [] }));
+    linhas = g.itens.filter((i) => i && typeof i === "object" && Number(i.qtd) > 0).map(linhaGuardada);
   } catch { /* guardado com defeito: começa vazia */ }
+  conferirSacola(linhas);
 }
 
 function atualizarBarraSacola() {
@@ -1734,7 +1771,7 @@ document.addEventListener("fomito:estado", atualizarStatusAberto);
 
 /* O dono mudou o cardápio ou a marca no painel: redesenha sem perder a sacola */
 document.addEventListener("fomito:loja", () => {
-  estado.carrinho = estado.carrinho.filter((i) => dados.produtos.some((p) => p.id === i.id));
+  conferirSacola(estado.carrinho);
   renderLoja();
   renderDestaques();
   renderCategorias();

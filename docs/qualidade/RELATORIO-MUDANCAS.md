@@ -6056,3 +6056,21 @@ Decisão do dono (PLANO, seção 26): perfil pronto **Cozinha** com só **Pedido
 - Ajustados: `permissoes-lote1` (30 chaves, padrão com 18), `permissoes-lote2` (o Caixa pronto com a chave nova), `telas-equipe` (15 ações no Gerente, "sem valores" no resumo), `respostas-dono-0712-descontos` (o passo `comValores` na rota de tirar item) e `telas-clientes-convenios` (a regra dos clientes no `/estado`).
 - Ficou como estava (não pedido): na página Comandas, a cozinha ainda vê o controle "Mesas no salão" (+/−) e o bloco dos QR das mesas (são da tela Comandas, sem valores); o interruptor "Recebendo pedidos" continua com quem tem Pedidos. Se o dono quiser tirar da cozinha, é um ajuste pequeno.
 - Suíte inteira: **916 testes, todos passando** (`ℹ tests 916 · pass 916 · fail 0`; a `qualidade` tinha 906).
+
+## Cardápio: a sacola guarda o tamanho e a escolha (07/12)
+
+Defeito antigo: a sacola do cardápio do cliente fica guardada no aparelho por 3 horas, mas, ao recarregar a página, voltava sem o tamanho e sem a escolha incluída de cada item (`restaurarSacola`, `public/cliente/cliente.js`). Um suco de 1 litro voltava sem tamanho, e a jantinha sem o espeto escolhido.
+
+### O que mudou
+1. **Cada linha volta como foi montada:** tamanho, escolha incluída, adicionais (com a quantidade), ingredientes tirados e observação (`linhaGuardada`).
+2. **Linha que mudou no cardápio sai, com um aviso curto** (`linhaValida` e `conferirSacola`, com as mesmas regras do servidor em `regras.js`): tamanho que não existe mais (ou produto que passou a pedir o tamanho), escolha que saiu ou esgotou, adicional ou ingrediente que não pode mais ser escolhido, produto esgotado ou fora do cardápio. O aviso diz o nome do item ("Suco de laranja saiu da sacola porque mudou no cardápio.") ou a quantidade ("2 itens saíram da sacola porque mudaram no cardápio.").
+3. **A mesma conferência quando o dono muda o cardápio com a página aberta** (`fomito:loja`). Antes, ali só saía o produto apagado.
+
+### Roteiro para o dono
+1. No cardápio do cliente, ponha na sacola um **Suco de 1 litro** e uma **jantinha** com o espeto escolhido.
+2. Recarregue a página: os dois continuam na sacola, com o tamanho e o espeto.
+3. No painel, tire o tamanho de 1 litro do suco (ou esgote o espeto). Volte ao cardápio e recarregue: o item sai da sacola com o aviso, e o resto fica.
+
+### Testes
+- Novo `test/sacola-cliente.test.js` (3 testes, sem navegador): guarda e restaura com tamanho, escolha, adicionais, ingredientes e observação; o tamanho removido, a escolha esgotada, o adicional e o ingrediente que mudaram, o produto fora do cardápio e a linha antiga sem tamanho saem com o aviso; guardado com defeito ou vencido começa vazio; a conferência também na mudança do cardápio com a página aberta.
+- Suíte inteira: **919 testes, todos passando** (`ℹ tests 919 · pass 919 · fail 0`).
