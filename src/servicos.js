@@ -51,6 +51,9 @@ function comandaDaLinha(r, { equipe = false, usuario = null } = {}) {
        o motivo interno, quem corrigiu e o histórico ficam com a equipe */
     delete dados.ajusteValorHistorico;
     if (dados.ajusteValor) dados.ajusteValor = { total: dados.ajusteValor.total, cobrado: dados.ajusteValor.cobrado, diferenca: dados.ajusteValor.diferenca };
+    /* Itens tirados da conta e mesa liberada: o cliente vê o que saiu, sem quem tirou nem o motivo interno */
+    if (dados.cancelamentos) dados.cancelamentos = dados.cancelamentos.map(({ em, item, itens }) => ({ em, ...(item ? { item } : {}), ...(itens ? { itens } : {}) }));
+    if (dados.cancelada) dados.cancelada = { em: dados.cancelada.em };
   }
   if (recebendo) dados.recebendo = { por: recebendo.por, quem: recebendo.quem, ate: recebendo.ate };
   /* Comanda aberta pelo cliente: garçom e atendente só veem a palavra-chave depois de digitá-la (o administrador vê sempre) */

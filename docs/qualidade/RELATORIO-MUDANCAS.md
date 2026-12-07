@@ -5656,3 +5656,10 @@ Foco ao fechar (Chromium, clicando no botão e fechando pelo X): antes o foco ia
 - `test/telas-final.test.js` (novo, 3 testes): o cliente não recebe `ajusteValor.motivo`/`por` nem `ajusteValorHistorico` da comanda (a equipe recebe); `porForma`, recebido e troco arredondados (0,1 + 0,2 = 0,3); e as mudanças das telas lidas no código (sem a coluna Tipo, `flex-wrap`, corte de 1240 px, sem frase na barra dos Relatórios, "Retirada", caminhos, botão de receber, toast, `foco.js` nas quatro telas, ícone).
 - Rodados durante o trabalho: `telas-*`, `linguagem`, `etapa5-telas`, `etapa5-revisao-telas`, `frente-receber-juntas`, `contas-caixa`, `respostas-dono-0712-caixa`, `fase-c-p6`, `etapa5-revisao-l46` e o novo: 133 de 133 passando.
 - Suíte inteira (uma vez, antes do commit): **862 testes, todos passando** (0 falhas, 0 pulados).
+
+## Ajustes da conferência de telas (07/12)
+
+Três pontos baixos da conferência das correções de telas:
+- **Itens tirados da mesa, no celular do cliente** (`src/servicos.js`, `comandaDaLinha`): o cliente via, em `cancelamentos` e `cancelada`, o nome de quem tirou o item e o motivo interno. Agora recebe só o que saiu e quando; a equipe continua vendo tudo. Teste em `test/telas-final.test.js`.
+- **Mensagem de forma fora do canal** (`src/formas.js`, `NOME_CANAL`): "não é aceito no balcão" passou a "não é aceito na retirada e na Frente de caixa", como o nome do canal em Configurações › Pagamentos. Testes `etapa5-lote2` e `etapa5-revisao-lote2` atualizados.
+- **Foco ao fechar janela** (`public/compartilhado/js/foco.js`): se outra janela abriu logo em seguida, o foco não volta para o botão de trás (coberto); assim um Enter não aciona um botão escondido.

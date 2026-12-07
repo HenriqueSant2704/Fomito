@@ -39,6 +39,7 @@
   function devolver({ el, sel }) {
     const ativo = document.activeElement;
     if (ativo && ativo !== document.body && ativo.isConnected) return; // o foco já está em algum lugar: não mexe
+    if (document.querySelector(".sobreposicao")) return; // outra janela abriu em seguida: o botão de trás está coberto
     let alvo = visivel(el) ? el : null;
     if (!alvo && sel) {
       try { alvo = [...document.querySelectorAll(sel)].filter(visivel).pop() || null; } catch { alvo = null; }

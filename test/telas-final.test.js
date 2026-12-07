@@ -29,6 +29,22 @@ test('15 · correção do valor da mesa: o cliente recebe só a conta; a equipe 
   assert.equal(linha.dados.ajusteValor.motivo, ajuste.motivo, 'a linha do banco não é alterada');
 });
 
+test('itens tirados da mesa: o cliente vê o que saiu, sem quem tirou nem o motivo interno', { skip: pular }, () => {
+  const s = require('../src/servicos');
+  const item = { id: 1, qtd: 1, nome: 'Refri' };
+  const linha = {
+    mesa: 4, numero: 502, aberta: false, total: '0',
+    dados: { rodadas: [], cancelamentos: [{ em: 2, por: 'Ana Souza', motivo: 'cortesia interna', item }], cancelada: { em: 3, por: 'Ana Souza', motivo: 'cortesia interna' } },
+  };
+  const cliente = s.comandaDaLinha(linha);
+  assert.deepEqual(cliente.cancelamentos, [{ em: 2, item }]);
+  assert.deepEqual(cliente.cancelada, { em: 3 });
+  const equipe = s.comandaDaEquipe(linha);
+  assert.equal(equipe.cancelamentos[0].motivo, 'cortesia interna');
+  assert.equal(equipe.cancelada.por, 'Ana Souza');
+  assert.equal(linha.dados.cancelamentos[0].por, 'Ana Souza', 'a linha do banco não é alterada');
+});
+
 test('16 · fechamento: os totais por forma vêm arredondados', () => {
   const contas = require('../public/compartilhado/js/contas-caixa.js');
   const r = contas.resumoVendas([
