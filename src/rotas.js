@@ -301,7 +301,10 @@ r.delete('/usuarios/:usuario', admin, grava(async (req) => {
 }));
 
 /* ---------- Configurações, cardápio e mesas (administrador) ---------- */
-r.put('/config', exigirPode('tela.configuracoes'), grava(async (req) => { await loja.salvarConfig(req.body); }));
+/* Segurança final (07/12): o modo do estoque e a mensagem a clientes sumidos têm permissão própria. Sem ela, ficam os gravados */
+r.put('/config', exigirPode('tela.configuracoes'), grava(async (req) => {
+  await loja.salvarConfig(req.body, { pode: { estoque: permissoes.pode(req.usuario, 'estoque.gerenciar'), reativacao: permissoes.pode(req.usuario, 'clientes.reativacao') } });
+}));
 /* Etapa 5 · lote 6: serviço da mesa { ativo, bp, modo }. Junção com a Etapa 4: quem tem "Configurações" */
 r.put('/config/servico', exigirPode('tela.configuracoes'), grava(async (req) => {
   require('./servico').validar(req.body || {}); // lote 9b: 400 fora da faixa, em vez de voltar a 10% em silêncio
@@ -359,7 +362,7 @@ r.post('/cliente/entrar', publica, ok(async (req, res) => { // avisa por dentro,
   const { cliente, novo } = await s.entrarCliente(req.body || {}, { ip: req.ip, reservarConta: reservarContaNova(req.ip) });
   /* A2: só o cadastro novo muda o que o painel mostra (Clientes); entrar numa conta que já existe não avisa ninguém */
   if (novo) avisos.marcar(res, 'clientes');
-  const expiraEm = abrirSessaoCliente(res, cliente.telefone);
+  const expiraEm = abrirSessaoCliente(res, cliente);
   return { cliente: s.clienteParaTela(cliente, expiraEm), novo };
 }));
 /* Digitou o celular: tem cadastro? (mostra o nome e pede a senha) */
@@ -391,7 +394,7 @@ r.post('/cliente/cadastro/codigo', publica, ok(async (req) => {
 r.post('/cliente/senha', publica, ok(async (req, res) => {
   limiteClientes(req);
   const cli = await s.definirSenhaComCodigo({ ...req.body, telefone: req.cliente?.telefone || req.body?.telefone });
-  const expiraEm = abrirSessaoCliente(res, cli.telefone); // criou a senha: já entra
+  const expiraEm = abrirSessaoCliente(res, cli); // criou a senha: já entra
   return { cliente: s.clienteParaTela(cli, expiraEm) };
 }));
 r.post('/cliente/sair', publica, ok((req, res) => { fecharSessaoCliente(res); }));
@@ -413,7 +416,7 @@ r.post('/cliente/telefone/codigo', publica, ok(async (req) => {
 }));
 r.post('/cliente/telefone/confirmar', publica, gravaClientes(async (req, res) => {
   const cli = await s.confirmarTrocaTelefone(exigirCliente(req).telefone, req.body?.codigo);
-  const expiraEm = abrirSessaoCliente(res, cli.telefone); // a sessão segue com o número novo
+  const expiraEm = abrirSessaoCliente(res, cli); // a sessão segue com o número novo
   return { cliente: s.clienteParaTela(cli, expiraEm) };
 }));
 

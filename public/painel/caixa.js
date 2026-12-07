@@ -961,7 +961,7 @@ document.addEventListener("click", async (e) => {
   try {
     await Fomito.api("PUT", `/financeiro/contas/${k.id}`, { nome: k.nome, tipo: k.tipo, ativo: true });
   } catch (err) { ativar.disabled = false; return toast(err.message, "info"); }
-  toast(`${escDia(k.nome)} ativado`, "check");
+  toast(`${k.nome} ativado`, "check");
   await carregarBaseFin(true);
   await Fomito.sincronizar().catch(() => {});
   renderCaixa();

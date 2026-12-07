@@ -1469,8 +1469,8 @@ function configMarca() {
       <div class="card painel-card">
         <h3>Identidade do restaurante</h3>
         <div class="form-grade">
-          <div class="campo"><label for="mNome">Nome do restaurante</label><input id="mNome" class="input" data-marca="nome" value="${m.nome}"></div>
-          <div class="campo"><label for="mSlogan">Frase de apresentação</label><input id="mSlogan" class="input" data-marca="slogan" value="${m.slogan}"></div>
+          <div class="campo"><label for="mNome">Nome do restaurante</label><input id="mNome" class="input" data-marca="nome" value="${Fomito.esc(m.nome)}"></div>
+          <div class="campo"><label for="mSlogan">Frase de apresentação</label><input id="mSlogan" class="input" data-marca="slogan" value="${Fomito.esc(m.slogan)}"></div>
         </div>
         <div class="campo">
           <label>Logo</label>
@@ -1517,11 +1517,11 @@ function previaApp(m) {
   Fomito.config.carregarFonte(m.fonteTexto);
   return `
     <div class="previa-app__topo" style="background:${Fomito.config.misturar(m.corPrincipal, "#000000", 0.42)}">
-      <span class="logo" style="background:#fff;padding:5px 10px 5px 5px;border-radius:999px">${Fomito.config.simbolo(m)}<span class="logo__nome" style="font-family:'${m.fonteTitulo}',system-ui,sans-serif;color:${m.corPrincipal};font-size:15px">${m.nome}</span></span>
+      <span class="logo" style="background:#fff;padding:5px 10px 5px 5px;border-radius:999px">${Fomito.config.simbolo(m)}<span class="logo__nome" style="font-family:'${Fomito.esc(m.fonteTitulo)}',system-ui,sans-serif;color:${m.corPrincipal};font-size:15px">${Fomito.esc(m.nome)}</span></span>
     </div>
-    <div class="previa-app__corpo" style="font-family:'${m.fonteTexto}',system-ui,sans-serif">
-      <strong style="font-family:'${m.fonteTitulo}',system-ui,sans-serif;font-size:20px">${m.nome}</strong>
-      <span class="pequeno suave">${m.slogan}</span>
+    <div class="previa-app__corpo" style="font-family:'${Fomito.esc(m.fonteTexto)}',system-ui,sans-serif">
+      <strong style="font-family:'${Fomito.esc(m.fonteTitulo)}',system-ui,sans-serif;font-size:20px">${Fomito.esc(m.nome)}</strong>
+      <span class="pequeno suave">${Fomito.esc(m.slogan)}</span>
       <div class="previa-app__item">${Fomito.foto(p, 56)}<div class="pilha" style="flex:1"><b>${p.nome}</b><span class="pequeno" style="color:${m.corPrincipal};font-weight:600">${moeda(p.preco)}</span></div>
         <span class="tag" style="background:${Fomito.config.misturar(m.corDestaque, "#FFFFFF", 0.88)};color:${Fomito.config.misturar(m.corDestaque, "#000000", 0.25)}">Mais pedido</span></div>
       <button class="btn btn--bloco" style="background:${m.corPrincipal};color:#fff">Ver sacola · ${moeda(29.9)}</button>

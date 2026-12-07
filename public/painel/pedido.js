@@ -475,7 +475,7 @@ function renderLancarPedido() {
       </div>
 
       <div class="lancar__coluna">
-        <div class="entre"><nav class="filtros">${dados.categorias.map((c) => `<button class="filtro ${novo.cat === c.id ? "ativo" : ""}" data-cat-novo="${c.id}">${c.nome}</button>`).join("")}</nav></div>
+        <div class="entre"><nav class="filtros">${dados.categorias.map((c) => `<button class="filtro ${novo.cat === c.id ? "ativo" : ""}" data-cat-novo="${Fomito.esc(c.id)}">${Fomito.esc(c.nome)}</button>`).join("")}</nav></div>
         <label class="busca-painel" style="width:100%">${icone("busca", "ic--sm")}<input id="nBusca" placeholder="Buscar produto" value="${novo.busca}"></label>
         <div class="seletor-produtos" id="seletorProdutos">${seletorProdutos()}</div>
       </div>

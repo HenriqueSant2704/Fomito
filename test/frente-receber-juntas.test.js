@@ -192,6 +192,10 @@ test('frente de caixa: receber várias contas juntas', { skip: pular }, async (t
     assert.equal(r2.repetido, true);
     assert.equal(r2.recebidoJunto.em, r1.recebidoJunto.em);
     assert.equal((await desde(n)).length, 2, 'cobrou uma vez');
+    /* Segurança final (07/12): o reenvio pela chave não passa por cima da permissão. Sem "Pedidos", a mesma chave e o mesmo
+       conteúdo (com retirada) recebem 403, e não o recebimento que a Ana registrou */
+    const semPedidos = { ...ANA, perfilId: 1, permissoes: ['tela.frente'] };
+    await vaiFalhar(() => receber(contas, [{ forma: 'pix', valor: 33 }], { k, usuario: semPedidos }), 403, /Pedidos/);
     await vaiFalhar(() => receber(contas, [{ forma: 'credito', valor: 33 }], { k }), 409, /com outras contas ou valores/);
     const c = await retirada(5);
     const d = await retirada(6);

@@ -121,11 +121,11 @@ function renderVitrine() {
   /* Banner ligado a um produto: tocar abre o produto (mesmo clique dos cards, data-produto) */
   const temProduto = (v) => v.produto && dados.produtos.some((p) => p.id === Number(v.produto));
   $("#vitrine").innerHTML = slides.map((v) => `
-    <div class="vitrine__slide ${temProduto(v) ? "vitrine__slide--link" : ""}" ${temProduto(v) ? `data-produto="${Number(v.produto)}" role="button" aria-label="Ver ${v.titulo}"` : ""}>
+    <div class="vitrine__slide ${temProduto(v) ? "vitrine__slide--link" : ""}" ${temProduto(v) ? `data-produto="${Number(v.produto)}" role="button" aria-label="Ver ${Fomito.esc(v.titulo)}"` : ""}>
       ${Fomito.imagemFoto(v, "lanches")}
       <div class="vitrine__texto">
-        ${v.selo ? `<em class="vitrine__selo">${v.selo}</em>` : ""}
-        <strong>${v.titulo}</strong><span>${v.texto}</span>
+        ${v.selo ? `<em class="vitrine__selo">${Fomito.esc(v.selo)}</em>` : ""}
+        <strong>${Fomito.esc(v.titulo)}</strong><span>${Fomito.esc(v.texto)}</span>
         ${temProduto(v) ? `<b class="vitrine__ver">Ver produto ${icone("seta", "ic--sm")}</b>` : ""}
       </div>
     </div>`).join("");
@@ -177,7 +177,7 @@ function renderCategorias() {
   const comItens = dados.categorias.filter((c) => dados.produtos.some((p) => p.cat === c.id));
   if (!comItens.some((c) => c.id === estado.categoria)) estado.categoria = comItens[0]?.id;
   $("#categorias").innerHTML = comItens
-    .map((c) => `<button class="chip-cat ${estado.categoria === c.id ? "ativo" : ""}" data-cat="${c.id}">${icone(c.icone || "cardapio", "ic--sm")}<span>${c.nome}</span></button>`)
+    .map((c) => `<button class="chip-cat ${estado.categoria === c.id ? "ativo" : ""}" data-cat="${Fomito.esc(c.id)}">${icone(c.icone || "cardapio", "ic--sm")}<span>${Fomito.esc(c.nome)}</span></button>`)
     .join("");
 }
 
@@ -230,12 +230,12 @@ function renderProdutos() {
     .map((c) => {
       const itens = dados.produtos.filter((p) => p.cat === c.id && (!termo || paraBusca(`${p.nome} ${p.desc || ""}`).includes(termo)));
       if (!itens.length) return "";
-      return `<section class="secao" data-sec="${c.id}" id="sec-${c.id}"><header class="secao__cabeca"><span class="secao__icone">${icone(c.icone || "cardapio")}</span><div class="secao__textos"><span class="secao__sobre">Categoria</span><h3 class="secao__titulo">${c.nome}</h3></div><span class="secao__qtd">${itens.length} ${itens.length === 1 ? "item" : "itens"}</span></header><div class="secao__lista">${itens.map(linhaProduto).join("")}</div></section>`;
+      return `<section class="secao" data-sec="${Fomito.esc(c.id)}" id="sec-${Fomito.esc(c.id)}"><header class="secao__cabeca"><span class="secao__icone">${icone(c.icone || "cardapio")}</span><div class="secao__textos"><span class="secao__sobre">Categoria</span><h3 class="secao__titulo">${Fomito.esc(c.nome)}</h3></div><span class="secao__qtd">${itens.length} ${itens.length === 1 ? "item" : "itens"}</span></header><div class="secao__lista">${itens.map(linhaProduto).join("")}</div></section>`;
     })
     .join("");
 
   $("#listaProdutos").innerHTML =
-    html || `<div class="vazio"><span class="vazio__icone">${icone("busca", "ic--lg")}</span>Nenhum item encontrado para “${estado.busca}”.</div>`;
+    html || `<div class="vazio"><span class="vazio__icone">${icone("busca", "ic--lg")}</span>Nenhum item encontrado para “${Fomito.esc(estado.busca)}”.</div>`;
 }
 
 /* A sacola fica guardada neste aparelho por 3 horas: se o celular recarregar a página
@@ -314,7 +314,7 @@ function abrirProduto(id) {
         ${(p.fotos.length ? p.fotos : [null]).map((f) => `
           <div class="galeria__foto">
             ${Fomito.imagemFoto(f, p.cat)}
-            ${f?.legenda ? `<span class="galeria__legenda">${icone(f.cena === "chapa" || f.cena === "combo" ? "loja" : "fotos", "ic--sm")}${f.legenda}</span>` : ""}
+            ${f?.legenda ? `<span class="galeria__legenda">${icone(f.cena === "chapa" || f.cena === "combo" ? "loja" : "fotos", "ic--sm")}${Fomito.esc(f.legenda)}</span>` : ""}
           </div>`).join("")}
       </div>
       <div class="galeria__topo">
@@ -336,7 +336,7 @@ function abrirProduto(id) {
 
     <div class="detalhe">
       <div class="detalhe__cabeca">
-        <span class="rotulo">${dados.categorias.find((c) => c.id === p.cat)?.nome || ""}${p.destaque ? " · Mais pedido" : ""}</span>
+        <span class="rotulo">${Fomito.esc(dados.categorias.find((c) => c.id === p.cat)?.nome || "")}${p.destaque ? " · Mais pedido" : ""}</span>
         <h1>${p.nome}</h1>
         <span class="detalhe__preco">${Fomito.precoVitrine(p)}</span>
         <p class="suave">${p.desc}</p>

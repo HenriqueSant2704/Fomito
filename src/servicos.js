@@ -2454,6 +2454,9 @@ async function receberJuntas({ contas, pagamentos: partes, chave } = {}, por, pe
   const k = chaveDoEnvio(chave);
   if (!k) falhar(400, 'A tela está desatualizada. Atualize a página e tente novamente.');
   const hash = hashDasJuntas({ contas, pagamentos: partes });
+  /* Segurança final (07/12): a permissão vem antes do reenvio. Antes, quem não tem "Pedidos" recebia pela chave o
+     recebimento com retirada que outra pessoa registrou */
+  if (Array.isArray(contas) && contas.some((x) => x?.tipo === 'pedido') && !require('./permissoes').pode(usuario, 'tela.pedidos')) falhar(403, 'Para receber retiradas, é preciso a permissão "Pedidos".');
   /* Reenvio (a resposta se perdeu): devolve o que foi gravado antes de conferir qualquer coisa de novo */
   const antes = await juntasPelaChave(db, k, hash);
   if (antes) return antes;
@@ -2464,7 +2467,6 @@ async function receberJuntas({ contas, pagamentos: partes, chave } = {}, por, pe
   if (new Set(lista.map((x) => `${x.tipo}:${x.id}`)).size !== lista.length) falhar(400, 'A mesma conta foi escolhida duas vezes.');
   if (!Array.isArray(partes) || !partes.length) falhar(400, 'Informe o pagamento.');
   if (partes.some((x) => x?.forma === 'convenio')) falhar(400, 'O convênio não entra no recebimento conjunto. Receba a conta do convênio sozinha.');
-  if (lista.some((x) => x.tipo === 'pedido') && !require('./permissoes').pode(usuario, 'tela.pedidos')) falhar(403, 'Para receber retiradas, é preciso a permissão "Pedidos".');
   const feito = await db.tx(async (c) => {
     await exigirCaixa(c); // o caixa primeiro (a mesma ordem de sempre); a segunda tentativa ao mesmo tempo espera aqui
     const ja = await juntasPelaChave(c, k, hash);

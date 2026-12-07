@@ -276,6 +276,7 @@ Sucos saem prontos do balcão (não vão para a cozinha): Bebidas inteira fica m
 - Item servido pelo caixa e tirado depois devolver o estoque (junto com o estoque).
 - Funcionamento: horário diferente por dia da semana, fechar em feriado e área/raio de entrega (seção 26).
 - Coluna Concluídos de Pedidos recomeçar na virada do dia da loja (como o caixa), e não à meia-noite: hoje, se o dia é fechado depois da meia-noite, os pedidos da noite saem da tela (sugestão de 07/12; o dono vai testar como está).
+- Mascarar o CPF dos clientes fora de Clientes e Convênios (junto com a LGPD).
 
 ## 19. Caixa zerado na publicação (06/12/2026)
 

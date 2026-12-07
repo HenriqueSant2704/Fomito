@@ -150,9 +150,11 @@ test('Pessoas: tabela com chips, busca e "Novo acesso"; quem só vê recebe a me
   assert.match(gerir, /title="Só desta pessoa: 1 liberada, 1 bloqueada, limite de 8%">Com ajustes</);
   assert.match(gerir, /class="tag tag--laranja"[^>]*>Garçom</);
 
-  const so = NOVA.tabelaPessoas(NOVA.sessao?.usuarios?.() || PESSOAS.map(({ nome, usuario, perfil }) => ({ nome, usuario, perfil })), false);
+  /* Segurança final (07/12): quem só vê a equipe recebe nome e tipo (sem o login): a tabela não tem a coluna Usuário */
+  const so = NOVA.tabelaPessoas(NOVA.sessao?.usuarios?.() || PESSOAS.map(({ nome, perfil }) => ({ nome, perfil })), false);
   assert.doesNotMatch(so, /data-eq-editar-pessoa|data-eq-remover|data-eq-nova-pessoa|Ações/, 'só leitura: sem ações');
-  assert.match(so, /<th>Nome<\/th><th>Usuário<\/th><th>Acesso<\/th><\/tr>/);
+  assert.match(so, /<th>Nome<\/th><th>Acesso<\/th><\/tr>/);
+  assert.doesNotMatch(so, /Usuário|eq-usuario|undefined/, 'sem a coluna dos logins');
   assert.match(so, /data-eq-filtro="todos"/, 'os chips e a busca também para quem só vê');
   assert.match(so, />Painel<\/span>/, 'quem só vê não recebe o perfil: "Painel"');
 
