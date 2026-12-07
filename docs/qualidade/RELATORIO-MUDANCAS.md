@@ -5947,3 +5947,26 @@ Nenhum nome de botão ou caminho mudou neste lote. O guia novo de design fica em
 ### Testes
 - `test/convenio-credito.test.js`: o valor "Já usado em compras" passou de `style="white-space:nowrap"` para a classe `sem-quebra`; o teste continua conferindo a linha e o valor "− R$ 15,00" no extrato.
 - Suíte inteira: **888 testes, todos passando** (`ℹ tests 888 · pass 888 · fail 0`).
+
+## Design · correções da revisão independente (07/12)
+
+A revisão deu "pronto para juntar" com ressalvas. Valores dos campos de R$, ordem gravada, filtros e Exportar já tinham sido conferidos no navegador como idênticos à base.
+
+### O que mudou
+1. **Posição de Categorias e Vitrine pelo teclado** (`cardapio.js`): o seletor de posição segue a mesma regra de Produtos (`aplicarPosicao` e o `data-teclado`, agora para `[data-posicao-produto], [data-posicao-categoria], [data-posicao-slide]`). Com a caixa nativa do Windows, as setas só mudam o valor; Enter confirma, Esc desfaz e sair do campo com o valor mudado aplica. `moverCategoria` e `moverSlide` passam por `gravarOrdemLista`: uma gravação por vez (a mesma trava `salvandoOrdem` de Produtos), a tela volta ao que está salvo se a gravação falhar, o foco volta ao seletor (ou à seta) do item na posição nova e o leitor de tela recebe o aviso. Todo seletor de posição tem `data-atual` (`controleOrdem`).
+2. **`Fomito.moeda`** (`utils.js`): o sinal segue o valor arredondado (`Math.round(Math.abs(v) * 100) > 0`): −0,004 sai "R$ 0,00" e −0,005 sai "− R$ 0,01". O espaço depois do "−" é ` ` (escrito como escape).
+3. **Tirar ingrediente no cardápio do cliente** (`cliente.css`): os ingredientes que podem ser tirados mostram um "×" depois do nome; o tirado fica riscado com um "+" para pôr de volta (antes, nada mostrava que o chip era tocável).
+4. **Avisos curtos de volta à tela** (`cliente.js`): na avaliação, "Aparece no cardápio só com o primeiro nome e a inicial do sobrenome." embaixo do comentário (ligado ao campo por `aria-describedby`); na comanda da mesa, "Seus acompanhantes precisam dela para pedir nesta comanda." embaixo da palavra-chave ("Somente o garçom pode alterá-la." ficou no `title`). São avisos sobre dado público e sobre a mesa, não instruções.
+5. **Contraste dos pontos amarelos:** "Neutras" (Avaliações) e "Em risco" (Clientes) usam `--amarelo-escuro` (#A16207, 4,9:1 sobre branco).
+6. **"Número de pessoas"** (Refazer a divisão, `caixa.js`): `tipo: "inteiro"` novo no `Fomito.dialogo`, com `inputmode="numeric"`.
+
+### Conferência no navegador
+- Categorias e Vitrine, com a caixa do sistema: duas setas abrem a lista e não gravam; Esc fecha sem mudar; Enter grava uma vez (1 `PUT /cardapio`) e o foco fica no seletor do item. Com o comportamento da caixa nativa do Windows simulado ("change" a cada seta): 0 gravações nas setas, Esc volta ao valor salvo, Enter grava uma vez e o foco vai para o seletor na posição nova. A seta ▼ grava uma vez e o foco fica na mesma seta, na posição nova.
+- Produto no cliente (390 px): o "×" aparece em cada ingrediente que pode ser tirado; nenhuma rolagem para o lado.
+
+### Junção com `painel-dados`
+Este trabalho apagou o CSS `.fin-exportar__menu`, que os Relatórios da outra branch usam. A junção troca os Relatórios para `Fomito.menuExportar` (fica com o coordenador).
+
+### Testes
+- Relevantes (`linguagem`, `cardapio-ordem`, `telas-design`, `telas-final`): 17 testes, todos passando.
+- Suíte inteira: **888 testes, todos passando** (`ℹ tests 888 · pass 888 · fail 0`).

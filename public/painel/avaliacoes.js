@@ -17,7 +17,7 @@ const FILTROS_AV = {
   todas: ["Todas", () => true, ""],
   comentario: ["Com comentário", (a) => !!a.comentario, "var(--roxo-medio)"],
   elogios: ["Elogios (4 e 5)", (a) => a.nota >= 4, "var(--verde)"],
-  neutras: ["Neutras (3)", (a) => a.nota === 3, "var(--amarelo)"],
+  neutras: ["Neutras (3)", (a) => a.nota === 3, "var(--amarelo-escuro)"],
   criticas: ["Críticas (1 e 2)", (a) => a.nota <= 2, "var(--vermelho)"],
   ocultas: ["Ocultas", (a) => a.oculta, "var(--texto-fraco)"],
 };

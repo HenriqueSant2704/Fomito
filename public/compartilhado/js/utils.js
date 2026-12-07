@@ -24,11 +24,14 @@ Fomito.taxaTexto = (valor) => (Number(valor) > 0 ? Fomito.moeda(Number(valor)) :
 
 /* Formata número como moeda: 24.9 -> "R$ 24,90".
    Design (lote 1): negativo sempre "− R$ 10,00" (sinal de menos e espaço que não quebra), em todas as telas.
-   É o único formatador de negativo: as telas não montam o sinal à mão (use Fomito.moeda(-valor)). */
-Fomito.moeda = (valor) =>
-  valor < 0 && Math.round(valor * 100) !== 0
-    ? `− ${(-valor).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}`
-    : valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+   É o único formatador de negativo: as telas não montam o sinal à mão (use Fomito.moeda(-valor)).
+   Revisão do design: o sinal segue o valor arredondado (−0,004 sai "R$ 0,00"; −0,005 sai "− R$ 0,01"). */
+Fomito.moeda = (valor) => {
+  const reais = (v) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const centavos = Math.round(Math.abs(valor) * 100);
+  if (valor < 0 && centavos > 0) return `−\u00a0${reais(Math.abs(valor))}`;
+  return reais(centavos === 0 ? 0 : valor);
+};
 
 /* ---------- Componentes compartilhados (Design, lote 2; guia em docs/qualidade/GUIA-DESIGN.md) ---------- */
 
@@ -130,6 +133,7 @@ Fomito.prenderFoco = (e, raiz) => {
 /* ---------- Janelas no estilo do sistema (no lugar de prompt, alert e confirm) ----------
    Fomito.dialogo({ titulo, texto, topo, campos: [{ id, rotulo, valor, tipo, placeholder, obrigatorio, ajuda }],
                     confirmar, cancelar, perigo, aoDigitar(valores, camada), foco }, aoAbrir(camada))
+   tipo: "select", "textarea", "moeda" (R$ dentro), "numero" (decimal, sem R$), "inteiro" (teclado numérico) ou texto.
    → Promise com os valores { id: valor } (ou true sem campos), ou null se cancelou. */
 Fomito.dialogo = ({ titulo, texto = "", topo = "", campos = [], confirmar = "Confirmar", cancelar = "Cancelar", perigo = false, aoDigitar, foco = true } = {}, aoAbrir) =>
   new Promise((resolver) => {
@@ -150,7 +154,7 @@ Fomito.dialogo = ({ titulo, texto = "", topo = "", campos = [], confirmar = "Con
               ? `<textarea id="dlg-${c.id}" class="input" rows="2" data-campo-dialogo="${c.id}" placeholder="${esc(c.placeholder)}" maxlength="${c.max || 200}">${esc(c.valor)}</textarea>`
               : c.tipo === "moeda"
               ? Fomito.campoMoeda(`<input id="dlg-${c.id}" class="input num" data-campo-dialogo="${c.id}" value="${esc(c.valor)}" placeholder="${esc(c.placeholder || "0,00")}" maxlength="${c.max || 120}" inputmode="decimal" autocomplete="off">`)
-              : `<input id="dlg-${c.id}" class="input ${c.tipo === "numero" ? "num" : ""}" data-campo-dialogo="${c.id}" value="${esc(c.valor)}" placeholder="${esc(c.placeholder)}" maxlength="${c.max || 120}" ${c.tipo === "numero" ? `inputmode="decimal"` : ""} autocomplete="off">`}
+              : `<input id="dlg-${c.id}" class="input ${c.tipo === "numero" || c.tipo === "inteiro" ? "num" : ""}" data-campo-dialogo="${c.id}" value="${esc(c.valor)}" placeholder="${esc(c.placeholder)}" maxlength="${c.max || 120}" ${c.tipo === "numero" ? `inputmode="decimal"` : c.tipo === "inteiro" ? `inputmode="numeric"` : ""} autocomplete="off">`}
             ${c.ajuda ? `<span class="pequeno fraco">${c.ajuda}</span>` : ""}
           </div>`).join("")}
         <p class="form-erro" hidden></p>

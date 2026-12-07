@@ -1452,7 +1452,7 @@ async function janelaRedividir(numero) {
     titulo: `Refazer a divisão · comanda #${numero}`,
     texto: `Total de <b>${moeda(total)}</b>, dividido hoje por <b>${atual}</b>: ${movs.map((m) => `${escDia(Fomito.nomeForma(m.forma))} ${moeda(m.valor)}`).join(" · ")}. Cada pagamento passa a ter o novo valor da parte; cada pessoa incluída na divisão gera um novo pagamento.${movs.some((m) => m.forma === "convenio") ? " A parte do convênio fica como está: o resto é dividido entre as outras pessoas." : ""}`, // lote 10c
     campos: [
-      { id: "pessoas", rotulo: "Número de pessoas", valor: String(atual + 1), tipo: "numero", obrigatorio: true, max: 2,
+      { id: "pessoas", rotulo: "Número de pessoas", valor: String(atual + 1), tipo: "inteiro", obrigatorio: true, max: 2,
         validar: (v) => (Number(v) >= movs.length ? null : `Informe no mínimo ${movs.length} (já existe${movs.length > 1 ? "m" : ""} ${movs.length} pagamento${movs.length > 1 ? "s" : ""}).`) },
       { id: "forma", rotulo: "Forma de pagamento das novas pessoas", tipo: "select", valor: "pix", opcoes: Fomito.formasDoCanal("mesa").map((f) => [f.id, f.nome]) }, // lote 8: as formas da mesa no cadastro
       { id: "motivo", rotulo: "Motivo", obrigatorio: true, placeholder: "Ex.: mais uma pessoa entrou na divisão", max: 200 },

@@ -1321,7 +1321,7 @@ function telaComanda(c) {
       ${c.nome ? `<div class="entre pequeno"><span class="suave">Responsável</span><b>${comandas.esc(c.nome)}</b></div>` : ""}
       ${comandas.integrantes(c).length > 1 ? `<div class="entre pequeno"><span class="suave">Pediram</span><span style="text-align:right">${comandas.integrantes(c).map(comandas.esc).join(", ")}</span></div>` : ""}
       ${c.palavra ? `
-        <div class="palavra-cliente palavra-cliente--grande" title="Seus acompanhantes precisam dela para pedir nesta comanda. Somente o garçom pode alterá-la.">${icone("cadeado", "ic--sm")}<span>Palavra-chave da mesa: <b>${comandas.esc(c.palavra)}</b></span></div>` : ""}
+        <div class="palavra-cliente palavra-cliente--grande" title="Somente o garçom pode alterá-la.">${icone("cadeado", "ic--sm")}<span>Palavra-chave da mesa: <b>${comandas.esc(c.palavra)}</b><br><span class="pequeno fraco">Seus acompanhantes precisam dela para pedir nesta comanda.</span></span></div>` : ""}
     </div>
     <div class="card rodadas">
       ${c.rodadas.map((r, i) => {
@@ -2323,8 +2323,9 @@ function abrirAvaliacao(chave, { nota = null } = {}) {
             <div class="avaliar__item"><span>${escA(nomeItem)}</span><div class="avaliar__estrelas avaliar__estrelas--p" data-item="${id}">${estrelasBotoes(escolha.itens[id] || 0, "data-nota-item")}</div></div>`).join("")}
         </div>` : ""}
       <div class="campo">
-        <label for="comentarioAvaliacao" title="Seu comentário aparece no cardápio só com o primeiro nome e a inicial do sobrenome.">Comentário ou sugestão <span class="fraco" style="font-weight:400">(opcional)</span></label>
-        <textarea id="comentarioAvaliacao" class="input" rows="4" maxlength="600" placeholder="Conte o que achou do sabor, do atendimento e da entrega. Sugestões são bem-vindas.">${escA(antes?.comentario || "")}</textarea>
+        <label for="comentarioAvaliacao">Comentário ou sugestão <span class="fraco" style="font-weight:400">(opcional)</span></label>
+        <textarea id="comentarioAvaliacao" class="input" rows="4" maxlength="600" placeholder="Conte o que achou do sabor, do atendimento e da entrega. Sugestões são bem-vindas." aria-describedby="avisoComentario">${escA(antes?.comentario || "")}</textarea>
+        <span class="pequeno fraco" id="avisoComentario">Aparece no cardápio só com o primeiro nome e a inicial do sobrenome.</span>
       </div>
       <p class="form-erro" hidden></p>
       <button type="submit" class="btn btn--primario btn--bloco" ${escolha.nota ? "" : "disabled"}>${antes ? "Salvar avaliação" : "Enviar avaliação"}</button>

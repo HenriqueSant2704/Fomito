@@ -133,7 +133,7 @@ function dicaOrdemProdutos(ordenar) {
 function controleOrdem({ i, total, id, nome, mover, posicao, onde, extra = "" }) {
   return `<span class="ordem-produto">
       <button type="button" class="btn-icone btn-icone--sm" ${mover}="${id},-1" ${i === 0 ? "disabled" : ""} aria-label="Subir ${nome}" title="Subir uma posição">${icone("cima", "ic--sm")}</button>
-      <select class="input input--sm ordem-produto__posicao" ${posicao}="${id}" ${extra} ${total === 1 ? "disabled" : ""} aria-label="Posição de ${nome} em ${onde}, de 1 a ${total}" title="Posição em ${onde}">
+      <select class="input input--sm ordem-produto__posicao" ${posicao}="${id}" data-atual="${i}" ${extra} ${total === 1 ? "disabled" : ""} aria-label="Posição de ${nome} em ${onde}, de 1 a ${total}" title="Posição em ${onde}">
         ${Array.from({ length: total }, (_, n) => `<option value="${n}" ${n === i ? "selected" : ""}>${n + 1}º</option>`).join("")}
       </select>
       <button type="button" class="btn-icone btn-icone--sm" ${mover}="${id},1" ${i === total - 1 ? "disabled" : ""} aria-label="Descer ${nome}" title="Descer uma posição">${icone("baixo", "ic--sm")}</button>
@@ -142,7 +142,7 @@ function controleOrdem({ i, total, id, nome, mover, posicao, onde, extra = "" })
 
 function celulaOrdemProduto(p, i, total) {
   return `
-    <td data-sem-abrir data-rotulo="Ordem">${controleOrdem({ i, total, id: p.id, nome: escTexto(p.nome), mover: "data-mover-produto", posicao: "data-posicao-produto", onde: escTexto(nomeCategoria(p.cat)), extra: `data-atual="${i}"` })}</td>`;
+    <td data-sem-abrir data-rotulo="Ordem">${controleOrdem({ i, total, id: p.id, nome: escTexto(p.nome), mover: "data-mover-produto", posicao: "data-posicao-produto", onde: escTexto(nomeCategoria(p.cat)) })}</td>`;
 }
 
 /* Uma gravação da ordem por vez (revisão independente): Enter ou Espaço repetidos nas setas, ou o seletor, mudavam a
@@ -181,15 +181,20 @@ async function moverProduto(id, para, controle) {
 /* Seletor de posição (revisão independente): no Windows, Chrome e Firefox disparam "change" a cada seta do teclado
    com a lista fechada, o que movia o produto a cada tecla. Pelo teclado, a mudança só vale ao confirmar: Enter, ou
    sair do campo com o valor mudado (Esc desfaz). Pelo mouse ou toque, escolher na lista aberta já é a confirmação. */
+/* Vale para Produtos, Categorias e Vitrine (revisão do design). Sem controle indicado, o foco volta ao seletor do item na posição nova. */
+const SELETOR_POSICAO = "[data-posicao-produto], [data-posicao-categoria], [data-posicao-slide]";
 function aplicarPosicao(sel, controle) {
   delete sel.dataset.teclado;
   if (sel.value === sel.dataset.atual) return;
   const para = Number(sel.value);
   sel.dataset.atual = sel.value; // já aplicado: sair do campo depois (ou o redesenho) não move de novo
-  return moverProduto(Number(sel.dataset.posicaoProduto), para, controle);
+  if (sel.dataset.posicaoCategoria) return moverCategoria(Number(sel.dataset.posicaoCategoria), para, controle === undefined ? `[data-posicao-categoria="${para}"]` : controle);
+  if (sel.dataset.posicaoSlide) return moverSlide(Number(sel.dataset.posicaoSlide), para, controle === undefined ? `[data-posicao-slide="${para}"]` : controle);
+  return moverProduto(Number(sel.dataset.posicaoProduto), para, controle === undefined ? `[data-posicao-produto="${sel.dataset.posicaoProduto}"]` : controle);
 }
 const seletorDoFoco = (el) => {
-  for (const a of ["data-mover-produto", "data-posicao-produto", "data-disponivel"]) if (el?.hasAttribute?.(a)) return `[${a}="${el.getAttribute(a)}"]`;
+  /* Categorias: só os controles que não mudam de nome com a posição (editar e excluir, pelo código) */
+  for (const a of ["data-mover-produto", "data-posicao-produto", "data-disponivel", "data-editar-categoria", "data-excluir-categoria"]) if (el?.hasAttribute?.(a)) return `[${a}="${el.getAttribute(a)}"]`;
   return null;
 };
 
@@ -344,23 +349,44 @@ function abaVitrine() {
 
 const escTexto = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 
+/* Categorias e Vitrine (revisão do design): a mesma trava de Produtos (uma gravação por vez) e o foco volta ao controle
+   indicado depois do redesenho (foco: seletor CSS, já com a posição nova). Se a gravação falha, a tela volta ao que está salvo. */
+async function gravarOrdemLista(lista, de, para, foco) {
+  if (salvandoOrdem || para < 0 || para >= lista.length || para === de) return false;
+  lista.splice(para, 0, ...lista.splice(de, 1));
+  salvandoOrdem = true;
+  try {
+    try {
+      await Fomito.salvarCardapio();
+    } catch (err) {
+      await Fomito.sincronizar().catch(() => {});
+      renderCardapio();
+      toast(err.message, "info");
+      return false;
+    }
+    renderCardapio();
+    const el = foco ? $(foco) : null;
+    if (el && !el.disabled) el.focus();
+    return true;
+  } finally {
+    salvandoOrdem = false;
+  }
+}
+
 /* Categoria da posição "de" para a posição "para" (as outras andam uma casa); com passo 1 é a mesma troca de antes */
-async function moverCategoria(de, para) {
-  const cats = dados.categorias;
-  if (para < 0 || para >= cats.length || para === de) return;
-  cats.splice(para, 0, ...cats.splice(de, 1));
-  await Fomito.salvarCardapio();
-  renderCardapio();
+async function moverCategoria(de, para, foco) {
+  const nome = dados.categorias[de]?.nome;
+  if (!(await gravarOrdemLista(dados.categorias, de, para, foco))) return;
+  anunciarCardapio(`${nome} agora ocupa a ${para + 1}ª posição das categorias`);
 }
 
 /* Muda a imagem da posição "de" para a posição "para" (as outras andam uma casa) */
-async function moverSlide(de, para) {
+async function moverSlide(de, para, foco) {
   const slides = dados.lanchonete.vitrine;
-  if (para < 0 || para >= slides.length || para === de) return;
-  slides.splice(para, 0, ...slides.splice(de, 1));
-  await Fomito.salvarCardapio();
-  renderCardapio();
-  toast(`“${slides[para].titulo || "Imagem"}” agora ocupa a ${para + 1}ª posição da vitrine`, "fotos");
+  if (!(await gravarOrdemLista(slides, de, para, foco))) return;
+  const texto = `“${slides[para].titulo || "Imagem"}” agora ocupa a ${para + 1}ª posição da vitrine`;
+  anunciarCardapio(texto);
+  toast(texto, "fotos");
 }
 
 /* Prévia igual à vitrine do cliente: mesma foto, selo, título, frase, "Ver produto" e pontinhos */
@@ -806,7 +832,7 @@ document.addEventListener("click", async (e) => {
   /* Categorias, adicionais e vitrine */
   if (alvo("[data-mover-categoria]")) {
     const [i, passo] = alvo("[data-mover-categoria]").dataset.moverCategoria.split(",").map(Number);
-    return moverCategoria(i, i + passo);
+    return moverCategoria(i, i + passo, `[data-mover-categoria="${i + passo},${passo}"]`);
   }
   if (alvo("[data-escolher-icone-nova]")) {
     const escolhido = await escolherIcone("Ícone da nova categoria", cardapio.iconeNova || Fomito.sugerirIconeCategoria($("#novaCategoria").value));
@@ -879,7 +905,7 @@ document.addEventListener("click", async (e) => {
   }
   if (alvo("[data-mover-slide]")) {
     const [i, passo] = alvo("[data-mover-slide]").dataset.moverSlide.split(",").map(Number);
-    return moverSlide(i, i + passo);
+    return moverSlide(i, i + passo, `[data-mover-slide="${i + passo},${passo}"]`);
   }
   if (alvo("[data-editar-slide]")) return editarSlide(Number(alvo("[data-editar-slide]").dataset.editarSlide));
   if (alvo("[data-remover-slide]")) {
@@ -962,9 +988,7 @@ document.addEventListener("input", (e) => {
 document.addEventListener("change", async (e) => {
   if (!secaoCardapio().contains(e.target)) return;
   const t = e.target;
-  if (t.dataset.posicaoSlide) return moverSlide(Number(t.dataset.posicaoSlide), Number(t.value));
-  if (t.dataset.posicaoCategoria) return moverCategoria(Number(t.dataset.posicaoCategoria), Number(t.value));
-  if (t.dataset.posicaoProduto) return t.dataset.teclado ? undefined : aplicarPosicao(t, `[data-posicao-produto="${t.dataset.posicaoProduto}"]`); // teclado: espera Enter ou sair do campo
+  if (t.matches?.(SELETOR_POSICAO)) return t.dataset.teclado ? undefined : aplicarPosicao(t); // teclado: espera Enter ou sair do campo
   if (t.dataset.mostrarSlide) {
     dados.lanchonete.vitrine[Number(t.dataset.mostrarSlide)].oculto = !t.checked;
     await Fomito.salvarCardapio();
@@ -1048,21 +1072,21 @@ document.addEventListener("change", async (e) => {
   }
 });
 
-/* Seletor de posição do produto pelo teclado: Enter confirma, Esc desfaz, outras teclas só mudam o valor (sem mover) */
+/* Seletor de posição (Produtos, Categorias e Vitrine) pelo teclado: Enter confirma, Esc desfaz, outras teclas só mudam o valor (sem mover) */
 document.addEventListener("keydown", (e) => {
-  const sel = e.target.closest?.("[data-posicao-produto]");
+  const sel = e.target.closest?.(SELETOR_POSICAO);
   if (!sel || !secaoCardapio().contains(sel)) return;
-  if (e.key === "Enter") { e.preventDefault(); return aplicarPosicao(sel, `[data-posicao-produto="${sel.dataset.posicaoProduto}"]`); }
+  if (e.key === "Enter") { e.preventDefault(); return aplicarPosicao(sel); }
   if (e.key === "Escape") { delete sel.dataset.teclado; sel.value = sel.dataset.atual; return; }
   /* Espaço, Alt+seta e F4 abrem a lista: escolher nela e confirmar já vale, como no mouse */
   if (e.key === " " || e.key === "F4" || e.altKey) { delete sel.dataset.teclado; return; }
   if (e.key !== "Tab" && e.key !== "Shift") sel.dataset.teclado = "1";
 });
 /* Mouse ou toque: escolher na lista aberta já confirma */
-document.addEventListener("pointerdown", (e) => { const sel = e.target.closest?.("[data-posicao-produto]"); if (sel) delete sel.dataset.teclado; });
+document.addEventListener("pointerdown", (e) => { const sel = e.target.closest?.(SELETOR_POSICAO); if (sel) delete sel.dataset.teclado; });
 /* Saiu do seletor com o valor mudado: aplica e devolve o foco para onde a pessoa foi (se for um controle da lista) */
 document.addEventListener("focusout", (e) => {
-  const sel = e.target.closest?.("[data-posicao-produto]");
+  const sel = e.target.closest?.(SELETOR_POSICAO);
   if (!sel || !secaoCardapio().contains(sel) || sel.value === sel.dataset.atual) return;
   aplicarPosicao(sel, seletorDoFoco(e.relatedTarget));
 });

@@ -27,7 +27,7 @@ const SEGMENTOS = {
   fiel: { nome: "Fiel", plural: "Fiéis", cor: "verde", ponto: "var(--verde)", dica: "3 ou mais pedidos nos últimos 60 dias" },
   novo: { nome: "Novo", plural: "Novos", cor: "roxo", ponto: "var(--roxo-medio)", dica: "Primeiro pedido há menos de 30 dias" },
   ativo: { nome: "Ativo", plural: "Ativos", cor: "cinza", ponto: "var(--texto-suave)", dica: "Faz pedidos ocasionalmente" },
-  risco: { nome: "Em risco", plural: "Em risco", cor: "amarelo", ponto: "var(--amarelo)", dica: "Está há mais tempo que o habitual sem pedir" },
+  risco: { nome: "Em risco", plural: "Em risco", cor: "amarelo", ponto: "var(--amarelo-escuro)", dica: "Está há mais tempo que o habitual sem pedir" },
   sumido: { nome: "Sumido", plural: "Sumidos", cor: "vermelho", ponto: "var(--vermelho)", dica: "Sem pedidos há muito tempo" },
   sem: { nome: "Sem pedido", plural: "Sem pedido", cor: "cinza", ponto: "var(--texto-fraco)", dica: "Cadastrado, sem pedidos até o momento" },
 };
