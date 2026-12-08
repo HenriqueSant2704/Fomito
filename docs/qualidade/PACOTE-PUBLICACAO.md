@@ -1,15 +1,17 @@
 # Fomito · Pacote de publicação (para o Miguel)
 
+> **Nome da branch (07/12, decisão do Lucas):** a branch `qualidade` passou a se chamar **`lucas`**, nos dois repositórios. Onde este documento fala da branch `qualidade`, leia `lucas`. A pasta `docs/qualidade/` continua com o mesmo nome.
+
 | | |
 |---|---|
 | Para | **Miguel** (Render e Neon), trabalhando com o agente Claude dele |
-| Versão | Branch `qualidade` (`e797d8a` e o commit deste pacote), em `HenriqueSant2704/Fomito`, por PR para a `main` |
+| Versão | Branch `lucas`, antiga `qualidade` (`e797d8a` e o commit deste pacote), em `HenriqueSant2704/Fomito`, por PR para a `main` |
 | Quem decide | **Lucas (dono)**: dá o GO de cada passo de produção, no momento. O Miguel executa |
 | Plano completo | `PLANO-DE-PUBLICACAO.md` (os números de seção entre parênteses apontam para ele) e `ROTEIRO-CAIXA-ZERADO.md` |
 
 ## Resumo
 
-1. O Miguel publica a `qualidade` na produção por um PR para a `main`, **de manhã, antes de a loja abrir**, no dia combinado com o Lucas.
+1. O Miguel publica a `lucas` na produção por um PR para a `main`, **de manhã, antes de a loja abrir**, no dia combinado com o Lucas.
 2. Antes do dia, o Miguel faz a conferência só de leitura no Neon, prepara e testa o backup, confere as variáveis do Render, monta o servidor Teste com banco separado e deixa o CI verde no PR.
 3. No dia: backup, merge com o CI verde, leitura do log, conferências e teste com a equipe.
 4. Com o aceite do Lucas, o agente Claude do Miguel roda o caixa zerado no Neon e **para antes do bloco valendo** até o "pode seguir" do Lucas.
@@ -18,7 +20,7 @@
 ## Checklist
 
 **Antes do dia**
-- [ ] PR `qualidade` → `main` aberto e link enviado ao Lucas (1.1)
+- [ ] PR `lucas` → `main` aberto e link enviado ao Lucas (1.1)
 - [ ] Serviço, branch e commit da produção confirmados no Render (1.2)
 - [ ] Conferência só de leitura no Neon enviada ao Lucas (1.3)
 - [ ] Backup testado: branch de segurança, `pg_dump` conferido e janela de restauração anotada (1.4)
@@ -51,7 +53,7 @@
 
 ### 1.1 Acesso e PR
 
-1. Abrir o PR `qualidade` → `main` em `HenriqueSant2704/Fomito`, com o título "Publicação da versão qualidade".
+1. Abrir o PR `lucas` → `main` em `HenriqueSant2704/Fomito`, com o título "Publicação da versão do Lucas".
 2. Enviar o link do PR ao Lucas. Ele confere o commit do topo e acompanha o CI.
 3. Não juntar o PR antes do dia.
 
@@ -110,7 +112,7 @@ ROLLBACK;
 - **Neon na `d29f3b4`**: diagnóstico `false`; marcos só `migracao_fase2` e `caixas_restaurante`. Caminho original do plano.
 - **Neon com a `30fbea2`**: diagnóstico `true`; marcos com `permissoes_v1`, `permissoes_v2_perfis_prontos` e `formas_b1`. Conferir o bloco 2.
 - **Meio a meio** (tabelas sem os marcos, ou só parte dos marcos): uma subida falhou num preparo. Parar e avisar o Lucas.
-- **Se aparecer `permissoes_v3_perfil_cozinha`**: um servidor com a `qualidade` já subiu sobre o banco de produção (provavelmente o Teste). Parar e avisar o Lucas.
+- **Se aparecer `permissoes_v3_perfil_cozinha`**: um servidor com a `lucas` já subiu sobre o banco de produção (provavelmente o Teste). Parar e avisar o Lucas.
 - **Dia aberto**: anotar. Ele precisa estar fechado no dia (seção 2, H-90).
 
 ### 1.4 Backup do Neon
@@ -156,10 +158,10 @@ Se o serviço for gerido pelo Blueprint (`render.yaml`), acrescentar `URL_PUBLIC
 
 Serve para conferir os celulares (avisos, app instalável, Service Worker: precisa de HTTPS) e para medir o IP do `TRUST_PROXY`.
 
-- **Só com banco separado do da produção.** Antes de mudar o branch do Teste, conferir o `DATABASE_URL` dele no painel. Se for o mesmo banco da produção, **não apontar para a `qualidade`**: a subida mudaria o Neon de produção sem backup e sem o plano. **Sem banco separado, não fazer** e avisar o Lucas.
+- **Só com banco separado do da produção.** Antes de mudar o branch do Teste, conferir o `DATABASE_URL` dele no painel. Se for o mesmo banco da produção, **não apontar para a `lucas` nem para a `sistema-real`**: a subida mudaria o Neon de produção sem backup e sem o plano. **Sem banco separado, não fazer** e avisar o Lucas.
 - **Banco separado recomendado:** um banco **vazio** novo no Neon (por exemplo `fomito_homologacao`). O Fomito cria as tabelas e o administrador na primeira subida. Não usar uma cópia da produção. Se não houver outro jeito, a cópia exige `DELETE FROM wa_auth;` **na cópia**, antes de ligar o Teste.
 - **Variáveis do Teste:** `DATABASE_URL` do banco separado, `WHATSAPP_SIMULAR=1`, `JWT_SECRET` diferente do de produção, `URL_PUBLICA` com o endereço do Teste, `TRUST_PROXY` vazio.
-- **Branch:** `qualidade`.
+- **Branch:** `sistema-real` (o Rafael a mantém igual à `lucas`; o Miguel também pode subir nela).
 - **Medição do IP:** seguir os passos 1 a 6 da seção 1.7 do plano (cliente de teste, 4G × Wi-Fi, `X-Forwarded-For` inventado e escrita pelo navegador sem 403). O valor que passar vai para o `TRUST_PROXY` de produção antes de a loja abrir para os clientes.
 
 ### 1.7 CI verde no PR
@@ -211,7 +213,7 @@ ROLLBACK;
 
 ```sh
 { echo 'BEGIN READ ONLY;'
-  git show origin/qualidade:docs/qualidade/PLANO-DE-PUBLICACAO.md \
+  git show origin/lucas:docs/qualidade/PLANO-DE-PUBLICACAO.md \
     | awk '/^### 3\.3 Fotografia/{s=1} s && /^```sql/{p=1; next} p && /^```/{exit} p'
   echo 'ROLLBACK;'; } > "<PASTA_FORA_DO_REPO>/foto-deploy.sql"
 psql "$NEON_URL" -X -v ON_ERROR_STOP=1 -P pager=off -f "<PASTA_FORA_DO_REPO>/foto-deploy.sql" > "<PASTA_FORA_DO_REPO>/deploy-antes.txt" 2>&1

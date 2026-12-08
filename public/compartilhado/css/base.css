@@ -49,12 +49,17 @@ img { max-width: 100%; display: block; }
 .logo--claro .logo__nome { color: #fff; }
 .logo__simbolo--img { object-fit: cover; border-radius: var(--raio-md); background: #fff; }
 
-/* ---------- Impressão do cupom (impressora térmica 80mm) ---------- */
+/* ---------- Impressão do cupom (impressora térmica 80mm) ----------
+   08/12 (Elgin i9 do 3 Irmãos): a bobina tem 80 mm, mas a cabeça imprime só 72 mm. Antes a notinha tinha 74 mm + 3 mm de
+   margem e passava da área de impressão. Agora: página sem margem (o driver já desconta a borda), 72 mm de largura e
+   letra de 10,5px, onde as 42 colunas da notinha cabem certinho (42 × 0,6 × 10,5px = 70 mm). Linha de 16px (1/6 de
+   polegada), o passo de linha das impressoras de texto, para nenhuma linha cair por cima da outra. */
 #areaImpressao { display: none; }
 @media print {
-  @page { size: 80mm auto; margin: 3mm; }
+  @page { size: 80mm auto; margin: 0; }
+  html, body { margin: 0 !important; padding: 0 !important; width: 72mm; background: #fff; }
   body > *:not(#areaImpressao) { display: none !important; }
-  #areaImpressao { display: block; margin: 0; width: 74mm; font: 11px/1.35 "Courier New", ui-monospace, monospace; white-space: pre-wrap; color: #000; }
+  #areaImpressao { display: block; margin: 0; padding: 0; width: 72mm; overflow: hidden; font: 10.5px/16px "Courier New", ui-monospace, monospace; letter-spacing: 0; white-space: pre-wrap; word-break: break-all; color: #000; }
 }
 
 /* ---------- Botões ---------- */

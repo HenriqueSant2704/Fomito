@@ -1156,7 +1156,7 @@ function janelaCupom({ titulo, texto, imprimir, aoAceitar }) {
           <span class="pequeno suave">${aoAceitar ? "Cupom enviado para a impressora térmica (80mm)." : "Prévia na largura da impressora térmica (80mm)."}</span></div>
         <button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button>
       </div>
-      <div class="cupom"><pre>${texto.replace(/</g, "&lt;")}</pre></div>
+      <div class="cupom"><pre>${alertas.semAcento(texto).replace(/</g, "&lt;")}</pre></div>
 
       <button class="btn ${aoAceitar ? "btn--contorno" : "btn--primario"} btn--bloco" data-imprimir>${icone("impressora", "ic--sm")} ${aoAceitar ? "Imprimir novamente" : "Imprimir"}</button>
     </div>`;

@@ -345,7 +345,16 @@ window.Fomito = window.Fomito || {};
 
   /** Manda um texto para a impressora térmica (pela impressão do navegador). */
   /* Conferência de 07/12: depois de imprimir, a área fica vazia (a notinha completa da cozinha não fica guardada na página) */
+  /* 08/12 (Elgin i9): a impressora térmica, quando o Windows usa o driver de texto, troca acento por símbolo ("IRMÃOS" saiu
+     "IRM|OS"). A notinha impressa sai sem acento e só com letras simples (o resto da notinha já era assim: "Servico",
+     "Acrescimo"). A prévia na tela usa o mesmo texto. */
+  const SIMPLES = { "º": "o", "ª": "a", "°": "o", "–": "-", "—": "-", "…": "...", "“": '"', "”": '"', "‘": "'", "’": "'", "×": "x", "·": "-", "•": "-", "\u00a0": " ", "\t": " " };
+  const semAcento = (texto) => String(texto)
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\n\x20-\x7e]/g, (c) => SIMPLES[c] ?? "");
+
   function imprimirTexto(texto) {
+    texto = semAcento(texto);
     let area = document.getElementById("areaImpressao");
     if (!area) {
       area = document.createElement("pre");
@@ -669,5 +678,5 @@ window.Fomito = window.Fomito || {};
 
   if (telaComAvisos) pedirTelaAcesa(); // escolha guardada neste aparelho: já pede ao abrir
 
-  Fomito.alertas = { imprimirTexto, tocarAlerta, textoCupom, partesCupom, ROTULOS, imprimirCupom, textoCupomComanda, imprimirComanda, textoCupomConta, imprimirConta, textoCupomJuntas, imprimirJuntas, enviarWhatsApp, ativarNotificacoes, notificacoesAtivas, avisosLigados, podeNotificar, avisar, quadroAvisos, manterTelaAcesa };
+  Fomito.alertas = { semAcento, imprimirTexto, tocarAlerta, textoCupom, partesCupom, ROTULOS, imprimirCupom, textoCupomComanda, imprimirComanda, textoCupomConta, imprimirConta, textoCupomJuntas, imprimirJuntas, enviarWhatsApp, ativarNotificacoes, notificacoesAtivas, avisosLigados, podeNotificar, avisar, quadroAvisos, manterTelaAcesa };
 })();

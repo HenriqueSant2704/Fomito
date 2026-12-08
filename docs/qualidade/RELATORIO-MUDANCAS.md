@@ -6643,3 +6643,22 @@ Os lotes de hoje (velocidade das telas, Editar item antes de enviar e Promoção
 ## Conferência do dono no servidor Teste (07/12)
 
 Com o servidor Teste na `2940d75` (branch `sistema-real`, banco separado), o Lucas testou e respondeu: "teste e funcionou". Vale para o botão Editar antes de enviar e para a Promoção no produto, que eram as novidades da versão.
+
+Teste no celular (07/12): perguntado se já tinha testado no celular, cliente e garçom, a promoção e o botão Editar no servidor Teste, o Lucas respondeu "Já testei, funcionou". A conferência no celular deixa de ser pendência da publicação.
+
+## Cardápio: "Marcar todos" e "Desmarcar todos" da cozinha voltam a funcionar (mudança do Miguel, 07/12)
+
+- **Problema:** no painel › Cardápio › Produtos, com uma categoria escolhida no filtro, os botões "Marcar todos" e "Desmarcar todos" do quadro "Vai para a cozinha" não faziam nada. O código deles estava no ouvinte de `change`, que um clique de botão nunca dispara.
+- **O que mudou:** o código passou para o ouvinte de `click`, com a função nova `cozinhaDaCategoria` (marca ou desmarca os produtos da categoria e devolve quantos são). O aviso ficou no singular quando a categoria tem um produto só.
+- **Origem:** commit `28e56b9`, feito pelo agente do Miguel direto na `sistema-real`. O Rafael conferiu o diff e juntou na `qualidade`. Com o filtro "Promoções" (automático) o quadro não aparece, porque nenhum produto tem essa categoria; não há conflito com a promoção.
+- **Arquivos:** `public/painel/cardapio.js` e `test/cardapio-cozinha-categoria.test.js` (novo).
+- **Efeito visível:** os dois botões passam a marcar e desmarcar de uma vez "Vai para a cozinha" em todos os produtos da categoria, gravam e mostram o aviso.
+- **Testes:** o arquivo novo prova a função e que os botões são tratados no clique; suíte inteira verde antes do envio.
+
+## Branch `qualidade` passa a se chamar `lucas` (07/12)
+
+- **Pedido do Lucas:** "pode renomear a branche minha para um nome mais adequado que identifique que é minha". Escolheu `lucas` e pediu para apagar a antiga no repositório do Miguel e avisá-lo.
+- **O que mudou:** a branch de trabalho, revisada e testada, que vai para a `main` no dia da publicação, agora é a `lucas` nos dois repositórios. No `lucasnetico/fomito` ela foi renomeada e continua a principal. No `HenriqueSant2704/Fomito` foi criada a `lucas`, e a `qualidade` foi apagada. A `sistema-real` (servidor Teste) não muda.
+- **Documentos:** o `PACOTE-PUBLICACAO.md` foi corrigido nos passos e comandos (PR `lucas` → `main`, `git show origin/lucas:...`, branch do Teste = `sistema-real`). O `PLANO-DE-PUBLICACAO.md` e o `PENDENCIAS-DO-DONO.md` ganharam um aviso no topo. Os registros antigos, incluindo este relatório, mantêm o nome da época. A pasta `docs/qualidade/` não muda.
+- **Código e testes:** nada muda. O CI roda em PR e envio para a `main` e à mão, sem depender do nome da branch.
+- **Para o Miguel:** onde o agente dele usava `qualidade`, agora é `lucas`. Quem já tem o repositório na máquina roda `git fetch --prune origin` para a antiga sumir.
