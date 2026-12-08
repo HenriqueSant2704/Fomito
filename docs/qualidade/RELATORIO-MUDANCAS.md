@@ -6643,3 +6643,5 @@ Os lotes de hoje (velocidade das telas, Editar item antes de enviar e Promoção
 ## Conferência do dono no servidor Teste (07/12)
 
 Com o servidor Teste na `2940d75` (branch `sistema-real`, banco separado), o Lucas testou e respondeu: "teste e funcionou". Vale para o botão Editar antes de enviar e para a Promoção no produto, que eram as novidades da versão.
+
+Teste no celular (07/12): perguntado se já tinha testado no celular, cliente e garçom, a promoção e o botão Editar no servidor Teste, o Lucas respondeu "Já testei, funcionou". A conferência no celular deixa de ser pendência da publicação.
