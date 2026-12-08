@@ -2,6 +2,7 @@
 
 | | |
 |---|---|
+| Nome da branch | Desde 07/12 a branch `qualidade` se chama **`lucas`** (decisão do Lucas). As situações abaixo mantêm o nome da época. |
 | Situação | Lista para o dono, em 07/12/2026, com a branch `qualidade` em `e211364` (Etapas 3, 4 e 5 e Lote 3 completo; 688 testes). **Acréscimo depois do PR #35:** a `main` está em `30fbea2` desde 06/12 às 18:34; a candidata é a `da85504` (847 testes). Itens novos 29 a 32 (seção E). **Atualização da publicação (07/12, tarde):** a versão a publicar é a `qualidade` em `e797d8a` (975 testes); **o Miguel faz o deploy** e roda o caixa zerado com o agente Claude dele, com o GO do dono em cada passo; janela de manhã, antes de abrir. Passo a passo em `PACOTE-PUBLICACAO.md`. Itens de publicação revistos (15, 17, 19 a 22 e 29 a 32) e novos 33 e 34 (seção F) |
 | De onde vieram | `RELATORIO-MUDANCAS.md` (revisões finais e lotes 6b, 6c, 10b e 10c; "Pontos para o dono decidir"), `ETAPA4-PLANO-TECNICO.md`, `ETAPA5-PLANO-TECNICO.md` ("A confirmar com o dono"), `PLANO-DE-PUBLICACAO.md` (decisões D4 a D23), `ensaio/ENSAIO-CAIXA-ZERADO-LOCAL.md` e `PROPOSTA-CATEGORIAS-CARDAPIO.md` |
 | Como responder | Basta o número e a letra da opção (ex.: "1B, 2A, 5A"). Cada resposta vai para o `PLANO-CAIXA-E-CONFIGURACOES.md`, como as outras decisões |

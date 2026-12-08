@@ -1,5 +1,7 @@
 # Fomito · Plano de publicação da versão `qualidade`
 
+> **Nome da branch (07/12, decisão do Lucas):** a branch `qualidade` passou a se chamar **`lucas`**, nos dois repositórios. Onde este documento fala da branch `qualidade`, leia `lucas`. A pasta `docs/qualidade/` continua com o mesmo nome.
+
 Roteiro para levar a branch `qualidade` à produção (`main` → Render → Neon) com segurança, do ensaio à primeira semana de uso, incluindo o **caixa zerado** na noite da publicação.
 
 > ### Quem publica: o Miguel, com o agente Claude dele (decisão do dono, 07/12)
