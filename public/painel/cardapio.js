@@ -94,6 +94,13 @@ function atalhoCozinhaCategoria() {
     </div>`;
 }
 
+/* Marca (true) ou desmarca (false) "Vai para a cozinha" em todos os produtos da categoria; devolve quantos são */
+function cozinhaDaCategoria(produtos, cat, marcar) {
+  const lista = produtos.filter((p) => p.cat === cat);
+  lista.forEach((p) => { p.cozinha = marcar; });
+  return lista.length;
+}
+
 /* ---------- Ordem dos produtos dentro da categoria (06/12) ----------
    A ordem em que os produtos aparecem no cardápio do cliente, no garçom, no Lançar pedido e na busca da Frente de caixa
    é a posição de cada um em dados.produtos (não há campo de ordem). Mover um produto troca só os lugares ocupados pelos
@@ -890,6 +897,15 @@ document.addEventListener("click", async (e) => {
     return precoDosTamanhos();
   }
   if (alvo("[data-tirar-ficha]")) { cardapio.produto.ficha.splice(Number(alvo("[data-tirar-ficha]").dataset.tirarFicha), 1); return atualizarFicha(); }
+  /* "Vai para a cozinha" da categoria inteira (Marcar todos / Desmarcar todos). Fica no CLIQUE: antes estava no
+     ouvinte de "change", que um botão nunca dispara, e os dois botões não faziam nada (07/12). */
+  if (alvo("[data-cozinha-categoria]") && cardapio.filtro !== "todas") {
+    const marcar = alvo("[data-cozinha-categoria]").dataset.cozinhaCategoria === "1";
+    const total = cozinhaDaCategoria(dados.produtos, cardapio.filtro, marcar);
+    await Fomito.salvarCardapio();
+    renderCardapio();
+    return toast(`${nomeCategoria(cardapio.filtro)}: ${total} ${total === 1 ? "produto" : "produtos"} ${marcar ? (total === 1 ? "vai para a cozinha" : "vão para a cozinha") : "sem cozinha (venda direta na Frente de caixa)"}`, "check");
+  }
   if (alvo("[data-novo-produto]")) return abrirEditor(null);
   if (alvo("[data-mover-produto]")) {
     const botao = alvo("[data-mover-produto]");
@@ -1137,16 +1153,6 @@ document.addEventListener("change", async (e) => {
     const chave = t.dataset.campoCheck;
     if (chave === "disponivel") cardapio.produto.esgotado = !t.checked;
     else cardapio.produto[chave] = t.checked;
-  }
-  /* "Vai para a cozinha" da categoria inteira (lista de produtos com a categoria filtrada) */
-  const cozCat = e.target.closest("[data-cozinha-categoria]");
-  if (cozCat && cardapio.filtro !== "todas") {
-    const marcar = cozCat.dataset.cozinhaCategoria === "1";
-    const lista = dados.produtos.filter((p) => p.cat === cardapio.filtro);
-    lista.forEach((p) => { p.cozinha = marcar; });
-    await Fomito.salvarCardapio();
-    renderCardapio();
-    return toast(`${nomeCategoria(cardapio.filtro)}: ${lista.length} ${lista.length === 1 ? "produto" : "produtos"} ${marcar ? "vão para a cozinha" : "sem cozinha (venda direta na Frente de caixa)"}`, "check");
   }
   /* Fotos enviadas pelo dono: diminuídas aqui; o servidor guarda quando salvar */
   if (t.id === "novaFoto" || t.id === "novoSlide") {
