@@ -6645,3 +6645,12 @@ Os lotes de hoje (velocidade das telas, Editar item antes de enviar e Promoção
 Com o servidor Teste na `2940d75` (branch `sistema-real`, banco separado), o Lucas testou e respondeu: "teste e funcionou". Vale para o botão Editar antes de enviar e para a Promoção no produto, que eram as novidades da versão.
 
 Teste no celular (07/12): perguntado se já tinha testado no celular, cliente e garçom, a promoção e o botão Editar no servidor Teste, o Lucas respondeu "Já testei, funcionou". A conferência no celular deixa de ser pendência da publicação.
+
+## Cardápio: "Marcar todos" e "Desmarcar todos" da cozinha voltam a funcionar (mudança do Miguel, 07/12)
+
+- **Problema:** no painel › Cardápio › Produtos, com uma categoria escolhida no filtro, os botões "Marcar todos" e "Desmarcar todos" do quadro "Vai para a cozinha" não faziam nada. O código deles estava no ouvinte de `change`, que um clique de botão nunca dispara.
+- **O que mudou:** o código passou para o ouvinte de `click`, com a função nova `cozinhaDaCategoria` (marca ou desmarca os produtos da categoria e devolve quantos são). O aviso ficou no singular quando a categoria tem um produto só.
+- **Origem:** commit `28e56b9`, feito pelo agente do Miguel direto na `sistema-real`. O Rafael conferiu o diff e juntou na `qualidade`. Com o filtro "Promoções" (automático) o quadro não aparece, porque nenhum produto tem essa categoria; não há conflito com a promoção.
+- **Arquivos:** `public/painel/cardapio.js` e `test/cardapio-cozinha-categoria.test.js` (novo).
+- **Efeito visível:** os dois botões passam a marcar e desmarcar de uma vez "Vai para a cozinha" em todos os produtos da categoria, gravam e mostram o aviso.
+- **Testes:** o arquivo novo prova a função e que os botões são tratados no clique; suíte inteira verde antes do envio.
