@@ -318,6 +318,7 @@ function janelaNovoCliente({ nome = "", telefone = "" } = {}) {
           <div class="campo"><label for="ncBairro">Bairro</label><input class="input" id="ncBairro" maxlength="60" placeholder="Ex.: Centro" autocomplete="off"></div>
           <div class="campo"><label for="ncCompl">Complemento</label><input class="input" id="ncCompl" maxlength="60" placeholder="Ex.: Casa 2, fundos" autocomplete="off"></div>
         </div>
+        <div class="campo"><label for="ncRef">Ponto de referência</label><input class="input" id="ncRef" maxlength="120" placeholder="Ex.: ao lado da farmácia, portão verde" autocomplete="off"></div>
         <span class="pequeno fraco">Se não tiver o endereço agora, deixe em branco: ele pode ser salvo no primeiro pedido de entrega.</span>
       </div>
       <div class="pilha gap-6">
@@ -364,7 +365,7 @@ function janelaNovoCliente({ nome = "", telefone = "" } = {}) {
     const v = (id) => campo(id).value.trim();
     const tel = Fomito.clientes.soDigitos(v("ncTel"));
     const cpf = v("ncCpf").replace(/\D/g, "");
-    const endereco = { rua: v("ncRua"), numero: v("ncNumero"), bairro: v("ncBairro"), compl: v("ncCompl") };
+    const endereco = { rua: v("ncRua"), numero: v("ncNumero"), bairro: v("ncBairro"), compl: v("ncCompl"), ref: v("ncRef") };
     const comEndereco = Object.values(endereco).some(Boolean);
     if (v("ncNome").length < 2) return erro("Informe o nome do cliente."), campo("ncNome").focus();
     if (tel.length < 10) return erro("Informe o celular com DDD. Ex.: (17) 99123-4567."), campo("ncTel").focus();
