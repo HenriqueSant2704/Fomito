@@ -144,6 +144,15 @@ body { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
 .pedido { padding: 14px; display: flex; flex-direction: column; gap: 10px; animation: subir .25s ease; }
 .pedido--comanda { border-left: 3px solid var(--roxo); }
 .pedido--novo { border-color: var(--laranja-borda); box-shadow: 0 0 0 1px var(--laranja-borda); }
+/* Pedido atrasado (passou do tempo estimado da entrega): borda vermelha que pisca. --fase vem do cartão (painel.js) */
+.pedido--atrasado { position: relative; border-color: var(--vermelho); }
+.pedido--atrasado::after {
+  content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none;
+  border: 3px solid var(--vermelho); box-shadow: 0 0 0 4px rgba(239, 68, 68, .28), 0 0 14px rgba(239, 68, 68, .45);
+  animation: pisca-atraso 1.4s ease-in-out infinite; animation-delay: var(--fase, 0s);
+}
+@keyframes pisca-atraso { 0%, 100% { opacity: 1; } 50% { opacity: .08; } }
+.pedido__atraso { display: flex; gap: 6px; align-items: center; font-size: 12.5px; color: var(--vermelho-escuro); background: var(--vermelho-claro); border: 1px solid var(--vermelho-borda); border-radius: var(--raio-sm); padding: 5px 8px; }
 .pedido__itens { font-size: 13px; color: var(--texto-suave); line-height: 1.6; }
 /* Cada item numa linha; embaixo dele os adicionais, o que foi tirado e a observação (Fomito.ajustesItemHtml) */
 .pedido__itens { display: flex; flex-direction: column; gap: 7px; }
