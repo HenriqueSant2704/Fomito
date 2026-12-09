@@ -324,8 +324,9 @@ function abrirLancarPedido({ mesa = null, modo = null } = {}) {
   if (enviandoNovo()) return toast(AGUARDE_ENVIO, "info");
   esquecerChavesNovo(); // janela nova: envio novo
   if ($("#lancarPedido")) $("#lancarPedido").remove();
-  novo = { mesaFixa: !!mesa, modo: mesa ? "mesa" : modo || "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, novoEnd: null, mesa: "1", nome: "", telMesa: "", telBalcao: "", cpf: "", end: { rua: "", numero: "", bairro: "" }, linhas: [], pag: Fomito.formasDoCanal(modo === "local" || modo === "balcao" ? "balcao" : "entrega")[0]?.id || "dinheiro", troco: "", cat: Fomito.categoriasDoLancar()[0]?.id || "", busca: "" };
+  novo = { mesaFixa: !!mesa, modo: mesa ? "mesa" : modo || "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, novoEnd: null, mesa: "1", nome: "", telMesa: "", telBalcao: "", cpf: "", end: { rua: "", numero: "", bairro: "" }, linhas: [], pag: Fomito.formasDoCanal(modo === "local" || modo === "balcao" ? "balcao" : "entrega")[0]?.id || "dinheiro", troco: "", convBalcao: false, convTel: "", cat: Fomito.categoriasDoLancar()[0]?.id || "", busca: "" };
   if (mesa) novo.mesa = String(mesa);
+  carregarConveniados();
   montarJanelaLancar();
 }
 
@@ -411,6 +412,7 @@ function acertarPagNovo() {
   if (novo.editando) return;
   const formas = Fomito.formasDoCanal(novo.modo === "entrega" ? "entrega" : "balcao");
   if (formas.some((f) => f.id === novo.pag)) return;
+  if (novo.pag === "convenio" && novo.modo === "entrega" && novo.cliente?.convenio) return; // cliente conveniado (09/12)
   novo.pag = formas[0]?.id || "dinheiro";
   novo.troco = "";
 }
@@ -419,9 +421,12 @@ function acertarPagNovo() {
 function blocoPagamentoNovo(rotulo) {
   const formas = Fomito.formasDoCanal(novo.modo === "entrega" ? "entrega" : "balcao"); // lote 8: o canal do pedido
   const original = novo.editando && novo.pedido.pag && !formas.some((f) => f.id === novo.pedido.pag) ? [Fomito.formaPag(novo.pedido.pag) || { id: novo.pedido.pag, nome: novo.pedido.pag }] : [];
+  /* Cliente com convênio (09/12): o Lançar pedido da entrega oferece "Convênio" (o servidor confere o convênio e o limite) */
+  const convenio = !novo.editando && novo.modo === "entrega" && novo.cliente?.convenio ? [Fomito.FORMA_CONVENIO] : [];
   return `
     <div class="campo"><label for="nPag">${rotulo}</label>
-      <select id="nPag" class="input">${[...formas, ...original].map((f) => `<option value="${f.id}" ${f.id === novo.pag ? "selected" : ""}>${escNovo(f.nome)}</option>`).join("")}</select></div>
+      <select id="nPag" class="input">${[...formas, ...original, ...convenio].map((f) => `<option value="${f.id}" ${f.id === novo.pag ? "selected" : ""}>${escNovo(f.nome)}</option>`).join("")}</select></div>
+    ${novo.pag === "convenio" ? avisoConvenioNovo("O motoboy não cobra nada na entrega.") : ""}
     ${novo.pag === "dinheiro" ? `<div class="campo"><label for="nTroco">Troco para quanto?</label><div class="campo-moeda"><span>R$</span><input id="nTroco" class="input" inputmode="decimal" placeholder="Sem troco" value="${escNovo(novo.troco)}"></div></div>` : ""}`;
 }
 
@@ -511,7 +516,8 @@ function blocoClienteNovo() {
     <div class="duas-campos">
       <div class="campo"><label for="nNome">Nome de quem fará a retirada</label><input id="nNome" class="input" value="${escNovo(novo.nome)}" placeholder="Ex.: Marcos"></div>
       <div class="campo"><label for="nTelBalcao">Celular <span class="fraco">(opcional)</span></label><input id="nTelBalcao" class="input" inputmode="tel" placeholder="(17) 90000-0000" value="${escNovo(novo.telBalcao)}"></div>
-    </div>`;
+    </div>
+    ${blocoConvenioBalcao()}`;
 
   const c = novo.cliente;
   return `
@@ -685,7 +691,7 @@ function rodapeLancar() {
       <span class="linha gap-8 quebra"><span class="forte">Total</span><span class="preco">${moeda(totalNovo())}</span>${novo.modo === "entrega" ? `<span class="pequeno fraco">${taxaNovo() > 0 ? `com taxa de ${moeda(taxaNovo())}` : "sem taxa de entrega"}</span>` : ""}${novo.editando && Math.abs(totalNovo() - novo.pedido.total) > 0.005 ? `<span class="pequeno suave">· antes era ${moeda(novo.pedido.total)}</span>` : ""}${avisoTaxa}</span>
     </div>
     <span class="lancar__botoes">
-      ${novo.editando ? `<button class="btn btn--contorno" data-fechar-lancar>Cancelar</button>` : novo.modo === "mesa" ? "" : `<button class="btn btn--contorno" data-confirmar-novo data-ja-pago ${itens.length ? "" : "disabled"} title="O cliente já pagou (ex.: Pix por telefone): o motoboy ou a retirada não cobra">${icone("dinheiro", "ic--sm")} Já foi pago</button>`}
+      ${novo.editando ? `<button class="btn btn--contorno" data-fechar-lancar>Cancelar</button>` : novo.modo === "mesa" || noConvenioNovo() ? "" : `<button class="btn btn--contorno" data-confirmar-novo data-ja-pago ${itens.length ? "" : "disabled"} title="O cliente já pagou (ex.: Pix por telefone): o motoboy ou a retirada não cobra">${icone("dinheiro", "ic--sm")} Já foi pago</button>`}
       <button class="btn btn--primario" data-confirmar-novo ${itens.length ? "" : "disabled"}>${icone("check", "ic--sm")} ${novo.editando ? "Salvar mudanças" : novo.mesaFixa ? "Enviar para a cozinha" : "Lançar pedido"}</button>
     </span>`;
 }
@@ -697,12 +703,39 @@ function resumoNovo() {
   return [...porProduto].map(([nome, q]) => `${q}× ${nome}`).join(", ");
 }
 
+/* ---------- Convênio no Lançar pedido (Miguel, 09/12) ----------
+   Entrega: cliente buscado pelo telefone e com convênio → "Convênio" na forma de pagamento.
+   Retirada: "Pagamento" → "No convênio" e escolhe o cliente conveniado na lista (o nome e o celular vêm dele).
+   Nada é cobrado: o valor vai para a conta do convênio do cliente (o servidor confere o convênio e o limite). */
+let conveniados = null;
+function carregarConveniados() {
+  Fomito.api("GET", "/convenios/nomes").then((l) => {
+    conveniados = l || [];
+    if (novo?.modo === "balcao" && $("#lancarPedido") && !novo.editando) renderLancarPedido();
+  }).catch(() => { conveniados = conveniados || []; });
+}
+const avisoConvenioNovo = (extra) => `<div class="aviso aviso--convenio">${icone("convenio", "ic--sm")}<span><b>Convênio:</b> não cobre o cliente. O valor vai para a conta do convênio dele. ${extra}</span></div>`;
+function blocoConvenioBalcao() {
+  if (!conveniados?.length) return "";
+  const opcoes = conveniados.map((c) => `<option value="${escNovo(c.telefone)}" ${c.telefone === novo.convTel ? "selected" : ""}>${escNovo(c.nome)}${c.empresa ? ` · ${escNovo(c.empresa)}` : ""}</option>`).join("");
+  return `
+    <div class="campo"><label for="nPagBalcao">Pagamento</label>
+      <select id="nPagBalcao" class="input"><option value="" ${novo.convBalcao ? "" : "selected"}>Na retirada</option><option value="convenio" ${novo.convBalcao ? "selected" : ""}>No convênio</option></select></div>
+    ${novo.convBalcao ? `
+    <div class="campo"><label for="nConvTel">Cliente do convênio</label>
+      <select id="nConvTel" class="input"><option value="" ${novo.convTel ? "" : "selected"}>Escolha o cliente</option>${opcoes}</select></div>
+    ${avisoConvenioNovo("Na retirada, só confirme a entrega.")}` : ""}`;
+}
+/** O pedido vai no convênio (para esconder o "Já foi pago") */
+const noConvenioNovo = () => !novo.editando && ((novo.modo === "entrega" && novo.pag === "convenio") || (novo.modo === "balcao" && novo.convBalcao));
+
 const END_VAZIO = { apelido: "", rua: "", numero: "", bairro: "", compl: "", ref: "" };
 async function buscarClienteNovo() {
   novo.telefone = Fomito.clientes.soDigitos($("#nTel").value);
   if (!Fomito.clientes.telefoneValido(novo.telefone)) return toast("Digite o telefone com DDD", "info");
   novo.cliente = await Fomito.clientes.buscarRemoto(novo.telefone);
   novo.buscou = true;
+  if (novo.pag === "convenio" && !novo.cliente?.convenio) { novo.pag = ""; acertarPagNovo(); }
   novo.enderecoId = novo.cliente?.enderecos[0]?.id ?? null;
   /* Cadastro sem endereço (feito pela mesa ou pelo menu Clientes): o formulário já abre */
   novo.novoEnd = novo.cliente && !novo.cliente.enderecos.length ? { ...END_VAZIO } : null;
@@ -747,7 +780,8 @@ async function confirmarNovo(jaPago = false) {
     }
     const e = c.enderecos.find((x) => x.id === novo.enderecoId);
     if (!e) return toast("Escolha o endereço de entrega", "info");
-    const troco = Fomito.valor(novo.troco) || null;
+    if (novo.pag === "convenio" && !c.convenio) return toast("Este cliente não tem convênio. Escolha outra forma de pagamento.", "info");
+    const troco = novo.pag === "dinheiro" ? Fomito.valor(novo.troco) || null : null;
     Object.assign(base, { cliente: c.nome, modo: "entrega", telefone: Fomito.clientes.formatarTelefone(c.telefone), rua: e.rua, numero: e.numero, compl: e.compl, bairro: e.bairro, ref: e.ref, pag: novo.pag, troco });
   } else if (novo.modo === "mesa") {
     /* Mesa não vira pedido solto: entra na comanda da mesa */
@@ -764,11 +798,18 @@ async function confirmarNovo(jaPago = false) {
     return toast(`Itens lançados na comanda da ${Fomito.comandas.mesaTexto(novo.mesa)}`, "mesa");
   } else {
     const tel = String(novo.telBalcao || "").replace(/\D/g, "");
+    if (novo.convBalcao) {
+      /* Retirada no convênio: o nome e o celular são os do cliente conveniado (o nome digitado vale, se houver) */
+      const conv = (conveniados || []).find((c) => c.telefone === novo.convTel);
+      if (!conv) return toast("Escolha o cliente do convênio", "info");
+      Object.assign(base, { cliente: novo.nome.trim() || conv.nome, modo: "local", pag: "convenio", telefone: conv.telefone });
+    } else {
     if (tel && ![10, 11].includes(tel.length)) return toast("Celular inválido. Informe o DDD e o número ou deixe o campo em branco", "info");
     Object.assign(base, { cliente: novo.nome.trim() || "Retirada", modo: "local", pag: null, ...(tel ? { telefone: tel } : {}) });
+    }
   }
   let pago = null;
-  if (jaPago) {
+  if (jaPago && base.pag !== "convenio") {
     const totalMostrado = Math.round(totalNovo() * 100) / 100; // o total da janela "Já foi pago" (esperado: o servidor confere)
     pago = await janelaJaPagoNovo(totalMostrado);
     if (!pago || !$("#lancarPedido")) return;
@@ -876,6 +917,8 @@ function digitacaoLancar(e) {
   }
   if (t.id === "nTroco") novo.troco = t.value;
   if (t.id === "nPag") { novo.pag = t.value; renderLancarPedido(); }
+  if (t.id === "nPagBalcao") { novo.convBalcao = t.value === "convenio"; renderLancarPedido(); }
+  if (t.id === "nConvTel") novo.convTel = t.value;
   if (t.id === "nBusca") { novo.busca = t.value; $("#seletorProdutos").innerHTML = seletorProdutos(); }
 }
 
