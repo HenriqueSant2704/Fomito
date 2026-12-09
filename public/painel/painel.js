@@ -388,6 +388,39 @@ function idadePedido(p) {
   return dias === 1 ? `feito ontem às ${hora}` : `feito em ${feito.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}`;
 }
 
+/* ---------- Pedido atrasado (pedido do dono, 09/12/2026) ----------
+   O prazo é o "Tempo estimado" que o restaurante escolhe em Configurações › Loja › Entrega: o número maior
+   do texto ("35–50 min" → 50 min; "1h" → 60; "1h30" → 90). Sem número no texto, nenhum cartão pisca.
+   Atrasado = passou do prazo, contando da hora do pedido, e ainda está em Novos, Em preparo ou Pronto/Em rota
+   (entrega, retirada e as rodadas das mesas). O cartão ganha uma borda vermelha que pisca.
+   O quadro é redesenhado a cada 3 s: --fase acerta o ponto da piscada pelo relógio, para ela não recomeçar a cada vez. */
+const PISCA_ATRASO_MS = 1400;
+function prazoAtrasoMin() {
+  const t = String(Fomito.dados?.lanchonete?.tempoEntrega || "").toLowerCase();
+  const h = t.match(/(\d+)\s*h(?:\s*(\d+))?/);
+  if (h) return Number(h[1]) * 60 + Number(h[2] || 0);
+  const nums = (t.match(/\d+/g) || []).map(Number).filter((n) => n > 0);
+  return nums.length ? Math.max(...nums) : 0;
+}
+/** Minutos além do prazo (0 = dentro do prazo ou sem prazo configurado) */
+function minutosAtraso(desde) {
+  const prazo = prazoAtrasoMin();
+  if (!prazo || !desde) return 0;
+  const passou = Math.floor((Date.now() - desde) / 60000) - prazo;
+  return passou > 0 ? passou : 0;
+}
+const ESTADOS_ATRASO = ["novo", "preparo", "pronto", "rota"];
+const atrasoPedido = (p) => (ESTADOS_ATRASO.includes(p.status) ? minutosAtraso(p.criadoEm) : 0);
+/** Classe, estilo e aviso do cartão atrasado ({ classe: "", estilo: "", aviso: "" } quando não está) */
+function marcaAtraso(min) {
+  if (!min) return { classe: "", estilo: "", aviso: "" };
+  return {
+    classe: "pedido--atrasado",
+    estilo: ` style="--fase:-${Date.now() % PISCA_ATRASO_MS}ms"`,
+    aviso: `<div class="pedido__atraso">${icone("relogio", "ic--sm")}<span><b>Atrasado</b> · ${min} min além do prazo de ${prazoAtrasoMin()} min</span></div>`,
+  };
+}
+
 /* modo: com "entrega", o pedido concluído aparece como "Entregue" (Design, lote 1: "Entregue" só na entrega com motoboy) */
 function tagStatus(status, modo) {
   const mapa = { novo: ["laranja", "Novo"], preparo: ["amarelo", "Em preparo"], pronto: ["roxo", "Pronto"], rota: ["roxo", "Em rota"], concluido: ["verde", "Concluído"], cancelado: ["vermelho", "Cancelado"] };
@@ -477,10 +510,12 @@ function cardPedido(p) {
       ? `${icone(forma.icone, "ic--sm")}<span>${forma.nome} na retirada${p.pag === "dinheiro" && p.troco ? `<br>Troco para ${moeda(p.troco)}: separar <b>${moeda(p.troco - cobrar)}</b>` : ""}${p.telefone ? `<br>${p.telefone}` : ""}</span>`
       : `${icone("usuario", "ic--sm")}<span>Pagamento na retirada${p.telefone ? `<br>${p.telefone}` : ""}</span>`)
     : `${icone(forma.icone, "ic--sm")}<span>${forma.nome} na entrega${p.pag === "dinheiro" && p.troco ? `<br>Troco para ${moeda(p.troco)}: levar <b>${moeda(p.troco - cobrar)}</b>` : ""}</span>`;
+  const atraso = marcaAtraso(atrasoPedido(p));
   return `
-    <div class="card pedido ${p.status === "novo" ? "pedido--novo" : ""} ${p.status === "cancelado" ? "pedido--cancelado" : ""}" data-pedido="${p.num}" title="Ver detalhes do pedido">
+    <div class="card pedido ${p.status === "novo" ? "pedido--novo" : ""} ${p.status === "cancelado" ? "pedido--cancelado" : ""} ${atraso.classe}"${atraso.estilo} data-pedido="${p.num}" title="Ver detalhes do pedido">
       <div class="entre"><span class="forte num">#${p.num}</span><span class="pequeno fraco">${idadePedido(p)}</span></div>
       <div class="entre pedido__cliente"><span class="forte" title="${Fomito.esc(nomeDoCliente(p))}">${nomeDoCliente(p)}</span>${seloDoPedido(p)}</div>
+      ${atraso.aviso}
       <div class="pedido__itens">${p.itens.map((item) => `<div class="pedido__item"><span class="pedido__item-nome"><b class="num">${item[1]}×</b> ${nomeItem(item)}</span>${Fomito.ajustesItemHtml(item)}</div>`).join("")}</div>
       ${!emAberto(p) || pagoAntes(p) || !veValores() ? "" : `<div class="pedido__pag">${pagamento}</div>`}
       ${seloPagamento(p)}${situacaoEntrega(p)}${motivoCancelado(p)}
@@ -1788,6 +1823,7 @@ function configLoja() {
             <div class="campo"><label for="cfgTaxa">Taxa de entrega</label><div class="campo-moeda"><span>R$</span><input id="cfgTaxa" class="input" inputmode="decimal" placeholder="0,00" data-entrega="taxaEntrega" value="${esc(r.taxaEntrega)}" title="Valor único para toda a cidade. Com 0, o cardápio mostra &quot;Frete grátis&quot;. Pedidos já feitos mantêm a taxa da época."></div></div>
             <div class="campo"><label for="cfgTempo">Tempo estimado</label><input id="cfgTempo" class="input" maxlength="30" data-entrega="tempoEntrega" value="${esc(r.tempoEntrega)}" placeholder="Ex.: 35–50 min"></div>
           </div>
+          <p class="pequeno fraco">O cliente vê esse tempo no cardápio. Em Pedidos, o cartão que passar do número maior (em "35–50 min", 50 minutos desde a hora do pedido) e ainda não tiver saído fica piscando em vermelho.</p>
         </div>
       </div>
     </div>`;
