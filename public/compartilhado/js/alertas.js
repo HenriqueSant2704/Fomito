@@ -353,8 +353,42 @@ window.Fomito = window.Fomito || {};
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .replace(/[^\n\x20-\x7e]/g, (c) => SIMPLES[c] ?? "");
 
-  function imprimirTexto(texto) {
-    texto = semAcento(texto);
+  /* ---------- Impressão direta (09/12, Elgin i9 do 3 Irmãos) ----------
+     O navegador não deixa o site escolher a impressora nem o tamanho do papel (quem manda é o driver do Windows, e no
+     restaurante ele só oferecia A4). Com o programa "Fomito Impressora" instalado no computador (public/impressora/
+     instalar-fomito-impressora.cmd), a notinha vai por http://localhost:9123 direto para a impressora térmica, em
+     ESC/POS: letra da própria impressora, largura da bobina e corte do papel, sem a janela do Chrome.
+     Vale por computador (localStorage). Se o programa não responder, cai na impressão do navegador, como antes. */
+  const DIRETA_CHAVE = "fomito-impressao-direta";
+  const DIRETA_URL = "http://localhost:9123";
+  const impressaoDireta = {
+    ler() {
+      try { return { ligada: false, impressora: "", ...JSON.parse(localStorage.getItem(DIRETA_CHAVE) || "{}") }; }
+      catch { return { ligada: false, impressora: "" }; }
+    },
+    salvar(mudanca) { localStorage.setItem(DIRETA_CHAVE, JSON.stringify({ ...impressaoDireta.ler(), ...mudanca })); },
+    /** { programa, versao, impressoras: [nomes] } ou erro, se o programa não está ligado neste computador */
+    async status() {
+      const r = await fetch(DIRETA_URL + "/status", { signal: AbortSignal.timeout(2500) });
+      if (!r.ok) throw new Error("O programa Fomito Impressora não respondeu");
+      return r.json();
+    },
+    async enviar(texto) {
+      const { impressora } = impressaoDireta.ler();
+      if (!impressora) throw new Error("escolha a impressora em Configurações › Impressora");
+      const largura = Fomito.config.ler()?.impressao?.largura;
+      const r = await fetch(DIRETA_URL + "/imprimir", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ texto, impressora, colunas: largura === "58mm" ? 32 : 48, cortar: true }),
+        signal: AbortSignal.timeout(10000),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) throw new Error(j.erro || "o programa Fomito Impressora não respondeu");
+    },
+  };
+
+  function imprimirNoNavegador(texto) {
     let area = document.getElementById("areaImpressao");
     if (!area) {
       area = document.createElement("pre");
@@ -364,6 +398,18 @@ window.Fomito = window.Fomito || {};
     }
     area.textContent = texto;
     try { window.print(); } catch { /* alguns ambientes bloqueiam a janela de impressão */ }
+  }
+
+  function imprimirTexto(texto) {
+    texto = semAcento(texto);
+    if (impressaoDireta.ler().ligada) {
+      impressaoDireta.enviar(texto).catch((err) => {
+        Fomito.toast?.(`A impressão direta falhou (${err.message}). Abrindo a impressão do navegador.`, "info");
+        imprimirNoNavegador(texto);
+      });
+    } else {
+      imprimirNoNavegador(texto);
+    }
     return texto;
   }
 
@@ -678,5 +724,5 @@ window.Fomito = window.Fomito || {};
 
   if (telaComAvisos) pedirTelaAcesa(); // escolha guardada neste aparelho: já pede ao abrir
 
-  Fomito.alertas = { semAcento, imprimirTexto, tocarAlerta, textoCupom, partesCupom, ROTULOS, imprimirCupom, textoCupomComanda, imprimirComanda, textoCupomConta, imprimirConta, textoCupomJuntas, imprimirJuntas, enviarWhatsApp, ativarNotificacoes, notificacoesAtivas, avisosLigados, podeNotificar, avisar, quadroAvisos, manterTelaAcesa };
+  Fomito.alertas = { semAcento, impressaoDireta, imprimirTexto, tocarAlerta, textoCupom, partesCupom, ROTULOS, imprimirCupom, textoCupomComanda, imprimirComanda, textoCupomConta, imprimirConta, textoCupomJuntas, imprimirJuntas, enviarWhatsApp, ativarNotificacoes, notificacoesAtivas, avisosLigados, podeNotificar, avisar, quadroAvisos, manterTelaAcesa };
 })();

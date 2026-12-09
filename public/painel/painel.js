@@ -1442,6 +1442,7 @@ function configImpressao() {
           </div>
           <button class="btn btn--contorno" id="iTeste">${icone("impressora", "ic--sm")} Imprimir cupom de teste</button>
         </div>
+${cartaoImpressaoDireta()}
 
         <div class="card painel-card">
           <h3 title="Ligar e desligar: botão do som no topo da tela (vale para este computador)">Som de novo pedido</h3>
@@ -1591,11 +1592,44 @@ function textoCupomTeste(pedido, imp) {
 }
 /** Manda a notinha de teste para a impressora (mesma área de impressão que o painel já usa) */
 function imprimirCupomTeste() {
-  const texto = textoCupomTeste(pedidoDoTeste(), rascunho.impressao);
-  let area = document.getElementById("areaImpressao");
-  if (!area) { area = document.createElement("pre"); area.id = "areaImpressao"; document.body.appendChild(area); }
-  area.textContent = texto;
-  try { window.print(); } catch { /* alguns ambientes bloqueiam a janela de impressão */ }
+  alertas.imprimirTexto(textoCupomTeste(pedidoDoTeste(), rascunho.impressao)); // direta (programa) ou pelo navegador
+}
+
+/* Impressão direta (09/12): cartão das Configurações › Impressora. Vale só para ESTE computador (não vai pelo Salvar). */
+function cartaoImpressaoDireta() {
+  const d = alertas.impressaoDireta.ler();
+  setTimeout(procurarImpressaoDireta, 0);
+  return `
+        <div class="card painel-card" id="cardDireta">
+          <h3>Impressão direta</h3>
+          <p class="pequeno suave">Com o programa <b>Fomito Impressora</b> instalado neste computador, a notinha vai direto para a impressora térmica, sem a janela do Chrome: no tamanho certo da bobina e com o corte do papel. Vale só para este computador.</p>
+          <div class="config-pag"><span>Usar a impressão direta neste computador</span><label class="interruptor"><input type="checkbox" id="dLigada" aria-label="Usar a impressão direta neste computador" ${d.ligada ? "checked" : ""}><span></span></label></div>
+          <div class="campo"><label for="dImpressora">Impressora</label><select id="dImpressora" class="input"><option value="">${escHtml(d.impressora || "Procurando...")}</option></select></div>
+          <p class="pequeno" id="dStatus">Procurando o programa neste computador...</p>
+          <div class="cfg-pares">
+            <a class="btn btn--contorno btn--sm" href="/impressora/instalar-fomito-impressora.cmd" download>${icone("impressora", "ic--sm")} Baixar o programa</a>
+            <button type="button" class="btn btn--contorno btn--sm" id="dProcurar">Procurar de novo</button>
+          </div>
+        </div>`;
+}
+async function procurarImpressaoDireta() {
+  const status = $("#dStatus"), sel = $("#dImpressora");
+  if (!status || !sel) return;
+  const d = alertas.impressaoDireta.ler();
+  try {
+    const r = await alertas.impressaoDireta.status();
+    const nomes = Array.isArray(r.impressoras) ? r.impressoras : r.impressoras ? [r.impressoras] : [];
+    /* Sem impressora escolhida: sugere a térmica (Elgin, i9, POS ou a que o Windows chama de USB) */
+    const sugerida = d.impressora && nomes.includes(d.impressora) ? d.impressora : ([/elgin|i9/i, /pos|t[ée]rmic/i, /usb/i].map((re) => nomes.find((n) => re.test(n))).find(Boolean) || "");
+    if (sugerida && sugerida !== d.impressora) alertas.impressaoDireta.salvar({ impressora: sugerida });
+    sel.innerHTML = `<option value="">Escolha a impressora</option>` + nomes.map((n) => `<option ${n === sugerida ? "selected" : ""}>${escHtml(n)}</option>`).join("");
+    status.className = "pequeno";
+    status.textContent = `Programa ligado neste computador (versão ${r.versao}). ${alertas.impressaoDireta.ler().ligada ? "Clique em \"Imprimir cupom de teste\" para conferir." : "Ligue a impressão direta acima."}`;
+  } catch {
+    sel.innerHTML = `<option value="">${escHtml(d.impressora || "Programa não encontrado")}</option>`;
+    status.className = "pequeno suave";
+    status.textContent = "Programa não encontrado neste computador. Clique em \"Baixar o programa\", abra o arquivo baixado e depois em \"Procurar de novo\". Se o Chrome perguntar se o site pode acessar outros apps e serviços deste aparelho, clique em Permitir.";
+  }
 }
 /* Dados do pedido de exemplo editáveis direto na prévia (em laranja).
    Cada pedaço editável tem data-cupom-dado com o campo: "num", "cliente", "item.0.nome", "item.0.ad.1"... */
@@ -1816,6 +1850,7 @@ function ligarConfig() {
       [rascunho.marca.corPrincipal, rascunho.marca.corDestaque] = [rascunho.marca.corDestaque, rascunho.marca.corPrincipal];
       return renderConfiguracoes();
     }
+    if (e.target.closest("#dProcurar")) return procurarImpressaoDireta();
     if (e.target.closest("#iTeste, [data-imprimir-teste]")) { imprimirCupomTeste(); toast("Cupom de teste enviado para a impressora", "impressora"); }
     /* Pedido de teste: adicionar, remover item e voltar ao último pedido real */
     if (e.target.closest("[data-pteste-add]")) {
@@ -1941,6 +1976,12 @@ function ligarConfig() {
       const conta = $("#contaLigadas"); if (conta) conta.textContent = textoLigadas(rascunho.whatsapp.modelos);
     }
     if (t.id === "iAuto") rascunho.impressao.aoAceitar = t.checked;
+    /* Impressão direta: vale só para este computador e grava na hora (não entra no Salvar) */
+    if (t.id === "dLigada" || t.id === "dImpressora") {
+      alertas.impressaoDireta.salvar(t.id === "dLigada" ? { ligada: t.checked } : { impressora: t.value });
+      if (t.id === "dLigada") toast(t.checked ? "Impressão direta ligada neste computador" : "Impressão direta desligada: volta a janela do Chrome", "impressora");
+      return procurarImpressaoDireta();
+    }
     if (t.dataset.ptestePag != null) { lerPedidoTeste().pag = t.value; redesenharPreviaTeste(); }
     if (t.id === "iLargura") {
       rascunho.impressao.largura = t.value;
