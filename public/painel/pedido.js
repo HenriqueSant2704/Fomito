@@ -324,7 +324,7 @@ function abrirLancarPedido({ mesa = null, modo = null } = {}) {
   if (enviandoNovo()) return toast(AGUARDE_ENVIO, "info");
   esquecerChavesNovo(); // janela nova: envio novo
   if ($("#lancarPedido")) $("#lancarPedido").remove();
-  novo = { mesaFixa: !!mesa, modo: mesa ? "mesa" : modo || "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, novoEnd: null, mesa: "1", nome: "", telMesa: "", telBalcao: "", cpf: "", end: { rua: "", numero: "", bairro: "" }, linhas: [], pag: Fomito.formasDoCanal(modo === "local" || modo === "balcao" ? "balcao" : "entrega")[0]?.id || "dinheiro", troco: "", convBalcao: false, convTel: "", cat: Fomito.categoriasDoLancar()[0]?.id || "", busca: "" };
+  novo = { mesaFixa: !!mesa, modo: mesa ? "mesa" : modo || "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, novoEnd: null, mesa: "1", nome: "", telMesa: "", telBalcao: "", cpf: "", end: { rua: "", numero: "", bairro: "", compl: "", ref: "" }, linhas: [], pag: Fomito.formasDoCanal(modo === "local" || modo === "balcao" ? "balcao" : "entrega")[0]?.id || "dinheiro", troco: "", convBalcao: false, convTel: "", cat: Fomito.categoriasDoLancar()[0]?.id || "", busca: "" };
   if (mesa) novo.mesa = String(mesa);
   carregarConveniados();
   montarJanelaLancar();
@@ -537,7 +537,8 @@ function blocoClienteNovo() {
       <div class="aviso">${icone("info", "ic--sm")}<span>Telefone sem cadastro. Preencha os dados para cadastrar o cliente.</span></div>
       <div class="campo"><label for="nNome">Nome</label><input id="nNome" class="input" value="${escNovo(novo.nome)}"></div>
       <div class="duas-campos"><div class="campo"><label for="nRua">Rua</label><input id="nRua" class="input" placeholder="Ex.: Rua das Flores" value="${escNovo(novo.end.rua)}"></div><div class="campo"><label for="nNumero">Número</label><input id="nNumero" class="input" inputmode="numeric" placeholder="120" value="${escNovo(novo.end.numero)}"></div></div>
-      <div class="duas-campos"><div class="campo"><label for="nBairro">Bairro</label><input id="nBairro" class="input" value="${escNovo(novo.end.bairro)}"></div><div class="campo"><label for="nCpf">CPF <span class="fraco">(opcional)</span></label><input id="nCpf" class="input" inputmode="numeric" data-mascara="cpf" maxlength="14" placeholder="000.000.000-00" value="${escNovo(novo.cpf)}"></div></div>` : ""}`;
+      <div class="duas-campos"><div class="campo"><label for="nBairro">Bairro</label><input id="nBairro" class="input" value="${escNovo(novo.end.bairro)}"></div><div class="campo"><label for="nCpf">CPF <span class="fraco">(opcional)</span></label><input id="nCpf" class="input" inputmode="numeric" data-mascara="cpf" maxlength="14" placeholder="000.000.000-00" value="${escNovo(novo.cpf)}"></div></div>
+      <div class="duas-campos"><div class="campo"><label for="nCompl">Complemento <span class="fraco">(opcional)</span></label><input id="nCompl" class="input" maxlength="60" placeholder="Ex.: Casa 2, fundos" value="${escNovo(novo.end.compl)}"></div><div class="campo"><label for="nRef">Ponto de referência <span class="fraco">(opcional)</span></label><input id="nRef" class="input" maxlength="120" placeholder="Ex.: ao lado da farmácia" value="${escNovo(novo.end.ref)}"></div></div>` : ""}`;
 }
 
 /* Novo endereço para um cliente que já tem cadastro (ex.: hoje ele quer receber no trabalho).
@@ -768,7 +769,8 @@ async function confirmarNovo(jaPago = false) {
       const cpf = $("#nCpf").value.replace(/\D/g, "");
       if (!nome || !rua || !numero || !bairro) return toast("Preencha o nome, a rua, o número e o bairro do cliente", "info");
       if (cpf && cpf.length !== 11) return toast("O CPF deve ter 11 dígitos. Confira o número ou deixe o campo em branco (é opcional).", "info");
-      c = await Fomito.clientes.cadastrar({ telefone: novo.telefone, nome, cpf, endereco: { apelido: "Casa", rua, numero, bairro, compl: "", ref: "" } });
+      const compl = ($("#nCompl")?.value || "").trim(), ref = ($("#nRef")?.value || "").trim();
+      c = await Fomito.clientes.cadastrar({ telefone: novo.telefone, nome, cpf, endereco: { apelido: "Casa", rua, numero, bairro, compl, ref } });
       novo.cliente = c;
       novo.enderecoId = c.enderecoId;
     }
@@ -904,6 +906,8 @@ function digitacaoLancar(e) {
   if (t.id === "nRua") novo.end.rua = t.value;
   if (t.id === "nNumero") novo.end.numero = t.value;
   if (t.id === "nBairro") novo.end.bairro = t.value;
+  if (t.id === "nCompl") novo.end.compl = t.value;
+  if (t.id === "nRef") novo.end.ref = t.value;
   /* Novo endereço de cliente com cadastro */
   const campoNovoEnd = { neApelido: "apelido", neRua: "rua", neNumero: "numero", neBairro: "bairro", neCompl: "compl", neRef: "ref" }[t.id];
   if (campoNovoEnd && novo.novoEnd) {
