@@ -116,11 +116,17 @@ document.addEventListener("click", (e) => {
 
 /* ---------- 3. CARDÁPIO ---------- */
 
+/* Produto indisponível (interruptor "Disponível" desligado no painel, campo esgotado) não aparece para o cliente (10/12,
+   pedido do Miguel): nem na lista, nas categorias, nos mais pedidos ou no banner da vitrine. Ele continua nos dados
+   para os pedidos já feitos (nome e adicionais) e a sacola o tira com aviso (linhaValida), como antes. */
+const visivel = (p) => !!p && !p.esgotado;
+const produtosVisiveis = (cat) => Fomito.produtosDaCategoria(cat).filter(visivel);
+
 /* Vitrine do topo: desliza sozinha a cada 5 segundos */
 function renderVitrine() {
   const slides = dados.lanchonete.vitrine.filter((v) => !v.oculto);
   /* Banner ligado a um produto: tocar abre o produto (mesmo clique dos cards, data-produto) */
-  const temProduto = (v) => v.produto && dados.produtos.some((p) => p.id === Number(v.produto));
+  const temProduto = (v) => v.produto && dados.produtos.some((p) => p.id === Number(v.produto) && visivel(p));
   $("#vitrine").innerHTML = slides.map((v) => `
     <div class="vitrine__slide ${temProduto(v) ? "vitrine__slide--link" : ""}" ${temProduto(v) ? `data-produto="${Number(v.produto)}" role="button" aria-label="Ver ${Fomito.esc(v.titulo)}"` : ""}>
       ${Fomito.imagemFoto(v, "lanches")}
@@ -160,7 +166,7 @@ function ligarCarrossel(trilho, pontos, total, intervalo = 0, aoMudar) {
 /* Carrossel "Os mais pedidos" */
 function renderDestaques() {
   /* Top 5: os mais vendidos de verdade (servidor) e, se faltar, os marcados como destaque no painel */
-  const disponiveis = dados.produtos.filter((p) => !p.esgotado);
+  const disponiveis = dados.produtos.filter(visivel);
   const vendidos = (Fomito.estado.maisPedidos || []).map((id) => disponiveis.find((p) => p.id === id)).filter(Boolean);
   const destaques = [...new Set([...vendidos, ...disponiveis.filter((p) => p.destaque), ...disponiveis])].slice(0, 5);
   $("#blocoDestaques").hidden = !destaques.length || !!estado.busca;
@@ -177,7 +183,7 @@ function renderDestaques() {
    (o cardápio inteiro continua na tela) e o botão ativo acompanha a rolagem. */
 function renderCategorias() {
   /* Promoção (07/12): a categoria automática "Promoções" em primeiro, quando há item em promoção */
-  const comItens = Fomito.categoriasComPromocoes().filter((c) => Fomito.produtosDaCategoria(c.id).length);
+  const comItens = Fomito.categoriasComPromocoes().filter((c) => produtosVisiveis(c.id).length);
   if (!comItens.some((c) => c.id === estado.categoria)) estado.categoria = comItens[0]?.id;
   $("#categorias").innerHTML = comItens
     .map((c) => `<button class="chip-cat ${estado.categoria === c.id ? "ativo" : ""}" data-cat="${Fomito.esc(c.id)}">${icone(c.icone || "cardapio", "ic--sm")}<span>${Fomito.esc(c.nome)}</span></button>`)
@@ -238,7 +244,7 @@ function renderProdutos() {
   /* Promoção (07/12): a categoria automática primeiro; na busca ela não aparece, para o item não vir duas vezes */
   const html = Fomito.categoriasComPromocoes().filter((c) => !(termo && Fomito.ehCategoriaPromocoes(c.id)))
     .map((c) => {
-      const itens = Fomito.produtosDaCategoria(c.id).filter((p) => !termo || paraBusca(`${p.nome} ${p.desc || ""}`).includes(termo));
+      const itens = produtosVisiveis(c.id).filter((p) => !termo || paraBusca(`${p.nome} ${p.desc || ""}`).includes(termo));
       if (!itens.length) return "";
       return `<section class="secao" data-sec="${Fomito.esc(c.id)}" id="sec-${Fomito.esc(c.id)}"><header class="secao__cabeca"><span class="secao__icone">${icone(c.icone || "cardapio")}</span><div class="secao__textos"><span class="secao__sobre">Categoria</span><h3 class="secao__titulo">${Fomito.esc(c.nome)}</h3></div><span class="secao__qtd">${itens.length} ${itens.length === 1 ? "item" : "itens"}</span></header><div class="secao__lista">${itens.map(linhaProduto).join("")}</div></section>`;
     })
