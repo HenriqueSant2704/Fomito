@@ -78,7 +78,8 @@ function abaProdutos() {
 }
 
 /* "Disponível" da categoria inteira (10/12, pedido do Miguel; antes era "Vai para a cozinha" com Marcar/Desmarcar todos):
-   com uma categoria escolhida no filtro, deixa todos os produtos dela disponíveis ou indisponíveis (esgotados) de uma vez.
+   com uma categoria escolhida no filtro, deixa todos os produtos dela disponíveis ou indisponíveis de uma vez. Indisponível some do cardápio do cliente (10/12)
+   e continua cadastrado aqui, no garçom e no Lançar pedido (desativado).
    O "Vai para a cozinha" de cada produto continua na janela do produto. */
 function atalhoDisponivelCategoria() {
   if (!filtroDeCategoria() || cardapio.filtroFicha) return "";
@@ -87,15 +88,15 @@ function atalhoDisponivelCategoria() {
   const disponiveis = lista.filter((p) => !p.esgotado).length;
   return `
     <div class="card painel-card painel-card--linha">
-      <span class="pilha" style="gap:1px"><span class="forte">Disponível · ${nomeCategoria(cardapio.filtro)}</span><span class="pequeno suave">${disponiveis} de ${lista.length} ${lista.length === 1 ? "produto está disponível" : "produtos estão disponíveis"} no cardápio. Os indisponíveis aparecem para o cliente como esgotados.</span></span>
-      <span class="linha gap-8">
+      <span class="pilha" style="gap:1px"><span class="forte">Disponível · ${nomeCategoria(cardapio.filtro)}</span><span class="pequeno suave">${disponiveis} de ${lista.length} ${lista.length === 1 ? "produto está disponível" : "produtos estão disponíveis"} no cardápio. Os indisponíveis não aparecem para o cliente, mas continuam cadastrados aqui.</span></span>
+      <span class="linha gap-8 painel-card__acoes">
         <button class="btn btn--contorno btn--sm" data-disponivel-categoria="1" ${disponiveis === lista.length ? "disabled" : ""}>Deixar todos disponíveis</button>
         <button class="btn btn--contorno btn--sm" data-disponivel-categoria="0" ${disponiveis ? "" : "disabled"}>Deixar todos indisponíveis</button>
       </span>
     </div>`;
 }
 
-/* Deixa disponíveis (true) ou indisponíveis/esgotados (false) todos os produtos da categoria; devolve quantos são */
+/* Deixa disponíveis (true) ou indisponíveis (false, somem do cardápio do cliente) todos os produtos da categoria; devolve quantos são */
 function disponivelDaCategoria(produtos, cat, disponivel) {
   const lista = produtos.filter((p) => p.cat === cat);
   lista.forEach((p) => { p.esgotado = !disponivel; });
@@ -528,7 +529,7 @@ function editorProduto() {
       <aside class="editor__lateral">
         <div class="card painel-card">
           <h3>Disponibilidade</h3>
-          <div class="config-pag"><span title="Quando desativado, aparece como esgotado.">Disponível agora</span><label class="interruptor"><input type="checkbox" data-campo-check="disponivel" ${p.esgotado ? "" : "checked"}><span></span></label></div>
+          <div class="config-pag"><span title="Desligado, o produto some do cardápio do cliente, mas continua cadastrado aqui.">Disponível agora</span><label class="interruptor"><input type="checkbox" data-campo-check="disponivel" ${p.esgotado ? "" : "checked"}><span></span></label></div>
           <div class="config-pag"><span title="Faixa de destaque no topo do cardápio.">Mostrar em “Os mais pedidos”</span><label class="interruptor"><input type="checkbox" data-campo-check="destaque" ${p.destaque ? "checked" : ""}><span></span></label></div>
           <div class="campo"><label for="pOnde" title="“Somente na loja”: não aparece no cardápio online nem no QR da mesa; o garçom, a Frente de caixa e o Lançar pedido continuam vendendo.">Onde aparece</label><select id="pOnde" class="input" data-campo-onde>
             <option value="online" ${p.online !== false ? "selected" : ""}>Cardápio online e loja</option>
@@ -757,9 +758,9 @@ function cartaoInclusoProduto() {
     ${e ? `
       <div class="incluso-corpo">
         <div class="pilha gap-4 min-0">
-          <span class="forte" style="font-size:14px" title="Desmarque as opções que não se aplicam a este produto. Itens esgotados são ocultados automaticamente para o cliente.">Opções disponíveis ao cliente</span>
+          <span class="forte" style="font-size:14px" title="Desmarque as opções que não se aplicam a este produto. Itens indisponíveis são ocultados automaticamente para o cliente.">Opções disponíveis ao cliente</span>
           <div class="incluso-lista">
-            ${daCategoria.map((x) => `<label class="check-linha incluso-lista__item"><input type="checkbox" data-incluso-fora="${x.id}" ${fora.includes(x.id) ? "" : "checked"}><span>${x.nome}</span>${x.esgotado ? `<span class="tag tag--cinza">esgotado</span>` : ""}</label>`).join("")
+            ${daCategoria.map((x) => `<label class="check-linha incluso-lista__item"><input type="checkbox" data-incluso-fora="${x.id}" ${fora.includes(x.id) ? "" : "checked"}><span>${x.nome}</span>${x.esgotado ? `<span class="tag tag--cinza">indisponível</span>` : ""}</label>`).join("")
               || `<p class="pequeno fraco">A categoria escolhida ainda não tem produtos.</p>`}
           </div>
         </div>
@@ -905,7 +906,7 @@ document.addEventListener("click", async (e) => {
     const total = disponivelDaCategoria(dados.produtos, cardapio.filtro, disponivel);
     await Fomito.salvarCardapio();
     renderCardapio();
-    return toast(`${nomeCategoria(cardapio.filtro)}: ${total} ${total === 1 ? "produto" : "produtos"} ${disponivel ? (total === 1 ? "disponível" : "disponíveis") : (total === 1 ? "indisponível (aparece como esgotado)" : "indisponíveis (aparecem como esgotados)")}`, disponivel ? "check" : "info");
+    return toast(`${nomeCategoria(cardapio.filtro)}: ${total} ${total === 1 ? "produto" : "produtos"} ${disponivel ? (total === 1 ? "disponível" : "disponíveis") : (total === 1 ? "indisponível (some do cardápio do cliente)" : "indisponíveis (somem do cardápio do cliente)")}`, disponivel ? "check" : "info");
   }
   if (alvo("[data-novo-produto]")) return abrirEditor(null);
   if (alvo("[data-mover-produto]")) {
@@ -1096,7 +1097,7 @@ document.addEventListener("change", async (e) => {
     const p = Fomito.produto(Number(t.dataset.disponivel));
     p.esgotado = !t.checked;
     await Fomito.salvarCardapio();
-    return toast(t.checked ? `${p.nome} disponível novamente no cardápio` :`${p.nome} pausado (aparece como esgotado)`, t.checked ? "check" : "info");
+    return toast(t.checked ? `${p.nome} disponível novamente no cardápio` :`${p.nome} indisponível (some do cardápio do cliente)`, t.checked ? "check" : "info");
   }
   if (t.dataset.campo === "cat") return renderCardapio(); // troca a lista de adicionais
   /* Promoção (07/12): ligou, aparece o preço promocional (e o foco vai para ele); desligou, o campo some */
