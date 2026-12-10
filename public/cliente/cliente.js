@@ -116,12 +116,6 @@ document.addEventListener("click", (e) => {
 
 /* ---------- 3. CARDÁPIO ---------- */
 
-/* Produto indisponível (interruptor "Disponível" desligado no painel, campo esgotado) não aparece para o cliente (10/12,
-   pedido do Miguel): nem na lista, nas categorias, nos mais pedidos ou no banner da vitrine. Ele continua nos dados
-   para os pedidos já feitos (nome e adicionais) e a sacola o tira com aviso (linhaValida), como antes. */
-const visivel = (p) => !!p && !p.esgotado;
-const produtosVisiveis = (cat) => Fomito.produtosDaCategoria(cat).filter(visivel);
-
 /* Vitrine do topo: desliza sozinha a cada 5 segundos */
 function renderVitrine() {
   const slides = dados.lanchonete.vitrine.filter((v) => !v.oculto);
@@ -164,6 +158,12 @@ function ligarCarrossel(trilho, pontos, total, intervalo = 0, aoMudar) {
 }
 
 /* Carrossel "Os mais pedidos" */
+/* Produto indisponível (interruptor "Disponível" desligado no painel, campo esgotado) não aparece para o cliente (10/12,
+   pedido do Miguel): nem na lista, nas categorias, nos mais pedidos ou no banner da vitrine. Ele continua nos dados
+   para os pedidos já feitos (nome e adicionais) e a sacola o tira com aviso (linhaValida), como antes. */
+const visivel = (p) => !!p && !p.esgotado;
+const produtosVisiveis = (cat) => Fomito.produtosDaCategoria(cat).filter(visivel);
+
 function renderDestaques() {
   /* Top 5: os mais vendidos de verdade (servidor) e, se faltar, os marcados como destaque no painel */
   const disponiveis = dados.produtos.filter(visivel);
