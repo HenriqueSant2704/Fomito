@@ -200,3 +200,11 @@ body.embutido .comanda { position: static; display: flex; height: 100vh; height:
 .mandar-caixa { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-radius: var(--raio-md); background: var(--laranja-claro); color: var(--laranja-escuro); font-weight: 500; }
 .mandar-caixa > span { flex: 1; min-width: 0; }
 .mandar-caixa .link { background: none; border: 0; padding: 0; cursor: pointer; }
+
+/* Busca no Lançar itens (10/12): campo acima das categorias. Fonte 16px para o iPhone não dar zoom ao tocar. */
+.lancar__busca { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 6px 0 14px; color: var(--texto-fraco); background: var(--superficie-2); border: 1px solid transparent; border-radius: var(--raio-md); margin-bottom: -6px; }
+.lancar__busca:focus-within { border-color: var(--roxo); background: var(--superficie); }
+.lancar__busca input { border: 0; outline: 0; background: transparent; flex: 1; min-width: 0; color: var(--texto); font-size: 16px; -webkit-appearance: none; appearance: none; }
+.lancar__busca input::-webkit-search-cancel-button { display: none; }
+.lancar__busca-limpar { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 50%; background: none; color: var(--texto-fraco); cursor: pointer; }
+.lancar__nada { padding: 16px 0; margin: 0; }
