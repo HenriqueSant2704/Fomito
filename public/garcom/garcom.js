@@ -348,6 +348,7 @@ function abrirLancamento(mesa) {
   const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
   /* Promoção (07/12): a aba "Promoções" primeiro, quando há item em promoção (dados.js: categoriasDoLancar) */
   let categoria = Fomito.categoriasDoLancar()[0]?.id || dados.categorias[0].id;
+  let busca = "";
   /* Mesa sem comanda (o cliente não usou o QR): antes dos itens, o garçom anota o NOME
      (obrigatório) e o celular (opcional). Fica só nesta comanda: não vira cadastro de cliente. */
   const cliente = { nome: "", telefone: "" };
@@ -371,6 +372,31 @@ function abrirLancamento(mesa) {
     setTimeout(() => camada.querySelector("#cmdNome")?.focus(), 50);
   }
 
+  /* Busca (10/12, pedido do Miguel): igual ao "Lançar pedido" do painel. Com texto, procura em TODAS as categorias
+     (nome e descrição, sem ligar para acento; quem tem no nome vem antes); tocar numa categoria limpa a busca. Ao digitar, só a lista é redesenhada
+     (o teclado do celular não fecha). */
+  function listaProdutos() {
+    const termo = Fomito.paraBusca(busca);
+    /* Quem tem a palavra no NOME vem primeiro (ex.: "coca" mostra a Coca-Cola antes da porção que cita coca na descrição) */
+    const noNome = (p) => Fomito.paraBusca(p.nome).includes(termo) ? 0 : 1;
+    const produtos = termo
+      ? dados.produtos.filter((p) => !p.esgotado && Fomito.paraBusca(`${p.nome} ${p.desc || ""}`).includes(termo)).sort((a, b) => noNome(a) - noNome(b))
+      : Fomito.produtosDoLancar(categoria);
+    return produtos.map((p) => {
+      const noPedido = linhas.filter((l) => l.id === p.id).reduce((s, l) => s + l.qtd, 0);
+      /* Com tamanhos (ex.: suco 300 ml / 1 litro): um botão por tamanho, já com o preço */
+      const tamanhos = Fomito.escolheTamanho(p) ? Fomito.tamanhosDo(p) : [];
+      return `
+      <div class="lancar__produto ${noPedido ? "tem" : ""} ${tamanhos.length ? "lancar__produto--tamanhos" : ""}">
+        ${Fomito.foto(p, 44)}
+        <div style="flex:1;min-width:0"><div class="forte">${p.nome}${Fomito.etiquetaPromocao(p)}</div><span class="pequeno suave num">${Fomito.temTamanhos(p) && !tamanhos.length ? `${esc(Fomito.textoTamanhos(p))} · ` : ""}${Fomito.precoVitrine(p)}${noPedido ? ` · <b class="lancar__no-pedido">${noPedido} no pedido</b>` : ""}</span>
+</div>
+        ${tamanhos.length ? `<div class="lancar__tamanhos">${tamanhos.map((t) => `<button class="btn btn--contorno btn--sm" data-adicionar="${p.id}" data-tam="${esc(t.id)}">${icone("mais", "ic--sm")} ${esc(Fomito.nomeTamanho(t))} <span class="num suave">${moeda(Fomito.precoDoTamanho(p, t))}</span></button>`).join("")}</div>`
+          : `<button class="btn btn--contorno btn--sm" data-adicionar="${p.id}">${icone("mais", "ic--sm")} Adicionar</button>`}
+      </div>`;
+    }).join("") || `<p class="pequeno fraco centro lancar__nada">Nenhum produto encontrado.</p>`;
+  }
+
   function render() {
     if (etapa === "nome") return renderNome();
     categoria = Fomito.abaDoLancar(categoria); // promoção (07/12): a aba Promoções some quando a promoção é desligada
@@ -383,22 +409,9 @@ function abrirLancamento(mesa) {
     camada.innerHTML = `
       <div class="folha lancar">
         <div class="folha__topo"><div class="pilha gap-0"><h2>Lançar itens · Mesa ${String(mesa.numero).padStart(2, "0")}</h2>${nomeComanda ? `<span class="pequeno suave">Comanda de ${esc(nomeComanda)}${!mesa.comanda ? ` · <button class="link pequeno" data-trocar-nome>trocar</button>` : ""}</span>` : ""}</div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
-        <nav class="abas">${Fomito.categoriasDoLancar().map((c) => `<button class="aba ${c.id === categoria ? "ativo" : ""}" data-cat="${Fomito.esc(c.id)}">${Fomito.esc(c.nome)}</button>`).join("")}</nav>
-        <div class="lancar__lista">
-          ${Fomito.produtosDoLancar(categoria).map((p) => {
-            const noPedido = linhas.filter((l) => l.id === p.id).reduce((s, l) => s + l.qtd, 0);
-            /* Com tamanhos (ex.: suco 300 ml / 1 litro): um botão por tamanho, já com o preço */
-            const tamanhos = Fomito.escolheTamanho(p) ? Fomito.tamanhosDo(p) : [];
-            return `
-            <div class="lancar__produto ${noPedido ? "tem" : ""} ${tamanhos.length ? "lancar__produto--tamanhos" : ""}">
-              ${Fomito.foto(p, 44)}
-              <div style="flex:1;min-width:0"><div class="forte">${p.nome}${Fomito.etiquetaPromocao(p)}</div><span class="pequeno suave num">${Fomito.temTamanhos(p) && !tamanhos.length ? `${esc(Fomito.textoTamanhos(p))} · ` : ""}${Fomito.precoVitrine(p)}${noPedido ? ` · <b class="lancar__no-pedido">${noPedido} no pedido</b>` : ""}</span>
-</div>
-              ${tamanhos.length ? `<div class="lancar__tamanhos">${tamanhos.map((t) => `<button class="btn btn--contorno btn--sm" data-adicionar="${p.id}" data-tam="${esc(t.id)}">${icone("mais", "ic--sm")} ${esc(Fomito.nomeTamanho(t))} <span class="num suave">${moeda(Fomito.precoDoTamanho(p, t))}</span></button>`).join("")}</div>`
-                : `<button class="btn btn--contorno btn--sm" data-adicionar="${p.id}">${icone("mais", "ic--sm")} Adicionar</button>`}
-            </div>`;
-          }).join("")}
-        </div>
+        <nav class="abas">${Fomito.categoriasDoLancar().map((c) => `<button class="aba ${!busca.trim() && c.id === categoria ? "ativo" : ""}" data-cat="${Fomito.esc(c.id)}">${Fomito.esc(c.nome)}</button>`).join("")}</nav>
+        <label class="lancar__busca">${icone("busca", "ic--sm")}<input id="lancarBusca" type="search" placeholder="Buscar produto" value="${esc(busca)}" autocomplete="off" enterkeyhint="search" aria-label="Buscar produto">${busca ? `<button class="lancar__busca-limpar" data-limpar-busca aria-label="Limpar a busca">${icone("fechar", "ic--sm")}</button>` : ""}</label>
+        <div class="lancar__lista">${listaProdutos()}</div>
         <div class="lancar__bloco-itens">
           <span class="rotulo">Itens do pedido${qtdTotal ? ` · ${qtdTotal}` : ""}</span>
           ${linhas.length ? `<div class="lancar__itens">
@@ -463,6 +476,17 @@ function abrirLancamento(mesa) {
       camada.querySelector("[data-continuar]").disabled = !(nomeValido() && telValido());
       return;
     }
+    if (e.target.id === "lancarBusca") {
+      busca = e.target.value;
+      const lista = camada.querySelector(".lancar__lista");
+      lista.innerHTML = listaProdutos();
+      lista.scrollTop = 0;
+      camada.querySelectorAll("[data-cat]").forEach((b) => b.classList.toggle("ativo", !busca.trim() && b.dataset.cat === categoria));
+      const rotulo = e.target.closest(".lancar__busca");
+      const limpar = rotulo.querySelector("[data-limpar-busca]");
+      if (busca && !limpar) rotulo.insertAdjacentHTML("beforeend", `<button class="lancar__busca-limpar" data-limpar-busca aria-label="Limpar a busca">${icone("fechar", "ic--sm")}</button>`);
+      if (!busca && limpar) limpar.remove();
+    }
   });
   camada.addEventListener("click", async (e) => {
     /* Fechou a janela de lançar: a chave guardada da rodada (Lote 3C) vai junto */
@@ -475,7 +499,8 @@ function abrirLancamento(mesa) {
     if (e.target.closest("[data-continuar]")) { etapa = "itens"; return render(); }
     if (e.target.closest("[data-trocar-nome]")) { etapa = "nome"; return render(); }
     const cat = e.target.closest("[data-cat]");
-    if (cat) { categoria = cat.dataset.cat; return render(); }
+    if (cat) { categoria = cat.dataset.cat; busca = ""; return render(); }
+    if (e.target.closest("[data-limpar-busca]")) { e.preventDefault(); busca = ""; render(); return camada.querySelector("#lancarBusca")?.focus(); }
     const add = e.target.closest("[data-adicionar]");
     if (add) {
       const id = Number(add.dataset.adicionar);
