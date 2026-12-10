@@ -3285,7 +3285,7 @@ async function criarClientePelaLoja({ telefone, nome, senha, cpf, endereco }, { 
   const s = lerSenha(senha);
   const doc = lerCpf(cpf);
   /* Endereço: opcional, mas se começou a preencher, precisa de rua, número e bairro */
-  const comEndereco = endereco && ['rua', 'numero', 'bairro', 'compl'].some((k) => String(endereco[k] ?? '').trim());
+  const comEndereco = endereco && ['rua', 'numero', 'bairro', 'compl', 'ref'].some((k) => String(endereco[k] ?? '').trim());
   const enderecos = comEndereco ? [{ ...lerEndereco({ apelido: 'Casa', ...endereco }), id: 1, dispositivos: [] }] : [];
   const { rows: ja } = await db.query('SELECT nome FROM clientes WHERE telefone = $1', [tel]);
   if (ja[0]) falhar(409, `Este celular já está cadastrado, no nome de ${ja[0].nome}. Procure por ele na lista de clientes.`);
