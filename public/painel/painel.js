@@ -953,11 +953,21 @@ document.addEventListener("click", async (e) => {
 
   if (aceitou && Fomito.config.ler().impressao.aoAceitar) mostrarCupom(p, true);
   else if (p.status === "pronto" && p.modo === "entrega") toast(`Pedido #${p.num} pronto. Os motoboys foram avisados.`, "sino");
-  else if (p.status === "pronto") toast(`Pedido #${p.num} pronto para o cliente retirar`, "sino");
+  /* Retirada pronta (10/12): diz se o cliente foi avisado no WhatsApp ou se a loja precisa chamar */
+  else if (p.status === "pronto") toast(avisoProntoRetirada(p), "sino");
   else if (p.status === "concluido" && p.pagoAntes) toast(`Pedido #${p.num} retirado. Já estava pago.`, "check");
   else if (p.status === "concluido") toast(`Pedido #${p.num} retirado${p.trocoDado ? ` · troco ${moeda(p.trocoDado)}` : ""}. Pagamento no caixa.`, "check");
   else toast(`Pedido #${p.num} atualizado`, "check");
 });
+
+/* Toast da retirada pronta: com o WhatsApp da loja conectado e o celular do cliente, ele recebe o aviso para vir retirar */
+function avisoProntoRetirada(p) {
+  const cfg = Fomito.estado?.config || {};
+  /* Administrador recebe a configuração completa; a equipe, só se a loja manda as mensagens da retirada */
+  const zap = cfg.whatsapp ? cfg.whatsapp.conectado === true && cfg.whatsapp.modelos?.pronto_balcao?.ativo !== false : cfg.avisosWhatsApp?.retirada;
+  if (zap && p.telefone) return `Pedido #${p.num} pronto. O cliente foi avisado no WhatsApp para vir retirar`;
+  return `Pedido #${p.num} pronto para o cliente retirar${p.telefone ? "" : " (sem celular cadastrado: chame o cliente pelo nome)"}`;
+}
 
 /* "Cliente retirou": como ele pagou no balcão. Convênio não cobra. */
 function janelaRetirada(p) {
@@ -1390,6 +1400,7 @@ const exemploMensagem = () => ({
   nome: "Ana", pedido: 1042, loja: rascunho.marca.nome, total: moeda(69.9), previsao: dados.lanchonete.tempoEntrega,
   link: `${location.origin}/?avaliar=1042`,
   pagamento: "Dinheiro, troco para R$ 100,00", mesa: "Mesa 05", endereco: dados.lanchonete.endereco || "nossa loja", motivo: "Produto esgotado: X-Burguer",
+  pagamento_retirada: `Valor a pagar na retirada: ${moeda(69.9)} (Pix).`,
   comprovante: ["*COMPROVANTE DE PAGAMENTO · CONVÊNIO*", rascunho.marca.nome, "28/11/2026 às 19:40", "", "Cliente: Ana Souza", "",
     "*O que estava em aberto*", "• 10/11 · Entrega #1012: R$ 32,00", "   1× X-Burguer, 1× Batata", "• 18/11 · Retirada #1030: R$ 18,00", "   1× X-Salada",
     "*Total em aberto: R$ 50,00*", "", "*Pagamento*", "Valor pago: R$ 50,00", "Forma: Dinheiro", "Valor entregue: R$ 100,00", "Troco: R$ 50,00", "",
@@ -1397,12 +1408,12 @@ const exemploMensagem = () => ({
 });
 /* Prévia como no WhatsApp: *texto* em negrito e as quebras de linha (o CSS da .bolha mantém as linhas) */
 const previaWhats = (texto) => Fomito.config.montarMensagem(texto, exemploMensagem()).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\*([^*\n]+)\*/g, "<b>$1</b>");
-/* Variáveis das mensagens: os botões inserem no cursor. As três do fim só valem na mensagem delas */
+/* Variáveis das mensagens: os botões inserem no cursor. As quatro do fim só valem na mensagem delas */
 const VARIAVEIS_WHATS = [
   ["nome", "Nome do cliente"], ["pedido", "Número do pedido"], ["loja", "Nome da loja"], ["total", "Total do pedido"],
   ["previsao", "Tempo estimado de entrega"], ["pagamento", "Forma de pagamento"], ["mesa", "Mesa"], ["endereco", "Endereço da loja"],
   ["motivo", "Motivo do cancelamento", "cancelado"], ["comprovante", "Comprovante montado pelo sistema com os valores reais", "convenio_pago"],
-  ["link", "Link para Meus pedidos", "avaliar"],
+  ["link", "Link para Meus pedidos", "avaliar"], ["pagamento_retirada", "O valor a pagar ao retirar, ou que o pedido já está pago", "pronto_balcao"],
 ];
 const textoLigadas = (modelos) => `${Object.values(modelos).filter((m) => m.ativo).length} de ${Object.keys(modelos).length} ligadas`;
 let whatsAberta = null; // a mensagem aberta para editar (uma de cada vez)
