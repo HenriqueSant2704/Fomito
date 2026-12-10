@@ -380,7 +380,7 @@ function abrirLancamento(mesa) {
     /* Quem tem a palavra no NOME vem primeiro (ex.: "coca" mostra a Coca-Cola antes da porção que cita coca na descrição) */
     const noNome = (p) => Fomito.paraBusca(p.nome).includes(termo) ? 0 : 1;
     const produtos = termo
-      ? dados.produtos.filter((p) => !p.esgotado && Fomito.paraBusca(`${p.nome} ${p.desc || ""}`).includes(termo)).sort((a, b) => noNome(a) - noNome(b))
+      ? dados.produtos.filter((p) => !p.esgotado && Fomito.vendeSozinho(p) && Fomito.paraBusca(`${p.nome} ${p.desc || ""}`).includes(termo)).sort((a, b) => noNome(a) - noNome(b))
       : Fomito.produtosDoLancar(categoria);
     return produtos.map((p) => {
       const noPedido = linhas.filter((l) => l.id === p.id).reduce((s, l) => s + l.qtd, 0);

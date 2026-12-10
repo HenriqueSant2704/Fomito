@@ -122,7 +122,7 @@ function frTrocarAba(aba) {
    Uma linha por tamanho. Itens que vão para a cozinha, com escolha incluída ou esgotados aparecem desativados, com o motivo. */
 function frOpcoesCardapio() {
   const cats = Object.fromEntries((dados.categorias || []).map((c) => [c.id, c.nome]));
-  return (dados.produtos || []).flatMap((p) => {
+  return (dados.produtos || []).filter(Fomito.vendeSozinho).flatMap((p) => {
     const motivo = p.esgotado ? "Esgotado"
       : p.cozinha !== false ? "Lance pelo pedido para ir à cozinha"
       : p.escolha?.cat ? "Tem item incluso para escolher. Lance pelo pedido" : ""; // como o servidor: a escolha existe mesmo com as opções esgotadas
