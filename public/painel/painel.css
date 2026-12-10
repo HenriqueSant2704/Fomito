@@ -835,6 +835,12 @@ button.tag { cursor: pointer; }
 .produto-nome .tag { white-space: nowrap; }
 .painel-card--linha { flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; padding: 12px 16px; }
 .painel-card--linha > .pilha { flex: 1 1 260px; min-width: 0; }
+/* Botões do cartão (ex.: Deixar todos disponíveis / indisponíveis): quebram a linha em vez de sair para fora no celular (10/12) */
+.painel-card__acoes { flex-wrap: wrap; max-width: 100%; }
+@media (max-width: 640px) {
+  .painel-card__acoes { width: 100%; }
+  .painel-card__acoes > .btn { flex: 1 1 auto; justify-content: center; }
+}
 .tabela-acoes { display: inline-flex; align-items: center; gap: 4px; }
 .tabela--adicionais td { vertical-align: middle; }
 .so-leitor { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

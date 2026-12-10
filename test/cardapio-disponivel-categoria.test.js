@@ -48,3 +48,9 @@ test('painel: botões Deixar todos disponíveis/indisponíveis no CLIQUE; Marcar
 test('painel: "Ver cardápio do cliente" abre em guia nova', () => {
   assert.match(painelHtml, /<a class="menu__item" href="\.\.\/cliente\/" target="_blank" rel="noopener">/);
 });
+
+test('painel: no celular os botões do cartão quebram a linha (não saem para fora)', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'painel', 'painel.css'), 'utf8');
+  assert.match(codigo, /<span class="linha gap-8 painel-card__acoes">\s*<button[^>]*data-disponivel-categoria="1"/);
+  assert.match(css, /\.painel-card__acoes \{ flex-wrap: wrap;/);
+});

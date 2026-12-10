@@ -88,7 +88,7 @@ function atalhoDisponivelCategoria() {
   return `
     <div class="card painel-card painel-card--linha">
       <span class="pilha" style="gap:1px"><span class="forte">Disponível · ${nomeCategoria(cardapio.filtro)}</span><span class="pequeno suave">${disponiveis} de ${lista.length} ${lista.length === 1 ? "produto está disponível" : "produtos estão disponíveis"} no cardápio. Os indisponíveis aparecem para o cliente como esgotados.</span></span>
-      <span class="linha gap-8">
+      <span class="linha gap-8 painel-card__acoes">
         <button class="btn btn--contorno btn--sm" data-disponivel-categoria="1" ${disponiveis === lista.length ? "disabled" : ""}>Deixar todos disponíveis</button>
         <button class="btn btn--contorno btn--sm" data-disponivel-categoria="0" ${disponiveis ? "" : "disabled"}>Deixar todos indisponíveis</button>
       </span>
