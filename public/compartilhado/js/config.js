@@ -40,7 +40,7 @@ window.Fomito = window.Fomito || {};
         entregue: { ativo: true, titulo: "Entregue", texto: "Pedido #{pedido} entregue. Agradecemos a preferência, {nome}!" },
         /* Retirada e mesa pelo QR Code */
         preparo_balcao: {ativo: true,titulo: "Em preparo (retirada)",texto: "{nome}, seu pedido #{pedido} está em preparo. Avisaremos por aqui assim que estiver pronto para retirada."},
-        pronto_balcao: {ativo: true,titulo: "Pronto para retirar",texto: "{nome}, seu pedido #{pedido} está pronto para retirada. Local de retirada: {endereco}. Total: {total}."},
+        pronto_balcao: {ativo: true,titulo: "Pronto para retirar",texto: "*Seu pedido está pronto para retirada*\nOlá, {nome}! O pedido #{pedido} da {loja} já está pronto e aguardando você.\n\nEndereço para retirar: {endereco}.\n{pagamento_retirada}\n\nAo chegar, informe o seu nome ou o número do pedido. ✅"},
         retirado: {ativo: true,titulo: "Retirado",texto: "Pedido #{pedido} retirado. Agradecemos a preferência, {nome}!"},
         cancelado: {ativo: true,titulo: "Pedido cancelado",texto: "Olá, {nome}. Seu pedido #{pedido} na {loja} foi cancelado. Motivo: {motivo}. Pedimos desculpas pelo transtorno. Em caso de dúvida, responda esta mensagem."},
         mesa_recebido: {ativo: true,titulo: "Mesa: pedido recebido",texto: "Olá, {nome}! Recebemos seu pedido na {mesa} da {loja}. Ele já foi encaminhado para a cozinha."},

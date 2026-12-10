@@ -206,6 +206,14 @@ function conviteAvaliar(pedido, tipo) {
   return '\n\n' + montar(texto, { nome: String(pedido.cliente || '').split(' ')[0] || '', pedido: pedido.num, loja: config.marca.nome, link });
 }
 
+/** Linha do pagamento na mensagem "Pronto para retirada" (Miguel, 10/12): já pago, convênio ou o valor a pagar ao retirar */
+function pagamentoNaRetirada(pedido, aPagar, forma) {
+  if (pedido.pagoAntes || pedido.pagoAntecipado) return 'Pagamento já recebido: não é necessário pagar novamente.';
+  if (pedido.pag === 'convenio') return 'Pagamento no convênio: não é necessário pagar na retirada.';
+  const como = forma ? ` (${forma.nome}${pedido.pag === 'dinheiro' && pedido.troco ? `, troco para ${moeda(pedido.troco)}` : ''})` : '';
+  return `Valor a pagar na retirada: ${moeda(aPagar)}${como}.`;
+}
+
 /**
  * Avisa o cliente sobre o pedido (recebido, preparo, saiu, entregue).
  * Roda em segundo plano: se o WhatsApp falhar, o pedido segue normal.
@@ -218,12 +226,13 @@ async function avisar(pedido, tipo) {
     /* Etapa 5 · lote 8: o nome da forma pelo cadastro (formas novas também); o espelho do cardápio fica de reserva */
     const fCad = pedido.pag && pedido.pag !== 'convenio' ? await require('./formas').porCodigo(pedido.pag).catch(() => null) : null;
     const forma = fCad ? { id: fCad.codigo, nome: fCad.nome } : cardapio.formasPagamento.find((f) => f.id === pedido.pag);
+    /* Com desconto ou acréscimo do pedido, o valor a pagar */
+    const aPagar = pedido.ajusteValor?.cobrado ?? (Number(pedido.total || 0) + (pedido.ajustePedido ? (pedido.ajustePedido.tipo === 'acrescimo' ? 1 : -1) * pedido.ajustePedido.valor : 0));
     const texto = montar(modelo.texto, {
       nome: String(pedido.cliente || '').replace(/^(Balcão · )?(Retirada$)?/, '').split(' ')[0] || 'Cliente', // retirada lançada no painel sem nome ("Retirada") e pedidos antigos ("Balcão · Marcos")
       pedido: pedido.num ?? '',
       loja: config.marca.nome,
-      /* Com desconto ou acréscimo do pedido, o valor a pagar */
-      total: moeda(pedido.ajusteValor?.cobrado ?? (Number(pedido.total || 0) + (pedido.ajustePedido ? (pedido.ajustePedido.tipo === 'acrescimo' ? 1 : -1) * pedido.ajustePedido.valor : 0))),
+      total: moeda(aPagar),
       previsao: cardapio.lanchonete.tempoEntrega,
       mesa: pedido.mesa || '',
       endereco: cardapio.lanchonete.endereco || 'nossa loja',
@@ -231,6 +240,8 @@ async function avisar(pedido, tipo) {
       /* Convênio não está nas formas do cardápio: sem isto a mensagem saía "Pagamento na entrega: -" */
       pagamento: pedido.pag === 'convenio' ? 'convênio (não é necessário pagar na entrega)'
         : forma ? forma.nome + (pedido.pag === 'dinheiro' && pedido.troco ? `, troco para ${moeda(pedido.troco)}` : '') : '-',
+      /* Pronto para retirada (10/12): o que o cliente paga ao chegar, ou que não precisa pagar */
+      pagamento_retirada: pagamentoNaRetirada(pedido, aPagar, forma),
     });
     await enviar(pedido.telefone, texto + conviteAvaliar(pedido, tipo));
     /* No pedido (entrega e balcão) fica marcada a última mensagem; a mesa não guarda */
