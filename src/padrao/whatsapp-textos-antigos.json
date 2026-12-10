@@ -37,7 +37,8 @@
     "Olá, {nome}! Recebemos seu pedido na {mesa} da {loja}. Já vai para a cozinha. 🍔"
   ],
   "pronto_balcao": [
-    "{nome}, seu pedido #{pedido} está pronto! 🎉 Pode vir retirar aqui na loja: {endereco}. Total: {total}."
+    "{nome}, seu pedido #{pedido} está pronto! 🎉 Pode vir retirar aqui na loja: {endereco}. Total: {total}.",
+    "{nome}, seu pedido #{pedido} está pronto para retirada. Local de retirada: {endereco}. Total: {total}."
   ],
   "preparo_balcao": [
     "{nome}, seu pedido #{pedido} já está sendo preparado! 🔥 Avisamos aqui assim que ficar pronto para retirar."

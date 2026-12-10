@@ -103,6 +103,7 @@ function irPara(nomeTela) {
   if (nomeTela === "checkout") { Object.assign(estado, { etapaCheckout: 1, novoEndereco: false, editandoEndereco: null }); avisoPreco = false; }
   const renderizar = { carrinho: renderCarrinho, checkout: renderCheckout, acompanhamento: renderAcompanhamento, perfil: renderPerfil };
   renderizar[nomeTela]?.();
+  renderFaixaPronto();
   observarRodapes();
   /* Finalizar sem estar identificado (entrega ou retirada): a janelinha "Quem é você?" abre na hora */
   if (nomeTela === "checkout" && estado.modo !== "local" && !estado.cliente) pedirIdentificacao("finalizar");
@@ -1656,7 +1657,7 @@ function telaRetirada(pedido) {
   const passos = [
     { icone: "recebido", titulo: "Pedido recebido", sub: SUB_RECEBIDO },
     { icone: "chama", titulo: "Em preparo", sub: "Seu pedido está sendo preparado" },
-    { icone: "sino", titulo: "Pronto para retirada", sub: "Seu pedido está pronto para retirada." },
+    { icone: "sino", titulo: "Pronto para retirada", sub: "Seu pedido está pronto e aguardando você na loja." },
     { icone: "check", titulo: "Retirado", sub: "Agradecemos a preferência." },
   ];
   const passo = { novo: 0, preparo: 1, pronto: 2, concluido: 3 }[pedido.status] ?? 0;
@@ -1671,7 +1672,7 @@ function telaRetirada(pedido) {
         ${passos.map((_, i) => `<span class="${i < passo || feito ? "feito" : i === passo ? "atual" : ""}"></span>`).join("")}
       </div>
     </div>
-    ${avisoWhatsApp(pedido, "retirada")}
+    ${pedido.status === "pronto" ? cartaoProntoRetirar(pedido) : avisoWhatsApp(pedido, "retirada")}
     <div class="card linha-tempo">
       ${passos.map((e, i) => `
         <div class="etapa ${i < passo || feito ? "feita" : ""} ${i === passo && !feito ? "atual" : ""}">
@@ -1686,6 +1687,22 @@ function telaRetirada(pedido) {
     </div>
     <div class="aviso">${icone("loja", "ic--sm")}<span>Retirar em <b>${dados.lanchonete.endereco || "nossa loja"}</b> em nome de <b>${pedido.cliente}</b>.</span></div>
     ${pedido.pagoAntes ? `<div class="aviso aviso--pago">${icone("check", "ic--sm")}<span>${textoPagoAntes(pedido, "retirada")}</span></div>` : forma ? `<div class="aviso">${icone(forma.icone, "ic--sm")}<span>Pagamento na retirada: <b>${forma.nome}</b>${pedido.pag === "dinheiro" && pedido.troco ? `, troco para ${moeda(pedido.troco)}` : ""}.</span></div>` : ""}`;
+}
+
+/* Retirada pronta (Miguel, 10/12): destaque verde no acompanhamento, com onde retirar e o que dizer ao chegar */
+function cartaoProntoRetirar(pedido) {
+  const loja = dados.lanchonete;
+  const mapa = loja.endereco ? Fomito.linkMapa(loja) : "";
+  return `
+    <div class="pronto-retirar" role="status">
+      <span class="pronto-retirar__icone">${icone("sino")}</span>
+      <div class="pilha gap-4 min-0">
+        <b class="pronto-retirar__titulo">Seu pedido está pronto para retirada</b>
+        <span>Ele já está aguardando você${loja.endereco ? ` em <b>${comandas.esc(loja.endereco)}</b>` : " na loja"}.</span>
+        <span>Ao chegar, informe o seu nome ou o número do pedido: <b>#${pedido.num}</b>.</span>
+        ${mapa ? `<a class="pronto-retirar__mapa" href="${mapa}" target="_blank" rel="noopener">${icone("pin", "ic--sm")} Ver no mapa</a>` : ""}
+      </div>
+    </div>`;
 }
 
 const dataHora = (ts) => new Date(ts).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) + " às " + comandas.hora(ts);
@@ -1860,8 +1877,90 @@ const verificarMudancasCliente = () => {
     Fomito.pedidos.lista().map((p) => [p.num, p.status, p.motoboy, p.avaliacao?.nota, p.avaliacao?.editadaEm]),
     comandas.fechadas().map((f) => [f.numero, f.avaliacao?.nota, f.avaliacao?.editadaEm])]);
   if (versao !== ultimaVersao) { ultimaVersao = versao; atualizarTelas(); }
+  vigiarRetiradaPronta();
 };
 setInterval(verificarMudancasCliente, 3000);
+/* --- Retirada pronta (Miguel, 10/12): com a página aberta, o cliente vê e ouve que pode vir retirar ---
+   Quando um pedido de retirada passa para "pronto": som, vibração, o título da aba muda e aparece uma faixa
+   verde no topo (em qualquer tela, menos em Meus pedidos, que já mostra o destaque). A faixa some ao fechar
+   ou quando o pedido é retirado. O WhatsApp é enviado pelo servidor (mensagem "Pronto para retirar"). */
+const CHAVE_PRONTO_VISTO = "fomito.prontoVisto";
+var prontoVisto = recuperar(CHAVE_PRONTO_VISTO, []); // pedidos cuja faixa a pessoa já fechou (var: irPara pode chamar a faixa antes desta linha)
+let statusRetiradas = null; // status de cada retirada na última conferência (null: ainda não conferiu)
+let somCliente;
+["pointerdown", "keydown"].forEach((ev) => document.addEventListener(ev, () => {
+  try { somCliente ||= new (window.AudioContext || window.webkitAudioContext)(); somCliente.resume?.(); } catch { /* sem áudio */ }
+}, { once: true, capture: true }));
+function tocarPronto() {
+  try {
+    somCliente ||= new (window.AudioContext || window.webkitAudioContext)();
+    [[784, 0], [988, 0.15], [1319, 0.3], [784, 0.75], [988, 0.9], [1319, 1.05]].forEach(([freq, quando]) => {
+      const osc = somCliente.createOscillator(), vol = somCliente.createGain(), t = somCliente.currentTime + quando;
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      vol.gain.setValueAtTime(0.0001, t);
+      vol.gain.exponentialRampToValueAtTime(0.5, t + 0.02);
+      vol.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+      osc.connect(vol).connect(somCliente.destination);
+      osc.start(t);
+      osc.stop(t + 0.37);
+    });
+  } catch { /* sem áudio */ }
+  try { navigator.vibrate?.([300, 150, 300, 150, 300]); } catch { /* sem vibração */ }
+}
+const tituloOriginal = document.title;
+function tituloPronto(num) {
+  if (!document.hidden) return;
+  document.title = `Pedido #${num} pronto para retirada`;
+  document.addEventListener("visibilitychange", () => { document.title = tituloOriginal; }, { once: true });
+}
+function vigiarRetiradaPronta() {
+  const retiradas = Fomito.pedidos.lista().filter((p) => p.modo === "local");
+  if (statusRetiradas) {
+    const ficouPronto = retiradas.find((p) => p.status === "pronto" && statusRetiradas.has(p.num) && statusRetiradas.get(p.num) !== "pronto");
+    if (ficouPronto) {
+      prontoVisto = prontoVisto.filter((n) => n !== ficouPronto.num);
+      tocarPronto();
+      tituloPronto(ficouPronto.num);
+    }
+  }
+  statusRetiradas = new Map(retiradas.map((p) => [p.num, p.status]));
+  /* O que já foi retirado sai da lista de vistos */
+  const prontos = retiradas.filter((p) => p.status === "pronto").map((p) => p.num);
+  if (prontoVisto.some((n) => !prontos.includes(n))) guardar(CHAVE_PRONTO_VISTO, (prontoVisto = prontoVisto.filter((n) => prontos.includes(n))));
+  renderFaixaPronto();
+}
+function renderFaixaPronto() {
+  if (!prontoVisto) return; // a página ainda está começando
+  const p = Fomito.pedidos.lista().find((x) => x.modo === "local" && x.status === "pronto" && !prontoVisto.includes(x.num));
+  let faixa = $("#faixaPronto");
+  if (!p || telaAtual === "acompanhamento") return faixa?.remove();
+  if (!faixa) {
+    faixa = document.createElement("div");
+    faixa.id = "faixaPronto";
+    faixa.className = "faixa-pronto";
+    faixa.setAttribute("role", "status");
+    document.body.appendChild(faixa);
+  }
+  if (faixa.dataset.num === String(p.num)) return;
+  faixa.dataset.num = p.num;
+  faixa.innerHTML = `
+    <span class="faixa-pronto__icone">${icone("sino")}</span>
+    <button class="faixa-pronto__texto" data-ver-pronto title="Ver o pedido">
+      <b>Pedido #${p.num} pronto para retirada</b>
+      <span>Ele já está aguardando você na loja. Toque para ver.</span>
+    </button>
+    <button class="faixa-pronto__fechar" data-fechar-pronto="${p.num}" aria-label="Fechar aviso" title="Fechar aviso">${icone("fechar", "ic--sm")}</button>`;
+}
+document.addEventListener("click", (e) => {
+  const fechar = e.target.closest("[data-fechar-pronto]");
+  if (fechar) {
+    guardar(CHAVE_PRONTO_VISTO, (prontoVisto = [...prontoVisto, Number(fechar.dataset.fecharPronto)]));
+    return renderFaixaPronto();
+  }
+  if (e.target.closest("[data-ver-pronto]")) irPara("acompanhamento");
+});
+
 /* O servidor avisa na hora quando algo muda (pedido novo, pronto, conta...): confere sem esperar os 3 s */
 document.addEventListener("fomito:estado", verificarMudancasCliente);
 

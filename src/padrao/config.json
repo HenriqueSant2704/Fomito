@@ -42,7 +42,7 @@
       "pronto_balcao": {
         "ativo": true,
         "titulo": "Pronto para retirar",
-        "texto": "{nome}, seu pedido #{pedido} está pronto para retirada. Local de retirada: {endereco}. Total: {total}."
+        "texto": "*Seu pedido está pronto para retirada*\nOlá, {nome}! O pedido #{pedido} da {loja} já está pronto e aguardando você.\n\nEndereço para retirar: {endereco}.\n{pagamento_retirada}\n\nAo chegar, informe o seu nome ou o número do pedido. ✅"
       },
       "retirado": {
         "ativo": true,

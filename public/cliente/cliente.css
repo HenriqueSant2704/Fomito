@@ -691,3 +691,22 @@ html.com-pagina-avaliar, html.com-pagina-avaliar body { overflow: hidden; }
 .entrada__olho { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); padding: 6px 10px; border-radius: var(--raio-sm); color: var(--roxo); font-weight: 600; font-size: 13px; background: transparent; }
 .entrada__olho:hover { background: var(--roxo-claro); }
 .entrada [hidden] { display: none !important; }
+
+/* Retirada pronta (Miguel, 10/12): destaque verde no acompanhamento e faixa no topo em qualquer tela */
+.pronto-retirar { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: var(--raio-md); background: var(--verde-claro); border: 1.5px solid var(--verde-borda); color: var(--verde-escuro); font-size: 14px; line-height: 1.45; }
+.pronto-retirar b { color: var(--verde-escuro); }
+.pronto-retirar__titulo { font-size: 16px; font-weight: 700; }
+.pronto-retirar__icone { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--verde-escuro); color: #fff; animation: pronto-sino 1.2s ease-in-out 3; }
+.pronto-retirar__icone .ic { width: 18px; height: 18px; }
+.pronto-retirar__mapa { display: inline-flex; align-items: center; gap: 6px; margin-top: 2px; font-weight: 600; color: var(--verde-escuro); text-decoration: underline; }
+.faixa-pronto { position: fixed; z-index: 150; top: calc(10px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); width: min(400px, calc(100% - 20px)); display: flex; align-items: center; gap: 10px; padding: 10px 8px 10px 12px; border-radius: var(--raio-md); background: var(--verde-escuro); color: #fff; box-shadow: 0 10px 28px rgba(0, 0, 0, .22); animation: faixa-pronto-entra .35s ease-out; }
+.faixa-pronto__icone { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .18); animation: pronto-sino 1.2s ease-in-out 3; }
+.faixa-pronto__icone .ic { width: 18px; height: 18px; }
+.faixa-pronto__texto { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; text-align: left; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
+.faixa-pronto__texto b { font-size: 15px; }
+.faixa-pronto__texto span { font-size: 12.5px; opacity: .9; }
+.faixa-pronto__fechar { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: none; border: 0; color: #fff; cursor: pointer; }
+.faixa-pronto__fechar:hover { background: rgba(255, 255, 255, .15); }
+@keyframes faixa-pronto-entra { from { opacity: 0; transform: translate(-50%, -12px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes pronto-sino { 0%, 100% { transform: rotate(0); } 15% { transform: rotate(14deg); } 30% { transform: rotate(-12deg); } 45% { transform: rotate(8deg); } 60% { transform: rotate(-5deg); } }
+@media (prefers-reduced-motion: reduce) { .faixa-pronto, .faixa-pronto__icone, .pronto-retirar__icone { animation: none; } }
