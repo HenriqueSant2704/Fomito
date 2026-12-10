@@ -591,7 +591,7 @@ async function salvarNovoEndereco() {
 function seletorProdutos() {
   const termo = Fomito.paraBusca(novo.busca);
   /* Promoção (07/12): a aba "Promoções" (automática) primeiro, com a etiqueta e o preço promocional */
-  return (termo ? dados.produtos.filter((p) => !p.esgotado && Fomito.paraBusca(`${p.nome} ${p.desc || ""}`).includes(termo)) : Fomito.produtosDoLancar(Fomito.abaDoLancar(novo.cat)))
+  return (termo ? dados.produtos.filter((p) => !p.esgotado && Fomito.vendeSozinho(p) && Fomito.paraBusca(`${p.nome} ${p.desc || ""}`).includes(termo)) : Fomito.produtosDoLancar(Fomito.abaDoLancar(novo.cat)))
     .map((p) => {
       /* Só mostra quantos já estão no pedido; quem mexe na quantidade é a lista "Itens do pedido" */
       const noPedido = novo.linhas.filter((l) => l.id === p.id).reduce((s, l) => s + l.qtd, 0);

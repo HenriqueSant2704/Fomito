@@ -96,6 +96,10 @@ Fomito.opcoesEscolha = (prod) => {
   return Fomito.dados.produtos.filter((x) => x.cat === e.cat && x.id !== prod.id && !x.esgotado && !fora.includes(x.id));
 };
 Fomito.temEscolha = (prod) => Fomito.opcoesEscolha(prod).length > 0;
+/** O produto é vendido sozinho? Só quando a categoria dele está na lista de categorias. Uma categoria fora da lista
+    guarda opções que só existem como item incluso (ex.: Marmitex: bife acebolado ou filé grelhado, 10/12):
+    elas não aparecem nas buscas do Lançar pedido, do garçom e da Frente de caixa. */
+Fomito.vendeSozinho = (prod) => (Fomito.dados.categorias || []).some((c) => c.id === prod?.cat);
 
 /* ---------- Tamanhos com preço próprio (ex.: Suco de laranja 300 ml, 900 ml ou 1 litro) ----------
    prod.tamanhos = [{ id, nome, preco }]: o cliente escolhe UM (obrigatório) e o preço do item é o do
