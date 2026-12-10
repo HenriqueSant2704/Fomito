@@ -56,7 +56,7 @@ function abaProdutos() {
       <button class="btn btn--primario btn--sm" data-novo-produto>${icone("mais", "ic--sm")} Novo produto</button>
     </div>
     <nav class="filtros-forma" aria-label="Filtrar por categoria">${cats.map((c) => `<button class="chip-forma ${cardapio.filtro === c.id && !cardapio.filtroFicha ? "ativo" : ""}" data-filtro-cardapio="${Fomito.esc(c.id)}">${Fomito.esc(c.nome)}<span class="chip-forma__n">${conta(c.id)}</span></button>`).join("")}${incompletas ? `<button class="chip-forma ${cardapio.filtroFicha ? "ativo" : ""}" data-filtro-ficha title="Produtos que ainda não dão baixa completa no estoque"><i class="chip-forma__ponto" style="--cor:var(--amarelo-escuro)"></i>Ficha incompleta<span class="chip-forma__n">${incompletas}</span></button>` : ""}</nav>
-    ${atalhoCozinhaCategoria()}
+    ${atalhoDisponivelCategoria()}
     <div class="card painel-card tabela-rolagem">
       <table class="tabela tabela--produtos">
         <thead><tr>${ordenar ? `<th title="${dicaOrdemProdutos(true)}">Ordem</th>` : ""}<th ${ordenar ? "" : `title="${dicaOrdemProdutos(false)}"`}>Produto</th><th>Categoria</th><th>${estoqueLigado() ? "Ficha técnica" : "Ingredientes"}</th><th>Adicionais</th><th class="dir">Preço</th><th>Disponível</th><th></th></tr></thead>
@@ -77,27 +77,28 @@ function abaProdutos() {
     </div>`;
 }
 
-/* "Vai para a cozinha" da categoria inteira (Etapa 3): com uma categoria escolhida no filtro, marca ou desmarca
-   todos os produtos dela de uma vez (ex.: desmarcar as bebidas para vender direto na Frente de caixa) */
-function atalhoCozinhaCategoria() {
+/* "Disponível" da categoria inteira (10/12, pedido do Miguel; antes era "Vai para a cozinha" com Marcar/Desmarcar todos):
+   com uma categoria escolhida no filtro, deixa todos os produtos dela disponíveis ou indisponíveis (esgotados) de uma vez.
+   O "Vai para a cozinha" de cada produto continua na janela do produto. */
+function atalhoDisponivelCategoria() {
   if (!filtroDeCategoria() || cardapio.filtroFicha) return "";
   const lista = dados.produtos.filter((p) => p.cat === cardapio.filtro);
   if (!lista.length) return "";
-  const comCozinha = lista.filter((p) => p.cozinha !== false).length;
+  const disponiveis = lista.filter((p) => !p.esgotado).length;
   return `
     <div class="card painel-card painel-card--linha">
-      <span class="pilha" style="gap:1px"><span class="forte">Vai para a cozinha · ${nomeCategoria(cardapio.filtro)}</span><span class="pequeno suave">${comCozinha} de ${lista.length} ${lista.length === 1 ? "produto vai" : "produtos vão"} para a cozinha. Os demais podem ser vendidos direto na Frente de caixa.</span></span>
+      <span class="pilha" style="gap:1px"><span class="forte">Disponível · ${nomeCategoria(cardapio.filtro)}</span><span class="pequeno suave">${disponiveis} de ${lista.length} ${lista.length === 1 ? "produto está disponível" : "produtos estão disponíveis"} no cardápio. Os indisponíveis aparecem para o cliente como esgotados.</span></span>
       <span class="linha gap-8">
-        <button class="btn btn--contorno btn--sm" data-cozinha-categoria="1" ${comCozinha === lista.length ? "disabled" : ""}>Marcar todos</button>
-        <button class="btn btn--contorno btn--sm" data-cozinha-categoria="0" ${comCozinha ? "" : "disabled"}>Desmarcar todos</button>
+        <button class="btn btn--contorno btn--sm" data-disponivel-categoria="1" ${disponiveis === lista.length ? "disabled" : ""}>Deixar todos disponíveis</button>
+        <button class="btn btn--contorno btn--sm" data-disponivel-categoria="0" ${disponiveis ? "" : "disabled"}>Deixar todos indisponíveis</button>
       </span>
     </div>`;
 }
 
-/* Marca (true) ou desmarca (false) "Vai para a cozinha" em todos os produtos da categoria; devolve quantos são */
-function cozinhaDaCategoria(produtos, cat, marcar) {
+/* Deixa disponíveis (true) ou indisponíveis/esgotados (false) todos os produtos da categoria; devolve quantos são */
+function disponivelDaCategoria(produtos, cat, disponivel) {
   const lista = produtos.filter((p) => p.cat === cat);
-  lista.forEach((p) => { p.cozinha = marcar; });
+  lista.forEach((p) => { p.esgotado = !disponivel; });
   return lista.length;
 }
 
@@ -897,14 +898,14 @@ document.addEventListener("click", async (e) => {
     return precoDosTamanhos();
   }
   if (alvo("[data-tirar-ficha]")) { cardapio.produto.ficha.splice(Number(alvo("[data-tirar-ficha]").dataset.tirarFicha), 1); return atualizarFicha(); }
-  /* "Vai para a cozinha" da categoria inteira (Marcar todos / Desmarcar todos). Fica no CLIQUE: antes estava no
-     ouvinte de "change", que um botão nunca dispara, e os dois botões não faziam nada (07/12). */
-  if (alvo("[data-cozinha-categoria]") && cardapio.filtro !== "todas") {
-    const marcar = alvo("[data-cozinha-categoria]").dataset.cozinhaCategoria === "1";
-    const total = cozinhaDaCategoria(dados.produtos, cardapio.filtro, marcar);
+  /* "Disponível" da categoria inteira (Deixar todos disponíveis / indisponíveis). Fica no CLIQUE: o ouvinte de
+     "change" nunca dispara em botão (07/12). */
+  if (alvo("[data-disponivel-categoria]") && cardapio.filtro !== "todas") {
+    const disponivel = alvo("[data-disponivel-categoria]").dataset.disponivelCategoria === "1";
+    const total = disponivelDaCategoria(dados.produtos, cardapio.filtro, disponivel);
     await Fomito.salvarCardapio();
     renderCardapio();
-    return toast(`${nomeCategoria(cardapio.filtro)}: ${total} ${total === 1 ? "produto" : "produtos"} ${marcar ? (total === 1 ? "vai para a cozinha" : "vão para a cozinha") : "sem cozinha (venda direta na Frente de caixa)"}`, "check");
+    return toast(`${nomeCategoria(cardapio.filtro)}: ${total} ${total === 1 ? "produto" : "produtos"} ${disponivel ? (total === 1 ? "disponível" : "disponíveis") : (total === 1 ? "indisponível (aparece como esgotado)" : "indisponíveis (aparecem como esgotados)")}`, disponivel ? "check" : "info");
   }
   if (alvo("[data-novo-produto]")) return abrirEditor(null);
   if (alvo("[data-mover-produto]")) {
