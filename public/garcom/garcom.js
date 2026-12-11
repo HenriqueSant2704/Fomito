@@ -255,9 +255,9 @@ function renderComanda() {
       <button class="btn-icone comanda__fechar-painel" id="voltarMesas" aria-label="Voltar">${icone("voltar")}</button>
     </div>
     ${m.status === "conta" && contaPeloCliente(c) ? `<div class="aviso aviso--conta">${icone("conta", "ic--sm")}<span>O cliente pediu a conta pelo celular.</span></div>` : ""}
-    <div class="comanda__itens">${itensHtml}</div>
+    <div class="comanda__itens">${itensHtml}${blocoJaPagaram(c)}</div>
     <div class="comanda__rodape">
-      <div class="entre"><span class="forte">Total da mesa</span><span class="preco comanda__total">${moeda(totalMesa(m))}</span></div>
+      <div class="entre"><span class="forte">${c?.partesPagas?.length ? "Falta pagar na mesa" : "Total da mesa"}</span><span class="preco comanda__total">${moeda(totalMesa(m))}</span></div>
       ${podeCancelar() && c ? `<button class="link pequeno cancelar-comanda" data-cancelar-comanda title="Para a comanda aberta por engano">${icone("lixo", "ic--sm")} Cancelar comanda</button>` : ""}
       ${blocoMandarCaixa(c)}
       <div class="comanda__acoes">
@@ -570,7 +570,20 @@ function recebendoNoCaixa(c) {
   return r && r.quem !== eu ? r : null;
 }
 
-function abrirFechamento(mesa) {
+/* Conta separada por pessoa (11/12): quem já pagou a sua parte desta mesa */
+function blocoJaPagaram(c, titulo = "Já pagaram separado") {
+  const partes = c?.partesPagas || [];
+  if (!partes.length) return "";
+  const nomes = Fomito.caixa.FORMAS_TODAS;
+  return `<div class="ja-pagaram">
+    <span class="rotulo">${titulo}</span>
+    ${partes.map((p) => `<div class="pago">${icone("check", "ic--sm")}<span class="flex1">${esc(p.pessoa || "Uma pessoa")} <span class="pequeno suave">· ${comandas.hora(p.em)}${(p.formas || []).length ? ` · ${[...new Set(p.formas)].map((f) => nomes[f] || f).join(" + ")}` : ""}</span></span><b class="num">${moeda(p.valor)}</b></div>`).join("")}
+  </div>`;
+}
+
+/* parte (conta separada por pessoa): { itens: [{ rodada, item, qtd, id }], pessoa, consumo, qtd }. A janela é a mesma
+   do fechar conta, só com o valor desta pessoa; ao confirmar, só esses itens saem da mesa (receberParte). */
+function abrirFechamento(mesa, parte = null) {
   const outro = recebendoNoCaixa(mesa?.comanda);
   if (outro) return toast(`A conta desta mesa está sendo recebida no caixa por ${outro.por}.`, "info");
   /* Serviço da mesa (lote 9): com o serviço ligado, a conta é consumo + serviço; o garçom pode retirar ou incluir antes do 1º pagamento */
@@ -588,7 +601,7 @@ function abrirFechamento(mesa) {
 
   const AV = Fomito.ajusteValor;
   const aj = AV.novo();
-  const totalFinal = () => arred(totalMesa(mesa));
+  const totalFinal = () => (parte ? arred(parte.consumo + comandas.servicoDaParte(mesa.comanda, parte.consumo)) : arred(totalMesa(mesa)));
   const cobrar = () => AV.cobrado(aj, totalFinal()); // o consumo, ou o valor combinado com desconto / a mais
   const pago = () => arred(conta.pagamentos.reduce((s, p) => s + p.valor, 0));
   const restante = () => arred(cobrar() - pago());
@@ -637,7 +650,7 @@ function abrirFechamento(mesa) {
     return `
       ${erro && (conta.recebido !== "" || !caixaAberto() || /caixa/i.test(erro) || (aj.aberto && String(aj.cobrado).trim() !== "")) ? `<p class="form-erro">${erro}</p>` : ""}
       <button class="btn btn--primario btn--bloco" data-confirmar ${erro ? "disabled" : ""}>
-        ${icone("check", "ic--sm")} ${parcial ? `Registrar ${moeda(valorAtual())} e continuar` : "Confirmar pagamento e liberar mesa"}
+        ${icone("check", "ic--sm")} ${parcial ? `Registrar ${moeda(valorAtual())} e continuar` : parte ? `Confirmar pagamento de ${esc(parte.pessoa || "esta pessoa")}` : "Confirmar pagamento e liberar mesa"}
       </button>`;
   }
 
@@ -646,13 +659,18 @@ function abrirFechamento(mesa) {
   function blocoServico() {
     const sv = comandas.servico(mesa.comanda);
     if (!sv) return "";
+    if (parte) {
+      const v = comandas.servicoDaParte(mesa.comanda, parte.consumo);
+      return v ? `<div class="entre conta__servico"><span class="pequeno">${comandas.textoServico(sv)}: <b class="num">${moeda(v)}</b> <span class="fraco">· consumo ${moeda(parte.consumo)}</span></span></div>` : "";
+    }
     return `<div class="entre conta__servico"><span class="pequeno">${comandas.textoServico(sv)}: ${sv.aplicado ? `<b class="num">${moeda(sv.valor)}</b>` : "retirado"} <span class="fraco">· consumo ${moeda(comandas.total(mesa.comanda))}</span></span>
       <button class="btn btn--contorno btn--sm" data-servico-conta="${sv.aplicado ? 0 : 1}" ${conta.pagamentos.length ? "disabled title=\"Já há pagamento registrado\"" : ""}>${sv.aplicado ? "Retirar serviço" : "Incluir serviço"}</button></div>`;
   }
 
   function linhaConsumo() {
     const d = AV.mudou(aj, totalFinal()) ? AV.diferenca(aj, totalFinal()) : 0;
-    return d ? `Consumo ${moeda(totalFinal())} · ${AV.rotuloMeio(d)}` : `${comandas.qtdItens(mesa.comanda)} itens consumidos`;
+    const qtd = parte ? parte.qtd : comandas.qtdItens(mesa.comanda);
+    return d ? `Consumo ${moeda(totalFinal())} · ${AV.rotuloMeio(d)}` : `${qtd} ${qtd === 1 ? "item consumido" : "itens consumidos"}${parte ? (parte.pessoa ? ` por ${esc(parte.pessoa)}` : " por esta pessoa") : ""}`;
   }
 
   /* Sugestões de notas para o valor recebido */
@@ -665,7 +683,8 @@ function abrirFechamento(mesa) {
     const nomes = Fomito.caixa.FORMAS_TODAS;
     camada.innerHTML = `
       <div class="folha conta">
-        <div class="folha__topo"><h2>Fechar conta · Mesa ${String(mesa.numero).padStart(2, "0")}</h2><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+        <div class="folha__topo"><h2>${parte ? `Receber de ${esc(parte.pessoa || "uma pessoa")}` : "Fechar conta"} · Mesa ${String(mesa.numero).padStart(2, "0")}</h2><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+        ${parte ? `<button class="link pequeno voltar-separar" data-voltar-separar>${icone("voltar", "ic--sm")} Voltar e mudar os itens</button>` : ""}
 
         <div class="conta__total">
           <span class="rotulo">Total a pagar</span>
@@ -675,7 +694,14 @@ function abrirFechamento(mesa) {
         ${blocoServico()}
         ${AV.html(aj, totalFinal())}
 
-        <div class="divisao card">
+        ${parte ? "" : blocoJaPagaram(mesa.comanda)}
+        ${parte || conta.pagamentos.length || comandas.qtdItens(mesa.comanda) < 2 ? "" : `
+        <button class="divisao card separar-pessoa" data-separar>
+          <div><div class="forte">${icone("usuario", "ic--sm")} Separar por pessoa</div><div class="pequeno suave">Cada pessoa paga só o que consumiu. Marque os itens de uma pessoa e receba dela.</div></div>
+          ${icone("seta", "ic--sm")}
+        </button>`}
+
+        <div class="divisao card" ${parte ? "hidden" : ""}>
           <div><div class="forte">Dividir a conta</div><div class="pequeno suave" id="porPessoa">${conta.pessoas > 1 ? `${moeda(cobrar() / conta.pessoas)} por pessoa` : "Uma pessoa paga tudo"}${conta.pagamentos.length ? `<br>${icone("cadeado", "ic--sm")} Bloqueado: já há pagamento registrado. Para alterar, solicite ao Caixa.` : ""}</div></div>
           <div class="qtd"><button data-p="-1" aria-label="Menos pessoas" ${conta.pagamentos.length ? "disabled" : ""}>${icone("menos", "ic--sm")}</button><span>${conta.pessoas}</span><button data-p="1" aria-label="Mais pessoas" ${conta.pagamentos.length ? "disabled" : ""}>${icone("mais", "ic--sm")}</button></div>
         </div>
@@ -756,6 +782,7 @@ function abrirFechamento(mesa) {
 
     /* Tudo pago: a comanda fecha, vira pedido antigo e os pagamentos vão para o caixa */
     const troco = conta.pagamentos.reduce((s, p) => s + (p.troco || 0), 0);
+    if (parte) return confirmarParte(troco);
     try {
       /* esperado (Etapa 3): o total que esta tela mostrava; se a conta mudou (ex.: o caixa acrescentou um item), o servidor recusa */
       await comandas.fechar(mesa.numero, { pagamentos: conta.pagamentos, pessoas: conta.pessoas, ajuste: AV.paraEnviar(aj, totalFinal()), esperado: totalFinal(), abertaEm });
@@ -770,8 +797,33 @@ function abrirFechamento(mesa) {
     toast(`Mesa ${mesa.numero} paga e liberada${dif}${troco ? ` · troco ${moeda(troco)}` : ""}`);
   }
 
+  /* Conta separada por pessoa: só os itens desta pessoa saem da mesa; a mesa continua com o resto (ou fica livre, se era o fim) */
+  async function confirmarParte(troco) {
+    let r;
+    try {
+      r = await comandas.receberParte(mesa.numero, { itens: parte.itens, pessoa: parte.pessoa, pagamentos: conta.pagamentos, ajuste: AV.paraEnviar(aj, totalFinal()), esperado: totalFinal(), abertaEm });
+    } catch (err) {
+      conta.pagamentos.pop();
+      render();
+      throw err;
+    }
+    camada.remove();
+    atualizarTudo();
+    const quem = parte.pessoa || "esta pessoa";
+    if (r.repetida) toast(`O pagamento de ${quem} já estava registrado. Confira a conta da mesa.`, "info");
+    else if (r.tudo) toast(`Mesa ${mesa.numero} paga e liberada${troco ? ` · troco ${moeda(troco)}` : ""}`);
+    else toast(`Parte de ${quem} paga${troco ? ` · troco ${moeda(troco)}` : ""}. Falta ${moeda(totalMesa(mesas[mesa.numero - 1]))} na mesa.`, "check");
+    if (!r.tudo && mesas[mesa.numero - 1]?.comanda) abrirSeparar(mesas[mesa.numero - 1], { paga: r.parte });
+  }
+
   camada.addEventListener("click", (e) => {
     if (e.target === camada || e.target.closest("[data-fechar]")) return camada.remove();
+    if (e.target.closest("[data-separar]")) { camada.remove(); return abrirSeparar(mesa); }
+    if (e.target.closest("[data-voltar-separar]")) {
+      if (conta.pagamentos.length) return toast("Já há pagamento registrado nesta parte. Desfaça o pagamento para mudar os itens.", "info");
+      camada.remove();
+      return abrirSeparar(mesas[mesa.numero - 1] || mesa, { escolha: parte });
+    }
     const acao = AV.clique(e, aj);
     if (acao === "redesenhar") { conta.valor = ""; render(); return $("#ajusteCobrado", camada)?.focus(); }
     if (acao === "parcial") return atualizarParcial();
@@ -806,6 +858,139 @@ function abrirFechamento(mesa) {
   });
   camada.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && e.target.matches("input")) confirmar();
+  });
+}
+
+/**
+ * Separar por pessoa (pedido do dono, 11/12): na mesa com várias pessoas, marca os itens de UMA pessoa (o pedido todo ou
+ * item por item, e a quantidade quando são vários iguais) e recebe só deles. Os itens saem da conta da mesa e viram uma
+ * conta paga com o nome da pessoa; a mesa continua com o resto, até a última pessoa pagar.
+ *   paga: a parte que acabou de ser paga (mostra o aviso e, no painel, o botão de imprimir o comprovante)
+ *   escolha: a escolha anterior (voltou da janela de pagamento para mudar os itens)
+ * O que ainda está na cozinha não pode ser marcado (só depois de pronto).
+ */
+function abrirSeparar(mesa, { paga = null, escolha = null } = {}) {
+  if (!mesa?.comanda) return;
+  const outro = recebendoNoCaixa(mesa.comanda);
+  if (outro) return toast(`A conta desta mesa está sendo recebida no caixa por ${outro.por}.`, "info");
+  const c = mesa.comanda;
+  const sel = new Map((escolha?.itens || []).map((x) => [`${x.rodada}:${x.item}`, x.qtd]));
+  let pessoa = escolha?.pessoa || "";
+  const naCozinha = (r) => !["pronto", "servido"].includes(r.status);
+  const unit = (it) => comandas.precoItem(it) / (it.qtd || 1);
+  const marcados = () => [...sel.entries()].filter(([, q]) => q > 0).map(([k, q]) => {
+    const [ri, ii] = k.split(":").map(Number);
+    return { rodada: ri, item: ii, qtd: q, id: c.rodadas[ri].itens[ii].id, preco: unit(c.rodadas[ri].itens[ii]) };
+  });
+  const consumo = () => arred(marcados().reduce((s, x) => s + x.preco * x.qtd, 0));
+  const qtdMarcada = () => marcados().reduce((s, x) => s + x.qtd, 0);
+  const servicoParte = () => comandas.servicoDaParte(c, consumo());
+  const podeImprimir = document.body.classList.contains("embutido") && typeof Fomito.alertas?.imprimirConta === "function";
+
+  const camada = document.createElement("div");
+  camada.className = "sobreposicao sobreposicao--centro";
+  document.body.appendChild(camada);
+
+  function itemHtml(r, ri, it, ii) {
+    const k = `${ri}:${ii}`;
+    const q = sel.get(k) || 0;
+    const p = Fomito.produto(it.id) || { nome: it.nome, fotos: [] };
+    const bloqueado = naCozinha(r);
+    return `
+      <div class="sep-item ${q ? "marcado" : ""} ${bloqueado ? "bloqueado" : ""}">
+        <button class="sep-item__marcar" data-sel="${k}" ${bloqueado ? "disabled" : ""} aria-pressed="${q ? "true" : "false"}" aria-label="${q ? "Desmarcar" : "Marcar"} ${esc(it.nome || p.nome)}">
+          <span class="sep-caixa">${q ? icone("check", "ic--sm") : ""}</span>
+          <span class="sep-item__info"><span class="forte">${it.qtd}× ${esc(it.nome || p.nome)}</span>${Fomito.ajustesItemHtml(it)}</span>
+          <span class="preco">${moeda(comandas.precoItem(it))}</span>
+        </button>
+        ${it.qtd > 1 && q && !bloqueado ? `<div class="sep-item__qtd"><span class="pequeno suave">Desta pessoa:</span><div class="qtd"><button data-sel-q="${k}" data-d="-1" aria-label="Menos">${icone("menos", "ic--sm")}</button><span>${q} de ${it.qtd}</span><button data-sel-q="${k}" data-d="1" aria-label="Mais" ${q >= it.qtd ? "disabled" : ""}>${icone("mais", "ic--sm")}</button></div></div>` : ""}
+      </div>`;
+  }
+
+  function render() {
+    const total = arred(consumo() + servicoParte());
+    const n = qtdMarcada();
+    const resto = comandas.qtdItens(c) - n;
+    camada.innerHTML = `
+      <div class="folha conta separar">
+        <div class="folha__topo"><div class="pilha gap-0"><span class="rotulo">Separar por pessoa</span><h2>Mesa ${String(mesa.numero).padStart(2, "0")}</h2></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+        ${paga ? `<div class="sep-pagou">${icone("check", "ic--sm")}<span class="flex1"><b>${esc(paga.pessoa || "Uma pessoa")}</b> pagou ${moeda(paga.ajusteValor?.cobrado ?? paga.total)}. Marque agora os itens da próxima pessoa.</span>${podeImprimir ? `<button class="btn btn--contorno btn--sm" data-imprimir-parte>${icone("impressora", "ic--sm")} Comprovante</button>` : ""}</div>` : ""}
+        <p class="pequeno suave">Marque o que <b>uma pessoa</b> consumiu. Ela paga só isso e o resto continua na conta da mesa.</p>
+        ${blocoJaPagaram(c)}
+        <div class="campo"><label for="sepPessoa">Nome de quem vai pagar <span class="fraco">(opcional)</span></label>
+          <input class="input" id="sepPessoa" data-pessoa maxlength="60" placeholder="Ex.: João" value="${esc(pessoa)}" autocomplete="off">
+          ${comandas.integrantes(c).length > 1 ? `<div class="sep-nomes">${comandas.integrantes(c).map((nm) => `<button class="motivo-rapido ${pessoa.toLowerCase() === nm.toLowerCase() ? "ativo" : ""}" data-nome="${esc(nm)}">${esc(nm)}</button>`).join("")}</div>` : ""}
+        </div>
+        <div class="sep-lista lista-rolagem">
+          ${c.rodadas.map((r, ri) => {
+            const livres = r.itens.filter(() => !naCozinha(r));
+            const todos = livres.length && r.itens.every((it, ii) => (sel.get(`${ri}:${ii}`) || 0) === it.qtd);
+            return `
+              <div class="sep-rodada">
+                <div class="entre">
+                  <span class="pequeno"><b>${comandas.rotuloPedido(c, ri)}</b> · ${r.por === "qr" ? `pedido de <b>${esc(r.nome || "cliente")}</b>` : `lançado ${r.por === "caixa" ? "pelo caixa" : "pelo garçom"}${r.quem ? ` ${esc(r.quem)}` : ""}`}</span>
+                  ${naCozinha(r) ? `<span class="tag tag--amarelo">Na cozinha</span>` : `<button class="link pequeno" data-sel-rodada="${ri}">${todos ? "Desmarcar" : "Marcar o pedido todo"}</button>`}
+                </div>
+                ${r.itens.map((it, ii) => itemHtml(r, ri, it, ii)).join("")}
+              </div>`;
+          }).join("")}
+        </div>
+        <div class="sep-rodape">
+          <div class="entre"><span><span class="forte">Total desta pessoa</span><br><span class="pequeno suave">${n ? `${n} ${n === 1 ? "item" : "itens"}${servicoParte() ? ` + serviço ${moeda(servicoParte())}` : ""}` : "Nenhum item marcado"}</span></span><span class="preco">${moeda(total)}</span></div>
+          ${n && resto <= 0 ? `<p class="pequeno suave">${icone("info", "ic--sm")} Estes são todos os itens que faltam: depois deste pagamento a mesa fica livre.</p>` : ""}
+          <button class="btn btn--primario btn--bloco" data-receber ${n ? "" : "disabled"}>${icone("moeda", "ic--sm")} ${n ? `Receber ${moeda(total)}${pessoa ? ` de ${esc(pessoa)}` : ""}` : "Marque os itens desta pessoa"}</button>
+          <button class="link pequeno centro" data-conta-inteira>Fechar a conta inteira (sem separar)</button>
+        </div>
+      </div>`;
+  }
+  render();
+
+  camada.addEventListener("click", (e) => {
+    if (e.target === camada || e.target.closest("[data-fechar]")) return camada.remove();
+    if (e.target.closest("[data-imprimir-parte]")) return Fomito.alertas.imprimirConta(paga);
+    if (e.target.closest("[data-conta-inteira]")) { camada.remove(); return abrirFechamento(mesas[mesa.numero - 1] || mesa); }
+    const nm = e.target.closest("[data-nome]");
+    if (nm) { pessoa = pessoa.toLowerCase() === nm.dataset.nome.toLowerCase() ? "" : nm.dataset.nome; return render(); }
+    const b = e.target.closest("[data-sel]");
+    if (b) {
+      const [ri, ii] = b.dataset.sel.split(":").map(Number);
+      const it = c.rodadas[ri].itens[ii];
+      if (sel.get(b.dataset.sel)) sel.delete(b.dataset.sel); else sel.set(b.dataset.sel, it.qtd);
+      return render();
+    }
+    const q = e.target.closest("[data-sel-q]");
+    if (q) {
+      const [ri, ii] = q.dataset.selQ.split(":").map(Number);
+      const it = c.rodadas[ri].itens[ii];
+      const v = Math.min(it.qtd, Math.max(0, (sel.get(q.dataset.selQ) || 0) + Number(q.dataset.d)));
+      if (v) sel.set(q.dataset.selQ, v); else sel.delete(q.dataset.selQ);
+      return render();
+    }
+    const rr = e.target.closest("[data-sel-rodada]");
+    if (rr) {
+      const ri = Number(rr.dataset.selRodada);
+      const r = c.rodadas[ri];
+      const todos = r.itens.every((it, ii) => (sel.get(`${ri}:${ii}`) || 0) === it.qtd);
+      r.itens.forEach((it, ii) => (todos ? sel.delete(`${ri}:${ii}`) : sel.set(`${ri}:${ii}`, it.qtd)));
+      /* Pedido feito pelo QR: o nome de quem pediu já vem como o de quem vai pagar */
+      if (!todos && !pessoa && r.por === "qr" && r.nome) pessoa = r.nome;
+      return render();
+    }
+    if (e.target.closest("[data-receber]")) {
+      const itens = marcados();
+      if (!itens.length) return;
+      if (!Fomito.turno.conferir()) return;
+      camada.remove();
+      abrirFechamento(mesa, { itens: itens.map(({ preco: _p, ...x }) => x), pessoa: pessoa.trim(), consumo: consumo(), qtd: qtdMarcada() });
+    }
+  });
+  camada.addEventListener("input", (e) => {
+    if (!e.target.matches("[data-pessoa]")) return;
+    pessoa = e.target.value;
+    /* Só o texto do botão muda (redesenhar tudo tiraria o foco do campo) */
+    const btn = $("[data-receber]", camada);
+    if (btn && qtdMarcada()) btn.lastChild.textContent = ` Receber ${moeda(arred(consumo() + servicoParte()))}${pessoa.trim() ? ` de ${pessoa.trim()}` : ""}`;
+    camada.querySelectorAll("[data-nome]").forEach((x) => x.classList.toggle("ativo", x.dataset.nome.toLowerCase() === pessoa.trim().toLowerCase()));
   });
 }
 

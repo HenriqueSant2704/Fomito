@@ -83,6 +83,21 @@ window.Fomito = window.Fomito || {};
   const fechar = (mesa, { pagamentos, pessoas = 1, ajuste = null, esperado, abertaEm }) => Fomito.acao("POST", `/comandas/${mesa}/fechar`, { pagamentos, pessoas, ajuste, esperado, abertaEm });
 
   /**
+   * Conta separada por pessoa (11/12): recebe só os itens marcados (itens: [{ rodada, item, qtd, id }]). Esses itens saem
+   * da conta da mesa e viram uma comanda própria, já paga; a mesa continua aberta com o resto. Marcar tudo o que falta
+   * fecha a mesa. Com a chave de envio: se a resposta se perder, o reenvio devolve a parte já paga, sem cobrar de novo.
+   * Resposta: { parte (a comanda paga), tudo (a mesa ficou livre), comanda (a mesa aberta, com o que falta) }
+   */
+  const receberParte = (mesa, { itens, pessoa = "", pagamentos, ajuste = null, esperado, abertaEm }) =>
+    Fomito.comChave(`parte-${Number(mesa)}`, { itens, pessoa, pagamentos, ajuste, esperado, abertaEm },
+      (c, op) => Fomito.acao("POST", `/comandas/${Number(mesa)}/receber-parte`, c, op), { comparar: { mesa: Number(mesa), itens, abertaEm } });
+  /** O serviço de uma parte da conta (mesma conta do servidor: o percentual da mesa sobre o consumo desta parte) */
+  const servicoDaParte = (c, consumo) => {
+    const sv = servico(c);
+    return sv?.aplicado ? Math.round((Math.round(consumo * 100) * Number(sv.bp || 0)) / 10000) / 100 : 0;
+  };
+
+  /**
    * Cancelar um pedido da mesa (rodada) ou a comanda inteira, com motivo (atendente e administrador).
    * Pergunta o motivo (rápidos ou escrito) e manda para o servidor. Devolve a resposta ou null se desistiu.
    *   alvo: { mesa, rodada } → só aquele pedido · { mesa } → a comanda toda
@@ -194,5 +209,5 @@ window.Fomito = window.Fomito || {};
   /** Quantas mesas a loja tem (Configurações → Loja e entrega) */
   const totalMesas = () => Number(Fomito.dados?.lanchonete?.mesas) || 0;
 
-  Fomito.comandas = { abertas, fechadas, daMesa, lancar, esquecerRodada, trocarPalavra, liberarEquipe, quemPediu, origem, integrantes, ehComplemento, numeroPedido, rotuloPedido, esc, statusRodada, pedirConta, fechar, cancelar, total, totalRodada, servico, totalComServico, textoServico, servicoNaConta, precoItem, qtdItens, STATUS, PROXIMO, hora, mesaTexto, totalMesas };
+  Fomito.comandas = { abertas, fechadas, daMesa, lancar, esquecerRodada, trocarPalavra, liberarEquipe, quemPediu, origem, integrantes, ehComplemento, numeroPedido, rotuloPedido, esc, statusRodada, pedirConta, fechar, receberParte, servicoDaParte, cancelar, total, totalRodada, servico, totalComServico, textoServico, servicoNaConta, precoItem, qtdItens, STATUS, PROXIMO, hora, mesaTexto, totalMesas };
 })();
