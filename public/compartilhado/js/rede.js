@@ -201,7 +201,7 @@
     /^\/pedidos\/[^/]+\/(pagar|entregar|avancar|cancelar|ajuste|editar|mesclar)$/, // pagar, entregar, avançar, cancelar, ajuste, edição e mesclar
     /^\/pedidos\/sair$/,                                        // saída para entrega
     /^\/comandas\/lancar$/,                                     // rodada da mesa
-    /^\/comandas\/[^/]+\/fechar$/,                              // fechar conta
+    /^\/comandas\/[^/]+\/(fechar|receber-parte)$/,              // fechar conta (inteira ou a parte de uma pessoa)
     /^\/comandas\/[^/]+\/cancelar$/,
     /^\/comandas\/[^/]+\/rodadas\/[^/]+\/cancelar$/,
     /^\/comandas\/[^/]+\/rodadas\/[^/]+\/itens\/[^/]+\/tirar$/, // tirar item da rodada

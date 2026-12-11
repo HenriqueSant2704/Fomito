@@ -293,7 +293,9 @@ window.Fomito = window.Fomito || {};
     const meio = [
       colunas(`MESA ${String(comanda.mesa).padStart(2, "0")}`, comanda.numero ? `COMANDA #${comanda.numero}` : ""),
       data,
-      ...(comanda.nome ? quebrar(`${m.rotulos.cliente}: ${comanda.nome}`, 42, "     ") : []),
+      /* Conta separada por pessoa (11/12): a parte de quem pagou, não a mesa toda */
+      ...(comanda.parteDe ? [centro("CONTA SEPARADA (PARTE DA MESA)"), ...(comanda.pessoa ? quebrar(`Pessoa: ${comanda.pessoa}`, 42, "     ") : [])]
+        : comanda.nome ? quebrar(`${m.rotulos.cliente}: ${comanda.nome}`, 42, "     ") : []),
       linha,
       itens,
       linha,
