@@ -599,6 +599,10 @@ r.post('/comandas/:mesa/cancelar', exigirPode('pedidos.cancelar'), tirarValores(
    Junção com a Etapa 4: garçom, ou quem tem Comandas ou Frente de caixa (como fechar a conta) */
 r.post('/comandas/:mesa/servico', exigirSalao('tela.comandas', 'tela.frente'), comValores, grava((req) => s.servicoNaComanda(req.params.mesa, req.body || {}, nome(req), req.usuario)));
 r.post('/comandas/:mesa/fechar', exigirSalao('tela.comandas', 'tela.frente'), comValores, grava((req) => s.fecharComanda(req.params.mesa, req.body || {}, nome(req), req.usuario.perfil, req.usuario)));
+/* Conta separada por pessoa (11/12): recebe só os itens marcados; a mesa continua aberta com o resto */
+r.post('/comandas/:mesa/receber-parte', exigirSalao('tela.comandas', 'tela.frente'), comValores, grava((req) => s.receberParte(req.params.mesa, req.body || {}, nome(req), req.usuario.perfil, req.usuario)));
+/* Dividir um item entre pessoas (a porção de duas ou três pessoas): vira partes "1/2 de ..." */
+r.post('/comandas/:mesa/rodadas/:r/itens/:i/dividir', exigirSalao('tela.comandas', 'tela.frente'), comValores, grava((req) => s.dividirItemComanda(req.params.mesa, req.params.r, req.params.i, req.body || {}, nome(req), req.usuario)));
 
 /* ---------- Caixa (administrador e atendente) ---------- */
 /* ---------- Convênios ---------- */
