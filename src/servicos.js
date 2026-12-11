@@ -3387,7 +3387,7 @@ function reservarCodigo({ ip, aparelho } = {}) {
 async function enviarCodigo(origem, numero, texto, mensagemFora) {
   const devolver = reservarCodigo(origem);
   try {
-    await whatsapp.enviarTexto(numero, texto);
+    await whatsapp.enviarTexto(numero, texto, { guardar: false, registro: { tipo: 'codigo', titulo: 'Código de acesso' } }); // o código não fica guardado no banco
   } catch (err) {
     devolver();
     falhar(err.status === 400 ? 400 : 503, err.status === 400 ? err.message : mensagemFora);
@@ -3661,7 +3661,7 @@ async function criarClientePelaLoja({ telefone, nome, senha, cpf, endereco }, { 
   const mensagem = mensagemNovaConta({ nome: n, telefone: tel, senha: s, link });
   /* enviado | desconectado (WhatsApp da loja fora) | sem-whatsapp (o número não tem WhatsApp) | falhou */
   let envio = 'enviado';
-  await whatsapp.enviarTexto(tel, mensagem, { segredos: [s] }).catch((err) => { // B5: no modo simulado, a senha não vai para o log
+  await whatsapp.enviarTexto(tel, mensagem, { segredos: [s], registro: { tipo: 'conta_nova', titulo: 'Senha da conta nova', nome: n.split(' ')[0] } }).catch((err) => { // B5: no modo simulado, a senha não vai para o log
     envio = err.status === 409 ? 'desconectado' : /não tem WhatsApp/.test(err.message) ? 'sem-whatsapp' : 'falhou';
   });
   return { telefone: tel, nome: n, whatsapp: envio, mensagem };
@@ -3858,7 +3858,7 @@ async function receberConvenio(telefone, { valor, forma, recebido, obs, desconto
   }
   /* Comprovante no WhatsApp do cliente (depois de gravar: se o WhatsApp falhar, o pagamento continua valendo) */
   const w = await whatsapp.status();
-  const vaiEnviar = !!((w.conectado || process.env.WHATSAPP_SIMULAR === '1') && loja.obter().config.whatsapp.modelos.convenio_pago?.ativo);
+  const vaiEnviar = !whatsapp.SO_CONTA && !!((w.conectado || process.env.WHATSAPP_SIMULAR === '1') && loja.obter().config.whatsapp.modelos.convenio_pago?.ativo);
   if (vaiEnviar) enviarComprovanteConvenio(tel, feito.id).catch((err) => console.error(`WhatsApp (comprovante do convênio ${mascararCelulares(tel)}):`, mascararCelulares(err.message)));
   return { ...feito, comprovante: vaiEnviar ? 'enviando' : 'desligado' };
 }
@@ -3917,6 +3917,7 @@ async function textoComprovanteConvenio(c, tel, id) {
  */
 const ultimoComprovante = new Map();
 async function enviarComprovanteConvenio(telefone, id, { forcar = false } = {}) {
+  if (whatsapp.SO_CONTA) falhar(409, SEM_WHATS_CONVENIO);
   const tel = soDigitos(telefone);
   const chave = `${tel}:${id}`;
   const desde = Date.now() - (ultimoComprovante.get(chave) || 0);
@@ -3997,14 +3998,17 @@ async function estornarConvenio(telefone, { num, motivo }, por) {
 /* Evita mandar o mesmo extrato várias vezes seguidas (duplo clique, dois aparelhos): o WhatsApp pode bloquear por spam */
 const ultimoExtrato = new Map();
 const ESPERA_EXTRATO = 60 * 1000;
+/* 11/12 (decisão do Miguel): o convênio não vai mais pelo WhatsApp; o cliente vê o que deve no perfil dele */
+const SEM_WHATS_CONVENIO = 'O convênio não é mais enviado pelo WhatsApp. Imprima o extrato ou mostre ao cliente.';
 async function enviarExtratoConvenio(telefone, textoExtrato) {
+  if (whatsapp.SO_CONTA) falhar(409, SEM_WHATS_CONVENIO);
   const tel = soDigitos(telefone);
   if (!texto(textoExtrato, 4000)) falhar(400, 'O extrato está vazio.');
   const desde = Date.now() - (ultimoExtrato.get(tel) || 0);
   if (desde < ESPERA_EXTRATO) falhar(429, `O extrato foi enviado para este cliente há pouco. Aguarde ${Math.ceil((ESPERA_EXTRATO - desde) / 1000)} segundos para enviar novamente.`);
   ultimoExtrato.set(tel, Date.now());
   try {
-    await whatsapp.enviarTexto(tel, String(textoExtrato).slice(0, 4000));
+    await whatsapp.enviarTexto(tel, String(textoExtrato).slice(0, 4000), { registro: { tipo: 'extrato', titulo: 'Extrato do convênio' } });
   } catch (err) {
     ultimoExtrato.delete(tel); // não foi: pode tentar de novo na hora
     throw err;

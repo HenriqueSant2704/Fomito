@@ -86,7 +86,8 @@ test('cadastro com código e "Meus pedidos" desde a criação da conta', { skip:
     const msg = enviadas.at(-1);
     assert.equal(msg.numero, TEL.errado);
     assert.match(msg.texto, /seu código para confirmar o cadastro é \*\d{6}\*\. Não compartilhe com ninguém\./);
-    assert.equal(msg.opcoes, undefined, 'o código não é segredo do log: no WHATSAPP_SIMULAR ele aparece para o teste');
+    assert.equal(msg.opcoes?.segredos, undefined, 'o código não é segredo do log: no WHATSAPP_SIMULAR ele aparece para o teste');
+    assert.equal(msg.opcoes?.guardar, false, 'o código não fica guardado no registro das mensagens (wa_envios)');
     /* Pedir outro em menos de 45 s: recusado, como o código de senha */
     const repetido = await pedirCodigo(TEL.errado, 2);
     assert.equal(repetido.status, 429);

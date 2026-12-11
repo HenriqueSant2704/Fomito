@@ -360,6 +360,7 @@ r.get('/mesas/imprimir', exigirPode('tela.comandas'), comValores, ok(async (req,
 /* ---------- WhatsApp da loja (QR Code, igual ao BarberFlow) ---------- */
 r.post('/whatsapp/conectar', exigirPode('tela.configuracoes'), grava(() => whatsapp.conectar()));
 r.get('/whatsapp/status', exigirPode('tela.configuracoes'), ok(() => whatsapp.status()));
+r.get('/whatsapp/envios', exigirPode('tela.configuracoes'), ok(() => whatsapp.envios())); // se cada mensagem chegou ao cliente (10/12)
 r.post('/whatsapp/desconectar', exigirPode('tela.configuracoes'), grava(() => whatsapp.desconectar()));
 r.post('/whatsapp/teste', exigirPode('tela.configuracoes'), ok((req) => whatsapp.testar(req.body.numero)));
 
