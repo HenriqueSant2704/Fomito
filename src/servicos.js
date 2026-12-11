@@ -5,6 +5,7 @@ const bcrypt = require('bcryptjs');
 const db = require('./db');
 const loja = require('./loja');
 const whatsapp = require('./whatsapp');
+const push = require('./push'); // notificações push (11/12): andamento do pedido ao cliente e avisos da equipe
 const { erro, falhar, arred, numero, texto, soDigitos, formatarTelefone, separarNumero, contador, mascararCelulares } = require('./util');
 const { montarItens, itemDoPedido, manterPrecosDoPedido, somaItens, resumoCaixa, conferirPagamento, conferirAjuste, ajusteDoMovimento, SO_ADMIN_AJUSTA, MAX_A_MAIS,
   opcoesEscolha, vaiParaCozinha, formasDaFrente, servicoDaMesa, valorDoServico, podeAjustar, conferirTeto, semTetoDe, limiteDe } = require('./regras');
@@ -1074,6 +1075,8 @@ async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente 
     return ja;
   }
   whatsapp.avisar(pedido, 'recebido'); // entrega, retirada e balcão com celular (sem celular, não envia)
+  push.cliente(pedido, 'recebido');
+  if (!equipe) push.equipe('pedido_novo', pedido); // pedido pelo app: avisa o administrador e o atendente
   return semEnvio(pedido);
 }
 
@@ -1323,6 +1326,8 @@ async function avancarPedido(num, { forma, recebido, ajuste, caixa: noCaixa, de,
     ? ({ preparo: 'preparo' }[pedido.status] || (de === 'novo' ? 'preparo' : undefined)) // aceito já pronto (Lote 10): o cliente recebe o "em preparo" de sempre
     : { preparo: 'preparo_balcao', pronto: 'pronto_balcao', concluido: 'retirado' }[pedido.status];
   if (tipo && !semAviso) whatsapp.avisar(pedido, tipo);
+  if (tipo && !semAviso) push.cliente(pedido, tipo);
+  if (pedido.modo === 'entrega' && pedido.status === 'pronto') push.equipe('entrega_pronta', pedido); // avisa os entregadores
   return pedido;
 }
 
@@ -1529,6 +1534,7 @@ async function mesclarPedidos(num, corpo = {}, por = '', usuario = null) {
     return semEnvio({ ...novo, total });
   });
   whatsapp.avisar(pedido, 'mesclado'); // "Juntamos os seus pedidos #1050 e #1051 em um só" (sem celular, não envia)
+  push.cliente(pedido, 'mesclado');
   return { ...pedido, mesclou: saiu };
 }
 
@@ -1555,6 +1561,7 @@ function agradecerMesa(fechada, rodadas, cobrar) {
 /** Mensagem do WhatsApp para quem pediu pela mesa (QR Code) e deixou o celular. O garçom não avisa ninguém. */
 function avisarMesa(comanda, rodada, tipo, total) {
   if (rodada?.por !== 'qr' || !rodada.telefone) return;
+  push.mesa(comanda, rodada, tipo); // pedido pronto e conta paga (com o convite para avaliar)
   whatsapp.avisar({ cliente: rodada.nome || comanda.nome, telefone: rodada.telefone, mesa: mesaTexto(comanda.mesa), total, comanda: comanda.numero }, tipo);
 }
 
@@ -1769,6 +1776,8 @@ async function cancelarPedido(num, por, motivo, { caixa: devolverDe = null, usua
     return p;
   });
   whatsapp.avisar(pedido, 'cancelado');
+  push.cliente(pedido, 'cancelado');
+  if (pedido.statusAntes === 'rota') push.equipe('entrega_cancelada', pedido); // o entregador que está com ele fica sabendo
   return pedido;
 }
 
@@ -1787,7 +1796,7 @@ async function sairParaEntrega(nums, motoboy) {
     }
     return lista;
   });
-  saidos.forEach((p) => whatsapp.avisar(p, 'saiu'));
+  saidos.forEach((p) => { whatsapp.avisar(p, 'saiu'); push.cliente(p, 'saiu'); });
   return saidos;
 }
 
@@ -1823,6 +1832,7 @@ async function concluirEntrega(num, { forma, recebido, ajuste, caixa: noCaixa },
     return p;
   });
   whatsapp.avisar(pedido, 'entregue');
+  push.cliente(pedido, 'entregue');
   return pedido;
 }
 
@@ -1957,6 +1967,9 @@ async function lancarNaComanda(mesa, itensRecebidos, { nome = '', por = 'qr', qu
   if (comanda.repetida) return comanda;
   if (por === 'qr' && tel) await cadastroDaMesa(tel, rodada.nome);
   avisarMesa(comanda, rodada, 'mesa_recebido', comanda.total);
+  if (por === 'qr') push.equipe('mesa_pedido', { mesa: comanda.mesa, itens: rodadas.flatMap((x) => x.itens) }); // garçom e quem cuida das comandas
+  /* A parte sem cozinha (bebidas) já nasce pronta: o garçom leva (o garçom que lançou não precisa do aviso) */
+  if (por === 'qr') rodadas.forEach((x, k) => { if (x.status === 'pronto') push.equipe('mesa_pronto', { mesa: comanda.mesa, itens: x.itens, indice: comanda.rodadas.length - rodadas.length + k }); });
   return comanda;
 }
 
@@ -2066,6 +2079,7 @@ async function statusRodada(mesa, indice, status, perfil, por = '') {
     const comanda = comandaDaLinha(rows[0]);
     const tipo = { preparo: 'mesa_preparo', pronto: 'mesa_pronto' }[status];
     if (tipo) avisarMesa(comanda, r, tipo, comanda.total);
+    if (status === 'pronto') push.equipe('mesa_pronto', { mesa: comanda.mesa, itens: r.itens, indice: Number(indice) }); // chama o garçom
     return comanda;
   });
 }
@@ -2158,7 +2172,9 @@ async function pedirConta(mesa, sim = true, quem = null) {
     if (sim && !jaPedida) Object.assign(linha.dados, { contaPedidaEm: Date.now(), contaPedidaPor: { tipo: quem?.tipo || 'cliente', ...(quem?.quem ? { quem: texto(quem.quem, 60) } : {}) } });
     if (!sim) delete linha.dados.contaPedidaPor; // desfazer
     const { rows } = await c.query('UPDATE comandas SET dados = $2 WHERE id = $1 RETURNING *', [linha.id, linha.dados]);
-    return comandaDaLinha(rows[0]);
+    const comanda = comandaDaLinha(rows[0]);
+    if (sim && !jaPedida) push.equipe('mesa_conta', { mesa: comanda.mesa, total: comanda.total }, { exceto: quem?.id ?? null }); // quem pediu não é avisado
+    return comanda;
   });
 }
 
@@ -2929,7 +2945,7 @@ async function receberJuntas({ contas, pagamentos: partes, chave } = {}, por, pe
         depois.push(r.agradecer);
       } else if (x.status === 'pronto') {
         const p = await taxas.comPartes(filaDa(i), () => avancarPedido(x.id, { de: 'pronto', esperado: x.valor, pagamentos: fs }, por, perfil, usuario, { c, semAviso: true }));
-        depois.push(() => whatsapp.avisar(p, 'retirado'));
+        depois.push(() => { whatsapp.avisar(p, 'retirado'); push.cliente(p, 'retirado'); });
       } else {
         const f = fs[0];
         await taxas.comPartes(filaDa(i), () => pagarPedido(x.id, { forma: f.forma, recebido: f.recebido, caixa: f.caixa, esperado: x.valor }, por, perfil, usuario, { c }));
@@ -3618,6 +3634,7 @@ async function excluirCliente(telefone, { motivo } = {}, por) {
     const { senha_hash: _s, erros_senha: _e, ...cadastro } = cli;
     await c.query('INSERT INTO clientes_excluidos (telefone, nome, cadastro, motivo, por) VALUES ($1, $2, $3, $4, $5)', [tel, cli.nome, cadastro, m, texto(por, 80) || '']);
     await c.query('DELETE FROM clientes WHERE telefone = $1', [tel]);
+    await c.query('DELETE FROM push_inscricoes WHERE telefone = $1', [tel]); // as notificações do pedido param nos aparelhos dele
     return { telefone: tel, nome: cli.nome, excluido: true };
   });
 }

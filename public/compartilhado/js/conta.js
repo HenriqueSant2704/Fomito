@@ -129,6 +129,66 @@ window.Fomito = window.Fomito || {};
     (camada.querySelector("a.btn") || camada.querySelector("[data-fechar]")).focus();
   }
 
+  /* ---------- Notificações neste aparelho (11/12) ----------
+     Push: o aviso chega mesmo com o Fomito fechado (ou outra aba à frente). Cada pessoa liga no próprio aparelho;
+     os avisos são os do perfil dela. Regras em compartilhado/js/push.js e src/push.js. */
+  function oQueRecebe(s) {
+    const pode = (k) => (Fomito.pode ? Fomito.pode(k) : true); // o administrador pode tudo (Fomito.pode)
+    if (s.perfil === "garcom") return ["Pedido feito pelo QR Code da mesa", "Pedido da mesa pronto para servir", "Mesa que pediu a conta"];
+    if (s.perfil === "motoboy") return ["Pedido pronto para entrega", "Pedido que estava com você e foi cancelado"];
+    return [
+      ...(pode("tela.pedidos") ? ["Pedido novo feito pelo app (entrega ou retirada)"] : []),
+      ...(pode("tela.comandas") ? ["Pedido feito pelo QR Code da mesa", "Mesa que pediu a conta"] : []),
+    ];
+  }
+  async function notificacoes() {
+    const s = Fomito.sessao.atual() || {};
+    const P = Fomito.push;
+    const { camada, fechar } = janela(`<div class="folha dialogo__folha"><div class="folha__topo"><h2>Notificações neste aparelho</h2><button type="button" class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div><div data-corpo-push><p class="suave">Conferindo…</p></div></div>`);
+    const corpo = camada.querySelector("[data-corpo-push]");
+    async function desenhar() {
+      const sit = P ? await P.situacao() : "indisponivel";
+      const lista = oQueRecebe(s);
+      const estado = {
+        ligado: `<p class="aviso aviso--pago">${icone("check", "ic--sm")}<span><b>Ligadas.</b> Os avisos chegam neste aparelho mesmo com o Fomito fechado.</span></p>`,
+        desligado: `<p class="aviso">${icone("sino", "ic--sm")}<span><b>Desligadas.</b> Toque em Ativar e, quando o navegador perguntar, escolha <b>Permitir</b>.</span></p>`,
+        bloqueado: `<p class="aviso">${icone("info", "ic--sm")}<span>${P?.textoBloqueado() || ""}</span></p>`,
+        iphone: `<p class="aviso">${icone("info", "ic--sm")}<span>No iPhone, as notificações só funcionam com esta tela na Tela de Início: toque em <b>Compartilhar</b> › <b>Adicionar à Tela de Início</b>, abra pelo ícone novo, entre com o seu usuário e volte aqui.</span></p>`,
+        indisponivel: `<p class="aviso">${icone("info", "ic--sm")}<span>Este navegador não recebe notificações. Use o Chrome atualizado (no iPhone, o Safari com iOS 16.4 ou mais novo).</span></p>`,
+      }[sit];
+      corpo.innerHTML = `
+        <div class="pilha gap-12">
+          ${estado}
+          ${lista.length ? `<div class="pilha gap-4"><span class="forte pequeno">Você será avisado de:</span><ul class="pequeno suave" style="margin:0;padding-left:18px;line-height:1.6">${lista.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>` : `<p class="pequeno suave">O seu acesso não tem avisos de pedidos ou de mesas.</p>`}
+          ${sit === "desligado" ? `<button type="button" class="btn btn--primario btn--bloco" data-push="ativar">${icone("sino", "ic--sm")} Ativar notificações</button>` : ""}
+          ${sit === "ligado" ? `<button type="button" class="btn btn--primario btn--bloco" data-push="teste">${icone("sino", "ic--sm")} Enviar aviso de teste</button><button type="button" class="btn btn--contorno btn--bloco" data-push="desligar">Desligar neste aparelho</button>` : ""}
+        </div>`;
+    }
+    corpo.addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-push]");
+      if (!b) return;
+      try {
+        if (b.dataset.push === "ativar") {
+          const r = await P.ativar("equipe");
+          Fomito.toast?.(r === "ligado" ? "Notificações ativadas neste aparelho" : "O navegador não liberou as notificações.", r === "ligado" ? "sino" : "info");
+          document.dispatchEvent(new CustomEvent("fomito:push"));
+        } else if (b.dataset.push === "teste") {
+          await P.testar();
+          Fomito.toast?.("Aviso de teste enviado. Ele chega em alguns segundos.", "sino");
+        } else if (b.dataset.push === "desligar") {
+          await P.desativar();
+          Fomito.toast?.("Notificações desligadas neste aparelho", "check");
+          document.dispatchEvent(new CustomEvent("fomito:push"));
+        }
+      } catch (err) {
+        Fomito.toast?.(err.message || "Não foi possível agora. Tente novamente.", "info");
+      }
+      desenhar();
+    });
+    await desenhar();
+    return { fechar };
+  }
+
   /* ---------- Menu suspenso ----------
      atalhos: [{ id, rotulo, icone, acao, visivel }] (opcional), aparecem entre a conta e "Ajuda e suporte".
        visivel (opcional): função conferida a cada vez que o menu abre (Etapa 4: as permissões mudam sem novo login) */
@@ -144,6 +204,7 @@ window.Fomito = window.Fomito || {};
       senha: alterarSenha,
       todos: sairDeTodos,
       ajuda,
+      notificacoes,
       sair: () => Fomito.sessao.sair(),
       ...Object.fromEntries(atalhos.map((a) => [a.id, a.acao])),
     };
@@ -187,6 +248,7 @@ window.Fomito = window.Fomito || {};
         <div class="conta-menu__grupo" role="none">
           ${item("senha", "Alterar minha senha", "cadeado")}
           ${item("todos", "Sair de todos os aparelhos", "sair")}
+          ${Fomito.push ? item("notificacoes", "Notificações neste aparelho", "sino") : ""}
         </div>
         ${visiveis.length ? `<div class="conta-menu__grupo" role="none">${visiveis.map((a) => item(a.id, esc(a.rotulo), a.icone)).join("")}</div>` : ""}
         <div class="conta-menu__grupo" role="none">${item("ajuda", "Ajuda e suporte", "info")}</div>
@@ -228,5 +290,8 @@ window.Fomito = window.Fomito || {};
     });
   }
 
-  Fomito.conta = { alterarSenha, sairDeTodos, ajuda, ligarMenu };
+  Fomito.conta = { alterarSenha, sairDeTodos, ajuda, notificacoes, ligarMenu };
+
+  /* Já permitidas neste aparelho: confirma a inscrição da pessoa logada a cada abertura (o navegador pode trocar) */
+  if (Fomito.push && Fomito.sessao?.atual?.()) Fomito.push.sincronizar("equipe");
 })();
