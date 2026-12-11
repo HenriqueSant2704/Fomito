@@ -107,6 +107,7 @@ function irPara(nomeTela) {
   observarRodapes();
   /* Finalizar sem estar identificado (entrega ou retirada): a janelinha "Quem é você?" abre na hora */
   if (nomeTela === "checkout" && estado.modo !== "local" && !estado.cliente) pedirIdentificacao("finalizar");
+  if (nomeTela === "checkout" && estado.modo !== "local" && estado.cliente?.bloqueado) avisoBloqueado(); // bloqueado pela loja (11/12)
 }
 
 document.addEventListener("click", (e) => {
@@ -1439,6 +1440,7 @@ async function confirmarPedido() {
   try {
     p = await comSessao(() => Fomito.pedidos.criar(corpo));
   } catch (err) {
+    if (err.codigo === "bloqueado") return avisoBloqueado();
     if (err.codigo === "preco_mudou") return precoMudou(confirmarPedido);
     if (err.codigo !== "taxa_mudou") throw err;
     /* A taxa mudou com a tela aberta: busca o cardápio de novo, atualiza o total e pede a confirmação */
@@ -1597,6 +1599,13 @@ function avisoWhatsApp(pedido, tipo) {
 }
 
 function telaEntrega(pedido) {
+  /* Mesclar pedidos (11/12): a loja juntou este pedido a outro do mesmo cliente */
+  if (pedido.status === "cancelado" && pedido.juntadoNo) return `
+    <div class="status">
+      <span class="rotulo">Pedido #${pedido.num} · ${pedido.modo === "local" ? "Retirada" : "Entrega"}</span>
+      <h3 class="status__titulo" style="font-family:var(--fonte-marca);font-weight:800">Juntado ao pedido #${pedido.juntadoNo.num}</h3>
+      <span class="suave">A loja juntou os itens deste pedido ao pedido #${pedido.juntadoNo.num}, para você receber e pagar tudo de uma vez. Acompanhe pelo pedido #${pedido.juntadoNo.num}. Nada é cobrado por este número.</span>
+    </div>`;
   if (pedido.status === "cancelado") return `
     <div class="status">
       <span class="rotulo">Pedido #${pedido.num} · ${pedido.modo === "local" ? "Retirada" : "Entrega"}</span>
@@ -1725,11 +1734,11 @@ function listaAnteriores(lista) {
         const titulo = a.tipo === "comanda" ? `Comanda · ${comandas.mesaTexto(a.f.mesa)}` : TITULO_TIPO[a.tipo];
         const itens = a.p ? Fomito.pedidos.qtdItens(a.p) : comandas.qtdItens(a.f);
         const total = a.p ? a.p.total : a.f.total;
-        const tag = cancelado ? ["vermelho", "Cancelado"] : a.tipo === "comanda" ? ["verde", "Paga"] : a.tipo === "retirada" ? ["verde", "Concluído"] : ["verde", "Entregue"];
+        const tag = cancelado && a.p.juntadoNo ? ["cinza", `Juntado ao #${a.p.juntadoNo.num}`] : cancelado ? ["vermelho", "Cancelado"] : a.tipo === "comanda" ? ["verde", "Paga"] : a.tipo === "retirada" ? ["verde", "Concluído"] : ["verde", "Entregue"];
         return `
         <button class="card anterior" data-ver-pedido="${a.chave}">
           <span class="anterior__icone">${icone(ICONE_TIPO[a.tipo], "ic--sm")}</span>
-          <div class="pilha gap-0 flex-1 min-0" style="text-align:left"><span class="forte">${titulo}</span><span class="pequeno suave">#${numero} · ${dataHora(a.data)} · ${itens} ${itens === 1 ? "item" : "itens"}</span>${cancelado && a.p.motivoCancelamento ? `<span class="pequeno anterior__motivo">Motivo: ${String(a.p.motivoCancelamento).replace(/&/g, "&amp;").replace(/</g, "&lt;")}</span>` : ""}</div>
+          <div class="pilha gap-0 flex-1 min-0" style="text-align:left"><span class="forte">${titulo}</span><span class="pequeno suave">#${numero} · ${dataHora(a.data)} · ${itens} ${itens === 1 ? "item" : "itens"}</span>${cancelado && a.p.motivoCancelamento && !a.p.juntadoNo ? `<span class="pequeno anterior__motivo">Motivo: ${String(a.p.motivoCancelamento).replace(/&/g, "&amp;").replace(/</g, "&lt;")}</span>` : ""}</div>
           <div class="pilha gap-2 alinha-fim"><span class="num forte">${moeda(total)}</span><span class="tag tag--${tag[0]}">${tag[1]}</span>${cancelado ? "" : seloAvaliacao(a.chave)}</div>
           <span class="anterior__seta">${icone("seta", "ic--sm")}</span>
         </button>`;
@@ -1761,10 +1770,11 @@ function abrirDetalhePedido(chave) {
       : `${formas[p.pag] || "-"}${p.pag === "dinheiro" && p.troco ? ` · troco para ${moeda(p.troco)}` : ""}`;
     corpo = `
       <div class="detalhe-cabeca">
-        <span class="tag tag--${p.status === "cancelado" ? "vermelho" : "verde"}">${p.status === "cancelado" ? "Cancelado" : retirada ? "Concluído" : "Entregue"}</span>
+        <span class="tag tag--${p.juntadoNo ? "cinza" : p.status === "cancelado" ? "vermelho" : "verde"}">${p.juntadoNo ? `Juntado ao pedido #${p.juntadoNo.num}` : p.status === "cancelado" ? "Cancelado" : retirada ? "Concluído" : "Entregue"}</span>
         <span class="pequeno suave">${dataHora(p.criadoEm)}</span>
       </div>
-      ${p.status === "cancelado" ? `<div class="detalhe-bloco"><span class="rotulo">Motivo do cancelamento</span>${motivoDoCancelamento(p) || `<span class="pequeno suave">A loja cancelou este pedido.</span>`}</div>` : ""}
+      ${p.juntadoNo ? `<div class="detalhe-bloco"><span class="pequeno suave">A loja juntou os itens deste pedido ao pedido #${p.juntadoNo.num}, para você receber e pagar tudo de uma vez.</span></div>`
+        : p.status === "cancelado" ? `<div class="detalhe-bloco"><span class="rotulo">Motivo do cancelamento</span>${motivoDoCancelamento(p) || `<span class="pequeno suave">A loja cancelou este pedido.</span>`}</div>` : ""}
       <div class="detalhe-bloco"><span class="rotulo">Itens</span>
         <div class="lista-rolagem">${p.itens.map((it) => linhaItem(it[1], it[5] || Fomito.produto(it[0]).nome, Fomito.pedidos.precoItem(it), it[3], nomesExtras(it[0], it[2]))).join("")}</div>
         <div class="detalhe-totais">
@@ -1774,7 +1784,7 @@ function abrirDetalhePedido(chave) {
         </div>
       </div>
       <div class="detalhe-bloco"><span class="rotulo">Pagamento</span>
-        <span>${p.status === "cancelado" ? (p.pagoAntes ? "Pedido cancelado. O valor que você pagou será devolvido pela loja." : "Pedido cancelado. Nenhum valor foi cobrado.") : pago}</span>
+        <span>${p.juntadoNo ? `Pago junto com o pedido #${p.juntadoNo.num}.` : p.status === "cancelado" ? (p.pagoAntes ? "Pedido cancelado. O valor que você pagou será devolvido pela loja." : "Pedido cancelado. Nenhum valor foi cobrado.") : pago}</span>
         ${p.status === "cancelado" ? "" : `<span class="pequeno suave">Valor pago: <b>${moeda(aPagar(p))}</b>${p.pagoAntes ? (retirada ? " antes da retirada" : " antes da entrega") : retirada ? " na retirada" : " na entrega"}</span>`}
       </div>
       <div class="detalhe-bloco"><span class="rotulo">${retirada ? "Retirada" : "Entrega"}</span>
@@ -2025,6 +2035,21 @@ function botoesContato(c, mensagem) {
     </div>`;
 }
 
+/* Cliente bloqueado pela loja (menu Clientes do painel, 11/12): não entra no app nem faz pedido de entrega ou retirada.
+   O app mostra o aviso e o contato da loja (o motivo fica só no painel). */
+function contatoBloqueado() {
+  const c = contatoDaLoja();
+  return c ? `<p class="pequeno suave">Fale com a loja:</p>${botoesContato(c, "Olá! Meu cadastro no app aparece como bloqueado. Podem me ajudar?")}`
+    : `<p class="pequeno suave">Fale com a loja pelo telefone ou pessoalmente.</p>`;
+}
+function avisoBloqueado() {
+  return Fomito.dialogo({
+    titulo: "Pedidos pelo app indisponíveis",
+    texto: `O seu cadastro está <b>bloqueado para pedidos pelo app</b>. Para fazer um pedido ou entender o motivo, fale com a loja.`,
+    confirmar: "Entendi", cancelar: "",
+  }, (camada) => camada.querySelector(".dialogo__texto")?.insertAdjacentHTML("afterend", `<div class="entrada__bloqueado">${contatoBloqueado()}</div>`));
+}
+
 /* "Aberto" / "Fechado · abre quarta às 18h": confere a cada atualização (a hora muda sozinha) */
 function atualizarStatusAberto() {
   const f = lojaAgora();
@@ -2085,7 +2110,8 @@ function pedirIdentificacao(motivo = "chegada") {
           <p class="suave" data-texto>${t.texto}</p>
         </div>
         <div class="campo" data-passo="tel"><label for="entTel">Seu celular (WhatsApp)</label><input id="entTel" class="input input--grande" inputmode="tel" autocomplete="tel" placeholder="(11) 90000-0000" maxlength="15"></div>
-        <div class="entrada__tel-escolhido" data-passo="senha novo codigo"><span data-tel-escolhido></span><button type="button" class="link" data-outro-tel>Trocar</button></div>
+        <div class="entrada__tel-escolhido" data-passo="senha novo codigo bloqueado"><span data-tel-escolhido></span><button type="button" class="link" data-outro-tel>Trocar</button></div>
+        <div class="entrada__bloqueado" data-passo="bloqueado" data-bloqueado-contato></div>
         <div class="campo" data-passo="novo"><label for="entNome">Seu nome</label><input id="entNome" class="input input--grande" autocomplete="name" placeholder="Nome e sobrenome" maxlength="80"></div>
         <div class="campo" data-passo="novo codigo"><label for="entCodigo">Código recebido no WhatsApp</label><input id="entCodigo" class="input input--grande codigo-whats" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"></div>
         <div class="campo" data-passo="senha novo codigo"><label for="entSenha" data-rotulo-senha>Sua senha</label>
@@ -2093,7 +2119,7 @@ function pedirIdentificacao(motivo = "chegada") {
           <span class="pequeno fraco" data-ajuda-senha></span>
         </div>
         <p class="form-erro" hidden></p>
-        <button type="submit" class="btn btn--primario btn--bloco entrada__entrar"><span data-botao>Continuar</span> ${icone("seta", "ic--sm")}</button>
+        <button type="submit" class="btn btn--primario btn--bloco entrada__entrar" data-passo="tel senha novo codigo"><span data-botao>Continuar</span> ${icone("seta", "ic--sm")}</button>
         <button type="button" class="link entrada__depois" data-esqueci hidden>Esqueci minha senha</button>
         <button type="button" class="link entrada__depois" data-reenviar hidden>Não recebeu? Reenviar código</button>
         <button type="button" class="link entrada__depois" data-fechar-entrada>${t.fechar}</button>
@@ -2108,6 +2134,7 @@ function pedirIdentificacao(motivo = "chegada") {
     const TEXTOS = {
       senha: () => ({ titulo: `Olá, ${comandas.esc(quem.nome.split(" ")[0])}!`, texto: "Informe sua senha para entrar.", botao: "Entrar", rotulo: "Sua senha", ajuda: "", auto: "current-password" }),
       novo: () => ({ titulo: "Crie seu cadastro", texto: `Este é o seu primeiro acesso. Para confirmar que o celular é seu, enviamos um código de 6 dígitos para o WhatsApp ${clientes.formatarTelefone(tel.value)}. Informe seu nome, o código e crie uma senha.`, botao: "Criar cadastro e entrar", rotulo: "Crie uma senha", ajuda: "Mínimo de 4 caracteres. Ela será usada nos próximos acessos.", auto: "new-password" }),
+      bloqueado: () => ({ titulo: "Cadastro bloqueado", texto: `O cadastro deste celular está <b>bloqueado para pedidos pelo app</b> de ${comandas.esc(marca.nome || "a loja")}. Para fazer um pedido ou entender o motivo, fale com a loja.` }),
       codigo: () => ({ titulo: quem?.temSenha ? "Criar nova senha" : `Olá, ${comandas.esc(quem.nome.split(" ")[0])}! Crie sua senha`, texto: `Enviamos um código de 6 dígitos para o WhatsApp ${clientes.formatarTelefone(tel.value)}. Informe o código e a nova senha.`, botao: "Salvar senha e entrar", rotulo: "Nova senha", ajuda: "Mínimo de 4 caracteres.", auto: "new-password" }),
     };
     const irPasso = (novo) => {
@@ -2116,14 +2143,15 @@ function pedirIdentificacao(motivo = "chegada") {
       const x = novo === "tel" ? { titulo: t.titulo, texto: comandas.esc(t.texto), botao: "Continuar" } : TEXTOS[novo]();
       $f("[data-titulo]").textContent = x.titulo;
       $f("[data-texto]").innerHTML = x.texto;
-      $f("[data-botao]").textContent = x.botao;
+      if (x.botao) $f("[data-botao]").textContent = x.botao;
+      if (novo === "bloqueado") $f("[data-bloqueado-contato]").innerHTML = contatoBloqueado();
       if (x.rotulo) { $f("[data-rotulo-senha]").textContent = x.rotulo; $f("[data-ajuda-senha]").textContent = x.ajuda; senha.autocomplete = x.auto; }
       $f("[data-tel-escolhido]").textContent = clientes.formatarTelefone(tel.value);
       $f("[data-esqueci]").hidden = novo !== "senha";
       $f("[data-reenviar]").hidden = novo !== "codigo" && novo !== "novo";
       senha.value = ""; codigo.value = "";
       erro.hidden = true;
-      setTimeout(() => ({ tel, senha, novo: nome, codigo })[novo].focus(), 40);
+      setTimeout(() => ({ tel, senha, novo: nome, codigo })[novo]?.focus(), 40);
     };
     irPasso("tel");
     const mostrar = (m) => { erro.textContent = m; erro.hidden = false; };
@@ -2153,7 +2181,10 @@ function pedirIdentificacao(motivo = "chegada") {
       try {
         if (e.target.closest("[data-esqueci]")) { await mandarCodigo(); return irPasso("codigo"); }
         if (e.target.closest("[data-reenviar]")) return mandarCodigo();
-      } catch (err) { mostrar(err.message || "Não foi possível concluir a operação. Tente novamente."); }
+      } catch (err) {
+        if (err.codigo === "bloqueado") return irPasso("bloqueado");
+        mostrar(err.message || "Não foi possível concluir a operação. Tente novamente.");
+      }
     });
     tel.addEventListener("input", () => { tel.value = clientes.formatarTelefone(tel.value); erro.hidden = true; });
     codigo.addEventListener("input", () => { codigo.value = codigo.value.replace(/\D/g, "").slice(0, 6); erro.hidden = true; });
@@ -2165,11 +2196,13 @@ function pedirIdentificacao(motivo = "chegada") {
     };
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (passo === "bloqueado") return;
       if (!clientes.telefoneValido(tel.value)) return mostrar("Informe o celular com DDD.");
       const fone = clientes.soDigitos(tel.value);
       try {
         if (passo === "tel") {
           quem = await Fomito.api("POST", "/cliente/conferir", { telefone: fone });
+          if (quem.bloqueado) return irPasso("bloqueado"); // bloqueado pela loja (11/12): aviso com o contato da loja
           /* Celular novo: o código vai para o WhatsApp dele antes de pedir nome e senha (cadastro com código, 07/12) */
           if (!quem.cadastrado) { await mandarOuSeguir(); return irPasso("novo"); }
           if (quem.temSenha) return irPasso("senha");
@@ -2184,6 +2217,7 @@ function pedirIdentificacao(motivo = "chegada") {
         const r = await clientes.entrar(fone, passo === "novo" ? nome.value.trim() : "", senha.value, passo === "novo" ? codigo.value : "");
         entrou(r, r.novo);
       } catch (err) {
+        if (err.codigo === "bloqueado") return irPasso("bloqueado");
         mostrar(err.message || "Não foi possível concluir a operação. Tente novamente.");
       }
     });

@@ -31,6 +31,9 @@ const pedidoParaCliente = (r) => {
   if (p.desfeita) p.desfeita = { em: p.desfeita.em, ...(p.desfeita.devolucao ? { devolucao: true } : {}) };
   if (p.ajusteValor) p.ajusteValor = { total: p.ajusteValor.total, cobrado: p.ajusteValor.cobrado, diferenca: p.ajusteValor.diferenca };
   if (p.ajustePedido) p.ajustePedido = { tipo: p.ajustePedido.tipo, valor: p.ajustePedido.valor, ...(p.ajustePedido.percentual ? { percentual: p.ajustePedido.percentual } : {}) };
+  /* Mesclar pedidos (11/12): o cliente vê qual pedido entrou em qual; quem mesclou fica com a equipe */
+  if (p.juntadoNo) p.juntadoNo = { num: p.juntadoNo.num, em: p.juntadoNo.em };
+  if (Array.isArray(p.juntados)) p.juntados = p.juntados.map((j) => ({ num: j.num, em: j.em }));
   return p;
 };
 /* Motoboy e atendente que não vê o caixa da devolução: sem o caixa, o nome do caixa e o lançamento do estorno.
@@ -130,7 +133,7 @@ async function calcularClientes() {
   const diasSumido = loja.obter().config.clientes?.reativacao?.dias || 30;
   const DIA = 86400000;
   const agora = Date.now();
-  const { rows: clientes } = await db.query('SELECT telefone, nome, cpf, enderecos, criado_em, convenio, contato FROM clientes ORDER BY nome LIMIT 5000');
+  const { rows: clientes } = await db.query('SELECT telefone, nome, cpf, enderecos, criado_em, convenio, contato, bloqueio FROM clientes ORDER BY nome LIMIT 5000');
   const { rows: peds } = await db.query(
     `SELECT telefone, total, criado_em, dados->'itens' AS itens, dados->'ajusteValor' AS ajuste, dados->'ajustePedido' AS "ajustePedido" FROM pedidos
       WHERE telefone IS NOT NULL AND status <> 'cancelado' ORDER BY criado_em`);
@@ -163,6 +166,7 @@ async function calcularClientes() {
       pedidos: lista.length, gasto, ticket: lista.length ? arred(gasto / lista.length) : 0,
       ultimo: quando(ultimoTs), ultimoTs, primeiroTs: primeiro, diasSem, intervalo, ultimos60, favoritos, segmento,
       reativadoEm: c.contato?.reativadoEm || null,
+      bloqueio: c.bloqueio ? { motivo: c.bloqueio.motivo || '', por: c.bloqueio.por || '', em: c.bloqueio.em || null } : null, // bloqueado pela loja (11/12)
       enderecos: c.enderecos.map(({ dispositivos, ...e }) => (e.numero ? e : { ...e, ...separarNumero(e.rua) })),
     };
   });
@@ -182,7 +186,7 @@ async function maisPedidos() {
      WHERE status <> 'cancelado' AND criado_em > now() - interval '30 days'
      GROUP BY 1
     UNION ALL
-    SELECT (item->>'id')::int, sum((item->>'qtd')::int)
+    SELECT (item->>'id')::int, sum(CASE WHEN item ? 'fracao' THEN (item->'fracao'->>'num')::numeric / NULLIF((item->'fracao'->>'den')::numeric, 0) ELSE (item->>'qtd')::int END)
       FROM comandas, jsonb_array_elements(dados->'rodadas') AS rodada, jsonb_array_elements(rodada->'itens') AS item
      WHERE aberta_em > now() - interval '30 days'
      GROUP BY 1`);

@@ -463,6 +463,23 @@ r.post('/clientes/novo', exigirPode('tela.clientes', 'tela.frente'), gravaClient
 }));
 /* Remover um endereço salvo do cliente (ficha do cliente). Editar e somar endereço usam o POST /clientes. */
 r.delete('/clientes/:telefone/enderecos/:id', exigirPode('tela.clientes'), gravaClientes((req) => s.removerEnderecoCliente(req.params.telefone, req.params.id)));
+/* Bloquear e excluir cliente (11/12): só com "Bloquear e excluir cliente" (o administrador tem; o atendente, se liberado).
+   Bloqueado não entra no app nem pede por ele. Excluir apaga o cadastro; pedidos, caixa e faturamento ficam como estão. */
+r.post('/clientes/:telefone/bloquear', exigirPode('clientes.gerenciar'), gravaClientes(async (req) => {
+  const feito = await s.bloquearCliente(req.params.telefone, req.body || {}, nome(req));
+  require('./estado').limparCacheClientes();
+  return feito;
+}));
+r.post('/clientes/:telefone/desbloquear', exigirPode('clientes.gerenciar'), gravaClientes(async (req) => {
+  const feito = await s.desbloquearCliente(req.params.telefone);
+  require('./estado').limparCacheClientes();
+  return feito;
+}));
+r.post('/clientes/:telefone/excluir', exigirPode('clientes.gerenciar'), gravaClientes(async (req) => {
+  const feito = await s.excluirCliente(req.params.telefone, req.body || {}, nome(req));
+  require('./estado').limparCacheClientes();
+  return feito;
+}));
 /* Histórico de pedidos de um cliente (os 40 últimos) */
 r.get('/clientes/:telefone/historico', exigirPode('tela.clientes'), ok(async (req) => {
   const { rows } = await db.query(
@@ -513,6 +530,8 @@ r.post('/pedidos/:num/ajuste', exigirPode('pedidos.desconto'), comValores, grava
 r.post('/pedidos/:num/pagar', exigirPode('tela.pedidos'), comValores, gravaClientes((req) => s.pagarPedido(req.params.num, req.body || {}, nome(req), req.usuario.perfil, req.usuario)));
 /* Editar pedido em Novos (Miguel, 02/12) */
 r.post('/pedidos/:num/editar', exigirPode('tela.pedidos'), comValores, gravaClientes((req) => s.editarPedido(req.params.num, req.body || {}, nome(req), req.usuario)));
+/* Mesclar pedidos do mesmo cliente (Miguel, 11/12): o segundo pedido (ex.: a Coca esquecida) entra no primeiro */
+r.post('/pedidos/:num/mesclar', exigirPode('tela.pedidos'), comValores, gravaClientes((req) => s.mesclarPedidos(req.params.num, req.body || {}, nome(req), req.usuario)));
 /* Pedido pago num caixa que já fechou ("Cancelar e devolver hoje"): a janela pergunta de qual caixa sai a devolução
    (os que a pessoa pode usar, com o saldo na forma do pagamento); o cancelamento leva o caixa escolhido */
 r.get('/pedidos/:num/devolucao', exigirPode('pedidos.cancelar'), comValores, tirarSaldos('caixa'), ok((req) => s.opcoesDevolucao(req.params.num, req.usuario)));
@@ -598,6 +617,10 @@ r.post('/comandas/:mesa/cancelar', exigirPode('pedidos.cancelar'), tirarValores(
    Junção com a Etapa 4: garçom, ou quem tem Comandas ou Frente de caixa (como fechar a conta) */
 r.post('/comandas/:mesa/servico', exigirSalao('tela.comandas', 'tela.frente'), comValores, grava((req) => s.servicoNaComanda(req.params.mesa, req.body || {}, nome(req), req.usuario)));
 r.post('/comandas/:mesa/fechar', exigirSalao('tela.comandas', 'tela.frente'), comValores, grava((req) => s.fecharComanda(req.params.mesa, req.body || {}, nome(req), req.usuario.perfil, req.usuario)));
+/* Conta separada por pessoa (11/12): recebe só os itens marcados; a mesa continua aberta com o resto */
+r.post('/comandas/:mesa/receber-parte', exigirSalao('tela.comandas', 'tela.frente'), comValores, grava((req) => s.receberParte(req.params.mesa, req.body || {}, nome(req), req.usuario.perfil, req.usuario)));
+/* Dividir um item entre pessoas (a porção de duas ou três pessoas): vira partes "1/2 de ..." */
+r.post('/comandas/:mesa/rodadas/:r/itens/:i/dividir', exigirSalao('tela.comandas', 'tela.frente'), comValores, grava((req) => s.dividirItemComanda(req.params.mesa, req.params.r, req.params.i, req.body || {}, nome(req), req.usuario)));
 
 /* ---------- Caixa (administrador e atendente) ---------- */
 /* ---------- Convênios ---------- */

@@ -48,8 +48,22 @@ test('caixa novo · fase 1', { skip: pular }, async (t) => {
     assert.equal(await saldo(banco.id), 10000);
   });
 
-  await t.test('critério 9: lançamento manual em caixa com sessão fechada é recusado', async () => {
-    await assert.rejects(mov.lancarManual({ caixa: papel('gaveta').id, direcao: 'entrada', valor: 100, categoria: cat('Outras receitas') }, ADMIN), /fechad/);
+  await t.test('critério 9 (mudou a pedido do Miguel, 11/12): caixa fechado recebe lançamento manual, fora de sessão', async () => {
+    const g = papel('gaveta');
+    const antes = await saldo(g.id);
+    const m = await mov.lancarManual({ caixa: g.id, direcao: 'entrada', valor: 100, categoria: cat('Outras receitas') }, ADMIN);
+    assert.equal(m.sessao, null);
+    assert.equal(m.data, require('../src/caixa/dinheiro').hojeDaLoja());
+    assert.deepEqual(m.detalhes, { caixaFechado: true });
+    assert.equal(await saldo(g.id), antes + 100);
+    /* O atendente (a gaveta é dele) também lança e cancela o que é de hoje fora de sessão */
+    const a = await mov.lancarManual({ caixa: g.id, direcao: 'saida', valor: 50, categoria: cat('Marketing') }, ATENDENTE);
+    assert.equal(a.sessao, null);
+    await mov.cancelar(a.id, { motivo: 'Teste do atendente' }, ATENDENTE);
+    await assert.rejects(mov.lancarManual({ caixa: g.id, direcao: 'entrada', valor: 100, categoria: cat('Outras receitas'), data: '2026-01-02' }, ATENDENTE), /administrador/);
+    await mov.cancelar(m.id, { motivo: 'Só o teste' }, ADMIN);
+    assert.equal(await saldo(g.id), antes);
+    await somaConfere();
   });
 
   await t.test('critério 10: nada é apagado, cancelar pede motivo e fica na auditoria', async () => {

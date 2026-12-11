@@ -65,6 +65,9 @@ const TABELA = [
   ['POST /clientes',                                     'publica', 'equipe(loja) tela.clientes|tela.frente|tela.pedidos'],
   ['POST /clientes/novo',                                'balcao', 'pode tela.clientes|tela.frente'],
   ['DELETE /clientes/:telefone/enderecos/:id',           'balcao', 'pode tela.clientes'],
+  ['POST /clientes/:telefone/bloquear',                  'admin', 'pode clientes.gerenciar'], // 11/12: bloquear e excluir cliente
+  ['POST /clientes/:telefone/desbloquear',               'admin', 'pode clientes.gerenciar'],
+  ['POST /clientes/:telefone/excluir',                   'admin', 'pode clientes.gerenciar'],
   ['GET /clientes/:telefone/historico',                  'balcao', 'pode tela.clientes'],
   ['GET /clientes/sumidos',                              'admin', 'pode clientes.reativacao'],
   ['POST /clientes/sumidos/enviar',                      'admin', 'pode clientes.reativacao'],
@@ -74,6 +77,7 @@ const TABELA = [
   ['POST /pedidos/:num/ajuste',                          'admin', 'pode pedidos.desconto'],
   ['POST /pedidos/:num/pagar',                           'balcao', 'pode tela.pedidos'],
   ['POST /pedidos/:num/editar',                          'balcao', 'pode tela.pedidos'],
+  ['POST /pedidos/:num/mesclar',                         'balcao', 'pode tela.pedidos'],
   ['GET /pedidos/:num/devolucao',                        'balcao', 'pode pedidos.cancelar'],
   ['POST /pedidos/:num/cancelar',                        'balcao', 'pode pedidos.cancelar'],
   ['POST /pedidos/sair',                                 'motoboy', 'perfis motoboy,admin'],
@@ -94,6 +98,8 @@ const TABELA = [
   ['POST /comandas/:mesa/rodadas/:i/cancelar',           'balcao', 'pode pedidos.cancelar'],
   ['POST /comandas/:mesa/cancelar',                      'balcao', 'pode pedidos.cancelar'],
   ['POST /comandas/:mesa/fechar',                        'garcom', 'salao tela.comandas|tela.frente'],
+  ['POST /comandas/:mesa/receber-parte',                 'garcom', 'salao tela.comandas|tela.frente'],
+  ['POST /comandas/:mesa/rodadas/:r/itens/:i/dividir',   'garcom', 'salao tela.comandas|tela.frente'],
   ['POST /comandas/:mesa/servico',                       'garcom', 'salao tela.comandas|tela.frente'], // Etapa 5: incluir ou retirar o serviço
   ['GET /convenios',                                     'balcao', 'pode tela.convenios'],
   ['GET /convenios/nomes',                               'garcom', 'salao tela.convenios|tela.pedidos|tela.comandas|tela.frente'],
@@ -281,8 +287,9 @@ const CLIENTES_POR_DENTRO = ['PUT /cliente/nome'];
 /* Mudam o cadastro de cliente ou os pedidos: refazem também a lista de clientes do painel */
 const MUDAM_CLIENTES = [
   'POST /cliente/telefone/confirmar', 'POST /clientes', 'POST /clientes/novo', 'DELETE /clientes/:telefone/enderecos/:id',
+  'POST /clientes/:telefone/bloquear', 'POST /clientes/:telefone/desbloquear', 'POST /clientes/:telefone/excluir',
   'POST /clientes/sumidos/enviar', 'POST /pedidos', 'POST /pedidos/:num/avancar', 'POST /pedidos/:num/ajuste', 'POST /pedidos/:num/pagar',
-  'POST /pedidos/:num/editar', 'POST /pedidos/:num/cancelar', 'POST /pedidos/sair', 'POST /pedidos/:num/entregar', 'POST /comandas/lancar',
+  'POST /pedidos/:num/editar', 'POST /pedidos/:num/mesclar', 'POST /pedidos/:num/cancelar', 'POST /pedidos/sair', 'POST /pedidos/:num/entregar', 'POST /comandas/lancar',
   'PUT /convenios/:telefone', 'POST /convenios/:telefone/receber', 'POST /convenios/:telefone/estornar', 'POST /caixa/corrigir',
   'POST /frente/vender', 'POST /frente/desfazer', 'POST /frente/pedidos/:num/acrescentar', 'POST /frente/pedidos/:num/tirar',
   'POST /frente/receber-juntas',

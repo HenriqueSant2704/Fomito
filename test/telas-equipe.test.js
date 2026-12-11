@@ -204,7 +204,7 @@ test('janela da pessoa: lista de marcar com "Só desta pessoa", "Voltar ao perfi
 test('janela da pessoa: o PUT é igual ao da janela antiga com as mesmas ações', async (t) => {
   /* Cada caso: as ações na janela nova (caixas, "Marcar todos", "Voltar ao perfil", tipo, limite) e as mesmas na antiga
      (Como no perfil / Liberar / Bloquear, tipo, limite). Nenhum clique a mais na antiga para "ficar igual". */
-  const GESTAO = ['convenios.gerenciar', 'estoque.gerenciar', 'clientes.reativacao', 'avaliacoes.ocultar'];
+  const GESTAO = ['convenios.gerenciar', 'estoque.gerenciar', 'clientes.reativacao', 'clientes.gerenciar', 'avaliacoes.ocultar'];
   const CASOS = [
     ['liberar uma tela', BIA, (n) => n.caixa('tela.relatorios'), (a) => a.botao('tela.relatorios', 'mais')],
     ['bloquear uma tela e uma ação', BIA, (n) => { n.caixa('tela.pedidos'); n.caixa('exportar'); }, (a) => { a.botao('tela.pedidos', 'menos'); a.botao('exportar', 'menos'); }],
@@ -312,7 +312,7 @@ test('Perfis: tabela com pessoas e ações em ícones; excluir só sem ninguém,
   assert.match(html, /data-eq-excluir-perfil="1" disabled title="O perfil do sistema não se exclui \(pode ser editado\)"/);
   assert.match(html, /data-eq-excluir-perfil="3" title="Excluir"/, 'sem ninguém: pode excluir');
   assert.match(html, /<span class="tag tag--cinza" title="Perfil de quem entra como atendente">Do sistema<\/span>/);
-  assert.match(html, />13 telas · 15 ações · desconto até 10%<\/td>/, '"O que pode" numa linha, com o detalhe no title'); // 07/12: + Ver valores dos pedidos
+  assert.match(html, />13 telas · 16 ações · desconto até 10%<\/td>/, '"O que pode" numa linha, com o detalhe no title'); // 07/12: + Ver valores dos pedidos; 11/12: + Bloquear e excluir cliente
   const eq = ler('painel/equipe.js');
   assert.match(eq, /p\.sistema \? "O perfil do sistema não se exclui \(pode ser editado\)" : p\.pessoas \? "Troque o perfil das pessoas antes de excluir" : ""/);
   assert.match(eq, /Cópia de \$\{p\.nome\}/);
