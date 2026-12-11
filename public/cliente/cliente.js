@@ -1662,7 +1662,7 @@ function mostrarPassosIphone() {
     <p class="suave">Para receber um aviso a cada etapa do pedido, coloque o cardápio na Tela de Início. Leva menos de um minuto:</p>
     <ol class="janela-push__passos">${Fomito.push.PASSOS_IPHONE.map((t) => `<li>${t}</li>`).join("")}</ol>
     <p class="pequeno fraco">Precisa do iOS 16.4 ou mais novo. Enquanto isso, você acompanha o pedido por esta tela.</p>
-    <button type="button" class="btn btn--primario btn--bloco" data-fechar-push>Entendi</button>`);
+    <div class="janela-push__botoes"><button type="button" class="btn btn--primario btn--bloco" data-fechar-push>Entendi</button></div>`);
 }
 
 /** Logo depois do pedido: pergunta uma vez se a pessoa quer os avisos (não insiste: "Agora não" vale por 3 dias) */
@@ -1678,8 +1678,10 @@ async function perguntarPush() {
     <h2 id="tituloPush">Quer ser avisado quando o pedido andar?</h2>
     <p class="suave">Ative as notificações e receba um aviso neste celular quando o pedido for aceito, sair para entrega ou ficar pronto, mesmo com o app fechado.</p>
     <p class="pequeno fraco">Em seguida o celular vai perguntar se pode mostrar notificações: toque em <b>Permitir</b>.</p>
-    <button type="button" class="btn btn--primario btn--bloco" data-sim-push>${icone("sino", "ic--sm")} Ativar notificações</button>
-    <button type="button" class="btn btn--contorno btn--bloco" data-fechar-push data-nao-push>Agora não</button>`);
+    <div class="janela-push__botoes">
+      <button type="button" class="btn btn--primario btn--bloco" data-sim-push>${icone("sino", "ic--sm")} Ativar notificações</button>
+      <button type="button" class="btn btn--contorno btn--bloco" data-fechar-push data-nao-push>Agora não</button>
+    </div>`);
   camada.querySelector("[data-sim-push]").addEventListener("click", () => { fechar(); ativarPush(); });
   camada.querySelector("[data-nao-push]").addEventListener("click", () => Fomito.push.agoraNao());
 }
