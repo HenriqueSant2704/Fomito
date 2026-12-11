@@ -102,7 +102,7 @@ function cardComandaFechada(f) {
       <div class="entre"><span class="forte">${cmd.mesaTexto(f.mesa)}</span><span class="pequeno fraco">comanda #${f.numero}</span></div>
       <div class="entre pedido__cliente"><span class="forte">${f.nome || "Comanda"}</span>${seloTipo("local")}</div>
       <div class="pedido__itens">${linhas.slice(0, 4).map(([nome, qtd]) => `${qtd}× ${nome}`).join("<br>")}${linhas.length > 4 ? `<br><span class="fraco">+ ${linhas.length - 4} ${linhas.length - 4 > 1 ? "itens" : "item"}</span>` : ""}</div>
-      <div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Conta fechada${f.por ? ` por <b>${f.por}</b>` : ""} às ${cmd.hora(f.fechadaEm)}${forma && veValores() ? ` · ${forma}` : ""}${Fomito.pedidos.textoJunto(f.recebidoJunto, { tipo: "mesa", numero: f.numero }) ? ` · ${Fomito.esc(Fomito.pedidos.textoJunto(f.recebidoJunto, { tipo: "mesa", numero: f.numero }))}` : ""}</span></div>
+      <div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>${f.parteDe ? "Parte paga" : "Conta fechada"}${f.por ? ` por <b>${f.por}</b>` : ""} às ${cmd.hora(f.fechadaEm)}${forma && veValores() ? ` · ${forma}` : ""}${Fomito.pedidos.textoJunto(f.recebidoJunto, { tipo: "mesa", numero: f.numero }) ? ` · ${Fomito.esc(Fomito.pedidos.textoJunto(f.recebidoJunto, { tipo: "mesa", numero: f.numero }))}` : ""}</span></div>
       <div class="entre">${veValores() ? `<span class="preco">${moeda(f.total)}</span>` : qtdItensTexto(cmd.qtdItens(f))}<span class="pequeno fraco">${f.rodadas.length} ${f.rodadas.length > 1 ? "pedidos" : "pedido"}</span></div>
     </div>`;
 }
@@ -306,7 +306,7 @@ function renderComandas() {
               ${fechadas.map((f) => `
                 <tr class="linha-clicavel" data-ver-comanda="${f.numero}" title="Ver os detalhes da comanda">
                   <td class="num forte">#${f.numero}</td>
-                  <td style="white-space:nowrap">${cmd.mesaTexto(f.mesa)}${f.nome ? `<div class="pequeno fraco">${f.nome}</div>` : ""}</td>
+                  <td style="white-space:nowrap">${cmd.mesaTexto(f.mesa)}${f.nome ? `<div class="pequeno fraco">${cmd.esc(f.nome)}${f.parteDe ? " · pagou separado" : ""}</div>` : f.parteDe ? `<div class="pequeno fraco">pagou separado</div>` : ""}</td>
                   <td class="num suave sem-quebra">${cmd.hora(f.abertaEm)} – ${cmd.hora(f.fechadaEm)}</td>
                   <td class="num">${cmd.qtdItens(f)} <span class="fraco">em ${f.rodadas.length} ${f.rodadas.length > 1 ? "pedidos" : "pedido"}</span></td>
                   ${valores ? `<td>${formas[f.forma] || (f.forma === "misto" ? "Mais de uma forma" : "-")}</td>
@@ -398,6 +398,8 @@ function abrirComandaFechada(numero, comanda, movimentosDoDia) {
         <div><span class="pequeno fraco">Atendimento</span><span class="forte">${atendentes.length ? atendentes.join(", ") : (f.rodadas.every((r) => r.por === "qr") ? "Pelo QR da mesa" : "-")}</span></div>
         ${valores ? `<div><span class="pequeno fraco">Conta fechada por</span><span class="forte">${f.por || "-"}</span></div>` : ""}
         ${Fomito.pedidos.textoJunto(f.recebidoJunto, { tipo: "mesa", numero: f.numero }) ? `<div style="grid-column:1/-1"><span class="pequeno fraco">Recebimento conjunto</span><span class="forte">${cmd.esc(Fomito.pedidos.textoJunto(f.recebidoJunto, { tipo: "mesa", numero: f.numero }))}</span></div>` : ""}
+        ${f.parteDe ? `<div style="grid-column:1/-1"><span class="pequeno fraco">Conta separada por pessoa</span><span class="forte">${cmd.esc(f.pessoa || "Uma pessoa")} pagou só o que consumiu${f.parteDe.nome && f.parteDe.nome !== f.pessoa ? ` (mesa de ${cmd.esc(f.parteDe.nome)})` : ""}</span></div>` : ""}
+        ${(f.partesPagas || []).length ? `<div style="grid-column:1/-1"><span class="pequeno fraco">Pagaram separado antes</span><span class="forte">${f.partesPagas.map((x) => `${cmd.esc(x.pessoa || "Uma pessoa")}${valores ? ` ${moeda(x.valor)}` : ""} (#${x.numero})`).join(", ")}</span></div>` : ""}
         ${cmd.integrantes(f).length > 1 ? `<div style="grid-column:1/-1"><span class="pequeno fraco">Pediram nesta comanda</span><span class="forte">${cmd.integrantes(f).map(cmd.esc).join(", ")}</span></div>` : ""}
       </div>
 
