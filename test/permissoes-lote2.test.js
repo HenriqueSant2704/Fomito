@@ -58,6 +58,7 @@ const TABELA = [
   ['POST /cliente/senha',                                'publica', 'publica'],
   ['POST /cliente/sair',                                 'publica', 'publica'],
   ['PUT /cliente/nome',                                  'publica', 'publica'],
+  ['GET /cliente/convenio',                              'publica', 'publica'], // Meu convênio (11/12): só a conta da sessão
   ['POST /cliente/telefone/codigo',                      'publica', 'publica'],
   ['POST /cliente/telefone/confirmar',                   'publica', 'publica'],
   ['POST /clientes/buscar',                              'publica', 'equipe(loja) tela.clientes|tela.frente|tela.pedidos'],
