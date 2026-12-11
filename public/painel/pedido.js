@@ -133,7 +133,7 @@ function abrirPedido(num, pedido) {
       ${antigo ? (desfazerFrente ? `<div class="acoes-pedido">${desfazerFrente}<button class="btn btn--contorno flex-1" data-fechar>Fechar</button></div>` : `<button class="btn btn--contorno btn--bloco" data-fechar>Fechar</button>`) : `<div class="acoes-pedido">
         <button class="btn btn--contorno" data-fechar data-cupom="${p.num}">${icone("impressora", "ic--sm")} Imprimir</button>
         ${desfazerFrente}
-        ${mesclavel ? `<button class="btn btn--contorno" data-fechar data-mesclar="${p.num}" title="Juntar com outro pedido do mesmo cliente, num valor só">${icone("mais", "ic--sm")} Mesclar pedido</button>` : ""}
+        ${mesclavel ? `<button class="btn btn--contorno" data-fechar data-mesclar="${p.num}" title="Juntar com outro pedido do mesmo cliente, num valor só">${icone("mesclar", "ic--sm")} Mesclar pedido</button>` : ""}
         ${p.status === "novo" && !Fomito.pedidos.pagoAntes(p) && valores ? `<button class="btn btn--contorno" data-fechar data-editar-pedido="${p.num}" title="Remover, trocar ou adicionar itens antes de iniciar o preparo">${icone("editar", "ic--sm")} Editar pedido</button>` : ""}
         ${pode("pedidos.cancelar") && !["concluido", "cancelado"].includes(p.status) ? `<button class="btn btn--contorno btn--perigo-texto" data-fechar data-cancelar-pedido="${p.num}">Cancelar pedido</button>` : ""}
         ${acao ? `<button class="btn btn--primario" data-fechar data-avancar="${p.num}" style="flex:1">${acao.texto}</button>` : ""}
@@ -151,7 +151,7 @@ function abrirPedido(num, pedido) {
 
 /* "Mesclado por Ana às 21:30: o pedido #1051 (1× Coca-Cola) entrou neste. Antes era R$ 30,00." */
 function avisoJuntados(p) {
-  return p.juntados.map((j) => `<div class="pedido-editado">${icone("mais", "ic--sm")}<span>Pedido mesclado${j.por ? ` por <b>${escPed(j.por)}</b>` : ""} às ${hora(j.em)}: o pedido <b>#${j.num}</b> (${(j.itens || []).map((i) => `${i[1]}× ${escPed(i[5] || Fomito.produto(i[0])?.nome || "Item")}`).join(", ")}) entrou neste.${j.antes ? ` Antes era <b>${moeda(j.antes.total)}</b>.` : ""}${j.taxa > 0 ? ` A taxa de entrega do #${j.num} (${moeda(j.taxa)}) não foi cobrada de novo.` : ""}</span></div>`).join("");
+  return p.juntados.map((j) => `<div class="pedido-editado">${icone("mesclar", "ic--sm")}<span>Pedido mesclado${j.por ? ` por <b>${escPed(j.por)}</b>` : ""} às ${hora(j.em)}: o pedido <b>#${j.num}</b> (${(j.itens || []).map((i) => `${i[1]}× ${escPed(i[5] || Fomito.produto(i[0])?.nome || "Item")}`).join(", ")}) entrou neste.${j.antes ? ` Antes era <b>${moeda(j.antes.total)}</b>.` : ""}${j.taxa > 0 ? ` A taxa de entrega do #${j.num} (${moeda(j.taxa)}) não foi cobrada de novo.` : ""}</span></div>`).join("");
 }
 
 /* "Editado por Ana às 23:10 · antes era R$ 16,99 (1× Hambúrguer Caseiro)" */
@@ -481,11 +481,13 @@ function janelaMesclar(num, comNum = null) {
   (form.querySelector("input[name=mesclarCom]:checked") || form.querySelector("input[name=mesclarCom]"))?.focus();
 }
 
-/* Cartão do quadro: "Este cliente tem outro pedido aberto: #1051" com o botão Mesclar */
-function avisoOutroPedido(p) {
+/* Cartão do quadro (11/12, pedido do Miguel): botão "Mesclar" junto do Pagamento e do Iniciar, quando o mesmo cliente
+   (mesmo celular) tem outro pedido aberto. Com um só, a janela já abre com ele escolhido. */
+function botaoMesclar(p) {
   const { mesmo } = candidatosMesclar(p);
   if (!mesmo.length) return "";
-  return `<div class="pedido__mesclar">${icone("info", "ic--sm")}<span class="pedido__mesclar-texto">Este cliente tem outro pedido: <b>${mesmo.map((o) => `#${o.num}`).join(", ")}</b></span><button class="link pequeno" data-mesclar="${p.num}" data-mesclar-com="${mesmo.length === 1 ? mesmo[0].num : ""}" title="Juntar os pedidos deste cliente num só">Mesclar pedidos</button></div>`;
+  const nums = mesmo.map((o) => `#${o.num}`).join(", ");
+  return `<button class="btn btn--contorno btn--sm btn-mesclar" data-mesclar="${p.num}" data-mesclar-com="${mesmo.length === 1 ? mesmo[0].num : ""}" aria-label="Mesclar o pedido ${p.num} com ${nums}" title="Este cliente tem outro pedido aberto (${nums}). Juntar num pedido só">${icone("mesclar", "ic--sm")} Mesclar</button>`;
 }
 
 /* ---------- 2. LANÇAR PEDIDO (entrega, retirada ou mesa) ----------

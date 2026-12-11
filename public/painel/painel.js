@@ -480,7 +480,7 @@ function motivoCancelado(p) {
   if (p.status !== "cancelado") return "";
   const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
   /* Mesclar pedidos (11/12): não é cancelamento, os itens e o valor foram para o outro pedido */
-  if (p.juntadoNo) return `<div class="pedido__situacao pedido__situacao--mesclado">${icone("mais", "ic--sm")}<span>Mesclado no pedido <b>#${p.juntadoNo.num}</b>${p.juntadoNo.por ? ` por ${esc(p.juntadoNo.por)}` : ""} às ${Fomito.pedidos.hora(p.juntadoNo.em)}. Os itens e o valor estão no #${p.juntadoNo.num}.</span></div>`;
+  if (p.juntadoNo) return `<div class="pedido__situacao pedido__situacao--mesclado">${icone("mesclar", "ic--sm")}<span>Mesclado no pedido <b>#${p.juntadoNo.num}</b>${p.juntadoNo.por ? ` por ${esc(p.juntadoNo.por)}` : ""} às ${Fomito.pedidos.hora(p.juntadoNo.em)}. Os itens e o valor estão no #${p.juntadoNo.num}.</span></div>`;
   return `<div class="pedido__situacao pedido__situacao--cancelado">${icone("fechar", "ic--sm")}<span>Cancelado${p.canceladoPor ? ` por <b>${esc(p.canceladoPor)}</b>` : ""}${p.canceladoEm ? ` às ${Fomito.pedidos.hora(p.canceladoEm)}` : ""}${p.motivoCancelamento ? `<br>Motivo: ${esc(p.motivoCancelamento)}` : ""}</span></div>`;
 }
 
@@ -521,8 +521,7 @@ function cardPedido(p) {
       <div class="pedido__itens">${p.itens.map((item) => `<div class="pedido__item"><span class="pedido__item-nome"><b class="num">${item[1]}×</b> ${nomeItem(item)}</span>${Fomito.ajustesItemHtml(item)}</div>`).join("")}</div>
       ${!emAberto(p) || pagoAntes(p) || !veValores() ? "" : `<div class="pedido__pag">${pagamento}</div>`}
       ${seloPagamento(p)}${situacaoEntrega(p)}${motivoCancelado(p)}
-      ${emAberto(p) ? avisoOutroPedido(p) : ""}
-      ${p.juntados?.length && emAberto(p) ? `<div class="pedido__editado">${icone("mais", "ic--sm")}<span>Mesclado com ${p.juntados.map((j) => `#${j.num}`).join(", ")}</span></div>` : ""}
+      ${p.juntados?.length && emAberto(p) ? `<div class="pedido__editado">${icone("mesclar", "ic--sm")}<span>Mesclado com ${p.juntados.map((j) => `#${j.num}`).join(", ")}</span></div>` : ""}
       ${p.editadoEm && p.status === "novo" ? `<div class="pedido__editado">${icone("editar", "ic--sm")}<span>Editado${p.editadoPor ? ` por ${Fomito.esc(p.editadoPor)}` : ""} às ${Fomito.pedidos.hora(p.editadoEm)}</span></div>` : ""}
       ${p.whats && !["concluido", "cancelado"].includes(p.status) ? (p.whatsSit === "falhou"
         ? `<div class="pedido__whats pedido__whats--falhou" title="${Fomito.esc(p.whatsErro || "")}">${icone("whatsapp", "ic--sm")}<span>WhatsApp não chegou: ${p.whats}</span></div>`
@@ -531,6 +530,7 @@ function cardPedido(p) {
         <span class="linha gap-6">
           ${p.status === "cancelado" ? (p.juntadoNo ? `<span class="tag tag--azul">Mesclado no #${p.juntadoNo.num}</span>` : `<span class="tag tag--vermelho">Cancelado</span>`) : ""}
           ${pagoAntes(p) && emAberto(p) ? `<span class="tag tag--verde">Pago</span>` : ""}
+          ${emAberto(p) ? botaoMesclar(p) : ""}
           ${podePagamento(p) ? `<button class="btn-icone ${p.ajustePedido ? "btn-icone--ativo" : ""}" data-pagamento="${p.num}" aria-label="Pagamento do pedido ${p.num}" title="Pagamento">${icone("moeda", "ic--sm")}</button>` : ""}
           ${!["novo", "cancelado"].includes(p.status) ? `<button class="btn-icone" data-cupom="${p.num}" aria-label="Imprimir cupom do pedido ${p.num}" title="Imprimir cupom">${icone("impressora", "ic--sm")}</button>` : ""}
           ${acao ? `<button class="btn ${p.status === "novo" ? "btn--primario" : "btn--contorno"} btn--sm" data-avancar="${p.num}">${acao.texto}</button>` : ""}
