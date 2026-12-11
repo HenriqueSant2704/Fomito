@@ -19,7 +19,7 @@ const ordenado = (lista) => [...lista].sort();
 
 test('catálogo: chaves, padrão do atendente e páginas do painel', () => {
   const { CATALOGO, CHAVES, ATENDENTE_PADRAO, TELA_DA_SECAO, GRUPOS } = catalogo;
-  assert.equal(CHAVES.length, 30); // 07/12: + pedidos.valores (perfil Cozinha)
+  assert.equal(CHAVES.length, 31); // 07/12: + pedidos.valores (perfil Cozinha); 11/12: + clientes.gerenciar
   assert.equal(new Set(CHAVES).size, CHAVES.length, 'nenhuma chave repetida');
   for (const p of CATALOGO) {
     assert.ok(p.nome && typeof p.nome === 'string', `${p.chave} tem nome visível`);
