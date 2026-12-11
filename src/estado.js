@@ -133,7 +133,7 @@ async function calcularClientes() {
   const diasSumido = loja.obter().config.clientes?.reativacao?.dias || 30;
   const DIA = 86400000;
   const agora = Date.now();
-  const { rows: clientes } = await db.query('SELECT telefone, nome, cpf, enderecos, criado_em, convenio, contato FROM clientes ORDER BY nome LIMIT 5000');
+  const { rows: clientes } = await db.query('SELECT telefone, nome, cpf, enderecos, criado_em, convenio, contato, bloqueio FROM clientes ORDER BY nome LIMIT 5000');
   const { rows: peds } = await db.query(
     `SELECT telefone, total, criado_em, dados->'itens' AS itens, dados->'ajusteValor' AS ajuste, dados->'ajustePedido' AS "ajustePedido" FROM pedidos
       WHERE telefone IS NOT NULL AND status <> 'cancelado' ORDER BY criado_em`);
@@ -166,6 +166,7 @@ async function calcularClientes() {
       pedidos: lista.length, gasto, ticket: lista.length ? arred(gasto / lista.length) : 0,
       ultimo: quando(ultimoTs), ultimoTs, primeiroTs: primeiro, diasSem, intervalo, ultimos60, favoritos, segmento,
       reativadoEm: c.contato?.reativadoEm || null,
+      bloqueio: c.bloqueio ? { motivo: c.bloqueio.motivo || '', por: c.bloqueio.por || '', em: c.bloqueio.em || null } : null, // bloqueado pela loja (11/12)
       enderecos: c.enderecos.map(({ dispositivos, ...e }) => (e.numero ? e : { ...e, ...separarNumero(e.rua) })),
     };
   });
