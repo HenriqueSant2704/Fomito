@@ -115,7 +115,7 @@ async function itensDasVendas(c, vendas) {
   }
   if (comandas.length) {
     const { rows } = await c.query("SELECT numero, dados->'rodadas' AS rodadas FROM comandas WHERE numero = ANY($1::int[])", [comandas]);
-    for (const r of rows) for (const rd of r.rodadas || []) for (const i of rd.itens || []) itens.push({ venda: `c${r.numero}`, id: Number(i.id), nome: i.nome || '', qtd: Number(i.qtd) || 1, valor: c100((Number(i.preco) || 0) * (Number(i.qtd) || 1)) });
+    for (const r of rows) for (const rd of r.rodadas || []) for (const i of rd.itens || []) itens.push({ venda: `c${r.numero}`, id: Number(i.id), nome: i.nome || '', qtd: i.fracao ? (Number(i.fracao.num) / Number(i.fracao.den) || 0) : Number(i.qtd) || 1, valor: c100((Number(i.preco) || 0) * (Number(i.qtd) || 1)) }); // parte de item dividido (11/12): conta a fração
   }
   return itens;
 }

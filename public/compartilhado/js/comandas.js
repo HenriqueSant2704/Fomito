@@ -91,6 +91,9 @@ window.Fomito = window.Fomito || {};
   const receberParte = (mesa, { itens, pessoa = "", pagamentos, ajuste = null, esperado, abertaEm }) =>
     Fomito.comChave(`parte-${Number(mesa)}`, { itens, pessoa, pagamentos, ajuste, esperado, abertaEm },
       (c, op) => Fomito.acao("POST", `/comandas/${Number(mesa)}/receber-parte`, c, op), { comparar: { mesa: Number(mesa), itens, abertaEm } });
+  /** Dividir um item entre pessoas (11/12): uma unidade vira N partes ("1/2 de Porção"), cada pessoa marca a sua */
+  const dividirItem = (mesa, rodada, item, { partes, id, abertaEm }) =>
+    Fomito.acao("POST", `/comandas/${Number(mesa)}/rodadas/${Number(rodada)}/itens/${Number(item)}/dividir`, { partes, id, abertaEm });
   /** O serviço de uma parte da conta (mesma conta do servidor: o percentual da mesa sobre o consumo desta parte) */
   const servicoDaParte = (c, consumo) => {
     const sv = servico(c);
@@ -209,5 +212,5 @@ window.Fomito = window.Fomito || {};
   /** Quantas mesas a loja tem (Configurações → Loja e entrega) */
   const totalMesas = () => Number(Fomito.dados?.lanchonete?.mesas) || 0;
 
-  Fomito.comandas = { abertas, fechadas, daMesa, lancar, esquecerRodada, trocarPalavra, liberarEquipe, quemPediu, origem, integrantes, ehComplemento, numeroPedido, rotuloPedido, esc, statusRodada, pedirConta, fechar, receberParte, servicoDaParte, cancelar, total, totalRodada, servico, totalComServico, textoServico, servicoNaConta, precoItem, qtdItens, STATUS, PROXIMO, hora, mesaTexto, totalMesas };
+  Fomito.comandas = { abertas, fechadas, daMesa, lancar, esquecerRodada, trocarPalavra, liberarEquipe, quemPediu, origem, integrantes, ehComplemento, numeroPedido, rotuloPedido, esc, statusRodada, pedirConta, fechar, receberParte, servicoDaParte, dividirItem, cancelar, total, totalRodada, servico, totalComServico, textoServico, servicoNaConta, precoItem, qtdItens, STATUS, PROXIMO, hora, mesaTexto, totalMesas };
 })();

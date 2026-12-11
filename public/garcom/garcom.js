@@ -229,7 +229,7 @@ function renderComanda() {
               return `
                 <div class="linha-item">
                   ${Fomito.foto(p, 40)}
-                  <div class="linha-item__info"><div class="forte">${item.qtd}× ${esc(item.nome || p.nome)}</div>${Fomito.ajustesItemHtml(item)}</div>
+                  <div class="linha-item__info"><div class="forte">${item.fracao ? "" : `${item.qtd}× `}${esc(item.nome || p.nome)}</div>${Fomito.ajustesItemHtml(item)}</div>
                   <span class="preco">${moeda(comandas.precoItem(item))}</span>
                   ${podeTirarDa(r) ? `<button class="btn-icone btn-icone--sm tirar-item" data-tirar-item="${i}:${j}" aria-label="Remover ${esc(item.nome || p.nome)} da conta" title="Remover da conta">${icone("lixo", "ic--sm")}</button>` : ""}
                 </div>`;
@@ -873,7 +873,7 @@ function abrirSeparar(mesa, { paga = null, escolha = null } = {}) {
   if (!mesa?.comanda) return;
   const outro = recebendoNoCaixa(mesa.comanda);
   if (outro) return toast(`A conta desta mesa está sendo recebida no caixa por ${outro.por}.`, "info");
-  const c = mesa.comanda;
+  let c = mesa.comanda;
   const sel = new Map((escolha?.itens || []).map((x) => [`${x.rodada}:${x.item}`, x.qtd]));
   let pessoa = escolha?.pessoa || "";
   const naCozinha = (r) => !["pronto", "servido"].includes(r.status);
@@ -900,9 +900,10 @@ function abrirSeparar(mesa, { paga = null, escolha = null } = {}) {
       <div class="sep-item ${q ? "marcado" : ""} ${bloqueado ? "bloqueado" : ""}">
         <button class="sep-item__marcar" data-sel="${k}" ${bloqueado ? "disabled" : ""} aria-pressed="${q ? "true" : "false"}" aria-label="${q ? "Desmarcar" : "Marcar"} ${esc(it.nome || p.nome)}">
           <span class="sep-caixa">${q ? icone("check", "ic--sm") : ""}</span>
-          <span class="sep-item__info"><span class="forte">${it.qtd}× ${esc(it.nome || p.nome)}</span>${Fomito.ajustesItemHtml(it)}</span>
+          <span class="sep-item__info"><span class="forte">${it.fracao ? "" : `${it.qtd}× `}${esc(it.nome || p.nome)}</span>${Fomito.ajustesItemHtml(it)}</span>
           <span class="preco">${moeda(comandas.precoItem(it))}</span>
         </button>
+        ${bloqueado ? "" : `<button class="link pequeno sep-dividir" data-dividir="${k}">${icone("pessoas", "ic--sm")} ${it.fracao ? "Dividir de novo" : "Dividir entre pessoas"}</button>`}
         ${it.qtd > 1 && q && !bloqueado ? `<div class="sep-item__qtd"><span class="pequeno suave">Desta pessoa:</span><div class="qtd"><button data-sel-q="${k}" data-d="-1" aria-label="Menos">${icone("menos", "ic--sm")}</button><span>${q} de ${it.qtd}</span><button data-sel-q="${k}" data-d="1" aria-label="Mais" ${q >= it.qtd ? "disabled" : ""}>${icone("mais", "ic--sm")}</button></div></div>` : ""}
       </div>`;
   }
@@ -948,6 +949,8 @@ function abrirSeparar(mesa, { paga = null, escolha = null } = {}) {
   camada.addEventListener("click", (e) => {
     if (e.target === camada || e.target.closest("[data-fechar]")) return camada.remove();
     if (e.target.closest("[data-imprimir-parte]")) return Fomito.alertas.imprimirConta(paga);
+    const dv = e.target.closest("[data-dividir]");
+    if (dv) return perguntarDivisao(...dv.dataset.dividir.split(":").map(Number));
     if (e.target.closest("[data-conta-inteira]")) { camada.remove(); return abrirFechamento(mesas[mesa.numero - 1] || mesa); }
     const nm = e.target.closest("[data-nome]");
     if (nm) { pessoa = pessoa.toLowerCase() === nm.dataset.nome.toLowerCase() ? "" : nm.dataset.nome; return render(); }
@@ -984,6 +987,61 @@ function abrirSeparar(mesa, { paga = null, escolha = null } = {}) {
       abrirFechamento(mesa, { itens: itens.map(({ preco: _p, ...x }) => x), pessoa: pessoa.trim(), consumo: consumo(), qtd: qtdMarcada() });
     }
   });
+  /* Dividir um item entre pessoas: pergunta em quantas, o servidor troca o item pelas partes e a lista redesenha */
+  function perguntarDivisao(ri, ii) {
+    const it = c.rodadas[ri].itens[ii];
+    const nomeIt = it.fracao?.nome || it.nome || Fomito.produto(it.id)?.nome || "Item";
+    /* Dividir de novo com o item ainda inteiro na mesa: as partes se juntam e o valor é o do item inteiro */
+    const irmas = it.fracao ? c.rodadas[ri].itens.filter((x) => x.fracao?.grupo === it.fracao.grupo) : [];
+    const inteiro = it.fracao && Math.abs(irmas.reduce((t, x) => t + x.fracao.num / x.fracao.den, 0) - 1) < 1e-9;
+    const valor = inteiro ? it.fracao.unit / 100 : (it.preco ?? comandas.precoItem(it) / it.qtd);
+    let n = it.fracao && inteiro ? Math.max(2, irmas.length + 1) : 2;
+    const janela = document.createElement("div");
+    janela.className = "sobreposicao sobreposicao--centro";
+    document.body.appendChild(janela);
+    const pintar = () => {
+      janela.innerHTML = `
+        <div class="folha dividir-item">
+          <div class="folha__topo"><h2>Dividir entre pessoas</h2><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+          <p><b>${it.fracao && !inteiro ? esc(it.nome) : `1× ${esc(nomeIt)}`}</b> · ${moeda(valor)}${it.qtd > 1 ? ` <span class="pequeno suave">(só 1 dos ${it.qtd})</span>` : ""}</p>
+          ${it.fracao && inteiro ? `<p class="pequeno suave">Este item já estava dividido em ${irmas.length}. Ele será dividido de novo entre o número de pessoas abaixo.</p>` : ""}
+          ${it.fracao && !inteiro ? `<p class="pequeno suave">Alguém já pagou uma parte deste item. Só esta parte será dividida.</p>` : ""}
+          <div class="divisao card"><div><div class="forte">Quantas pessoas?</div><div class="pequeno suave">${moeda(Math.floor((valor * 100) / n) / 100)} para cada${Math.round(valor * 100) % n ? " (o centavo que sobra fica na última parte)" : ""}</div></div>
+            <div class="qtd"><button data-n="-1" aria-label="Menos pessoas" ${n <= 2 ? "disabled" : ""}>${icone("menos", "ic--sm")}</button><span>${n}</span><button data-n="1" aria-label="Mais pessoas" ${n >= 20 ? "disabled" : ""}>${icone("mais", "ic--sm")}</button></div></div>
+          <p class="pequeno suave">Depois, cada pessoa marca a parte dela junto com o resto do que consumiu.</p>
+          <button class="btn btn--primario btn--bloco" data-ok>${icone("check", "ic--sm")} Dividir em ${n} partes</button>
+        </div>`;
+    };
+    pintar();
+    janela.addEventListener("click", async (e) => {
+      if (e.target === janela || e.target.closest("[data-fechar]")) return janela.remove();
+      const b = e.target.closest("[data-n]");
+      if (b) { n = Math.min(20, Math.max(2, n + Number(b.dataset.n))); return pintar(); }
+      if (!e.target.closest("[data-ok]")) return;
+      const antes = c.rodadas[ri].itens.length;
+      await comandas.dividirItem(mesa.numero, ri, ii, { partes: n, id: it.id, abertaEm: c.abertaEm });
+      janela.remove();
+      const nova = mesas[mesa.numero - 1]?.comanda;
+      if (!nova) { camada.remove(); return; }
+      /* As marcas da mesma rodada: o item dividido sai; as de depois andam o tanto de itens que entraram */
+      const delta = nova.rodadas[ri].itens.length - antes;
+      for (const k of [...sel.keys()]) {
+        const [r2, i2] = k.split(":").map(Number);
+        if (r2 !== ri) continue;
+        const v = sel.get(k);
+        sel.delete(k);
+        if (it.fracao && inteiro) continue; // juntou e dividiu de novo: as marcas desta rodada recomeçam
+        if (i2 > ii) sel.set(`${r2}:${i2 + delta}`, v);
+        else if (i2 < ii) sel.set(k, v);
+        else if (it.qtd > 1 && v > 1) sel.set(k, Math.min(v, it.qtd - 1));
+      }
+      c = nova;
+      mesa = mesas[mesa.numero - 1];
+      render();
+      toast(`${nomeIt} dividido em ${n} partes. Marque a parte de cada pessoa.`, "check");
+    });
+  }
+
   camada.addEventListener("input", (e) => {
     if (!e.target.matches("[data-pessoa]")) return;
     pessoa = e.target.value;

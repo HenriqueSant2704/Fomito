@@ -98,6 +98,31 @@ test('conta por pessoa: cada um paga o seu e a mesa fecha no fim', { skip: pular
     assert.equal((await movs(a.parte.numero)).length, 1);
   });
 
+  await t.test('porção dividida: João e Fernanda (1/2 cada); a Tati entra e vira 1/3; quem já pagou fica', async () => {
+    const mesa = await comanda([{ por: 'garcom', quem: 'Gil', status: 'servido', itens: [item(7, 35), item(8, 4), item(9, 12, 2)] }]);
+    await vaiFalhar(() => s.dividirItemComanda(mesa, 0, 0, { partes: 1, id: 7 }, 'Gil'), 400, /de 2 a 20/);
+    let c = await s.dividirItemComanda(mesa, 0, 0, { partes: 2, id: 7 }, 'Gil');
+    assert.deepEqual(c.rodadas[0].itens.map((i) => [i.nome, i.preco]), [['1/2 de Item 7', 17.5], ['1/2 de Item 7', 17.5], ['Item 8', 4], ['Item 9', 12]]);
+    assert.equal(c.total, 63, 'o total não muda');
+    /* A Tati também vai pagar a porção: dividir de novo (nada pago ainda) junta e divide em 3 */
+    c = await s.dividirItemComanda(mesa, 0, 1, { partes: 3, id: 7 }, 'Gil');
+    assert.deepEqual(c.rodadas[0].itens.map((i) => [i.nome, i.preco]), [['1/3 de Item 7', 11.66], ['1/3 de Item 7', 11.67], ['1/3 de Item 7', 11.67], ['Item 8', 4], ['Item 9', 12]]);
+    assert.equal(c.total, 63);
+    /* Tati paga 1/3 + a água */
+    const tati = await s.receberParte(mesa, { itens: [{ rodada: 0, item: 0, qtd: 1, id: 7 }, { rodada: 0, item: 3, qtd: 1, id: 8 }], pessoa: 'Tati', pagamentos: [{ forma: 'pix', valor: 15.66 }], esperado: 15.66 }, 'Gil', 'garcom');
+    assert.deepEqual(tati.parte.rodadas[0].itens.map((i) => i.nome), ['1/3 de Item 7', 'Item 8']);
+    /* Já houve pagamento: dividir uma parte divide só ela (1/3 em 2 = 1/6) */
+    c = await s.dividirItemComanda(mesa, 0, 0, { partes: 2, id: 7 }, 'Gil');
+    assert.deepEqual(c.rodadas[0].itens.map((i) => [i.nome, i.preco]), [['1/6 de Item 7', 5.83], ['1/6 de Item 7', 5.84], ['1/3 de Item 7', 11.67], ['Item 9', 12]]);
+    /* 2 de 1 item: só uma unidade é dividida */
+    c = await s.dividirItemComanda(mesa, 0, 3, { partes: 2, id: 9 }, 'Gil');
+    assert.deepEqual(c.rodadas[0].itens.slice(3).map((i) => [i.nome, i.qtd, i.preco]), [['Item 9', 1, 12], ['1/2 de Item 9', 1, 6], ['1/2 de Item 9', 1, 6]]);
+    assert.equal(c.total, 47.34);
+    /* Na cozinha não divide */
+    const m2 = await comanda([{ por: 'garcom', quem: 'Gil', status: 'preparo', itens: [item(7, 35)] }]);
+    await vaiFalhar(() => s.dividirItemComanda(m2, 0, 0, { partes: 2, id: 7 }, 'Gil'), 409, /cozinha/);
+  });
+
   await t.test('desconto na parte só com permissão; o administrador dá', async () => {
     const mesa = await comanda([{ por: 'garcom', quem: 'Gil', status: 'servido', itens: [item(1, 40), item(2, 20)] }]);
     const r = await s.receberParte(mesa, { itens: [{ rodada: 0, item: 0, qtd: 1, id: 1 }], pessoa: 'Bia', pagamentos: [{ forma: 'pix', valor: 35 }], esperado: 40, ajuste: { cobrado: 35, motivo: 'Cortesia' } }, 'Dono', 'admin', ADMIN);

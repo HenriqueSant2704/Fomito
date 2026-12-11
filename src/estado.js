@@ -185,7 +185,7 @@ async function maisPedidos() {
      WHERE status <> 'cancelado' AND criado_em > now() - interval '30 days'
      GROUP BY 1
     UNION ALL
-    SELECT (item->>'id')::int, sum((item->>'qtd')::int)
+    SELECT (item->>'id')::int, sum(CASE WHEN item ? 'fracao' THEN (item->'fracao'->>'num')::numeric / NULLIF((item->'fracao'->>'den')::numeric, 0) ELSE (item->>'qtd')::int END)
       FROM comandas, jsonb_array_elements(dados->'rodadas') AS rodada, jsonb_array_elements(rodada->'itens') AS item
      WHERE aberta_em > now() - interval '30 days'
      GROUP BY 1`);

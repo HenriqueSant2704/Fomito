@@ -235,3 +235,5 @@ body.embutido .comanda { position: static; display: flex; height: 100vh; height:
 .sep-rodape { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
 .sep-rodape .preco { font-size: 24px; font-family: var(--fonte-marca); font-weight: 800; }
 .sep-rodape .link.centro { align-self: center; }
+.sep-dividir { display: inline-flex; align-items: center; gap: 4px; margin: -4px 0 8px 42px; }
+.dividir-item { display: flex; flex-direction: column; gap: 14px; }
