@@ -930,6 +930,8 @@ async function buscarClienteNovo() {
   if (!Fomito.clientes.telefoneValido(novo.telefone)) return toast("Digite o telefone com DDD", "info");
   novo.cliente = await Fomito.clientes.buscarRemoto(novo.telefone);
   novo.buscou = true;
+  /* Cliente bloqueado no menu Clientes (11/12): a loja pode lançar, mas fica sabendo */
+  if (novo.cliente?.bloqueado) toast(`Atenção: ${novo.cliente.nome} está bloqueado para pedidos pelo app. Motivo: ${novo.cliente.bloqueado.motivo}`, "info");
   if (novo.pag === "convenio" && !novo.cliente?.convenio) { novo.pag = ""; acertarPagNovo(); }
   novo.enderecoId = novo.cliente?.enderecos[0]?.id ?? null;
   /* Cadastro sem endereço (feito pela mesa ou pelo menu Clientes): o formulário já abre */

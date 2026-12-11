@@ -64,6 +64,9 @@ const TABELA = [
   ['POST /clientes',                                     'publica', 'equipe(loja) tela.clientes|tela.frente|tela.pedidos'],
   ['POST /clientes/novo',                                'balcao', 'pode tela.clientes|tela.frente'],
   ['DELETE /clientes/:telefone/enderecos/:id',           'balcao', 'pode tela.clientes'],
+  ['POST /clientes/:telefone/bloquear',                  'admin', 'pode clientes.gerenciar'], // 11/12: bloquear e excluir cliente
+  ['POST /clientes/:telefone/desbloquear',               'admin', 'pode clientes.gerenciar'],
+  ['POST /clientes/:telefone/excluir',                   'admin', 'pode clientes.gerenciar'],
   ['GET /clientes/:telefone/historico',                  'balcao', 'pode tela.clientes'],
   ['GET /clientes/sumidos',                              'admin', 'pode clientes.reativacao'],
   ['POST /clientes/sumidos/enviar',                      'admin', 'pode clientes.reativacao'],
@@ -283,6 +286,7 @@ const CLIENTES_POR_DENTRO = ['PUT /cliente/nome'];
 /* Mudam o cadastro de cliente ou os pedidos: refazem também a lista de clientes do painel */
 const MUDAM_CLIENTES = [
   'POST /cliente/telefone/confirmar', 'POST /clientes', 'POST /clientes/novo', 'DELETE /clientes/:telefone/enderecos/:id',
+  'POST /clientes/:telefone/bloquear', 'POST /clientes/:telefone/desbloquear', 'POST /clientes/:telefone/excluir',
   'POST /clientes/sumidos/enviar', 'POST /pedidos', 'POST /pedidos/:num/avancar', 'POST /pedidos/:num/ajuste', 'POST /pedidos/:num/pagar',
   'POST /pedidos/:num/editar', 'POST /pedidos/:num/mesclar', 'POST /pedidos/:num/cancelar', 'POST /pedidos/sair', 'POST /pedidos/:num/entregar', 'POST /comandas/lancar',
   'PUT /convenios/:telefone', 'POST /convenios/:telefone/receber', 'POST /convenios/:telefone/estornar', 'POST /caixa/corrigir',
