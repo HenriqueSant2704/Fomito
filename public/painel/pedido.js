@@ -664,7 +664,7 @@ function renderLancarPedido() {
         ? `<h2>Lançar itens · ${Fomito.comandas.mesaTexto(novo.mesa)}</h2>`
         : `<h2>Lançar pedido</h2>`}
       <span class="linha gap-6">
-        ${novo.editando ? "" : `<button class="btn btn--contorno btn--sm" data-minimizar-lancar title="Guarda este pedido aqui embaixo, do jeito que está, para lançar outro. Depois é só clicar nele para continuar.">${icone("minimizar", "ic--sm")} Minimizar</button>`}
+        ${novo.editando ? "" : `<button class="btn-icone" data-minimizar-lancar title="Minimizar: guarda este pedido no canto de baixo da tela, do jeito que está, para lançar outro. Depois é só clicar nele para continuar." aria-label="Minimizar">${icone("minimizar")}</button>`}
         <button class="btn-icone" data-fechar-lancar aria-label="Fechar">${icone("fechar")}</button>
       </span>
     </div>
