@@ -43,6 +43,8 @@ async function rodar({ manual = false, telefones = null } = {}) {
   const { config } = loja.obter();
   const cfg = config.clientes?.reativacao;
   if (!manual && !REATIVACAO_AUTOMATICA) return { enviados: 0, faltam: 0, travada: true };
+  /* 11/12 (decisão do Miguel): mensagem para clientes sumidos cancelada, nem pelo botão (src/whatsapp.js › SO_CONTA) */
+  if (whatsapp.SO_CONTA) return { enviados: 0, faltam: 0, travada: true, erro: 'O envio para clientes sumidos foi desativado.' };
   if (!cfg || (!manual && !cfg.ativo)) return { enviados: 0, faltam: 0 };
   const hora = Number(new Date().toLocaleString('en-US', { hour: 'numeric', hour12: false, timeZone: 'America/Sao_Paulo' }));
   if (!manual && (hora < 10 || hora >= 20)) return { enviados: 0, faltam: 0 };
@@ -54,7 +56,7 @@ async function rodar({ manual = false, telefones = null } = {}) {
   const erros = [];
   for (const c of lista.slice(0, telefones ? 30 : POR_RODADA)) {
     try {
-      await whatsapp.enviarTexto(c.telefone, montar(cfg.texto, { nome: primeiroNome(c.nome), dias: c.dias, loja: config.marca.nome }));
+      await whatsapp.enviarTexto(c.telefone, montar(cfg.texto, { nome: primeiroNome(c.nome), dias: c.dias, loja: config.marca.nome }), { registro: { tipo: 'reativacao', titulo: 'Convite para voltar', nome: primeiroNome(c.nome) } });
       await db.query(`UPDATE clientes SET contato = coalesce(contato, '{}'::jsonb) || $2::jsonb WHERE telefone = $1`, [c.telefone, { reativadoEm: Date.now() }]);
       enviados++;
     } catch (err) {

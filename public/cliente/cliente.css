@@ -595,6 +595,27 @@ button.anterior:hover { border-color: var(--roxo-medio); }
 .perfil__atual { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border-radius: var(--raio-md); background: var(--superficie-2); }
 .perfil .bloco { display: flex; flex-direction: column; gap: 12px; }
 
+/* Meu convênio (11/12): resumo do que o cliente deve, compras e pagamentos (só leitura) */
+.perfil__devido { font-family: var(--fonte-marca); font-size: 20px; font-weight: 800; color: var(--texto); }
+.perfil__convenio .opcao__texto { display: flex; flex-direction: column; gap: 2px; }
+.conv-resumo { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 20px 16px; border-radius: var(--raio-lg); background: var(--roxo-claro); color: var(--roxo-escuro); text-align: center; }
+.conv-resumo__rotulo { font-size: 14px; font-weight: 600; }
+.conv-resumo__valor { font-family: var(--fonte-marca); font-size: 32px; font-weight: 800; line-height: 1.1; }
+.conv-resumo--ok, .conv-resumo--credito { background: var(--verde-claro); color: var(--verde-escuro); }
+.conv-aviso { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--amarelo-borda); border-radius: var(--raio-md); background: var(--amarelo-claro); color: var(--amarelo-escuro); font-size: 14px; }
+.conv-aviso .ic { flex: none; margin-top: 2px; }
+.conv-dados .perfil__linha { grid-template-columns: 124px 1fr auto; }
+.conv-mes { margin-top: 6px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--texto-fraco); }
+.conv-mov { display: flex; align-items: flex-start; gap: 12px; padding: 12px; border: 1px solid var(--borda); border-radius: var(--raio-md); background: var(--superficie); }
+.conv-mov__icone { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--roxo-claro); color: var(--roxo); }
+.conv-mov__texto { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.conv-mov__itens { overflow-wrap: anywhere; }
+.conv-mov__valor { flex: none; font-weight: 700; white-space: nowrap; }
+.conv-mov--pago .conv-mov__icone { background: var(--verde-claro); color: var(--verde-escuro); }
+.conv-mov--pago .conv-mov__valor { color: var(--verde-escuro); }
+.conv-mov--info .conv-mov__icone { background: var(--superficie-2); color: var(--texto-suave); }
+.conv-mov__desconto { color: var(--verde-escuro); }
+
 /* ---------- Avaliações (ajuste 74) ---------- */
 /* Lista do cardápio: nota pequena ao lado do preço, sem chamar mais atenção que o produto */
 .produto__base { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-top: 4px; }

@@ -104,6 +104,24 @@ CREATE TABLE IF NOT EXISTS wa_auth (
   value text NOT NULL
 );
 
+-- Mensagens que o WhatsApp da loja enviou (10/12): mostra no painel se cada uma chegou ao cliente ou se o WhatsApp
+-- recusou (e por quê), e guarda o conteúdo por 3 dias para reenviar quando o celular do cliente pede de novo
+-- (celular desligado ou sem internet na hora). Mensagens com senha ou código não guardam o conteúdo.
+CREATE TABLE IF NOT EXISTS wa_envios (
+  id         text PRIMARY KEY,
+  pedido     integer,
+  tipo       text,
+  titulo     text,
+  nome       text,
+  final_tel  text,
+  mensagem   text,
+  situacao   text NOT NULL DEFAULT 'enviando',
+  erro       text,
+  criado     timestamptz NOT NULL DEFAULT now(),
+  atualizado timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS wa_envios_criado ON wa_envios (criado DESC);
+
 -- Convênio (compra para pagar depois): o cliente conveniado compra e a loja cobra no fechamento.
 -- O que ele deve sai dos pedidos e comandas pagos com "convenio"; os pagamentos recebidos ficam aqui.
 ALTER TABLE clientes ADD COLUMN IF NOT EXISTS convenio jsonb;

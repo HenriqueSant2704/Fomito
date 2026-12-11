@@ -55,6 +55,7 @@ const TABELA = [
   ['GET /mesas/imprimir',                                'balcao', 'pode tela.comandas'],
   ['POST /whatsapp/conectar',                            'admin', 'pode tela.configuracoes'],
   ['GET /whatsapp/status',                               'admin', 'pode tela.configuracoes'],
+  ['GET /whatsapp/envios',                               'admin', 'pode tela.configuracoes'],
   ['POST /whatsapp/desconectar',                         'admin', 'pode tela.configuracoes'],
   ['POST /whatsapp/teste',                               'admin', 'pode tela.configuracoes'],
   ['POST /cliente/entrar',                               'publica', 'publica'],
@@ -64,6 +65,7 @@ const TABELA = [
   ['POST /cliente/senha',                                'publica', 'publica'],
   ['POST /cliente/sair',                                 'publica', 'publica'],
   ['PUT /cliente/nome',                                  'publica', 'publica'],
+  ['GET /cliente/convenio',                              'publica', 'publica'], // Meu convênio (11/12): só a conta da sessão
   ['POST /cliente/telefone/codigo',                      'publica', 'publica'],
   ['POST /cliente/telefone/confirmar',                   'publica', 'publica'],
   ['POST /clientes/buscar',                              'publica', 'equipe(loja) tela.clientes|tela.frente|tela.pedidos'],

@@ -360,6 +360,7 @@ r.get('/mesas/imprimir', exigirPode('tela.comandas'), comValores, ok(async (req,
 /* ---------- WhatsApp da loja (QR Code, igual ao BarberFlow) ---------- */
 r.post('/whatsapp/conectar', exigirPode('tela.configuracoes'), grava(() => whatsapp.conectar()));
 r.get('/whatsapp/status', exigirPode('tela.configuracoes'), ok(() => whatsapp.status()));
+r.get('/whatsapp/envios', exigirPode('tela.configuracoes'), ok(() => whatsapp.envios())); // se cada mensagem chegou ao cliente (10/12)
 r.post('/whatsapp/desconectar', exigirPode('tela.configuracoes'), grava(() => whatsapp.desconectar()));
 r.post('/whatsapp/teste', exigirPode('tela.configuracoes'), ok((req) => whatsapp.testar(req.body.numero)));
 
@@ -447,6 +448,12 @@ r.post('/cliente/telefone/confirmar', publica, gravaClientes(async (req, res) =>
   const cli = await s.confirmarTrocaTelefone(exigirCliente(req).telefone, req.body?.codigo);
   const expiraEm = abrirSessaoCliente(res, cli); // a sessão segue com o número novo
   return { cliente: s.clienteParaTela(cli, expiraEm) };
+}));
+
+/* Meu convênio (11/12): o conveniado vê no perfil quanto deve, as compras e os pagamentos. Só leitura, só da própria conta. */
+r.get('/cliente/convenio', publica, ok(async (req) => {
+  limiteClientes(req);
+  return s.convenioDoCliente(exigirCliente(req));
 }));
 
 /* ---------- Clientes: cadastro pelo telefone ----------

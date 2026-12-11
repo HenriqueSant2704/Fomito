@@ -3403,7 +3403,7 @@ function reservarCodigo({ ip, aparelho } = {}) {
 async function enviarCodigo(origem, numero, texto, mensagemFora) {
   const devolver = reservarCodigo(origem);
   try {
-    await whatsapp.enviarTexto(numero, texto);
+    await whatsapp.enviarTexto(numero, texto, { guardar: false, registro: { tipo: 'codigo', titulo: 'Código de acesso' } }); // o código não fica guardado no banco
   } catch (err) {
     devolver();
     falhar(err.status === 400 ? 400 : 503, err.status === 400 ? err.message : mensagemFora);
@@ -3678,7 +3678,7 @@ async function criarClientePelaLoja({ telefone, nome, senha, cpf, endereco }, { 
   const mensagem = mensagemNovaConta({ nome: n, telefone: tel, senha: s, link });
   /* enviado | desconectado (WhatsApp da loja fora) | sem-whatsapp (o número não tem WhatsApp) | falhou */
   let envio = 'enviado';
-  await whatsapp.enviarTexto(tel, mensagem, { segredos: [s] }).catch((err) => { // B5: no modo simulado, a senha não vai para o log
+  await whatsapp.enviarTexto(tel, mensagem, { segredos: [s], registro: { tipo: 'conta_nova', titulo: 'Senha da conta nova', nome: n.split(' ')[0] } }).catch((err) => { // B5: no modo simulado, a senha não vai para o log
     envio = err.status === 409 ? 'desconectado' : /não tem WhatsApp/.test(err.message) ? 'sem-whatsapp' : 'falhou';
   });
   return { telefone: tel, nome: n, whatsapp: envio, mensagem };
@@ -3820,6 +3820,29 @@ async function extratoConvenio(telefone) {
 }
 
 /**
+ * "Meu convênio" no perfil do cliente (decisão do dono, 11/12): no lugar do extrato e do comprovante no WhatsApp, o próprio
+ * cliente vê no cardápio quanto deve, as compras e os pagamentos. Só leitura e só da conta logada (a rota usa o telefone da
+ * sessão). Vai só o que é do cliente: sem o CPF, sem quem recebeu, sem observação interna e sem o motivo do desconto.
+ */
+async function convenioDoCliente(cli) {
+  const conv = cli?.convenio;
+  if (!conv?.ativo) falhar(404, 'Sua conta não tem convênio com a loja.');
+  const tel = soDigitos(cli.telefone);
+  const m = await movimentosConvenio(db, tel);
+  const { ultimoFechamento, vencido } = situacaoFechamento(m, conv.diaFechamento);
+  const nomesFormas = new Map();
+  for (const p of m.pagos) if (!nomesFormas.has(p.forma)) nomesFormas.set(p.forma, (await formasPag.porCodigo(p.forma))?.nome || '');
+  const limite = Number(conv.limite) || 0;
+  return {
+    empresa: conv.empresa || '', limite, diaFechamento: conv.diaFechamento || 1, desde: conv.desde || null,
+    devido: m.devido, disponivel: limite > 0 ? Math.max(0, arred(limite - m.devido)) : null, ultimoFechamento, vencido,
+    compras: m.compras.map((x) => ({ em: x.em, valor: x.valor, descricao: x.descricao, itens: x.itens || [] })),
+    pagos: m.pagos.map((p) => ({ em: p.em, valor: p.valor, forma: nomesFormas.get(p.forma) || 'Pagamento', ...(p.desconto ? { desconto: p.desconto } : {}) })),
+    creditos: m.creditos.map((k) => ({ em: k.em, num: k.num, valor: k.valor, ...(k.descontoDevolvido ? { descontoDevolvido: k.descontoDevolvido } : {}) })),
+  };
+}
+
+/**
  * Recebe o pagamento do convênio: baixa o que ele deve e o dinheiro entra no caixa aberto.
  * Pagou menos que o devido: a diferença fica em aberto para o próximo acerto (padrão) ou,
  * com desconto ({ motivo }), a loja dá a diferença de desconto e a conta fica quitada (item 20).
@@ -3852,7 +3875,7 @@ async function receberConvenio(telefone, { valor, forma, recebido, obs, desconto
   }
   /* Comprovante no WhatsApp do cliente (depois de gravar: se o WhatsApp falhar, o pagamento continua valendo) */
   const w = await whatsapp.status();
-  const vaiEnviar = !!((w.conectado || process.env.WHATSAPP_SIMULAR === '1') && loja.obter().config.whatsapp.modelos.convenio_pago?.ativo);
+  const vaiEnviar = !whatsapp.SO_CONTA && !!((w.conectado || process.env.WHATSAPP_SIMULAR === '1') && loja.obter().config.whatsapp.modelos.convenio_pago?.ativo);
   if (vaiEnviar) enviarComprovanteConvenio(tel, feito.id).catch((err) => console.error(`WhatsApp (comprovante do convênio ${mascararCelulares(tel)}):`, mascararCelulares(err.message)));
   return { ...feito, comprovante: vaiEnviar ? 'enviando' : 'desligado' };
 }
@@ -3911,6 +3934,7 @@ async function textoComprovanteConvenio(c, tel, id) {
  */
 const ultimoComprovante = new Map();
 async function enviarComprovanteConvenio(telefone, id, { forcar = false } = {}) {
+  if (whatsapp.SO_CONTA) falhar(409, SEM_WHATS_CONVENIO);
   const tel = soDigitos(telefone);
   const chave = `${tel}:${id}`;
   const desde = Date.now() - (ultimoComprovante.get(chave) || 0);
@@ -3991,14 +4015,17 @@ async function estornarConvenio(telefone, { num, motivo }, por) {
 /* Evita mandar o mesmo extrato várias vezes seguidas (duplo clique, dois aparelhos): o WhatsApp pode bloquear por spam */
 const ultimoExtrato = new Map();
 const ESPERA_EXTRATO = 60 * 1000;
+/* 11/12 (decisão do Miguel): o convênio não vai mais pelo WhatsApp; o cliente vê o que deve no perfil dele */
+const SEM_WHATS_CONVENIO = 'O convênio não é mais enviado pelo WhatsApp. Imprima o extrato ou mostre ao cliente.';
 async function enviarExtratoConvenio(telefone, textoExtrato) {
+  if (whatsapp.SO_CONTA) falhar(409, SEM_WHATS_CONVENIO);
   const tel = soDigitos(telefone);
   if (!texto(textoExtrato, 4000)) falhar(400, 'O extrato está vazio.');
   const desde = Date.now() - (ultimoExtrato.get(tel) || 0);
   if (desde < ESPERA_EXTRATO) falhar(429, `O extrato foi enviado para este cliente há pouco. Aguarde ${Math.ceil((ESPERA_EXTRATO - desde) / 1000)} segundos para enviar novamente.`);
   ultimoExtrato.set(tel, Date.now());
   try {
-    await whatsapp.enviarTexto(tel, String(textoExtrato).slice(0, 4000));
+    await whatsapp.enviarTexto(tel, String(textoExtrato).slice(0, 4000), { registro: { tipo: 'extrato', titulo: 'Extrato do convênio' } });
   } catch (err) {
     ultimoExtrato.delete(tel); // não foi: pode tentar de novo na hora
     throw err;
@@ -4007,7 +4034,7 @@ async function enviarExtratoConvenio(telefone, textoExtrato) {
 
 module.exports = {
   fechamentoCompleto, listarFechamentos, pagamentosDoDia,
-  definirConvenio, listarConvenios, extratoConvenio, receberConvenio, enviarExtratoConvenio, estornarConvenio, enviarComprovanteConvenio, textoComprovanteConvenio,
+  definirConvenio, listarConvenios, extratoConvenio, convenioDoCliente, receberConvenio, enviarExtratoConvenio, estornarConvenio, enviarComprovanteConvenio, textoComprovanteConvenio,
   mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe, pedidoParaImpressao,
   abrirCaixas, fecharUmCaixa, juntarCaixa, vendaRapida, desfazerVendaRapida, corrigirMovimento, redividirComanda,
   venderNaFrente, desfazerVendaFrente, opcoesDesfazerFrente, reservarRecebimento, liberarRecebimento, acrescentarNaConta, acrescentarNaRetirada, tirarAcrescimoRetirada, receberJuntas, dividirPartes,
