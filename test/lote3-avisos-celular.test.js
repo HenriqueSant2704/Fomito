@@ -255,7 +255,7 @@ test('sw.js: install/activate com skipWaiting e clients.claim, toque na notifica
   const ctx = { self, URL, console };
   vm.createContext(ctx);
   vm.runInContext(SW, ctx, { filename: 'sw.js' });
-  assert.deepEqual(Object.keys(ouv).sort(), ['activate', 'install', 'notificationclick']);
+  assert.deepEqual(Object.keys(ouv).sort(), ['activate', 'install', 'notificationclick', 'push']); // push: notificações push (11/12)
   assert.equal(ouv.fetch, undefined, 'sem cópia offline');
   ouv.install[0]({});
   assert.equal(r.pulou, 1);
@@ -387,4 +387,39 @@ test('revisão: nota do Android só no Android; no app instalado, o caminho é C
   pc.A.quadroAvisos(el3, { quando: 'um pedido ficar pronto' });
   assert.match(el3.innerHTML, /Bloqueada/);
   assert.doesNotMatch(el3.innerHTML, /Para liberar a notificação/, 'no computador não aparece a nota do Android');
+});
+
+/* Notificações push (11/12): o aviso do servidor vira notificação (com a tela à vista, sem som: a tela toca o dela);
+   tocar numa notificação com endereço próprio (ex.: avaliar o pedido) leva até ele */
+test('sw.js: push mostra a notificação; com a tela à vista, sem som; toque leva ao endereço do aviso', async () => {
+  const ouv = {};
+  const mostradas = [];
+  let janelas = [];
+  const navegou = [];
+  const self = {
+    location: { origin: 'https://loja.teste' },
+    registration: { scope: 'https://loja.teste/cliente/', showNotification: async (t, o) => { mostradas.push({ t, ...o }); } },
+    addEventListener(t, f) { (ouv[t] ||= []).push(f); },
+    skipWaiting() {},
+    clients: { claim() {}, matchAll: async () => janelas, openWindow: async () => {} },
+  };
+  const ctx = { self, URL, console };
+  vm.createContext(ctx);
+  vm.runInContext(SW, ctx, { filename: 'sw.js' });
+  const chegar = async (aviso) => { let fim; ouv.push[0]({ data: { json: () => aviso, text: () => JSON.stringify(aviso) }, waitUntil: (p) => { fim = p; } }); await fim; };
+  await chegar({ titulo: 'Pedido #1050 em preparo', texto: 'A loja aceitou', tag: 'pedido-1050', url: '/cliente/?pedidos=1' });
+  assert.equal(mostradas[0].t, 'Pedido #1050 em preparo');
+  assert.equal(mostradas[0].body, 'A loja aceitou');
+  assert.equal(mostradas[0].tag, 'pedido-1050');
+  assert.equal(mostradas[0].silent, false);
+  assert.equal(mostradas[0].renotify, true);
+  assert.equal(mostradas[0].icon, '/compartilhado/img/icone-192.png');
+  assert.equal(mostradas[0].data.url, '/cliente/?pedidos=1');
+  janelas = [{ url: 'https://loja.teste/cliente/', visibilityState: 'visible', focus() { return this; }, async navigate(u) { navegou.push(u); return this; } }];
+  await chegar({ titulo: 'Pedido #1050 entregue', tag: 'pedido-1050', url: '/cliente/?avaliar=1050' });
+  assert.equal(mostradas[1].silent, true, 'tela à vista: sem som');
+  let fim;
+  ouv.notificationclick[0]({ notification: { close() {}, data: { url: '/cliente/?avaliar=1050' } }, waitUntil: (p) => { fim = p; } });
+  await fim;
+  assert.deepEqual(navegou, ['https://loja.teste/cliente/?avaliar=1050']);
 });

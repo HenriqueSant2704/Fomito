@@ -443,7 +443,20 @@ window.Fomito = window.Fomito || {};
     liberarSom();
     guardar(CHAVE_AVISOS, true);
     if (!podeNotificar()) return "indisponivel";
-    try { return await Notification.requestPermission(); } catch { return "denied"; }
+    let r;
+    try { r = await Notification.requestPermission(); } catch { r = "denied"; }
+    /* Notificações push (11/12): permitido, o aparelho também passa a receber os avisos com o app fechado */
+    if (r === "granted" && Fomito.push) { try { await Fomito.push.ativar("equipe"); } catch { /* fica o aviso com a tela aberta */ } conferirPush(); }
+    return r;
+  }
+
+  /* Push ligado neste aparelho (11/12): o servidor já manda a notificação de cada aviso; a tela não repete */
+  let pushAqui = null;
+  async function conferirPush() {
+    if (!telaComAvisos || !Fomito.push) return;
+    const antes = pushAqui;
+    pushAqui = await Fomito.push.situacao().catch(() => "indisponivel");
+    if (antes !== pushAqui) setTimeout(redesenharQuadros, 0);
   }
 
   /* O navegador só deixa tocar som depois de um toque na tela: o primeiro toque já libera.
@@ -494,8 +507,8 @@ window.Fomito = window.Fomito || {};
     const tocou = tocarAlerta();
     if (document.visibilityState === "visible") {
       try { navigator.vibrate?.([200, 100, 200]); } catch { /* sem vibração */ }
-    } else {
-      notificar(titulo, texto, tag); // com a tela à vista, o aviso na tela e o som bastam
+    } else if (pushAqui !== "ligado") {
+      notificar(titulo, texto, tag); // com a tela à vista, o aviso na tela e o som bastam; com o push ligado, o servidor avisa
     }
     return tocou;
   }
@@ -611,8 +624,19 @@ window.Fomito = window.Fomito || {};
       ? `<span class="quadro-avisos__alerta">Indisponível neste navegador</span>`
       : `<label class="quadro-avisos__tela"><input type="checkbox" data-quadro="tela"${querTelaAcesa() ? " checked" : ""}> Manter a tela acesa</label>
          <span class="${tela === "ligada" ? "quadro-avisos__ok" : ""}">${tela === "ligada" ? "Ligada" : tela === "pedida" ? "Volta ao abrir esta tela" : "Desligada"}</span>`;
+    /* Push (11/12): com ele ligado, o aviso chega com o app fechado ou a tela bloqueada */
+    const estadoPush = {
+      ligado: `<span class="quadro-avisos__ok">Recebe os avisos</span>`,
+      desligado: notif === "granted" ? `<span class="quadro-avisos__alerta">Desligado</span><button type="button" class="btn btn--sm" data-quadro="push">Ligar</button>` : `<span class="quadro-avisos__alerta">Permita a notificação</span>`,
+      bloqueado: `<span class="quadro-avisos__alerta">Bloqueado</span>`,
+      iphone: `<span class="quadro-avisos__alerta">Adicione à Tela de Início</span>`,
+    }[pushAqui] || `<span class="quadro-avisos__alerta">Indisponível neste navegador</span>`;
     /* Revisão: no iPhone a promessa é só a que se cumpre; a nota do Android só aparece no Android */
-    const notas = ehIphone
+    const notas = pushAqui === "ligado"
+      ? ["Os avisos chegam mesmo com o app fechado ou a tela bloqueada. Deixe a internet ligada."]
+      : pushAqui === "iphone"
+      ? ["No iPhone, para receber os avisos com o app fechado: toque em Compartilhar › Adicionar à Tela de Início, abra pelo ícone novo e ative os avisos por lá. Sem isso, os avisos chegam só com esta tela aberta."]
+      : ehIphone
       ? ["No iPhone, os avisos chegam só com esta tela aberta. Com outro app aberto ou a tela bloqueada, não há aviso."]
       : ["Com a tela bloqueada, o celular pausa esta página: o aviso chega quando a tela for desbloqueada. Para receber na hora, mantenha esta tela aberta e a tela acesa (de preferência no carregador)."];
     notas.push(
@@ -630,6 +654,7 @@ window.Fomito = window.Fomito || {};
             <li><b>Som</b>${somOk ? `<span class="quadro-avisos__ok">Liberado</span>` : `<span class="quadro-avisos__alerta">Toque em qualquer lugar da tela para liberar</span>`}</li>
             <li><b>Notificação</b>${estadoNotif}</li>
             <li><b>Tela acesa</b>${estadoTela}</li>
+            ${Fomito.push ? `<li><b>App fechado</b>${estadoPush}</li>` : ""}
           </ul>
           ${notas.map((n) => `<p class="quadro-avisos__nota">${n}</p>`).join("")}
           <div class="quadro-avisos__botoes">
@@ -670,6 +695,11 @@ window.Fomito = window.Fomito || {};
         pedirTelaAcesa();
         return setTimeout(redesenharQuadros, 0); // depois do clique: o botão tocado não some no meio dele
       }
+      if (b.dataset.quadro === "push") {
+        try { await Fomito.push.ativar("equipe"); Fomito.toast?.("Avisos com o app fechado ligados", "sino"); } catch { Fomito.toast?.("Não foi possível ligar agora. Tente novamente.", "info"); }
+        await conferirPush();
+        return;
+      }
       if (b.dataset.quadro === "teste") return avisoDeTeste();
       if (b.dataset.quadro === "teste10") {
         Fomito.toast?.("Saia desta tela ou abra outro aplicativo. O aviso de teste chega em 10 segundos.", "info");
@@ -679,6 +709,7 @@ window.Fomito = window.Fomito || {};
   }
 
   if (telaComAvisos) pedirTelaAcesa(); // escolha guardada neste aparelho: já pede ao abrir
+  if (telaComAvisos) { conferirPush(); document.addEventListener("fomito:push", conferirPush); }
 
   Fomito.alertas = { semAcento, imprimirTexto, tocarAlerta, textoCupom, partesCupom, ROTULOS, imprimirCupom, textoCupomComanda, imprimirComanda, textoCupomConta, imprimirConta, textoCupomJuntas, imprimirJuntas, enviarWhatsApp, ativarNotificacoes, notificacoesAtivas, avisosLigados, podeNotificar, avisar, quadroAvisos, manterTelaAcesa };
 })();

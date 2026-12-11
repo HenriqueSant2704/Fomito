@@ -409,6 +409,24 @@ r.post('/cliente/senha', publica, ok(async (req, res) => {
   return { cliente: s.clienteParaTela(cli, expiraEm) };
 }));
 r.post('/cliente/sair', publica, ok((req, res) => { fecharSessaoCliente(res); }));
+
+/* ---------- Notificações push (11/12): o aparelho liga, desliga e testa (src/push.js) ----------
+   Qualquer tela: o cliente liga os avisos do pedido (ficam na conta aberta) e a equipe os avisos do trabalho (da pessoa
+   logada; quem: 'equipe'). Não mudam nada que as telas mostram: não avisam as telas. */
+const push = require('./push');
+const limitePush = limitador(30, 10 * 60 * 1000);
+r.get('/push/chave', publica, ok(async () => ({ chave: await push.chavePublica() })));
+r.post('/push/inscrever', publica, ok(async (req) => {
+  limitePush(dispositivoDe(req) || req.ip);
+  const equipe = req.body?.quem === 'equipe' && req.get('X-Tela') !== 'cliente';
+  return push.inscrever({ inscricao: req.body?.inscricao, quem: equipe ? 'equipe' : 'cliente' }, { cliente: req.cliente, usuario: equipe ? req.usuario : null, dispositivo: dispositivoDe(req) });
+}));
+r.post('/push/soltar-conta', publica, ok(async (req) => { await push.soltarConta(req.body?.endpoint); return { ok: true }; }));
+r.post('/push/sair', publica, ok(async (req) => { await push.sair(req.body?.endpoint); return { ok: true }; }));
+r.post('/push/teste', publica, ok(async (req) => {
+  limitePush(dispositivoDe(req) || req.ip);
+  return push.teste(req.body?.endpoint, req.body?.tela);
+}));
 const exigirCliente = (req) => req.cliente || falhar(401, 'Sua identificação expirou. Entre novamente com o celular.');
 /* Perfil (ícone de usuário): trocar o nome e trocar o celular com código no WhatsApp do número novo */
 /* Correções da revisão: o mesmo limite das outras rotas do cliente, e a lista de clientes do painel só é refeita se a última
@@ -583,7 +601,7 @@ r.post('/comandas/:mesa/rodadas/:i', exigirSalao('tela.comandas'), tirarValores(
 r.post('/comandas/conta', exigirSeEquipe('salao', 'tela.comandas', 'tela.frente'), comValoresSeEquipe(ehSalao), grava(async (req) => {
   const equipe = ehSalao(req);
   /* Lote 10: "Mandar para o caixa" do garçom (e do painel): guarda quem mandou */
-  if (equipe) return s.pedirConta(req.body.mesa, req.body.sim !== false, { tipo: req.usuario.perfil === 'garcom' ? 'garcom' : 'equipe', quem: nome(req) });
+  if (equipe) return s.pedirConta(req.body.mesa, req.body.sim !== false, { tipo: req.usuario.perfil === 'garcom' ? 'garcom' : 'equipe', quem: nome(req), id: req.usuario.id });
   /* Pelo celular, só quem faz parte da comanda (abriu ou entrou com a palavra-chave) pede a conta */
   const mesa = await mesaDoCliente(req);
   const { rows } = await db.query(`SELECT 1 FROM comandas WHERE aberta AND mesa = $1 AND (dados->'dispositivos') ? $2`, [mesa, dispositivoDe(req) || '-']);

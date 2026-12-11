@@ -69,6 +69,22 @@ app.get(['/portal', '/painel', '/garcom', '/motoboy', '/cliente'], (req, res, ne
    O HTML continua sem guardar (no-cache): depois de uma publicação ele já traz a versão nova, e os arquivos com a versão
    atual ficam guardados no navegador. Antes, cada arquivo era conferido com o servidor a cada abertura (uma ida e volta
    por arquivo, mais de 50 no painel). Regras e correções da revisão (07/12) em src/versao-arquivos.js. */
+/* Cardápio na Tela de Início (11/12): o app leva o nome da loja. No iPhone, as notificações do pedido só funcionam assim. */
+app.get('/cliente/manifest.webmanifest', (req, res) => {
+  let nome = 'Cardápio';
+  try { nome = loja.obter()?.config?.marca?.nome || nome; } catch { /* loja ainda carregando */ }
+  res.set('Cache-Control', 'no-cache');
+  res.type('application/manifest+json').send(JSON.stringify({
+    name: nome, short_name: nome, description: `Cardápio e pedidos de ${nome}`,
+    id: '/cliente/', start_url: './', scope: './', display: 'standalone', lang: 'pt-BR', background_color: '#FFFFFF', theme_color: '#FFFFFF',
+    icons: [
+      { src: '../compartilhado/img/icone-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: '../compartilhado/img/icone-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: '../compartilhado/img/icone-mascaravel-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+    ],
+  }));
+});
+
 const versaoArquivos = require('./versao-arquivos');
 const PRODUCAO = process.env.NODE_ENV === 'production';
 const VERSAO_ARQUIVOS = versaoArquivos.versaoDosArquivos();

@@ -47,6 +47,8 @@ window.Fomito = window.Fomito || {};
     atual: () => Fomito.estado.sessao,
 
     async sair() {
+      /* Notificações (11/12): quem sai não recebe mais os avisos da equipe neste aparelho */
+      try { await Fomito.push?.aoSair("equipe"); } catch { /* segue para sair */ }
       await Fomito.api("POST", "/logout").catch(() => {});
       location.href = "../cliente/";
     },

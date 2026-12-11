@@ -522,3 +522,28 @@ CREATE INDEX IF NOT EXISTS comandas_recebido_junto ON comandas ((dados->'recebid
 -- VISÃO GERAL E RELATÓRIOS (revisão de 07/12): o tempo de preparo das mesas lê só as comandas abertas perto do período
 -- (src/caixa/vendas.js, preparos), sem varrer a tabela inteira.
 CREATE INDEX IF NOT EXISTS comandas_aberta_em ON comandas (aberta_em DESC);
+
+-- NOTIFICAÇÕES PUSH (11/12, decisão do Miguel): o andamento do pedido chega no celular do cliente e os avisos da equipe
+-- (pedido novo, mesa, conta, entrega pronta) chegam mesmo com o Fomito fechado. Regras em src/push.js.
+-- push_config: o par de chaves do servidor (VAPID), criado sozinho na primeira vez e nunca trocado.
+CREATE TABLE IF NOT EXISTS push_config (
+  id         int PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  publica    text NOT NULL,
+  privada    text NOT NULL,
+  criado_em  timestamptz NOT NULL DEFAULT now()
+);
+-- Um aparelho (navegador) que ligou as notificações. quem: cliente (avisos do pedido da conta) ou equipe (da pessoa logada).
+-- sessao_versao: "Sair de todos os aparelhos" ou troca de senha desliga os avisos da equipe nos aparelhos antigos.
+CREATE TABLE IF NOT EXISTS push_inscricoes (
+  endpoint       text PRIMARY KEY,
+  chaves         jsonb NOT NULL,
+  quem           text NOT NULL CHECK (quem IN ('cliente', 'equipe')),
+  telefone       text,
+  dispositivo    text,
+  usuario_id     int REFERENCES usuarios(id) ON DELETE CASCADE,
+  sessao_versao  int,
+  criado_em      timestamptz NOT NULL DEFAULT now(),
+  atualizado_em  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS push_inscricoes_tel ON push_inscricoes (telefone) WHERE telefone IS NOT NULL;
+CREATE INDEX IF NOT EXISTS push_inscricoes_usuario ON push_inscricoes (usuario_id) WHERE usuario_id IS NOT NULL;
