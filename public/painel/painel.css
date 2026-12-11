@@ -2454,7 +2454,6 @@ button.vg-kpi:hover { border-color: var(--roxo-medio); }
 }
 
 /* Mesclar pedidos (Miguel, 11/12): aviso no cartão, as opções da janela e o resumo de como vai ficar */
-.btn-mesclar { white-space: nowrap; gap: 4px; padding-left: 10px; padding-right: 10px; }
 .folha--mesclar { gap: 14px; }
 .mesclar-opcao { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--borda); border-radius: var(--raio-md); cursor: pointer; background: var(--fundo); }
 .mesclar-opcao input { margin-top: 3px; accent-color: var(--azul); }
