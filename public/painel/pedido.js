@@ -663,7 +663,10 @@ function renderLancarPedido() {
         : novo.mesaFixa
         ? `<h2>Lançar itens · ${Fomito.comandas.mesaTexto(novo.mesa)}</h2>`
         : `<h2>Lançar pedido</h2>`}
-      <button class="btn-icone" data-fechar-lancar aria-label="Fechar">${icone("fechar")}</button>
+      <span class="linha gap-6">
+        ${novo.editando ? "" : `<button class="btn btn--contorno btn--sm" data-minimizar-lancar title="Guarda este pedido aqui embaixo, do jeito que está, para lançar outro. Depois é só clicar nele para continuar.">${icone("minimizar", "ic--sm")} Minimizar</button>`}
+        <button class="btn-icone" data-fechar-lancar aria-label="Fechar">${icone("fechar")}</button>
+      </span>
     </div>
     <div class="lancar">
       <div class="lancar__coluna">
@@ -1046,6 +1049,7 @@ function cliqueLancar(e) {
     esquecerChavesNovo(); // fechou a janela: as chaves guardadas do pedido e da rodada (Lote 3C) vão junto
     return $("#lancarPedido").remove();
   }
+  if (alvo("[data-minimizar-lancar]")) return minimizarLancar();
   if (alvo("[data-modo-novo]")) { novo.modo = alvo("[data-modo-novo]").dataset.modoNovo; acertarPagNovo(); return renderLancarPedido(); }
   if (alvo("[data-buscar-novo]")) return buscarClienteNovo();
   if (alvo("[data-end-novo]")) {
@@ -1137,3 +1141,142 @@ document.addEventListener("keydown", (e) => {
   aberta.remove();
   e.preventDefault(); // a janela da mesa (atrás) continua aberta
 });
+
+/* ---------- 4. MINIMIZAR O LANÇAR PEDIDO (Miguel, 11/12: pedido do 3 Irmãos) ----------
+   A atendente está lançando um pedido (ex.: o cliente foi ver o que mais quer), chega outro no telefone:
+   "Minimizar" guarda a janela do jeito que está (tipo, cliente, endereço, itens com a personalização, pagamento e troco)
+   numa ficha no canto de baixo da tela. Ela lança o outro pedido e depois clica na ficha para continuar o primeiro.
+   • Pode haver vários minimizados ao mesmo tempo (até MAX_MINIMIZADOS).
+   • Trocar de tela no painel não perde nada, e recarregar a página também não (ficam guardados neste computador,
+     para o usuário que entrou, por até 12 horas).
+   • Abrir uma ficha com outro pedido aberto: o aberto é minimizado sozinho (se já tiver algo), e a ficha abre.
+   • Editar pedido (Novos) não minimiza: é uma mudança rápida num pedido que já existe. */
+const MAX_MINIMIZADOS = 8;
+const VALIDADE_MINIMIZADO = 12 * 60 * 60 * 1000;
+let minimizados = [];
+const chaveMinimizados = () => `fomito.lancarMinimizados.${usuarioLogado?.usuario || usuarioLogado?.nome || ""}`;
+const salvarMinimizados = () => {
+  try { minimizados.length ? localStorage.setItem(chaveMinimizados(), JSON.stringify(minimizados)) : localStorage.removeItem(chaveMinimizados()); } catch { /* sem armazenamento: fica só na memória */ }
+};
+/** Chamado pelo painel.js ao abrir: traz de volta o que ficou minimizado antes de recarregar a página */
+function iniciarMinimizados() {
+  try { minimizados = JSON.parse(localStorage.getItem(chaveMinimizados()) || "[]").filter((m) => m?.novo && Date.now() - (m.em || 0) < VALIDADE_MINIMIZADO); } catch { minimizados = []; }
+  salvarMinimizados();
+  renderMinimizados();
+}
+
+/** O pedido aberto já tem alguma coisa (item, telefone, nome)? Vazio não vira ficha. */
+const temAlgoNoNovo = (n) => !!(n && (n.linhas.length || n.buscou || String(n.telefone || "").trim() || String(n.nome || "").trim() || String(n.telMesa || "").trim() || String(n.telBalcao || "").trim()));
+
+/* Guarda a janela aberta como ficha. silencioso: troca de ficha (não mostra aviso) */
+function minimizarLancar({ silencioso = false } = {}) {
+  if (!novo || novo.editando) return false;
+  if (enviandoNovo()) { toast(AGUARDE_ENVIO, "info"); return false; }
+  /* O telefone digitado e ainda não buscado também volta */
+  const tel = $("#nTel");
+  if (tel) novo.telefone = Fomito.clientes.soDigitos(tel.value);
+  if (!temAlgoNoNovo(novo)) {
+    if (!silencioso) toast("Este pedido ainda está vazio: não há o que minimizar.", "info");
+    return false;
+  }
+  if (minimizados.length >= MAX_MINIMIZADOS) {
+    toast(`Já há ${MAX_MINIMIZADOS} pedidos minimizados. Termine ou descarte algum antes de minimizar outro.`, "info");
+    return false;
+  }
+  minimizados.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, em: Date.now(), novo: JSON.parse(JSON.stringify(novo)) });
+  salvarMinimizados();
+  esquecerChavesNovo();
+  $("#lancarPedido")?.remove();
+  novo = null;
+  renderMinimizados();
+  if (!silencioso) toast("Pedido minimizado. Ele ficou no canto de baixo da tela: clique nele para continuar.", "check");
+  return true;
+}
+
+/* Clicou numa ficha: volta o pedido com tudo como estava */
+function voltarMinimizado(id) {
+  const m = minimizados.find((x) => x.id === id);
+  if (!m) return;
+  if (!Fomito.turno.conferir({ novo: true })) return; // como o Lançar pedido: só com o caixa de hoje aberto
+  if (enviandoNovo()) return toast(AGUARDE_ENVIO, "info");
+  if ($("#lancarPedido")) {
+    if (novo?.editando) return toast("Termine ou feche a edição do pedido antes de abrir um pedido minimizado.", "info");
+    if (temAlgoNoNovo(novo) && !minimizarLancar({ silencioso: true })) return;
+    esquecerChavesNovo();
+    $("#lancarPedido")?.remove();
+  }
+  minimizados = minimizados.filter((x) => x.id !== id);
+  salvarMinimizados();
+  esquecerChavesNovo();
+  novo = m.novo;
+  /* Um produto que saiu do cardápio enquanto o pedido estava minimizado fica de fora */
+  const fora = novo.linhas.filter((l) => !Fomito.produto(l.id));
+  novo.linhas = novo.linhas.filter((l) => Fomito.produto(l.id));
+  carregarConveniados();
+  montarJanelaLancar();
+  renderMinimizados();
+  if (fora.length) toast(`${fora.length === 1 ? "Um item saiu" : `${fora.length} itens saíram`} do cardápio e ficou fora do pedido`, "info");
+}
+
+async function descartarMinimizado(id) {
+  const m = minimizados.find((x) => x.id === id);
+  if (!m) return;
+  const { titulo } = resumoMinimizado(m.novo);
+  if (!(await Fomito.confirmar("Descartar este pedido?", `O pedido minimizado (${titulo}) será apagado, com os itens que já estavam nele. Nada foi enviado para a cozinha.`, "Descartar pedido"))) return;
+  minimizados = minimizados.filter((x) => x.id !== id);
+  salvarMinimizados();
+  renderMinimizados();
+}
+
+/* Texto da ficha: "Entrega · Maria" / "3 itens · R$ 45,00" */
+function resumoMinimizado(n) {
+  const linhas = n.linhas.filter((l) => Fomito.produto(l.id));
+  const qtd = linhas.reduce((s, l) => s + l.qtd, 0);
+  const taxa = n.modo === "entrega" ? Number(dados.lanchonete.taxaEntrega) || 0 : 0;
+  const total = linhas.reduce((s, l) => s + P().preco(l), 0) + (qtd ? taxa : 0);
+  const quem = n.modo === "entrega"
+    ? (n.cliente?.nome || (n.buscou ? String(n.nome || "").trim() : "") || (n.telefone ? Fomito.clientes.formatarTelefone(n.telefone) : "sem cliente ainda"))
+    : n.modo === "mesa" ? (Fomito.comandas.daMesa(n.mesa)?.nome || String(n.nome || "").trim())
+    : (String(n.nome || "").trim() || "sem nome");
+  const tipo = n.modo === "entrega" ? "Entrega" : n.modo === "mesa" ? Fomito.comandas.mesaTexto(n.mesa) : "Retirada";
+  return {
+    icone: n.modo === "entrega" ? "entrega" : n.modo === "mesa" ? "mesa" : "loja",
+    titulo: quem ? `${tipo} · ${quem}` : tipo,
+    sub: qtd ? `${qtd} ${qtd === 1 ? "item" : "itens"} · ${moeda(total)}` : "Nenhum item ainda",
+  };
+}
+
+function renderMinimizados() {
+  let barra = $("#lancarMinimizados");
+  document.body.classList.toggle("tem-minimizados", minimizados.length > 0);
+  if (!minimizados.length) return barra?.remove();
+  if (!barra) {
+    barra = document.createElement("div");
+    barra.id = "lancarMinimizados";
+    barra.className = "minimizados";
+    barra.setAttribute("aria-label", "Pedidos minimizados");
+    document.body.appendChild(barra);
+    barra.addEventListener("click", (e) => {
+      const descartar = e.target.closest("[data-descartar-minimizado]");
+      if (descartar) return descartarMinimizado(descartar.dataset.descartarMinimizado);
+      const voltar = e.target.closest("[data-voltar-minimizado]");
+      if (voltar) voltarMinimizado(voltar.dataset.voltarMinimizado);
+    });
+  }
+  barra.innerHTML = `
+    <span class="minimizados__titulo">${icone("minimizar", "ic--sm")}${minimizados.length === 1 ? "Pedido minimizado" : `${minimizados.length} pedidos minimizados`}</span>
+    ${minimizados.map((m) => {
+      const r = resumoMinimizado(m.novo);
+      return `
+      <div class="minimizado">
+        <button class="minimizado__abrir" data-voltar-minimizado="${escNovo(m.id)}" title="Continuar este pedido (minimizado às ${hora(m.em)})">
+          <span class="minimizado__icone">${icone(r.icone, "ic--sm")}</span>
+          <span class="pilha gap-0 min-0"><span class="forte corta">${escNovo(r.titulo)}</span><span class="pequeno suave corta">${r.sub}</span></span>
+        </button>
+        <button class="minimizado__descartar" data-descartar-minimizado="${escNovo(m.id)}" title="Descartar este pedido" aria-label="Descartar o pedido ${escNovo(r.titulo)}">${icone("fechar", "ic--sm")}</button>
+      </div>`;
+    }).join("")}`;
+}
+
+/* O cardápio mudou (preço, produto que saiu): as fichas refazem o total */
+document.addEventListener("fomito:loja", () => { if (minimizados.length) renderMinimizados(); });

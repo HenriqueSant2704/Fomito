@@ -2254,6 +2254,7 @@ renderAvisoTurno();
 document.addEventListener("fomito:loja", () => { atualizarStatusLoja(); atualizarMenuLoja(); $("#logo").innerHTML = Fomito.logo(true); });
 /* Menu: só as páginas que a pessoa pode ver (refeito quando as permissões mudam) */
 aplicarMenu();
+iniciarMinimizados(); // pedidos do Lançar pedido que ficaram minimizados (pedido.js)
 if (!estoqueLigado()) $("#btnAvisos").title = "Avisos: novos pedidos e solicitações de conta";
 abrirSecao(new URLSearchParams(location.search).get("secao") || primeiraSecao());
 
