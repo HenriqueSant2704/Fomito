@@ -34,7 +34,7 @@ window.Fomito = window.Fomito || {};
       conectado: false,
       numero: "",
       modelos: {
-        recebido: { ativo: true, titulo: "Pedido recebido", texto: "Olá, {nome}! Recebemos seu pedido #{pedido} na {loja}. Total: {total}. Em breve iniciaremos o preparo.\n\nPara receber por aqui o andamento do seu pedido, responda *OK* a esta mensagem." },
+        recebido: { ativo: true, titulo: "Pedido recebido", texto: "Olá, {nome}! Recebemos seu pedido #{pedido} na {loja}. Total: {total}. Em breve iniciaremos o preparo." },
         preparo:  { ativo: true, titulo: "Em preparo (entrega)", texto: "{nome}, seu pedido #{pedido} está em preparo. Previsão de entrega: {previsao}." },
         saiu:     { ativo: true, titulo: "Saiu para entrega", texto: "{nome}, seu pedido #{pedido} saiu para entrega e chegará em breve. Pagamento na entrega: {pagamento}. 🛵" },
         entregue: { ativo: true, titulo: "Entregue", texto: "Pedido #{pedido} entregue. Agradecemos a preferência, {nome}!" },

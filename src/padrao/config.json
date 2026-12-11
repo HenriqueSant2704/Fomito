@@ -17,7 +17,7 @@
       "recebido": {
         "ativo": true,
         "titulo": "Pedido recebido",
-        "texto": "Olá, {nome}! Recebemos seu pedido #{pedido} na {loja}. Total: {total}. Em breve iniciaremos o preparo.\n\nPara receber por aqui o andamento do seu pedido, responda *OK* a esta mensagem."
+        "texto": "Olá, {nome}! Recebemos seu pedido #{pedido} na {loja}. Total: {total}. Em breve iniciaremos o preparo."
       },
       "preparo": {
         "ativo": true,

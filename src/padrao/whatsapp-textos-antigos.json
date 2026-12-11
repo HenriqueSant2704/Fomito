@@ -13,8 +13,7 @@
     "Pedido #{pedido} entregue. Obrigado pela preferência, {nome}! Bom apetite. 😋"
   ],
   "recebido": [
-    "Olá, {nome}! Recebemos seu pedido #{pedido} na {loja}. Total: {total}. Já vamos começar o preparo.",
-    "Olá, {nome}! Recebemos seu pedido #{pedido} na {loja}. Total: {total}. Em breve iniciaremos o preparo."
+    "Olá, {nome}! Recebemos seu pedido #{pedido} na {loja}. Total: {total}. Já vamos começar o preparo."
   ],
   "retirado": [
     "Pedido #{pedido} retirado. Obrigado pela preferência, {nome}! Bom apetite. 😋"
