@@ -431,6 +431,12 @@ r.post('/cliente/telefone/confirmar', publica, gravaClientes(async (req, res) =>
   return { cliente: s.clienteParaTela(cli, expiraEm) };
 }));
 
+/* Meu convênio (11/12): o conveniado vê no perfil quanto deve, as compras e os pagamentos. Só leitura, só da própria conta. */
+r.get('/cliente/convenio', publica, ok(async (req) => {
+  limiteClientes(req);
+  return s.convenioDoCliente(exigirCliente(req));
+}));
+
 /* ---------- Clientes: cadastro pelo telefone ----------
    A equipe (Lançar pedido) procura qualquer celular. O cliente do cardápio só vê e mexe no PRÓPRIO
    cadastro, o da sessão: digitar o número de outra pessoa não mostra mais os endereços dela. */
