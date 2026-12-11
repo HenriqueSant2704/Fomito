@@ -2249,6 +2249,69 @@ async function fecharLinhaComanda(c, caixa, linha, { pagamentos, pessoas = 1, aj
  *   esperado: o total desta parte que a tela mostrava (consumo + serviço); mudou, recusa (409)
  * Só itens que já saíram da cozinha (pronto ou servido): o que está na cozinha continua na conta da mesa.
  */
+/**
+ * Dividir um item entre pessoas (pedido do dono, 11/12): ex.: a porção que o João e a Fernanda dividem. Uma unidade do
+ * item vira N partes ("1/2 de Porção de Batata"), com o preço dividido em centavos exatos (o centavo que sobra fica nas
+ * últimas partes). Cada pessoa marca a sua parte no "Separar por pessoa".
+ * Dividir de novo uma parte: se o item ainda está inteiro na mesa (nenhuma parte paga), as partes se juntam e o item é
+ * dividido do zero (de 2 para 3 pessoas: 1/3 para cada); se alguém já pagou, divide só aquela parte (1/2 em 2 = 1/4).
+ * fracao no item: { grupo, num, den, nome (o nome do item inteiro), unit (o preço do item inteiro, em centavos) }.
+ */
+const mdc = (a, b) => (b ? mdc(b, a % b) : a);
+const nomeFracao = (num, den, nome) => { const g = mdc(num, den); return `${num / g}/${den / g} de ${nome}`; };
+function partesDoPreco(centavos, n) {
+  const base = Math.floor(centavos / n);
+  const sobra = centavos - base * n;
+  return Array.from({ length: n }, (_, k) => base + (k >= n - sobra ? 1 : 0));
+}
+async function dividirItemComanda(mesa, rodadaI, itemI, { partes, id, abertaEm } = {}, por, usuario = null) {
+  const n = Number(partes);
+  if (!Number.isInteger(n) || n < 2 || n > 20) falhar(400, 'Escolha em quantas pessoas dividir (de 2 a 20).');
+  return db.tx(async (c) => {
+    const linha = await comandaAberta(c, Number(mesa));
+    if (!linha) falhar(404, 'Essa comanda já foi fechada.');
+    if (abertaEm != null && linha.dados.abertaEm && Number(abertaEm) !== Number(linha.dados.abertaEm)) falhar(409, 'Esta mesa foi fechada e reaberta. Confira a conta.');
+    conferirRecebendo(linha.dados, usuario || { nome: por }, `A ${mesaTexto(linha.mesa)} está sendo recebida`);
+    const d = linha.dados;
+    const ri = Number(rodadaI);
+    const ii = Number(itemI);
+    const rod = Number.isInteger(ri) ? d.rodadas[ri] : null;
+    const it = rod && Number.isInteger(ii) ? rod.itens[ii] : null;
+    if (!it || (id != null && String(id) !== String(it.id))) falhar(409, 'A conta da mesa mudou em outro aparelho. Confira os itens.');
+    if (!['pronto', 'servido'].includes(rod.status)) falhar(409, 'Este item ainda está na cozinha. Ele pode ser dividido depois de pronto.');
+    const { fracao: _f, ...semFracao } = it;
+    const peca = (num, den, nome, unit, grupo, centavos) => ({ ...semFracao, qtd: 1, preco: centavos / 100, nome: nomeFracao(num, den, nome), fracao: { grupo, num, den, nome, unit } });
+    let inicio = ii;
+    let novos;
+    if (it.fracao) {
+      const f = it.fracao;
+      const irmas = rod.itens.map((x, k) => [x, k]).filter(([x]) => x.fracao?.grupo === f.grupo);
+      const soma = irmas.reduce((t, [x]) => t + x.fracao.num / x.fracao.den, 0);
+      if (Math.abs(soma - 1) < 1e-9) {
+        /* O item ainda está inteiro na mesa: junta as partes e divide do zero */
+        inicio = irmas[0][1];
+        irmas.map(([, k]) => k).sort((a, b) => b - a).forEach((k) => rod.itens.splice(k, 1));
+        novos = partesDoPreco(f.unit, n).map((cv) => peca(1, n, f.nome, f.unit, f.grupo, cv));
+      } else {
+        rod.itens.splice(ii, 1);
+        novos = partesDoPreco(cent(it.preco), n).map((cv) => peca(f.num, f.den * n, f.nome, f.unit, f.grupo, cv));
+      }
+    } else {
+      const unit = cent(it.preco);
+      const grupo = `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      const nome = it.nome || loja.obter().cardapio.produtos.find((p) => Number(p.id) === Number(it.id))?.nome || 'Item';
+      if (it.qtd > 1) { it.qtd -= 1; inicio = ii + 1; } else rod.itens.splice(ii, 1);
+      novos = partesDoPreco(unit, n).map((cv) => peca(1, n, nome, unit, grupo, cv));
+    }
+    rod.itens.splice(inicio, 0, ...novos);
+    (d.divisoesItens ||= []).push({ em: Date.now(), por, item: novos[0].fracao.nome, partes: n });
+    d.divisoesItens = d.divisoesItens.slice(-50);
+    const total = arred(d.rodadas.reduce((t, x) => t + somaItens(x.itens), 0));
+    const { rows: [nova] } = await c.query('UPDATE comandas SET dados = $2, total = $3 WHERE id = $1 RETURNING *', [linha.id, d, total]);
+    return comandaDaEquipe(nova, usuario);
+  });
+}
+
 /* chave: a chave de envio (Lote 3C). A resposta se perdeu e a tela mandou de novo: devolve a parte que já foi paga
    (com repetida: true), sem cobrar outra vez. */
 async function receberParte(mesa, { itens: escolhidos, pessoa, pagamentos, ajuste, esperado, abertaEm, chave: chaveRecebida } = {}, por, perfil = '', usuario = null) {
@@ -3872,6 +3935,6 @@ module.exports = {
   abrirCaixas, fecharUmCaixa, juntarCaixa, vendaRapida, desfazerVendaRapida, corrigirMovimento, redividirComanda,
   venderNaFrente, desfazerVendaFrente, opcoesDesfazerFrente, reservarRecebimento, liberarRecebimento, acrescentarNaConta, acrescentarNaRetirada, tirarAcrescimoRetirada, receberJuntas, dividirPartes,
   criarPedido, envioJaGravado, rodadaJaGravada, editarPedido, mesclarPedidos, avancarPedido, ajustarPedido, pagarPedido, aCobrar, cancelarPedido, opcoesDevolucao, sairParaEntrega, concluirEntrega,
-  lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, receberParte, servicoNaComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
+  lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, receberParte, dividirItemComanda, servicoNaComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
   buscarCliente, salvarCliente, removerEnderecoCliente, criarClientePelaLoja, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, pedirCodigoCadastro, definirSenhaComCodigo,
 };
