@@ -38,6 +38,7 @@ Legenda da coluna "Classe": **CONFIG** = configuração e cadastros da loja · *
 | `caixa_categorias` | 28 | — | Plano de contas: 11 do sistema (com código), 4 travadas | CONFIG | Fica |
 | `caixa_marcos` | 2 | 01/12 | `migracao_fase2` (6 turnos migrados, 1 aberto, histórico = caixa 5) e `caixas_restaurante` (5 caixas) | CONTROLE | **Fica (nunca apagar)** + entra `caixa_zerado_v1` |
 | `clientes` | 5 | 26/11 a 01/12 | Celular, nome, endereços, senha (4), CPF (0), convênio (1 ativo), `contato` da mensagem a sumidos (0) | PESSOAS | Fica (opção C decide) |
+| `clientes_excluidos` | — (nova em 11/12) | a partir de 11/12 | Cópia sem senha do cadastro de quem foi excluído pelo painel (Clientes › Bloquear ou excluir), com motivo, quem e quando | PESSOAS | Fica (é registro de exclusão, não movimento) |
 | `estoque_itens` | 35 | 29/11 | Itens de estoque (ingredientes). **A confirmar no Neon**: podem ter sido criados só na cópia, quando o estoque ligava sozinho no computador local | CONFIG (estoque, 2ª versão) | Fica |
 | `estoque_movimentos`, `fornecedores`, `compras` | 0, 0, 0 | — | Estoque desligado em produção | MOVIMENTO / CONFIG | Ficam (o bloco para se houver movimento de estoque) |
 | `pedidos` | 28 | 26/11 a 01/12 | #1002 a #1030 · R$ 1.374,55 no total: 15 concluídos (R$ 790,20), 5 cancelados (R$ 275,44), **8 em andamento** (R$ 308,91). Inclui 3 pedidos de convênio (R$ 45,00) | MOVIMENTO | Sai |
@@ -326,7 +327,7 @@ BEGIN
   SELECT string_agg(table_name, ', ') INTO fora FROM information_schema.tables
    WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name NOT IN (
      -- ficam
-     'loja','imagens','mesas','usuarios','wa_auth','clientes','caixa_contas','caixa_categorias','caixa_marcos',
+     'loja','imagens','mesas','usuarios','wa_auth','clientes','clientes_excluidos','caixa_contas','caixa_categorias','caixa_marcos',
      'estoque_itens','estoque_movimentos','fornecedores','compras','perfis','formas_pagamento',
      -- são zeradas
      'pedidos','comandas','caixas','avaliacoes','convenio_pagamentos','caixa_sessoes','caixa_movimentos',
