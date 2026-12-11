@@ -6,7 +6,7 @@
 //   • Cancelar cancela os dois lados juntos (movimentos.cancelar).
 const db = require('../db');
 const { falhar, texto } = require('../util');
-const { centavos, dia } = require('./dinheiro');
+const { centavos, dia, hojeDaLoja } = require('./dinheiro');
 const { auditar } = require('./auditoria');
 const mov = require('./movimentos');
 const categorias = require('./categorias');
@@ -16,7 +16,7 @@ const categorias = require('./categorias');
  * para dois repasses ao mesmo tempo não se travarem um esperando o outro.
  * contas: { [id]: conta já travada } para reaproveitar o que quem chamou já travou.
  */
-async function repassar(c, { origem, destino, valor, data, descricao = '', por, chave = null, criadoEm = null, livre = false, detalhes = null, forma = 'dinheiro' }, contas = {}) {
+async function repassar(c, { origem, destino, valor, data, descricao = '', por, chave = null, criadoEm = null, livre = false, detalhes = null, forma = 'dinheiro', podeFechado = false }, contas = {}) {
   const o = Number(origem), d = Number(destino);
   if (o === d) falhar(400, 'Escolha caixas diferentes para a origem e o destino.');
   if (!(Number.isSafeInteger(valor) && valor > 0)) falhar(400, 'Informe o valor do repasse.');
@@ -30,8 +30,10 @@ async function repassar(c, { origem, destino, valor, data, descricao = '', por, 
     [o, d, valor, data, desc, por || null, criadoEm ? new Date(criadoEm) : null]);
   /* forma: o que muda de lugar (dinheiro, ou o cartão e o Pix que vão para a conta no fechamento) */
   const base = { origem: 'repasse', valor, data, categoria, descricao: desc, repasse: r.id, criadoEm, detalhes, forma: forma || 'dinheiro' };
-  const saida = await mov.gravar(c, de, { ...base, direcao: 'saida', chave: chave ? `${chave}:s` : null }, por, { livre });
-  const entrada = await mov.gravar(c, para, { ...base, direcao: 'entrada', chave: chave ? `${chave}:e` : null }, por, { livre });
+  /* podeFechado (repasse pela tela): o lado cujo caixa está fechado fica fora de sessão, marcado "caixaFechado" */
+  const lado = async (k) => (podeFechado && k.controla_sessao && !(await mov.sessaoAberta(c, k.id)) ? { ...(detalhes || {}), caixaFechado: true } : detalhes);
+  const saida = await mov.gravar(c, de, { ...base, detalhes: await lado(de), direcao: 'saida', chave: chave ? `${chave}:s` : null }, por, { livre, podeFechado });
+  const entrada = await mov.gravar(c, para, { ...base, detalhes: await lado(para), direcao: 'entrada', chave: chave ? `${chave}:e` : null }, por, { livre, podeFechado });
   await auditar(c, { por, acao: 'repassar', alvo: 'repasse', alvoId: r.id, depois: { origem: o, destino: d, valor, data, descricao: desc } });
   return { id: r.id, origem: o, destino: d, valor, data, descricao: desc, saida, entrada };
 }
@@ -67,18 +69,16 @@ async function repassarTela(corpo, usuario) {
       /* Lote 3b (revisão do lote 2): qualquer forma do cadastro (menos o convênio), além das de antes; senão, dinheiro */
       const doCadastro = corpo.forma ? await require('../formas').porCodigo(corpo.forma, { c }) : null;
       const forma = ['dinheiro', 'credito', 'debito', 'pix'].includes(corpo.forma) || (doCadastro && doCadastro.tipo !== 'convenio') ? corpo.forma : 'dinheiro';
-      /* Data: a do caixa que abre e fecha, ou hoje */
-      const comSessao = [de, para].find((k) => k.controla_sessao);
-      let data = dia();
-      if (comSessao) {
-        const { rows: [s] } = await c.query("SELECT dados->>'dia' AS dia FROM caixa_sessoes WHERE caixa = $1 AND aberta", [comSessao.id]);
-        if (!s) falhar(409, `${comSessao.nome} está fechado. Abra o caixa para fazer o repasse.`);
-        data = s.dia || data;
+      /* Data: a do caixa aberto que abre e fecha; com os dois fechados (ou caixas que não fecham), o dia da loja.
+         Caixa fechado (pedido do Miguel, 11/12): o repasse passa mesmo assim, fora de sessão nesse caixa */
+      let data = null;
+      for (const k of [de, para].filter((x) => x.controla_sessao)) {
+        const { rows: [s] } = await c.query("SELECT dados->>'dia' AS dia FROM caixa_sessoes WHERE caixa = $1 AND aberta", [k.id]);
+        if (s && !data) data = s.dia;
       }
+      data ||= [de, para].some((x) => x.controla_sessao) ? hojeDaLoja() : dia(); // sem caixa que fecha: como antes
       if (de.exige_comprovante && !comprovantes.length) falhar(400, `${de.nome} exige a foto do comprovante nas saídas. Anexe o comprovante.`);
-      const comSessoes = [de, para].filter((k) => k.controla_sessao);
-      for (const k of comSessoes) if (!(await mov.sessaoAberta(c, k.id))) falhar(409, `${k.nome} está fechado. Abra o caixa para fazer o repasse.`);
-      const r = await repassar(c, { origem: de.id, destino: para.id, valor, data, descricao: corpo.descricao, por, chave, forma }, contas);
+      const r = await repassar(c, { origem: de.id, destino: para.id, valor, data, descricao: corpo.descricao, por, chave, forma, podeFechado: true }, contas);
       if (comprovantes.length) await anexos.gravar(c, comprovantes, { repasse: r.id }, por);
       return { ...r, anexos: comprovantes.length };
     });
