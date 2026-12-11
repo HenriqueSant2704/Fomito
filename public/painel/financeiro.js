@@ -70,7 +70,8 @@ const finContas = () => fin.contas?.contas || [];
 const finConta = (id) => finContas().find((k) => k.id === Number(id));
 const finCategoria = (id) => (fin.categorias || []).find((k) => k.id === Number(id));
 const iconeConta = (k) => (k.papel === "cofre" ? "cadeado" : ICONE_CAIXA[k.tipo] || "moeda");
-/* Caixa que abre e fecha e está fechado: não recebe lançamento (a gaveta abre junto com o Caixa do dia) */
+/* Caixa que abre e fecha e está fechado. Pedido do Miguel (11/12): ele recebe entrada, saída e repasse mesmo assim
+   (fica fora do fechamento, no dia da loja, e entra no "deveria ter" da próxima abertura) */
 const contaFechada = (k) => k.controlaSessao && !k.sessaoAberta;
 
 async function carregarBaseFin(forcar = false) {
@@ -286,7 +287,7 @@ function linhaMov(m) {
   return `
     <tr class="linha-clicavel ${cancelado ? "fin-cancelado" : ""}" data-ver-mov="${m.id}">
       <td class="num"><span class="forte fin-data">${dataCurtaMov(m.data)}</span><br><span class="pequeno fraco">${embaixo}</span></td>
-      <td><span class="fin-desc">${finEsc(m.descricao) || finEsc(ORIGENS_FIN[m.origem])}</span>${m.anexos ? ` <span class="fin-clipe" title="${m.anexos} ${m.anexos === 1 ? "comprovante" : "comprovantes"}">${icone("clipe", "ic--sm")}${m.anexos > 1 ? m.anexos : ""}</span>` : ""}${cancelado ? ` <span class="tag tag--vermelho">Cancelado</span>` : ""}
+      <td><span class="fin-desc">${finEsc(m.descricao) || finEsc(ORIGENS_FIN[m.origem])}</span>${m.anexos ? ` <span class="fin-clipe" title="${m.anexos} ${m.anexos === 1 ? "comprovante" : "comprovantes"}">${icone("clipe", "ic--sm")}${m.anexos > 1 ? m.anexos : ""}</span>` : ""}${cancelado ? ` <span class="tag tag--vermelho">Cancelado</span>` : ""}${m.detalhes?.caixaFechado ? ` <span class="tag tag--cinza sem-quebra" title="Lançado com o caixa fechado: fica fora do fechamento">Caixa fechado</span>` : ""}
         ${sub || junto ? `<br><span class="pequeno fraco">${sub}</span>` : ""}${junto ? ` <span class="tag tag--cinza sem-quebra fin-junto" title="${finEsc(junto)}" data-junto>Recebida junto</span>` : ""}</td>
       <td>${finEsc(k?.nome || "-")}</td>
       <td class="suave">${finEsc(m.usuario || "-")}</td>
@@ -302,7 +303,7 @@ function desenharMovimentacoes() {
   const ids = caixasDoFiltro();
   const caixasTexto = ids.length ? ids.map((id) => finConta(id).nome).join(", ") : "Todos os caixas";
   const periodoTexto = e ? (e.periodo.de === e.periodo.ate ? dataInteira(e.periodo.de) : `${dataInteira(e.periodo.de)} a ${dataInteira(e.periodo.ate)}`) : "";
-  const podeLancar = pode("caixa.movimentar") && finContas().some((k) => k.ativo && !contaFechada(k));
+  const podeLancar = pode("caixa.movimentar") && finContas().some((k) => k.ativo);
   /* Redesenhar não pode tirar o foco da busca nem apagar o que a pessoa digitou enquanto a lista carregava */
   const busca = document.activeElement?.matches?.("[data-busca-mov]") ? document.activeElement : null;
   const foco = busca && { valor: busca.value, ini: busca.selectionStart, fim: busca.selectionEnd };
@@ -489,9 +490,8 @@ async function janelaNovaMov(tipoInicial = "saida", pre = {}) {
 async function abrirNovaMov(tipoInicial, aberta, pre = {}) {
   await carregarBaseFin(true);
   if (!fin.contas) return toast(fin.erro || "Não foi possível carregar os caixas. Tente novamente.", "info");
-  const contas = finContas().filter((k) => k.ativo && !contaFechada(k));
+  const contas = finContas().filter((k) => k.ativo);
   if (!contas.length) return toast("Nenhum caixa disponível para movimentações no momento.", "info");
-  const fechadas = finContas().filter((k) => k.ativo && contaFechada(k));
   const padrao = caixaPreferido(contas);
   const outro = (id) => (contas.find((k) => k.id !== id && k.papel === "cofre") || contas.find((k) => k.id !== id))?.id;
   const r = { tipo: tipoInicial, caixa: padrao.id, de: padrao.id, para: outro(padrao.id), valor: "", obs: "", motivo: pre.motivo || "", categoria: "", forma: "", formaRep: "dinheiro", data: diaHoje() };
@@ -510,7 +510,12 @@ async function abrirNovaMov(tipoInicial, aberta, pre = {}) {
   const chave = crypto.randomUUID ? crypto.randomUUID() : `n${Date.now()}${Math.random()}`; // clique duplo não registra duas vezes
   const comDinheiro = (k) => k.tipo === "dinheiro_fisico" || k.tipo === "entregador";
   const quanto = (k) => (r.tipo !== "entrada" && comDinheiro(k) ? `${moedaC(k.saldos?.dinheiro ?? k.saldo)} em dinheiro` : moedaC(k.saldo));
-  const opcoes = (sel) => contas.map((k) => `<option value="${k.id}" ${k.id === sel ? "selected" : ""}>${finEsc(k.nome)} · ${quanto(k)}</option>`).join("");
+  const opcoes = (sel) => contas.map((k) => `<option value="${k.id}" ${k.id === sel ? "selected" : ""}>${finEsc(k.nome)}${contaFechada(k) ? " (fechado)" : ""} · ${quanto(k)}</option>`).join("");
+  /* Escolheu um caixa fechado: explica onde o lançamento cai */
+  const avisoFechado = () => {
+    const nomes = (r.tipo === "repasse" ? [r.de, r.para] : [r.caixa]).map(finConta).filter((k) => k && contaFechada(k)).map((k) => finEsc(k.nome));
+    return `<p class="pequeno fraco" data-nm-fechado ${nomes.length ? "" : "hidden"}>${icone("info", "ic--sm")} ${nomes.join(" e ")} ${nomes.length > 1 ? "estão fechados" : "está fechado"}: o lançamento entra no saldo agora, com a data de hoje, e fica fora do fechamento. Na próxima abertura, o valor que deveria ter já conta com ele.</p>`;
+  };
   const exigeComprovante = () => (r.tipo === "repasse" ? finConta(r.de)?.exigeComprovante : r.tipo === "saida" && finConta(r.caixa)?.exigeComprovante);
   const textoBotao = () => ({ entrada: "Registrar entrada", saida: "Registrar saída", repasse: "Registrar repasse" })[r.tipo];
 
@@ -528,7 +533,8 @@ async function abrirNovaMov(tipoInicial, aberta, pre = {}) {
         </div>
         <div class="campo"><label for="nmMotivo">Motivo <span class="fraco">(opcional)</span></label><input id="nmMotivo" class="input" maxlength="120" placeholder="Ex.: troco para as entregas" value="${finEsc(r.motivo)}">
           <div class="filtros-forma">${MOTIVOS_REPASSE.map((t) => `<button type="button" class="chip-forma" data-motivo-repasse="${t}">${t}</button>`).join("")}</div></div>
-        <div class="campo"><label for="nmObs">Observação <span class="fraco">(opcional)</span></label><input id="nmObs" class="input" maxlength="70" value="${finEsc(r.obs)}"></div>`;
+        <div class="campo"><label for="nmObs">Observação <span class="fraco">(opcional)</span></label><input id="nmObs" class="input" maxlength="70" value="${finEsc(r.obs)}"></div>
+        ${avisoFechado()}`;
     }
     const entrada = r.tipo === "entrada";
     return `
@@ -536,7 +542,7 @@ async function abrirNovaMov(tipoInicial, aberta, pre = {}) {
         <div class="campo"><label for="nmCaixa">Caixa <span class="obrigatorio">*</span></label><select id="nmCaixa" class="input">${opcoes(r.caixa)}</select></div>
         <div class="campo"><label for="nmValor">Valor <span class="obrigatorio">*</span></label><div class="campo-moeda"><span>R$</span><input id="nmValor" class="input" inputmode="decimal" placeholder="0,00" value="${finEsc(r.valor)}"></div></div>
       </div>
-      ${fechadas.length ? `<p class="pequeno fraco">${fechadas.map((k) => finEsc(k.nome)).join(", ")} ${fechadas.length > 1 ? "estão fechados" : "está fechado"}: a abertura e o fechamento são feitos na página Caixas.</p>` : ""}
+      ${avisoFechado()}
       <div class="campo"><label for="nmCategoria">Categoria (motivo) <span class="obrigatorio">*</span></label><select id="nmCategoria" class="input"><option value="">Selecione</option>${opcoesCategorias(r.tipo, Number(r.categoria) || null)}</select></div>
       <div class="form-grade">
         <div class="campo"><label for="nmForma">Forma</label><select id="nmForma" class="input"><option value="">Não informar</option>${Fomito.formasDoHistorico().map(([v, t]) => `<option value="${v}" ${marcada(v, r.forma)}>${finEsc(t)}</option>`).join("")}</select></div>
@@ -595,7 +601,7 @@ async function abrirNovaMov(tipoInicial, aberta, pre = {}) {
   }, {
     largura: 520,
     /* Caixa (ou origem do repasse) que pede comprovante: o campo vira obrigatório */
-    aoMudar: (c) => { guardar(c); marcarComprovanteObrigatorio(c, exigeComprovante()); },
+    aoMudar: (c) => { guardar(c); marcarComprovanteObrigatorio(c, exigeComprovante()); const a = $("[data-nm-fechado]", c); if (a) a.outerHTML = avisoFechado(); },
   });
   camada.addEventListener("click", (e) => {
     const motivo = e.target.closest("[data-motivo-repasse]");
@@ -657,6 +663,7 @@ async function janelaDetalheMov(id) {
       ${cancelado ? `<div class="aviso aviso--erro">${icone("info", "ic--sm")}<span>Cancelado por ${finEsc(m.cancelado.por)} em ${horaFin(m.cancelado.em)}. Motivo: ${finEsc(m.cancelado.motivo)}. Não é considerado no saldo nem nos totais.</span></div>` : ""}
       ${linha("Caixa", finEsc(k?.nome || "-"))}
       ${linha("Data do caixa", dataInteira(m.data))}
+      ${m.detalhes?.caixaFechado ? linha("Quando", "Com o caixa fechado (fora do fechamento)") : ""}
       ${linha("Origem", ORIGENS_FIN[m.origem])}
       ${linha("Categoria", cat ? finEsc(cat.nome) : "-")}
       ${linha("Forma", FORMAS_FIN[m.forma] || "-")}

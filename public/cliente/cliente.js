@@ -1599,6 +1599,13 @@ function avisoWhatsApp(pedido, tipo) {
 }
 
 function telaEntrega(pedido) {
+  /* Mesclar pedidos (11/12): a loja juntou este pedido a outro do mesmo cliente */
+  if (pedido.status === "cancelado" && pedido.juntadoNo) return `
+    <div class="status">
+      <span class="rotulo">Pedido #${pedido.num} · ${pedido.modo === "local" ? "Retirada" : "Entrega"}</span>
+      <h3 class="status__titulo" style="font-family:var(--fonte-marca);font-weight:800">Juntado ao pedido #${pedido.juntadoNo.num}</h3>
+      <span class="suave">A loja juntou os itens deste pedido ao pedido #${pedido.juntadoNo.num}, para você receber e pagar tudo de uma vez. Acompanhe pelo pedido #${pedido.juntadoNo.num}. Nada é cobrado por este número.</span>
+    </div>`;
   if (pedido.status === "cancelado") return `
     <div class="status">
       <span class="rotulo">Pedido #${pedido.num} · ${pedido.modo === "local" ? "Retirada" : "Entrega"}</span>
@@ -1727,11 +1734,11 @@ function listaAnteriores(lista) {
         const titulo = a.tipo === "comanda" ? `Comanda · ${comandas.mesaTexto(a.f.mesa)}` : TITULO_TIPO[a.tipo];
         const itens = a.p ? Fomito.pedidos.qtdItens(a.p) : comandas.qtdItens(a.f);
         const total = a.p ? a.p.total : a.f.total;
-        const tag = cancelado ? ["vermelho", "Cancelado"] : a.tipo === "comanda" ? ["verde", "Paga"] : a.tipo === "retirada" ? ["verde", "Concluído"] : ["verde", "Entregue"];
+        const tag = cancelado && a.p.juntadoNo ? ["cinza", `Juntado ao #${a.p.juntadoNo.num}`] : cancelado ? ["vermelho", "Cancelado"] : a.tipo === "comanda" ? ["verde", "Paga"] : a.tipo === "retirada" ? ["verde", "Concluído"] : ["verde", "Entregue"];
         return `
         <button class="card anterior" data-ver-pedido="${a.chave}">
           <span class="anterior__icone">${icone(ICONE_TIPO[a.tipo], "ic--sm")}</span>
-          <div class="pilha gap-0 flex-1 min-0" style="text-align:left"><span class="forte">${titulo}</span><span class="pequeno suave">#${numero} · ${dataHora(a.data)} · ${itens} ${itens === 1 ? "item" : "itens"}</span>${cancelado && a.p.motivoCancelamento ? `<span class="pequeno anterior__motivo">Motivo: ${String(a.p.motivoCancelamento).replace(/&/g, "&amp;").replace(/</g, "&lt;")}</span>` : ""}</div>
+          <div class="pilha gap-0 flex-1 min-0" style="text-align:left"><span class="forte">${titulo}</span><span class="pequeno suave">#${numero} · ${dataHora(a.data)} · ${itens} ${itens === 1 ? "item" : "itens"}</span>${cancelado && a.p.motivoCancelamento && !a.p.juntadoNo ? `<span class="pequeno anterior__motivo">Motivo: ${String(a.p.motivoCancelamento).replace(/&/g, "&amp;").replace(/</g, "&lt;")}</span>` : ""}</div>
           <div class="pilha gap-2 alinha-fim"><span class="num forte">${moeda(total)}</span><span class="tag tag--${tag[0]}">${tag[1]}</span>${cancelado ? "" : seloAvaliacao(a.chave)}</div>
           <span class="anterior__seta">${icone("seta", "ic--sm")}</span>
         </button>`;
@@ -1763,10 +1770,11 @@ function abrirDetalhePedido(chave) {
       : `${formas[p.pag] || "-"}${p.pag === "dinheiro" && p.troco ? ` · troco para ${moeda(p.troco)}` : ""}`;
     corpo = `
       <div class="detalhe-cabeca">
-        <span class="tag tag--${p.status === "cancelado" ? "vermelho" : "verde"}">${p.status === "cancelado" ? "Cancelado" : retirada ? "Concluído" : "Entregue"}</span>
+        <span class="tag tag--${p.juntadoNo ? "cinza" : p.status === "cancelado" ? "vermelho" : "verde"}">${p.juntadoNo ? `Juntado ao pedido #${p.juntadoNo.num}` : p.status === "cancelado" ? "Cancelado" : retirada ? "Concluído" : "Entregue"}</span>
         <span class="pequeno suave">${dataHora(p.criadoEm)}</span>
       </div>
-      ${p.status === "cancelado" ? `<div class="detalhe-bloco"><span class="rotulo">Motivo do cancelamento</span>${motivoDoCancelamento(p) || `<span class="pequeno suave">A loja cancelou este pedido.</span>`}</div>` : ""}
+      ${p.juntadoNo ? `<div class="detalhe-bloco"><span class="pequeno suave">A loja juntou os itens deste pedido ao pedido #${p.juntadoNo.num}, para você receber e pagar tudo de uma vez.</span></div>`
+        : p.status === "cancelado" ? `<div class="detalhe-bloco"><span class="rotulo">Motivo do cancelamento</span>${motivoDoCancelamento(p) || `<span class="pequeno suave">A loja cancelou este pedido.</span>`}</div>` : ""}
       <div class="detalhe-bloco"><span class="rotulo">Itens</span>
         <div class="lista-rolagem">${p.itens.map((it) => linhaItem(it[1], it[5] || Fomito.produto(it[0]).nome, Fomito.pedidos.precoItem(it), it[3], nomesExtras(it[0], it[2]))).join("")}</div>
         <div class="detalhe-totais">
@@ -1776,7 +1784,7 @@ function abrirDetalhePedido(chave) {
         </div>
       </div>
       <div class="detalhe-bloco"><span class="rotulo">Pagamento</span>
-        <span>${p.status === "cancelado" ? (p.pagoAntes ? "Pedido cancelado. O valor que você pagou será devolvido pela loja." : "Pedido cancelado. Nenhum valor foi cobrado.") : pago}</span>
+        <span>${p.juntadoNo ? `Pago junto com o pedido #${p.juntadoNo.num}.` : p.status === "cancelado" ? (p.pagoAntes ? "Pedido cancelado. O valor que você pagou será devolvido pela loja." : "Pedido cancelado. Nenhum valor foi cobrado.") : pago}</span>
         ${p.status === "cancelado" ? "" : `<span class="pequeno suave">Valor pago: <b>${moeda(aPagar(p))}</b>${p.pagoAntes ? (retirada ? " antes da retirada" : " antes da entrega") : retirada ? " na retirada" : " na entrega"}</span>`}
       </div>
       <div class="detalhe-bloco"><span class="rotulo">${retirada ? "Retirada" : "Entrega"}</span>

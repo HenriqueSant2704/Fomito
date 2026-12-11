@@ -1403,6 +1403,145 @@ async function editarPedido(num, corpo = {}, por = '', usuario = null) {
   });
 }
 
+/* ---------- Mesclar pedidos (Miguel, 11/12) ----------
+   O cliente fez um pedido, esqueceu a Coca e fez outro só com ela: na página Pedidos, a loja junta os dois num pedido só.
+   POST /pedidos/:num/mesclar { com, pag, troco }. Regras:
+     • os dois do mesmo cliente (mesmo celular; pedido sem celular, lançado pela loja, também pode), em Novos, Em preparo ou
+       Pronto, sem pagamento registrado, sem desconto/acréscimo e sem ninguém recebendo no caixa; convênio só com convênio;
+     • FICA o pedido de entrega (se um dos dois for entrega) ou, entre dois iguais, o mais antigo (número menor). O outro
+       SAI: é encerrado como cancelado, com o motivo "Mesclado no pedido #N" e a marca juntadoNo (não conta como cancelamento
+       nos relatórios, não manda o "cancelado" no WhatsApp e não devolve estoque: o que saiu do estoque passa para o que fica);
+     • taxa de entrega uma vez só (a do pedido que fica); total = itens dos dois + essa taxa;
+     • status: os dois em Novos → Novos. Um já aceito → o pedido fica aceito: Em preparo, ou Pronto se os itens que ainda não
+       tinham sido aceitos não vão para a cozinha (ex.: só a Coca). Os dois aceitos → Em preparo se um ainda está em preparo;
+     • pagamento: o do pedido que fica (ou o escolhido na janela); troco "para" conferido com o novo total.
+   No pedido que fica: dados.juntados [{ num, em, por, itens, total, taxa, modo, status, pag, troco, antes }]. */
+const ORDEM_MESCLAR = { novo: 0, preparo: 1, pronto: 2 };
+const taxaDe = (p) => (p.modo === 'entrega' ? Number(p.taxa ?? 0) || 0 : 0);
+/** Por que este pedido não pode ser mesclado (texto para a tela), ou null */
+function motivoNaoMescla(p, usuario) {
+  if (p.origem === 'frente') return `O pedido #${p.num} é uma venda da Frente de caixa e não pode ser mesclado.`;
+  if (p.status === 'rota') return `O pedido #${p.num} já saiu para entrega e não pode ser mesclado.`;
+  if (p.status === 'cancelado') return `O pedido #${p.num} foi cancelado.`;
+  if (!(p.status in ORDEM_MESCLAR)) return `O pedido #${p.num} já foi finalizado.`;
+  if (jaPago(p) || p.pagoCom) return `O pedido #${p.num} já foi pago. Pedidos pagos não podem ser mesclados.`;
+  if (p.ajustePedido) return `O pedido #${p.num} tem ${p.ajustePedido.tipo === 'acrescimo' ? 'acréscimo' : 'desconto'}. Remova pelo botão "Pagamento" antes de mesclar.`;
+  const r = recebendoValido(p);
+  if (r && r.quem !== quemE(usuario)) return `O pedido #${p.num} está sendo recebido no caixa por ${r.por}.`;
+  return null;
+}
+/** Qual fica: entrega antes de retirada; entre dois iguais, o mais antigo */
+const ordemDeFicar = (a, b) => ((a.modo === 'entrega') !== (b.modo === 'entrega') ? (a.modo === 'entrega' ? [a, b] : [b, a]) : a.num < b.num ? [a, b] : [b, a]);
+
+async function mesclarPedidos(num, corpo = {}, por = '', usuario = null) {
+  if (!usuario) falhar(403, 'Não foi possível identificar quem está mesclando. Entre de novo e tente novamente.');
+  const nA = Number(num);
+  const nB = Number(corpo.com);
+  if (!Number.isSafeInteger(nA) || !Number.isSafeInteger(nB)) falhar(400, 'Escolha o pedido que vai ser mesclado.');
+  if (nA === nB) falhar(400, 'Escolha outro pedido: um pedido não pode ser mesclado com ele mesmo.');
+  const { cardapio } = loja.obter();
+  let saiu = null;
+  const pedido = await db.tx(async (c) => {
+    /* Os dois travados, sempre na mesma ordem (número menor primeiro): dois aparelhos ao mesmo tempo não se travam */
+    const { rows } = await c.query('SELECT * FROM pedidos WHERE num = ANY($1::int[]) ORDER BY num FOR UPDATE', [[nA, nB]]);
+    const a = rows.find((r) => r.num === nA);
+    const b = rows.find((r) => r.num === nB);
+    if (!a || !b) falhar(404, `Pedido #${!a ? nA : nB} não encontrado.`);
+    const [fica, sai] = ordemDeFicar(pedidoDaLinha(a), pedidoDaLinha(b));
+    for (const p of [fica, sai]) { const m = motivoNaoMescla(p, usuario); if (m) falhar(409, m); }
+    const telFica = soDigitos(fica.telefone);
+    const telSai = soDigitos(sai.telefone);
+    if (telFica && telSai && telFica !== telSai) falhar(409, `Os pedidos #${fica.num} e #${sai.num} são de clientes diferentes (celulares diferentes). Só é possível mesclar pedidos do mesmo cliente.`);
+    const convenio = fica.pag === 'convenio';
+    if (convenio !== (sai.pag === 'convenio')) falhar(409, `Só um dos pedidos é no convênio. Para mesclar, os dois precisam ser no convênio (ou nenhum).`);
+
+    const itens = [...(fica.itens || []), ...(sai.itens || [])];
+    const taxa = taxaDe(fica);
+    const total = arred(Number(fica.total) - taxa + Number(sai.total) - taxaDe(sai) + taxa);
+
+    /* Status do pedido mesclado (regra no topo) */
+    const aceito = (p) => p.status !== 'novo';
+    let status;
+    if (!aceito(fica) && !aceito(sai)) status = 'novo';
+    else if (aceito(fica) && aceito(sai)) status = ORDEM_MESCLAR[fica.status] <= ORDEM_MESCLAR[sai.status] ? fica.status : sai.status;
+    else {
+      const ja = aceito(fica) ? fica : sai;
+      const naoAceito = aceito(fica) ? sai : fica;
+      status = ja.status === 'pronto' && pedidoSemCozinha(cardapio, naoAceito) ? 'pronto' : 'preparo';
+    }
+    const em = Date.now();
+    const mud = { itens };
+    if (status !== 'novo') {
+      mud.aceitoEm = fica.aceitoEm ?? sai.aceitoEm ?? em;
+      mud.prontoEm = status === 'pronto' ? (fica.prontoEm ?? sai.prontoEm ?? em) : undefined;
+      mud.semCozinha = status === 'pronto' && pedidoSemCozinha(cardapio, { itens }) ? true : undefined;
+    }
+    /* O cliente esperou desde o primeiro pedido: o prazo (pedido atrasado) conta dele */
+    mud.criadoEm = Math.min(Number(fica.criadoEm) || em, Number(sai.criadoEm) || em);
+    if (!telFica && telSai) mud.telefone = sai.telefone;
+    if ((!fica.cliente || fica.cliente === 'Retirada') && sai.cliente && sai.cliente !== 'Retirada') mud.cliente = sai.cliente;
+
+    /* Estoque (só com a baixa automática): o que já saiu continua saído e passa para o pedido que fica; o pedido que
+       ainda não tinha sido aceito, se o mesclado já está aceito, tem os itens baixados agora (como no aceite) */
+    const baixados = [...(fica.estoque?.baixado || []), ...(sai.estoque?.baixado || [])];
+    if (status !== 'novo' && loja.baixaAutomatica()) {
+      for (const p of [fica, sai].filter((x) => !aceito(x))) {
+        const baixa = await estoque.baixarPedido(c, cardapio, { num: fica.num, itens: p.itens }, por);
+        if (baixa) baixados.push(...baixa.baixado);
+      }
+    }
+    if (fica.estoque || sai.estoque || baixados.length) mud.estoque = { ...(fica.estoque || sai.estoque || {}), baixado: baixados, em: (fica.estoque || sai.estoque)?.em ?? em };
+
+    /* Pagamento: o do pedido que fica (sem forma, o do outro); a janela pode trocar. Troco conferido com o novo total. */
+    if (convenio) Object.assign(mud, { pag: 'convenio', troco: null });
+    else {
+      const padrao = fica.pag || sai.pag || null;
+      const pedida = corpo.pag == null || corpo.pag === '' ? padrao : String(corpo.pag);
+      if (pedida) {
+        const formas = (await formasPag.doCanal(fica.modo === 'entrega' ? 'entrega' : 'balcao', { c })).map((f) => f.codigo);
+        if (!formas.includes(pedida) && pedida !== fica.pag && pedida !== sai.pag) falhar(400, 'Escolha a forma de pagamento.');
+        let troco = null;
+        if (pedida === 'dinheiro') {
+          troco = corpo.troco !== undefined ? (corpo.troco === null || corpo.troco === '' ? null : numero(corpo.troco)) : trocoSugerido(fica, sai, total);
+          if (troco != null && !(troco >= total)) falhar(400, `O troco é para ${moedaTexto(troco)}, mas o pedido mesclado custa ${moedaTexto(total)}. Altere o valor do troco ou deixe o campo vazio.`);
+        }
+        Object.assign(mud, { pag: pedida, troco });
+      }
+    }
+
+    const registro = {
+      num: sai.num, em, por, itens: sai.itens, total: Number(sai.total), taxa: taxaDe(sai), modo: sai.modo, status: sai.status,
+      pag: sai.pag ?? null, troco: sai.troco ?? null, criadoEm: sai.criadoEm,
+      antes: { total: Number(fica.total), status: fica.status, pag: fica.pag ?? null, troco: fica.troco ?? null, criadoEm: fica.criadoEm },
+    };
+    mud.juntados = [...(fica.juntados || []), registro];
+    const novo = { ...fica, ...mud, status };
+    const { num: _n, status: _s, total: _t, ...dados } = novo;
+    await c.query('UPDATE pedidos SET status = $2, dados = $3, total = $4, telefone = COALESCE(telefone, $5), atualizado_em = now() WHERE num = $1',
+      [fica.num, status, JSON.parse(JSON.stringify(dados)), total, soDigitos(novo.telefone) || null]);
+    /* O que sai: encerrado (cancelado), com a marca de onde foi parar. Nada de caixa: nenhum dos dois estava pago. */
+    const { num: _n2, status: _s2, total: _t2, ...dadosSai } = {
+      ...sai, canceladoEm: em, canceladoPor: por, motivoCancelamento: `Mesclado no pedido #${fica.num}`, statusAntes: sai.status,
+      juntadoNo: { num: fica.num, em, por }, recebendo: undefined, ...(sai.estoque ? { estoque: { ...sai.estoque, passouPara: fica.num } } : {}),
+    };
+    await c.query("UPDATE pedidos SET status = 'cancelado', dados = $2, atualizado_em = now() WHERE num = $1", [sai.num, JSON.parse(JSON.stringify(dadosSai))]);
+    saiu = sai.num;
+    return semEnvio({ ...novo, total });
+  });
+  whatsapp.avisar(pedido, 'mesclado'); // "Juntamos os seus pedidos #1050 e #1051 em um só" (sem celular, não envia)
+  return { ...pedido, mesclou: saiu };
+}
+
+/** Troco sugerido: os dois no dinheiro com troco → a soma (o cliente vai pagar com as duas notas); senão o do pedido que fica */
+function trocoSugerido(fica, sai, total) {
+  const tf = fica.pag === 'dinheiro' && fica.troco ? Number(fica.troco) : null;
+  const ts = sai.pag === 'dinheiro' && sai.troco ? Number(sai.troco) : null;
+  if (tf != null && ts != null && tf + ts >= total) return arred(tf + ts);
+  if (tf != null && tf >= total) return tf;
+  if (ts != null && ts >= total) return ts;
+  return null;
+}
+
 /** Agradece no WhatsApp cada pessoa da mesa que pediu pelo QR e deixou o celular (uma vez cada) */
 function agradecerMesa(fechada, rodadas, cobrar) {
   const vistos = new Set();
@@ -3691,7 +3830,7 @@ module.exports = {
   mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe, pedidoParaImpressao,
   abrirCaixas, fecharUmCaixa, juntarCaixa, vendaRapida, desfazerVendaRapida, corrigirMovimento, redividirComanda,
   venderNaFrente, desfazerVendaFrente, opcoesDesfazerFrente, reservarRecebimento, liberarRecebimento, acrescentarNaConta, acrescentarNaRetirada, tirarAcrescimoRetirada, receberJuntas, dividirPartes,
-  criarPedido, envioJaGravado, rodadaJaGravada, editarPedido, avancarPedido, ajustarPedido, pagarPedido, aCobrar, cancelarPedido, opcoesDevolucao, sairParaEntrega, concluirEntrega,
+  criarPedido, envioJaGravado, rodadaJaGravada, editarPedido, mesclarPedidos, avancarPedido, ajustarPedido, pagarPedido, aCobrar, cancelarPedido, opcoesDevolucao, sairParaEntrega, concluirEntrega,
   lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, servicoNaComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
   buscarCliente, salvarCliente, removerEnderecoCliente, bloquearCliente, desbloquearCliente, excluirCliente, criarClientePelaLoja, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, pedirCodigoCadastro, definirSenhaComCodigo,
 };

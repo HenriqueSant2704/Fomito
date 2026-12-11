@@ -242,6 +242,8 @@ async function avisar(pedido, tipo) {
         : forma ? forma.nome + (pedido.pag === 'dinheiro' && pedido.troco ? `, troco para ${moeda(pedido.troco)}` : '') : '-',
       /* Pronto para retirada (10/12): o que o cliente paga ao chegar, ou que não precisa pagar */
       pagamento_retirada: pagamentoNaRetirada(pedido, aPagar, forma),
+      /* Mesclar pedidos (11/12): "#1050 e #1051", os números que viraram um pedido só */
+      pedidos: Array.isArray(pedido.juntados) && pedido.juntados.length ? [pedido.num, ...pedido.juntados.map((j) => j.num)].map((n) => `#${n}`).join(', ').replace(/, ([^,]*)$/, ' e $1') : `#${pedido.num ?? ''}`,
     });
     await enviar(pedido.telefone, texto + conviteAvaliar(pedido, tipo));
     /* No pedido (entrega e balcão) fica marcada a última mensagem; a mesa não guarda */

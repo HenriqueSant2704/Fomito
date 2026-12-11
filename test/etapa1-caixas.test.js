@@ -224,10 +224,14 @@ test('etapa 1 · busca, períodos, resumo de hoje e exportação sem saldos', { 
     assert.match((await exportar.csv({ periodo: 'personalizado', de: hoje, ate: hoje }, ADMIN)).conteudo, /\(Datas escolhidas\)/, 'o resto do cabeçalho não muda');
   });
 
-  await t.test('repasse para um caixa fechado: "Abra o caixa para fazer o repasse."', async () => {
+  await t.test('repasse para um caixa fechado (pedido do Miguel, 11/12): passa, e o lado fechado fica fora de sessão', async () => {
     const bolsa = await contas.salvar(null, { nome: 'Bolsa de teste', tipo: 'entregador', controlaSessao: true, atendente: true }, 'Dono');
-    await assert.rejects(() => repassarTela({ origem: cofre.id, destino: bolsa.id, valor: 1000 }, ADMIN),
-      (err) => { assert.equal(err.status, 409); assert.equal(err.message, 'Bolsa de teste está fechado. Abra o caixa para fazer o repasse.'); return true; });
+    const r = await repassarTela({ origem: cofre.id, destino: bolsa.id, valor: 1000 }, ADMIN);
+    assert.equal(r.entrada.sessao, null);
+    assert.equal(r.entrada.detalhes?.caixaFechado, true);
+    assert.equal(r.saida.detalhes?.caixaFechado, undefined, 'o cofre não abre e fecha: sem a marca');
+    assert.equal(r.data, require('../src/caixa/dinheiro').hojeDaLoja());
+    await mov.cancelar(r.saida.id, { motivo: 'Só o teste' }, ADMIN); // desfaz os dois lados
   });
 
   await t.test('repasse no fechamento: mensagens com "repasse" e nada muda quando recusa', async () => {

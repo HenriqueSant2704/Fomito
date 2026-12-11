@@ -201,7 +201,7 @@ const valorDaMesaCancelada = (cancelamentos) => (cancelamentos || []).reduce((s,
 async function cancelados(c, { de, ate }) {
   const { rows: peds } = await c.query(`SELECT num, total, modo, dados->>'origem' AS origem, dados->>'canceladoEm' AS em, dados->>'canceladoPor' AS por,
       dados->>'motivoCancelamento' AS motivo, dados->>'cliente' AS cliente, dados->'ajusteValor' AS "ajusteValor", dados->'ajustePedido' AS "ajustePedido" FROM pedidos
-    WHERE status = 'cancelado' AND atualizado_em >= $1::date - 2`, [de]);
+    WHERE status = 'cancelado' AND NOT (dados ? 'juntadoNo') AND atualizado_em >= $1::date - 2`, [de]); // mesclado em outro pedido (11/12) não é cancelamento
   const { rows: cmds } = await c.query(`SELECT numero, mesa, dados->'cancelada' AS cancelada, dados->'cancelamentos' AS cancelamentos FROM comandas
     WHERE dados ? 'cancelada' AND fechada_em >= $1::date - 2`, [de]);
   const lista = [];
@@ -363,4 +363,4 @@ async function doPeriodo(p, { caixas = null, ateMinuto = null, c = db } = {}) {
   return calcular(await carregar(p, c), { caixas, ateMinuto });
 }
 
-module.exports = { doPeriodo, carregar, calcular, descontosDevolvidos, pagamentosDoPeriodo, numeros, porDia, porHora, minutoDoDia, diasEntre, canalDe, CANAIS, media, c100 };
+module.exports = { doPeriodo, carregar, calcular, descontosDevolvidos, cancelados, pagamentosDoPeriodo, numeros, porDia, porHora, minutoDoDia, diasEntre, canalDe, CANAIS, media, c100 };

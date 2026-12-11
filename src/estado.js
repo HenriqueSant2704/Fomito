@@ -31,6 +31,9 @@ const pedidoParaCliente = (r) => {
   if (p.desfeita) p.desfeita = { em: p.desfeita.em, ...(p.desfeita.devolucao ? { devolucao: true } : {}) };
   if (p.ajusteValor) p.ajusteValor = { total: p.ajusteValor.total, cobrado: p.ajusteValor.cobrado, diferenca: p.ajusteValor.diferenca };
   if (p.ajustePedido) p.ajustePedido = { tipo: p.ajustePedido.tipo, valor: p.ajustePedido.valor, ...(p.ajustePedido.percentual ? { percentual: p.ajustePedido.percentual } : {}) };
+  /* Mesclar pedidos (11/12): o cliente vê qual pedido entrou em qual; quem mesclou fica com a equipe */
+  if (p.juntadoNo) p.juntadoNo = { num: p.juntadoNo.num, em: p.juntadoNo.em };
+  if (Array.isArray(p.juntados)) p.juntados = p.juntados.map((j) => ({ num: j.num, em: j.em }));
   return p;
 };
 /* Motoboy e atendente que não vê o caixa da devolução: sem o caixa, o nome do caixa e o lançamento do estorno.
