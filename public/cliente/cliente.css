@@ -572,6 +572,8 @@ button.anterior:hover { border-color: var(--roxo-medio); }
 /* Passo 2 da janelinha: celular escolhido + nome (cadastro rápido) */
 .entrada__novo { display: flex; flex-direction: column; gap: 12px; }
 .entrada__tel-escolhido { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-radius: var(--raio-md); background: var(--roxo-claro); color: var(--roxo); font-weight: 700; font-size: 15px; }
+.entrada__bloqueado { display: flex; flex-direction: column; gap: 8px; }
+.entrada__bloqueado .pequeno { margin: 0; }
 
 /* Meu perfil */
 .perfil { gap: 16px; }

@@ -523,6 +523,22 @@ CREATE INDEX IF NOT EXISTS comandas_recebido_junto ON comandas ((dados->'recebid
 -- (src/caixa/vendas.js, preparos), sem varrer a tabela inteira.
 CREATE INDEX IF NOT EXISTS comandas_aberta_em ON comandas (aberta_em DESC);
 
+-- BLOQUEAR E EXCLUIR CLIENTE (11/12, pedido do 3 Irmãos). Menu Clientes › ficha do cliente.
+-- bloqueio = { motivo, por, em }: o cliente bloqueado não entra no app nem faz pedido de entrega ou retirada por ele.
+-- Vazio = cliente ativo. O motivo fica só no painel; o cliente vê que o cadastro está bloqueado e o contato da loja.
+ALTER TABLE clientes ADD COLUMN IF NOT EXISTS bloqueio jsonb;
+-- Excluir apaga o cadastro (nome, senha, endereços, CPF), mas os pedidos, as mesas, o caixa e o faturamento continuam
+-- com o nome e o celular da hora do pedido. Uma cópia do cadastro excluído fica aqui (sem a senha), com o motivo e quem excluiu.
+CREATE TABLE IF NOT EXISTS clientes_excluidos (
+  id           serial PRIMARY KEY,
+  telefone     text NOT NULL,
+  nome         text NOT NULL,
+  cadastro     jsonb NOT NULL,
+  motivo       text NOT NULL,
+  por          text,
+  excluido_em  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS clientes_excluidos_tel ON clientes_excluidos (telefone);
 -- NOTIFICAÇÕES PUSH (11/12, decisão do Miguel): o andamento do pedido chega no celular do cliente e os avisos da equipe
 -- (pedido novo, mesa, conta, entrega pronta) chegam mesmo com o Fomito fechado. Regras em src/push.js.
 -- push_config: o par de chaves do servidor (VAPID), criado sozinho na primeira vez e nunca trocado.

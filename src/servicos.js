@@ -949,6 +949,7 @@ async function criarPedido(corpo, { equipe = false, dispositivo = null, cliente 
      Nome, celular e endereço saem da CONTA dele no servidor, não do que o navegador mandou. */
   if (!equipe) {
     if (!cliente) throw Object.assign(erro(401, 'Para finalizar, identifique-se com o celular e o nome.'), { codigo: 'identificar' });
+    if (cliente.bloqueio) throw erroBloqueado(); // cliente bloqueado pela loja (menu Clientes): não pede pelo app
     corpo = { ...corpo, telefone: cliente.telefone, cliente: cliente.nome };
     if (corpo.modo !== 'retirada') {
       const end = (cliente.enderecos || []).map(limparEndereco).find((e) => e.id === Number(corpo.enderecoId));
@@ -3274,7 +3275,8 @@ async function buscarCliente(telefone) {
   if (tel.length < 10) falhar(400, 'Digite o celular com DDD.');
   const { rows } = await db.query('SELECT * FROM clientes WHERE telefone = $1', [tel]);
   if (!rows[0]) return null;
-  return { telefone: tel, nome: rows[0].nome, enderecos: rows[0].enderecos.map(limparEndereco), convenio: !!rows[0].convenio?.ativo };
+  return { telefone: tel, nome: rows[0].nome, enderecos: rows[0].enderecos.map(limparEndereco), convenio: !!rows[0].convenio?.ativo,
+    ...(rows[0].bloqueio ? { bloqueado: { motivo: rows[0].bloqueio.motivo, em: rows[0].bloqueio.em } } : {}) }; // Lançar pedido: aviso para a equipe
 }
 
 /* ---------- Entrar como cliente (janelinha "Quem é você?", ajustes 66 e 72) ----------
@@ -3302,8 +3304,10 @@ const telDoCliente = (telefone) => {
 /** Digitou o celular: diz se tem cadastro, o nome e se já tem senha */
 async function conferirCelular(telefone) {
   const tel = telDoCliente(telefone);
-  const { rows } = await db.query('SELECT nome, senha_hash FROM clientes WHERE telefone = $1', [tel]);
+  const { rows } = await db.query('SELECT nome, senha_hash, bloqueio FROM clientes WHERE telefone = $1', [tel]);
   if (!rows[0]) return { cadastrado: false };
+  /* Bloqueado pela loja: o app mostra o aviso com o contato da loja (sem o nome e sem o motivo) */
+  if (rows[0].bloqueio) return { cadastrado: true, bloqueado: true, mensagem: BLOQUEADO_TEXTO };
   /* Só o primeiro nome: quem digita um celular qualquer não descobre o nome completo do dono (o resto vem depois da senha) */
   return { cadastrado: true, nome: String(rows[0].nome || '').trim().split(/\s+/)[0], temSenha: !!rows[0].senha_hash };
 }
@@ -3327,6 +3331,7 @@ async function entrarCliente({ telefone, nome, senha, codigo }, { ip, reservarCo
   const { rows } = await db.query('SELECT * FROM clientes WHERE telefone = $1', [tel]);
   const cli = rows[0];
   if (cli) {
+    if (cli.bloqueio) throw erroBloqueado();
     if (!cli.senha_hash) falhar(409, 'Primeiro acesso: crie sua senha com o código enviado para o seu WhatsApp.');
     const rede = marcaDoIp(ip);
     const travas = travasVigentes(cli.erros_senha);
@@ -3428,8 +3433,9 @@ async function mandarCodigo(mapa, tel, para, origem) {
 }
 async function pedirCodigoSenha(telefone, origem = {}) {
   const tel = telDoCliente(telefone);
-  const { rows } = await db.query('SELECT 1 FROM clientes WHERE telefone = $1', [tel]);
+  const { rows } = await db.query('SELECT bloqueio FROM clientes WHERE telefone = $1', [tel]);
   if (!rows[0]) falhar(404, 'Este celular não tem cadastro. Faça o cadastro com nome e senha.');
+  if (rows[0].bloqueio) throw erroBloqueado(); // não gasta código nem WhatsApp com quem não pode entrar
   return mandarCodigo(codigosSenha, tel, 'criar a senha', origem);
 }
 /* Cadastro com código (07/12, decisão do dono): o celular SEM cadastro recebe o código para criar a conta (entrarCliente).
@@ -3448,6 +3454,8 @@ async function pedirCodigoCadastro(telefone, origem = {}) {
 async function definirSenhaComCodigo({ telefone, codigo, senha }) {
   const tel = telDoCliente(telefone);
   const nova = lerSenha(senha);
+  const { rows: [antes] } = await db.query('SELECT bloqueio FROM clientes WHERE telefone = $1', [tel]);
+  if (antes?.bloqueio) throw erroBloqueado(); // criar a senha já entra na conta
   usarCodigo(codigosSenha, tel, codigo);
   /* 1º acesso (o cadastro não tinha senha: a loja ou a mesa criou): o código prova que o celular é desta pessoa, e o
      histórico do cadastro passa a aparecer inteiro (conta_desde vazio). "Esqueci a senha" não muda o que a conta vê.
@@ -3509,6 +3517,7 @@ async function confirmarTrocaTelefone(tel, codigo) {
 /** O cadastro como o celular do cliente vê (sem os aparelhos de cada endereço) */
 const clienteParaTela = (c, expiraEm) => (c ? {
   telefone: c.telefone, nome: c.nome, enderecos: (c.enderecos || []).map(limparEndereco), convenio: !!c.convenio?.ativo, ...(expiraEm ? { expiraEm } : {}),
+  ...(c.bloqueio ? { bloqueado: true } : {}), // bloqueado pela loja: o app avisa ao finalizar (o motivo não vai)
 } : null);
 
 function lerEndereco(e = {}) {
@@ -3575,6 +3584,58 @@ async function removerEnderecoCliente(telefone, enderecoId) {
     if (resto.length === lista.length) falhar(404, 'Esse endereço não está mais no cadastro.');
     await c.query('UPDATE clientes SET enderecos = $2 WHERE telefone = $1', [tel, JSON.stringify(resto)]);
     return { telefone: tel, nome: rows[0].nome, enderecos: resto.map(limparEndereco) };
+  });
+}
+
+/* ---------- Bloquear e excluir cliente (menu Clientes › ficha, 11/12) ----------
+   BLOQUEAR: o cliente continua cadastrado, com todo o histórico, mas não entra no app nem faz pedido de entrega ou
+   retirada por ele (o servidor recusa; o app mostra o aviso com o contato da loja). A loja continua podendo lançar pedido
+   para ele pelo painel. Desbloquear volta tudo como era. O motivo e quem fez ficam no cadastro (clientes.bloqueio).
+   EXCLUIR: apaga o cadastro (nome, senha, endereços, CPF). Os pedidos, as mesas, o caixa e o faturamento NÃO mudam: cada
+   pedido guarda o nome e o celular da hora. Uma cópia do cadastro (sem a senha) vai para clientes_excluidos, com o motivo
+   e quem excluiu. Recusa quando apagar perderia algo: convênio ativo ou com valor em aberto (ou crédito), pedido em
+   andamento ou cliente bloqueado (excluir tiraria o bloqueio: o celular poderia criar uma conta nova e pedir). */
+const BLOQUEADO_TEXTO = 'Este cadastro está bloqueado para pedidos pelo app. Para fazer um pedido, fale com a loja.';
+const erroBloqueado = () => Object.assign(erro(403, BLOQUEADO_TEXTO), { codigo: 'bloqueado' });
+const lerMotivo = (v, acao) => {
+  const m = texto(v, 200);
+  if (m.length < 3) falhar(400, `Escreva o motivo para ${acao} o cliente.`);
+  return m;
+};
+async function bloquearCliente(telefone, { motivo } = {}, por) {
+  const tel = soDigitos(telefone);
+  const m = lerMotivo(motivo, 'bloquear');
+  const bloqueio = { motivo: m, por: texto(por, 80) || '', em: Date.now() };
+  const { rows: [cli] } = await db.query('UPDATE clientes SET bloqueio = $2 WHERE telefone = $1 RETURNING telefone, nome', [tel, bloqueio]);
+  if (!cli) falhar(404, 'Cliente não encontrado.');
+  return { telefone: cli.telefone, nome: cli.nome, bloqueio };
+}
+async function desbloquearCliente(telefone) {
+  const tel = soDigitos(telefone);
+  const { rows: [cli] } = await db.query('UPDATE clientes SET bloqueio = NULL WHERE telefone = $1 RETURNING telefone, nome', [tel]);
+  if (!cli) falhar(404, 'Cliente não encontrado.');
+  return { telefone: cli.telefone, nome: cli.nome, bloqueio: null };
+}
+async function excluirCliente(telefone, { motivo } = {}, por) {
+  const tel = soDigitos(telefone);
+  const m = lerMotivo(motivo, 'excluir');
+  return db.tx(async (c) => {
+    const { rows: [cli] } = await c.query('SELECT * FROM clientes WHERE telefone = $1 FOR UPDATE', [tel]);
+    if (!cli) falhar(404, 'Cliente não encontrado. Ele pode já ter sido excluído.');
+    if (cli.bloqueio) falhar(409, 'Este cliente está bloqueado. Excluir apagaria o bloqueio, e o celular poderia criar outra conta e voltar a pedir. Para impedir os pedidos, mantenha bloqueado; para excluir, desbloqueie antes.');
+    if (cli.convenio?.ativo) falhar(409, 'Este cliente tem convênio ativo. Desative o convênio na ficha (ou em Convênios) antes de excluir.');
+    if (cli.convenio) {
+      const { devido } = await movimentosConvenio(c, tel);
+      if (devido > 0.005) falhar(409, `Este cliente ainda deve ${moedaTexto(devido)} no convênio. Receba ou acerte o valor em Convênios antes de excluir.`);
+      if (devido < -0.005) falhar(409, `Este cliente tem ${moedaTexto(-devido)} de crédito no convênio. Acerte o crédito em Convênios antes de excluir.`);
+    }
+    const { rows: andando } = await c.query("SELECT num FROM pedidos WHERE telefone = $1 AND status NOT IN ('concluido', 'cancelado') ORDER BY num LIMIT 3", [tel]);
+    if (andando.length) falhar(409, `Este cliente tem pedido em andamento (${andando.map((p) => `#${p.num}`).join(', ')}). Conclua ou cancele o pedido antes de excluir.`);
+    const { senha_hash: _s, erros_senha: _e, ...cadastro } = cli;
+    await c.query('INSERT INTO clientes_excluidos (telefone, nome, cadastro, motivo, por) VALUES ($1, $2, $3, $4, $5)', [tel, cli.nome, cadastro, m, texto(por, 80) || '']);
+    await c.query('DELETE FROM clientes WHERE telefone = $1', [tel]);
+    await c.query('DELETE FROM push_inscricoes WHERE telefone = $1', [tel]); // as notificações do pedido param nos aparelhos dele
+    return { telefone: tel, nome: cli.nome, excluido: true };
   });
 }
 
@@ -3956,5 +4017,5 @@ module.exports = {
   venderNaFrente, desfazerVendaFrente, opcoesDesfazerFrente, reservarRecebimento, liberarRecebimento, acrescentarNaConta, acrescentarNaRetirada, tirarAcrescimoRetirada, receberJuntas, dividirPartes,
   criarPedido, envioJaGravado, rodadaJaGravada, editarPedido, mesclarPedidos, avancarPedido, ajustarPedido, pagarPedido, aCobrar, cancelarPedido, opcoesDevolucao, sairParaEntrega, concluirEntrega,
   lancarNaComanda, entrarNaComanda, liberarParaEquipe, trocarPalavra, statusRodada, pedirConta, fecharComanda, receberParte, dividirItemComanda, servicoNaComanda, tirarItemComanda, cancelarRodada, cancelarComanda,
-  buscarCliente, salvarCliente, removerEnderecoCliente, criarClientePelaLoja, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, pedirCodigoCadastro, definirSenhaComCodigo,
+  buscarCliente, salvarCliente, removerEnderecoCliente, bloquearCliente, desbloquearCliente, excluirCliente, criarClientePelaLoja, entrarCliente, clienteParaTela, trocarNomeCliente, pedirCodigoTroca, confirmarTrocaTelefone, conferirCelular, pedirCodigoSenha, pedirCodigoCadastro, definirSenhaComCodigo,
 };
