@@ -425,6 +425,12 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
 .folha--lado { --largura: 440px; height: 100%; max-height: none; border-radius: 0; display: flex; flex-direction: column; gap: 18px; animation: entrarLado .22s ease; }
 @keyframes entrarLado { from { transform: translateX(30px); opacity: 0; } to { transform: none; opacity: 1; } }
 .ficha-bloco { display: flex; flex-direction: column; gap: 8px; padding-top: 16px; border-top: 1px solid var(--borda); }
+/* Bloquear e excluir cliente (11/12) */
+.aviso--bloqueado { background: var(--vermelho-claro); border-color: transparent; color: var(--vermelho-escuro); align-items: center; }
+.aviso--bloqueado .ic { color: var(--vermelho-escuro); }
+.aviso--bloqueado b { color: var(--vermelho-escuro); }
+.ficha-cadastro__linha { display: flex; gap: 12px; align-items: center; padding: 10px; border: 1px solid var(--borda); border-radius: var(--raio-md); }
+.ficha-cadastro__linha .btn { flex: none; }
 .mini-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .mini-kpis div { background: var(--superficie-2); border-radius: var(--raio-md); padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
 .mini-kpis strong { font-family: var(--fonte-marca); font-size: 18px; font-variant-numeric: tabular-nums; }

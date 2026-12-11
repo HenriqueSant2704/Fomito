@@ -462,6 +462,23 @@ r.post('/clientes/novo', exigirPode('tela.clientes', 'tela.frente'), gravaClient
 }));
 /* Remover um endereço salvo do cliente (ficha do cliente). Editar e somar endereço usam o POST /clientes. */
 r.delete('/clientes/:telefone/enderecos/:id', exigirPode('tela.clientes'), gravaClientes((req) => s.removerEnderecoCliente(req.params.telefone, req.params.id)));
+/* Bloquear e excluir cliente (11/12): só com "Bloquear e excluir cliente" (o administrador tem; o atendente, se liberado).
+   Bloqueado não entra no app nem pede por ele. Excluir apaga o cadastro; pedidos, caixa e faturamento ficam como estão. */
+r.post('/clientes/:telefone/bloquear', exigirPode('clientes.gerenciar'), gravaClientes(async (req) => {
+  const feito = await s.bloquearCliente(req.params.telefone, req.body || {}, nome(req));
+  require('./estado').limparCacheClientes();
+  return feito;
+}));
+r.post('/clientes/:telefone/desbloquear', exigirPode('clientes.gerenciar'), gravaClientes(async (req) => {
+  const feito = await s.desbloquearCliente(req.params.telefone);
+  require('./estado').limparCacheClientes();
+  return feito;
+}));
+r.post('/clientes/:telefone/excluir', exigirPode('clientes.gerenciar'), gravaClientes(async (req) => {
+  const feito = await s.excluirCliente(req.params.telefone, req.body || {}, nome(req));
+  require('./estado').limparCacheClientes();
+  return feito;
+}));
 /* Histórico de pedidos de um cliente (os 40 últimos) */
 r.get('/clientes/:telefone/historico', exigirPode('tela.clientes'), ok(async (req) => {
   const { rows } = await db.query(

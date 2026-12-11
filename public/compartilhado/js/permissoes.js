@@ -61,6 +61,7 @@
     { chave: "convenios.gerenciar", nome: "Criar e editar convênios, retirar pedido do convênio", grupo: "gestao" },
     { chave: "estoque.gerenciar", nome: "Excluir item e fornecedor, cancelar compra, modo do estoque", grupo: "gestao" },
     { chave: "clientes.reativacao", nome: "Mensagem a clientes sumidos", grupo: "gestao" },
+    { chave: "clientes.gerenciar", nome: "Bloquear e excluir cliente", grupo: "gestao" },
     { chave: "avaliacoes.ocultar", nome: "Ocultar comentário de avaliação", grupo: "gestao" },
   ];
 

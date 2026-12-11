@@ -56,7 +56,7 @@ function filtroCli() {
   if (!COLUNAS_CLIENTES[filtroCliAtual.ordem]) Object.assign(filtroCliAtual, { ordem: "gasto", sentido: "desc" });
   if (!["asc", "desc"].includes(filtroCliAtual.sentido)) filtroCliAtual.sentido = COLUNAS_CLIENTES[filtroCliAtual.ordem].primeiro;
   if (!["clientes", "reativar"].includes(filtroCliAtual.aba)) filtroCliAtual.aba = "clientes";
-  if (filtroCliAtual.segmento !== "todos" && filtroCliAtual.segmento !== "convenio" && !SEGMENTOS[filtroCliAtual.segmento]) filtroCliAtual.segmento = "todos";
+  if (!["todos", "convenio", "bloqueado"].includes(filtroCliAtual.segmento) && !SEGMENTOS[filtroCliAtual.segmento]) filtroCliAtual.segmento = "todos";
   return filtroCliAtual;
 }
 const mudarFiltroCli = (mudanca) => {
@@ -95,6 +95,8 @@ function numerosClientes(todos) {
 const escCli = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 const tagSegmento = (s) => (SEGMENTOS[s] ? `<span class="tag tag--${SEGMENTOS[s].cor}" title="${SEGMENTOS[s].dica}">${SEGMENTOS[s].nome}</span>` : "");
 const primeiroNomeCli = (n) => String(n || "").split(/\s+/)[0];
+/** "Desde 11/12/2026 às 14:30" (bloqueio.em) */
+const quandoBloqueio = (b) => (b?.em ? `Desde ${new Date(b.em).toLocaleDateString("pt-BR")} às ${new Date(b.em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : "Bloqueado");
 
 /* ---------- 1. ABA CLIENTES ---------- */
 function kpisClientes(todos) {
@@ -125,7 +127,7 @@ function linhaCliente(c) {
       <td data-rotulo="Cliente"><div class="cli-nome" style="--cor:${SEGMENTOS[c.segmento]?.ponto || "var(--texto-fraco)"}">
         <span class="avatar cliente-linha__avatar">${iniciais(c.nome)}</span>
         <span class="cli-nome__texto">
-          <span class="cli-nome__linha"><b class="cli-nome__nome" title="${escCli(c.nome)}">${escCli(c.nome)}</b>${tagSegmento(c.segmento)}${c.convenio?.ativo ? `<span class="tag tag--laranja">Convênio</span>` : ""}</span>
+          <span class="cli-nome__linha"><b class="cli-nome__nome" title="${escCli(c.nome)}">${escCli(c.nome)}</b>${tagSegmento(c.segmento)}${c.convenio?.ativo ? `<span class="tag tag--laranja">Convênio</span>` : ""}${c.bloqueio ? `<span class="tag tag--vermelho" title="Bloqueado para pedidos pelo app">Bloqueado</span>` : ""}</span>
           <span class="pequeno fraco num">${Fomito.clientes.formatarTelefone(c.telefone)}</span>
         </span>
       </div></td>
@@ -142,7 +144,7 @@ function blocoListaClientes(todos) {
   const digitos = Fomito.clientes.soDigitos(buscaClientes);
   const conta = (s) => todos.filter((c) => c.segmento === s).length;
   const filtrados = todos
-    .filter((c) => f.segmento === "todos" || (f.segmento === "convenio" ? c.convenio?.ativo : c.segmento === f.segmento))
+    .filter((c) => f.segmento === "todos" || (f.segmento === "convenio" ? c.convenio?.ativo : f.segmento === "bloqueado" ? c.bloqueio : c.segmento === f.segmento))
     .filter((c) => !termo || Fomito.paraBusca(c.nome).includes(termo) || (digitos && c.telefone.includes(digitos)));
   const lista = ordenarClientes(filtrados, f.ordem, f.sentido);
   const mostrar = lista.slice(0, limiteClientes);
@@ -151,6 +153,7 @@ function blocoListaClientes(todos) {
     ["todos", "Todos", todos.length, "var(--roxo)"],
     ...["fiel", "novo", "ativo", "risco", "sumido", "sem"].map((s) => [s, SEGMENTOS[s].plural, conta(s), SEGMENTOS[s].ponto]),
     ["convenio", "Convênio", todos.filter((c) => c.convenio?.ativo).length, "var(--laranja)"],
+    ["bloqueado", "Bloqueados", todos.filter((c) => c.bloqueio).length, "var(--vermelho-escuro)"],
   ].filter(([id, , n]) => id === "todos" || id === f.segmento || n);
   return `
     <section class="card painel-card cli-card">
@@ -461,9 +464,19 @@ async function abrirCliente(telefone) {
     camada.innerHTML = `
     <div class="folha folha--lado">
       <div class="folha__topo">
-        <div class="linha gap-12"><span class="avatar">${iniciais(c.nome)}</span><div class="pilha gap-2"><h2>${escCli(c.nome)}</h2><span class="linha gap-6">${tagSegmento(c.segmento)}<span class="pequeno suave">cliente desde ${c.desde}</span></span></div></div>
+        <div class="linha gap-12"><span class="avatar">${iniciais(c.nome)}</span><div class="pilha gap-2"><h2>${escCli(c.nome)}</h2><span class="linha gap-6">${tagSegmento(c.segmento)}${c.bloqueio ? `<span class="tag tag--vermelho">Bloqueado</span>` : ""}<span class="pequeno suave">cliente desde ${c.desde}</span></span></div></div>
         <button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button>
       </div>
+
+      ${c.bloqueio ? `
+      <div class="aviso aviso--bloqueado">${icone("cadeado", "ic--sm")}
+        <div class="pilha gap-2 flex-1 min-0">
+          <b>Bloqueado para pedidos pelo app</b>
+          <span>${escCli(quandoBloqueio(c.bloqueio))}${c.bloqueio.por ? `, por ${escCli(c.bloqueio.por)}` : ""}. Motivo: ${escCli(c.bloqueio.motivo)}</span>
+          <span class="pequeno">O cliente não consegue entrar no app nem pedir entrega ou retirada. A loja ainda pode lançar pedido para ele pelo painel.</span>
+        </div>
+        ${pode("clientes.gerenciar") ? `<button class="btn btn--contorno btn--sm" data-ficha-desbloquear>Desbloquear</button>` : ""}
+      </div>` : ""}
 
       <div class="mini-kpis">
         <div><span class="pequeno suave">Pedidos</span><strong>${c.pedidos}</strong></div>
@@ -507,6 +520,23 @@ async function abrirCliente(telefone) {
             </div>${p.status === "cancelado" && p.motivo ? `<span class="pequeno texto-perigo" style="margin:-4px 0 6px">Motivo: ${escCli(p.motivo)}</span>` : ""}`).join("") || `<p class="pequeno fraco">Nenhum pedido registrado.</p>`}
         </div>
       </div>
+
+      ${pode("clientes.gerenciar") ? `
+      <div class="ficha-bloco ficha-cadastro">
+        <span class="rotulo">Bloquear ou excluir</span>
+        <div class="ficha-cadastro__linha">
+          <div class="pilha gap-2 flex-1 min-0"><span class="forte">${c.bloqueio ? "Desbloquear cliente" : "Bloquear cliente"}</span>
+            <span class="pequeno suave">${c.bloqueio ? "O cliente volta a entrar no app e a fazer pedidos normalmente." : "O cliente não consegue mais entrar no app nem fazer pedidos por ele. O histórico fica guardado e você pode desbloquear quando quiser."}</span></div>
+          ${c.bloqueio
+            ? `<button class="btn btn--contorno btn--sm" data-ficha-desbloquear>Desbloquear</button>`
+            : `<button class="btn btn--contorno btn--sm btn--perigo-texto" data-ficha-bloquear>${icone("cadeado", "ic--sm")} Bloquear</button>`}
+        </div>
+        <div class="ficha-cadastro__linha">
+          <div class="pilha gap-2 flex-1 min-0"><span class="forte">Excluir cliente</span>
+            <span class="pequeno suave">Apaga o cadastro (nome, senha, endereços e CPF). Os pedidos já feitos, o caixa e o faturamento continuam iguais.</span></div>
+          <button class="btn btn--contorno btn--sm btn--perigo-texto" data-ficha-excluir>${icone("lixo", "ic--sm")} Excluir</button>
+        </div>
+      </div>` : ""}
     </div>`;
     const folha = camada.querySelector(".folha");
     if (folha) folha.scrollTop = rolagem;
@@ -556,10 +586,63 @@ async function abrirCliente(telefone) {
       toast(`Endereço “${e.apelido}” removido`, "check");
     } catch (err) { toast(err.message, "info"); }
   };
+  /* Bloquear, desbloquear e excluir (11/12): o motivo é obrigatório e fica com o nome de quem fez */
+  const nomeCli = escCli(primeiroNomeCli(c.nome));
+  const naoDeu = (titulo, msg) => Fomito.dialogo({ titulo, texto: escCli(msg), confirmar: "Entendi", cancelar: "" });
+  const bloquear = async () => {
+    const r = await Fomito.dialogo({
+      titulo: `Bloquear ${nomeCli}?`,
+      texto: `${nomeCli} não vai mais conseguir entrar no app nem fazer pedidos de entrega ou retirada por ele. No app, aparece o aviso de que o cadastro está bloqueado e o telefone da loja para falar com vocês.<br><br>O motivo fica só aqui no painel: o cliente não vê. Você pode desbloquear quando quiser.`,
+      campos: [{ id: "motivo", rotulo: "Motivo do bloqueio", tipo: "textarea", obrigatorio: true, placeholder: "Ex.: pedido trote, não pagou a entrega", validar: (v) => (v.length < 3 ? "Escreva o motivo (pelo menos 3 letras)." : "") }],
+      confirmar: "Bloquear cliente", perigo: true,
+    });
+    if (!r) return;
+    try {
+      const feito = await Fomito.acao("POST", `/clientes/${c.telefone}/bloquear`, { motivo: r.motivo });
+      c = { ...c, bloqueio: feito.bloqueio };
+      desenhar();
+      renderClientes(); // a lista já veio atualizada (Fomito.acao busca o estado)
+      toast(`Cadastro de ${primeiroNomeCli(c.nome)} bloqueado. Não dá mais para pedir pelo app.`, "check");
+    } catch (err) { naoDeu("Não foi possível bloquear", err.message); }
+  };
+  const desbloquear = async () => {
+    const ok = await Fomito.confirmar(`Desbloquear ${nomeCli}?`, `${nomeCli} volta a entrar no app e a fazer pedidos normalmente.`, "Desbloquear", false);
+    if (!ok) return;
+    try {
+      await Fomito.acao("POST", `/clientes/${c.telefone}/desbloquear`);
+      c = { ...c, bloqueio: null };
+      desenhar();
+      renderClientes(); // a lista já veio atualizada (Fomito.acao busca o estado)
+      toast(`Cadastro de ${primeiroNomeCli(c.nome)} desbloqueado. Já pode pedir pelo app.`, "check");
+    } catch (err) { naoDeu("Não foi possível desbloquear", err.message); }
+  };
+  const excluir = async () => {
+    /* O que dá para saber aqui já avisa antes de pedir o motivo (o servidor confere tudo de novo, inclusive o saldo do convênio) */
+    if (c.bloqueio) return naoDeu("Desbloqueie antes de excluir", "Este cliente está bloqueado. Excluir apagaria o bloqueio, e o celular poderia criar outra conta e voltar a pedir. Para impedir os pedidos, mantenha bloqueado; para excluir mesmo assim, desbloqueie antes.");
+    if (c.convenio?.ativo) return naoDeu("Desative o convênio antes", "Este cliente tem convênio ativo. Desative o convênio (botão Editar, no bloco Convênio) antes de excluir.");
+    const r = await Fomito.dialogo({
+      titulo: `Excluir ${nomeCli}?`,
+      texto: `O cadastro de <b>${escCli(c.nome)}</b>, celular ${Fomito.clientes.formatarTelefone(c.telefone)}, sai da lista de clientes: nome, senha, endereços e CPF são apagados.<br><br>`
+        + (c.pedidos ? `<b>Não muda:</b> ${c.pedidos === 1 ? "o pedido já feito" : `os ${c.pedidos} pedidos já feitos`}, o caixa, os relatórios e o faturamento. Eles continuam com o nome e o celular da hora do pedido.<br><br>` : "")
+        + `Se esse celular fizer um cadastro novo depois, ele começa do zero. Para só impedir os pedidos, use <b>Bloquear</b>.`,
+      campos: [{ id: "motivo", rotulo: "Motivo da exclusão", tipo: "textarea", obrigatorio: true, placeholder: "Ex.: cadastro repetido, o cliente pediu", validar: (v) => (v.length < 3 ? "Escreva o motivo (pelo menos 3 letras)." : "") }],
+      confirmar: "Excluir cliente", perigo: true,
+    });
+    if (!r) return;
+    try {
+      await Fomito.acao("POST", `/clientes/${c.telefone}/excluir`, { motivo: r.motivo });
+      camada.remove();
+      renderClientes();
+      toast(`Cadastro de ${primeiroNomeCli(c.nome)} excluído. Os pedidos continuam no histórico.`, "check");
+    } catch (err) { naoDeu("Não foi possível excluir", err.message); }
+  };
   desenhar();
   document.body.appendChild(camada);
   camada.addEventListener("click", (e) => {
     if (e.target === camada || e.target.closest("[data-fechar]")) return camada.remove();
+    if (e.target.closest("[data-ficha-bloquear]")) return bloquear();
+    if (e.target.closest("[data-ficha-desbloquear]")) return desbloquear();
+    if (e.target.closest("[data-ficha-excluir]")) return excluir();
     const alvo = (sel) => e.target.closest(sel);
     if (alvo("[data-ficha-novo-end]")) return abrirForm({ id: null, ...END_FICHA_VAZIO, apelido: c.enderecos.length ? "" : "Casa" });
     if (alvo("[data-ficha-editar-end]")) {
