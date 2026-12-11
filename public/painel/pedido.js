@@ -481,13 +481,13 @@ function janelaMesclar(num, comNum = null) {
   (form.querySelector("input[name=mesclarCom]:checked") || form.querySelector("input[name=mesclarCom]"))?.focus();
 }
 
-/* Cartão do quadro (11/12, pedido do Miguel): botão "Mesclar" junto do Pagamento e do Iniciar, quando o mesmo cliente
+/* Cartão do quadro (11/12, pedido do Miguel): botão só com o ícone de mesclar junto do Pagamento e do Iniciar, quando o mesmo cliente
    (mesmo celular) tem outro pedido aberto. Com um só, a janela já abre com ele escolhido. */
 function botaoMesclar(p) {
   const { mesmo } = candidatosMesclar(p);
   if (!mesmo.length) return "";
   const nums = mesmo.map((o) => `#${o.num}`).join(", ");
-  return `<button class="btn btn--contorno btn--sm btn-mesclar" data-mesclar="${p.num}" data-mesclar-com="${mesmo.length === 1 ? mesmo[0].num : ""}" aria-label="Mesclar o pedido ${p.num} com ${nums}" title="Este cliente tem outro pedido aberto (${nums}). Juntar num pedido só">${icone("mesclar", "ic--sm")} Mesclar</button>`;
+  return `<button class="btn-icone btn-mesclar" data-mesclar="${p.num}" data-mesclar-com="${mesmo.length === 1 ? mesmo[0].num : ""}" aria-label="Mesclar o pedido ${p.num} com ${nums}" title="Este cliente tem outro pedido aberto (${nums}). Juntar num pedido só">${icone("mesclar", "ic--sm")}</button>`;
 }
 
 /* ---------- 2. LANÇAR PEDIDO (entrega, retirada ou mesa) ----------
