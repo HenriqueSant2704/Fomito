@@ -106,6 +106,9 @@ window.Fomito = window.Fomito || {};
   /** Painel: troca os itens (e o pagamento) de um pedido que ainda está em Novos */
   const editar = async (num, dados) => completar(await Fomito.acao("POST", `/pedidos/${num}/editar`, dados));
 
+  /** Painel: mescla dois pedidos do mesmo cliente num só (Miguel, 11/12). { com, pag, troco }. Volta o pedido que ficou. */
+  const mesclar = async (num, dados) => completar(await Fomito.acao("POST", `/pedidos/${num}/mesclar`, dados));
+
   /** Painel: cancela o pedido com o motivo (vai para o cliente no WhatsApp; fica registrado quem cancelou) */
   /* caixa: de onde sai a devolução de hoje, quando o pedido foi pago num caixa que já fechou ("Devolver de") */
   const cancelar = (num, motivo, caixa = null) => Fomito.acao("POST", `/pedidos/${num}/cancelar`, { motivo, ...(caixa ? { caixa } : {}) });
@@ -140,5 +143,5 @@ window.Fomito = window.Fomito || {};
   /* Design (lote 1): nome do status para a equipe. Pedido finalizado é "Concluído"; "Entregue" só na entrega com motoboy */
   const nomeStatus = (status, modo) => (status === "concluido" && modo === "entrega" ? "Entregue" : STATUS[status]?.nome || "");
 
-  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, editar, avancar, ajustar, pagar, cancelar, sairParaEntrega, concluirEntrega, total, aCobrar, valorPago, formasPagas, textoFormas, difAjuste, pagoAntes, precoItem, qtdItens, textoEndereco, STATUS, nomeStatus, hora, textoJunto };
+  Fomito.pedidos = { lista, doNumero, completar, entregas, porBairro, criar, editar, mesclar, avancar, ajustar, pagar, cancelar, sairParaEntrega, concluirEntrega, total, aCobrar, valorPago, formasPagas, textoFormas, difAjuste, pagoAntes, precoItem, qtdItens, textoEndereco, STATUS, nomeStatus, hora, textoJunto };
 })();

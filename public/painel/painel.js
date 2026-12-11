@@ -479,6 +479,8 @@ function situacaoDoPedido(p) {
 function motivoCancelado(p) {
   if (p.status !== "cancelado") return "";
   const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  /* Mesclar pedidos (11/12): não é cancelamento, os itens e o valor foram para o outro pedido */
+  if (p.juntadoNo) return `<div class="pedido__situacao pedido__situacao--mesclado">${icone("mais", "ic--sm")}<span>Mesclado no pedido <b>#${p.juntadoNo.num}</b>${p.juntadoNo.por ? ` por ${esc(p.juntadoNo.por)}` : ""} às ${Fomito.pedidos.hora(p.juntadoNo.em)}. Os itens e o valor estão no #${p.juntadoNo.num}.</span></div>`;
   return `<div class="pedido__situacao pedido__situacao--cancelado">${icone("fechar", "ic--sm")}<span>Cancelado${p.canceladoPor ? ` por <b>${esc(p.canceladoPor)}</b>` : ""}${p.canceladoEm ? ` às ${Fomito.pedidos.hora(p.canceladoEm)}` : ""}${p.motivoCancelamento ? `<br>Motivo: ${esc(p.motivoCancelamento)}` : ""}</span></div>`;
 }
 
@@ -519,11 +521,13 @@ function cardPedido(p) {
       <div class="pedido__itens">${p.itens.map((item) => `<div class="pedido__item"><span class="pedido__item-nome"><b class="num">${item[1]}×</b> ${nomeItem(item)}</span>${Fomito.ajustesItemHtml(item)}</div>`).join("")}</div>
       ${!emAberto(p) || pagoAntes(p) || !veValores() ? "" : `<div class="pedido__pag">${pagamento}</div>`}
       ${seloPagamento(p)}${situacaoEntrega(p)}${motivoCancelado(p)}
+      ${emAberto(p) ? avisoOutroPedido(p) : ""}
+      ${p.juntados?.length && emAberto(p) ? `<div class="pedido__editado">${icone("mais", "ic--sm")}<span>Mesclado com ${p.juntados.map((j) => `#${j.num}`).join(", ")}</span></div>` : ""}
       ${p.editadoEm && p.status === "novo" ? `<div class="pedido__editado">${icone("editar", "ic--sm")}<span>Editado${p.editadoPor ? ` por ${Fomito.esc(p.editadoPor)}` : ""} às ${Fomito.pedidos.hora(p.editadoEm)}</span></div>` : ""}
       ${p.whats && !["concluido", "cancelado"].includes(p.status) ? `<div class="pedido__whats">${icone("whatsapp", "ic--sm")}<span>WhatsApp enviado: ${p.whats}</span></div>` : ""}
       <div class="entre">${veValores() ? `<span class="preco">${p.ajustePedido && emAberto(p) ? `<s class="fraco pequeno">${moeda(totalPedido(p))}</s> ${moeda(cobrar)}` : moeda(totalPedido(p))}</span>` : qtdItensTexto(Fomito.pedidos.qtdItens(p))}
         <span class="linha gap-6">
-          ${p.status === "cancelado" ? `<span class="tag tag--vermelho">Cancelado</span>` : ""}
+          ${p.status === "cancelado" ? (p.juntadoNo ? `<span class="tag tag--azul">Mesclado no #${p.juntadoNo.num}</span>` : `<span class="tag tag--vermelho">Cancelado</span>`) : ""}
           ${pagoAntes(p) && emAberto(p) ? `<span class="tag tag--verde">Pago</span>` : ""}
           ${podePagamento(p) ? `<button class="btn-icone ${p.ajustePedido ? "btn-icone--ativo" : ""}" data-pagamento="${p.num}" aria-label="Pagamento do pedido ${p.num}" title="Pagamento">${icone("moeda", "ic--sm")}</button>` : ""}
           ${!["novo", "cancelado"].includes(p.status) ? `<button class="btn-icone" data-cupom="${p.num}" aria-label="Imprimir cupom do pedido ${p.num}" title="Imprimir cupom">${icone("impressora", "ic--sm")}</button>` : ""}
@@ -1401,6 +1405,7 @@ const exemploMensagem = () => ({
   link: `${location.origin}/?avaliar=1042`,
   pagamento: "Dinheiro, troco para R$ 100,00", mesa: "Mesa 05", endereco: dados.lanchonete.endereco || "nossa loja", motivo: "Produto esgotado: X-Burguer",
   pagamento_retirada: `Valor a pagar na retirada: ${moeda(69.9)} (Pix).`,
+  pedidos: "#1042 e #1043",
   comprovante: ["*COMPROVANTE DE PAGAMENTO · CONVÊNIO*", rascunho.marca.nome, "28/11/2026 às 19:40", "", "Cliente: Ana Souza", "",
     "*O que estava em aberto*", "• 10/11 · Entrega #1012: R$ 32,00", "   1× X-Burguer, 1× Batata", "• 18/11 · Retirada #1030: R$ 18,00", "   1× X-Salada",
     "*Total em aberto: R$ 50,00*", "", "*Pagamento*", "Valor pago: R$ 50,00", "Forma: Dinheiro", "Valor entregue: R$ 100,00", "Troco: R$ 50,00", "",
@@ -1414,6 +1419,7 @@ const VARIAVEIS_WHATS = [
   ["previsao", "Tempo estimado de entrega"], ["pagamento", "Forma de pagamento"], ["mesa", "Mesa"], ["endereco", "Endereço da loja"],
   ["motivo", "Motivo do cancelamento", "cancelado"], ["comprovante", "Comprovante montado pelo sistema com os valores reais", "convenio_pago"],
   ["link", "Link para Meus pedidos", "avaliar"], ["pagamento_retirada", "O valor a pagar ao retirar, ou que o pedido já está pago", "pronto_balcao"],
+  ["pedidos", "Os números dos pedidos que foram juntados", "mesclado"],
 ];
 const textoLigadas = (modelos) => `${Object.values(modelos).filter((m) => m.ativo).length} de ${Object.keys(modelos).length} ligadas`;
 let whatsAberta = null; // a mensagem aberta para editar (uma de cada vez)

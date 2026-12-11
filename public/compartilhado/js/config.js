@@ -48,6 +48,7 @@ window.Fomito = window.Fomito || {};
         mesa_pronto: {ativo: true,titulo: "Mesa: pronto",texto: "{nome}, seu pedido está pronto e será levado à {mesa} em instantes."},
         mesa_fechada: {ativo: true,titulo: "Mesa: conta fechada",texto: "Conta da {mesa} fechada: {total}. Agradecemos a visita, {nome}! Volte sempre. 💛"},
         convenio_pago: {ativo: true,titulo: "Convênio: pagamento recebido",texto: "Olá, {nome}! Recebemos o pagamento do seu convênio na {loja}. Segue o comprovante:\n\n{comprovante}\n\nAgradecemos a preferência. 💛"},
+        mesclado: {ativo: true,titulo: "Pedidos mesclados",texto: "Olá, {nome}! Seus pedidos {pedidos} na {loja} foram juntados em um só: agora é o pedido #{pedido}. Novo total: {total}. Pagamento: {pagamento}."},
       },
     },
     impressao: {

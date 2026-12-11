@@ -83,6 +83,11 @@
         "ativo": true,
         "titulo": "Convênio: pagamento recebido",
         "texto": "Olá, {nome}! Recebemos o pagamento do seu convênio na {loja}. Segue o comprovante:\n\n{comprovante}\n\nAgradecemos a preferência. 💛"
+      },
+      "mesclado": {
+        "ativo": true,
+        "titulo": "Pedidos mesclados",
+        "texto": "Olá, {nome}! Seus pedidos {pedidos} na {loja} foram juntados em um só: agora é o pedido #{pedido}. Novo total: {total}. Pagamento: {pagamento}."
       }
     }
   },

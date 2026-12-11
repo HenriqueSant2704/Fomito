@@ -2439,3 +2439,18 @@ button.vg-kpi:hover { border-color: var(--roxo-medio); }
   .rl-tabela .rl-col-barra { width: auto; grid-column: 1 / -1; }
   .rl-tabela .rl-barra-pct { width: 100%; }
 }
+
+/* Mesclar pedidos (Miguel, 11/12): aviso no cartão, as opções da janela e o resumo de como vai ficar */
+.pedido__mesclar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; padding: 6px 8px; border-radius: var(--raio-sm, 8px); background: var(--azul-claro); color: var(--azul); font-size: 12px; }
+.pedido__mesclar .ic { width: 14px; height: 14px; flex: none; }
+.pedido__mesclar-texto { flex: 1 1 calc(100% - 20px); min-width: 0; }
+.pedido__mesclar > .link { flex: none; margin-left: 20px; }
+.pedido__mesclar .link { color: var(--azul); font-weight: 700; text-decoration: underline; }
+.folha--mesclar { gap: 14px; }
+.mesclar-opcao { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--borda); border-radius: var(--raio-md); cursor: pointer; background: var(--fundo); }
+.mesclar-opcao input { margin-top: 3px; accent-color: var(--azul); }
+.mesclar-opcao.ativo { border-color: var(--azul); background: var(--azul-claro); }
+.mesclar-resumo { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--borda); border-radius: var(--raio-md); }
+.mesclar-resumo .totais { border-top: 1px dashed var(--borda); padding-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.mesclar-resumo .tag { font-size: 11px; padding: 1px 6px; }
+.pedido__situacao--mesclado { background: var(--azul-claro); color: var(--azul); }
