@@ -3743,6 +3743,29 @@ async function extratoConvenio(telefone) {
 }
 
 /**
+ * "Meu convênio" no perfil do cliente (decisão do dono, 11/12): no lugar do extrato e do comprovante no WhatsApp, o próprio
+ * cliente vê no cardápio quanto deve, as compras e os pagamentos. Só leitura e só da conta logada (a rota usa o telefone da
+ * sessão). Vai só o que é do cliente: sem o CPF, sem quem recebeu, sem observação interna e sem o motivo do desconto.
+ */
+async function convenioDoCliente(cli) {
+  const conv = cli?.convenio;
+  if (!conv?.ativo) falhar(404, 'Sua conta não tem convênio com a loja.');
+  const tel = soDigitos(cli.telefone);
+  const m = await movimentosConvenio(db, tel);
+  const { ultimoFechamento, vencido } = situacaoFechamento(m, conv.diaFechamento);
+  const nomesFormas = new Map();
+  for (const p of m.pagos) if (!nomesFormas.has(p.forma)) nomesFormas.set(p.forma, (await formasPag.porCodigo(p.forma))?.nome || '');
+  const limite = Number(conv.limite) || 0;
+  return {
+    empresa: conv.empresa || '', limite, diaFechamento: conv.diaFechamento || 1, desde: conv.desde || null,
+    devido: m.devido, disponivel: limite > 0 ? Math.max(0, arred(limite - m.devido)) : null, ultimoFechamento, vencido,
+    compras: m.compras.map((x) => ({ em: x.em, valor: x.valor, descricao: x.descricao, itens: x.itens || [] })),
+    pagos: m.pagos.map((p) => ({ em: p.em, valor: p.valor, forma: nomesFormas.get(p.forma) || 'Pagamento', ...(p.desconto ? { desconto: p.desconto } : {}) })),
+    creditos: m.creditos.map((k) => ({ em: k.em, num: k.num, valor: k.valor, ...(k.descontoDevolvido ? { descontoDevolvido: k.descontoDevolvido } : {}) })),
+  };
+}
+
+/**
  * Recebe o pagamento do convênio: baixa o que ele deve e o dinheiro entra no caixa aberto.
  * Pagou menos que o devido: a diferença fica em aberto para o próximo acerto (padrão) ou,
  * com desconto ({ motivo }), a loja dá a diferença de desconto e a conta fica quitada (item 20).
@@ -3934,7 +3957,7 @@ async function enviarExtratoConvenio(telefone, textoExtrato) {
 
 module.exports = {
   fechamentoCompleto, listarFechamentos, pagamentosDoDia,
-  definirConvenio, listarConvenios, extratoConvenio, receberConvenio, enviarExtratoConvenio, estornarConvenio, enviarComprovanteConvenio, textoComprovanteConvenio,
+  definirConvenio, listarConvenios, extratoConvenio, convenioDoCliente, receberConvenio, enviarExtratoConvenio, estornarConvenio, enviarComprovanteConvenio, textoComprovanteConvenio,
   mesaTexto, pedidoDaLinha, comandaDaLinha, comandaDaEquipe, pedidoParaImpressao,
   abrirCaixas, fecharUmCaixa, juntarCaixa, vendaRapida, desfazerVendaRapida, corrigirMovimento, redividirComanda,
   venderNaFrente, desfazerVendaFrente, opcoesDesfazerFrente, reservarRecebimento, liberarRecebimento, acrescentarNaConta, acrescentarNaRetirada, tirarAcrescimoRetirada, receberJuntas, dividirPartes,
