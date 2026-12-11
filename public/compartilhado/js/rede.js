@@ -198,7 +198,7 @@
      nada é enviado. São os que mexem em dinheiro, no caixa ou no andamento do pedido. */
   const ROTAS_CRITICAS = [
     /^\/pedidos$/,                                              // pedido novo (cardápio e painel)
-    /^\/pedidos\/[^/]+\/(pagar|entregar|avancar|cancelar|ajuste|editar)$/, // pagar, entregar, avançar, cancelar, ajuste e edição
+    /^\/pedidos\/[^/]+\/(pagar|entregar|avancar|cancelar|ajuste|editar|mesclar)$/, // pagar, entregar, avançar, cancelar, ajuste, edição e mesclar
     /^\/pedidos\/sair$/,                                        // saída para entrega
     /^\/comandas\/lancar$/,                                     // rodada da mesa
     /^\/comandas\/[^/]+\/(fechar|receber-parte)$/,              // fechar conta (inteira ou a parte de uma pessoa)

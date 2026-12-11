@@ -512,6 +512,8 @@ r.post('/pedidos/:num/ajuste', exigirPode('pedidos.desconto'), comValores, grava
 r.post('/pedidos/:num/pagar', exigirPode('tela.pedidos'), comValores, gravaClientes((req) => s.pagarPedido(req.params.num, req.body || {}, nome(req), req.usuario.perfil, req.usuario)));
 /* Editar pedido em Novos (Miguel, 02/12) */
 r.post('/pedidos/:num/editar', exigirPode('tela.pedidos'), comValores, gravaClientes((req) => s.editarPedido(req.params.num, req.body || {}, nome(req), req.usuario)));
+/* Mesclar pedidos do mesmo cliente (Miguel, 11/12): o segundo pedido (ex.: a Coca esquecida) entra no primeiro */
+r.post('/pedidos/:num/mesclar', exigirPode('tela.pedidos'), comValores, gravaClientes((req) => s.mesclarPedidos(req.params.num, req.body || {}, nome(req), req.usuario)));
 /* Pedido pago num caixa que já fechou ("Cancelar e devolver hoje"): a janela pergunta de qual caixa sai a devolução
    (os que a pessoa pode usar, com o saldo na forma do pagamento); o cancelamento leva o caixa escolhido */
 r.get('/pedidos/:num/devolucao', exigirPode('pedidos.cancelar'), comValores, tirarSaldos('caixa'), ok((req) => s.opcoesDevolucao(req.params.num, req.usuario)));

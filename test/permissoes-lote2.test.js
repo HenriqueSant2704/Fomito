@@ -73,6 +73,7 @@ const TABELA = [
   ['POST /pedidos/:num/ajuste',                          'admin', 'pode pedidos.desconto'],
   ['POST /pedidos/:num/pagar',                           'balcao', 'pode tela.pedidos'],
   ['POST /pedidos/:num/editar',                          'balcao', 'pode tela.pedidos'],
+  ['POST /pedidos/:num/mesclar',                         'balcao', 'pode tela.pedidos'],
   ['GET /pedidos/:num/devolucao',                        'balcao', 'pode pedidos.cancelar'],
   ['POST /pedidos/:num/cancelar',                        'balcao', 'pode pedidos.cancelar'],
   ['POST /pedidos/sair',                                 'motoboy', 'perfis motoboy,admin'],
@@ -282,7 +283,7 @@ const CLIENTES_POR_DENTRO = ['PUT /cliente/nome'];
 const MUDAM_CLIENTES = [
   'POST /cliente/telefone/confirmar', 'POST /clientes', 'POST /clientes/novo', 'DELETE /clientes/:telefone/enderecos/:id',
   'POST /clientes/sumidos/enviar', 'POST /pedidos', 'POST /pedidos/:num/avancar', 'POST /pedidos/:num/ajuste', 'POST /pedidos/:num/pagar',
-  'POST /pedidos/:num/editar', 'POST /pedidos/:num/cancelar', 'POST /pedidos/sair', 'POST /pedidos/:num/entregar', 'POST /comandas/lancar',
+  'POST /pedidos/:num/editar', 'POST /pedidos/:num/mesclar', 'POST /pedidos/:num/cancelar', 'POST /pedidos/sair', 'POST /pedidos/:num/entregar', 'POST /comandas/lancar',
   'PUT /convenios/:telefone', 'POST /convenios/:telefone/receber', 'POST /convenios/:telefone/estornar', 'POST /caixa/corrigir',
   'POST /frente/vender', 'POST /frente/desfazer', 'POST /frente/pedidos/:num/acrescentar', 'POST /frente/pedidos/:num/tirar',
   'POST /frente/receber-juntas',

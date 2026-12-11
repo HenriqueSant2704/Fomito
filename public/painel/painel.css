@@ -457,6 +457,23 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
 #lancarPedido .lancar__rodape { position: sticky; bottom: calc(0px - var(--folha-p, 22px)); z-index: 2; background: var(--superficie); padding: 16px var(--folha-p, 22px) var(--folha-p, 22px); margin: 0 calc(0px - var(--folha-p, 22px)) calc(0px - var(--folha-p, 22px)); box-shadow: 0 -6px 12px -8px rgba(17, 12, 34, .18); }
 /* O rodapé vai de ponta a ponta da janela: o que rola por baixo (bordas, quadros) não aparece pelos lados */
 .lancar__botoes { display: flex; gap: 8px; flex: none; }
+/* Pedidos minimizados (11/12): fichas no canto de baixo da tela; clicar volta o pedido como estava */
+.minimizados { position: fixed; right: 16px; bottom: 16px; z-index: 45; display: flex; align-items: center; gap: 8px; flex-wrap: wrap-reverse; justify-content: flex-end; max-width: calc(100vw - 32px); padding: 8px; background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--raio-lg); box-shadow: var(--sombra-lg); animation: minimizado-sobe .22s ease both; }
+.minimizados__titulo { display: inline-flex; align-items: center; gap: 6px; padding: 0 6px 0 4px; font-size: 12px; font-weight: 700; color: var(--texto-suave); text-transform: uppercase; letter-spacing: .03em; }
+.minimizado { display: flex; align-items: stretch; background: var(--superficie-2); border: 1px solid var(--borda); border-radius: var(--raio-md); overflow: hidden; max-width: 260px; }
+.minimizado:hover { border-color: var(--roxo); }
+.minimizado__abrir { display: flex; align-items: center; gap: 10px; padding: 8px 6px 8px 10px; background: none; border: 0; cursor: pointer; text-align: left; min-width: 0; font: inherit; color: inherit; }
+.minimizado__abrir .forte { font-size: 14px; }
+.minimizado__icone { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--roxo) 12%, transparent); color: var(--roxo); flex: none; }
+.minimizado__descartar { display: grid; place-items: center; width: 32px; background: none; border: 0; border-left: 1px solid var(--borda); color: var(--texto-fraco); cursor: pointer; flex: none; }
+.minimizado__descartar:hover { color: var(--vermelho-escuro); background: color-mix(in srgb, var(--vermelho-escuro) 8%, transparent); }
+body.tem-minimizados main { padding-bottom: 96px; }
+@keyframes minimizado-sobe { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (max-width: 640px) {
+  .minimizados { left: 8px; right: 8px; bottom: 8px; max-width: none; justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; }
+  .minimizados__titulo { display: none; }
+  .minimizado { flex: none; max-width: 220px; }
+}
 .duas-campos { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
 .busca-tel-painel { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 /* Editar pedido (só em Novos): o cliente fica só para conferir; aviso de "pedido editado" no detalhe */
@@ -2422,3 +2439,18 @@ button.vg-kpi:hover { border-color: var(--roxo-medio); }
   .rl-tabela .rl-col-barra { width: auto; grid-column: 1 / -1; }
   .rl-tabela .rl-barra-pct { width: 100%; }
 }
+
+/* Mesclar pedidos (Miguel, 11/12): aviso no cartão, as opções da janela e o resumo de como vai ficar */
+.pedido__mesclar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; padding: 6px 8px; border-radius: var(--raio-sm, 8px); background: var(--azul-claro); color: var(--azul); font-size: 12px; }
+.pedido__mesclar .ic { width: 14px; height: 14px; flex: none; }
+.pedido__mesclar-texto { flex: 1 1 calc(100% - 20px); min-width: 0; }
+.pedido__mesclar > .link { flex: none; margin-left: 20px; }
+.pedido__mesclar .link { color: var(--azul); font-weight: 700; text-decoration: underline; }
+.folha--mesclar { gap: 14px; }
+.mesclar-opcao { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--borda); border-radius: var(--raio-md); cursor: pointer; background: var(--fundo); }
+.mesclar-opcao input { margin-top: 3px; accent-color: var(--azul); }
+.mesclar-opcao.ativo { border-color: var(--azul); background: var(--azul-claro); }
+.mesclar-resumo { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--borda); border-radius: var(--raio-md); }
+.mesclar-resumo .totais { border-top: 1px dashed var(--borda); padding-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.mesclar-resumo .tag { font-size: 11px; padding: 1px 6px; }
+.pedido__situacao--mesclado { background: var(--azul-claro); color: var(--azul); }

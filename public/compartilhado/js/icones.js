@@ -27,6 +27,7 @@ Fomito.icones = {
   menos:      '<path d="M5 12h14"/>',
   lixo:       '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   fechar:     '<path d="M18 6 6 18M6 6l12 12"/>',
+  minimizar:  '<path d="M5 18h14"/>', // traço embaixo: guardar a janela para depois (Lançar pedido)
   check:      '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   sacola:     '<path d="M5.5 7.5h13l-1 13h-11z"/><path d="M9 7.5a3 3 0 0 1 6 0"/>',
   entrega:    '<path d="M2.5 6.5h11v9h-11zM13.5 9.5h4l3 3v3h-7"/><circle cx="6.5" cy="17.5" r="1.8"/><circle cx="16.5" cy="17.5" r="1.8"/>',

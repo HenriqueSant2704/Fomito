@@ -40,6 +40,10 @@ function abrirPedido(num, pedido) {
   const desfazerFrente = pode("pagamentos.corrigir") && frenteCaixa && p.status === "concluido" && p.pag !== "convenio" && Fomito.caixa.aberto()
     ? `<button class="btn btn--contorno btn--perigo-texto" data-fechar data-desfazer-frente="${p.num}">Desfazer venda</button>` : "";
 
+  /* Mesclar pedidos (11/12): só aparece quando há outro pedido em aberto que pode entrar neste */
+  const candidatos = antigo ? { mesmo: [], semCelular: [] } : candidatosMesclar(p);
+  const mesclavel = candidatos.mesmo.length + candidatos.semCelular.length > 0;
+
   const camada = document.createElement("div");
   camada.className = "sobreposicao sobreposicao--lado";
   camada.innerHTML = `
@@ -54,7 +58,7 @@ function abrirPedido(num, pedido) {
 
       ${p.status === "cancelado" ? `
         <div class="ficha-bloco">
-          <span class="rotulo">Cancelamento</span>
+          <span class="rotulo">${p.juntadoNo ? "Pedido mesclado" : "Cancelamento"}</span>
           ${motivoCancelado(p)}
           ${p.whats === "Pedido cancelado" ? `<span class="linha pequeno texto-verde gap-8">${icone("whatsapp", "ic--sm")}O cliente recebeu o motivo no WhatsApp</span>` : ""}
         </div>` : ""}
@@ -92,6 +96,7 @@ function abrirPedido(num, pedido) {
           ${podePagamento(p) ? `<button class="btn btn--contorno btn--sm" data-pagamento="${p.num}">${icone("moeda", "ic--sm")} Pagamento</button>` : ""}
         </div>` : ""}
         ${p.editadoEm ? avisoEditado(p) : ""}
+        ${p.juntados?.length ? avisoJuntados(p) : ""}
       </div>
 
       ${valores ? `<div class="ficha-bloco">
@@ -128,6 +133,7 @@ function abrirPedido(num, pedido) {
       ${antigo ? (desfazerFrente ? `<div class="acoes-pedido">${desfazerFrente}<button class="btn btn--contorno flex-1" data-fechar>Fechar</button></div>` : `<button class="btn btn--contorno btn--bloco" data-fechar>Fechar</button>`) : `<div class="acoes-pedido">
         <button class="btn btn--contorno" data-fechar data-cupom="${p.num}">${icone("impressora", "ic--sm")} Imprimir</button>
         ${desfazerFrente}
+        ${mesclavel ? `<button class="btn btn--contorno" data-fechar data-mesclar="${p.num}" title="Juntar com outro pedido do mesmo cliente, num valor só">${icone("mais", "ic--sm")} Mesclar pedido</button>` : ""}
         ${p.status === "novo" && !Fomito.pedidos.pagoAntes(p) && valores ? `<button class="btn btn--contorno" data-fechar data-editar-pedido="${p.num}" title="Remover, trocar ou adicionar itens antes de iniciar o preparo">${icone("editar", "ic--sm")} Editar pedido</button>` : ""}
         ${pode("pedidos.cancelar") && !["concluido", "cancelado"].includes(p.status) ? `<button class="btn btn--contorno btn--perigo-texto" data-fechar data-cancelar-pedido="${p.num}">Cancelar pedido</button>` : ""}
         ${acao ? `<button class="btn btn--primario" data-fechar data-avancar="${p.num}" style="flex:1">${acao.texto}</button>` : ""}
@@ -141,6 +147,11 @@ function abrirPedido(num, pedido) {
     const desfazer = e.target.closest("[data-desfazer-frente]");
     if (desfazer) janelaDesfazerFrente(Number(desfazer.dataset.desfazerFrente)); // caixa.js
   });
+}
+
+/* "Mesclado por Ana às 21:30: o pedido #1051 (1× Coca-Cola) entrou neste. Antes era R$ 30,00." */
+function avisoJuntados(p) {
+  return p.juntados.map((j) => `<div class="pedido-editado">${icone("mais", "ic--sm")}<span>Pedido mesclado${j.por ? ` por <b>${escPed(j.por)}</b>` : ""} às ${hora(j.em)}: o pedido <b>#${j.num}</b> (${(j.itens || []).map((i) => `${i[1]}× ${escPed(i[5] || Fomito.produto(i[0])?.nome || "Item")}`).join(", ")}) entrou neste.${j.antes ? ` Antes era <b>${moeda(j.antes.total)}</b>.` : ""}${j.taxa > 0 ? ` A taxa de entrega do #${j.num} (${moeda(j.taxa)}) não foi cobrada de novo.` : ""}</span></div>`).join("");
 }
 
 /* "Editado por Ana às 23:10 · antes era R$ 16,99 (1× Hambúrguer Caseiro)" */
@@ -292,10 +303,190 @@ document.addEventListener("click", async (e) => {
   if (cancelar) return cancelarComMotivo(Number(cancelar.dataset.cancelarPedido));
   const editar = e.target.closest("[data-editar-pedido]");
   if (editar) return abrirEditarPedido(Number(editar.dataset.editarPedido));
+  const mesclar = e.target.closest("[data-mesclar]");
+  if (mesclar) return janelaMesclar(Number(mesclar.dataset.mesclar), mesclar.dataset.mesclarCom || null);
   if (e.target.closest("button, a, input, label")) return;
   const card = e.target.closest("[data-pedido]");
   if (card) abrirPedido(Number(card.dataset.pedido));
 });
+
+/* ---------- 1b. MESCLAR PEDIDOS (Miguel, 11/12) ----------
+   O cliente fez um pedido, esqueceu a Coca e fez outro só com ela: "Mesclar pedido" junta os dois num pedido só, com um
+   valor só. Fica o pedido de entrega (se um for entrega) ou o mais antigo; o outro é encerrado ("Juntado ao #N").
+   A taxa de entrega entra uma vez só. As mesmas regras do servidor (mesclarPedidos em src/servicos.js). */
+const ORDEM_MESCLAR = { novo: 0, preparo: 1, pronto: 2 };
+/** Por que o pedido não pode ser mesclado (null = pode) */
+function motivoNaoMescla(p) {
+  if (!p || p.origem === "frente") return "venda da Frente de caixa";
+  if (!(p.status in ORDEM_MESCLAR)) return "finalizado";
+  if (Fomito.pedidos.pagoAntes(p) || p.pagoCom) return "já pago";
+  if (p.ajustePedido) return "com desconto ou acréscimo";
+  return null;
+}
+const foneMesclar = (p) => String(p?.telefone || "").replace(/\D/g, "");
+/** Outros pedidos que podem entrar neste: { mesmo: do mesmo celular, semCelular: um dos dois sem celular } */
+function candidatosMesclar(p) {
+  if (!pode("tela.pedidos") || !veValores() || motivoNaoMescla(p)) return { mesmo: [], semCelular: [] };
+  const fone = foneMesclar(p);
+  const outros = Fomito.pedidos.lista().filter((o) => o.num !== p.num && !motivoNaoMescla(o) && (o.pag === "convenio") === (p.pag === "convenio"));
+  return {
+    mesmo: fone ? outros.filter((o) => foneMesclar(o) === fone) : [],
+    semCelular: outros.filter((o) => !fone || !foneMesclar(o)), // pedido lançado pela loja sem celular
+  };
+}
+/** Qual fica: entrega antes de retirada; entre dois iguais, o mais antigo (número menor) */
+const ordemMesclar = (a, b) => ((a.modo === "entrega") !== (b.modo === "entrega") ? (a.modo === "entrega" ? [a, b] : [b, a]) : a.num < b.num ? [a, b] : [b, a]);
+const taxaMesclar = (p) => (p.modo === "entrega" ? Number(p.taxa ?? dados.lanchonete.taxaEntrega) || 0 : 0);
+const vaiCozinhaMesclar = (p) => p.itens.some((i) => { const prod = Fomito.produto(i[0]); return !prod || prod.cozinha !== false; });
+/** Como vai ficar: o pedido que fica, o que sai, total, taxa e o status */
+function previaMesclar(a, b) {
+  const [fica, sai] = ordemMesclar(a, b);
+  const taxa = taxaMesclar(fica);
+  const total = Math.round((Number(fica.total) - taxa + Number(sai.total) - taxaMesclar(sai) + taxa) * 100) / 100;
+  const aceito = (p) => p.status !== "novo";
+  let status;
+  if (!aceito(fica) && !aceito(sai)) status = "novo";
+  else if (aceito(fica) && aceito(sai)) status = ORDEM_MESCLAR[fica.status] <= ORDEM_MESCLAR[sai.status] ? fica.status : sai.status;
+  else { const ja = aceito(fica) ? fica : sai; const nao = aceito(fica) ? sai : fica; status = ja.status === "pronto" && !vaiCozinhaMesclar(nao) ? "pronto" : "preparo"; }
+  return { fica, sai, taxa, total, status, novosNaCozinha: status !== "novo" && [fica, sai].some((p) => p.status === "novo") };
+}
+/** Troco sugerido: os dois no dinheiro com troco → a soma; senão o que já cobre o total */
+function trocoMesclar(fica, sai, total) {
+  const tf = fica.pag === "dinheiro" && fica.troco ? Number(fica.troco) : null;
+  const ts = sai.pag === "dinheiro" && sai.troco ? Number(sai.troco) : null;
+  if (tf != null && ts != null && tf + ts >= total) return tf + ts;
+  if (tf != null && tf >= total) return tf;
+  if (ts != null && ts >= total) return ts;
+  return null;
+}
+const tipoMesclar = (p) => (p.modo === "entrega" ? "Entrega" : "Retirada");
+const itensTextoMesclar = (p) => p.itens.map((i) => `${i[1]}× ${escPed(nomeItem(i))}`).join(", ");
+
+function janelaMesclar(num, comNum = null) {
+  const p = Fomito.pedidos.doNumero(num);
+  const { mesmo, semCelular } = candidatosMesclar(p);
+  const lista = [...mesmo, ...semCelular];
+  if (!lista.length) return toast("Nenhum outro pedido em aberto deste cliente para mesclar.", "info");
+  let escolhido = lista.find((o) => o.num === Number(comNum)) || (lista.length === 1 ? lista[0] : mesmo[0] || null);
+  let pag = null;
+  let troco = "";
+  const camada = document.createElement("div");
+  camada.className = "sobreposicao sobreposicao--centro dialogo";
+  const opcao = (o) => `
+    <label class="mesclar-opcao ${escolhido?.num === o.num ? "ativo" : ""}">
+      <input type="radio" name="mesclarCom" value="${o.num}" ${escolhido?.num === o.num ? "checked" : ""}>
+      <span class="pilha gap-2 flex-1 min-0">
+        <span class="entre"><span class="forte num">#${o.num} · ${tipoMesclar(o)}</span><span class="num forte">${moeda(o.total)}</span></span>
+        <span class="pequeno suave">${escPed(nomeDoCliente(o))} · ${Fomito.pedidos.STATUS[o.status]?.nome || ""} · feito às ${hora(o.criadoEm)}</span>
+        <span class="pequeno">${itensTextoMesclar(o)}</span>
+      </span>
+    </label>`;
+  const formasPara = (fica, sai) => {
+    const canal = Fomito.formasDoCanal(fica.modo === "entrega" ? "entrega" : "balcao");
+    const extra = [fica.pag, sai.pag].filter((id) => id && id !== "convenio" && !canal.some((f) => f.id === id)).map((id) => Fomito.formaPag(id) || { id, nome: id });
+    return [...canal, ...extra];
+  };
+  const desenharPrevia = () => {
+    const alvo = camada.querySelector("[data-mesclar-previa]");
+    if (!escolhido) { alvo.innerHTML = `<p class="pequeno fraco">Escolha acima o pedido que vai ser juntado.</p>`; return; }
+    const r = previaMesclar(p, escolhido);
+    const { fica, sai } = r;
+    const convenio = fica.pag === "convenio";
+    if (pag === null) {
+      pag = convenio ? "convenio" : fica.pag || sai.pag || "";
+      const t = trocoMesclar(fica, sai, r.total);
+      troco = t != null ? Fomito.moeda(t).replace(/^R\$\s?/, "") : "";
+    }
+    const formas = convenio || !pag ? [] : formasPara(fica, sai);
+    const subtotal = r.total - r.taxa;
+    const nomeStatus = { novo: "Novos (ainda não foi aceito)", preparo: "Em preparo", pronto: "Pronto" }[r.status];
+    const zap = Fomito.config.ler().whatsapp;
+    const vaiZap = (fica.telefone || sai.telefone) && zap.modelos?.mesclado?.ativo;
+    alvo.innerHTML = `
+      <div class="mesclar-resumo">
+        <div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Fica o pedido <b>#${fica.num}</b> (${tipoMesclar(fica).toLowerCase()}${fica.modo === "entrega" && fica.endereco ? `: ${escPed(fica.endereco)}` : ""}). Os itens do <b>#${sai.num}</b> entram nele e o #${sai.num} sai do quadro.</span></div>
+        <div class="pilha gap-4">
+          ${[...fica.itens, ...sai.itens].map((i, k) => `<div class="entre pequeno"><span><b class="num">${i[1]}×</b> ${escPed(nomeItem(i))}${k >= fica.itens.length ? ` <span class="tag tag--azul">do #${sai.num}</span>` : ""}</span><span class="num">${moeda(precoItem(i))}</span></div>`).join("")}
+        </div>
+        <div class="totais">
+          <div class="entre pequeno"><span class="suave">Subtotal</span><span class="num">${moeda(subtotal)}</span></div>
+          ${fica.modo === "entrega" ? `<div class="entre pequeno"><span class="suave">Taxa de entrega (uma vez só)</span><span class="num">${Fomito.taxaTexto(r.taxa)}</span></div>` : ""}
+          <div class="entre"><span class="forte">Total do pedido #${fica.num}</span><span class="preco">${moeda(r.total)}</span></div>
+          ${sai.modo === "entrega" && taxaMesclar(sai) > 0 ? `<span class="pequeno fraco">A taxa de entrega do #${sai.num} (${moeda(taxaMesclar(sai))}) não é cobrada de novo: é uma entrega só.</span>` : ""}
+        </div>
+        <span class="pequeno suave">${icone("chama", "ic--sm")} Situação: <b>${nomeStatus}</b>.${r.novosNaCozinha ? (r.status === "pronto" ? " Os itens novos não vão para a cozinha." : " Os itens que ainda não tinham sido aceitos vão para a cozinha.") : ""}${r.status !== "novo" ? " Depois de mesclar, imprima a notinha nova (ela abre sozinha)." : ""}</span>
+        ${convenio ? `<span class="pequeno">Pagamento: <b>no convênio</b> (o cliente não paga agora).</span>`
+          : !pag ? `<span class="pequeno">Pagamento: o cliente paga na retirada.</span>`
+          : `<div class="campo"><label for="mesclarPag">Pagamento ${fica.modo === "entrega" ? "na entrega" : "na retirada"}</label>
+              <select id="mesclarPag" class="input">${formas.map((f) => `<option value="${escPed(f.id)}" ${f.id === pag ? "selected" : ""}>${escPed(f.nome)}</option>`).join("")}</select></div>
+             ${pag === "dinheiro" ? `<div class="campo"><label for="mesclarTroco">Troco para quanto?</label><div class="campo-moeda"><span>R$</span><input id="mesclarTroco" class="input num" inputmode="decimal" placeholder="Sem troco" value="${escPed(troco)}"></div>
+               <span class="pequeno fraco">${fica.troco || sai.troco ? `Antes: ${[fica, sai].filter((x) => x.pag === "dinheiro" && x.troco).map((x) => `#${x.num} troco para ${moeda(x.troco)}`).join(" · ")}. ` : ""}Deixe vazio se não precisa de troco.</span></div>` : ""}`}
+        ${vaiZap ? `<span class="linha pequeno texto-verde gap-8">${icone("whatsapp", "ic--sm")}O cliente recebe uma mensagem no WhatsApp avisando que os pedidos viraram um só.</span>` : ""}
+      </div>`;
+    const sel = alvo.querySelector("#mesclarPag");
+    if (sel) sel.onchange = () => { pag = sel.value; if (pag !== "dinheiro") troco = ""; desenharPrevia(); };
+    const tr = alvo.querySelector("#mesclarTroco");
+    if (tr) tr.oninput = () => { troco = tr.value; camada.querySelector(".form-erro").hidden = true; };
+    camada.querySelector("[type=submit]").disabled = false;
+  };
+  camada.innerHTML = `
+    <form class="folha dialogo__folha folha--mesclar" novalidate>
+      <div class="folha__topo"><h2>Mesclar pedidos</h2><button type="button" class="btn-icone" data-cancelar aria-label="Fechar">${icone("fechar")}</button></div>
+      <p class="suave dialogo__texto">Junta dois pedidos do mesmo cliente num pedido só, com um valor só. Ex.: o cliente esqueceu a bebida e fez outro pedido só com ela.</p>
+      <div class="pilha gap-6">
+        <span class="rotulo">Juntar o pedido #${p.num} com</span>
+        ${mesmo.map(opcao).join("")}
+        ${semCelular.length ? `<span class="pequeno fraco">${mesmo.length ? "Outros pedidos sem celular (confira o nome):" : "Pedidos sem celular informado (confira o nome):"}</span>${semCelular.map(opcao).join("")}` : ""}
+      </div>
+      <div class="pilha gap-6"><span class="rotulo">Como vai ficar</span><div data-mesclar-previa></div></div>
+      <p class="form-erro" hidden></p>
+      <div class="dialogo__acoes">
+        <button type="button" class="btn btn--contorno" data-cancelar>Cancelar</button>
+        <button type="submit" class="btn btn--primario" ${escolhido ? "" : "disabled"}>Mesclar em um pedido só</button>
+      </div>
+    </form>`;
+  document.body.appendChild(camada);
+  const form = camada.querySelector("form");
+  const fechar = () => { document.removeEventListener("keydown", tecla, true); camada.remove(); };
+  const tecla = (e) => { if (e.key === "Escape") { e.stopPropagation(); fechar(); } else Fomito.prenderFoco(e, camada); };
+  document.addEventListener("keydown", tecla, true);
+  camada.addEventListener("click", (e) => { if (e.target === camada || e.target.closest("[data-cancelar]")) fechar(); });
+  form.addEventListener("change", (e) => {
+    if (e.target.name !== "mesclarCom") return;
+    escolhido = lista.find((o) => o.num === Number(e.target.value)) || null;
+    pag = null; // forma e troco voltam ao sugerido do novo par
+    form.querySelectorAll(".mesclar-opcao").forEach((l) => l.classList.toggle("ativo", l.querySelector("input").checked));
+    desenharPrevia();
+  });
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!escolhido) return;
+    const erro = form.querySelector(".form-erro");
+    const corpo = { com: escolhido.num };
+    if (pag && pag !== "convenio") Object.assign(corpo, { pag, troco: pag === "dinheiro" ? Fomito.valor(troco) || null : null });
+    const botao = form.querySelector("[type=submit]");
+    botao.disabled = true;
+    let r;
+    try { r = await Fomito.pedidos.mesclar(p.num, corpo); }
+    catch (err) { erro.textContent = err.message; erro.hidden = false; botao.disabled = false; return; }
+    fechar();
+    pedidosSincronizados();
+    renderPedidos();
+    const saiu = r.mesclou || escolhido.num;
+    toast(`Pedidos mesclados: o #${saiu} entrou no #${r.num}. Total agora: ${moeda(r.total)}.`, "check");
+    /* Já aceito: a notinha que saiu não tem os itens novos. Abre a notinha nova para imprimir. */
+    if (r.status !== "novo") mostrarCupom(Fomito.pedidos.doNumero(r.num) || r, false);
+  });
+  desenharPrevia();
+  (form.querySelector("input[name=mesclarCom]:checked") || form.querySelector("input[name=mesclarCom]"))?.focus();
+}
+
+/* Cartão do quadro: "Este cliente tem outro pedido aberto: #1051" com o botão Mesclar */
+function avisoOutroPedido(p) {
+  const { mesmo } = candidatosMesclar(p);
+  if (!mesmo.length) return "";
+  return `<div class="pedido__mesclar">${icone("info", "ic--sm")}<span class="pedido__mesclar-texto">Este cliente tem outro pedido: <b>${mesmo.map((o) => `#${o.num}`).join(", ")}</b></span><button class="link pequeno" data-mesclar="${p.num}" data-mesclar-com="${mesmo.length === 1 ? mesmo[0].num : ""}" title="Juntar os pedidos deste cliente num só">Mesclar pedidos</button></div>`;
+}
 
 /* ---------- 2. LANÇAR PEDIDO (entrega, retirada ou mesa) ----------
    Os itens são LINHAS, como a sacola do cliente (Fomito.personalizar):
@@ -472,7 +663,10 @@ function renderLancarPedido() {
         : novo.mesaFixa
         ? `<h2>Lançar itens · ${Fomito.comandas.mesaTexto(novo.mesa)}</h2>`
         : `<h2>Lançar pedido</h2>`}
-      <button class="btn-icone" data-fechar-lancar aria-label="Fechar">${icone("fechar")}</button>
+      <span class="linha gap-6">
+        ${novo.editando ? "" : `<button class="btn btn--contorno btn--sm" data-minimizar-lancar title="Guarda este pedido aqui embaixo, do jeito que está, para lançar outro. Depois é só clicar nele para continuar.">${icone("minimizar", "ic--sm")} Minimizar</button>`}
+        <button class="btn-icone" data-fechar-lancar aria-label="Fechar">${icone("fechar")}</button>
+      </span>
     </div>
     <div class="lancar">
       <div class="lancar__coluna">
@@ -855,6 +1049,7 @@ function cliqueLancar(e) {
     esquecerChavesNovo(); // fechou a janela: as chaves guardadas do pedido e da rodada (Lote 3C) vão junto
     return $("#lancarPedido").remove();
   }
+  if (alvo("[data-minimizar-lancar]")) return minimizarLancar();
   if (alvo("[data-modo-novo]")) { novo.modo = alvo("[data-modo-novo]").dataset.modoNovo; acertarPagNovo(); return renderLancarPedido(); }
   if (alvo("[data-buscar-novo]")) return buscarClienteNovo();
   if (alvo("[data-end-novo]")) {
@@ -946,3 +1141,142 @@ document.addEventListener("keydown", (e) => {
   aberta.remove();
   e.preventDefault(); // a janela da mesa (atrás) continua aberta
 });
+
+/* ---------- 4. MINIMIZAR O LANÇAR PEDIDO (Miguel, 11/12: pedido do 3 Irmãos) ----------
+   A atendente está lançando um pedido (ex.: o cliente foi ver o que mais quer), chega outro no telefone:
+   "Minimizar" guarda a janela do jeito que está (tipo, cliente, endereço, itens com a personalização, pagamento e troco)
+   numa ficha no canto de baixo da tela. Ela lança o outro pedido e depois clica na ficha para continuar o primeiro.
+   • Pode haver vários minimizados ao mesmo tempo (até MAX_MINIMIZADOS).
+   • Trocar de tela no painel não perde nada, e recarregar a página também não (ficam guardados neste computador,
+     para o usuário que entrou, por até 12 horas).
+   • Abrir uma ficha com outro pedido aberto: o aberto é minimizado sozinho (se já tiver algo), e a ficha abre.
+   • Editar pedido (Novos) não minimiza: é uma mudança rápida num pedido que já existe. */
+const MAX_MINIMIZADOS = 8;
+const VALIDADE_MINIMIZADO = 12 * 60 * 60 * 1000;
+let minimizados = [];
+const chaveMinimizados = () => `fomito.lancarMinimizados.${usuarioLogado?.usuario || usuarioLogado?.nome || ""}`;
+const salvarMinimizados = () => {
+  try { minimizados.length ? localStorage.setItem(chaveMinimizados(), JSON.stringify(minimizados)) : localStorage.removeItem(chaveMinimizados()); } catch { /* sem armazenamento: fica só na memória */ }
+};
+/** Chamado pelo painel.js ao abrir: traz de volta o que ficou minimizado antes de recarregar a página */
+function iniciarMinimizados() {
+  try { minimizados = JSON.parse(localStorage.getItem(chaveMinimizados()) || "[]").filter((m) => m?.novo && Date.now() - (m.em || 0) < VALIDADE_MINIMIZADO); } catch { minimizados = []; }
+  salvarMinimizados();
+  renderMinimizados();
+}
+
+/** O pedido aberto já tem alguma coisa (item, telefone, nome)? Vazio não vira ficha. */
+const temAlgoNoNovo = (n) => !!(n && (n.linhas.length || n.buscou || String(n.telefone || "").trim() || String(n.nome || "").trim() || String(n.telMesa || "").trim() || String(n.telBalcao || "").trim()));
+
+/* Guarda a janela aberta como ficha. silencioso: troca de ficha (não mostra aviso) */
+function minimizarLancar({ silencioso = false } = {}) {
+  if (!novo || novo.editando) return false;
+  if (enviandoNovo()) { toast(AGUARDE_ENVIO, "info"); return false; }
+  /* O telefone digitado e ainda não buscado também volta */
+  const tel = $("#nTel");
+  if (tel) novo.telefone = Fomito.clientes.soDigitos(tel.value);
+  if (!temAlgoNoNovo(novo)) {
+    if (!silencioso) toast("Este pedido ainda está vazio: não há o que minimizar.", "info");
+    return false;
+  }
+  if (minimizados.length >= MAX_MINIMIZADOS) {
+    toast(`Já há ${MAX_MINIMIZADOS} pedidos minimizados. Termine ou descarte algum antes de minimizar outro.`, "info");
+    return false;
+  }
+  minimizados.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, em: Date.now(), novo: JSON.parse(JSON.stringify(novo)) });
+  salvarMinimizados();
+  esquecerChavesNovo();
+  $("#lancarPedido")?.remove();
+  novo = null;
+  renderMinimizados();
+  if (!silencioso) toast("Pedido minimizado. Ele ficou no canto de baixo da tela: clique nele para continuar.", "check");
+  return true;
+}
+
+/* Clicou numa ficha: volta o pedido com tudo como estava */
+function voltarMinimizado(id) {
+  const m = minimizados.find((x) => x.id === id);
+  if (!m) return;
+  if (!Fomito.turno.conferir({ novo: true })) return; // como o Lançar pedido: só com o caixa de hoje aberto
+  if (enviandoNovo()) return toast(AGUARDE_ENVIO, "info");
+  if ($("#lancarPedido")) {
+    if (novo?.editando) return toast("Termine ou feche a edição do pedido antes de abrir um pedido minimizado.", "info");
+    if (temAlgoNoNovo(novo) && !minimizarLancar({ silencioso: true })) return;
+    esquecerChavesNovo();
+    $("#lancarPedido")?.remove();
+  }
+  minimizados = minimizados.filter((x) => x.id !== id);
+  salvarMinimizados();
+  esquecerChavesNovo();
+  novo = m.novo;
+  /* Um produto que saiu do cardápio enquanto o pedido estava minimizado fica de fora */
+  const fora = novo.linhas.filter((l) => !Fomito.produto(l.id));
+  novo.linhas = novo.linhas.filter((l) => Fomito.produto(l.id));
+  carregarConveniados();
+  montarJanelaLancar();
+  renderMinimizados();
+  if (fora.length) toast(`${fora.length === 1 ? "Um item saiu" : `${fora.length} itens saíram`} do cardápio e ficou fora do pedido`, "info");
+}
+
+async function descartarMinimizado(id) {
+  const m = minimizados.find((x) => x.id === id);
+  if (!m) return;
+  const { titulo } = resumoMinimizado(m.novo);
+  if (!(await Fomito.confirmar("Descartar este pedido?", `O pedido minimizado (${titulo}) será apagado, com os itens que já estavam nele. Nada foi enviado para a cozinha.`, "Descartar pedido"))) return;
+  minimizados = minimizados.filter((x) => x.id !== id);
+  salvarMinimizados();
+  renderMinimizados();
+}
+
+/* Texto da ficha: "Entrega · Maria" / "3 itens · R$ 45,00" */
+function resumoMinimizado(n) {
+  const linhas = n.linhas.filter((l) => Fomito.produto(l.id));
+  const qtd = linhas.reduce((s, l) => s + l.qtd, 0);
+  const taxa = n.modo === "entrega" ? Number(dados.lanchonete.taxaEntrega) || 0 : 0;
+  const total = linhas.reduce((s, l) => s + P().preco(l), 0) + (qtd ? taxa : 0);
+  const quem = n.modo === "entrega"
+    ? (n.cliente?.nome || (n.buscou ? String(n.nome || "").trim() : "") || (n.telefone ? Fomito.clientes.formatarTelefone(n.telefone) : "sem cliente ainda"))
+    : n.modo === "mesa" ? (Fomito.comandas.daMesa(n.mesa)?.nome || String(n.nome || "").trim())
+    : (String(n.nome || "").trim() || "sem nome");
+  const tipo = n.modo === "entrega" ? "Entrega" : n.modo === "mesa" ? Fomito.comandas.mesaTexto(n.mesa) : "Retirada";
+  return {
+    icone: n.modo === "entrega" ? "entrega" : n.modo === "mesa" ? "mesa" : "loja",
+    titulo: quem ? `${tipo} · ${quem}` : tipo,
+    sub: qtd ? `${qtd} ${qtd === 1 ? "item" : "itens"} · ${moeda(total)}` : "Nenhum item ainda",
+  };
+}
+
+function renderMinimizados() {
+  let barra = $("#lancarMinimizados");
+  document.body.classList.toggle("tem-minimizados", minimizados.length > 0);
+  if (!minimizados.length) return barra?.remove();
+  if (!barra) {
+    barra = document.createElement("div");
+    barra.id = "lancarMinimizados";
+    barra.className = "minimizados";
+    barra.setAttribute("aria-label", "Pedidos minimizados");
+    document.body.appendChild(barra);
+    barra.addEventListener("click", (e) => {
+      const descartar = e.target.closest("[data-descartar-minimizado]");
+      if (descartar) return descartarMinimizado(descartar.dataset.descartarMinimizado);
+      const voltar = e.target.closest("[data-voltar-minimizado]");
+      if (voltar) voltarMinimizado(voltar.dataset.voltarMinimizado);
+    });
+  }
+  barra.innerHTML = `
+    <span class="minimizados__titulo">${icone("minimizar", "ic--sm")}${minimizados.length === 1 ? "Pedido minimizado" : `${minimizados.length} pedidos minimizados`}</span>
+    ${minimizados.map((m) => {
+      const r = resumoMinimizado(m.novo);
+      return `
+      <div class="minimizado">
+        <button class="minimizado__abrir" data-voltar-minimizado="${escNovo(m.id)}" title="Continuar este pedido (minimizado às ${hora(m.em)})">
+          <span class="minimizado__icone">${icone(r.icone, "ic--sm")}</span>
+          <span class="pilha gap-0 min-0"><span class="forte corta">${escNovo(r.titulo)}</span><span class="pequeno suave corta">${r.sub}</span></span>
+        </button>
+        <button class="minimizado__descartar" data-descartar-minimizado="${escNovo(m.id)}" title="Descartar este pedido" aria-label="Descartar o pedido ${escNovo(r.titulo)}">${icone("fechar", "ic--sm")}</button>
+      </div>`;
+    }).join("")}`;
+}
+
+/* O cardápio mudou (preço, produto que saiu): as fichas refazem o total */
+document.addEventListener("fomito:loja", () => { if (minimizados.length) renderMinimizados(); });
