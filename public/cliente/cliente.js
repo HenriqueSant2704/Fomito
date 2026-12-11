@@ -2280,13 +2280,114 @@ function renderConta() {
 /* ---------- Meu perfil (ícone de usuário): uma PÁGINA própria, como "Meus pedidos" ----------
    Nome (trocar), WhatsApp (trocar com código no número novo), endereços (adicionar e editar),
    Meus pedidos e Sair. A seta do topo volta um passo (da edição para o perfil, do perfil para o cardápio). */
-const perfil = { tela: "inicio", editando: null, novoTel: "" }; // tela: inicio | nome | telefone | codigo | endereco
-const TITULOS_PERFIL = { inicio: "Meu perfil", nome: "Alterar nome", telefone: "Alterar WhatsApp", codigo: "Confirme o código", senha: "Alterar senha", senhaCodigo: "Alterar senha", endereco: "Endereço" };
+const perfil = { tela: "inicio", editando: null, novoTel: "", convenio: null, convenioErro: "", convenioVer: 30 }; // tela: inicio | nome | telefone | codigo | endereco | convenio
+const TITULOS_PERFIL = { convenio: "Meu convênio", inicio: "Meu perfil", nome: "Alterar nome", telefone: "Alterar WhatsApp", codigo: "Confirme o código", senha: "Alterar senha", senhaCodigo: "Alterar senha", endereco: "Endereço" };
 
 function abrirConta() {
   if (!estado.cliente) return pedirIdentificacao("chegada");
-  Object.assign(perfil, { tela: "inicio", editando: null });
+  Object.assign(perfil, { tela: "inicio", editando: null, convenio: null, convenioErro: "", convenioVer: 30 });
   irPara("perfil");
+  if (estado.cliente.convenio) carregarConvenio();
+}
+
+/* ---------- Meu convênio (11/12): só para o cliente conveniado, só leitura ----------
+   No lugar do extrato e do comprovante que iam pelo WhatsApp: o cliente abre o perfil e vê quanto está devendo,
+   as compras e os pagamentos. Os dados vêm do servidor a cada vez que ele abre o perfil ou a página do convênio. */
+let carregandoConvenio = null;
+function carregarConvenio() {
+  if (carregandoConvenio) return carregandoConvenio;
+  perfil.convenioErro = "";
+  carregandoConvenio = comSessao(() => Fomito.api("GET", "/cliente/convenio"))
+    .then((x) => { if (x) perfil.convenio = x; })
+    .catch((err) => { perfil.convenioErro = err.message || "Não foi possível carregar o convênio agora."; })
+    .finally(() => {
+      carregandoConvenio = null;
+      if (telaAtual === "perfil" && (perfil.tela === "inicio" || perfil.tela === "convenio")) renderPerfil();
+    });
+  return carregandoConvenio;
+}
+const diaMes = (ts) => new Date(ts).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+const NOMES_MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+const mesDoAno = (ts) => { const d = new Date(ts); return `${NOMES_MESES[d.getMonth()]} de ${d.getFullYear()}`; };
+/* O valor grande do topo: devendo, sem dívida ou com crédito a favor */
+function situacaoConvenio(x) {
+  if (x.devido > 0.005) return { rotulo: "Você está devendo", valor: moeda(x.devido), classe: "" };
+  if (x.devido < -0.005) return { rotulo: "Você tem de crédito", valor: moeda(-x.devido), classe: "conv-resumo--credito", nota: "O crédito é descontado nas próximas compras no convênio." };
+  return { rotulo: "Você não deve nada", valor: moeda(0), classe: "conv-resumo--ok" };
+}
+const escPerfil = (t) => comandas.esc(t);
+function blocoConvenioPerfil() {
+  const x = perfil.convenio;
+  const corpo = x
+    ? `<span class="opcao__texto"><span class="opcao__sub">${situacaoConvenio(x).rotulo}</span><strong class="perfil__devido num">${situacaoConvenio(x).valor}</strong><span class="pequeno suave">Ver compras e pagamentos</span></span>`
+    : `<span class="opcao__texto"><span class="opcao__sub">${perfil.convenioErro ? escPerfil(perfil.convenioErro) : "Carregando…"}</span><span class="pequeno suave">${perfil.convenioErro ? "Toque para tentar de novo" : "Ver compras e pagamentos"}</span></span>`;
+  return `
+    <div class="bloco">
+      <h3 class="bloco__titulo">${icone("convenio")} Meu convênio${x?.empresa ? `<small>${escPerfil(x.empresa)}</small>` : ""}</h3>
+      <button class="perfil__endereco perfil__convenio" data-perfil="convenio">
+        <span class="opcao__icone">${icone("conta")}</span>
+        ${corpo}
+        <span class="perfil__acao">${icone("seta", "ic--sm")}</span>
+      </button>
+    </div>`;
+}
+/* Uma linha da lista: compra (soma na conta), pagamento (desconta) ou pedido tirado do convênio */
+function linhaConvPerfil(m) {
+  if (m.tipo === "compra") return `
+    <div class="conv-mov">
+      <span class="conv-mov__icone">${icone("sacola", "ic--sm")}</span>
+      <div class="conv-mov__texto"><span class="forte">${escPerfil(m.descricao)}</span><span class="pequeno suave">${dataHora(m.em)}</span>${m.itens.length ? `<span class="pequeno fraco conv-mov__itens">${escPerfil(m.itens.join(", "))}</span>` : ""}</div>
+      <span class="conv-mov__valor num">+ ${moeda(m.valor)}</span>
+    </div>`;
+  if (m.tipo === "pagamento") return `
+    <div class="conv-mov conv-mov--pago">
+      <span class="conv-mov__icone">${icone("dinheiro", "ic--sm")}</span>
+      <div class="conv-mov__texto"><span class="forte">Pagamento${m.forma ? ` · ${escPerfil(m.forma)}` : ""}</span><span class="pequeno suave">${dataHora(m.em)}</span>${m.desconto ? `<span class="pequeno conv-mov__desconto">Você pagou ${moeda(m.valor)} e a loja deu ${moeda(m.desconto)} de desconto</span>` : ""}</div>
+      <span class="conv-mov__valor num">− ${moeda(m.valor + (m.desconto || 0))}</span>
+    </div>`;
+  return `
+    <div class="conv-mov conv-mov--info">
+      <span class="conv-mov__icone">${icone("info", "ic--sm")}</span>
+      <div class="conv-mov__texto"><span class="forte">Pedido #${m.num} tirado do convênio</span><span class="pequeno suave">${dataHora(m.em)}</span><span class="pequeno fraco">${m.valor > 0.005 ? `Ele já estava pago: ${moeda(m.valor)} ficou de crédito para você.` : "O valor dele saiu da sua conta."}${m.descontoDevolvido ? ` O desconto de ${moeda(m.descontoDevolvido)} voltou para a conta.` : ""}</span></div>
+    </div>`;
+}
+function telaConvenio() {
+  const x = perfil.convenio;
+  if (!x) return `<div class="vazio pequeno suave" style="padding:32px 0;text-align:center">${perfil.convenioErro ? `${escPerfil(perfil.convenioErro)}<br><button class="btn btn--contorno" style="margin-top:12px" data-perfil="convenio">Tentar de novo</button>` : "Carregando seu convênio…"}</div>`;
+  const sit = situacaoConvenio(x);
+  const movs = [
+    ...x.compras.map((m) => ({ ...m, tipo: "compra" })),
+    ...x.pagos.map((m) => ({ ...m, tipo: "pagamento" })),
+    ...x.creditos.map((m) => ({ ...m, tipo: "credito" })),
+  ].sort((a, b) => b.em - a.em);
+  const vistos = movs.slice(0, perfil.convenioVer);
+  let mesAtual = "";
+  const lista = vistos.map((m) => {
+    const mes = mesDoAno(m.em);
+    const cab = mes !== mesAtual ? `<span class="conv-mes">${mes}</span>` : "";
+    mesAtual = mes;
+    return cab + linhaConvPerfil(m);
+  }).join("");
+  return `
+    <div class="conv-resumo ${sit.classe}">
+      <span class="conv-resumo__rotulo">${sit.rotulo}</span>
+      <strong class="conv-resumo__valor num">${sit.valor}</strong>
+      ${sit.nota ? `<span class="pequeno">${sit.nota}</span>` : ""}
+    </div>
+    ${x.vencido > 0.005 ? `<div class="conv-aviso">${icone("relogio", "ic--sm")}<span><b>${moeda(x.vencido)}</b> são de compras feitas até ${diaMes(new Date(x.ultimoFechamento + "T12:00:00").getTime())}, o dia do fechamento. Combine o pagamento com a loja.</span></div>` : ""}
+    <div class="perfil__lista conv-dados">
+      ${x.empresa ? `<div class="perfil__linha"><span class="perfil__rotulo">Convênio</span><span class="perfil__valor">${escPerfil(x.empresa)}</span><span></span></div>` : ""}
+      ${x.limite > 0 ? `<div class="perfil__linha"><span class="perfil__rotulo">Limite</span><span class="perfil__valor num">${moeda(x.limite)}</span><span></span></div>
+      <div class="perfil__linha"><span class="perfil__rotulo">Ainda pode usar</span><span class="perfil__valor num">${moeda(x.disponivel)}</span><span></span></div>` : ""}
+      <div class="perfil__linha"><span class="perfil__rotulo">Fechamento</span><span class="perfil__valor">Todo dia ${x.diaFechamento}</span><span></span></div>
+    </div>
+    <p class="pequeno suave">O pagamento do convênio é feito direto na loja. Aqui você acompanha o que comprou e o que já pagou.</p>
+    <div class="bloco">
+      <h3 class="bloco__titulo">${icone("nota")} Compras e pagamentos</h3>
+      <p class="pequeno suave" style="margin-top:-4px">As compras somam na sua conta (+). Os pagamentos descontam (−).</p>
+      ${lista || `<span class="pequeno suave">Nenhuma compra no convênio ainda.</span>`}
+      ${movs.length > vistos.length ? `<button class="btn btn--contorno btn--bloco" data-conv-mais>Mostrar mais (${movs.length - vistos.length})</button>` : ""}
+    </div>`;
 }
 function irPerfil(tela) {
   perfil.tela = tela;
@@ -2299,6 +2400,7 @@ function renderPerfil() {
   const c = estado.cliente;
   const el = $("#perfil");
   if (!c) { if (telaAtual === "perfil") irPara("cardapio"); return; }
+  if (perfil.tela === "convenio" && !c.convenio) perfil.tela = "inicio"; // a loja desligou o convênio (ou trocou de conta)
   const e = perfil.tela === "endereco" && perfil.editando != null ? c.enderecos.find((x) => x.id === perfil.editando) : null;
   $("#tituloPerfil").textContent = perfil.tela === "endereco" ? (e ? "Editar endereço" : "Novo endereço") : TITULOS_PERFIL[perfil.tela];
   const min = Math.max(1, Math.round((c.expiraEm - Date.now()) / 60000));
@@ -2315,6 +2417,7 @@ function renderPerfil() {
         <button class="perfil__linha" data-perfil="senha"><span class="perfil__rotulo">Senha</span><span class="perfil__valor">••••••</span><span class="perfil__acao">${icone("editar", "ic--sm")}</span></button>
       </div>
     </div>
+    ${c.convenio ? blocoConvenioPerfil() : ""}
     <div class="bloco">
       <h3 class="bloco__titulo">${icone("pin")} Meus endereços</h3>
       ${c.enderecos.map((x) => `
@@ -2329,6 +2432,7 @@ function renderPerfil() {
       <button class="btn btn--primario btn--bloco" data-ir="acompanhamento">${icone("pedidos", "ic--sm")} Meus pedidos</button>
       <button class="btn btn--contorno btn--bloco" data-sair-conta>${icone("sair", "ic--sm")} Sair desta conta</button>
     </div>`;
+  if (perfil.tela === "convenio") el.innerHTML = telaConvenio();
   if (perfil.tela === "nome") el.innerHTML = `
     <div class="bloco">
       <div class="campo"><label for="perfilNome">Seu nome</label><input id="perfilNome" class="input input--grande" maxlength="80" autocomplete="name" value="${comandas.esc(c.nome)}"></div>
@@ -2390,7 +2494,11 @@ $("#perfil").addEventListener("keydown", (e) => {
 });
 $("#perfil").addEventListener("click", async (e) => {
   const ir = e.target.closest("[data-perfil]");
-  if (ir) return irPerfil(ir.dataset.perfil);
+  if (ir) {
+    if (ir.dataset.perfil === "convenio") { perfil.convenioVer = 30; carregarConvenio(); } // abre já com o que tem e atualiza
+    return irPerfil(ir.dataset.perfil);
+  }
+  if (e.target.closest("[data-conv-mais]")) { perfil.convenioVer += 30; return renderPerfil(); }
   if (e.target.closest("[data-sair-conta]")) { await sairDaConta(); return irPara("cardapio"); }
   const apelido = e.target.closest("[data-apelido]");
   if (apelido) return $$("#perfil .apelido").forEach((a) => a.classList.toggle("ativo", a === apelido));
