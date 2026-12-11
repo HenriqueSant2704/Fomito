@@ -11,6 +11,9 @@
 
 let listaConvenios = null; // vem do servidor (GET /convenios)
 let buscaConvenios = "";
+/* 11/12 (decisão do Miguel): o convênio não vai mais pelo WhatsApp (comprovante e extrato). Os botões ficam fora da
+   tela; para religar, true aqui e SO_CONTA = false em src/whatsapp.js */
+const MOSTRAR_WHATS_CONVENIO = false;
 const dataCurta = (t) => new Date(t).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
 const mesDe = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
 const nomeMes = (m) => { const [a, mm] = m.split("-").map(Number); return new Date(a, mm - 1, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }); };
@@ -271,12 +274,12 @@ async function abrirExtrato(telefone) {
         ${pagos.length ? `
         <div class="ficha-bloco">
           <span class="rotulo">Pagamentos recebidos</span>
-          ${pagos.map((p) => `<div class="extrato-linha extrato-linha--pago"><div class="pilha min-0" style="gap:1px"><span class="forte">${Fomito.caixa.FORMAS_TODAS[p.forma] || p.forma}</span>${p.recebido ? `<span class="pequeno suave">Valor entregue ${moeda(p.recebido)} · troco ${moeda(p.troco || 0)}</span>` : ""}<span class="pequeno fraco">${dataCurta(p.em)} · recebido por ${escConv(p.por || "-")}${p.obs ? ` · ${escConv(p.obs)}` : ""}</span>${p.desconto ? `<span class="pequeno texto-desconto">Desconto de ${moeda(p.desconto)} para quitar · “${escConv(p.motivoDesconto)}”</span>` : ""}${p.comprovanteEm ? `<span class="pequeno ok-texto">${icone("check", "ic--sm")} Comprovante enviado no WhatsApp</span>` : ""}</div><span class="linha gap-6" style="flex-shrink:0"><span class="pilha gap-0 alinha-fim"><span class="num forte sem-quebra">− ${moeda(p.valor)}</span>${p.desconto ? `<span class="pequeno num texto-desconto sem-quebra">− ${moeda(p.desconto)} desconto</span>` : ""}</span><button class="btn-icone btn-icone--sm" data-comprovante="${p.id}" title="${p.comprovanteEm ? "Reenviar" : "Enviar"} o comprovante no WhatsApp" aria-label="${p.comprovanteEm ? "Reenviar" : "Enviar"} o comprovante deste pagamento no WhatsApp">${icone("whatsapp", "ic--sm")}</button></span></div>`).join("")}
+          ${pagos.map((p) => `<div class="extrato-linha extrato-linha--pago"><div class="pilha min-0" style="gap:1px"><span class="forte">${Fomito.caixa.FORMAS_TODAS[p.forma] || p.forma}</span>${p.recebido ? `<span class="pequeno suave">Valor entregue ${moeda(p.recebido)} · troco ${moeda(p.troco || 0)}</span>` : ""}<span class="pequeno fraco">${dataCurta(p.em)} · recebido por ${escConv(p.por || "-")}${p.obs ? ` · ${escConv(p.obs)}` : ""}</span>${p.desconto ? `<span class="pequeno texto-desconto">Desconto de ${moeda(p.desconto)} para quitar · “${escConv(p.motivoDesconto)}”</span>` : ""}${MOSTRAR_WHATS_CONVENIO && p.comprovanteEm ? `<span class="pequeno ok-texto">${icone("check", "ic--sm")} Comprovante enviado no WhatsApp</span>` : ""}</div><span class="linha gap-6" style="flex-shrink:0"><span class="pilha gap-0 alinha-fim"><span class="num forte sem-quebra">− ${moeda(p.valor)}</span>${p.desconto ? `<span class="pequeno num texto-desconto sem-quebra">− ${moeda(p.desconto)} desconto</span>` : ""}</span>${MOSTRAR_WHATS_CONVENIO ? `<button class="btn-icone btn-icone--sm" data-comprovante="${p.id}" title="${p.comprovanteEm ? "Reenviar" : "Enviar"} o comprovante no WhatsApp" aria-label="${p.comprovanteEm ? "Reenviar" : "Enviar"} o comprovante deste pagamento no WhatsApp">${icone("whatsapp", "ic--sm")}</button>` : ""}</span></div>`).join("")}
         </div>` : ""}
         ${blocoCreditos(x, mesExtrato)}
         <div class="linha gap-8 quebra" style="margin-top:auto">
           <button class="btn btn--contorno btn--sm" data-imprimir-extrato>${icone("impressora", "ic--sm")} Imprimir</button>
-          <button class="btn btn--contorno btn--sm" data-whats-extrato>${icone("whatsapp", "ic--sm")} Enviar no WhatsApp</button>
+          ${MOSTRAR_WHATS_CONVENIO ? `<button class="btn btn--contorno btn--sm" data-whats-extrato>${icone("whatsapp", "ic--sm")} Enviar no WhatsApp</button>` : ""}
           ${x.devido > 0.005 ? `<button class="btn btn--primario btn--sm flex-1" data-receber-extrato>${icone("dinheiro", "ic--sm")} Receber pagamento</button>` : ""}
         </div>
       </div>`;
@@ -374,7 +377,7 @@ async function janelaReceberConvenio(telefone, extrato) {
     }
     toast(`${moeda(r.valor)} recebido${feito.desconto ? ` · desconto ${moeda(feito.desconto)}` : ""}${feito.troco ? ` · troco ${moeda(feito.troco)}` : ""}. ${feito.devido > 0 ? `Ainda em aberto: ${moeda(feito.devido)}` : "Convênio quitado."}`, "check");
     /* O comprovante vai sozinho no WhatsApp do cliente; desligado ou sem conexão, avisa que dá para mandar pelo extrato */
-    setTimeout(() => toast(feito.comprovante === "enviando" ? `Comprovante em envio pelo WhatsApp para ${x.nome}` : "Comprovante não enviado (WhatsApp desativado). É possível enviá-lo pelo extrato.", feito.comprovante === "enviando" ? "whatsapp" : "info"), 600);
+    if (MOSTRAR_WHATS_CONVENIO) setTimeout(() => toast(feito.comprovante === "enviando" ? `Comprovante em envio pelo WhatsApp para ${x.nome}` : "Comprovante não enviado (WhatsApp desativado). É possível enviá-lo pelo extrato.", feito.comprovante === "enviando" ? "whatsapp" : "info"), 600);
     await Fomito.sincronizar().catch(() => {});
     carregarConvenios();
   } catch (err) { toast(err.message, "info"); }

@@ -964,7 +964,7 @@ document.addEventListener("click", async (e) => {
 function avisoProntoRetirada(p) {
   const cfg = Fomito.estado?.config || {};
   /* Administrador recebe a configuração completa; a equipe, só se a loja manda as mensagens da retirada */
-  const zap = cfg.whatsapp ? cfg.whatsapp.conectado === true && cfg.whatsapp.modelos?.pronto_balcao?.ativo !== false : cfg.avisosWhatsApp?.retirada;
+  const zap = MOSTRAR_MENSAGENS_PEDIDO && (cfg.whatsapp ? cfg.whatsapp.conectado === true && cfg.whatsapp.modelos?.pronto_balcao?.ativo !== false : cfg.avisosWhatsApp?.retirada);
   if (zap && p.telefone) return `Pedido #${p.num} pronto. O cliente foi avisado no WhatsApp para vir retirar`;
   return `Pedido #${p.num} pronto para o cliente retirar${p.telefone ? "" : " (sem celular cadastrado: chame o cliente pelo nome)"}`;
 }
@@ -1277,6 +1277,10 @@ function esquecerRascunhosDoServidor() {
   if (!configMudou(rascunho, rascunhoBase)) { rascunho = null; rascunhoBase = null; }
 }
 
+/* 11/12 (decisão do Miguel): as mensagens de andamento do pedido saíram do WhatsApp (src/whatsapp.js › SO_CONTA).
+   O cartão "Mensagens automáticas" e o "Restaurar mensagens" ficam fora da tela; os textos continuam gravados */
+const MOSTRAR_MENSAGENS_PEDIDO = false;
+
 /* "Restaurar" volta ao padrão SÓ a parte da aba aberta (antes voltava tudo, até as cores) */
 const RESTAURAR = {
   marca: { nome: "cores e fontes", texto: "As cores e as fontes da marca serão restauradas ao padrão. O nome, a frase e a logo serão mantidos.",
@@ -1316,7 +1320,7 @@ function renderConfiguracoes() {
   $('[data-secao="configuracoes"].secao').innerHTML = `
     ${barraAbasConfig(abaConfig)}
     <div id="conteudoConfig" class="cfg-conteudo">${TELAS_CONFIG[abaConfig]()}</div>
-    ${ABAS_COM_FAIXA.includes(abaConfig) ? `
+    ${ABAS_COM_FAIXA.includes(abaConfig) && (abaConfig !== "whatsapp" || MOSTRAR_MENSAGENS_PEDIDO) ? `
     <div class="barra-salvar cfg-faixa">
       <span class="linha cfg-faixa__botoes">
         ${r ? `<button class="btn btn--contorno" id="cfgRestaurar" title="Restaurar ${r.nome}" aria-label="Restaurar ${r.nome}">Restaurar<span class="cfg-faixa__mais"> ${r.nome}</span></button>` : ""}
@@ -1445,7 +1449,7 @@ function configWhatsApp() {
         <p class="cfg-aviso" title="Funciona como o WhatsApp Web: depois da leitura do QR Code, o sistema continua conectado, mesmo depois de reiniciar. Não use um WhatsApp pessoal.">${icone("info", "ic--sm")}<span>Use um número exclusivo da loja.</span></p>
       </div>
 
-      <div class="card painel-card">
+      ${MOSTRAR_MENSAGENS_PEDIDO ? `<div class="card painel-card">
         <div class="painel-card__topo"><h3>Mensagens automáticas</h3><span class="pequeno fraco" id="contaLigadas">${textoLigadas(w.modelos)}</span></div>
         <div class="cfg-msgs">${Object.entries(w.modelos).map(([id, m]) => `
           <div class="cfg-msg ${whatsAberta === id ? "cfg-msg--aberta" : ""}">
@@ -1455,7 +1459,11 @@ function configWhatsApp() {
             </div>
             ${whatsAberta === id ? editor(id, m) : ""}
           </div>`).join("")}</div>
-      </div>
+      </div>` : `<div class="card painel-card">
+        <h3>O que o WhatsApp envia</h3>
+        <p>O WhatsApp da loja envia só o que é da <b>conta do cliente</b>: o código para criar a conta, o código de "esqueci a senha" e a senha da conta criada pelo painel.</p>
+        <p class="pequeno suave">O andamento do pedido (recebido, em preparo, saiu, pronto) o cliente acompanha pela tela do pedido no cardápio.</p>
+      </div>`}
     </div>`;
 }
 /** Insere a variável no cursor da mensagem e atualiza a prévia. Se a pessoa ainda não pôs o cursor no texto (a caixa nunca
