@@ -94,15 +94,18 @@ async function sessaoAberta(c, caixa) {
  * Grava um movimento já conferido no caixa TRAVADO (travarCaixa na mesma transação),
  * atualiza o saldo e registra na auditoria. Base de tudo: manual, venda, repasse e ajustes.
  */
-async function gravar(c, conta, mov, por, { livre = false, semSessao = false } = {}) {
+async function gravar(c, conta, mov, por, { livre = false, semSessao = false, podeFechado = false } = {}) {
   /* livre: só a migração dos fechamentos antigos (o passado já aconteceu: não confere saldo nem caixa desativado)
-     semSessao: ajuste de revisão de um fechamento de mês travado (entra hoje, fora de qualquer sessão) */
+     semSessao: ajuste de revisão de um fechamento de mês travado (entra hoje, fora de qualquer sessão)
+     podeFechado (pedido do Miguel, 11/12): entrada, saída ou repasse pela tela com o caixa FECHADO. Com o caixa aberto,
+     entra na sessão aberta como sempre; fechado, fica fora de qualquer sessão (no dia da loja) e já muda o saldo:
+     o "deveria ter" da próxima abertura conta com ele */
   if (!conta.ativo && !livre) falhar(409, `O caixa ${conta.nome} está desativado.`);
   await travas.exigirAberto(c, mov.data);
   let sessao = mov.sessao ?? null;
   if (conta.controla_sessao && mov.origem !== 'saldo_inicial' && !semSessao) {
     sessao = sessao || (await sessaoAberta(c, conta.id));
-    if (!sessao && !livre) falhar(409, `${conta.nome} está fechado. Abra o caixa para lançar nele.`);
+    if (!sessao && !livre && !podeFechado) falhar(409, `${conta.nome} está fechado. Abra o caixa para lançar nele.`);
   }
   if (!(Number.isSafeInteger(mov.valor) && mov.valor > 0)) falhar(400, 'Valor inválido para o caixa.');
   const delta = efeito(mov);
@@ -194,15 +197,17 @@ async function lancarManual(corpo, usuario) {
       const conta = await travarCaixa(c, corpo.caixa);
       podeVer(usuario, conta);
       if (chave) { const { rows } = await c.query('SELECT 1 FROM caixa_movimentos WHERE chave = $1', [chave]); if (rows[0]) return null; }
-      if (conta.controla_sessao) {
-        /* Caixa que abre e fecha: o lançamento é sempre do dia do caixa aberto (o "dia da loja", que pode passar da meia-noite) */
-        const { rows: [s] } = await c.query("SELECT dados->>'dia' AS dia FROM caixa_sessoes WHERE caixa = $1 AND aberta", [conta.id]);
-        if (!s) falhar(409, `${conta.nome} está fechado. Abra o caixa para lançar nele.`);
-        data = s.dia || hoje;
-      } else if (!gerencia(usuario) && data !== hoje) falhar(403, 'Só o administrador lança com data de outro dia.');
+      /* Caixa que abre e fecha, aberto: o lançamento é sempre do dia do caixa aberto (o "dia da loja", que pode passar da meia-noite).
+         Fechado (pedido do Miguel, 11/12): lança mesmo assim, fora de qualquer sessão, com a regra da data dos caixas que não fecham */
+      const { rows: [s] } = conta.controla_sessao
+        ? await c.query("SELECT dados->>'dia' AS dia FROM caixa_sessoes WHERE caixa = $1 AND aberta", [conta.id]) : { rows: [] };
+      const fechado = conta.controla_sessao && !s;
+      if (s) data = s.dia || hoje;
+      else if (!gerencia(usuario) && data !== hoje) falhar(403, 'Só o administrador lança com data de outro dia.');
       const categoria = await categoriaManual(c, corpo.categoria, direcao);
       if (direcao === 'saida' && conta.exige_comprovante && !comprovantes.length) falhar(400, `${conta.nome} pede a foto do comprovante nas saídas. Anexe a nota ou o recibo.`);
-      const m = await gravar(c, conta, { direcao, origem: 'manual', valor, data, categoria, forma, descricao: texto(corpo.descricao, 200), chave }, por);
+      const m = await gravar(c, conta, { direcao, origem: 'manual', valor, data, categoria, forma, descricao: texto(corpo.descricao, 200), chave,
+        ...(fechado ? { detalhes: { caixaFechado: true } } : {}) }, por, { podeFechado: true });
       if (comprovantes.length) await anexos().gravar(c, comprovantes, { movimento: m.id }, por);
       return { ...m, anexos: comprovantes.length };
     }) || porChave(chave);
@@ -228,7 +233,7 @@ async function travarMovimento(c, id) {
 async function podeMexer(c, usuario, conta, m) {
   podeVer(usuario, conta);
   if (gerencia(usuario)) return;
-  if (conta.controla_sessao) {
+  if (conta.controla_sessao && m.sessao) {
     const aberta = await sessaoAberta(c, conta.id);
     if (!aberta || m.sessao !== aberta) falhar(403, 'Este caixa já foi fechado: só o administrador pode alterar este lançamento.');
   } else if (m.data !== hojeDaLoja() && m.data !== dia()) falhar(403, 'Lançamento de outro dia: só o administrador pode alterá-lo.');

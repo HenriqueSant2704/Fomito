@@ -229,10 +229,14 @@ test('caixa novo · fase 2 (a troca) com os caixas do restaurante', { skip: pula
     await somaConfere();
   });
 
-  await t.test('critério 9: lançamento manual na gaveta fechada é recusado; sem caixa aberto, nada recebe', async () => {
+  await t.test('critério 9 (mudou a pedido do Miguel, 11/12): saída na gaveta fechada entra fora de sessão e muda o "deveria ter" da abertura', async () => {
     const g = await conta('gaveta');
     const cats = await require('../src/caixa/categorias').listar();
-    await vaiFalhar(() => mov.lancarManual({ caixa: g.id, direcao: 'saida', valor: 100, categoria: cats.find((k) => k.nome === 'Embalagens').id }, ADMIN), 409, /fechado/);
+    const m = await mov.lancarManual({ caixa: g.id, direcao: 'saida', valor: 100, categoria: cats.find((k) => k.nome === 'Embalagens').id }, ADMIN);
+    assert.equal(m.sessao, null);
+    assert.equal(m.detalhes?.caixaFechado, true);
+    assert.equal(await saldo('gaveta'), g.saldo - 100);
+    await somaConfere();
   });
 
   await t.test('a próxima abertura já sabe quanto ficou em cada caixa: sem diferença, sem ajuste', async () => {
