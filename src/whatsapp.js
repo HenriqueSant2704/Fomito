@@ -8,6 +8,14 @@ const { mascararCelulares } = require('./util');
 const db = require('./db');
 const loja = require('./loja');
 
+/* Decisão do Miguel (11/12): o WhatsApp da loja manda SÓ o que é da conta do cliente (código para criar a conta,
+   código de "esqueci a senha" e a senha da conta criada pelo painel). Saíram: andamento do pedido e da mesa, comprovante
+   e extrato do convênio e a mensagem para clientes sumidos. Motivo: o WhatsApp segura mensagens que ninguém responde
+   (limite para conversas novas) e pode bloquear o número. Os textos das mensagens continuam gravados: para religar,
+   false aqui e MOSTRAR_MENSAGENS_PEDIDO (painel/painel.js), MOSTRAR_ENVIO_SUMIDOS (painel/clientes.js) e
+   MOSTRAR_WHATS_CONVENIO (painel/convenios.js) em true. */
+const SO_CONTA = true;
+
 let B = null; // biblioteca Baileys (só existe como módulo ESM, por isso o import dinâmico)
 const lib = async () => (B ||= await import('@whiskeysockets/baileys'));
 
@@ -219,6 +227,7 @@ function pagamentoNaRetirada(pedido, aPagar, forma) {
  * Roda em segundo plano: se o WhatsApp falhar, o pedido segue normal.
  */
 async function avisar(pedido, tipo) {
+  if (SO_CONTA) return; // 11/12: andamento do pedido e da mesa não vai mais pelo WhatsApp
   try {
     const { config, cardapio } = loja.obter();
     const modelo = config.whatsapp.modelos[tipo];
@@ -256,6 +265,7 @@ async function avisar(pedido, tipo) {
  * Volta false quando o modelo está desligado (a não ser que a loja mande na mão: forcar).
  */
 async function enviarModelo(tipo, telefone, dados, { forcar = false } = {}) {
+  if (SO_CONTA) return false; // 11/12: o comprovante do convênio não vai mais pelo WhatsApp
   const { config } = loja.obter();
   const modelo = config.whatsapp.modelos[tipo];
   if (!modelo || (!modelo.ativo && !forcar)) return false;
@@ -281,4 +291,4 @@ async function iniciar() {
   } catch (err) { falhou(err); }
 }
 
-module.exports = { enviarTexto: (telefone, texto, opcoes) => enviar(telefone, texto, opcoes), textoDoLog, avisar, enviarModelo, conectar, desconectar, testar, iniciar, status: async () => info() };
+module.exports = { SO_CONTA, enviarTexto: (telefone, texto, opcoes) => enviar(telefone, texto, opcoes), textoDoLog, avisar, enviarModelo, conectar, desconectar, testar, iniciar, status: async () => info() };

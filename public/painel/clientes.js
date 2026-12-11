@@ -16,6 +16,9 @@
 /* O cartão "Mensagem automática" da aba Reativar (07/12/2026): o dono adiou para a próxima onda, junto com a política
    de privacidade. O código, a rota e a configuração continuam; para religar, mude para true. */
 const MOSTRAR_MENSAGEM_AUTOMATICA = false;
+/* 11/12 (decisão do Miguel): a mensagem para clientes sumidos foi cancelada, nem pelo botão. A lista de sumidos continua.
+   Para religar: true aqui e SO_CONTA = false em src/whatsapp.js */
+const MOSTRAR_ENVIO_SUMIDOS = false;
 
 let buscaClientes = "";
 let abaSumidos = "sumido";
@@ -203,7 +206,7 @@ function blocoSumidos(todos) {
         </div>
         <div class="sumidos-acao">
           <span class="pequeno suave">${selecionadosSumidos.size ? `<b>${selecionadosSumidos.size}</b> selecionado${selecionadosSumidos.size === 1 ? "" : "s"}` : "Nenhum cliente selecionado"}</span>
-          ${pode("clientes.reativacao") ? `<button class="btn btn--primario btn--sm" data-enviar-selecionados ${selecionadosSumidos.size ? "" : "disabled"}>${icone("whatsapp", "ic--sm")} Enviar no WhatsApp${selecionadosSumidos.size ? ` (${selecionadosSumidos.size})` : ""}</button>` : ""}
+          ${MOSTRAR_ENVIO_SUMIDOS && pode("clientes.reativacao") ? `<button class="btn btn--primario btn--sm" data-enviar-selecionados ${selecionadosSumidos.size ? "" : "disabled"}>${icone("whatsapp", "ic--sm")} Enviar no WhatsApp${selecionadosSumidos.size ? ` (${selecionadosSumidos.size})` : ""}</button>` : ""}
         </div>` : Fomito.vazio(`Nenhum cliente ${abaSumidos === "sumido" ? "sumido" : "em risco"} no momento.`, { icone: "check" })}
       </section>`;
   return automatica ? `<div class="grade-sumidos">${envio}${cartaoReativacao()}</div>` : envio;
