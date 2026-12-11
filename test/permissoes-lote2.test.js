@@ -25,6 +25,12 @@ const TABELA = [
   ['GET /visao-geral',                                   'admin', 'pode tela.visao_geral'],
   ['POST /login',                                        'publica', 'publica'],
   ['POST /logout',                                       'publica', 'publica'],
+  /* Notificações push (11/12): o aparelho liga, desliga e testa; o cliente sem login e a equipe usam as mesmas rotas */
+  ['GET /push/chave',                                    'publica', 'publica'],
+  ['POST /push/inscrever',                               'publica', 'publica'],
+  ['POST /push/soltar-conta',                            'publica', 'publica'],
+  ['POST /push/sair',                                    'publica', 'publica'],
+  ['POST /push/teste',                                   'publica', 'publica'],
   ['POST /conta/senha',                                  'logado', 'perfis admin,atendente,garcom,motoboy'],
   ['POST /conta/sair-de-todos',                          'logado', 'perfis admin,atendente,garcom,motoboy'],
   ['GET /conta/ajuda',                                   'logado', 'perfis admin,atendente,garcom,motoboy'],
@@ -279,6 +285,10 @@ const NAO_AVISAM = {
   'POST /cliente/senha': 'troca só a senha do cliente; nenhuma tela mostra',
   'POST /whatsapp/teste': 'manda a mensagem de teste; nada muda',
   'POST /estoque/compras/nota': 'só lê o XML da nota; a compra é gravada no POST /estoque/compras',
+  'POST /push/inscrever': 'liga as notificações deste aparelho; nenhuma tela mostra',
+  'POST /push/soltar-conta': 'o aparelho deixa de receber os avisos da conta; nenhuma tela mostra',
+  'POST /push/sair': 'desliga as notificações deste aparelho; nenhuma tela mostra',
+  'POST /push/teste': 'manda o aviso de teste para este aparelho; nada muda',
 };
 /* Avisam por dentro, só quando gravam: o cadastro novo do cliente (entrar numa conta que já existe não avisa) */
 const AVISAM_POR_DENTRO = { 'POST /cliente/entrar': 'clientes' };
@@ -356,6 +366,7 @@ test('mapa de rotas: as rotas do server.js (fora da API) são só as conhecidas'
     "USE '/api'", // lerSessao + src/rotas.js (as guardas da tabela)
     "GET '/img/:id'", // fotos do cardápio (públicas)
     "GET ['/', '/index.html']", "GET ['/portal', '/painel', '/garcom', '/motoboy', '/cliente']", // redirecionamentos
+    "GET '/cliente/manifest.webmanifest'", // o cardápio na Tela de Início com o nome da loja (notificações push, 11/12)
     "GET ['/cliente/', '/cliente/index.html', '/painel/', '/painel/index.html', '/garcom/', '/garcom/index.html', '/motoboy/', '/motoboy/index.html', '/portal/', '/portal/index.html']", // as telas com a versão nos .js e .css (velocidade, 07/12)
     'USE (tudo)', 'USE (tudo)', // arquivos das telas e erros
   ]);
