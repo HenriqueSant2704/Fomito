@@ -31,7 +31,7 @@ if (banco !== BANCO_ENSAIO && !args.includes('--somente-leitura')) {
 
 // Tabelas do inventário do roteiro (ROTEIRO-CAIXA-ZERADO.md 1.2 e o passo 3 do bloco)
 const FICAM = ['loja', 'imagens', 'mesas', 'usuarios', 'wa_auth', 'clientes', 'caixa_contas', 'caixa_categorias', 'caixa_marcos',
-  'estoque_itens', 'estoque_movimentos', 'fornecedores', 'compras', 'perfis', 'formas_pagamento'];
+  'push_config', 'push_inscricoes', 'estoque_itens', 'estoque_movimentos', 'fornecedores', 'compras', 'perfis', 'formas_pagamento'];
 const ZERADAS = ['pedidos', 'comandas', 'caixas', 'avaliacoes', 'convenio_pagamentos', 'caixa_sessoes', 'caixa_movimentos',
   'caixa_repasses', 'caixa_anexos', 'caixa_meses', 'caixa_auditoria'];
 const ALVOS_MOVIMENTO = ['movimento', 'sessao', 'repasse', 'mes'];

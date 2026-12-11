@@ -34,6 +34,7 @@ Legenda da coluna "Classe": **CONFIG** = configuração e cadastros da loja · *
 | `mesas` | 13 | — | Número e código do QR de cada mesa | CONFIG | Fica |
 | `usuarios` | 5 | 26 a 30/11 | Equipe: 1 admin, 1 atendente, 2 garçons, 1 motoboy (`sessao_versao` = 0 em todos) | CONFIG | Fica |
 | `wa_auth` | 0 na cópia | — | **Sessão do WhatsApp da loja** | CONFIG técnica | **Nunca tocar** |
+| `push_config`, `push_inscricoes` | — (novas em 11/12) | a partir de 11/12 | Chaves das notificações push do servidor e os aparelhos que ligaram as notificações (cliente e equipe) | CONFIG técnica | Ficam (apagar `push_config` desliga as notificações de todos os aparelhos) |
 | `caixa_contas` | 7 | 30/11 e 01/12 | Caixas cadastrados: Balcão (gaveta), Cofre, Santander (banco), Máquina de Cartão (Cielo), "Histórico do caixa antigo" (desativado, criado pela migração), 2 bolsas (1 motoboy, 1 garçom). Guarda o **saldo** | CONFIG (com saldo) | Ficam, com saldo 0; o "Histórico do caixa antigo" sai |
 | `caixa_categorias` | 28 | — | Plano de contas: 11 do sistema (com código), 4 travadas | CONFIG | Fica |
 | `caixa_marcos` | 2 | 01/12 | `migracao_fase2` (6 turnos migrados, 1 aberto, histórico = caixa 5) e `caixas_restaurante` (5 caixas) | CONTROLE | **Fica (nunca apagar)** + entra `caixa_zerado_v1` |
@@ -327,7 +328,7 @@ BEGIN
    WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name NOT IN (
      -- ficam
      'loja','imagens','mesas','usuarios','wa_auth','clientes','caixa_contas','caixa_categorias','caixa_marcos',
-     'estoque_itens','estoque_movimentos','fornecedores','compras','perfis','formas_pagamento',
+     'estoque_itens','estoque_movimentos','fornecedores','compras','perfis','formas_pagamento','push_config','push_inscricoes',
      -- são zeradas
      'pedidos','comandas','caixas','avaliacoes','convenio_pagamentos','caixa_sessoes','caixa_movimentos',
      'caixa_repasses','caixa_anexos','caixa_meses','caixa_auditoria');

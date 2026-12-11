@@ -1463,6 +1463,7 @@ async function confirmarPedido() {
   atualizarBarraSacola();
   irPara("acompanhamento");
   if (p.repetido) toast(Fomito.textoRepetido(p), "info"); // Lote 3C: o pedido JÁ estava registrado (reenvio)
+  else setTimeout(perguntarPush, 600); // notificações do pedido (11/12): pergunta logo depois do pedido
 }
 
 /** 409 "preco_mudou" (promoção, 07/12): busca o cardápio de novo, mostra as linhas e o total novos e pede a confirmação */
@@ -1584,19 +1585,108 @@ function motivoDoCancelamento(p) {
   return `<div class="motivo-cancelado">${icone("info", "ic--sm")}<span><b>Motivo:</b> ${esc}</span></div>`;
 }
 
-/* Aviso de que cada etapa chega no WhatsApp (item 8 da revisão do Miguel). Só aparece enquanto o pedido anda e quando
-   a loja está mesmo mandando as mensagens (WhatsApp conectado e mensagens ligadas): o servidor diz em avisosWhatsApp. */
-function avisoWhatsApp(pedido, tipo) {
-  if (!["novo", "preparo", "pronto", "rota"].includes(pedido.status)) return "";
-  if (!Fomito.estado?.config?.avisosWhatsApp?.[tipo]) return "";
-  const tel = pedido.telefone || estado.cliente?.telefone;
-  if (!tel) return "";
-  return `
-    <div class="aviso-zap">
-      <span class="aviso-zap__icone">${icone("whatsapp", "ic--sm")}</span>
-      <span>Você receberá um aviso <b>a cada etapa</b> no WhatsApp <b>${comandas.esc(clientes.formatarTelefone(tel))}</b>. Esta tela pode ser fechada.</span>
-    </div>`;
+/* ---------- Notificações push do pedido (11/12, decisão do Miguel) ----------
+   No lugar das mensagens de andamento no WhatsApp: o celular recebe um aviso a cada etapa (recebido, em preparo,
+   saiu, pronto para retirar, entregue), mesmo com o app fechado, como as notificações do YouTube e do Mercado Livre.
+   Logo depois do pedido, a tela pergunta se a pessoa quer ativar. No iPhone, só funciona com o cardápio na Tela de
+   Início: a tela explica o passo a passo. Regras do aparelho em compartilhado/js/push.js; envio em src/push.js. */
+var situacaoPush = null; // "ligado", "desligado", "bloqueado", "iphone", "indisponivel" (null: ainda conferindo)
+async function conferirPush() {
+  const antes = situacaoPush;
+  situacaoPush = await Fomito.push.situacao().catch(() => "indisponivel");
+  if (situacaoPush !== antes && !$('[data-tela="acompanhamento"]').hidden) renderAcompanhamento();
+  return situacaoPush;
 }
+/** Cartão na tela do pedido em andamento: ativar os avisos, como fazer no iPhone, ou que já estão ligados */
+function avisoPush(pedido) {
+  if (!ATIVOS.includes(pedido.status)) return "";
+  const s = situacaoPush;
+  if (s === "ligado") return `
+    <div class="aviso-push aviso-push--ligado">
+      <span class="aviso-push__icone">${icone("sino", "ic--sm")}</span>
+      <span>Notificações ativadas. Você receberá um aviso <b>a cada etapa</b> do pedido neste celular. Esta tela pode ser fechada.</span>
+    </div>`;
+  if (s === "desligado") return `
+    <div class="aviso-push">
+      <span class="aviso-push__icone">${icone("sino", "ic--sm")}</span>
+      <div class="pilha gap-4 min-0">
+        <span><b>Quer ser avisado quando o pedido andar?</b> Ative as notificações e receba um aviso a cada etapa, mesmo com o app fechado.</span>
+        <button type="button" class="btn btn--primario btn--sm" data-ativar-push>${icone("sino", "ic--sm")} Ativar notificações</button>
+      </div>
+    </div>`;
+  if (s === "iphone") return `
+    <div class="aviso-push">
+      <span class="aviso-push__icone">${icone("sino", "ic--sm")}</span>
+      <div class="pilha gap-4 min-0">
+        <span><b>Quer ser avisado quando o pedido andar?</b> No iPhone, os avisos chegam só com o cardápio na Tela de Início.</span>
+        <button type="button" class="btn btn--contorno btn--sm" data-push-iphone>Ver como fazer</button>
+      </div>
+    </div>`;
+  if (s === "bloqueado") return `
+    <div class="aviso-push aviso-push--bloqueado">
+      <span class="aviso-push__icone">${icone("info", "ic--sm")}</span>
+      <span>${Fomito.push.textoBloqueado()}</span>
+    </div>`;
+  return "";
+}
+
+/** Toque em "Ativar notificações": o navegador pergunta "Permitir notificações?" */
+async function ativarPush() {
+  try {
+    const r = await Fomito.push.ativar("cliente");
+    if (r === "ligado") toast("Notificações ativadas. Você receberá um aviso a cada etapa do pedido.", "sino");
+    else if (r === "bloqueado") toast("As notificações ficaram bloqueadas. Você pode acompanhar o pedido por esta tela.", "info");
+  } catch {
+    toast("Não foi possível ativar as notificações agora. Tente novamente.", "info");
+  }
+  await conferirPush();
+  if (!$('[data-tela="acompanhamento"]').hidden) renderAcompanhamento();
+}
+
+/* Janela de baixo com um texto e botões; devolve { camada, fechar } */
+function janelaPush(html) {
+  const camada = document.createElement("div");
+  camada.className = "sobreposicao";
+  camada.innerHTML = `<div class="folha dialogo__folha janela-push" role="dialog" aria-modal="true" aria-labelledby="tituloPush">${html}</div>`;
+  const fechar = () => camada.remove();
+  camada.addEventListener("click", (e) => { if (e.target === camada || e.target.closest("[data-fechar-push]")) fechar(); });
+  document.body.appendChild(camada);
+  return { camada, fechar };
+}
+
+/** iPhone fora da Tela de Início: passo a passo para adicionar e ativar */
+function mostrarPassosIphone() {
+  janelaPush(`
+    <span class="janela-push__icone">${icone("sino")}</span>
+    <h2 id="tituloPush">Avisos do pedido no iPhone</h2>
+    <p class="suave">Para receber um aviso a cada etapa do pedido, coloque o cardápio na Tela de Início. Leva menos de um minuto:</p>
+    <ol class="janela-push__passos">${Fomito.push.PASSOS_IPHONE.map((t) => `<li>${t}</li>`).join("")}</ol>
+    <p class="pequeno fraco">Precisa do iOS 16.4 ou mais novo. Enquanto isso, você acompanha o pedido por esta tela.</p>
+    <button type="button" class="btn btn--primario btn--bloco" data-fechar-push>Entendi</button>`);
+}
+
+/** Logo depois do pedido: pergunta uma vez se a pessoa quer os avisos (não insiste: "Agora não" vale por 3 dias) */
+async function perguntarPush() {
+  const s = await conferirPush();
+  if (Fomito.push.disseAgoraNao() || !["desligado", "iphone"].includes(s)) return;
+  if (s === "iphone") {
+    Fomito.push.agoraNao(); // o passo a passo aparece uma vez; depois fica o botão "Ver como fazer" na tela do pedido
+    return mostrarPassosIphone();
+  }
+  const { camada, fechar } = janelaPush(`
+    <span class="janela-push__icone">${icone("sino")}</span>
+    <h2 id="tituloPush">Quer ser avisado quando o pedido andar?</h2>
+    <p class="suave">Ative as notificações e receba um aviso neste celular quando o pedido for aceito, sair para entrega ou ficar pronto, mesmo com o app fechado.</p>
+    <p class="pequeno fraco">Em seguida o celular vai perguntar se pode mostrar notificações: toque em <b>Permitir</b>.</p>
+    <button type="button" class="btn btn--primario btn--bloco" data-sim-push>${icone("sino", "ic--sm")} Ativar notificações</button>
+    <button type="button" class="btn btn--contorno btn--bloco" data-fechar-push data-nao-push>Agora não</button>`);
+  camada.querySelector("[data-sim-push]").addEventListener("click", () => { fechar(); ativarPush(); });
+  camada.querySelector("[data-nao-push]").addEventListener("click", () => Fomito.push.agoraNao());
+}
+document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-ativar-push]")) return ativarPush();
+  if (e.target.closest("[data-push-iphone]")) return mostrarPassosIphone();
+});
 
 function telaEntrega(pedido) {
   /* Mesclar pedidos (11/12): a loja juntou este pedido a outro do mesmo cliente */
@@ -1634,7 +1724,7 @@ function telaEntrega(pedido) {
         ${etapas.map((_, i) => `<span class="${i < passo || pedido.status === "concluido" ? "feito" : i === passo ? "atual" : ""}"></span>`).join("")}
       </div>
     </div>
-    ${avisoWhatsApp(pedido, "entrega")}
+    ${avisoPush(pedido)}
     <div class="card linha-tempo">
       ${etapas.map((e, i) => `
         <div class="etapa ${i < passo || pedido.status === "concluido" ? "feita" : ""} ${i === passo && pedido.status !== "concluido" ? "atual" : ""}">
@@ -1687,7 +1777,8 @@ function telaRetirada(pedido) {
         ${passos.map((_, i) => `<span class="${i < passo || feito ? "feito" : i === passo ? "atual" : ""}"></span>`).join("")}
       </div>
     </div>
-    ${pedido.status === "pronto" ? cartaoProntoRetirar(pedido) : avisoWhatsApp(pedido, "retirada")}
+    ${pedido.status === "pronto" ? cartaoProntoRetirar(pedido) : ""}
+    ${avisoPush(pedido)}
     <div class="card linha-tempo">
       ${passos.map((e, i) => `
         <div class="etapa ${i < passo || feito ? "feita" : ""} ${i === passo && !feito ? "atual" : ""}">
@@ -2247,6 +2338,7 @@ function aoMudarCliente() {
   const terminou = clienteAntes && !agora && !saindo;
   clienteAntes = agora;
   saindo = false;
+  if (agora) Fomito.push.sincronizar("cliente"); // entrou: os avisos deste aparelho passam a ser os da conta
   estado.enderecoId = null;
   renderConta();
   if (!$('[data-tela="checkout"]').hidden) renderCheckout();
@@ -2263,6 +2355,7 @@ setInterval(() => { if (estado.cliente?.expiraEm && Date.now() > estado.cliente.
 
 async function sairDaConta() {
   saindo = true;
+  await Fomito.push.aoSair("cliente"); // os avisos da conta param neste aparelho
   await clientes.sair();
   aoMudarCliente();
   toast("Você saiu da conta. Para fazer pedidos, entre com o seu celular.", "check");
@@ -2780,6 +2873,17 @@ function abrirLinkAvaliacao(valor) {
 }
 const linkAvaliacao = new URLSearchParams(location.search).get("avaliar");
 if (linkAvaliacao) abrirLinkAvaliacao(linkAvaliacao);
+/* Notificação do pedido tocada (/cliente/?pedidos=1): abre "Meus pedidos" */
+if (new URLSearchParams(location.search).has("pedidos")) {
+  const url = new URL(location.href);
+  url.searchParams.delete("pedidos");
+  history.replaceState(null, "", url.pathname + url.search + url.hash);
+  irPara("acompanhamento");
+}
+/* Notificações (11/12): confere a situação deste aparelho e, já permitidas, confirma a inscrição na conta */
+conferirPush();
+if (estado.cliente) Fomito.push.sincronizar("cliente");
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") conferirPush(); });
 
 restaurarSacola();
 renderLoja();

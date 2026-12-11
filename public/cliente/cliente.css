@@ -712,3 +712,20 @@ html.com-pagina-avaliar, html.com-pagina-avaliar body { overflow: hidden; }
 @keyframes faixa-pronto-entra { from { opacity: 0; transform: translate(-50%, -12px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @keyframes pronto-sino { 0%, 100% { transform: rotate(0); } 15% { transform: rotate(14deg); } 30% { transform: rotate(-12deg); } 45% { transform: rotate(8deg); } 60% { transform: rotate(-5deg); } }
 @media (prefers-reduced-motion: reduce) { .faixa-pronto, .faixa-pronto__icone, .pronto-retirar__icone { animation: none; } }
+
+/* Notificações push do pedido (11/12): cartão na tela do pedido e a janela "Quer ser avisado?" */
+.aviso-push { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: var(--raio-md); background: var(--laranja-claro); border: 1px solid var(--laranja-borda); font-size: 13.5px; line-height: 1.45; color: var(--texto); }
+.aviso-push .btn { align-self: flex-start; }
+.aviso-push__icone { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--superficie); color: var(--laranja-escuro); }
+.aviso-push__icone .ic { width: 16px; height: 16px; stroke-width: 2; }
+.aviso-push--ligado { background: var(--verde-claro); border-color: color-mix(in srgb, var(--verde-escuro) 20%, transparent); color: var(--verde-escuro); }
+.aviso-push--ligado .aviso-push__icone { color: var(--verde-escuro); }
+.aviso-push--bloqueado { background: var(--fundo); border-color: var(--borda); color: var(--texto-suave); }
+.aviso-push--bloqueado .aviso-push__icone { color: var(--texto-suave); }
+.janela-push { --largura: 420px; text-align: center; align-items: center; }
+.janela-push h2 { font-family: var(--fonte-marca); font-size: 20px; font-weight: 800; line-height: 1.25; }
+.janela-push p { margin: 0; line-height: 1.5; }
+.janela-push .btn--bloco { width: 100%; }
+.janela-push__icone { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: var(--laranja-claro); color: var(--laranja-escuro); margin-top: 8px; }
+.janela-push__icone .ic { width: 30px; height: 30px; }
+.janela-push__passos { text-align: left; margin: 0; padding: 14px 16px 14px 34px; display: flex; flex-direction: column; gap: 10px; background: var(--fundo); border-radius: var(--raio-md); line-height: 1.45; font-size: 14px; width: 100%; }
