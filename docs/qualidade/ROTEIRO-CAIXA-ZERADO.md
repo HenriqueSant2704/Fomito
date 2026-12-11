@@ -327,7 +327,7 @@ BEGIN
   SELECT string_agg(table_name, ', ') INTO fora FROM information_schema.tables
    WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name NOT IN (
      -- ficam
-     'loja','imagens','mesas','usuarios','wa_auth','clientes','caixa_contas','caixa_categorias','caixa_marcos',
+     'loja','imagens','mesas','usuarios','wa_auth','clientes','clientes_excluidos','caixa_contas','caixa_categorias','caixa_marcos',
      'estoque_itens','estoque_movimentos','fornecedores','compras','perfis','formas_pagamento','push_config','push_inscricoes',
      -- são zeradas
      'pedidos','comandas','caixas','avaliacoes','convenio_pagamentos','caixa_sessoes','caixa_movimentos',
