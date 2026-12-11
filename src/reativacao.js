@@ -54,7 +54,7 @@ async function rodar({ manual = false, telefones = null } = {}) {
   const erros = [];
   for (const c of lista.slice(0, telefones ? 30 : POR_RODADA)) {
     try {
-      await whatsapp.enviarTexto(c.telefone, montar(cfg.texto, { nome: primeiroNome(c.nome), dias: c.dias, loja: config.marca.nome }));
+      await whatsapp.enviarTexto(c.telefone, montar(cfg.texto, { nome: primeiroNome(c.nome), dias: c.dias, loja: config.marca.nome }), { registro: { tipo: 'reativacao', titulo: 'Convite para voltar', nome: primeiroNome(c.nome) } });
       await db.query(`UPDATE clientes SET contato = coalesce(contato, '{}'::jsonb) || $2::jsonb WHERE telefone = $1`, [c.telefone, { reativadoEm: Date.now() }]);
       enviados++;
     } catch (err) {

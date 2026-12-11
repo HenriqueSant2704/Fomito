@@ -32,8 +32,8 @@ function abrirPedido(num, pedido) {
   ];
   const acao = acaoDoPedido(p);
   const cadastro = p.telefone && Fomito.clientes.buscar(p.telefone);
-  /* O servidor guarda em p.whats a última mensagem que o WhatsApp confirmou */
-  const mensagens = entrega && p.whats && p.status !== "cancelado" ? [`Última mensagem enviada: ${p.whats}`] : [];
+  /* O servidor guarda em p.whats a última mensagem e, desde 10/12, em p.whatsSit se ela chegou ao cliente (whatsErro: o motivo de não chegar) */
+  const mensagens = p.whats && p.status !== "cancelado" ? [textoWhatsPedido(p)] : [];
   const pagoCom = Fomito.formaPag(p.pagoCom);
   /* Venda da Frente de caixa (revisão da Etapa 3): "Desfazer venda" também no detalhe. Com o dia da venda já fechado,
      a janela pede "Devolver de" e a devolução entra no caixa de hoje (decisão do dono, 06/12). Convênio: página Convênios. */
@@ -122,7 +122,7 @@ function abrirPedido(num, pedido) {
       ${mensagens.length ? `
         <div class="ficha-bloco">
           <span class="rotulo">WhatsApp enviado ao cliente</span>
-          ${mensagens.map((m) => `<div class="linha pequeno texto-verde gap-8">${icone("whatsapp", "ic--sm")}${m}</div>`).join("")}
+          ${mensagens.map((m) => `<div class="linha pequeno ${p.whatsSit === "falhou" ? "texto-vermelho" : "texto-verde"} gap-8">${icone("whatsapp", "ic--sm")}<span>${m}</span></div>`).join("")}
         </div>` : ""}
 
       ${antigo ? (desfazerFrente ? `<div class="acoes-pedido">${desfazerFrente}<button class="btn btn--contorno flex-1" data-fechar>Fechar</button></div>` : `<button class="btn btn--contorno btn--bloco" data-fechar>Fechar</button>`) : `<div class="acoes-pedido">
@@ -946,3 +946,13 @@ document.addEventListener("keydown", (e) => {
   aberta.remove();
   e.preventDefault(); // a janela da mesa (atrás) continua aberta
 });
+
+/** A última mensagem do WhatsApp do pedido e se ela chegou (10/12) */
+function textoWhatsPedido(p) {
+  const t = Fomito.esc(p.whats);
+  if (p.whatsSit === "falhou") return `A mensagem "${t}" não chegou ao cliente: ${Fomito.esc(p.whatsErro || "o WhatsApp recusou")}.`;
+  if (p.whatsSit === "lida") return `Última mensagem: ${t} (o cliente leu)`;
+  if (p.whatsSit === "entregue") return `Última mensagem: ${t} (chegou ao cliente)`;
+  if (p.whatsSit === "enviada") return `Última mensagem enviada: ${t} (o celular do cliente ainda não confirmou)`;
+  return `Última mensagem enviada: ${t}`;
+}

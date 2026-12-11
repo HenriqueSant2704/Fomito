@@ -3079,7 +3079,7 @@ function reservarCodigo({ ip, aparelho } = {}) {
 async function enviarCodigo(origem, numero, texto, mensagemFora) {
   const devolver = reservarCodigo(origem);
   try {
-    await whatsapp.enviarTexto(numero, texto);
+    await whatsapp.enviarTexto(numero, texto, { guardar: false, registro: { tipo: 'codigo', titulo: 'Código de acesso' } }); // o código não fica guardado no banco
   } catch (err) {
     devolver();
     falhar(err.status === 400 ? 400 : 503, err.status === 400 ? err.message : mensagemFora);
@@ -3298,7 +3298,7 @@ async function criarClientePelaLoja({ telefone, nome, senha, cpf, endereco }, { 
   const mensagem = mensagemNovaConta({ nome: n, telefone: tel, senha: s, link });
   /* enviado | desconectado (WhatsApp da loja fora) | sem-whatsapp (o número não tem WhatsApp) | falhou */
   let envio = 'enviado';
-  await whatsapp.enviarTexto(tel, mensagem, { segredos: [s] }).catch((err) => { // B5: no modo simulado, a senha não vai para o log
+  await whatsapp.enviarTexto(tel, mensagem, { segredos: [s], registro: { tipo: 'conta_nova', titulo: 'Senha da conta nova', nome: n.split(' ')[0] } }).catch((err) => { // B5: no modo simulado, a senha não vai para o log
     envio = err.status === 409 ? 'desconectado' : /não tem WhatsApp/.test(err.message) ? 'sem-whatsapp' : 'falhou';
   });
   return { telefone: tel, nome: n, whatsapp: envio, mensagem };
@@ -3618,7 +3618,7 @@ async function enviarExtratoConvenio(telefone, textoExtrato) {
   if (desde < ESPERA_EXTRATO) falhar(429, `O extrato foi enviado para este cliente há pouco. Aguarde ${Math.ceil((ESPERA_EXTRATO - desde) / 1000)} segundos para enviar novamente.`);
   ultimoExtrato.set(tel, Date.now());
   try {
-    await whatsapp.enviarTexto(tel, String(textoExtrato).slice(0, 4000));
+    await whatsapp.enviarTexto(tel, String(textoExtrato).slice(0, 4000), { registro: { tipo: 'extrato', titulo: 'Extrato do convênio' } });
   } catch (err) {
     ultimoExtrato.delete(tel); // não foi: pode tentar de novo na hora
     throw err;
