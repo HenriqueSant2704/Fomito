@@ -8,6 +8,15 @@ const { mascararCelulares } = require('./util');
 const db = require('./db');
 const loja = require('./loja');
 
+/* Decisão do Miguel (11/12): o WhatsApp da loja manda SÓ o que é da conta do cliente (código para criar a conta,
+   código de "esqueci a senha" e a senha da conta criada pelo painel). Saíram: andamento do pedido e da mesa, comprovante
+   e extrato do convênio e a mensagem para clientes sumidos. Motivo: o WhatsApp segura mensagens que ninguém responde
+   (limite para conversas novas) e elas deixavam de chegar. O andamento passa a ir por notificação no celular (push) e o
+   convênio aparece no perfil do cliente. Os textos das mensagens continuam gravados: para religar, false aqui e
+   MOSTRAR_MENSAGENS_PEDIDO (painel/painel.js), MOSTRAR_ENVIO_SUMIDOS (painel/clientes.js) e MOSTRAR_WHATS_CONVENIO
+   (painel/convenios.js) em true. */
+let SO_CONTA = true; // "let" só para os testes automáticos religarem as mensagens antigas (_teste.soConta)
+
 let B = null; // biblioteca Baileys (só existe como módulo ESM, por isso o import dinâmico)
 const lib = async () => (B ||= await import('@whiskeysockets/baileys'));
 
@@ -441,6 +450,7 @@ function pagamentoNaRetirada(pedido, aPagar, forma) {
  * Roda em segundo plano: se o WhatsApp falhar, o pedido segue normal.
  */
 async function avisar(pedido, tipo) {
+  if (SO_CONTA) return; // 11/12: andamento do pedido e da mesa não vai mais pelo WhatsApp
   try {
     const { config, cardapio } = loja.obter();
     const modelo = config.whatsapp.modelos[tipo];
@@ -489,6 +499,7 @@ async function avisar(pedido, tipo) {
  * Volta false quando o modelo está desligado (a não ser que a loja mande na mão: forcar).
  */
 async function enviarModelo(tipo, telefone, dados, { forcar = false } = {}) {
+  if (SO_CONTA) return false; // 11/12: o comprovante do convênio não vai mais pelo WhatsApp (fica no perfil do cliente)
   const { config } = loja.obter();
   const modelo = config.whatsapp.modelos[tipo];
   if (!modelo || (!modelo.ativo && !forcar)) return false;
@@ -533,6 +544,7 @@ const _teste = {
   cair() { st.estado = 'conectando'; },
   voltar(falsa) { sock = falsa; st.estado = 'on'; },
   atualizarEnvio, mensagemGuardada, aplicarBloqueio, aplicarLimite,
+  soConta(v) { SO_CONTA = !!v; },
 };
 
-module.exports = { _teste, envios, enviarTexto: (telefone, texto, opcoes) => enviar(telefone, texto, { registro: { tipo: 'avulsa', titulo: opcoes?.segredos?.length ? 'Senha ou código de acesso' : 'Mensagem avulsa' }, ...opcoes }), textoDoLog, avisar, enviarModelo, conectar, desconectar, testar, iniciar, status: async () => info() };
+module.exports = { get SO_CONTA() { return SO_CONTA; }, _teste, envios, enviarTexto: (telefone, texto, opcoes) => enviar(telefone, texto, { registro: { tipo: 'avulsa', titulo: opcoes?.segredos?.length ? 'Senha ou código de acesso' : 'Mensagem avulsa' }, ...opcoes }), textoDoLog, avisar, enviarModelo, conectar, desconectar, testar, iniciar, status: async () => info() };

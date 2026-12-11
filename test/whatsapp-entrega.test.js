@@ -35,6 +35,22 @@ test('WhatsApp: registro de cada mensagem, situação no pedido e reenvio', { sk
   const pedido = { num: p.num, cliente: 'Ana Souza', telefone: '17992327332', total: 50, pag: 'pix', mesa: null };
   const dadosDoPedido = async () => (await db.query('SELECT dados FROM pedidos WHERE num = $1', [p.num])).rows[0].dados;
 
+  await t.test('11/12: o andamento do pedido NÃO vai mais pelo WhatsApp (só código e senha da conta)', async () => {
+    const falsa = conexaoFalsa();
+    whatsapp._teste.usarConexao(falsa);
+    assert.equal(whatsapp.SO_CONTA, true);
+    for (const tipo of ['recebido', 'preparo', 'saiu', 'entregue', 'pronto_balcao', 'retirado', 'cancelado']) await whatsapp.avisar(pedido, tipo);
+    await whatsapp.avisar({ cliente: 'Mesa', telefone: '17992327332', mesa: 'Mesa 3', total: 10, comanda: 1 }, 'mesa_pronto');
+    assert.equal(await whatsapp.enviarModelo('convenio_pago', '17992327332', { nome: 'Ana', comprovante: 'x' }, { forcar: true }), false);
+    assert.equal(falsa.enviadas.length, 0, 'nenhuma mensagem de pedido, mesa ou convênio');
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM wa_envios')).rows[0].n, 0);
+    /* O código da conta continua indo */
+    await whatsapp.enviarTexto('17992327332', 'Seu código é *654321*', { guardar: false, registro: { tipo: 'codigo', titulo: 'Código de acesso' } });
+    assert.equal(falsa.enviadas.length, 1);
+    await db.query('TRUNCATE wa_envios');
+    whatsapp._teste.soConta(false); // os testes abaixo conferem o registro com as mensagens antigas religadas
+  });
+
   await t.test('enviada: fica no registro, no pedido e com o conteúdo guardado para o reenvio', async () => {
     const falsa = conexaoFalsa();
     whatsapp._teste.usarConexao(falsa);
@@ -146,6 +162,7 @@ test('WhatsApp: registro de cada mensagem, situação no pedido e reenvio', { sk
     assert.equal(e.saude.bloqueio.ativo, true);
     assert.equal(e.saude.limite.usado, 97);
     whatsapp._teste.usarConexao(null);
+    whatsapp._teste.soConta(true);
   });
 });
 

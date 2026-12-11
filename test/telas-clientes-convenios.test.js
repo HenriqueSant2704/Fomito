@@ -201,7 +201,12 @@ test('Clientes: abas, ordem pelo título da coluna, sem pódio e sem a mensagem 
   const com = contexto({ permissoes: ['tela.clientes', 'clientes.reativacao'], clientes: CLIENTES });
   rodar(com, 'painel/clientes.js');
   const comPermissao = avaliar(com, 'blocoSumidos(Fomito.clientes.lista())');
-  assert.match(comPermissao, /data-enviar-selecionados/);
+  /* 11/12 (decisão do Miguel): o envio para clientes sumidos foi cancelado; MOSTRAR_ENVIO_SUMIDOS religa o botão */
+  assert.match(fonte, /const MOSTRAR_ENVIO_SUMIDOS = false;/);
+  assert.doesNotMatch(comPermissao, /data-enviar-selecionados/, 'mesmo com a permissão, sem o botão de envio');
+  const comBotao = contexto({ permissoes: ['tela.clientes', 'clientes.reativacao'], clientes: CLIENTES });
+  vm.runInContext(fonte.replace('const MOSTRAR_ENVIO_SUMIDOS = false;', 'const MOSTRAR_ENVIO_SUMIDOS = true;'), comBotao);
+  assert.match(avaliar(comBotao, 'blocoSumidos(Fomito.clientes.lista())'), /data-enviar-selecionados/, 'a constante religa o botão');
   assert.doesNotMatch(comPermissao, /Mensagem automática/, 'mesmo com a permissão, o cartão não aparece');
   const religado = contexto({ permissoes: ['tela.clientes', 'clientes.reativacao'], clientes: CLIENTES });
   vm.runInContext(fonte.replace('const MOSTRAR_MENSAGEM_AUTOMATICA = false;', 'const MOSTRAR_MENSAGEM_AUTOMATICA = true;'), religado);
@@ -251,7 +256,7 @@ test('Convênios: filtros rápidos, números do topo e botões por permissão', 
   assert.equal((gerente.match(/data-editar-convenio=/g) || []).length, 1, 'filtro Desativados: só a Carla');
 });
 
-test('mensagem automática adiada: a rodada automática não envia (trava no servidor); o envio manual continua', { skip: pular }, async (t) => {
+test('mensagem automática adiada: a rodada automática não envia (trava no servidor); o envio manual também foi cancelado (11/12)', { skip: pular }, async (t) => {
   const db = await zerar();
   const loja = require('../src/loja');
   await loja.carregar();
@@ -279,8 +284,16 @@ test('mensagem automática adiada: a rodada automática não envia (trava no ser
   assert.deepEqual({ ...auto }, { enviados: 0, faltam: 0, travada: true });
   assert.equal(enviadas.length, 0, 'a rodada de hora em hora não manda nada');
 
+  /* 11/12 (decisão do Miguel): nem pelo botão da aba Reativar (src/whatsapp.js › SO_CONTA) */
+  const cancelado = await reativacao.rodar({ manual: true, telefones: [TEL] });
+  assert.equal(cancelado.enviados, 0);
+  assert.equal(cancelado.travada, true);
+  assert.equal(enviadas.length, 0, 'o envio manual também não manda nada');
+  /* Religado (SO_CONTA = false), o envio manual volta a funcionar como antes */
+  whatsapp._teste.soConta(false);
+  t.after(() => whatsapp._teste.soConta(true));
   const manual = await reativacao.rodar({ manual: true, telefones: [TEL] });
-  assert.equal(manual.enviados, 1, 'o envio pela aba Reativar continua');
+  assert.equal(manual.enviados, 1, 'religado, o envio pela aba Reativar volta');
   assert.equal(enviadas.length, 1);
   assert.equal(enviadas[0].telefone, TEL);
   assert.match(enviadas[0].texto, /^Olá, Rita\./);
