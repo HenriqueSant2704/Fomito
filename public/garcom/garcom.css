@@ -237,3 +237,10 @@ body.embutido .comanda { position: static; display: flex; height: 100vh; height:
 .sep-rodape .link.centro { align-self: center; }
 .sep-dividir { display: inline-flex; align-items: center; gap: 4px; margin: -4px 0 8px 42px; }
 .dividir-item { display: flex; flex-direction: column; gap: 14px; }
+
+/* Ainda falta servir (12/12): a conta inteira só fecha com tudo servido */
+.falta-servir__lista { display: flex; flex-direction: column; max-height: 46vh; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--borda); border-radius: var(--raio-md); padding: 0 12px; }
+.falta-servir__lista .rodada-garcom { gap: 4px; }
+.falta-servir .pequeno .ic { vertical-align: -2px; }
+.falta-servir__nota { display: flex; gap: 6px; align-items: flex-start; margin: 0 0 8px; color: var(--laranja-escuro); }
+.falta-servir__nota .ic { flex: none; margin-top: 1px; }

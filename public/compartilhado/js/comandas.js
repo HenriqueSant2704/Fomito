@@ -207,10 +207,14 @@ window.Fomito = window.Fomito || {};
     servido:  { nome: "Servido", cor: "verde", icone: "check" },
   };
   const PROXIMO = { recebido: "preparo", preparo: "pronto", pronto: "servido" };
+  /* A conta da mesa só fecha com tudo servido (decisão do dono, 12/12; o servidor confere de novo): os pedidos que ainda
+     não foram servidos (não aceito, em preparo ou pronto esperando o garçom levar) */
+  const faltaServir = (c) => (c?.rodadas || []).map((r, i) => ({ r, i })).filter((x) => x.r.status !== "servido");
+  const ESPERANDO = { recebido: "Ainda não aceito", preparo: "Em preparo na cozinha", pronto: "Pronto, falta levar à mesa" };
   const hora = (ts) => new Date(ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
   const mesaTexto = (n) => `Mesa ${String(n).padStart(2, "0")}`;
   /** Quantas mesas a loja tem (Configurações → Loja e entrega) */
   const totalMesas = () => Number(Fomito.dados?.lanchonete?.mesas) || 0;
 
-  Fomito.comandas = { abertas, fechadas, daMesa, lancar, esquecerRodada, trocarPalavra, liberarEquipe, quemPediu, origem, integrantes, ehComplemento, numeroPedido, rotuloPedido, esc, statusRodada, pedirConta, fechar, receberParte, servicoDaParte, dividirItem, cancelar, total, totalRodada, servico, totalComServico, textoServico, servicoNaConta, precoItem, qtdItens, STATUS, PROXIMO, hora, mesaTexto, totalMesas };
+  Fomito.comandas = { abertas, fechadas, daMesa, lancar, esquecerRodada, trocarPalavra, liberarEquipe, quemPediu, origem, integrantes, ehComplemento, numeroPedido, rotuloPedido, esc, statusRodada, pedirConta, fechar, receberParte, servicoDaParte, dividirItem, cancelar, total, totalRodada, servico, totalComServico, textoServico, servicoNaConta, precoItem, qtdItens, STATUS, PROXIMO, faltaServir, ESPERANDO, hora, mesaTexto, totalMesas };
 })();
