@@ -175,7 +175,7 @@ body.embutido .comanda { position: static; display: flex; height: 100vh; height:
 /* Tirar item da conta (atendente e administrador) */
 .tirar-item { color: var(--texto-fraco); flex-shrink: 0; }
 .tirar-item:hover { color: var(--vermelho); background: var(--vermelho-claro); }
-.tirar-folha { gap: 14px; --largura: 440px; }
+.tirar-folha { display: flex; flex-direction: column; gap: 14px; --largura: 440px; } /* 12/12: sem o flex o gap não valia e o motivo, o valor e o botão ficavam grudados */
 .tirar-item__resumo { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: var(--raio-md); background: var(--superficie-2); }
 .tirar-item__resumo strong { font-size: 18px; }
 .tirar-item__qtd .qtd { display: flex; align-items: center; gap: 12px; }
