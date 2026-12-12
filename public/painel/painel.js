@@ -339,6 +339,11 @@ const TIPOS_PEDIDO = {
   local: { nome: "Mesa", icone: "mesa" },
   frente: { nome: "Frente de caixa", icone: "registradora" }, // venda direta no balcão (Etapa 3)
 };
+/* 11/12 (decisão do Miguel): as mensagens de andamento do pedido saíram do WhatsApp (src/whatsapp.js › SO_CONTA).
+   O cartão "Mensagens automáticas" e o "Restaurar mensagens" ficam fora da tela; os textos continuam gravados.
+   12/12: também some das telas tudo o que dizia que o cliente recebe mensagem no WhatsApp (cartão e detalhe do pedido,
+   Cancelar e Mesclar); o aviso ao cliente vai por notificação (push). true religa tudo junto. */
+const MOSTRAR_MENSAGENS_PEDIDO = false;
 /* completo: o texto inteiro (endereço) no title, para quando o cartão estreito corta o detalhe com reticências */
 function seloTipo(tipo, detalhe = "", completo = "") {
   const t = TIPOS_PEDIDO[tipo];
@@ -523,7 +528,7 @@ function cardPedido(p) {
       ${seloPagamento(p)}${situacaoEntrega(p)}${motivoCancelado(p)}
       ${p.juntados?.length && emAberto(p) ? `<div class="pedido__editado">${icone("mesclar", "ic--sm")}<span>Mesclado com ${p.juntados.map((j) => `#${j.num}`).join(", ")}</span></div>` : ""}
       ${p.editadoEm && p.status === "novo" ? `<div class="pedido__editado">${icone("editar", "ic--sm")}<span>Editado${p.editadoPor ? ` por ${Fomito.esc(p.editadoPor)}` : ""} às ${Fomito.pedidos.hora(p.editadoEm)}</span></div>` : ""}
-      ${p.whats && !["concluido", "cancelado"].includes(p.status) ? (p.whatsSit === "falhou"
+      ${MOSTRAR_MENSAGENS_PEDIDO && p.whats && !["concluido", "cancelado"].includes(p.status) ? (p.whatsSit === "falhou"
         ? `<div class="pedido__whats pedido__whats--falhou" title="${Fomito.esc(p.whatsErro || "")}">${icone("whatsapp", "ic--sm")}<span>WhatsApp não chegou: ${p.whats}</span></div>`
         : `<div class="pedido__whats">${icone("whatsapp", "ic--sm")}<span>WhatsApp ${p.whatsSit === "entregue" || p.whatsSit === "lida" ? "chegou" : "enviado"}: ${p.whats}</span></div>`) : ""}
       <div class="entre">${veValores() ? `<span class="preco">${p.ajustePedido && emAberto(p) ? `<s class="fraco pequeno">${moeda(totalPedido(p))}</s> ${moeda(cobrar)}` : moeda(totalPedido(p))}</span>` : qtdItensTexto(Fomito.pedidos.qtdItens(p))}
@@ -924,8 +929,8 @@ document.addEventListener("click", (e) => {
   document.addEventListener("pointercancel", soltar);
 })();
 
-/* As mensagens de WhatsApp saem do servidor: recebido, em preparo (ao aceitar),
-   saiu para entrega e entregue (pelo motoboy). */
+/* O aviso do andamento ao cliente sai do servidor por notificação (push, src/push.js): recebido, em preparo (ao aceitar),
+   saiu para entrega e entregue (pelo motoboy). Desde 11/12 não vai mais pelo WhatsApp. */
 document.addEventListener("click", async (e) => {
   const reimprimir = e.target.closest("[data-cupom]");
   if (reimprimir) return mostrarCupom(Fomito.pedidos.doNumero(reimprimir.dataset.cupom), false);
@@ -1283,9 +1288,7 @@ function esquecerRascunhosDoServidor() {
   if (!configMudou(rascunho, rascunhoBase)) { rascunho = null; rascunhoBase = null; }
 }
 
-/* 11/12 (decisão do Miguel): as mensagens de andamento do pedido saíram do WhatsApp (src/whatsapp.js › SO_CONTA).
-   O cartão "Mensagens automáticas" e o "Restaurar mensagens" ficam fora da tela; os textos continuam gravados */
-const MOSTRAR_MENSAGENS_PEDIDO = false;
+/* MOSTRAR_MENSAGENS_PEDIDO: definida perto de TIPOS_PEDIDO (os cartões de Pedidos também usam) */
 
 /* "Restaurar" volta ao padrão SÓ a parte da aba aberta (antes voltava tudo, até as cores) */
 const RESTAURAR = {

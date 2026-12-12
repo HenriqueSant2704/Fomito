@@ -267,7 +267,7 @@ async function sair() {
   if (!nums.length) return;
   /* Só sai com o caixa de hoje aberto (ajuste 61). O dinheiro entra no caixa escolhido ao receber. */
   if (!Fomito.turno.conferir({ novo: true })) return;
-  await pedidos.sairParaEntrega(nums); // o servidor avisa os clientes no WhatsApp
+  await pedidos.sairParaEntrega(nums); // o servidor avisa os clientes por notificação (push)
   estado.selecionados.clear();
   estado.aba = "rota";
   versao = versaoAtual();

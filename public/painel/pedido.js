@@ -33,7 +33,9 @@ function abrirPedido(num, pedido) {
   const acao = acaoDoPedido(p);
   const cadastro = p.telefone && Fomito.clientes.buscar(p.telefone);
   /* O servidor guarda em p.whats a última mensagem e, desde 10/12, em p.whatsSit se ela chegou ao cliente (whatsErro: o motivo de não chegar) */
-  const mensagens = p.whats && p.status !== "cancelado" ? [textoWhatsPedido(p)] : [];
+  /* 12/12 (decisão do Miguel): o andamento vai por notificação (push), não pelo WhatsApp. Pedido antigo que ainda
+     guarda a última mensagem não mostra mais o bloco (volta se MOSTRAR_MENSAGENS_PEDIDO for religado em painel.js) */
+  const mensagens = MOSTRAR_MENSAGENS_PEDIDO && p.whats && p.status !== "cancelado" ? [textoWhatsPedido(p)] : [];
   const pagoCom = Fomito.formaPag(p.pagoCom);
   /* Venda da Frente de caixa (revisão da Etapa 3): "Desfazer venda" também no detalhe. Com o dia da venda já fechado,
      a janela pede "Devolver de" e a devolução entra no caixa de hoje (decisão do dono, 06/12). Convênio: página Convênios. */
@@ -60,7 +62,7 @@ function abrirPedido(num, pedido) {
         <div class="ficha-bloco">
           <span class="rotulo">${p.juntadoNo ? "Pedido mesclado" : "Cancelamento"}</span>
           ${motivoCancelado(p)}
-          ${p.whats === "Pedido cancelado" ? `<span class="linha pequeno texto-verde gap-8">${icone("whatsapp", "ic--sm")}O cliente recebeu o motivo no WhatsApp</span>` : ""}
+          ${MOSTRAR_MENSAGENS_PEDIDO && p.whats === "Pedido cancelado" ? `<span class="linha pequeno texto-verde gap-8">${icone("whatsapp", "ic--sm")}O cliente recebeu o motivo no WhatsApp</span>` : ""}
         </div>` : ""}
 
       <div class="ficha-bloco">
@@ -196,8 +198,9 @@ function blocoPagoAntes(p) {
 }
 
 /* ---------- Cancelar com motivo ----------
-   O motivo vai para o cliente no WhatsApp ("Oi, Ana, tudo bem? Seu pedido #1042 foi cancelado. Motivo: ...")
-   e fica no pedido: no painel (Concluídos e detalhe) e em Meus pedidos do cliente. */
+   O motivo fica no pedido: no painel (Concluídos e detalhe) e em Meus pedidos do cliente. Desde 12/12 (decisão do Miguel)
+   não vai mais pelo WhatsApp: o cliente que ativou as notificações recebe "Pedido #N cancelado · Motivo: ..." (src/push.js).
+   A prévia do WhatsApp só volta com MOSTRAR_MENSAGENS_PEDIDO = true em painel.js (e SO_CONTA = false em src/whatsapp.js). */
 const MOTIVOS_RAPIDOS = ["Produto esgotado", "Fora da área de entrega", "Alta demanda no momento", "Encerramento antecipado do atendimento hoje", "Pedido repetido", "Cancelamento solicitado pelo cliente"];
 const ESGOTADO = "Produto esgotado";
 /** Nome da forma no campo "Devolver de" (o grupo do caixa: crédito e débito são cartão) */
@@ -210,12 +213,14 @@ async function cancelarComMotivo(num) {
   const modelo = cfg.whatsapp.modelos.cancelado;
   /* Um botão por produto do pedido: "Acabou: X-Burguer" vira "Produto esgotado: X-Burguer" */
   const produtos = [...new Set(p.itens.map((item) => nomeItem(item)))].slice(0, 4);
-  const vaiNoWhats = modelo?.ativo && p.telefone;
+  const vaiNoWhats = MOSTRAR_MENSAGENS_PEDIDO && modelo?.ativo && p.telefone;
   const previa = (motivo) => Fomito.config.montarMensagem(modelo.texto, {
     nome: String(p.cliente || "").split(" ")[0], pedido: p.num, loja: cfg.marca.nome, total: moeda(totalPedido(p)),
     motivo: escPed(String(motivo || "…").replace(/[.!\s]+$/, "")),
   });
-  const aviso = !vaiNoWhats
+  const aviso = !MOSTRAR_MENSAGENS_PEDIDO
+    ? `<div class="aviso">${icone("info", "ic--sm")}<span>O motivo fica registrado no pedido e aparece para o cliente em <b>Meus pedidos</b>.${p.telefone ? " Se ele ativou as notificações do app, recebe o aviso no celular." : ""}</span></div>`
+    : !vaiNoWhats
     ? `<div class="aviso">${icone("info", "ic--sm")}<span>${p.telefone ? "A mensagem de cancelamento está desativada em Configurações → WhatsApp." : "Pedido sem celular informado: o cliente não receberá mensagem."}</span></div>`
     : !cfg.whatsapp.conectado
       ? `<div class="aviso">${icone("info", "ic--sm")}<span>O WhatsApp da loja está desconectado: o motivo será registrado no pedido, mas a mensagem não será enviada.</span></div>`
@@ -401,7 +406,7 @@ function janelaMesclar(num, comNum = null) {
     const subtotal = r.total - r.taxa;
     const nomeStatus = { novo: "Novos (ainda não foi aceito)", preparo: "Em preparo", pronto: "Pronto" }[r.status];
     const zap = Fomito.config.ler().whatsapp;
-    const vaiZap = (fica.telefone || sai.telefone) && zap.modelos?.mesclado?.ativo;
+    const vaiZap = MOSTRAR_MENSAGENS_PEDIDO && (fica.telefone || sai.telefone) && zap.modelos?.mesclado?.ativo;
     alvo.innerHTML = `
       <div class="mesclar-resumo">
         <div class="pedido__situacao pedido__situacao--concluido">${icone("check", "ic--sm")}<span>Fica o pedido <b>#${fica.num}</b> (${tipoMesclar(fica).toLowerCase()}${fica.modo === "entrega" && fica.endereco ? `: ${escPed(fica.endereco)}` : ""}). Os itens do <b>#${sai.num}</b> entram nele e o #${sai.num} sai do quadro.</span></div>
@@ -421,7 +426,8 @@ function janelaMesclar(num, comNum = null) {
               <select id="mesclarPag" class="input">${formas.map((f) => `<option value="${escPed(f.id)}" ${f.id === pag ? "selected" : ""}>${escPed(f.nome)}</option>`).join("")}</select></div>
              ${pag === "dinheiro" ? `<div class="campo"><label for="mesclarTroco">Troco para quanto?</label><div class="campo-moeda"><span>R$</span><input id="mesclarTroco" class="input num" inputmode="decimal" placeholder="Sem troco" value="${escPed(troco)}"></div>
                <span class="pequeno fraco">${fica.troco || sai.troco ? `Antes: ${[fica, sai].filter((x) => x.pag === "dinheiro" && x.troco).map((x) => `#${x.num} troco para ${moeda(x.troco)}`).join(" · ")}. ` : ""}Deixe vazio se não precisa de troco.</span></div>` : ""}`}
-        ${vaiZap ? `<span class="linha pequeno texto-verde gap-8">${icone("whatsapp", "ic--sm")}O cliente recebe uma mensagem no WhatsApp avisando que os pedidos viraram um só.</span>` : ""}
+        ${vaiZap ? `<span class="linha pequeno texto-verde gap-8">${icone("whatsapp", "ic--sm")}O cliente recebe uma mensagem no WhatsApp avisando que os pedidos viraram um só.</span>`
+          : fica.telefone || sai.telefone ? `<span class="linha pequeno suave gap-8">${icone("sino", "ic--sm")}Se o cliente ativou as notificações do app, ele recebe um aviso de que os pedidos viraram um só.</span>` : ""}
       </div>`;
     const sel = alvo.querySelector("#mesclarPag");
     if (sel) sel.onchange = () => { pag = sel.value; if (pag !== "dinheiro") troco = ""; desenharPrevia(); };
