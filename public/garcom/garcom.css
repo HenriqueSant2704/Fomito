@@ -175,7 +175,7 @@ body.embutido .comanda { position: static; display: flex; height: 100vh; height:
 /* Tirar item da conta (atendente e administrador) */
 .tirar-item { color: var(--texto-fraco); flex-shrink: 0; }
 .tirar-item:hover { color: var(--vermelho); background: var(--vermelho-claro); }
-.tirar-folha { gap: 14px; --largura: 440px; }
+.tirar-folha { display: flex; flex-direction: column; gap: 14px; --largura: 440px; } /* 12/12: sem o flex o gap não valia e o motivo, o valor e o botão ficavam grudados */
 .tirar-item__resumo { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: var(--raio-md); background: var(--superficie-2); }
 .tirar-item__resumo strong { font-size: 18px; }
 .tirar-item__qtd .qtd { display: flex; align-items: center; gap: 12px; }
@@ -237,3 +237,10 @@ body.embutido .comanda { position: static; display: flex; height: 100vh; height:
 .sep-rodape .link.centro { align-self: center; }
 .sep-dividir { display: inline-flex; align-items: center; gap: 4px; margin: -4px 0 8px 42px; }
 .dividir-item { display: flex; flex-direction: column; gap: 14px; }
+
+/* Ainda falta servir (12/12): a conta inteira só fecha com tudo servido */
+.falta-servir__lista { display: flex; flex-direction: column; max-height: 46vh; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--borda); border-radius: var(--raio-md); padding: 0 12px; }
+.falta-servir__lista .rodada-garcom { gap: 4px; }
+.falta-servir .pequeno .ic { vertical-align: -2px; }
+.falta-servir__nota { display: flex; gap: 6px; align-items: flex-start; margin: 0 0 8px; color: var(--laranja-escuro); }
+.falta-servir__nota .ic { flex: none; margin-top: 1px; }

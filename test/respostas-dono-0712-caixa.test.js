@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { zerar, pular, abrirGaveta, pagamentosAbertos } = require('./ajuda-banco');
+if (!pular) require('./ajuda-servir').servirAntesDeFechar(require('../src/servicos')); // 12/12: a mesa só fecha servida (ajuda-servir.js)
 const catalogo = require('../public/compartilhado/js/permissoes.js');
 const contasCaixa = require('../public/compartilhado/js/contas-caixa.js');
 

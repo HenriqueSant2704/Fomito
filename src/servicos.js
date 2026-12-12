@@ -2194,9 +2194,25 @@ async function fecharComanda(mesa, { pagamentos, pessoas = 1, ajuste, esperado, 
     /* Lote 3C: a tela manda qual comanda estava vendo (abertaEm; a comanda aberta ainda não tem número). Uma nova
        tentativa depois de "sem resposta" não fecha a comanda seguinte da mesma mesa. */
     if (abertaEm != null && linha.dados.abertaEm && Number(abertaEm) !== Number(linha.dados.abertaEm)) falhar(409, 'Esta mesa foi fechada e reaberta. Confira a conta.');
+    exigirTudoServido(linha);
     conferirRecebendo(linha.dados, usuario || { nome: por }, `A ${mesaTexto(linha.mesa)} está sendo recebida`);
     return fecharLinhaComanda(c, caixa, linha, { pagamentos, pessoas, ajuste, esperado }, por, perfil, usuario, semAviso);
   });
+}
+
+/* Conta da mesa só fecha com tudo servido (decisão do dono, 12/12): "a comanda tem que ser fechada quando o produto foi
+   servido". Pedido ainda não aceito, em preparo ou pronto (esperando o garçom levar) segura o fechamento, na mesa inteira
+   e na conta separada por pessoa. Se o cliente desistiu ou foi embora, tira o item da conta ou cancela o pedido (com motivo). */
+const ESPERANDO = { recebido: 'ainda não aceito', preparo: 'em preparo', pronto: 'pronto, falta marcar como servido' };
+function faltaServir(rodadas) {
+  return (rodadas || []).filter((r) => r.status !== 'servido');
+}
+function exigirTudoServido(linha) {
+  const faltam = faltaServir(linha.dados.rodadas);
+  if (!faltam.length) return;
+  const itens = faltam.flatMap((r) => r.itens.map((i) => `${i.fracao ? '' : `${i.qtd}× `}${i.nome || 'item'} (${ESPERANDO[r.status] || r.status})`));
+  const lista = itens.length > 6 ? `${itens.slice(0, 6).join(', ')} e mais ${itens.length - 6}` : itens.join(', ');
+  falhar(409, `A conta da ${mesaTexto(linha.mesa)} só pode ser fechada depois que tudo for servido. Falta servir: ${lista}. Se o cliente desistiu, tire o item da conta.`);
 }
 
 /**
@@ -2264,7 +2280,7 @@ async function fecharLinhaComanda(c, caixa, linha, { pagamentos, pessoas = 1, aj
  *   itens: [{ rodada, item, qtd, id }] (índices da comanda aberta; id confere que o item é o mesmo)
  *   pessoa: o nome de quem está pagando (opcional, aparece no caixa, na notinha e na conta da mesa)
  *   esperado: o total desta parte que a tela mostrava (consumo + serviço); mudou, recusa (409)
- * Só itens que já saíram da cozinha (pronto ou servido): o que está na cozinha continua na conta da mesa.
+ * Só itens já servidos (12/12; antes valia também o pronto): o que ainda não foi servido continua na conta da mesa.
  */
 /**
  * Dividir um item entre pessoas (pedido do dono, 11/12): ex.: a porção que o João e a Fernanda dividem. Uma unidade do
@@ -2361,7 +2377,7 @@ async function receberParte(mesa, { itens: escolhidos, pessoa, pagamentos, ajust
       const it = rod && Number.isInteger(ii) ? rod.itens[ii] : null;
       if (!it || (e.id != null && String(e.id) !== String(it.id))) mudou();
       if (!Number.isInteger(q) || q < 1 || q > it.qtd) mudou();
-      if (!['pronto', 'servido'].includes(rod.status)) falhar(409, 'Há itens marcados que ainda estão na cozinha. Eles só podem ser pagos depois de prontos.');
+      if (rod.status !== 'servido') falhar(409, 'Há itens marcados que ainda não foram servidos. Eles só podem ser pagos depois de servidos na mesa.');
       const k = `${ri}:${ii}`;
       if (marcados.has(k)) falhar(400, 'O mesmo item foi marcado duas vezes.');
       marcados.set(k, { ri, ii, q });
@@ -2878,6 +2894,7 @@ async function receberJuntas({ contas, pagamentos: partes, chave } = {}, por, pe
         if (!linha) falhar(404, `A ${mesaTexto(x.id)} não tem conta aberta.`);
         /* Lote 3C (revisão, 07/12): a comanda que a tela mostrava (abertaEm). Fechada e reaberta com o mesmo total: 409 */
         if (x.abertaEm != null && linha.dados.abertaEm && Number(x.abertaEm) !== Number(linha.dados.abertaEm)) falhar(409, `A ${mesaTexto(linha.mesa)} foi fechada e reaberta. Confira a conta.`);
+        exigirTudoServido(linha); // 12/12: mesa só fecha com tudo servido (a mesma regra do fechar conta)
         conferirRecebendo(linha.dados, usuario, `A ${mesaTexto(linha.mesa)} está sendo recebida`);
         Object.assign(x, {
           valor: arred(Number(linha.total) + valorDoServico(servicoDaMesa(linha))), rotulo: mesaTexto(linha.mesa), oQue: `a ${mesaTexto(linha.mesa)}`,

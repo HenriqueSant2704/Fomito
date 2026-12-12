@@ -63,12 +63,14 @@ test('conta por pessoa: cada um paga o seu e a mesa fecha no fim', { skip: pular
     assert.deepEqual(rows.map((x) => [x.pessoa, x.total]), [['João', 36], ['Maria', 25], ['Pedro', 6]]);
   });
 
-  await t.test('itens ainda na cozinha não saem; índice errado ou item trocado recusa', async () => {
+  await t.test('itens ainda não servidos não saem (pronto também, 12/12); índice errado ou item trocado recusa', async () => {
     const mesa = await comanda([
       { por: 'garcom', quem: 'Gil', status: 'preparo', itens: [item(1, 30)] },
       { por: 'garcom', quem: 'Gil', status: 'pronto', itens: [item(2, 10)] },
     ]);
-    await vaiFalhar(() => s.receberParte(mesa, { itens: [{ rodada: 0, item: 0, qtd: 1, id: 1 }], pagamentos: [{ forma: 'pix', valor: 30 }], esperado: 30 }, 'Gil', 'garcom'), 409, /cozinha/);
+    await vaiFalhar(() => s.receberParte(mesa, { itens: [{ rodada: 0, item: 0, qtd: 1, id: 1 }], pagamentos: [{ forma: 'pix', valor: 30 }], esperado: 30 }, 'Gil', 'garcom'), 409, /não foram servidos/);
+    await vaiFalhar(() => s.receberParte(mesa, { itens: [{ rodada: 1, item: 0, qtd: 1, id: 2 }], pagamentos: [{ forma: 'pix', valor: 10 }], esperado: 10 }, 'Gil', 'garcom'), 409, /não foram servidos/);
+    await s.statusRodada(mesa, 1, 'servido', 'garcom', 'Gil');
     await vaiFalhar(() => s.receberParte(mesa, { itens: [{ rodada: 1, item: 0, qtd: 1, id: 9 }], pagamentos: [{ forma: 'pix', valor: 10 }], esperado: 10 }, 'Gil', 'garcom'), 409, /mudou/);
     await vaiFalhar(() => s.receberParte(mesa, { itens: [{ rodada: 1, item: 0, qtd: 2, id: 2 }], pagamentos: [{ forma: 'pix', valor: 10 }], esperado: 10 }, 'Gil', 'garcom'), 409, /mudou/);
     await vaiFalhar(() => s.receberParte(mesa, { itens: [{ rodada: 1, item: 0, qtd: 1, id: 2 }], pagamentos: [{ forma: 'pix', valor: 10 }], esperado: 10, abertaEm: 5 }, 'Gil', 'garcom'), 409, /reaberta/);
