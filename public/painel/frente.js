@@ -427,6 +427,8 @@ function frTotais(ctx) {
     ...(aj.ativo && !aj.erro ? [`<div class="entre pequeno ${aj.dif < 0 ? "texto-desconto" : "texto-amais"}"><span>${aj.dif < 0 ? "Desconto" : "Acréscimo"}</span><span class="num">${aj.dif < 0 ? "−" : "+"} ${moeda(Math.abs(aj.dif))}</span></div>`] : []),
   ];
   const cobrar = alvo?.ajusteFixo ? alvo.cobrarFixo : aj.cobrado;
+  /* 12/12 (decisão do dono): a conta da mesa só fecha com tudo servido (o servidor confere de novo) */
+  const faltam = alvo?.tipo === "mesa" ? (Fomito.comandas.faltaServir?.(alvo.c).length || 0) : 0;
   if (venda && frente.venda.pendente) {
     return `
     <div class="aviso frente-aviso">${icone("info", "ic--sm")}<span>A última tentativa de receber ficou sem resposta do servidor. Confirme a mesma venda antes de alterá-la.</span></div>
@@ -437,7 +439,8 @@ function frTotais(ctx) {
     ${aj.erro ? `<p class="form-erro" role="alert">${aj.erro}</p>` : ""}
     ${permitido && Fomito.ajusteValor.textoLimite(base) ? `<p class="pequeno suave">${Fomito.ajusteValor.textoLimite(base)}</p>` : ""}
     <div class="entre frente-total"><span class="forte">Total</span><span class="frente-total__valor num">${moeda(cobrar)}</span></div>
-    <button type="button" class="btn btn--primario btn--bloco frente-receber-btn" data-fr-receber="${ctx}" ${vazio || aj.erro || bloqueado ? "disabled" : ""}>Receber ${moeda(cobrar)}</button>`;
+    ${faltam ? `<div class="aviso frente-aviso">${icone("relogio", "ic--sm")}<span>${faltam === 1 ? "Falta servir 1 pedido" : `Faltam servir ${faltam} pedidos`} desta mesa. A conta só fecha depois que tudo for servido (o garçom marca no celular ou em Comandas). Se o cliente desistiu, tire o item da conta em Comandas.</span></div>` : ""}
+    <button type="button" class="btn btn--primario btn--bloco frente-receber-btn" data-fr-receber="${ctx}" ${vazio || aj.erro || bloqueado || faltam ? "disabled" : ""}>${faltam ? "Falta servir" : `Receber ${moeda(cobrar)}`}</button>`;
 }
 function frPintarTotais(ctx) {
   const el = $(ctx === "venda" ? "#frTotaisVenda" : "#frTotaisConta");
@@ -859,7 +862,7 @@ function frListaContas() {
       return `
         <button type="button" class="frente-conta ${sel ? "ativa" : ""} ${c.pediuConta ? "frente-conta--pediu" : ""}" data-fr-conta="mesa:${c.mesa}" aria-pressed="${!!sel}">
           <span class="pilha gap-4 min-0">
-            <span class="linha gap-8 quebra">${marca}<b class="frente-conta__nome">${Fomito.comandas.mesaTexto(c.mesa)}</b>${c.pediuConta ? `<span class="tag tag--azul">Pediu a conta</span>` : ""}${outro ? `<span class="tag tag--cinza">Em recebimento · ${frEsc(outro.por)}</span>` : ""}</span>
+            <span class="linha gap-8 quebra">${marca}<b class="frente-conta__nome">${Fomito.comandas.mesaTexto(c.mesa)}</b>${c.pediuConta ? `<span class="tag tag--azul">Pediu a conta</span>` : ""}${(Fomito.comandas.faltaServir?.(c).length || 0) ? `<span class="tag tag--amarelo" title="A conta só fecha depois que tudo for servido">Falta servir</span>` : ""}${outro ? `<span class="tag tag--cinza">Em recebimento · ${frEsc(outro.por)}</span>` : ""}</span>
             <span class="pequeno fraco">${sub}</span>
           </span>
           <b class="num frente-conta__valor">${moeda(Fomito.comandas.totalComServico(c))}</b>
@@ -1223,7 +1226,8 @@ function frDetalheJuntas() {
   const total = frArred(alvos.reduce((s, x) => s + x.valor, 0));
   const umaForma = alvos.some((x) => x.umaForma);
   const demais = frJuntasNaoProntas(alvos);
-  const bloqueio = alvos.length < 2 ? "Marque pelo menos duas contas" : demais ? "Deixe só uma retirada não pronta" : "";
+  const porServir = alvos.filter((x) => x.tipo === "mesa" && (Fomito.comandas.faltaServir?.(x.c).length || 0)).map((x) => x.rotulo);
+  const bloqueio = alvos.length < 2 ? "Marque pelo menos duas contas" : demais ? "Deixe só uma retirada não pronta" : porServir.length ? "Falta servir" : "";
   return `
     <div class="entre"><h2 class="frente-resumo__titulo">Receber juntas</h2><button type="button" class="link frente-link" data-fr-juntas-sair>Cancelar</button></div>
     ${alvos.length
@@ -1231,6 +1235,7 @@ function frDetalheJuntas() {
     : Fomito.vazio("Marque na lista as contas que o cliente vai pagar juntas.", { icone: "conta", classe: "estado-vazio--compacto" })}
     <span class="pequeno fraco" title="${frEsc(FR_JUNTAS_REGRAS + (umaForma ? " Com retirada ainda não pronta, o pagamento é em uma forma só." : ""))}">Sem desconto, acréscimo ou convênio${umaForma ? " · pagamento em uma forma só" : ""}.</span>
     ${demais ? `<p class="form-erro" role="alert">${frEsc(demais)}</p>` : ""}
+    ${porServir.length ? `<p class="form-erro" role="alert">${frEsc(porServir.join(", "))} ainda ${porServir.length === 1 ? "tem" : "têm"} pedido para servir. A conta da mesa só fecha depois que tudo for servido: desmarque a mesa ou espere servir.</p>` : ""}
     <div class="entre frente-total"><span class="forte">Total</span><span class="frente-total__valor num">${moeda(total)}</span></div>
     <button type="button" class="btn btn--destaque btn--bloco" data-fr-juntas-receber ${bloqueio ? "disabled" : ""}>${bloqueio || `Receber juntas (${alvos.length}) · ${moeda(total)}`}</button>`;
 }
