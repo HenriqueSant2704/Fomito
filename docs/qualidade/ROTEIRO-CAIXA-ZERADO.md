@@ -49,6 +49,7 @@ Legenda da coluna "Classe": **CONFIG** = configuração e cadastros da loja · *
 | `caixa_repasses` | 11 | 26/11 a 01/12 | R$ 1.349,77 entre caixas | MOVIMENTO | Sai |
 | `caixa_anexos` | 0 | — | Comprovantes | MOVIMENTO | Sai |
 | `caixa_meses` | 0 | — | Meses travados | MOVIMENTO / CONTROLE | Sai |
+| `wa_envios` | — (nova em 10/12) | últimos 7 dias | Registro das mensagens automáticas do WhatsApp ("As mensagens chegaram?"): pedido, tipo, situação. Sem a sessão do WhatsApp (essa é a `wa_auth`) | MOVIMENTO | Sai (fala de pedidos que saem; a numeração recomeça) |
 | `caixa_auditoria` | 120 | 01 a 02/12 | Movimento 61, sessão 43, repasse 11, **conta 5** (criar, editar, excluir caixa) | MOVIMENTO (e cadastro) | Sai o de movimento, sessão, repasse e mês; fica o de conta, categoria, forma e config; entra 1 linha do zerar |
 | `avaliacoes` | 10 | 29/11 | 7 de pedido, 3 de comanda, 6 com comentário (**aparecem no cardápio público**) | MOVIMENTO | Sai |
 | `convenio_pagamentos` | 1 | 28/11 | R$ 22,00 | MOVIMENTO | Sai |
@@ -331,7 +332,7 @@ BEGIN
      'estoque_itens','estoque_movimentos','fornecedores','compras','perfis','formas_pagamento','push_config','push_inscricoes',
      -- são zeradas
      'pedidos','comandas','caixas','avaliacoes','convenio_pagamentos','caixa_sessoes','caixa_movimentos',
-     'caixa_repasses','caixa_anexos','caixa_meses','caixa_auditoria');
+     'caixa_repasses','caixa_anexos','caixa_meses','caixa_auditoria','wa_envios');
   IF fora IS NOT NULL THEN RAISE EXCEPTION 'Tabela fora do roteiro: %. Classifique antes de zerar.', fora; END IF;
   -- Os números são os da fotografia aprovada (nada entrou depois dela)
   IF (a.pedidos, a.comandas, a.turnos, a.movimentos, a.clientes)
@@ -351,6 +352,7 @@ DELETE FROM avaliacoes;
 DELETE FROM convenio_pagamentos;
 DELETE FROM comandas;
 DELETE FROM pedidos;
+DELETE FROM wa_envios;                 -- registro "As mensagens chegaram?" (7 dias): fala de pedidos que saem e de números que recomeçam
 
 -- 5. Saldos a zero e o caixa técnico da migração
 UPDATE caixa_contas SET saldo = 0 WHERE saldo <> 0;

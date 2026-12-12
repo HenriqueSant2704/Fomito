@@ -283,6 +283,13 @@ button.mini-mesa:not(:disabled):hover { border-color: var(--roxo-medio); box-sha
 /* WhatsApp: conexão de um lado e a lista das mensagens do outro */
 .cfg-whats { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr); gap: 16px; align-items: start; }
 .cfg-whats .qr { flex-wrap: wrap; }
+.whats-resumo { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; margin: 4px 0 8px; }
+.whats-resumo b { font-size: 16px; margin-right: 2px; }
+.whats-envios { list-style: none; margin: 0 0 8px; padding: 0; max-height: 420px; overflow-y: auto; border-top: 1px solid var(--borda); }
+.whats-envio { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 8px 2px; border-bottom: 1px solid var(--borda); font-size: 13px; }
+.whats-envio__hora { color: var(--texto-suave); font-size: 12px; padding-top: 1px; }
+.whats-envio__erro { display: block; color: var(--vermelho-escuro); font-size: 12px; margin-top: 2px; }
+.pedido__whats.pedido__whats--falhou { color: var(--vermelho-escuro); }
 .cfg-aviso { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; color: var(--texto-suave); cursor: help; }
 .cfg-aviso .ic { flex: none; color: var(--roxo); }
 .cfg-msgs { display: flex; flex-direction: column; }
@@ -2448,11 +2455,6 @@ button.vg-kpi:hover { border-color: var(--roxo-medio); }
 }
 
 /* Mesclar pedidos (Miguel, 11/12): aviso no cartão, as opções da janela e o resumo de como vai ficar */
-.pedido__mesclar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; padding: 6px 8px; border-radius: var(--raio-sm, 8px); background: var(--azul-claro); color: var(--azul); font-size: 12px; }
-.pedido__mesclar .ic { width: 14px; height: 14px; flex: none; }
-.pedido__mesclar-texto { flex: 1 1 calc(100% - 20px); min-width: 0; }
-.pedido__mesclar > .link { flex: none; margin-left: 20px; }
-.pedido__mesclar .link { color: var(--azul); font-weight: 700; text-decoration: underline; }
 .folha--mesclar { gap: 14px; }
 .mesclar-opcao { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--borda); border-radius: var(--raio-md); cursor: pointer; background: var(--fundo); }
 .mesclar-opcao input { margin-top: 3px; accent-color: var(--azul); }

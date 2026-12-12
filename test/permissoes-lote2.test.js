@@ -55,6 +55,7 @@ const TABELA = [
   ['GET /mesas/imprimir',                                'balcao', 'pode tela.comandas'],
   ['POST /whatsapp/conectar',                            'admin', 'pode tela.configuracoes'],
   ['GET /whatsapp/status',                               'admin', 'pode tela.configuracoes'],
+  ['GET /whatsapp/envios',                               'admin', 'pode tela.configuracoes'],
   ['POST /whatsapp/desconectar',                         'admin', 'pode tela.configuracoes'],
   ['POST /whatsapp/teste',                               'admin', 'pode tela.configuracoes'],
   ['POST /cliente/entrar',                               'publica', 'publica'],
