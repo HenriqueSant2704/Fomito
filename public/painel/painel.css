@@ -993,6 +993,7 @@ button.tag { cursor: pointer; }
 .sumido-linha input { width: 18px; height: 18px; accent-color: var(--roxo); flex: none; }
 .sumido-linha:hover { border-color: var(--roxo-medio); }
 .sumido-linha.marcado { border-color: var(--roxo); background: var(--roxo-claro); }
+button.sumido-linha { width: 100%; background: none; font: inherit; color: inherit; text-align: left; }
 .sumidos-acao { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-top: 12px; border-top: 1px solid var(--borda); }
 .automacao { border-top: 3px solid var(--borda); }
 .automacao--ligada { border-top-color: var(--verde-escuro); }

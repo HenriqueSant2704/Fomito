@@ -187,6 +187,9 @@ function blocoSumidos(todos) {
   const todosMarcados = lista.length && lista.every((c) => selecionadosSumidos.has(c.telefone));
   const conta = (s) => todos.filter((c) => c.segmento === s).length;
   const automatica = MOSTRAR_MENSAGEM_AUTOMATICA && pode("clientes.reativacao");
+  /* 12/12 (pedido do Miguel): sem o envio pelo WhatsApp, a lista não tem caixas de seleção (não há o que fazer com elas).
+     Tocar no cliente abre a ficha dele, para a loja ligar ou chamar se quiser. */
+  const envia = MOSTRAR_ENVIO_SUMIDOS && pode("clientes.reativacao");
   const envio = `
       <section class="card painel-card">
         <div class="painel-card__topo quebra">
@@ -196,7 +199,16 @@ function blocoSumidos(todos) {
             <button class="${abaSumidos === "risco" ? "ativo" : ""}" data-aba-sumidos="risco">Em risco <b>${conta("risco")}</b></button>
           </div>
         </div>
-        ${lista.length ? `
+        ${lista.length && !envia ? `
+        <p class="pequeno suave margem-0">Clientes que pararam de pedir. Toque no nome para abrir a ficha e falar com ele.</p>
+        <div class="sumidos-lista lista-rolagem">
+          ${lista.map((c) => `
+            <button type="button" class="sumido-linha" data-cliente="${c.telefone}">
+              <span class="avatar" style="width:34px;height:34px;font-size:12px">${iniciais(c.nome)}</span>
+              <span class="pilha flex-1 min-0" style="gap:1px;text-align:left"><span class="forte">${escCli(c.nome)}</span><span class="pequeno fraco">${c.diasSem} dias sem pedir · gasto total ${moeda(c.gasto)}${c.favoritos?.[0] ? ` · prefere ${escCli(c.favoritos[0].nome)}` : ""}</span></span>
+              ${icone("seta", "ic--sm")}
+            </button>`).join("")}
+        </div>` : lista.length ? `
         <label class="sumidos-todos check-linha"><input type="checkbox" data-marcar-todos ${todosMarcados ? "checked" : ""}> Selecionar todos (${lista.length})</label>
         <div class="sumidos-lista lista-rolagem">
           ${lista.map((c) => `
@@ -209,7 +221,7 @@ function blocoSumidos(todos) {
         </div>
         <div class="sumidos-acao">
           <span class="pequeno suave">${selecionadosSumidos.size ? `<b>${selecionadosSumidos.size}</b> selecionado${selecionadosSumidos.size === 1 ? "" : "s"}` : "Nenhum cliente selecionado"}</span>
-          ${MOSTRAR_ENVIO_SUMIDOS && pode("clientes.reativacao") ? `<button class="btn btn--primario btn--sm" data-enviar-selecionados ${selecionadosSumidos.size ? "" : "disabled"}>${icone("whatsapp", "ic--sm")} Enviar no WhatsApp${selecionadosSumidos.size ? ` (${selecionadosSumidos.size})` : ""}</button>` : ""}
+          ${envia ? `<button class="btn btn--primario btn--sm" data-enviar-selecionados ${selecionadosSumidos.size ? "" : "disabled"}>${icone("whatsapp", "ic--sm")} Enviar no WhatsApp${selecionadosSumidos.size ? ` (${selecionadosSumidos.size})` : ""}</button>` : ""}
         </div>` : Fomito.vazio(`Nenhum cliente ${abaSumidos === "sumido" ? "sumido" : "em risco"} no momento.`, { icone: "check" })}
       </section>`;
   return automatica ? `<div class="grade-sumidos">${envio}${cartaoReativacao()}</div>` : envio;
@@ -247,7 +259,7 @@ function renderClientes() {
   secao.innerHTML = `
     <nav class="abas" role="tablist">
       <button type="button" class="aba ${f.aba === "clientes" ? "ativo" : ""}" role="tab" aria-selected="${f.aba === "clientes"}" data-aba-cli="clientes">${icone("pessoas", "ic--sm")}Clientes</button>
-      <button type="button" class="aba ${f.aba === "reativar" ? "ativo" : ""}" role="tab" aria-selected="${f.aba === "reativar"}" data-aba-cli="reativar">${icone("whatsapp", "ic--sm")}Reativar${reativar ? ` <b class="frente-contador">${reativar}</b>` : ""}</button>
+      <button type="button" class="aba ${f.aba === "reativar" ? "ativo" : ""}" role="tab" aria-selected="${f.aba === "reativar"}" data-aba-cli="reativar">${icone(MOSTRAR_ENVIO_SUMIDOS ? "whatsapp" : "relogio", "ic--sm")}Reativar${reativar ? ` <b class="frente-contador">${reativar}</b>` : ""}</button>
     </nav>
     ${f.aba === "reativar" ? blocoSumidos(todos) : `${kpisClientes(todos)}${blocoListaClientes(todos)}`}`;
   if (foco) {
@@ -501,7 +513,7 @@ async function abrirCliente(telefone) {
         <div class="entre"><span class="linha gap-8">${icone("telefone", "ic--sm")}<span class="num">${Fomito.clientes.formatarTelefone(c.telefone)}</span></span>
           <a class="btn btn--contorno btn--sm" href="https://wa.me/55${c.telefone}" target="_blank" rel="noopener">${icone("whatsapp", "ic--sm")} Enviar no WhatsApp</a></div>
         ${c.cpf ? `<span class="linha gap-8">${icone("usuario", "ic--sm")}<span>CPF <span class="num">${Fomito.mascaraCpf(c.cpf)}</span></span></span>` : ""}
-        ${c.reativadoEm ? `<span class="pequeno fraco">Recebeu a mensagem de “sentimos sua falta” em ${new Date(c.reativadoEm).toLocaleDateString("pt-BR")}</span>` : ""}
+        ${MOSTRAR_ENVIO_SUMIDOS && c.reativadoEm ? `<span class="pequeno fraco">Recebeu a mensagem de “sentimos sua falta” em ${new Date(c.reativadoEm).toLocaleDateString("pt-BR")}</span>` : ""}
       </div>
 
       ${blocoEnderecos}
@@ -679,7 +691,7 @@ async function abrirCliente(telefone) {
 /* ---------- Cliques e digitação ---------- */
 document.addEventListener("click", (e) => {
   if (!e.target.closest('[data-secao="clientes"].secao')) return;
-  if (e.target.closest(".sumido-linha, [data-marcar-todos]")) return; // checkboxes: tratados no "change"
+  if (e.target.closest(".sumido-linha:not([data-cliente]), [data-marcar-todos]")) return; // checkboxes: tratados no "change"
   if (e.target.closest("[data-novo-cliente]")) return janelaNovoCliente();
   const aba = e.target.closest("[data-aba-cli]");
   if (aba) return mudarFiltroCli({ aba: aba.dataset.abaCli });

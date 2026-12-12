@@ -4,7 +4,7 @@
    O que os clientes acharam dos pedidos (estrelas + comentário/sugestão).
      1. Números: nota média, quantas avaliações, satisfeitos e quantos avaliam
      2. Notas de 5 a 1 e os produtos mais bem avaliados / que pedem atenção
-     3. Lista: filtros, comentário, estrelas de cada item, chamar no WhatsApp
+     3. Lista: filtros, comentário, estrelas de cada item, chamar no WhatsApp (a loja abre a conversa, nada automático)
         e esconder um comentário do cardápio (só o administrador)
    Os dados vêm de GET /avaliacoes (src/avaliacoes.js › doPainel).
    ========================================================================== */
@@ -118,7 +118,7 @@ function blocoListaAvaliacoes(lista) {
   return `
     <section class="card painel-card">
       <div class="painel-card__topo quebra">
-        <div class="pilha gap-2"><h3 title="O cliente avalia em Meus pedidos, com a conta conectada, em até 30 dias após a entrega, a retirada ou o pagamento da comanda da mesa. O link vai com as mensagens de &quot;Entregue&quot;, &quot;Retirado&quot; e &quot;Mesa fechada&quot; no WhatsApp. A média e os comentários aparecem no cardápio (só o primeiro nome e a inicial). O convite fica em Configurações › WhatsApp › &quot;Convite para avaliar&quot;.">O que os clientes disseram</h3><span class="pequeno suave">${mostrar.length} de ${lista.length}${notaFiltro ? ` · apenas ${notaFiltro} estrela${notaFiltro === 1 ? "" : "s"} <button class="link-botao" data-filtro-nota="0">limpar filtro</button>` : ""}</span></div>
+        <div class="pilha gap-2"><h3 title="O cliente avalia em Meus pedidos, com a conta conectada, em até 30 dias após a entrega, a retirada ou o pagamento da comanda da mesa. Quem ativou as notificações do app recebe o convite junto com o aviso de &quot;Entregue&quot;, &quot;Retirado&quot; e &quot;Conta paga&quot; da mesa. A média e os comentários aparecem no cardápio (só o primeiro nome e a inicial).">O que os clientes disseram</h3><span class="pequeno suave">${mostrar.length} de ${lista.length}${notaFiltro ? ` · apenas ${notaFiltro} estrela${notaFiltro === 1 ? "" : "s"} <button class="link-botao" data-filtro-nota="0">limpar filtro</button>` : ""}</span></div>
         <label class="busca-painel">${icone("busca", "ic--sm")}<input id="buscaAvaliacoes" placeholder="Buscar avaliação" title="Busca por cliente, pedido, produto ou palavra do comentário" aria-label="Buscar avaliação por cliente, pedido, produto ou palavra" value="${escAv(buscaAvaliacoes)}"></label>
       </div>
       <div class="filtros-forma" role="group" aria-label="Filtrar avaliações">
@@ -148,7 +148,7 @@ function blocoListaAvaliacoes(lista) {
               ${pode("avaliacoes.ocultar") && a.comentario ? `<button class="btn btn--contorno btn--sm" data-ocultar-av="${a.id}" data-oculta="${a.oculta ? "0" : "1"}">${icone(a.oculta ? "externo" : "cadeado", "ic--sm")} ${a.oculta ? "Exibir no cardápio" : "Ocultar do cardápio"}</button>` : ""}
             </div>
           </article>`;
-        }).join("") || (lista.length ? Fomito.vazio("Nenhuma avaliação com esse filtro.", { icone: "busca" }) : Fomito.vazio("As avaliações aparecem aqui quando os clientes avaliam em Meus pedidos (o link é enviado pelo WhatsApp).", { icone: "comentario", titulo: "Nenhuma avaliação recebida até o momento" }))}
+        }).join("") || (lista.length ? Fomito.vazio("Nenhuma avaliação com esse filtro.", { icone: "busca" }) : Fomito.vazio("As avaliações aparecem aqui quando os clientes avaliam em Meus pedidos (quem ativou as notificações do app recebe o convite no celular).", { icone: "comentario", titulo: "Nenhuma avaliação recebida até o momento" }))}
       </div>
     </section>`;
 }

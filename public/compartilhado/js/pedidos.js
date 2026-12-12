@@ -109,7 +109,7 @@ window.Fomito = window.Fomito || {};
   /** Painel: mescla dois pedidos do mesmo cliente num só (Miguel, 11/12). { com, pag, troco }. Volta o pedido que ficou. */
   const mesclar = async (num, dados) => completar(await Fomito.acao("POST", `/pedidos/${num}/mesclar`, dados));
 
-  /** Painel: cancela o pedido com o motivo (vai para o cliente no WhatsApp; fica registrado quem cancelou) */
+  /** Painel: cancela o pedido com o motivo (vai para o cliente na notificação e em Meus pedidos; fica registrado quem cancelou) */
   /* caixa: de onde sai a devolução de hoje, quando o pedido foi pago num caixa que já fechou ("Devolver de") */
   const cancelar = (num, motivo, caixa = null) => Fomito.acao("POST", `/pedidos/${num}/cancelar`, { motivo, ...(caixa ? { caixa } : {}) });
 
