@@ -9,7 +9,8 @@
 //     do turno em que foi feita;
 //   • descontos = contasCaixa.descontosComCorrecoes (o card Total de vendas e o bloco "Descontos e acréscimos");
 //   • serviço da mesa = a parte do serviço de cada pagamento (a mesma do relatório Serviço por garçom).
-// Tudo em CENTAVOS. "Pedidos" conta cada venda uma vez (mesa dividida em três pagamentos = um pedido).
+// Tudo em CENTAVOS. "Pedidos" conta cada venda uma vez (mesa dividida em três pagamentos = um pedido; mesa com a conta
+// separada por pessoa, com uma comanda por pessoa = um pedido também).
 const db = require('../db');
 const loja = require('../loja');
 const pagamentos = require('./pagamentos');
@@ -100,7 +101,24 @@ async function pagamentosDoPeriodo(c, { de, ate }) {
     if (d >= de && d <= ate) lista.push({ ...m, data: d, taxa: 0 });
   }
   lista.forEach((p) => { p.canal = canalDe(p); });
+  await marcarVisitas(c, lista);
   return lista.sort((a, b) => (a.hora || 0) - (b.hora || 0));
+}
+
+/* Mesa com a conta separada por pessoa (11/12, servicos.receberParte): cada pessoa que paga separado vira uma comanda
+   fechada (dados.parteDe) e o resto fecha na comanda da mesa (dados.partesPagas). Para "Pedidos" e o ticket médio
+   (decisão do dono, 12/12) a mesa toda é UM pedido: as partes e o resto ganham a mesma visita (mesa + abertura da conta).
+   O valor de cada parte e os itens continuam na comanda de cada uma. */
+async function marcarVisitas(c, lista) {
+  const numeros = [...new Set(lista.filter((p) => p.canal === 'mesa').map((p) => Number(contasCaixa.grupo(p).comanda)).filter(Boolean))];
+  if (!numeros.length) return;
+  const { rows } = await c.query(`SELECT numero, mesa, dados->'parteDe'->>'abertaEm' AS parte, dados->>'abertaEm' AS aberta FROM comandas
+    WHERE numero = ANY($1::int[]) AND (dados ? 'parteDe' OR dados ? 'partesPagas')`, [numeros]);
+  const visita = new Map(rows.map((r) => [Number(r.numero), `v${r.mesa}:${r.parte || r.aberta}`]));
+  for (const p of lista) {
+    const v = p.canal === 'mesa' ? visita.get(Number(contasCaixa.grupo(p).comanda)) : null;
+    if (v) p.visita = v;
+  }
 }
 
 /* ---------- Itens vendidos (categorias e produtos) ---------- */
@@ -265,12 +283,18 @@ function numeros(lista) {
     const f = (porForma[p.forma] ||= { valor: 0, qtd: 0, taxa: 0 });
     f.valor += v; f.qtd += 1; f.taxa += Number(p.taxa) || 0;
     const k = contasCaixa.chaveDaVenda(p);
-    const venda = porVenda.get(k) || { chave: k, canal: p.canal, data: p.data, hora: p.hora || 0, valor: 0, pedido: p.pedido ?? null, comanda: p.comanda ?? null };
+    const venda = porVenda.get(k) || { chave: k, visita: p.visita || k, canal: p.canal, data: p.data, hora: p.hora || 0, valor: 0, pedido: p.pedido ?? null, comanda: p.comanda ?? null };
     venda.valor += v;
     porVenda.set(k, venda);
     canais[p.canal].valor += v;
   }
-  for (const v of porVenda.values()) canais[v.canal].pedidos += 1;
+  /* Pedidos: cada venda uma vez, e a mesa separada por pessoa uma vez só (todas as partes = a mesma visita) */
+  const visitas = new Set();
+  for (const v of porVenda.values()) {
+    if (visitas.has(v.visita)) continue;
+    visitas.add(v.visita);
+    canais[v.canal].pedidos += 1;
+  }
   /* Descontos: o valor é a conta do card Total de vendas, com as correções de valor. As quantidades e os acréscimos, a conta do
      relatório Descontos (src/caixa/relatorios.js, descontos): por venda, o ajuste dela (também o do recebimento do convênio) e o
      efeito das correções; cada venda conta uma vez (revisão de 07/12: antes Vendas não contava o desconto do recebimento) */
@@ -282,7 +306,7 @@ function numeros(lista) {
   }
   for (const x of contasCaixa.correcoesDeValor(lista)) somar(x.venda, c100(x.efeito.descontos), c100(x.efeito.acrescimos));
   const porAjuste = [...ajustes.values()].map((a) => ({ desc: Math.max(0, a.desc), mais: Math.max(0, a.mais) }));
-  const pedidos = porVenda.size;
+  const pedidos = visitas.size;
   return {
     total, pedidos, ticket: pedidos ? Math.round(total / pedidos) : 0, pagamentos: vendas.length,
     porForma, canais, servico, taxa, liquido: total - taxa,
@@ -319,7 +343,8 @@ function agrupar(lista, chave) {
 }
 function ponto(vs = [], prep = []) {
   const valor = vs.reduce((s, v) => s + v.valor, 0);
-  return { valor, pedidos: vs.length, ticket: vs.length ? Math.round(valor / vs.length) : 0, preparo: media(prep) };
+  const pedidos = new Set(vs.map((v) => v.visita || v.chave)).size; // a mesa separada por pessoa conta uma vez
+  return { valor, pedidos, ticket: pedidos ? Math.round(valor / pedidos) : 0, preparo: media(prep) };
 }
 
 /**
