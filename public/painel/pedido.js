@@ -32,10 +32,10 @@ function abrirPedido(num, pedido) {
   ];
   const acao = acaoDoPedido(p);
   const cadastro = p.telefone && Fomito.clientes.buscar(p.telefone);
-  /* O servidor guarda em p.whats a última mensagem que o WhatsApp confirmou.
-     12/12 (decisão do Miguel): o andamento vai por notificação (push), não pelo WhatsApp. Pedido antigo que ainda
+  /* O servidor guarda em p.whats a última mensagem e, desde 10/12, em p.whatsSit se ela chegou ao cliente (whatsErro: o motivo de não chegar) */
+  /* 12/12 (decisão do Miguel): o andamento vai por notificação (push), não pelo WhatsApp. Pedido antigo que ainda
      guarda a última mensagem não mostra mais o bloco (volta se MOSTRAR_MENSAGENS_PEDIDO for religado em painel.js) */
-  const mensagens = MOSTRAR_MENSAGENS_PEDIDO && entrega && p.whats && p.status !== "cancelado" ? [`Última mensagem enviada: ${p.whats}`] : [];
+  const mensagens = MOSTRAR_MENSAGENS_PEDIDO && p.whats && p.status !== "cancelado" ? [textoWhatsPedido(p)] : [];
   const pagoCom = Fomito.formaPag(p.pagoCom);
   /* Venda da Frente de caixa (revisão da Etapa 3): "Desfazer venda" também no detalhe. Com o dia da venda já fechado,
      a janela pede "Devolver de" e a devolução entra no caixa de hoje (decisão do dono, 06/12). Convênio: página Convênios. */
@@ -129,13 +129,13 @@ function abrirPedido(num, pedido) {
       ${mensagens.length ? `
         <div class="ficha-bloco">
           <span class="rotulo">WhatsApp enviado ao cliente</span>
-          ${mensagens.map((m) => `<div class="linha pequeno texto-verde gap-8">${icone("whatsapp", "ic--sm")}${m}</div>`).join("")}
+          ${mensagens.map((m) => `<div class="linha pequeno ${p.whatsSit === "falhou" ? "texto-vermelho" : "texto-verde"} gap-8">${icone("whatsapp", "ic--sm")}<span>${m}</span></div>`).join("")}
         </div>` : ""}
 
       ${antigo ? (desfazerFrente ? `<div class="acoes-pedido">${desfazerFrente}<button class="btn btn--contorno flex-1" data-fechar>Fechar</button></div>` : `<button class="btn btn--contorno btn--bloco" data-fechar>Fechar</button>`) : `<div class="acoes-pedido">
         <button class="btn btn--contorno" data-fechar data-cupom="${p.num}">${icone("impressora", "ic--sm")} Imprimir</button>
         ${desfazerFrente}
-        ${mesclavel ? `<button class="btn btn--contorno" data-fechar data-mesclar="${p.num}" title="Juntar com outro pedido do mesmo cliente, num valor só">${icone("mais", "ic--sm")} Mesclar pedido</button>` : ""}
+        ${mesclavel ? `<button class="btn btn--contorno" data-fechar data-mesclar="${p.num}" title="Juntar com outro pedido do mesmo cliente, num valor só">${icone("mesclar", "ic--sm")} Mesclar pedido</button>` : ""}
         ${p.status === "novo" && !Fomito.pedidos.pagoAntes(p) && valores ? `<button class="btn btn--contorno" data-fechar data-editar-pedido="${p.num}" title="Remover, trocar ou adicionar itens antes de iniciar o preparo">${icone("editar", "ic--sm")} Editar pedido</button>` : ""}
         ${pode("pedidos.cancelar") && !["concluido", "cancelado"].includes(p.status) ? `<button class="btn btn--contorno btn--perigo-texto" data-fechar data-cancelar-pedido="${p.num}">Cancelar pedido</button>` : ""}
         ${acao ? `<button class="btn btn--primario" data-fechar data-avancar="${p.num}" style="flex:1">${acao.texto}</button>` : ""}
@@ -153,7 +153,7 @@ function abrirPedido(num, pedido) {
 
 /* "Mesclado por Ana às 21:30: o pedido #1051 (1× Coca-Cola) entrou neste. Antes era R$ 30,00." */
 function avisoJuntados(p) {
-  return p.juntados.map((j) => `<div class="pedido-editado">${icone("mais", "ic--sm")}<span>Pedido mesclado${j.por ? ` por <b>${escPed(j.por)}</b>` : ""} às ${hora(j.em)}: o pedido <b>#${j.num}</b> (${(j.itens || []).map((i) => `${i[1]}× ${escPed(i[5] || Fomito.produto(i[0])?.nome || "Item")}`).join(", ")}) entrou neste.${j.antes ? ` Antes era <b>${moeda(j.antes.total)}</b>.` : ""}${j.taxa > 0 ? ` A taxa de entrega do #${j.num} (${moeda(j.taxa)}) não foi cobrada de novo.` : ""}</span></div>`).join("");
+  return p.juntados.map((j) => `<div class="pedido-editado">${icone("mesclar", "ic--sm")}<span>Pedido mesclado${j.por ? ` por <b>${escPed(j.por)}</b>` : ""} às ${hora(j.em)}: o pedido <b>#${j.num}</b> (${(j.itens || []).map((i) => `${i[1]}× ${escPed(i[5] || Fomito.produto(i[0])?.nome || "Item")}`).join(", ")}) entrou neste.${j.antes ? ` Antes era <b>${moeda(j.antes.total)}</b>.` : ""}${j.taxa > 0 ? ` A taxa de entrega do #${j.num} (${moeda(j.taxa)}) não foi cobrada de novo.` : ""}</span></div>`).join("");
 }
 
 /* "Editado por Ana às 23:10 · antes era R$ 16,99 (1× Hambúrguer Caseiro)" */
@@ -487,11 +487,13 @@ function janelaMesclar(num, comNum = null) {
   (form.querySelector("input[name=mesclarCom]:checked") || form.querySelector("input[name=mesclarCom]"))?.focus();
 }
 
-/* Cartão do quadro: "Este cliente tem outro pedido aberto: #1051" com o botão Mesclar */
-function avisoOutroPedido(p) {
+/* Cartão do quadro (11/12, pedido do Miguel): botão só com o ícone de mesclar junto do Pagamento e do Iniciar, quando o mesmo cliente
+   (mesmo celular) tem outro pedido aberto. Com um só, a janela já abre com ele escolhido. */
+function botaoMesclar(p) {
   const { mesmo } = candidatosMesclar(p);
   if (!mesmo.length) return "";
-  return `<div class="pedido__mesclar">${icone("info", "ic--sm")}<span class="pedido__mesclar-texto">Este cliente tem outro pedido: <b>${mesmo.map((o) => `#${o.num}`).join(", ")}</b></span><button class="link pequeno" data-mesclar="${p.num}" data-mesclar-com="${mesmo.length === 1 ? mesmo[0].num : ""}" title="Juntar os pedidos deste cliente num só">Mesclar pedidos</button></div>`;
+  const nums = mesmo.map((o) => `#${o.num}`).join(", ");
+  return `<button class="btn-icone btn-mesclar" data-mesclar="${p.num}" data-mesclar-com="${mesmo.length === 1 ? mesmo[0].num : ""}" aria-label="Mesclar o pedido ${p.num} com ${nums}" title="Este cliente tem outro pedido aberto (${nums}). Juntar num pedido só">${icone("mesclar", "ic--sm")}</button>`;
 }
 
 /* ---------- 2. LANÇAR PEDIDO (entrega, retirada ou mesa) ----------
@@ -1288,3 +1290,13 @@ function renderMinimizados() {
 
 /* O cardápio mudou (preço, produto que saiu): as fichas refazem o total */
 document.addEventListener("fomito:loja", () => { if (minimizados.length) renderMinimizados(); });
+
+/** A última mensagem do WhatsApp do pedido e se ela chegou (10/12) */
+function textoWhatsPedido(p) {
+  const t = Fomito.esc(p.whats);
+  if (p.whatsSit === "falhou") return `A mensagem "${t}" não chegou ao cliente: ${Fomito.esc(p.whatsErro || "o WhatsApp recusou")}.`;
+  if (p.whatsSit === "lida") return `Última mensagem: ${t} (o cliente leu)`;
+  if (p.whatsSit === "entregue") return `Última mensagem: ${t} (chegou ao cliente)`;
+  if (p.whatsSit === "enviada") return `Última mensagem enviada: ${t} (o celular do cliente ainda não confirmou)`;
+  return `Última mensagem enviada: ${t}`;
+}

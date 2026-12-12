@@ -11,8 +11,8 @@
 
 let listaConvenios = null; // vem do servidor (GET /convenios)
 let buscaConvenios = "";
-/* 11/12 (decisão do Miguel): o convênio não vai mais pelo WhatsApp (comprovante e extrato). Os botões ficam fora da
-   tela; para religar, true aqui e SO_CONTA = false em src/whatsapp.js */
+/* 11/12 (decisão do Miguel): o convênio não vai mais pelo WhatsApp (comprovante e extrato); o cliente vê o que deve no
+   perfil dele. Os botões ficam fora da tela; para religar, true aqui e SO_CONTA = false em src/whatsapp.js */
 const MOSTRAR_WHATS_CONVENIO = false;
 const dataCurta = (t) => new Date(t).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
 const mesDe = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };

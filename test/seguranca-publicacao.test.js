@@ -560,7 +560,7 @@ test('B5 · WHATSAPP_SIMULAR=1: o log não tem a senha nem o celular inteiro', (
   assert.doesNotMatch(r.stdout, /Segredo99|11987654321/);
   /* A conta nova manda a senha como segredo */
   const servicos = require('fs').readFileSync(path.join(__dirname, '..', 'src', 'servicos.js'), 'utf8');
-  assert.match(servicos, /whatsapp\.enviarTexto\(tel, mensagem, \{ segredos: \[s\] \}\)/);
+  assert.match(servicos, /whatsapp\.enviarTexto\(tel, mensagem, \{ segredos: \[s\][,}]/);
   /* Correções da revisão: só a senha some; a mesma sequência em outro lugar do texto fica */
   const { textoDoLog } = require('../src/whatsapp');
   assert.equal(textoDoLog('Pedido #1234, total R$ 12,34. Sua senha: *1234*.', ['1234']), 'Pedido #1234, total R$ 12,34. Sua senha: *••••*.');

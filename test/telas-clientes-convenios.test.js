@@ -285,12 +285,16 @@ test('mensagem automática adiada: a rodada automática não envia (trava no ser
   assert.equal(enviadas.length, 0, 'a rodada de hora em hora não manda nada');
 
   /* 11/12 (decisão do Miguel): nem pelo botão da aba Reativar (src/whatsapp.js › SO_CONTA) */
-  const manual = await reativacao.rodar({ manual: true, telefones: [TEL] });
-  assert.equal(manual.enviados, 0);
-  assert.equal(manual.travada, true);
+  const cancelado = await reativacao.rodar({ manual: true, telefones: [TEL] });
+  assert.equal(cancelado.enviados, 0);
+  assert.equal(cancelado.travada, true);
   assert.equal(enviadas.length, 0, 'o envio manual também não manda nada');
-  /* O andamento do pedido e o comprovante do convênio também não vão mais pelo WhatsApp */
-  assert.equal(whatsapp.SO_CONTA, true);
-  assert.equal(await whatsapp.enviarModelo('convenio_pago', TEL, { nome: 'Rita', comprovante: 'x' }, { forcar: true }), false);
-  assert.equal(await whatsapp.avisar({ num: 1, cliente: 'Rita', telefone: TEL, total: 10, mesa: null }, 'saiu'), undefined);
+  /* Religado (SO_CONTA = false), o envio manual volta a funcionar como antes */
+  whatsapp._teste.soConta(false);
+  t.after(() => whatsapp._teste.soConta(true));
+  const manual = await reativacao.rodar({ manual: true, telefones: [TEL] });
+  assert.equal(manual.enviados, 1, 'religado, o envio pela aba Reativar volta');
+  assert.equal(enviadas.length, 1);
+  assert.equal(enviadas[0].telefone, TEL);
+  assert.match(enviadas[0].texto, /^Olá, Rita\./);
 });

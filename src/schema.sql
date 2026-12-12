@@ -104,6 +104,24 @@ CREATE TABLE IF NOT EXISTS wa_auth (
   value text NOT NULL
 );
 
+-- Mensagens que o WhatsApp da loja enviou (10/12): mostra no painel se cada uma chegou ao cliente ou se o WhatsApp
+-- recusou (e por quê), e guarda o conteúdo por 3 dias para reenviar quando o celular do cliente pede de novo
+-- (celular desligado ou sem internet na hora). Mensagens com senha ou código não guardam o conteúdo.
+CREATE TABLE IF NOT EXISTS wa_envios (
+  id         text PRIMARY KEY,
+  pedido     integer,
+  tipo       text,
+  titulo     text,
+  nome       text,
+  final_tel  text,
+  mensagem   text,
+  situacao   text NOT NULL DEFAULT 'enviando',
+  erro       text,
+  criado     timestamptz NOT NULL DEFAULT now(),
+  atualizado timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS wa_envios_criado ON wa_envios (criado DESC);
+
 -- Convênio (compra para pagar depois): o cliente conveniado compra e a loja cobra no fechamento.
 -- O que ele deve sai dos pedidos e comandas pagos com "convenio"; os pagamentos recebidos ficam aqui.
 ALTER TABLE clientes ADD COLUMN IF NOT EXISTS convenio jsonb;
@@ -539,6 +557,7 @@ CREATE TABLE IF NOT EXISTS clientes_excluidos (
   excluido_em  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS clientes_excluidos_tel ON clientes_excluidos (telefone);
+
 -- NOTIFICAÇÕES PUSH (11/12, decisão do Miguel): o andamento do pedido chega no celular do cliente e os avisos da equipe
 -- (pedido novo, mesa, conta, entrega pronta) chegam mesmo com o Fomito fechado. Regras em src/push.js.
 -- push_config: o par de chaves do servidor (VAPID), criado sozinho na primeira vez e nunca trocado.

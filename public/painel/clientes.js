@@ -16,8 +16,8 @@
 /* O cartão "Mensagem automática" da aba Reativar (07/12/2026): o dono adiou para a próxima onda, junto com a política
    de privacidade. O código, a rota e a configuração continuam; para religar, mude para true. */
 const MOSTRAR_MENSAGEM_AUTOMATICA = false;
-/* 11/12 (decisão do Miguel): a mensagem para clientes sumidos foi cancelada, nem pelo botão. A lista de sumidos continua.
-   Para religar: true aqui e SO_CONTA = false em src/whatsapp.js */
+/* 11/12 (decisão do Miguel): a mensagem para clientes sumidos foi cancelada, nem pelo botão. A lista de sumidos continua
+   (para a loja saber quem sumiu). Para religar: true aqui e SO_CONTA = false em src/whatsapp.js */
 const MOSTRAR_ENVIO_SUMIDOS = false;
 
 let buscaClientes = "";

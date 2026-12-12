@@ -485,7 +485,7 @@ function motivoCancelado(p) {
   if (p.status !== "cancelado") return "";
   const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
   /* Mesclar pedidos (11/12): não é cancelamento, os itens e o valor foram para o outro pedido */
-  if (p.juntadoNo) return `<div class="pedido__situacao pedido__situacao--mesclado">${icone("mais", "ic--sm")}<span>Mesclado no pedido <b>#${p.juntadoNo.num}</b>${p.juntadoNo.por ? ` por ${esc(p.juntadoNo.por)}` : ""} às ${Fomito.pedidos.hora(p.juntadoNo.em)}. Os itens e o valor estão no #${p.juntadoNo.num}.</span></div>`;
+  if (p.juntadoNo) return `<div class="pedido__situacao pedido__situacao--mesclado">${icone("mesclar", "ic--sm")}<span>Mesclado no pedido <b>#${p.juntadoNo.num}</b>${p.juntadoNo.por ? ` por ${esc(p.juntadoNo.por)}` : ""} às ${Fomito.pedidos.hora(p.juntadoNo.em)}. Os itens e o valor estão no #${p.juntadoNo.num}.</span></div>`;
   return `<div class="pedido__situacao pedido__situacao--cancelado">${icone("fechar", "ic--sm")}<span>Cancelado${p.canceladoPor ? ` por <b>${esc(p.canceladoPor)}</b>` : ""}${p.canceladoEm ? ` às ${Fomito.pedidos.hora(p.canceladoEm)}` : ""}${p.motivoCancelamento ? `<br>Motivo: ${esc(p.motivoCancelamento)}` : ""}</span></div>`;
 }
 
@@ -526,14 +526,16 @@ function cardPedido(p) {
       <div class="pedido__itens">${p.itens.map((item) => `<div class="pedido__item"><span class="pedido__item-nome"><b class="num">${item[1]}×</b> ${nomeItem(item)}</span>${Fomito.ajustesItemHtml(item)}</div>`).join("")}</div>
       ${!emAberto(p) || pagoAntes(p) || !veValores() ? "" : `<div class="pedido__pag">${pagamento}</div>`}
       ${seloPagamento(p)}${situacaoEntrega(p)}${motivoCancelado(p)}
-      ${emAberto(p) ? avisoOutroPedido(p) : ""}
-      ${p.juntados?.length && emAberto(p) ? `<div class="pedido__editado">${icone("mais", "ic--sm")}<span>Mesclado com ${p.juntados.map((j) => `#${j.num}`).join(", ")}</span></div>` : ""}
+      ${p.juntados?.length && emAberto(p) ? `<div class="pedido__editado">${icone("mesclar", "ic--sm")}<span>Mesclado com ${p.juntados.map((j) => `#${j.num}`).join(", ")}</span></div>` : ""}
       ${p.editadoEm && p.status === "novo" ? `<div class="pedido__editado">${icone("editar", "ic--sm")}<span>Editado${p.editadoPor ? ` por ${Fomito.esc(p.editadoPor)}` : ""} às ${Fomito.pedidos.hora(p.editadoEm)}</span></div>` : ""}
-      ${MOSTRAR_MENSAGENS_PEDIDO && p.whats && !["concluido", "cancelado"].includes(p.status) ? `<div class="pedido__whats">${icone("whatsapp", "ic--sm")}<span>WhatsApp enviado: ${p.whats}</span></div>` : ""}
+      ${MOSTRAR_MENSAGENS_PEDIDO && p.whats && !["concluido", "cancelado"].includes(p.status) ? (p.whatsSit === "falhou"
+        ? `<div class="pedido__whats pedido__whats--falhou" title="${Fomito.esc(p.whatsErro || "")}">${icone("whatsapp", "ic--sm")}<span>WhatsApp não chegou: ${p.whats}</span></div>`
+        : `<div class="pedido__whats">${icone("whatsapp", "ic--sm")}<span>WhatsApp ${p.whatsSit === "entregue" || p.whatsSit === "lida" ? "chegou" : "enviado"}: ${p.whats}</span></div>`) : ""}
       <div class="entre">${veValores() ? `<span class="preco">${p.ajustePedido && emAberto(p) ? `<s class="fraco pequeno">${moeda(totalPedido(p))}</s> ${moeda(cobrar)}` : moeda(totalPedido(p))}</span>` : qtdItensTexto(Fomito.pedidos.qtdItens(p))}
         <span class="linha gap-6">
           ${p.status === "cancelado" ? (p.juntadoNo ? `<span class="tag tag--azul">Mesclado no #${p.juntadoNo.num}</span>` : `<span class="tag tag--vermelho">Cancelado</span>`) : ""}
           ${pagoAntes(p) && emAberto(p) ? `<span class="tag tag--verde">Pago</span>` : ""}
+          ${emAberto(p) ? botaoMesclar(p) : ""}
           ${podePagamento(p) ? `<button class="btn-icone ${p.ajustePedido ? "btn-icone--ativo" : ""}" data-pagamento="${p.num}" aria-label="Pagamento do pedido ${p.num}" title="Pagamento">${icone("moeda", "ic--sm")}</button>` : ""}
           ${!["novo", "cancelado"].includes(p.status) ? `<button class="btn-icone" data-cupom="${p.num}" aria-label="Imprimir cupom do pedido ${p.num}" title="Imprimir cupom">${icone("impressora", "ic--sm")}</button>` : ""}
           ${acao ? `<button class="btn ${p.status === "novo" ? "btn--primario" : "btn--contorno"} btn--sm" data-avancar="${p.num}">${acao.texto}</button>` : ""}
@@ -1335,6 +1337,7 @@ function renderConfiguracoes() {
       </span>
     </div>` : ""}`;
   ligarConfig();
+  if (abaConfig === "whatsapp") carregarEntregasWhats();
 }
 
 /* --- Aba: Sua marca (nome, logo, cores e fontes) --- */
@@ -1444,6 +1447,7 @@ function configWhatsApp() {
     </div>`;
   return `
     <div class="cfg-whats">
+      <div class="pilha gap-16">
       <div class="card painel-card cfg-whats__conexao">
         <div class="painel-card__topo">
           <h3>WhatsApp da loja</h3>
@@ -1456,6 +1460,8 @@ function configWhatsApp() {
           : `<button class="btn btn--primario" id="wConectar" title="Abra o WhatsApp da loja e escaneie o código">${icone("whatsapp", "ic--sm")} Conectar e gerar QR Code</button>
              <div id="wQr" hidden></div>`}
         <p class="cfg-aviso" title="Funciona como o WhatsApp Web: depois da leitura do QR Code, o sistema continua conectado, mesmo depois de reiniciar. Não use um WhatsApp pessoal.">${icone("info", "ic--sm")}<span>Use um número exclusivo da loja.</span></p>
+      </div>
+      <div class="card painel-card" id="wEntregas">${entregasWhats(null)}</div>
       </div>
 
       ${MOSTRAR_MENSAGENS_PEDIDO ? `<div class="card painel-card">
@@ -1471,10 +1477,68 @@ function configWhatsApp() {
       </div>` : `<div class="card painel-card">
         <h3>O que o WhatsApp envia</h3>
         <p>O WhatsApp da loja envia só o que é da <b>conta do cliente</b>: o código para criar a conta, o código de "esqueci a senha" e a senha da conta criada pelo painel.</p>
-        <p class="pequeno suave">O andamento do pedido (recebido, em preparo, saiu, pronto) o cliente acompanha pela tela do pedido no cardápio.</p>
+        <p class="pequeno suave">O andamento do pedido (recebido, em preparo, saiu, pronto) o cliente acompanha pela tela do pedido no cardápio. O convênio aparece no perfil do cliente.</p>
       </div>`}
     </div>`;
 }
+/* As mensagens chegaram? (10/12, os clientes do 3 Irmãos deixavam de receber e ninguém via o motivo)
+   O servidor registra cada mensagem: enviada (saiu da loja), chegou (o celular do cliente confirmou), lida, ou não chegou
+   (e o motivo que o WhatsApp deu). Também mostra se o WhatsApp limitou ou bloqueou o número. */
+const SITUACAO_WHATS = {
+  enviando: ["tag--cinza", "Enviando", "A mensagem está saindo agora."],
+  enviada: ["tag--amarelo", "Enviada", "Saiu da loja. O celular do cliente ainda não confirmou que recebeu (pode estar desligado ou sem internet)."],
+  entregue: ["tag--verde", "Chegou", "Chegou ao celular do cliente."],
+  lida: ["tag--azul", "Lida", "O cliente abriu a mensagem."],
+  falhou: ["tag--vermelho", "Não chegou", "A mensagem não chegou ao cliente."],
+};
+const horaWhats = (iso) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+function entregasWhats(d) {
+  const topo = `<div class="painel-card__topo"><h3>As mensagens chegaram?</h3><button type="button" class="link pequeno" id="wAtualizarEntregas">Atualizar</button></div>`;
+  if (!d) return `${topo}<p class="pequeno suave">Carregando…</p>`;
+  const b = d.saude?.bloqueio, l = d.saude?.limite;
+  const avisos = [];
+  if (b?.ativo && (!b.ate || new Date(b.ate) > new Date())) {
+    avisos.push(`<div class="aviso aviso--perigo">${icone("info", "ic--sm")}<span><b>O WhatsApp restringiu este número por um tempo${b.ate ? ` (até ${horaWhats(b.ate)})` : ""}.</b> Enquanto isso, as mensagens podem não chegar, principalmente para clientes que nunca conversaram com a loja.</span></div>`);
+  }
+  if (l && l.situacao && l.situacao !== "NONE") {
+    const cheio = l.situacao === "CAPPED";
+    avisos.push(`<div class="aviso ${cheio ? "aviso--perigo" : ""}">${icone("info", "ic--sm")}<span><b>${cheio ? "O WhatsApp atingiu o limite de mensagens para conversas novas." : "O WhatsApp avisou que o número está perto do limite de mensagens para conversas novas."}</b>${l.total ? ` Usado: ${l.usado ?? "?"} de ${l.total}.` : ""}${l.fim ? ` Renova em ${horaWhats(l.fim)}.` : ""} Mensagens que o cliente responde não contam no limite.</span></div>`);
+  } else if (l?.total) {
+    avisos.push(`<p class="pequeno suave">Limite do WhatsApp para conversas novas: ${l.usado ?? 0} de ${l.total} usadas${l.fim ? ` (renova em ${horaWhats(l.fim)})` : ""}.</p>`);
+  }
+  if (d.estado === "conectando") avisos.push(`<div class="aviso">${icone("relogio", "ic--sm")}<span>A conexão com o WhatsApp caiu e o sistema está reconectando sozinho. As mensagens desse intervalo esperam até 2 minutos e saem quando voltar.</span></div>`);
+  const h = d.hoje || {};
+  const resumo = h.total
+    ? `<div class="whats-resumo">
+        <span title="Mensagens que a loja enviou hoje"><b class="num">${h.total}</b> enviadas hoje</span>
+        <span class="texto-verde" title="O celular do cliente confirmou (inclui as lidas)"><b class="num">${h.chegaram}</b> chegaram</span>
+        ${h.aguardando ? `<span title="O celular do cliente ainda não confirmou"><b class="num">${h.aguardando}</b> aguardando</span>` : ""}
+        ${h.falharam ? `<span class="texto-vermelho"><b class="num">${h.falharam}</b> não chegaram</span>` : ""}
+      </div>`
+    : `<p class="pequeno suave">Nenhuma mensagem enviada hoje.</p>`;
+  const linhas = (d.envios || []).slice(0, 25).map((e) => {
+    const [cls, rot, dica] = SITUACAO_WHATS[e.situacao] || SITUACAO_WHATS.enviada;
+    const quem = [e.nome, e.final_tel ? `final ${e.final_tel}` : ""].filter(Boolean).join(", ");
+    return `<li class="whats-envio">
+      <span class="whats-envio__hora num">${horaWhats(e.criado)}</span>
+      <span class="whats-envio__texto"><b>${e.pedido ? `#${e.pedido} · ` : ""}${escHtml(e.titulo || "Mensagem")}</b>${quem ? `<span class="suave"> · ${escHtml(quem)}</span>` : ""}
+        ${e.erro ? `<span class="whats-envio__erro">${escHtml(e.erro.charAt(0).toUpperCase() + e.erro.slice(1))}.</span>` : ""}</span>
+      <span class="tag ${cls}" title="${dica}">${rot}</span>
+    </li>`;
+  }).join("");
+  return `${topo}${avisos.join("")}${resumo}
+    ${linhas ? `<ul class="whats-envios">${linhas}</ul>` : ""}
+    <p class="pequeno suave">Enviada: saiu da loja, mas o celular do cliente ainda não confirmou. Chegou: apareceu no celular do cliente. Lida: o cliente abriu.</p>`;
+}
+async function carregarEntregasWhats() {
+  const el = $("#wEntregas");
+  if (!el) return;
+  const d = await Fomito.api("GET", "/whatsapp/envios").catch(() => null);
+  if (!$("#wEntregas")) return;
+  $("#wEntregas").innerHTML = d ? entregasWhats(d) : `<div class="painel-card__topo"><h3>As mensagens chegaram?</h3></div><p class="pequeno suave">Não foi possível carregar agora.</p>`;
+}
+document.addEventListener("click", (e) => { if (e.target.closest("#wAtualizarEntregas")) carregarEntregasWhats(); });
+
 /** Insere a variável no cursor da mensagem e atualiza a prévia. Se a pessoa ainda não pôs o cursor no texto (a caixa nunca
     recebeu o foco; o navegador diz 0, o começo), a variável vai para o fim (revisão de 07/12) */
 function inserirVariavel(id, variavel) {
