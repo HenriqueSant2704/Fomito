@@ -260,6 +260,7 @@ function renderComanda() {
       <div class="entre"><span class="forte">${c?.partesPagas?.length ? "Falta pagar na mesa" : "Total da mesa"}</span><span class="preco comanda__total">${moeda(totalMesa(m))}</span></div>
       ${podeCancelar() && c ? `<button class="link pequeno cancelar-comanda" data-cancelar-comanda title="Para a comanda aberta por engano">${icone("lixo", "ic--sm")} Cancelar comanda</button>` : ""}
       ${blocoMandarCaixa(c)}
+      ${c && comandas.faltaServir(c).length ? `<p class="pequeno falta-servir__nota">${icone("relogio", "ic--sm")}<span>${comandas.faltaServir(c).length === 1 ? "Falta servir 1 pedido" : `Faltam servir ${comandas.faltaServir(c).length} pedidos`}. A conta só fecha depois que tudo for servido.</span></p>` : ""}
       <div class="comanda__acoes">
         <button class="btn btn--contorno" id="btnLancar">${icone("mais", "ic--sm")} Lançar itens</button>
         ${recebendoNoCaixa(c)
@@ -581,11 +582,76 @@ function blocoJaPagaram(c, titulo = "Já pagaram separado") {
   </div>`;
 }
 
+/**
+ * Ainda falta servir (decisão do dono, 12/12): "a comanda tem que ser fechada quando o produto foi servido".
+ * Abre no lugar do Fechar conta quando algum pedido da mesa ainda não foi servido: mostra quais, em que pé estão e o que
+ * fazer. O pedido pronto tem "Marcar como servido" aqui mesmo; servido o último, abre o fechamento. Quem já foi servido
+ * pode pagar a sua parte (Separar por pessoa). Cliente desistiu ou foi embora: tirar o item da conta (lixeira).
+ */
+function abrirFaltaServir(mesa) {
+  const camada = document.createElement("div");
+  camada.className = "sobreposicao sobreposicao--centro";
+  document.body.appendChild(camada);
+  const embutido = document.body.classList.contains("embutido");
+  const oQueFazer = {
+    recebido: embutido ? "Aceite o pedido em Pedidos para ele ir para a cozinha." : "O restaurante ainda precisa aceitar este pedido.",
+    preparo: "Quando a cozinha marcar como pronto, leve à mesa e marque como servido.",
+    pronto: "Leve à mesa e toque em Marcar como servido.",
+  };
+  const atual = () => mesas[mesa.numero - 1] || mesa;
+
+  function render() {
+    const c = atual().comanda;
+    const faltam = comandas.faltaServir(c);
+    const servidos = (c?.rodadas || []).filter((r) => r.status === "servido").reduce((t, r) => t + r.itens.reduce((q, i) => q + i.qtd, 0), 0);
+    camada.innerHTML = `
+      <div class="folha conta falta-servir">
+        <div class="folha__topo"><div class="pilha gap-0"><span class="rotulo">Fechar conta</span><h2>Mesa ${String(mesa.numero).padStart(2, "0")}</h2></div><button class="btn-icone" data-fechar aria-label="Fechar">${icone("fechar")}</button></div>
+        <div class="aviso falta-servir__aviso">${icone("relogio", "ic--sm")}<span><b>Ainda não dá para fechar a conta.</b> A conta só fecha depois que tudo for servido na mesa. ${faltam.length === 1 ? "Falta servir 1 pedido:" : `Faltam servir ${faltam.length} pedidos:`}</span></div>
+        <div class="falta-servir__lista lista-rolagem">
+          ${faltam.map(({ r, i }) => `
+            <div class="rodada-garcom">
+              <div class="entre">
+                <span class="forte pequeno">${comandas.rotuloPedido(c, i)} · ${comandas.hora(r.hora)}</span>
+                <span class="tag tag--${comandas.STATUS[r.status]?.cor || "cinza"}">${comandas.ESPERANDO[r.status] || comandas.STATUS[r.status]?.nome || r.status}</span>
+              </div>
+              <div class="pequeno">${r.itens.map((it) => `${it.fracao ? "" : `${it.qtd}× `}${esc(it.nome || Fomito.produto(it.id)?.nome || "Item")}`).join("<br>")}</div>
+              <span class="pequeno suave">${oQueFazer[r.status] || ""}</span>
+              ${r.status === "pronto" ? `<button class="btn btn--sucesso btn--sm" data-falta-servir="${i}">${icone("check", "ic--sm")} Marcar como servido</button>` : ""}
+            </div>`).join("")}
+        </div>
+        <p class="pequeno suave">${icone("info", "ic--sm")} O cliente desistiu ou foi embora? ${podeTirar ? "Feche esta janela e tire o item da conta pela lixeira ao lado dele (pede o motivo)." : "Peça ao atendente ou ao administrador para tirar o item da conta."}</p>
+        ${servidos >= 1 && comandas.qtdItens(c) >= 2 ? `<button class="divisao card separar-pessoa" data-falta-separar>
+          <div><div class="forte">${icone("usuario", "ic--sm")} Separar por pessoa</div><div class="pequeno suave">Quem já foi servido pode pagar a sua parte agora.</div></div>
+        </button>` : ""}
+        <button class="btn btn--primario btn--bloco" data-fechar>Voltar para a mesa</button>
+      </div>`;
+  }
+  render();
+  camada.addEventListener("click", async (e) => {
+    if (e.target === camada || e.target.closest("[data-fechar]")) return camada.remove();
+    if (e.target.closest("[data-falta-separar]")) { camada.remove(); return abrirSeparar(atual()); }
+    const b = e.target.closest("[data-falta-servir]");
+    if (!b || !Fomito.turno.conferir()) return;
+    b.disabled = true;
+    try { await comandas.statusRodada(mesa.numero, Number(b.dataset.faltaServir), "servido"); } catch { b.disabled = false; return; }
+    atualizarTudo();
+    const m = atual();
+    if (!m.comanda) return camada.remove();
+    if (comandas.faltaServir(m.comanda).length) return render();
+    camada.remove();
+    toast("Tudo servido. Agora a conta pode ser fechada.", "check");
+    abrirFechamento(m);
+  });
+}
+
 /* parte (conta separada por pessoa): { itens: [{ rodada, item, qtd, id }], pessoa, consumo, qtd }. A janela é a mesma
    do fechar conta, só com o valor desta pessoa; ao confirmar, só esses itens saem da mesa (receberParte). */
 function abrirFechamento(mesa, parte = null) {
   const outro = recebendoNoCaixa(mesa?.comanda);
   if (outro) return toast(`A conta desta mesa está sendo recebida no caixa por ${outro.por}.`, "info");
+  /* 12/12 (decisão do dono): a conta inteira só fecha com tudo servido. Falta algo: mostra o quê e como resolver */
+  if (!parte && comandas.faltaServir(mesa?.comanda).length) return abrirFaltaServir(mesa);
   /* Serviço da mesa (lote 9): com o serviço ligado, a conta é consumo + serviço; o garçom pode retirar ou incluir antes do 1º pagamento */
   const conta = { pessoas: 1, pagamentos: [], forma: "dinheiro", valor: "", recebido: "", caixa: null };
   /* Lote 3C (revisão): a comanda que esta janela mostra. Vai no fechar: se a mesa for fechada e reaberta enquanto a
@@ -867,7 +933,7 @@ function abrirFechamento(mesa, parte = null) {
  * conta paga com o nome da pessoa; a mesa continua com o resto, até a última pessoa pagar.
  *   paga: a parte que acabou de ser paga (mostra o aviso e, no painel, o botão de imprimir o comprovante)
  *   escolha: a escolha anterior (voltou da janela de pagamento para mudar os itens)
- * O que ainda está na cozinha não pode ser marcado (só depois de pronto).
+ * O que ainda não foi servido não pode ser marcado (12/12; o pronto tem "Marcar como servido" aqui mesmo).
  */
 function abrirSeparar(mesa, { paga = null, escolha = null } = {}) {
   if (!mesa?.comanda) return;
@@ -876,7 +942,7 @@ function abrirSeparar(mesa, { paga = null, escolha = null } = {}) {
   let c = mesa.comanda;
   const sel = new Map((escolha?.itens || []).map((x) => [`${x.rodada}:${x.item}`, x.qtd]));
   let pessoa = escolha?.pessoa || "";
-  const naCozinha = (r) => !["pronto", "servido"].includes(r.status);
+  const naCozinha = (r) => r.status !== "servido"; // 12/12: só o que já foi servido (antes valia também o pronto)
   const unit = (it) => comandas.precoItem(it) / (it.qtd || 1);
   const marcados = () => [...sel.entries()].filter(([, q]) => q > 0).map(([k, q]) => {
     const [ri, ii] = k.split(":").map(Number);
@@ -930,7 +996,7 @@ function abrirSeparar(mesa, { paga = null, escolha = null } = {}) {
               <div class="sep-rodada">
                 <div class="entre">
                   <span class="pequeno"><b>${comandas.rotuloPedido(c, ri)}</b> · ${r.por === "qr" ? `pedido de <b>${esc(r.nome || "cliente")}</b>` : `lançado ${r.por === "caixa" ? "pelo caixa" : "pelo garçom"}${r.quem ? ` ${esc(r.quem)}` : ""}`}</span>
-                  ${naCozinha(r) ? `<span class="tag tag--amarelo">Na cozinha</span>` : `<button class="link pequeno" data-sel-rodada="${ri}">${todos ? "Desmarcar" : "Marcar o pedido todo"}</button>`}
+                  ${r.status === "pronto" ? `<button class="btn btn--sucesso btn--sm" data-sep-servir="${ri}">${icone("check", "ic--sm")} Marcar como servido</button>` : naCozinha(r) ? `<span class="tag tag--${comandas.STATUS[r.status]?.cor || "amarelo"}">${comandas.ESPERANDO[r.status] || "Na cozinha"}</span>` : `<button class="link pequeno" data-sel-rodada="${ri}">${todos ? "Desmarcar" : "Marcar o pedido todo"}</button>`}
                 </div>
                 ${r.itens.map((it, ii) => itemHtml(r, ri, it, ii)).join("")}
               </div>`;
@@ -949,6 +1015,19 @@ function abrirSeparar(mesa, { paga = null, escolha = null } = {}) {
   camada.addEventListener("click", (e) => {
     if (e.target === camada || e.target.closest("[data-fechar]")) return camada.remove();
     if (e.target.closest("[data-imprimir-parte]")) return Fomito.alertas.imprimirConta(paga);
+    const sv = e.target.closest("[data-sep-servir]");
+    if (sv) {
+      if (!Fomito.turno.conferir()) return;
+      sv.disabled = true;
+      comandas.statusRodada(mesa.numero, Number(sv.dataset.sepServir), "servido").then(() => {
+        atualizarTudo();
+        const nova = mesas[mesa.numero - 1]?.comanda;
+        if (!nova) return camada.remove();
+        c = nova; // os índices não mudam: a rodada só troca de status
+        render();
+      }).catch(() => { sv.disabled = false; });
+      return;
+    }
     const dv = e.target.closest("[data-dividir]");
     if (dv) return perguntarDivisao(...dv.dataset.dividir.split(":").map(Number));
     if (e.target.closest("[data-conta-inteira]")) { camada.remove(); return abrirFechamento(mesas[mesa.numero - 1] || mesa); }

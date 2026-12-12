@@ -7,6 +7,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { zerar, abrirGaveta, pagamentosAbertos, pular } = require('./ajuda-banco');
+if (!pular) require('./ajuda-servir').servirAntesDeFechar(require('../src/servicos')); // 12/12: a mesa só fecha servida (ajuda-servir.js)
 const { prepararFrente, chave } = require('./ajuda-frente');
 
 test.after(() => { if (!pular) return require('../src/db').pool.end(); });
