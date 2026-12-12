@@ -998,7 +998,7 @@ function mostrarErro(texto) {
 /* --- Pagamento na entrega --- */
 /* --- Retirada: quem entrou com o celular (avisamos quando ficar pronto) --- */
 function blocoRetirada() {
-  if (!estado.cliente) return blocoEntrar("Para a retirada, informe seu celular e nome. Avisaremos pelo WhatsApp quando o pedido estiver pronto.");
+  if (!estado.cliente) return blocoEntrar("Para a retirada, informe seu celular e nome. Ative as notificações para ser avisado no celular quando o pedido estiver pronto.");
   return `
     <div class="bloco">
       <h3 class="bloco__titulo">${icone("loja")} Retirada</h3>
@@ -1395,19 +1395,19 @@ document.addEventListener("click", async (e) => {
 });
 
 /* Quem está pedindo (sempre, mesmo numa comanda aberta por outra pessoa): cada pedido da comanda
-   mostra o nome de quem pediu. Entrou com o celular: vai o nome da conta e os avisos chegam no WhatsApp.
+   mostra o nome de quem pediu. Entrou com o celular: vai o nome da conta e os avisos chegam por notificação (push), se ativou.
    Não entrou: o celular continua opcional na mesa, basta o nome. */
 function blocoQuemPede() {
   if (estado.cliente) return `
     <div class="bloco">
-      <h3 class="bloco__titulo" title="Seu nome aparecerá no pedido para o garçom. Avisaremos pelo WhatsApp quando estiver pronto.">${icone("usuario")} Quem está pedindo?</h3>
+      <h3 class="bloco__titulo" title="Seu nome aparecerá no pedido para o garçom. Com as notificações ativas, avisamos no celular quando estiver pronto.">${icone("usuario")} Quem está pedindo?</h3>
       ${cartaoQuemEsta()}
     </div>`;
   return `
     <div class="bloco">
       <h3 class="bloco__titulo">${icone("usuario")} Quem está pedindo?</h3>
       <div class="campo"><label for="nomeLocal" title="Aparece no pedido para que o garçom saiba de quem é.">Seu nome</label><input id="nomeLocal" class="input" autocomplete="name" placeholder="Nome ou apelido" maxlength="60" value="${comandas.esc(estado.nomeLocal)}"></div>
-      <button class="entrar-opcional" data-entrar-cliente title="Receba avisos pelo WhatsApp e mantenha o pedido salvo na sua conta.">${icone("usuario", "ic--sm")}<span><b>Entrar com o celular</b> <span class="fraco">(opcional)</span></span></button>
+      <button class="entrar-opcional" data-entrar-cliente title="Receba avisos no celular e mantenha o pedido salvo na sua conta.">${icone("usuario", "ic--sm")}<span><b>Entrar com o celular</b> <span class="fraco">(opcional)</span></span></button>
     </div>`;
 }
 
@@ -1578,7 +1578,7 @@ function telaComanda(c) {
     </div>`;
 }
 
-/* O motivo que a loja escreveu ao cancelar (o mesmo que foi no WhatsApp) */
+/* O motivo que a loja escreveu ao cancelar (o mesmo que vai na notificação) */
 function motivoDoCancelamento(p) {
   if (!p.motivoCancelamento) return "";
   const esc = String(p.motivoCancelamento).replace(/&/g, "&amp;").replace(/</g, "&lt;");
@@ -1992,7 +1992,7 @@ setInterval(verificarMudancasCliente, 3000);
 /* --- Retirada pronta (Miguel, 10/12): com a página aberta, o cliente vê e ouve que pode vir retirar ---
    Quando um pedido de retirada passa para "pronto": som, vibração, o título da aba muda e aparece uma faixa
    verde no topo (em qualquer tela, menos em Meus pedidos, que já mostra o destaque). A faixa some ao fechar
-   ou quando o pedido é retirado. O WhatsApp é enviado pelo servidor (mensagem "Pronto para retirar"). */
+   ou quando o pedido é retirado. A notificação (push) sai do servidor (src/push.js). */
 const CHAVE_PRONTO_VISTO = "fomito.prontoVisto";
 var prontoVisto = recuperar(CHAVE_PRONTO_VISTO, []); // pedidos cuja faixa a pessoa já fechou (var: irPara pode chamar a faixa antes desta linha)
 let statusRetiradas = null; // status de cada retirada na última conferência (null: ainda não conferiu)
@@ -2177,7 +2177,7 @@ const TEXTOS_ENTRADA = {
   chegada: { titulo: "Boas-vindas!", texto: "Informe seu celular para acompanhar seus pedidos e usar seus endereços salvos.", fechar: "Agora não" },
   finalizar: { titulo: "Identificação", texto: "Para finalizar, informe seu celular. Se você já tem cadastro, seus dados e endereços serão carregados.", fechar: "Voltar" },
   expirou: { titulo: "Sessão encerrada", texto: "Sua sessão expirou após 30 minutos. Informe o celular para continuar.", fechar: "Voltar" },
-  mesa: { titulo: "Entrar com o celular", texto: "Avisaremos pelo WhatsApp quando o pedido estiver pronto, e ele ficará salvo em Meus pedidos.", fechar: "Agora não" },
+  mesa: { titulo: "Entrar com o celular", texto: "Seu pedido fica salvo em Meus pedidos e, com as notificações ativas, avisamos no celular quando estiver pronto.", fechar: "Agora não" },
   pedidos: { titulo: "Ver meus pedidos", texto: "Informe seu celular para ver todos os seus pedidos, em qualquer aparelho.", fechar: "Agora não" },
 };
 
@@ -2674,7 +2674,7 @@ setTimeout(() => {
 
 /* ---------- 9. AVALIAÇÕES (ajuste 74) ----------
    Depois que o pedido é entregue (ou retirado), o cliente dá as estrelas e escreve um comentário
-   ou sugestão. O WhatsApp de "entregue" leva o link (/?avaliar=...) que cai direto aqui.
+   ou sugestão. A notificação de "entregue" leva o link (/?avaliar=...) que cai direto aqui.
    No cardápio, a média aparece discreta: ao lado do preço, no detalhe do produto e no cartão da loja. */
 const PRAZO_AVALIAR = 30 * 86400000;
 const escA = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
@@ -2796,7 +2796,7 @@ function avaliavel(chave) {
   };
 }
 const podeAvaliar = (a) => !!(a?.fim && Date.now() - a.fim < PRAZO_AVALIAR);
-/* Pedido que veio pelo link do WhatsApp (/?avaliar=1016 ou /?avaliar=m2009): o convite mostra ele primeiro */
+/* Pedido que veio pelo link da notificação (/?avaliar=1016 ou /?avaliar=m2009): o convite mostra ele primeiro */
 let alvoAvaliacao = null;
 
 /* Meus pedidos: convite no topo para o pedido do link ou o mais recente que ainda não foi avaliado (até 3 dias) */
@@ -2970,7 +2970,7 @@ Fomito.avaliacoesNome = (nome) => {
   return partes.length > 1 ? `${partes[0]} ${partes.at(-1)[0].toUpperCase()}.` : partes[0];
 };
 
-/* Link do WhatsApp (/?avaliar=1016 ou /?avaliar=m2009): leva a "Meus pedidos" (ajuste 81).
+/* Link da notificação (/?avaliar=1016 ou /?avaliar=m2009): leva a "Meus pedidos" (ajuste 81).
    Sem a conta aberta, a tela só pede para entrar; depois de entrar, o convite daquele pedido aparece em cima. */
 function abrirLinkAvaliacao(valor) {
   const url = new URL(location.href);
