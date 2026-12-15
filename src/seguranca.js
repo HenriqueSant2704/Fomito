@@ -53,7 +53,7 @@ function recusarDeFora(req, res, next) {
 /* ---------- M6 · tamanho do corpo ----------
    Padrão 100 kb (pedido, comanda, caixa, cadastro: poucos kb). 12 MB só onde a tela manda arquivo em base64:
    fotos do cardápio (PUT /cardapio), logo da loja (PUT /config), comprovantes do caixa (lançamento, repasse e "anexar")
-   e o XML da nota fiscal do estoque (até 3 MB). Os limites de cada arquivo continuam nos serviços (3 MB a foto, 5 MB o comprovante). */
+   o XML da nota fiscal do estoque (até 3 MB) e o comprovante da mensalidade do Fomito (até 5 MB). Os limites de cada arquivo continuam nos serviços (3 MB a foto, 5 MB o comprovante). */
 const CORPO_GRANDE = [
   ['PUT', /^\/api\/cardapio\/?$/i],
   ['PUT', /^\/api\/config\/?$/i],
@@ -61,6 +61,7 @@ const CORPO_GRANDE = [
   ['POST', /^\/api\/financeiro\/repasses\/?$/i],
   ['POST', /^\/api\/financeiro\/movimentos\/[^/]+\/anexos\/?$/i],
   ['POST', /^\/api\/estoque\/compras\/nota\/?$/i],
+  ['POST', /^\/api\/mensalidade\/faturas\/[^/]+\/comprovante\/?$/i], // comprovante da mensalidade do Fomito (15/12)
 ];
 /* 1 MB: a compra do estoque (POST /estoque/compras) leva todos os itens da nota (revisão independente) */
 const CORPO_MEDIO = [['POST', /^\/api\/estoque\/compras\/?$/i]];
