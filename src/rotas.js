@@ -719,6 +719,17 @@ r.post('/estoque/compras', exigirPode('tela.estoque'), grava((req) => estoque.re
 r.post('/estoque/compras/nota', exigirPode('tela.estoque'), ok((req) => estoque.lerNota(req.body?.xml)));
 r.post('/estoque/compras/:id/cancelar', exigirPode('estoque.gerenciar'), grava((req) => estoque.cancelarCompra(req.params.id, req.body || {}, nome(req))));
 
+/* Mensalidade do Fomito (15/12): só o administrador (o dono do restaurante) vê e paga. As faturas ficam no controle
+   central da equipe Fomito; src/mensalidade.js é a ponte (CONTROLE_URL e CONTROLE_CHAVE no Render). */
+const mensalidade = require('./mensalidade');
+r.get('/mensalidade', admin, ok((req) => mensalidade.obter({ forcar: req.query.atualizar === '1' })));
+r.post('/mensalidade/faturas/:id/comprovante', admin, ok((req) => mensalidade.enviarComprovante(req.params.id, req.body || {})));
+r.get('/mensalidade/faturas/:id/comprovante', admin, ok(async (req, res) => {
+  const a = await mensalidade.comprovante(req.params.id);
+  res.set({ 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", 'Content-Disposition': 'inline' });
+  res.type(a.tipo).send(a.dados);
+}));
+
 /* Caixa novo (plano do Lucas): caixas, movimentos, categorias → src/caixa/ */
 r.use('/financeiro', require('./caixa').rotas);
 
