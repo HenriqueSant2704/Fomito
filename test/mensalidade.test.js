@@ -35,7 +35,7 @@ function controleDeMentira() {
   app.post('/api/restaurante/faturas/:id/comprovante', (req, res) => {
     const f = faturas.find((x) => x.id === Number(req.params.id));
     if (!f) return res.status(404).json({ error: 'Fatura não encontrada.' });
-    if (f.situacao === 'paga' || f.situacao === 'em_analise') return res.status(409).json({ error: 'Esta fatura já está em análise ou paga.' });
+    if (f.situacao === 'paga' || f.situacao === 'em_analise') return res.status(409).json({ erro: 'Esta fatura já está em análise ou paga.' });
     visto.ultimoEnvio = req.body;
     Object.assign(f, { situacao: 'em_analise', data_pagamento: req.body.data_pagamento, enviado_em: new Date().toISOString(), comprovante: { nome: req.body.nome, tipo: req.body.tipo } });
     res.json({ fatura: f });
