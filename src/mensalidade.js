@@ -57,7 +57,8 @@ async function lerJson(resp) {
 /** Erro que o controle explicou (409, 413, 400, 404): a mensagem dele vai para a tela; o resto vira "fora do ar" */
 async function falharComoControle(resp) {
   const j = await lerJson(resp);
-  const msg = typeof j?.error === 'string' ? texto(j.error, 200) : '';
+  const recado = j?.erro ?? j?.error; // o controle responde { erro }
+  const msg = typeof recado === 'string' ? texto(recado, 200) : '';
   if ([400, 404, 409, 413].includes(resp.status)) falhar(resp.status, msg || 'O controle recusou o envio.');
   falhar(503, FORA_DO_AR);
 }
