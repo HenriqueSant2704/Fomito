@@ -1,0 +1,198 @@
+/* O que a tela do controle (Miguel e Lucas) usa. Tudo exige login. */
+const express = require('express');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const db = require('./banco');
+const regras = require('./regras');
+const { novaChave } = require('./restaurante-api');
+
+const r = express.Router();
+const SEGREDO = () => process.env.JWT_SECRET;
+const COOKIE = 'controle_sessao';
+const OPCOES = { httpOnly: true, sameSite: 'strict', secure: process.env.NODE_ENV === 'production', maxAge: 12 * 3600e3 };
+
+r.use(express.json({ limit: '100kb' }));
+/* Só aceita gravação em JSON vinda da própria tela (protege contra formulário de outro site) */
+r.use((req, res, next) => {
+  if (req.method !== 'GET' && !req.is('application/json')) return res.status(403).json({ erro: 'Requisição recusada.' });
+  next();
+});
+
+r.post('/entrar', async (req, res, next) => {
+  try {
+    const nome = String(req.body?.nome || '').trim(), senha = String(req.body?.senha || '');
+    const { rows } = await db.query('SELECT * FROM usuarios WHERE lower(nome) = lower($1)', [nome]);
+    const u = rows[0];
+    if (u?.travado_ate && new Date(u.travado_ate) > new Date())
+      return res.status(429).json({ erro: 'Muitas tentativas erradas. Espere 15 minutos.' });
+    if (!u || !(await bcrypt.compare(senha, u.senha_hash))) {
+      if (u) await db.query(`UPDATE usuarios SET erros = CASE WHEN erros + 1 >= 5 THEN 0 ELSE erros + 1 END,
+        travado_ate = CASE WHEN erros + 1 >= 5 THEN now() + interval '15 minutes' END WHERE id = $1`, [u.id]);
+      return res.status(401).json({ erro: 'Nome ou senha errados.' });
+    }
+    await db.query('UPDATE usuarios SET erros = 0, travado_ate = NULL WHERE id = $1', [u.id]);
+    res.cookie(COOKIE, jwt.sign({ id: u.id, nome: u.nome }, SEGREDO(), { expiresIn: '12h' }), OPCOES);
+    res.json({ nome: u.nome });
+  } catch (e) { next(e); }
+});
+r.post('/sair', (req, res) => { res.clearCookie(COOKIE, OPCOES); res.json({ ok: true }); });
+
+/* Daqui para baixo, só logado */
+r.use((req, res, next) => {
+  try { req.usuario = jwt.verify(req.cookies?.[COOKIE] || '', SEGREDO()); next(); }
+  catch { res.status(401).json({ erro: 'Entre de novo.' }); }
+});
+
+r.get('/eu', (req, res) => res.json({ nome: req.usuario.nome }));
+
+r.post('/minha-senha', async (req, res, next) => {
+  try {
+    const { atual, nova } = req.body || {};
+    if (!nova || String(nova).length < 6) return res.status(400).json({ erro: 'A senha nova precisa de 6 caracteres ou mais.' });
+    const { rows } = await db.query('SELECT senha_hash FROM usuarios WHERE id = $1', [req.usuario.id]);
+    if (!rows[0] || !(await bcrypt.compare(String(atual || ''), rows[0].senha_hash)))
+      return res.status(400).json({ erro: 'A senha atual está errada.' });
+    await db.query('UPDATE usuarios SET senha_hash = $2 WHERE id = $1', [req.usuario.id, await bcrypt.hash(String(nova), 10)]);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+/** Tudo que a tela precisa de uma vez (são poucos restaurantes; o comprovante em si não vem aqui) */
+r.get('/tudo', async (req, res, next) => {
+  try {
+    await regras.gerarFaturas();
+    const rg = await regras.lerRegras();
+    const [rests, fats, recs, lembs] = await Promise.all([
+      db.query('SELECT id, nome, cidade, responsavel, whatsapp, valor, inicio, ativo, chave_fim FROM restaurantes ORDER BY nome'),
+      db.query(`SELECT id, restaurante_id, referencia, vencimento, valor, estado, data_pagamento, observacao, enviado_em,
+                  confirmado_em, confirmado_por, recusa_motivo, comprovante_nome, comprovante_tipo FROM faturas ORDER BY referencia`),
+      db.query('SELECT fatura_id, motivo, por, em FROM recusas ORDER BY em'),
+      db.query('SELECT fatura_id, por, em FROM lembretes ORDER BY em'),
+    ]);
+    const h = regras.hoje();
+    const faturas = fats.rows.map((f) => ({
+      ...f, situacao: regras.situacao(f, h),
+      recusas: recs.rows.filter((x) => x.fatura_id === f.id),
+      lembretes: lembs.rows.filter((x) => x.fatura_id === f.id),
+    }));
+    res.json({
+      hoje: h, eu: req.usuario.nome, regras: rg,
+      restaurantes: rests.rows.map((x) => ({ ...x, faturas: faturas.filter((f) => f.restaurante_id === x.id) })),
+    });
+  } catch (e) { next(e); }
+});
+
+function dadosRestaurante(b) {
+  const nome = String(b.nome || '').trim();
+  const valor = Number(b.valor);
+  const inicio = String(b.inicio || '');
+  if (!nome) return { erro: 'Falta o nome do restaurante.' };
+  if (!(valor > 0)) return { erro: 'Valor da mensalidade inválido.' };
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(inicio)) return { erro: 'Mês da primeira mensalidade inválido.' };
+  return {
+    nome, valor, inicio,
+    cidade: String(b.cidade || '').trim(), responsavel: String(b.responsavel || '').trim(),
+    whatsapp: String(b.whatsapp || '').trim(), ativo: b.ativo !== false,
+  };
+}
+
+r.post('/restaurantes', async (req, res, next) => {
+  try {
+    const d = dadosRestaurante(req.body || {});
+    if (d.erro) return res.status(400).json(d);
+    const k = novaChave();
+    const { rows } = await db.query(
+      `INSERT INTO restaurantes (nome, cidade, responsavel, whatsapp, valor, inicio, ativo, chave_hash, chave_fim)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+      [d.nome, d.cidade, d.responsavel, d.whatsapp, d.valor, d.inicio, d.ativo, k.hash, k.fim]);
+    res.json({ id: rows[0].id, chave: k.chave });
+  } catch (e) { next(e); }
+});
+
+r.put('/restaurantes/:id', async (req, res, next) => {
+  try {
+    const d = dadosRestaurante(req.body || {});
+    if (d.erro) return res.status(400).json(d);
+    /* O valor novo vale para as próximas faturas; as que já existem continuam com o valor delas */
+    const { rowCount } = await db.query(
+      `UPDATE restaurantes SET nome=$2, cidade=$3, responsavel=$4, whatsapp=$5, valor=$6, inicio=$7, ativo=$8 WHERE id=$1`,
+      [Number(req.params.id) || 0, d.nome, d.cidade, d.responsavel, d.whatsapp, d.valor, d.inicio, d.ativo]);
+    if (!rowCount) return res.status(404).json({ erro: 'Restaurante não encontrado.' });
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+/* Chave nova: a antiga para de funcionar na hora */
+r.post('/restaurantes/:id/chave', async (req, res, next) => {
+  try {
+    const k = novaChave();
+    const { rowCount } = await db.query('UPDATE restaurantes SET chave_hash=$2, chave_fim=$3 WHERE id=$1',
+      [Number(req.params.id) || 0, k.hash, k.fim]);
+    if (!rowCount) return res.status(404).json({ erro: 'Restaurante não encontrado.' });
+    res.json({ chave: k.chave });
+  } catch (e) { next(e); }
+});
+
+r.get('/faturas/:id/comprovante', async (req, res, next) => {
+  try {
+    const { rows } = await db.query('SELECT comprovante, comprovante_tipo FROM faturas WHERE id = $1', [Number(req.params.id) || 0]);
+    if (!rows[0]?.comprovante) return res.sendStatus(404);
+    res.set('Content-Type', rows[0].comprovante_tipo);
+    res.set('Cache-Control', 'private, max-age=300');
+    res.send(rows[0].comprovante);
+  } catch (e) { next(e); }
+});
+
+r.post('/faturas/:id/confirmar', async (req, res, next) => {
+  try {
+    const { rows } = await db.query(
+      `UPDATE faturas SET estado='paga', confirmado_em=now(), confirmado_por=$2 WHERE id=$1 AND estado='analise' RETURNING id`,
+      [Number(req.params.id) || 0, req.usuario.nome]);
+    if (!rows[0]) return res.status(409).json({ erro: 'Esta fatura não está esperando conferência.' });
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+r.post('/faturas/:id/recusar', async (req, res, next) => {
+  try {
+    const motivo = String(req.body?.motivo || '').trim().slice(0, 300);
+    if (!motivo) return res.status(400).json({ erro: 'Escreva o motivo da recusa.' });
+    const { rows } = await db.query(
+      `UPDATE faturas SET estado='aberta', recusa_motivo=$2 WHERE id=$1 AND estado='analise' RETURNING id`,
+      [Number(req.params.id) || 0, motivo]);
+    if (!rows[0]) return res.status(409).json({ erro: 'Esta fatura não está esperando conferência.' });
+    await db.query('INSERT INTO recusas (fatura_id, motivo, por) VALUES ($1,$2,$3)', [rows[0].id, motivo, req.usuario.nome]);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+/* Anota que o lembrete foi mandado (a tela abre o WhatsApp com a mensagem pronta) */
+r.post('/faturas/:id/lembrete', async (req, res, next) => {
+  try {
+    const { rows } = await db.query(`SELECT id FROM faturas WHERE id=$1 AND estado='aberta'`, [Number(req.params.id) || 0]);
+    if (!rows[0]) return res.status(409).json({ erro: 'Esta fatura não está em aberto.' });
+    await db.query('INSERT INTO lembretes (fatura_id, por) VALUES ($1,$2)', [rows[0].id, req.usuario.nome]);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+r.put('/regras', async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    const int = (v, min, max) => { const n = Math.round(Number(v)); return n >= min && n <= max ? n : null; };
+    const v = {
+      dia: int(b.dia_vencimento, 1, 28), fat: int(b.dias_fatura, 1, 60), avi: int(b.dias_aviso, 1, 60),
+      dep: int(b.lembrete_depois, 0, 30), cada: int(b.lembrete_cada, 1, 30), max: int(b.lembrete_max, 0, 20),
+    };
+    const valor = Number(b.valor_padrao);
+    if (Object.values(v).some((x) => x === null) || !(valor > 0)) return res.status(400).json({ erro: 'Confira os números das regras.' });
+    await db.query(
+      `UPDATE regras SET dia_vencimento=$1, dias_fatura=$2, dias_aviso=$3, lembrete_depois=$4, lembrete_cada=$5,
+         lembrete_max=$6, valor_padrao=$7, pix_tipo=$8, pix_chave=$9, pix_nome=$10, texto_lembrete=$11 WHERE id=1`,
+      [v.dia, v.fat, v.avi, v.dep, v.cada, v.max, valor, String(b.pix_tipo || 'Telefone').slice(0, 40),
+        String(b.pix_chave || '').slice(0, 120), String(b.pix_nome || '').slice(0, 120), String(b.texto_lembrete || '').slice(0, 2000)]);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+module.exports = { router: r, COOKIE };
