@@ -53,5 +53,5 @@ async function ligar(porta = process.env.PORT || 3100) {
   return new Promise((ok) => { const s = app.listen(porta, () => { console.log(`Controle do Fomito rodando na porta ${s.address().port}`); ok(s); }); });
 }
 
-if (require.main === module) ligar().catch((e) => { console.error('Não foi possível ligar o controle:', e); process.exit(1); });
+if (require.main === module) ligar().catch((e) => { console.error('\n  Não foi possível ligar o controle:', e.message, '\n'); process.exit(1); });
 module.exports = { app, ligar };

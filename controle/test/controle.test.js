@@ -82,3 +82,9 @@ test('gravação sem JSON é recusada (proteção contra outro site)', async () 
   const r = await fetch(B + '/api/regras', { method: 'PUT', headers: { Cookie: cookie, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'dia_vencimento=1' });
   assert.equal(r.status, 403);
 });
+
+test('não liga num banco de restaurante (tem a tabela pedidos)', async () => {
+  await db.query('CREATE TABLE pedidos (id int)');
+  try { await assert.rejects(db.prepararBanco(), /banco de um restaurante/); }
+  finally { await db.query('DROP TABLE pedidos'); }
+});
