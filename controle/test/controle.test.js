@@ -1,0 +1,84 @@
+/* Testes do controle: rodam num Postgres de teste (DATABASE_URL_TESTE), nunca no Neon.
+   npm test (dentro da pasta controle) */
+const { test, before, after } = require('node:test');
+const assert = require('node:assert');
+
+process.env.DATABASE_URL = process.env.DATABASE_URL_TESTE || 'postgres://postgres:postgres@localhost:5432/controle_teste';
+process.env.JWT_SECRET = 'segredo-de-teste';
+process.env.ACESSOS = 'Miguel:senha123;Lucas:senha456';
+
+const db = require('../src/banco');
+const { ligar } = require('../src/servidor');
+let srv, B, cookie = '';
+
+async function req(caminho, { corpo, metodo, chave, semCookie } = {}) {
+  const h = {};
+  if (corpo) h['Content-Type'] = 'application/json';
+  if (chave) h.Authorization = 'Bearer ' + chave;
+  if (cookie && !semCookie) h.Cookie = cookie;
+  const r = await fetch(B + caminho, { method: metodo || (corpo ? 'POST' : 'GET'), headers: h, body: corpo ? JSON.stringify(corpo) : undefined });
+  const c = r.headers.get('set-cookie'); if (c) cookie = c.split(';')[0];
+  const tipo = r.headers.get('content-type') || '';
+  return { status: r.status, json: tipo.includes('json') ? await r.json() : null };
+}
+
+before(async () => {
+  await db.query('DROP TABLE IF EXISTS lembretes, recusas, faturas, restaurantes, regras, usuarios CASCADE');
+  srv = await ligar(0);
+  B = 'http://localhost:' + srv.address().port;
+});
+after(async () => { srv.close(); await db.pool.end(); });
+
+test('login: senha errada recusa, certa entra', async () => {
+  assert.equal((await req('/api/tudo')).status, 401);
+  assert.equal((await req('/api/entrar', { corpo: { nome: 'Miguel', senha: 'errada' } })).status, 401);
+  assert.equal((await req('/api/entrar', { corpo: { nome: 'miguel', senha: 'senha123' } })).status, 200);
+  assert.equal((await req('/api/eu')).json.nome, 'Miguel');
+});
+
+test('restaurante com chave: vê só as próprias faturas, envia comprovante, nós confirmamos ou recusamos', async () => {
+  const a = (await req('/api/restaurantes', { corpo: { nome: 'A', valor: 149.9, inicio: '2026-01' } })).json;
+  const b = (await req('/api/restaurantes', { corpo: { nome: 'B', valor: 99, inicio: '2026-01' } })).json;
+  assert.match(a.chave, /^fmt_[0-9a-f]{48}$/);
+
+  assert.equal((await req('/api/restaurante/mensalidade', { chave: 'fmt_errada', semCookie: true })).status, 401);
+  const ma = (await req('/api/restaurante/mensalidade', { chave: a.chave, semCookie: true })).json;
+  assert.equal(ma.restaurante.nome, 'A');
+  assert.ok(ma.faturas.length >= 1);
+  assert.equal(ma.faturas[ma.faturas.length - 1].numero, 'FOM-2026-01');
+  assert.equal(ma.faturas[ma.faturas.length - 1].situacao, 'vencida');
+  const fa = ma.faturas[ma.faturas.length - 1];
+  const fb = (await req('/api/restaurante/mensalidade', { chave: b.chave, semCookie: true })).json.faturas[0];
+
+  const comp = { nome: 'pix.png', tipo: 'image/png', arquivo_base64: Buffer.from('imagem').toString('base64'), data_pagamento: '2026-01-04' };
+  /* B não mexe na fatura de A */
+  assert.equal((await req(`/api/restaurante/faturas/${fa.id}/comprovante`, { corpo: comp, chave: b.chave, semCookie: true })).status, 404);
+  assert.equal((await req(`/api/restaurante/faturas/${fa.id}/comprovante`, { corpo: { ...comp, tipo: 'text/html' }, chave: a.chave, semCookie: true })).status, 400);
+  const env = await req(`/api/restaurante/faturas/${fa.id}/comprovante`, { corpo: comp, chave: a.chave, semCookie: true });
+  assert.equal(env.json.situacao, 'em_analise');
+  assert.equal((await req(`/api/restaurante/faturas/${fa.id}/comprovante`, { corpo: comp, chave: a.chave, semCookie: true })).status, 409);
+  assert.equal((await req(`/api/restaurante/faturas/${fb.id}/comprovante`, { chave: a.chave, semCookie: true })).status, 404);
+
+  /* recusa: volta com o motivo */
+  assert.equal((await req(`/api/faturas/${fa.id}/recusar`, { corpo: { motivo: 'Ilegível' } })).status, 200);
+  let f = (await req('/api/restaurante/mensalidade', { chave: a.chave, semCookie: true })).json.faturas.find((x) => x.id === fa.id);
+  assert.equal(f.situacao, 'vencida');
+  assert.equal(f.recusa_motivo, 'Ilegível');
+
+  /* manda de novo e nós confirmamos */
+  await req(`/api/restaurante/faturas/${fa.id}/comprovante`, { corpo: comp, chave: a.chave, semCookie: true });
+  assert.equal((await req(`/api/faturas/${fa.id}/confirmar`, { corpo: {} })).status, 200);
+  f = (await req('/api/restaurante/mensalidade', { chave: a.chave, semCookie: true })).json.faturas.find((x) => x.id === fa.id);
+  assert.equal(f.situacao, 'paga');
+  assert.equal(f.recusa_motivo, null);
+
+  /* chave nova: a antiga para de funcionar */
+  const nova = (await req(`/api/restaurantes/${a.id}/chave`, { corpo: {} })).json.chave;
+  assert.equal((await req('/api/restaurante/mensalidade', { chave: a.chave, semCookie: true })).status, 401);
+  assert.equal((await req('/api/restaurante/mensalidade', { chave: nova, semCookie: true })).status, 200);
+});
+
+test('gravação sem JSON é recusada (proteção contra outro site)', async () => {
+  const r = await fetch(B + '/api/regras', { method: 'PUT', headers: { Cookie: cookie, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'dia_vencimento=1' });
+  assert.equal(r.status, 403);
+});

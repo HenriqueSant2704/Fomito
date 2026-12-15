@@ -1,0 +1,46 @@
+# Controle de mensalidades do Fomito
+
+Sistema só do Miguel e do Lucas para cobrar a mensalidade dos restaurantes que usam o Fomito.
+Fica nesta pasta, mas é **outro sistema**: tem hospedagem e banco próprios, separados de todos os restaurantes.
+
+## Como ele se liga aos restaurantes
+
+1. Ao cadastrar um restaurante aqui, o controle gera uma **chave** só dele (aparece uma vez).
+2. Na hospedagem do restaurante (Render › Environment) ficam:
+   - `CONTROLE_URL` = endereço deste controle
+   - `CONTROLE_CHAVE` = a chave do restaurante
+3. A página **Mensalidade** do painel do restaurante pede ao controle as faturas daquele restaurante e envia o comprovante para cá.
+   Quem pede é o servidor do restaurante, nunca o navegador. Cada chave só enxerga as faturas do próprio restaurante.
+
+Endereços que o restaurante usa (cabeçalho `Authorization: Bearer <chave>`):
+
+| Pedido | O que faz |
+|---|---|
+| `GET /api/restaurante/mensalidade` | Dados do plano, Pix e faturas (mais nova primeiro) |
+| `POST /api/restaurante/faturas/:id/comprovante` | Envia o comprovante (`nome`, `tipo`, `arquivo_base64`, `data_pagamento`, `observacao`); a fatura fica Em análise |
+| `GET /api/restaurante/faturas/:id/comprovante` | Devolve o arquivo do comprovante |
+
+Situações: `em_aberto`, `vencida`, `em_analise`, `paga`. Respostas de erro: 401 chave errada, 404 fatura de outro, 409 já paga ou em análise, 413 arquivo acima de 8 MB.
+
+## Regras (mudam na tela Regras da cobrança)
+
+- Vence todo dia 5. A fatura aparece para o restaurante 20 dias antes; o aviso ao entrar no painel começa 10 dias antes.
+- Sem juros nem multa. Depois do vencimento fica só "Vencida".
+- Lembrete: 1 dia depois do vencimento, depois a cada 3 dias, no máximo 4 vezes. O botão Lembrar abre o WhatsApp com a mensagem pronta.
+
+## Hospedagem (Render)
+
+- New › Web Service › repositório do Fomito
+- Root Directory: `controle` · Build: `npm ci --omit=dev` · Start: `npm start` · Health Check Path: `/saude`
+- Variáveis: `DATABASE_URL` (banco novo no Neon), `JWT_SECRET` (Generate), `ACESSOS` (`Miguel:senha;Lucas:senha`), `TZ=America/Sao_Paulo`, `NODE_ENV=production`
+- As tabelas são criadas sozinhas ao ligar, sem apagar nada.
+
+## Rodar no computador
+
+```
+cd controle
+npm install
+copie .env.example para .env e preencha
+npm run dev        (abre em http://localhost:3100)
+npm test           (precisa de um Postgres local de teste; nunca use o Neon)
+```

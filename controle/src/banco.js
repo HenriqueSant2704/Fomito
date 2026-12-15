@@ -1,0 +1,88 @@
+/* Banco do controle: conexão e criação das tabelas (roda sozinho ao ligar, sem apagar nada) */
+const { Pool, types } = require('pg');
+
+types.setTypeParser(1700, (v) => parseFloat(v)); // valores em reais voltam como número
+types.setTypeParser(1082, (v) => v);             // datas (sem hora) voltam como "AAAA-MM-DD"
+
+if (!process.env.DATABASE_URL) {
+  console.error('\n  Falta a variável DATABASE_URL (banco do controle). Veja o .env.example.\n');
+  process.exit(1);
+}
+const connectionString = process.env.DATABASE_URL.trim().replace(/sslmode=(prefer|require|verify-ca)\b/, 'sslmode=verify-full');
+const pool = new Pool({ connectionString, max: 5, idleTimeoutMillis: 30000 });
+pool.on('error', (err) => console.error('Erro na conexão com o banco:', err.message));
+
+const TABELAS = `
+CREATE TABLE IF NOT EXISTS usuarios (
+  id SERIAL PRIMARY KEY,
+  nome TEXT NOT NULL UNIQUE,
+  senha_hash TEXT NOT NULL,
+  erros INT NOT NULL DEFAULT 0,
+  travado_ate TIMESTAMPTZ
+);
+CREATE TABLE IF NOT EXISTS regras (
+  id INT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  dia_vencimento INT NOT NULL DEFAULT 5,
+  valor_padrao NUMERIC(10,2) NOT NULL DEFAULT 149.90,
+  dias_fatura INT NOT NULL DEFAULT 20,
+  dias_aviso INT NOT NULL DEFAULT 10,
+  lembrete_depois INT NOT NULL DEFAULT 1,
+  lembrete_cada INT NOT NULL DEFAULT 3,
+  lembrete_max INT NOT NULL DEFAULT 4,
+  pix_tipo TEXT NOT NULL DEFAULT 'Telefone',
+  pix_chave TEXT NOT NULL DEFAULT '',
+  pix_nome TEXT NOT NULL DEFAULT 'Equipe Santana',
+  texto_lembrete TEXT NOT NULL DEFAULT ''
+);
+INSERT INTO regras (id) VALUES (1) ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS restaurantes (
+  id SERIAL PRIMARY KEY,
+  nome TEXT NOT NULL,
+  cidade TEXT NOT NULL DEFAULT '',
+  responsavel TEXT NOT NULL DEFAULT '',
+  whatsapp TEXT NOT NULL DEFAULT '',
+  valor NUMERIC(10,2) NOT NULL,
+  inicio TEXT NOT NULL,                -- primeira mensalidade, "AAAA-MM"
+  ativo BOOLEAN NOT NULL DEFAULT TRUE, -- desligado = não gera faturas novas
+  chave_hash TEXT UNIQUE,              -- a chave em si não fica guardada, só a "impressão digital" dela
+  chave_fim TEXT,                      -- 4 últimos caracteres, para reconhecer qual chave está em uso
+  criado_em TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS faturas (
+  id SERIAL PRIMARY KEY,
+  restaurante_id INT NOT NULL REFERENCES restaurantes(id) ON DELETE CASCADE,
+  referencia TEXT NOT NULL,            -- "AAAA-MM"
+  vencimento DATE NOT NULL,
+  valor NUMERIC(10,2) NOT NULL,
+  estado TEXT NOT NULL DEFAULT 'aberta' CHECK (estado IN ('aberta','analise','paga')),
+  data_pagamento DATE,
+  observacao TEXT,
+  enviado_em TIMESTAMPTZ,
+  confirmado_em TIMESTAMPTZ,
+  confirmado_por TEXT,
+  recusa_motivo TEXT,
+  comprovante BYTEA,
+  comprovante_nome TEXT,
+  comprovante_tipo TEXT,
+  UNIQUE (restaurante_id, referencia)
+);
+CREATE TABLE IF NOT EXISTS recusas (
+  id SERIAL PRIMARY KEY,
+  fatura_id INT NOT NULL REFERENCES faturas(id) ON DELETE CASCADE,
+  motivo TEXT NOT NULL,
+  por TEXT NOT NULL,
+  em TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS lembretes (
+  id SERIAL PRIMARY KEY,
+  fatura_id INT NOT NULL REFERENCES faturas(id) ON DELETE CASCADE,
+  por TEXT NOT NULL,
+  em TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+`;
+
+async function prepararBanco() {
+  await pool.query(TABELAS);
+}
+
+module.exports = { pool, query: (t, p) => pool.query(t, p), prepararBanco };
