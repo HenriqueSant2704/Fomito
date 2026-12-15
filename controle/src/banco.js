@@ -81,7 +81,15 @@ CREATE TABLE IF NOT EXISTS lembretes (
 );
 `;
 
+/* Proteção: o controle precisa de um banco SÓ dele. Se achar as tabelas do sistema de um restaurante
+   (pedidos, loja), para na hora e não cria nada, para não misturar com os dados do restaurante. */
 async function prepararBanco() {
+  const { rows } = await pool.query(
+    `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('pedidos', 'loja', 'comandas')`);
+  if (rows[0].n > 0) {
+    throw new Error('Este DATABASE_URL é o banco de um restaurante (tem pedidos/loja). ' +
+      'O controle precisa de um banco novo, só dele: crie outro projeto no Neon e troque o DATABASE_URL.');
+  }
   await pool.query(TABELAS);
 }
 
