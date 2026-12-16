@@ -17,7 +17,7 @@ h1,h2,h3{font-family:var(--marca);margin:0;line-height:1.15}
 /* menu */
 .menu{background:var(--roxo-escuro);color:#fff;padding:22px 14px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh}
 .logo{display:flex;align-items:center;gap:10px;padding:0 8px 18px}
-.logo svg,.logo .logo__img{width:38px;height:38px;flex:none;display:block}
+.logo svg,.logo .logo__img{width:46px;height:46px;flex:none;display:block}
 .logo b{font:900 21px/1 var(--marca);display:block}
 .logo small{color:#C9BEEA;font-size:12.5px}
 .menu button{all:unset;cursor:pointer;display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:10px;color:#DCD3F3;font-weight:500}
