@@ -48,6 +48,9 @@ CREATE TABLE IF NOT EXISTS restaurantes (
   chave_fim TEXT,                      -- 4 últimos caracteres, para reconhecer qual chave está em uso
   criado_em TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Promoção (16/12): nos primeiros "promo_meses" meses (contando da primeira mensalidade) a fatura sai com "promo_valor"
+ALTER TABLE restaurantes ADD COLUMN IF NOT EXISTS promo_valor NUMERIC(10,2);
+ALTER TABLE restaurantes ADD COLUMN IF NOT EXISTS promo_meses INT NOT NULL DEFAULT 0;
 CREATE TABLE IF NOT EXISTS faturas (
   id SERIAL PRIMARY KEY,
   restaurante_id INT NOT NULL REFERENCES restaurantes(id) ON DELETE CASCADE,

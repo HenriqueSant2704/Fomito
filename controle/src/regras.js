@@ -23,6 +23,27 @@ function vencimentoDe(ref, dia) {
 }
 const diasEntre = (de, ate) => Math.round((Date.parse(ate + 'T12:00:00Z') - Date.parse(de + 'T12:00:00Z')) / 864e5);
 
+/** Quantos meses de "de" até "ate" (ambos "AAAA-MM") */
+const mesesEntre = (de, ate) => { const [a1, m1] = de.split('-').map(Number), [a2, m2] = ate.split('-').map(Number); return (a2 - a1) * 12 + (m2 - m1); };
+/** Último mês da promoção ("AAAA-MM") ou null */
+function fimPromocao(r) {
+  if (!(r.promo_meses > 0 && r.promo_valor > 0)) return null;
+  let ref = r.inicio; for (let i = 1; i < r.promo_meses; i++) ref = proximoMes(ref);
+  return ref;
+}
+/** Valor da mensalidade de um mês: na promoção, o valor dela; depois, o valor normal */
+function valorDoMes(r, ref) {
+  const i = mesesEntre(r.inicio, ref);
+  return r.promo_meses > 0 && r.promo_valor > 0 && i >= 0 && i < r.promo_meses ? r.promo_valor : r.valor;
+}
+/** Depois de editar o restaurante: as faturas EM ABERTO passam a seguir o valor certo (pagas e em análise ficam como estão) */
+async function revalorizarAbertas(restauranteId) {
+  const { rows } = await db.query('SELECT id, inicio, valor, promo_valor, promo_meses FROM restaurantes WHERE id = $1', [restauranteId]);
+  if (!rows[0]) return;
+  const { rows: fs } = await db.query(`SELECT id, referencia FROM faturas WHERE restaurante_id = $1 AND estado = 'aberta'`, [restauranteId]);
+  for (const f of fs) await db.query('UPDATE faturas SET valor = $2 WHERE id = $1', [f.id, valorDoMes(rows[0], f.referencia)]);
+}
+
 async function lerRegras() {
   const { rows } = await db.query('SELECT * FROM regras WHERE id = 1');
   const r = rows[0];
@@ -36,7 +57,7 @@ async function gerarFaturas(restauranteId) {
   const regras = await lerRegras();
   const h = hoje();
   const { rows } = await db.query(
-    'SELECT id, inicio, valor FROM restaurantes WHERE ativo' + (restauranteId ? ' AND id = $1' : ''),
+    'SELECT id, inicio, valor, promo_valor, promo_meses FROM restaurantes WHERE ativo' + (restauranteId ? ' AND id = $1' : ''),
     restauranteId ? [restauranteId] : []);
   for (const r of rows) {
     let ref = r.inicio;
@@ -45,7 +66,7 @@ async function gerarFaturas(restauranteId) {
       if (diasEntre(h, venc) > regras.dias_fatura) break;
       await db.query(
         `INSERT INTO faturas (restaurante_id, referencia, vencimento, valor) VALUES ($1, $2, $3, $4)
-         ON CONFLICT (restaurante_id, referencia) DO NOTHING`, [r.id, ref, venc, r.valor]);
+         ON CONFLICT (restaurante_id, referencia) DO NOTHING`, [r.id, ref, venc, valorDoMes(r, ref)]);
       ref = proximoMes(ref);
     }
   }
@@ -76,4 +97,4 @@ function faturaParaRestaurante(f) {
   };
 }
 
-module.exports = { TEXTO_PADRAO, hoje, proximoMes, vencimentoDe, diasEntre, lerRegras, gerarFaturas, situacao, faturaParaRestaurante };
+module.exports = { mesesEntre, fimPromocao, valorDoMes, revalorizarAbertas, TEXTO_PADRAO, hoje, proximoMes, vencimentoDe, diasEntre, lerRegras, gerarFaturas, situacao, faturaParaRestaurante };

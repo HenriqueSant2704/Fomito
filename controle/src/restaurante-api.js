@@ -39,10 +39,14 @@ r.get('/mensalidade', async (req, res, next) => {
     const rg = await regras.lerRegras();
     const { rows } = await db.query(
       `SELECT ${COLUNAS} FROM faturas WHERE restaurante_id = $1 ORDER BY referencia DESC`, [rest.id]);
+    /* "valor" é o que ele paga agora (na promoção, o valor da promoção); "promocao" diz até quando e quanto fica depois */
+    const fim = regras.fimPromocao(rest), mesAtual = regras.hoje().slice(0, 7);
+    const naPromo = fim && mesAtual <= fim;
     res.json({
       restaurante: { nome: rest.nome },
       plano: {
-        nome: 'Fomito', valor: rest.valor, dia_vencimento: rg.dia_vencimento,
+        nome: 'Fomito', valor: naPromo ? rest.promo_valor : rest.valor, dia_vencimento: rg.dia_vencimento,
+        promocao: naPromo ? { valor: rest.promo_valor, meses: rest.promo_meses, ate: fim, valor_depois: rest.valor } : null,
         dias_fatura: rg.dias_fatura, dias_aviso: rg.dias_aviso, cliente_desde: rest.inicio,
       },
       pix: { tipo: rg.pix_tipo, chave: rg.pix_chave, nome: rg.pix_nome },
