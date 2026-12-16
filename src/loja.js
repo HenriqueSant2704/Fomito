@@ -129,8 +129,8 @@ async function carregar() {
     await db.query('UPDATE loja SET config = $1 WHERE id = 1', [atual.config]);
   }
   /* Cardápio do primeiro restaurante cliente: entra uma vez só em cada banco (ver src/cargas/).
-     Com MODO_DEMO=1 entra também, e logo abaixo a carga da demonstração tira o nome e os dados do cliente. */
-  {
+     Com MODO_DEMO=1 não roda: entra o cardápio da demonstração, logo abaixo. */
+  if (process.env.MODO_DEMO !== '1') {
     const carga = require('./cargas/grupo3irmaos').montar(atual.cardapio, atual.config);
     if (carga) {
       await gravar(carga);
@@ -162,12 +162,12 @@ async function carregar() {
     const legendas = require('./cargas/grupo3irmaos').legendasV8b(atual.cardapio);
     if (legendas) await gravar(legendas);
   }
-  /* Demonstração (16/12): com MODO_DEMO=1 fica o cardápio completo (tamanhos, item incluso, adicionais, promoção, fotos),
-     mas com o nome Fomito e sem os dados do 3 Irmãos (src/cargas/demo-fomito.js). */
+  /* Demonstração (16/12): com MODO_DEMO=1 entra um cardápio próprio do Fomito que mostra tudo o que o sistema tem
+     (tamanhos, item incluso, adicionais, promoção, fotos), sem nada de cliente (src/cargas/demo-fomito.js). */
   if (process.env.MODO_DEMO === '1') {
     const demo = require('./cargas/demo-fomito').montar(atual.cardapio, atual.config);
     if (demo) await gravar(demo);
-    console.log('✓ Modo demonstração: cardápio completo com o nome Fomito, sem os dados do cliente');
+    console.log('✓ Modo demonstração: cardápio de demonstração do Fomito');
   }
   /* Ícone próprio de espeto (02/12): categoria de espetos que ainda usa o ícone de carne passa a usar o do espeto.
      Só troca quem está com "carnes"; se o restaurante escolheu outro ícone na mão, fica como está. */
