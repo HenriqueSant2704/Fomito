@@ -2540,7 +2540,7 @@ button.vg-kpi:hover { border-color: var(--roxo-medio); }
 .mens-plano dt { color: var(--texto-fraco); }
 .mens-plano dd { margin: 0; font-weight: 600; text-align: right; }
 .mens-marca { display: flex; align-items: center; gap: 10px; }
-.mens-marca .marca-fomito { width: 56px; height: 56px; flex: none; border-radius: 28%; box-shadow: 0 0 0 1px var(--borda), 0 2px 6px rgba(27,21,48,.08); }
+.mens-marca .marca-fomito { width: 56px; height: 56px; flex: none; border-radius: 13%; box-shadow: 0 0 0 1px var(--borda), 0 2px 6px rgba(27,21,48,.08); }
 .mens-marca b { font-family: var(--fonte-marca); font-size: 18px; font-weight: 800; }
 
 .mens-lista .tabela td { white-space: nowrap; }

@@ -528,6 +528,7 @@ window.Fomito = window.Fomito || {};
     el.style.setProperty("--cd", marca.corDestaque);
     const inicial = escapar((marca.nome.trim()[0] || "F").toUpperCase());
     const fomito = !marca.logo && marca.nome.trim().toLowerCase() === "fomito"; // logo do Fomito (chapéu de chef, 16/12)
+    el.querySelector(".carregando__simbolo").style.borderRadius = fomito ? "14px" : ""; // cantos menos redondos: não cortam as ondas da arte
     el.querySelector(".carregando__simbolo").innerHTML = marca.logo || fomito
       ? `<img src="${marca.logo ? escapar(marca.logo) : "/compartilhado/img/fomito-simbolo.png"}" alt="">`
       : `<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="18" fill="var(--cd)"/>
