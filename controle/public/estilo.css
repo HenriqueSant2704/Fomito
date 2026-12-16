@@ -178,3 +178,5 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
 .topo .eu{font-size:13.5px;color:var(--suave)}
 .hojeLembrar{background:var(--laranja-claro);color:#6B4A1F;border-radius:99px;padding:2px 9px;font-size:12px;font-weight:700;white-space:nowrap}
 .desligado{opacity:.6}
+.promo{display:inline-block;font-size:12px;font-weight:600;color:var(--laranja-escuro)}
+.promo-faixa{background:var(--laranja-claro);color:#6B4A1F;border:1px solid #F3C58C;border-radius:99px;padding:3px 10px;font-size:13px;font-weight:600}

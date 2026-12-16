@@ -15,6 +15,14 @@ const proxRef = (r) => { let [y, m] = r.split('-').map(Number); m++; if (m > 12)
 const antRef = (r) => { let [y, m] = r.split('-').map(Number); m--; if (!m) { m = 12; y--; } return y + '-' + String(m).padStart(2, '0'); };
 const ini = (n) => n.split(' ').filter((w) => w && !['do', 'da', 'de', 'dos', 'das', 'e'].includes(w.toLowerCase())).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 const cor = (r) => CORES[(r.id - 1) % CORES.length];
+/* Promoção: nos primeiros N meses (da primeira mensalidade) paga o valor da promoção */
+function fimPromo(r) { if (!(r.promo_meses > 0 && r.promo_valor > 0)) return null; let m = r.inicio; for (let i = 1; i < r.promo_meses; i++) m = proxRef(m); return m; }
+const naPromo = (r) => { const f = fimPromo(r); return f && D.hoje.slice(0, 7) <= f; };
+function textoPromo(valorNormal, promoValor, meses, inicio) {
+  if (!(promoValor > 0 && meses > 0) || !inicio) return '';
+  let fim = inicio; for (let i = 1; i < meses; i++) fim = proxRef(fim);
+  return `${brl(promoValor)} ${meses === 1 ? 'em ' + nomeRef(inicio) : 'de ' + nomeRef(inicio) + ' a ' + nomeRef(fim)}, depois ${brl(valorNormal || 0)} por mês`;
+}
 
 let D = null;                 // dados do servidor
 let tela = 'geral', filtro = 'todos', busca = '';
@@ -123,7 +131,7 @@ T.restaurantes = () => {
   return `<div class="ferr"><div class="chips">${ch.map(([k, n]) => `<button class="chip ${filtro === k ? 'ativo' : ''}" data-filtro="${k}">${n} (${cont(k)})</button>`).join('')}</div>
   <input class="busca" id="busca" placeholder="Buscar restaurante, cidade ou responsável" value="${esc(busca)}"><button class="btn pri" id="novo">+ Novo restaurante</button></div>
   <div class="cartao" style="overflow:hidden"><table class="stack"><thead><tr><th>Restaurante</th><th>Responsável</th><th class="num">Mensalidade</th><th>Situação</th><th>Próximo vencimento</th><th class="num">Em aberto</th></tr></thead><tbody>
-  ${fil.map((t) => `<tr class="clicavel ${t.r.ativo ? '' : 'desligado'}" data-ver="${t.r.id}"><td><div class="nome"><div class="ini" style="background:${cor(t.r)}">${esc(ini(t.r.nome))}</div><div><b>${esc(t.r.nome)}</b><span class="fraco">${esc(t.r.cidade)}</span></div></div></td><td>${esc(t.r.responsavel)}<br><span class="fraco">${esc(t.r.whatsapp)}</span></td><td class="num">${brl(t.r.valor)}</td><td><span class="pill ${t.cls}">${esc(t.txt)}</span></td><td>${t.prox ? br(t.prox) : '<span class="fraco">—</span>'}</td><td class="num">${t.devendo ? `<b style="color:${t.venc.length ? 'var(--vermelho-escuro)' : 'inherit'}">${brl(t.devendo)}</b>` : '<span class="fraco">—</span>'}</td></tr>`).join('') || `<tr><td colspan="6" class="vazio">${D.restaurantes.length ? 'Nenhum restaurante aqui.' : 'Nenhum restaurante cadastrado ainda.'}</td></tr>`}
+  ${fil.map((t) => `<tr class="clicavel ${t.r.ativo ? '' : 'desligado'}" data-ver="${t.r.id}"><td><div class="nome"><div class="ini" style="background:${cor(t.r)}">${esc(ini(t.r.nome))}</div><div><b>${esc(t.r.nome)}</b><span class="fraco">${esc(t.r.cidade)}</span></div></div></td><td>${esc(t.r.responsavel)}<br><span class="fraco">${esc(t.r.whatsapp)}</span></td><td class="num">${naPromo(t.r) ? `${brl(t.r.promo_valor)}<br><span class="promo">promoção até ${nomeRef(fimPromo(t.r)).replace('/20', '/')}</span>` : brl(t.r.valor)}</td><td><span class="pill ${t.cls}">${esc(t.txt)}</span></td><td>${t.prox ? br(t.prox) : '<span class="fraco">—</span>'}</td><td class="num">${t.devendo ? `<b style="color:${t.venc.length ? 'var(--vermelho-escuro)' : 'inherit'}">${brl(t.devendo)}</b>` : '<span class="fraco">—</span>'}</td></tr>`).join('') || `<tr><td colspan="6" class="vazio">${D.restaurantes.length ? 'Nenhum restaurante aqui.' : 'Nenhum restaurante cadastrado ainda.'}</td></tr>`}
   </tbody></table></div>`;
 };
 const imagemComp = (f, alto) => f.comprovante_tipo === 'application/pdf'
@@ -208,7 +216,7 @@ function verRest(id) {
   const r = D.restaurantes.find((x) => x.id === +id), s = resumo(r);
   const fs = [...r.faturas].reverse();
   abrir(`${cab(esc(r.nome), [r.cidade, r.responsavel, r.whatsapp].filter(Boolean).map(esc).join(' · '))}
-  <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0 4px"><span class="pill ${s.cls}">${esc(s.txt)}</span><span class="suave">Mensalidade ${brl(r.valor)} · cliente desde ${nomeRef(r.inicio)}</span>${s.devendo ? `<b style="margin-left:auto">${brl(s.devendo)} em aberto</b>` : ''}</div>
+  <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0 4px"><span class="pill ${s.cls}">${esc(s.txt)}</span><span class="suave">Mensalidade ${brl(r.valor)} · cliente desde ${nomeRef(r.inicio)}</span>${fimPromo(r) ? `<span class="promo-faixa">Promoção: ${esc(textoPromo(r.valor, r.promo_valor, r.promo_meses, r.inicio))}</span>` : ''}${s.devendo ? `<b style="margin-left:auto">${brl(s.devendo)} em aberto</b>` : ''}</div>
   ${fs.length ? fs.map((f) => `<div class="fatura ${f.situacao === 'paga' ? 'riscada' : ''}"><div class="top"><b>${nomeRef(f.referencia)}</b><span class="fraco">FOM-${f.referencia} · vence ${br(f.vencimento)} · ${brl(f.valor)}</span><div class="dir">${falta(f)}${selo(f)}
    ${f.situacao === 'em_analise' ? `<button class="btn peq pri" data-conf="${f.id}">Conferir comprovante</button>` : ''}
    ${f.situacao === 'paga' && f.comprovante_nome ? `<button class="btn peq" data-zoom="${f.id}">Comprovante</button>` : ''}
@@ -267,11 +275,22 @@ function formRest(id) {
   <div><label class="rot" for="fCid">Cidade</label><input class="campo" id="fCid" value="${esc(r.cidade)}" placeholder="Ex.: Bebedouro/SP"></div>
   <div><label class="rot" for="fResp">Responsável</label><input class="campo" id="fResp" value="${esc(r.responsavel)}"></div>
   <div><label class="rot" for="fZap">WhatsApp do responsável</label><input class="campo" id="fZap" value="${esc(r.whatsapp)}" inputmode="tel" placeholder="(17) 99999-9999"></div>
-  <div><label class="rot" for="fVal">Mensalidade</label><input class="campo" id="fVal" inputmode="decimal" value="${Number(r.valor).toFixed(2).replace('.', ',')}"></div>
-  <div><label class="rot" for="fIni">Primeira mensalidade</label><select class="campo" id="fIni">${ops.map((o) => `<option value="${o}" ${o === r.inicio ? 'selected' : ''}>${nomeRef(o)}</option>`).join('')}</select></div></div>
-  ${id ? `<label class="motivos" style="margin-top:14px;display:flex"><input type="checkbox" id="fAtivo" ${r.ativo ? 'checked' : ''} style="width:18px;height:18px">Cobrança ligada (desligue se o restaurante parou de usar o Fomito)</label><p class="fraco" style="margin:6px 0 0">Mudar o valor vale para as próximas faturas.</p>` : ''}
+  <div><label class="rot" for="fVal">Mensalidade (valor normal)</label><input class="campo" id="fVal" inputmode="decimal" value="${Number(r.valor).toFixed(2).replace('.', ',')}"></div>
+  <div><label class="rot" for="fIni">Primeira mensalidade</label><select class="campo" id="fIni">${ops.map((o) => `<option value="${o}" ${o === r.inicio ? 'selected' : ''}>${nomeRef(o)}</option>`).join('')}</select></div>
+  <div><label class="rot" for="fPromoVal">Promoção: valor nos primeiros meses</label><input class="campo" id="fPromoVal" inputmode="decimal" placeholder="Sem promoção" value="${r.promo_valor > 0 ? Number(r.promo_valor).toFixed(2).replace('.', ',') : ''}"></div>
+  <div><label class="rot" for="fPromoMes">Por quantos meses</label><select class="campo" id="fPromoMes">${[1, 2, 3, 4, 5, 6, 9, 12].map((n) => `<option value="${n}" ${n === (r.promo_meses || 3) ? 'selected' : ''}>${n === 1 ? 'Só o primeiro mês' : 'Os ' + n + ' primeiros meses'}</option>`).join('')}</select></div></div>
+  <div class="aviso az" id="fPromoTxt" style="display:none"></div>
+  ${id ? `<label class="motivos" style="margin-top:14px;display:flex"><input type="checkbox" id="fAtivo" ${r.ativo ? 'checked' : ''} style="width:18px;height:18px">Cobrança ligada (desligue se o restaurante parou de usar o Fomito)</label><p class="fraco" style="margin:6px 0 0">Mudar o valor ou a promoção muda as faturas em aberto e as próximas; as pagas e em análise ficam como estão.</p>` : ''}
   <div class="erro" id="fErro"></div>
   <div class="pe"><button class="btn" data-fechar>Cancelar</button><button class="btn pri" id="salvarRest" data-id="${id || ''}">Salvar</button></div>`);
+  previaPromo();
+}
+/* Mostra, enquanto digita, como a promoção vai ficar */
+function previaPromo() {
+  const caixa = $('#fPromoTxt'); if (!caixa) return;
+  const t = textoPromo(num($('#fVal').value), num($('#fPromoVal').value), +$('#fPromoMes').value, $('#fIni').value);
+  caixa.style.display = t ? '' : 'none';
+  caixa.textContent = t ? 'Vai ficar assim: ' + t + '.' + ($('#salvarRest').dataset.id ? ' As faturas em aberto já mudam para o valor certo; as pagas ficam como estão.' : '') : '';
 }
 
 /* ---------- ações ---------- */
@@ -313,7 +332,7 @@ document.addEventListener('click', (e) => {
     return fazer(b, async () => { await api(`/faturas/${d.id}/lembrete`, {}); fechar(); await carregar(); toast(janela === null ? 'Lembrete anotado.' : 'WhatsApp aberto e lembrete anotado.'); });
   }
   if (b.id === 'salvarRest') {
-    const corpo = { nome: $('#fNome').value, cidade: $('#fCid').value, responsavel: $('#fResp').value, whatsapp: $('#fZap').value, valor: num($('#fVal').value), inicio: $('#fIni').value, ativo: $('#fAtivo') ? $('#fAtivo').checked : true };
+    const corpo = { nome: $('#fNome').value, cidade: $('#fCid').value, responsavel: $('#fResp').value, whatsapp: $('#fZap').value, valor: num($('#fVal').value), inicio: $('#fIni').value, promo_valor: $('#fPromoVal').value.trim() ? num($('#fPromoVal').value) : null, promo_meses: +$('#fPromoMes').value, ativo: $('#fAtivo') ? $('#fAtivo').checked : true };
     return fazer(b, async () => {
       try {
         if (d.id) { await api(`/restaurantes/${d.id}`, corpo, 'PUT'); fechar(); await carregar(); toast('Dados salvos.'); }
@@ -331,7 +350,9 @@ J.addEventListener('change', (e) => { if (e.target.name === 'mot') { const o = $
 document.addEventListener('input', (e) => {
   if (e.target.id === 'busca') { busca = e.target.value; const p = e.target.selectionStart; render(); const n = $('#busca'); n.focus(); n.setSelectionRange(p, p); }
   if (e.target.id === 'aTexto') previa();
+  if (['fVal', 'fPromoVal'].includes(e.target.id)) previaPromo();
 });
+document.addEventListener('change', (e) => { if (['fPromoMes', 'fIni'].includes(e.target.id)) previaPromo(); });
 function previa() {
   const p = $('#previa'), t = $('#aTexto'); if (!p) return;
   const r = D.restaurantes[0] || { nome: 'Restaurante Exemplo', responsavel: 'Carla' };

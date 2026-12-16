@@ -2533,6 +2533,7 @@ button.vg-kpi:hover { border-color: var(--roxo-medio); }
 .mens-plano { display: flex; flex-direction: column; gap: 14px; }
 .mens-plano__valor { font-family: var(--fonte-marca); font-size: 28px; font-weight: 800; color: var(--roxo); }
 .mens-plano__valor small { font-family: var(--fonte-texto); font-size: 14px; color: var(--texto-fraco); font-weight: 500; }
+.mens-promo { display: inline-block; margin-top: 6px; background: var(--laranja-claro); color: var(--creme-texto); border: 1px solid var(--laranja-borda); border-radius: var(--raio-pill); padding: 4px 12px; font-size: 13px; font-weight: 600; }
 .mens-plano dl { margin: 0; display: grid; gap: 10px; }
 .mens-plano dl div { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--borda); }
 .mens-plano dl div:last-child { border-bottom: 0; padding-bottom: 0; }

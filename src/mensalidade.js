@@ -95,6 +95,10 @@ function limpar(j) {
       dias_fatura: numero(p.dias_fatura, 20),
       dias_aviso: numero(p.dias_aviso, 10),
       cliente_desde: /^\d{4}-\d{2}$/.test(String(p.cliente_desde)) ? p.cliente_desde : null,
+      /* Promoção (16/12): valor dos primeiros meses, até qual mês e quanto fica depois */
+      promocao: p.promocao && /^\d{4}-\d{2}$/.test(String(p.promocao.ate)) && numero(p.promocao.valor) > 0
+        ? { valor: numero(p.promocao.valor), meses: numero(p.promocao.meses), ate: p.promocao.ate, valor_depois: numero(p.promocao.valor_depois) }
+        : null,
     },
     pix: { tipo: texto(x.tipo, 30), chave: texto(x.chave, 80), nome: texto(x.nome, 80) },
     faturas: (Array.isArray(j?.faturas) ? j.faturas : []).slice(0, 120).map(limparFatura).filter((f) => f.id != null && f.vencimento),

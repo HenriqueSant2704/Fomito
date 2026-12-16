@@ -88,3 +88,24 @@ test('não liga num banco de restaurante (tem a tabela pedidos)', async () => {
   try { await assert.rejects(db.prepararBanco(), /banco de um restaurante/); }
   finally { await db.query('DROP TABLE pedidos'); }
 });
+
+test('promoção: primeiros meses com outro valor; editar muda só as faturas em aberto', async () => {
+  const p = (await req('/api/restaurantes', { corpo: { nome: 'Promo', valor: 200, inicio: '2026-01', promo_valor: 100, promo_meses: 3 } })).json;
+  const m = (await req('/api/restaurante/mensalidade', { chave: p.chave, semCookie: true })).json;
+  const val = (ref) => m.faturas.find((f) => f.referencia === ref).valor;
+  assert.equal(val('2026-01'), 100); assert.equal(val('2026-03'), 100); assert.equal(val('2026-04'), 200);
+  /* paga janeiro e depois muda a promoção para 2 meses de 50 */
+  const jan = m.faturas.find((f) => f.referencia === '2026-01');
+  await req(`/api/restaurante/faturas/${jan.id}/comprovante`, { corpo: { nome: 'a.png', tipo: 'image/png', arquivo_base64: 'aGVsbG8=' }, chave: p.chave, semCookie: true });
+  await req(`/api/faturas/${jan.id}/confirmar`, { corpo: {} });
+  assert.equal((await req(`/api/restaurantes/${p.id}`, { corpo: { nome: 'Promo', valor: 200, inicio: '2026-01', promo_valor: 50, promo_meses: 2 }, metodo: 'PUT' })).status, 200);
+  const m2 = (await req('/api/restaurante/mensalidade', { chave: p.chave, semCookie: true })).json;
+  const v2 = (ref) => m2.faturas.find((f) => f.referencia === ref).valor;
+  assert.equal(v2('2026-01'), 100); // paga: fica como estava
+  assert.equal(v2('2026-02'), 50); assert.equal(v2('2026-03'), 200);
+  /* sem promoção */
+  await req(`/api/restaurantes/${p.id}`, { corpo: { nome: 'Promo', valor: 200, inicio: '2026-01', promo_valor: null, promo_meses: 3 }, metodo: 'PUT' });
+  const m3 = (await req('/api/restaurante/mensalidade', { chave: p.chave, semCookie: true })).json;
+  assert.equal(m3.faturas.find((f) => f.referencia === '2026-02').valor, 200);
+  assert.equal(m3.plano.promocao, null);
+});
