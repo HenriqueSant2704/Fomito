@@ -2470,21 +2470,21 @@ button.vg-kpi:hover { border-color: var(--roxo-medio); }
 
 /* Campinho do Fomito no menu, abaixo da logo do restaurante */
 .fomito-conta {
-  display: flex; align-items: center; gap: 10px; width: 100%;
-  margin: 14px 0 6px; padding: 9px 10px; text-align: left;
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  margin: 14px 0 6px; padding: 8px; text-align: left;
   border-radius: var(--raio-md); border: 1px solid rgba(255,255,255,.12);
   background: rgba(255,255,255,.05); color: rgba(255,255,255,.85);
   transition: background var(--transicao), border-color var(--transicao);
 }
 .fomito-conta:hover { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.22); }
 .fomito-conta.ativo { background: rgba(255,255,255,.14); border-color: rgba(255,255,255,.3); }
-.fomito-conta__marca { width: 40px; height: 40px; flex: none; display: block; }
+.fomito-conta__marca { width: 36px; height: 36px; flex: none; display: block; }
 .fomito-conta__textos { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.25; }
-.fomito-conta__nome { font-family: var(--fonte-marca); font-weight: 800; font-size: 13.5px; color: white; white-space: nowrap; }
+.fomito-conta__nome { font-family: var(--fonte-marca); font-weight: 800; font-size: 13px; color: white; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* 16/12: com a logo maior, o nome não passa por baixo da seta */
 .fomito-conta__nome small { font-family: var(--fonte-texto); font-weight: 500; font-size: 11px; color: rgba(255,255,255,.55); margin-left: 4px; }
 .fomito-conta__status { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fomito-conta__status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
-.fomito-conta .ic { width: 16px; height: 16px; flex: none; opacity: .6; }
+.fomito-conta .ic { width: 14px; height: 14px; flex: none; opacity: .6; margin-left: -2px; }
 .fomito-conta[data-tom="verde"] .fomito-conta__status { color: color-mix(in srgb, var(--verde) 70%, white); }
 .fomito-conta[data-tom="roxo"] .fomito-conta__status { color: color-mix(in srgb, var(--roxo-medio) 45%, white); }
 .fomito-conta[data-tom="laranja"] .fomito-conta__status { color: color-mix(in srgb, var(--laranja) 75%, white); }
