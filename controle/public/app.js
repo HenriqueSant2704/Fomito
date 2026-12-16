@@ -367,7 +367,7 @@ const MENU = [
   ['lembretes', 'Lembretes', 'Avisar no WhatsApp quem deixou a mensalidade vencer', '<path d="M18 8a6 6 0 10-12 0c0 7-3 8-3 8h18s-3-1-3-8M13.7 20a2 2 0 01-3.4 0"/>'],
   ['ajustes', 'Regras da cobrança', 'Vencimento, avisos, Pix e texto do lembrete', '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>'],
 ];
-const LOGO = '<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="18" fill="#FF8A00"/><path d="M25 49V19h17M25 33.5h13" fill="none" stroke="#fff" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round"/><g stroke="#FFE2B8" stroke-width="3.4" stroke-linecap="round"><path d="M46 8.5l.8 4.4"/><path d="M53.5 11.8l-3 3.2"/><path d="M56.5 19.5l-4.3.6"/></g></svg>';
+const LOGO = '<img class="logo__img" src="img/fomito-simbolo.png" alt="">'; // logo do Fomito (chapéu de chef, 16/12)
 
 function render() {
   if (!D) return;

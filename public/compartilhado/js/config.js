@@ -108,9 +108,15 @@ window.Fomito = window.Fomito || {};
   const corDa = (cor, padrao) => (/^#[0-9a-f]{6}$/i.test(String(cor)) ? cor : padrao);
   const fonteDa = (lista, fonte, padrao) => (lista.includes(fonte) ? fonte : padrao);
 
-  /* Símbolo da marca: logo enviada ou um quadrado com a inicial do nome */
+  /* Logo do Fomito (16/12, arte do Miguel): chapéu de chef. Vale quando a loja se chama "Fomito" (ambiente de
+     demonstração) e não enviou logo. Restaurante sem logo continua com o quadrado da inicial do próprio nome. */
+  const SIMBOLO_FOMITO = "/compartilhado/img/fomito-simbolo.png";
+  const ehFomito = (marca) => !marca.logo && String(marca.nome || "").trim().toLowerCase() === "fomito";
+
+  /* Símbolo da marca: logo enviada, o chapéu do Fomito ou um quadrado com a inicial do nome */
   const simbolo = (marca) => {
     if (marca.logo) return `<img class="logo__simbolo logo__simbolo--img" src="${esc(marca.logo)}" alt="">`;
+    if (ehFomito(marca)) return `<img class="logo__simbolo logo__simbolo--img" src="${SIMBOLO_FOMITO}" alt="">`;
     const inicial = esc((String(marca.nome || "").trim()[0] || "F").toUpperCase());
     return `<svg class="logo__simbolo" viewBox="0 0 64 64" aria-hidden="true">
       <rect width="64" height="64" rx="18" fill="${corDa(marca.corDestaque, PADRAO.marca.corDestaque)}"/>
@@ -141,10 +147,10 @@ window.Fomito = window.Fomito || {};
     document.title = document.title.replace(/^[^·]*·/, `${marca.nome} ·`);
 
     /* Ícone da aba do navegador */
-    const svg = marca.logo ? null : simbolo(marca).replace('class="logo__simbolo" ', 'xmlns="http://www.w3.org/2000/svg" ');
+    const svg = marca.logo || ehFomito(marca) ? null : simbolo(marca).replace('class="logo__simbolo" ', 'xmlns="http://www.w3.org/2000/svg" ');
     let icone = document.querySelector("link[rel=icon]");
     if (!icone) { icone = document.createElement("link"); icone.rel = "icon"; document.head.appendChild(icone); }
-    icone.href = marca.logo || "data:image/svg+xml," + encodeURIComponent(svg);
+    icone.href = marca.logo || (ehFomito(marca) ? SIMBOLO_FOMITO : "data:image/svg+xml," + encodeURIComponent(svg));
   };
 
   /* Troca {variaveis} de um modelo de mensagem */

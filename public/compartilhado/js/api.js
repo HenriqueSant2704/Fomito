@@ -527,8 +527,9 @@ window.Fomito = window.Fomito || {};
     el.style.setProperty("--cp", marca.corPrincipal);
     el.style.setProperty("--cd", marca.corDestaque);
     const inicial = escapar((marca.nome.trim()[0] || "F").toUpperCase());
-    el.querySelector(".carregando__simbolo").innerHTML = marca.logo
-      ? `<img src="${escapar(marca.logo)}" alt="">`
+    const fomito = !marca.logo && marca.nome.trim().toLowerCase() === "fomito"; // logo do Fomito (chapéu de chef, 16/12)
+    el.querySelector(".carregando__simbolo").innerHTML = marca.logo || fomito
+      ? `<img src="${marca.logo ? escapar(marca.logo) : "/compartilhado/img/fomito-simbolo.png"}" alt="">`
       : `<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="18" fill="var(--cd)"/>
            <text x="31" y="45" text-anchor="middle" font-family="Nunito, system-ui, sans-serif" font-weight="900" font-size="36" fill="#fff">${inicial}</text>
            <g class="carregando__vapor" stroke="#fff" stroke-opacity=".7" stroke-width="3.2" stroke-linecap="round"><path d="M46 8.5l.8 4.4"/><path d="M53.5 11.8l-3 3.2"/><path d="M56.5 19.5l-4.3.6"/></g></svg>`;
