@@ -2478,7 +2478,7 @@ button.vg-kpi:hover { border-color: var(--roxo-medio); }
 }
 .fomito-conta:hover { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.22); }
 .fomito-conta.ativo { background: rgba(255,255,255,.14); border-color: rgba(255,255,255,.3); }
-.fomito-conta__marca { width: 30px; height: 30px; flex: none; display: block; }
+.fomito-conta__marca { width: 40px; height: 40px; flex: none; display: block; }
 .fomito-conta__textos { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.25; }
 .fomito-conta__nome { font-family: var(--fonte-marca); font-weight: 800; font-size: 13.5px; color: white; white-space: nowrap; }
 .fomito-conta__nome small { font-family: var(--fonte-texto); font-weight: 500; font-size: 11px; color: rgba(255,255,255,.55); margin-left: 4px; }
@@ -2540,7 +2540,7 @@ button.vg-kpi:hover { border-color: var(--roxo-medio); }
 .mens-plano dt { color: var(--texto-fraco); }
 .mens-plano dd { margin: 0; font-weight: 600; text-align: right; }
 .mens-marca { display: flex; align-items: center; gap: 10px; }
-.mens-marca .marca-fomito { width: 40px; height: 40px; flex: none; border-radius: 28%; box-shadow: 0 0 0 1px var(--borda), 0 2px 6px rgba(27,21,48,.08); }
+.mens-marca .marca-fomito { width: 56px; height: 56px; flex: none; border-radius: 28%; box-shadow: 0 0 0 1px var(--borda), 0 2px 6px rgba(27,21,48,.08); }
 .mens-marca b { font-family: var(--fonte-marca); font-size: 18px; font-weight: 800; }
 
 .mens-lista .tabela td { white-space: nowrap; }
