@@ -362,7 +362,8 @@ function abaVitrine() {
           <div class="slide-card__acoes">
             <label class="linha pequeno gap-8" title="Mostrar esta imagem no cardápio"><span class="interruptor"><input type="checkbox" data-mostrar-slide="${i}" ${v.oculto ? "" : "checked"} aria-label="Mostrar no cardápio"><span></span></span>Mostrar</label>
             <span class="linha gap-4">
-              <button class="btn-icone" data-editar-slide="${i}" aria-label="Editar título, frase e selo">${icone("editar", "ic--sm")}</button>
+              <button class="btn-icone" data-trocar-slide="${i}" aria-label="Trocar imagem" title="Trocar imagem">${icone("fotos", "ic--sm")}</button>
+              <button class="btn-icone" data-editar-slide="${i}" aria-label="Editar imagem, título, frase e selo" title="Editar">${icone("editar", "ic--sm")}</button>
               <button class="btn-icone" data-remover-slide="${i}" aria-label="Remover">${icone("lixo", "ic--sm")}</button>
             </span>
           </div>
@@ -373,6 +374,7 @@ function abaVitrine() {
         </div>`).join("")}
       <label class="card slide-card slide-card--nova" for="novoSlide" title="As imagens da vitrine aparecem no topo do cardápio e alternam a cada 5 segundos, nesta ordem. Use fotos na horizontal (1200 × 800). Título, frase e selo aparecem por cima.">${icone("fotos")}<b>Adicionar imagem</b><span class="pequeno suave">Foto na horizontal (1200 × 800)</span></label>
       <input type="file" id="novoSlide" accept="image/*" hidden>
+      <input type="file" id="trocarSlide" accept="image/*" hidden>
     </div>`;
 }
 
@@ -435,18 +437,25 @@ function previaVitrine(v, { titulo, texto, selo, produto }, posicao, total) {
     </div>`;
 }
 
-/* Editor da imagem da vitrine: prévia ao vivo, igual ao topo do cardápio no celular */
-async function editarSlide(indice, nova = null) {
+/* Editor da imagem da vitrine: prévia ao vivo, igual ao topo do cardápio no celular.
+   "Trocar imagem" (aqui ou no cartão) troca só a foto: título, frase, selo, produto e posição continuam.
+   A foto nova só vale ao salvar; Cancelar mantém a antiga. */
+async function editarSlide(indice, nova = null, imagemInicial = null) {
   const slides = dados.lanchonete.vitrine;
   const v = nova || slides[indice];
   if (!v) return;
   const total = nova ? slides.length + 1 : slides.length;
   const posAtual = nova ? slides.length : indice;
-  const desenhar = (val) => previaVitrine(v, val, Number(val.posicao ?? posAtual), total);
+  let imagemNova = imagemInicial;
+  const comImagem = () => (imagemNova ? { src: imagemNova } : v);
+  const desenhar = (val) => previaVitrine(comImagem(), val, Number(val.posicao ?? posAtual), total);
   const r = await Fomito.dialogo({
     titulo: nova ? "Nova imagem da vitrine" : "Editar imagem da vitrine",
     topo: `<div class="previa-vitrine__moldura"><div id="previaSlide">${desenhar({ titulo: v.titulo, texto: v.texto, selo: v.selo, produto: v.produto })}</div>
-      <span class="pequeno fraco">Prévia do topo do cardápio no celular do cliente, atualizada durante a digitação.</span></div>`,
+      <span class="pequeno fraco">Prévia do topo do cardápio no celular do cliente, atualizada durante a digitação.</span>
+      <button type="button" class="btn btn--contorno btn--sm" data-trocar-imagem>${icone("fotos", "ic--sm")}Trocar imagem</button>
+      <input type="file" id="trocarImagemSlide" accept="image/*" hidden>
+      <span class="pequeno fraco">Foto na horizontal (1200 × 800). O título, a frase e o selo continuam iguais.</span></div>`,
     campos: [
       { id: "titulo", rotulo: "Título", valor: v.titulo, placeholder: "Ex.: Combo da casa", obrigatorio: true, max: 40 },
       { id: "texto", rotulo: "Frase", valor: v.texto, placeholder: "Ex.: Lanche + batata + refrigerante por R$ 39,90", tipo: "textarea", max: 90 },
@@ -460,9 +469,23 @@ async function editarSlide(indice, nova = null) {
     ],
     confirmar: nova ? "Publicar na vitrine" : "Salvar",
     aoDigitar: (val, camada) => { camada.querySelector("#previaSlide").innerHTML = desenhar(val); },
+  }, (camada) => {
+    const entrada = camada.querySelector("#trocarImagemSlide");
+    camada.querySelector("[data-trocar-imagem]").addEventListener("click", () => entrada.click());
+    entrada.addEventListener("change", async () => {
+      const arquivo = entrada.files[0];
+      entrada.value = "";
+      if (!arquivo) return;
+      try { imagemNova = await Fomito.lerImagem(arquivo); }
+      catch (err) { return toast(err.message, "info"); }
+      const val = Object.fromEntries([...camada.querySelectorAll("[data-campo-dialogo]")].map((el) => [el.dataset.campoDialogo, el.value.trim()]));
+      camada.querySelector("#previaSlide").innerHTML = desenhar(val);
+    });
   });
   if (!r) return;
   Object.assign(v, { titulo: r.titulo, texto: r.texto, selo: (r.selo || "").trim(), produto: r.produto ? Number(r.produto) : null });
+  /* Foto nova no lugar da antiga (some também o desenho do exemplo, se era um) */
+  if (imagemNova) { v.src = imagemNova; delete v.desenho; delete v.cena; }
   if (nova) slides.push(v);
   const para = Math.min(Math.max(Number(r.posicao), 0), slides.length - 1);
   const de = slides.indexOf(v);
@@ -998,6 +1021,11 @@ document.addEventListener("click", async (e) => {
     const [i, passo] = alvo("[data-mover-slide]").dataset.moverSlide.split(",").map(Number);
     return moverSlide(i, i + passo, `[data-mover-slide="${i + passo},${passo}"]`);
   }
+  if (alvo("[data-trocar-slide]")) {
+    const entrada = $("#trocarSlide");
+    entrada.dataset.indice = alvo("[data-trocar-slide]").dataset.trocarSlide;
+    return entrada.click();
+  }
   if (alvo("[data-editar-slide]")) return editarSlide(Number(alvo("[data-editar-slide]").dataset.editarSlide));
   if (alvo("[data-remover-slide]")) {
     const i = Number(alvo("[data-remover-slide]").dataset.removerSlide);
@@ -1157,6 +1185,16 @@ document.addEventListener("change", async (e) => {
     else cardapio.produto[chave] = t.checked;
   }
   /* Fotos enviadas pelo dono: diminuídas aqui; o servidor guarda quando salvar */
+  /* Trocar imagem pelo cartão: abre o editor já com a foto nova na prévia (só vale ao salvar) */
+  if (t.id === "trocarSlide") {
+    const arquivo = t.files[0];
+    const indice = Number(t.dataset.indice);
+    t.value = "";
+    if (!arquivo) return;
+    let src;
+    try { src = await Fomito.lerImagem(arquivo); } catch (err) { return toast(err.message, "info"); }
+    return editarSlide(indice, null, src);
+  }
   if (t.id === "novaFoto" || t.id === "novoSlide") {
     for (const arquivo of [...t.files]) {
       const src = await Fomito.lerImagem(arquivo);
