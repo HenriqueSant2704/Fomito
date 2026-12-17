@@ -278,3 +278,37 @@ test('dia do vencimento próprio do restaurante: as faturas que já existem fica
   await req(`/api/restaurantes/${k.id}`, { metodo: 'PUT', corpo: { nome: 'Dia Próprio', valor: 80, inicio: mes, dia_vencimento: null } });
   assert.equal((await req('/api/restaurante/mensalidade', { chave: k.chave, semCookie: true })).json.plano.dia_vencimento, t.regras.dia_vencimento);
 });
+
+test('marcar como paga por nós: comprovante obrigatório e de verdade; o restaurante vê Paga e o comprovante', async () => {
+  const regras = require('../src/regras');
+  const k = (await req('/api/restaurantes', { corpo: { nome: 'Esqueceu', valor: 90, inicio: '2026-02' } })).json;
+  const f = (await req('/api/restaurante/mensalidade', { chave: k.chave, semCookie: true })).json.faturas.at(-1);
+  const ok = { nome: 'pix.png', tipo: 'image/png', arquivo_base64: PNG, data_pagamento: '2026-02-04', observacao: 'Pix caiu, esqueceu de mandar' };
+  /* sem login não passa (nem lê o corpo) */
+  assert.equal((await req(`/api/faturas/${f.id}/pagar`, { corpo: ok, semCookie: true })).status, 401);
+  assert.equal((await req(`/api/faturas/${f.id}/pagar`, { corpo: { ...ok, arquivo_base64: undefined } })).status, 400);
+  assert.equal((await req(`/api/faturas/${f.id}/pagar`, { corpo: { ...ok, tipo: 'text/html' } })).status, 400);
+  assert.equal((await req(`/api/faturas/${f.id}/pagar`, { corpo: { ...ok, arquivo_base64: Buffer.from('<html>').toString('base64') } })).status, 400);
+  assert.equal((await req(`/api/faturas/${f.id}/pagar`, { corpo: { ...ok, data_pagamento: '' } })).status, 400);
+  assert.equal((await req(`/api/faturas/${f.id}/pagar`, { corpo: { ...ok, data_pagamento: '2099-01-01' } })).status, 400);
+  /* comprovante maior que 100 kb passa (o limite aqui é 8 MB) */
+  const grande = Buffer.concat([Buffer.from(PNG, 'base64'), Buffer.alloc(300 * 1024)]).toString('base64');
+  assert.equal((await req(`/api/faturas/${f.id}/pagar`, { corpo: { ...ok, arquivo_base64: grande } })).status, 200);
+  assert.equal((await req(`/api/faturas/${f.id}/pagar`, { corpo: ok })).status, 409, 'já está paga');
+
+  const t = (await req('/api/tudo')).json;
+  const ft = t.restaurantes.find((x) => x.id === k.id).faturas.find((x) => x.id === f.id);
+  assert.equal(ft.situacao, 'paga'); assert.equal(ft.pago_por_nos, true); assert.equal(ft.confirmado_por, 'Miguel');
+  assert.equal(ft.data_pagamento, '2026-02-04'); assert.equal(ft.nota, 'Pix caiu, esqueceu de mandar');
+  const fr = (await req('/api/restaurante/mensalidade', { chave: k.chave, semCookie: true })).json.faturas.find((x) => x.id === f.id);
+  assert.equal(fr.situacao, 'paga'); assert.equal(fr.comprovante.tipo, 'image/png');
+  const r = await fetch(B + `/api/restaurante/faturas/${f.id}/comprovante`, { headers: { Authorization: 'Bearer ' + k.chave } });
+  assert.equal(r.status, 200);
+
+  /* em análise não usa este caminho (usa Confirmar) */
+  const f2 = (await req('/api/restaurante/mensalidade', { chave: k.chave, semCookie: true })).json.faturas.find((x) => x.situacao !== 'paga');
+  await req(`/api/restaurante/faturas/${f2.id}/comprovante`, { corpo: { ...ok, data_pagamento: regras.hoje() }, chave: k.chave, semCookie: true });
+  assert.equal((await req(`/api/faturas/${f2.id}/pagar`, { corpo: ok })).status, 409);
+  /* outras gravações continuam com o limite de 100 kb */
+  assert.equal((await req(`/api/restaurantes/${k.id}/faturas`, { corpo: { referencia: '2030-01', valor: 10, nota: 'x'.repeat(200 * 1024) } })).status, 413);
+});
