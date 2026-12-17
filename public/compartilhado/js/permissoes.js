@@ -63,6 +63,9 @@
     { chave: "clientes.reativacao", nome: "Mensagem a clientes sumidos", grupo: "gestao" },
     { chave: "clientes.gerenciar", nome: "Bloquear e excluir cliente", grupo: "gestao" },
     { chave: "avaliacoes.ocultar", nome: "Ocultar comentário de avaliação", grupo: "gestao" },
+    /* Mensalidade do Fomito (17/12, pedido do dono): o campinho abaixo da logo, o lembrete e a página com as faturas e o Pix.
+       Fora do padrão do atendente: só quem receber no perfil (ou liberada só para a pessoa). O Administrador sempre vê. */
+    { chave: "mensalidade.ver", nome: "Ver a mensalidade do Fomito (faturas, lembrete e pagamento)", grupo: "gestao" },
   ];
 
   const CHAVES = CATALOGO.map((p) => p.chave);
