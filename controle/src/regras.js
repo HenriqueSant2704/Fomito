@@ -52,19 +52,23 @@ async function lerRegras() {
   return r;
 }
 
+/** Dia do vencimento do restaurante: o dele, se tiver; senão, o das regras */
+const diaDo = (r, rg) => (r?.dia_vencimento >= 1 && r.dia_vencimento <= 28 ? r.dia_vencimento : rg.dia_vencimento);
+
 /** Cria as faturas que já devem existir: cada mês aparece X dias antes do vencimento (regra "dias_fatura").
  *  Não mexe nas que já existem. Restaurante desligado não ganha fatura nova. */
 async function gerarFaturas(restauranteId) {
   const regras = await lerRegras();
   const h = hoje();
   const { rows } = await db.query(
-    'SELECT id, inicio, cobrar_desde, valor, promo_valor, promo_meses FROM restaurantes WHERE ativo' + (restauranteId ? ' AND id = $1' : ''),
+    'SELECT id, inicio, cobrar_desde, valor, promo_valor, promo_meses, dia_vencimento FROM restaurantes WHERE ativo' + (restauranteId ? ' AND id = $1' : ''),
     restauranteId ? [restauranteId] : []);
   for (const r of rows) {
     /* depois de reativado, só cobra a partir de cobrar_desde (os meses em que esteve cancelado não viram fatura) */
     let ref = r.cobrar_desde && r.cobrar_desde > r.inicio ? r.cobrar_desde : r.inicio;
     for (let i = 0; i < 240; i++) {
-      const venc = vencimentoDe(ref, regras.dia_vencimento);
+      /* Cada mês nasce com o dia de vencimento de agora; as que já existem não mudam (ON CONFLICT abaixo) */
+      const venc = vencimentoDe(ref, diaDo(r, regras));
       if (diasEntre(h, venc) > regras.dias_fatura) break;
       await db.query(
         `INSERT INTO faturas (restaurante_id, referencia, vencimento, valor) VALUES ($1, $2, $3, $4)
@@ -100,4 +104,4 @@ function faturaParaRestaurante(f) {
   };
 }
 
-module.exports = { mesesEntre, fimPromocao, valorDoMes, revalorizarAbertas, TEXTO_PADRAO, hoje, proximoMes, vencimentoDe, diasEntre, lerRegras, gerarFaturas, situacao, faturaParaRestaurante };
+module.exports = { diaDo, mesesEntre, fimPromocao, valorDoMes, revalorizarAbertas, TEXTO_PADRAO, hoje, proximoMes, vencimentoDe, diasEntre, lerRegras, gerarFaturas, situacao, faturaParaRestaurante };

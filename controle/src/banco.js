@@ -56,6 +56,8 @@ ALTER TABLE restaurantes ADD COLUMN IF NOT EXISTS cancelado_em TIMESTAMPTZ;
 ALTER TABLE restaurantes ADD COLUMN IF NOT EXISTS cancelado_por TEXT;
 ALTER TABLE restaurantes ADD COLUMN IF NOT EXISTS cancelado_motivo TEXT;
 ALTER TABLE restaurantes ADD COLUMN IF NOT EXISTS cobrar_desde TEXT;
+-- Dia do vencimento próprio do restaurante (17/12). Vazio = o dia das Regras da cobrança. Vale só para as faturas novas.
+ALTER TABLE restaurantes ADD COLUMN IF NOT EXISTS dia_vencimento INT;
 CREATE TABLE IF NOT EXISTS faturas (
   id SERIAL PRIMARY KEY,
   restaurante_id INT NOT NULL REFERENCES restaurantes(id) ON DELETE CASCADE,

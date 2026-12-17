@@ -97,7 +97,7 @@ r.get('/tudo', async (req, res, next) => {
     await regras.gerarFaturas();
     const rg = await regras.lerRegras();
     const [rests, fats, recs, lembs] = await Promise.all([
-      db.query('SELECT id, nome, cidade, responsavel, whatsapp, valor, promo_valor, promo_meses, inicio, ativo, chave_fim, cancelado_em, cancelado_por, cancelado_motivo, cobrar_desde FROM restaurantes ORDER BY nome'),
+      db.query('SELECT id, nome, cidade, responsavel, whatsapp, valor, promo_valor, promo_meses, dia_vencimento, inicio, ativo, chave_fim, cancelado_em, cancelado_por, cancelado_motivo, cobrar_desde FROM restaurantes ORDER BY nome'),
       db.query(`SELECT id, restaurante_id, referencia, vencimento, valor, estado, data_pagamento, observacao, enviado_em,
                   confirmado_em, confirmado_por, recusa_motivo, comprovante_nome, comprovante_tipo, origem, criado_em, criado_por, nota,
                   cancelada_em, cancelada_por, cancelada_motivo, cancelada_junto FROM faturas ORDER BY referencia`),
@@ -136,8 +136,11 @@ function dadosRestaurante(b) {
   const temPromo = promoValor > 0 && promoMeses > 0;
   if (promoValor != null && promoValor !== 0 && !(promoValor > 0 && promoValor <= VALOR_MAX)) return { erro: 'Valor da promoção inválido.' };
   if (temPromo && promoMeses > 36) return { erro: 'A promoção pode ter no máximo 36 meses.' };
+  /* Dia do vencimento do restaurante: vazio = o das regras */
+  const dia = b.dia_vencimento == null || b.dia_vencimento === '' ? null : Number(b.dia_vencimento);
+  if (dia !== null && !(Number.isInteger(dia) && dia >= 1 && dia <= 28)) return { erro: 'Dia do vencimento inválido (de 1 a 28).' };
   return {
-    nome, valor, inicio, promo_valor: temPromo ? promoValor : null, promo_meses: temPromo ? promoMeses : 0,
+    nome, valor, inicio, dia_vencimento: dia, promo_valor: temPromo ? promoValor : null, promo_meses: temPromo ? promoMeses : 0,
     cidade: String(b.cidade || '').trim(), responsavel: String(b.responsavel || '').trim(),
     whatsapp: String(b.whatsapp || '').trim(), ativo: b.ativo !== false,
   };
@@ -149,9 +152,9 @@ r.post('/restaurantes', async (req, res, next) => {
     if (d.erro) return res.status(400).json(d);
     const k = novaChave();
     const { rows } = await db.query(
-      `INSERT INTO restaurantes (nome, cidade, responsavel, whatsapp, valor, inicio, ativo, chave_hash, chave_fim, promo_valor, promo_meses)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
-      [d.nome, d.cidade, d.responsavel, d.whatsapp, d.valor, d.inicio, d.ativo, k.hash, k.fim, d.promo_valor, d.promo_meses]);
+      `INSERT INTO restaurantes (nome, cidade, responsavel, whatsapp, valor, inicio, ativo, chave_hash, chave_fim, promo_valor, promo_meses, dia_vencimento)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+      [d.nome, d.cidade, d.responsavel, d.whatsapp, d.valor, d.inicio, d.ativo, k.hash, k.fim, d.promo_valor, d.promo_meses, d.dia_vencimento]);
     res.json({ id: rows[0].id, chave: k.chave });
   } catch (e) { next(e); }
 });
@@ -160,11 +163,12 @@ r.put('/restaurantes/:id', async (req, res, next) => {
   try {
     const d = dadosRestaurante(req.body || {});
     if (d.erro) return res.status(400).json(d);
-    /* Valor e promoção novos valem para as faturas em aberto e as próximas; pagas e em análise ficam como estão */
+    /* Valor e promoção novos valem para as faturas em aberto e as próximas; pagas e em análise ficam como estão.
+       Dia do vencimento novo (17/12) vale só para as faturas que ainda vão nascer: as que já existem continuam com a data delas. */
     const id = Number(req.params.id) || 0;
     const { rowCount } = await db.query(
-      `UPDATE restaurantes SET nome=$2, cidade=$3, responsavel=$4, whatsapp=$5, valor=$6, inicio=$7, promo_valor=$8, promo_meses=$9 WHERE id=$1`,
-      [id, d.nome, d.cidade, d.responsavel, d.whatsapp, d.valor, d.inicio, d.promo_valor, d.promo_meses]);
+      `UPDATE restaurantes SET nome=$2, cidade=$3, responsavel=$4, whatsapp=$5, valor=$6, inicio=$7, promo_valor=$8, promo_meses=$9, dia_vencimento=$10 WHERE id=$1`,
+      [id, d.nome, d.cidade, d.responsavel, d.whatsapp, d.valor, d.inicio, d.promo_valor, d.promo_meses, d.dia_vencimento]);
     if (!rowCount) return res.status(404).json({ erro: 'Restaurante não encontrado.' });
     await regras.revalorizarAbertas(id);
     res.json({ ok: true });
@@ -241,10 +245,11 @@ r.post('/restaurantes/:id/faturas', async (req, res, next) => {
     if (!(valor > 0 && valor <= VALOR_MAX)) return res.status(400).json({ erro: 'Valor da fatura inválido.' });
     if (b.vencimento && !dataValida(b.vencimento)) return res.status(400).json({ erro: 'Data de vencimento inválida.' });
     const rg = await regras.lerRegras();
-    const venc = dataValida(b.vencimento) ? b.vencimento : regras.vencimentoDe(ref, rg.dia_vencimento);
+    let venc = dataValida(b.vencimento) ? b.vencimento : null; // sem data: o dia do restaurante (abaixo)
     const nota = b.nota ? String(b.nota).trim().slice(0, 300) || null : null;
-    const { rows: rs } = await db.query('SELECT id FROM restaurantes WHERE id = $1', [id]);
+    const { rows: rs } = await db.query('SELECT id, dia_vencimento FROM restaurantes WHERE id = $1', [id]);
     if (!rs[0]) return res.status(404).json({ erro: 'Restaurante não encontrado.' });
+    if (!dataValida(b.vencimento)) venc = regras.vencimentoDe(ref, regras.diaDo(rs[0], rg));
     await regras.gerarFaturas(id); // as automáticas que já deviam existir entram antes da conferência
     const { rows: ex } = await db.query('SELECT id, estado FROM faturas WHERE restaurante_id = $1 AND referencia = $2', [id, ref]);
     if (ex[0] && ex[0].estado !== 'cancelada')

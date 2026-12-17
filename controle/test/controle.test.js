@@ -239,3 +239,42 @@ test('varredura: trocar a senha derruba as outras sessões; a da tela continua',
   assert.equal(await h(antiga), 401);
   assert.equal(await h(outra === cookie ? 'x=1' : outra), 401);
 });
+
+test('dia do vencimento próprio do restaurante: as faturas que já existem ficam; as novas vêm com o dia novo, 20 dias antes', async () => {
+  assert.equal((await req('/api/eu')).status, 200); // continua entrado com a sessão nova do teste anterior
+  const regras = require('../src/regras');
+  const h = regras.hoje(), mes = h.slice(0, 7);
+  assert.equal((await req('/api/restaurantes', { corpo: { nome: 'Dia', valor: 80, inicio: mes, dia_vencimento: 29 } })).status, 400);
+  assert.equal((await req('/api/restaurantes', { corpo: { nome: 'Dia', valor: 80, inicio: mes, dia_vencimento: 0 } })).status, 400);
+  const k = (await req('/api/restaurantes', { corpo: { nome: 'Dia Próprio', valor: 80, inicio: mes, dia_vencimento: 28 } })).json;
+  const m1 = (await req('/api/restaurante/mensalidade', { chave: k.chave, semCookie: true })).json;
+  assert.equal(m1.plano.dia_vencimento, 28);
+  assert.ok(m1.faturas.length >= 1);
+  for (const f of m1.faturas) assert.equal(f.vencimento, regras.vencimentoDe(f.referencia, 28));
+  /* cada fatura só existe se faltam até 20 dias (ou já passou) */
+  for (const f of m1.faturas) assert.ok(regras.diasEntre(h, f.vencimento) <= 20);
+
+  const antes = Object.fromEntries(m1.faturas.map((f) => [f.referencia, f.vencimento]));
+  assert.equal((await req(`/api/restaurantes/${k.id}`, { metodo: 'PUT', corpo: { nome: 'Dia Próprio', valor: 80, inicio: mes, dia_vencimento: 5 } })).status, 200);
+  const m2 = (await req('/api/restaurante/mensalidade', { chave: k.chave, semCookie: true })).json;
+  assert.equal(m2.plano.dia_vencimento, 5);
+  for (const f of m2.faturas) {
+    if (antes[f.referencia]) assert.equal(f.vencimento, antes[f.referencia], 'a que já existia não muda');
+    else { assert.equal(f.vencimento, regras.vencimentoDe(f.referencia, 5), 'a nova vem com o dia novo'); assert.ok(regras.diasEntre(h, f.vencimento) <= 20); }
+  }
+  /* o próximo mês que ainda não existe só aparece quando faltar 20 dias para o dia 5 */
+  let ref = mes; while (m2.faturas.some((f) => f.referencia === ref)) ref = regras.proximoMes(ref);
+  assert.ok(regras.diasEntre(h, regras.vencimentoDe(ref, 5)) > 20);
+
+  /* fatura lançada à mão sem data usa o dia do restaurante */
+  const ref2 = regras.proximoMes(regras.proximoMes(ref));
+  const lf = (await req(`/api/restaurantes/${k.id}/faturas`, { corpo: { referencia: ref2, valor: 80 } })).json;
+  const t = (await req('/api/tudo')).json;
+  const r = t.restaurantes.find((x) => x.id === k.id);
+  assert.equal(r.dia_vencimento, 5);
+  assert.equal(r.faturas.find((f) => f.id === lf.id).vencimento, regras.vencimentoDe(ref2, 5));
+
+  /* voltar ao padrão das regras */
+  await req(`/api/restaurantes/${k.id}`, { metodo: 'PUT', corpo: { nome: 'Dia Próprio', valor: 80, inicio: mes, dia_vencimento: null } });
+  assert.equal((await req('/api/restaurante/mensalidade', { chave: k.chave, semCookie: true })).json.plano.dia_vencimento, t.regras.dia_vencimento);
+});

@@ -48,7 +48,7 @@ r.get('/mensalidade', async (req, res, next) => {
     res.json({
       restaurante: { nome: rest.nome },
       plano: {
-        nome: 'Fomito', valor: naPromo ? rest.promo_valor : rest.valor, dia_vencimento: rg.dia_vencimento,
+        nome: 'Fomito', valor: naPromo ? rest.promo_valor : rest.valor, dia_vencimento: regras.diaDo(rest, rg),
         promocao: naPromo ? { valor: rest.promo_valor, meses: rest.promo_meses, ate: fim, valor_depois: rest.valor } : null,
         dias_fatura: rg.dias_fatura, dias_aviso: rg.dias_aviso, cliente_desde: rest.inicio,
       },
