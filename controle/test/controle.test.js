@@ -138,3 +138,42 @@ test('fatura lançada à mão: não duplica o mês, a automática respeita, edit
   assert.equal(t2.find((f) => f.referencia === '2030-06').valor, 80);
   assert.equal(t2.find((f) => f.referencia === '2026-02').valor, 300);
 });
+
+test('cancelar restaurante: para de gerar faturas, pagas ficam, vencidas continuam; reativar volta do mês escolhido', async () => {
+  const p = (await req('/api/restaurantes', { corpo: { nome: 'Cancelado', valor: 100, inicio: '2026-06' } })).json;
+  const faturas = async () => (await req('/api/tudo')).json.restaurantes.find((x) => x.id === p.id);
+  let r = await faturas();
+  const paga = r.faturas.find((f) => f.referencia === '2026-06');
+  await db.query(`UPDATE faturas SET estado='paga', confirmado_em=now(), confirmado_por='Teste', data_pagamento='2026-06-05' WHERE id=$1`, [paga.id]);
+  const futura = r.faturas.find((f) => f.situacao === 'em_aberto');
+  assert.ok(futura, 'tem uma fatura que ainda não venceu');
+  assert.equal((await req(`/api/restaurantes/${p.id}/cancelar`, { corpo: {} })).status, 400, 'sem motivo recusa');
+  const c = await req(`/api/restaurantes/${p.id}/cancelar`, { corpo: { motivo: 'Fechou a loja' } });
+  assert.equal(c.status, 200);
+  assert.equal((await req(`/api/restaurantes/${p.id}/cancelar`, { corpo: { motivo: 'de novo' } })).status, 409);
+  r = await faturas();
+  assert.equal(r.ativo, false);
+  assert.equal(r.cancelado_motivo, 'Fechou a loja');
+  assert.equal(r.faturas.find((f) => f.id === paga.id).situacao, 'paga', 'a paga continua');
+  assert.equal(r.faturas.find((f) => f.id === futura.id).situacao, 'cancelada', 'a que não venceu é cancelada junto');
+  assert.ok(r.faturas.some((f) => f.situacao === 'vencida'), 'as vencidas continuam a cobrar');
+  const antes = r.faturas.length;
+  /* editar os dados não reativa */
+  await req(`/api/restaurantes/${p.id}`, { corpo: { nome: 'Cancelado', valor: 100, inicio: '2026-06' }, metodo: 'PUT' });
+  r = await faturas();
+  assert.equal(r.ativo, false);
+  assert.equal(r.faturas.length, antes, 'não gera faturas novas');
+  /* reativar a partir do mês da fatura cancelada: ela volta a valer */
+  assert.equal((await req(`/api/restaurantes/${p.id}/reativar`, { corpo: { desde: futura.referencia } })).status, 200);
+  r = await faturas();
+  assert.equal(r.ativo, true);
+  assert.equal(r.faturas.find((f) => f.id === futura.id).situacao, 'em_aberto');
+  /* cancelar de novo, agora perdoando as vencidas; reativar bem depois não cria os meses parados */
+  await req(`/api/restaurantes/${p.id}/cancelar`, { corpo: { motivo: 'Pausa', cancelar_vencidas: true } });
+  r = await faturas();
+  assert.ok(!r.faturas.some((f) => f.situacao === 'vencida' || f.situacao === 'em_aberto'));
+  assert.equal((await req(`/api/restaurantes/${p.id}/reativar`, { corpo: { desde: '2031-01' } })).status, 200);
+  r = await faturas();
+  assert.equal(r.faturas.find((f) => f.id === futura.id).situacao, 'cancelada', 'mês antes do escolhido fica cancelado');
+  assert.ok(!r.faturas.some((f) => f.situacao === 'em_aberto' || f.situacao === 'vencida'), 'nada de faturas dos meses parados');
+});

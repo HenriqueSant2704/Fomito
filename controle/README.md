@@ -34,6 +34,12 @@ Situações: `em_aberto`, `vencida`, `em_analise`, `paga`. Respostas de erro: 40
 - **Editar** (`PUT /api/faturas/:id`): valor, vencimento e anotação, só de fatura em aberto. Depois de editada vira manual e não muda mais quando o valor do restaurante muda.
 - **Cancelar** (`POST /api/faturas/:id/cancelar` com `motivo`): só em aberto. Some para o restaurante, a automática não recria; lançar o mês de novo reaproveita a fatura cancelada.
 
+## Cancelar e reativar restaurante
+
+- **Cancelar** (`POST /api/restaurantes/:id/cancelar` com `motivo` e `cancelar_vencidas`): sai dos ativos e não gera mais faturas. Pagas e em análise ficam; as em aberto que ainda não venceram são canceladas junto (`cancelada_junto`); as vencidas continuam a cobrar, a não ser com `cancelar_vencidas: true`.
+- **Reativar** (`POST /api/restaurantes/:id/reativar` com `desde` = AAAA-MM): volta a cobrar a partir desse mês (`cobrar_desde`); os meses em que ficou cancelado não viram fatura, e as canceladas junto desse mês em diante voltam a valer.
+- Editar os dados não muda mais se o restaurante está ativo.
+
 ## Hospedagem (Render)
 
 - New › Web Service › repositório do Fomito

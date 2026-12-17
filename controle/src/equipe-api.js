@@ -63,10 +63,10 @@ r.get('/tudo', async (req, res, next) => {
     await regras.gerarFaturas();
     const rg = await regras.lerRegras();
     const [rests, fats, recs, lembs] = await Promise.all([
-      db.query('SELECT id, nome, cidade, responsavel, whatsapp, valor, promo_valor, promo_meses, inicio, ativo, chave_fim FROM restaurantes ORDER BY nome'),
+      db.query('SELECT id, nome, cidade, responsavel, whatsapp, valor, promo_valor, promo_meses, inicio, ativo, chave_fim, cancelado_em, cancelado_por, cancelado_motivo, cobrar_desde FROM restaurantes ORDER BY nome'),
       db.query(`SELECT id, restaurante_id, referencia, vencimento, valor, estado, data_pagamento, observacao, enviado_em,
                   confirmado_em, confirmado_por, recusa_motivo, comprovante_nome, comprovante_tipo, origem, criado_em, criado_por, nota,
-                  cancelada_em, cancelada_por, cancelada_motivo FROM faturas ORDER BY referencia`),
+                  cancelada_em, cancelada_por, cancelada_motivo, cancelada_junto FROM faturas ORDER BY referencia`),
       db.query('SELECT fatura_id, motivo, por, em FROM recusas ORDER BY em'),
       db.query('SELECT fatura_id, por, em FROM lembretes ORDER BY em'),
     ]);
@@ -123,12 +123,56 @@ r.put('/restaurantes/:id', async (req, res, next) => {
     /* Valor e promoção novos valem para as faturas em aberto e as próximas; pagas e em análise ficam como estão */
     const id = Number(req.params.id) || 0;
     const { rowCount } = await db.query(
-      `UPDATE restaurantes SET nome=$2, cidade=$3, responsavel=$4, whatsapp=$5, valor=$6, inicio=$7, ativo=$8, promo_valor=$9, promo_meses=$10 WHERE id=$1`,
-      [id, d.nome, d.cidade, d.responsavel, d.whatsapp, d.valor, d.inicio, d.ativo, d.promo_valor, d.promo_meses]);
+      `UPDATE restaurantes SET nome=$2, cidade=$3, responsavel=$4, whatsapp=$5, valor=$6, inicio=$7, promo_valor=$8, promo_meses=$9 WHERE id=$1`,
+      [id, d.nome, d.cidade, d.responsavel, d.whatsapp, d.valor, d.inicio, d.promo_valor, d.promo_meses]);
     if (!rowCount) return res.status(404).json({ erro: 'Restaurante não encontrado.' });
     await regras.revalorizarAbertas(id);
     res.json({ ok: true });
   } catch (e) { next(e); }
+});
+
+/* Cancelar restaurante: sai dos ativos e não gera mais faturas. O que já foi pago (e o que está em análise) fica como está.
+   As faturas em aberto que ainda não venceram são canceladas junto; as vencidas continuam a cobrar, a não ser que peça para cancelar também. */
+r.post('/restaurantes/:id/cancelar', async (req, res, next) => {
+  const id = Number(req.params.id) || 0, b = req.body || {};
+  const motivo = String(b.motivo || '').trim().slice(0, 300);
+  if (!motivo) return res.status(400).json({ erro: 'Escreva o motivo do cancelamento.' });
+  const c = await db.pool.connect();
+  try {
+    await c.query('BEGIN');
+    const { rows } = await c.query(
+      `UPDATE restaurantes SET ativo=false, cancelado_em=now(), cancelado_por=$2, cancelado_motivo=$3 WHERE id=$1 AND ativo RETURNING id`,
+      [id, req.usuario.nome, motivo]);
+    if (!rows[0]) { await c.query('ROLLBACK'); return res.status(409).json({ erro: 'Este restaurante já está cancelado.' }); }
+    const h = regras.hoje();
+    const { rowCount } = await c.query(
+      `UPDATE faturas SET estado='cancelada', cancelada_em=now(), cancelada_por=$2, cancelada_motivo=$3, cancelada_junto=true
+        WHERE restaurante_id=$1 AND estado='aberta' AND (vencimento >= $4 OR $5)`,
+      [id, req.usuario.nome, 'Restaurante cancelado: ' + motivo, h, b.cancelar_vencidas === true]);
+    await c.query('COMMIT');
+    res.json({ ok: true, faturas_canceladas: rowCount });
+  } catch (e) { await c.query('ROLLBACK').catch(() => {}); next(e); } finally { c.release(); }
+});
+
+/* Reativar: volta a cobrar a partir do mês escolhido. Os meses em que ficou cancelado não viram fatura;
+   as faturas canceladas junto com o restaurante, desse mês em diante, voltam a valer. */
+r.post('/restaurantes/:id/reativar', async (req, res, next) => {
+  const id = Number(req.params.id) || 0, desde = String(req.body?.desde || '');
+  if (!MES.test(desde)) return res.status(400).json({ erro: 'Escolha o mês em que a cobrança volta.' });
+  const c = await db.pool.connect();
+  try {
+    await c.query('BEGIN');
+    const { rows } = await c.query(
+      `UPDATE restaurantes SET ativo=true, cobrar_desde=$2, cancelado_em=NULL, cancelado_por=NULL, cancelado_motivo=NULL WHERE id=$1 AND NOT ativo RETURNING id`,
+      [id, desde]);
+    if (!rows[0]) { await c.query('ROLLBACK'); return res.status(409).json({ erro: 'Este restaurante já está ativo.' }); }
+    await c.query(
+      `UPDATE faturas SET estado='aberta', cancelada_em=NULL, cancelada_por=NULL, cancelada_motivo=NULL, cancelada_junto=false
+        WHERE restaurante_id=$1 AND estado='cancelada' AND cancelada_junto AND referencia >= $2`, [id, desde]);
+    await c.query('COMMIT');
+    await regras.gerarFaturas(id);
+    res.json({ ok: true });
+  } catch (e) { await c.query('ROLLBACK').catch(() => {}); next(e); } finally { c.release(); }
 });
 
 /* Chave nova: a antiga para de funcionar na hora */
