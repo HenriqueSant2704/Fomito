@@ -109,3 +109,32 @@ test('promoção: primeiros meses com outro valor; editar muda só as faturas em
   assert.equal(m3.faturas.find((f) => f.referencia === '2026-02').valor, 200);
   assert.equal(m3.plano.promocao, null);
 });
+
+test('fatura lançada à mão: não duplica o mês, a automática respeita, editar e cancelar', async () => {
+  const p = (await req('/api/restaurantes', { corpo: { nome: 'Manual', valor: 150, inicio: '2026-01' } })).json;
+  /* mês distante no futuro, que a automática ainda não criou */
+  const n1 = await req(`/api/restaurantes/${p.id}/faturas`, { corpo: { referencia: '2030-06', valor: 90, vencimento: '2030-06-10', nota: 'Combinado' } });
+  assert.equal(n1.status, 200);
+  const dup = await req(`/api/restaurantes/${p.id}/faturas`, { corpo: { referencia: '2030-06', valor: 90 } });
+  assert.equal(dup.status, 409);
+  assert.match(dup.json.erro, /Já existe a fatura de Junho\/2030/);
+  /* mês que a automática já criou também recusa */
+  assert.equal((await req(`/api/restaurantes/${p.id}/faturas`, { corpo: { referencia: '2026-01', valor: 90 } })).status, 409);
+  /* editar e cancelar */
+  assert.equal((await req(`/api/faturas/${n1.json.id}`, { corpo: { valor: 80, vencimento: '2030-06-12' }, metodo: 'PUT' })).status, 200);
+  const jan = (await req('/api/tudo')).json.restaurantes.find((x) => x.id === p.id).faturas.find((f) => f.referencia === '2026-01');
+  assert.equal((await req(`/api/faturas/${jan.id}/cancelar`, { corpo: { motivo: 'Mês de teste grátis' } })).status, 200);
+  const m = (await req('/api/restaurante/mensalidade', { chave: p.chave, semCookie: true })).json;
+  assert.ok(!m.faturas.some((f) => f.referencia === '2026-01'), 'cancelada não aparece para o restaurante');
+  const t = (await req('/api/tudo')).json.restaurantes.find((x) => x.id === p.id).faturas;
+  assert.equal(t.filter((f) => f.referencia === '2026-01').length, 1, 'a automática não recria a cancelada');
+  assert.equal(t.find((f) => f.referencia === '2026-01').situacao, 'cancelada');
+  /* relançar o mês cancelado reaproveita */
+  assert.equal((await req(`/api/restaurantes/${p.id}/faturas`, { corpo: { referencia: '2026-01', valor: 50 } })).status, 200);
+  /* editar o restaurante não mexe no valor da lançada à mão */
+  await req(`/api/restaurantes/${p.id}`, { corpo: { nome: 'Manual', valor: 300, inicio: '2026-01' }, metodo: 'PUT' });
+  const t2 = (await req('/api/tudo')).json.restaurantes.find((x) => x.id === p.id).faturas;
+  assert.equal(t2.find((f) => f.referencia === '2026-01').valor, 50);
+  assert.equal(t2.find((f) => f.referencia === '2030-06').valor, 80);
+  assert.equal(t2.find((f) => f.referencia === '2026-02').valor, 300);
+});

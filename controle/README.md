@@ -28,6 +28,12 @@ Situações: `em_aberto`, `vencida`, `em_analise`, `paga`. Respostas de erro: 40
 - Sem juros nem multa. Depois do vencimento fica só "Vencida".
 - Lembrete: 1 dia depois do vencimento, depois a cada 3 dias, no máximo 4 vezes. O botão Lembrar abre o WhatsApp com a mensagem pronta.
 
+## Fatura lançada à mão, editar e cancelar
+
+- **Lançar fatura** (`POST /api/restaurantes/:id/faturas` com `referencia`, `valor`, `vencimento`, `nota`): cria a fatura de um mês sem esperar a automática. Só existe uma fatura por restaurante e mês; se o mês já tem fatura (que não esteja cancelada), responde 409 com `fatura_id`. A automática usa `ON CONFLICT DO NOTHING`, então nunca cria outra para o mês lançado à mão. Fica marcada `origem = 'manual'`.
+- **Editar** (`PUT /api/faturas/:id`): valor, vencimento e anotação, só de fatura em aberto. Depois de editada vira manual e não muda mais quando o valor do restaurante muda.
+- **Cancelar** (`POST /api/faturas/:id/cancelar` com `motivo`): só em aberto. Some para o restaurante, a automática não recria; lançar o mês de novo reaproveita a fatura cancelada.
+
 ## Hospedagem (Render)
 
 - New › Web Service › repositório do Fomito

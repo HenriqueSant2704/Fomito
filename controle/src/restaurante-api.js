@@ -38,7 +38,7 @@ r.get('/mensalidade', async (req, res, next) => {
     await regras.gerarFaturas(rest.id);
     const rg = await regras.lerRegras();
     const { rows } = await db.query(
-      `SELECT ${COLUNAS} FROM faturas WHERE restaurante_id = $1 ORDER BY referencia DESC`, [rest.id]);
+      `SELECT ${COLUNAS} FROM faturas WHERE restaurante_id = $1 AND estado <> 'cancelada' ORDER BY referencia DESC`, [rest.id]);
     /* "valor" é o que ele paga agora (na promoção, o valor da promoção); "promocao" diz até quando e quanto fica depois */
     const fim = regras.fimPromocao(rest), mesAtual = regras.hoje().slice(0, 7);
     const naPromo = fim && mesAtual <= fim;
@@ -72,7 +72,7 @@ r.post('/faturas/:id/comprovante', express.json({ limit: '12mb' }), async (req, 
       [Number(req.params.id) || 0, req.restaurante.id, arquivo, String(nome || 'comprovante').slice(0, 120), tipo,
         data, observacao ? String(observacao).slice(0, 500) : null]);
     if (rows[0]) return res.json(regras.faturaParaRestaurante(rows[0]));
-    const { rows: ex } = await db.query('SELECT estado FROM faturas WHERE id = $1 AND restaurante_id = $2',
+    const { rows: ex } = await db.query(`SELECT estado FROM faturas WHERE id = $1 AND restaurante_id = $2 AND estado <> 'cancelada'`,
       [Number(req.params.id) || 0, req.restaurante.id]);
     if (!ex[0]) return res.status(404).json({ erro: 'Fatura não encontrada.' });
     res.status(409).json({ erro: ex[0].estado === 'paga' ? 'Esta fatura já está paga.' : 'Esta fatura já está em análise.' });
