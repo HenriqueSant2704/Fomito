@@ -490,7 +490,7 @@ function formFatura(rid, fid, refQuer) {
     return;
   }
   abrir(`${cab('Lançar fatura', 'Criar a mensalidade de um mês à mão, sem esperar a cobrança automática')}
-  <div class="campos"><div class="inteiro"><label class="rot" for="ffRest">Restaurante</label><select class="campo" id="ffRest">${D.restaurantes.map((x) => `<option value="${x.id}" ${x.id === r.id ? 'selected' : ''}>${esc(x.nome)}${x.ativo ? '' : ' (cancelado)'}</option>`).join('')}</select></div>
+  <div class="campos"><div class="inteiro"><label class="rot" for="ffRest">Restaurante</label><select class="campo" id="ffRest">${D.restaurantes.map((x) => `<option value="${x.id}" ${x.id === r.id ? 'selected' : ''} data-info="${x.ativo ? esc(x.cidade) : 'cancelado'}">${esc(x.nome)}</option>`).join('')}</select></div>
    <div><label class="rot" for="ffRef">Mês da fatura</label><select class="campo" id="ffRef"></select></div>
    <div><label class="rot" for="ffVal">Valor</label><input class="campo" id="ffVal" inputmode="decimal"></div>
    <div><label class="rot" for="ffVenc">Vencimento</label><input class="campo" type="date" id="ffVenc"></div>
@@ -508,7 +508,7 @@ function mesesDoForm(refQuer) {
   const tem = (ref) => r.faturas.find((x) => x.referencia === ref && x.situacao !== 'cancelada');
   const livre = ops.filter((m) => !tem(m));
   const escolha = refQuer && !tem(refQuer) ? refQuer : livre.find((m) => m >= atual) || livre[0];
-  $('#ffRef').innerHTML = ops.map((m) => { const x = tem(m); return `<option value="${m}" ${x ? 'disabled' : ''} ${m === escolha ? 'selected' : ''}>${nomeRef(m)}${x ? ' · já tem fatura (' + SIT[x.situacao].txt + ')' : ''}</option>`; }).join('');
+  $('#ffRef').innerHTML = ops.map((m) => { const x = tem(m); return `<option value="${m}" ${x ? 'disabled' : ''} ${m === escolha ? 'selected' : ''} data-info="${x ? 'já tem fatura · ' + SIT[x.situacao].txt : m === atual ? 'mês atual' : ''}">${nomeRef(m)}</option>`; }).join('');
   mesDoForm();
 }
 function mesDoForm() {
@@ -572,7 +572,7 @@ function reativarRest(id) {
   abrir(`${cab('Reativar restaurante', esc(r.nome))}
   <p class="suave" style="margin:6px 0 0">Volta para os ativos e as faturas voltam a ser criadas sozinhas. Os meses em que ficou cancelado não viram fatura.</p>
   <label class="rot" for="raDesde">Primeira fatura depois de reativar</label>
-  <select class="campo" id="raDesde">${ops.map((o) => `<option value="${o}">${nomeRef(o)} (vence ${br(vencDe(o))}, ${brl(valorDoMes(r, o))})</option>`).join('')}</select>
+  <select class="campo" id="raDesde">${ops.map((o) => `<option value="${o}" data-info="vence ${br(vencDe(o))} · ${brl(valorDoMes(r, o))}">${nomeRef(o)}</option>`).join('')}</select>
   <div class="erro" id="raErro"></div>
   <div class="pe"><button class="btn" data-fechar>Voltar</button><button class="btn pri" id="confReat" data-id="${r.id}">Reativar</button></div>`);
 }
