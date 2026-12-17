@@ -288,15 +288,25 @@ r.put('/faturas/:id', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-/* Cancelar uma fatura em aberto: some para o restaurante e a automática não cria outra do mesmo mês */
+/* Cancelar uma fatura em aberto: some para o restaurante e a automática não cria outra do mesmo mês.
+   Fatura PAGA (17/12, ex.: pagamento de teste) também pode, mas pede a senha de quem está entrado e sai do total recebido. */
 r.post('/faturas/:id/cancelar', async (req, res, next) => {
   try {
     const motivo = String(req.body?.motivo || '').trim().slice(0, 300);
     if (!motivo) return res.status(400).json({ erro: 'Escreva o motivo do cancelamento.' });
+    const id = Number(req.params.id) || 0;
+    const { rows: ex } = await db.query('SELECT estado FROM faturas WHERE id = $1', [id]);
+    const paga = ex[0]?.estado === 'paga';
+    if (paga) {
+      const { rows: us } = await db.query('SELECT senha_hash FROM usuarios WHERE id = $1', [req.usuario.id]);
+      if (!req.body?.senha || !us[0] || !(await bcrypt.compare(String(req.body.senha).slice(0, 200), us[0].senha_hash)))
+        return res.status(400).json({ erro: 'Para cancelar uma fatura paga, digite a sua senha (a de entrar no controle).', pede_senha: true });
+    }
     const { rows } = await db.query(
-      `UPDATE faturas SET estado='cancelada', cancelada_em=now(), cancelada_por=$2, cancelada_motivo=$3 WHERE id=$1 AND estado='aberta' RETURNING id`,
-      [Number(req.params.id) || 0, req.usuario.nome, motivo]);
-    if (!rows[0]) return res.status(409).json({ erro: 'Só dá para cancelar fatura em aberto.' });
+      `UPDATE faturas SET estado='cancelada', cancelada_em=now(), cancelada_por=$2, cancelada_motivo=$3 WHERE id=$1 AND estado=$4 RETURNING id`,
+      [id, req.usuario.nome, paga ? motivo + ' (estava paga)' : motivo, paga ? 'paga' : 'aberta']);
+    if (!rows[0]) return res.status(409).json({ erro: 'Só dá para cancelar fatura em aberto, vencida ou paga. Em análise: confirme ou recuse antes.' });
+    if (paga) console.log(`Fatura paga ${id} cancelada por ${req.usuario.nome}: ${motivo}`);
     res.json({ ok: true });
   } catch (e) { next(e); }
 });

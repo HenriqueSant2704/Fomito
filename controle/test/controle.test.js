@@ -312,3 +312,21 @@ test('marcar como paga por nós: comprovante obrigatório e de verdade; o restau
   /* outras gravações continuam com o limite de 100 kb */
   assert.equal((await req(`/api/restaurantes/${k.id}/faturas`, { corpo: { referencia: '2030-01', valor: 10, nota: 'x'.repeat(200 * 1024) } })).status, 413);
 });
+
+test('cancelar fatura paga (pagamento de teste): pede a senha, sai do recebido e some para o restaurante', async () => {
+  const k = (await req('/api/restaurantes', { corpo: { nome: 'Teste Pago', valor: 70, inicio: '2026-04' } })).json;
+  const f = (await req('/api/restaurante/mensalidade', { chave: k.chave, semCookie: true })).json.faturas.at(-1);
+  await req(`/api/faturas/${f.id}/pagar`, { corpo: { nome: 'p.png', tipo: 'image/png', arquivo_base64: PNG, data_pagamento: '2026-04-04' } });
+  const sem = await req(`/api/faturas/${f.id}/cancelar`, { corpo: { motivo: 'Pagamento de teste' } });
+  assert.equal(sem.status, 400); assert.equal(sem.json.pede_senha, true);
+  assert.equal((await req(`/api/faturas/${f.id}/cancelar`, { corpo: { motivo: 'Pagamento de teste', senha: 'errada' } })).status, 400);
+  assert.equal((await req(`/api/faturas/${f.id}/cancelar`, { corpo: { motivo: 'Pagamento de teste', senha: 'senha789' } })).status, 200);
+  const ft = (await req('/api/tudo')).json.restaurantes.find((x) => x.id === k.id).faturas.find((x) => x.id === f.id);
+  assert.equal(ft.situacao, 'cancelada'); assert.match(ft.cancelada_motivo, /estava paga/);
+  const fr = (await req('/api/restaurante/mensalidade', { chave: k.chave, semCookie: true })).json.faturas;
+  assert.ok(!fr.some((x) => x.id === f.id), 'o restaurante não vê mais');
+  /* em análise continua sem poder cancelar */
+  const f2 = fr.find((x) => x.situacao !== 'paga');
+  await req(`/api/restaurante/faturas/${f2.id}/comprovante`, { corpo: { nome: 'p.png', tipo: 'image/png', arquivo_base64: PNG, data_pagamento: '2026-05-01' }, chave: k.chave, semCookie: true });
+  assert.equal((await req(`/api/faturas/${f2.id}/cancelar`, { corpo: { motivo: 'x', senha: 'senha789' } })).status, 409);
+});

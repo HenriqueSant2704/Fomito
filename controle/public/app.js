@@ -458,6 +458,7 @@ function abrirFatura(id) {
   if (st === 'em_analise') botoes = `<button class="btn ok" data-ok="${f.id}">${svg('ok', 2.4)}Confirmar pagamento</button><button class="btn nao" data-rec="${f.id}">Recusar</button>`;
   else if (st === 'vencida') botoes = `<button class="btn ok" data-pagar="${f.id}">${svg('ok', 2.4)}Marcar como paga</button><button class="btn zap" data-lemb="${f.id}">${svg('zap')}Lembrar</button><button class="btn" data-editfat="${f.id}">${svg('editar')}Editar</button><button class="btn nao" data-cancfat="${f.id}">Cancelar fatura</button>`;
   else if (st === 'em_aberto') botoes = `<button class="btn ok" data-pagar="${f.id}">${svg('ok', 2.4)}Marcar como paga</button><button class="btn" data-editfat="${f.id}">${svg('editar')}Editar</button><button class="btn nao" data-cancfat="${f.id}">Cancelar fatura</button>`;
+  else if (st === 'paga') botoes = `<button class="btn nao" data-cancfat="${f.id}">Cancelar fatura paga</button>`;
   else if (st === 'cancelada') botoes = `<button class="btn pri" data-lancar="${f.r.id}" data-ref="${f.referencia}">${svg('mais', 2.2)}Lançar este mês de novo</button>`;
   GV.innerHTML = `<div class="gaveta__cab"><div style="flex:1"><small>FOM-${f.referencia} · ${esc(f.r.nome)}</small><h2>Mensalidade de ${nomeRef(f.referencia)}</h2>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">${selo(f)}${falta(f)}${f.origem === 'manual' ? '<span class="tag manual">Lançada à mão</span>' : ''}${f.r.promo_valor && f.valor === f.r.promo_valor && fimPromo(f.r) && f.referencia <= fimPromo(f.r) ? '<span class="tag promo">Promoção</span>' : ''}</div></div>
@@ -563,11 +564,15 @@ function marcarPaga(id) {
   <div class="pe"><button class="btn" data-fechar>Voltar</button><button class="btn ok" id="confPagar" data-id="${f.id}">${svg('ok', 2.4)}Marcar como paga</button></div>`);
 }
 const lerArquivo = (arq) => new Promise((ok, falha) => { const l = new FileReader(); l.onload = () => ok(l.result); l.onerror = () => falha(new Error('Não deu para ler o arquivo.')); l.readAsDataURL(arq); });
+const MOTIVOS_CANC_PAGA = ['Pagamento de teste', 'Marcada como paga por engano', 'O dinheiro foi devolvido ao restaurante'];
 function cancelarFat(id) {
-  const f = acharF(id);
-  abrir(`${cab('Cancelar fatura', esc(f.r.nome) + ' · ' + nomeRef(f.referencia) + ' · ' + brl(f.valor))}
-  <p class="suave" style="margin:6px 0 0">A fatura some da página Mensalidade do restaurante e a cobrança automática não cria outra deste mês. Se precisar, dá para lançar o mês de novo à mão.</p>
-  ${escolhas(MOTIVOS_CANC, 'Escreva o motivo (só vocês veem)')}
+  const f = acharF(id), paga = f.situacao === 'paga';
+  abrir(`${cab(paga ? 'Cancelar fatura paga' : 'Cancelar fatura', esc(f.r.nome) + ' · ' + nomeRef(f.referencia) + ' · ' + brl(f.valor))}
+  ${paga ? `<div class="aviso vm" style="margin-top:8px">${svg('alerta')}<span>Esta fatura está <b>paga</b>. Cancelando, os ${brl(f.valor)} saem do total recebido, a fatura some da página do restaurante e a cobrança automática não cria outra deste mês. Use para pagamento de teste ou lançado por engano.</span></div>`
+    : `<p class="suave" style="margin:6px 0 0">A fatura some da página Mensalidade do restaurante e a cobrança automática não cria outra deste mês. Se precisar, dá para lançar o mês de novo à mão.</p>`}
+  ${escolhas(paga ? MOTIVOS_CANC_PAGA : MOTIVOS_CANC, 'Escreva o motivo (só vocês veem)')}
+  ${paga ? `<label class="rot" for="cfSenha" style="margin-top:12px">Sua senha (a de entrar no controle)</label><input class="campo" type="password" id="cfSenha" autocomplete="current-password">` : ''}
+  <div class="erro" id="cfErro"></div>
   <div class="pe"><button class="btn" data-fechar>Voltar</button><button class="btn nao" id="confCanc" data-id="${f.id}">Cancelar fatura</button></div>`);
 }
 const MOTIVOS_REST = ['Parou de usar o Fomito', 'Fechou o restaurante', 'Trocou de sistema', 'Não pagou as mensalidades'];
@@ -694,7 +699,13 @@ document.addEventListener('click', (e) => {
   }
   if (b.id === 'confCanc') {
     const mot = motivoEscolhido(); if (!mot) { $('#motOutro').focus(); return; }
-    return fazer(b, async () => { await api(`/faturas/${d.id}/cancelar`, { motivo: mot }); fechar(); await carregar(); toast('Fatura cancelada. Ela sumiu da página do restaurante.'); });
+    const senha = $('#cfSenha')?.value;
+    if ($('#cfSenha') && !senha) { $('#cfErro').textContent = 'Digite a sua senha para cancelar uma fatura paga.'; $('#cfSenha').focus(); return; }
+    return fazer(b, async () => {
+      try { await api(`/faturas/${d.id}/cancelar`, { motivo: mot, senha }); }
+      catch (err) { $('#cfErro').textContent = err.message; return; }
+      fechar(); await carregar(); toast(senha ? 'Fatura paga cancelada. Saiu do total recebido e da página do restaurante.' : 'Fatura cancelada. Ela sumiu da página do restaurante.');
+    });
   }
   if (b.id === 'confCancRest') {
     const mot = motivoEscolhido(); if (!mot) { $('#motOutro').focus(); return; }
@@ -755,6 +766,7 @@ document.addEventListener('input', (e) => {
   if (e.target.id === 'busca') { busca = e.target.value; const p = e.target.selectionStart; render(); const n = $('#busca'); n.focus(); n.setSelectionRange(p, p); }
   if (e.target.id === 'buscaG') buscaGeral(e.target.value);
   if (e.target.id === 'aTexto') previa();
+  if (e.target.id === 'cfSenha') $('#cfErro').textContent = '';
   if (['aPix', 'aConta'].includes(e.target.id)) mostrarSenhaPix();
   if (['fVal', 'fPromoVal'].includes(e.target.id)) previaPromo();
 });

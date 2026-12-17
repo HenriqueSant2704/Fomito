@@ -40,6 +40,10 @@ Situações: `em_aberto`, `vencida`, `em_analise`, `paga`. Respostas de erro: 40
 - **Reativar** (`POST /api/restaurantes/:id/reativar` com `desde` = AAAA-MM): volta a cobrar a partir desse mês (`cobrar_desde`); os meses em que ficou cancelado não viram fatura, e as canceladas junto desse mês em diante voltam a valer.
 - Editar os dados não muda mais se o restaurante está ativo.
 
+## Cancelar fatura paga (17/12)
+
+Na fatura paga, "Cancelar fatura paga": para pagamento de teste ou lançado por engano. Pede o motivo e a senha de quem está entrado. Os valores saem do total recebido, a fatura some da página do restaurante e a cobrança automática não cria outra do mesmo mês (dá para lançar o mês de novo à mão). Fatura em análise não cancela: confirme ou recuse antes.
+
 ## Atualiza sozinho (17/12)
 
 A tela busca as novidades a cada 20 segundos e ao voltar para a aba. Comprovante novo mostra um aviso ("Chegou comprovante de ...") e o número de comprovantes esperando aparece na aba do navegador, ex.: "(2) Fomito · Controle de mensalidades". Não atualiza com janela aberta, enquanto alguém digita ou na tela Regras da cobrança.
