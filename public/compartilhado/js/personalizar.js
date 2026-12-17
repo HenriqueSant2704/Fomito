@@ -105,7 +105,7 @@ window.Fomito = window.Fomito || {};
         ${(p.ingredientes || []).length ? `
           <div class="pilha gap-6">
             <span class="rotulo" ${podeTirar.length ? `title="Toque nos ingredientes que o cliente não deseja"` : ""}>Ingredientes</span>
-            <div class="personalizar__ingredientes">${p.ingredientes.map((i) => fixos.includes(i)
+            <div class="personalizar__ingredientes">${[...p.ingredientes].sort((a, b) => b.length - a.length).map((i) => fixos.includes(i)
               ? `<span class="ingrediente-p ingrediente-p--fixo">${esc(i)}</span>`
               : `<button type="button" class="ingrediente-p" data-p-ing="${esc(i)}" aria-pressed="false">${esc(i)}</button>`).join("")}</div>
           </div>` : ""}
