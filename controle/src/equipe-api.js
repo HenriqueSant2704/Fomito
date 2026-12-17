@@ -5,14 +5,17 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const db = require('./banco');
 const regras = require('./regras');
-const { novaChave, TIPOS: TIPOS_COMP } = require('./restaurante-api');
+const { novaChave, TIPOS: TIPOS_COMP, confere, LIMITE: LIMITE_COMP } = require('./restaurante-api');
 
 const r = express.Router();
 const SEGREDO = () => process.env.JWT_SECRET;
 const COOKIE = 'controle_sessao';
 const OPCOES = { httpOnly: true, sameSite: 'strict', secure: process.env.NODE_ENV === 'production', maxAge: 12 * 3600e3 };
 
-r.use(express.json({ limit: '100kb' }));
+/* Corpo até 100 kb; só "Marcar como paga" (leva o comprovante) aceita mais, e só depois do login (lá embaixo) */
+const PAGAR = /^\/faturas\/\d+\/pagar\/?$/;
+const jsonPadrao = express.json({ limit: '100kb' }), jsonComprovante = express.json({ limit: '12mb' });
+r.use((req, res, next) => (req.method === 'POST' && PAGAR.test(req.path) ? next() : jsonPadrao(req, res, next)));
 /* Só aceita gravação em JSON vinda da própria tela (protege contra formulário de outro site) */
 r.use((req, res, next) => {
   if (req.method !== 'GET' && !req.is('application/json')) return res.status(403).json({ erro: 'Requisição recusada.' });
@@ -99,7 +102,7 @@ r.get('/tudo', async (req, res, next) => {
     const [rests, fats, recs, lembs] = await Promise.all([
       db.query('SELECT id, nome, cidade, responsavel, whatsapp, valor, promo_valor, promo_meses, dia_vencimento, inicio, ativo, chave_fim, cancelado_em, cancelado_por, cancelado_motivo, cobrar_desde FROM restaurantes ORDER BY nome'),
       db.query(`SELECT id, restaurante_id, referencia, vencimento, valor, estado, data_pagamento, observacao, enviado_em,
-                  confirmado_em, confirmado_por, recusa_motivo, comprovante_nome, comprovante_tipo, origem, criado_em, criado_por, nota,
+                  confirmado_em, confirmado_por, recusa_motivo, comprovante_nome, comprovante_tipo, pago_por_nos, origem, criado_em, criado_por, nota,
                   cancelada_em, cancelada_por, cancelada_motivo, cancelada_junto FROM faturas ORDER BY referencia`),
       db.query('SELECT fatura_id, motivo, por, em FROM recusas ORDER BY em'),
       db.query('SELECT fatura_id, por, em FROM lembretes ORDER BY em'),
@@ -331,6 +334,30 @@ r.post('/faturas/:id/recusar', async (req, res, next) => {
       [Number(req.params.id) || 0, motivo]);
     if (!rows[0]) return res.status(409).json({ erro: 'Esta fatura não está esperando conferência.' });
     await db.query('INSERT INTO recusas (fatura_id, motivo, por) VALUES ($1,$2,$3)', [rows[0].id, motivo, req.usuario.nome]);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+/* Marcar como paga por nós (17/12): o restaurante pagou e não mandou o comprovante. Vocês conferem no banco e
+   anexam o comprovante (obrigatório). Só para fatura em aberto ou vencida; em análise usa Confirmar. */
+r.post('/faturas/:id/pagar', jsonComprovante, async (req, res, next) => {
+  try {
+    const { nome, tipo, arquivo_base64, data_pagamento, observacao } = req.body || {};
+    if (!TIPOS_COMP.includes(tipo)) return res.status(400).json({ erro: 'Anexe o comprovante: uma foto (JPG, PNG) ou um PDF.' });
+    if (!arquivo_base64 || typeof arquivo_base64 !== 'string') return res.status(400).json({ erro: 'Anexe o comprovante do pagamento.' });
+    const arquivo = Buffer.from(arquivo_base64.replace(/^data:[^,]*,/, ''), 'base64');
+    if (!arquivo.length) return res.status(400).json({ erro: 'O comprovante veio vazio.' });
+    if (arquivo.length > LIMITE_COMP) return res.status(413).json({ erro: 'O comprovante passa de 8 MB.' });
+    if (!confere(arquivo, tipo)) return res.status(400).json({ erro: 'O arquivo não parece ser uma foto ou um PDF.' });
+    if (!dataValida(data_pagamento)) return res.status(400).json({ erro: 'Informe a data em que o pagamento caiu.' });
+    if (data_pagamento > regras.hoje()) return res.status(400).json({ erro: 'A data do pagamento não pode ser no futuro.' });
+    const { rows } = await db.query(
+      `UPDATE faturas SET estado='paga', pago_por_nos=true, comprovante=$2, comprovante_nome=$3, comprovante_tipo=$4, data_pagamento=$5,
+         nota=COALESCE($6, nota), confirmado_em=now(), confirmado_por=$7, recusa_motivo=NULL
+       WHERE id=$1 AND estado='aberta' RETURNING id`,
+      [Number(req.params.id) || 0, arquivo, String(nome || 'comprovante').slice(0, 120), tipo, data_pagamento,
+        observacao ? String(observacao).trim().slice(0, 300) || null : null, req.usuario.nome]);
+    if (!rows[0]) return res.status(409).json({ erro: 'Só dá para marcar como paga uma fatura em aberto ou vencida. Se o restaurante já mandou o comprovante, use Confirmar.' });
     res.json({ ok: true });
   } catch (e) { next(e); }
 });

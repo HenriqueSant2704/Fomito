@@ -85,6 +85,8 @@ ALTER TABLE faturas ADD COLUMN IF NOT EXISTS cancelada_em TIMESTAMPTZ;
 ALTER TABLE faturas ADD COLUMN IF NOT EXISTS cancelada_por TEXT;
 ALTER TABLE faturas ADD COLUMN IF NOT EXISTS cancelada_motivo TEXT;
 ALTER TABLE faturas ADD COLUMN IF NOT EXISTS cancelada_junto BOOLEAN NOT NULL DEFAULT false;
+-- Pagamento lançado por nós (17/12): o restaurante pagou e não mandou o comprovante; quem lançou fica anotado
+ALTER TABLE faturas ADD COLUMN IF NOT EXISTS pago_por_nos BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE faturas DROP CONSTRAINT IF EXISTS faturas_estado_check;
 ALTER TABLE faturas ADD CONSTRAINT faturas_estado_check CHECK (estado IN ('aberta','analise','paga','cancelada'));
 CREATE TABLE IF NOT EXISTS recusas (

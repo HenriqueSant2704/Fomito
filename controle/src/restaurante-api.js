@@ -100,4 +100,4 @@ r.get('/faturas/:id/comprovante', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-module.exports = { router: r, novaChave, hashDaChave, TIPOS };
+module.exports = { router: r, novaChave, hashDaChave, TIPOS, confere, LIMITE };

@@ -40,6 +40,10 @@ Situações: `em_aberto`, `vencida`, `em_analise`, `paga`. Respostas de erro: 40
 - **Reativar** (`POST /api/restaurantes/:id/reativar` com `desde` = AAAA-MM): volta a cobrar a partir desse mês (`cobrar_desde`); os meses em que ficou cancelado não viram fatura, e as canceladas junto desse mês em diante voltam a valer.
 - Editar os dados não muda mais se o restaurante está ativo.
 
+## Marcar como paga por vocês (17/12)
+
+Na fatura em aberto ou vencida, "Marcar como paga": para quando o restaurante pagou e esqueceu de mandar o comprovante. Confira no extrato do banco, anexe o comprovante (obrigatório, foto ou PDF de verdade, até 8 MB), a data em que o Pix caiu (não pode ser no futuro) e, se quiser, uma anotação. A fatura fica Paga na hora, com "lançado por <nome>" no histórico, e o restaurante vê Paga e o comprovante. Fatura em análise continua com Confirmar.
+
 ## Dia do vencimento de cada restaurante (17/12)
 
 Em Editar restaurante, "Dia do vencimento" (1 a 28). "Padrão" segue o dia das Regras da cobrança. Mudar o dia vale só para as faturas que ainda vão nascer: as que já apareceram continuam com a data delas. A fatura nova continua aparecendo X dias antes (regra "A fatura aparece"), contados do dia novo. O painel do restaurante mostra "Todo dia N" com o dia dele.

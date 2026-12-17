@@ -173,7 +173,9 @@ function eventos(fs, comNome) {
     else if (f.criado_em) ev.push({ em: f.criado_em, c: '', i: 'doc', t: `Fatura de ${ref} criada`, s: `${de}${brl(f.valor)} · pela cobrança automática`, f, auto: true });
     f.recusas.forEach((x) => ev.push({ em: x.em, c: 'vermelho', i: 'x', t: `Comprovante de ${ref} recusado`, s: `${de}${x.motivo} · por ${x.por}`, f }));
     if (f.enviado_em) ev.push({ em: f.enviado_em, c: 'azul', i: 'clip', t: `Comprovante de ${ref} enviado`, s: `${de}pelo restaurante${f.data_pagamento ? ', diz que pagou em ' + br(f.data_pagamento) : ''}`, f });
-    if (f.confirmado_em) ev.push({ em: f.confirmado_em, c: 'verde', i: 'ok', t: `Pagamento de ${ref} confirmado`, s: `${de}${brl(f.valor)} · por ${f.confirmado_por}`, f });
+    if (f.confirmado_em) ev.push(f.pago_por_nos
+      ? { em: f.confirmado_em, c: 'verde', i: 'ok', t: `Pagamento de ${ref} lançado por vocês`, s: `${de}${brl(f.valor)} · pago em ${br(f.data_pagamento)} · comprovante anexado por ${f.confirmado_por}`, f }
+      : { em: f.confirmado_em, c: 'verde', i: 'ok', t: `Pagamento de ${ref} confirmado`, s: `${de}${brl(f.valor)} · por ${f.confirmado_por}`, f });
     f.lembretes.forEach((x) => ev.push({ em: x.em, c: 'whats', i: 'zap', t: `Lembrete de ${ref} no WhatsApp`, s: `${de}por ${x.por}`, f }));
     if (f.cancelada_em) ev.push({ em: f.cancelada_em, c: 'cinza', i: 'cancel', t: `Fatura de ${ref} cancelada`, s: `${de}${f.cancelada_motivo || ''} · por ${f.cancelada_por}`, f });
   }
@@ -443,19 +445,19 @@ function abrirFatura(id) {
   const etapa = (n, txt, sub, cls) => `<div class="etapa ${cls}"><i>${cls === 'feita' ? svg('ok', 3) : cls === 'erro' ? svg('x', 3) : n}</i><b>${txt}</b>${sub ? `<span>${sub}</span>` : ''}</div>`;
   const etapas = st === 'cancelada' ? '' : `<div class="etapas">
     ${etapa(1, f.origem === 'manual' ? 'Lançada' : 'Criada', br(dia(f.criado_em)), 'feita')}
-    ${etapa(2, 'Comprovante', f.enviado_em ? br(dia(f.enviado_em)) : '', f.enviado_em || st === 'paga' ? (recusada ? 'erro' : 'feita') : 'agora')}
+    ${etapa(2, 'Comprovante', f.enviado_em ? br(dia(f.enviado_em)) : f.pago_por_nos ? 'anexado por vocês' : '', f.enviado_em || st === 'paga' ? (recusada ? 'erro' : 'feita') : 'agora')}
     ${etapa(3, 'Conferência', st === 'paga' ? br(dia(f.confirmado_em)) : recusada ? 'recusado' : '', st === 'paga' ? 'feita' : st === 'em_analise' ? 'agora' : recusada ? 'erro' : '')}
     ${etapa(4, 'Paga', st === 'paga' ? br(f.data_pagamento) : '', st === 'paga' ? 'feita' : '')}</div>`;
   const dadosF = [
     ['Restaurante', esc(f.r.nome), esc(f.r.cidade)],
     ['Vencimento', br(f.vencimento), st === 'em_aberto' ? 'faltam ' + plural(dias(D.hoje, f.vencimento), 'dia', 'dias') : st === 'vencida' ? 'há ' + plural(dias(f.vencimento, D.hoje), 'dia', 'dias') : ''],
     [f.origem === 'manual' ? 'Lançada à mão' : 'Criada', br(dia(f.criado_em)), f.origem === 'manual' ? (f.criado_por ? 'por ' + esc(f.criado_por) : '') : 'pela cobrança automática'],
-    ['Pagamento', st === 'paga' ? br(f.data_pagamento) : st === 'em_analise' ? 'Em análise' : '—', st === 'paga' ? 'confirmado por ' + esc(f.confirmado_por) : st === 'em_analise' ? 'diz que pagou em ' + br(f.data_pagamento) : ''],
+    ['Pagamento', st === 'paga' ? br(f.data_pagamento) : st === 'em_analise' ? 'Em análise' : '—', st === 'paga' ? (f.pago_por_nos ? 'lançado por ' + esc(f.confirmado_por) + ' (o restaurante não enviou)' : 'confirmado por ' + esc(f.confirmado_por)) : st === 'em_analise' ? 'diz que pagou em ' + br(f.data_pagamento) : ''],
   ];
   let botoes = '';
   if (st === 'em_analise') botoes = `<button class="btn ok" data-ok="${f.id}">${svg('ok', 2.4)}Confirmar pagamento</button><button class="btn nao" data-rec="${f.id}">Recusar</button>`;
-  else if (st === 'vencida') botoes = `<button class="btn zap" data-lemb="${f.id}">${svg('zap')}Lembrar</button><button class="btn" data-editfat="${f.id}">${svg('editar')}Editar</button><button class="btn nao" data-cancfat="${f.id}">Cancelar fatura</button>`;
-  else if (st === 'em_aberto') botoes = `<button class="btn" data-editfat="${f.id}">${svg('editar')}Editar</button><button class="btn nao" data-cancfat="${f.id}">Cancelar fatura</button>`;
+  else if (st === 'vencida') botoes = `<button class="btn ok" data-pagar="${f.id}">${svg('ok', 2.4)}Marcar como paga</button><button class="btn zap" data-lemb="${f.id}">${svg('zap')}Lembrar</button><button class="btn" data-editfat="${f.id}">${svg('editar')}Editar</button><button class="btn nao" data-cancfat="${f.id}">Cancelar fatura</button>`;
+  else if (st === 'em_aberto') botoes = `<button class="btn ok" data-pagar="${f.id}">${svg('ok', 2.4)}Marcar como paga</button><button class="btn" data-editfat="${f.id}">${svg('editar')}Editar</button><button class="btn nao" data-cancfat="${f.id}">Cancelar fatura</button>`;
   else if (st === 'cancelada') botoes = `<button class="btn pri" data-lancar="${f.r.id}" data-ref="${f.referencia}">${svg('mais', 2.2)}Lançar este mês de novo</button>`;
   GV.innerHTML = `<div class="gaveta__cab"><div style="flex:1"><small>FOM-${f.referencia} · ${esc(f.r.nome)}</small><h2>Mensalidade de ${nomeRef(f.referencia)}</h2>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">${selo(f)}${falta(f)}${f.origem === 'manual' ? '<span class="tag manual">Lançada à mão</span>' : ''}${f.r.promo_valor && f.valor === f.r.promo_valor && fimPromo(f.r) && f.referencia <= fimPromo(f.r) ? '<span class="tag promo">Promoção</span>' : ''}</div></div>
@@ -547,6 +549,20 @@ function recusar(id) {
   ${escolhas(MOTIVOS, 'Escreva o motivo para o restaurante')}
   <div class="pe"><button class="btn" data-fechar>Voltar</button><button class="btn nao" id="confRec" data-id="${f.id}">Recusar comprovante</button></div>`);
 }
+/* Marcar como paga por vocês (17/12): o restaurante pagou e esqueceu de mandar o comprovante */
+function marcarPaga(id) {
+  const f = acharF(id);
+  abrir(`${cab('Marcar como paga', esc(f.r.nome) + ' · ' + nomeRef(f.referencia) + ' · ' + brl(f.valor))}
+  <div class="aviso am" style="margin-top:8px">${svg('alerta')}<span>Use quando o restaurante pagou e não mandou o comprovante. Confira antes no extrato do banco que o Pix caiu.</span></div>
+  <div class="campos" style="margin-top:14px">
+   <div class="inteiro"><label class="rot" for="mpArq">Comprovante (obrigatório)</label><input class="campo" type="file" id="mpArq" accept="image/jpeg,image/png,image/webp,application/pdf">
+    <small class="fraco">Foto (JPG, PNG) ou PDF, até 8 MB.</small></div>
+   <div><label class="rot" for="mpData">Data em que o pagamento caiu</label><input class="campo" type="date" id="mpData" value="${D.hoje}" max="${D.hoje}"></div>
+   <div><label class="rot" for="mpNota">Anotação (só vocês veem)</label><input class="campo" id="mpNota" maxlength="300" placeholder="Ex.: Pix caiu e ele esqueceu de mandar"></div></div>
+  <div class="erro" id="mpErro"></div>
+  <div class="pe"><button class="btn" data-fechar>Voltar</button><button class="btn ok" id="confPagar" data-id="${f.id}">${svg('ok', 2.4)}Marcar como paga</button></div>`);
+}
+const lerArquivo = (arq) => new Promise((ok, falha) => { const l = new FileReader(); l.onload = () => ok(l.result); l.onerror = () => falha(new Error('Não deu para ler o arquivo.')); l.readAsDataURL(arq); });
 function cancelarFat(id) {
   const f = acharF(id);
   abrir(`${cab('Cancelar fatura', esc(f.r.nome) + ' · ' + nomeRef(f.referencia) + ' · ' + brl(f.valor))}
@@ -626,7 +642,7 @@ async function fazer(botao, fn) {
 function ir(r) { if (location.hash.slice(1) === r) { aplicarRota(); return; } location.hash = r; }
 
 document.addEventListener('click', (e) => {
-  const b = e.target.closest('[data-ir],[data-filtro],[data-filtrof],[data-aba],[data-fat],[data-fgav],[data-conf],[data-csel],[data-ok],[data-rec],[data-zoom],[data-lemb],[data-editar],[data-chave],[data-tag],[data-lancar],[data-editfat],[data-cancfat],[data-cancrest],[data-reatrest],#confCancRest,#confReat,#novo,#confRec,#confCanc,#envLemb,#salvarRest,#salvarFat,#salvarR,#copiarChave,#trocarSenha,#sair');
+  const b = e.target.closest('[data-ir],[data-filtro],[data-filtrof],[data-aba],[data-fat],[data-fgav],[data-conf],[data-csel],[data-ok],[data-rec],[data-zoom],[data-lemb],[data-editar],[data-chave],[data-tag],[data-lancar],[data-editfat],[data-cancfat],[data-pagar],#confPagar,[data-cancrest],[data-reatrest],#confCancRest,#confReat,#novo,#confRec,#confCanc,#envLemb,#salvarRest,#salvarFat,#salvarR,#copiarChave,#trocarSenha,#sair');
   if (!$('#buscaG')?.contains(e.target) && !e.target.closest('#buscaRes')) $('#buscaRes')?.classList.add('oculto');
   if (!b || !D) return;
   const d = b.dataset;
@@ -645,6 +661,7 @@ document.addEventListener('click', (e) => {
   if (d.lancar != null) return formFatura(+d.lancar || (rota.startsWith('r-') ? +rota.slice(2) : 0), 0, d.ref);
   if (d.editfat) return formFatura(0, d.editfat);
   if (d.cancfat) return cancelarFat(d.cancfat);
+  if (d.pagar) return marcarPaga(d.pagar);
   if (d.cancrest) return cancelarRest(d.cancrest);
   if (d.reatrest) return reativarRest(d.reatrest);
   if (d.tag) { const t = $('#aTexto'), p = t.selectionStart ?? t.value.length; t.value = t.value.slice(0, p) + d.tag + t.value.slice(p); t.focus(); previa(); return; }
@@ -659,6 +676,21 @@ document.addEventListener('click', (e) => {
   if (b.id === 'confRec') {
     const mot = motivoEscolhido(); if (!mot) { $('#motOutro').focus(); return; }
     return fazer(b, async () => { await api(`/faturas/${d.id}/recusar`, { motivo: mot }); fechar(); await carregar(); toast('Comprovante recusado. O restaurante vê o motivo e pode enviar outro.'); });
+  }
+  if (b.id === 'confPagar') {
+    const arq = $('#mpArq').files[0], erro = $('#mpErro'), f = acharF(d.id);
+    erro.textContent = '';
+    if (!arq) { erro.textContent = 'Anexe o comprovante do pagamento.'; $('#mpArq').focus(); return; }
+    if (!['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(arq.type)) { erro.textContent = 'O comprovante precisa ser uma foto (JPG, PNG) ou um PDF.'; return; }
+    if (arq.size > 8 * 1024 * 1024) { erro.textContent = 'O comprovante passa de 8 MB.'; return; }
+    if (!$('#mpData').value) { erro.textContent = 'Informe a data em que o pagamento caiu.'; return; }
+    return fazer(b, async () => {
+      try {
+        const dados = await lerArquivo(arq);
+        await api(`/faturas/${d.id}/pagar`, { nome: arq.name, tipo: arq.type, arquivo_base64: dados, data_pagamento: $('#mpData').value, observacao: $('#mpNota').value.trim() });
+        fechar(); await carregar(); toast(`Marcada como paga. ${f.r.nome} já vê ${nomeRef(f.referencia)} como Paga.`);
+      } catch (err) { erro.textContent = err.message; }
+    });
   }
   if (b.id === 'confCanc') {
     const mot = motivoEscolhido(); if (!mot) { $('#motOutro').focus(); return; }
@@ -713,6 +745,7 @@ document.addEventListener('click', (e) => {
 J.addEventListener('change', (e) => {
   if (e.target.name === 'mot') { const o = $('#motOutro'); o.style.display = e.target.value === 'outro' ? 'block' : 'none'; if (e.target.value === 'outro') o.focus(); }
   if (e.target.id === 'ffRest') mesesDoForm();
+  if (e.target.id === 'mpArq') $('#mpErro').textContent = '';
   if (e.target.id === 'ffRef') mesDoForm();
   if (['fPromoMes', 'fIni'].includes(e.target.id)) previaPromo();
   if (e.target.id === 'fDia') previaDia();
