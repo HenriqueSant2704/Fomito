@@ -63,11 +63,8 @@ const tomPrazoMens = (f) => (f.sit === "Vencida" ? "vermelho" : f.tom === "laran
 const tagMens = (f) => `<span class="tag tag--${f.tom}">${f.sit}</span>`;
 
 /* Marca do Fomito: quadrado com o F (claro no menu escuro; roxo nos cartões brancos) */
-const marcaFomitoMens = (classe = "", claro = true) => `<svg class="${classe}" viewBox="0 0 64 64" aria-hidden="true">
-  <rect width="64" height="64" rx="18" fill="${claro ? "#fff" : "#4B2B8F"}"/>
-  <text x="31" y="46" text-anchor="middle" font-family="'Nunito', sans-serif" font-weight="900" font-size="38" fill="${claro ? "#4B2B8F" : "#fff"}">F</text>
-  <g stroke="#FF8A00" stroke-width="3.4" stroke-linecap="round"><path d="M46 8.5l.8 4.4"/><path d="M53.5 11.8l-3 3.2"/><path d="M56.5 19.5l-4.3.6"/></g>
-</svg>`;
+/* Logo do Fomito (16/12, arte do Miguel): chapéu de chef no quadrado branco */
+const marcaFomitoMens = (classe = "") => `<img class="marca-fomito ${classe}" src="/compartilhado/img/fomito-simbolo.png" alt="">`;
 
 /* ---------- Dados ---------- */
 async function carregarMensalidade({ forcar = false } = {}) {
@@ -194,7 +191,7 @@ function renderMensalidade() {
   }
 
   const planoHtml = `<section class="card painel-card mens-plano" aria-label="Seu plano">
-    <div class="mens-marca">${marcaFomitoMens("", false)}<div><b>${escMens(plano.nome)}</b><div class="fraco">Sistema de pedidos, mesas e caixa</div></div></div>
+    <div class="mens-marca">${marcaFomitoMens()}<div><b>${escMens(plano.nome)}</b><div class="fraco">Sistema de pedidos, mesas e caixa</div></div></div>
     <div class="mens-plano__valor">${moeda(plano.valor)} <small>por mês</small></div>
     ${plano.promocao ? `<div class="mens-promo">Promoção até ${mesMens(plano.promocao.ate)}. Depois, ${moeda(plano.promocao.valor_depois)} por mês.</div>` : ""}
     <dl>
