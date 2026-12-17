@@ -65,6 +65,8 @@ test('mensalidade: ponte com o controle central', async (t) => {
       const d = await m.obter();
       assert.equal(d.ligada, true);
       assert.equal(d.pix.nome, 'Equipe Santana');
+      assert.equal(d.restaurante.cancelado, false, 'sem a informação: não cancelado');
+      assert.equal(d.restaurante.cancelado_em, null);
       assert.equal(d.plano.dias_aviso, 10);
       assert.equal(d.faturas.length, 2);
       assert.equal(d.faturas[0].situacao, 'em_aberto');

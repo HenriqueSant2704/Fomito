@@ -2490,6 +2490,7 @@ button.vg-kpi:hover { border-color: var(--roxo-medio); }
 .fomito-conta[data-tom="laranja"] .fomito-conta__status { color: color-mix(in srgb, var(--laranja) 75%, white); }
 .fomito-conta[data-tom="vermelho"] .fomito-conta__status { color: color-mix(in srgb, var(--vermelho) 60%, white); }
 .fomito-conta[data-tom="vermelho"] { border-color: color-mix(in srgb, var(--vermelho) 50%, transparent); background: color-mix(in srgb, var(--vermelho) 12%, transparent); }
+.fomito-conta[data-tom="cinza"] .fomito-conta__status { color: rgba(255,255,255,.6); } /* plano cancelado (17/12) */
 .fomito-conta[data-tom="azul"] .fomito-conta__status { color: color-mix(in srgb, var(--azul) 45%, white); }
 
 /* Faixa no topo de todas as páginas (10 dias antes até constar pago) */
@@ -2528,6 +2529,7 @@ button.vg-kpi:hover { border-color: var(--roxo-medio); }
 .mens-caixa .ic { flex: none; margin-top: 2px; }
 .mens-caixa--azul { background: var(--azul-claro); border-color: color-mix(in srgb, var(--azul) 30%, white); color: var(--azul); }
 .mens-caixa--verde { background: var(--verde-claro); border-color: color-mix(in srgb, var(--verde) 35%, white); color: var(--verde-escuro); }
+.mens-caixa--cinza { background: var(--fundo); border-color: var(--borda); color: var(--texto-suave); }
 .mens-caixa--vermelho { background: var(--vermelho-claro); border-color: var(--vermelho-borda); color: var(--vermelho-escuro); }
 
 .mens-plano { display: flex; flex-direction: column; gap: 14px; }
