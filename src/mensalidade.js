@@ -87,7 +87,8 @@ function limpar(j) {
   const p = j?.plano || {}, x = j?.pix || {};
   return {
     ligada: true,
-    restaurante: { nome: texto(j?.restaurante?.nome, 80) },
+    /* Cancelado no controle (17/12): o campinho mostra "Cancelado"; o que ficou vencido continua para pagar */
+    restaurante: { nome: texto(j?.restaurante?.nome, 80), cancelado: j?.restaurante?.cancelado === true, cancelado_em: quando(j?.restaurante?.cancelado_em) },
     plano: {
       nome: texto(p.nome, 60) || 'Plano Fomito',
       valor: numero(p.valor),

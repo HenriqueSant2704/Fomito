@@ -52,6 +52,8 @@ const faturasMens = () => (mensDados?.faturas || []).map(faturaMens).sort((a, b)
 /** A fatura que importa agora: a mais antiga que ainda não está paga */
 const pendenteMens = () => faturasMens().filter((f) => f.sit !== "Paga").sort((a, b) => a.venc - b.venc)[0];
 const precisaAvisoMens = (f) => !!f && (f.sit === "Vencida" || (f.sit === "Em aberto" && f.faltam <= diasAvisoMens()));
+/** O plano foi cancelado no controle da equipe Fomito (17/12) */
+const canceladoMens = () => mensDados?.restaurante?.cancelado === true;
 const diasTexto = (n) => `${n} ${n === 1 ? "dia" : "dias"}`;
 function prazoMens(f) {
   if (f.sit === "Vencida") return `Vencida há ${diasTexto(f.atraso)}`;
@@ -95,6 +97,7 @@ function renderCampinhoMens() {
   const f = pendenteMens();
   let texto = "Em dia", tom = "verde";
   if (mensErro && !mensDados?.faturas) { texto = "Abrir"; tom = "roxo"; }
+  else if (canceladoMens()) { texto = f?.sit === "Vencida" ? "Cancelado · com vencida" : "Cancelado"; tom = f?.sit === "Vencida" ? "vermelho" : "cinza"; }
   else if (f?.sit === "Em análise") { texto = "Em análise"; tom = "azul"; }
   else if (f?.sit === "Vencida") { texto = prazoMens(f); tom = "vermelho"; }
   else if (f && f.faltam <= diasAvisoMens()) { texto = prazoMens(f); tom = "laranja"; }
@@ -183,6 +186,11 @@ function renderMensalidade() {
           : `<button class="btn btn--primario" data-mens-pagar="${f.id}">${icone("pix", "ic--sm")} Pagar</button><button class="btn btn--contorno" data-mens-paguei="${f.id}">${icone("clipe", "ic--sm")} Já paguei</button>`}
       </div>
     </section>`;
+  } else if (canceladoMens()) {
+    atual = `<section class="card painel-card mens-atual" aria-label="Fatura atual">
+      <div class="mens-atual__topo"><div><div class="mens-atual__rotulo">Plano do Fomito</div><div class="mens-atual__mes">Plano cancelado</div></div><span class="tag tag--cinza">Cancelado</span></div>
+      <div class="mens-caixa mens-caixa--cinza">${icone("info")}<div><b>O seu plano do Fomito foi cancelado${mensDados.restaurante.cancelado_em ? ` em ${dataMens(new Date(mensDados.restaurante.cancelado_em))}` : ""}.</b>Não há mensalidade para pagar e não vão aparecer faturas novas. Para voltar a usar, fale com a equipe Fomito.</div></div>
+    </section>`;
   } else {
     atual = `<section class="card painel-card mens-atual" aria-label="Fatura atual">
       <div class="mens-atual__topo"><div><div class="mens-atual__rotulo">Fatura atual</div><div class="mens-atual__mes">Tudo em dia</div></div><span class="tag tag--verde">Em dia</span></div>
@@ -192,8 +200,8 @@ function renderMensalidade() {
 
   const planoHtml = `<section class="card painel-card mens-plano" aria-label="Seu plano">
     <div class="mens-marca">${marcaFomitoMens()}<div><b>${escMens(plano.nome)}</b><div class="fraco">Sistema de pedidos, mesas e caixa</div></div></div>
-    <div class="mens-plano__valor">${moeda(plano.valor)} <small>por mês</small></div>
-    ${plano.promocao ? `<div class="mens-promo">Promoção até ${mesMens(plano.promocao.ate)}. Depois, ${moeda(plano.promocao.valor_depois)} por mês.</div>` : ""}
+    ${canceladoMens() ? `<div class="mens-plano__valor">Cancelado</div>` : `<div class="mens-plano__valor">${moeda(plano.valor)} <small>por mês</small></div>`}
+    ${plano.promocao && !canceladoMens() ? `<div class="mens-promo">Promoção até ${mesMens(plano.promocao.ate)}. Depois, ${moeda(plano.promocao.valor_depois)} por mês.</div>` : ""}
     <dl>
       <div><dt>Vencimento</dt><dd>Todo dia ${plano.dia_vencimento}</dd></div>
       <div><dt>A fatura aparece</dt><dd>${plano.dias_fatura} dias antes</dd></div>
