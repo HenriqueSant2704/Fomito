@@ -110,10 +110,12 @@ function textoPromo(valorNormal, promoValor, meses, inicio) {
   let fim = inicio; for (let i = 1; i < meses; i++) fim = proxRef(fim);
   return `${brl(promoValor)} ${meses === 1 ? 'em ' + nomeRef(inicio) : 'de ' + nomeRef(inicio) + ' a ' + nomeRef(fim)}, depois ${brl(valorNormal || 0)} por mês`;
 }
-/** Vencimento padrão de um mês (o dia das regras; se o mês for curto, o último dia) */
-function vencDe(ref) {
+/** Dia do vencimento do restaurante: o dele (17/12) ou o das regras */
+const diaR = (r) => (r?.dia_vencimento >= 1 ? r.dia_vencimento : D.regras.dia_vencimento);
+/** Vencimento de um mês para o restaurante (se o mês for curto, o último dia) */
+function vencDe(ref, r) {
   const [y, m] = ref.split('-').map(Number), ult = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  return ref + '-' + String(Math.min(D.regras.dia_vencimento, ult)).padStart(2, '0');
+  return ref + '-' + String(Math.min(diaR(r), ult)).padStart(2, '0');
 }
 
 const comR = (r) => r.faturas.map((f) => ({ ...f, r }));
@@ -140,9 +142,9 @@ function resumo(r) {
 function proximaAuto(r) {
   if (!r.ativo) return null;
   const tem = new Set(r.faturas.map((f) => f.referencia));
-  let ref = r.inicio;
+  let ref = r.cobrar_desde && r.cobrar_desde > r.inicio ? r.cobrar_desde : r.inicio;
   for (let i = 0; i < 240; i++) {
-    if (!tem.has(ref) && vencDe(ref) >= D.hoje) { const em = somaDias(vencDe(ref), -D.regras.dias_fatura); return { ref, em: em < D.hoje ? D.hoje : em }; }
+    if (!tem.has(ref) && vencDe(ref, r) >= D.hoje) { const em = somaDias(vencDe(ref, r), -D.regras.dias_fatura); return { ref, em: em < D.hoje ? D.hoje : em }; }
     ref = proxRef(ref);
   }
   return null;
@@ -316,7 +318,7 @@ T.rest = (r) => {
   ${r.ativo ? '' : `<div class="cancel-faixa">${svg('cancel')}<div style="flex:1"><b>Restaurante cancelado em ${br(dia(r.cancelado_em))}</b> por ${esc(r.cancelado_por)}: ${esc(r.cancelado_motivo)}.<br><span>Não gera mais faturas. ${s.venc.length ? `Ainda ${s.venc.length === 1 ? 'tem 1 fatura vencida' : 'tem ' + s.venc.length + ' faturas vencidas'} (${brl(s.devendo)}) para receber.` : 'O que ele já pagou continua guardado aqui.'}</span></div><button class="btn pri peq" data-reatrest="${r.id}">Reativar</button></div>`}
   ${fim ? `<div class="promo-faixa">${svg('presente')}<span>${naPromo(r) ? '<b>Em promoção:</b> ' : '<b>Promoção encerrada:</b> '}${esc(textoPromo(r.valor, r.promo_valor, r.promo_meses, r.inicio))}.</span></div>` : ''}
   <div class="metricas" style="margin-top:18px">
-   <div class="cartao metrica"><div class="metrica__top"><span class="ico roxo">${svg('carteira')}</span>Mensalidade agora</div><div class="metrica__v num">${brl(valorAtual(r))}</div><div class="metrica__s">${!r.ativo ? 'cancelado, não gera mais faturas' : naPromo(r) ? 'na promoção, depois ' + brl(r.valor) : 'vence todo dia ' + D.regras.dia_vencimento}</div></div>
+   <div class="cartao metrica"><div class="metrica__top"><span class="ico roxo">${svg('carteira')}</span>Mensalidade agora</div><div class="metrica__v num">${brl(valorAtual(r))}</div><div class="metrica__s">${!r.ativo ? 'cancelado, não gera mais faturas' : naPromo(r) ? 'na promoção, depois ' + brl(r.valor) : 'vence todo dia ' + diaR(r)}</div></div>
    <div class="cartao metrica"><div class="metrica__top"><span class="ico verde">${svg('ok', 2.2)}</span>Total recebido</div><div class="metrica__v num">${brl(s.recebido)}</div><div class="metrica__s">${s.pagas.length ? plural(s.pagas.length, 'mensalidade paga', 'mensalidades pagas') : 'Nenhuma paga ainda'}</div></div>
    <div class="cartao metrica"><div class="metrica__top"><span class="ico ${s.venc.length ? 'vermelho' : 'laranja'}">${svg('receber')}</span>Em aberto</div><div class="metrica__v num" style="${s.venc.length ? 'color:var(--vermelho-escuro)' : ''}">${brl(s.devendo)}</div><div class="metrica__s">${s.venc.length ? plural(s.venc.length, 'vencida', 'vencidas') + (s.abe.length ? ' e ' + plural(s.abe.length, 'a vencer', 'a vencer') : '') : s.abe.length ? plural(s.abe.length, 'fatura a vencer', 'faturas a vencer') : 'Nada em aberto'}${s.ana.length ? ' · ' + s.ana.length + ' em análise' : ''}</div></div>
    <div class="cartao metrica"><div class="metrica__top"><span class="ico azul">${svg('alvo')}</span>Pontualidade</div><div class="metrica__v num">${s.pontual == null ? '—' : s.pontual + '%'}</div><div class="metrica__s">${s.pontual == null ? 'Sem pagamentos ainda' : 'das mensalidades pagas até o vencimento'}</div></div>
@@ -393,7 +395,7 @@ T.ajustes = () => {
      ${campo('aValor', 'Mensalidade padrão (para novos restaurantes)', `<input class="campo" id="aValor" inputmode="decimal" value="${dinheiro(rg.valor_padrao)}">`)}
      ${campo('aFat', 'Fatura aparece no painel do restaurante', sel('aFat', com([10, 15, 20, 30], rg.dias_fatura), rg.dias_fatura, (d) => d + ' dias antes do vencimento'))}
      ${campo('aAvi', 'Aviso ao entrar no painel', sel('aAvi', com([5, 7, 10, 15], rg.dias_aviso), rg.dias_aviso, (d) => d + ' dias antes, até pagar'))}
-     <div class="inteiro"><div class="aviso am">${svg('alerta')}<span>Sem juros e sem multa por enquanto. Quando passa do vencimento, a fatura só fica marcada como Vencida. Mudar o dia do vencimento vale para as faturas novas.</span></div></div></div></div>
+     <div class="inteiro"><div class="aviso am">${svg('alerta')}<span>Sem juros e sem multa por enquanto. Quando passa do vencimento, a fatura só fica marcada como Vencida. Mudar o dia do vencimento vale para as faturas novas (o restaurante que tem um dia próprio continua com o dele).</span></div></div></div></div>
    <div class="conf"><div><h3>Pix</h3><p>É o que o restaurante vê ao clicar em Pagar na página Mensalidade.</p></div>
     <div class="campos">${campo('aPixT', 'Tipo da chave', sel('aPixT', tipos.includes(rg.pix_tipo) ? tipos : [...tipos, rg.pix_tipo], rg.pix_tipo, (d) => d))}
      ${campo('aPix', 'Chave Pix', `<input class="campo" id="aPix" value="${esc(rg.pix_chave)}" placeholder="Ex.: (17) 99999-9999">`)}
@@ -517,7 +519,7 @@ function mesDoForm() {
   const r = acharR($('#ffRest').value), ref = $('#ffRef').value;
   if (!ref) { $('#ffInfo').innerHTML = '<div class="aviso am">Todos os meses deste período já têm fatura.</div>'; return; }
   $('#ffVal').value = dinheiro(valorDoMes(r, ref));
-  $('#ffVenc').value = vencDe(ref);
+  $('#ffVenc').value = vencDe(ref, r);
   const canc = r.faturas.find((x) => x.referencia === ref && x.situacao === 'cancelada');
   $('#ffInfo').innerHTML = `<div class="aviso az">${svg('escudo')}<span>A cobrança automática fica sabendo: ela <b>não cria outra fatura de ${nomeRef(ref)}</b> para ${esc(r.nome)}. O restaurante já vê esta fatura na página Mensalidade assim que vocês lançarem.${canc ? ' A fatura cancelada deste mês volta, com os dados novos.' : ''}</span></div>`;
 }
@@ -569,12 +571,12 @@ function cancelarRest(id) {
 }
 function reativarRest(id) {
   const r = acharR(id);
-  let m = D.hoje.slice(0, 7); if (vencDe(m) < D.hoje) m = proxRef(m);
+  let m = D.hoje.slice(0, 7); if (vencDe(m, r) < D.hoje) m = proxRef(m);
   const ops = []; for (let i = 0; i < 12; i++) { ops.push(m); m = proxRef(m); }
   abrir(`${cab('Reativar restaurante', esc(r.nome))}
   <p class="suave" style="margin:6px 0 0">Volta para os ativos e as faturas voltam a ser criadas sozinhas. Os meses em que ficou cancelado não viram fatura.</p>
   <label class="rot" for="raDesde">Primeira fatura depois de reativar</label>
-  <select class="campo" id="raDesde">${ops.map((o) => `<option value="${o}" data-info="vence ${br(vencDe(o))} · ${brl(valorDoMes(r, o))}">${nomeRef(o)}</option>`).join('')}</select>
+  <select class="campo" id="raDesde">${ops.map((o) => `<option value="${o}" data-info="vence ${br(vencDe(o, r))} · ${brl(valorDoMes(r, o))}">${nomeRef(o)}</option>`).join('')}</select>
   <div class="erro" id="raErro"></div>
   <div class="pe"><button class="btn" data-fechar>Voltar</button><button class="btn pri" id="confReat" data-id="${r.id}">Reativar</button></div>`);
 }
@@ -597,10 +599,12 @@ function formRest(id) {
   <div><label class="rot" for="fZap">WhatsApp do responsável</label><input class="campo" id="fZap" value="${esc(r.whatsapp)}" inputmode="tel" placeholder="(17) 99999-9999"></div>
   <div><label class="rot" for="fVal">Mensalidade (valor normal)</label><input class="campo" id="fVal" inputmode="decimal" value="${dinheiro(r.valor)}"></div>
   <div><label class="rot" for="fIni">Primeira mensalidade</label><select class="campo" id="fIni">${ops.map((o) => `<option value="${o}" ${o === r.inicio ? 'selected' : ''}>${nomeRef(o)}</option>`).join('')}</select></div>
+  <div><label class="rot" for="fDia">Dia do vencimento</label><select class="campo" id="fDia"><option value="" ${r.dia_vencimento ? '' : 'selected'} data-info="o das regras da cobrança">Padrão: todo dia ${D.regras.dia_vencimento}</option>${Array.from({ length: 28 }, (_, i) => i + 1).map((d) => `<option value="${d}" ${d === r.dia_vencimento ? 'selected' : ''}>Todo dia ${d}</option>`).join('')}</select></div>
+  <div class="inteiro oculto" id="fDiaTxt"></div>
   <div><label class="rot" for="fPromoVal">Promoção: valor nos primeiros meses</label><input class="campo" id="fPromoVal" inputmode="decimal" placeholder="Sem promoção" value="${r.promo_valor > 0 ? dinheiro(r.promo_valor) : ''}"></div>
   <div><label class="rot" for="fPromoMes">Por quantos meses</label><select class="campo" id="fPromoMes">${[1, 2, 3, 4, 5, 6, 9, 12].map((n) => `<option value="${n}" ${n === (r.promo_meses || 3) ? 'selected' : ''}>${n === 1 ? 'Só o primeiro mês' : 'Os ' + n + ' primeiros meses'}</option>`).join('')}</select></div></div>
   <div class="aviso lj" id="fPromoTxt" style="display:none"></div>
-  ${id ? `<p class="fraco" style="margin:12px 0 0">Mudar o valor ou a promoção muda as faturas automáticas em aberto e as próximas. As pagas, as em análise e as lançadas à mão ficam como estão.</p>` : ''}
+  ${id ? `<p class="fraco" style="margin:12px 0 0">Mudar o valor ou a promoção muda as faturas automáticas em aberto e as próximas. As pagas, as em análise e as lançadas à mão ficam como estão. Mudar o dia do vencimento vale só para as faturas novas.</p>` : ''}
   <div class="erro" id="fErro"></div>
   <div class="pe"><button class="btn" data-fechar>Cancelar</button><button class="btn pri" id="salvarRest" data-id="${id || ''}">Salvar</button></div>`);
   previaPromo();
@@ -688,7 +692,7 @@ document.addEventListener('click', (e) => {
     });
   }
   if (b.id === 'salvarRest') {
-    const corpo = { nome: $('#fNome').value, cidade: $('#fCid').value, responsavel: $('#fResp').value, whatsapp: $('#fZap').value, valor: num($('#fVal').value), inicio: $('#fIni').value, promo_valor: $('#fPromoVal').value.trim() ? num($('#fPromoVal').value) : null, promo_meses: +$('#fPromoMes').value };
+    const corpo = { nome: $('#fNome').value, cidade: $('#fCid').value, responsavel: $('#fResp').value, whatsapp: $('#fZap').value, valor: num($('#fVal').value), inicio: $('#fIni').value, dia_vencimento: $('#fDia').value ? +$('#fDia').value : null, promo_valor: $('#fPromoVal').value.trim() ? num($('#fPromoVal').value) : null, promo_meses: +$('#fPromoMes').value };
     return fazer(b, async () => {
       try {
         if (d.id) { await api(`/restaurantes/${d.id}`, corpo, 'PUT'); fechar(); await carregar(); toast('Dados salvos.'); }
@@ -711,6 +715,7 @@ J.addEventListener('change', (e) => {
   if (e.target.id === 'ffRest') mesesDoForm();
   if (e.target.id === 'ffRef') mesDoForm();
   if (['fPromoMes', 'fIni'].includes(e.target.id)) previaPromo();
+  if (e.target.id === 'fDia') previaDia();
 });
 document.addEventListener('change', (e) => { if (e.target.id === 'aPixT') mostrarSenhaPix(); });
 document.addEventListener('input', (e) => {
@@ -720,6 +725,17 @@ document.addEventListener('input', (e) => {
   if (['aPix', 'aConta'].includes(e.target.id)) mostrarSenhaPix();
   if (['fVal', 'fPromoVal'].includes(e.target.id)) previaPromo();
 });
+/* Mudou o dia do vencimento no Editar: mostra quais faturas ficam com a data antiga e quando a primeira com o dia novo aparece */
+function previaDia() {
+  const box = $('#fDiaTxt'), id = +$('#salvarRest')?.dataset.id; if (!box) return;
+  const r = acharR(id); if (!r) { box.classList.add('oculto'); return; }
+  const novo = { ...r, dia_vencimento: $('#fDia').value ? +$('#fDia').value : null };
+  if (diaR(novo) === diaR(r)) { box.classList.add('oculto'); return; }
+  const p = proximaAuto(novo);
+  const ficam = r.faturas.filter((f) => f.situacao !== 'cancelada' && f.situacao !== 'paga' && f.origem === 'automatica');
+  box.innerHTML = `<div class="aviso az">${svg('cal')}<span>${ficam.length ? `As faturas que já apareceram continuam com a data delas (${ficam.map((f) => nomeRef(f.referencia) + ' vence ' + br(f.vencimento)).join('; ')}). ` : ''}${p ? `A próxima, de <b>${nomeRef(p.ref)}</b>, já vem para <b>${br(vencDe(p.ref, novo))}</b> e aparece no painel do restaurante em ${br(p.em)} (${D.regras.dias_fatura} dias antes).` : ''}</span></div>`;
+  box.classList.remove('oculto');
+}
 /* Trocar o Pix pede a senha: o campo aparece assim que muda algo do Pix */
 function mostrarSenhaPix() {
   const rg = D.regras, box = $('#aPixSenhaBox'); if (!box) return;
