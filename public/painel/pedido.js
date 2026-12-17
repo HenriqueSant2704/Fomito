@@ -523,7 +523,7 @@ function abrirLancarPedido({ mesa = null, modo = null } = {}) {
   if (enviandoNovo()) return toast(AGUARDE_ENVIO, "info");
   esquecerChavesNovo(); // janela nova: envio novo
   if ($("#lancarPedido")) $("#lancarPedido").remove();
-  novo = { mesaFixa: !!mesa, modo: mesa ? "mesa" : modo || "entrega", telefone: "", buscou: false, cliente: null, enderecoId: null, novoEnd: null, mesa: "1", nome: "", telMesa: "", telBalcao: "", cpf: "", end: { rua: "", numero: "", bairro: "", compl: "", ref: "" }, linhas: [], pag: Fomito.formasDoCanal(modo === "local" || modo === "balcao" ? "balcao" : "entrega")[0]?.id || "dinheiro", troco: "", convBalcao: false, convTel: "", cat: Fomito.categoriasDoLancar()[0]?.id || "", busca: "" };
+  novo = { mesaFixa: !!mesa, modo: mesa ? "mesa" : modo || "entrega", telefone: "", buscaCli: "", buscou: false, cliente: null, enderecoId: null, novoEnd: null, mesa: "1", nome: "", telMesa: "", telBalcao: "", cpf: "", end: { rua: "", numero: "", bairro: "", compl: "", ref: "" }, linhas: [], pag: Fomito.formasDoCanal(modo === "local" || modo === "balcao" ? "balcao" : "entrega")[0]?.id || "dinheiro", troco: "", convBalcao: false, convTel: "", cat: Fomito.categoriasDoLancar()[0]?.id || "", busca: "" };
   if (mesa) novo.mesa = String(mesa);
   carregarConveniados();
   montarJanelaLancar();
@@ -538,6 +538,14 @@ function montarJanelaLancar() {
   renderLancarPedido();
   camada.addEventListener("click", cliqueLancar);
   camada.addEventListener("input", digitacaoLancar);
+  camada.addEventListener("keydown", teclaSugCli);
+  /* Clicar numa sugestão não tira o foco do campo (a lista não fecha antes do clique) */
+  camada.addEventListener("mousedown", (e) => { if (e.target.closest("[data-sug-cli]")) e.preventDefault(); });
+  /* Clicou fora do campo e da lista: a lista de clientes fecha */
+  camada.addEventListener("focusout", () => setTimeout(() => {
+    const campo = campoSugCli();
+    if (campo && document.activeElement !== campo && sugCli.lista.length) { sugCli.lista = []; sugCli.ativo = -1; pintarSugCli(campo); }
+  }, 150));
 }
 
 /* ---------- 3. EDITAR PEDIDO (Miguel, 02/12) ----------
@@ -716,31 +724,161 @@ function blocoClienteNovo() {
   }
   if (novo.modo === "balcao") return `
     <div class="duas-campos">
-      <div class="campo"><label for="nNome">Nome de quem fará a retirada</label><input id="nNome" class="input" value="${escNovo(novo.nome)}" placeholder="Ex.: Marcos"></div>
+      <div class="campo"><label for="nNome">Nome de quem fará a retirada</label><input id="nNome" class="input" value="${escNovo(novo.nome)}" placeholder="Nome ou celular do cliente" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="sugCli"></div>
       <div class="campo"><label for="nTelBalcao">Celular <span class="fraco">(opcional)</span></label><input id="nTelBalcao" class="input" inputmode="tel" placeholder="(17) 90000-0000" value="${escNovo(novo.telBalcao)}"></div>
     </div>
+    <ul class="sug-cliente" id="sugCli" role="listbox" aria-label="Clientes cadastrados" hidden></ul>
     ${blocoConvenioBalcao()}`;
 
   const c = novo.cliente;
-  return `
-    <div class="campo"><label for="nTel">Telefone do cliente</label>
-      <div class="busca-tel-painel"><input id="nTel" class="input" inputmode="tel" placeholder="(11) 90000-0000" value="${Fomito.clientes.formatarTelefone(novo.telefone)}"><button class="btn btn--secundario" data-buscar-novo>Buscar</button></div>
+  /* Busca do cliente (Miguel, 17/12): um campo só, pelo nome OU pelo celular. Os cadastrados vão aparecendo
+     (nome e celular) enquanto digita; quem não tem cadastro ganha o botão "Cadastrar cliente novo". */
+  if (!novo.buscou) return `
+    <div class="campo"><label for="nCli">Cliente</label>
+      <label class="busca-painel largura-total busca-cliente">${icone("busca", "ic--sm")}<input id="nCli" placeholder="Buscar pelo nome ou pelo celular" value="${escNovo(novo.buscaCli)}" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="sugCli"></label>
     </div>
-    ${novo.buscou && c ? `
-      <div class="cliente-achado">${icone("check", "ic--sm")}<span><b>${c.nome}</b> · ${Fomito.clientes.buscar(c.telefone)?.pedidos ?? 0} pedidos anteriores</span></div>
+    <ul class="sug-cliente" id="sugCli" role="listbox" aria-label="Clientes cadastrados" hidden></ul>`;
+  const trocar = c ? `<button class="btn btn--contorno btn--sm" data-trocar-cliente>${icone("trocar", "ic--sm")} Trocar cliente</button>`
+    : `<button class="btn btn--contorno btn--sm" data-trocar-cliente>${icone("busca", "ic--sm")} Voltar à busca</button>`;
+  return `
+    ${c ? `
+      <div class="cliente-escolhido">
+        <span class="cliente-escolhido__icone">${icone("usuario", "ic--sm")}</span>
+        <span class="pilha gap-0 min-0"><b class="corta">${escNovo(c.nome)}</b><span class="pequeno suave">${Fomito.clientes.formatarTelefone(c.telefone)} · ${pedidosAnteriores(c.telefone)}</span></span>
+        ${trocar}
+      </div>
       <div class="pilha gap-6">
         ${c.enderecos.map((e) => `
           <button class="opcao ${e.id === novo.enderecoId && !novo.novoEnd ? "ativa" : ""}" data-end-novo="${e.id}">
             <span class="opcao__texto"><span class="opcao__titulo">${escNovo(e.apelido)}</span><span class="opcao__sub">${escNovo(Fomito.clientes.textoEndereco(e))}${e.ref ? ` · Ref.: ${escNovo(e.ref)}` : ""}</span></span><span class="opcao__radio"></span>
           </button>`).join("")}
         ${novo.novoEnd ? formNovoEndereco(c) : `<button class="btn btn--contorno novo-endereco-btn" data-abrir-novo-end>${icone("mais", "ic--sm")} Novo endereço</button>`}
-      </div>` : ""}
-    ${novo.buscou && !c ? `
-      <div class="aviso">${icone("info", "ic--sm")}<span>Telefone sem cadastro. Preencha os dados para cadastrar o cliente.</span></div>
-      <div class="campo"><label for="nNome">Nome</label><input id="nNome" class="input" value="${escNovo(novo.nome)}"></div>
+      </div>` : `
+      <div class="cliente-escolhido cliente-escolhido--novo">
+        <span class="cliente-escolhido__icone">${icone("mais", "ic--sm")}</span>
+        <span class="pilha gap-0 min-0"><b>Cadastrar cliente novo</b><span class="pequeno suave">O cadastro é feito junto com o pedido.</span></span>
+        ${trocar}
+      </div>
+      <div class="duas-campos"><div class="campo"><label for="nTel">Celular</label><input id="nTel" class="input" inputmode="tel" placeholder="(17) 90000-0000" value="${Fomito.clientes.formatarTelefone(novo.telefone)}"></div><div class="campo"><label for="nNome">Nome</label><input id="nNome" class="input" maxlength="60" placeholder="Ex.: Maria Souza" value="${escNovo(novo.nome)}"></div></div>
       <div class="duas-campos"><div class="campo"><label for="nRua">Rua</label><input id="nRua" class="input" placeholder="Ex.: Rua das Flores" value="${escNovo(novo.end.rua)}"></div><div class="campo"><label for="nNumero">Número</label><input id="nNumero" class="input" inputmode="numeric" placeholder="120" value="${escNovo(novo.end.numero)}"></div></div>
       <div class="duas-campos"><div class="campo"><label for="nBairro">Bairro</label><input id="nBairro" class="input" value="${escNovo(novo.end.bairro)}"></div><div class="campo"><label for="nCpf">CPF <span class="fraco">(opcional)</span></label><input id="nCpf" class="input" inputmode="numeric" data-mascara="cpf" maxlength="14" placeholder="000.000.000-00" value="${escNovo(novo.cpf)}"></div></div>
-      <div class="duas-campos"><div class="campo"><label for="nCompl">Complemento <span class="fraco">(opcional)</span></label><input id="nCompl" class="input" maxlength="60" placeholder="Ex.: Casa 2, fundos" value="${escNovo(novo.end.compl)}"></div><div class="campo"><label for="nRef">Ponto de referência <span class="fraco">(opcional)</span></label><input id="nRef" class="input" maxlength="120" placeholder="Ex.: ao lado da farmácia" value="${escNovo(novo.end.ref)}"></div></div>` : ""}`;
+      <div class="duas-campos"><div class="campo"><label for="nCompl">Complemento <span class="fraco">(opcional)</span></label><input id="nCompl" class="input" maxlength="60" placeholder="Ex.: Casa 2, fundos" value="${escNovo(novo.end.compl)}"></div><div class="campo"><label for="nRef">Ponto de referência <span class="fraco">(opcional)</span></label><input id="nRef" class="input" maxlength="120" placeholder="Ex.: ao lado da farmácia" value="${escNovo(novo.end.ref)}"></div></div>`}`;
+}
+
+const pedidosAnteriores = (tel) => {
+  const n = Fomito.clientes.buscar(tel)?.pedidos ?? 0;
+  return n ? `${n} ${n === 1 ? "pedido anterior" : "pedidos anteriores"}` : "nenhum pedido ainda";
+};
+
+/* ---------- Sugestões de cliente (Miguel, 17/12) ----------
+   Entrega: o campo "Cliente" procura pelo nome (cada palavra, sem acento) ou pelo celular (3 números ou mais).
+   Retirada: o mesmo, no "Nome de quem fará a retirada" (escolher preenche o nome e o celular; sem cadastro, segue digitando).
+   A lista vem do cadastro que o painel já tem (Fomito.clientes.lista). */
+const sugCli = { lista: [], ativo: -1 };
+function clientesParecidos(texto) {
+  const t = String(texto || "").trim();
+  if (!t) return [];
+  const digitos = t.replace(/\D/g, "");
+  const porCelular = digitos.length >= 3 && !/[a-zà-ú]/i.test(t);
+  const palavras = t.split(/\s+/).map(Fomito.paraBusca).filter(Boolean);
+  const achados = Fomito.clientes.lista().filter((c) => (porCelular
+    ? String(c.telefone).includes(Fomito.clientes.soDigitos(digitos) || digitos)
+    : palavras.every((p) => Fomito.paraBusca(c.nome).includes(p))));
+  /* Quem começa com o que foi digitado vem primeiro, depois a ordem do cadastro (por nome) */
+  const comeca = (c) => (porCelular ? String(c.telefone).startsWith(digitos) : Fomito.paraBusca(c.nome).startsWith(palavras[0] || ""));
+  return [...achados.filter(comeca), ...achados.filter((c) => !comeca(c))].slice(0, 6);
+}
+function opcoesCliente(texto) {
+  const t = String(texto || "").trim();
+  if (!t) return [];
+  const achados = clientesParecidos(t);
+  const op = achados.map((c) => {
+    const end = c.enderecos?.[0];
+    return {
+      tel: c.telefone,
+      html: `<span class="sug-cliente__icone">${icone("usuario", "ic--sm")}</span>
+        <span class="sug-cliente__texto"><b>${escNovo(c.nome)}</b><span class="pequeno suave">${Fomito.clientes.formatarTelefone(c.telefone)}${end && novo.modo === "entrega" ? ` · ${escNovo(Fomito.clientes.textoEndereco(end))}` : ""}</span></span>
+        ${c.bloqueio || c.bloqueado ? `<span class="tag tag--vermelho">Bloqueado</span>` : c.convenio?.ativo ? `<span class="tag tag--azul">Convênio</span>` : ""}`,
+    };
+  });
+  if (novo.modo !== "entrega") return op;
+  const digitos = Fomito.clientes.soDigitos(t);
+  const celularCompleto = !/[a-zà-ú]/i.test(t) && (digitos.length === 10 || digitos.length === 11);
+  /* Celular completo que não está na lista: confere no servidor (pode ter sido cadastrado agora pelo app) */
+  if (celularCompleto && !achados.some((c) => c.telefone === digitos)) {
+    op.push({ procurar: digitos, html: `<span class="sug-cliente__icone">${icone("busca", "ic--sm")}</span><span class="sug-cliente__texto"><b>${Fomito.clientes.formatarTelefone(digitos)}</b><span class="pequeno suave">Procurar este celular no cadastro</span></span>` });
+  }
+  op.push({ novo: true, html: `<span class="sug-cliente__icone sug-cliente__icone--novo">${icone("mais", "ic--sm")}</span><span class="sug-cliente__texto"><b>Cadastrar cliente novo</b><span class="pequeno suave">${achados.length ? "Não é nenhum destes? Faça o cadastro" : "Nenhum cliente encontrado com esse nome ou celular"}</span></span>` });
+  return op;
+}
+function pintarSugCli(campo) {
+  const ul = $("#sugCli");
+  if (!ul || !campo) return;
+  const texto = campo.value.trim();
+  if (!texto || !sugCli.lista.length) { ul.hidden = true; ul.innerHTML = ""; campo.setAttribute("aria-expanded", "false"); campo.removeAttribute("aria-activedescendant"); return; }
+  ul.innerHTML = sugCli.lista.map((o, i) => `<li class="sug-cliente__item ${i === sugCli.ativo ? "ativa" : ""} ${o.novo ? "sug-cliente__item--novo" : ""}" role="option" id="sugCli-${i}" data-sug-cli="${i}" aria-selected="${i === sugCli.ativo}">${o.html}</li>`).join("");
+  ul.hidden = false;
+  campo.setAttribute("aria-expanded", "true");
+  if (sugCli.ativo >= 0) { campo.setAttribute("aria-activedescendant", `sugCli-${sugCli.ativo}`); ul.querySelector(".ativa")?.scrollIntoView({ block: "nearest" }); }
+  else campo.removeAttribute("aria-activedescendant");
+}
+function digitouSugCli(campo) {
+  sugCli.lista = opcoesCliente(campo.value);
+  sugCli.ativo = sugCli.lista.length ? 0 : -1;
+  pintarSugCli(campo);
+}
+const campoSugCli = () => $("#nCli") || (novo?.modo === "balcao" ? $("#nNome") : null);
+function escolherSugCli(i) {
+  const o = sugCli.lista[i];
+  if (!o) return;
+  sugCli.lista = []; sugCli.ativo = -1;
+  if (novo.modo === "balcao") {
+    const c = Fomito.clientes.buscar(o.tel);
+    if (!c) return;
+    novo.nome = c.nome;
+    novo.telBalcao = Fomito.clientes.formatarTelefone(c.telefone);
+    $("#nNome").value = novo.nome;
+    $("#nTelBalcao").value = novo.telBalcao;
+    return pintarSugCli($("#nNome"));
+  }
+  if (o.novo) return abrirCadastroNovo();
+  return escolherClienteNovo(o.tel || o.procurar, { cadastrarSeNaoAchar: !!o.procurar });
+}
+/* "Cadastrar cliente novo": o que foi digitado na busca já vai para o celular ou para o nome */
+function abrirCadastroNovo() {
+  const t = String(novo.buscaCli || "").trim();
+  const temLetra = /[a-zà-ú]/i.test(t);
+  novo.cliente = null;
+  novo.buscou = true;
+  novo.telefone = temLetra ? "" : Fomito.clientes.soDigitos(t);
+  if (temLetra && !novo.nome.trim()) novo.nome = t.replace(/\s+/g, " ");
+  novo.enderecoId = null;
+  novo.novoEnd = null;
+  renderLancarPedido();
+  (temLetra || !novo.telefone ? $("#nTel") : $("#nNome"))?.focus();
+}
+function teclaSugCli(e) {
+  const campo = e.target;
+  if (campo !== campoSugCli()) return;
+  const aberta = !$("#sugCli")?.hidden && sugCli.lista.length;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (!aberta) return;
+    e.preventDefault();
+    sugCli.ativo = Math.max(0, Math.min(sugCli.lista.length - 1, sugCli.ativo + (e.key === "ArrowDown" ? 1 : -1)));
+    return pintarSugCli(campo);
+  }
+  if (e.key === "Enter") {
+    if (!aberta) return;
+    e.preventDefault();
+    return escolherSugCli(Math.max(0, sugCli.ativo));
+  }
+  if (e.key === "Escape" && aberta) {
+    /* Esc fecha só a lista (a janela continua aberta) */
+    e.preventDefault();
+    e.stopPropagation();
+    sugCli.lista = []; sugCli.ativo = -1;
+    pintarSugCli(campo);
+  }
 }
 
 /* Novo endereço para um cliente que já tem cadastro (ex.: hoje ele quer receber no trabalho).
@@ -933,10 +1071,21 @@ function blocoConvenioBalcao() {
 const noConvenioNovo = () => !novo.editando && ((novo.modo === "entrega" && novo.pag === "convenio") || (novo.modo === "balcao" && novo.convBalcao));
 
 const END_VAZIO = { apelido: "", rua: "", numero: "", bairro: "", compl: "", ref: "" };
-async function buscarClienteNovo() {
-  novo.telefone = Fomito.clientes.soDigitos($("#nTel").value);
-  if (!Fomito.clientes.telefoneValido(novo.telefone)) return toast("Digite o telefone com DDD", "info");
-  novo.cliente = await Fomito.clientes.buscarRemoto(novo.telefone);
+/* Escolheu um cliente na busca: os endereços e o convênio vêm do servidor (sempre atualizados).
+   cadastrarSeNaoAchar: celular completo digitado que não está no cadastro → abre o cadastro já com ele */
+async function escolherClienteNovo(telefone, { cadastrarSeNaoAchar = false } = {}) {
+  const tel = Fomito.clientes.soDigitos(telefone);
+  if (!Fomito.clientes.telefoneValido(tel)) return toast("Digite o celular com DDD", "info");
+  const achado = await Fomito.clientes.buscarRemoto(tel);
+  if (!novo || !$("#lancarPedido")) return;
+  if (!achado) {
+    if (!cadastrarSeNaoAchar) return toast("Este cliente não foi encontrado. A tela será atualizada.", "info");
+    novo.buscaCli = tel;
+    toast("Celular sem cadastro. Preencha os dados para cadastrar o cliente.", "info");
+    return abrirCadastroNovo();
+  }
+  novo.telefone = tel;
+  novo.cliente = achado;
   novo.buscou = true;
   /* Cliente bloqueado no menu Clientes (11/12): a loja pode lançar, mas fica sabendo */
   if (novo.cliente?.bloqueado) toast(`Atenção: ${novo.cliente.nome} está bloqueado para pedidos pelo app. Motivo: ${novo.cliente.bloqueado.motivo}`, "info");
@@ -966,9 +1115,18 @@ async function confirmarNovo(jaPago = false) {
   if (novo.editando) return salvarEdicao();
   const base = { itens: itensNovo() };
   if (novo.modo === "entrega") {
-    if (!novo.buscou) return toast("Busque o cliente pelo telefone", "info");
+    if (!novo.buscou) return toast("Escolha o cliente: busque pelo nome ou pelo celular", "info");
     let c = novo.cliente;
     if (!c) {
+      novo.telefone = Fomito.clientes.soDigitos($("#nTel").value);
+      if (!Fomito.clientes.telefoneValido(novo.telefone)) return toast("Digite o celular do cliente com DDD", "info");
+      /* O celular já tem cadastro: usa o cadastro que existe (não cria outro nem mistura os dados) */
+      const jaTem = await Fomito.clientes.buscarRemoto(novo.telefone);
+      if (!$("#lancarPedido")) return;
+      if (jaTem) {
+        toast(`Este celular já está cadastrado em nome de ${jaTem.nome}. Confira o endereço e lance o pedido.`, "info");
+        return escolherClienteNovo(novo.telefone);
+      }
       const nome = $("#nNome").value.trim(), rua = $("#nRua").value.trim(), numero = $("#nNumero").value.trim(), bairro = $("#nBairro").value.trim();
       const cpf = $("#nCpf").value.replace(/\D/g, "");
       if (!nome || !rua || !numero || !bairro) return toast("Preencha o nome, a rua, o número e o bairro do cliente", "info");
@@ -1061,7 +1219,15 @@ function cliqueLancar(e) {
   }
   if (alvo("[data-minimizar-lancar]")) return minimizarLancar();
   if (alvo("[data-modo-novo]")) { novo.modo = alvo("[data-modo-novo]").dataset.modoNovo; acertarPagNovo(); return renderLancarPedido(); }
-  if (alvo("[data-buscar-novo]")) return buscarClienteNovo();
+  if (alvo("[data-sug-cli]")) return escolherSugCli(Number(alvo("[data-sug-cli]").dataset.sugCli));
+  if (alvo("[data-trocar-cliente]")) {
+    Object.assign(novo, { buscou: false, cliente: null, enderecoId: null, novoEnd: null, telefone: "" });
+    if (novo.pag === "convenio") { novo.pag = ""; acertarPagNovo(); }
+    renderLancarPedido();
+    const campo = $("#nCli");
+    if (campo) { campo.focus(); campo.select(); digitouSugCli(campo); }
+    return;
+  }
   if (alvo("[data-end-novo]")) {
     novo.enderecoId = Number(alvo("[data-end-novo]").dataset.endNovo);
     /* Escolheu um endereço salvo: fecha o novo (se ainda estiver vazio) */
@@ -1102,8 +1268,9 @@ function cliqueLancar(e) {
 
 function digitacaoLancar(e) {
   const t = e.target;
-  if (t.id === "nTel") t.value = Fomito.clientes.formatarTelefone(t.value);
-  if (t.id === "nNome") novo.nome = t.value;
+  if (t.id === "nTel") { t.value = Fomito.clientes.formatarTelefone(t.value); novo.telefone = Fomito.clientes.soDigitos(t.value); }
+  if (t.id === "nCli") { novo.buscaCli = t.value; digitouSugCli(t); }
+  if (t.id === "nNome") { novo.nome = t.value; if (novo.modo === "balcao") digitouSugCli(t); }
   if (t.id === "nTelMesa") novo.telMesa = t.value;
   if (t.id === "nTelBalcao") novo.telBalcao = t.value;
   /* Cliente novo da entrega: guarda o que foi digitado (trocar o pagamento redesenha a janela) */
@@ -1131,9 +1298,6 @@ function digitacaoLancar(e) {
   if (t.id === "nBusca") { novo.busca = t.value; $("#seletorProdutos").innerHTML = seletorProdutos(); }
 }
 
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && e.target.id === "nTel") buscarClienteNovo();
-});
 document.addEventListener("click", (e) => {
   if (e.target.closest("[data-lancar-pedido]")) abrirLancarPedido();
 });
@@ -1176,15 +1340,17 @@ function iniciarMinimizados() {
 }
 
 /** O pedido aberto já tem alguma coisa (item, telefone, nome)? Vazio não vira ficha. */
-const temAlgoNoNovo = (n) => !!(n && (n.linhas.length || n.buscou || String(n.telefone || "").trim() || String(n.nome || "").trim() || String(n.telMesa || "").trim() || String(n.telBalcao || "").trim()));
+const temAlgoNoNovo = (n) => !!(n && (n.linhas.length || n.buscou || String(n.telefone || "").trim() || String(n.buscaCli || "").trim() || String(n.nome || "").trim() || String(n.telMesa || "").trim() || String(n.telBalcao || "").trim()));
 
 /* Guarda a janela aberta como ficha. silencioso: troca de ficha (não mostra aviso) */
 function minimizarLancar({ silencioso = false } = {}) {
   if (!novo || novo.editando) return false;
   if (enviandoNovo()) { toast(AGUARDE_ENVIO, "info"); return false; }
-  /* O telefone digitado e ainda não buscado também volta */
+  /* O celular do cadastro novo e o que foi digitado na busca também voltam */
   const tel = $("#nTel");
   if (tel) novo.telefone = Fomito.clientes.soDigitos(tel.value);
+  const busca = $("#nCli");
+  if (busca) novo.buscaCli = busca.value;
   if (!temAlgoNoNovo(novo)) {
     if (!silencioso) toast("Este pedido ainda está vazio: não há o que minimizar.", "info");
     return false;
@@ -1245,7 +1411,7 @@ function resumoMinimizado(n) {
   const taxa = n.modo === "entrega" ? Number(dados.lanchonete.taxaEntrega) || 0 : 0;
   const total = linhas.reduce((s, l) => s + P().preco(l), 0) + (qtd ? taxa : 0);
   const quem = n.modo === "entrega"
-    ? (n.cliente?.nome || (n.buscou ? String(n.nome || "").trim() : "") || (n.telefone ? Fomito.clientes.formatarTelefone(n.telefone) : "sem cliente ainda"))
+    ? (n.cliente?.nome || (n.buscou ? String(n.nome || "").trim() : "") || (n.telefone ? Fomito.clientes.formatarTelefone(n.telefone) : "") || String(n.buscaCli || "").trim() || "sem cliente ainda")
     : n.modo === "mesa" ? (Fomito.comandas.daMesa(n.mesa)?.nome || String(n.nome || "").trim())
     : (String(n.nome || "").trim() || "sem nome");
   const tipo = n.modo === "entrega" ? "Entrega" : n.modo === "mesa" ? Fomito.comandas.mesaTexto(n.mesa) : "Retirada";
