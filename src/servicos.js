@@ -1801,10 +1801,16 @@ async function sairParaEntrega(nums, motoboy) {
 }
 
 /** Entregou e recebeu: o pedido vira concluído e o pagamento entra no caixa. */
-async function concluirEntrega(num, { forma, recebido, ajuste, caixa: noCaixa }, por, perfil = 'motoboy', usuario = null) {
+/* pagamentos (Miguel, 17/12, "receber em partes"): o cliente paga a entrega em mais de uma forma, ex.: R$ 17 no Pix e
+   R$ 100 em dinheiro ([{ forma, valor, recebido, caixa }]). Cada forma vira um lançamento no caixa, como na retirada e
+   na Frente de caixa (o dinheiro vai para a bolsa do motoboy, o Pix e o cartão para o caixa escolhido). A taxa de entrega
+   é repartida entre as partes (taxaParte), para não ser contada uma vez em cada forma. Sem ele, uma forma só, como antes. */
+async function concluirEntrega(num, { forma, recebido, ajuste, caixa: noCaixa, pagamentos: partes }, por, perfil = 'motoboy', usuario = null) {
+  const variasFormas = Array.isArray(partes) && partes.length > 0;
   const pedido = await db.tx(async (c) => {
     const caixa = await exigirCaixa(c); // entrega que já saiu termina mesmo com o caixa de ontem aberto
     let pagamento;
+    let conferidas = null; // várias formas
     let ajusteValor = null;
     const p = await alterarPedido(c, num, async (atual) => {
       if (atual.modo !== 'entrega' || atual.status === 'concluido' || atual.status === 'cancelado') falhar(409, `O pedido #${atual.num} já foi finalizado.`);
@@ -1814,13 +1820,22 @@ async function concluirEntrega(num, { forma, recebido, ajuste, caixa: noCaixa },
       if (perfil === 'motoboy' && atual.motoboy && atual.motoboy !== por) falhar(403, `O pedido #${atual.num} está com ${atual.motoboy}.`);
       /* Já pago antes (botão "Pagamento" ou "Já foi pago"): o motoboy só confirma a entrega, nada é cobrado nem entra na bolsa dele */
       if (jaPago(atual)) {
-        if (trouxeCobranca({ forma, recebido })) falhar(409, JA_PAGO_NAO_COBRAR);
+        if (trouxeCobranca({ forma, recebido }) || variasFormas) falhar(409, JA_PAGO_NAO_COBRAR);
         pagamento = null;
         return { status: 'concluido', entregueEm: Date.now(), motoboy: atual.motoboy || por, ...(atual.motoboy && atual.motoboy !== por ? { finalizadoPor: por } : {}) };
       }
+      if (variasFormas && atual.pag === 'convenio') falhar(400, 'Pedidos de convênio não são cobrados na entrega.');
       /* Desconto ou valor a mais autorizado na porta do cliente (item 20). Convênio não cobra na hora. */
       ajusteValor = atual.pag === 'convenio' ? null : (conferirAjuste(atual.total, ajuste, por, usuario || perfil) || ajusteDoPedido(atual)); // sem outro valor na hora, vale o desconto ou acréscimo do pedido
       const cobrar = ajusteValor ? ajusteValor.cobrado : atual.total;
+      if (variasFormas) {
+        /* As partes somam o valor a cobrar (em centavos); os campos do pagamento no pedido vêm depois de lançar */
+        conferidas = await conferirPartes(partes, cobrar, { c, canal: 'entrega' });
+        return {
+          status: 'concluido', entregueEm: Date.now(), motoboy: atual.motoboy || por, ...(atual.motoboy && atual.motoboy !== por ? { finalizadoPor: por } : {}),
+          ...(ajusteValor ? { ajusteValor } : {}),
+        };
+      }
       pagamento = atual.pag === 'convenio' ? { forma: 'convenio', valor: atual.total } : await conferirPagamento({ forma, valor: cobrar, recebido, caixa: noCaixa }, { canal: 'entrega', c });
       return {
         status: 'concluido', entregueEm: Date.now(), motoboy: atual.motoboy || por, pagoCom: pagamento.forma,
@@ -1829,6 +1844,20 @@ async function concluirEntrega(num, { forma, recebido, ajuste, caixa: noCaixa },
       };
     });
     if (pagamento) await registrar(c, caixa, { tipo: 'entrega', pedido: p.num, ref: `Entrega #${p.num} · ${p.cliente}`, ...pagamento, ...ajusteDoMovimento(ajusteValor), ...(pagamento.forma === 'convenio' ? { telefone: soDigitos(p.telefone) } : {}), por: p.motoboy });
+    if (conferidas) {
+      /* Um lançamento por forma (o desconto ou acréscimo só no primeiro, como na retirada e na mesa). A taxa de entrega vai
+         nas primeiras partes até completar (taxaParte, em reais): somadas, as linhas "Taxa de entrega" dão a taxa do pedido. */
+      let taxaFalta = cent(Math.max(0, Number(p.taxa) || 0));
+      const lancados = [];
+      for (const [i, x] of conferidas.entries()) {
+        const taxaParte = Math.min(cent(x.valor), taxaFalta);
+        taxaFalta -= taxaParte;
+        lancados.push(await registrar(c, caixa, { tipo: 'entrega', pedido: p.num, ref: `Entrega #${p.num} · ${p.cliente}`, ...x, taxaParte: taxaParte / 100, ...(i === 0 ? ajusteDoMovimento(ajusteValor) : {}), por: p.motoboy }));
+      }
+      const mud = resumoDasPartes(lancados);
+      await c.query('UPDATE pedidos SET dados = dados || $2::jsonb WHERE num = $1', [p.num, mud]);
+      return { ...p, ...mud };
+    }
     return p;
   });
   whatsapp.avisar(pedido, 'entregue');
