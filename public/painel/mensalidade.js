@@ -4,6 +4,8 @@
    O dono do restaurante vê e paga a mensalidade do sistema aqui, sem a equipe Fomito precisar cobrar por mensagem.
      • Campinho "Mensalidade Fomito" logo abaixo da logo do restaurante, no menu, com a situação.
      • Página "Mensalidade do Fomito": a fatura atual, o plano e todas as faturas (pagas e para pagar).
+     • O valor só aparece na página da mensalidade e nas janelas abertas a partir dela (pedido do dono, 17/12): a janela
+       ao abrir o painel e a faixa do topo ficam à vista da equipe, por isso mostram só o mês e o vencimento.
      • Lembrete: faltando N dias (dias_aviso, 10) para o vencimento ou com a fatura vencida, uma janela ao abrir o painel
        e uma faixa no topo de todas as páginas, até o restaurante informar o pagamento.
      • Pagar: dados do Pix (chave, nome da conta, valor). "Já paguei": comprovante OBRIGATÓRIO → "Em análise" até a
@@ -116,8 +118,8 @@ function renderFaixaMens() {
     : f.faltam === 0 ? "Sua mensalidade do Fomito vence hoje" : `Sua mensalidade do Fomito vence em ${diasTexto(f.faltam)}`;
   lugar.innerHTML = `<div class="aviso-turno ${vencida ? "aviso-turno--perigo" : "aviso-turno--mens"}" role="status">
     <span class="aviso-turno__icone">${icone(vencida ? "info" : "sino")}</span>
-    <div class="aviso-turno__texto"><b>${titulo}</b><span>Fatura de ${f.mes} · ${moeda(f.valor)} · vencimento ${semanaMens(f.venc)}${f.recusa_motivo ? ` · o comprovante anterior não foi aceito: ${escMens(f.recusa_motivo)}` : ""}</span></div>
-    <div class="aviso-turno__acoes"><button class="btn btn--sm ${vencida ? "btn--perigo" : "btn--primario"}" data-mens-pagar="${f.id}">Pagar agora</button><button class="btn btn--sm btn--contorno" data-mens-abrir>Ver mensalidade</button></div>
+    <div class="aviso-turno__texto"><b>${titulo}</b><span>Fatura de ${f.mes} · vencimento ${semanaMens(f.venc)}${f.recusa_motivo ? ` · o comprovante anterior não foi aceito: ${escMens(f.recusa_motivo)}` : ""}</span></div>
+    <div class="aviso-turno__acoes"><button class="btn btn--sm ${vencida ? "btn--perigo" : "btn--primario"}" data-mens-ir-pagar="${f.id}">Pagar agora</button><button class="btn btn--sm btn--contorno" data-mens-abrir>Ver mensalidade</button></div>
   </div>`;
 }
 
@@ -369,8 +371,8 @@ function avisoEntradaMens() {
     <h2>${titulo}</h2>
     <p>${vencida ? `Para não esquecer: a mensalidade do Fomito de ${f.mes} ainda não consta como paga. Se você já pagou, é só enviar o comprovante.` : `Um lembrete do Fomito: a mensalidade de ${f.mes} já está disponível para pagamento.`}</p>
     ${f.recusa_motivo ? `<div class="mens-caixa mens-caixa--vermelho" style="text-align:left;width:100%">${icone("info")}<div><b>O comprovante anterior não foi aceito</b>Motivo: ${escMens(f.recusa_motivo)}</div></div>` : ""}
-    <div class="aviso-entrada__resumo"><div>Valor<b>${moeda(f.valor)}</b></div><div>Vencimento<b>${dataMens(f.venc)}</b></div><div>Fatura<b>${f.mesCurto}</b></div></div>
-    <div class="dialogo__acoes"><button class="btn btn--contorno" data-mens-fechar>Lembrar depois</button><button class="btn btn--contorno" data-mens-paguei="${f.id}">Já paguei</button><button class="btn ${vencida ? "btn--perigo" : "btn--primario"}" data-foco data-mens-pagar="${f.id}">${icone("pix", "ic--sm")} Pagar agora</button></div>`,
+    <div class="aviso-entrada__resumo"><div>Vencimento<b>${dataMens(f.venc)}</b></div><div>Fatura<b>${f.mesCurto}</b></div></div>
+    <div class="dialogo__acoes"><button class="btn btn--contorno" data-mens-fechar>Lembrar depois</button><button class="btn btn--contorno" data-mens-ir-paguei="${f.id}">Já paguei</button><button class="btn ${vencida ? "btn--perigo" : "btn--primario"}" data-foco data-mens-ir-pagar="${f.id}">${icone("pix", "ic--sm")} Pagar agora</button></div>`,
     { largura: 470, classe: `aviso-entrada ${vencida ? "aviso-entrada--vencida" : ""}` });
 }
 
@@ -380,6 +382,9 @@ document.addEventListener("click", async (e) => {
   let el;
   if (b("[data-mens-fechar]")) return fecharJanelaMens();
   if (b("[data-mens-abrir]")) { fecharJanelaMens(); return abrirSecao("mensalidade"); }
+  /* Da faixa e do lembrete: primeiro abre a página da mensalidade (o valor só aparece lá) e a janela vem por cima */
+  if ((el = b("[data-mens-ir-pagar]"))) { fecharJanelaMens(); abrirSecao("mensalidade"); return janelaPagarMens(el.dataset.mensIrPagar); }
+  if ((el = b("[data-mens-ir-paguei]"))) { fecharJanelaMens(); abrirSecao("mensalidade"); return janelaPagueiMens(el.dataset.mensIrPaguei); }
   if ((el = b("[data-mens-pagar]"))) return janelaPagarMens(el.dataset.mensPagar);
   if ((el = b("[data-mens-paguei]"))) return janelaPagueiMens(el.dataset.mensPaguei);
   if ((el = b("[data-mens-comprovante]"))) return janelaComprovanteMens(el.dataset.mensComprovante);
