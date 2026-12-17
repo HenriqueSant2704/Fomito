@@ -397,7 +397,9 @@ T.ajustes = () => {
    <div class="conf"><div><h3>Pix</h3><p>É o que o restaurante vê ao clicar em Pagar na página Mensalidade.</p></div>
     <div class="campos">${campo('aPixT', 'Tipo da chave', sel('aPixT', tipos.includes(rg.pix_tipo) ? tipos : [...tipos, rg.pix_tipo], rg.pix_tipo, (d) => d))}
      ${campo('aPix', 'Chave Pix', `<input class="campo" id="aPix" value="${esc(rg.pix_chave)}" placeholder="Ex.: (17) 99999-9999">`)}
-     ${campo('aConta', 'Nome da conta', `<input class="campo" id="aConta" value="${esc(rg.pix_nome)}">`, true)}</div></div>
+     ${campo('aConta', 'Nome da conta', `<input class="campo" id="aConta" value="${esc(rg.pix_nome)}">`, true)}
+     <div class="inteiro oculto" id="aPixSenhaBox"><label class="rot" for="aPixSenha">Sua senha (para trocar o Pix)</label><input class="campo" type="password" id="aPixSenha" autocomplete="current-password">
+      <div class="aviso am" style="margin-top:8px">${svg('escudo')}<span>É para onde os restaurantes mandam o dinheiro. Por segurança, trocar o Pix pede a senha de quem está entrado.</span></div></div></div></div>
    <div class="conf"><div><h3>Lembretes</h3><p>Quando a tela Lembretes marca quem deve ser lembrado no WhatsApp.</p></div>
     <div class="campos">${campo('aDep', 'Primeiro lembrete', sel('aDep', com([1, 2, 3, 5], rg.lembrete_depois), rg.lembrete_depois, (d) => plural(d, 'dia', 'dias') + ' depois do vencimento'))}
      ${campo('aCada', 'Depois, repete a cada', sel('aCada', com([1, 2, 3, 5, 7], rg.lembrete_cada), rg.lembrete_cada, (d) => plural(d, 'dia', 'dias')))}
@@ -409,7 +411,7 @@ T.ajustes = () => {
    <div class="barra-salvar"><button class="btn pri" id="salvarR">Salvar regras</button></div>
   </div>
   <div class="cartao" style="margin-top:18px">
-   <div class="conf"><div><h3>Minha senha</h3><p>Entrou como <b>${esc(D.eu)}</b>. A senha nova vale no próximo login.</p></div>
+   <div class="conf"><div><h3>Minha senha</h3><p>Entrou como <b>${esc(D.eu)}</b>. A senha nova vale no próximo login, e quem estiver entrado com a antiga em outro aparelho sai.</p></div>
     <div class="campos">${campo('sAtual', 'Senha atual', '<input class="campo" type="password" id="sAtual" autocomplete="current-password">')}
      ${campo('sNova', 'Senha nova', '<input class="campo" type="password" id="sNova" autocomplete="new-password">')}
      <div class="inteiro" style="margin-top:12px"><button class="btn" id="trocarSenha">Trocar minha senha</button></div></div></div>
@@ -695,8 +697,12 @@ document.addEventListener('click', (e) => {
     });
   }
   if (b.id === 'salvarR') {
-    const corpo = { dia_vencimento: +$('#aDia').value, valor_padrao: num($('#aValor').value), dias_fatura: +$('#aFat').value, dias_aviso: +$('#aAvi').value, lembrete_depois: +$('#aDep').value, lembrete_cada: +$('#aCada').value, lembrete_max: +$('#aMax').value, pix_tipo: $('#aPixT').value, pix_chave: $('#aPix').value.trim(), pix_nome: $('#aConta').value.trim(), texto_lembrete: $('#aTexto').value };
-    return fazer(b, async () => { await api('/regras', corpo, 'PUT'); await carregar(); toast('Regras salvas.'); });
+    const corpo = { dia_vencimento: +$('#aDia').value, valor_padrao: num($('#aValor').value), dias_fatura: +$('#aFat').value, dias_aviso: +$('#aAvi').value, lembrete_depois: +$('#aDep').value, lembrete_cada: +$('#aCada').value, lembrete_max: +$('#aMax').value, pix_tipo: $('#aPixT').value, pix_chave: $('#aPix').value.trim(), pix_nome: $('#aConta').value.trim(), texto_lembrete: $('#aTexto').value, senha: $('#aPixSenha').value };
+    return fazer(b, async () => {
+      try { await api('/regras', corpo, 'PUT'); }
+      catch (err) { if (err.dados?.pede_senha) { $('#aPixSenhaBox').classList.remove('oculto'); $('#aPixSenha').focus(); } throw err; }
+      await carregar(); toast('Regras salvas.');
+    });
   }
   if (b.id === 'trocarSenha') return fazer(b, async () => { await api('/minha-senha', { atual: $('#sAtual').value, nova: $('#sNova').value }); $('#sAtual').value = $('#sNova').value = ''; toast('Senha trocada.'); });
 });
@@ -706,12 +712,20 @@ J.addEventListener('change', (e) => {
   if (e.target.id === 'ffRef') mesDoForm();
   if (['fPromoMes', 'fIni'].includes(e.target.id)) previaPromo();
 });
+document.addEventListener('change', (e) => { if (e.target.id === 'aPixT') mostrarSenhaPix(); });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'busca') { busca = e.target.value; const p = e.target.selectionStart; render(); const n = $('#busca'); n.focus(); n.setSelectionRange(p, p); }
   if (e.target.id === 'buscaG') buscaGeral(e.target.value);
   if (e.target.id === 'aTexto') previa();
+  if (['aPix', 'aConta'].includes(e.target.id)) mostrarSenhaPix();
   if (['fVal', 'fPromoVal'].includes(e.target.id)) previaPromo();
 });
+/* Trocar o Pix pede a senha: o campo aparece assim que muda algo do Pix */
+function mostrarSenhaPix() {
+  const rg = D.regras, box = $('#aPixSenhaBox'); if (!box) return;
+  const mudou = $('#aPixT').value !== rg.pix_tipo || $('#aPix').value.trim() !== rg.pix_chave || $('#aConta').value.trim() !== rg.pix_nome;
+  box.classList.toggle('oculto', !mudou);
+}
 function previa() {
   const p = $('#previa'), t = $('#aTexto'); if (!p) return;
   const r = D.restaurantes[0] || { nome: 'Restaurante Exemplo', responsavel: 'Carla', valor: D.regras.valor_padrao };

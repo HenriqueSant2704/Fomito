@@ -10,6 +10,8 @@ process.env.ACESSOS = 'Miguel:senha123;Lucas:senha456';
 const db = require('../src/banco');
 const { ligar } = require('../src/servidor');
 let srv, B, cookie = '';
+/* Começo de um PNG de verdade (o controle confere os primeiros bytes) */
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('imagem')]).toString('base64');
 
 async function req(caminho, { corpo, metodo, chave, semCookie } = {}) {
   const h = {};
@@ -50,7 +52,7 @@ test('restaurante com chave: vê só as próprias faturas, envia comprovante, n�
   const fa = ma.faturas[ma.faturas.length - 1];
   const fb = (await req('/api/restaurante/mensalidade', { chave: b.chave, semCookie: true })).json.faturas[0];
 
-  const comp = { nome: 'pix.png', tipo: 'image/png', arquivo_base64: Buffer.from('imagem').toString('base64'), data_pagamento: '2026-01-04' };
+  const comp = { nome: 'pix.png', tipo: 'image/png', arquivo_base64: PNG, data_pagamento: '2026-01-04' };
   /* B não mexe na fatura de A */
   assert.equal((await req(`/api/restaurante/faturas/${fa.id}/comprovante`, { corpo: comp, chave: b.chave, semCookie: true })).status, 404);
   assert.equal((await req(`/api/restaurante/faturas/${fa.id}/comprovante`, { corpo: { ...comp, tipo: 'text/html' }, chave: a.chave, semCookie: true })).status, 400);
@@ -96,7 +98,7 @@ test('promoção: primeiros meses com outro valor; editar muda só as faturas em
   assert.equal(val('2026-01'), 100); assert.equal(val('2026-03'), 100); assert.equal(val('2026-04'), 200);
   /* paga janeiro e depois muda a promoção para 2 meses de 50 */
   const jan = m.faturas.find((f) => f.referencia === '2026-01');
-  await req(`/api/restaurante/faturas/${jan.id}/comprovante`, { corpo: { nome: 'a.png', tipo: 'image/png', arquivo_base64: 'aGVsbG8=' }, chave: p.chave, semCookie: true });
+  await req(`/api/restaurante/faturas/${jan.id}/comprovante`, { corpo: { nome: 'a.png', tipo: 'image/png', arquivo_base64: PNG }, chave: p.chave, semCookie: true });
   await req(`/api/faturas/${jan.id}/confirmar`, { corpo: {} });
   assert.equal((await req(`/api/restaurantes/${p.id}`, { corpo: { nome: 'Promo', valor: 200, inicio: '2026-01', promo_valor: 50, promo_meses: 2 }, metodo: 'PUT' })).status, 200);
   const m2 = (await req('/api/restaurante/mensalidade', { chave: p.chave, semCookie: true })).json;
@@ -176,4 +178,64 @@ test('cancelar restaurante: para de gerar faturas, pagas ficam, vencidas continu
   r = await faturas();
   assert.equal(r.faturas.find((f) => f.id === futura.id).situacao, 'cancelada', 'mês antes do escolhido fica cancelado');
   assert.ok(!r.faturas.some((f) => f.situacao === 'em_aberto' || f.situacao === 'vencida'), 'nada de faturas dos meses parados');
+});
+
+/* ---------- Varredura de 17/12: formas de burlar ---------- */
+test('varredura: login em rajada não passa da trava (contadas antes de conferir a senha)', async () => {
+  const rs = await Promise.all(Array.from({ length: 30 }, () => req('/api/entrar', { corpo: { nome: 'Lucas', senha: 'chute' }, semCookie: true })));
+  const conferidas = rs.filter((x) => x.status === 401).length;
+  assert.ok(conferidas <= 5, `conferiu ${conferidas} senhas`);
+  assert.ok(rs.some((x) => x.status === 429));
+  /* travado: nem a senha certa entra até passar o tempo */
+  assert.equal((await req('/api/entrar', { corpo: { nome: 'Lucas', senha: 'senha456' }, semCookie: true })).status, 429);
+});
+
+test('varredura: comprovante falso (não é foto/PDF) e data no futuro são recusados; abre isolado no controle', async () => {
+  await req('/api/entrar', { corpo: { nome: 'Miguel', senha: 'senha123' } });
+  const k = (await req('/api/restaurantes', { corpo: { nome: 'Burla', valor: 50, inicio: '2026-03' } })).json;
+  const f = (await req('/api/restaurante/mensalidade', { chave: k.chave, semCookie: true })).json.faturas.at(-1);
+  const html = Buffer.from('<html><script>alert(1)</script></html>').toString('base64');
+  const env = (corpo) => req(`/api/restaurante/faturas/${f.id}/comprovante`, { corpo, chave: k.chave, semCookie: true });
+  assert.equal((await env({ nome: 'x.png', tipo: 'image/png', arquivo_base64: html })).status, 400);
+  assert.equal((await env({ nome: 'x.png', tipo: 'image/png', arquivo_base64: PNG, data_pagamento: '2099-12-31' })).status, 400);
+  assert.equal((await env({ nome: 'x.png', tipo: 'image/png', arquivo_base64: PNG, data_pagamento: '2026-03-03' })).status, 200);
+  const r = await fetch(B + `/api/faturas/${f.id}/comprovante`, { headers: { Cookie: cookie } });
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('content-security-policy'), /sandbox/);
+  assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+});
+
+test('varredura: valores absurdos e datas inválidas respondem com mensagem (não quebram)', async () => {
+  const k = (await req('/api/restaurantes', { corpo: { nome: 'Valores', valor: 50, inicio: '2026-03' } })).json;
+  assert.equal((await req('/api/restaurantes', { corpo: { nome: 'X', valor: 1e20, inicio: '2026-03' } })).status, 400);
+  assert.equal((await req('/api/restaurantes', { corpo: { nome: 'X', valor: 'Infinity', inicio: '2026-03' } })).status, 400);
+  assert.equal((await req(`/api/restaurantes/${k.id}/faturas`, { corpo: { referencia: '2027-06', valor: 1e15 } })).status, 400);
+  assert.equal((await req(`/api/restaurantes/${k.id}/faturas`, { corpo: { referencia: '2027-06', valor: 10, vencimento: '2027-02-30' } })).status, 400);
+  const f = (await req(`/api/restaurantes/${k.id}/faturas`, { corpo: { referencia: '2027-06', valor: 10 } })).json;
+  assert.equal((await req(`/api/faturas/${f.id}`, { metodo: 'PUT', corpo: { valor: 10, vencimento: '2026-13-45' } })).status, 400);
+});
+
+test('varredura: trocar o Pix pede a senha; o resto das regras não', async () => {
+  const rg = (await req('/api/tudo')).json.regras;
+  const base = { dia_vencimento: rg.dia_vencimento, dias_fatura: rg.dias_fatura, dias_aviso: rg.dias_aviso, lembrete_depois: rg.lembrete_depois,
+    lembrete_cada: rg.lembrete_cada, lembrete_max: rg.lembrete_max, valor_padrao: rg.valor_padrao, pix_tipo: rg.pix_tipo, pix_chave: rg.pix_chave, pix_nome: rg.pix_nome, texto_lembrete: '' };
+  assert.equal((await req('/api/regras', { metodo: 'PUT', corpo: { ...base, dias_aviso: 7 } })).status, 200);
+  const sem = await req('/api/regras', { metodo: 'PUT', corpo: { ...base, pix_chave: '(11) 90000-0000' } });
+  assert.equal(sem.status, 400); assert.equal(sem.json.pede_senha, true);
+  assert.equal((await req('/api/regras', { metodo: 'PUT', corpo: { ...base, pix_chave: '(11) 90000-0000', senha: 'errada' } })).status, 400);
+  assert.equal((await req('/api/tudo')).json.regras.pix_chave, rg.pix_chave);
+  assert.equal((await req('/api/regras', { metodo: 'PUT', corpo: { ...base, pix_chave: '(17) 91111-1111', senha: 'senha123' } })).status, 200);
+  assert.equal((await req('/api/tudo')).json.regras.pix_chave, '(17) 91111-1111');
+});
+
+test('varredura: trocar a senha derruba as outras sessões; a da tela continua', async () => {
+  const antiga = cookie;
+  await req('/api/entrar', { corpo: { nome: 'Miguel', senha: 'senha123' } });
+  const outra = cookie;
+  assert.equal((await req('/api/minha-senha', { corpo: { atual: 'senha123', nova: 'senha789' } })).status, 200);
+  assert.equal((await req('/api/eu')).status, 200); // esta tela recebeu a sessão nova
+  assert.equal((await req('/api/eu', { semCookie: true, chave: undefined, corpo: undefined }) ).status, 401);
+  const h = (c) => fetch(B + '/api/eu', { headers: { Cookie: c } }).then((r) => r.status);
+  assert.equal(await h(antiga), 401);
+  assert.equal(await h(outra === cookie ? 'x=1' : outra), 401);
 });

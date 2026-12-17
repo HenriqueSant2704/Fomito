@@ -1,10 +1,11 @@
 /* O que a tela do controle (Miguel e Lucas) usa. Tudo exige login. */
+const crypto = require('crypto');
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const db = require('./banco');
 const regras = require('./regras');
-const { novaChave } = require('./restaurante-api');
+const { novaChave, TIPOS: TIPOS_COMP } = require('./restaurante-api');
 
 const r = express.Router();
 const SEGREDO = () => process.env.JWT_SECRET;
@@ -18,29 +19,60 @@ r.use((req, res, next) => {
   next();
 });
 
+/* Login: as tentativas são contadas na memória ANTES de conferir a senha (17/12, varredura).
+   Antes, várias tentativas mandadas ao mesmo tempo eram todas conferidas e passavam da trava de 5 erros.
+   Limites: 5 tentativas erradas por nome e 20 por endereço a cada 15 minutos (mais a trava guardada no banco). */
+const JANELA_LOGIN = 15 * 60 * 1000;
+const tentativas = new Map(); // "n:<nome>" ou "ip:<ip>" → { n, ate }
+function contar(chave, max) {
+  const agora = Date.now();
+  let t = tentativas.get(chave);
+  if (!t || t.ate < agora) { t = { n: 0, ate: agora + JANELA_LOGIN }; tentativas.set(chave, t); }
+  t.n++;
+  if (tentativas.size > 5000) for (const [k, v] of tentativas) if (v.ate < agora) tentativas.delete(k);
+  return t.n <= max;
+}
+const HASH_FALSO = bcrypt.hashSync('nao-existe-' + Math.random(), 10); // nome que não existe gasta o mesmo tempo
+/** "Versão" da senha dentro da sessão: trocar a senha derruba as sessões antigas */
+const versaoSenha = (hash) => crypto.createHash('sha256').update(String(hash)).digest('hex').slice(0, 16);
+const entrarComo = (res, u) => res.cookie(COOKIE, jwt.sign({ id: u.id, nome: u.nome, v: versaoSenha(u.senha_hash) }, SEGREDO(), { expiresIn: '12h' }), OPCOES);
+
 r.post('/entrar', async (req, res, next) => {
   try {
-    const nome = String(req.body?.nome || '').trim(), senha = String(req.body?.senha || '');
+    const nome = String(req.body?.nome || '').trim().slice(0, 60), senha = String(req.body?.senha || '').slice(0, 200);
+    const chaveNome = 'n:' + nome.toLowerCase();
+    const porIp = contar('ip:' + req.ip, 20), porNome = contar(chaveNome, 5);
+    if (!porIp || !porNome) return res.status(429).json({ erro: 'Muitas tentativas erradas. Espere 15 minutos.' });
     const { rows } = await db.query('SELECT * FROM usuarios WHERE lower(nome) = lower($1)', [nome]);
     const u = rows[0];
     if (u?.travado_ate && new Date(u.travado_ate) > new Date())
       return res.status(429).json({ erro: 'Muitas tentativas erradas. Espere 15 minutos.' });
-    if (!u || !(await bcrypt.compare(senha, u.senha_hash))) {
+    const certa = await bcrypt.compare(senha, u ? u.senha_hash : HASH_FALSO);
+    if (!u || !certa) {
       if (u) await db.query(`UPDATE usuarios SET erros = CASE WHEN erros + 1 >= 5 THEN 0 ELSE erros + 1 END,
-        travado_ate = CASE WHEN erros + 1 >= 5 THEN now() + interval '15 minutes' END WHERE id = $1`, [u.id]);
+        travado_ate = CASE WHEN erros + 1 >= 5 THEN now() + interval '15 minutes' ELSE travado_ate END WHERE id = $1`, [u.id]);
       return res.status(401).json({ erro: 'Nome ou senha errados.' });
     }
+    tentativas.delete(chaveNome);
     await db.query('UPDATE usuarios SET erros = 0, travado_ate = NULL WHERE id = $1', [u.id]);
-    res.cookie(COOKIE, jwt.sign({ id: u.id, nome: u.nome }, SEGREDO(), { expiresIn: '12h' }), OPCOES);
+    entrarComo(res, u);
     res.json({ nome: u.nome });
   } catch (e) { next(e); }
 });
 r.post('/sair', (req, res) => { res.clearCookie(COOKIE, OPCOES); res.json({ ok: true }); });
 
 /* Daqui para baixo, só logado */
-r.use((req, res, next) => {
-  try { req.usuario = jwt.verify(req.cookies?.[COOKIE] || '', SEGREDO()); next(); }
-  catch { res.status(401).json({ erro: 'Entre de novo.' }); }
+r.use(async (req, res, next) => {
+  let s;
+  try { s = jwt.verify(req.cookies?.[COOKIE] || '', SEGREDO(), { algorithms: ['HS256'] }); }
+  catch { return res.status(401).json({ erro: 'Entre de novo.' }); }
+  try {
+    /* A pessoa ainda existe e a senha é a mesma do login (trocou a senha = as outras sessões saem) */
+    const { rows } = await db.query('SELECT id, nome, senha_hash FROM usuarios WHERE id = $1', [s.id]);
+    if (!rows[0] || s.v !== versaoSenha(rows[0].senha_hash)) return res.status(401).json({ erro: 'Entre de novo.' });
+    req.usuario = { id: rows[0].id, nome: rows[0].nome };
+    next();
+  } catch (e) { next(e); }
 });
 
 r.get('/eu', (req, res) => res.json({ nome: req.usuario.nome }));
@@ -52,7 +84,9 @@ r.post('/minha-senha', async (req, res, next) => {
     const { rows } = await db.query('SELECT senha_hash FROM usuarios WHERE id = $1', [req.usuario.id]);
     if (!rows[0] || !(await bcrypt.compare(String(atual || ''), rows[0].senha_hash)))
       return res.status(400).json({ erro: 'A senha atual está errada.' });
-    await db.query('UPDATE usuarios SET senha_hash = $2 WHERE id = $1', [req.usuario.id, await bcrypt.hash(String(nova), 10)]);
+    const hash = await bcrypt.hash(String(nova).slice(0, 200), 10);
+    await db.query('UPDATE usuarios SET senha_hash = $2 WHERE id = $1', [req.usuario.id, hash]);
+    entrarComo(res, { ...req.usuario, senha_hash: hash }); // esta tela continua entrada; as outras sessões saem
     res.json({ ok: true });
   } catch (e) { next(e); }
 });
@@ -83,18 +117,24 @@ r.get('/tudo', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+const MES = /^\d{4}-(0[1-9]|1[0-2])$/, DATA = /^\d{4}-\d{2}-\d{2}$/;
+/* Valores acima disso são erro de digitação (e não cabem no banco) */
+const VALOR_MAX = 100000;
+/** Data de verdade "AAAA-MM-DD" (recusa 2026-13-45 e 2026-02-30) */
+const dataValida = (d) => { if (!DATA.test(d || '')) return false; const t = new Date(d + 'T12:00:00Z'); return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d; };
+
 function dadosRestaurante(b) {
   const nome = String(b.nome || '').trim();
   const valor = Number(b.valor);
   const inicio = String(b.inicio || '');
   if (!nome) return { erro: 'Falta o nome do restaurante.' };
-  if (!(valor > 0)) return { erro: 'Valor da mensalidade inválido.' };
+  if (!(valor > 0 && valor <= VALOR_MAX)) return { erro: 'Valor da mensalidade inválido.' };
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(inicio)) return { erro: 'Mês da primeira mensalidade inválido.' };
   /* Promoção: valor vazio ou 0 = sem promoção */
   const promoValor = b.promo_valor == null || b.promo_valor === '' ? null : Number(b.promo_valor);
   const promoMeses = Math.round(Number(b.promo_meses) || 0);
   const temPromo = promoValor > 0 && promoMeses > 0;
-  if (promoValor != null && promoValor !== 0 && !(promoValor > 0)) return { erro: 'Valor da promoção inválido.' };
+  if (promoValor != null && promoValor !== 0 && !(promoValor > 0 && promoValor <= VALOR_MAX)) return { erro: 'Valor da promoção inválido.' };
   if (temPromo && promoMeses > 36) return { erro: 'A promoção pode ter no máximo 36 meses.' };
   return {
     nome, valor, inicio, promo_valor: temPromo ? promoValor : null, promo_meses: temPromo ? promoMeses : 0,
@@ -189,7 +229,6 @@ r.post('/restaurantes/:id/chave', async (req, res, next) => {
 /* ---------- Fatura lançada à mão (17/12) ----------
    Uma fatura por mês por restaurante: se o mês já tem fatura (lançada à mão ou automática), recusa.
    Como a automática usa a mesma regra, ela nunca cria outra do mês que vocês já lançaram. */
-const MES = /^\d{4}-(0[1-9]|1[0-2])$/, DATA = /^\d{4}-\d{2}-\d{2}$/;
 const NOMES_MES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 const nomeMes = (ref) => NOMES_MES[+ref.slice(5, 7) - 1] + '/' + ref.slice(0, 4);
 const SIT_TXT = { aberta: 'em aberto', analise: 'em análise', paga: 'paga' };
@@ -199,9 +238,10 @@ r.post('/restaurantes/:id/faturas', async (req, res, next) => {
     const id = Number(req.params.id) || 0, b = req.body || {};
     const ref = String(b.referencia || ''), valor = Number(b.valor);
     if (!MES.test(ref)) return res.status(400).json({ erro: 'Escolha o mês da fatura.' });
-    if (!(valor > 0)) return res.status(400).json({ erro: 'Valor da fatura inválido.' });
+    if (!(valor > 0 && valor <= VALOR_MAX)) return res.status(400).json({ erro: 'Valor da fatura inválido.' });
+    if (b.vencimento && !dataValida(b.vencimento)) return res.status(400).json({ erro: 'Data de vencimento inválida.' });
     const rg = await regras.lerRegras();
-    const venc = DATA.test(b.vencimento || '') ? b.vencimento : regras.vencimentoDe(ref, rg.dia_vencimento);
+    const venc = dataValida(b.vencimento) ? b.vencimento : regras.vencimentoDe(ref, rg.dia_vencimento);
     const nota = b.nota ? String(b.nota).trim().slice(0, 300) || null : null;
     const { rows: rs } = await db.query('SELECT id FROM restaurantes WHERE id = $1', [id]);
     if (!rs[0]) return res.status(404).json({ erro: 'Restaurante não encontrado.' });
@@ -230,8 +270,8 @@ r.post('/restaurantes/:id/faturas', async (req, res, next) => {
 r.put('/faturas/:id', async (req, res, next) => {
   try {
     const b = req.body || {}, valor = Number(b.valor);
-    if (!(valor > 0)) return res.status(400).json({ erro: 'Valor da fatura inválido.' });
-    if (!DATA.test(b.vencimento || '')) return res.status(400).json({ erro: 'Data de vencimento inválida.' });
+    if (!(valor > 0 && valor <= VALOR_MAX)) return res.status(400).json({ erro: 'Valor da fatura inválido.' });
+    if (!dataValida(b.vencimento)) return res.status(400).json({ erro: 'Data de vencimento inválida.' });
     const { rows } = await db.query(
       `UPDATE faturas SET valor=$2, vencimento=$3, nota=$4, origem='manual' WHERE id=$1 AND estado='aberta' RETURNING id`,
       [Number(req.params.id) || 0, valor, b.vencimento, b.nota ? String(b.nota).trim().slice(0, 300) || null : null]);
@@ -257,7 +297,11 @@ r.get('/faturas/:id/comprovante', async (req, res, next) => {
   try {
     const { rows } = await db.query('SELECT comprovante, comprovante_tipo FROM faturas WHERE id = $1', [Number(req.params.id) || 0]);
     if (!rows[0]?.comprovante) return res.sendStatus(404);
-    res.set('Content-Type', rows[0].comprovante_tipo);
+    /* O arquivo veio do restaurante: abre isolado (sem rodar nada) e só nos tipos aceitos */
+    res.set('Content-Type', TIPOS_COMP.includes(rows[0].comprovante_tipo) ? rows[0].comprovante_tipo : 'application/octet-stream');
+    /* Foto: isolada. PDF fica sem "sandbox" porque o leitor de PDF do Chrome não abre com ele (o PDF já roda isolado no leitor) */
+    if (rows[0].comprovante_tipo !== 'application/pdf') res.set('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'");
+    res.set('Content-Disposition', 'inline');
     res.set('Cache-Control', 'private, max-age=300');
     res.send(rows[0].comprovante);
   } catch (e) { next(e); }
@@ -305,12 +349,21 @@ r.put('/regras', async (req, res, next) => {
       dep: int(b.lembrete_depois, 0, 30), cada: int(b.lembrete_cada, 1, 30), max: int(b.lembrete_max, 0, 20),
     };
     const valor = Number(b.valor_padrao);
-    if (Object.values(v).some((x) => x === null) || !(valor > 0)) return res.status(400).json({ erro: 'Confira os números das regras.' });
+    if (Object.values(v).some((x) => x === null) || !(valor > 0 && valor <= VALOR_MAX)) return res.status(400).json({ erro: 'Confira os números das regras.' });
+    /* Trocar o Pix (para onde os restaurantes mandam o dinheiro) pede a senha de quem está entrado (17/12, varredura) */
+    const atual = await regras.lerRegras();
+    const pix = { tipo: String(b.pix_tipo || 'Telefone').slice(0, 40), chave: String(b.pix_chave || '').slice(0, 120), nome: String(b.pix_nome || '').slice(0, 120) };
+    if (pix.tipo !== atual.pix_tipo || pix.chave !== atual.pix_chave || pix.nome !== atual.pix_nome) {
+      const { rows: us } = await db.query('SELECT senha_hash FROM usuarios WHERE id = $1', [req.usuario.id]);
+      if (!b.senha || !us[0] || !(await bcrypt.compare(String(b.senha).slice(0, 200), us[0].senha_hash)))
+        return res.status(400).json({ erro: 'Para trocar o Pix, digite a sua senha (a de entrar no controle).', pede_senha: true });
+    }
     await db.query(
       `UPDATE regras SET dia_vencimento=$1, dias_fatura=$2, dias_aviso=$3, lembrete_depois=$4, lembrete_cada=$5,
          lembrete_max=$6, valor_padrao=$7, pix_tipo=$8, pix_chave=$9, pix_nome=$10, texto_lembrete=$11 WHERE id=1`,
-      [v.dia, v.fat, v.avi, v.dep, v.cada, v.max, valor, String(b.pix_tipo || 'Telefone').slice(0, 40),
-        String(b.pix_chave || '').slice(0, 120), String(b.pix_nome || '').slice(0, 120), String(b.texto_lembrete || '').slice(0, 2000)]);
+      [v.dia, v.fat, v.avi, v.dep, v.cada, v.max, valor, pix.tipo, pix.chave, pix.nome, String(b.texto_lembrete || '').slice(0, 2000)]);
+    if (pix.tipo !== atual.pix_tipo || pix.chave !== atual.pix_chave || pix.nome !== atual.pix_nome)
+      console.log(`Pix da mensalidade trocado por ${req.usuario.nome}: ${pix.tipo} ${pix.chave} (${pix.nome})`);
     res.json({ ok: true });
   } catch (e) { next(e); }
 });
