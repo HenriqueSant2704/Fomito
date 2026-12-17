@@ -54,6 +54,7 @@ const EQ_CURTO = {
   "convenios.gerenciar": "Gerenciar convênios",
   "estoque.gerenciar": "Gerenciar o estoque",
   "avaliacoes.ocultar": "Ocultar comentário",
+  "mensalidade.ver": "Ver a mensalidade do Fomito",
 };
 
 async function carregarEquipe() {

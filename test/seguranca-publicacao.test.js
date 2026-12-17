@@ -243,7 +243,7 @@ test('M5 e M6 · chamadas de verdade', { skip: pular }, async (t) => {
     assert.equal((await sv.chamar('POST', '/api/financeiro/movimentos/1/cancelar', { corpo: { lixo: grande }, cookie })).status, 413);
     /* As rotas de arquivo leem o corpo grande: sem login, a resposta é a da guarda (401), e não 413 */
     const doisMb = 'a'.repeat(2 * 1024 * 1024);
-    for (const [m, u] of [['PUT', '/api/cardapio'], ['PUT', '/api/config'], ['POST', '/api/financeiro/movimentos'], ['POST', '/api/financeiro/repasses'], ['POST', '/api/financeiro/movimentos/7/anexos'], ['POST', '/api/estoque/compras/nota']]) {
+    for (const [m, u] of [['PUT', '/api/cardapio'], ['PUT', '/api/config'], ['POST', '/api/financeiro/movimentos'], ['POST', '/api/financeiro/repasses'], ['POST', '/api/financeiro/movimentos/7/anexos'], ['POST', '/api/estoque/compras/nota'], ['POST', '/api/mensalidade/faturas/7/comprovante']]) {
       const r = await sv.chamar(m, u, { corpo: { lixo: doisMb } });
       assert.ok([401, 404].includes(r.status), `${m} ${u}: ${r.status}`); // 404: o estoque desligado (ESTOQUE vazio) responde antes da guarda
     }

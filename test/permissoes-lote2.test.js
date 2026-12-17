@@ -38,6 +38,10 @@ const TABELA = [
   ['PUT /usuarios/:usuario',                             'admin', 'perfis admin'],
   ['DELETE /usuarios/:usuario',                          'admin', 'perfis admin'],
   ['GET /usuarios',                                      'nova-admin', 'perfis admin'],
+  /* Mensalidade do Fomito (15/12): só o administrador; desde 17/12 também quem tem "mensalidade.ver" (fora do padrão do atendente) */
+  ['GET /mensalidade',                                   'nova-admin', 'pode mensalidade.ver'],
+  ['POST /mensalidade/faturas/:id/comprovante',          'nova-admin', 'pode mensalidade.ver'],
+  ['GET /mensalidade/faturas/:id/comprovante',           'nova-admin', 'pode mensalidade.ver'],
   ['GET /perfis',                                        'nova-admin', 'perfis admin'],
   ['POST /perfis',                                       'nova-admin', 'perfis admin'],
   ['PUT /perfis/:id',                                    'nova-admin', 'perfis admin'],
@@ -290,6 +294,7 @@ const NAO_AVISAM = {
   'POST /push/soltar-conta': 'o aparelho deixa de receber os avisos da conta; nenhuma tela mostra',
   'POST /push/sair': 'desliga as notificações deste aparelho; nenhuma tela mostra',
   'POST /push/teste': 'manda o aviso de teste para este aparelho; nada muda',
+  'POST /mensalidade/faturas/:id/comprovante': 'manda o comprovante ao controle central da equipe Fomito; nada do restaurante muda',
 };
 /* Avisam por dentro, só quando gravam: o cadastro novo do cliente (entrar numa conta que já existe não avisa) */
 const AVISAM_POR_DENTRO = { 'POST /cliente/entrar': 'clientes' };

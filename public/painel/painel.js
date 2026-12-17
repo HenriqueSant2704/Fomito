@@ -28,7 +28,8 @@ const souAdmin = () => Fomito.estado.sessao?.perfil === "admin";
 /* Perfil Cozinha (07/12, PLANO seção 26): sem "Ver valores dos pedidos", Pedidos e Comandas mostram só os itens, as
    observações e o tempo (sem preço, total, forma de pagamento, troco nem os botões de receber). O servidor nem manda os valores. */
 const veValores = () => Fomito.veValores();
-const podeVer = (secao) => (secao !== "estoque" || estoqueLigado()) && !!Fomito.permissoes.TELA_DA_SECAO[secao] && pode(Fomito.permissoes.TELA_DA_SECAO[secao]);
+/* Mensalidade do Fomito (15/12): não é permissão de perfil; só o administrador e só com o controle ligado (mensalidade.js) */
+const podeVer = (secao) => secao === "mensalidade" ? Fomito.mensalidade.visivel() : (secao !== "estoque" || estoqueLigado()) && !!Fomito.permissoes.TELA_DA_SECAO[secao] && pode(Fomito.permissoes.TELA_DA_SECAO[secao]);
 /** A página inicial: a primeira que a pessoa pode ver (null: o perfil não tem nenhuma tela) */
 const primeiraSecao = () => Fomito.permissoes.ORDEM_DAS_SECOES.find(podeVer) || null;
 const iniciais = (nome) => nome.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
@@ -79,6 +80,7 @@ const titulos = {
   convenios: "Convênios",
   equipe: "Equipe",
   configuracoes: "Configurações",
+  mensalidade: "Mensalidade do Fomito",
 };
 
 /* ---------- 2. NAVEGAÇÃO ---------- */
@@ -126,6 +128,7 @@ function abrirSecao(nome) {
   $("#barraSecao").textContent = titulos[nome];
   menuMovel(false);
   renderizadores[nome]();
+  Fomito.mensalidade.aoTrocarDePagina(); // a faixa do lembrete some na própria página da mensalidade; o campinho marca onde está
 }
 
 /* Perfil sem nenhuma tela liberada: um aviso no lugar das páginas (o menu fica vazio) */
@@ -2294,6 +2297,7 @@ const renderizadores = {
   convenios: renderConvenios,
   equipe: renderEquipe,
   configuracoes: abrirConfiguracoes,
+  mensalidade: renderMensalidade,
 };
 
 $("#logo").innerHTML = Fomito.logo(true);
@@ -2324,6 +2328,7 @@ aplicarMenu();
 iniciarMinimizados(); // pedidos do Lançar pedido que ficaram minimizados (pedido.js)
 if (!estoqueLigado()) $("#btnAvisos").title = "Avisos: novos pedidos e solicitações de conta";
 abrirSecao(new URLSearchParams(location.search).get("secao") || primeiraSecao());
+Fomito.mensalidade.iniciar(); // campinho do Fomito abaixo da logo, lembrete ao abrir e a página (mensalidade.js)
 
 /* Palavra da notinha: Enter só termina a edição (a palavra fica numa linha) */
 document.addEventListener("keydown", (e) => {
