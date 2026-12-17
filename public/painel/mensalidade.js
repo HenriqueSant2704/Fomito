@@ -10,7 +10,8 @@
        e uma faixa no topo de todas as páginas, até o restaurante informar o pagamento.
      • Pagar: dados do Pix (chave, nome da conta, valor). "Já paguei": comprovante OBRIGATÓRIO → "Em análise" até a
        equipe Fomito confirmar no controle central (aí vira "Paga"). Recusa volta com o motivo.
-   Só o administrador vê (não é uma permissão de perfil). Sem CONTROLE_URL/CONTROLE_CHAVE no servidor, nada aparece.
+   Quem vê: o administrador e quem tem "Ver a mensalidade do Fomito" (mensalidade.ver, 17/12) no perfil. Sem
+   CONTROLE_URL/CONTROLE_CHAVE no servidor, nada aparece.
    As faturas vêm de GET /api/mensalidade (src/mensalidade.js, que busca no controle central).
    A página não tem <section> no index.html (as seções de lá seguem o catálogo de permissões): é criada aqui.
    Protótipo aprovado pelo dono: /mnt/project-files/mensalidade-painel/.
@@ -401,16 +402,30 @@ document.addEventListener("click", async (e) => {
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $(".sobreposicao[data-mens]")) fecharJanelaMens(); });
 
 /* ---------- Início (chamado pelo painel.js depois de abrir a primeira página) ---------- */
+let mensIniciada = false;
+async function iniciarMens() {
+  mensIniciada = true;
+  secaoMens();
+  await carregarMensalidade();
+  avisoEntradaMens();
+}
 Fomito.mensalidade = {
-  /** Só o administrador; e só quando o servidor tem o controle ligado (antes de carregar, deixa abrir para mostrar "carregando") */
-  visivel: () => souAdmin() && mensDados?.ligada !== false,
+  /** Com a permissão (o administrador sempre tem) e só quando o servidor tem o controle ligado (antes de carregar, deixa
+      abrir para mostrar "carregando") */
+  visivel: () => pode("mensalidade.ver") && mensDados?.ligada !== false,
   async iniciar() {
-    if (!souAdmin()) return;
-    secaoMens();
-    await carregarMensalidade();
-    avisoEntradaMens();
+    /* A permissão pode mudar com o painel aberto (o administrador mexeu no perfil): some ou aparece na hora */
+    let podia = pode("mensalidade.ver");
+    document.addEventListener("fomito:estado", () => {
+      const agora = pode("mensalidade.ver");
+      if (agora === podia) return;
+      podia = agora;
+      if (!agora) { fecharJanelaMens(); renderCampinhoMens(); renderFaixaMens(); return; }
+      if (!mensIniciada) iniciarMens(); else desenharMensalidade();
+    });
     /* De 30 em 30 minutos pergunta de novo (o painel fica aberto o dia todo; a confirmação da equipe aparece sozinha) */
-    setInterval(() => carregarMensalidade({ forcar: true }), 30 * 60 * 1000);
+    setInterval(() => { if (pode("mensalidade.ver")) carregarMensalidade({ forcar: true }); }, 30 * 60 * 1000);
+    if (pode("mensalidade.ver")) await iniciarMens();
   },
   aoTrocarDePagina: () => { renderFaixaMens(); renderCampinhoMens(); },
 };

@@ -58,7 +58,6 @@ test('souAdmin() só nos lugares da lista fixa (o que não é permissão: Equipe
     /* 07/12 (Configurações reorganizadas): a aba Pagamentos (formas e modo da taxa) é decidida em configuracoes.js */
     'painel/configuracoes.js': 1, // a aba Pagamentos
     'painel/financeiro.js': 4, // carregar as formas, o atalho Permissões (Equipe › Perfis), "Formas que entram aqui" e o recebe
-    'painel/mensalidade.js': 2, // a mensalidade do Fomito (15/12): é o dono do restaurante quem paga o sistema (visível e iniciar)
   };
   const achadas = {};
   for (const arq of arquivos) {
